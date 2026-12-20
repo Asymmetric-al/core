@@ -1,50 +1,64 @@
 import { NextRequest } from "next/server";
-import { describe, it, expect, vi } from "vitest";
-const { rpc, gates } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  gates: [] as string[],
-}));
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation(
-    handler: (c: {
-      request: Request;
-      requestId: string;
-      sessionClient: { rpc: typeof rpc };
-    }) => Promise<Response>,
-    options: { capability: string },
-  ) {
-    gates.push(options.capability);
-    return (request: Request) =>
-      handler({ request, requestId: "parked", sessionClient: { rpc } });
-  },
-}));
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import {
   parkedGET,
   parkedPOST,
 } from "../../../../../../packages/api/src/admin/contribution-operations/parked";
+
+import { administrator, callerHeaders } from "../organization-funds-fixture";
+import { stubCommands } from "../contribution-route-fixture";
+
+const requestId = "00000000-0000-4000-8000-000000000009";
+const rpc = vi.fn<Parameters<typeof stubCommands>[2]>();
+
+beforeEach(() => {
+  rpc.mockReset();
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+  stubCommands(
+    administrator,
+    ["parked_provider_work", "resolve_parked_provider_work"],
+    rpc,
+  );
+});
+
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
+
 describe("parked provider command routes", () => {
   it("uses only the selected staff client and forwards a precise keyset", async () => {
     rpc.mockResolvedValue({ data: { items: [], next: null }, error: null });
     const id = "00000000-0000-4000-8000-000000000001";
     const time = "2027-01-01T00:00:00.123456Z";
+
     const resp = await parkedGET(
       new NextRequest(
-        endpoint + "?" + new URLSearchParams({ before: time, id, limit: "12" }),
+        `${endpoint}?${new URLSearchParams({ before: time, id, limit: "12" })}`,
+        { headers: callerHeaders(administrator) },
       ),
     );
+
     expect(resp.status).toBe(200);
-    expect(gates).toEqual([
-      "contributions.use_provider_actions",
-      "contributions.use_provider_actions",
-    ]);
-    expect(rpc).toHaveBeenCalledWith("parked_provider_work", {
+    const finance = { ...administrator, isTenantAdmin: false };
+    stubCommands(finance, [], rpc);
+
+    for (const method of ["GET", "POST"]) {
+      const denied = await (method === "GET" ? parkedGET : parkedPOST)(
+        new NextRequest(endpoint, { method, headers: callerHeaders(finance) }),
+      );
+
+      expect(denied.status).toBe(403);
+      await expect(denied.json()).resolves.toMatchObject({
+        error: "Forbidden: requires contributions.use_provider_actions",
+      });
+    }
+
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("parked_provider_work", {
       p_before: time,
       p_id: id,
       p_limit: 12,
     });
     expect(resp.headers.get("cache-control")).toContain("no-store");
   });
+
   it("returns the public session refusal and never includes the database message", async () => {
     rpc.mockResolvedValue({
       data: null,
@@ -54,10 +68,14 @@ describe("parked provider command routes", () => {
         message: "private processor details",
       },
     });
+
     const res = await parkedPOST(
       new NextRequest(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          ...callerHeaders(administrator),
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           kind: "operation",
           id: "00000000-0000-4000-8000-000000000001",
@@ -68,18 +86,26 @@ describe("parked provider command routes", () => {
         }),
       }),
     );
+
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
+      requestId,
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });
   });
+
   it("rejects an unpaired cursor and caller-supplied tenant before the database call", async () => {
     rpc.mockClear();
+
     const res = await parkedGET(
-      new NextRequest(endpoint + "?before=2027-01-01T00:00:00Z"),
+      new NextRequest(`${endpoint}?before=2027-01-01T00:00:00Z`, {
+        headers: callerHeaders(administrator),
+      }),
     );
+
     expect(res.status).toBe(400);
+
     const body = {
       kind: "operation",
       id: "00000000-0000-4000-8000-000000000001",
@@ -89,17 +115,73 @@ describe("parked provider command routes", () => {
       confirmed: true,
       tenantId: "other",
     };
+
     expect(
       (
         await parkedPOST(
           new NextRequest(endpoint, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              ...callerHeaders(administrator),
+              "Content-Type": "application/json",
+            },
             body: JSON.stringify(body),
           }),
         )
       ).status,
     ).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("answers an adoption refused for a payment the provider reported canceled with its own 409, and any other 55000 with the generic one", async () => {
+    const adopt = () =>
+      parkedPOST(
+        new NextRequest(endpoint, {
+          method: "POST",
+          headers: {
+            ...callerHeaders(administrator),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            kind: "event_case",
+            id: "00000000-0000-4000-8000-000000000001",
+            generation: 0,
+            action: "adopt",
+            reason: "Provider listing shows the collection",
+            confirmed: true,
+            lines: [
+              {
+                fund_id: "00000000-0000-4000-8000-000000000002",
+                amount: 10_300,
+              },
+            ],
+          }),
+        }),
+      );
+
+    for (const [hint, error] of [
+      [
+        "PARKED_PAYMENT_CANCELED",
+        "The provider reported this payment as canceled, so nothing was posted. Check it, then dismiss the case with a reason.",
+      ],
+      [
+        null,
+        "The item changed or the evidence does not support this decision. Refresh and review it.",
+      ],
+    ]) {
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "55000",
+          hint,
+          message: "Payment canceled at the provider",
+        },
+      });
+
+      const res = await adopt();
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ error });
+    }
   });
 });

@@ -1,4 +1,10 @@
-import { noStoreJson } from "./contract";
+import { z } from "zod";
+
+import {
+  FUND_RESTRICTION_CLASSES,
+  FUND_VISIBILITIES,
+  noStoreJson,
+} from "./contract";
 import { requireCrmAccess } from "../../crm/auth/access";
 import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -6,25 +12,30 @@ import { CRM_LOOKUP_CHUNK_SIZE } from "../crm/member-labels";
 import { parseAdminCrmReportParams } from "../crm/reports/query";
 import { buildAdminCrmReport } from "../crm/reports/service";
 
+import type {
+  OperationContext,
+  OperationOptions,
+} from "../../shared/with-operation";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
-  OrganizationFundRestrictionClass,
+  CrmReportRow,
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
-  OrganizationFundVisibility,
 } from "@asym/database/types";
 
 const PAGE_SIZE = 1000;
 
 const AWAITING_REVIEW_STATUSES = ["received", "needs_review", "ready_to_post"];
 
-interface ActiveFundRow {
-  id: string;
-  name: string;
-  public_visibility: OrganizationFundVisibility;
-  restriction_class: OrganizationFundRestrictionClass;
-  shortcut_rank: number | null;
-}
+const activeFundRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  public_visibility: z.enum(FUND_VISIBILITIES),
+  restriction_class: z.enum(FUND_RESTRICTION_CLASSES),
+  shortcut_rank: z.number().nullable(),
+});
+
+type ActiveFundRow = z.infer<typeof activeFundRowSchema>;
 
 interface AwaitingTotals {
   giftIds: Set<string>;
@@ -33,7 +44,9 @@ interface AwaitingTotals {
 }
 
 function assertRead(error: { message?: string } | null, message: string) {
-  if (error) throw new ApiHttpError(500, error.message || message);
+  if (error) {
+    throw new ApiHttpError(500, error.message || message);
+  }
 }
 
 async function readActiveOrganizationFunds(
@@ -49,8 +62,10 @@ async function readActiveOrganizationFunds(
     .eq("is_active", true)
     .order("shortcut_rank", { ascending: true, nullsFirst: false })
     .order("name", { ascending: true });
+
   assertRead(error, "Failed to load organization funds.");
-  return (data ?? []) as ActiveFundRow[];
+
+  return activeFundRowSchema.array().parse(data ?? []);
 }
 
 async function readAwaitingReview(
@@ -59,6 +74,7 @@ async function readAwaitingReview(
   fundIds: ReadonlySet<string>,
 ): Promise<Map<string, AwaitingTotals>> {
   const currencyByGift = new Map<string, string | null>();
+
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await sessionClient
       .from("staged_gifts")
@@ -68,18 +84,25 @@ async function readAwaitingReview(
       .in("status", AWAITING_REVIEW_STATUSES)
       .order("id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
+
     assertRead(error, "Failed to load gifts awaiting review.");
-    const page = (data ?? []) as Array<{ id: string; currency: string | null }>;
+    const page = data ?? [];
+
     for (const gift of page) {
       currencyByGift.set(gift.id, gift.currency?.toLowerCase() ?? null);
     }
-    if (page.length === 0) break;
+
+    if (page.length === 0) {
+      break;
+    }
   }
 
   const byFund = new Map<string, AwaitingTotals>();
   const giftIds = [...currencyByGift.keys()];
+
   for (let start = 0; start < giftIds.length; start += CRM_LOOKUP_CHUNK_SIZE) {
     const chunk = giftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE);
+
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data, error } = await sessionClient
         .from("staged_gift_allocations")
@@ -88,35 +111,55 @@ async function readAwaitingReview(
         .in("staged_gift_id", chunk)
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
+
       assertRead(error, "Failed to load allocations awaiting review.");
-      const page = (data ?? []) as Array<{
+
+      const page: {
         staged_gift_id: string;
         fund_id: string | null;
         amount: number | string | null;
-      }>;
+      }[] = data ?? [];
+
       for (const allocation of page) {
         const cents = Number(allocation.amount ?? 0);
-        if (!allocation.fund_id || !fundIds.has(allocation.fund_id)) continue;
-        if (!(cents > 0)) continue;
+
+        if (!allocation.fund_id || !fundIds.has(allocation.fund_id)) {
+          continue;
+        }
+
+        if (!(cents > 0)) {
+          continue;
+        }
+
         const totals = byFund.get(allocation.fund_id) ?? {
           amountCents: 0,
           currencies: new Set<string>(),
           giftIds: new Set<string>(),
         };
+
         totals.amountCents += cents;
         totals.giftIds.add(allocation.staged_gift_id);
         const currency = currencyByGift.get(allocation.staged_gift_id);
-        if (currency) totals.currencies.add(currency);
+
+        if (currency) {
+          totals.currencies.add(currency);
+        }
+
         byFund.set(allocation.fund_id, totals);
       }
-      if (page.length === 0) break;
+
+      if (page.length === 0) {
+        break;
+      }
     }
   }
+
   return byFund;
 }
 
-export function currenciesOf(metadata: Record<string, unknown> | undefined) {
+export function currenciesOf(metadata: CrmReportRow["metadata"] | undefined) {
   const value = metadata?.currencies;
+
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
@@ -144,11 +187,13 @@ export async function buildOrganizationFundsSummary(input: {
       tenantId: input.tenantId,
     }),
   ]);
+
   const awaiting = await readAwaitingReview(
     input.sessionClient,
     input.tenantId,
     new Set(funds.map((fund) => fund.id)),
   );
+
   const rows = new Map(report.rows.map((row) => [row.id, row]));
 
   return {
@@ -159,6 +204,7 @@ export async function buildOrganizationFundsSummary(input: {
       const currencies = currenciesOf(row?.metadata);
       const review = awaiting.get(fund.id);
       const reviewCurrencies = [...(review?.currencies ?? [])].sort();
+
       return {
         awaitingReview: {
           amountCents:
@@ -180,30 +226,41 @@ export async function buildOrganizationFundsSummary(input: {
   };
 }
 
-export const GET = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.report.read",
-      resourceType: "report",
+export const FUND_SUMMARY_ACCESS = Object.freeze({
+  capability: "admin.reports.view",
+} satisfies OperationOptions);
+
+export async function readFundSummary({
+  auth,
+  request,
+  requestId,
+  sessionClient,
+}: OperationContext) {
+  const actor = requireCrmAccess(auth, {
+    action: "crm.report.read",
+    resourceType: "report",
+  });
+
+  try {
+    const { filters } = parseAdminCrmReportParams(
+      new URL(request.url).searchParams,
+    );
+
+    const summary = await buildOrganizationFundsSummary({
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      sessionClient,
+      tenantId: actor.tenantId,
     });
-    try {
-      const { filters } = parseAdminCrmReportParams(
-        new URL(request.url).searchParams,
-      );
-      const summary = await buildOrganizationFundsSummary({
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-        sessionClient,
-        tenantId: actor.tenantId,
-      });
-      return noStoreJson({ ...summary, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to load organization funds.",
-        requestId,
-      );
-    }
-  },
-  { capability: "admin.reports.view" },
-);
+
+    return noStoreJson({ ...summary, requestId });
+  } catch (error) {
+    return toErrorResponse(
+      error,
+      "Failed to load organization funds.",
+      requestId,
+    );
+  }
+}
+
+export const GET = withOperation(readFundSummary, FUND_SUMMARY_ACCESS);

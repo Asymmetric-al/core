@@ -58,7 +58,8 @@ passing database error must not have that effect.
    proxy's membership read both report a failed read only as `reader_error`, so
    the underlying error would otherwise be lost. `withReadErrorCause` in
    `principal/reader.ts` wraps a reader and remembers that error: the Supabase
-   error when the reader wrapped one, otherwise what was thrown. The proxy
+   error when the reader wrapped one, otherwise what was thrown when it is an
+   object (non-object throws record `undefined`). The proxy
    (`readSurfaceAssignments` in `middleware.ts`) passes it to the
    `membership_query_failed` diagnostic in `access-diagnostics.ts`, which logs
    only an error code from a fixed list and a failure class, never the raw

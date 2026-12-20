@@ -1,4 +1,5 @@
 "use client";
+
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import {
@@ -47,9 +48,11 @@ import {
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ProfileReviewList } from "./profile-review-list";
+import { isString, runDetached } from "../_lib/route-guards";
 import {
   PublicationPolicyDialog,
   UpdateReviewActions,
@@ -60,71 +63,83 @@ import {
   readModeration,
   useModerationFeed,
   useModerationScope,
-  type ModerationPost,
-  type ModerationPostsResponse,
-  type ModerationRead,
-  type PublicationMode,
+} from "./use-moderation-feed";
+import type {
+  ModerationPost,
+  ModerationPostsResponse,
+  ModerationRead,
+  PublicationMode,
 } from "./use-moderation-feed";
 
 import { UnknownOutcomeError } from "@/features/mission-control/route-answer";
 import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
-const REVIEW_STATES: Record<
-  string,
-  {
-    label: string;
-    variant: "success" | "warning" | "destructive-subtle" | "secondary";
-  }
-> = {
-  submitted: { label: "Waiting for review", variant: "warning" },
-  approved: { label: "Approved", variant: "success" },
-  rejected: { label: "Not approved", variant: "destructive-subtle" },
-  withdrawn: { label: "Withdrawn", variant: "secondary" },
+type ReviewBadgeInfo = {
+  label: string;
+  variant: "success" | "warning" | "destructive-subtle" | "secondary";
 };
 
-const POST_STATUSES: Record<
-  string,
-  {
-    label: string;
-    variant:
-      | "success"
-      | "warning"
-      | "destructive-subtle"
-      | "secondary"
-      | "outline";
-  }
-> = {
-  published: { label: "Published", variant: "success" },
-  pending_review: { label: "Waiting for review", variant: "warning" },
-  flagged: { label: "Flagged", variant: "destructive-subtle" },
-  hidden: { label: "Hidden", variant: "secondary" },
-  draft: { label: "Draft", variant: "outline" },
-  archived: { label: "Archived", variant: "secondary" },
+type PostStatusBadgeInfo = {
+  label: string;
+  variant:
+    | "success"
+    | "warning"
+    | "destructive-subtle"
+    | "secondary"
+    | "outline";
 };
+
+const REVIEW_STATES = new Map<string, ReviewBadgeInfo>([
+  ["submitted", { label: "Waiting for review", variant: "warning" }],
+  ["approved", { label: "Approved", variant: "success" }],
+  ["rejected", { label: "Not approved", variant: "destructive-subtle" }],
+  ["withdrawn", { label: "Withdrawn", variant: "secondary" }],
+]);
+
+const POST_STATUSES = new Map<string, PostStatusBadgeInfo>([
+  ["published", { label: "Published", variant: "success" }],
+  ["pending_review", { label: "Waiting for review", variant: "warning" }],
+  ["flagged", { label: "Flagged", variant: "destructive-subtle" }],
+  ["hidden", { label: "Hidden", variant: "secondary" }],
+  ["draft", { label: "Draft", variant: "outline" }],
+  ["archived", { label: "Archived", variant: "secondary" }],
+]);
 
 function ReviewMark({ state }: { state: ModerationPost["review_state"] }) {
-  const mark = state ? REVIEW_STATES[state] : undefined;
+  const mark = state ? REVIEW_STATES.get(state) : undefined;
+
   return mark ? <Badge variant={mark.variant}>{mark.label}</Badge> : null;
 }
 
 function staffLabel(value: string | null | undefined, fallback: string) {
   const words = value?.trim().replaceAll(/[_-]+/g, " ").toLowerCase();
+
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : fallback;
 }
 
 function bodyText(content: string) {
   const parsed = parseContent(content);
-  if (typeof parsed === "string")
+
+  if (isString(parsed)) {
     return extractPlainText(
-      parsed.replace(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
+      parsed.replaceAll(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
     );
+  }
+
   function words(
     node: Exclude<ReturnType<typeof parseContent>, string>,
   ): string {
-    if (node.type === "text") return node.text ?? "";
-    if (node.type === "hardBreak") return "\n";
+    if (node.type === "text") {
+      return node.text ?? "";
+    }
+
+    if (node.type === "hardBreak") {
+      return "\n";
+    }
+
     const text = (node.content ?? []).map(words).join("");
+
     return (
       text +
       (["paragraph", "heading", "listItem", "blockquote"].includes(
@@ -134,8 +149,10 @@ function bodyText(content: string) {
         : "")
     );
   }
+
   return words(parsed).trim();
 }
+
 function LoadError({
   name,
   error,
@@ -157,6 +174,7 @@ function LoadError({
     </Alert>
   );
 }
+
 function Loading({ name }: { name: string }) {
   return (
     <div role="status" aria-label={`Loading ${name}`}>
@@ -164,6 +182,7 @@ function Loading({ name }: { name: string }) {
     </div>
   );
 }
+
 function PostFilter({
   label,
   items,
@@ -179,7 +198,11 @@ function PostFilter({
     <Select<string>
       items={items}
       value={value}
-      onValueChange={(next) => next && onChange(next)}
+      onValueChange={(next) => {
+        if (next) {
+          onChange(next);
+        }
+      }}
     >
       <SelectTrigger aria-label={label}>
         <SelectValue />
@@ -194,6 +217,7 @@ function PostFilter({
     </Select>
   );
 }
+
 function Posts({
   data,
   policies,
@@ -210,8 +234,10 @@ function Posts({
   const [visibility, setVisibility] = useState("all");
   const [postType, setPostType] = useState("all");
   const [sort, setSort] = useState("newest");
+
   const filtered =
     search.trim() !== "" || visibility !== "all" || postType !== "all";
+
   const engagement = (post: ModerationPostsResponse["posts"][number]) =>
     [
       post.like_count,
@@ -219,6 +245,7 @@ function Posts({
       post.fires_count,
       post.comment_count,
     ].reduce<number>((sum, value) => sum + (value ?? 0), 0);
+
   const updates = data.posts
     .filter(
       (post) =>
@@ -235,6 +262,7 @@ function Posts({
         : (sort === "oldest" ? 1 : -1) *
           (a.created_at ?? "").localeCompare(b.created_at ?? ""),
     );
+
   const values = (key: "visibility" | "post_type", label: string) => [
     { value: "all", label },
     ...[
@@ -248,6 +276,7 @@ function Posts({
       label: staffLabel(value, "Unavailable"),
     })),
   ];
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -321,10 +350,11 @@ function Posts({
                     ) : null}
                     <Badge
                       variant={
-                        POST_STATUSES[post.status ?? ""]?.variant ?? "outline"
+                        POST_STATUSES.get(post.status ?? "")?.variant ??
+                        "outline"
                       }
                     >
-                      {POST_STATUSES[post.status ?? ""]?.label ??
+                      {POST_STATUSES.get(post.status ?? "")?.label ??
                         staffLabel(post.status, "Status unavailable")}
                     </Badge>
                     <Badge variant="outline">
@@ -412,132 +442,14 @@ function Posts({
 
 type Notice = { text: string; times: number };
 
-export default function ContentModerationPage() {
-  const id = useId();
-  const queryClient = useQueryClient();
-  const scope = useModerationScope();
-  const decisions = useRereadAfterUnknown<ModerationRead>(
-    [...scope, "decisions"],
-    { refetch: () => readModeration(queryClient, scope) },
-  );
-  const [notices, setNotices] = useState<ReadonlyMap<string, Notice>>(
-    () => new Map(),
-  );
-  const [deferred, setDeferred] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [actions] = useState(() => {
-    const sent = new Map<string, number>();
-    const reported = new Map<string, number>();
-    const dialogs = new Set<string>();
-    const pending = new Map<string, string>();
-    const announce = (key: string, text: string) =>
-      setNotices((current) =>
-        new Map(current).set(key, {
-          text,
-          times: (current.get(key)?.times ?? 0) + 1,
-        }),
-      );
-    const defer = () => setDeferred(new Set(pending.keys()));
-    return {
-      dialogVisibility: (id: string, visible: boolean) => {
-        if (visible) dialogs.add(id);
-        else if (dialogs.delete(id) && dialogs.size === 0) {
-          for (const [key, text] of pending) announce(key, text);
-          pending.clear();
-          defer();
-        }
-      },
-      announce: (key: string, text: string) => {
-        if (dialogs.size === 0) return announce(key, text);
-        pending.set(key, text);
-        defer();
-      },
-      settle: (key: string) => {
-        if (pending.delete(key)) defer();
-        setNotices((current) => {
-          if (!current.has(key)) return current;
-          const next = new Map(current);
-          next.delete(key);
-          return next;
-        });
-      },
-      begin: (key: string) => {
-        const turn = (sent.get(key) ?? 0) + 1;
-        sent.set(key, turn);
-        return {
-          latest: () => sent.get(key) === turn,
-          report: () => {
-            if ((reported.get(key) ?? 0) >= turn) return false;
-            reported.set(key, turn);
-            return true;
-          },
-        };
-      },
-    };
-  });
-  const shown = new Map(notices);
-  for (const [key, write] of Object.entries(decisions.holds))
-    if (!shown.has(key) && !deferred.has(key))
-      shown.set(key, { text: write.message, times: 0 });
-  return (
-    <ModerationNotice
-      value={{
-        unconfirmed: (key, text, shows) => {
-          actions.announce(key, text);
-          decisions.afterWriteError(new UnknownOutcomeError(text), key, shows);
-        },
-        settle: actions.settle,
-        held: decisions.held,
-        dialogVisibility: actions.dialogVisibility,
-        begin: actions.begin,
-      }}
-    >
-      <ModerationQueuePage
-        notice={[...shown].map(([key, notice], index) => {
-          const held = decisions.held(key);
-          return (
-            <Alert key={`${key}:${notice.times}`} variant="warning">
-              <AlertTitle>Not confirmed</AlertTitle>
-              <AlertDescription>
-                <p id={`${id}-notice-${index}`}>{notice.text}</p>
-                {held && decisions.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
-                {held ? (
-                  decisions.readFailed ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-describedby={`${id}-notice-${index}`}
-                      onClick={decisions.readAgain}
-                    >
-                      Read again
-                    </Button>
-                  ) : null
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-describedby={`${id}-notice-${index}`}
-                    onClick={() => actions.settle(key)}
-                  >
-                    Dismiss
-                  </Button>
-                )}
-              </AlertDescription>
-            </Alert>
-          );
-        })}
-      />
-    </ModerationNotice>
-  );
-}
-
 function ModerationQueuePage({ notice }: { notice: ReactNode }) {
   const { posts, review, comments, policies } = useModerationFeed();
   const missionControl = useMC();
+
   const canSetPolicy = missionControl.hasCapability(
     "safety.restrict_publication",
   );
+
   const policyModes = policies.isSuccess
     ? new Map(
         policies.data.policies
@@ -545,10 +457,105 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
           .map((policy) => [policy.ministry_assignment_id, policy.mode]),
       )
     : null;
+
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
+
   const tab =
     selectedTab ??
     (review.isSuccess && review.data.posts.length === 0 ? "all" : "review");
+
+  let reviewCountState: "loading" | "unavailable" | "ready" = "ready";
+
+  if (review.isPending) {
+    reviewCountState = "loading";
+  } else if (review.isError) {
+    reviewCountState = "unavailable";
+  }
+
+  let reviewTabContent: ReactNode;
+
+  if (review.isError) {
+    reviewTabContent = (
+      <LoadError
+        name="review queue"
+        error={review.error}
+        retry={() => runDetached(review.refetch())}
+      />
+    );
+  } else if (review.isPending) {
+    reviewTabContent = <Loading name="review queue" />;
+  } else {
+    reviewTabContent = (
+      <Posts
+        data={review.data}
+        policies={policyModes}
+        policiesFailed={policies.isError}
+        canSetPolicy={canSetPolicy}
+      />
+    );
+  }
+
+  let allPostsTabContent: ReactNode;
+
+  if (posts.isError) {
+    allPostsTabContent = (
+      <LoadError
+        name="posts"
+        error={posts.error}
+        retry={() => runDetached(posts.refetch())}
+      />
+    );
+  } else if (posts.isPending) {
+    allPostsTabContent = <Loading name="posts" />;
+  } else {
+    allPostsTabContent = (
+      <Posts
+        data={posts.data}
+        policies={policyModes}
+        policiesFailed={policies.isError}
+        canSetPolicy={canSetPolicy}
+      />
+    );
+  }
+
+  let commentsCardContent: ReactNode;
+
+  if (comments.isError) {
+    commentsCardContent = (
+      <LoadError
+        name="comments"
+        error={comments.error}
+        retry={() => runDetached(comments.refetch())}
+      />
+    );
+  } else if (comments.isPending) {
+    commentsCardContent = <Loading name="comments" />;
+  } else {
+    commentsCardContent = (
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">
+          {comments.data.total === null
+            ? `Showing up to 20 recent comments; total unavailable.`
+            : `Showing the latest ${comments.data.comments.length} of ${comments.data.total} comments.`}
+        </p>
+        {comments.data.comments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No comments yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-4">
+            {comments.data.comments.map((comment) => (
+              <li key={comment.id}>
+                <p className="text-sm font-medium">
+                  {authorName(comment.author)}
+                </p>
+                <RichTextViewer value={comment.content ?? ""} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   return (
     <PageShell
       title="Moderation"
@@ -583,13 +590,7 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
             <MetricCard
               compactOnPhone
               label="Waiting for review"
-              state={
-                review.isPending
-                  ? "loading"
-                  : review.isError
-                    ? "unavailable"
-                    : "ready"
-              }
+              state={reviewCountState}
               unavailableReason="Couldn’t load the review count."
               value={review.data?.total}
               detail="Submitted by missionaries"
@@ -610,54 +611,20 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
                 <TabsTrigger value="all">All posts</TabsTrigger>
                 <TabsTrigger value="profiles">Profiles</TabsTrigger>
               </TabsList>
-              <TabsContent value="review">
-                {review.isError ? (
-                  <LoadError
-                    name="review queue"
-                    error={review.error}
-                    retry={() => void review.refetch()}
-                  />
-                ) : review.isPending ? (
-                  <Loading name="review queue" />
-                ) : (
-                  <Posts
-                    data={review.data}
-                    policies={policyModes}
-                    policiesFailed={policies.isError}
-                    canSetPolicy={canSetPolicy}
-                  />
-                )}
-              </TabsContent>
+              <TabsContent value="review">{reviewTabContent}</TabsContent>
               <TabsContent value="profiles">
                 <ProfileReviewList
                   policies={policies.data?.policies}
                   canSetPolicy={canSetPolicy}
                 />
               </TabsContent>
-              <TabsContent value="all">
-                {posts.isError ? (
-                  <LoadError
-                    name="posts"
-                    error={posts.error}
-                    retry={() => void posts.refetch()}
-                  />
-                ) : posts.isPending ? (
-                  <Loading name="posts" />
-                ) : (
-                  <Posts
-                    data={posts.data}
-                    policies={policyModes}
-                    policiesFailed={policies.isError}
-                    canSetPolicy={canSetPolicy}
-                  />
-                )}
-              </TabsContent>
+              <TabsContent value="all">{allPostsTabContent}</TabsContent>
             </Tabs>
             {posts.isError && tab !== "all" ? (
               <LoadError
                 name="post counts"
                 error={posts.error}
-                retry={() => void posts.refetch()}
+                retry={() => runDetached(posts.refetch())}
               />
             ) : null}
           </section>
@@ -675,45 +642,170 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
                   Recent comments
                 </CardTitle>
               </CardHeader>
-              <CardContent>
-                {comments.isError ? (
-                  <LoadError
-                    name="comments"
-                    error={comments.error}
-                    retry={() => void comments.refetch()}
-                  />
-                ) : comments.isPending ? (
-                  <Loading name="comments" />
-                ) : (
-                  <div className="flex flex-col gap-4">
-                    <p className="text-sm text-muted-foreground">
-                      {comments.data.total === null
-                        ? `Showing up to 20 recent comments; total unavailable.`
-                        : `Showing the latest ${comments.data.comments.length} of ${comments.data.total} comments.`}
-                    </p>
-                    {comments.data.comments.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">
-                        No comments yet.
-                      </p>
-                    ) : (
-                      <ul className="flex flex-col gap-4">
-                        {comments.data.comments.map((comment) => (
-                          <li key={comment.id}>
-                            <p className="text-sm font-medium">
-                              {authorName(comment.author)}
-                            </p>
-                            <RichTextViewer value={comment.content ?? ""} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </CardContent>
+              <CardContent>{commentsCardContent}</CardContent>
             </Card>
           </section>
         </div>
       </div>
     </PageShell>
+  );
+}
+
+export default function ContentModerationPage() {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const scope = useModerationScope();
+
+  const decisions = useRereadAfterUnknown<ModerationRead>(
+    [...scope, "decisions"],
+    { refetch: () => readModeration(queryClient, scope) },
+  );
+
+  const [notices, setNotices] = useState<ReadonlyMap<string, Notice>>(
+    () => new Map(),
+  );
+
+  const [deferred, setDeferred] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  const [actions] = useState(() => {
+    const sent = new Map<string, number>();
+    const reported = new Map<string, number>();
+    const dialogs = new Set<string>();
+    const pending = new Map<string, string>();
+
+    const announce = (key: string, text: string) =>
+      setNotices((current) =>
+        new Map(current).set(key, {
+          text,
+          times: (current.get(key)?.times ?? 0) + 1,
+        }),
+      );
+
+    const defer = () => setDeferred(new Set(pending.keys()));
+
+    return {
+      dialogVisibility: (dialogId: string, visible: boolean) => {
+        if (visible) {
+          dialogs.add(dialogId);
+        } else if (dialogs.delete(dialogId) && dialogs.size === 0) {
+          for (const [key, text] of pending) {
+            announce(key, text);
+          }
+
+          pending.clear();
+          defer();
+        }
+      },
+      announce: (key: string, text: string) => {
+        if (dialogs.size === 0) {
+          announce(key, text);
+
+          return;
+        }
+
+        pending.set(key, text);
+        defer();
+      },
+      settle: (key: string) => {
+        if (pending.delete(key)) {
+          defer();
+        }
+
+        setNotices((current) => {
+          if (!current.has(key)) {
+            return current;
+          }
+
+          const next = new Map(current);
+          next.delete(key);
+
+          return next;
+        });
+      },
+      begin: (key: string) => {
+        const turn = (sent.get(key) ?? 0) + 1;
+        sent.set(key, turn);
+
+        return {
+          latest: () => sent.get(key) === turn,
+          report: () => {
+            if ((reported.get(key) ?? 0) >= turn) {
+              return false;
+            }
+
+            reported.set(key, turn);
+
+            return true;
+          },
+        };
+      },
+    };
+  });
+
+  const shown = new Map(notices);
+
+  for (const [key, write] of Object.entries(decisions.holds)) {
+    if (!shown.has(key) && !deferred.has(key)) {
+      shown.set(key, { text: write.message, times: 0 });
+    }
+  }
+
+  return (
+    <ModerationNotice
+      value={{
+        unconfirmed: (key, text, shows) => {
+          actions.announce(key, text);
+          decisions.afterWriteError(new UnknownOutcomeError(text), key, shows);
+        },
+        settle: actions.settle,
+        held: decisions.held,
+        dialogVisibility: actions.dialogVisibility,
+        begin: actions.begin,
+      }}
+    >
+      <ModerationQueuePage
+        notice={[...shown].map(([key, notice], index) => {
+          const held = decisions.held(key);
+          let noticeAction: ReactNode = null;
+
+          if (!held) {
+            noticeAction = (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`${id}-notice-${index}`}
+                onClick={() => actions.settle(key)}
+              >
+                Dismiss
+              </Button>
+            );
+          } else if (decisions.readFailed) {
+            noticeAction = (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`${id}-notice-${index}`}
+                onClick={decisions.readAgain}
+              >
+                Read again
+              </Button>
+            );
+          }
+
+          return (
+            <Alert key={`${key}:${notice.times}`} variant="warning">
+              <AlertTitle>Not confirmed</AlertTitle>
+              <AlertDescription>
+                <p id={`${id}-notice-${index}`}>{notice.text}</p>
+                {held && decisions.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
+                {noticeAction}
+              </AlertDescription>
+            </Alert>
+          );
+        })}
+      />
+    </ModerationNotice>
   );
 }

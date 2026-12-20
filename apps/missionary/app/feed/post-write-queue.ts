@@ -1,37 +1,56 @@
-import { fetchJsonResult } from "@asym/lib/http/fetch-result";
+import { fetchDecodedJsonResult } from "@asym/lib/http/fetch-result";
+import { z } from "zod";
 
-import { answeredWithRow, type Post, type SavedWords } from "./feed-model";
+import { answeredWithRow, postRow } from "./feed-model";
+import type { SavedWords } from "./feed-model";
 
 import type { FetchFailure } from "@asym/lib/http/fetch-result";
 
 type PostWrite = SavedWords & {
   autosave?: true;
 };
+
 type PendingWrite = {
   tail: Promise<unknown>;
   revision: string | null | undefined;
 };
 
-export type SavedAnswer = { post: Post; revision?: unknown };
+export const savedAnswer = z.looseObject({
+  post: postRow,
+  revision: z.unknown().optional(),
+});
+
+export type SavedAnswer = z.infer<typeof savedAnswer>;
+
+export class HeldSaveError extends Error {
+  constructor() {
+    super("Held save");
+    this.name = "HeldSaveError";
+  }
+}
 
 const heldSave = () => ({
   ok: false as const,
   error: {
     kind: "network" as const,
-    cause: new HeldSave(),
+    cause: new HeldSaveError(),
     message: "This update must be refreshed before it is saved again.",
   },
 });
 
-export class HeldSave extends Error {}
-
 export function isHeldSave(error: FetchFailure) {
-  return error.kind === "network" && error.cause instanceof HeldSave;
+  return error.kind === "network" && error.cause instanceof HeldSaveError;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
 }
 
 export function boundRevision(answer: SavedAnswer): string | null {
-  if (typeof answer.revision === "string" && answer.revision !== "")
+  if (isNonEmptyString(answer.revision)) {
     return answer.revision;
+  }
+
   return answer.revision === undefined && answeredWithRow(answer.post)
     ? (answer.post.updated_at ?? null)
     : null;
@@ -50,8 +69,9 @@ export function writeExistingPost(
     tail: Promise.resolve(),
     revision,
   };
+
   const write = async () => {
-    if (!canDispatch())
+    if (!canDispatch()) {
       return {
         ok: false as const,
         error: {
@@ -60,25 +80,43 @@ export function writeExistingPost(
           message: "The editor no longer permits this save.",
         },
       };
-    if (isHeld() || !pending.revision) return heldSave();
-    const result = await fetchJsonResult<SavedAnswer>(`/api/posts/${postId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...updates,
-        expected_updated_at: pending.revision,
-      }),
-    });
-    if (result.ok) pending.revision = boundRevision(result.data) ?? undefined;
+    }
+
+    if (isHeld() || !pending.revision) {
+      return heldSave();
+    }
+
+    const result = await fetchDecodedJsonResult(
+      `/api/posts/${postId}`,
+      (body) => savedAnswer.parse(body),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...updates,
+          expected_updated_at: pending.revision,
+        }),
+      },
+    );
+
+    if (result.ok) {
+      pending.revision = boundRevision(result.data) ?? undefined;
+    }
+
     return result;
   };
-  const request = pending.tail.then(write, write);
+
+  const request = pending.tail.catch(() => undefined).then(write);
   pending.tail = request;
   pendingWrites.set(postId, pending);
+
   const clear = () => {
-    if (pendingWrites.get(postId)?.tail === request)
+    if (pendingWrites.get(postId)?.tail === request) {
       pendingWrites.delete(postId);
+    }
   };
-  void request.then(clear, clear);
+
+  request.finally(clear).catch(() => undefined);
+
   return request;
 }

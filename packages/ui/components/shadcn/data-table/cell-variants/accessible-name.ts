@@ -1,3 +1,5 @@
+import { isText } from "../../../../lib/guards";
+
 import type { Cell, RowData } from "../tanstack";
 
 export function cellEditorAccessibleName<TData extends RowData, TValue>(
@@ -6,6 +8,7 @@ export function cellEditorAccessibleName<TData extends RowData, TValue>(
   const column = cell?.column;
   const label = column?.columnDef.meta?.label;
   const header = column?.columnDef.header;
-  const name = label ?? (typeof header === "string" ? header : column?.id);
+  const name = label ?? (isText(header) ? header : column?.id);
+
   return name ? `Edit ${name}` : "Edit cell value";
 }

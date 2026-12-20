@@ -3,25 +3,32 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = process.cwd();
+
 const previewPath =
   "apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page.tsx";
+
 const notFoundPath =
   "apps/admin/app/(payload)/web-studio/[[...segments]]/not-found.tsx";
 
 function sourceAt(filePath: string) {
+  let kind = ts.ScriptKind.JS;
+
+  if (filePath.endsWith(".tsx")) {
+    kind = ts.ScriptKind.TSX;
+  } else if (filePath.endsWith(".ts")) {
+    kind = ts.ScriptKind.TS;
+  }
+
   return ts.createSourceFile(
     filePath,
-    readFileSync(path.resolve(root, filePath), "utf8"),
+    readFileSync(path.resolve(root, filePath), "utf-8"),
     ts.ScriptTarget.Latest,
     true,
-    filePath.endsWith(".tsx")
-      ? ts.ScriptKind.TSX
-      : filePath.endsWith(".ts")
-        ? ts.ScriptKind.TS
-        : ts.ScriptKind.JS,
+    kind,
   );
 }
 
@@ -30,11 +37,17 @@ function nodesMatching<T extends ts.Node>(
   predicate: (node: ts.Node) => node is T,
 ) {
   const matches: T[] = [];
+
   function visit(node: ts.Node) {
-    if (predicate(node)) matches.push(node);
+    if (predicate(node)) {
+      matches.push(node);
+    }
+
     ts.forEachChild(node, visit);
   }
+
   visit(rootNode);
+
   return matches;
 }
 
@@ -47,20 +60,30 @@ function callsTo(source: ts.SourceFile, name: string, owner: ts.Node = source) {
 function callTo(source: ts.SourceFile, name: string) {
   const matches = callsTo(source, name);
   expect(matches, `Expected one actual ${name} call`).toHaveLength(1);
-  return matches[0]!;
+
+  const call = matches[0];
+  assert.isDefined(call);
+
+  return call;
 }
 
 function fields(source: ts.SourceFile, expression: ts.Node | undefined) {
-  if (!expression || !ts.isObjectLiteralExpression(expression))
+  if (!expression || !ts.isObjectLiteralExpression(expression)) {
     throw new Error("Expected the actual call's options object");
+  }
+
   return Object.fromEntries(
     expression.properties.flatMap((property) => {
-      if (ts.isPropertyAssignment(property))
+      if (ts.isPropertyAssignment(property)) {
         return [
           [property.name.getText(source), property.initializer.getText(source)],
         ];
-      if (ts.isShorthandPropertyAssignment(property))
+      }
+
+      if (ts.isShorthandPropertyAssignment(property)) {
         return [[property.name.text, property.name.text]];
+      }
+
       return [];
     }),
   );
@@ -70,7 +93,11 @@ function guardFor(source: ts.SourceFile, condition: string) {
   const guard = nodesMatching(source, ts.isIfStatement).find(
     (statement) => statement.expression.getText(source) === condition,
   );
-  if (!guard) throw new Error(`Missing actual ${condition} guard`);
+
+  if (!guard) {
+    throw new Error(`Missing actual ${condition} guard`);
+  }
+
   return guard;
 }
 
@@ -81,6 +108,7 @@ describe("Shadscan CMS boundary evidence", () => {
       "apps/admin/app/(payload)/layout.tsx",
     ]) {
       const source = sourceAt(filePath);
+
       const blockingDeclaration = source.statements.find(
         (statement) =>
           ts.isVariableStatement(statement) &&
@@ -93,6 +121,7 @@ describe("Shadscan CMS boundary evidence", () => {
               declaration.initializer?.kind === ts.SyntaxKind.FalseKeyword,
           ),
       );
+
       expect(
         blockingDeclaration,
         `${filePath} must explicitly choose Block`,
@@ -101,11 +130,14 @@ describe("Shadscan CMS boundary evidence", () => {
         ts.SyntaxKind.AwaitExpression,
       );
     }
+
     const preview = sourceAt(previewPath);
+
     const suspendedContent = nodesMatching(
       preview,
       ts.isJsxOpeningElement,
     ).some((element) => element.tagName.getText(preview) === "Suspense");
+
     expect(suspendedContent).toBe(false);
   });
 
@@ -119,11 +151,11 @@ describe("Shadscan CMS boundary evidence", () => {
     // Through the tenant helper, the plain redirect outside the segment
     // (council round 1, A10).
     const redirect = callsTo(source, "redirectInTenant", unauthenticated)[0];
-    expect(redirect).toBeDefined();
+    assert.isDefined(redirect);
     expect(authenticate.getStart()).toBeLessThan(unauthenticated.getStart());
     expect(unauthenticated.end).toBeLessThan(read.getStart());
-    expect(redirect!.arguments[0]?.getText(source)).toContain("/login?next=");
-    expect(redirect!.arguments[0]?.getText(source)).toContain(
+    expect(redirect.arguments[0]?.getText(source)).toContain("/login?next=");
+    expect(redirect.arguments[0]?.getText(source)).toContain(
       "encodeURIComponent",
     );
 
@@ -135,16 +167,20 @@ describe("Shadscan CMS boundary evidence", () => {
       req: "authedReq",
       user: "auth.user",
     });
+
     const authenticatedRequest = nodesMatching(
       source,
       ts.isVariableDeclaration,
     ).find((declaration) => declaration.name.getText(source) === "authedReq");
-    expect(authenticatedRequest).toBeDefined();
+
+    assert.isDefined(authenticatedRequest);
+
     const createRequest = callsTo(
       source,
       "createPayloadRequest",
-      authenticatedRequest!,
+      authenticatedRequest,
     )[0];
+
     expect(fields(source, createRequest?.arguments[0])).toMatchObject({
       payload: "payload",
       user: "auth.user",
@@ -163,9 +199,11 @@ describe("Shadscan CMS boundary evidence", () => {
       'from "@/src/cms-ui/web-studio/flows/WebStudioNotFoundView";',
     );
     expect(route.text).toMatch(/return <WebStudioNotFoundView \/>;/);
+
     const view = sourceAt(
       "apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView.tsx",
     );
+
     // Staff get links back to Web Studio and Mission Control.
     expect(view.text).toMatch(
       /<Link href="\/web-studio"[^>]*>\s*Back to Web Studio\s*<\/Link>/,
@@ -180,25 +218,32 @@ describe("Shadscan CMS boundary evidence", () => {
       /import \{[^}]*\bNotFoundClient\b[^}]*\} from "@payloadcms\/ui";/,
     );
     expect(view.text).toContain("return <NotFoundClient />;");
+
     const requireAdmin = createRequire(
       path.join(root, "apps/admin/package.json"),
     );
+
     const viewsPath = requireAdmin.resolve("@payloadcms/next/views");
+
     const uiServerPath = requireAdmin.resolve(
       "@payloadcms/ui/views/NotFound/page",
     );
+
     const server = sourceAt(uiServerPath);
     expect(
       callsTo(server, "_jsx").some(
         (call) => call.arguments[0]?.getText(server) === "NotFoundClient",
       ),
     ).toBe(true);
+
     const client = sourceAt(
       path.join(path.dirname(uiServerPath), "index.client.js"),
     );
+
     const recovery = callsTo(client, "_jsx").find(
       (call) => call.arguments[0]?.getText(client) === "Button",
     );
+
     expect(recovery).toBeDefined();
     const options = fields(client, recovery?.arguments[1]);
     expect(options.el).toBe('"link"');
@@ -207,19 +252,32 @@ describe("Shadscan CMS boundary evidence", () => {
     expect(client.text).toMatch(/admin:\s*adminRoute/);
 
     const config = sourceAt("apps/admin/payload.config.ts");
+
     const routes = nodesMatching(config, ts.isPropertyAssignment).find(
       (property) => property.name.getText(config) === "routes",
     );
+
     expect(fields(config, routes?.initializer).admin).toBe('"/web-studio"');
-    const installed = JSON.parse(
-      readFileSync(
-        path.resolve(path.dirname(viewsPath), "../../package.json"),
-        "utf8",
-      ),
-    ) as { version: string };
-    const manifest = JSON.parse(
-      readFileSync(path.join(root, "apps/admin/package.json"), "utf8"),
-    ) as { dependencies: Record<string, string> };
+
+    const installed = z
+      .object({ version: z.string() })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.resolve(path.dirname(viewsPath), "../../package.json"),
+            "utf-8",
+          ),
+        ),
+      );
+
+    const manifest = z
+      .object({ dependencies: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(root, "apps/admin/package.json"), "utf-8"),
+        ),
+      );
+
     expect(manifest.dependencies["@payloadcms/next"]).toBe(installed.version);
   });
 });

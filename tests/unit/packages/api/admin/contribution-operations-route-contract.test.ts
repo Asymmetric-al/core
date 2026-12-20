@@ -1,34 +1,53 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import "next/dist/server/node-environment-baseline";
+import { administrator, callerHeaders } from "./organization-funds-fixture";
+import {
+  getAdminClient,
+  inContributionRequest,
+  unexpectedTransport,
+  stubCaller,
+} from "./contribution-route-fixture";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import { postgrestRequestUrl } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { inngest } from "../../../../../packages/api/src/workflows/inngest/client";
+import type { JsonObject } from "@asym/database/types";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
   POST,
   actionRequestSchema,
-  decisionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import {
-  projectContributionDetailForViewer,
-  projectCorrectionRequestsForViewer,
-} from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
+import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-import { policies } from "../projection/fixtures";
-
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(expectUnusedAdminClient);
 
 const routeSource = readFileSync(
   new URL(
     "../../../../../packages/api/src/admin/contribution-operations/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
+);
+
+const detailGetSource = readFileSync(
+  new URL(
+    "../../../../../packages/api/src/admin/contribution-operations/detail-get.ts",
+    import.meta.url,
+  ),
+  "utf-8",
 );
 
 const VALID_ACTION_REQUEST = {
@@ -60,6 +79,7 @@ describe("admin/contribution-operations route contract", () => {
     // Seeded and imported gifts use ids such as 80000000-0000-0000-0000-…,
     // which the detail overlay opens; their actions must not 400.
     const seededId = "80000000-0000-0000-0000-000000000001";
+
     const parsed = actionRequestSchema.safeParse({
       ...VALID_ACTION_REQUEST,
       contributionId: seededId,
@@ -83,10 +103,22 @@ describe("admin/contribution-operations route contract", () => {
     }
   });
 
-  it("defaults action requests to the api source surface", () => {
-    expect(actionRequestSchema.parse(VALID_ACTION_REQUEST).sourceSurface).toBe(
-      "api",
-    );
+  it("gives an action request no default source surface, and refuses a live action that names none (D-18, AL-2681: the screen now names contribution_hub or donor_crm_record, and the 'api' default is gone for the single gift actions)", () => {
+    expect(
+      actionRequestSchema.parse(VALID_ACTION_REQUEST).sourceSurface,
+    ).toBeUndefined();
+
+    for (const sourceSurface of [undefined, "api", "bulk_action"]) {
+      expect(
+        actionRequestSchema.safeParse({
+          contributionId: VALID_ACTION_REQUEST.contributionId,
+          actionType: "donor_relink",
+          reason: "Merged duplicate donor",
+          sourceSurface,
+          payload: { donorId: "00000000-0000-4000-8000-000000000009" },
+        }).success,
+      ).toBe(false);
+    }
   });
 
   it("accepts refund now that provider refund dependencies are wired", () => {
@@ -95,31 +127,27 @@ describe("admin/contribution-operations route contract", () => {
       actionType: "refund",
       reason: "Donor requested a refund",
       confirmationToken: "confirm-refund",
-      payload: { amount: 5_000 },
+      payload: { amount: 5000 },
     });
 
     expect(parsed.success).toBe(true);
     expect(parsed.data?.actionType).toBe("refund");
   });
 
-  it("accepts correction decision payloads and strips retired receiptDelivery choices (N4)", () => {
-    const parsed = decisionRequestSchema.parse({
-      decision: "approve",
-      reason: "Finance reviewed the request",
-      receiptDelivery: { choice: "defer", deferReason: "Batch later" },
-    });
-    expect(parsed).toEqual({
-      decision: "approve",
-      reason: "Finance reviewed the request",
-    });
-    expect("receiptDelivery" in parsed).toBe(false);
+  it("removes POST_CORRECTION_REQUEST_DECISION and decisionRequestSchema from the legacy route", () => {
+    expect(routeSource).not.toContain("POST_CORRECTION_REQUEST_DECISION");
+    expect(routeSource).not.toContain("decisionRequestSchema");
   });
 
-  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability", () => {
-    expect(routeSource).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
-    expect(routeSource).not.toContain("contribution_receipt_snapshots");
-    expect(routeSource).toContain("holdsReceiptSnapshotPdfCapability({");
-    expect(routeSource).toContain("receiptFileVisible: pdfVisible");
+  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability in the detail GET, which the route re-exports", () => {
+    for (const source of [routeSource, detailGetSource]) {
+      expect(source).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
+      expect(source).not.toContain("contribution_receipt_snapshots");
+    }
+
+    expect(routeSource).toContain('export { GET } from "./detail-get";');
+    expect(detailGetSource).toContain("holdsReceiptSnapshotPdfCapability({");
+    expect(detailGetSource).toContain("receiptFileVisible: pdfVisible");
   });
 });
 
@@ -171,158 +199,33 @@ describe("admin/contribution-operations GET payload projections", () => {
     reason: "Donor reported a typo",
     requestedByProfileId: "profile-1",
     createdAt: "2026-05-02T00:00:00.000Z",
-    receiptDeliveryProposal: { choice: "pdf" as const, deferReason: null },
-    receiptAffectedFields: ["amount"],
   };
 
-  it("carries receiptDeliveryProposal and viewerCanDecide per correction request", () => {
+  it("projects each correction request as its id, action, status, reason, requester id and time, and keeps the concurrency revision the detail had before the legacy request fields were retired", () => {
     const detail = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
+
     const projected = projectContributionDetailForViewer(detail, [
       "contributions.view_detail",
     ]);
-    const policy = resolveCorrectionApprovalPolicy(null);
 
-    const approverView = projectCorrectionRequestsForViewer(
-      projected.correctionRequests,
-      {
-        policy,
-        viewerProfileId: "profile-2",
-        viewerCapabilities: ["contributions.approve_corrections"],
-      },
-    );
-    expect(approverView[0]).toMatchObject({
-      id: "req-1",
-      receiptDeliveryProposal: { choice: "pdf" },
-      receiptAffectedFields: ["amount"],
-      viewerCanDecide: true,
-    });
+    expect(projected.correctionRequests).toEqual([pendingRequest]);
+    expect(detail.revision).toBe("2026-05-01T00:00:00.000Z#0#8e94943a6dcbb7a6");
 
-    const requesterView = projectCorrectionRequestsForViewer(
-      projected.correctionRequests,
-      {
-        policy,
-        viewerProfileId: "profile-1",
-        viewerCapabilities: ["contributions.approve_corrections"],
-      },
-    );
-    expect(requesterView[0].viewerCanDecide).toBe(false);
-  });
-
-  it("keeps the concurrency revision stable when display-only receipt fields change", () => {
-    const baseline = buildContributionDetail(
-      detailInputWithCorrectionRequests([pendingRequest]),
-    );
-    const displayOnlyChange = buildContributionDetail(
-      detailInputWithCorrectionRequests([
-        {
-          ...pendingRequest,
-          receiptDeliveryProposal: {
-            choice: "defer",
-            deferReason: "Donor asked us to wait",
-          },
-          receiptAffectedFields: ["amount", "designation"],
-        },
-      ]),
-    );
     const materialChange = buildContributionDetail(
       detailInputWithCorrectionRequests([
         { ...pendingRequest, status: "approved" },
       ]),
     );
 
-    // receiptDeliveryProposal / receiptAffectedFields are display-only
-    // context: they must never invalidate a concurrent save (ADR-CD-022).
-    expect(displayOnlyChange.revision).toBe(baseline.revision);
-    expect(materialChange.revision).not.toBe(baseline.revision);
+    expect(materialChange.revision).not.toBe(detail.revision);
   });
 });
 
-const mocks = vi.hoisted(() => ({
-  loadReceiptDeliveryContext: vi.fn(),
-  loadContributionDetailFromSupabase: vi.fn(),
-  sendStagedGiftReceipt: vi.fn(),
-  loadFieldPolicies: vi.fn(),
-  buildAdminCrmExportGroups: vi.fn(),
-  resolveDonorPortalContext: vi.fn(),
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<typeof import("@asym/auth/context")>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: mocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/store",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    loadContributionDetailFromSupabase:
-      mocks.loadContributionDetailFromSupabase,
-  }),
-);
-vi.mock(
-  "../../../../../packages/api/src/giving/receipts",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    sendStagedGiftReceipt: mocks.sendStagedGiftReceipt,
-  }),
-);
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ from: () => ({ insert: vi.fn() }) }),
-  getAdminClient: () => ({ client: {}, error: null }),
-}));
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/operations",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      loadReceiptDeliveryContext: mocks.loadReceiptDeliveryContext,
-    };
-  },
-);
-vi.mock("../../../../../packages/api/src/field-policies/reader", () => ({
-  loadFieldPolicies: mocks.loadFieldPolicies,
-}));
-vi.mock("../../../../../packages/api/src/admin/crm/reports/service", () => ({
-  buildAdminCrmExportGroups: mocks.buildAdminCrmExportGroups,
-}));
-vi.mock("../../../../../packages/api/src/crm/auth/access", () => ({
-  requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
-}));
-vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
-  runDonorPortalOperation: async (
-    _request: NextRequest,
-    handler: (ctx: {
-      supabaseAdmin: object;
-      auth: { profileId: string; tenantId: string };
-    }) => Promise<Response>,
-  ) =>
-    handler({
-      supabaseAdmin: {},
-      auth: { profileId: "profile-1", tenantId: "tenant-1" },
-    }),
-}));
-vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: mocks.resolveDonorPortalContext,
-}));
+const staff = { ...administrator, isTenantAdmin: false };
 
 function expectInertDownloadHeaders(response: Response) {
-  expect(response.status).toBe(200);
   expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("content-disposition")).toMatch(/^attachment;/);
@@ -330,108 +233,123 @@ function expectInertDownloadHeaders(response: Response) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.loadReceiptDeliveryContext.mockResolvedValue({
-    policy: { requireManageCapabilityForPdf: false },
-  });
-  mocks.loadFieldPolicies.mockResolvedValue(
-    policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
-  );
-  mocks.buildAdminCrmExportGroups.mockResolvedValue({
-    slice: "donors",
-    rows: [],
-    revision: "1",
-  });
-  mocks.resolveDonorPortalContext.mockResolvedValue({
-    profile: {
-      id: "profile-1",
-      display_name: "Ada Donor",
-      first_name: "Ada",
-      last_name: "Donor",
-      email: "ada@example.invalid",
-      avatar_url: null,
-    },
-    donor: { id: "donor-1" },
-  });
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
   it("sets nosniff, private no-store, and attachment on CRM report export", async () => {
-    const auth = {
-      isAuthenticated: true,
-      tenantId: "tenant-1",
-      userId: "user-1",
-      assignment: {
-        tenantId: "tenant-1",
-        userId: "user-1",
-        assignmentId: "assignment-1",
-        revision: "1",
-        membershipRole: "staff",
-        staffRole: "finance",
-        isTenantAdmin: false,
-      },
-    };
-    const response = await (
-      crmExportGET as unknown as (
-        ctx: Record<string, unknown>,
-      ) => Promise<Response>
-    )({
-      auth,
-      request: new Request(
-        "http://localhost/api/admin/crm/reports/export?slice=donors",
-        { headers: { "sec-fetch-site": "same-origin" } },
-      ),
-      audit: { logExport: vi.fn().mockResolvedValue(undefined) },
-      requestId: "req-2",
-      sessionClient: {},
+    const request = new NextRequest(
+      "http://localhost/api/admin/crm/reports/export?slice=donors",
+      { headers: { ...callerHeaders(staff), "sec-fetch-site": "same-origin" } },
+    );
+
+    stubCaller(staff, async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (pathname === "/rest/v1/rpc/check_staff_session") {
+        return Response.json({
+          state: "active",
+          user_id: staff.userId,
+          session_id: "session",
+          proof: "password",
+        });
+      }
+
+      if (pathname === "/rest/v1/field_policies") {
+        return Response.json([
+          {
+            record_type: "crm_report_groups",
+            field_key: "label",
+            surface: "mission_control",
+            tenant_id: null,
+            visible: true,
+            editable: false,
+            exportable: true,
+            sensitivity_category: "public",
+          },
+        ]);
+      }
+
+      if (
+        pathname === "/rest/v1/donations" &&
+        searchParams.get("tenant_id") === `eq.${staff.tenantId}`
+      ) {
+        return Response.json([]);
+      }
+
+      if (pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff") {
+        return Response.json([]);
+      }
+
+      throw new Error(`Unexpected CRM export request ${pathname}`);
     });
+    const logExport = vi.fn(async () => {});
+
+    const response = await runWithOperationResources(
+      { getAdminClient, createAuditLogger: () => ({ logExport }) },
+      () => crmExportGET(request),
+    );
+
+    expect(logExport).toHaveBeenCalledOnce();
+
+    expect(response.status).toBe(200);
     expectInertDownloadHeaders(response);
   });
 
   it("sets nosniff, private no-store, and attachment on donor statement download", async () => {
-    const tenantId = "tenant-1";
-    mocks.getAuthContext.mockResolvedValueOnce({
-      isAuthenticated: true,
-      userId: "user-1",
-      profileId: "profile-1",
-      tenantId,
-      memberships: membershipsForRole("donor", tenantId),
-      assignment: {
-        tenantId,
-        assignmentId: "assignment-1",
-        membershipRole: "donor",
-      },
+    const donor = {
+      ...administrator,
+      role: "donor" as const,
+      staffRole: null,
+      isTenantAdmin: false,
+    };
+
+    stubCaller(donor, async (input, init) => {
+      const url = postgrestRequestUrl(input);
+
+      if (
+        url.pathname !== "/rest/v1/rpc/donor_annual_activity" ||
+        url.searchParams.get("order") !== "page_number.asc" ||
+        new Headers(init?.headers).get("prefer") !== "count=exact"
+      ) {
+        throw new Error("Unexpected statement query");
+      }
+
+      await expect(new Request(input, init).json()).resolves.toEqual({
+        p_year: 2026,
+      });
+
+      return Response.json(
+        [
+          {
+            page_number: 1,
+            gift_count: 1,
+            donor_name: "Ada Donor",
+            donor_email: "ada@example.invalid",
+            gifts: [
+              {
+                id: "don-1",
+                date: "2026-03-10",
+                designation: "General Fund",
+                currency: "USD",
+                gross: 2500,
+                refunded: 0,
+                source: "posted",
+              },
+            ],
+          },
+        ],
+        { headers: { "content-range": "0-0/1" } },
+      );
     });
-    mocks.createRequestSessionClient.mockResolvedValueOnce({
-      rpc: () => ({
-        order: async () => ({
-          count: 1,
-          error: null,
-          data: [
-            {
-              page_number: 1,
-              gift_count: 1,
-              donor_name: "Ada Donor",
-              donor_email: "ada@example.invalid",
-              gifts: [
-                {
-                  id: "don-1",
-                  date: "2026-03-10",
-                  designation: "General Fund",
-                  currency: "USD",
-                  gross: 2500,
-                  refunded: 0,
-                  source: "posted",
-                },
-              ],
-            },
-          ],
-        }),
-      }),
-    });
+
     const response = await donorStatementGET(
-      new NextRequest("http://localhost/api/donor/statements/2026"),
+      new NextRequest("http://localhost/api/donor/statements/2026", {
+        headers: callerHeaders(donor),
+      }),
       { params: Promise.resolve({ year: "2026" }) },
     );
+
+    expect(response.status).toBe(200);
     expectInertDownloadHeaders(response);
   });
 });
@@ -449,73 +367,55 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
     reference: "CASE-101",
   };
 
-  function postHandler() {
-    return POST as unknown as (ctx: {
-      request: NextRequest;
-      supabaseAdmin: unknown;
-      auth: Record<string, unknown>;
-      requestId: string;
-    }) => Promise<Response>;
-  }
+  async function postAction(body: JsonObject) {
+    const read = vi.fn<typeof fetch>(async () => {
+      throw new Error("Unexpected receipt read or command");
+    });
 
-  function postAction(body: Record<string, unknown>) {
-    const tenantId = "tenant-1";
-    const supabaseAdmin = strictTableClient({
-      contribution_approval_policies: [],
-    });
-    mocks.loadContributionDetailFromSupabase.mockResolvedValue({
-      id: CONTRIBUTION_ID,
-      revision: "rev-1",
-      isLineBasedGift: false,
-      stagedGift: { id: STAGED_GIFT_ID, status: "received" },
-    });
-    return postHandler()({
-      request: new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
+    const observed = stubCaller(staff, read);
+    const dispatch = vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+
+    const request = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          ...callerHeaders(staff),
+          "content-type": "application/json",
         },
-      ),
-      supabaseAdmin,
-      auth: {
-        isAuthenticated: true,
-        tenantId,
-        userId: "user-1",
-        profileId: "profile-1",
-        role: "staff",
-        memberships: [
-          {
-            tenantId,
-            role: "staff",
-            staffRole: "finance",
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignment: {
-          tenantId,
-          userId: "user-1",
-          assignmentId: "assignment-1",
-          revision: "1",
-          membershipRole: "staff",
-          staffRole: "finance",
-          isTenantAdmin: false,
-        },
+        body: JSON.stringify(body),
       },
-      requestId: "req-current-receipt",
+    );
+
+    const response = await inContributionRequest(request, async () => {
+      const work = workAsyncStorage.getStore();
+      assert.isDefined(work);
+
+      const scheduled = vi
+        .spyOn(work.afterContext, "after")
+        .mockImplementation(() => {});
+
+      const result = await POST(request);
+      expect(scheduled).not.toHaveBeenCalled();
+
+      return result;
     });
+
+    expect(observed.from).not.toHaveBeenCalled();
+    expect(observed.rpc).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(unexpectedTransport).not.toHaveBeenCalled();
+
+    return { response, rpc: observed.rpc };
   }
 
-  it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send", async () => {
-    const rpcSpy = vi.fn();
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc: rpcSpy });
-
+  it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send (D-18, AL-2681: the request names its source surface and the route runs on the caller's session, whose rpc is the spy)", async () => {
     const body = {
       contributionId: CONTRIBUTION_ID,
       stagedGiftId: STAGED_GIFT_ID,
       actionType: "resend_receipt",
+      sourceSurface: "contribution_hub",
       idempotencyKey: IDEMPOTENCY_KEY,
       payload: {
         resendOf: RESEND_OF_ID,
@@ -529,21 +429,22 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
 
     expect(actionRequestSchema.safeParse(body).success).toBe(true);
 
-    const response = await postAction(body);
+    const { response, rpc: rpcSpy } = await postAction(body);
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
       error: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
     });
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(rpcSpy).not.toHaveBeenCalled();
-    expect(mocks.sendStagedGiftReceipt).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
+    expect(unexpectedTransport).not.toHaveBeenCalled();
   });
 
-  it("still rejects malformed receiptEvidence or invalid currentReceipt with 400", async () => {
+  it("still rejects malformed receiptEvidence or invalid currentReceipt with 400 (D-18, AL-2681: each request names its source surface, so only the evidence or currentReceipt fault refuses it)", async () => {
     const malformedEvidence = {
       contributionId: CONTRIBUTION_ID,
       stagedGiftId: STAGED_GIFT_ID,
       actionType: "resend_receipt",
+      sourceSurface: "contribution_hub",
       idempotencyKey: IDEMPOTENCY_KEY,
       payload: {
         resendOf: RESEND_OF_ID,
@@ -558,10 +459,11 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
         reference: "",
       },
     };
+
     expect(actionRequestSchema.safeParse(malformedEvidence).success).toBe(
       false,
     );
-    const malformedResponse = await postAction(malformedEvidence);
+    const { response: malformedResponse } = await postAction(malformedEvidence);
     expect(malformedResponse.status).toBe(400);
 
     for (const invalidCurrentReceipt of [
@@ -575,6 +477,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
           contributionId: CONTRIBUTION_ID,
           stagedGiftId: STAGED_GIFT_ID,
           actionType: "resend_receipt",
+          sourceSurface: "contribution_hub",
           idempotencyKey: IDEMPOTENCY_KEY,
           payload: {
             resendOf: RESEND_OF_ID,
@@ -590,6 +493,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
         contributionId: CONTRIBUTION_ID,
         stagedGiftId: STAGED_GIFT_ID,
         actionType: "resend_receipt",
+        sourceSurface: "contribution_hub",
         idempotencyKey: IDEMPOTENCY_KEY,
         payload: { resendOf: RESEND_OF_ID },
         receiptEvidence: validEvidence,
@@ -599,56 +503,42 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
 });
 
 describe("a request that names a deleted action type", () => {
-  const tenantId = "tenant-1";
-
   async function postActionType(actionType: string) {
-    const supabaseAdmin = strictTableClient({
-      contribution_approval_policies: [],
+    const read = vi.fn<typeof fetch>(async () => {
+      throw new Error("Unexpected table read");
     });
-    const response = await (
-      POST as unknown as (ctx: {
-        request: NextRequest;
-        supabaseAdmin: unknown;
-        auth: Record<string, unknown>;
-        requestId: string;
-      }) => Promise<Response>
-    )({
-      request: new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
+
+    const observed = stubCaller(administrator, read);
+
+    const request = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          ...callerHeaders(administrator),
+          "content-type": "application/json",
         },
-      ),
-      supabaseAdmin,
-      auth: {
-        isAuthenticated: true,
-        tenantId,
-        userId: "user-1",
-        profileId: "profile-1",
-        role: "staff",
-        memberships: membershipsForRole("admin", tenantId),
-        assignment: {
-          tenantId,
-          userId: "user-1",
-          assignmentId: "assignment-1",
-          revision: "1",
-          membershipRole: "staff",
-          staffRole: "development",
-          isTenantAdmin: true,
-        },
+        body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
       },
-      requestId: "req-deleted-action-type",
-    });
+    );
+
+    const response = await inContributionRequest(request, () => POST(request));
+    expect(observed.from).not.toHaveBeenCalled();
+    expect(observed.rpc).not.toHaveBeenCalled();
+
+    const body: unknown = await response.json();
+
     return {
       status: response.status,
-      body: await response.json(),
-      tablesRead: supabaseAdmin.calls,
+      body,
+      tablesRead: read.mock.calls,
     };
   }
 
   it("is refused with the same 400 and message the schema gives any unknown type, before any table is read", async () => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValue(
+      "00000000-0000-4000-8000-000000000001",
+    );
     const unknownType = await postActionType("not_an_action_type");
     expect(unknownType.status).toBe(400);
     expect(unknownType.tablesRead).toEqual([]);

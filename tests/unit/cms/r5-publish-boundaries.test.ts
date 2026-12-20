@@ -29,11 +29,14 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
     ) {
       continue;
     }
+
     const full = path.join(dir, entry.name);
+
     if (entry.isDirectory()) {
       collectSourceFiles(full, out);
     } else if (/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) {
       const rel = path.relative(repoRoot, full).replaceAll("\\", "/");
+
       if (
         !rel.includes("/tests/") &&
         !rel.includes("/__tests__/") &&
@@ -43,19 +46,24 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
       }
     }
   }
+
   return out;
 }
 
 function findFulfilBoundaryReferences(
-  entries: ReadonlyArray<{ rel: string; text: string }>,
-): {
-  moduleImporters: string[];
-  dbFunctionCallers: string[];
-} {
+  entries: readonly { rel: string; text: string }[],
+) {
   const moduleImporters: string[] = [];
   const dbFunctionCallers: string[] = [];
+
   for (const { rel, text } of entries) {
-    if (rel === "packages/api/src/cms/publish/fulfil.ts") continue;
+    if (
+      rel === "packages/api/src/cms/publish/fulfil.ts" ||
+      rel === "packages/database/types/supabase.generated.ts"
+    ) {
+      continue;
+    }
+
     if (
       /from\s+["'][^"']*cms\/publish\/fulfil["']/.test(text) ||
       /\bimport\s*\(\s*["'`][^"'`]*cms\/publish\/fulfil["'`]\s*\)/.test(text) ||
@@ -63,10 +71,12 @@ function findFulfilBoundaryReferences(
     ) {
       moduleImporters.push(rel);
     }
+
     if (/\bfulfil_site_publish\b/.test(text)) {
       dbFunctionCallers.push(rel);
     }
   }
+
   return { moduleImporters, dbFunctionCallers };
 }
 
@@ -77,16 +87,19 @@ describe("AL-2680 R5d and R5e boundaries", () => {
         repoRoot,
         "apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx",
       ),
-      "utf8",
+      "utf-8",
     );
+
     const strategySource = readFileSync(
       path.join(repoRoot, "apps/admin/src/cms/auth/supabase-strategy.ts"),
-      "utf8",
+      "utf-8",
     );
+
     const linksSource = readFileSync(
       path.join(repoRoot, "apps/admin/src/cms/collections/principal-links.ts"),
-      "utf8",
+      "utf-8",
     );
+
     expect(viewSource).not.toMatch(/staffRole\s*===\s*["']development["']/);
     expect(viewSource).not.toContain("@asym/auth/capabilities");
     expect(strategySource).toContain("canPublishWebStudio");
@@ -102,6 +115,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
       staffRole,
       isTenantAdmin,
     });
+
     expect(
       canContainMediaAsset({
         canPublish: canPublishWebStudio(actor("development", false)),
@@ -133,10 +147,12 @@ describe("AL-2680 R5d and R5e boundaries", () => {
       ...collectSourceFiles(path.join(repoRoot, "apps")),
       ...collectSourceFiles(path.join(repoRoot, "packages")),
     ];
+
     const scanned = files.map((rel) => ({
       rel,
-      text: readFileSync(path.join(repoRoot, rel), "utf8"),
+      text: readFileSync(path.join(repoRoot, rel), "utf-8"),
     }));
+
     const actual = findFulfilBoundaryReferences(scanned);
     expect(actual.moduleImporters).toEqual([
       "apps/admin/src/cms/publish-endpoints.ts",
@@ -161,6 +177,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
         text: "const sql = `select public.fulfil_site_publish()`;",
       },
     ]);
+
     expect(planted.moduleImporters).toEqual([
       "apps/admin/src/cms/rogue-dynamic.ts",
       "packages/api/src/cms/rogue-symbol.ts",
@@ -172,11 +189,13 @@ describe("AL-2680 R5d and R5e boundaries", () => {
 
     const configText = readFileSync(
       path.join(repoRoot, "oxlint.config.mts"),
-      "utf8",
+      "utf-8",
     );
+
     expect(configText).toContain("@asym/api/cms/publish/fulfil");
     expect(configText).toContain("apps/admin/src/cms/publish-endpoints.ts");
     expect(configText).toContain("fulfilPublish");
+
     const exceptionBlock = (oxlintConfig.overrides ?? []).find(
       (entry) =>
         Array.isArray(entry.files) &&
@@ -184,6 +203,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
           pattern.includes("publish-endpoints.ts"),
         ),
     );
+
     expect(exceptionBlock).toBeDefined();
   });
 
@@ -192,7 +212,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
       "apps/admin/src/cms/publish-endpoints.ts",
       "apps/admin/src/cms/tenancy/core-session.ts",
     ]) {
-      const text = readFileSync(path.join(repoRoot, rel), "utf8");
+      const text = readFileSync(path.join(repoRoot, rel), "utf-8");
       expect(text, rel).not.toMatch(
         /\.from\(["'](?:site_release_heads|site_releases|publication_reach_defaults)["']\)/,
       );
@@ -203,6 +223,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
     "N7: oxlint.config.mts preserves stricter UI-layer and cms-ui import boundaries on test files",
     () => {
       const directory = policyFixture();
+
       try {
         const findings = lintSamples(
           directory,
@@ -230,6 +251,7 @@ describe("AL-2680 R5d and R5e boundaries", () => {
           ]),
           1,
         );
+
         const messagesFor = (file: string) =>
           findings
             .filter(

@@ -3,4 +3,4 @@
  * package (which throws when bundled into a client component) is a no-op
  * here, mirroring how Next.js treats server modules at runtime.
  */
-export {};
+import "next/dist/compiled/server-only/empty.js";

@@ -1,16 +1,16 @@
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   bootCmsStack,
   withRole,
-  type CmsStack,
-  type Doc,
 } from "./cms-harness";
+import type { CmsStack, Person } from "./cms-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
@@ -18,17 +18,8 @@ import {
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
-  () => expect(ADMIN_URL).not.toBe(""),
-);
-
 const SIXTH = "20261125_120829_clean_baseline";
+
 const TARGET_TABLES = [
   "_pages_v",
   "_pages_v_rels",
@@ -49,6 +40,7 @@ const TARGET_TABLES = [
   "site_presentations",
   "site_presentations_rels",
 ];
+
 const TARGET_SEQUENCES = [
   "_pages_v_rels_id_seq",
   "media_rels_id_seq",
@@ -58,6 +50,7 @@ const TARGET_SEQUENCES = [
   "payload_preferences_rels_id_seq",
   "site_presentations_rels_id_seq",
 ];
+
 const TARGET_ENUMS = [
   "enum__pages_v_version_family",
   "enum__pages_v_version_status",
@@ -69,13 +62,21 @@ const databases: string[] = [];
 
 function psql(url: string, sql: string, role?: string) {
   const { connection, env } = psqlConnection(url);
-  if (role) env.PGOPTIONS = `-c role=${role}`;
+
+  if (role) {
+    env.PGOPTIONS = `-c role=${role}`;
+  }
+
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-    { input: sql, encoding: "utf8", env, shell: false },
+    { input: sql, encoding: "utf-8", env, shell: false },
   );
-  if (result.status !== 0) throw new Error(`psql failed: ${result.stderr}`);
+
+  if (result.status !== 0) {
+    throw new Error(`psql failed: ${result.stderr}`);
+  }
+
   return result.stdout.trim();
 }
 
@@ -83,6 +84,7 @@ function urlFor(name: string) {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${name}`;
   url.search = "";
+
   return url.toString();
 }
 
@@ -93,6 +95,7 @@ function createDatabase(label: string, template?: string) {
     `CREATE DATABASE ${name}${template ? ` TEMPLATE ${template}` : ""};`,
   );
   databases.push(name);
+
   return { name, url: urlFor(name) };
 }
 
@@ -101,11 +104,12 @@ function applySupabaseChain(url: string) {
     process.execPath,
     ["scripts/verify/supabase-migrations.mjs"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: { ...process.env, DATABASE_URL: url },
     },
   );
+
   if (result.status !== 0) {
     throw new Error(`Supabase replay failed: ${result.stderr.slice(-2000)}`);
   }
@@ -119,7 +123,7 @@ function migratePayload(url: string, count?: number) {
       ...(count === undefined ? [] : [String(count)]),
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: {
         ...process.env,
@@ -134,12 +138,14 @@ function migratePayload(url: string, count?: number) {
       maxBuffer: 64 * 1024 * 1024,
     },
   );
+
   const output = `${result.stdout}${result.stderr}`;
   const failure = /MIGRATION_ERROR (.*)/.exec(output);
+
   return {
     ok: result.status === 0 && output.includes("MIGRATED"),
     message: failure
-      ? (JSON.parse(failure[1]!) as string)
+      ? readText(JSON.parse(readText(failure[1])))
       : output.slice(-1500),
   };
 }
@@ -147,6 +153,7 @@ function migratePayload(url: string, count?: number) {
 function catalog(url: string) {
   const list = (sql: string) =>
     psql(url, sql).split("\n").filter(Boolean).sort();
+
   return {
     tables: list(
       "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'cms' AND c.relkind IN ('r','p') ORDER BY 1",
@@ -172,6 +179,7 @@ const ledger = (url: string) =>
     .filter(Boolean)
     .map((line) => {
       const [name, batch, createdAt, id] = line.split("|");
+
       return { name, batch, createdAt, id };
     });
 
@@ -185,12 +193,18 @@ afterAll(() => {
   }
 });
 
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2679 WP6 part 2b: the forward migration to the clean baseline (real stack)",
   { timeout: 600_000 },
   () => {
     let five = "";
     let fiveUrl = "";
+
     let hand: {
       PROTOTYPE_TABLES: readonly string[];
       PROTOTYPE_VIEWS: readonly string[];
@@ -199,11 +213,16 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      hand = await import(`../../../../apps/admin/src/migrations/${SIXTH}`);
+      hand =
+        await import("../../../../apps/admin/src/migrations/20261125_120829_clean_baseline");
       const base = createDatabase("five");
       applySupabaseChain(base.url);
       const migrated = migratePayload(base.url, 5);
-      if (!migrated.ok) throw new Error(migrated.message);
+
+      if (!migrated.ok) {
+        throw new Error(migrated.message);
+      }
+
       five = base.name;
       fiveUrl = base.url;
     }, 900_000);
@@ -262,6 +281,7 @@ describe.skipIf(!ADMIN_URL)(
       const found = catalog(db.url);
       expect(found.tables).not.toContain("tenants");
       expect(found.tables).not.toContain("cms_users");
+
       for (const table of [
         "payload_preferences",
         "payload_locked_documents",
@@ -362,9 +382,10 @@ describe.skipIf(!ADMIN_URL)(
           createdAt,
         })),
       );
-      expect(after[5]!.name).toBe(SIXTH);
+      expect(readRequiredRow(after[5]).name).toBe(SIXTH);
       const ids = after.map((row) => row.id);
       expect(new Set(ids).size).toBe(6);
+
       for (const id of ids) {
         expect(id).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -383,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
     const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
     const SEED_TENANT = "00000000-0000-0000-0000-000000000001";
     const FIXTURE_MEDIA = "9ad2e745-8c83-f424-a21f-8dc1cafa97b9";
-    const made: Array<[string, string]> = [];
+    const made: [string, string][] = [];
 
     beforeAll(async () => {
       s = await bootCmsStack();
@@ -392,54 +413,60 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       for (const [collection, id] of made.reverse()) {
         await s.service
-          .serviceDelete(s.payload as never, {
-            collection: collection as never,
+          .serviceDelete(s.payload, {
+            collection,
             id,
           })
           .catch(() => undefined);
       }
+
       await s?.cleanup();
     }, 120_000);
 
     it("a seed login is linked twice through the service port and reads its own row", async () => {
-      const first = await s.service.ensurePrincipalLink(s.payload as never, {
+      const first = await s.service.ensurePrincipalLink(s.payload, {
         userId: SEED_LOGIN,
         email: "demo-owner@givehope.test",
       });
-      const second = await s.service.ensurePrincipalLink(s.payload as never, {
+
+      const second = await s.service.ensurePrincipalLink(s.payload, {
         userId: SEED_LOGIN,
         email: "demo-owner@givehope.test",
       });
+
       expect(first.id).toBe(SEED_LOGIN);
       expect(second.id).toBe(SEED_LOGIN);
+
+      const user: Person = {
+        id: SEED_LOGIN,
+        collection: "principal-links",
+        tenantId: SEED_TENANT,
+        assignmentId: randomUUID(),
+        staffRole: "development",
+        isTenantAdmin: false,
+      };
+
       const own = await s.payload.findByID({
         collection: "principal-links",
         id: SEED_LOGIN,
         overrideAccess: false,
-        user: {
-          id: SEED_LOGIN,
-          collection: "principal-links",
-          tenantId: SEED_TENANT,
-          assignmentId: randomUUID(),
-          staffRole: "development",
-          isTenantAdmin: false,
-        },
+        user,
       });
+
       expect(own.id).toBe(SEED_LOGIN);
     });
 
     it("a presentation under a seed Site id carries a page and a navigation item linking it, and not_equals excludes it", async () => {
-      const presentation = await s.service.createSitePresentation(
-        s.payload as never,
-        {
-          siteId: SEED_SITE,
-          tenantId: SEED_TENANT,
-        },
-      );
+      const presentation = await s.service.createSitePresentation(s.payload, {
+        siteId: SEED_SITE,
+        tenantId: SEED_TENANT,
+      });
+
       expect(presentation.id).toBe(SEED_SITE);
       const editor = await s.person(SEED_TENANT);
       const req = await s.reqFor(editor);
-      const page = (await s.actor.actorCreate(req, {
+
+      const page = await s.actor.actorCreate(req, {
         collection: "pages",
         data: {
           site: SEED_SITE,
@@ -447,10 +474,12 @@ describe.skipIf(!ADMIN_URL)(
           slug: `seed-${randomUUID().slice(0, 8)}`,
         },
         draft: true,
-      })) as Doc;
+      });
+
       made.push(["pages", page.id]);
       const other = await s.site(SEED_TENANT);
-      const otherPage = (await s.actor.actorCreate(req, {
+
+      const otherPage = await s.actor.actorCreate(req, {
         collection: "pages",
         data: {
           site: other.id,
@@ -458,24 +487,30 @@ describe.skipIf(!ADMIN_URL)(
           slug: `other-${randomUUID().slice(0, 8)}`,
         },
         draft: true,
-      })) as Doc;
+      });
+
       made.push(["pages", otherPage.id]);
-      const nav = (await s.actor.actorCreate(req, {
+
+      const nav = await s.actor.actorCreate(req, {
         collection: "navigation",
         data: {
           site: SEED_SITE,
           label: "Seed menu",
           items: [{ label: "Seed page", page: page.id }],
         },
-      })) as Doc;
+      });
+
       made.push(["navigation", nav.id]);
+
       const read = await s.payload.findByID({
         collection: "site-presentations",
         id: SEED_SITE,
         overrideAccess: false,
         user: editor,
       });
+
       expect(read.id).toBe(SEED_SITE);
+
       const excluded = await s.payload.find({
         collection: "pages",
         draft: true,
@@ -485,27 +520,30 @@ describe.skipIf(!ADMIN_URL)(
         user: editor,
         where: { site: { not_equals: SEED_SITE } },
       });
+
       const ids = excluded.docs.map((doc) => doc.id);
       expect(ids).toContain(otherPage.id);
       expect(ids).not.toContain(page.id);
     });
 
     it("a bulk delete is refused on a locked media record whose id is not RFC 4122", async () => {
-      await s.service.registerMediaRecord(s.payload as never, {
+      await s.service.registerMediaRecord(s.payload, {
         id: FIXTURE_MEDIA,
         tenantId: SEED_TENANT,
         alt: "Local CMS Demo Image",
       });
       const holder = await s.person(SEED_TENANT);
       const other = await s.person(SEED_TENANT);
-      const lock = (await s.payload.create({
+
+      const lock = await s.payload.create({
         collection: "payload-locked-documents",
         overrideAccess: true,
         data: {
           document: { relationTo: "media", value: FIXTURE_MEDIA },
           user: { relationTo: "principal-links", value: holder.id },
         },
-      })) as Doc;
+      });
+
       try {
         await s.payload.delete({
           collection: "media",

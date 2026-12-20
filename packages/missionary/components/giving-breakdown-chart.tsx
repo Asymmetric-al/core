@@ -1,4 +1,5 @@
 "use client";
+
 import { useDonationMetrics } from "@asym/lib/hooks";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import * as React from "react";
@@ -7,25 +8,31 @@ import { MONEY_UNAVAILABLE, moneyCurrency } from "./money-units";
 
 import type { DonationMetrics } from "@asym/lib/hooks";
 
+interface SkeletonBarStyle extends React.CSSProperties {
+  "--skeleton-bar-height": string;
+}
+
 function GivingBreakdownSkeleton() {
   return (
     <div className="h-64 sm:h-72 w-full flex flex-col">
       <div className="flex-1 flex items-end justify-around gap-1 px-4 pb-6">
-        {SKELETON_BARS.map(({ id, height }) => (
-          <div
-            key={id}
-            className="h-full flex-1 flex flex-col items-center justify-end gap-1"
-          >
-            <Skeleton
-              className="h-(--skeleton-bar-height) w-full rounded-t-sm"
-              style={
-                {
-                  "--skeleton-bar-height": `${height}%`,
-                } as React.CSSProperties
-              }
-            />
-          </div>
-        ))}
+        {SKELETON_BARS.map(({ id, height }) => {
+          const barStyle: SkeletonBarStyle = {
+            "--skeleton-bar-height": `${height}%`,
+          };
+
+          return (
+            <div
+              key={id}
+              className="h-full flex-1 flex flex-col items-center justify-end gap-1"
+            >
+              <Skeleton
+                className="h-(--skeleton-bar-height) w-full rounded-t-sm"
+                style={barStyle}
+              />
+            </div>
+          );
+        })}
       </div>
       <div className="flex justify-center gap-4 pt-2">
         <Skeleton className="h-3 w-16" />
@@ -73,6 +80,7 @@ export function GivingBreakdownChartContent({
   }
 
   const currency = moneyCurrency(metrics.currency);
+
   if (!currency) {
     return (
       <p className="flex h-64 items-center justify-center text-sm text-muted-foreground">
@@ -110,6 +118,7 @@ export function GivingBreakdownChart({
   committedCurrency,
 }: GivingBreakdownChartProps) {
   const metrics = useDonationMetrics(missionaryId);
+
   return (
     <GivingBreakdownChartContent
       metrics={metrics}

@@ -13,36 +13,44 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import versions from "../../../docs/ai/skills/babysit/versions.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
+
 const repoRoot = process.cwd();
 const canonicalSkillRoot = path.join(repoRoot, "docs/ai/skills/babysit");
 const skillPath = path.join(canonicalSkillRoot, "SKILL.md");
-const versionsPath = path.join(canonicalSkillRoot, "versions.json");
+
 const upstreamMetadataPath = path.join(
   canonicalSkillRoot,
   "references/upstream.md",
 );
+
 const refreshScriptPath = path.join(
   repoRoot,
   "scripts/refresh-upstream-skills.mjs",
 );
 
 function extractDependencyBlock(skill: string) {
-  const match = skill.match(
-    /### Babysitter SDK and CLI\n\n([\s\S]*?)\n\n### jq/,
+  const match = /### Babysitter SDK and CLI\n\n([\s\S]*?)\n\n### jq/.exec(
+    skill,
   );
+
   expect(match, "Babysitter dependency section").not.toBeNull();
+
   return match?.[1] ?? "";
 }
 
 function extractInstructionsBlock(skill: string) {
-  const match = skill.match(/## Instructions\n\n([\s\S]*?)\n?$/);
+  const match = /## Instructions\n\n([\s\S]*?)\n?$/.exec(skill);
   expect(match, "Babysitter instructions section").not.toBeNull();
+
   return match?.[1] ?? "";
 }
 
 function extractDependencyShell(dependencyBlock: string) {
-  const match = dependencyBlock.match(/```bash\n([\s\S]*?)\n```/);
+  const match = /```bash\n([\s\S]*?)\n```/.exec(dependencyBlock);
   expect(match, "Babysitter dependency shell block").not.toBeNull();
+
   return match?.[1] ?? "";
 }
 
@@ -58,13 +66,15 @@ function runDocumentedResolver(
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
+
   delete env.PLUGIN_ROOT;
 
   const gitInit = spawnSync("git", ["init", "--quiet"], {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env,
   });
+
   expect(gitInit.status, gitInit.stderr).toBe(0);
 
   const result = spawnSync(
@@ -72,23 +82,28 @@ function runDocumentedResolver(
     ["-c", `${dependencyShell}\nprintf '%s' "$SDK_VERSION"`],
     {
       cwd: tempRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       env,
     },
   );
+
   rmSync(tempRoot, { recursive: true, force: true });
+
   return result;
 }
 
 function listFilesRecursively(root: string, current = root): string[] {
   return readdirSync(current, { withFileTypes: true }).flatMap((entry) => {
     const absolutePath = path.join(current, entry.name);
+
     if (entry.isDirectory()) {
       return listFilesRecursively(root, absolutePath);
     }
+
     if (!entry.isFile()) {
       return [];
     }
+
     return [path.relative(root, absolutePath).split(path.sep).join("/")];
   });
 }
@@ -97,6 +112,7 @@ function computeVendoredTreeHash(root: string) {
   const relativePaths = listFilesRecursively(root)
     .filter((relativePath) => relativePath !== "references/upstream.md")
     .sort();
+
   const hash = createHash("sha256");
 
   for (const relativePath of relativePaths) {
@@ -116,12 +132,13 @@ function encodeForTemplateLiteral(value: string) {
     .replaceAll("${", "\\${");
 }
 
-const failClosedCases: Array<[string, (skillRoot: string) => void]> = [
+const failClosedCases: [string, (skillRoot: string) => void][] = [
   ["missing", () => undefined],
   [
     "unreadable",
-    (skillRoot) =>
-      mkdirSync(path.join(skillRoot, "versions.json"), { recursive: true }),
+    (skillRoot) => {
+      mkdirSync(path.join(skillRoot, "versions.json"), { recursive: true });
+    },
   ],
   [
     "malformed",
@@ -147,15 +164,12 @@ const failClosedCases: Array<[string, (skillRoot: string) => void]> = [
 ];
 
 describe("babysit skill", () => {
-  const skill = readFileSync(skillPath, "utf8");
+  const skill = readFileSync(skillPath, "utf-8");
   const dependencyBlock = extractDependencyBlock(skill);
   const instructionsBlock = extractInstructionsBlock(skill);
   const dependencyShell = extractDependencyShell(dependencyBlock);
 
   it("resolves exactly the reviewed SDK pin with PLUGIN_ROOT unset", () => {
-    const versions = JSON.parse(readFileSync(versionsPath, "utf8")) as {
-      sdkVersion: string;
-    };
     const result = runDocumentedResolver(dependencyShell, (skillRoot) => {
       writeFileSync(
         path.join(skillRoot, "versions.json"),
@@ -197,39 +211,50 @@ describe("babysit skill", () => {
   });
 
   it("refreshes babysit from a5c-ai/babysitter-cursor main", () => {
-    const refreshScript = readFileSync(refreshScriptPath, "utf8");
-    const babysitterGroup = refreshScript.match(
-      /\{\n    name: "Babysitter Cursor",\n([\s\S]*?)\n    skillExtraCopies:/,
-    );
+    const refreshScript = readFileSync(refreshScriptPath, "utf-8");
+
+    const babysitterGroup =
+      /\{\n {4}name: "Babysitter Cursor",\n([\s\S]*?)\n {4}skillExtraCopies:/.exec(
+        refreshScript,
+      );
 
     expect(babysitterGroup, "Babysitter Cursor GitHub group").not.toBeNull();
     expect(babysitterGroup?.[1]).toContain('ref: "main"');
     expect(babysitterGroup?.[1]).not.toContain('ref: "develop"');
     expect(babysitterGroup?.[1]).toContain(
-      "https://github.com/a5c-ai/babysitter-cursor/tree/main/skills/${skillName}",
+      `https://github.com/a5c-ai/babysitter-cursor/tree/main/skills/\${skillName}`,
     );
   });
 
   it("requires the reviewed post-refresh adaptation and rejects drift", () => {
-    const refreshScript = readFileSync(refreshScriptPath, "utf8");
-    const upstreamBlockMatch = refreshScript.match(
-      /const BABYSIT_UPSTREAM_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_DEPENDENCY_BLOCK/,
-    );
-    const coreBlockMatch = refreshScript.match(
-      /const BABYSIT_CORE_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK/,
-    );
-    const upstreamInstructionsBlockMatch = refreshScript.match(
-      /const BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_INSTRUCTIONS_BLOCK/,
-    );
-    const coreInstructionsBlockMatch = refreshScript.match(
-      /const BABYSIT_CORE_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst POST_REFRESH_REPLACEMENTS/,
-    );
+    const refreshScript = readFileSync(refreshScriptPath, "utf-8");
+
+    const upstreamBlockMatch =
+      /const BABYSIT_UPSTREAM_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_DEPENDENCY_BLOCK/.exec(
+        refreshScript,
+      );
+
+    const coreBlockMatch =
+      /const BABYSIT_CORE_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK/.exec(
+        refreshScript,
+      );
+
+    const upstreamInstructionsBlockMatch =
+      /const BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_INSTRUCTIONS_BLOCK/.exec(
+        refreshScript,
+      );
+
+    const coreInstructionsBlockMatch =
+      /const BABYSIT_CORE_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst POST_REFRESH_REPLACEMENTS/.exec(
+        refreshScript,
+      );
+
     expect(
       upstreamBlockMatch,
       "reviewed Babysitter upstream block",
     ).not.toBeNull();
     expect(upstreamBlockMatch?.[1]).toContain(
-      "\\${CURSOR_PLUGIN_ROOT}/versions.json",
+      `\\\${CURSOR_PLUGIN_ROOT}/versions.json`,
     );
     expect(upstreamBlockMatch?.[1]).toContain("||'latest'");
     expect(upstreamBlockMatch?.[1]).toContain(
@@ -258,9 +283,11 @@ describe("babysit skill", () => {
       encodeForTemplateLiteral(instructionsBlock),
     );
 
-    const babysitReplacements = refreshScript.match(
-      /const POST_REFRESH_REPLACEMENTS = \[\n([\s\S]*?)\n  \{\n    skillName: "animation-vocabulary"/,
-    );
+    const babysitReplacements =
+      /const POST_REFRESH_REPLACEMENTS = \[\n([\s\S]*?)\n {2}\{\n {4}skillName: "animation-vocabulary"/.exec(
+        refreshScript,
+      );
+
     expect(
       babysitReplacements,
       "Babysitter refresh replacements",
@@ -283,7 +310,7 @@ describe("babysit skill", () => {
     expect(babysitReplacements?.[1]).toContain(
       "replace: BABYSIT_CORE_DISCOVERY",
     );
-    expect(babysitReplacements?.[1].match(/required: true/g)).toHaveLength(3);
+    expect(babysitReplacements?.[1]?.match(/required: true/g)).toHaveLength(3);
     expect(refreshScript).toContain(
       "Required Core compatibility replacement is missing",
     );
@@ -298,6 +325,7 @@ describe("babysit skill", () => {
 
     expect(frontmatter).toMatch(/^disable-model-invocation: true$/m);
     expect(description).toContain("explicitly");
+
     for (const broadTrigger of [
       "process-driven",
       "workflow",
@@ -306,36 +334,40 @@ describe("babysit skill", () => {
     ]) {
       expect(description, broadTrigger).not.toContain(broadTrigger);
     }
+
     expect(
-      readFileSync(path.join(canonicalSkillRoot, "agents/openai.yaml"), "utf8"),
+      readFileSync(
+        path.join(canonicalSkillRoot, "agents/openai.yaml"),
+        "utf-8",
+      ),
     ).toBe("policy:\n  allow_implicit_invocation: false\n");
 
-    const refreshScript = readFileSync(refreshScriptPath, "utf8");
-    const upstreamDescription = refreshScript.match(
-      /const BABYSIT_UPSTREAM_DESCRIPTION =\n {2}"([^"]*)";/,
+    const refreshScript = readFileSync(refreshScriptPath, "utf-8");
+
+    const upstreamDescription =
+      /const BABYSIT_UPSTREAM_DESCRIPTION =\n {2}"([^"]*)";/.exec(
+        refreshScript,
+      );
+
+    const coreDiscovery = /const BABYSIT_CORE_DISCOVERY =\n {2}"([^"]*)";/.exec(
+      refreshScript,
     );
-    const coreDiscovery = refreshScript.match(
-      /const BABYSIT_CORE_DISCOVERY =\n {2}"([^"]*)";/,
-    );
+
     expect(upstreamDescription, "reviewed upstream description").not.toBeNull();
     expect(upstreamDescription?.[1]).toContain("orchestrate");
     expect(coreDiscovery, "Core discovery metadata").not.toBeNull();
     expect(frontmatter).toContain(
-      coreDiscovery?.[1].replaceAll("\\n", "\n") ?? "<missing>",
+      coreDiscovery?.[1]?.replaceAll("\\n", "\n") ?? "<missing>",
     );
   });
 
   it("keeps lock and provenance hashes aligned with canonical bytes", () => {
-    const lock = JSON.parse(
-      readFileSync(path.join(repoRoot, "skills-lock.json"), "utf8"),
-    ) as {
-      skills: Record<string, { computedHash?: string; treeHash?: string }>;
-    };
     const computedHash = createHash("sha256")
       .update(readFileSync(skillPath))
       .digest("hex");
+
     const treeHash = computeVendoredTreeHash(canonicalSkillRoot);
-    const upstreamMetadata = readFileSync(upstreamMetadataPath, "utf8");
+    const upstreamMetadata = readFileSync(upstreamMetadataPath, "utf-8");
 
     expect(lock.skills.babysit?.computedHash).toBe(computedHash);
     expect(lock.skills.babysit?.treeHash).toBe(treeHash);
@@ -351,6 +383,7 @@ describe("babysit skill", () => {
       "agents/openai.yaml",
       "references/upstream.md",
     ] as const;
+
     const runtimeRoots = [
       ".agents/skills/babysit",
       ".cursor/skills/babysit",

@@ -5,6 +5,7 @@ import {
   deriveFundType,
   summarizeContributionDesignationSet,
 } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
+import type { DesignationFundInput } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
 
 const donation = {
   id: "donation-1",
@@ -74,7 +75,7 @@ describe("admin/contribution-shared/designation-set", () => {
         },
         {
           id: "alloc-3",
-          amount: 5_000,
+          amount: 5000,
           fund_id: "fund-3",
           missionary_id: null,
           memo: null,
@@ -226,6 +227,7 @@ describe("admin/contribution-shared/designation-set", () => {
       funds,
       missionaries,
     });
+
     expect(summarizeContributionDesignationSet(single)).toEqual({
       fundId: "fund-1",
       fundName: "Clean Water Initiative",
@@ -256,6 +258,7 @@ describe("admin/contribution-shared/designation-set", () => {
       funds,
       missionaries,
     });
+
     expect(summarizeContributionDesignationSet(split)).toEqual({
       fundId: null,
       fundName: "2 designations",
@@ -320,7 +323,7 @@ describe("admin/contribution-shared/designation-set", () => {
         },
         {
           id: "alloc-fee",
-          amount: 1_000,
+          amount: 1000,
           fund_id: "fund-fee-cover",
           missionary_id: null,
           memo: null,
@@ -342,6 +345,110 @@ describe("admin/contribution-shared/designation-set", () => {
     });
     expect(set.reconcilesToGiftAmount).toBe(true);
     expect(set.issues).toEqual([]);
+  });
+
+  describe("a fee-cover line whose fund row the staff session cannot read (funds policy hides system_purpose funds)", () => {
+    const feeCoverFund: DesignationFundInput = {
+      id: "fund-fee-cover",
+      name: "Fee cover",
+      missionary_id: null,
+      goal_amount: null,
+      start_date: null,
+      end_date: null,
+      system_purpose: "fee_cover",
+      fund_kind: "system",
+    };
+
+    const heldLines = (isFeeCover: boolean | null) => [
+      {
+        id: "alloc-gift",
+        amount: 30_000,
+        fund_id: "fund-1",
+        missionary_id: null,
+        memo: null,
+        is_fee_cover: false,
+      },
+      {
+        id: "alloc-fee",
+        amount: 1000,
+        fund_id: "fund-fee-cover",
+        missionary_id: null,
+        memo: null,
+        is_fee_cover: isFeeCover,
+      },
+    ];
+
+    const build = (
+      isFeeCover: boolean | null,
+      fundRows: Map<string, DesignationFundInput>,
+    ) =>
+      buildContributionDesignationSet({
+        donation,
+        effectiveAmountCents: 31_000,
+        allocations: heldLines(isFeeCover),
+        funds: fundRows,
+        missionaries,
+      });
+
+    it("reads Fee cover, keeps its fund id and raises no unknown-fund issue when the allocation is fee cover and the fund row is missing", () => {
+      const set = build(true, funds);
+
+      expect(set.lines[1]).toMatchObject({
+        fundId: "fund-fee-cover",
+        fundName: "Fee cover",
+      });
+      expect(set.issues).toEqual([]);
+      expect(set.reconcilesToGiftAmount).toBe(true);
+    });
+
+    it("gives the fee-cover line every field a read with the fund row present gives", () => {
+      const withRow = build(
+        true,
+        new Map([...funds, ["fund-fee-cover", feeCoverFund]]),
+      );
+
+      const withoutRow = build(true, funds);
+
+      expect(withoutRow).toEqual(withRow);
+      expect(withoutRow.lines[1]).toMatchObject({
+        fundType: "general",
+        missionaryId: null,
+      });
+    });
+
+    it("keeps the unknown-fund issue for a line that is not fee cover whose fund row is missing", () => {
+      const set = build(false, funds);
+
+      expect(set.lines[1]).toMatchObject({
+        fundId: "fund-fee-cover",
+        fundName: "General Fund",
+      });
+      expect(set.issues).toEqual([
+        "Designation line alloc-fee references an unknown fund and was defaulted to General Fund.",
+      ]);
+    });
+
+    it("treats a legacy allocation whose is_fee_cover is null as before: the unknown-fund issue stays", () => {
+      const set = build(null, funds);
+
+      expect(set.lines[1]).toMatchObject({ fundName: "General Fund" });
+      expect(set.issues).toHaveLength(1);
+    });
+
+    it("leaves a fee-cover line whose fund row is present unchanged", () => {
+      const fundRows = new Map([...funds, ["fund-fee-cover", feeCoverFund]]);
+
+      const flagged = build(true, fundRows);
+      const legacy = build(null, fundRows);
+
+      expect(flagged).toEqual(legacy);
+      expect(flagged.lines[1]).toMatchObject({
+        fundId: "fund-fee-cover",
+        fundName: "Fee cover",
+        fundType: "general",
+      });
+      expect(flagged.issues).toEqual([]);
+    });
   });
 
   it("deriveFundType reads explicit fund_kind ahead of legacy column heuristics (WP8d PR 1)", () => {
@@ -405,7 +512,7 @@ describe("admin/contribution-shared/designation-set", () => {
         id: "other-2",
         name: "Explicit Other Fund",
         missionary_id: null,
-        goal_amount: 50000,
+        goal_amount: 50_000,
         start_date: "2026-01-01",
         end_date: null,
         fund_kind: "other",

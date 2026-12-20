@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
@@ -12,6 +14,7 @@ export const SUPPORTED_CRM_SORT_FIELDS = [
 ] as const;
 
 export type CrmSortField = (typeof SUPPORTED_CRM_SORT_FIELDS)[number];
+
 export type CrmSortDirection = "asc" | "desc";
 
 export interface CrmCursor {
@@ -44,19 +47,20 @@ function isSortField(value: string): value is CrmSortField {
 }
 
 function getNormalizedValues(searchParams: URLSearchParams, key: string) {
-  return Array.from(
-    new Set(
+  return [
+    ...new Set(
       searchParams
         .getAll(key)
         .flatMap((value) => value.split(","))
         .map((value) => value.trim())
         .filter(Boolean),
     ),
-  );
+  ];
 }
 
 function parseLimit(value: string | null) {
   const parsed = Number.parseInt(value || "", 10);
+
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_LIMIT;
   }
@@ -82,22 +86,30 @@ function parseSort(
 }
 
 function decodeBase64Url(value: string) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
   );
 
-  return Buffer.from(padded, "base64").toString("utf8");
+  return Buffer.from(padded, "base64").toString("utf-8");
 }
 
 function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf8")
+  return Buffer.from(value, "utf-8")
     .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll(/[=]+$/g, "");
 }
+
+const crmCursorSchema = z.object({
+  id: z.string().min(1),
+  field: z.enum(SUPPORTED_CRM_SORT_FIELDS),
+  direction: z.enum(["asc", "desc"]),
+  value: z.union([z.string(), z.number(), z.null()]),
+});
 
 export function encodeCrmCursor(cursor: CrmCursor) {
   return encodeBase64Url(JSON.stringify(cursor));
@@ -111,40 +123,25 @@ export function decodeCrmCursor(
   }
 
   try {
-    const parsed = JSON.parse(decodeBase64Url(value)) as Partial<CrmCursor>;
-    if (
-      !parsed ||
-      typeof parsed.id !== "string" ||
-      !parsed.id ||
-      typeof parsed.field !== "string" ||
-      !isSortField(parsed.field) ||
-      (parsed.direction !== "asc" && parsed.direction !== "desc")
-    ) {
-      return null;
-    }
+    const parsed = crmCursorSchema.safeParse(
+      JSON.parse(decodeBase64Url(value)),
+    );
 
-    if (
-      parsed.value !== null &&
-      typeof parsed.value !== "string" &&
-      typeof parsed.value !== "number"
-    ) {
-      return null;
-    }
-
-    return {
-      id: parsed.id,
-      field: parsed.field,
-      direction: parsed.direction,
-      value: parsed.value ?? null,
-    };
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
 function parseHasPortal(value: string | null): boolean | null {
-  if (value === "true") return true;
-  if (value === "false") return false;
+  if (value === "true") {
+    return true;
+  }
+
+  if (value === "false") {
+    return false;
+  }
+
   return null;
 }
 

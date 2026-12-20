@@ -4,6 +4,7 @@ export {
   SENSITIVITY_DEFAULTS,
   defaultPolicyFor,
 } from "./taxonomy";
+
 export type {
   CategoryDefaults,
   FieldPolicyOperations,
@@ -11,7 +12,9 @@ export type {
   SensitivityCategory,
   Surface,
 } from "./taxonomy";
+
 export { loadFieldPolicies } from "./reader";
+
 export type {
   FieldPolicyRow,
   FieldPolicySet,

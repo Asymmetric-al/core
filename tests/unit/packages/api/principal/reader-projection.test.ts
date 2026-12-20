@@ -11,10 +11,12 @@ import type { HumanProjectionContext } from "../../../../../packages/api/src/pro
 
 function client(result: { data: unknown; error: unknown }) {
   const calls: unknown[][] = [];
+
   return {
     calls,
     rpc: async (...args: unknown[]) => {
       calls.push(args);
+
       return result;
     },
   };

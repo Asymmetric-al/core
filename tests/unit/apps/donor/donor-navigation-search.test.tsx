@@ -1,6 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { setPlatform } from "@ui-sdk/core/testing";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   act,
   cleanup,
@@ -10,42 +12,31 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "scrollIntoView",
 );
 
-const navigation = vi.hoisted(() => ({
+const navigation = {
   pathname: "/donor-dashboard/history",
+  bfcacheId: "donor",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
   push: vi.fn(),
-  signOut: vi.fn(),
-}));
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => ({ push: navigation.push }),
-}));
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: navigation.signOut,
-}));
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({ data: undefined }),
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    user: null,
-    loading: false,
-    profile: {
-      first_name: "Avery",
-      last_name: "Lopez",
-      email: "avery@example.test",
-      avatar_url: null,
-    },
-  }),
-}));
+  refresh: vi.fn(),
+  replace: vi.fn(),
+  signOut: vi.fn<() => Promise<void>>(),
+};
 
-import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
+const unexpected: string[] = [];
 
 beforeEach(() => {
   setPlatform("other");
@@ -63,29 +54,94 @@ beforeEach(() => {
   );
 });
 
+function renderHeader(children?: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Response.json({
+        user: { id: "user-1", email: null },
+        profile: {
+          id: "donor",
+          user_id: "user-1",
+          first_name: "Avery",
+          last_name: "Lopez",
+          display_name: null,
+          email: "avery@example.test",
+          avatar_url: null,
+        },
+      });
+    }
+
+    if (
+      path === "/api/auth/signout" &&
+      init.method === "POST" &&
+      navigation.signOut.getMockImplementation() &&
+      navigation.signOut.mock.calls.length === 0
+    ) {
+      await navigation.signOut();
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (path === "/api/donor/portal" && init.method === "GET") {
+      return Response.json({ error: "Profile unavailable" }, { status: 503 });
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected path ${path}`);
+  });
+
+  return render(
+    <AppRouterContext value={navigation}>
+      <PathnameContext value={navigation.pathname}>
+        <QueryClientProvider client={client}>
+          <DonorPortalHeader />
+          {children}
+        </QueryClientProvider>
+      </PathnameContext>
+    </AppRouterContext>,
+  );
+}
+
 afterEach(() => {
   cleanup();
+  navigation.signOut.mockReset();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
-  if (scrollDescriptor)
+
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+
   navigation.pathname = "/donor-dashboard/history";
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
-it("names every portal section once and marks the current one", () => {
-  render(<DonorPortalHeader />);
+test("names every portal section once and marks the current one", () => {
+  renderHeader();
+
   // Desktop tabs and the phone tab bar share one name; only one shows per width.
   const [tabs, phone] = screen.getAllByRole("navigation", {
     name: "Donor workspace",
   });
+
+  assert.isDefined(tabs);
+  assert.isDefined(phone);
   // Below xl a tab shows its short name; its full name is the xl one.
   expect(
-    within(tabs!)
+    within(tabs)
       .getAllByRole("link")
       .map(
         (link) =>
@@ -99,34 +155,38 @@ it("names every portal section once and marks the current one", () => {
     "Payment methods",
   ]);
   expect(
-    within(phone!)
+    within(phone)
       .getAllByRole("link")
       .map((link) => link.textContent),
   ).toEqual(["Overview", "Updates", "Giving", "Recurring", "Payments"]);
   expect(
-    within(tabs!)
+    within(tabs)
       .getByRole("link", { name: /Giving history/ })
       .getAttribute("aria-current"),
   ).toBe("page");
   expect(
-    within(tabs!)
+    within(tabs)
       .getByRole("link", { name: "Overview" })
       .getAttribute("aria-current"),
   ).toBeNull();
 });
 
-it("keeps the account menu in the header, with sign-out inside the menu and no link to a deleted page", async () => {
+test("keeps the account menu in the header, with sign-out inside the menu and no link to a deleted page", async () => {
   let finish = () => {};
+
   navigation.signOut.mockImplementation(
-    () => new Promise<void>((resolve) => (finish = resolve)),
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
   );
-  render(<DonorPortalHeader />);
+  renderHeader();
   expect(screen.queryByRole("link", { name: "Give" })).toBeNull();
   // Sign-out is not a top-level control any more.
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).getByText("avery@example.test")).toBeTruthy();
@@ -142,16 +202,18 @@ it("keeps the account menu in the header, with sign-out inside the menu and no l
   await waitFor(() =>
     expect(screen.getByRole("status").textContent).toBe("Signing out…"),
   );
-  expect(navigation.signOut).toHaveBeenCalledTimes(1);
+  expect(navigation.signOut).toHaveBeenCalledOnce();
   await act(async () => finish());
 });
 
-it("searches owned donor routes and navigates through the app router", async () => {
-  render(<DonorPortalHeader />);
+test("searches owned donor routes and navigates through the app router", async () => {
+  renderHeader();
   fireEvent.click(screen.getByRole("button", { name: "Search donor pages" }));
+
   const dialog = await screen.findByRole("dialog", {
     name: "Donor navigation",
   });
+
   expect(
     within(dialog)
       .getAllByRole("option")
@@ -164,9 +226,11 @@ it("searches owned donor routes and navigates through the app router", async () 
     "Payment methods",
     "Settings",
   ]);
+
   const search = within(dialog).getByRole("combobox", {
     name: "Search donor navigation",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(search));
   fireEvent.change(search, { target: { value: "settings" } });
   await waitFor(() =>
@@ -179,14 +243,14 @@ it("searches owned donor routes and navigates through the app router", async () 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it.each([
+test.each([
   ["other", "ctrlKey", "metaKey"],
   ["apple", "metaKey", "ctrlKey"],
 ] as const)(
   "on an %s platform opens donor navigation with %s and restores focus after Escape",
   async (platform, modifier, otherPlatformModifier) => {
     setPlatform(platform);
-    render(<DonorPortalHeader />);
+    renderHeader();
     const trigger = screen.getByRole("button", { name: "Search donor pages" });
     trigger.focus();
     expect(
@@ -196,9 +260,11 @@ it.each([
     expect(fireEvent.keyDown(trigger, { key: "k", [modifier]: true })).toBe(
       false,
     );
+
     const search = await screen.findByRole("combobox", {
       name: "Search donor navigation",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(search));
     fireEvent.keyDown(search, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -206,23 +272,20 @@ it.each([
   },
 );
 
-it("leaves draft-editing and account-menu shortcuts with their current owner", async () => {
-  render(
-    <>
-      <DonorPortalHeader />
-      <input aria-label="Profile draft" defaultValue="Unsaved profile" />
-    </>,
+test("leaves draft-editing and account-menu shortcuts with their current owner", async () => {
+  renderHeader(
+    <input aria-label="Profile draft" defaultValue="Unsaved profile" />,
   );
   const draft = screen.getByRole("textbox", { name: "Profile draft" });
   draft.focus();
   expect(fireEvent.keyDown(draft, { key: "k", ctrlKey: true })).toBe(true);
   expect(fireEvent.keyDown(draft, { key: "k", metaKey: true })).toBe(true);
   expect(document.activeElement).toBe(draft);
-  expect((draft as HTMLInputElement).value).toBe("Unsaved profile");
+  expect(draft).toHaveProperty("value", "Unsaved profile");
   expect(screen.queryByRole("dialog", { name: "Donor navigation" })).toBeNull();
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
   );
   const menu = await screen.findByRole("menu");
   expect(fireEvent.keyDown(menu, { key: "k", ctrlKey: true })).toBe(true);

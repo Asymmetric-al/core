@@ -15,7 +15,7 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LOCAL_TARGET_ENV,
@@ -48,37 +48,68 @@ const VALID_APPROVAL_ARGS = [
 
 function withoutFlag(args: string[], flag: string): string[] {
   const index = args.indexOf(flag);
-  return index < 0 ? args : [...args.slice(0, index), ...args.slice(index + 2)];
+
+  return index === -1
+    ? args
+    : [...args.slice(0, index), ...args.slice(index + 2)];
 }
 
-/**
- * Opt-in read-only Supabase target (./migrations-read-mock.ts). While
- * `targetMigrations.version` is null (every test except the --verify exit-0
- * case) `createClient` is the real one, so no other test's fixture changes.
- * When set, the client reports that version from the migrations table, other
- * reads are empty, and every write method (including `rpc`) throws.
- */
-const targetMigrations = vi.hoisted(() => ({
-  version: null as string | null,
+interface MigrationTarget {
+  version: string | null;
+}
+
+const targetMigrations = vi.hoisted((): MigrationTarget => ({
+  version: null,
 }));
 
-vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const realCreateClient = actual.createClient as (
-    ...args: unknown[]
-  ) => unknown;
-  const { readOnlySupabaseClient } = await import("./migrations-read-mock");
-  return {
-    ...actual,
-    createClient: (...args: unknown[]) =>
-      targetMigrations.version === null
-        ? realCreateClient(...args)
-        : readOnlySupabaseClient({
-            migrationsVersion: () => targetMigrations.version,
-            onWrite: () => undefined,
-            writeErrorPrefix: "#2066 DC3 fixture: forbidden write",
-          }),
-  };
+let unexpectedRequests = 0;
+
+beforeEach(() => {
+  unexpectedRequests = 0;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    unexpectedRequests += 1;
+    const request = new Request(input, init);
+    const { origin, pathname } = new URL(request.url);
+    const version = targetMigrations.version;
+
+    if (
+      version === null ||
+      origin !== LOCAL_TARGET_URL ||
+      !/^\/rest\/v1\/[^/]+$/.test(pathname) ||
+      !["GET", "HEAD"].includes(request.method)
+    ) {
+      throw new Error(
+        "#2066 DC3 fixture: forbidden write or unexpected request",
+      );
+    }
+
+    const schema = request.headers.get("Accept-Profile") ?? "";
+
+    const rows =
+      /migrations/i.test(pathname) || /migrations/i.test(schema)
+        ? [{ version }]
+        : [];
+
+    const single = request.headers
+      .get("Accept")
+      ?.includes("application/vnd.pgrst.object+json");
+
+    const response = new Response(
+      request.method === "HEAD"
+        ? null
+        : JSON.stringify(single && rows.length ? rows[0] : rows),
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Range": `*/${rows.length}`,
+        },
+      },
+    );
+
+    unexpectedRequests -= 1;
+
+    return Promise.resolve(response);
+  });
 });
 
 /**
@@ -88,36 +119,39 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
  * driver would be by the unroutable URL in LOCAL_TARGET_ENV); when set, the
  * schema-version function reports it and other functions report zero.
  */
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC3 needs the proof's exact migration version and connection refusal on every other run. The loopback URL has no reader database.
 vi.mock("pg", async () => {
   const { createFakePgModule, createFakePgState } =
     await import("../issue-2067/fake-postgres");
+
   const state = createFakePgState({
     schemaVersion: () => targetMigrations.version,
     userCount: () => 0,
     tableRows: () => [],
     mode: () => "happy",
   });
-  return createFakePgModule(
-    new Proxy(state, {
-      get(target, prop, receiver) {
-        if (prop === "refuseConnections") {
-          return targetMigrations.version === null;
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    }),
-  );
+
+  Object.defineProperty(state, "refuseConnections", {
+    get: () => targetMigrations.version === null,
+  });
+
+  return createFakePgModule(state);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   targetMigrations.version = null;
   cleanupWrittenProofFiles();
+
+  if (unexpectedRequests !== 0) {
+    throw new Error("#2066 DC3 fixture: unexpected network request");
+  }
 });
 
 describe("issue #2066 — minimal test seam (spec §2)", () => {
   it("the command module exports main() or a thin adapter taking detectors, store, env and argv", async () => {
     const command = await loadCommand();
-    expect(typeof command.run).toBe("function");
+    expect(command.run).toBeTypeOf("function");
   });
 
   it("importing the command module does not run the command", async () => {
@@ -129,15 +163,18 @@ describe("issue #2066 — minimal test seam (spec §2)", () => {
 describe("issue #2066 — --help (addendum item 3)", () => {
   it("--help exits 0, calls no detector and records no proof", async () => {
     const calls: string[] = [];
+
     const detectors = buildFixtureDetectors(
       new DocumentEnvironmentFixture(),
     ).map((detector) => ({
       ...detector,
       inspectSurface: async (surfaceId: string) => {
         calls.push(`${detector.detectorId}:${surfaceId}`);
-        return detector.inspectSurface(surfaceId);
+
+        return await detector.inspectSurface(surfaceId);
       },
     }));
+
     const store = new InMemoryDocumentCutoverProofStore();
 
     const result = await runCommand({
@@ -149,7 +186,7 @@ describe("issue #2066 — --help (addendum item 3)", () => {
 
     expect(result.exitCode).toBe(0);
     expect(calls).toEqual([]);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 });
 
@@ -187,11 +224,12 @@ describe("issue #2066 — DC3 exit codes", () => {
 
     expect(result.exitCode).not.toBe(0);
     expect(result.stdout).toMatch(/stop_the_line/);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: exits non-zero on indeterminate/incomplete evidence", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const result = await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
@@ -224,6 +262,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     "DC3: invalid approval — --decision go without %s exits non-zero and records no proof",
     async (missing) => {
       const store = new InMemoryDocumentCutoverProofStore();
+
       const result = await runCommand({
         argv: [
           "--decision",
@@ -236,12 +275,13 @@ describe("issue #2066 — DC3 exit codes", () => {
       });
 
       expect(result.exitCode).not.toBe(0);
-      expect(await store.list()).toEqual([]);
+      await expect(store.list()).resolves.toEqual([]);
     },
   );
 
   it("DC3: assess-only (no --decision) on fully clean evidence exits non-zero and records no proof", async () => {
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
@@ -250,7 +290,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     });
 
     expect(result.exitCode).not.toBe(0);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: --verify on a clean proof with exactly one byte changed exits non-zero", async () => {
@@ -272,6 +312,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     const proof = await buildCleanProof(serverResolvedLocalIdentity(), {
       now: new Date("2020-01-01T00:00:00.000Z"),
     });
+
     const file = writeTempProofFile(serializeProof(proof));
 
     const result = await runCommand({
@@ -293,7 +334,8 @@ describe("issue #2066 — DC4 stopped output", () => {
     });
     fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
     fixture.activeJobs = 1;
-    return runCommand({
+
+    return await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
       detectors: buildFixtureDetectors(fixture),

@@ -1,8 +1,18 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readColumn } from "../../../fixtures/pg-results";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -16,25 +26,33 @@ import {
   seedTwoTenants,
   staff,
   uniqueEmail,
-  type Side,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 const R1_MESSAGE =
   "This fund has received a gift. Close this fund and open another to use a different restriction class.";
+
 const A4_NAME_LOCK_MESSAGE =
   "This fund has received a gift. Close this fund and open another to change what it is for.";
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1: governed organization-level fund commands, shortcuts, reasons, and authority isolation (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function memberOf(
@@ -47,13 +65,17 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
         [user, uniqueEmail(memberRole)],
       );
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active, is_tenant_admin)
+
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active, is_tenant_admin)
            VALUES ($1, $2, $3, true, false) RETURNING id`,
-          [user, side.tenant, memberRole],
-        )
-      ).rows[0].id as string;
+            [user, side.tenant, memberRole],
+          )
+        ).rows[0],
+      );
+
       return { user, assignment, tenant: side.tenant };
     }
 
@@ -69,6 +91,7 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, 'wp8d-test', 'Ungranted operator check')`,
         [user],
       );
+
       return { user, assignment: randomUUID(), tenant };
     }
 
@@ -81,7 +104,7 @@ describe.skipIf(!ADMIN_URL)(
       visibility: string | null = "hidden",
       publicNote: string | null = null,
     ) {
-      return asCaller(
+      return await asCaller(
         db,
         caller,
         "SELECT public.create_organization_fund($1, $2, $3, $4, $5, $6) AS r",
@@ -106,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
             "  Supports core ministry operations.  ",
           ),
         );
+
         expect(createdUnrestricted).toMatchObject({
           tenant_id: fx.A.tenant,
           legal_entity_id: fx.A.entity,
@@ -129,13 +153,15 @@ describe.skipIf(!ADMIN_URL)(
             "Emergency relief for field teams.",
           ),
         );
+
         expect(createdRestricted).toMatchObject({
           restriction_class: "purpose_restricted",
           public_visibility: "listed",
           fund_kind: "organization",
         });
 
-        const fundId = createdUnrestricted.id as string;
+        const fundId = readText(createdUnrestricted.id);
+
         const editedPreGift = outcomeOf(
           await asCaller(
             db,
@@ -150,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(editedPreGift).toMatchObject({
           id: fundId,
           name: "Renamed Ministry Fund",
@@ -158,18 +185,27 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
-        const donorParty = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'First Donor', NULL) AS p",
-            [fx.A.tenant],
-          )
-        ).rows[0].p as string;
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'First Donor') RETURNING id",
-            [fx.A.tenant, donorParty],
-          )
-        ).rows[0].id as string;
+
+        const donorParty = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'First Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
+
+        const donorId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'First Donor') RETURNING id",
+              [fx.A.tenant, donorParty],
+            )
+          ).rows[0],
+        );
+
         await db.query(
           `INSERT INTO public.donations
              (tenant_id, donor_id, fund_id, amount, currency, status)
@@ -189,6 +225,7 @@ describe.skipIf(!ADMIN_URL)(
             "unrestricted",
           ],
         );
+
         expect(refusedEdit.ok).toBe(false);
         expect(refusedEdit.code).toBe("23514");
         expect(refusedEdit.message).toBe(R1_MESSAGE);
@@ -207,6 +244,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(sameClassNoteEdit).toMatchObject({
           name: "Renamed Ministry Fund",
           public_note: "Still same restriction class and name",
@@ -219,6 +257,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
           [fx.A.tenant, fx.A.fund, "Should Fail", null, "purpose_restricted"],
         );
+
         expect(nonOrgRefusal.ok).toBe(false);
         expect(nonOrgRefusal.code).toBe("23514");
 
@@ -228,31 +267,34 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, $3, $4, $5) AS r",
           [fx.A.tenant, feeA, "Fee Hack", null, "purpose_restricted"],
         );
+
         expect(feeRefusal.ok).toBe(false);
         expect(feeRefusal.code).toBe("23514");
 
         await role(db, null);
-        const audits = (
-          await db.query(
-            `SELECT action, resource_id, details FROM public.audit_logs
+
+        const audits = readRows(
+          (
+            await db.query(
+              `SELECT action, resource_id, details FROM public.audit_logs
               WHERE tenant_id = $1 AND resource_id = $2
               ORDER BY action`,
-            [fx.A.tenant, fundId],
-          )
-        ).rows;
+              [fx.A.tenant, fundId],
+            )
+          ).rows,
+        );
+
         expect(audits.map((a) => a.action)).toEqual([
           "organization_fund_created",
           "organization_fund_updated",
           "organization_fund_updated",
         ]);
+
         const updatedNotes = audits
           .filter((a) => a.action === "organization_fund_updated")
-          .map(
-            (a) =>
-              (a.details as { after?: { public_note?: string } }).after
-                ?.public_note,
-          )
+          .map((a) => readText(readColumn(a.details, "after", "public_note")))
           .sort();
+
         expect(updatedNotes).toEqual([
           "Still same restriction class and name",
           "Updated public note",
@@ -260,27 +302,39 @@ describe.skipIf(!ADMIN_URL)(
 
         let entityChangeCode = "";
         await db.query("SAVEPOINT entity_lock");
+
         try {
           await db.query(
             "UPDATE public.funds SET legal_entity_id = $2 WHERE id = $1",
             [fundId, fx.A.otherEntity],
           );
         } catch (error) {
-          entityChangeCode = (error as { code?: string }).code ?? "";
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          entityChangeCode = readText(error.code ?? "");
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT entity_lock");
         }
+
         expect(entityChangeCode).toBe("23503");
 
         let deleteHistoryCode = "";
         await db.query("SAVEPOINT delete_history");
+
         try {
           await db.query("DELETE FROM public.funds WHERE id = $1", [fundId]);
         } catch (error) {
-          deleteHistoryCode = (error as { code?: string }).code ?? "";
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          deleteHistoryCode = readText(error.code ?? "");
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT delete_history");
         }
+
         expect(deleteHistoryCode).toBe("23503");
       }));
 
@@ -300,7 +354,8 @@ describe.skipIf(!ADMIN_URL)(
             "Original donor note",
           ),
         );
-        const fundId = created.id as string;
+
+        const fundId = readText(created.id);
 
         const renameOnly = outcomeOf(
           await asCaller(
@@ -310,6 +365,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fundId, "Renamed Only", null, null, false],
           ),
         );
+
         expect(renameOnly).toMatchObject({
           id: fundId,
           name: "Renamed Only",
@@ -325,6 +381,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fundId, null, "  Replaced note  ", null, false],
           ),
         );
+
         expect(noteOnly).toMatchObject({
           id: fundId,
           name: "Renamed Only",
@@ -340,6 +397,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fundId, null, "", null, false],
           ),
         );
+
         expect(clearViaEmpty).toMatchObject({
           id: fundId,
           name: "Renamed Only",
@@ -364,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fundId, null, null, null, true],
           ),
         );
+
         expect(clearViaFlag).toMatchObject({
           id: fundId,
           name: "Renamed Only",
@@ -377,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
           [fx.A.tenant, fundId, null, "Non-empty note", null, true],
         );
+
         expect(conflictingClear.ok).toBe(false);
         expect(conflictingClear.code).toBe("22023");
       }));
@@ -397,6 +457,7 @@ describe.skipIf(!ADMIN_URL)(
             "Tuition for village students",
           ),
         );
+
         const unrestrictedFund = outcomeOf(
           await createOrgFund(
             adminA,
@@ -417,21 +478,31 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, purposeFund.id, "School fees 2026"],
           ),
         );
+
         expect(preGiftPurposeRename.name).toBe("School fees 2026");
 
         await role(db, null);
-        const partyId = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'A4 Donor', NULL) AS p",
-            [fx.A.tenant],
-          )
-        ).rows[0].p as string;
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'A4 Donor') RETURNING id",
-            [fx.A.tenant, partyId],
-          )
-        ).rows[0].id as string;
+
+        const partyId = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'A4 Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
+
+        const donorId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'A4 Donor') RETURNING id",
+              [fx.A.tenant, partyId],
+            )
+          ).rows[0],
+        );
+
         for (const fId of [purposeFund.id, unrestrictedFund.id]) {
           await db.query(
             `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
@@ -461,19 +532,33 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "authenticated");
           await db.query("SAVEPOINT a4_probe");
+
           let err: { code?: string; message?: string; hint?: string } | null =
             null;
+
           try {
             await db.query(
               "SELECT public.update_organization_fund($1, $2, $3, $4, $5, $6) AS r",
               params,
             );
           } catch (error) {
-            err = error as { code?: string; message?: string; hint?: string };
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            err = {
+              code: error.code === undefined ? undefined : readText(error.code),
+              message:
+                error.message === undefined
+                  ? undefined
+                  : readText(error.message),
+              hint: error.hint === undefined ? undefined : readText(error.hint),
+            };
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT a4_probe");
             await role(db, null);
           }
+
           return err;
         };
 
@@ -485,6 +570,7 @@ describe.skipIf(!ADMIN_URL)(
           null,
           false,
         ]);
+
         expect(purposeRenameErr?.code).toBe("23514");
         expect(purposeRenameErr?.message).toBe(A4_NAME_LOCK_MESSAGE);
         expect(purposeRenameErr?.hint).toBe("fund_purpose_name_locked");
@@ -497,6 +583,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, purposeFund.id, "Updated note for tuition program"],
           ),
         );
+
         expect(purposeNoteOk).toMatchObject({
           name: "School fees 2026",
           public_note: "Updated note for tuition program",
@@ -511,6 +598,7 @@ describe.skipIf(!ADMIN_URL)(
           "unrestricted",
           false,
         ]);
+
         expect(purposeClassAndNameErr?.code).toBe("23514");
 
         const unrestrictedClassAndNameErr = await updateProbe([
@@ -521,6 +609,7 @@ describe.skipIf(!ADMIN_URL)(
           "purpose_restricted",
           false,
         ]);
+
         expect(unrestrictedClassAndNameErr?.code).toBe("23514");
 
         const unrestrictedRenameOk = outcomeOf(
@@ -536,6 +625,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(unrestrictedRenameOk).toMatchObject({
           name: "General Ministry Support",
           public_note: "Updated unrestricted note",
@@ -558,6 +648,7 @@ describe.skipIf(!ADMIN_URL)(
             "listed",
           ),
         );
+
         const purposeFund = outcomeOf(
           await createOrgFund(
             adminA,
@@ -570,26 +661,38 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await role(db, null);
-        const partyId = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, NULL, 'T1 Donor', NULL) AS p",
-            [fx.A.tenant],
-          )
-        ).rows[0].p as string;
-        const donorId = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T1 Donor') RETURNING id",
-            [fx.A.tenant, partyId],
-          )
-        ).rows[0].id as string;
-        const giftTo = async (amount: number) =>
+
+        const partyId = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'T1 Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).p,
+        );
+
+        const donorId = readRowId(
           (
             await db.query(
-              `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
-               VALUES ($1, $2, $3, $4, 'usd', 'completed') RETURNING id`,
-              [fx.A.tenant, donorId, fx.A.fund, amount],
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T1 Donor') RETURNING id",
+              [fx.A.tenant, partyId],
             )
-          ).rows[0].id as string;
+          ).rows[0],
+        );
+
+        const giftTo = async (amount: number) =>
+          readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status)
+               VALUES ($1, $2, $3, $4, 'usd', 'completed') RETURNING id`,
+                [fx.A.tenant, donorId, fx.A.fund, amount],
+              )
+            ).rows[0],
+          );
+
         const wholeGift = await giftTo(5000);
         const splitGift = await giftTo(4000);
 
@@ -618,6 +721,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, NULL, NULL, $3, false) AS r",
           [fx.A.tenant, classFund.id, "purpose_restricted"],
         );
+
         expect(classChange.ok).toBe(false);
         expect(classChange.code).toBe("23514");
         expect(classChange.message).toBe(R1_MESSAGE);
@@ -628,6 +732,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, $3, NULL, NULL, false) AS r",
           [fx.A.tenant, purposeFund.id, "Building repairs"],
         );
+
         expect(purposeRename.ok).toBe(false);
         expect(purposeRename.code).toBe("23514");
         expect(purposeRename.message).toBe(A4_NAME_LOCK_MESSAGE);
@@ -638,17 +743,20 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, NULL, NULL, $3, false) AS r",
           [fx.A.tenant, purposeFund.id, "unrestricted"],
         );
+
         expect(purposeClassChange.ok).toBe(false);
         expect(purposeClassChange.code).toBe("23514");
         expect(purposeClassChange.message).toBe(R1_MESSAGE);
 
         await role(db, null);
+
         const stored = (
           await db.query(
             "SELECT id, name, restriction_class FROM public.funds WHERE id = ANY($1::uuid[]) ORDER BY name",
             [[classFund.id, purposeFund.id]],
           )
         ).rows;
+
         expect(stored).toEqual([
           {
             id: classFund.id,
@@ -669,16 +777,23 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await staff(db, fx.A, "admin");
 
         await role(db, null);
-        const initialActiveOrgCount = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.funds
+
+        const initialActiveOrgCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND fund_kind = 'organization' AND is_active IS TRUE`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
+
         expect(initialActiveOrgCount).toBe(0);
 
         const ids: string[] = [];
+
         for (let i = 1; i <= 5; i += 1) {
           const created = outcomeOf(
             await createOrgFund(
@@ -691,17 +806,24 @@ describe.skipIf(!ADMIN_URL)(
               null,
             ),
           );
-          ids.push(created.id as string);
+
+          ids.push(readText(created.id));
         }
 
         await role(db, null);
-        const fiveActiveCount = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.funds
+
+        const fiveActiveCount = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.funds
               WHERE tenant_id = $1 AND fund_kind = 'organization' AND is_active IS TRUE`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
+
         expect(fiveActiveCount).toBe(5);
 
         const twoOfFive = outcomeOf(
@@ -712,6 +834,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, [ids[2], ids[0]]],
           ),
         );
+
         expect(twoOfFive).toMatchObject({
           count: 2,
           shortcut_fund_ids: [ids[2], ids[0]],
@@ -725,12 +848,14 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, [ids[0], ids[2]]],
           ),
         );
+
         expect(reorderedPins).toMatchObject({
           count: 2,
           shortcut_fund_ids: [ids[0], ids[2]],
         });
 
         await role(db, null);
+
         const storedReorder = (
           await db.query(
             `SELECT id, shortcut_rank FROM public.funds
@@ -739,6 +864,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows;
+
         expect(storedReorder).toEqual([
           { id: ids[0], shortcut_rank: 1 },
           { id: ids[2], shortcut_rank: 2 },
@@ -750,6 +876,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.set_organization_fund_shortcuts($1, ARRAY[ARRAY[$2::uuid], ARRAY[$3::uuid]]) AS r",
           [fx.A.tenant, ids[0], ids[1]],
         );
+
         expect(nestedArrayRefused.ok).toBe(false);
         expect(nestedArrayRefused.code).toBe("22023");
         expect(nestedArrayRefused.message).toBe("fund_shortcut_invalid");
@@ -762,6 +889,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, []],
           ),
         );
+
         expect(zeroPins).toMatchObject({ count: 0, shortcut_fund_ids: [] });
 
         for (let i = 6; i <= 7; i += 1) {
@@ -776,7 +904,8 @@ describe.skipIf(!ADMIN_URL)(
               null,
             ),
           );
-          ids.push(created.id as string);
+
+          ids.push(readText(created.id));
         }
 
         const sevenRefused = await asCaller(
@@ -785,6 +914,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.set_organization_fund_shortcuts($1, $2::uuid[]) AS r",
           [fx.A.tenant, ids],
         );
+
         expect(sevenRefused.ok).toBe(false);
         expect(sevenRefused.code).toBe("23514");
 
@@ -796,6 +926,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, ids.slice(0, 6)],
           ),
         );
+
         expect(sixPins).toMatchObject({
           count: 6,
           shortcut_fund_ids: ids.slice(0, 6),
@@ -807,6 +938,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.pin_organization_fund($1, $2) AS r",
           [fx.A.tenant, ids[6]],
         );
+
         expect(seventhPinRefused.ok).toBe(false);
         expect(seventhPinRefused.code).toBe("23514");
 
@@ -824,6 +956,7 @@ describe.skipIf(!ADMIN_URL)(
           "Valid\u061CReason",
           "Line\nBreak",
         ];
+
         for (const bad of badTexts) {
           const hideBad = await asCaller(
             db,
@@ -831,6 +964,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', $3) AS r",
             [fx.A.tenant, ids[0], bad],
           );
+
           expect(hideBad.ok, `hide:${JSON.stringify(bad)}`).toBe(false);
           expect(hideBad.code, `hide:${JSON.stringify(bad)}`).toBe("22023");
 
@@ -840,6 +974,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.close_organization_fund($1, $2, $3) AS r",
             [fx.A.tenant, ids[1], bad],
           );
+
           expect(closeBad.ok, `close:${JSON.stringify(bad)}`).toBe(false);
           expect(closeBad.code, `close:${JSON.stringify(bad)}`).toBe("22023");
         }
@@ -852,6 +987,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, ids[0], "  Temporarily paused for board review  "],
           ),
         );
+
         expect(hiddenOk).toMatchObject({ public_visibility: "hidden" });
 
         const closedPinned = outcomeOf(
@@ -862,6 +998,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, ids[1], "Initiative completed in 2026"],
           ),
         );
+
         expect(closedPinned).toMatchObject({
           id: ids[1],
           is_active: false,
@@ -871,6 +1008,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+
         const remaining = (
           await db.query(
             `SELECT id, shortcut_rank FROM public.funds
@@ -879,6 +1017,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows;
+
         expect(remaining).toEqual([
           { id: ids[0], shortcut_rank: 1 },
           { id: ids[2], shortcut_rank: 2 },
@@ -887,15 +1026,20 @@ describe.skipIf(!ADMIN_URL)(
           { id: ids[5], shortcut_rank: 5 },
         ]);
 
-        const closeAudits = (
-          await db.query(
-            `SELECT action, details FROM public.audit_logs
+        const closeAudits = readRows(
+          (
+            await db.query(
+              `SELECT action, details FROM public.audit_logs
               WHERE tenant_id = $1 AND resource_id = $2 AND action = 'organization_fund_closed'`,
-            [fx.A.tenant, ids[1]],
-          )
-        ).rows;
+              [fx.A.tenant, ids[1]],
+            )
+          ).rows,
+        );
+
         expect(closeAudits).toHaveLength(1);
-        expect(closeAudits[0]!.details).toMatchObject({
+        const [closeAudit] = closeAudits;
+        assert.isDefined(closeAudit);
+        expect(closeAudit.details).toMatchObject({
           fund_id: ids[1],
           reason: "Initiative completed in 2026",
           pin_removed: true,
@@ -909,6 +1053,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.pin_organization_fund($1, $2) AS r",
           [fx.A.tenant, ids[1]],
         );
+
         expect(pinClosedRefused.ok).toBe(false);
         expect(pinClosedRefused.code).toBe("23514");
       }));
@@ -934,9 +1079,10 @@ describe.skipIf(!ADMIN_URL)(
             null,
           ),
         );
-        const fundA = orgFund.id as string;
 
-        const commandCalls: Array<[string, unknown[]]> = [
+        const fundA = readText(orgFund.id);
+
+        const commandCalls: [string, unknown[]][] = [
           [
             "SELECT public.create_organization_fund($1, $2, 'Unauthorized', 'unrestricted', 'hidden', NULL) AS r",
             [fx.A.tenant, fx.A.entity],
@@ -969,7 +1115,7 @@ describe.skipIf(!ADMIN_URL)(
           ["donor", donorA],
           ["org B admin with org A tenant", adminB],
           ["ungranted platform operator", operatorNoMembership],
-        ] as Array<[string, Staff]>) {
+        ] as [string, Staff][]) {
           for (const [sql, params] of commandCalls) {
             const res = await asCaller(db, caller, sql, params);
             expect(res.ok, `${label} -> ${sql}`).toBe(false);
@@ -983,6 +1129,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_organization_fund($1, $2, 'Cross', NULL, 'unrestricted') AS r",
           [fx.B.tenant, fundA],
         );
+
         expect(crossFundWithOwnTenant.ok).toBe(false);
         expect(crossFundWithOwnTenant.code).toBe("P0002");
 
@@ -991,13 +1138,14 @@ describe.skipIf(!ADMIN_URL)(
           ["donor", donorA],
           ["org B admin", adminB],
           ["ungranted platform operator", operatorNoMembership],
-        ] as Array<[string, Staff]>) {
+        ] as [string, Staff][]) {
           const readA = await asCaller(
             db,
             caller,
             "SELECT id FROM public.funds WHERE id = $1",
             [fundA],
           );
+
           expect(readA.ok, label).toBe(true);
           expect(readA.rows, label).toEqual([]);
         }
@@ -1008,6 +1156,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.funds WHERE id = $1",
           [fundA],
         );
+
         expect(financeReadA.ok).toBe(true);
         expect(financeReadA.rows).toEqual([{ id: fundA }]);
 

@@ -1,4 +1,5 @@
 "use client";
+
 import {
   formatMoney,
   isSupportedCurrency,
@@ -16,13 +17,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { z } from "zod";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
-import {
-  newAllocation,
-  ParkedAllocations,
-  type AllocationDraft,
-} from "./parked-allocations";
+import { newAllocation, ParkedAllocations } from "./parked-allocations";
+import type { AllocationDraft } from "./parked-allocations";
+import { runDetached } from "../_lib/route-guards";
 
 import type {
   ParkedProviderWorkItem,
@@ -30,27 +30,114 @@ import type {
 } from "@asym/database/types";
 
 const endpoint = "/api/admin/contribution-operations/parked";
+
 type Action = "adopt" | "retry" | "abandon";
+
 const actionLabel: Record<Action, string> = {
   adopt: "Adopt collection",
   retry: "Retry operation",
   abandon: "Abandon operation",
 };
+
 function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
   return action === "adopt" && item.requestKind === "cancel_payment"
     ? "Confirm cancellation"
     : actionLabel[action];
 }
-const stateLabel: Record<string, string> = {
-  linked: "Provider refund",
-  parked: "Parked",
-  dead_letter: "Attempts exhausted",
-  unmatched_payment: "Unmatched payment",
-  operation_contradiction: "Payment after abandonment",
-  paid_while_parked: "Paid while parked",
-  paid_after_abandon: "Paid after abandonment",
-  amount_mismatch: "Amount mismatch",
-};
+
+const stateLabel = new Map<string, string>([
+  ["linked", "Provider refund"],
+  ["parked", "Parked"],
+  ["dead_letter", "Attempts exhausted"],
+  ["unmatched_payment", "Unmatched payment"],
+  ["operation_contradiction", "Payment after abandonment"],
+  ["paid_while_parked", "Paid while parked"],
+  ["paid_after_abandon", "Paid after abandonment"],
+  ["amount_mismatch", "Amount mismatch"],
+]);
+
+const parkedProviderWorkItemSchema = z.looseObject({
+  id: z.string(),
+  kind: z.enum(["operation", "event_case", "event"]),
+  state: z.string(),
+  generation: z.number(),
+  attempt: z.number().optional(),
+  createdAt: z.string(),
+  requestKind: z
+    .enum(["create_payment", "cancel_payment", "refund"])
+    .optional(),
+  refundCanRetry: z.boolean().optional(),
+  refundCanAbandon: z.boolean().optional(),
+  refundCheck: z
+    .enum([
+      "scheduled",
+      "checking",
+      "retry",
+      "absent",
+      "adopted",
+      "pending",
+      "failed",
+      "restricted",
+      "disconnected",
+      "exhausted",
+      "conflict",
+    ])
+    .optional(),
+  donationId: z.string().optional(),
+  decisionOperationId: z.string().optional(),
+  evidenceEventId: z.string().optional(),
+  evidenceStatus: z.enum(["succeeded", "canceled"]).optional(),
+  requiresLines: z.boolean().optional(),
+  amount: z.number().optional(),
+  currency: z.string().optional(),
+  collectedAmount: z.number().optional(),
+  collectedCurrency: z.string().optional(),
+  account: z.string().optional(),
+  paymentObject: z.string().optional(),
+});
+
+const parkedProviderWorkPageSchema = z.object({
+  items: z.array(parkedProviderWorkItemSchema),
+  next: z
+    .object({
+      createdAt: z.string(),
+      id: z.string(),
+    })
+    .nullish()
+    .transform((value) => value ?? null),
+});
+
+const parkedErrorResponseSchema = z.object({
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+
+function requestKindLabel(
+  requestKind: NonNullable<ParkedProviderWorkItem["requestKind"]>,
+): string {
+  if (requestKind === "create_payment") {
+    return "Create payment";
+  }
+
+  if (requestKind === "refund") {
+    return "Refund payment";
+  }
+
+  return "Cancel payment";
+}
+
+function parkedWaitingMessage(item: ParkedProviderWorkItem): string {
+  if (item.decisionOperationId) {
+    return "Resolve this case on its linked payment operation.";
+  }
+
+  if (item.requestKind === "refund") {
+    return "Waiting for signed refund evidence.";
+  }
+
+  return "Waiting for verified payment evidence.";
+}
+
 const refundStatus: Record<
   NonNullable<ParkedProviderWorkItem["refundCheck"]>,
   string
@@ -69,47 +156,67 @@ const refundStatus: Record<
   exhausted: "We could not verify this refund. Automatic checks have stopped.",
   conflict: "Refund evidence needs review. The refund remains reserved.",
 };
+
 function money(amount: number | undefined, currency: string | undefined) {
-  if (amount === undefined || !currency) return null;
+  if (amount === undefined || !currency) {
+    return null;
+  }
+
   return isSupportedCurrency(currency)
     ? formatMoney(amount, currency, "en-US")
     : `${amount} minor units (${currency.toUpperCase()})`;
 }
+
 async function pageOf(
   cursor: ParkedProviderWorkPage["next"],
   signal: AbortSignal,
 ): Promise<ParkedProviderWorkPage> {
   const query = new URLSearchParams({ limit: "20" });
+
   if (cursor) {
     query.set("before", cursor.createdAt);
     query.set("id", cursor.id);
   }
-  const response = await ownApiFetch(endpoint + "?" + query, {
+
+  const response = await ownApiFetch(`${endpoint}?${query}`, {
     signal,
     cache: "no-store",
   });
-  if (!response.ok) throw new Error("Could not load parked payments.");
-  return response.json();
+
+  if (!response.ok) {
+    throw new Error("Could not load parked payments.");
+  }
+
+  return parkedProviderWorkPageSchema.parse(await response.json());
 }
+
 function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {
-  if (!item.collectedCurrency || item.collectedAmount === undefined)
+  const collectedCurrency = item.collectedCurrency;
+
+  if (!collectedCurrency || item.collectedAmount === undefined) {
     return null;
+  }
+
   try {
     const lines = rows.map((row) => ({
       [row.kind === "fund" ? "fund_id" : "missionary_id"]: row.target,
-      amount: parseMoneyToMinorUnits(row.amount, item.collectedCurrency!),
+      amount: parseMoneyToMinorUnits(row.amount, collectedCurrency),
     }));
+
     if (
       rows.some((row) => !row.target) ||
       lines.some((row) => row.amount <= 0) ||
       lines.reduce((sum, line) => sum + line.amount, 0) !== item.collectedAmount
-    )
+    ) {
       return null;
+    }
+
     return lines;
   } catch {
     return null;
   }
 }
+
 function DecisionForm({
   item,
   action,
@@ -123,12 +230,14 @@ function DecisionForm({
   saved: (action: Action) => void;
   stale: () => void;
 }) {
-  const [reason, setReason] = useState(""),
-    [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+
   const [rows, setRows] = useState(() => [newAllocation("initial")]);
   const id = useId();
   const held = action === "adopt" && item.requiresLines;
   const lines = held ? allocations(rows, item) : undefined;
+
   const send = useMutation({
     mutationFn: async () => {
       const eventId =
@@ -138,6 +247,7 @@ function DecisionForm({
             item.requestKind === "cancel_payment"))
           ? item.evidenceEventId
           : undefined;
+
       const response = await ownApiFetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -152,34 +262,39 @@ function DecisionForm({
           lines,
         }),
       });
+
       if (!response.ok) {
-        const result = await response.json().catch(() => null);
+        const raw: unknown = await response.json().catch(() => null);
+        const parsedError = parkedErrorResponseSchema.safeParse(raw);
+        const result = parsedError.success ? parsedError.data : null;
+
         if (
           response.status === 409 &&
           result?.code === "PARKED_GENERATION_CHANGED"
-        )
+        ) {
           stale();
-        throw new Error(
-          typeof result?.error === "string"
-            ? result.error
-            : "Could not save the decision.",
-        );
+        }
+
+        throw new Error(result?.error ?? "Could not save the decision.");
       }
     },
     onSuccess: () => saved(action),
   });
+
   return (
     <form
       className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
+
         if (
           !send.isPending &&
           confirmed &&
           reason.trim().length >= 3 &&
           lines !== null
-        )
+        ) {
           send.mutate();
+        }
       }}
     >
       <fieldset disabled={send.isPending} className="grid gap-3">
@@ -208,11 +323,11 @@ function DecisionForm({
         </Field>
         <Field orientation="horizontal">
           <Checkbox
-            id={id + "-confirm"}
+            id={`${id}-confirm`}
             checked={confirmed}
             onCheckedChange={setConfirmed}
           />
-          <FieldLabel htmlFor={id + "-confirm"}>
+          <FieldLabel htmlFor={`${id}-confirm`}>
             Confirm this decision
           </FieldLabel>
         </Field>
@@ -238,6 +353,7 @@ function DecisionForm({
     </form>
   );
 }
+
 function ParkedItem({
   item,
   saved,
@@ -250,9 +366,15 @@ function ParkedItem({
   const [action, setAction] = useState<Action | null>(null);
   const [changed, setChanged] = useState(false);
   const actions: Action[] = item.kind === "event" ? ["retry"] : [];
+
   if (item.requestKind === "refund") {
-    if (item.refundCanRetry) actions.push("retry");
-    if (item.refundCanAbandon) actions.push("abandon");
+    if (item.refundCanRetry) {
+      actions.push("retry");
+    }
+
+    if (item.refundCanAbandon) {
+      actions.push("abandon");
+    }
   } else if (
     item.kind === "operation" &&
     item.requestKind === "cancel_payment" &&
@@ -270,16 +392,20 @@ function ParkedItem({
   } else if (item.kind === "operation") {
     actions.push("retry", "abandon");
   }
+
   const activeAction = action && actions.includes(action) ? action : null;
+
   if (action !== null && activeAction === null) {
     setAction(null);
   }
-  const requested = money(item.amount, item.currency),
-    actual = money(item.collectedAmount, item.collectedCurrency);
+
+  const requested = money(item.amount, item.currency);
+  const actual = money(item.collectedAmount, item.collectedCurrency);
+
   return (
     <li className="grid gap-2 rounded-md border p-3">
       <p className="font-medium">
-        {stateLabel[item.state] ?? "Payment review"} ·{" "}
+        {stateLabel.get(item.state) ?? "Payment review"} ·{" "}
         {new Date(item.createdAt).toLocaleString()}
       </p>
       {item.kind === "event" && (
@@ -287,12 +413,8 @@ function ParkedItem({
       )}
       {item.requestKind && (
         <p>
-          {item.requestKind === "create_payment"
-            ? "Create payment"
-            : item.requestKind === "refund"
-              ? "Refund payment"
-              : "Cancel payment"}{" "}
-          · Attempt {item.attempt ?? item.generation}
+          {requestKindLabel(item.requestKind)} · Attempt{" "}
+          {item.attempt ?? item.generation}
         </p>
       )}
       {requested && item.kind === "operation" && <p>Requested {requested}</p>}
@@ -305,13 +427,7 @@ function ParkedItem({
         <p role="status">{refundStatus[item.refundCheck]}</p>
       )}
       {actions.length === 0 && !item.refundCheck && (
-        <p>
-          {item.decisionOperationId
-            ? "Resolve this case on its linked payment operation."
-            : item.requestKind === "refund"
-              ? "Waiting for signed refund evidence."
-              : "Waiting for verified payment evidence."}
-        </p>
+        <p>{parkedWaitingMessage(item)}</p>
       )}
       {activeAction ? (
         <DecisionForm
@@ -350,15 +466,18 @@ function ParkedItem({
 }
 
 export function ParkedWorkQueue() {
-  const scope = useDocumentScope(),
-    client = useQueryClient();
+  const scope = useDocumentScope();
+  const client = useQueryClient();
+
   const key = [
     "parked-provider-work",
     scope?.tenantId,
     scope?.userId,
     scope?.assignmentId,
   ];
+
   const [notice, setNotice] = useState("");
+
   const queue = useInfiniteQuery({
     queryKey: key,
     initialPageParam: null as ParkedProviderWorkPage["next"],
@@ -377,7 +496,9 @@ export function ParkedWorkQueue() {
         : false,
     retry: false,
   });
+
   const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
+
   const saved = (action: Action) => {
     setNotice(
       {
@@ -386,9 +507,13 @@ export function ParkedWorkQueue() {
         adopt: "Verified outcome recorded.",
       }[action],
     );
-    void client.invalidateQueries({ queryKey: key });
-    if (action === "adopt") void invalidateContributionOperationQueries(client);
+    runDetached(client.invalidateQueries({ queryKey: key }));
+
+    if (action === "adopt") {
+      runDetached(invalidateContributionOperationQueries(client));
+    }
   };
+
   return (
     <div className="grid gap-3">
       {queue.isPending && <p role="status">Loading parked payments…</p>}
@@ -400,7 +525,9 @@ export function ParkedWorkQueue() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void queue.refetch()}
+            onClick={() => {
+              runDetached(queue.refetch());
+            }}
           >
             Try again
           </Button>
@@ -426,7 +553,7 @@ export function ParkedWorkQueue() {
                 setNotice(
                   "This payment changed. Review its latest details before deciding.",
                 );
-                void client.invalidateQueries({ queryKey: key });
+                runDetached(client.invalidateQueries({ queryKey: key }));
               }}
             />
           ))}
@@ -438,7 +565,9 @@ export function ParkedWorkQueue() {
           variant="outline"
           size="sm"
           disabled={queue.isFetchingNextPage}
-          onClick={() => void queue.fetchNextPage()}
+          onClick={() => {
+            runDetached(queue.fetchNextPage());
+          }}
         >
           Load more parked payments
         </Button>

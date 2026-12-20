@@ -9,24 +9,34 @@ import { ContributionDetailOverlay } from "../../../apps/admin/app/(app)/contrib
 import { ContributionOperationShell } from "../../../apps/admin/app/(app)/contributions/operation-shell";
 import { Header } from "../../../apps/admin/src/cms-ui/root/Header";
 import { Nav } from "../../../apps/admin/src/cms-ui/root/Nav";
+
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
+
 function Fixture() {
   const [surface, setSurface] = React.useState<
     "contributions_hub" | "donor_crm_record"
   >("contributions_hub");
-  const [open, setOpen] = React.useState(false),
-    [correctionOpen, setCorrectionOpen] = React.useState(false);
+
+  const [open, setOpen] = React.useState(false);
+  const [correctionOpen, setCorrectionOpen] = React.useState(false);
+
   const [refreshes, setRefreshes] = React.useState(0);
   const opener = React.useRef<HTMLElement | null>(null);
+
   const handleOpen = (source: typeof surface) => {
-    opener.current = document.activeElement as HTMLElement;
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setSurface(source);
     setOpen(true);
   };
+
   const handleClose = () => {
     setOpen(false);
     setTimeout(() => opener.current?.focus(), 0);
   };
+
   return (
     <main className="min-h-dvh bg-background p-4 text-foreground">
       <h1 className="text-xl font-semibold">Core gift operation fixture</h1>
@@ -65,13 +75,21 @@ function Fixture() {
     </main>
   );
 }
+
 const client = new QueryClient({
   defaultOptions: {
     queries: { retry: false, refetchOnWindowFocus: false },
     mutations: { retry: false },
   },
 });
-createRoot(document.getElementById("root")!).render(
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <MotionProvider>
       <TooltipProvider>

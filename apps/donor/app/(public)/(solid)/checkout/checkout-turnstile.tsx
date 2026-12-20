@@ -6,10 +6,19 @@ import { useEffect, useRef, useState } from "react";
 
 import { CHECKOUT_WORDS } from "./checkout-words";
 
+type TurnstileRenderOptions = {
+  sitekey: string;
+  appearance: "interaction-only" | "always" | "execute";
+  "refresh-expired": "auto" | "manual" | "never";
+  callback: (token: string) => void;
+  "expired-callback": () => void;
+  "error-callback": () => boolean;
+};
+
 type TurnstileApi = {
   render: (
     element: HTMLElement,
-    options: Record<string, unknown>,
+    options: TurnstileRenderOptions,
   ) => string | undefined;
   reset: (widgetId?: string) => void;
   remove: (widgetId?: string) => void;
@@ -23,40 +32,59 @@ declare global {
 
 const SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
 export const TURNSTILE_RETRY_MS = 2000;
 export const TURNSTILE_LOAD_ATTEMPTS = 3;
 
 let loading: Promise<TurnstileApi | null> | null = null;
 
 function loadOnce(): Promise<TurnstileApi | null> {
-  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (window.turnstile) {
+    return Promise.resolve(window.turnstile);
+  }
+
   loading ??= new Promise((resolve) => {
     const script = document.createElement("script");
     script.src = SCRIPT_SRC;
     script.async = true;
+
     const failed = () => {
       script.remove();
       loading = null;
       resolve(null);
     };
-    script.onload = () => {
-      if (window.turnstile) resolve(window.turnstile);
-      else failed();
-    };
-    script.onerror = failed;
-    document.head.appendChild(script);
+
+    script.addEventListener("load", () => {
+      if (window.turnstile) {
+        resolve(window.turnstile);
+      } else {
+        failed();
+      }
+    });
+
+    script.addEventListener("error", failed);
+    document.head.append(script);
   });
+
   return loading;
 }
 
 async function loadTurnstile(
   active: () => boolean,
+  _round: number,
 ): Promise<TurnstileApi | null> {
   for (let attempt = 1; attempt <= TURNSTILE_LOAD_ATTEMPTS; attempt += 1) {
     const api = await loadOnce();
-    if (api || !active()) return api;
-    await new Promise((resolve) => setTimeout(resolve, TURNSTILE_RETRY_MS));
+
+    if (api || !active()) {
+      return api;
+    }
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, TURNSTILE_RETRY_MS);
+    });
   }
+
   return null;
 }
 
@@ -78,39 +106,61 @@ export function CheckoutTurnstile({
   useEffect(() => {
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    void loadTurnstile(() => active).then((turnstile) => {
-      if (!active) return;
-      if (!turnstile) {
-        setUnloaded(true);
-        return;
-      }
-      if (!container.current) return;
-      api.current = turnstile;
-      widget.current = turnstile.render(container.current, {
-        sitekey: siteKey,
-        appearance: "interaction-only",
-        "refresh-expired": "auto",
-        callback: (token: string) => onToken(token),
-        "expired-callback": () => onToken(null),
-        "error-callback": () => {
-          onToken(null);
-          clearTimeout(retry);
-          retry = setTimeout(() => {
-            if (active) turnstile.reset(widget.current);
-          }, TURNSTILE_RETRY_MS);
-          return true;
-        },
-      });
-    });
+    loadTurnstile(() => active, loadRound)
+      .then((turnstile) => {
+        if (!active) {
+          return null;
+        }
+
+        if (!turnstile) {
+          setUnloaded(true);
+
+          return null;
+        }
+
+        if (!container.current) {
+          return null;
+        }
+
+        api.current = turnstile;
+        widget.current = turnstile.render(container.current, {
+          sitekey: siteKey,
+          appearance: "interaction-only",
+          "refresh-expired": "auto",
+          callback: (token: string) => onToken(token),
+          "expired-callback": () => onToken(null),
+          "error-callback": () => {
+            onToken(null);
+            clearTimeout(retry);
+            retry = setTimeout(() => {
+              if (active) {
+                turnstile.reset(widget.current);
+              }
+            }, TURNSTILE_RETRY_MS);
+
+            return true;
+          },
+        });
+
+        return null;
+      })
+      .catch(() => undefined);
+
     return () => {
       active = false;
       clearTimeout(retry);
-      if (widget.current) api.current?.remove(widget.current);
+
+      if (widget.current) {
+        api.current?.remove(widget.current);
+      }
     };
   }, [siteKey, onToken, loadRound]);
 
   useEffect(() => {
-    if (resetSignal === 0 || !api.current) return;
+    if (resetSignal === 0 || !api.current) {
+      return;
+    }
+
     onToken(null);
     api.current.reset(widget.current);
   }, [resetSignal, onToken]);

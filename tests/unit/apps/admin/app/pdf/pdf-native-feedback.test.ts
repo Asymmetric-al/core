@@ -11,6 +11,7 @@ describe("native PDF test render feedback", () => {
   ])("does not claim success for incomplete output %#", (body) => {
     expect(nativeRenderFeedback(true, body).success).toBe(false);
   });
+
   it.each(["success", "warning"])(
     "recognizes terminal %s without claiming a download",
     (status) => {
@@ -18,12 +19,14 @@ describe("native PDF test render feedback", () => {
         success: true,
         render: { status, errors: [] },
       });
+
       expect(feedback.success).toBe(true);
       expect(feedback.description).toContain(
         "No file was saved or downloaded.",
       );
     },
   );
+
   it("classifies setup failures without exposing infrastructure messages", () => {
     const feedback = nativeRenderFeedback(true, {
       success: true,
@@ -37,6 +40,7 @@ describe("native PDF test render feedback", () => {
         ],
       },
     });
+
     expect(feedback.success).toBe(false);
     expect(feedback.description).toContain("setup");
     expect(JSON.stringify(feedback)).not.toMatch(/DocRaptor|secret|rollout/);

@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import {
   cleanup,
@@ -17,7 +17,7 @@ import { LocationTable } from "../../../../../../../apps/admin/features/mission-
 import type { Location } from "../../../../../../../apps/admin/features/mission-control/locations/hooks/use-locations";
 
 // Vitest runs from the repository root.
-const SOURCE = join(
+const SOURCE = path.join(
   process.cwd(),
   "apps/admin/features/mission-control/locations/components/LocationTable.tsx",
 );
@@ -26,6 +26,10 @@ function location(overrides: Partial<Location>): Location {
   return {
     id: "loc-1",
     title: "Amazon Medical Center",
+    tenant_id: "tenant-1",
+    image_public_id: null,
+    sort_key: 0,
+    created_at: "2026-10-01T12:00:00.000Z",
     summary: "",
     type: "project",
     linked_id: null,
@@ -34,7 +38,7 @@ function location(overrides: Partial<Location>): Location {
     lng: -60.02,
     updated_at: "2026-10-01T12:00:00.000Z",
     ...overrides,
-  } as Location;
+  };
 }
 
 const LOCATIONS = [
@@ -72,35 +76,64 @@ afterEach(() => {
 });
 
 describe("Locations list", () => {
+  it("leaves a missing update date unreported on a legacy location", () => {
+    const legacy = location({
+      created_at: null,
+      type: null,
+      status: null,
+      updated_at: null,
+    });
+
+    render(
+      <LocationTable
+        data={[legacy]}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByText(legacy.title)).toBeTruthy();
+    expect(within(table).getByText("—")).toBeTruthy();
+    expect(within(table).queryByText(/1969|1970/)).toBeNull();
+  });
+
   it("renders partner and unknown stored types without crashing", () => {
     render(
       <LocationTable
         data={[
           location({ type: "partner" }),
-          location({ id: "future", type: "future-kind" as Location["type"] }),
+          location({ id: "future", type: "future-kind" }),
         ]}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
       />,
     );
     const table = screen.getByRole("table");
     expect(within(table).getByText("Partner")).toBeTruthy();
     expect(within(table).getByText("future-kind")).toBeTruthy();
   });
+
   it("is built on the shared ReUI record grid, not the older DataTable", () => {
-    const source = readFileSync(SOURCE, "utf8");
+    const source = readFileSync(SOURCE, "utf-8");
     expect(source).toContain("@asym/ui/components/data-grid-panel");
     expect(source).not.toContain("shadcn/data-table");
   });
 
   it("keeps every column: location with coordinates, type, status and last updated", () => {
     render(
-      <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     const grid = screen.getByRole("table");
+
     for (const header of ["Location", "Type", "Status", "Last updated"]) {
       expect(within(grid).getByText(header)).toBeTruthy();
     }
+
     expect(within(grid).getByText("Amazon Medical Center")).toBeTruthy();
     expect(within(grid).getByText("-3.1000, -60.0200")).toBeTruthy();
     expect(within(grid).getByText("Project")).toBeTruthy();
@@ -111,7 +144,11 @@ describe("Locations list", () => {
 
   it("narrows the list by search", () => {
     render(
-      <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search locations" }),
@@ -123,8 +160,8 @@ describe("Locations list", () => {
   });
 
   it("edits and asks to delete from each row's actions", async () => {
-    const onEdit = vi.fn();
-    const onDelete = vi.fn();
+    const onEdit = vi.fn<() => void>();
+    const onDelete = vi.fn<() => void>();
     render(
       <LocationTable data={LOCATIONS} onEdit={onEdit} onDelete={onDelete} />,
     );
@@ -145,9 +182,13 @@ describe("Locations list", () => {
   });
 
   it("opens a location for editing from its name", () => {
-    const onEdit = vi.fn();
+    const onEdit = vi.fn<() => void>();
     render(
-      <LocationTable data={LOCATIONS} onEdit={onEdit} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={onEdit}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Nairobi team house" }));
     expect(onEdit).toHaveBeenCalledWith(LOCATIONS[1]);
@@ -168,7 +209,13 @@ describe("Locations list", () => {
   ];
 
   it("pages past 10 rows and offers page sizes to choose from", async () => {
-    render(<LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    render(
+      <LocationTable
+        data={MANY}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
     expect(
       within(screen.getByRole("table")).queryByText("Team house 5"),
     ).toBeNull();
@@ -187,7 +234,13 @@ describe("Locations list", () => {
   });
 
   it("never strands rows on a page the pager no longer shows", () => {
-    render(<LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    render(
+      <LocationTable
+        data={MANY}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
 
     // Narrowing to 7 rows fits one page: the pager goes, so they must show.
@@ -196,6 +249,7 @@ describe("Locations list", () => {
       { target: { value: "project" } },
     );
     const grid = screen.getByRole("table");
+
     for (let n = 1; n <= 7; n += 1) {
       expect(within(grid).getByText(`Clinic ${n}`)).toBeTruthy();
     }
@@ -203,14 +257,19 @@ describe("Locations list", () => {
 
   it("shows the earlier page when deletes empty the one in view", () => {
     const view = render(
-      <LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={MANY}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
+
     fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
     view.rerender(
       <LocationTable
         data={MANY.slice(0, 9)}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
       />,
     );
     const grid = screen.getByRole("table");
@@ -245,8 +304,8 @@ describe("Locations list", () => {
               updated_at: "2026-09-14T12:00:00.000Z",
             }),
           ]}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />,
       );
       expect(screen.queryByRole("table")).toBeNull();
@@ -265,19 +324,22 @@ describe("Locations list", () => {
               updated_at: "2026-10-05T12:00:00.000Z",
             }),
           ]}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />,
       );
+
       const order = () =>
         screen
           .getAllByRole("button", {
             name: /^(Amazon Medical Center|Nairobi team house)$/,
           })
           .map((button) => button.textContent);
+
       expect(order()).toEqual(["Amazon Medical Center", "Nairobi team house"]);
 
       fireEvent.click(screen.getByRole("combobox", { name: "Sort locations" }));
+
       for (const label of [
         "Location: A–Z",
         "Location: Z–A",
@@ -288,11 +350,15 @@ describe("Locations list", () => {
         "Last updated: newest",
         "Last updated: oldest",
       ]) {
-        expect(await screen.findByRole("option", { name: label })).toBeTruthy();
+        await expect(
+          screen.findByRole("option", { name: label }),
+        ).resolves.toBeTruthy();
       }
+
       const newest = screen.getByRole("option", {
         name: "Last updated: newest",
       });
+
       fireEvent.pointerDown(newest, { pointerType: "mouse" });
       fireEvent.click(newest);
       expect(order()).toEqual(["Nairobi team house", "Amazon Medical Center"]);
@@ -301,7 +367,11 @@ describe("Locations list", () => {
 
   it("shows no separate sort control beside the table, whose headers sort", () => {
     render(
-      <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
+      <LocationTable
+        data={LOCATIONS}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
     );
     expect(screen.getByRole("table")).toBeTruthy();
     expect(
@@ -310,7 +380,13 @@ describe("Locations list", () => {
   });
 
   it("says so when there are no locations", () => {
-    render(<LocationTable data={[]} onEdit={vi.fn()} onDelete={vi.fn()} />);
+    render(
+      <LocationTable
+        data={[]}
+        onEdit={vi.fn<() => void>()}
+        onDelete={vi.fn<() => void>()}
+      />,
+    );
     expect(screen.getByText("No locations yet")).toBeTruthy();
   });
 });

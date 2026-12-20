@@ -1,24 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("next/link", async () => {
-  const React = await import("react");
-
-  return {
-    default: ({
-      children,
-      href,
-      ...props
-    }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
-      href: string;
-      children: React.ReactNode;
-    }) => React.createElement("a", { href, ...props }, children),
-  };
-});
-
 import { DropdownMenuItem } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
 import ProfileDropdown, {
   initialsOf,
@@ -29,9 +13,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function TestIcon(props: React.SVGProps<SVGSVGElement>) {
-  return <svg aria-hidden="true" {...props} />;
-}
+const TestIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
+  (props, ref) => <svg aria-hidden="true" {...props} ref={ref} />,
+);
+
+TestIcon.displayName = "TestIcon";
 
 function renderOpenProfileDropdown(
   props: Partial<React.ComponentProps<typeof ProfileDropdown>> = {},
@@ -130,6 +116,7 @@ describe("initialsOf", () => {
     const administration = screen.getByRole("menuitem", {
       name: "Administration",
     });
+
     const manageTeam = screen.getByRole("menuitem", { name: "Manage team" });
     const about = screen.getByRole("menuitem", { name: "About" });
 
@@ -140,6 +127,7 @@ describe("initialsOf", () => {
     const hrefs = [administration, manageTeam, about].map((item) =>
       item.getAttribute("href"),
     );
+
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 });

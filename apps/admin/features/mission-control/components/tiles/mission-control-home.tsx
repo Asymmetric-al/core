@@ -78,6 +78,7 @@ function buildOverviewMetrics(stats: DashboardStats): OverviewMetric[] {
     stats.givingTrend,
     "this month's total",
   );
+
   return [
     {
       id: "revenue",
@@ -112,11 +113,14 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
   const inRole = TILES.filter((tile) =>
     isTileAllowed(tile, role, capabilities),
   );
+
   const notSetUp = inRole.filter((tile) => tile.unavailableReason).length;
   const outsideRole = TILES.length - inRole.length;
+
   const parts = [
     `You can open ${inRole.length - notSetUp} of ${TILES.length} modules.`,
   ];
+
   if (notSetUp > 0) {
     parts.push(
       notSetUp === 1
@@ -124,6 +128,7 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
         : `${notSetUp} are not set up yet.`,
     );
   }
+
   if (outsideRole > 0) {
     parts.push(
       outsideRole === 1
@@ -131,15 +136,192 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
         : `${outsideRole} are not part of your role.`,
     );
   }
+
   return parts.join(" ");
+}
+
+function moduleAccessLabel(hasAccess: boolean, available: boolean) {
+  if (!hasAccess) {
+    return "Not in your role";
+  }
+
+  return available ? "Available" : "Not set up";
+}
+
+function ModuleCatalogTrigger({ className }: { className?: string }) {
+  return (
+    <DialogTrigger
+      render={
+        <Button variant="outline" className={className}>
+          <LayoutGrid aria-hidden="true" data-icon="inline-start" />
+          Explore modules
+        </Button>
+      }
+    />
+  );
+}
+
+function ModuleCatalogDialog({
+  open,
+  onOpenChange,
+  allTiles,
+  role,
+  capabilities,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  allTiles: Tile[];
+  role: Role;
+  capabilities: readonly string[];
+  children: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {children}
+      <DialogContent scrollable className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Mission Control modules</DialogTitle>
+          <DialogDescription>
+            Every module and whether your current role can open it.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-3">
+          {allTiles.map((tile) => {
+            const Icon = getIcon(tile.icon);
+            const hasAccess = isTileAllowed(tile, role, capabilities);
+            const available = hasAccess && !tile.unavailableReason;
+
+            return (
+              <div
+                key={tile.id}
+                className={cn(
+                  "flex items-start gap-3 rounded-2xl border p-3 transition-colors duration-[var(--duration-micro)] ease-[var(--ease-out-soft)]",
+                  hasAccess
+                    ? "border-border bg-card shadow-sm hover:border-ring/30"
+                    : "border-border/60 bg-muted/30 opacity-70",
+                )}
+              >
+                <div
+                  className={cn(
+                    "flex size-9 items-center justify-center rounded-xl border",
+                    hasAccess
+                      ? "border-border bg-muted/30 text-foreground"
+                      : "border-border/60 bg-muted text-muted-foreground",
+                  )}
+                >
+                  <Icon aria-hidden="true" className="size-4" />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+                  {available ? (
+                    <Link
+                      href={resolveMissionControlHref(tile.route)}
+                      className="rounded-sm text-sm font-semibold text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      {tile.title}
+                    </Link>
+                  ) : (
+                    <p className="text-sm font-semibold text-foreground">
+                      {tile.title}
+                    </p>
+                  )}
+                  <Badge variant={available ? "success" : "secondary"}>
+                    {moduleAccessLabel(hasAccess, available)}
+                  </Badge>
+                  {hasAccess && tile.unavailableReason && (
+                    <p className="text-xs text-muted-foreground">
+                      {tile.unavailableReason}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MissionControlMetrics({
+  overviewMetrics,
+  canOpenCrm,
+}: {
+  overviewMetrics: OverviewMetric[];
+  canOpenCrm: boolean;
+}) {
+  return (
+    <MetricGrid label="Tenant overview">
+      {overviewMetrics.map((metric) => (
+        <MetricCard
+          key={metric.id}
+          label={metric.label}
+          state={metric.unavailableReason ? "unavailable" : "ready"}
+          unavailableReason={metric.unavailableReason}
+          value={
+            metric.href && canOpenCrm ? (
+              <Link
+                href={metric.href}
+                aria-label={`${metric.label}: ${metric.value}`}
+                className="underline underline-offset-4"
+              >
+                {metric.value}
+              </Link>
+            ) : (
+              metric.value
+            )
+          }
+          detail={metric.context}
+        />
+      ))}
+    </MetricGrid>
+  );
+}
+
+function DashboardFiguresUnavailable() {
+  const router = useRouter();
+  const [isRetrying, startRetry] = useTransition();
+  const [hasRetried, setHasRetried] = useState(false);
+
+  return (
+    <Alert variant="warning">
+      <AlertTitle>Dashboard figures couldn&apos;t load</AlertTitle>
+      <AlertDescription>
+        <p>
+          Net giving, gift counts, the CRM total and net giving by month are
+          unavailable right now. You can still use your workspace tools.
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={isRetrying}
+          onClick={() => {
+            setHasRetried(true);
+            startRetry(() => router.refresh());
+          }}
+        >
+          {isRetrying ? "Trying again…" : "Try again"}
+        </Button>
+        {hasRetried ? (
+          <p role="status">
+            {isRetrying
+              ? "Checking dashboard figures…"
+              : "Figures are still unavailable. You can try again."}
+          </p>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   const { role, capabilities } = useMC();
+
   const canOpenContributions = TILES.some(
     (tile) =>
       tile.id === "contributions" && isTileAllowed(tile, role, capabilities),
   );
+
   const [showAllTools, setShowAllTools] = useState(false);
   const [modulesExpanded, setModulesExpanded] = useState(false);
   const quickActionsHeadingId = useId();
@@ -150,6 +332,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
     (tile) =>
       isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
   );
+
   const allTiles = [...TILES].sort(
     (a, b) =>
       Number(
@@ -159,6 +342,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
         Boolean(b.unavailableReason) || !isTileAllowed(b, role, capabilities),
       ),
   );
+
   const workspaceTiles = [...visibleTiles].sort(
     (first, second) => sidebarRank(first.id) - sidebarRank(second.id),
   );
@@ -274,7 +458,6 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
             </div>
             <ul
               id={modulesListId}
-              role="list"
               aria-label="Workspace modules"
               className={cn(
                 "grid gap-2 sm:grid-cols-2 xl:grid-cols-3 [&>li]:min-w-0",
@@ -291,173 +474,5 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
         <WorkersReviewSummary />
       </div>
     </div>
-  );
-}
-
-function ModuleCatalogTrigger({ className }: { className?: string }) {
-  return (
-    <DialogTrigger
-      render={
-        <Button variant="outline" className={className}>
-          <LayoutGrid aria-hidden="true" data-icon="inline-start" />
-          Explore modules
-        </Button>
-      }
-    />
-  );
-}
-
-function ModuleCatalogDialog({
-  open,
-  onOpenChange,
-  allTiles,
-  role,
-  capabilities,
-  children,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  allTiles: Tile[];
-  role: Role;
-  capabilities: readonly string[];
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {children}
-      <DialogContent scrollable className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Mission Control modules</DialogTitle>
-          <DialogDescription>
-            Every module and whether your current role can open it.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-3">
-          {allTiles.map((tile) => {
-            const Icon = getIcon(tile.icon);
-            const hasAccess = isTileAllowed(tile, role, capabilities);
-            const available = hasAccess && !tile.unavailableReason;
-            return (
-              <div
-                key={tile.id}
-                className={cn(
-                  "flex items-start gap-3 rounded-2xl border p-3 transition-colors duration-[var(--duration-micro)] ease-[var(--ease-out-soft)]",
-                  hasAccess
-                    ? "border-border bg-card shadow-sm hover:border-ring/30"
-                    : "border-border/60 bg-muted/30 opacity-70",
-                )}
-              >
-                <div
-                  className={cn(
-                    "flex size-9 items-center justify-center rounded-xl border",
-                    hasAccess
-                      ? "border-border bg-muted/30 text-foreground"
-                      : "border-border/60 bg-muted text-muted-foreground",
-                  )}
-                >
-                  <Icon aria-hidden="true" className="size-4" />
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-                  {available ? (
-                    <Link
-                      href={resolveMissionControlHref(tile.route)}
-                      className="rounded-sm text-sm font-semibold text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-                    >
-                      {tile.title}
-                    </Link>
-                  ) : (
-                    <p className="text-sm font-semibold text-foreground">
-                      {tile.title}
-                    </p>
-                  )}
-                  <Badge variant={available ? "success" : "secondary"}>
-                    {!hasAccess
-                      ? "Not in your role"
-                      : available
-                        ? "Available"
-                        : "Not set up"}
-                  </Badge>
-                  {hasAccess && tile.unavailableReason && (
-                    <p className="text-xs text-muted-foreground">
-                      {tile.unavailableReason}
-                    </p>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function MissionControlMetrics({
-  overviewMetrics,
-  canOpenCrm,
-}: {
-  overviewMetrics: OverviewMetric[];
-  canOpenCrm: boolean;
-}) {
-  return (
-    <MetricGrid label="Tenant overview">
-      {overviewMetrics.map((metric) => (
-        <MetricCard
-          key={metric.id}
-          label={metric.label}
-          state={metric.unavailableReason ? "unavailable" : "ready"}
-          unavailableReason={metric.unavailableReason}
-          value={
-            metric.href && canOpenCrm ? (
-              <Link
-                href={metric.href}
-                aria-label={`${metric.label}: ${metric.value}`}
-                className="underline underline-offset-4"
-              >
-                {metric.value}
-              </Link>
-            ) : (
-              metric.value
-            )
-          }
-          detail={metric.context}
-        />
-      ))}
-    </MetricGrid>
-  );
-}
-
-function DashboardFiguresUnavailable() {
-  const router = useRouter();
-  const [isRetrying, startRetry] = useTransition();
-  const [hasRetried, setHasRetried] = useState(false);
-  return (
-    <Alert variant="warning">
-      <AlertTitle>Dashboard figures couldn&apos;t load</AlertTitle>
-      <AlertDescription>
-        <p>
-          Net giving, gift counts, the CRM total and net giving by month are
-          unavailable right now. You can still use your workspace tools.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isRetrying}
-          onClick={() => {
-            setHasRetried(true);
-            startRetry(() => router.refresh());
-          }}
-        >
-          {isRetrying ? "Trying again…" : "Try again"}
-        </Button>
-        {hasRetried ? (
-          <p role="status">
-            {isRetrying
-              ? "Checking dashboard figures…"
-              : "Figures are still unavailable. You can try again."}
-          </p>
-        ) : null}
-      </AlertDescription>
-    </Alert>
   );
 }

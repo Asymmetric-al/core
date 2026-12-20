@@ -49,6 +49,8 @@
     "./donate/guest/donor-matching": "./src/donate/guest/donor-matching.ts",
     "./donate/guest/donor-merge": "./src/donate/guest/donor-merge.ts",
     "./donate/public-organization-funds": "./src/donate/public-organization-funds.ts",
+    "./donate/recurring-contract": "./src/donate/recurring-contract.ts",
+    "./donate/recurring-schedule": "./src/donate/recurring-schedule.ts",
     "./donations": "./src/donations/index.ts",
     "./donations/select": "./src/donations/select.ts",
     "./donor-portal": "./src/donor-portal/index.ts",
@@ -126,6 +128,7 @@
     "./admin/contributions/answers": "./src/admin/contributions/answers.ts",
     "./crm": "./src/crm/index.ts",
     "./admin/crm": "./src/admin/crm/index.ts",
+    "./admin/crm/imports": "./src/admin/crm/imports/index.ts",
     "./admin/crm/detail": "./src/admin/crm/detail/index.ts",
     "./admin/crm/gift-history-row-model": "./src/admin/crm/gift-history-row-model.ts",
     "./admin/crm/tags": "./src/admin/crm/tags.ts",
@@ -282,15 +285,16 @@
     "./eve/launch-readiness": "./src/eve/launch-readiness/index.ts",
     "./eve/launch-readiness/answer": "./src/eve/launch-readiness/answer.ts",
     "./eve/launch-readiness/route": "./src/eve/launch-readiness/route.ts",
+    "./eve/launch-readiness/types": "./src/eve/launch-readiness/types.ts",
     "./eve/launch-readiness/operators": "./src/eve/launch-readiness/operators.ts",
     "./field-policies": "./src/field-policies/index.ts",
     "./projection": "./src/projection/index.ts",
     "./principal": "./src/principal/index.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit",
     "verify:cms-public-boundary": "node tests/verify-cms-public-boundary.mjs",
     "verify:pdf-studio-package-consumption": "bun scripts/verify-pdf-studio-package-consumption.ts"
   },
@@ -316,6 +320,6 @@
   },
   "devDependencies": {
     "@asym/typescript-config": "workspace:*",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

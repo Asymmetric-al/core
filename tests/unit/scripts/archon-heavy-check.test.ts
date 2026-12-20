@@ -7,19 +7,25 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { runHeavyCheck } from "../../../scripts/archon-factory/pack/.shared/heavy-check.mjs";
 
+import { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
+
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
+
 const setup = () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "archon-heavy-"));
   roots.push(root);
+
   return {
-    locks: root.replace(/\\/g, "/"),
+    locks: root.replaceAll("\\", "/"),
     config: {
       executor: { docker: "/usr/bin/docker" },
       limits: { heavyCheckSlots: 1, checkQueueMs: 20 },
@@ -28,6 +34,7 @@ const setup = () => {
     issue: 12,
   };
 };
+
 const receipt = (attempt: string, extra = {}) => ({
   status: "passed",
   cleanupConfirmed: true,
@@ -47,17 +54,22 @@ describe("shared heavy executor capacity", () => {
     options.config.limits.checkQueueMs = 0;
     let finish!: () => void;
     let entered!: () => void;
+
     const started = new Promise<void>((resolve) => {
       entered = resolve;
     });
+
     const release = new Promise<void>((resolve) => {
       finish = resolve;
     });
+
     const first = runHeavyCheck(options, async (attempt: string) => {
       entered();
       await release;
+
       return receipt(attempt);
     });
+
     await started;
     const second = vi.fn();
     await expect(runHeavyCheck(options, second)).rejects.toMatchObject({
@@ -69,6 +81,7 @@ describe("shared heavy executor capacity", () => {
     await runHeavyCheck(options, async (attempt: string) => receipt(attempt));
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it("retains uncertain ownership when executor transport throws without a receipt", async () => {
     const options = setup();
     const original = new Error("transport interrupted");
@@ -78,27 +91,29 @@ describe("shared heavy executor capacity", () => {
       }),
     ).rejects.toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"))
-        .state,
-    ).toBe("unconfirmed");
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8")),
+    ).toHaveProperty("state", "unconfirmed");
   });
 
   it("owns the common slot before entering candidate code and releases only after confirmed cleanup", async () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) => {
-      const owner = JSON.parse(
-        readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"),
+      const owner: unknown = JSON.parse(
+        readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"),
       );
+
       expect(owner).toMatchObject({
         attempt,
         runId: options.runId,
         issue: 12,
         state: "running",
       });
+
       return receipt(attempt);
     });
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it.each([
     { cleanupConfirmed: false },
     { reusable: false },
@@ -106,28 +121,38 @@ describe("shared heavy executor capacity", () => {
     { reusable: undefined },
   ])("retains ownership for incomplete cleanup: %j", async (flags) => {
     const options = setup();
-    let original: any;
-    const error = await runHeavyCheck(options, async (attempt: string) => {
-      original = receipt(attempt, flags);
-      return original;
-    }).catch((error: any) => error);
-    expect(error.name).toBe("CheckCleanupError");
-    expect(error.receipt).toBe(original);
+    let original: ReturnType<typeof receipt> | undefined;
+
+    const failure: unknown = await runHeavyCheck(
+      options,
+      async (attempt: string) => {
+        original = receipt(attempt, flags);
+
+        return original;
+      },
+    ).catch((error: unknown) => error);
+
+    assert.instanceOf(failure, CheckCleanupError);
+
+    expect(failure.name).toBe("CheckCleanupError");
+    expect(failure.receipt).toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"))
-        .state,
-    ).toBe("unconfirmed");
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8")),
+    ).toHaveProperty("state", "unconfirmed");
   });
+
   it("does not execute or reclaim another check without positive empty-workload proof", async () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) =>
       receipt(attempt, { cleanupConfirmed: false }),
     ).catch(() => {});
     const execute = vi.fn();
+
     const reconcile = vi.fn(async () => ({
       ok: true,
       remaining: ["container"],
     }));
+
     let now = 0;
     await expect(
       runHeavyCheck(options, execute, {
@@ -142,14 +167,16 @@ describe("shared heavy executor capacity", () => {
       }),
     ).rejects.toMatchObject({ code: "check-capacity" });
     expect(execute).not.toHaveBeenCalled();
-    expect(reconcile).toHaveBeenCalled();
+    expect(reconcile).toHaveBeenCalledWith(expect.any(Object));
     expect(existsSync(`${options.locks}/check-slot-0/owner`)).toBe(true);
   });
+
   it("reconciles an uncertain prior attempt before reuse", async () => {
     const options = setup();
     let original = "";
     await runHeavyCheck(options, async (attempt: string) => {
       original = attempt;
+
       return receipt(attempt, { reusable: false });
     }).catch(() => {});
     const reconcile = vi.fn(async () => ({ ok: true, remaining: [] }));
@@ -157,6 +184,7 @@ describe("shared heavy executor capacity", () => {
       options,
       async (attempt: string) => {
         expect(attempt).not.toBe(original);
+
         return receipt(attempt);
       },
       { reconcile },
@@ -166,6 +194,7 @@ describe("shared heavy executor capacity", () => {
     );
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it("cancels before acquiring any capacity or running candidate code", async () => {
     const options = setup();
     const controller = new AbortController();

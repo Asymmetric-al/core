@@ -59,10 +59,12 @@
  * command re-checks its authority under that lock; the guard still holds no
  * SELECT on public.tenants. Criterion 17 lists it.
  */
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { callsIntoCommandSchemas } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
@@ -70,15 +72,21 @@ import { readGuardReach } from "./guard-reach";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 /** SQL builders; arguments are SQL literals (fixture UUIDs are interpolated as '<uuid>'). */
 const enter = (t: string) => `select tenant_guard.enter(${t}::uuid)`;
+
 const acq = (t: string, s: string) =>
   `select public.acquire_workflow_work_claim(p_tenant_id => ${t}, p_subject_type => 'acc2250', p_subject_id => '${s}', p_claimed_by => 'acc', p_ttl_seconds => 60) r`;
-const rel = (t: string, id: string) =>
+
+const rel = (t: string, id: string | null | undefined) =>
   `select public.release_workflow_work_claim(p_tenant_id => ${t}, p_claim_id => '${id}', p_status => 'released') r`;
+
 const ins = (t: string, s: string) =>
   `insert into public.workflow_work_claims (tenant_id, subject_type, subject_id, claimed_by, expires_at) values (${t}, 'acc2250', '${s}', 'acc', pg_catalog.now() + interval '1 hour')`;
+
 const CLAIMS = "public.workflow_work_claims";
+
 /**
  * The candidates for criteria 14/15: every function in tenant_guard and every
  * public function whose text mentions it (no overloads allowed). Which public
@@ -93,21 +101,26 @@ const FN = `select n.nspname || '.' || p.proname f, p.*, p.prosrc || coalesce(pg
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'tenant_guard'
      or (n.nspname = 'public' and (p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), '')) ~ 'tenant_guard')`;
+
 /** A function of criteria 14/15: in tenant_guard, or a public function whose code calls into it. */
 const isGuardFunction = (fn: { f: string; body: string }) =>
   fn.f.startsWith("tenant_guard.") ||
   callsIntoCommandSchemas(fn.body).some((t: string) =>
     t.startsWith("tenant_guard."),
   );
+
 const SP_OK = `(proconfig && array['search_path=""', 'search_path=pg_catalog', 'search_path=pg_catalog, public'])`;
 const TG_ACQ = "tenant_guard.acquire_workflow_work_claim";
 const TG_REL = "tenant_guard.release_workflow_work_claim";
 const TG = "'tenant_guard'::regrole";
+
 /** #2250's own functions: the claim pair and its public wrappers. */
 const CLAIM_FNS = `'${TG_ACQ}', '${TG_REL}', 'public.acquire_workflow_work_claim', 'public.release_workflow_work_claim'`;
+
 /** EXECUTE grantees besides the owner, or '-' for none. */
 const GRANTEES = `(select coalesce(string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, '+'), '-')
    from aclexplode(proacl) a where a.privilege_type = 'EXECUTE' and a.grantee <> proowner)`;
+
 const GUARD_REACH = readGuardReach();
 
 /**
@@ -182,25 +195,41 @@ select string_agg(concat_ws(' ', f, pg_get_userbyid(proowner), prosecdef, coales
   .split("\n\n")
   .map((block) => {
     const lines = block.split("\n");
-    return [lines[0]!, lines.slice(1, -1).join("\n"), lines.at(-1)!.slice(3)];
+
+    const title = lines[0];
+    const expected = lines.at(-1);
+    assert.ok(title && expected && expected.startsWith("=> "));
+
+    return [title, lines.slice(1, -1).join("\n"), expected.slice(3)] as const;
   });
 
 /** Bare (unqualified) targets after FROM|JOIN|INTO|UPDATE|TABLE, ignoring declared variables (criterion 14 lint). */
 function bareTargets(src: string, args: string[]): string[] {
-  const body = src.replace(/--[^\n]*/g, "").replace(/'(?:[^']|'')*'/g, "''");
+  const body = src
+    .replaceAll(/--[^\n]*/g, "")
+    .replaceAll(/'(?:[^']|'')*'/g, "''");
+
   const decl = /\bdeclare\b([\s\S]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
-  for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) ok.add(m[1]!.toLowerCase());
+
+  for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) {
+    assert.ok(m[1] !== undefined);
+    ok.add(m[1].toLowerCase());
+  }
+
   return [
     ...body.matchAll(
       /(?<!\bdistinct\s+)\b(?:from|join|into|update|table)\s+([a-z_][\w$.]*)/gi,
     ),
-  ]
-    .map((m) => m[1]!)
-    .filter((t) => !t.includes(".") && !ok.has(t.toLowerCase()));
+  ].flatMap((m) => {
+    const t = m[1];
+    assert.ok(t !== undefined);
+
+    return !t.includes(".") && !ok.has(t.toLowerCase()) ? [t] : [];
+  });
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "11: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -209,13 +238,35 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const [A, B] = [randomUUID(), randomUUID()];
   const [a, b] = [`'${A}'`, `'${B}'`];
-  const ids: Record<string, string> = {};
-  const v = async (sql: string) => (await db.query(sql)).rows[0]?.v;
+
+  type ClaimIds = { a?: string | null; b?: string | null };
+
+  const ids: ClaimIds = {};
+  const scalarRow = z.object({ v: z.string().nullable() }).optional();
+
+  const transactionRow = z
+    .object({
+      v: z.union([z.string(), z.number()]).nullish(),
+      r: z
+        .object({
+          acquired: z.boolean().optional(),
+          released: z.boolean().optional(),
+          claim_id: z.string().nullish(),
+          tenant_id: z.string().nullish(),
+        })
+        .nullish(),
+    })
+    .optional();
+
+  const v = async (sql: string) =>
+    scalarRow.parse((await db.query(sql)).rows[0])?.v;
+
   const snapshot = () =>
     v(
       `select count(*) || string_agg(row_to_json(c)::text, ',' order by id) v from ${CLAIMS} c where tenant_id in (${a}, ${b})`,
     );
-  const status = (id: string, col = "status") =>
+
+  const status = (id: string | null | undefined, col = "status") =>
     v(`select ${col}::text v from ${CLAIMS} where id = '${id}'`);
 
   /**
@@ -223,26 +274,45 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
    * `done` counts the statements that succeeded; `last` is the last result's first row.
    */
   async function tx(role: string, script: string, end = "commit") {
-    const res: pg.QueryResult[] = [];
+    const res: { rowCount: number | null; rows: unknown[] }[] = [];
+
     const out = (err = "", code = "") => {
-      const [n, last] = [res.at(-1)?.rowCount, res.at(-1)?.rows[0]];
+      const n = res.at(-1)?.rowCount;
+      const last = transactionRow.parse(res.at(-1)?.rows[0]);
+
       return { err, code, done: res.length, n, last };
     };
+
     try {
       await db.query(`begin; set local role ${role}`);
-      for (const sql of script.trim().split("\n"))
+
+      for (const sql of script.trim().split("\n")) {
         res.push(await db.query(sql));
+      }
+
       await db.query(end);
+
       return out();
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback");
-      return out((e as Error).message, (e as { code: string }).code);
+
+      const { message, code } = z
+        .object({ message: z.string(), code: z.string().optional() })
+        .parse(error);
+
+      return out(message, code);
     }
   }
+
   const tg = (script: string, end?: string) => tx("tenant_guard", script, end);
+
   /** A wrapper call as service_role: "err|<jsonb key values...>". */
-  async function rpc(sql: string, ...keys: string[]) {
+  async function rpc(
+    sql: string,
+    ...keys: ("acquired" | "tenant_id" | "released")[]
+  ) {
     const r = await tx("service_role", sql);
+
     return [r.err, ...keys.map((k) => r.last?.r?.[k])].join("|");
   }
 
@@ -255,6 +325,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     ids.a = await v(`${ins(a, "seed")} returning id::text v`);
     ids.b = await v(`${ins(b, "seed")} returning id::text v`);
   });
+
   afterAll(async () => {
     await db.query("rollback");
     await db.query(
@@ -264,18 +335,22 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     await db.end();
   });
 
-  it.each(CATALOG)("%s", async (_title, sql, want) =>
-    expect(await v(sql)).toBe(want),
+  it.each(CATALOG)(
+    "%s",
+    async (_title, sql, want) => await expect(v(sql)).resolves.toBe(want),
   );
 
   it("17: an EXECUTE grant to tenant_guard outside the inventory changes the value (D-18: AL-2671: criterion 17 fires on an unreviewed grant; D-18, AL-2675: the planted grant was on authz.is_super_admin(), which WP2c rest B dropped, and is now on authz.staff_read(), another authz function the guard must not hold)", async () => {
     const block = CATALOG.find(([title]) =>
       title.startsWith("17: everything else granted to tenant_guard"),
     );
+
     expect(block).toBeDefined();
-    const [, sql, want] = block!;
+    assert.ok(block);
+    const [, sql, want] = block;
     expect(want).toBe(GUARD_REACH.join(", "));
     let got: unknown;
+
     try {
       await db.query("begin");
       await db.query(
@@ -285,6 +360,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     } finally {
       await db.query("rollback");
     }
+
     expect(got).not.toBe(GUARD_REACH.join(", "));
     expect(String(got)).toContain("authz.staff_read() EXECUTE");
   });
@@ -294,52 +370,70 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
    * lane, as "name: shape", and the names checked.
    */
   async function laneProblems() {
-    const fns = (
-      (
-        await db.query(
-          `select f, pg_get_userbyid(proowner) owner, prosecdef definer, coalesce(${SP_OK}, false) sp,
+    const fns = z
+      .array(
+        z.object({
+          f: z.string(),
+          owner: z.string(),
+          definer: z.boolean(),
+          sp: z.boolean(),
+          acl: z.boolean(),
+          grantees: z.string(),
+          body: z.string(),
+        }),
+      )
+      .parse(
+        (
+          await db.query(
+            `select f, pg_get_userbyid(proowner) owner, prosecdef definer, coalesce(${SP_OK}, false) sp,
                   proacl is not null acl, ${GRANTEES} grantees, body
              from (${FN}) x order by f`,
-        )
-      ).rows as {
-        f: string;
-        owner: string;
-        definer: boolean;
-        sp: boolean;
-        acl: boolean;
-        grantees: string;
-        body: string;
-      }[]
-    ).filter(isGuardFunction);
+          )
+        ).rows,
+      )
+      .filter(isGuardFunction);
+
     const lane = new Map(fns.map((fn) => [fn.f, fn.grantees]));
-    const shape = (fn: (typeof fns)[number]) =>
+
+    const privileges = (fn: (typeof fns)[number]) =>
       `${fn.owner} ${fn.definer ? "definer" : "invoker"} sp=${fn.sp} acl=${fn.acl} ${fn.grantees}`;
+
     const problems: string[] = [];
+
     for (const fn of fns) {
       let expected: string[];
+
       if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
-        // An entry point: one lane, never both, never PUBLIC or anon.
+      // An entry point: one lane, never both, never PUBLIC or anon.
+      {
         expected = ["authenticated", "service_role"].map(
           (g) => `tenant_guard definer sp=true acl=true ${g}`,
         );
-      else if (fn.f.startsWith("tenant_guard."))
-        // A helper: only the guard runs it.
+      } else if (fn.f.startsWith("tenant_guard."))
+      // A helper: only the guard runs it.
+      {
         expected = ["postgres invoker sp=true acl=true tenant_guard"];
-      else {
+      } else {
         // A wrapper: the lane of what it calls in tenant_guard, read from
         // its code with comments removed.
         const targets = callsIntoCommandSchemas(fn.body).filter((t: string) =>
           t.startsWith("tenant_guard."),
         );
+
         const human = targets.every(
           (t: string) => lane.get(t) === "authenticated",
         );
+
         expected = [
           `postgres invoker sp=true acl=true ${human ? "authenticated" : "service_role"}`,
         ];
       }
-      if (!expected.includes(shape(fn))) problems.push(`${fn.f}: ${shape(fn)}`);
+
+      if (!expected.includes(privileges(fn))) {
+        problems.push(`${fn.f}: ${privileges(fn)}`);
+      }
     }
+
     return { problems, names: fns.map((fn) => fn.f) };
   }
 
@@ -352,9 +446,49 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     );
   });
 
+  /** The functions of criteria 14/15 whose bodies are not schema-qualified. */
+  async function schemaQualifiedProblems() {
+    const fns = z
+      .array(
+        z.object({
+          f: z.string(),
+          prosrc: z.string(),
+          body: z.string(),
+          a: z.array(z.string()),
+        }),
+      )
+      .parse(
+        (
+          await db.query(
+            `select f, prosrc, body, coalesce(proargnames, '{}') a from (${FN}) x`,
+          )
+        ).rows,
+      )
+      .filter(isGuardFunction);
+
+    const problems: string[] = [];
+
+    for (const f of fns) {
+      for (const target of bareTargets(f.prosrc, f.a)) {
+        problems.push(`${f.f}: bare ${target}`);
+      }
+
+      if (
+        /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
+          f.prosrc,
+        )
+      ) {
+        problems.push(`${f.f}: unqualified guard helper or setting`);
+      }
+    }
+
+    return { problems, names: fns.map((f) => f.f) };
+  }
+
   // Council round 3, lens 1 A4: the suite matches code, not comments.
   it("14/15: a public function whose comment names a guard function is not a wrapper; one that calls it still is", async () => {
     await db.query("begin");
+
     try {
       await db.query(
         `create function public.acc2250_comment_only() returns int language plpgsql set search_path = ''
@@ -378,27 +512,6 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     }
   });
 
-  /** The functions of criteria 14/15 whose bodies are not schema-qualified. */
-  async function schemaQualifiedProblems() {
-    const fns = (
-      await db.query(
-        `select f, prosrc, body, coalesce(proargnames, '{}') a from (${FN}) x`,
-      )
-    ).rows.filter(isGuardFunction);
-    const problems: string[] = [];
-    for (const f of fns) {
-      for (const target of bareTargets(f.prosrc, f.a))
-        problems.push(`${f.f}: bare ${target}`);
-      if (
-        /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
-          f.prosrc,
-        )
-      )
-        problems.push(`${f.f}: unqualified guard helper or setting`);
-    }
-    return { problems, names: fns.map((f) => f.f as string) };
-  }
-
   it("14: function bodies are schema-qualified under the empty search_path", async () => {
     const { problems, names } = await schemaQualifiedProblems();
     expect(problems).toEqual([]);
@@ -410,6 +523,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   it("1: after enter(A) an unfiltered read sees only A; with the GUC unset it sees 0 rows", async () => {
     const r = await tg(`${enter(a)}
       select string_agg(distinct tenant_id::text, ',') || bool_or(id = '${ids.a}') v from ${CLAIMS}`);
+
     expect(r.err + r.last?.v).toBe(`${A}true`);
     const u = await tg(`select count(*) v from ${CLAIMS}`);
     expect(u.err + u.last?.v).toBe("0");
@@ -419,6 +533,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const r =
       await tg(`select pg_catalog.set_config('app.current_tenant_id', '', true)
       select coalesce(tenant_guard.current_tenant_id()::text, 'null') || (select count(*) from ${CLAIMS}) v`);
+
     expect(r.err + r.last?.v).toBe("null0");
   });
 
@@ -426,32 +541,39 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const before = await snapshot();
     const i = await tg(`${enter(a)}\n${ins(b, "cross")}`);
     expect(`${i.done} ${i.code}`).toBe("1 42501");
+
     const u = await tg(`${enter(a)}
       update ${CLAIMS} set claimed_by = 'hijack' where id = '${ids.b}'`);
+
     expect(u.err + u.n).toBe("0");
-    expect(await snapshot()).toBe(before);
+    await expect(snapshot()).resolves.toBe(before);
   });
 
   it("7: a guarded write followed by RAISE leaves no row", async () => {
     const r = await tg(
       `do $$ begin perform tenant_guard.enter(${a}); ${ins(a, "atomic")}; raise exception 'acc2250-atomic'; end $$`,
     );
+
     expect(r.err).toContain("acc2250-atomic");
-    expect(await snapshot()).not.toContain('"atomic"');
+    await expect(snapshot()).resolves.not.toContain('"atomic"');
   });
 
   it("9: a JWT carrying tenant B does not widen enter(A); authenticated with the GUC = B still reads 0 claims", async () => {
     const jwt = JSON.stringify({ app_metadata: { tenant_id: B } });
+
     const r =
       await tg(`select pg_catalog.set_config('request.jwt.claims', '${jwt}', true)
       ${enter(a)}
       select string_agg(distinct tenant_id::text, ',') v from ${CLAIMS}`);
+
     expect(r.err + r.last?.v).toBe(A);
+
     const u = await tx(
       "authenticated",
       `select pg_catalog.set_config('app.current_tenant_id', ${b}, true)
       select count(*)::int v from ${CLAIMS}`,
     );
+
     expect(u.code === "42501" || u.last?.v === 0).toBe(true);
   });
 
@@ -460,61 +582,70 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     expect(`${r.err}|${r.last?.r?.acquired}|${r.last?.r?.tenant_id}`).toBe(
       `|true|${A}`,
     );
-    expect(await status(r.last?.r?.claim_id, "tenant_id")).toBe(A);
+    await expect(status(r.last?.r?.claim_id, "tenant_id")).resolves.toBe(A);
   });
 
   it("3: release(A, B's claim) returns released false and B stays active", async () => {
-    expect(await rpc(rel(a, ids.b!), "released")).toBe("|false");
-    expect(await status(ids.b!)).toBe("active");
+    await expect(rpc(rel(a, ids.b), "released")).resolves.toBe("|false");
+    await expect(status(ids.b)).resolves.toBe("active");
   });
 
   it("3: release(A, A's claim) releases it", async () => {
     const id = (await tx("service_role", acq(a, "rel"))).last?.r?.claim_id;
-    expect(await rpc(rel(a, id), "released", "tenant_id")).toBe(`|true|${A}`);
-    expect(await status(id)).toBe("released");
+    await expect(rpc(rel(a, id), "released", "tenant_id")).resolves.toBe(
+      `|true|${A}`,
+    );
+    await expect(status(id)).resolves.toBe("released");
   });
 
   it("3: a duplicate active claim still returns acquired false", async () => {
     await tx("service_role", acq(a, "dup"));
-    expect(await rpc(acq(a, "dup"), "acquired", "tenant_id")).toBe(
+    await expect(rpc(acq(a, "dup"), "acquired", "tenant_id")).resolves.toBe(
       `|false|${A}`,
     );
   });
 
   it("5: a NULL tenant raises in both wrappers (not 'undefined function') before any write", async () => {
     const before = await snapshot();
-    for (const sql of [acq("NULL", "null"), rel("NULL", ids.a!)]) {
+
+    for (const sql of [acq("NULL", "null"), rel("NULL", ids.a)]) {
       const r = await tx("service_role", sql);
       expect(r.err !== "" && r.code !== "42883", `${r.code} ${r.err}`).toBe(
         true,
       );
     }
-    expect((await snapshot()) + (await status(ids.a!))).toBe(`${before}active`);
+
+    expect(String(await snapshot()) + (await status(ids.a))).toBe(
+      `${before}active`,
+    );
   });
 
   it("16(i): '' as p_tenant_id raises 22P02 in both wrappers", async () => {
     const codes = [
       (await tx("service_role", acq("''", "e"))).code,
-      (await tx("service_role", rel("''", ids.a!))).code,
+      (await tx("service_role", rel("''", ids.a))).code,
     ];
-    expect(codes.join()).toBe("22P02,22P02");
+
+    expect(codes.join(",")).toBe("22P02,22P02");
   });
 
   it("8: app.current_tenant_id is transaction-local: a fresh transaction on the same pooled connection sees it unset or empty after the guarded call's COMMIT (and ROLLBACK)", async () => {
     for (const end of ["commit", "rollback"]) {
       const r = await tx("service_role", acq(a, `guc-${end}`), end);
       expect(r.err + r.last?.r?.tenant_id).toBe(A);
+
       const next = await tx(
         "service_role",
         "select coalesce(current_setting('app.current_tenant_id', true), '') v",
       );
+
       expect(next.err + next.last?.v).toBe("");
     }
   });
 
   it("uppercase tenant id is the same tenant (compared as uuid): echo is A, and re-entering A in upper case is allowed", async () => {
     const U = `'${A.toUpperCase()}'`;
-    expect(await rpc(acq(U, "upper"), "acquired", "tenant_id")).toBe(
+    await expect(rpc(acq(U, "upper"), "acquired", "tenant_id")).resolves.toBe(
       `|true|${A}`,
     );
     expect((await tg(`${enter(a)}\n${enter(U)}`, "rollback")).err).toBe("");
@@ -532,13 +663,17 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         "select pg_get_functiondef('tenant_guard.enter(uuid)'::regprocedure) v",
       ),
     );
+
     const forced = def.replace(
       /(set_config\s*\(\s*'app\.current_tenant_id'\s*,\s*)([^,]+?)(\s*,\s*true\s*\))/i,
       `$1'${randomUUID()}'$3`,
     );
+
     expect(forced).not.toBe(def);
     await db.query(`begin; ${forced}; set local role tenant_guard`);
-    await expect(db.query(enter(a))).rejects.toThrow();
+    await expect(db.query(enter(a))).rejects.toThrow(
+      "tenant_guard: tenant setting did not read back",
+    );
     await db.query("rollback");
   });
 });

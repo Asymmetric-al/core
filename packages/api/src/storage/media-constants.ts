@@ -84,5 +84,6 @@ export function selectBoundedVariantWidths(
   const selected = MEDIA_VARIANT_NAMES.filter(
     (name) => MEDIA_VARIANT_WIDTHS[name] <= sourceWidth,
   );
+
   return selected.length > 0 ? selected : ["w320"];
 }

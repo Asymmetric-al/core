@@ -5,13 +5,16 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { z } from "zod";
 
 import { getWeeklyCareContacts } from "../care-contact-trend";
 
 import type { ActivityLogEntry } from "../types";
+
+const contactTrendRange = z.object({ range: z.string() });
 
 const chartConfig = {
   contacts: { label: "Contacts", color: "var(--chart-1)" },
@@ -31,6 +34,7 @@ export function CareContactTrend({
   const buckets = getWeeklyCareContacts(activities);
   const total = buckets.reduce((sum, bucket) => sum + bucket.contacts, 0);
   const capped = activities.length >= 500;
+
   const note = capped
     ? "Based on the latest 500 saved entries. Older contacts may be missing; these are not full activity totals."
     : "Counts saved contacts, not unique people. Shared thread posts and private notes are excluded.";
@@ -71,7 +75,9 @@ export function CareContactTrend({
             <ChartTooltip
               content={
                 <ChartTooltipContent
-                  labelFormatter={(_, payload) => payload[0]?.payload.range}
+                  labelFormatter={(_, payload) =>
+                    contactTrendRange.safeParse(payload[0]?.payload).data?.range
+                  }
                 />
               }
             />

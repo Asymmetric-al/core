@@ -46,6 +46,7 @@ export const DOCUMENT_CUTOVER_OUTCOMES = [
   "clean_preproduction_proof",
   "stop_the_line",
 ] as const;
+
 export type DocumentCutoverOutcome = (typeof DOCUMENT_CUTOVER_OUTCOMES)[number];
 
 export const DOCUMENT_CUTOVER_SURFACE_KINDS = [
@@ -60,6 +61,7 @@ export const DOCUMENT_CUTOVER_SURFACE_KINDS = [
   "report",
   "integration",
 ] as const;
+
 export type DocumentCutoverSurfaceKind =
   (typeof DOCUMENT_CUTOVER_SURFACE_KINDS)[number];
 
@@ -93,6 +95,7 @@ export const DOCUMENT_CUTOVER_BLOCKING_CODES = [
   "assessment_stale",
   "assessment_incomplete",
 ] as const;
+
 export type DocumentCutoverBlockingCode =
   (typeof DOCUMENT_CUTOVER_BLOCKING_CODES)[number];
 
@@ -112,6 +115,7 @@ export const DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS = [
   "reports",
   "integrations",
 ] as const;
+
 export type DocumentCutoverRelianceCountKey =
   (typeof DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS)[number];
 
@@ -186,7 +190,9 @@ export interface DocumentCutoverDetector {
   detectorVersion: string;
   surfaceKind: DocumentCutoverSurfaceKind;
   surfaceIds: readonly string[];
-  inspectSurface(surfaceId: string): Promise<DocumentCutoverSurfaceInspection>;
+  inspectSurface: (
+    surfaceId: string,
+  ) => Promise<DocumentCutoverSurfaceInspection>;
 }
 
 export interface DocumentCutoverSurfaceEvidence {
@@ -219,7 +225,7 @@ export interface DocumentCutoverProcedureSet {
 }
 
 export interface DocumentCutoverBlockingReason {
-  code: DocumentCutoverBlockingCode;
+  code: DocumentCutoverBlockingCode | undefined;
   surfaceKind?: DocumentCutoverSurfaceKind;
   surfaceId?: string;
   explanation: string;
@@ -314,5 +320,5 @@ export interface DocumentCutoverProofVerificationResult {
  * `DOCUMENT_CUTOVER_PROOFS_DIR` through a PR, not any store.
  */
 export interface DocumentCutoverProofStore {
-  append(proof: DocumentCutoverEnvironmentProof): Promise<void>;
+  append: (proof: DocumentCutoverEnvironmentProof) => Promise<void>;
 }

@@ -32,17 +32,27 @@ import { TASK_TYPE_CONFIG, PRIORITY_CONFIG } from "./task-config";
 import type { Task } from "../../types";
 
 const taskTableGetDueDateLabel = (date?: string | null) => {
-  if (!date) return { label: "No date", color: "text-muted-foreground" };
+  if (!date) {
+    return { label: "No date", color: "text-muted-foreground" };
+  }
+
   const d = new Date(date);
-  if (isToday(d))
+
+  if (isToday(d)) {
     return { label: "Today", color: "text-amber-600 font-semibold" };
-  if (isTomorrow(d))
+  }
+
+  if (isTomorrow(d)) {
     return { label: "Tomorrow", color: "text-foreground font-medium" };
-  if (isPast(d))
+  }
+
+  if (isPast(d)) {
     return {
       label: format(d, "MMM d"),
       color: "text-destructive font-semibold",
     };
+  }
+
   return { label: format(d, "MMM d"), color: "text-muted-foreground" };
 };
 
@@ -71,8 +81,10 @@ export function TaskTable({
 }: TaskTableProps) {
   const allSelected =
     tasks.length > 0 && selectedTaskIds.length === tasks.length;
+
   const someSelected =
     selectedTaskIds.length > 0 && selectedTaskIds.length < tasks.length;
+
   const selectedTaskIdSet = React.useMemo(
     () => new Set(selectedTaskIds),
     [selectedTaskIds],
@@ -92,8 +104,11 @@ export function TaskTable({
                   checked={allSelected}
                   indeterminate={!allSelected && someSelected}
                   onCheckedChange={(checked) => {
-                    if (checked) onSelectAll(tasks.map((t) => t.id));
-                    else onSelectAll([]);
+                    if (checked) {
+                      onSelectAll(tasks.map((t) => t.id));
+                    } else {
+                      onSelectAll([]);
+                    }
                   }}
                   aria-label="Select all tasks"
                 />
@@ -154,6 +169,7 @@ export function TaskTable({
                     <td className="p-4">
                       <div className="flex items-center gap-3">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onStatusChange(task);
@@ -225,22 +241,19 @@ export function TaskTable({
                       </Badge>
                     </td>
                     <td className="p-4">
-                      <div className="flex items-center gap-2">
-                        <div
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span
+                          aria-hidden
                           className={cn(
                             "size-2 rounded-full",
-                            task.priority === "high"
-                              ? "bg-destructive"
-                              : task.priority === "medium"
-                                ? "bg-amber-500"
-                                : task.priority === "low"
-                                  ? "bg-blue-500"
-                                  : "bg-muted-foreground/30",
+                            task.priority === "high" && "bg-destructive",
+                            task.priority === "medium" && "bg-amber-500",
+                            task.priority === "low" && "bg-blue-500",
+                            task.priority === "none" &&
+                              "bg-muted-foreground/30",
                           )}
                         />
-                        <span className="text-xs text-muted-foreground">
-                          {priorityConfig.label}
-                        </span>
+                        {priorityConfig.label}
                       </div>
                     </td>
                     <td className="p-4">

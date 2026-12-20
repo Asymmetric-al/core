@@ -27,15 +27,17 @@ const supportedCommands = new Set([
 
 export async function getPayloadCliCommand(args) {
   const adminRequire = createRequire(path.join(adminAppDir, "package.json"));
+
   const { createCLI } = await import(
     pathToFileURL(adminRequire.resolve("payload/cli")).href
   );
+
   // Parse the installed CLI's global options without loading application config,
   // initializing Payload, or executing a command before the target guard runs.
   const cli = await createCLI(
     {
       configDir: adminAppDir,
-      destroy: async () => {},
+      destroy: async () => undefined,
       getConfig: async () => ({ cli: false }),
       getPayload: async () => {
         throw new Error(
@@ -43,12 +45,14 @@ export async function getPayloadCliCommand(args) {
         );
       },
       isScheduled: false,
-      markScheduled: () => {},
+      markScheduled: () => undefined,
     },
     { isJSON: false },
   );
-  cli.configureOutput({ writeErr: () => {} });
+
+  cli.configureOutput({ writeErr: () => undefined });
   const { operands, unknown } = cli.parseOptions(args);
+
   const command =
     !operands.length &&
     unknown.length === 1 &&
@@ -63,6 +67,7 @@ export async function getPayloadCliCommand(args) {
       "Unsupported Payload command or leading option. Use the CMS migration, generation, help, or info commands.",
     );
   }
+
   return command;
 }
 
@@ -70,6 +75,7 @@ export function parseNodeVersion(version) {
   const normalized = String(version ?? "")
     .trim()
     .replace(/^v/, "");
+
   const match = normalized.match(/^(\d+)\.(\d+)\.(\d+)/);
 
   if (!match) {
@@ -107,7 +113,8 @@ export function compareNodeVersions(left, right) {
 export function getConfiguredPayloadVersion({
   packageJsonPath = path.join(adminAppDir, "package.json"),
 } = {}) {
-  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
+  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
+
   return (
     packageJson.dependencies?.payload ??
     packageJson.devDependencies?.payload ??
@@ -121,20 +128,25 @@ export function isPayloadV4Version(version) {
   }
 
   const normalized = String(version).trim().replace(/^[~^]/, "");
+
   return normalized.startsWith("4.");
 }
 
 function isSupportedPayloadNode(nodeVersion) {
   const parsed = parseNodeVersion(nodeVersion);
+
   if (!parsed) {
     return false;
   }
+
   if (parsed.major === 24) {
     return compareNodeVersions(nodeVersion, PAYLOAD_V4_MIN_NODE_VERSION) >= 0;
   }
+
   if (parsed.major === 26) {
     return compareNodeVersions(nodeVersion, PAYLOAD_V4_NODE_26_FLOOR) >= 0;
   }
+
   return parsed.major > 26;
 }
 

@@ -10,25 +10,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-const fakePsqlScripts = vi.hoisted(() => new Set<string>());
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:child_process")>();
-  const spawnSync = (
-    command: string,
-    args?: readonly string[] | SpawnSyncOptions,
-    options?: SpawnSyncOptions,
-  ) =>
-    fakePsqlScripts.has(command)
-      ? actual.spawnSync(
-          process.execPath,
-          [command, ...(Array.isArray(args) ? args : [])],
-          Array.isArray(args) ? options : args,
-        )
-      : actual.spawnSync(command, args as readonly string[], options);
-  return { ...actual, spawnSync };
-});
-
+import { z } from "zod";
 import {
   parseStatusDatabaseUrl,
   resolveTarget,
@@ -41,11 +23,38 @@ import {
   requireDisposableTarget,
 } from "../../../scripts/lib/environment-marker.mjs";
 
-const read = (file: string) => readFileSync(file, "utf8");
+const fakePsqlScripts = vi.hoisted(() => new Set<string>());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The marker fixture is a CommonJS file, which Windows cannot spawn as psql directly. Only registered fixture paths are run with Node so the missing-binary refusal stays real.
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+
+  const spawnSync = (
+    command: string,
+    args?: string[] | SpawnSyncOptions,
+    options?: SpawnSyncOptions,
+  ) => {
+    if (Array.isArray(args)) {
+      return fakePsqlScripts.has(command)
+        ? actual.spawnSync(process.execPath, [command, ...args], options)
+        : actual.spawnSync(command, args, options);
+    }
+
+    return fakePsqlScripts.has(command)
+      ? actual.spawnSync(process.execPath, [command], args)
+      : actual.spawnSync(command, args);
+  };
+
+  return { ...actual, spawnSync };
+});
+
+const read = (file: string) => readFileSync(file, "utf-8");
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("assessEnvironmentMarker", () => {
@@ -85,6 +94,7 @@ describe("requireDisposableDatabase", () => {
 
   it("refuses when the marker cannot be read (fails closed)", () => {
     let message = "";
+
     try {
       requireDisposableDatabase({
         databaseUrl:
@@ -92,8 +102,13 @@ describe("requireDisposableDatabase", () => {
         psqlBin: "definitely-not-a-psql-binary",
       });
     } catch (error) {
-      message = (error as Error).message;
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      message = error.message;
     }
+
     expect(message).toMatch(/^refusing to reset or reseed db\.example:6543/);
     expect(message).not.toContain("s3cret");
   });
@@ -104,7 +119,7 @@ describe("requireDisposableDatabase", () => {
  * function probe and the marker value, or a connection failure. It logs each
  * call's arguments and PGPASSWORD.
  */
-function fakeMarkerPsql(state: "missing" | "unset" | "unreadable" | string) {
+function fakeMarkerPsql(state: string) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "core-marker-psql-"));
   roots.push(dir);
   const bin = path.join(dir, "psql.cjs");
@@ -124,25 +139,41 @@ if (sql.includes("to_regprocedure")) { console.log(state === "missing" ? "f" : "
 console.log(state === "unset" ? "" : state);
 `,
   );
+
   const calls = () =>
-    readFileSync(log, "utf8")
+    readFileSync(log, "utf-8")
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l) as { args: string[]; password: string | null });
+      .map((line) =>
+        z
+          .object({
+            args: z.array(z.string()),
+            password: z.string().nullable(),
+          })
+          .parse(JSON.parse(line)),
+      );
+
   return { bin, calls };
 }
 
 describe("requireDisposableDatabase reads the marker from the target (fake psql)", () => {
   const URL_ =
     "postgresql://postgres:s3cret@db.example:6543/postgres?sslmode=verify-full";
+
   const refusal = (state: string) => {
     const psql = fakeMarkerPsql(state);
     let message = "";
+
     try {
       requireDisposableDatabase({ databaseUrl: URL_, psqlBin: psql.bin });
     } catch (error) {
-      message = (error as Error).message;
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      message = error.message;
     }
+
     return { message, calls: psql.calls() };
   };
 
@@ -162,6 +193,7 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
     );
     expect(message).toMatch(reason);
     expect(message).not.toContain("s3cret");
+
     for (const call of calls) {
       expect(call.password).toBe("s3cret");
       expect(JSON.stringify(call.args)).not.toContain("s3cret");
@@ -187,21 +219,30 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
   });
 
   it("requireDisposableTarget refuses an unreadable target and any kind but disposable", () => {
-    const read = (kind: unknown) => () => {
-      if (kind instanceof Error) throw kind;
-      return kind as string | null;
+    const readMarker = (kind: string | null | Error) => () => {
+      if (kind instanceof Error) {
+        throw kind;
+      }
+
+      return kind;
     };
-    const verdict = (kind: unknown) => {
+
+    const verdict = (kind: string | null | Error) => {
       try {
         return requireDisposableTarget({
           where: "the linked project abc",
           action: "reset",
-          readKind: read(kind),
+          readKind: readMarker(kind),
         });
       } catch (error) {
-        return (error as Error).message;
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        return error.message;
       }
     };
+
     expect(verdict("disposable")).toEqual({ ok: true, kind: "disposable" });
     expect(verdict(null)).toMatch(
       /^refusing to reset the linked project abc: it has no environment marker/,
@@ -234,6 +275,7 @@ describe("require-disposable-database.mjs targets", () => {
 
 describe("every reset and reseed script checks the marker first", () => {
   const guard = "scripts/db/require-disposable-database.mjs";
+
   it("seed-demo.sh resets only through the repository runner, and its hosted mode runs nothing", () => {
     // AL-2672 (WP0) retired the hosted seed. The repository runner refuses to
     // reset any database that is not marked disposable (supabase-cli.test.ts),
@@ -242,16 +284,20 @@ describe("every reset and reseed script checks the marker first", () => {
     // the earlier assertion that the script called the guard before a local
     // reset and before a hosted push; the hosted push no longer exists.
     const sh = read("scripts/seed-demo.sh");
+
     const local = sh.slice(
       sh.indexOf("run_local()"),
       sh.indexOf("run_hosted()"),
     );
+
     expect(local).toContain("bun run supabase -- db reset --local");
     expect(local).not.toMatch(/\bpsql\b/);
+
     const hosted = sh.slice(
       sh.indexOf("run_hosted()"),
       sh.indexOf("is_loopback_database_url()"),
     );
+
     expect(hosted).toContain("exit 1");
     expect(hosted).not.toContain("db push");
     expect(hosted).not.toContain("db reset");
@@ -259,10 +305,10 @@ describe("every reset and reseed script checks the marker first", () => {
   });
 
   it("db:migrate:local checks before the CLI reset", () => {
-    const scripts = JSON.parse(read("package.json")).scripts as Record<
-      string,
-      string
-    >;
+    const { scripts } = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(read("package.json")));
+
     expect(scripts["db:migrate:local"]).toBe(
       `node ${guard} --local && bun run supabase -- db reset --local --no-seed`,
     );
@@ -295,7 +341,7 @@ describe("every reset and reseed script checks the marker first", () => {
     expect(src).toMatch(
       // Review M2: the hosted check now runs for every command on a hosted
       // address, so the disposable-marker check names the writes it is for.
-      /if \(isMigrationWrite && command !== "migrate"\)\s*requireDisposableDatabase\(\{\s*databaseUrl: markerUrl,/,
+      /if \(isMigrationWrite && command !== "migrate"\)\s*\{?\s*requireDisposableDatabase\(\{\s*databaseUrl: markerUrl,/,
     );
   });
 
@@ -313,8 +359,9 @@ describe("this file runs every case on every OS (AL-2671)", () => {
   it("holds no platform condition that could skip a case", () => {
     const text = readFileSync(
       "tests/unit/scripts/environment-marker.test.ts",
-      "utf8",
+      "utf-8",
     );
+
     const conditions = [
       ["process.", "platform"],
       ["os.", "platform("],
@@ -328,7 +375,9 @@ describe("this file runs every case on every OS (AL-2671)", () => {
       ["describe.", "skip"],
       ["test.", "skip"],
     ].map((parts) => parts.join(""));
-    for (const condition of conditions)
+
+    for (const condition of conditions) {
       expect(text, condition).not.toContain(condition);
+    }
   });
 });

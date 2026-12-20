@@ -1,5 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -17,15 +20,23 @@ import type {
   CarePersonnel,
 } from "../../../../../../../apps/admin/features/mission-control/care/types";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+function renderCare(view: React.ReactElement) {
+  return render(view, {
+    wrapper: ({ children }) => (
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        {children}
+      </AppRouterContext>
+    ),
+  });
+}
 
 const DAY = 86_400_000;
+
 /** A local calendar date `daysAgo` days back (the grid counts local days). */
 const dateOnly = (daysAgo: number) => {
   const date = new Date();
   date.setDate(date.getDate() - daysAgo);
+
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
@@ -51,7 +62,7 @@ function person(overrides: Partial<CarePersonnel>): CarePersonnel {
   };
 }
 
-const PEOPLE = [
+const PEOPLE: [CarePersonnel, CarePersonnel, CarePersonnel] = [
   person({
     id: "p-1",
     name: "Grace Mwangi",
@@ -70,7 +81,7 @@ const PEOPLE = [
   }),
 ];
 
-const ACTIVITY: ActivityLogEntry[] = [
+const ACTIVITY: [ActivityLogEntry] = [
   {
     id: "a-1",
     personnelId: "p-2",
@@ -112,12 +123,13 @@ describe("Member Care personnel grid", () => {
       configurable: true,
       value: 390,
     });
+
     try {
-      render(
+      renderCare(
         <CarePersonnelGrid
           personnel={[
-            { ...PEOPLE[0]!, careGaps: ["Family support"] },
-            PEOPLE[2]!,
+            { ...PEOPLE[0], careGaps: ["Family support"] },
+            PEOPLE[2],
           ]}
         />,
       );
@@ -130,9 +142,11 @@ describe("Member Care personnel grid", () => {
       expect(nameLink.nextElementSibling?.textContent).toContain("Flagged");
       const sort = screen.getByRole("combobox", { name: "Sort personnel" });
       fireEvent.mouseDown(sort);
+
       const option = await screen.findByRole("option", {
         name: "Name: A to Z",
       });
+
       fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
       fireEvent.click(option);
       expect(
@@ -147,7 +161,7 @@ describe("Member Care personnel grid", () => {
   });
 
   it("shows flags and cadence follow-up badges and lets phone cards sort", async () => {
-    render(
+    renderCare(
       <CarePersonnelGrid
         personnel={PEOPLE}
         requirements={[
@@ -171,7 +185,7 @@ describe("Member Care personnel grid", () => {
   });
 
   it("filters the directory by region", async () => {
-    render(<CarePersonnelGrid personnel={PEOPLE} />);
+    renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     fireEvent.mouseDown(
       screen.getByRole("combobox", { name: "Filter by region" }),
     );
@@ -184,14 +198,14 @@ describe("Member Care personnel grid", () => {
   });
 
   it("opens each person's profile from a link named by the person", () => {
-    render(<CarePersonnelGrid personnel={PEOPLE} />);
+    renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     const link = screen.getByRole("link", { name: /Grace Mwangi/ });
     expect(link.getAttribute("href")).toBe("/care/directory/p-1");
     expect(link.querySelector("button")).toBeNull();
   });
 
   it("labels statuses in sentence case and shows days since contact", () => {
-    render(<CarePersonnelGrid personnel={PEOPLE} />);
+    renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     const grid = screen.getByRole("table");
     expect(within(grid).getByText("Needs attention")).toBeTruthy();
     expect(within(grid).getByText("34 days ago")).toBeTruthy();
@@ -199,7 +213,7 @@ describe("Member Care personnel grid", () => {
   });
 
   it("narrows the list by search and by status", () => {
-    render(<CarePersonnelGrid personnel={PEOPLE} />);
+    renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     fireEvent.change(
       screen.getByRole("searchbox", { name: "Search personnel" }),
       {
@@ -213,7 +227,7 @@ describe("Member Care personnel grid", () => {
 
 describe("Member Care overview", () => {
   it("uses saved cadence and contacts outside the activity feed for the overview", () => {
-    render(
+    renderCare(
       <CareOverview
         personnel={PEOPLE.slice(0, 2)}
         activities={[]}
@@ -248,7 +262,7 @@ describe("Member Care overview", () => {
   });
 
   it("shows missing names with the muted description slot and role/location context", () => {
-    render(
+    renderCare(
       <CareOverview
         personnel={[
           person({
@@ -269,8 +283,9 @@ describe("Member Care overview", () => {
       within(followUp).getByText("Field nurse · Nairobi, Kenya"),
     ).toBeTruthy();
   });
+
   it("discloses capped counts and uses the full total for Field staff", () => {
-    render(
+    renderCare(
       <CareOverview
         personnel={PEOPLE}
         activities={ACTIVITY}
@@ -281,16 +296,20 @@ describe("Member Care overview", () => {
     expect(screen.getByText("Newest 3 listed")).toBeTruthy();
     expect(screen.getByText("290")).toBeTruthy();
   });
+
   it("clears routine follow-up after logged contact but never after a thread post", () => {
     const overdue = person({ lastCheckIn: dateOnly(60) });
+
     const contact = {
-      ...ACTIVITY[0]!,
+      ...ACTIVITY[0],
       personnelId: overdue.id,
       kind: "activity" as const,
     };
-    const { rerender } = render(
+
+    const { rerender } = renderCare(
       <CareOverview personnel={[overdue]} activities={[contact]} />,
     );
+
     expect(screen.getByText("Everyone is up to date")).toBeTruthy();
     rerender(
       <CareOverview
@@ -300,15 +319,16 @@ describe("Member Care overview", () => {
     );
     expect(screen.queryByText("Everyone is up to date")).toBeNull();
   });
+
   it("summarizes the team from the data shown", () => {
-    render(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
+    renderCare(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
     const summary = screen.getByRole("region", { name: "Member Care summary" });
     expect(within(summary).getByText("Field staff")).toBeTruthy();
     expect(within(summary).getByText("3")).toBeTruthy();
   });
 
   it("lists who needs follow-up, with the reason and a link to the profile", () => {
-    render(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
+    renderCare(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
     const followUp = screen.getByRole("region", { name: "Follow-up due" });
     const samuel = within(followUp).getByRole("link", { name: /Samuel Osei/ });
     expect(samuel.getAttribute("href")).toBe("/care/directory/p-3");
@@ -322,7 +342,7 @@ describe("Member Care overview", () => {
   });
 
   it("explains that a Needs attention status alone does not put someone on the follow-up list", () => {
-    render(
+    renderCare(
       <CareOverview
         personnel={[
           person({
@@ -338,18 +358,21 @@ describe("Member Care overview", () => {
     expect(
       within(followUp).queryByRole("link", { name: /Ruth Achieng/ }),
     ).toBeNull();
+
     // The one-line description names who is listed; Care rules explains the
     // rest, including that a Needs attention status alone does not list them.
     const description = within(followUp).getByText(
       /^Flagged, in crisis or at risk, or due for contact under their contact schedule\./,
     );
+
     expect(description.textContent).not.toMatch(/needs attention/i);
     const rules = within(description).getByRole("link", { name: "Care rules" });
     expect(rules.getAttribute("href")).toBe("/care/settings");
   });
 
   it("offers no actions that do nothing", () => {
-    render(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
+    renderCare(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
+
     for (const name of [
       /review all alerts/i,
       /view history/i,
@@ -357,6 +380,7 @@ describe("Member Care overview", () => {
     ]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
+
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   });
 });

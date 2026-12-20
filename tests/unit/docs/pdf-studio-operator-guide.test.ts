@@ -5,7 +5,7 @@ describe("PDF Studio operator guide", () => {
   it("documents provider rollback and archive recovery paths", async () => {
     const guide = await readFile(
       "docs/features/pdf-studio/operator-guide.md",
-      "utf8",
+      "utf-8",
     );
 
     expect(guide).toContain("NEXT_PUBLIC_UNLAYER_PROJECT_ID");

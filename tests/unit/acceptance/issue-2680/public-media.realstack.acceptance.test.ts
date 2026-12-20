@@ -1,20 +1,23 @@
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import {
   admissionIds,
   insertRelease,
   seedAdmission,
+  releaseFor,
 } from "./public-admission-fixture";
 import { insertSameDocumentRelease } from "./same-document-release";
 
 import type { Seeded } from "./public-admission-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -47,7 +50,7 @@ const PRIVILEGES = [
   "MAINTAIN",
 ] as const;
 
-const SHAPE = `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
+const FUNCTION_METADATA = `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
                       p.prosecdef as definer,
                       p.provolatile as volatility,
                       p.proparallel as parallel,
@@ -64,11 +67,14 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: 180_000 },
   () => {
     const id = admissionIds();
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seeded: Seeded;
+
     const migrationText = () =>
-      readFileSync(migration("_wp7_4f_public_media"), "utf8");
+      readFileSync(migration("_wp7_4f_public_media"), "utf-8");
+
     const pages: Record<string, string> = {};
+
     const assets = {
       about: randomUUID(),
       a3: randomUUID(),
@@ -80,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
       foreignPhoto: randomUUID(),
       unused: randomUUID(),
     };
+
     const revisions = { ok: randomUUID(), foreign: randomUUID() };
     const posts = { ok: randomUUID() };
 
@@ -133,6 +140,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await db.query("set local session_replication_role = replica");
+
       for (const [asset, tenant] of [
         [assets.about, id.TA],
         [assets.a3, id.TA],
@@ -143,13 +151,19 @@ describe.skipIf(!ADMIN_URL)(
         [assets.update, id.TA],
         [assets.foreignPhoto, id.TB],
         [assets.unused, id.TA],
-      ] as const)
+      ] as const) {
         await insertAsset(asset, tenant);
-      await releaseUse(id.TA, assets.about, pages["/about-us"]!);
-      await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]!);
-      await releaseUse(id.TB, assets.b, pages["b /b-only"]!);
-      await releaseUse(id.TA, assets.withdrawn, pages["/withdrawn"]!);
-      await releaseUse(id.TA, assets.superseded, pages["/superseded"]!);
+      }
+
+      await releaseUse(id.TA, assets.about, releaseFor(pages, "/about-us"));
+      await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]);
+      await releaseUse(id.TB, assets.b, releaseFor(pages, "b /b-only"));
+      await releaseUse(
+        id.TA,
+        assets.withdrawn,
+        releaseFor(pages, "/withdrawn"),
+      );
+      await releaseUse(id.TA, assets.superseded, pages["/superseded"]);
 
       await db.query(
         `insert into public.ministry_profile_revisions
@@ -204,14 +218,18 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function read<T extends pg.QueryResultRow>(
+    async function read<T extends QueryResultRow>(
       sql: string,
       params: unknown[] = [],
       role?: string,
     ): Promise<T[]> {
       await db.query("savepoint read");
+
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
+
         return (await db.query<T>(sql, params)).rows;
       } finally {
         await db.query("rollback to savepoint read");
@@ -220,6 +238,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function within<T>(run: () => Promise<T>): Promise<T> {
       await db.query("savepoint change");
+
       try {
         return await run();
       } finally {
@@ -253,29 +272,39 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the three kinds of public image", () => {
       it("admits a live release's image on a name of its own Site, and never on the organization's other Site or another organization's name", async () => {
-        expect(await admitted(id.hosts.a, assets.about)).toEqual([id.TA]);
-        expect(await admitted(id.hosts.a3, assets.about)).toEqual([]);
-        expect(await admitted(id.hosts.b, assets.about)).toEqual([]);
-        expect(await admitted(id.hosts.a3, assets.a3)).toEqual([id.TA]);
-        expect(await admitted(id.hosts.a, assets.a3)).toEqual([]);
-        expect(await admitted(id.hosts.b, assets.b)).toEqual([id.TB]);
-        expect(await admitted(id.hosts.a, assets.b)).toEqual([]);
+        await expect(admitted(id.hosts.a, assets.about)).resolves.toEqual([
+          id.TA,
+        ]);
+        await expect(admitted(id.hosts.a3, assets.about)).resolves.toEqual([]);
+        await expect(admitted(id.hosts.b, assets.about)).resolves.toEqual([]);
+        await expect(admitted(id.hosts.a3, assets.a3)).resolves.toEqual([
+          id.TA,
+        ]);
+        await expect(admitted(id.hosts.a, assets.a3)).resolves.toEqual([]);
+        await expect(admitted(id.hosts.b, assets.b)).resolves.toEqual([id.TB]);
+        await expect(admitted(id.hosts.a, assets.b)).resolves.toEqual([]);
       });
 
       it("admits a worker's approved profile photo on the Site where the worker has a live page, and nowhere else", async () => {
-        expect(await admitted(id.hosts.a, assets.photo)).toEqual([id.TA]);
-        expect(await admitted(id.hosts.a3, assets.photo)).toEqual([]);
-        expect(await admitted(id.hosts.b, assets.photo)).toEqual([]);
-        expect(await admitted(id.hosts.b, assets.foreignPhoto)).toEqual([
-          id.TB,
+        await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([
+          id.TA,
         ]);
-        expect(await admitted(id.hosts.a, assets.foreignPhoto)).toEqual([]);
+        await expect(admitted(id.hosts.a3, assets.photo)).resolves.toEqual([]);
+        await expect(admitted(id.hosts.b, assets.photo)).resolves.toEqual([]);
+        await expect(
+          admitted(id.hosts.b, assets.foreignPhoto),
+        ).resolves.toEqual([id.TB]);
+        await expect(
+          admitted(id.hosts.a, assets.foreignPhoto),
+        ).resolves.toEqual([]);
       });
 
       it("admits the image of a worker's approved public update on the Site where the worker has a live page, and nowhere else", async () => {
-        expect(await admitted(id.hosts.a, assets.update)).toEqual([id.TA]);
-        expect(await admitted(id.hosts.a3, assets.update)).toEqual([]);
-        expect(await admitted(id.hosts.b, assets.update)).toEqual([]);
+        await expect(admitted(id.hosts.a, assets.update)).resolves.toEqual([
+          id.TA,
+        ]);
+        await expect(admitted(id.hosts.a3, assets.update)).resolves.toEqual([]);
+        await expect(admitted(id.hosts.b, assets.update)).resolves.toEqual([]);
       });
 
       it("reads the name as admission does, whatever its case, trailing dot or port", async () => {
@@ -283,53 +312,76 @@ describe.skipIf(!ADMIN_URL)(
           id.hosts.a.toUpperCase(),
           `${id.hosts.a}.`,
           `${id.hosts.a}:443`,
-        ])
-          expect(await admitted(host, assets.about), host).toEqual([id.TA]);
+        ]) {
+          await expect(admitted(host, assets.about), host).resolves.toEqual([
+            id.TA,
+          ]);
+        }
       });
 
       it("answers anon, authenticated and service_role alike", async () => {
-        for (const role of ["anon", "authenticated", "service_role"])
+        for (const role of ["anon", "authenticated", "service_role"]) {
           expect(
             (await admit(id.hosts.a, assets.photo, role)).map(
               (row) => row.tenant_id,
             ),
             role,
           ).toEqual([id.TA]);
+        }
       });
     });
 
     describe("every refusal answers no row", () => {
       it("an image no public use names, an unknown asset, an unknown name, a name not yet active, an account-only name and a missing argument", async () => {
-        expect(await admitted(id.hosts.a, assets.unused)).toEqual([]);
-        expect(await admitted(id.hosts.a, randomUUID())).toEqual([]);
-        for (const host of [id.hosts.unknown, id.hosts.ready, id.hosts.account])
-          expect(await admitted(host, assets.about), host).toEqual([]);
-        expect(await admit(null, assets.about)).toEqual([]);
-        expect(await admit(id.hosts.a, null)).toEqual([]);
-        expect(await admit("x".repeat(400), assets.about)).toEqual([]);
+        await expect(admitted(id.hosts.a, assets.unused)).resolves.toEqual([]);
+        await expect(admitted(id.hosts.a, randomUUID())).resolves.toEqual([]);
+
+        for (const host of [
+          id.hosts.unknown,
+          id.hosts.ready,
+          id.hosts.account,
+        ]) {
+          await expect(admitted(host, assets.about), host).resolves.toEqual([]);
+        }
+
+        await expect(admit(null, assets.about)).resolves.toEqual([]);
+        await expect(admit(id.hosts.a, null)).resolves.toEqual([]);
+        await expect(admit("x".repeat(400), assets.about)).resolves.toEqual([]);
       });
 
       it("a withdrawn page's image, and the image of a page whose head now holds another release, of another page or of the same page (D-18, AL-2680: every earlier assertion is kept; the head had moved only to another page's release, so a read admitting a use from any release of the head's page passed, and a newer release of the same page that drops the image must now refuse it while another live page's use admits it)", async () => {
-        expect(await admitted(id.hosts.a, assets.withdrawn)).toEqual([]);
-        expect(await admitted(id.hosts.a, assets.superseded)).toEqual([id.TA]);
+        await expect(admitted(id.hosts.a, assets.withdrawn)).resolves.toEqual(
+          [],
+        );
+        await expect(admitted(id.hosts.a, assets.superseded)).resolves.toEqual([
+          id.TA,
+        ]);
         await within(async () => {
           await replica(
             "update public.site_release_heads set release_id = $3 where site_id = $1 and path = $2",
             [id.sites.a, "/superseded", pages["/replacement"]],
           );
-          expect(await admitted(id.hosts.a, assets.superseded)).toEqual([]);
+          await expect(
+            admitted(id.hosts.a, assets.superseded),
+          ).resolves.toEqual([]);
         });
         await within(async () => {
-          await insertSameDocumentRelease(db, pages["/superseded"]!);
-          expect(await admitted(id.hosts.a, assets.superseded)).toEqual([]);
-          await releaseUse(id.TA, assets.superseded, pages["/about-us"]!);
-          expect(await admitted(id.hosts.a, assets.superseded)).toEqual([
+          await insertSameDocumentRelease(db, releaseFor(pages, "/superseded"));
+          await expect(
+            admitted(id.hosts.a, assets.superseded),
+          ).resolves.toEqual([]);
+          await releaseUse(
             id.TA,
-          ]);
+            assets.superseded,
+            releaseFor(pages, "/about-us"),
+          );
+          await expect(
+            admitted(id.hosts.a, assets.superseded),
+          ).resolves.toEqual([id.TA]);
         });
         await within(async () => {
           await withdrawHead(id.sites.a, "/about-us");
-          expect(await admitted(id.hosts.a, assets.about)).toEqual([]);
+          await expect(admitted(id.hosts.a, assets.about)).resolves.toEqual([]);
         });
       });
 
@@ -345,8 +397,12 @@ describe.skipIf(!ADMIN_URL)(
                 where id = any($1::uuid[])`,
               [[assets.about, assets.photo, assets.update], status],
             );
-            for (const asset of [assets.about, assets.photo, assets.update])
-              expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+
+            for (const asset of [assets.about, assets.photo, assets.update]) {
+              await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+                [],
+              );
+            }
           });
         },
       );
@@ -362,7 +418,9 @@ describe.skipIf(!ADMIN_URL)(
           await replica(`update public.posts set ${change} where id = $1`, [
             posts.ok,
           ]);
-          expect(await admitted(id.hosts.a, assets.update)).toEqual([]);
+          await expect(admitted(id.hosts.a, assets.update)).resolves.toEqual(
+            [],
+          );
         });
       });
 
@@ -372,7 +430,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.ministry_profile_revisions set safety_withdrawn = true where id = $1",
             [revisions.ok],
           );
-          expect(await admitted(id.hosts.a, assets.photo)).toEqual([]);
+          await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([]);
         });
         await within(async () => {
           await replica(
@@ -386,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, $3, 'New', 'New', 'New', null, 'approved')`,
             [id.TA, id.workers.ok, id.user],
           );
-          expect(await admitted(id.hosts.a, assets.photo)).toEqual([]);
+          await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([]);
         });
       });
 
@@ -401,8 +459,12 @@ describe.skipIf(!ADMIN_URL)(
             await replica(`update public.parties set ${change} where id = $1`, [
               id.parties.ok,
             ]);
-            for (const asset of [assets.photo, assets.update])
-              expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+
+            for (const asset of [assets.photo, assets.update]) {
+              await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+                [],
+              );
+            }
           });
         },
       );
@@ -418,24 +480,35 @@ describe.skipIf(!ADMIN_URL)(
             "update public.posts set ministry_assignment_id = $2 where id = $1",
             [posts.ok, id.workers.restricted],
           );
-          expect(
-            await read(
+          await expect(
+            read(
               "select 1 from public.admit_public_request($1, '/w-restricted-link')",
               [id.hosts.a],
               "anon",
             ),
-          ).toHaveLength(1);
-          for (const asset of [assets.photo, assets.update])
-            expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+          ).resolves.toHaveLength(1);
+
+          for (const asset of [assets.photo, assets.update]) {
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
+          }
         });
       });
 
       it("a worker's photo and update images once the worker's page on that Site is withdrawn, while the Site's own images stay", async () => {
         await within(async () => {
           await withdrawHead(id.sites.a, "/w-ok");
-          for (const asset of [assets.photo, assets.update])
-            expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
-          expect(await admitted(id.hosts.a, assets.about)).toEqual([id.TA]);
+
+          for (const asset of [assets.photo, assets.update]) {
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
+          }
+
+          await expect(admitted(id.hosts.a, assets.about)).resolves.toEqual([
+            id.TA,
+          ]);
         });
       });
 
@@ -445,18 +518,30 @@ describe.skipIf(!ADMIN_URL)(
             "update public.sites set is_default = false, status = 'inactive' where id = $1",
             [id.sites.a],
           );
-          for (const asset of [assets.about, assets.photo, assets.update])
-            expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
-          expect(await admitted(id.hosts.a3, assets.a3)).toEqual([id.TA]);
+
+          for (const asset of [assets.about, assets.photo, assets.update]) {
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
+          }
+
+          await expect(admitted(id.hosts.a3, assets.a3)).resolves.toEqual([
+            id.TA,
+          ]);
         });
         await within(async () => {
           await db.query(
             "update public.tenants set status = 'suspended' where id = $1",
             [id.TA],
           );
-          for (const asset of [assets.about, assets.a3, assets.photo])
-            expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
-          expect(await admitted(id.hosts.a3, assets.a3)).toEqual([]);
+
+          for (const asset of [assets.about, assets.a3, assets.photo]) {
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
+          }
+
+          await expect(admitted(id.hosts.a3, assets.a3)).resolves.toEqual([]);
         });
       });
     });
@@ -469,7 +554,8 @@ describe.skipIf(!ADMIN_URL)(
             [id.hosts.a, pages["/w-ok"]],
             "anon",
           );
-        expect(await frame()).toEqual([
+
+        await expect(frame()).resolves.toEqual([
           { worker_id: id.workers.ok, photo_asset_id: assets.photo },
         ]);
         await within(async () => {
@@ -477,7 +563,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.ministry_profile_revisions set safety_withdrawn = true where id = $1",
             [revisions.ok],
           );
-          expect(await frame()).toEqual([
+          await expect(frame()).resolves.toEqual([
             { worker_id: id.workers.ok, photo_asset_id: null },
           ]);
         });
@@ -527,19 +613,20 @@ describe.skipIf(!ADMIN_URL)(
           "returns NULL for a photo %s, with the same name, tagline, story and updates",
           async (_label, change) => {
             const [before] = await fullFrame();
+            const name: unknown = expect.any(String);
             expect(before).toMatchObject({
               worker_id: id.workers.ok,
-              name: expect.any(String),
+              name,
               tagline: "Tagline",
               story: "Story",
               photo_asset_id: assets.photo,
             });
-            expect(before!.updates).toEqual([
+            expect(readRequiredRow(before).updates).toEqual([
               expect.objectContaining({ title: "Update" }),
             ]);
             await within(async () => {
               await change();
-              expect(await fullFrame()).toEqual([
+              await expect(fullFrame()).resolves.toEqual([
                 { ...before, photo_asset_id: null },
               ]);
             });
@@ -550,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("grants and the tables beneath", () => {
       it("admit_public_media is a postgres-owned STABLE definer with an empty search path, two arguments and one column", async () => {
-        expect(await read(SHAPE, [MEDIA_READ])).toEqual([
+        await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual([
           expect.objectContaining({
             owner: "postgres",
             definer: true,
@@ -563,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("the worker frame keeps its marks and adds photo_asset_id last", async () => {
-        expect(await read(SHAPE, [WORKER_FRAME])).toEqual([
+        await expect(read(FUNCTION_METADATA, [WORKER_FRAME])).resolves.toEqual([
           expect.objectContaining({
             owner: "postgres",
             definer: true,
@@ -588,7 +675,8 @@ describe.skipIf(!ADMIN_URL)(
                 and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
             [signature],
           );
-          expect(rows[0]!.grantees).toEqual([
+
+          expect(readRequiredRow(rows[0]).grantees).toEqual([
             "anon",
             "authenticated",
             "service_role",
@@ -612,6 +700,7 @@ describe.skipIf(!ADMIN_URL)(
                                         and has_column_privilege(r.oid, a.attrelid, a.attnum, p.privilege))))`,
             [table, PRIVILEGES],
           );
+
           expect(rows).toEqual([]);
         },
       );
@@ -619,6 +708,7 @@ describe.skipIf(!ADMIN_URL)(
       it("anon reads none of the tables beneath directly", async () => {
         for (const table of ["media_assets", "media_uses"]) {
           await db.query("savepoint direct");
+
           try {
             await db.query("set local role anon");
             await expect(
@@ -647,70 +737,91 @@ describe.skipIf(!ADMIN_URL)(
       it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the migrated catalog exactly, both run by a role that is no superuser", async () => {
         const text = migrationText();
         const lines = text.split("\n");
-        const start = lines.findIndex((line) => line === "--   BEGIN;");
+        const start = lines.indexOf("--   BEGIN;");
+
         const end = lines.findIndex((line) =>
           line.startsWith("--   SELECT pg_notify"),
         );
+
         expect(start).toBeGreaterThan(0);
         expect(end).toBeGreaterThan(start);
+
         const down = lines
           .slice(start + 1, end)
           .map((line) => line.replace(/^-- {3}/, "").replace(/^--$/, ""))
           .filter((line) => line !== "COMMIT;")
           .join("\n");
+
         const migrated = {
-          media: await read(SHAPE, [MEDIA_READ]),
-          frame: await read(SHAPE, [WORKER_FRAME]),
+          media: await read(FUNCTION_METADATA, [MEDIA_READ]),
+          frame: await read(FUNCTION_METADATA, [WORKER_FRAME]),
         };
-        const previous =
+
+        const previous = readText(
           /CREATE FUNCTION public\.read_public_worker_frame[\s\S]*?\n\$\$;/.exec(
-            readFileSync(migration("_wp7_4e_1_public_frames"), "utf8"),
-          )![0];
+            readFileSync(migration("_wp7_4e_1_public_frames"), "utf-8"),
+          )?.[0],
+        );
+
         const effective = () =>
           read<{ name: string; superuser: boolean }>(
             `select current_user as name,
                     (select r.rolsuper from pg_catalog.pg_roles as r
                       where r.rolname = current_user) as superuser`,
           );
+
         await db.query("savepoint again");
+
         try {
           const [session] = await read<{ name: string; superuser: boolean }>(
             `select current_user as name, r.rolsuper as superuser from pg_catalog.pg_roles as r
               where r.rolname = session_user`,
           );
-          let migrator = session!.name;
-          if (session!.superuser) {
-            migrator = `al2680_4f_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+
+          let migrator = readRequiredRow(session).name;
+
+          if (readRequiredRow(session).superuser) {
+            migrator = `al2680_4f_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
             await db.query(
               `create role ${migrator} nosuperuser nologin in role postgres`,
             );
             await db.query(`set local role ${migrator}`);
           }
-          expect(await effective()).toEqual([
+
+          await expect(effective()).resolves.toEqual([
             { name: migrator, superuser: false },
           ]);
           await db.query(down);
-          expect(await read(SHAPE, [MEDIA_READ])).toEqual([]);
+          await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual(
+            [],
+          );
+
           const restored = await read<{ source: string; result: string }>(
-            SHAPE,
+            FUNCTION_METADATA,
             [WORKER_FRAME],
           );
+
+          const source: unknown = expect.any(String);
           expect(restored).toEqual([
             {
               ...migrated.frame[0],
               result:
                 "TABLE(worker_id uuid, name text, tagline text, story text, updates jsonb)",
-              source: expect.any(String),
+              source,
             },
           ]);
-          const original = (
-            await read<{ source: string }>("select md5($1) as source", [
-              /AS \$\$([\s\S]*)\$\$;$/.exec(previous)![1],
-            ])
-          )[0]!.source;
-          expect(restored[0]!.source).toBe(original);
 
-          expect(await effective()).toEqual([
+          const original = readRequiredRow(
+            (
+              await read<{ source: string }>("select md5($1) as source", [
+                /AS \$\$([\s\S]*)\$\$;$/.exec(previous)?.[1],
+              ])
+            )[0],
+          ).source;
+
+          expect(readRequiredRow(restored[0]).source).toBe(original);
+
+          await expect(effective()).resolves.toEqual([
             { name: migrator, superuser: false },
           ]);
           await db.query(
@@ -719,9 +830,15 @@ describe.skipIf(!ADMIN_URL)(
               .replace(/^COMMIT;$/m, "")
               .replace(/^SELECT pg_notify\('pgrst', 'reload schema'\);$/m, ""),
           );
-          expect(await read(SHAPE, [MEDIA_READ])).toEqual(migrated.media);
-          expect(await read(SHAPE, [WORKER_FRAME])).toEqual(migrated.frame);
-          expect(await admitted(id.hosts.a, assets.photo)).toEqual([id.TA]);
+          await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual(
+            migrated.media,
+          );
+          await expect(
+            read(FUNCTION_METADATA, [WORKER_FRAME]),
+          ).resolves.toEqual(migrated.frame);
+          await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([
+            id.TA,
+          ]);
         } finally {
           await db.query("rollback to savepoint again");
         }

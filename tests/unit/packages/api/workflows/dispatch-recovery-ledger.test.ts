@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { TENANT_A, TENANT_B, recoverableRow } from "./recovery-fixtures";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
@@ -12,22 +12,27 @@ describe("ledger-backed dispatch recovery", () => {
     table.now = "2026-06-12T00:00:00.000Z";
     const row = recoverableRow();
     table.rows.push(row);
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["receipt"],
       error: null,
     });
+
     const options = { now: new Date(table.now) };
     const rival = table.client();
+
     let rivalSummary:
       | Awaited<ReturnType<typeof runDispatchRecoveryScan>>
       | undefined;
+
     const beforeRecord = async () => {
       rivalSummary = await runDispatchRecoveryScan(
         { client: rival, dispatcher },
         options,
       );
     };
+
     const owner = table.client(beforeRecord);
     await runDispatchRecoveryScan({ client: owner, dispatcher }, options);
     expect(dispatcher).toHaveBeenCalledOnce();
@@ -50,11 +55,13 @@ describe("ledger-backed dispatch recovery", () => {
     table.rows.push(row);
     table.failedReleaseTenants.add(row.tenant_id);
     table.fault = "update";
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["accepted"],
       error: null,
     });
+
     await expect(
       runDispatchRecoveryScan(
         { client: table.client(), dispatcher },
@@ -76,14 +83,20 @@ describe("ledger-backed dispatch recovery", () => {
       const table = new WorkflowLedgerTable();
       table.now = "2026-06-12T00:00:00.000Z";
       const first = recoverableRow();
+
       const second = recoverableRow({
         id: "66666666-6666-4666-8666-666666666666",
         tenant_id: TENANT_B,
         subject_id: "outbox-2",
       });
+
       table.rows.push(first, second);
       table.failedReleaseTenants.add(TENANT_A);
-      if (secondReleaseFails) table.failedReleaseTenants.add(TENANT_B);
+
+      if (secondReleaseFails) {
+        table.failedReleaseTenants.add(TENANT_B);
+      }
+
       const dispatcher = vi
         .fn()
         .mockResolvedValueOnce({
@@ -96,10 +109,12 @@ describe("ledger-backed dispatch recovery", () => {
           eventIds: ["second"],
           error: null,
         });
+
       const scan = runDispatchRecoveryScan(
         { client: table.client(), dispatcher },
         { now: new Date(table.now) },
       );
+
       await expect(scan).rejects.toHaveProperty(
         "failures",
         (secondReleaseFails ? [first, second] : [first]).map((row) => ({
@@ -132,12 +147,17 @@ describe("ledger-backed dispatch recovery", () => {
       const row = recoverableRow();
       table.rows.push(row);
       table.claimsTakenOver.add(TENANT_A);
-      if (throws) table.fault = "update";
+
+      if (throws) {
+        table.fault = "update";
+      }
+
       const dispatcher = vi.fn().mockResolvedValue({
         dispatched: true,
         eventIds: ["recovered"],
         error: null,
       });
+
       await expect(
         runDispatchRecoveryScan(
           { client: table.client(), dispatcher },
@@ -170,16 +190,19 @@ describe("ledger-backed dispatch recovery", () => {
   it("reports a discovered message's thrown handoff and its failed release by message and request, then hands over the due gift", async () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
+
     const message = {
       id: "99999999-9999-4999-8999-999999999999",
       tenant_id: TENANT_B,
       resend_email_id: "provider-1",
       initial_dispatch_request_id: null,
     };
+
     table.inbox.push(message);
     const gift = recoverableRow();
     table.rows.push(gift);
     table.failedReleaseTenants.add(TENANT_B);
+
     const dispatcher = vi
       .fn()
       .mockRejectedValueOnce(new Error("handoff unavailable"))
@@ -188,15 +211,18 @@ describe("ledger-backed dispatch recovery", () => {
         eventIds: ["accepted"],
         error: null,
       });
+
     const scan = runDispatchRecoveryScan(
       { client: table.client(), dispatcher },
       { now: new Date("2026-06-11T12:00:00.000Z") },
     );
+
     await expect(scan).rejects.toMatchObject({
       name: "DispatchRecoveryRunError",
       summary: { failed: 1, dispatched: 1 },
     });
-    const request = table.rows.find((row) => row.subject_id === message.id)!;
+    const request = table.rows.find((row) => row.subject_id === message.id);
+    assert.isDefined(request);
     expect(message.initial_dispatch_request_id).toBe(request.id);
     await expect(scan).rejects.toHaveProperty("failures", [
       { operation: "dispatch-message", messageId: message.id },
@@ -212,35 +238,43 @@ describe("ledger-backed dispatch recovery", () => {
   it("reports each failed step once, in the order the scan meets it, by operation and record", async () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.001Z";
+
     const settings = {
       id: "ffffffff-ffff-4fff-8fff-000000000001",
       tenant_id: TENANT_A,
       connection_verified_at: "2026-06-11T00:00:00.000Z",
       resend_api_key_encrypted: "unreadable-stored-key",
     };
+
     table.deferredInboxes.push(settings);
     table.inboxFault = "outcome";
+
     const message = {
       id: "99999999-9999-4999-8999-999999999999",
       tenant_id: TENANT_A,
       resend_email_id: "provider-1",
       initial_dispatch_request_id: null,
     };
+
     table.inbox.push(message);
     const due = recoverableRow();
     table.rows.push(due);
     table.failedReleaseTenants.add(TENANT_A);
+
     const dispatcher = vi
       .fn()
       .mockRejectedValue(new Error("handoff unavailable"));
+
     const scan = runDispatchRecoveryScan(
       { client: table.client(), dispatcher },
       { now: new Date("2026-06-12T00:00:00.000Z") },
     );
+
     await expect(scan).rejects.toMatchObject({
       name: "DispatchRecoveryRunError",
     });
-    const request = table.rows.find((row) => row.subject_id === message.id)!;
+    const request = table.rows.find((row) => row.subject_id === message.id);
+    assert.isDefined(request);
     await expect(scan).rejects.toHaveProperty("failures", [
       { operation: "record-inbound-outcome", settingsId: settings.id },
       { operation: "dispatch-message", messageId: message.id },
@@ -254,22 +288,26 @@ describe("ledger-backed dispatch recovery", () => {
   it("reports an unreadable due request queue together with the steps that failed before it", async () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
+
     const settings = {
       id: "ffffffff-ffff-4fff-8fff-000000000001",
       tenant_id: TENANT_A,
       connection_verified_at: "2026-06-11T00:00:00.000Z",
       resend_api_key_encrypted: "unreadable-stored-key",
     };
+
     table.deferredInboxes.push(settings);
     table.inboxFault = "outcome";
     table.rows.push(recoverableRow());
     table.fault = "read";
     const dispatcher = vi.fn();
     using log = vi.spyOn(console, "error").mockImplementation(() => {});
+
     const scan = runDispatchRecoveryScan(
       { client: table.client(), dispatcher },
       { now: new Date(table.now) },
     );
+
     await expect(scan).rejects.toMatchObject({
       name: "DispatchRecoveryRunError",
       summary: { scanned: 0, dispatched: 0, failed: 1 },
@@ -313,14 +351,20 @@ describe("ledger-backed dispatch recovery", () => {
     async ({ answer, rival, sends, counts }) => {
       const table = new WorkflowLedgerTable();
       table.now = "2026-06-12T00:00:00.000Z";
+
       const message = {
         id: "99999999-9999-4999-8999-999999999999",
         tenant_id: TENANT_B,
         resend_email_id: "provider-1",
         initial_dispatch_request_id: null,
       };
+
       table.inbox.push(message);
-      if (rival) table.held = `${TENANT_B}/email_inbound_message/${message.id}`;
+
+      if (rival) {
+        table.held = `${TENANT_B}/email_inbound_message/${message.id}`;
+      }
+
       const dispatcher = vi.fn().mockResolvedValue(answer);
       await expect(
         runDispatchRecoveryScan(
@@ -337,12 +381,15 @@ describe("ledger-backed dispatch recovery", () => {
       const table = new WorkflowLedgerTable();
       table.now = "2026-06-12T00:00:00.000Z";
       const exhausted = recoverableRow({ dispatch_attempts: 10 });
+
       const due = recoverableRow({
         id: TENANT_B,
         tenant_id: TENANT_B,
         subject_id: "outbox-2",
       });
+
       table.rows.push(exhausted, due);
+
       return { table, exhausted, due, options: { now: new Date(table.now) } };
     }
 
@@ -352,9 +399,11 @@ describe("ledger-backed dispatch recovery", () => {
       table.beforeWrite = () => {
         throw cause;
       };
+
       const dispatcher = vi
         .fn()
         .mockRejectedValue(new Error("handoff unavailable"));
+
       await expect(
         runDispatchRecoveryScan(
           { client: table.client(), dispatcher },
@@ -377,13 +426,19 @@ describe("ledger-backed dispatch recovery", () => {
       "dispatches the in-budget row once and rejects when the update %s",
       async (failure, message, exhaustedStatus) => {
         const { table, exhausted, due, options } = mixedBatch();
-        if (failure === "fails") table.fault = "deadLetter";
-        else table.omitDeadLetterCount = true;
+
+        if (failure === "fails") {
+          table.fault = "deadLetter";
+        } else {
+          table.omitDeadLetterCount = true;
+        }
+
         const dispatcher = vi.fn().mockResolvedValue({
           dispatched: true,
           eventIds: ["receipt"],
           error: null,
         });
+
         await expect(
           runDispatchRecoveryScan(
             { client: table.client(), dispatcher },
@@ -397,9 +452,14 @@ describe("ledger-backed dispatch recovery", () => {
             message: `workflow_recovery_dead_letter_failed: ${message}`,
           },
         });
+
+        const expectedEnvelope: unknown = expect.objectContaining({
+          dispatchRequestId: due.id,
+        });
+
         expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
-            envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+            envelope: expectedEnvelope,
           }),
         );
         expect(due).toMatchObject({
@@ -433,11 +493,17 @@ describe("ledger-backed dispatch recovery", () => {
       async (releaseFailed) => {
         const { table, due, options } = mixedBatch();
         table.fault = "deadLetter";
-        if (releaseFailed) table.failedReleaseTenants.add(due.tenant_id);
+
+        if (releaseFailed) {
+          table.failedReleaseTenants.add(due.tenant_id);
+        }
+
         using log = vi.spyOn(console, "error").mockImplementation(() => {});
+
         const dispatcher = vi
           .fn()
           .mockRejectedValue(new Error("handoff unavailable"));
+
         await expect(
           runDispatchRecoveryScan(
             { client: table.client(), dispatcher },
@@ -464,9 +530,14 @@ describe("ledger-backed dispatch recovery", () => {
             requestId: due.id,
           },
         );
+
+        const expectedEnvelope: unknown = expect.objectContaining({
+          dispatchRequestId: due.id,
+        });
+
         expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
-            envelope: expect.objectContaining({ dispatchRequestId: due.id }),
+            envelope: expectedEnvelope,
           }),
         );
         expect(due).toMatchObject({ status: "failed", event_ids: [] });
@@ -484,6 +555,7 @@ describe("ledger-backed dispatch recovery", () => {
       const table = new WorkflowLedgerTable();
       table.now = "2026-06-12T00:00:00.000Z";
       const exhausted = recoverableRow({ dispatch_attempts: 10 });
+
       const due = [2, 3, 4].map((n) =>
         recoverableRow({
           id: `22222222-2222-4222-8222-00000000000${n}`,
@@ -492,45 +564,85 @@ describe("ledger-backed dispatch recovery", () => {
           idempotency_key: `donation-saga/outbox-${n}`,
         }),
       );
+
       table.rows.push(exhausted, ...due);
-      if (outcome === "fails") table.fault = "deadLetter";
-      if (outcome === "returns no count") table.omitDeadLetterCount = true;
+
+      if (outcome === "fails") {
+        table.fault = "deadLetter";
+      }
+
+      if (outcome === "returns no count") {
+        table.omitDeadLetterCount = true;
+      }
+
       const client = table.client();
       const rpc = vi.spyOn(client, "rpc");
-      const batch = vi.fn((patch: object, exactCount: boolean) => ({
+
+      type DeadLetterPatch = Parameters<
+        NonNullable<WorkflowLedgerTable["beforeDeadLetter"]>
+      >[0];
+
+      const batch = vi.fn((patch: DeadLetterPatch, exactCount: boolean) => ({
         patch,
         exactCount,
         held: [...table.claims.keys()],
         receipts: due.map((row) => [...row.event_ids]),
       }));
-      table.beforeDeadLetter = batch;
+
+      table.beforeDeadLetter = (patch, exactCount) => {
+        batch(patch, exactCount);
+      };
+
       const dispatcher = vi.fn(async ({ envelope }: WorkflowDispatchInput) => ({
         dispatched: true,
         eventIds: [`receipt-${envelope.subject.id}`],
         error: null,
       }));
+
       const scan = runDispatchRecoveryScan(
         { client, dispatcher },
         { now: new Date(table.now) },
       );
-      if (error) {
-        await expect(scan).rejects.toMatchObject({
-          name: "DispatchRecoveryRunError",
-          failures: [{ operation: "dead-letter" }],
-          summary: { scanned: 4, dispatched: 3, failed: 1, deadLettered: 0 },
-          cause: { message: `workflow_recovery_dead_letter_failed: ${error}` },
-        });
-      } else {
-        await expect(scan).resolves.toMatchObject({
-          deadLettered: 1,
-          dispatched: 3,
-        });
-      }
+
+      const expected = error
+        ? {
+            status: "rejected",
+            reason: {
+              name: "DispatchRecoveryRunError",
+              failures: [{ operation: "dead-letter" }],
+              summary: {
+                scanned: 4,
+                dispatched: 3,
+                failed: 1,
+                deadLettered: 0,
+              },
+              cause: {
+                message: `workflow_recovery_dead_letter_failed: ${error}`,
+              },
+            },
+          }
+        : { status: "fulfilled", value: { deadLettered: 1, dispatched: 3 } };
+
+      await expect(Promise.allSettled([scan])).resolves.toMatchObject([
+        expected,
+      ]);
+
+      const compareIds = (
+        left: string | undefined,
+        right: string | undefined,
+      ) => {
+        if (left === right) {
+          return 0;
+        }
+
+        return String(left) < String(right) ? -1 : 1;
+      };
+
       expect(
         dispatcher.mock.calls
           .map(([{ envelope }]) => envelope.dispatchRequestId)
-          .sort(),
-      ).toEqual(due.map((row) => row.id).sort());
+          .sort(compareIds),
+      ).toEqual(due.map((row) => row.id).sort(compareIds));
       expect(batch).toHaveBeenCalledOnce();
       expect(batch).toHaveReturnedWith({
         patch: { status: "dead_letter", dead_letter_at: table.now },
@@ -538,13 +650,15 @@ describe("ledger-backed dispatch recovery", () => {
         held: [],
         receipts: due.map((row) => [`receipt-${row.subject_id}`]),
       });
-      expect(rpc.mock.calls).toHaveLength(due.length * 3);
-      expect(rpc.mock.invocationCallOrder.at(-1)).toBeLessThan(
-        batch.mock.invocationCallOrder[0]!,
-      );
+      expect(rpc).toHaveBeenCalledTimes(due.length * 3);
+      const firstBatch = batch.mock.invocationCallOrder[0];
+      assert.isDefined(firstBatch);
+      expect(rpc.mock.invocationCallOrder.at(-1)).toBeLessThan(firstBatch);
+
       for (const [index, row] of due.entries()) {
         const start = index * 3;
-        const sent = dispatcher.mock.invocationCallOrder[index]!;
+        const sent = dispatcher.mock.invocationCallOrder[index];
+        assert.isDefined(sent);
         expect(rpc.mock.invocationCallOrder[start]).toBeLessThan(sent);
         expect(rpc.mock.invocationCallOrder[start + 1]).toBeGreaterThan(sent);
         expect(dispatcher).toHaveBeenNthCalledWith(index + 1, {
@@ -558,6 +672,7 @@ describe("ledger-backed dispatch recovery", () => {
             dispatchRequestId: row.id,
           },
         });
+        const claimId: unknown = expect.any(String);
         expect(rpc.mock.calls.slice(start, start + 3)).toEqual([
           [
             "acquire_workflow_work_claim",
@@ -585,18 +700,20 @@ describe("ledger-backed dispatch recovery", () => {
             "release_workflow_work_claim",
             {
               p_tenant_id: row.tenant_id,
-              p_claim_id: expect.any(String),
+              p_claim_id: claimId,
               p_status: "released",
             },
           ],
         ]);
       }
+
       for (const row of due) {
         expect(row).toMatchObject({
           status: "dispatched",
           event_ids: [`receipt-${row.subject_id}`],
         });
       }
+
       expect(exhausted.status).toBe(
         outcome === "fails" ? "failed" : "dead_letter",
       );
@@ -607,17 +724,19 @@ describe("ledger-backed dispatch recovery", () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
     table.fault = "deadLetter";
-    const batch = vi.fn();
+    const batch = vi.fn<() => void>();
     table.beforeDeadLetter = batch;
     const row = recoverableRow({ dispatch_attempts: 9 });
     table.rows.push(row);
     const client = table.client();
     const rpc = vi.spyOn(client, "rpc");
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
       eventIds: [],
       error: "executor refused",
     });
+
     await expect(
       runDispatchRecoveryScan(
         { client, dispatcher },
@@ -662,11 +781,13 @@ describe("ledger-backed dispatch recovery", () => {
     const table = new WorkflowLedgerTable();
     table.now = "2026-06-12T00:00:00.000Z";
     const delivered = recoverableRow({ dispatch_attempts: 10 });
+
     const exhausted = recoverableRow({
       id: TENANT_B,
       tenant_id: TENANT_B,
       dispatch_attempts: 10,
     });
+
     table.rows.push(delivered, exhausted);
     table.beforeWrite = () => {
       Object.assign(delivered, {
@@ -675,11 +796,14 @@ describe("ledger-backed dispatch recovery", () => {
         event_ids: ["rival-receipt"],
       });
     };
+
     const dispatcher = vi.fn();
+
     const summary = await runDispatchRecoveryScan(
       { client: table.client(), dispatcher },
       { now: new Date(table.now) },
     );
+
     expect(summary.deadLettered).toBe(1);
     expect(delivered).toMatchObject({
       status: "dispatched",

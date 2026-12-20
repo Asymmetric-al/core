@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FundsGrid } from "../../../../../apps/admin/app/(app)/reports/funds-grid";
 import { ReportsPageView } from "../../../../../apps/admin/app/(app)/reports/page-client";
@@ -18,12 +18,13 @@ import type {
   CrmReportSlice,
 } from "@asym/database/types";
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: vi.fn(async () => undefined),
-  ownApiFetch: vi.fn(),
-}));
+const send = vi.fn<typeof fetch>(() => {
+  throw new Error("Unexpected reports request");
+});
 
-beforeAll(() => {
+beforeEach(() => {
+  vi.stubGlobal("fetch", send);
+
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -32,22 +33,22 @@ beforeAll(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => false,
-    }),
-  });
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  }));
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function makeReport(
   slice: CrmReportSlice,
@@ -61,7 +62,7 @@ function makeReport(
     },
     completeness: {
       complete: true,
-      donationLimit: 50000,
+      donationLimit: 50_000,
       includedGiftCount: totals.giftCount,
     },
     filters: { dateFrom: null, dateTo: null, search: null },
@@ -81,7 +82,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           {
             id: "row-1",
             label: "Europe Ministry",
-            amountCents: 10000,
+            amountCents: 10_000,
             giftCount: 1,
             donorCount: 1,
             lastGiftAt: "2026-04-01T00:00:00.000Z",
@@ -110,7 +111,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           },
         ],
         {
-          amountCents: 15000,
+          amountCents: 15_000,
           giftCount: 2,
           donorCount: 2,
           rowCount: 2,
@@ -131,6 +132,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
       const view = render(
         <ReportsPageView isError={false} isLoading={false} report={report} />,
       );
+
       expect(view.container.textContent).toContain("€150.00");
       expect(view.container.textContent).toContain("€100.00");
       expect(view.container.textContent).not.toContain("$");
@@ -200,6 +202,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
       const view = render(
         <ReportsPageView isError={false} isLoading={false} report={report} />,
       );
+
       expect(view.container.textContent).toContain("¥8,000");
       expect(view.container.textContent).toContain("¥5,000");
       expect(view.container.textContent).not.toContain("$");
@@ -215,7 +218,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           {
             id: "row-mixed",
             label: "Global Partner",
-            amountCents: 20000,
+            amountCents: 20_000,
             giftCount: 2,
             donorCount: 1,
             lastGiftAt: "2026-05-01T00:00:00.000Z",
@@ -229,7 +232,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           },
         ],
         {
-          amountCents: 20000,
+          amountCents: 20_000,
           giftCount: 2,
           donorCount: 1,
           rowCount: 1,
@@ -258,7 +261,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         {
           id: "row-unknown",
           label: "Legacy Fund",
-          amountCents: 10000,
+          amountCents: 10_000,
           giftCount: 1,
           donorCount: 1,
           lastGiftAt: "2026-05-01T00:00:00.000Z",
@@ -272,7 +275,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         },
       ],
       {
-        amountCents: 10000,
+        amountCents: 10_000,
         giftCount: 1,
         donorCount: 1,
         rowCount: 1,
@@ -292,6 +295,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     const view = render(
       <ReportsPageView isError={false} isLoading={false} report={report} />,
     );
+
     const grid = view.getByRole("region", { name: "Funds" });
     expect(within(grid).queryByText("$100.00")).toBeNull();
     expect(
@@ -310,11 +314,14 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         isEmpty={false}
       />,
     );
+
     const figure = view.getByRole("figure", { name: "Giving by fund" });
     const summaryId = figure.getAttribute("aria-describedby")?.split(" ")[0];
+
     const summaryText = summaryId
-      ? document.getElementById(summaryId)?.textContent
+      ? document.querySelector(`[id="${summaryId}"]`)?.textContent
       : "";
+
     expect(summaryText).toContain("Tokyo Outreach: ¥5,000");
     expect(summaryText).not.toContain("$");
   });
@@ -326,7 +333,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         {
           id: "fund-backdated",
           label: "Backdated Fund",
-          amountCents: 20000,
+          amountCents: 20_000,
           giftCount: 1,
           donorCount: 1,
           lastGiftAt: "2026-01-15T00:00:00.000Z",
@@ -345,7 +352,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         },
       ],
       {
-        amountCents: 25000,
+        amountCents: 25_000,
         giftCount: 2,
         donorCount: 2,
         rowCount: 2,
@@ -360,5 +367,6 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     const rows = view.getAllByRole("row").slice(1);
     expect(rows[0]?.textContent).toContain("February Fund");
     expect(rows[1]?.textContent).toContain("Backdated Fund");
+    expect(send).not.toHaveBeenCalled();
   });
 });

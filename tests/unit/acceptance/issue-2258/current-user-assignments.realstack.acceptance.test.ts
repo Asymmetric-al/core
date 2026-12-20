@@ -22,12 +22,14 @@
  * each new login in the demo tenant; the resolver takes the surface's role
  * class and prefers no class over another (criterion 17 restated).
  */
+import { strictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -36,7 +38,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -50,8 +52,11 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
   const db = new pg.Client({ connectionString: url.toString() });
   let created = false;
   const id: Record<string, string> = {};
-  for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" "))
+
+  for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" ")) {
     id[k] = randomUUID();
+  }
+
   /**
    * §4 R fixture. m1 U1/TA staff+finance; m2 U1/TB donor; m3 U1/TB missionary
    * INACTIVE; m4 U2/TB missionary; m5-m7 U3/TA staff+member_care, donor,
@@ -75,7 +80,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     ["m8", "U4", "TA", "staff", "finance", true],
     ["m9", "U4", "TA", "staff", "member_care", true],
   ];
+
   const q = (k: string) => `'${id[k]}'`;
+
   const FIXTURE = `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2258 A', 'acc2258-' || ${q("TA")}), (${q("TB")}, 'acc2258 B', 'acc2258-' || ${q("TB")});
     insert into auth.users (id) values ${["U1", "U2", "U3", "U4"].map((u) => `(${q(u)})`).join(", ")};
     delete from authz.memberships where user_id in (${["U1", "U2", "U3", "U4"].map(q).join(", ")});
@@ -83,6 +90,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       ([m, u, t, role, staff, active]) =>
         `(${q(m)}, ${q(u)}, ${q(t)}, '${role}', ${staff ? `'${staff}'` : "null"}, ${active})`,
     ).join(", ")};`;
+
   const keyOf = (v: unknown) =>
     Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
@@ -92,6 +100,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     // its other sessions disconnected. Build the same schema from template0.
     await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
     created = true;
+
     const files = [
       "scripts/sql/supabase-compat-bootstrap.sql",
       ...readdirSync(H.MIG)
@@ -100,7 +109,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         .map((f) => `${H.MIG}/${f}`),
       "supabase/seed.sql",
     ];
+
     const { connection, env } = psqlConnection(url.toString());
+
     for (const file of files) {
       // Same foundation transaction boundary as CI's supabase-migrations.mjs.
       const r = spawnSync(
@@ -117,19 +128,23 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
-      expect(r.status, `${file}: ${r.error?.message ?? r.stderr}`).toBe(0);
+
+      strictEqual(r.status, 0, `${file}: ${r.error?.message ?? r.stderr}`);
     }
+
     await db.connect();
   });
+
   afterAll(async () => {
     try {
       await db.end();
     } finally {
       try {
-        if (created)
+        if (created) {
           await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
       } finally {
         await admin.end();
       }
@@ -138,6 +153,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
   async function tx(fn: () => Promise<void>) {
     await db.query("begin");
+
     try {
       await db.query(FIXTURE);
       await fn();
@@ -145,13 +161,16 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       await db.query("rollback");
     }
   }
+
   /** One statement as `role` with JWT subject `sub` (fixture key; null: no claims). Returns rows and SQLSTATE. */
   async function as(role: string, sub: string | null, sql: string) {
     await db.query("savepoint q");
+
     try {
       const sessionId = sub
         ? await fixtureSessionId(db, role, id[sub])
         : undefined;
+
       await db.query(`set local role ${role}`);
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
@@ -168,19 +187,34 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       );
       const r = await db.query(sql);
       await db.query("rollback to savepoint q");
-      return { rows: r.rows as Record<string, unknown>[], code: null };
-    } catch (e) {
+
+      return { rows: z.array(z.looseObject({})).parse(r.rows), code: null };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       await db.query("rollback to savepoint q");
-      return { rows: [], code: (e as { code?: string }).code ?? String(e) };
+
+      return {
+        rows: [],
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? String(error),
+      };
     }
   }
+
   const CALL = `select * from ${H.FN}`;
+
   /** Fixture keys of the rows `sub` gets back, in RPC order. */
   async function rows(sub: string | null) {
     const r = await as("authenticated", sub, CALL);
     expect(r.code).toBeNull();
+
     return r.rows;
   }
+
   /** pg-backed port over the real RPC, values as PostgREST would serialize them (JSON). */
   const reader = (sub: string): H.Reader => ({
     async listActiveAssignments() {
@@ -189,18 +223,32 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         sub,
         `select coalesce(json_agg(t), '[]'::json) as rows from ${H.FN} t`,
       );
-      if (r.code) throw new Error(`rpc failed: ${r.code}`);
-      return r.rows[0]!.rows as H.Row[];
+
+      if (r.code) {
+        throw new Error(`rpc failed: ${r.code}`);
+      }
+
+      return z
+        .object({
+          rows: z.array(
+            z.looseObject({
+              id: z.string(),
+              user_id: z.string(),
+              tenant_id: z.string(),
+              role: z.string(),
+              staff_role: z.string().nullable(),
+              is_tenant_admin: z.boolean(),
+              updated_at: z.string(),
+            }),
+          ),
+        })
+        .parse(r.rows[0]).rows;
     },
   });
-  const resolver = async () => {
-    const spec: string = H.MOD.assignment;
-    return (
-      (await import(/* @vite-ignore */ spec)) as {
-        resolveActiveAssignment: H.Resolve;
-      }
-    ).resolveActiveAssignment;
-  };
+
+  const resolver = async (): Promise<H.Resolve> =>
+    (await H.MOD.assignment()).resolveActiveAssignment;
+
   /**
    * Re-runs the function's current definition. Since AL-2675 that is the
    * block in the migration that added the tenant-administrator flag: the
@@ -208,22 +256,28 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
    */
   async function rerun() {
     expect(existsSync(H.MIGRATION), `${H.MIGRATION} must exist`).toBe(true);
+
     const file = readdirSync(H.MIG).find((f) =>
       /^\d{14}_membership_lifecycle_and_tenant_admin_flag\.sql$/.test(f),
     );
+
     expect(file, "the AL-2675 membership migration").toBeDefined();
     const path = `${H.MIG}/${file}`;
     const text = H.read(path);
+
     const start = text.indexOf(
       "DROP FUNCTION IF EXISTS public.current_user_assignments();",
     );
+
     const endMarker =
       "GRANT EXECUTE ON FUNCTION public.current_user_assignments() TO authenticated;";
+
     const end = text.indexOf(endMarker, start);
-    expect(start >= 0 && end > start).toBe(true);
+    expect(start !== -1 && end > start).toBe(true);
     // A migration replay, on this file's private database (#2400's guard).
     await db.query(H.read(path).slice(start, end + endMarker.length));
   }
+
   async function proc() {
     const r = await db.query(
       `select p.prosecdef, p.provolatile, p.pronargs, p.proconfig,
@@ -233,14 +287,18 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
          from pg_proc p where p.oid = to_regprocedure($1)`,
       [H.FN],
     );
+
     expect(r.rows, `${H.FN} must exist`).toHaveLength(1);
-    return r.rows[0] as {
-      prosecdef: boolean;
-      provolatile: string;
-      pronargs: number;
-      proconfig: string[] | null;
-      grantees: string[];
-    };
+
+    return z
+      .object({
+        prosecdef: z.boolean(),
+        provolatile: z.string(),
+        pronargs: z.number(),
+        proconfig: z.array(z.string()).nullable(),
+        grantees: z.array(z.string()),
+      })
+      .parse(r.rows[0]);
   }
 
   describe("criterion 7 (R): rows", () => {
@@ -249,7 +307,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         const r = await rows("U1");
         expect(r.map((x) => keyOf(x.id)).sort()).toEqual(["m1", "m2"]);
         expect(new Set(r.map((x) => x.user_id))).toEqual(new Set([id.U1]));
-        expect(Object.keys(r[0]!).sort()).toEqual([
+        expect(Object.keys(z.looseObject({}).parse(r[0])).sort()).toEqual([
           "id",
           "is_tenant_admin",
           "role",
@@ -260,6 +318,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         ]);
         expect(r.map((x) => x.is_tenant_admin)).toEqual([false, false]);
       }));
+
     it.each([
       ["U2", ["m4"]],
       ["U3", ["m5", "m6", "m7"]],
@@ -269,8 +328,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         expect((await rows(u)).map((x) => keyOf(x.id)).sort()).toEqual(want),
       ),
     );
+
     it("7: no sub gives 0 rows", () =>
-      tx(async () => expect(await rows(null)).toEqual([])));
+      tx(async () => await expect(rows(null)).resolves.toEqual([])));
   });
 
   describe("criterion 7 (R): grants and attributes", () => {
@@ -278,6 +338,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       tx(async () =>
         expect((await proc()).grantees).toEqual(["authenticated"]),
       ));
+
     it.each([
       ["anon", null],
       ["anon", "U1"],
@@ -286,6 +347,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     ] as const)("7: %s (sub %s) gets 42501", (role, sub) =>
       tx(async () => expect((await as(role, sub, CALL)).code).toBe("42501")),
     );
+
     it("7: prosecdef = false, provolatile = 's', pronargs = 0, proconfig has the empty search_path", () =>
       tx(async () => {
         const p = await proc();
@@ -300,6 +362,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           ]),
         );
       }));
+
     it("7 (addendum 1 item 3): hosted defaults: EXECUTE granted to PUBLIC, anon and service_role, then the migration body re-run → exactly {authenticated}", () =>
       tx(async () => {
         await db.query(
@@ -321,15 +384,19 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
   describe("criteria 9 and 17 (R): resolver through the real RPC (claimless JWTs)", () => {
     type RoleClass = "donor" | "missionary" | "staff";
+
     const resolve = async (
       sub: string,
       roleClass: RoleClass,
       extra: { proposedAssignmentId?: string; expectedTenantId?: string } = {},
     ) =>
-      (await resolver())(
-        { userId: id[sub]!, roleClass, ...extra },
+      await (
+        await resolver()
+      )(
+        { userId: z.string().parse(id[sub]), roleClass, ...extra },
         reader(sub),
       );
+
     const pick = (r: Awaited<ReturnType<typeof resolve>>) =>
       r.ok
         ? [
@@ -345,9 +412,10 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         expect(pick(r)).toEqual(["m1", "TA", "proposed"]);
         expect(Object.values(r).some(Array.isArray)).toBe(false);
       }));
+
     it("9: U1 proposing U2's row, or its own inactive row, gets not_owned_or_inactive", () =>
       tx(async () => {
-        for (const m of ["m4", "m3"])
+        for (const m of ["m4", "m3"]) {
           expect(
             pick(
               await resolve("U1", "missionary", {
@@ -355,7 +423,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
               }),
             ),
           ).toEqual(["not_owned_or_inactive"]);
+        }
       }));
+
     it.each([
       [
         "17: U3 on the staff surface → its staff+member_care row, sole",
@@ -401,13 +471,19 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       ],
     ] as const)("%s", (_n, sub, roleClass, extra, want) =>
       tx(async () => {
-        const e =
-          "expectedTenantId" in extra
-            ? { expectedTenantId: id[extra.expectedTenantId] }
-            : "proposedAssignmentId" in extra
-              ? { proposedAssignmentId: id[extra.proposedAssignmentId] }
-              : {};
-        expect(pick(await resolve(sub, roleClass, e))).toEqual(want);
+        function options() {
+          if ("expectedTenantId" in extra) {
+            return { expectedTenantId: id[extra.expectedTenantId] };
+          }
+
+          if ("proposedAssignmentId" in extra) {
+            return { proposedAssignmentId: id[extra.proposedAssignmentId] };
+          }
+
+          return {};
+        }
+
+        expect(pick(await resolve(sub, roleClass, options()))).toEqual(want);
       }),
     );
   });

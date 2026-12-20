@@ -11,6 +11,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   LOCAL_TARGET_ENV,
@@ -28,12 +29,20 @@ import {
   buildFixtureDetectors,
 } from "../../packages/api/document-cutover-test-fixture";
 
-const guard = vi.hoisted(() => ({
+interface MutationGuard {
+  armed: boolean;
+  calls: string[];
+  clientsCreated: number;
+  pgConnections: number;
+  migrationsVersion: string | null;
+}
+
+const guard = vi.hoisted((): MutationGuard => ({
   armed: false,
-  calls: [] as string[],
+  calls: [],
   clientsCreated: 0,
   pgConnections: 0,
-  migrationsVersion: null as string | null,
+  migrationsVersion: null,
 }));
 
 const FS_WRITE_METHODS = vi.hoisted(() => [
@@ -68,30 +77,49 @@ const FS_WRITE_METHODS = vi.hoisted(() => [
   "createWriteStream",
 ]);
 
-function guardedModule<T extends Record<string, unknown>>(
-  actual: T,
+function guardedModule(
+  actual: typeof import("node:fs") | typeof import("node:fs/promises"),
   label: string,
-): T {
-  const wrapped: Record<string, unknown> = { ...actual };
+) {
+  const wrapped = { ...actual };
+
   for (const name of FS_WRITE_METHODS) {
-    const original = actual[name];
-    if (typeof original !== "function") continue;
-    wrapped[name] = (...args: unknown[]) => {
-      if (guard.armed) {
-        guard.calls.push(`${label}.${name}`);
-        throw new Error(`#2066 DC7 forbidden write: ${label}.${name}`);
-      }
-      return (original as (...a: unknown[]) => unknown)(...args);
-    };
+    const original = z
+      .function({ input: z.array(z.unknown()), output: z.unknown() })
+      .safeParse(Object.getOwnPropertyDescriptor(wrapped, name)?.value);
+
+    if (!original.success) {
+      continue;
+    }
+
+    const invoke = original.data;
+
+    Object.defineProperty(wrapped, name, {
+      value: (...args: unknown[]) => {
+        if (guard.armed) {
+          guard.calls.push(`${label}.${name}`);
+          throw new Error(`#2066 DC7 forbidden write: ${label}.${name}`);
+        }
+
+        return invoke(...args);
+      },
+    });
   }
-  return { ...wrapped, default: wrapped } as unknown as T;
+
+  return { ...wrapped, default: wrapped };
 }
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 must catch synchronous and callback file mutations even when the command catches the error. The injected proof store cannot observe direct node:fs writes.
 vi.mock("node:fs", async (importOriginal) =>
-  guardedModule(await importOriginal<Record<string, unknown>>(), "fs"),
+  guardedModule(await importOriginal<typeof import("node:fs")>(), "fs"),
 );
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 must catch direct promise-based file mutations before they touch disk. Guarding node:fs exports does not intercept imports from node:fs/promises.
 vi.mock("node:fs/promises", async (importOriginal) =>
-  guardedModule(await importOriginal<Record<string, unknown>>(), "fs/promises"),
+  guardedModule(
+    await importOriginal<typeof import("node:fs/promises")>(),
+    "fs/promises",
+  ),
 );
 
 /**
@@ -100,16 +128,21 @@ vi.mock("node:fs/promises", async (importOriginal) =>
  * which reports `guard.migrationsVersion` when a test sets it; every write
  * method (including `rpc`) is a throwing spy recorded in `guard.calls`.
  */
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 must record client creation and reject storage and database writes before transport. A real Supabase client cannot intercept its own mutations.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
   const { readOnlySupabaseClient } = await import("./migrations-read-mock");
+
   return {
     ...actual,
     createClient: (..._args: unknown[]) => {
       guard.clientsCreated += 1;
+
       return readOnlySupabaseClient({
         migrationsVersion: () => guard.migrationsVersion,
-        onWrite: (call) => guard.calls.push(`supabase:${call}`),
+        onWrite: (call) => {
+          guard.calls.push(`supabase:${call}`);
+        },
         writeErrorPrefix: "#2066 DC7 forbidden write",
       });
     },
@@ -124,21 +157,29 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
  * statement (DML, DDL, GRANT, COPY, SET ROLE, nextval, ...) is recorded in
  * `guard.calls` and throws.
  */
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 must observe every attempted SQL write before rejection. A real connection cannot safely exercise the mutation guard.
 vi.mock("pg", async () => {
   const { createFakePgModule, createFakePgState } =
     await import("../issue-2067/fake-postgres");
+
   const state = createFakePgState({
     schemaVersion: () => guard.migrationsVersion,
     userCount: () => 0,
     tableRows: () => [],
     mode: () => "happy",
   });
-  state.onWrite = (sql) => guard.calls.push(`pg:${sql}`);
+
+  state.onWrite = (sql) => {
+    guard.calls.push(`pg:${sql}`);
+  };
+
   const connections = state.connections;
   connections.push = (...items) => {
     guard.pgConnections += items.length;
+
     return Array.prototype.push.apply(connections, items);
   };
+
   return createFakePgModule(state);
 });
 
@@ -157,6 +198,7 @@ afterEach(() => {
 
 async function armed<T>(run: () => Promise<T>): Promise<T> {
   guard.armed = true;
+
   try {
     return await run();
   } finally {

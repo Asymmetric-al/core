@@ -1,26 +1,9 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import type { OrganizationFundSummary } from "@asym/database/types";
-import type { ReactNode } from "react";
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 import {
   OrganizationFundShortcutsView,
   pinnedOrganizationFunds,
@@ -36,7 +19,7 @@ function fund(
     restrictionClass: "unrestricted",
     publicVisibility: "hidden",
     shortcutRank: null,
-    netGivingCents: 12345,
+    netGivingCents: 12_345,
     currencies: ["usd"],
     giftCount: 3,
     donorCount: 2,
@@ -55,6 +38,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
         periodLabel="All time"
       />,
     );
+
     expect(view.container.innerHTML).toBe("");
   });
 
@@ -66,6 +50,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       fund("d", { shortcutRank: 1, name: "General Fund" }),
       fund("e"),
     ];
+
     expect(pinnedOrganizationFunds(funds).map((entry) => entry.id)).toEqual([
       "d",
       "b",
@@ -74,6 +59,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
     const view = render(
       <OrganizationFundShortcutsView funds={funds} periodLabel="All time" />,
     );
+
     const strip = view.getByRole("region", { name: "Organization funds" });
     const cards = strip.querySelectorAll('[data-slot="metric-card"]');
     expect(cards).toHaveLength(2);
@@ -86,12 +72,15 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       fund("a", { shortcutRank: 1, name: "General Fund" }),
       fund("c", { shortcutRank: 3, name: "Mercy Fund" }),
     ];
+
     const view = render(
       <OrganizationFundShortcutsView funds={funds} periodLabel="All time" />,
     );
-    const names = Array.from(
-      view.container.querySelectorAll('[data-slot="metric-card"]'),
-    ).map((card) => card.textContent ?? "");
+
+    const names = [
+      ...view.container.querySelectorAll('[data-slot="metric-card"]'),
+    ].map((card) => card.textContent ?? "");
+
     expect(names).toHaveLength(2);
     expect(names[0]).toContain("General Fund");
     expect(names[1]).toContain("Mercy Fund");
@@ -104,7 +93,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
           fund("general-id", {
             name: "General Fund",
             shortcutRank: 1,
-            netGivingCents: 850000,
+            netGivingCents: 850_000,
             restrictionClass: "purpose_restricted",
             awaitingReview: {
               giftCount: 1,
@@ -116,9 +105,11 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
         periodLabel="Last 30 days"
       />,
     );
-    const card = within(
-      view.container.querySelector('[data-slot="metric-card"]') as HTMLElement,
-    );
+
+    const metric = view.container.querySelector('[data-slot="metric-card"]');
+    assert.instanceOf(metric, HTMLElement);
+    const card = within(metric);
+
     expect(card.getByText("$8,500.00")).toBeTruthy();
     expect(card.getByText(/Purpose-restricted/)).toBeTruthy();
     expect(card.getByText(/Awaiting review: \$7\.00 in 1 gift/)).toBeTruthy();
@@ -142,9 +133,10 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
         periodLabel="All time"
       />,
     );
-    const card = view.container.querySelector(
-      '[data-slot="metric-card"]',
-    ) as HTMLElement;
+
+    const card = view.container.querySelector('[data-slot="metric-card"]');
+    assert.isNotNull(card);
+
     expect(card.getAttribute("data-state")).toBe("unavailable");
     expect(card.textContent).toContain(
       "Gifts in this period are in more than one currency (EUR and USD), so net giving can't be added together.",

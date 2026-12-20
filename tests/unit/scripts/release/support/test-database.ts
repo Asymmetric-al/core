@@ -19,22 +19,28 @@ export { IN_MIGRATE_JOB } from "../../../helpers/migrate-jobs";
 
 export function psql(databaseUrl: string, sql: string) {
   const { connection, env } = psqlConnection(databaseUrl);
-  if (env.PGREQUIREAUTH)
+
+  if (env.PGREQUIREAUTH) {
     requirePsqlHonoursRequireAuth({ env: keptAmbientLibpqEnv(env, []) });
+  }
+
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-    { input: sql, encoding: "utf8", env, shell: false },
+    { input: sql, encoding: "utf-8", env, shell: false },
   );
+
   if (result.status !== 0) {
     throw new Error(`psql failed: ${result.stderr}`);
   }
+
   return result.stdout.trim();
 }
 
 export function databaseUrlFor(name: string) {
   const url = new URL(adminDatabaseUrl);
   url.pathname = `/${name}`;
+
   return url.toString();
 }
 
@@ -45,11 +51,15 @@ export function uniqueName(label: string) {
 export function createDatabase(label: string) {
   const name = uniqueName(label);
   psql(adminDatabaseUrl, `CREATE DATABASE ${name};`);
+
   return { name, url: databaseUrlFor(name) };
 }
 
 export function dropDatabase(name: string) {
-  if (!name.startsWith("wp13r_")) throw new Error("refusing to drop " + name);
+  if (!name.startsWith("wp13r_")) {
+    throw new Error(`refusing to drop ${name}`);
+  }
+
   psql(adminDatabaseUrl, `DROP DATABASE IF EXISTS ${name} WITH (FORCE);`);
 }
 

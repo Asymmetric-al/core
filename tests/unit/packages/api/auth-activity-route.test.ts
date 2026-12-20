@@ -1,14 +1,32 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({ rpc: vi.fn(), bearer: vi.fn() }));
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ rpc: h.rpc }),
-}));
-vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: h.bearer,
-}));
-
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../../../../packages/api/src/auth/activity";
+
+const { context } = vi.hoisted(() => ({
+  context: { request: new Request("https://admin.asymmetric.al/") },
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The activity handler reads cookies and headers through Next.js request storage. Vitest has no active Next.js request for the cookie and bearer cases.
+vi.mock("next/headers", () => ({
+  headers: async () => context.request.headers,
+  cookies: async () => new NextRequest(context.request).cookies,
+}));
+
+type Answer = { data: unknown; error: unknown };
+
+const h = {
+  rpc: vi.fn<(name: string, args: unknown) => Promise<Answer>>(),
+  bearer:
+    vi.fn<(token: string, tenantId: null, touch: false) => Promise<Answer>>(),
+};
+
+const transport = vi.fn<typeof fetch>();
+
+const requestArgs = z.strictObject({
+  p_tenant_id: z.null(),
+  p_touch: z.literal(false),
+});
 
 const idleEndsAt = "2026-12-05T11:00:00+00:00";
 const endsAt = "2026-12-05T20:00:00+00:00";
@@ -16,14 +34,19 @@ const checkedAt = "2026-12-05T10:00:00+00:00";
 
 const SESSION_COOKIE = "__Host-sb-127-auth-token=base64-e30";
 
-function request(
-  method: "GET" | "POST",
-  headers: Record<string, string> = { cookie: SESSION_COOKIE },
-) {
-  return new Request("https://admin.asymmetric.al/api/auth/activity", {
-    method,
-    headers: { host: "admin.asymmetric.al", ...headers },
-  });
+function request(method: "GET" | "POST", headers?: Record<string, string>) {
+  context.request = new Request(
+    "https://admin.asymmetric.al/api/auth/activity",
+    {
+      method,
+      headers: {
+        host: "admin.asymmetric.al",
+        ...(headers ?? { cookie: SESSION_COOKIE }),
+      },
+    },
+  );
+
+  return context.request;
 }
 
 const notExecutable = {
@@ -48,6 +71,28 @@ beforeEach(() => {
     error: null,
   });
   h.bearer.mockReset();
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const auth = call.headers.get("authorization");
+
+    if (
+      call.method !== "POST" ||
+      call.url !== "http://127.0.0.1:54321/rest/v1/rpc/check_staff_session" ||
+      (auth !== "Bearer token" && auth !== "Bearer test-anon-key")
+    ) {
+      throw new Error(`Unexpected activity request ${call.url}`);
+    }
+
+    const args = requestArgs.parse(await call.json());
+
+    const { data, error } =
+      auth === "Bearer token"
+        ? await h.bearer(auth.slice(7), args.p_tenant_id, args.p_touch)
+        : await h.rpc(call.url.split("/").at(-1) ?? "", args);
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  });
+  vi.stubGlobal("fetch", transport);
 });
 
 describe.each([
@@ -128,7 +173,7 @@ describe.each([
     await expect(response.json()).resolves.toEqual({
       code: "SESSION_UNAVAILABLE",
     });
-    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(h.rpc).toHaveBeenCalledOnce();
   });
 
   it("checks the session cookie beside an unrelated authorization scheme", async () => {
@@ -138,6 +183,7 @@ describe.each([
         authorization: "Basic sample",
       }),
     );
+
     expect(response.status).toBe(200);
     expect(h.rpc).toHaveBeenCalledWith("check_staff_session", {
       p_tenant_id: null,
@@ -147,34 +193,45 @@ describe.each([
   });
 
   it("keeps 503 when the provider cannot check a bearer", async () => {
-    h.bearer.mockResolvedValue({ state: "unavailable" });
+    h.bearer.mockResolvedValue({ data: null, error: { message: "down" } });
+
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
+
     expect(response.status).toBe(503);
     expect(h.bearer).toHaveBeenCalledWith("token", null, false);
   });
 
   it("still refuses a bearer the provider rejects, as before", async () => {
-    h.bearer.mockResolvedValue({ state: "expired" });
+    h.bearer.mockResolvedValue({ data: { state: "expired" }, error: null });
+
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
+
     expect(response.status).toBe(401);
     expect(h.bearer).toHaveBeenCalledWith("token", null, false);
   });
 
   it("reads a bearer caller's own session, never renewing it", async () => {
     h.bearer.mockResolvedValue({
-      state: "active",
-      userId: "user",
-      sessionId: "session",
-      proof: null,
-      deadlines: { idleEndsAt, endsAt, checkedAt },
+      data: {
+        state: "active",
+        user_id: "user",
+        session_id: "session",
+        proof: null,
+        idle_ends_at: idleEndsAt,
+        ends_at: endsAt,
+        checked_at: checkedAt,
+      },
+      error: null,
     });
+
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
+
     await expect(response.json()).resolves.toEqual({
       idleEndsAt,
       endsAt,
@@ -183,4 +240,14 @@ describe.each([
     expect(h.bearer).toHaveBeenCalledWith("token", null, false);
     expect(h.rpc).not.toHaveBeenCalled();
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

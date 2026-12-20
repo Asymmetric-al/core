@@ -1,50 +1,89 @@
 import { resolveRenderablePublicCmsImage } from "@asym/lib/cms/public-media";
 
-import type {
-  SerializedPublicHeroBlock,
-  SerializedPublicMediaFeatureBlock,
-} from "@asym/api/cms/public";
+export type PublicCmsLayoutInput =
+  | null
+  | undefined
+  | boolean
+  | number
+  | string
+  | readonly PublicCmsLayoutInput[]
+  | { readonly [key: string]: PublicCmsLayoutInput };
+
+type PublicCmsLayoutRecord = { readonly [key: string]: PublicCmsLayoutInput };
 
 type MediaBearingBlock =
-  | { kind: "hero-image"; key: string; block: SerializedPublicHeroBlock }
+  | {
+      kind: "hero-image";
+      key: string;
+      block: { backgroundImage: PublicCmsLayoutInput };
+    }
   | {
       kind: "media-figure";
       key: string;
-      block: SerializedPublicMediaFeatureBlock;
+      block: { media: PublicCmsLayoutInput; mediaCaption: string | null };
     };
 
+function isLayoutArray(
+  value: PublicCmsLayoutInput,
+): value is readonly PublicCmsLayoutInput[] {
+  return Array.isArray(value);
+}
+
+function isLayoutRecord(
+  value: PublicCmsLayoutInput,
+): value is PublicCmsLayoutRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLayoutString(value: PublicCmsLayoutInput): value is string {
+  return typeof value === "string";
+}
+
 export function readMediaBearingBlocks(
-  layout: unknown,
+  layout: PublicCmsLayoutInput,
   cmsBaseUrl: string | null | undefined,
 ): MediaBearingBlock[] {
-  if (!Array.isArray(layout)) {
+  if (!isLayoutArray(layout)) {
     return [];
   }
 
   const blocks: MediaBearingBlock[] = [];
-  layout.forEach((value, index) => {
-    if (!value || typeof value !== "object") {
-      return;
+
+  for (const [index, value] of layout.entries()) {
+    if (!isLayoutRecord(value)) {
+      continue;
     }
 
-    const block = value as { blockType?: unknown; id?: unknown };
-    const key = typeof block.id === "string" ? block.id : `block-${index}`;
+    const key = isLayoutString(value.id) ? value.id : `block-${index}`;
 
-    if (block.blockType === "hero") {
-      const hero = block as SerializedPublicHeroBlock;
-      if (resolveRenderablePublicCmsImage(hero.backgroundImage, cmsBaseUrl)) {
-        blocks.push({ kind: "hero-image", key, block: hero });
+    if (value.blockType === "hero") {
+      if (resolveRenderablePublicCmsImage(value.backgroundImage, cmsBaseUrl)) {
+        blocks.push({
+          kind: "hero-image",
+          key,
+          block: { backgroundImage: value.backgroundImage },
+        });
       }
-      return;
+
+      continue;
     }
 
-    if (block.blockType === "media-feature") {
-      const feature = block as SerializedPublicMediaFeatureBlock;
-      if (resolveRenderablePublicCmsImage(feature.media, cmsBaseUrl)) {
-        blocks.push({ kind: "media-figure", key, block: feature });
-      }
+    if (
+      value.blockType === "media-feature" &&
+      resolveRenderablePublicCmsImage(value.media, cmsBaseUrl)
+    ) {
+      blocks.push({
+        kind: "media-figure",
+        key,
+        block: {
+          media: value.media,
+          mediaCaption: isLayoutString(value.mediaCaption)
+            ? value.mediaCaption
+            : null,
+        },
+      });
     }
-  });
+  }
 
   return blocks;
 }

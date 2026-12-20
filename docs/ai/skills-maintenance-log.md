@@ -1,6 +1,36 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-05
+Last updated: 2026-12-17
+
+## Ultracite guidance — 2026-12-15
+
+Added a [canonical adapter](skills/ultracite/SKILL.md) for the official skill
+bundled with `ultracite@8.3.2`. The [source record](skills/ultracite/references/upstream.md)
+tracks the reviewed commit, original digests, MIT notice and refresh process.
+Core retains its own commands and hooks. No ecosystem install is needed.
+
+## Design taste frontend M2 safe-autofix refresh — 2026-12-14
+
+Refreshed the three Core-adapted preview scripts in `design-taste-frontend`
+(`scripts/inspect.mjs`, `scripts/scenes.mjs`, and
+`scripts/lib/preview-boundary.mjs`) after the M2 safe-autofix pass updated
+the matching templates under `scripts/refresh-overlays/`. Updated
+`scripts/refresh-overlays/taste-preview-safety.json`, synchronized all
+runtime mirrors via `bun run skills:sync`, and updated the skill's
+`treeHash` and `adaptedFileHashes` in `docs/ai/skill-source-audit.json`.
+Skill counts and runtime behavior are unchanged.
+
+## Design taste frontend M1 spacing refresh — 2026-12-13
+
+Refreshed the three Core-adapted preview scripts in `design-taste-frontend`
+(`scripts/inspect.mjs`, `scripts/scenes.mjs`, and
+`scripts/lib/preview-boundary.mjs`) after the M1 readable-spacing pass added
+blank lines only to the matching templates under
+`scripts/refresh-overlays/` (`taste-inspect.mjs`, `taste-scenes.mjs`, and `taste-preview-boundary.mjs`). Updated
+`scripts/refresh-overlays/taste-preview-safety.json`, synchronized all
+runtime mirrors via `bun run skills:sync`, and updated the skill's
+`treeHash` and `adaptedFileHashes` in `docs/ai/skill-source-audit.json`.
+Skill counts and runtime behavior are unchanged.
 
 ## Behavior oracles router — 2026-12-05
 
@@ -1233,3 +1263,7 @@ A Core-local edit to `nextjs-app-architecture`'s `references/queries-actions.md`
 Anthropic ships `prompt-audit`, `harness-audit`, `cost-optimize`, `latency-optimize`, `build-eval` and `hillclimb` as subcommands of its official `claude-api` skill ([`anthropics/skills`](https://github.com/anthropics/skills) `skills/claude-api/` at `c82f95bc9d46711013adb11f692bcd915f559ce0`), not as standalone skills. Claude Code bundles that skill; Codex, Cursor and T3 Code's other providers do not. Core vendors it canonically with `SKILL.md` unchanged, and adds six explicit-only Core-authored launchers of those names that read the upstream Subcommands row and guide. Four `claude-api` files carry only the secret-scanner comments `skills:sync` adds and an Apache-2.0 modification notice. `single-agent-loop` ([`anthropics/single-agent-loop-kit`](https://github.com/anthropics/single-agent-loop-kit) `skill/` at `c43796287b83bec847db923f07131d1cc8de750d`) and `session-report` ([`anthropics/claude-plugins-official`](https://github.com/anthropics/claude-plugins-official) `plugins/session-report/` at `4e594c24ccc40b701c7e2966896132f353cb8503`) are explicit-only with marked Core overlays. All three are Apache-2.0, have no lock entry, and record per-file upstream hashes in `references/upstream-manifest.json`. `.claude/hillclimb/` is now git-ignored for eval state. Reviewed and not added: OpenAI's `define-goal` (drives Codex's goal tool), `gh-fix-ci`, `gh-address-comments`, `skill-creator` and `security-threat-model` (covered by routed Core skills), and Anthropic's `claude-md-management`, `claude-security`, `feature-dev`, `ralph-loop`, `hookify` and `plugin-dev` plugins (overlapping or Claude Code plugin tooling only). OpenSpec change: `add-anthropic-agent-development-skills`.
 
 PR review of the import found three upstream defects, each reproduced with a fixture before it was fixed. `single-agent-loop`'s `scripts/compare.py` reported a change as holding when the changed run had a timed-out or unscored repetition. Its `scripts/chain_coverage.py` counted a chain as covered when separate repetitions each ran part of it. `session-report`'s upstream instructions pasted the report JSON verbatim inside a `<script>` element. Core's copies fix both scripts (upstream hashes kept under `patchedFiles`) and add an escaping step to the session-report overlay. `analyze-sessions.mjs` also loses upstream's blanket `/* eslint-disable */`, which `bun run verify:eslint` rejects.
+
+## 2026-12-17 — UI workspace lint in `moai-library-shadcn` (AL-2728)
+
+A Core-local edit to `moai-library-shadcn`'s `references/design-system-lint.md` states what a UI workspace's `lint` script now runs: typed Oxlint over that workspace, then the UI bridge on it, in each of the six workspaces `tooling/eslint-config/ui-workspaces.mjs` names; root `lint` runs the bridge once through `lint:ui` and calls no workspace `lint`. A second edit the same day corrects the wrapper paragraph: the wrapper selects the root or workspace targets and always uses `tooling/quality/eslint-ui.config.mjs`, not a per-workspace config. For that record in [skill-source-audit.json](skill-source-audit.json), only the installed payload `treeHash` was recomputed with `scripts/update-skill-audit-hashes.mjs`; the record has no `adaptedFileHashes`, and the entrypoint and source hashes, statuses and review dates are unchanged.

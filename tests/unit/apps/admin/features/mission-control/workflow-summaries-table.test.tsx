@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   cleanup,
   fireEvent,
@@ -7,14 +8,15 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const { toastMock } = vi.hoisted(() => ({
-  toastMock: { success: vi.fn(), error: vi.fn() },
-}));
-
-vi.mock("sonner", () => ({ toast: toastMock }));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   parseWorkflowStatusFilter,
   shortWorkflowRecordId,
@@ -22,8 +24,8 @@ import {
   workflowStateRank,
   workflowRecordHref,
   WorkflowSummariesTable,
-  type WorkflowSummaryRow,
 } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
+import type { WorkflowSummaryRow } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -78,12 +80,14 @@ describe("workflow identifier labels", () => {
     expect(view.getByText("workflow_dispatch_failed")).toBeTruthy();
     expect(view.getByTitle("donations/saga.recovery.requested")).toBeTruthy();
   });
+
   it("retains unknown workflow identifiers", () => {
     const view = render(
       <WorkflowSummariesTable
         summaries={[summary({ workflowName: "new/unknown.workflow" })]}
       />,
     );
+
     expect(view.getByText("new/unknown.workflow")).toBeTruthy();
   });
 });
@@ -96,10 +100,13 @@ describe("WorkflowSummariesTable (#298)", () => {
         subjectId: `outbox-${index + 1}`,
       }),
     );
+
     render(<WorkflowSummariesTable summaries={runs} />);
+
     const table = within(
       screen.getByRole("region", { name: "Workflow runs" }),
     ).getByRole("table");
+
     expect(table.querySelectorAll("tbody tr")).toHaveLength(15);
   });
 
@@ -108,6 +115,7 @@ describe("WorkflowSummariesTable (#298)", () => {
 
     expect(screen.getByRole("region", { name: "Workflow runs" })).toBeTruthy();
     expect(screen.getByRole("table")).toBeTruthy();
+
     for (const header of [
       "Workflow",
       "Record",
@@ -127,7 +135,7 @@ describe("WorkflowSummariesTable (#298)", () => {
       <WorkflowSummariesTable
         summaries={[
           summary({
-            state: "paused_for_review" as WorkflowSummaryRow["state"],
+            state: "paused_for_review",
           }),
         ]}
       />,
@@ -206,14 +214,17 @@ describe("WorkflowSummariesTable (#298)", () => {
         notification: { level: "urgent", reason: "Needs staff review." },
       }),
     ];
+
     const { rerender } = render(
       <WorkflowSummariesTable summaries={runs} status="urgent" />,
     );
+
     const rowNames = () =>
       Array.from(
         screen.getByRole("table").querySelectorAll("tbody tr"),
         (row) => row.textContent ?? "",
       );
+
     expect(rowNames()).toHaveLength(1);
     expect(rowNames()[0]).toContain("donations/saga.recovery.requested");
 
@@ -242,7 +253,7 @@ describe("WorkflowSummariesTable (#298)", () => {
   });
 
   it("takes its status filter from the page, so a link or callout can set it", () => {
-    const onStatusChange = vi.fn();
+    const onStatusChange = vi.fn<() => void>();
     render(
       <WorkflowSummariesTable
         status="failedOrStopped"
@@ -373,9 +384,11 @@ describe("WorkflowSummariesTable on phones", () => {
   });
 
   it("lets touch users copy a shortened record ID in full", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     vi.stubGlobal("innerWidth", 390);
     const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
     const longId = "8f14e45f-ceea-467a-9575-1e2b3c4d5e6f";
     render(
       <WorkflowSummariesTable summaries={[summary({ subjectId: longId })]} />,
@@ -383,15 +396,53 @@ describe("WorkflowSummariesTable on phones", () => {
     const card = screen.getByRole("list", { name: "Workflow runs" });
     const id = within(card).getByText("8f14e45f…5e6f");
     expect(id.className).not.toContain("break-all");
+
     // A button touch can reach carries the full value, not only a title.
     const copy = within(card).getByRole("button", {
       name: `Copy record ID ${longId}`,
     });
+
     fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith(longId);
     await vi.waitFor(() =>
-      expect(toastMock.success).toHaveBeenCalledWith("Record ID copied"),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Record ID copied",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
+  });
+
+  it("says the copy failed when the clipboard refuses the record ID", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
+    vi.stubGlobal("innerWidth", 390);
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const longId = "8f14e45f-ceea-467a-9575-1e2b3c4d5e6f";
+    render(
+      <WorkflowSummariesTable summaries={[summary({ subjectId: longId })]} />,
+    );
+    const card = screen.getByRole("list", { name: "Workflow runs" });
+
+    fireEvent.click(
+      within(card).getByRole("button", { name: `Copy record ID ${longId}` }),
+    );
+    await vi.waitFor(() =>
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Couldn't copy to the clipboard.",
+        dismissible: true,
+        id: notificationId,
+      }),
+    );
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual({
+      type: "success",
+      title: "Record ID copied",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("does not offer to copy a record ID shown in full", () => {
@@ -408,7 +459,8 @@ describe("WorkflowSummariesTable on phones", () => {
     vi.stubGlobal("innerWidth", 390);
     render(<WorkflowSummariesTable summaries={[summary()]} />);
     const card = screen.getByRole("list", { name: "Workflow runs" });
-    const row = within(card).getByText("Retrying").parentElement!;
+    const row = within(card).getByText("Retrying").parentElement;
+    assert.isNotNull(row);
     expect(row.className).not.toContain("flex-wrap");
   });
 
@@ -422,15 +474,20 @@ describe("WorkflowSummariesTable on phones", () => {
 
   it("gives the desktop search room for its whole placeholder", () => {
     render(<WorkflowSummariesTable summaries={[summary()]} />);
+
     const search = screen.getByRole("searchbox", {
       name: "Search workflow runs",
     });
+
     expect(search.getAttribute("placeholder")).toBe(
       "Search by workflow or record…",
     );
     // The shared default (sm:w-64) cut the placeholder off at desktop
     // widths; the wrapper is the search's outermost element.
-    const wrapper = search.closest("[data-slot=input-group]")!.parentElement!;
+    const group = search.closest("[data-slot=input-group]");
+    assert.isNotNull(group);
+    const wrapper = group.parentElement;
+    assert.isNotNull(wrapper);
     expect(wrapper.className).toContain("sm:w-80");
     expect(wrapper.className).not.toContain("sm:w-64");
   });
@@ -454,6 +511,7 @@ describe("workflowStateRank", () => {
       "dead_letter",
       "failed",
     ];
+
     expect(
       [...states].sort((a, b) => workflowStateRank(a) - workflowStateRank(b)),
     ).toEqual([
@@ -483,6 +541,7 @@ describe("summarizeWorkflowRuns", () => {
       summary({ state: "failed" }),
       summary({ state: "dead_letter" }),
     ]);
+
     expect(counts).toEqual({
       inProgress: 3,
       waitingOnStaff: 1,
@@ -515,6 +574,7 @@ describe("parseWorkflowStatusFilter", () => {
       "failedOrStopped",
     );
     expect(parseWorkflowStatusFilter("urgent")).toBe("urgent");
+
     for (const value of [
       null,
       undefined,

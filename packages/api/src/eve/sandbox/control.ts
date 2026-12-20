@@ -40,6 +40,7 @@ export async function resolveEveSandboxNetworkDecision(
       supabaseAdmin: client.supabaseAdmin,
       workerMode: client.workerMode,
     });
+
     return evaluateEveSandboxNetwork(snapshot);
   } catch {
     return evaluateEveSandboxNetwork(null);
@@ -60,10 +61,23 @@ export async function resolveEveSandboxWriteDecision(
       supabaseAdmin: client.supabaseAdmin,
       workerMode: client.workerMode,
     });
+
     return evaluateEveSandboxWrite(snapshot);
   } catch {
     return evaluateEveSandboxWrite(null);
   }
+}
+
+function resolveAuditStore(input: EveSandboxClientContext) {
+  if (input.sessionClient && input.tenantId) {
+    return createSessionEveAuditStore(input.sessionClient, input.tenantId);
+  }
+
+  if (input.supabaseAdmin) {
+    return createEveAuditStore(input.supabaseAdmin);
+  }
+
+  return null;
 }
 
 export async function recordEveSandboxAction(
@@ -84,18 +98,15 @@ export async function recordEveSandboxAction(
     target?: string;
   },
 ): Promise<boolean> {
-  const store =
-    input.sessionClient && input.tenantId
-      ? createSessionEveAuditStore(input.sessionClient, input.tenantId)
-      : input.supabaseAdmin
-        ? createEveAuditStore(input.supabaseAdmin)
-        : null;
+  const store = resolveAuditStore(input);
+
   if (!store) {
     return false;
   }
 
   const decision =
     input.decision ?? (await resolveEveSandboxNetworkDecision(input));
+
   const commandFingerprint = input.command
     ? fingerprintEveSandboxCommand(input.command)
     : undefined;
@@ -136,6 +147,7 @@ export async function recordEveSandboxAction(
         toolName: input.action === "write_file" ? "write_file" : "bash",
       },
     });
+
     return true;
   } catch {
     return false;

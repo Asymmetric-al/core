@@ -31,7 +31,9 @@ import { runCommand } from "./lib/process.mjs";
 const { loadEnvConfig } = nextEnv;
 
 process.env.NODE_ENV ||= "development";
+
 process.env.PAYLOAD_DISABLE_SCHEMA_PUSH ||= "1";
+
 loadEnvConfig(repoRoot);
 
 const checks = [];
@@ -49,15 +51,18 @@ function fail(name, detail) {
 function assertCheck(name, condition, detail, fix) {
   if (condition) {
     pass(name, detail);
+
     return true;
   }
 
   fail(name, `${detail}${fix ? `\n  Fix: ${fix}` : ""}`);
+
   return false;
 }
 
 async function verifyHttpIfServerRunning(seed) {
   const baseUrl = process.env.CMS_BASE_URL || LOCAL_ADMIN_URL;
+
   const endpoints = [
     `/api/cms/public/pages/${LOCAL_SEED_SLUGS.homePage}`,
     "/api/cms/public/navigation",
@@ -67,12 +72,15 @@ async function verifyHttpIfServerRunning(seed) {
   ];
 
   let serverReachable = false;
+
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2_000);
+    const timeout = setTimeout(() => controller.abort(), 2000);
+
     const response = await fetch(`${baseUrl}/api/health`, {
       signal: controller.signal,
     });
+
     clearTimeout(timeout);
     serverReachable = response.ok || response.status < 500;
   } catch {
@@ -90,6 +98,7 @@ async function verifyHttpIfServerRunning(seed) {
         `[skip] http public endpoints: admin server is not running at ${baseUrl}\n`,
       );
     }
+
     return;
   }
 
@@ -99,6 +108,7 @@ async function verifyHttpIfServerRunning(seed) {
         "x-forwarded-host": "localhost:3000",
       },
     });
+
     assertCheck(
       `http ${endpoint} returns 404`,
       response.status === 404,
@@ -112,6 +122,7 @@ async function verifyHttpIfServerRunning(seed) {
       "x-forwarded-host": "localhost:3000",
     },
   });
+
   assertCheck(
     "http missing page returns 404",
     missing.status === 404,
@@ -122,10 +133,12 @@ async function verifyHttpIfServerRunning(seed) {
 async function verifyLocalSupabaseDemoPasswordAuth() {
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL || LOCAL_SUPABASE_URL;
+
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!anonKey) {
     fail("demo password auth", "NEXT_PUBLIC_SUPABASE_ANON_KEY is missing");
+
     return;
   }
 
@@ -160,6 +173,7 @@ async function verifyPayloadSeed() {
   const requireFromAdmin = createRequire(
     path.join(adminAppDir, "package.json"),
   );
+
   const [{ getPayload }, { default: config }, { serviceFind }] =
     await Promise.all([
       import(requireFromAdmin.resolve("payload")),
@@ -175,10 +189,12 @@ async function verifyPayloadSeed() {
         FROM public.sites
        WHERE tenant_id = '${DEMO_PUBLIC_TENANT_ID}'::uuid;
     `);
+
     const presentations = await serviceFind(payload, {
       collection: "site-presentations",
       where: { tenant: { equals: DEMO_PUBLIC_TENANT_ID } },
     });
+
     const presented = new Set(presentations.map((doc) => String(doc.id)));
     assertCheck(
       "cms site presentation seeds",
@@ -203,6 +219,7 @@ async function verifyPayloadSeed() {
           and: [{ tenant: { equals: DEMO_PUBLIC_TENANT_ID } }, where],
         },
       });
+
       assertCheck(`cms seed ${collection}`, docs.length > 0, "row exists");
     }
   } finally {
@@ -280,6 +297,7 @@ async function main() {
       'fund', (SELECT row_to_json(fund) FROM fund)
     )::text;
   `);
+
   assertCheck(
     "public seed tenant",
     seed?.tenant?.slug === DEMO_PUBLIC_TENANT_SLUG,
@@ -317,6 +335,7 @@ async function main() {
       )
     )::text;
   `);
+
   assertCheck("cms schema exists", schema?.cmsSchema === true, "schema cms");
   assertCheck(
     "cms tables exist",
@@ -338,8 +357,10 @@ async function main() {
     adminImportMapPath,
     "Run `bun run cms:importmap`.",
   );
+
   if (fs.existsSync(adminImportMapPath)) {
-    const importMap = fs.readFileSync(adminImportMapPath, "utf8");
+    const importMap = fs.readFileSync(adminImportMapPath, "utf-8");
+
     for (const expected of [
       "PagesNativeListView",
       "NavigationNativeListView",
@@ -356,16 +377,17 @@ async function main() {
   await verifyHttpIfServerRunning(seed);
 
   const failed = checks.filter((check) => !check.ok);
+
   if (failed.length > 0) {
     process.exit(1);
   }
 }
 
-main()
-  .then(() => {
-    process.exit(0);
-  })
-  .catch((error) => {
-    console.error(`error: ${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  });
+try {
+  await main();
+} catch (error) {
+  console.error(`error: ${error instanceof Error ? error.message : error}`);
+  process.exit(1);
+}
+
+process.exit(0);

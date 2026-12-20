@@ -1,19 +1,89 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Database } from "@asym/database/types";
+import { isText } from "../../../packages/auth/guards";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import { POST } from "../../../packages/api/src/auth/sign-in";
+import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+type RpcName = "reserve_sign_in_attempt" | "settle_sign_in_attempt";
+
+type RpcCall = {
+  [Name in RpcName]: [Name, Database["public"]["Functions"][Name]["Args"]];
+}[RpcName];
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  writes: [] as Array<{ name: string; value: string }>,
-  take: vi.fn(),
+  writes: [] as { name: string; value: string }[],
+  take: vi.fn<
+    typeof import("../../../packages/api/src/identity/sign-in-limits").takeSignInAttempt
+  >(),
   settle: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://sign-in-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits-key");
+});
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Sign-in attempts must reserve and settle a database window independently of the public client's offline password exchange.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (
+      url: string,
+      key: string,
+      options: Parameters<typeof sdk.createClient<Database>>[2],
+    ) => {
+      if (key !== "fixture-limits-key") {
+        return sdk.createClient<Database>(url, key, options);
+      }
+
+      return {
+        rpc: async (...[name, args]: RpcCall) => {
+          switch (name) {
+            case "reserve_sign_in_attempt": {
+              const reservation = await fixture.take({
+                account: args.p_account,
+                address: args.p_address,
+              });
+
+              return { data: reservation?.window ?? null, error: null };
+            }
+
+            case "settle_sign_in_attempt": {
+              await fixture.settle(
+                {
+                  account: args.p_account,
+                  address: args.p_address,
+                  window: args.p_window,
+                },
+                args.p_outcome,
+              );
+
+              return { data: null, error: null };
+            }
+
+            default: {
+              throw new Error(name);
+            }
+          }
+        },
+      };
+    },
+  };
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The sign-in handler writes through Next's request cookie API. The test needs those writes to compare successful and refused attempts.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -26,23 +96,9 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../packages/api/src/identity/sign-in-limits",
-  async (importActual) => {
-    const actual = await importActual<Record<string, unknown>>();
-    return {
-      ...actual,
-      takeSignInAttempt: fixture.take,
-      settleSignInAttempt: fixture.settle,
-    };
-  },
-);
-
-import { POST } from "../../../packages/api/src/auth/sign-in";
-import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity/sign-in-limits";
-
 const RIGHT = "right sign-in phrase";
 const WRONG = "wrong sign-in phrase";
+
 const USER = {
   id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",
   aud: "authenticated",
@@ -52,19 +108,25 @@ const USER = {
   user_metadata: {},
   created_at: "2026-11-01T00:00:00Z",
 };
+
 const PROVIDER_TEXT = /invalid login credentials|email not confirmed/i;
 
 function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
-    if (options.down) throw new TypeError("fetch failed");
+
+    if (options.down) {
+      throw new TypeError("fetch failed");
+    }
+
     if (url.includes("/auth/v1/token?grant_type=password")) {
-      const body = JSON.parse(String(init?.body)) as {
-        email: string;
-        password: string;
-      };
+      const body = z
+        .object({ email: z.string(), password: z.string() })
+        .parse(JSON.parse(z.string().parse(init?.body)));
+
       const email = body.email.toLowerCase();
-      if (email === "unconfirmed@example.test")
+
+      if (email === "unconfirmed@example.test") {
         return Response.json(
           {
             code: 400,
@@ -73,7 +135,9 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
           },
           { status: 400 },
         );
-      if (email === USER.email && body.password === RIGHT)
+      }
+
+      if (email === USER.email && body.password === RIGHT) {
         return Response.json({
           access_token: "fixture-access-token",
           token_type: "bearer",
@@ -82,6 +146,8 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
           refresh_token: "fixture-refresh-token",
           user: USER,
         });
+      }
+
       return Response.json(
         {
           code: 400,
@@ -91,19 +157,20 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
         { status: 400 },
       );
     }
+
     throw new Error(`Unexpected request from Core's sign-in: ${url}`);
   });
 }
 
-function signIn(
-  body: unknown,
-  headers: Record<string, string> = { "x-forwarded-for": "198.51.100.7" },
-) {
+function signIn(body: unknown, headers?: Record<string, string>) {
   return POST(
     new Request("http://localhost:3000/api/auth/sign-in", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      headers: {
+        "content-type": "application/json",
+        ...(headers ?? { "x-forwarded-for": "198.51.100.7" }),
+      },
+      body: isText(body) ? body : JSON.stringify(body),
     }),
   );
 }
@@ -122,19 +189,32 @@ let provider: ReturnType<typeof fakeInstalledPasswordGrant>;
 const logged: unknown[][] = [];
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://sign-in-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.writes.length = 0;
   fixture.take
     .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
+    .mockImplementation(
+      async (
+        key: import("../../../packages/api/src/identity/sign-in-limits").SignInLimitKey,
+      ) => ({ ...key, window: WINDOW }),
+    );
   fixture.settle.mockReset().mockResolvedValue(undefined);
   provider = fakeInstalledPasswordGrant();
   vi.stubGlobal("fetch", provider);
   logged.length = 0;
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(args);
     });
+  }
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -147,13 +227,17 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     const unknown = await answer(
       await signIn({ email: "nobody@example.test", password: WRONG }),
     );
+
     const wrong = await answer(
       await signIn({ email: USER.email, password: WRONG }),
     );
+
     const unconfirmed = await answer(
       await signIn({ email: "unconfirmed@example.test", password: RIGHT }),
     );
+
     fixture.take.mockResolvedValueOnce(null);
+
     const limited = await answer(
       await signIn({ email: USER.email, password: RIGHT }),
     );
@@ -245,6 +329,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       address: "198.51.100.7",
       window: "2026-11-28T12:00:00+00:00",
     };
+
     fixture.take.mockResolvedValueOnce(reservation);
     await signIn({ email: USER.email, password: RIGHT });
     expect(fixture.settle).toHaveBeenLastCalledWith(reservation, "accepted");
@@ -280,8 +365,9 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
         { email: USER.email, password: RIGHT },
         { "x-forwarded-for": forwarded },
       );
+
       expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         code: "SIGN_IN_UNAVAILABLE",
       });
       expect(fixture.take).not.toHaveBeenCalled();
@@ -334,16 +420,20 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     const unknown = await answer(
       await signIn({ email: "nobody@example.test", password: WRONG }),
     );
+
     fixture.take.mockClear();
     provider.mockClear();
+
     for (const email of [
       "KNOWN@EXAMPLE.TEST".replace("K", "\u0130"),
       `${"\u0130".repeat(300)}@example.test`,
-    ])
-      expect(
-        await answer(await signIn({ email, password: RIGHT })),
+    ]) {
+      await expect(
+        answer(await signIn({ email, password: RIGHT })),
         email,
-      ).toEqual(unknown);
+      ).resolves.toEqual(unknown);
+    }
+
     expect(fixture.take).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
   });
@@ -353,6 +443,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       email: `${"a".repeat(320)}@example.test`,
       password: RIGHT,
     });
+
     expect(response.status).toBe(400);
     expect(fixture.take).not.toHaveBeenCalled();
   });
@@ -390,12 +481,15 @@ describe("the provider sign-in call carries the visitor address (N4 2a, invarian
         "grant_type=password",
       ),
     );
-    expect(call).toBeDefined();
-    return new Headers(call![1]?.headers);
+
+    assert.isDefined(call);
+
+    return new Headers(call[1]?.headers);
   };
 
   it("forwards the visitor address with the secret key when the key is set", async () => {
     vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+
     try {
       const response = await signIn({ email: USER.email, password: RIGHT });
       expect(response.status).toBe(200);

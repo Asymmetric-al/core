@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { expect, it, vi } from "vitest";
+import { assert, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import {
   discoverSuites,
@@ -14,13 +15,18 @@ import { suiteEnvironment } from "../../fixtures/local-stack-suite-environment.m
 import { SETUP_READY } from "../helpers/local-supabase-steps";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
-it("runs the discovered suites in one blocking step on the fingerprinted stack", () => {
-  const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
+test("runs the discovered suites in one blocking step on the fingerprinted stack", () => {
+  const localJob = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
     "local-supabase"
-  ]!.steps!;
+  ];
+
+  assert.isDefined(localJob);
+  const steps = localJob.steps ?? [];
+
   const index = steps.findIndex(
     (s) => s.run === "node scripts/github/run-local-stack-suites.mjs",
   );
+
   expect(index).toBeGreaterThan(
     steps.findIndex(
       (s) => s.name === "The replay fingerprints exactly as the stack does",
@@ -41,6 +47,7 @@ const stack = {
   E2E_AUTH_MAIL_URL: "MAILPIT_URL",
   E2E_AUTH_MAIL_DB_URL: "DB_URL",
 };
+
 const expected = {
   missionary: {
     MISSIONARY_IT_SUPABASE_URL: "API_URL",
@@ -132,14 +139,17 @@ const expected = {
     N4_SIGN_IN_IT_SERVICE_KEY: "SERVICE_ROLE_KEY",
   },
 };
-it.each(Object.entries(expected))(
+
+test.each(Object.entries(expected))(
   "%s supplies exactly the legacy fixture inputs",
   (profile, env) => {
     expect(suiteEnvironment(profile, stack)).toEqual(env);
   },
 );
-it("discovers a new file by its suffix and fails if its fixture is unknown", () => {
+
+test("discovers a new file by its suffix and fails if its fixture is unknown", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-plan-"));
+
   try {
     const folder = path.join(root, "issue-new");
     mkdirSync(folder);
@@ -163,9 +173,13 @@ it("discovers a new file by its suffix and fails if its fixture is unknown", () 
   }
 });
 
-it("runs each discovered suite once and continues past a failed child with a failing result", () => {
-  const suites = discoverSuites();
+test("runs each discovered suite once and continues past a failed child with a failing result", () => {
+  const suites = new Map<string, string>(
+    z.array(z.tuple([z.string(), z.string()])).parse([...discoverSuites()]),
+  );
+
   const seen: string[] = [];
+
   const result = runSuites(
     suites,
     (
@@ -180,12 +194,16 @@ it("runs each discovered suite once and continues past a failed child with a fai
         "--vitest-batch",
       ]);
       const files = args.slice(4);
-      const profile = suites.get(files[0]!);
+      const firstFile = files[0];
+      assert.isDefined(firstFile);
+      const profile = suites.get(firstFile);
+      assert.isDefined(profile);
       expect(options.env.ASYM_LOCAL_STACK_SUITE_PROFILE).toBe(profile);
       expect(options.timeout).toBe(
         ["operator", "signIn"].includes(profile) ? 600_000 : undefined,
       );
       seen.push(...files);
+
       return {
         status: seen.length === files.length ? 1 : 0,
         output: [
@@ -197,11 +215,12 @@ it("runs each discovered suite once and continues past a failed child with a fai
       };
     },
   );
+
   expect(result).toBe(1);
   expect(seen.sort()).toEqual([...suites.keys()].sort());
 });
 
-it.each([
+test.each([
   { secondFilePasses: true, expectedStatus: 0 },
   { secondFilePasses: false, expectedStatus: 1 },
 ])(
@@ -210,18 +229,22 @@ it.each([
     const first = "first.localstack.test.ts";
     const second = "second.localstack.test.ts";
     const later = "later.postgrest.acceptance.test.ts";
+
     const suites = new Map([
       [first, "signIn"],
       [second, "signIn"],
       [later, "identity"],
     ]);
+
     const calls: string[][] = [];
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const status = runSuites(suites, (_exe: string, args: string[]) => {
         const files = args.filter((arg) => suites.has(arg));
         calls.push(files);
         const passing = files.filter((f) => f !== second || secondFilePasses);
+
         return {
           status: 0,
           output: [
@@ -232,21 +255,22 @@ it.each([
           ],
         };
       });
+
       expect(calls).toEqual([[first, second], [later]]);
       expect(status).toBe(expectedStatus);
-      if (secondFilePasses) expect(error).not.toHaveBeenCalled();
-      else
-        expect(error).toHaveBeenCalledWith(
-          `No passing cases reported for ${second}`,
-        );
+
+      expect(error.mock.calls).toEqual(
+        secondFilePasses ? [] : [[`No passing cases reported for ${second}`]],
+      );
     } finally {
       error.mockRestore();
     }
   },
 );
 
-it("reports passing files from Vitest and preserves the child failure status", () => {
+test("reports passing files from Vitest and preserves the child failure status", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-batch-"));
+
   try {
     writeFileSync(
       path.join(root, "vitest.config.mjs"),
@@ -268,16 +292,20 @@ it("reports passing files from Vitest and preserves the child failure status", (
       'it("passes", () => {}); it("fails", () => { throw Error("fixture failure"); });',
     );
     const runner = path.resolve("scripts/github/run-local-stack-suites.mjs");
+
     const batch = (...files: string[]) =>
       spawnSync(process.execPath, [runner, "--vitest-batch", ...files], {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe", "pipe"],
         env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "" },
       });
+
     const clean = batch(first, second);
     expect(clean.status, clean.stderr).toBe(0);
-    expect(clean.output[3]!.split("\0").sort()).toEqual([first, second].sort());
+    expect(z.string().parse(clean.output[3]).split("\0").sort()).toEqual(
+      [first, second].sort(),
+    );
     writeFileSync(
       second,
       'describe.skip("unconfigured", () => { it("skips", () => {}); });',
@@ -293,8 +321,9 @@ it("reports passing files from Vitest and preserves the child failure status", (
   }
 }, 60_000);
 
-it("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
+test("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-loader-"));
+
   try {
     mkdirSync(path.join(root, "scripts"));
     writeFileSync(
@@ -302,15 +331,18 @@ it("loads only the selected fixture’s values in the Vitest child and rejects a
       `if (!process.argv.includes("--workdir") || process.argv.at(-1) !== process.env.AUTH_MAIL_SUPABASE_WORKDIR) process.exit(2);
        process.stdout.write(process.env.FIXTURE_STATUS);`,
     );
+
     const loader = pathToFileURL(
       path.resolve("tests/fixtures/load-local-stack-suite.mjs"),
     ).href;
+
     const probe =
       "if (process.env.FIELD_POLICY_IT_ANON_KEY !== 'fixture-anon' || process.env.APP_HEALTH_IT_ANON_KEY !== 'fixture-anon' || process.env.CRM_READ_IT_AUDIT_KEY) process.exit(3)";
+
     const check = (api: string) =>
       spawnSync(process.execPath, ["--import", loader, "--eval", probe], {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           AUTH_MAIL_SUPABASE_WORKDIR: path.join(root, "selected-stack"),
           ASYM_LOCAL_STACK_SUITE_PROFILE: "field",
@@ -323,6 +355,7 @@ it("loads only the selected fixture’s values in the Vitest child and rejects a
           ].join("\n"),
         },
       });
+
     expect(check("http://127.0.0.1:54321").status).toBe(0);
     const refused = check("https://example.invalid");
     expect(refused.status).toBe(1);

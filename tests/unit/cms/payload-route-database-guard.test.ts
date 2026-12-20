@@ -11,34 +11,49 @@
  * A connection that reaches the listener means Payload tried to use the
  * refused configuration.
  */
+import { isString } from "../../../apps/admin/lib/value-guards";
 import net from "node:net";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@payload-config", () => import("../../../apps/admin/payload.config"));
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 type Listener = { port: number; connections: () => number; close: () => void };
 
 async function listen(): Promise<Listener> {
   let connections = 0;
   const sockets = new Set<net.Socket>();
+
   const server = net.createServer((socket) => {
     connections += 1;
     sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
+    socket.on("close", () => {
+      sockets.delete(socket);
+    });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  const address = server.address();
+
+  assert.isNotNull(address);
+  assert(!isString(address));
+
   return {
-    port: (server.address() as net.AddressInfo).port,
+    port: address.port,
     connections: () => connections,
     close: () => {
-      for (const socket of sockets) socket.destroy();
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+
       server.close();
     },
   };
 }
 
 let listener: Listener | undefined;
+
 afterEach(() => {
   listener?.close();
   listener = undefined;
@@ -54,14 +69,25 @@ async function loadRoutes(env: Record<string, string>) {
   vi.stubEnv("PAYLOAD_MIGRATION_DATABASE_URI", undefined);
   vi.stubEnv("PAYLOAD_SECRET", "route-guard-test-secret");
   vi.stubEnv("VERCEL_ENV", "production");
-  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+
+  for (const [key, value] of Object.entries(env)) {
+    vi.stubEnv(key, value);
+  }
+
   const rest =
     await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
-  return { rest };
-}
 
-const local = (user: string) =>
-  `postgresql://${user}:route-guard-password@127.0.0.1:${listener!.port}/postgres`;
+  assert.isFunction(rest.GET);
+
+  const route: {
+    GET: (
+      request: Request,
+      context: { params: Promise<{ slug: string[] }> },
+    ) => Promise<Response>;
+  } = rest;
+
+  return { rest: route };
+}
 
 describe("Payload's REST route refuses a database configuration a protected deployment must not use after WP6 part 2a retires GraphQL", () => {
   it.each<[string, (url: (user: string) => string) => Record<string, string>]>([
@@ -83,15 +109,22 @@ describe("Payload's REST route refuses a database configuration a protected depl
     "refuses %s without connecting",
     async (_name, env) => {
       listener = await listen();
+      const { port } = listener;
+
+      const local = (user: string) =>
+        `postgresql://${user}:route-guard-password@127.0.0.1:${port}/postgres`;
+
       const { rest } = await loadRoutes(env(local));
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      const response = await rest.GET(
+      const response: unknown = await rest.GET(
         new Request("http://admin.test/web-studio/api/pages?limit=1"),
         { params: Promise.resolve({ slug: ["pages"] }) },
       );
+
+      assert.instanceOf(response, Response);
       expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         message: "There was an error initializing Payload",
       });
 

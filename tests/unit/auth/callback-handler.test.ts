@@ -1,21 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/callback";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  writes: [] as Array<{
+  writes: [] as {
     name: string;
     value: string;
     options?: { maxAge?: number };
-  }>,
+  }[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://callback-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback's real code exchange needs a writable request cookie store to distinguish issued session cookies from rejected exchanges.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -27,8 +23,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/callback";
 
 const USER = {
   id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",
@@ -50,6 +44,7 @@ function fakeAuthFetch(
 ) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
+
     if (url.includes("/auth/v1/token")) {
       return Response.json(
         options.rejectExchange
@@ -64,7 +59,11 @@ function fakeAuthFetch(
         { status: options.rejectExchange ? 400 : 200 },
       );
     }
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
+
     if (url.includes("/rest/v1/rpc/current_user_assignments")) {
       return Response.json(
         (options.classes ?? ["donor"]).map((role, index) => ({
@@ -78,23 +77,35 @@ function fakeAuthFetch(
         })),
       );
     }
-    if (url.includes("/rest/v1/account_links?"))
+
+    if (url.includes("/rest/v1/account_links?")) {
       return Response.json([
         { party_id: "00000000-0000-4000-8000-000000000101" },
       ]);
-    if (url.includes("/rest/v1/donors?"))
+    }
+
+    if (url.includes("/rest/v1/donors?")) {
       return Response.json([{ id: "00000000-0000-4000-8000-000000000102" }]);
+    }
+
     throw new Error(`Unexpected fake auth request: ${url}`);
   });
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://callback-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.writes.length = 0;
   fixture.cookies.set(
     "sb-callback-fixture-auth-token-code-verifier",
     JSON.stringify("fixture-code-verifier"),
   );
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -112,19 +123,21 @@ describe("Supabase auth callback redirects", () => {
     expect(response.status).toBe(307);
     // Relative, so the browser stays on the host it used (see below).
     expect(response.headers.get("location")).toBe("/donor-dashboard");
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-callback-fixture-auth-token",
-        value: expect.stringContaining("base64-"),
-      }),
-    );
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-callback-fixture-auth-token-code-verifier",
-        value: "",
-        options: expect.objectContaining({ maxAge: 0 }),
-      }),
-    );
+    expect(
+      fixture.writes.some(
+        ({ name, value }) =>
+          name === "sb-callback-fixture-auth-token" &&
+          value.includes("base64-"),
+      ),
+    ).toBe(true);
+    expect(
+      fixture.writes.some(
+        ({ name, value, options }) =>
+          name === "sb-callback-fixture-auth-token-code-verifier" &&
+          value === "" &&
+          options?.maxAge === 0,
+      ),
+    ).toBe(true);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("expires")).toBe("0");
     expect(response.headers.get("pragma")).toBe("no-cache");
@@ -154,6 +167,7 @@ describe("Supabase auth callback redirects", () => {
 
   it("lands on the app's own class when the person holds it, else the first by precedence (AL-2675)", async () => {
     vi.stubGlobal("fetch", fakeAuthFetch({ classes: ["staff", "donor"] }));
+
     const own = await GET(
       new Request(
         "https://give.asymmetric.al/auth/callback?code=fixture-code",
@@ -162,15 +176,18 @@ describe("Supabase auth callback redirects", () => {
         },
       ),
     );
+
     expect(own.headers.get("location")).toBe("/donor-dashboard");
 
     fixture.cookies.set(
       "sb-callback-fixture-auth-token-code-verifier",
       JSON.stringify("fixture-code-verifier"),
     );
+
     const fallback = await GET(
       new Request("https://give.asymmetric.al/auth/callback?code=fixture-code"),
     );
+
     expect(fallback.headers.get("location")).toBe("/");
   });
 

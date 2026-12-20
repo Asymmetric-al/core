@@ -34,12 +34,15 @@ export function categoryScores(findings) {
         ["pass", "fail"].includes(finding.status) &&
         finding.maxScore > 0,
     );
+
     const available = scored.reduce(
       (total, finding) => total + finding.maxScore,
       0,
     );
+
     const earned = scored.reduce((total, finding) => total + finding.score, 0);
     const applicable = available > 0;
+
     return {
       id,
       weight,
@@ -65,6 +68,7 @@ function describeProject(report, project) {
   const findings = (report.findings ?? []).filter(
     (finding) => finding.packageDir === project.packageDir,
   );
+
   return {
     packageDir: project.packageDir,
     discovered: true,
@@ -79,11 +83,14 @@ function describeProject(report, project) {
 
 export function summarizeReport(report) {
   const projects = report.workspace?.projects ?? [];
+
   const applications = projects.filter(
     (project) => project.kind === "application",
   );
+
   const byDirectory = (left, right) =>
     left.packageDir.localeCompare(right.packageDir);
+
   return {
     status: "available",
     engineVersion: report.engineVersion,
@@ -97,6 +104,7 @@ export function summarizeReport(report) {
         const project = applications.find(
           (item) => item.packageDir === packageDir,
         );
+
         return project
           ? describeProject(report, project)
           : { packageDir, discovered: false };
@@ -139,7 +147,7 @@ function heading(headSha) {
   ];
 }
 
-function percentage(category) {
+function percentageLabel(category) {
   return category?.applicable ? category.percentage : "n/a";
 }
 
@@ -148,38 +156,49 @@ export function renderSummary(summary, { headSha } = {}) {
     ...heading(headSha),
     `Engine ${text(summary.engineVersion)}, ruleset ${text(summary.rulesetVersion)}. Pooled application score: **${summary.score ?? "unassessed"}/100**. Source coverage: **${text(summary.coverage?.source ?? "unavailable")}**.`,
   ];
-  if (summary.truncated > 0)
+
+  if (summary.truncated > 0) {
     lines.push(
       "",
       `Workspace discovery was truncated (${summary.truncated}); an application may be missing.`,
     );
+  }
+
   lines.push(
     "",
     `| Application | Overall | ${CATEGORIES.map((category) => category.title).join(" | ")} |`,
     `| --- | ---: | ${CATEGORIES.map(() => "---:").join(" | ")} |`,
   );
+
   for (const app of summary.applications) {
     const cells = app.discovered
       ? [
           app.score ?? "unassessed",
           ...CATEGORIES.map(({ id }) =>
-            percentage(app.categories?.find((category) => category.id === id)),
+            percentageLabel(
+              app.categories?.find((category) => category.id === id),
+            ),
           ),
         ]
       : ["not discovered", ...CATEGORIES.map(() => "-")];
+
     lines.push(`| ${text(app.packageDir)} | ${cells.join(" | ")} |`);
   }
+
   lines.push("", "### Failing rules", "");
+
   for (const app of summary.applications) {
-    if (!app.discovered)
+    if (!app.discovered) {
       lines.push(`- ${code(app.packageDir)}: not discovered`);
-    else if (!app.failingRules?.length)
-      lines.push(`- ${code(app.packageDir)}: none`);
-    else
+    } else if (app.failingRules?.length) {
       lines.push(
         `- ${code(app.packageDir)} (${app.failingRules.length}): ${app.failingRules.map(code).join(", ")}`,
       );
+    } else {
+      lines.push(`- ${code(app.packageDir)}: none`);
+    }
   }
+
   lines.push(
     "",
     summary.libraries.length
@@ -193,6 +212,7 @@ export function renderSummary(summary, { headSha } = {}) {
     "",
     `These scores are advisory: they never fail a required check. Reviewers triage failing rules under ${code(GUIDE)}. The raw report is attached to the workflow run.`,
   );
+
   return `${lines.join("\n")}\n`;
 }
 

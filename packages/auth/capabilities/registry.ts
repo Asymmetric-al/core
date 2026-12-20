@@ -40,12 +40,6 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "contributions",
     source: "code",
   },
-  "contributions.retry_crm_post": {
-    label: "Retry CRM posting",
-    description: "Retry staged gifts and repost contributions to the CRM.",
-    domain: "contributions",
-    source: "code",
-  },
   "contributions.approve_corrections": {
     label: "Approve contribution corrections",
     description: "Approve or reject correction requests raised by others.",

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render as renderView,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { tmpdir } from "node:os";
 import { useContext, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,31 +17,48 @@ import {
   removeFixture,
 } from "../../fixtures/quality/launcher.ts";
 
-const routerMock = vi.hoisted(() => ({
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  PathParamsContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { QueryProvider } from "@asym/database/providers";
+
+const routerMock = {
+  bfcacheId: "studio",
   push: vi.fn(),
   replace: vi.fn(),
   back: vi.fn(),
   refresh: vi.fn(),
   prefetch: vi.fn(),
   forward: vi.fn(),
-}));
+};
 
-const loadMock = vi.hoisted(() => ({
-  loadDocument: vi.fn(),
-  reloadDocument: vi.fn(),
-}));
+const pathnameMock = { current: "/web-studio/collections/pages" };
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
+const unexpected: string[] = [];
 
-const pathnameMock = vi.hoisted(() => ({
-  current: "/web-studio/collections/pages",
-}));
+function Navigation({ children }: { children: React.ReactNode }) {
+  return (
+    <AppRouterContext value={routerMock}>
+      <PathnameContext value={pathnameMock.current}>
+        <PathParamsContext value={{}}>
+          <SearchParamsContext value={new URLSearchParams()}>
+            {children}
+          </SearchParamsContext>
+        </PathParamsContext>
+      </PathnameContext>
+    </AppRouterContext>
+  );
+}
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => routerMock,
-  usePathname: () => pathnameMock.current,
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({}),
-}));
+function render(element: React.ReactNode) {
+  return renderView(element, { wrapper: Navigation });
+}
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next compiles its base path into Link. Exercise both app mounts in one jsdom process while checking the href each component supplies.
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -52,12 +75,13 @@ vi.mock("next/link", () => ({
     scroll?: boolean;
   }) => {
     const base = process.env.CORE_APP_BASE_PATH ?? "";
-    const resolved =
-      base && href.startsWith("/") && !href.startsWith("//")
-        ? href === "/"
-          ? base
-          : `${base}${href}`
-        : href;
+
+    let resolved = href;
+
+    if (base && href.startsWith("/") && !href.startsWith("//")) {
+      resolved = href === "/" ? base : `${base}${href}`;
+    }
+
     return (
       <a href={resolved} {...props}>
         {children}
@@ -66,31 +90,13 @@ vi.mock("next/link", () => ({
   },
 }));
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      loadDocument: loadMock.loadDocument,
-      reloadDocument: loadMock.reloadDocument,
-    };
-  },
-);
-
-vi.mock("@asym/database/document-reload", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    loadDocument: loadMock.loadDocument,
-    reloadDocument: loadMock.reloadDocument,
-  };
-});
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Studio menu needs Payload account and route context without starting the CMS admin shell or its session fetches. Keep the actual router adapter context.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+    >()),
     useAuth: () => ({ user: { email: "editor@example.org" } }),
     useConfig: () => ({
       config: {
@@ -101,52 +107,60 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: null }),
-  usePendingFollowRequestCount: () => ({ data: 0 }),
-}));
-
-vi.mock("../../../apps/missionary/components/sidebar-account-menu", () => ({
-  SidebarAccountMenu: () => null,
-}));
-
 const { RouterAdapterContext } =
   await import("../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js");
+
 const { isWebStudioPageAddress, NextRouterAdapter } =
   await import("../../../apps/admin/src/cms/payload-next-router-adapter");
+
 const { ShellNavigationProvider, useStudioDirtyState } =
   await import("../../../apps/admin/components/studio/shell-navigation-guard");
+
 const { StudioTopBar } =
   await import("../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar");
+
 const { MissionControlLink } =
   await import("../../../apps/admin/src/cms-ui/web-studio/shell/mission-control-link");
+
 const {
   buildWebStudioAuthenticatedPreviewPath,
   createWebStudioAuthenticatedPreviewURL,
 } =
   await import("../../../apps/admin/src/cms-ui/web-studio/adapters/preview-url");
+
 const { OrganizationChooser, OrganizationChooserUnavailable } =
   await import("../../../packages/ui/components/auth/organization-chooser");
+
 const { InvitationDoorway } =
   await import("../../../packages/ui/components/auth/InvitationDoorway");
+
 const { ScopeReloadNotice } =
   await import("../../../packages/database/scope-reload-notice");
+
 const { ScopeReloadNotices } =
   await import("../../../packages/ui/components/scope-reload-notices");
+
 const { ownApiFetch, OwnApiPathError } =
   await import("../../../packages/database/own-api");
+
 const { signOutClientSession } =
   await import("../../../packages/auth/client-session");
+
 const { passwordRecoveryRedirectUrl } =
   await import("../../../packages/auth/password-recovery");
+
 const { signUpConfirmationRedirectUrl } =
   await import("../../../packages/auth/sign-up-confirmation");
+
 const { AppSidebar } =
   await import("../../../apps/missionary/components/app-sidebar");
+
 const { SidebarProvider } =
   await import("../../../packages/ui/components/shadcn/sidebar");
+
 const { default: missionaryManifest } =
   await import("../../../apps/missionary/app/manifest");
+
 const {
   captureAndStripInviteFragment,
   clearPendingInviteFragment,
@@ -158,6 +172,31 @@ const ORIGINAL_FETCH = global.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  const { location } = window;
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: {
+          get pathname() {
+            return location.pathname;
+          },
+          get href() {
+            return location.href;
+          },
+          get search() {
+            return location.search;
+          },
+          get hash() {
+            return location.hash;
+          },
+          origin: location.origin,
+          assign,
+          replace,
+        },
+      },
+    }),
+  );
   clearPendingInviteFragment();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -167,17 +206,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   global.fetch = ORIGINAL_FETCH;
+  const attempts = unexpected.splice(0);
+
+  if (attempts.length > 0) {
+    throw new AggregateError(attempts, "Unexpected sidebar request");
+  }
+
   clearPendingInviteFragment();
 });
 
 describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, and Studio links", () => {
   it("strips verifier on /admin/invite/<s>#<v>, enables Accept, keeps next app-relative, and prefixes loadDocument", async () => {
     window.history.replaceState(null, "", "/admin/invite/sel123#secret-token");
+
     const fetchSpy = vi.fn(async () =>
       Response.json({ tenant_id: TA, redirectPath: `/${TA}` }),
     );
-    global.fetch = fetchSpy as typeof fetch;
+
+    global.fetch = fetchSpy;
 
     render(
       <InvitationDoorway selector="sel123" surfaceName="Mission Control" />,
@@ -192,12 +240,11 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     const acceptBtn = screen.getByRole<HTMLButtonElement>("button", {
       name: /Accept invitation/i,
     });
+
     expect(acceptBtn.disabled).toBe(false);
     fireEvent.click(acceptBtn);
 
-    await vi.waitFor(() =>
-      expect(loadMock.loadDocument).toHaveBeenCalledWith(`/admin/${TA}`),
-    );
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`/admin/${TA}`));
     expect(fetchSpy).toHaveBeenCalledWith(
       "/admin/api/invitations/accept",
       expect.anything(),
@@ -262,9 +309,8 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
       }),
     ).toBe("/admin/web-studio/preview/pages/7");
     const previewFn = createWebStudioAuthenticatedPreviewURL("pages");
-    expect(previewFn({} as never, {} as never)).toBe(
-      "/admin/web-studio/collections/pages",
-    );
+    // @ts-expect-error AL-2728: The missing-ID fallback must work without Payload request options.
+    expect(previewFn({}, {})).toBe("/admin/web-studio/collections/pages");
 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
@@ -280,15 +326,15 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
     });
-    expect(loadMock.loadDocument).toHaveBeenCalledWith("/admin/login");
+    expect(assign).toHaveBeenCalledWith("/admin/login");
 
-    loadMock.loadDocument.mockClear();
+    assign.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
     });
-    expect(loadMock.loadDocument).toHaveBeenCalledWith("/login");
+    expect(assign).toHaveBeenCalledWith("/login");
   });
 });
 
@@ -312,17 +358,15 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
       isWebStudioPageAddress("/web-studio/collections/pages/8", here),
     ).toBe(false);
 
-    let adapter: React.ContextType<typeof RouterAdapterContext> | null = null;
-    function Probe() {
-      adapter = useContext(RouterAdapterContext);
-      return null;
-    }
-    render(
-      <NextRouterAdapter>
-        <Probe />
-      </NextRouterAdapter>,
-    );
-    const { Link, router } = adapter!;
+    const { result } = renderHook(() => useContext(RouterAdapterContext), {
+      wrapper: ({ children }) => (
+        <Navigation>
+          <NextRouterAdapter>{children}</NextRouterAdapter>
+        </Navigation>
+      ),
+    });
+
+    const { Link, router } = result.current;
 
     render(<Link href="/admin/web-studio/collections/pages/8">Prefixed</Link>);
     expect(
@@ -345,46 +389,38 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
     expect(routerMock.push).toHaveBeenLastCalledWith("?page=2", undefined);
 
     router.push("/web-studio/organization?next=%2Fweb-studio");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
+    expect(assign).toHaveBeenLastCalledWith(
       "/admin/web-studio/organization?next=%2Fweb-studio",
-      { replace: false },
     );
 
     router.push("/admin/web-studio/organization?next=%2Fweb-studio");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
+    expect(assign).toHaveBeenLastCalledWith(
       "/admin/web-studio/organization?next=%2Fweb-studio",
-      { replace: false },
     );
 
     router.push("/settings/teams");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
-      "/admin/settings/teams",
-      { replace: false },
-    );
+    expect(assign).toHaveBeenLastCalledWith("/admin/settings/teams");
 
     router.push("/admin/example");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
-      "/admin/admin/example",
-      { replace: false },
-    );
+    expect(assign).toHaveBeenLastCalledWith("/admin/admin/example");
 
     router.push("../../../people");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith("../../../people", {
-      replace: false,
-    });
+    expect(assign).toHaveBeenLastCalledWith("../../../people");
 
     router.push("https://elsewhere.example/web-studio");
-    expect(loadMock.loadDocument).toHaveBeenLastCalledWith(
+    expect(replace).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenLastCalledWith(
       "https://elsewhere.example/web-studio",
-      { replace: false },
     );
   });
 
   it("pushes appPathname for own-app links and loads cross-app links in ShellNavigationProvider", () => {
     window.history.replaceState(null, "", "/admin/email");
+
     function DirtyEditor() {
       useStudioDirtyState(true);
       const ref = useRef<HTMLDivElement>(null);
+
       return (
         <div ref={ref}>
           <a href="/admin/crm?view=all">CRM</a>
@@ -392,6 +428,7 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
         </div>
       );
     }
+
     const firstView = render(
       <ShellNavigationProvider>
         <DirtyEditor />
@@ -410,7 +447,7 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
     );
     fireEvent.click(screen.getByRole("link", { name: "Donor" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
-    expect(loadMock.loadDocument).toHaveBeenCalledWith("/donor-dashboard");
+    expect(assign).toHaveBeenCalledWith("/donor-dashboard");
   });
 });
 
@@ -419,7 +456,7 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
-    global.fetch = fetchSpy as typeof fetch;
+    global.fetch = fetchSpy;
 
     await ownApiFetch("/api/missionary/tasks");
     expect(fetchSpy).toHaveBeenCalledWith(
@@ -434,6 +471,7 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
     );
 
     const directory = policyFixture();
+
     try {
       const findings = lintSamples(
         directory,
@@ -449,6 +487,7 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
         ]),
         1,
       );
+
       expect(
         findings.some(
           (row) =>
@@ -487,10 +526,35 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
       })),
     });
 
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = input instanceof Request ? input.url : String(input);
+
+        if (
+          path === "/missionary/api/auth/session?profile=1" &&
+          (init?.method ?? "GET") === "GET"
+        ) {
+          return Response.json({ user: null, profile: null });
+        }
+
+        if (
+          path === "/missionary/api/missionary/portal" &&
+          init?.method === "GET"
+        ) {
+          return Response.json({ portal: null });
+        }
+
+        unexpected.push(path);
+        throw new Error("Unexpected sidebar request");
+      },
+    );
     render(
-      <SidebarProvider>
-        <AppSidebar role="donor" />
-      </SidebarProvider>,
+      <QueryProvider>
+        <SidebarProvider>
+          <AppSidebar role="donor" />
+        </SidebarProvider>
+      </QueryProvider>,
     );
 
     const dashboard = screen.getByRole("link", { name: "Dashboard" });
@@ -538,6 +602,7 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
   it("renders StudioTopBar without crashing and prefixes switchHref when on", async () => {
     const { WebStudioDocument } =
       await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     pathnameMock.current = "/web-studio/collections/pages";
@@ -573,9 +638,11 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
         .getAttribute("href"),
     ).toBe(`/admin/${TA}`);
     fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+
     const switchItem = await screen.findByRole("menuitem", {
       name: /Switch organization/,
     });
+
     expect(switchItem.getAttribute("href")).toBe(
       "/admin/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );

@@ -23,11 +23,8 @@ export function DonorListSkeleton() {
       className="p-3 flex flex-col gap-2"
     >
       {Array.from({ length: 12 }).map((_, i) => (
-        <motion.div
+        <div
           key={i}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: i * 0.03 }}
           className="flex items-center gap-3 p-4 rounded-2xl bg-card border border-border"
         >
           <Skeleton className="size-11 rounded-full" />
@@ -35,7 +32,7 @@ export function DonorListSkeleton() {
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="h-3 w-1/2" />
           </div>
-        </motion.div>
+        </div>
       ))}
     </div>
   );

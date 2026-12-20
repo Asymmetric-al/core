@@ -3,23 +3,25 @@ import { readFileSync } from "node:fs";
 
 import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { claimSql } from "../issue-2676/site-fixture";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   fixtureIds,
   fixtureSql,
   migration,
   who,
-  type Ids,
 } from "./harness";
+import type { Ids } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -50,7 +52,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4c: the migration over a live page head under a name it reserves (real database, rolled back)",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const dev = who(id, "UST", "mST", "TA");
     const site = randomUUID();
@@ -58,17 +60,19 @@ describe.skipIf(!ADMIN_URL)(
     const notices: string[] = [];
     const reservedReleases = new Map<string, string>();
     let expected = 0;
-    let applied: unknown = "not run";
+    let application: { result: unknown } | undefined;
 
     const file = migration("_wp7_4c_public_admission");
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
 
     const admit = async (path: string) => {
       await db.query("savepoint admit");
+
       try {
         await db.query("set local role anon");
+
         return (
-          await db.query(
+          await db.query<{ tenant_id: string; release_id: string }>(
             "select tenant_id, release_id from public.admit_public_request($1, $2)",
             [host, path],
           )
@@ -80,6 +84,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const republish = async (slug: string): Promise<Outcome> => {
       await db.query("savepoint publish");
+
       try {
         const session = await fixtureSessionId(db, "authenticated", id.UST);
         await db.query("set local role authenticated");
@@ -103,9 +108,11 @@ describe.skipIf(!ADMIN_URL)(
              null::uuid, null::timestamptz, 'listed', 'en')`,
           [id.TA, site, randomUUID(), randomUUID(), slug],
         );
+
         return { code: null, message: "", hint: null };
       } catch (error) {
-        const e = error as { code?: string; message?: string; hint?: string };
+        const e = pgError(error);
+
         return {
           code: e.code ?? null,
           message: e.message ?? String(error),
@@ -116,9 +123,11 @@ describe.skipIf(!ADMIN_URL)(
       }
     };
 
-    beforeAll(async () => {
+    async function prepareAdmissionMigration() {
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
       await db.query("begin");
       await db.query(fixtureSql(id));
       await db.query(
@@ -127,18 +136,27 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
 
-      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm))
-        await db.query(statement[1]!);
-      const before = readFileSync(migration("_wp7_3_publish_commands"), "utf8");
-      const normaliser =
+      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm)) {
+        await db.query(readText(statement[1]));
+      }
+
+      const before = readFileSync(
+        migration("_wp7_3_publish_commands"),
+        "utf-8",
+      );
+
+      const normaliser = readText(
         /CREATE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
           before,
-        )![0];
+        )?.[0],
+      );
+
       await db.query(
         normaliser.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"),
       );
 
       const publisher = { user: id.UST, assignment: id.mST };
+
       for (const path of ["/about-us", ...RESERVED_HEAD_PATHS]) {
         const release = await insertRelease(db, publisher, {
           tenant: id.TA,
@@ -146,21 +164,29 @@ describe.skipIf(!ADMIN_URL)(
           path,
           kind: "page",
         });
-        if (path !== "/about-us") reservedReleases.set(path, release);
+
+        if (path !== "/about-us") {
+          reservedReleases.set(path, release);
+        }
       }
-      expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))
-        .rows[0]!.heads;
+
+      expected = readRequiredRow(
+        (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS)).rows[0],
+      ).heads;
 
       expect(text.match(/^BEGIN;$/gm)).toHaveLength(1);
       expect(text.match(/^COMMIT;$/gm)).toHaveLength(1);
       notices.length = 0;
-      applied = await db
+
+      const result = await db
         .query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""))
-        .then(
-          () => null,
-          (error: Error) => error,
-        );
-    }, 120_000);
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      application = { result };
+    }
+
+    beforeAll(prepareAdmissionMigration, 120_000);
 
     afterAll(async () => {
       await db.query("rollback").catch(() => undefined);
@@ -168,13 +194,17 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("applies without raising and reports the live heads under those names with a NOTICE", () => {
-      expect(applied).toBeNull();
+      expect(application ? application.result : "not run").toBeNull();
       expect(expected).toBeGreaterThanOrEqual(RESERVED_HEAD_PATHS.length);
-      const counted = notices
-        .map((message) => NOTICE.exec(message))
-        .filter((match) => match !== null);
+
+      const counted = notices.flatMap((message) => {
+        const match = NOTICE.exec(message);
+
+        return match === null ? [] : [match];
+      });
+
       expect(counted, notices.join("\n")).toHaveLength(1);
-      expect(Number(counted[0]![1])).toBe(expected);
+      expect(Number(readText(counted[0]?.[1]))).toBe(expected);
     });
 
     it("counts in a bigint, so no count of heads can raise", () => {
@@ -190,6 +220,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and path = $3",
           [id.TA, site, path],
         );
+
         expect(rows).toEqual([
           { status: "live", release_id: reservedReleases.get(path) },
         ]);
@@ -199,13 +230,14 @@ describe.skipIf(!ADMIN_URL)(
     it.each(RESERVED_HEAD_PATHS)(
       "does not admit the page at %s",
       async (path) => {
-        expect(await admit(path)).toEqual([]);
+        await expect(admit(path)).resolves.toEqual([]);
       },
     );
 
     it("still admits /about-us on the same Site (guard)", async () => {
-      expect(await admit("/about-us")).toEqual([
-        { tenant_id: id.TA, release_id: expect.any(String) },
+      const releaseId: unknown = expect.any(String);
+      await expect(admit("/about-us")).resolves.toEqual([
+        { tenant_id: id.TA, release_id: releaseId },
       ]);
     });
 
@@ -216,6 +248,7 @@ describe.skipIf(!ADMIN_URL)(
           "select private.normalize_site_page_path($1) as alone, private.normalize_site_page_path($1 || '/x') as deeper",
           [name],
         );
+
         expect(rows).toEqual([
           { alone: name === "home" ? "/" : null, deeper: null },
         ]);
@@ -226,12 +259,18 @@ describe.skipIf(!ADMIN_URL)(
       const { rows } = await db.query<{ definition: string }>(
         "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
       );
+
       const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
-        rows[0]!.definition,
+        readRequiredRow(rows[0]).definition,
       )?.[1];
+
       expect(list).toBeTruthy();
-      const applied = Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!);
-      expect([...applied].sort()).toEqual(
+
+      const segments = Array.from(readText(list).matchAll(/'([^']+)'/g), (m) =>
+        readText(m[1]),
+      );
+
+      expect([...segments].sort()).toEqual(
         [...TYPESCRIPT_RESERVED, ...FREED_LATER].sort(),
       );
     });
@@ -239,7 +278,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(RESERVED_HEAD_PATHS.map((path) => path.slice(1)))(
       "a republish of the page at %s answers invalid_page_path",
       async (slug) => {
-        expect(await republish(slug)).toEqual({
+        await expect(republish(slug)).resolves.toEqual({
           code: "22023",
           message: "Page address is invalid or reserved",
           hint: "invalid_page_path",

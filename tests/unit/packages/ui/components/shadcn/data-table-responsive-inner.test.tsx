@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import type { ColumnDef } from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 import {
@@ -20,40 +20,35 @@ type Person = {
 
 function installMatchMedia(initialMatches: boolean) {
   let matches = initialMatches;
-  const listeners = new Set<(event: MediaQueryListEvent) => void>();
 
-  const matchMedia = vi.fn((query: string) => {
-    return {
-      get matches() {
-        return matches;
-      },
-      media: query,
-      onchange: null,
-      addEventListener: (
-        type: string,
-        listener: (event: MediaQueryListEvent) => void,
-      ) => {
-        if (type === "change") {
-          listeners.add(listener);
-        }
-      },
-      removeEventListener: (
-        type: string,
-        listener: (event: MediaQueryListEvent) => void,
-      ) => {
-        if (type === "change") {
-          listeners.delete(listener);
-        }
-      },
-      addListener: (listener: (event: MediaQueryListEvent) => void) => {
+  type Change = Pick<MediaQueryListEvent, "matches" | "media">;
+
+  const listeners = new Set<(event: Change) => void>();
+
+  const matchMedia = vi.fn((query: string) => ({
+    get matches() {
+      return matches;
+    },
+    media: query,
+    onchange: null,
+    addEventListener: (type: string, listener: (event: Change) => void) => {
+      if (type === "change") {
         listeners.add(listener);
-      },
-      removeListener: (listener: (event: MediaQueryListEvent) => void) => {
+      }
+    },
+    removeEventListener: (type: string, listener: (event: Change) => void) => {
+      if (type === "change") {
         listeners.delete(listener);
-      },
-      dispatchEvent: () => true,
-    } satisfies Partial<MediaQueryList> as MediaQueryList;
-  });
+      }
+    },
+    addListener: (listener: (event: Change) => void) => {
+      listeners.add(listener);
+    },
+    removeListener: (listener: (event: Change) => void) => {
+      listeners.delete(listener);
+    },
+    dispatchEvent: () => true,
+  }));
 
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -65,10 +60,11 @@ function installMatchMedia(initialMatches: boolean) {
     matchMedia,
     setMatches(nextMatches: boolean) {
       matches = nextMatches;
+
       const event = {
         matches,
         media: "(max-width: 767px)",
-      } as MediaQueryListEvent;
+      } satisfies Change;
 
       for (const listener of listeners) {
         listener(event);

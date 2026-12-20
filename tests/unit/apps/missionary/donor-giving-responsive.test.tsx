@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { servePartners } from "./layout-shell";
 import {
   act,
   cleanup,
@@ -9,12 +10,9 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import {
   DonorsPageViewProvider,
@@ -25,40 +23,35 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    profile: { id: "giving-fixture-missionary" },
-    loading: false,
-  }),
-  // Mirror the real hook against the per-test matchMedia stub below.
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
 // jsdom has no scrollIntoView; the stacked layout scrolls the opened partner
 // into view in real browsers.
-if (!Element.prototype.scrollIntoView) {
+if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
 }
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
 
 function SelectPartner() {
   const view = useDonorsPageViewFields();
+
   return (
-    <button onClick={() => view.donors.selectById("giving-fixture-partner")}>
+    <button
+      type="button"
+      onClick={() => view.donors.selectById("giving-fixture-partner")}
+    >
       Select giving fixture partner
     </button>
   );
+}
+
+function mediaMatches(query: string) {
+  if (query.includes("max-width")) {
+    return window.innerWidth <= Number(/max-width:\s*(\d+)/.exec(query)?.[1]);
+  }
+
+  if (query.includes("min-width")) {
+    return window.innerWidth >= Number(/min-width:\s*(\d+)/.exec(query)?.[1]);
+  }
+
+  return query.includes("prefers-reduced-motion");
 }
 
 beforeEach(() => {
@@ -70,7 +63,7 @@ beforeEach(() => {
       type: "Individual",
       status: "Active",
       // Partner money arrives from the API as integer cents.
-      total_given: 20050,
+      total_given: 20_050,
       last_gift_date: null,
       last_gift_amount: null,
       frequency: "One-time",
@@ -89,7 +82,7 @@ beforeEach(() => {
           title: "Bank gift fixture",
           date: "2026-03-11T12:00:00Z",
           gift_type: "Bank Transfer",
-          amount: 12550,
+          amount: 12_550,
           currency: "USD",
           status: "Failed",
         },
@@ -116,11 +109,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: query.includes("max-width")
-        ? window.innerWidth <= Number(query.match(/max-width:\s*(\d+)/)?.[1])
-        : query.includes("min-width")
-          ? window.innerWidth >= Number(query.match(/min-width:\s*(\d+)/)?.[1])
-          : query.includes("prefers-reduced-motion"),
+      matches: mediaMatches(query),
       media: query,
       onchange: null,
       addEventListener: vi.fn(),
@@ -138,25 +127,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([1440, 390])(
+test.each([1440, 390])(
   "keeps actual selected-partner gift records and actions visible at %ipx",
   async (width) => {
     vi.stubGlobal("innerWidth", width);
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <DonorsPageViewProvider>
-          <SelectPartner />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
+    await act(async () => {
+      render(
+        <QueryClientProvider
+          client={servePartners("giving-fixture-missionary", fixture.rows)}
+        >
+          <DonorsPageViewProvider>
+            <SelectPartner />
+            <DonorsPageDetail />
+          </DonorsPageViewProvider>
+        </QueryClientProvider>,
+      );
+    });
     fireEvent.click(
       screen.getByRole("button", { name: "Select giving fixture partner" }),
     );
     fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
-    expect(await giving.findByText("Bank gift fixture")).toBeTruthy();
+    await expect(giving.findByText("Bank gift fixture")).resolves.toBeTruthy();
     expect(giving.getByText("Mar 11, 2026")).toBeTruthy();
     expect(giving.getByText("Bank Transfer")).toBeTruthy();
     expect(giving.getByText("$125.50")).toBeTruthy();
@@ -188,23 +181,27 @@ it.each([1440, 390])(
         .getAttribute("href"),
     ).toBe("mailto:giving-fixture@example.test");
     fireEvent.click(screen.getByRole("button", { name: "Partner actions" }));
-    expect(
-      await screen.findByRole("menuitem", { name: "Edit partner" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitem", { name: "Edit partner" }),
+    ).resolves.toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Manage tags" })).toBeNull();
   },
 );
 
-it("names the partner's gift table instead of leaving a generic label", async () => {
+test("names the partner's gift table instead of leaving a generic label", async () => {
   vi.stubGlobal("innerWidth", 1440);
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>
-        <SelectPartner />
-        <DonorsPageDetail />
-      </DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("giving-fixture-missionary", fixture.rows)}
+      >
+        <DonorsPageViewProvider>
+          <SelectPartner />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
   fireEvent.click(
     screen.getByRole("button", { name: "Select giving fixture partner" }),
   );
@@ -217,18 +214,22 @@ it("names the partner's gift table instead of leaving a generic label", async ()
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 
-it("reveals keyboard-focused detail tabs within their horizontal rail without moving the page", async () => {
+test("reveals keyboard-focused detail tabs within their horizontal rail without moving the page", async () => {
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("scrollY", 240);
   const pageScroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>
-        <SelectPartner />
-        <DonorsPageDetail />
-      </DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("giving-fixture-missionary", fixture.rows)}
+      >
+        <DonorsPageViewProvider>
+          <SelectPartner />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
   fireEvent.click(
     screen.getByRole("button", { name: "Select giving fixture partner" }),
   );
@@ -236,28 +237,36 @@ it("reveals keyboard-focused detail tabs within their horizontal rail without mo
   const recurring = screen.getByRole("tab", { name: "Recurring" });
   const overview = screen.getByRole("tab", { name: "Overview" });
   fireEvent.click(giving);
+
   // The rail is the shared ScrollArea viewport; its edge fade shows that
   // clipped tabs (Giving at 390px) can be scrolled into view.
   const rail = screen
     .getByRole("tablist")
-    .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    .closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+
+  assert.isNotNull(rail);
+
   expect(rail).toBeTruthy();
   expect(rail.className).toContain("scroll-fade-x");
   // The browser-reproduced narrow rail clips 14px of Giving before focus.
   vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(
     new DOMRect(17, 220, 356, 68),
   );
+
+  const rectAt = (left: number, width: number) => () =>
+    new DOMRect(left - rail.scrollLeft, 238, width, 36);
+
   vi.spyOn(giving, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(327.56 - rail.scrollLeft, 238, 59.8, 36),
+    rectAt(327.56, 59.8),
   );
   vi.spyOn(recurring, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(250 - rail.scrollLeft, 238, 77.56, 36),
+    rectAt(250, 77.56),
   );
   vi.spyOn(overview, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(45 - rail.scrollLeft, 238, 79, 36),
+    rectAt(45, 79),
   );
   rail.scrollTop = 63;
-  const verticalReveal = vi.fn();
+  const verticalReveal = vi.fn<() => void>();
   giving.scrollIntoView = verticalReveal;
 
   act(() => giving.focus());
@@ -270,7 +279,7 @@ it("reveals keyboard-focused detail tabs within their horizontal rail without mo
   expect(giving.getBoundingClientRect().right).toBeLessThanOrEqual(373);
   expect(rail.scrollLeft).toBeGreaterThan(0);
   const gifts = within(screen.getByRole("tabpanel", { name: "Giving" }));
-  expect(await gifts.findByText("Bank gift fixture")).toBeTruthy();
+  await expect(gifts.findByText("Bank gift fixture")).resolves.toBeTruthy();
   expect(gifts.getByText("$125.50")).toBeTruthy();
   expect(gifts.getByText("Failed")).toBeTruthy();
 

@@ -1,13 +1,11 @@
-import {
-  runMediaPurgeAndSweep,
-  type MediaPurgeRunSummary,
-} from "../../storage/media-store";
+import { runMediaPurgeAndSweep } from "../../storage/media-store";
+import type { MediaPurgeRunSummary } from "../../storage/media-store";
 import { inngest } from "../inngest/client";
 
 export async function mediaPurgeHandler(
   run: () => Promise<MediaPurgeRunSummary> = () => runMediaPurgeAndSweep(),
 ): Promise<MediaPurgeRunSummary> {
-  return run();
+  return await run();
 }
 
 export const mediaPurge = inngest.createFunction(
@@ -17,5 +15,5 @@ export const mediaPurge = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async () => mediaPurgeHandler(),
+  async () => await mediaPurgeHandler(),
 );

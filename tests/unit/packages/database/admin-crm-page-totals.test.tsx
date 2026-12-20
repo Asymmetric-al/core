@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
@@ -23,10 +23,22 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   return <QueryProvider>{children}</QueryProvider>;
 }
 
-function pagedFetch(pages: Array<Record<string, unknown>>) {
-  return vi.fn(async (input: RequestInfo | URL) => {
+function pagedFetch(
+  pages: {
+    configured: boolean;
+    missing: string[];
+    mode: string;
+    rows: { id: string }[];
+    hasMore: boolean;
+    nextCursor: string | null;
+    report?: { totalRows: number };
+    totalCount: number;
+  }[],
+) {
+  return vi.fn(async (input: string | URL) => {
     const url = new URL(String(input), "http://localhost");
     const page = url.searchParams.get("after") === "cursor-2" ? 1 : 0;
+
     return { ok: true, json: async () => pages[page] };
   });
 }
@@ -54,9 +66,11 @@ describe("the CRM lists' N of M counts against the newest page's total (AL-2678 
         },
       ]),
     );
+
     const { result } = renderHook(() => useAdminCrmNotesGrid(), {
       wrapper: Wrapper,
     });
+
     await waitFor(() => expect(result.current.totalCount).toBe(2));
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.notes).toHaveLength(2));
@@ -86,9 +100,11 @@ describe("the CRM lists' N of M counts against the newest page's total (AL-2678 
         },
       ]),
     );
+
     const { result } = renderHook(() => useAdminCrmRelationshipsGrid(), {
       wrapper: Wrapper,
     });
+
     await waitFor(() => expect(result.current.totalCount).toBe(4));
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.relationships).toHaveLength(2));

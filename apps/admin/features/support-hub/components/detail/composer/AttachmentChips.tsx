@@ -15,6 +15,18 @@ interface AttachmentChipsProps {
   disabled?: boolean;
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
 /**
  * Stub UI that stages SupportAttachmentDraft entries. The real upload
  * pipeline lands in a later phase; today we accept files via the file
@@ -33,8 +45,11 @@ export function AttachmentChips({
   const chipsRef = React.useRef<HTMLDivElement>(null);
 
   const handleFiles = (files: FileList | null) => {
-    if (!files) return;
-    for (const file of Array.from(files)) {
+    if (!files) {
+      return;
+    }
+
+    for (const file of files) {
       onAdd({
         filename: file.name,
         contentType: file.type || "application/octet-stream",
@@ -49,13 +64,21 @@ export function AttachmentChips({
   // The removed chip takes its focused button with it; the next chip's
   // Remove (or the previous one, or Attach) takes the focus instead.
   const removeAt = (index: number, button: HTMLButtonElement) => {
-    if (disabled) return;
+    if (disabled) {
+      return;
+    }
+
     const hadFocus = document.activeElement === button;
     flushSync(() => onRemove(index));
-    if (!hadFocus) return;
+
+    if (!hadFocus) {
+      return;
+    }
+
     const remaining = chipsRef.current?.querySelectorAll<HTMLButtonElement>(
       "[data-attachment-remove]",
     );
+
     const next = remaining?.item(Math.min(index, remaining.length - 1));
     (next ?? attachRef.current)?.focus();
   };
@@ -81,7 +104,10 @@ export function AttachmentChips({
         className="hidden"
         onChange={(event) => {
           handleFiles(event.target.files);
-          if (inputRef.current) inputRef.current.value = "";
+
+          if (inputRef.current) {
+            inputRef.current.value = "";
+          }
         }}
       />
       {attachments.map((attachment, index) => (
@@ -122,10 +148,4 @@ export function AttachmentChips({
       </p>
     </div>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${Math.round(bytes / (1024 * 1024))} MB`;
 }

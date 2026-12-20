@@ -18,7 +18,7 @@ import {
   Users,
 } from "lucide-react";
 
-import type { ActivityType, GiftType, RecurringStatus } from "./donor-types";
+import type { TaskType } from "@asym/lib/hooks/use-tasks";
 import type { ElementType } from "react";
 
 export { formatCents as formatCurrency } from "@asym/missionary/components/money-units";
@@ -110,101 +110,169 @@ export const AVAILABLE_TAGS = [
 
 type StatusBadgeVariant = "success" | "info" | "warning" | "secondary";
 
+const STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
+  ["Active", "success"],
+  ["Lapsed", "secondary"],
+  ["New", "info"],
+  ["At Risk", "warning"],
+]);
+
 export function getStatusBadge(status: string) {
-  const variants: Record<string, StatusBadgeVariant> = {
-    Active: "success",
-    Lapsed: "secondary",
-    New: "info",
-    "At Risk": "warning",
-  };
-
-  return <Badge variant={variants[status] ?? "secondary"}>{status}</Badge>;
+  return (
+    <Badge variant={STATUS_BADGE_VARIANTS.get(status) ?? "secondary"}>
+      {status}
+    </Badge>
+  );
 }
 
-export function getRecurringStatusBadge(status: RecurringStatus) {
-  const variants: Record<RecurringStatus, StatusBadgeVariant> = {
-    active: "success",
-    completed: "info",
-    paused: "warning",
-    cancelled: "secondary",
-  };
+const RECURRING_STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
+  ["active", "success"],
+  ["completed", "info"],
+  ["paused", "warning"],
+  ["cancelled", "secondary"],
+]);
 
-  return <Badge variant={variants[status]}>{status}</Badge>;
+export function getRecurringStatusBadge(status: string) {
+  return (
+    <Badge variant={RECURRING_STATUS_BADGE_VARIANTS.get(status)}>
+      {status}
+    </Badge>
+  );
 }
 
-export function getActivityIcon(type: ActivityType) {
+export function getActivityIcon(type: string) {
   switch (type) {
-    case "gift":
+    case "gift": {
       return <Heart className="size-3.5" />;
-    case "call":
+    }
+
+    case "call": {
       return <Phone className="size-3.5" />;
-    case "email":
+    }
+
+    case "email": {
       return <Mail className="size-3.5" />;
-    case "note":
+    }
+
+    case "note": {
       return <MessageSquare className="size-3.5" />;
-    case "meeting":
+    }
+
+    case "meeting": {
       return <Briefcase className="size-3.5" />;
-    case "pledge_started":
+    }
+
+    case "pledge_started": {
       return <TrendingUp className="size-3.5" />;
-    case "pledge_completed":
+    }
+
+    case "pledge_completed": {
       return <Check className="size-3.5" />;
-    default:
+    }
+
+    default: {
       return <Clock className="size-3.5" />;
+    }
   }
 }
 
-export function getActivityBg(type: ActivityType) {
+export function getActivityBg(type: string) {
   switch (type) {
-    case "gift":
+    case "gift": {
       return "bg-info text-info-foreground";
-    case "call":
+    }
+
+    case "call": {
       return "bg-info text-info-foreground";
-    case "email":
+    }
+
+    case "email": {
       return "bg-info text-info-foreground";
-    case "note":
+    }
+
+    case "note": {
       return "bg-muted text-muted-foreground";
-    case "meeting":
+    }
+
+    case "meeting": {
       return "bg-success text-success-foreground";
-    case "pledge_started":
+    }
+
+    case "pledge_started": {
       return "bg-info text-info-foreground";
-    case "pledge_completed":
+    }
+
+    case "pledge_completed": {
       return "bg-success text-success-foreground";
-    default:
+    }
+
+    default: {
       return "bg-muted text-muted-foreground";
+    }
   }
 }
 
-export function getGiftTypeIcon(type: GiftType | string | undefined) {
+export function getGiftTypeIcon(type: string | undefined) {
+  if (type === undefined) {
+    return <DollarSign className="size-3.5" />;
+  }
+
   switch (type) {
-    case "Online":
+    case "Online": {
       return <CreditCard className="size-3.5" />;
-    case "Check":
+    }
+
+    case "Check": {
       return <Mail className="size-3.5" />;
-    case "Cash":
+    }
+
+    case "Cash": {
       return <DollarSign className="size-3.5" />;
-    case "Bank Transfer":
+    }
+
+    case "Bank Transfer": {
       return <Building2 className="size-3.5" />;
-    case "Stock":
+    }
+
+    case "Stock": {
       return <TrendingUp className="size-3.5" />;
-    case "In-Kind":
+    }
+
+    case "In-Kind": {
       return <Gift className="size-3.5" />;
-    default:
+    }
+
+    default: {
       return <DollarSign className="size-3.5" />;
+    }
   }
 }
 
 export function getPaymentMethodIcon(method: string | undefined) {
+  if (method === undefined) {
+    return <CreditCard className="size-4 text-muted-foreground" />;
+  }
+
   switch (method) {
-    case "Online":
+    case "Online": {
       return <CreditCard className="size-4 text-info" />;
-    case "Check":
+    }
+
+    case "Check": {
       return <Mail className="size-4 text-muted-foreground" />;
-    case "Cash":
+    }
+
+    case "Cash": {
       return <DollarSign className="size-4 text-success" />;
-    case "Bank Transfer":
+    }
+
+    case "Bank Transfer": {
       return <Building2 className="size-4 text-primary" />;
-    default:
+    }
+
+    default: {
       return <CreditCard className="size-4 text-muted-foreground" />;
+    }
   }
 }
 
@@ -224,10 +292,14 @@ export function getTagLabel(tagId: string) {
   );
 }
 
-export const TASK_TYPE_CONFIG: Record<
-  string,
-  { label: string; icon: ElementType; color: string; bgColor: string }
-> = {
+export interface TaskTypeVisual {
+  label: string;
+  icon: ElementType;
+  color: string;
+  bgColor: string;
+}
+
+export const TASK_TYPE_CONFIG = {
   call: {
     label: "Call",
     icon: Phone,
@@ -264,4 +336,4 @@ export const TASK_TYPE_CONFIG: Record<
     color: "text-info",
     bgColor: "bg-info/10",
   },
-};
+} satisfies Record<TaskType, TaskTypeVisual>;

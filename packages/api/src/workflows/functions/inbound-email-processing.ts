@@ -1,6 +1,7 @@
 import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
 import { serverEnv } from "@asym/env";
 import { NonRetriableError } from "inngest";
+import { z } from "zod";
 
 import { decryptResendApiKey } from "../../email/crypto";
 import { readSystemTenantSender } from "../../email/sender-secrets";
@@ -12,8 +13,8 @@ import {
   recordInboundProcessingFailure,
   retrieveInboundBody,
   routeReadyInboundEmail,
-  type InboundProviderClient,
 } from "../adapters/inbound-email";
+import type { InboundProviderClient } from "../adapters/inbound-email";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { parseWorkflowEnvelopeOrThrow } from "../envelope-guard";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
@@ -24,6 +25,12 @@ const NON_RETRIABLE_LOAD_ERRORS = new Set([
   "inbound_email_tenant_mismatch",
 ]);
 
+const failureEnvelopeSchema = z.object({
+  tenantId: z.string().optional(),
+  subject: z.object({ id: z.string().optional() }).optional(),
+  dispatchRequestId: z.string().optional(),
+});
+
 function getWorkflowAdminClient() {
   return requireWorkflowAdminClient("inbound_email");
 }
@@ -32,13 +39,19 @@ function getProviderClient(
   receivedViaConnection: boolean,
 ): InboundProviderClient {
   const apiKey = serverEnv.RESEND_API_KEY;
-  if (!receivedViaConnection && !apiKey)
+
+  if (!receivedViaConnection && !apiKey) {
     throw new NonRetriableError("inbound_email_provider_unconfigured");
+  }
+
   return {
     tenantKey: async (tenantId) => {
       const connection = await readSystemTenantSender(tenantId);
-      if (!connection?.is_connected || !connection.resend_api_key_encrypted)
+
+      if (!connection?.is_connected || !connection.resend_api_key_encrypted) {
         throw new Error("inbound_email_connection_unavailable");
+      }
+
       return decryptResendApiKey(connection.resend_api_key_encrypted);
     },
     fetchReceivedEmail: getReceivedEmail,
@@ -54,120 +67,170 @@ function getProviderClient(
  * conversation; body retrieval exhaustion keeps a visible failed placeholder
  * for authorized staff retry.
  */
-export const inboundEmailProcessing = inngest.createFunction(
-  {
-    id: "inbound-email-processing",
-    triggers: [{ event: EMAIL_INBOUND_PROCESS_EVENT }],
-    retries: 4,
-    concurrency: [{ key: "event.data.tenantId", limit: 3 }],
-    throttle: { limit: 8, period: "1s" },
-    onFailure: async ({ event, error }) => {
-      const original = event.data.event?.data as
-        | {
-            tenantId?: string;
-            subject?: { id?: string };
-            dispatchRequestId?: string;
-          }
-        | undefined;
-      const inboundEmailRowId = original?.subject?.id;
+export function createInboundEmailProcessing(deps?: {
+  routeReadyInboundEmail?: typeof routeReadyInboundEmail;
+}) {
+  const routeInbound = deps?.routeReadyInboundEmail ?? routeReadyInboundEmail;
 
-      if (!inboundEmailRowId) return;
+  return inngest.createFunction(
+    {
+      id: "inbound-email-processing",
+      triggers: [{ event: EMAIL_INBOUND_PROCESS_EVENT }],
+      retries: 4,
+      concurrency: [{ key: "event.data.tenantId", limit: 3 }],
+      throttle: { limit: 8, period: "1s" },
+      onFailure: async ({ event, error }) => {
+        const parsedOriginal = failureEnvelopeSchema.safeParse(
+          event.data.event?.data,
+        );
 
-      const client = getWorkflowAdminClient();
-      await recordInboundProcessingFailure(
-        client,
-        {
-          tenantId: original?.tenantId,
-          inboundEmailRowId,
-          dispatchRequestId: original?.dispatchRequestId,
-        },
-        error?.message,
-      );
-    },
-  },
-  async ({ event, step }) => {
-    const envelope = parseWorkflowEnvelopeOrThrow(event.data);
-    const target = {
-      tenantId: envelope.tenantId,
-      inboundEmailRowId: envelope.subject.id,
-      dispatchRequestId: envelope.dispatchRequestId,
-    };
+        const original = parsedOriginal.success ? parsedOriginal.data : null;
+        const inboundEmailRowId = original?.subject?.id;
 
-    const placeholder = await step.run("load-inbound-placeholder", async () => {
-      try {
-        const client = getWorkflowAdminClient();
-        if (!(await claimInboundRun(client, target)))
-          return { superseded: true as const };
-        const row = await loadInboundEmailForWorkflow(client, target);
-        return {
-          receivedViaConnection: row.received_via_connection,
-          supportMessageId: row.support_message_id,
-          bodyStatus: row.body_retrieval_status,
-          attachmentStatus: row.attachment_retrieval_status,
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "";
-        if (NON_RETRIABLE_LOAD_ERRORS.has(message)) {
-          throw new NonRetriableError(message);
+        if (!inboundEmailRowId) {
+          return;
         }
-        throw error;
+
+        const client = getWorkflowAdminClient();
+        await recordInboundProcessingFailure(
+          client,
+          {
+            tenantId: original?.tenantId,
+            inboundEmailRowId,
+            dispatchRequestId: original?.dispatchRequestId,
+          },
+          error?.message,
+        );
+      },
+    },
+    async ({ event, step }) => {
+      const envelope = parseWorkflowEnvelopeOrThrow(event.data);
+
+      const target = {
+        tenantId: envelope.tenantId,
+        inboundEmailRowId: envelope.subject.id,
+        dispatchRequestId: envelope.dispatchRequestId,
+      };
+
+      const placeholder = await step.run(
+        "load-inbound-placeholder",
+        async () => {
+          try {
+            const client = getWorkflowAdminClient();
+
+            if (!(await claimInboundRun(client, target))) {
+              return { superseded: true as const };
+            }
+
+            const row = await loadInboundEmailForWorkflow(client, target);
+
+            return {
+              receivedViaConnection: row.received_via_connection,
+              supportMessageId: row.support_message_id,
+              bodyStatus: row.body_retrieval_status,
+              attachmentStatus: row.attachment_retrieval_status,
+            };
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+
+            if (NON_RETRIABLE_LOAD_ERRORS.has(message)) {
+              throw new NonRetriableError(message);
+            }
+
+            throw error;
+          }
+        },
+      );
+
+      if ("superseded" in placeholder) {
+        return { superseded: true };
       }
-    });
-    if ("superseded" in placeholder) return { superseded: true };
 
-    const body = await step.run("retrieve-inbound-body", async () => {
-      const client = getWorkflowAdminClient();
-      if (!(await claimInboundRun(client, target)))
-        return { superseded: true as const };
-      if (await holdInboundForInactiveTenant(client, target))
-        return { held: true as const };
-      const result = await retrieveInboundBody(
-        client,
-        getProviderClient(placeholder.receivedViaConnection),
-        target,
+      const body = await step.run("retrieve-inbound-body", async () => {
+        const client = getWorkflowAdminClient();
+
+        if (!(await claimInboundRun(client, target))) {
+          return { superseded: true as const };
+        }
+
+        if (await holdInboundForInactiveTenant(client, target)) {
+          return { held: true as const };
+        }
+
+        const result = await retrieveInboundBody(
+          client,
+          getProviderClient(placeholder.receivedViaConnection),
+          target,
+        );
+
+        return result.status === "held" ? { held: true as const } : result;
+      });
+
+      if ("superseded" in body || "held" in body) {
+        return body;
+      }
+
+      const attachments = await step.run(
+        "list-inbound-attachments",
+        async () => {
+          const client = getWorkflowAdminClient();
+
+          if (!(await claimInboundRun(client, target))) {
+            return { superseded: true as const };
+          }
+
+          if (await holdInboundForInactiveTenant(client, target)) {
+            return { held: true as const };
+          }
+
+          const result = await listInboundAttachments(
+            client,
+            getProviderClient(placeholder.receivedViaConnection),
+            target,
+          );
+
+          return result.status === "held" ? { held: true as const } : result;
+        },
       );
-      return result.status === "held" ? { held: true as const } : result;
-    });
-    if ("superseded" in body || "held" in body) return body;
 
-    const attachments = await step.run("list-inbound-attachments", async () => {
-      const client = getWorkflowAdminClient();
-      if (!(await claimInboundRun(client, target)))
-        return { superseded: true as const };
-      if (await holdInboundForInactiveTenant(client, target))
-        return { held: true as const };
-      const result = await listInboundAttachments(
-        client,
-        getProviderClient(placeholder.receivedViaConnection),
-        target,
-      );
-      return result.status === "held" ? { held: true as const } : result;
-    });
-    if ("superseded" in attachments || "held" in attachments)
-      return attachments;
+      if ("superseded" in attachments || "held" in attachments) {
+        return attachments;
+      }
 
-    const routing = await step.run("route-to-support-hub", async () => {
-      const client = getWorkflowAdminClient();
-      if (!(await claimInboundRun(client, target)))
-        return { superseded: true as const };
-      if (await holdInboundForInactiveTenant(client, target))
-        return { held: true as const };
-      const result = await routeReadyInboundEmail(
-        client,
-        target,
-        undefined,
-        undefined,
-        getWorkflowAdminClient,
-      );
-      return result.status === "held" ? { held: true as const } : result;
-    });
-    if ("superseded" in routing || "held" in routing) return routing;
+      const routing = await step.run("route-to-support-hub", async () => {
+        const client = getWorkflowAdminClient();
 
-    return {
-      alreadyRouted: Boolean(placeholder.supportMessageId),
-      body,
-      attachments,
-      routing,
-    };
-  },
-);
+        if (!(await claimInboundRun(client, target))) {
+          return { superseded: true as const };
+        }
+
+        if (await holdInboundForInactiveTenant(client, target)) {
+          return { held: true as const };
+        }
+
+        const result = await routeInbound(
+          client,
+          target,
+          undefined,
+          undefined,
+          getWorkflowAdminClient,
+        );
+
+        return result.status === "held" ? { held: true as const } : result;
+      });
+
+      if ("superseded" in routing || "held" in routing) {
+        return routing;
+      }
+
+      return {
+        alreadyRouted: Boolean(placeholder.supportMessageId),
+        body,
+        attachments,
+        routing,
+      };
+    },
+  );
+}
+
+export const inboundEmailProcessing = createInboundEmailProcessing();

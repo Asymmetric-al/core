@@ -5,10 +5,10 @@ import {
   createEveAuditStore,
   createGithubBotEveAuditIdentity,
 } from "@asym/api/eve/audit";
-import {
-  executeEveGithubOperation,
-  type EveGithubChangedFile,
-  type EveGithubOperatorRequest,
+import { executeEveGithubOperation } from "@asym/api/eve/github-operator";
+import type {
+  EveGithubChangedFile,
+  EveGithubOperatorRequest,
 } from "@asym/api/eve/github-operator";
 import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 
@@ -50,7 +50,10 @@ export interface EveGithubToolRequest {
 }
 
 function required<T>(value: T | undefined, name: string): T {
-  if (value === undefined) throw new Error(`GitHub operator requires ${name}.`);
+  if (value === undefined) {
+    throw new Error(`GitHub operator requires ${name}.`);
+  }
+
   return value;
 }
 
@@ -60,22 +63,27 @@ function toOperationRequest(
   sessionPurpose: EveGithubOperatorSessionPurpose,
 ): EveGithubOperatorRequest {
   const productDirection = isEveGithubProductDirectionPurpose(sessionPurpose);
+
   switch (input.operation) {
-    case "create_issue":
+    case "create_issue": {
       return {
         operation: input.operation,
         body: required(input.body, "body"),
         labels: input.labels,
         title: required(input.title, "title"),
       };
-    case "create_branch":
+    }
+
+    case "create_branch": {
       return {
         operation: input.operation,
         baseBranch: required(input.baseBranch, "baseBranch"),
         branch: required(input.branch, "branch"),
         issueNumber: required(input.issueNumber, "issueNumber"),
       };
-    case "open_pull_request":
+    }
+
+    case "open_pull_request": {
       return {
         operation: input.operation,
         baseBranch: required(input.baseBranch, "baseBranch"),
@@ -86,14 +94,18 @@ function toOperationRequest(
         productDirection,
         title: required(input.title, "title"),
       };
-    case "add_labels":
+    }
+
+    case "add_labels": {
       return {
         operation: input.operation,
         issueNumber: required(input.issueNumber, "issueNumber"),
         labels: required(input.labels, "labels"),
         targetNumber: required(input.targetNumber, "targetNumber"),
       };
-    case "rerun_failed_workflow":
+    }
+
+    case "rerun_failed_workflow": {
       return {
         operation: input.operation,
         expectedRunAttempt: required(
@@ -103,7 +115,9 @@ function toOperationRequest(
         issueNumber: required(input.issueNumber, "issueNumber"),
         workflowRunId: required(input.workflowRunId, "workflowRunId"),
       };
-    case "update_pull_request":
+    }
+
+    case "update_pull_request": {
       return {
         operation: input.operation,
         issueNumber: required(input.issueNumber, "issueNumber"),
@@ -113,7 +127,9 @@ function toOperationRequest(
         ),
         state: required(input.state, "state"),
       };
-    case "push_safe_fix":
+    }
+
+    case "push_safe_fix": {
       return {
         operation: input.operation,
         approvalId: input.approvalId,
@@ -123,28 +139,38 @@ function toOperationRequest(
         issueNumber: required(input.issueNumber, "issueNumber"),
         productDirection,
       };
+    }
+
+    default: {
+      throw new Error("Unsupported GitHub operator operation.");
+    }
   }
+}
+
+function changedFileStatus(code: string): EveGithubChangedFile["status"] {
+  if (code.includes("D")) {
+    return "deleted";
+  }
+
+  return code === "??" || code.includes("A") ? "added" : "modified";
 }
 
 function parseStatus(
   output: string,
 ): Map<string, EveGithubChangedFile["status"]> {
   const status = new Map<string, EveGithubChangedFile["status"]>();
+
   for (const entry of output.split("\0").filter(Boolean)) {
     const code = entry.slice(0, 2);
     const path = entry.slice(3);
+
     if (!path || code.includes("R") || code.includes("C")) {
       throw new Error("Safe fixes do not support renamed or copied files.");
     }
-    status.set(
-      path,
-      code.includes("D")
-        ? "deleted"
-        : code === "??" || code.includes("A")
-          ? "added"
-          : "modified",
-    );
+
+    status.set(path, changedFileStatus(code));
   }
+
   return status;
 }
 
@@ -156,32 +182,47 @@ async function loadChangedFiles(
     command:
       "git -C /workspace/repo status --porcelain=v1 -z --untracked-files=all",
   });
+
   if (observed.exitCode !== 0) {
     throw new Error("The sandbox change set could not be inspected.");
   }
+
   const status = parseStatus(observed.stdout);
   const expected = [...new Set(expectedPaths)].sort();
   const actual = [...status.keys()].sort();
+
   if (JSON.stringify(expected) !== JSON.stringify(actual)) {
     throw new Error(
       "The declared safe-fix paths do not match the sandbox change set.",
     );
   }
+
   const symlinks = await sandbox.run({
     command: "find /workspace/repo -type l -printf '%P\\0'",
   });
+
   if (symlinks.exitCode !== 0) {
     throw new Error("The sandbox file types could not be inspected.");
   }
+
   const changedSymlinks = symlinks.stdout
     .split("\0")
     .filter((path) => expected.includes(path));
+
   if (changedSymlinks.length > 0) {
     throw new Error("Safe fixes do not support symbolic links.");
   }
-  return Promise.all(
+
+  return await Promise.all(
     expected.map(async (path) => {
-      const fileStatus = status.get(path)!;
+      const fileStatus = status.get(path);
+
+      if (fileStatus === undefined) {
+        throw new Error(
+          "The declared safe-fix paths do not match the sandbox change set.",
+        );
+      }
+
       const content =
         fileStatus === "deleted"
           ? undefined
@@ -189,6 +230,7 @@ async function loadChangedFiles(
               encoding: "utf-8",
               path: `/workspace/repo/${path}`,
             })) ?? undefined);
+
       return { content, path, status: fileStatus };
     }),
   );
@@ -202,6 +244,7 @@ export function eveGithubOperationRunId(
   const hex = createHash("sha256")
     .update(JSON.stringify({ deliveryId, request, sessionPurpose }))
     .digest("hex");
+
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -218,6 +261,7 @@ export async function runEveGithubOperatorTool(input: {
 }) {
   const actorProfileId = process.env.EVE_GITHUB_ACTOR_PROFILE_ID?.trim();
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
+
   if (
     !actorProfileId ||
     !tenantId ||
@@ -228,10 +272,14 @@ export async function runEveGithubOperatorTool(input: {
       "Eve's tenant-linked GitHub service principal is unavailable.",
     );
   }
+
   const workerClient =
     input.supabaseAdmin ??
     (await resolveGithubWorkerAdminClient(input.auth ?? null));
-  if (!workerClient) throw new Error("Eve's governance store is unavailable.");
+
+  if (!workerClient) {
+    throw new Error("Eve's governance store is unavailable.");
+  }
 
   const changedFiles =
     input.request.operation === "push_safe_fix"
@@ -240,6 +288,7 @@ export async function runEveGithubOperatorTool(input: {
           required(input.request.changedPaths, "changedPaths"),
         )
       : [];
+
   const identity = createGithubBotEveAuditIdentity({
     actorProfileId,
     actorRole: "super_admin",
@@ -251,7 +300,8 @@ export async function runEveGithubOperatorTool(input: {
     initiatorType: "github_sender",
     tenantId,
   });
-  return executeEveGithubOperation(
+
+  return await executeEveGithubOperation(
     {
       accountableTrigger: input.accountableTrigger,
       actorProfileId,

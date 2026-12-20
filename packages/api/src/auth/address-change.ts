@@ -8,24 +8,31 @@ import {
   doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
-  type DoorwayContext,
-  type DoorwayProducer,
-  type DoorwayView,
+} from "./doorway-page";
+import type {
+  DoorwayContext,
+  DoorwayProducer,
+  DoorwayView,
 } from "./doorway-page";
 import { defaultHome, landingKey, signInPath } from "./doorway-password";
 import { providerUnavailable } from "./sign-in-answers";
+import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail } from "../identity/auth-mail-store";
+import type { AuthMailRequest } from "../identity/auth-mail-store";
 import {
   advanceLoginLinkEpoch,
   finishAddressChange,
   recordAddressChange,
-  type AddressChangeKind,
-  type LandingKey,
+} from "../identity/protected-links";
+import type {
+  AddressChangeKind,
+  LandingKey,
 } from "../identity/protected-links";
 
 const ATTEMPTS = 3;
 
 type Person = { id: string; email: string };
+
 type Ready = {
   status: "ready";
   requestId: string;
@@ -76,8 +83,13 @@ async function signedInPerson(): Promise<Person | null | "unavailable"> {
   try {
     const supabase = await createClient(null);
     const { data, error } = await supabase.auth.getUser();
-    if (error && providerUnavailable(error)) return "unavailable";
+
+    if (error && providerUnavailable(error)) {
+      return "unavailable";
+    }
+
     const user = data.user;
+
     return user?.id && user.email ? { id: user.id, email: user.email } : null;
   } catch {
     return "unavailable";
@@ -88,11 +100,13 @@ async function ensureEarlierLinksEnded(userId: string): Promise<boolean> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {
       await advanceLoginLinkEpoch(userId);
+
       return true;
     } catch {
       continue;
     }
   }
+
   return false;
 }
 
@@ -103,9 +117,14 @@ async function applyLoginAddressChange(
   ready: Ready,
 ): Promise<"applied" | "declined" | "unavailable" | "unfinished"> {
   const set = await setLoginAddress(person.id, ready.newEmail);
-  if (set === "unavailable") return "unavailable";
+
+  if (set === "unavailable") {
+    return "unavailable";
+  }
+
   const applied = set === "changed";
   let finished: "applied" | "declined" | "refused";
+
   try {
     finished = await finishAddressChange(
       key,
@@ -117,13 +136,25 @@ async function applyLoginAddressChange(
   } catch {
     return applied ? "unfinished" : "declined";
   }
-  if (!applied) return "declined";
-  if (finished !== "applied" && !(await ensureEarlierLinksEnded(person.id)))
+
+  if (!applied) {
+    return "declined";
+  }
+
+  if (finished !== "applied" && !(await ensureEarlierLinksEnded(person.id))) {
     return "unfinished";
+  }
+
   return "applied";
 }
 
+type AddressNotice = (
+  request: AuthMailRequest<"auth_address_changed">,
+  mail: Parameters<typeof deliverAuthMail>[1],
+) => Promise<Pick<MailOutcome, "status">>;
+
 async function tellOldAddress(
+  notify: AddressNotice,
   tenantId: string,
   userId: string,
   oldEmail: string,
@@ -131,8 +162,12 @@ async function tellOldAddress(
 ): Promise<void> {
   try {
     const sender = await readAuthSender(tenantId);
-    if (!sender) return;
-    const told = await deliverAuthMail(
+
+    if (!sender) {
+      return;
+    }
+
+    const told = await notify(
       {
         tenantId,
         purpose: "auth_address_changed",
@@ -141,14 +176,19 @@ async function tellOldAddress(
       },
       addressChangedMail(sender.fromName),
     );
-    if (told.status !== "sent" && told.status !== "suppressed")
+
+    if (told.status !== "sent" && told.status !== "suppressed") {
       console.error("[auth] address_change_notice_not_sent");
+    }
   } catch {
     console.error("[auth] address_change_notice_not_sent");
   }
 }
 
-function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
+export function addressChangeProducer(
+  kind: AddressChangeKind,
+  notify: AddressNotice,
+): DoorwayProducer {
   function landing(context: DoorwayContext, error?: string): DoorwayView {
     return {
       ...VIEWS[kind],
@@ -167,38 +207,70 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
 
   async function admit(recipientUserId: string | null, recoveryPath: string) {
     const person = await signedInPerson();
-    if (person === "unavailable") return doorwayUnavailable(recoveryPath);
-    if (!person || !recipientUserId || person.id !== recipientUserId)
+
+    if (person === "unavailable") {
+      return doorwayUnavailable(recoveryPath);
+    }
+
+    if (!person || !recipientUserId || person.id !== recipientUserId) {
       return doorwayResponse(signInView(), { status: 401 });
+    }
+
     return null;
   }
 
   async function act(context: DoorwayContext, form: URLSearchParams) {
-    if (form.get("step") !== "confirm") return doorwayRefused(context);
+    if (form.get("step") !== "confirm") {
+      return doorwayRefused(context);
+    }
+
     const person = await signedInPerson();
-    if (person === "unavailable")
+
+    if (person === "unavailable") {
       return doorwayUnavailable(context.recoveryPath);
-    if (!person) return doorwayResponse(signInView(), { status: 401 });
+    }
+
+    if (!person) {
+      return doorwayResponse(signInView(), { status: 401 });
+    }
+
     const key = landingKey(context);
     const recorded = await recordAddressChange(key, kind, person.id);
-    if (recorded.status === "refused") return doorwayRefused(context);
-    if (recorded.status === "waiting") return done(context, waitingView());
-    if (recorded.status === "declined")
+
+    if (recorded.status === "refused") {
+      return doorwayRefused(context);
+    }
+
+    if (recorded.status === "waiting") {
+      return done(context, waitingView());
+    }
+
+    if (recorded.status === "declined") {
       return done(context, unchangedView(context.surface));
+    }
+
     const outcome = await applyLoginAddressChange(key, kind, person, recorded);
-    if (outcome === "declined")
+
+    if (outcome === "declined") {
       return done(context, unchangedView(context.surface));
-    if (outcome !== "unavailable")
+    }
+
+    if (outcome !== "unavailable") {
       after(() =>
         tellOldAddress(
+          notify,
           context.tenantId,
           person.id,
           recorded.oldEmail,
           recorded.requestId,
         ),
       );
-    if (outcome === "applied")
+    }
+
+    if (outcome === "applied") {
       return done(context, changedView(recorded.newEmail, context.surface));
+    }
+
     return doorwayResponse(
       landing(
         context,
@@ -213,6 +285,10 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
 
 export const addressChangeCurrentProducer = addressChangeProducer(
   "address_change_current",
+  deliverAuthMail,
 );
-export const addressChangeNewProducer =
-  addressChangeProducer("address_change_new");
+
+export const addressChangeNewProducer = addressChangeProducer(
+  "address_change_new",
+  deliverAuthMail,
+);

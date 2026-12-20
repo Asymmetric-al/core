@@ -18,11 +18,26 @@ export function isPressInShortcutHelp({
   reason: string;
   event?: Event;
 }): boolean {
-  if (reason !== "outside-press") return false;
+  if (reason !== "outside-press") {
+    return false;
+  }
+
   const target = event?.target;
-  if (!(target instanceof Element)) return false;
-  if (target.closest(`[${SHORTCUT_HELP_ATTRIBUTE}]`)) return true;
+
+  if (!(target instanceof Element)) {
+    return false;
+  }
+
+  if (target.closest(`[${SHORTCUT_HELP_ATTRIBUTE}]`)) {
+    return true;
+  }
+
   // The backdrop sits beside the popup, inside the same dialog portal.
   const portal = target.closest('[data-slot="dialog-portal"]');
-  return portal?.querySelector(`[${SHORTCUT_HELP_ATTRIBUTE}]`) != null;
+
+  if (portal === null) {
+    return false;
+  }
+
+  return portal.querySelector(`[${SHORTCUT_HELP_ATTRIBUTE}]`) !== null;
 }

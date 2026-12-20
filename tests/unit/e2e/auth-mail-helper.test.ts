@@ -5,8 +5,8 @@ import {
   deleteUser,
   findUserIdByEmail,
   readAuthMailEnv,
-  type AuthMailEnv,
 } from "../../../tests/e2e/helpers/auth-mail";
+import type { AuthMailEnv } from "../../../tests/e2e/helpers/auth-mail";
 
 /**
  * AL-2674, phase 15: the auth email helpers write memberships to the stack's
@@ -61,8 +61,14 @@ describe("the auth email helpers' database", () => {
   it("writes no membership to a database with a query host", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ id: "user-1" }))),
+      vi.fn(async () =>
+        Response.json(
+          { id: "user-1" },
+          { headers: { "content-type": "text/plain;charset=UTF-8" } },
+        ),
+      ),
     );
+
     const env: AuthMailEnv = {
       supabaseUrl: LOCAL.NEXT_PUBLIC_SUPABASE_URL,
       anonKey: LOCAL.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -70,6 +76,7 @@ describe("the auth email helpers' database", () => {
       mailUrl: LOCAL.E2E_AUTH_MAIL_URL,
       dbUrl: QUERY_HOSTS[2][1],
     };
+
     await expect(
       createConfirmedUser(env, {
         email: "auth-mail@example.test",
@@ -114,9 +121,13 @@ describe("the auth email helpers' service-role requests", () => {
   ])(
     "%s sends nothing to a Supabase address not on this machine",
     async (_name, call) => {
-      const fetch = vi.fn(
-        async () => new Response(JSON.stringify({ id: "user-1" })),
+      const fetch = vi.fn(async () =>
+        Response.json(
+          { id: "user-1" },
+          { headers: { "content-type": "text/plain;charset=UTF-8" } },
+        ),
       );
+
       vi.stubGlobal("fetch", fetch);
       await expect(call()).rejects.toThrow(
         /only against a local Supabase stack, not abc\.supabase\.co/,

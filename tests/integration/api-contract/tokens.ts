@@ -5,7 +5,9 @@
  */
 import { createHmac } from "node:crypto";
 
-export type JwtClaims = Record<string, unknown>;
+import type { JsonObject } from "../../../packages/database/types/json";
+
+export type JwtClaims = JsonObject & { role: string };
 
 const encode = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -16,22 +18,26 @@ export function mintToken(
   secret: string,
   options: { now?: number; ttlSeconds?: number } = {},
 ): string {
-  if (secret.length < 32)
+  if (secret.length < 32) {
     throw new Error("JWT secret must be at least 32 characters");
+  }
+
   const now = options.now ?? Math.floor(Date.now() / 1000);
+
   const body = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
     ...claims,
     iat: now,
     exp: now + (options.ttlSeconds ?? 3600),
   })}`;
+
   return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
 }
 
 export type AuthUserRow = {
   id: string;
   email: string | null;
-  raw_app_meta_data: Record<string, unknown> | null;
-  raw_user_meta_data: Record<string, unknown> | null;
+  raw_app_meta_data: JsonObject | null;
+  raw_user_meta_data: JsonObject | null;
 };
 
 /**
@@ -39,7 +45,7 @@ export type AuthUserRow = {
  * and `user_metadata` come from the row's raw metadata, which is where
  * `authz.current_tenant_id()` reads `app_metadata.tenant_id`.
  */
-export function claimsForAuthUser(user: AuthUserRow): JwtClaims {
+export function claimsForAuthUser(user: AuthUserRow) {
   return {
     sub: user.id,
     role: "authenticated",

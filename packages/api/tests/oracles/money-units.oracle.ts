@@ -1,11 +1,7 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
-import fc from "fast-check";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
+import * as fc from "fast-check";
+import { z } from "zod";
 
 import {
   CURRENCY_METADATA,
@@ -13,10 +9,11 @@ import {
   fromStripeMinorUnits,
   parseMoneyToMinorUnits,
   toStripeMinorUnits,
-  type StripeMoneyOperation,
 } from "../../src/money";
+import type { StripeMoneyOperation } from "../../src/money";
 
 type Outcome = { units: number } | { refused: true };
+
 type ObservedOutcome = Outcome | { crash: string };
 
 const REFUSAL_LIMIT =
@@ -41,17 +38,23 @@ const UNKNOWN_CODES = [
 
 function tableExponent(code: string): number {
   const entry = CURRENCY_METADATA[code];
-  if (entry === undefined) throw new Error(`no metadata for ${code}`);
+
+  if (entry === undefined) {
+    throw new Error(`no metadata for ${code}`);
+  }
+
   return entry.exponent;
 }
 
 function exactDecimal(units: bigint, exponent: number): string {
   const magnitude = units < 0n ? -units : units;
   const digits = magnitude.toString().padStart(exponent + 1, "0");
+
   const major =
     exponent === 0
       ? digits
       : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+
   return `${units < 0n ? "-" : ""}${major}`;
 }
 
@@ -59,16 +62,19 @@ function outcomeOf(run: () => number): ObservedOutcome {
   try {
     return { units: run() };
   } catch (error) {
-    if (error instanceof MoneyError) return REFUSED;
+    if (error instanceof MoneyError) {
+      return REFUSED;
+    }
+
     return { crash: error instanceof Error ? error.name : "non-error throw" };
   }
 }
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -79,6 +85,7 @@ const replaceAt = (
   );
 
 type ExactAmount = { code: string; units: number };
+
 type ExactPlan = ExactAmount & { text: string };
 
 const NO_UNITS = "no units";
@@ -100,8 +107,9 @@ const planExactAmount = (amount: ExactAmount): ExactPlan => ({
 
 const owedUnits = (plan: ExactPlan): Outcome => ({ units: plan.units });
 
-function exactAmountStates(plan: ExactPlan): Array<string> {
+function exactAmountStates(plan: ExactPlan): string[] {
   const exponent = tableExponent(plan.code);
+
   return [
     ...(plan.units === 0 ? [NO_UNITS] : []),
     ...(plan.units === Number.MAX_SAFE_INTEGER ? [LARGEST_AMOUNT] : []),
@@ -123,7 +131,7 @@ const parseExactAmount = (
 
 const checkParsed =
   (law: string) =>
-  (_plan: unknown, trace: ReadonlyArray<Observation>, owed: Outcome) =>
+  (_plan: unknown, trace: readonly Observation[], owed: Outcome) =>
     differs("parsed", law, seenAt(trace, "parsed"), owed) ?? pass;
 
 const checkExactUnits = checkParsed("exact units");
@@ -135,15 +143,15 @@ oracleProperty({
       "For every supported currency and every safe-integer count of minor units, parsing the exact decimal of that count returns the count.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Canonical full-width decimal strings only. The metadata supplies the exponent. Separate properties cover written widths and numeric inputs. The accepted parser grammar does not specify surrounding spaces or a leading plus." +
-      REFUSAL_LIMIT,
+    limits: `Canonical full-width decimal strings only. The metadata supplies the exponent. Separate properties cover written widths and numeric inputs. The accepted parser grammar does not specify surrounding spaces or a leading plus.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
     arbitrary: exactAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       NO_UNITS,
       LARGEST_AMOUNT,
@@ -218,6 +226,7 @@ type WholeAmount = { code: string; whole: number };
 
 const WHOLE_NUMBER_IN_THREE_DECIMALS =
   "a whole number in a three-decimal currency";
+
 const NEGATIVE_WHOLE_NUMBER = "a negative whole number";
 
 const wholeAmounts: fc.Arbitrary<WholeAmount> = fc.record({
@@ -229,7 +238,7 @@ const owedWholeUnits = (plan: WholeAmount): Outcome => ({
   units: Number(BigInt(plan.whole) * 10n ** BigInt(tableExponent(plan.code))),
 });
 
-const wholeAmountStates = (plan: WholeAmount): Array<string> => [
+const wholeAmountStates = (plan: WholeAmount): string[] => [
   ...(tableExponent(plan.code) === 3 ? [WHOLE_NUMBER_IN_THREE_DECIMALS] : []),
   ...(plan.whole < 0 ? [NEGATIVE_WHOLE_NUMBER] : []),
 ];
@@ -252,15 +261,15 @@ oracleProperty({
       "For every supported currency and every whole number of major units within one billion of zero given as a number, parsing returns that many major units counted in minor units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "This law covers whole numeric major units within one billion of zero. Numbers with a fraction the currency counts exactly belong to money.parse.reads-exact-fractional-numbers. The precision law exercises exactly representable binary fractions finer than the currency." +
-      REFUSAL_LIMIT,
+    limits: `This law covers whole numeric major units within one billion of zero. Numbers with a fraction the currency counts exactly belong to money.parse.reads-exact-fractional-numbers. The precision law exercises exactly representable binary fractions finer than the currency.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
     arbitrary: wholeAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [WHOLE_NUMBER_IN_THREE_DECIMALS, NEGATIVE_WHOLE_NUMBER],
     constructed: [
       {
@@ -299,6 +308,7 @@ type FractionalAmount = {
   numerator: number;
   negative: boolean;
 };
+
 type FractionalPlan = FractionalAmount & { amount: number };
 
 const NUMERIC_QUARTER = "numeric 1.25 USD";
@@ -318,6 +328,7 @@ const fractionalAmounts: fc.Arbitrary<FractionalAmount> = fc.record({
 function planFractionalAmount(amount: FractionalAmount): FractionalPlan {
   const parts = 2 ** tableExponent(amount.code);
   const numerator = 1 + ((amount.numerator - 1) % (parts - 1));
+
   return {
     ...amount,
     numerator,
@@ -327,13 +338,15 @@ function planFractionalAmount(amount: FractionalAmount): FractionalPlan {
 
 function owedFractionalUnits(plan: FractionalPlan): Outcome {
   const exponent = BigInt(tableExponent(plan.code));
+
   const magnitude =
     BigInt(plan.whole) * 10n ** exponent +
     BigInt(plan.numerator) * 5n ** exponent;
+
   return { units: Number(plan.negative ? -magnitude : magnitude) };
 }
 
-const fractionalStates = (plan: FractionalPlan): Array<string> => [
+const fractionalStates = (plan: FractionalPlan): string[] => [
   ...(plan.negative ? [NEGATIVE_FRACTION] : []),
   ...(tableExponent(plan.code) === 3 ? [FRACTION_IN_THREE_DECIMALS] : []),
   ...(plan.whole === 0 ? [FRACTION_ALONE] : []),
@@ -357,15 +370,15 @@ oracleProperty({
       "For every supported currency with a minor unit and every number of major units within one billion of zero whose fraction is a binary fraction the minor unit counts exactly, parsing returns that amount counted in minor units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it (#2994), and it is outside this law." +
-      REFUSAL_LIMIT,
+    limits: `Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it (#2994), and it is outside this law.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
     arbitrary: fractionalAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [NEGATIVE_FRACTION, FRACTION_IN_THREE_DECIMALS, FRACTION_ALONE],
     fixed: [
       {
@@ -422,6 +435,7 @@ type FinerAmount = {
   lastDigit: number;
   zerosAfter: number;
 };
+
 type FinerPlan = FinerAmount & { text: string; binaryFraction: number };
 
 const ONE_DIGIT_TOO_FINE = "one digit beyond the smallest unit";
@@ -442,6 +456,7 @@ function planFinerAmount(amount: FinerAmount): FinerPlan {
   const exponent = tableExponent(amount.code);
   const exact = exactDecimal(BigInt(amount.units), exponent);
   const finer = `${"0".repeat(amount.zerosBefore)}${amount.lastDigit}${"0".repeat(amount.zerosAfter)}`;
+
   return {
     ...amount,
     binaryFraction: (2 * (amount.units % 1_000_000) + 1) / 2 ** (exponent + 1),
@@ -451,7 +466,7 @@ function planFinerAmount(amount: FinerAmount): FinerPlan {
 
 const owedRefusal = (): Outcome => REFUSED;
 
-function finerAmountStates(plan: FinerPlan): Array<string> {
+function finerAmountStates(plan: FinerPlan): string[] {
   return [
     ...(plan.zerosBefore === 0 && plan.zerosAfter === 0
       ? [ONE_DIGIT_TOO_FINE]
@@ -478,7 +493,7 @@ function parseFinerAmount(
 
 function checkPrecisionRefused(
   _plan: FinerPlan,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) {
   return (
@@ -495,15 +510,15 @@ oracleProperty({
       "For every supported currency and every decimal that carries a non-zero digit beyond the currency's smallest unit, parsing refuses the amount and returns no units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Text has one nonzero excess digit with up to three zeros on either side. Numeric inputs are exact dyadic fractions with one excess decimal place. Other binary approximations are outside this law." +
-      REFUSAL_LIMIT,
+    limits: `Text has one nonzero excess digit with up to three zeros on either side. Numeric inputs are exact dyadic fractions with one excess decimal place. Other binary approximations are outside this law.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
     arbitrary: finerAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       ONE_DIGIT_TOO_FINE,
       ZEROS_THEN_A_DIGIT,
@@ -587,6 +602,7 @@ oracleProperty({
 });
 
 type UnsafeAmount = { code: string; beyond: number; negative: boolean };
+
 type UnsafePlan = UnsafeAmount & { text: string };
 
 const ONE_PAST_THE_LIMIT = "one unit past the largest safe amount";
@@ -602,6 +618,7 @@ const unsafeAmounts: fc.Arbitrary<UnsafeAmount> = fc.record({
 
 function planUnsafeAmount(amount: UnsafeAmount): UnsafePlan {
   const magnitude = BigInt(Number.MAX_SAFE_INTEGER) + BigInt(amount.beyond);
+
   return {
     ...amount,
     text: exactDecimal(
@@ -611,7 +628,7 @@ function planUnsafeAmount(amount: UnsafeAmount): UnsafePlan {
   };
 }
 
-const unsafeAmountStates = (plan: UnsafePlan): Array<string> => [
+const unsafeAmountStates = (plan: UnsafePlan): string[] => [
   ...(plan.beyond === 1 && !plan.negative ? [ONE_PAST_THE_LIMIT] : []),
   ...(plan.negative ? [PAST_THE_NEGATIVE_LIMIT] : []),
   ...(plan.negative && plan.beyond === 1 ? [ONE_BELOW_THE_LIMIT] : []),
@@ -635,15 +652,15 @@ oracleProperty({
       "For every supported currency and every decimal whose exact count of minor units is not a safe integer, parsing refuses the amount.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
-    limits:
-      "Counts up to one million units past the safe-integer limit on either side." +
-      REFUSAL_LIMIT,
+    limits: `Counts up to one million units past the safe-integer limit on either side.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
     arbitrary: unsafeAmounts,
     runs: 50,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [ONE_PAST_THE_LIMIT, PAST_THE_NEGATIVE_LIMIT, ONE_BELOW_THE_LIMIT],
     constructed: [
       {
@@ -698,26 +715,29 @@ type CurrencyCall =
   | { entry: "parse"; amount: number | string }
   | { entry: "send" | "read"; amount: number; operation: StripeMoneyOperation };
 
-const OPERATIONS: ReadonlyArray<StripeMoneyOperation> = ["charge", "payout"];
+const OPERATIONS: readonly StripeMoneyOperation[] = ["charge", "payout"];
 
-const currencyCalls: ReadonlyArray<CurrencyCall> = [
+const currencyCalls: readonly CurrencyCall[] = [
   { entry: "parse", amount: "1" },
   { entry: "parse", amount: "-1.25" },
   { entry: "parse", amount: 2 },
   { entry: "parse", amount: 0 },
   { entry: "parse", amount: 1.25 },
-  ...OPERATIONS.flatMap((operation): Array<CurrencyCall> => [
+  ...OPERATIONS.flatMap((operation): CurrencyCall[] => [
     { entry: "send", amount: 123, operation },
     { entry: "read", amount: 123, operation },
   ]),
 ];
 
+const amountKind = (amount: number | string) =>
+  z.string().safeParse(amount).success ? "string" : "number";
+
 type UnknownCurrency = { name: string; code: string; call: CurrencyCall };
 
-const unknownCurrencies: ReadonlyArray<UnknownCurrency> = UNKNOWN_CODES.flatMap(
+const unknownCurrencies: readonly UnknownCurrency[] = UNKNOWN_CODES.flatMap(
   (code) =>
     currencyCalls.map((call) => ({
-      name: `${code || "(empty)"} ${call.entry} ${call.entry === "parse" ? typeof call.amount : call.operation} ${call.amount}`,
+      name: `${code || "(empty)"} ${call.entry} ${call.entry === "parse" ? amountKind(call.amount) : call.operation} ${call.amount}`,
       code,
       call,
     })),
@@ -732,10 +752,14 @@ function tryUnknownCurrency(
   observe(
     "currency",
     outcomeOf(() => {
-      if (call.entry === "parse")
+      if (call.entry === "parse") {
         return parseMoneyToMinorUnits(call.amount, code);
-      if (call.entry === "send")
+      }
+
+      if (call.entry === "send") {
         return toStripeMinorUnits(call.amount, code, call.operation);
+      }
+
       return fromStripeMinorUnits(call.amount, code, call.operation);
     }),
   );
@@ -743,7 +767,7 @@ function tryUnknownCurrency(
 
 function checkCurrencyRefused(
   _plan: UnknownCurrency,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) {
   return (
@@ -763,9 +787,9 @@ oracleProperty({
       "For every unknown currency, parsing an amount and converting charge or payout units in either direction refuse the input.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
-    limits:
-      "Ten unlisted codes, with text and numeric amounts and both provider operations. The grammar for normalizing currency codes, including Unicode aliases that fold into listed codes, is undecided." +
-      REFUSAL_LIMIT,
+    limits: `Ten unlisted codes, with text and numeric amounts and both provider operations. The grammar for normalizing currency codes, including Unicode aliases that fold into listed codes, is undecided.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: [
     "src/money/index.ts#parseMoneyToMinorUnits",
@@ -800,17 +824,17 @@ type InvalidValue = {
   nonFinite?: "nan" | "up" | "down";
 };
 
-const invalidValues: ReadonlyArray<InvalidValue> = [
+const invalidValues: readonly InvalidValue[] = [
   { name: "an empty string", text: "" },
   { name: "words", text: "ten dollars" },
-  { name: "exponent notation", text: "1e3", exactUnits: 100000 },
-  { name: "a grouping separator", text: "1,000.00", exactUnits: 100000 },
+  { name: "exponent notation", text: "1e3", exactUnits: 100_000 },
+  { name: "a grouping separator", text: "1,000.00", exactUnits: 100_000 },
   { name: "a currency sign", text: "$1.00", exactUnits: 100 },
   { name: "a hexadecimal literal", text: "0x10", exactUnits: 1600 },
   { name: "two decimal points", text: "1.2.3" },
   { name: "two signs", text: "--1" },
-  { name: "digits outside ASCII", text: "١٢٣", exactUnits: 12300 },
-  { name: "a space inside the number", text: "1 000", exactUnits: 100000 },
+  { name: "digits outside ASCII", text: "١٢٣", exactUnits: 12_300 },
+  { name: "a space inside the number", text: "1 000", exactUnits: 100_000 },
   { name: "not a number", text: "", nonFinite: "nan" },
   { name: "positive infinity", text: "", nonFinite: "up" },
   { name: "negative infinity", text: "", nonFinite: "down" },
@@ -836,16 +860,19 @@ const parseInvalidValue = (
     ),
   );
 
-type ParseChoices = ReadonlyArray<Outcome>;
+type ParseChoices = readonly Outcome[];
 
 function checkParseChoices(
   law: string,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   allowed: ParseChoices,
 ) {
   const actual = seenAt(trace, "parsed");
-  if (allowed.some((choice) => !differs("parsed", law, actual, choice)))
+
+  if (allowed.some((choice) => !differs("parsed", law, actual, choice))) {
     return pass;
+  }
+
   return violation("parsed", "parse result outside the allowed outcomes", law, {
     actual,
     expected: allowed,
@@ -860,7 +887,7 @@ function allowedInputValues(plan: InvalidValue): ParseChoices {
 
 function checkInputValue(
   _plan: InvalidValue,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   allowed: ParseChoices,
 ) {
   return checkParseChoices("valid values", trace, allowed);
@@ -873,9 +900,9 @@ oracleProperty({
       "For every nonfinite number or text with no numeric amount, parsing refuses the input. For every alternative spelling with a numeric reading, parsing either refuses it or returns its exact units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "This USD corpus distinguishes meaningless inputs from alternative numeric spellings. The ADR specifies no complete input grammar." +
-      REFUSAL_LIMIT,
+    limits: `This USD corpus distinguishes meaningless inputs from alternative numeric spellings. The ADR specifies no complete input grammar.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: { enumerated: invalidValues },
@@ -900,6 +927,7 @@ oracleProperty({
 });
 
 type DecimalWidth = { code: string; coefficient: number; offset: number };
+
 const decimalWidths: fc.Arbitrary<DecimalWidth> = fc.record({
   code: fc.constantFrom(...SUPPORTED_CODES),
   coefficient: fc.integer({ min: -1_000_000, max: 1_000_000 }),
@@ -912,6 +940,7 @@ function planDecimalWidth({ code, coefficient, offset }: DecimalWidth) {
   const extra = Math.max(offset, 0);
   const decimal = exactDecimal(BigInt(coefficient), places);
   const suffix = extra > 0 && places === 0 ? "." : "";
+
   return {
     code,
     coefficient,
@@ -928,13 +957,14 @@ function allowedWidthUnits(plan: WrittenDecimal): ParseChoices {
   const units = Number(
     BigInt(plan.coefficient) * 10n ** BigInt(plan.exponent - plan.places),
   );
+
   return plan.extra ? [REFUSED, { units }] : [{ units }];
 }
 
 const SHORT_FRACTION = "a nonzero fractional digit at less than full width";
 const SURPLUS_ZEROS = "only zero digits beyond the currency precision";
 
-function widthStates(plan: WrittenDecimal): Array<string> {
+function widthStates(plan: WrittenDecimal): string[] {
   return [
     ...(plan.places > 0 &&
     plan.places < plan.exponent &&
@@ -957,7 +987,7 @@ function parseWrittenWidth(
 
 function checkWrittenWidth(
   _plan: WrittenDecimal,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   allowed: ParseChoices,
 ) {
   return checkParseChoices("written precision", trace, allowed);
@@ -970,15 +1000,15 @@ oracleProperty({
       "For every supported currency, ordinary decimals written within its supported precision keep their exact units. A spelling with surplus zero digits may be refused or return those same units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Signed coefficients up to one million in magnitude and up to three surplus zeros. The ADR does not settle whether lexically excessive zero precision is valid." +
-      REFUSAL_LIMIT,
+    limits: `Signed coefficients up to one million in magnitude and up to three surplus zeros. The ADR does not settle whether lexically excessive zero precision is valid.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
     arbitrary: decimalWidths,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [SHORT_FRACTION, SURPLUS_ZEROS],
     constructed: [
       {
@@ -987,7 +1017,7 @@ oracleProperty({
         build: (base): DecimalWidth => ({
           ...base,
           code: "USD",
-          coefficient: (base.coefficient % 10000) * 10 + 2,
+          coefficient: (base.coefficient % 10_000) * 10 + 2,
           offset: -1,
         }),
       },
@@ -1033,7 +1063,11 @@ function tableRules(
   operation: StripeMoneyOperation,
 ): ProviderRules {
   const entry = CURRENCY_METADATA[code];
-  if (entry === undefined) throw new Error(`no metadata for ${code}`);
+
+  if (entry === undefined) {
+    throw new Error(`no metadata for ${code}`);
+  }
+
   return operation === "charge"
     ? {
         canonical: entry.exponent,
@@ -1052,12 +1086,20 @@ function sameValueAt(
   fromExponent: number,
   toExponent: number,
 ): bigint | null {
-  if (!Number.isSafeInteger(units)) return null;
+  if (!Number.isSafeInteger(units)) {
+    return null;
+  }
+
   const numerator = BigInt(units) * 10n ** BigInt(toExponent);
   const denominator = 10n ** BigInt(fromExponent);
-  if (numerator % denominator !== 0n) return null;
+
+  if (numerator % denominator !== 0n) {
+    return null;
+  }
+
   const amount = numerator / denominator;
   const limit = BigInt(Number.MAX_SAFE_INTEGER);
+
   return amount > limit || amount < -limit ? null : amount;
 }
 
@@ -1075,8 +1117,10 @@ const LAST_DIGIT_RULE = "an amount the provider's multiple forbids";
 const PAYOUT = "a payout";
 const FRACTION_OF_A_UNIT = "a fraction of a minor unit";
 const INEXACT_COARSER_UNIT = "an amount between two coarser provider units";
+
 const EXACT_COARSER_UNIT =
   "an amount exactly divisible into coarser provider units";
+
 const TOO_LARGE_FOR_THE_PROVIDER = "an amount too large in provider units";
 const ROUND_AMOUNT_PAST_THE_LIMIT = 90_071_992_547_410;
 
@@ -1107,14 +1151,16 @@ const providerAmounts: fc.Arbitrary<ProviderAmount> = fc.record({
 function owedProviderAmount(plan: ProviderAmount): Outcome {
   const rules = tableRules(plan.code, plan.operation);
   const amount = sameValueAt(plan.units, rules.canonical, rules.provider);
+
   return amount !== null && amount % BigInt(rules.multiple) !== 0n
     ? REFUSED
     : unitsOrRefusal(amount);
 }
 
-function sendingStates(plan: ProviderAmount): Array<string> {
+function sendingStates(plan: ProviderAmount): string[] {
   const rules = tableRules(plan.code, plan.operation);
   const amount = sameValueAt(plan.units, rules.canonical, rules.provider);
+
   return [
     ...(rules.provider > rules.canonical ? [WIDER_PROVIDER_UNIT] : []),
     ...(amount !== null && amount % BigInt(rules.multiple) !== 0n
@@ -1144,7 +1190,7 @@ const sendToProvider = (
 
 const checkSent = (
   _plan: ProviderAmount,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) => differs("sent", "same value", seenAt(trace, "sent"), owed) ?? pass;
 
@@ -1158,15 +1204,15 @@ oracleProperty({
       'docs/adr/0208-currency-aware-minor-units.md :: "Provider-specific amount constraints, including the three-decimal last-digit rule, remain distinct from the canonical currency value."',
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
-    limits:
-      "The provider's exponent and multiple for each currency are read from the metadata table, which the ADR makes the authority; they are not checked against the provider's published list. An operation other than charge or payout is not generated: the type excludes it." +
-      REFUSAL_LIMIT,
+    limits: `The provider's exponent and multiple for each currency are read from the metadata table, which the ADR makes the authority; they are not checked against the provider's published list. An operation other than charge or payout is not generated: the type excludes it.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#toStripeMinorUnits"],
   histories: {
     arbitrary: providerAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       WIDER_PROVIDER_UNIT,
       LAST_DIGIT_RULE,
@@ -1269,15 +1315,23 @@ const WIDER_UNIT_READ = "an amount read from the provider's smaller unit";
 
 function owedCanonicalAmount(plan: ProviderAmount): Outcome {
   const rules = tableRules(plan.code, plan.operation);
-  if (!Number.isSafeInteger(plan.units)) return REFUSED;
-  if (BigInt(plan.units) % BigInt(rules.multiple) !== 0n) return REFUSED;
+
+  if (!Number.isSafeInteger(plan.units)) {
+    return REFUSED;
+  }
+
+  if (BigInt(plan.units) % BigInt(rules.multiple) !== 0n) {
+    return REFUSED;
+  }
+
   return unitsOrRefusal(
     sameValueAt(plan.units, rules.provider, rules.canonical),
   );
 }
 
-function readingStates(plan: ProviderAmount): Array<string> {
+function readingStates(plan: ProviderAmount): string[] {
   const rules = tableRules(plan.code, plan.operation);
+
   return [
     ...(rules.provider > rules.canonical ? [WIDER_UNIT_READ] : []),
     ...(Number.isSafeInteger(plan.units) &&
@@ -1302,7 +1356,7 @@ const readFromProvider = (
 
 const checkRead = (
   _plan: ProviderAmount,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) => differs("read", "same value", seenAt(trace, "read"), owed) ?? pass;
 
@@ -1316,15 +1370,15 @@ oracleProperty({
       'docs/adr/0208-currency-aware-minor-units.md :: "Provider-specific amount constraints, including the three-decimal last-digit rule, remain distinct from the canonical currency value."',
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
-    limits:
-      "The provider's exponent and multiple for each currency are read from the metadata table. An operation other than charge or payout is not generated: the type excludes it." +
-      REFUSAL_LIMIT,
+    limits: `The provider's exponent and multiple for each currency are read from the metadata table. An operation other than charge or payout is not generated: the type excludes it.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#fromStripeMinorUnits"],
   histories: {
     arbitrary: providerAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [WIDER_UNIT_READ, UNSENDABLE_AMOUNT, PAYOUT, FRACTION_OF_A_UNIT],
     constructed: [
       {
@@ -1403,6 +1457,7 @@ type TablePlan = ReturnType<typeof planCurrencyOperation>;
 
 function owedTableJourney(plan: TablePlan) {
   const expected = new Map<string, Outcome>();
+
   for (const { code, operation, major } of plan) {
     const rules = tableRules(code, operation);
     const units = Number(BigInt(major) * 10n ** BigInt(rules.canonical));
@@ -1414,6 +1469,7 @@ function owedTableJourney(plan: TablePlan) {
     expected.set(`${code} one sent`, owedProviderAmount(oneUnit));
     expected.set(`${code} one read`, owedCanonicalAmount(oneUnit));
   }
+
   return expected;
 }
 
@@ -1424,17 +1480,22 @@ function runTableJourney(
   for (const { code, operation, major } of plan) {
     const parsed = outcomeOf(() => parseMoneyToMinorUnits(String(major), code));
     observe(`${code} parsed`, parsed);
+
     if ("units" in parsed) {
       const sent = outcomeOf(() =>
         toStripeMinorUnits(parsed.units, code, operation),
       );
+
       observe(`${code} sent`, sent);
-      if ("units" in sent)
+
+      if ("units" in sent) {
         observe(
           `${code} read`,
           outcomeOf(() => fromStripeMinorUnits(sent.units, code, operation)),
         );
+      }
     }
+
     observe(
       `${code} one sent`,
       outcomeOf(() => toStripeMinorUnits(1, code, operation)),
@@ -1448,12 +1509,13 @@ function runTableJourney(
 
 function checkTableJourney(
   _plan: TablePlan,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   expected: ReadonlyMap<string, Outcome>,
 ) {
   const observed = new Map(
     trace.map(({ checkpoint, value }) => [checkpoint, value]),
   );
+
   for (const [checkpoint, owed] of expected) {
     const difference = differs(
       checkpoint,
@@ -1461,8 +1523,12 @@ function checkTableJourney(
       observed.get(checkpoint),
       owed,
     );
-    if (difference) return difference;
+
+    if (difference) {
+      return difference;
+    }
   }
+
   return pass;
 }
 
@@ -1476,9 +1542,9 @@ oracleProperty({
       'docs/adr/0208-currency-aware-minor-units.md :: "Currency metadata supplies the exponent and provider-specific rules"',
       'docs/adr/0208-currency-aware-minor-units.md :: "Currency correctness and lossless provider round-trips remain qualification work for the owning implementation and any later currency launch."',
     ].join("\n"),
-    limits:
-      "Enumerates the authoritative metadata for charges and payouts in-process. One small representable amount and one single-unit probe per direction are checked for each pair. Provider qualification and settlement authorization are separate." +
-      REFUSAL_LIMIT,
+    limits: `Enumerates the authoritative metadata for charges and payouts in-process. One small representable amount and one single-unit probe per direction are checked for each pair. Provider qualification and settlement authorization are separate.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: [
     "src/money/index.ts#parseMoneyToMinorUnits",

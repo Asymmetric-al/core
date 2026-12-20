@@ -1,5 +1,7 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 
+import { isNumeric, isObjectValue } from "./guards";
+
 export const PASSWORD_RECOVERY_PATHS = {
   request: "/forgot-password",
   callback: "/forgot-password/callback",
@@ -10,6 +12,19 @@ export const PASSWORD_RECOVERY_WINDOW_SECONDS = 60 * 60;
 
 const CLOCK_SKEW_SECONDS = 60;
 
+type AmrEntryClaim = {
+  readonly method?: unknown;
+  readonly timestamp?: unknown;
+};
+
+export type AuthenticationMethodsClaim =
+  | readonly (AmrEntryClaim | string | null)[]
+  | undefined;
+
+function isAmrEntryClaim(value: unknown): value is AmrEntryClaim {
+  return isObjectValue(value);
+}
+
 export function passwordRecoveryRedirectUrl(origin: string): string {
   return new URL(
     withAppBasePath(PASSWORD_RECOVERY_PATHS.callback),
@@ -18,7 +33,7 @@ export function passwordRecoveryRedirectUrl(origin: string): string {
 }
 
 export function passwordRecoveryStartedAt(
-  amr: unknown,
+  amr: AuthenticationMethodsClaim,
   nowSeconds: number,
 ): number | null {
   if (!Array.isArray(amr)) {
@@ -26,17 +41,17 @@ export function passwordRecoveryStartedAt(
   }
 
   let latest: number | null = null;
-  for (const entry of amr as unknown[]) {
-    if (!entry || typeof entry !== "object") {
+
+  for (const entry of amr) {
+    if (!isAmrEntryClaim(entry)) {
       continue;
     }
-    const { method, timestamp } = entry as {
-      method?: unknown;
-      timestamp?: unknown;
-    };
+
+    const { method, timestamp } = entry;
+
     if (
       method === "recovery" &&
-      typeof timestamp === "number" &&
+      isNumeric(timestamp) &&
       timestamp <= nowSeconds + CLOCK_SKEW_SECONDS &&
       nowSeconds - timestamp <= PASSWORD_RECOVERY_WINDOW_SECONDS &&
       (latest === null || timestamp > latest)
@@ -49,13 +64,15 @@ export function passwordRecoveryStartedAt(
 }
 
 export function passwordRecoverySecondsLeft(
-  amr: unknown,
+  amr: AuthenticationMethodsClaim,
   nowSeconds: number,
 ): number | null {
   const latest = passwordRecoveryStartedAt(amr, nowSeconds);
+
   if (latest === null) {
     return null;
   }
+
   return Math.min(
     PASSWORD_RECOVERY_WINDOW_SECONDS,
     latest + PASSWORD_RECOVERY_WINDOW_SECONDS - nowSeconds,

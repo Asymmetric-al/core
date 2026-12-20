@@ -5,6 +5,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import type pg from "pg";
 
 import type { Caller, Outcome } from "../issue-2674/harness";
+import {
+  readColumn,
+  readInteger,
+  readText,
+  readBoolean,
+} from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 export {
   ADMIN_URL,
@@ -14,22 +21,154 @@ export {
   type Outcome,
 } from "../issue-2674/harness";
 
+function optionalPgText(value: unknown) {
+  return value === null || value === undefined ? undefined : readText(value);
+}
+
+export function readPgFailure(error: unknown) {
+  if (!isRecord(error)) {
+    return {};
+  }
+
+  const { code, message, hint, detail, constraint, where } = error;
+
+  return {
+    code: optionalPgText(code),
+    message: optionalPgText(message),
+    hint: optionalPgText(hint),
+    detail: optionalPgText(detail),
+    where: optionalPgText(where),
+    constraint: optionalPgText(constraint),
+  };
+}
+
+export function readResponse(value: unknown) {
+  if (!isRecord(value)) {
+    throw new TypeError("Expected a JSON object in the response");
+  }
+
+  return value;
+}
+
+function isResponseText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+export function readResponseText(value: unknown, key: string) {
+  const field = readResponse(value)[key];
+
+  if (!isResponseText(field)) {
+    throw new TypeError(`Expected text in response field ${key}`);
+  }
+
+  return field;
+}
+
+export function readResponseRows(value: unknown) {
+  if (
+    !Array.isArray(value) ||
+    value.includes(undefined) ||
+    !value.every(isRecord)
+  ) {
+    throw new TypeError("Expected JSON objects in the response");
+  }
+
+  return value;
+}
+
+export function fixtureSetting(value: string | undefined) {
+  if (value === undefined) {
+    throw new Error("Missing local Supabase fixture setting");
+  }
+
+  return value;
+}
+
+export function compareText(left: string, right: string) {
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
 export const MIG = "supabase/migrations";
 
 export function migration(suffix: string) {
   const name = readdirSync(MIG).find(
     (f) => /^\d{14}_/.test(f) && f.endsWith(`${suffix}.sql`),
   );
-  if (!name) throw new Error(`no migration ends with ${suffix}.sql`);
+
+  if (!name) {
+    throw new Error(`no migration ends with ${suffix}.sql`);
+  }
+
   return `${MIG}/${name}`;
 }
 
 export function preflight(file: string, tag: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.indexOf(`DO $$\n-- preflight: ${tag}\n`);
-  if (start < 0) throw new Error(`${file} has no preflight "${tag}"`);
+
+  if (start === -1) {
+    throw new Error(`${file} has no preflight "${tag}"`);
+  }
+
   const end = text.indexOf("$$;", start + "DO $$".length);
+
   return text.slice(start, end + "$$;".length);
+}
+
+export function migrationLines(file: string, from: number, to: number) {
+  return readFileSync(`${MIG}/${file}`, "utf-8")
+    .split(/\r?\n/)
+    .slice(from - 1, to)
+    .join("\n");
+}
+
+export function downSql(file: string) {
+  const text = readFileSync(file, "utf-8").replaceAll("\r\n", "\n");
+  const start = text.indexOf("-- Down begins\n");
+  const end = text.indexOf("-- Down ends\n");
+
+  if (start === -1 || end < start) {
+    throw new Error(`${file} has no Down block`);
+  }
+
+  return text
+    .slice(start, end)
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("--   ") || line === "--")
+    .map((line) => (line === "--" ? "" : line.slice("--   ".length)))
+    .map((line) => {
+      const include = /^\\lines (\d+)-(\d+) of (\S+)$/.exec(line);
+
+      return include
+        ? migrationLines(
+            readText(include[3]),
+            Number(include[1]),
+            Number(include[2]),
+          )
+        : line;
+    })
+    .join("\n");
+}
+
+export function checkSql(file: string) {
+  const text = readFileSync(file, "utf-8").replaceAll("\r\n", "\n");
+  const start = text.indexOf("-- Check begins\n");
+  const end = text.indexOf("-- Check ends\n");
+
+  if (start === -1 || end < start) {
+    throw new Error(`${file} has no Check block`);
+  }
+
+  return text
+    .slice(start, end)
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("--   "))
+    .map((line) => line.slice("--   ".length))
+    .join("\n");
 }
 
 export const KEYS = [
@@ -90,7 +229,60 @@ export const KEYS = [
 export type Ids = Record<(typeof KEYS)[number], string>;
 
 export function fixtureIds(): Ids {
-  return Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Ids;
+  return {
+    TA: randomUUID(),
+    TB: randomUUID(),
+    UDA: randomUUID(),
+    UDC: randomUUID(),
+    UD2: randomUUID(),
+    UM: randomUUID(),
+    UM2: randomUUID(),
+    US: randomUUID(),
+    UBS: randomUUID(),
+    mDA: randomUUID(),
+    mDAB: randomUUID(),
+    mDC: randomUUID(),
+    mD2: randomUUID(),
+    mM: randomUUID(),
+    mMB: randomUUID(),
+    mM2: randomUUID(),
+    mS: randomUUID(),
+    mBS: randomUUID(),
+    pDA: randomUUID(),
+    pDAB: randomUUID(),
+    pDC: randomUUID(),
+    pD2: randomUUID(),
+    pMA: randomUUID(),
+    pMB: randomUUID(),
+    pM2: randomUUID(),
+    dA: randomUUID(),
+    dAB: randomUUID(),
+    dC: randomUUID(),
+    d2: randomUUID(),
+    mA: randomUUID(),
+    mB: randomUUID(),
+    m2: randomUUID(),
+    gA: randomUUID(),
+    gC: randomUUID(),
+    g2: randomUUID(),
+    gB: randomUUID(),
+    plA: randomUUID(),
+    plC: randomUUID(),
+    pl2: randomUUID(),
+    plB: randomUUID(),
+    aA: randomUUID(),
+    aC: randomUUID(),
+    a2: randomUUID(),
+    aB: randomUUID(),
+    fA: randomUUID(),
+    fC: randomUUID(),
+    f2: randomUUID(),
+    fB: randomUUID(),
+    pfA: randomUUID(),
+    pfC: randomUUID(),
+    pf2: randomUUID(),
+    pfB: randomUUID(),
+  };
 }
 
 export const USERS = ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"] as const;
@@ -98,6 +290,7 @@ export const USERS = ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"] as const;
 export function fixtureSql(id: Ids) {
   const q = (k: keyof Ids) => `'${id[k]}'`;
   const users = USERS.map(q).join(", ");
+
   return `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2678 A', 'acc2678-' || ${q("TA")}), (${q("TB")}, 'acc2678 B', 'acc2678-' || ${q("TB")});
     insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values (${q("TA")}, ${q("TA")}, 'A', 'US', 'usd', 'A'), (${q("TB")}, ${q("TB")}, 'B', 'US', 'usd', 'B');
     insert into auth.users (id, email, email_confirmed_at) select u, 'acc2678-' || u || '@example.test', now() from unnest(array[${users}]::uuid[]) u;
@@ -149,11 +342,11 @@ export function fixtureSql(id: Ids) {
       (${q("aC")}, ${q("TA")}, ${q("dC")}, 'note', 'C'),
       (${q("a2")}, ${q("TA")}, ${q("d2")}, 'note', '2'),
       (${q("aB")}, ${q("TB")}, ${q("dAB")}, 'note', 'B');
-    insert into public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) values
-      (${q("fA")}, ${q("TA")}, ${q("dA")}, ${q("UM")}, ${q("mA")}),
-      (${q("fC")}, ${q("TA")}, ${q("dC")}, ${q("UM")}, ${q("mA")}),
-      (${q("f2")}, ${q("TA")}, ${q("d2")}, ${q("UM")}, ${q("mA")}),
-      (${q("fB")}, ${q("TB")}, ${q("dAB")}, ${q("UM")}, ${q("mB")});
+    insert into public.follows (id, tenant_id, donor_id, ministry_assignment_id) values
+      (${q("fA")}, ${q("TA")}, ${q("dA")}, ${q("mA")}),
+      (${q("fC")}, ${q("TA")}, ${q("dC")}, ${q("mA")}),
+      (${q("f2")}, ${q("TA")}, ${q("d2")}, ${q("mA")}),
+      (${q("fB")}, ${q("TB")}, ${q("dAB")}, ${q("mB")});
     insert into public.donor_feed_preferences (id, tenant_id, donor_id) values
       (${q("pfA")}, ${q("TA")}, ${q("dA")}),
       (${q("pfC")}, ${q("TA")}, ${q("dC")}),
@@ -179,6 +372,7 @@ export function caller(
 export function keepAs(db: pg.Client, id: Record<string, string>) {
   return async (role: string, who: Caller, sql: string): Promise<Outcome> => {
     await db.query("savepoint keep_as");
+
     try {
       const sessionId = await fixtureSessionId(
         db,
@@ -186,8 +380,9 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
         who.sub ? id[who.sub] : null,
         who.headers?.["x-asym-tenant"],
       );
+
       await db.query(`set local role ${role}`);
-      const sub = who.sub ? id[who.sub]! : "";
+      const sub = who.sub ? id[who.sub] : "";
       await db.query(
         `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -198,30 +393,32 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
                 session_id: sessionId,
                 sub,
                 role,
-                ...(who.aal ? { aal: who.aal } : {}),
+                aal: who.aal || undefined,
               })
             : "",
           who.headers ? JSON.stringify(who.headers) : "",
         ],
       );
-      const r = await db.query(sql);
+      const r = await db.query<Outcome["rows"][number]>(sql);
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
       );
       await db.query("release savepoint keep_as");
+
       return {
-        rows: r.rows as Record<string, unknown>[],
+        rows: r.rows,
         code: null,
         message: "",
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint keep_as");
-      const err = e as { code?: string; message?: string };
+      const err = readPgFailure(error);
+
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     }
   };
@@ -229,11 +426,19 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
-const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+const tick = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 25);
+  });
 
 export async function backendPid(client: pg.Client) {
-  return (await client.query("select pg_catalog.pg_backend_pid() as pid"))
-    .rows[0].pid as number;
+  return readInteger(
+    readColumn(
+      (await client.query("select pg_catalog.pg_backend_pid() as pid")).rows[0],
+      "pid",
+    ),
+  );
 }
 
 export async function waitsOn(
@@ -243,13 +448,20 @@ export async function waitsOn(
   ms = 10_000,
 ) {
   const end = Date.now() + ms;
+
   for (;;) {
     const r = await observer.query(BLOCKED, [waiter, holder]);
-    if (r.rows[0].blocked) return;
-    if (Date.now() > end)
+
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
+      return;
+    }
+
+    if (Date.now() > end) {
       throw new Error(
         `backend ${waiter} was never seen waiting on backend ${holder} within ${ms} ms`,
       );
+    }
+
     await tick();
   }
 }
@@ -262,23 +474,30 @@ export async function waitsOrSettles(
   ms = 10_000,
 ) {
   let settled = false;
-  void call.then(
-    () => {
+  void call
+    .finally(() => {
       settled = true;
-    },
-    () => {
-      settled = true;
-    },
-  );
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
+
   for (;;) {
-    if (settled) return "settled" as const;
+    if (settled) {
+      return "settled" as const;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
-    if (r.rows[0].blocked) return "waiting" as const;
-    if (Date.now() > end)
+
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
+      return "waiting" as const;
+    }
+
+    if (Date.now() > end) {
       throw new Error(
         `backend ${waiter} neither waited on backend ${holder} nor settled within ${ms} ms`,
       );
+    }
+
     await tick();
   }
 }
@@ -291,18 +510,29 @@ export async function settlesWithoutWaiting<T>(
   ms = 10_000,
 ) {
   let settled = false;
+
   const tracked = call.finally(() => {
     settled = true;
   });
+
   tracked.catch(() => undefined);
   const end = Date.now() + ms;
+
   for (;;) {
-    if (settled) return tracked;
+    if (settled) {
+      return await tracked;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
-    if (r.rows[0].blocked)
+
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       throw new Error(`backend ${waiter} waited on backend ${holder}`);
-    if (Date.now() > end)
+    }
+
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} did not settle within ${ms} ms`);
+    }
+
     await tick();
   }
 }

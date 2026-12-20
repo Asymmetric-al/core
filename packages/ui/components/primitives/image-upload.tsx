@@ -1,5 +1,6 @@
 "use client";
 
+import { useRender } from "@base-ui/react/use-render";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   uploadToCloudinary,
@@ -14,8 +15,10 @@ import {
   createDownscaledPreview,
   formatFileSize,
 } from "@asym/lib/image-utils";
+import type { ImageValidationResult } from "@asym/lib/image-utils";
 import { Loader2, Upload, X } from "lucide-react";
-import Image, { type ImageLoader } from "next/image";
+import Image from "next/image";
+import type { ImageLoader } from "next/image";
 import * as React from "react";
 import { useState, useRef, useCallback } from "react";
 import { toast } from "sonner";
@@ -24,11 +27,14 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { ImageCropper } from "./image-cropper";
 import {
-  imageUploadClonedTriggerProps,
-  isImageUploadButtonLike,
-  type ImageUploadTriggerProps,
+  composeEventHandlers,
+  isKeyboardClickKey,
+  resolveButtonTriggerType,
 } from "./image-upload-helpers";
-import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { hasErrorText, hasUrlText } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
+import { isCallable } from "../../lib/guards";
+import { isEmptyNode } from "../../lib/react-node";
 import { Button } from "../shadcn/button";
 
 const passthroughImageLoader: ImageLoader = ({ src }) => src;
@@ -41,7 +47,7 @@ export interface ImageUploadProps {
   path?: string;
   aspect?: number;
   className?: string;
-  children?: React.ReactNode;
+  children?: React.ReactNode | ImageUploadChildrenRenderer;
   disabled?: boolean;
   uploadFile?: (file: File) => Promise<string>;
   triggerAriaLabel?: string;
@@ -52,21 +58,159 @@ export interface ImageUploadChildProps {
   openFilePicker: () => void;
 }
 
-type ImageUploadChildrenRenderer = (
+export type ImageUploadChildrenRenderer = (
   props: ImageUploadChildProps,
 ) => React.ReactNode;
 
+function hasTriggerContent(children: ImageUploadProps["children"]): boolean {
+  return isCallable(children) || !isEmptyNode(children);
+}
+
 function resolveImageUploadChildren(
-  children: React.ReactNode,
+  children: ImageUploadProps["children"],
   props: ImageUploadChildProps,
 ): React.ReactNode {
-  if (!children) return null;
-
-  if (typeof children === "function") {
-    return (children as ImageUploadChildrenRenderer)(props);
+  if (!hasTriggerContent(children)) {
+    return null;
   }
 
-  return children;
+  return isCallable(children) ? children(props) : children;
+}
+
+function isBaseButtonElement(
+  element: React.ReactElement,
+): element is React.ReactElement<React.ComponentProps<typeof Button>> {
+  return element.type === Button;
+}
+
+function isNativeButtonElement(
+  element: React.ReactElement,
+): element is React.ReactElement<React.ComponentProps<"button">> {
+  return element.type === "button";
+}
+
+function ImageUploadRenderedTrigger({
+  element,
+  isInteractive,
+  openFilePicker,
+  triggerAriaLabel,
+  sharedClassName,
+}: {
+  element: React.ReactElement;
+  isInteractive: boolean;
+  openFilePicker: () => void;
+  triggerAriaLabel?: string;
+  sharedClassName: string;
+}) {
+  return useRender({
+    render: element,
+    props: {
+      role: "button",
+      tabIndex: isInteractive ? 0 : -1,
+      "aria-disabled": isInteractive ? undefined : true,
+      "aria-label": triggerAriaLabel,
+      className: sharedClassName,
+      onClick: isInteractive
+        ? (event: React.MouseEvent) => {
+            if (!event.defaultPrevented) {
+              openFilePicker();
+            }
+          }
+        : undefined,
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (
+          event.defaultPrevented ||
+          !isInteractive ||
+          !isKeyboardClickKey(event.key)
+        ) {
+          return;
+        }
+
+        event.preventDefault();
+        openFilePicker();
+      },
+    },
+  });
+}
+
+function ImageUploadElementTrigger({
+  element,
+  isInteractive,
+  isDragging,
+  openFilePicker,
+  triggerAriaLabel,
+  sharedClassName,
+  isUploading,
+}: {
+  element: React.ReactElement;
+  isInteractive: boolean;
+  isDragging: boolean;
+  openFilePicker: () => void;
+  triggerAriaLabel?: string;
+  sharedClassName: string;
+  isUploading: boolean;
+}) {
+  if (isBaseButtonElement(element)) {
+    const { disabled, focusableWhenDisabled, onClick, type, ...rest } =
+      element.props;
+
+    return (
+      <div
+        className={cn(
+          isDragging && "ring-2 ring-ring ring-offset-2 rounded-lg",
+        )}
+      >
+        <Button
+          {...rest}
+          data-dragging={isDragging ? "" : undefined}
+          type={resolveButtonTriggerType(type)}
+          disabled={Boolean(disabled) || !isInteractive}
+          focusableWhenDisabled={focusableWhenDisabled ?? isUploading}
+          aria-disabled={isInteractive ? undefined : true}
+          onClick={composeEventHandlers(
+            onClick,
+            isInteractive ? () => openFilePicker() : undefined,
+          )}
+        />
+      </div>
+    );
+  }
+
+  if (isNativeButtonElement(element)) {
+    const { className, disabled, onClick, type, ...rest } = element.props;
+    const resolvedType = resolveButtonTriggerType(type);
+
+    const nativeButtonProps = {
+      ...rest,
+      disabled: Boolean(disabled) || !isInteractive,
+      "aria-disabled": isInteractive ? undefined : true,
+      className: cn(className, sharedClassName),
+      onClick: composeEventHandlers(
+        onClick,
+        isInteractive ? () => openFilePicker() : undefined,
+      ),
+    };
+
+    if (resolvedType === "submit") {
+      return <button {...nativeButtonProps} type="submit" />;
+    }
+
+    if (resolvedType === "reset") {
+      return <button {...nativeButtonProps} type="reset" />;
+    }
+
+    return <button {...nativeButtonProps} type="button" />;
+  }
+
+  return (
+    <ImageUploadRenderedTrigger
+      element={element}
+      isInteractive={isInteractive}
+      openFilePicker={openFilePicker}
+      triggerAriaLabel={triggerAriaLabel}
+      sharedClassName={sharedClassName}
+    />
+  );
 }
 
 function ImageUploadCustomTrigger({
@@ -78,7 +222,7 @@ function ImageUploadCustomTrigger({
   openFilePicker,
   triggerAriaLabel,
 }: {
-  children: React.ReactNode;
+  children: ImageUploadProps["children"];
   isInteractive: boolean;
   isDragging: boolean;
   disabled: boolean;
@@ -90,21 +234,27 @@ function ImageUploadCustomTrigger({
     isUploading,
     openFilePicker,
   });
+
   const sharedClassName = cn(
     "cursor-pointer",
     isDragging && "ring-2 ring-ring ring-offset-2 rounded-lg",
     (disabled || isUploading) && "cursor-not-allowed opacity-50",
   );
+
   const isSingleElement = React.isValidElement(content);
 
   if (isSingleElement) {
-    return cloneImageUploadTrigger(content, {
-      isInteractive,
-      openFilePicker,
-      triggerAriaLabel,
-      sharedClassName,
-      isUploading,
-    });
+    return (
+      <ImageUploadElementTrigger
+        element={content}
+        isInteractive={isInteractive}
+        isDragging={isDragging}
+        openFilePicker={openFilePicker}
+        triggerAriaLabel={triggerAriaLabel}
+        sharedClassName={sharedClassName}
+        isUploading={isUploading}
+      />
+    );
   }
 
   return (
@@ -139,6 +289,7 @@ function ImageUploadDefaultContent({
   openFilePicker: () => void;
 }) {
   const labelId = React.useId();
+
   return (
     <div className="flex flex-col items-center gap-4">
       {value ? (
@@ -200,6 +351,19 @@ function ImageUploadDefaultContent({
   );
 }
 
+function invalidImageMessage({
+  message,
+  error,
+}: ImageValidationResult): string {
+  if (message !== undefined && message !== "") {
+    return message;
+  }
+
+  return error === undefined
+    ? "An error occurred while processing the image"
+    : getErrorMessage(error);
+}
+
 async function uploadWithBackendProcessing(
   blob: Blob,
   bucket: string,
@@ -216,11 +380,18 @@ async function uploadWithBackendProcessing(
   });
 
   if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error || "Upload failed");
+    const error: unknown = await response.json();
+    throw new Error(
+      hasErrorText(error) && error.error !== "" ? error.error : "Upload failed",
+    );
   }
 
-  const data = await response.json();
+  const data: unknown = await response.json();
+
+  if (!hasUrlText(data)) {
+    throw new Error("Upload failed");
+  }
+
   return data.url;
 }
 
@@ -252,16 +423,20 @@ export function ImageUpload({
 
   const processFile = useCallback(async (file: File) => {
     const validation = validateImageFile(file);
+
     if (!validation.valid) {
-      toast.error(validation.message || getErrorMessage(validation.error!));
+      toast.error(invalidImageMessage(validation));
+
       return;
     }
 
     try {
       const dataUrl = await loadImageAsDataUrl(file);
       const loadValidation = await validateImageLoads(dataUrl);
+
       if (!loadValidation.valid) {
         toast.error(loadValidation.message || "Failed to load image");
+
         return;
       }
 
@@ -275,7 +450,7 @@ export function ImageUpload({
           `Large file (${formatFileSize(file.size)}) will be optimized on upload`,
         );
       }
-    } catch (_error) {
+    } catch {
       toast.error("Failed to read the image file");
     }
   }, []);
@@ -283,9 +458,11 @@ export function ImageUpload({
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
+
       if (file) {
-        processFile(file);
+        runDetached(processFile(file));
       }
+
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -297,6 +474,7 @@ export function ImageUpload({
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
+
       if (!disabled && !isUploading) {
         setIsDragging(true);
       }
@@ -316,11 +494,14 @@ export function ImageUpload({
       e.stopPropagation();
       setIsDragging(false);
 
-      if (disabled || isUploading) return;
+      if (disabled || isUploading) {
+        return;
+      }
 
       const file = e.dataTransfer.files?.[0];
+
       if (file) {
-        processFile(file);
+        runDetached(processFile(file));
       }
     },
     [disabled, isUploading, processFile],
@@ -328,20 +509,27 @@ export function ImageUpload({
 
   const handleCropComplete = useCallback(
     async (croppedBlob: Blob) => {
-      if (uploadInProgressRef.current) return;
+      if (uploadInProgressRef.current) {
+        return;
+      }
+
       uploadInProgressRef.current = true;
 
       setIsCropperOpen(false);
       setIsUploading(true);
+
       try {
         if (uploadFile) {
           const file = new File([croppedBlob], "photo.webp", {
             type: croppedBlob.type,
           });
+
           onChange(await uploadFile(file));
           toast.success("Image uploaded successfully");
+
           return;
         }
+
         let publicUrl: string;
 
         if (isCloudinaryEnabled) {
@@ -388,6 +576,7 @@ export function ImageUpload({
       } catch (error: unknown) {
         const message =
           error instanceof Error ? error.message : "Failed to upload image";
+
         console.error("Upload error:", error);
         toast.error(message);
       } finally {
@@ -402,6 +591,7 @@ export function ImageUpload({
   const handleCancel = useCallback(() => {
     setIsCropperOpen(false);
     setSelectedImage(null);
+
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -427,7 +617,7 @@ export function ImageUpload({
         disabled={disabled || isUploading}
       />
 
-      {children ? (
+      {hasTriggerContent(children) ? (
         <ImageUploadCustomTrigger
           isInteractive={isInteractive}
           isDragging={isDragging}
@@ -454,73 +644,12 @@ export function ImageUpload({
           image={selectedImage}
           aspect={aspect}
           open={isCropperOpen}
-          onCropComplete={handleCropComplete}
+          onCropComplete={(croppedBlob) => {
+            runDetached(handleCropComplete(croppedBlob));
+          }}
           onCancel={handleCancel}
         />
       )}
     </div>
   );
-}
-
-function cloneImageUploadTrigger(
-  content: React.ReactElement,
-  {
-    isInteractive,
-    openFilePicker,
-    triggerAriaLabel,
-    sharedClassName,
-    isUploading,
-  }: {
-    isInteractive: boolean;
-    openFilePicker: () => void;
-    triggerAriaLabel?: string;
-    sharedClassName: string;
-    isUploading: boolean;
-  },
-) {
-  const element = content as React.ReactElement<{
-    className?: React.ComponentProps<typeof Button>["className"];
-    focusableWhenDisabled?: boolean;
-    onClick?: React.MouseEventHandler;
-    onKeyDown?: React.KeyboardEventHandler;
-    role?: string;
-    tabIndex?: number;
-    type?: "button" | "submit" | "reset";
-    disabled?: boolean;
-    "aria-disabled"?: boolean;
-    "aria-label"?: string;
-  }>;
-  const isButtonLike = isImageUploadButtonLike(element.type, Button);
-
-  const clonedTriggerProps = imageUploadClonedTriggerProps({
-    elementProps: element.props as ImageUploadTriggerProps,
-    isInteractive,
-    isButtonLike,
-    openFilePicker,
-    triggerAriaLabel,
-    className:
-      typeof element.props.className === "string"
-        ? cn(element.props.className, sharedClassName)
-        : sharedClassName,
-  });
-  const isBaseButton = element.type === Button;
-
-  return React.cloneElement(element, {
-    ...clonedTriggerProps,
-    "aria-label": isButtonLike
-      ? element.props["aria-label"]
-      : (element.props["aria-label"] ?? triggerAriaLabel),
-    className: isBaseButton
-      ? mergeBaseUIClassName(sharedClassName, element.props.className)
-      : clonedTriggerProps.className,
-    ...(isBaseButton
-      ? {
-          focusableWhenDisabled:
-            element.props.focusableWhenDisabled ?? isUploading,
-        }
-      : {}),
-    disabled: isButtonLike
-      ? Boolean(element.props.disabled) || !isInteractive
-      : undefined,
-  });
 }

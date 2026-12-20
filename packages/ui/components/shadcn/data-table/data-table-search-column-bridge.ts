@@ -1,4 +1,11 @@
+import { isRowFieldValue, rowFieldText } from "./row-field";
+
 import type { ColumnFiltersState } from "./tanstack";
+
+export interface SearchColumnSplit {
+  searchValue: string;
+  remainingFilters: ColumnFiltersState;
+}
 
 /**
  * Splits URL-backed global search from other column filters so `nuqs` can store
@@ -7,10 +14,7 @@ import type { ColumnFiltersState } from "./tanstack";
 export function splitSearchColumnFilter(
   filters: ColumnFiltersState,
   searchColumnKey?: string,
-): {
-  searchValue: string;
-  remainingFilters: ColumnFiltersState;
-} {
+): SearchColumnSplit {
   if (!searchColumnKey) {
     return {
       searchValue: "",
@@ -23,10 +27,9 @@ export function splitSearchColumnFilter(
 
   for (const filter of filters) {
     if (filter.id === searchColumnKey) {
-      searchValue =
-        typeof filter.value === "string"
-          ? filter.value
-          : String(filter.value ?? "");
+      searchValue = isRowFieldValue(filter.value)
+        ? rowFieldText(filter.value)
+        : "";
       continue;
     }
 

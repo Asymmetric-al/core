@@ -15,6 +15,7 @@ export function useRouter() {
 export function useMC() {
   return {
     role: "admin",
+    capabilities: [],
     user: { id: "fixture-admin" },
     tenant: { id: "fixture-tenant", name: "Fixture", slug: "fixture" },
   };
@@ -37,14 +38,14 @@ export function useConfig() {
 }
 
 export const toast = {
-  success: () => {},
-  error: () => {},
-  info: () => {},
+  success: () => undefined,
+  error: () => undefined,
+  info: () => undefined,
 };
 
 const preferences = {
   getPreference: async () => undefined,
-  setPreference: async () => {},
+  setPreference: async () => undefined,
 };
 
 export function usePreferences() {
@@ -57,6 +58,6 @@ export function useServerFunctions() {
   return serverFunctions;
 }
 
-export function Link(props: React.ComponentProps<"a">) {
-  return <a {...props} />;
+export function Link({ children, ...props }: React.ComponentProps<"a">) {
+  return <a {...props}>{children}</a>;
 }

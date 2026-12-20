@@ -37,6 +37,14 @@ interface ProviderProps {
   children: React.ReactNode;
 }
 
+function generateFailureId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `fail-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+}
+
 /**
  * Owns the "last failed mutation" record, so a reporter (today only the
  * composer) and `<SupportFailureBanner />` share it without prop drilling.
@@ -71,17 +79,12 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
 
 export function useSupportFailureRecovery(): SupportFailureRecoveryContextValue {
   const value = React.use(SupportFailureRecoveryContext);
+
   if (!value) {
     throw new Error(
       "useSupportFailureRecovery must be used inside <SupportFailureRecoveryProvider />.",
     );
   }
-  return value;
-}
 
-function generateFailureId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `fail-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+  return value;
 }

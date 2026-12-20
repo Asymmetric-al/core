@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -23,14 +24,7 @@ const state = vi.hoisted(() => ({
   forwarded: new Map<string, string>(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the proxy and subsequent layout on the same selected identity, membership rows and profile while following redirects between Core's workspace addresses without an Auth service.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -40,7 +34,10 @@ vi.mock("@supabase/ssr", () => ({
       }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
+
       return {
         select: () => ({
           eq: () => ({
@@ -56,19 +53,13 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string) => {
-      throw new Error(`no lookup on Core's name: ${fn}`);
-    },
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next connection() throws outside a render request. The layout must read the forwarded headers and establish the selected workspace after this call.
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   connection: async () => undefined,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed the proxy's actual forwarded headers into the next layout read, including header presence and an empty cookie store, without a running Next request.
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => state.forwarded.get(name) ?? null,
@@ -77,24 +68,27 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
 }));
 
-vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  readSessionSignal: async () => null,
-}));
-
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
+
 const { readDocumentScope } =
   await import("../../../packages/auth/tenant-server");
+
 const { getAuthContext } = await import("../../../packages/auth/context");
+
 const { stripTenantAddress } =
   await import("../../../packages/auth/tenant-address");
 
 const FRONT_ORIGIN = "https://one.asymmetric.al";
+
 const HOSTS = {
   admin: "https://admin-internal.asymmetric.al",
   missionary: "https://missionary-internal.asymmetric.al",
 } as const;
+
+const unexpectedLookup = vi.fn(async () => {
+  throw new Error("No lookup on Core's name");
+});
 
 let key: string;
 
@@ -110,14 +104,22 @@ function staffRow(id: string, tenantId: string) {
   };
 }
 
+function followRedirect(pathname: string, base: string) {
+  expect(pathname.startsWith(base), pathname).toBe(true);
+
+  return pathname.slice(base.length) || "/";
+}
+
 async function visit(app: "admin" | "missionary", path: string) {
   const base = `/${app}`;
   vi.stubEnv("CORE_APP_BASE_PATH", base);
   vi.stubEnv("FRONT_STAMP_KEY", key);
   const proxy = app === "admin" ? adminModule.proxy : missionaryModule.proxy;
   let current = path;
+
   for (let hop = 0; hop < 4; hop += 1) {
     const stamp = await signFrontStamp(FRONT_ORIGIN, base, key);
+
     const response = await proxy(
       new NextRequest(`${HOSTS[app]}${base}${current}`, {
         headers: {
@@ -128,26 +130,37 @@ async function visit(app: "admin" | "missionary", path: string) {
         nextConfig: { basePath: base },
       }),
     );
+
     const location = response.headers.get("location");
-    if (location && response.status >= 300 && response.status < 400) {
-      const next = new URL(location, FRONT_ORIGIN).pathname;
-      expect(next.startsWith(base), location).toBe(true);
-      current = next.slice(base.length) || "/";
+
+    const next =
+      location && response.status >= 300 && response.status < 400
+        ? new URL(location, FRONT_ORIGIN).pathname
+        : null;
+
+    if (next !== null) {
+      current = followRedirect(next, base);
       continue;
     }
+
     expect(response.status, current).toBe(200);
     state.forwarded = new Map();
+
     for (const [name, value] of response.headers) {
       if (name.startsWith("x-middleware-request-")) {
         state.forwarded.set(name.slice("x-middleware-request-".length), value);
       }
     }
+
     return current;
   }
+
   throw new Error(`${app} ${path} did not settle`);
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", unexpectedLookup);
   resetFrontConfigLogForTests();
   key = randomBytes(32).toString("hex").slice(0, 32);
   state.userId = USER;
@@ -159,6 +172,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpectedLookup.mock.calls.length > 0) {
+    throw new Error("Core dashboard requested an organization lookup");
+  }
 });
 
 describe("with the switch on, Mission Control and the missionary workspace render on Core's name (AL-2671)", () => {
@@ -173,6 +191,7 @@ describe("with the switch on, Mission Control and the missionary workspace rende
 
   it("a staff member with several assignments picks one and its page's layout has that organization's scope", async () => {
     state.rows = [staffRow(ROW_FINANCE, TA), staffRow(ROW_B_FINANCE, TB)];
+
     for (const [tenantId, rowId] of [
       [TA, ROW_FINANCE],
       [TB, ROW_B_FINANCE],

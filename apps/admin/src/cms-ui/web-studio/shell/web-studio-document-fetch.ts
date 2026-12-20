@@ -11,7 +11,7 @@ import {
 } from "@asym/database/document-scope";
 import { retiredScopeResponse } from "@asym/database/request-scope-headers";
 
-import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
+import { isString } from "../../../../lib/value-guards";
 import {
   readWebStudioRefusalDigest,
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
@@ -19,6 +19,7 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
+import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
 
 /**
  * Every call a Web Studio document makes to Payload's REST routes names the
@@ -69,8 +70,14 @@ const WRAPPED = Symbol.for("asym.webStudio.documentFetch");
 type WrappableWindow = Window & { [WRAPPED]?: true };
 
 function requestUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
-  if (input instanceof URL) return input.href;
+  if (isString(input)) {
+    return input;
+  }
+
+  if (input instanceof URL) {
+    return input.href;
+  }
+
   return input.url;
 }
 
@@ -79,11 +86,15 @@ function withoutMessage(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   headers.set("content-type", "application/json");
-  return new Response(JSON.stringify({ errors: [] }), {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+
+  return Response.json(
+    { errors: [] },
+    {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    },
+  );
 }
 
 /** The method a call is made with: its init's, else its request's, else GET. */
@@ -98,7 +109,10 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
  * to reload when it names a Web Studio refusal. Next reads the answer itself.
  */
 function noticeRefusedServerFunction(response: Response): void {
-  if (response.ok) return;
+  if (response.ok) {
+    return;
+  }
+
   void response
     .clone()
     .text()
@@ -111,7 +125,10 @@ function noticeRefusedServerFunction(response: Response): void {
 export function installWebStudioDocumentFetch(
   target: WrappableWindow = window,
 ): void {
-  if (target[WRAPPED]) return;
+  if (target[WRAPPED]) {
+    return;
+  }
+
   const original = target.fetch.bind(target);
 
   const refused = () =>
@@ -126,21 +143,29 @@ export function installWebStudioDocumentFetch(
     const retired = state.kind === "retired";
     const scope = state.kind === "scoped" ? state.scope : null;
     let url: URL;
+
     try {
       url = new URL(requestUrl(input), target.location.href);
     } catch {
       return original(input, init);
     }
-    if (url.origin !== target.location.origin) return original(input, init);
+
+    if (url.origin !== target.location.origin) {
+      return original(input, init);
+    }
+
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
+
     const pathname = appPathname(url.pathname);
+
     // A server function of Payload's, posted from a Web Studio page (JC2).
     const serverFunction =
       isWebStudioPagePath(pathname) &&
       requestMethod(input, init) === "POST" &&
       headers.has("next-action");
+
     if (!scope) {
       // Retired (JR1): a call that would carry the claims is not sent.
       if (!serverFunction && !isWebStudioApiPath(pathname)) {
@@ -149,37 +174,50 @@ export function installWebStudioDocumentFetch(
 
       return retired ? Promise.resolve(refused()) : send(input, init);
     }
+
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
+
       if (scope.generation !== undefined) {
         headers.set(
           WEB_STUDIO_CLAIM_GENERATION_HEADER,
           String(scope.generation),
         );
       }
+
       return send(input, { ...init, headers }).then((response) => {
         noticeRefusedServerFunction(response);
+
         return response;
       });
     }
-    if (!isWebStudioApiPath(pathname)) return original(input, init);
+
+    if (!isWebStudioApiPath(pathname)) {
+      return original(input, init);
+    }
+
     headers.set(TENANT_HEADER, scope.tenantId);
     headers.set(ASSIGNMENT_HEADER, scope.assignmentId);
+
     if (scope.generation !== undefined) {
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
+
     return send(input, { ...init, headers }).then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal);
+
       // Payload toasts a refused autosave on every pause; the document's
       // notice already says nothing is saved, so later ones reach Payload
       // with no message (council r2 CR5). An explicit save keeps its own.
       if (refusal && !first && url.searchParams.get("autosave") === "true") {
         return withoutMessage(response);
       }
+
       return response;
     });
   };
+
   target[WRAPPED] = true;
 }

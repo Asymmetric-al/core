@@ -18,13 +18,16 @@ export async function readAuthSender(
   tenantId: string,
 ): Promise<AuthSender | null> {
   const row = await readSystemTenantSender(tenantId);
+
   if (
     !row?.is_connected ||
     !row.domain_authenticated ||
     !row.resend_api_key_encrypted ||
     !row.default_from_email
-  )
+  ) {
     return null;
+  }
+
   return {
     apiKey: decryptResendApiKey(row.resend_api_key_encrypted),
     fromEmail: row.default_from_email,
@@ -33,14 +36,16 @@ export async function readAuthSender(
   };
 }
 
-const ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+const ESCAPES = new Map<string, string>([
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&#39;"],
+]);
+
+const escape = (value: string) =>
+  value.replaceAll(/[&<>"']/g, (c) => ESCAPES.get(c) ?? c);
 
 export function recoveryMail(
   organization: string | null,
@@ -48,6 +53,7 @@ export function recoveryMail(
 ): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Reset your password";
+
   const text = [
     `Someone asked to reset the password for your account with ${name}.`,
     "",
@@ -55,7 +61,9 @@ export function recoveryMail(
     "",
     "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: your password stays the same.",
   ].join("\n");
+
   const html = `<p>Someone asked to reset the password for your account with ${escape(name)}.</p><p><a href="${escape(url)}">Choose a new password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: your password stays the same.</p>`;
+
   return { subject, text, html };
 }
 
@@ -65,6 +73,7 @@ export function accountClaimMail(
 ): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Add your giving history to your account";
+
   const text = [
     `Someone signed in to your account asked to add your giving history with ${name} to it.`,
     "",
@@ -72,7 +81,9 @@ export function accountClaimMail(
     "",
     "The link works once, in one browser, while you are signed in to this account, and expires in one hour. If you didn’t ask, ignore this email: nothing is added without it.",
   ].join("\n");
+
   const html = `<p>Someone signed in to your account asked to add your giving history with ${escape(name)} to it.</p><p><a href="${escape(url)}">Add your giving history</a></p><p>The link works once, in one browser, while you are signed in to this account, and expires in one hour. If you didn’t ask, ignore this email: nothing is added without it.</p>`;
+
   return { subject, text, html };
 }
 
@@ -82,6 +93,7 @@ export function registrationMail(
 ): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Finish creating your account";
+
   const text = [
     `Someone asked to create an account with ${name} for this address.`,
     "",
@@ -89,7 +101,9 @@ export function registrationMail(
     "",
     "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.",
   ].join("\n");
+
   const html = `<p>Someone asked to create an account with ${escape(name)} for this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.</p>`;
+
   return { subject, text, html };
 }
 
@@ -99,9 +113,12 @@ export function invitationMail(
   role: "staff" | "missionary",
 ): AuthMail {
   const name = organization?.trim() || "your organization";
+
   const place =
     role === "staff" ? "Mission Control" : "the missionary workspace";
+
   const subject = `You’re invited to join ${name}`;
+
   const text = [
     `${name} invited you to join them in ${place}.`,
     "",
@@ -109,7 +126,9 @@ export function invitationMail(
     "",
     "The link works once, in one browser, until the invitation expires. If you didn’t expect this, ignore this email.",
   ].join("\n");
+
   const html = `<p>${escape(name)} invited you to join them in ${escape(place)}.</p><p><a href="${escape(url)}">Accept the invitation</a></p><p>The link works once, in one browser, until the invitation expires. If you didn’t expect this, ignore this email.</p>`;
+
   return { subject, text, html };
 }
 
@@ -119,8 +138,10 @@ export function addressChangeCurrentMail(
 ): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Confirm the change of your sign-in e-mail";
+
   const ending =
     "The link works once, in one browser, and expires in an hour. Your sign-in e-mail changes only when this link and the one sent to the new address are both confirmed. If you didn’t ask, ignore this email and change your password.";
+
   const text = [
     `Someone asked to change the sign-in e-mail of your account with ${name} to another address.`,
     "",
@@ -128,7 +149,9 @@ export function addressChangeCurrentMail(
     "",
     ending,
   ].join("\n");
+
   const html = `<p>Someone asked to change the sign-in e-mail of your account with ${escape(name)} to another address.</p><p><a href="${escape(url)}">Confirm the change</a></p><p>${escape(ending)}</p>`;
+
   return { subject, text, html };
 }
 
@@ -138,8 +161,10 @@ export function addressChangeNewMail(
 ): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Confirm your new sign-in e-mail";
+
   const ending =
     "The link works once, in one browser, and expires in an hour. The change happens only when this link and the one sent to the current address are both confirmed. If you didn’t ask, ignore this email.";
+
   const text = [
     `Someone asked to use this address to sign in to an account with ${name}.`,
     "",
@@ -147,7 +172,9 @@ export function addressChangeNewMail(
     "",
     ending,
   ].join("\n");
+
   const html = `<p>Someone asked to use this address to sign in to an account with ${escape(name)}.</p><p><a href="${escape(url)}">Confirm this address</a></p><p>${escape(ending)}</p>`;
+
   return { subject, text, html };
 }
 
@@ -155,5 +182,6 @@ export function addressChangedMail(organization: string | null): AuthMail {
   const name = organization?.trim() || "your organization";
   const subject = "Your sign-in e-mail was changed";
   const sentence = `The sign-in e-mail of your account with ${name} was changed to another address. If you didn’t make this change, contact ${name} right away.`;
+
   return { subject, text: sentence, html: `<p>${escape(sentence)}</p>` };
 }

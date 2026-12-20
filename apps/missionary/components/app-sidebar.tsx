@@ -32,7 +32,8 @@ import {
   useSidebar,
 } from "@asym/ui/components/shadcn/sidebar";
 
-import { getNavGroups, type UserRole } from "./navigation-items";
+import { getNavGroups } from "./navigation-items";
+import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
 
 interface AppSidebarProps {
@@ -50,7 +51,11 @@ export function isActivePath(pathname: string, href: string) {
 /** Overdue open tasks, from the portal snapshot the dashboard already loads. */
 function useOverdueTaskCount(enabled: boolean) {
   const portal = useMissionaryPortalSnapshot();
-  if (!enabled || !portal.data) return 0;
+
+  if (!enabled || !portal.data) {
+    return 0;
+  }
+
   return buildMissionaryDashboardView(portal.data).pendingTasks.filter(
     (task) => task.overdue,
   ).length;
@@ -66,33 +71,41 @@ export function AppSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const isMissionary = role === "missionary";
   const overdueTasks = useOverdueTaskCount(isMissionary);
+
   const followRequests =
     usePendingFollowRequestCount({ enabled: isMissionary }).data ?? 0;
+
   // Counts are always in words: a bare "4" beside Updates would read as four
   // updates. The spoken name says it in full and contains the visible words.
-  const cues: Record<string, { shown: string; spoken: string } | null> = {
-    "/tasks":
-      overdueTasks > 0
-        ? {
-            shown: `${overdueTasks} overdue`,
-            spoken: `${overdueTasks} overdue`,
-          }
-        : null,
-    "/feed":
-      isMissionary && followRequests > 0
-        ? followRequests === 1
-          ? { shown: "1 request", spoken: "1 request to follow you" }
-          : {
-              shown: `${followRequests} requests`,
-              spoken: `${followRequests} requests to follow you`,
-            }
-        : null,
-  };
+  const cues = new Map<string, { shown: string; spoken: string }>();
+
+  if (overdueTasks > 0) {
+    cues.set("/tasks", {
+      shown: `${overdueTasks} overdue`,
+      spoken: `${overdueTasks} overdue`,
+    });
+  }
+
+  if (isMissionary && followRequests > 0) {
+    cues.set(
+      "/feed",
+      followRequests === 1
+        ? { shown: "1 request", spoken: "1 request to follow you" }
+        : {
+            shown: `${followRequests} requests`,
+            spoken: `${followRequests} requests to follow you`,
+          },
+    );
+  }
+
   // The shell persists across routes, so the mobile sheet must close itself
   // when a destination is chosen.
   const closeOnMobile = () => {
-    if (isMobile) setOpenMobile(false);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   };
+
   const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
 
   return (
@@ -135,7 +148,8 @@ export function AppSidebar({
               <SidebarMenu className="gap-0.5">
                 {group.items.map((item) => {
                   const isActive = isActivePath(pathname, item.href);
-                  const cue = cues[item.href] ?? null;
+                  const cue = cues.get(item.href) ?? null;
+
                   return (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton

@@ -1,35 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type * as DocumentScope from "@asym/database/document-scope";
-import type * as OwnApi from "@asym/database/own-api";
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof OwnApi>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
-
-vi.mock("@asym/database/document-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof DocumentScope>()),
-  readDocumentScopeForSend: () => ({ kind: "unscoped" as const }),
-}));
-
-vi.mock("@stripe/stripe-js", () => ({
-  loadStripe: () => new Promise(() => undefined),
-}));
-
-vi.mock(
-  "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-turnstile",
-  () => ({ CheckoutTurnstile: () => null }),
-);
-
-const { CheckoutPageClient } =
-  await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
+import { isText } from "../../../../packages/auth/guards";
 
 const FUND = "40000000-0000-4000-8000-000000000001";
 const SITE = "50000000-0000-4000-8000-000000000001";
+
 const OUTSIDE_THE_ANSWER = {
   designations: [{ fundId: FUND }],
   donorEmail: "someone@example.test",
@@ -38,41 +15,73 @@ const OUTSIDE_THE_ANSWER = {
 };
 
 let read: Set<string>;
-let answer: { status: number; fields: Record<string, unknown> };
 
-function recorded(fields: Record<string, unknown>) {
+type ConfigFields = typeof OUTSIDE_THE_ANSWER &
+  (
+    | {
+        publishableKey: string;
+        connectedAccountId: string;
+        wayBackHost: string;
+        recipientName: string;
+      }
+    | { error: string; guestGivingHost: string }
+  );
+
+type ConfigAnswer = { status: number; fields: ConfigFields };
+
+let answer: ConfigAnswer;
+
+function recorded(fields: ConfigFields) {
+  const values = new Map<
+    PropertyKey,
+    ConfigFields[keyof ConfigFields] | string
+  >(Object.entries(fields));
+
   return new Proxy(fields, {
-    get(target, key, receiver) {
-      if (typeof key === "string" && key !== "then") read.add(key);
-      return Reflect.get(target, key, receiver);
+    get(_target, key) {
+      if (isText(key) && key !== "then") {
+        read.add(key);
+      }
+
+      return values.get(key);
     },
   });
 }
 
-const page = (signedIn: boolean) => ({
-  link: {
-    target: { kind: "fund" as const, id: FUND },
-    amountCents: 2500,
-    monthly: false,
-    coverFees: false,
-    sourceSiteId: SITE,
-    returnUrl: null,
-  },
-  surface: signedIn ? ("donor_account" as const) : ("website" as const),
-  ...(signedIn
+const page = (signedIn: boolean) => {
+  const common = {
+    link: {
+      target: { kind: "fund" as const, id: FUND },
+      amountCents: 2500,
+      monthly: false,
+      coverFees: false,
+      sourceSiteId: SITE,
+      returnUrl: null,
+    },
+    siteId: null,
+    accountOrigin: null,
+    websiteHost: null,
+    accountLinks: true,
+    turnstileSiteKey: "1x00000000000000000000AA",
+  };
+
+  return signedIn
     ? {
+        ...common,
+        surface: "donor_account" as const,
         signedInEmail: "dana@example.test",
         signedInUserId: "60000000-0000-4000-8000-000000000001",
       }
-    : {}),
-  siteId: null,
-  accountOrigin: null,
-  websiteHost: null,
-  accountLinks: true,
-  turnstileSiteKey: "1x00000000000000000000AA",
-});
+    : { ...common, surface: "website" as const };
+};
 
 beforeEach(() => {
+  vi.stubGlobal("Stripe", () => Promise.race<never>([]));
+  vi.stubGlobal("turnstile", {
+    render: () => "test-widget",
+    reset: vi.fn(),
+    remove: vi.fn(),
+  });
   read = new Set();
   window.sessionStorage.clear();
   window.localStorage.clear();
@@ -95,7 +104,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("#2364 criterion 6: the checkout config read takes only the publishable key, the connected account, the way back and the recipient's public name (AL-2681 part C item 48), and from a refusal only its code and the organization's website for the guest link (AL-2671)", async () => {
+test("#2364 criterion 6: the checkout config read takes only the publishable key, the connected account, the way back and the recipient's public name (AL-2681 part C item 48), and from a refusal only its code and the organization's website for the guest link (AL-2671)", async () => {
+  const { CheckoutPageClient } =
+    await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
+
   answer = {
     status: 200,
     fields: {
@@ -108,7 +120,9 @@ it("#2364 criterion 6: the checkout config read takes only the publishable key, 
   };
   render(<CheckoutPageClient {...page(false)} />);
   await waitFor(() => expect(read.size).toBeGreaterThan(0));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect([...read].sort()).toEqual([
     "connectedAccountId",
     "publishableKey",
@@ -128,6 +142,8 @@ it("#2364 criterion 6: the checkout config read takes only the publishable key, 
   };
   render(<CheckoutPageClient {...page(true)} />);
   await waitFor(() => expect(read.size).toBeGreaterThan(0));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect([...read].sort()).toEqual(["error", "guestGivingHost"]);
 });

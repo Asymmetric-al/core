@@ -1,6 +1,78 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { expect, test } from "./test";
+
+import type { Page, TestInfo } from "@playwright/test";
+
+const WORKSPACE_PALETTES = [
+  {
+    workspace: "donor",
+    dialogName: "Donor navigation",
+    settingsPath: "/donor-dashboard/settings",
+  },
+  {
+    workspace: "missionary",
+    dialogName: "Missionary navigation",
+    settingsPath: "/settings",
+  },
+] as const;
+
+async function applyDarkClassIfConfigured(page: Page, testInfo: TestInfo) {
+  if (testInfo.project.use.colorScheme === "dark") {
+    await page
+      .locator("html")
+      .evaluate((element) => element.classList.add("dark"));
+  }
+}
+
+async function expectMissionaryHeaderControls(
+  page: Page,
+  workspace: "donor" | "missionary",
+) {
+  if (workspace !== "missionary") {
+    return;
+  }
+
+  await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Toggle theme" })).toHaveCount(
+    0,
+  );
+  // Help left the header for the account menu ("About this app"), whose
+  // trigger keeps a full touch target.
+  await expect(
+    page.getByRole("button", { name: "Help", exact: true }),
+  ).toHaveCount(0);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+
+  if (phone) {
+    await page
+      .locator("header")
+      .getByRole("button", { name: "Toggle Sidebar", exact: true })
+      .click();
+  }
+
+  const account = page.getByRole("button", {
+    name: "Account menu for Avery Lopez",
+    exact: true,
+  });
+
+  const accountSize = await account.boundingBox();
+  expect(accountSize?.width).toBeGreaterThanOrEqual(44);
+  expect(accountSize?.height).toBeGreaterThanOrEqual(44);
+  await account.click();
+  await expect(
+    page.getByRole("menuitem", { name: "About this app", exact: true }),
+  ).toHaveAttribute("href", "/help/about");
+  await page.keyboard.press("Escape");
+  await expect(account).toBeFocused();
+
+  if (phone) {
+    await page.keyboard.press("Escape");
+    await expect(account).toBeHidden();
+  }
+}
 
 test("missionary public routes never mount or intercept workspace search", async ({
   page,
@@ -24,17 +96,19 @@ test("missionary public routes never mount or intercept workspace search", async
     await expect(
       page.getByRole("button", { name: "Search missionary pages" }),
     ).toHaveCount(0);
-    const prevented = await page.evaluate(() => {
+
+    const allowed = await page.evaluate(() => {
       const shortcut = new KeyboardEvent("keydown", {
         key: "k",
         ctrlKey: true,
         bubbles: true,
         cancelable: true,
       });
-      window.dispatchEvent(shortcut);
-      return shortcut.defaultPrevented;
+
+      return window.dispatchEvent(shortcut);
     });
-    expect(prevented).toBe(false);
+
+    expect(allowed).toBe(true);
     await page.keyboard.press("Meta+k");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
@@ -44,86 +118,60 @@ test("shared palette preserves light and dark token contrast and keyboard dismis
   page,
 }, testInfo) => {
   await page.goto("/workspace.html?workspace=shared");
-  if (testInfo.project.use.colorScheme === "dark")
-    await page
-      .locator("html")
-      .evaluate((element) => element.classList.add("dark"));
+
+  await applyDarkClassIfConfigured(page, testInfo);
+
   const trigger = page.getByRole("button", { name: "Search shared pages" });
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Shared navigation" });
   await expect(
     dialog.getByRole("combobox", { name: "Search shared navigation" }),
   ).toBeFocused();
+
   const result = await new AxeBuilder({ page })
     .include('[role="dialog"]')
     .analyze();
+
   expect(result.violations).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
 });
 
-for (const workspace of ["donor", "missionary"] as const) {
+for (const { workspace, dialogName, settingsPath } of WORKSPACE_PALETTES) {
   test(`${workspace} palette supports keyboard navigation and Escape focus return`, async ({
     page,
   }) => {
     await page.goto(`/workspace.html?workspace=${workspace}`);
+
     const trigger = page.getByRole("button", {
       name: `Search ${workspace} pages`,
     });
+
     await expect(page.locator("html")).toHaveClass(/light/);
-    if (workspace === "missionary") {
-      await expect(
-        page.getByRole("button", { name: "Notifications" }),
-      ).toHaveCount(0);
-      await expect(
-        page.getByRole("button", { name: "Toggle theme" }),
-      ).toHaveCount(0);
-      // Help left the header for the account menu ("About this app"), whose
-      // trigger keeps a full touch target.
-      await expect(
-        page.getByRole("button", { name: "Help", exact: true }),
-      ).toHaveCount(0);
-      const phone = (page.viewportSize()?.width ?? 1280) < 768;
-      if (phone)
-        await page
-          .locator("header")
-          .getByRole("button", { name: "Toggle Sidebar", exact: true })
-          .click();
-      const account = page.getByRole("button", {
-        name: "Account menu for Avery Lopez",
-        exact: true,
-      });
-      const accountSize = await account.boundingBox();
-      expect(accountSize?.width).toBeGreaterThanOrEqual(44);
-      expect(accountSize?.height).toBeGreaterThanOrEqual(44);
-      await account.click();
-      await expect(
-        page.getByRole("menuitem", { name: "About this app", exact: true }),
-      ).toHaveAttribute("href", "/help/about");
-      await page.keyboard.press("Escape");
-      await expect(account).toBeFocused();
-      if (phone) {
-        await page.keyboard.press("Escape");
-        await expect(account).toBeHidden();
-      }
-    }
+    await expectMissionaryHeaderControls(page, workspace);
+
     await trigger.focus();
     await page.keyboard.press("Control+k");
+
     const dialog = page.getByRole("dialog", {
-      name: `${workspace === "donor" ? "Donor" : "Missionary"} navigation`,
+      name: dialogName,
     });
+
     const search = dialog.getByRole("combobox", {
       name: `Search ${workspace} navigation`,
     });
+
     await expect(search).toBeFocused();
     await search.fill("settings");
     await expect(
       dialog.getByRole("option", { name: "Settings" }),
     ).toBeVisible();
+
     const result = await new AxeBuilder({ page })
       .include('[role="dialog"]')
       .analyze();
+
     expect(result.violations).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -134,9 +182,7 @@ for (const workspace of ["donor", "missionary"] as const) {
     await page.keyboard.press("Enter");
     await expect(
       page.getByRole("status", { name: "Navigation destination" }),
-    ).toHaveText(
-      workspace === "donor" ? "/donor-dashboard/settings" : "/settings",
-    );
+    ).toHaveText(settingsPath);
     await expect(dialog).toBeHidden();
     const note = page.getByRole("textbox", { name: "Workspace note" });
     await note.focus();
@@ -167,6 +213,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
     ],
     phone: ["Overview", "Updates", "Giving", "Recurring", "Payments"],
   };
+
   for (const [width, names] of [
     [1280, sections.desktop],
     [390, sections.phone],
@@ -174,6 +221,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/workspace.html?workspace=donor");
     const nav = page.getByRole("navigation", { name: "Donor workspace" });
+
     for (const name of names) {
       const link = nav.getByRole("link", { name, exact: true });
       await expect(link).toBeVisible();
@@ -181,6 +229,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
       expect(size?.width).toBeGreaterThanOrEqual(44);
       expect(size?.height).toBeGreaterThanOrEqual(44);
     }
+
     await expect(
       page.getByRole("button", { name: "Account menu for Avery Lopez" }),
     ).toBeVisible();

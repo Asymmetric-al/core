@@ -50,6 +50,7 @@ function FollowUpFallbackAction({
   groupTitle: string;
 }) {
   const link = followUpLink(item);
+
   if (!link) {
     return (
       <span className="text-xs text-muted-foreground">
@@ -57,6 +58,7 @@ function FollowUpFallbackAction({
       </span>
     );
   }
+
   return (
     <ButtonLink
       render={<Link href={link.href} />}
@@ -73,6 +75,7 @@ function FollowUpFallbackAction({
 /** "Receipt, critical (2)": a group named in running text with its count. */
 function groupMention(group: MissionControlNeedsAttentionGroup): string {
   const urgency = attentionUrgency(group.urgency).label.toLowerCase();
+
   return `${group.title}, ${urgency} (${group.count})`;
 }
 
@@ -148,17 +151,21 @@ export function ContributionNeedsAttentionPanel({
   const atReadLimit = totalCount >= NEEDS_ATTENTION_READ_LIMIT;
   const visibleGroups = groups.slice(0, VISIBLE_GROUP_COUNT);
   const hasHiddenGroups = groups.length > VISIBLE_GROUP_COUNT;
+
   // The cards reach the first item of each visible group; offer the grid
   // whenever anything is left beyond them.
   const hasUnreachedItems =
     hasHiddenGroups || visibleGroups.some((group) => group.count > 1);
+
   // Below lg only the first group shows, so anything after its first item
   // is left for the grid there.
   const hasUnreachedItemsOnPhone =
     groups.length > 1 || (groups[0]?.count ?? 0) > 1;
+
   const description = hasHiddenGroups
     ? `The ${VISIBLE_GROUP_COUNT} most urgent of ${groups.length} issue groups.`
     : "Gift problems to resolve, most urgent first.";
+
   const phoneDescription =
     groups.length > 1
       ? `The most urgent of ${groups.length} issue groups.`
@@ -234,6 +241,33 @@ export function ContributionNeedsAttentionPanel({
             const firstItem = group.items[0];
             const firstContributionId = firstItem?.contributionId;
             const urgency = attentionUrgency(group.urgency);
+            let primaryAction = null;
+
+            if (firstContributionId) {
+              primaryAction = (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Open contribution: ${group.title}`}
+                  onClick={() => onOpenContribution(firstContributionId)}
+                >
+                  <span>
+                    Open
+                    <span className="lg:hidden xl:inline"> contribution</span>
+                  </span>
+                  <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              );
+            } else if (firstItem) {
+              primaryAction = (
+                <FollowUpFallbackAction
+                  item={firstItem}
+                  groupTitle={group.title}
+                />
+              );
+            }
+
             return (
               <li
                 key={group.key}
@@ -265,29 +299,7 @@ export function ContributionNeedsAttentionPanel({
                     every card's action row the same. */}
                 {firstItem || onShowInGrid ? (
                   <div className="flex shrink-0 flex-wrap items-center gap-2 lg:mt-auto">
-                    {firstContributionId ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Open contribution: ${group.title}`}
-                        onClick={() => onOpenContribution(firstContributionId)}
-                      >
-                        <span>
-                          Open
-                          <span className="lg:hidden xl:inline">
-                            {" "}
-                            contribution
-                          </span>
-                        </span>
-                        <ArrowRight data-icon="inline-end" aria-hidden="true" />
-                      </Button>
-                    ) : firstItem ? (
-                      <FollowUpFallbackAction
-                        item={firstItem}
-                        groupTitle={group.title}
-                      />
-                    ) : null}
+                    {primaryAction}
                     {onShowInGrid ? (
                       <Button
                         type="button"
@@ -326,6 +338,7 @@ export function ContributionNeedsAttentionPanel({
 export function ParkedProviderWorkPanel() {
   const [open, setOpen] = useState(false);
   const section = useId();
+
   return (
     <section className="flex flex-col items-start gap-3">
       <Button

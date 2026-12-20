@@ -29,24 +29,37 @@ SELECT json_build_object(
 
 function ledgerFailureReason(error) {
   const code = error?.code;
-  if (code === "42501") return "The database refused the read.";
-  if (code === "55P03" || code === "ETIMEDOUT") return "The read timed out.";
+
+  if (code === "42501") {
+    return "The database refused the read.";
+  }
+
+  if (code === "55P03" || code === "ETIMEDOUT") {
+    return "The read timed out.";
+  }
+
   if (
     (typeof code === "string" && /^08[A-Z0-9]{3}$/.test(code)) ||
     ["ECONNREFUSED", "ECONNRESET", "EPIPE", "57P01", "57P02", "57P03"].includes(
       code,
     )
-  )
+  ) {
     return "The connection failed.";
+  }
+
   return "The read failed.";
 }
 
 function ledgerQuery(query, databaseUrl, sql, label) {
+  let reason;
+
   try {
     return query({ databaseUrl, sql, label, sqlStateErrors: true });
   } catch (error) {
-    throw new Error(`Could not ${label}. ${ledgerFailureReason(error)}`);
+    reason = ledgerFailureReason(error);
   }
+
+  throw new Error(`Could not ${label}. ${reason}`);
 }
 
 function supabaseVersions(query, databaseUrl, exists) {
@@ -62,6 +75,7 @@ export function readSupabaseLedger({ databaseUrl, query = queryJson }) {
     SUPABASE_EXISTS_SQL,
     "check for the Supabase ledger",
   );
+
   return supabaseVersions(query, databaseUrl, exists);
 }
 
@@ -72,10 +86,13 @@ export function readAppliedMigrations({ databaseUrl, query = queryJson }) {
     EXISTENCE_SQL,
     "check for the migration ledgers",
   );
+
   const supabase = supabaseVersions(query, databaseUrl, exists.supabase);
+
   const payload = exists.payload
     ? ledgerQuery(query, databaseUrl, PAYLOAD_SQL, "read the Payload ledger")
     : { names: [], devMarker: false };
+
   return {
     supabase,
     payload: payload.names,

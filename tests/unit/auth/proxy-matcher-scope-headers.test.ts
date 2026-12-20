@@ -6,10 +6,12 @@ import { NextRequest } from "next/server";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -19,6 +21,8 @@ import {
   ROLE_CLASS_HEADER,
   TENANT_HEADER,
 } from "../../../packages/auth/request-headers";
+import { isText } from "../../../packages/auth/guards";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A3 (AL-2675, WP2b slice A): every path an app can answer
@@ -44,11 +48,14 @@ const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -59,23 +66,19 @@ const state = vi.hoisted(() => ({
 
 beforeEach(() => {
   vi.stubGlobal("fetch", network.fetchSpy);
+
+  return stubSupabasePublicEnv();
 });
 
 afterEach(() => {
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The matcher matrix needs signed-in assignments on synthetic file and API paths while its network guard forbids every provider request. Supply the user independently of the forged scope headers.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -181,83 +184,105 @@ const NO_SUCH_FOLDER: Record<keyof typeof PROXIES, string[]> = {
  */
 function declaredPublicFolders(app: keyof typeof PROXIES): Set<string> {
   const publicDir = `apps/${app}/public/`;
+
   const tracked = execFileSync("git", ["ls-files", "--", publicDir], {
-    encoding: "utf8",
+    encoding: "utf-8",
   })
     .split("\n")
-    .filter((file) => file.startsWith(publicDir))
-    .map((file) => file.slice(publicDir.length))
-    .filter((rest) => rest.includes("/"))
-    .map((rest) => rest.split("/")[0]!);
-  const config = readFileSync(`apps/${app}/next.config.ts`, "utf8");
-  const copied = readFileSync(
+    .flatMap((file) => {
+      if (!file.startsWith(publicDir)) {
+        return [];
+      }
+
+      const rest = file.slice(publicDir.length);
+      const slash = rest.indexOf("/");
+
+      return slash === -1 ? [] : [rest.slice(0, slash)];
+    });
+
+  const config = readFileSync(`apps/${app}/next.config.ts`, "utf-8");
+
+  const copyScript = readFileSync(
     "scripts/copy-maplibre-worker-assets.mjs",
-    "utf8",
-  ).match(/path\.join\(publicDir, "([\w-]+)"\)/)?.[1];
-  expect(copied, "the folder the copy script writes").toBeDefined();
+    "utf-8",
+  );
+
+  const copied = /path\.join\(publicDir, "([\w-]+)"\)/.exec(copyScript)?.[1];
+
+  assert.isDefined(copied, "the folder the copy script writes");
+
   const created = /\bcopyMaplibreWorkerAssetsForApp\s*\(/.test(config)
-    ? [copied!]
+    ? [copied]
     : [];
+
   return new Set([...tracked, ...created]);
 }
 
-it("reads each app's declared public folders from git and its own config", () => {
+test("reads each app's declared public folders from git and its own config", () => {
   expect(declaredPublicFolders("admin")).toEqual(new Set(["maplibre"]));
   expect(declaredPublicFolders("donor")).toEqual(new Set(["maplibre"]));
   expect(declaredPublicFolders("missionary")).toEqual(new Set());
 });
 
-describe.each(Object.keys(PROXIES) as Array<keyof typeof PROXIES>)(
-  "the %s proxy's matcher",
-  (app) => {
-    it.each(ROUTE_PATHS_WITH_EXTENSIONS[app])(
-      "runs on %s, which a dynamic route answers",
-      async (url) => {
-        const { config } = await PROXIES[app]();
-        expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
-      },
-    );
+describe.each(Object.keys(PROXIES))("the %s proxy's matcher", (app) => {
+  if (app !== "admin" && app !== "donor" && app !== "missionary") {
+    throw new Error(`Unexpected proxy ${app}`);
+  }
 
-    it.each(STATIC_PATHS[app])("skips the static path %s", async (url) => {
+  it.each(ROUTE_PATHS_WITH_EXTENSIONS[app])(
+    "runs on %s, which a dynamic route answers",
+    async (url) => {
       const { config } = await PROXIES[app]();
-      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
-    });
+      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+    },
+  );
 
-    it.each(NO_SUCH_FOLDER[app])(
-      "runs on %s, under a public folder the app does not have",
-      async (url) => {
-        const { config } = await PROXIES[app]();
-        expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
-      },
-    );
+  it.each(STATIC_PATHS[app])("skips the static path %s", async (url) => {
+    const { config } = await PROXIES[app]();
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
+  });
 
-    it("skips no folder the app does not declare in its public directory", async () => {
+  it.each(NO_SUCH_FOLDER[app])(
+    "runs on %s, under a public folder the app does not have",
+    async (url) => {
       const { config } = await PROXIES[app]();
-      const folders = [
-        ...config.matcher
-          .join("\n")
-          .replaceAll("|api/monitoring$|", "|")
-          .matchAll(/(?:\(\?!|\|)([\w-]+(?:\/[\w-]+)*)\//g),
-      ]
-        .map((match) => match[1]!)
-        .filter(
-          (folder) =>
-            folder !== "_next" &&
-            !(
-              app === "donor" &&
-              (folder === "admin/_next" || folder === "missionary/_next")
-            ),
-        );
-      const declared = declaredPublicFolders(app);
-      for (const folder of folders) {
-        expect(declared.has(folder), folder).toBe(true);
+      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+    },
+  );
+
+  it("skips no folder the app does not declare in its public directory", async () => {
+    const { config } = await PROXIES[app]();
+
+    const folders = [
+      ...config.matcher
+        .map((matcher) => (isText(matcher) ? matcher : matcher.source))
+        .join("\n")
+        .replaceAll("|api/monitoring$|", "|")
+        .matchAll(/(?:\(\?!|\|)([\w-]+(?:\/[\w-]+)*)\//g),
+    ].flatMap(([, folder]) => {
+      assert.isDefined(folder);
+
+      if (
+        folder === "_next" ||
+        (app === "donor" &&
+          (folder === "admin/_next" || folder === "missionary/_next"))
+      ) {
+        return [];
       }
+
+      return [folder];
     });
-  },
-);
+
+    const declared = declaredPublicFolders(app);
+
+    for (const folder of folders) {
+      expect(declared.has(folder), folder).toBe(true);
+    }
+  });
+});
 
 /** Every scope header, as a client might forge it. */
-const FORGED: Record<string, string> = {
+const FORGED = {
   [TENANT_HEADER]: TB,
   [ASSIGNMENT_HEADER]: FORGED_ROW,
   [ADDRESS_PREFIX_HEADER]: `/${TB}~finance`,
@@ -304,21 +329,27 @@ describe.each([
     it.each(Object.keys(FORGED))(
       "is ignored for %s under the tenant address",
       async (header) => {
+        const forged = Object.entries(FORGED).find(([key]) => key === header);
+        assert.isDefined(forged);
         const { proxy, config } = await PROXIES[app]();
         const address = `/${TA}${page}`;
         expect(unstable_doesMiddlewareMatch({ config, url: address })).toBe(
           true,
         );
+
         const response = await proxy(
           new NextRequest(new URL(address, "http://localhost:3330"), {
-            headers: { [header]: FORGED[header]! },
+            headers: { [header]: forged[1] },
           }),
         );
+
         const forwarded = response.headers.get(
           `x-middleware-request-${header}`,
         );
-        expect(forwarded).not.toBe(FORGED[header]);
-        const decided: Record<string, string | null> = {
+
+        expect(forwarded).not.toBe(forged[1]);
+
+        const decided = {
           [TENANT_HEADER]: TA,
           [ASSIGNMENT_HEADER]: row.id,
           [ADDRESS_PREFIX_HEADER]: `/${TA}`,
@@ -328,26 +359,36 @@ describe.each([
           [SITE_ID_HEADER]: null,
           [NAME_GENERATION_HEADER]: null,
         };
-        expect(forwarded).toBe(decided[header]);
+
+        const decision = Object.entries(decided).find(
+          ([key]) => key === header,
+        );
+
+        assert.isDefined(decision);
+        expect(forwarded).toBe(decision[1]);
       },
     );
 
     it.each(Object.keys(FORGED))(
       "never reaches the page for %s without the tenant address",
       async (header) => {
+        const forged = Object.entries(FORGED).find(([key]) => key === header);
+        assert.isDefined(forged);
         const { proxy, config } = await PROXIES[app]();
         expect(unstable_doesMiddlewareMatch({ config, url: page })).toBe(true);
+
         const response = await proxy(
           new NextRequest(new URL(page, "http://localhost:3330"), {
-            headers: { [header]: FORGED[header]! },
+            headers: { [header]: forged[1] },
           }),
         );
+
         // The person is sent to their tenant address; the page is not served
         // with the client's header.
         expect(response.status).toBe(307);
         expect(response.headers.get("x-middleware-rewrite")).toBeNull();
         expect(response.headers.get(`x-middleware-request-${header}`)).not.toBe(
-          FORGED[header],
+          forged[1],
         );
       },
     );
@@ -369,6 +410,7 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
     state.userId = null;
     state.rows = [];
     const { proxy } = await PROXIES.admin();
+
     const response = await proxy(
       new NextRequest(
         new URL("/web-studio/api/collections/pages", "http://localhost:3330"),
@@ -382,6 +424,7 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
         },
       ),
     );
+
     expect(
       response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
     ).toBeNull();
@@ -398,6 +441,7 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
 
   it("strips both headers on admitExemptRequest for /api/ routes while keeping API scope claims", async () => {
     const { admitExemptRequest } = await import("../../../packages/auth/front");
+
     const response = await admitExemptRequest(
       new NextRequest("http://admin.localhost/api/health/migrations", {
         headers: {
@@ -411,6 +455,7 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
       "/api/health/migrations",
       "staff",
     );
+
     expect(
       response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
     ).toBeNull();
@@ -427,6 +472,7 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
 
   it("strips both headers on routeToDashboard forwards while keeping API scope claims", async () => {
     const { routeToDashboard } = await import("../../../packages/auth/front");
+
     const env = {
       CORE_SERVE_UNDER_PATHS: "1",
       FRONT_ADMIN_ORIGIN: "http://localhost:25161",
@@ -434,6 +480,7 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
       FRONT_STAMP_KEY_ADMIN: "12345678901234567890123456789012",
       FRONT_STAMP_KEY_MISSIONARY: "abcdefghijklmnopqrstuvwxyz123456",
     };
+
     const response = await routeToDashboard(
       new NextRequest("http://localhost:25160/admin/api/health", {
         headers: {
@@ -446,17 +493,18 @@ describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-n
       }),
       env,
     );
-    expect(response).not.toBeNull();
+
+    assert.isNotNull(response);
     expect(
-      response!.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+      response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
     ).toBeNull();
     expect(
-      response!.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+      response.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
     ).toBeNull();
     expect(
-      response!.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+      response.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
     ).toBeNull();
-    expect(response!.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+    expect(response.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
       TA,
     );
   });

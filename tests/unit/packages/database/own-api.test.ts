@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { renderDocumentScope } from "./scope-fixture";
 
@@ -18,10 +26,11 @@ const SCOPE = {
 
 async function load() {
   vi.resetModules();
-  return import("../../../../packages/database/own-api");
+
+  return await import("../../../../packages/database/own-api");
 }
 
-const fetchMock = vi.fn();
+const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -35,7 +44,13 @@ afterEach(() => {
 });
 
 function sentHeaders(call = 0): Headers {
-  return fetchMock.mock.calls[call]![1].headers as Headers;
+  const mockCall = fetchMock.mock.calls[call];
+  assert.isDefined(mockCall);
+
+  const headers = mockCall[1]?.headers;
+  assert.instanceOf(headers, Headers);
+
+  return headers;
 }
 
 describe("ownApiFetch", () => {
@@ -47,8 +62,10 @@ describe("ownApiFetch", () => {
       headers: { Accept: "application/json" },
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]![0]).toBe("/api/admin/funds?limit=200");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("/api/admin/funds?limit=200");
     const headers = sentHeaders();
     expect(headers.get("x-asym-tenant")).toBe(SCOPE.tenantId);
     expect(headers.get("x-asym-assignment")).toBe(SCOPE.assignmentId);
@@ -69,7 +86,9 @@ describe("ownApiFetch", () => {
 
     expect(sentHeaders().get("x-asym-tenant")).toBe(SCOPE.tenantId);
     expect(sentHeaders().get("x-asym-assignment")).toBe(SCOPE.assignmentId);
-    expect(fetchMock.mock.calls[0]![1].method).toBe("POST");
+    const firstCall1 = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1]?.method).toBe("POST");
   });
 
   it("sends neither header from a document with no scope, and drops a caller's copy", async () => {
@@ -89,7 +108,9 @@ describe("ownApiFetch", () => {
 
     await ownApiFetch("/api/admin/crm/records", { cache: "force-cache" });
 
-    expect(fetchMock.mock.calls[0]![1].cache).toBe("no-store");
+    const firstCall2 = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[1]?.cache).toBe("no-store");
   });
 
   it.each([
@@ -128,10 +149,11 @@ describe("ownApiDownload", () => {
       "URL",
       Object.assign(URL, { createObjectURL, revokeObjectURL }),
     );
-    const clicks: Array<{ href: string; download: string }> = [];
+    const clicks: { href: string; download: string }[] = [];
+
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
+      .mockImplementation(function recordClick(this: HTMLAnchorElement) {
         clicks.push({ href: this.href, download: this.download });
       });
 
@@ -163,7 +185,8 @@ describe("ownApiDownload", () => {
     );
 
     expect(failure).toBeInstanceOf(OwnApiDownloadError);
-    expect((failure as { status: number }).status).toBe(401);
+    assert.instanceOf(failure, OwnApiDownloadError);
+    expect(failure.status).toBe(401);
   });
 
   describe("the file's address (council round 1 on slice B, SB4)", () => {
@@ -175,10 +198,13 @@ describe("ownApiDownload", () => {
         "URL",
         Object.assign(URL, { createObjectURL, revokeObjectURL }),
       );
+
       const click = vi
         .spyOn(HTMLAnchorElement.prototype, "click")
         .mockImplementation(() => {});
+
       fetchMock.mockImplementation(async () => new Response("a,b\n"));
+
       return { revokeObjectURL, restore: () => click.mockRestore() };
     }
 
@@ -195,7 +221,7 @@ describe("ownApiDownload", () => {
       await vi.advanceTimersByTimeAsync(59_000);
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(1000);
       expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
       files.restore();
     });
@@ -206,12 +232,13 @@ describe("ownApiDownload", () => {
       const files = stubFiles();
 
       await ownApiDownload("/api/donor/statements/2026");
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(5000);
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
       await ownApiDownload("/api/donor/statements/2025");
-      expect(files.revokeObjectURL).toHaveBeenCalledTimes(1);
-      expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
+      expect(files.revokeObjectURL).toHaveBeenCalledExactlyOnceWith(
+        "blob:own-api-1",
+      );
 
       await vi.advanceTimersByTimeAsync(60_000);
       expect(files.revokeObjectURL).toHaveBeenCalledTimes(2);

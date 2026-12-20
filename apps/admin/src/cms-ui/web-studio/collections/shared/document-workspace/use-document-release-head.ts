@@ -4,6 +4,7 @@ import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { useState } from "react";
+import { z } from "zod";
 
 import type { WebStudioCollectionConfig } from "../../config";
 
@@ -42,80 +43,103 @@ export type DocumentReleaseHeadPayload = {
   siteNavigations: SiteNavigationSummary[];
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const recordIdValue = z.union([
+  z.number().transform(String),
+  z.string().trim().min(1),
+]);
+
+export const documentRecordId = recordIdValue.nullable().catch(null);
+
+export const documentReferenceId = z
+  .union([
+    z.object({ id: recordIdValue }).transform(({ id }) => id),
+    recordIdValue,
+  ])
+  .nullable()
+  .catch(null);
+
+const optionalText = z.string().nullable().catch(null);
+
+const reachValue = z.enum(["listed", "link_only"]).nullable().catch(null);
+
+const releaseHeadValue = z
+  .object({
+    id: z.string(),
+    status: z.enum(["live", "withdrawn"]),
+    path: optionalText,
+    releaseId: optionalText,
+    headRevision: z.number().catch(0),
+    reach: reachValue,
+    sourceVersionId: optionalText,
+    sourceUpdatedAt: optionalText,
+    withdrawalCause: z
+      .enum(["manual", "worker_restriction"])
+      .nullable()
+      .catch(null),
+    publishedAt: optionalText,
+    updatedAt: optionalText,
+  })
+  .nullable()
+  .catch(null);
+
+const siteNavigationValue = z.object({
+  id: z.string(),
+  label: z.string(),
+  updatedAt: z.string(),
+});
+
+export const releaseHeadPayload = z.object({
+  canPublish: z.boolean(),
+  orgDefaultReach: reachValue,
+  latestVersionId: optionalText,
+  siteHost: z.string().min(1).nullable().catch(null),
+  head: releaseHeadValue,
+  siteNavigations: z
+    .array(z.unknown())
+    .catch([])
+    .transform((items) =>
+      items.flatMap((item) => {
+        const navigation = siteNavigationValue.safeParse(item);
+
+        return navigation.success ? [navigation.data] : [];
+      }),
+    ),
+}) satisfies z.ZodType<DocumentReleaseHeadPayload>;
+
+function releaseTargetKey(
+  ...parts: readonly (string | null | undefined)[]
+): string {
+  return parts.join("|");
 }
 
-function recordId(value: unknown): string | null {
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function parseReach(value: unknown): "listed" | "link_only" | null {
-  return value === "listed" || value === "link_only" ? value : null;
-}
-
-function parseHead(value: unknown): DocumentReleaseHead | null {
-  if (!isRecord(value) || typeof value.id !== "string") return null;
-  const status =
-    value.status === "live" || value.status === "withdrawn"
-      ? value.status
-      : null;
-  if (!status) return null;
-  return {
-    id: value.id,
-    status,
-    path: typeof value.path === "string" ? value.path : null,
-    releaseId: typeof value.releaseId === "string" ? value.releaseId : null,
-    headRevision:
-      typeof value.headRevision === "number" ? value.headRevision : 0,
-    reach: parseReach(value.reach),
-    sourceVersionId:
-      typeof value.sourceVersionId === "string" ? value.sourceVersionId : null,
-    sourceUpdatedAt:
-      typeof value.sourceUpdatedAt === "string" ? value.sourceUpdatedAt : null,
-    withdrawalCause:
-      value.withdrawalCause === "manual" ||
-      value.withdrawalCause === "worker_restriction"
-        ? value.withdrawalCause
-        : null,
-    publishedAt:
-      typeof value.publishedAt === "string" ? value.publishedAt : null,
-    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : null,
-  };
-}
-
-function parsePayload(raw: unknown): DocumentReleaseHeadPayload | null {
-  if (!isRecord(raw) || typeof raw.canPublish !== "boolean") return null;
-  const siteNavigations: SiteNavigationSummary[] = [];
-  if (Array.isArray(raw.siteNavigations)) {
-    for (const item of raw.siteNavigations) {
-      if (
-        isRecord(item) &&
-        typeof item.id === "string" &&
-        typeof item.label === "string" &&
-        typeof item.updatedAt === "string"
-      ) {
-        siteNavigations.push({
-          id: item.id,
-          label: item.label,
-          updatedAt: item.updatedAt,
-        });
-      }
-    }
+function studioDocKind(
+  slug: WebStudioCollectionConfig["slug"],
+): "page" | "navigation" | null {
+  if (slug === "pages") {
+    return "page";
   }
-  return {
-    canPublish: raw.canPublish,
-    orgDefaultReach: parseReach(raw.orgDefaultReach),
-    latestVersionId:
-      typeof raw.latestVersionId === "string" ? raw.latestVersionId : null,
-    siteHost:
-      typeof raw.siteHost === "string" && raw.siteHost !== ""
-        ? raw.siteHost
-        : null,
-    head: parseHead(raw.head),
-    siteNavigations,
-  };
+
+  if (slug === "navigation") {
+    return "navigation";
+  }
+
+  return null;
+}
+
+export function releaseHeadStatus(
+  targetKey: string | null,
+  isError: boolean,
+  hasData: boolean,
+): DocumentReleaseHeadStatus {
+  if (!targetKey) {
+    return "idle";
+  }
+
+  if (isError) {
+    return "unavailable";
+  }
+
+  return hasData ? "ready" : "loading";
 }
 
 export function useDocumentReleaseHead(
@@ -131,27 +155,25 @@ export function useDocumentReleaseHead(
     lastUpdateTime,
     versionCount,
   } = useDocumentInfo();
+
   const {
     config: {
       routes: { api },
     },
   } = useConfig();
+
   const locale = useLocale()?.code ?? "";
-  const docKind: "page" | "navigation" | null =
-    studioConfig.slug === "pages"
-      ? "page"
-      : studioConfig.slug === "navigation"
-        ? "navigation"
-        : null;
-  const documentId = recordId(id);
-  const siteId = recordId(isRecord(data?.site) ? data.site.id : data?.site);
-  const tenantId = recordId(
-    isRecord(data?.tenant) ? data.tenant.id : data?.tenant,
-  );
+
+  const docKind = studioDocKind(studioConfig.slug);
+
+  const documentId = documentRecordId.parse(id);
+  const siteId = documentReferenceId.parse(data?.site);
+  const tenantId = documentReferenceId.parse(data?.tenant);
+
   const enabled = Boolean(
     docKind &&
     documentId &&
-    documentId === recordId(data?.id) &&
+    documentId === documentRecordId.parse(data?.id) &&
     siteId &&
     tenantId &&
     collectionSlug === studioConfig.slug &&
@@ -161,8 +183,9 @@ export function useDocumentReleaseHead(
   );
 
   const targetKey = enabled
-    ? [api, docKind, documentId, siteId, tenantId, locale].join("|")
+    ? releaseTargetKey(api, docKind, documentId, siteId, tenantId, locale)
     : null;
+
   const [confirmed, setConfirmed] = useState<{
     key: string;
     data: DocumentReleaseHeadPayload;
@@ -190,19 +213,25 @@ export function useDocumentReleaseHead(
     retry: false,
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
-      if (!docKind || !documentId || !siteId) return null;
+      if (!docKind || !documentId || !siteId) {
+        return null;
+      }
+
       const params = new URLSearchParams({
         docKind,
         docId: documentId,
         siteId,
       });
+
       if (locale) {
         params.set("locale", locale);
       }
+
       const url = formatAdminURL({
         apiRoute: api,
         path: `/web-studio/heads?${params}`,
       });
+
       try {
         const response = await fetch(url, {
           method: "GET",
@@ -210,19 +239,39 @@ export function useDocumentReleaseHead(
           cache: "no-store",
           signal,
         });
+
         if (!response.ok) {
-          if (typeof response.text === "function") {
-            await response.text().catch(() => undefined);
-          }
-          throw new Error();
+          await response.text().catch(() => undefined);
+
+          throw new Error("The publication state request failed.");
         }
+
         const raw: unknown = await response.json();
-        if (signal.aborted) return null;
-        const parsed = parsePayload(raw);
-        if (!parsed) throw new Error();
-        if (targetKey) {
-          setConfirmed({ key: targetKey, data: parsed });
+
+        if (signal.aborted) {
+          return null;
         }
+
+        const decoded = releaseHeadPayload.safeParse(raw);
+
+        if (!decoded.success) {
+          throw new Error("The publication state response is malformed.");
+        }
+
+        const parsed = decoded.data;
+
+        setConfirmed({
+          key: releaseTargetKey(
+            api,
+            docKind,
+            documentId,
+            siteId,
+            tenantId,
+            locale,
+          ),
+          data: parsed,
+        });
+
         return parsed;
       } catch {
         throw new Error("The publication state is unavailable.");
@@ -230,24 +279,26 @@ export function useDocumentReleaseHead(
     },
   });
 
-  const activeData =
-    targetKey && query.isSuccess && query.data
-      ? query.data
-      : targetKey && confirmed?.key === targetKey
-        ? confirmed.data
-        : null;
+  let activeData: DocumentReleaseHeadPayload | null = null;
+
+  if (targetKey && query.isSuccess && query.data) {
+    activeData = query.data;
+  } else if (targetKey && confirmed?.key === targetKey) {
+    activeData = confirmed.data;
+  }
+
   const confirmedData =
     targetKey && query.isSuccess && !query.isFetching && query.data
       ? query.data
       : null;
+
   const confirmedHead = confirmedData ? confirmedData.head : null;
-  const status: DocumentReleaseHeadStatus = !targetKey
-    ? "idle"
-    : query.isError
-      ? "unavailable"
-      : activeData
-        ? "ready"
-        : "loading";
+
+  const status = releaseHeadStatus(
+    targetKey,
+    query.isError,
+    activeData !== null,
+  );
 
   return {
     apiRoute: api,

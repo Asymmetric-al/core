@@ -19,10 +19,12 @@ export function useSettingsEditor<T>() {
   const [target, setTarget] = React.useState<EditorTarget<T> | null>(null);
   const [open, setOpen] = React.useState(false);
   const [isConfirmingDiscard, setConfirmingDiscard] = React.useState(false);
+
   const guard = React.useRef<SettingsEditorGuard>({
     hasChanges: false,
     isSaving: false,
   });
+
   const updateGuard = React.useCallback((state: SettingsEditorGuard) => {
     guard.current = state;
   }, []);
@@ -33,11 +35,16 @@ export function useSettingsEditor<T>() {
    * first.
    */
   const requestClose = React.useCallback(() => {
-    if (guard.current.isSaving) return;
-    if (guard.current.hasChanges) {
-      setConfirmingDiscard(true);
+    if (guard.current.isSaving) {
       return;
     }
+
+    if (guard.current.hasChanges) {
+      setConfirmingDiscard(true);
+
+      return;
+    }
+
     setOpen(false);
   }, []);
 

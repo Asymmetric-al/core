@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   allSteps,
@@ -11,11 +11,11 @@ import {
   SAME_REPO_GUARD,
   stripExpressionWrapper,
   workflowTriggerEvents,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob } from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/oracles.yml";
-const source = readFileSync(WORKFLOW, "utf8");
+const source = readFileSync(WORKFLOW, "utf-8");
 const document = loadWorkflowDocument(WORKFLOW);
 const jobs = loadWorkflowJobs(WORKFLOW);
 const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");
@@ -23,7 +23,9 @@ const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");
 const job = (id: string): WorkflowJob => {
   const found = jobs[id];
   expect(found, id).toBeDefined();
-  return found as WorkflowJob;
+  assert.isDefined(found, id);
+
+  return found;
 };
 
 const commands = (id: string) =>
@@ -35,7 +37,9 @@ const stepRunning = (id: string, command: string) => {
   const found = allSteps(job(id)).find((step) =>
     (step.run ?? "").includes(command),
   );
+
   expect(found, command).toBeDefined();
+
   return found ?? {};
 };
 
@@ -43,8 +47,9 @@ describe("the oracles workflow is the advisory tier", () => {
   it("is no part of the required gate", () => {
     const gate = ciJobs["ci-gate"];
     expect(gate).toBeDefined();
-    expect(needsList(gate as WorkflowJob)).not.toContain("gaps");
-    expect(needsList(gate as WorkflowJob)).not.toContain("explore");
+    assert.isDefined(gate);
+    expect(needsList(gate)).not.toContain("gaps");
+    expect(needsList(gate)).not.toContain("explore");
     expect(Object.keys(jobs).sort()).toEqual(["explore", "gaps"]);
   });
 
@@ -52,8 +57,10 @@ describe("the oracles workflow is the advisory tier", () => {
     expect(document.permissions).toEqual({ contents: "read" });
     expect(source).not.toMatch(/\bsecrets\./);
     expect(source).not.toMatch(/github\.token|GITHUB_TOKEN|GH_TOKEN/);
-    for (const id of Object.keys(jobs))
+
+    for (const id of Object.keys(jobs)) {
       expect(job(id).permissions, id).toBeUndefined();
+    }
   });
 
   it("runs on pull requests, the merge queue, develop, a weekly schedule and on request", () => {
@@ -80,8 +87,10 @@ describe("the gap job", () => {
     expect(step.run).toBe("bun run oracles:gaps");
     expect(step.if).toBeUndefined();
     expect(step["continue-on-error"]).toBeUndefined();
-    for (const command of commands("gaps"))
+
+    for (const command of commands("gaps")) {
       expect(command).not.toMatch(/oracle-gaps\/index\.mjs|\boracle-gaps\s+--/);
+    }
   });
 
   it("never runs code from a fork, and leaves the schedule to the explore job", () => {
@@ -94,8 +103,9 @@ describe("the gap job", () => {
     const upload = allSteps(job("gaps")).find((step) =>
       (step.uses ?? "").startsWith("actions/upload-artifact@"),
     );
+
     expect(upload?.if).toBe("always()");
-    expect(upload?.with?.path).toBe("${{ runner.temp }}/oracle-gaps/");
+    expect(upload?.with?.path).toBe(`\${{ runner.temp }}/oracle-gaps/`);
     expect(commands("gaps").join("\n")).toContain(
       'echo "TMPDIR=$RUNNER_TEMP/oracle-gaps" >> "$GITHUB_ENV"',
     );

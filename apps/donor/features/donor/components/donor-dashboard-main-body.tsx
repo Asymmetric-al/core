@@ -6,8 +6,8 @@ import {
   useDonorFeedPosts,
   useDonorPortalSnapshot,
   useDonorWallet,
-  type DonorPortalSnapshot,
 } from "@asym/database/hooks";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -57,6 +57,7 @@ const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
 });
+
 const CANONICAL_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -64,31 +65,45 @@ function organizationGivingHref(
   host: string | null | undefined,
 ): string | null {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
+
   return `https://${normalized}/#support-our-ministry`;
 }
 
 function dateOnly(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-  return new Date(year!, (month ?? 1) - 1, day ?? 1);
+
+  return new Date(year ?? Number.NaN, (month ?? 1) - 1, day ?? 1);
 }
 
 /** "today", "tomorrow" or "on November 20". */
 function whenFrom(date: string, today: Date) {
   const day = dateOnly(date);
   const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
-  if (diff === 0) return "today";
-  if (diff === 1) return "tomorrow";
+
+  if (diff === 0) {
+    return "today";
+  }
+
+  if (diff === 1) {
+    return "tomorrow";
+  }
+
   return `on ${LONG_DAY.format(day)}`;
 }
 
-function givenTotals(year: ReturnType<typeof givenThisYear>) {
-  if (year.totals.length === 0) return formatGiftMoney(0);
+function givenTotals(year: NonNullable<ReturnType<typeof givenThisYear>>) {
+  if (year.totals.length === 0) {
+    return formatGiftMoney(0);
+  }
+
   return year.totals.map(({ currency, paidUnits }) => (
     <span key={currency} className="block">
       {year.complete ? "" : "At least "}
@@ -128,20 +143,23 @@ function StatCard({
   loading: boolean;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId} className="h-full gap-3">
       <CardHeader>
         <CardTitle>
-          <h2
-            id={titleId}
-            className={cn(
-              "text-sm font-normal text-muted-foreground",
-              loading && "sr-only",
-            )}
-          >
-            {title}
-          </h2>
-          {loading ? <Skeleton className="h-5 w-20" /> : null}
+          <div className="md:max-lg:min-h-10">
+            <h2
+              id={titleId}
+              className={cn(
+                "text-sm font-normal text-muted-foreground md:max-lg:leading-5",
+                loading && "sr-only",
+              )}
+            >
+              {title}
+            </h2>
+            {loading ? <Skeleton className="h-5 w-20" /> : null}
+          </div>
         </CardTitle>
         {/* Half-width on phones leaves no room beside the title, and the
             phone tab bar already offers Giving and Recurring one tap away. */}
@@ -158,12 +176,14 @@ function StatCard({
           )}
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-1">
-        <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground sm:min-h-8 sm:text-2xl">
-          {loading ? <Skeleton className="h-lh w-16" /> : value}
-        </div>
-        <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
-          {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+      <CardContent>
+        <div className="@container flex flex-col gap-1">
+          <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[8rem]:text-base sm:min-h-8 sm:text-2xl">
+            {loading ? <Skeleton className="h-lh w-16" /> : value}
+          </div>
+          <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
+            {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -181,6 +201,68 @@ function SupportedCard({
 }) {
   const titleId = React.useId();
   const people = today === null ? [] : supportedMissionaries(snapshot, today);
+
+  let supportedContent: React.ReactNode;
+
+  if (loading) {
+    supportedContent = (
+      <div className="flex flex-col gap-3">
+        {[0, 1, 2].map((row) => (
+          <div
+            key={row}
+            className="flex h-8 items-center gap-3 pointer-coarse:h-11"
+          >
+            <Skeleton className="size-6 rounded-full" />
+            <Skeleton className="h-4 w-24" />
+          </div>
+        ))}
+        <Skeleton className="h-5 w-12" />
+      </div>
+    );
+  } else if (people.length === 0) {
+    supportedContent = (
+      <p className="text-sm text-muted-foreground">
+        Missionaries you give to will appear here.
+      </p>
+    );
+  } else {
+    supportedContent = (
+      <ul className="flex flex-col gap-3">
+        {people.slice(0, 3).map((person) => (
+          <li
+            key={person.id}
+            className="flex items-center gap-3 md:max-lg:flex-col md:max-lg:items-start md:max-lg:gap-1"
+          >
+            <Avatar size="sm" className="md:max-lg:hidden">
+              {person.avatarUrl ? (
+                <AvatarImage src={person.avatarUrl} alt="" />
+              ) : null}
+              <AvatarFallback>{initials(person.name)}</AvatarFallback>
+            </Avatar>
+            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground md:max-lg:flex-none">
+              {person.name}
+            </span>
+            <Link
+              href={giveHref(person.id)}
+              aria-label={`Give to ${person.name}`}
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                "md:max-lg:-ml-2",
+              )}
+            >
+              Give
+            </Link>
+          </li>
+        ))}
+        {people.length > 3 ? (
+          <li className="text-sm tabular-nums text-muted-foreground">
+            and {people.length - 3} more
+          </li>
+        ) : null}
+      </ul>
+    );
+  }
+
   return (
     <Card
       role="region"
@@ -203,52 +285,7 @@ function SupportedCard({
       </CardHeader>
       <CardContent>
         <div className="min-h-38 pointer-coarse:min-h-47">
-          {loading ? (
-            <div className="flex flex-col gap-3">
-              {[0, 1, 2].map((row) => (
-                <div
-                  key={row}
-                  className="flex h-8 items-center gap-3 pointer-coarse:h-11"
-                >
-                  <Skeleton className="size-6 rounded-full" />
-                  <Skeleton className="h-4 w-24" />
-                </div>
-              ))}
-              <Skeleton className="h-5 w-12" />
-            </div>
-          ) : people.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Missionaries you give to will appear here.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {people.slice(0, 3).map((person) => (
-                <li key={person.id} className="flex items-center gap-3">
-                  <Avatar size="sm">
-                    {person.avatarUrl ? (
-                      <AvatarImage src={person.avatarUrl} alt="" />
-                    ) : null}
-                    <AvatarFallback>{initials(person.name)}</AvatarFallback>
-                  </Avatar>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                    {person.name}
-                  </span>
-                  <Link
-                    href={giveHref(person.id)}
-                    aria-label={`Give to ${person.name}`}
-                    className={buttonVariants({ variant: "ghost", size: "sm" })}
-                  >
-                    Give
-                  </Link>
-                </li>
-              ))}
-              {people.length > 3 ? (
-                <li className="text-sm tabular-nums text-muted-foreground">
-                  and {people.length - 3} more
-                </li>
-              ) : null}
-            </ul>
-          )}
+          {supportedContent}
         </div>
       </CardContent>
     </Card>
@@ -262,25 +299,98 @@ function RecentUpdatesCard({
   retry,
   errorView,
 }: {
-  feedQuery: ReturnType<typeof useDonorFeedPosts>;
+  feedQuery: Updates;
   loading: boolean;
   showAllLink: boolean;
   retry: Omit<ReturnType<typeof useLoadRetry>, "failureView">;
   errorView: React.Ref<HTMLDivElement>;
 }) {
   const titleId = React.useId();
+
   // The newest update is the featured one; the list shows the next few.
   const updates = feedQuery.data
     .slice(1, 5)
     .map((post) => mapToRecentUpdate(post));
+
+  let updatesContent: React.ReactNode;
+
+  if (loading && !retry.retrying) {
+    updatesContent = (
+      <div className="flex flex-col gap-4" aria-busy="true">
+        {[0, 1, 2].map((row) => (
+          <Skeleton key={row} className="h-12 w-full" />
+        ))}
+      </div>
+    );
+  } else if (feedQuery.error || retry.retrying) {
+    // The featured update's alert announces the failure for both. The
+    // key stops the skeleton reusing this view, so a recovery removes
+    // it and the focus hand-off sees focus leave.
+    updatesContent = (
+      <div
+        key="failed"
+        ref={errorView}
+        className="flex flex-col items-start gap-3"
+      >
+        <p className="text-sm text-muted-foreground">
+          Updates couldn’t load right now.
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={retry.retrying}
+          focusableWhenDisabled
+          onClick={retry.retry}
+        >
+          {retry.retrying ? "Trying again…" : "Try again"}
+        </Button>
+      </div>
+    );
+  } else if (updates.length === 0) {
+    updatesContent = (
+      <p className="text-sm text-muted-foreground">
+        New updates from the missionaries you support will show up here.
+      </p>
+    );
+  } else {
+    updatesContent = (
+      <ul className="flex flex-col gap-1">
+        {updates.map((update) => (
+          <li key={update.id}>
+            <Link
+              href={`/donor-dashboard/feed#update-${update.id}`}
+              className="-mx-2 flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted"
+            >
+              <UpdateRailThumbnail
+                image={update.image}
+                authorAvatar={update.authorAvatar}
+                initials={update.avatar}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-sm font-medium text-foreground">
+                  {update.title}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {update.time === undefined
+                    ? update.author
+                    : `${update.author} · ${update.time}`}
+                </p>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
         <CardTitle>
-          <h2 id={titleId} className={!showAllLink ? "sr-only" : undefined}>
+          <h2 id={titleId} className={showAllLink ? undefined : "sr-only"}>
             More updates
           </h2>
-          {!showAllLink ? <Skeleton className="h-5 w-24" /> : null}
+          {showAllLink ? null : <Skeleton className="h-5 w-24" />}
         </CardTitle>
         <CardAction className="-mt-1.5">
           {showAllLink ? (
@@ -295,73 +405,17 @@ function RecentUpdatesCard({
           )}
         </CardAction>
       </CardHeader>
-      <CardContent>
-        {loading && !retry.retrying ? (
-          <div className="flex flex-col gap-4" aria-busy="true">
-            {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 w-full" />
-            ))}
-          </div>
-        ) : feedQuery.error || retry.retrying ? (
-          // The featured update's alert announces the failure for both. The
-          // key stops the skeleton reusing this view, so a recovery removes
-          // it and the focus hand-off sees focus leave.
-          <div
-            key="failed"
-            ref={errorView}
-            className="flex flex-col items-start gap-3"
-          >
-            <p className="text-sm text-muted-foreground">
-              Updates couldn’t load right now.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={retry.retrying}
-              focusableWhenDisabled
-              onClick={retry.retry}
-            >
-              {retry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </div>
-        ) : updates.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            New updates from the missionaries you support will show up here.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {updates.map((update) => (
-              <li key={update.id}>
-                <Link
-                  href={`/donor-dashboard/feed#update-${update.id}`}
-                  className="-mx-2 flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted"
-                >
-                  <UpdateRailThumbnail
-                    image={update.image}
-                    authorAvatar={update.authorAvatar}
-                    initials={update.avatar}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 text-sm font-medium text-foreground">
-                      {update.title}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {update.author} · {update.time}
-                    </p>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
+      <CardContent>{updatesContent}</CardContent>
     </Card>
   );
 }
 
 function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
   const titleId = React.useId();
-  if (alerts.length === 0) return null;
+
+  if (alerts.length === 0) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">
@@ -391,15 +445,20 @@ function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
   );
 }
 
-export function DonorDashboardMainBody() {
+type Updates = Omit<ReturnType<typeof useDonorFeedPosts>, "refetch"> & {
+  refetch: () => Promise<{ isError: boolean }>;
+};
+
+export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const portalQuery = useDonorPortalSnapshot();
   const walletQuery = useDonorWallet();
-  const feedQuery = useDonorFeedPosts({ limit: 5 });
+
   const withinRouteVt = useWithinViewTransitionRouteLayer();
   const dayKey = useCalendarNow("day");
   const today = dayKey === null ? null : calendarStart(dayKey);
   const portal = portalQuery.data;
-  const firstName = portal?.profile.displayName.split(" ")[0];
+  const firstName = portal?.profile?.displayName?.split(" ")[0];
+
   const alerts =
     today === null
       ? []
@@ -408,44 +467,120 @@ export function DonorDashboardMainBody() {
           wallet: walletQuery.data,
           now: today,
         });
+
   const year = today === null ? null : givenThisYear(portal, today);
   const next = today === null ? null : nextScheduledGift(portal, today);
+
   const nextDetail =
     next === null || today === null
       ? noNextGiftNote(portal)
       : `To ${next.name} ${whenFrom(next.date, today)}`;
+
   const showStatementSlot =
     today !== null && statementSeasonYear(today) !== null;
+
   const statementYear =
     today === null ? null : statementPromptYear(portal, today);
+
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
   const giveAgain = lastSupported(portal);
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not failed or empty.
   const portalLoading = portalQuery.isPending;
+
   const attentionPending =
     (portalLoading && !portalQuery.isFetched) ||
     (walletQuery.isPending && !walletQuery.isFetched);
+
   const summaryLoading = portalLoading || attentionPending || year === null;
+
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
+
   // Both retries, and any recovery, land on the same page heading: however a
   // load recovers, focus on its error view moves there.
   const pageRef = React.useRef<HTMLDivElement>(null);
   const heading = () => pageRef.current?.querySelector("h1");
+
+  const summaryError =
+    Boolean(portalQuery.error) || !portal?.donations || !portal.recurringGifts;
+
   const { failureView: summaryView, ...summaryRetry } = useLoadRetry({
-    // A summary that never arrived counts as a failure too.
-    error: Boolean(portalQuery.error) || !portal,
+    error: summaryError,
     loading: portalLoading,
     onRetry: portalQuery.refetch,
     landing: heading,
   });
+
   const { failureView: feedView, ...feedRetry } = useLoadRetry({
     error: feedQuery.error,
     loading: feedLoading,
     onRetry: feedQuery.refetch,
     landing: heading,
   });
+
+  const givingHref = organizationGivingHref(portal?.organizationWebsiteHost);
+
+  let primaryAction: React.ReactNode = null;
+
+  if (portalLoading) {
+    primaryAction = <Skeleton className="h-9 w-full pointer-coarse:h-11" />;
+  } else if (giveAgain) {
+    primaryAction = (
+      <Link
+        href={giveHref(giveAgain.id)}
+        className={cn(
+          buttonVariants(),
+          "h-auto min-h-9 py-1.5 pointer-coarse:min-h-11",
+        )}
+      >
+        <span className="text-center text-xs leading-tight wrap-anywhere whitespace-normal sm:text-sm">
+          {`Give to ${giveAgain.name} again`}
+        </span>
+      </Link>
+    );
+  } else if (givingHref) {
+    primaryAction = (
+      <a href={givingHref} className={buttonVariants()}>
+        Support our ministry
+      </a>
+    );
+  }
+
+  let statementAction: React.ReactNode = null;
+
+  if (showStatementSlot && portalLoading) {
+    statementAction = <Skeleton className="h-9 w-full pointer-coarse:h-11" />;
+  } else if (statementYear !== null && statementYear !== 0) {
+    statementAction = (
+      <Button
+        variant="outline"
+        {...statementButtonProps}
+        onClick={() => {
+          Promise.resolve(
+            download(`/api/donor/statements/${statementYear}`),
+          ).catch(() => undefined);
+        }}
+      >
+        <Download data-icon="inline-start" aria-hidden />
+        <span className="whitespace-normal text-xs leading-tight sm:text-sm">
+          {`Download ${statementYear} giving activity`}
+        </span>
+      </Button>
+    );
+  }
+
+  let yearPaidLabel = "";
+
+  if (year !== null) {
+    if (!year.complete) {
+      yearPaidLabel = `Your latest ${year.paidCount} gifts; see Giving history`;
+    } else if (year.paidCount === 1) {
+      yearPaidLabel = "1 gift";
+    } else {
+      yearPaidLabel = `${year.paidCount} gifts`;
+    }
+  }
 
   return (
     <div
@@ -463,54 +598,25 @@ export function DonorDashboardMainBody() {
         className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
       >
         <div className="flex max-w-full items-start gap-2">
-          <div className="grid w-44 min-w-0 grid-cols-1 sm:w-52">
-            {portalLoading ? (
-              <Skeleton className="h-9 w-full pointer-coarse:h-11" />
-            ) : giveAgain ? (
-              <Link href={giveHref(giveAgain.id)} className={buttonVariants()}>
-                <span
-                  className="line-clamp-2 whitespace-normal text-xs leading-tight sm:line-clamp-1 sm:text-sm"
-                  title={giveAgain.name}
-                >
-                  {`Give to ${giveAgain.name} again`}
-                </span>
-              </Link>
-            ) : organizationGivingHref(portal?.organizationWebsiteHost) ? (
-              <a
-                href={organizationGivingHref(portal?.organizationWebsiteHost)!}
-                className={buttonVariants()}
-              >
-                Support our ministry
-              </a>
-            ) : null}
+          <div className="grid min-h-9 w-72 min-w-0 grid-cols-1 pointer-coarse:min-h-11">
+            {primaryAction}
           </div>
-          <div className="grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11">
-            {showStatementSlot && portalLoading ? (
-              <Skeleton className="h-9 w-full pointer-coarse:h-11" />
-            ) : statementYear ? (
-              <Button
-                variant="outline"
-                {...statementButtonProps}
-                onClick={() =>
-                  void download(`/api/donor/statements/${statementYear}`)
-                }
-              >
-                <Download data-icon="inline-start" aria-hidden />
-                <span className="whitespace-normal text-xs leading-tight sm:text-sm">
-                  {`Download ${statementYear} giving activity`}
-                </span>
-              </Button>
-            ) : null}
+          <div
+            className={cn(
+              "grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11",
+              statementAction === null && "max-sm:hidden",
+            )}
+          >
+            {statementAction}
           </div>
         </div>
       </PageHeader>
 
-      {!attentionPending ? <NeedsAttention alerts={alerts} /> : null}
+      {attentionPending ? null : <NeedsAttention alerts={alerts} />}
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {summaryRetry.retrying ||
-      (!portalLoading && (portalQuery.error || !portal)) ? (
+      {summaryRetry.retrying || (!portalLoading && summaryError) ? (
         <Card ref={summaryView}>
           <CardContent className="flex flex-col items-start gap-3">
             <p
@@ -549,11 +655,7 @@ export function DonorDashboardMainBody() {
             detail={
               year === null ? null : (
                 <>
-                  {year.complete
-                    ? year.paidCount === 1
-                      ? "1 gift"
-                      : `${year.paidCount} gifts`
-                    : `Your latest ${year.paidCount} gifts; see Giving history`}
+                  {yearPaidLabel}
                   {year.totals
                     .filter((total) => total.processingUnits > 0)
                     .map(({ currency, processingUnits }) => (
@@ -611,4 +713,10 @@ export function DonorDashboardMainBody() {
       </div>
     </div>
   );
+}
+
+export function DonorDashboardMainBody() {
+  const feedQuery = useDonorFeedPosts({ limit: 5 });
+
+  return <DonorDashboardView feedQuery={feedQuery} />;
 }

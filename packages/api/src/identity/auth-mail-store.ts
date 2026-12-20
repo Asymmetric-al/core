@@ -2,29 +2,30 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { sendEmail } from "@asym/email";
 import { z } from "zod";
 
-import { readAuthSender, type AuthMail } from "../auth/auth-mail";
+import { readAuthSender } from "../auth/auth-mail";
+import type { AuthMail } from "../auth/auth-mail";
 import { isBareMailbox } from "../email/address";
-import {
-  evaluateEmailConsentRecord,
-  type EmailConsentRecord,
-} from "../email/consent";
+import { evaluateEmailConsentRecord } from "../email/consent";
+import type { EmailConsentRecord } from "../email/consent";
 import {
   deliverMail,
   mailClient,
   refuseMail,
   unaddressableMail,
-  type MailDependencies,
-  type MailOutcome,
-  type MailRefusal,
-  type MailSender,
+} from "../email/gateway";
+import type {
+  MailDependencies,
+  MailOutcome,
+  MailRefusal,
+  MailSender,
 } from "../email/gateway";
 import { findProfileByUserId } from "../shared/queries";
 import { MEMBER_INVITATION_EVENT } from "../workflows/events";
 import {
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
-  type WorkflowDispatchRequestRow,
 } from "../workflows/ledger";
+import type { WorkflowDispatchRequestRow } from "../workflows/ledger";
 
 export type AuthMailPurpose =
   | "auth_recovery"
@@ -53,14 +54,26 @@ export class AuthMailStoreUnavailableError extends Error {
 
 type AdminClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
+const errorWithCodeSchema = z.object({ code: z.string() });
+
+const dispatchContextSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
 function adminClient(): AdminClient {
   const { client } = getAdminClient();
-  if (!client) throw new AuthMailStoreUnavailableError();
+
+  if (!client) {
+    throw new AuthMailStoreUnavailableError();
+  }
+
   return client;
 }
 
 async function authSenderOf(tenantId: string): Promise<MailSender | null> {
   const sender = await readAuthSender(tenantId);
+
   return sender
     ? {
         apiKey: sender.apiKey,
@@ -108,6 +121,7 @@ async function refusalOf(
 ): Promise<MailRefusal> {
   let sourceId: string;
   const metadata: MailRefusal["metadata"] = { source: "auth_mail" };
+
   if (request.purpose === "auth_address_changed") {
     sourceId = request.requestId;
   } else if (!anchor) {
@@ -123,15 +137,26 @@ async function refusalOf(
         p_selector: anchor.selector,
       },
     );
-    if (error) throw new AuthMailStoreUnavailableError();
-    if (data === null)
+
+    if (error) {
+      throw new AuthMailStoreUnavailableError();
+    }
+
+    if (data === null) {
       throw Object.assign(new Error("mail_anchor_not_found"), {
         code: "42501",
       });
-    if (typeof data !== "string" || !data)
+    }
+
+    const parsedSourceId = z.string().min(1).safeParse(data);
+
+    if (!parsedSourceId.success) {
       throw new AuthMailStoreUnavailableError();
-    sourceId = data;
+    }
+
+    sourceId = parsedSourceId.data;
   }
+
   return {
     tenantId: request.tenantId,
     purpose: request.purpose,
@@ -160,23 +185,36 @@ export async function authMailConsent(input: {
   purpose: AuthMailPurpose;
   email: string;
 }): Promise<EmailConsentRecord> {
-  return consentFor(adminClient(), input.purpose, input.tenantId, input.email);
+  return await consentFor(
+    adminClient(),
+    input.purpose,
+    input.tenantId,
+    input.email,
+  );
 }
 
 export async function refuseAuthMail(
   request: AuthMailRequest,
   anchor: AuthMailAnchor,
 ): Promise<MailOutcome | null> {
-  if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
+  if (!isBareMailbox(request.recipient.email)) {
+    return unaddressableMail();
+  }
+
   const client = adminClient();
+
   const consent = await consentFor(
     client,
     request.purpose,
     request.tenantId,
     request.recipient.email,
   );
-  if (consent.allowed) return null;
-  return refuseMail(
+
+  if (consent.allowed) {
+    return null;
+  }
+
+  return await refuseMail(
     mailClient(client),
     await refusalOf(client, request, anchor),
     dependencies(client, request.purpose),
@@ -193,31 +231,39 @@ export function deliverAuthMail(
   mail: AuthMail,
   anchor: AuthMailAnchor,
   onProviderCall?: () => void,
+  clientOverride?: AdminClient,
 ): Promise<MailOutcome>;
 export async function deliverAuthMail(
   request: AuthMailRequest,
   mail: AuthMail,
   anchor?: AuthMailAnchor,
   onProviderCall?: () => void,
+  clientOverride?: AdminClient,
 ): Promise<MailOutcome> {
-  if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
-  const client = adminClient();
+  if (!isBareMailbox(request.recipient.email)) {
+    return unaddressableMail();
+  }
+
+  const client = clientOverride ?? adminClient();
   let source: MailRefusal;
+
   try {
     source = await refusalOf(client, request, anchor);
   } catch (error) {
+    const parsedError = errorWithCodeSchema.safeParse(error);
+
     if (
       !anchor ||
       !("selector" in anchor) ||
-      (typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === "42501")
-    )
+      (parsedError.success && parsedError.data.code === "42501")
+    ) {
       throw error;
+    }
+
     return { ...unaddressableMail(), errorCode: "mail_source_unavailable" };
   }
-  return deliverMail(
+
+  return await deliverMail(
     mailClient(client),
     {
       ...source,
@@ -259,19 +305,41 @@ function invitationDispatchRow(
     .maybeSingle();
 }
 
-export async function handOffMemberInvitation(ref: InvitationDispatchRef) {
+export async function handOffMemberInvitation(
+  ref: InvitationDispatchRef,
+  deps?: { dispatchWithWorkClaim?: typeof dispatchWithWorkClaim },
+) {
   try {
     const client = adminClient();
     const { data, error } = await invitationDispatchRow(client, ref);
-    if (error) throw new AuthMailStoreUnavailableError();
-    if (!data || (data.status !== "pending" && data.status !== "failed"))
+
+    if (error) {
+      throw new AuthMailStoreUnavailableError();
+    }
+
+    if (!data || (data.status !== "pending" && data.status !== "failed")) {
       return;
-    const handoff = await dispatchWithWorkClaim(
+    }
+
+    const parsedContext = dispatchContextSchema.safeParse(data.context);
+
+    const row: WorkflowDispatchRequestRow = {
+      ...data,
+      status: data.status,
+      context: parsedContext.success ? parsedContext.data : {},
+    };
+
+    const dispatchClaim = deps?.dispatchWithWorkClaim ?? dispatchWithWorkClaim;
+
+    const handoff = await dispatchClaim(
       { client },
-      mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow),
+      mapWorkflowDispatchRequestRow(row),
       "members",
     );
-    if (handoff.outcome === "failed") throw new AuthMailStoreUnavailableError();
+
+    if (handoff.outcome === "failed") {
+      throw new AuthMailStoreUnavailableError();
+    }
   } catch {
     console.warn("[members] invitation_dispatch_deferred", {
       requestId: ref.id,
@@ -321,14 +389,31 @@ async function readDispatchState(
       p_invitation_id: ref.invitationId,
     },
   );
-  if (error) throw new AuthMailStoreUnavailableError();
-  if (data === null) return null;
-  const parsed = dispatchState.safeParse(data);
-  if (!parsed.success) throw new AuthMailStoreUnavailableError();
-  const work = parsed.data;
-  if (work.status === "pending" || work.status === "failed")
+
+  if (error) {
     throw new AuthMailStoreUnavailableError();
-  if (work.status !== "dispatched") return null;
+  }
+
+  if (data === null) {
+    return null;
+  }
+
+  const parsed = dispatchState.safeParse(data);
+
+  if (!parsed.success) {
+    throw new AuthMailStoreUnavailableError();
+  }
+
+  const work = parsed.data;
+
+  if (work.status === "pending" || work.status === "failed") {
+    throw new AuthMailStoreUnavailableError();
+  }
+
+  if (work.status !== "dispatched") {
+    return null;
+  }
+
   return {
     attempt: work.dispatch_attempts,
     stopped: work.last_error_code?.startsWith("invitation_") ?? false,
@@ -338,7 +423,7 @@ async function readDispatchState(
 }
 
 export async function readInvitationDispatch(ref: InvitationDispatchRef) {
-  return readDispatchState(adminClient(), ref);
+  return await readDispatchState(adminClient(), ref);
 }
 
 type InvitationFailure =
@@ -360,18 +445,27 @@ export async function recordInvitationFailure(
     .eq("workflow_name", MEMBER_INVITATION_EVENT)
     .in("status", ["pending", "dispatched", "failed"])
     .is("last_error_code", null);
-  if (error) throw new AuthMailStoreUnavailableError();
+
+  if (error) {
+    throw new AuthMailStoreUnavailableError();
+  }
 }
 
-function parseMintResult(data: unknown, ref: InvitationDispatchRef) {
-  const parsed = mintResult.safeParse(data);
+type MintResult = z.infer<typeof mintResult>;
+
+function assertMintRef(
+  parsed: z.ZodSafeParseResult<MintResult>,
+  ref: InvitationDispatchRef,
+): MintResult {
   if (
     !parsed.success ||
     parsed.data.tenant_id !== ref.tenantId ||
     parsed.data.invitation_id !== ref.invitationId ||
     parsed.data.submission_id !== ref.id
-  )
+  ) {
     throw new AuthMailStoreUnavailableError();
+  }
+
   return parsed.data;
 }
 
@@ -380,36 +474,72 @@ export async function mintDispatchedInvitation(
   attempt: number,
 ) {
   const client = adminClient();
+
   const callMint = () =>
     mailClient(client).rpc("mint_member_invitation", {
       p_dispatch_id: ref.id,
       p_attempt: attempt,
     });
+
   const minted = await callMint();
+
   if (minted.error?.code === "42501") {
     const work = await readDispatchState(client, ref);
-    if (!work) return null;
-    if (work.hostRemapped) return { outcome: "host_remapped" as const };
-    if (work.stopped) return { outcome: "stopped" as const };
-    const retried = await callMint();
-    if (retried.error?.code === "42501") {
-      const after = await readDispatchState(client, ref);
-      if (after?.hostRemapped) return { outcome: "host_remapped" as const };
-      if (after?.stopped) return { outcome: "stopped" as const };
+
+    if (!work) {
       return null;
     }
-    if (retried.error) throw new AuthMailStoreUnavailableError();
-    return parseMintResult(retried.data, ref);
+
+    if (work.hostRemapped) {
+      return { outcome: "host_remapped" as const };
+    }
+
+    if (work.stopped) {
+      return { outcome: "stopped" as const };
+    }
+
+    const retried = await callMint();
+
+    if (retried.error?.code === "42501") {
+      const after = await readDispatchState(client, ref);
+
+      if (after?.hostRemapped) {
+        return { outcome: "host_remapped" as const };
+      }
+
+      if (after?.stopped) {
+        return { outcome: "stopped" as const };
+      }
+
+      return null;
+    }
+
+    if (retried.error) {
+      throw new AuthMailStoreUnavailableError();
+    }
+
+    return assertMintRef(mintResult.safeParse(retried.data), ref);
   }
-  if (minted.error) throw new AuthMailStoreUnavailableError();
-  return parseMintResult(minted.data, ref);
+
+  if (minted.error) {
+    throw new AuthMailStoreUnavailableError();
+  }
+
+  return assertMintRef(mintResult.safeParse(minted.data), ref);
 }
 
 export async function invitationInviterProfile(userId: string | null) {
-  if (!userId) throw new AuthMailStoreUnavailableError();
+  if (!userId) {
+    throw new AuthMailStoreUnavailableError();
+  }
+
   const { data, error } = await findProfileByUserId(adminClient(), userId);
-  if (error || !data?.id) throw new AuthMailStoreUnavailableError();
-  return data.id as string;
+
+  if (error || !data?.id) {
+    throw new AuthMailStoreUnavailableError();
+  }
+
+  return data.id;
 }
 
 export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
@@ -422,29 +552,37 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
     .eq("purpose", "auth_invitation")
     .eq("idempotency_key", `auth/${ref.tenantId}/${ref.id}/auth_invitation`)
     .maybeSingle();
-  if (error) throw new AuthMailStoreUnavailableError();
-  switch (data?.status) {
+
+  if (error) {
+    throw new AuthMailStoreUnavailableError();
+  }
+
+  if (!data) {
+    return null;
+  }
+
+  switch (data.status) {
     case "sent":
     case "delivered":
     case "bounced":
     case "complained":
     case "suppressed":
     case "failed":
-    case "not_sent":
-      return data.status as
-        | "sent"
-        | "delivered"
-        | "bounced"
-        | "complained"
-        | "suppressed"
-        | "failed"
-        | "not_sent";
+    case "not_sent": {
+      return data.status;
+    }
+
     case "unknown":
-    case "submitting":
+    case "submitting": {
       return "uncertain";
-    case "pending":
+    }
+
+    case "pending": {
       return "reissue_required";
-    default:
-      return data ? "uncertain" : null;
+    }
+
+    default: {
+      return "uncertain";
+    }
   }
 }

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { PHASE_18_PROTOTYPE_ROUTES } from "../../../../../../packages/api/src/document-cutover/plan";
 
@@ -38,9 +39,12 @@ describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler 
   );
 
   it("removes the ./admin/contributions/staged-gifts export from packages/api/package.json", () => {
-    const pkg = JSON.parse(
-      readFileSync(`${root}packages/api/package.json`, "utf8"),
-    ) as { exports?: Record<string, unknown> };
+    const pkg = z
+      .object({ exports: z.looseObject({}).optional() })
+      .parse(
+        JSON.parse(readFileSync(`${root}packages/api/package.json`, "utf-8")),
+      );
+
     expect(pkg.exports).not.toHaveProperty(
       "./admin/contributions/staged-gifts",
     );
@@ -55,8 +59,9 @@ describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler 
   it("removes the five retired staged-gifts route rows from docs/guides/architecture/runtime-map.md", () => {
     const runtimeMap = readFileSync(
       `${root}docs/guides/architecture/runtime-map.md`,
-      "utf8",
+      "utf-8",
     );
+
     expect(runtimeMap).not.toContain("/api/admin/contributions/staged-gifts");
   });
 });

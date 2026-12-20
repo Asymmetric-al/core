@@ -39,24 +39,30 @@ import {
   proofRunMarker,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 import { READER_ROLE } from "./document-cutover-contract";
 import { fakePg } from "./fake-postgres";
 import { scriptedAllowlist } from "./scripted-allowlist";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Pooler and direct URL controls must resolve the intended project without connecting to the fictional hosted projects.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The gate reads project refs from a fixed file. The scripted ref must be allowlisted independently of the database URL without editing the committed allowlist.
 vi.mock("node:fs", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFs(await importOriginal()),
 );
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Promise-based reads must use the same target refs. Replacing the synchronous node:fs reader does not intercept the separate node:fs/promises import.
 vi.mock("node:fs/promises", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFsPromises(await importOriginal()),
 );
 
 const TARGET_REF = "acceptance2067targetref";
 const OTHER_REF = "acceptance2067otherref";
+
 const OWNER = {
   id: "acceptance-2067-target-ref-owner",
   role: "platform_owner",
@@ -80,6 +86,7 @@ async function goWithDatabaseUrl(
   const marker = proofRunMarker();
   const before = listProofFiles();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: decisionArgs("go", OWNER, markedStatement(marker)),
     env: {
@@ -88,6 +95,7 @@ async function goWithDatabaseUrl(
     },
     store,
   });
+
   return {
     exitCode: result.exitCode,
     output: `${result.stdout}\n${result.stderr}`,
@@ -105,6 +113,7 @@ describe("issue #2067 addendum 4 ruling 6 — DB URL project ref must match SUPA
     const run = await goWithDatabaseUrl(
       fakeDatabaseUrl(READER_ROLE, TARGET_REF),
     );
+
     expect(run.exitCode, run.output).toBe(0);
     expect(run.stored).toHaveLength(1);
     expect(run.stored[0]?.outcome).toBe("clean_preproduction_proof");

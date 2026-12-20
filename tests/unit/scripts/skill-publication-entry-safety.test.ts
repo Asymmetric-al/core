@@ -13,10 +13,11 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 const repo = process.cwd();
 const roots: string[] = [];
+
 async function fixture(script: string) {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
   const root = await mkdtemp(path.join(repo, ".tmp", "skill-entry-safety-"));
@@ -29,22 +30,27 @@ async function fixture(script: string) {
   await cp(path.join(repo, "scripts/lib"), path.join(root, "scripts/lib"), {
     recursive: true,
   });
+
   return root;
 }
+
 async function put(root: string, file: string, text: string) {
   const target = path.join(root, file);
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, text);
 }
+
 function run(root: string, script: string, args: string[] = []) {
   return spawnSync(process.execPath, [`scripts/${script}`, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
+
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill publication entry safety", () => {
@@ -63,7 +69,7 @@ describe("skill publication entry safety", () => {
       "complete original companion\n",
     );
     const script = path.join(root, "scripts/sync-agent-skills.mjs");
-    let source = await readFile(script, "utf8");
+    let source = await readFile(script, "utf-8");
     expect(source).toContain("  rename,\n");
     source = source.replace("  rename,\n", "  rename as realRename,\n");
     source += `
@@ -83,37 +89,38 @@ async function rename(from,to) {
     expect(result.stdout).not.toContain("agent skill sync complete");
     expect(result.stdout).not.toContain("mirrored ecosystem -> .claude");
     expect(result.stderr).not.toContain("source unreadable");
-    expect(
-      await readFile(
+    await expect(
+      readFile(
         path.join(root, ".cursor/skills/ecosystem/concurrent.txt"),
-        "utf8",
+        "utf-8",
       ),
-    ).toBe("competing entry");
+    ).resolves.toBe("competing entry");
+
     const backup = (await readdir(path.join(root, ".cursor/skills"))).find(
       (name) => name.startsWith(".ecosystem.backup-"),
     );
-    expect(backup).toBeDefined();
-    expect(
-      await readFile(
-        path.join(root, ".cursor/skills", backup!, "SKILL.md"),
-        "utf8",
+
+    assert.isDefined(backup);
+    await expect(
+      readFile(path.join(root, ".cursor/skills", backup, "SKILL.md"), "utf-8"),
+    ).resolves.toBe("# Original ecosystem\n");
+    await expect(
+      readFile(
+        path.join(root, ".cursor/skills", backup, "recovery.txt"),
+        "utf-8",
       ),
-    ).toBe("# Original ecosystem\n");
-    expect(
-      await readFile(
-        path.join(root, ".cursor/skills", backup!, "recovery.txt"),
-        "utf8",
-      ),
-    ).toBe("complete original companion\n");
+    ).resolves.toBe("complete original companion\n");
   });
 
   it.each(["dangling", "live"])(
     "preserves a %s canonical symlink and earlier source-group originals",
     async (kind) => {
       const root = await fixture("refresh-upstream-skills.mjs");
+
       for (const name of ["supabase", "supabase-postgres-best-practices"]) {
         await put(root, `.agents/skills/${name}/SKILL.md`, `# New ${name}\n`);
       }
+
       await put(
         root,
         "docs/ai/skills/supabase/SKILL.md",
@@ -124,40 +131,53 @@ async function rename(from,to) {
         "docs/ai/skills/supabase/keep.txt",
         "original companion\n",
       );
+
       const target = path.join(
         root,
         "docs/ai/skills/supabase-postgres-best-practices",
       );
+
       const linked = path.join(root, "unexpected-target");
-      if (kind === "live")
+
+      if (kind === "live") {
         await put(
           root,
           "unexpected-target/keep.txt",
           "do not follow or edit\n",
         );
+      }
+
       await symlink(linked, target, "dir");
+
       const result = run(root, "refresh-upstream-skills.mjs", [
         "--only=supabase/agent-skills",
       ]);
+
       expect(result.status).not.toBe(0);
       expect((await lstat(target)).isSymbolicLink()).toBe(true);
-      expect(await readlink(target)).toBe(linked);
-      expect(
-        await readFile(
-          path.join(root, "docs/ai/skills/supabase/SKILL.md"),
-          "utf8",
-        ),
-      ).toBe("# Original first skill\n");
-      expect(
-        await readFile(
-          path.join(root, "docs/ai/skills/supabase/keep.txt"),
-          "utf8",
-        ),
-      ).toBe("original companion\n");
-      if (kind === "live")
-        expect(await readFile(path.join(linked, "keep.txt"), "utf8")).toBe(
-          "do not follow or edit\n",
-        );
+      await expect(readlink(target)).resolves.toBe(linked);
+
+      const originals = [
+        {
+          file: path.join(root, "docs/ai/skills/supabase/SKILL.md"),
+          text: "# Original first skill\n",
+        },
+        {
+          file: path.join(root, "docs/ai/skills/supabase/keep.txt"),
+          text: "original companion\n",
+        },
+      ];
+
+      if (kind === "live") {
+        originals.push({
+          file: path.join(linked, "keep.txt"),
+          text: "do not follow or edit\n",
+        });
+      }
+
+      for (const { file, text } of originals) {
+        await expect(readFile(file, "utf-8")).resolves.toBe(text);
+      }
     },
   );
 
@@ -165,6 +185,7 @@ async function rename(from,to) {
     "preserves a competing symlink created during %s publication",
     async (fault) => {
       const root = await fixture("refresh-upstream-skills.mjs");
+
       for (const name of ["supabase", "supabase-postgres-best-practices"]) {
         await put(root, `.agents/skills/${name}/SKILL.md`, `# New ${name}\n`);
         await put(
@@ -173,8 +194,9 @@ async function rename(from,to) {
           `# Original ${name}\n`,
         );
       }
+
       const script = path.join(root, "scripts/refresh-upstream-skills.mjs");
-      let source = await readFile(script, "utf8");
+      let source = await readFile(script, "utf-8");
       expect(source).toContain("  rename,\n");
       source = source.replace(
         "  rename,\n",
@@ -191,26 +213,32 @@ async function rename(from,to) {
 }
 `;
       await writeFile(script, source);
+
       const result = run(root, "refresh-upstream-skills.mjs", [
         "--only=supabase/agent-skills",
       ]);
+
       expect(result.stderr).toContain("REACHED_COMPETING_SYMLINK");
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain("rollback was incomplete");
       expect(result.stderr).not.toContain("without changing canonical skills");
       const destination = path.join(root, "docs/ai/skills/supabase");
       expect((await lstat(destination)).isSymbolicLink()).toBe(true);
-      expect(await readlink(destination)).toBe("missing-competing-target");
+      await expect(readlink(destination)).resolves.toBe(
+        "missing-competing-target",
+      );
+
       const backup = (await readdir(path.dirname(destination))).find((name) =>
         name.startsWith(".supabase.refresh-backup-"),
       );
-      expect(backup).toBeDefined();
-      expect(
-        await readFile(
-          path.join(path.dirname(destination), backup!, "SKILL.md"),
-          "utf8",
+
+      assert.isDefined(backup);
+      await expect(
+        readFile(
+          path.join(path.dirname(destination), backup, "SKILL.md"),
+          "utf-8",
         ),
-      ).toBe("# Original supabase\n");
+      ).resolves.toBe("# Original supabase\n");
     },
   );
 });

@@ -1,4 +1,8 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { getAuthContext } from "@asym/auth/context";
+import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import {
@@ -58,10 +62,11 @@ const donorUpdateSchema = z
   .partial()
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
-    message: "Change at least one field",
+    error: "Change at least one field",
   });
 
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
+
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
 
 type WorkspaceDonorInput = {
@@ -82,6 +87,7 @@ const DONOR_ACTIVITY_TITLES: Record<DonorActivityType, string> = {
 
 function optionalText(value: string): string | null {
   const trimmed = value.trim();
+
   return trimmed.length > 0 ? trimmed : null;
 }
 
@@ -97,16 +103,28 @@ const OPTIONAL_TEXT_FIELDS = [
   "anniversary",
 ] as const;
 
-function toDonorUpdatePayload(input: DonorUpdateInput) {
-  const payload: Record<string, unknown> = {};
-  if (input.name !== undefined) payload.name = input.name.trim();
+function toDonorUpdatePayload(input: DonorUpdateInput): JsonObject {
+  const payload: JsonObject = {};
+
+  if (input.name !== undefined) {
+    payload.name = input.name.trim();
+  }
+
   for (const field of OPTIONAL_TEXT_FIELDS) {
     const value = input[field];
-    if (value !== undefined) payload[field] = optionalText(value);
+
+    if (value !== undefined) {
+      payload[field] = optionalText(value);
+    }
   }
-  if (input.preferred_contact != null) {
+
+  if (
+    input.preferred_contact !== null &&
+    input.preferred_contact !== undefined
+  ) {
     payload.preferred_contact = input.preferred_contact;
   }
+
   return payload;
 }
 
@@ -117,12 +135,14 @@ function assertMutationSucceeded(
   },
   fallbackMessage: string,
 ) {
-  if (result.error?.code === "PGRST116" || (!result.error && !result.data)) {
+  const hasData = Boolean(result.data);
+
+  if (result.error?.code === "PGRST116" || (!result.error && !hasData)) {
     throw new ApiHttpError(404, "Donor relationship not found");
   }
 
   if (result.error) {
-    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, fallbackMessage);
   }
 }
 
@@ -144,18 +164,20 @@ export async function recordMissionaryDonorActivity(
     })
     .select("id")
     .single();
+
   assertMutationSucceeded(result, "Unable to record activity");
 }
 
 async function writeMissionaryDonor(
-  input: WorkspaceDonorInput & { patch: Record<string, unknown> },
+  input: WorkspaceDonorInput & { patch: JsonObject },
   fallbackMessage: string,
 ) {
   const result = await input.sessionClient.rpc("update_missionary_partner", {
     p_tenant_id: input.tenantId,
     p_donor_id: input.donorId,
-    p_patch: input.patch,
+    p_patch: toJsonObject(input.patch),
   });
+
   assertMutationSucceeded(result, fallbackMessage);
 }
 
@@ -168,46 +190,59 @@ export function updateMissionaryDonor(
   );
 }
 
-const patchDonorHandler = withOperation<DonorParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    const { donorId } = await routeContext!.params;
-    const scope = missionaryScope(auth);
-    requireRouteUuid(donorId);
-    const input = donorUpdateSchema.parse(await ensureJsonBody(request));
-    const target = {
-      sessionClient,
-      tenantId: scope.tenantId,
-      assignmentId: scope.assignmentId,
-      donorId,
-    };
+export function createDonorPatch(readAuth = getAuthContext) {
+  return withOperation<DonorParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const donorId = params?.donorId ?? "";
+      const scope = missionaryScope(auth);
+      requireRouteUuid(donorId);
+      const input = donorUpdateSchema.parse(await ensureJsonBody(request));
 
-    await updateMissionaryDonor({ ...target, patch: input });
+      const target = {
+        sessionClient,
+        tenantId: scope.tenantId,
+        assignmentId: scope.assignmentId,
+        donorId,
+      };
 
-    return NextResponse.json({ ok: true });
-  },
-  { roleClasses: ["missionary"] },
-);
+      await updateMissionaryDonor({ ...target, patch: input });
 
-const postActivityHandler = withOperation<DonorParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    const { donorId } = await routeContext!.params;
-    const scope = missionaryScope(auth);
-    requireRouteUuid(donorId);
-    const input = donorActivitySchema.parse(await ensureJsonBody(request));
+      return NextResponse.json({ ok: true });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
 
-    await recordMissionaryDonorActivity({
-      sessionClient,
-      donorId,
-      tenantId: scope.tenantId,
-      assignmentId: scope.assignmentId,
-      activityType: input.activityType,
-      note: input.note,
-    });
+const patchDonorHandler = createDonorPatch();
 
-    return NextResponse.json({ ok: true }, { status: 201 });
-  },
-  { roleClasses: ["missionary"] },
-);
+export function createDonorActivityPost(readAuth = getAuthContext) {
+  return withOperation<DonorParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const donorId = params?.donorId ?? "";
+      const scope = missionaryScope(auth);
+      requireRouteUuid(donorId);
+      const input = donorActivitySchema.parse(await ensureJsonBody(request));
+
+      await recordMissionaryDonorActivity({
+        sessionClient,
+        donorId,
+        tenantId: scope.tenantId,
+        assignmentId: scope.assignmentId,
+        activityType: input.activityType,
+        note: input.note,
+      });
+
+      return NextResponse.json({ ok: true }, { status: 201 });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+const postActivityHandler = createDonorActivityPost();
 
 export function PATCH(request: NextRequest, context: DonorParams) {
   return patchDonorHandler(request, context);

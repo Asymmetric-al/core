@@ -8,6 +8,10 @@ import {
   isStaleContributionErrorMessage,
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  receiptDeliveryAction,
+  receiptDeliveryCoarseStatus,
+} from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -21,17 +25,21 @@ import {
   isContributionGiftParam,
   useContributionDetail,
 } from "./contribution-detail-query";
-import {
-  ContributionDetailSheet,
-  type ContributionDetailPendingAction,
-} from "./contribution-detail-sheet";
+import { ContributionDetailSheet } from "./contribution-detail-sheet";
+import type { ContributionDetailPendingAction } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
+import {
+  RECEIPT_QUEUED_MESSAGE,
+  receiptReplayMessage,
+  useQueuedReceiptRefetch,
+} from "./queued-receipt";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
 import type {
   ContributionDetail,
   ContributionSourceSurface,
+  ViewerProjectedContributionDetail,
 } from "@asym/api/admin/contribution-operations";
 
 import {
@@ -39,15 +47,22 @@ import {
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import { runDetached } from "@/lib/detached";
 
 type OverlayActionType = "approve_staged_gift" | "resend_receipt";
+
+interface OverlayActionPayload {
+  resendOf?: string;
+  expectedFactsVersion?: number;
+  copy?: boolean;
+}
 
 async function postContributionOperation(input: {
   actionType: OverlayActionType;
   contributionId: string;
   stagedGiftId: string;
   sourceSurface: ContributionSourceSurface;
-  payload?: Record<string, unknown>;
+  payload?: OverlayActionPayload;
   /**
    * Revision of the detail the staffer is acting on (ADR-CD-022). The server
    * rejects the action with a 409 when the gift changed since this load, so
@@ -56,8 +71,9 @@ async function postContributionOperation(input: {
    */
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
+  idempotencyKey?: string;
 }) {
-  return writeRouteWithRefusal(
+  return await writeRouteWithRefusal(
     () =>
       ownApiFetch("/api/admin/contribution-operations/actions", {
         body: JSON.stringify({
@@ -66,6 +82,7 @@ async function postContributionOperation(input: {
           expectedRevision: input.expectedRevision ?? null,
           expectedStagedGiftUpdatedAt:
             input.expectedStagedGiftUpdatedAt ?? null,
+          idempotencyKey: input.idempotencyKey || undefined,
           payload: input.payload ?? {},
           sourceSurface: input.sourceSurface,
           stagedGiftId: input.stagedGiftId,
@@ -91,43 +108,89 @@ function paymentMethodFromDetail(
   detail: ContributionDetail,
 ): Contribution["paymentMethod"] {
   const method = detail.payment.method.toLowerCase();
-  if (method.includes("card")) return "Credit Card";
+
+  if (method.includes("card")) {
+    return "Credit Card";
+  }
+
   if (method.includes("bank") || method.includes("ach")) {
     return "Bank Transfer";
   }
-  if (method.includes("check")) return "Check";
-  if (method.includes("cash")) return "Cash";
-  if (method.includes("paypal")) return "PayPal";
+
+  if (method.includes("check")) {
+    return "Check";
+  }
+
+  if (method.includes("cash")) {
+    return "Cash";
+  }
+
+  if (method.includes("paypal")) {
+    return "PayPal";
+  }
+
   return "Other";
 }
 
 function sourceFromDetail(detail: ContributionDetail): Contribution["source"] {
   switch (detail.gift.source) {
     case "mobile":
-    case "Mobile":
+    case "Mobile": {
       return "Mobile";
+    }
+
     case "in_person":
     case "in-person":
-    case "In-person":
+    case "In-person": {
       return "In-person";
+    }
+
     case "mail":
-    case "Mail":
+    case "Mail": {
       return "Mail";
+    }
+
     case "phone":
-    case "Phone":
+    case "Phone": {
       return "Phone";
+    }
+
     case "import":
-    case "Import":
+    case "Import": {
       return "Import";
-    default:
+    }
+
+    default: {
       return "Online";
+    }
   }
 }
 
-function contributionFromDetail(detail: ContributionDetail): Contribution {
+function reconciliationStatusFromCrmPostStatus(
+  crmPostStatus: ContributionDetail["shared"]["crmPostStatus"],
+): Contribution["reconciliationStatus"] {
+  if (crmPostStatus === "posted") {
+    return "reconciled";
+  }
+
+  if (crmPostStatus === "failed" || crmPostStatus === "blocked") {
+    return "review";
+  }
+
+  return "unreconciled";
+}
+
+function contributionFromDetail(
+  detail: ViewerProjectedContributionDetail,
+): Contribution {
   const shared = detail.shared;
   const stagedGift = detail.stagedGift;
   const crmPostStatus = shared.crmPostStatus;
+  const receiptState = detail.receiptState ?? null;
+
+  const receiptStatus = receiptState
+    ? receiptDeliveryCoarseStatus(receiptState.state)
+    : shared.receiptStatus;
 
   return {
     shared,
@@ -165,9 +228,10 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     missionaryId: shared.designationSummary.missionaryId,
     missionaryName: shared.designationSummary.missionaryName,
     campaignId: detail.gift.campaignId,
-    receiptStatus: shared.receiptStatus,
-    receiptSent: shared.receiptStatus === "sent",
+    receiptStatus,
+    receiptSent: receiptStatus === "sent",
     receiptSentAt: null,
+    receiptState,
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus:
       stagedGift?.status === "received" ||
@@ -183,12 +247,7 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     crmPostStatus,
     annualStatementEligible: true,
     entryMethod: "api",
-    reconciliationStatus:
-      crmPostStatus === "posted"
-        ? "reconciled"
-        : crmPostStatus === "failed" || crmPostStatus === "blocked"
-          ? "review"
-          : "unreconciled",
+    reconciliationStatus: reconciliationStatusFromCrmPostStatus(crmPostStatus),
     // Only a processor reference counts as a transaction ID (matches the
     // list row projection).
     transactionId:
@@ -199,7 +258,7 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     processorTransactionId: detail.payment.stripe.paymentIntentId,
     notes: null,
     notesPreview: null,
-    isAnonymous: shared.donorId == null,
+    isAnonymous: shared.donorId === null,
   };
 }
 
@@ -219,21 +278,20 @@ function useContributionDetailOverlayActions({
   afterWriteError: (error: Error, thing: string, giftId: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const watchQueuedReceipt = useQueuedReceiptRefetch();
 
   /**
    * Stale-save recovery (ADR-CD-022): when the server rejects a save
    * because the gift changed, refetch the latest detail so the staff member
    * can review and retry from current truth.
    */
-  const recoverFromStaleSave = (error: unknown) => {
+  const recoverFromStaleSave = (error: Error | null) => {
     if (
       error instanceof Error &&
       isStaleContributionErrorMessage(error.message) &&
       donationId
     ) {
-      void queryClient.invalidateQueries({
-        queryKey: contributionDetailQueryKey(donationId),
-      });
+      runDetached(invalidateContributionOperationQueries(queryClient));
     }
   };
 
@@ -248,9 +306,11 @@ function useContributionDetailOverlayActions({
         description: error.message,
       });
       afterWriteError(error, actionType, sent.contributionId);
-      void invalidateContributionOperationQueries(queryClient);
+      runDetached(invalidateContributionOperationQueries(queryClient));
+
       return;
     }
+
     toast.error(error.message || fallback);
     recoverFromStaleSave(error);
   };
@@ -280,17 +340,27 @@ function useContributionDetailOverlayActions({
       onActionSuccess?.();
     },
   });
+
   const receiptMutation = useMutation({
     mutationFn: (input: {
       contributionId: string;
       stagedGiftId: string;
       resendOf?: string;
+      expectedFactsVersion?: number;
+      copy?: boolean;
+      requestKey: string;
     }) =>
       postContributionOperation({
-        ...input,
-        payload: input.resendOf ? { resendOf: input.resendOf } : {},
+        contributionId: input.contributionId,
+        stagedGiftId: input.stagedGiftId,
+        payload: {
+          resendOf: input.resendOf,
+          expectedFactsVersion: input.expectedFactsVersion,
+          copy: input.copy,
+        },
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
+        idempotencyKey: input.requestKey,
         sourceSurface,
       }),
     onError(error, sent) {
@@ -301,16 +371,71 @@ function useContributionDetailOverlayActions({
         "Could not send receipt.",
       );
     },
-    async onSuccess(answer) {
+    async onSuccess(answer, sent) {
       const result = answer.result.receiptOutcome;
-      if (result?.reason) toast.info(result.reason);
-      else toast.success("Receipt send recorded.");
+
+      if (answer.result.idempotentReplay) {
+        toast.info(receiptReplayMessage(answer.result.receiptRequest));
+      } else if (result?.reason) {
+        toast.info(result.reason);
+      } else {
+        toast.success(RECEIPT_QUEUED_MESSAGE);
+      }
+
       await invalidateContributionOperationQueries(queryClient);
+
+      if (!answer.result.idempotentReplay) {
+        watchQueuedReceipt(sent.contributionId, sent.resendOf ?? null);
+      }
+
       onActionSuccess?.();
     },
   });
 
-  return { approveMutation, receiptMutation };
+  return { approveMutation, receiptMutation, watchQueuedReceipt };
+}
+
+function resolveOverlayPendingAction({
+  approveMutation,
+  receiptMutation,
+}: Pick<
+  ReturnType<typeof useContributionDetailOverlayActions>,
+  "approveMutation" | "receiptMutation"
+>): ContributionDetailPendingAction | null {
+  if (approveMutation.isPending) {
+    return {
+      actionType: "approve_staged_gift",
+      ...approveMutation.variables,
+    };
+  }
+
+  if (receiptMutation.isPending) {
+    return {
+      actionType: "resend_receipt",
+      ...receiptMutation.variables,
+    };
+  }
+
+  return null;
+}
+
+function resolveOverlayDetailError(
+  donationId: string | null,
+  validDonationId: string | null,
+  isError: boolean,
+  error: Error | null,
+): string | null {
+  if (donationId && !validDonationId) {
+    return INVALID_CONTRIBUTION_LINK_MESSAGE;
+  }
+
+  if (!isError) {
+    return null;
+  }
+
+  return error instanceof Error
+    ? error.message
+    : "Could not load contribution detail.";
 }
 
 /**
@@ -336,12 +461,15 @@ export function ContributionDetailOverlay({
   const validDonationId = isContributionGiftParam(donationId)
     ? donationId
     : null;
+
   const detailQuery = useContributionDetail(validDonationId);
+
   const detailReread = useRereadAfterUnknown(
     contributionDetailQueryKey(validDonationId ?? "none"),
     detailQuery,
   );
-  const { approveMutation, receiptMutation } =
+
+  const { approveMutation, receiptMutation, watchQueuedReceipt } =
     useContributionDetailOverlayActions({
       sourceSurface,
       detailRevision: detailQuery.data?.revision,
@@ -364,12 +492,14 @@ export function ContributionDetailOverlay({
   // open state by donation id means switching or closing the gift can never
   // leave a stale refund dialog pointed at another contribution.
   const [refundDonationId, setRefundDonationId] = useState<string | null>(null);
+
   const refundShellOpen =
     refundDonationId !== null && refundDonationId === validDonationId;
 
   const contribution = detailQuery.data
     ? contributionFromDetail(detailQuery.data)
     : null;
+
   const hasLegacyCorrectionReceipt = Boolean(
     detailQuery.data &&
     !detailQuery.data.isLineBasedGift &&
@@ -382,10 +512,12 @@ export function ContributionDetailOverlay({
           row.effectiveValues.designationLines !== undefined),
     ),
   );
+
   const pendingAction = resolveOverlayPendingAction({
     approveMutation,
     receiptMutation,
   });
+
   const detailErrorMessage = resolveOverlayDetailError(
     donationId,
     validDonationId,
@@ -406,10 +538,7 @@ export function ContributionDetailOverlay({
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
         }
-        correctionRequests={detailQuery.data?.correctionRequests}
         detailRevision={detailQuery.data?.revision ?? null}
-        stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
-        receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
         hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
         receiptAttempt={detailQuery.data?.receiptAttempt ?? null}
         receiptFileVisible={detailQuery.data?.receiptFileVisible === true}
@@ -417,7 +546,6 @@ export function ContributionDetailOverlay({
           detailQuery.data?.correctedReceiptPending === true
         }
         writeHold={detailReread}
-        onDecided={onActionSuccess}
         giftHolds={detailQuery.data?.stagedGift?.holds}
         canResolveGiftHolds={detailQuery.data?.canResolveHolds === true}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
@@ -427,13 +555,24 @@ export function ContributionDetailOverlay({
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }
-        onSendReceipt={(stagedGiftId, contributionId, resendOf) =>
+        onSendReceipt={(stagedGiftId, contributionId, resendOf, requestKey) =>
           receiptMutation.mutate({
             contributionId,
             stagedGiftId,
             resendOf,
+            expectedFactsVersion:
+              detailQuery.data?.receiptState?.factsVersion ?? undefined,
+            copy:
+              resendOf &&
+              detailQuery.data?.receiptState &&
+              Boolean(detailQuery.data.receiptState.factsVersion)
+                ? receiptDeliveryAction(detailQuery.data.receiptState)
+                    .sendsCopy === true
+                : undefined,
+            requestKey,
           })
         }
+        linkedResend={{ sourceSurface, onQueued: watchQueuedReceipt }}
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         isActionPending={approveMutation.isPending || receiptMutation.isPending}
         pendingAction={pendingAction}
@@ -449,38 +588,4 @@ export function ContributionDetailOverlay({
       />
     </>
   );
-}
-
-function resolveOverlayPendingAction({
-  approveMutation,
-  receiptMutation,
-}: ReturnType<
-  typeof useContributionDetailOverlayActions
->): ContributionDetailPendingAction | null {
-  return approveMutation.isPending && approveMutation.variables
-    ? {
-        actionType: "approve_staged_gift",
-        ...approveMutation.variables,
-      }
-    : receiptMutation.isPending && receiptMutation.variables
-      ? {
-          actionType: "resend_receipt",
-          ...receiptMutation.variables,
-        }
-      : null;
-}
-
-function resolveOverlayDetailError(
-  donationId: string | null,
-  validDonationId: string | null,
-  isError: boolean,
-  error: unknown,
-): string | null {
-  return donationId && !validDonationId
-    ? INVALID_CONTRIBUTION_LINK_MESSAGE
-    : isError
-      ? error instanceof Error
-        ? error.message
-        : "Could not load contribution detail."
-      : null;
 }

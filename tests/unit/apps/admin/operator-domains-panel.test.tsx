@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
   act,
   cleanup,
@@ -6,16 +6,16 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  fetch: vi.fn(),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
 import {
   NOT_CONFIRMED,
@@ -23,30 +23,45 @@ import {
 } from "../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
+const send = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
+
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 
 function jsonResponse(body: unknown, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
+  return Response.json(body, { status });
 }
 
-describe("N5 PR 1 operator domain onboarding panel", () => {
-  beforeEach(() => {
-    h.fetch.mockReset();
-  });
+beforeEach(() => {
+  send.mockReset();
 
+  const request: typeof fetch = (input, init) => {
+    const path = z.string().parse(input);
+
+    if (
+      !/^\/api\/operator\/domains(?:\?|\/(?:attach|check)$|$)/.test(path) ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected domain request");
+    }
+
+    return send(path, init);
+  };
+
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("N5 PR 1 operator domain onboarding panel", () => {
   afterEach(() => {
     cleanup();
     forgetUnconfirmedWrites();
   });
 
   it("loads an organization on demand and invokes /api/operator/domains endpoints without unsolicited mount fetches", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -88,6 +103,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (init?.method === "POST" && url === "/api/operator/domains/attach") {
         return jsonResponse({
           domain: {
@@ -110,11 +126,12 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
     const view = render(<OperatorDomainsPanel />);
-    expect(h.fetch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
 
     fireEvent.change(view.getByLabelText(/organization id/i), {
       target: { value: TENANT_A },
@@ -132,7 +149,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     );
 
     await waitFor(() => {
-      expect(h.fetch).toHaveBeenCalledWith(
+      expect(send).toHaveBeenCalledWith(
         "/api/operator/domains/attach",
         expect.objectContaining({ method: "POST" }),
       );
@@ -140,7 +157,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("A5: shows only the plain closed notice with zero onboarding action controls when onboarding_enabled is false", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -163,6 +180,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -172,11 +190,11 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Domain onboarding is not enabled for this organization yet.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: /start first challenge/i }),
     ).toBeNull();
@@ -191,7 +209,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("A8: shows an omission notice when operator read omits unparseable stored rows", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -206,6 +224,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 1, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -215,12 +234,14 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
+    await expect(
+      view.findByText(/could not be displayed/i),
+    ).resolves.toBeTruthy();
   });
 
   it("B2: clears the previously loaded organization immediately when loading a different organization fails so actions cannot target the wrong org", async () => {
     const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -243,12 +264,14 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_B}`
       ) {
         return jsonResponse({ error: "Organization B not found." }, 404);
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -264,7 +287,9 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(await view.findByText("Organization B not found.")).toBeTruthy();
+    await expect(
+      view.findByText("Organization B not found."),
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: /start first challenge/i }),
     ).toBeNull();
@@ -273,12 +298,13 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
   it("B3: keeps the action result alert visible after the reload that follows Check proofs", async () => {
     let getCount = 0;
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
       ) {
         getCount += 1;
+
         return jsonResponse({
           onboarding_enabled: true,
           tenant_status: "active",
@@ -308,6 +334,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (init?.method === "POST" && url === "/api/operator/domains/check") {
         return jsonResponse({
           ok: false,
@@ -318,6 +345,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
             "HTTPS certificate and front routing probe did not verify yet.",
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -341,7 +369,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("B6(T34): renders no first-home designation, even for a ready name that serves every surface, because Core never makes an organization's name its home", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -393,6 +421,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -410,7 +439,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
   it("G3: hides loaded organization actions immediately when the Organization ID input is edited without loading", async () => {
     const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -433,6 +462,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_B}`
@@ -447,6 +477,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -471,7 +502,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
   });
 
   it("G4: renders valid admin and missionary project domains read-only without operator action buttons", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -523,6 +554,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -548,11 +580,14 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 describe("the operator domains panel reads its routes' answers through their schemas, and an unknown outcome holds only its act until a read (AL-2674)", () => {
   const HOST = "first.hope-missions.org";
   const OTHER_HOST = "give.hope-missions.org";
+
   const UNREAD =
     "The organization’s domains couldn’t be read. Select Load domains to try again.";
+
   const START_UNKNOWN = "The first challenge may have been started";
   const ATTACH_UNKNOWN = "The attachment may have been recorded";
   const CHECK_UNKNOWN = "The check may have been recorded";
+
   const ATTACHED = {
     attached_at: "2026-12-01T00:01:00Z",
     pointing: { visible: true, records: [] },
@@ -560,7 +595,15 @@ describe("the operator domains panel reads its routes' answers through their sch
 
   type Reply = { status?: number; body: unknown } | "offline";
 
-  function domainView(overrides: Record<string, unknown> = {}) {
+  function domainView(
+    overrides: {
+      host?: string;
+      generation?: number;
+      state?: string;
+      attached_at?: string;
+      pointing?: typeof ATTACHED.pointing;
+    } = {},
+  ) {
     return {
       host: HOST,
       generation: 51,
@@ -601,7 +644,7 @@ describe("the operator domains panel reads its routes' answers through their sch
     };
   }
 
-  function domainsRead(domains: unknown[], attempts: unknown[] = []): Reply {
+  function domainsRead(domains: unknown[], attempts: unknown[] = []) {
     return {
       body: {
         onboarding_enabled: true,
@@ -625,20 +668,23 @@ describe("the operator domains panel reads its routes' answers through their sch
 
   function serve(reads: Reply[], writes: Record<string, Reply> = {}) {
     let read = 0;
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       const reply =
         (init?.method ?? "GET") === "GET"
           ? reads[Math.min(read++, reads.length - 1)]
           : writes[url];
-      if (!reply || reply === "offline") throw new TypeError("Failed to fetch");
+
+      if (reply === undefined || reply === "offline") {
+        throw new TypeError("Failed to fetch");
+      }
+
       return jsonResponse(reply.body, reply.status ?? 200);
     });
   }
 
   function readsSent() {
-    return h.fetch.mock.calls.filter(
-      ([, init]) =>
-        ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+    return send.mock.calls.filter(
+      ([, init]) => (init.method ?? "GET") === "GET",
     ).length;
   }
 
@@ -670,16 +716,12 @@ describe("the operator domains panel reads its routes' answers through their sch
     );
   }
 
-  beforeEach(() => {
-    h.fetch.mockReset();
-  });
-
   afterEach(() => {
     cleanup();
     forgetUnconfirmedWrites();
   });
 
-  it.each<[string, Record<string, unknown>]>([
+  it.each<[string, { host: string }]>([
     ["a domain of the wrong shape", { host: "stray.hope-missions.org" }],
     [
       "a domain state the panel does not know",
@@ -691,7 +733,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       serve([
         {
           body: {
-            ...(domainsRead([]) as { body: Record<string, unknown> }).body,
+            ...domainsRead([]).body,
             domains: [stray],
           },
         },
@@ -699,7 +741,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       const view = render(<OperatorDomainsPanel />);
       loadOrganization(view);
 
-      expect(await view.findByText(UNREAD)).toBeTruthy();
+      await expect(view.findByText(UNREAD)).resolves.toBeTruthy();
       expect(view.queryByText("stray.hope-missions.org")).toBeNull();
       expect(view.queryByText("retired")).toBeNull();
       expect(view.queryByText(/status: active/i)).toBeNull();
@@ -718,6 +760,7 @@ describe("the operator domains panel reads its routes' answers through their sch
         host: OTHER_HOST,
         generation: 52,
       });
+
       serve(
         [
           domainsRead([domainView(), other]),
@@ -732,8 +775,8 @@ describe("the operator domains panel reads its routes' answers through their sch
 
       recordAttachment(view);
 
-      expect(await view.findByText(ATTACH_UNKNOWN)).toBeTruthy();
-      expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(view.findByText(ATTACH_UNKNOWN)).resolves.toBeTruthy();
+      await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(view.queryByText(/awaiting manual attachment/i)).toBeNull();
       expect(view.getByText(`Attachment: ${NOT_CONFIRMED}`)).toBeTruthy();
       expect(
@@ -784,8 +827,8 @@ describe("the operator domains panel reads its routes' answers through their sch
     loadOrganization(view);
     fireEvent.click(await view.findByRole("button", { name: /check proofs/i }));
 
-    expect(await view.findByText(CHECK_UNKNOWN)).toBeTruthy();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(CHECK_UNKNOWN)).resolves.toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(view.queryByText("claimed")).toBeNull();
     expect(view.getByRole("button", { name: /check proofs/i })).toHaveProperty(
@@ -797,13 +840,13 @@ describe("the operator domains panel reads its routes' answers through their sch
     const again = render(<OperatorDomainsPanel />);
     loadOrganization(again);
     await waitFor(() => expect(readsSent()).toBe(4));
-    expect(await again.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(again.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(again.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(again.queryByText("claimed")).toBeNull();
 
     fireEvent.click(again.getByRole("button", { name: /read again/i }));
 
-    expect(await again.findByText("ready")).toBeTruthy();
+    await expect(again.findByText("ready")).resolves.toBeTruthy();
     expect(again.queryByText(CHECK_UNKNOWN)).toBeNull();
     expect(again.getByRole("button", { name: /check proofs/i })).toHaveProperty(
       "disabled",
@@ -819,8 +862,8 @@ describe("the operator domains panel reads its routes' answers through their sch
     loadOrganization(view);
     fireEvent.click(await view.findByRole("button", { name: /check txt/i }));
 
-    expect(await view.findByText(CHECK_UNKNOWN)).toBeTruthy();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(CHECK_UNKNOWN)).resolves.toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(NOT_CONFIRMED)).toBeTruthy();
     expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
       "disabled",
@@ -854,7 +897,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       loadOrganization(view);
       fireEvent.click(await view.findByRole("button", { name: /check txt/i }));
 
-      expect(await view.findByText(message)).toBeTruthy();
+      await expect(view.findByText(message)).resolves.toBeTruthy();
       expect(view.queryByText(CHECK_UNKNOWN)).toBeNull();
       expect(view.queryByText(NOT_CONFIRMED)).toBeNull();
       await waitFor(() =>
@@ -888,8 +931,8 @@ describe("the operator domains panel reads its routes' answers through their sch
 
       startFirstChallenge(view);
 
-      expect(await view.findByText(START_UNKNOWN)).toBeTruthy();
-      expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(view.findByText(START_UNKNOWN)).resolves.toBeTruthy();
+      await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(
         view.getByRole("button", { name: /start first challenge/i }),
       ).toHaveProperty("disabled", true);
@@ -911,16 +954,15 @@ describe("the operator domains panel reads its routes' answers through their sch
 
     startFirstChallenge(view);
 
-    expect(
-      await view.findByText("Resumed the pending first domain verification."),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Resumed the pending first domain verification."),
+    ).resolves.toBeTruthy();
     expect(view.queryByText("Started first domain verification.")).toBeNull();
   });
 
   it("a read that says stored rows were left out does not release a held act, and says it is still not confirmed", async () => {
-    const omitted = domainsRead([domainView()]) as {
-      body: Record<string, unknown>;
-    };
+    const omitted = domainsRead([domainView()]);
+
     serve(
       [
         domainsRead([domainView()]),
@@ -936,32 +978,33 @@ describe("the operator domains panel reads its routes' answers through their sch
     await view.findByText(/awaiting manual attachment/i);
     recordAttachment(view);
 
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     expect(view.getByText(ATTACH_UNKNOWN)).toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: /read again/i }));
 
-    expect(
-      await view.findByRole("button", { name: /check proofs/i }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: /check proofs/i }),
+    ).resolves.toBeTruthy();
     expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
   });
 
   function readsHeldAfterTheFirst() {
-    const answers: Array<(body: unknown) => void> = [];
-    h.fetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+    const answers: ((body: unknown) => void)[] = [];
+    send.mockImplementation(async (_url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") !== "GET") {
         throw new TypeError("Failed to fetch");
       }
+
       if (readsSent() === 1) {
-        return jsonResponse(
-          (domainsRead([domainView()]) as { body: unknown }).body,
-        );
+        return jsonResponse(domainsRead([domainView()]).body);
       }
-      return new Promise((resolve) => {
+
+      return await new Promise((resolve) => {
         answers.push((body) => resolve(jsonResponse(body)));
       });
     });
+
     return answers;
   }
 
@@ -979,11 +1022,9 @@ describe("the operator domains panel reads its routes' answers through their sch
       true,
     );
 
-    await act(async () =>
-      answers[0]!(
-        (domainsRead([domainView(ATTACHED)]) as { body: unknown }).body,
-      ),
-    );
+    const [answer] = answers;
+    assert.isDefined(answer);
+    await act(async () => answer(domainsRead([domainView(ATTACHED)]).body));
     await waitFor(() =>
       expect(
         view.getByRole("button", { name: /load domains/i }),
@@ -1003,11 +1044,9 @@ describe("the operator domains panel reads its routes' answers through their sch
     fireEvent.change(view.getByLabelText(/organization id/i), {
       target: { value: otherTenant },
     });
-    await act(async () =>
-      answers[0]!(
-        (domainsRead([domainView(ATTACHED)]) as { body: unknown }).body,
-      ),
-    );
+    const [answer] = answers;
+    assert.isDefined(answer);
+    await act(async () => answer(domainsRead([domainView(ATTACHED)]).body));
     fireEvent.change(view.getByLabelText(/organization id/i), {
       target: { value: TENANT_A },
     });
@@ -1033,9 +1072,9 @@ describe("the operator domains panel reads its routes' answers through their sch
 
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
-    expect(
-      await view.findByRole("button", { name: /check proofs/i }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: /check proofs/i }),
+    ).resolves.toBeTruthy();
     expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
   });
 });

@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { isProtectedDeployment } from "../packages/env/src/target-env.ts";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const DEFAULT_ENV = {
   ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -21,9 +23,11 @@ const DEFAULT_ENV = {
 
 function getCommandParts(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
-  if (separatorIndex >= 0) {
+
+  if (separatorIndex !== -1) {
     return args.slice(separatorIndex + 1);
   }
+
   return args;
 }
 
@@ -32,9 +36,11 @@ const STOPPABLE_APPS = new Set(["donor", "admin", "missionary"]);
 export function getWrapperOptions(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
   const options = { stopApps: [], memoryReport: false };
-  if (separatorIndex < 0) {
+
+  if (separatorIndex === -1) {
     return options;
   }
+
   for (const option of args.slice(0, separatorIndex)) {
     if (option === "--memory-report") {
       options.memoryReport = true;
@@ -43,12 +49,14 @@ export function getWrapperOptions(args = process.argv.slice(2)) {
         if (!STOPPABLE_APPS.has(app)) {
           throw new Error(`Unknown app "${app}" in ${option}`);
         }
+
         options.stopApps.push(app);
       }
     } else {
       throw new Error(`Unknown option "${option}" before "--"`);
     }
   }
+
   return options;
 }
 
@@ -59,17 +67,21 @@ export function stopE2eApps(
   if (apps.length === 0) {
     return;
   }
+
   if (!env.RUNNER_TEMP) {
     log(
       `==> RUNNER_TEMP is not set, so this is not a CI job: no dev server is stopped (${apps.join(", ")})`,
     );
+
     return;
   }
+
   for (const app of apps) {
     if (!existsSync(path.join(env.RUNNER_TEMP, `${app}-dev.pid`))) {
       log(`==> No ${app} dev server of this job is running`);
       continue;
     }
+
     const result = spawnSync(
       "bash",
       [
@@ -79,9 +91,11 @@ export function stopE2eApps(
       ],
       { stdio: "inherit", env },
     );
+
     if (result.status !== 0) {
       throw new Error(`Could not stop the ${app} dev server`);
     }
+
     log(`==> Stopped the ${app} dev server; its log is kept`);
   }
 }
@@ -90,15 +104,19 @@ export function applyStoppedAppsEnv(env, apps) {
   if (apps.includes("donor")) {
     env.PLAYWRIGHT_INCLUDE_DONOR = "0";
   }
+
   return env;
 }
 
 export function printMemoryReport(label, { log = console.log } = {}) {
   log(`==> Memory ${label}`);
+
   if (process.platform !== "linux") {
     log(`(not measured on ${process.platform})`);
+
     return;
   }
+
   spawnSync("free", ["-h"], { stdio: "inherit" });
   spawnSync(
     "sh",
@@ -112,11 +130,13 @@ export function parseEnvFile(content) {
 
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
+
     if (!trimmed || trimmed.startsWith("#")) {
       continue;
     }
 
     const eqIndex = trimmed.indexOf("=");
+
     if (eqIndex <= 0) {
       continue;
     }
@@ -139,7 +159,7 @@ export function parseEnvFile(content) {
 
 function applyEnvValues(env, values) {
   for (const [key, value] of Object.entries(values)) {
-    if (!Object.prototype.hasOwnProperty.call(env, key)) {
+    if (!Object.hasOwn(env, key)) {
       env[key] = value;
     }
   }
@@ -151,10 +171,11 @@ export function loadEnvFileWithFallback(
 ) {
   if (typeof loadEnvFile === "function" && env === process.env) {
     loadEnvFile(absolutePath);
+
     return;
   }
 
-  applyEnvValues(env, parseEnvFile(readFileSync(absolutePath, "utf8")));
+  applyEnvValues(env, parseEnvFile(readFileSync(absolutePath, "utf-8")));
 }
 
 export function loadLocalEnvFiles({
@@ -164,11 +185,15 @@ export function loadLocalEnvFiles({
 } = {}) {
   // Explicit fixture mode must never import a developer's privileged inputs.
   // Normal local runs retain the existing opaque credential-loading behavior.
-  if (env.ASYM_USE_CI_ENV_DEFAULTS === "1") return;
+  if (env.ASYM_USE_CI_ENV_DEFAULTS === "1") {
+    return;
+  }
+
   const envCandidates = [".env.local", ".env"];
 
   for (const relativePath of envCandidates) {
     const absolutePath = path.join(repoRoot, relativePath);
+
     if (!existsSync(absolutePath)) {
       continue;
     }
@@ -181,6 +206,7 @@ export function normalizeEnvForCommand(env, commandParts = []) {
   const launchesPlaywright = commandParts.some((part) =>
     part.includes("@playwright/test/cli.js"),
   );
+
   const launchesBuild = commandParts.includes("build");
 
   if (launchesPlaywright || env.FORCE_COLOR !== undefined) {
@@ -227,18 +253,26 @@ export function getSpawnCommand(
 function getEnv(commandParts = []) {
   loadLocalEnvFiles();
   const env = { ...process.env };
+  const protectedDeployment = isProtectedDeployment(env);
+
   for (const [key, value] of Object.entries(DEFAULT_ENV)) {
+    if (
+      protectedDeployment &&
+      (key === "E2E_AUTH_BYPASS" || key === "E2E_AUTH_TENANT_ID")
+    ) {
+      continue;
+    }
+
     if (!env[key]) {
       env[key] = value;
     }
   }
+
   return normalizeEnvForCommand(env, commandParts);
 }
 
 const commandParts = getCommandParts();
-const scriptPath = fileURLToPath(import.meta.url);
-const isDirectExecution =
-  process.argv[1] && path.resolve(process.argv[1]) === scriptPath;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   if (commandParts.length === 0) {
@@ -249,6 +283,7 @@ if (isDirectExecution) {
   }
 
   let options;
+
   try {
     options = getWrapperOptions();
     stopE2eApps(options.stopApps);
@@ -256,12 +291,14 @@ if (isDirectExecution) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
+
   if (options.memoryReport) {
     printMemoryReport("before the command");
   }
 
   const [command, ...commandArgs] = commandParts;
   const spawnCommand = getSpawnCommand(command, commandArgs);
+
   const result = spawnSync(spawnCommand.command, spawnCommand.args, {
     stdio: "inherit",
     env: applyStoppedAppsEnv(getEnv(commandParts), options.stopApps),

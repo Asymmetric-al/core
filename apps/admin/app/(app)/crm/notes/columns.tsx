@@ -11,7 +11,7 @@ import type { CrmNoteRow } from "@asym/database/hooks";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 
 /** Below the widest tier, the author column starts hidden (View restores it). */
-export const CRM_NOTE_COLUMN_TIERS: Array<Record<string, boolean>> = [
+export const CRM_NOTE_COLUMN_TIERS: Record<string, boolean>[] = [
   {},
   { authorName: false },
 ];
@@ -32,8 +32,12 @@ export function crmNoteLinkedRecordHref(note: CrmNoteRow): string | null {
 }
 
 export function CrmNoteLinkedRecord({ note }: { note: CrmNoteRow }) {
-  if (!note.linkedRecordLabel) return <CrmEmptyValue />;
+  if (!note.linkedRecordLabel) {
+    return <CrmEmptyValue />;
+  }
+
   const href = crmNoteLinkedRecordHref(note);
+
   return href ? (
     <Link
       href={href}
@@ -79,6 +83,7 @@ export function getCrmNoteColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => {
         const note = row.original;
+
         return (
           <div className="flex min-w-0 flex-col gap-0.5 py-0.5">
             <div className="flex min-w-0 items-center gap-2">

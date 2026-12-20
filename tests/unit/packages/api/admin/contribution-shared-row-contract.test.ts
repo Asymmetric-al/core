@@ -171,6 +171,7 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       donation: makeDonation({ refund_amount: 10_000 }),
     });
+
     expect(partial.refundState).toBe("partial_refund");
     expect(partial.refundedAmountCents).toBe(10_000);
 
@@ -178,6 +179,7 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       donation: makeDonation({ refund_amount: 25_000, status: "refunded" }),
     });
+
     expect(full.refundState).toBe("refunded");
     expect(full.paymentStatus).toBe("refunded");
 
@@ -185,15 +187,16 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       donation: makeDonation({ refund_amount: 25_000, status: "completed" }),
     });
+
     expect(fullyRefundedStaleStatus.refundState).toBe("refunded");
     expect(fullyRefundedStaleStatus.paymentStatus).toBe("refunded");
   });
 
   it.each([
-    [7_500, 7_500, "partial_refund", "completed"],
-    [7_500, 8_000, "partial_refund", "completed"],
+    [7500, 7500, "partial_refund", "completed"],
+    [7500, 8000, "partial_refund", "completed"],
     [15_000, 10_000, "refunded", "refunded"],
-    [7_500, 0, "none", "completed"],
+    [7500, 0, "none", "completed"],
   ] as const)(
     "uses the original charge for refund truth with corrected %i and refunded %i",
     (amount, refunded, refundState, paymentStatus) => {
@@ -206,6 +209,7 @@ describe("admin/contribution-shared/row-contract", () => {
         stagedGift: null,
         refundBasis: { originalAmountCents: 10_000 },
       });
+
       expect(row.refundState).toBe(refundState);
       expect(row.paymentStatus).toBe(paymentStatus);
       expect(row.amountCents).toBe(amount);
@@ -251,6 +255,7 @@ describe("admin/contribution-shared/row-contract", () => {
       pending: "Pending",
       failed: "Failed",
       refunded: "Refunded",
+      reversed: "Reversed",
     });
     expect(SHARED_RECEIPT_STATUS_LABELS).toEqual({
       sent: "Sent",
@@ -278,8 +283,9 @@ describe("admin/contribution-shared/row-contract", () => {
     });
 
     expect(formatSharedContributionAmount(25_000, "USD")).toBe("$250.00");
-    expect(formatSharedContributionAmount(1_234_56, "USD")).toBe("$1,234.56");
+    expect(formatSharedContributionAmount(123_456, "USD")).toBe("$1,234.56");
   });
+
   it("keeps receipt suppression available without changing the status column", () => {
     const build = (receipt_status: string | null) =>
       buildSharedContributionRowFields({
@@ -314,7 +320,7 @@ describe("admin/contribution-shared/row-contract", () => {
 
   it("marks posted balances as net of refunds only when requested while keeping the original refund basis", () => {
     const base = {
-      donation: makeDonation({ amount: 6_500, refund_amount: 1_500 }),
+      donation: makeDonation({ amount: 6500, refund_amount: 1500 }),
       donor: null,
       profile: null,
       fund: null,
@@ -331,10 +337,62 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       amountNetOfRefunds: true,
     });
+
     expect(posted.amountNetOfRefunds).toBe(true);
-    expect(posted.amountCents).toBe(6_500);
-    expect(posted.refundedAmountCents).toBe(1_500);
+    expect(posted.amountCents).toBe(6500);
+    expect(posted.refundedAmountCents).toBe(1500);
     expect(posted.refundState).toBe("partial_refund");
     expect(posted.paymentStatus).toBe("completed");
+  });
+
+  describe("an unposted gift whose whole amount went back", () => {
+    const buildClosed = (
+      status: string,
+      donation: Parameters<typeof makeDonation>[0] = {},
+    ) =>
+      buildSharedContributionRowFields({
+        donation: makeDonation(donation),
+        donor: null,
+        profile: null,
+        fund: null,
+        missionary: null,
+        stagedGift: {
+          id: "staged-1",
+          status,
+          receipt_status: null,
+          crm_post_status: null,
+        },
+      });
+
+    it("reads reversed when a lost dispute closed it, with no refund", () => {
+      const shared = buildClosed("voided", { refund_amount: 0 });
+
+      expect(shared.paymentStatus).toBe("reversed");
+      expect(shared.refundState).toBe("none");
+      expect(shared.refundedAmountCents).toBe(0);
+    });
+
+    it("reads reversed when a lost dispute and a partial refund closed it, keeping the partial refund", () => {
+      const shared = buildClosed("voided", { refund_amount: 5000 });
+
+      expect(shared.paymentStatus).toBe("reversed");
+      expect(shared.refundState).toBe("partial_refund");
+      expect(shared.refundedAmountCents).toBe(5000);
+    });
+
+    it("reads refunded when refunds alone closed it", () => {
+      const shared = buildClosed("refunded", { refund_amount: 25_000 });
+
+      expect(shared.paymentStatus).toBe("refunded");
+      expect(shared.refundState).toBe("refunded");
+    });
+
+    it("keeps an open or posted gift on its payment status", () => {
+      expect(buildClosed("needs_review").paymentStatus).toBe("completed");
+      expect(buildClosed("posted").paymentStatus).toBe("completed");
+      expect(
+        buildClosed("needs_review", { refund_amount: 5000 }).paymentStatus,
+      ).toBe("completed");
+    });
   });
 });

@@ -21,7 +21,37 @@ interface ComposerActionsProps {
   onSaveDraft: () => void;
   onCancel?: () => void;
   /** Optional pre-send slot (Phase 5 macros / canned-response palette mounts here). */
-  beforeSend?: React.ReactNode;
+  beforeSend?: React.ReactElement;
+}
+
+function ComposerSendIcon({
+  isReply,
+  isSending,
+}: {
+  isReply: boolean;
+  isSending: boolean;
+}) {
+  if (isSending) {
+    return <Loader2 aria-hidden="true" className="animate-spin" />;
+  }
+
+  if (isReply) {
+    return <Send aria-hidden="true" />;
+  }
+
+  return <StickyNote aria-hidden="true" />;
+}
+
+function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
+  if (isReply) {
+    return isSending
+      ? { sendLabel: "Recording", sendAccessibleLabel: "Recording reply" }
+      : { sendLabel: "Record reply", sendAccessibleLabel: "Record reply" };
+  }
+
+  return isSending
+    ? { sendLabel: "Saving", sendAccessibleLabel: "Saving internal note" }
+    : { sendLabel: "Add note", sendAccessibleLabel: "Add internal note" };
 }
 
 /**
@@ -46,6 +76,7 @@ export function ComposerActions({
   const isReply = mode === "reply";
   const isSending = pendingAction === "send";
   const isSavingDraft = pendingAction === "draft";
+
   const { sendLabel, sendAccessibleLabel } = resolveComposerSendLabels(
     isReply,
     isSending,
@@ -55,11 +86,11 @@ export function ComposerActions({
     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {beforeSend}
-        {!beforeSend ? (
+        {beforeSend ? null : (
           <span aria-hidden className="text-muted-foreground">
             {sendShortcut.text} to send
           </span>
-        ) : null}
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {onCancel ? (
@@ -109,38 +140,4 @@ export function ComposerActions({
       </div>
     </div>
   );
-}
-
-function ComposerSendIcon({
-  isReply,
-  isSending,
-}: {
-  isReply: boolean;
-  isSending: boolean;
-}) {
-  return isSending ? (
-    <Loader2 aria-hidden="true" className="animate-spin" />
-  ) : isReply ? (
-    <Send aria-hidden="true" />
-  ) : (
-    <StickyNote aria-hidden="true" />
-  );
-}
-
-function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
-  const sendLabel = isReply
-    ? isSending
-      ? "Recording"
-      : "Record reply"
-    : isSending
-      ? "Saving"
-      : "Add note";
-  const sendAccessibleLabel = isReply
-    ? isSending
-      ? "Recording reply"
-      : "Record reply"
-    : isSending
-      ? "Saving internal note"
-      : "Add internal note";
-  return { sendLabel, sendAccessibleLabel };
 }

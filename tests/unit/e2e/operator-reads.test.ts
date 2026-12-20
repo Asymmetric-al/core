@@ -3,14 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   operatorDocumentProblems,
   readFailedRequest,
-  type Read,
 } from "../../e2e/helpers/operator-reads";
-
-import type { APIRequestContext, Request } from "@playwright/test";
+import type { Read } from "../../e2e/helpers/operator-reads";
 
 const ROUTE_DATA = "http://localhost:3130/operator?_rsc=t6mUerBowmZM7s7p";
 
-type Shape = {
+type FailedRequestOptions = {
   method: string;
   url: string;
   resourceType: string;
@@ -19,8 +17,10 @@ type Shape = {
   failure: string;
 };
 
-function failedRequest(overrides: Partial<Shape> = {}): Request {
-  const shape: Shape = {
+function failedRequest(
+  overrides: Partial<FailedRequestOptions> = {},
+): Parameters<typeof readFailedRequest>[1] {
+  const options: FailedRequestOptions = {
     method: "GET",
     url: ROUTE_DATA,
     resourceType: "fetch",
@@ -29,20 +29,21 @@ function failedRequest(overrides: Partial<Shape> = {}): Request {
     failure: "net::ERR_ABORTED",
     ...overrides,
   };
+
   return {
     response: async () => ({ status: () => 200 }),
-    method: () => shape.method,
-    url: () => shape.url,
-    resourceType: () => shape.resourceType,
-    isNavigationRequest: () => shape.navigation,
-    headers: () => shape.headers,
+    method: () => options.method,
+    url: () => options.url,
+    resourceType: () => options.resourceType,
+    isNavigationRequest: () => options.navigation,
+    headers: () => options.headers,
     allHeaders: async () => ({
-      ...shape.headers,
+      ...options.headers,
       cookie: "sb-auth-token=abc",
       host: "localhost:3130",
     }),
-    failure: () => ({ errorText: shape.failure }),
-  } as unknown as Request;
+    failure: () => ({ errorText: options.failure }),
+  };
 }
 
 function replayAnswering(status: number, body = "0:route data") {
@@ -51,18 +52,21 @@ function replayAnswering(status: number, body = "0:route data") {
     headers: () => ({ "content-type": "text/x-component" }),
     body: async () => Buffer.from(body),
   }));
-  return { api: { get } as unknown as APIRequestContext, get };
+
+  return { api: { get }, get };
 }
 
 describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", () => {
   it("reads again a route-data fetch the router aborted, with its address and headers, and takes its 200 answer", async () => {
     const { api, get } = replayAnswering(200);
+
     const read = await readFailedRequest(
       api,
       failedRequest(),
       "GET /operator",
       true,
     );
+
     expect(read).toMatchObject({ named: true, readAgain: true, reason: "" });
     expect(read.text).toContain("0:route data");
     expect(get).toHaveBeenCalledWith(ROUTE_DATA, {
@@ -86,12 +90,14 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     "never reads again %s: it stays unreadable and fails with its path",
     async (_label, overrides) => {
       const { api, get } = replayAnswering(200);
+
       const read = await readFailedRequest(
         api,
         failedRequest(overrides),
         "GET /operator",
         true,
       );
+
       expect(read.text).toBeNull();
       expect(read.where).toBe("GET /operator");
       expect(get).not.toHaveBeenCalled();
@@ -104,62 +110,82 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
       resourceType: "document",
       headers: {},
     });
+
     const { api, get } = replayAnswering(200);
-    const empty = Object.assign(request, { response: async () => null });
-    expect(
-      await readFailedRequest(api, empty, "GET /operator", true),
-    ).toMatchObject({ named: true, text: null, noBrowserResponse: true });
+    const empty = { ...request, response: async () => null };
+    await expect(
+      readFailedRequest(api, empty, "GET /operator", true),
+    ).resolves.toMatchObject({
+      named: true,
+      text: null,
+      noBrowserResponse: true,
+    });
+
     const withHeaders = failedRequest({
       navigation: true,
       resourceType: "document",
       headers: {},
     });
-    expect(
-      await readFailedRequest(api, withHeaders, "GET /operator", true),
-    ).not.toHaveProperty("noBrowserResponse");
+
+    await expect(
+      readFailedRequest(api, withHeaders, "GET /operator", true),
+    ).resolves.not.toHaveProperty("noBrowserResponse");
     expect(get).not.toHaveBeenCalled();
   });
 
   it.each([307, 404, 500])(
     "counts a re-read answering %i as unreadable, failing with its path",
     async (status) => {
-      const { api } = replayAnswering(status, "");
+      const { api, get } = replayAnswering(status, "");
+
       const read = await readFailedRequest(
         api,
         failedRequest(),
         "GET /operator",
         true,
       );
+
       expect(read.text).toBeNull();
       expect(read.where).toBe("GET /operator");
       expect(read.reason).toContain(String(status));
+      expect(get).toHaveBeenCalledExactlyOnceWith(ROUTE_DATA, {
+        headers: { rsc: "1", accept: "*/*", "next-url": "/login" },
+        maxRedirects: 0,
+      });
     },
   );
 
   it("reads nothing again for a request outside the area", async () => {
     const { api, get } = replayAnswering(200);
+
     const read = await readFailedRequest(
       api,
       failedRequest({ url: "http://localhost:3130/login?_rsc=x" }),
       "GET /login",
       false,
     );
+
     expect(read).toMatchObject({ named: false, text: null });
     expect(get).not.toHaveBeenCalled();
   });
 });
 
 describe("operator document coverage", () => {
-  const replies: Read[] = (
-    ["enrolment", "challenge", "delisting"] as const
-  ).map((navigation) => ({
+  const delivered = (navigation: NonNullable<Read["navigation"]>): Read => ({
     where: "GET /operator",
     named: true,
     text: "document",
     reason: "",
     navigation,
     documentStatus: navigation === "delisting" ? 404 : 200,
-  }));
+  });
+
+  const replies: [Read, Read, Read] = [
+    delivered("enrolment"),
+    delivered("challenge"),
+    delivered("delisting"),
+  ];
+
   const canceled: Read = {
     where: "GET /operator",
     named: true,
@@ -168,32 +194,35 @@ describe("operator document coverage", () => {
     noBrowserResponse: true,
     navigation: "challenge",
   };
+
   it("permits one canceled document only alongside all three delivered documents", () => {
     expect(operatorDocumentProblems([...replies, canceled])).toEqual([]);
     expect(
       operatorDocumentProblems([...replies, canceled, canceled]),
     ).toHaveLength(1);
   });
+
   it("requires a delivered document for each navigation even if another navigation delivered twice", () => {
     const routeData = {
-      ...replies[1]!,
+      ...replies[1],
       navigation: undefined,
       readAgain: true,
     };
+
     expect(
       operatorDocumentProblems([
-        replies[0]!,
-        replies[0]!,
+        replies[0],
+        replies[0],
         routeData,
-        replies[2]!,
+        replies[2],
         canceled,
       ]),
     ).toEqual(["challenge: no delivered operator document"]);
     expect(
       operatorDocumentProblems([
-        replies[0]!,
-        replies[1]!,
-        { ...replies[2]!, documentStatus: 200 },
+        replies[0],
+        replies[1],
+        { ...replies[2], documentStatus: 200 },
       ]),
     ).toEqual(["delisting: no delivered operator document"]);
   });

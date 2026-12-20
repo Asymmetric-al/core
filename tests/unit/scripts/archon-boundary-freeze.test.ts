@@ -42,50 +42,102 @@ const {
   setAsideStrays,
   stagingScope,
   verifyCandidate,
-} = freezeLogic as Record<string, any>;
+} = freezeLogic;
+
+type Repair = {
+  acceptance: string[];
+  implementation: string[];
+  source?: string;
+  reviewOnly?: boolean;
+};
+
+type Frozen = {
+  stop?: {
+    reason: string;
+    entry: {
+      blocked?: { code: string; detail?: string };
+      repair?: Repair | null;
+    };
+  };
+  candidate?: string;
+  fields?: { head: string };
+  repair?: Repair | null;
+  report?: ReturnType<typeof buildReport>;
+  hooks?: { preCommit: { status: string; ran: boolean }[] };
+};
+
+type RoundDecision = {
+  outcome?: string;
+  route?: string | null;
+  repair?: Repair | null;
+};
+
+function stopOf(result: Frozen) {
+  if (result.stop === undefined) {
+    throw new Error("Expected freeze to stop");
+  }
+
+  return result.stop;
+}
+
+function candidateOf(result: Frozen) {
+  if (result.candidate === undefined) {
+    throw new Error("Expected freeze to produce a candidate");
+  }
+
+  return result.candidate;
+}
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
+
 const RUN = "run-0123456789abcdef";
 const EARLIER = "run-fedcba9876543210";
+
 const blob = (text: string) =>
   createHash("sha1")
     .update(`blob ${Buffer.byteLength(text)}\0`)
     .update(text)
     .digest("hex");
+
 const BRIEF = {
   source_paths: ["packages/api/src/**"],
   test_paths: ["tests/x/**"],
 };
+
 const TEST = "tests/x/a.test.ts";
 const TEST_TEXT = "expect(total).toBe(100);\n";
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function repository() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-freeze-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
+
   roots.push(root);
   const repo = `${root}/repo`;
   mkdirSync(`${repo}/packages/api/src`, { recursive: true });
   mkdirSync(`${repo}/tests/x`, { recursive: true });
   mkdirSync(`${repo}/docs`, { recursive: true });
+
   const run = (...args: string[]) =>
     execFileSync(
       gitExecutable,
       ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
       {
         cwd: repo,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Fixture",
@@ -95,6 +147,7 @@ function repository() {
         },
       },
     ).trim();
+
   run("init", "--quiet");
   writeFileSync(
     `${repo}/packages/api/src/total.ts`,
@@ -105,21 +158,26 @@ function repository() {
   run("add", ".");
   run("commit", "--quiet", "-m", "base");
   const base = run("rev-parse", "HEAD");
+
   const commit = (
     files: Record<string, string | null>,
     message = "candidate",
   ) => {
     for (const [file, text] of Object.entries(files)) {
-      if (text === null) rmSync(`${repo}/${file}`);
-      else {
+      if (text === null) {
+        rmSync(`${repo}/${file}`);
+      } else {
         mkdirSync(path.posix.dirname(`${repo}/${file}`), { recursive: true });
         writeFileSync(`${repo}/${file}`, text);
       }
     }
+
     run("add", "-A");
     run("commit", "--quiet", "-m", message);
+
     return run("rev-parse", "HEAD");
   };
+
   return {
     repo,
     base,
@@ -142,11 +200,12 @@ const acceptance = (
 describe("candidateDiff", () => {
   it("produces the reviewers' stat and patch with real Git", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "packages/api/src/total.ts": "export const total = 100;\n",
     });
 
-    const diff = await candidateDiff({ git, repo, base, candidate });
+    const diff: unknown = await candidateDiff({ git, repo, base, candidate });
 
     expect(diff).toContain(
       "-export const total = 99;\n+export const total = 100;\n",
@@ -157,6 +216,7 @@ describe("candidateDiff", () => {
 describe("verifyCandidate", () => {
   it("accepts a repair that changes only assigned source paths", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "packages/api/src/total.ts": "export const total = 100;\n",
     });
@@ -182,6 +242,7 @@ describe("verifyCandidate", () => {
   it("refuses a candidate in which a writer changed a recorded acceptance test", async () => {
     const { repo, base, commit, git } = repository();
     const weakened = "expect(total).toBeDefined();\n";
+
     const candidate = commit({
       "packages/api/src/total.ts": "export const total = 100;\n",
       [TEST]: weakened,
@@ -205,6 +266,7 @@ describe("verifyCandidate", () => {
 
   it("refuses committed changes outside the assigned paths, including the old side of a rename", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "docs/readme.md": null,
       "packages/api/src/readme.md": "docs\n",
@@ -248,6 +310,7 @@ describe("verifyCandidate", () => {
 
   it("refuses a candidate that lost a recorded acceptance test", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       [TEST]: null,
       "packages/api/src/total.ts": "x\n",
@@ -290,6 +353,7 @@ describe("verifyCandidate", () => {
 
   it("accepts a candidate that removes the test Ezra removed", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "packages/api/src/total.ts": "x\n",
       [TEST]: null,
@@ -313,6 +377,7 @@ describe("verifyCandidate", () => {
     const recorded = "expect(total).toBe( 100 )\n";
     const formatted = "expect(total).toBe(100);\n";
     const fresh = "tests/x/new.test.ts";
+
     const candidate = commit({
       [fresh]: formatted,
       "packages/api/src/total.ts": "x\n",
@@ -366,13 +431,21 @@ describe("freshTestDrift", () => {
     const { repo } = repository();
     writeFileSync(`${repo}/tests/x/b.test.ts`, "b\n");
     writeFileSync(`${repo}/${TEST}`, "expect(total).toBeDefined();\n");
+
     const recorded = acceptance(RUN, [
       [TEST, blob(TEST_TEXT)],
       ["tests/x/b.test.ts", blob("b\n")],
       ["tests/x/c.test.ts", blob("c\n")],
     ]);
 
-    expect(freshTestDrift({ repo, acceptance: recorded, runId: RUN })).toEqual([
+    expect(
+      freshTestDrift({
+        repo,
+        acceptance: recorded,
+        runId: RUN,
+        pending: undefined,
+      }),
+    ).toEqual([
       `${TEST} changed after Ezra recorded it`,
       "tests/x/c.test.ts was deleted",
     ]);
@@ -382,7 +455,12 @@ describe("freshTestDrift", () => {
     const { repo } = repository();
     writeFileSync(`${repo}/${TEST}`, "changed\n");
     expect(
-      freshTestDrift({ repo, acceptance: acceptance(EARLIER), runId: RUN }),
+      freshTestDrift({
+        repo,
+        acceptance: acceptance(EARLIER),
+        runId: RUN,
+        pending: undefined,
+      }),
     ).toEqual([]);
   });
 
@@ -406,6 +484,7 @@ describe("freshTestDrift", () => {
         repo,
         acceptance: acceptance(EARLIER, []),
         runId: RUN,
+        pending: undefined,
         removals: new Set([TEST, "tests/x/gone.test.ts"]),
       }),
     ).toEqual([`${TEST} was removed by Ezra and exists again`]);
@@ -435,12 +514,16 @@ describe("stagingScope", () => {
       brief: BRIEF,
       acceptance: acceptance(RUN),
       runId: RUN,
+      pending: undefined,
     });
+
     const later = stagingScope({
       brief: BRIEF,
       acceptance: acceptance(EARLIER),
       runId: RUN,
+      pending: undefined,
     });
+
     expect({
       source: [fresh("packages/api/src/a.ts"), later("packages/api/src/a.ts")],
       recorded: [fresh(TEST), later(TEST)],
@@ -462,8 +545,10 @@ describe("stagingScope", () => {
       brief: BRIEF,
       acceptance: acceptance(EARLIER, []),
       runId: RUN,
+      pending: undefined,
       removals: new Set([TEST]),
     });
+
     expect([scope(TEST), scope("tests/x/other.test.ts")]).toEqual([
       true,
       false,
@@ -477,6 +562,7 @@ describe("stagingScope", () => {
       runId: RUN,
       pending: new Set([TEST]),
     });
+
     expect([later(TEST), later("tests/x/other.test.ts")]).toEqual([
       true,
       false,
@@ -486,6 +572,7 @@ describe("stagingScope", () => {
 
 describe("reviewRouteProblem", () => {
   const head = "a".repeat(40);
+
   it.each([
     [{ status: [], head, recorded: head }, null],
     [
@@ -530,7 +617,16 @@ describe("acceptance records", () => {
 describe("freezeCandidate", () => {
   const ORACLE =
     "AC1 must expect 101: the issue says the total includes the fee";
-  const built = (extra: Record<string, unknown> = {}) => ({
+
+  const built = (
+    extra: {
+      oracle_requests?: string[];
+      gaps?: string[];
+      changed_paths?: string[];
+      task_status?: string;
+      questions?: string[];
+    } = {},
+  ) => ({
     task_status: "DONE",
     changed_paths: ["packages/api/src/total.ts"],
     checks_run: ["bun run test:unit tests/x (passed)"],
@@ -539,20 +635,39 @@ describe("freezeCandidate", () => {
     questions: [],
     ...extra,
   });
+
   const MESSAGE = "fix(#7): factory round 2";
+
+  type FreezeRequest = {
+    route: string;
+    value: {
+      base: string;
+      head?: string | null;
+      brief: typeof BRIEF;
+      acceptance: ReturnType<typeof acceptance> & { removed?: string[] };
+    };
+    build: ReturnType<typeof built> | null;
+    commit?: (
+      files: string[],
+      message: string,
+    ) => Promise<{ status: string; stdout: string; stderr: string }>;
+  };
 
   function setup() {
     const fixture = repository();
-    const entries: Record<string, unknown> = {};
+    const entries = new Map<string, unknown>();
+
     const ledger = {
       entries,
       write: (name: string, entry: unknown) => {
-        entries[name] = entry;
+        entries.set(name, entry);
       },
     };
+
     const commit = vi.fn(async (files: string[], message: string) => {
       fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
       fixture.run("commit", "--quiet", "-m", message);
+
       return {
         status: "passed",
         exitCode: 0,
@@ -561,7 +676,8 @@ describe("freezeCandidate", () => {
         receipt: { status: "passed", ran: true },
       };
     });
-    const freeze = (input: Record<string, unknown>) =>
+
+    const freeze = (input: FreezeRequest): Promise<Frozen> =>
       freezeCandidate({
         git: fixture.git,
         repo: fixture.repo,
@@ -572,7 +688,9 @@ describe("freezeCandidate", () => {
         commit,
         ...input,
       });
+
     const count = () => fixture.run("rev-list", "--count", "HEAD");
+
     return {
       ...fixture,
       commitFiles: fixture.commit,
@@ -583,99 +701,113 @@ describe("freezeCandidate", () => {
     };
   }
 
-  it.each([
-    {
-      scenario: "retains unchanged acceptance",
-      hookTest: TEST_TEXT,
-      accepted: true,
-    },
-    {
-      scenario: "refuses semantic assertion weakening",
-      hookTest: "expect(total).toBeDefined();\n",
-      accepted: false,
-    },
-  ])(
-    "$scenario after running the normal hook shim and dependency",
-    async ({ hookTest, accepted }) => {
-      const fixture = setup();
-      const base = fixture.commitFiles({
-        ".gitignore": "node_modules/\n.husky/_/\n",
-        ".husky/pre-commit": `"${process.execPath.replace(/\\/g, "/")}" node_modules/lint-staged/fixture.cjs\n`,
-      });
-      fixture.run("config", "user.name", "Fixture");
-      fixture.run("config", "user.email", "fixture@example.invalid");
-      const recorded = acceptance(RUN);
-      writeFileSync(
-        `${fixture.repo}/packages/api/src/total.ts`,
-        "export const total = 100;\n",
-      );
-      mkdirSync(`${fixture.repo}/node_modules/lint-staged`, {
-        recursive: true,
-      });
-      writeFileSync(
-        `${fixture.repo}/node_modules/lint-staged/fixture.cjs`,
-        `require("node:fs").writeFileSync(${JSON.stringify(TEST)}, ${JSON.stringify(hookTest)});\n` +
-          `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
-          'console.log("Running tasks for staged files");\n',
-      );
-      const receipts: Record<string, unknown>[] = [];
+  async function freezeWithHook(hookTest: string) {
+    const fixture = setup();
 
-      const result = await fixture.freeze({
-        route: "initial",
-        value: { base, brief: BRIEF, acceptance: recorded },
-        build: built(),
-        commit: async (files: string[], message: string) => {
-          fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
-          restoreHookShims(fixture.repo);
-          const child = spawnSync(
-            gitExecutable,
-            hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
-              1,
-            ),
-            { cwd: fixture.repo, encoding: "utf8" },
-          );
-          expect(child.status).toBe(0);
-          const receipt = {
-            status: "passed",
-            exitCode: child.status,
-            stdout: child.stdout,
-            stderr: child.stderr,
-          };
-          const evidence = {
-            ...receipt,
-            ...hookEvidence("pre-commit", receipt),
-          };
-          receipts.push(evidence);
-          return { ...receipt, receipt: evidence };
-        },
-      });
+    const base = fixture.commitFiles({
+      ".gitignore": "node_modules/\n.husky/_/\n",
+      ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
+    });
 
-      expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
-      expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
-      if (accepted) {
-        expect(result.stop).toBeUndefined();
-        expect(result.fields).toMatchObject({
-          head: fixture.run("rev-parse", "HEAD"),
-        });
-        expect(result.fields).not.toHaveProperty("acceptance");
-      } else {
-        expect(result).toMatchObject({
-          stop: { entry: { blocked: { code: "candidate-integrity" } } },
-        });
-        expect(result.fields).toBeUndefined();
-      }
-      expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
-    },
-  );
+    fixture.run("config", "user.name", "Fixture");
+    fixture.run("config", "user.email", "fixture@example.invalid");
+    const recorded = acceptance(RUN);
+    writeFileSync(
+      `${fixture.repo}/packages/api/src/total.ts`,
+      "export const total = 100;\n",
+    );
+    mkdirSync(`${fixture.repo}/node_modules/lint-staged`, {
+      recursive: true,
+    });
+    writeFileSync(
+      `${fixture.repo}/node_modules/lint-staged/fixture.cjs`,
+      `require("node:fs").writeFileSync(${JSON.stringify(TEST)}, ${JSON.stringify(hookTest)});\n` +
+        `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
+        'console.log("Running tasks for staged files");\n',
+    );
+
+    const receipts: {
+      status: string;
+      exitCode: number | null;
+      stdout: string;
+      stderr: string;
+    }[] = [];
+
+    const result = await fixture.freeze({
+      route: "initial",
+      value: { base, brief: BRIEF, acceptance: recorded },
+      build: built(),
+      commit: async (files: string[], message: string) => {
+        fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
+        restoreHookShims(fixture.repo);
+
+        const child = spawnSync(
+          gitExecutable,
+          hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
+            1,
+          ),
+          { cwd: fixture.repo, encoding: "utf-8" },
+        );
+
+        expect(child.status).toBe(0);
+
+        const receipt = {
+          status: "passed",
+          exitCode: child.status,
+          stdout: child.stdout,
+          stderr: child.stderr,
+        };
+
+        const evidence = {
+          ...receipt,
+          ...hookEvidence("pre-commit", receipt),
+        };
+
+        receipts.push(evidence);
+
+        return { ...receipt, receipt: evidence };
+      },
+    });
+
+    expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
+    expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
+
+    return { result, fixture, recorded };
+  }
+
+  it("retains unchanged acceptance after running the normal hook shim and dependency", async () => {
+    const { result, fixture, recorded } = await freezeWithHook(TEST_TEXT);
+    expect(result.stop).toBeUndefined();
+    expect(result.fields).toMatchObject({
+      head: fixture.run("rev-parse", "HEAD"),
+    });
+    expect(result.fields).not.toHaveProperty("acceptance");
+    expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
+  });
+
+  it("refuses semantic assertion weakening after running the normal hook shim and dependency", async () => {
+    const { result, recorded } = await freezeWithHook(
+      "expect(total).toBeDefined();\n",
+    );
+
+    expect(result).toMatchObject({
+      stop: { entry: { blocked: { code: "candidate-integrity" } } },
+    });
+    expect(result.fields).toBeUndefined();
+    expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
+  });
 
   describe("review-only route", () => {
     const RECOVERY =
       "Inspect the issue clone (nothing was committed); once its HEAD is the recorded head and its tree is clean, retry the issue";
+
     it("adopts the recorded head as the candidate without committing and without a build", async () => {
       const { base, commitFiles, run, freeze, commit, count } = setup();
+
       const head = commitFiles({
         "packages/api/src/total.ts": "export const total = 100;\n",
       });
+
       const commits = count();
 
       const result = await freeze({
@@ -718,9 +850,11 @@ describe("freezeCandidate", () => {
       "refuses a dirty working tree (%s) and leaves it untouched",
       async (_case, file) => {
         const { base, commitFiles, repo, run, freeze, commit } = setup();
+
         const head = commitFiles({
           "packages/api/src/total.ts": "export const total = 100;\n",
         });
+
         writeFileSync(`${repo}/${file}`, "uncommitted\n");
 
         const result = await freeze({
@@ -731,7 +865,7 @@ describe("freezeCandidate", () => {
 
         expect({
           result,
-          kept: readFileSync(`${repo}/${file}`, "utf8"),
+          kept: readFileSync(`${repo}/${file}`, "utf-8"),
           head: run("rev-parse", "HEAD"),
           committed: commit.mock.calls.length,
         }).toEqual({
@@ -757,6 +891,7 @@ describe("freezeCandidate", () => {
 
     it("refuses when HEAD moved away from the recorded head", async () => {
       const { base, commitFiles, freeze, commit } = setup();
+
       const moved = commitFiles({
         "packages/api/src/total.ts": "export const total = 100;\n",
       });
@@ -792,6 +927,7 @@ describe("freezeCandidate", () => {
 
     it("still verifies the recorded head against the recorded acceptance", async () => {
       const { base, commitFiles, freeze } = setup();
+
       const head = commitFiles({
         [TEST]: null,
         "packages/api/src/total.ts": "export const total = 100;\n",
@@ -803,7 +939,7 @@ describe("freezeCandidate", () => {
         build: null,
       });
 
-      expect(result.stop.entry.blocked).toEqual({
+      expect(stopOf(result).entry.blocked).toEqual({
         code: "candidate-integrity",
         detail: `acceptance test ${TEST} is missing from the candidate`,
       });
@@ -937,9 +1073,9 @@ describe("freezeCandidate", () => {
       });
 
       expect({
-        repair: result.stop.entry.repair,
-        blocked: result.stop.entry.blocked,
-        kept: readFileSync(`${repo}/packages/api/src/total.ts`, "utf8"),
+        repair: stopOf(result).entry.repair,
+        blocked: stopOf(result).entry.blocked,
+        kept: readFileSync(`${repo}/packages/api/src/total.ts`, "utf-8"),
         committed: commit.mock.calls.length,
       }).toEqual({
         repair: {
@@ -964,7 +1100,7 @@ describe("freezeCandidate", () => {
         build: built({ task_status: "BLOCKED", gaps: ["no fee table"] }),
       });
 
-      expect(result.stop.entry.blocked).toEqual({
+      expect(stopOf(result).entry.blocked).toEqual({
         code: "build-blocked",
         detail: "no fee table",
       });
@@ -992,7 +1128,7 @@ describe("freezeCandidate", () => {
         build: built({ oracle_requests: [ORACLE] }),
       });
 
-      expect(result.stop.entry.repair).toEqual({
+      expect(stopOf(result).entry.repair).toEqual({
         acceptance: [ORACLE],
         implementation: [
           "The pre-commit hooks rejected the change (exit 1). Output tail:\nlint failed",
@@ -1027,11 +1163,13 @@ describe("freezeCandidate", () => {
       });
 
       expect(result.stop).toBeUndefined();
-      expect(run("rev-parse", `${result.candidate}:${NEW}`)).toBe(
+      expect(run("rev-parse", `${candidateOf(result)}:${NEW}`)).toBe(
         blob(NEW_TEXT),
       );
       expect(
-        run("diff", "--name-only", base, result.candidate).split("\n").sort(),
+        run("diff", "--name-only", base, candidateOf(result))
+          .split("\n")
+          .sort(),
       ).toEqual(["packages/api/src/total.ts", NEW]);
     });
 
@@ -1059,7 +1197,7 @@ describe("freezeCandidate", () => {
 
       expect(result.stop).toBeUndefined();
       expect(
-        run("diff", "--no-renames", "--name-status", base, result.candidate)
+        run("diff", "--no-renames", "--name-status", base, candidateOf(result))
           .split("\n")
           .sort(),
       ).toEqual([`A\t${NEW}`, `D\t${TEST}`, "M\tpackages/api/src/total.ts"]);
@@ -1083,7 +1221,7 @@ describe("freezeCandidate", () => {
 
       expect(result.stop).toBeUndefined();
       expect(
-        run("ls-tree", "--name-only", "-r", result.candidate).split("\n"),
+        run("ls-tree", "--name-only", "-r", candidateOf(result)).split("\n"),
       ).not.toContain(TEST);
     });
 
@@ -1126,7 +1264,7 @@ describe("freezeCandidate", () => {
       });
 
       expect(result.stop).toBeUndefined();
-      expect(run("rev-parse", `${result.candidate}:${TEST}`)).toBe(
+      expect(run("rev-parse", `${candidateOf(result)}:${TEST}`)).toBe(
         blob(TEST_TEXT),
       );
     });
@@ -1172,10 +1310,10 @@ describe("freezeCandidate", () => {
       });
 
       expect(result.stop).toBeUndefined();
-      expect(run("rev-parse", `${result.candidate}:${TEST}`)).toBe(
+      expect(run("rev-parse", `${candidateOf(result)}:${TEST}`)).toBe(
         blob(TEST_TEXT),
       );
-      expect(readFileSync(`${repo}/${TEST}`, "utf8")).toBe(TEST_TEXT);
+      expect(readFileSync(`${repo}/${TEST}`, "utf-8")).toBe(TEST_TEXT);
     });
 
     it("freezes for review as usual when there are no requests", async () => {
@@ -1210,31 +1348,36 @@ describe("freezeCandidate", () => {
 // a review-only repair must reach the reviewers without BLOCKED, and freeze's
 // oracle repair must send the next round to Ezra.
 describe("freeze between record, claim and after-define", () => {
-  const stopEntry = (result: { stop: { reason: string; entry: object } }) => ({
+  const stopEntry = (result: Frozen) => ({
     review: false,
-    reason: result.stop.reason,
-    ...result.stop.entry,
+    reason: stopOf(result).reason,
+    ...stopOf(result).entry,
   });
 
   it("takes a review-again repair through claim and after-define to a frozen recorded head", async () => {
-    const { decideRound } = recordLogic as Record<string, any>;
-    const { roundStages } = claimLogic as Record<string, any>;
-    const { afterDefinePlan } = defineLogic as Record<string, any>;
+    const { decideRound } = recordLogic;
+    const { roundStages } = claimLogic;
+    const { afterDefinePlan } = defineLogic;
     const { repo, base, commit, git, run } = repository();
     const head = commit({ "packages/api/src/total.ts": "x\n" });
 
-    const decided = decideRound({
+    const decided: RoundDecision = decideRound({
       ledger: { seal: { repair: { kind: "review-again", items: [] } } },
       item: { run: { route: "repair", head }, head },
+      nativeFaults: undefined,
     });
+
     const stages = roundStages(decided.route);
+
     const plan = afterDefinePlan({
       route: decided.route,
       planned: "no",
       hasAcceptance: true,
       hasHead: true,
+      scopeStopped: false,
     });
-    const frozen = await freezeCandidate({
+
+    const frozen: Frozen = await freezeCandidate({
       git,
       repo,
       route: decided.route,
@@ -1272,10 +1415,11 @@ describe("freeze between record, claim and after-define", () => {
   });
 
   it("sends the round after freeze's oracle request to Ezra", async () => {
-    const { decideRound } = recordLogic as Record<string, any>;
+    const { decideRound } = recordLogic;
     const { repo, base, git } = repository();
     const request = "AC1 must expect 101";
-    const result = await freezeCandidate({
+
+    const result: Frozen = await freezeCandidate({
       git,
       repo,
       route: "initial",
@@ -1297,9 +1441,10 @@ describe("freeze between record, claim and after-define", () => {
       },
     });
 
-    const decided = decideRound({
+    const decided: RoundDecision = decideRound({
       ledger: { freeze: stopEntry(result) },
       item: { run: { route: "initial" } },
+      nativeFaults: undefined,
     });
 
     expect({
@@ -1358,8 +1503,8 @@ describe("setAsideStrays", () => {
     });
 
     expect({
-      strays: { tracked: strays.tracked, untracked: strays.untracked },
-      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf8"),
+      strays: { tracked: strays?.tracked, untracked: strays?.untracked },
+      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
       status: run("status", "--porcelain"),
     }).toEqual({
       strays: { tracked: [], untracked: ["docs/new.md"] },
@@ -1379,7 +1524,7 @@ describe("setAsideStrays", () => {
     writeFileSync(`${repo}/docs/readme.md`, "changed\n");
     writeFileSync(`${repo}/docs/new.md`, "new\n");
     writeFileSync(`${repo}/packages/api/src/total.ts`, "kept\n");
-    const entries: Record<string, unknown> = {};
+    const entries = new Map<string, unknown>();
 
     const strays = await setAsideStrays({
       git,
@@ -1388,21 +1533,24 @@ describe("setAsideStrays", () => {
         brief: BRIEF,
         acceptance: acceptance(EARLIER),
         runId: RUN,
+        pending: undefined,
       }),
       evidenceDir: evidence,
       ledger: {
         write: (name: string, entry: unknown) => {
-          entries[name] = entry;
+          entries.set(name, entry);
         },
       },
     });
 
+    expect(readFileSync(`${evidence}/tracked.patch`, "utf-8")).toContain(
+      "-docs\n+changed\n",
+    );
     expect({
       strays,
-      ledger: entries,
-      patch: readFileSync(`${evidence}/tracked.patch`, "utf8"),
-      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf8"),
-      restored: readFileSync(`${repo}/docs/readme.md`, "utf8"),
+      ledger: Object.fromEntries(entries),
+      moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
+      restored: readFileSync(`${repo}/docs/readme.md`, "utf-8"),
       externalRan: existsSync(marker),
       status: run("status", "--porcelain"),
     }).toEqual({
@@ -1418,7 +1566,6 @@ describe("setAsideStrays", () => {
           evidence,
         },
       },
-      patch: expect.stringContaining("-docs\n+changed\n"),
       moved: "new\n",
       restored: "docs\n",
       externalRan: false,

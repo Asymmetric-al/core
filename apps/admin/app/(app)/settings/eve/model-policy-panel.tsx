@@ -47,6 +47,7 @@ import { Label } from "@asym/ui/components/shadcn/label";
 import {
   Select,
   SelectContent,
+  SelectControlLabel,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -74,6 +75,7 @@ import type {
 import type { ReactNode } from "react";
 
 import {
+  grantReceipt,
   pressGrant,
   resendGrant,
   refuseGrant,
@@ -81,6 +83,7 @@ import {
   settleShownGrants,
   useUnresolvedGrants,
 } from "@/features/mission-control/grant-identity";
+import type { GrantBody } from "@/features/mission-control/grant-identity";
 import {
   readRoute,
   RefusedWrite,
@@ -118,7 +121,7 @@ type EveModelPolicyMutation =
             policyId: string;
           }
         | { action: "rollback"; expectedActivePolicyId: string }
-        | OverrideBody;
+        | GrantBody;
     };
 
 function allowanceOf(mutation: EveModelPolicyMutation | undefined) {
@@ -150,6 +153,15 @@ function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
 function mutateEveModelPolicy(
   mutation: EveModelPolicyMutation,
 ): Promise<EveModelPolicyResponse> {
+  const receipt =
+    mutation.method === "POST"
+      ? eveModelPolicyReceiptSchema({ action: "draft" })
+      : eveModelPolicyReceiptSchema(
+          "overrideId" in mutation.body
+            ? grantReceipt(mutation.body)
+            : mutation.body,
+        );
+
   return writeRoute(
     () =>
       ownApiFetch(MODEL_POLICY_PATH, {
@@ -161,9 +173,7 @@ function mutateEveModelPolicy(
         },
         body: JSON.stringify(mutation.body),
       }),
-    eveModelPolicyReceiptSchema(
-      mutation.method === "POST" ? { action: "draft" } : mutation.body,
-    ),
+    receipt,
     { refused: "Could not update Eve model policy." },
   );
 }
@@ -176,11 +186,29 @@ export function EveModelPolicyReadiness({
   const evaluatedPolicy =
     data.activePolicy ??
     data.policies.find((policy) => policy.evalStatus !== "not_evaluated");
+
   const checks = evaluatedPolicy?.evalSummary?.checks ?? [];
   const passedChecks = checks.filter((check) => check.passed).length;
+
   const subagentOverrides = Object.entries(
     data.activePolicy?.policy.subagentOverrides ?? {},
   );
+
+  let evalHealthVariant: "destructive" | "secondary" | "outline" = "outline";
+
+  if (evaluatedPolicy?.evalStatus === "failed") {
+    evalHealthVariant = "destructive";
+  } else if (data.activePolicy) {
+    evalHealthVariant = "secondary";
+  }
+
+  let evalHealthLabel = "Not ready";
+
+  if (data.activePolicy) {
+    evalHealthLabel = "Passed";
+  } else if (evaluatedPolicy?.evalStatus === "failed") {
+    evalHealthLabel = "Failed";
+  }
 
   return (
     <div className="mb-4 grid gap-4 lg:grid-cols-2">
@@ -197,21 +225,7 @@ export function EveModelPolicyReadiness({
             <Activity aria-hidden="true" className="size-4" />
             Eval health
           </h3>
-          <Badge
-            variant={
-              evaluatedPolicy?.evalStatus === "failed"
-                ? "destructive"
-                : data.activePolicy
-                  ? "secondary"
-                  : "outline"
-            }
-          >
-            {data.activePolicy
-              ? "Passed"
-              : evaluatedPolicy?.evalStatus === "failed"
-                ? "Failed"
-                : "Not ready"}
-          </Badge>
+          <Badge variant={evalHealthVariant}>{evalHealthLabel}</Badge>
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
           {evaluatedPolicy
@@ -604,7 +618,7 @@ function EveModelPolicyOverrideCard({
   unresolved,
 }: {
   isPending: boolean;
-  unresolved: OverrideBody[];
+  unresolved: GrantBody[];
   overrideMinutes: string;
   overrideReason: string;
   overrideRequests: string;
@@ -625,30 +639,43 @@ function EveModelPolicyOverrideCard({
   const scopeIdRef = useRef<HTMLInputElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
   const scopeId = overrideScopeId.trim();
+
   const pending =
     unresolved.find(
       (grant) =>
         grant.scopeType === overrideScopeType && grant.scopeId === scopeId,
     )?.overrideId ?? null;
+
   const resending = pending !== null;
   const scopeIdMissing = !scopeId;
   const reasonMissing = !resending && !overrideReason.trim();
+
   const scopeIdError =
     showErrors && scopeIdMissing ? "Enter a scope identifier." : undefined;
+
   const reasonError =
     showErrors && reasonMissing ? "Enter a reason." : undefined;
+
   const review = () => {
-    if (isPending) return;
+    if (isPending) {
+      return;
+    }
+
     if (scopeIdMissing || reasonMissing) {
       setShowErrors(true);
       (scopeIdMissing ? scopeIdRef : reasonRef).current?.focus();
+
       return;
     }
+
     setOpenedFor(pending);
     setConfirmOpen(true);
   };
+
   const confirm = () => {
-    if (pending !== openedFor || !onSubmit(openedFor)) setShowErrors(true);
+    if (pending !== openedFor || !onSubmit(openedFor)) {
+      setShowErrors(true);
+    }
   };
 
   return (
@@ -668,6 +695,7 @@ function EveModelPolicyOverrideCard({
       <CardContent className="space-y-4">
         {unresolved.map((grant) => {
           const scope = `${grant.scopeType} ${grant.scopeId}`;
+
           return (
             <Alert key={grant.overrideId}>
               <AlertTitle>Earlier allowance not confirmed</AlertTitle>
@@ -699,7 +727,6 @@ function EveModelPolicyOverrideCard({
           }}
         >
           <div className="space-y-2">
-            <Label id="eve-override-scope-type-label">Scope type</Label>
             <Select
               items={{ role: "Role", subagent: "Subagent" }}
               value={overrideScopeType}
@@ -709,11 +736,8 @@ function EveModelPolicyOverrideCard({
                 }
               }}
             >
-              <SelectTrigger
-                id="eve-override-scope-type"
-                aria-labelledby="eve-override-scope-type-label"
-                className="w-full"
-              >
+              <SelectControlLabel>Scope type</SelectControlLabel>
+              <SelectTrigger id="eve-override-scope-type" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -822,9 +846,9 @@ function EveModelPolicyOverrideCard({
                 Grant a temporary hard-limit increase?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {openedFor !== null
-                  ? `This sends again the allowance asked for earlier for ${overrideScopeType} ${scopeId}, not the values in the form, and it is applied at most once.`
-                  : `This applies only to ${overrideScopeType} ${scopeId}, expires automatically, and creates a permanent accountable audit record. It does not bypass any other governance gate.`}
+                {openedFor === null
+                  ? `This applies only to ${overrideScopeType} ${scopeId}, expires automatically, and creates a permanent accountable audit record. It does not bypass any other governance gate.`
+                  : `This sends again the allowance asked for earlier for ${overrideScopeType} ${scopeId}, not the values in the form, and it is applied at most once.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -843,6 +867,7 @@ function EveModelPolicyOverrideCard({
 type EveModelAllowance = EveModelPolicyAdminView["budgetOverrides"][number];
 
 const AMOUNTS = new Intl.ListFormat("en", { type: "conjunction" });
+
 const USD = new Intl.NumberFormat("en", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
@@ -868,6 +893,7 @@ function EveModelPolicyAllowances({
   allowances: EveModelAllowance[];
 }) {
   const { formatDateTime } = useLocaleFormat();
+
   return (
     <section
       id="eve-allowances"
@@ -932,7 +958,7 @@ function EveModelPolicyLoadedView({
 }: {
   data: EveModelPolicyAdminView;
   unconfirmed: ReactNode;
-  unresolved: OverrideBody[];
+  unresolved: GrantBody[];
   draftError?: string;
   draftText: string;
   mutation: {
@@ -1040,18 +1066,23 @@ function EveModelPolicyLoadedView({
 
 export function EveModelPolicyPanel() {
   const queryClient = useQueryClient();
+
   const [draftText, setDraftText] = useState(() =>
     JSON.stringify(createDefaultEveModelPolicy(), null, 2),
   );
+
   const [draftError, setDraftError] = useState<string>();
+
   const [overrideScopeType, setOverrideScopeType] = useState<
     "role" | "subagent"
   >("role");
+
   const [overrideScopeId, setOverrideScopeId] = useState("agent");
   const [overrideUsd, setOverrideUsd] = useState("1");
   const [overrideRequests, setOverrideRequests] = useState("10");
   const [overrideMinutes, setOverrideMinutes] = useState("60");
   const [overrideReason, setOverrideReason] = useState("");
+
   const query = useQuery({
     queryKey: MODEL_POLICY_QUERY_KEY,
     queryFn: loadEveModelPolicy,
@@ -1059,23 +1090,31 @@ export function EveModelPolicyPanel() {
     refetchInterval: 15_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(MODEL_POLICY_QUERY_KEY, query);
-  const unresolved = useUnresolvedGrants<OverrideBody>("model");
+  const unresolved = useUnresolvedGrants("model");
+
   const mutation = useMutation({
     mutationFn: mutateEveModelPolicy,
     onSuccess(data, variables) {
       setDraftError(undefined);
       queryClient.setQueryData(MODEL_POLICY_QUERY_KEY, data);
       const allowance = allowanceOf(variables);
-      if (allowance) settleGrant("model", allowance);
+
+      if (allowance) {
+        settleGrant("model", allowance);
+      }
     },
     onError(error, variables) {
       reread.afterWriteError(error);
       const allowance = allowanceOf(variables);
-      if (allowance && error instanceof RefusedWrite)
+
+      if (allowance && error instanceof RefusedWrite) {
         refuseGrant("model", allowance);
+      }
     },
   });
+
   useEffect(() => {
     settleShownGrants(
       "model",
@@ -1083,6 +1122,7 @@ export function EveModelPolicyPanel() {
       query.data?.budgetOverrides.map((allowance) => allowance.id) ?? [],
     );
   }, [query.data, unresolved]);
+
   const sending = mutation.isPending
     ? allowanceOf(mutation.variables)?.overrideId
     : undefined;
@@ -1126,6 +1166,7 @@ export function EveModelPolicyPanel() {
   }
 
   const data = query.data;
+
   const submitDraft = () => {
     try {
       const policy = eveModelPolicyDocumentSchema.parse(JSON.parse(draftText));
@@ -1135,12 +1176,17 @@ export function EveModelPolicyPanel() {
       setDraftError("Draft JSON must satisfy the versioned policy schema.");
     }
   };
+
   const submitOverride = (resend: string | null) => {
-    if (!data.activePolicy) return false;
+    if (!data.activePolicy) {
+      return false;
+    }
+
     const policyId = data.activePolicy.id;
     const minutes = Number(overrideMinutes);
     const scopeId = overrideScopeId.trim();
     const scope = { scopeType: overrideScopeType, scopeId };
+
     const body =
       resend === null
         ? pressGrant("model", scope, (overrideId): OverrideBody => ({
@@ -1156,9 +1202,14 @@ export function EveModelPolicyPanel() {
             expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
             reason: overrideReason,
           }))
-        : resendGrant<OverrideBody>("model", scope, resend);
-    if (!body) return false;
+        : resendGrant("model", scope, resend);
+
+    if (!body) {
+      return false;
+    }
+
     mutation.mutate({ method: "PATCH", body });
+
     return true;
   };
 

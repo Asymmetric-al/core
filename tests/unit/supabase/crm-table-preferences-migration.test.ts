@@ -5,15 +5,17 @@ import { describe, expect, it } from "vitest";
 const migrationsDir = new URL("../../../supabase/migrations/", import.meta.url);
 
 function readMigration(filename: string) {
-  return readFileSync(new URL(filename, migrationsDir), "utf8");
+  return readFileSync(new URL(filename, migrationsDir), "utf-8");
 }
 
 const crmLinksSql = readMigration(
   "20260611155000_crm_links_parent_child_scope.sql",
 );
+
 const tablePreferencesSql = readMigration(
   "20260611160000_crm_table_preferences.sql",
 );
+
 const namedViewsSql = readMigration("20260611170000_crm_table_named_views.sql");
 
 describe("CRM table preference migrations", () => {

@@ -1,4 +1,118 @@
-type Row = Record<string, unknown>;
+import { z } from "zod";
+import type {
+  JsonObject,
+  MembershipRole,
+  StaffSubrole,
+} from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+type Row = JsonObject;
+
+const scalar = z.union([z.string(), z.number(), z.boolean()]);
+const numeric = z.number();
+
+export interface Caller {
+  tenantId: string;
+  userId: string;
+  profileId: string;
+  email: string | null;
+  assignmentId: string;
+  role: MembershipRole;
+  staffRole: StaffSubrole | null;
+  isTenantAdmin: boolean;
+  revision: string;
+}
+
+export const administrator: Caller = {
+  tenantId: "11111111-1111-4111-8111-111111111111",
+  assignmentId: "20000000-0000-4000-8000-000000000001",
+  userId: "30000000-0000-4000-8000-000000000001",
+  profileId: "40000000-0000-4000-8000-000000000001",
+  email: "admin@example.test",
+  role: "staff",
+  staffRole: "finance",
+  isTenantAdmin: true,
+  revision: "1",
+};
+
+export function callerHeaders(caller: Caller, token = "fixture") {
+  return { authorization: `Bearer ${token}`, "x-asym-role-class": caller.role };
+}
+
+export function callerFetch(
+  caller: Caller,
+  handle: (url: URL, request: Request) => Promise<Response>,
+  token = "fixture",
+): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (request.headers.get("authorization") !== `Bearer ${token}`) {
+      throw new Error("Expected the caller token");
+    }
+
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: caller.userId, email: caller.email });
+    }
+
+    if (
+      url.pathname === "/rest/v1/profiles" &&
+      url.searchParams.get("select") === "id" &&
+      url.searchParams.get("user_id") === `eq.${caller.userId}`
+    ) {
+      return Response.json({ id: caller.profileId });
+    }
+
+    if (url.pathname === "/rest/v1/rpc/current_user_assignments") {
+      return Response.json([
+        {
+          id: caller.assignmentId,
+          user_id: caller.userId,
+          tenant_id: caller.tenantId,
+          role: caller.role,
+          staff_role: caller.staffRole,
+          is_tenant_admin: caller.isTenantAdmin,
+          updated_at: caller.revision,
+        },
+      ]);
+    }
+
+    if (
+      request.headers.get("x-asym-tenant") !== caller.tenantId ||
+      request.headers.get("x-asym-assignment") !== caller.assignmentId
+    ) {
+      throw new Error("Missing caller scope");
+    }
+
+    return await handle(url, request);
+  };
+}
+
+export function rpcFetch(
+  caller: Caller,
+  rpc: (name: string, args: Row) => Promise<{ data: unknown; error: unknown }>,
+): typeof fetch {
+  return callerFetch(caller, async (url, request) => {
+    if (!url.pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error(`Unexpected query ${url.pathname}`);
+    }
+
+    const args = z.record(z.string(), z.json()).parse(await request.json());
+
+    const { data, error } = await rpc(
+      url.pathname.slice("/rest/v1/rpc/".length),
+      args,
+    );
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  });
+}
 
 export const TENANT = "11111111-1111-4111-8111-111111111111";
 export const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
@@ -16,9 +130,16 @@ function splitTopLevel(expression: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
+
   for (const char of expression) {
-    if (char === "(") depth += 1;
-    if (char === ")") depth -= 1;
+    if (char === "(") {
+      depth += 1;
+    }
+
+    if (char === ")") {
+      depth -= 1;
+    }
+
     if (char === "," && depth === 0) {
       parts.push(current);
       current = "";
@@ -26,7 +147,11 @@ function splitTopLevel(expression: string): string[] {
       current += char;
     }
   }
-  if (current) parts.push(current);
+
+  if (current) {
+    parts.push(current);
+  }
+
   return parts;
 }
 
@@ -36,30 +161,56 @@ function matchesTerm(row: Row, term: string): boolean {
       matchesTerm(row, part),
     );
   }
+
   const [column, op, ...rest] = term.split(".");
   const value = rest.join(".");
-  const cell = row[column!];
-  if (op === "is") return value === "null" ? cell == null : false;
-  if (cell == null) return false;
-  const text = String(cell);
-  if (op === "eq") return text === value;
-  if (op === "gte") return text >= value;
-  if (op === "lte") return text <= value;
-  if (op === "lt") return text < value;
-  throw new Error("Unsupported filter term: " + term);
+  const cell = row[z.string().parse(column)];
+
+  if (op === "is") {
+    return value === "null" && (cell === null || cell === undefined);
+  }
+
+  if (cell === null || cell === undefined) {
+    return false;
+  }
+
+  const text = String(scalar.parse(cell));
+
+  if (op === "eq") {
+    return text === value;
+  }
+
+  if (op === "gte") {
+    return text >= value;
+  }
+
+  if (op === "lte") {
+    return text <= value;
+  }
+
+  if (op === "lt") {
+    return text < value;
+  }
+
+  throw new Error(`Unsupported filter term: ${term}`);
 }
 
-export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: Array<(row: Row) => boolean> = [];
-  private orders: Array<{
+export class QueryBuilder extends SupabaseQuery<{ data: Row[]; error: null }> {
+  private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly orders: {
     column: string;
     ascending: boolean;
     nullsFirst: boolean;
-  }> = [];
+  }[] = [];
   private rangeWindow: { from: number; to: number } | null = null;
   private limitCount: number | null = null;
 
-  constructor(private readonly rows: Row[]) {}
+  private readonly rows: Row[];
+
+  constructor(rows: Row[]) {
+    super();
+    this.rows = rows;
+  }
 
   select() {
     return this;
@@ -67,28 +218,36 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 
   eq(column: string, value: unknown) {
     this.filters.push((row) => row[column] === value);
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push((row) => row[column] !== value);
+
     return this;
   }
 
   is(column: string, value: null) {
     this.filters.push((row) => (row[column] ?? null) === value);
+
     return this;
   }
 
   in(column: string, values: unknown[]) {
-    if (values.length > 150) throw new Error("Lookup exceeded 150 IDs");
+    if (values.length > 150) {
+      throw new Error("Lookup exceeded 150 IDs");
+    }
+
     this.filters.push((row) => values.includes(row[column]));
+
     return this;
   }
 
   or(expression: string) {
     const terms = splitTopLevel(expression);
     this.filters.push((row) => terms.some((term) => matchesTerm(row, term)));
+
     return this;
   }
 
@@ -101,61 +260,124 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       ascending: options?.ascending ?? true,
       nullsFirst: options?.nullsFirst ?? false,
     });
+
     return this;
   }
 
   range(from: number, to: number) {
     this.rangeWindow = { from, to };
+
     return this;
   }
 
   limit(count: number) {
     this.limitCount = count;
+
     return this;
   }
 
-  then<TResult1 = { data: Row[]; error: null }, TResult2 = never>(
-    onfulfilled?:
-      | ((value: {
-          data: Row[];
-          error: null;
-        }) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({ data: this.resolveRows(), error: null }).then(
-      onfulfilled,
-      onrejected,
-    );
+  protected result() {
+    return Promise.resolve({ data: this.resolveRows(), error: null });
   }
 
   private resolveRows() {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
+
     if (this.orders.length > 0) {
       rows = [...rows].sort((left, right) => {
         for (const { column, ascending, nullsFirst } of this.orders) {
           const a = left[column];
           const b = right[column];
-          if (a == null || b == null) {
-            if (a == null && b == null) continue;
-            return (a == null) === nullsFirst ? -1 : 1;
+
+          const missingA = a === null || a === undefined;
+          const missingB = b === null || b === undefined;
+
+          if (missingA || missingB) {
+            if (missingA && missingB) {
+              continue;
+            }
+
+            return missingA === nullsFirst ? -1 : 1;
           }
+
+          const leftNumber = numeric.safeParse(a);
+          const rightNumber = numeric.safeParse(b);
+
           const compared =
-            typeof a === "number" && typeof b === "number"
-              ? a - b
-              : String(a).localeCompare(String(b));
-          if (compared !== 0) return ascending ? compared : -compared;
+            leftNumber.success && rightNumber.success
+              ? leftNumber.data - rightNumber.data
+              : String(scalar.parse(a)).localeCompare(String(scalar.parse(b)));
+
+          if (compared !== 0) {
+            return ascending ? compared : -compared;
+          }
         }
+
         return 0;
       });
     }
+
     if (this.rangeWindow) {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
-    if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
+
+    if (this.limitCount !== null) {
+      rows = rows.slice(0, this.limitCount);
+    }
+
     return rows.slice(0, 1000);
+  }
+}
+
+function applyReadFilters(
+  query: QueryBuilder | StrictTableQuery<Row>,
+  params: URLSearchParams,
+) {
+  const limit = params.get("limit");
+  const offset = params.get("offset");
+
+  if (limit !== null) {
+    if (offset === null) {
+      query.limit(Number(limit));
+    } else {
+      query.range(Number(offset), Number(offset) + Number(limit) - 1);
+    }
+  }
+
+  for (const [key, value] of params) {
+    if (["select", "limit", "offset"].includes(key)) {
+      continue;
+    }
+
+    if (key === "order") {
+      for (const term of value.split(",")) {
+        const [column, direction, nulls] = term.split(".");
+        query.order(z.string().parse(column), {
+          ascending: direction !== "desc",
+          nullsFirst: nulls === "nullsfirst",
+        });
+      }
+    } else if (key === "or" && query instanceof QueryBuilder) {
+      query.or(value.slice(1, -1));
+    } else if (value.startsWith("eq.")) {
+      const filter = value.slice(3);
+
+      if (filter === "true" || filter === "false") {
+        query.eq(key, filter === "true");
+      } else {
+        query.eq(key, filter);
+      }
+    } else if (value.startsWith("neq.")) {
+      query.neq(key, value.slice(4));
+    } else if (value.startsWith("in.(")) {
+      query.in(key, value.slice(4, -1).split(","));
+    } else if (value === "is.null") {
+      query.is(key, null);
+    } else {
+      throw new Error(`Unexpected filter ${key}=${value}`);
+    }
   }
 }
 
@@ -165,28 +387,74 @@ export function createCallerClient(
 ) {
   const rpcCalls: string[] = [];
   const fromCalls: string[] = [];
+
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
-  return {
-    rpcCalls,
-    fromCalls,
-    rpc(name: string) {
+
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const name = z.string().parse(pathname.split("/").at(-1));
+    let table = name;
+
+    if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
-      if (name === "posted_gift_effective_lines_for_staff") {
-        return new QueryBuilder(
-          ownTenant(tables.posted_gift_effective_lines ?? []),
-        );
+
+      if (name !== "posted_gift_effective_lines_for_staff") {
+        throw new Error(`Unexpected rpc ${name}`);
       }
-      throw new Error(`Unexpected rpc ${name}`);
-    },
-    from(table: string) {
-      fromCalls.push(table);
-      return new QueryBuilder(ownTenant(tables[table] ?? []));
-    },
+
+      table = "posted_gift_effective_lines";
+    } else {
+      fromCalls.push(name);
+    }
+
+    const query = new QueryBuilder(ownTenant(tables[table] ?? []));
+    applyReadFilters(query, searchParams);
+
+    return Response.json((await query).data);
+  });
+
+  return Object.assign(client, { rpcCalls, fromCalls });
+}
+
+export function strictReadFetch(
+  tables: Record<string, Row[]>,
+  onSelect?: (name: string, columns: string) => void,
+  rpc?: (name: string, params: Row) => Promise<Response>,
+): typeof fetch {
+  return async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = z.string().parse(pathname.split("/").at(-1));
+
+    if (pathname.includes("/rpc/") && rpc) {
+      return await rpc(
+        table,
+        z
+          .record(z.string(), z.json())
+          .parse(await new Request(input, init).json()),
+      );
+    }
+
+    if (init?.method !== "GET" || !tables[table]) {
+      throw new Error(`Unexpected read ${table}`);
+    }
+
+    const columns = z.string().parse(searchParams.get("select"));
+    onSelect?.(table, columns);
+    const query = new StrictTableQuery(table, tables[table]).select(columns);
+    applyReadFilters(query, searchParams);
+
+    const single =
+      new Headers(init.headers).get("accept") ===
+      "application/vnd.pgrst.object+json";
+
+    const { error, data } = single ? await query.single() : await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
   };
 }
 
-function fund(row: Row): Row {
+function fund(row: Row) {
   return {
     tenant_id: TENANT,
     currency: "usd",
@@ -248,14 +516,21 @@ export const FUNDS: Row[] = [
 ];
 
 let donationSeq = 0;
-function donation(row: Row): Row {
+
+function donation(row: {
+  fund_id: string;
+  tenant_id?: string;
+  donor_id?: string;
+  amount?: number;
+}) {
   donationSeq += 1;
+
   return {
     id: `dddddddd-0000-4000-8000-${String(donationSeq).padStart(12, "0")}`,
     tenant_id: TENANT,
     donor_id: "donor-1",
     missionary_id: null,
-    amount: 10000,
+    amount: 10_000,
     refund_amount: 0,
     currency: "usd",
     status: "completed",
@@ -271,20 +546,24 @@ export const LEGACY_SPLIT = donation({
   fund_id: ORG_GENERAL,
   donor_id: "donor-1",
 });
+
 export const LEGACY_MOVED = donation({
   fund_id: MISSIONARY_FUND,
   donor_id: "donor-2",
 });
+
 export const LEGACY_FEE = donation({ fund_id: FEE_COVER, amount: 500 });
+
 export const LEGACY_CLOSED = donation({
   fund_id: ORG_CLOSED,
   amount: 2000,
   donor_id: "donor-3",
 });
+
 export const OTHER_TENANT_GIFT = donation({
   tenant_id: OTHER_TENANT,
   fund_id: OTHER_ORG_FUND,
-  amount: 99900,
+  amount: 99_900,
 });
 
 export const ADJUSTMENTS: Row[] = [
@@ -325,7 +604,7 @@ export const ADJUSTMENTS: Row[] = [
   },
 ];
 
-function line(row: Row): Row {
+function line(row: Row) {
   return {
     tenant_id: TENANT,
     missionary_id: null,
@@ -374,7 +653,7 @@ export const POSTED_LINES: Row[] = [
     tenant_id: OTHER_TENANT,
     posted_gift_id: "eeeeeeee-0000-4000-8000-000000000099",
     fund_id: OTHER_ORG_FUND,
-    effective_amount_cents: 77700,
+    effective_amount_cents: 77_700,
   }),
 ];
 
@@ -419,7 +698,7 @@ export const STAGED_ALLOCATIONS: Row[] = [
   },
 ];
 
-export const POSTED_DONATION_IDS: Record<string, string> = {
+export const POSTED_DONATION_IDS = {
   [POSTED_ORG_GIFT]: "dddddddd-0000-4000-8000-0000000000a1",
   [POSTED_ZEROED]: "dddddddd-0000-4000-8000-0000000000a2",
   [POSTED_USD_MERCY]: "dddddddd-0000-4000-8000-0000000000a3",
@@ -438,7 +717,7 @@ export const POSTED_GIFTS: Row[] = [
   },
 ];
 
-export function givingTables(): Record<string, Row[]> {
+export function givingTables() {
   return {
     funds: FUNDS,
     donations: [

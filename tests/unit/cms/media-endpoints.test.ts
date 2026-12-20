@@ -1,4 +1,12 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   markWebStudioRefusal,
@@ -6,6 +14,12 @@ import {
   WEB_STUDIO_REFUSAL_HEADER,
   webStudioRefusalAfterError,
 } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { isString } from "../../../apps/admin/lib/value-guards";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT_A = "00000000-0000-0000-0000-000000000001";
@@ -21,16 +35,31 @@ type CustodyRow = {
   ministry?: boolean;
 };
 
+type CustodyRead = {
+  table: string;
+  select?: string;
+  id?: string;
+  tenant_id?: string;
+  ministry_media_uploads?: null;
+};
+
 const store = vi.hoisted(() => ({
   session: true,
   rows: [] as CustodyRow[],
   readError: null as null | { message: string },
   headers: {} as Record<string, string>,
-  reads: [] as Array<Record<string, unknown>>,
-  register: vi.fn(),
-  remove: vi.fn(),
+  reads: new Array<CustodyRead>(),
+  register:
+    vi.fn<
+      typeof import("../../../apps/admin/src/cms/ports/service-port").registerMediaRecord
+    >(),
+  remove:
+    vi.fn<
+      typeof import("../../../apps/admin/src/cms/ports/service-port").deleteMediaRecord
+    >(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Web Studio needs a caller session and recorded custody filters without opening an Auth session or sending media reads to Supabase.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (
@@ -39,6 +68,7 @@ vi.mock("@supabase/ssr", () => ({
       options: { global?: { headers?: Record<string, string> } },
     ) => {
       store.headers = options.global?.headers ?? {};
+
       return {
         auth: {
           getSession: async () => ({
@@ -47,24 +77,31 @@ vi.mock("@supabase/ssr", () => ({
         },
         rpc: async () => ({ data: null, error: null }),
         from: (table: string) => {
-          const filters: Record<string, unknown> = { table };
+          const filters: CustodyRead = { table };
+
           const chain = {
             select: (columns: string) => {
               filters.select = columns;
+
               return chain;
             },
-            eq: (column: string, value: unknown) => {
+            eq: (column: "id" | "tenant_id", value: string) => {
               filters[column] = value;
+
               return chain;
             },
-            is: (column: string, value: unknown) => {
+            is: (column: "ministry_media_uploads", value: null) => {
               filters[column] = value;
+
               return chain;
             },
             maybeSingle: async () => {
               store.reads.push({ ...filters });
-              if (store.readError)
+
+              if (store.readError) {
                 return { data: null, error: store.readError };
+              }
+
               const row = store.rows.find(
                 (candidate) =>
                   table === "media_assets" &&
@@ -75,9 +112,11 @@ vi.mock("@supabase/ssr", () => ({
                   ) &&
                   candidate.tenant_id === filters.tenant_id,
               );
+
               return { data: row ?? null, error: null };
             },
           };
+
           return chain;
         },
       };
@@ -85,12 +124,9 @@ vi.mock("@supabase/ssr", () => ({
   ),
 }));
 
-vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
-  registerMediaRecord: store.register,
-  deleteMediaRecord: store.remove,
-}));
+type Handler =
+  (typeof import("../../../apps/admin/src/cms/media-endpoints"))["webStudioMediaRegisterEndpoint"]["handler"];
 
-type Handler = (req: unknown) => Promise<Response>;
 let register: Handler;
 let remove: Handler;
 let paths: string[];
@@ -99,8 +135,12 @@ beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
   const module = await import("../../../apps/admin/src/cms/media-endpoints");
-  register = module.webStudioMediaRegisterEndpoint.handler as Handler;
-  remove = module.webStudioMediaRemoveEndpoint.handler as Handler;
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+  const endpoints = module.createMediaEndpoints(store.register, store.remove);
+  register = endpoints.register.handler;
+  remove = endpoints.remove.handler;
   paths = [
     `${module.webStudioMediaRegisterEndpoint.method} ${module.webStudioMediaRegisterEndpoint.path}`,
     `${module.webStudioMediaRemoveEndpoint.method} ${module.webStudioMediaRemoveEndpoint.path}`,
@@ -130,31 +170,32 @@ const editor = {
   isTenantAdmin: false,
 };
 
-const payload = { marker: "payload" };
+const payload = new BasePayload();
 
-function makeReq(
+async function makeReq(
   body: unknown,
   {
-    user = editor as Record<string, unknown> | null,
+    user = editor,
     contentType = "application/json",
-  } = {},
+  }: { user?: typeof editor | null; contentType?: string } = {},
 ) {
-  return Object.assign(
-    new Request("https://admin.test/web-studio/api/web-studio/media/x", {
+  return await createPayloadRequest({
+    payload,
+    user,
+    req: new Request("https://admin.test/web-studio/api/web-studio/media/x", {
       method: "POST",
       headers: { "content-type": contentType, cookie: "sb-token=1" },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: isString(body) ? body : JSON.stringify(body),
     }),
-    { user, payload, context: {}, t: undefined },
-  );
+  });
 }
 
 async function call(handler: Handler, ...args: Parameters<typeof makeReq>) {
-  const response = await handler(makeReq(...args));
-  return {
-    status: response.status,
-    body: (await response.json()) as Record<string, unknown>,
-  };
+  const response = await handler(await makeReq(...args));
+
+  const body: unknown = await response.json();
+
+  return { status: response.status, body };
 }
 
 describe("the media library's registration and removal under /web-studio/api (WP6 rest, pull request 2)", () => {
@@ -177,15 +218,16 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("registers an asset the person's own token reads as ready in this organization, ids and tenant lower-cased", async () => {
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+
     const { status, body } = await call(register, {
       assetId: ASSET.toUpperCase(),
       alt: "  A well  ",
       credit: "Field team",
     });
+
     expect(status).toBe(200);
     expect(body).toEqual({ id: ASSET });
-    expect(store.register).toHaveBeenCalledTimes(1);
-    expect(store.register).toHaveBeenCalledWith(payload, {
+    expect(store.register).toHaveBeenCalledExactlyOnceWith(payload, {
       id: ASSET,
       tenantId: TENANT_A,
       alt: "A well",
@@ -228,17 +270,17 @@ describe("the media library's registration and removal under /web-studio/api (WP
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
     await expect(
       register(
-        makeReq(
+        await makeReq(
           { assetId: ASSET, alt: "Alt" },
           { user: { ...editor, staffRole: "viewer" } },
         ),
       ),
     ).rejects.toMatchObject({ name: "Forbidden" });
     await expect(
-      register(makeReq({ assetId: ASSET, alt: "Alt" }, { user: null })),
+      register(await makeReq({ assetId: ASSET, alt: "Alt" }, { user: null })),
     ).rejects.toMatchObject({ name: "Forbidden" });
     store.session = false;
-    const ended = makeReq({ assetId: ASSET, alt: "Alt" });
+    const ended = await makeReq({ assetId: ASSET, alt: "Alt" });
     await expect(register(ended)).rejects.toMatchObject({ name: "Forbidden" });
     expect(readWebStudioRefusal(ended)).toBe("no_session");
     store.session = true;
@@ -289,9 +331,11 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("removes the record of a deleted asset, giving the service port the organization", async () => {
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "deleted" }];
+
     const { status, body } = await call(remove, {
       assetId: ASSET.toUpperCase(),
     });
+
     expect(status).toBe(200);
     expect(body).toEqual({ id: ASSET });
     expect(store.remove).toHaveBeenCalledWith(payload, ASSET, TENANT_A);
@@ -301,6 +345,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
     const { status } = await call(remove, {
       assetId: FIXTURE_ASSET.toUpperCase(),
     });
+
     expect(status).toBe(200);
     expect(store.remove).toHaveBeenCalledWith(payload, FIXTURE_ASSET, TENANT_A);
   });
@@ -316,7 +361,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
     store.remove.mockRejectedValueOnce(
       new Error("The media row belongs to another organization."),
     );
-    expect(await call(remove, { assetId: ASSET })).toEqual({
+    await expect(call(remove, { assetId: ASSET })).resolves.toEqual({
       status: 200,
       body: { id: ASSET },
     });
@@ -324,10 +369,10 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("refuses removal without web_studio.edit, without a session and when the read fails", async () => {
     await expect(
-      remove(makeReq({ assetId: ASSET }, { user: null })),
+      remove(await makeReq({ assetId: ASSET }, { user: null })),
     ).rejects.toMatchObject({ name: "Forbidden" });
     store.session = false;
-    const ended = makeReq({ assetId: ASSET });
+    const ended = await makeReq({ assetId: ASSET });
     await expect(remove(ended)).rejects.toMatchObject({ name: "Forbidden" });
     expect(readWebStudioRefusal(ended)).toBe("no_session");
     store.session = true;
@@ -348,10 +393,12 @@ describe("the media library's registration and removal under /web-studio/api (WP
     store.rows = [];
     const absentRegister = await call(register, { assetId: ASSET, alt: "Alt" });
     store.rows = [{ id: ASSET, tenant_id: TENANT_B, status: "ready" }];
+
     const foreignRegister = await call(register, {
       assetId: ASSET,
       alt: "Alt",
     });
+
     expect(foreignRegister).toEqual(absentRegister);
     expect(store.register).not.toHaveBeenCalled();
   });
@@ -364,24 +411,33 @@ describe("the media library's registration and removal under /web-studio/api (WP
     "turns the strategy's %s into the status and header every Web Studio refusal carries, so the reload or sign-in dialog opens (fix round F5)",
     async (refusal, status) => {
       for (const handler of [register, remove]) {
-        const req = makeReq({ assetId: ASSET, alt: "Alt" }, { user: null });
-        markWebStudioRefusal(req, refusal);
-        const error = await handler(req).then(
-          () => null,
-          (thrown: unknown) => thrown,
+        const req = await makeReq(
+          { assetId: ASSET, alt: "Alt" },
+          { user: null },
         );
+
+        markWebStudioRefusal(req, refusal);
+
+        const error = await Promise.resolve(handler(req)).catch(
+          (error_: unknown) => error_,
+        );
+
         expect(error).toMatchObject({ name: "Forbidden" });
+
+        assert.instanceOf(error, Error);
+
         const answer = await webStudioRefusalAfterError({
+          context: req.context,
           error,
           req,
-        } as never);
+        });
+
         expect(answer).toMatchObject({ status });
-        expect(
-          (req as { responseHeaders?: Headers }).responseHeaders?.get(
-            WEB_STUDIO_REFUSAL_HEADER,
-          ),
-        ).toBe(refusal);
+        expect(req.responseHeaders?.get(WEB_STUDIO_REFUSAL_HEADER)).toBe(
+          refusal,
+        );
       }
+
       expect(store.register).not.toHaveBeenCalled();
       expect(store.remove).not.toHaveBeenCalled();
     },
@@ -389,10 +445,12 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("R6: refuses registration (404) and removal before deletion (409) without 500 when media custody status is contained", async () => {
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "contained" }];
+
     const registerRes = await call(register, {
       assetId: ASSET,
       alt: "Contained photo",
     });
+
     expect(registerRes.status).toBe(404);
     expect(store.register).not.toHaveBeenCalled();
 

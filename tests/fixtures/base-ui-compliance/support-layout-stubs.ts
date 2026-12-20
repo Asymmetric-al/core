@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { SupportLabel, SupportMacro } from "@asym/database/hooks";
 
 const agents = [
-  { id: "agent-a", name: "W".repeat(75) + " Lastname", avatarUrl: null },
+  { id: "agent-a", name: `${"W".repeat(75)} Lastname`, avatarUrl: null },
   { id: "agent-b", name: "Camille Support", avatarUrl: null },
 ];
 
@@ -18,7 +18,7 @@ const labels = [
     slug: "escalation-beta",
     name: "CustomerEscalationTierBeta",
   },
-  { id: "label-c", slug: "long-label", name: "W".repeat(76) + "Zeta" },
+  { id: "label-c", slug: "long-label", name: `${"W".repeat(76)}Zeta` },
 ].map<SupportLabel>((label) => ({
   ...label,
   tenantId: "tenant-a",
@@ -27,12 +27,13 @@ const labels = [
 }));
 
 const macroPrefix = "DonorEscalationWorkflowPrioritySyncPending";
+
 const macros = [
-  macroPrefix + "Alpha",
-  macroPrefix + "Beta",
-  "W".repeat(75) + "Omega",
+  `${macroPrefix}Alpha`,
+  `${macroPrefix}Beta`,
+  `${"W".repeat(75)}Omega`,
 ].map<SupportMacro>((name, index) => ({
-  id: "macro-" + index,
+  id: `macro-${index}`,
   tenantId: "tenant-a",
   ownerAgentId: null,
   name,
@@ -100,8 +101,12 @@ export function useSupportCannedResponses() {
 export function useRunSupportMacro() {
   return {
     mutateAsync({ macroId }: { macroId: string }) {
-      const result = document.getElementById("support-layout-result");
-      if (result) result.textContent = "Ran " + macroId;
+      const result = document.querySelector("#support-layout-result");
+
+      if (result) {
+        result.textContent = `Ran ${macroId}`;
+      }
+
       return Promise.resolve({ outcomes: [] });
     },
   };
@@ -114,15 +119,21 @@ export function useCurrentSupportAgentId() {
 export function useAssignSupportConversation() {
   return {
     mutate({ assigneeAgentId }: { assigneeAgentId: string | null }) {
-      const result = document.getElementById("support-layout-result");
-      if (result) result.textContent = "Assigned " + assigneeAgentId;
+      const result = document.querySelector("#support-layout-result");
+
+      if (result) {
+        result.textContent = `Assigned ${assigneeAgentId}`;
+      }
     },
     heldFor() {
       return false;
     },
     readAgain() {
-      const result = document.getElementById("support-layout-result");
-      if (result) result.textContent = "Read again requested";
+      const result = document.querySelector("#support-layout-result");
+
+      if (result) {
+        result.textContent = "Read again requested";
+      }
     },
   };
 }
@@ -131,8 +142,12 @@ export function useApplyRoundRobinAssignment() {
   return {
     isPending: false,
     mutateAsync() {
-      const result = document.getElementById("support-layout-result");
-      if (result) result.textContent = "Round-robin requested";
+      const result = document.querySelector("#support-layout-result");
+
+      if (result) {
+        result.textContent = "Round-robin requested";
+      }
+
       return Promise.resolve(null);
     },
   };
@@ -140,6 +155,7 @@ export function useApplyRoundRobinAssignment() {
 
 export function useSupportReportRouteState() {
   const [state, setState] = useState(reportState);
+
   return {
     state,
     setState: (patch: Partial<typeof reportState>) => {

@@ -1,8 +1,5 @@
-import {
-  useVirtualizer,
-  type VirtualItem,
-  type Virtualizer,
-} from "@tanstack/react-virtual";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import * as React from "react";
 
 import type { VirtualizationConfig } from "../types";
@@ -52,22 +49,32 @@ function getOverlappingVirtualizationOptions(
 
   const overlaps: string[] = [];
 
-  if (virtualization.enabled != null && legacy.enabled != null) {
+  if (virtualization.enabled !== undefined && legacy.enabled !== undefined) {
     overlaps.push("enabled");
   }
-  if (virtualization.estimateSize != null && legacy.estimateSize != null) {
+
+  if (
+    virtualization.estimateSize !== undefined &&
+    legacy.estimateSize !== undefined
+  ) {
     overlaps.push("estimateSize");
   }
-  if (virtualization.overscan != null && legacy.overscan != null) {
+
+  if (virtualization.overscan !== undefined && legacy.overscan !== undefined) {
     overlaps.push("overscan");
   }
+
   if (
-    virtualization.containerHeight != null &&
-    legacy.containerHeight != null
+    virtualization.containerHeight !== undefined &&
+    legacy.containerHeight !== undefined
   ) {
     overlaps.push("containerHeight");
   }
-  if (virtualization.getItemKey != null && legacy.getItemKey != null) {
+
+  if (
+    virtualization.getItemKey !== undefined &&
+    legacy.getItemKey !== undefined
+  ) {
     overlaps.push("getItemKey");
   }
 
@@ -103,7 +110,7 @@ export function getVirtualPadding(
   }
 
   const first = virtualItems[0];
-  const last = virtualItems[virtualItems.length - 1];
+  const last = virtualItems.at(-1);
 
   return {
     paddingTop: first?.start ?? 0,
@@ -136,6 +143,8 @@ export function useDataTableVirtualization({
   legacy,
   defaults,
 }: UseDataTableVirtualizationOptions): UseDataTableVirtualizationReturn {
+  "use no memo";
+
   const resolvedDefaults = React.useMemo<VirtualizationDefaults>(
     () => ({
       ...DEFAULT_VIRTUALIZATION_DEFAULTS,
@@ -148,10 +157,12 @@ export function useDataTableVirtualization({
     () => resolveVirtualizationConfig(resolvedDefaults, virtualization, legacy),
     [resolvedDefaults, virtualization, legacy],
   );
+
   const overlappingOptions = React.useMemo(
     () => getOverlappingVirtualizationOptions(virtualization, legacy),
     [legacy, virtualization],
   );
+
   const warnedOverlapKeyRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -163,6 +174,7 @@ export function useDataTableVirtualization({
     }
 
     const overlapKey = overlappingOptions.join(",");
+
     if (warnedOverlapKeyRef.current === overlapKey) {
       return;
     }
@@ -174,6 +186,7 @@ export function useDataTableVirtualization({
     );
   }, [overlappingOptions]);
 
+  // oxlint-disable-next-line react/incompatible-library -- AL-2728: this uncompiled hook rereads the mutable virtualizer on every resize and scroll.
   const virtualizer = useVirtualizer({
     // TanStack Virtual v3 supports `enabled`; keep real item count and toggle
     // observers/state through this flag instead of forcing `count` to 0.
@@ -186,9 +199,11 @@ export function useDataTableVirtualization({
   });
 
   const virtualItems = config.enabled ? virtualizer.getVirtualItems() : [];
+
   const totalSize = config.enabled
     ? virtualizer.getTotalSize()
     : count * config.estimateSize;
+
   const { paddingTop, paddingBottom } = getVirtualPadding(
     virtualItems,
     totalSize,

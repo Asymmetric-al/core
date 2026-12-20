@@ -8,38 +8,83 @@
  * `@asym/lib` already depends on `@asym/database`.
  */
 
+import { z } from "zod";
+
 import { answeredCode } from "../worker-record-state";
 
-function readPortalErrorMessage(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") {
-    return null;
+const portalErrorBodySchema = z.object({
+  error: z.string().optional().catch(undefined),
+  message: z.string().optional().catch(undefined),
+});
+
+type PortalErrorBody = z.output<typeof portalErrorBodySchema>;
+
+function readPortalErrorMessage(body: PortalErrorBody): string | null {
+  if (body.error !== undefined && body.error.trim().length > 0) {
+    return body.error;
   }
-  const { error, message } = payload as { error?: unknown; message?: unknown };
-  if (typeof error === "string" && error.trim().length > 0) {
-    return error;
+
+  if (body.message !== undefined && body.message.trim().length > 0) {
+    return body.message;
   }
-  if (typeof message === "string" && message.trim().length > 0) {
-    return message;
-  }
+
   return null;
 }
 
-export async function parseJsonResponse<T>(response: Response): Promise<T> {
+export async function readErrorBody(
+  response: Response,
+): Promise<PortalErrorBody> {
+  const parsed = portalErrorBodySchema.safeParse(
+    await response.json().catch(() => null),
+  );
+
+  return parsed.success ? parsed.data : {};
+}
+
+export async function readErrorText(
+  response: Response,
+  fallback: string,
+): Promise<string> {
+  const { error } = await readErrorBody(response);
+
+  return error ?? fallback;
+}
+
+export async function parseJsonResponse<T>(
+  response: Response,
+  schema: z.ZodType<T>,
+): Promise<T> {
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
+    const errorBody = portalErrorBodySchema.safeParse(payload);
+
     throw Object.assign(
       new Error(
-        readPortalErrorMessage(payload) ??
+        (errorBody.success ? readPortalErrorMessage(errorBody.data) : null) ??
           `Request failed with status ${response.status}`,
       ),
       { status: response.status, code: answeredCode(payload) },
     );
   }
 
-  const payload = (await response.json().catch(() => null)) as T | null;
-  if (!payload) {
+  const payload: unknown = await response.json().catch(() => null);
+
+  if (
+    payload === null ||
+    payload === false ||
+    payload === 0 ||
+    payload === ""
+  ) {
     throw new Error("Request returned an empty response.");
   }
 
-  return payload;
+  const parsed = schema.safeParse(payload);
+
+  if (!parsed.success) {
+    throw new Error("Request returned an unexpected response.", {
+      cause: parsed.error,
+    });
+  }
+
+  return parsed.data;
 }

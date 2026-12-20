@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import nodePath from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
+
 const source = (path: string) =>
-  readFileSync(resolve("apps/admin/app/(app)/support", path), "utf8");
-it("keeps metadata in server route wrappers", () => {
+  readFileSync(nodePath.resolve("apps/admin/app/(app)/support", path), "utf-8");
+
+test("keeps metadata in server route wrappers", () => {
   for (const route of [
     "page.tsx",
     "reports/agents/page.tsx",
@@ -22,14 +24,17 @@ it("keeps metadata in server route wrappers", () => {
     expect(source(route)).toContain("export const metadata");
   }
 });
-it("loads the current compact four-metric inbox geometry", () => {
+
+test("loads the current compact four-metric inbox geometry", () => {
   expect(source("loading.tsx")).toContain("SupportInboxSkeleton");
+
   const skeleton = readFileSync(
-    resolve(
+    nodePath.resolve(
       "apps/admin/features/support-hub/components/SupportInboxSkeleton.tsx",
     ),
-    "utf8",
+    "utf-8",
   );
+
   expect(skeleton).toContain('role="status"');
   expect(skeleton).toContain("length: 4");
   expect(skeleton).not.toContain("length: 6");
@@ -37,13 +42,14 @@ it("loads the current compact four-metric inbox geometry", () => {
   expect(skeleton).not.toContain("lg:w-90");
 });
 
-it("uses the settings navigation label as the page heading and leaves breadcrumbs to the app shell", () => {
+test("uses the settings navigation label as the page heading and leaves breadcrumbs to the app shell", () => {
   const shell = readFileSync(
-    resolve(
+    nodePath.resolve(
       "apps/admin/features/support-hub/components/workspace/SupportWorkspaceShell.tsx",
     ),
-    "utf8",
+    "utf-8",
   );
+
   expect(shell).toContain("supportPageLabel(pathname)");
   expect(shell).toContain('title={section === "settings" ? leafLabel : title}');
   expect(shell).not.toContain("breadcrumbs=");
@@ -51,7 +57,7 @@ it("uses the settings navigation label as the page heading and leaves breadcrumb
   expect(shell).not.toContain("first-letter:uppercase");
 });
 
-it("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {
+test("leaves ticket breadcrumbs to the app shell and keeps one section navigation per page branch", () => {
   for (const route of [
     "tickets/page.tsx",
     "tickets/new/page.tsx",
@@ -59,6 +65,7 @@ it("leaves ticket breadcrumbs to the app shell and keeps one section navigation 
   ]) {
     expect(source(route)).not.toContain("breadcrumbs=");
   }
+
   expect(
     source("tickets/[id]/page.tsx").match(/<SupportSubNav section="tickets"/g),
   ).toHaveLength(2);

@@ -1,4 +1,11 @@
 import type pg from "pg";
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+  readBoolean,
+} from "./postgres-result";
 
 const TENANT_SCHEMAS = [
   "public",
@@ -54,13 +61,17 @@ export async function removeTenantsAndLogins(
   { tenants, users }: { tenants: string[]; users: string[] },
 ) {
   await db.query("BEGIN");
+
   try {
     await db.query("RESET ROLE");
+
     if (tenants.length > 0) {
       const tables = await tenantTables(db);
-      const guards = (
-        await db.query(
-          `SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS tbl,
+
+      const guards = readRows(
+        (
+          await db.query(
+            `SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS tbl,
                   pg_catalog.quote_ident(t.tgname) AS trigger
              FROM pg_catalog.pg_trigger AS t
              JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid
@@ -69,41 +80,61 @@ export async function removeTenantsAndLogins(
               AND t.tgenabled = 'A'
               AND (t.tgtype & 8) <> 0
               AND pg_catalog.format('%I.%I', n.nspname, c.relname) = ANY($1::text[])`,
-          [tables],
-        )
-      ).rows as Array<{ tbl: string; trigger: string }>;
+            [tables],
+          )
+        ).rows,
+      ).map(({ tbl, trigger }) => ({
+        tbl: readText(tbl),
+        trigger: readText(trigger),
+      }));
+
       await db.query("SET LOCAL session_replication_role = replica");
-      for (const g of guards)
+
+      for (const g of guards) {
         await db.query(`ALTER TABLE ${g.tbl} DISABLE TRIGGER ${g.trigger}`);
-      for (const table of tables)
+      }
+
+      for (const table of tables) {
         await db.query(
           `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
           [tenants],
         );
-      if (
+      }
+
+      const storage = readRow(
         (
           await db.query(
             "SELECT to_regclass('storage.objects') IS NOT NULL AS present",
           )
-        ).rows[0].present
-      )
+        ).rows[0],
+      );
+
+      if (readBoolean(storage.present)) {
         await db.query(
           "DELETE FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
           [tenants],
         );
+      }
+
       await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
         tenants,
       ]);
-      for (const g of guards)
+
+      for (const g of guards) {
         await db.query(
           `ALTER TABLE ${g.tbl} ENABLE ALWAYS TRIGGER ${g.trigger}`,
         );
+      }
+
       await db.query("SET LOCAL session_replication_role = origin");
     }
-    if (users.length > 0)
+
+    if (users.length > 0) {
       await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
         users,
       ]);
+    }
+
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");
@@ -116,28 +147,53 @@ export async function leftovers(
   { tenants, users }: { tenants: string[]; users: string[] },
 ) {
   const counts: Record<string, number> = {};
+
   for (const table of [...(await tenantTables(db)), "public.tenants"]) {
-    const n = (
-      await db.query(
-        `SELECT count(*)::int AS n FROM ${table} WHERE ${table === "public.tenants" ? "id" : "tenant_id"} = ANY($1::uuid[])`,
-        [tenants],
-      )
-    ).rows[0].n as number;
-    if (n > 0) counts[table] = n;
+    const n = readInteger(
+      readRow(
+        (
+          await db.query(
+            `SELECT count(*)::int AS n FROM ${table} WHERE ${table === "public.tenants" ? "id" : "tenant_id"} = ANY($1::uuid[])`,
+            [tenants],
+          )
+        ).rows[0],
+      ).n,
+    );
+
+    if (n > 0) {
+      counts[table] = n;
+    }
   }
-  const objects = (
-    await db.query(
-      "SELECT count(*)::int AS n FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
-      [tenants],
-    )
-  ).rows[0].n as number;
-  if (objects > 0) counts["storage.objects"] = objects;
-  const logins = (
-    await db.query(
-      "SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])",
-      [users],
-    )
-  ).rows[0].n as number;
-  if (logins > 0) counts["auth.users"] = logins;
+
+  const objects = readInteger(
+    readRow(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
+          [tenants],
+        )
+      ).rows[0],
+    ).n,
+  );
+
+  if (objects > 0) {
+    counts["storage.objects"] = objects;
+  }
+
+  const logins = readInteger(
+    readRow(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])",
+          [users],
+        )
+      ).rows[0],
+    ).n,
+  );
+
+  if (logins > 0) {
+    counts["auth.users"] = logins;
+  }
+
   return counts;
 }

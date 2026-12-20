@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import {
-  EVE_ENGINEERING_MONITOR_TYPES,
-  type EveEngineeringMonitorConfig,
-  type EveEngineeringMonitorType,
+import { EVE_ENGINEERING_MONITOR_TYPES } from "./types";
+import type {
+  EveEngineeringMonitorConfig,
+  EveEngineeringMonitorType,
 } from "./types";
 
 export const EVE_ENGINEERING_MONITOR_SCHEDULE = "*/5 * * * *";
@@ -57,8 +57,8 @@ const defaults: Record<
     threshold: { maxItems: 50 },
   },
   budget_rate_limit: {
-    dedupeWindowSeconds: 3_600,
-    freshnessWindowSeconds: 3_600,
+    dedupeWindowSeconds: 3600,
+    freshnessWindowSeconds: 3600,
     severityRules: { exhausted: "critical", near_limit: "high" },
     threshold: { remainingPercent: 10 },
   },
@@ -75,9 +75,9 @@ export function createEveEngineeringMonitorDefaults(input: {
   policyVersion: number;
   tenantId: string;
 }): EveEngineeringMonitorConfig[] {
-  const tenantId = z.string().uuid().parse(input.tenantId);
+  const tenantId = z.uuid().parse(input.tenantId);
   const policyVersion = z.number().int().positive().parse(input.policyVersion);
-  const nextRunAt = z.string().datetime({ offset: true }).parse(input.now);
+  const nextRunAt = z.iso.datetime({ offset: true }).parse(input.now);
 
   return EVE_ENGINEERING_MONITOR_TYPES.map((type) => ({
     id: `engineering:${type}:asymmetric-al-core`,

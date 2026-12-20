@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * The server's per-request session clients send the request's tenant and
@@ -10,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * never a header the caller sent.
  */
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server-client factory reads the request host and cookies before the Data API transport can observe whether tenant and assignment headers were set.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [], set: () => {} }),
@@ -41,8 +50,11 @@ function lastRestHeaders(): Headers {
   const call = fetchMock.mock.calls.findLast(([input]) =>
     String(input instanceof Request ? input.url : input).includes("/rest/v1/"),
   );
+
   expect(call).toBeDefined();
-  const [input, init] = call!;
+  assert.isDefined(call);
+  const [input, init] = call;
+
   return new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
@@ -52,6 +64,7 @@ describe("createClient in @asym/database/supabase/server", () => {
   it("sends the request's tenant and assignment on its Data API reads", async () => {
     const { createClient } =
       await import("../../../../packages/database/supabase/server");
+
     const supabase = await createClient(SCOPE);
 
     await supabase.from("tenants").select("id");
@@ -63,6 +76,7 @@ describe("createClient in @asym/database/supabase/server", () => {
   it("sends neither header for a request with no resolved scope", async () => {
     const { createClient } =
       await import("../../../../packages/database/supabase/server");
+
     const supabase = await createClient(null);
 
     await supabase.from("profiles").select("id");
@@ -81,6 +95,7 @@ describe("createRequestSessionClient in @asym/api", () => {
     async (_label, headers) => {
       const { createRequestSessionClient } =
         await import("../../../../packages/api/src/shared/request-session-client");
+
       const request = new Request(
         "http://localhost/api/admin/crm/table-preferences",
         {
@@ -92,9 +107,10 @@ describe("createRequestSessionClient in @asym/api", () => {
           },
         },
       );
+
       const supabase = await createRequestSessionClient(request, SCOPE);
 
-      await supabase.from("crm_table_preferences").select("id");
+      await supabase.from("crm_table_user_preferences").select("id");
 
       expect(lastRestHeaders().get("x-asym-tenant")).toBe(SCOPE.tenantId);
       expect(lastRestHeaders().get("x-asym-assignment")).toBe(

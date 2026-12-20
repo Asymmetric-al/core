@@ -5,11 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
-import {
-  NO_SUPPORT_SETTINGS_ACCESS,
-  type SupportSettingsAccess,
-} from "../lib/settings-access";
+import { NO_SUPPORT_SETTINGS_ACCESS } from "../lib/settings-access";
+import type { SupportSettingsAccess } from "../lib/settings-access";
 
 import type { SupportNotificationPreferences } from "../types";
 
@@ -24,7 +23,7 @@ interface UseSupportNotificationPreferencesReturn {
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
 }
 
 export function useSupportNotificationPreferences(): UseSupportNotificationPreferencesReturn {
@@ -37,10 +36,12 @@ export function useSupportNotificationPreferences(): UseSupportNotificationPrefe
       ),
     ...supportApiQueryDefaults,
   });
+
   const rows = React.useMemo<SupportNotificationPreferences[]>(
     () => query.data?.preferences ?? [],
     [query.data],
   );
+
   return {
     data: rows,
     for: (agentId) =>

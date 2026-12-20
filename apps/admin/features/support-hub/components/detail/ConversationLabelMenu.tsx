@@ -34,10 +34,15 @@ interface ConversationLabelMenuProps {
 
 function matchesLabel(label: SupportLabel, query: string) {
   const search = query.trim().toLocaleLowerCase();
+
   return (
     label.name.toLocaleLowerCase().includes(search) ||
     label.slug.toLocaleLowerCase().includes(search)
   );
+}
+
+function LabelChip({ label }: { label: SupportLabel }) {
+  return <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>{label.name}</Badge>;
 }
 
 export function ConversationLabelMenu({
@@ -47,6 +52,7 @@ export function ConversationLabelMenu({
   const { data: labels } = useSupportLabels();
   const toggleLabel = useToggleSupportLabel();
   const [open, setOpen] = React.useState(false);
+
   const items = React.useMemo(
     () =>
       createComboboxItems(labels, {
@@ -64,8 +70,10 @@ export function ConversationLabelMenu({
       ...next.filter((id) => !activeIds.includes(id)),
       ...activeIds.filter((id) => !next.includes(id)),
     ];
-    for (const labelId of toggled)
+
+    for (const labelId of toggled) {
       toggleLabel.mutate({ conversationId: conversation.id, labelId });
+    }
   };
 
   return (
@@ -78,7 +86,9 @@ export function ConversationLabelMenu({
       onOpenChange={setOpen}
       filter={matchesLabel}
       onInputValueChange={(_query, details) => {
-        if (details.isItemPress) details.cancel();
+        if (details.isItemPress) {
+          details.cancel();
+        }
       }}
     >
       <ComboboxTrigger
@@ -139,8 +149,4 @@ export function ConversationLabelMenu({
       </ComboboxContent>
     </Combobox>
   );
-}
-
-function LabelChip({ label }: { label: SupportLabel }) {
-  return <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>{label.name}</Badge>;
 }

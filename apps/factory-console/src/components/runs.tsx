@@ -37,6 +37,7 @@ import {
   When,
   useConsole,
 } from "./shared";
+import { useScrollFocus } from "./scroll-focus";
 import { duration, elapsed, statuses } from "../lib/contracts";
 import { NODE_ROLES } from "../lib/round";
 
@@ -47,10 +48,22 @@ export const RUNS_PAGE_SIZE = 50;
 
 /** The role (or trusted script) that a workflow node runs as. */
 export function nodeRole(workflow: string, node: string): string {
-  if (workflow === "core-deliver") return NODE_ROLES[node] ?? "Trusted script";
-  if (workflow === "core-select" && node === "rank") return "Samson";
-  if (workflow === "core-answer" && node === "answer") return "Samson";
-  if (workflow === "core-analyze" && node === "analyst") return "Analyst";
+  if (workflow === "core-deliver") {
+    return NODE_ROLES[node] ?? "Trusted script";
+  }
+
+  if (workflow === "core-select" && node === "rank") {
+    return "Samson";
+  }
+
+  if (workflow === "core-answer" && node === "answer") {
+    return "Samson";
+  }
+
+  if (workflow === "core-analyze" && node === "analyst") {
+    return "Analyst";
+  }
+
   return "Trusted script";
 }
 
@@ -71,15 +84,19 @@ export function linkedIssues(
       issue.run?.id === runId ||
       (issue.lease?.live && issue.lease.runId === runId),
   );
-  if (current.length || !history) return current.map((issue) => issue.issue);
+
+  if (current.length || !history) {
+    return current.map((issue) => issue.issue);
+  }
+
   // The server links every recorded round (Snapshot.runIssues); summaries
   // carry only the latest rounds.
   return [
     ...new Set([
       ...(recorded[runId] ?? []),
-      ...issues
-        .filter((issue) => issue.history.some((entry) => entry.run === runId))
-        .map((issue) => issue.issue),
+      ...issues.flatMap((issue) =>
+        issue.history.some((entry) => entry.run === runId) ? [issue.issue] : [],
+      ),
     ]),
   ].sort((left, right) => left - right);
 }
@@ -95,18 +112,21 @@ function ReadAgain({ label }: { label: string }) {
   const { scope } = useConsole();
   const client = useQueryClient();
   const fetching = useIsFetching({ queryKey: [scope, "snapshot"] }) > 0;
+
   return (
     <div>
       <Button
         size="sm"
         variant="outline"
         disabled={fetching}
-        onClick={() =>
-          void client.refetchQueries({
-            queryKey: [scope, "snapshot"],
-            type: "active",
-          })
-        }
+        onClick={() => {
+          client
+            .refetchQueries({
+              queryKey: [scope, "snapshot"],
+              type: "active",
+            })
+            .catch(globalThis.reportError);
+        }}
       >
         <RefreshCw aria-hidden="true" />
         {label}
@@ -122,12 +142,16 @@ function IssueLinks({
   issues: number[] | null;
   empty: string;
 }) {
-  if (issues === null)
+  if (issues === null) {
     return (
       <span className="text-muted-foreground">Factory state unavailable</span>
     );
-  if (!issues.length)
+  }
+
+  if (!issues.length) {
     return <span className="text-muted-foreground">{empty}</span>;
+  }
+
   return (
     <span className="flex flex-wrap gap-1">
       {issues.slice(0, 3).map((issue) => (
@@ -137,87 +161,52 @@ function IssueLinks({
   );
 }
 
-export function Runs({
-  loading,
-  offset,
-  fetching,
-  setOffset,
-}: {
-  loading: boolean;
-  offset: number;
-  fetching: boolean;
-  setOffset: (offset: number) => void;
-}) {
-  const { snapshot } = useConsole();
-  const engine = snapshot?.engine;
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Panel
-        title="Active agents"
-        description="Every node the engine reports running, with the role it runs as and the model the run reports. Times are the engine's own timestamps."
-      >
-        <div
-          aria-label="Active agent observation"
-          role="region"
-          tabIndex={0}
-          className="flex h-68 min-w-0 flex-col gap-4 overflow-auto scrollbar-gutter-stable focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-56"
-        >
-          {!engine && loading ? (
-            <div role="status" className="flex flex-col gap-4">
-              <span className="sr-only">Loading engine state…</span>
-              <Skeleton className="h-12 w-2/3 sm:h-4" />
-              <div className="grid gap-2">
-                <Skeleton className="h-10" />
-                <Skeleton className="h-14" />
-                <Skeleton className="h-14" />
-              </div>
-              <Skeleton className="mx-auto h-5 w-1/2" />
-            </div>
-          ) : (
-            <Section value={engine} loading={loading} label="engine state">
-              {(data, observedAt) => (
-                <ActiveAgents engine={data} observedAt={observedAt} />
-              )}
-            </Section>
-          )}
-          {engine?.state === "unavailable" ? (
-            <ReadAgain label="Read the engine again" />
-          ) : null}
-        </div>
-      </Panel>
-      <Panel
-        title="Runs"
-        description="Engine runs for this codebase, newest first, 50 per page. Search and the status filter apply to the page shown."
-      >
-        <Section value={engine} loading={loading} label="engine state">
-          {(data, observedAt) => (
-            <RunList
-              engine={data}
-              observedAt={observedAt}
-              offset={offset}
-              fetching={fetching}
-              setOffset={setOffset}
-            />
-          )}
-        </Section>
-        {engine?.state === "unavailable" ? (
-          <div className="flex flex-wrap gap-2">
-            <ReadAgain label="Read the engine again" />
-            {offset > 0 ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={fetching}
-                onClick={() => setOffset(0)}
-              >
-                Back to the first page of runs
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </Panel>
-    </div>
+function agentState(run: Run, nodeId: string) {
+  if (run.status === "paused") {
+    return "Waiting (paused)";
+  }
+
+  return nodeId === "cooldown" ? "Waiting (cooldown)" : "Running";
+}
+
+function agentRows(details: Record<string, RunDetailView>) {
+  const rows: AgentRow[] = [];
+  const idle: Run[] = [];
+
+  for (const detail of Object.values(details)) {
+    const { run } = detail;
+
+    if (run.status !== "running" && run.status !== "paused") {
+      continue;
+    }
+
+    const running = detail.nodes.filter((node) => node.state === "running");
+
+    if (!running.length) {
+      idle.push(run);
+    }
+
+    for (const node of running) {
+      const timing = detail.timings[node.node_id] ?? null;
+      rows.push({
+        key: `${run.id}:${node.node_id}`,
+        role: nodeRole(run.workflow_name, node.node_id),
+        workflow: run.workflow_name,
+        runId: run.id,
+        node: node.node_id,
+        model: timing?.model ?? "not reported",
+        nodeStartedAt: timing?.startedAt ?? null,
+        runStartedAt: run.started_at,
+        state: agentState(run, node.node_id),
+      });
+    }
+  }
+
+  rows.sort((left, right) =>
+    (left.nodeStartedAt ?? "").localeCompare(right.nodeStartedAt ?? ""),
   );
+
+  return { rows, idle };
 }
 
 // ---------------------------------------------------------------------------
@@ -236,40 +225,6 @@ type AgentRow = {
   state: "Running" | "Waiting (paused)" | "Waiting (cooldown)";
 };
 
-function agentRows(details: Record<string, RunDetailView>) {
-  const rows: AgentRow[] = [];
-  const idle: Run[] = [];
-  for (const detail of Object.values(details)) {
-    const { run } = detail;
-    if (run.status !== "running" && run.status !== "paused") continue;
-    const running = detail.nodes.filter((node) => node.state === "running");
-    if (!running.length) idle.push(run);
-    for (const node of running) {
-      const timing = detail.timings[node.node_id] ?? null;
-      rows.push({
-        key: `${run.id}:${node.node_id}`,
-        role: nodeRole(run.workflow_name, node.node_id),
-        workflow: run.workflow_name,
-        runId: run.id,
-        node: node.node_id,
-        model: timing?.model ?? "not reported",
-        nodeStartedAt: timing?.startedAt ?? null,
-        runStartedAt: run.started_at,
-        state:
-          run.status === "paused"
-            ? "Waiting (paused)"
-            : node.node_id === "cooldown"
-              ? "Waiting (cooldown)"
-              : "Running",
-      });
-    }
-  }
-  rows.sort((left, right) =>
-    (left.nodeStartedAt ?? "").localeCompare(right.nodeStartedAt ?? ""),
-  );
-  return { rows, idle };
-}
-
 function ActiveAgents({
   engine,
   observedAt,
@@ -281,6 +236,7 @@ function ActiveAgents({
   const issues = factoryIssues(snapshot);
   const { rows, idle } = agentRows(engine.details);
   const unread = Object.entries(engine.detailErrors);
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <p className="text-xs text-muted-foreground">
@@ -391,6 +347,10 @@ function ActiveAgents({
   );
 }
 
+function isStatusFilter(value: unknown): value is StatusFilter {
+  return typeof value === "string" && value in STATUS_ITEMS;
+}
+
 // ---------------------------------------------------------------------------
 // Runs
 // ---------------------------------------------------------------------------
@@ -409,125 +369,26 @@ const STATUS_ITEMS: Record<StatusFilter, string> = {
 
 const COUNT_ORDER = ["all", ...statuses] as const;
 
-function isStatusFilter(value: unknown): value is StatusFilter {
-  return typeof value === "string" && value in STATUS_ITEMS;
-}
-
 function matches(run: Run, search: string, status: StatusFilter) {
-  if (status !== "all" && run.status !== status) return false;
+  if (status !== "all" && run.status !== status) {
+    return false;
+  }
+
   const needle = search.trim().toLowerCase();
-  if (!needle) return true;
+
+  if (!needle) {
+    return true;
+  }
+
   return [run.workflow_name, run.id, run.user_message].some((field) =>
     field.toLowerCase().includes(needle),
-  );
-}
-
-function RunList({
-  engine,
-  observedAt,
-  offset,
-  fetching,
-  setOffset,
-}: {
-  engine: EngineState;
-  observedAt: string;
-  offset: number;
-  fetching: boolean;
-  setOffset: (offset: number) => void;
-}) {
-  const searchId = useId();
-  const statusId = useId();
-  const statusLabelId = useId();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const shown = engine.runs.filter((run) => matches(run, search, status));
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <p className="text-xs text-muted-foreground">
-        Engine observed <When value={observedAt} /> (<Ago value={observedAt} />
-        ).
-      </p>
-      <ul aria-label="Runs by status" className="flex flex-wrap gap-2">
-        {COUNT_ORDER.map((key) => (
-          <li key={key}>
-            <StatusBadge
-              value={key}
-              label={`${key === "all" ? "All runs" : STATUS_ITEMS[key]}: ${engine.counts[key]}`}
-            />
-          </li>
-        ))}
-      </ul>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={searchId}>Search runs</Label>
-          <Input
-            id={searchId}
-            type="search"
-            value={search}
-            placeholder="Workflow, run id or request text"
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
-        <div className="flex min-w-0 flex-col gap-2">
-          <Label id={statusLabelId} htmlFor={statusId}>
-            Status
-          </Label>
-          <Select
-            items={STATUS_ITEMS}
-            value={status}
-            onValueChange={(value) => {
-              if (isStatusFilter(value)) setStatus(value);
-            }}
-          >
-            <SelectTrigger
-              id={statusId}
-              aria-labelledby={statusLabelId}
-              className="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(STATUS_ITEMS) as StatusFilter[]).map((key) => (
-                <SelectItem key={key} value={key}>
-                  {STATUS_ITEMS[key]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <p
-        role="status"
-        aria-live="polite"
-        className="text-sm text-muted-foreground"
-      >
-        Showing {shown.length} of {engine.runs.length} runs on this page.
-      </p>
-      {!engine.runs.length ? (
-        <EmptyNote>
-          The engine reports no runs on this page for this codebase.
-        </EmptyNote>
-      ) : shown.length ? (
-        <RunTable runs={shown} />
-      ) : (
-        <EmptyNote>
-          No run on this page matches the search and status filter. Clear them
-          or try another page.
-        </EmptyNote>
-      )}
-      <Pagination
-        engine={engine}
-        offset={offset}
-        fetching={fetching}
-        setOffset={setOffset}
-      />
-    </div>
   );
 }
 
 function RunTable({ runs }: { runs: Run[] }) {
   const { snapshot, now, openRun } = useConsole();
   const issues = factoryIssues(snapshot);
+
   return (
     <Table>
       <TableCaption>Engine runs on this page, newest first</TableCaption>
@@ -548,6 +409,7 @@ function RunTable({ runs }: { runs: Run[] }) {
       <TableBody>
         {runs.map((run) => {
           const span = elapsed(run.started_at, run.completed_at, now);
+
           return (
             <TableRow key={run.id}>
               <TableHead scope="row">
@@ -580,7 +442,8 @@ function RunTable({ runs }: { runs: Run[] }) {
                 </span>
               </TableCell>
               <TableCell>
-                {run.active_nodes?.length ? (
+                {run.active_nodes !== undefined &&
+                run.active_nodes.length > 0 ? (
                   <span className="font-mono text-xs">
                     {run.active_nodes.join(", ")}
                   </span>
@@ -630,6 +493,7 @@ function Pagination({
 }) {
   const first = engine.runs.length ? engine.offset + 1 : 0;
   const last = engine.offset + engine.runs.length;
+
   return (
     <nav aria-label="Run pages" className="flex flex-wrap items-center gap-3">
       <Button
@@ -657,5 +521,207 @@ function Pagination({
         <ChevronRight aria-hidden="true" />
       </Button>
     </nav>
+  );
+}
+
+function RunResults({ total, shown }: { total: number; shown: Run[] }) {
+  if (!total) {
+    return (
+      <EmptyNote>
+        The engine reports no runs on this page for this codebase.
+      </EmptyNote>
+    );
+  }
+
+  if (!shown.length) {
+    return (
+      <EmptyNote>
+        No run on this page matches the search and status filter. Clear them or
+        try another page.
+      </EmptyNote>
+    );
+  }
+
+  return <RunTable runs={shown} />;
+}
+
+function RunList({
+  engine,
+  observedAt,
+  offset,
+  fetching,
+  setOffset,
+}: {
+  engine: EngineState;
+  observedAt: string;
+  offset: number;
+  fetching: boolean;
+  setOffset: (offset: number) => void;
+}) {
+  const searchId = useId();
+  const statusId = useId();
+  const statusLabelId = useId();
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const shown = engine.runs.filter((run) => matches(run, search, status));
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="text-xs text-muted-foreground">
+        Engine observed <When value={observedAt} /> (<Ago value={observedAt} />
+        ).
+      </p>
+      <ul aria-label="Runs by status" className="flex flex-wrap gap-2">
+        {COUNT_ORDER.map((key) => (
+          <li key={key}>
+            <StatusBadge
+              value={key}
+              label={`${key === "all" ? "All runs" : STATUS_ITEMS[key]}: ${engine.counts[key]}`}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={searchId}>Search runs</Label>
+          <Input
+            id={searchId}
+            type="search"
+            value={search}
+            placeholder="Workflow, run id or request text"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label id={statusLabelId} htmlFor={statusId}>
+            Status
+          </Label>
+          <Select
+            items={STATUS_ITEMS}
+            value={status}
+            onValueChange={(value) => {
+              if (isStatusFilter(value)) {
+                setStatus(value);
+              }
+            }}
+          >
+            <SelectTrigger
+              id={statusId}
+              aria-labelledby={statusLabelId}
+              className="w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {COUNT_ORDER.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {STATUS_ITEMS[key]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-sm text-muted-foreground"
+      >
+        Showing {shown.length} of {engine.runs.length} runs on this page.
+      </p>
+      <RunResults total={engine.runs.length} shown={shown} />
+      <Pagination
+        engine={engine}
+        offset={offset}
+        fetching={fetching}
+        setOffset={setOffset}
+      />
+    </div>
+  );
+}
+
+export function Runs({
+  loading,
+  offset,
+  fetching,
+  setOffset,
+}: {
+  loading: boolean;
+  offset: number;
+  fetching: boolean;
+  setOffset: (offset: number) => void;
+}) {
+  const { snapshot } = useConsole();
+  const engine = snapshot?.engine;
+  const observation = useScrollFocus();
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <Panel
+        title="Active agents"
+        description="Every node the engine reports running, with the role it runs as and the model the run reports. Times are the engine's own timestamps."
+      >
+        <div
+          ref={observation.ref}
+          aria-label="Active agent observation"
+          role="region"
+          tabIndex={observation.tabIndex}
+          className="flex h-68 min-w-0 flex-col gap-4 overflow-auto scrollbar-gutter-stable focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-56"
+        >
+          {!engine && loading ? (
+            <div role="status" className="flex flex-col gap-4">
+              <span className="sr-only">Loading engine state…</span>
+              <Skeleton className="h-12 w-2/3 sm:h-4" />
+              <div className="grid gap-2">
+                <Skeleton className="h-10" />
+                <Skeleton className="h-14" />
+                <Skeleton className="h-14" />
+              </div>
+              <Skeleton className="mx-auto h-5 w-1/2" />
+            </div>
+          ) : (
+            <Section value={engine} loading={loading} label="engine state">
+              {(data, observedAt) => (
+                <ActiveAgents engine={data} observedAt={observedAt} />
+              )}
+            </Section>
+          )}
+          {engine?.state === "unavailable" ? (
+            <ReadAgain label="Read the engine again" />
+          ) : null}
+        </div>
+      </Panel>
+      <Panel
+        title="Runs"
+        description="Engine runs for this codebase, newest first, 50 per page. Search and the status filter apply to the page shown."
+      >
+        <Section value={engine} loading={loading} label="engine state">
+          {(data, observedAt) => (
+            <RunList
+              engine={data}
+              observedAt={observedAt}
+              offset={offset}
+              fetching={fetching}
+              setOffset={setOffset}
+            />
+          )}
+        </Section>
+        {engine?.state === "unavailable" ? (
+          <div className="flex flex-wrap gap-2">
+            <ReadAgain label="Read the engine again" />
+            {offset > 0 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={fetching}
+                onClick={() => setOffset(0)}
+              >
+                Back to the first page of runs
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </Panel>
+    </div>
   );
 }

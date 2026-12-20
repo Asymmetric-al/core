@@ -84,7 +84,7 @@ const RUN_STEP_NAMES = {
   launch_manifests: "launch manifests",
 } as const satisfies Record<RunStep, string>;
 
-export function incompleteRunMessage(steps: ReadonlyArray<RunStep>) {
+export function incompleteRunMessage(steps: readonly RunStep[]) {
   return `The retention run did not finish every step: ${steps
     .map((step) => RUN_STEP_NAMES[step])
     .join(", ")}.`;

@@ -1,15 +1,23 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
+import {
+  DataGridPanel,
+  dataGridFeatures,
+  useTable as useGridTable,
+} from "../../../packages/ui/components/data-grid-panel";
+import { useDataTableVirtualization } from "../../../packages/ui/components/shadcn/data-table/hooks/use-data-table-virtualization";
 import { DataTablePagination } from "../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbarResponsive } from "../../../packages/ui/components/shadcn/data-table/data-table-toolbar-responsive";
 import {
   dataTableFeatures,
   useTable,
-  type ColumnDef,
-  type ColumnFiltersState,
-  type ColumnVisibilityState,
-  type PaginationState,
+} from "../../../packages/ui/components/shadcn/data-table/tanstack";
+import type {
+  ColumnDef,
+  ColumnFiltersState,
+  ColumnVisibilityState,
+  PaginationState,
 } from "../../../packages/ui/components/shadcn/data-table/tanstack";
 
 interface Person {
@@ -26,10 +34,12 @@ const people: Person[] = [
   { id: "5", name: "Eli", city: "Tokyo" },
   { id: "6", name: "Frida", city: "Berlin" },
 ];
+
 const columns: ColumnDef<Person>[] = [
   { accessorKey: "name", header: "Name", meta: { label: "Name" } },
   { accessorKey: "city", header: "City", meta: { label: "City" } },
 ];
+
 const pageSizes = [2, 4, 6];
 
 function DataTableAccessibilityFixture() {
@@ -37,14 +47,18 @@ function DataTableAccessibilityFixture() {
     pageIndex: 0,
     pageSize: 2,
   });
+
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     [],
   );
+
   const [columnVisibility, setColumnVisibility] =
     React.useState<ColumnVisibilityState>({});
+
   const [pending, setPending] = React.useState(false);
   const [refreshes, setRefreshes] = React.useState(0);
   const [exports, setExports] = React.useState(0);
+
   const table = useTable({
     features: dataTableFeatures,
     data: people,
@@ -109,6 +123,95 @@ function DataTableAccessibilityFixture() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <DataTableAccessibilityFixture />,
-);
+const gridPeople = Array.from({ length: 60 }, (_, id) => ({
+  id,
+  name: `Person ${id + 1}`,
+}));
+
+function RecordGridFixture() {
+  const [pagination, setPagination] = React.useState({
+    pageIndex: 0,
+    pageSize: 10,
+  });
+
+  const table = useGridTable({
+    features: dataGridFeatures,
+    data: gridPeople,
+    columns: [{ accessorKey: "name", header: "Name" }],
+    state: { pagination },
+    onPaginationChange: setPagination,
+  });
+
+  return (
+    <main className="p-4">
+      <h1>Table controls</h1>
+      <DataGridPanel
+        table={table}
+        label="People"
+        recordCount={gridPeople.length}
+        pagination={{ sizes: [5, 10, 25] }}
+        renderMobileRow={(row) => <span>{row.original.name}</span>}
+      />
+    </main>
+  );
+}
+
+function MeasuredRows() {
+  const scrollElementRef = React.useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = React.useState<number | null>(null);
+
+  const { virtualItems, virtualizer, totalSize } = useDataTableVirtualization({
+    count: 80,
+    scrollElementRef,
+    virtualization: { enabled: true, estimateSize: 40, overscan: 2 },
+  });
+
+  return (
+    <div ref={scrollElementRef} style={{ height: 240, overflow: "auto" }}>
+      <div
+        style={{ height: totalSize, position: "relative" }}
+        data-testid="rows"
+      >
+        {virtualItems.map((row) => (
+          <button
+            key={row.key}
+            type="button"
+            ref={virtualizer.measureElement}
+            data-index={row.index}
+            aria-expanded={expanded === row.index}
+            onClick={() =>
+              setExpanded(expanded === row.index ? null : row.index)
+            }
+            style={{
+              position: "absolute",
+              top: row.start,
+              height: expanded === row.index ? 88 : 40,
+            }}
+          >
+            Person {row.index + 1}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+function FixtureRoot({ mount }: { mount: Element }) {
+  if (mount.hasAttribute("data-grid")) {
+    return <RecordGridFixture />;
+  }
+
+  if (mount.hasAttribute("data-measured-rows")) {
+    return <MeasuredRows />;
+  }
+
+  return <DataTableAccessibilityFixture />;
+}
+
+createRoot(root).render(<FixtureRoot mount={root} />);

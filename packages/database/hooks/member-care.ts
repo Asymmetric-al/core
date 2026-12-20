@@ -8,6 +8,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
+import { z } from "zod";
+
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
 export type MemberCarePriority =
@@ -118,6 +120,154 @@ type MutationResponse = {
   id: string;
 };
 
+const memberCarePrioritySchema = z.enum([
+  "Healthy",
+  "Needs Attention",
+  "At Risk",
+  "Crisis",
+]);
+
+const memberCareActivityTypeSchema = z.enum([
+  "Video Call",
+  "In-Person Visit",
+  "Check-in",
+  "Pastoral Note",
+  "Care Plan Update",
+  "Crisis Intervention",
+  "Birthday",
+  "Prayer Request",
+]);
+
+const memberCarePersonnelSchema: z.ZodType<MemberCarePersonnel> = z.looseObject(
+  {
+    id: z.string(),
+    name: z.string(),
+    nameMissing: z.boolean(),
+    location: z.string(),
+    timezone: z.string(),
+    status: memberCarePrioritySchema,
+    lastCheckIn: z.string().nullable(),
+    initials: z.string(),
+    avatarUrl: z.string().optional(),
+    role: z.string(),
+    region: z.enum([
+      "Africa",
+      "SE Asia",
+      "Europe",
+      "Latin America",
+      "Middle East",
+      "North America",
+    ]),
+    healthSignals: z.looseObject({
+      emotional: z.number().nullable(),
+      spiritual: z.number().nullable(),
+      physical: z.number().nullable(),
+      financial: z.number().nullable(),
+    }),
+    careGaps: z.array(z.string()),
+    manualAttention: z.boolean().optional(),
+    birthDate: z.string().optional(),
+  },
+);
+
+const memberCareActivitySchema: z.ZodType<MemberCareActivity> = z.looseObject({
+  kind: z.enum(["thread", "activity"]),
+  id: z.string(),
+  personnelId: z.string(),
+  type: memberCareActivityTypeSchema,
+  content: z.string(),
+  date: z.string(),
+  authorId: z.string(),
+  authorName: z.string(),
+  isPrivate: z.literal(false),
+});
+
+const memberCarePrivateNoteSchema: z.ZodType<MemberCarePrivateNote> =
+  z.looseObject({
+    id: z.string(),
+    personnelId: z.string(),
+    content: z.string(),
+    date: z.string(),
+    authorId: z.string(),
+    authorName: z.string(),
+  });
+
+const memberCareGoalSchema: z.ZodType<MemberCareGoal> = z.looseObject({
+  id: z.string(),
+  personnelId: z.string(),
+  title: z.string(),
+  status: z.enum(["pending", "active", "completed"]),
+  targetDate: z.string().optional(),
+});
+
+const memberCareRequirementSchema: z.ZodType<MemberCareRequirement> =
+  z.looseObject({
+    id: z.string(),
+    personnelId: z.string(),
+    activityType: memberCareActivityTypeSchema,
+    intervalDays: z.number(),
+    notes: z.string().optional(),
+  });
+
+const memberCareDashboardResponseSchema: z.ZodType<MemberCareDashboardResponse> =
+  z.looseObject({
+    lastContacts: z.record(
+      z.string(),
+      z.partialRecord(memberCareActivityTypeSchema, z.string()),
+    ),
+    personnelTotal: z.number(),
+    personnel: z.array(memberCarePersonnelSchema),
+    activities: z.array(memberCareActivitySchema),
+    goals: z.array(memberCareGoalSchema),
+    requirements: z.array(memberCareRequirementSchema),
+  });
+
+const memberCareDetailResponseSchema: z.ZodType<MemberCareDetailResponse> =
+  z.looseObject({
+    personnel: memberCarePersonnelSchema.nullable(),
+    activities: z.array(memberCareActivitySchema),
+    privateNotes: z.array(memberCarePrivateNoteSchema),
+    goals: z.array(memberCareGoalSchema),
+    requirements: z.array(memberCareRequirementSchema),
+  });
+
+const mutationResponseSchema: z.ZodType<MutationResponse> = z.looseObject({
+  id: z.string(),
+});
+
+type CareThreadPostInput = { personnelId: string; content: string };
+
+type CareGoalInput = {
+  id?: string;
+  personnelId: string;
+  title: string;
+  status?: "pending" | "active" | "completed";
+  targetDate?: string;
+};
+
+type CareActivityInput = {
+  personnelId: string;
+  type: string;
+  content: string;
+};
+
+type CareRequirementInput = {
+  id?: string;
+  personnelId: string;
+  activityType: string;
+  intervalDays: number;
+  notes?: string;
+};
+
+type ManualAttentionInput = { personnelId: string; manualAttention: boolean };
+
+type MemberCareMutationInput =
+  | CareActivityInput
+  | CareGoalInput
+  | CareRequirementInput
+  | CareThreadPostInput
+  | ManualAttentionInput;
+
 async function invalidateMemberCareCaches(
   queryClient: QueryClient,
   personnelId: string,
@@ -127,7 +277,7 @@ async function invalidateMemberCareCaches(
       queryKey: getAdminSurfaceQueryKey("memberCareDashboard"),
     }),
     queryClient.invalidateQueries({
-      queryKey: getAdminSurfaceQueryKey("memberCareDetail").concat(personnelId),
+      queryKey: [...getAdminSurfaceQueryKey("memberCareDetail"), personnelId],
     }),
   ]);
 }
@@ -141,7 +291,7 @@ async function fetchMemberCareDashboard(): Promise<MemberCareDashboardResponse> 
     method: "GET",
   });
 
-  return parseJsonResponse<MemberCareDashboardResponse>(response);
+  return await parseJsonResponse(response, memberCareDashboardResponseSchema);
 }
 
 async function fetchMemberCareDetail(
@@ -167,13 +317,14 @@ async function fetchMemberCareDetail(
       requirements: [],
     };
   }
-  return parseJsonResponse<MemberCareDetailResponse>(response);
+
+  return await parseJsonResponse(response, memberCareDetailResponseSchema);
 }
 
-async function requestMutation<TInput>(
+async function requestMutation(
   endpoint: string,
   method: "POST" | "PATCH",
-  input: TInput,
+  input: MemberCareMutationInput,
 ): Promise<MutationResponse> {
   const response = await ownApiFetch(endpoint, {
     body: JSON.stringify(input),
@@ -185,7 +336,7 @@ async function requestMutation<TInput>(
     method,
   });
 
-  return parseJsonResponse<MutationResponse>(response);
+  return await parseJsonResponse(response, mutationResponseSchema);
 }
 
 export function useMemberCareDashboardQuery(options?: { enabled?: boolean }) {
@@ -206,10 +357,17 @@ export function useMemberCareDetailQuery(
 ) {
   return useQuery({
     enabled: Boolean(personnelId) && (options?.enabled ?? true),
-    queryKey: getAdminSurfaceQueryKey("memberCareDetail").concat(
+    queryKey: [
+      ...getAdminSurfaceQueryKey("memberCareDetail"),
       personnelId ?? "missing",
-    ),
-    queryFn: () => fetchMemberCareDetail(personnelId as string),
+    ],
+    queryFn: async () => {
+      if (personnelId === undefined) {
+        throw new Error("A member care detail read needs a personnel id.");
+      }
+
+      return await fetchMemberCareDetail(personnelId);
+    },
   });
 }
 
@@ -312,9 +470,18 @@ function careView<Q extends CareQuery<unknown>, D>(
 }
 
 function careResult<T, D>(query: CareQuery<T>, data: () => D) {
-  if (query.status === "pending") return careView(query, data);
-  if (query.status === "success") return careView(query, data);
-  if (query.isLoadingError) return careView(query, data);
+  if (query.status === "pending") {
+    return careView(query, data);
+  }
+
+  if (query.status === "success") {
+    return careView(query, data);
+  }
+
+  if (query.isLoadingError) {
+    return careView(query, data);
+  }
+
   return careView(query, data);
 }
 
@@ -413,22 +580,43 @@ function directoryView<Q extends CareQuery<MemberCareDashboardResponse>>(
 }
 
 function directoryResult(query: CareQuery<MemberCareDashboardResponse>) {
-  if (query.status === "pending") return directoryView(query);
-  if (query.status === "success") return directoryView(query);
-  if (query.isLoadingError) return directoryView(query);
+  if (query.status === "pending") {
+    return directoryView(query);
+  }
+
+  if (query.status === "success") {
+    return directoryView(query);
+  }
+
+  if (query.isLoadingError) {
+    return directoryView(query);
+  }
+
   return directoryView(query);
 }
 
 function activitiesFor(personnelId: string | undefined) {
   const none: MemberCareActivity[] = [];
   const filtered = new WeakMap<MemberCareActivity[], MemberCareActivity[]>();
+
   return (activities: MemberCareActivity[] | undefined) => {
-    if (!activities) return none;
-    if (!personnelId) return activities;
+    if (!activities) {
+      return none;
+    }
+
+    if (!personnelId) {
+      return activities;
+    }
+
     const known = filtered.get(activities);
-    if (known) return known;
+
+    if (known) {
+      return known;
+    }
+
     const own = activities.filter((entry) => entry.personnelId === personnelId);
     filtered.set(activities, own);
+
     return own;
   };
 }
@@ -460,7 +648,7 @@ export function useCreateCareThreadPost() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: { personnelId: string; content: string }) =>
+    mutationFn: (input: CareThreadPostInput) =>
       requestMutation("/api/admin/member-care/thread", "POST", input),
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
@@ -471,7 +659,7 @@ export function useCreateCarePrivateNote() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: { personnelId: string; content: string }) =>
+    mutationFn: (input: CareThreadPostInput) =>
       requestMutation("/api/admin/member-care/private-notes", "POST", input),
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
@@ -486,13 +674,8 @@ export function useCreateOrUpdateCareGoal() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: {
-      id?: string;
-      personnelId: string;
-      title: string;
-      status?: "pending" | "active" | "completed";
-      targetDate?: string;
-    }) => requestMutation("/api/admin/member-care/goals", "POST", input),
+    mutationFn: (input: CareGoalInput) =>
+      requestMutation("/api/admin/member-care/goals", "POST", input),
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
   });
@@ -502,11 +685,8 @@ export function useLogCareActivity() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: {
-      personnelId: string;
-      type: string;
-      content: string;
-    }) => requestMutation("/api/admin/member-care/activity", "POST", input),
+    mutationFn: (input: CareActivityInput) =>
+      requestMutation("/api/admin/member-care/activity", "POST", input),
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
   });
@@ -516,13 +696,8 @@ export function useUpsertCareRequirement() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: {
-      id?: string;
-      personnelId: string;
-      activityType: string;
-      intervalDays: number;
-      notes?: string;
-    }) => requestMutation("/api/admin/member-care/requirements", "POST", input),
+    mutationFn: (input: CareRequirementInput) =>
+      requestMutation("/api/admin/member-care/requirements", "POST", input),
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),
   });
@@ -532,7 +707,7 @@ export function useSetManualAttentionFlag() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: { personnelId: string; manualAttention: boolean }) =>
+    mutationFn: (input: ManualAttentionInput) =>
       requestMutation("/api/admin/member-care/attention", "PATCH", input),
     onSuccess: (_result, variables) =>
       invalidateMemberCareCaches(queryClient, variables.personnelId),

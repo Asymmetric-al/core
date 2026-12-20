@@ -5,37 +5,45 @@ import {
   shouldDisplayCropperPreloadFailure,
 } from "../../../../../../packages/ui/components/primitives/image-cropper-helpers";
 
+class ImageThatFires extends EventTarget {
+  readonly outcome: "load" | "error";
+
+  source = "";
+
+  constructor(outcome: "load" | "error") {
+    super();
+    this.outcome = outcome;
+  }
+
+  get src() {
+    return this.source;
+  }
+
+  set src(value: string) {
+    this.source = value;
+    queueMicrotask(() => {
+      this.dispatchEvent(new Event(this.outcome));
+    });
+  }
+}
+
 describe("image-cropper helpers", () => {
   it("resolves when the image factory reports a successful load", async () => {
     await expect(
-      preloadImageSource("data:image/png;base64,ok", () => {
-        return {
-          set src(_value: string) {
-            queueMicrotask(() => {
-              this.onload?.();
-            });
-          },
-          onload: null,
-          onerror: null,
-        };
-      }),
+      preloadImageSource(
+        "data:image/png;base64,ok",
+        () => new ImageThatFires("load"),
+      ),
     ).resolves.toBeUndefined();
   });
 
   it("rejects when the image factory reports a failed load", async () => {
     await expect(
-      preloadImageSource("data:image/png;base64,bad", () => {
-        return {
-          set src(_value: string) {
-            queueMicrotask(() => {
-              this.onerror?.(new Error("bad image"));
-            });
-          },
-          onload: null,
-          onerror: null,
-        };
-      }),
-    ).rejects.toThrow("bad image");
+      preloadImageSource(
+        "data:image/png;base64,bad",
+        () => new ImageThatFires("error"),
+      ),
+    ).rejects.toThrow("Failed to load image");
   });
 
   it("ignores preload failures once the cropper has already loaded the image", () => {

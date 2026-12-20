@@ -1,32 +1,32 @@
-import { describe, expect, it } from "vitest";
+import type { JsonObject } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
 
 import { loadDesignationSetData } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { deriveFundType } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
 import { resolveSharedFundDisplayName } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 
-type Rows = Record<string, Record<string, unknown>[]>;
+type Rows = Record<string, JsonObject[]>;
 
 function fakeAdmin(rows: Rows) {
   const selects: Record<string, string> = {};
-  return {
-    selects,
-    client: {
-      from(table: string) {
-        const result = { data: rows[table] ?? [], error: null };
-        const builder = {
-          select(columns: string) {
-            selects[table] = columns;
-            return builder;
-          },
-          eq: () => builder,
-          in: () => builder,
-          order: () => builder,
-          then: (resolve: (value: typeof result) => unknown) => resolve(result),
-        };
-        return builder;
-      },
-    },
-  };
+
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+    const columns = searchParams.get("select");
+
+    if (columns !== null) {
+      selects[table] = columns;
+    }
+
+    return Response.json(rows[table] ?? []);
+  });
+
+  return { selects, client };
 }
 
 describe("AL-2681 WP8a part 2 rest, PR 1, issue 2776: the contribution detail's fund metadata carries funds.system_purpose", () => {
@@ -53,14 +53,16 @@ describe("AL-2681 WP8a part 2 rest, PR 1, issue 2776: the contribution detail's 
         },
       ],
     });
+
     const data = await loadDesignationSetData({
-      supabaseAdmin: admin.client as never,
+      supabaseAdmin: admin.client,
       tenantId: "t1",
       stagedGiftId: "7e0c0a51-9f3c-4a1d-8a52-5f0b7f2a8c11",
       donationFundId: null,
       extraFundIds: [],
       extraMissionaryIds: [],
     });
+
     expect(admin.selects.funds).toContain("system_purpose");
     expect(data.funds).toEqual([
       expect.objectContaining({
@@ -68,13 +70,16 @@ describe("AL-2681 WP8a part 2 rest, PR 1, issue 2776: the contribution detail's 
         system_purpose: "fee_cover",
       }),
     ]);
-    expect(resolveSharedFundDisplayName(data.funds[0]!)).toBe("Fee cover");
+    const [feeCoverFund] = data.funds;
+    assert.isDefined(feeCoverFund);
+    expect(resolveSharedFundDisplayName(feeCoverFund)).toBe("Fee cover");
   });
 });
 
 describe("AL-2681 WP8d PR 1, T2: the contribution detail's fund metadata carries funds.fund_kind", () => {
   it("selects fund_kind and maps it, so a dateless campaign fund is labelled a campaign, not general", async () => {
     const fundId = "8c2f4d61-3b7a-4e0f-9a15-6d2e8b1c4f70";
+
     const admin = fakeAdmin({
       funds: [
         {
@@ -89,18 +94,22 @@ describe("AL-2681 WP8d PR 1, T2: the contribution detail's fund metadata carries
         },
       ],
     });
+
     const data = await loadDesignationSetData({
-      supabaseAdmin: admin.client as never,
+      supabaseAdmin: admin.client,
       tenantId: "t1",
       stagedGiftId: null,
       donationFundId: fundId,
       extraFundIds: [],
       extraMissionaryIds: [],
     });
+
     expect(admin.selects.funds).toContain("fund_kind");
     expect(data.funds).toEqual([
       expect.objectContaining({ id: fundId, fund_kind: "campaign" }),
     ]);
-    expect(deriveFundType(data.funds[0]!)).toBe("campaign");
+    const [campaignFund] = data.funds;
+    assert.isDefined(campaignFund);
+    expect(deriveFundType(campaignFund)).toBe("campaign");
   });
 });

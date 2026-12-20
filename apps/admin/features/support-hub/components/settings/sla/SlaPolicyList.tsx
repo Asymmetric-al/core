@@ -42,6 +42,7 @@ export function SlaPolicyList() {
   const rowActionsRefs = React.useRef(new Map<string, HTMLDivElement>());
 
   const rows = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
@@ -49,6 +50,7 @@ export function SlaPolicyList() {
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportSlaPolicy) => {
     await confirm({
       title: `Delete the ${row.name} SLA policy?`,
@@ -74,8 +76,11 @@ export function SlaPolicyList() {
     // Make default is disabled while this saves and leaves the row once it
     // works, so focus moves to the row's Edit button, its first action.
     const actions = rowActionsRefs.current.get(row.id);
-    if (actions?.contains(document.activeElement))
+
+    if (actions?.contains(document.activeElement)) {
       actions.querySelector("button")?.focus();
+    }
+
     try {
       await setDefault.mutateAsync({ id: row.id });
       toast.success(`"${row.name}" is now the default policy.`);
@@ -147,8 +152,11 @@ export function SlaPolicyList() {
                   </ItemContent>
                   <ItemActions
                     ref={(element) => {
-                      if (element) rowActionsRefs.current.set(row.id, element);
-                      else rowActionsRefs.current.delete(row.id);
+                      if (element) {
+                        rowActionsRefs.current.set(row.id, element);
+                      } else {
+                        rowActionsRefs.current.delete(row.id);
+                      }
                     }}
                   >
                     <SettingsIconButton
@@ -158,20 +166,24 @@ export function SlaPolicyList() {
                     >
                       <Pencil aria-hidden="true" />
                     </SettingsIconButton>
-                    {!row.isDefault ? (
+                    {row.isDefault ? null : (
                       <SettingsIconButton
                         label={`Make ${row.name} default`}
                         tooltip="Make default"
                         disabled={setDefault.isPending}
-                        onClick={() => void handleMakeDefault(row)}
+                        onClick={() => {
+                          handleMakeDefault(row).catch(globalThis.reportError);
+                        }}
                       >
                         <Star aria-hidden="true" />
                       </SettingsIconButton>
-                    ) : null}
+                    )}
                     <SettingsIconButton
                       label={`Delete ${row.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

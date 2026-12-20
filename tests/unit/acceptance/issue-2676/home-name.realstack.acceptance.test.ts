@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import MANIFEST from "../../../../docs/security/field-policies/manifest.json";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   HOME_SURFACES,
@@ -14,31 +13,18 @@ import {
   setProofsSql,
 } from "./site-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { readStrings, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-const MANIFEST = JSON.parse(
-  readFileSync(
-    fileURLToPath(
-      new URL(
-        "../../../../docs/security/field-policies/manifest.json",
-        import.meta.url,
-      ),
-    ),
-    "utf8",
-  ),
-) as {
-  surfaces: string[];
-  record_types: Record<string, Record<string, Record<string, string>>>;
-};
 
 describe.skipIf(!ADMIN_URL)(
   "the anonymous home read, public.resolve_home_host",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     type Fixture = {
@@ -57,6 +43,7 @@ describe.skipIf(!ADMIN_URL)(
     async function fixture(run: (f: Fixture) => Promise<void>) {
       const ta = randomUUID();
       const tb = randomUUID();
+
       const f: Fixture = {
         ta,
         tb,
@@ -69,7 +56,9 @@ describe.skipIf(!ADMIN_URL)(
         homeRecordA: randomUUID(),
         homeRecordB: randomUUID(),
       };
+
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants(id,name,slug) values ($1::uuid,'Home A','home-'||$1::uuid::text),($2::uuid,'Home B','home-'||$2::uuid::text)",
@@ -79,6 +68,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.sites(id,tenant_id,name,is_default) values ($1,$2,'Default A',true),($3,$4,'Default B',true)",
           [f.siteA, f.ta, f.siteB, f.tb],
         );
+
         for (const [tenant, home, site, name] of [
           [f.ta, f.homeA, f.siteA, f.siteNameA],
           [f.tb, f.homeB, f.siteB, f.siteNameB],
@@ -90,6 +80,7 @@ describe.skipIf(!ADMIN_URL)(
             claimSql({ host: name, tenant, site, surfaces: ["website"] }),
           );
         }
+
         await db.query(
           "insert into public.donor_portal_hosts(id,tenant_id,primary_domain) values ($1,$2,$3),($4,$5,$6)",
           [f.homeRecordA, f.ta, f.homeA, f.homeRecordB, f.tb, f.homeB],
@@ -111,10 +102,11 @@ describe.skipIf(!ADMIN_URL)(
           f.siteNameA.toUpperCase(),
           `${f.siteNameA}.`,
           `${f.siteNameA}:443`,
-        ])
-          expect(await homeAsAnon(db, spelling), spelling).toEqual(
+        ]) {
+          await expect(homeAsAnon(db, spelling), spelling).resolves.toEqual(
             home(f.homeA),
           );
+        }
       }));
 
     it("gives nothing for the home itself, a ready or claimed name, an unknown name, an active name without website, over 300 bytes or NULL", () =>
@@ -137,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const long = `${f.siteNameA}:${"0".repeat(300 - f.siteNameA.length)}`;
         expect(Buffer.byteLength(long)).toBe(301);
+
         for (const asked of [
           f.homeA,
           ready,
@@ -145,8 +138,11 @@ describe.skipIf(!ADMIN_URL)(
           account,
           long,
           null,
-        ])
-          expect(await homeAsAnon(db, asked), String(asked)).toEqual([]);
+        ]) {
+          await expect(homeAsAnon(db, asked), String(asked)).resolves.toEqual(
+            [],
+          );
+        }
       }));
 
     it("gives nothing for an empty name or a Unicode name, even the Unicode spelling of a name stored in its ASCII form (guard)", () =>
@@ -160,15 +156,18 @@ describe.skipIf(!ADMIN_URL)(
             surfaces: ["website"],
           }),
         );
-        expect(await homeAsAnon(db, ascii)).toEqual(home(f.homeA));
+        await expect(homeAsAnon(db, ascii)).resolves.toEqual(home(f.homeA));
+
         for (const asked of [
           "",
           "bücher.example.org",
           ascii.replace("xn--bcher-kva", "bücher"),
-        ])
-          expect(await homeAsAnon(db, asked), JSON.stringify(asked)).toEqual(
-            [],
-          );
+        ]) {
+          await expect(
+            homeAsAnon(db, asked),
+            JSON.stringify(asked),
+          ).resolves.toEqual([]);
+        }
       }));
 
     it("gives nothing when the home record names no host, the home is ready, or the home lacks donor_account", async () => {
@@ -177,25 +176,29 @@ describe.skipIf(!ADMIN_URL)(
           "update public.donor_portal_hosts set primary_domain=null where id=$1",
           [f.homeRecordA],
         );
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual([]);
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual([]);
       });
       await fixture(async (f) => {
         await db.query(setProofsSql(f.homeA, 5));
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual([]);
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual([]);
       });
       await fixture(async (f) => {
         await db.query(
           "update public.site_domains set surfaces=array['staff','missionary'] where host=$1",
           [f.homeA],
         );
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual([]);
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual([]);
       });
     });
 
     it("keeps each organization's Site names on its own home", () =>
       fixture(async (f) => {
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual(home(f.homeA));
-        expect(await homeAsAnon(db, f.siteNameB)).toEqual(home(f.homeB));
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual(
+          home(f.homeA),
+        );
+        await expect(homeAsAnon(db, f.siteNameB)).resolves.toEqual(
+          home(f.homeB),
+        );
       }));
 
     it("still gives the home for a suspended organization and an inactive Site (no status is read, ruling Q6)", () =>
@@ -219,8 +222,10 @@ describe.skipIf(!ADMIN_URL)(
           [f.ta],
         );
         await db.query("set constraints all immediate");
-        expect(await homeAsAnon(db, name)).toEqual(home(f.homeA));
-        expect(await homeAsAnon(db, f.siteNameA)).toEqual(home(f.homeA));
+        await expect(homeAsAnon(db, name)).resolves.toEqual(home(f.homeA));
+        await expect(homeAsAnon(db, f.siteNameA)).resolves.toEqual(
+          home(f.homeA),
+        );
       }));
 
     it("answers exactly when the verified-host lookup answers an active website name that is not home (note 5: one normalization)", () =>
@@ -228,7 +233,8 @@ describe.skipIf(!ADMIN_URL)(
         const at300 = `${f.siteNameA}:${"0".repeat(299 - f.siteNameA.length)}`;
         const at301 = `${at300}0`;
         expect(Buffer.byteLength(at300)).toBe(300);
-        const spellings: Array<[string, boolean]> = [
+
+        const spellings: [string, boolean][] = [
           [f.siteNameA.toUpperCase(), true],
           [`${f.siteNameA}.`, true],
           [`${f.siteNameA}:443`, true],
@@ -238,20 +244,25 @@ describe.skipIf(!ADMIN_URL)(
           [at300, true],
           [at301, false],
         ];
+
         for (const [spelling, answers] of spellings) {
           const lookup = await resolveAsAnon(db, spelling);
+
           const lookupAnswers = lookup.some(
             (row) =>
               row.state === "active" &&
-              (row.surfaces as string[]).includes("website") &&
+              readStrings(row.surfaces).includes("website") &&
               row.is_home === false,
           );
+
           const homeRows = await homeAsAnon(db, spelling);
           expect(lookupAnswers, spelling).toBe(answers);
           expect(homeRows.length === 1, spelling).toBe(answers);
         }
-        expect(await homeAsAnon(db, null)).toEqual([]);
+
+        await expect(homeAsAnon(db, null)).resolves.toEqual([]);
         await db.query("savepoint null_lookup");
+
         try {
           await db.query("set local role anon");
           expect(
@@ -272,6 +283,7 @@ describe.skipIf(!ADMIN_URL)(
                            from aclexplode(p.proacl) a where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner) g) as grantees
            from pg_proc p where p.oid = 'public.resolve_home_host(text)'::regprocedure`,
       );
+
       expect(rows[0]).toEqual({
         prosecdef: true,
         provolatile: "s",
@@ -285,17 +297,27 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("holds the five field-policy rows of donor_portal_hosts.primary_domain to the manifest: public, visible on Mission Control and the public surface only", async () => {
-      const column = MANIFEST.record_types.donor_portal_hosts!.primary_domain!;
+      const column: Record<string, string | boolean> =
+        MANIFEST.record_types.donor_portal_hosts.primary_domain;
+
       expect(column.category).toBe("public");
-      const { rows } = await db.query(
+
+      const { rows } = await db.query<{
+        surface: string;
+        visible: boolean;
+        editable: boolean;
+        exportable: boolean;
+        category: string;
+      }>(
         "select surface, visible, editable, exportable, sensitivity_category::text as category from public.field_policies where record_type='donor_portal_hosts' and field_key='primary_domain' and tenant_id is null order by surface",
       );
+
       expect(rows).toEqual(
         [...MANIFEST.surfaces].sort().map((surface) => ({
           surface,
-          visible: column[surface]![0] === "v",
-          editable: column[surface]![1] === "e",
-          exportable: column[surface]![2] === "x",
+          visible: readText(column[surface]).startsWith("v"),
+          editable: readText(column[surface])[1] === "e",
+          exportable: readText(column[surface])[2] === "x",
           category: "public",
         })),
       );
@@ -312,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
           where has_table_privilege(r.role_name, 'public.'||t.table_name, 'SELECT')`,
         [[...SITE_TABLES]],
       );
+
       expect(rows).toEqual([]);
     });
   },

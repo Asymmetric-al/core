@@ -1,11 +1,13 @@
 "use client";
 
-import { type AppId } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
+import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
   AuthCard,
@@ -37,12 +39,16 @@ async function askCoreToRegister(address: string): Promise<string | null> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email: address }),
   });
-  if (response.ok) return null;
-  const { body } = await readJsonBody<{ code?: unknown; error?: unknown }>(
-    response,
-  );
-  return body?.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
-    typeof body.error === "string"
+
+  if (response.ok) {
+    return null;
+  }
+
+  const { body } = await readJsonBody(response);
+
+  return hasCodeText(body) &&
+    body.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
+    hasErrorText(body)
     ? body.error
     : REGISTRATION_FAILED_MESSAGE;
 }
@@ -61,9 +67,13 @@ export function RegisterScreen({
   const emailId = React.useId();
 
   const handleSubmit = React.useCallback(
-    async (event: React.FormEvent<HTMLFormElement>) => {
+    async (event: React.SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (!enabled || submissionInFlight.current) return;
+
+      if (!enabled || submissionInFlight.current) {
+        return;
+      }
+
       submissionInFlight.current = true;
       setIsSubmitting(true);
 
@@ -72,10 +82,13 @@ export function RegisterScreen({
         setNotice(null);
         const address = email.trim().toLowerCase();
         const refusal = await askCoreToRegister(address);
+
         if (refusal) {
           setError(refusal);
+
           return;
         }
+
         setNotice(
           `If ${address} can register here, we’ve sent it a link to choose your password and finish creating your account. It works once, in whichever browser you open it in. If nothing arrives in a few minutes, you may already have an account: sign in, or reset your password.`,
         );
@@ -99,7 +112,12 @@ export function RegisterScreen({
         </AuthCardHeader>
         <AuthCardContent>
           {enabled ? (
-            <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                runDetached(handleSubmit(event));
+              }}
+            >
               <div className="flex flex-col gap-2">
                 <AuthLabel htmlFor={emailId}>Email</AuthLabel>
                 <AuthInput
@@ -130,7 +148,7 @@ export function RegisterScreen({
             Already have an account?{" "}
             <Link
               href={loginHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
+              className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
             >
               Sign in
             </Link>

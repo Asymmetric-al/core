@@ -36,7 +36,9 @@ async function createFixture({
   const fixtureRoot = await mkdtemp(
     path.join(os.tmpdir(), "core-design-system-health-"),
   );
+
   temporaryRoots.push(fixtureRoot);
+
   for (const directory of [
     "apps/donor/app",
     "apps/donor/components",
@@ -47,6 +49,7 @@ async function createFixture({
   ]) {
     await mkdir(path.join(fixtureRoot, directory), { recursive: true });
   }
+
   for (const relative of [
     "packages/ui/package.json",
     "packages/ui/components.json",
@@ -61,6 +64,7 @@ async function createFixture({
       path.join(fixtureRoot, relative),
     );
   }
+
   await writeFile(
     path.join(fixtureRoot, "package.json"),
     JSON.stringify({
@@ -78,6 +82,7 @@ async function createFixture({
       dependencies: { "@asym/ui": "workspace:*" },
     }),
   );
+
   for (const workspace of ["apps/donor", "packages/ui"]) {
     await writeFile(
       path.join(fixtureRoot, workspace, "tsconfig.json"),
@@ -91,6 +96,7 @@ async function createFixture({
       }),
     );
   }
+
   await symlink(
     path.join(fixtureRoot, "packages/ui"),
     path.join(fixtureRoot, "node_modules/@asym/ui"),
@@ -101,6 +107,7 @@ async function createFixture({
     path.join(fixtureRoot, "packages/ui/node_modules"),
     "junction",
   );
+
   // Link individual packages by real path so Bun's relative store links stay valid.
   for (const [name, nodeModules] of [
     ["tailwindcss", "node_modules"],
@@ -116,12 +123,14 @@ async function createFixture({
       "junction",
     );
   }
+
   await writeFile(
     path.join(fixtureRoot, "apps/donor/app/globals.css"),
     brokenTheme
       ? '@import "./missing-core-theme.css";\n'
       : '@import "@asym/ui/styles/globals.css";\n',
   );
+
   if (brokenButton) {
     await writeFile(
       path.join(
@@ -131,6 +140,7 @@ async function createFixture({
       'export const Button = "button";\n',
     );
   }
+
   if (missingButton) {
     await rm(
       path.join(
@@ -139,21 +149,27 @@ async function createFixture({
       ),
     );
   }
+
   const requireFromRoot = createRequire(path.join(rootDir, "package.json"));
+
   const parserUrl = pathToFileURL(
     requireFromRoot.resolve("@typescript-eslint/parser"),
   ).href;
+
   const moduleUrl = pathToFileURL(
     path.join(rootDir, "tooling/eslint-config/design-system.mjs"),
   ).href;
+
   const config = `import parser from ${JSON.stringify(parserUrl)};
 import { designSystemConfig } from ${JSON.stringify(moduleUrl)};
 export default [{ files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"], languageOptions: { parser, parserOptions: { ecmaFeatures: { jsx: true } } } }, ...designSystemConfig({ workspace: "apps/donor", rootDir: ${JSON.stringify(fixtureRoot)} })${disabledRule ? ', { rules: { "shadcn/no-restyle": "warn" } }' : ""}];\n`;
+
   await mkdir(path.join(fixtureRoot, "tooling/quality"), { recursive: true });
   await writeFile(
     path.join(fixtureRoot, "tooling/quality/eslint-ui.config.mjs"),
     config,
   );
+
   return fixtureRoot;
 }
 
@@ -217,7 +233,9 @@ describe("design-system health", () => {
       'export const buttonVariants = () => "";\n',
     );
     // The upstream file-stat cache has a documented one-second TTL.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1100);
+    });
     await expect(
       verifyDesignSystemHealth({
         rootDir: fixtureRoot,
@@ -225,6 +243,7 @@ describe("design-system health", () => {
       }),
     ).rejects.toThrow(/Button|definition/i);
   }, 120_000);
+
   it("rejects a missing theme import instead of accepting fallback analysis", async () => {
     const fixtureRoot = await createFixture({ brokenTheme: true });
     await expect(

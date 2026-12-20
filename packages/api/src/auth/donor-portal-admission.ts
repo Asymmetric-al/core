@@ -21,15 +21,24 @@ export async function donorPortalLinkRedirect({
   tenantId,
   assignmentId,
 }: Pick<DocumentScope, "tenantId" | "assignmentId" | "userId">) {
-  if (isE2EAuthBypassEnabled() && userId.startsWith("e2e-")) return null;
+  if (isE2EAuthBypassEnabled() && userId.startsWith("e2e-")) {
+    return null;
+  }
+
   try {
     const client = await createClient({ tenantId, assignmentId });
     const donor = await findOwnDonor(client, { userId, tenantId });
-    if (donor.status === "found") return null;
-    if (donor.status === "none" && (await isNonOperator(client)))
+
+    if (donor.status === "found") {
+      return null;
+    }
+
+    if (donor.status === "none" && (await isNonOperator(client))) {
       return "/auth/claim";
+    }
   } catch {
     return "/no-access";
   }
+
   return "/no-access";
 }

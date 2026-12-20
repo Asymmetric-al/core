@@ -37,11 +37,22 @@ export const STUDIO_PAGE_FAMILIES: Record<
   },
 };
 
+export const STUDIO_PAGE_FAMILY_LIST: readonly StudioPageFamily[] = [
+  "standard",
+  "missionary",
+  "project",
+];
+
+function isStudioPageFamily(value: string): value is StudioPageFamily {
+  return value === "standard" || value === "missionary" || value === "project";
+}
+
 export function pageFamilyLabel(family: string | undefined): string | null {
-  if (!family) return null;
-  return family in STUDIO_PAGE_FAMILIES
-    ? STUDIO_PAGE_FAMILIES[family as StudioPageFamily].label
-    : null;
+  if (!family) {
+    return null;
+  }
+
+  return isStudioPageFamily(family) ? STUDIO_PAGE_FAMILIES[family].label : null;
 }
 
 export const STUDIO_TEMPLATES: readonly StudioTemplateDoc[] = PAGE_STARTERS.map(

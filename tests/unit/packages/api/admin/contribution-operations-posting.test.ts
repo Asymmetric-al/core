@@ -1,62 +1,77 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import "next/dist/server/node-environment-baseline";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "@asym/auth/e2e-auth";
+import { administrator, callerHeaders } from "./organization-funds-fixture";
+import {
+  getAdminClient,
+  inContributionRequest,
+  observeClients,
+  stubCaller,
+} from "./contribution-route-fixture";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(),
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  revalidateAdminContributionsCache: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", () => ({
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: mocks.getAuthContext,
-  requireAuth: mocks.requireAuth,
-  requireCapability: mocks.requireCapability,
-  requireRoleClass: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requestScopeOf: mocks.requestScopeOf,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: mocks.createAuditLogger,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: mocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: mocks.requestCarriesSupabaseSession,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
-  revalidateAdminContributionsCache: mocks.revalidateAdminContributionsCache,
-}));
-
+import {
+  afterAll,
+  onTestFinished,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import {
   contributionActionName,
   OPERATION_DEFINITIONS,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
+import { POST as submit } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import type { JsonObject } from "@asym/database/types";
 import {
-  POST,
-  POST_CORRECTION_REQUEST_DECISION,
-} from "../../../../../packages/api/src/admin/contribution-operations/route";
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 
-import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(expectUnusedAdminClient);
+
+const errorAnswer = z.looseObject({ error: z.string().optional() });
+
+const codeAnswer = z.looseObject({ code: z.string().optional() });
+
+const approveAnswer = z.looseObject({
+  result: z
+    .looseObject({
+      auditEventId: z.string().optional(),
+      idempotentReplay: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+const relinkAnswer = z.looseObject({
+  result: z.looseObject({ correctionId: z.string().nullish() }).optional(),
+});
+
+const reviewedRelinkAnswer = z.looseObject({
+  result: z
+    .looseObject({
+      approvalStatus: z.string().optional(),
+      correctionId: z.string().nullish(),
+      correctionRequestId: z.string().nullish(),
+    })
+    .optional(),
+});
+
+function POST(request: NextRequest) {
+  return inContributionRequest(request, () => submit(request));
+}
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -65,40 +80,18 @@ const OLD_DONOR_ID = "44444444-4444-4444-8444-444444444444";
 const NEW_DONOR_ID = "55555555-5555-4555-8555-555555555555";
 const PROFILE_ID = "66666666-6666-4666-8666-666666666666";
 const USER_ID = "77777777-7777-4777-8777-777777777777";
-const REQUEST_ID = "88888888-8888-4888-8888-888888888888";
 const IDEMPOTENCY_KEY = "99999999-9999-4999-8999-999999999999";
 const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
-
-function makeTableChain(result: { data: unknown; error: unknown }) {
-  const chain: Record<string, unknown> = {};
-  const returnChain = () => chain;
-  for (const method of [
-    "select",
-    "eq",
-    "in",
-    "neq",
-    "is",
-    "order",
-    "limit",
-    "insert",
-    "update",
-  ]) {
-    chain[method] = vi.fn(returnChain);
-  }
-  chain.maybeSingle = vi.fn().mockResolvedValue(result);
-  chain.single = vi.fn().mockResolvedValue(result);
-  chain.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve(result).then(resolve);
-  return chain;
-}
 
 function makeAdminStub(options: {
   stagedStatus?: string;
   approvalMode?: "no_approval_required" | "separation_of_duties";
-  pendingRequest?: Record<string, unknown> | null;
+  pendingRequest?: JsonObject | null;
 }) {
-  const auditInserts: Array<Record<string, unknown>> = [];
-  const correctionInserts: Array<Record<string, unknown>> = [];
+  const auditInserts: JsonObject[] = [];
+  const correctionInserts: JsonObject[] = [];
+  const requestInserts: JsonObject[] = [];
+
   const stagedRow = {
     id: STAGED_GIFT_ID,
     donation_id: DONATION_ID,
@@ -110,6 +103,7 @@ function makeAdminStub(options: {
     twenty_record_id: null,
     updated_at: STAGED_UPDATED_AT,
   };
+
   const donationRow = {
     id: DONATION_ID,
     tenant_id: TENANT_ID,
@@ -144,124 +138,195 @@ function makeAdminStub(options: {
     intake_format: "line_based",
   };
 
-  const client = {
-    from: vi.fn((table: string) => {
-      if (table === "contribution_approval_policies") {
-        return makeTableChain({
-          data:
-            options.approvalMode === "no_approval_required"
-              ? {
-                  ownership_mode: "no_approval_required",
-                  suppressed_gates: [],
-                  stronger_approval_categories: [],
-                }
-              : null,
-          error: null,
-        });
-      }
-      if (table === "donations") {
-        return makeTableChain({ data: donationRow, error: null });
-      }
-      if (table === "staged_gifts") {
-        return makeTableChain({ data: stagedRow, error: null });
-      }
-      if (table === "donors") {
-        return makeTableChain({
-          data: {
-            id: OLD_DONOR_ID,
-            profile_id: null,
-            name: "Alice Donor",
-            email: "alice@example.test",
-            phone: null,
-            mobile: null,
-            location: null,
-            organization: null,
-          },
-          error: null,
-        });
-      }
-      if (table === "contribution_operation_audit_events") {
-        const chain = makeTableChain({
-          data: [],
-          error: null,
-        });
-        chain.insert = vi.fn((payload: Record<string, unknown>) => {
-          auditInserts.push(payload);
-          return makeTableChain({
-            data: { id: "audit-1" },
-            error: null,
-          });
-        });
-        return chain;
-      }
-      if (table === "contribution_corrections") {
-        const chain = makeTableChain({
-          data: [],
-          error: null,
-        });
-        chain.insert = vi.fn((payload: Record<string, unknown>) => {
-          correctionInserts.push(payload);
-          return makeTableChain({
-            data: { id: "corr-1" },
-            error: null,
-          });
-        });
-        return chain;
-      }
-      if (table === "contribution_correction_requests") {
-        if (options.pendingRequest) {
-          return makeTableChain({
-            data: options.pendingRequest,
-            error: null,
-          });
-        }
-        return makeTableChain({ data: [], error: null });
-      }
-      if (table === "contribution_notification_policies") {
-        return makeTableChain({
-          data: {
-            donor_relink_mode: "suppressed",
-          },
-          error: null,
-        });
-      }
-      if (table === "tenant_stripe_keys") {
-        return makeTableChain({ data: null, error: null });
-      }
-      return makeTableChain({ data: [], error: null });
-    }),
-    rpc: vi.fn(async (fn: string) =>
-      fn === "mail_read_tenant_sender"
-        ? { data: null, error: null }
-        : { data: null, error: { code: "42883", message: fn } },
-    ),
-  } as unknown as AdminSupabaseClient;
+  const tables = new Map<string, JsonObject[]>([
+    [
+      "contribution_approval_policies",
+      options.approvalMode === "no_approval_required"
+        ? [
+            {
+              ownership_mode: "no_approval_required",
+              suppressed_gates: [],
+              stronger_approval_categories: [],
+            },
+          ]
+        : [],
+    ],
+    ["staged_gifts", [stagedRow]],
+    ["donations", [donationRow]],
+    [
+      "donors",
+      [
+        {
+          id: OLD_DONOR_ID,
+          profile_id: null,
+          name: "Alice Donor",
+          email: "alice@example.test",
+          phone: null,
+          mobile: null,
+          location: null,
+          organization: null,
+        },
+      ],
+    ],
+    [
+      "contribution_notification_policies",
+      [{ donor_relink_mode: "suppressed" }],
+    ],
+    [
+      "contribution_correction_requests",
+      options.pendingRequest ? [options.pendingRequest] : [],
+    ],
+    ["tenant_stripe_keys", []],
+    ["contribution_adjustments", []],
+    ["contribution_corrections", []],
+    ["contribution_operation_audit_events", []],
+    ["audit_logs", []],
+    ["staged_gift_allocations", []],
+    ["posted_gifts", []],
+    ["donation_crm_links", []],
+  ]);
 
-  return { client, auditInserts, correctionInserts };
+  const inserts = new Map([
+    [
+      "contribution_operation_audit_events",
+      { rows: auditInserts, id: "audit-1" },
+    ],
+    ["contribution_corrections", { rows: correctionInserts, id: "corr-1" }],
+    [
+      "contribution_correction_requests",
+      { rows: requestInserts, id: "request-1" },
+    ],
+  ]);
+
+  const read = vi.fn<typeof fetch>(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const name = z.string().parse(pathname.split("/").at(-1));
+
+    if (pathname.includes("/rpc/")) {
+      if (name === "mail_read_tenant_sender") {
+        return Response.json(null);
+      }
+
+      throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    const insert = inserts.get(name);
+
+    if (init?.method === "POST" && insert) {
+      insert.rows.push(
+        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+      );
+
+      return Response.json({ id: insert.id });
+    }
+
+    const rows = tables.get(name);
+
+    if (!rows) {
+      throw new Error(`Unexpected contribution table ${name}`);
+    }
+
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      return Response.json(rows[0] ?? null);
+    }
+
+    return Response.json(rows);
+  });
+
+  onTestFinished(() => {
+    for (const result of read.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  });
+
+  const client = Object.assign(createFakeSupabaseClient(read), { read });
+
+  return { client, auditInserts, correctionInserts, requestInserts };
+}
+
+function stubSession(
+  tables: ReturnType<typeof makeAdminStub>["client"],
+  rpc: (
+    fn: string,
+    args: JsonObject,
+  ) => Promise<{ data: unknown; error: unknown }>,
+) {
+  const dispatch = vi.fn<typeof fetch>(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (!pathname.includes("/rpc/")) {
+      return await tables.read(input, init);
+    }
+
+    const fn = z.string().parse(pathname.split("/").at(-1));
+
+    if (fn === "staff_staged_gift_holds") {
+      return Response.json([]);
+    }
+
+    if (
+      fn !== "approve_and_post_staged_gift" &&
+      fn !== "relink_staged_gift_donor"
+    ) {
+      throw new Error(`Unexpected RPC ${fn}`);
+    }
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    const { data, error } = await rpc(fn, args);
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  });
+
+  onTestFinished(() => {
+    for (const result of dispatch.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  });
+  stubCaller(
+    {
+      ...administrator,
+      userId: USER_ID,
+      tenantId: TENANT_ID,
+      profileId: PROFILE_ID,
+      email: null,
+    },
+    dispatch,
+    "caller-jwt",
+  );
+
+  return observeClients();
+}
+
+function postAction(body: JsonObject) {
+  return POST(
+    new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...callerHeaders(administrator, "caller-jwt"),
+        },
+        body: JSON.stringify(body),
+      },
+    ),
+  );
 }
 
 describe("WP8b PR 2b contribution operations posting and relink commands", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getAuthContext.mockResolvedValue({
-      userId: USER_ID,
-      profileId: PROFILE_ID,
-      tenantId: TENANT_ID,
-      role: "admin",
-      roleClass: "staff",
-      capabilities: [
-        "admin.gifts.manage",
-        "contributions.view_detail",
-        "contributions.apply_corrections",
-        "contributions.approve_corrections",
-        "contributions.request_corrections",
-      ],
-    });
-    mocks.requestScopeOf.mockReturnValue({
-      tenantId: TENANT_ID,
-      assignmentId: "assign-1",
-    });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(true);
   });
 
   it("advertises approve_staged_gift as available for received and needs_review gifts even with external CRM posting retired", () => {
@@ -274,15 +339,18 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         },
         paymentStatus: "completed",
       });
+
       const approve = entries.find(
         (entry) => entry.actionType === "approve_staged_gift",
       );
+
       expect(approve).toMatchObject({
         available: true,
         blockedReason: null,
         nextStep: null,
       });
     }
+
     expect(OPERATION_DEFINITIONS.approve_staged_gift.title).toBe(
       "Approve and post gift",
     );
@@ -291,113 +359,76 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     );
   });
 
-  it("wires approveStagedGift and relinkDonor only when a caller sessionClient is supplied and maps RPC SQLSTATEs", async () => {
-    const { client: admin } = makeAdminStub({});
-    const withoutSession = createContributionActionDependencies(admin);
-    expect(withoutSession.approveStagedGift).toBeUndefined();
-    expect(withoutSession.relinkDonor).toBeUndefined();
+  it("leaves approval and relink out of the shared action dependencies and maps their SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself, so the dependency factory no longer takes a session)", async () => {
+    const { client: admin } = makeAdminStub({
+      approvalMode: "no_approval_required",
+    });
+
+    const shared = createContributionActionDependencies(admin);
+    expect("approveStagedGift" in shared).toBe(false);
+    expect("relinkDonor" in shared).toBe(false);
 
     const rpc = vi
       .fn()
-      .mockResolvedValueOnce({
-        data: { posted_gift_id: "posted-1", duplicate: false },
-        error: null,
-      })
       .mockResolvedValueOnce({
         data: null,
         error: { code: "23514", message: "staged_gift_held" },
       })
       .mockResolvedValueOnce({
-        data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
-        error: null,
-      })
-      .mockResolvedValueOnce({
         data: null,
         error: { code: "42501", message: "forbidden" },
       });
-    const sessionClient = { rpc } as unknown as RequestSessionClient;
-    const withSession = createContributionActionDependencies(admin, {
-      sessionClient,
-    });
 
-    expect(withSession.approveStagedGift).toBeDefined();
-    expect(withSession.relinkDonor).toBeDefined();
+    stubSession(admin, rpc);
 
-    await withSession.approveStagedGift!({
-      tenantId: TENANT_ID,
+    const held = await postAction({
       contributionId: DONATION_ID,
       stagedGiftId: STAGED_GIFT_ID,
-      actorProfileId: PROFILE_ID,
-      note: "Verified split lines",
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
       expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
       idempotencyKey: IDEMPOTENCY_KEY,
-    });
-    expect(rpc).toHaveBeenNthCalledWith(1, "approve_and_post_staged_gift", {
-      p_tenant_id: TENANT_ID,
-      p_staged_gift_id: STAGED_GIFT_ID,
-      p_expected_updated_at: STAGED_UPDATED_AT,
-      p_idempotency_key: IDEMPOTENCY_KEY,
-      p_reason: "Verified split lines",
+      reason: "Held gift attempt",
+      payload: {},
     });
 
-    await expect(
-      withSession.approveStagedGift!({
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        stagedGiftId: STAGED_GIFT_ID,
-        actorProfileId: PROFILE_ID,
-        note: "Held gift attempt",
-        expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-        idempotencyKey: IDEMPOTENCY_KEY,
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message:
-        "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
-    });
+    expect(held.status).toBe(409);
+    expect(errorAnswer.parse(await held.json()).error).toBe(
+      "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
+    );
 
-    const relinkResult = await withSession.relinkDonor!({
-      tenantId: TENANT_ID,
+    const forbidden = await postAction({
       contributionId: DONATION_ID,
-      donorId: NEW_DONOR_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
       expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-      idempotencyKey: "relink-key",
-      reason: "Merged duplicate donor record",
-    });
-    expect(rpc).toHaveBeenNthCalledWith(3, "relink_staged_gift_donor", {
-      p_tenant_id: TENANT_ID,
-      p_staged_gift_id: STAGED_GIFT_ID,
-      p_donor_id: NEW_DONOR_ID,
-      p_expected_updated_at: STAGED_UPDATED_AT,
-      p_reason: "Merged duplicate donor record",
-    });
-    expect(relinkResult).toEqual({
-      before: { donorId: OLD_DONOR_ID },
-      after: { donorId: NEW_DONOR_ID },
+      reason: "Unauthorized relink attempt",
+      confirmationToken: "confirm-forbidden",
+      payload: { donorId: NEW_DONOR_ID },
     });
 
-    await expect(
-      withSession.relinkDonor!({
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        donorId: NEW_DONOR_ID,
-        expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-        idempotencyKey: "relink-key-2",
-        reason: "Unauthorized relink attempt",
-      }),
-    ).rejects.toMatchObject({
-      status: 403,
-      message:
-        "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
-    });
+    expect(forbidden.status).toBe(403);
+    expect(errorAnswer.parse(await forbidden.json()).error).toBe(
+      "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
+    );
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses approve_staged_gift and donor_relink with 401 SESSION_REQUIRED when the request carries no Supabase session", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(false);
+
+    getAdminClient.mockReturnValue({ client: admin, error: null });
+    vi.stubEnv("E2E_AUTH_BYPASS", "1");
+    vi.stubEnv("ASYM_E2E_AUTH_SURFACE", "admin");
+
+    const cookie = await createE2EAuthCookieValue({
+      role: "admin",
+      userId: USER_ID,
+      tenantId: TENANT_ID,
+      profileId: PROFILE_ID,
+    });
 
     for (const body of [
       {
@@ -415,58 +446,56 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         payload: { donorId: NEW_DONOR_ID },
       },
     ]) {
+      const count = observeClients();
+      const start = count();
+
       const response = await POST(
         new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
           {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+              "x-asym-role-class": "staff",
+            },
             body: JSON.stringify(body),
           },
         ),
       );
+
       expect(response.status).toBe(401);
-      const json = (await response.json()) as { code?: string };
+      const json = codeAnswer.parse(await response.json());
       expect(json.code).toBe("SESSION_REQUIRED");
-      expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+      expect(count() - start).toBe(1);
     }
   });
 
-  it("executes POST approve_staged_gift via caller session RPC and records posted audit status", async () => {
+  it("executes POST approve_staged_gift via caller session RPC and answers with the posted gift as its audit reference (D-18, AL-2681: approve_and_post_staged_gift writes the staged_gift_posted audit row itself, so the route writes no service-role operation audit row)", async () => {
     const { client: admin, auditInserts } = makeAdminStub({});
+
     const rpc = vi.fn().mockResolvedValue({
       data: { posted_gift_id: "posted-1", duplicate: false },
       error: null,
     });
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
 
-    const response = await POST(
-      new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer caller-jwt",
-          },
-          body: JSON.stringify({
-            contributionId: DONATION_ID,
-            stagedGiftId: STAGED_GIFT_ID,
-            actionType: "approve_staged_gift",
-            sourceSurface: "contribution_hub",
-            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-            idempotencyKey: IDEMPOTENCY_KEY,
-            reason: "Checked allocations",
-            payload: {},
-          }),
-        },
-      ),
-    );
+    const countClients = stubSession(admin, rpc);
 
-    const body = await response.json();
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "approve_staged_gift",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+      idempotencyKey: IDEMPOTENCY_KEY,
+      reason: "Checked allocations",
+      payload: {},
+    });
+
+    const body = approveAnswer.parse(await response.json());
+
     expect(response.status, JSON.stringify(body)).toBe(200);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(countClients()).toBe(2);
     expect(rpc).toHaveBeenCalledWith("approve_and_post_staged_gift", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
@@ -474,108 +503,92 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_idempotency_key: IDEMPOTENCY_KEY,
       p_reason: "Checked allocations",
     });
-    expect(auditInserts[0]?.downstream_effects).toEqual({
-      stagedGiftStatus: "posted",
-    });
+    expect(body.result?.auditEventId).toBe("posted-1");
+    expect(body.result?.idempotentReplay).toBe(false);
+    expect(auditInserts).toHaveLength(0);
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("executes POST donor_relink via caller session RPC when direct apply is permitted", async () => {
+  it("executes POST donor_relink via caller session RPC when direct apply is permitted (D-18, AL-2681: the route calls the six-argument relink_staged_gift_donor with the screen's source surface and answers with the correction the command wrote)", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
+
     const rpc = vi.fn().mockResolvedValue({
-      data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
+      data: { correction_id: "corr-1", updated_at: STAGED_UPDATED_AT },
       error: null,
     });
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
 
-    const response = await POST(
-      new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer caller-jwt",
-          },
-          body: JSON.stringify({
-            contributionId: DONATION_ID,
-            actionType: "donor_relink",
-            sourceSurface: "contribution_hub",
-            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
-            reason: "Merged duplicate donor",
-            confirmationToken: "confirm-relink",
-            payload: { donorId: NEW_DONOR_ID },
-          }),
-        },
-      ),
-    );
+    const countClients = stubSession(admin, rpc);
 
-    const body = await response.json();
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+      reason: "Merged duplicate donor",
+      confirmationToken: "confirm-relink",
+      payload: { donorId: NEW_DONOR_ID },
+    });
+
+    const body = relinkAnswer.parse(await response.json());
+
     expect(response.status, JSON.stringify(body)).toBe(200);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(countClients()).toBe(2);
     expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
       p_donor_id: NEW_DONOR_ID,
       p_expected_updated_at: STAGED_UPDATED_AT,
       p_reason: "Merged duplicate donor",
+      p_source_surface: "contribution_hub",
     });
+    expect(body.result?.correctionId).toBe("corr-1");
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "donor_relink",
-    "retry_staged_gift",
-    "crm_repost",
-    "metadata_update",
-  ])(
-    "refuses approving a stored %s request with 501 before opening a caller session or loading policy",
-    async (actionType) => {
-      const pendingRequest = {
-        id: REQUEST_ID,
-        tenant_id: TENANT_ID,
-        donation_id: DONATION_ID,
-        action_type: actionType,
-        status: "pending",
-        payload: { donorId: NEW_DONOR_ID },
-        reason: "Merged duplicate donor",
-        requested_by_profile_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        decided_by_profile_id: null,
-        decided_at: null,
-        decision_reason: null,
-        source_surface: "contribution_hub",
-        expected_revision: null,
-        idempotency_key: "req-idem-1",
-        applied_adjustment_id: null,
-        follow_up_task_id: null,
-        receipt_delivery_proposal: null,
-        created_at: "2026-12-01T07:05:00.000Z",
-        updated_at: "2026-12-01T07:05:00.000Z",
-      };
-      const { client: admin } = makeAdminStub({ pendingRequest });
-      mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-      mocks.requestCarriesSupabaseSession.mockReturnValue(true);
+  it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
+    const {
+      client: admin,
+      correctionInserts,
+      requestInserts,
+    } = makeAdminStub({
+      approvalMode: "separation_of_duties",
+    });
 
-      const refusedRes = await POST_CORRECTION_REQUEST_DECISION(
-        new NextRequest(
-          `http://localhost/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              decision: "approve",
-              reason: "Approved donor merge",
-            }),
-          },
-        ),
-        { params: Promise.resolve({ requestId: REQUEST_ID }) },
-      );
-      expect(refusedRes.status).toBe(501);
-      expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-      expect(admin.from).not.toHaveBeenCalledWith(
-        "contribution_approval_policies",
-      );
-    },
-  );
+    const rpc = vi.fn().mockResolvedValue({
+      data: { correction_id: "corr-1", updated_at: STAGED_UPDATED_AT },
+      error: null,
+    });
+
+    const countClients = stubSession(admin, rpc);
+
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      actionType: "donor_relink",
+      sourceSurface: "donor_crm_record",
+      expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+      reason: "Merged duplicate donor",
+      confirmationToken: "confirm-relink-sod",
+      payload: { donorId: NEW_DONOR_ID },
+    });
+
+    const body = reviewedRelinkAnswer.parse(await response.json());
+
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(countClients()).toBe(2);
+    expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
+      p_tenant_id: TENANT_ID,
+      p_staged_gift_id: STAGED_GIFT_ID,
+      p_donor_id: NEW_DONOR_ID,
+      p_expected_updated_at: STAGED_UPDATED_AT,
+      p_reason: "Merged duplicate donor",
+      p_source_surface: "donor_crm_record",
+    });
+    expect(requestInserts).toHaveLength(0);
+    expect(correctionInserts).toHaveLength(0);
+    expect(body.result?.correctionId).toBe("corr-1");
+    expect(body.result?.correctionRequestId).toBeUndefined();
+    expect(body.result?.approvalStatus).not.toBe("pending_approval");
+  });
 });

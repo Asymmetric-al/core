@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { FIXTURE } from "./helpers";
+import { FIXTURE, gate } from "./helpers";
 
 test("work map actions keep their click targets as fonts arrive", async ({
   context,
@@ -17,7 +17,7 @@ test("work map actions keep their click targets as fonts arrive", async ({
     downloadThroughput: 4_000_000 / 8,
     uploadThroughput: 1_500_000 / 8,
   });
-  const fonts = Promise.withResolvers<void>();
+  const fonts = gate();
   await page.route("**/*.woff2", async (route) => {
     await fonts.promise;
     await route.continue();
@@ -25,18 +25,23 @@ test("work map actions keep their click targets as fonts arrive", async ({
 
   try {
     await page.goto("/#map", { waitUntil: "domcontentloaded" });
+
     const lane = page.getByRole("region", {
       name: "#101 · round 2 · repair route",
     });
+
     const issue = lane.getByRole("button", { name: "Open issue #101" });
     const run = lane.getByRole("button", { name: "Open run", exact: true });
+
     const positions = () =>
       Promise.all([issue.boundingBox(), run.boundingBox()]);
+
     const labelBounds = () =>
       run.getByText("Open run", { exact: true }).evaluate((label) => {
         const text = document.createRange();
         text.selectNodeContents(label);
         const { x, y, width, height } = text.getBoundingClientRect();
+
         return { x, y, width, height };
       });
 

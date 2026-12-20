@@ -109,46 +109,77 @@ const checkAnswerSchema = z.object({
 });
 
 export type DomainView = z.infer<typeof domainViewSchema>;
+
 export type AttemptView = z.infer<typeof attemptViewSchema>;
+
 export type DomainOnboardingList = z.infer<typeof domainOnboardingListSchema>;
+
 export type HostingProviderVerification = z.infer<
   typeof hostingProviderVerificationSchema
 >;
+
 export type DomainCheckAnswer = z.infer<typeof checkAnswerSchema>;
 
 export class DomainOnboardingError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly hostingProviderVerification?: HostingProviderVerification;
+
   constructor(
-    readonly status: number,
-    readonly code: string | null,
+    status: number,
+    code: string | null,
     message: string,
-    readonly hostingProviderVerification?: HostingProviderVerification,
+    hostingProviderVerification?: HostingProviderVerification,
   ) {
     super(message);
     this.name = "DomainOnboardingError";
+    this.status = status;
+    this.code = code;
+    this.hostingProviderVerification = hostingProviderVerification;
   }
 }
 
 const UNAVAILABLE_MESSAGE =
   "Domains could not be loaded or updated right now. Try again.";
 
-async function sendDomainRequest<T>(
+type DomainRequestBody =
+  | {
+      host: string;
+      siteId: string | null;
+      surfaces: ["website"];
+      environment?: "production" | "preview";
+    }
+  | {
+      host?: string;
+      attemptId?: string;
+      generation?: number;
+    }
+  | { attemptId: string }
+  | { host: string };
+
+async function fetchDomainPayload(
   path: string,
-  schema: z.ZodType<T>,
-  init: { method: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
-): Promise<T> {
+  init: {
+    method: "GET" | "POST";
+    body?: DomainRequestBody;
+    signal?: AbortSignal;
+  },
+): Promise<{ status: number; payload: unknown }> {
+  const headers: HeadersInit =
+    init.body === undefined
+      ? { Accept: "application/json" }
+      : { Accept: "application/json", "Content-Type": "application/json" };
+
   const response = await ownApiFetch(path, {
     method: init.method,
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      ...(init.body === undefined
-        ? {}
-        : { "Content-Type": "application/json" }),
-    },
+    headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init.signal,
   });
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const err = z
       .object({
@@ -159,6 +190,7 @@ async function sendDomainRequest<T>(
           hostingProviderVerificationSchema.optional(),
       })
       .safeParse(payload);
+
     throw new DomainOnboardingError(
       response.status,
       err.success ? (err.data.code ?? null) : null,
@@ -168,11 +200,34 @@ async function sendDomainRequest<T>(
       err.success ? err.data.hostingProviderVerification : undefined,
     );
   }
+
+  return { status: response.status, payload };
+}
+
+async function sendDomainRequest<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  init: {
+    method: "GET" | "POST";
+    body?: DomainRequestBody;
+    signal?: AbortSignal;
+  },
+): Promise<T> {
+  const { status, payload } = await fetchDomainPayload(path, init);
   const parsed = schema.safeParse(payload);
+
   if (!parsed.success) {
-    throw new DomainOnboardingError(response.status, null, UNAVAILABLE_MESSAGE);
+    throw new DomainOnboardingError(status, null, UNAVAILABLE_MESSAGE);
   }
+
   return parsed.data;
+}
+
+async function sendDomainMutation(
+  path: string,
+  body: DomainRequestBody,
+): Promise<void> {
+  await fetchDomainPayload(path, { method: "POST", body });
 }
 
 export function loadDomainOnboarding(
@@ -188,15 +243,12 @@ export function addDomainVerification(input: {
   host: string;
   siteId: string | null;
   environment?: "production" | "preview";
-}): Promise<unknown> {
-  return sendDomainRequest("/api/admin/domains", z.unknown(), {
-    method: "POST",
-    body: {
-      host: input.host,
-      siteId: input.siteId,
-      surfaces: ["website"],
-      environment: input.environment,
-    },
+}): Promise<void> {
+  return sendDomainMutation("/api/admin/domains", {
+    host: input.host,
+    siteId: input.siteId,
+    surfaces: ["website"],
+    environment: input.environment,
   });
 }
 
@@ -211,16 +263,10 @@ export function checkDomainVerification(input: {
   });
 }
 
-export function cancelDomainVerification(attemptId: string): Promise<unknown> {
-  return sendDomainRequest("/api/admin/domains/cancel", z.unknown(), {
-    method: "POST",
-    body: { attemptId },
-  });
+export function cancelDomainVerification(attemptId: string): Promise<void> {
+  return sendDomainMutation("/api/admin/domains/cancel", { attemptId });
 }
 
-export function activateDomain(host: string): Promise<unknown> {
-  return sendDomainRequest("/api/admin/domains/activate", z.unknown(), {
-    method: "POST",
-    body: { host },
-  });
+export function activateDomain(host: string): Promise<void> {
+  return sendDomainMutation("/api/admin/domains/activate", { host });
 }

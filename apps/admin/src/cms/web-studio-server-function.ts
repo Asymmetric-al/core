@@ -6,9 +6,10 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_MESSAGES,
   webStudioRefusalDigest,
-  type WebStudioRefusal,
 } from "./auth/web-studio-refusal";
+import type { WebStudioRefusal } from "./auth/web-studio-refusal";
 import { readWebStudioSelection } from "./web-studio-access";
+import { WebStudioServerFunctionUnavailableError } from "./web-studio-server-function-unavailable-error";
 
 import type { WebStudioSelectionState } from "./web-studio-access";
 
@@ -32,43 +33,51 @@ import type { WebStudioSelectionState } from "./web-studio-access";
  */
 
 /** A refused server function: Next keeps the digest, which names the refusal. */
-export class WebStudioServerFunctionRefusal extends Error {
+export class WebStudioServerFunctionRefusalError extends Error {
   readonly digest: string;
+  readonly refusal: WebStudioRefusal;
 
-  constructor(readonly refusal: WebStudioRefusal) {
+  constructor(refusal: WebStudioRefusal) {
     super(WEB_STUDIO_REFUSAL_MESSAGES[refusal]);
-    this.name = "WebStudioServerFunctionRefusal";
+    this.name = "WebStudioServerFunctionRefusalError";
     this.digest = webStudioRefusalDigest(refusal);
+    this.refusal = refusal;
   }
 }
+
+export { WebStudioServerFunctionRefusalError as WebStudioServerFunctionRefusal };
 
 /**
  * The person's rows could not be read: an ordinary failure, with no refusal
  * in its digest, so the document asks nobody to choose again and the person
  * can retry (JR2's rule; last read of the first release, L3).
  */
-export class WebStudioServerFunctionUnavailable extends Error {
-  constructor() {
-    super(
-      "Web Studio could not check your organization just now. Please try again.",
-    );
-    this.name = "WebStudioServerFunctionUnavailable";
-  }
-}
+export {
+  WebStudioServerFunctionUnavailableError,
+  WebStudioServerFunctionUnavailableError as WebStudioServerFunctionUnavailable,
+} from "./web-studio-server-function-unavailable-error";
 
 /** Why a server function with these claims may not run, or `null` when it may. */
 export function webStudioServerFunctionRefusal(
   claims: Headers,
   selection: Exclude<WebStudioSelectionState, { kind: "unavailable" }>,
 ): WebStudioRefusal | null {
-  if (selection.kind === "signed_out") return "no_session";
-  if (selection.kind === "none") return "no_selection";
+  if (selection.kind === "signed_out") {
+    return "no_session";
+  }
+
+  if (selection.kind === "none") {
+    return "no_selection";
+  }
+
   const tenantId = claims.get(WEB_STUDIO_CLAIM_TENANT_HEADER)?.trim();
   const assignmentId = claims.get(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER)?.trim();
+
   const generationHolds =
     selection.generation === undefined ||
     claims.get(WEB_STUDIO_CLAIM_GENERATION_HEADER) ===
       String(selection.generation);
+
   return tenantId === selection.tenantId &&
     assignmentId === selection.assignmentId &&
     generationHolds
@@ -84,10 +93,16 @@ export async function runForWebStudioDocument<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const selection = await readWebStudioSelection();
+
   if (selection.kind === "unavailable") {
-    throw new WebStudioServerFunctionUnavailable();
+    throw new WebStudioServerFunctionUnavailableError();
   }
+
   const refusal = webStudioServerFunctionRefusal(await headers(), selection);
-  if (refusal) throw new WebStudioServerFunctionRefusal(refusal);
-  return run();
+
+  if (refusal) {
+    throw new WebStudioServerFunctionRefusalError(refusal);
+  }
+
+  return await run();
 }

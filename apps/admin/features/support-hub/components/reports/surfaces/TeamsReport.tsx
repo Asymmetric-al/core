@@ -18,7 +18,8 @@ export function TeamsReport() {
   const teams = useSupportTeams();
   const series = report.data;
   const { rootRef, ...reportStatus } = useReportStatus([report, teams]);
-  if (reportStatus.isError || reportStatus.isLoading)
+
+  if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
@@ -27,7 +28,7 @@ export function TeamsReport() {
           hideBusinessHours
           trailing={
             <ReportExportMenu
-              items={[{ label: "Conversations per team", series: series }]}
+              items={[{ label: "Conversations per team", series }]}
               disabled
               disabledReason={
                 reportStatus.isError
@@ -51,6 +52,8 @@ export function TeamsReport() {
         )}
       </div>
     );
+  }
+
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       {/* Team counts are conversations created in the window, per team: no
@@ -61,7 +64,7 @@ export function TeamsReport() {
         hideBusinessHours
         trailing={
           <ReportExportMenu
-            items={[{ label: "Conversations per team", series: series }]}
+            items={[{ label: "Conversations per team", series }]}
           />
         }
       />

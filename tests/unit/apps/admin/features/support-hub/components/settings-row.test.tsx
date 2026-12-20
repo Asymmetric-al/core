@@ -15,7 +15,7 @@ function describedText(element: HTMLElement): string {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
@@ -35,9 +35,11 @@ describe("SettingsRow control relationships", () => {
     expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.click(trigger);
+
     const search = await screen.findByRole("combobox", {
       name: "Search options",
     });
+
     expect(search.id).not.toBe(trigger.id);
   });
 
@@ -97,14 +99,20 @@ describe("SettingsRow control relationships", () => {
     );
   });
 
-  it("keeps the two-column grid layout for horizontal rows", () => {
+  it("uses two columns only when the settings panel can accommodate them", () => {
     const { container } = render(
       <SettingsRow label="Name">
         <Input />
       </SettingsRow>,
     );
-    expect(container.innerHTML).toContain(
-      "sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]",
-    );
+
+    const row = container.querySelector(".grid");
+    expect(row?.classList.contains("grid-cols-1")).toBe(true);
+    expect(
+      row?.classList.contains(
+        "@lg/settings-panel:grid-cols-[minmax(0,240px)_minmax(0,1fr)]",
+      ),
+    ).toBe(true);
+    expect(row?.className).not.toContain("sm:grid-cols-");
   });
 });

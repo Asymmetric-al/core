@@ -9,6 +9,9 @@ export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
 export const MEMBER_INVITATION_EVENT = "membership/invitation.requested";
 
+export const CONTRIBUTION_RECEIPT_RESEND_EVENT =
+  "contributions/receipt-resend.requested";
+
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
 
@@ -24,6 +27,7 @@ const SENSITIVE_CONTEXT_KEY_PATTERN =
 
 const CONTEXT_KEY_WORD_PATTERN =
   /[A-Z]+(?=[vV][0-9])|[A-Z]?[a-z]+?(?=v[0-9])|[A-Z]+s(?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+
 const SIGNING_WORDS = new Set(["signed", "sas"]);
 const LOCATOR_WORD_PATTERN = /^(?:url|uri|link|href)s?$/;
 const SIGNED_LOCATOR_WORD_PATTERN = /^(?:signed|sas)(?:url|uri|link|href)s?$/;
@@ -97,7 +101,7 @@ const safeContextSchema = z
  */
 export const workflowEventEnvelopeSchema = z
   .object({
-    tenantId: z.string().uuid(),
+    tenantId: z.uuid(),
     workflowName: z.string().min(1),
     schemaVersion: z.literal(1),
     subject: z
@@ -106,7 +110,7 @@ export const workflowEventEnvelopeSchema = z
         id: z.string().min(1).max(128),
       })
       .strict(),
-    dispatchRequestId: z.string().uuid().optional(),
+    dispatchRequestId: z.uuid().optional(),
     context: safeContextSchema.optional(),
   })
   .strict();
@@ -121,6 +125,26 @@ export const memberInvitationEvent = z
       .strict(),
     dispatchRequestId: z.guid(),
     context: z.object({}).strict().optional(),
+  })
+  .strict();
+
+export const receiptResendEvent = z
+  .object({
+    tenantId: z.guid(),
+    workflowName: z.literal(CONTRIBUTION_RECEIPT_RESEND_EVENT),
+    schemaVersion: z.literal(1),
+    subject: z
+      .object({ type: z.literal("staged_gift"), id: z.guid() })
+      .strict(),
+    dispatchRequestId: z.guid(),
+    context: z
+      .object({
+        donationId: z.guid(),
+        resendOf: z.guid().nullable(),
+        requestedBy: z.string().max(128).nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

@@ -1,8 +1,11 @@
 import {
   queryOnce,
   supabaseCollectionOptions,
-} from "@supabase-labs/tanstack-db";
-import { afterEach, describe, expect, it, vi } from "vitest";
+} from "../../../../packages/database/node_modules/@supabase-labs/tanstack-db/dist/index.mjs";
+import type { Database } from "@asym/database/types";
+import { createClient } from "@supabase/supabase-js";
+import { isText } from "../../../../packages/auth/guards";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 // The published adapter is ESM. A relative package-directory import bypasses
 // its exports conditions in Vitest and selects the CJS main, creating a second
@@ -14,8 +17,9 @@ import {
   createLiveQueryCollection,
   eq,
 } from "../../../../packages/database/node_modules/@tanstack/db/dist/esm/index.js";
-import { QueryClient } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { z } from "../../../../packages/database/node_modules/zod";
+import type { QueryCollectionUtils } from "../../../../packages/database/node_modules/@tanstack/query-db-collection/dist/esm/index.js";
 
 const rowSchema = z.object({
   id: z.string(),
@@ -23,16 +27,17 @@ const rowSchema = z.object({
   parent_id: z.string(),
   name: z.string(),
 });
-type Row = z.infer<typeof rowSchema>;
-type Supabase = Parameters<
-  typeof supabaseCollectionOptions<typeof rowSchema>
->[0]["supabase"];
 
-const cleanups: Array<() => Promise<void>> = [];
+type Row = z.infer<typeof rowSchema>;
+
+const cleanups: (() => Promise<void>)[] = [];
 let tableSequence = 0;
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  for (const cleanup of cleanups.splice(0).reverse()) {
+    await cleanup();
+  }
+
   vi.restoreAllMocks();
 });
 
@@ -47,27 +52,31 @@ function row(id: string, overrides: Partial<Row> = {}): Row {
 }
 
 type RealtimeEvent = "INSERT" | "UPDATE" | "DELETE";
+
 type RealtimePayload = { new?: unknown; old?: unknown };
 
 function fakeChannel() {
-  const listeners: Array<{
+  const listeners: {
     event: RealtimeEvent;
     filter?: string;
-    callback: (payload: RealtimePayload) => void | Promise<void>;
-  }> = [];
+    receive: (payload: RealtimePayload) => Promise<void>;
+  }[] = [];
+
   const channel = {
     on: (
       _type: string,
       config: { event: RealtimeEvent; filter?: string },
-      callback: (payload: RealtimePayload) => void | Promise<void>,
+      receive: (payload: RealtimePayload) => Promise<void>,
     ) => {
-      listeners.push({ ...config, callback });
+      listeners.push({ ...config, receive });
+
       return channel;
     },
-    subscribe: (callback: (status: string) => void) => {
+    subscribe: (receive: (status: string) => void) => {
       queueMicrotask(() => {
-        callback("SUBSCRIBED");
+        receive("SUBSCRIBED");
       });
+
       return channel;
     },
     emit: async (
@@ -75,16 +84,15 @@ function fakeChannel() {
       payload: RealtimePayload,
       unfilteredOnly = false,
     ) => {
-      await Promise.all(
-        listeners
-          .filter(
-            (listener) =>
-              listener.event === event && (!unfilteredOnly || !listener.filter),
-          )
-          .map(({ callback }) => callback(payload)),
+      const matching = listeners.filter(
+        (listener) =>
+          listener.event === event && (!unfilteredOnly || !listener.filter),
       );
+
+      await Promise.all(matching.map(({ receive }) => receive(payload)));
     },
   };
+
   return channel;
 }
 
@@ -94,76 +102,102 @@ function table(
   realtimeUseFilter = false,
 ) {
   const tableName = `adapter_compatibility_${++tableSequence}`;
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+
+  const queryClient = getQueryClient();
+  queryClient.setDefaultOptions({
+    queries: { retry: false, staleTime: Infinity },
   });
-  const requests: Array<{ url: URL; method: string }> = [];
-  const channels: Array<ReturnType<typeof fakeChannel>> = [];
+
+  const requests: { url: URL; method: string }[] = [];
+  const channels: ReturnType<typeof fakeChannel>[] = [];
+
   const transport = {
     rows: [...initialRows],
     mutationResponse: undefined as unknown,
     readError: false,
   };
-  const supabase = {
-    from: () => ({
-      url: new URL(`https://adapter-test.invalid/${tableName}`),
-      headers: {},
-      schema: "public",
-      fetch: async (input: string | URL, init: RequestInit) => {
-        const url = new URL(input);
-        const method = init.method ?? "GET";
-        requests.push({ url, method });
-        if (method === "GET" && transport.readError) {
-          return new Response(
-            JSON.stringify({
-              code: "TEST_READ_ERROR",
-              message: "Snapshot unavailable",
-            }),
-            {
-              status: 400,
-              headers: { "content-type": "application/json" },
-            },
-          );
-        }
-        if (method !== "GET") {
-          return new Response(
-            method === "DELETE"
-              ? null
-              : JSON.stringify(
-                  transport.mutationResponse ?? JSON.parse(String(init.body)),
-                ),
-            {
-              status: method === "DELETE" ? 204 : 200,
-              headers: { "content-type": "application/json" },
-            },
-          );
-        }
-        let result = transport.rows;
-        for (const [key, value] of url.searchParams) {
-          if (value.startsWith("eq.")) {
-            result = result.filter(
-              (item) => String(item[key as keyof Row]) === value.slice(3),
+
+  const supabase = createClient<Database>(
+    "https://adapter-test.invalid",
+    "fixture-anon-key",
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+      global: {
+        fetch: async (input, init = {}) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          const method = init.method ?? "GET";
+          requests.push({ url, method });
+
+          if (method === "GET" && transport.readError) {
+            return Response.json(
+              {
+                code: "TEST_READ_ERROR",
+                message: "Snapshot unavailable",
+              },
+              {
+                status: 400,
+                headers: { "content-type": "application/json" },
+              },
             );
           }
-        }
-        return new Response(JSON.stringify(result), {
-          headers: {
-            "content-type": "application/json",
-            "content-range": result.length
-              ? `0-${result.length - 1}/${result.length}`
-              : "*/0",
-          },
-        });
+
+          if (method !== "GET") {
+            return new Response(
+              method === "DELETE"
+                ? null
+                : JSON.stringify(
+                    transport.mutationResponse ??
+                      JSON.parse(z.string().parse(init.body)),
+                  ),
+              {
+                status: method === "DELETE" ? 204 : 200,
+                headers: { "content-type": "application/json" },
+              },
+            );
+          }
+
+          let result = transport.rows;
+
+          for (const [key, value] of url.searchParams) {
+            if (value.startsWith("eq.")) {
+              result = result.filter(
+                (item) => item[rowSchema.keyof().parse(key)] === value.slice(3),
+              );
+            }
+          }
+
+          return Response.json(result, {
+            headers: {
+              "content-type": "application/json",
+              "content-range": result.length
+                ? `0-${result.length - 1}/${result.length}`
+                : "*/0",
+            },
+          });
+        },
       },
-    }),
-    channel: () => {
-      const channel = fakeChannel();
-      channels.push(channel);
-      return channel;
     },
-    removeChannel: async () => "ok",
-  } as unknown as Supabase;
-  const collection = createCollection(
+  );
+
+  const openChannel = supabase.channel.bind(supabase);
+  vi.spyOn(supabase, "channel").mockImplementation((topic) => {
+    const channel = openChannel(topic);
+    const local = fakeChannel();
+    channels.push(local);
+
+    return Object.assign(channel, local);
+  });
+  vi.spyOn(supabase, "removeChannel").mockResolvedValue("ok");
+
+  const collection = createCollection<
+    typeof rowSchema,
+    string | number,
+    QueryCollectionUtils<Row>
+  >(
     supabaseCollectionOptions({
       tableName,
       schema: rowSchema,
@@ -174,24 +208,29 @@ function table(
       realtimeUseFilter,
     }),
   );
+
   cleanups.push(async () => {
     await collection.cleanup();
     queryClient.clear();
   });
+
   const load = async (tenantId?: string) => {
     const liveQuery = createLiveQueryCollection({
       query: (q) => {
         const query = q.from({ item: collection });
+
         return tenantId === undefined
           ? query
           : query.where(({ item }) => eq(item.tenant_id, tenantId));
       },
     });
+
     cleanups.push(async () => {
       await liveQuery.cleanup();
     });
     await liveQuery.preload();
   };
+
   return { collection, supabase, requests, transport, load, channels };
 }
 
@@ -202,6 +241,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
       row("child-b", { tenant_id: "tenant-b", name: "Allowed parent" }),
       row("child-c", { name: "Other parent" }),
     ]);
+
     const parents = table([row("parent-1", { name: "Allowed parent" })]);
 
     const result = await queryOnce(
@@ -236,7 +276,8 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     async (predicate) => {
       const children = table([row("child-a")]);
       const parents = table([row("parent-1")]);
-      const execute = async () =>
+
+      const execute = () =>
         queryOnce(
           (q) =>
             q
@@ -264,7 +305,8 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
   it("rejects a server aggregate over a joined subquery before network I/O", async () => {
     const children = table([row("child-a")]);
     const parents = table([row("parent-1")]);
-    const execute = async () =>
+
+    const execute = () =>
       queryOnce((q) => {
         const joined = q
           .from({ child: children.collection })
@@ -272,6 +314,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
             eq(child.parent_id, parent.id),
           )
           .select(({ child }) => ({ id: child.id }));
+
         return q
           .from({ joined })
           .select(({ joined: item }) => ({ total: count(item.id) }));
@@ -290,21 +333,29 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     transport.mutationResponse = row("pending", { name: "Server confirmed" });
     const writeUpsert = collection.utils.writeUpsert.bind(collection.utils);
     let release!: () => void;
+
     const acceptance = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     const write = vi
       .spyOn(collection.utils, "writeUpsert")
       .mockImplementationOnce(async (...args) => {
         await acceptance;
-        return writeUpsert(...args);
+
+        await Promise.resolve(writeUpsert(...args));
       });
+
     const transaction = collection.insert(row("pending"));
+
     try {
       let settled = false;
-      const settlement = transaction.when("settled").then(() => {
+
+      const settlement = (async () => {
+        await transaction.when("settled");
         settled = true;
-      });
+      })();
+
       await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
       expect(settled).toBe(false);
       expect(transaction.state).toBe("persisting");
@@ -327,9 +378,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const transaction = collection.insert(row("inserted"));
     expect(collection.get("inserted")?.name).toBe("inserted");
 
-    await expect(
-      transaction.when("settled").then(() => transaction.state),
-    ).rejects.toThrow("validation");
+    await expect(transaction.when("settled")).rejects.toThrow("validation");
     expect(transaction.state).toBe("failed");
     expect(collection.has("inserted")).toBe(false);
   });
@@ -338,17 +387,17 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const { collection, transport, load } = table([
       row("existing", { name: "Original" }),
     ]);
+
     await load();
     transport.mutationResponse = { ...row("existing"), name: 42 };
 
     const transaction = collection.update("existing", (draft) => {
       draft.name = "Optimistic";
     });
+
     expect(collection.get("existing")?.name).toBe("Optimistic");
 
-    await expect(
-      transaction.when("settled").then(() => transaction.state),
-    ).rejects.toThrow("validation");
+    await expect(transaction.when("settled")).rejects.toThrow("validation");
     expect(transaction.state).toBe("failed");
     expect(collection.get("existing")?.name).toBe("Original");
   });
@@ -364,9 +413,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const transaction = collection.delete("existing");
     expect(collection.has("existing")).toBe(false);
 
-    await expect(
-      transaction.when("settled").then(() => transaction.state),
-    ).rejects.toBe(failure);
+    await expect(transaction.when("settled")).rejects.toBe(failure);
     expect(transaction.state).toBe("failed");
     expect(collection.get("existing")?.name).toBe("existing");
   });
@@ -376,11 +423,14 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
       [row("existing")],
       true,
     );
+
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     await load();
     transport.rows = [row("existing", { name: "Recovered" })];
 
-    await channels[0]!.emit("INSERT", {
+    const channel1 = channels[0];
+    assert.isDefined(channel1);
+    await channel1.emit("INSERT", {
       new: { ...row("existing"), name: 42 },
     });
 
@@ -397,18 +447,20 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
       [row("existing")],
       true,
     );
+
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     await load();
     transport.readError = true;
 
+    const channel2 = channels[0];
+    assert.isDefined(channel2);
     await expect(
-      channels[0]!.emit("UPDATE", { new: { ...row("existing"), name: 42 } }),
+      channel2.emit("UPDATE", { new: { ...row("existing"), name: 42 } }),
     ).resolves.toBeUndefined();
 
     expect(
       report.mock.calls.filter(
-        ([message]) =>
-          typeof message === "string" && message.includes("Realtime"),
+        ([message]) => isText(message) && message.includes("Realtime"),
       ),
     ).toHaveLength(2);
     expect(report).toHaveBeenLastCalledWith(
@@ -429,18 +481,22 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     await load("tenant-a");
 
-    await channels[0]!.emit(
+    const channel3 = channels[0];
+    assert.isDefined(channel3);
+    await channel3.emit(
       "UPDATE",
       { new: { ...row("existing"), name: 42 } },
       true,
     );
-    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledOnce();
     expect(collection.get("existing")?.name).toBe("existing");
 
     const failure = new Error("Realtime delete acceptance rejected");
     vi.spyOn(collection.utils, "writeDelete").mockRejectedValueOnce(failure);
+    const channel4 = channels[0];
+    assert.isDefined(channel4);
     await expect(
-      channels[0]!.emit("DELETE", { old: row("existing") }),
+      channel4.emit("DELETE", { old: row("existing") }),
     ).resolves.toBeUndefined();
     expect(report).toHaveBeenLastCalledWith(
       expect.stringContaining("Realtime write failed; refetching"),
@@ -473,13 +529,19 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {});
     await load();
 
-    await channels[0]!.emit("INSERT", { new: row("remote") });
+    const channel5 = channels[0];
+    assert.isDefined(channel5);
+    await channel5.emit("INSERT", { new: row("remote") });
     expect(collection.get("remote")?.name).toBe("remote");
-    await channels[0]!.emit("UPDATE", {
+    const channel6 = channels[0];
+    assert.isDefined(channel6);
+    await channel6.emit("UPDATE", {
       new: row("remote", { name: "Remote update" }),
     });
     expect(collection.get("remote")?.name).toBe("Remote update");
-    await channels[0]!.emit("DELETE", { old: row("remote") });
+    const channel7 = channels[0];
+    assert.isDefined(channel7);
+    await channel7.emit("DELETE", { old: row("remote") });
     expect(collection.has("remote")).toBe(false);
     expect(report).not.toHaveBeenCalled();
   });

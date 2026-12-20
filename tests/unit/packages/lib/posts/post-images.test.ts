@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
@@ -20,18 +21,23 @@ const doc = (...nodes: unknown[]) =>
       ...nodes,
     ],
   });
+
 const image = (src: string) => ({
   type: "image",
   attrs: { src, alt: null, title: null, width: "100%" },
 });
-const imagesOf = (content: string) =>
-  (
-    JSON.parse(content) as {
-      content: { type: string; attrs?: { src: string } }[];
-    }
-  ).content
-    .filter((node) => node.type === "image")
-    .map((node) => node.attrs!.src);
+
+function imagesOf(content: string) {
+  const nodes = z
+    .object({ content: z.array(z.looseObject({ type: z.string() })) })
+    .parse(JSON.parse(content));
+
+  return nodes.content.flatMap((node) =>
+    node.type === "image"
+      ? [z.object({ src: z.string() }).parse(node.attrs).src]
+      : [],
+  );
+}
 
 describe("WP7 2a: an update's images are custody images or none (never-item 7)", () => {
   it("stores an update's text with its custody images at their canonical address and every other image dropped", () => {
@@ -75,6 +81,7 @@ describe("WP7 2a: an update's images are custody images or none (never-item 7)",
       },
       (path) => `/missionary${path}`,
     );
+
     expect(imagesOf(JSON.stringify(shown))).toEqual([
       `/missionary/api/media/${ID}`,
     ]);
@@ -138,6 +145,7 @@ describe("legacy post formatting", () => {
         expect(filter(once)).toBe(once);
         expect(filter(filter(once))).toBe(once);
       }
+
       expect(withholdPostImages(normalizeStoredPostContent(input))).toBe(
         expected,
       );
@@ -146,8 +154,10 @@ describe("legacy post formatting", () => {
 
   it("keeps legacy text that resembles a document in the HTML renderer on subsequent reads", () => {
     const original = '{"type":"doc","caption":"<p>Notice</p>"}';
-    const stored = normalizeStoredPostContent(original + "<img>");
-    expect(() => JSON.parse(stored)).toThrow();
+    const stored = normalizeStoredPostContent(`${original}<img>`);
+    expect(() => {
+      JSON.parse(stored);
+    }).toThrow(SyntaxError);
     expect(withholdPostImages(stored)).toBe(stored);
   });
 });
@@ -164,19 +174,21 @@ describe("an image element cannot be put back together by removing one (issue 28
     (legacy) => {
       const once = withholdPostImages(legacy);
       const twice = withholdPostImages(once);
+
       for (const html of [once, twice]) {
         const page = new DOMParser().parseFromString(html, "text/html");
         expect(
           page.querySelectorAll(
             "img, picture, source, video, input, [style], [src], [srcset]",
-          ).length,
-        ).toBe(0);
+          ),
+        ).toHaveLength(0);
         expect(
           [...page.querySelectorAll("*")]
             .flatMap((element) => element.getAttributeNames())
             .filter((name) => name.startsWith("on")),
         ).toEqual([]);
       }
+
       expect(twice).toBe(once);
       expect(
         new DOMParser().parseFromString(once, "text/html").body.textContent,
@@ -195,6 +207,7 @@ describe("item 41 (R5): TypeScript and SQL agree on rendered image nodes", () =>
       const seen: string[] = [];
       withholdPostImages(fixture.content(ASSET, DECOY), (path) => {
         seen.push(path.replace(/^\/api\/media\//, ""));
+
         return path;
       });
       expect(seen).toEqual(fixture.expected(ASSET, DECOY));

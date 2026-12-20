@@ -1,9 +1,20 @@
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
 
 import {
   anon,
@@ -14,26 +25,82 @@ import {
 } from "./identity-keys.postgrest-fixture";
 import { GET as notes } from "../../../../packages/api/src/admin/crm/notes";
 import { GET as relationships } from "../../../../packages/api/src/admin/crm/relationships";
+import {
+  fixtureSetting,
+  readResponseRows,
+  readResponse,
+  readResponseText,
+} from "./harness";
+import { readInteger } from "../../../fixtures/pg-results";
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from(table: string) {
-      throw new Error(`Unexpected privileged table ${table}`);
-    },
-    rpc(fn: string, args: Record<string, unknown>) {
-      if (fn !== "record_export_audit")
-        throw new Error(`Unexpected privileged call ${fn}`);
-      return createClient(url!, service!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }).rpc(fn, args);
-    },
-  }),
-  getAdminClient: vi.fn(() => {
-    throw new Error("A CRM read used the service key");
-  }),
-}));
+vi.hoisted(() => {
+  const key = process.env.WP5_IDENTITY_IT_ANON_KEY;
+
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.WP5_IDENTITY_IT_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+});
+
+const privilegedRead = vi.fn(() => {
+  throw new Error("A CRM read used the service key");
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: privilegedRead },
+    run,
+  );
+});
+
+beforeEach(() => {
+  const key = service;
+
+  const send = globalThis.fetch;
+  const failures: unknown[] = [];
+
+  const guarded: typeof fetch = async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const address = new URL(req.url);
+
+      if (!url || address.origin !== new URL(url).origin) {
+        throw new Error("Unexpected CRM origin");
+      }
+
+      if (
+        req.headers.get("apikey") === key ||
+        req.headers.get("authorization") === `Bearer ${key}`
+      ) {
+        return privilegedRead();
+      }
+
+      return await send(req);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  };
+
+  vi.stubGlobal("fetch", guarded);
+
+  return () => {
+    vi.unstubAllGlobals();
+
+    if (failures.length) {
+      throw new AggregateError(failures, "CRM requests failed");
+    }
+  };
+});
+
+afterEach(() => {
+  if (privilegedRead.mock.calls.length) {
+    throw new Error("Unexpected privileged access");
+  }
+});
 
 const PEOPLE = ["staff", "admin", "care", "staffB"] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
@@ -41,11 +108,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   () => {
     const TA = randomUUID();
     const TB = randomUUID();
-    const user = {} as Record<Person, string>;
-    const token = {} as Record<Person, string>;
-    const membership = {} as Record<Person, string>;
-    const db = new pg.Client({ connectionString: database });
-    const api = (path: string, init: RequestInit & { key: string }) =>
+    const user: Partial<Record<Person, string>> = {};
+    const token: Partial<Record<Person, string>> = {};
+    const membership: Partial<Record<Person, string>> = {};
+    const db = new Client({ connectionString: database });
+
+    const api = (
+      path: string,
+      init: Omit<RequestInit, "headers"> & {
+        key: string;
+        headers?: Record<string, string>;
+      },
+    ) =>
       fetch(`${url}/${path}`, {
         ...init,
         headers: {
@@ -56,7 +130,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-    beforeAll(async () => {
+    async function prepareCrmPages() {
       if (
         !url ||
         !database ||
@@ -65,33 +139,38 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
-        throw Error("A disposable local Supabase stack is required");
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anon);
+      ) {
+        throw new Error("A disposable local Supabase stack is required");
+      }
+
       for (const who of PEOPLE) {
         const credentials = {
           email: `r6-${who}-${TA}@example.test`,
           password: randomUUID(),
         };
+
         const created = await api("auth/v1/admin/users", {
           key: service,
           method: "POST",
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        user[who] = (await created.json()).id;
+        user[who] = readResponseText(await created.json(), "id");
+
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
           method: "POST",
           body: JSON.stringify(credentials),
         });
+
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-        token[who] = (await login.json()).access_token;
+        token[who] = readResponseText(await login.json(), "access_token");
       }
+
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'r6 A', 'r6-a-' || $1::text), ($2::uuid, 'r6 B', 'r6-b-' || $2::text)",
@@ -105,6 +184,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [Object.values(user)],
         );
+
         for (const who of PEOPLE) {
           membership[who] = randomUUID();
           await db.query(
@@ -118,6 +198,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ],
           );
         }
+
         await db.query(
           `insert into public.crm_notes (tenant_id, title, body, visibility, created_at, updated_at)
            select $1, 'Note ' || (g % 7), 'Body ' || g, case when g <= 50 then 'restricted' else 'standard' end,
@@ -160,12 +241,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    }, 120_000);
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareCrmPages, 120_000);
+
+    async function cleanUpCrmPages() {
       vi.unstubAllEnvs();
+
       try {
         await db.query("begin");
+
         for (const sql of [
           "delete from public.member_care_activities where tenant_id = any($1::uuid[])",
           "delete from public.crm_notes where tenant_id = any($1::uuid[])",
@@ -177,8 +262,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[TA, TB]]);
+        }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -186,36 +273,68 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       } finally {
         await db.end();
         const failures: string[] = [];
-        for (const who of PEOPLE)
+
+        for (const who of PEOPLE) {
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
-              key: service!,
+              key: fixtureSetting(service),
               method: "DELETE",
             });
-            if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+
+            if (!deleted.ok) {
+              failures.push(`${who}: ${deleted.status}`);
+            }
           }
+        }
+
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
-    });
+    }
+
+    afterAll(cleanUpCrmPages);
 
     function request(path: string, who: Person) {
       return new NextRequest(new URL(path, url), {
         headers: {
           authorization: `Bearer ${token[who]}`,
           "x-asym-tenant": who === "staffB" ? TB : TA,
-          "x-asym-assignment": membership[who],
+          "x-asym-assignment": readResponseText(membership, who),
           "x-asym-role-class": "staff",
           "sec-fetch-site": "same-origin",
         },
       });
     }
 
-    type Answer = Record<string, unknown> & {
-      rows: Record<string, unknown>[];
-      nextCursor: string | null;
-      totalCount: number;
-      report?: Record<string, unknown>;
-    };
+    function isCursor(value: unknown): value is string {
+      return typeof value === "string";
+    }
+
+    function readPage(page: ReturnType<typeof readResponse>) {
+      if (!(page.nextCursor === null || isCursor(page.nextCursor))) {
+        throw new TypeError("Expected a CRM page total and cursor");
+      }
+
+      const rows = readResponseRows(page.rows);
+
+      return {
+        ...page,
+        rows,
+        totalCount: readInteger(page.totalCount),
+        nextCursor: page.nextCursor,
+      };
+    }
+
+    type Answer = ReturnType<typeof readPage> & { report?: unknown };
+
+    function firstPage(pages: Answer[] | undefined) {
+      const first = pages?.[0];
+
+      if (!first) {
+        throw new TypeError("Expected a first CRM page");
+      }
+
+      return first;
+    }
 
     async function allPages(
       route: (request: NextRequest) => Promise<Response>,
@@ -224,20 +343,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ) {
       const pages: Answer[] = [];
       let after: string | null = null;
+
       for (let guard = 0; guard < 40; guard += 1) {
         const path = `${base}${base.includes("?") ? "&" : "?"}limit=100${after ? `&after=${after}` : ""}`;
         const response = await route(request(path, who));
-        const body = (await response.json()) as Answer;
+        const body = readResponse(await response.json());
         expect(response.status, JSON.stringify(body).slice(0, 300)).toBe(200);
         delete body.requestId;
-        pages.push(body);
-        after = body.nextCursor;
-        if (!after) break;
+        const page = readPage(body);
+
+        pages.push(page);
+        after = page.nextCursor;
+
+        if (!after) {
+          break;
+        }
       }
+
       return pages;
     }
+
     const ids = (pages: Answer[]) =>
-      pages.flatMap((page) => page.rows.map((row) => row.id as string));
+      pages.flatMap((page) =>
+        page.rows.map((row) => readResponseText(row, "id")),
+      );
 
     it("1,500 notes page exactly past 1,000: every page disjoint, the total exact for staff (restricted notes out) and for the administrator, an exact search total, nothing of B (red: no totalCount; the list stops at PostgREST's row cap)", async () => {
       for (const [who, expected] of [
@@ -246,7 +375,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ] as const) {
         const pages = await allPages(notes, "/api/admin/crm/notes", who);
         const seen = ids(pages);
-        expect([who, pages[0]!.totalCount]).toEqual([who, expected]);
+        expect([who, firstPage(pages).totalCount]).toEqual([who, expected]);
         expect([who, seen.length, new Set(seen).size]).toEqual([
           who,
           expected,
@@ -255,23 +384,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(pages.every((page) => page.totalCount === expected)).toBe(true);
         expect(JSON.stringify(pages)).not.toContain("Tenant B note");
       }
+
       const staffPages = await allPages(notes, "/api/admin/crm/notes", "staff");
       expect(
         staffPages
           .flatMap((page) => page.rows)
           .some((row) => row.visibility === "restricted"),
       ).toBe(false);
+
       const titled = await allPages(
         notes,
         "/api/admin/crm/notes?q=note%203&sort=title&dir=asc",
         "staff",
       );
-      expect(titled[0]!.totalCount).toBe(
+
+      expect(firstPage(titled).totalCount).toBe(
         Array.from({ length: 1500 }, (_, i) => i + 1).filter(
           (g) => g > 50 && g % 7 === 3,
         ).length,
       );
-      expect(ids(titled)).toHaveLength(titled[0]!.totalCount);
+      expect(ids(titled)).toHaveLength(firstPage(titled).totalCount);
     });
 
     it("more than 1,050 relationships page exactly past 1,000 over tied keys: disjoint and complete, the page total the filtered set, the report the whole authorized set, nothing of B (red: no totalCount)", async () => {
@@ -280,11 +412,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "/api/admin/crm/relationships",
         "staff",
       );
+
       const seen = ids(pages);
-      expect(pages[0]!.totalCount).toBe(1150);
+      expect(firstPage(pages).totalCount).toBe(1150);
       expect([seen.length, new Set(seen).size]).toEqual([1150, 1150]);
-      expect((pages[0]!.report as { totalRows: number }).totalRows).toBe(1150);
+      expect(readResponse(firstPage(pages).report).totalRows).toBe(1150);
       expect(JSON.stringify(pages)).not.toContain("Tenant B donor");
+
       const byName = ids(
         await allPages(
           relationships,
@@ -292,14 +426,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "staff",
         ),
       );
+
       expect([byName.length, new Set(byName).size]).toEqual([1150, 1150]);
+
       const filtered = await allPages(
         relationships,
         "/api/admin/crm/relationships?domain=households",
         "staff",
       );
-      expect(filtered[0]!.totalCount).toBe(100);
-      expect(filtered[0]!.report).toEqual(pages[0]!.report);
+
+      expect(firstPage(filtered).totalCount).toBe(100);
+      expect(firstPage(filtered).report).toEqual(firstPage(pages).report);
     });
 
     it("care: a caller without care.access gets the same response, every page and filter, before and after care activity is added, sensitive or not; a care reader sees the activity they may and the sensitive counted", async () => {
@@ -309,16 +446,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "/api/admin/crm/relationships?q=check",
         "/api/admin/crm/relationships?sort=status&dir=asc",
       ];
+
       const capture = async (who: Person) => {
         const out: Record<string, Answer[]> = {};
-        for (const listing of listings)
+
+        for (const listing of listings) {
           out[listing] = await allPages(relationships, listing, who);
+        }
+
         return out;
       };
+
       const before = {
         staff: await capture("staff"),
         admin: await capture("admin"),
       };
+
       await db.query(
         `insert into public.member_care_activities (tenant_id, missionary_id, author_user_id, type, title, description, occurred_at)
          select $1, (select m.id from public.missionaries m where m.tenant_id = $1 order by m.id limit 1), $2, v.type, v.title, v.description, v.at::timestamptz
@@ -336,7 +479,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         admin: await capture("admin"),
       }).toEqual(before);
       expect(
-        before.staff["/api/admin/crm/relationships"]![0]!.report,
+        firstPage(before.staff["/api/admin/crm/relationships"]).report,
       ).toMatchObject({
         excludedCareActivityCount: 0,
         recentActivityCount: 0,
@@ -348,13 +491,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "/api/admin/crm/relationships?domain=activity",
         "care",
       );
+
       expect(
         reader
-          .flatMap((page) => page.rows.map((row) => row.displayName))
+          .flatMap((page) =>
+            page.rows.map((row) => readResponseText(row, "displayName")),
+          )
           .sort(),
       ).toEqual(["Home visit", "Weekly check-in"]);
-      expect(reader[0]!.totalCount).toBe(2);
-      expect(reader[0]!.report).toMatchObject({
+      expect(firstPage(reader).totalCount).toBe(2);
+      expect(firstPage(reader).report).toMatchObject({
         excludedCareActivityCount: 3,
         recentActivityCount: 2,
         totalRows: 1152,

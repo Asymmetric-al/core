@@ -9,15 +9,12 @@ import {
   findNavDestination,
   getNavItemsByRole,
   getNavSectionsByRole,
-  type NavItem,
-  type Role,
 } from "@asym/config/navigation";
+import type { NavItem, Role } from "@asym/config/navigation";
 import { MCProvider, useMC } from "@asym/lib/mission-control/context";
 import { ROLE_LABELS } from "@asym/lib/mission-control/roles";
-import {
-  AgentBridge,
-  type AgentPermission,
-} from "@asym/ui/components/primitives/agent-bridge";
+import { AgentBridge } from "@asym/ui/components/primitives/agent-bridge";
+import type { AgentPermission } from "@asym/ui/components/primitives/agent-bridge";
 import {
   ShortcutHelp,
   ShortcutHelpMenuItem,
@@ -71,8 +68,8 @@ import {
 } from "@asym/ui/components/shadcn/sidebar";
 import ProfileDropdown, {
   initialsOf,
-  type ProfileDropdownMenuItem,
 } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
+import type { ProfileDropdownMenuItem } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { cn } from "@asym/ui/lib/utils";
 import { ChevronRight, Info, Shield, UserRound, Users } from "lucide-react";
@@ -86,6 +83,7 @@ import {
   useShellNavigation,
 } from "@/components/studio/shell-navigation-guard";
 import { MissionControlNavigationSearch } from "@/features/mission-control/components/navigation-search";
+import { runDetached } from "@/lib/detached";
 
 type NavDestination = NonNullable<ReturnType<typeof findNavDestination>>;
 
@@ -118,10 +116,15 @@ function profileMenuItems(
   const administration = getNavItemsByRole(role, capabilities).find(
     (item) => item.id === "admin",
   );
-  if (!administration) return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+
+  if (!administration) {
+    return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+  }
+
   const staffDirectory = administration.items?.find(
     (item) => item.id === "admin-teams",
   );
+
   return [
     ACCOUNT_MENU_ITEM,
     { label: "Administration", href: "/settings", icon: Shield },
@@ -144,8 +147,11 @@ function NavIcon({ item, active }: { item: NavItem; active: boolean }) {
 
 function useCloseMobileSidebar() {
   const { isMobile, setOpenMobile } = useSidebar();
+
   return () => {
-    if (isMobile) setOpenMobile(false);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   };
 }
 
@@ -233,7 +239,7 @@ function NavEntry({
       onOpenChange={setUserOpen}
       // The collapsible root IS the list item: a wrapper div inside the menu
       // <ul> breaks list semantics (axe list).
-      render={<SidebarMenuItem />}
+      render={<SidebarMenuItem splitAction />}
     >
       <SidebarMenuButton
         render={<Link href={item.href} onClick={closeMobileSidebar} />}
@@ -252,10 +258,11 @@ function NavEntry({
           </SidebarMenuAction>
         }
       />
-      <CollapsibleContent>
+      <CollapsibleContent className="basis-full">
         <SidebarMenuSub aria-label={`${item.title} pages`}>
           {subItems.map((sub) => {
             const subActive = current?.sub?.id === sub.id;
+
             return (
               <SidebarMenuSubItem key={sub.id}>
                 <SidebarMenuSubButton
@@ -343,7 +350,7 @@ function AppSidebar() {
   );
 }
 
-const UNLISTED_PAGES: Array<{ href: string; title: string }> = [
+const UNLISTED_PAGES: { href: string; title: string }[] = [
   { href: "/account", title: "Your account" },
   { href: "/help/about", title: "About" },
   { href: "/sign", title: "Sign Studio" },
@@ -352,12 +359,17 @@ const UNLISTED_PAGES: Array<{ href: string; title: string }> = [
 function HeaderBreadcrumbs() {
   const pathname = usePathname();
   const current = findNavDestination(pathname);
+
   if (!current) {
     const page = UNLISTED_PAGES.find(
       (entry) =>
         pathname === entry.href || pathname.startsWith(`${entry.href}/`),
     );
-    if (!page) return null;
+
+    if (!page) {
+      return null;
+    }
+
     return (
       <div className="min-w-0">
         <Breadcrumb>
@@ -388,7 +400,7 @@ function HeaderBreadcrumbs() {
                 <span className="block truncate">{item.title}</span>
               </BreadcrumbPage>
             ) : (
-              <BreadcrumbLink render={<Link href={item.href} />}>
+              <BreadcrumbLink truncate render={<Link href={item.href} />}>
                 <span className="block truncate">{item.title}</span>
               </BreadcrumbLink>
             )}
@@ -402,7 +414,7 @@ function HeaderBreadcrumbs() {
                     <span className="block truncate">{sub.title}</span>
                   </BreadcrumbPage>
                 ) : (
-                  <BreadcrumbLink render={<Link href={sub.href} />}>
+                  <BreadcrumbLink truncate render={<Link href={sub.href} />}>
                     <span className="block truncate">{sub.title}</span>
                   </BreadcrumbLink>
                 )}
@@ -423,7 +435,7 @@ function AppHeader() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background">
-      <div className="flex h-12 items-center gap-2 px-4">
+      <div className="@container/mc-header flex h-12 items-center gap-2 px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-1 h-4" />
         <HeaderBreadcrumbs />
@@ -459,7 +471,7 @@ function AppHeader() {
             menuItems={profileMenuItems(role, capabilities)}
             onSignOut={() => {
               requestAction(() => {
-                void signOut();
+                runDetached(signOut());
               });
             }}
           >
@@ -473,6 +485,7 @@ function AppHeader() {
 
 function ApplicationShell({ children }: { children: ReactNode }) {
   const { fullscreen } = useShellNavigation();
+
   return (
     <SidebarProvider>
       <a
@@ -481,12 +494,12 @@ function ApplicationShell({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      {!fullscreen ? <AppSidebar /> : null}
+      {fullscreen ? null : <AppSidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
-        {!fullscreen ? (
-          <AppHeader />
-        ) : (
+        {fullscreen ? (
           <div inert aria-hidden="true" className="h-12 border-b" />
+        ) : (
+          <AppHeader />
         )}
         <RouteMainViewTransitionBoundary>
           <main
@@ -511,6 +524,7 @@ export function MCShell({
   initialState?: MCBootstrapState | null;
 }) {
   const pathname = usePathname();
+
   const isPayloadAdmin =
     pathname === "/web-studio" || pathname.startsWith("/web-studio/");
 

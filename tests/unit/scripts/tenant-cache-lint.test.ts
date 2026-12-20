@@ -17,12 +17,14 @@ const NO_TENANT = [
   "  return id;",
   "}",
 ].join("\n");
+
 const FILE_LEVEL = [
   '"use cache";',
   "export async function read(tenantId: string) {",
   "  return tenantId;",
   "}",
 ].join("\n");
+
 const TENANT_ARGUMENT = [
   "export async function read(tenantId: string) {",
   '  "use cache";',
@@ -80,11 +82,13 @@ describe("the tenant cache rule", () => {
   beforeAll(() => {
     directory = policyFixture();
     const samples = new Map<string, string>();
+
     for (const [workspace, dir] of PAGE_TARGETS) {
       samples.set(`${workspace}/${dir}/no-tenant.tsx`, NO_TENANT);
       samples.set(`${workspace}/${dir}/file-level.tsx`, FILE_LEVEL);
       samples.set(`${workspace}/${dir}/tenant-arg.tsx`, TENANT_ARGUMENT);
     }
+
     API_ALLOWED.forEach((code, index) => {
       samples.set(`packages/api/src/reads/allowed-${index}.ts`, code);
     });

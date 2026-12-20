@@ -8,52 +8,63 @@
  * Approval (all defaults, literal copy per OQ1):
  * https://github.com/Asymmetric-al/core/issues/2228#issuecomment-6389467471
  *
- * The page is rendered for real with only its data and environment hooks
- * mocked. `ImageUpload` is deliberately NOT mocked, so the `accept` attribute
- * read here is the one the shared control actually renders. The page keeps
+ * The page and shared upload control render with the real hooks. The page keeps
  * unsaved profile edits in the root retained-draft store, so renders use the
  * shared test provider the app layout supplies in production.
  */
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import type { ReactNode } from "react";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 import { DraftTestProvider } from "../../fixtures/retained-drafts";
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: {
-      profile: {
-        displayName: "Fixture Donor",
-        email: "fixture@example.test",
-        phone: null,
-        avatarUrl: null,
-      },
+const portalKey = ["donor", "portal"];
+
+beforeEach(() => {
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) =>
+    Object.assign(new EventTarget(), { matches: false, media }),
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => {
+      throw new Error("Unexpected network request during avatar render");
+    }),
+  );
+  getQueryClient().setQueryData(portalKey, {
+    profile: {
+      displayName: "Fixture Donor",
+      email: "fixture@example.test",
+      phone: null,
+      avatarUrl: null,
     },
-  }),
-  useUpdateDonorPortal: () => ({ isPending: false, mutateAsync: vi.fn() }),
-}));
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
+  });
+});
 
 afterEach(() => {
   cleanup();
+  getQueryClient().removeQueries({ queryKey: portalKey, exact: true });
+  vi.unstubAllGlobals();
 });
+
+function SettingsProvider({ children }: { children: ReactNode }) {
+  return (
+    <QueryProvider>
+      <DraftTestProvider>{children}</DraftTestProvider>
+    </QueryProvider>
+  );
+}
 
 /** Spec r1 §4 criterion 1: the exact approved copy. */
 const NEW_COPY = "JPG, PNG, WebP or GIF. Large files auto-optimized.";
+
 /** The pre-fix copy (base 14f8f215, page-client.tsx:204). */
 const OLD_COPY = "JPG, GIF or PNG. Large files auto-optimized.";
 
 /** Spec r1 §4 criterion 2: the MIME -> user-facing label map. */
-const MIME_LABEL: Readonly<Record<string, string>> = {
+const MIME_LABEL = {
   "image/jpeg": "JPG",
   "image/png": "PNG",
   "image/webp": "WebP",
@@ -64,10 +75,15 @@ const MIME_LABEL: Readonly<Record<string, string>> = {
 function acceptLabels(accept: string): string[] {
   return accept.split(",").map((raw) => {
     const type = raw.trim();
-    const label = MIME_LABEL[type];
+
+    const label = Object.entries(MIME_LABEL).find(
+      ([mime]) => mime === type,
+    )?.[1];
+
     if (label === undefined) {
       throw new Error(`unmapped accept type: ${JSON.stringify(type)}`);
     }
+
     return label;
   });
 }
@@ -75,6 +91,7 @@ function acceptLabels(accept: string): string[] {
 /** Format tokens from the text before the first ".", split on ", " and " or ". */
 function copyTokens(copy: string): string[] {
   const head = copy.split(".")[0] ?? "";
+
   return head
     .split(/, | or /)
     .map((token) => token.trim())
@@ -85,6 +102,7 @@ function copyTokens(copy: string): string[] {
 function formatMismatch(copy: string, accept: string) {
   const labels = new Set(acceptLabels(accept));
   const tokens = new Set(copyTokens(copy));
+
   return {
     missingFromCopy: [...labels].filter((l) => !tokens.has(l)).sort(),
     extraInCopy: [...tokens].filter((t) => !labels.has(t)).sort(),
@@ -92,25 +110,30 @@ function formatMismatch(copy: string, accept: string) {
 }
 
 function renderedAccept(): string {
-  render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
+  render(<DonorSettingsPage />, { wrapper: SettingsProvider });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error("no input[type=file] rendered by the page");
+
+  if (!input) {
+    throw new Error("no input[type=file] rendered by the page");
+  }
+
   return input.getAttribute("accept") ?? "";
 }
 
 function renderedCopy(): string {
-  render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
+  render(<DonorSettingsPage />, { wrapper: SettingsProvider });
+
   return screen.getByText(/Large files auto-optimized/).textContent ?? "";
 }
 
 describe("#2228 criterion 1: the avatar help text lists every accepted format", () => {
   it(`the settings page shows exactly "${NEW_COPY}"`, () => {
-    render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
+    render(<DonorSettingsPage />, { wrapper: SettingsProvider });
     expect(screen.getByText(NEW_COPY)).toBeTruthy();
   });
 
   it("the settings page shows no text matching /JPG, GIF or PNG/", () => {
-    render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
+    render(<DonorSettingsPage />, { wrapper: SettingsProvider });
     expect(screen.queryByText(/JPG, GIF or PNG/)).toBeNull();
   });
 });

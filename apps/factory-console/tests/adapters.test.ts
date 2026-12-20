@@ -3,9 +3,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { isRetryable } from "../src/lib/factory";
 import {
+  controlResultSchema,
   interpret,
   processControlRunner,
   requestIds,
@@ -16,12 +18,11 @@ import {
   factoryEnvironment,
   readFactoryPolicy,
 } from "../src/server/factory-config";
-import {
-  argvText,
-  runProcess,
-  type ProcessRunner,
-} from "../src/server/process";
-import { StateUnavailable, cliStateReader } from "../src/server/state";
+import { argvText, runProcess } from "../src/server/process";
+import type { FixtureDocument } from "./fixtures/state-fixture";
+import type { ControlRun } from "../src/server/control";
+import type { ProcessRunner } from "../src/server/process";
+import { StateUnavailableError, cliStateReader } from "../src/server/state";
 
 function recorder(stdout: string, code: number | null = 0) {
   const calls: {
@@ -29,8 +30,10 @@ function recorder(stdout: string, code: number | null = 0) {
     env: Record<string, string>;
     cwd: string;
   }[] = [];
+
   const run: ProcessRunner = async (argv, options) => {
     calls.push({ argv, env: options.env, cwd: options.cwd });
+
     return {
       code,
       stdout,
@@ -39,6 +42,7 @@ function recorder(stdout: string, code: number | null = 0) {
       overflow: false,
     };
   };
+
   return { calls, run };
 }
 
@@ -68,6 +72,7 @@ describe("factory configuration", () => {
       FACTORY_NODE: "/opt/node/bin/node",
       FACTORY_CLAUDE_PROFILE: "/srv/profiles/owner",
     });
+
     expect(factoryEnvironment(config, "linux").CLAUDE_CONFIG_DIR).toBe(
       "/srv/profiles/owner",
     );
@@ -100,6 +105,7 @@ describe("factory configuration", () => {
       FACTORY_SCOPE_OWNERS: "mallory",
       FACTORY_ADMISSION_CAPACITY: "9",
     });
+
     expect(config).not.toHaveProperty("owners");
     expect(config).not.toHaveProperty("capacity");
     expect(FACTORY_DEFAULTS).not.toHaveProperty("FACTORY_SCOPE_OWNERS");
@@ -110,30 +116,34 @@ describe("factory configuration", () => {
 describe("factory configuration file (owners and admission limit)", () => {
   const folders: string[] = [];
   afterEach(() => {
-    for (const folder of folders.splice(0))
+    for (const folder of folders.splice(0)) {
       rmSync(folder, { recursive: true, force: true });
+    }
   });
-  function configFile(content: unknown) {
+
+  function configFile(text: string) {
     const folder = mkdtempSync(path.join(os.tmpdir(), "factory-policy-"));
     folders.push(folder);
     const file = path.join(folder, "core-factory.json");
-    writeFileSync(
-      file,
-      typeof content === "string" ? content : JSON.stringify(content),
-    );
+    writeFileSync(file, text);
+
     return file;
   }
+
   const owner = (login: string) => ({
     profile: `/srv/profiles/${login}`,
     githubLogin: login,
   });
 
   it("reads the owner aliases and limits.admittedIssues from the file", async () => {
-    const file = configFile({
-      version: 1,
-      owners: { ops: owner("ops-login"), conrad: owner("conrad-login") },
-      limits: { admittedIssues: 3, maxRounds: 8 },
-    });
+    const file = configFile(
+      JSON.stringify({
+        version: 1,
+        owners: { ops: owner("ops-login"), conrad: owner("conrad-login") },
+        limits: { admittedIssues: 3, maxRounds: 8 },
+      }),
+    );
+
     await expect(readFactoryPolicy(file)).resolves.toEqual({
       owners: ["ops", "conrad"],
       capacity: 3,
@@ -145,6 +155,7 @@ describe("factory configuration file (owners and admission limit)", () => {
     const policy = await readFactoryPolicy(
       path.join(os.tmpdir(), "factory-policy-missing", "core-factory.json"),
     );
+
     expect(policy.owners).toBeNull();
     expect(policy.capacity).toBeNull();
     expect(policy.reason).toMatch(/could not be read/);
@@ -158,22 +169,28 @@ describe("factory configuration file (owners and admission limit)", () => {
 
   it("reports each missing or invalid field as unavailable on its own", async () => {
     const noLimit = await readFactoryPolicy(
-      configFile({ owners: { conrad: owner("c") } }),
+      configFile(JSON.stringify({ owners: { conrad: owner("c") } })),
     );
+
     expect(noLimit.owners).toEqual(["conrad"]);
     expect(noLimit.capacity).toBeNull();
     expect(noLimit.reason).toMatch(/limits\.admittedIssues/);
-    for (const admittedIssues of [0, -1, 1.5, "2", null])
+
+    for (const admittedIssues of [0, -1, 1.5, "2", null]) {
       expect(
         (
           await readFactoryPolicy(
-            configFile({
-              owners: { conrad: owner("c") },
-              limits: { admittedIssues },
-            }),
+            configFile(
+              JSON.stringify({
+                owners: { conrad: owner("c") },
+                limits: { admittedIssues },
+              }),
+            ),
           )
         ).capacity,
       ).toBeNull();
+    }
+
     for (const owners of [
       undefined,
       {},
@@ -182,8 +199,9 @@ describe("factory configuration file (owners and admission limit)", () => {
       { conrad: "c" },
     ]) {
       const policy = await readFactoryPolicy(
-        configFile({ owners, limits: { admittedIssues: 2 } }),
+        configFile(JSON.stringify({ owners, limits: { admittedIssues: 2 } })),
       );
+
       expect(policy.owners).toBeNull();
       expect(policy.capacity).toBe(2);
       expect(policy.reason).toMatch(/owners/);
@@ -198,6 +216,7 @@ describe("Archon CLI state reader", () => {
     const { calls, run } = recorder(
       JSON.stringify({ name: "core/factory", revision: 4, value: { v: 1 } }),
     );
+
     const document = await cliStateReader(config, run).get("core/factory");
     expect(document).toEqual({
       name: "core/factory",
@@ -230,6 +249,7 @@ describe("Archon CLI state reader", () => {
         ],
       }),
     );
+
     const documents = await cliStateReader(config, run).list("core/issues/");
     expect(documents[0].lease).toEqual({ runId: "r", live: true });
     expect(calls[0].argv.slice(1)).toEqual([
@@ -241,11 +261,13 @@ describe("Archon CLI state reader", () => {
       "--project",
       "_folder/control",
     ]);
+
     const stray = recorder(
       JSON.stringify({
         documents: [{ name: "core/factory", revision: 1, value: {} }],
       }),
     );
+
     await expect(
       cliStateReader(config, stray.run).list("core/issues/"),
     ).rejects.toThrow("outside the prefix");
@@ -254,11 +276,15 @@ describe("Archon CLI state reader", () => {
   it("never runs more than three Archon CLI processes at once", async () => {
     let running = 0;
     let peak = 0;
+
     const run: ProcessRunner = async (argv) => {
       running += 1;
       peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
       running -= 1;
+
       return {
         code: 0,
         stdout: JSON.stringify({ name: argv[3], revision: 1, value: null }),
@@ -267,7 +293,9 @@ describe("Archon CLI state reader", () => {
         overflow: false,
       };
     };
+
     const reader = cliStateReader(config, run);
+
     const names = [
       "core/a",
       "core/b",
@@ -277,6 +305,7 @@ describe("Archon CLI state reader", () => {
       "core/f",
       "core/g",
     ];
+
     const documents = await Promise.all(names.map((name) => reader.get(name)));
     expect(documents.map((document) => document.name)).toEqual(names);
     expect(peak).toBe(3);
@@ -284,14 +313,18 @@ describe("Archon CLI state reader", () => {
 
   it("fails closed without leaking stderr, and refuses unexpected names", async () => {
     const failing = recorder("", 2);
-    const error = await cliStateReader(config, failing.run)
-      .get("core/factory")
-      .catch((caught) => caught);
-    expect(error).toBeInstanceOf(StateUnavailable);
-    expect(error.message).toBe("Factory state read failed (Archon CLI exit 2)");
+
+    const failed = cliStateReader(config, failing.run).get("core/factory");
+
+    await expect(failed).rejects.toBeInstanceOf(StateUnavailableError);
+    await expect(failed).rejects.toThrow(
+      /^Factory state read failed \(Archon CLI exit 2\)$/,
+    );
+
     const other = recorder(
       JSON.stringify({ name: "core/scope", revision: 1, value: {} }),
     );
+
     await expect(
       cliStateReader(config, other.run).get("core/factory"),
     ).rejects.toThrow("another state document");
@@ -310,12 +343,14 @@ describe("control.mjs runner", () => {
 
   it("runs node control.mjs with the exact argv and parses the last JSON line", async () => {
     const { calls, run } = recorder('warming up\n{"ok":true,"revision":7}\n');
+
     const result = await processControlRunner(config, run).run([
       "factory",
       "drain",
       "--request",
       "id",
     ]);
+
     expect(calls[0].argv).toEqual([
       "/opt/node/bin/node",
       FACTORY_DEFAULTS.FACTORY_CONTROL_SCRIPT,
@@ -328,10 +363,13 @@ describe("control.mjs runner", () => {
   });
 
   it("interprets every documented result shape", () => {
-    const run = (
-      json: Record<string, unknown> | null,
-      exit: number | null = 0,
-    ) => ({ exit, json, timedOut: false, overflow: false });
+    const run = (json: ControlRun["json"], exit: number | null = 0) => ({
+      exit,
+      json,
+      timedOut: false,
+      overflow: false,
+    });
+
     expect(interpret("factory", run({ ok: true, revision: 3 })).outcome).toBe(
       "applied",
     );
@@ -391,12 +429,12 @@ describe("control.mjs runner", () => {
   });
 
   it("interprets cancel-run: terminal run, executor containers and the held issue", () => {
-    const run = (json: Record<string, unknown>) => ({
-      exit: json.ok ? 0 : 2,
-      json,
-      timedOut: false,
-      overflow: false,
-    });
+    const run = (raw: FixtureDocument) => {
+      const json = controlResultSchema.parse(raw);
+
+      return { exit: json.ok ? 0 : 2, json, timedOut: false, overflow: false };
+    };
+
     const done = interpret(
       "cancel-run",
       run({
@@ -407,10 +445,12 @@ describe("control.mjs runner", () => {
         held: { issue: 101, ok: true, code: null },
       }),
     );
+
     expect(done.outcome).toBe("applied");
     expect(done.message).toContain("The engine reports the run as cancelled.");
     expect(done.message).toContain("Removed 1 executor container");
     expect(done.message).toContain("Issue #101 is held");
+
     // The engine accepted, but the run has not ended yet.
     const ending = interpret(
       "cancel-run",
@@ -421,8 +461,10 @@ describe("control.mjs runner", () => {
         containers: { removed: [], remaining: [] },
       }),
     );
+
     expect(ending.outcome).toBe("requested");
     expect(ending.message).toContain("the run is now running");
+
     // The run ended but executor containers are left: cleanup is incomplete.
     const leftover = interpret(
       "cancel-run",
@@ -437,10 +479,12 @@ describe("control.mjs runner", () => {
         held: { issue: 101, ok: true, code: null },
       }),
     );
+
     expect(leftover.outcome).toBe("incomplete");
     expect(leftover.message).toContain(
       "2 executor containers remain: 0123456789ab, ba9876543210",
     );
+
     // Listing failed: whether containers remain is unknown.
     const unlisted = interpret(
       "cancel-run",
@@ -455,9 +499,11 @@ describe("control.mjs runner", () => {
         },
       }),
     );
+
     expect(unlisted.outcome).toBe("unknown");
     expect(unlisted.message).toContain("could not be listed");
     expect(unlisted.message).not.toContain("/srv/core-factory");
+
     // A refused cancel still reports what it observed.
     const refused = interpret(
       "cancel-run",
@@ -470,6 +516,7 @@ describe("control.mjs runner", () => {
         held: { issue: 104, ok: false, code: "stopped" },
       }),
     );
+
     expect(refused.outcome).toBe("refused");
     expect(refused.message).toContain("HTTP 409");
     expect(refused.message).toContain("No executor containers remain");
@@ -510,7 +557,9 @@ describe("process runner", () => {
       timeoutMs: 5000,
       maxOutput: 1000,
     });
+
     expect(missing).toMatchObject({ code: null, spawnFailed: true });
+
     const ran = await runProcess(
       [process.execPath, "-e", "process.stdout.write('ok')"],
       {
@@ -520,6 +569,44 @@ describe("process runner", () => {
         maxOutput: 1000,
       },
     );
+
     expect(ran).toMatchObject({ code: 0, stdout: "ok", spawnFailed: false });
+  });
+
+  it("passes the process its own environment and never the Console's NODE_ENV", async () => {
+    const childEnvironment = async (env: Record<string, string>) => {
+      const result = await runProcess(
+        [
+          process.execPath,
+          "-e",
+          "process.stdout.write(JSON.stringify(process.env))",
+        ],
+        { env, cwd: process.cwd(), timeoutMs: 20_000, maxOutput: 10_000 },
+      );
+
+      return z.record(z.string(), z.string()).parse(JSON.parse(result.stdout));
+    };
+
+    const base = {
+      PATH: "",
+      SystemRoot: process.env.SystemRoot ?? "",
+      CONSOLE_PROBE: "set",
+    };
+
+    expect(process.env).toMatchObject({ NODE_ENV: "test", VITEST: "true" });
+
+    const plain = await childEnvironment(base);
+
+    expect(plain).toMatchObject(base);
+    expect(plain).not.toHaveProperty("NODE_ENV");
+    expect(plain).not.toHaveProperty("VITEST");
+
+    const production = await childEnvironment({
+      ...base,
+      NODE_ENV: "production",
+    });
+
+    expect(production).toMatchObject({ ...base, NODE_ENV: "production" });
+    expect(production).not.toHaveProperty("VITEST");
   });
 });

@@ -1,5 +1,18 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+import type { WebStudioCookieState } from "../../../packages/auth/web-studio";
+import type { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -8,27 +21,37 @@ const ROW_A = "00000000-0000-4000-8000-000000000201";
 const ROW_A_FINANCE = "00000000-0000-4000-8000-000000000202";
 const ROW_B = "00000000-0000-4000-8000-000000000203";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
-  cookieDecision: { kind: "absent" } as unknown,
-  exchangeError: null as unknown,
-  refreshCookies: null as Array<{
-    name: string;
-    value: string;
-    options?: Record<string, unknown>;
-  }> | null,
-  refreshHeaders: null as Record<string, string> | null,
+type RefreshCookie = {
+  name: string;
+  value: string;
+  options?: Partial<ResponseCookie>;
+};
+
+type ProxyState = {
+  userId: string | null;
+  rows: ReturnType<typeof row>[];
+  cookieDecision: WebStudioCookieState;
+  exchangeError: null;
+  refreshCookies: RefreshCookie[] | null;
+  refreshHeaders: Record<string, string> | null;
+};
+
+const state = vi.hoisted((): ProxyState => ({
+  userId: null,
+  rows: [],
+  cookieDecision: { kind: "absent" },
+  exchangeError: null,
+  refreshCookies: null,
+  refreshHeaders: null,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback cases need the same unprefixed request host and empty cookie store on both sides of the app base-path switch.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({ getAll: () => [] }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Base-path redirects are checked alongside code-exchange failures and refresh cookie options supplied by the SSR adapter, without issuing real sessions.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -36,17 +59,14 @@ vi.mock("@supabase/ssr", () => ({
     opts?: {
       cookies?: {
         setAll?: (
-          cookies: Array<{
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }>,
+          cookies: RefreshCookie[],
           headers?: Record<string, string>,
         ) => void;
       };
     },
   ) => ({
     auth: {
+      exchangeCodeForSession: async () => ({ error: state.exchangeError }),
       getUser: async () => {
         if (state.refreshCookies && opts?.cookies?.setAll) {
           opts.cookies.setAll(
@@ -54,6 +74,7 @@ vi.mock("@supabase/ssr", () => ({
             state.refreshHeaders ?? undefined,
           );
         }
+
         return {
           data: { user: state.userId ? { id: state.userId } : null },
         };
@@ -63,25 +84,17 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      exchangeCodeForSession: async () => ({ error: state.exchangeError }),
-      getUser: async () => ({
-        data: { user: state.userId ? { id: state.userId } : null },
-      }),
-    },
-    rpc: async () => ({ data: state.rows, error: null }),
-  }),
-}));
-
 const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
+
 const { resolveUserRoleFromDatabase } =
   await import("../../../packages/auth/resolve-user-role");
+
 const { safeNextParam } = await import("../../../packages/auth/demo-login");
+
 const { GET: authCallbackGet } =
   await import("../../../packages/api/src/auth/callback");
+
 const { GET: passwordRecoveryCallbackGet } =
   await import("../../../packages/api/src/auth/password-recovery");
 
@@ -114,7 +127,7 @@ function adminProxy() {
     resolveUserRole: resolveUserRoleFromDatabase,
     tenantAddress: true,
     webStudio: {
-      readCookie: async () => state.cookieDecision as never,
+      readCookie: async () => state.cookieDecision,
     },
   });
 }
@@ -127,12 +140,17 @@ function req(basePath: string, path: string) {
 }
 
 function pathOf(value: string | null) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:25051");
+
   return `${url.pathname}${url.search}`;
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   state.userId = USER;
   state.rows = [];
   state.cookieDecision = { kind: "absent" };
@@ -151,7 +169,9 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
 
     const onRes = await adminProxy()(req("/admin", "/care/directory?tab=open"));
     expect(onRes.status).toBe(307);
-    const onUrl = new URL(onRes.headers.get("location")!);
+    const redirect = onRes.headers.get("location");
+    assert.isNotNull(redirect);
+    const onUrl = new URL(redirect);
     expect(onUrl.pathname).toBe("/admin/login");
     expect(onUrl.searchParams.get("next")).toBe("/care/directory?tab=open");
     expect(safeNextParam(onUrl.searchParams.get("next"))).toBe(
@@ -186,9 +206,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
     expect(pathOf(unauthOff.headers.get("location"))).toBe("/no-access");
 
     state.rows = [row(ROW_A, TA, "staff", "finance")];
+
     const canonicalOn = await adminProxy()(
       req("/admin", `/${TA}~finance/care`),
     );
+
     expect(pathOf(canonicalOn.headers.get("location"))).toBe(
       `/admin/${TA}/care`,
     );
@@ -199,9 +221,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
       row(ROW_A_FINANCE, TA, "staff", "finance"),
       row(ROW_A, TA, "staff", "member_care"),
     ];
+
     const subRoleOn = await adminProxy()(
       req("/admin", `/${TA}~finance/care/directory`),
     );
+
     expect(subRoleOn.status).toBe(200);
     expect(pathOf(subRoleOn.headers.get("x-middleware-rewrite"))).toBe(
       "/admin/care/directory",
@@ -216,9 +240,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
       row(ROW_A, TA, "staff", "development"),
       row(ROW_B, TB, "staff", "development"),
     ];
+
     const studioChooserOn = await adminProxy()(
       req("/admin", "/web-studio/collections/pages"),
     );
+
     expect(pathOf(studioChooserOn.headers.get("location"))).toBe(
       "/admin/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
@@ -227,12 +253,14 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
       kind: "selected",
       selection: { tenantId: TA, assignmentId: ROW_A },
     };
+
     const entryOn = await adminProxy()(
       req(
         "/admin",
         `/web-studio/collections/pages?organization=${TA}&assignment=${ROW_A}`,
       ),
     );
+
     expect(pathOf(entryOn.headers.get("location"))).toBe(
       "/admin/web-studio/collections/pages",
     );
@@ -243,6 +271,7 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
         `/web-studio/collections/pages?organization=${TA}&assignment=${ROW_A}`,
       ),
     );
+
     expect(pathOf(entryOff.headers.get("location"))).toBe(
       "/web-studio/collections/pages",
     );
@@ -265,9 +294,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
     expect(cacheControl).toContain("private");
     expect(cacheControl).toContain("no-store");
     expect(cacheControl).not.toContain("immutable");
+
     const sessionCookies = res.headers
       .getSetCookie()
       .filter((c) => c.startsWith("sb-example-auth-token="));
+
     expect(sessionCookies).toHaveLength(1);
     expect(sessionCookies[0]).toMatch(/;\s*Path=\/(?:;|$)/i);
     expect(sessionCookies[0]).not.toMatch(/;\s*Domain=/i);
@@ -280,34 +311,41 @@ describe("auth and password-recovery callbacks under basePath (on and off)", () 
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
     state.rows = [row(ROW_A, TA, "staff", "development")];
+
     const staffRes = await authCallbackGet(
       new Request("http://localhost:25051/admin/auth/callback?code=abc", {
         headers: { "x-asym-role-class": "staff", "x-asym-name-tenant": TA },
       }),
     );
+
     expect(staffRes.status).toBe(307);
     expect(staffRes.headers.get("location")).toBe("/admin");
 
     state.rows = [row(ROW_A, TA, "donor")];
+
     const donorRes = await authCallbackGet(
       new Request("http://localhost:25051/admin/auth/callback?code=abc", {
         headers: { "x-asym-role-class": "staff", "x-asym-name-tenant": TA },
       }),
     );
+
     expect(donorRes.status).toBe(307);
     expect(donorRes.headers.get("location")).toBe("/donor-dashboard");
 
     state.rows = [];
+
     const nextRes = await authCallbackGet(
       new Request(
         "http://localhost:25051/admin/auth/callback?code=abc&next=%2Finvite%2Fsel1",
       ),
     );
+
     expect(nextRes.headers.get("location")).toBe("/admin/invite/sel1");
 
     const failRes = await authCallbackGet(
       new Request("http://localhost:25051/admin/auth/callback"),
     );
+
     expect(failRes.headers.get("location")).toBe(
       "/admin/login?error=Could%20not%20authenticate",
     );
@@ -317,6 +355,7 @@ describe("auth and password-recovery callbacks under basePath (on and off)", () 
         "http://localhost:25051/admin/forgot-password/callback?code=abc",
       ),
     );
+
     expect(recoveryRes.headers.get("location")).toBe(
       "/admin/forgot-password/reset",
     );
@@ -327,16 +366,19 @@ describe("auth and password-recovery callbacks under basePath (on and off)", () 
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
     state.rows = [row(ROW_A, TA, "staff", "development")];
+
     const staffRes = await authCallbackGet(
       new Request("http://localhost:3030/auth/callback?code=abc", {
         headers: { "x-asym-role-class": "staff" },
       }),
     );
+
     expect(staffRes.headers.get("location")).toBe("/");
 
     const recoveryRes = await passwordRecoveryCallbackGet(
       new Request("http://localhost:3030/forgot-password/callback?code=abc"),
     );
+
     expect(recoveryRes.headers.get("location")).toBe("/forgot-password/reset");
   });
 });

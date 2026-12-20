@@ -2,13 +2,15 @@ export function normalizeEmail(
   value: string | null | undefined,
 ): string | null {
   const normalized = value?.trim().toLowerCase();
+
   return normalized || null;
 }
 
 export function normalizeWhitespace(
   value: string | null | undefined,
 ): string | null {
-  const normalized = value?.trim().replace(/\s+/g, " ");
+  const normalized = value?.trim().replaceAll(/\s+/g, " ");
+
   return normalized || null;
 }
 
@@ -21,7 +23,8 @@ export function normalizeNameForMatching(
 export function normalizePhone(
   value: string | null | undefined,
 ): string | null {
-  const digits = value?.replace(/\D/g, "") ?? "";
+  const digits = value?.replaceAll(/\D/g, "") ?? "";
+
   if (!digits) {
     return null;
   }
@@ -35,11 +38,16 @@ export function normalizePhone(
     : `+${digits}`;
 }
 
-export function splitFullName(value: string | null | undefined): {
+export interface SplitFullNameResult {
   firstName: string;
   lastName: string;
-} {
+}
+
+export function splitFullName(
+  value: string | null | undefined,
+): SplitFullNameResult {
   const normalized = normalizeWhitespace(value);
+
   if (!normalized) {
     return {
       firstName: "",
@@ -48,6 +56,7 @@ export function splitFullName(value: string | null | undefined): {
   }
 
   const [firstName, ...lastNameParts] = normalized.split(" ");
+
   return {
     firstName: firstName ?? "",
     lastName: lastNameParts.join(" "),

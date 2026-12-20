@@ -4,6 +4,14 @@ import { Field as FieldPrimitive } from "@base-ui/react/field";
 import { createFormHook, createFormHookContexts } from "@tanstack/react-form";
 import * as React from "react";
 
+import { hasMessageText } from "../../lib/api-body";
+import {
+  isBigInteger,
+  isNumeric,
+  isPrimitiveValue,
+  isText,
+} from "../../lib/guards";
+import { isEmptyNode } from "../../lib/react-node";
 import { cn } from "../../lib/utils";
 import { Button } from "../shadcn/button";
 import {
@@ -102,31 +110,30 @@ type AsymSubmitButtonProps = React.ComponentProps<typeof Button> & {
 };
 
 function flattenFieldErrors(errors: unknown[]): AsymFieldError[] {
-  if (!errors.length) {
-    return [];
-  }
-
   const messages = new Set<string>();
 
   for (const error of errors) {
-    if (!error) {
-      continue;
-    }
-
-    if (typeof error === "string") {
-      messages.add(error);
-      continue;
-    }
-
-    if (typeof error === "object" && "message" in error) {
-      const message = error.message;
-      if (typeof message === "string" && message.length > 0) {
-        messages.add(message);
-        continue;
+    if (isText(error)) {
+      if (error.length > 0) {
+        messages.add(error);
       }
+    } else if (hasMessageText(error) && error.message.length > 0) {
+      messages.add(error.message);
+    } else if (error instanceof Error) {
+      messages.add(error.toString());
+    } else if (isNumeric(error)) {
+      if (error !== 0 && !Number.isNaN(error)) {
+        messages.add(String(error));
+      }
+    } else if (isBigInteger(error)) {
+      if (error !== 0n) {
+        messages.add(String(error));
+      }
+    } else if (error === true) {
+      messages.add(String(error));
+    } else if (error !== false && error !== null && error !== undefined) {
+      messages.add(Object.prototype.toString.call(error));
     }
-
-    messages.add(String(error));
   }
 
   return [...messages].map((message) => ({ message }));
@@ -145,20 +152,30 @@ function useAsymFieldMeta(description?: React.ReactNode, id?: string) {
 
   const controlId =
     id ??
-    `${field.name.replace(/[^a-zA-Z0-9_-]/g, "-")}-${reactId.replace(/[:]/g, "")}`;
+    `${field.name.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}-${reactId.replaceAll(/[:]/g, "")}`;
+
   const descriptionId = `${controlId}-description`;
   const errorId = `${controlId}-error`;
+
   const errors =
     field.state.meta.isTouched || field.form.state.submissionAttempts > 0
       ? flattenFieldErrors(field.state.meta.errors)
       : [];
+
   const isInvalid = errors.length > 0;
+
   const describedBy = [
-    description ? descriptionId : undefined,
+    isEmptyNode(description) ? undefined : descriptionId,
     isInvalid ? errorId : undefined,
   ]
     .filter(Boolean)
     .join(" ");
+
+  const fieldValue: unknown = field.state.value;
+
+  const inputText = isPrimitiveValue(fieldValue)
+    ? String(fieldValue ?? "")
+    : Object.prototype.toString.call(fieldValue);
 
   return {
     controlId,
@@ -167,6 +184,7 @@ function useAsymFieldMeta(description?: React.ReactNode, id?: string) {
     errorId,
     errors,
     field,
+    inputText,
     isInvalid,
   };
 }
@@ -207,6 +225,7 @@ function AsymFieldShell({
   isInvalid: boolean;
 }) {
   const field = useAsymFieldContext<unknown>();
+
   return (
     <FieldPrimitive.Root
       className={className}
@@ -219,7 +238,7 @@ function AsymFieldShell({
       name={name ?? field.name}
       render={<Field orientation={orientation} />}
     >
-      {label && !controlBeside ? (
+      {!isEmptyNode(label) && !controlBeside ? (
         <FieldPrimitive.Label
           className={labelClassName}
           htmlFor={controlId}
@@ -230,7 +249,7 @@ function AsymFieldShell({
         </FieldPrimitive.Label>
       ) : null}
       <FieldContent className={contentClassName}>
-        {label && controlBeside ? (
+        {!isEmptyNode(label) && controlBeside ? (
           <FieldPrimitive.Label
             className={labelClassName}
             htmlFor={controlId}
@@ -241,7 +260,7 @@ function AsymFieldShell({
           </FieldPrimitive.Label>
         ) : null}
         {controlBeside ? null : children}
-        {description ? (
+        {isEmptyNode(description) ? null : (
           <FieldPrimitive.Description
             id={descriptionId}
             className={descriptionClassName}
@@ -249,7 +268,7 @@ function AsymFieldShell({
           >
             {description}
           </FieldPrimitive.Description>
-        ) : null}
+        )}
         <FieldPrimitive.Error
           id={errorId}
           match={isInvalid}
@@ -287,6 +306,7 @@ function AsymTextField({
     errorId,
     errors,
     field,
+    inputText,
     isInvalid,
   } = useAsymFieldMeta(description, id);
 
@@ -324,7 +344,7 @@ function AsymTextField({
         }
         placeholder={placeholder}
         type={type}
-        value={String(field.state.value ?? "")}
+        value={inputText}
       />
     </AsymFieldShell>
   );
@@ -361,7 +381,7 @@ function AsymNumberField({
 
   const fieldValue = field.state.value;
 
-  const fieldNumber = typeof fieldValue === "number" ? fieldValue : null;
+  const fieldNumber = isNumeric(fieldValue) ? fieldValue : null;
 
   const [previousValue, setPreviousValue] = React.useState(() => fieldValue);
   const [numericValue, setNumericValue] = React.useState(fieldNumber);
@@ -400,6 +420,7 @@ function AsymNumberField({
         value={numericValue}
         onValueChange={(value) => {
           setNumericValue(value);
+
           if (value !== null) {
             field.handleChange(value);
           } else if (allowEmpty) {
@@ -413,7 +434,7 @@ function AsymNumberField({
             !allowEmpty
           ) {
             setNumericValue(
-              typeof field.state.value === "number" ? field.state.value : null,
+              isNumeric(field.state.value) ? field.state.value : null,
             );
           }
         }}
@@ -455,6 +476,7 @@ function AsymTextareaField({
     errorId,
     errors,
     field,
+    inputText,
     isInvalid,
   } = useAsymFieldMeta(description, id);
 
@@ -488,7 +510,7 @@ function AsymTextareaField({
         onBlur={field.handleBlur}
         onValueChange={field.handleChange}
         placeholder={placeholder}
-        value={String(field.state.value ?? "")}
+        value={inputText}
       />
     </AsymFieldShell>
   );
@@ -549,10 +571,13 @@ function AsymSelectField({
           }
         }}
         onValueChange={(value) => {
-          if (value === null) return;
+          if (value === null) {
+            return;
+          }
+
           field.handleChange(value);
         }}
-        value={(field.state.value as string | undefined) ?? null}
+        value={isText(field.state.value) ? field.state.value : null}
       >
         <SelectTrigger
           aria-describedby={describedBy}
@@ -605,6 +630,7 @@ function AsymSwitchField({
     field,
     isInvalid,
   } = useAsymFieldMeta(description, id);
+
   const isChecked = Boolean(field.state.value);
 
   return (
@@ -623,7 +649,7 @@ function AsymSwitchField({
       errors={errors}
       isInvalid={isInvalid}
       label={
-        checkedLabel && isChecked ? (
+        !isEmptyNode(checkedLabel) && isChecked ? (
           <span className="flex items-center gap-2">
             {label}
             <span className="text-muted-foreground text-xs font-normal">
@@ -647,9 +673,7 @@ function AsymSwitchField({
         id={controlId}
         name={name ?? field.name}
         onBlur={field.handleBlur}
-        onCheckedChange={(checked: boolean) =>
-          field.handleChange(checked as never)
-        }
+        onCheckedChange={(checked: boolean) => field.handleChange(checked)}
       />
     </AsymFieldShell>
   );
@@ -704,37 +728,12 @@ const asymFormComponents = {
   SubmitButton: AsymSubmitButton,
 };
 
-function createAsymFormHook<
-  const TFieldComponents extends Record<
-    string,
-    React.ComponentType<Record<string, unknown>>
-  > = Record<never, never>,
-  const TFormComponents extends Record<
-    string,
-    React.ComponentType<Record<string, unknown>>
-  > = Record<never, never>,
->({
-  fieldComponents,
-  formComponents,
-}: {
-  fieldComponents?: TFieldComponents;
-  formComponents?: TFormComponents;
-} = {}) {
-  return createFormHook({
-    fieldComponents: {
-      ...asymFieldComponents,
-      ...fieldComponents,
-    } as typeof asymFieldComponents & TFieldComponents,
-    fieldContext: asymFieldContext,
-    formComponents: {
-      ...asymFormComponents,
-      ...formComponents,
-    } as typeof asymFormComponents & TFormComponents,
-    formContext: asymFormContext,
-  });
-}
-
-const defaultAsymFormHook = createAsymFormHook();
+const defaultAsymFormHook = createFormHook({
+  fieldComponents: asymFieldComponents,
+  fieldContext: asymFieldContext,
+  formComponents: asymFormComponents,
+  formContext: asymFormContext,
+});
 
 const useAsymForm = defaultAsymFormHook.useAppForm;
 

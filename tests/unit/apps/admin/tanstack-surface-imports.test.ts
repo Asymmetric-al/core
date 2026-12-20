@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("admin TanStack surface migrations", () => {
@@ -13,6 +13,7 @@ describe("admin TanStack surface migrations", () => {
     const mainBodySource = readRepoFile(
       "apps/admin/app/(app)/contributions/main-body.tsx",
     );
+
     const pageSource = readRepoFile(
       "apps/admin/app/(app)/contributions/page-client.tsx",
     );
@@ -47,6 +48,7 @@ describe("admin TanStack surface migrations", () => {
     const locationsSource = readRepoFile(
       "apps/admin/features/mission-control/locations/hooks/use-locations.ts",
     );
+
     const careSource = readRepoFile(
       "apps/admin/features/mission-control/care/hooks/use-care.ts",
     );
@@ -59,6 +61,7 @@ describe("admin TanStack surface migrations", () => {
     const source = readRepoFile(
       "apps/admin/app/(app)/mobilize/page-client.tsx",
     );
+
     expect(source).not.toMatch(/useMobilizeCandidates|SampleDataNotice/);
     expect(source).toContain("Pipeline not connected yet");
   });
@@ -67,6 +70,7 @@ describe("admin TanStack surface migrations", () => {
     const eventsSource = readRepoFile(
       "apps/admin/app/(app)/events/page-client.tsx",
     );
+
     const teamsPageSource = readRepoFile(
       "apps/admin/app/(app)/settings/teams/page-client.tsx",
     );

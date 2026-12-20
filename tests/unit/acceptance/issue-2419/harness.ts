@@ -14,7 +14,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
+
+import { isText } from "../../../../packages/auth/guards";
 
 export const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 export const SCRIPT_REL = "scripts/verify-money-units.ts";
@@ -40,13 +43,13 @@ export const TABLES = [
 ];
 
 export type Fixture =
-  | { status: 200; rows: Record<string, unknown>[] }
+  | { status: 200; rows: Record<string, string | number | null>[] }
   | { status: number; body: string };
 
 export type Recorded = {
   table: string;
   search: string;
-  apikey: string | undefined;
+  apikey: IncomingMessage["headers"]["apikey"];
   authorization: string | undefined;
 };
 
@@ -59,9 +62,11 @@ export type RunResult = {
 };
 
 const tempDirs: string[] = [];
+
 export const removeTempDirs = () => {
-  for (const dir of tempDirs.splice(0))
+  for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 type RunOptions = {
@@ -77,16 +82,18 @@ type RunOptions = {
 
 export async function runScript(opts: RunOptions): Promise<RunResult> {
   const requests: Recorded[] = [];
+
   const server = createServer((req: IncomingMessage, res) => {
     const url = new URL(req.url ?? "/", "http://stub.invalid");
     const table = url.pathname.replace(/^\/rest\/v1\//, "");
     requests.push({
       table,
       search: url.search,
-      apikey: req.headers.apikey as string | undefined,
+      apikey: req.headers.apikey,
       authorization: req.headers.authorization,
     });
     const fx: Fixture = opts.fixtures?.[table] ?? { status: 200, rows: [] };
+
     if ("rows" in fx) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(fx.rows));
@@ -95,39 +102,73 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       res.end(fx.body);
     }
   });
-  await new Promise<void>((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve()),
-  );
-  const { port } = server.address() as AddressInfo;
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+
+  if (address === null || isText(address)) {
+    server.close();
+    throw new Error("Expected a TCP address for the money fixture");
+  }
+
+  const { port } = address;
 
   const cwd = mkdtempSync(path.join(tmpdir(), "issue-2419-"));
   tempDirs.push(cwd);
-  for (const [name, content] of Object.entries(opts.files ?? {}))
-    writeFileSync(path.join(cwd, name), content);
 
-  const env: Record<string, string> = {
-    PATH: process.env.PATH ?? "",
-    HOME: cwd,
-  };
-  if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
-  if (opts.withUrl !== false) env[URL_VAR] = `http://127.0.0.1:${port}`;
-  for (const [k, v] of Object.entries(opts.env))
-    if (v === undefined) delete env[k];
-    else env[k] = v;
+  for (const [name, content] of Object.entries(opts.files ?? {})) {
+    writeFileSync(path.join(cwd, name), content);
+  }
+
+  const env = new Map([
+    ["PATH", process.env.PATH ?? ""],
+    ["HOME", cwd],
+  ]);
+
+  if (process.env.TMPDIR) {
+    env.set("TMPDIR", process.env.TMPDIR);
+  }
+
+  if (opts.withUrl !== false) {
+    env.set(URL_VAR, `http://127.0.0.1:${port}`);
+  }
+
+  for (const [k, v] of Object.entries(opts.env)) {
+    if (v === undefined) {
+      env.delete(k);
+    } else {
+      env.set(k, v);
+    }
+  }
+
+  function startScript(): ChildProcessByStdio<null, Readable, Readable> {
+    return spawn("bun", [SCRIPT], {
+      cwd,
+      env: Object.fromEntries(env),
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
 
   try {
     return await new Promise<RunResult>((resolve, reject) => {
-      const child = spawn("bun", [SCRIPT], {
-        cwd,
-        env,
-        shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const child = startScript();
+
       let stdout = "";
       let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
-      const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
+      child.stdout.on("data", (d: Buffer) => {
+        stdout += d.toString("utf-8");
+      });
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString("utf-8");
+      });
+
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+      }, 45_000);
+
       child.on("error", (error) => {
         clearTimeout(timer);
         reject(error);
@@ -138,7 +179,9 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       });
     });
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
   }
 }
 

@@ -61,12 +61,23 @@ export function useEveSectionReady(
 ) {
   useEffect(() => {
     const sectionId = window.location.hash.slice(1);
-    if (!isReady || !sections.some((section) => section.id === sectionId))
-      return;
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(sectionId)?.scrollIntoView?.({ block: "start" });
-    });
-    return () => window.cancelAnimationFrame(frame);
+    let cleanup: (() => void) | undefined;
+
+    if (isReady && sections.some((section) => section.id === sectionId)) {
+      const escapedId = sectionId
+        .replaceAll("\\", "\\\\")
+        .replaceAll('"', '\\"');
+
+      const frame = window.requestAnimationFrame(() => {
+        document
+          .querySelector(`[id="${escapedId}"]`)
+          ?.scrollIntoView?.({ block: "start" });
+      });
+
+      cleanup = () => window.cancelAnimationFrame(frame);
+    }
+
+    return cleanup;
   }, [isReady, sections]);
 }
 
@@ -88,6 +99,7 @@ export function EveSectionEmpty({
 }
 
 export function formatStatusLabel(value: string): string {
-  const words = value.replace(/[_-]+/g, " ");
+  const words = value.replaceAll(/[_-]+/g, " ");
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

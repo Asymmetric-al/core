@@ -14,6 +14,7 @@ import {
   readRoute,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
+import type { JsonValue } from "@/lib/value-guards";
 
 export const ACTION_REFUSED = "Operator action failed.";
 
@@ -44,7 +45,7 @@ export function readOperatorDomains(tenantId: string) {
   );
 }
 
-function post(path: string, body: unknown) {
+function post(path: string, body: JsonValue) {
   return () =>
     ownApiFetch(path, {
       method: "POST",

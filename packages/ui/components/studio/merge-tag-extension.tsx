@@ -1,10 +1,22 @@
 import { EmailNode } from "@react-email/editor/core";
 import { mergeAttributes } from "@tiptap/core";
 
+import { isText } from "../../lib/guards";
+
+import type { Attrs } from "@tiptap/pm/model";
+
 export const MERGE_TAG_NODE_NAME = "mergeTag";
 
-function normalizeKey(value: unknown): string {
-  return typeof value === "string" && value.trim() ? value.trim() : "unknown";
+function normalizeKey(value: string | null): string {
+  const key = value?.trim() ?? "";
+
+  return key === "" ? "unknown" : key;
+}
+
+function attributeKey(attrs: Attrs | undefined, name: string): string {
+  const value: unknown = attrs?.[name];
+
+  return normalizeKey(isText(value) ? value : null);
 }
 
 function tokenForKey(key: string): string {
@@ -25,16 +37,17 @@ export const MergeTagExtension = EmailNode.create({
         parseHTML: (element) =>
           normalizeKey(element.getAttribute("data-merge-tag")),
         renderHTML: (attributes) => ({
-          "data-merge-tag": normalizeKey(attributes.key),
+          "data-merge-tag": attributeKey(attributes, "key"),
         }),
       },
       label: {
         default: null,
         parseHTML: (element) => element.getAttribute("data-label"),
-        renderHTML: (attributes) =>
-          typeof attributes.label === "string" && attributes.label
-            ? { "data-label": attributes.label }
-            : {},
+        renderHTML: (attributes) => {
+          const label: unknown = attributes.label;
+
+          return isText(label) && label !== "" ? { "data-label": label } : {};
+        },
       },
     };
   },
@@ -44,7 +57,8 @@ export const MergeTagExtension = EmailNode.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const key = normalizeKey(HTMLAttributes["data-merge-tag"]);
+    const key = attributeKey(HTMLAttributes, "data-merge-tag");
+
     return [
       "span",
       mergeAttributes(HTMLAttributes, {
@@ -56,11 +70,11 @@ export const MergeTagExtension = EmailNode.create({
   },
 
   renderText({ node }) {
-    return tokenForKey(normalizeKey(node.attrs?.key));
+    return tokenForKey(attributeKey(node.attrs, "key"));
   },
 
   renderToReactEmail({ node }) {
-    return tokenForKey(normalizeKey(node.attrs?.key));
+    return tokenForKey(attributeKey(node.attrs, "key"));
   },
 });
 

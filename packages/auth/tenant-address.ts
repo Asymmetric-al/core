@@ -6,6 +6,7 @@ import type { StaffSubrole } from "@asym/database/types";
 
 const ORGANIZATION_ID =
   "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
 const ORGANIZATION_PREFIX_LENGTH = "/".length + 36;
 const SUB_ROLE = `~(${STAFF_SUBROLES.join("|")})`;
 
@@ -29,15 +30,22 @@ export interface AddressPrefixEnds {
   subRole: readonly number[];
 }
 
+function tenantPrefixEnds(tenant: RegExpExecArray | null): readonly number[] {
+  if (!tenant) {
+    return [];
+  }
+
+  return tenant[1]
+    ? [tenant[0].length, ORGANIZATION_PREFIX_LENGTH]
+    : [ORGANIZATION_PREFIX_LENGTH];
+}
+
 export function addressPrefixEnds(head: string): AddressPrefixEnds {
   const tenant = TENANT_HEAD.exec(head);
   const subRole = SUB_ROLE_HEAD.exec(head);
+
   return {
-    tenant: !tenant
-      ? []
-      : tenant[1]
-        ? [tenant[0].length, ORGANIZATION_PREFIX_LENGTH]
-        : [ORGANIZATION_PREFIX_LENGTH],
+    tenant: tenantPrefixEnds(tenant),
     subRole: subRole ? [subRole[0].length] : [],
   };
 }
@@ -69,23 +77,41 @@ export interface TenantAddress {
   innerPathname: string;
 }
 
-function startsAnotherAuthority(rest: string): boolean {
-  const forms = [rest];
+function isStaffSubrole(value: string): value is StaffSubrole {
+  return STAFF_SUBROLES.some((subRole) => subRole === value);
+}
+
+function addressForms(rest: string): string[] {
   try {
-    forms.push(decodeURIComponent(rest));
-  } catch {}
-  return forms.some((form) => /^[/\\]{2}/.test(form.replace(/[\t\n\r]/g, "")));
+    return [rest, decodeURIComponent(rest)];
+  } catch {
+    return [rest];
+  }
+}
+
+function startsAnotherAuthority(rest: string): boolean {
+  return addressForms(rest).some((form) =>
+    /^[/\\]{2}/.test(form.replaceAll(/[\t\n\r]/g, "")),
+  );
 }
 
 export function parseTenantAddress(pathname: string): TenantAddress | null {
   const match = TENANT_SEGMENT.exec(pathname);
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   const [prefix, tenantId, subRole] = match;
   const rest = pathname.slice(prefix.length);
-  if (startsAnotherAuthority(rest)) return null;
+
+  if (tenantId === undefined || startsAnotherAuthority(rest)) {
+    return null;
+  }
+
   return {
-    tenantId: tenantId!,
-    subRole: (subRole as StaffSubrole | undefined) ?? null,
+    tenantId,
+    subRole: subRole !== undefined && isStaffSubrole(subRole) ? subRole : null,
     prefix,
     innerPathname: rest === "" || rest === "/" ? "/" : rest,
   };
@@ -99,12 +125,24 @@ export interface SubRoleAddress {
 
 export function parseSubRoleAddress(pathname: string): SubRoleAddress | null {
   const match = SUB_ROLE_SEGMENT.exec(pathname);
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   const [prefix, subRole] = match;
   const rest = pathname.slice(prefix.length);
-  if (startsAnotherAuthority(rest)) return null;
+
+  if (
+    subRole === undefined ||
+    !isStaffSubrole(subRole) ||
+    startsAnotherAuthority(rest)
+  ) {
+    return null;
+  }
+
   return {
-    subRole: subRole as StaffSubrole,
+    subRole,
     prefix,
     innerPathname: rest === "" || rest === "/" ? "/" : rest,
   };
@@ -116,6 +154,7 @@ export function startsWithOrganizationId(pathname: string): boolean {
 
 export function subRoleStartsAnotherAuthority(pathname: string): boolean {
   const match = SUB_ROLE_SEGMENT.exec(pathname);
+
   return (
     match !== null && startsAnotherAuthority(pathname.slice(match[0].length))
   );
@@ -129,20 +168,36 @@ function decodedOnce(pathname: string): string {
   try {
     return decodeURIComponent(pathname);
   } catch {
-    return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
+    return pathname.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
     );
   }
+}
+
+export function isOutsideTenantSegment(pathname: string): boolean {
+  return OUTSIDE_TENANT_SEGMENT_ROOTS.some(
+    (root) => pathname === root || pathname.startsWith(`${root}/`),
+  );
 }
 
 export function refusesAddressOnName(
   pathname: string,
   roleClass: string | null,
 ): boolean {
-  if (startsWithOrganizationId(pathname)) return true;
-  if (subRoleStartsAnotherAuthority(pathname)) return true;
+  if (startsWithOrganizationId(pathname)) {
+    return true;
+  }
+
+  if (subRoleStartsAnotherAuthority(pathname)) {
+    return true;
+  }
+
   const address = parseSubRoleAddress(pathname);
-  if (!address) return false;
+
+  if (!address) {
+    return false;
+  }
+
   return (
     roleClass === null ||
     isOutsideTenantSegment(address.innerPathname) ||
@@ -154,7 +209,11 @@ function pageAddressOf(
   pathname: string,
 ): { prefix: string; innerPathname: string } | null {
   const address = parseTenantAddress(pathname);
-  if (address || !isServeUnderPathsEnabled()) return address;
+
+  if (address || !isServeUnderPathsEnabled()) {
+    return address;
+  }
+
   return parseSubRoleAddress(pathname);
 }
 
@@ -169,25 +228,28 @@ export function buildTenantPrefix(
   return subRole ? `/${tenantId}~${subRole}` : `/${tenantId}`;
 }
 
-export function isOutsideTenantSegment(pathname: string): boolean {
-  return OUTSIDE_TENANT_SEGMENT_ROOTS.some(
-    (root) => pathname === root || pathname.startsWith(`${root}/`),
-  );
-}
-
 export function withTenantAddress(prefix: string | null, href: string): string {
-  if (!prefix || !href.startsWith("/") || href.startsWith("//")) return href;
+  if (!prefix || !href.startsWith("/") || href.startsWith("//")) {
+    return href;
+  }
+
   const pathEnd = href.search(/[?#]/);
   const pathname = pathEnd === -1 ? href : href.slice(0, pathEnd);
   const rest = pathEnd === -1 ? "" : href.slice(pathEnd);
+
   if (pageAddressOf(pathname) || isOutsideTenantSegment(pathname)) {
     return href;
   }
+
   return pathname === "/" ? `${prefix}${rest}` : `${prefix}${href}`;
 }
 
 export function nameAddressSegmentOf(pathname: string): string | null {
   const address = parseSubRoleAddress(pathname);
-  if (address) return address.prefix;
+
+  if (address) {
+    return address.prefix;
+  }
+
   return isOutsideTenantSegment(pathname) ? null : "";
 }

@@ -13,11 +13,12 @@ import {
   Suspense,
   memo,
   startTransition,
+  use,
   useCallback,
   useLayoutEffect,
   useState,
 } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { useTable } from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
 import {
@@ -38,18 +39,22 @@ interface Person {
 const COMMITTED_ROWS: Person[] = [
   { id: "committed", name: "Committed person" },
 ];
+
 const PENDING_ROWS: Person[] = [{ id: "pending", name: "Pending person" }];
 const COLUMNS: DataGridColumnDef<Person>[] = [{ accessorKey: "name" }];
+
 const COMMITTED_OPTIONS = {
   features: dataGridFeatures,
   data: COMMITTED_ROWS,
   columns: COLUMNS,
 };
+
 const PENDING_OPTIONS = {
   features: dataGridFeatures,
   data: PENDING_ROWS,
   columns: COLUMNS,
 };
+
 const COMMITTED_AUTO_OPTIONS = {
   ...COMMITTED_OPTIONS,
   columns: [
@@ -61,6 +66,7 @@ const COMMITTED_AUTO_OPTIONS = {
     },
   ],
 };
+
 const PENDING_AUTO_OPTIONS = {
   ...PENDING_OPTIONS,
   columns: [
@@ -69,18 +75,12 @@ const PENDING_AUTO_OPTIONS = {
 };
 
 function createPendingWork() {
-  let resolve: () => void = () => {};
-  let ready = false;
-  const promise = new Promise<void>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+
   return {
-    read() {
-      if (!ready) throw promise;
-    },
+    promise,
     resolve() {
-      ready = true;
-      resolve();
+      resolve(undefined);
     },
   };
 }
@@ -107,6 +107,7 @@ function ContextConsumer({
   useLayoutEffect(() => {
     onCommit?.(readContext(context));
   });
+
   return (
     <>
       <output aria-label="Rendered grid snapshot">
@@ -119,7 +120,10 @@ function ContextConsumer({
         onClick={() => {
           onRead(readContext(context));
           const person = context.table.options.data[0];
-          if (person) context.props.onRowClick?.(person);
+
+          if (person) {
+            context.props.onRowClick?.(person);
+          }
         }}
       >
         Read committed context
@@ -132,10 +136,12 @@ const MemoizedContextConsumer = memo(ContextConsumer);
 
 function ColumnSizingConsumer() {
   const { table } = useDataGrid<Person>();
+
   const size = useDataGridAtom(
     table.atoms.columnSizing,
     (sizing) => sizing?.name ?? 0,
   );
+
   return <output aria-label="Live column size">{size}</output>;
 }
 
@@ -147,7 +153,8 @@ function SuspendGrid({
   onSuspend: () => void;
 }) {
   onSuspend();
-  work.read();
+  use(work.promise);
+
   return null;
 }
 
@@ -167,6 +174,7 @@ function SuspendedGrid({
   const [{ pending }, setVersion] = useState({ pending: false });
   const committedTable = useTable(COMMITTED_OPTIONS);
   const pendingTable = useTable(PENDING_OPTIONS);
+
   return (
     <>
       <button
@@ -197,10 +205,12 @@ function SuspendedGrid({
   );
 }
 
+const ignoreSuspend = () => {};
+
 function StableGrid({
   memoizedOptions = true,
   work,
-  onSuspend = () => {},
+  onSuspend = ignoreSuspend,
   onRead,
   onCommit,
   onRowClick,
@@ -213,15 +223,18 @@ function StableGrid({
   onRowClick: (revision: number, person: Person) => void;
 }) {
   const [revision, setRevision] = useState(0);
+
   const table = useTable(
     memoizedOptions ? COMMITTED_OPTIONS : { ...COMMITTED_OPTIONS },
   );
+
   const handleRowClick = useCallback(
     (person: Person) => {
       onRowClick(revision, person);
     },
     [revision, onRowClick],
   );
+
   return (
     <>
       <button
@@ -281,6 +294,7 @@ function AutoSizeOnCommit() {
   useLayoutEffect(() => {
     autoSize?.apply(100);
   }, [autoSize]);
+
   return null;
 }
 
@@ -292,6 +306,7 @@ function AutoSizeGrid({
   const [pending, setPending] = useState(false);
   const committedTable = useTable(COMMITTED_AUTO_OPTIONS);
   const pendingTable = useTable(PENDING_AUTO_OPTIONS);
+
   return (
     <>
       <button type="button" onClick={() => setPending(true)}>
@@ -315,11 +330,13 @@ describe("DataGrid context publication", () => {
     "keeps committed table, props and labels until a suspended update commits (StrictMode=%s)",
     async (strict) => {
       const work = createPendingWork();
+
       const onRead =
         vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-      const onSuspend = vi.fn();
-      const onCommittedRowClick = vi.fn();
-      const onPendingRowClick = vi.fn();
+
+      const onSuspend = vi.fn<() => void>();
+      const onCommittedRowClick = vi.fn<() => void>();
+      const onPendingRowClick = vi.fn<() => void>();
       render(
         <SuspendedGrid
           work={work}
@@ -333,7 +350,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const committed = onRead.mock.calls[0]![0];
+      const firstCall = onRead.mock.calls[0];
+      assert.isDefined(firstCall);
+      const committed = firstCall[0];
       onCommittedRowClick.mockClear();
 
       await act(async () => {
@@ -342,7 +361,7 @@ describe("DataGrid context publication", () => {
         );
       });
 
-      expect(onSuspend).toHaveBeenCalled();
+      expect(onSuspend).toHaveBeenCalledWith();
       expect(screen.queryByText("Preparing grid")).toBeNull();
       expect(
         screen.getByRole("status", { name: "Rendered grid snapshot" })
@@ -351,7 +370,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const suspended = onRead.mock.calls[1]![0];
+      const secondCall = onRead.mock.calls[1];
+      assert.isDefined(secondCall);
+      const suspended = secondCall[0];
       expect({
         person: suspended.table.options.data[0]?.name,
         message: suspended.props.emptyMessage,
@@ -382,7 +403,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const resumed = onRead.mock.calls[2]![0];
+      const mockCall = onRead.mock.calls[2];
+      assert.isDefined(mockCall);
+      const resumed = mockCall[0];
       expect(resumed.context).not.toBe(committed.context);
       expect(resumed.table.options.data).toBe(PENDING_ROWS);
       expect(resumed.props.emptyMessage).toBe("Pending prop");
@@ -397,9 +420,9 @@ describe("DataGrid context publication", () => {
   it("does not replace the committed publication when a suspended render is discarded", async () => {
     const work = createPendingWork();
     const onRead = vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-    const onSuspend = vi.fn();
-    const onCommittedRowClick = vi.fn();
-    const onPendingRowClick = vi.fn();
+    const onSuspend = vi.fn<() => void>();
+    const onCommittedRowClick = vi.fn<() => void>();
+    const onPendingRowClick = vi.fn<() => void>();
     render(
       <SuspendedGrid
         work={work}
@@ -412,13 +435,15 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall1 = onRead.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const committed = firstCall1[0];
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Prepare pending grid" }),
       );
     });
-    expect(onSuspend).toHaveBeenCalled();
+    expect(onSuspend).toHaveBeenCalledWith();
     fireEvent.click(
       screen.getByRole("button", { name: "Discard pending grid" }),
     );
@@ -426,8 +451,10 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const discarded = onRead.mock.calls[1]![0];
-    expect(discarded.context === committed.context).toBe(true);
+    const secondCall1 = onRead.mock.calls[1];
+    assert.isDefined(secondCall1);
+    const discarded = secondCall1[0];
+    expect(discarded.context).toBe(committed.context);
     expect(discarded.table.options.data).toBe(COMMITTED_ROWS);
     expect(discarded.props.emptyMessage).toBe("Committed prop");
     expect(discarded.i18n.labels.empty).toBe("Committed label");
@@ -439,8 +466,9 @@ describe("DataGrid context publication", () => {
     async (memoizedOptions) => {
       const onRead =
         vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-      const onCommit = vi.fn();
-      const onRowClick = vi.fn();
+
+      const onCommit = vi.fn<() => void>();
+      const onRowClick = vi.fn<() => void>();
       render(
         <StableGrid
           memoizedOptions={memoizedOptions}
@@ -452,7 +480,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const committed = onRead.mock.calls[0]![0];
+      const firstCall2 = onRead.mock.calls[0];
+      assert.isDefined(firstCall2);
+      const committed = firstCall2[0];
       await act(async () => {
         fireEvent.click(
           screen.getByRole("button", { name: "Change callback" }),
@@ -461,7 +491,9 @@ describe("DataGrid context publication", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Read committed context" }),
       );
-      const updated = onRead.mock.calls[1]![0];
+      const secondCall2 = onRead.mock.calls[1];
+      assert.isDefined(secondCall2);
+      const updated = secondCall2[0];
       expect(updated.context === committed.context).toBe(!memoizedOptions);
       expect(onCommit).toHaveBeenCalledTimes(memoizedOptions ? 2 : 1);
       expect(onRowClick).toHaveBeenLastCalledWith(1, COMMITTED_ROWS[0]);
@@ -470,10 +502,10 @@ describe("DataGrid context publication", () => {
 
   it("retains committed callbacks while a stable-context update suspends", async () => {
     const work = createPendingWork();
-    const onSuspend = vi.fn();
+    const onSuspend = vi.fn<() => void>();
     const onRead = vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-    const onCommit = vi.fn();
-    const onRowClick = vi.fn();
+    const onCommit = vi.fn<() => void>();
+    const onRowClick = vi.fn<() => void>();
     render(
       <StableGrid
         memoizedOptions={false}
@@ -487,56 +519,72 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall3 = onRead.mock.calls[0];
+    assert.isDefined(firstCall3);
+    const committed = firstCall3[0];
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Change callback" }));
     });
-    expect(onSuspend).toHaveBeenCalled();
+    expect(onSuspend).toHaveBeenCalledWith();
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    expect(onRead.mock.calls[1]![0].props === committed.props).toBe(true);
+    const secondCall3 = onRead.mock.calls[1];
+    assert.isDefined(secondCall3);
+    expect(secondCall3[0].props).toBe(committed.props);
     expect(onRowClick).toHaveBeenLastCalledWith(0, COMMITTED_ROWS[0]);
     await act(async () => work.resolve());
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    expect(onRead.mock.calls[2]![0].context === committed.context).toBe(true);
+    const mockCall1 = onRead.mock.calls[2];
+    assert.isDefined(mockCall1);
+    expect(mockCall1[0].context).toBe(committed.context);
     expect(onRowClick).toHaveBeenLastCalledWith(1, COMMITTED_ROWS[0]);
-    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledOnce();
   });
 
   it("keeps context stable during resize and publishes the final sizing snapshot", () => {
     const onRead = vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
-    const onCommit = vi.fn();
+    const onCommit = vi.fn<() => void>();
     render(
-      <StableGrid onRead={onRead} onCommit={onCommit} onRowClick={vi.fn()} />,
+      <StableGrid
+        onRead={onRead}
+        onCommit={onCommit}
+        onRowClick={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall4 = onRead.mock.calls[0];
+    assert.isDefined(firstCall4);
+    const committed = firstCall4[0];
     fireEvent.click(screen.getByRole("button", { name: "Begin resize" }));
     fireEvent.click(screen.getByRole("button", { name: "Resize column" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const resizing = onRead.mock.calls[1]![0];
-    expect(resizing.context === committed.context).toBe(true);
+    const secondCall4 = onRead.mock.calls[1];
+    assert.isDefined(secondCall4);
+    const resizing = secondCall4[0];
+    expect(resizing.context).toBe(committed.context);
     expect(resizing.table.state.columnSizing.name).toBe(240);
     expect(
       screen.getByRole("status", { name: "Live column size" }).textContent,
     ).toBe("240");
-    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Finish resize" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const finished = onRead.mock.calls[2]![0];
-    expect(finished.context === committed.context).toBe(false);
+    const mockCall2 = onRead.mock.calls[2];
+    assert.isDefined(mockCall2);
+    const finished = mockCall2[0];
+    expect(finished.context).not.toBe(committed.context);
     expect(finished.table.state.columnSizing.name).toBe(240);
     expect(finished.context.gridId).toBe(committed.context.gridId);
-    expect(finished.context.autoSize === committed.context.autoSize).toBe(true);
+    expect(finished.context.autoSize).toBe(committed.context.autoSize);
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
@@ -546,7 +594,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const committed = onRead.mock.calls[0]![0];
+    const firstCall5 = onRead.mock.calls[0];
+    assert.isDefined(firstCall5);
+    const committed = firstCall5[0];
     expect(committed.table.atoms.columnSizing.get()).toEqual({
       committed: 200,
     });
@@ -556,7 +606,9 @@ describe("DataGrid context publication", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),
     );
-    const replaced = onRead.mock.calls[1]![0];
+    const secondCall5 = onRead.mock.calls[1];
+    assert.isDefined(secondCall5);
+    const replaced = secondCall5[0];
     expect(replaced.table.atoms.columnSizing.get()).toEqual({ pending: 200 });
     expect(committed.table.atoms.columnSizing.get()).toEqual({
       committed: 200,

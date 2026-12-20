@@ -44,7 +44,16 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  onTestFinished,
+} from "vitest";
 
 import {
   createTenantFixture,
@@ -52,26 +61,24 @@ import {
   removeTenantFixture,
   SEED_USER_A,
   TENANT_A,
-  type TenantFixture,
 } from "./fixtures";
-import {
-  isRefusalOf,
-  qualifiedName,
-  readAllPages,
-  type Relation,
-} from "./isolation-probe";
+import type { TenantFixture } from "./fixtures";
+import { isRefusalOf, qualifiedName, readAllPages } from "./isolation-probe";
+import type { Relation } from "./isolation-probe";
 import {
   adminDatabase,
-  anonClient,
   claimsClient,
   claimsOfUser,
   describeLive,
+  sweepClients,
   userClient,
 } from "./live-stack";
+import type { DataApiClient } from "./live-stack";
+import { readBoolean, readColumn } from "../../fixtures/pg-results";
 import { RULED_PUBLIC_READS } from "./ruled-public-reads";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 
-import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError } from "@supabase/supabase-js";
 import type pg from "pg";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
@@ -120,9 +127,8 @@ const REQUIRED_EVIDENCE = {
  */
 const CLAIM_GATED_READS = ["funds", "campaigns", "assets"] as const;
 
-type Caller = {
+type Caller = ReturnType<typeof sweepClients> & {
   name: string;
-  client: SupabaseClient;
   role: "authenticated" | "anon";
   /** null for anon: every row is someone else's. */
   tenantId: string | null;
@@ -152,26 +158,33 @@ type Sweep = {
   ruledPublic: string[];
 };
 
-const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const ident = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
 const sqlName = ({ schema, table }: Relation) =>
   `${ident(schema)}.${ident(table)}`;
+
 const describeError = (error: PostgrestError) =>
   `${error.code}: ${error.message}`;
 
 describeLive("tenant isolation through the Data API", (stack) => {
   const settings = readApiSettings(
-    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
   );
+
   let db: pg.Client;
   let a: TenantFixture;
   let b: TenantFixture;
   let aStaffMembershipId: string;
   let bStaffMembershipId: string;
   let tables: Relation[];
-  const callers: Record<"A" | "B" | "anon", Caller> = {} as Record<
-    "A" | "B" | "anon",
-    Caller
-  >;
+
+  type TenantCaller = Caller & {
+    role: "authenticated";
+    tenantId: string;
+    userId: string;
+  };
+
+  let callers: Record<"A" | "B", TenantCaller> & { anon: Caller };
 
   beforeAll(async () => {
     db = await adminDatabase(stack);
@@ -198,9 +211,10 @@ describeLive("tenant isolation through the Data API", (stack) => {
       b.tenantId,
       "staff",
     );
-    callers.A = {
+
+    const callerA: TenantCaller = {
       name: "tenant A",
-      client: await userClient(stack, db, a.userId, {
+      ...sweepClients(stack, await claimsOfUser(db, a.userId), {
         "x-asym-tenant": a.tenantId,
         "x-asym-assignment": aStaffMembershipId,
       }),
@@ -208,9 +222,10 @@ describeLive("tenant isolation through the Data API", (stack) => {
       tenantId: a.tenantId,
       userId: a.userId,
     };
-    callers.B = {
+
+    const callerB: TenantCaller = {
       name: "tenant B",
-      client: await userClient(stack, db, b.userId, {
+      ...sweepClients(stack, await claimsOfUser(db, b.userId), {
         "x-asym-tenant": b.tenantId,
         "x-asym-assignment": bStaffMembershipId,
       }),
@@ -218,30 +233,38 @@ describeLive("tenant isolation through the Data API", (stack) => {
       tenantId: b.tenantId,
       userId: b.userId,
     };
-    callers.anon = {
+
+    const anon: Caller = {
       name: "anon",
-      client: anonClient(stack),
+      ...sweepClients(stack, { role: "anon" }),
       role: "anon",
       tenantId: null,
       userId: null,
     };
+
+    callers = { A: callerA, B: callerB, anon };
   });
 
   afterAll(async () => {
-    if (db) {
+    if (db !== undefined) {
       const problems: string[] = [];
-      for (const fixture of [a, b])
-        if (fixture) problems.push(...(await removeTenantFixture(db, fixture)));
+
+      for (const fixture of [a, b]) {
+        if (fixture !== undefined) {
+          problems.push(...(await removeTenantFixture(db, fixture)));
+        }
+      }
+
       await db.end();
-      expect(problems, "fixture cleanup").toEqual([]);
+      assert.deepEqual(problems, [], "fixture cleanup");
     }
   });
 
-  const api = (client: SupabaseClient, relation: Relation) =>
-    (relation.schema === "public"
-      ? client
-      : client.schema(relation.schema)
-    ).from(relation.table);
+  const api = (caller: Caller, relation: Relation) =>
+    caller.probeRelation(
+      relation.schema === "public" ? null : relation.schema,
+      relation.table,
+    );
 
   /** The ruling's row predicate for `relation`, or `false` when none. */
   const publicRows = (relation: Relation) =>
@@ -267,9 +290,17 @@ describeLive("tenant isolation through the Data API", (stack) => {
         order by a.attnum`,
       [relation.schema, relation.table, role],
     );
-    if (rows.length === 0) return null;
+
+    if (rows.length === 0) {
+      return null;
+    }
+
     const key = rows.find((row) => row.is_key);
-    if (key) return { column: key.column };
+
+    if (key) {
+      return { column: key.column };
+    }
+
     return {
       problem: `${role} may select ${rows.map((r) => r.column).join(", ")} but no single-column primary key, so the sweep cannot attribute its rows to tenants; extend the probe`,
     };
@@ -284,19 +315,28 @@ describeLive("tenant isolation through the Data API", (stack) => {
   ): Promise<{ values: string[] } | { error: PostgrestError }> {
     const read = await readAllPages<string, PostgrestError>(
       async (from, to) => {
-        let query = api(caller.client, relation)
+        let query = api(caller, relation)
           .select(column)
           .order(column)
           .range(from, to);
-        if (foreignOnly && caller.tenantId)
+
+        if (foreignOnly && caller.tenantId) {
           query = query.neq("tenant_id", caller.tenantId);
+        }
+
         const { data, error } = await query;
-        if (error) return { error };
-        const rows = (data ?? []) as unknown as Record<string, unknown>[];
-        return { rows: rows.map((row) => String(row[column])) };
+
+        if (error) {
+          return { error };
+        }
+
+        return {
+          rows: (data ?? []).map((row) => String(readColumn(row, column))),
+        };
       },
       settings.maxRows,
     );
+
     return "error" in read ? read : { values: read.rows };
   }
 
@@ -319,71 +359,112 @@ describeLive("tenant isolation through the Data API", (stack) => {
         where t.${ident(column)}::text = any($1::text[])`,
       [values],
     );
-    const probe: Probe = {
+
+    const result: Probe = {
       access,
-      ...(access === "columns" ? { via: column } : {}),
+      ...(access === "columns" && { via: column }),
       leaked: 0,
       sample: [],
       ruledPublic: 0,
     };
-    if (rows.length !== new Set(values).size)
-      probe.error = `read ${values.length} row(s) by ${column}, the database resolved ${rows.length}`;
+
+    if (rows.length !== new Set(values).size) {
+      result.error = `read ${values.length} row(s) by ${column}, the database resolved ${rows.length}`;
+    }
+
     for (const row of rows) {
       const foreign =
         caller.tenantId === null ||
         (row.tenant_id !== null && row.tenant_id !== caller.tenantId);
-      if (!foreign) continue;
-      if (row.is_public) probe.ruledPublic += 1;
-      else {
-        probe.leaked += 1;
-        if (probe.sample.length < 3)
-          probe.sample.push({ [column]: row.key, tenant_id: row.tenant_id });
+
+      if (!foreign) {
+        continue;
+      }
+
+      if (row.is_public) {
+        result.ruledPublic += 1;
+      } else {
+        result.leaked += 1;
+
+        if (result.sample.length < 3) {
+          result.sample.push({ [column]: row.key, tenant_id: row.tenant_id });
+        }
       }
     }
-    return probe;
+
+    return result;
   }
 
   async function probe(caller: Caller, relation: Relation): Promise<Probe> {
     const ruled = RULED_PUBLIC_READS.has(qualifiedName(relation));
     let refusal: PostgrestError;
+
     if (ruled) {
       // Read each foreign row's key so every row is checked against the ruling.
       const read = await readKeys(caller, relation, "id", true);
-      if ("values" in read)
-        return judgeKeys(caller, relation, "id", read.values, "table");
+
+      if ("values" in read) {
+        return await judgeKeys(caller, relation, "id", read.values, "table");
+      }
+
       refusal = read.error;
     } else {
-      let query = api(caller.client, relation).select("tenant_id", {
+      let query = api(caller, relation).select("tenant_id", {
         count: "exact",
       });
-      if (caller.tenantId) query = query.neq("tenant_id", caller.tenantId);
+
+      if (caller.tenantId) {
+        query = query.neq("tenant_id", caller.tenantId);
+      }
+
       const { data, error, count } = await query.limit(3);
-      if (!error)
+
+      if (!error) {
         return {
           access: "table",
           leaked: count ?? data?.length ?? 0,
           sample: data ?? [],
           ruledPublic: 0,
         };
+      }
+
       refusal = error;
     }
 
-    const failed = { leaked: 0, sample: [], ruledPublic: 0 } as const;
-    if (!isRefusalOf(refusal, relation))
+    const failed = { leaked: 0, sample: [], ruledPublic: 0 };
+
+    if (!isRefusalOf(refusal, relation)) {
       return { access: "table", ...failed, error: describeError(refusal) };
+    }
+
     const key = await readableKey(caller.role, relation);
-    if (key === null) return { access: "refused", ...failed };
-    if ("problem" in key)
+
+    if (key === null) {
+      return { access: "refused", ...failed };
+    }
+
+    if ("problem" in key) {
       return { access: "columns", ...failed, error: key.problem };
+    }
+
     const read = await readKeys(caller, relation, key.column, false);
-    if ("error" in read)
+
+    if ("error" in read) {
       return {
         access: "columns",
         via: key.column,
         ...failed,
         error: describeError(read.error),
       };
-    return judgeKeys(caller, relation, key.column, read.values, "columns");
+    }
+
+    return await judgeKeys(
+      caller,
+      relation,
+      key.column,
+      read.values,
+      "columns",
+    );
   }
 
   /** Rows the database holds that `caller` must not read. */
@@ -392,6 +473,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     relation: Relation,
   ): Promise<number> {
     const outsideRuling = `not coalesce((${publicRows(relation)}), false)`;
+
     const { rows } = await db.query<{ n: number }>(
       caller.tenantId === null
         ? `select count(*)::int as n from ${sqlName(relation)} t where ${outsideRuling}`
@@ -399,6 +481,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
             where t.tenant_id is not null and t.tenant_id::text <> $1 and ${outsideRuling}`,
       caller.tenantId === null ? [] : [caller.tenantId],
     );
+
     return rows[0]?.n ?? 0;
   }
 
@@ -412,26 +495,41 @@ describeLive("tenant isolation through the Data API", (stack) => {
       columnsOnly: [],
       ruledPublic: [],
     };
+
     for (const relation of tables) {
       const name = qualifiedName(relation);
       const p = await probe(caller, relation);
-      if (p.error) result.errors.push(`${name}: ${p.error}`);
-      if (p.leaked > 0)
+
+      if (p.error) {
+        result.errors.push(`${name}: ${p.error}`);
+      }
+
+      if (p.leaked > 0) {
         result.leaks.push(
           `${name}: ${p.leaked} row(s) ${caller.tenantId ? "of another tenant" : "readable without signing in"} that no ruling makes public${p.via ? ` (read by ${p.via} through column privileges)` : ""}, e.g. ${JSON.stringify(p.sample)}`,
         );
-      if (p.ruledPublic > 0)
+      }
+
+      if (p.ruledPublic > 0) {
         result.ruledPublic.push(`${relation.table} (${p.ruledPublic})`);
+      }
+
       if (p.access === "refused") {
         result.refused.push(relation.table);
         continue;
       }
-      if (p.access === "columns")
+
+      if (p.access === "columns") {
         result.columnsOnly.push(`${relation.table} by ${p.via ?? "?"}`);
-      if ((await forbiddenRows(caller, relation)) > 0)
+      }
+
+      if ((await forbiddenRows(caller, relation)) > 0) {
         result.evidenced.push(relation.table);
-      else result.unevidenced.push(relation.table);
+      } else {
+        result.unevidenced.push(relation.table);
+      }
     }
+
     const readable = tables.length - result.refused.length;
     console.info(
       [
@@ -442,10 +540,11 @@ describeLive("tenant isolation through the Data API", (stack) => {
         `  ${caller.tenantId ? "rows of other tenants" : "rows"} read that a ruling makes public: ${result.ruledPublic.join(", ") || "none"}`,
       ].join("\n"),
     );
+
     return result;
   }
 
-  it("finds the tenant tables to sweep", () => {
+  test("finds the tenant tables to sweep", () => {
     expect(tables.length).toBeGreaterThan(20);
     expect(tables.map((t) => t.table)).toEqual(
       expect.arrayContaining([
@@ -473,39 +572,50 @@ describeLive("tenant isolation through the Data API", (stack) => {
    *   that tenant, as every tenant-gated policy the sweep relies on needs.
    */
   async function identityProblems(
-    client: SupabaseClient,
+    client: DataApiClient,
     userId: string,
     tenantId: string,
   ): Promise<string[]> {
     const problems: string[] = [];
     const profile = await client.from("profiles").select("id").eq("id", userId);
-    if (profile.error)
+
+    if (profile.error) {
       problems.push(`its own profiles row: ${describeError(profile.error)}`);
-    else if ((profile.data ?? []).length !== 1)
+    } else if ((profile.data ?? []).length !== 1) {
       problems.push(`its own profiles row ${userId} is not visible`);
+    }
 
     let own = 0;
     const errors: string[] = [];
+
     for (const table of CLAIM_GATED_READS) {
       const { count, error } = await client
         .from(table)
         .select("tenant_id", { count: "exact", head: true })
         .eq("tenant_id", tenantId);
-      if (error) errors.push(`${table}: ${describeError(error)}`);
+
+      if (error) {
+        errors.push(`${table}: ${describeError(error)}`);
+      }
+
       own += count ?? 0;
     }
-    if (own === 0)
+
+    if (own === 0) {
       problems.push(
         `${claimGateProblem(tenantId)}${errors.length ? ` (${errors.join("; ")})` : ""}`,
       );
+    }
+
     return problems;
   }
 
   // The negative tests below use tenant A's subject, whose own token passes
   // the guard (the per-caller test), so each failure is the changed claim's.
 
-  it("a token whose subject is not the user does not pass the identity guard", async () => {
+  test("a token whose subject is not the user does not pass the identity guard", async () => {
     const claims = await claimsOfUser(db, a.userId);
+
     const stranger = claimsClient(
       stack,
       { ...claims, sub: randomUUID() },
@@ -514,6 +624,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
         "x-asym-assignment": aStaffMembershipId,
       },
     );
+
     const problems = await identityProblems(stranger, a.userId, a.tenantId);
     console.info(
       `API contract: a token for an unknown subject with tenant A's claims fails the identity guard: ${problems.join("; ")}.`,
@@ -524,32 +635,41 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toContain(`its own profiles row ${a.userId} is not visible`);
   });
 
-  it("requires the fixture staff token to identify its provider session", async () => {
+  test("requires the fixture staff token to identify its provider session", async () => {
     expect(new URL(stack.postgrestUrl).hostname).toBe("127.0.0.1");
+
     const installed = await db.query(
       "select to_regprocedure('private.staff_request_session_id()') is not null as installed",
     );
-    expect(installed.rows[0].installed).toBe(true);
+
+    expect(readBoolean(readColumn(installed.rows[0], "installed"))).toBe(true);
+
     const headers = {
       "x-asym-tenant": b.tenantId,
       "x-asym-assignment": bStaffMembershipId,
     };
+
     const login = await userClient(stack, db, b.userId, headers);
     const read = await login.from("field_policies").select("visible").limit(1);
     expect(read.error?.code).toBeUndefined();
     expect(read.data).toHaveLength(1);
     const subject = { sub: b.userId, role: "authenticated" };
+
     for (const claims of [subject, { ...subject, session_id: "invalid" }]) {
       const incomplete = claimsClient(stack, claims, headers);
-      const read = await incomplete
+
+      const restrictedRead = await incomplete
         .from("field_policies")
         .select("visible")
         .limit(1);
-      expect(read.error?.code).toBeUndefined();
-      expect(read.data).toEqual([]);
+
+      expect(restrictedRead.error?.code).toBeUndefined();
+      expect(restrictedRead.data).toEqual([]);
+
       const command = await incomplete.rpc("resolve_command_assignment", {
         p_tenant_id: b.tenantId,
       });
+
       expect(command.error).toMatchObject({
         code: "42501",
         hint: "SESSION_EXPIRED",
@@ -560,15 +680,21 @@ describeLive("tenant isolation through the Data API", (stack) => {
   /** Tenant A's user's claims with `app_metadata.tenant_id` replaced or dropped. */
   async function claimsWithTenant(tenantId: string | undefined) {
     const claims = await claimsOfUser(db, a.userId);
+
     const appMetadata = {
-      ...(claims.app_metadata as Record<string, unknown>),
+      ...claims.app_metadata,
     };
-    if (tenantId === undefined) delete appMetadata.tenant_id;
-    else appMetadata.tenant_id = tenantId;
+
+    if (tenantId === undefined) {
+      delete appMetadata.tenant_id;
+    } else {
+      appMetadata.tenant_id = tenantId;
+    }
+
     return { ...claims, app_metadata: appMetadata };
   }
 
-  it("a token with the user's subject and another tenant's claim does not pass the identity guard", async () => {
+  test("a token with the user's subject and another tenant's claim does not pass the identity guard", async () => {
     const wrongTenant = claimsClient(
       stack,
       await claimsWithTenant(b.tenantId),
@@ -577,6 +703,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
         "x-asym-assignment": bStaffMembershipId,
       },
     );
+
     const problems = await identityProblems(wrongTenant, a.userId, a.tenantId);
     console.info(
       `API contract: a token with tenant A's subject and tenant B's tenant claim fails the identity guard: ${problems.join("; ")}.`,
@@ -587,7 +714,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toEqual([claimGateProblem(a.tenantId)]);
   });
 
-  it("a token with the user's subject and no tenant claim does not pass the identity guard", async () => {
+  test("a token with the user's subject and no tenant claim does not pass the identity guard", async () => {
     const noTenant = claimsClient(stack, await claimsWithTenant(undefined));
     const problems = await identityProblems(noTenant, a.userId, a.tenantId);
     console.info(
@@ -609,7 +736,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
    * this test, so read its message before concluding that the seed user now
    * resolves a tenant.
    */
-  it("the seed user's requests name no tenant, so its user is not swept", async () => {
+  test("the seed user's requests name no tenant, so its user is not swept", async () => {
     const claims = await claimsOfUser(db, SEED_USER_A);
     onTestFinished(async () => {
       await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
@@ -628,10 +755,10 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toEqual([claimGateProblem(TENANT_A)]);
   });
 
-  for (const key of ["A", "B"] as const) {
+  describe.each(["A", "B"] as const)("tenant %s", (key) => {
     it(`a user of tenant ${key} sees its own profile and its tenant's claim-gated rows, so its token reached the database`, async () => {
       const { client, tenantId, userId } = callers[key];
-      const problems = await identityProblems(client, userId!, tenantId!);
+      const problems = await identityProblems(client, userId, tenantId);
       console.info(
         `API contract: tenant ${key}'s token ${problems.length === 0 ? "passes" : "fails"} the identity guard: ${problems.join("; ") || "own profiles row visible, rows of its tenant visible in a claim-gated table"}.`,
       );
@@ -651,9 +778,9 @@ describeLive("tenant isolation through the Data API", (stack) => {
         [],
       );
     });
-  }
+  });
 
-  it("anon reads no tenant row, and is refused the post tables and locations", async () => {
+  test("anon reads no tenant row, and is refused the post tables and locations", async () => {
     const result = await sweep(callers.anon);
     expect(
       REQUIRED_EVIDENCE.refusedToAnon.filter(

@@ -2,7 +2,7 @@
 
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { GivingByYearChart } from "../../../../../apps/admin/app/(app)/crm/giving-by-year-chart";
 
@@ -95,7 +95,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("moves 'so far' to the new year and adds its row when an open chart crosses into 2027", async () => {
+test("moves 'so far' to the new year and adds its row when an open chart crosses into 2027", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 59) });
   render(<GivingByYearChart detail={detail} isLoading={false} />);
   expect(yearRows()).toEqual(["2025", "2026 (so far)"]);
@@ -110,10 +110,11 @@ it("moves 'so far' to the new year and adds its row when an open chart crosses i
   );
 });
 
-it("renders no year on the server, where the browser's year is not yet known", () => {
+test("renders no year on the server, where the browser's year is not yet known", () => {
   const html = renderToString(
     <GivingByYearChart detail={detail} isLoading={false} />,
   );
+
   expect(html).not.toContain("so far");
   expect(html).not.toContain("Giving by year");
 });

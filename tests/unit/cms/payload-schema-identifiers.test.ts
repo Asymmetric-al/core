@@ -1,12 +1,11 @@
 import net from "node:net";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { PostgresAdapter } from "@payloadcms/db-postgres";
-import type { Payload } from "payload";
+import type { Payload } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 let payload: Payload;
-let tables: PostgresAdapter["rawTables"];
+let tables: Payload["db"]["rawTables"];
 const connect = vi.spyOn(net.Socket.prototype, "connect");
 const fetch = vi.spyOn(globalThis, "fetch");
 
@@ -20,15 +19,17 @@ beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
+
   const [{ getPayload }, { default: configured }] = await Promise.all([
     import("../../../apps/admin/node_modules/payload/dist/index.js"),
     import("../../../apps/admin/payload.config"),
   ]);
+
   payload = await getPayload({
     config: { ...(await configured), telemetry: false },
     disableDBConnect: true,
   });
-  tables = (payload.db as PostgresAdapter).rawTables;
+  tables = payload.db.rawTables;
 }, 30_000);
 
 afterAll(async () => {
@@ -40,19 +41,25 @@ afterAll(async () => {
 describe("Payload PostgreSQL schema", () => {
   it("keeps every generated identifier within PostgreSQL's 63-byte limit", () => {
     const overlong: string[] = [];
+
     for (const [name, table] of Object.entries(tables)) {
+      assert.isDefined(table.indexes);
+      assert.isDefined(table.foreignKeys);
+
       const identifiers = [
         name,
         ...Object.values(table.columns).map((column) => column.name),
         ...Object.values(table.indexes).map((index) => index.name),
         ...Object.values(table.foreignKeys).map((key) => key.name),
       ];
+
       overlong.push(
         ...identifiers.filter(
-          (identifier) => Buffer.byteLength(identifier, "utf8") > 63,
+          (identifier) => Buffer.byteLength(identifier, "utf-8") > 63,
         ),
       );
     }
+
     expect(overlong).toEqual([]);
     expect(connect).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
@@ -64,11 +71,13 @@ describe("Payload PostgreSQL schema", () => {
         (name) => name.includes("blocks") || name.includes("impact"),
       ),
     ).toEqual([]);
+    assert.isDefined(tables.pages);
+    assert.isDefined(tables._pages_v);
     expect(
-      Object.values(tables.pages!.columns).map(({ name }) => name),
+      Object.values(tables.pages.columns).map(({ name }) => name),
     ).toContain("layout");
     expect(
-      Object.values(tables._pages_v!.columns).map(({ name }) => name),
+      Object.values(tables._pages_v.columns).map(({ name }) => name),
     ).toContain("version_layout");
   });
 });

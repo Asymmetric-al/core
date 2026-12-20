@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 import { appendFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const RESEND_API_BASE_URL = "https://api.resend.com";
 
@@ -30,6 +29,7 @@ function normalizeEndpoint(value) {
   }
 
   let parsed;
+
   try {
     parsed = new URL(value.trim());
   } catch {
@@ -37,6 +37,7 @@ function normalizeEndpoint(value) {
   }
 
   parsed.hash = "";
+
   return parsed.toString();
 }
 
@@ -62,7 +63,10 @@ export function parseEventSelection(value) {
 }
 
 export function normalizeWebhook(rawWebhook) {
-  if (!rawWebhook || typeof rawWebhook !== "object") return null;
+  if (!rawWebhook || typeof rawWebhook !== "object") {
+    return null;
+  }
+
   if (
     !isNonEmptyString(rawWebhook.id) ||
     !isNonEmptyString(rawWebhook.endpoint)
@@ -83,18 +87,21 @@ export function normalizeWebhook(rawWebhook) {
   };
 }
 
-export function webhooksFromListPayload(payload) {
-  const rows = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.data)
-      ? payload.data
-      : [];
+function listPayloadRows(payload) {
+  if (Array.isArray(payload)) {
+    return payload;
+  }
 
-  return rows.map(normalizeWebhook).filter(Boolean);
+  return Array.isArray(payload?.data) ? payload.data : [];
+}
+
+export function webhooksFromListPayload(payload) {
+  return listPayloadRows(payload).map(normalizeWebhook).filter(Boolean);
 }
 
 export function missingWebhookEvents(existingEvents, requiredEvents) {
-  const existing = new Set(existingEvents ?? []);
+  const existing = new Set(existingEvents);
+
   return requiredEvents.filter((event) => !existing.has(event));
 }
 
@@ -104,6 +111,7 @@ export function mergeWebhookEvents(existingEvents, requiredEvents) {
 
 export function selectWebhookForEndpoint(webhooks, endpoint) {
   const normalizedEndpoint = normalizeEndpoint(endpoint);
+
   const matches = webhooks.filter(
     (webhook) => webhook.endpoint === normalizedEndpoint,
   );
@@ -144,7 +152,10 @@ function headers(apiKey) {
 
 async function parseResponseBody(response) {
   const text = await response.text();
-  if (!text) return null;
+
+  if (!text) {
+    return null;
+  }
 
   try {
     return JSON.parse(text);
@@ -154,8 +165,13 @@ async function parseResponseBody(response) {
 }
 
 function formatResendErrorBody(body) {
-  if (!body) return "";
-  if (typeof body === "string") return body;
+  if (!body) {
+    return "";
+  }
+
+  if (typeof body === "string") {
+    return body;
+  }
 
   const message =
     body.message ??
@@ -172,11 +188,12 @@ async function requestResend(fetchImpl, apiKey, pathname, options = {}) {
     ...options,
     headers: {
       ...headers(apiKey),
-      ...(options.headers ?? {}),
+      ...options.headers,
     },
   });
 
   const body = await parseResponseBody(response);
+
   if (!response.ok) {
     const detail = formatResendErrorBody(body);
     throw new Error(
@@ -199,9 +216,11 @@ async function retrieveWebhook(fetchImpl, apiKey, webhookId) {
   const webhook = normalizeWebhook(
     await requestResend(fetchImpl, apiKey, `/webhooks/${webhookId}`),
   );
+
   if (!webhook) {
     throw new Error(`Resend returned an invalid webhook for id ${webhookId}.`);
   }
+
   return webhook;
 }
 
@@ -223,6 +242,7 @@ async function createWebhook(fetchImpl, apiKey, endpoint, events) {
     method: "POST",
     body: JSON.stringify({ endpoint, events }),
   });
+
   const responseObject = body && typeof body === "object" ? body : {};
 
   const webhook = normalizeWebhook({
@@ -240,12 +260,16 @@ async function createWebhook(fetchImpl, apiKey, endpoint, events) {
 }
 
 export function appendGithubEnvSecret({ githubEnvPath, name, value }) {
-  if (!isNonEmptyString(githubEnvPath)) return false;
+  if (!isNonEmptyString(githubEnvPath)) {
+    return false;
+  }
+
   if (!/^[A-Z0-9_]+$/.test(name)) {
     throw new Error(`Invalid GitHub env variable name: ${name}`);
   }
 
-  appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf8");
+  appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf-8");
+
   return true;
 }
 
@@ -261,13 +285,15 @@ export async function configureResendWebhook({
   if (!isNonEmptyString(apiKey) || !apiKey.startsWith("re_")) {
     throw new Error("RESEND_API_KEY is required and must start with re_.");
   }
+
   if (typeof fetchImpl !== "function") {
-    throw new Error("A fetch implementation is required.");
+    throw new TypeError("A fetch implementation is required.");
   }
 
   const normalizedEndpoint = normalizeEndpoint(endpoint);
   const requiredEvents = [...new Set(events)];
   const webhooks = await listWebhooks(fetchImpl, apiKey);
+
   const { webhook, duplicateCount } = selectWebhookForEndpoint(
     webhooks,
     normalizedEndpoint,
@@ -291,6 +317,7 @@ export async function configureResendWebhook({
       normalizedEndpoint,
       requiredEvents,
     );
+
     const signingSecret = validateSigningSecret(created.signingSecret);
     stdout.write(`::add-mask::${signingSecret}\n`);
 
@@ -359,6 +386,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--dry-run") {
       args.dryRun = true;
     } else if (arg === "--endpoint") {
@@ -420,8 +448,10 @@ function printResult(result) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
@@ -433,6 +463,7 @@ async function main() {
       dryRun: args.dryRun,
       githubEnvPath: args.githubEnvPath,
     });
+
     printResult(result);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
@@ -440,9 +471,7 @@ async function main() {
   }
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   await main();

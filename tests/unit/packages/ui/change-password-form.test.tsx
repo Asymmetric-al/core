@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -7,7 +7,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ChangePasswordForm } from "../../../../packages/ui/components/auth/change-password-form";
 
@@ -17,16 +25,24 @@ beforeEach(() => {
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/password") &&
-        init?.method === "POST"
-      )
-        return passwordRoute(JSON.parse(String(init.body)));
-      throw new Error(`Unexpected request from the form: ${String(input)}`);
-    }),
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (
+          String(input).endsWith("/api/auth/password") &&
+          init?.method === "POST"
+        ) {
+          return await passwordRoute(JSON.parse(String(init.body)));
+        }
+
+        throw new Error(`Unexpected request from the form: ${String(input)}`);
+      },
+    ),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -35,8 +51,10 @@ afterEach(() => {
 
 const fill = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
 const submit = () =>
   fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
 const refusal = (status: number, code: string, error: string) =>
   Response.json({ ok: false, code, error }, { status });
 
@@ -59,9 +77,9 @@ describe("ChangePasswordForm", () => {
       currentPassword: "old-password",
       newPassword: "a new long phrase",
     });
-    expect(
-      (screen.getByLabelText("New password") as HTMLInputElement).value,
-    ).toBe("");
+    const password = screen.getByLabelText("New password");
+    assert.instanceOf(password, HTMLInputElement);
+    expect(password.value).toBe("");
   });
 
   it("explains what to fix before calling the server", async () => {
@@ -71,7 +89,9 @@ describe("ChangePasswordForm", () => {
     fill("Confirm new password", "different");
     submit();
 
-    expect(await screen.findByText("Use at least 8 characters.")).toBeTruthy();
+    await expect(
+      screen.findByText("Use at least 8 characters."),
+    ).resolves.toBeTruthy();
     expect(screen.getByText("The passwords don’t match.")).toBeTruthy();
     expect(passwordRoute).not.toHaveBeenCalled();
   });
@@ -88,9 +108,9 @@ describe("ChangePasswordForm", () => {
     fillChange("wrong");
     submit();
 
-    expect(
-      await screen.findByText("That isn’t your current password."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("That isn’t your current password."),
+    ).resolves.toBeTruthy();
     expect(document.activeElement).toBe(
       screen.getByLabelText("Current password"),
     );
@@ -136,6 +156,7 @@ describe("ChangePasswordForm", () => {
   describe("the words after a save was sent (N4 closing round, J5)", () => {
     const UNCONFIRMED =
       "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
+
     const NOT_CHANGED =
       "Your password wasn’t changed. Reload the page and try again.";
 
@@ -208,9 +229,9 @@ describe("ChangePasswordForm", () => {
     fill("Confirm new password", "same old phrase");
     submit();
 
-    expect(
-      await screen.findByText("Choose a password you haven’t used here."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Choose a password you haven’t used here."),
+    ).resolves.toBeTruthy();
     expect(passwordRoute).not.toHaveBeenCalled();
   });
 

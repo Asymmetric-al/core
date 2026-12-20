@@ -19,6 +19,7 @@ import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   LOCAL_TARGET_ENV,
@@ -29,11 +30,13 @@ import {
   runCommand,
 } from "./command-harness";
 
+import { isObject, isString } from "../../helpers/workflow-values";
 import type { MintedProof } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Verification must compare the stored proof to a stable current schema while other identity fields vary. No live target provides that fixture.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -43,18 +46,22 @@ afterEach(() => {
 });
 
 async function verify(relPath: string) {
-  return runCommand({ argv: ["--verify", relPath], env: LOCAL_TARGET_ENV });
+  return await runCommand({
+    argv: ["--verify", relPath],
+    env: LOCAL_TARGET_ENV,
+  });
 }
 
 /** Write a variant over the minted file (test-side), verify it, then restore. */
 async function verifyVariant(
   minted: MintedProof,
-  variant: Record<string, unknown> | string,
+  variant: MintedProof["proof"] | string,
 ) {
   writeFileSync(
     minted.absPath,
-    typeof variant === "string" ? variant : JSON.stringify(variant, null, 2),
+    isString(variant) ? variant : JSON.stringify(variant, null, 2),
   );
+
   try {
     return await verify(minted.relPath);
   } finally {
@@ -64,21 +71,22 @@ async function verifyVariant(
 
 async function resealedWith(
   minted: MintedProof,
-  change: (proof: Record<string, unknown>) => void,
-): Promise<Record<string, unknown>> {
+  change: (proof: MintedProof["proof"]) => void,
+) {
   const modified = structuredClone(minted.proof);
   change(modified);
-  return reseal(modified);
+
+  return await reseal(modified);
 }
 
-function environmentOf(
-  proof: Record<string, unknown>,
-): Record<string, unknown> {
+function environmentOf(proof: MintedProof["proof"]) {
   const environment = proof.environment;
-  if (!environment || typeof environment !== "object") {
+
+  if (!isObject(environment)) {
     throw new Error("#2067: proof has no environment object");
   }
-  return environment as Record<string, unknown>;
+
+  return environment;
 }
 
 describe("issue #2067 — --verify on a genuine clean proof (control)", () => {
@@ -92,35 +100,41 @@ describe("issue #2067 — --verify on a genuine clean proof (control)", () => {
 describe("issue #2067 — DC2 --verify rejects attestation and digest tampering", () => {
   it("DC2: rejects a proof carrying a legacy cli:<user> / git:<sha> attestation object (re-sealed)", async () => {
     const minted = await mintCleanProof();
+
     const variant = await resealedWith(minted, (proof) => {
       proof.attestation = {
         attestedBy: "cli:acceptance-operator",
         attestationContext: "git:0123456789abcdef0123456789abcdef01234567",
       };
     });
+
     expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
   });
 
   it("DC2: rejects a proof carrying top-level cli:<user> / git:<sha> attestation fields (re-sealed)", async () => {
     const minted = await mintCleanProof();
+
     const variant = await resealedWith(minted, (proof) => {
       proof.attestedBy = "cli:acceptance-operator";
       proof.attestationContext = "git:0123456789abcdef0123456789abcdef01234567";
     });
+
     expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
   });
 
   it("DC2: rejects a proof whose digest does not match (one byte of the proofId changed, digest left as recorded)", async () => {
     const minted = await mintCleanProof();
-    const text = minted.bytes.toString("utf8");
+    const text = minted.bytes.toString("utf-8");
     const marker = `"proofId": "`;
     const at = text.indexOf(marker);
     expect(at).toBeGreaterThanOrEqual(0);
     const index = at + marker.length;
+
     const tampered =
       text.slice(0, index) +
       (text[index] === "0" ? "1" : "0") +
       text.slice(index + 1);
+
     expect((await verifyVariant(minted, tampered)).exitCode).toBe(1);
   });
 });
@@ -131,13 +145,20 @@ describe("issue #2067 — DC2 digest coverage (addendum 2 item 2: only `digest` 
     async (field) => {
       const minted = await mintCleanProof();
       const value = minted.proof[field];
-      expect(typeof value).toBe("string");
-      const original = value as string;
+      expect(value).toBeTypeOf("string");
+
+      if (!isString(value)) {
+        throw new TypeError(`Expected a string for ${field}`);
+      }
+
+      const original = value;
       const last = original.at(-1) === "x" ? "y" : "x";
+
       const variant = {
         ...minted.proof,
         [field]: original.slice(0, -1) + last,
       };
+
       expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
     },
   );
@@ -153,10 +174,18 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
     "DC8: --verify exits 1 when the proof's %s differs from the target (re-sealed)",
     async (_label, field, otherValue) => {
       const minted = await mintCleanProof();
-      expect(environmentOf(minted.proof)[field]).not.toBe(otherValue);
+      const environment = environmentOf(minted.proof);
+
+      const previous = Object.entries(environment).find(
+        ([key]) => key === field,
+      );
+
+      expect(previous?.[1]).not.toBe(otherValue);
+
       const variant = await resealedWith(minted, (proof) => {
-        environmentOf(proof)[field] = otherValue;
+        Object.assign(environmentOf(proof), { [field]: otherValue });
       });
+
       expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
     },
   );
@@ -167,13 +196,16 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
       REPO_ROOT,
       "tests/unit/acceptance/issue-2066/tenant-safety.acceptance.test.ts",
     );
+
     expect(
       existsSync(file),
       "#2066 acceptance suite (tests/unit/acceptance/issue-2066/) must be merged before #2067 can satisfy DC8",
     ).toBe(true);
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
+
     const declaration =
       /\b(it|test)(\.fails)?\(\s*["'`]#2067 verify-env-mismatch/.exec(source);
+
     expect(declaration, "the '#2067 verify-env-mismatch' case").not.toBeNull();
     expect(declaration?.[2], "still declared as it.fails").toBeUndefined();
   });
@@ -185,6 +217,7 @@ describe("issue #2067 — DC9 --verify freshness (24h from recordedAt)", () => {
     vi.setSystemTime(new Date(atMs));
     // A brand-new file (e.g. just merged) must not refresh the proof.
     utimesSync(minted.absPath, new Date(atMs), new Date(atMs));
+
     try {
       return await verify(minted.relPath);
     } finally {
@@ -194,7 +227,7 @@ describe("issue #2067 — DC9 --verify freshness (24h from recordedAt)", () => {
 
   it("DC9: --verify rejects a clean proof at recordedAt + 24h + 1ms, even when the file itself is brand new", async () => {
     const minted = await mintCleanProof();
-    const recordedAt = Date.parse(String(minted.proof.recordedAt));
+    const recordedAt = Date.parse(z.string().parse(minted.proof.recordedAt));
     expect(Number.isFinite(recordedAt)).toBe(true);
 
     const result = await verifyAt(minted, recordedAt + 86_400_001);
@@ -203,7 +236,7 @@ describe("issue #2067 — DC9 --verify freshness (24h from recordedAt)", () => {
 
   it("DC9 control: --verify accepts the same clean proof at recordedAt + 24h - 1ms", async () => {
     const minted = await mintCleanProof();
-    const recordedAt = Date.parse(String(minted.proof.recordedAt));
+    const recordedAt = Date.parse(z.string().parse(minted.proof.recordedAt));
 
     const result = await verifyAt(minted, recordedAt + 86_399_999);
     expect(result.exitCode).toBe(0);

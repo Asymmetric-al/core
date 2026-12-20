@@ -1,10 +1,11 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import {
-  createGivingConfigHandler,
-  type GivingConfigDeps,
-  type GivingConfigRpc,
+import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
+import type {
+  GivingConfigDeps,
+  GivingConfigRpc,
 } from "../../../../../packages/api/src/donate/guest/config-handler";
 import {
   acceptedGivingTargets,
@@ -20,7 +21,12 @@ const WORKER = "33333333-3333-4333-8333-333333333333";
 const ROW = { connected_account_id: "acct_alpha1", way_back_host: null };
 
 type Args = Parameters<GivingConfigRpc>[1];
+
 type Answer = Awaited<ReturnType<GivingConfigRpc>>;
+
+const targetList = z.array(z.object({ fund_id: z.string() }));
+
+const targetsOf = (args: Args) => targetList.parse(args.p_targets);
 
 const fundId = (index: number) =>
   `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`;
@@ -35,6 +41,7 @@ function deps(
 ) {
   const rpc = vi.fn<GivingConfigRpc>(async (_fn, args) => answer(args));
   const built = vi.fn<GivingConfigDeps["rpc"]>(() => rpc);
+
   return {
     rpc,
     built,
@@ -53,8 +60,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     await expect(
       acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps),
     ).resolves.toEqual(new Set([FUND_A]));
-    expect(s.rpc).toHaveBeenCalledTimes(1);
-    expect(s.rpc).toHaveBeenCalledWith(
+    expect(s.rpc).toHaveBeenCalledExactlyOnceWith(
       "checkout_giving_config",
       {
         p_host: HOST,
@@ -82,17 +88,20 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
         s.deps,
       ),
     ).resolves.toEqual(new Set([FUND_A, FUND_B]));
-    expect(s.rpc).toHaveBeenCalledTimes(1);
+    expect(s.rpc).toHaveBeenCalledOnce();
   });
 
   it("asks for each target alone when checkout refuses them together, and answers only those it takes", async () => {
-    const s = deps((args) => ({
-      data:
-        args.p_targets.length === 1 && args.p_targets[0]!.fund_id === FUND_A
-          ? [ROW]
-          : [],
-      error: null,
-    }));
+    const s = deps((args) => {
+      const targets = targetsOf(args);
+
+      return {
+        data:
+          targets.length === 1 && targets[0]?.fund_id === FUND_A ? [ROW] : [],
+        error: null,
+      };
+    });
+
     await expect(
       acceptedGivingTargets(
         HOST,
@@ -109,16 +118,20 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
 
   it("asks about twelve targets at most, together and then alone, however many it is given, and offers Give to none past them", async () => {
     const s = deps((args) => ({
-      data: args.p_targets.length === 1 ? [ROW] : [],
+      data: targetsOf(args).length === 1 ? [ROW] : [],
       error: null,
     }));
+
     const targets = Array.from({ length: 30 }, (_, index) => ({
       fund_id: fundId(index),
     }));
+
     const accepted = await acceptedGivingTargets(HOST, targets, s.deps);
     expect([...accepted]).toEqual(targets.slice(0, 12).map((t) => t.fund_id));
     expect(s.rpc).toHaveBeenCalledTimes(13);
-    expect(s.rpc.mock.calls[0]![1].p_targets).toHaveLength(12);
+    const firstCall = s.rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1].p_targets).toHaveLength(12);
   });
 
   it("offers no Give when checkout's read does not answer within the public read deadline, and aborts it", async () => {
@@ -126,32 +139,39 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     const signals: AbortSignal[] = [];
     const s = deps();
     s.rpc.mockImplementation((_fn, _args, signal) => {
-      if (signal) signals.push(signal);
-      return new Promise<never>(() => undefined);
+      if (signal) {
+        signals.push(signal);
+      }
+
+      return new Promise<never>(() => {});
     });
     const outcome = acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps);
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual(new Set());
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal1 = signals[0];
+    assert.isDefined(signal1);
+    expect(signal1.aborted).toBe(true);
   });
 
   it("offers no Give, and asks about no target alone, when checkout's read of several targets together does not answer within the public read deadline", async () => {
     vi.useFakeTimers();
     const s = deps();
     s.rpc.mockImplementation(async (_fn, args) =>
-      args.p_targets.length > 1
-        ? new Promise<never>(() => undefined)
+      targetsOf(args).length > 1
+        ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
     );
+
     const outcome = acceptedGivingTargets(
       HOST,
       [{ fund_id: FUND_A }, { fund_id: FUND_B }],
       s.deps,
     );
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual(new Set());
-    expect(s.rpc).toHaveBeenCalledTimes(1);
+    expect(s.rpc).toHaveBeenCalledOnce();
   });
 
   it.each<[string, () => Promise<Answer>]>([
@@ -175,7 +195,9 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     async (_label, joint) => {
       const s = deps();
       s.rpc.mockImplementation(async (_fn, args) =>
-        args.p_targets.length > 1 ? joint() : { data: [ROW], error: null },
+        targetsOf(args).length > 1
+          ? await joint()
+          : { data: [ROW], error: null },
       );
       await expect(
         acceptedGivingTargets(
@@ -184,7 +206,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
           s.deps,
         ),
       ).resolves.toEqual(new Set());
-      expect(s.rpc).toHaveBeenCalledTimes(1);
+      expect(s.rpc).toHaveBeenCalledOnce();
     },
   );
 
@@ -241,7 +263,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
   });
 
   it("answers exactly as checkout's config route answers the same question, case by case", async () => {
-    const cases: Array<ReturnType<typeof deps>> = [
+    const cases: ReturnType<typeof deps>[] = [
       deps(),
       deps(undefined, { enabled: () => false }),
       deps(undefined, { publishableKey: () => "pk_live_51abc" }),
@@ -250,6 +272,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
       deps(() => ({ data: null, error: { message: "down" } })),
       deps(() => ({ data: [ROW, ROW], error: null })),
     ];
+
     for (const s of cases) {
       const response = await createGivingConfigHandler(s.deps)(
         new Request(`https://${HOST}/api/checkout/config`, {
@@ -258,11 +281,13 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
           body: JSON.stringify({ targets: [{ fundId: FUND_A }] }),
         }),
       );
+
       const accepted = await acceptedGivingTargets(
         HOST,
         [{ fund_id: FUND_A }],
         s.deps,
       );
+
       expect(accepted.has(FUND_A)).toBe(response.status === 200);
     }
   });
@@ -271,8 +296,9 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
 describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of reads, each within the public read deadline", () => {
   function funds(rows: unknown[] | (() => Promise<never>)) {
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () =>
-      typeof rows === "function" ? rows() : { data: rows, error: null },
+      Array.isArray(rows) ? { data: rows, error: null } : await rows(),
     );
+
     return { rpc, get: () => rpc };
   }
 
@@ -293,24 +319,31 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
   });
 
   it("shows the first twelve listed funds checkout takes, in the list's order, with fourteen reads at most however many funds there are", async () => {
-    const giving = deps((args) => ({
-      data:
-        args.p_targets.length === 1 && args.p_targets[0]!.fund_id !== fundId(3)
-          ? [ROW]
-          : [],
-      error: null,
-    }));
+    const giving = deps((args) => {
+      const targets = targetsOf(args);
+
+      return {
+        data:
+          targets.length === 1 && targets[0]?.fund_id !== fundId(3)
+            ? [ROW]
+            : [],
+        error: null,
+      };
+    });
+
     const list = funds(Array.from({ length: 40 }, (_, index) => row(index)));
+
     const shown = await givableOrganizationFunds(HOST, {
       giving: giving.deps,
       funds: list.get,
     });
+
     expect(shown.map((fund) => fund.id)).toEqual(
       Array.from({ length: 12 }, (_, index) => fundId(index)).filter(
         (id) => id !== fundId(3),
       ),
     );
-    expect(list.rpc).toHaveBeenCalledTimes(1);
+    expect(list.rpc).toHaveBeenCalledOnce();
     expect(list.rpc.mock.calls.length + giving.rpc.mock.calls.length).toBe(14);
   });
 
@@ -318,28 +351,32 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     vi.useFakeTimers();
     const giving = deps();
     giving.rpc.mockImplementation(async (_fn, args) =>
-      args.p_targets.length > 1
-        ? new Promise<never>(() => undefined)
+      targetsOf(args).length > 1
+        ? await new Promise<never>(() => {})
         : { data: [ROW], error: null },
     );
     const list = funds([row(1), row(2), row(3)]);
+
     const outcome = givableOrganizationFunds(HOST, {
       giving: giving.deps,
       funds: list.get,
     });
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual([]);
-    expect(giving.rpc).toHaveBeenCalledTimes(1);
+    expect(giving.rpc).toHaveBeenCalledOnce();
   });
 
   it("shows nothing, and asks checkout nothing, when the fund list does not answer within the public read deadline", async () => {
     vi.useFakeTimers();
     const giving = deps();
-    const list = funds(() => new Promise<never>(() => undefined));
+    const list = funds(() => new Promise<never>(() => {}));
+
     const outcome = givableOrganizationFunds(HOST, {
       giving: giving.deps,
       funds: list.get,
     });
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual([]);
     expect(giving.rpc).not.toHaveBeenCalled();

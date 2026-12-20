@@ -12,14 +12,16 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { prepareCandidateView } from "../../../scripts/archon-factory/pack/.shared/candidate-view.mjs";
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -29,16 +31,19 @@ function fixture() {
   const disposableRoot = path.join(root, "views");
   mkdirSync(repositoryDirectory);
   mkdirSync(disposableRoot);
+
   const gitExecutable =
     process.platform === "win32"
-      ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+      ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
           .trim()
           .split(/\r?\n/)[0]
-      : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+      : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
+
   const git = (...args: string[]) =>
     execFileSync(gitExecutable, ["-C", repositoryDirectory, ...args], {
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
+
   git("init", "--quiet");
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.invalid");
@@ -53,6 +58,7 @@ function fixture() {
   const candidateSha = git("rev-parse", "HEAD");
   writeFileSync(path.join(repositoryDirectory, "source.txt"), "unfinished\n");
   writeFileSync(path.join(repositoryDirectory, ".env"), "private-fixture\n");
+
   return {
     input: {
       gitExecutable,
@@ -68,16 +74,16 @@ function fixture() {
   };
 }
 
-it("materializes the exact committed candidate without dirty files, credentials or Git metadata", async () => {
+test("materializes the exact committed candidate without dirty files, credentials or Git metadata", async () => {
   const { input } = fixture();
   const view = await prepareCandidateView(input);
   expect(
-    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf8"),
+    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf-8"),
   ).toBe("candidate\n");
   expect(existsSync(path.join(view.workspaceDirectory, ".env"))).toBe(false);
   expect(existsSync(path.join(view.workspaceDirectory, ".git"))).toBe(false);
   expect(
-    readFileSync(path.join(input.repositoryDirectory, "source.txt"), "utf8"),
+    readFileSync(path.join(input.repositoryDirectory, "source.txt"), "utf-8"),
   ).toBe("unfinished\n");
   expect(view).toMatchObject({
     candidateSha: input.candidateSha,
@@ -88,7 +94,7 @@ it("materializes the exact committed candidate without dirty files, credentials 
   expect(view.contentDigest).toMatch(/^[a-f0-9]{64}$/);
 });
 
-it("creates independent first-pass views without peer artifacts", async () => {
+test("creates independent first-pass views without peer artifacts", async () => {
   const { input } = fixture();
   const first = await prepareCandidateView(input);
   writeFileSync(
@@ -103,14 +109,18 @@ it("creates independent first-pass views without peer artifacts", async () => {
   expect(second.contentDigest).toBe(first.contentDigest);
 });
 
-it("rejects refs, unrelated bases and unrecognized roles before materializing", async () => {
+test("rejects refs, unrelated bases and unrecognized roles before materializing", async () => {
   const { input, git } = fixture();
   await expect(
     prepareCandidateView({ ...input, candidateSha: "HEAD" }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(
+    "Pinned candidate/base, specialist and assignment identities required",
+  );
   await expect(
     prepareCandidateView({ ...input, role: "publisher" }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(
+    "Pinned candidate/base, specialist and assignment identities required",
+  );
   git("checkout", "--orphan", "unrelated");
   git("add", "source.txt");
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "unrelated");
@@ -119,7 +129,7 @@ it("rejects refs, unrelated bases and unrecognized roles before materializing", 
   ).rejects.toThrow(/ancestor/);
 });
 
-it("rejects tracked symlinks rather than following them outside the candidate", async () => {
+test("rejects tracked symlinks rather than following them outside the candidate", async () => {
   const { input, git } = fixture();
   const objectId = git("rev-parse", `${input.candidateSha}:source.txt`);
   git("update-index", "--add", "--cacheinfo", `120000,${objectId},escape`);
@@ -129,7 +139,7 @@ it("rejects tracked symlinks rather than following them outside the candidate", 
   ).rejects.toThrow(/mode/);
 });
 
-it("rejects gitlinks and case-colliding paths rather than making ambiguous views", async () => {
+test("rejects gitlinks and case-colliding paths rather than making ambiguous views", async () => {
   const { input, git } = fixture();
   git("update-index", "--add", "--cacheinfo", `160000,${input.baseSha},module`);
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "gitlink");
@@ -145,7 +155,7 @@ it("rejects gitlinks and case-colliding paths rather than making ambiguous views
   ).rejects.toThrow(/colliding/);
 });
 
-it("rejects output inside source and source inside output", async () => {
+test("rejects output inside source and source inside output", async () => {
   const { input } = fixture();
   const nested = path.join(input.repositoryDirectory, "views");
   mkdirSync(nested);
@@ -160,7 +170,7 @@ it("rejects output inside source and source inside output", async () => {
   ).rejects.toThrow(/disjoint/);
 });
 
-it.each([
+test.each([
   ["Config/one.txt", "config/two.txt"],
   ["Config", "config/one.txt"],
 ])(
@@ -168,14 +178,18 @@ it.each([
   async (first, second) => {
     const { input, git } = fixture();
     const objectId = git("rev-parse", `${input.candidateSha}:source.txt`);
-    for (const relativePath of [first, second])
+
+    for (const relativePath of [first, second]) {
       git(
         "update-index",
         "--add",
         "--cacheinfo",
         `100644,${objectId},${relativePath}`,
       );
+    }
+
     const tree = git("write-tree");
+
     const candidateSha = git(
       "commit-tree",
       tree,
@@ -184,6 +198,7 @@ it.each([
       "-m",
       "component collision",
     );
+
     await expect(
       prepareCandidateView({ ...input, candidateSha }),
     ).rejects.toThrow(/colliding/);
@@ -191,7 +206,7 @@ it.each([
   },
 );
 
-it("does not run candidate smudge filters or checkout hooks", async () => {
+test("does not run candidate smudge filters or checkout hooks", async () => {
   const { input, git } = fixture();
   writeFileSync(
     path.join(input.repositoryDirectory, ".gitattributes"),
@@ -201,17 +216,19 @@ it("does not run candidate smudge filters or checkout hooks", async () => {
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "filter");
   git("config", "filter.forbidden.smudge", "this-command-must-not-exist");
   git("config", "filter.forbidden.required", "true");
+
   const view = await prepareCandidateView({
     ...input,
     candidateSha: git("rev-parse", "HEAD"),
   });
+
   expect(
-    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf8"),
+    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf-8"),
   ).toBe("candidate\n");
   expect(view.isolationQualified).toBe(false);
 });
 
-it("rejects a source subdirectory before writing inside the actual checkout", async () => {
+test("rejects a source subdirectory before writing inside the actual checkout", async () => {
   const { input } = fixture();
   const subdirectory = path.join(input.repositoryDirectory, "subdirectory");
   const nestedViews = path.join(input.repositoryDirectory, "views");
@@ -239,70 +256,86 @@ function commitFiles(
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, bytes);
   }
+
   git("config", "core.compression", "0");
   git("add", "--", ...Object.keys(files));
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "files");
+
   return git("rev-parse", "HEAD");
 }
 
-it("materializes a candidate larger than one object read", async () => {
+test("materializes a candidate larger than one object read", async () => {
   const made = fixture();
   const megabyte = Buffer.alloc(1_048_576, "core factory view\n");
+
   const names = Array.from(
     { length: 272 },
     (_, index) => `bulk/part-${String(index).padStart(3, "0")}.bin`,
   );
+
   const candidateSha = commitFiles(
     made,
     Object.fromEntries(names.map((name) => [name, megabyte])),
   );
+
   const view = await prepareCandidateView({ ...made.input, candidateSha });
   expect(view.fileCount).toBe(273);
-  for (const name of [names[0], names[135], names[271]])
+
+  for (const name of [names[0], names[135], names[271]]) {
     expect(
       readFileSync(path.join(view.workspaceDirectory, name)).equals(megabyte),
     ).toBe(true);
+  }
+
   expect(readdirSync(path.join(view.workspaceDirectory, "bulk"))).toHaveLength(
     272,
   );
 }, 120_000);
 
-it("reads objects in bounded batches and still writes every file exactly", async () => {
+test("reads objects in bounded batches and still writes every file exactly", async () => {
   const made = fixture();
+
   const files = {
     "a/one.txt": "one\n",
     "a/two.txt": "two two\n",
     "b/empty.txt": "",
     "b/three.bin": Buffer.from([0, 10, 13, 255, 10]),
   };
+
   const candidateSha = commitFiles(made, files);
   const input = { ...made.input, candidateSha };
   const whole = await prepareCandidateView(input);
+
   const batched = await prepareCandidateView(
     { ...input, role: "luke" },
     { batchBytes: 4 },
   );
+
   expect(batched.contentDigest).toBe(whole.contentDigest);
   expect(batched.fileCount).toBe(5);
-  for (const [relativePath, bytes] of Object.entries(files))
+
+  for (const [relativePath, bytes] of Object.entries(files)) {
     expect(
       readFileSync(path.join(batched.workspaceDirectory, relativePath)).equals(
         Buffer.from(bytes),
       ),
     ).toBe(true);
+  }
 });
 
-it.each([
+test.each([
   ["one file", { maxFileBytes: 8 }],
   ["the whole view", { maxViewBytes: 16 }],
 ])(
   "refuses a candidate past the limit for %s before creating a view",
   async (_label, limits) => {
     const made = fixture();
+
     const candidateSha = commitFiles(made, {
       "a/one.txt": "123456789\n",
       "a/two.txt": "123456789\n",
     });
+
     await expect(
       prepareCandidateView({ ...made.input, candidateSha }, limits),
     ).rejects.toThrow(/limit exceeded/);
@@ -310,7 +343,7 @@ it.each([
   },
 );
 
-it.each([{ batchBytes: 0 }, { maxFileBytes: 1.5 }, { maxViewBytes: -1 }])(
+test.each([{ batchBytes: 0 }, { maxFileBytes: 1.5 }, { maxViewBytes: -1 }])(
   "rejects an invalid limit %o",
   async (limits) => {
     const { input } = fixture();

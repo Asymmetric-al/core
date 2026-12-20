@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const SEED = readFileSync("supabase/seed.sql", "utf8");
+const SEED = readFileSync("supabase/seed.sql", "utf-8");
 
 describe("AL-2675: the seed writes no tenant claim", () => {
   it("no seeded login carries tenant_id in its account metadata", () => {

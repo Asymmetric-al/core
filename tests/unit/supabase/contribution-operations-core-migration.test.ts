@@ -9,7 +9,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260526132000_contribution_operations_core.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("contribution operations core migration", () => {
@@ -60,9 +60,11 @@ describe("contribution operations core migration", () => {
     const correctionTypeStart = migrationSql.indexOf(
       "correction_type TEXT NOT NULL",
     );
+
     const statusStart = migrationSql.indexOf(
       "status TEXT NOT NULL DEFAULT 'applied'",
     );
+
     const correctionTypeConstraint = migrationSql.slice(
       correctionTypeStart,
       statusStart,

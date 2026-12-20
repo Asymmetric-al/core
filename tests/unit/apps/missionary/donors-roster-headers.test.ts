@@ -7,11 +7,13 @@ import { createDonorColumns } from "../../../../apps/missionary/app/donors/donor
 describe("partner roster headers", () => {
   it("shows the visible columns as plain titles", () => {
     const columns = createDonorColumns();
+
     for (const key of ["name", "status"]) {
       const column = columns.find(
         (candidate) =>
           "accessorKey" in candidate && candidate.accessorKey === key,
       );
+
       expect(column?.enableSorting, key).toBe(false);
       expect(column?.enableHiding, key).toBe(false);
     }

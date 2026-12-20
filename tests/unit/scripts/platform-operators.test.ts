@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, assert, expect, it } from "vitest";
 
 import {
   PSQL_INPUTS,
@@ -73,15 +73,19 @@ describe("operator script arguments", () => {
     [["add", "--user", ID, "--actor", "a", "--reason", "r", "--tenant", "t"]],
     [["list", "--user", ID]],
   ])("refuses %j", (argv) => {
-    expect(() => parseArguments(argv)).toThrow();
+    expect(() => parseArguments(argv)).toThrow(
+      /^(?:usage: node scripts\/platform\/operators\.mjs|--(?:user|actor|reason) )/,
+    );
   });
 });
 
 describe("operator script target (the release job's one address check)", () => {
   const local = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
   const ca = fileURLToPath(
-    new URL("./release/fixtures/ca/ca.crt", import.meta.url),
+    new URL("release/fixtures/ca/ca.crt", import.meta.url),
   );
+
   const pooled = `postgresql://postgres.${REF}:secret-value@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
 
   it("admits a database on this machine without a project ref", () => {
@@ -100,7 +104,7 @@ describe("operator script target (the release job's one address check)", () => {
   it.each([
     pooled.replace("verify-full", "require"),
     `${pooled}&sslmode=verify-full`,
-    pooled.split("&sslrootcert=")[0] as string,
+    pooled.slice(0, pooled.indexOf("&sslrootcert=")),
     pooled.replace(encodeURIComponent(ca), "system"),
     pooled.replace(encodeURIComponent(ca), encodeURIComponent(`${ca}.missing`)),
     `${pooled}&sslrootcert=system`,
@@ -149,11 +153,14 @@ describe("operator script target (the release job's one address check)", () => {
     ],
   ])("refuses %s, without repeating the address", (_name, env) => {
     let message = "";
+
     try {
-      admitDatabase(env as Record<string, string>);
+      admitDatabase(env);
     } catch (error) {
-      message = (error as Error).message;
+      assert.instanceOf(error, Error);
+      message = error.message;
     }
+
     expect(message).not.toBe("");
     expect(message).not.toContain("secret-value");
     expect(message).not.toContain("pooler.supabase.com");
@@ -164,7 +171,7 @@ describe("operator script target (the release job's one address check)", () => {
       process.execPath,
       ["scripts/platform/operators.mjs", "list"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           ...process.env,
@@ -174,18 +181,20 @@ describe("operator script target (the release job's one address check)", () => {
         },
       },
     );
+
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/install postgresql-client 16 or later/i);
     expect(result.stderr).not.toMatch(
       /secret-value|pooler\.supabase\.com|\n\s+at /,
     );
   });
+
   it("refuses a hosted address with no project ref before it starts psql", () => {
     const r = spawnSync(
       process.execPath,
       ["scripts/platform/operators.mjs", "list"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           ...process.env,
@@ -195,6 +204,7 @@ describe("operator script target (the release job's one address check)", () => {
         },
       },
     );
+
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("OPERATORS_SUPABASE_PROJECT_REF");
     expect(r.stderr).not.toContain("could not run psql");
@@ -220,6 +230,7 @@ describe("operator script statements", () => {
         "INSERT INTO public.audit_logs (tenant_id, user_id,",
       );
     }
+
     expect(operatorStatements("list")).not.toMatch(/INSERT|DELETE|UPDATE/);
   });
 
@@ -233,16 +244,22 @@ describe("operator script statements", () => {
       "--reason",
       "$add$ break out",
     ]);
+
     const sql = operatorScript(parsed.action);
-    for (const value of ["o'brien", "DROP TABLE x", "break out"])
+
+    for (const value of ["o'brien", "DROP TABLE x", "break out"]) {
       expect(sql).not.toContain(value);
+    }
+
     expect(psqlInputs(parsed)).toEqual({
       [PSQL_INPUTS.userId]: "",
       [PSQL_INPUTS.email]: "o'brien@example.org",
       [PSQL_INPUTS.actor]: "Robert'); DROP TABLE x; --",
       [PSQL_INPUTS.reason]: "$add$ break out",
     });
-    for (const name of Object.values(PSQL_INPUTS))
+
+    for (const name of Object.values(PSQL_INPUTS)) {
       expect(sql).toMatch(new RegExp(`^\\\\getenv op_\\w+ ${name}$`, "m"));
+    }
   });
 });

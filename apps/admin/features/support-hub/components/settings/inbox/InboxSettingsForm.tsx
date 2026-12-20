@@ -13,6 +13,7 @@ import {
 } from "../../../hooks/use-support-inbox-settings";
 import { useSaveSupportInboxSettings } from "../../../hooks/use-support-mutations";
 import { useSupportSignatures } from "../../../hooks/use-support-signatures";
+import type { SupportReadOutcome } from "../../../lib/api-client";
 import { SettingsListState } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
@@ -20,6 +21,59 @@ import { SettingsRow } from "../SettingsRow";
 import { SettingsToolbar } from "../SettingsToolbar";
 
 import type { SupportInboxSettings } from "../../../types";
+
+function InboxDefaultSelection({
+  label,
+  description,
+  emptyLabel,
+  options,
+  noun,
+  loadState,
+  value,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  emptyLabel: string;
+  options: readonly { id: string; name: string }[];
+  noun: string;
+  loadState: {
+    isLoading: boolean;
+    isError: boolean;
+    refetch: () => Promise<SupportReadOutcome>;
+  };
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  return (
+    <SettingsRow control label={label} description={description}>
+      <SettingsListState
+        noun={noun}
+        isLoading={loadState.isLoading}
+        isError={loadState.isError}
+        itemCount={loadState.isError ? 0 : options.length}
+        onRetry={loadState.refetch}
+      >
+        <SearchableSelect
+          items={[
+            { value: "none", label: emptyLabel },
+            ...options.map((row) => ({ value: row.id, label: row.name })),
+          ]}
+          value={value ?? "none"}
+          onValueChange={(nextValue) => {
+            if (nextValue === null) {
+              return;
+            }
+
+            onChange(nextValue === "none" ? null : nextValue);
+          }}
+          aria-label={label}
+          className="h-9 max-w-sm"
+        />
+      </SettingsListState>
+    </SettingsRow>
+  );
+}
 
 export function InboxSettingsForm() {
   const { data: inboxes } = useSupportInboxes();
@@ -33,6 +87,7 @@ export function InboxSettingsForm() {
   const [draft, setDraft] = React.useState<SupportInboxSettings | null>(
     activeSettings ?? null,
   );
+
   const settingsVersion = JSON.stringify(activeSettings ?? null);
   const [draftVersion, setDraftVersion] = React.useState(settingsVersion);
 
@@ -70,13 +125,18 @@ export function InboxSettingsForm() {
     );
   }
 
-  if (!draft) return null;
+  if (!draft) {
+    return null;
+  }
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(activeSettings);
   const inboxName = inboxes.find((row) => row.id === draft.inboxId)?.name;
 
   const handleSave = async () => {
-    if (!isDirty) return;
+    if (!isDirty) {
+      return;
+    }
+
     try {
       await saveSettings.mutateAsync({
         id: draft.id,
@@ -165,56 +225,12 @@ export function InboxSettingsForm() {
         <SettingsToolbar
           isDirty={isDirty}
           isSaving={saveSettings.isPending}
-          onSave={handleSave}
+          onSave={() => {
+            handleSave().catch(globalThis.reportError);
+          }}
           onCancel={() => setDraft(activeSettings)}
         />
       </SettingsPanel>
     </div>
-  );
-}
-
-function InboxDefaultSelection({
-  label,
-  description,
-  emptyLabel,
-  options,
-  noun,
-  loadState,
-  value,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  emptyLabel: string;
-  options: ReadonlyArray<{ id: string; name: string }>;
-  noun: string;
-  loadState: { isLoading: boolean; isError: boolean; refetch: () => unknown };
-  value: string | null;
-  onChange: (value: string | null) => void;
-}) {
-  return (
-    <SettingsRow control label={label} description={description}>
-      <SettingsListState
-        noun={noun}
-        isLoading={loadState.isLoading}
-        isError={loadState.isError}
-        itemCount={loadState.isError ? 0 : options.length}
-        onRetry={loadState.refetch}
-      >
-        <SearchableSelect
-          items={[
-            { value: "none", label: emptyLabel },
-            ...options.map((row) => ({ value: row.id, label: row.name })),
-          ]}
-          value={value ?? "none"}
-          onValueChange={(nextValue) => {
-            if (nextValue === null) return;
-            onChange(nextValue === "none" ? null : nextValue);
-          }}
-          aria-label={label}
-          className="h-9 max-w-sm"
-        />
-      </SettingsListState>
-    </SettingsRow>
   );
 }

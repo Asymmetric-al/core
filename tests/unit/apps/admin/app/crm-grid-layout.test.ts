@@ -8,10 +8,12 @@ import { beforeAll, describe, expect, it } from "vitest";
  */
 
 type Visibility = Record<string, boolean>;
+
 type Layout = {
   columnVisibility: Visibility;
   columnSizing: Record<string, number>;
 };
+
 type LayoutColumn = { id: string; size: number; minSize?: number };
 
 let resolveCrmGridLayout: (input: {
@@ -21,9 +23,11 @@ let resolveCrmGridLayout: (input: {
   tiers: Visibility[];
   overrides: Visibility;
   keepVisible?: string[];
-  fillMinimums?: Array<number | undefined>;
+  fillMinimums?: (number | undefined)[];
 }) => Layout;
-let crmGridLayoutColumns: (columns: never) => LayoutColumn[];
+
+let crmGridLayoutColumns: typeof import("../../../../../apps/admin/app/(app)/crm/use-crm-grid-layout").crmGridLayoutColumns;
+
 let diffCrmColumnVisibility: (
   next: Visibility,
   defaults: Visibility,
@@ -42,7 +46,11 @@ const columns = [
   { id: "tags", size: 120 },
 ];
 
-const tiers = [{}, { tags: false }, { tags: false, owner: false }];
+const tiers: Visibility[] = [
+  {},
+  { tags: false },
+  { tags: false, owner: false },
+];
 
 function visibleTotal(layout: Layout): number {
   return columns
@@ -62,6 +70,7 @@ describe("CRM grid layout", () => {
       tiers,
       overrides: {},
     });
+
     expect(layout.columnVisibility).toEqual({});
     expect(layout.columnSizing).toEqual({});
   });
@@ -74,6 +83,7 @@ describe("CRM grid layout", () => {
       tiers,
       overrides: {},
     });
+
     expect(layout.columnVisibility).toEqual({});
     expect(layout.columnSizing).toEqual({ name: 1000 - 110 - 180 - 130 - 120 });
     expect(visibleTotal(layout)).toBe(1000);
@@ -87,6 +97,7 @@ describe("CRM grid layout", () => {
       tiers,
       overrides: {},
     });
+
     expect(medium.columnVisibility).toEqual({ tags: false });
     expect(visibleTotal(medium)).toBe(700);
 
@@ -97,6 +108,7 @@ describe("CRM grid layout", () => {
       tiers,
       overrides: {},
     });
+
     expect(narrow.columnVisibility).toEqual({ tags: false, owner: false });
     expect(visibleTotal(narrow)).toBe(500);
   });
@@ -109,6 +121,7 @@ describe("CRM grid layout", () => {
       tiers,
       overrides: { tags: true, owner: true },
     });
+
     expect(layout.columnVisibility).toEqual({ tags: true, owner: true });
     // Too many columns for the panel: the name holds its minimum and the
     // grid scrolls, rather than squeezing the name to nothing.
@@ -125,6 +138,7 @@ describe("CRM grid layout", () => {
       overrides: {},
       keepVisible: ["tags"],
     });
+
     expect(layout.columnVisibility).toEqual({ tags: true, owner: false });
     expect(visibleTotal(layout)).toBe(700);
   });
@@ -138,6 +152,7 @@ describe("CRM grid layout", () => {
       overrides: { tags: false },
       keepVisible: ["tags"],
     });
+
     expect(layout.columnVisibility.tags).toBe(false);
   });
 
@@ -153,6 +168,7 @@ describe("CRM grid layout", () => {
         overrides: {},
         fillMinimums: [400],
       });
+
     // 110 + 180 + 130 + 120 = 540 beside the name: 940 leaves it 400.
     expect(resolve(940).columnVisibility).toEqual({});
     expect(resolve(940).columnSizing).toEqual({ name: 400 });
@@ -166,7 +182,7 @@ describe("CRM grid layout", () => {
         { id: "displayName", size: 260, minSize: 240 },
         { accessorKey: "recordType", size: 110 },
         { accessorKey: "tags" },
-      ] as never),
+      ]),
     ).toEqual([
       { id: "displayName", size: 260, minSize: 240 },
       { id: "recordType", size: 110, minSize: undefined },
@@ -196,9 +212,11 @@ describe("CRM records column budget", () => {
   it("puts record identity before tags at 1440px and brings tags back on wider panels", async () => {
     const { getCrmColumns, CRM_COLUMN_TIERS, CRM_FILL_COLUMN_ID } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
+
     const recordColumns = crmGridLayoutColumns(
-      getCrmColumns({ onViewRecord: () => {} }) as never,
+      getCrmColumns({ onViewRecord: () => {} }),
     );
+
     const resolve = (width: number) =>
       resolveCrmGridLayout({
         width,
@@ -210,6 +228,7 @@ describe("CRM records column budget", () => {
       });
 
     const desktop = resolve(DESKTOP_PANEL_WIDTH);
+
     for (const id of [
       "recordType",
       "assignedMissionaryName",
@@ -218,6 +237,7 @@ describe("CRM records column budget", () => {
     ]) {
       expect(desktop.columnVisibility[id]).not.toBe(false);
     }
+
     // Long organisation names ("Northfield Community Bank") stay readable;
     // tags wait in View.
     expect(desktop.columnSizing[CRM_FILL_COLUMN_ID]).toBeGreaterThanOrEqual(
@@ -235,35 +255,44 @@ describe("CRM records column budget", () => {
   it("offers only columns the records list fills, and names updated_at for what it is", async () => {
     const { getCrmColumns, CRM_COLUMN_TIERS } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
-    const columns = getCrmColumns({ onViewRecord: () => {} }) as Array<{
-      id?: string;
-      accessorKey?: string;
-      meta?: { headerTitle?: string };
-    }>;
-    const ids = columns.map((column) => column.id ?? column.accessorKey);
+
+    const recordColumns = getCrmColumns({ onViewRecord: () => {} });
+
+    const ids = recordColumns.map(
+      (column) =>
+        column.id ?? ("accessorKey" in column ? column.accessorKey : undefined),
+    );
     // The list API always returns these as null.
+
     expect(ids).not.toContain("fundsGivenToSummary");
     expect(ids).not.toContain("nextTaskSummary");
+
     for (const tier of CRM_COLUMN_TIERS) {
       expect(Object.keys(tier)).not.toContain("fundsGivenToSummary");
       expect(Object.keys(tier)).not.toContain("nextTaskSummary");
     }
+
     // The record's last update, not its last interaction; the id stays for
     // saved sorts and links.
-    const updated = columns.find(
-      (column) => column.accessorKey === "lastTouchAt",
+    const updated = recordColumns.find(
+      (column) =>
+        "accessorKey" in column && column.accessorKey === "lastTouchAt",
     );
+
     expect(updated?.meta?.headerTitle).toBe("Updated");
   });
 
   it("keeps the row actions on screen at a 1024px window", async () => {
     const { getCrmColumns, CRM_COLUMN_TIERS, CRM_FILL_COLUMN_ID } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
+
     const recordColumns = crmGridLayoutColumns(
-      getCrmColumns({ onViewRecord: () => {} }) as never,
+      getCrmColumns({ onViewRecord: () => {} }),
     );
+
     /** The records panel at 1024px with the sidebar open. */
     const INTERMEDIATE_PANEL_WIDTH = 758;
+
     const layout = resolveCrmGridLayout({
       width: INTERMEDIATE_PANEL_WIDTH,
       columns: recordColumns,
@@ -272,6 +301,7 @@ describe("CRM records column budget", () => {
       overrides: {},
       keepVisible: ["lastTouchAt"],
     });
+
     const visibleWidth = recordColumns
       .filter((column) => layout.columnVisibility[column.id] !== false)
       .reduce(
@@ -282,6 +312,7 @@ describe("CRM records column budget", () => {
             : column.size),
         0,
       );
+
     expect(visibleWidth).toBeLessThanOrEqual(INTERMEDIATE_PANEL_WIDTH);
     expect(layout.columnVisibility.actions).not.toBe(false);
     expect(layout.columnVisibility.lifetimeGiving).not.toBe(false);

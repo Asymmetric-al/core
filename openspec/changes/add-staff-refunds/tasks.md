@@ -13,6 +13,7 @@
       super_admin) + reason + server-side confirmation on refund execution.
 - [ ] 2.2 Bulk refunds run per-record through the single-action contract with
       preview and confirmation, as a background batch.
+      Superseded by `restrict-contribution-batches-to-receipt-resend`: no bulk refund; refunds run one gift at a time.
 
 ## 3. UI honesty
 

@@ -8,7 +8,7 @@ import { donorLoginCopy } from "@/lib/auth/login-copy";
 import { hostLeafMetadata } from "@/lib/core-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return hostLeafMetadata({
+  return await hostLeafMetadata({
     title: "Sign in",
     description: "Sign in to the donor portal.",
   });
@@ -30,7 +30,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <LoginScreen
       appId="donor"
       nextPath={nextPath}
-      demoOnly={serverEnv.DEMO_ONLY_LOGIN === true}
+      demoOnly={Object.is(serverEnv.DEMO_ONLY_LOGIN, true)}
       title={copy.title}
       subtitle={copy.subtitle}
       registerHref="/register"

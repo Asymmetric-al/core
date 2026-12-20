@@ -1,19 +1,30 @@
 import { Forbidden } from "payload";
 
-import { readEditingActor, type CmsActor } from "../access/tenant-context";
+import { readEditingActor } from "../access/tenant-context";
+import { payloadDocumentSchema } from "./payload-doc-schema";
 
+import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { CmsActor } from "../access/tenant-context";
+import type { PayloadDocument } from "./payload-doc-schema";
 import type { CollectionSlug, PayloadRequest, Where } from "payload";
 
-type Doc = Record<string, unknown> & { id: string };
+export type ActorDocument = PayloadDocument;
+
+const actorDocumentSchema = payloadDocumentSchema;
 
 export function requireEditingActor(req: PayloadRequest): CmsActor {
   const actor = readEditingActor(req);
-  if (!actor) throw new Forbidden(req.t);
+
+  if (!actor) {
+    throw new Forbidden(req.t);
+  }
+
   return actor;
 }
 
 function withTenant(actor: CmsActor, where?: Where): Where {
   const tenant: Where = { tenant: { equals: actor.tenantId } };
+
   return where ? { and: [where, tenant] } : tenant;
 }
 
@@ -32,8 +43,9 @@ export async function actorFind(
     depth?: number;
     draft?: boolean;
   },
-): Promise<Doc[]> {
+): Promise<ActorDocument[]> {
   const actor = requireEditingActor(req);
+
   const { docs } = await req.payload.find({
     collection,
     depth,
@@ -45,14 +57,16 @@ export async function actorFind(
     user: req.user,
     where: withTenant(actor, where),
   });
-  return docs as unknown as Doc[];
+
+  return docs.map((doc) => actorDocumentSchema.parse(doc));
 }
 
 export async function actorFindOne(
   req: PayloadRequest,
   options: { collection: CollectionSlug; where: Where; draft?: boolean },
-): Promise<Doc | null> {
+): Promise<ActorDocument | null> {
   const [doc] = await actorFind(req, { ...options, limit: 1 });
+
   return doc ?? null;
 }
 
@@ -64,12 +78,13 @@ export async function actorCreate(
     draft,
   }: {
     collection: CollectionSlug;
-    data: Record<string, unknown>;
+    data: JsonBodyObject;
     draft?: boolean;
   },
-): Promise<Doc> {
+): Promise<ActorDocument> {
   requireEditingActor(req);
-  return (await req.payload.create({
+
+  const created = await req.payload.create({
     collection,
     data,
     depth: 0,
@@ -77,7 +92,9 @@ export async function actorCreate(
     overrideAccess: false,
     req,
     user: req.user,
-  })) as unknown as Doc;
+  });
+
+  return actorDocumentSchema.parse(created);
 }
 
 export async function actorUpdate(
@@ -90,17 +107,21 @@ export async function actorUpdate(
   }: {
     collection: CollectionSlug;
     id: string;
-    data: Record<string, unknown>;
+    data: JsonBodyObject;
     draft?: boolean;
   },
-): Promise<Doc> {
+): Promise<ActorDocument> {
   const existing = await actorFindOne(req, {
     collection,
     draft,
     where: { id: { equals: id } },
   });
-  if (!existing) throw new Forbidden(req.t);
-  return (await req.payload.update({
+
+  if (!existing) {
+    throw new Forbidden(req.t);
+  }
+
+  const updated = await req.payload.update({
     id,
     collection,
     data,
@@ -109,7 +130,9 @@ export async function actorUpdate(
     overrideAccess: false,
     req,
     user: req.user,
-  })) as unknown as Doc;
+  });
+
+  return actorDocumentSchema.parse(updated);
 }
 
 export async function actorDelete(
@@ -120,7 +143,11 @@ export async function actorDelete(
     collection,
     where: { id: { equals: id } },
   });
-  if (!existing) throw new Forbidden(req.t);
+
+  if (!existing) {
+    throw new Forbidden(req.t);
+  }
+
   await req.payload.delete({
     id,
     collection,

@@ -32,10 +32,11 @@ const TRIGGER_NAMES = [
   "DrawerTrigger",
 ] as const;
 
-const repoRoot = path.resolve(__dirname, "../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 
 function stripRenderProp(block: string): string {
   const renderIndex = block.search(/\brender\s*=/);
+
   if (renderIndex === -1) {
     return block;
   }
@@ -46,12 +47,15 @@ function stripRenderProp(block: string): string {
 
   if (trimmed.startsWith("{")) {
     let depth = 0;
+
     for (let index = 0; index < trimmed.length; index += 1) {
       const char = trimmed[index];
+
       if (char === "{") {
         depth += 1;
       } else if (char === "}") {
         depth -= 1;
+
         if (depth === 0) {
           return (
             block.slice(0, renderIndex) + trimmed.slice(index + 1).trimStart()
@@ -59,10 +63,12 @@ function stripRenderProp(block: string): string {
         }
       }
     }
+
     return block;
   }
 
-  const selfClosingElement = trimmed.match(/^<[^>]+\/>/);
+  const selfClosingElement = /^<[^>]+\/>/.exec(trimmed);
+
   if (selfClosingElement) {
     return (
       block.slice(0, renderIndex) + trimmed.slice(selfClosingElement[0].length)
@@ -77,32 +83,38 @@ function hasTriggerRenderNestingBug(
   triggerName: (typeof TRIGGER_NAMES)[number],
 ): boolean {
   const closeTag = `</${triggerName}>`;
+
   if (!source.includes(closeTag)) {
     return false;
   }
 
   let searchFrom = 0;
+
   while (searchFrom < source.length) {
     const closeIndex = source.indexOf(closeTag, searchFrom);
+
     if (closeIndex === -1) {
       break;
     }
 
     const openIndex = source.lastIndexOf(`<${triggerName}`, closeIndex);
+
     if (openIndex === -1) {
       break;
     }
 
     const block = source.slice(openIndex, closeIndex + closeTag.length);
+
     if (!/\brender\s*=/.test(block)) {
       searchFrom = closeIndex + closeTag.length;
       continue;
     }
 
     const withoutRender = stripRenderProp(block);
-    const childContent = withoutRender.match(
-      new RegExp(`^<${triggerName}\\b[^>]*>([\\s\\S]*)<\\/${triggerName}>$`),
-    )?.[1];
+
+    const childContent = new RegExp(
+      `^<${triggerName}\\b[^>]*>([\\s\\S]*)<\\/${triggerName}>$`,
+    ).exec(withoutRender)?.[1];
 
     if (childContent?.trim()) {
       return true;
@@ -125,8 +137,10 @@ describe("Base UI trigger render nesting", () => {
     expect(files.length).toBeGreaterThan(0);
 
     const offenders: string[] = [];
+
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
+
       if (!source.includes("render=") || !source.includes("Trigger")) {
         continue;
       }

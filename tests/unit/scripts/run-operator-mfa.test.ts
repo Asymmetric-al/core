@@ -3,7 +3,8 @@
 // not on this machine, and makes the suite fail rather than skip.
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   SUITE,
@@ -28,15 +29,23 @@ describe("run-operator-mfa", () => {
       .fn()
       .mockReturnValueOnce({ status: 0, stdout: STATUS })
       .mockReturnValueOnce({ status: 0 });
+
     expect(runOperatorMfa([], spawn)).toBe(0);
-    const timeouts = spawn.mock.calls.map(([, , options]) => options.timeout);
-    expect(timeouts).toHaveLength(2);
-    for (const timeout of timeouts) expect(timeout).toBeGreaterThan(0);
-    expect(timeouts[0] + timeouts[1]).toBeLessThan(600_000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    const [status, suite] = spawn.mock.calls;
+    assert.isDefined(status);
+    assert.isDefined(suite);
+    const options = z.object({ timeout: z.number() });
+    const statusTimeout = options.parse(status[2]).timeout;
+    const suiteTimeout = options.parse(suite[2]).timeout;
+    expect(statusTimeout).toBeGreaterThan(0);
+    expect(suiteTimeout).toBeGreaterThan(0);
+    expect(statusTimeout + suiteTimeout).toBeLessThan(600_000);
   });
 
   it("reports a suite startup error without logging stack credentials", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const spawn = vi
         .fn()
@@ -45,6 +54,7 @@ describe("run-operator-mfa", () => {
           status: null,
           error: { code: "ETIMEDOUT", message: STATUS },
         });
+
       expect(runOperatorMfa([], spawn)).toBe(1);
       expect(error).toHaveBeenCalledWith(expect.stringContaining("ETIMEDOUT"));
       expect(error.mock.calls.flat().join(" ")).not.toContain(
@@ -54,6 +64,7 @@ describe("run-operator-mfa", () => {
       error.mockRestore();
     }
   });
+
   it("hands the suite the stack's values and requires them", () => {
     expect(operatorMfaEnvFromStatus(STATUS)).toEqual({
       OPERATOR_MFA_API_URL: "http://127.0.0.1:26321",
@@ -91,11 +102,14 @@ describe("run-operator-mfa", () => {
     ],
   ])("refuses %s, naming no value", (_what, status) => {
     let message = "";
+
     try {
       operatorMfaEnvFromStatus(status);
     } catch (error) {
-      message = (error as Error).message;
+      assert.instanceOf(error, Error);
+      message = error.message;
     }
+
     expect(message).not.toBe("");
     expect(message).not.toContain("fixture");
   });
@@ -105,29 +119,38 @@ describe("run-operator-mfa", () => {
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
     );
     expect(SUITE).not.toMatch(/\.realstack\.acceptance\.test\.ts$/);
-    const suite = readFileSync(SUITE, "utf8");
+    const suite = readFileSync(SUITE, "utf-8");
     expect(suite).toContain('process.env.OPERATOR_MFA_REQUIRED === "1"');
-    expect(suite).toMatch(/it\.runIf\(REQUIRED && !READY\)/);
+    expect(suite).toMatch(/test\.runIf\(REQUIRED && !READY\)/);
   });
 
   it("is run by the Local Supabase Stack workflow after the stack starts, and the stack starts when the runner, the platform scripts, the operator check or the suite changes (D-18, AL-2671 lane A3: read through the pull request trigger, which now starts on every change)", () => {
     const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
       "local-supabase"
-    ]!.steps!;
+    ]?.steps;
+
+    assert.isDefined(steps);
+
     const compare = steps.findIndex(
       (s) => s.name === "The replay fingerprints exactly as the stack does",
     );
+
     const proof = steps.findIndex(
       (s) => s.run === "node scripts/e2e/run-operator-mfa.mjs",
     );
-    expect(compare).toBeGreaterThan(steps.findIndex((s) => s.id === "stack"));
+
+    const stack = steps.findIndex((s) => s.id === "stack");
+    expect(stack).toBeGreaterThanOrEqual(0);
+    expect(compare).toBeGreaterThan(stack);
     expect(proof).toBeGreaterThan(compare);
+
     for (const path of [
       "scripts/e2e/run-operator-mfa.mjs",
       "scripts/platform/**",
       "packages/api/src/shared/platform-operator.ts",
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(path), path).toBe(true);
+    }
   });
 });

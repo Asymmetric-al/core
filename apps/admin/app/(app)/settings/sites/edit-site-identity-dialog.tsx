@@ -20,15 +20,18 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { useEffect, useId, useRef, useState } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
+import { runDetached } from "../../_lib/route-guards";
 import {
+  UNAVAILABLE_TEXT,
   errorText,
   isInvalidNameError,
   setSiteIdentity,
   stripNameEdges,
-  type SiteSummary,
 } from "./site-settings-api";
+import type { SiteIdentityPatch, SiteSummary } from "./site-settings-api";
 
 const NAME_DESCRIPTION = "Up to 160 characters.";
 
@@ -55,7 +58,7 @@ export function EditSiteIdentityDialog({
   const [name, setName] = useState("");
   const [footerCredit, setFooterCredit] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   if (target && draftSiteId !== target.id) {
     setDraftSiteId(target.id);
@@ -69,8 +72,10 @@ export function EditSiteIdentityDialog({
   useEffect(() => {
     if (target === null) {
       focusInputAfterInvalidRef.current = false;
+
       return;
     }
+
     if (!pending && focusInputAfterInvalidRef.current) {
       focusInputAfterInvalidRef.current = false;
       inputRef.current?.focus();
@@ -78,50 +83,74 @@ export function EditSiteIdentityDialog({
   }, [pending, target]);
 
   const invalid = isInvalidNameError(error);
+
   const unchanged =
     target !== null &&
     stripNameEdges(name) === target.name &&
     footerCredit === target.footer_credit;
 
   const handleOpenChange = (next: boolean) => {
-    if (next || inFlightRef.current) return;
+    if (next || inFlightRef.current) {
+      return;
+    }
+
     focusInputAfterInvalidRef.current = false;
     setError(null);
     onClose();
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlightRef.current || !target) return;
+
+    if (inFlightRef.current || !target) {
+      return;
+    }
+
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
     const nameChanged = stripped !== target.name;
     const creditChanged = footerCredit !== target.footer_credit;
+
     if (!nameChanged && !creditChanged) {
       inFlightRef.current = false;
+
       return;
     }
+
     setName(stripped);
     setError(null);
     setPending(true);
     let saved = false;
+
     try {
-      const updated = await setSiteIdentity(target.id, {
-        ...(nameChanged ? { name: stripped } : {}),
-        ...(creditChanged ? { footerCredit } : {}),
-      });
+      const patch: SiteIdentityPatch = {};
+
+      if (nameChanged) {
+        patch.name = stripped;
+      }
+
+      if (creditChanged) {
+        patch.footerCredit = footerCredit;
+      }
+
+      const updated = await setSiteIdentity(target.id, patch);
+
       saved = true;
       toast.success(`${updated.name} identity saved.`);
-    } catch (caught) {
-      setError(caught);
-      if (isInvalidNameError(caught)) {
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_ : new Error(UNAVAILABLE_TEXT));
+
+      if (isInvalidNameError(error_)) {
         focusInputAfterInvalidRef.current = true;
       }
     } finally {
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
-      if (saved) onClose();
+
+      if (saved) {
+        onClose();
+      }
     }
   };
 
@@ -136,7 +165,7 @@ export function EditSiteIdentityDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(event) => void handleSubmit(event)}
+          onSubmit={(event) => runDetached(handleSubmit(event))}
           className="flex flex-col gap-4"
         >
           <Field data-invalid={invalid || undefined}>
@@ -170,7 +199,7 @@ export function EditSiteIdentityDialog({
                 checked={footerCredit}
                 disabled={pending}
                 aria-describedby={creditDescriptionId}
-                onCheckedChange={(checked) => setFooterCredit(Boolean(checked))}
+                onCheckedChange={(checked) => setFooterCredit(checked)}
               />
             </div>
             <FieldDescription id={creditDescriptionId}>
@@ -178,7 +207,7 @@ export function EditSiteIdentityDialog({
               this Site&apos;s public footer.
             </FieldDescription>
           </Field>
-          {error && !invalid ? (
+          {error !== null && !invalid ? (
             <Alert variant="destructive" role="alert">
               <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>

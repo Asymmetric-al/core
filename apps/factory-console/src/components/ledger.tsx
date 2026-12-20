@@ -20,6 +20,7 @@ import { ChevronLeft, ChevronRight, RotateCcw, Search } from "lucide-react";
 import { useId, useState } from "react";
 
 import { STALE_AFTER_MS, failureText, useLedger } from "./data";
+import { ALL, evidenceQuery, historyQuery } from "./ledger-query";
 import {
   Ago,
   EmptyNote,
@@ -35,16 +36,14 @@ import {
   When,
   useConsole,
 } from "./shared";
-import {
-  EVIDENCE_CATEGORIES,
-  HISTORY_KINDS,
-  type Currency,
-  type EvidenceCategory,
-  type EvidenceRow,
-  type HistoryEvent,
-  type HistoryKind,
-  type LedgerPage,
-  type LedgerQuery,
+import { EVIDENCE_CATEGORIES, HISTORY_KINDS } from "../lib/ledger";
+import type {
+  Currency,
+  EvidenceCategory,
+  EvidenceRow,
+  HistoryEvent,
+  HistoryKind,
+  LedgerPage,
 } from "../lib/ledger";
 
 export const LEDGER_PAGE_SIZE = 25;
@@ -78,7 +77,26 @@ const CURRENCY_TEXT: Record<Currency, string> = {
   all: "Current and superseded",
 };
 
-const ALL = "all";
+type FilterOption<Value extends string> = { value: Value; label: string };
+
+const KIND_OPTIONS: FilterOption<HistoryKind | typeof ALL>[] = [
+  { value: ALL, label: "Every kind" },
+  ...HISTORY_KINDS.map((kind) => ({ value: kind, label: KIND_TEXT[kind] })),
+];
+
+const CATEGORY_OPTIONS: FilterOption<EvidenceCategory | typeof ALL>[] = [
+  { value: ALL, label: "All evidence" },
+  ...EVIDENCE_CATEGORIES.map((category) => ({
+    value: category,
+    label: CATEGORY_TEXT[category],
+  })),
+];
+
+const CURRENCY_OPTIONS: FilterOption<Currency>[] = [
+  { value: "current", label: CURRENCY_TEXT.current },
+  { value: "superseded", label: CURRENCY_TEXT.superseded },
+  { value: "all", label: CURRENCY_TEXT.all },
+];
 
 // ---------------------------------------------------------------------------
 // Shared page chrome: search, one filter, paging and read states
@@ -97,6 +115,7 @@ function SearchForm({
 }) {
   const id = useId();
   const [text, setText] = useState(value);
+
   return (
     <form
       role="search"
@@ -116,7 +135,10 @@ function SearchForm({
           placeholder={placeholder}
           onChange={(event) => {
             setText(event.target.value);
-            if (!event.target.value) onSearch("");
+
+            if (!event.target.value) {
+              onSearch("");
+            }
           }}
         />
         <Button type="submit" variant="outline">
@@ -131,36 +153,40 @@ function SearchForm({
 function FilterSelect<Value extends string>({
   label,
   value,
-  items,
+  options,
   onChange,
 }: {
   label: string;
   value: Value;
-  items: Record<Value, string>;
+  options: readonly FilterOption<Value>[];
   onChange: (value: Value) => void;
 }) {
   const id = useId();
   const labelId = useId();
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
       <Select
-        items={items}
+        items={options}
         value={value}
         onValueChange={(next) => {
-          if (typeof next === "string" && next in items)
-            onChange(next as Value);
+          const chosen = options.find((option) => option.value === next);
+
+          if (chosen) {
+            onChange(chosen.value);
+          }
         }}
       >
         <SelectTrigger id={id} aria-labelledby={labelId} className="w-full">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {(Object.keys(items) as Value[]).map((key) => (
-            <SelectItem key={key} value={key}>
-              {items[key]}
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
             </SelectItem>
           ))}
         </SelectContent>
@@ -183,6 +209,7 @@ function PageNav({
   const shown = page.view === "history" ? page.events.length : page.rows.length;
   const first = shown ? page.offset + 1 : 0;
   const last = page.offset + shown;
+
   return (
     <nav
       aria-label={label}
@@ -242,6 +269,7 @@ function PageCategories({ page }: { page: LedgerPage }) {
       </ul>
     );
   }
+
   return (
     <ul
       aria-label="Evidence by kind"
@@ -267,6 +295,24 @@ function RecordAge({ value, suffix }: { value: string; suffix?: string }) {
   );
 }
 
+function PageFallback({
+  query,
+  label,
+}: {
+  query: ReturnType<typeof useLedger>;
+  label: string;
+}) {
+  if (query.isPending && query.fetchStatus !== "idle") {
+    return <LoadingRows label={`Loading ${label}…`} rows={5} />;
+  }
+
+  if (query.isError) {
+    return null;
+  }
+
+  return <Unavailable>The {label} has not been read yet.</Unavailable>;
+}
+
 /** Loading, failure (with retry), stale and malformed states of one page read. */
 function PageState({
   query,
@@ -279,9 +325,11 @@ function PageState({
 }) {
   const { now } = useConsole();
   const page = query.data ?? null;
+
   const stale = Boolean(
     page && now && now - page.receivedAt > 2 * STALE_AFTER_MS,
   );
+
   return (
     <>
       {query.isError ? (
@@ -299,7 +347,9 @@ function PageState({
               size="sm"
               variant="outline"
               disabled={query.isFetching}
-              onClick={() => void query.refetch()}
+              onClick={() => {
+                query.refetch().catch(globalThis.reportError);
+              }}
             >
               <RotateCcw aria-hidden="true" />
               Retry
@@ -343,13 +393,7 @@ function PageState({
           ? `${page.total} matching ${page.total === 1 ? "record" : "records"}.`
           : null}
       </p>
-      {page ? (
-        children(page)
-      ) : query.isPending && query.fetchStatus !== "idle" ? (
-        <LoadingRows label={`Loading ${label}…`} rows={5} />
-      ) : !query.isError ? (
-        <Unavailable>The {label} has not been read yet.</Unavailable>
-      ) : null}
+      {page ? children(page) : <PageFallback query={query} label={label} />}
     </>
   );
 }
@@ -362,19 +406,71 @@ function short(sha: string | null) {
 // History & decisions
 // ---------------------------------------------------------------------------
 
+function Detail({ children }: { children: string }) {
+  return (
+    <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
+function Meta({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {children}
+    </div>
+  );
+}
+
+function HistoryItem({ event }: { event: HistoryEvent }) {
+  return (
+    <Item variant="outline" size="sm">
+      <ItemContent className="min-w-0">
+        <ItemTitle>
+          <span className="min-w-0 break-words">{event.title}</span>
+        </ItemTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge value="outline" label={KIND_TEXT[event.kind]} />
+          {event.outcome ? <StatusBadge value={event.outcome} /> : null}
+        </div>
+        {event.detail ? <Detail>{event.detail}</Detail> : null}
+        {event.sources.length ? (
+          <p className="break-words text-xs text-muted-foreground">
+            Sources: {event.sources.join(" · ")}
+          </p>
+        ) : null}
+        <Meta>
+          <span>
+            <When value={event.at} /> <RecordAge value={event.at} />
+          </span>
+          {event.actor ? (
+            <span className="break-all">By {event.actor}</span>
+          ) : null}
+          {event.issue !== null && event.issue !== 0 ? (
+            <IssueButton issue={event.issue} />
+          ) : null}
+          {event.run ? (
+            <RunButton run={event.run}>Run {event.run.slice(0, 8)}</RunButton>
+          ) : null}
+          {event.link ? (
+            <ExternalLink href={event.link}>On GitHub</ExternalLink>
+          ) : null}
+        </Meta>
+      </ItemContent>
+    </Item>
+  );
+}
+
 export function HistoryView({ active }: { active: boolean }) {
   const { scope, paused } = useConsole();
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<HistoryKind | typeof ALL>(ALL);
   const [offset, setOffset] = useState(0);
-  const query: LedgerQuery = {
-    view: "history",
-    offset,
-    limit: LEDGER_PAGE_SIZE,
-    ...(q ? { q } : {}),
-    ...(kind === ALL ? {} : { kind }),
-  };
+
+  const query = historyQuery({ offset, limit: LEDGER_PAGE_SIZE }, q, kind);
+
   const read = useLedger(scope, query, { paused, active });
+
   return (
     <Panel
       title="History & decisions"
@@ -393,7 +489,7 @@ export function HistoryView({ active }: { active: boolean }) {
         <FilterSelect
           label="Kind"
           value={kind}
-          items={{ [ALL]: "Every kind", ...KIND_TEXT }}
+          options={KIND_OPTIONS}
           onChange={(value) => {
             setKind(value);
             setOffset(0);
@@ -437,36 +533,47 @@ export function HistoryView({ active }: { active: boolean }) {
   );
 }
 
-function HistoryItem({ event }: { event: HistoryEvent }) {
+// ---------------------------------------------------------------------------
+// Checks & reviews
+// ---------------------------------------------------------------------------
+
+function CurrencyBadge({ current }: { current: boolean | null }) {
+  if (current === false) {
+    return <StatusBadge value="skipped" label="superseded" />;
+  }
+
+  return current === true ? <StatusBadge value="open" label="current" /> : null;
+}
+
+function EvidenceItem({ row }: { row: EvidenceRow }) {
   return (
     <Item variant="outline" size="sm">
       <ItemContent className="min-w-0">
         <ItemTitle>
-          <span className="min-w-0 break-words">{event.title}</span>
+          <span className="min-w-0 break-words">{row.source}</span>
         </ItemTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge value="outline" label={KIND_TEXT[event.kind]} />
-          {event.outcome ? <StatusBadge value={event.outcome} /> : null}
+          <StatusBadge value="outline" label={CATEGORY_TEXT[row.category]} />
+          <StatusBadge value={row.result.split(" ")[0]} label={row.result} />
+          <CurrencyBadge current={row.current} />
         </div>
-        {event.detail ? <Detail>{event.detail}</Detail> : null}
-        {event.sources.length ? (
-          <p className="break-words text-xs text-muted-foreground">
-            Sources: {event.sources.join(" · ")}
-          </p>
-        ) : null}
+        {row.detail ? <Detail>{row.detail}</Detail> : null}
         <Meta>
+          <IssueButton issue={row.issue} />
           <span>
-            <When value={event.at} /> <RecordAge value={event.at} />
+            <When value={row.at} />{" "}
+            {row.at ? <RecordAge value={row.at} /> : null}
           </span>
-          {event.actor ? (
-            <span className="break-all">By {event.actor}</span>
+          {row.candidate ? (
+            <span>
+              Candidate <Mono>{short(row.candidate)}</Mono>
+            </span>
           ) : null}
-          {event.issue ? <IssueButton issue={event.issue} /> : null}
-          {event.run ? (
-            <RunButton run={event.run}>Run {event.run.slice(0, 8)}</RunButton>
+          {row.run ? (
+            <RunButton run={row.run}>Run {row.run.slice(0, 8)}</RunButton>
           ) : null}
-          {event.link ? (
-            <ExternalLink href={event.link}>On GitHub</ExternalLink>
+          {row.link ? (
+            <ExternalLink href={row.link}>On GitHub</ExternalLink>
           ) : null}
         </Meta>
       </ItemContent>
@@ -474,41 +581,22 @@ function HistoryItem({ event }: { event: HistoryEvent }) {
   );
 }
 
-function Detail({ children }: { children: string }) {
-  return (
-    <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-      {children}
-    </p>
-  );
-}
-
-function Meta({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      {children}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Checks & reviews
-// ---------------------------------------------------------------------------
-
 export function EvidenceView({ active }: { active: boolean }) {
   const { scope, paused } = useConsole();
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<EvidenceCategory | typeof ALL>(ALL);
   const [currency, setCurrency] = useState<Currency>("current");
   const [offset, setOffset] = useState(0);
-  const query: LedgerQuery = {
-    view: "evidence",
-    offset,
-    limit: LEDGER_PAGE_SIZE,
+
+  const query = evidenceQuery(
+    { offset, limit: LEDGER_PAGE_SIZE },
     currency,
-    ...(q ? { q } : {}),
-    ...(category === ALL ? {} : { category }),
-  };
+    q,
+    category,
+  );
+
   const read = useLedger(scope, query, { paused, active });
+
   return (
     <Panel
       title="Checks & reviews"
@@ -527,7 +615,7 @@ export function EvidenceView({ active }: { active: boolean }) {
         <FilterSelect
           label="Evidence"
           value={category}
-          items={{ [ALL]: "All evidence", ...CATEGORY_TEXT }}
+          options={CATEGORY_OPTIONS}
           onChange={(value) => {
             setCategory(value);
             setOffset(0);
@@ -536,7 +624,7 @@ export function EvidenceView({ active }: { active: boolean }) {
         <FilterSelect
           label="Currency"
           value={currency}
-          items={CURRENCY_TEXT}
+          options={CURRENCY_OPTIONS}
           onChange={(value) => {
             setCurrency(value);
             setOffset(0);
@@ -581,45 +669,5 @@ export function EvidenceView({ active }: { active: boolean }) {
         }
       </PageState>
     </Panel>
-  );
-}
-
-function EvidenceItem({ row }: { row: EvidenceRow }) {
-  return (
-    <Item variant="outline" size="sm">
-      <ItemContent className="min-w-0">
-        <ItemTitle>
-          <span className="min-w-0 break-words">{row.source}</span>
-        </ItemTitle>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge value="outline" label={CATEGORY_TEXT[row.category]} />
-          <StatusBadge value={row.result.split(" ")[0]} label={row.result} />
-          {row.current === false ? (
-            <StatusBadge value="skipped" label="superseded" />
-          ) : row.current === true ? (
-            <StatusBadge value="open" label="current" />
-          ) : null}
-        </div>
-        {row.detail ? <Detail>{row.detail}</Detail> : null}
-        <Meta>
-          <IssueButton issue={row.issue} />
-          <span>
-            <When value={row.at} />{" "}
-            {row.at ? <RecordAge value={row.at} /> : null}
-          </span>
-          {row.candidate ? (
-            <span>
-              Candidate <Mono>{short(row.candidate)}</Mono>
-            </span>
-          ) : null}
-          {row.run ? (
-            <RunButton run={row.run}>Run {row.run.slice(0, 8)}</RunButton>
-          ) : null}
-          {row.link ? (
-            <ExternalLink href={row.link}>On GitHub</ExternalLink>
-          ) : null}
-        </Meta>
-      </ItemContent>
-    </Item>
   );
 }

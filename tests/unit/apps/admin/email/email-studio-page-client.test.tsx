@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { getAdminSurfaceQueryKey } from "@asym/database/query-keys";
@@ -21,18 +21,35 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import React from "react";
+import { isObjectValue } from "../../../../../apps/admin/lib/value-guards";
+import { isCallable } from "../../../../../packages/ui/lib/guards";
+import { z } from "zod";
+import type { EmailJsonObject } from "@asym/email/types";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import EmailStudio from "../../../../../apps/admin/app/(app)/email/page-client";
+import type { EmailStudioEditorProps } from "@asym/ui/components/studio/EmailStudioEditor";
+import type { EmailStudioPreviewDialogProps } from "@asym/ui/components/studio/EmailStudioPreview";
+import type { EmailStudioDesignDocument } from "@asym/email/email-builder-types";
+import { EmailWorkspace } from "../../../../../apps/admin/app/(app)/email/page-client";
 import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const editorHandle = vi.hoisted(() => {
+  const appliedDesign: EmailStudioDesignDocument = {};
+
   const handle = {
-    appliedDesign: {} as Record<string, unknown>,
+    appliedDesign,
     canRedo: vi.fn(() => false),
     canUndo: vi.fn(() => false),
     exportDesign: vi.fn(async () => ({})),
@@ -46,127 +63,149 @@ const editorHandle = vi.hoisted(() => {
     focus: vi.fn(),
     getBuilderKind: vi.fn(() => "react_email" as const),
     insertMergeTag: vi.fn(),
-    loadDesign: vi.fn((design: Record<string, unknown>) => {
+    loadDesign: vi.fn((design: EmailStudioDesignDocument | string) => {
       if (!editorReadyControl.nestedReady) {
         return;
       }
+
+      if (!isObjectValue(design)) {
+        throw new TypeError("Expected an editor design object");
+      }
+
       handle.appliedDesign = design;
     }),
     redo: vi.fn(),
     saveDesign: vi.fn(async () => ({})),
     undo: vi.fn(),
   };
+
   return handle;
 });
 
 const editorMount = vi.hoisted(() => ({ count: 0 }));
+
 const editorReadyControl = vi.hoisted(() => ({
   defer: false,
   nestedReady: false,
   fireReady: null as null | (() => void),
 }));
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: vi.fn(),
-    info: vi.fn(),
-    success: vi.fn(),
-  },
-}));
+let toastStart = 0;
 
-vi.mock("@asym/ui/components/studio/EmailStudioPreview", () => ({
-  EmailStudioPreviewDialog: ({
-    html,
-    onOpenChange,
-    open,
-    preheader,
-    subject,
-  }: {
-    html: string;
-    onOpenChange: (open: boolean) => void;
-    open: boolean;
-    preheader?: string;
-    subject?: string;
-  }) =>
-    open ? (
-      <section aria-label="Email preview" role="dialog">
-        <p>
-          {subject} · {preheader}
-        </p>
-        <div>{html}</div>
-        <button type="button" onClick={() => onOpenChange(false)}>
-          Close preview
-        </button>
-      </section>
-    ) : null,
-}));
+function recentToasts() {
+  return toast.getHistory().slice(toastStart);
+}
 
-vi.mock("@asym/ui/components/studio/EmailStudioEditor", async () => {
-  const ReactModule = await import("react");
+function expectedToast(
+  type: "success" | "error",
+  title: string,
+  description: string,
+) {
+  const generatedId: unknown = expect.any(Number);
 
-  const EmailStudioEditor = ReactModule.forwardRef(function EmailStudioEditor(
-    {
-      initialDesign,
-      onReady,
-      onDesignUpdate,
-      templateId,
-    }: {
-      initialDesign?: Record<string, unknown> | string | null;
-      onReady?: () => void;
-      onDesignUpdate?: (design: Record<string, unknown>) => void;
-      templateId?: string | null;
-    },
-    ref: React.Ref<typeof editorHandle>,
-  ) {
+  return { type, title, description, id: generatedId, dismissible: true };
+}
+
+function Preview({
+  html,
+  onOpenChange,
+  open,
+  preheader,
+  subject,
+}: EmailStudioPreviewDialogProps) {
+  return open ? (
+    <section aria-label="Email preview" role="dialog">
+      <p>
+        {subject} · {preheader}
+      </p>
+      <div>{html}</div>
+      <button type="button" onClick={() => onOpenChange(false)}>
+        Close preview
+      </button>
+    </section>
+  ) : null;
+}
+
+function Editor({
+  initialDesign,
+  onReady,
+  onDesignUpdate,
+  templateId,
+  ref,
+}: EmailStudioEditorProps) {
+  const currentDesign = React.useEffectEvent(() => initialDesign);
+  React.useImperativeHandle(ref, () => editorHandle, []);
+  React.useEffect(() => {
+    const mountDesign = currentDesign();
+
     const applyInitialDesign = () => {
-      if (initialDesign && typeof initialDesign === "object") {
-        editorHandle.appliedDesign = initialDesign;
-        editorHandle.loadDesign(initialDesign);
+      if (isObjectValue(mountDesign)) {
+        editorHandle.appliedDesign = mountDesign;
+        editorHandle.loadDesign(mountDesign);
       }
     };
 
-    ReactModule.useImperativeHandle(ref, () => editorHandle, []);
-    ReactModule.useEffect(() => {
-      editorMount.count += 1;
-      if (editorReadyControl.defer) {
-        editorReadyControl.nestedReady = false;
-        editorReadyControl.fireReady = () => {
-          editorReadyControl.nestedReady = true;
-          applyInitialDesign();
-          onReady?.();
-        };
-        return () => {
-          editorReadyControl.fireReady = null;
-        };
-      }
+    editorMount.count += 1;
+
+    const deferred = editorReadyControl.defer;
+
+    if (deferred) {
+      editorReadyControl.nestedReady = false;
+      editorReadyControl.fireReady = () => {
+        editorReadyControl.nestedReady = true;
+        applyInitialDesign();
+        onReady?.();
+      };
+    } else {
       editorReadyControl.nestedReady = true;
       applyInitialDesign();
       onReady?.();
-    }, [onReady]);
+    }
 
-    return (
-      <div data-testid="react-email-editor">
-        React Email editor
-        <span data-testid="editor-template-id">{templateId ?? "draft"}</span>
-        <span data-testid="editor-design">
-          {initialDesign === undefined
-            ? "missing"
-            : JSON.stringify(initialDesign)}
-        </span>
-        <button
-          type="button"
-          onClick={() => onDesignUpdate?.({ blocks: [{ id: "hero" }] })}
-        >
-          Simulate design update
-        </button>
-      </div>
-    );
-  });
+    return () => {
+      if (deferred) {
+        editorReadyControl.fireReady = null;
+      }
+    };
+  }, [onReady]);
 
-  return { EmailStudioEditor };
-});
+  return (
+    <div data-testid="react-email-editor">
+      React Email editor
+      <span data-testid="editor-template-id">{templateId ?? "draft"}</span>
+      <span data-testid="editor-design">
+        {initialDesign === undefined
+          ? "missing"
+          : JSON.stringify(initialDesign)}
+      </span>
+      <button
+        type="button"
+        onClick={() => onDesignUpdate?.({ blocks: [{ id: "hero" }] })}
+      >
+        Simulate design update
+      </button>
+    </div>
+  );
+}
 
-function templateRow(fields: Record<string, unknown>) {
+function EmailStudio() {
+  return <EmailWorkspace Editor={Editor} Preview={Preview} />;
+}
+
+function templateRow(fields: {
+  id?: string;
+  name?: string;
+  category?: string;
+  builder?: string;
+  builder_version?: string;
+  default_preheader?: string;
+  default_subject?: string;
+  design_json?: EmailJsonObject;
+  html_content?: string;
+  text_content?: string;
+  updated_at?: string;
+  version?: number;
+}) {
   return {
     id: "tmpl_1",
     tenant_id: "00000000-0000-0000-0000-000000000001",
@@ -196,6 +235,7 @@ function templateRow(fields: Record<string, unknown>) {
 
 function savedAnswer(fields: { id: string; name: string }) {
   const template = templateRow(fields);
+
   return {
     success: true,
     template,
@@ -258,42 +298,74 @@ function mixedTemplatesResponse() {
   };
 }
 
-function jsonOk(body: unknown) {
+function jsonOk<T>(body: T) {
   return {
     ok: true,
     json: async () => body,
   };
 }
 
+type StudioReply = {
+  ok: boolean;
+  status?: number;
+  json: () => Promise<EmailJsonObject>;
+};
+
+function requestUrlOf(input: RequestInfo | URL) {
+  return input instanceof Request ? input.url : String(input);
+}
+
+function submitRecipient(recipient: HTMLElement) {
+  const form = recipient.closest("form");
+
+  if (!form) {
+    throw new Error("Recipient is outside the test send form");
+  }
+
+  fireEvent.submit(form);
+}
+
+function hasThenMethod(value: unknown) {
+  return isObjectValue(value) && "then" in value && isCallable(value.then);
+}
+
+const unexpectedRequests: string[] = [];
+
 function stubStudioFetch(
   overrides?: (
     url: string,
     method: string,
     init?: RequestInit,
-  ) => unknown | null,
+  ) => EmailJsonObject | Promise<StudioReply> | null,
 ) {
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      const url = requestUrlOf(input);
       const method = (init?.method ?? "GET").toUpperCase();
       const override = overrides?.(url, method, init);
-      if (override != null) {
-        if (typeof (override as { then?: unknown }).then === "function") {
-          return override as Promise<unknown>;
+
+      if (override !== null && override !== undefined) {
+        if (hasThenMethod(override)) {
+          return await override;
         }
+
         return jsonOk(override);
       }
+
       if (method === "GET" && url === "/api/email/templates") {
         return jsonOk(legacyTemplatesResponse);
       }
+
       if (
         (method === "POST" && url === "/api/email/templates") ||
         (method === "PATCH" && /^\/api\/email\/templates\/[^/]+$/.test(url))
       ) {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          name?: string;
-        };
+        const body = z
+          .object({ name: z.string().nullish() })
+          .parse(JSON.parse(z.string().parse(init?.body ?? "{}")));
+
         const id = method === "PATCH" ? url.split("/").at(-1) : "tmpl_new";
+
         return jsonOk(
           savedAnswer({
             id: id ?? "tmpl_new",
@@ -301,13 +373,18 @@ function stubStudioFetch(
           }),
         );
       }
+
       if (method === "POST" && url === "/api/email/templates/test-send") {
         return jsonOk({ success: true, messageId: "msg_1", auditLogged: true });
       }
+
+      unexpectedRequests.push(`${method} ${url}`);
       throw new Error(`Unexpected fetch ${method} ${url}`);
     },
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -321,22 +398,27 @@ function pressKey(init: KeyboardEventInit) {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 async function shownHint(name: string) {
-  const trigger = () => screen.getByRole("button", { name, exact: true });
+  const trigger = () => screen.getByRole("button", { name });
   await waitFor(() => expect(trigger()).toHaveProperty("disabled", false));
   fireEvent.keyDown(document.body, { key: "Tab" });
   trigger().focus();
+
   const hints = await waitFor(() => {
     const shown = Array.from(document.querySelectorAll("kbd"), (kbd) =>
       plain(kbd.textContent),
     );
+
     expect(shown).toHaveLength(1);
+
     return shown;
   });
+
   trigger().blur();
   await waitFor(() => expect(document.querySelector("kbd")).toBeNull());
+
   return hints[0];
 }
 
@@ -344,7 +426,8 @@ async function openMoreActions() {
   fireEvent.click(
     screen.getByRole("button", { name: /more email template actions/i }),
   );
-  return screen.findByRole("menu");
+
+  return await screen.findByRole("menu");
 }
 
 async function closeMenu(menu: HTMLElement) {
@@ -379,7 +462,14 @@ describe("EmailStudio page", () => {
     editorReadyControl.defer = false;
     editorReadyControl.nestedReady = false;
     editorReadyControl.fireReady = null;
-    vi.mocked(toast.success).mockClear();
+    toastStart = toast.getHistory().length;
+    onTestFinished(() => {
+      if (unexpectedRequests.length > 0) {
+        throw new Error(
+          `Unexpected network requests: ${unexpectedRequests.splice(0).join(", ")}`,
+        );
+      }
+    });
     stubStudioFetch();
   });
 
@@ -398,26 +488,30 @@ describe("EmailStudio page", () => {
       </QueryProvider>,
     );
     await screen.findByTestId("react-email-editor");
-    expect(
-      screen.getByRole("button", { name: "Undo", exact: true }),
-    ).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveProperty(
+      "disabled",
+      true,
+    );
     editorHandle.canUndo.mockReturnValue(true);
     fireEvent.click(
       screen.getByRole("button", { name: "Simulate design update" }),
     );
-    expect(
-      screen.getByRole("button", { name: "Undo", exact: true }),
-    ).toHaveProperty("disabled", false);
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveProperty(
+      "disabled",
+      false,
+    );
     editorHandle.canUndo.mockReturnValue(false);
     editorHandle.canRedo.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Undo", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(editorHandle.undo).toHaveBeenCalledOnce();
-    expect(
-      screen.getByRole("button", { name: "Undo", exact: true }),
-    ).toHaveProperty("disabled", true);
-    expect(
-      screen.getByRole("button", { name: "Redo", exact: true }),
-    ).toHaveProperty("disabled", false);
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByRole("button", { name: "Redo" })).toHaveProperty(
+      "disabled",
+      false,
+    );
   });
 
   it("keeps undoing and redoing while the keys are held", async () => {
@@ -427,7 +521,11 @@ describe("EmailStudio page", () => {
       </QueryProvider>,
     );
     await screen.findByTestId("react-email-editor");
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressKey({ key: "z", ctrlKey: true })).toBe(true);
     expect(pressKey({ key: "z", ctrlKey: true, repeat: true })).toBe(true);
     expect(pressKey({ key: "z", ctrlKey: true, repeat: true })).toBe(true);
@@ -468,8 +566,11 @@ describe("EmailStudio page", () => {
       "value",
       "Untitled email",
     );
-    expect(vi.mocked(toast.success)).not.toHaveBeenCalledWith(
-      "New template created",
+    expect(recentToasts()).not.toContainEqual(
+      expect.objectContaining({
+        type: "success",
+        title: "New template created",
+      }),
     );
   });
 
@@ -497,8 +598,11 @@ describe("EmailStudio page", () => {
       }),
     ).toBeTruthy();
 
-    const saveButton = screen.getByRole("button", { name: /^save$/i });
-    expect((saveButton as HTMLButtonElement).disabled).toBe(true);
+    const saveButton = screen.getByRole<HTMLButtonElement>("button", {
+      name: /^save$/i,
+    });
+
+    expect(saveButton.disabled).toBe(true);
     const menu = await openMoreActions();
     expect(
       within(menu)
@@ -506,7 +610,10 @@ describe("EmailStudio page", () => {
         .getAttribute("aria-disabled"),
     ).toBe("true");
     await closeMenu(menu);
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
 
     // Save keeps the key so the browser's "Save page" stays closed; undo and
     // export go back to the browser while nothing can be edited.
@@ -545,6 +652,7 @@ describe("EmailStudio page", () => {
           ],
         };
       }
+
       return null;
     });
 
@@ -578,6 +686,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -600,7 +709,7 @@ describe("EmailStudio page", () => {
     });
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
           .disabled,
       ).toBe(false);
     });
@@ -625,15 +734,15 @@ describe("EmailStudio page", () => {
     expect(editorMount.count).toBe(mountsBeforeReselect);
     expect(screen.getByText("Unsaved")).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(false);
     expect(
-      (screen.getByRole("button", { name: /^undo$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^undo$/i })
         .disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole("button", { name: /^redo$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^redo$/i })
         .disabled,
     ).toBe(true);
     const menu = await openMoreActions();
@@ -644,23 +753,21 @@ describe("EmailStudio page", () => {
     ).not.toBe("true");
     await closeMenu(menu);
     expect(
-      (
-        screen.getByRole("button", {
-          name: /send test email/i,
-        }) as HTMLButtonElement
-      ).disabled,
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: /send test email/i,
+      }).disabled,
     ).toBe(false);
     expect(
-      (
-        screen.getByRole("button", {
-          name: /^merge tag$/i,
-        }) as HTMLButtonElement
-      ).disabled,
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: /^merge tag$/i,
+      }).disabled,
     ).toBe(false);
     expect(editorHandle.loadDesign).not.toHaveBeenCalled();
 
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps Save disabled until the remounted editor is ready when switching React Email templates", async () => {
@@ -680,6 +787,7 @@ describe("EmailStudio page", () => {
           ],
         };
       }
+
       return null;
     });
 
@@ -701,7 +809,7 @@ describe("EmailStudio page", () => {
     });
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
           .disabled,
       ).toBe(false);
     });
@@ -723,7 +831,7 @@ describe("EmailStudio page", () => {
       JSON.stringify(digestDesign),
     );
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(true);
 
@@ -733,7 +841,7 @@ describe("EmailStudio page", () => {
     editorReadyControl.fireReady?.();
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
           .disabled,
       ).toBe(false);
     });
@@ -744,6 +852,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -775,7 +884,7 @@ describe("EmailStudio page", () => {
     expect(editorMount.count).toBeGreaterThan(mountsBeforeLoad);
     expect(screen.queryByText("Unsaved")).toBeNull();
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(true);
 
@@ -785,7 +894,7 @@ describe("EmailStudio page", () => {
     editorReadyControl.fireReady?.();
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
           .disabled,
       ).toBe(false);
     });
@@ -796,6 +905,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -827,7 +937,7 @@ describe("EmailStudio page", () => {
 
     expect(screen.queryByTestId("react-email-editor")).toBeNull();
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(true);
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
@@ -839,6 +949,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -862,7 +973,7 @@ describe("EmailStudio page", () => {
     expect(screen.getByText("Unsaved")).toBeTruthy();
     expect(screen.getByTestId("editor-template-id").textContent).toBe("draft");
     expect(
-      (screen.getByPlaceholderText("Untitled email") as HTMLInputElement).value,
+      screen.getByPlaceholderText<HTMLInputElement>("Untitled email").value,
     ).toBe("April campaign");
   });
 
@@ -883,6 +994,7 @@ describe("EmailStudio page", () => {
           ],
         };
       }
+
       return null;
     });
 
@@ -920,21 +1032,24 @@ describe("EmailStudio page", () => {
     );
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
           .disabled,
       ).toBe(false);
     });
   });
 
   it("sends one persist request when Save template is clicked twice", async () => {
-    let resolvePersist: ((value: unknown) => void) | undefined;
-    const persistPromise = new Promise((resolve) => {
+    let resolvePersist: ((value: StudioReply) => void) | undefined;
+
+    const persistPromise = new Promise<StudioReply>((resolve) => {
       resolvePersist = resolve;
     });
+
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
         return persistPromise;
       }
+
       return null;
     });
 
@@ -957,8 +1072,8 @@ describe("EmailStudio page", () => {
       expect(
         fetchMock.mock.calls.filter(
           ([requestUrl, init]) =>
-            String(requestUrl) === "/api/email/templates" &&
-            String((init as RequestInit | undefined)?.method) === "POST",
+            requestUrlOf(requestUrl) === "/api/email/templates" &&
+            String(init?.method) === "POST",
         ),
       ).toHaveLength(1);
     });
@@ -973,14 +1088,17 @@ describe("EmailStudio page", () => {
   });
 
   it("does not open save from the keyboard shortcut while a test send is in flight", async () => {
-    let resolveTestSend: ((value: unknown) => void) | undefined;
-    const testSendPromise = new Promise((resolve) => {
+    let resolveTestSend: ((value: StudioReply) => void) | undefined;
+
+    const testSendPromise = new Promise<StudioReply>((resolve) => {
       resolveTestSend = resolve;
     });
+
     stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates/test-send") {
         return testSendPromise;
       }
+
       return null;
     });
 
@@ -994,13 +1112,14 @@ describe("EmailStudio page", () => {
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     const recipient = screen.getByLabelText(/recipient/i);
     fireEvent.change(recipient, { target: { value: "qa@example.com" } });
-    fireEvent.submit(recipient.closest("form")!);
+    submitRecipient(recipient);
 
     await waitFor(() => {
-      const saveButton = screen.getByRole("button", {
+      const saveButton = screen.getByRole<HTMLButtonElement>("button", {
         name: /^save$/i,
         hidden: true,
-      }) as HTMLButtonElement;
+      });
+
       expect(saveButton.disabled).toBe(true);
       expect(saveButton.getAttribute("aria-disabled")).toBeNull();
     });
@@ -1022,14 +1141,17 @@ describe("EmailStudio page", () => {
   });
 
   it("does not start a test send while a save is in flight", async () => {
-    let resolvePersist: ((value: unknown) => void) | undefined;
-    const persistPromise = new Promise((resolve) => {
+    let resolvePersist: ((value: StudioReply) => void) | undefined;
+
+    const persistPromise = new Promise<StudioReply>((resolve) => {
       resolvePersist = resolve;
     });
+
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
         return persistPromise;
       }
+
       return null;
     });
 
@@ -1048,12 +1170,10 @@ describe("EmailStudio page", () => {
 
     await waitFor(() => {
       expect(
-        (
-          screen.getByRole("button", {
-            name: /send test email/i,
-            hidden: true,
-          }) as HTMLButtonElement
-        ).disabled,
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: /send test email/i,
+          hidden: true,
+        }).disabled,
       ).toBe(true);
     });
 
@@ -1064,8 +1184,8 @@ describe("EmailStudio page", () => {
     expect(
       fetchMock.mock.calls.filter(
         ([requestUrl, init]) =>
-          String(requestUrl) === "/api/email/templates/test-send" &&
-          String((init as RequestInit | undefined)?.method) === "POST",
+          requestUrlOf(requestUrl) === "/api/email/templates/test-send" &&
+          String(init?.method) === "POST",
       ),
     ).toHaveLength(0);
 
@@ -1111,16 +1231,17 @@ describe("EmailStudio page", () => {
     expect(pressKey({ key: "z", ctrlKey: true })).toBe(true);
     expect(editorHandle.undo).toHaveBeenCalledOnce();
     expect(editorHandle.redo).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", { name: "Redo", exact: true }),
-    ).toHaveProperty("disabled", false);
+    expect(screen.getByRole("button", { name: "Redo" })).toHaveProperty(
+      "disabled",
+      false,
+    );
 
     expect(pressKey({ key: "Z", ctrlKey: true, shiftKey: true })).toBe(true);
     expect(editorHandle.redo).toHaveBeenCalledOnce();
     expect(editorHandle.undo).toHaveBeenCalledOnce();
 
     expect(pressKey({ key: "e", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Exported HTML")).toBeTruthy();
+    await expect(screen.findByText("Exported HTML")).resolves.toBeTruthy();
   });
 
   it("takes Save from the browser while typing in a field and while a dialog holds focus", async () => {
@@ -1133,16 +1254,18 @@ describe("EmailStudio page", () => {
 
     screen.getByPlaceholderText("Untitled email").focus();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
     await dismissDialog();
     expect(screen.queryByText("Save email template")).toBeNull();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
     const preview = await screen.findByRole("dialog", {
       name: "Email preview",
     });
+
     const closePreview = screen.getByRole("button", { name: "Close preview" });
     expect(preview.contains(closePreview)).toBe(true);
     closePreview.focus();
@@ -1161,26 +1284,29 @@ describe("EmailStudio page", () => {
       </QueryProvider>,
     );
     await screen.findByTestId("react-email-editor");
+
     const expectSaveStaysClosed = (focusTarget: HTMLElement) => {
       focusTarget.focus();
       expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
       expect(screen.queryByText("Save email template")).toBeNull();
     };
+
     const dismiss = () => dismissDialog();
 
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expectSaveStaysClosed(screen.getByLabelText(/recipient/i));
     await dismiss();
 
-    (document.activeElement as HTMLElement | null)?.blur();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressKey({ key: "e", ctrlKey: true })).toBe(true);
     await screen.findByText("Exported HTML");
     expectSaveStaysClosed(dialogCloseButton());
     await dismiss();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open template", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Open template" }));
     await screen.findByText(
       "Choose a saved email template to load into the editor.",
     );
@@ -1200,7 +1326,11 @@ describe("EmailStudio page", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull(),
+      expect(
+        screen.queryByRole<HTMLButtonElement>("button", {
+          name: "Keep editing",
+        }),
+      ).toBeNull(),
     );
 
     // The shell's leave-page alert is a sibling alert dialog, not studio state.
@@ -1212,14 +1342,20 @@ describe("EmailStudio page", () => {
         </AlertDialogContent>
       </AlertDialog>,
     );
+
     expectSaveStaysClosed(
       await screen.findByRole("button", { name: "Stay on page" }),
     );
     shellAlert.unmount();
 
-    (document.activeElement as HTMLElement | null)?.blur();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
   });
 
   it("never opens Save over a dialog the studio does not track", async () => {
@@ -1229,6 +1365,7 @@ describe("EmailStudio page", () => {
       </QueryProvider>,
     );
     await screen.findByTestId("react-email-editor");
+
     // The shell's Eve sheet is a real Base UI dialog outside the studio's own
     // state, like the studio's own dialogs here.
     const outsideDialog = render(
@@ -1239,14 +1376,21 @@ describe("EmailStudio page", () => {
         </SheetContent>
       </Sheet>,
     );
+
     (await screen.findByRole("textbox", { name: "Ask Eve" })).focus();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
     expect(screen.queryByText("Save email template")).toBeNull();
 
     outsideDialog.unmount();
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
   });
 
   it("submits the open Save dialog from the keyboard instead of opening another", async () => {
@@ -1269,8 +1413,8 @@ describe("EmailStudio page", () => {
       expect(
         fetchMock.mock.calls.filter(
           ([requestUrl, init]) =>
-            String(requestUrl) === "/api/email/templates" &&
-            String((init as RequestInit | undefined)?.method) === "POST",
+            requestUrlOf(requestUrl) === "/api/email/templates" &&
+            String(init?.method) === "POST",
         ),
       ).toHaveLength(1);
     });
@@ -1301,12 +1445,10 @@ describe("EmailStudio page", () => {
     expect(screen.queryByRole("dialog", { name: "Email preview" })).toBeNull();
     expect(editorHandle.exportEmail).not.toHaveBeenCalled();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview", exact: true }),
-    );
-    expect(
-      await screen.findByRole("dialog", { name: "Email preview" }),
-    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await expect(
+      screen.findByRole("dialog", { name: "Email preview" }),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps Save from the browser while the key is held down", async () => {
@@ -1318,7 +1460,9 @@ describe("EmailStudio page", () => {
     await screen.findByTestId("react-email-editor");
 
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
-    expect(await screen.findByText("Save email template")).toBeTruthy();
+    await expect(
+      screen.findByText("Save email template"),
+    ).resolves.toBeTruthy();
     expect(pressKey({ key: "s", ctrlKey: true, repeat: true })).toBe(true);
   });
 
@@ -1332,9 +1476,11 @@ describe("EmailStudio page", () => {
     expect(pressKey({ key: "Escape" })).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: /^fullscreen$/i }));
+
     const exitFullscreen = screen.getByRole("button", {
       name: /^exit fullscreen$/i,
     });
+
     expect(exitFullscreen.getAttribute("aria-keyshortcuts")).toBe("Escape");
 
     screen.getByPlaceholderText("Untitled email").focus();
@@ -1343,9 +1489,7 @@ describe("EmailStudio page", () => {
       exitFullscreen,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByRole("dialog", { name: "Email preview" });
     screen.getByRole("button", { name: "Close preview" }).focus();
     expect(pressKey({ key: "Escape" })).toBe(false);
@@ -1354,7 +1498,10 @@ describe("EmailStudio page", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
 
-    (document.activeElement as HTMLElement | null)?.blur();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressKey({ key: "Escape" })).toBe(true);
     const fullscreen = screen.getByRole("button", { name: /^fullscreen$/i });
     expect(fullscreen.hasAttribute("aria-keyshortcuts")).toBe(false);
@@ -1382,12 +1529,12 @@ describe("EmailStudio page", () => {
       );
       expect(
         screen
-          .getByRole("button", { name: "Undo", exact: true })
+          .getByRole("button", { name: "Undo" })
           .getAttribute("aria-keyshortcuts"),
       ).toBe(`${ariaModifier}+Z`);
       expect(
         screen
-          .getByRole("button", { name: "Redo", exact: true })
+          .getByRole("button", { name: "Redo" })
           .getAttribute("aria-keyshortcuts"),
       ).toBe(`${ariaModifier}+Shift+Z`);
       editorHandle.canUndo.mockReturnValue(true);
@@ -1398,12 +1545,17 @@ describe("EmailStudio page", () => {
       expect([await shownHint("Undo"), await shownHint("Redo")]).toEqual(
         historyHints,
       );
-      (document.activeElement as HTMLElement | null)?.blur();
+
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
 
       expect(pressKey({ key: "s", [otherModifier]: true })).toBe(false);
       expect(screen.queryByText("Save email template")).toBeNull();
       expect(pressKey({ key: "s", [modifier]: true })).toBe(true);
-      expect(await screen.findByText("Save email template")).toBeTruthy();
+      await expect(
+        screen.findByText("Save email template"),
+      ).resolves.toBeTruthy();
     },
   );
 
@@ -1469,6 +1621,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1498,7 +1651,7 @@ describe("EmailStudio page", () => {
 
     expect(screen.queryByText("Unsaved")).toBeNull();
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(true);
   });
@@ -1508,6 +1661,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1532,7 +1686,7 @@ describe("EmailStudio page", () => {
 
     await screen.findByTestId("react-email-editor");
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(true);
 
@@ -1542,7 +1696,7 @@ describe("EmailStudio page", () => {
     editorReadyControl.fireReady?.();
     await waitFor(() => {
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
           .disabled,
       ).toBe(false);
     });
@@ -1550,10 +1704,12 @@ describe("EmailStudio page", () => {
 
   it("replays a selected React Email design after the nested editor becomes ready", async () => {
     editorReadyControl.defer = true;
+
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1585,13 +1741,16 @@ describe("EmailStudio page", () => {
     await waitFor(() => {
       const persistCall = fetchMock.mock.calls.find(
         ([url, init]) =>
-          String(url) === "/api/email/templates/react-welcome" &&
-          String((init as RequestInit | undefined)?.method) === "PATCH",
+          requestUrlOf(url) === "/api/email/templates/react-welcome" &&
+          String(init?.method) === "PATCH",
       );
+
       expect(persistCall).toBeTruthy();
-      const body = JSON.parse(
-        String((persistCall?.[1] as RequestInit | undefined)?.body),
-      ) as { designJson?: unknown };
+
+      const body = z
+        .object({ designJson: z.unknown() })
+        .parse(JSON.parse(z.string().parse(persistCall?.[1]?.body)));
+
       expect(body.designJson).toEqual(reactWelcomeTemplate.design_json);
     });
   });
@@ -1601,6 +1760,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1630,30 +1790,30 @@ describe("EmailStudio page", () => {
       await screen.findByRole("button", { name: /react welcome/i }),
     );
 
-    const leftoverConfirm = screen.queryByRole("button", {
+    const leftoverConfirm = screen.queryByRole<HTMLButtonElement>("button", {
       name: /save template/i,
     });
-    if (leftoverConfirm && !(leftoverConfirm as HTMLButtonElement).disabled) {
+
+    if (leftoverConfirm && !leftoverConfirm.disabled) {
       fireEvent.click(leftoverConfirm);
     }
 
     await waitFor(() => {
       expect(screen.getByTestId("react-email-editor")).toBeTruthy();
       expect(
-        (
-          screen.getByRole("button", {
-            name: /^save$/i,
-            hidden: true,
-          }) as HTMLButtonElement
-        ).disabled,
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: /^save$/i,
+          hidden: true,
+        }).disabled,
       ).toBe(true);
     });
     expect(editorHandle.appliedDesign).toEqual({});
     expect(editorHandle.exportEmail).not.toHaveBeenCalled();
     expect(
       fetchMock.mock.calls.filter(([url, init]) => {
-        const method = String((init as RequestInit | undefined)?.method);
-        const path = String(url);
+        const method = String(init?.method);
+        const path = requestUrlOf(url);
+
         return (
           (method === "POST" && path === "/api/email/templates") ||
           (method === "PATCH" && /^\/api\/email\/templates\/[^/]+$/.test(path))
@@ -1667,6 +1827,7 @@ describe("EmailStudio page", () => {
       type: "doc",
       content: [{ type: "heading", attrs: { level: 1 } }],
     };
+
     editorHandle.appliedDesign = exportedDesign;
     editorHandle.exportEmail.mockResolvedValue({
       builder: "react_email",
@@ -1695,13 +1856,16 @@ describe("EmailStudio page", () => {
     await waitFor(() => {
       const persistCall = fetchMock.mock.calls.find(
         ([url, init]) =>
-          String(url) === "/api/email/templates" &&
-          String((init as RequestInit | undefined)?.method) === "POST",
+          requestUrlOf(url) === "/api/email/templates" &&
+          String(init?.method) === "POST",
       );
+
       expect(persistCall).toBeTruthy();
-      const body = JSON.parse(
-        String((persistCall?.[1] as RequestInit | undefined)?.body),
-      ) as { name?: string };
+
+      const body = z
+        .object({ name: z.unknown() })
+        .parse(JSON.parse(z.string().parse(persistCall?.[1]?.body)));
+
       expect(body.name).toBe("April campaign");
     });
 
@@ -1740,24 +1904,27 @@ describe("EmailStudio page", () => {
     });
 
     expect(
-      (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
+      screen.getByRole<HTMLButtonElement>("button", { name: /^save$/i })
         .disabled,
     ).toBe(true);
 
     editorHandle.exportEmail.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
-    const leftoverConfirm = screen.queryByRole("button", {
+
+    const leftoverConfirm = screen.queryByRole<HTMLButtonElement>("button", {
       name: /save template/i,
     });
-    if (leftoverConfirm && !(leftoverConfirm as HTMLButtonElement).disabled) {
+
+    if (leftoverConfirm && !leftoverConfirm.disabled) {
       fireEvent.click(leftoverConfirm);
     }
 
     expect(editorHandle.exportEmail).not.toHaveBeenCalled();
     expect(
       fetchMock.mock.calls.filter(([url, init]) => {
-        const method = String((init as RequestInit | undefined)?.method);
-        const path = String(url);
+        const method = String(init?.method);
+        const path = requestUrlOf(url);
+
         return (
           method === "PATCH" && /^\/api\/email\/templates\/[^/]+$/.test(path)
         );
@@ -1770,6 +1937,7 @@ describe("EmailStudio page", () => {
       if (method === "POST" && _url === "/api/email/templates/test-send") {
         return { success: true, auditLogged: true };
       }
+
       return null;
     });
 
@@ -1784,14 +1952,15 @@ describe("EmailStudio page", () => {
 
     const recipient = screen.getByLabelText(/recipient/i);
     fireEvent.change(recipient, { target: { value: "qa@example.com" } });
-    fireEvent.submit(recipient.closest("form")!);
+    submitRecipient(recipient);
 
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(
-        "Test email queued",
-        expect.objectContaining({
-          description: "Test email queued for qa@example.com.",
-        }),
+      expect(recentToasts()).toContainEqual(
+        expectedToast(
+          "success",
+          "Test email queued",
+          "Test email queued for qa@example.com.",
+        ),
       );
     });
 
@@ -1800,10 +1969,11 @@ describe("EmailStudio page", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
-    expect(
-      (screen.getByLabelText(/recipient/i) as HTMLInputElement).value,
-    ).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>(/recipient/i).value).toBe(
+      "",
+    );
   });
+
   it("keeps a failed test send in the dialog and clears the error on retry and reopen", async () => {
     let fail = true;
     stubStudioFetch((url, method) => {
@@ -1821,6 +1991,7 @@ describe("EmailStudio page", () => {
               }),
         );
       }
+
       return null;
     });
     render(
@@ -1833,8 +2004,10 @@ describe("EmailStudio page", () => {
     fireEvent.change(screen.getByLabelText(/recipient/i), {
       target: { value: "qa@example.com" },
     });
-    fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
-    expect(await screen.findByText("Resend is not connected")).toBeTruthy();
+    submitRecipient(screen.getByLabelText(/recipient/i));
+    await expect(
+      screen.findByText("Resend is not connected"),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: "Check Resend connection" })
@@ -1842,19 +2015,25 @@ describe("EmailStudio page", () => {
     ).toBe("/settings/integrations/resend");
     expect(screen.getByLabelText(/recipient/i)).toBeTruthy();
     fail = false;
-    fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
+    submitRecipient(screen.getByLabelText(/recipient/i));
     await waitFor(() =>
       expect(screen.queryByLabelText(/recipient/i)).toBeNull(),
     );
-    expect(toast.success).toHaveBeenCalledWith("Test email queued", {
-      description: "Test email queued for qa@example.com.",
-    });
+    expect(recentToasts()).toContainEqual(
+      expectedToast(
+        "success",
+        "Test email queued",
+        "Test email queued for qa@example.com.",
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expect(screen.queryByText("Resend is not connected")).toBeNull();
   });
+
   describe("a write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
     const UNKNOWN_SAVE =
       "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+
     const UNKNOWN_TEST_SEND =
       "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 
@@ -1872,8 +2051,7 @@ describe("EmailStudio page", () => {
     ) {
       return fetchMock.mock.calls.filter(
         ([url, init]) =>
-          String(url) === path &&
-          ((init as RequestInit | undefined)?.method ?? "GET") === method,
+          requestUrlOf(url) === path && (init?.method ?? "GET") === method,
       ).length;
     }
 
@@ -1888,7 +2066,7 @@ describe("EmailStudio page", () => {
       fireEvent.click(screen.getByRole("button", { name: /save template/i }));
     }
 
-    const unknownSaves: Array<[string, () => Promise<unknown>]> = [
+    const unknownSaves: [string, () => Promise<StudioReply>][] = [
       [
         "an answer cut off",
         async () => ({
@@ -1921,19 +2099,23 @@ describe("EmailStudio page", () => {
     it.each(unknownSaves)(
       "after %s, says the template may have been saved, reads the saved templates again at once, and keeps Save unavailable until that read succeeds",
       async (_, reply) => {
-        vi.mocked(toast.error).mockClear();
+        toastStart = toast.getHistory().length;
         let releaseRead: (() => void) | undefined;
+
         const fetchMock = stubStudioFetch((url, method) => {
           if (method === "POST" && url === "/api/email/templates") {
             return reply();
           }
+
           if (method === "GET" && url === "/api/email/templates") {
-            return new Promise((resolve) => {
+            return new Promise<StudioReply>((resolve) => {
               releaseRead = () => resolve(jsonOk(mixedTemplatesResponse()));
             });
           }
+
           return null;
         });
+
         render(
           <QueryProvider>
             <EmailStudio />
@@ -1942,14 +2124,16 @@ describe("EmailStudio page", () => {
         await saveAs("April campaign");
 
         await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith(
-            "Template may have been saved",
-            { description: UNKNOWN_SAVE },
+          expect(recentToasts()).toContainEqual(
+            expectedToast(
+              "error",
+              "Template may have been saved",
+              UNKNOWN_SAVE,
+            ),
           ),
         );
-        expect(toast.error).not.toHaveBeenCalledWith(
-          "Save failed",
-          expect.anything(),
+        expect(recentToasts()).not.toContainEqual(
+          expect.objectContaining({ type: "error", title: "Save failed" }),
         );
         await waitFor(() =>
           expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(1),
@@ -1969,7 +2153,8 @@ describe("EmailStudio page", () => {
     );
 
     it("leaves Save available after a definite refusal, in the route's words, and reads nothing again", async () => {
-      vi.mocked(toast.error).mockClear();
+      toastStart = toast.getHistory().length;
+
       const fetchMock = stubStudioFetch((url, method) => {
         if (method === "POST" && url === "/api/email/templates") {
           return Promise.resolve({
@@ -1980,8 +2165,10 @@ describe("EmailStudio page", () => {
             }),
           });
         }
+
         return null;
       });
+
       render(
         <QueryProvider>
           <EmailStudio />
@@ -1990,9 +2177,13 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith("Save failed", {
-          description: "A template with this name already exists.",
-        }),
+        expect(recentToasts()).toContainEqual(
+          expectedToast(
+            "error",
+            "Save failed",
+            "A template with this name already exists.",
+          ),
+        ),
       );
       expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(0);
       expect(
@@ -2006,6 +2197,7 @@ describe("EmailStudio page", () => {
         { retry: false },
       );
       let readable = false;
+
       const fetchMock = stubStudioFetch((url, method) => {
         if (method === "POST" && url === "/api/email/templates") {
           return Promise.resolve({
@@ -2014,6 +2206,7 @@ describe("EmailStudio page", () => {
             json: async () => ({ error: "Internal error" }),
           });
         }
+
         if (method === "GET" && url === "/api/email/templates") {
           return Promise.resolve(
             readable
@@ -2025,8 +2218,10 @@ describe("EmailStudio page", () => {
                 },
           );
         }
+
         return null;
       });
+
       render(
         <QueryProvider>
           <EmailStudio />
@@ -2035,7 +2230,9 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       const dialog = await screen.findByRole("dialog");
-      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(READ_FAILED_TOO),
+      ).resolves.toBeTruthy();
       expect(
         within(dialog).getByText("Template may have been saved"),
       ).toBeTruthy();
@@ -2047,7 +2244,7 @@ describe("EmailStudio page", () => {
       ).toBe(true);
 
       await dismissDialog();
-      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
       expect(screen.getByText("Template may have been saved")).toBeTruthy();
 
       readable = true;
@@ -2065,7 +2262,7 @@ describe("EmailStudio page", () => {
       ).toBe(false);
     });
 
-    const unknownTestSends: Array<[string, () => Promise<unknown>]> = [
+    const unknownTestSends: [string, () => Promise<StudioReply>][] = [
       [
         "the provider's unanswered reply",
         async () => ({
@@ -2094,6 +2291,7 @@ describe("EmailStudio page", () => {
             ? reply()
             : null,
         );
+
         render(
           <QueryProvider>
             <EmailStudio />
@@ -2105,11 +2303,11 @@ describe("EmailStudio page", () => {
         );
         const recipient = screen.getByLabelText(/recipient/i);
         fireEvent.change(recipient, { target: { value: "qa@example.com" } });
-        fireEvent.submit(recipient.closest("form")!);
+        submitRecipient(recipient);
 
-        expect(
-          await screen.findByText("The test email may have been sent"),
-        ).toBeTruthy();
+        await expect(
+          screen.findByText("The test email may have been sent"),
+        ).resolves.toBeTruthy();
         expect(screen.getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
         expect(
           screen.queryByText("The test email could not be queued"),
@@ -2118,7 +2316,7 @@ describe("EmailStudio page", () => {
         expect(
           unavailable(screen.getByRole("button", { name: /^send$/i })),
         ).toBe(true);
-        fireEvent.submit(recipient.closest("form")!);
+        submitRecipient(recipient);
         expect(
           callsTo(fetchMock, "POST", "/api/email/templates/test-send"),
         ).toBe(1);
@@ -2131,6 +2329,7 @@ describe("EmailStudio page", () => {
           ? Promise.reject(new TypeError("Failed to fetch"))
           : null,
       );
+
       render(
         <QueryProvider>
           <EmailStudio />
@@ -2141,10 +2340,10 @@ describe("EmailStudio page", () => {
       fireEvent.change(screen.getByLabelText(/recipient/i), {
         target: { value: "qa@example.com" },
       });
-      fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
-      expect(
-        await screen.findByText("The test email may have been sent"),
-      ).toBeTruthy();
+      submitRecipient(screen.getByLabelText(/recipient/i));
+      await expect(
+        screen.findByText("The test email may have been sent"),
+      ).resolves.toBeTruthy();
       await dismissDialog();
 
       fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
@@ -2169,11 +2368,7 @@ describe("EmailStudio page", () => {
       expect(
         unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
       ).toBe(false);
-      fireEvent.submit(
-        within(dialog)
-          .getByLabelText(/recipient/i)
-          .closest("form")!,
-      );
+      submitRecipient(within(dialog).getByLabelText(/recipient/i));
       await waitFor(() =>
         expect(
           callsTo(fetchMock, "POST", "/api/email/templates/test-send"),
@@ -2195,8 +2390,10 @@ describe("EmailStudio page", () => {
             json: async () => ({ error: "Internal error" }),
           });
         }
+
         if (method === "GET" && url === "/api/email/templates") {
           reads += 1;
+
           return Promise.resolve(
             reads === 1
               ? {
@@ -2207,6 +2404,7 @@ describe("EmailStudio page", () => {
               : jsonOk(mixedTemplatesResponse()),
           );
         }
+
         return null;
       });
       render(
@@ -2216,7 +2414,9 @@ describe("EmailStudio page", () => {
       );
       await saveAs("April campaign");
       const dialog = await screen.findByRole("dialog");
-      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(READ_FAILED_TOO),
+      ).resolves.toBeTruthy();
       await dismissDialog();
 
       fireEvent.click(screen.getByRole("button", { name: /open template/i }));
@@ -2245,6 +2445,7 @@ describe("EmailStudio page", () => {
             json: async () => ({ error: "Internal error" }),
           });
         }
+
         if (method === "GET" && url === "/api/email/templates") {
           return {
             success: true,
@@ -2258,6 +2459,7 @@ describe("EmailStudio page", () => {
             ],
           };
         }
+
         return null;
       });
       render(
@@ -2268,11 +2470,11 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       const dialog = await screen.findByRole("dialog");
-      expect(
-        await within(dialog).findByRole("button", {
+      await expect(
+        within(dialog).findByRole("button", {
           name: "Save another anyway",
         }),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(
         within(dialog).queryByRole("button", { name: /save template/i }),
       ).toBeNull();
@@ -2304,11 +2506,9 @@ describe("EmailStudio page", () => {
       await saveAs("April campaign");
 
       const dialog = await screen.findByRole("dialog");
-      expect(
-        await within(dialog).findByText(
-          "No stored template matches this draft.",
-        ),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText("No stored template matches this draft."),
+      ).resolves.toBeTruthy();
       expect(
         unavailable(
           within(dialog).getByRole("button", { name: /save template/i }),
@@ -2322,20 +2522,22 @@ describe("EmailStudio page", () => {
           ? Promise.reject(new TypeError("Failed to fetch"))
           : null,
       );
+
       const first = render(
         <QueryProvider>
           <EmailStudio />
         </QueryProvider>,
       );
+
       await screen.findByTestId("react-email-editor");
       fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
       fireEvent.change(screen.getByLabelText(/recipient/i), {
         target: { value: "qa@example.com" },
       });
-      fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
-      expect(
-        await screen.findByText("The test email may have been sent"),
-      ).toBeTruthy();
+      submitRecipient(screen.getByLabelText(/recipient/i));
+      await expect(
+        screen.findByText("The test email may have been sent"),
+      ).resolves.toBeTruthy();
       first.unmount();
 
       render(

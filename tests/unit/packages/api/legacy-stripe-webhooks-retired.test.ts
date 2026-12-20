@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { DONOR_EXEMPT_PATHS } from "../../../../apps/donor/lib/route-policy";
 import {
@@ -12,11 +13,11 @@ import {
 import { admitApiMutation } from "../../../../packages/auth/mutation-admission";
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 const LEGACY = "/api/webhooks/stripe";
 
-const signedPost = (path: string) =>
-  new NextRequest(`https://admin.asymmetric.al${path}`, {
+const signedPost = (pathname: string) =>
+  new NextRequest(`https://admin.asymmetric.al${pathname}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -38,16 +39,16 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       "packages/api/src/workflows/functions/stripe-event-processing.ts",
       "packages/api/src/workflows/adapters/stripe-events.ts",
       "packages/api/src/admin/contribution-operations/action-handlers/stripe-replay.ts",
-    ])
-      expect(existsSync(join(root, file)), file).toBe(false);
+    ]) {
+      expect(existsSync(path.join(root, file)), file).toBe(false);
+    }
   });
 
   it("the API package exports no legacy webhook and the job server registers no Stripe event job", () => {
-    const exports = (
-      JSON.parse(read("packages/api/package.json")) as {
-        exports: Record<string, string>;
-      }
-    ).exports;
+    const { exports } = z
+      .object({ exports: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(read("packages/api/package.json")));
+
     expect(exports["./stripe/webhooks"]).toBeUndefined();
     expect(read("packages/api/src/workflows/serve.ts")).not.toMatch(
       /stripe-event-processing|stripeEventProcessing|stripeEventRecoveryScan/,
@@ -61,23 +62,32 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
     expect(STAFF_EXEMPT_PATHS).not.toContain(LEGACY);
     expect(MISSIONARY_EXEMPT_PATHS).not.toContain(LEGACY);
     expect(DONOR_EXEMPT_PATHS).not.toContain(LEGACY);
+
     for (const app of ["admin", "missionary"]) {
-      const { rewrites = [] } = JSON.parse(read(`apps/${app}/vercel.json`)) as {
-        rewrites?: Array<{ source: string }>;
-      };
+      const { rewrites = [] } = z
+        .object({
+          rewrites: z.array(z.looseObject({ source: z.string() })).optional(),
+        })
+        .parse(JSON.parse(read(`apps/${app}/vercel.json`)));
+
       expect(
         rewrites.map((rule) => rule.source),
         app,
       ).not.toContain(LEGACY);
     }
+
     const legacy = await admitApiMutation(signedPost(LEGACY), LEGACY);
     expect(legacy?.status).toBe(403);
+
     for (const kept of [
       "/api/webhooks/stripe-connect",
       "/api/webhooks/stripe-payment-events",
     ]) {
       expect(STAFF_EXEMPT_PATHS).toContain(kept);
-      expect(await admitApiMutation(signedPost(kept), kept), kept).toBeNull();
+      await expect(
+        admitApiMutation(signedPost(kept), kept),
+        kept,
+      ).resolves.toBeNull();
     }
   });
 });

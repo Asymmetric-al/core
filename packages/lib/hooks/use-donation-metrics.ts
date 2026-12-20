@@ -32,8 +32,8 @@ export interface MetricsGift {
   currency: string | null;
   date: string;
   donorId: string | null;
-  type: DonationType;
-  status: string;
+  type: string | null;
+  status: string | null;
 }
 
 export interface DonationMetrics {
@@ -68,12 +68,12 @@ function localDayKey(date: Date): string {
 interface RawDonation {
   id: string;
   amount: number;
-  currency: string | null;
-  donation_type: DonationType;
+  currency?: string | null;
+  donation_type?: string | null;
   created_at: string;
   /** The day the gift was given (SQL DATE); entry time is the fallback. */
   gift_date?: string | null;
-  status: string;
+  status?: string | null;
   donor_id?: string | null;
 }
 
@@ -86,10 +86,100 @@ const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
  */
 function giftTime(d: RawDonation): Date {
   const match = d.gift_date ? DATE_ONLY.exec(d.gift_date) : null;
+
   if (match) {
     return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   }
+
   return new Date(d.created_at);
+}
+
+interface ShownMoneyQualification {
+  shown: boolean;
+  currency: string | null;
+}
+
+interface MetricChange {
+  change: number | null;
+  trend: "up" | "down" | "neutral";
+}
+
+interface MetricsApiPayload {
+  error?: string;
+  limited?: boolean;
+  donations?: RawDonation[];
+  currency?: string | null;
+}
+
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumberValue(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+function isRawDonationCandidate(value: unknown): value is {
+  id?: unknown;
+  amount?: unknown;
+  currency?: unknown;
+  donation_type?: unknown;
+  created_at?: unknown;
+  gift_date?: unknown;
+  status?: unknown;
+  donor_id?: unknown;
+} {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRawDonation(value: unknown): value is RawDonation {
+  return (
+    isRawDonationCandidate(value) &&
+    isStringValue(value.id) &&
+    isNumberValue(value.amount) &&
+    (value.currency === undefined ||
+      value.currency === null ||
+      isStringValue(value.currency)) &&
+    (value.donation_type === undefined ||
+      value.donation_type === null ||
+      isStringValue(value.donation_type)) &&
+    isStringValue(value.created_at) &&
+    (value.gift_date === undefined ||
+      value.gift_date === null ||
+      isStringValue(value.gift_date)) &&
+    (value.status === undefined ||
+      value.status === null ||
+      isStringValue(value.status)) &&
+    (value.donor_id === undefined ||
+      value.donor_id === null ||
+      isStringValue(value.donor_id))
+  );
+}
+
+function isMetricsApiCandidate(value: unknown): value is {
+  error?: unknown;
+  limited?: unknown;
+  donations?: unknown;
+  currency?: unknown;
+} {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isMetricsApiPayload(value: unknown): value is MetricsApiPayload {
+  if (!isMetricsApiCandidate(value)) {
+    return false;
+  }
+
+  return (
+    (value.error === undefined || isStringValue(value.error)) &&
+    (value.limited === undefined || typeof value.limited === "boolean") &&
+    (value.donations === undefined ||
+      (Array.isArray(value.donations) &&
+        value.donations.every(isRawDonation))) &&
+    (value.currency === undefined ||
+      value.currency === null ||
+      isStringValue(value.currency))
+  );
 }
 
 /**
@@ -102,28 +192,36 @@ function qualifyShownMoney(
   donations: RawDonation[],
   now: Date,
   months: number,
-): { shown: boolean; currency: string | null } {
+): ShownMoneyQualification {
   const breakdownStart = new Date(
     now.getFullYear(),
     now.getMonth() - (HISTORY_MONTHS - 1),
     1,
   );
+
   const historyStart = new Date(now);
   historyStart.setMonth(historyStart.getMonth() - months);
   // Last year's year-to-date comparison reaches back to 1 January when the
   // history covers it.
   const lastYearStart = new Date(now.getFullYear() - 1, 0, 1);
+
   const shownStart =
     lastYearStart >= historyStart && lastYearStart < breakdownStart
       ? lastYearStart
       : breakdownStart;
+
   let currency: string | null = null;
   let shown = false;
   let total = 0;
+
   for (const d of donations) {
-    if (d.status !== "completed" || giftTime(d) < shownStart) continue;
+    if (d.status !== "completed" || giftTime(d) < shownStart) {
+      continue;
+    }
+
     shown = true;
     total += d.amount;
+
     if (
       !d.currency ||
       (currency !== null && d.currency !== currency) ||
@@ -133,8 +231,10 @@ function qualifyShownMoney(
     ) {
       return { shown, currency: null };
     }
+
     currency = d.currency;
   }
+
   return { shown, currency };
 }
 
@@ -149,24 +249,42 @@ function aggregateByDay(
 ): ChartDataPoint[] {
   const dayMap = new Map<string, number>();
 
-  const current = new Date(startDate);
+  let current = new Date(startDate);
+
   while (current <= endDate) {
     const key = localDayKey(current);
     dayMap.set(key, 0);
-    current.setDate(current.getDate() + 1);
+    const next = new Date(current);
+    next.setDate(next.getDate() + 1);
+    current = next;
   }
 
   donations.forEach((d) => {
     const date = giftTime(d);
+
     if (date >= startDate && date <= endDate && d.status === "completed") {
       const key = localDayKey(date);
-      dayMap.set(key, (dayMap.get(key) ?? 0) + Number(d.amount));
+      dayMap.set(key, (dayMap.get(key) ?? 0) + d.amount);
     }
   });
 
-  return Array.from(dayMap.entries())
+  return [...dayMap.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, value]) => ({ date, value }));
+}
+
+function formatMonth(isoMonth: string): string {
+  const parts = isoMonth.split("-");
+  const year = parts[0] ?? "2024";
+  const month = parts[1] ?? "01";
+
+  const date = new Date(
+    Number.parseInt(year, 10),
+    Number.parseInt(month, 10) - 1,
+    1,
+  );
+
+  return date.toLocaleDateString("en-US", { month: "short" });
 }
 
 /**
@@ -190,27 +308,28 @@ function aggregateByMonth(
   }
 
   donations.forEach((d) => {
-    if (d.status !== "completed") return;
+    if (d.status !== "completed") {
+      return;
+    }
+
     const date = giftTime(d);
     const key = localMonthKey(date);
     const entry = monthMap.get(key);
+
     if (entry) {
-      const amount = Number(d.amount);
-      switch (d.donation_type) {
-        case "recurring":
-          entry.recurring += amount;
-          break;
-        case "one_time":
-          entry.oneTime += amount;
-          break;
-        case "offline":
-          entry.offline += amount;
-          break;
+      const amount = d.amount;
+
+      if (d.donation_type === "recurring") {
+        entry.recurring += amount;
+      } else if (d.donation_type === "one_time") {
+        entry.oneTime += amount;
+      } else if (d.donation_type === "offline") {
+        entry.offline += amount;
       }
     }
   });
 
-  return Array.from(monthMap.entries())
+  return [...monthMap.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, { recurring, oneTime, offline }]) => ({
       month: formatMonth(key),
@@ -222,26 +341,24 @@ function aggregateByMonth(
     }));
 }
 
-function formatMonth(isoMonth: string): string {
-  const parts = isoMonth.split("-");
-  const year = parts[0] ?? "2024";
-  const month = parts[1] ?? "01";
-  const date = new Date(parseInt(year), parseInt(month) - 1, 1);
-  return date.toLocaleDateString("en-US", { month: "short" });
-}
-
-function calculateChange(
-  current: number,
-  previous: number,
-): { change: number | null; trend: "up" | "down" | "neutral" } {
+function calculateChange(current: number, previous: number): MetricChange {
   if (previous === 0) {
     // No prior amount to compare against: a percentage would be invented.
     return { change: null, trend: "neutral" };
   }
+
   const change = ((current - previous) / previous) * 100;
+  let trend: MetricChange["trend"] = "neutral";
+
+  if (change > 0) {
+    trend = "up";
+  } else if (change < 0) {
+    trend = "down";
+  }
+
   return {
     change: Math.round(change * 10) / 10,
-    trend: change > 0 ? "up" : change < 0 ? "down" : "neutral",
+    trend,
   };
 }
 
@@ -249,10 +366,11 @@ interface MetricsRequest {
   calendarAnchor: Date | null;
   isLoading: boolean;
   error: Error | null;
+  attempt: number;
 }
 
 type MetricsEvent =
-  | { type: "start"; at: Date; enabled: boolean }
+  | { type: "start"; at: Date; enabled: boolean; attempt: number }
   | { type: "settled"; error: Error | null };
 
 function metricsRequest(
@@ -264,6 +382,7 @@ function metricsRequest(
       calendarAnchor: event.at,
       isLoading: event.enabled,
       error: event.enabled ? null : previous.error,
+      attempt: event.attempt,
     };
   }
 
@@ -281,28 +400,37 @@ export function useDonationMetrics(
 ): DonationMetrics {
   const months = options.months ?? COMPARISON_HISTORY_MONTHS;
   const query = `?months=${months}`;
+
   const [{ donations, currency, moneyQualified }, setMoney] = useState<{
     donations: RawDonation[];
     currency: string | null;
     /** False when the response carried no money qualification at all. */
     moneyQualified: boolean;
   }>({ donations: [], currency: null, moneyQualified: false });
+
   const [{ calendarAnchor, isLoading, error }, dispatch] = useReducer(
     metricsRequest,
     {
       calendarAnchor: null,
       isLoading: true,
       error: null,
+      attempt: 0,
     },
   );
+
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
   useEffect(() => {
-    dispatch({ type: "start", at: new Date(), enabled: Boolean(missionaryId) });
+    dispatch({
+      type: "start",
+      at: new Date(),
+      enabled: Boolean(missionaryId),
+      attempt,
+    });
 
     if (!missionaryId) {
-      return;
+      return () => undefined;
     }
 
     let isMounted = true;
@@ -315,51 +443,62 @@ export function useDonationMetrics(
           { signal: controller.signal },
         );
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         if (!response.ok) {
           const refusal: unknown =
             response.status === 409
               ? await response.json().catch(() => null)
               : null;
+
           throw Object.assign(
             new Error(`HTTP error! status: ${response.status}`),
             { status: response.status, code: answeredCode(refusal) },
           );
         }
 
-        const result = await response.json();
+        const rawResult: unknown = await response.json();
 
-        if (!isMounted) return;
-
-        if (result.error) {
-          throw new Error(result.error);
+        if (!isMounted) {
+          return;
         }
 
-        if (result.limited === true) {
+        if (!isMetricsApiPayload(rawResult)) {
+          throw new Error("Failed to fetch donations");
+        }
+
+        if (rawResult.error) {
+          throw new Error(rawResult.error);
+        }
+
+        if (rawResult.limited === true) {
           throw new Error("Donation metrics are unavailable.");
         }
 
         setMoney({
-          donations: result.donations || [],
-          currency:
-            typeof result.currency === "string" ? result.currency : null,
-          moneyQualified:
-            typeof result.currency === "string" || result.currency === null,
+          donations: rawResult.donations ?? [],
+          currency: rawResult.currency ?? null,
+          moneyQualified: rawResult.currency !== undefined,
         });
         dispatch({ type: "settled", error: null });
-      } catch (e) {
-        if (!isMounted) return;
+      } catch (error_) {
+        if (!isMounted) {
+          return;
+        }
 
         dispatch({
           type: "settled",
           error:
-            e instanceof Error ? e : new Error("Failed to fetch donations"),
+            error_ instanceof Error
+              ? error_
+              : new Error("Failed to fetch donations"),
         });
       }
     };
 
-    fetchDonations();
+    fetchDonations().catch(() => undefined);
 
     return () => {
       isMounted = false;
@@ -376,16 +515,19 @@ export function useDonationMetrics(
       currency: donation.currency ?? null,
       date: giftTime(donation).toISOString(),
       donorId: donation.donor_id ?? null,
-      type: donation.donation_type,
-      status: donation.status,
+      type: donation.donation_type ?? null,
+      status: donation.status ?? null,
     }));
+
     const qualified =
       calendarAnchor === null || !moneyQualified
         ? { shown: false, currency: null }
         : qualifyShownMoney(donations, calendarAnchor, months);
+
     // With no completed gift in any shown period the totals are zero; the
     // fetch's own currency still lets them read as "$0".
     const shownCurrency = qualified.shown ? qualified.currency : currency;
+
     if (calendarAnchor === null || shownCurrency === null) {
       const unavailable: MetricData = {
         total: null,
@@ -393,6 +535,7 @@ export function useDonationMetrics(
         trend: "neutral",
         data: [],
       };
+
       return {
         currency: null,
         thisMonth: unavailable,
@@ -402,6 +545,7 @@ export function useDonationMetrics(
         gifts,
       };
     }
+
     const now = calendarAnchor;
 
     const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -418,11 +562,13 @@ export function useDonationMetrics(
 
     const yearStart = new Date(now.getFullYear(), 0, 1);
     const lastYearStart = new Date(now.getFullYear() - 1, 0, 1);
+
     const lastYearSameDay = new Date(
       now.getFullYear() - 1,
       now.getMonth(),
       now.getDate(),
     );
+
     // The metrics API returns `months` of gifts (see
     // packages/api/src/missionaries/metrics.ts).
     const historyStart = new Date(now);
@@ -434,9 +580,10 @@ export function useDonationMetrics(
       donations
         .filter((d) => {
           const date = giftTime(d);
+
           return date >= start && date < end && d.status === "completed";
         })
-        .reduce((sum, d) => sum + Number(d.amount), 0);
+        .reduce((sum, d) => sum + d.amount, 0);
 
     const thisMonthTotal = sumPeriod(thisMonthStart, nextMonthStart);
     const lastMonthTotal = sumPeriod(lastMonthStart, thisMonthStart);
@@ -446,6 +593,7 @@ export function useDonationMetrics(
 
     const thisMonthChange = calculateChange(thisMonthTotal, lastMonthTotal);
     const lastMonthChange = calculateChange(lastMonthTotal, twoMonthsAgoTotal);
+
     // Last year's year-to-date window starts before the fetched history for
     // every month after January; a partial prior total would give a wrong
     // percentage, so report no comparison instead.

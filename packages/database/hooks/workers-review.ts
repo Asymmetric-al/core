@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -10,20 +11,29 @@ export const UNREVIEWED_WORKERS_COUNT_QUERY_KEY = [
   "unreviewed-count",
 ] as const;
 
+const unreviewedWorkersCountSchema = z.object({
+  count: z.number().int().min(0),
+});
+
 async function loadUnreviewedWorkersCount(): Promise<number> {
   const response = await ownApiFetch("/api/admin/workers/unreviewed-count", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  if (!response.ok)
+
+  if (!response.ok) {
     throw new Error("Could not check workers' security levels.");
-  const body = (await response.json().catch(() => null)) as {
-    count?: unknown;
-  } | null;
-  const count = body?.count;
-  if (typeof count !== "number" || !Number.isInteger(count) || count < 0)
+  }
+
+  const body = unreviewedWorkersCountSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+
+  if (!body.success) {
     throw new Error("Could not check workers' security levels.");
-  return count;
+  }
+
+  return body.data.count;
 }
 
 export function useUnreviewedWorkersCount() {

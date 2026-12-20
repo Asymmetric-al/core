@@ -15,15 +15,18 @@ const { headersMock, notFoundMock } = vi.hoisted(() => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count ambient header reads even when the reader could catch Next's missing-request error. The retired CMS path must not inspect the host.
 vi.mock("next/headers", () => ({
   headers: headersMock,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The catch-all must call notFound exactly once. A thrown Next fallback digest alone cannot distinguish a repeated call after an intercepted fallback.
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
 }));
 
 type DonorCmsClientModule = typeof import("../../../apps/donor/lib/cms/client");
+
 type CmsPublicPageModule =
   typeof import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page");
 
@@ -55,13 +58,16 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
     headersMock.mockClear();
     notFoundMock.mockClear();
     fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           page: { id: "p1", title: "Home", slug: "home" },
           tenant: { slug: "alpha" },
           updates: [{ id: "u1", title: "Published update" }],
-        }),
-        { status: 200 },
+        },
+        {
+          status: 200,
+          headers: { "content-type": "text/plain;charset=UTF-8" },
+        },
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -152,7 +158,7 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
 
-    expect(notFoundMock).toHaveBeenCalledTimes(1);
+    expect(notFoundMock).toHaveBeenCalledOnce();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(headersMock).not.toHaveBeenCalled();
   });

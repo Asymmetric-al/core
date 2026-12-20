@@ -13,7 +13,6 @@ const FINANCE_STAFF = [
   ...DONOR_CARE,
   "contributions.apply_corrections",
   "contributions.manage_receipts",
-  "contributions.retry_crm_post",
 ] as const;
 
 const FINANCE_APPROVER = [
@@ -24,6 +23,7 @@ const FINANCE_APPROVER = [
 ] as const;
 
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
+
 const PERMISSIONS_PROPOSER = [
   ...PERMISSIONS_VIEWER,
   "permissions.propose_widening",

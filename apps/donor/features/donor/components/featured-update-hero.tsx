@@ -64,8 +64,9 @@ export function FeaturedUpdateHero({
     );
   }
 
-  if (error || retrying || !post) {
-    const failed = Boolean(error) || retrying;
+  const failed = Boolean(error) || retrying;
+
+  if (failed || !post) {
     return (
       <Card className="h-full">
         <CardContent className="flex h-full items-center justify-center">
@@ -115,9 +116,19 @@ export function FeaturedUpdateHero({
   }
 
   const [image] = postImages(post);
-  const excerpt = postPlainText(post.content);
+
+  const excerpt =
+    post.content === undefined || post.content === null
+      ? ""
+      : postPlainText(post.content);
+
   const category = postCategory(post) ?? "Ministry update";
-  const meta = `${postAuthorName(post)} · ${formatPostRelativeTime(post.created_at)}`;
+
+  const meta =
+    post.created_at === undefined || post.created_at === null
+      ? postAuthorName(post)
+      : `${postAuthorName(post)} · ${formatPostRelativeTime(post.created_at)}`;
+
   const title = postTitle(post);
 
   if (!image) {
@@ -125,29 +136,31 @@ export function FeaturedUpdateHero({
     // dark media frame.
     return (
       <Card>
-        <CardContent className="flex flex-col gap-4 p-6 md:p-10">
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge variant="secondary">{category}</Badge>
-            <span className="text-sm font-medium text-muted-foreground">
-              {meta}
-            </span>
-          </div>
-          <h2 className="text-balance text-2xl font-semibold leading-tight tracking-normal text-foreground sm:text-3xl">
-            {title}
-          </h2>
-          {excerpt ? (
-            <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              {excerpt}
-            </p>
-          ) : null}
-          <div className="pt-2">
-            <Link
-              href={`/donor-dashboard/feed#update-${post.id}`}
-              className={buttonVariants({ variant: "default" })}
-            >
-              Read the full update
-              <ArrowRight aria-hidden data-icon="inline-end" />
-            </Link>
+        <CardContent className="p-6 md:p-10">
+          <div className="flex flex-col gap-4 wrap-anywhere">
+            <div className="flex flex-wrap items-center gap-3">
+              <Badge variant="secondary">{category}</Badge>
+              <span className="text-sm font-medium text-muted-foreground">
+                {meta}
+              </span>
+            </div>
+            <h2 className="text-balance text-2xl font-semibold leading-tight tracking-normal text-foreground sm:text-3xl">
+              {title}
+            </h2>
+            {excerpt ? (
+              <p className="line-clamp-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                {excerpt}
+              </p>
+            ) : null}
+            <div className="pt-2">
+              <Link
+                href={`/donor-dashboard/feed#update-${post.id}`}
+                className={buttonVariants({ variant: "default" })}
+              >
+                Read the full update
+                <ArrowRight aria-hidden data-icon="inline-end" />
+              </Link>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -158,7 +171,7 @@ export function FeaturedUpdateHero({
     // A minimum height, not a fixed one: a long title on a phone grows the
     // story instead of pushing the badge and byline off the top.
     <article className="relative flex min-h-80 flex-col justify-end overflow-hidden rounded-xl border border-background/5 bg-invert text-media-foreground shadow-sm sm:min-h-87.5 lg:min-h-100">
-      {!imageFailed ? (
+      {imageFailed ? null : (
         <Image
           src={image}
           unoptimized
@@ -168,11 +181,11 @@ export function FeaturedUpdateHero({
           className="object-cover"
           onError={() => setImageFailed(true)}
         />
-      ) : null}
+      )}
 
       {/* At least a 75% scrim behind every line keeps text legible on
           bright photos. */}
-      <div className="relative z-10 flex flex-col gap-4 bg-linear-to-t from-media-scrim/95 to-media-scrim/75 p-6 text-left md:p-10">
+      <div className="relative z-10 flex flex-col gap-4 bg-linear-to-t from-media-scrim/95 to-media-scrim/75 p-6 text-left wrap-anywhere md:p-10">
         <div
           aria-hidden="true"
           data-slot="hero-scrim-fade"

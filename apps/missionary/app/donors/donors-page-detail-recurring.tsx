@@ -1,7 +1,11 @@
 "use client";
 
+import { MissionarySupportLine } from "@asym/api/donate/recurring-contract";
+import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
+import { ownApiFetch } from "@asym/database/own-api";
 import { motion } from "@asym/lib/motion";
 import {
+  formatCents,
   moneyCurrency,
   moneyProgress,
   MONEY_UNAVAILABLE,
@@ -13,10 +17,23 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@asym/ui/components/shadcn/empty";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
 import { Progress } from "@asym/ui/components/shadcn/progress";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
+import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
-import { Calendar, Clock, Repeat } from "lucide-react";
+import { z } from "zod";
+import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
+import { useState } from "react";
 
 import {
   formatCurrency,
@@ -31,7 +48,143 @@ import {
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-import type { RecurringStatus } from "./donor-types";
+const supportAnswer = z.object({ support: z.array(MissionarySupportLine) });
+
+const SUPPORT_STATUS: Record<MissionarySupportRow["status"], string> = {
+  pending: "Starting",
+  active: "Active",
+  past_due: "Past due",
+  stop_pending: "Stop pending",
+  cancelled: "Cancelled",
+  not_started: "Not started",
+};
+
+async function loadMonthlySupport(donorId: string) {
+  const response = await ownApiFetch(
+    `/api/missionary/recurring?donorId=${encodeURIComponent(donorId)}`,
+  );
+
+  if (!response.ok) {
+    throw new Error("Could not load monthly gifts.");
+  }
+
+  const answer = supportAnswer.safeParse(await response.json());
+
+  if (!answer.success) {
+    throw new Error("Could not read monthly gifts.");
+  }
+
+  return answer.data.support;
+}
+
+function formatGiftDay(value: string) {
+  return format(parseDisplayDate(value), "MMM d, yyyy");
+}
+
+function supportSchedule(line: MissionarySupportRow) {
+  if (line.status === "stop_pending") {
+    return "Payments may continue until the stop is confirmed.";
+  }
+
+  return line.next_date
+    ? `Next scheduled date ${formatGiftDay(line.next_date)}`
+    : "No upcoming gift";
+}
+
+function MonthlySupportLines({ donorId }: { donorId: string }) {
+  const support = useQuery({
+    queryKey: ["missionary", "monthly-support", donorId],
+    queryFn: () => loadMonthlySupport(donorId),
+  });
+
+  if (support.isPending) {
+    return <Skeleton className="h-16 w-full" />;
+  }
+
+  if (support.isError) {
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>
+          {support.error.message}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={support.isFetching}
+            onClick={() => {
+              support.refetch().catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (support.data.length === 0) {
+    return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {support.data.map((line, index) => (
+        <Card key={`${line.status}-${line.amount_cents}-${index}`}>
+          <CardContent className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-foreground">
+              {line.status === "active" ||
+              line.status === "past_due" ||
+              line.status === "stop_pending"
+                ? "Last confirmed at "
+                : null}
+              {formatCents(line.amount_cents, line.currency)} a month
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant={line.status === "past_due" ? "destructive" : "outline"}
+              >
+                {SUPPORT_STATUS[line.status]}
+              </Badge>
+              {line.invoice_status === "payment_failed" ? (
+                <Badge variant="destructive">Last payment failed</Badge>
+              ) : null}
+            </div>
+            <p className="w-full text-xs text-muted-foreground">
+              {supportSchedule(line)}
+            </p>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function MonthlySupport({ donorId }: { donorId: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="flex flex-col gap-3"
+      data-testid="monthly-support"
+    >
+      <CollapsibleTrigger
+        render={
+          <Button variant="outline" className="self-start">
+            Monthly gifts
+            <ChevronRight
+              aria-hidden="true"
+              className="transition-transform in-data-panel-open:rotate-90"
+            />
+          </Button>
+        }
+      />
+      <CollapsibleContent>
+        {open ? <MonthlySupportLines donorId={donorId} /> : null}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 export function DonorsPageDetailRecurring() {
   const view = useDonorsPageViewFields();
@@ -60,16 +213,17 @@ export function DonorsPageDetailRecurring() {
         </div>
       </motion.div>
 
+      <MonthlySupport donorId={selectedDonor.id} />
+
       {selectedDonor.recurring_donations.length === 0 ? (
         <Empty className="py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Repeat />
             </EmptyMedia>
-            <EmptyTitle>No recurring donations</EmptyTitle>
+            <EmptyTitle>No other recurring pledges</EmptyTitle>
             <EmptyDescription>
-              When this partner sets up a recurring gift, it will appear here
-              with all the details.
+              Check Monthly gifts above for this partner’s monthly support.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -93,50 +247,41 @@ export function DonorsPageDetailRecurring() {
                 key={recurring.id}
                 variants={fadeInUp}
                 transition={{ delay: i * 0.1 }}
-                whileHover={{ y: -2 }}
                 className={cn(
-                  "p-5 rounded-2xl border transition-[color,background-color,border-color,box-shadow,transform,opacity]",
+                  "@container/gift min-w-0 p-3 rounded-2xl border wrap-anywhere @sm/partner:p-5",
                   recurring.status === "active"
                     ? "bg-linear-to-br from-primary/10 to-primary/5 border-primary/20"
                     : "bg-muted border-border",
                 )}
               >
-                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 mb-5">
-                  <div className="flex items-start gap-4">
-                    <motion.div
-                      whileHover={{
-                        scale: 1.1,
-                        rotate: 5,
-                      }}
+                <div className="flex min-w-0 flex-col @xl/gift:flex-row @xl/gift:items-start justify-between gap-4 mb-5">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div
                       className={cn(
-                        "size-12 rounded-xl flex items-center justify-center shrink-0",
+                        "size-9 rounded-xl flex items-center justify-center shrink-0 @sm/gift:size-12",
                         recurring.status === "active"
                           ? "bg-primary/10"
                           : "bg-muted",
                       )}
                     >
                       {getPaymentMethodIcon(recurring.payment_method)}
-                    </motion.div>
-                    <div>
-                      <div className="flex items-center gap-3 mb-1">
+                    </div>
+                    <div className="min-w-0">
+                      <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         <h4 className="text-xl font-semibold text-foreground">
                           {formatCurrency(recurring.amount, recurring.currency)}
                         </h4>
-                        <span className="text-sm font-medium text-muted-foreground">
+                        <span className="text-sm font-medium whitespace-nowrap text-muted-foreground">
                           / {recurring.frequency.toLowerCase()}
                         </span>
-                        {getRecurringStatusBadge(
-                          recurring.status as RecurringStatus,
-                        )}
+                        {getRecurringStatusBadge(recurring.status)}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
                           <Calendar className="size-3.5" />
-                          Started{" "}
-                          {format(
-                            parseDisplayDate(recurring.start_date),
-                            "MMM d, yyyy",
-                          )}
+                          {recurring.start_date
+                            ? `Started ${format(parseDisplayDate(recurring.start_date), "MMM d, yyyy")}`
+                            : "Start date unavailable"}
                         </span>
                         {recurring.end_date ? (
                           <span className="flex items-center gap-1 text-muted-foreground">
@@ -161,7 +306,7 @@ export function DonorsPageDetailRecurring() {
                         scale: 0.9,
                       }}
                       animate={{ opacity: 1, scale: 1 }}
-                      className="bg-card p-3 rounded-xl border border-primary/20 text-center lg:text-right"
+                      className="shrink-0 bg-card p-3 rounded-xl border border-primary/20 text-center @xl/gift:text-right"
                     >
                       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                         Next gift
@@ -182,7 +327,7 @@ export function DonorsPageDetailRecurring() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 p-4 bg-card/60 rounded-xl border border-border">
+                <div className="grid grid-cols-1 gap-4 p-3 bg-card/60 rounded-xl border border-border @min-[18rem]/gift:grid-cols-2 @md/gift:grid-cols-3 @2xl/gift:grid-cols-5">
                   {[
                     {
                       label: "Payment Method",
@@ -216,7 +361,7 @@ export function DonorsPageDetailRecurring() {
                           : "Ongoing",
                     },
                   ].map((item) => (
-                    <div key={item.label}>
+                    <div key={item.label} className="min-w-0">
                       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
                         {item.label}
                       </p>

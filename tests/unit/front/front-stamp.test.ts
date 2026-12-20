@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -40,7 +41,7 @@ describe("front stamp signing and verification", () => {
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW + 60_000),
     ).resolves.toBe(true);
     await expect(
-      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 5_000),
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 5000),
     ).resolves.toBe(true);
   });
 
@@ -62,6 +63,7 @@ describe("front stamp signing and verification", () => {
 
   it("binds the visitor's address: a stamp signed for one visitor verifies only for that visitor (N4 1b, issue 2877 item 2)", async () => {
     const key = freshKey(32);
+
     const stamp = await signFrontStamp(
       ORIGIN,
       "/admin",
@@ -69,6 +71,7 @@ describe("front stamp signing and verification", () => {
       NOW,
       "198.51.100.7",
     );
+
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),
     ).resolves.toBe(true);
@@ -83,6 +86,7 @@ describe("front stamp signing and verification", () => {
   it("still verifies a version 1 stamp, which names no visitor, for one release, and never as one naming a visitor", async () => {
     const key = freshKey(32);
     const issuedAt = Math.floor(NOW / 1000);
+
     const hmac = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(key),
@@ -90,6 +94,7 @@ describe("front stamp signing and verification", () => {
       false,
       ["sign"],
     );
+
     const signature = Buffer.from(
       await crypto.subtle.sign(
         "HMAC",
@@ -97,6 +102,7 @@ describe("front stamp signing and verification", () => {
         new TextEncoder().encode(`v1\n${ORIGIN}\n/admin\n${issuedAt}`),
       ),
     ).toString("base64url");
+
     const stamp = `v1.${issuedAt}.${signature}`;
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW),
@@ -114,7 +120,7 @@ describe("front stamp signing and verification", () => {
 
     await expect(
       signFrontStamp(ORIGIN, "/admin", shortKey, NOW),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Front stamp key must be at least 32 UTF-8 bytes.");
 
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key: undefined }, NOW),
@@ -155,8 +161,8 @@ describe("front stamp signing and verification", () => {
   });
 
   it("counts UTF-8 byte length for key minimum (32 bytes)", async () => {
-    const multibyte32Bytes = "\u00e9".repeat(16);
-    const multibyte30Bytes = "\u00e9".repeat(15);
+    const multibyte32Bytes = "\u00E9".repeat(16);
+    const multibyte30Bytes = "\u00E9".repeat(15);
 
     const stamp = await signFrontStamp(ORIGIN, "/admin", multibyte32Bytes, NOW);
     await expect(
@@ -164,7 +170,7 @@ describe("front stamp signing and verification", () => {
     ).resolves.toBe(true);
     await expect(
       signFrontStamp(ORIGIN, "/admin", multibyte30Bytes, NOW),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Front stamp key must be at least 32 UTF-8 bytes.");
   });
 
   it("refuses expired (61s old) and future (6s ahead) stamps", async () => {
@@ -175,7 +181,7 @@ describe("front stamp signing and verification", () => {
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW + 61_000),
     ).resolves.toBe(false);
     await expect(
-      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 6_000),
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 6000),
     ).resolves.toBe(false);
   });
 
@@ -252,19 +258,22 @@ describe("front runtime variables in @asym/env schema", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
     vi.stubEnv("FRONT_ADMIN_ORIGIN", "");
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "");
+
     for (const [key, value] of Object.entries(overrides)) {
       vi.stubEnv(key, value);
     }
-    return import("../../../packages/env/src/schema");
+
+    return await import("../../../packages/env/src/schema");
   }
 
   it("declares the six server variables as optional and never NEXT_PUBLIC_, and no FRONT_NAMES (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone)", async () => {
     const { readFileSync } = await import("node:fs");
-    const path = await import("node:path");
+
     const source = readFileSync(
       path.join(process.cwd(), "packages/env/src/schema.ts"),
-      "utf8",
+      "utf-8",
     );
+
     const expected = [
       "FRONT_STAMP_KEY_ADMIN",
       "FRONT_STAMP_KEY_MISSIONARY",
@@ -273,7 +282,9 @@ describe("front runtime variables in @asym/env schema", () => {
       "FRONT_ADMIN_ORIGIN",
       "FRONT_MISSIONARY_ORIGIN",
     ];
+
     expect(source).not.toContain("FRONT_NAMES");
+
     for (const name of expected) {
       expect(source, `server schema should declare ${name}`).toContain(
         `${name}:`,
@@ -295,6 +306,7 @@ describe("front runtime variables in @asym/env schema", () => {
         FRONT_ADMIN_ORIGIN: adminOrigin,
         FRONT_MISSIONARY_ORIGIN: missionaryOrigin,
       });
+
       expect(mod.serverEnv.FRONT_ADMIN_ORIGIN).toBe(adminOrigin);
       expect(mod.serverEnv.FRONT_MISSIONARY_ORIGIN).toBe(missionaryOrigin);
     }
@@ -312,13 +324,13 @@ describe("front runtime variables in @asym/env schema", () => {
   ])(
     "refuses non-canonical or non-loopback http upstream origin %s at schema start-up",
     async (badOrigin) => {
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
       await expect(
         parseEnvWith({ FRONT_ADMIN_ORIGIN: badOrigin }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Invalid environment variables");
       await expect(
         parseEnvWith({ FRONT_MISSIONARY_ORIGIN: badOrigin }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Invalid environment variables");
     },
   );
 });
@@ -329,6 +341,7 @@ describe("the stamp's version across a release (fix round R1)", () => {
     expect(VERIFIED_STAMP_VERSIONS).toEqual(["v1", "v2"]);
     expect(VERIFIED_STAMP_VERSIONS).toContain(SIGNED_STAMP_VERSION);
     const key = freshKey(32);
+
     const stamp = await signFrontStamp(
       ORIGIN,
       "/admin",
@@ -336,6 +349,7 @@ describe("the stamp's version across a release (fix round R1)", () => {
       NOW,
       "198.51.100.7",
     );
+
     expect(stamp.split(".")[0]).toBe(SIGNED_STAMP_VERSION);
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),

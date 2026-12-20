@@ -15,21 +15,17 @@ import {
   mediaThumbnail,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
-const adapter = vi.hoisted(() => ({
-  upload: vi.fn(),
-  register: vi.fn(),
-  remove: vi.fn(),
-}));
+import type {
+  uploadMediaFile,
+  registerUploadedMedia,
+  deleteMediaFile,
+} from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    uploadMediaFile: adapter.upload,
-    registerUploadedMedia: adapter.register,
-    deleteMediaFile: adapter.remove,
-  }),
-);
+const adapter = {
+  upload: vi.fn<typeof uploadMediaFile>(),
+  register: vi.fn<typeof registerUploadedMedia>(),
+  remove: vi.fn<typeof deleteMediaFile>(),
+};
 
 const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
 
@@ -46,15 +42,26 @@ const photo = () =>
     type: "image/jpeg",
   });
 
-function openUpload(onUploaded = vi.fn()) {
-  render(<MediaUploadButton onUploaded={onUploaded} />);
+function openUpload(
+  onUploaded = vi.fn<
+    NonNullable<Parameters<typeof MediaUploadButton>[0]["onUploaded"]>
+  >(),
+) {
+  render(
+    <MediaUploadButton
+      upload={adapter.upload}
+      register={adapter.register}
+      onUploaded={onUploaded}
+    />,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
+
   return onUploaded;
 }
 
 function fill({ file = photo(), alt = "A new well" } = {}) {
   fireEvent.change(screen.getByLabelText("Image file"), {
-    target: { files: file ? [file] : [] },
+    target: { files: [file] },
   });
   fireEvent.change(screen.getByLabelText("Alt text"), {
     target: { value: alt },
@@ -64,9 +71,9 @@ function fill({ file = photo(), alt = "A new well" } = {}) {
 describe("the media library's upload control (WP6 rest, pull request 2)", () => {
   it("is a named button that opens a form with a named file field and alt text", async () => {
     openUpload();
-    expect(
-      await screen.findByRole("dialog", { name: "Upload image" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("dialog", { name: "Upload image" }),
+    ).resolves.toBeTruthy();
     expect(screen.getByLabelText("Image file")).toBeTruthy();
     expect(screen.getByLabelText("Alt text")).toBeTruthy();
     expect(screen.getByLabelText("Credit")).toBeTruthy();
@@ -76,7 +83,9 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   it("asks for a file and alt text before it sends anything", async () => {
     openUpload();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    expect(await screen.findByText("Choose an image to upload.")).toBeTruthy();
+    await expect(
+      screen.findByText("Choose an image to upload."),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByText("Describe the image for people who cannot see it."),
     ).toBeTruthy();
@@ -84,12 +93,10 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   });
 
   it("shows that it is uploading, then closes and tells the library", async () => {
-    let finish!: (value: unknown) => void;
-    adapter.upload.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    const { promise, resolve: finish } =
+      Promise.withResolvers<Awaited<ReturnType<typeof uploadMediaFile>>>();
+
+    adapter.upload.mockReturnValueOnce(promise);
     const onUploaded = openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
@@ -118,7 +125,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     const onUploaded = openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    expect(await screen.findByRole("alert")).toHaveProperty(
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining("Image exceeds 25 megapixel limit"),
     );
@@ -144,35 +151,45 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
       credit: null,
       folder: null,
     });
-    expect(adapter.upload).toHaveBeenCalledTimes(1);
+    expect(adapter.upload).toHaveBeenCalledOnce();
   });
 });
 
 describe("the media library's delete control (WP6 rest, pull request 2)", () => {
   it("asks first, then deletes and tells the library", async () => {
     adapter.remove.mockResolvedValueOnce({ ok: true });
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        onDeleted={onDeleted}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
-    expect(
-      await screen.findByRole("alertdialog", { name: "Delete this image?" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("alertdialog", { name: "Delete this image?" }),
+    ).resolves.toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith());
     expect(adapter.remove).toHaveBeenCalledWith(ASSET);
   });
 
   it("shows why a delete failed and deletes nothing more", async () => {
     adapter.remove.mockResolvedValueOnce({ ok: false, message: "Forbidden" });
-    const onDeleted = vi.fn();
+    const onDeleted = vi.fn<() => void>();
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        onDeleted={onDeleted}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveProperty(
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining("Forbidden"),
     );
@@ -186,7 +203,7 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
     openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Upload" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -213,17 +230,22 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
           .hasAttribute("disabled"),
       ).toBe(false),
     );
-    expect(adapter.upload).toHaveBeenCalledTimes(1);
+    expect(adapter.upload).toHaveBeenCalledOnce();
   });
 
   it("ends a delete whose request throws: the failure shows and Delete and Cancel work again", async () => {
     adapter.remove.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={vi.fn()} />,
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        onDeleted={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -257,7 +279,12 @@ describe("the media library's dialogs open from the shared triggers and close wi
 
   it("returns focus to Delete image when the confirmation closes", async () => {
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={vi.fn()} />,
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        onDeleted={vi.fn<() => void>()}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -345,7 +372,12 @@ describe("the delete dialog says what is true at each stage (WP7 item zero, #283
     async (message) => {
       adapter.remove.mockResolvedValueOnce({ ok: false, message });
       render(
-        <MediaDeleteButton id={ASSET} label="A new well" onDeleted={vi.fn()} />,
+        <MediaDeleteButton
+          remove={adapter.remove}
+          id={ASSET}
+          label="A new well"
+          onDeleted={vi.fn<() => void>()}
+        />,
       );
       fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
       fireEvent.click(await screen.findByRole("button", { name: "Delete" }));

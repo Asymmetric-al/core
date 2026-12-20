@@ -33,10 +33,12 @@ import {
   notifyManager,
   useMutation,
   useQueryClient,
-  type Query,
-  type QueryCache,
-  type QueryClient,
-  type QueryKey,
+} from "@tanstack/react-query";
+import type {
+  Query,
+  QueryCache,
+  QueryClient,
+  QueryKey,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 
@@ -49,7 +51,7 @@ import {
   supportApiGet,
   supportApiWrite,
   supportApiWriteNoContent,
-  SupportWriteHeld,
+  SupportWriteHeldError,
 } from "../lib/api-client";
 import {
   applyMergeVariables,
@@ -102,11 +104,12 @@ import type {
 import type { z } from "zod";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import type { RouteBody } from "@/features/mission-control/route-answer";
 import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
-  type ReadResult,
 } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 
 interface RunMacroInputWithSlot extends RunMacroInput {
   onCannedResponseInsert?: (input: { text: string; html: string }) => void;
@@ -170,6 +173,7 @@ const watchedClients = new WeakSet<QueryClient>();
 function shownViews(cache: QueryCache, read: SupportRead): Query[] {
   return read.shownBy.flatMap((queryKey) => {
     const query = cache.find({ queryKey, exact: true });
+
     return query?.isActive() ? [query] : [];
   });
 }
@@ -177,7 +181,10 @@ function shownViews(cache: QueryCache, read: SupportRead): Query[] {
 function dropClosedViews(cache: QueryCache, read: SupportRead) {
   for (const queryKey of read.shownBy) {
     const query = cache.find({ queryKey, exact: true });
-    if (query && !query.isActive()) cache.remove(query);
+
+    if (query && !query.isActive()) {
+      cache.remove(query);
+    }
   }
 }
 
@@ -185,59 +192,96 @@ function watchShownReads(
   queryClient: QueryClient,
   reads: Pick<SupportHolds, "readStarted" | "releaseByChoice">,
 ) {
-  if (watchedClients.has(queryClient)) return;
+  if (watchedClients.has(queryClient)) {
+    return;
+  }
+
   watchedClients.add(queryClient);
   const cache = queryClient.getQueryCache();
   const started = new Map<string, number>();
   const shown = new Map<string, number>();
+
   const readSince = (held: HeldRead) => {
     const views = shownViews(cache, held.read);
+
     return (
       views.length > 0 &&
       views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
     );
   };
+
   const releaseRead = (concerns: (held: HeldRead) => boolean) => {
-    const answered = Array.from(heldReads).filter(
+    const answered = [...heldReads].filter(
       ([, held]) => concerns(held) && readSince(held),
     );
-    if (answered.length === 0) return;
+
+    if (answered.length === 0) {
+      return;
+    }
+
     notifyManager.schedule(() => {
       for (const [thing, held] of answered) {
-        if (heldReads.get(thing) !== held || !readSince(held)) continue;
+        if (heldReads.get(thing) !== held || !readSince(held)) {
+          continue;
+        }
+
         dropClosedViews(cache, held.read);
         heldReads.delete(thing);
         reads.releaseByChoice(thing);
       }
     });
   };
+
   cache.subscribe((event) => {
-    if (heldReads.size === 0) return;
+    if (heldReads.size === 0) {
+      return;
+    }
+
     const { query } = event;
+
     if (event.type === "observerRemoved") {
       releaseRead((held) =>
         held.read.shownBy.some(
           (queryKey) => cache.find({ queryKey, exact: true }) === query,
         ),
       );
+
       return;
     }
-    if (event.type !== "updated") return;
+
+    if (event.type !== "updated") {
+      return;
+    }
+
     const { action } = event;
+
     if (action.type === "fetch") {
       started.set(query.queryHash, reads.readStarted());
+
       return;
     }
+
     if (action.type === "error") {
       started.delete(query.queryHash);
+
       return;
     }
-    if (action.type !== "success" || action.manual) return;
+
+    if (action.type !== "success" || action.manual) {
+      return;
+    }
+
     const ticket = started.get(query.queryHash);
     started.delete(query.queryHash);
-    if (ticket === undefined) return;
+
+    if (ticket === undefined) {
+      return;
+    }
+
     shown.set(query.queryHash, ticket);
-    releaseRead((held) => shownViews(cache, held.read).includes(query));
+    releaseRead((held) =>
+      shownViews(cache, held.read).some((view) => view === query),
+    );
   });
 }
 
@@ -287,6 +331,7 @@ function collectionTarget(
   id: string | undefined,
 ): SupportTarget {
   const [schema, queryKey] = collectionReads[collection];
+
   return {
     thing: `${collection}:${id ?? "new"}`,
     read: { path: savePath(collection), schema, shownBy: [queryKey] },
@@ -302,17 +347,22 @@ async function refetchShown(
   query: Query,
 ): Promise<boolean> {
   const filters = { queryKey: query.queryKey, exact: true };
+
   const loadingFirst =
     query.state.data === undefined && query.state.fetchStatus === "fetching";
+
   const started = Date.now();
+
   try {
     await queryClient.refetchQueries(filters, { throwOnError: true });
+
     if (loadingFirst) {
       await queryClient.refetchQueries(filters, { throwOnError: true });
     }
   } catch {
     return false;
   }
+
   return (
     query.state.status === "success" && query.state.dataUpdatedAt >= started
   );
@@ -324,52 +374,78 @@ async function readHeld(
   const cache = queryClient.getQueryCache();
   const refetches = new Map<string, Promise<boolean>>();
   const directReads = new Map<string, Promise<boolean>>();
+
   const readOf = (read: SupportRead): Promise<boolean> => {
     const shown = shownViews(cache, read);
+
     if (shown.length === 0) {
       const direct =
         directReads.get(read.path) ??
-        supportApiGet(read.path, read.schema).then(
-          () => true,
-          () => false,
-        );
+        supportApiGet(read.path, read.schema)
+          .then(() => true)
+          .catch(() => false);
+
       directReads.set(read.path, direct);
+
       return direct;
     }
+
     return Promise.all(
       shown.map((query) => {
         const refetch =
           refetches.get(query.queryHash) ?? refetchShown(queryClient, query);
+
         refetches.set(query.queryHash, refetch);
+
         return refetch;
       }),
     ).then((results) => results.some(Boolean));
   };
+
   const reads = Array.from(
     heldReads,
     ([thing, held]) => [thing, held.read, readOf(held.read)] as const,
   );
+
   const answered = new Set<string>();
+
   for (const [thing, , read] of reads) {
-    if (await read) answered.add(thing);
+    if (await read) {
+      answered.add(thing);
+    }
   }
-  await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+
+  await new Promise<void>((resolve) => {
+    notifyManager.schedule(resolve);
+  });
+
   for (const [thing, read] of reads) {
-    if (!answered.has(thing)) continue;
+    if (!answered.has(thing)) {
+      continue;
+    }
+
     const views = await Promise.all(
       shownViews(cache, read).map(
-        (view) => refetches.get(view.queryHash) ?? false,
+        (view) => refetches.get(view.queryHash) ?? Promise.resolve(false),
       ),
     );
-    if (views.every(Boolean)) dropClosedViews(cache, read);
-    else answered.delete(thing);
+
+    if (views.every(Boolean)) {
+      dropClosedViews(cache, read);
+    } else {
+      answered.delete(thing);
+    }
   }
-  void invalidateSupportHubCaches(queryClient);
+
+  invalidateSupportHubCaches(queryClient).catch(globalThis.reportError);
+
   return { isSuccess: answered.size > 0, data: answered };
 }
 
 function releaseHeld(things: string[]) {
-  for (const thing of things) heldReads.delete(thing);
+  for (const thing of things) {
+    heldReads.delete(thing);
+  }
 }
 
 function useSupportWrite<Input, Output>(
@@ -377,25 +453,36 @@ function useSupportWrite<Input, Output>(
   send: (input: Input) => Promise<Output>,
 ) {
   const queryClient = useQueryClient();
+
   const holds = useRereadAfterUnknown<ReadonlySet<string>>(
     supportHubQueryKeys.root,
     { refetch: () => readHeld(queryClient) },
     releaseHeld,
   );
-  const watchReads = useEffectEvent(() => watchShownReads(queryClient, holds));
-  useEffect(() => watchReads(), [queryClient]);
+
+  const watchReads = useEffectEvent((client: QueryClient) =>
+    watchShownReads(client, holds),
+  );
+
+  useEffect(() => watchReads(queryClient), [queryClient]);
+
   const mutation = useMutation({
     mutationFn: (input: Input) =>
       heldReads.has(target(input).thing)
-        ? Promise.reject(new SupportWriteHeld(SUPPORT_WRITE_HELD))
+        ? Promise.reject(new SupportWriteHeldError(SUPPORT_WRITE_HELD))
         : send(input),
     onSuccess: () => invalidateSupportHubCaches(queryClient),
     onError: (error, input) => {
       if (isSupportWriteHeld(error)) {
         holds.readAgain();
+
         return;
       }
-      if (!isUnknownOutcome(error)) return;
+
+      if (!isUnknownOutcome(error)) {
+        return;
+      }
+
       const { thing, read } = target(input);
       heldReads.set(thing, { read, since: holds.readStarted() });
       holds.afterWriteError(error, thing, (answered) =>
@@ -403,6 +490,7 @@ function useSupportWrite<Input, Output>(
       );
     },
   });
+
   return {
     ...mutation,
     heldFor: (input: Input) => holds.held(target(input).thing),
@@ -414,7 +502,7 @@ async function writeConversation(
   conversationId: string,
   action: string,
   method: "PATCH" | "DELETE",
-  body: unknown,
+  body: RouteBody,
 ): Promise<SupportConversation> {
   const answer = await supportApiWrite(
     conversationPath(conversationId, action),
@@ -424,13 +512,14 @@ async function writeConversation(
       ({ conversation }) => conversation.id === conversationId,
     ),
   );
+
   return answer.conversation;
 }
 
 async function writeMessage(
   conversationId: string,
   action: "notes" | "replies",
-  body: unknown,
+  body: RouteBody,
 ) {
   const answer = await supportApiWrite(
     conversationPath(conversationId, action),
@@ -440,6 +529,7 @@ async function writeMessage(
       ({ message }) => message.conversationId === conversationId,
     ),
   );
+
   return answer.message;
 }
 
@@ -463,6 +553,7 @@ function useDeleteRow<Input extends { id: string }>(
     (input: Input) => collectionTarget(collection, input.id),
     async (input: Input) => {
       await supportApiWriteNoContent(savePath(collection, input.id), "DELETE");
+
       return input.id;
     },
   );
@@ -478,6 +569,7 @@ function useSetDefaultRow<Input extends { id: string }>(
         `/api/admin/support/${collection}/${input.id}?default=true`,
         "PATCH",
       );
+
       return input.id;
     },
   );
@@ -634,6 +726,51 @@ export function useDeleteSupportCannedResponse() {
   return useDeleteRow<DeleteCannedResponseInput>("canned-responses");
 }
 
+function insertCannedResponses(input: {
+  macro: SupportMacro;
+  conversation: SupportConversation;
+  actorAgent: SupportAssignee | null;
+  cannedResponses: SupportCannedResponse[];
+  onCannedResponseInsert?: (body: { text: string; html: string }) => void;
+}): void {
+  const cannedActions = input.macro.actions.filter(
+    (action) => action.kind === "send_canned_response",
+  );
+
+  if (cannedActions.length === 0) {
+    return;
+  }
+
+  if (!input.onCannedResponseInsert) {
+    throw new Error("Open the reply composer to insert canned responses.");
+  }
+
+  const mergeContext = buildMergeVariableContext(
+    input.conversation,
+    input.actorAgent,
+  );
+
+  const cannedResponsesById = new Map(
+    input.cannedResponses.map((row) => [row.id, row] as const),
+  );
+
+  for (const action of cannedActions) {
+    const cannedResponse = cannedResponsesById.get(action.cannedResponseId);
+
+    if (!cannedResponse) {
+      continue;
+    }
+
+    input.onCannedResponseInsert({
+      text: applyMergeVariables(cannedResponse.bodyText, mergeContext),
+      html: applyMergeVariables(
+        cannedResponse.bodyHtml ?? cannedResponse.bodyText,
+        mergeContext,
+      ),
+    });
+  }
+}
+
 export function useRunSupportMacro() {
   const conversations = useSupportConversations();
   const macros = useSupportMacros();
@@ -646,6 +783,7 @@ export function useRunSupportMacro() {
       const conversation = conversations.data.find(
         (row) => row.id === input.conversationId,
       );
+
       if (!conversation) {
         throw new Error(
           `Unknown support conversation: ${input.conversationId}`,
@@ -653,7 +791,10 @@ export function useRunSupportMacro() {
       }
 
       const macro = macros.data.find((row) => row.id === input.macroId);
-      if (!macro) throw new Error(`Unknown support macro: ${input.macroId}`);
+
+      if (!macro) {
+        throw new Error(`Unknown support macro: ${input.macroId}`);
+      }
 
       insertCannedResponses({
         macro,
@@ -674,6 +815,7 @@ export function useRunSupportMacro() {
             result.macroId === input.macroId,
         ),
       );
+
       return answer.result;
     },
   );
@@ -690,28 +832,36 @@ export function useApplyRoundRobinAssignment() {
       const conversation = conversations.data.find(
         (row) => row.id === input.conversationId,
       );
+
       if (!conversation) {
         throw new Error(
           `Unknown support conversation: ${input.conversationId}`,
         );
       }
 
-      const exclude = new Set(input.excludeAgentIds ?? []);
-      if (conversation.assignee?.id) exclude.add(conversation.assignee.id);
+      const exclude = new Set(input.excludeAgentIds);
+
+      if (conversation.assignee?.id) {
+        exclude.add(conversation.assignee.id);
+      }
+
       const next = selectNextRoundRobinAgent({
         conversations: conversations.data,
         agents: agents.data,
         inboxId: conversation.inboxId,
-        excludeAgentIds: Array.from(exclude),
+        excludeAgentIds: [...exclude],
       });
 
-      if (!next) return null;
+      if (!next) {
+        return null;
+      }
 
       await writeConversation(conversation.id, "assign", "PATCH", {
         conversationId: conversation.id,
         assigneeAgentId: next.id,
         reason: "round_robin",
       });
+
       return next.id;
     },
   );
@@ -891,39 +1041,4 @@ export function useSaveSupportNotificationPreferences() {
         )
       ).preferences,
   );
-}
-
-function insertCannedResponses(input: {
-  macro: SupportMacro;
-  conversation: SupportConversation;
-  actorAgent: SupportAssignee | null;
-  cannedResponses: SupportCannedResponse[];
-  onCannedResponseInsert?: (body: { text: string; html: string }) => void;
-}): void {
-  const cannedActions = input.macro.actions.filter(
-    (action) => action.kind === "send_canned_response",
-  );
-  if (cannedActions.length === 0) return;
-  if (!input.onCannedResponseInsert) {
-    throw new Error("Open the reply composer to insert canned responses.");
-  }
-
-  const mergeContext = buildMergeVariableContext(
-    input.conversation,
-    input.actorAgent,
-  );
-  const cannedResponsesById = new Map(
-    input.cannedResponses.map((row) => [row.id, row] as const),
-  );
-  for (const action of cannedActions) {
-    const cannedResponse = cannedResponsesById.get(action.cannedResponseId);
-    if (!cannedResponse) continue;
-    input.onCannedResponseInsert({
-      text: applyMergeVariables(cannedResponse.bodyText, mergeContext),
-      html: applyMergeVariables(
-        cannedResponse.bodyHtml ?? cannedResponse.bodyText,
-        mergeContext,
-      ),
-    });
-  }
 }

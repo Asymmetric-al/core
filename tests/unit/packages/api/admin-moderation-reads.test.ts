@@ -1,5 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
+import type { SessionRpc } from "./admin/staff-clients";
+import type { Database } from "@asym/database/types";
+import { createServerClient } from "@supabase/ssr";
+import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { GET as comments } from "../../../../packages/api/src/admin/comments/index";
 import {
@@ -8,100 +14,376 @@ import {
 } from "../../../../packages/api/src/admin/posts/index";
 import { GET as onePost } from "../../../../packages/api/src/admin/posts/post";
 import { GET as feed } from "../../../../packages/api/src/posts/index";
-import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+  strictReadFetch,
+} from "./admin/organization-funds-fixture";
 
-const mocks = vi.hoisted(() => ({
-  admin: vi.fn(),
-  auth: vi.fn(),
-  role: vi.fn(),
-  session: vi.fn(),
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.admin,
-}));
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: mocks.auth,
-  requireRole: mocks.role,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: mocks.role,
-  requireTenantAdministrator: mocks.role,
-  requireRoleClass: mocks.role,
-  requireAuth: () => undefined,
-  requestScopeOf: () => ({
-    tenantId: "tenant-a",
-    assignmentId: "assignment-a",
-  }),
-}));
-vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: mocks.session,
-  requestCarriesSupabaseSession: () => true,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
+});
 
-function query(result: object) {
-  const q = {
-    select: vi.fn(),
+const staff = {
+  ...administrator,
+  tenantId: "00000000-0000-4000-8000-000000000901",
+  assignmentId: "00000000-0000-4000-8000-000000000902",
+};
+
+const rejected: unknown[] = [];
+
+function readRequest(url: string) {
+  return new NextRequest(url, { headers: callerHeaders(staff) });
+}
+
+interface Reply {
+  data?: unknown;
+  error: { message: string } | null;
+  count?: number | null;
+}
+
+function query(result: Reply) {
+  return {
+    result,
+    select: vi.fn<(columns: string) => void>(),
     eq: vi.fn(),
     in: vi.fn(),
-    order: vi.fn(),
-    range: vi.fn(),
-    then: Promise.resolve(result).then.bind(Promise.resolve(result)),
   };
-  for (const fn of [q.select, q.eq, q.in, q.order, q.range])
-    fn.mockReturnValue(q);
-  return q;
 }
+
+type Read = ReturnType<typeof query>;
+
+type AuthorLookup = (name: string, args: unknown) => Promise<Reply>;
+
+let respond: (url: URL, request: Request) => Promise<Response>;
+
+function moderation(
+  table: "post_comments" | "posts",
+  rows: Read,
+  rpc: AuthorLookup,
+  counts: Read = rows,
+  single?: () => Promise<Reply>,
+) {
+  respond = async (url, request) => {
+    const { searchParams, pathname } = url;
+
+    if (
+      request.method === "POST" &&
+      pathname ===
+        (table === "posts"
+          ? "/rest/v1/rpc/staff_post_authors"
+          : "/rest/v1/rpc/admin_comment_authors")
+    ) {
+      const args: unknown = await request.json();
+
+      const { data, error } = await rpc(
+        pathname.slice("/rest/v1/rpc/".length),
+        args,
+      );
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
+
+    const head = request.method === "HEAD";
+
+    if (
+      pathname !== `/rest/v1/${table}` ||
+      (request.method !== "GET" && !(head && table === "posts"))
+    ) {
+      throw new Error(
+        `Unexpected moderation request ${request.method} ${pathname}`,
+      );
+    }
+
+    const read = head ? counts : rows;
+    read.select(z.string().parse(searchParams.get("select")));
+    const tenantColumn = table === "posts" ? "tenant_id" : "post.tenant_id";
+
+    if (searchParams.get(tenantColumn) !== `eq.${staff.tenantId}`) {
+      throw new Error("Missing moderation tenant");
+    }
+
+    for (const [column, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        read.eq(column, value.slice(3));
+      } else if (value.startsWith("in.(") && value.endsWith(")")) {
+        read.in(column, value.slice(4, -1).split(","));
+      } else if (!["select", "order", "limit", "offset"].includes(column)) {
+        throw new Error(`Unexpected moderation filter ${column}`);
+      }
+    }
+
+    const one =
+      request.headers.get("accept") === "application/vnd.pgrst.object+json";
+
+    if (one !== Boolean(single)) {
+      throw new Error("Unexpected moderation cardinality");
+    }
+
+    const { data, error, count } = single ? await single() : read.result;
+    const headers = new Headers();
+
+    if (count !== null && count !== undefined) {
+      headers.set("content-range", `*/${count}`);
+    }
+
+    const options = { status: error ? 400 : 200, headers };
+
+    return head
+      ? new Response(null, options)
+      : Response.json(error ?? data, options);
+  };
+}
+
+function hasMethod<T extends object, K extends keyof T>(
+  prototype: unknown,
+  instance: T,
+  name: K,
+): prototype is Pick<T, K> {
+  if (
+    prototype === null ||
+    typeof prototype !== "object" ||
+    typeof instance[name] !== "function"
+  ) {
+    return false;
+  }
+
+  const method = Object.getOwnPropertyDescriptor(prototype, name);
+
+  return method
+    ? method.value === instance[name]
+    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
+}
+
+function observeClients() {
+  const client = createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+    {
+      cookies: { getAll: () => [] },
+    },
+  );
+
+  const prototype = Reflect.getPrototypeOf(client);
+
+  if (
+    !hasMethod(prototype, client, "from") ||
+    !hasMethod(prototype, client, "rpc")
+  ) {
+    throw new Error("Session methods unavailable");
+  }
+
+  const auth = Reflect.getPrototypeOf(client.auth);
+
+  if (!hasMethod(auth, client.auth, "onAuthStateChange")) {
+    throw new Error("Session auth unavailable");
+  }
+
+  return {
+    auth: vi.spyOn(AuthClient.prototype, "onAuthStateChange"),
+    session: vi.spyOn(auth, "onAuthStateChange"),
+    from: vi.spyOn(prototype, "from"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
+    directFrom: vi.spyOn(SupabaseClient.prototype, "from"),
+    directRpc: vi.spyOn(SupabaseClient.prototype, "rpc"),
+  };
+}
+
+let clients: ReturnType<typeof observeClients>;
+const sent: string[] = [];
+
 beforeEach(() => {
-  mocks.auth.mockResolvedValue({ tenantId: "tenant-a", role: "admin" });
+  clients = observeClients();
+  sent.length = 0;
+  respond = async (url) => {
+    throw new Error(`Unexpected moderation request ${url.pathname}`);
+  };
+
+  const session = callerFetch(
+    staff,
+    async (url, request) => await respond(url, request),
+  );
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          request.headers.get("apikey") !== "test-anon-key"
+        ) {
+          throw new Error("Unexpected moderation client");
+        }
+
+        if (url.pathname.startsWith("/rest/v1/")) {
+          sent.push(url.pathname);
+        }
+
+        return await session(request);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
 });
-const authorsOf = (...rows: Array<Record<string, unknown>>) =>
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const { auth, from, rpc, directFrom, directRpc } = clients;
+  const opened = [...auth.mock.contexts];
+
+  const reads = [
+    ...[...directFrom.mock.calls, ...from.mock.calls].map(
+      ([table]) => `/rest/v1/${table}`,
+    ),
+    ...[...directRpc.mock.calls, ...rpc.mock.calls].map(
+      ([name]) => `/rest/v1/rpc/${name}`,
+    ),
+  ];
+
+  vi.restoreAllMocks();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+
+  if (
+    opened.some(
+      (client) =>
+        z
+          .object({
+            headers: z.object({ apikey: z.literal("forbidden-admin-fixture") }),
+          })
+          .safeParse(client).success,
+    )
+  ) {
+    throw new Error("Unexpected moderation admin client");
+  }
+
+  if (!isDeepStrictEqual(reads.toSorted(), sent.toSorted())) {
+    throw new Error(
+      `Client calls did not match requests: ${reads.join(", ")} vs ${sent.join(", ")}`,
+    );
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+interface AuthorRow {
+  user_id: string;
+  profile_id: string;
+  first_name: string;
+  last_name: string;
+  full_name: string | null;
+  avatar_url: string | null;
+}
+
+const authorsOf = (...rows: AuthorRow[]) =>
   vi.fn(async () => ({ data: rows, error: null }));
-it.each([
+
+test.each([
   ["/api/posts", feed],
   ["/api/admin/posts", posts],
 ] as const)(
   "%s ignores a login filter and still limits posts to this organization",
   async (path, read) => {
     const first = {
-      tenant_id: "tenant-a",
+      tenant_id: staff.tenantId,
       status: "published",
       id: "first",
       missionary_id: "login-1",
       ministry_assignment_id: "worker-1",
       created_at: "2026-01-02",
     };
-    mocks.session.mockResolvedValue({
-      ...strictTableClient({
-        posts: [
-          first,
-          {
-            ...first,
-            id: "second",
-            missionary_id: "login-2",
-            ministry_assignment_id: "worker-2",
-            created_at: "2026-01-01",
-          },
-          { ...first, id: "outside", tenant_id: "tenant-b" },
-        ],
-      }),
-      rpc: authorsOf(),
+
+    const readPosts = strictReadFetch({
+      posts: [
+        first,
+        {
+          ...first,
+          id: "second",
+          missionary_id: "login-2",
+          ministry_assignment_id: "worker-2",
+          created_at: "2026-01-01",
+        },
+        {
+          ...first,
+          id: "outside",
+          tenant_id: "00000000-0000-4000-8000-000000000903",
+        },
+      ],
     });
+
+    respond = async (url, request) => {
+      if (
+        request.method === "POST" &&
+        [
+          "/rest/v1/rpc/feed_post_authors",
+          "/rest/v1/rpc/get_user_post_interactions",
+          "/rest/v1/rpc/staff_post_authors",
+        ].includes(url.pathname)
+      ) {
+        return Response.json([]);
+      }
+
+      if (url.pathname !== "/rest/v1/posts") {
+        throw new Error(`Unexpected feed read ${url.pathname}`);
+      }
+
+      const reply = await readPosts(url, {
+        method: "GET",
+        headers: request.headers,
+      });
+
+      const rows = z.array(z.unknown()).parse(await reply.json());
+      const headers = { "content-range": `*/${rows.length}` };
+
+      if (request.method === "HEAD") {
+        return new Response(null, { headers });
+      }
+
+      if (request.method !== "GET") {
+        throw new Error("Unexpected post write");
+      }
+
+      return Response.json(rows, { headers });
+    };
+
     const list = async (search: string) => {
       const response = await read(
-        new NextRequest(`https://core.test${path}${search}`),
+        readRequest(`https://core.test${path}${search}`),
       );
+
       expect(response.status).toBe(200);
-      return (await response.json()).posts;
+
+      return z
+        .object({ posts: z.array(z.unknown()) })
+        .parse(await response.json()).posts;
     };
+
     const all = await list("");
     expect(all).toMatchObject([
       { id: "first", ministry_assignment_id: "worker-1" },
       { id: "second", ministry_assignment_id: "worker-2" },
     ]);
-    expect(await list("?missionaryId=login-1")).toEqual(all);
-    if (read === feed) expect(all[0]).not.toHaveProperty("missionary_id");
+    await expect(list("?missionaryId=login-1")).resolves.toEqual(all);
+
+    if (read !== feed) {
+      return;
+    }
+
+    expect(all[0]).not.toHaveProperty("missionary_id");
   },
 );
-it("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+
+test("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [
       {
@@ -111,7 +393,7 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
         created_at: "2026-01-01",
         post: {
           id: "update",
-          tenant_id: "tenant-a",
+          tenant_id: staff.tenantId,
           content: "News",
           ministry_assignment_id: "worker-1",
         },
@@ -120,6 +402,7 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
     error: null,
     count: 1,
   });
+
   const rpc = authorsOf({
     user_id: "person",
     profile_id: "person-profile",
@@ -128,19 +411,22 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
     full_name: null,
     avatar_url: null,
   });
-  mocks.session.mockResolvedValue({ from: vi.fn(() => rows), rpc });
+
+  moderation("post_comments", rows, rpc);
+
   const response = await comments(
-    new NextRequest("https://core.test/api/admin/comments?limit=20"),
+    readRequest("https://core.test/api/admin/comments?limit=20"),
   );
+
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledWith("admin_comment_authors", {
     p_user_ids: ["person"],
   });
-  expect(rows.eq).toHaveBeenCalledWith("post.tenant_id", "tenant-a");
-  const select = rows.select.mock.calls[0][0];
+  expect(rows.eq).toHaveBeenCalledWith("post.tenant_id", staff.tenantId);
+  const select = z.string().parse(rows.select.mock.calls[0]?.[0]);
   expect(select).not.toContain("profiles!user_id");
   expect(select).not.toContain("missionary_id");
-  expect(select.match(/!inner\(([^)]+)\)/)?.[1].split(/,\s*/)).toEqual(
+  expect(/!inner\(([^)]+)\)/.exec(select)?.[1]?.split(/,\s*/)).toEqual(
     expect.arrayContaining([
       "id",
       "content",
@@ -148,55 +434,69 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
       "tenant_id",
     ]),
   );
-  const {
-    comments: [comment],
-    total,
-  } = await response.json();
-  expect(total).toBe(1);
-  expect(comment).toMatchObject({
-    id: "comment",
-    content: "Hello",
-    created_at: "2026-01-01",
-    post: { content: "News" },
-  });
-  expect(comment.author).toMatchObject({
-    id: "person-profile",
-    first_name: "Ada",
-    last_name: "Lee",
-    full_name: "Ada Lee",
-    avatar_url: null,
+
+  const body: unknown = await response.json();
+  expect(body).toMatchObject({
+    total: 1,
+    comments: [
+      {
+        id: "comment",
+        content: "Hello",
+        created_at: "2026-01-01",
+        post: { content: "News" },
+        author: {
+          id: "person-profile",
+          first_name: "Ada",
+          last_name: "Lee",
+          full_name: "Ada Lee",
+          avatar_url: null,
+        },
+      },
+    ],
   });
 });
-it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+
+test("reports author lookup errors with a sanitized message (AL-2671) (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "person" }],
     error: null,
   });
-  mocks.session.mockResolvedValue({
-    from: () => rows,
-    rpc: vi.fn(async () => ({
-      data: null,
-      error: { message: "Profile lookup failed" },
-    })),
-  });
+
+  moderation("post_comments", rows, async () => ({
+    data: null,
+    error: { message: "Profile lookup failed" },
+  }));
+
   const response = await comments(
-    new NextRequest("https://core.test/api/admin/comments"),
+    readRequest("https://core.test/api/admin/comments"),
   );
+
   expect(response.status).toBe(500);
-  expect((await response.json()).error).toBe("Profile lookup failed");
+  await expect(response.json()).resolves.toHaveProperty(
+    "error",
+    "Failed to load comment authors.",
+  );
 });
-it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+
+test("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "outside" }],
     error: null,
   });
-  mocks.session.mockResolvedValue({ from: () => rows, rpc: authorsOf() });
+
+  moderation("post_comments", rows, authorsOf());
+
   const response = await comments(
-    new NextRequest("https://core.test/api/admin/comments"),
+    readRequest("https://core.test/api/admin/comments"),
   );
-  expect((await response.json()).comments[0].author).toBeNull();
+
+  await expect(response.json()).resolves.toHaveProperty(
+    "comments.0.author",
+    null,
+  );
 });
-it("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
+
+test("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
   const q = query({
     data: [
       {
@@ -209,49 +509,54 @@ it("supports a multi-status review queue and returns its exact filtered count, r
     error: null,
     count: 7,
   });
+
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-  mocks.session.mockResolvedValue({ from: () => q, rpc });
-  mocks.admin.mockImplementation(() => {
-    throw new Error("getAdminClient must not be called by admin posts");
-  });
+  moderation("posts", q, rpc);
+
   const response = await posts(
-    new NextRequest(
+    readRequest(
       "https://core.test/api/admin/posts?status=flagged,hidden,pending_review&limit=100",
     ),
   );
+
   expect(response.status).toBe(200);
   expect(q.in).toHaveBeenCalledWith("status", [
     "flagged",
     "hidden",
     "pending_review",
   ]);
-  expect(q.eq).toHaveBeenCalledWith("tenant_id", "tenant-a");
-  const body = await response.json();
-  expect(body.total).toBe(7);
-  expect(body.posts[0]).toMatchObject({
-    image_url: null,
-    media: [],
-    content: "News",
+  expect(q.eq).toHaveBeenCalledWith("tenant_id", staff.tenantId);
+  const body: unknown = await response.json();
+  expect(body).toMatchObject({
+    total: 7,
+    posts: [
+      {
+        image_url: null,
+        media: [],
+        content: "News",
+      },
+    ],
   });
 });
-it("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
+
+test("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
   const q = query({ data: [], error: null, count: 3 });
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-  mocks.session.mockResolvedValue({ from: () => q, rpc });
-  mocks.admin.mockImplementation(() => {
-    throw new Error("getAdminClient must not be called by admin posts");
-  });
+  moderation("posts", q, rpc);
+
   const response = await posts(
-    new NextRequest(
+    readRequest(
       "https://core.test/api/admin/posts?reviewState=submitted&status=published",
     ),
   );
+
   expect(response.status).toBe(200);
   expect(q.eq).toHaveBeenCalledWith("review_state", "submitted");
   expect(q.eq).toHaveBeenCalledWith("status", "published");
-  expect((await response.json()).stats.waiting).toBe(3);
+  await expect(response.json()).resolves.toHaveProperty("stats.waiting", 3);
 });
-it("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
+
+test("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
   const rows = query({
     data: [
       { id: "post-1", missionary_id: "profile-1" },
@@ -260,6 +565,7 @@ it("reads updates and author public names/photos on the reviewer's own token via
     error: null,
     count: 2,
   });
+
   const rpc = vi.fn().mockResolvedValue({
     data: [
       {
@@ -275,69 +581,77 @@ it("reads updates and author public names/photos on the reviewer's own token via
     ],
     error: null,
   });
-  mocks.session.mockResolvedValue({ from: () => rows, rpc });
-  mocks.admin.mockImplementation(() => {
-    throw new Error("getAdminClient must not be called by admin posts");
-  });
+
+  moderation("posts", rows, rpc);
+
   const response = await posts(
-    new NextRequest("https://core.test/api/admin/posts"),
+    readRequest("https://core.test/api/admin/posts"),
   );
+
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledExactlyOnceWith("staff_post_authors", {
     p_post_ids: ["post-1", "post-2"],
   });
-  const json = await response.json();
-  expect(json.posts[0].author).toEqual({
+  const json: unknown = await response.json();
+  expect(json).toHaveProperty("posts.0.author", {
     full_name: "Grace Approved",
     first_name: null,
     last_name: null,
     avatar_url: "/api/media/00000000-0000-4000-8000-000000000010",
   });
-  expect(json.posts[1].author).toEqual({
+  expect(json).toHaveProperty("posts.1.author", {
     full_name: "Alias Cedar",
     first_name: null,
     last_name: null,
     avatar_url: null,
   });
 });
-it("fails the read when a count fails rather than claiming zero", async () => {
+
+test("fails the read with a sanitized message when a count fails rather than claiming zero (AL-2671)", async () => {
   const rows = query({ data: [], error: null, count: 0 });
+
   const failed = query({
     count: null,
     error: { message: "Count unavailable" },
   });
-  const from = vi.fn().mockReturnValueOnce(rows).mockReturnValue(failed);
+
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-  mocks.session.mockResolvedValue({ from, rpc });
-  mocks.admin.mockImplementation(() => {
-    throw new Error("getAdminClient must not be called by admin posts");
-  });
+  moderation("posts", rows, rpc, failed);
+
   const response = await posts(
-    new NextRequest("https://core.test/api/admin/posts"),
+    readRequest("https://core.test/api/admin/posts"),
   );
+
   expect(response.status).toBe(500);
-  expect((await response.json()).error).toBe("Count unavailable");
+  await expect(response.json()).resolves.toHaveProperty(
+    "error",
+    "Post counts unavailable",
+  );
 });
-it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
-  mocks.admin.mockReset();
-  mocks.session.mockReset();
+
+test("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
   const response = await createAdminPost(
     new NextRequest("https://core.test/api/admin/posts", {
       method: "POST",
       body: JSON.stringify({ content: "x" }),
     }),
   );
+
   expect(response.status).toBe(403);
-  expect(await response.json()).toEqual({ error: "Read-only demo" });
-  expect(mocks.admin).not.toHaveBeenCalled();
-  expect(mocks.session).not.toHaveBeenCalled();
+  await expect(response.json()).resolves.toEqual({ error: "Read-only demo" });
+  expect(clients.auth).not.toHaveBeenCalled();
+  expect(clients.session).not.toHaveBeenCalled();
+  expect(clients.from).not.toHaveBeenCalled();
+  expect(clients.rpc).not.toHaveBeenCalled();
 });
-it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
+
+test("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
   const order: string[] = [];
-  const row = query({ data: null, error: null });
-  Object.assign(row, {
+
+  const row = Object.assign(query({ data: null, error: null }), {
     single: vi.fn(async () => {
       order.push("token read");
+
       return {
         data: {
           id: "post-1",
@@ -350,8 +664,10 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
       };
     }),
   });
+
   const rpc = vi.fn(async (fn: string, args: unknown) => {
     order.push(`session rpc ${fn} ${JSON.stringify(args)}`);
+
     return {
       data: [
         {
@@ -363,24 +679,26 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
       error: null,
     };
   });
-  mocks.session.mockResolvedValue({ from: () => row, rpc });
-  mocks.admin.mockImplementation(() => {
-    throw new Error("getAdminClient must not be called by admin posts");
-  });
+
+  moderation("posts", row, rpc, row, row.single);
+
   const response = await onePost(
-    new NextRequest("https://core.test/api/admin/posts/post-1"),
+    readRequest("https://core.test/api/admin/posts/post-1"),
     { params: Promise.resolve({ postId: "post-1" }) },
   );
+
   expect(response.status).toBe(200);
-  expect((await response.json()).post).toMatchObject({
-    media: [],
-    image_url: null,
-    content: "News",
-    author: {
-      full_name: "Alias Cedar",
-      first_name: null,
-      last_name: null,
-      avatar_url: null,
+  await expect(response.json()).resolves.toMatchObject({
+    post: {
+      media: [],
+      image_url: null,
+      content: "News",
+      author: {
+        full_name: "Alias Cedar",
+        first_name: null,
+        last_name: null,
+        avatar_url: null,
+      },
     },
   });
   expect(order).toEqual([
@@ -388,5 +706,5 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
     'session rpc staff_post_authors {"p_post_ids":["post-1"]}',
   ]);
   expect(row.eq).toHaveBeenCalledWith("id", "post-1");
-  expect(row.eq).toHaveBeenCalledWith("tenant_id", "tenant-a");
+  expect(row.eq).toHaveBeenCalledWith("tenant_id", staff.tenantId);
 });

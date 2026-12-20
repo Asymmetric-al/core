@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  withOperatorOperation,
-  type OperatorRouteContext,
-} from "../shared/with-operator-operation";
+import { withOperatorOperation } from "../shared/with-operator-operation";
+import type { OperatorRouteContext } from "../shared/with-operator-operation";
 
 const tenantStatusSchema = z.enum(["active", "suspended", "closed"]);
 
@@ -23,32 +21,19 @@ const setTenantStatusAnswerSchema = z.object({
   updatedAt: z.string().min(1),
 });
 
-type TenantStatusRpcError = { code?: string; message?: string } | null;
-
-interface OperatorTenantStatusClient {
-  rpc(
-    fn: "set_tenant_status",
-    args: {
-      p_tenant_id: string;
-      p_status: z.infer<typeof tenantStatusSchema>;
-      p_reason: string;
-    },
-  ): PromiseLike<{
-    data: unknown;
-    error: TenantStatusRpcError;
-  }>;
-}
+type TenantStatusRpcError = { code?: string; message?: string };
 
 async function extractTenantId(
   routeContext?: OperatorRouteContext,
 ): Promise<string> {
   const params = routeContext?.params ? await routeContext.params : undefined;
-  const raw = params?.tenantId;
-  return typeof raw === "string" ? raw : "";
+  const parsed = z.string().safeParse(params?.tenantId);
+
+  return parsed.success ? parsed.data : "";
 }
 
 function mapTenantStatusRpcError(
-  error: NonNullable<TenantStatusRpcError>,
+  error: TenantStatusRpcError,
   requestId: string,
 ): NextResponse {
   if (error.code === "42501") {
@@ -61,6 +46,7 @@ function mapTenantStatusRpcError(
       { status: 403 },
     );
   }
+
   if (error.code === "P0002") {
     return NextResponse.json(
       {
@@ -71,6 +57,7 @@ function mapTenantStatusRpcError(
       { status: 404 },
     );
   }
+
   if (error.code === "22023") {
     return NextResponse.json(
       {
@@ -81,6 +68,7 @@ function mapTenantStatusRpcError(
       { status: 400 },
     );
   }
+
   if (error.code === "40001") {
     if (error.message?.includes("tenant_has_active_obligations")) {
       return NextResponse.json(
@@ -93,6 +81,7 @@ function mapTenantStatusRpcError(
         { status: 409 },
       );
     }
+
     if (error.message?.includes("tenant_closed_is_terminal")) {
       return NextResponse.json(
         {
@@ -103,6 +92,7 @@ function mapTenantStatusRpcError(
         { status: 409 },
       );
     }
+
     return NextResponse.json(
       {
         error: "Organization status transition conflict.",
@@ -112,6 +102,7 @@ function mapTenantStatusRpcError(
       { status: 409 },
     );
   }
+
   return NextResponse.json(
     {
       error: "Failed to update organization status.",
@@ -126,6 +117,7 @@ export const POST = withOperatorOperation(
   async ({ request, sessionClient, requestId }, routeContext) => {
     const rawTenantId = await extractTenantId(routeContext);
     const parsedTenantId = tenantIdSchema.safeParse(rawTenantId);
+
     if (!parsedTenantId.success) {
       return NextResponse.json(
         {
@@ -138,6 +130,7 @@ export const POST = withOperatorOperation(
     }
 
     let rawBody: unknown;
+
     try {
       rawBody = await request.json();
     } catch {
@@ -152,6 +145,7 @@ export const POST = withOperatorOperation(
     }
 
     const parsedBody = setTenantStatusBodySchema.safeParse(rawBody);
+
     if (!parsedBody.success) {
       return NextResponse.json(
         {
@@ -165,17 +159,18 @@ export const POST = withOperatorOperation(
       );
     }
 
-    const client = sessionClient as unknown as OperatorTenantStatusClient;
-    const { data, error } = await client.rpc("set_tenant_status", {
+    const { data, error } = await sessionClient.rpc("set_tenant_status", {
       p_tenant_id: parsedTenantId.data,
       p_status: parsedBody.data.status,
       p_reason: parsedBody.data.reason,
     });
+
     if (error) {
       return mapTenantStatusRpcError(error, requestId);
     }
 
     const parsedAnswer = setTenantStatusAnswerSchema.safeParse(data);
+
     if (!parsedAnswer.success) {
       return NextResponse.json(
         {

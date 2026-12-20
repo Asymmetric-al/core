@@ -1,8 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
@@ -15,6 +15,7 @@ import { QueryProvider } from "../../../../packages/database/providers/query-pro
 beforeEach(() => {
   getQueryClient().clear();
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -31,16 +32,22 @@ describe("library mutation pending ownership", () => {
     const fetchMock = vi.fn(() => response.promise);
     vi.stubGlobal("fetch", fetchMock);
     const client = getQueryClient();
+
     const keys = [
       [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "fixture-record"],
       [...ADMIN_CRM_RECORDS_QUERY_KEY, "fixture-list"],
       ["admin", "crm", "notes", "fixture-record"],
     ];
-    for (const key of keys) client.setQueryData(key, { fixture: true });
+
+    for (const key of keys) {
+      client.setQueryData(key, { fixture: true });
+    }
+
     const { result } = renderHook(
       () => useCreateLinkedCrmNote("fixture-record"),
       { wrapper: Wrapper },
     );
+
     expect(result.current.isPending).toBe(false);
     act(() =>
       result.current.mutate({
@@ -60,7 +67,82 @@ describe("library mutation pending ownership", () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.isPending).toBe(false);
-    for (const key of keys)
+
+    for (const key of keys) {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
   });
+});
+
+test("preserves the receipt of a repeated restricted note and invalidates its cached record", async () => {
+  const client = getQueryClient();
+  const key = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "r1"];
+  client.setQueryData(key, { id: "r1" });
+
+  const payload = {
+    commandLogId: "log",
+    duplicate: true,
+    requestId: "req",
+    rollback: { existingCrmPath: "/crm" },
+    note: {
+      id: "n",
+      tenantId: "t1",
+      title: "Info",
+      body: "Private",
+      bodyPreview: "Private",
+      authorName: "Admin",
+      linkedRecordId: "r1",
+      linkedRecordLabel: null,
+      linkedRecordType: "donor_profile",
+      visibility: "restricted",
+      source: "local",
+      createdAt: "then",
+      updatedAt: "now",
+      extra: 1,
+    },
+  };
+
+  vi.stubGlobal("fetch", async () => Response.json(payload));
+
+  const { result } = renderHook(() => useCreateLinkedCrmNote("r1"), {
+    wrapper: Wrapper,
+  });
+
+  const input = {
+    visibility: "restricted",
+    title: "Info",
+    linkedRecordType: "donor_profile",
+    linkedRecordId: "r1",
+    body: "Private",
+  } satisfies Parameters<typeof result.current.mutateAsync>[0];
+
+  await act(async () => {
+    await expect(result.current.mutateAsync(input)).resolves.toStrictEqual(
+      payload,
+    );
+  });
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+});
+
+test("keeps a failed note receipt out of the success and invalidation path", async () => {
+  const client = getQueryClient();
+  const key = [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "r1"];
+  client.setQueryData(key, { id: "r1" });
+  vi.stubGlobal("fetch", async () => Response.json({ note: { id: 42 } }));
+
+  const { result } = renderHook(() => useCreateLinkedCrmNote("r1"), {
+    wrapper: Wrapper,
+  });
+
+  await act(async () => {
+    await expect(
+      result.current.mutateAsync({
+        body: "Private",
+        title: "Note",
+        linkedRecordId: "r1",
+        linkedRecordType: "donor_profile",
+      }),
+    ).rejects.toThrow(/id/);
+  });
+  expect(client.getQueryState(key)?.isInvalidated).toBe(false);
 });

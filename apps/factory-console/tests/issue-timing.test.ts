@@ -6,14 +6,18 @@ import { describe, expect, it } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { harness } from "./fixtures/harness";
+import { documentList } from "./state-documents";
 import { issueTiming } from "../src/lib/timing";
 
 describe("durable round traces", () => {
   it("carries rebuilt node attempts in every run detail", async () => {
     const { factory } = harness();
     const snapshot = await factory.snapshot();
-    if (snapshot.engine.state !== "available")
+
+    if (snapshot.engine.state !== "available") {
       throw new Error("expected the engine to be available");
+    }
+
     const intervals = snapshot.engine.data.details[RUN.review].intervals;
     expect(intervals.attempts.map((attempt) => attempt.node)).toEqual([
       "claim",
@@ -63,12 +67,14 @@ describe("durable round traces", () => {
         error: null,
       },
     ]);
+
     const timing = issueTiming({
       assignedAt: detail.item?.assignment.assignedAt ?? null,
       finishedAt: null,
       rounds: detail.rounds,
       now: base,
     });
+
     expect(timing.attempt).toMatchObject({
       round: 2,
       state: "running",
@@ -80,7 +86,7 @@ describe("durable round traces", () => {
   it("keeps a round the engine no longer has, with the reason and its recorded times", async () => {
     const { factory, state } = harness();
     const name = "core/issues/105";
-    const value = state.value<Record<string, unknown>>(name) ?? {};
+    const value = state.value(name) ?? {};
     state.set(name, {
       ...value,
       history: [
@@ -94,7 +100,7 @@ describe("durable round traces", () => {
           startedAt: "2026-11-09T09:00:00.000Z",
           summary: "Published",
         },
-        ...(value.history as unknown[]),
+        ...documentList.parse(value.history),
       ],
     });
     const detail = await factory.issue(105);

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
@@ -93,6 +93,7 @@ describe("createLocaleFormatters (visitor America/Los_Angeles)", () => {
 
 function Stamp({ value }: { value: string }) {
   const { formatDate, hydrated } = useLocaleFormat();
+
   return (
     <span data-hydrated={String(hydrated)}>
       {formatDate(value, { timeZone: "UTC" })}
@@ -102,6 +103,7 @@ function Stamp({ value }: { value: string }) {
 
 function DateOnlyStamp({ value }: { value: string }) {
   const { formatDate, hydrated } = useLocaleFormat();
+
   return (
     <span data-hydrated={String(hydrated)} data-kind="date-only">
       {formatDate(value)}

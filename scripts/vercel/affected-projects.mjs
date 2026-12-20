@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const DEFAULT_SCOPE = "asymmetric-al";
 export const TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -30,7 +30,7 @@ export const VERCEL_PROJECTS = Object.freeze([
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: options.input
       ? ["pipe", "pipe", "pipe"]
       : ["ignore", "pipe", "pipe"],
@@ -70,6 +70,7 @@ export function runVercelApi({
   }
 
   const options = {};
+
   if (body !== undefined) {
     args.push("--input", "-");
     options.input =
@@ -185,7 +186,9 @@ export function writeSnapshotFile(statuses, options) {
   const timestamp = options.now
     ? options.now.toISOString()
     : new Date().toISOString();
+
   const safeTimestamp = timestamp.replaceAll(/[:.]/g, "-");
+
   const snapshotPath = path.join(
     "/tmp",
     `asym-vercel-affected-projects-${options.action}-${safeTimestamp}.json`,
@@ -194,7 +197,7 @@ export function writeSnapshotFile(statuses, options) {
   writeFileSync(
     snapshotPath,
     `${JSON.stringify(createSnapshotPayload(statuses, options), null, 2)}\n`,
-    "utf8",
+    "utf-8",
   );
 
   return snapshotPath;
@@ -208,6 +211,7 @@ export function setAffectedProjectDeployments({
 }) {
   const action = enabled ? "enable" : "disable";
   const before = readAllProjectStatuses({ scope, runCommand });
+
   const snapshotPath = writeSnapshot(before, {
     action: `before-${action}`,
     scope,
@@ -238,6 +242,7 @@ export function buildReport({
   const projects = statuses.map((status) =>
     publicProjectStatus(status, { expectEnabled }),
   );
+
   const ok = projects.every((project) => project.ok);
 
   return {
@@ -265,20 +270,20 @@ export function formatReport(report) {
 
   for (const project of report.projects) {
     const status = project.ok ? "PASS" : "FAIL";
+
     const details = [
       `id=${project.id}`,
       `root=${project.rootDirectory}`,
       `affected=${String(project.enableAffectedProjectsDeployments)}`,
     ].join("; ");
+
     const suffix =
       project.problems.length > 0 ? ` (${project.problems.join("; ")})` : "";
 
     lines.push(`- ${status} ${project.project}: ${details}${suffix}`);
   }
 
-  lines.push("");
-  lines.push(report.ok ? "Overall: READY" : "Overall: BLOCKED");
-  lines.push("");
+  lines.push("", report.ok ? "Overall: READY" : "Overall: BLOCKED", "");
 
   return lines.join("\n");
 }
@@ -340,17 +345,21 @@ function printOutput(report, json) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
   if (args.action === "enable" || args.action === "disable") {
     const enabled = args.action === "enable";
+
     const result = setAffectedProjectDeployments({
       enabled,
       scope: args.scope,
     });
+
     const report = buildReport({
       action: result.action,
       scope: result.scope,
@@ -361,10 +370,12 @@ function main() {
 
     printOutput(report, args.json);
     process.exitCode = report.ok ? 0 : 1;
+
     return;
   }
 
   const statuses = readAllProjectStatuses({ scope: args.scope });
+
   const report = buildReport({
     action: "check",
     scope: args.scope,
@@ -376,9 +387,7 @@ function main() {
   process.exitCode = report.ok ? 0 : 1;
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   try {

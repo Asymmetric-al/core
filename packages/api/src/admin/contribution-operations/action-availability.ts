@@ -1,8 +1,12 @@
 import {
+  CLOSED_RETURNED_GIFT_NEXT_STEP,
+  CLOSED_RETURNED_GIFT_REASON,
   getContributionReceiptSendBlock,
+  isClosedReturnedLineBasedGift,
   isCompletedContributionPaymentStatus,
 } from "./catalog";
 import { getContributionActionRiskLevel } from "./policy";
+import { isObjectValue } from "../../shared/json-coerce";
 
 import type { ContributionActionType, ContributionRiskLevel } from "./types";
 
@@ -53,32 +57,65 @@ export interface BuildContributionActionAvailabilityInput {
  */
 const NO_STAGED_GIFT_REASON =
   "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
+
 const NO_STAGED_GIFT_NEXT_STEP =
   "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
 
 export const RETIRED_CRM_POSTING_REASON =
   "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
+
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
   "Direct legacy refunds and corrections are disabled for posted gifts. Use the Posted gift requests panel on the contribution detail screen.";
+
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
   "Open the Posted gift requests panel on the contribution detail screen to request posted-gift corrections or refunds.";
+
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON =
   "Corrections are not available for a line-based gift before it is posted. Use allocation review to change this gift's lines before approving and posting.";
+
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP =
   "Open allocation review to edit this gift's lines before approving and posting.";
+
+export const LEGACY_REFUND_RETIRED_REASON =
+  "Direct legacy refunds are retired. Approve and post eligible gifts, then use the Posted gift requests panel on the contribution detail screen for refunds.";
+
+export const LEGACY_REFUND_RETIRED_NEXT_STEP =
+  "Approve and post eligible gifts, then open the Posted gift requests panel on the contribution detail screen to request a refund.";
+
+export const LEGACY_CORRECTION_RETIRED_REASON =
+  "Direct legacy corrections are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections, or allocation review before posting.";
+
+export const LEGACY_CORRECTION_RETIRED_NEXT_STEP =
+  "Open the Posted gift requests panel on the contribution detail screen for posted gifts, or use allocation review before approving and posting.";
+
+export const LEGACY_CORRECTION_ACTION_TYPES = [
+  "amount_correction",
+  "designation_correction",
+  "fund_correction",
+  "allocation_correction",
+  "receipt_correction",
+  "statement_correction",
+  "payment_state_correction",
+] as const;
+
+export type LegacyCorrectionActionType =
+  (typeof LEGACY_CORRECTION_ACTION_TYPES)[number];
+
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON =
   "A refund has been reserved or is in progress for this gift, so it cannot be approved or posted. It remains received and not counted.";
+
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON =
   "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.";
+
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP =
   "Reconcile the refund attempt before posting; the gift remains received and not counted.";
 
-function entry(
-  actionType: ContributionActionType,
+function entry<TAction extends ContributionActionType>(
+  actionType: TAction,
   result:
     | { available: true }
     | { available: false; blockedReason: string; nextStep: string },
-): ContributionActionAvailability {
+) {
   return {
     actionType,
     available: result.available,
@@ -86,6 +123,16 @@ function entry(
     nextStep: result.available ? null : result.nextStep,
     riskLevel: getContributionActionRiskLevel(actionType),
   };
+}
+
+function blockedAsClosedReturnedGift(
+  actionType: ContributionActionType,
+): ContributionActionAvailability {
+  return entry(actionType, {
+    available: false,
+    blockedReason: CLOSED_RETURNED_GIFT_REASON,
+    nextStep: CLOSED_RETURNED_GIFT_NEXT_STEP,
+  });
 }
 
 function blockedWithoutStagedGift(
@@ -111,18 +158,18 @@ function approveAvailability(
     stagedGift.status === "needs_review"
   ) {
     if (
-      lineBasedRefundApprovalBlock &&
+      Boolean(lineBasedRefundApprovalBlock) &&
       lineBasedRefundApprovalBlock !== "refunded"
     ) {
       return entry("approve_staged_gift", {
         available: false,
-        blockedReason:
-          typeof lineBasedRefundApprovalBlock === "object"
-            ? lineBasedRefundApprovalBlock.recoveryReason
-            : LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
+        blockedReason: isObjectValue(lineBasedRefundApprovalBlock)
+          ? lineBasedRefundApprovalBlock.recoveryReason
+          : LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
       });
     }
+
     if (lineBasedRefundApprovalBlock === "refunded") {
       return entry("approve_staged_gift", {
         available: false,
@@ -130,20 +177,21 @@ function approveAvailability(
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
       });
     }
+
     return entry("approve_staged_gift", { available: true });
   }
 
   return entry("approve_staged_gift", {
     available: false,
     blockedReason: `This gift is not awaiting finance review (current workflow state: ${
-      stagedGift.status?.replace(/_/g, " ") ?? "unknown"
+      stagedGift.status?.replaceAll("_", " ") ?? "unknown"
     }).`,
     nextStep:
       "Approval is only needed while a gift is received or needs review.",
   });
 }
 
-function receiptAvailability(
+export function receiptAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput,
   paymentStatus: string | null,
   isLineBasedGift: boolean,
@@ -155,11 +203,41 @@ function receiptAvailability(
     isLineBasedGift,
     stagedGiftStatus: stagedGift.status,
   });
+
   if (block) {
     return entry("resend_receipt", { available: false, ...block });
   }
 
   return entry("resend_receipt", { available: true });
+}
+
+export function legacyCorrectionAvailability<
+  TAction extends LegacyCorrectionActionType,
+>(
+  actionType: TAction,
+  options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
+) {
+  if (options?.isPostedLineBasedGift === true) {
+    return entry(actionType, {
+      available: false,
+      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
+    });
+  }
+
+  if (options?.isLineBasedGift === true) {
+    return entry(actionType, {
+      available: false,
+      blockedReason: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+      nextStep: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
+    });
+  }
+
+  return entry(actionType, {
+    available: false,
+    blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+    nextStep: LEGACY_CORRECTION_RETIRED_NEXT_STEP,
+  });
 }
 
 function refundAvailability(
@@ -185,11 +263,12 @@ function refundAvailability(
         "This gift has no payment provider charge to refund against.",
       nextStep: isPostedLineBasedGift
         ? "Offline posted gifts cannot be refunded through a payment provider. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections."
-        : "Offline gifts are corrected through adjustments rather than provider refunds.",
+        : "Offline gifts cannot be refunded through a payment provider.",
     });
   }
 
   const remaining = refund.amountCents - refund.refundedAmountCents;
+
   if (remaining <= 0) {
     return entry("refund", {
       available: false,
@@ -206,13 +285,18 @@ function refundAvailability(
     });
   }
 
-  return entry("refund", { available: true });
+  return entry("refund", {
+    available: false,
+    blockedReason: LEGACY_REFUND_RETIRED_REASON,
+    nextStep: LEGACY_REFUND_RETIRED_NEXT_STEP,
+  });
 }
 
 export function buildContributionActionAvailability(
   input: BuildContributionActionAvailabilityInput,
 ): ContributionActionAvailability[] {
   const { stagedGift, paymentStatus } = input;
+
   const refund = input.refund ?? {
     amountCents: 0,
     refundedAmountCents: 0,
@@ -221,14 +305,39 @@ export function buildContributionActionAvailability(
 
   const isLineBasedGift = input.isLineBasedGift === true;
   const isPostedLineBasedGift = input.isPostedLineBasedGift === true;
+
   const lineBasedRefundApprovalBlock =
     input.lineBasedRefundApprovalBlock ?? null;
+
+  const legacyCorrectionEntries = LEGACY_CORRECTION_ACTION_TYPES.map(
+    (actionType) =>
+      legacyCorrectionAvailability(actionType, {
+        isLineBasedGift,
+        isPostedLineBasedGift,
+      }),
+  );
+
+  if (
+    stagedGift &&
+    isClosedReturnedLineBasedGift({
+      isLineBasedGift,
+      stagedGiftStatus: stagedGift.status,
+    })
+  ) {
+    return [
+      blockedAsClosedReturnedGift("approve_staged_gift"),
+      blockedAsClosedReturnedGift("resend_receipt"),
+      blockedAsClosedReturnedGift("refund"),
+      ...legacyCorrectionEntries,
+    ];
+  }
 
   if (!stagedGift) {
     return [
       approveAvailability(null, lineBasedRefundApprovalBlock),
       blockedWithoutStagedGift("resend_receipt"),
       refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
+      ...legacyCorrectionEntries,
     ];
   }
 
@@ -236,5 +345,6 @@ export function buildContributionActionAvailability(
     approveAvailability(stagedGift, lineBasedRefundApprovalBlock),
     receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
+    ...legacyCorrectionEntries,
   ];
 }

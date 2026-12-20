@@ -8,7 +8,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
@@ -16,17 +25,18 @@ import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contr
 // Real ReUI DataGridPanel mobile list, installed TanStack v9 engine, shared Checkbox,
 // in-flow selection bar and confirmation dialog. Only browser/network seams adapted.
 const rows = [
-  makeMobileContribution(),
+  makeMobileContribution({ isLineBasedGift: true, stagedGiftStatus: "posted" }),
   makeMobileContribution({
+    isLineBasedGift: true,
+    stagedGiftStatus: "posted",
     id: "00000000-0000-4000-8000-000000000002",
     donorName: "Fixture Beta",
     donorEmail: "beta@example.invalid",
     stagedGiftId: "00000000-0000-4000-8000-000000000102",
   }),
 ];
-const fetchBatch = vi.fn<typeof fetch>(
-  () => new Promise<Response>(() => undefined),
-);
+
+const fetchBatch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
 
 beforeEach(() => {
   vi.stubGlobal("innerWidth", 390);
@@ -50,6 +60,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchBatch);
   fetchBatch.mockClear();
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -61,7 +72,7 @@ function checkboxLabel(index: number) {
 
 describe("Contribution mobile card selection", () => {
   it("selects actual rows without opening detail and sends their exact receipt identities after confirmation", async () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
     render(
       <ContributionsMainBody
         data={rows}
@@ -69,14 +80,17 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={onOpen}
       />,
     );
+
     const first = await screen.findByRole("checkbox", {
       name: checkboxLabel(0),
       exact: true,
     });
+
     const second = screen.getByRole("checkbox", {
       name: checkboxLabel(1),
       exact: true,
     });
+
     expect(first.closest("button")).toBeNull();
     fireEvent.click(first);
     fireEvent.click(second);
@@ -91,10 +105,12 @@ describe("Contribution mobile card selection", () => {
         exact: true,
       }),
     );
+
     const dialog = await screen.findByRole("alertdialog", {
       name: "Send receipts?",
       exact: true,
     });
+
     expect(within(dialog).getByText(/2 selected contributions/)).toBeTruthy();
     expect(fetchBatch).not.toHaveBeenCalled();
     fireEvent.click(
@@ -103,10 +119,12 @@ describe("Contribution mobile card selection", () => {
         exact: true,
       }),
     );
-    await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(1));
-    const [path, init] = fetchBatch.mock.calls[0];
+    await waitFor(() => expect(fetchBatch).toHaveBeenCalledOnce());
+    const call = fetchBatch.mock.calls[0];
+    assert.isDefined(call);
+    const [path, init] = call;
     expect(path).toBe("/api/admin/contribution-batches");
-    expect(JSON.parse(String(init?.body))).toMatchObject({
+    expect(JSON.parse(z.string().parse(init?.body))).toMatchObject({
       actionType: "resend_receipt",
       records: rows.map((row) => ({
         id: row.id,
@@ -117,7 +135,8 @@ describe("Contribution mobile card selection", () => {
   });
 
   it("keeps selection tied to the stable record ID after reordered input and leaves detail navigation independent", async () => {
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
+
     const view = render(
       <ContributionsMainBody
         data={rows}
@@ -125,6 +144,7 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={onOpen}
       />,
     );
+
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: checkboxLabel(0),
@@ -138,10 +158,12 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={onOpen}
       />,
     );
+
     const first = screen.getByRole("checkbox", {
       name: checkboxLabel(0),
       exact: true,
     });
+
     expect(first.getAttribute("aria-checked")).toBe("true");
     expect(
       screen
@@ -165,18 +187,20 @@ describe("Contribution mobile card selection", () => {
       <ContributionsMainBody
         data={rows}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
+
     const primary = await screen.findByRole("button", {
       name: /Fixture Alpha.*General Fund/,
     });
+
     // The donor name, fund and status row share one content column, so the
     // badge starts on the same edge as the name instead of a guessed offset.
     const column = primary.closest<HTMLElement>('[data-slot="item-content"]');
-    expect(column).toBeTruthy();
-    expect(within(column!).getByText("Completed")).toBeTruthy();
-    expect(within(column!).getByText(/One-time · Credit card/)).toBeTruthy();
-    expect(column!.querySelector('[data-slot="avatar"]')).toBeNull();
+    assert.instanceOf(column, HTMLElement);
+    expect(within(column).getByText("Completed")).toBeTruthy();
+    expect(within(column).getByText(/One-time · Credit card/)).toBeTruthy();
+    expect(column.querySelector('[data-slot="avatar"]')).toBeNull();
   });
 });

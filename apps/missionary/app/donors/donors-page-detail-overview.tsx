@@ -36,8 +36,6 @@ import { parseDisplayDate } from "./donors-page-dates";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-import type { ActivityType } from "./donor-types";
-
 export function DonorsPageDetailOverview() {
   const view = useDonorsPageViewFields();
   const { selected: selectedDonor } = view.donors;
@@ -50,6 +48,7 @@ export function DonorsPageDetailOverview() {
   // disables Post, so focus goes back to the note field.
   React.useLayoutEffect(() => {
     const saved = postDisabled && !noteComposer.isSaving;
+
     if (saved && document.activeElement === postRef.current) {
       noteRef.current?.focus();
     }
@@ -62,6 +61,7 @@ export function DonorsPageDetailOverview() {
   const handleNoteComposerSave = noteComposer.save;
   const anonymous = selectedDonor.is_anonymous;
   const composerReason = anonymous ? composerReasonId : undefined;
+
   return (
     <div className="flex flex-col gap-6">
       <motion.div
@@ -93,12 +93,14 @@ export function DonorsPageDetailOverview() {
             aria-label="Activity type"
             disabled={anonymous}
             aria-describedby={composerReason}
-            className="flex-wrap"
+            className="flex-wrap @max-sm/partner:[&_svg]:hidden"
             value={[noteComposer.activityType]}
             onValueChange={(value) => {
               const next = value[0];
-              if (next === "call" || next === "meeting" || next === "note")
+
+              if (next === "call" || next === "meeting" || next === "note") {
                 noteComposer.setActivityType(next);
+              }
             }}
             size="sm"
             variant="outline"
@@ -121,7 +123,9 @@ export function DonorsPageDetailOverview() {
               ref={postRef}
               size="sm"
               className="h-8 rounded-xl px-4 font-semibold uppercase tracking-widest"
-              onClick={handleNoteComposerSave}
+              onClick={() => {
+                handleNoteComposerSave().catch(() => undefined);
+              }}
               disabled={postDisabled || anonymous}
               focusableWhenDisabled={noteComposer.isSaving || anonymous}
               aria-describedby={composerReason}
@@ -177,10 +181,10 @@ export function DonorsPageDetailOverview() {
                   whileHover={{ scale: 1.15 }}
                   className={cn(
                     "absolute left-0 top-1 size-8 rounded-xl flex items-center justify-center shadow-sm z-10",
-                    getActivityBg(activity.type as ActivityType),
+                    getActivityBg(activity.type),
                   )}
                 >
-                  {getActivityIcon(activity.type as ActivityType)}
+                  {getActivityIcon(activity.type)}
                 </motion.div>
 
                 <motion.div className="hover-lift bg-card p-4 rounded-2xl border border-border hover:border-border transition-[color,background-color,border-color,box-shadow,transform,opacity]">
@@ -190,7 +194,7 @@ export function DonorsPageDetailOverview() {
                         <span className="text-sm font-semibold text-foreground">
                           {activity.title}
                         </span>
-                        {activity.amount !== undefined ? (
+                        {activity.amount === undefined ? null : (
                           <Badge
                             className={cn(
                               "font-semibold px-2 h-5 rounded-lg uppercase tracking-widest border-0",
@@ -201,7 +205,7 @@ export function DonorsPageDetailOverview() {
                           >
                             {formatCurrency(activity.amount, activity.currency)}
                           </Badge>
-                        ) : null}
+                        )}
                         {activity.gift_type ? (
                           <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
                             {getGiftTypeIcon(activity.gift_type)}
@@ -226,7 +230,9 @@ export function DonorsPageDetailOverview() {
                       ) : null}
                     </div>
                     <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground whitespace-nowrap">
-                      {format(parseDisplayDate(activity.date), "MMM d, yyyy")}
+                      {activity.date
+                        ? format(parseDisplayDate(activity.date), "MMM d, yyyy")
+                        : "Date unavailable"}
                     </span>
                   </div>
                 </motion.div>

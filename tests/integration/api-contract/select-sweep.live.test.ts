@@ -8,23 +8,27 @@
  */
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import { KNOWN_SELECT_DEFECTS } from "./known-defects";
 import {
   adminDatabase,
+  claimsOfUser,
   describeLive,
-  serviceClient,
-  userClient,
+  sweepClients,
 } from "./live-stack";
 import {
   compactSelect as compact,
   triageFailures,
   verifySessionSelects,
-  type SelectFailure as Failure,
 } from "./select-failures";
-import { inventorySelects, type SelectSite } from "./select-inventory";
+import type {
+  SelectFailure as Failure,
+  ResolvedSelectSite,
+} from "./select-failures";
+import { inventorySelects } from "./select-inventory";
+import type { SelectSite } from "./select-inventory";
 import { SESSION_READ_SELECTS } from "./session-read-selects";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
@@ -34,15 +38,18 @@ export function formatFailures(failures: readonly Failure[]): string {
   const lines = [
     `${failures.length} select(s) do not match the migrated schema as PostgREST serves it:`,
   ];
+
   for (const failure of failures) {
-    const [first, ...rest] = failure.sites;
-    const site = first!;
+    const [site, ...rest] = failure.sites;
+
     const more = rest.length
       ? ` (also ${rest.map((s) => `${s.file === site.file ? "" : s.file}:${s.line}`).join(", ")})`
       : "";
+
     const target = site.schema
       ? `schema("${site.schema}").from("${site.table}")`
       : `from("${site.table}")`;
+
     const select = compact(site.select ?? "");
     lines.push(
       `- ${site.file}:${site.line}${more}`,
@@ -50,25 +57,40 @@ export function formatFailures(failures: readonly Failure[]): string {
       `  ${failure.code}: ${failure.message}${failure.details ? ` (${failure.details})` : ""}`,
     );
   }
+
   return lines.join("\n");
 }
 
 describeLive("packages/api selects against the migrated schema", (stack) => {
   const sites = inventorySelects({ repoRoot, roots: ROOTS });
-  const resolved = sites.filter((s) => s.table && s.select !== null);
-  const unresolved = sites.filter((s) => !(s.table && s.select !== null));
 
-  it("executes every resolvable select through PostgREST without an error", async () => {
-    const client = serviceClient(stack);
-    const groups = new Map<string, SelectSite[]>();
+  const isResolved = (site: SelectSite): site is ResolvedSelectSite =>
+    site.table !== null && site.table !== "" && site.select !== null;
+
+  const resolved = sites.filter(isResolved);
+  const unresolved = sites.filter((site) => !isResolved(site));
+
+  test("executes every resolvable select through PostgREST without an error", async () => {
+    const client = sweepClients(stack, { role: "service_role" });
+    const groups = new Map<string, Failure["sites"]>();
+
     for (const site of resolved) {
-      const key = `${site.schema ?? ""}|${site.table}|${compact(site.select!)}`;
-      groups.set(key, [...(groups.get(key) ?? []), site]);
+      const key = `${site.schema ?? ""}|${site.table}|${compact(site.select)}`;
+      const group = groups.get(key);
+
+      if (group) {
+        group.push(site);
+      } else {
+        groups.set(key, [site]);
+      }
     }
 
-    const probe = async (c: typeof client, s: SelectSite) => {
-      const from = s.schema ? c.schema(s.schema) : c;
-      const { error } = await from.from(s.table!).select(s.select!).limit(0);
+    const probe = async (c: typeof client, s: ResolvedSelectSite) => {
+      const { error } = await c
+        .probeRelation(s.schema || null, s.table)
+        .select(s.select)
+        .limit(0);
+
       return error
         ? {
             code: error.code ?? "unknown",
@@ -77,22 +99,29 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
           }
         : null;
     };
+
     const serviceFailures: Failure[] = [];
     const queue = [...groups.values()];
+
     const worker = async () => {
       for (let group = queue.shift(); group; group = queue.shift()) {
-        const error = await probe(client, group[0]!);
-        if (error) serviceFailures.push({ sites: group, ...error });
+        const error = await probe(client, group[0]);
+
+        if (error) {
+          serviceFailures.push({ sites: group, ...error });
+        }
       }
     };
+
     await Promise.all(Array.from({ length: 6 }, worker));
 
     const db = await adminDatabase(stack);
     let fixture: Awaited<ReturnType<typeof createTenantFixture>> | null = null;
     let session: Awaited<ReturnType<typeof verifySessionSelects>>;
+
     try {
       fixture = await createTenantFixture(db, "Sweep");
-      const user = await userClient(stack, db, fixture.userId);
+      const user = sweepClients(stack, await claimsOfUser(db, fixture.userId));
       session = await verifySessionSelects(
         serviceFailures,
         SESSION_READ_SELECTS,
@@ -103,37 +132,40 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
       await db.end();
       expect(problems, "fixture cleanup").toEqual([]);
     }
+
     const { failures } = session;
 
     console.info(
       [
         `API contract: ${groups.size} distinct selects from ${resolved.length} call sites executed in ${ROOTS.join(", ")}.`,
         `Executed with signed-in token (${session.verified.length}):`,
-        ...session.verified.map(
-          ([s]) => `  ${s!.file}:${s!.line} (${s!.table})`,
-        ),
+        ...session.verified.map(([s]) => `  ${s.file}:${s.line} (${s.table})`),
         `Not statically resolvable (${unresolved.length}), so not verified here:`,
         ...unresolved.map((s) => `  ${s.file}:${s.line} ${s.unresolved}`),
       ].join("\n"),
     );
     failures.sort((a, b) =>
-      `${a.sites[0]!.file}:${a.sites[0]!.line}`.localeCompare(
-        `${b.sites[0]!.file}:${b.sites[0]!.line}`,
+      `${a.sites[0].file}:${a.sites[0].line}`.localeCompare(
+        `${b.sites[0].file}:${b.sites[0].line}`,
       ),
     );
+
     const { unexpected, known, stale, ambiguous } = triageFailures(
       failures,
       KNOWN_SELECT_DEFECTS,
     );
-    if (known.length > 0)
+
+    if (known.length > 0) {
       console.info(
         `Known product defects, reported and not yet fixed (known-defects.ts):\n${formatFailures(known.map((k) => k.failure))}`,
       );
+    }
+
     expect(unexpected, formatFailures(unexpected)).toEqual([]);
     expect(
       ambiguous.map(({ entry, failures: matched }) => ({
         entry: `${entry.file} (${entry.table}, ${entry.code}, "${entry.match}", "${entry.message}")`,
-        selects: matched.map((f) => `${f.sites[0]!.line}`),
+        selects: matched.map((f) => `${f.sites[0].line}`),
       })),
       `These known-defects entries match more than one failing select, so they could hide a new one; make "match" specific to the listed select:\n${ambiguous
         .map(({ failures: matched }) => formatFailures(matched))
@@ -151,7 +183,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
     expect(
       session.ambiguous.map(({ entry, failures: matched }) => ({
         entry: `${entry.file} (${entry.table}, "${entry.match}")`,
-        selects: matched.map((f) => `${f.sites[0]!.line}`),
+        selects: matched.map((f) => `${f.sites[0].line}`),
       })),
       "These session-read-selects.ts entries match more than one failing select; narrow `match`.",
     ).toEqual([]);
@@ -161,12 +193,12 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
     ).toEqual([]);
   });
 
-  it("serves only the exposed schemas, as the hosted Data API does", async () => {
-    const { error } = await serviceClient(stack)
-      .schema("authz")
-      .from("memberships")
+  test("serves only the exposed schemas, as the hosted Data API does", async () => {
+    const { error } = await sweepClients(stack, { role: "service_role" })
+      .probeRelation("authz", "memberships")
       .select("user_id")
       .limit(0);
+
     expect(error?.code).toBe("PGRST106");
   });
 });

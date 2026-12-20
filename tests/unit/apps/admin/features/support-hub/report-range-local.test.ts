@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   buildReportSeries,
@@ -25,8 +25,11 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
+  if (ORIGINAL_TZ === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = ORIGINAL_TZ;
+  }
 });
 
 function conversation(id: string, createdAt: string): SupportConversation {
@@ -87,10 +90,13 @@ describe("support report dates use the viewer's calendar", () => {
     expect(reportRangeBoundary("to", "2026-11-10")).toBe(
       "2026-11-10T17:00:00.000Z",
     );
-    const range: SupportReportRange = {
-      from: reportRangeBoundary("from", "2026-11-01")!,
-      to: reportRangeBoundary("to", "2026-11-10")!,
-    };
+
+    const from = reportRangeBoundary("from", "2026-11-01");
+    const to = reportRangeBoundary("to", "2026-11-10");
+    assert.isNotNull(from);
+    assert.isNotNull(to);
+    const range: SupportReportRange = { from, to };
+
     expect(reportRangeInputValues(range)).toEqual({
       from: "2026-11-01",
       to: "2026-11-10",
@@ -116,6 +122,7 @@ describe("support report dates use the viewer's calendar", () => {
         now: EARLY_MORNING,
       },
     );
+
     const keys = series.buckets.map((bucket) => bucket.key);
     expect(keys[0]).toBe("2026-10-11");
     expect(keys.at(-1)).toBe("2026-11-10");
@@ -128,12 +135,14 @@ describe("support report dates use the viewer's calendar", () => {
 
   it("shows today in a zone behind UTC too, after UTC has moved on", () => {
     setTimeZone("America/New_York");
+
     try {
       // 20:00 on 9 November in New York is already 10 November in UTC.
       const range = defaultReportRange(
         30,
         new Date("2026-11-10T01:00:00.000Z"),
       );
+
       expect(reportRangeInputValues(range).to).toBe("2026-11-09");
     } finally {
       setTimeZone("Asia/Bangkok");

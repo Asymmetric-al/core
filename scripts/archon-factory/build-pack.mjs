@@ -6,14 +6,14 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const repo = path.resolve(here, "..", "..");
 const pack = path.join(here, "pack");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
 const role = (name) =>
-  readFileSync(path.join(pack, ".shared", "roles", `${name}.md`), "utf8");
+  readFileSync(path.join(pack, ".shared", "roles", `${name}.md`), "utf-8");
 
 const STAGES = {
   "deliver/commands/scope.md": [
@@ -65,7 +65,7 @@ const STAGES = {
 export function renderCommand(roleName, stage) {
   return [
     "---",
-    `description: ${stage.replace(/\n/g, " ")}`,
+    `description: ${stage.replaceAll("\n", " ")}`,
     "---",
     "",
     role(roleName).trimEnd(),
@@ -92,7 +92,8 @@ const SOURCES = [
 
 export function manifest() {
   const normalized = (file) =>
-    readFileSync(path.join(repo, file), "utf8").replace(/\r\n/g, "\n");
+    readFileSync(path.join(repo, file), "utf-8").replaceAll("\r\n", "\n");
+
   return {
     version: 1,
     note: "Adapted Claude/Archon roles for the VM 100 factory lane. Hashes are over LF-normalized bytes.",
@@ -114,36 +115,50 @@ export function manifest() {
   };
 }
 
+function readOrNull(file) {
+  try {
+    return readFileSync(file, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
 function main() {
   const check = process.argv.includes("--check");
   const problems = [];
+
   for (const [file, [roleName, stage]] of Object.entries(STAGES)) {
     const target = path.join(pack, file);
     const expected = renderCommand(roleName, stage);
-    let actual = null;
-    try {
-      actual = readFileSync(target, "utf8");
-    } catch {}
+    const actual = readOrNull(target);
+
     if (actual !== expected) {
-      if (check) problems.push(`${file} is stale`);
-      else writeFileSync(target, expected);
+      if (check) {
+        problems.push(`${file} is stale`);
+      } else {
+        writeFileSync(target, expected);
+      }
     }
   }
+
   const manifestFile = path.join(pack, ".shared", "roles", "manifest.json");
-  const expectedManifest = JSON.stringify(manifest(), null, 2) + "\n";
-  let actualManifest = null;
-  try {
-    actualManifest = readFileSync(manifestFile, "utf8");
-  } catch {}
+  const expectedManifest = `${JSON.stringify(manifest(), null, 2)}\n`;
+  const actualManifest = readOrNull(manifestFile);
+
   if (actualManifest !== expectedManifest) {
-    if (check) problems.push("roles/manifest.json is stale");
-    else writeFileSync(manifestFile, expectedManifest);
+    if (check) {
+      problems.push("roles/manifest.json is stale");
+    } else {
+      writeFileSync(manifestFile, expectedManifest);
+    }
   }
+
   if (problems.length) {
     console.error(problems.join("\n"));
     console.error("Run: node scripts/archon-factory/build-pack.mjs");
     process.exit(1);
   }
+
   console.log(
     check
       ? "Pack commands and role manifest are current."
@@ -151,5 +166,6 @@ function main() {
   );
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   main();
+}

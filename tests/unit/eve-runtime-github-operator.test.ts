@@ -1,34 +1,118 @@
+import { generateKeyPairSync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import githubOperatorDefinition from "../../packages/eve-runtime/agent/tools/github_operator";
 import { performEveGithubOperation } from "../../packages/eve-runtime/src/github/operator";
 import { eveGithubOperationRunId } from "../../packages/eve-runtime/src/github/tool-runtime";
 
-vi.mock("../../packages/eve-runtime/src/github/credentials", () => ({
-  resolveEveGithubInstallationToken: vi.fn(async () => "test-token"),
-}));
+const textHeaders = { "content-type": "text/plain;charset=UTF-8" };
+
+vi.hoisted(() => {
+  vi.stubEnv("EVE_GITHUB_CONNECT_UID", undefined);
+});
+
+const { privateKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { format: "pem", type: "pkcs8" },
+  publicKeyEncoding: { format: "pem", type: "spki" },
+});
+
+const unexpected: string[] = [];
+const repository = "/repos/Asymmetric-al/core";
+
+function serveGithub(
+  routes: readonly string[],
+  respond: (url: string, init: RequestInit) => Promise<Response | undefined>,
+) {
+  const pending = new Set(routes);
+
+  let issued = false;
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = init.method ?? "GET";
+      const request = `${method} ${url}`;
+
+      if (
+        !issued &&
+        request ===
+          "POST https://api.github.com/app/installations/42/access_tokens"
+      ) {
+        issued = true;
+
+        return Response.json({ token: "test-token" }, { status: 201 });
+      }
+
+      if (
+        new Headers(init.headers).get("authorization") ===
+          "Bearer test-token" &&
+        url.startsWith("https://api.github.com/") &&
+        pending.delete(
+          `${method} ${url.slice("https://api.github.com".length)}`,
+        )
+      ) {
+        const response = await respond(url, init);
+
+        if (response) {
+          return response;
+        }
+      }
+
+      unexpected.push(request);
+      throw new Error(`Unexpected GitHub request: ${request}`);
+    },
+  );
+}
 
 const operatorPath = path.resolve(
   import.meta.dirname,
   "../../packages/eve-runtime/agent/tools/github_operator.ts",
 );
+
 const runtimePath = path.resolve(
   import.meta.dirname,
   "../../packages/eve-runtime/src/github/operator.ts",
 );
 
 describe("Eve runtime GitHub operator", () => {
+  beforeEach(() => {
+    vi.stubEnv("GITHUB_APP_ID", "12345");
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey);
+    vi.stubGlobal("fetch", async () => {
+      unexpected.push("unconfigured fetch");
+      throw new Error("Unexpected network request");
+    });
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Unexpected requests: ${unexpected.splice(0).join(", ")}`,
+      );
+    }
   });
 
   it("allows only a configured App identity carried from signed event auth", async () => {
     vi.stubEnv("EVE_APPROVED_COMMAND_APP_IDS", "1234");
+
     const current = {
       attributes: {
         authorized_app_id: "1234",
@@ -42,18 +126,31 @@ describe("Eve runtime GitHub operator", () => {
       },
       authenticator: "github-webhook",
       principalId: "github:99",
+      principalType: "bot",
     };
+
     const resolve = githubOperatorDefinition.events["step.started"];
-    const context = { session: { auth: { current } } };
-    expect(await resolve({} as never, context as never)).toMatchObject({
-      description: expect.stringContaining("governed, issue-first"),
+    assert.isDefined(resolve);
+
+    const context = {
+      session: { id: "session-bot", auth: { current, initiator: null } },
+      channel: {},
+      messages: [],
+    };
+
+    const description: unknown = expect.stringContaining(
+      "governed, issue-first",
+    );
+
+    await expect(resolve({}, context)).resolves.toMatchObject({
+      description,
     });
     current.attributes.authorized_app_id = "4321";
-    expect(await resolve({} as never, context as never)).toBeNull();
+    await expect(resolve({}, context)).resolves.toBeNull();
   });
 
   it("is dynamically scoped to authorized Core GitHub senders", async () => {
-    const source = await readFile(operatorPath, "utf8");
+    const source = await readFile(operatorPath, "utf-8");
     expect(source).toContain("defineDynamic");
     expect(source).toContain('auth?.authenticator !== "github-webhook"');
     expect(source).toContain('repository !== "Asymmetric-al/core"');
@@ -61,23 +158,36 @@ describe("Eve runtime GitHub operator", () => {
     expect(source).toContain("return null");
 
     let permission = "read";
+
     const fetchMock = vi.fn(async (url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.includes("/memberships/")
-              ? { state: "active", user: { id: 42 } }
-              : { permission },
-          ),
-          { status: 200 },
-        ),
+      Response.json(
+        url.includes("/memberships/")
+          ? { state: "active", user: { id: 42 } }
+          : { permission },
+        {
+          status: 200,
+          headers: textHeaders,
+        },
       ),
     );
-    vi.stubGlobal("fetch", fetchMock);
+
+    serveGithub(
+      [
+        "GET /orgs/Asymmetric-al/memberships/external-contributor",
+        `GET ${repository}/collaborators/external-contributor/permission`,
+      ],
+      fetchMock,
+    );
     const resolve = githubOperatorDefinition.events["step.started"];
+    assert.isDefined(resolve);
+
     const context = {
+      channel: {},
+      messages: [],
       session: {
+        id: "session-user",
         auth: {
+          initiator: null,
           current: {
             attributes: {
               delivery_id: "delivery-one",
@@ -89,28 +199,39 @@ describe("Eve runtime GitHub operator", () => {
             },
             authenticator: "github-webhook",
             principalId: "github:42",
+            principalType: "user",
           },
         },
       },
     };
 
-    await expect(resolve({} as never, context as never)).resolves.toBeNull();
+    await expect(resolve({}, context)).resolves.toBeNull();
 
     permission = "write";
-    await expect(resolve({} as never, context as never)).resolves.toBeNull();
+    await expect(resolve({}, context)).resolves.toBeNull();
 
     context.session.auth.current.attributes.session_purpose =
       "github_operator_maintenance";
-    const tool = await resolve({} as never, context as never);
+    const tool = await resolve({}, context);
+
+    const description: unknown = expect.stringContaining(
+      "governed, issue-first",
+    );
+
     expect(tool).toMatchObject({
-      description: expect.stringContaining("governed, issue-first"),
+      description,
     });
+
     if (!tool || !("inputSchema" in tool)) {
       throw new Error("Expected the governed GitHub operator tool.");
     }
-    const schema = tool.inputSchema as {
-      safeParse(input: unknown): { success: boolean };
-    };
+
+    const schema = tool.inputSchema;
+
+    if (!(schema instanceof z.ZodType)) {
+      throw new TypeError("Expected the tool's Zod input schema.");
+    }
+
     expect(
       schema.safeParse({
         operation: "create_issue",
@@ -119,7 +240,7 @@ describe("Eve runtime GitHub operator", () => {
         productDirection: false,
       }).success,
     ).toBe(false);
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       expect.stringContaining(
         "/orgs/Asymmetric-al/memberships/external-contributor",
       ),
@@ -130,7 +251,7 @@ describe("Eve runtime GitHub operator", () => {
   });
 
   it("contains the complete mutation vocabulary without merge", async () => {
-    const source = await readFile(runtimePath, "utf8");
+    const source = await readFile(runtimePath, "utf-8");
     expect(source).toContain("rerun-failed-jobs");
     expect(source).toContain("git/trees");
     expect(source).toContain("draft: false");
@@ -143,6 +264,7 @@ describe("Eve runtime GitHub operator", () => {
       title: "Safe issue",
       body: "Safe engineering work.",
     };
+
     expect(
       eveGithubOperationRunId(
         "delivery-one",
@@ -183,7 +305,7 @@ describe("Eve runtime GitHub operator", () => {
       ),
     );
 
-    const source = await readFile(operatorPath, "utf8");
+    const source = await readFile(operatorPath, "utf-8");
     expect(source).toMatch(
       /eveGithubOperationRunId\(\s*deliveryId,\s*sessionPurpose,\s*request,?\s*\)/u,
     );
@@ -191,17 +313,50 @@ describe("Eve runtime GitHub operator", () => {
 
   it("creates an issue-derived branch through the non-mutating ref lookup", async () => {
     const responses = [
-      new Response(JSON.stringify({}), { status: 200 }),
-      new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }),
-      new Response(JSON.stringify({ object: { sha: "a".repeat(40) } }), {
-        status: 200,
-      }),
-      new Response(JSON.stringify({ ref: "refs/heads/eve/issue-431-fix" }), {
-        status: 201,
-      }),
+      Response.json(
+        {},
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
+      Response.json(
+        { message: "Not Found" },
+        {
+          status: 404,
+          headers: textHeaders,
+        },
+      ),
+      Response.json(
+        { object: { sha: "a".repeat(40) } },
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
+      Response.json(
+        { ref: "refs/heads/eve/issue-431-fix" },
+        {
+          status: 201,
+          headers: textHeaders,
+        },
+      ),
     ];
-    const fetchMock = vi.fn(async () => responses.shift()!);
-    vi.stubGlobal("fetch", fetchMock);
+
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response | undefined>
+    >(async () => responses.shift());
+
+    serveGithub(
+      [
+        `GET ${repository}/issues/431`,
+        `GET ${repository}/git/ref/heads/eve%2Fissue-431-fix`,
+        `GET ${repository}/git/ref/heads/develop`,
+        `POST ${repository}/git/refs`,
+      ],
+      fetchMock,
+    );
+
     const identity = createGithubBotEveAuditIdentity({
       botId: "eve[bot]",
       initiatorId: "github:42",
@@ -234,17 +389,34 @@ describe("Eve runtime GitHub operator", () => {
 
   it("rejects a pull-request state change when the PR is unrelated to the issue", async () => {
     const responses = [
-      new Response(JSON.stringify({}), { status: 200 }),
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {},
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
+      Response.json(
+        {
           body: "Closes #432",
           head: { ref: "human-authored-change" },
-        }),
-        { status: 200 },
+        },
+        {
+          status: 200,
+          headers: textHeaders,
+        },
       ),
     ];
-    const fetchMock = vi.fn(async () => responses.shift()!);
-    vi.stubGlobal("fetch", fetchMock);
+
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response | undefined>
+    >(async () => responses.shift());
+
+    serveGithub(
+      [`GET ${repository}/issues/431`, `GET ${repository}/pulls/99`],
+      fetchMock,
+    );
+
     const identity = createGithubBotEveAuditIdentity({
       botId: "eve[bot]",
       initiatorId: "github:42",
@@ -276,20 +448,123 @@ describe("Eve runtime GitHub operator", () => {
     ]);
   });
 
+  it("reuses a marked issue when other listed issues have no body", async () => {
+    const runId = "33333333-3333-4333-8333-333333333333";
+
+    const fetchMock = vi.fn(async () =>
+      Response.json([
+        { body: null, number: 5 },
+        {
+          body: `Existing.\n\n<!-- eve:github-operation:create_issue:${runId} -->`,
+          html_url: "https://github.com/Asymmetric-al/core/issues/77",
+          number: 77,
+        },
+      ]),
+    );
+
+    serveGithub(
+      [`GET ${repository}/issues?state=all&per_page=100&page=1`],
+      fetchMock,
+    );
+
+    await expect(
+      performEveGithubOperation({
+        accountableTrigger: "github:42:delivery:one",
+        actorProfileId: "11111111-1111-4111-8111-111111111111",
+        identity: createGithubBotEveAuditIdentity({
+          botId: "eve[bot]",
+          initiatorId: "github:42",
+          initiatorType: "github_sender",
+        }),
+        installationId: 42,
+        owner: "Asymmetric-al",
+        repo: "core",
+        request: { operation: "create_issue", title: "Fix", body: "Body" },
+        runId,
+      }),
+    ).resolves.toEqual({
+      resourceId: "77",
+      resourceUrl: "https://github.com/Asymmetric-al/core/issues/77",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a created issue that GitHub returns without a number", async () => {
+    serveGithub(
+      [
+        `GET ${repository}/issues?state=all&per_page=100&page=1`,
+        `POST ${repository}/issues`,
+      ],
+      vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(
+          Response.json(
+            { html_url: "https://github.com/Asymmetric-al/core/issues/78" },
+            { status: 201 },
+          ),
+        ),
+    );
+
+    await expect(
+      performEveGithubOperation({
+        accountableTrigger: "github:42:delivery:one",
+        actorProfileId: "11111111-1111-4111-8111-111111111111",
+        identity: createGithubBotEveAuditIdentity({
+          botId: "eve[bot]",
+          initiatorId: "github:42",
+          initiatorType: "github_sender",
+        }),
+        installationId: 42,
+        owner: "Asymmetric-al",
+        repo: "core",
+        request: { operation: "create_issue", title: "Fix", body: "Body" },
+        runId: "33333333-3333-4333-8333-333333333333",
+      }),
+    ).rejects.toThrow("returned an unexpected response");
+  });
+
   it("updates an issue-linked Eve pull request", async () => {
     const responses = [
-      new Response(JSON.stringify({}), { status: 200 }),
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {},
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
+      Response.json(
+        {
           body: "Bounded fix.\n\nCloses #431",
           head: { ref: "eve/issue-431-safe-fix" },
-        }),
-        { status: 200 },
+        },
+        {
+          status: 200,
+          headers: textHeaders,
+        },
       ),
-      new Response(JSON.stringify({ state: "closed" }), { status: 200 }),
+      Response.json(
+        { state: "closed" },
+        {
+          status: 200,
+          headers: textHeaders,
+        },
+      ),
     ];
-    const fetchMock = vi.fn(async () => responses.shift()!);
-    vi.stubGlobal("fetch", fetchMock);
+
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response | undefined>
+    >(async () => responses.shift());
+
+    serveGithub(
+      [
+        `GET ${repository}/issues/431`,
+        `GET ${repository}/pulls/99`,
+        `PATCH ${repository}/pulls/99`,
+      ],
+      fetchMock,
+    );
+
     const identity = createGithubBotEveAuditIdentity({
       botId: "eve[bot]",
       initiatorId: "github:42",

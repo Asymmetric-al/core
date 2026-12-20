@@ -8,8 +8,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
+import { runDetached } from "../../../../packages/ui/lib/detached";
 import { useAsymForm } from "../../../../packages/ui/components/primitives/tanstack-form";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
 import { Checkbox } from "../../../../packages/ui/components/shadcn/checkbox";
@@ -39,22 +40,75 @@ import type {
 
 afterEach(cleanup);
 
+type PlanRow = { plan: string | null };
+
+const planColumns: ColumnDef<PlanRow>[] = [
+  { accessorKey: "plan", meta: { label: "Plan" } },
+];
+
+const planData: PlanRow[] = [{ plan: "p" }];
+
+function isPlanCell(
+  cell: Cell<PlanRow> | Cell<PlanRow, string | null>,
+): cell is Cell<PlanRow, string | null> {
+  return (
+    cell.column.id === "plan" && cell.getValue() === cell.row.original.plan
+  );
+}
+
+function SelectCellFixture({
+  onValueChange,
+}: {
+  onValueChange: (value: string | null) => void;
+}) {
+  const table = useTable({
+    features: dataTableFeatures,
+    data: planData,
+    columns: planColumns,
+  });
+
+  const row = table.getRowModel().rows[0];
+  assert.isDefined(row);
+  const cell = row.getAllCells()[0];
+  assert.isDefined(cell);
+
+  if (!isPlanCell(cell)) {
+    throw new Error("Unexpected table column or cell value");
+  }
+
+  return (
+    <SelectCell
+      value="p"
+      row={row}
+      cell={cell}
+      isEditing
+      clearable
+      options={[{ value: "p", label: "Premium" }]}
+      onValueChange={onValueChange}
+    />
+  );
+}
+
 describe("shared Base UI controls", () => {
   it("preserves state classes, render refs and button handlers", () => {
     const ref = createRef<HTMLButtonElement>();
     const renderedRef = createRef<HTMLButtonElement>();
-    const onClick = vi.fn();
+    const onClick = vi.fn<() => void>();
+
     const { rerender } = render(
       <Button
         ref={ref}
         className={(state) =>
           state.disabled ? "button-disabled" : "button-enabled"
         }
-        render={<button ref={renderedRef} onClick={onClick} />}
-      >
-        Save
-      </Button>,
+        render={
+          <button type="button" ref={renderedRef} onClick={onClick}>
+            Save
+          </button>
+        }
+      />,
     );
+
     const button = screen.getByRole("button", { name: "Save" });
     expect(button.className).toContain("button-enabled");
     expect(ref.current).toBe(button);
@@ -117,6 +171,7 @@ describe("shared Base UI controls", () => {
         </ToggleGroup>
       </>,
     );
+
     for (const [role, name] of [
       ["checkbox", "Consent"],
       ["switch", "Alerts"],
@@ -128,13 +183,16 @@ describe("shared Base UI controls", () => {
       expect(control.classList.contains("checked")).toBe(true);
       expect(control.getAttribute("aria-checked")).toBe("true");
     }
+
     expect(screen.getByRole("radiogroup").className).toContain("radio-root");
+
     for (const name of ["Bold", "Left"]) {
       const control = screen.getByRole("button", { name });
       expect(control.className).toContain("released");
       fireEvent.click(control);
       expect(control.className).toContain("pressed");
     }
+
     expect(
       screen.getByRole("group", { name: "Alignment" }).className,
     ).toContain("toggle-root");
@@ -160,6 +218,7 @@ describe("shared Base UI controls", () => {
     const { rerender } = render(
       <Slider defaultValue={20} thumbProps={{ "aria-label": "Volume" }} />,
     );
+
     expect(screen.getAllByRole("slider")).toHaveLength(1);
     expect(
       screen
@@ -212,6 +271,7 @@ describe("shared Base UI controls", () => {
         className={(state) => state.status}
       />,
     );
+
     expect(screen.getByRole("progressbar").className).toContain("progressing");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "30",
@@ -249,7 +309,7 @@ describe("shared Base UI controls", () => {
   });
 
   it("keeps a select cell's clear action outside its trigger and independently accessible", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<SelectCellFixture onValueChange={onValueChange} />);
     const trigger = screen.getByRole("combobox", { name: "Plan" });
     const clear = screen.getByRole("button", { name: "Clear Plan" });
@@ -259,36 +319,6 @@ describe("shared Base UI controls", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 });
-
-type PlanRow = { plan: string | null };
-const planColumns: ColumnDef<PlanRow>[] = [
-  { accessorKey: "plan", meta: { label: "Plan" } },
-];
-const planData: PlanRow[] = [{ plan: "p" }];
-function SelectCellFixture({
-  onValueChange,
-}: {
-  onValueChange: (value: string | null) => void;
-}) {
-  const table = useTable({
-    features: dataTableFeatures,
-    data: planData,
-    columns: planColumns,
-  });
-  const row = table.getRowModel().rows[0]!;
-  const cell = row.getAllCells()[0]! as Cell<PlanRow, string | null>;
-  return (
-    <SelectCell
-      value="p"
-      row={row}
-      cell={cell}
-      isEditing
-      clearable
-      options={[{ value: "p", label: "Premium" }]}
-      onValueChange={onValueChange}
-    />
-  );
-}
 
 function Fields() {
   const form = useAsymForm({
@@ -300,6 +330,7 @@ function Fields() {
       alerts: false,
     },
   });
+
   return (
     <form onSubmit={(event) => event.preventDefault()}>
       <form.AppField
@@ -337,8 +368,9 @@ function Fields() {
 
 function NumberForm({ allowEmpty = false }: { allowEmpty?: boolean }) {
   const form = useAsymForm({
-    defaultValues: { amount: 5 as number | undefined },
+    defaultValues: { amount: 5 },
   });
+
   return (
     <form>
       <form.AppField name="amount">
@@ -364,12 +396,13 @@ function NumberForm({ allowEmpty = false }: { allowEmpty?: boolean }) {
 
 function SubmissionForm({ onSubmit }: { onSubmit: () => Promise<void> }) {
   const form = useAsymForm({ defaultValues: { name: "Conrad" }, onSubmit });
+
   return (
     <form.AppForm>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit();
+          runDetached(form.handleSubmit());
         }}
       >
         <form.SubmitButton pendingChildren="Saving">Save</form.SubmitButton>
@@ -396,25 +429,27 @@ describe("TanStack Base UI field integration", () => {
   it("restores a required number after an empty edit and retains precise or out-of-range typed values for validation", () => {
     render(<NumberForm />);
     const input = screen.getByLabelText("Amount");
+    assert.instanceOf(input, HTMLInputElement);
     fireEvent.change(input, { target: { value: "" } });
     expect(screen.getByLabelText("Stored amount").textContent).toBe("5");
     fireEvent.blur(input);
-    expect((input as HTMLInputElement).value).toBe("5");
+    expect(input.value).toBe("5");
     fireEvent.change(input, { target: { value: "12.1234567" } });
     fireEvent.blur(input);
     expect(screen.getByLabelText("Stored amount").textContent).toBe(
       "12.1234567",
     );
-    expect((input as HTMLInputElement).value).toBe("12.1234567");
+    expect(input.value).toBe("12.1234567");
   });
 
   it("keeps optional number fields empty after blur", () => {
     render(<NumberForm allowEmpty />);
     const input = screen.getByLabelText("Amount");
+    assert.instanceOf(input, HTMLInputElement);
     fireEvent.change(input, { target: { value: "" } });
     fireEvent.blur(input);
     expect(screen.getByLabelText("Stored amount").textContent).toBe("empty");
-    expect((input as HTMLInputElement).value).toBe("");
+    expect(input.value).toBe("");
   });
 
   it("connects all control labels, descriptions and TanStack validation errors", async () => {
@@ -429,7 +464,10 @@ describe("TanStack Base UI field integration", () => {
       title
         .getAttribute("aria-describedby")
         ?.split(" ")
-        .map((id) => document.getElementById(id)?.textContent)
+        .map(
+          (id) =>
+            document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent,
+        )
         .join(" "),
     ).toContain("Shown publicly");
     fireEvent.blur(title);
@@ -438,9 +476,10 @@ describe("TanStack Base UI field integration", () => {
     );
     const errorId = title.getAttribute("aria-errormessage");
     expect(errorId).toBeTruthy();
-    expect(document.getElementById(errorId!)?.textContent).toBe(
-      "Title is required",
-    );
+    assert.isNotNull(errorId);
+    expect(
+      document.querySelector(`[id="${CSS.escape(errorId)}"]`)?.textContent,
+    ).toBe("Title is required");
     expect(title.getAttribute("aria-describedby")?.split(" ")).toContain(
       errorId,
     );

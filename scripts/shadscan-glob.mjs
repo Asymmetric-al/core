@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 export function normalizeScannerPatterns(patterns) {
   const normalize = (pattern) => pattern.replaceAll("\\", "/");
+
   return typeof patterns === "string"
     ? normalize(patterns)
     : patterns.map(normalize);
@@ -27,13 +28,17 @@ export function createScannerGlobHooks({
   return {
     resolve(specifier, context, nextResolve) {
       const resolved = nextResolve(specifier, context);
+
       if (
         platform !== "win32" ||
         specifier !== "tinyglobby" ||
         context.parentURL !== scannerURL
-      )
+      ) {
         return resolved;
+      }
+
       const dependency = JSON.stringify(resolved.url);
+
       const source = `
 export * from ${dependency};
 import { glob as originalGlob } from ${dependency};
@@ -43,6 +48,7 @@ export const glob = async (patterns, options) => normalizeScannerMatches(
   options,
 );
 `;
+
       return {
         url: `data:text/javascript,${encodeURIComponent(source)}`,
         shortCircuit: true,

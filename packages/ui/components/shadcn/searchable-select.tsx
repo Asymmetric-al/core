@@ -2,7 +2,8 @@
 
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "./button";
 import {
@@ -18,6 +19,8 @@ import {
 } from "./combobox";
 import { InputGroup, InputGroupAddon } from "./input-group";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isText } from "../../lib/guards";
+import { isEmptyNode } from "../../lib/react-node";
 
 export type SearchableSelectOption = {
   value: string;
@@ -26,7 +29,7 @@ export type SearchableSelectOption = {
 };
 
 type SearchableSelectProps = Pick<
-  ComboboxPrimitive.Root.Props<string, false>,
+  ComboboxPrimitive.Root.Props<string>,
   | "value"
   | "defaultValue"
   | "onValueChange"
@@ -50,6 +53,7 @@ type SearchableSelectProps = Pick<
     labelClassName?: string;
     placeholder?: ReactNode;
     contentClassName?: string;
+    contentWidth?: "trigger" | "wide";
     searchLabel?: string;
     renderOption?: (option: SearchableSelectOption) => ReactNode;
   };
@@ -60,6 +64,7 @@ function SearchableSelect({
   labelClassName,
   placeholder = "Select...",
   contentClassName,
+  contentWidth = "trigger",
   searchLabel,
   renderOption,
   className,
@@ -78,21 +83,22 @@ function SearchableSelect({
       }),
     [items],
   );
-  const controlName = typeof label === "string" ? label : ariaLabel;
+
+  const controlName = isText(label) ? label : ariaLabel;
 
   return (
     <Combobox items={collection} {...props}>
-      {label ? (
+      {isEmptyNode(label) ? null : (
         <ComboboxPrimitive.Label className={labelClassName}>
           {label}
         </ComboboxPrimitive.Label>
-      ) : null}
+      )}
       <ComboboxTrigger
         id={id}
         {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
         {...(ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : {})}
         {...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {})}
-        {...(ariaInvalid !== undefined ? { "aria-invalid": ariaInvalid } : {})}
+        {...(ariaInvalid === undefined ? {} : { "aria-invalid": ariaInvalid })}
         render={<Button variant="outline" />}
         className={mergeBaseUIClassName(
           "h-9 w-full justify-between text-sm font-normal",
@@ -110,20 +116,23 @@ function SearchableSelect({
       </ComboboxTrigger>
       <ComboboxContent
         aria-label={controlName ? `${controlName} options` : "Choose an option"}
+        width={contentWidth}
         className={contentClassName}
       >
-        <InputGroup className="m-2 mb-1 w-auto">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <ComboboxInput
-            aria-label={
-              searchLabel ??
-              (controlName ? `Search ${controlName}` : "Search options")
-            }
-            placeholder="Search..."
-          />
-        </InputGroup>
+        <div className="p-2 pb-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <ComboboxInput
+              aria-label={
+                searchLabel ??
+                (controlName ? `Search ${controlName}` : "Search options")
+              }
+              placeholder="Search..."
+            />
+          </InputGroup>
+        </div>
         <ComboboxEmpty>No options found.</ComboboxEmpty>
         <ComboboxList>
           {(option: SearchableSelectOption) => (

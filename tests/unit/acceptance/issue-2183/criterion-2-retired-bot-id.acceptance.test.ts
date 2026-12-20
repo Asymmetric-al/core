@@ -35,7 +35,7 @@ function deniedGithub() {
 }
 
 async function authorizeBot(id: number): Promise<boolean> {
-  return authorizeEveGithubActor({
+  return await authorizeEveGithubActor({
     actor: { id, login: "automation[bot]", type: "Bot" },
     approvedBotAccountIds: APPROVED_PR_AUTOMATION_BOT_IDS,
     request: deniedGithub(),
@@ -44,10 +44,10 @@ async function authorizeBot(id: number): Promise<boolean> {
 
 describe("issue #2183 done criterion 2", () => {
   it('criterion 2: "`authorizeEveGithubActor` returns `false` for actor `301_899_336` ... with `APPROVED_PR_AUTOMATION_BOT_IDS`"', async () => {
-    expect(
-      await authorizeBot(RETIRED_PR_LOOP_BOT_ID),
+    await expect(
+      authorizeBot(RETIRED_PR_LOOP_BOT_ID),
       "retired Core PR Loop bot 301_899_336 is still authorized",
-    ).toBe(false);
+    ).resolves.toBe(false);
     expect(APPROVED_PR_AUTOMATION_BOT_IDS.has(RETIRED_PR_LOOP_BOT_ID)).toBe(
       false,
     );
@@ -56,25 +56,27 @@ describe("issue #2183 done criterion 2", () => {
   it.each(KEPT_BOT_IDS)(
     'criterion 2: "and still returns `true` for `206_951_365`, `199_175_422` and `299_239_962` with `APPROVED_PR_AUTOMATION_BOT_IDS`" (%i)',
     async (id) => {
-      expect(
-        await authorizeBot(id),
+      await expect(
+        authorizeBot(id),
         `approved bot account ${id} is no longer authorized`,
-      ).toBe(true);
+      ).resolves.toBe(true);
     },
   );
 
   it('criterion 2: "A unit test in `tests/unit/eve-github-trigger-authorization.test.ts` shows ..." (static: the file exercises 301_899_336 and the three kept IDs)', () => {
     const source = readRepoFile(CRITERION_2_TEST_FILE);
-    const missing = [
-      ["301_899_336", /301_?899_?336/],
-      ["206_951_365", /206_?951_?365/],
-      ["199_175_422", /199_?175_?422/],
-      ["299_239_962", /299_?239_?962/],
-      ["authorizeEveGithubActor", /authorizeEveGithubActor/],
-      ["APPROVED_PR_AUTOMATION_BOT_IDS", /APPROVED_PR_AUTOMATION_BOT_IDS/],
-    ]
-      .filter(([, pattern]) => !(pattern as RegExp).test(source))
-      .map(([name]) => name);
+
+    const missing = (
+      [
+        ["301_899_336", /301_?899_?336/],
+        ["206_951_365", /206_?951_?365/],
+        ["199_175_422", /199_?175_?422/],
+        ["299_239_962", /299_?239_?962/],
+        ["authorizeEveGithubActor", /authorizeEveGithubActor/],
+        ["APPROVED_PR_AUTOMATION_BOT_IDS", /APPROVED_PR_AUTOMATION_BOT_IDS/],
+      ] satisfies [string, RegExp][]
+    ).flatMap(([name, pattern]) => (pattern.test(source) ? [] : [name]));
+
     expect(
       missing,
       `${CRITERION_2_TEST_FILE} does not mention: ${missing.join(", ")}`,

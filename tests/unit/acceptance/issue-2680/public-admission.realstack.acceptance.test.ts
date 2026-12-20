@@ -1,9 +1,11 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   ADMISSION_TABLES,
   ADMITTED_PATHS,
@@ -14,7 +16,7 @@ import {
 
 import type { Seeded } from "./public-admission-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -28,11 +30,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4c: public admission on the real database",
   () => {
     const id = admissionIds();
-    let db: pg.Client;
+    let db: Client;
     let seeded: Seeded;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
@@ -43,14 +45,18 @@ describe.skipIf(!ADMIN_URL)(
       await db?.end();
     });
 
-    async function read<T extends pg.QueryResultRow>(
+    async function read<T extends QueryResultRow>(
       sql: string,
       params: unknown[] = [],
       role?: string,
     ): Promise<T[]> {
       await db.query("savepoint read");
+
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
+
         return (await db.query<T>(sql, params)).rows;
       } finally {
         await db.query("rollback to savepoint read");
@@ -67,7 +73,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(ADMITTED_PATHS)(
       "admits %s on the Site its name serves, with the live release and whether it is listed",
       async (path) => {
-        expect(await admit(id.hosts.a, path)).toEqual([
+        await expect(admit(id.hosts.a, path)).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases[path],
@@ -78,9 +84,9 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("reads the same spelling of the name the verified-name lookup reads", async () => {
-      expect(
-        await admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
-      ).toEqual([
+      await expect(
+        admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
+      ).resolves.toEqual([
         {
           tenant_id: id.TA,
           release_id: seeded.releases["/about-us"],
@@ -90,23 +96,27 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("answers status alone with no path, and gives no release and no listing", async () => {
-      expect(await admit(id.hosts.a, null)).toEqual([
+      await expect(admit(id.hosts.a, null)).resolves.toEqual([
         { tenant_id: id.TA, release_id: null, listed: null },
       ]);
-      expect(await admit(id.hosts.a3, null)).toEqual([
+      await expect(admit(id.hosts.a3, null)).resolves.toEqual([
         { tenant_id: id.TA, release_id: null, listed: null },
       ]);
     });
 
     it("answers the same to authenticated and service_role", async () => {
-      for (const role of ["authenticated", "service_role"])
-        expect(await admit(id.hosts.a, "/about-us", role), role).toEqual([
+      for (const role of ["authenticated", "service_role"]) {
+        await expect(
+          admit(id.hosts.a, "/about-us", role),
+          role,
+        ).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/about-us"],
             listed: true,
           },
         ]);
+      }
     });
 
     it.each<[string, () => string | null, string | null]>([
@@ -136,13 +146,13 @@ describe.skipIf(!ADMIN_URL)(
       ["an over-long path", () => id.hosts.a, `/${"a".repeat(400)}`],
       ["a path with no page", () => id.hosts.a, "/nothing-here"],
     ])("refuses %s with no row", async (_label, host, path) => {
-      expect(await admit(host(), path)).toEqual([]);
+      await expect(admit(host(), path)).resolves.toEqual([]);
     });
 
     it.each(REFUSED_PATHS)(
       "refuses %s with no row: withdrawn, or a subject the publish check refuses",
       async (path) => {
-        expect(await admit(id.hosts.a, path)).toEqual([]);
+        await expect(admit(id.hosts.a, path)).resolves.toEqual([]);
       },
     );
 
@@ -153,6 +163,7 @@ describe.skipIf(!ADMIN_URL)(
           where h.tenant_id = $2`,
         [id.hosts.a, id.TA],
       );
+
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.map((r) => r.release_id)).not.toContain(
         seeded.navigationRelease,
@@ -160,14 +171,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses a closed project, then admits it once the fund reopens, with no republish", async () => {
-      expect(await admit(id.hosts.a, "/p-closed")).toEqual([]);
+      await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([]);
       await db.query("savepoint reopen");
+
       try {
         await db.query(
           "update public.funds set is_active = true where id = $1",
           [id.funds.closed],
         );
-        expect(await admit(id.hosts.a, "/p-closed")).toEqual([
+        await expect(admit(id.hosts.a, "/p-closed")).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/p-closed"],
@@ -180,7 +192,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the servable subject is the publish check's subject", () => {
-      const workerSets = (): Record<string, (string | null)[]> => ({
+      const workerSets = () => ({
         none: [],
         ok: [id.workers.ok],
         restricted: [id.workers.restricted],
@@ -192,7 +204,8 @@ describe.skipIf(!ADMIN_URL)(
         okAndRestricted: [id.workers.ok, id.workers.restricted],
         okTwiceAndNull: [id.workers.ok, id.workers.ok, null],
       });
-      const fundSets = (): Record<string, (string | null)[]> => ({
+
+      const fundSets = () => ({
         none: [],
         open: [id.funds.open],
         closed: [id.funds.closed],
@@ -214,18 +227,23 @@ describe.skipIf(!ADMIN_URL)(
         workers: (string | null)[],
         funds: (string | null)[],
         reach: string,
-      ): Promise<string | null> {
+      ) {
         await db.query("savepoint publish_check");
+        let failure: ReturnType<typeof pgError> | undefined;
+
         try {
-          await db.query(
-            "select private.check_publish_worker_safety($1, $2::uuid[], $3::uuid[], $4)",
-            [id.TA, workers, funds, reach],
-          );
-          return null;
-        } catch (error) {
-          const e = error as { code?: string; hint?: string };
-          expect(e.code).toBe("42501");
-          return e.hint ?? "no hint";
+          try {
+            await db.query(
+              "select private.check_publish_worker_safety($1, $2::uuid[], $3::uuid[], $4)",
+              [id.TA, workers, funds, reach],
+            );
+          } catch (error) {
+            failure = pgError(error);
+          }
+
+          expect(failure?.code).toBe(failure ? "42501" : undefined);
+
+          return failure ? (failure.hint ?? "no hint") : null;
         } finally {
           await db.query("rollback to savepoint publish_check");
         }
@@ -234,23 +252,35 @@ describe.skipIf(!ADMIN_URL)(
       it("agrees with check_publish_worker_safety on every worker, fund and reach", async () => {
         const results: string[] = [];
         const refusals = new Set<string>();
-        for (const [w, workers] of Object.entries(workerSets()))
-          for (const [f, funds] of Object.entries(fundSets()))
+
+        for (const [w, workers] of Object.entries(workerSets())) {
+          for (const [f, funds] of Object.entries(fundSets())) {
             for (const reach of ["listed", "link_only"]) {
               const refusal = await publishCheckRefusal(workers, funds, reach);
               const publishes = refusal === null;
-              const servable = (
-                await read<{ ok: boolean }>(
-                  "select private.site_release_servable($1, $2::uuid[], $3::uuid[], $4) as ok",
-                  [id.TA, workers, funds, reach],
-                )
-              )[0]!.ok;
-              if (refusal) refusals.add(refusal);
-              if (servable !== publishes)
+
+              const servable = readRequiredRow(
+                (
+                  await read<{ ok: boolean }>(
+                    "select private.site_release_servable($1, $2::uuid[], $3::uuid[], $4) as ok",
+                    [id.TA, workers, funds, reach],
+                  )
+                )[0],
+              ).ok;
+
+              if (refusal) {
+                refusals.add(refusal);
+              }
+
+              if (servable !== publishes) {
                 results.push(
                   `${w} ${f} ${reach}: publish ${publishes}, serve ${servable}`,
                 );
+              }
             }
+          }
+        }
+
         expect(results).toEqual([]);
         expect([...refusals].sort()).toEqual([
           "fund_closed_or_hidden",
@@ -273,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
              from pg_proc p
             where p.oid = 'public.admit_public_request(text,text)'::regprocedure`,
         );
+
         expect(rows).toEqual([
           {
             owner: "postgres",
@@ -294,7 +325,8 @@ describe.skipIf(!ADMIN_URL)(
             where p.oid = 'public.admit_public_request(text,text)'::regprocedure
               and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
         );
-        expect(rows[0]!.grantees).toEqual([
+
+        expect(readRequiredRow(rows[0]).grantees).toEqual([
           "anon",
           "authenticated",
           "service_role",
@@ -306,6 +338,7 @@ describe.skipIf(!ADMIN_URL)(
           `select r as role from unnest(array['anon','authenticated','service_role','tenant_guard']) r
             where has_function_privilege(r, 'private.site_release_servable(uuid,uuid[],uuid[],text)', 'EXECUTE')`,
         );
+
         expect(rows).toEqual([]);
       });
 
@@ -318,6 +351,7 @@ describe.skipIf(!ADMIN_URL)(
                 and has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')`,
             [table],
           );
+
           expect(rows).toEqual([]);
         },
       );

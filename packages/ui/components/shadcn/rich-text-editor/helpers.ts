@@ -5,6 +5,8 @@ import {
 
 import type { JSONContent } from "@tiptap/react";
 
+import { isObjectValue } from "../../../lib/guards";
+
 export {
   isAllowedPostLinkHref,
   normalizePostLinkHref,
@@ -24,21 +26,29 @@ export function isValidUrl(url: string): boolean {
   return isAllowedPostLinkHref(url);
 }
 
+function isTipTapDocument(value: unknown): value is JSONContent {
+  return isObjectValue(value) && "type" in value && value.type === "doc";
+}
+
+function parseTipTapDocument(value: string): JSONContent | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+
+    return isTipTapDocument(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Check whether a stored string is TipTap JSON or legacy plain text / HTML.
  */
 export function isRichText(value: string): boolean {
-  if (!value) return false;
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return (
-      parsed !== null &&
-      typeof parsed === "object" &&
-      (parsed as { type?: string }).type === "doc"
-    );
-  } catch {
+  if (!value) {
     return false;
   }
+
+  return parseTipTapDocument(value) !== null;
 }
 
 /**
@@ -46,20 +56,23 @@ export function isRichText(value: string): boolean {
  * Handles JSON (new), HTML, and plain text (legacy).
  */
 export function parseContent(value: string): JSONContent | string {
-  if (!value) return "";
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      (parsed as { type?: string }).type === "doc"
-    ) {
-      return parsed as JSONContent;
-    }
-  } catch {
-    // Not valid JSON — legacy plain text or HTML
+  if (!value) {
+    return "";
   }
-  return value;
+
+  return parseTipTapDocument(value) ?? value;
+}
+
+function extractTextFromNode(node: JSONContent): string {
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
+
+  if (!node.content) {
+    return "";
+  }
+
+  return node.content.map(extractTextFromNode).join("");
 }
 
 /**
@@ -67,28 +80,28 @@ export function parseContent(value: string): JSONContent | string {
  * Useful for search indexing, previews, or truncation.
  */
 export function extractPlainText(value: string): string {
-  if (!value) return "";
-  if (!isRichText(value)) {
-    return value.replace(/<[^>]*>?/gm, "").trim();
+  if (!value) {
+    return "";
   }
 
-  try {
-    const doc = JSON.parse(value) as JSONContent;
-    return extractTextFromNode(doc);
-  } catch {
-    return value;
-  }
-}
+  const doc = parseTipTapDocument(value);
 
-function extractTextFromNode(node: JSONContent): string {
-  if (node.type === "text") return node.text ?? "";
-  if (!node.content) return "";
-  return node.content.map(extractTextFromNode).join("");
+  if (doc === null) {
+    return value.replaceAll(/<[^>]*>?/gm, "").trim();
+  }
+
+  return extractTextFromNode(doc);
 }
 
 function docHasImage(node: JSONContent): boolean {
-  if (node.type === "image") return true;
-  if (!node.content) return false;
+  if (node.type === "image") {
+    return true;
+  }
+
+  if (!node.content) {
+    return false;
+  }
+
   return node.content.some(docHasImage);
 }
 
@@ -97,22 +110,22 @@ function docHasImage(node: JSONContent): boolean {
  * Supports TipTap JSON, legacy HTML, and plain text.
  */
 export function isPostContentEmpty(value: string): boolean {
-  if (!value || !value.trim()) return true;
-
-  if (isRichText(value)) {
-    try {
-      const doc = JSON.parse(value) as JSONContent;
-      const text = extractPlainText(value);
-      return text.trim().length === 0 && !docHasImage(doc);
-    } catch {
-      return true;
-    }
+  if (!value || !value.trim()) {
+    return true;
   }
 
-  const plain = value.replace(/<[^>]*>?/gm, "").trim();
+  const doc = parseTipTapDocument(value);
+
+  if (doc !== null) {
+    return extractTextFromNode(doc).trim().length === 0 && !docHasImage(doc);
+  }
+
+  const plain = value.replaceAll(/<[^>]*>?/gm, "").trim();
+
   const hasImg =
     value.includes("<img") ||
     value.toLowerCase().includes("data:image") ||
     value.includes('"type":"image"');
+
   return plain.length === 0 && !hasImg;
 }

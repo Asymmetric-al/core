@@ -1,98 +1,59 @@
+import { serviceClient, scopedClient } from "./staff-clients";
+import { staffRequests, staffRpc } from "./staff-requests";
+import type { Caller } from "./organization-funds-fixture";
+import { isText } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
 
+const USER = "00000000-0000-4000-9000-000000000001";
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
 const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
 const SITE = "00000000-0000-4000-8000-00000000c0c1";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-}));
+const session =
+  vi.fn<
+    (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
+  >();
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
+const staff = staffRequests("sites-fixture", async (url, request) => {
+  if (
+    request.headers.get("x-asym-assignment") !== ADMIN_ROW ||
+    ![
+      "/rest/v1/rpc/set_site_identity",
+      "/rest/v1/rpc/check_staff_session",
+    ].includes(url.pathname)
+  ) {
+    throw new Error("Unexpected site identity session");
+  }
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
-
-import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
+  return await staffRpc(url, request, USER, TENANT, session);
+});
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
   isTenantAdmin = false,
-): AuthContext {
-  const staffRole = membershipRole === "staff" ? "development" : null;
-  const assignmentId = isTenantAdmin ? ADMIN_ROW : STAFF_ROW;
+): Caller {
   return {
-    userId: "00000000-0000-4000-9000-000000000001",
+    userId: USER,
     email: "member@example.org",
     tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : membershipRole,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: membershipRole,
-        staffRole,
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId,
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole,
-      staffRole,
-      isTenantAdmin,
-    },
-    assignmentDenial: null,
+    role: membershipRole,
+    staffRole: membershipRole === "staff" ? "development" : null,
+    isTenantAdmin,
+    assignmentId: isTenantAdmin ? ADMIN_ROW : STAFF_ROW,
+    revision: "1",
     profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
   };
 }
 
@@ -103,10 +64,9 @@ function postIdentity(body: unknown, contentType = "application/json") {
       method: "POST",
       headers: {
         "content-type": contentType,
-        authorization: "Bearer sites-fixture",
-        "x-asym-tenant": OTHER_TENANT,
+        ...staff.headers(),
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: isText(body) ? body : JSON.stringify(body),
     },
   );
 }
@@ -117,11 +77,25 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   });
 
   afterEach(() => {
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    assert.deepEqual(serviceClient.mock.calls, []);
   });
 
   it("calls set_site_identity once with auth.tenantId and returns 200 with Cache-Control: no-store", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
+    const forged = postIdentity({
+      siteId: SITE,
+      name: "Alpha",
+      footerCredit: false,
+    });
+
+    forged.headers.set("x-asym-tenant", OTHER_TENANT);
+    const refused = await identityPOST(forged);
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get("x-asym-scope-refused")).toBe("no_assignment");
+    expect(scopedClient).not.toHaveBeenCalled();
+    expect(session).not.toHaveBeenCalled();
+
     const rpc = vi.fn().mockResolvedValue({
       data: {
         id: SITE,
@@ -134,7 +108,8 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
       },
       error: null,
     });
-    h.session.mockResolvedValue({ rpc });
+
+    session.mockImplementation(rpc);
 
     const res = await identityPOST(
       postIdentity({
@@ -143,9 +118,10 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         footerCredit: true,
       }),
     );
+
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       site: {
         id: SITE,
         name: "Hope International",
@@ -155,8 +131,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         footer_credit: true,
       },
     });
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("set_site_identity", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("set_site_identity", {
       p_tenant_id: TENANT,
       p_site_id: SITE,
       p_name: "Hope International",
@@ -165,15 +140,18 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   });
 
   it("refuses unacceptable names and malformed payloads before calling RPC", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     const rpc = vi.fn();
-    h.session.mockResolvedValue({ rpc });
+    session.mockImplementation(rpc);
 
     const badName = await identityPOST(
       postIdentity({ siteId: SITE, name: "  Leading", footerCredit: false }),
     );
+
     expect(badName.status).toBe(400);
-    expect(await badName.json()).toMatchObject({ code: "INVALID_NAME" });
+    await expect(badName.json()).resolves.toMatchObject({
+      code: "INVALID_NAME",
+    });
 
     for (const interiorBadName of [
       "North\u202ESite",
@@ -184,8 +162,9 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
       const interiorRefusal = await identityPOST(
         postIdentity({ siteId: SITE, name: interiorBadName }),
       );
+
       expect(interiorRefusal.status, interiorBadName).toBe(400);
-      expect(await interiorRefusal.json()).toMatchObject({
+      await expect(interiorRefusal.json()).resolves.toMatchObject({
         code: "INVALID_NAME",
       });
     }
@@ -193,8 +172,11 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     const badCredit = await identityPOST(
       postIdentity({ siteId: SITE, name: "Valid", footerCredit: "yes" }),
     );
+
     expect(badCredit.status).toBe(400);
-    expect(await badCredit.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(badCredit.json()).resolves.toMatchObject({
+      code: "INVALID_REQUEST",
+    });
 
     const extraField = await identityPOST(
       postIdentity({
@@ -204,12 +186,14 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         tenantId: OTHER_TENANT,
       }),
     );
+
     expect(extraField.status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("maps P0002 to 404, 42501 to 403, 23514 to 400, and rejects cross-tenant command output with 500", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({ data: null, error: { code: "P0002" } })
@@ -227,52 +211,70 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         },
         error: null,
       });
-    h.session.mockResolvedValue({ rpc });
+
+    session.mockImplementation(rpc);
 
     const notFound = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(notFound.status).toBe(404);
-    expect(await notFound.json()).toMatchObject({ code: "SITE_NOT_FOUND" });
+    await expect(notFound.json()).resolves.toMatchObject({
+      code: "SITE_NOT_FOUND",
+    });
 
     const forbidden = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(forbidden.status).toBe(403);
-    expect(await forbidden.json()).toMatchObject({ code: "NOT_PERMITTED" });
+    await expect(forbidden.json()).resolves.toMatchObject({
+      code: "NOT_PERMITTED",
+    });
 
     const invalid = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(invalid.status).toBe(400);
-    expect(await invalid.json()).toMatchObject({ code: "INVALID_NAME" });
+    await expect(invalid.json()).resolves.toMatchObject({
+      code: "INVALID_NAME",
+    });
 
     const tampered = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(tampered.status).toBe(500);
-    expect(await tampered.json()).toMatchObject({ code: "SITES_UNAVAILABLE" });
+    await expect(tampered.json()).resolves.toMatchObject({
+      code: "SITES_UNAVAILABLE",
+    });
   });
 
   it("refuses callers without sites.manage before touching RPC", async () => {
     const rpc = vi.fn();
-    h.session.mockResolvedValue({ rpc });
+    session.mockImplementation(rpc);
+
     for (const caller of [
       makeAuth("staff", false),
       makeAuth("donor", false),
       makeAuth("missionary", false),
     ]) {
-      h.auth.mockResolvedValueOnce(caller);
+      staff.select(caller);
+
       const res = await identityPOST(
         postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
       );
+
       expect(res.status).toBe(403);
     }
+
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("accepts partial name-only and footerCredit-only patches and rejects an empty patch (N7)", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({
@@ -299,11 +301,13 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         },
         error: null,
       });
-    h.session.mockResolvedValue({ rpc });
+
+    session.mockImplementation(rpc);
 
     const nameOnly = await identityPOST(
       postIdentity({ siteId: SITE, name: "Renamed Only" }),
     );
+
     expect(nameOnly.status).toBe(200);
     expect(rpc).toHaveBeenNthCalledWith(1, "set_site_identity", {
       p_tenant_id: TENANT,
@@ -315,6 +319,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     const creditOnly = await identityPOST(
       postIdentity({ siteId: SITE, footerCredit: false }),
     );
+
     expect(creditOnly.status).toBe(200);
     expect(rpc).toHaveBeenNthCalledWith(2, "set_site_identity", {
       p_tenant_id: TENANT,
@@ -325,13 +330,16 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
 
     const emptyPatch = await identityPOST(postIdentity({ siteId: SITE }));
     expect(emptyPatch.status).toBe(400);
-    expect(await emptyPatch.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(emptyPatch.json()).resolves.toMatchObject({
+      code: "INVALID_REQUEST",
+    });
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 
   it("thin Next.js route re-exports POST from @asym/api/admin/sites/identity", async () => {
     const route =
       await import("../../../../../apps/admin/app/api/admin/sites/identity/route");
+
     expect(route.POST).toBe(identityPOST);
   });
 });

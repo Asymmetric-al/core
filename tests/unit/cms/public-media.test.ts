@@ -87,6 +87,7 @@ describe("resolvePublicCmsMediaUrl", () => {
   it("admits absolute Vercel Blob public-store URLs (hosted Payload media origin)", () => {
     const blobUrl =
       "https://store123.public.blob.vercel-storage.com/web-studio/media/jane.jpg";
+
     expect(resolvePublicCmsMediaUrl(blobUrl, CMS_BASE_URL)).toBe(blobUrl);
     // Blob URLs do not need a CMS base — production media is absolute.
     expect(resolvePublicCmsMediaUrl(blobUrl, null)).toBe(blobUrl);
@@ -121,6 +122,7 @@ describe("resolvePublicCmsMediaUrl", () => {
       resolvePublicCmsMediaUrl("//evil.example.org/x.jpg", CMS_BASE_URL),
     ).toBeNull();
     expect(
+      // oxlint-disable-next-line no-script-url -- AL-2728: The media resolver must reject the literal script URL even with a CMS origin.
       resolvePublicCmsMediaUrl("javascript:alert(1)", CMS_BASE_URL),
     ).toBeNull();
     expect(
@@ -242,6 +244,7 @@ describe("resolveRenderablePublicCmsImage", () => {
   it("resolves Blob-backed absolute media URLs into a renderable image", () => {
     const blobUrl =
       "https://store123.public.blob.vercel-storage.com/web-studio/media/jane.jpg";
+
     expect(
       resolveRenderablePublicCmsImage(
         { ...PUBLIC_MEDIA, url: blobUrl },

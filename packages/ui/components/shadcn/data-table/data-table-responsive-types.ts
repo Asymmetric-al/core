@@ -20,18 +20,13 @@ import type * as React from "react";
 
 export type ViewMode = "table" | "card";
 
-export interface DataTableResponsiveProps<TData extends RowData, TValue> {
-  columns: ColumnDef<TData, TValue>[];
+export interface DataTableResponsiveProps<TData extends RowData> {
+  columns: ColumnDef<TData>[];
   data: TData[];
   /** Accessible name of the table, e.g. "Giving history". Defaults to "Data table". */
   label?: string;
   filterFields?: DataTableFilterField<TData>[];
   advancedFilterFields?: FilterFieldDefinition[];
-  /**
-   * TanStack column id for toolbar search.
-   * @deprecated Use `searchColumnId`.
-   */
-  searchKey?: string;
   /** TanStack column id for toolbar search (preferred). */
   searchColumnId?: string;
   searchPlaceholder?: string;
@@ -105,8 +100,10 @@ export interface DataTableResponsiveProps<TData extends RowData, TValue> {
 
 export const EMPTY_RESPONSIVE_FILTER_FIELDS: DataTableFilterField<unknown>[] =
   [];
+
 export const EMPTY_ADVANCED_FILTER_FIELDS: FilterFieldDefinition[] = [];
 export const EMPTY_RESPONSIVE_DATA_TABLE_CONFIG: DataTableConfig = {};
+
 export const EMPTY_RESPONSIVE_INITIAL_STATE: NonNullable<
-  DataTableResponsiveProps<RowData, unknown>["initialState"]
+  DataTableResponsiveProps<RowData>["initialState"]
 > = {};

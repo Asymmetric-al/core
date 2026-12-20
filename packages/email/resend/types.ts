@@ -57,7 +57,7 @@ export interface SendEmailOptions {
   html: string;
   text?: string;
   idempotencyKey: string;
-  tags?: Array<{ name: string; value: string }>;
+  tags?: { name: string; value: string }[];
   customArgs?: Record<string, string>;
   attachments?: EmailAttachment[];
 }

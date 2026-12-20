@@ -45,20 +45,25 @@ interface SupportTicketsPageProps {
   }>;
 }
 
-const ticketStatuses = ["open", "waiting", "resolved", "escalated"];
+const ticketStatuses: readonly (keyof typeof SUPPORT_TICKET_STATUS_LABELS)[] = [
+  "open",
+  "waiting",
+  "resolved",
+  "escalated",
+];
 
 function SupportTicketFilterForm({
   params,
   queues,
 }: {
   params: { queueId?: string; search?: string; status?: string };
-  queues: ReadonlyArray<{ id: string; label: string }>;
+  queues: readonly { id: string; label: string }[];
 }) {
   return (
     <form
       role="search"
       aria-label="Filter tickets"
-      className="grid gap-3 rounded-3xl border border-border bg-card p-4 md:grid-cols-[minmax(0,1fr)_180px_180px_auto]"
+      className="grid grid-cols-1 items-start gap-3 rounded-3xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]"
     >
       <div className="space-y-2">
         <Label className="sr-only" htmlFor="support-ticket-search">
@@ -68,11 +73,11 @@ function SupportTicketFilterForm({
           defaultValue={params.search ?? ""}
           id="support-ticket-search"
           name="search"
-          placeholder="Search tickets, contacts, tags"
+          placeholder="Search tickets"
           type="search"
         />
       </div>
-      <div className="space-y-2 md:w-45 md:shrink-0">
+      <div className="min-w-0">
         <Select
           items={[
             { value: "", label: "All tracks" },
@@ -105,20 +110,19 @@ function SupportTicketFilterForm({
           </SelectContent>
         </Select>
       </div>
-      <div className="space-y-2 md:w-45 md:shrink-0">
+      <div className="min-w-0">
         <Select
           items={[
             { value: "", label: "All statuses" },
             ...ticketStatuses.map((status) => ({
               value: status,
-              label:
-                SUPPORT_TICKET_STATUS_LABELS[
-                  status as keyof typeof SUPPORT_TICKET_STATUS_LABELS
-                ],
+              label: SUPPORT_TICKET_STATUS_LABELS[status],
             })),
           ]}
           defaultValue={
-            ticketStatuses.includes(params.status ?? "") ? params.status : ""
+            ticketStatuses.some((status) => status === params.status)
+              ? params.status
+              : ""
           }
           id="support-ticket-status"
           name="status"
@@ -131,11 +135,7 @@ function SupportTicketFilterForm({
             <SelectItem value="">All statuses</SelectItem>
             {ticketStatuses.map((status) => (
               <SelectItem key={status} value={status}>
-                {
-                  SUPPORT_TICKET_STATUS_LABELS[
-                    status as keyof typeof SUPPORT_TICKET_STATUS_LABELS
-                  ]
-                }
+                {SUPPORT_TICKET_STATUS_LABELS[status]}
               </SelectItem>
             ))}
           </SelectContent>
@@ -163,6 +163,7 @@ export default async function SupportTicketsPage({
 }: SupportTicketsPageProps) {
   const params = (await searchParams) ?? {};
   let model;
+
   try {
     model = await loadSupportTicketList(toSearchParams(params));
   } catch (error) {
@@ -233,8 +234,10 @@ export default async function SupportTicketsPage({
       </PageShell>
     );
   }
+
   const queueSummaries = deriveSupportQueueSummaries(model);
   const tickets = model.tickets;
+
   const filtered = Boolean(
     params.search?.trim() || params.queueId || params.status,
   );

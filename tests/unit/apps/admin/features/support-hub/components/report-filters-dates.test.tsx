@@ -30,8 +30,12 @@ afterEach(() => {
 
 afterAll(() => {
   vi.useRealTimers();
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
+
+  if (ORIGINAL_TZ === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = ORIGINAL_TZ;
+  }
 });
 
 function renderFilters(searchParams = "") {
@@ -45,16 +49,16 @@ function renderFilters(searchParams = "") {
 describe("ReportFilters dates", () => {
   it("defaults To to the viewer's today, not the UTC date", () => {
     renderFilters();
-    const to = screen.getByLabelText("To") as HTMLInputElement;
-    const from = screen.getByLabelText("From") as HTMLInputElement;
+    const to = screen.getByLabelText<HTMLInputElement>("To");
+    const from = screen.getByLabelText<HTMLInputElement>("From");
     expect(to.value).toBe("2026-11-10");
     expect(from.value).toBe("2026-10-11");
   });
 
   it("shows a linked window as the local days it covers", () => {
     renderFilters("?from=2026-10-31T17:00:00.000Z&to=2026-11-07T17:00:00.000Z");
-    const to = screen.getByLabelText("To") as HTMLInputElement;
-    const from = screen.getByLabelText("From") as HTMLInputElement;
+    const to = screen.getByLabelText<HTMLInputElement>("To");
+    const from = screen.getByLabelText<HTMLInputElement>("From");
     expect(from.max).toBe(to.value);
     expect(to.min).toBe(from.value);
     expect(from.value).toBe("2026-11-01");

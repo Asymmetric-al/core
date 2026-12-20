@@ -62,12 +62,6 @@ export interface DataTableRowMutationAction<TData extends RowData> {
   type: "update" | "delete";
 }
 
-/**
- * @deprecated Use `DataTableRowMutationAction` — distinct from `DataTableInteractiveRowAction`.
- */
-export type DataTableRowAction<TData extends RowData> =
-  DataTableRowMutationAction<TData>;
-
 /** Toolbar / menu actions on a row (table buttons, dropdown, cards). */
 export interface DataTableInteractiveRowAction<TData> {
   /** Optional stable key when multiple actions share the same label. */
@@ -158,7 +152,6 @@ declare module "@tanstack/react-table" {
   // parameter list (including names) must mirror the upstream declaration
   // exactly or declaration merging fails with TS2428, so the unused
   // TFeatures parameter cannot take a leading underscore.
-  /* oxlint-disable eslint/no-unused-vars -- TS2428 requires the upstream type parameter list verbatim (AL-2728) */
   interface ColumnMeta<
     TFeatures extends TableFeatures,
     TData extends RowData,
@@ -174,7 +167,6 @@ declare module "@tanstack/react-table" {
     enableResizing?: boolean;
     sticky?: "left" | "right";
   }
-  /* oxlint-enable eslint/no-unused-vars */
 }
 
 export type {

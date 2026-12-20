@@ -1,62 +1,20 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import "next/dist/server/node-environment-baseline";
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-
-const navigation = vi.hoisted(() => ({
-  pathname: "/login",
-  push: vi.fn(),
-  replace: vi.fn(),
-  refresh: vi.fn(),
-}));
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => navigation,
-}));
-// The shell as app/layout.tsx composes it, its workspace gate resolved once
-// for a workspace page (council round 1, A24; ./layout-shell.tsx).
-vi.mock("next/headers", () => ({
-  headers: async () =>
-    new Headers({
-      "x-asym-pathname": "/00000000-0000-0000-0000-000000000001/tasks",
-    }),
-}));
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: async () => ({
-    isAuthenticated: true,
-    userId: "00000000-0000-4000-8000-0000000e2e40",
-    tenantId: "00000000-0000-0000-0000-000000000001",
-    role: "missionary",
-  }),
-  hasAnyContextRole: () => true,
-}));
-vi.mock("@asym/auth/tenant-server", () => ({
-  readDocumentScope: async () => ({
-    userId: "00000000-0000-4000-8000-0000000e2e40",
-    tenantId: "00000000-0000-0000-0000-000000000001",
-    assignmentId: "00000000-0000-4000-8000-0000000e2e41",
-    addressPrefix: "/00000000-0000-0000-0000-000000000001",
-  }),
-  redirectInTenant: async () => {
-    throw new Error("the workspace gate redirected");
-  },
-}));
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
-}));
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-  // The sidebar identity subscribes to client auth state; stay "loading".
-  subscribeToClientAuthState: () => () => {},
-}));
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-  usePendingFollowRequestCount: () => ({ data: undefined }),
-}));
-
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import LoginLoading from "../../../../apps/missionary/app/(auth)/login/loading";
 import ForgotPasswordPage from "../../../../apps/missionary/app/forgot-password/page";
 import ResetPasswordLoading from "../../../../apps/missionary/app/forgot-password/reset/loading";
@@ -69,33 +27,90 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-
-import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
-
+import { workspaceShell } from "./workspace-request";
+import { LAYOUT_PREFIX } from "./layout-shell";
 import type { ReactElement, ReactNode } from "react";
 
+const navigation = vi.hoisted(() => ({
+  pathname: "/login",
+  bfcacheId: "account",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+}));
+
+// The shell as app/layout.tsx composes it, its workspace gate resolved once
+// for a workspace page (council round 1, A24; ./layout-shell.tsx).
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missionary shell reads the font variables during module evaluation. Vitest cannot run the local font build transform.
+vi.mock("next/font/local", () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
+}));
+
+const unexpected: string[] = [];
+
 let layoutShell: (children: ReactNode) => ReactElement;
+
 beforeAll(async () => {
-  layoutShell = await shellFromLayout();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+
+  try {
+    layoutShell = await workspaceShell();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 /** The shell exactly as `app/layout.tsx` composes it (A24). */
 function Shell({ children }: { children: ReactNode }) {
-  return layoutShell(children);
+  return (
+    <PathnameContext value={navigation.pathname}>
+      <AppRouterContext value={navigation}>
+        {layoutShell(children)}
+      </AppRouterContext>
+    </PathnameContext>
+  );
 }
 
 const clients: QueryClient[] = [];
+
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "scrollIntoView",
 );
+
 beforeEach(() => {
   setPlatform("other");
   navigation.pathname = "/login";
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json({ roles: {} })),
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const request = `${init?.method ?? "GET"} ${path}`;
+
+      if (
+        [
+          "GET /api/auth/session?profile=1",
+          "GET /api/missionary/portal",
+          "GET /api/follower-requests?status=pending",
+        ].includes(request)
+      ) {
+        return await new Promise<Response>(() => {});
+      }
+
+      if (request === "GET /api/auth/session") {
+        return Response.json({ user: null });
+      }
+
+      if (request === "GET /api/auth/demo-account") {
+        return Response.json({ roles: {} });
+      }
+
+      unexpected.push(request);
+      throw new Error(request);
+    }),
   );
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: media.includes("max-width"),
@@ -115,10 +130,16 @@ beforeEach(() => {
     value: vi.fn(),
   });
 });
+
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
@@ -134,12 +155,23 @@ function compose(children: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   clients.push(client);
+
   return (
     <QueryClientProvider client={client}>
       <Shell>{children}</Shell>
     </QueryClientProvider>
   );
+}
+
+function renderServerMarkup(markup: string) {
+  const view = render(<div />);
+  const host = view.container.firstElementChild;
+  assert.isNotNull(host);
+  host.innerHTML = markup;
+
+  return view;
 }
 
 function expectStandalone(view: ReturnType<typeof render>) {
@@ -157,26 +189,29 @@ function expectStandalone(view: ReturnType<typeof render>) {
   expect(view.getAllByRole("main")).toHaveLength(1);
 }
 
-it("server-renders login loading without any dashboard chrome", () => {
+test("server-renders login loading without any dashboard chrome", () => {
   const markup = renderToString(
     <Shell>
       <LoginLoading />
     </Shell>,
   );
-  const view = render(<div dangerouslySetInnerHTML={{ __html: markup }} />);
+
+  const view = renderServerMarkup(markup);
   expectStandalone(view);
   expect(view.getByRole("main").getAttribute("aria-busy")).toBe("true");
   expect(view.getByRole("status", { name: "Loading sign-in" })).toBeTruthy();
 });
 
-it("server-renders registration loading with one full-page content landmark", () => {
+test("server-renders registration loading with one full-page content landmark", () => {
   navigation.pathname = "/register";
+
   const markup = renderToString(
     <Shell>
       <RegisterLoading />
     </Shell>,
   );
-  const view = render(<div dangerouslySetInnerHTML={{ __html: markup }} />);
+
+  const view = renderServerMarkup(markup);
   expect(view.getAllByRole("main")).toHaveLength(1);
   expect(view.getByRole("main").getAttribute("aria-busy")).toBe("true");
   expect(
@@ -224,47 +259,46 @@ const accountScreens = [
   ["/no-access", <NoAccessPage key="no-access" />],
 ] as const;
 
-it.each(accountScreens)(
+test.each(accountScreens)(
   "renders %s standalone before hydration and on mount",
   (pathname, content) => {
     navigation.pathname = pathname;
-    const serverView = render(
-      <div
-        dangerouslySetInnerHTML={{ __html: renderToString(compose(content)) }}
-      />,
-    );
+
+    const serverView = renderServerMarkup(renderToString(compose(content)));
     expectStandalone(serverView);
     serverView.unmount();
     const view = render(compose(content));
     expectStandalone(view);
     // The account component owns the frame; no padded workspace ancestor remains.
     expect(view.container.firstElementChild).toBe(view.getByRole("main"));
-    if (pathname === "/register") {
-      expect(
-        view.getByText(/Self-service registration is not available/),
-      ).toBeTruthy();
-      expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
-    }
-    if (pathname === "/forgot-password") {
-      expect(
-        view.getByRole("button", { name: "Send reset link" }),
-      ).toBeTruthy();
-      expect(
-        view
-          .getByRole("link", { name: "Back to sign in" })
-          .getAttribute("href"),
-      ).toBe("/login");
-    }
+
+    expect(
+      view.queryByText(/Self-service registration is not available/) !== null,
+    ).toBe(pathname === "/register");
+    expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Send reset link" }) !== null,
+    ).toBe(pathname === "/forgot-password");
+
+    const back =
+      pathname === "/forgot-password"
+        ? view.getByRole("link", { name: "Back to sign in" })
+        : null;
+
+    expect(back?.getAttribute("href")).toBe(
+      pathname === "/forgot-password" ? "/login" : undefined,
+    );
   },
 );
 
-it.each([
+test.each([
   "/login/anything",
   "/register/step",
   "/forgot-password/sent",
   "/no-access/anything",
 ])("keeps the account sub-route %s outside the workspace shell", (pathname) => {
   navigation.pathname = pathname;
+
   const view = render(
     compose(
       <main>
@@ -272,6 +306,7 @@ it.each([
       </main>,
     ),
   );
+
   expectStandalone(view);
   expect(view.container.firstElementChild).toBe(view.getByRole("main"));
 });
@@ -280,7 +315,7 @@ it.each([
 // never had pages for (council round 1, A13). Workspace pages are tenant
 // addresses; /auth/callback is a route handler, where the layout's gate
 // renders nothing (A24).
-it.each([
+test.each([
   LAYOUT_PREFIX,
   `${LAYOUT_PREFIX}/tasks`,
   `${LAYOUT_PREFIX}/login-history`,
@@ -299,7 +334,7 @@ it.each([
   ).toBeTruthy();
 });
 
-it.each(["/boneyard", "/boneyard/capture"])(
+test.each(["/boneyard", "/boneyard/capture"])(
   "preserves the special capture frame on %s",
   (pathname) => {
     navigation.pathname = pathname;
@@ -313,17 +348,19 @@ it.each(["/boneyard", "/boneyard/capture"])(
   },
 );
 
-it.each(["palette", "sidebar"])(
+test.each(["palette", "sidebar"])(
   "unmounts an open %s portal and both workspace shortcuts on login, then restores navigation",
   async (overlay) => {
     navigation.pathname = `${LAYOUT_PREFIX}/tasks`;
     const view = render(compose(<h1>Tasks</h1>));
-    fireEvent.click(
-      view.getAllByRole("button", {
-        name:
-          overlay === "palette" ? "Search missionary pages" : "Toggle Sidebar",
-      })[0]!,
-    );
+
+    const entry = view.getAllByRole("button", {
+      name:
+        overlay === "palette" ? "Search missionary pages" : "Toggle Sidebar",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     await view.findByRole("dialog", {
       name: overlay === "palette" ? "Missionary navigation" : "Sidebar",
     });
@@ -332,6 +369,7 @@ it.each(["palette", "sidebar"])(
     view.rerender(compose(<LoginLoading />));
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expectStandalone(view);
+
     for (const key of ["b", "k"]) {
       const shortcut = new KeyboardEvent("keydown", {
         key,
@@ -339,18 +377,21 @@ it.each(["palette", "sidebar"])(
         bubbles: true,
         cancelable: true,
       });
+
       fireEvent(document.body, shortcut);
       expect(shortcut.defaultPrevented).toBe(false);
     }
 
     navigation.pathname = `${LAYOUT_PREFIX}/tasks`;
     view.rerender(compose(<h1>Tasks</h1>));
+
     const shortcut = new KeyboardEvent("keydown", {
       key: "k",
       ctrlKey: true,
       bubbles: true,
       cancelable: true,
     });
+
     fireEvent(document.body, shortcut);
     expect(shortcut.defaultPrevented).toBe(true);
     await view.findByRole("dialog", { name: "Missionary navigation" });

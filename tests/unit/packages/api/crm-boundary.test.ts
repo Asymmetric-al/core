@@ -2,9 +2,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
+
 const bannedAppPatterns = [
   /@asym\/api\/crm\/client/,
   /packages\/api\/src\/crm\/client/,
@@ -12,6 +14,7 @@ const bannedAppPatterns = [
   /TWENTY_WEBHOOK_SECRET/,
   /NEXT_PUBLIC_TWENTY_/,
 ];
+
 const retiredTwentyExports = [
   "./admin/crm/gateway",
   "./admin/crm/twenty-health",
@@ -21,6 +24,7 @@ const retiredTwentyExports = [
   "./admin/crm/sync/reconcile",
   "./health/crm",
 ];
+
 const retiredTwentyPaths = [
   "packages/api/src/crm/client/index.ts",
   "packages/api/src/crm/gateway.ts",
@@ -47,7 +51,7 @@ const retiredTwentyPaths = [
 ];
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function repoExists(relativePath: string) {
@@ -62,10 +66,12 @@ function collectSourceFiles(directoryPath: string): string[] {
   return readdirSync(directoryPath, { withFileTypes: true }).flatMap(
     (entry) => {
       const entryPath = path.join(directoryPath, entry.name);
+
       if (entry.isDirectory()) {
         if (entry.name === ".next" || entry.name === "node_modules") {
           return [];
         }
+
         return collectSourceFiles(entryPath);
       }
 
@@ -80,11 +86,9 @@ function collectSourceFiles(directoryPath: string): string[] {
 
 describe("Twenty CRM package and app boundary", () => {
   it("keeps Asym CRM notes and relationships exports without Twenty surfaces", () => {
-    const packageJson = JSON.parse(
-      readRepoFile("packages/api/package.json"),
-    ) as {
-      exports: Record<string, string>;
-    };
+    const packageJson = z
+      .object({ exports: z.record(z.string(), z.unknown()) })
+      .parse(JSON.parse(readRepoFile("packages/api/package.json")));
 
     expect(packageJson.exports["./crm"]).toBe("./src/crm/index.ts");
     expect(packageJson.exports["./admin/crm/notes"]).toBe(
@@ -108,13 +112,13 @@ describe("Twenty CRM package and app boundary", () => {
   it("keeps app source from importing raw Twenty clients or server-only secrets", () => {
     const violations = collectSourceFiles(path.join(repoRoot, "apps"))
       .flatMap((filePath) => {
-        const source = readFileSync(filePath, "utf8");
-        return bannedAppPatterns
-          .filter((pattern) => pattern.test(source))
-          .map(
-            (pattern) =>
-              `${path.relative(repoRoot, filePath)} matched ${pattern.source}`,
-          );
+        const source = readFileSync(filePath, "utf-8");
+
+        return bannedAppPatterns.flatMap((pattern) =>
+          pattern.test(source)
+            ? [`${path.relative(repoRoot, filePath)} matched ${pattern.source}`]
+            : [],
+        );
       })
       .sort();
 

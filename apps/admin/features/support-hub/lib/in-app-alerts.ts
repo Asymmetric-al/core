@@ -36,9 +36,17 @@ function isSlaAtRisk(conversation: SupportConversation, now: string): boolean {
     conversation.firstRespondedAt === null
       ? conversation.firstResponseDueAt
       : conversation.nextResponseDueAt;
-  if (!due) return false;
-  if (isPastDue(due, now)) return true;
+
+  if (!due) {
+    return false;
+  }
+
+  if (isPastDue(due, now)) {
+    return true;
+  }
+
   const minutes = minutesBetween(now, due);
+
   return minutes !== null && minutes <= SLA_RISK_MINUTES;
 }
 
@@ -58,11 +66,15 @@ export function computeInAppAlerts({
   preferences: InAppPreferences;
   now: string;
 }): InAppAlerts {
-  if (!agentId) return { unreadAssigned: null, slaAtRisk: null };
+  if (!agentId) {
+    return { unreadAssigned: null, slaAtRisk: null };
+  }
+
   const mine = conversations.filter(
     (conversation) =>
       conversation.assignee?.id === agentId && isActive(conversation),
   );
+
   return {
     unreadAssigned: preferences.inAppAssignments
       ? mine.filter((conversation) => conversation.unreadCount > 0).length

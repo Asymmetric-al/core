@@ -1,36 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { offlineRequests } from "../staff-requests";
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
-
-const getAuthContextMock = vi.hoisted(() => vi.fn());
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
-
-vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: vi.fn(async () => ({})),
-  }),
-);
-
-vi.mock(
-  "../../../../../../packages/api/src/admin/support-hub/adapter",
-  async () => {
-    const actual = await vi.importActual<
-      typeof import("../../../../../../packages/api/src/admin/support-hub/adapter")
-    >("../../../../../../packages/api/src/admin/support-hub/adapter");
-    return {
-      ...actual,
-      supportHubAdapter: actual.inMemorySupportHubAdapter,
-    };
-  },
-);
-
 import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import {
   __resetInMemorySupportHubStore,
@@ -49,7 +28,19 @@ import {
   POST as postView,
 } from "../../../../../../apps/admin/app/api/admin/support/saved-views/route";
 
+import type { getAuthContext } from "@asym/auth/context";
+import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
+
+const getAuthContextMock = vi.fn<typeof getAuthContext>();
+
+aroundEach(async (run) => {
+  await runWithSupportRouteServices(
+    { readAuth: getAuthContextMock, adapter: inMemorySupportHubAdapter },
+    run,
+  );
+});
 // Fixture agents: Emily (admin@givehope.org) and David (care@givehope.org).
+
 const EMILY = "agent-emily-thompson";
 const DAVID = "agent-david-rodriguez";
 
@@ -64,7 +55,7 @@ function signIn(email: string, role: "staff" | "admin") {
       tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
       userId: `auth-${email}`,
       membershipRole: "staff",
-      staffRole: "operations",
+      staffRole: "development",
       isTenantAdmin: role === "admin",
       revision: "1",
     },
@@ -82,6 +73,7 @@ function json(method: string, body: unknown): Request {
     method,
     headers: {
       "content-type": "application/json",
+      authorization: "Bearer fixture",
       cookie: SESSION_COOKIE,
     },
     body: JSON.stringify(body),
@@ -100,7 +92,7 @@ const prefs = (agentId: string) => ({
 
 const view = (name: string, scope: "personal" | "workspace") => ({
   name,
-  slug: name.toLowerCase().replace(/\s+/g, "-"),
+  slug: name.toLowerCase().replaceAll(/\s+/g, "-"),
   ownerAgentId: null,
   scope,
   filter: {
@@ -115,7 +107,14 @@ const view = (name: string, scope: "personal" | "workspace") => ({
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
-beforeEach(() => __resetInMemorySupportHubStore());
+offlineRequests(async () => {
+  throw new Error("Unexpected Support Hub request");
+});
+
+beforeEach(() => {
+  __resetInMemorySupportHubStore();
+});
+
 afterEach(() => {
   __resetInMemorySupportHubStore();
   getAuthContextMock.mockReset();
@@ -124,28 +123,32 @@ afterEach(() => {
 describe("notification preferences routes", () => {
   it("lists only the staff member's own preferences and says what they can change", async () => {
     signIn("care@givehope.org", "staff");
+
     const response = await getPreferences(
       new Request("https://example.org/api/admin/support", {
-        headers: { cookie: SESSION_COOKIE },
+        headers: { authorization: "Bearer fixture", cookie: SESSION_COOKIE },
       }),
     );
-    const body = (await response.json()) as {
-      preferences: Array<{ agentId: string }>;
-      access: unknown;
-    };
-    expect(body.preferences.map((row) => row.agentId)).toEqual([DAVID]);
-    expect(body.access).toEqual({ agentId: DAVID, canManageAll: false });
+
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({ preferences: [{ agentId: DAVID }] });
+    expect(body).toHaveProperty("access", {
+      agentId: DAVID,
+      canManageAll: false,
+    });
   });
 
   it("answers 403 with a plain reason when staff change someone else's preferences", async () => {
     signIn("care@givehope.org", "staff");
     const response = await patchPreferences(json("PATCH", prefs(EMILY)));
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "You can only change your own notification preferences.",
     });
+
     const emily =
       await inMemorySupportHubAdapter.notificationPreferences.get(EMILY);
+
     expect(emily?.inAppAssignments).not.toBe(false);
   });
 
@@ -161,7 +164,8 @@ describe("saved view routes", () => {
     signIn("care@givehope.org", "staff");
     const response = await postView(json("POST", view("Team", "workspace")));
     expect(response.status).toBe(403);
-    expect(((await response.json()) as { error: string }).error).toBe(
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
       "Only support admins can share a view with the whole workspace.",
     );
   });
@@ -170,42 +174,66 @@ describe("saved view routes", () => {
     signIn("care@givehope.org", "staff");
     const response = await postView(json("POST", view("Mine", "personal")));
     expect(response.status).toBe(201);
-    const body = (await response.json()) as {
-      savedView: { ownerAgentId: string | null };
-    };
-    expect(body.savedView.ownerAgentId).toBe(DAVID);
+
+    await expect(response.json()).resolves.toHaveProperty(
+      "savedView.ownerAgentId",
+      DAVID,
+    );
   });
 
   it("refuses staff renaming or deleting another agent's view", async () => {
     signIn("admin@givehope.org", "admin");
-    const created = (await (
-      await postView(json("POST", view("Emily only", "personal")))
-    ).json()) as { savedView: { id: string; ownerAgentId: string | null } };
+
+    const created = z
+      .object({
+        savedView: z.object({
+          id: z.string(),
+          ownerAgentId: z.string().nullable(),
+        }),
+      })
+      .parse(
+        await (
+          await postView(json("POST", view("Emily only", "personal")))
+        ).json(),
+      );
+
     expect(created.savedView.ownerAgentId).toBe(EMILY);
     const id = created.savedView.id;
 
     signIn("care@givehope.org", "staff");
-    const listed = (await (
-      await getViews(
-        new Request("https://example.org/api/admin/support", {
-          headers: { cookie: SESSION_COOKIE },
-        }),
-      )
-    ).json()) as { savedViews: Array<{ id: string }> };
+
+    const listed = z
+      .object({ savedViews: z.array(z.object({ id: z.string() })) })
+      .parse(
+        await (
+          await getViews(
+            new Request("https://example.org/api/admin/support", {
+              headers: {
+                authorization: "Bearer fixture",
+                cookie: SESSION_COOKIE,
+              },
+            }),
+          )
+        ).json(),
+      );
+
     expect(listed.savedViews.map((row) => row.id)).not.toContain(id);
 
     const rename = await patchView(
       json("PATCH", view("Taken", "personal")),
       params(id),
     );
+
     expect(rename.status).toBe(403);
+
     const remove = await deleteView(
       new Request("https://example.org/api/admin/support", {
         method: "DELETE",
-        headers: { cookie: SESSION_COOKIE },
+        headers: { authorization: "Bearer fixture", cookie: SESSION_COOKIE },
       }),
       params(id),
     );
+
     expect(remove.status).toBe(403);
     expect(
       (await inMemorySupportHubAdapter.savedViews.list()).some(

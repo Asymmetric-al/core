@@ -11,8 +11,10 @@ import {
 import { publishEveGithubMonitorComment } from "@asym/api/eve/github-review";
 import { describe, expect, it, vi } from "vitest";
 
+import { assertNever } from "../../../../packages/api/src/eve/value-guards";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
+
 import type {
-  EveEngineeringFinding,
   EveEngineeringMonitorConfig,
   EveEngineeringMonitorEvidence,
 } from "@asym/api/eve/engineering-monitors";
@@ -23,11 +25,13 @@ const NOW = "2026-07-18T08:30:00.000Z";
 
 function config(type: EveEngineeringMonitorConfig["type"]) {
   return {
-    ...createEveEngineeringMonitorDefaults({
-      now: NOW,
-      policyVersion: 7,
-      tenantId: TENANT_ID,
-    }).find((candidate) => candidate.type === type)!,
+    ...defined(
+      createEveEngineeringMonitorDefaults({
+        now: NOW,
+        policyVersion: 7,
+        tenantId: TENANT_ID,
+      }).find((candidate) => candidate.type === type),
+    ),
     enabled: true,
     paused: false,
   };
@@ -62,8 +66,9 @@ function evidence(
     targetId: "target:42",
     targetRevision: "abc123",
   };
+
   switch (type) {
-    case "ci_failure":
+    case "ci_failure": {
       return {
         ...base,
         type,
@@ -71,7 +76,9 @@ function evidence(
         conclusion: "failure",
         workflowName: "CI",
       };
-    case "stale_pull_request":
+    }
+
+    case "stale_pull_request": {
       return {
         ...base,
         type,
@@ -81,7 +88,9 @@ function evidence(
         pullRequestNumber: 42,
         thresholdSeconds: 604_800,
       };
-    case "failing_eval":
+    }
+
+    case "failing_eval": {
       return {
         ...base,
         type,
@@ -90,7 +99,9 @@ function evidence(
         judgeStatus: "not_used",
         suite: "Eve Runtime Evaluations",
       };
-    case "dependency_security_alert":
+    }
+
+    case "dependency_security_alert": {
       return {
         ...base,
         type,
@@ -99,7 +110,9 @@ function evidence(
         affectedScope: "zod:runtime",
         alertSource: "dependabot",
       };
-    case "protected_area_pull_request":
+    }
+
+    case "protected_area_pull_request": {
       return {
         ...base,
         type,
@@ -107,7 +120,9 @@ function evidence(
         pullRequestNumber: 42,
         reviewState: "review_requested",
       };
-    case "budget_rate_limit":
+    }
+
+    case "budget_rate_limit": {
       return {
         ...base,
         type,
@@ -115,8 +130,13 @@ function evidence(
         resetAt: "2026-07-18T09:00:00.000Z",
         scope: "core",
         status: "exhausted",
-        total: 5_000,
+        total: 5000,
       };
+    }
+
+    default: {
+      return assertNever(type);
+    }
   }
 }
 
@@ -127,6 +147,7 @@ describe("Eve engineering health monitors", () => {
       policyVersion: 7,
       tenantId: TENANT_ID,
     });
+
     expect(values.map((value) => value.type)).toEqual([
       ...EVE_ENGINEERING_MONITOR_TYPES,
     ]);
@@ -147,8 +168,10 @@ describe("Eve engineering health monitors", () => {
     );
     expect(() =>
       parseEveEngineeringMonitorType("product_opportunity_scan"),
-    ).toThrow();
-    expect(() => parseEveEngineeringMonitorType("customer_health")).toThrow();
+    ).toThrow("Invalid option");
+    expect(() => parseEveEngineeringMonitorType("customer_health")).toThrow(
+      "Invalid option",
+    );
   });
 
   it("requires enabled, unpaused, current-policy Core scope and active governance", () => {
@@ -187,6 +210,7 @@ describe("Eve engineering health monitors", () => {
         now: NOW,
         runId: "22222222-2222-4222-8222-222222222222",
       });
+
       expect(finding.signalType).toBe(type);
       expect(finding.observationCount).toBe(1);
       expect(finding.safeEvidence).not.toHaveProperty("rawLogs");
@@ -223,7 +247,7 @@ describe("Eve engineering health monitors", () => {
         now: NOW,
         runId: crypto.randomUUID(),
       }),
-    ).toThrow();
+    ).toThrow("Engineering monitor evidence must link to github.com.");
     expect(() =>
       prepareEveEngineeringFinding({
         config: config("ci_failure"),
@@ -244,23 +268,27 @@ describe("Eve engineering health monitors", () => {
       now: NOW,
       runId: crypto.randomUUID(),
     });
+
     const nextEvidence = {
       ...evidence("stale_pull_request"),
       targetRevision: "def456",
     } as EveEngineeringMonitorEvidence;
+
     expect(
       createEveEngineeringFindingDedupeKey({
         evidence: nextEvidence,
         monitorId: first.monitorId,
       }),
     ).toBe(first.dedupeKey);
+
     const reopened = prepareEveEngineeringFinding({
       config: config("stale_pull_request"),
       evidence: nextEvidence,
-      existing: { ...first, status: "resolved" } as EveEngineeringFinding,
+      existing: { ...first, status: "resolved" },
       now: NOW,
       runId: crypto.randomUUID(),
     });
+
     expect(reopened.status).toBe("open");
     expect(reopened.observationCount).toBe(2);
   });
@@ -268,6 +296,7 @@ describe("Eve engineering health monitors", () => {
   it("publishes comments only after both governance and policy allow", async () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const postComment = vi.fn().mockResolvedValue({ resourceId: "99" });
+
     const result = await publishEveGithubMonitorComment(
       {
         accountableTrigger: "schedule:ci",
@@ -302,6 +331,7 @@ describe("Eve engineering health monitors", () => {
         postComment,
       },
     );
+
     expect(result).toMatchObject({ published: true, resourceId: "99" });
     expect(postComment).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledTimes(2);

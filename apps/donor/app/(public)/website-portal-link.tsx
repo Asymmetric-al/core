@@ -11,12 +11,17 @@ import Link from "next/link";
 async function portalHref(): Promise<string | null> {
   const host = (await headers()).get("host")?.trim() ?? "";
   const siteId = isCoreName(host) ? null : await readWebsiteSiteId(host);
+
   return websiteAccountHref({ host, siteId, to: "portal" });
 }
 
 export async function FooterPortalSection() {
   const href = await portalHref();
-  if (!href) return null;
+
+  if (!href) {
+    return null;
+  }
+
   return (
     <FooterLinkSection
       title="Giving"
@@ -27,7 +32,11 @@ export async function FooterPortalSection() {
 
 export async function NotFoundPortalLink() {
   const href = await portalHref();
-  if (!href) return null;
+
+  if (!href) {
+    return null;
+  }
+
   return (
     <div className="flex flex-wrap justify-center gap-2">
       <Link href={href} className={buttonVariants()}>

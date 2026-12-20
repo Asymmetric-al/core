@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { z } from "zod";
+
 import { fixturePerson, organizationLabel } from "./tenant-address";
 import { PAYLOAD_DB_FAILURE_NAMES } from "../lib/payload-db-failure";
 
@@ -9,6 +11,8 @@ import type {
   BrowserContext,
   ConsoleMessage,
   Frame,
+  JSHandle,
+  Locator,
   Page,
   Request,
   Response,
@@ -23,29 +27,41 @@ import type {
 
 const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 
+function requireStubUrl(): string {
+  if (!STUB_URL) {
+    throw new Error("E2E_SUPABASE_STUB_URL is required for stub sessions.");
+  }
+
+  return STUB_URL;
+}
+
+interface StubControlBody {
+  membershipId?: string;
+}
+
 export const WEB_STUDIO_COOKIE = "asym_web_studio_tenant";
 
 export const NO_IDLE_CONNECTION = { connection: "close" };
 
 const STUB_CONTROL_LIMIT_MS = 15_000;
 const HYDRATION_LIMIT_MS = 90_000;
-const LOOK_AGAIN_MS = 1_000;
+const LOOK_AGAIN_MS = 1000;
 const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
   return [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-      session_id: randomUUID(),
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+    ...[
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: userId,
+        exp: expiresAt,
+        aud: "authenticated",
+        role: "authenticated",
+        session_id: randomUUID(),
+      },
+    ].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")),
+    "stub-not-a-real-signature",
+  ].join(".");
 }
 
 /**
@@ -54,13 +70,14 @@ function stubAccessToken(userId: string, expiresAt: number) {
  * stub does not know, the session has ended.
  */
 export async function addExpiredStubSession(
-  context: BrowserContext,
+  context: Pick<BrowserContext, "addCookies">,
   baseURL: string,
   person: FixturePerson,
   { refreshable }: { refreshable: boolean },
 ) {
   const { userId } = fixturePerson(person);
   const expiresAt = Math.floor(Date.now() / 1000) - 3600;
+
   const session = {
     access_token: stubAccessToken(userId, expiresAt),
     refresh_token: refreshable
@@ -79,7 +96,8 @@ export async function addExpiredStubSession(
       created_at: "2026-11-17T00:00:00.000Z",
     },
   };
-  const ref = new URL(STUB_URL!).hostname.split(".")[0];
+
+  const ref = new URL(requireStubUrl()).hostname.split(".")[0];
   await context.addCookies([
     {
       name: `sb-${ref}-auth-token`,
@@ -93,15 +111,18 @@ export async function addExpiredStubSession(
 /** Changes the rows the stub serves, as revoking a membership changes the live rows. */
 export async function stubControl(
   route: "reset" | "revoke",
-  body: object = {},
+  body: StubControlBody = {},
 ) {
-  const response = await fetch(new URL(`/__stub/${route}`, STUB_URL!), {
+  const response = await fetch(new URL(`/__stub/${route}`, requireStubUrl()), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(STUB_CONTROL_LIMIT_MS),
   });
-  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
 }
 
 export { fixturePerson, signInAs, signsInThroughStub } from "./tenant-address";
@@ -109,6 +130,7 @@ export { fixturePerson, signInAs, signsInThroughStub } from "./tenant-address";
 /** The organization a Web Studio page was rendered for: its document scope. */
 export async function webStudioScope(page: Page) {
   const marker = page.locator("[data-web-studio-scope]").first();
+
   return {
     tenant: await marker.getAttribute("data-web-studio-scope"),
     assignment: await marker.getAttribute("data-web-studio-assignment"),
@@ -118,6 +140,7 @@ export async function webStudioScope(page: Page) {
 /** What a Web Studio document sends on a REST write: same-origin, and its scope. */
 export async function writeHeaders(page: Page, origin: string) {
   const scope = await webStudioScope(page);
+
   return {
     origin: new URL(origin).origin,
     "x-asym-tenant": scope.tenant ?? "",
@@ -129,15 +152,69 @@ export interface OrganizationChoiceOptions {
   whileChoosing?: () => Promise<void>;
 }
 
-const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
 const WEB_STUDIO_PAGE =
   /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
+
+function escape(value: string) {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 const DATABASE_FAILURE_TEXT = new RegExp(
   PAYLOAD_DB_FAILURE_NAMES.map(escape).join("|"),
   "i",
 );
 
-function watchLanding(page: Page) {
+type LandingFrame = Pick<Frame, "url">;
+
+type LandingRequest = Pick<Request, "url" | "isNavigationRequest"> & {
+  frame: () => LandingFrame;
+};
+
+type LandingResponse = Pick<Response, "ok" | "status"> & {
+  request: () => LandingRequest;
+};
+
+export interface LandingEvents {
+  request: LandingRequest;
+  framenavigated: LandingFrame;
+  response: LandingResponse;
+  load: undefined;
+  console: Pick<ConsoleMessage, "text">;
+  pageerror: Error;
+}
+
+interface LandingSubscription {
+  (event: "request", listener: (request: LandingRequest) => void): void;
+  (event: "framenavigated", listener: (frame: LandingFrame) => void): void;
+  (event: "response", listener: (response: LandingResponse) => void): void;
+  (event: "load", listener: () => void): void;
+  (
+    event: "console",
+    listener: (message: LandingEvents["console"]) => void,
+  ): void;
+  (event: "pageerror", listener: (error: Error) => void): void;
+}
+
+interface ChooserPage<Text extends Pick<Locator, "isVisible">> {
+  on: LandingSubscription;
+  off: LandingSubscription;
+  mainFrame: () => LandingFrame;
+  getByText: (pattern: RegExp) => Text;
+  getByRole: (
+    role: "heading" | "button",
+    options: { name: string | RegExp },
+  ) => {
+    click: () => Promise<void>;
+    or: (other: Text) => { first: () => Pick<Locator, "isVisible"> };
+  };
+  waitForFunction: (
+    predicate: () => boolean,
+  ) => Promise<Pick<JSHandle<unknown>, "dispose">> | Promise<void>;
+}
+
+function watchLanding<Text extends Pick<Locator, "isVisible">>(
+  page: ChooserPage<Text>,
+) {
   const seen = {
     document: false,
     committed: false,
@@ -145,30 +222,36 @@ function watchLanding(page: Page) {
     sessionRead: false,
     failure: false,
   };
+
   let origin = "";
   let refusal: number | undefined;
-  const sessionReads = new Set<Request>();
-  let check = () => {};
-  const onRequest = (request: Request) => {
+  const sessionReads = new Set<LandingRequest>();
+  let check: () => void = () => undefined;
+
+  const onRequest = (request: LandingRequest) => {
     const url = new URL(request.url());
+
     if (!seen.document) {
       seen.document =
         request.isNavigationRequest() &&
         request.frame() === page.mainFrame() &&
         WEB_STUDIO_PAGE.test(url.pathname);
       origin = url.origin;
+
       return;
     }
+
     if (
       seen.committed &&
       url.origin === origin &&
-      SESSION_READ.test(url.pathname) &&
+      url.pathname.endsWith("/web-studio/api/principal-links/me") &&
       request.frame() === page.mainFrame()
     ) {
       sessionReads.add(request);
     }
   };
-  const onNavigated = (frame: Frame) => {
+
+  const onNavigated = (frame: LandingFrame) => {
     if (
       seen.document &&
       frame === page.mainFrame() &&
@@ -177,23 +260,42 @@ function watchLanding(page: Page) {
       seen.committed = true;
     }
   };
-  const onResponse = (response: Response) => {
-    if (!sessionReads.has(response.request())) return;
-    if (response.ok()) seen.sessionRead = true;
-    else refusal = response.status();
+
+  const onResponse = (response: LandingResponse) => {
+    if (!sessionReads.has(response.request())) {
+      return;
+    }
+
+    if (response.ok()) {
+      seen.sessionRead = true;
+    } else {
+      refusal = response.status();
+    }
+
     check();
   };
+
   const onLoad = () => {
-    if (!seen.document) return;
+    if (!seen.document) {
+      return;
+    }
+
     seen.load = true;
     check();
   };
+
   const onFailure = (text: string) => {
-    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) return;
+    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) {
+      return;
+    }
+
     seen.failure = true;
     check();
   };
-  const onConsole = (message: ConsoleMessage) => onFailure(message.text());
+
+  const onConsole = (message: LandingEvents["console"]) =>
+    onFailure(message.text());
+
   const onPageError = (error: Error) => onFailure(String(error));
   page.on("request", onRequest);
   page.on("framenavigated", onNavigated);
@@ -221,32 +323,48 @@ function watchLanding(page: Page) {
     new Promise<void>((resolve) => {
       const pause =
         within === undefined ? undefined : setTimeout(resolve, within);
+
       check = () => {
-        if (!done()) return;
+        if (!done()) {
+          return;
+        }
+
         clearTimeout(pause);
         resolve();
       };
+
       check();
     });
 
   return {
     landed: async () => {
-      let late = false;
+      const state = { late: false };
+
       const limit = setTimeout(() => {
-        late = true;
+        state.late = true;
         check();
       }, HYDRATION_LIMIT_MS);
+
       try {
-        await reach(() => seen.load || late);
+        const isLate = () => state.late;
+        await reach(() => seen.load || isLate());
+
         const failureCard = page
           .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
           .or(page.getByText(DATABASE_FAILURE_TEXT))
           .first();
+
         const started = () => seen.sessionRead || seen.failure;
-        while (seen.load && !late && !started()) {
-          if (await failureCard.isVisible()) return;
-          await reach(() => started() || late, LOOK_AGAIN_MS);
+        const settled = () => started() || isLate();
+
+        while (seen.load && !isLate() && !started()) {
+          if (await failureCard.isVisible()) {
+            return;
+          }
+
+          await reach(settled, LOOK_AGAIN_MS);
         }
+
         if (!seen.load || !started()) {
           throw new Error(
             `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
@@ -278,12 +396,15 @@ function watchLanding(page: Page) {
  * every pending Playwright action or retrying locator wait checks the case's
  * locator handlers, and two checks at once can run a handler twice.
  */
-export async function chooseNamedOrganization(
-  page: Page,
+export async function chooseNamedOrganization<
+  Text extends Pick<Locator, "isVisible">,
+>(
+  page: ChooserPage<Text>,
   name: string,
   { whileChoosing }: OrganizationChoiceOptions = {},
 ) {
   const landing = watchLanding(page);
+
   try {
     await page
       .getByRole("button", {
@@ -296,19 +417,18 @@ export async function chooseNamedOrganization(
   } finally {
     landing.stop();
   }
+
   await page.waitForFunction(() => document.readyState === "complete");
 }
 
-export async function chooseOrganization(
-  page: Page,
+export async function chooseOrganization<
+  Text extends Pick<Locator, "isVisible">,
+>(
+  page: ChooserPage<Text>,
   tenantId: string,
   options: OrganizationChoiceOptions = {},
 ) {
   await chooseNamedOrganization(page, organizationLabel(tenantId), options);
-}
-
-function escape(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Goes to the Web Studio chooser and picks an organization; lands on `next`. */
@@ -336,11 +456,41 @@ const EMPTY_RICH_TEXT = {
   },
 };
 
-async function json(response: APIResponse) {
+const payloadIdSchema = z.union([z.string(), z.number()]);
+
+const siteDocsSchema = z.object({
+  docs: z.array(z.object({ id: payloadIdSchema })),
+});
+
+const createdDocSchema = z.object({
+  doc: z.object({ id: payloadIdSchema }),
+});
+
+const mediaDocsSchema = z.object({
+  docs: z.array(z.object({ id: payloadIdSchema, alt: z.string() })),
+});
+
+const pageTitleDocsSchema = z.object({
+  docs: z.array(z.object({ title: z.string() })),
+});
+
+const mediaAltDocsSchema = z.object({
+  docs: z.array(z.object({ alt: z.string() })),
+});
+
+async function requireOk(response: APIResponse) {
   if (!response.ok()) {
     throw new Error(`${response.status()} ${await response.text()}`);
   }
-  return response.json();
+}
+
+async function parseJson<T>(
+  response: APIResponse,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  await requireOk(response);
+
+  return schema.parse(await response.json());
 }
 
 export async function siteOf(
@@ -348,15 +498,20 @@ export async function siteOf(
   baseURL: string,
   headers?: Record<string, string>,
 ) {
-  const body = (await json(
+  const body = await parseJson(
     await page.request.get(
       `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
       { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
     ),
-  )) as { docs: Array<{ id: string }> };
+    siteDocsSchema,
+  );
+
   const site = body.docs[0]?.id;
-  if (!site)
+
+  if (site === undefined || site === "") {
     throw new Error("The selected organization has no Site presentation.");
+  }
+
   return String(site);
 }
 
@@ -366,7 +521,7 @@ export async function createDraftPage(
   baseURL: string,
   title: string,
 ) {
-  const created = await json(
+  const created = await parseJson(
     await page.request.post(`${baseURL}/web-studio/api/pages?draft=true`, {
       headers: {
         ...(await writeHeaders(page, baseURL)),
@@ -374,14 +529,16 @@ export async function createDraftPage(
       },
       data: {
         title,
-        slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        slug: title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
         site: await siteOf(page, baseURL),
         family: "standard",
         _status: "draft",
         content: EMPTY_RICH_TEXT,
       },
     }),
+    createdDocSchema,
   );
+
   return String(created.doc.id);
 }
 
@@ -390,16 +547,21 @@ export async function labelSeededMedia(
   baseURL: string,
   alt: string,
 ) {
-  const body = (await json(
+  const body = await parseJson(
     await page.request.get(
       `${baseURL}/web-studio/api/media?limit=1&depth=0&sort=createdAt`,
       { headers: NO_IDLE_CONNECTION },
     ),
-  )) as { docs: Array<{ id: string; alt: string }> };
+    mediaDocsSchema,
+  );
+
   const record = body.docs[0];
-  if (!record)
+
+  if (!record) {
     throw new Error("The selected organization has no media record.");
-  await json(
+  }
+
+  await requireOk(
     await page.request.patch(`${baseURL}/web-studio/api/media/${record.id}`, {
       headers: {
         ...(await writeHeaders(page, baseURL)),
@@ -408,6 +570,7 @@ export async function labelSeededMedia(
       data: { alt },
     }),
   );
+
   return { id: String(record.id), previousAlt: record.alt };
 }
 
@@ -417,7 +580,7 @@ export async function restoreMediaAlt(
   id: string,
   alt: string,
 ) {
-  return page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
+  return await page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
     headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
     data: { alt },
   });
@@ -431,14 +594,21 @@ export async function restTitles(
   stamp: string,
 ) {
   const field = collection === "pages" ? "title" : "alt";
+
   const response = await page.request.get(
     `${baseURL}/web-studio/api/${collection}?draft=true&depth=0&limit=50&where[${field}][like]=${encodeURIComponent(stamp)}`,
     { headers: NO_IDLE_CONNECTION },
   );
-  const body = (await json(response)) as {
-    docs: Array<Record<string, string>>;
-  };
-  return body.docs.map((doc) => doc[field]).sort();
+
+  if (collection === "pages") {
+    const body = await parseJson(response, pageTitleDocsSchema);
+
+    return body.docs.map((doc) => doc.title).sort((a, b) => a.localeCompare(b));
+  }
+
+  const body = await parseJson(response, mediaAltDocsSchema);
+
+  return body.docs.map((doc) => doc.alt).sort((a, b) => a.localeCompare(b));
 }
 
 export async function deleteDocument(
@@ -448,8 +618,14 @@ export async function deleteDocument(
   id: string,
   { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {
-  return page.request.delete(`${baseURL}/web-studio/api/${collection}/${id}`, {
-    headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
-    maxRetries,
-  });
+  return await page.request.delete(
+    `${baseURL}/web-studio/api/${collection}/${id}`,
+    {
+      headers: {
+        ...(await writeHeaders(page, baseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
+      maxRetries,
+    },
+  );
 }

@@ -11,21 +11,34 @@ import {
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 
+function compareRuleIds(a: string | null, b: string | null) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
 describe("Core design-system lint", () => {
   it("excludes the generated Payload import map without exempting authored CMS modules", async () => {
     const generated = path.join(
       root,
       "apps/admin/app/(payload)/web-studio/importMap.js",
     );
+
     const authored = path.join(
       root,
       "apps/admin/src/cms-ui/web-studio/generated-boundary-probe.tsx",
     );
+
     for (const cwd of [root, path.join(root, "apps/admin")]) {
       const eslint = new ESLint({ cwd, overrideConfigFile: uiConfig });
-      expect(await eslint.isPathIgnored(generated)).toBe(true);
-      const config = await eslint.calculateConfigForFile(authored);
-      expect(config.rules["shadcn/no-restyle"][0]).toBe(2);
+      await expect(eslint.isPathIgnored(generated)).resolves.toBe(true);
+      const config: unknown = await eslint.calculateConfigForFile(authored);
+      expect(config).toHaveProperty("rules.shadcn/no-restyle[0]", 2);
     }
   });
 
@@ -37,24 +50,30 @@ describe("Core design-system lint", () => {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
+
     const code =
       'export const Example = () => <div className="ease-[var(--ease-out-soft)] shadow-[1px_0_0_0_var(--color-border)] shadow-[-1px_0_0_0_var(--color-border)]" />;';
+
     const [table] = await eslint.lintText(code, {
       filePath:
         "packages/ui/components/shadcn/data-table/data-table-responsive-chrome.tsx",
     });
+
     expect(
       table.messages.filter((message) => message.ruleId?.startsWith("shadcn/")),
     ).toEqual([]);
+
     const [consumer] = await eslint.lintText(code, {
       filePath: "apps/donor/components/new-consumer.tsx",
     });
+
     expect(
       consumer.messages.filter(
         (message) => message.ruleId === "shadcn/no-arbitrary-values",
       ),
     ).toHaveLength(2);
   });
+
   it.each(uiWorkspaces)(
     "keeps root and %s workspace decisions equivalent without erasing the parser or import boundary",
     async (workspace) => {
@@ -63,9 +82,12 @@ describe("Core design-system lint", () => {
         workspace,
         "components/new-consumer.tsx",
       );
+
       const source =
         'import { Button } from "@asym/ui/components/shadcn/button"; import forbidden from "../../apps/admin/private"; export const Example = () => <Button className="p-8 bg-zinc-500" />;';
+
       const decisions = [];
+
       for (const cwd of [root, path.join(root, workspace)]) {
         const eslint = new ESLint({
           cwd,
@@ -74,9 +96,11 @@ describe("Core design-system lint", () => {
             languageOptions: { parserOptions: { projectService: false } },
           },
         });
-        const config = await eslint.calculateConfigForFile(filePath);
-        expect(config.languageOptions.parser.meta.name).toContain(
-          "typescript-eslint",
+
+        const config: unknown = await eslint.calculateConfigForFile(filePath);
+        expect(config).toHaveProperty(
+          "languageOptions.parser.meta.name",
+          expect.stringContaining("typescript-eslint"),
         );
         const [result] = await eslint.lintText(source, { filePath });
         decisions.push(
@@ -90,6 +114,7 @@ describe("Core design-system lint", () => {
             })),
         );
       }
+
       expect(decisions[0]).toEqual(decisions[1]);
       expect(decisions[0].length).toBeGreaterThan(0);
     },
@@ -98,9 +123,11 @@ describe("Core design-system lint", () => {
   it("enforces the shared design system on the operator Console from the root and lint-staged config", async () => {
     expect(uiWorkspaces).toContain("apps/factory-console");
     const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
-    const config = await eslint.calculateConfigForFile(
+
+    const config: unknown = await eslint.calculateConfigForFile(
       path.join(root, "apps/factory-console/src/components/console.tsx"),
     );
+
     for (const name of [
       "no-restyle",
       "no-raw-colors",
@@ -108,52 +135,63 @@ describe("Core design-system lint", () => {
       "no-inline-styles",
       "no-unknown-classes",
       "require-static-classes",
-    ])
-      expect(config.rules[`shadcn/${name}`]?.[0]).toBe(2);
+    ]) {
+      expect(config).toHaveProperty(`rules.shadcn/${name}[0]`, 2);
+    }
   });
 
   it("does not grant new shared feature files primitive authoring privileges", async () => {
     const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
+
     for (const file of [
       "components/dashboard/new-card.tsx",
       "components/shadcn/new-feature.tsx",
       "components/studio/ReactEmailEditor.tsx",
     ]) {
-      const config = await eslint.calculateConfigForFile(
+      const config: unknown = await eslint.calculateConfigForFile(
         path.join(root, "packages/ui", file),
       );
+
       for (const name of [
         "no-restyle",
         "require-static-classes",
         "no-inline-styles",
       ]) {
-        expect(config.rules[`shadcn/${name}`][0]).toBe(2);
+        expect(config).toHaveProperty(`rules.shadcn/${name}[0]`, 2);
       }
     }
+
     for (const file of primitiveFiles) {
-      const config = await eslint.calculateConfigForFile(
+      const config: unknown = await eslint.calculateConfigForFile(
         path.join(root, "packages/ui", file),
       );
-      expect(config.rules["shadcn/no-restyle"][0]).toBe(0);
+
+      expect(config).toHaveProperty("rules.shadcn/no-restyle[0]", 0);
+
       for (const name of [
         "no-raw-colors",
         "no-arbitrary-values",
         "no-inline-styles",
         "no-unknown-classes",
-      ])
-        expect(config.rules[`shadcn/${name}`][0]).toBe(2);
+      ]) {
+        expect(config).toHaveProperty(`rules.shadcn/${name}[0]`, 2);
+      }
     }
   });
 
   it("does not apply web styling to backend and email output", async () => {
     const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
+
     for (const file of [
       "packages/api/src/example.ts",
       "packages/email/templates/example.tsx",
       "packages/lib/cms/public-page-renderer.tsx",
     ]) {
-      const config = await eslint.calculateConfigForFile(path.join(root, file));
-      expect(config?.rules?.["shadcn/no-inline-styles"]).toBeUndefined();
+      const config: unknown = await eslint.calculateConfigForFile(
+        path.join(root, file),
+      );
+
+      expect(config).not.toHaveProperty("rules.shadcn/no-inline-styles");
     }
   });
 
@@ -165,6 +203,7 @@ describe("Core design-system lint", () => {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
+
     const [result] = await eslint.lintText(
       `
       import { Button } from "@asym/ui/components/shadcn/button";
@@ -180,9 +219,11 @@ describe("Core design-system lint", () => {
     `,
       { filePath: "apps/donor/app/design-system-probe.tsx" },
     );
+
     const messages = result.messages.filter((m) =>
       m.ruleId?.startsWith("shadcn/"),
     );
+
     expect(messages).toHaveLength(3);
     expect(
       messages.every(
@@ -200,6 +241,7 @@ describe("Core design-system lint", () => {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
+
     const [result] = await eslint.lintText(
       `
       import { Button } from "@asym/ui/components/shadcn/button";
@@ -209,11 +251,12 @@ describe("Core design-system lint", () => {
     `,
       { filePath: "packages/ui/components/shadcn/button-component.tsx" },
     );
+
     expect(
       result.messages
         .filter((m) => m.ruleId?.startsWith("shadcn/"))
         .map((m) => m.ruleId)
-        .sort(),
+        .sort(compareRuleIds),
     ).toEqual([
       "shadcn/no-arbitrary-values",
       "shadcn/no-raw-colors",
@@ -229,6 +272,7 @@ describe("Core design-system lint", () => {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
+
     const [result] = await eslint.lintText(
       `
       import { Button } from "@asym/ui/components/shadcn/button";
@@ -241,6 +285,7 @@ describe("Core design-system lint", () => {
     `,
       { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
     );
+
     expect(
       [
         ...new Set(
@@ -248,7 +293,7 @@ describe("Core design-system lint", () => {
             .filter((m) => m.ruleId?.startsWith("shadcn/"))
             .map((m) => m.ruleId),
         ),
-      ].sort(),
+      ].sort(compareRuleIds),
     ).toEqual([
       "shadcn/no-arbitrary-values",
       "shadcn/no-inline-styles",
@@ -257,6 +302,7 @@ describe("Core design-system lint", () => {
       "shadcn/no-unknown-classes",
       "shadcn/require-static-classes",
     ]);
+
     const [positive] = await eslint.lintText(
       `
       import { Button } from "@asym/ui/components/shadcn/button";
@@ -266,6 +312,7 @@ describe("Core design-system lint", () => {
     `,
       { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
     );
+
     expect(
       positive.messages.filter((m) => m.ruleId?.startsWith("shadcn/")),
     ).toEqual([]);
@@ -279,10 +326,12 @@ describe("Core design-system lint", () => {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
+
     const [result] = await eslint.lintText(
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Example = () => <Button className="p-8" />;',
       { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
     );
+
     expect(
       result.messages.filter((m) => m.ruleId === "shadcn/no-restyle"),
     ).toEqual([expect.objectContaining({ severity: 2 })]);

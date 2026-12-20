@@ -1,6 +1,10 @@
 import { evaluateAutomationRule } from "./evaluator";
 
-import type { AutomationRecord, AutomationRule } from "./types";
+import type {
+  AutomationRecord,
+  AutomationRule,
+  PlannedAutomationAction,
+} from "./types";
 
 export interface AutomationActivationReadiness {
   hasFreshPreview: boolean;
@@ -13,13 +17,15 @@ export async function createAutomationPreview(input: {
   fetchCandidates: () => Promise<AutomationRecord[]>;
 }) {
   const candidates = await input.fetchCandidates();
-  const matchedRecords: Array<{ id: string }> = [];
-  const proposedChanges: Array<{
+  const matchedRecords: { id: string }[] = [];
+
+  const proposedChanges: {
     recordId: string;
     action: string;
-    details: Record<string, unknown>;
-  }> = [];
-  const skippedRecords: Array<{ id: string; reason: string }> = [];
+    details: PlannedAutomationAction;
+  }[] = [];
+
+  const skippedRecords: { id: string; reason: string }[] = [];
 
   for (const record of candidates) {
     const evaluation = evaluateAutomationRule({
@@ -33,6 +39,7 @@ export async function createAutomationPreview(input: {
     }
 
     matchedRecords.push({ id: record.id });
+
     for (const action of evaluation.plannedActions) {
       proposedChanges.push({
         recordId: record.id,
@@ -56,9 +63,11 @@ export function getActivationReadinessFailure(
   if (!input?.hasFreshPreview) {
     return "Automation activation requires a fresh preview.";
   }
+
   if (!input.hasSuccessfulTestRun) {
     return "Automation activation requires a successful test run.";
   }
+
   if (!input.activityLogConfigured) {
     return "Automation activation requires activity log setup.";
   }
@@ -68,6 +77,7 @@ export function getActivationReadinessFailure(
 
 export function ensureActivationReady(input: AutomationActivationReadiness) {
   const failure = getActivationReadinessFailure(input);
+
   if (failure) {
     throw new Error(failure);
   }

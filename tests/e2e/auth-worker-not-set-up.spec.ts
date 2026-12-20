@@ -6,12 +6,14 @@ import {
   DEMO,
   deletePerson,
   signIn,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
+
 const SENTENCE =
   "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.";
+
 const PAGES = [
   ["home", ""],
   ["analytics", "/analytics"],
@@ -20,7 +22,16 @@ const PAGES = [
   ["updates", "/feed"],
   ["giving page", "/profile"],
 ] as const;
+
 let person: Person | null = null;
+
+function requirePerson(): Person {
+  if (!person) {
+    throw new Error("Expected missionary fixture person");
+  }
+
+  return person;
+}
 
 function onMissionaryProject() {
   return test.info().project.name === "auth-mail-missionary";
@@ -28,7 +39,11 @@ function onMissionaryProject() {
 
 test.beforeAll(async () => {
   const { project } = test.info();
-  if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) return;
+
+  if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) {
+    return;
+  }
+
   person = await createPerson(env, "notsetup", [
     { role: "missionary", tenantId: DEMO },
   ]);
@@ -39,7 +54,10 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (!env?.dbUrl || !person) return;
+  if (!env?.dbUrl || !person) {
+    return;
+  }
+
   await deletePerson(env, person);
 });
 
@@ -52,7 +70,9 @@ test.describe("a missionary with no worker record here meets one plain state on 
   test("home, analytics, partners, tasks, updates and the giving page each say the sign-in is not connected, and none shows an empty list", async ({
     page,
   }) => {
-    await signIn(page, person!.email, person!.password);
+    const activePerson = requirePerson();
+    await signIn(page, activePerson.email, activePerson.password);
+
     for (const [name, path] of PAGES) {
       await page.goto(`/${DEMO}${path}`);
       const state = page.getByTestId("worker-record-not-set-up");

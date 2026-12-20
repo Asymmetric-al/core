@@ -1,4 +1,5 @@
 import { resolveRenderablePublicCmsImage } from "@asym/lib/cms/public-media";
+import type { PublicCmsMediaInput } from "@asym/lib/cms/public-media";
 import Image from "next/image";
 
 import { cn } from "../../lib/utils";
@@ -18,7 +19,7 @@ import { cn } from "../../lib/utils";
 
 type PublicCmsImageProps = {
   /** The serialized public media value (`SerializedPublicMediaValue`). */
-  media: unknown;
+  media: PublicCmsMediaInput;
   /** The CMS base origin serialized relative media URLs resolve against. */
   cmsBaseUrl: string | null | undefined;
   /** `next/image` responsive sizes hint. */
@@ -36,6 +37,7 @@ export function PublicCmsImage({
   className,
 }: PublicCmsImageProps) {
   const image = resolveRenderablePublicCmsImage(media, cmsBaseUrl);
+
   if (!image) {
     return null;
   }
@@ -47,14 +49,14 @@ export function PublicCmsImage({
       width={image.width}
       height={image.height}
       sizes={sizes}
-      priority={priority}
+      preload={priority}
       className={cn("h-auto w-full object-cover", className)}
     />
   );
 }
 
 type PublicCmsMediaFigureProps = {
-  media: unknown;
+  media: PublicCmsMediaInput;
   cmsBaseUrl: string | null | undefined;
   /**
    * Caption override (e.g. a block-level `mediaCaption`); falls back to the
@@ -76,6 +78,7 @@ export function PublicCmsMediaFigure({
   className,
 }: PublicCmsMediaFigureProps) {
   const image = resolveRenderablePublicCmsImage(media, cmsBaseUrl);
+
   if (!image) {
     return null;
   }
@@ -90,7 +93,7 @@ export function PublicCmsMediaFigure({
         width={image.width}
         height={image.height}
         sizes={sizes}
-        priority={priority}
+        preload={priority}
         className="h-auto w-full rounded-xl object-cover"
       />
       {figcaption ? (

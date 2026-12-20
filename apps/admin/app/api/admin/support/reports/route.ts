@@ -14,11 +14,12 @@ import {
  * same shape without going through the TanStack DB collections.
  */
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const url = new URL(request.url);
       const conversationId = url.searchParams.get("conversationId");
       const conversations = await listSupportConversations({});
+
       const messages = conversationId
         ? await listSupportConversationMessages(conversationId)
         : (
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
               ),
             )
           ).flat();
+
       return Response.json({ conversations, messages });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to load report data.");

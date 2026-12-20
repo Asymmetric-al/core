@@ -48,7 +48,10 @@ export interface PledgeView {
 }
 
 function titleCase(value: string): string {
-  if (!value) return value;
+  if (!value) {
+    return value;
+  }
+
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
 
@@ -67,9 +70,12 @@ export function formatPledgeDate(
   value: string | null,
   locale?: Intl.LocalesArgument,
 ): string {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
 
   const dateOnlyMatch = DATE_ONLY_PATTERN.exec(value);
+
   const date = dateOnlyMatch
     ? new Date(
         Date.UTC(
@@ -80,14 +86,21 @@ export function formatPledgeDate(
       )
     : new Date(value);
 
-  if (Number.isNaN(date.getTime())) return "—";
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
 
-  return date.toLocaleDateString(locale, {
+  const options: Intl.DateTimeFormatOptions = {
     year: "numeric",
     month: "short",
     day: "numeric",
-    ...(dateOnlyMatch ? { timeZone: "UTC" } : {}),
-  });
+  };
+
+  if (dateOnlyMatch) {
+    options.timeZone = "UTC";
+  }
+
+  return date.toLocaleDateString(locale, options);
 }
 
 export function formatPledgeCurrency(

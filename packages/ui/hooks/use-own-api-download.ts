@@ -5,17 +5,23 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 /** Plain words for a download that did not happen; never the route's text. */
-function downloadFailureDescription(error: unknown): string {
-  if (error instanceof OwnApiDownloadError) {
-    if (error.status === 401) {
+function downloadFailureDescription(status: number | null): string {
+  if (status !== null) {
+    if (status === 401) {
       return "Your session has ended. Sign in again, then try once more.";
     }
-    if (error.status === 403) {
+
+    if (status === 403) {
       return "This file isn't available to your account.";
     }
-    if (error.status === 404) return "This file couldn't be found.";
+
+    if (status === 404) {
+      return "This file couldn't be found.";
+    }
+
     return "Something went wrong on our side. Try again in a moment.";
   }
+
   return "Check your connection and try again.";
 }
 
@@ -33,14 +39,18 @@ function downloadFailureDescription(error: unknown): string {
  */
 export function useOwnApiDownload() {
   const [pending, setPending] = useState(false);
+
   const download = useCallback(
     async (path: string, options: { fileName?: string } = {}) => {
       setPending(true);
+
       try {
         await ownApiDownload(path, options);
       } catch (error) {
         toast.error("The file didn't download.", {
-          description: downloadFailureDescription(error),
+          description: downloadFailureDescription(
+            error instanceof OwnApiDownloadError ? error.status : null,
+          ),
         });
       } finally {
         setPending(false);
@@ -48,10 +58,12 @@ export function useOwnApiDownload() {
     },
     [],
   );
+
   const buttonProps = {
     disabled: pending,
     focusableWhenDisabled: true,
     "aria-busy": pending || undefined,
   } as const;
+
   return { download, pending, buttonProps };
 }

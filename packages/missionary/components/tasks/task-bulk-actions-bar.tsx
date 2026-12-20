@@ -26,7 +26,9 @@ export function TaskBulkActionsBar({
   onUpdateStatus,
   onDelete,
 }: TaskBulkActionsBarProps) {
-  if (selectedCount === 0) return null;
+  if (selectedCount === 0) {
+    return null;
+  }
 
   return (
     <AnimatePresence>

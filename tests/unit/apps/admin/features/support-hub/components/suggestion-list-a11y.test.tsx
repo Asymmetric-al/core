@@ -1,11 +1,11 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   EditorContent,
   EditorRoot,
   useEditorContext,
-  type Editor,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import {
   act,
   cleanup,
@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildMentionExtension } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/extensions/mention-suggestion";
 import { SuggestionList } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/extensions/SuggestionList";
+import type { SuggestionListHandle } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/extensions/SuggestionList";
 
 const agents = [
   {
@@ -36,10 +37,12 @@ const agents = [
     title: null,
   },
 ];
+
 const rangeRectDescriptor = Object.getOwnPropertyDescriptor(
   Range.prototype,
   "getBoundingClientRect",
 );
+
 const rangeRectsDescriptor = Object.getOwnPropertyDescriptor(
   Range.prototype,
   "getClientRects",
@@ -60,20 +63,31 @@ beforeEach(() => {
 function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
   const { editor } = useEditorContext();
   React.useEffect(() => {
-    if (editor) capture(editor);
+    if (editor) {
+      capture(editor);
+    }
   }, [capture, editor]);
+
   return null;
 }
 
 afterEach(async () => {
   cleanup();
-  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await waitFor(() => {
+    if (screen.queryByRole("listbox") !== null) {
+      throw new Error("Listbox still mounted after cleanup");
+    }
+  });
+
   for (const [name, descriptor] of [
     ["getBoundingClientRect", rangeRectDescriptor],
     ["getClientRects", rangeRectsDescriptor],
   ] as const) {
-    if (descriptor) Object.defineProperty(Range.prototype, name, descriptor);
-    else Reflect.deleteProperty(Range.prototype, name);
+    if (descriptor) {
+      Object.defineProperty(Range.prototype, name, descriptor);
+    } else {
+      Reflect.deleteProperty(Range.prototype, name);
+    }
   }
 });
 
@@ -90,7 +104,7 @@ describe("SuggestionList active option exposure", () => {
             hint: "thanks",
           },
         ]}
-        command={vi.fn()}
+        command={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByRole("option", { name: "Morgan Care" })).toBeTruthy();
@@ -99,18 +113,53 @@ describe("SuggestionList active option exposure", () => {
     ).toBeTruthy();
   });
 
+  it("scrolls the active option back into view on navigation and new results at the same index", () => {
+    const items = agents.map(({ id, name }) => ({ id, label: name }));
+    const ref = React.createRef<SuggestionListHandle>();
+    const command = () => expect.unreachable("Navigation must not insert");
+
+    const { rerender } = render(
+      <SuggestionList ref={ref} items={items} command={command} />,
+    );
+
+    const viewport = screen
+      .getByRole("option", { name: "Alice" })
+      .closest("ul");
+
+    if (!viewport) {
+      throw new Error("Missing suggestion viewport");
+    }
+
+    viewport.scrollTop = 32;
+    rerender(<SuggestionList ref={ref} items={[...items]} command={command} />);
+    expect(viewport.scrollTop).toBe(0);
+
+    viewport.scrollTop = 32;
+    act(() => {
+      ref.current?.onKeyDown({
+        event: new KeyboardEvent("keydown", { key: "ArrowDown" }),
+      });
+    });
+    expect(screen.getByRole("option", { selected: true })).toBe(
+      screen.getByRole("option", { name: "Bob" }),
+    );
+    expect(viewport.scrollTop).toBe(0);
+  });
+
   it("connects the focused editor to the highlighted option and updates keyboard selection", async () => {
     let editor: Editor | undefined;
+
     const capture = (instance: Editor) => {
       editor = instance;
     };
-    const selected = vi.fn();
+
+    const selected = vi.fn<() => void>();
     const extensions = [buildMentionExtension({ agents, onMention: selected })];
     render(
       <EditorRoot
         aria-label="Reply message"
         value=""
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         extraExtensions={extensions}
       >
         <CaptureEditor capture={capture} />
@@ -127,11 +176,14 @@ describe("SuggestionList active option exposure", () => {
     const listbox = await screen.findByRole("listbox", {
       name: "Mention agent",
     });
+
     const activeOption = screen.getByRole("option", { name: "Alice" });
     const nextOption = screen.getByRole("option", { name: "Bob" });
 
     expect(activeOption.id).toBeTruthy();
-    expect(document.getElementById(activeOption.id)).toBe(activeOption);
+    expect(document.querySelector(`[id="${activeOption.id}"]`)).toBe(
+      activeOption,
+    );
     expect(nextOption.id).not.toBe(activeOption.id);
     expect(document.activeElement).toBe(focusOwner);
     expect(focusOwner.getAttribute("aria-controls")).toBe(listbox.id);
@@ -154,6 +206,10 @@ describe("SuggestionList active option exposure", () => {
     fireEvent.keyDown(focusOwner, { key: "Enter" });
     await waitFor(() => expect(selected).toHaveBeenCalledWith(agents[1]));
     expect(focusOwner.textContent).toContain("Bob");
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("Listbox still mounted after cleanup");
+      }
+    });
   });
 });

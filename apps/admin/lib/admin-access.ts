@@ -4,27 +4,24 @@ import {
   hasAnyContextRole,
   hasContextCapability,
   requestScopeOf,
-  type AuthContext,
 } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { CHOOSER_PATH } from "@asym/auth/tenant-address";
 import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
 import { createClient } from "@asym/database/supabase/server";
-import {
-  createMCBootstrapState,
-  type MCBootstrapState,
-} from "@asym/lib/mission-control/bootstrap";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { z } from "zod";
 
 import type { DocumentScope } from "@asym/database/document-scope";
+import type { Tables } from "@asym/database/types";
 
-type AdminShellProfile = {
-  avatar_url: string | null;
-  email: string;
-  first_name: string | null;
-  last_name: string | null;
-};
+type AdminShellProfile = Pick<
+  Tables<"profiles">,
+  "avatar_url" | "email" | "first_name" | "last_name"
+>;
 
 const adminShellTenantRowSchema = z.object({
   id: z.guid(),
@@ -37,7 +34,10 @@ const adminShellTenantResponseSchema = z.array(adminShellTenantRowSchema);
 function isHermeticPlaceholderSupabaseUrl(
   supabaseUrl: string | undefined,
 ): boolean {
-  if (!supabaseUrl) return false;
+  if (!supabaseUrl) {
+    return false;
+  }
+
   try {
     return (
       new URL(supabaseUrl).hostname.toLowerCase() === "example.supabase.co"
@@ -65,7 +65,10 @@ function isAuthoritativeAccessError(error: {
   status?: number | null;
   message?: string | null;
 }): boolean {
-  if (error.status === 401 || error.status === 403) return true;
+  if (error.status === 401 || error.status === 403) {
+    return true;
+  }
+
   if (
     error.code === "42501" ||
     error.code === "PGRST301" ||
@@ -73,8 +76,18 @@ function isAuthoritativeAccessError(error: {
   ) {
     return true;
   }
+
   return /\bpermission denied\b/i.test(error.message ?? "");
 }
+
+const adminAccessDefaults = {
+  getAuthContext,
+  redirectInTenant,
+  readDocumentScope,
+  createClient,
+};
+
+type AdminAccessDependencies = typeof adminAccessDefaults;
 
 /**
  * The admin layouts' role gate: a signed-in user whose one live staff
@@ -89,8 +102,13 @@ function isAuthoritativeAccessError(error: {
  * API routes and narrower areas (for example the admin-only Eve workspace)
  * check access themselves.
  */
-export async function requireAdminAccess(pathname: string) {
-  const auth = await getAuthContext(undefined, { roleClass: "staff" });
+async function checkAccess(
+  pathname: string,
+  dependencies: AdminAccessDependencies,
+) {
+  const auth = await dependencies.getAuthContext(undefined, {
+    roleClass: "staff",
+  });
 
   // No user: sign-in. A signed-in person the resolver refused: /no-access,
   // never /login, which the proxy answers for a signed-in person by sending
@@ -100,40 +118,20 @@ export async function requireAdminAccess(pathname: string) {
     auth,
     `/login?next=${encodeURIComponent(pathname)}`,
   );
+
   if (refused || !auth.userId) {
-    return redirectInTenant(refused ?? "/no-access");
+    return await dependencies.redirectInTenant(refused ?? "/no-access");
   }
 
   if (!auth.tenantId || !hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])) {
-    return redirectInTenant("/no-access");
+    return await dependencies.redirectInTenant("/no-access");
   }
 
   return { auth, tenantId: auth.tenantId, userId: auth.userId };
 }
 
-/**
- * The signed-in pages' gate and shell (plan 5.2): the role gate, the document
- * scope the proxy decided for the page address, and the shell's bootstrap
- * state in that scope's tenant. Every signed-in page lives under a tenant
- * address; the proxy sends an address without one to the person's one
- * organization or the chooser, so a page that still arrives without a scope
- * goes to the chooser.
- */
-export async function getTenantShell(pathname: string): Promise<{
-  scope: DocumentScope;
-  shellState: MCBootstrapState;
-}> {
-  const { auth, tenantId, userId } = await requireAdminAccess(pathname);
-  const scope = await readDocumentScope(auth);
-  if (!scope) {
-    return redirectInTenant(
-      `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
-    );
-  }
-  return { scope, shellState: await loadShellState(auth, tenantId, userId) };
-}
-
 async function loadShellState(
+  dependencies: AdminAccessDependencies,
   auth: AuthContext,
   tenantId: string,
   userId: string,
@@ -161,12 +159,15 @@ async function loadShellState(
   }
 
   let profile: AdminShellProfile | null = null;
+
   let profileError: {
     code?: string | null;
     status?: number | null;
     message?: string | null;
   } | null = null;
-  let tenantRows: unknown = null;
+
+  let tenantRows: unknown;
+
   let tenantError: {
     code?: string | null;
     status?: number | null;
@@ -174,15 +175,17 @@ async function loadShellState(
   } | null = null;
 
   try {
-    const serverClient = await createClient(requestScopeOf(auth));
+    const serverClient = await dependencies.createClient(requestScopeOf(auth));
+
     const [profileResult, tenantResult] = await Promise.all([
       serverClient
         .from("profiles")
         .select("email, first_name, last_name, avatar_url")
         .eq("user_id", userId)
-        .maybeSingle<AdminShellProfile>(),
+        .maybeSingle(),
       serverClient.rpc("current_tenant_shell"),
     ]);
+
     profile = profileResult.data;
     profileError = profileResult.error;
     tenantRows = tenantResult.data;
@@ -196,19 +199,21 @@ async function loadShellState(
       (tenantError && isAuthoritativeAccessError(tenantError)) ||
       (profileError && isAuthoritativeAccessError(profileError))
     ) {
-      return redirectInTenant("/no-access");
+      return await dependencies.redirectInTenant("/no-access");
     }
+
     throw new AdminShellUnavailableError();
   }
 
   const parsedTenants = adminShellTenantResponseSchema.safeParse(tenantRows);
+
   const tenant =
     parsedTenants.success && parsedTenants.data.length === 1
       ? parsedTenants.data[0]
       : null;
 
   if (!tenant || tenant.id !== tenantId) {
-    return redirectInTenant("/no-access");
+    return await dependencies.redirectInTenant("/no-access");
   }
 
   return createMCBootstrapState({
@@ -227,3 +232,48 @@ async function loadShellState(
     tenant,
   });
 }
+
+/**
+ * The signed-in pages' gate and shell (plan 5.2): the role gate, the document
+ * scope the proxy decided for the page address, and the shell's bootstrap
+ * state in that scope's tenant. Every signed-in page lives under a tenant
+ * address; the proxy sends an address without one to the person's one
+ * organization or the chooser, so a page that still arrives without a scope
+ * goes to the chooser.
+ */
+async function readTenantShell(
+  pathname: string,
+  dependencies: AdminAccessDependencies,
+): Promise<{
+  scope: DocumentScope;
+  shellState: MCBootstrapState;
+}> {
+  const { auth, tenantId, userId } = await checkAccess(pathname, dependencies);
+  const scope = await dependencies.readDocumentScope(auth);
+
+  if (!scope) {
+    return await dependencies.redirectInTenant(
+      `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
+    );
+  }
+
+  return {
+    scope,
+    shellState: await loadShellState(dependencies, auth, tenantId, userId),
+  };
+}
+
+export function createAdminAccess(
+  overrides: Partial<AdminAccessDependencies> = {},
+) {
+  const dependencies = { ...adminAccessDefaults, ...overrides };
+
+  return {
+    requireAdminAccess: (pathname: string) =>
+      checkAccess(pathname, dependencies),
+    getTenantShell: (pathname: string) =>
+      readTenantShell(pathname, dependencies),
+  };
+}
+
+export const { requireAdminAccess, getTenantShell } = createAdminAccess();

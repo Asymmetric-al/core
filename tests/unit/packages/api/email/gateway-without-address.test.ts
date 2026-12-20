@@ -60,6 +60,7 @@ describe("AL-2681 P3b-2a fix 3: withoutAddress leaves no address with an apostro
     const scrubbed = withoutAddress(
       "Refused x'@example.com, 'x@example.com' and o'brien@example.com for this send",
     );
+
     expect(scrubbed).toBe(
       "Refused [address], [address]' and [address] for this send",
     );
@@ -76,6 +77,7 @@ describe("AL-2681 P3b-2a fix 3: withoutAddress leaves no address with an apostro
       expect(scrubbed).toContain("[link]");
       expect(scrubbed).not.toMatch(/SELECTOR42abc|VERIFIER42xyz|auth\/link/);
     }
+
     expect(
       withoutAddress(
         "Could not deliver https://staff.example.test/auth/link/SELECTOR42abc#v1.VERIFIER42xyz to the provider",

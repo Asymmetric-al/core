@@ -1,6 +1,6 @@
 "use client";
 
-import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
+import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness/types";
 import { eveLaunchReadinessAnswerSchema } from "@asym/api/eve/launch-readiness/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -32,7 +32,11 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Rocket, ShieldAlert } from "lucide-react";
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState } from "react";
+import type { RefObject } from "react";
+import { z } from "zod";
+
+import { runDetached } from "../../_lib/route-guards";
 
 import {
   LAUNCH_PERMISSION_LABELS,
@@ -42,10 +46,7 @@ import {
 import { EVE_GOVERNANCE_QUERY_KEY } from "./query-keys";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
-import type {
-  EveLaunchManifestDocument,
-  EveLaunchPermission,
-} from "@asym/api/eve/launch-readiness";
+import type { EveLaunchPermission } from "@asym/api/eve/launch-readiness/types";
 import type { EveLaunchReadinessAnswer } from "@asym/api/eve/launch-readiness/answer";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 
@@ -64,9 +65,11 @@ import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-aft
 type LaunchReadinessResponse = EveLaunchReadinessAnswer;
 
 const QUERY_KEY = ["admin", "eve", "launch-readiness"] as const;
+
 const COMPLETE_CANARY_RESULTS = Object.fromEntries(
   EVE_LAUNCH_CANARY_IDS.map((id) => [id, true]),
 );
+
 const FAILED_CANARY_RESULTS = Object.fromEntries(
   EVE_LAUNCH_CANARY_IDS.map((id) => [id, false]),
 );
@@ -88,8 +91,51 @@ function loadReadiness(): Promise<LaunchReadinessResponse> {
   );
 }
 
+const jsonValueSchema = z.json();
+
+type JsonValue = z.output<typeof jsonValueSchema>;
+
+type LaunchReadinessMutationBody =
+  | {
+      kind: "manifest";
+      document: JsonValue;
+    }
+  | {
+      kind: "review";
+      decision: "approved" | "rejected";
+      manifestId: string;
+      reviewerRole: "release" | "security";
+      summary: string;
+    }
+  | {
+      kind: "permission";
+      enabled: boolean;
+      permission: EveLaunchPermission;
+      profileId: string;
+      reason: string;
+    }
+  | {
+      kind: "activate";
+      expectedStateVersion: number | undefined;
+      justification: string;
+      manifestId: string | undefined;
+    }
+  | {
+      kind: "safety_control";
+      expectedStateVersion: number | undefined;
+      mode: "disable" | "emergency_off" | "clear_emergency";
+      reason: string;
+    }
+  | {
+      kind: "canary";
+      launchId: string;
+      reason: string;
+      results: Record<string, boolean>;
+      status: "completed" | "failed";
+    };
+
 function mutateReadiness(
-  body: Record<string, unknown>,
+  body: LaunchReadinessMutationBody,
 ): Promise<LaunchReadinessResponse> {
   return writeRoute(
     () =>
@@ -105,19 +151,25 @@ function mutateReadiness(
 }
 
 function launchStatusVariant(status: string) {
-  return status === "ready" || status === "completed"
-    ? "success"
-    : status === "not_ready" || status === "rolled_back"
-      ? "destructive"
-      : "secondary";
+  if (status === "ready" || status === "completed") {
+    return "success";
+  }
+
+  if (status === "not_ready" || status === "rolled_back") {
+    return "destructive";
+  }
+
+  return "secondary";
 }
 
 function formatLaunchStatus(status: string) {
   const phrase = status.split("_").join(" ");
+
   return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}`;
 }
 
 type LaunchManifest = LaunchReadinessResponse["manifests"][number];
+
 type LaunchRecord = NonNullable<LaunchReadinessResponse["latestLaunch"]>;
 
 function LaunchReadinessStatusGrid({
@@ -133,6 +185,14 @@ function LaunchReadinessStatusGrid({
 }) {
   if (isLoading) {
     return <Skeleton className="h-44" />;
+  }
+
+  let latestManifestLabel = "None";
+
+  if (unconfirmed) {
+    latestManifestLabel = NOT_CONFIRMED;
+  } else if (manifest) {
+    latestManifestLabel = formatLaunchStatus(manifest.status);
   }
 
   return (
@@ -153,11 +213,7 @@ function LaunchReadinessStatusGrid({
               : "outline"
           }
         >
-          {unconfirmed
-            ? NOT_CONFIRMED
-            : manifest
-              ? formatLaunchStatus(manifest.status)
-              : "None"}
+          {latestManifestLabel}
         </Badge>
       </div>
     </div>
@@ -358,6 +414,7 @@ function LaunchPermissionsSection({
       <ul className="divide-y rounded-lg border">
         {LAUNCH_PERMISSIONS.map((permission) => {
           const { label, detail } = LAUNCH_PERMISSION_LABELS[permission];
+
           return (
             <li
               key={permission}
@@ -370,6 +427,7 @@ function LaunchPermissionsSection({
               <div className="flex shrink-0 gap-2">
                 {([true, false] as const).map((enabled) => {
                   const verb = enabled ? "Grant" : "Revoke";
+
                   return (
                     <Button
                       key={String(enabled)}
@@ -409,7 +467,7 @@ function LaunchReleaseControlsSection({
   governance: EveGovernanceSnapshot | null | undefined;
   isPending: boolean;
   manifest: LaunchManifest | undefined;
-  onMutate: (body: Record<string, unknown>) => void;
+  onMutate: (body: LaunchReadinessMutationBody) => void;
   runtimeTarget: LaunchReadinessResponse["runtimeTarget"];
   stopPending: boolean;
   unconfirmed: boolean;
@@ -422,6 +480,7 @@ function LaunchReleaseControlsSection({
     !runtimeTarget ||
     !governance ||
     explanation.length === 0;
+
   const emergencyOffUnavailable =
     stopPending || !governance || explanation.length === 0;
 
@@ -557,7 +616,7 @@ function LaunchCanarySection({
   formatDateTime: LocaleFormatters["formatDateTime"];
   isPending: boolean;
   launch: LaunchRecord;
-  onMutate: (body: Record<string, unknown>) => void;
+  onMutate: (body: LaunchReadinessMutationBody) => void;
 }) {
   return (
     <section
@@ -612,7 +671,7 @@ function LaunchCanarySection({
 
 const RELEASE = "release";
 
-function heldThing(body: Record<string, unknown>) {
+function heldThing(body: LaunchReadinessMutationBody) {
   return body.kind === "manifest" ||
     body.kind === "review" ||
     body.kind === "permission"
@@ -628,13 +687,16 @@ export function EveLaunchReadinessPanel() {
   const [reason, setReason] = useState("");
   const [manifestError, setManifestError] = useState<string>();
   const manifestRef = useRef<HTMLTextAreaElement>(null);
+
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: loadReadiness,
     refetchInterval: 15_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
+
   const mutation = useMutation({
     mutationFn: mutateReadiness,
     async onSuccess(data) {
@@ -648,13 +710,17 @@ export function EveLaunchReadinessPanel() {
     },
     onError(error, body) {
       reread.afterWriteError(error, heldThing(body));
+
       if (isUnknownOutcome(error)) {
-        void queryClient.invalidateQueries({
-          queryKey: EVE_GOVERNANCE_QUERY_KEY,
-        });
+        runDetached(
+          queryClient.invalidateQueries({
+            queryKey: EVE_GOVERNANCE_QUERY_KEY,
+          }),
+        );
       }
     },
   });
+
   const busy = mutation.isPending || reread.unavailable;
   const refused = reread.settledError(mutation.error);
   const governance = query.data?.governance;
@@ -668,18 +734,26 @@ export function EveLaunchReadinessPanel() {
   };
 
   const submitManifest = () => {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
+
     if (manifestJson.trim().length === 0) {
       rejectManifest("Paste the signed-off launch evidence.");
+
       return;
     }
-    let document: EveLaunchManifestDocument;
+
+    let document: JsonValue;
+
     try {
-      document = JSON.parse(manifestJson) as EveLaunchManifestDocument;
+      document = jsonValueSchema.parse(JSON.parse(manifestJson));
     } catch {
       rejectManifest("The launch evidence must be valid JSON.");
+
       return;
     }
+
     setManifestError(undefined);
     mutation.mutate({ kind: "manifest", document });
   };

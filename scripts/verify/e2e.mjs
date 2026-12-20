@@ -11,10 +11,12 @@ const runPlaywright = () =>
     }
 
     const projects = process.env.VERIFY_E2E_PROJECTS;
+
     const args =
       projects === "all"
         ? ["run", "test:e2e"]
         : ["run", "test:e2e", "--project=chromium"];
+
     const child = spawn("bun", args, {
       stdio: ["inherit", "pipe", "pipe"],
       env: process.env,
@@ -36,7 +38,11 @@ const isFailureStatus = (status) =>
 
 const getErrorMessage = (result) => {
   const error = result?.error || result?.errors?.[0];
-  if (!error) return "Unknown error";
+
+  if (!error) {
+    return "Unknown error";
+  }
+
   return error.message || error.value || error.stack || "Unknown error";
 };
 
@@ -44,16 +50,19 @@ const collectAttachments = (result) => {
   const attachments = Array.isArray(result?.attachments)
     ? result.attachments
     : [];
+
   const trace = attachments.find(
     (attachment) =>
       attachment.name?.toLowerCase().includes("trace") ||
       attachment.path?.toLowerCase().endsWith(".zip"),
   );
+
   const video = attachments.find(
     (attachment) =>
       attachment.name?.toLowerCase().includes("video") ||
       attachment.path?.toLowerCase().endsWith(".webm"),
   );
+
   return { tracePath: trace?.path, videoPath: video?.path };
 };
 
@@ -69,21 +78,36 @@ const collectFailures = (suite, parents = []) => {
     const testTitleBase = [...nextParents, spec.title]
       .filter(Boolean)
       .join(" > ");
+
     for (const test of spec.tests || []) {
       const result =
         (test.results || []).find((entry) => isFailureStatus(entry.status)) ||
         null;
+
       const status = test.status || result?.status;
-      if (!isFailureStatus(status)) continue;
+
+      if (!isFailureStatus(status)) {
+        continue;
+      }
+
       const { tracePath, videoPath } = collectAttachments(result);
-      failures.push({
+
+      const failure = {
         test: testTitleBase,
         message: getErrorMessage(result),
         file: spec.file,
         line: spec.line || 0,
-        ...(tracePath ? { tracePath } : {}),
-        ...(videoPath ? { videoPath } : {}),
-      });
+      };
+
+      if (tracePath) {
+        failure.tracePath = tracePath;
+      }
+
+      if (videoPath) {
+        failure.videoPath = videoPath;
+      }
+
+      failures.push(failure);
     }
   }
 
@@ -92,18 +116,21 @@ const collectFailures = (suite, parents = []) => {
 
 const collectFailuresFromReport = (report) => {
   const suites = Array.isArray(report?.suites) ? report.suites : null;
+
   if (suites) {
     return suites.flatMap((suite) => collectFailures(suite));
   }
+
   return collectFailures(report);
 };
 
 const main = async () => {
   const exitCode = await runPlaywright();
   let report = null;
+
   try {
     report = JSON.parse(fs.readFileSync(reportPath, "utf-8"));
-  } catch (error) {
+  } catch {
     const summary = {
       ok: false,
       failed: [
@@ -117,6 +144,7 @@ const main = async () => {
       ],
       artifacts: { reportPath },
     };
+
     process.stdout.write(`${JSON.stringify(summary)}\n`);
     process.exit(exitCode || 1);
   }
@@ -125,14 +153,20 @@ const main = async () => {
   const traces = failures.map((failure) => failure.tracePath).filter(Boolean);
   const videos = failures.map((failure) => failure.videoPath).filter(Boolean);
 
+  const artifacts = { reportPath };
+
+  if (traces.length) {
+    artifacts.traces = traces;
+  }
+
+  if (videos.length) {
+    artifacts.videos = videos;
+  }
+
   const summary = {
     ok: failures.length === 0,
     failed: failures,
-    artifacts: {
-      reportPath,
-      ...(traces.length ? { traces } : {}),
-      ...(videos.length ? { videos } : {}),
-    },
+    artifacts,
   };
 
   process.stdout.write(`${JSON.stringify(summary)}\n`);

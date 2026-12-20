@@ -1,109 +1,111 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-
-const state = vi.hoisted(() => ({
-  loading: true,
-  error: null as Error | null,
-  currency: "USD" as string | null,
-  total: 0,
-  change: null as number | null,
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useDonationMetrics: () => ({
-    currency: state.currency,
-    isLoading: state.loading,
-    error: state.error,
-    thisMonth: {
-      total: state.total,
-      change: state.change,
-      trend: "up",
-      data: [],
-    },
-    lastMonth: {
-      total: state.total,
-      change: state.change,
-      trend: "up",
-      data: [],
-    },
-    yearToDate: {
-      total: state.total,
-      change: state.change,
-      trend: "up",
-      data: [],
-    },
-  }),
-}));
-
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MetricTiles } from "../../../../packages/missionary/components/metric-tiles";
+
+function gift(
+  created_at: string,
+  amount: number,
+  currency: string | null = "USD",
+) {
+  return { id: created_at, created_at, amount, currency, status: "completed" };
+}
+
+const requests = vi.fn<typeof fetch>();
+
+function showMetrics(response: Response) {
+  requests.mockResolvedValueOnce(response);
+  render(<MetricTiles missionaryId="fixture" />);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 0, 15, 12));
+  requests.mockReset();
+  vi.stubGlobal("fetch", requests);
+});
 
 afterEach(() => {
   cleanup();
-  state.loading = true;
-  state.error = null;
-  state.currency = "USD";
-  state.total = 0;
-  state.change = null;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  const [request] = requests.mock.calls;
+
+  if (
+    requests.mock.calls.length !== 1 ||
+    request?.[0] !== "/api/missionaries/fixture/metrics?months=25" ||
+    (request[1]?.method ?? "GET") !== "GET" ||
+    !(request[1]?.signal instanceof AbortSignal) ||
+    requests.mock.settledResults[0]?.type !== "fulfilled"
+  ) {
+    throw new Error(
+      "Expected one completed metrics request with a cancellation signal",
+    );
+  }
 });
 
-it("announces metric loading and failures without presenting a failed request as zero giving", () => {
-  const { rerender } = render(<MetricTiles missionaryId="fixture" />);
+test("announces metric loading and failures without presenting a failed request as zero giving", async () => {
+  showMetrics(Response.json({ error: "Offline" }, { status: 503 }));
   expect(screen.getAllByRole("status").map((node) => node.textContent)).toEqual(
     ["Loading This Month", "Loading Last Month", "Loading Year to Date"],
   );
-  state.loading = false;
-  state.error = new Error("Offline");
-  rerender(<MetricTiles missionaryId="fixture" />);
-  expect(screen.getByRole("alert").textContent).toBe(
+  expect((await screen.findByRole("alert")).textContent).toBe(
     "Unable to load donation metrics",
   );
 });
 
-it("shows no comparison instead of an invented percentage", async () => {
-  vi.resetModules();
-  vi.doMock("@asym/lib/hooks", () => ({
-    useDonationMetrics: () => ({
+test("shows no comparison instead of an invented percentage", async () => {
+  showMetrics(
+    Response.json({
       currency: "USD",
-      isLoading: false,
-      error: null,
-      thisMonth: { total: 5000, change: null, trend: "neutral", data: [] },
-      lastMonth: { total: 0, change: 0, trend: "neutral", data: [] },
-      yearToDate: { total: 5000, change: 12.5, trend: "up", data: [] },
+      donations: [
+        gift("2026-01-05", 5000),
+        gift("2025-11-05", 500),
+        gift("2025-01-05", 4444),
+      ],
     }),
-  }));
-  const { MetricTiles: Tiles } =
-    await import("../../../../packages/missionary/components/metric-tiles");
-  render(<Tiles missionaryId="fixture" />);
-  expect(screen.getAllByText("No prior-period comparison")).toHaveLength(1);
+  );
+  await expect(
+    screen.findAllByText("No prior-period comparison"),
+  ).resolves.toHaveLength(1);
   expect(screen.queryByText("+100.0%")).toBeNull();
   expect(screen.getByText("+12.5%")).toBeTruthy();
-  vi.doUnmock("@asym/lib/hooks");
 });
 
-it("keeps compact USD while exposing the exact original amount", () => {
-  state.loading = false;
-  state.total = 3000000;
-  render(<MetricTiles missionaryId="fixture" />);
-  const amounts = screen.getAllByRole("heading", { name: "$30,000.00" });
+test("keeps compact USD while exposing the exact original amount", async () => {
+  showMetrics(
+    Response.json({
+      currency: "USD",
+      donations: [gift("2026-01-05", 3_000_000), gift("2025-12-05", 3_000_000)],
+    }),
+  );
+  const amounts = await screen.findAllByRole("heading", { name: "$30,000.00" });
   expect(amounts).toHaveLength(3);
+
   for (const amount of amounts) {
     expect(amount.textContent).toBe("$30k");
     expect(amount.getAttribute("title")).toBe("$30,000.00");
   }
 });
 
-it.each([null, "XXX"])(
+test.each([null, "XXX"])(
   "suppresses monetary changes for unknown currency %s",
-  (currency) => {
-    state.loading = false;
-    state.currency = currency;
-    state.total = 1000;
-    state.change = 12.5;
-    render(<MetricTiles missionaryId="fixture" />);
-    expect(
-      screen.getAllByRole("heading", { name: "Unavailable" }),
-    ).toHaveLength(3);
+  async (currency) => {
+    showMetrics(
+      Response.json({
+        currency,
+        donations: [
+          gift("2026-01-05", 8100, currency),
+          gift("2025-12-05", 7200, currency),
+          gift("2025-11-05", 6400, currency),
+          gift("2025-01-05", 7200, currency),
+        ],
+      }),
+    );
+    await expect(
+      screen.findAllByRole("heading", { name: "Unavailable" }),
+    ).resolves.toHaveLength(3);
     expect(screen.queryAllByText("+12.5%")).toHaveLength(0);
     expect(screen.getByText(/currencies are mixed or unknown/)).toBeTruthy();
   },

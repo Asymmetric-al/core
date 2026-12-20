@@ -28,7 +28,7 @@ export async function upsertNeedsAttentionItem(input: {
     }>;
   };
 }) {
-  return input.dependencies.upsert({
+  return await input.dependencies.upsert({
     tenantId: input.tenantId,
     dedupeKey: input.dedupeKey,
     issueType: input.issueType,

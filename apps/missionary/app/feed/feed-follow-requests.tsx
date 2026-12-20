@@ -21,6 +21,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { isStringValue } from "./feed-model";
 import type { FollowerRequest } from "./feed-model";
 
 function RequestRow({
@@ -32,10 +33,14 @@ function RequestRow({
 }) {
   const [pending, setPending] = useState<"accept" | "decline" | null>(null);
   const nameId = useId();
+
   // The page removes the row as soon as it asks the server, and puts it
   // back if the server refuses, so this only guards double clicks.
   const resolve = async (approved: boolean) => {
-    if (pending) return;
+    if (pending) {
+      return;
+    }
+
     setPending(approved ? "accept" : "decline");
     await onResolve(request, approved);
     setPending(null);
@@ -64,7 +69,13 @@ function RequestRow({
           </p>
           <p className="text-sm text-muted-foreground">
             {request.is_donor ? "Gives to you · Asked " : "Asked "}
-            <TimeAgo date={request.created_at} />
+            <TimeAgo
+              date={
+                isStringValue(request.created_at)
+                  ? request.created_at
+                  : new Date(Number(request.created_at)).toString()
+              }
+            />
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
@@ -72,7 +83,9 @@ function RequestRow({
             size="sm"
             variant="secondary"
             disabled={pending !== null}
-            onClick={() => void resolve(true)}
+            onClick={() => {
+              resolve(true).catch(() => undefined);
+            }}
             aria-label={`Accept ${request.name}`}
           >
             Accept
@@ -81,7 +94,9 @@ function RequestRow({
             size="sm"
             variant="outline"
             disabled={pending !== null}
-            onClick={() => void resolve(false)}
+            onClick={() => {
+              resolve(false).catch(() => undefined);
+            }}
             aria-label={`Decline ${request.name}`}
           >
             Decline
@@ -122,6 +137,7 @@ export function FollowerRequestsCard({
   // so the toggle and the collapse are phone-only CSS.
   const [expanded, setExpanded] = useState(false);
   const loadRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: loadFailed && !isLoadingRequests,
@@ -129,6 +145,7 @@ export function FollowerRequestsCard({
     onRetry,
     landing: () => headingRef.current,
   });
+
   const count = pendingRequests.length;
   const hasRequests = !isLoadingRequests && !loadFailed && count > 0;
   const isEmpty = !isLoadingRequests && !loadFailed && count === 0;
@@ -147,6 +164,58 @@ export function FollowerRequestsCard({
     });
     await answered;
   };
+
+  let descriptionText = "People who asked to see your updates.";
+
+  if (hasRequests) {
+    descriptionText = waitingSummary(count);
+  } else if (isEmpty) {
+    descriptionText = "No one is waiting. New requests will show up here.";
+  }
+
+  let panelContent: React.ReactNode;
+
+  if (loadRetry.error) {
+    panelContent = (
+      <div ref={failureView} className="flex flex-col items-start gap-3">
+        <p
+          key={loadRetry.failedRetries}
+          role="alert"
+          className="text-sm text-foreground"
+        >
+          We couldn’t load follow requests.
+        </p>
+        {onRetry ? (
+          <Button
+            ref={loadRetryButton}
+            variant="outline"
+            size="sm"
+            disabled={loadRetry.retrying}
+            focusableWhenDisabled
+            onClick={loadRetry.retry}
+          >
+            {loadRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        ) : null}
+      </div>
+    );
+  } else if (isLoadingRequests) {
+    panelContent = (
+      <div className="flex flex-col gap-3" aria-busy="true">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
+  } else {
+    panelContent = (
+      <ul ref={listRef} className="flex flex-col divide-y divide-border">
+        {pendingRequests.map((request) => (
+          <RequestRow key={request.id} request={request} onResolve={resolve} />
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -160,13 +229,7 @@ export function FollowerRequestsCard({
             Follow requests
           </h2>
         </CardTitle>
-        <CardDescription>
-          {hasRequests
-            ? waitingSummary(count)
-            : isEmpty
-              ? "No one is waiting. New requests will show up here."
-              : "People who asked to see your updates."}
-        </CardDescription>
+        <CardDescription>{descriptionText}</CardDescription>
         {hasRequests ? (
           <CardAction>
             <Button
@@ -199,52 +262,7 @@ export function FollowerRequestsCard({
               "hidden lg:block",
           )}
         >
-          <CardContent>
-            {loadRetry.error ? (
-              <div
-                ref={failureView}
-                className="flex flex-col items-start gap-3"
-              >
-                <p
-                  key={loadRetry.failedRetries}
-                  role="alert"
-                  className="text-sm text-foreground"
-                >
-                  We couldn’t load follow requests.
-                </p>
-                {onRetry ? (
-                  <Button
-                    ref={loadRetryButton}
-                    variant="outline"
-                    size="sm"
-                    disabled={loadRetry.retrying}
-                    focusableWhenDisabled
-                    onClick={loadRetry.retry}
-                  >
-                    {loadRetry.retrying ? "Trying again…" : "Try again"}
-                  </Button>
-                ) : null}
-              </div>
-            ) : isLoadingRequests ? (
-              <div className="flex flex-col gap-3" aria-busy="true">
-                <Skeleton className="h-16 w-full" />
-                <Skeleton className="h-16 w-full" />
-              </div>
-            ) : (
-              <ul
-                ref={listRef}
-                className="flex flex-col divide-y divide-border"
-              >
-                {pendingRequests.map((request) => (
-                  <RequestRow
-                    key={request.id}
-                    request={request}
-                    onResolve={resolve}
-                  />
-                ))}
-              </ul>
-            )}
-          </CardContent>
+          <CardContent>{panelContent}</CardContent>
         </div>
       )}
     </Card>

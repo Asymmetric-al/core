@@ -19,7 +19,10 @@ import { StudioLayout } from "../shell/studio-layout";
 export function WebStudioNotFoundView() {
   // The enclosing Payload layout owns staff authentication and access results.
   const { user, permissions } = useAuth();
-  if (!user || !permissions?.canAccessAdmin) return <NotFoundClient />;
+
+  if (!user || !permissions?.canAccessAdmin) {
+    return <NotFoundClient />;
+  }
 
   return (
     <StudioLayout currentLabel="Page not found">

@@ -26,6 +26,9 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { isObjectValue, isText } from "../../../packages/auth/guards";
+import { readRowId } from "../../fixtures/pg-results";
+import type { FixtureDatabase } from "./live-stack";
 import { upsertFixture } from "./live-stack";
 
 import type pg from "pg";
@@ -49,45 +52,8 @@ export type TenantFixture = {
   partyId: string;
 };
 
-/**
- * Writes a tenant fixture; `label` names its rows ("Tenant B",
- * tenant-b.test). If a write fails part-way, the rows already written are
- * removed before the error is rethrown, so a failed run leaves nothing
- * behind; if that removal fails too, the error says what is left.
- */
-export async function createTenantFixture(
-  db: pg.Client,
-  label = "B",
-): Promise<TenantFixture> {
-  const fixture: TenantFixture = {
-    tenantId: randomUUID(),
-    userId: randomUUID(),
-    missionaryId: randomUUID(),
-    donorId: randomUUID(),
-    taskId: randomUUID(),
-    donationId: randomUUID(),
-    pledgeId: randomUUID(),
-    draftPostId: randomUUID(),
-    draftLocationId: randomUUID(),
-    fundId: randomUUID(),
-    legalEntityId: randomUUID(),
-    partyId: randomUUID(),
-  };
-  try {
-    await writeTenantFixture(db, fixture, label);
-    return fixture;
-  } catch (error) {
-    const problems = await removeTenantFixture(db, fixture);
-    if (problems.length === 0) throw error;
-    throw new Error(
-      `creating tenant fixture ${label} failed (${error instanceof Error ? error.message : String(error)}), and removing what it wrote left: ${problems.join("; ")}`,
-      { cause: error },
-    );
-  }
-}
-
 async function writeTenantFixture(
-  db: pg.Client,
+  db: FixtureDatabase,
   fixture: TenantFixture,
   label: string,
 ): Promise<void> {
@@ -136,6 +102,7 @@ async function writeTenantFixture(
     role: "admin",
     tenant_id: fixture.tenantId,
   });
+
   for (const [role, staffRole] of [
     ["staff", "development"],
     ["donor", null],
@@ -154,6 +121,7 @@ async function writeTenantFixture(
       ["user_id", "tenant_id", "role", "staff_role"],
     );
   }
+
   await upsertFixture(db, "public.parties", {
     id: fixture.partyId,
     tenant_id: fixture.tenantId,
@@ -179,17 +147,20 @@ async function writeTenantFixture(
     mission_field: "API contract field",
     tagline: `Tenant ${label} missionary`,
   });
-  const donorParty = (
-    await db.query(
-      "select coalesce((select party_id from public.donors where id = $1), public.donor_party_for_insert($2, null, $3, null)) as id",
-      [fixture.donorId, fixture.tenantId, `Tenant ${label} donor`],
-    )
-  ).rows[0].id as string;
+
+  const donorParty = readRowId(
+    (
+      await db.query(
+        "select coalesce((select party_id from public.donors where id = $1), public.donor_party_for_insert($2, null, $3, null)) as id",
+        [fixture.donorId, fixture.tenantId, `Tenant ${label} donor`],
+      )
+    ).rows[0],
+  );
+
   await upsertFixture(db, "public.donors", {
     id: fixture.donorId,
     tenant_id: fixture.tenantId,
     party_id: donorParty,
-    missionary_id: fixture.userId,
     ministry_assignment_id: fixture.missionaryId,
     name: `Tenant ${label} donor`,
     email: `donor-${short}@tenant-${label.toLowerCase()}.test`,
@@ -197,7 +168,6 @@ async function writeTenantFixture(
   await upsertFixture(db, "public.missionary_tasks", {
     id: fixture.taskId,
     tenant_id: fixture.tenantId,
-    missionary_id: fixture.userId,
     ministry_assignment_id: fixture.missionaryId,
     donor_id: fixture.donorId,
     title: `Tenant ${label} task`,
@@ -225,8 +195,8 @@ async function writeTenantFixture(
   await upsertFixture(db, "public.posts", {
     id: fixture.draftPostId,
     tenant_id: fixture.tenantId,
-    missionary_id: fixture.userId,
     ministry_assignment_id: fixture.missionaryId,
+    author_user_id: fixture.userId,
     title: `Tenant ${label} draft`,
     content: `Not published: no ruling makes this readable outside tenant ${label}.`,
     visibility: "public",
@@ -250,10 +220,11 @@ async function writeTenantFixture(
 
 /** Removes the fixture's rows; returns what it could not remove. */
 export async function removeTenantFixture(
-  db: pg.Client,
-  fixture: TenantFixture,
+  db: FixtureDatabase,
+  fixture: Pick<TenantFixture, "tenantId" | "userId">,
 ): Promise<string[]> {
   const problems: string[] = [];
+
   const steps: [string, string, unknown][] = [
     ["public.donations", "tenant_id", fixture.tenantId],
     ["public.donor_pledges", "tenant_id", fixture.tenantId],
@@ -261,7 +232,7 @@ export async function removeTenantFixture(
     ["public.posts", "tenant_id", fixture.tenantId],
     ["public.locations", "tenant_id", fixture.tenantId],
     ["public.funds", "tenant_id", fixture.tenantId],
-    ["public.missionary_tasks", "missionary_id", fixture.userId],
+    ["public.missionary_tasks", "tenant_id", fixture.tenantId],
     ["public.donors", "tenant_id", fixture.tenantId],
     ["public.missionaries", "tenant_id", fixture.tenantId],
     ["public.account_links", "tenant_id", fixture.tenantId],
@@ -272,6 +243,7 @@ export async function removeTenantFixture(
     ["public.legal_entities", "tenant_id", fixture.tenantId],
     ["public.tenants", "id", fixture.tenantId],
   ];
+
   for (const [table, column, value] of steps) {
     try {
       await db.query(`delete from ${table} where ${column} = $1`, [value]);
@@ -281,7 +253,51 @@ export async function removeTenantFixture(
       );
     }
   }
+
   return problems;
+}
+
+/**
+ * Writes a tenant fixture; `label` names its rows ("Tenant B",
+ * tenant-b.test). If a write fails part-way, the rows already written are
+ * removed before the error is rethrown, so a failed run leaves nothing
+ * behind; if that removal fails too, the error says what is left.
+ */
+export async function createTenantFixture(
+  db: FixtureDatabase,
+  label = "B",
+): Promise<TenantFixture> {
+  const fixture: TenantFixture = {
+    tenantId: randomUUID(),
+    userId: randomUUID(),
+    missionaryId: randomUUID(),
+    donorId: randomUUID(),
+    taskId: randomUUID(),
+    donationId: randomUUID(),
+    pledgeId: randomUUID(),
+    draftPostId: randomUUID(),
+    draftLocationId: randomUUID(),
+    fundId: randomUUID(),
+    legalEntityId: randomUUID(),
+    partyId: randomUUID(),
+  };
+
+  try {
+    await writeTenantFixture(db, fixture, label);
+
+    return fixture;
+  } catch (error) {
+    const problems = await removeTenantFixture(db, fixture);
+
+    if (problems.length === 0) {
+      throw error;
+    }
+
+    throw new Error(
+      `creating tenant fixture ${label} failed (${error instanceof Error ? error.message : String(error)}), and removing what it wrote left: ${problems.join("; ")}`,
+      { cause: error },
+    );
+  }
 }
 
 /** Active membership id for a user in a tenant with a given role. */
@@ -298,20 +314,29 @@ export async function membershipIdForRole(
       order by id limit 1`,
     [userId, tenantId, role],
   );
+
   if (!rows[0]) {
     throw new Error(
       `no active ${role} membership for user ${userId} in tenant ${tenantId}`,
     );
   }
+
   return rows[0].id;
 }
 
 /** Every string anywhere in a value, for asserting on returned ids. */
 export function collectStrings(value: unknown, into = new Set<string>()) {
-  if (typeof value === "string") into.add(value);
-  else if (Array.isArray(value))
-    for (const item of value) collectStrings(item, into);
-  else if (value && typeof value === "object")
-    for (const item of Object.values(value)) collectStrings(item, into);
+  if (isText(value)) {
+    into.add(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      collectStrings(item, into);
+    }
+  } else if (isObjectValue(value)) {
+    for (const item of Object.values(value)) {
+      collectStrings(item, into);
+    }
+  }
+
   return into;
 }

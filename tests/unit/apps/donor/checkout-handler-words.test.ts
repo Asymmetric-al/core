@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHECKOUT_WORDS,
   intakeRefusalWords,
-  type IntakeRefusal,
+  isCheckoutJsonRecord,
+  readRefusal,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
-import {
-  createGuestIntakeHandler,
-  type GuestIntakeDeps,
-} from "../../../../packages/api/src/donate/guest/intake-handler";
+import type { CheckoutJsonRecord } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-words";
+import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
+import type { GuestIntakeDeps } from "../../../../packages/api/src/donate/guest/intake-handler";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 
@@ -34,7 +34,7 @@ type Case = {
   status: number;
   words: string;
   over?: Partial<GuestIntakeDeps>;
-  body?: Record<string, unknown>;
+  body?: CheckoutJsonRecord;
   host?: string;
   attempt?: Answer;
   begin?: Answer;
@@ -42,12 +42,13 @@ type Case = {
 
 const refused = (code: string, message: string, details?: string): Answer => ({
   data: null,
-  error: { code, message, ...(details ? { details } : {}) },
+  error: details ? { code, message, details } : { code, message },
 });
 
 function mount(c: Case) {
   const sendFirst = vi.fn(async () => ({ paymentIntentId: "pi_first1" }));
   const clientSecret = vi.fn(async () => "pi_first1_secret_abc");
+
   const rpc = vi.fn(async (fn: string) =>
     fn === "take_intake_attempt"
       ? (c.attempt ?? {
@@ -56,23 +57,22 @@ function mount(c: Case) {
         })
       : (c.begin ?? { data: OPEN, error: null }),
   );
+
   const deps: GuestIntakeDeps = {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge: async () => ({ ok: true }),
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst,
     clientSecret,
     resolveActor: async () => null,
     ...c.over,
   };
+
   return { handler: createGuestIntakeHandler(deps), sendFirst, clientSecret };
 }
 
-function request(
-  over: Record<string, unknown> = {},
-  host = "give.example.org",
-) {
+function request(over: CheckoutJsonRecord = {}, host = "give.example.org") {
   return new Request(`https://${host}/api/donate`, {
     method: "POST",
     headers: {
@@ -226,9 +226,14 @@ describe("AL-2681 PR 2b: each answer of the mounted intake reads its agreed word
   it.each(CASES.map((c) => [c.code, c] as const))("%s", async (_code, c) => {
     const { handler, sendFirst, clientSecret } = mount(c);
     const response = await handler(request(c.body, c.host));
-    const body = (await response.json()) as Omit<IntakeRefusal, "status">;
+    const body: unknown = await response.json();
+
+    if (!isCheckoutJsonRecord(body)) {
+      throw new Error("Expected a refusal object");
+    }
+
     expect(response.status).toBe(c.status);
-    expect(intakeRefusalWords({ status: response.status, ...body })).toBe(
+    expect(intakeRefusalWords(readRefusal(response.status, body))).toBe(
       c.words,
     );
     expect(sendFirst).not.toHaveBeenCalled();

@@ -10,7 +10,7 @@ const migrationPath = path.resolve(
 
 describe("Eve strict auto-merge migration", () => {
   it("adds a separate merge action and a small hard hourly budget", async () => {
-    const sql = await readFile(migrationPath, "utf8");
+    const sql = await readFile(migrationPath, "utf-8");
     expect(sql).toContain("engineering.github_merge.execute");
     expect(sql).toContain("'github-auto-merge', 5");
     expect(sql).not.toMatch(/\b(?:DROP|DELETE|TRUNCATE)\b/iu);

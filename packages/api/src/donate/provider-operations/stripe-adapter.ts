@@ -1,4 +1,4 @@
-import Stripe from "stripe";
+import { Stripe } from "stripe";
 import { z } from "zod";
 
 import {
@@ -7,14 +7,10 @@ import {
   PAYMENT_INTENT_ID,
   REFUND_ID,
   listedRefund,
-  type ListedRefund,
 } from "./contract";
-import {
-  createOneSend,
-  type OneSend,
-  type OneSendHeaders,
-  type OneSendTransport,
-} from "./one-send";
+import type { ListedRefund } from "./contract";
+import { createOneSend } from "./one-send";
+import type { OneSend, OneSendHeaders, OneSendTransport } from "./one-send";
 import { STRIPE_API_VERSION } from "../../stripe/api-version";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 
@@ -57,6 +53,7 @@ const RATE_LIMITED_REASONS = new Set([
   "endpoint-concurrency",
   "resource-specific",
 ]);
+
 const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 
 const unknownAnswer = (errorCode: string): PaymentProviderAnswer => ({
@@ -64,109 +61,224 @@ const unknownAnswer = (errorCode: string): PaymentProviderAnswer => ({
   errorCode,
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+const plainObjectSchema = z.object({}).loose();
 
-function headerValues(headers: unknown, name: string): string[] {
-  if (!isRecord(headers)) return [];
+const headerValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.array(z.union([z.string(), z.number()])),
+]);
+
+const headersRecordSchema = z.record(z.string(), headerValueSchema.optional());
+
+const resolvedPaymentIntentSchema = z.object({
+  object: z.literal("payment_intent"),
+  id: z.string().regex(PAYMENT_INTENT_ID),
+  livemode: z.literal(false),
+  amount: z.number(),
+  currency: z.string(),
+  metadata: z.object({
+    asym_operation: z.string(),
+    asym_intake: z.string(),
+  }),
+});
+
+const resolvedCanceledIntentSchema = z.object({
+  object: z.literal("payment_intent"),
+  id: z.string(),
+  livemode: z.literal(false),
+  status: z.string(),
+});
+
+const resolvedRefundSchema = z.object({
+  object: z.literal("refund"),
+  id: z.string().regex(REFUND_ID),
+  livemode: z.literal(false).optional(),
+  payment_intent: z.string(),
+  amount: z.number(),
+  metadata: z.object({
+    asym_operation: z.string(),
+    asym_intake: z.string(),
+  }),
+});
+
+const errorDetailSchema = z.object({
+  code: z.string().optional(),
+  cause: z.object({ code: z.string().optional() }).optional(),
+});
+
+const connectedAccountSchema = z.string().regex(CONNECTED_ACCOUNT);
+const idempotencyKeySchema = z.string().min(1);
+
+type StripeHeadersInput =
+  | OneSendHeaders
+  | InstanceType<typeof Stripe.errors.StripeError>["headers"]
+  | undefined;
+
+function headerValues(headers: StripeHeadersInput, name: string): string[] {
+  const parsedHeaders = headersRecordSchema.safeParse(headers);
+
+  if (!parsedHeaders.success) {
+    return [];
+  }
+
   const values: string[] = [];
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() !== name) continue;
-    for (const item of Array.isArray(value) ? value : [value])
+
+  for (const [key, value] of Object.entries(parsedHeaders.data)) {
+    if (key.toLowerCase() !== name || value === undefined) {
+      continue;
+    }
+
+    for (const item of Array.isArray(value) ? value : [value]) {
       values.push(
         String(item)
-          .replace(/^[ \t]+|[ \t]+$/g, "")
+          .replaceAll(/^[ \t]+|[ \t]+$/g, "")
           .toLowerCase(),
       );
+    }
   }
+
   return values;
 }
 
-function replayMarked(...sources: unknown[]): boolean {
-  return sources.some(
-    (headers) =>
-      isRecord(headers) &&
-      Object.entries(headers).some(
+function replayMarked(...sources: StripeHeadersInput[]): boolean {
+  return sources.some((headers) => {
+    const parsedHeaders = headersRecordSchema.safeParse(headers);
+
+    return (
+      parsedHeaders.success &&
+      Object.entries(parsedHeaders.data).some(
         ([key, value]) =>
           key.toLowerCase() === "idempotent-replayed" && value !== "false",
-      ),
-  );
+      )
+    );
+  });
 }
 
 function classifyResolved(
-  value: unknown,
-  status: number | undefined,
+  answer: Extract<StripeAnswer, { kind: "resolved" }>,
   request: ClassifiedRequest,
 ): PaymentProviderAnswer {
+  const { status, value } = answer;
+
   if (
-    status !== undefined &&
-    Number.isInteger(status) &&
-    status >= 200 &&
-    status <= 299 &&
-    isRecord(value) &&
-    value.object === "payment_intent" &&
-    typeof value.id === "string" &&
-    PAYMENT_INTENT_ID.test(value.id) &&
-    value.livemode === false &&
-    value.amount === request.amount &&
-    value.currency === request.currency &&
-    isRecord(value.metadata) &&
-    value.metadata.asym_operation === request.metadata.asym_operation &&
-    value.metadata.asym_intake === request.metadata.asym_intake
-  )
-    return { result: "succeeded", providerObjectId: value.id };
+    status === undefined ||
+    !Number.isInteger(status) ||
+    status < 200 ||
+    status > 299
+  ) {
+    return unknownAnswer("stripe_unexpected_object");
+  }
+
+  const parsed = resolvedPaymentIntentSchema.safeParse(value);
+
+  if (
+    parsed.success &&
+    parsed.data.amount === request.amount &&
+    parsed.data.currency === request.currency &&
+    parsed.data.metadata.asym_operation === request.metadata.asym_operation &&
+    parsed.data.metadata.asym_intake === request.metadata.asym_intake
+  ) {
+    return { result: "succeeded", providerObjectId: parsed.data.id };
+  }
+
   return unknownAnswer("stripe_unexpected_object");
 }
 
 function classifyRejected(
-  error: unknown,
+  cause: unknown,
   sentStatus: number | undefined,
   sentHeaders: OneSendHeaders | undefined,
 ): PaymentProviderAnswer {
-  if (!(error instanceof Stripe.errors.StripeError))
+  if (!(cause instanceof Stripe.errors.StripeError)) {
     return unknownAnswer("adapter_fault");
-  const ownStatus =
-    typeof error.statusCode === "number" ? error.statusCode : undefined;
-  const detail: unknown = error.detail;
-  if (ownStatus === undefined && isRecord(detail)) {
-    const cause = isRecord(detail.cause) ? detail.cause : {};
-    const codes = [detail.code, cause.code].filter(
-      (code): code is string => typeof code === "string",
-    );
-    if (codes.includes("ETIMEDOUT")) return unknownAnswer("stripe_timeout");
-    if (codes.some((code) => UNREACHABLE_CODES.has(code)))
+  }
+
+  const parsedStatusCode = z.number().safeParse(cause.statusCode);
+
+  const ownStatus = parsedStatusCode.success
+    ? parsedStatusCode.data
+    : undefined;
+
+  const parsedDetail = errorDetailSchema.safeParse(cause.detail);
+
+  if (
+    ownStatus === undefined &&
+    plainObjectSchema.safeParse(cause.detail).success
+  ) {
+    const codes: string[] = [];
+
+    if (parsedDetail.success && parsedDetail.data.code !== undefined) {
+      codes.push(parsedDetail.data.code);
+    }
+
+    if (parsedDetail.success && parsedDetail.data.cause?.code !== undefined) {
+      codes.push(parsedDetail.data.cause.code);
+    }
+
+    if (codes.includes("ETIMEDOUT")) {
+      return unknownAnswer("stripe_timeout");
+    }
+
+    if (codes.some((code) => UNREACHABLE_CODES.has(code))) {
       return unknownAnswer("stripe_unreachable");
+    }
+
     return unknownAnswer("stripe_connection_lost");
   }
+
   const status =
     ownStatus !== undefined && ownStatus === sentStatus ? ownStatus : undefined;
-  if (status === undefined) return unknownAnswer("stripe_unclassified");
-  const rawType = error.rawType;
-  const replayed = replayMarked(error.headers, sentHeaders);
-  const reasons = headerValues(error.headers, "stripe-rate-limited-reason");
-  if (status === 409) return unknownAnswer("stripe_idempotency_in_flight");
-  if (rawType === "idempotency_error")
+
+  if (status === undefined) {
+    return unknownAnswer("stripe_unclassified");
+  }
+
+  const rawType = cause.rawType;
+  const replayed = replayMarked(cause.headers, sentHeaders);
+  const reasons = headerValues(cause.headers, "stripe-rate-limited-reason");
+
+  if (status === 409) {
+    return unknownAnswer("stripe_idempotency_in_flight");
+  }
+
+  if (rawType === "idempotency_error") {
     return unknownAnswer("stripe_idempotency_mismatch");
+  }
+
   if (
     status === 429 &&
     !replayed &&
     ((reasons.length === 1 && RATE_LIMITED_REASONS.has(reasons[0] ?? "")) ||
-      error.code === "lock_timeout")
-  )
+      cause.code === "lock_timeout")
+  ) {
     return { result: "not_performed", errorCode: "stripe_rate_limited" };
+  }
+
   if (
     status === 402 &&
     rawType === "card_error" &&
-    (error.payment_intent === undefined || error.payment_intent === null)
-  )
+    (cause.payment_intent === undefined || cause.payment_intent === null)
+  ) {
     return { result: "refused", errorCode: "stripe_card_error" };
-  if (status === 400 || status === 404)
+  }
+
+  if (status === 400 || status === 404) {
     return unknownAnswer("stripe_invalid_request");
-  if (status === 401 && !replayed)
+  }
+
+  if (status === 401 && !replayed) {
     return { result: "not_performed", errorCode: "stripe_authentication" };
-  if (status === 403) return unknownAnswer("stripe_permission");
-  if (status >= 500 && status <= 599)
+  }
+
+  if (status === 403) {
+    return unknownAnswer("stripe_permission");
+  }
+
+  if (status >= 500 && status <= 599) {
     return unknownAnswer("stripe_server_error");
+  }
+
   return unknownAnswer("stripe_unclassified");
 }
 
@@ -174,10 +286,15 @@ export function classifyStripeAnswer(
   answer: StripeAnswer,
   request: ClassifiedRequest,
 ): PaymentProviderAnswer {
-  if (answer.kind === "timed_out") return unknownAnswer("stripe_timeout");
-  if (answer.kind === "rejected")
+  if (answer.kind === "timed_out") {
+    return unknownAnswer("stripe_timeout");
+  }
+
+  if (answer.kind === "rejected") {
     return classifyRejected(answer.error, answer.status, answer.headers);
-  return classifyResolved(answer.value, answer.status, request);
+  }
+
+  return classifyResolved(answer, request);
 }
 
 function fetchTransport(callSignal: AbortSignal): OneSendTransport {
@@ -195,7 +312,10 @@ function fetchTransport(callSignal: AbortSignal): OneSendTransport {
 }
 
 function sentAnswer(settled: StripeAnswer, send: OneSend): StripeAnswer {
-  if (settled.kind === "timed_out") return settled;
+  if (settled.kind === "timed_out") {
+    return settled;
+  }
+
   return { ...settled, status: send.status(), headers: send.headers() };
 }
 
@@ -205,21 +325,24 @@ function cancelRefusedFor(
   error: InstanceType<typeof Stripe.errors.StripeError>,
   request: ClassifiedCancel,
 ): PaymentProviderAnswer {
-  const intent: unknown = (error as { payment_intent?: unknown })
-    .payment_intent;
-  if (
-    isRecord(intent) &&
-    intent.object === "payment_intent" &&
-    intent.id === request.payment_intent &&
-    intent.livemode === false
-  ) {
-    if (intent.status === "canceled")
+  const parsedIntent = resolvedCanceledIntentSchema.safeParse(
+    error.payment_intent,
+  );
+
+  if (parsedIntent.success && parsedIntent.data.id === request.payment_intent) {
+    if (parsedIntent.data.status === "canceled") {
       return { result: "succeeded", providerObjectId: request.payment_intent };
-    if (intent.status === "succeeded")
+    }
+
+    if (parsedIntent.data.status === "succeeded") {
       return { result: "refused", errorCode: "stripe_unexpected_state" };
-    if (intent.status === "processing")
+    }
+
+    if (parsedIntent.data.status === "processing") {
       return { result: "not_performed", errorCode: "stripe_cancel_in_flight" };
+    }
   }
+
   return { result: "not_performed", errorCode: "stripe_unexpected_state" };
 }
 
@@ -227,9 +350,13 @@ export function classifyStripeCancelAnswer(
   answer: StripeAnswer,
   request: ClassifiedCancel,
 ): PaymentProviderAnswer {
-  if (answer.kind === "timed_out") return unknownAnswer("stripe_timeout");
+  if (answer.kind === "timed_out") {
+    return unknownAnswer("stripe_timeout");
+  }
+
   if (answer.kind === "rejected") {
     const error = answer.error;
+
     if (
       error instanceof Stripe.errors.StripeError &&
       error.statusCode === 400 &&
@@ -237,28 +364,38 @@ export function classifyStripeCancelAnswer(
       error.code === "payment_intent_unexpected_state"
     ) {
       const refused = cancelRefusedFor(error, request);
+
       if (
         !replayMarked(error.headers, answer.headers) ||
         refused.result === "succeeded"
-      )
+      ) {
         return refused;
+      }
     }
+
     return classifyRejected(answer.error, answer.status, answer.headers);
   }
+
   const value = answer.value;
   const status = answer.status;
+
   if (
     status !== undefined &&
     Number.isInteger(status) &&
     status >= 200 &&
-    status <= 299 &&
-    isRecord(value) &&
-    value.object === "payment_intent" &&
-    value.id === request.payment_intent &&
-    value.livemode === false &&
-    value.status === "canceled"
-  )
-    return { result: "succeeded", providerObjectId: request.payment_intent };
+    status <= 299
+  ) {
+    const parsedIntent = resolvedCanceledIntentSchema.safeParse(value);
+
+    if (
+      parsedIntent.success &&
+      parsedIntent.data.id === request.payment_intent &&
+      parsedIntent.data.status === "canceled"
+    ) {
+      return { result: "succeeded", providerObjectId: request.payment_intent };
+    }
+  }
+
   return unknownAnswer("stripe_unexpected_object");
 }
 
@@ -286,42 +423,68 @@ export async function listPaymentRefunds(
   if (
     !CONNECTED_ACCOUNT.test(account) ||
     !PAYMENT_INTENT_ID.test(paymentIntent)
-  )
+  ) {
     throw new TypeError("A connected account and payment are required.");
+  }
+
   const refunds = new Map<string, ListedRefund>();
   let cursor: string | undefined;
+
   for (let pageNumber = 0; pageNumber < 20; pageNumber++) {
     signal.throwIfAborted();
-    const response = await stripe.refunds.list(
-      {
-        payment_intent: paymentIntent,
-        limit: 100,
-        ...(cursor ? { starting_after: cursor } : {}),
-      },
-      { stripeAccount: account, maxNetworkRetries: 0, timeout: timeoutMs },
-    );
+
+    const listParams: Stripe.RefundListParams = {
+      payment_intent: paymentIntent,
+      limit: 100,
+    };
+
+    if (cursor) {
+      listParams.starting_after = cursor;
+    }
+
+    const response = await stripe.refunds.list(listParams, {
+      stripeAccount: account,
+      maxNetworkRetries: 0,
+      timeout: timeoutMs,
+    });
+
     const page = refundPageSchema.parse(response);
     const raw = response.lastResponse;
     const status = "status" in raw ? raw.status : raw.statusCode;
+
     if (
       status !== 200 ||
-      (raw.stripeAccount != null && raw.stripeAccount !== account) ||
+      (raw.stripeAccount !== null &&
+        raw.stripeAccount !== undefined &&
+        raw.stripeAccount !== account) ||
       (page.account !== undefined && page.account !== account)
-    )
+    ) {
       throw new Error("Unexpected refund list response.");
+    }
+
     for (const refund of page.data) {
       if (
         refund.payment_intent !== paymentIntent ||
         (refund.account !== undefined && refund.account !== account) ||
         refunds.has(refund.id)
-      )
+      ) {
         throw new Error("Inconsistent refund list.");
+      }
+
       refunds.set(refund.id, refund);
     }
-    if (!page.has_more) return [...refunds.values()];
+
+    if (!page.has_more) {
+      return [...refunds.values()];
+    }
+
     cursor = page.data.at(-1)?.id;
-    if (!cursor) break;
+
+    if (!cursor) {
+      break;
+    }
   }
+
   throw new Error("Incomplete refund list.");
 }
 
@@ -336,24 +499,35 @@ export function createStripePaymentAdapter({
     call: (
       stripe: Stripe,
       options: Stripe.RequestOptions & { timeout: number },
-    ) => Promise<unknown>,
+    ) => Promise<Stripe.PaymentIntent | Stripe.Refund>,
     classify: (answer: StripeAnswer) => PaymentProviderAnswer,
   ): Promise<PaymentProviderAnswer> {
     const asked = Math.floor(timeoutMs);
-    if (!Number.isFinite(asked) || asked < 1)
+
+    if (!Number.isFinite(asked) || asked < 1) {
       throw new RangeError(
         "timeoutMs must be a finite number of at least 1 millisecond.",
       );
-    if (typeof account !== "string" || !CONNECTED_ACCOUNT.test(account))
+    }
+
+    if (!connectedAccountSchema.safeParse(account).success) {
       throw new TypeError("A connected account id (acct_...) is required.");
-    if (typeof idempotencyKey !== "string" || idempotencyKey === "")
+    }
+
+    if (!idempotencyKeySchema.safeParse(idempotencyKey).success) {
       throw new TypeError("An idempotency key is required.");
+    }
+
     const left = remainingMs === undefined ? asked : remainingMs();
-    if (remainingMs !== undefined && !(left >= MIN_SEND_MS))
+
+    if (remainingMs !== undefined && !(left >= MIN_SEND_MS)) {
       return { result: "not_performed", errorCode: "lease_budget_spent" };
+    }
+
     const timeout = Math.floor(Math.min(asked, left));
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+
     try {
       const expiry = new Promise<StripeAnswer>((resolve) => {
         timer = setTimeout(() => {
@@ -361,9 +535,11 @@ export function createStripePaymentAdapter({
           resolve({ kind: "timed_out" });
         }, timeout);
       });
+
       const send = createOneSend(
         transport ?? fetchTransport(controller.signal),
       );
+
       const stripe = new Stripe(key, {
         apiVersion: STRIPE_API_VERSION,
         maxNetworkRetries: 0,
@@ -371,16 +547,24 @@ export function createStripePaymentAdapter({
         httpClient: send.client,
         telemetry: false,
       });
-      const pending: Promise<StripeAnswer> = call(stripe, {
-        idempotencyKey,
-        stripeAccount: account,
-        maxNetworkRetries: 0,
-        timeout,
-      }).then(
-        (value): StripeAnswer => ({ kind: "resolved", value }),
-        (error: unknown): StripeAnswer => ({ kind: "rejected", error }),
-      );
-      const settled = await Promise.race([pending, expiry]);
+
+      const settleProviderCall = async (): Promise<StripeAnswer> => {
+        try {
+          const value = await call(stripe, {
+            idempotencyKey,
+            stripeAccount: account,
+            maxNetworkRetries: 0,
+            timeout,
+          });
+
+          return { kind: "resolved", value };
+        } catch (error) {
+          return { kind: "rejected", error };
+        }
+      };
+
+      const settled = await Promise.race([settleProviderCall(), expiry]);
+
       return classify(sentAnswer(settled, send));
     } catch {
       return unknownAnswer("adapter_fault");
@@ -392,9 +576,13 @@ export function createStripePaymentAdapter({
   return {
     async listRefunds(input) {
       const { timeoutMs } = input;
-      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1)
+
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
         throw new RangeError("A positive read timeout is required.");
+      }
+
       const controller = new AbortController();
+
       const stripe = new Stripe(key, {
         apiVersion: STRIPE_API_VERSION,
         maxNetworkRetries: 0,
@@ -402,14 +590,17 @@ export function createStripePaymentAdapter({
         httpClient: transport ?? fetchTransport(controller.signal),
         telemetry: false,
       });
+
       let timer: ReturnType<typeof setTimeout> | undefined;
+
       try {
-        const expiry = new Promise<never>((_, reject) => {
+        const expiry = new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => {
             controller.abort();
             reject(new Error("Refund list timed out."));
           }, timeoutMs);
         });
+
         return await Promise.race([
           listPaymentRefunds(stripe, input, controller.signal),
           expiry,
@@ -421,11 +612,7 @@ export function createStripePaymentAdapter({
     createPayment({ params, ...input }) {
       return sendOnce(
         input,
-        (stripe, options) =>
-          stripe.paymentIntents.create(
-            params as Stripe.PaymentIntentCreateParams,
-            options,
-          ),
+        (stripe, options) => stripe.paymentIntents.create(params, options),
         (answer) => classifyStripeAnswer(answer, params),
       );
     },
@@ -434,38 +621,52 @@ export function createStripePaymentAdapter({
         input,
         (stripe, options) => stripe.refunds.create(params, options),
         (answer) => {
-          if (answer.kind === "timed_out")
+          if (answer.kind === "timed_out") {
             return unknownAnswer("stripe_timeout");
-          if (answer.kind === "rejected")
+          }
+
+          if (answer.kind === "rejected") {
             return classifyRejected(
               answer.error,
               answer.status,
               answer.headers,
             );
-          const value = answer.value;
+          }
+
           if (
-            answer.status !== undefined &&
-            answer.status >= 200 &&
-            answer.status < 300 &&
-            isRecord(value) &&
-            value.object === "refund" &&
-            typeof value.id === "string" &&
-            REFUND_ID.test(value.id) &&
-            (!("livemode" in value) || value.livemode === false) &&
-            value.payment_intent === params.payment_intent &&
-            value.amount === params.amount &&
-            isRecord(value.metadata) &&
-            value.metadata.asym_operation === params.metadata.asym_operation &&
-            value.metadata.asym_intake === params.metadata.asym_intake
-          )
-            return { result: "succeeded", providerObjectId: value.id };
+            answer.status === undefined ||
+            answer.status < 200 ||
+            answer.status >= 300
+          ) {
+            return unknownAnswer("stripe_unexpected_object");
+          }
+
+          const parsedRefund = resolvedRefundSchema.safeParse(answer.value);
+
+          if (
+            parsedRefund.success &&
+            parsedRefund.data.payment_intent === params.payment_intent &&
+            parsedRefund.data.amount === params.amount &&
+            parsedRefund.data.metadata.asym_operation ===
+              params.metadata.asym_operation &&
+            parsedRefund.data.metadata.asym_intake ===
+              params.metadata.asym_intake
+          ) {
+            return {
+              result: "succeeded",
+              providerObjectId: parsedRefund.data.id,
+            };
+          }
+
           return unknownAnswer("stripe_unexpected_object");
         },
       );
     },
     cancelPayment({ params, ...input }) {
-      if (!PAYMENT_INTENT_ID.test(params.payment_intent))
+      if (!PAYMENT_INTENT_ID.test(params.payment_intent)) {
         throw new TypeError("A PaymentIntent id (pi_...) is required.");
+      }
+
       return sendOnce(
         input,
         (stripe, options) =>

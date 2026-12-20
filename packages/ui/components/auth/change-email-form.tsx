@@ -4,12 +4,20 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
+import {
+  hasCodeText,
+  hasErrorText,
+  hasMessageText,
+  isOkBody,
+} from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import { cn } from "../../lib/utils";
 import { LabeledField } from "../primitives/labeled-field";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 
 type Field = "email" | "current";
+
 type Errors = Partial<Record<Field, string>>;
 
 const FIELD_NAMES: Record<Field, string> = {
@@ -21,10 +29,10 @@ const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const NOT_SENT = "We couldn’t send the links. Reload the page and try again.";
 
-const FIELD_REFUSALS: Record<string, Field> = {
-  CURRENT_PASSWORD_REFUSED: "current",
-  CURRENT_PASSWORD_REQUIRED: "current",
-};
+const FIELD_REFUSALS = new Map<string, Field>([
+  ["CURRENT_PASSWORD_REFUSED", "current"],
+  ["CURRENT_PASSWORD_REQUIRED", "current"],
+]);
 
 type Outcome =
   | { kind: "sent"; message: string }
@@ -34,9 +42,17 @@ type Outcome =
 function validate(values: Record<Field, string>): Errors {
   const errors: Errors = {};
   const email = values.email.trim();
-  if (!email) errors.email = "Enter the new address.";
-  else if (!ADDRESS.test(email)) errors.email = "Enter a full e-mail address.";
-  if (!values.current) errors.current = "Enter your current password.";
+
+  if (!email) {
+    errors.email = "Enter the new address.";
+  } else if (!ADDRESS.test(email)) {
+    errors.email = "Enter a full e-mail address.";
+  }
+
+  if (!values.current) {
+    errors.current = "Enter your current password.";
+  }
+
   return errors;
 }
 
@@ -50,24 +66,22 @@ async function askForLinks(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ newEmail, currentPassword }),
     });
-    const { ok, body } = await readJsonBody<{
-      ok?: boolean;
-      code?: unknown;
-      error?: unknown;
-      message?: unknown;
-    }>(response);
-    if (ok && body?.ok === true && typeof body.message === "string")
+
+    const { ok, body } = await readJsonBody(response);
+
+    if (ok && isOkBody(body) && hasMessageText(body)) {
       return { kind: "sent", message: body.message };
-    if (
-      typeof body?.code !== "string" ||
-      typeof body.error !== "string" ||
-      !body.error.trim()
-    )
+    }
+
+    if (!hasCodeText(body) || !hasErrorText(body) || !body.error.trim()) {
       return { kind: "form", message: NOT_SENT };
-    const field = FIELD_REFUSALS[body.code];
-    return field
-      ? { kind: "field", field, message: body.error }
-      : { kind: "form", message: body.error };
+    }
+
+    const field = FIELD_REFUSALS.get(body.code);
+
+    return field === undefined
+      ? { kind: "form", message: body.error }
+      : { kind: "field", field, message: body.error };
   } catch {
     return { kind: "form", message: NOT_SENT };
   }
@@ -78,6 +92,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
     email: "",
     current: "",
   });
+
   const [errors, setErrors] = React.useState<Errors>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [sent, setSent] = React.useState("");
@@ -86,49 +101,76 @@ export function ChangeEmailForm({ className }: { className?: string }) {
   const submitRef = React.useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
-    if (isSending) return;
-    if (document.activeElement === formRef.current) submitRef.current?.focus();
+    if (isSending) {
+      return;
+    }
+
+    if (document.activeElement === formRef.current) {
+      submitRef.current?.focus();
+    }
   }, [isSending]);
 
   const focusField = (field: Field) => {
     const control = formRef.current?.elements.namedItem(FIELD_NAMES[field]);
-    if (control instanceof HTMLElement) control.focus();
+
+    if (control instanceof HTMLElement) {
+      control.focus();
+    }
   };
 
   const update = (field: Field, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     setSent("");
-    if (errors[field]) setErrors((current) => ({ ...current, [field]: "" }));
+
+    if (errors[field]) {
+      setErrors((current) => ({ ...current, [field]: "" }));
+    }
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSending) return;
+
+    if (isSending) {
+      return;
+    }
+
     setFormError(null);
     setSent("");
     const nextErrors = validate(values);
     setErrors(nextErrors);
+
     const firstInvalid = (["email", "current"] as const).find(
       (field) => nextErrors[field],
     );
+
     if (firstInvalid) {
       focusField(firstInvalid);
+
       return;
     }
-    if (document.activeElement === submitRef.current)
+
+    if (document.activeElement === submitRef.current) {
       formRef.current?.focus({ preventScroll: true });
+    }
+
     setIsSending(true);
+
     try {
       const outcome = await askForLinks(values.email.trim(), values.current);
+
       if (outcome.kind === "field") {
         setErrors({ [outcome.field]: outcome.message });
         focusField(outcome.field);
+
         return;
       }
+
       if (outcome.kind === "form") {
         setFormError(outcome.message);
+
         return;
       }
+
       setValues({ email: "", current: "" });
       setSent(outcome.message);
     } finally {
@@ -142,7 +184,9 @@ export function ChangeEmailForm({ className }: { className?: string }) {
       noValidate
       tabIndex={-1}
       aria-label="Change sign-in e-mail"
-      onSubmit={handleSubmit}
+      onSubmit={(event) => {
+        runDetached(handleSubmit(event));
+      }}
       className={cn("outline-none", className)}
     >
       <div className="grid gap-4 sm:grid-cols-2">

@@ -1,3 +1,5 @@
+import type { JsonObject } from "./json";
+
 export type CrmReportSlice =
   | "funds"
   | "missionaries"
@@ -21,7 +23,7 @@ export interface CrmReportRow {
   donorCount: number;
   lastGiftAt: string | null;
   status: string | null;
-  metadata: Record<string, unknown>;
+  metadata: JsonObject;
 }
 
 /**

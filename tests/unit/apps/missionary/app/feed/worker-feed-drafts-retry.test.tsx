@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -7,33 +7,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-vi.mock("@asym/database/hooks", () => ({
-  refreshPendingFollowRequestCount: vi.fn(),
-}));
-// The editor loads lazily and is not what these tests are about.
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
-vi.mock(
-  "../../../../../../apps/missionary/app/feed/feed-follow-requests",
-  () => ({ FollowerRequestsCard: () => null }),
-);
 
 const { default: WorkerFeed } =
   await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -51,6 +33,7 @@ const draft = {
 };
 
 const fetchMock = vi.fn<typeof fetch>();
+
 // The first drafts load fails; each later one waits for the test to answer.
 let draftLoads = 0;
 let answerDrafts: (response: Response) => void = () => {};
@@ -73,18 +56,28 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   fetchMock.mockImplementation(async (input) => {
-    const url = String(input);
-    if (url.startsWith("/api/posts?status=published"))
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (url.startsWith("/api/posts?status=published")) {
       return json(200, { posts: [] });
+    }
+
     if (url.startsWith("/api/posts?status=draft")) {
       draftLoads += 1;
-      if (draftLoads === 1) return json(500, { error: "unavailable" });
-      return new Promise<Response>((resolve) => {
+
+      if (draftLoads === 1) {
+        return json(500, { error: "unavailable" });
+      }
+
+      return await new Promise<Response>((resolve) => {
         answerDrafts = resolve;
       });
     }
-    if (url.startsWith("/api/follower-requests?"))
+
+    if (url.startsWith("/api/follower-requests?")) {
       return json(200, { requests: [] });
+    }
+
     throw new Error(`unexpected ${url}`);
   });
 });
@@ -105,10 +98,11 @@ async function retryDrafts() {
   act(() => button.focus());
   fireEvent.click(button);
   await waitFor(() => expect(draftLoads).toBe(2));
+
   return { button, firstAlert };
 }
 
-it("keeps focus on Try again while the drafts reload, then lands on the drafts panel", async () => {
+test("keeps focus on Try again while the drafts reload, then lands on the drafts panel", async () => {
   const { button } = await retryDrafts();
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
@@ -126,7 +120,7 @@ it("keeps focus on Try again while the drafts reload, then lands on the drafts p
   );
 });
 
-it("leaves focus on Try again and announces again when the drafts still can't load", async () => {
+test("leaves focus on Try again and announces again when the drafts still can't load", async () => {
   const { button, firstAlert } = await retryDrafts();
 
   await act(async () => answerDrafts(json(500, { error: "unavailable" })));

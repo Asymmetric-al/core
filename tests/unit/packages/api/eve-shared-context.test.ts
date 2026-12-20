@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createServiceEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 import {
@@ -13,10 +13,17 @@ import {
 } from "../../../../packages/api/src/eve/shared-context/validation";
 
 import type { EveSharedContextStore } from "../../../../packages/api/src/eve/shared-context/types";
+import type { Json } from "@asym/database/types";
 
 const tenantId = "00000000-0000-4000-8000-000000000001";
 
-function validWrite(overrides: Record<string, unknown> = {}) {
+function unexpected(name: string) {
+  return async (): Promise<never> => {
+    throw new Error(`unexpected shared-context store call: ${name}`);
+  };
+}
+
+function validWrite(overrides: Record<string, Json> = {}) {
   return {
     schemaVersion: 1,
     category: "finding",
@@ -26,7 +33,7 @@ function validWrite(overrides: Record<string, unknown> = {}) {
       kind: "repository",
       reference: "packages/api/src/eve/session-ownership/route-auth.ts:40",
     },
-    confidenceBps: 9_500,
+    confidenceBps: 9500,
     risk: "medium",
     evidence: [
       {
@@ -64,7 +71,7 @@ describe("Eve shared run context", () => {
       sessionId: "child-session",
       accountableRunId: "run-1",
       writerSubagentId: "security-review",
-      confidenceBps: 9_500,
+      confidenceBps: 9500,
       risk: "medium",
       createdAt: "2026-07-18T00:00:00.000Z",
     });
@@ -79,7 +86,7 @@ describe("Eve shared run context", () => {
       validWrite({ relationship: "supports", relatedClaimIds: [] }),
     ],
   ])("rejects malformed attribution: %s", (_label, write) => {
-    expect(() => prepare(write)).toThrowError(EveSharedContextValidationError);
+    expect(() => prepare(write)).toThrow(EveSharedContextValidationError);
   });
 
   it.each([
@@ -101,7 +108,7 @@ describe("Eve shared run context", () => {
   ])(
     "rejects forbidden sensitive content before persistence: %s",
     (_label, value) => {
-      expect(() => prepare(validWrite({ value }))).toThrowError(
+      expect(() => prepare(validWrite({ value }))).toThrow(
         expect.objectContaining({ code: "forbidden_sensitive_content" }),
       );
     },
@@ -125,6 +132,7 @@ describe("Eve shared run context", () => {
 
   it("preserves both claims inside an explicit disagreement", () => {
     const first = prepare(validWrite()).claim;
+
     const second = prepare(
       validWrite({
         value: { summary: "The route does not verify the current admin." },
@@ -155,7 +163,7 @@ describe("Eve shared run context", () => {
         }),
         [foreign],
       ),
-    ).toThrowError(EveSharedContextValidationError);
+    ).toThrow(EveSharedContextValidationError);
   });
 
   it("blocks unresolved high-risk conflicts but not resolved or low-risk ones", () => {
@@ -167,6 +175,7 @@ describe("Eve shared run context", () => {
       claimIds: [crypto.randomUUID(), crypto.randomUUID()],
       createdAt: "2026-07-18T00:00:00.000Z",
     };
+
     expect(
       hasBlockingEveSharedContextConflict({
         fieldPaths: [base.fieldPath],
@@ -199,6 +208,7 @@ describe("Eve shared run context", () => {
       claims: [],
       conflicts: [],
     });
+
     const identity = createServiceEveSessionIdentity({
       initiatorId: "verified-initiator",
       initiatorType: "system",
@@ -209,7 +219,12 @@ describe("Eve shared run context", () => {
     await readEveSharedContext({
       identity,
       rootSessionId: "root-session",
-      store: { loadSnapshot } as unknown as EveSharedContextStore,
+      store: {
+        appendClaim: unexpected("appendClaim"),
+        appendResolution: unexpected("appendResolution"),
+        loadConflict: unexpected("loadConflict"),
+        loadSnapshot,
+      },
     });
 
     expect(loadSnapshot).toHaveBeenCalledWith({
@@ -222,20 +237,24 @@ describe("Eve shared run context", () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const appendClaim = vi.fn();
     const authorize = vi.fn();
+
     const identity = createServiceEveSessionIdentity({
       initiatorId: "verified-initiator",
       initiatorType: "system",
       serviceId: "eve-service",
       tenantId,
     });
-    const store = {
+
+    const store: EveSharedContextStore = {
       appendClaim,
+      appendResolution: unexpected("appendResolution"),
+      loadConflict: unexpected("loadConflict"),
       loadSnapshot: vi.fn().mockResolvedValue({
         rootSessionId: "root-session",
         claims: [],
         conflicts: [],
       }),
-    } as unknown as EveSharedContextStore;
+    };
 
     await expect(
       writeEveSharedContext({
@@ -260,6 +279,7 @@ describe("Eve shared run context", () => {
 
   it("records a governed resolution without deleting competing claims", async () => {
     const first = prepare(validWrite()).claim;
+
     const second = prepare(
       validWrite({
         value: { summary: "Competing conclusion." },
@@ -269,18 +289,25 @@ describe("Eve shared run context", () => {
       }),
       [first],
     );
-    const conflict = second.conflict!;
+
+    const { conflict } = second;
+    assert.isDefined(conflict);
     const appendResolution = vi.fn().mockResolvedValue(undefined);
+
     const identity = createServiceEveSessionIdentity({
       initiatorId: "verified-initiator",
       initiatorType: "system",
       serviceId: "eve-service",
       tenantId,
     });
-    const store = {
+
+    const store: EveSharedContextStore = {
+      appendClaim: unexpected("appendClaim"),
       appendResolution,
       loadConflict: vi.fn().mockResolvedValue(conflict),
-    } as unknown as EveSharedContextStore;
+      loadSnapshot: unexpected("loadSnapshot"),
+    };
+
     const auditAppend = vi.fn().mockResolvedValue(undefined);
 
     const resolution = await resolveEveSharedContextConflict({

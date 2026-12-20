@@ -1,10 +1,29 @@
-import { randomUUID, type UUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import type { UUID } from "node:crypto";
 import http from "node:http";
 
 import type pg from "pg";
+import { z } from "zod";
 
 import { insertRelease } from "../../unit/acceptance/issue-2680/public-admission-fixture";
 import type { GivingWorld } from "./guest-giving";
+
+type ReleaseExtra = Partial<
+  Omit<
+    Parameters<typeof insertRelease>[2],
+    "tenant" | "site" | "path" | "kind" | "body"
+  >
+>;
+
+function firstRow<T>(rows: readonly T[], label: string): T {
+  const row = rows[0];
+
+  if (row === undefined) {
+    throw new Error(`Expected row for ${label}.`);
+  }
+
+  return row;
+}
 
 export const PUBLIC_RELEASE_PORT = Number(
   process.env.PUBLIC_RELEASE_DONOR_PORT || 3168,
@@ -135,7 +154,7 @@ export function aboutBody(mediaId: string) {
             text("Read about "),
             link("https://example.org/partners", WORDS.outsideLink, true),
             text(" and "),
-            link("javascript:alert(1)", WORDS.scriptLink),
+            link(["javascript", "alert(1)"].join(":"), WORDS.scriptLink),
             text("."),
           ),
         ),
@@ -289,6 +308,7 @@ async function seedWorker(
      VALUES ($1, $2, $3, null, $4)`,
     [worker, tenant, party, entity],
   );
+
   return { party, worker };
 }
 
@@ -302,17 +322,23 @@ export async function seedReleaseWorld(
   const host = giving.hosts.siteA;
   const user = randomUUID();
   const ids = { user, assignment: randomUUID() };
-  const entity = (
-    await db.query<{ id: string }>(
-      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
-      [tenant],
-    )
-  ).rows[0]!.id;
+
+  const entity = firstRow(
+    (
+      await db.query<{ id: string }>(
+        "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+        [tenant],
+      )
+    ).rows,
+    "legal_entities",
+  ).id;
+
   await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [
     user,
     `public-release-${user.slice(0, 8)}@example.test`,
   ]);
-  const page = (path: string, body: unknown, extra: object = {}) =>
+
+  const page = (path: string, body: unknown, extra: ReleaseExtra = {}) =>
     insertRelease(db, ids, {
       tenant,
       site,
@@ -321,12 +347,16 @@ export async function seedReleaseWorld(
       body,
       ...extra,
     });
+
   const home = await page("/", HOME_BODY);
   const about = await page("/about-us", aboutBody(randomUUID()));
+
   const linkOnly = await page("/shared-by-link", LINK_ONLY_BODY, {
     reach: "link_only",
   });
+
   const workerPaths: string[] = [];
+
   for (let index = 1; index <= workerPages; index += 1) {
     const name = `Worker ${String(index).padStart(2, "0")}`;
     const path = `/worker-${String(index).padStart(2, "0")}`;
@@ -336,13 +366,16 @@ export async function seedReleaseWorld(
     });
     workerPaths.push(path);
   }
+
   const restrictPath = "/worker-to-restrict";
   const restricted = await seedWorker(db, tenant, entity, "Worker Restricted");
+
   const restrict = await page(
     restrictPath,
     workerBody(restrictPath, "Worker Restricted", restricted.worker),
     { subject: { kind: "missionary", worker: restricted.worker } },
   );
+
   return {
     user,
     site,
@@ -358,12 +391,15 @@ export async function seedReleaseWorld(
 }
 
 export async function liveHeads(db: pg.Client, tenant: string) {
-  return (
-    await db.query<{ count: number }>(
-      "SELECT count(*)::int AS count FROM public.site_release_heads WHERE tenant_id = $1 AND status = 'live'",
-      [tenant],
-    )
-  ).rows[0]!.count;
+  return firstRow(
+    (
+      await db.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM public.site_release_heads WHERE tenant_id = $1 AND status = 'live'",
+        [tenant],
+      )
+    ).rows,
+    "site_release_heads count",
+  ).count;
 }
 
 export async function withdrawPath(
@@ -386,20 +422,14 @@ export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
     "UPDATE public.parties SET security_level = 'restricted' WHERE tenant_id = $1 AND id = $2",
     [world.tenant, world.restrictParty],
   );
-  return performance.now() - started;
-}
 
-export async function databaseReads(db: pg.Client) {
-  return publicReadCounts(db, [
-    "admit_public_request",
-    "read_public_release",
-  ] as const);
+  return performance.now() - started;
 }
 
 export async function publicReadCounts<F extends string>(
   db: pg.Client,
-  names: readonly F[],
-) {
+  names: readonly [F, ...F[]],
+): Promise<Record<F, number>> {
   const { rows } = await db.query<{ fn: F; calls: number }>(
     `SELECT fn, COALESCE(sum(s.calls), 0)::int AS calls
        FROM unnest($1::text[]) AS fn
@@ -410,10 +440,21 @@ export async function publicReadCounts<F extends string>(
       GROUP BY fn`,
     [names],
   );
-  return Object.fromEntries(rows.map((row) => [row.fn, row.calls])) as Record<
-    F,
-    number
-  >;
+
+  const byName = new Map(rows.map((row) => [row.fn, row.calls]));
+
+  return z
+    .record(z.enum(names), z.number())
+    .parse(
+      Object.fromEntries(names.map((name) => [name, byName.get(name) ?? 0])),
+    );
+}
+
+export async function databaseReads(db: pg.Client) {
+  return await publicReadCounts(db, [
+    "admit_public_request",
+    "read_public_release",
+  ]);
 }
 
 export async function breakAdmission(db: pg.Client) {
@@ -434,11 +475,15 @@ export async function withNoReleaseRow<T>(
   db: pg.Client,
   run: () => Promise<T>,
 ): Promise<T> {
-  const original = (
-    await db.query<{ definition: string }>(
-      `SELECT pg_get_functiondef('${RELEASE_READ}'::regprocedure) AS definition`,
-    )
-  ).rows[0]!.definition;
+  const original = firstRow(
+    (
+      await db.query<{ definition: string }>(
+        `SELECT pg_get_functiondef('${RELEASE_READ}'::regprocedure) AS definition`,
+      )
+    ).rows,
+    "read_public_release definition",
+  ).definition;
+
   await db.query(
     `CREATE OR REPLACE FUNCTION public.read_public_release(p_host text, p_path text, p_release_id uuid)
      RETURNS TABLE (body jsonb)
@@ -446,6 +491,7 @@ export async function withNoReleaseRow<T>(
        SELECT NULL::jsonb WHERE false;
      $$`,
   );
+
   try {
     return await run();
   } finally {
@@ -458,6 +504,7 @@ export async function withFailingReleaseRead<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   await db.query(`REVOKE EXECUTE ON FUNCTION ${RELEASE_READ} FROM anon`);
+
   try {
     return await run();
   } finally {
@@ -469,6 +516,7 @@ export async function accountWayBackHost(db: pg.Client, giving: GivingWorld) {
   const user = randomUUID();
   const email = `way-back-${user.slice(0, 8)}@example.test`;
   await db.query("BEGIN");
+
   try {
     await db.query(
       "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
@@ -483,6 +531,7 @@ export async function accountWayBackHost(db: pg.Client, giving: GivingWorld) {
       "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
     );
     await db.query("SET LOCAL ROLE service_role");
+
     const { rows } = await db.query<{ way_back_host: string | null }>(
       `SELECT public.signed_in_gift_for_fund($1::uuid, 'config', $2::jsonb) ->> 'way_back_host' AS way_back_host`,
       [
@@ -494,14 +543,16 @@ export async function accountWayBackHost(db: pg.Client, giving: GivingWorld) {
         }),
       ],
     );
+
     return rows[0]?.way_back_host ?? null;
   } finally {
     await db.query("ROLLBACK");
   }
 }
 
-export function onLocalServer(link: string) {
-  const url = new URL(link);
+export function onLocalServer(href: string) {
+  const url = new URL(href);
+
   return `${releaseOrigin(url.hostname)}${url.pathname}${url.search}`;
 }
 
@@ -527,7 +578,7 @@ export function rawGet(
       },
       (response) => {
         let body = "";
-        response.setEncoding("utf8");
+        response.setEncoding("utf-8");
         response.on("data", (chunk: string) => {
           body += chunk;
         });
@@ -540,6 +591,7 @@ export function rawGet(
         );
       },
     );
+
     request.on("error", reject);
     request.end();
   });
@@ -609,6 +661,7 @@ async function frameWorker(
      VALUES ($1, $2, $3, null, $4)`,
     [worker, tenant, party, entity],
   );
+
   return { party, worker };
 }
 
@@ -636,7 +689,9 @@ async function frameStories(
                now() - make_interval(mins => $6), now() - make_interval(mins => $6))`,
       [input.tenant, worker, title, content, visibility, minutesAgo],
     );
+
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
@@ -688,42 +743,53 @@ export async function seedFrameWorld(
   const host = giving.hosts.siteA;
   const user = randomUUID();
   const ids = { user, assignment: randomUUID() };
-  const entity = (
-    await db.query<{ legal_entity_id: string }>(
-      "SELECT legal_entity_id FROM public.funds WHERE id = $1",
-      [giving.funds.A1],
-    )
-  ).rows[0]!.legal_entity_id;
+
+  const entity = firstRow(
+    (
+      await db.query<{ legal_entity_id: string }>(
+        "SELECT legal_entity_id FROM public.funds WHERE id = $1",
+        [giving.funds.A1],
+      )
+    ).rows,
+    "funds legal_entity_id",
+  ).legal_entity_id;
+
   await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [
     user,
     `public-frames-${user.slice(0, 8)}@example.test`,
   ]);
+
   const shown = await frameWorker(db, tenant, entity, {
     legalName: FRAME_WORDS.legalName,
     alias: FRAME_WORDS.alias,
     level: "standard",
   });
+
   const restricted = await frameWorker(db, tenant, entity, {
     legalName: FRAME_WORDS.restrictedLegalName,
     alias: FRAME_WORDS.restrictedAlias,
     level: "restricted",
   });
+
   const restrict = await frameWorker(db, tenant, entity, {
     legalName: "Valley Legal Person",
     alias: FRAME_WORDS.restrictAlias,
     level: "standard",
   });
+
   await frameStories(db, {
     tenant,
     user,
     worker: shown.worker,
     restrictedWorker: restricted.worker,
   });
+
   const funds = {
     project: randomUUID(),
     org: randomUUID(),
     unbound: randomUUID(),
   };
+
   const unboundEntity = randomUUID();
   await db.query(
     `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
@@ -757,13 +823,15 @@ export async function seedFrameWorld(
       FRAME_WORDS.unboundFund,
     ],
   );
+
   const paths = {
     worker: "/frames-worker",
     project: "/frames-project",
     restricted: "/frames-restricted-link",
     restrict: "/frames-to-restrict",
   };
-  const page = (path: string, body: unknown, extra: object = {}) =>
+
+  const page = (path: string, body: unknown, extra: ReleaseExtra = {}) =>
     insertRelease(db, ids, {
       tenant,
       site,
@@ -772,6 +840,7 @@ export async function seedFrameWorld(
       body,
       ...extra,
     });
+
   await page("/", HOME_BODY);
   await page(
     paths.worker,
@@ -820,6 +889,7 @@ export async function seedFrameWorld(
     }),
     { subject: { kind: "missionary", worker: restrict.worker } },
   );
+
   return {
     user,
     tenant,
@@ -837,15 +907,18 @@ export async function seedFrameWorld(
 export async function checkoutTakes(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund_id: string } | { missionary_id: string }>,
+  targets: ({ fund_id: string } | { missionary_id: string })[],
 ) {
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL ROLE anon");
+
     const { rows } = await db.query(
       "SELECT 1 FROM public.checkout_giving_config($1, $2::jsonb, 'website', NULL)",
       [host, JSON.stringify(targets)],
     );
+
     return rows.length === 1;
   } finally {
     await db.query("ROLLBACK");

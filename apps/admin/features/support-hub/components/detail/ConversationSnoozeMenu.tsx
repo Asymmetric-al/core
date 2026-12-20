@@ -1,4 +1,5 @@
 "use client";
+
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenu,
@@ -27,35 +28,45 @@ import {
 import { useSupportSnoozeMenuRequest } from "../../lib/snooze-menu-request";
 
 import type { SupportConversation } from "../../types";
+
 export function ConversationSnoozeMenu({
   conversation,
 }: {
   conversation: SupportConversation;
 }) {
-  const nowIso = useSupportNow(),
-    snooze = useSnoozeSupportConversation(),
-    unsnooze = useUnsnoozeSupportConversation();
+  const nowIso = useSupportNow();
+  const snooze = useSnoozeSupportConversation();
+  const unsnooze = useUnsnoozeSupportConversation();
+
   const [open, setOpen] = React.useState(false);
   const request = useSupportSnoozeMenuRequest();
   const isRequested = request?.requestedId === conversation.id;
   const isSnoozed = conversation.status === "snoozed";
+
   const snoozedLabel =
     isSnoozed && conversation.snoozedUntil
-      ? "Snoozed until " +
-        formatSnoozeTime(conversation.snoozedUntil, new Date(nowIso))
+      ? `Snoozed until ${formatSnoozeTime(
+          conversation.snoozedUntil,
+          new Date(nowIso),
+        )}`
       : null;
-  const failure = (error: unknown) =>
+
+  const failure = (cause: unknown) =>
     toast.error(
-      error instanceof Error
-        ? error.message
+      cause instanceof Error
+        ? cause.message
         : "Couldn’t change the snooze time. Try again.",
     );
+
   return (
     <DropdownMenu
       open={open || isRequested}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) request?.clear();
+
+        if (!next) {
+          request?.clear();
+        }
       }}
     >
       <DropdownMenuTrigger

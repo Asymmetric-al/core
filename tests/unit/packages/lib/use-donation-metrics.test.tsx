@@ -2,27 +2,30 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDonationMetrics } from "../../../../packages/lib/hooks/use-donation-metrics";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const requestSignal: unknown = expect.any(AbortSignal);
 
 const MISSIONARY_A = "missionary-a";
 const MISSIONARY_B = "missionary-b";
 
 function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
+  let settle!: (value: T) => void;
+
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
   });
-  return { promise, resolve };
+
+  return { promise, resolve: settle };
 }
 
 function midMonthIso() {
   const now = new Date();
+
   return new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -59,12 +62,13 @@ describe("useDonationMetrics", () => {
       ok: true,
       json: async () => ({ currency: "USD", donations: [donation(3000)] }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/missionaries/missionary-a/metrics?months=25",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.monthlyBreakdown).toHaveLength(13);
     expect(result.current.thisMonth.total).toBe(3000);
@@ -74,8 +78,17 @@ describe("useDonationMetrics", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 1, 12));
     const dateConstructor = Date;
+    const now = dateConstructor.now.bind(dateConstructor);
     const renderClockReads: string[] = [];
     let renderingMetrics = false;
+
+    const clock = vi.spyOn(dateConstructor, "now").mockImplementation(() => {
+      if (renderingMetrics) {
+        renderClockReads.push("Date.now()");
+      }
+
+      return now();
+    });
 
     vi.stubGlobal(
       "Date",
@@ -84,34 +97,40 @@ describe("useDonationMetrics", () => {
           if (renderingMetrics && argumentsList.length === 0) {
             renderClockReads.push("new Date()");
           }
-          return Reflect.construct(target, argumentsList, newTarget);
-        },
-        get(target, property, receiver) {
-          if (property === "now") {
-            return () => {
-              if (renderingMetrics) renderClockReads.push("Date.now()");
-              return target.now();
-            };
+
+          const instance: unknown = Reflect.construct(
+            target,
+            argumentsList,
+            newTarget,
+          );
+
+          if (!(instance instanceof dateConstructor)) {
+            throw new TypeError("Expected Date instance");
           }
-          return Reflect.get(target, property, receiver);
+
+          return instance;
         },
       }),
     );
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ currency: "USD", donations: [donation(5000)] }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     function useMetrics() {
       renderingMetrics = true;
       const metrics = useDonationMetrics(MISSIONARY_A, { months: 25 });
       renderingMetrics = false;
+
       return metrics;
     }
 
     function DashboardMetricsProbe() {
       const metrics = useMetrics();
+
       return (
         <output aria-busy={metrics.isLoading}>
           {metrics.isLoading
@@ -141,6 +160,7 @@ describe("useDonationMetrics", () => {
       });
       expect(renderClockReads).toEqual([]);
     } finally {
+      clock.mockRestore();
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
@@ -151,6 +171,7 @@ describe("useDonationMetrics", () => {
       ok: true,
       json: async () => ({ donations: [], limited: true }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
@@ -160,7 +181,7 @@ describe("useDonationMetrics", () => {
     });
     expect(fetchMock).toHaveBeenCalledWith(
       metricsUrl(MISSIONARY_A),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeInstanceOf(Error);
     expect(result.current.error?.message).toBe(
@@ -229,6 +250,7 @@ describe("useDonationMetrics", () => {
   it("does not let a late limited response for A poison B's successful data", async () => {
     const lateLimited = createDeferred<{ donations: []; limited: true }>();
     const readLateLimited = vi.fn(() => lateLimited.promise);
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: readLateLimited })
@@ -236,13 +258,15 @@ describe("useDonationMetrics", () => {
         ok: true,
         json: async () => ({ currency: "USD", donations: [donation(20)] }),
       });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result, rerender } = renderHook(
       ({ missionaryId }) => useDonationMetrics(missionaryId),
       { initialProps: { missionaryId: MISSIONARY_A } },
     );
-    await waitFor(() => expect(readLateLimited).toHaveBeenCalled());
+
+    await waitFor(() => expect(readLateLimited).toHaveBeenCalledWith());
     rerender({ missionaryId: MISSIONARY_B });
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
@@ -257,12 +281,12 @@ describe("useDonationMetrics", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       metricsUrl(MISSIONARY_A),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       metricsUrl(MISSIONARY_B),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeNull();
     expect(result.current.thisMonth.total).toBe(20);
@@ -282,17 +306,23 @@ describe("useDonationMetrics", () => {
 
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const missionaryId =
-        String(input).match(/\/api\/missionaries\/([^/]+)\/metrics/)?.[1] ?? "";
+        /\/api\/missionaries\/([^/]+)\/metrics/.exec(
+          input instanceof Request ? input.url : String(input),
+        )?.[1] ?? "";
+
       let deferred = jsonById.get(missionaryId);
+
       if (!deferred) {
         deferred = createDeferred();
         jsonById.set(missionaryId, deferred);
       }
+
       return Promise.resolve({
         ok: true,
         json: () => deferred.promise,
       });
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result, rerender } = renderHook(
@@ -303,7 +333,7 @@ describe("useDonationMetrics", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         metricsUrl(MISSIONARY_A),
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        expect.objectContaining({ signal: requestSignal }),
       );
     });
     await act(async () => {
@@ -315,7 +345,7 @@ describe("useDonationMetrics", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         metricsUrl(MISSIONARY_B),
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        expect.objectContaining({ signal: requestSignal }),
       );
     });
     await act(async () => {
@@ -350,22 +380,25 @@ describe("useDonationMetrics", () => {
 
 describe("donation metrics request cancellation", () => {
   it("aborts replaced and unmounted requests without publishing abort errors", async () => {
-    const signals: Array<AbortSignal | null | undefined> = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
         signals.push(init?.signal);
-        return new Promise<Response>((_resolve, reject) =>
+
+        return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
             reject(new DOMException("Aborted", "AbortError")),
-          ),
-        );
+          );
+        });
       }),
     );
+
     const { result, rerender, unmount } = renderHook(
       ({ id }) => useDonationMetrics(id),
       { initialProps: { id: MISSIONARY_A } },
     );
+
     await waitFor(() => expect(signals).toHaveLength(1));
     expect(signals[0]).toBeInstanceOf(AbortSignal);
     rerender({ id: MISSIONARY_B });
@@ -432,6 +465,7 @@ describe("donation metrics period windows", () => {
   it("keeps date-only gifts and all periods on the post-mount calendar until retry", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 1, 12));
+
     const donations = [
       {
         ...giftAt("nov-1", new Date(2026, 11, 2, 12), 2000),
@@ -442,10 +476,12 @@ describe("donation metrics period windows", () => {
         gift_date: "2026-10-31",
       },
     ];
+
     const response = createDeferred<{
       currency: string;
       donations: typeof donations;
     }>();
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: () => response.promise })
@@ -453,11 +489,13 @@ describe("donation metrics period windows", () => {
         ok: true,
         json: async () => ({ currency: "USD", donations }),
       });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() =>
       useDonationMetrics(MISSIONARY_A, { months: 25 }),
     );
+
     expect(result.current.isLoading).toBe(true);
     expect(result.current.thisMonth.total).toBeNull();
     expect(result.current.monthlyBreakdown).toEqual([]);
@@ -531,6 +569,7 @@ describe("donation metrics period windows", () => {
     const { result } = renderHook(() =>
       useDonationMetrics(MISSIONARY_A, { months: 13 }),
     );
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     expect(result.current.yearToDate.total).toBe(9000);
@@ -569,7 +608,8 @@ describe("donation metrics gift dates", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const gift = result.current.gifts?.[0];
-    const when = new Date(gift!.date);
+    assert.isDefined(gift);
+    const when = new Date(gift.date);
     expect([when.getFullYear(), when.getMonth(), when.getDate()]).toEqual([
       earlier.getFullYear(),
       earlier.getMonth(),
@@ -653,5 +693,76 @@ describe("donation metrics currency", () => {
 
     expect(result.current.currency).toBeNull();
     expect(result.current.thisMonth.total).toBeNull();
+  });
+
+  it("tolerates pledge, in_kind, mixed-case, or null donation types and null statuses without failing", async () => {
+    const now = new Date();
+
+    const today = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      1,
+      12,
+    ).toISOString();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          currency: "USD",
+          donations: [
+            {
+              id: "g-pledge",
+              amount: 2500,
+              currency: "USD",
+              donation_type: "pledge",
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-in-kind",
+              amount: 1500,
+              currency: "USD",
+              donation_type: "in_kind",
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-null-type",
+              amount: 1000,
+              currency: "USD",
+              donation_type: null,
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-mixed-case",
+              amount: 500,
+              currency: "USD",
+              donation_type: "Recurring",
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-null-status",
+              amount: 9999,
+              currency: "USD",
+              donation_type: "one_time",
+              created_at: today,
+              status: null,
+            },
+          ],
+        }),
+      }),
+    );
+
+    const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.currency).toBe("USD");
+    expect(result.current.thisMonth.total).toBe(5500);
+    expect(result.current.gifts).toHaveLength(5);
   });
 });

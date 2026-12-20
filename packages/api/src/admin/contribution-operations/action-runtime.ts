@@ -14,23 +14,27 @@ import {
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
 import { serializeContributionCommand, withCommandPayload } from "./command";
+import type { ContributionCommandExtras } from "./command";
 import {
-  APPROVE_CORRECTION_CAPABILITY,
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
   isProviderGranularContributionAction,
 } from "./permissions";
-import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
+import {
+  asString,
+  isObjectValue,
+  isRecord,
+  isText,
+} from "../../shared/json-coerce";
 
+import type { Json } from "@asym/database/types";
 import type {
   ContributionActionDependencies,
   ContributionActionPolicy,
-  ContributionActionResult,
   ContributionActionType,
   ContributionCorrectionRecordInput,
   ContributionOperationAuditEventInput,
-  ContributionProviderOutcome,
   ExecuteContributionActionInput,
 } from "./types";
 
@@ -42,32 +46,35 @@ export function commandActionType(
 
 export function commandPayload(
   input: Pick<ExecuteContributionActionInput, "command">,
-): Record<string, unknown> {
+) {
   return serializeContributionCommand(input.command);
 }
 
 export function requireDependency<
   TKey extends keyof ContributionActionDependencies,
+  TContribution = unknown,
 >(
-  dependencies: ContributionActionDependencies | undefined,
+  dependencies: ContributionActionDependencies<TContribution> | undefined,
   key: TKey,
-): NonNullable<ContributionActionDependencies[TKey]> {
+): NonNullable<ContributionActionDependencies<TContribution>[TKey]> {
   const dependency = dependencies?.[key];
+
   if (!dependency) {
     throw new ApiHttpError(
       501,
       `Contribution operation dependency missing: ${key}`,
     );
   }
-  return dependency as NonNullable<ContributionActionDependencies[TKey]>;
+
+  return dependency;
 }
 
-export function requireNonEmptyString(value: unknown, key: string): string {
-  if (typeof value !== "string") {
-    throw new ApiHttpError(400, `${key} is required.`);
-  }
+export function requireNonEmptyString(
+  value: string | null | undefined,
+  key: string,
+): string {
+  const trimmedValue = isText(value) ? value.trim() : "";
 
-  const trimmedValue = value.trim();
   if (trimmedValue.length === 0) {
     throw new ApiHttpError(400, `${key} is required.`);
   }
@@ -76,21 +83,24 @@ export function requireNonEmptyString(value: unknown, key: string): string {
 }
 
 export function requireStringPayload(
-  payload: Record<string, unknown> | undefined,
+  payload: ContributionCommandExtras | undefined,
   key: string,
 ): string {
-  return requireNonEmptyString(payload?.[key], key);
+  const value = payload?.[key];
+
+  return requireNonEmptyString(isText(value) ? value : null, key);
 }
 
 function normalizeOptionalStringValue(
   value: string | null | undefined,
   key: string,
 ): string | null | undefined {
-  if (value == null) {
+  if (value === null || value === undefined) {
     return value;
   }
 
   const trimmedValue = value.trim();
+
   if (trimmedValue.length === 0) {
     throw new ApiHttpError(400, `${key} is required.`);
   }
@@ -99,14 +109,15 @@ function normalizeOptionalStringValue(
 }
 
 function normalizeStringPayloadField(
-  payload: Record<string, unknown>,
+  payload: ReturnType<typeof commandPayload>,
   key: string,
-): Record<string, unknown> {
+) {
   if (!(key in payload)) {
     return payload;
   }
 
   const normalizedValue = requireStringPayload(payload, key);
+
   if (payload[key] === normalizedValue) {
     return payload;
   }
@@ -117,9 +128,7 @@ function normalizeStringPayloadField(
   };
 }
 
-function normalizeActionPayload(
-  input: ExecuteContributionActionInput,
-): Record<string, unknown> {
+function normalizeActionPayload(input: ExecuteContributionActionInput) {
   let normalizedPayload = commandPayload(input);
 
   if (
@@ -146,6 +155,7 @@ export function normalizeActionInput<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
 ): ExecuteContributionActionInput<TContribution> {
   const payload = normalizeActionPayload(input);
+
   return {
     ...input,
     stagedGiftId: normalizeOptionalStringValue(
@@ -156,27 +166,10 @@ export function normalizeActionInput<TContribution>(
   };
 }
 
-export function requirePositiveSafeInteger(
-  value: unknown,
-  key: string,
-): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    throw new ApiHttpError(400, `${key} must be a positive safe integer.`);
-  }
-  return value;
-}
-
-export function requirePositiveSafeIntegerPayload(
-  payload: Record<string, unknown> | undefined,
-  key: string,
-): number {
-  return requirePositiveSafeInteger(payload?.[key], key);
-}
-
 export function assertReasonAndConfirmation(
   input: Pick<
     ExecuteContributionActionInput,
-    "reason" | "confirmationToken" | "approvedRequestId" | "command"
+    "reason" | "confirmationToken" | "command"
   >,
   policy: ContributionActionPolicy,
 ) {
@@ -188,10 +181,6 @@ export function assertReasonAndConfirmation(
   }
 
   if (policy.requiresConfirmation && !input.confirmationToken?.trim()) {
-    if (input.approvedRequestId?.trim()) {
-      return;
-    }
-
     throw new ApiHttpError(
       400,
       `A confirmation token is required for ${commandActionType(input)}.`,
@@ -221,62 +210,41 @@ function legacyManageCoversDirectAction(
 }
 
 function hasLegacyDirectActionPermission(
-  input: Pick<
-    ExecuteContributionActionInput,
-    "actorPermissions" | "command" | "approvedRequestId"
-  >,
+  input: Pick<ExecuteContributionActionInput, "actorPermissions" | "command">,
 ): boolean {
   return (
-    !input.approvedRequestId &&
     legacyManageCoversDirectAction(commandActionType(input)) &&
     hasLegacyManagePermission(input)
   );
 }
 
-function assertApprovedRequestCapabilities(
-  input: Pick<ExecuteContributionActionInput, "actorCapabilities" | "command">,
-) {
-  if (!hasActorCapability(input, APPROVE_CORRECTION_CAPABILITY)) {
-    throw new ApiHttpError(
-      403,
-      `Forbidden: requires ${APPROVE_CORRECTION_CAPABILITY}`,
-    );
-  }
-
-  const directCapability = directContributionCapabilityForAction(
-    commandActionType(input),
-  );
-  if (!hasActorCapability(input, directCapability)) {
-    throw new ApiHttpError(403, `Forbidden: requires ${directCapability}`);
-  }
-}
-
-// Approval-requestable at this seam: refund, donor_relink, and correction
-// actions. Other provider-granular actions throw in assertActorPermissions before this
-// branch is consulted.
-export function isApprovalRequestAction(
+export function isCorrectionAction(
   actionType: ContributionActionType,
 ): boolean {
   return (
-    actionType === "refund" ||
-    actionType === "donor_relink" ||
-    isCorrectionAction(actionType)
+    actionType === "amount_correction" ||
+    actionType === "designation_correction" ||
+    actionType === "fund_correction" ||
+    actionType === "allocation_correction" ||
+    actionType === "receipt_correction" ||
+    actionType === "statement_correction" ||
+    actionType === "payment_state_correction"
   );
+}
+
+export function isApprovalRequestAction(
+  actionType: ContributionActionType,
+): boolean {
+  return isCorrectionAction(actionType);
 }
 
 export function assertActorPermissions(
   input: Pick<
     ExecuteContributionActionInput,
-    "actorPermissions" | "actorCapabilities" | "command" | "approvedRequestId"
+    "actorPermissions" | "actorCapabilities" | "command"
   >,
-  policy: ContributionActionPolicy,
   options: { requiresApproval: boolean },
 ) {
-  if (input.approvedRequestId) {
-    assertApprovedRequestCapabilities(input);
-    return;
-  }
-
   if (hasLegacyDirectActionPermission(input)) {
     return;
   }
@@ -284,10 +252,12 @@ export function assertActorPermissions(
   const directCapability = directContributionCapabilityForAction(
     commandActionType(input),
   );
+
   if (hasActorCapability(input, directCapability)) {
     const granularProviderAction = isProviderGranularContributionAction(
       commandActionType(input),
     );
+
     if (
       granularProviderAction &&
       options.requiresApproval &&
@@ -298,6 +268,7 @@ export function assertActorPermissions(
         `Forbidden: requires ${REQUEST_CORRECTION_CAPABILITY}`,
       );
     }
+
     return;
   }
 
@@ -323,35 +294,13 @@ export function assertActorPermissions(
     );
   }
 
-  throw new ApiHttpError(
-    403,
-    `Forbidden: requires ${policy.requiredPermission ?? directCapability}`,
-  );
-}
-
-function assertCanRequestCorrection(input: ExecuteContributionActionInput) {
-  if (
-    hasLegacyManagePermission(input) ||
-    hasActorCapability(input, REQUEST_CORRECTION_CAPABILITY)
-  ) {
-    return;
-  }
-
-  throw new ApiHttpError(
-    403,
-    `Forbidden: requires ${REQUEST_CORRECTION_CAPABILITY}`,
-  );
+  throw new ApiHttpError(403, `Forbidden: requires ${directCapability}`);
 }
 
 export function assertCanExecuteDirectly(
   input: ExecuteContributionActionInput,
   capability: string,
 ) {
-  if (input.approvedRequestId) {
-    assertApprovedRequestCapabilities(input);
-    return;
-  }
-
   if (hasLegacyDirectActionPermission(input)) {
     return;
   }
@@ -371,36 +320,42 @@ export async function loadCanonicalContribution<TContribution>(
     "loadContributionDetail",
   );
 
-  return loadContributionDetail({
+  return await loadContributionDetail({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
-  }) as Promise<TContribution>;
+  });
 }
 
-function getCanonicalStagedGiftId(contribution: unknown): string | null {
-  if (!contribution || typeof contribution !== "object") {
-    return null;
+interface ContributionWithStagedGift {
+  revision?: unknown;
+  stagedGift: { id: string };
+}
+
+function hasCanonicalStagedGift(
+  contribution: unknown,
+): contribution is ContributionWithStagedGift {
+  if (!isObjectValue(contribution) || !("stagedGift" in contribution)) {
+    return false;
   }
 
-  const stagedGift = (contribution as { stagedGift?: unknown }).stagedGift;
-  if (!stagedGift || typeof stagedGift !== "object") {
-    return null;
-  }
+  const { stagedGift } = contribution;
 
-  const stagedGiftId = (stagedGift as { id?: unknown }).id;
-  return typeof stagedGiftId === "string" && stagedGiftId.trim()
-    ? stagedGiftId.trim()
-    : null;
+  return (
+    isObjectValue(stagedGift) && "id" in stagedGift && isText(stagedGift.id)
+  );
 }
 
 export async function assertStagedGiftBelongsToContribution<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
   stagedGiftId: string,
-): Promise<TContribution> {
+): Promise<TContribution & ContributionWithStagedGift> {
   const canonicalContribution = await loadCanonicalContribution(input);
-  const canonicalStagedGiftId = getCanonicalStagedGiftId(canonicalContribution);
 
-  if (canonicalStagedGiftId !== stagedGiftId) {
+  if (
+    !hasCanonicalStagedGift(canonicalContribution) ||
+    (asString(canonicalContribution.stagedGift.id)?.trim() ?? null) !==
+      stagedGiftId
+  ) {
     throw new ApiHttpError(404, "Staged gift not found for contribution.");
   }
 
@@ -409,15 +364,6 @@ export async function assertStagedGiftBelongsToContribution<TContribution>(
 
 const STALE_REVISION_MESSAGE =
   "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the action again.";
-
-function getCanonicalRevision(contribution: unknown): string | null {
-  if (!contribution || typeof contribution !== "object") {
-    return null;
-  }
-
-  const revision = (contribution as { revision?: unknown }).revision;
-  return typeof revision === "string" && revision.trim() ? revision : null;
-}
 
 /**
  * Stale-save protection (ADR-CD-022) for actions without their own revision
@@ -430,13 +376,19 @@ function getCanonicalRevision(contribution: unknown): string | null {
  */
 export function assertExpectedRevisionMatches(
   input: Pick<ExecuteContributionActionInput, "expectedRevision">,
-  contribution: unknown,
+  contribution: { revision?: unknown } | null | undefined,
 ) {
-  if (!input.expectedRevision) {
+  if (
+    !input.expectedRevision ||
+    !isObjectValue(contribution) ||
+    !("revision" in contribution)
+  ) {
     return;
   }
 
-  const currentRevision = getCanonicalRevision(contribution);
+  const revision = contribution.revision;
+  const currentRevision = isText(revision) ? asString(revision) : null;
+
   if (currentRevision !== null && input.expectedRevision !== currentRevision) {
     throw new ApiHttpError(409, STALE_REVISION_MESSAGE);
   }
@@ -464,7 +416,8 @@ export async function appendAuditEvent(
   event: ContributionOperationAuditEventInput,
 ): Promise<string> {
   const append = requireDependency(input.dependencies, "appendAuditEvent");
-  return append(event);
+
+  return await append(event);
 }
 
 export async function createCorrectionRecord(
@@ -475,7 +428,8 @@ export async function createCorrectionRecord(
     input.dependencies,
     "createCorrectionRecord",
   );
-  return create(correction);
+
+  return await create(correction);
 }
 
 export function correctionInput(
@@ -502,156 +456,63 @@ export function correctionInput(
   };
 }
 
-function isFailedProviderOutcome(
-  outcome: { status?: string | null } | null | undefined,
-): boolean {
-  return isFailedProviderOutcomeStatus(outcome?.status ?? null);
-}
-
-/**
- * Error codes whose messages are generated by the platform (never raw
- * provider text), so redacting them would hide reconciliation guidance staff
- * need — e.g. "the Stripe refund succeeded but the gift record was not
- * updated" or the provider-verified remaining refundable amount.
- */
-const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
-  "local_update_failed",
-  "refund_exceeds_provider_remaining",
-]);
-
-function hasPlatformGeneratedErrorMessage(
-  outcome: ContributionProviderOutcome,
-): boolean {
-  if (outcome.status === "local_update_failed") {
-    return true;
-  }
-  return (
-    outcome.errorCode != null &&
-    PLATFORM_GENERATED_ERROR_CODES.has(outcome.errorCode)
-  );
-}
-
-export function sanitizeProviderOutcome(
-  outcome: ContributionProviderOutcome,
-): ContributionProviderOutcome {
-  const redactedErrorMessage =
-    "Provider action failed. Check provider logs for details.";
-  const sanitized: ContributionProviderOutcome = {
-    provider: outcome.provider,
-    status: outcome.status,
-  };
-
-  if ("referenceId" in outcome) {
-    sanitized.referenceId = outcome.referenceId ?? null;
-  }
-
-  if ("errorCode" in outcome) {
-    sanitized.errorCode = outcome.errorCode ?? null;
-  }
-
-  if ("errorMessage" in outcome) {
-    if (outcome.errorMessage && isFailedProviderOutcome(outcome)) {
-      sanitized.errorMessage = hasPlatformGeneratedErrorMessage(outcome)
-        ? outcome.errorMessage
-        : redactedErrorMessage;
-    } else {
-      sanitized.errorMessage = null;
-    }
-  }
-
-  return sanitized;
-}
-
-export function isCorrectionAction(
-  actionType: ContributionActionType,
-): boolean {
-  return (
-    actionType === "amount_correction" ||
-    actionType === "designation_correction" ||
-    actionType === "fund_correction" ||
-    actionType === "allocation_correction" ||
-    actionType === "receipt_correction" ||
-    actionType === "statement_correction" ||
-    actionType === "payment_state_correction"
-  );
-}
-
 export function requiresCorrectionApproval(
   input: ExecuteContributionActionInput,
 ) {
   const approvalPolicy =
     input.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
 
-  return (
-    !input.approvedRequestId &&
-    correctionRequiresApproval({
-      actionType: commandActionType(input),
-      policy: approvalPolicy,
-    })
-  );
-}
-
-export async function applyApprovedCorrectionRequest<TContribution>(
-  input: ExecuteContributionActionInput<TContribution>,
-): Promise<ExecuteContributionActionInput<TContribution>> {
-  if (!input.approvedRequestId) {
-    return input;
-  }
-
-  if (!isApprovalRequestAction(commandActionType(input))) {
-    throw new ApiHttpError(
-      400,
-      "approvedRequestId is only valid for approval-gated contribution actions.",
-    );
-  }
-
-  const validateApprovedCorrectionRequest = requireDependency(
-    input.dependencies,
-    "validateApprovedCorrectionRequest",
-  );
-  const approvedRequest = await validateApprovedCorrectionRequest({
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
+  return correctionRequiresApproval({
     actionType: commandActionType(input),
-    approvedRequestId: input.approvedRequestId,
-    actorProfileId: input.actorProfileId,
-    actorCapabilities: input.actorCapabilities,
-    expectedRevision: input.expectedRevision ?? null,
-    requestedPayload: commandPayload(input),
+    policy: approvalPolicy,
   });
-
-  return {
-    ...input,
-    command: withCommandPayload(input.command, approvedRequest.payload),
-    reason: approvedRequest.reason ?? null,
-  };
 }
 
-export function stableSerialize(value: unknown): string {
+export function stableSerialize(
+  value: Json | ContributionCommandExtras | unknown[] | undefined,
+): string {
   if (value === undefined) {
     return '"__undefined__"';
   }
 
-  if (value === null || typeof value !== "object") {
+  if (!isObjectValue(value)) {
     return JSON.stringify(value);
   }
 
   if (Array.isArray(value)) {
-    return `[${value.map(stableSerialize).join(",")}]`;
+    const items = value.map((item) => {
+      if (item === undefined) {
+        return '"__undefined__"';
+      }
+
+      return isRecord(item) || Array.isArray(item)
+        ? stableSerialize(item)
+        : JSON.stringify(item);
+    });
+
+    return `[${items.join(",")}]`;
   }
 
-  const entries = Object.entries(value as Record<string, unknown>)
+  const entries: [string, unknown][] = Object.entries(value);
+
+  const serializedEntries = entries
     .filter(([, entryValue]) => entryValue !== undefined)
-    .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey));
-  const serializedEntries = entries.map(
-    ([key, entryValue]) =>
-      `${JSON.stringify(key)}:${stableSerialize(entryValue)}`,
-  );
+    .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+    .map(([key, entryValue]) => {
+      const serialized =
+        isRecord(entryValue) || Array.isArray(entryValue)
+          ? stableSerialize(entryValue)
+          : JSON.stringify(entryValue);
+
+      return `${JSON.stringify(key)}:${serialized}`;
+    });
 
   return `{${serializedEntries.join(",")}}`;
 }
 
-function stableFingerprint(value: unknown): string {
+function stableFingerprint(
+  value: ReturnType<typeof directMutationIdempotencyContext>,
+): string {
   return createHash("sha256")
     .update(stableSerialize(value))
     .digest("hex")
@@ -662,7 +523,8 @@ export function normalizedToken(
   value: string | null | undefined,
 ): string | null {
   const trimmedValue = value?.trim();
-  return trimmedValue ? trimmedValue : null;
+
+  return trimmedValue || null;
 }
 
 function directMutationIdempotencyContext(
@@ -674,133 +536,13 @@ function directMutationIdempotencyContext(
   };
 }
 
-function correctionRequestContext(
-  input: ExecuteContributionActionInput,
-  extra: { receiptDeliveryProposal?: Record<string, unknown> | null },
-) {
-  return {
-    actorProfileId: input.actorProfileId,
-    confirmationToken: normalizedToken(input.confirmationToken),
-    expectedRevision: input.expectedRevision ?? null,
-    payload: commandPayload(input),
-    reason: input.reason ?? "",
-    sourceSurface: input.sourceSurface,
-    stagedGiftId: input.stagedGiftId ?? null,
-    receiptDeliveryProposal: extra.receiptDeliveryProposal ?? null,
-  };
-}
-
-export function correctionRequestIdempotencyKey(
-  input: ExecuteContributionActionInput,
-  extra: { receiptDeliveryProposal?: Record<string, unknown> | null },
-): string {
-  const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
-  if (explicitIdempotencyKey) {
-    return explicitIdempotencyKey;
-  }
-
-  const requestContext = correctionRequestContext(input, extra);
-  const fingerprintLabel = normalizedToken(input.confirmationToken)
-    ? "confirmation"
-    : "context";
-
-  return [
-    "correction-request",
-    input.tenantId,
-    input.contributionId,
-    commandActionType(input),
-    `${fingerprintLabel}-${stableFingerprint(requestContext)}`,
-  ].join("/");
-}
-
-export async function createPendingCorrectionRequest<TContribution>(
-  input: ExecuteContributionActionInput<TContribution>,
-  extra: {
-    receiptDeliveryProposal?: Record<string, unknown> | null;
-    legacyIdempotencyKey?: string | null;
-  } = {},
-): Promise<ContributionActionResult<TContribution>> {
-  assertCanRequestCorrection(input);
-
-  const rawPayload = commandPayload(input);
-  const { receiptDelivery: ignoredReceiptDelivery, ...payload } = rawPayload;
-  const requestInput: ExecuteContributionActionInput<TContribution> = {
-    ...input,
-    command: withCommandPayload(input.command, payload),
-  };
-  const createCorrectionRequest = requireDependency(
-    input.dependencies,
-    "createCorrectionRequest",
-  );
-  const { legacyIdempotencyKey: explicitLegacyKey, ...requestExtra } = extra;
-  const idempotencyKey = correctionRequestIdempotencyKey(
-    requestInput,
-    requestExtra,
-  );
-  const legacyIdempotencyKey =
-    explicitLegacyKey !== undefined
-      ? explicitLegacyKey
-      : !normalizedToken(input.idempotencyKey) &&
-          ignoredReceiptDelivery !== undefined
-        ? correctionRequestIdempotencyKey(
-            {
-              ...input,
-              command: withCommandPayload(input.command, rawPayload),
-            },
-            { receiptDeliveryProposal: null },
-          )
-        : null;
-  const correctionRequestId = await createCorrectionRequest({
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
-    actionType: commandActionType(input),
-    payload,
-    reason: input.reason ?? "",
-    requestedByProfileId: input.actorProfileId,
-    sourceSurface: input.sourceSurface,
-    expectedRevision: input.expectedRevision ?? null,
-    idempotencyKey,
-    ...(legacyIdempotencyKey && legacyIdempotencyKey !== idempotencyKey
-      ? { legacyIdempotencyKey }
-      : {}),
-    ...requestExtra,
-  });
-  const auditEventId = await appendAuditEvent(
-    input,
-    auditInput(input, {
-      downstreamEffects: {
-        correctionRequestId,
-        approvalStatus: "pending_approval",
-      },
-    }),
-  );
-
-  return {
-    canonicalContribution: await loadCanonicalContribution(input),
-    auditEventId,
-    correctionRequestId,
-    approvalStatus: "pending_approval",
-    taskIds: [],
-  };
-}
-
 export function providerIdempotencyKey(
   input: ExecuteContributionActionInput,
 ): string {
   const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
+
   if (explicitIdempotencyKey) {
     return explicitIdempotencyKey;
-  }
-
-  const approvedRequestId = normalizedToken(input.approvedRequestId);
-  if (approvedRequestId) {
-    return [
-      "approved-contribution-action",
-      input.tenantId,
-      input.contributionId,
-      commandActionType(input),
-      approvedRequestId,
-    ].join("/");
   }
 
   if (normalizedToken(input.confirmationToken)) {
@@ -817,67 +559,4 @@ export function providerIdempotencyKey(
     400,
     `An idempotency key is required for ${commandActionType(input)}.`,
   );
-}
-
-export function correctionIdempotencyKey(
-  input: ExecuteContributionActionInput,
-): string {
-  const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
-  if (explicitIdempotencyKey) {
-    return explicitIdempotencyKey;
-  }
-
-  const approvedRequestId = normalizedToken(input.approvedRequestId);
-  if (approvedRequestId) {
-    return [
-      "approved-correction",
-      input.tenantId,
-      input.contributionId,
-      commandActionType(input),
-      approvedRequestId,
-    ].join("/");
-  }
-
-  if (normalizedToken(input.confirmationToken)) {
-    return [
-      "correction",
-      input.tenantId,
-      input.contributionId,
-      commandActionType(input),
-      `confirmation-${stableFingerprint(directMutationIdempotencyContext(input))}`,
-    ].join("/");
-  }
-
-  throw new ApiHttpError(
-    400,
-    `An idempotency key is required for ${commandActionType(input)}.`,
-  );
-}
-
-export async function sendCorrectionNotification(
-  input: ExecuteContributionActionInput,
-  result: {
-    auditEventId: string;
-    correctionId: string | null;
-    providerOutcome?: ContributionProviderOutcome | null;
-    beforeSummary?: Record<string, unknown> | null;
-    afterSummary?: Record<string, unknown> | null;
-  },
-) {
-  const sendNotification = input.dependencies?.sendCorrectionNotification;
-  if (!sendNotification) {
-    return { decision: "not_required" as const, taskIds: [] };
-  }
-
-  return sendNotification({
-    tenantId: input.tenantId,
-    actionType: commandActionType(input),
-    contributionId: input.contributionId,
-    correctionId: result.correctionId,
-    auditEventId: result.auditEventId,
-    actorProfileId: input.actorProfileId,
-    providerOutcome: result.providerOutcome ?? null,
-    beforeSummary: result.beforeSummary ?? null,
-    afterSummary: result.afterSummary ?? null,
-  });
 }

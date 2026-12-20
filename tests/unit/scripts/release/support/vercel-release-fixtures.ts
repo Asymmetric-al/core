@@ -1,25 +1,30 @@
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, vi } from "vitest";
 
 import { EXPECTED_PROJECTS } from "../../../../../scripts/verify/vercel-build-controls.mjs";
 
 export const RELEASE_SHA = "a".repeat(40);
 export const PROJECT_REF = "pnmlrbgjiqzzsthsoikm";
-export const noSleep = async () => {};
-export const silent = () => {};
+export const noSleep = async () => undefined;
+export const silent = () => undefined;
+
+export const urlOf = (input: URL | RequestInfo) =>
+  input instanceof Request ? input.url : String(input);
 
 export function forbidNetwork() {
   const network = vi.fn((_input: URL | RequestInfo, _init?: RequestInit) => {
     throw new Error("a test reached the network");
   });
+
   beforeEach(() => {
     network.mockClear();
     vi.stubGlobal("fetch", network);
   });
   afterEach(() => {
-    const reached = network.mock.calls.map(([input]) => String(input));
+    const reached = network.mock.calls.map(([input]) => urlOf(input));
     vi.unstubAllGlobals();
     expect(reached, "a test reached the network").toEqual([]);
   });
+
   return network;
 }
 
@@ -59,48 +64,96 @@ export interface RecordedVercelCall {
 export function isCreateDeploymentBody(
   body: unknown,
 ): body is VercelCreateDeploymentBody {
-  if (typeof body !== "object" || body === null) return false;
-  const candidate = body as Record<string, unknown>;
-  const gitSource = candidate.gitSource as Record<string, unknown> | undefined;
+  if (typeof body !== "object" || body === null) {
+    return false;
+  }
+
+  const gitSource = "gitSource" in body ? body.gitSource : undefined;
+
   return (
-    typeof candidate.name === "string" &&
-    typeof candidate.project === "string" &&
-    typeof candidate.target === "string" &&
+    "name" in body &&
+    typeof body.name === "string" &&
+    "project" in body &&
+    typeof body.project === "string" &&
+    "target" in body &&
+    typeof body.target === "string" &&
     typeof gitSource === "object" &&
     gitSource !== null &&
+    "repoId" in gitSource &&
     typeof gitSource.repoId === "string" &&
+    "sha" in gitSource &&
     typeof gitSource.sha === "string" &&
+    "ref" in gitSource &&
     typeof gitSource.ref === "string"
   );
 }
 
-const projectSettings = (app: string, autoAssignCustomDomains = false) => ({
-  id: EXPECTED_PROJECTS.find((p) => p.key === app)!.projectId,
-  autoAssignCustomDomains,
-  link: { productionBranch: "production" },
-});
+export function isCreatedDeployment(value: unknown): value is { id: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string"
+  );
+}
+
+const projectSettings = (app: string, autoAssignCustomDomains = false) => {
+  const project = EXPECTED_PROJECTS.find((p) => p.key === app);
+  assert.isDefined(project, app);
+
+  return {
+    id: project.projectId,
+    autoAssignCustomDomains,
+    link: { productionBranch: "production" },
+  };
+};
+
+interface FakeVercelOptions {
+  autoAssign?: boolean;
+  finalState?: string;
+  promoteAnswers?: Record<string, number | "transport">;
+}
+
+interface FakeDeployment {
+  id: string;
+  projectId: string;
+  target: string;
+  gitSource: { type: string; repoId: string; sha: string; ref: string };
+  readyState: string;
+  url: string;
+}
 
 /** A fake Vercel API: every app builds to READY; records what was asked. */
 export function fakeVercel({
   autoAssign = false,
   finalState = "READY",
-  promoteAnswers = {} as Record<string, number | "transport">,
-} = {}) {
+  promoteAnswers = {},
+}: FakeVercelOptions = {}) {
   const calls: RecordedVercelCall[] = [];
   let counter = 0;
-  const deployments = new Map<string, Record<string, unknown>>();
+  const deployments = new Map<string, FakeDeployment>();
+
   const call = vi.fn(
-    async (pathname: string, method = "GET", body?: unknown) => {
+    async (
+      pathname: string,
+      method: RecordedVercelCall["method"] = "GET",
+      body?: unknown,
+    ) => {
       calls.push({ path: pathname, method, body });
       const project = /\/v9\/projects\/(prj_[A-Za-z0-9]+)/.exec(pathname)?.[1];
+
       if (project && method === "GET") {
-        const app = EXPECTED_PROJECTS.find((p) => p.projectId === project)!.key;
-        return projectSettings(app, autoAssign);
+        const expected = EXPECTED_PROJECTS.find((p) => p.projectId === project);
+        assert.isDefined(expected, project);
+
+        return projectSettings(expected.key, autoAssign);
       }
+
       if (pathname.startsWith("/v13/deployments?") && method === "POST") {
         if (!isCreateDeploymentBody(body)) {
           throw new Error("invalid deployment creation body");
         }
+
         const id = `dpl_${++counter}`;
         deployments.set(id, {
           id,
@@ -115,30 +168,48 @@ export function fakeVercel({
           readyState: "QUEUED",
           url: `${body.name}-${counter}.vercel.app`,
         });
+
         return { id, readyState: "QUEUED" };
       }
+
       const read = /^\/v13\/deployments\/(dpl_\w+)\?/.exec(pathname)?.[1];
+
       if (read) {
-        const deployment = deployments.get(read)!;
+        const deployment = deployments.get(read);
+        assert.isDefined(deployment, read);
         deployment.readyState = finalState;
+
         return deployment;
       }
+
       const promoteId = /\/promote\/(dpl_\w+)\?/.exec(pathname)?.[1];
+
       if (promoteId) {
-        if (!deployments.has(promoteId))
+        if (!deployments.has(promoteId)) {
           throw new Error("promotion was not staged by this run");
+        }
+
         const answer = promoteAnswers[promoteId];
-        if (answer === "transport") throw new Error("private transport detail");
-        if (typeof answer === "number")
+
+        if (answer === "transport") {
+          throw new Error("private transport detail");
+        }
+
+        if (answer !== undefined) {
           return new Response("private provider detail", { status: answer });
+        }
+
         return {};
       }
+
       if (pathname.includes("/cancel")) {
         return {};
       }
+
       throw new Error(`unexpected ${method} ${pathname}`);
     },
   );
+
   return { call, calls };
 }
 
@@ -146,10 +217,12 @@ export function fakeVercel({
 export function fakeHealth(
   bodies: Record<string, { status: number; body: unknown }>,
 ) {
-  return vi.fn(async (input: URL | string) => {
-    const host = new URL(String(input)).host;
+  return vi.fn(async (input: URL | RequestInfo, _init?: RequestInit) => {
+    const host = new URL(urlOf(input)).host;
     const answer = bodies[host] ?? bodies["*"];
-    return { status: answer.status, json: async () => answer.body } as Response;
+    assert.isDefined(answer, host);
+
+    return Response.json(answer.body, { status: answer.status });
   });
 }
 
@@ -163,17 +236,29 @@ export const oneRoute = (app: string) => [
   },
 ];
 
-export const healthy = (overrides: Record<string, unknown> = {}) => ({
+interface ReleaseOverride {
+  commit?: string;
+  deploymentId?: string | null;
+  serveUnderPaths?: boolean;
+}
+
+interface HealthOverrides {
+  release?: ReleaseOverride;
+  database?: { supabaseProjectRef: string; environment?: string };
+  cmsPool?: string | null;
+}
+
+export const healthy = ({ release, ...overrides }: HealthOverrides = {}) => ({
   status: 200,
   body: {
     status: "ok",
-    release: { commit: RELEASE_SHA, serveUnderPaths: false },
+    release:
+      release === undefined
+        ? { commit: RELEASE_SHA, serveUnderPaths: false }
+        : { serveUnderPaths: false, ...release },
     database: { supabaseProjectRef: PROJECT_REF, environment: "disposable" },
     migrations: {},
     cmsPool: "runtime",
     ...overrides,
-    ...(overrides.release && typeof overrides.release === "object"
-      ? { release: { serveUnderPaths: false, ...overrides.release } }
-      : {}),
   },
 });

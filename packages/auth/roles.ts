@@ -18,7 +18,7 @@ export const ROLE_HOME: Record<AppRole, string> = {
   machinery: "/",
 };
 
-const ROLE_ROUTE_ALIASES: Record<string, AppRole> = {
+const ROLE_ROUTE_ALIASES = {
   admin: "admin",
   super_admin: "admin",
   staff: "admin",
@@ -27,10 +27,14 @@ const ROLE_ROUTE_ALIASES: Record<string, AppRole> = {
   delivery: "delivery",
   ticketing: "ticketing",
   machinery: "machinery",
-};
+} as const satisfies Readonly<Record<string, AppRole>>;
+
+function isRouteAlias(value: string): value is keyof typeof ROLE_ROUTE_ALIASES {
+  return Object.hasOwn(ROLE_ROUTE_ALIASES, value);
+}
 
 export function isAppRole(value: string): value is AppRole {
-  return APP_ROLES.includes(value as AppRole);
+  return APP_ROLES.some((role) => role === value);
 }
 
 export function defaultRouteForRole(role: AppRole): string {
@@ -38,8 +42,13 @@ export function defaultRouteForRole(role: AppRole): string {
 }
 
 export function routeForRole(role: string | null | undefined): string | null {
-  if (!role) return null;
+  if (!role) {
+    return null;
+  }
+
   const normalized = role.trim().toLowerCase();
-  const appRole = ROLE_ROUTE_ALIASES[normalized];
-  return appRole ? defaultRouteForRole(appRole) : null;
+
+  return isRouteAlias(normalized)
+    ? defaultRouteForRole(ROLE_ROUTE_ALIASES[normalized])
+    : null;
 }

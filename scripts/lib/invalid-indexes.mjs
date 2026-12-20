@@ -29,7 +29,10 @@ $probe$;
 `;
 
 export function formatInvalidIndexResult({ ok, invalid }) {
-  if (ok) return "PASS: invalid-index gate (no index is invalid)";
+  if (ok) {
+    return "PASS: invalid-index gate (no index is invalid)";
+  }
+
   return [
     `FAIL: invalid-index gate: ${invalid.length} invalid ${invalid.length === 1 ? "index" : "indexes"}`,
     ...invalid.map((name) => `- ${name}`),

@@ -18,15 +18,11 @@ import { buildMentionExtension } from "./extensions/mention-suggestion";
 import { SendShortcutPassthrough } from "./extensions/send-shortcut-passthrough";
 import { QuickActionsSlot } from "./QuickActionsSlot";
 import { SignatureChip } from "./SignatureChip";
-import {
-  SupportTipTapEditor,
-  type SupportEditorHandle,
-} from "./SupportTipTapEditor";
+import { SupportTipTapEditor } from "./SupportTipTapEditor";
+import type { SupportEditorHandle } from "./SupportTipTapEditor";
 import { useComposerHotkeys } from "./use-composer-hotkeys";
-import {
-  useConversationComposer,
-  type ComposerMode,
-} from "./use-conversation-composer";
+import { useConversationComposer } from "./use-conversation-composer";
+import type { ComposerMode } from "./use-conversation-composer";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportCannedResponses } from "../../../hooks/use-support-canned-responses";
 import { buildMergeVariableContext } from "../../../lib/merge-variables";
@@ -42,14 +38,17 @@ interface ConversationComposerProps {
   initialMode?: ComposerMode;
   active?: boolean;
   slots?: {
-    beforeToolbar?: React.ReactNode;
-    afterToolbar?: React.ReactNode;
-    beforeSend?: React.ReactNode;
+    beforeToolbar?: React.ReactElement;
+    afterToolbar?: React.ReactElement;
+    beforeSend?: React.ReactElement;
   };
 }
 
+const COMPOSER_MODES: readonly ComposerMode[] = ["reply", "note"];
+
 function createSuggestionContext<Context>(initialContext: Context) {
   let currentContext = initialContext;
+
   return {
     read: () => currentContext,
     update: (nextContext: Context) => {
@@ -58,44 +57,133 @@ function createSuggestionContext<Context>(initialContext: Context) {
   };
 }
 
-export function ConversationComposer({
+function ComposerMacros({
+  MacroButton,
   conversation,
-  agent = null,
-  initialMode,
+  disabled,
+}: {
+  conversation: SupportConversation;
+  disabled: boolean;
+  MacroButton: typeof MacroLauncher;
+}) {
+  const { editor } = useEditorContext();
+
+  return (
+    <MacroButton
+      compact
+      conversation={conversation}
+      disabled={disabled || !editor}
+      onCannedResponseInsert={({ html, text }) => {
+        if (!editor?.isEditable) {
+          return;
+        }
+
+        const content =
+          html ||
+          text.split("\n").map((line) => ({
+            type: "paragraph",
+            content: line ? [{ type: "text", text: line }] : [],
+          }));
+
+        editor.chain().focus().insertContent(content).run();
+      }}
+    />
+  );
+}
+
+function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <TabsList aria-label="Message type">
+        <TabsTrigger value="reply" disabled={disabled}>
+          <Mail aria-hidden="true" />
+          Reply
+        </TabsTrigger>
+        <TabsTrigger value="note" disabled={disabled}>
+          <StickyNote aria-hidden="true" />
+          Internal note
+        </TabsTrigger>
+      </TabsList>
+      <p className="text-xs text-muted-foreground">
+        {mode === "reply" ? (
+          <>
+            Replying to{" "}
+            <span className="font-medium text-foreground">{donorName}</span>
+            {" · Stored in Support Hub only (not sent by email)."}
+          </>
+        ) : (
+          "Notes are visible to the team only."
+        )}
+      </p>
+    </div>
+  );
+}
+
+export function ConversationComposerView({
+  conversation,
   active = true,
   slots,
-}: ConversationComposerProps) {
-  const composer = useConversationComposer({
-    conversationId: conversation.id,
-    agent,
-    initialMode,
-  });
+  composer,
+  MacroButton = MacroLauncher,
+}: Pick<ConversationComposerProps, "conversation" | "active" | "slots"> & {
+  composer: ReturnType<typeof useConversationComposer>;
+  MacroButton?: typeof MacroLauncher;
+}) {
+  const send = () => {
+    composer.send().catch(globalThis.reportError);
+  };
+
+  const saveDraft = () => {
+    composer.saveDraft().catch(globalThis.reportError);
+  };
+
   const containerRef = useComposerHotkeys({
-    onPrimaryAction: composer.send,
+    onPrimaryAction: send,
     disabled: composer.isPending,
   });
+
   const editorRef = React.useRef<SupportEditorHandle>(null);
   const holdFocusRef = React.useRef(false);
   // A send makes the editor read-only, which drops focus to the page: focus in
   // the composer waits here (or on the busy button), then returns to the editor.
   React.useLayoutEffect(() => {
     const region = containerRef.current;
-    if (!region) return;
-    const focused = document.activeElement;
-    if (composer.isPending) {
-      holdFocusRef.current = region.contains(focused);
-      if (holdFocusRef.current && focused?.getAttribute("aria-busy") !== "true")
-        region.focus({ preventScroll: true });
+
+    if (!region) {
       return;
     }
-    if (!holdFocusRef.current) return;
-    if (focused && focused !== document.body && !region.contains(focused))
+
+    const focused = document.activeElement;
+
+    if (composer.isPending) {
+      holdFocusRef.current = region.contains(focused);
+
+      if (
+        holdFocusRef.current &&
+        focused?.getAttribute("aria-busy") !== "true"
+      ) {
+        region.focus({ preventScroll: true });
+      }
+
+      return;
+    }
+
+    if (!holdFocusRef.current) {
+      return;
+    }
+
+    if (focused && focused !== document.body && !region.contains(focused)) {
       holdFocusRef.current = false;
-    else region.focus({ preventScroll: true });
+    } else {
+      region.focus({ preventScroll: true });
+    }
   }, [composer.isPending, containerRef]);
   // Runs after the editor's own effect makes it editable again.
   React.useEffect(() => {
-    if (composer.isPending || !holdFocusRef.current) return;
+    if (composer.isPending || !holdFocusRef.current) {
+      return;
+    }
+
     holdFocusRef.current = false;
     editorRef.current?.focus();
   }, [composer.isPending]);
@@ -103,6 +191,7 @@ export function ConversationComposer({
   // click, or showing the composer again, lets the new editor take focus.
   const [editorTakesFocus, setEditorTakesFocus] = React.useState(true);
   const [wasActive, setWasActive] = React.useState(active);
+
   if (active !== wasActive) {
     setWasActive(active);
     setEditorTakesFocus(true);
@@ -110,6 +199,7 @@ export function ConversationComposer({
 
   const { data: cannedResponses } = useSupportCannedResponses();
   const { data: agents } = useSupportAgents();
+
   const mergeContext = React.useMemo(
     () => buildMergeVariableContext(conversation, composer.agent),
     [conversation, composer.agent],
@@ -123,6 +213,7 @@ export function ConversationComposer({
       mergeContext,
     }),
   );
+
   React.useLayoutEffect(() => {
     suggestionContext.update({
       mode: composer.mode,
@@ -131,6 +222,7 @@ export function ConversationComposer({
       mergeContext,
     });
   }, [composer.mode, agents, cannedResponses, mergeContext, suggestionContext]);
+
   const extraExtensions = React.useMemo<Extensions>(
     () => [
       CannedResponseSuggestionExtension.configure({
@@ -160,9 +252,14 @@ export function ConversationComposer({
       <Tabs
         value={composer.mode}
         onValueChange={(next, { event }) => {
-          if (next !== "reply" && next !== "note") return;
+          const mode = COMPOSER_MODES.find((option) => option === next);
+
+          if (mode === undefined) {
+            return;
+          }
+
           setEditorTakesFocus(event instanceof MouseEvent && event.detail > 0);
-          composer.setMode(next);
+          composer.setMode(mode);
         }}
         className="gap-3"
       >
@@ -210,6 +307,7 @@ export function ConversationComposer({
                       />
                     ) : null}
                     <ComposerMacros
+                      MacroButton={MacroButton}
                       conversation={conversation}
                       disabled={composer.isPending}
                     />
@@ -232,8 +330,8 @@ export function ConversationComposer({
             isPending={composer.isPending}
             pendingAction={composer.pendingAction}
             isDirty={composer.isDirty}
-            onSend={composer.send}
-            onSaveDraft={composer.saveDraft}
+            onSend={send}
+            onSaveDraft={saveDraft}
             beforeSend={
               slots?.beforeSend ? (
                 <QuickActionsSlot>{slots.beforeSend}</QuickActionsSlot>
@@ -252,57 +350,25 @@ interface ComposerTabsProps {
   disabled: boolean;
 }
 
-function ComposerMacros({
+export function ConversationComposer({
   conversation,
-  disabled,
-}: {
-  conversation: SupportConversation;
-  disabled: boolean;
-}) {
-  const { editor } = useEditorContext();
-  return (
-    <MacroLauncher
-      compact
-      conversation={conversation}
-      disabled={disabled || !editor}
-      onCannedResponseInsert={({ html, text }) => {
-        if (!editor?.isEditable) return;
-        const content =
-          html ||
-          text.split("\n").map((line) => ({
-            type: "paragraph",
-            content: line ? [{ type: "text", text: line }] : [],
-          }));
-        editor.chain().focus().insertContent(content).run();
-      }}
-    />
-  );
-}
+  agent = null,
+  initialMode,
+  active,
+  slots,
+}: ConversationComposerProps) {
+  const composer = useConversationComposer({
+    conversationId: conversation.id,
+    agent,
+    initialMode,
+  });
 
-function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <TabsList aria-label="Message type">
-        <TabsTrigger value="reply" disabled={disabled}>
-          <Mail aria-hidden="true" />
-          Reply
-        </TabsTrigger>
-        <TabsTrigger value="note" disabled={disabled}>
-          <StickyNote aria-hidden="true" />
-          Internal note
-        </TabsTrigger>
-      </TabsList>
-      <p className="text-xs text-muted-foreground">
-        {mode === "reply" ? (
-          <>
-            Replying to{" "}
-            <span className="font-medium text-foreground">{donorName}</span>
-            {" · Stored in Support Hub only (not sent by email)."}
-          </>
-        ) : (
-          "Notes are visible to the team only."
-        )}
-      </p>
-    </div>
+    <ConversationComposerView
+      composer={composer}
+      conversation={conversation}
+      active={active}
+      slots={slots}
+    />
   );
 }

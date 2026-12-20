@@ -13,12 +13,15 @@ import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
  */
 let asked = false;
 let openRefusal: WebStudioRefusal | null = null;
+
 /** The refusal the document met first; it stays after the dialog closes. */
 let staleRefusal: WebStudioRefusal | null = null;
 const listeners = new Set<() => void>();
 
 function publish() {
-  for (const listener of listeners) listener();
+  for (const listener of listeners) {
+    listener();
+  }
 }
 
 /**
@@ -26,23 +29,31 @@ function publish() {
  * asked before. `true` when this refusal opened it.
  */
 export function noticeWebStudioRefusal(header: string | null): boolean {
-  if (asked || !isWebStudioRefusal(header)) return false;
+  if (asked || !isWebStudioRefusal(header)) {
+    return false;
+  }
+
   asked = true;
   openRefusal = header;
   staleRefusal = header;
   publish();
+
   return true;
 }
 
 /** Closes the notice for good in this document. */
 export function dismissWebStudioRefusal(): void {
-  if (openRefusal === null) return;
+  if (openRefusal === null) {
+    return;
+  }
+
   openRefusal = null;
   publish();
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+
   return () => {
     listeners.delete(listener);
   };

@@ -1,101 +1,277 @@
-import { idOf } from "./reference-id";
-import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { z } from "zod";
 
+import {
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isString,
+} from "../../../lib/value-guards";
+import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { idOf } from "./reference-id";
+
+import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
-import type { CollectionSlug, Field, PayloadRequest, Where } from "payload";
+import type { Field, PayloadRequest, Where } from "payload";
 
 export { idOf } from "./reference-id";
 
 export const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const FIELD_TARGETS = new Set(["site-presentations", "media", "pages"]);
+const FIELD_TARGETS = ["site-presentations", "media", "pages"] as const;
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
+
+type FieldTarget = (typeof FIELD_TARGETS)[number];
 
 export type Reference = {
   path: string;
-  relationTo: string;
+  relationTo: FieldTarget;
   id: string;
 };
 
 type Collected = { references: Reference[]; refusals: FieldRefusal[] };
 
-type FieldLike = Field & {
-  name?: string;
-  type: string;
-  fields?: Field[];
-  tabs?: Array<{ name?: string; fields: Field[] }>;
-  blocks?: Array<{ slug: string; fields: Field[] }>;
-  blockReferences?: Array<string | { slug: string; fields: Field[] }>;
-  relationTo?: string | string[];
-  hasMany?: boolean;
-};
-
 type BlockLike = { slug: string; fields: Field[] };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+type BlockContainerField = {
+  blocks?: readonly (string | BlockLike)[];
+  blockReferences?: readonly (string | BlockLike)[];
+};
+
+type LexicalState = { root: JsonBodyObject };
+
+function isLexicalState(value: JsonBodyValue): value is LexicalState {
+  return (
+    isJsonBodyRecord(value) &&
+    isJsonBodyRecord(value.root) &&
+    Array.isArray(value.root.children)
+  );
 }
 
 function pushRelation(
   out: Collected,
   path: string,
-  relationTo: string | string[] | undefined,
-  value: unknown,
+  relationTo: string | readonly string[] | undefined,
+  value: JsonBodyValue,
 ) {
-  if (value === null || value === undefined) return;
+  if (value === null || value === undefined) {
+    return;
+  }
+
   if (Array.isArray(relationTo)) {
-    if (!isRecord(value) || typeof value.relationTo !== "string") {
+    if (!isJsonBodyRecord(value) || !isString(value.relationTo)) {
       out.refusals.push({ path, message: "This reference is not valid." });
+
       return;
     }
+
     pushRelation(out, path, value.relationTo, value.value);
+
     return;
   }
+
   const id = idOf(value);
-  if (!relationTo || id === null) {
+
+  if (!isString(relationTo) || relationTo.length === 0 || id === null) {
     out.refusals.push({ path, message: "This reference is not valid." });
+
     return;
   }
-  if (!FIELD_TARGETS.has(relationTo)) {
+
+  const target = FIELD_TARGETS.find((slug) => slug === relationTo);
+
+  if (target === undefined) {
     out.refusals.push({ path, message: "This reference is not allowed." });
+
     return;
   }
-  out.references.push({ path, relationTo, id });
+
+  out.references.push({ path, relationTo: target, id });
 }
 
 function findBlock(
-  field: FieldLike,
-  blockType: unknown,
+  field: BlockContainerField,
+  blockType: JsonBodyValue,
   configBlocks: readonly BlockLike[],
 ): BlockLike | null {
-  if (typeof blockType !== "string") return null;
-  const inline = (field.blocks ?? []).find((block) => block.slug === blockType);
-  if (inline) return inline;
+  if (!isString(blockType)) {
+    return null;
+  }
+
+  for (const candidate of field.blocks ?? []) {
+    if (isString(candidate)) {
+      if (candidate === blockType) {
+        return configBlocks.find((block) => block.slug === candidate) ?? null;
+      }
+
+      continue;
+    }
+
+    if (candidate.slug === blockType) {
+      return candidate;
+    }
+  }
+
   for (const reference of field.blockReferences ?? []) {
-    const slug = typeof reference === "string" ? reference : reference.slug;
-    if (slug !== blockType) continue;
-    if (typeof reference !== "string") return reference;
+    const slug = isString(reference) ? reference : reference.slug;
+
+    if (slug !== blockType) {
+      continue;
+    }
+
+    if (!isString(reference)) {
+      return reference;
+    }
+
     return configBlocks.find((block) => block.slug === slug) ?? null;
   }
+
   return null;
+}
+
+function visitNode(
+  node: JsonBodyValue,
+  path: string,
+  out: Collected,
+  walkNested: (
+    value: JsonBodyValue,
+    nestedPath: string,
+    target: Collected,
+  ) => void,
+) {
+  if (!isJsonBodyRecord(node)) {
+    return;
+  }
+
+  const fields = isJsonBodyRecord(node.fields) ? node.fields : null;
+  const nodeType = isString(node.type) ? node.type : "";
+
+  switch (nodeType) {
+    case "upload": {
+      out.refusals.push({
+        path,
+        message: "Rich text links media as a reference, never as an upload.",
+      });
+      break;
+    }
+
+    case "relationship": {
+      const id = idOf(node.value);
+
+      if (node.relationTo !== "media" || id === null) {
+        out.refusals.push({
+          path,
+          message: "Rich text may reference only this organization's media.",
+        });
+      } else {
+        out.references.push({ path, relationTo: "media", id });
+      }
+
+      break;
+    }
+
+    case "link":
+    case "autolink": {
+      const doc = fields?.doc;
+
+      if (
+        fields?.linkType === "internal" ||
+        (doc !== undefined && doc !== null)
+      ) {
+        const id = isJsonBodyRecord(doc) ? idOf(doc.value) : null;
+
+        if (
+          !isJsonBodyRecord(doc) ||
+          doc.relationTo !== "pages" ||
+          id === null
+        ) {
+          out.refusals.push({
+            path,
+            message: "An internal link may point only at a page of this Site.",
+          });
+        } else {
+          out.references.push({ path, relationTo: "pages", id });
+        }
+      }
+
+      break;
+    }
+
+    case "block":
+    case "inlineBlock": {
+      out.refusals.push({
+        path,
+        message: "This rich-text element is not allowed.",
+      });
+      break;
+    }
+
+    default: {
+      if ("relationTo" in node || (fields && "doc" in fields)) {
+        out.refusals.push({
+          path,
+          message: "This rich-text reference is not allowed.",
+        });
+      }
+
+      break;
+    }
+  }
+
+  if (fields) {
+    walkNested(fields, `${path}.fields`, out);
+  }
+
+  if (isJsonBodyArray(node.children)) {
+    node.children.forEach((child, index) =>
+      visitNode(child, `${path}.children.${index}`, out, walkNested),
+    );
+  }
+}
+
+function walkData(value: JsonBodyValue, path: string, out: Collected) {
+  if (isJsonBodyArray(value)) {
+    value.forEach((item, index) =>
+      walkData(item, path ? `${path}.${index}` : String(index), out),
+    );
+
+    return;
+  }
+
+  if (!isJsonBodyRecord(value)) {
+    return;
+  }
+
+  const lexical = isLexicalState(value);
+
+  if (lexical) {
+    visitNode(value.root, path ? `${path}.root` : "root", out, walkData);
+  }
+
+  for (const [key, item] of Object.entries(value)) {
+    if (lexical && key === "root") {
+      continue;
+    }
+
+    walkData(item, path ? `${path}.${key}` : key, out);
+  }
 }
 
 function collectFields(
   fields: readonly Field[],
-  data: unknown,
+  data: JsonBodyValue,
   prefix: string,
   out: Collected,
   configBlocks: readonly BlockLike[],
 ) {
-  const values = isRecord(data) ? data : {};
-  for (const raw of fields) {
-    const field = raw as FieldLike;
-    const name = typeof field.name === "string" ? field.name : null;
+  const values: JsonBodyObject = isJsonBodyRecord(data) ? data : {};
+
+  for (const field of fields) {
+    const name = "name" in field && isString(field.name) ? field.name : null;
+
     if (!name) {
       if (field.type === "tabs") {
-        for (const tab of field.tabs ?? []) {
-          if (tab.name) {
+        for (const tab of field.tabs) {
+          if ("name" in tab && isString(tab.name)) {
             collectFields(
               tab.fields,
               values[tab.name],
@@ -107,30 +283,39 @@ function collectFields(
             collectFields(tab.fields, values, prefix, out, configBlocks);
           }
         }
-      } else if (field.fields) {
+      } else if ("fields" in field && Array.isArray(field.fields)) {
         collectFields(field.fields, values, prefix, out, configBlocks);
       }
+
       continue;
     }
-    if (prefix === "" && STAMPED_FIELDS.has(name)) continue;
+
+    if (prefix === "" && STAMPED_FIELDS.has(name)) {
+      continue;
+    }
+
     const value = values[name];
     const path = `${prefix}${name}`;
+
     switch (field.type) {
       case "relationship":
-      case "upload":
-        if (Array.isArray(value)) {
+      case "upload": {
+        if (isJsonBodyArray(value)) {
           value.forEach((item, index) =>
             pushRelation(out, `${path}.${index}`, field.relationTo, item),
           );
         } else {
           pushRelation(out, path, field.relationTo, value);
         }
+
         break;
-      case "array":
-        if (Array.isArray(value)) {
+      }
+
+      case "array": {
+        if (isJsonBodyArray(value)) {
           value.forEach((row, index) =>
             collectFields(
-              field.fields ?? [],
+              field.fields,
               row,
               `${path}.${index}.`,
               out,
@@ -138,12 +323,20 @@ function collectFields(
             ),
           );
         }
+
         break;
-      case "group":
-        collectFields(field.fields ?? [], value, `${path}.`, out, configBlocks);
+      }
+
+      case "group": {
+        collectFields(field.fields, value, `${path}.`, out, configBlocks);
         break;
-      case "richText":
-        if (value === null || value === undefined) break;
+      }
+
+      case "richText": {
+        if (value === null || value === undefined) {
+          break;
+        }
+
         if (!isLexicalState(value)) {
           out.refusals.push({
             path,
@@ -151,23 +344,29 @@ function collectFields(
           });
           break;
         }
-        visitNode(value.root, `${path}.root`, out);
+
+        visitNode(value.root, `${path}.root`, out, walkData);
         break;
-      case "blocks":
-        if (Array.isArray(value)) {
+      }
+
+      case "blocks": {
+        if (isJsonBodyArray(value)) {
           value.forEach((row, index) => {
             const block = findBlock(
               field,
-              isRecord(row) ? row.blockType : null,
+              isJsonBodyRecord(row) ? row.blockType : null,
               configBlocks,
             );
+
             if (!block) {
               out.refusals.push({
                 path: `${path}.${index}`,
                 message: "This section type is not allowed.",
               });
+
               return;
             }
+
             collectFields(
               block.fields,
               row,
@@ -177,123 +376,63 @@ function collectFields(
             );
           });
         }
+
         break;
-      default:
+      }
+
+      case "checkbox":
+      case "code":
+      case "collapsible":
+      case "date":
+      case "email":
+      case "join":
+      case "json":
+      case "number":
+      case "point":
+      case "radio":
+      case "row":
+      case "select":
+      case "slug":
+      case "tabs":
+      case "text":
+      case "textarea":
+      case "ui": {
         break;
-    }
-  }
-}
-
-function isLexicalState(
-  value: unknown,
-): value is { root: Record<string, unknown> } {
-  return (
-    isRecord(value) &&
-    isRecord(value.root) &&
-    Array.isArray(value.root.children)
-  );
-}
-
-function visitNode(node: unknown, path: string, out: Collected) {
-  if (!isRecord(node)) return;
-  const fields = isRecord(node.fields) ? node.fields : null;
-  switch (node.type) {
-    case "upload":
-      out.refusals.push({
-        path,
-        message: "Rich text links media as a reference, never as an upload.",
-      });
-      break;
-    case "relationship": {
-      const id = idOf(node.value);
-      if (node.relationTo !== "media" || id === null) {
-        out.refusals.push({
-          path,
-          message: "Rich text may reference only this organization's media.",
-        });
-      } else {
-        out.references.push({ path, relationTo: "media", id });
       }
-      break;
-    }
-    case "link":
-    case "autolink": {
-      const doc = fields?.doc;
-      if (
-        fields?.linkType === "internal" ||
-        (doc !== undefined && doc !== null)
-      ) {
-        const id = isRecord(doc) ? idOf(doc.value) : null;
-        if (!isRecord(doc) || doc.relationTo !== "pages" || id === null) {
-          out.refusals.push({
-            path,
-            message: "An internal link may point only at a page of this Site.",
-          });
-        } else {
-          out.references.push({ path, relationTo: "pages", id });
-        }
-      }
-      break;
-    }
-    case "block":
-    case "inlineBlock":
-      out.refusals.push({
-        path,
-        message: "This rich-text element is not allowed.",
-      });
-      break;
-    default:
-      if ("relationTo" in node || (fields && "doc" in fields)) {
-        out.refusals.push({
-          path,
-          message: "This rich-text reference is not allowed.",
-        });
-      }
-      break;
-  }
-  if (fields) walkData(fields, `${path}.fields`, out);
-  if (Array.isArray(node.children)) {
-    node.children.forEach((child, index) =>
-      visitNode(child, `${path}.children.${index}`, out),
-    );
-  }
-}
 
-function walkData(value: unknown, path: string, out: Collected) {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) =>
-      walkData(item, path ? `${path}.${index}` : String(index), out),
-    );
-    return;
-  }
-  if (!isRecord(value)) return;
-  const lexical = isLexicalState(value);
-  if (lexical) visitNode(value.root, path ? `${path}.root` : "root", out);
-  for (const [key, item] of Object.entries(value)) {
-    if (lexical && key === "root") continue;
-    walkData(item, path ? `${path}.${key}` : key, out);
+      default: {
+        break;
+      }
+    }
   }
 }
 
 function unique<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
   const seen = new Set<string>();
+
   return items.filter((item) => {
     const key = keyOf(item);
-    if (seen.has(key)) return false;
+
+    if (seen.has(key)) {
+      return false;
+    }
+
     seen.add(key);
+
     return true;
   });
 }
 
 export function collectReferences(
   fields: readonly Field[],
-  document: Record<string, unknown>,
+  document: JsonBodyObject,
   configBlocks: readonly BlockLike[] = [],
 ): Collected {
   const out: Collected = { references: [], refusals: [] };
   collectFields(fields, document, "", out, configBlocks);
   const { createdBy: _createdBy, updatedBy: _updatedBy, ...content } = document;
   walkData(content, "", out);
+
   return {
     references: unique(
       out.references,
@@ -306,23 +445,39 @@ export function collectReferences(
   };
 }
 
-type Target = { id: string; tenant: unknown; site: unknown };
+type Target = { id: string; tenant: string | null; site: string | null };
+
+const targetDocSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  tenant: z.string().nullish(),
+  site: z
+    .union([
+      z.string(),
+      z.number(),
+      z.object({ id: z.union([z.string(), z.number()]) }),
+    ])
+    .nullish(),
+});
 
 async function readTargets(
   req: PayloadRequest,
-  relationTo: string,
+  relationTo: FieldTarget,
   ids: string[],
   asActor: boolean,
 ): Promise<Map<string, Target>> {
   const found = new Map<string, Target>();
   const valid = [...new Set(ids)].filter((id) => CANONICAL_UUID.test(id));
-  if (valid.length === 0) return found;
-  const collection = relationTo as CollectionSlug;
+
+  if (valid.length === 0) {
+    return found;
+  }
+
   const where: Where = { id: { in: valid } };
   let docs: unknown[];
+
   if (asActor) {
     ({ docs } = await req.payload.find({
-      collection,
+      collection: relationTo,
       depth: 0,
       limit: 0,
       overrideAccess: false,
@@ -337,23 +492,51 @@ async function readTargets(
         "The reference guard reads as the service only for a request the service port made.",
       );
     }
-    docs = await serviceFind(req.payload, { collection, depth: 0, req, where });
-  }
-  for (const doc of docs as Array<Record<string, unknown>>) {
-    found.set(String(doc.id), {
-      id: String(doc.id),
-      tenant: doc.tenant,
-      site: idOf(doc.site),
+
+    docs = await serviceFind(req.payload, {
+      collection: relationTo,
+      depth: 0,
+      req,
+      where,
     });
   }
+
+  for (const rawDoc of docs) {
+    const parsed = targetDocSchema.safeParse(rawDoc);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    found.set(parsed.data.id, {
+      id: parsed.data.id,
+      tenant: parsed.data.tenant ?? null,
+      site: idOf(parsed.data.site),
+    });
+  }
+
   return found;
 }
 
-const MESSAGES: Record<string, string> = {
-  "site-presentations": "Choose a Site of this organization.",
-  media: "Choose media of this organization.",
-  pages: "Choose a page of this organization's Site.",
-};
+function refusalMessageFor(relationTo: string): string {
+  switch (relationTo) {
+    case "site-presentations": {
+      return "Choose a Site of this organization.";
+    }
+
+    case "media": {
+      return "Choose media of this organization.";
+    }
+
+    case "pages": {
+      return "Choose a page of this organization's Site.";
+    }
+
+    default: {
+      return "This reference is not allowed.";
+    }
+  }
+}
 
 export async function checkReferences(
   req: PayloadRequest,
@@ -361,12 +544,14 @@ export async function checkReferences(
   scope: { tenant: string; site: string | null; asActor: boolean },
 ): Promise<FieldRefusal[]> {
   const refusals: FieldRefusal[] = [];
-  const byCollection = new Map<string, Reference[]>();
+  const byCollection = new Map<FieldTarget, Reference[]>();
+
   for (const reference of references) {
     const list = byCollection.get(reference.relationTo) ?? [];
     list.push(reference);
     byCollection.set(reference.relationTo, list);
   }
+
   for (const [relationTo, list] of byCollection) {
     const targets = await readTargets(
       req,
@@ -374,19 +559,23 @@ export async function checkReferences(
       list.map((reference) => reference.id),
       scope.asActor,
     );
+
     for (const reference of list) {
       const target = targets.get(reference.id);
       const sameTenant = target !== undefined && target.tenant === scope.tenant;
+
       const sameSite =
         relationTo !== "pages" ||
         (scope.site !== null && target?.site === scope.site);
+
       if (!sameTenant || !sameSite) {
         refusals.push({
           path: reference.path,
-          message: MESSAGES[relationTo] ?? "This reference is not allowed.",
+          message: refusalMessageFor(relationTo),
         });
       }
     }
   }
+
   return refusals;
 }

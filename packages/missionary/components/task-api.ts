@@ -1,7 +1,9 @@
 "use client";
 
+import { TaskDonorSchema, TaskSchema } from "@asym/database/missionary-tasks";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
+import { z } from "zod";
 
 import type { TaskPartner } from "./task-partner-select";
 import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
@@ -31,20 +33,41 @@ export interface MissionaryTaskWrite {
   donor_id: string | null;
 }
 
-export class TaskRouteRefused extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string | undefined,
-  ) {
+export class TaskRouteRefusedError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+
+  constructor(message: string, status: number, code: string | undefined) {
     super(message);
-    this.name = "TaskRouteRefused";
+    this.name = "TaskRouteRefusedError";
+    this.status = status;
+    this.code = code;
   }
 }
 
+export { TaskRouteRefusedError as TaskRouteRefused };
+
+const PartnerSchema = TaskDonorSchema.extend({
+  email: TaskDonorSchema.shape.email.transform((value) => value ?? undefined),
+});
+
+const TaskSaveResponseSchema = z.object({
+  task: TaskSchema.extend({
+    donor: PartnerSchema.nullish(),
+    auto_generation_source: z.string().nullish(),
+  }),
+});
+
+const PartnersPageResponseSchema = z.object({
+  donors: z.array(PartnerSchema).optional(),
+  hasMore: z.boolean().optional(),
+  nextOffset: z.number().nullable().optional(),
+});
+
 async function refused(response: Response, fallback: string) {
   const { error, code } = await readRouteRefusal(response, fallback);
-  return new TaskRouteRefused(error, response.status, code);
+
+  return new TaskRouteRefusedError(error, response.status, code);
 }
 
 /** Creates a task, or changes `taskId`'s, and returns it as the route stored it. */
@@ -65,15 +88,21 @@ export async function saveMissionaryTask(
       body: JSON.stringify(task),
     },
   );
+
   if (!response.ok) {
     throw await refused(
       response,
       taskId ? "Failed to update task" : "Failed to create task",
     );
   }
-  const payload = (await response.json()) as { task?: Task };
-  if (!payload.task) throw new Error("The task route returned no task");
-  return payload.task;
+
+  const parsed = TaskSaveResponseSchema.safeParse(await response.json());
+
+  if (!parsed.success) {
+    throw new Error("The task route returned no task");
+  }
+
+  return parsed.data.task;
 }
 
 const PARTNER_PAGE_SIZE = 100;
@@ -83,24 +112,25 @@ export async function listMissionaryTaskPartners(
   signal?: AbortSignal,
 ): Promise<TaskPartner[]> {
   const partners: TaskPartner[] = [];
+
   for (let offset = 0; ;) {
     const response = await ownApiFetch(
       `/api/missionary/donors?limit=${PARTNER_PAGE_SIZE}&offset=${offset}`,
       { headers: { Accept: "application/json" }, signal },
     );
+
     if (!response.ok) {
       throw await refused(response, "Failed to load partners");
     }
-    const page = (await response.json()) as {
-      donors?: Array<{
-        id: string;
-        name: string;
-        email?: string;
-        avatar_url?: string | null;
-      }>;
-      hasMore?: boolean;
-      nextOffset?: number | null;
-    };
+
+    const parsed = PartnersPageResponseSchema.safeParse(await response.json());
+
+    if (!parsed.success) {
+      throw new Error("The partners route returned an invalid partners page");
+    }
+
+    const page = parsed.data;
+
     for (const donor of page.donors ?? []) {
       partners.push({
         id: donor.id,
@@ -109,7 +139,15 @@ export async function listMissionaryTaskPartners(
         avatar_url: donor.avatar_url ?? null,
       });
     }
-    if (!page.hasMore || typeof page.nextOffset !== "number") return partners;
+
+    if (
+      !page.hasMore ||
+      page.nextOffset === null ||
+      page.nextOffset === undefined
+    ) {
+      return partners;
+    }
+
     offset = page.nextOffset;
   }
 }

@@ -169,6 +169,7 @@ function useMissionaryTaskForm(options: {
     onSubmit: async ({ value, formApi }) => {
       if (!profileId) {
         toast.error("Not authenticated");
+
         return;
       }
 
@@ -188,6 +189,7 @@ function useMissionaryTaskForm(options: {
           due_date: taskData.due_date,
           donor_id: taskData.donor_id,
         });
+
         toast.success(
           task ? "Task updated successfully" : "Task created successfully",
         );
@@ -206,12 +208,16 @@ function useMissionaryTaskForm(options: {
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
+
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
+
           return;
         }
+
         const message =
           error instanceof Error ? error.message : "Failed to save task";
+
         toast.error(message);
       }
     },
@@ -224,10 +230,7 @@ function TaskTitleField({ form }: { form: MissionaryTaskFormApi }) {
   return (
     <form.AppField name="title">
       {(field) => (
-        <field.TextField
-          label="Title *"
-          placeholder="e.g., Call to thank for donation"
-        />
+        <field.TextField label="Title *" placeholder="e.g., Send a thank-you" />
       )}
     </form.AppField>
   );
@@ -251,7 +254,9 @@ function TaskTypeSelectField({ form }: { form: MissionaryTaskFormApi }) {
                 }
               }}
               onValueChange={(value) => {
-                if (value !== null) field.handleChange(value);
+                if (value !== null) {
+                  field.handleChange(value);
+                }
               }}
               value={field.state.value}
             >
@@ -313,7 +318,9 @@ function PrioritySelectField({ form }: { form: MissionaryTaskFormApi }) {
               }
             }}
             onValueChange={(value) => {
-              if (value !== null) field.handleChange(value);
+              if (value !== null) {
+                field.handleChange(value);
+              }
             }}
             value={field.state.value}
           >
@@ -428,7 +435,9 @@ function StatusSelectField({ form }: { form: MissionaryTaskFormApi }) {
               }
             }}
             onValueChange={(value) => {
-              if (value !== null) field.handleChange(value);
+              if (value !== null) {
+                field.handleChange(value);
+              }
             }}
             value={field.state.value}
           >
@@ -498,6 +507,56 @@ function TaskDescriptionField({ form }: { form: MissionaryTaskFormApi }) {
   );
 }
 
+function taskSaveLabel(isSubmitting: boolean, isEditing: boolean) {
+  if (isSubmitting) {
+    return isEditing ? "Updating task…" : "Creating task…";
+  }
+
+  return isEditing ? "Update Task" : "Create Task";
+}
+
+function TaskSaveButton({
+  canSubmit,
+  isSubmitting,
+  isEditing,
+  formRef,
+}: {
+  canSubmit: boolean;
+  isSubmitting: boolean;
+  isEditing: boolean;
+  formRef: React.RefObject<HTMLFormElement | null>;
+}) {
+  const disabled = !canSubmit || isSubmitting;
+
+  const saveRef = useParkedSubmit({
+    formRef,
+    disabled,
+    pending: isSubmitting,
+  });
+
+  return (
+    <Button
+      ref={saveRef}
+      disabled={disabled}
+      type="submit"
+      aria-busy={isSubmitting || undefined}
+    >
+      {isSubmitting ? (
+        <Loader2 aria-hidden className="size-4 animate-spin" />
+      ) : null}
+      {taskSaveLabel(isSubmitting, isEditing)}
+    </Button>
+  );
+}
+
+function logPartnersFetchError(cause: unknown) {
+  console.error("Error fetching partners:", cause);
+}
+
+function logTaskSubmitError(cause: unknown) {
+  console.error("Error submitting task form:", cause);
+}
+
 export function TaskDialog({
   task,
   defaultDonorId,
@@ -517,14 +576,21 @@ export function TaskDialog({
   const setOpen = isControlled ? controlledOnOpenChange : setInternalOpen;
 
   const [donors, setDonors] = React.useState<TaskPartner[]>([]);
+
   const [partnersRead, setPartnersRead] = React.useState<
     "pending" | "loaded" | "failed"
   >("pending");
+
   const [readForOpen, setReadForOpen] = React.useState(open);
+
   if (readForOpen !== open) {
     setReadForOpen(open);
-    if (open) setPartnersRead("pending");
+
+    if (open) {
+      setPartnersRead("pending");
+    }
   }
+
   const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
   const notSetUpRef = React.useRef(onNotSetUp);
@@ -533,6 +599,7 @@ export function TaskDialog({
   }, [onNotSetUp]);
 
   const isEditing = !!task;
+
   const initialFormValues = React.useMemo(
     () =>
       createInitialTaskFormValues({
@@ -555,33 +622,51 @@ export function TaskDialog({
   });
 
   const wantsPartners =
-    open === true && Boolean(profile?.id) && partnersRead === "pending";
+    open && Boolean(profile?.id) && partnersRead === "pending";
+
   React.useEffect(() => {
-    if (!wantsPartners) return;
     const controller = new AbortController();
-    void listMissionaryTaskPartners(controller.signal).then(
-      (partners) => {
-        if (controller.signal.aborted) return;
-        setDonors(partners);
-        setPartnersRead("loaded");
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
-          notSetUpRef.current();
-          return;
+
+    if (wantsPartners) {
+      const loadPartners = async () => {
+        try {
+          const partners = await listMissionaryTaskPartners(controller.signal);
+
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          setDonors(partners);
+          setPartnersRead("loaded");
+        } catch (error: unknown) {
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
+            notSetUpRef.current();
+
+            return;
+          }
+
+          console.error("Error fetching partners:", error);
+          setPartnersRead("failed");
         }
-        console.error("Error fetching partners:", error);
-        setPartnersRead("failed");
-      },
-    );
+      };
+
+      loadPartners().catch(logPartnersFetchError);
+    }
+
     return () => controller.abort();
   }, [wantsPartners]);
 
   const identity = `${task?.id ?? ""}|${defaultDonorId ?? ""}|${initialStatus ?? ""}`;
   const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (shownIdentity.current === identity) return;
+    if (shownIdentity.current === identity) {
+      return;
+    }
+
     shownIdentity.current = identity;
     form.reset(initialFormValues);
   }, [form, identity, initialFormValues]);
@@ -598,6 +683,7 @@ export function TaskDialog({
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
           handleClose();
+
           return;
         }
 
@@ -620,7 +706,7 @@ export function TaskDialog({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            form.handleSubmit();
+            form.handleSubmit().catch(logTaskSubmitError);
           }}
         >
           <FieldGroup>
@@ -693,43 +779,5 @@ export function TaskDialog({
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function TaskSaveButton({
-  canSubmit,
-  isSubmitting,
-  isEditing,
-  formRef,
-}: {
-  canSubmit: boolean;
-  isSubmitting: boolean;
-  isEditing: boolean;
-  formRef: React.RefObject<HTMLFormElement | null>;
-}) {
-  const disabled = !canSubmit || isSubmitting;
-  const saveRef = useParkedSubmit({
-    formRef,
-    disabled,
-    pending: isSubmitting,
-  });
-  return (
-    <Button
-      ref={saveRef}
-      disabled={disabled}
-      type="submit"
-      aria-busy={isSubmitting || undefined}
-    >
-      {isSubmitting ? (
-        <Loader2 aria-hidden className="size-4 animate-spin" />
-      ) : null}
-      {isSubmitting
-        ? isEditing
-          ? "Updating task…"
-          : "Creating task…"
-        : isEditing
-          ? "Update Task"
-          : "Create Task"}
-    </Button>
   );
 }

@@ -15,7 +15,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   allSteps,
@@ -28,15 +29,22 @@ const BOT = "github-actions[bot]";
 const REPO = "Asymmetric-al/core";
 const HEAD = "1234567890abcdef1234567890abcdef12345678";
 
-type Comment = { id: number; login: string; body: string };
-type State = {
-  head: string;
+const commentSchema = z.object({
+  id: z.number(),
+  login: z.string(),
+  body: z.string(),
+});
+
+const stateSchema = z.object({
+  head: z.string(),
   /** Heads returned by successive pulls/{n} reads before falling back to `head`. */
-  heads?: string[];
-  comments: Comment[];
-  failMethod?: string;
-  calls: string[];
-};
+  heads: z.array(z.string()).optional(),
+  comments: z.array(commentSchema),
+  failMethod: z.string().optional(),
+  calls: z.array(z.string()),
+});
+
+type State = z.infer<typeof stateSchema>;
 
 const STUB = `#!${process.execPath}
 const fs = require("fs");
@@ -67,12 +75,29 @@ s.comments.push({ id: 900 + s.calls.length, login: "${BOT}", body });
 done({});
 `;
 
-const job = loadWorkflowJobs(".github/workflows/ci.yml")["ci-gate-comment"]!;
-const [step] = allSteps(job);
+const loadedJob = loadWorkflowJobs(".github/workflows/ci.yml")[
+  "ci-gate-comment"
+];
+
+if (!loadedJob) {
+  throw new Error("Missing ci-gate-comment job in .github/workflows/ci.yml");
+}
+
+const job = loadedJob;
+const [loadedStep] = allSteps(job);
+
+if (!loadedStep || loadedStep.run === undefined) {
+  throw new Error("Missing runnable ci-gate-comment step");
+}
+
+const step = loadedStep;
+const stepRun = loadedStep.run;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 function run(input: Partial<State>): State & { output: string } {
@@ -83,12 +108,13 @@ function run(input: Partial<State>): State & { output: string } {
   writeFileSync(stateFile, JSON.stringify(state));
   writeFileSync(path.join(root, "gh"), STUB);
   chmodSync(path.join(root, "gh"), 0o755);
-  expect(resolveRunSettings(step!, job).shell.value).toBe("bash");
+  expect(resolveRunSettings(step, job).shell.value).toBe("bash");
+
   const proc = spawnSync(
     "bash",
-    ["--noprofile", "--norc", "-eo", "pipefail", "-c", step!.run as string],
+    ["--noprofile", "--norc", "-eo", "pipefail", "-c", stepRun],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${root}:${process.env.PATH}`,
         STUB_STATE: stateFile,
@@ -103,8 +129,10 @@ function run(input: Partial<State>): State & { output: string } {
       },
     },
   );
+
   expect(proc.status).toBe(0);
-  const final = JSON.parse(readFileSync(stateFile, "utf8")) as State;
+  const final = stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf-8")));
+
   return { ...final, output: proc.stdout + proc.stderr };
 }
 
@@ -120,8 +148,12 @@ describe("ci-gate-comment run body", () => {
       `GET repos/${REPO}/pulls/42`,
       postCall,
     ]);
+    expect(out.comments).toHaveLength(1);
+    const [created] = out.comments;
+    assert.isDefined(created);
+    expect(created.id).toBeTypeOf("number");
     expect(out.comments).toEqual([
-      { id: expect.any(Number), login: BOT, body: expectedBody },
+      { id: created.id, login: BOT, body: expectedBody },
     ]);
     expect(out.output).not.toContain("::warning::");
   });

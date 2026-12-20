@@ -69,17 +69,30 @@ export type EveAdminMemoryWrite =
 
 function writeReceipt(write: EveAdminMemoryWrite) {
   switch (write.action) {
-    case "add":
+    case "add": {
       return z.object({ stored: z.literal(true), entry });
-    case "edit":
+    }
+
+    case "edit": {
       return z.object({
         stored: z.literal(true),
         entry: entry.extend({ id: z.literal(write.entryId) }),
       });
-    case "set_auto_save":
+    }
+
+    case "set_auto_save": {
       return z.strictObject({ stored: z.literal(true) });
-    case "delete":
+    }
+
+    case "delete": {
       return z.object({ deleted: z.literal(true) });
+    }
+
+    default: {
+      const unreachable: never = write;
+
+      throw new Error(`Unsupported admin memory write: ${String(unreachable)}`);
+    }
   }
 }
 

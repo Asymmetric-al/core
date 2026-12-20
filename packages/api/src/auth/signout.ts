@@ -1,5 +1,4 @@
 import {
-  E2E_AUTH_COOKIE_NAME,
   getE2EAuthCookieNameForRequest,
   isE2EAuthBypassEnabled,
 } from "@asym/auth";
@@ -14,9 +13,10 @@ import {
   sessionCookieClears,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
-  type SessionCookiePolicy,
 } from "@asym/database/session-cookie";
+import type { SessionCookiePolicy } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 
@@ -36,9 +36,13 @@ type PendingCookie = {
   };
 };
 
+const LEGACY_E2E_AUTH_COOKIE_NAME = "asym_e2e_auth";
+
 type CurrentSessionSignOutClient = {
   auth: {
-    signOut(options: { scope: "local" }): Promise<{ error: unknown }>;
+    signOut: (options: {
+      scope: "local";
+    }) => Promise<{ error: { message?: string } | null }>;
   };
 };
 
@@ -46,13 +50,16 @@ export function signOutCurrentSession(supabase: CurrentSessionSignOutClient) {
   return supabase.auth.signOut({ scope: "local" });
 }
 
-function normalizeCookieOptions(options?: PendingCookie["options"]) {
-  if (!options) return undefined;
+function normalizeCookieOptions(
+  options: NonNullable<PendingCookie["options"]>,
+) {
   const { sameSite, ...rest } = options;
-  if (typeof sameSite === "boolean") {
+
+  if (sameSite === true || sameSite === false || sameSite === undefined) {
     return rest;
   }
-  return sameSite ? { ...rest, sameSite } : rest;
+
+  return { ...rest, sameSite };
 }
 
 function decodedValue(value: string): string {
@@ -64,14 +71,21 @@ function decodedValue(value: string): string {
 }
 
 function parseCookieHeader(cookieHeader: string | null) {
-  if (!cookieHeader) return [];
+  if (!cookieHeader) {
+    return [];
+  }
+
   return cookieHeader
     .split(";")
     .map((part) => part.trim())
     .filter(Boolean)
     .map((pair) => {
       const idx = pair.indexOf("=");
-      if (idx === -1) return { name: pair, value: "" };
+
+      if (idx === -1) {
+        return { name: pair, value: "" };
+      }
+
       return {
         name: pair.slice(0, idx),
         value: decodedValue(pair.slice(idx + 1)),
@@ -86,16 +100,27 @@ async function revokePreReleaseSession(
   key: string,
 ) {
   const preRelease = policy ? preReleaseSessionPolicy(policy) : null;
-  if (!preRelease) return;
-  const cookies = parseCookieHeader(request.headers.get("cookie"));
-  if (!cookies.some(({ name }) => isSessionCookieName(preRelease, name)))
+
+  if (!preRelease) {
     return;
+  }
+
+  const cookies = parseCookieHeader(request.headers.get("cookie"));
+
+  if (!cookies.some(({ name }) => isSessionCookieName(preRelease, name))) {
+    return;
+  }
+
   const session = sessionCookieClient(preRelease, { getAll: () => cookies });
+
   try {
     const { error } = await signOutCurrentSession(
-      createServerClient(url, key, session.options),
+      createServerClient<Database>(url, key, session.options),
     );
-    if (error) console.error("[auth] pre_release_session_revoke_failed");
+
+    if (error) {
+      console.error("[auth] pre_release_session_revoke_failed");
+    }
   } catch {
     console.error("[auth] pre_release_session_revoke_failed");
   }
@@ -111,19 +136,27 @@ function createAuthClient(request: Request) {
   }
 
   const policy = sessionCookiePolicyForRequest(request);
+
   if (!policy) {
     return { supabase: null, settle: null, pendingCookies, pendingHeaders };
   }
+
   const revokePreRelease = () =>
     revokePreReleaseSession(request, policy, url, key);
+
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
+
   const currentCookies = () => {
     const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
+
     for (const cookie of pendingCookies) {
-      if (!cookie.value || cookie.options?.maxAge === 0)
+      if (!cookie.value || cookie.options?.maxAge === 0) {
         jar.delete(cookie.name);
-      else jar.set(cookie.name, cookie.value);
+      } else {
+        jar.set(cookie.name, cookie.value);
+      }
     }
+
     return [...jar].map(([name, value]) => ({ name, value }));
   };
 
@@ -142,7 +175,8 @@ function createAuthClient(request: Request) {
       });
     },
   });
-  const supabase = createServerClient(url, key, session.options);
+
+  const supabase = createServerClient<Database>(url, key, session.options);
 
   return {
     supabase,
@@ -154,7 +188,10 @@ function createAuthClient(request: Request) {
 }
 
 function parseOrigin(value: string | null) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   try {
     return new URL(value).origin;
   } catch {
@@ -165,13 +202,15 @@ function parseOrigin(value: string | null) {
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function isEquivalentLoopbackOrigin(
-  requestOrigin: string,
+  expectedOrigin: string,
   headerOrigin: string | null,
 ) {
-  if (!headerOrigin) return false;
+  if (!headerOrigin) {
+    return false;
+  }
 
   try {
-    const requestUrl = new URL(requestOrigin);
+    const requestUrl = new URL(expectedOrigin);
     const headerUrl = new URL(headerOrigin);
 
     return (
@@ -187,11 +226,16 @@ function isEquivalentLoopbackOrigin(
 
 function isAllowedSignoutRequest(request: Request) {
   const expectedOrigin = requestOrigin(request);
-  if (!expectedOrigin) return false;
+
+  if (!expectedOrigin) {
+    return false;
+  }
 
   const rawOrigin = request.headers.get("origin");
+
   if (rawOrigin !== null) {
     const originHeader = parseOrigin(rawOrigin);
+
     return (
       originHeader !== null &&
       rawOrigin === originHeader &&
@@ -201,8 +245,10 @@ function isAllowedSignoutRequest(request: Request) {
   }
 
   const rawReferer = request.headers.get("referer");
+
   if (rawReferer !== null) {
     const refererHeader = parseOrigin(rawReferer);
+
     return (
       refererHeader !== null &&
       (refererHeader === expectedOrigin ||
@@ -217,25 +263,37 @@ function isAllowedSignoutRequest(request: Request) {
 }
 
 function clearSharedWebStudioCookieWhenUnderPaths(response: NextResponse) {
-  if (!isServeUnderPathsEnabled()) return;
+  if (!isServeUnderPathsEnabled()) {
+    return;
+  }
+
   response.cookies.set(
     clearedWebStudioCookie({ secure: process.env.NODE_ENV === "production" }),
   );
 }
 
-function noStoreJson(body: unknown, init?: ResponseInit) {
+function noStoreJson<TBody>(body: TBody, init?: ResponseInit) {
   const response = NextResponse.json(body, init);
-  for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS))
+
+  for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS)) {
     response.headers.set(name, value);
+  }
+
   return response;
 }
 
 function clearSessionCookies(request: Request, response: NextResponse) {
   const policy = sessionCookiePolicyForRequest(request);
-  if (!policy) return;
+
+  if (!policy) {
+    return;
+  }
+
   const present = parseCookieHeader(request.headers.get("cookie"));
-  for (const { name, value, options } of sessionCookieClears(policy, present))
+
+  for (const { name, value, options } of sessionCookieClears(policy, present)) {
     response.cookies.set(name, value, options);
+  }
 }
 
 /**
@@ -243,7 +301,11 @@ function clearSessionCookies(request: Request, response: NextResponse) {
  */
 export async function POST(request: Request) {
   const refusal = refuseUnlessCoreName(request);
-  if (refusal) return refusal;
+
+  if (refusal) {
+    return refusal;
+  }
+
   if (!isAllowedSignoutRequest(request)) {
     return noStoreJson(
       { ok: false, error: "Invalid sign-out request origin." },
@@ -257,8 +319,12 @@ export async function POST(request: Request) {
     // the E2E sign-in and Demo Access set and the proxy reads first. The
     // other apps' cookies share the host and keep their own sessions.
     const appCookie = getE2EAuthCookieNameForRequest(request);
-    for (const name of new Set([E2E_AUTH_COOKIE_NAME, appCookie])) {
-      if (!name) continue;
+
+    for (const name of new Set([LEGACY_E2E_AUTH_COOKIE_NAME, appCookie])) {
+      if (!name) {
+        continue;
+      }
+
       response.cookies.set(name, "", {
         httpOnly: true,
         maxAge: 0,
@@ -266,14 +332,17 @@ export async function POST(request: Request) {
         sameSite: "lax",
       });
     }
+
     clearSessionCookies(request, response);
     clearSharedWebStudioCookieWhenUnderPaths(response);
+
     return markSharedOriginSessionChange(response);
   }
 
   const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
     createAuthClient(request);
-  if (!supabase || !settle || !revokePreRelease) {
+
+  if (!supabase) {
     return noStoreJson(
       { ok: false, error: "Supabase auth is not configured." },
       { status: 503 },
@@ -281,6 +350,7 @@ export async function POST(request: Request) {
   }
 
   const { error } = await signOutCurrentSession(supabase);
+
   if (error) {
     return noStoreJson(
       { ok: false, error: "Unable to sign out." },
@@ -295,9 +365,10 @@ export async function POST(request: Request) {
     response.cookies.set(
       cookie.name,
       cookie.value,
-      normalizeCookieOptions(cookie.options),
+      cookie.options ? normalizeCookieOptions(cookie.options) : undefined,
     );
   });
   clearSharedWebStudioCookieWhenUnderPaths(response);
+
   return markSharedOriginSessionChange(response);
 }

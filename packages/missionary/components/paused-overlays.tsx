@@ -15,5 +15,6 @@ export function PausableDropdownMenu(
   props: Omit<ComponentProps<typeof DropdownMenu>, "open" | "onOpenChange">,
 ) {
   const [open, setOpen] = usePausedOpen(use(OverlaysPaused));
+
   return <DropdownMenu {...props} open={open} onOpenChange={setOpen} />;
 }

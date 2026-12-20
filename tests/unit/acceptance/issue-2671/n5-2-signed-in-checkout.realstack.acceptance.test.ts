@@ -1,7 +1,9 @@
+import { readRowId, readRows } from "../../../fixtures/pg-results";
+import { readRow, readText } from "../issue-2681/postgres-result";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -33,16 +35,15 @@ import {
   website,
   world,
   writes,
-  type Anchor,
-  type Side,
 } from "./n5-2-signed-in-checkout-harness";
+import type { Anchor, Side } from "./n5-2-signed-in-checkout-harness";
 import {
   BEGIN_SQL,
   beginArgs,
   guestContact,
 } from "../issue-2681/wp8a-rest2a-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -50,7 +51,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const STEPS = ["config", "limit", "check", "begin", "checked_begin"] as const;
 
 async function backfilledLink(
-  db: pg.Client,
+  db: Client,
   side: Side,
   user: string,
   party: string,
@@ -64,34 +65,45 @@ async function backfilledLink(
 }
 
 async function ownedPerson(
-  db: pg.Client,
+  db: Client,
   side: Side,
   options: NonNullable<Parameters<typeof person>[2]>,
 ) {
   const p = await person(db, side, options);
-  if ((options.worker || options.donorProfile) && p.party)
+
+  if ((options.worker || options.donorProfile) && p.party) {
     await backfilledLink(db, side, p.user, p.party);
+  }
+
   return p;
 }
 
 async function linkDonorToLogin(
-  db: pg.Client,
+  db: Client,
   side: Side,
   donor: string,
   user: string,
   how: "link" | "donorProfile" | "worker",
 ) {
   await role(db, null);
-  const party = (
-    await db.query("SELECT party_id FROM public.donors WHERE id = $1", [donor])
-  ).rows[0].party_id as string;
-  if (how === "link")
+
+  const party = readText(
+    readRow(
+      (
+        await db.query("SELECT party_id FROM public.donors WHERE id = $1", [
+          donor,
+        ])
+      ).rows[0],
+    ).party_id,
+  );
+
+  if (how === "link") {
     await db.query(
       `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
        VALUES ($1, $2, $3, 'account_claim')`,
       [side.tenant, user, party],
     );
-  else if (how === "donorProfile") {
+  } else if (how === "donorProfile") {
     await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
       donor,
       user,
@@ -110,8 +122,9 @@ async function linkDonorToLogin(
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N5 part 2, PR 2: a signed-in gift on Core takes its organization from the designation and needs a live donor assignment there (real stack; every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     describe("test 2: the designation decides; the Site and the referrer never do", () => {
@@ -119,20 +132,25 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A, w.B]);
+
           const toA = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
               lines: [{ fund: w.A.fund, amount: 2500 }],
             }),
           );
+
           expect(toA.outcome).toBe("created");
-          expect(await giftRow(db, toA.donation_id as string)).toMatchObject({
+          await expect(
+            giftRow(db, readText(toA.donation_id)),
+          ).resolves.toMatchObject({
             tenant_id: w.A.tenant,
             site_id: null,
             entry_surface: "donor_account",
             amount: 2500,
             actor_user_id: g.user,
           });
+
           const otherSite = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
@@ -140,9 +158,11 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteB.siteId,
             }),
           );
-          expect(
-            await giftRow(db, otherSite.donation_id as string),
-          ).toMatchObject({ tenant_id: w.A.tenant, site_id: null });
+
+          await expect(
+            giftRow(db, readText(otherSite.donation_id)),
+          ).resolves.toMatchObject({ tenant_id: w.A.tenant, site_id: null });
+
           const ownSite = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
@@ -150,9 +170,14 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteA.siteId,
             }),
           );
-          expect(
-            await giftRow(db, ownSite.donation_id as string),
-          ).toMatchObject({ tenant_id: w.A.tenant, site_id: w.siteA.siteId });
+
+          await expect(
+            giftRow(db, readText(ownSite.donation_id)),
+          ).resolves.toMatchObject({
+            tenant_id: w.A.tenant,
+            site_id: w.siteA.siteId,
+          });
+
           const toB = answer(
             await step(db, { missionary: w.workerB }, "begin", {
               giver: g,
@@ -160,7 +185,10 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteA.siteId,
             }),
           );
-          expect(await giftRow(db, toB.donation_id as string)).toMatchObject({
+
+          await expect(
+            giftRow(db, readText(toB.donation_id)),
+          ).resolves.toMatchObject({
             tenant_id: w.B.tenant,
             site_id: null,
             entry_surface: "donor_account",
@@ -171,6 +199,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A, w.B]);
+
           const own = answer(
             await step(db, { fund: w.A.fund }, "config", {
               giver: g,
@@ -178,12 +207,14 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteA.siteId,
             }),
           );
+
           expect(own).toEqual({
             connected_account_id: w.A.account,
             way_back_host: w.siteA.host,
             recipient_name: "R1a fund",
             needs_legal_name: true,
           });
+
           const other = answer(
             await step(db, { fund: w.A.fund }, "config", {
               giver: g,
@@ -191,18 +222,21 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteB.siteId,
             }),
           );
+
           expect(other).toEqual({
             connected_account_id: w.A.account,
             way_back_host: null,
             recipient_name: "R1a fund",
             needs_legal_name: true,
           });
+
           const worker = answer(
             await step(db, { missionary: w.workerB }, "config", {
               giver: g,
               targets: [{ missionary: w.workerB }],
             }),
           );
+
           expect(worker).toEqual({
             connected_account_id: w.B.account,
             way_back_host: null,
@@ -218,6 +252,7 @@ describe.skipIf(!ADMIN_URL)(
           const alias = await siteName(db, w.A, w.siteA.siteId, true);
           const notActive = await siteName(db, w.A, w.siteA.siteId, false);
           const second = await website(db, w.A, false);
+
           const way = async (
             returnHost: string | null,
             sourceSite = w.siteA.siteId,
@@ -230,7 +265,8 @@ describe.skipIf(!ADMIN_URL)(
                 returnHost,
               }),
             ).way_back_host;
-          expect(await way(alias)).toBe(alias);
+
+          await expect(way(alias)).resolves.toBe(alias);
           await role(db, "anon");
           expect(
             (
@@ -244,33 +280,41 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ way_back_host: alias }]);
-          expect(await way(w.siteA.host)).toBe(w.siteA.host);
+          await expect(way(w.siteA.host)).resolves.toBe(w.siteA.host);
+
           for (const other of [
             notActive,
             second.host,
             w.siteB.host,
             "elsewhere.example.test",
             null,
-          ])
-            expect(await way(other), String(other)).toBe(w.siteA.host);
-          expect(await way(alias, second.siteId)).toBe(second.host);
-          expect(await way(alias, w.siteB.siteId)).toBeNull();
+          ]) {
+            await expect(way(other), String(other)).resolves.toBe(w.siteA.host);
+          }
+
+          await expect(way(alias, second.siteId)).resolves.toBe(second.host);
+          await expect(way(alias, w.siteB.siteId)).resolves.toBeNull();
         }));
 
       it("staff of B who is a donor of A gives to A; the anchor must be the first line, and a line of B on A's gift is refused 22023", () =>
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A], [w.B]);
+
           const r = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
               lines: [{ fund: w.A.fund, amount: 2500 }],
             }),
           );
-          expect(await giftRow(db, r.donation_id as string)).toMatchObject({
+
+          await expect(
+            giftRow(db, readText(r.donation_id)),
+          ).resolves.toMatchObject({
             tenant_id: w.A.tenant,
           });
           const before = await writes(db, [w.A.tenant, w.B.tenant]);
+
           const mixed = await step(db, { fund: w.A.fund }, "begin", {
             giver: g,
             lines: [
@@ -278,12 +322,16 @@ describe.skipIf(!ADMIN_URL)(
               { fund: w.B.fund, amount: 2500 },
             ],
           });
+
           expect(said(mixed)).toBe("22023 target_not_found");
+
           const notFirst = await step(db, { fund: w.A.fund }, "begin", {
             giver: g,
             lines: [{ missionary: w.workerA, amount: 2500 }],
           });
+
           expect(said(notFirst)).toBe("22023 anchor_not_first_line");
+
           const second = await step(db, { fund: w.A.fund }, "begin", {
             giver: g,
             lines: [
@@ -291,8 +339,11 @@ describe.skipIf(!ADMIN_URL)(
               { fund: w.A.fund, amount: 2500 },
             ],
           });
+
           expect(said(second)).toBe("22023 anchor_not_first_line");
-          expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
+          await expect(writes(db, [w.A.tenant, w.B.tenant])).resolves.toEqual(
+            before,
+          );
         }));
     });
 
@@ -304,8 +355,9 @@ describe.skipIf(!ADMIN_URL)(
           const staffOfA = await giver(db, [], [w.A]);
           const nobody = await giver(db, []);
           const revoked = await giver(db, [w.A]);
-          await revoke(db, revoked.assignments[w.A.tenant]!);
+          await revoke(db, revoked.assignments[w.A.tenant]);
           const before = await writes(db, [w.A.tenant, w.B.tenant]);
+
           for (const g of [donorOfB, staffOfA, nobody, revoked]) {
             for (const name of STEPS) {
               const a = await step(db, { fund: w.A.fund }, name, {
@@ -314,19 +366,25 @@ describe.skipIf(!ADMIN_URL)(
                 targets: [{ fund: w.A.fund }],
                 repeatCheck: "clear",
               });
+
               expect(said(a), `${name} ${g.email}`).toBe(
                 "42501 donor_assignment_required",
               );
             }
+
             const way = answer(
               await step(db, { fund: w.A.fund }, "guest_way", {
                 giver: g,
                 sourceSite: w.siteB.siteId,
               }),
             );
+
             expect(way).toEqual({ way_back_host: w.siteA.host });
           }
-          expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
+
+          await expect(writes(db, [w.A.tenant, w.B.tenant])).resolves.toEqual(
+            before,
+          );
         }));
 
       it("the refusal comes before any read of an earlier gift: a key a member already used answers 42501 to a non-member, not its gift", () =>
@@ -343,15 +401,20 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
           const before = await writes(db, [w.A.tenant, w.B.tenant]);
+
           for (const name of ["begin", "check", "checked_begin"]) {
             const a = await step(db, { fund: w.A.fund }, name, {
               giver: outsider,
               key,
               lines: [{ fund: w.A.fund, amount: 2500 }],
             });
+
             expect(said(a), name).toBe("42501 donor_assignment_required");
           }
-          expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
+
+          await expect(writes(db, [w.A.tenant, w.B.tenant])).resolves.toEqual(
+            before,
+          );
         }));
 
       it("guest_way names the source Site when it is A's, else A's default Site, else another active Site of A serving the website, else nothing", () =>
@@ -359,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world(db);
           const g = await giver(db, []);
           const second = await website(db, w.A, false);
+
           const way = async (sourceSite: string | null) =>
             answer(
               await step(db, { fund: w.A.fund }, "guest_way", {
@@ -366,24 +430,25 @@ describe.skipIf(!ADMIN_URL)(
                 sourceSite,
               }),
             ).way_back_host;
-          expect(await way(second.siteId)).toBe(second.host);
-          expect(await way(w.siteB.siteId)).toBe(w.siteA.host);
-          expect(await way(null)).toBe(w.siteA.host);
+
+          await expect(way(second.siteId)).resolves.toBe(second.host);
+          await expect(way(w.siteB.siteId)).resolves.toBe(w.siteA.host);
+          await expect(way(null)).resolves.toBe(w.siteA.host);
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET is_default = false, status = 'inactive' WHERE id = $1",
             [w.siteA.siteId],
           );
-          expect(await way(null)).toBe(second.host);
-          expect(await way(w.siteB.siteId)).toBe(second.host);
-          expect(await way(w.siteA.siteId)).toBe(second.host);
+          await expect(way(null)).resolves.toBe(second.host);
+          await expect(way(w.siteB.siteId)).resolves.toBe(second.host);
+          await expect(way(w.siteA.siteId)).resolves.toBe(second.host);
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
             [second.siteId],
           );
-          expect(await way(null)).toBeNull();
-          expect(await way(second.siteId)).toBeNull();
+          await expect(way(null)).resolves.toBeNull();
+          await expect(way(second.siteId)).resolves.toBeNull();
         }));
     });
 
@@ -393,11 +458,13 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world(db);
           const g = await giver(db, [w.A]);
           const key = randomUUID();
+
           const r = {
             giver: g,
             key,
             lines: [{ fund: w.A.fund, amount: 2500 }],
           };
+
           const first = answer(await step(db, { fund: w.A.fund }, "begin", r));
           const replay = answer(await step(db, { fund: w.A.fund }, "begin", r));
           expect(replay).toMatchObject({
@@ -409,25 +476,30 @@ describe.skipIf(!ADMIN_URL)(
             answer(await step(db, { fund: w.A.fund }, "check", fresh)).state,
           ).toBe("clear");
           await role(db, null);
-          await revoke(db, g.assignments[w.A.tenant]!);
+          await revoke(db, g.assignments[w.A.tenant]);
           const before = await writes(db, [w.A.tenant]);
+
           for (const [name, req] of [
             ["checked_begin", fresh],
             ["check", fresh],
             ["begin", r],
-          ] as const)
+          ] as const) {
             expect(
               said(await step(db, { fund: w.A.fund }, name, req)),
               name,
             ).toBe("42501 donor_assignment_required");
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
+          }
+
+          await expect(writes(db, [w.A.tenant])).resolves.toEqual(before);
 
           const h = await giver(db, [w.A]);
+
           const checkedH = {
             giver: h,
             key: randomUUID(),
             lines: [{ fund: w.A.fund, amount: 2500 }],
           };
+
           expect(
             answer(await step(db, { fund: w.A.fund }, "check", checkedH)).state,
           ).toBe("clear");
@@ -436,15 +508,18 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await suspend(db, w.A.tenant);
           const beforeSuspended = await writes(db, [w.A.tenant]);
+
           for (const [name, req] of [
             ["checked_begin", checkedH],
             ["begin", begunH],
-          ] as const)
+          ] as const) {
             expect(
               said(await step(db, { fund: w.A.fund }, name, req)),
               `suspended ${name}`,
             ).toBe("55000 organization_inactive");
-          for (const name of STEPS)
+          }
+
+          for (const name of STEPS) {
             expect(
               said(
                 await step(db, { fund: w.A.fund }, name, {
@@ -455,7 +530,11 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("55000 organization_inactive");
-          expect(await writes(db, [w.A.tenant])).toEqual(beforeSuspended);
+          }
+
+          await expect(writes(db, [w.A.tenant])).resolves.toEqual(
+            beforeSuspended,
+          );
         }));
 
       it("two sessions: a revocation committed before the lock refuses session 1; a revocation after session 1's lock waits for its commit", () =>
@@ -468,10 +547,12 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
             [g.assignments[w.A.tenant]],
           );
+
           const refused = await stepIn(s1, anchor, "begin", {
             giver: g,
             lines,
           });
+
           expect(refused.ok ? "ok" : `${refused.code} ${refused.message}`).toBe(
             "42501 donor_assignment_required",
           );
@@ -481,17 +562,21 @@ describe.skipIf(!ADMIN_URL)(
           const held = await stepIn(s1, anchor, "begin", { giver: h, lines });
           expect(held.ok).toBe(true);
           const pid2 = await pidOf(s2);
+
           const revoking = s2.query(
             "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
             [h.assignments[w.A.tenant]],
           );
-          expect(await blockedBy(db, pid2)).toBe(true);
+
+          await expect(blockedBy(db, pid2)).resolves.toBe(true);
           await s1.query("COMMIT");
           await revoking;
+
           const after = await stepIn(s1, anchor, "check", {
             giver: h,
             lines,
           });
+
           expect(after.ok ? "ok" : `${after.code} ${after.message}`).toBe(
             "42501 donor_assignment_required",
           );
@@ -504,10 +589,12 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
             [w.A.tenant],
           );
+
           const refused = await stepIn(s1, { fund: w.A.fund }, "begin", {
             giver: g,
             lines: [{ fund: w.A.fund, amount: 2500 }],
           });
+
           expect(refused.ok ? "ok" : `${refused.code} ${refused.message}`).toBe(
             "55000 organization_inactive",
           );
@@ -520,42 +607,52 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world(db);
           const g = await giver(db, [w.A]);
           await role(db, null);
-          const hidden = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+
+          const hidden = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Hidden', 'hidden') RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
-          const inactive = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active)
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
+
+          const inactive = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active)
                VALUES ($1, $2, 'Closed', false) RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
+
           for (const anchor of [
             { fund: randomUUID() },
             { missionary: randomUUID() },
             { fund: hidden },
             { fund: inactive },
-          ] as Anchor[])
+          ] as Anchor[]) {
             for (const name of [...STEPS, "guest_way"]) {
               const a = await step(db, anchor, name, {
                 giver: g,
                 lines: [{ ...anchor, amount: 2500 }],
                 targets: [anchor],
               });
+
               expect(said(a), `${name} ${JSON.stringify(anchor)}`).toBe(
                 "22023 target_not_found",
               );
             }
+          }
         }));
 
       it("only service_role may call the wrappers; nobody but service_role may call the guard command; an unknown step or no actor is 22023", () =>
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A]);
+
           for (const as of ["anon", "authenticated"]) {
             const a = await step(
               db,
@@ -567,10 +664,13 @@ describe.skipIf(!ADMIN_URL)(
               },
               as,
             );
+
             expect(a.code, as).toBe("42501");
             expect(a.message, as).toMatch(/permission denied/);
           }
+
           await role(db, null);
+
           const acl = (
             await db.query(
               `SELECT p.oid::regprocedure::text AS f, p.prosecdef AS definer,
@@ -585,6 +685,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY 1`,
             )
           ).rows;
+
           expect(acl).toEqual([
             {
               f: "signed_in_gift_for_fund(uuid,text,jsonb)",
@@ -628,7 +729,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           ).toBe("22023 actor_required");
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
+          await expect(writes(db, [w.A.tenant])).resolves.toEqual(before);
         }));
 
       it("same-entity lines, the fee bound and the test binding still hold", () =>
@@ -637,13 +738,17 @@ describe.skipIf(!ADMIN_URL)(
           const g = await giver(db, [w.A]);
           const lines = [{ fund: w.A.fund, amount: 2500 }];
           await role(db, null);
-          const second = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+
+          const second = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id`,
-              [w.A.tenant, w.A.otherEntity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.otherEntity],
+              )
+            ).rows[0],
+          );
+
           expect(
             said(
               await step(db, { fund: w.A.fund }, "begin", {
@@ -657,7 +762,7 @@ describe.skipIf(!ADMIN_URL)(
               await step(db, { fund: w.A.fund }, "begin", {
                 giver: g,
                 lines,
-                fee: 100000,
+                fee: 100_000,
               }),
             ),
           ).toBe("22023 fee_cover_out_of_range");
@@ -677,12 +782,14 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A]);
+
           const first = answer(
             await step(db, { fund: w.A.fund }, "limit", {
               giver: g,
               key: randomUUID(),
             }),
           );
+
           expect(first).toMatchObject({ admitted: true });
           expect((await writes(db, [w.A.tenant])).attempts).toBe(2);
         }));
@@ -707,28 +814,33 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, "service_role");
           const lines = JSON.stringify([{ fund_id: w.A.fund, amount: 2500 }]);
           const contact = JSON.stringify({ email: g.email });
+
           const actor = JSON.stringify({
             user_id: g.user,
             email: g.email,
             email_confirmed: true,
           });
+
           const begin = (surface: string, who: string | null) =>
             attempt(
               db,
               "SELECT public.begin_line_gift($1, $2, $3, $4::jsonb, 0, 'card', false, NULL, $5::jsonb, $6::jsonb, NULL) AS r",
               [w.siteA.host, surface, randomUUID(), lines, contact, who],
             );
+
           expect(said(await begin("donor_account", actor))).toBe(
             "42501 host_not_admitted",
           );
           expect(said(await begin("website", actor))).toBe(
             "22023 actor_not_admitted",
           );
+
           const limit = await attempt(
             db,
             "SELECT public.take_intake_attempt($1, 'donor_account', '203.0.113.9', $2, $3::uuid) AS r",
             [w.siteA.host, randomUUID(), g.user],
           );
+
           expect(said(limit)).toBe("42501 host_not_admitted");
           await role(db, null);
           expect(
@@ -740,15 +852,17 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual({ c: null, b: null });
           await db.query("SAVEPOINT n5_config");
           await db.query("SET LOCAL ROLE anon");
+
           const rows = (
             await db.query(
               "SELECT * FROM public.checkout_giving_config($1, $2::jsonb, 'donor_account', NULL)",
               [w.siteA.host, JSON.stringify([{ fund_id: w.A.fund }])],
             )
           ).rows;
+
           await db.query("ROLLBACK TO SAVEPOINT n5_config");
           expect(rows).toEqual([]);
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
+          await expect(writes(db, [w.A.tenant])).resolves.toEqual(before);
         }));
     });
 
@@ -762,7 +876,8 @@ describe.skipIf(!ADMIN_URL)(
           await existingDonor(db, w.A, { name: "Typed Donor", email: typed });
           const g = await giver(db, [w.A], [], { confirmed: false });
           const before = await writes(db, [w.A.tenant]);
-          for (const name of STEPS)
+
+          for (const name of STEPS) {
             expect(
               said(
                 await step(db, { fund: w.A.fund }, name, {
@@ -774,12 +889,15 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("42501 donor_assignment_required");
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
+          }
+
+          await expect(writes(db, [w.A.tenant])).resolves.toEqual(before);
         }));
 
       it("a confirmed login whose own address is on a donor that another login owns, by its link or its donor row, is refused at every step, whatever address is typed (D-18, AL-2678 WP5-Expand: a donor row's login owns it through the account link WP8b's catch-up gave it, never donors.profile_id alone)", () =>
         inTx(db, async () => {
           const w = await world(db);
+
           for (const owned of [
             { link: true, donor: true },
             { donorProfile: true },
@@ -792,8 +910,9 @@ describe.skipIf(!ADMIN_URL)(
             });
             const g = await giver(db, [w.A], [], { email: shared });
             const before = await writes(db, [w.A.tenant]);
-            for (const contactEmail of [shared, uniqueEmail("typed")])
-              for (const name of STEPS)
+
+            for (const contactEmail of [shared, uniqueEmail("typed")]) {
+              for (const name of STEPS) {
                 expect(
                   said(
                     await step(db, { fund: w.A.fund }, name, {
@@ -805,7 +924,10 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                   `${name} ${JSON.stringify(owned)}`,
                 ).toBe("42501 donor_assignment_required");
-            expect(await writes(db, [w.A.tenant])).toEqual(before);
+              }
+            }
+
+            await expect(writes(db, [w.A.tenant])).resolves.toEqual(before);
           }
         }));
 
@@ -813,16 +935,19 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world(db);
           const shared = uniqueEmail("shared");
+
           const owner = await ownedPerson(db, w.A, {
             confirmed: true,
             worker: true,
             donor: true,
             donorEmail: shared,
           });
+
           const g = await giver(db, [w.A], [], { email: shared });
           expect(g.user).not.toBe(owner.user);
           const before = await writes(db, [w.A.tenant]);
-          for (const name of STEPS)
+
+          for (const name of STEPS) {
             expect(
               said(
                 await step(db, { fund: w.A.fund }, name, {
@@ -833,17 +958,21 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("42501 donor_assignment_required");
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
+          }
+
+          await expect(writes(db, [w.A.tenant])).resolves.toEqual(before);
         }));
 
       it("the login's own record is chosen in each of its three ways (link, worker row, donor row), unconfirmed and with another donor's address typed (D-18, AL-2678 WP5-Expand: the worker row and the donor row are the login's own through the account link WP8b's catch-up gave it)", () =>
         inTx(db, async () => {
           const w = await world(db);
           const typed = uniqueEmail("typed");
+
           const typedDonor = await existingDonor(db, w.A, {
             name: "Typed Donor",
             email: typed,
           });
+
           for (const way of [
             { link: true, donor: true },
             { worker: true },
@@ -853,7 +982,9 @@ describe.skipIf(!ADMIN_URL)(
               confirmed: false,
               ...way,
             });
+
             await donorAssignment(db, w.A.tenant, own.user);
+
             const gift = answer(
               await step(db, { fund: w.A.fund }, "begin", {
                 actor: actorOf({
@@ -865,6 +996,7 @@ describe.skipIf(!ADMIN_URL)(
                 lines: lines(w.A.fund),
               }),
             );
+
             const settled = await settledDonor(db, w.A, gift);
             expect(settled, JSON.stringify(way)).toMatchObject({
               outcome: "applied",
@@ -878,16 +1010,21 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world(db);
           const typed = uniqueEmail("typed");
+
           const typedDonor = await existingDonor(db, w.A, {
             name: "Typed Donor",
             email: typed,
           });
+
           const mine = uniqueEmail("mine");
+
           const unowned = await existingDonor(db, w.A, {
             name: "Signed Giver",
             email: mine,
           });
+
           const g = await giver(db, [w.A], [], { email: mine });
+
           const onMine = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
@@ -895,11 +1032,13 @@ describe.skipIf(!ADMIN_URL)(
               lines: lines(w.A.fund),
             }),
           );
-          expect(await settledDonor(db, w.A, onMine)).toMatchObject({
+
+          await expect(settledDonor(db, w.A, onMine)).resolves.toMatchObject({
             outcome: "applied",
             donor: unowned,
           });
           const fresh = await giver(db, [w.A]);
+
           const onNew = await settledDonor(
             db,
             w.A,
@@ -911,6 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           );
+
           expect(onNew.outcome).toBe("applied");
           expect(onNew.donor).toEqual(expect.any(String));
           expect([unowned, typedDonor]).not.toContain(onNew.donor);
@@ -924,19 +1064,23 @@ describe.skipIf(!ADMIN_URL)(
             name: "Signed Giver",
             email: g.email,
           });
+
           const gift = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
               lines: lines(w.A.fund),
             }),
           );
+
           await role(db, null);
+
           const changed = await db.query(
             "UPDATE auth.users SET email=$2 WHERE id=$1 RETURNING id",
             [g.user, uniqueEmail("changed")],
           );
+
           expect(changed.rowCount).toBe(1);
-          expect(await settledDonor(db, w.A, gift)).toMatchObject({
+          await expect(settledDonor(db, w.A, gift)).resolves.toMatchObject({
             outcome: "applied",
             donor: null,
           });
@@ -947,34 +1091,46 @@ describe.skipIf(!ADMIN_URL)(
           const g = await committedGiver(db, [w.A]);
           const other = await committedGiver(db, [w.A]);
           await db.query("BEGIN");
+
           const donor = await existingDonor(db, w.A, {
             name: "Signed Giver",
             email: g.email,
           });
+
           const gift = answer(
             await step(db, { fund: w.A.fund }, "begin", {
               giver: g,
               lines: lines(w.A.fund),
             }),
           );
+
           await db.query("COMMIT");
           const pid = await pidOf(settlement);
           await writer.query("BEGIN");
+
           const locked = await writer.query(
             "SELECT p.id FROM public.parties p JOIN public.donors d ON d.party_id=p.id WHERE d.id=$1 FOR UPDATE OF p",
             [donor],
           );
+
           expect(locked.rowCount).toBe(1);
           await linkDonorToLogin(writer, w.A, donor, other.user, "link");
           await settlement.query("BEGIN");
           const result = settledDonor(settlement, w.A, gift);
+
           try {
-            expect(await blockedBy(db, pid)).toBe(true);
+            await expect(blockedBy(db, pid)).resolves.toBe(true);
           } finally {
             await writer.query("COMMIT");
-            await result.finally(() => settlement.query("ROLLBACK"));
+
+            try {
+              await result;
+            } finally {
+              await settlement.query("ROLLBACK");
+            }
           }
-          expect(await result).toMatchObject({
+
+          await expect(result).resolves.toMatchObject({
             outcome: "applied",
             donor: null,
           });
@@ -983,22 +1139,30 @@ describe.skipIf(!ADMIN_URL)(
       it("a gift begun on the donor the login's own address names, whose donor staff link to another login before settlement, is posted to no donor and waits for staff (D-18, AL-2678 WP5-Expand: a donor row or worker row given to another login carries that login's account link, as WP8b's catch-up gave every legacy login)", () =>
         inTx(db, async () => {
           const w = await world(db);
+
           for (const linkedBy of ["link", "donorProfile", "worker"] as const) {
             const mine = uniqueEmail("mine");
+
             const named = await existingDonor(db, w.A, {
               name: "Signed Giver",
               email: mine,
             });
+
             const g = await giver(db, [w.A], [], { email: mine });
+
             const gift = answer(
               await step(db, { fund: w.A.fund }, "begin", {
                 giver: g,
                 lines: lines(w.A.fund),
               }),
             );
+
             const staffLinked = await person(db, w.A, { confirmed: true });
             await linkDonorToLogin(db, w.A, named, staffLinked.user, linkedBy);
-            expect(await settledDonor(db, w.A, gift), linkedBy).toMatchObject({
+            await expect(
+              settledDonor(db, w.A, gift),
+              linkedBy,
+            ).resolves.toMatchObject({
               outcome: "applied",
               donor: null,
             });
@@ -1027,33 +1191,38 @@ describe.skipIf(!ADMIN_URL)(
           const anchor: Anchor = { fund: w.A.fund };
           const key = randomUUID();
           const lines = [{ fund: w.A.fund, amount: 2500 }];
+
           const first = answer(
             await step(db, anchor, "begin", { giver: g, key, lines }),
           );
+
           const attempts = async () =>
             (await writes(db, [w.A.tenant])).attempts;
+
           const counted = await attempts();
           expect(
             answer(await step(db, anchor, "limit", { giver: g, key })),
           ).toMatchObject({ admitted: true });
-          expect(await attempts()).toBe(counted);
+          await expect(attempts()).resolves.toBe(counted);
           expect(
             answer(await step(db, anchor, "limit", { giver: other, key })),
           ).toMatchObject({ admitted: true });
-          expect(await attempts()).toBe(counted + 2);
+          await expect(attempts()).resolves.toBe(counted + 2);
           expect(
             answer(
               await step(db, anchor, "check", { giver: other, key, lines }),
             ).state,
           ).toBe("clear");
+
           const second = answer(
             await step(db, anchor, "begin", { giver: other, key, lines }),
           );
+
           expect(second.outcome).toBe("created");
           expect(second.donation_id).not.toBe(first.donation_id);
-          expect(await giftRow(db, second.donation_id as string)).toMatchObject(
-            { actor_user_id: other.user },
-          );
+          await expect(
+            giftRow(db, readText(second.donation_id)),
+          ).resolves.toMatchObject({ actor_user_id: other.user });
           expect(
             answer(await step(db, anchor, "begin", { giver: g, key, lines })),
           ).toMatchObject({
@@ -1073,11 +1242,13 @@ describe.skipIf(!ADMIN_URL)(
           const other = await giver(db, [w.A]);
           const anchor: Anchor = { fund: w.A.fund };
           const lines = [{ fund: w.A.fund, amount: 2500 }];
+
           const earlier = answer(
             await step(db, anchor, "begin", { giver: g, lines }),
           );
+
           const pi = paymentIntent();
-          await recordReference(db, earlier.donation_id as string, pi);
+          await recordReference(db, readText(earlier.donation_id), pi);
           const key = randomUUID();
           expect(
             answer(await step(db, anchor, "check", { giver: g, key, lines }))
@@ -1093,15 +1264,20 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           ).toMatchObject({ state: "paused", outcome: "check_unavailable" });
+
           const pauses = async () => {
             await role(db, null);
-            return (
-              await db.query(
-                "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-                [w.A.tenant],
-              )
-            ).rows;
+
+            return readRows(
+              (
+                await db.query(
+                  "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                  [w.A.tenant],
+                )
+              ).rows,
+            );
           };
+
           const held = await pauses();
           expect(held).toHaveLength(1);
           expect(
@@ -1119,6 +1295,7 @@ describe.skipIf(!ADMIN_URL)(
               await step(db, anchor, "check", { giver: other, key, lines }),
             ).state,
           ).toBe("clear");
+
           const theirs = answer(
             await step(db, anchor, "checked_begin", {
               giver: other,
@@ -1127,8 +1304,10 @@ describe.skipIf(!ADMIN_URL)(
               repeatCheck: "clear",
             }),
           );
+
           expect(theirs.outcome).toBe("created");
-          expect(await pauses()).toEqual(held);
+          await expect(pauses()).resolves.toEqual(held);
+
           const mine = answer(
             await step(db, anchor, "checked_begin", {
               giver: g,
@@ -1137,12 +1316,13 @@ describe.skipIf(!ADMIN_URL)(
               repeatCheck: "confirmed_unchecked",
             }),
           );
+
           expect(mine.outcome).toBe("created");
           expect(mine.donation_id).not.toBe(theirs.donation_id);
         }));
 
       const asLogin = (g: { user: string }, key: string) =>
-        `login:${g.user}:${createHash("sha256").update(key, "utf8").digest("hex")}`;
+        `login:${g.user}:${createHash("sha256").update(key, "utf-8").digest("hex")}`;
 
       async function asGuest(sql: string, params: unknown[]) {
         await role(db, null);
@@ -1152,6 +1332,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
         const a = await attempt(db, sql, params);
         await role(db, null);
+
         return a;
       }
 
@@ -1164,18 +1345,21 @@ describe.skipIf(!ADMIN_URL)(
       const guestBegin = (
         host: string,
         key: string,
-        lines: Array<{ fund: string; amount: number }>,
-        contact: Record<string, unknown>,
+        lines: { fund: string; amount: number }[],
+        contact: ReturnType<typeof guestContact>,
       ) => asGuest(BEGIN_SQL, beginArgs({ host, key, lines, contact }));
 
       async function keyRow(donationId: string) {
         await role(db, null);
-        return (
-          await db.query(
-            "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
-            [donationId],
-          )
-        ).rows;
+
+        return readRows(
+          (
+            await db.query(
+              "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows,
+        );
       }
 
       it("a guest who sends the exact text a signed-in giver's begun key becomes is answered as for an unused key: counted by the guest limit, begun as a new guest gift that replays on its own retry, and nothing of the giver's is touched", () =>
@@ -1185,10 +1369,12 @@ describe.skipIf(!ADMIN_URL)(
           const anchor: Anchor = { fund: w.A.fund };
           const key = randomUUID();
           const lines = [{ fund: w.A.fund, amount: 2500 }];
+
           const mine = answer(
             await step(db, anchor, "begin", { giver: g, key, lines }),
           );
-          const mineId = mine.donation_id as string;
+
+          const mineId = readText(mine.donation_id);
           const myKey = await keyRow(mineId);
           const myGift = await giftRow(db, mineId);
           const text = asLogin(g, key);
@@ -1198,26 +1384,28 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect((await writes(db, [w.A.tenant])).attempts).toBe(counted + 1);
           const contact = guestContact();
+
           const theirs = answer(
             await guestBegin(w.siteA.host, text, lines, contact),
           );
+
           expect(theirs.outcome).toBe("created");
           expect(theirs.donation_id).not.toBe(mineId);
-          expect(await giftRow(db, theirs.donation_id as string)).toMatchObject(
-            {
-              tenant_id: w.A.tenant,
-              entry_surface: "website",
-              actor_user_id: null,
-            },
-          );
+          await expect(
+            giftRow(db, readText(theirs.donation_id)),
+          ).resolves.toMatchObject({
+            tenant_id: w.A.tenant,
+            entry_surface: "website",
+            actor_user_id: null,
+          });
           expect(
             answer(await guestBegin(w.siteA.host, text, lines, contact)),
           ).toMatchObject({
             outcome: "replayed",
             donation_id: theirs.donation_id,
           });
-          expect(await keyRow(mineId)).toEqual(myKey);
-          expect(await giftRow(db, mineId)).toEqual(myGift);
+          await expect(keyRow(mineId)).resolves.toEqual(myKey);
+          await expect(giftRow(db, mineId)).resolves.toEqual(myGift);
           expect(
             answer(await step(db, anchor, "begin", { giver: g, key, lines })),
           ).toMatchObject({ outcome: "replayed", donation_id: mineId });
@@ -1231,9 +1419,11 @@ describe.skipIf(!ADMIN_URL)(
           const key = randomUUID();
           const lines = [{ fund: w.A.fund, amount: 2500 }];
           const text = asLogin(g, key);
+
           const theirs = answer(
             await guestBegin(w.siteA.host, text, lines, guestContact()),
           );
+
           expect(theirs.outcome).toBe("created");
           const counted = (await writes(db, [w.A.tenant])).attempts;
           expect(
@@ -1244,12 +1434,16 @@ describe.skipIf(!ADMIN_URL)(
             answer(await step(db, anchor, "check", { giver: g, key, lines }))
               .state,
           ).toBe("clear");
+
           const mine = answer(
             await step(db, anchor, "begin", { giver: g, key, lines }),
           );
+
           expect(mine.outcome).toBe("created");
           expect(mine.donation_id).not.toBe(theirs.donation_id);
-          expect(await giftRow(db, mine.donation_id as string)).toMatchObject({
+          await expect(
+            giftRow(db, readText(mine.donation_id)),
+          ).resolves.toMatchObject({
             entry_surface: "donor_account",
             actor_user_id: g.user,
           });
@@ -1267,16 +1461,18 @@ describe.skipIf(!ADMIN_URL)(
           const key = randomUUID();
           const lines = [{ fund: w.A.fund, amount: 2500 }];
           const contact = guestContact();
+
           const stored = answer(
             await guestBegin(w.siteA.host, key, lines, contact),
           );
+
           expect(stored.outcome).toBe("created");
-          const storedId = stored.donation_id as string;
+          const storedId = readText(stored.donation_id);
           await role(db, null);
           await db.query("SET LOCAL session_replication_role = replica");
           await db.query(
             "UPDATE public.donation_intake_requests SET key_digest = $2 WHERE donation_id = $1",
-            [storedId, createHash("sha256").update(key, "utf8").digest("hex")],
+            [storedId, createHash("sha256").update(key, "utf-8").digest("hex")],
           );
           await db.query("SET LOCAL session_replication_role = origin");
           const storedKey = await keyRow(storedId);
@@ -1286,9 +1482,11 @@ describe.skipIf(!ADMIN_URL)(
             admitted: true,
           });
           expect((await writes(db, [w.A.tenant])).attempts).toBe(counted + 1);
+
           const retry = answer(
             await guestBegin(w.siteA.host, key, lines, contact),
           );
+
           expect(retry.outcome).toBe("created");
           expect(retry.donation_id).not.toBe(storedId);
           expect(
@@ -1297,8 +1495,8 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "replayed",
             donation_id: retry.donation_id,
           });
-          expect(await keyRow(storedId)).toEqual(storedKey);
-          expect(await giftRow(db, storedId)).toEqual(storedGift);
+          await expect(keyRow(storedId)).resolves.toEqual(storedKey);
+          await expect(giftRow(db, storedId)).resolves.toEqual(storedGift);
         }));
     });
 
@@ -1309,19 +1507,25 @@ describe.skipIf(!ADMIN_URL)(
           const g = await giver(db, [w.A]);
           const other = await giver(db, [w.A]);
           await role(db, null);
-          const fund = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+
+          const fund = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Closing fund', 'listed') RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
+
           const anchor: Anchor = { fund };
           const key = randomUUID();
           const lines = [{ fund, amount: 2500 }];
+
           const first = answer(
             await step(db, anchor, "begin", { giver: g, key, lines }),
           );
+
           const checkKey = async (who: typeof g) =>
             answer(
               await step(db, anchor, "config", {
@@ -1330,8 +1534,10 @@ describe.skipIf(!ADMIN_URL)(
                 targets: [anchor],
               }),
             ).verified_held_key;
-          expect(await checkKey(g)).toBe(key);
-          expect(await checkKey(other)).toBeUndefined();
+
+          await expect(checkKey(g)).resolves.toBe(key);
+          await expect(checkKey(other)).resolves.toBeUndefined();
+
           for (const change of [
             "UPDATE public.funds SET is_active = false WHERE id = $1",
             "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = $1",
@@ -1354,6 +1560,7 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "replayed",
               donation_id: first.donation_id,
             });
+
             for (const [who, k, name] of [
               [g, randomUUID(), "begin"],
               [g, randomUUID(), "limit"],
@@ -1361,7 +1568,7 @@ describe.skipIf(!ADMIN_URL)(
               [other, key, "begin"],
               [other, key, "limit"],
               [g, key, "guest_way"],
-            ] as const)
+            ] as const) {
               expect(
                 said(
                   await step(db, anchor, name, {
@@ -1373,6 +1580,7 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${name}`,
               ).toBe("22023 target_not_found");
+            }
           }
         }));
 
@@ -1382,23 +1590,30 @@ describe.skipIf(!ADMIN_URL)(
           const g = await giver(db, [w.A]);
           const other = await giver(db, [w.A]);
           await role(db, null);
-          const [fund, otherFund] = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+
+          const [firstFund, secondFund] = readRows(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Closing fund', 'listed'), ($1, $2, 'Other closing fund', 'listed')
                RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows.map((row) => row.id as string);
-          const anchor: Anchor = { fund: fund! };
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows,
+          );
+
+          const fund = readRowId(firstFund);
+          const otherFund = readRowId(secondFund);
+          const anchor: Anchor = { fund };
           const key = randomUUID();
           answer(
             await step(db, anchor, "begin", {
               giver: g,
               key,
-              lines: [{ fund: fund!, amount: 2500 }],
+              lines: [{ fund, amount: 2500 }],
             }),
           );
+
           const live = answer(
             await step(db, anchor, "config", {
               giver: g,
@@ -1406,10 +1621,13 @@ describe.skipIf(!ADMIN_URL)(
               targets: [anchor],
             }),
           );
+
+          const connectedAccountId: unknown = expect.any(String);
           expect(live).toMatchObject({
-            connected_account_id: expect.any(String),
+            connected_account_id: connectedAccountId,
             recipient_name: "Closing fund",
           });
+
           for (const change of [
             "UPDATE public.funds SET is_active = false WHERE id = ANY($1::uuid[])",
             "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = ANY($1::uuid[])",
@@ -1426,11 +1644,12 @@ describe.skipIf(!ADMIN_URL)(
               ),
               change,
             ).toEqual(live);
+
             for (const [who, k, at, label] of [
               [g, randomUUID(), anchor, "a new key"],
               [other, key, anchor, "another login's"],
-              [g, key, { fund: otherFund! }, "at another fund"],
-            ] as const)
+              [g, key, { fund: otherFund }, "at another fund"],
+            ] as const) {
               expect(
                 said(
                   await step(db, at, "config", {
@@ -1441,16 +1660,16 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${label}`,
               ).toBe("22023 target_not_found");
-            expect(
-              answer(
-                await step(db, anchor, "config", {
-                  giver: g,
-                  key,
-                  targets: [anchor, { fund: otherFund! }],
-                }),
-              ),
+            }
+
+            await expect(
+              step(db, anchor, "config", {
+                giver: g,
+                key,
+                targets: [anchor, { fund: otherFund }],
+              }),
               `${change} with another closed fund`,
-            ).toBeNull();
+            ).resolves.toMatchObject({ ok: true, rows: [{ r: null }] });
           }
         }));
 
@@ -1459,27 +1678,34 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world(db);
           const g = await giver(db, [w.A]);
           await role(db, null);
-          const fund = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+
+          const fund = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Other fund', 'listed') RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
+
           const key = randomUUID();
+
           const atA = {
             giver: g,
             key,
             lines: [{ fund: w.A.fund, amount: 2500 }],
           };
+
           const first = answer(
             await step(db, { fund: w.A.fund }, "begin", atA),
           );
+
           const atLive = { giver: g, key, lines: [{ fund, amount: 2500 }] };
           const checked = answer(await step(db, { fund }, "check", atLive));
           expect(checked.state).toBe("existing");
           expect(JSON.stringify(checked)).not.toContain(
-            first.donation_id as string,
+            readText(first.donation_id),
           );
           expect(said(await step(db, { fund }, "begin", atLive))).toBe(
             "23505 idempotency_key_reused",
@@ -1491,7 +1717,8 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: first.donation_id,
           });
           const absent = randomUUID();
-          for (const name of ["limit", "check", "begin"])
+
+          for (const name of ["limit", "check", "begin"]) {
             expect(
               said(
                 await step(db, { fund: absent }, name, {
@@ -1502,13 +1729,16 @@ describe.skipIf(!ADMIN_URL)(
               ),
               `absent ${name}`,
             ).toBe("22023 target_not_found");
+          }
+
           for (const change of [
             "UPDATE public.funds SET is_active = false WHERE id = $1",
             "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = $1",
           ]) {
             await role(db, null);
             await db.query(change, [fund]);
-            for (const name of ["limit", "check", "begin"])
+
+            for (const name of ["limit", "check", "begin"]) {
               expect(
                 said(
                   await step(db, { fund }, name, {
@@ -1519,6 +1749,7 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${name}`,
               ).toBe("22023 target_not_found");
+            }
           }
         }));
     });

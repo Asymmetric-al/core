@@ -135,9 +135,13 @@ node scripts/delete-comments.mjs strip <path>
 ```
 
 It removes every banned comment under the path, formats eligible files, and writes
-each only when the syntax tree is unchanged. It names any file it left alone,
-which happens when a JSX comment sits between two pieces of text: edit those
-by hand and check the rendered text.
+each only when the syntax tree is unchanged. It names every file it left
+alone and exits 1: a file it or the formatter cannot parse, and a file whose
+code would change, which happens when a JSX comment sits between two pieces
+of text. Edit those by hand and check the rendered text. When the formatter
+cannot run at all, it stops with the formatter's message and exits 2; the
+files before that point are already written, so rerun it once the formatter
+works.
 
 ### 7. Lower the ratchet and verify
 

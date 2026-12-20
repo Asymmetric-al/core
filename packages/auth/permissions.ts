@@ -54,9 +54,11 @@ export function hasRole(snapshot: RoleSnapshot, role: UserRole): boolean {
       (membership) => membership.isTenantAdmin === true,
     );
   }
+
   if (role === "staff" || role === "donor" || role === "missionary") {
     return liveMemberships(snapshot, role).length > 0;
   }
+
   return false;
 }
 
@@ -65,9 +67,21 @@ export function hasAnyRole(snapshot: RoleSnapshot, roles: readonly UserRole[]) {
 }
 
 export function derivePrimaryRole(snapshot: RoleSnapshot): UserRole | null {
-  if (hasRole(snapshot, "admin")) return "admin";
-  if (hasRole(snapshot, "staff")) return "staff";
-  if (hasRole(snapshot, "missionary")) return "missionary";
-  if (hasRole(snapshot, "donor")) return "donor";
+  if (hasRole(snapshot, "admin")) {
+    return "admin";
+  }
+
+  if (hasRole(snapshot, "staff")) {
+    return "staff";
+  }
+
+  if (hasRole(snapshot, "missionary")) {
+    return "missionary";
+  }
+
+  if (hasRole(snapshot, "donor")) {
+    return "donor";
+  }
+
   return null;
 }

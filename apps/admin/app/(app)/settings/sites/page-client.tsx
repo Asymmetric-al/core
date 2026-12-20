@@ -59,14 +59,17 @@ import {
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useRef, useState } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
 
+import { runDetached } from "../../_lib/route-guards";
 import { DomainOnboardingSection } from "./domain-onboarding-section";
 import { EditSiteIdentityDialog } from "./edit-site-identity-dialog";
 import {
   PUBLICATION_REACH_DEFAULT_QUERY_KEY,
   SITE_SETTINGS_QUERY_KEY,
   SiteSettingsError,
+  UNAVAILABLE_TEXT,
   createSite,
   errorText,
   isInvalidNameError,
@@ -77,13 +80,14 @@ import {
   setPublicationReachDefault,
   setSiteStatus,
   stripNameEdges,
-  type PublicationReachValue,
-  type SiteSummary,
 } from "./site-settings-api";
+import type { PublicationReachValue, SiteSummary } from "./site-settings-api";
 
 const TITLE = "Sites";
+
 const DESCRIPTION =
   "Create Sites, turn them off and on, and set the name donors see on their account.";
+
 const NAME_DESCRIPTION = "Up to 160 characters.";
 
 type Settle = () => Promise<void>;
@@ -111,6 +115,7 @@ function SitesNoAccess() {
 
 function SitesLoading() {
   const labelId = useId();
+
   return (
     <section
       aria-labelledby={labelId}
@@ -171,42 +176,56 @@ function DonorAccountNameSection({
   const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
+
   const [committed, setCommitted] = useState<{
     name: string;
     readAt: number;
   } | null>(null);
+
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<Error | null>(null);
   const inFlightRef = useRef(false);
+
   const committedName =
     committed && committed.readAt === readAt ? committed.name : null;
+
   const baseline = committedName ?? stored ?? "";
   const value = draft ?? baseline;
   const invalid = isInvalidNameError(error);
   const unchanged = stripNameEdges(value) === baseline;
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlightRef.current) return;
+
+    if (inFlightRef.current) {
+      return;
+    }
+
     inFlightRef.current = true;
     const displayName = stripNameEdges(value);
     setDraft(displayName);
     setError(null);
     setPending(true);
     let saved: { name: string; readAt: number } | null = null;
+
     try {
       const brand = await setDonorAccountName(displayName);
       saved = { name: brand.display_name, readAt: currentReadAt() };
       toast.success(`Donor account name saved as ${brand.display_name}.`);
-    } catch (caught) {
-      setError(caught);
-      if (isInvalidNameError(caught)) inputRef.current?.focus();
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_ : new Error(UNAVAILABLE_TEXT));
+
+      if (isInvalidNameError(error_)) {
+        inputRef.current?.focus();
+      }
     } finally {
       await onSettled();
+
       if (saved) {
         setCommitted(saved);
         setDraft((current) => (current === displayName ? null : current));
       }
+
       inFlightRef.current = false;
       setPending(false);
     }
@@ -218,7 +237,7 @@ function DonorAccountNameSection({
         Donor account name
       </h2>
       <form
-        onSubmit={(event) => void handleSubmit(event)}
+        onSubmit={(event) => runDetached(handleSubmit(event))}
         className="flex max-w-xl flex-col gap-3"
       >
         <Field data-invalid={invalid || undefined}>
@@ -246,7 +265,7 @@ function DonorAccountNameSection({
             <FieldError id={errorId}>{errorText(error)}</FieldError>
           ) : null}
         </Field>
-        {error && !invalid ? (
+        {error !== null && !invalid ? (
           <Alert variant="destructive" role="alert">
             <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
@@ -272,38 +291,51 @@ function CreateSiteDialog({
   const inFlightRef = useRef(false);
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<Error | null>(null);
   const invalid = isInvalidNameError(error);
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && inFlightRef.current) return;
+    if (!next && inFlightRef.current) {
+      return;
+    }
+
     if (!next) {
       setName("");
       setError(null);
     }
+
     onOpenChange(next);
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlightRef.current) return;
+
+    if (inFlightRef.current) {
+      return;
+    }
+
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
     setName(stripped);
     setError(null);
     setPending(true);
     let created = false;
+
     try {
       const site = await createSite(stripped);
       created = true;
       toast.success(`${site.name} was created.`);
-    } catch (caught) {
-      setError(caught);
-      if (isInvalidNameError(caught)) inputRef.current?.focus();
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_ : new Error(UNAVAILABLE_TEXT));
+
+      if (isInvalidNameError(error_)) {
+        inputRef.current?.focus();
+      }
     } finally {
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
+
       if (created) {
         setName("");
         onOpenChange(false);
@@ -321,7 +353,7 @@ function CreateSiteDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(event) => void handleSubmit(event)}
+          onSubmit={(event) => runDetached(handleSubmit(event))}
           className="flex flex-col gap-4"
         >
           <Field data-invalid={invalid || undefined}>
@@ -344,7 +376,7 @@ function CreateSiteDialog({
               <FieldError id={errorId}>{errorText(error)}</FieldError>
             ) : null}
           </Field>
-          {error && !invalid ? (
+          {error !== null && !invalid ? (
             <Alert variant="destructive" role="alert">
               <AlertDescription>{errorText(error)}</AlertDescription>
             </Alert>
@@ -381,31 +413,41 @@ function DeactivateSiteDialog({
 }) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   const handleOpenChange = (next: boolean) => {
-    if (next || inFlightRef.current) return;
+    if (next || inFlightRef.current) {
+      return;
+    }
+
     setError(null);
     onClose();
   };
 
   const handleDeactivate = async () => {
-    if (inFlightRef.current || !target) return;
+    if (inFlightRef.current || !target) {
+      return;
+    }
+
     inFlightRef.current = true;
     setError(null);
     setPending(true);
     let changed = false;
+
     try {
       const site = await setSiteStatus(target.id, "inactive");
       changed = true;
       toast.success(`${site.name} is now inactive.`);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_ : new Error(UNAVAILABLE_TEXT));
     } finally {
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
-      if (changed) onClose();
+
+      if (changed) {
+        onClose();
+      }
     }
   };
 
@@ -420,18 +462,18 @@ function DeactivateSiteDialog({
             republishing.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error ? (
+        {error === null ? null : (
           <Alert variant="destructive" role="alert">
             <AlertDescription>{errorText(error)}</AlertDescription>
           </Alert>
-        ) : null}
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <Button
             type="button"
             variant="destructive"
             disabled={pending}
-            onClick={() => void handleDeactivate()}
+            onClick={() => runDetached(handleDeactivate())}
           >
             Deactivate
           </Button>
@@ -451,27 +493,35 @@ function SitesSection({
   const headingId = useId();
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SiteSummary | null>(null);
+
   const [deactivateTarget, setDeactivateTarget] = useState<SiteSummary | null>(
     null,
   );
+
   const editRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastEditTargetRef = useRef<string | null>(null);
   const [reactivating, setReactivating] = useState<string | null>(null);
-  const [reactivateError, setReactivateError] = useState<unknown>(null);
+  const [reactivateError, setReactivateError] = useState<Error | null>(null);
   const reactivateInFlightRef = useRef(false);
   const actionRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastTargetRef = useRef<string | null>(null);
 
   const handleReactivate = async (site: SiteSummary) => {
-    if (reactivateInFlightRef.current) return;
+    if (reactivateInFlightRef.current) {
+      return;
+    }
+
     reactivateInFlightRef.current = true;
     setReactivateError(null);
     setReactivating(site.id);
+
     try {
       const updated = await setSiteStatus(site.id, "active");
       toast.success(`${updated.name} is now active.`);
-    } catch (caught) {
-      setReactivateError(caught);
+    } catch (error) {
+      setReactivateError(
+        error instanceof Error ? error : new Error(UNAVAILABLE_TEXT),
+      );
     } finally {
       await onSettled();
       reactivateInFlightRef.current = false;
@@ -481,11 +531,13 @@ function SitesSection({
 
   const finalFocus = useCallback(() => {
     const id = lastTargetRef.current;
+
     return (id ? actionRefs.current.get(id) : undefined) ?? true;
   }, []);
 
   const editFinalFocus = useCallback(() => {
     const id = lastEditTargetRef.current;
+
     return (id ? editRefs.current.get(id) : undefined) ?? true;
   }, []);
 
@@ -503,11 +555,11 @@ function SitesSection({
         </h2>
         {sites.length > 0 ? createButton : null}
       </div>
-      {reactivateError ? (
+      {reactivateError === null ? null : (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{errorText(reactivateError)}</AlertDescription>
         </Alert>
-      ) : null}
+      )}
       {sites.length === 0 ? (
         <Empty>
           <EmptyHeader>
@@ -538,6 +590,7 @@ function SitesSection({
             <TableBody>
               {sites.map((site) => {
                 const active = site.status === "active";
+
                 return (
                   <TableRow key={site.id}>
                     <TableCell>
@@ -609,7 +662,7 @@ function SitesSection({
                                 lastTargetRef.current = site.id;
                                 setDeactivateTarget(site);
                               } else {
-                                void handleReactivate(site);
+                                runDetached(handleReactivate(site));
                               }
                             }}
                           >
@@ -670,26 +723,37 @@ function DefaultPublicationReachSection() {
   const effectiveReach = selected ?? reachQuery.data?.defaultReach ?? "";
   const formDisabled = pending || !reachQuery.isSuccess;
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (formDisabled) return;
+
+    if (formDisabled) {
+      return;
+    }
+
     if (effectiveReach !== "listed" && effectiveReach !== "link_only") {
       setSubmitError("Choose Listed or Link only before updating.");
+
       return;
     }
+
     const trimmedReason = reason.trim();
+
     if (!trimmedReason) {
       setReasonError("Enter a reason for setting the default reach.");
+
       return;
     }
+
     setPending(true);
     setReasonError(null);
     setSubmitError(null);
+
     try {
       const saved = await setPublicationReachDefault(
         effectiveReach,
         trimmedReason,
       );
+
       setSelected(saved.defaultReach);
       setReason("");
       await queryClient.invalidateQueries({
@@ -698,12 +762,24 @@ function DefaultPublicationReachSection() {
       toast.success(
         `Default publication reach set to ${saved.defaultReach === "listed" ? "Listed" : "Link only"}.`,
       );
-    } catch (caught) {
-      setSubmitError(errorText(caught));
+    } catch (error) {
+      setSubmitError(errorText(error));
     } finally {
       setPending(false);
     }
   };
+
+  let reachBadge: ReactNode = null;
+
+  if (reachQuery.data?.defaultReach) {
+    reachBadge = (
+      <Badge variant="secondary">
+        {reachQuery.data.defaultReach === "listed" ? "Listed" : "Link only"}
+      </Badge>
+    );
+  } else if (reachQuery.isSuccess) {
+    reachBadge = <Badge variant="outline">Not set</Badge>;
+  }
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -711,13 +787,7 @@ function DefaultPublicationReachSection() {
         <h2 id={headingId} className="text-base font-semibold">
           Default publication reach
         </h2>
-        {reachQuery.data?.defaultReach ? (
-          <Badge variant="secondary">
-            {reachQuery.data.defaultReach === "listed" ? "Listed" : "Link only"}
-          </Badge>
-        ) : reachQuery.isSuccess ? (
-          <Badge variant="outline">Not set</Badge>
-        ) : null}
+        {reachBadge}
       </div>
       <p className="max-w-xl text-sm text-muted-foreground">
         Applied when a publisher publishes without choosing a visibility reach.
@@ -749,7 +819,7 @@ function DefaultPublicationReachSection() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => void reachQuery.refetch()}
+                      onClick={() => runDetached(reachQuery.refetch())}
                     >
                       Retry
                     </Button>
@@ -760,7 +830,7 @@ function DefaultPublicationReachSection() {
           ) : null}
           <form
             noValidate
-            onSubmit={(event) => void handleSubmit(event)}
+            onSubmit={(event) => runDetached(handleSubmit(event))}
             className="flex max-w-xl flex-col gap-4"
           >
             <fieldset className="flex flex-col gap-2">
@@ -768,8 +838,11 @@ function DefaultPublicationReachSection() {
               <RadioGroup
                 value={effectiveReach}
                 onValueChange={(value) => {
-                  if (value === "listed" || value === "link_only") {
-                    setSelected(value);
+                  if (value === "listed") {
+                    setSelected("listed");
+                    setSubmitError(null);
+                  } else if (value === "link_only") {
+                    setSelected("link_only");
                     setSubmitError(null);
                   }
                 }}
@@ -807,7 +880,10 @@ function DefaultPublicationReachSection() {
                 aria-describedby={reasonError ? reasonErrorId : undefined}
                 onChange={(event) => {
                   setReason(event.target.value);
-                  if (reasonError) setReasonError(null);
+
+                  if (reasonError) {
+                    setReasonError(null);
+                  }
                 }}
               />
               <FieldDescription>
@@ -840,15 +916,18 @@ function SiteSettingsScreen({
   canSetDefaultReach: boolean;
 }) {
   const queryClient = useQueryClient();
+
   const settings = useQuery({
     queryKey: SITE_SETTINGS_QUERY_KEY,
     queryFn: ({ signal }) => loadSiteSettings(signal),
     retry: false,
   });
+
   const refresh = useCallback(
     () => queryClient.invalidateQueries({ queryKey: SITE_SETTINGS_QUERY_KEY }),
     [queryClient],
   );
+
   const currentReadAt = useCallback(
     () =>
       queryClient.getQueryState(SITE_SETTINGS_QUERY_KEY)?.dataUpdatedAt ?? 0,
@@ -863,17 +942,22 @@ function SiteSettingsScreen({
     settings.error instanceof TypeError ||
     (settings.error instanceof SiteSettingsError &&
       settings.error.status >= 500);
-  let body: React.ReactNode;
+
+  let body: ReactNode;
+
   if (settings.isPending) {
     body = <SitesLoading />;
   } else if (!settings.data || (settings.isError && !transientFailure)) {
-    body = <SitesLoadFailed onRetry={() => void settings.refetch()} />;
+    body = <SitesLoadFailed onRetry={() => runDetached(settings.refetch())} />;
   } else {
     const stored = settings.data.brand?.display_name ?? null;
     body = (
       <div className="flex max-w-4xl flex-col gap-8">
         {settings.isRefetchError && (
-          <SitesLoadFailed refreshing onRetry={() => void settings.refetch()} />
+          <SitesLoadFailed
+            refreshing
+            onRetry={() => runDetached(settings.refetch())}
+          />
         )}
         <DonorAccountNameSection
           stored={stored}
@@ -900,7 +984,11 @@ function SiteSettingsScreen({
 
 export default function SitesPage() {
   const { capabilities } = useMC();
-  if (!capabilities.includes("sites.manage")) return <SitesNoAccess />;
+
+  if (!capabilities.includes("sites.manage")) {
+    return <SitesNoAccess />;
+  }
+
   return (
     <SiteSettingsScreen
       canSetDefaultReach={capabilities.includes("safety.restrict_publication")}

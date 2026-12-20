@@ -7,10 +7,12 @@ import {
   useListQuery,
   useSelection,
 } from "@payloadcms/ui";
+import { z } from "zod";
 
+import { isNumber, isString } from "../../../../../../lib/value-guards";
 import styles from "./grid-bulk-actions.module.css";
 
-import type { ClientCollectionConfig, Where } from "payload";
+import type { ClientCollectionConfig } from "payload";
 
 /**
  * What Payload's list view allows for bulk work on this collection (from its
@@ -32,26 +34,29 @@ export type GridBulkOptions = {
  * dialog and request; the selection is Payload's `SelectionProvider`, which
  * the grid's row checkboxes drive.
  */
-type DeleteManyOutcome = Record<
-  string,
-  {
-    deletedCount?: number;
-    errors?: unknown[] | null;
-  }
->;
+const allAvailableSchema = z.literal("allAvailable");
 
-function didBulkDeleteSucceed(result: unknown): boolean {
-  if (!result || typeof result !== "object") return false;
-  const entries = Object.values(result as DeleteManyOutcome);
-  if (entries.length === 0) return false;
+const deleteManyEntrySchema = z.object({
+  deletedCount: z.number().optional().catch(undefined),
+});
+
+const deleteManyOutcomeSchema = z.record(
+  z.string(),
+  deleteManyEntrySchema.optional().catch(undefined),
+);
+
+type DeleteManyOutcome = z.infer<typeof deleteManyOutcomeSchema>;
+
+function sumDeletedCount(outcome: DeleteManyOutcome): number {
   let deletedTotal = 0;
-  for (const entry of entries) {
-    if (!entry || typeof entry !== "object") continue;
-    if (typeof entry.deletedCount === "number" && entry.deletedCount > 0) {
+
+  for (const entry of Object.values(outcome)) {
+    if (entry && isNumber(entry.deletedCount) && entry.deletedCount > 0) {
       deletedTotal += entry.deletedCount;
     }
   }
-  return deletedTotal > 0;
+
+  return deletedTotal;
 }
 
 export function GridBulkActions({
@@ -63,13 +68,15 @@ export function GridBulkActions({
 }) {
   const { count, selectAll, selectedIDs, toggleAll } = useSelection();
   const { query } = useListQuery();
-  const where = (query?.where ?? undefined) as Where | undefined;
-  const search = typeof query?.search === "string" ? query.search : undefined;
-  const allAvailable = selectAll === "allAvailable";
+  const where = query?.where ?? undefined;
+  const search = isString(query?.search) ? query.search : undefined;
+  const allAvailable = allAvailableSchema.safeParse(selectAll).success;
   const clearSelection = () => toggleAll();
+
   const canDelete = Boolean(
     bulk.hasDeletePermission || bulk.hasTrashPermission,
   );
+
   const shared = {
     collection: bulk.collection,
     count,
@@ -89,7 +96,8 @@ export function GridBulkActions({
         "flex flex-wrap items-center gap-0.5 sm:gap-2",
       )}
     >
-      {bulk.disableBulkEdit || bulk.collection.versions?.drafts ? null : (
+      {bulk.disableBulkEdit === true ||
+      Boolean(bulk.collection.versions?.drafts) ? null : (
         <EditMany {...shared} />
       )}
       {!bulk.disableBulkDelete && canDelete ? (
@@ -101,7 +109,12 @@ export function GridBulkActions({
         >
           <DeleteMany
             afterDelete={(result) => {
-              if (!didBulkDeleteSucceed(result)) return;
+              const parsed = deleteManyOutcomeSchema.safeParse(result);
+
+              if (!parsed.success || sumDeletedCount(parsed.data) === 0) {
+                return;
+              }
+
               clearSelection();
               onDeleted();
             }}

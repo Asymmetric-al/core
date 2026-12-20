@@ -1,14 +1,17 @@
+import type { Method } from "./wp8a-p2r2a-harness";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -35,11 +38,7 @@ import {
   createStripeProviderFake,
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
-
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
-  () => expect(ADMIN_URL).not.toBe(""),
-);
+import { readRow, readRowId, readText } from "./postgres-result";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -54,25 +53,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the enqueue, the one writer of a provider request (index section 5; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const stored = async (id: string) => {
       await role(db, null);
-      return (
-        await db.query(
-          `SELECT kind, tenant_id, donation_id, donor_id, fund_id, missionary_id, amount, currency,
+
+      return readRow(
+        (
+          await db.query(
+            `SELECT kind, tenant_id, donation_id, donor_id, fund_id, missionary_id, amount, currency,
                   idempotency_key, status, attempt_count, max_attempts, request_kind, provider_account_ref,
                   livemode, request_params, request_digest, request_params::text AS params_text,
                   next_attempt_at <= clock_timestamp() AS due, first_sent_at, outcome_unknown
              FROM public.donation_saga_outbox WHERE id = $1`,
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
+            [id],
+          )
+        ).rows[0],
+      );
     };
 
     it("B1: the signature is (p_donation_id uuid) only; the stored row is index section 5's (amount, currency, account and mode of the intake, metadata of ids and cents, the method's key, the digest of the stored parameters) and passes R1a's checks", () =>
@@ -96,9 +104,17 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
-        const rows: Record<string, unknown>[] = [];
+
+        type StoredRequest = Awaited<ReturnType<typeof stored>> & {
+          method: Method | null;
+          id: string;
+          intake: string;
+        };
+
+        const rows: StoredRequest[] = [];
+
         for (const [method, lines] of [
-          [null, [{ amount: 10000 }, { fund: fee, fee: true, amount: 300 }]],
+          [null, [{ amount: 10_000 }, { fund: fee, fee: true, amount: 300 }]],
           ["card", [{ amount: 5000 }]],
           ["ach", [{ amount: 2500 }, { amount: 2500 }]],
           ["wallet", [{ amount: 700 }]],
@@ -107,19 +123,21 @@ describe.skipIf(!ADMIN_URL)(
             method,
             lines: lines.map((l) => ({ ...l })),
           });
+
           const r = await enqueue(db, fx.A, intake.donationId);
           expect(r.ok, refusal(r)).toBe(true);
-          const id = r.rows[0]!.id as string;
+          const id = readRowId(r.rows[0]);
           const row = await stored(id);
           expect(row.request_digest).toBe(
             createHash("sha256")
-              .update(row.params_text as string)
+              .update(readText(row.params_text))
               .digest("hex"),
           );
           rows.push({ method, id, intake: intake.donationId, ...row });
         }
+
         const expectedParams = (
-          r: Record<string, unknown>,
+          r: StoredRequest,
           amount: number,
           donor: number,
           cover: number,
@@ -132,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
             gift_amount_cents: String(donor),
             cover_fees: cover > 0 ? "true" : "false",
             cover_amount_cents: String(cover),
-            ...(r.method ? { payment_method: r.method } : {}),
+            ...(r.method === null ? undefined : { payment_method: r.method }),
           },
           ...(r.method === null
             ? { automatic_payment_methods: { enabled: true } }
@@ -141,13 +159,20 @@ describe.skipIf(!ADMIN_URL)(
                   r.method === "ach" ? ["us_bank_account"] : ["card"],
               }),
         });
+
+        const [defaultRow, cardRow, achRow, walletRow] = rows;
+        assert.isDefined(defaultRow);
+        assert.isDefined(cardRow);
+        assert.isDefined(achRow);
+        assert.isDefined(walletRow);
         expect(rows.map((r) => r.request_params)).toEqual([
-          expectedParams(rows[0]!, 10300, 10000, 300),
-          expectedParams(rows[1]!, 5000, 5000, 0),
-          expectedParams(rows[2]!, 5000, 5000, 0),
-          expectedParams(rows[3]!, 700, 700, 0),
+          expectedParams(defaultRow, 10_300, 10_000, 300),
+          expectedParams(cardRow, 5000, 5000, 0),
+          expectedParams(achRow, 5000, 5000, 0),
+          expectedParams(walletRow, 700, 700, 0),
         ]);
-        for (const r of rows)
+
+        for (const r of rows) {
           expect(r).toMatchObject({
             kind: "provider_request",
             tenant_id: fx.A.tenant,
@@ -156,7 +181,7 @@ describe.skipIf(!ADMIN_URL)(
             fund_id: null,
             missionary_id: null,
             currency: "usd",
-            idempotency_key: `gift:${r.intake as string}:create_payment`,
+            idempotency_key: `gift:${readText(r.intake)}:create_payment`,
             status: "queued",
             attempt_count: 0,
             max_attempts: 5,
@@ -167,12 +192,14 @@ describe.skipIf(!ADMIN_URL)(
             first_sent_at: null,
             outcome_unknown: false,
           });
+        }
       }));
 
     it("B2: each refusal of index section 5: not_found (another tenant, a legacy intake, none) 42501; not pending or a reference recorded 55000 intake_not_payable; a binding not active 55000 binding_inactive; no donor line or lines that do not sum 23514 intake_lines_incomplete; a second request 23505", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const got: string[] = [];
+
         const tryIt = async (label: string, donationId: string) =>
           got.push(`${label}: ${refusal(await enqueue(db, fx.A, donationId))}`);
 
@@ -180,12 +207,16 @@ describe.skipIf(!ADMIN_URL)(
         await tryIt("another tenant", theirs.donationId);
         await grant(db, HOSTED_SERVICE_GRANTS);
         await role(db, null);
-        const legacy = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+
+        const legacy = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
+
         await role(db, null);
         await tryIt("legacy", legacy);
         await tryIt("none", randomUUID());
@@ -209,6 +240,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const fee = await feeFund(db, fx.A);
+
         const bare = async (lines: Parameters<typeof insertLines>[3]) => {
           const id = randomUUID();
           await grant(db, GUARD_TEST_GRANTS);
@@ -221,8 +253,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           await insertLines(db, fx.A, id, lines);
           await role(db, null);
+
           return id;
         };
+
         await tryIt("no line", await bare([]));
         await tryIt(
           "a fee line only",
@@ -257,12 +291,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
+
         const intake = await lineIntake(db, fx.A, {
           method: "card",
           lines: [{ amount: 2000 }, { fund: fee, fee: true, amount: 90 }],
         });
+
         const r = await enqueue(db, fx.A, intake.donationId);
-        const operationId = r.rows[0]!.id as string;
+        const operationId = readRowId(r.rows[0]);
         const fake = createStripeProviderFake();
         fake.script(succeed());
         const run = await runWorker(db, operationId, fake);
@@ -271,19 +307,20 @@ describe.skipIf(!ADMIN_URL)(
           report: { data: { outcome: "linked" } },
         });
         const [request] = fake.requests();
+        assert.isDefined(request);
         expect(request).toMatchObject({
           method: "POST",
           path: "/v1/payment_intents",
           key: `gift:${intake.donationId}:create_payment`,
           account: fx.A.account,
         });
-        expect(Object.keys(request!.body).sort()).toEqual([
+        expect(Object.keys(request.body).sort()).toEqual([
           "amount",
           "currency",
           "metadata",
           "payment_method_types",
         ]);
-        expect(request!.body).toMatchObject({
+        expect(request.body).toMatchObject({
           amount: "2090",
           currency: "usd",
           metadata: {
@@ -295,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
             payment_method: "card",
           },
         });
-        expect(Object.keys(request!.body.metadata as object).sort()).toEqual([
+        expect(Object.keys(readRow(request.body.metadata)).sort()).toEqual([
           "asym_intake",
           "asym_operation",
           "cover_amount_cents",
@@ -303,23 +340,27 @@ describe.skipIf(!ADMIN_URL)(
           "gift_amount_cents",
           "payment_method",
         ]);
-        expect(request!.rawBody).not.toMatch(/customer|email|name=/);
+        expect(request.rawBody).not.toMatch(/customer|email|name=/);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donation_saga_outbox WHERE id = $1",
-              [operationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donation_saga_outbox WHERE id = $1",
+                [operationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donations WHERE id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donations WHERE id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
       }));
   },

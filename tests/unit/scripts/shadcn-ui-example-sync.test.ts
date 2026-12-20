@@ -5,15 +5,19 @@ import path from "node:path";
 
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = process.cwd();
 const example = "shadcn-ui/examples/data-table.tsx";
 const overlay = "scripts/refresh-overlays/shadcn-ui-data-table.json";
 const temporaryRoots: string[] = [];
+
 const hash = (source: string) =>
   createHash("sha256").update(source).digest("hex");
+
 const approvedHash =
   "93be0c64337a48e5245a4924f69890b37d4c5478a3196d2a9e8b9a8c26a2dd70";
+
 const originalHash =
   "b83d0ab3a8f6ce1e58a8e90b68e73d68942a929ab72a7049b9ce0f6d62cd82ea";
 
@@ -23,7 +27,7 @@ afterEach(async () => {
   }
 });
 
-function menuShape(source: string) {
+function inspectMenu(source: string) {
   const file = ts.createSourceFile(
     example,
     source,
@@ -31,55 +35,84 @@ function menuShape(source: string) {
     true,
     ts.ScriptKind.TSX,
   );
+
   const problems: string[] = [];
   let labels = 0;
   let triggers = 0;
+
   function visit(node: ts.Node, insideGroup = false) {
+    let grouped = insideGroup;
+
     if (ts.isJsxElement(node)) {
       const name = node.openingElement.tagName.getText(file);
+
       if (name === "DropdownMenuLabel") {
         labels++;
-        if (!insideGroup) problems.push("label outside Group");
+
+        if (!insideGroup) {
+          problems.push("label outside Group");
+        }
       }
-      insideGroup ||=
+
+      grouped ||=
         name === "DropdownMenuGroup" || name === "DropdownMenuRadioGroup";
     }
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      if (node.tagName.getText(file) === "DropdownMenuTrigger") {
-        triggers++;
-        const attributes = node.attributes.properties
+
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      node.tagName.getText(file) === "DropdownMenuTrigger"
+    ) {
+      triggers++;
+
+      const attributes = new Set(
+        node.attributes.properties
           .filter(ts.isJsxAttribute)
-          .map((attribute) => attribute.name.getText(file));
-        if (attributes.includes("asChild")) problems.push("obsolete asChild");
-        if (!attributes.includes("render"))
-          problems.push("missing render composition");
+          .map((attribute) => attribute.name.getText(file)),
+      );
+
+      if (attributes.has("asChild")) {
+        problems.push("obsolete asChild");
+      }
+
+      if (!attributes.has("render")) {
+        problems.push("missing render composition");
       }
     }
-    ts.forEachChild(node, (child) => visit(child, insideGroup));
+
+    ts.forEachChild(node, (child) => visit(child, grouped));
   }
+
   visit(file);
+
   return { labels, triggers, problems };
 }
 
 async function originalExample() {
   let source = await readFile(
     path.join(root, ".agents/skills", example),
-    "utf8",
+    "utf-8",
   );
-  const replacements = JSON.parse(
-    await readFile(path.join(root, overlay), "utf8"),
-  ) as { upstream: string; core: string }[];
-  for (const { upstream, core } of replacements)
+
+  const replacements = z
+    .array(z.looseObject({ upstream: z.string(), core: z.string() }))
+    .parse(JSON.parse(await readFile(path.join(root, overlay), "utf-8")));
+
+  for (const { upstream, core } of replacements) {
     source = source.replace(core, upstream);
+  }
+
   expect(hash(source)).toBe(originalHash);
+
   return source;
 }
 
 async function fixture(source: string) {
   await mkdir(path.join(root, ".tmp"), { recursive: true });
+
   const directory = await mkdtemp(
     path.join(root, ".tmp", "shadcn-example-sync-"),
   );
+
   temporaryRoots.push(directory);
   await mkdir(path.join(directory, "scripts/refresh-overlays"), {
     recursive: true,
@@ -109,13 +142,14 @@ async function fixture(source: string) {
     "# shadcn-ui\n",
   );
   await writeFile(path.join(directory, ".agents/skills", example), source);
+
   return directory;
 }
 
 function sync(directory: string) {
   return spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
     cwd: directory,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
@@ -124,9 +158,10 @@ describe("shadcn-ui ecosystem example preservation", () => {
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const source = await readFile(
         path.join(root, runtime, "skills", example),
-        "utf8",
+        "utf-8",
       );
-      expect(menuShape(source)).toEqual({
+
+      expect(inspectMenu(source)).toEqual({
         labels: 1,
         triggers: 2,
         problems: [],
@@ -138,17 +173,20 @@ describe("shadcn-ui ecosystem example preservation", () => {
   it("restores the reviewed correction after raw refresh and remains idempotent", async () => {
     const unrelated = "\n// Preserve unrelated upstream content.\n";
     const directory = await fixture((await originalExample()) + unrelated);
+
     for (let pass = 0; pass < 2; pass++) {
       const result = sync(directory);
       expect(result.status, result.stdout + result.stderr).toBe(0);
+
       for (const runtime of [".agents", ".cursor", ".claude"]) {
         const source = await readFile(
           path.join(directory, runtime, "skills", example),
-          "utf8",
+          "utf-8",
         );
+
         expect(source.endsWith(unrelated)).toBe(true);
         expect(hash(source.slice(0, -unrelated.length))).toBe(approvedHash);
-        expect(menuShape(source)).toEqual({
+        expect(inspectMenu(source)).toEqual({
           labels: 1,
           triggers: 2,
           problems: [],
@@ -162,28 +200,33 @@ describe("shadcn-ui ecosystem example preservation", () => {
       "Copy user ID",
       "Copy current ID",
     );
+
     const directory = await fixture(source);
     const result = sync(directory);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("review upstream drift");
-    expect(
-      await readFile(path.join(directory, ".agents/skills", example), "utf8"),
-    ).toBe(source);
+    await expect(
+      readFile(path.join(directory, ".agents/skills", example), "utf-8"),
+    ).resolves.toBe(source);
   });
 
   it("detects removed Groups and reintroduced asChild in the copied example", async () => {
     const source = await readFile(
       path.join(root, ".agents/skills", example),
-      "utf8",
+      "utf-8",
     );
+
     const bare = source
       .replace("<DropdownMenuGroup>", "<>")
       .replace("</DropdownMenuGroup>", "</>");
-    expect(menuShape(bare).problems).toContain("label outside Group");
+
+    expect(inspectMenu(bare).problems).toContain("label outside Group");
+
     const obsolete = source.replace(
       "<DropdownMenuTrigger",
       "<DropdownMenuTrigger asChild",
     );
-    expect(menuShape(obsolete).problems).toContain("obsolete asChild");
+
+    expect(inspectMenu(obsolete).problems).toContain("obsolete asChild");
   });
 });

@@ -1,8 +1,9 @@
 import { readdirSync } from "node:fs";
-import path from "node:path";
+import nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { DONOR_CODE_ROUTE_PATHS } from "../../../../apps/donor/lib/route-policy";
 
 import {
@@ -28,14 +29,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A reserved path must never reach session refresh. The synthetic getUser write makes a late refusal visible even for a signed-out visitor.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -43,7 +37,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -52,32 +46,44 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: These reserved routes distinguish constructing a lookup client from actually querying it, which a transport log alone cannot show.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
+
     if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
     }
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -90,9 +96,12 @@ const donorModule = await import("../../../../apps/donor/proxy");
 
 function routedFirstSegments(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory() || /^[_[]/.test(entry.name)) return [];
+    if (!entry.isDirectory() || /^[_[]/.test(entry.name)) {
+      return [];
+    }
+
     return entry.name.startsWith("(")
-      ? routedFirstSegments(path.join(dir, entry.name))
+      ? routedFirstSegments(nodePath.join(dir, entry.name))
       : [entry.name];
   });
 }
@@ -207,22 +216,53 @@ async function expectReservedMiss(path: string, init: Init = {}) {
   state.lookups = [];
   state.lookupClients = 0;
   const label = `${init.method ?? "GET"} ${path}`;
-  await expectRefused(
-    await donorModule.proxy(donorRequest(CORE_DONOR, path, init)),
-    label,
+
+  const response = await donorModule.proxy(
+    donorRequest(CORE_DONOR, path, init),
   );
+
+  await expectRefused(response, label);
   expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
   expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
   expect(state.lookupClients, `${label}: a lookup client was made`).toBe(0);
+
+  return response;
+}
+
+async function expectCheckoutConfigPassed() {
+  const response = await donorModule.proxy(
+    donorRequest(CORE_DONOR, "/api/checkout/config", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: `http://${CORE_DONOR}`,
+      },
+      body: "{}",
+    }),
+  );
+
+  expect(response.status).not.toBe(404);
+  expect(response.headers.get("x-middleware-next")).toBe("1");
+}
+
+async function expectReservedForAllMethods(path: string) {
+  for (const init of METHODS) {
+    const response = await expectReservedMiss(path, init);
+    expect(response.headers.has("x-middleware-request-cookie"), path).toBe(
+      false,
+    );
+  }
 }
 
 async function expectApplicationNotFound(path: string) {
   for (const init of METHODS) {
     const label = `${init.method ?? "GET"} ${path}`;
+
     if (init.method !== undefined && init.method !== "HEAD") {
       await expectReservedMiss(path, init);
       continue;
     }
+
     state.sessionReads = 0;
     state.lookups = [];
     state.lookupClients = 0;
@@ -245,6 +285,7 @@ async function expectNotReservedMiss(path: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 
@@ -272,57 +313,44 @@ describe.each([
       ...UNRESOLVABLE,
     ])(
       "%s, a reserved path that does not resolve, for every method",
-      async (path) => {
-        for (const init of METHODS) await expectReservedMiss(path, init);
-      },
+      expectReservedForAllMethods,
     );
 
     it.each(RESERVED_ON_CORE)(
       "%s, a reserved name no donor route serves: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
-      async (path) => {
-        await expectApplicationNotFound(path);
-      },
+      expectApplicationNotFound,
     );
 
     it.each(NEVER_READ_AS_PAGES)(
       "%s, a name the link parsers never read as a page: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
-      async (path) => {
-        await expectApplicationNotFound(path);
-      },
+      expectApplicationNotFound,
     );
 
     it.each(RESERVED_TRANSPORT_ON_CORE)(
       "%s, the transport path of a reserved name, for every method",
-      async (path) => {
-        for (const init of METHODS) await expectReservedMiss(path, init);
-      },
+      expectReservedForAllMethods,
     );
 
     it.each(CATCH_ALL_ONLY_ON_CORE)(
       "%s, a path only the public catch-all would answer: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
-      async (path) => {
-        await expectApplicationNotFound(path);
-      },
+      expectApplicationNotFound,
     );
 
     it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
       "%s, the transport path of a page only the public catch-all would answer, for every method",
-      async (path) => {
-        for (const init of METHODS) await expectReservedMiss(path, init);
-      },
+      expectReservedForAllMethods,
     );
 
     it.each(THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS)(
       "%s, the application's not-found route asked for by its own address, is answered as a mistyped address is",
-      async (path) => {
-        await expectApplicationNotFound(path);
-      },
+      expectApplicationNotFound,
     );
 
     it("never refuses a path a donor route serves (guard)", async () => {
       expect(ROUTED).toEqual(
         expect.arrayContaining(["api", "auth", "checkout", "login"]),
       );
+
       for (const path of [
         "/",
         ...DONOR_CODE_ROUTE_PATHS,
@@ -336,9 +364,10 @@ describe.each([
       }
     });
 
-    it("passes guest giving's /api/checkout/config to its route (guard)", async () => {
-      await expectCheckoutConfigPassed();
-    });
+    it(
+      "passes guest giving's /api/checkout/config to its route (guard)",
+      expectCheckoutConfigPassed,
+    );
 
     it.each([
       "/give.segments/_tree.segment",
@@ -364,69 +393,40 @@ describe.each([
   },
 );
 
-async function expectCheckoutConfigPassed() {
-  const response = await donorModule.proxy(
-    donorRequest(CORE_DONOR, "/api/checkout/config", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        origin: `http://${CORE_DONOR}`,
-      },
-      body: "{}",
-    }),
-  );
-  expect(response.status).not.toBe(404);
-  expect(response.headers.get("x-middleware-next")).toBe("1");
-}
-
 describe("on: a reserved first segment no donor route serves answers 404 before the name lookup", () => {
   it.each(UNRESOLVABLE)(
     "%s, a reserved path that does not resolve, for every method",
-    async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
-    },
+    expectReservedForAllMethods,
   );
 
   it.each(RESERVED_ON_CORE)(
     "%s, a reserved name no donor route serves: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
-    async (path) => {
-      await expectApplicationNotFound(path);
-    },
+    expectApplicationNotFound,
   );
 
   it.each(NEVER_READ_AS_PAGES)(
     "%s, a name the link parsers never read as a page: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
-    async (path) => {
-      await expectApplicationNotFound(path);
-    },
+    expectApplicationNotFound,
   );
 
   it.each(RESERVED_TRANSPORT_ON_CORE)(
     "%s, the transport path of a reserved name, for every method",
-    async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
-    },
+    expectReservedForAllMethods,
   );
 
   it.each(CATCH_ALL_ONLY_ON_CORE)(
     "%s, a path only the public catch-all would answer: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
-    async (path) => {
-      await expectApplicationNotFound(path);
-    },
+    expectApplicationNotFound,
   );
 
   it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
     "%s, the transport path of a page only the public catch-all would answer, for every method",
-    async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
-    },
+    expectReservedForAllMethods,
   );
 
   it.each(THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS)(
     "%s, the application's not-found route asked for by its own address, is answered as a mistyped address is",
-    async (path) => {
-      await expectApplicationNotFound(path);
-    },
+    expectApplicationNotFound,
   );
 
   it("leaves /admin and /missionary to the dashboards' routing (guard)", async () => {
@@ -440,6 +440,10 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
   });
 
   it("never refuses a path a donor route serves (guard)", async () => {
+    expect(ROUTED).toEqual(
+      expect.arrayContaining(["api", "auth", "checkout", "login"]),
+    );
+
     for (const path of [
       "/",
       ...DONOR_CODE_ROUTE_PATHS,
@@ -452,7 +456,8 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
     }
   });
 
-  it("passes guest giving's /api/checkout/config to its route (guard)", async () => {
-    await expectCheckoutConfigPassed();
-  });
+  it(
+    "passes guest giving's /api/checkout/config to its route (guard)",
+    expectCheckoutConfigPassed,
+  );
 });

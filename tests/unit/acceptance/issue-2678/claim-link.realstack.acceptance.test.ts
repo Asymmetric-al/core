@@ -1,18 +1,27 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, keepAs } from "./harness";
+import {
+  readColumn,
+  readRowId,
+  readText,
+  readRequiredRow,
+  readRow,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const CORE_DONOR = "donor.claim-link.example.test";
 const secret = () => randomBytes(32).toString("base64url");
+
 const sha256 = (text: string) =>
-  createHash("sha256").update(text, "utf8").digest();
+  createHash("sha256").update(text, "utf-8").digest();
+
 const hex = (bytes: Buffer) => `decode('${bytes.toString("hex")}', 'hex')`;
 const RECEIVED = [{ r: { status: "received" } }];
 const LINKED = [{ r: { status: "linked" } }];
@@ -23,14 +32,14 @@ type Issued = {
   selector: string;
   sealed: Buffer;
   verifierDigest: Buffer;
-  answer: Record<string, unknown> | null;
+  answer: ReturnType<typeof readRow> | null;
   code: string | null;
 };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 claim B: the claim's link is issued from the stored Site for the login's own open claim, on Core's donor name, and lives as long as its token",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
     const key = (k: string) => (id[k] ??= randomUUID());
     const act = keepAs(db, id);
@@ -38,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function savepoint(fn: () => Promise<void>) {
       await db.query("savepoint link_case");
+
       try {
         await fn();
       } finally {
@@ -59,35 +69,49 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("select set_config('app.current_tenant_id', $1, true)", [
         id[tenant],
       ]);
-      const party = (
-        await db.query(
-          "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
-          [id[tenant], email],
-        )
-      ).rows[0].p as string;
-      id[k] = (
-        await db.query(
-          "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
-          [id[tenant], party, email],
-        )
-      ).rows[0].d as string;
+
+      const party = readText(
+        readColumn(
+          (
+            await db.query(
+              "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
+              [id[tenant], email],
+            )
+          ).rows[0],
+          "p",
+        ),
+      );
+
+      id[k] = readText(
+        readColumn(
+          (
+            await db.query(
+              "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
+              [id[tenant], party, email],
+            )
+          ).rows[0],
+          "d",
+        ),
+      );
       await db.query("select set_config('app.current_tenant_id', '', true)");
     }
 
     const inOrg = (sub: string, tenant: string) => ({
       sub,
-      headers: { "x-asym-tenant": id[tenant] },
+      headers: { "x-asym-tenant": readText(id[tenant]) },
     });
+
     const start = (sub: string, tenant = "TA") =>
       act(
         "authenticated",
-        inOrg(sub, tenant) as never,
+        inOrg(sub, tenant),
         `select public.start_account_claim('${id[tenant]}') as r`,
       );
+
     const redeem = (sub: string, token: string, tenant = "TA") =>
       act(
         "authenticated",
-        inOrg(sub, tenant) as never,
+        inOrg(sub, tenant),
         `select public.redeem_account_claim('${id[tenant]}', '${token}') as r`,
       );
 
@@ -100,33 +124,49 @@ describe.skipIf(!ADMIN_URL)(
       const selector = secret();
       const sealed = randomBytes(64);
       const verifierDigest = randomBytes(32);
+
       const out = await act(
         role,
-        {} as never,
+        {},
         `select public.issue_account_claim_link('${id[site]}', '${id[user]}', '${selector}', ${hex(
           verifierDigest,
         )}, ${hex(sealed)}, ${hex(sha256(token))}) as r`,
       );
+
+      const answer = out.rows[0]?.r;
+
       return {
         token,
         selector,
         sealed,
         verifierDigest,
-        answer: (out.rows[0]?.r as Record<string, unknown>) ?? null,
+        answer:
+          answer === null || answer === undefined ? null : readRow(answer),
         code: out.code,
       };
     }
 
     const claims = async (user: string, tenant = "TA") =>
       (
-        await db.query(
+        await db.query<{
+          id: string;
+          status: string;
+          token_sha256: Buffer | null;
+          token_expires_at: Date | null;
+        }>(
           "select id, status, token_sha256, token_expires_at from public.account_claim_requests where tenant_id = $1 and requested_by = $2 order by created_at, id",
           [id[tenant], id[user]],
         )
       ).rows;
+
     const linksOf = async (user: string) =>
       (
-        await db.query(
+        await db.query<{
+          selector: string;
+          status: string;
+          sealed_credential: Buffer | null;
+          expires_at: Date;
+        }>(
           `select tenant_id, kind, surface, host, name_generation::int as generation, recipient_user_id,
                   recipient_email_normalized as email, recipient_epoch = private.login_link_epoch(recipient_user_id) as epoch_now,
                   selector, status, seal_version, sealed_credential, expires_at, created_at,
@@ -141,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+
       for (const t of ["TA", "TB"]) {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'claim link', 'claim-link-' || $1::text)",
@@ -150,18 +191,22 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $1, 'E', 'US', 'usd', 'E')",
           [id[t]],
         );
-        id[`S${t}`] = (
-          await db.query(
-            "insert into public.sites (tenant_id, name, is_default, primary_domain) values ($1, 'Claim link Site', true, $2) returning id",
-            [id[t], `claim-link-${id[t]}.give.example.test`],
-          )
-        ).rows[0].id as string;
+        id[`S${t}`] = readRowId(
+          (
+            await db.query(
+              "insert into public.sites (tenant_id, name, is_default, primary_domain) values ($1, 'Claim link Site', true, $2) returning id",
+              [id[t], `claim-link-${id[t]}.give.example.test`],
+            )
+          ).rows[0],
+        );
       }
+
       await db.query(
         "insert into private.core_surface_hosts (surface, host) values ('donor_account', $1) on conflict (surface) do update set host = excluded.host",
         [CORE_DONOR],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -181,9 +226,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         const [claim] = await claims("U");
         expect(claim).toMatchObject({ status: "pending" });
-        expect(Buffer.from(claim.token_sha256 as Buffer)).toEqual(
-          sha256(issued.token),
-        );
+
+        if (!claim?.token_sha256 || !claim.token_expires_at) {
+          throw new TypeError(
+            "Expected an issued claim with a digest and expiry",
+          );
+        }
+
+        expect(Buffer.from(claim.token_sha256)).toEqual(sha256(issued.token));
         const links = await linksOf("U");
         expect(links).toHaveLength(1);
         expect(links[0]).toMatchObject({
@@ -199,15 +249,19 @@ describe.skipIf(!ADMIN_URL)(
           seal_version: 1,
           seconds: 3600,
         });
-        expect(Buffer.from(links[0]!.sealed_credential as Buffer)).toEqual(
-          issued.sealed,
+        const link = readRequiredRow(links[0]);
+
+        if (!link.sealed_credential) {
+          throw new TypeError("Expected a sealed credential");
+        }
+
+        expect(Buffer.from(link.sealed_credential)).toEqual(issued.sealed);
+        expect(link.expires_at.getTime()).toBe(
+          claim.token_expires_at.getTime(),
         );
-        expect((links[0]!.expires_at as Date).getTime()).toBe(
-          (claim.token_expires_at as Date).getTime(),
-        );
-        expect(new Date(issued.answer!.expires_at as string).getTime()).toBe(
-          (claim.token_expires_at as Date).getTime(),
-        );
+        expect(
+          new Date(readText(readColumn(issued.answer, "expires_at"))).getTime(),
+        ).toBe(claim.token_expires_at.getTime());
         expect((await redeem("U", issued.token)).rows).toEqual(LINKED);
       }));
 
@@ -232,9 +286,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await giverDonor("after-move", "TA", newEmail);
         expect((await start("U")).rows).toEqual(RECEIVED);
+
         const pending = (await claims("U")).filter(
           (c) => c.status === "pending",
         );
+
         expect(pending).toHaveLength(1);
         await db.query(
           "select set_config('test.claim_address_before_lock', $1, true)",
@@ -275,7 +331,8 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
         expect(
-          (await claims("U")).find((c) => c.id === pending[0].id)?.token_sha256,
+          (await claims("U")).find((c) => c.id === readRowId(pending[0]))
+            ?.token_sha256,
         ).toEqual(sha256(second.token));
       }));
 
@@ -304,14 +361,14 @@ describe.skipIf(!ADMIN_URL)(
         `);
         const issued = await issue("STA", "U");
         expect(issued.code).toBe("23514");
-        expect(await claims("U")).toEqual([
+        await expect(claims("U")).resolves.toEqual([
           expect.objectContaining({
             status: "pending",
             token_sha256: null,
             token_expires_at: null,
           }),
         ]);
-        expect(await linksOf("U")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
       }));
 
     it("ending an unsent link expires only its own pending claim and leaves a retry usable", () =>
@@ -323,12 +380,14 @@ describe.skipIf(!ADMIN_URL)(
         await start("U", "TB");
         const first = await issue("STA", "U");
         const other = await issue("STB", "U");
+
         const end = () =>
           act(
             "service_role",
-            {} as never,
+            {},
             `select public.end_unsent_protected_link('${first.selector}', ${hex(first.verifierDigest)}) as r`,
           );
+
         expect((await end()).rows[0]?.r).toMatchObject({ ended: true });
         expect((await claims("U"))[0]).toMatchObject({ status: "expired" });
         expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
@@ -357,7 +416,10 @@ describe.skipIf(!ADMIN_URL)(
           [second.selector]: "issued",
         });
         expect(
-          links.find((l) => l.selector === first.selector)!.sealed_credential,
+          readColumn(
+            links.find((l) => l.selector === first.selector),
+            "sealed_credential",
+          ),
         ).toBeNull();
         expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
         expect((await redeem("U", second.token)).rows).toEqual(LINKED);
@@ -374,7 +436,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "pending",
           token_sha256: null,
         });
-        expect(await linksOf("U")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
       }));
 
     it("issues nothing for a login with no open claim, for another login's claim, after the login's confirmed address changed, or when Core has no donor name", () =>
@@ -409,8 +471,8 @@ describe.skipIf(!ADMIN_URL)(
           issued: false,
         });
         expect((await claims("U"))[0]).toMatchObject({ token_sha256: null });
-        expect(await linksOf("U")).toEqual([]);
-        expect(await linksOf("V")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
+        await expect(linksOf("V")).resolves.toEqual([]);
       }));
 
     it("only service_role may ask for a claim link: anon and authenticated are refused, and nothing is written", () =>
@@ -418,9 +480,11 @@ describe.skipIf(!ADMIN_URL)(
         await login("U");
         await giverDonor("dU", "TA", mail("U"));
         await start("U");
+
         for (const role of ["anon", "authenticated"]) {
           expect((await issue("STA", "U", role)).code, role).toBe("42501");
         }
+
         const grants = (
           await db.query(
             `select format('%s.%s(%s)', p.pronamespace::regnamespace, p.proname, oidvectortypes(p.proargtypes)) as fn, coalesce(array_agg(a.grantee::regrole::text order by a.grantee::regrole::text) filter (where a.privilege_type = 'EXECUTE'), '{}') as executes
@@ -430,6 +494,7 @@ describe.skipIf(!ADMIN_URL)(
               group by p.oid`,
           )
         ).rows;
+
         expect(grants).toEqual(
           expect.arrayContaining([
             {
@@ -444,16 +509,19 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(grants).toHaveLength(2);
         expect((await claims("U"))[0]).toMatchObject({ token_sha256: null });
-        expect(await linksOf("U")).toEqual([]);
+        await expect(linksOf("U")).resolves.toEqual([]);
       }));
 
     it("a claim's token lives one hour, the longest a link may live", async () => {
       expect(
-        (
-          await db.query(
-            "select extract(epoch from private.account_claim_token_lifetime())::int as s",
-          )
-        ).rows[0].s,
+        readColumn(
+          (
+            await db.query(
+              "select extract(epoch from private.account_claim_token_lifetime())::int as s",
+            )
+          ).rows[0],
+          "s",
+        ),
       ).toBe(3600);
     });
   },

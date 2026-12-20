@@ -19,14 +19,29 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const MIGRATIONS = "supabase/migrations";
 const DEVELOP = "origin/develop";
+
 /** The forward-migration filter of scripts/release/migration-heads.mjs. */
 const FORWARD = /^(\d{14})_.+\.sql$/;
 
 const version = (name: string) => FORWARD.exec(name)?.[1] ?? null;
+
+function newestVersion(develop: readonly string[]) {
+  let newest: string | undefined;
+
+  for (const name of develop) {
+    const date = version(name);
+
+    if (date !== null && (newest === undefined || date > newest)) {
+      newest = date;
+    }
+  }
+
+  return newest;
+}
 
 /** Migrations of `tree` that `develop` lacks, dated at or before develop's newest. */
 function outOfOrderAgainst(
@@ -34,15 +49,17 @@ function outOfOrderAgainst(
   tree: readonly string[],
 ): string[] {
   const known = new Set(develop);
-  const newest = develop
-    .map(version)
-    .filter((v): v is string => v !== null)
-    .sort()
-    .at(-1);
-  if (!newest) return [];
+
+  const newest = newestVersion(develop);
+
+  if (!newest) {
+    return [];
+  }
+
   return tree
     .filter((name) => {
       const v = version(name);
+
       return v !== null && !known.has(name) && v <= newest;
     })
     .sort();
@@ -53,9 +70,13 @@ function developMigrations(): string[] | null {
   const r = spawnSync(
     "git",
     ["ls-tree", "--name-only", `${DEVELOP}:${MIGRATIONS}`],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
-  if (r.error || r.status !== 0) return null;
+
+  if (r.error || r.status !== 0) {
+    return null;
+  }
+
   return r.stdout.split("\n").filter((name) => FORWARD.test(name));
 }
 
@@ -65,14 +86,18 @@ const treeMigrations = () =>
 describe("migration dates follow develop's chain (council round 2 on WP2a, R7)", () => {
   it("adds no migration dated at or before origin/develop's newest", (ctx) => {
     const develop = developMigrations();
+
+    expect(
+      develop !== null || process.env.GITHUB_ACTIONS !== "true",
+      "CI checks out with fetch-depth 0, so origin/develop must be present",
+    ).toBe(true);
+
     if (!develop) {
-      expect(
-        process.env.GITHUB_ACTIONS,
-        "CI checks out with fetch-depth 0, so origin/develop must be present",
-      ).not.toBe("true");
       ctx.skip(`no ${DEVELOP} in this checkout`);
+
       return;
     }
+
     expect(develop.length).toBeGreaterThan(0);
     expect(outOfOrderAgainst(develop, treeMigrations())).toEqual([]);
   });
@@ -96,11 +121,15 @@ describe("migration dates follow develop's chain (council round 2 on WP2a, R7)",
 
   it("names a planted migration against the real develop chain and working tree", (ctx) => {
     const develop = developMigrations();
+
     if (!develop) {
       ctx.skip(`no ${DEVELOP} in this checkout`);
+
       return;
     }
-    const newest = develop.map(version).sort().at(-1)!;
+
+    const newest = newestVersion(develop);
+    assert.isDefined(newest);
     const planted = `${String(BigInt(newest) - 1n)}_planted.sql`;
     expect(outOfOrderAgainst(develop, [...treeMigrations(), planted])).toEqual([
       planted,

@@ -1,6 +1,5 @@
-import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
-import pg from "pg";
+import { Client } from "pg";
 
 import {
   SUPABASE_POOLER_HOST,
@@ -8,11 +7,13 @@ import {
   databaseUrlRoutingOverrides,
   isLoopbackDatabaseUrl,
 } from "../../packages/env/src/database-url.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const parents = {
   "care-thread": ["member_care_activities", "description", "care_activity_id"],
   "care-note": ["member_care_private_notes", "content", "care_private_note_id"],
 };
+
 const htmlWindow = new JSDOM().window;
 const legacy = "/public/document-uploads/";
 const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
@@ -51,10 +52,17 @@ export function classifyFailureReason(error) {
   ) {
     return error.reasonCode;
   }
+
   if (error && typeof error === "object" && "code" in error) {
-    if (error.code === "22023") return "care_image_markup_invalid";
-    if (error.code === "42501") return "care_image_policy_rejected";
+    if (error.code === "22023") {
+      return "care_image_markup_invalid";
+    }
+
+    if (error.code === "42501") {
+      return "care_image_policy_rejected";
+    }
   }
+
   return "import_failed";
 }
 
@@ -68,32 +76,47 @@ export function formatParentFailure({ parentId, purpose, error }) {
 
 function imageDocument(value) {
   let parsed;
+
   try {
     parsed = JSON.parse(value);
   } catch {
     parsed = undefined;
   }
+
   if (parsed?.type === "doc") {
     const images = [];
-    function visit(node) {
-      if (!node || typeof node !== "object") return;
-      if (node.type === "image" && typeof node.attrs?.src === "string")
+
+    const visit = (node) => {
+      if (!node || typeof node !== "object") {
+        return;
+      }
+
+      if (node.type === "image" && typeof node.attrs?.src === "string") {
         images.push(node.attrs);
-      if (Array.isArray(node.content)) node.content.forEach(visit);
-    }
+      }
+
+      if (Array.isArray(node.content)) {
+        node.content.forEach(visit);
+      }
+    };
+
     visit(parsed);
+
     return { images, serialize: () => JSON.stringify(parsed) };
   }
+
   const body = htmlWindow.document.createElement("div");
   body.innerHTML = value;
+
   const images = Array.from(body.querySelectorAll("img[src]"), (element) => ({
     get src() {
       return element.getAttribute("src");
     },
-    set src(value) {
-      element.setAttribute("src", value);
+    set src(source) {
+      element.setAttribute("src", source);
     },
   }));
+
   return {
     images,
     serialize: () =>
@@ -105,6 +128,7 @@ function imageDocument(value) {
 
 export function sourceKey(address, storage, tenant, author) {
   let url;
+
   try {
     url = new URL(address);
   } catch {
@@ -113,11 +137,15 @@ export function sourceKey(address, storage, tenant, author) {
       "Unverified source address",
     );
   }
+
   const prefix = "/storage/v1/object/public/document-uploads/";
-  const shape = new RegExp(
+
+  const supportedKey = new RegExp(
     `^editor/${tenant}/${author}/${uuid}\\.(png|jpg|webp)$`,
   );
-  const gifShape = new RegExp(`^editor/${tenant}/${author}/${uuid}\\.gif$`);
+
+  const legacyGifKey = new RegExp(`^editor/${tenant}/${author}/${uuid}\\.gif$`);
+
   if (
     url.origin !== storage.origin ||
     url.username ||
@@ -125,19 +153,26 @@ export function sourceKey(address, storage, tenant, author) {
     url.search ||
     url.hash ||
     !url.pathname.toLowerCase().startsWith(prefix)
-  )
+  ) {
     throw new CareImportError(
       "unverified_source_address",
       "Unverified source address",
     );
+  }
+
   const key = url.pathname.slice(prefix.length);
-  if (gifShape.test(key))
+
+  if (legacyGifKey.test(key)) {
     throw new CareImportError(
       "unsupported_legacy_gif",
       "Unsupported legacy GIF requires owner disposition",
     );
-  if (!shape.test(key))
+  }
+
+  if (!supportedKey.test(key)) {
     throw new CareImportError("unverified_source_key", "Unverified source key");
+  }
+
   return key;
 }
 
@@ -146,30 +181,43 @@ export async function rewriteCareParent(
   { purpose, id, tenant, author, storage, store },
 ) {
   const [table, column, parentColumn] = parents[purpose];
+
   const {
     rows: [parent],
   } = await db.query(
     `select ${column} as body from public.${table} where tenant_id=$1 and author_user_id=$2 and id=$3 for update`,
     [tenant, author, id],
   );
-  if (!parent)
+
+  if (!parent) {
     throw new CareImportError("parent_unavailable", "Parent unavailable");
+  }
+
   const doc = imageDocument(parent.body ?? "");
   const planned = [];
   const uniqueKeys = [];
   const seenKeys = new Set();
+
   for (const image of doc.images) {
-    if (!image.src.toLowerCase().includes(legacy)) continue;
+    if (!image.src.toLowerCase().includes(legacy)) {
+      continue;
+    }
+
     const key = sourceKey(image.src, storage, tenant, author);
     planned.push({ image, key });
+
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
       uniqueKeys.push(key);
     }
   }
-  if (!planned.length) return 0;
+
+  if (!planned.length) {
+    return 0;
+  }
 
   const objects = new Map();
+
   for (const key of uniqueKeys) {
     const {
       rows: [object],
@@ -180,29 +228,37 @@ export async function rewriteCareParent(
         and (o.owner is null or o.owner::text=$2)`,
       [key, author],
     );
-    if (!object)
+
+    if (!object) {
       throw new CareImportError(
         "storage_ownership_unverified",
         "Storage ownership unverified",
       );
+    }
+
     objects.set(key, object);
   }
 
   const saved = new Map();
+
   for (const key of uniqueKeys) {
     const object = objects.get(key);
     const asset = await store(key, object.metadata, purpose);
+
     const proof = await db.query(
       `select id from storage.objects o where o.id=$1 and o.bucket_id='document-uploads' and o.name=$2
         and coalesce(nullif(to_jsonb(o)->>'owner_id',''),o.owner::text)=$3 and (o.owner is null or o.owner::text=$3)
         and (to_jsonb(o)->>'version') is not distinct from $4 and metadata is not distinct from $5::jsonb for share`,
       [object.id, key, author, object.version, object.metadata],
     );
-    if (proof.rowCount !== 1)
+
+    if (proof.rowCount !== 1) {
       throw new CareImportError(
         "original_changed_during_import",
         "Original changed during import",
       );
+    }
+
     const {
       rows: [verified],
     } = await db.query(
@@ -210,11 +266,14 @@ export async function rewriteCareParent(
         and care_purpose=$4 and status='ready' and content_hash is not null and master_key is not null and variants <> '{}'::jsonb for share`,
       [asset, tenant, author, purpose],
     );
-    if (!verified)
+
+    if (!verified) {
       throw new CareImportError(
         "sanitized_asset_unavailable",
         "Sanitized asset unavailable",
       );
+    }
+
     saved.set(key, verified.id);
   }
 
@@ -226,15 +285,19 @@ export async function rewriteCareParent(
     `update public.${table} set ${column}=$1 where tenant_id=$2 and id=$3`,
     [doc.serialize(), tenant, id],
   );
+
   const { rowCount } = await db.query(
     `select distinct asset_id from public.media_uses where tenant_id=$1 and ${parentColumn}=$2 and asset_id=any($3::uuid[])`,
     [tenant, id, [...saved.values()]],
   );
-  if (rowCount !== saved.size)
+
+  if (rowCount !== saved.size) {
     throw new CareImportError(
       "attachment_verification_failed",
       "Attachment verification failed",
     );
+  }
+
   return saved.size;
 }
 
@@ -248,36 +311,54 @@ const SUPABASE_HOST = /(?:^|\.)supabase\.(?:co|com)$/i;
 
 function hostedStorageRef(hostname) {
   const match = HOSTED_STORAGE_REF.exec(hostname);
+
   return match ? match[1].toLowerCase() : null;
 }
 
 function hostedDatabaseRef(url) {
   const host = url.hostname.toLowerCase();
   const direct = HOSTED_DB_DIRECT_REF.exec(host);
-  if (direct) return direct[1].toLowerCase();
+
+  if (direct) {
+    return direct[1].toLowerCase();
+  }
+
   if (SUPABASE_POOLER_HOST.test(host)) {
     const user = decodeURIComponent(url.username);
     const pooler = POOLER_USER_REF.exec(user);
+
     return pooler ? pooler[1].toLowerCase() : null;
   }
+
   return null;
 }
 
 function parseApprovedOrigins(approvedOrigins) {
-  if (!approvedOrigins) return new Set();
+  if (!approvedOrigins) {
+    return new Set();
+  }
+
   const entries = Array.isArray(approvedOrigins)
     ? approvedOrigins
     : String(approvedOrigins).split(",");
+
   const parsed = new Set();
+
   for (const raw of entries) {
     const trimmed = String(raw).trim();
-    if (!trimmed) continue;
+
+    if (!trimmed) {
+      continue;
+    }
+
     let url;
+
     try {
       url = new URL(trimmed);
     } catch {
       throw new Error("Unapproved admin base URL");
     }
+
     if (
       url.protocol !== "https:" ||
       url.username ||
@@ -288,8 +369,10 @@ function parseApprovedOrigins(approvedOrigins) {
     ) {
       throw new Error("Unapproved admin base URL");
     }
+
     parsed.add(url.origin.toLowerCase());
   }
+
   return parsed;
 }
 
@@ -298,12 +381,14 @@ export function assertApprovedAdminBaseUrl(
   { approvedOrigins, storage } = {},
 ) {
   let adminUrl;
+
   try {
     adminUrl =
       adminBaseUrl instanceof URL ? adminBaseUrl : new URL(adminBaseUrl);
   } catch {
     throw new Error("Unapproved admin base URL");
   }
+
   if (
     adminUrl.username ||
     adminUrl.password ||
@@ -312,48 +397,63 @@ export function assertApprovedAdminBaseUrl(
   ) {
     throw new Error("Unapproved admin base URL");
   }
+
   if (!["", "/", "/admin", "/admin/"].includes(adminUrl.pathname)) {
     throw new Error("Unapproved admin base URL");
   }
+
   const hostname = adminUrl.hostname.toLowerCase();
   const adminIsLoopback = LOOPBACK_HOSTS.has(hostname);
+
   if (storage !== undefined) {
     let storageUrl;
+
     try {
       storageUrl = storage instanceof URL ? storage : new URL(storage);
     } catch {
       throw new Error("Unapproved admin base URL");
     }
+
     const storageIsLoopback = LOOPBACK_HOSTS.has(
       storageUrl.hostname.toLowerCase(),
     );
+
     if (adminIsLoopback !== storageIsLoopback) {
       throw new Error("Unapproved admin base URL");
     }
   }
+
   if (adminIsLoopback) {
     if (adminUrl.protocol !== "http:" && adminUrl.protocol !== "https:") {
       throw new Error("Unapproved admin base URL");
     }
+
     return adminUrl;
   }
+
   if (adminUrl.protocol !== "https:" || adminUrl.port !== "") {
     throw new Error("Unapproved admin base URL");
   }
+
   const labels = hostname.split(".");
+
   if (labels.length < 2 || !labels.every((label) => DNS_LABEL.test(label))) {
     throw new Error("Unapproved admin base URL");
   }
+
   const matchesCoreSuffix = CORE_ADMIN_SUFFIXES.some(
     (suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`),
   );
+
   const allowedOriginSet = parseApprovedOrigins(approvedOrigins);
+
   if (
     !matchesCoreSuffix &&
     !allowedOriginSet.has(adminUrl.origin.toLowerCase())
   ) {
     throw new Error("Unapproved admin base URL");
   }
+
   return adminUrl;
 }
 
@@ -366,46 +466,68 @@ export function assertMatchingImportTargets({
   if (environment?.PGHOSTADDR || environment?.PGSERVICE) {
     throw new Error("Database URL must not contain routing overrides");
   }
+
   const rawDbUrl = dbUrl instanceof URL ? dbUrl.href : String(dbUrl);
   const storageUrl = storage instanceof URL ? storage : new URL(storage);
   const databaseUrl = dbUrl instanceof URL ? dbUrl : new URL(rawDbUrl);
+
   if (databaseUrlRoutingOverrides(databaseUrl).length > 0) {
     throw new Error("Database URL must not contain routing overrides");
   }
+
   const dbProblem = databaseUrlProblem(rawDbUrl);
+
   if (dbProblem !== null) {
     throw new Error(`Invalid database URL: ${dbProblem}`);
   }
+
   if (storageUrl.username || storageUrl.password) {
     throw new Error("Invalid service origin");
   }
+
   const storageHost = storageUrl.hostname.toLowerCase();
   const dbHost = databaseUrl.hostname.toLowerCase();
+
   const storageIsLoopback =
     LOOPBACK_HOSTS.has(storageHost) &&
     (storageUrl.protocol === "http:" || storageUrl.protocol === "https:");
+
   const dbIsLoopback = isLoopbackDatabaseUrl(databaseUrl);
+
   const storageRef =
     storageUrl.protocol === "https:" ? hostedStorageRef(storageHost) : null;
+
   const dbRef = hostedDatabaseRef(databaseUrl);
+
   const storageIsHostedSupabase =
     Boolean(storageRef) || SUPABASE_HOST.test(storageHost);
+
   const dbIsHostedSupabase = Boolean(dbRef) || SUPABASE_HOST.test(dbHost);
   const expected = expectedProjectRef?.trim().toLowerCase() || null;
 
   if (expected) {
-    if (!storageRef || !dbRef || storageRef !== expected || dbRef !== expected)
+    if (
+      !storageRef ||
+      !dbRef ||
+      storageRef !== expected ||
+      dbRef !== expected
+    ) {
       throw new Error(
         "Database and Storage targets identify different projects",
       );
+    }
+
     return;
   }
+
   if (storageIsLoopback && dbIsLoopback) {
     return;
   }
+
   if (storageRef && dbRef && storageRef === dbRef) {
     return;
   }
+
   if (
     storageIsHostedSupabase ||
     dbIsHostedSupabase ||
@@ -413,6 +535,7 @@ export function assertMatchingImportTargets({
   ) {
     throw new Error("Database and Storage targets identify different projects");
   }
+
   throw new Error(
     "Unverified hosted import targets require matching Supabase project refs",
   );
@@ -420,7 +543,11 @@ export function assertMatchingImportTargets({
 
 function setting(name) {
   const value = process.env[name];
-  if (!value) throw new Error(`Missing ${name}`);
+
+  if (!value) {
+    throw new Error(`Missing ${name}`);
+  }
+
   return value;
 }
 
@@ -432,17 +559,20 @@ export async function readCareOriginal({
   metadata,
 }) {
   const length = Number(metadata?.size);
+
   if (
     !Number.isSafeInteger(length) ||
     length <= 0 ||
-    length > 4000000 ||
+    length > 4_000_000 ||
     !metadata?.eTag ||
     !["image/jpeg", "image/png", "image/webp"].includes(metadata.mimetype)
-  )
+  ) {
     throw new CareImportError("unsupported_original", "Unsupported original");
+  }
+
   const original = await fetch(
     new URL(
-      "/storage/v1/object/authenticated/document-uploads/" + key,
+      `/storage/v1/object/authenticated/document-uploads/${key}`,
       storage,
     ),
     {
@@ -450,21 +580,27 @@ export async function readCareOriginal({
       redirect: "error",
     },
   );
+
   if (
     !original.ok ||
     original.headers.get("etag") !== metadata.eTag ||
     Number(original.headers.get("content-length")) !== length
-  )
+  ) {
     throw new CareImportError(
       "original_version_unverified",
       "Original version unverified",
     );
+  }
+
   const file = await original.blob();
-  if (file.size !== length || file.type !== metadata.mimetype)
+
+  if (file.size !== length || file.type !== metadata.mimetype) {
     throw new CareImportError(
       "original_bytes_unverified",
       "Original bytes unverified",
     );
+  }
+
   return file;
 }
 
@@ -491,15 +627,19 @@ export async function importCareParents(
   let changed = 0;
   let unresolved = 0;
   const remainingByPurpose = {};
+
   for (const [purpose, [table, column]] of Object.entries(parents)) {
     const predicate = legacyCareMatchPredicate(column);
+
     const { rows } = await db.query(
       `select id from public.${table} where tenant_id=$1 and author_user_id=$2 and ${predicate} order by id`,
       [tenant, author, legacy],
     );
+
     for (const { id } of rows) {
       try {
         await db.query("BEGIN");
+
         const count = await rewriteCareParent(db, {
           purpose,
           id,
@@ -508,6 +648,7 @@ export async function importCareParents(
           storage,
           store,
         });
+
         await db.query("COMMIT");
         changed += count;
       } catch (error) {
@@ -516,25 +657,31 @@ export async function importCareParents(
         onFailure?.(formatParentFailure({ parentId: id, purpose, error }));
       }
     }
+
     const {
       rows: [remaining],
     } = await db.query(
       `select count(*) from public.${table} where tenant_id=$1 and author_user_id=$2 and ${predicate}`,
       [tenant, author, legacy],
     );
+
     remainingByPurpose[purpose] = Number(remaining.count);
   }
+
   return { changed, unresolved, remaining: remainingByPurpose };
 }
 
 async function main() {
-  const tenant = setting("CARE_TENANT_ID"),
-    author = setting("CARE_AUTHOR_ID");
+  const tenant = setting("CARE_TENANT_ID");
+  const author = setting("CARE_AUTHOR_ID");
+
   const storage = new URL(setting("NEXT_PUBLIC_SUPABASE_URL"));
+
   const admin = assertApprovedAdminBaseUrl(setting("CARE_ADMIN_BASE_URL"), {
     storage,
     approvedOrigins: process.env.CARE_APPROVED_ADMIN_ORIGINS,
   });
+
   if (
     storage.username ||
     storage.password ||
@@ -543,11 +690,14 @@ async function main() {
       (storage.protocol === "http:" &&
         LOOPBACK_HOSTS.has(storage.hostname.toLowerCase()))
     )
-  )
+  ) {
     throw new Error("Invalid service origin");
+  }
+
   const auth = {
     authorization: `Bearer ${setting("CARE_AUTHOR_ACCESS_TOKEN")}`,
   };
+
   const dbUrl = setting("CARE_IMPORT_DATABASE_URL");
   assertMatchingImportTargets({
     storage,
@@ -555,9 +705,11 @@ async function main() {
     expectedProjectRef: process.env.CARE_EXPECTED_PROJECT_REF,
     environment: process.env,
   });
-  const db = new pg.Client({
+
+  const db = new Client({
     connectionString: dbUrl,
   });
+
   async function store(key, metadata, purpose) {
     const file = await readCareOriginal({
       storage,
@@ -566,12 +718,14 @@ async function main() {
       key,
       metadata,
     });
+
     const form = new FormData();
     form.set("purpose", purpose);
     form.set("file", file, "care-image");
+
     const uploaded = await fetch(
       new URL(
-        admin.pathname.replace(/\/$/, "") + "/api/upload/editor-image",
+        `${admin.pathname.replace(/\/$/, "")}/api/upload/editor-image`,
         admin,
       ),
       {
@@ -586,19 +740,27 @@ async function main() {
         redirect: "error",
       },
     );
-    if (uploaded.status !== 201)
+
+    if (uploaded.status !== 201) {
       throw new CareImportError("care_upload_refused", "Care upload refused");
+    }
+
     const match = new RegExp(`^/api/media/(${uuid})$`).exec(
       (await uploaded.json()).url,
     );
-    if (!match)
+
+    if (!match) {
       throw new CareImportError(
         "invalid_custody_response",
         "Invalid custody response",
       );
+    }
+
     return match[1];
   }
+
   await db.connect();
+
   try {
     const result = await importCareParents(db, {
       tenant,
@@ -609,25 +771,31 @@ async function main() {
         console.error("Care import parent failure", JSON.stringify(failure));
       },
     });
+
     for (const [purpose, remainingCount] of Object.entries(result.remaining)) {
       console.log(purpose, "remaining rows", remainingCount);
-      if (remainingCount > 0) process.exitCode = 1;
+
+      if (remainingCount > 0) {
+        process.exitCode = 1;
+      }
     }
+
     console.log(
       "Imported references",
       result.changed,
       "unverified rows",
       result.unresolved,
     );
-    if (result.unresolved) process.exitCode = 1;
+
+    if (result.unresolved) {
+      process.exitCode = 1;
+    }
   } finally {
     await db.end();
   }
 }
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+
+if (invokedDirectly(import.meta.url)) {
   main().catch(() => {
     console.error(
       "Care import failed. Check the configured database and author session.",

@@ -8,50 +8,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CannedResponseList } from "../../../../../../../apps/admin/features/support-hub/components/settings/canned-responses/CannedResponseList";
 
 import type { SupportCannedResponse } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const hooks = vi.hoisted(() => ({
-  rows: [] as SupportCannedResponse[],
-  save: vi.fn(),
-  confirm: vi.fn(),
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({
-    useSupportCannedResponses: () => ({
-      data: hooks.rows,
-      isLoading: false,
-      isError: false,
-      isReady: true,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportCannedResponse: () => ({
-      mutateAsync: hooks.save,
-      isPending: false,
-    }),
-    useDeleteSupportCannedResponse: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => hooks.confirm }),
-);
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { supportQueries, supportWriteBody } from "../support-fixture";
 
 function response(
   id: string,
@@ -68,13 +32,16 @@ function response(
     ownerAgentId: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
-  } as SupportCannedResponse;
+  };
 }
 
 function titleField(): HTMLInputElement {
-  return within(screen.getByRole("dialog")).getByRole("textbox", {
-    name: "Title",
-  }) as HTMLInputElement;
+  return within(screen.getByRole("dialog")).getByRole<HTMLInputElement>(
+    "textbox",
+    {
+      name: "Title",
+    },
+  );
 }
 
 async function waitForClosed() {
@@ -92,34 +59,64 @@ function clickCancel() {
 /** Cancel an edited form and answer the discard question. */
 async function cancelAndDiscard() {
   clickCancel();
+
   const prompt = await screen.findByRole("alertdialog", {
     name: "Discard unsaved changes?",
   });
+
   fireEvent.click(
     within(prompt).getByRole("button", { name: "Discard changes" }),
   );
   await waitForClosed();
 }
 
-beforeEach(() => {
-  hooks.rows = [
+function renderResponses() {
+  const { client, wrapper, fetchSupport } = supportQueries();
+  const original = response("canned-address", "Address change", "address");
+
+  const rows = [
     response("canned-receipt", "Receipt resend", "receipt"),
-    response("canned-address", "Address change", "address"),
+    original,
   ];
-  hooks.save.mockReset().mockResolvedValue({});
-  hooks.confirm.mockReset().mockResolvedValue(false);
-});
+
+  client.setQueryData(keys.cannedResponses, rows);
+
+  const save = vi.fn<(body: ReturnType<typeof supportWriteBody>) => void>();
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (
+      path === "/api/admin/support/canned-responses/canned-address" &&
+      init.method === "PATCH"
+    ) {
+      const body = supportWriteBody(init);
+      save(body);
+
+      return Response.json({ cannedResponse: { ...original, ...body } });
+    }
+
+    if (path !== "/api/admin/support/canned-responses") {
+      throw new Error(`Unexpected canned response request: ${path}`);
+    }
+
+    return Response.json({ cannedResponses: rows });
+  });
+  render(<CannedResponseList />, { wrapper });
+
+  return save;
+}
+
 afterEach(cleanup);
 
 describe("Settings record editor sheet", () => {
   it("opens an edit beside the list, titled with the record, with one Cancel and one Save", () => {
-    render(<CannedResponseList />);
+    renderResponses();
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );
+
     const sheet = screen.getByRole("dialog", {
       name: "Edit “Receipt resend”",
     });
+
     expect(
       within(sheet).getAllByRole("button", { name: "Cancel" }),
     ).toHaveLength(1);
@@ -132,7 +129,7 @@ describe("Settings record editor sheet", () => {
   });
 
   it("closes an unchanged editor at once", async () => {
-    render(<CannedResponseList />);
+    renderResponses();
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );
@@ -142,16 +139,18 @@ describe("Settings record editor sheet", () => {
   });
 
   it("asks before dropping unsaved changes, and keeps them when staff stay", async () => {
-    render(<CannedResponseList />);
+    renderResponses();
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );
     fireEvent.change(titleField(), { target: { value: "Receipt (edited)" } });
 
     clickCancel();
+
     const prompt = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
     });
+
     fireEvent.click(
       within(prompt).getByRole("button", { name: "Keep editing" }),
     );
@@ -160,25 +159,23 @@ describe("Settings record editor sheet", () => {
 
     // Escape asks the same question instead of closing.
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(
-      await screen.findByRole("alertdialog", {
+    await expect(
+      screen.findByRole("alertdialog", {
         name: "Discard unsaved changes?",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     // The sheet stays open (hidden from the accessibility tree behind the
     // question) with the draft intact.
     expect(
-      (
-        within(screen.getByRole("dialog", { hidden: true })).getByRole(
-          "textbox",
-          { name: "Title", hidden: true },
-        ) as HTMLInputElement
-      ).value,
+      within(
+        screen.getByRole("dialog", { hidden: true }),
+      ).getByRole<HTMLInputElement>("textbox", { name: "Title", hidden: true })
+        .value,
     ).toBe("Receipt (edited)");
   });
 
   it("starts the next record from its own saved values and saves it under its own id", async () => {
-    render(<CannedResponseList />);
+    const save = renderResponses();
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );
@@ -192,10 +189,11 @@ describe("Settings record editor sheet", () => {
     );
     expect(titleField().value).toBe("Address change");
     expect(
-      (
-        within(screen.getByRole("dialog")).getByRole("textbox", {
+      within(screen.getByRole("dialog")).getByRole<HTMLInputElement>(
+        "textbox",
+        {
           name: "Shortcode",
-        }) as HTMLInputElement
+        },
       ).value,
     ).toBe("address");
 
@@ -206,7 +204,7 @@ describe("Settings record editor sheet", () => {
       }),
     );
     await waitFor(() =>
-      expect(hooks.save).toHaveBeenCalledWith(
+      expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
           id: "canned-address",
           title: "Address update",
@@ -219,7 +217,7 @@ describe("Settings record editor sheet", () => {
   });
 
   it("reopens a discarded record with its saved values", async () => {
-    render(<CannedResponseList />);
+    renderResponses();
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );
@@ -232,7 +230,7 @@ describe("Settings record editor sheet", () => {
   });
 
   it("starts a blank draft for a new response, ready to create", async () => {
-    render(<CannedResponseList />);
+    renderResponses();
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );

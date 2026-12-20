@@ -15,6 +15,7 @@ export interface CrmRelatedLinkReference {
 }
 
 export type DuplicateConfidence = "none" | "low" | "medium" | "high";
+
 export type DuplicateRecommendation =
   | "ignore"
   | "merge_candidate"
@@ -26,7 +27,7 @@ export interface CrmIdentityFingerprintInput {
   entityId: string;
   displayName?: string | null;
   primaryEmail?: string | null;
-  phones?: Array<string | null | undefined>;
+  phones?: (string | null | undefined)[];
   organizationName?: string | null;
 }
 

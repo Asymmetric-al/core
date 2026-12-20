@@ -1,73 +1,22 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
-
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { useTasks } from "@asym/lib/hooks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
+import TasksPage, {
+  TasksPageView,
+} from "../../../../../../apps/missionary/app/tasks/page-client";
+import { serveTasks, taskList } from "./task-requests";
 
-const state = vi.hoisted(() => ({
-  tasks: [] as Task[],
-  error: null as string | null,
-  loading: false,
-  refresh: vi.fn(),
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    refresh: state.refresh,
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: vi.fn(),
-    moveTask: vi.fn(),
-    loading: state.loading,
-    error: state.error,
-    filteredTasks: state.tasks,
-    stats: {
-      notStarted: 0,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
-    },
-  }),
-}));
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
-beforeEach(() => {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addEventListener() {},
-    removeEventListener() {},
-    addListener() {},
-    removeListener() {},
-    dispatchEvent: () => false,
-  }));
-  // The loading skeleton measures itself.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  state.tasks = [];
-  state.error = "Fixture load failure";
-  state.loading = false;
-  state.refresh.mockReset();
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+afterEach(cleanup);
 
 const task: Task = {
   id: "task-1",
@@ -81,70 +30,104 @@ const task: Task = {
   updated_at: "2026-10-04T00:00:00Z",
 };
 
-function startRetry() {
-  const view = render(<TasksPage />);
+function failure(error: string) {
+  return Response.json({ error }, { status: 500 });
+}
+
+function failedRead() {
+  const retry = Promise.withResolvers<Response>();
+  const refresh = vi.fn(() => retry.promise);
+  const first = failure("Fixture load failure");
+  let initial = true;
+  serveTasks(() => {
+    if (initial) {
+      initial = false;
+
+      return first;
+    }
+
+    return refresh();
+  });
+
+  return { retry, refresh };
+}
+
+async function startRetry() {
+  const { retry, refresh } = failedRead();
+  await act(async () => {
+    render(<TasksPage />);
+  });
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
-  expect(state.refresh).toHaveBeenCalledOnce();
-  state.error = null;
-  state.loading = true;
-  view.rerender(<TasksPage />);
+  expect(refresh).toHaveBeenCalledOnce();
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
-  return { view, button };
+
+  return { retry, button };
 }
 
-it("keeps focus on Try again while tasks reload, then lands on the page heading", () => {
-  const { view, button } = startRetry();
-  state.loading = false;
-  state.tasks = [task];
-  view.rerender(<TasksPage />);
+test("keeps focus on Try again while tasks reload, then lands on the page heading", async () => {
+  const { retry, button } = await startRetry();
+  await act(async () => retry.resolve(taskList([task])));
   expect(button.isConnected).toBe(false);
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { level: 1, name: "Tasks" }),
   );
 });
 
-it("leaves focus on Try again when the tasks still can't load", () => {
-  const { view, button } = startRetry();
-  state.loading = false;
-  state.error = "Still failing";
-  view.rerender(<TasksPage />);
+test("leaves focus on Try again when the tasks still can't load", async () => {
+  const { retry, button } = await startRetry();
+  await act(async () => retry.resolve(failure("Still failing")));
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).not.toBe("true");
   expect(screen.getByRole("alert").textContent).toContain("Still failing");
 });
 
-it("lands on the page heading when the tasks recover on their own while Try again has focus", () => {
-  const view = render(<TasksPage />);
+test("lands on the page heading when the tasks recover on their own while Try again has focus", async () => {
+  const { retry } = failedRead();
+  const reconnect = vi.fn<() => Promise<void>>();
+
+  function ConnectedTasks() {
+    const source = useTasks();
+    React.useEffect(() => {
+      reconnect.mockImplementation(source.refresh);
+    }, [source.refresh]);
+
+    return <TasksPageView source={source} />;
+  }
+
+  await act(async () => {
+    render(<ConnectedTasks />);
+  });
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
 
   // A refetch the missionary did not ask for (on reconnect, say) loads the
   // tasks, removing the button the keyboard is on.
-  state.error = null;
-  state.tasks = [task];
-  view.rerender(<TasksPage />);
+  await act(async () => {
+    const done = reconnect();
+    retry.resolve(taskList([task]));
+    await done;
+  });
   expect(button.isConnected).toBe(false);
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { level: 1, name: "Tasks" }),
   );
 });
 
-it("announces again when the tasks fail with the same message", () => {
-  const view = render(<TasksPage />);
+test("announces again when the tasks fail with the same message", async () => {
+  const { retry } = failedRead();
+  await act(async () => {
+    render(<TasksPage />);
+  });
   const firstAlert = screen.getByRole("alert");
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
-  state.error = null;
-  state.loading = true;
-  view.rerender(<TasksPage />);
-  state.loading = false;
-  state.error = "Fixture load failure";
-  view.rerender(<TasksPage />);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => retry.resolve(failure("Fixture load failure")));
   expect(document.activeElement).toBe(button);
   const alert = screen.getByRole("alert");
   // A new alert node, so the unchanged message is read out again.

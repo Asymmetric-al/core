@@ -1,4 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import {
   act,
   cleanup,
@@ -8,51 +11,33 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkersDirectory } from "../../../../../../apps/admin/features/mission-control/workers/workers-directory";
+import type { Worker } from "../../../../../../apps/admin/features/mission-control/workers/workers-api";
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const state = vi.hoisted(() => ({ search: "", caps: [] as string[] }));
+const caps: string[] = [];
+
+const state = { search: "", caps };
 
 const ORGANIZATION = "00000000-0000-4000-8000-0000000000f1";
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({
-    capabilities: state.caps,
-    tenant: {
-      id: "00000000-0000-4000-8000-0000000000f1",
-      name: "Give Hope",
-      slug: "give-hope",
-    },
-  }),
-}));
-
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...rest
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
-
-function worker(id: string, overrides: Record<string, unknown> = {}) {
+function worker(id: string, overrides: Partial<Worker> = {}): Worker {
   return {
     assignmentId: id,
     partyId: `${id.slice(0, -4)}d0d1`,
@@ -69,17 +54,25 @@ function worker(id: string, overrides: Record<string, unknown> = {}) {
 }
 
 const A = "00000000-0000-4000-8000-00000000aaaa";
+
 const ENTITY_ONE = {
   id: "00000000-0000-4000-8000-0000000000e1",
   name: "Give Hope US",
 };
+
 const ENTITY_TWO = {
   id: "00000000-0000-4000-8000-0000000000e2",
   name: "Give Hope UK",
 };
+
 const B = "00000000-0000-4000-8000-00000000bbbb";
 
-const fetchMock = vi.fn();
+type WorkerReply = ReturnType<typeof reply>;
+
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<WorkerReply>>();
+
+const staff = { id: "staff-user", email: "staff@example.test" };
 let client: QueryClient;
 
 function reply(status: number, body: unknown) {
@@ -90,7 +83,11 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   state.search = "";
   state.caps = [];
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user: staff }))
+      : fetchMock(url, init),
+  );
   fetchMock.mockReset();
   vi.stubGlobal(
     "ResizeObserver",
@@ -120,7 +117,20 @@ afterEach(() => {
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <WorkersDirectory />
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: staff.id,
+          email: staff.email,
+          tenantId: ORGANIZATION,
+          role: "staff",
+          capabilities: state.caps,
+          tenant: { id: ORGANIZATION, name: "Give Hope", slug: "give-hope" },
+        })}
+      >
+        <SearchParamsContext value={new URLSearchParams(state.search)}>
+          <WorkersDirectory />
+        </SearchParamsContext>
+      </MCProvider>
     </QueryClientProvider>,
   );
 }
@@ -146,19 +156,31 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     const table = await screen.findByRole("table", { name: "Workers" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
+    const row = rows[0];
+    assert.isDefined(row);
+    expect(within(row).getByText("Security level unreviewed")).toBeTruthy();
+    const row1 = rows[0];
+    assert.isDefined(row1);
+    expect(within(row1).getByText("Standard")).toBeTruthy();
+    const row2 = rows[0];
+    assert.isDefined(row2);
+    expect(within(row2).getByText("Linked")).toBeTruthy();
+    const row3 = rows[1];
+    assert.isDefined(row3);
+    expect(within(row3).queryByText("Security level unreviewed")).toBeNull();
+    const row4 = rows[1];
+    assert.isDefined(row4);
+    expect(within(row4).getByText("Restricted")).toBeTruthy();
+    const row5 = rows[1];
+    assert.isDefined(row5);
+    expect(within(row5).getByText("Do not publish")).toBeTruthy();
+    const row6 = rows[1];
+    assert.isDefined(row6);
+    expect(within(row6).getByText("Alias: Birch")).toBeTruthy();
+    const row7 = rows[1];
+    assert.isDefined(row7);
     expect(
-      within(rows[0]!).getByText("Security level unreviewed"),
-    ).toBeTruthy();
-    expect(within(rows[0]!).getByText("Standard")).toBeTruthy();
-    expect(within(rows[0]!).getByText("Linked")).toBeTruthy();
-    expect(
-      within(rows[1]!).queryByText("Security level unreviewed"),
-    ).toBeNull();
-    expect(within(rows[1]!).getByText("Restricted")).toBeTruthy();
-    expect(within(rows[1]!).getByText("Do not publish")).toBeTruthy();
-    expect(within(rows[1]!).getByText("Alias: Birch")).toBeTruthy();
-    expect(
-      within(rows[1]!)
+      within(row7)
         .getByRole("link", { name: "Worker bbbb" })
         .getAttribute("href"),
     ).toBe(`/workers/${B}`);
@@ -176,9 +198,11 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       }),
     );
     const view = show();
+
     const table = await screen.findByRole("table", {
       name: "Unreviewed workers",
     });
+
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     expect(
       within(table)
@@ -205,11 +229,9 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     client.clear();
     fetchMock.mockResolvedValue(reply(200, { workers: [worker(B)] }));
     show();
-    expect(
-      await screen.findByText(
-        "No worker's security level is waiting for review.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No worker's security level is waiting for review."),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps each worker's name, review state, alias and login available on a narrow screen", async () => {
@@ -233,7 +255,9 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       }),
     );
     show();
-    expect(await screen.findByPlaceholderText("Search workers")).toBeTruthy();
+    await expect(
+      screen.findByPlaceholderText("Search workers"),
+    ).resolves.toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(
       screen.getByRole("link", { name: "Worker aaaa" }).getAttribute("href"),
@@ -244,17 +268,19 @@ describe("AL-2678 r2b1: the workers' directory", () => {
   });
 
   it("says when there are no workers, shows nothing but a skeleton while loading, and on a failed read offers Try again", async () => {
-    let resolve: (value: unknown) => void = () => {};
+    let finishRead: ((value: WorkerReply) => void) | undefined;
+
     fetchMock.mockReturnValueOnce(
-      new Promise((done) => {
-        resolve = done;
+      new Promise<WorkerReply>((resolve) => {
+        finishRead = resolve;
       }),
     );
     const view = show();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByText("No workers yet.")).toBeNull();
-    resolve(reply(200, { workers: [] }));
-    expect(await screen.findByText("No workers yet.")).toBeTruthy();
+    assert.isDefined(finishRead);
+    finishRead(reply(200, { workers: [] }));
+    await expect(screen.findByText("No workers yet.")).resolves.toBeTruthy();
     view.unmount();
     client.clear();
     fetchMock.mockResolvedValue(reply(500, { error: "x" }));
@@ -273,13 +299,16 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     const workers = Array.from({ length: 30 }, (_, i) =>
       worker(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`),
     );
+
     fetchMock.mockResolvedValue(reply(200, { workers }));
     show();
+
     const names = () =>
       screen
         .getAllByRole("link")
         .map((link) => link.textContent ?? "")
         .filter((text) => /^Worker \d{4}$/.test(text));
+
     await waitFor(() => expect(names()).toHaveLength(20));
     expect(names()[0]).toBe("Worker 0000");
     fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
@@ -290,22 +319,29 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     });
     await waitFor(() => expect(names()).toEqual(["Worker 0007"]));
   });
+
   it("with the capability, Add worker opens a form that validates on submit (display name, legal name and reason marked, focus on the first), keeps the legal name out of Session Replay, sends the names and reason, closes and reads the list again; without the capability there is no Add worker (WP5 rest 2b, create_worker's form; red: no Add worker)", async () => {
     state.caps = ["safety.restrict_publication"];
-    let posted: unknown = null;
+    let posted: object | null = null;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        posted = JSON.parse(String(init.body));
+        const body: unknown = JSON.parse(z.string().parse(init.body));
+        assert(body instanceof Object && !Array.isArray(body));
+        posted = body;
+
         return reply(201, { worker: worker(A) });
       }
-      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+
+      if (url.endsWith("/api/admin/workers/legal-entities")) {
         return reply(200, { legalEntities: [ENTITY_ONE] });
+      }
+
       return reply(200, { workers: [] });
     });
+
     const reads = () =>
-      fetchMock.mock.calls.filter(
-        ([, init]) => (init as RequestInit | undefined)?.method !== "POST",
-      ).length;
+      fetchMock.mock.calls.filter(([, init]) => init?.method !== "POST").length;
+
     const view = show();
     fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
     const dialog = await screen.findByRole("dialog");
@@ -344,9 +380,10 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     client.clear();
     state.caps = [];
     show();
-    expect(await screen.findByText("No workers yet.")).toBeTruthy();
+    await expect(screen.findByText("No workers yet.")).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add worker" })).toBeNull();
   });
+
   async function openFilledAddWorker(
     answer: (body: unknown) => { status: number; body: unknown },
     entities = [ENTITY_ONE, ENTITY_TWO],
@@ -355,13 +392,17 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     const posted: unknown[] = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        const body = JSON.parse(String(init.body));
+        const body: unknown = JSON.parse(z.string().parse(init.body));
         posted.push(body);
         const { status, body: replyBody } = answer(body);
+
         return reply(status, replyBody);
       }
-      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+
+      if (url.endsWith("/api/admin/workers/legal-entities")) {
         return reply(200, { legalEntities: entities });
+      }
+
       return reply(200, { workers: [] });
     });
     show();
@@ -376,6 +417,7 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "New field worker" },
     });
+
     return { dialog, posted };
   }
 
@@ -384,9 +426,11 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       status: 201,
       body: { worker: worker(A) },
     }));
+
     const group = await within(dialog).findByRole("radiogroup", {
       name: "Legal entity",
     });
+
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
     await waitFor(() =>
       expect(group.getAttribute("aria-invalid")).toBe("true"),
@@ -423,13 +467,16 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         code: "LEGAL_ENTITY_NOT_FOUND",
       },
     }));
+
     fireEvent.click(
       await within(dialog).findByRole("radio", { name: "Give Hope US" }),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
+
     const group = within(dialog).getByRole("radiogroup", {
       name: "Legal entity",
     });
+
     await waitFor(() =>
       expect(group.getAttribute("aria-invalid")).toBe("true"),
     );
@@ -439,19 +486,23 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  async function openAddWorker(entitiesReply: () => Promise<unknown>) {
+  async function openAddWorker(entitiesReply: () => Promise<WorkerReply>) {
     state.caps = ["safety.restrict_publication"];
     const posted: unknown[] = [];
     let entityReads = 0;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        posted.push(JSON.parse(String(init.body)));
+        posted.push(JSON.parse(z.string().parse(init.body)));
+
         return reply(201, { worker: worker(A) });
       }
-      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
+
+      if (url.endsWith("/api/admin/workers/legal-entities")) {
         entityReads += 1;
-        return entitiesReply();
+
+        return await entitiesReply();
       }
+
       return reply(200, { workers: [] });
     });
     show();
@@ -466,16 +517,23 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "New field worker" },
     });
+
     return { dialog, posted, reads: () => entityReads };
   }
+
   const refetchEntities = () =>
     act(() =>
       client.refetchQueries({ queryKey: ["admin", "worker-legal-entities"] }),
     );
 
   it("keeps the entered worker details and requires no entity choice when a delayed read finds one entity", async () => {
-    const entities = Promise.withResolvers<ReturnType<typeof reply>>();
-    const { dialog, posted } = await openAddWorker(() => entities.promise);
+    let releaseEntities: ((value: WorkerReply) => void) | undefined;
+
+    const entities = new Promise<WorkerReply>((resolve) => {
+      releaseEntities = resolve;
+    });
+
+    const { dialog, posted } = await openAddWorker(() => entities);
     const form = within(dialog);
     const submit = form.getByRole("button", { name: "Add worker" });
     const reason = form.getByLabelText("Reason");
@@ -487,7 +545,8 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     expect(posted).toEqual([]);
     expect(document.activeElement).toBe(reason);
 
-    entities.resolve(reply(200, { legalEntities: [ENTITY_ONE] }));
+    assert.isDefined(releaseEntities);
+    releaseEntities(reply(200, { legalEntities: [ENTITY_ONE] }));
     await waitFor(() =>
       expect(form.queryByText("Loading the legal entities…")).toBeNull(),
     );
@@ -510,23 +569,23 @@ describe("AL-2678 r2b1: the workers' directory", () => {
   });
 
   it("issue 2835 item 1 (28 November): while the legal-entity list is loading Add worker says so and sends nothing; when the read failed it says so, offers Try again and sends nothing; Try again loads the list (red: the picker is hidden and the worker is sent with no entity)", async () => {
-    let answer: (value: unknown) => void = () => undefined;
-    let next: () => Promise<unknown> = () =>
+    let answer: (value: WorkerReply) => void = () => undefined;
+
+    let next: () => Promise<WorkerReply> = () =>
       new Promise((resolve) => {
         answer = resolve;
       });
+
     const { dialog, posted } = await openAddWorker(() => next());
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
-    expect(
-      await within(dialog).findByText("Loading the legal entities…"),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText("Loading the legal entities…"),
+    ).resolves.toBeTruthy();
     expect(posted).toEqual([]);
     await act(async () => answer(reply(500, { error: "down" })));
-    expect(
-      await within(dialog).findByText(
-        "The legal entities could not be loaded.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText("The legal entities could not be loaded."),
+    ).resolves.toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
     await act(async () => undefined);
     expect(posted).toEqual([]);
@@ -536,25 +595,24 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         name: "Load the legal entities again",
       }),
     );
-    expect(
-      await within(dialog).findByRole("radiogroup", { name: "Legal entity" }),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByRole("radiogroup", { name: "Legal entity" }),
+    ).resolves.toBeTruthy();
   });
 
   it("issue 2835 item 1: a list that loaded and then failed to refresh shows no earlier list and sends nothing; a refusal naming the legal entity reads the list again (red: the stale list stays, and the refusal reads nothing)", async () => {
-    let next: () => Promise<unknown> = async () =>
+    let next: () => Promise<WorkerReply> = async () =>
       reply(200, { legalEntities: [ENTITY_ONE, ENTITY_TWO] });
+
     const { dialog, posted } = await openAddWorker(() => next());
     fireEvent.click(
       await within(dialog).findByRole("radio", { name: "Give Hope UK" }),
     );
     next = async () => reply(500, { error: "down" });
     await refetchEntities();
-    expect(
-      await within(dialog).findByText(
-        "The legal entities could not be loaded.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      within(dialog).findByText("The legal entities could not be loaded."),
+    ).resolves.toBeTruthy();
     expect(
       within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
     ).toBeNull();
@@ -567,17 +625,21 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     state.caps = ["safety.restrict_publication"];
     let reads = 0;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST")
+      if (init?.method === "POST") {
         return reply(422, {
           error: "Choose the legal entity this worker serves under.",
           code: "LEGAL_ENTITY_REQUIRED",
         });
-      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
+      }
+
+      if (url.endsWith("/api/admin/workers/legal-entities")) {
         reads += 1;
+
         return reply(200, {
           legalEntities: reads === 1 ? [ENTITY_ONE] : [ENTITY_ONE, ENTITY_TWO],
         });
       }
+
       return reply(200, { workers: [] });
     });
     show();
@@ -595,27 +657,31 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
     await waitFor(() => expect(reads).toBe(2));
+
     const first = await within(dialog).findByRole("radio", {
       name: "Give Hope US",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(first));
   });
 
   it("issue 2835 items 2 and 4: after a refetch the choice is the current list's: a chosen entity that is gone is no longer selected, a notice says so and nothing is sent; a refetch that leaves only the chosen entity still sends it (red: the old id is sent, and the survivor is assigned without the choice being sent)", async () => {
     const entities = [ENTITY_ONE, ENTITY_TWO];
+
     const gone = await openAddWorker(async () =>
       reply(200, { legalEntities: [...entities] }),
     );
+
     fireEvent.click(
       await within(gone.dialog).findByRole("radio", { name: "Give Hope UK" }),
     );
     entities.splice(1, 1);
     await refetchEntities();
-    expect(
-      await within(gone.dialog).findByText(
+    await expect(
+      within(gone.dialog).findByText(
         "The legal entity you chose is no longer listed. Choose one again.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       within(gone.dialog)
         .getByRole("radio", { name: "Give Hope US" })
@@ -630,9 +696,11 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     client.clear();
 
     const kept = [ENTITY_ONE, ENTITY_TWO];
+
     const survivor = await openAddWorker(async () =>
       reply(200, { legalEntities: [...kept] }),
     );
+
     fireEvent.click(
       await within(survivor.dialog).findByRole("radio", {
         name: "Give Hope UK",
@@ -653,6 +721,7 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     const { dialog } = await openAddWorker(async () =>
       reply(200, { legalEntities: [ENTITY_ONE] }),
     );
+
     await waitFor(() =>
       expect(
         client.getQueryCache().findAll({
@@ -660,11 +729,16 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         }),
       ).toHaveLength(1),
     );
+
     const [query] = client
       .getQueryCache()
       .findAll({ queryKey: ["admin", "worker-legal-entities"] });
-    expect(query!.queryKey).toContain(ORGANIZATION);
-    expect(await within(dialog).findByText(ENTITY_ONE.name)).toBeTruthy();
+
+    assert.isDefined(query);
+    expect(query.queryKey).toContain(ORGANIZATION);
+    await expect(
+      within(dialog).findByText(ENTITY_ONE.name),
+    ).resolves.toBeTruthy();
     expect(
       within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
     ).toBeNull();
@@ -674,14 +748,13 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     const { dialog } = await openAddWorker(async () =>
       reply(200, { legalEntities: [ENTITY_ONE, ENTITY_TWO] }),
     );
-    expect(
-      (within(dialog).getByLabelText("Display name") as HTMLInputElement)
-        .required,
-    ).toBe(true);
-    expect(
-      (within(dialog).getByLabelText("Legal name") as HTMLInputElement)
-        .required,
-    ).toBe(true);
+
+    const displayName = within(dialog).getByLabelText("Display name");
+    assert.instanceOf(displayName, HTMLInputElement);
+    expect(displayName.required).toBe(true);
+    const legalName = within(dialog).getByLabelText("Legal name");
+    assert.instanceOf(legalName, HTMLInputElement);
+    expect(legalName.required).toBe(true);
     expect(
       (
         await within(dialog).findByRole("radiogroup", { name: "Legal entity" })
@@ -692,24 +765,29 @@ describe("AL-2678 r2b1: the workers' directory", () => {
   const RETRY = "Load the legal entities again";
   const NOT_HERS = "That legal entity is not this organization's.";
 
-  function refusingAddWorker(lists: Array<unknown>) {
+  function refusingAddWorker(lists: unknown[]) {
     state.caps = ["safety.restrict_publication"];
     const posted: unknown[] = [];
     let reads = 0;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        posted.push(JSON.parse(String(init.body)));
+        posted.push(JSON.parse(z.string().parse(init.body)));
+
         return reply(404, { error: NOT_HERS, code: "LEGAL_ENTITY_NOT_FOUND" });
       }
-      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
+
+      if (url.endsWith("/api/admin/workers/legal-entities")) {
         const answer = lists[Math.min(reads, lists.length - 1)];
         reads += 1;
+
         return answer === "fail"
           ? reply(500, { error: "down" })
           : reply(200, { legalEntities: answer });
       }
+
       return reply(200, { workers: [] });
     });
+
     return { posted, reads: () => reads };
   }
 
@@ -726,6 +804,7 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "New field worker" },
     });
+
     return dialog;
   }
 
@@ -734,11 +813,11 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     const dialog = await fillAddWorker();
     await within(dialog).findByText("The legal entities could not be loaded.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "Load the legal entities again before adding the worker.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     const retry = within(dialog).getByRole("button", { name: RETRY });
     await waitFor(() => expect(document.activeElement).toBe(retry));
     expect(posted).toEqual([]);
@@ -749,16 +828,19 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       [ENTITY_ONE, ENTITY_TWO],
       [ENTITY_ONE],
     ]);
+
     const dialog = await fillAddWorker();
     fireEvent.click(
       await within(dialog).findByRole("radio", { name: "Give Hope UK" }),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
     await waitFor(() => expect(reads()).toBe(2));
-    expect(await within(dialog).findByText(NOT_HERS)).toBeTruthy();
+    await expect(within(dialog).findByText(NOT_HERS)).resolves.toBeTruthy();
+
     const only = await within(dialog).findByRole("radio", {
       name: "Give Hope US",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(only));
   });
 
@@ -785,20 +867,20 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     );
     lists[0] = [];
     await refetchEntities();
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "No legal entity is listed for this organization.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       within(dialog).queryByRole("radiogroup", { name: "Legal entity" }),
     ).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Add worker" }));
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "A worker needs a legal entity. Load the legal entities again once one is listed.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     const retry = within(dialog).getByRole("button", { name: RETRY });
     await waitFor(() => expect(document.activeElement).toBe(retry));
     expect(posted).toEqual([]);
@@ -831,11 +913,16 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
           gate = new Promise<void>((resolve) => {
             release = resolve;
           });
+
           return reply(answer.status, answer.body);
         }
-        if (String(url).endsWith("/api/admin/workers/legal-entities"))
+
+        if (url.endsWith("/api/admin/workers/legal-entities")) {
           return reply(200, { legalEntities: [ENTITY_ONE] });
+        }
+
         await gate;
+
         return reply(200, { workers: [] });
       });
       show();
@@ -853,9 +940,13 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
         target: { value: "New field worker" },
       });
       await within(dialog).findByText(ENTITY_ONE.name);
+
       const submit = within(dialog).getByRole("button", {
         name: "Add worker",
-      }) as HTMLButtonElement;
+      });
+
+      assert.instanceOf(submit, HTMLButtonElement);
+
       fireEvent.click(submit);
 
       const alert = await within(dialog).findByRole("alert");
@@ -878,10 +969,14 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
       if (init?.method === "POST") {
         posted += 1;
         readable = false;
+
         return reply(500, { message: "x" });
       }
-      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+
+      if (url.endsWith("/api/admin/workers/legal-entities")) {
         return reply(200, { legalEntities: [ENTITY_ONE] });
+      }
+
       return readable
         ? reply(200, { workers: [] })
         : reply(500, { error: "down" });
@@ -899,12 +994,18 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
       target: { value: "New field worker" },
     });
     await within(dialog).findByText(ENTITY_ONE.name);
+
     const submit = within(dialog).getByRole("button", {
       name: "Add worker",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(submit, HTMLButtonElement);
+
     fireEvent.click(submit);
 
-    expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(
+      within(dialog).findByText(READ_FAILED_TOO),
+    ).resolves.toBeTruthy();
     const alert = within(dialog).getByRole("alert");
     expect(within(alert).getByText("Worker may have been added")).toBeTruthy();
     expect(within(alert).getByText(UNKNOWN)).toBeTruthy();

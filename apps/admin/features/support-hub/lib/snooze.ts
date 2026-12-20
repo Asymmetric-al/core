@@ -9,10 +9,10 @@ export type SupportSnoozeOptionKey =
   | "tomorrow-morning"
   | "in-7-days";
 
-export const SUPPORT_SNOOZE_OPTIONS: ReadonlyArray<{
+export const SUPPORT_SNOOZE_OPTIONS: readonly {
   key: SupportSnoozeOptionKey;
   label: string;
-}> = [
+}[] = [
   { key: "in-1-hour", label: "In 1 hour" },
   { key: "in-4-hours", label: "In 4 hours" },
   { key: "tomorrow-morning", label: "Tomorrow morning" },
@@ -28,22 +28,32 @@ export function resolveSnoozeUntil(
   now: Date | string,
 ): Date {
   const from = toDate(now);
+
   switch (key) {
-    case "in-1-hour":
+    case "in-1-hour": {
       return new Date(from.getTime() + HOUR_MS);
-    case "in-4-hours":
+    }
+
+    case "in-4-hours": {
       return new Date(from.getTime() + 4 * HOUR_MS);
-    case "tomorrow-morning":
+    }
+
+    case "tomorrow-morning": {
       return new Date(
         from.getFullYear(),
         from.getMonth(),
         from.getDate() + 1,
         MORNING_HOUR,
       );
-    case "in-7-days":
+    }
+
+    case "in-7-days": {
       return new Date(from.getTime() + 7 * DAY_MS);
+    }
+
     default: {
       const exhaustive: never = key;
+
       return exhaustive;
     }
   }
@@ -69,19 +79,29 @@ export function formatSnoozeTime(
   now: Date | string,
 ): string {
   const wake = toDate(target);
+
   const time = new Intl.DateTimeFormat(undefined, {
     hour: "numeric",
     minute: "2-digit",
   }).format(wake);
+
   const days = Math.round(
     (startOfLocalDay(wake) - startOfLocalDay(toDate(now))) / DAY_MS,
   );
-  if (days === 0) return `Today, ${time}`;
-  if (days === 1) return `Tomorrow, ${time}`;
+
+  if (days === 0) {
+    return `Today, ${time}`;
+  }
+
+  if (days === 1) {
+    return `Tomorrow, ${time}`;
+  }
+
   const day = new Intl.DateTimeFormat(undefined, {
     weekday: "short",
     month: "short",
     day: "numeric",
   }).format(wake);
+
   return `${day}, ${time}`;
 }

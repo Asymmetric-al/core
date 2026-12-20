@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isText } from "../../../lib/guards";
 import { Button } from "../button";
 import { Input } from "../input";
 import { useEditorContext } from "./editor-context";
@@ -17,101 +18,6 @@ const DEFAULT_LINK_BUBBLE_STATE = {
   href: "",
   isLink: false,
 };
-
-export function LinkBubbleMenu() {
-  const { editor } = useEditorContext();
-  const [isEditing, setIsEditing] = React.useState(false);
-  const [url, setUrl] = React.useState("");
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const bubbleMenuState =
-    useEditorState({
-      editor,
-      selector: ({ editor: currentEditor }) => {
-        if (!currentEditor) return DEFAULT_LINK_BUBBLE_STATE;
-
-        return {
-          href:
-            (currentEditor.getAttributes("link").href as string | undefined) ??
-            "",
-          isLink: currentEditor.isActive("link"),
-        };
-      },
-    }) ?? DEFAULT_LINK_BUBBLE_STATE;
-
-  if (!editor) return null;
-
-  const handleEdit = () => {
-    setUrl(bubbleMenuState.href);
-    setIsEditing(true);
-    setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
-  const handleSave = () => {
-    const parsed = getUrlFromString(url);
-    if (!parsed) {
-      toast.error("Enter a web address, like https://example.org");
-      inputRef.current?.focus();
-      return;
-    }
-
-    editor
-      .chain()
-      .focus()
-      .extendMarkRange("link")
-      .setLink({ href: parsed })
-      .run();
-
-    setIsEditing(false);
-    setUrl("");
-  };
-
-  const handleRemove = () => {
-    editor.chain().focus().extendMarkRange("link").unsetLink().run();
-    setIsEditing(false);
-    setUrl("");
-  };
-
-  const handleCancel = () => {
-    setIsEditing(false);
-    setUrl("");
-    editor.chain().focus().run();
-  };
-
-  return (
-    <BubbleMenu
-      editor={editor}
-      updateDelay={0}
-      shouldShow={({ editor: ed, element, view }) => {
-        const isChildOfMenu =
-          element instanceof HTMLElement &&
-          element.contains(document.activeElement);
-        const hasEditorFocus = view.hasFocus() || isChildOfMenu;
-
-        return ed.isEditable && hasEditorFocus && ed.isActive("link");
-      }}
-      className={cn(
-        "flex items-center gap-1 rounded-lg border border-border bg-background p-1 shadow-lg",
-        "animate-in fade-in-0 zoom-in-95 duration-100",
-      )}
-    >
-      {isEditing ? (
-        <EditView
-          ref={inputRef}
-          url={url}
-          onUrlChange={setUrl}
-          onSave={handleSave}
-          onCancel={handleCancel}
-        />
-      ) : (
-        <PreviewView
-          href={bubbleMenuState.href}
-          onEdit={handleEdit}
-          onRemove={handleRemove}
-        />
-      )}
-    </BubbleMenu>
-  );
-}
 
 function PreviewView({
   href,
@@ -169,6 +75,109 @@ function PreviewView({
   );
 }
 
+export function LinkBubbleMenu() {
+  const { editor } = useEditorContext();
+  const [isEditing, setIsEditing] = React.useState(false);
+  const [url, setUrl] = React.useState("");
+  const inputRef = React.useRef<HTMLInputElement>(null);
+
+  const bubbleMenuState =
+    useEditorState({
+      editor,
+      selector: ({ editor: currentEditor }) => {
+        if (!currentEditor) {
+          return DEFAULT_LINK_BUBBLE_STATE;
+        }
+
+        const href: unknown = currentEditor.getAttributes("link").href;
+
+        return {
+          href: isText(href) ? href : "",
+          isLink: currentEditor.isActive("link"),
+        };
+      },
+    }) ?? DEFAULT_LINK_BUBBLE_STATE;
+
+  if (!editor) {
+    return null;
+  }
+
+  const handleEdit = () => {
+    setUrl(bubbleMenuState.href);
+    setIsEditing(true);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const handleSave = () => {
+    const parsed = getUrlFromString(url);
+
+    if (!parsed) {
+      toast.error("Enter a web address, like https://example.org");
+      inputRef.current?.focus();
+
+      return;
+    }
+
+    editor
+      .chain()
+      .focus()
+      .extendMarkRange("link")
+      .setLink({ href: parsed })
+      .run();
+
+    setIsEditing(false);
+    setUrl("");
+  };
+
+  const handleRemove = () => {
+    editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    setIsEditing(false);
+    setUrl("");
+  };
+
+  const handleCancel = () => {
+    setIsEditing(false);
+    setUrl("");
+    editor.chain().focus().run();
+  };
+
+  return (
+    <BubbleMenu
+      editor={editor}
+      updateDelay={0}
+      shouldShow={({ editor: ed, element, view }) => {
+        const isChildOfMenu =
+          element instanceof HTMLElement &&
+          element.contains(document.activeElement);
+
+        const hasEditorFocus = view.hasFocus() || isChildOfMenu;
+
+        return ed.isEditable && hasEditorFocus && ed.isActive("link");
+      }}
+      className={cn(
+        "flex items-center gap-1 rounded-lg border border-border bg-background p-1 shadow-lg",
+        "animate-in fade-in-0 zoom-in-95 duration-100",
+      )}
+    >
+      {isEditing ? (
+        <EditView
+          ref={inputRef}
+          url={url}
+          onUrlChange={setUrl}
+          onSave={handleSave}
+          onCancel={handleCancel}
+        />
+      ) : (
+        <PreviewView
+          href={bubbleMenuState.href}
+          onEdit={handleEdit}
+          onRemove={handleRemove}
+        />
+      )}
+    </BubbleMenu>
+  );
+}
+
 const EditView = React.forwardRef<
   HTMLInputElement,
   {
@@ -177,50 +186,48 @@ const EditView = React.forwardRef<
     onSave: () => void;
     onCancel: () => void;
   }
->(({ url, onUrlChange, onSave, onCancel }, ref) => {
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave();
+>(({ url, onUrlChange, onSave, onCancel }, ref) => (
+  <form
+    onSubmit={(e) => {
+      e.preventDefault();
+      onSave();
+    }}
+    className="flex items-center gap-1"
+  >
+    <Input
+      ref={ref}
+      aria-label="Edit link URL"
+      value={url}
+      onChange={(e) => onUrlChange(e.target.value)}
+      placeholder="https://example.com"
+      className="h-7 w-50 rounded-md border-border bg-muted/30 text-sm px-2"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
       }}
-      className="flex items-center gap-1"
+    />
+    <Button
+      aria-label="Save link"
+      type="submit"
+      variant="ghost"
+      size="icon-xs"
+      className="size-6 text-primary hover:text-primary"
     >
-      <Input
-        ref={ref}
-        aria-label="Edit link URL"
-        value={url}
-        onChange={(e) => onUrlChange(e.target.value)}
-        placeholder="https://example.com"
-        className="h-7 w-50 rounded-md border-border bg-muted/30 text-sm px-2"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-      />
-      <Button
-        aria-label="Save link"
-        type="submit"
-        variant="ghost"
-        size="icon-xs"
-        className="size-6 text-primary hover:text-primary"
-      >
-        <Check className="size-3.5" />
-      </Button>
-      <Button
-        aria-label="Cancel link edit"
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        onClick={onCancel}
-        className="size-6 text-muted-foreground hover:text-foreground"
-      >
-        <X className="size-3.5" />
-      </Button>
-    </form>
-  );
-});
+      <Check className="size-3.5" />
+    </Button>
+    <Button
+      aria-label="Cancel link edit"
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      onClick={onCancel}
+      className="size-6 text-muted-foreground hover:text-foreground"
+    >
+      <X className="size-3.5" />
+    </Button>
+  </form>
+));
 
 EditView.displayName = "EditView";

@@ -21,7 +21,11 @@ const items = [
 
 describe("SearchableSelect", () => {
   it("labels and focuses the closed trigger, filters labels, selects stable IDs and restores focus", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange =
+      vi.fn<
+        NonNullable<Parameters<typeof SearchableSelect>[0]["onValueChange"]>
+      >();
+
     render(
       <SearchableSelect
         label="Tenant"
@@ -36,13 +40,17 @@ describe("SearchableSelect", () => {
     expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.click(trigger);
+
     const search = await screen.findByRole("combobox", {
       name: "Search Tenant",
     });
+
     fireEvent.change(search, { target: { value: "Shared" } });
+
     const options = await screen.findAllByRole("option", {
       name: /Shared name/,
     });
+
     expect(options).toHaveLength(2);
     expect(options[1]?.getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(search, { key: "ArrowDown" });
@@ -52,7 +60,7 @@ describe("SearchableSelect", () => {
   });
 
   it("keeps the empty live region mounted and preserves selection when searching without a result", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <SearchableSelect
         aria-label="Agent"
@@ -62,9 +70,11 @@ describe("SearchableSelect", () => {
       />,
     );
     fireEvent.click(screen.getByRole("combobox", { name: "Agent" }));
+
     const search = await screen.findByRole("combobox", {
       name: "Search Agent",
     });
+
     const status = screen.getByRole("status");
     expect(status.textContent).toBe("");
     fireEvent.change(search, { target: { value: "Missing" } });
@@ -76,7 +86,8 @@ describe("SearchableSelect", () => {
   });
 
   it("retains disabled choices and recomputes display labels when records refresh", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
+
     const { rerender } = render(
       <SearchableSelect
         aria-label="Agent"
@@ -85,10 +96,13 @@ describe("SearchableSelect", () => {
         onValueChange={onValueChange}
       />,
     );
+
     fireEvent.click(screen.getByRole("combobox", { name: "Agent" }));
+
     const unavailable = await screen.findByRole("option", {
       name: "Unavailable",
     });
+
     fireEvent.click(unavailable);
     expect(onValueChange).not.toHaveBeenCalled();
     rerender(

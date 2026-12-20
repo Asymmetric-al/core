@@ -21,9 +21,11 @@ export const GET = withOperation(
     const { searchParams } = new URL(request.url);
     const limitParam = Number.parseInt(searchParams.get("limit") || "50", 10);
     const offsetParam = Number.parseInt(searchParams.get("offset") || "0", 10);
+
     const limit = Number.isNaN(limitParam)
       ? 50
       : Math.min(Math.max(limitParam, 1), 200);
+
     const offset = Number.isNaN(offsetParam) ? 0 : Math.max(offsetParam, 0);
 
     const { data, error } = await sessionClient.rpc(
@@ -32,10 +34,11 @@ export const GET = withOperation(
     );
 
     if (error) {
-      return toErrorResponse(error, error.message);
+      return toErrorResponse(error, "Failed to load missionary directory.");
     }
 
     const parsed = directoryRowsSchema.safeParse(data ?? []);
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid missionary directory response." },

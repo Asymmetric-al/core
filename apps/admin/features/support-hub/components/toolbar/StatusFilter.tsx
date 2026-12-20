@@ -8,10 +8,8 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 
-import {
-  SUPPORT_CONVERSATION_STATUSES,
-  type SupportConversationStatus,
-} from "../../types/conversation";
+import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
+import type { SupportConversationStatus } from "../../types/conversation";
 
 type StatusFilterValue = SupportConversationStatus | "all";
 
@@ -40,7 +38,9 @@ export function StatusFilter({ value, onValueChange }: StatusFilterProps) {
       ]}
       value={value}
       onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
+        if (next !== null) {
+          onValueChange(next);
+        }
       }}
     >
       <div className="w-full sm:w-40">

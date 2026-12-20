@@ -10,9 +10,11 @@ function availabilityFor(
   actionType: string,
 ) {
   const entry = entries.find((item) => item.actionType === actionType);
+
   if (!entry) {
     throw new Error(`No availability entry for ${actionType}`);
   }
+
   return entry;
 }
 
@@ -49,7 +51,7 @@ describe("admin/contribution-operations/action-availability", () => {
       blockedReason: null,
       nextStep: null,
     });
-    expect(availabilityFor(reviewable, "resend_receipt").available).toBe(true);
+    expect(availabilityFor(reviewable, "resend_receipt").available).toBe(false);
 
     const failed = buildContributionActionAvailability({
       stagedGift: {
@@ -65,6 +67,23 @@ describe("admin/contribution-operations/action-availability", () => {
     );
   });
 
+  it("does not offer a receipt for a paid legacy gift with a staged record", () => {
+    const actions = buildContributionActionAvailability({
+      stagedGift: {
+        id: "legacy",
+        status: "received",
+        receiptStatus: "pending",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: false,
+    });
+
+    expect(availabilityFor(actions, "resend_receipt")).toMatchObject({
+      available: false,
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+    });
+  });
+
   it("blocks receipt sends for suppressed receipts and uncompleted payments", () => {
     const suppressed = buildContributionActionAvailability({
       stagedGift: {
@@ -74,6 +93,7 @@ describe("admin/contribution-operations/action-availability", () => {
       },
       paymentStatus: "completed",
     });
+
     const suppressedEntry = availabilityFor(suppressed, "resend_receipt");
     expect(suppressedEntry.available).toBe(false);
     expect(suppressedEntry.blockedReason).toMatch(/suppressed/i);
@@ -86,6 +106,7 @@ describe("admin/contribution-operations/action-availability", () => {
       },
       paymentStatus: "pending",
     });
+
     const pendingEntry = availabilityFor(pendingPayment, "resend_receipt");
     expect(pendingEntry.available).toBe(false);
     expect(pendingEntry.blockedReason).toMatch(/not completed/i);
@@ -100,8 +121,9 @@ describe("admin/contribution-operations/action-availability", () => {
           receiptStatus: "sent",
         },
         paymentStatus,
+        isLineBasedGift: true,
         refund: {
-          amountCents: 12_00,
+          amountCents: 1200,
           refundedAmountCents: 0,
           hasProviderCharge: true,
         },
@@ -111,22 +133,83 @@ describe("admin/contribution-operations/action-availability", () => {
     }
   });
 
-  it("advertises refund now that the shared route can execute it (AL-265)", () => {
+  it("blocks legacy direct refund on non-posted and legacy gifts with posted-gift guidance (AL-2681)", () => {
     const entries = buildContributionActionAvailability({
       stagedGift: null,
       paymentStatus: "completed",
       refund: {
-        amountCents: 12_00,
+        amountCents: 1200,
         refundedAmountCents: 0,
         hasProviderCharge: true,
       },
     });
 
-    expect(availabilityFor(entries, "refund")).toMatchObject({
-      available: true,
-      blockedReason: null,
-      nextStep: null,
+    const refundEntry = availabilityFor(entries, "refund");
+    expect(refundEntry.available).toBe(false);
+    expect(refundEntry.blockedReason).toMatch(/retired/i);
+    expect(refundEntry.nextStep).toMatch(/Posted gift requests/i);
+  });
+
+  it("blocks all seven legacy correction action types with clear guidance across legacy, unposted, and posted gifts", () => {
+    const sevenCorrectionTypes = [
+      "amount_correction",
+      "designation_correction",
+      "fund_correction",
+      "allocation_correction",
+      "receipt_correction",
+      "statement_correction",
+      "payment_state_correction",
+    ] as const;
+
+    const legacyEntries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-legacy",
+        status: "posted",
+        receiptStatus: "sent",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: false,
+      isPostedLineBasedGift: false,
     });
+
+    const unpostedEntries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-unposted",
+        status: "needs_review",
+        receiptStatus: "pending",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: false,
+    });
+
+    const postedEntries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-posted",
+        status: "posted",
+        receiptStatus: "sent",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+    });
+
+    for (const actionType of sevenCorrectionTypes) {
+      const legacyEntry = availabilityFor(legacyEntries, actionType);
+      expect(legacyEntry.available).toBe(false);
+      expect(legacyEntry.blockedReason).toMatch(/retired/i);
+      expect(legacyEntry.nextStep).toMatch(/Posted gift requests/i);
+
+      const unpostedEntry = availabilityFor(unpostedEntries, actionType);
+      expect(unpostedEntry.available).toBe(false);
+      expect(unpostedEntry.blockedReason).toMatch(/allocation review/i);
+      expect(unpostedEntry.nextStep).toMatch(/allocation review/i);
+
+      const postedEntry = availabilityFor(postedEntries, actionType);
+      expect(postedEntry.available).toBe(false);
+      expect(postedEntry.blockedReason).toMatch(/Posted gift requests/i);
+      expect(postedEntry.nextStep).toMatch(/Posted gift requests/i);
+    }
   });
 
   it("labels every entry with the policy risk level", () => {
@@ -183,9 +266,11 @@ describe("admin/contribution-operations/action-availability", () => {
       const entry = detail.actionAvailability.find(
         (item) => item.actionType === "refund",
       );
+
       if (!entry) {
         throw new Error("No refund availability entry.");
       }
+
       return entry;
     }
 
@@ -218,10 +303,7 @@ describe("admin/contribution-operations/action-availability", () => {
       expect(entry.blockedReason).toMatch(/already fully refunded/i);
     });
 
-    it("keeps partially refunded gifts refundable when an adjustment lowered the effective amount", () => {
-      // Original charge 50.00 with 20.00 refunded; a correction lowered the
-      // effective amount to 10.00. The remaining 30.00 is still refundable
-      // against the original provider charge.
+    it("blocks partially refunded legacy gifts with retired guidance instead of advertising a 410 refund button", () => {
       const detail = buildContributionDetail({
         donation: detailDonation({
           refundAmount: 2000,
@@ -241,7 +323,10 @@ describe("admin/contribution-operations/action-availability", () => {
         ],
       });
 
-      expect(refundEntryFor(detail).available).toBe(true);
+      const refundEntry = refundEntryFor(detail);
+      expect(refundEntry.available).toBe(false);
+      expect(refundEntry.blockedReason).toMatch(/retired/i);
+      expect(refundEntry.nextStep).toMatch(/Posted gift requests/i);
     });
   });
 });
@@ -250,6 +335,7 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
   it("is the same rule the resend_receipt availability entry applies", async () => {
     const { getContributionReceiptSendBlock } =
       await import("../../../../../packages/api/src/admin/contribution-operations/catalog");
+
     const cases = [
       { receiptStatus: "pending", paymentStatus: "completed" },
       { receiptStatus: "pending", paymentStatus: "succeeded" },
@@ -258,6 +344,7 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
       { receiptStatus: "sent", paymentStatus: "refunded" },
       { receiptStatus: "suppressed", paymentStatus: "completed" },
     ];
+
     for (const input of cases) {
       const entry = availabilityFor(
         buildContributionActionAvailability({
@@ -270,11 +357,13 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
         }),
         "resend_receipt",
       );
+
       const block = getContributionReceiptSendBlock(input);
       expect(block === null).toBe(entry.available);
       expect(block?.blockedReason ?? null).toBe(entry.blockedReason);
       expect(block?.nextStep ?? null).toBe(entry.nextStep);
     }
+
     expect(
       getContributionReceiptSendBlock({
         receiptStatus: "pending",
@@ -288,6 +377,7 @@ describe("posted line-based gift availability guidance", () => {
   it("keeps legacy refund and correction executors blocked while directing eligible staff to Posted gift requests instead of waiting for a future release", async () => {
     const { buildInlineContributionActions } =
       await import("../../../../../packages/api/src/admin/contribution-operations/inline-actions");
+
     const { buildCorrectionActionAvailability } =
       await import("../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability");
 
@@ -318,6 +408,7 @@ describe("posted line-based gift availability guidance", () => {
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
     });
+
     for (const entry of corrections) {
       expect(entry.available).toBe(false);
       expect(entry.blockedReason).toMatch(/Posted gift requests/i);
@@ -336,6 +427,7 @@ describe("posted line-based gift availability guidance", () => {
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
     });
+
     for (const actionType of [
       "refund",
       "amount_correction",
@@ -344,6 +436,7 @@ describe("posted line-based gift availability guidance", () => {
       const entry = inline.entries.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry?.available, actionType).toBe(false);
       expect(entry?.blockedReason, actionType).toMatch(/Posted gift requests/i);
       expect(entry?.nextStep, actionType).toMatch(/Posted gift requests/i);
@@ -369,12 +462,14 @@ describe("posted line-based gift availability guidance", () => {
         hasProviderCharge: false,
       },
     });
-    expect(availabilityFor(offline, "refund")).toMatchObject({
+
+    const offlineRefund = availabilityFor(offline, "refund");
+    expect(offlineRefund).toMatchObject({
       available: false,
       blockedReason:
         "This gift has no payment provider charge to refund against.",
-      nextStep: expect.stringMatching(/Posted gift requests/i),
     });
+    expect(offlineRefund.nextStep).toMatch(/Posted gift requests/i);
 
     const fullyRefunded = buildContributionActionAvailability({
       stagedGift: {
@@ -391,6 +486,7 @@ describe("posted line-based gift availability guidance", () => {
         hasProviderCharge: true,
       },
     });
+
     expect(availabilityFor(fullyRefunded, "refund")).toMatchObject({
       available: false,
       blockedReason: "This gift is already fully refunded.",
@@ -411,6 +507,7 @@ describe("posted line-based gift availability guidance", () => {
         hasProviderCharge: true,
       },
     });
+
     expect(availabilityFor(uncompleted, "refund")).toMatchObject({
       available: false,
       blockedReason: "Only completed payments can be refunded.",
@@ -426,9 +523,86 @@ describe("posted line-based gift availability guidance", () => {
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
     });
+
     expect(
       inlineOffline.entries.find((entry) => entry.actionType === "refund")
         ?.blockedReason,
     ).toBe("This gift has no payment provider charge to refund against.");
+  });
+
+  describe("an unposted line-based gift whose whole amount went back", () => {
+    const closedReason =
+      "This gift is closed: its whole amount went back before posting.";
+
+    const closedNextStep =
+      "No action is left on it. Its history and holds stay as a record.";
+
+    const buildFor = (status: string, refundedAmountCents = 0) =>
+      buildContributionActionAvailability({
+        stagedGift: { id: "staged-1", status, receiptStatus: "pending" },
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: false,
+        refund: {
+          amountCents: 10_000,
+          refundedAmountCents,
+          hasProviderCharge: true,
+        },
+      });
+
+    it.each([
+      ["refunded", 10_000],
+      ["voided", 0],
+      ["voided", 4000],
+    ] as const)(
+      "on a %s gift (refunded %d) blocks approve, receipt and refund with one closed reason",
+      (status, refunded) => {
+        const entries = buildFor(status, refunded);
+
+        for (const actionType of [
+          "approve_staged_gift",
+          "resend_receipt",
+          "refund",
+        ]) {
+          const entry = availabilityFor(entries, actionType);
+          expect(entry.available).toBe(false);
+          expect(entry.blockedReason).toBe(closedReason);
+          expect(entry.nextStep).toBe(closedNextStep);
+        }
+      },
+    );
+
+    it("keeps a reopened gift in review on its usual answers", () => {
+      const entries = buildFor("needs_review", 4000);
+
+      expect(availabilityFor(entries, "approve_staged_gift").available).toBe(
+        true,
+      );
+      expect(availabilityFor(entries, "resend_receipt").blockedReason).toMatch(
+        /until it is approved and posted/i,
+      );
+      expect(availabilityFor(entries, "refund").blockedReason).toMatch(
+        /direct legacy refunds are retired/i,
+      );
+    });
+
+    it("keeps a legacy gift's answers when its staged status is voided", () => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: { id: "staged-1", status: "voided", receiptStatus: "sent" },
+        paymentStatus: "completed",
+        refund: {
+          amountCents: 10_000,
+          refundedAmountCents: 0,
+          hasProviderCharge: true,
+        },
+      });
+
+      expect(
+        availabilityFor(entries, "approve_staged_gift").blockedReason,
+      ).toMatch(/current workflow state: voided/i);
+      expect(availabilityFor(entries, "refund").blockedReason).toMatch(
+        /direct legacy refunds are retired/i,
+      );
+    });
   });
 });

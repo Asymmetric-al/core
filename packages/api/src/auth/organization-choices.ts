@@ -50,9 +50,17 @@ function chooserRetryHref(input: {
   next?: string | null;
 }): string {
   const query = new URLSearchParams();
-  if (input.tenantId) query.set("tenant", input.tenantId);
-  if (input.next) query.set("next", input.next);
+
+  if (input.tenantId) {
+    query.set("tenant", input.tenantId);
+  }
+
+  if (input.next) {
+    query.set("next", input.next);
+  }
+
   const search = query.toString();
+
   return search ? `${CHOOSER_PATH}?${search}` : CHOOSER_PATH;
 }
 
@@ -66,16 +74,25 @@ function choicePath(
   onOrganizationName: boolean,
 ): string {
   const safe = safeNextParam(next ?? null);
-  if (!safe) return "/";
+
+  if (!safe) {
+    return "/";
+  }
+
   const url = new URL(safe, "http://localhost");
   const pathname = stripTenantAddress(url.pathname);
+
   if (
     startsWithOrganizationId(pathname) ||
     (onOrganizationName && startsWithOrganizationId(url.pathname))
   ) {
     return "/";
   }
-  if (isOutsideTenantSegment(pathname)) return "/";
+
+  if (isOutsideTenantSegment(pathname)) {
+    return "/";
+  }
+
   // What is left once the prefix is gone is an address of its own, so it
   // passes the same check again before any href is built from it (council
   // round 1, A1).
@@ -103,7 +120,7 @@ export interface WebStudioOrganizationChoice {
   tenantId: string;
   name: string;
   /** The staff rows there; `subRole` only where the person holds several. */
-  options: Array<{ subRole: StaffSubrole | null; assignmentId: string }>;
+  options: { subRole: StaffSubrole | null; assignmentId: string }[];
 }
 
 export type WebStudioOrganizationChoices =
@@ -119,27 +136,50 @@ export type WebStudioOrganizationChoices =
  * address, so an option names the membership row; the server action that
  * sets the cookie checks it against the person's live rows again.
  */
-async function readNameTenant(): Promise<string | null | "refused"> {
+type NameTenantRead =
+  | { kind: "refused" }
+  | { kind: "ok"; tenantId: string | null };
+
+async function readNameTenant(): Promise<NameTenantRead> {
   const name = await readServerNameTenantState();
-  return isNameTenantRefused(name) ? "refused" : nameTenantIdOf(name);
+
+  return isNameTenantRefused(name)
+    ? { kind: "refused" }
+    : { kind: "ok", tenantId: nameTenantIdOf(name) };
 }
 
 export async function loadWebStudioOrganizationChoices(): Promise<WebStudioOrganizationChoices> {
-  const nameTenantId = await readNameTenant();
-  if (nameTenantId === "refused") return { kind: "ok", organizations: [] };
-  const signedIn = await getSignedInAssignments();
-  if (signedIn.kind !== "signed_in") return { kind: signedIn.kind };
+  const nameTenant = await readNameTenant();
 
-  const choices = listAddressChoices({
+  if (nameTenant.kind === "refused") {
+    return { kind: "ok", organizations: [] };
+  }
+
+  const nameTenantId = nameTenant.tenantId;
+  const signedIn = await getSignedInAssignments();
+
+  if (signedIn.kind !== "signed_in") {
+    return { kind: signedIn.kind };
+  }
+
+  const choiceInput: Parameters<typeof listAddressChoices>[0] = {
     assignments: signedIn.assignments,
     roleClass: "staff",
-    ...(nameTenantId ? { tenantId: nameTenantId } : {}),
-  });
+  };
+
+  if (nameTenantId) {
+    choiceInput.tenantId = nameTenantId;
+  }
+
+  const choices = listAddressChoices(choiceInput);
+
   const tenantIds = [...new Set(choices.map((choice) => choice.tenantId))];
+
   return {
     kind: "ok",
     organizations: tenantIds.map((tenantId) => {
       const rows = choices.filter((choice) => choice.tenantId === tenantId);
+
       return {
         tenantId,
         name:
@@ -158,40 +198,60 @@ export async function loadOrganizationChoices(input: {
   tenantId?: string | null;
   next?: string | null;
 }): Promise<OrganizationChoices> {
-  const nameTenantId = await readNameTenant();
-  if (nameTenantId === "refused") return { kind: "ok", organizations: [] };
+  const nameTenant = await readNameTenant();
+
+  if (nameTenant.kind === "refused") {
+    return { kind: "ok", organizations: [] };
+  }
+
+  const nameTenantId = nameTenant.tenantId;
   const signedIn = await getSignedInAssignments();
+
   if (signedIn.kind === "unavailable") {
     return {
       kind: "unavailable",
       retryHref: chooserRetryHref(nameTenantId ? { next: input.next } : input),
     };
   }
-  if (signedIn.kind !== "signed_in") return { kind: signedIn.kind };
+
+  if (signedIn.kind !== "signed_in") {
+    return { kind: signedIn.kind };
+  }
 
   const tenantId = nameTenantId ?? input.tenantId;
-  const choices = nameTenantId
-    ? listNameAddressChoices({
-        assignments: signedIn.assignments,
-        roleClass: input.roleClass,
-        nameTenantId,
-      })
-    : listAddressChoices({
-        assignments: signedIn.assignments,
-        roleClass: input.roleClass,
-        ...(tenantId ? { tenantId } : {}),
-      });
+
+  let choices;
+
+  if (nameTenantId) {
+    choices = listNameAddressChoices({
+      assignments: signedIn.assignments,
+      roleClass: input.roleClass,
+      nameTenantId,
+    });
+  } else {
+    const choiceInput: Parameters<typeof listAddressChoices>[0] = {
+      assignments: signedIn.assignments,
+      roleClass: input.roleClass,
+    };
+
+    if (tenantId) {
+      choiceInput.tenantId = tenantId;
+    }
+
+    choices = listAddressChoices(choiceInput);
+  }
+
   const tenantIds = [...new Set(choices.map((choice) => choice.tenantId))];
   const names = signedIn.organizationNames;
   const path = choicePath(input.next, nameTenantId !== null);
 
   return {
     kind: "ok",
-    organizations: tenantIds.map((tenantId) => ({
-      tenantId,
-      name: names.get(tenantId) ?? fallbackName(tenantId),
+    organizations: tenantIds.map((orgTenantId) => ({
+      tenantId: orgTenantId,
+      name: names.get(orgTenantId) ?? fallbackName(orgTenantId),
       options: choices
-        .filter((choice) => choice.tenantId === tenantId)
+        .filter((choice) => choice.tenantId === orgTenantId)
         .map((choice) => ({
           subRole: choice.subRole,
           href: withTenantAddress(choice.prefix, path),

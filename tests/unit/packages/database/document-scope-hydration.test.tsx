@@ -1,18 +1,14 @@
 // @vitest-environment jsdom
+import type { JSDOM } from "jsdom";
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    reloadDocument,
-    loadDocument: vi.fn(),
-  }),
-);
+declare const jsdom: JSDOM;
+
+const reloadDocument = vi.fn();
 
 const SIGNAL = "asym-session";
 const SERVER_SIGNAL = "session-a-signal-000001";
@@ -26,6 +22,21 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   window.sessionStorage.clear();
   window.history.replaceState(null, "", "/choose-organization");
   container = document.createElement("div");
@@ -33,24 +44,30 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => root?.unmount());
   root = null;
   container.remove();
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
   window.history.replaceState(null, "", "/");
 });
 
 describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydration", () => {
   it("a tab that hydrates after another tab's sign-out removed the cookie hydrates the server's page, then shows the notice", async () => {
     vi.resetModules();
+
     const { SessionDocument } =
       await import("../../../../packages/database/document-scope");
+
     container.innerHTML = renderToString(page());
-    document.cookie = `${SIGNAL}=; max-age=0; path=/`;
-    const recoverable = vi.fn();
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    jsdom.cookieJar.setCookieSync(
+      `${SIGNAL}=; max-age=0; path=/`,
+      document.URL,
+    );
+    const recoverable = vi.fn<() => void>();
+
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
+
     try {
       await act(async () => {
         root = hydrateRoot(
@@ -76,11 +93,16 @@ describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydr
 
   it("a tab whose cookie still names the server's session hydrates and keeps the page", async () => {
     vi.resetModules();
+
     const { SessionDocument } =
       await import("../../../../packages/database/document-scope");
+
     container.innerHTML = renderToString(page());
-    document.cookie = `${SIGNAL}=${SERVER_SIGNAL}; path=/`;
-    const recoverable = vi.fn();
+    jsdom.cookieJar.setCookieSync(
+      `${SIGNAL}=${SERVER_SIGNAL}; path=/`,
+      document.URL,
+    );
+    const recoverable = vi.fn<() => void>();
     await act(async () => {
       root = hydrateRoot(
         container,

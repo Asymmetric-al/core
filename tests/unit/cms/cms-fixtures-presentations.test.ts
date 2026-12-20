@@ -1,22 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { BasePayload } from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { assert, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ ensure: vi.fn(), direct: vi.fn() }));
+type PresentationStep =
+  typeof import("../../../apps/admin/src/cms/site-presentation-step.ts");
 
-vi.mock(
-  "../../../apps/admin/src/cms/site-presentation-step.ts",
-  async (original) => ({
-    ...(await original<Record<string, unknown>>()),
-    ensureSitePresentation: h.ensure,
-  }),
-);
-
-vi.mock(
-  "../../../apps/admin/src/cms/ports/service-port.ts",
-  async (original) => ({
-    ...(await original<Record<string, unknown>>()),
-    createSitePresentation: h.direct,
-  }),
-);
+const h = {
+  ensure: vi.fn<PresentationStep["ensureSitePresentation"]>(),
+};
 
 const TENANT_A = "00000000-0000-0000-0000-000000000001";
 const TENANT_B = "00000000-0000-0000-0000-000000000002";
@@ -29,27 +19,38 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
     h.ensure.mockImplementation(async (_payload, { siteId }) => ({
       id: siteId,
     }));
+
     const { seedCmsFixtures } =
       await import("../../../scripts/cms/lib/cms-fixtures.mjs");
-    const payload = { marker: "payload" };
+
+    const payload = new BasePayload();
+    const directLookup = vi.spyOn(payload, "find");
+    const direct = vi.spyOn(payload, "create");
+
     const sites = [
       { id: SITE_1, tenantId: TENANT_A, isDefault: false, mediaId: NOT_A_SITE },
       { id: SITE_2, tenantId: TENANT_B, isDefault: false, mediaId: NOT_A_SITE },
     ];
-    const summary = await seedCmsFixtures(payload, sites);
-    expect(h.direct).not.toHaveBeenCalled();
+
+    const summary = await seedCmsFixtures(payload, sites, h.ensure);
+    expect(directLookup).not.toHaveBeenCalled();
+    expect(direct).not.toHaveBeenCalled();
     expect(h.ensure).toHaveBeenCalledTimes(2);
+
     for (const [index, site] of sites.entries()) {
-      const [given, args] = h.ensure.mock.calls[index]!;
+      const mockCall = h.ensure.mock.calls[index];
+      assert.isDefined(mockCall);
+      const [given, args] = mockCall;
       expect(given).toBe(payload);
       expect(args.siteId).toBe(site.id);
       expect(args.actingTenantId).toBeUndefined();
-      expect(await args.readSite(site.id)).toEqual({
+      await expect(args.readSite(site.id)).resolves.toEqual({
         id: site.id,
         tenantId: site.tenantId,
       });
-      expect(await args.readSite(NOT_A_SITE)).toBeNull();
+      await expect(args.readSite(NOT_A_SITE)).resolves.toBeNull();
     }
+
     expect(summary["site presentations"]).toBe("2");
   });
 
@@ -58,18 +59,26 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
     h.ensure.mockImplementation(async (_payload, { siteId }) => ({
       id: siteId,
     }));
+
     const { seedCmsFixtures } =
       await import("../../../scripts/cms/lib/cms-fixtures.mjs");
-    await seedCmsFixtures({}, [
-      {
-        id: SITE_1.toUpperCase(),
-        tenantId: TENANT_A,
-        isDefault: false,
-        mediaId: NOT_A_SITE,
-      },
-    ]);
-    const [, args] = h.ensure.mock.calls[0]!;
-    expect(await args.readSite(SITE_1)).toEqual({
+
+    await seedCmsFixtures(
+      new BasePayload(),
+      [
+        {
+          id: SITE_1.toUpperCase(),
+          tenantId: TENANT_A,
+          isDefault: false,
+          mediaId: NOT_A_SITE,
+        },
+      ],
+      h.ensure,
+    );
+    const firstCall = h.ensure.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [, args] = firstCall;
+    await expect(args.readSite(SITE_1)).resolves.toEqual({
       id: SITE_1,
       tenantId: TENANT_A,
     });

@@ -8,14 +8,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import { z } from "zod";
 
 export const root = import.meta.url.startsWith("file:")
-  ? resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+  ? path.resolve(import.meta.dirname, "../../..")
   : process.cwd();
+
 export const policyFiles = [
   "oxlint.config.mts",
   "tooling/quality/parity-rules.json",
@@ -26,17 +26,28 @@ export const policyFiles = [
   "tooling/eslint-config/own-api.mjs",
   "tooling/quality/no-comments.mjs",
   "tooling/eslint-config/no-comments.mjs",
-  "scripts/verify/lint-pending.mts",
+  "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+  "tooling/eslint-config/ui-workspaces.mjs",
+  "tooling/quality/no-mock-evasion.mjs",
   "tests/fixtures/base-ui-compliance/tsconfig.json",
 ];
-export const launcher = join(root, "tooling/quality/lint.mts");
-export const timeout = 120_000;
+
+export const launcherFiles = [
+  "tooling/quality/lint.mts",
+  "scripts/lib/invoked-directly.mjs",
+];
+
+export const launcher = path.join(root, "tooling/quality/lint.mts");
+export const timeout = process.platform === "win32" ? 300_000 : 120_000;
+
 export const bin = (name: string) =>
   `${name}${process.platform === "win32" ? ".exe" : ""}`;
 
 export function removeFixture(parent: string, directory: string) {
-  if (dirname(resolve(directory)) !== resolve(parent))
+  if (path.dirname(path.resolve(directory)) !== path.resolve(parent)) {
     throw new Error(`Unexpected fixture: ${directory}`);
+  }
+
   rmSync(directory, { recursive: true, force: true });
 }
 
@@ -58,9 +69,10 @@ export function invoke(
           backendPath,
           ...args,
         ];
+
   const result = spawnSync(process.execPath, command, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     timeout: timeout - 10_000,
     env: {
@@ -72,7 +84,11 @@ export function invoke(
       OXLINT_TSGOLINT_FIXTURE_POISON: "unexpected",
     },
   });
-  if (result.error) throw result.error;
+
+  if (result.error) {
+    throw result.error;
+  }
+
   return {
     status: result.status,
     stdout: result.stdout,
@@ -82,22 +98,21 @@ export function invoke(
 }
 
 export function policyFixture() {
-  const directory = mkdtempSync(join(tmpdir(), "quality-policy-"));
+  const directory = mkdtempSync(path.join(tmpdir(), "quality-policy-"));
   symlinkSync(
-    join(root, "node_modules"),
-    join(directory, "node_modules"),
+    path.join(root, "node_modules"),
+    path.join(directory, "node_modules"),
     "junction",
   );
-  for (const file of [
-    ...policyFiles,
-    "tooling/quality/lint.mts",
-    "tooling/quality/pending.json",
-  ]) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    copyFileSync(join(root, file), join(directory, file));
+
+  for (const file of [...policyFiles, ...launcherFiles]) {
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(directory, file));
   }
+
   return directory;
 }
+
 const reportSchema = z.object({
   number_of_files: z.number(),
   diagnostics: z.array(
@@ -106,30 +121,45 @@ const reportSchema = z.object({
       code: z.string(),
       message: z.string(),
       help: z.string().nullish(),
+      labels: z
+        .array(
+          z.object({
+            span: z.object({ line: z.number(), column: z.number() }),
+          }),
+        )
+        .default([]),
     }),
   ),
 });
+
 export function lintSamples(
   directory: string,
   files: ReadonlyMap<string, string>,
   status: 0 | 1,
 ) {
   for (const [file, content] of files) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    writeFileSync(join(directory, file), content);
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    writeFileSync(path.join(directory, file), content);
   }
+
   const result = invoke(
     ["--format", "json", ...files.keys()],
     directory,
-    join(directory, "tooling/quality/lint.mts"),
+    path.join(directory, "tooling/quality/lint.mts"),
   );
-  if (result.status !== status)
+
+  if (result.status !== status) {
     throw new Error(
       `Expected lint exit ${status}, got ${result.status}: ${result.output.slice(0, 1200)}`,
     );
+  }
+
   const report = reportSchema.parse(JSON.parse(result.stdout));
-  if (report.number_of_files !== files.size)
+
+  if (report.number_of_files !== files.size) {
     throw new Error(`Linted ${report.number_of_files} of ${files.size} files`);
+  }
+
   return report.diagnostics.map((row) => ({
     ...row,
     filename: row.filename.replaceAll("\\", "/"),

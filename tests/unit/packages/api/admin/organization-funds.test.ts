@@ -1,15 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-
-const { capturedOptions } = vi.hoisted(() => ({
-  capturedOptions: [] as Array<Record<string, unknown>>,
-}));
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown, options: Record<string, unknown>) => {
-    capturedOptions.push(options);
-    return handler;
-  },
-}));
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 
 import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
 import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
@@ -23,47 +18,91 @@ import {
 } from "../../../../../packages/api/src/admin/funds/shortcuts";
 import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
+const network = vi.fn<typeof fetch>();
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  for (const result of network.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw new Error("Unexpected funds request", { cause: result.value });
+    }
+  }
+});
+
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ENTITY_ID = "22222222-2222-4222-8222-222222222222";
 const FUND_ID = "33333333-3333-4333-8333-333333333333";
+
 const R1_MESSAGE =
   "This fund has received a gift. Close this fund and open another to use a different restriction class.";
 
-type HandlerFn = (
-  ctx: Record<string, unknown>,
-  routeContext?: { params: Promise<Record<string, string>> },
-) => Promise<Response>;
+type FundResult = {
+  data: unknown;
+  error: { code?: string; message: string } | null;
+};
 
-function makeRpcClient(
-  result: {
-    data: unknown;
-    error: { code?: string; message: string } | null;
-  } = {
-    data: null,
-    error: null,
-  },
-) {
-  const rpc = vi.fn(async () => result);
-  const calls: Array<[string, ...unknown[]]> = [];
-  const query: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "is", "order"]) {
-    query[method] = (...args: unknown[]) => {
-      calls.push([method, ...args]);
-      return query;
-    };
-  }
-  query.then = (resolve: (value: unknown) => unknown) => resolve(result);
-  return {
-    rpc,
-    calls,
-    sessionClient: {
-      rpc,
-      from: (table: string) => {
-        calls.push(["from", table]);
-        return query;
-      },
+function makeRpcClient(result?: FundResult) {
+  const requests: URL[] = [];
+
+  const rpc = vi.fn();
+
+  const transport = callerFetch(administrator, async (url, request) => {
+    requests.push(url);
+
+    if (request.method === "POST" && url.pathname.startsWith("/rest/v1/rpc/")) {
+      const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+      if (
+        ![
+          "close_organization_fund",
+          "create_organization_fund",
+          "pin_organization_fund",
+          "set_organization_fund_shortcuts",
+          "set_organization_fund_visibility",
+          "update_organization_fund",
+        ].includes(name)
+      ) {
+        throw new Error("Unexpected fund command");
+      }
+
+      rpc(name, await request.json());
+    } else if (request.method !== "GET" || url.pathname !== "/rest/v1/funds") {
+      throw new Error("Unexpected fund endpoint");
+    }
+
+    if (!result || requests.length !== 1) {
+      throw new Error("Unexpected fund request");
+    }
+
+    return result.error
+      ? Response.json(result.error, { status: 400 })
+      : Response.json(result.data);
+  });
+
+  return { rpc, requests, transport };
+}
+
+const requestId = crypto.randomUUID();
+
+function fundRequest({
+  request,
+  transport,
+}: {
+  request: Request;
+  transport: typeof fetch;
+}) {
+  network.mockImplementation(transport);
+  vi.stubGlobal("fetch", network);
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+
+  return new NextRequest(request, {
+    headers: {
+      ...Object.fromEntries(request.headers),
+      ...callerHeaders(administrator),
     },
-  };
+  });
 }
 
 function jsonRequest(method: string, body: unknown) {
@@ -75,11 +114,38 @@ function jsonRequest(method: string, body: unknown) {
 }
 
 describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers", () => {
-  it("gates every fund handler with withOperation and contributions.manage_settings", () => {
-    expect(capturedOptions).toHaveLength(7);
-    for (const option of capturedOptions) {
-      expect(option).toMatchObject({
-        capability: "contributions.manage_settings",
+  it("gates every fund handler with withOperation and contributions.manage_settings", async () => {
+    const staff = { ...administrator, isTenantAdmin: false };
+    network.mockImplementation(
+      callerFetch(staff, async () => {
+        throw new Error("A refused caller must not access fund data");
+      }),
+    );
+    vi.stubGlobal("fetch", network);
+
+    const routes = [
+      [listFunds, "GET"],
+      [createFund, "POST"],
+      [updateFund, "PATCH"],
+      [setVisibility, "POST"],
+      [closeFund, "POST"],
+      [setShortcuts, "PUT"],
+      [pinFund, "POST"],
+    ] as const;
+
+    expect(routes).toHaveLength(7);
+
+    for (const [handler, method] of routes) {
+      const response = await handler(
+        new NextRequest("http://admin.test/api/admin/organization-funds", {
+          method,
+          headers: callerHeaders(staff),
+        }),
+      );
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Forbidden: requires contributions.manage_settings",
       });
     }
   });
@@ -100,24 +166,30 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       created_at: "2026-12-01T00:00:00Z",
       updated_at: "2026-12-01T00:00:00Z",
     };
-    const { sessionClient, calls } = makeRpcClient({
+
+    const { transport, requests } = makeRpcClient({
       data: [row],
       error: null,
     });
-    const res = await (listFunds as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient,
-      request: new Request("http://admin.test/api/admin/organization-funds"),
-      requestId: "req-1",
-    });
+
+    const res = await listFunds(
+      fundRequest({
+        transport,
+        request: new Request("http://admin.test/api/admin/organization-funds"),
+      }),
+    );
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ funds: [row], requestId: "req-1" });
-    expect(calls).toContainEqual(["from", "funds"]);
-    expect(calls).toContainEqual(["eq", "tenant_id", TENANT_ID]);
-    expect(calls).toContainEqual(["eq", "fund_kind", "organization"]);
-    expect(calls).toContainEqual(["is", "system_purpose", null]);
+    await expect(res.json()).resolves.toEqual({
+      funds: [row],
+      requestId,
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.pathname).toBe("/rest/v1/funds");
+    expect(requests[0]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
+    expect(requests[0]?.searchParams.get("fund_kind")).toBe("eq.organization");
+    expect(requests[0]?.searchParams.get("system_purpose")).toBe("is.null");
   });
 
   it("POST creates an organization-level fund via create_organization_fund RPC and rejects blank/control/bidi names", async () => {
@@ -134,25 +206,30 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       is_active: true,
       shortcut_rank: null,
     };
-    const { sessionClient, rpc } = makeRpcClient({
+
+    const { transport, rpc } = makeRpcClient({
       data: created,
       error: null,
     });
-    const res = await (createFund as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient,
-      request: jsonRequest("POST", {
-        legalEntityId: ENTITY_ID,
-        name: "  Ministry Fund  ",
-        restrictionClass: "purpose_restricted",
-        publicVisibility: "hidden",
-        publicNote: "Short note",
+
+    const res = await createFund(
+      fundRequest({
+        transport,
+        request: jsonRequest("POST", {
+          legalEntityId: ENTITY_ID,
+          name: "  Ministry Fund  ",
+          restrictionClass: "purpose_restricted",
+          publicVisibility: "hidden",
+          publicNote: "Short note",
+        }),
       }),
-      requestId: "req-2",
-    });
+    );
 
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ fund: created, requestId: "req-2" });
+    await expect(res.json()).resolves.toEqual({
+      fund: created,
+      requestId,
+    });
     expect(rpc).toHaveBeenCalledWith("create_organization_fund", {
       p_tenant_id: TENANT_ID,
       p_legal_entity_id: ENTITY_ID,
@@ -170,43 +247,44 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       "Bad\u0007Name",
     ]) {
       const badClient = makeRpcClient();
-      const badRes = await (createFund as unknown as HandlerFn)({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: badClient.sessionClient,
-        request: jsonRequest("POST", {
-          legalEntityId: ENTITY_ID,
-          name: badName,
+
+      const badRes = await createFund(
+        fundRequest({
+          transport: badClient.transport,
+          request: jsonRequest("POST", {
+            legalEntityId: ENTITY_ID,
+            name: badName,
+          }),
         }),
-        requestId: "req-bad",
-      });
+      );
+
       expect(badRes.status, JSON.stringify(badName)).toBe(400);
       expect(badClient.rpc).not.toHaveBeenCalled();
     }
   });
 
   it("PATCH updates an organization-level fund and returns 409 with exact R1 message when restriction_class is locked", async () => {
-    const { sessionClient, rpc } = makeRpcClient({
+    const { transport, rpc } = makeRpcClient({
       data: null,
       error: { code: "23514", message: R1_MESSAGE },
     });
-    const res = await (updateFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient,
+
+    const res = await updateFund(
+      fundRequest({
+        transport,
         request: jsonRequest("PATCH", {
           name: "Ministry Fund",
           publicNote: null,
           restrictionClass: "purpose_restricted",
         }),
-        requestId: "req-r1",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
 
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       error: R1_MESSAGE,
-      requestId: "req-r1",
+      requestId,
     });
     expect(rpc).toHaveBeenCalledWith("update_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -223,15 +301,15 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, name: "Renamed Only", public_note: "Kept note" },
       error: null,
     });
-    const renameRes = await (updateFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: renameClient.sessionClient,
+
+    const renameRes = await updateFund(
+      fundRequest({
+        transport: renameClient.transport,
         request: jsonRequest("PATCH", { name: "  Renamed Only  " }),
-        requestId: "req-r6-rename",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(renameRes.status).toBe(200);
     expect(renameClient.rpc).toHaveBeenCalledWith("update_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -246,15 +324,15 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, name: "Kept Name", public_note: null },
       error: null,
     });
-    const clearEmptyRes = await (updateFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: clearEmptyClient.sessionClient,
+
+    const clearEmptyRes = await updateFund(
+      fundRequest({
+        transport: clearEmptyClient.transport,
         request: jsonRequest("PATCH", { publicNote: "" }),
-        requestId: "req-r6-clear-empty",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(clearEmptyRes.status).toBe(200);
     expect(clearEmptyClient.rpc).toHaveBeenCalledWith(
       "update_organization_fund",
@@ -272,15 +350,15 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, name: "Kept Name", public_note: "Fresh note" },
       error: null,
     });
-    const setNoteRes = await (updateFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: setNoteClient.sessionClient,
+
+    const setNoteRes = await updateFund(
+      fundRequest({
+        transport: setNoteClient.transport,
         request: jsonRequest("PATCH", { publicNote: "  Fresh note  " }),
-        requestId: "req-r6-set-note",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(setNoteRes.status).toBe(200);
     expect(setNoteClient.rpc).toHaveBeenCalledWith("update_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -292,37 +370,38 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     });
 
     const emptyClient = makeRpcClient();
-    const emptyRes = await (updateFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: emptyClient.sessionClient,
+
+    const emptyRes = await updateFund(
+      fundRequest({
+        transport: emptyClient.transport,
         request: jsonRequest("PATCH", {}),
-        requestId: "req-r6-empty",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(emptyRes.status).toBe(400);
     expect(emptyClient.rpc).not.toHaveBeenCalled();
 
     const a4Message =
       "This fund has received a gift. Close this fund and open another to change what it is for.";
+
     const a4Client = makeRpcClient({
       data: null,
       error: { code: "23514", message: a4Message },
     });
-    const a4Res = await (updateFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: a4Client.sessionClient,
+
+    const a4Res = await updateFund(
+      fundRequest({
+        transport: a4Client.transport,
         request: jsonRequest("PATCH", { name: "Building repairs" }),
-        requestId: "req-a4",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(a4Res.status).toBe(409);
-    expect(await a4Res.json()).toMatchObject({
+    await expect(a4Res.json()).resolves.toMatchObject({
       error: a4Message,
-      requestId: "req-a4",
+      requestId,
     });
   });
 
@@ -331,18 +410,18 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, public_visibility: "listed" },
       error: null,
     });
-    const visRes = await (setVisibility as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: visClient.sessionClient,
+
+    const visRes = await setVisibility(
+      fundRequest({
+        transport: visClient.transport,
         request: jsonRequest("POST", {
           publicVisibility: "listed",
           reason: null,
         }),
-        requestId: "req-vis",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(visRes.status).toBe(200);
     expect(visClient.rpc).toHaveBeenCalledWith(
       "set_organization_fund_visibility",
@@ -362,15 +441,15 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       "Bad\u202EReason",
     ]) {
       const badClose = makeRpcClient();
-      const res = await (closeFund as unknown as HandlerFn)(
-        {
-          auth: { tenantId: TENANT_ID },
-          sessionClient: badClose.sessionClient,
+
+      const res = await closeFund(
+        fundRequest({
+          transport: badClose.transport,
           request: jsonRequest("POST", { reason: badReason }),
-          requestId: "req-close-bad",
-        },
+        }),
         { params: Promise.resolve({ fundId: FUND_ID }) },
       );
+
       expect(res.status, JSON.stringify(badReason)).toBe(400);
       expect(badClose.rpc).not.toHaveBeenCalled();
     }
@@ -384,15 +463,15 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       error: null,
     });
-    const closeRes = await (closeFund as unknown as HandlerFn)(
-      {
-        auth: { tenantId: TENANT_ID },
-        sessionClient: closeClient.sessionClient,
+
+    const closeRes = await closeFund(
+      fundRequest({
+        transport: closeClient.transport,
         request: jsonRequest("POST", { reason: "Completed program year" }),
-        requestId: "req-close-ok",
-      },
+      }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(closeRes.status).toBe(200);
     expect(closeClient.rpc).toHaveBeenCalledWith("close_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -408,22 +487,26 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     );
 
     const sevenClient = makeRpcClient();
-    const sevenRes = await (setShortcuts as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient: sevenClient.sessionClient,
-      request: jsonRequest("PUT", { fundIds: ids }),
-      requestId: "req-7",
-    });
+
+    const sevenRes = await setShortcuts(
+      fundRequest({
+        transport: sevenClient.transport,
+        request: jsonRequest("PUT", { fundIds: ids }),
+      }),
+    );
+
     expect(sevenRes.status).toBe(400);
     expect(sevenClient.rpc).not.toHaveBeenCalled();
 
     const dupClient = makeRpcClient();
-    const dupRes = await (setShortcuts as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient: dupClient.sessionClient,
-      request: jsonRequest("PUT", { fundIds: [ids[0], ids[0]] }),
-      requestId: "req-dup",
-    });
+
+    const dupRes = await setShortcuts(
+      fundRequest({
+        transport: dupClient.transport,
+        request: jsonRequest("PUT", { fundIds: [ids[0], ids[0]] }),
+      }),
+    );
+
     expect(dupRes.status).toBe(400);
     expect(dupClient.rpc).not.toHaveBeenCalled();
 
@@ -431,12 +514,14 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { shortcut_fund_ids: [ids[0], ids[1]], count: 2 },
       error: null,
     });
-    const okRes = await (setShortcuts as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient: okClient.sessionClient,
-      request: jsonRequest("PUT", { fundIds: [ids[0], ids[1]] }),
-      requestId: "req-2pins",
-    });
+
+    const okRes = await setShortcuts(
+      fundRequest({
+        transport: okClient.transport,
+        request: jsonRequest("PUT", { fundIds: [ids[0], ids[1]] }),
+      }),
+    );
+
     expect(okRes.status).toBe(200);
     expect(okClient.rpc).toHaveBeenCalledWith(
       "set_organization_fund_shortcuts",
@@ -450,24 +535,28 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { shortcut_fund_ids: [], count: 0 },
       error: null,
     });
-    const zeroRes = await (setShortcuts as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient: zeroClient.sessionClient,
-      request: jsonRequest("PUT", { fundIds: [] }),
-      requestId: "req-0pins",
-    });
+
+    const zeroRes = await setShortcuts(
+      fundRequest({
+        transport: zeroClient.transport,
+        request: jsonRequest("PUT", { fundIds: [] }),
+      }),
+    );
+
     expect(zeroRes.status).toBe(200);
 
     const pinCapClient = makeRpcClient({
       data: null,
       error: { code: "23514", message: "fund_shortcut_cap_exceeded" },
     });
-    const pinCapRes = await (pinFund as unknown as HandlerFn)({
-      auth: { tenantId: TENANT_ID },
-      sessionClient: pinCapClient.sessionClient,
-      request: jsonRequest("POST", { fundId: ids[6] }),
-      requestId: "req-pin-cap",
-    });
+
+    const pinCapRes = await pinFund(
+      fundRequest({
+        transport: pinCapClient.transport,
+        request: jsonRequest("POST", { fundId: ids[6] }),
+      }),
+    );
+
     expect(pinCapRes.status).toBe(409);
   });
 });

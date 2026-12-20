@@ -1,32 +1,97 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  auth: vi.fn(),
-  metrics: vi.fn(),
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: mocks.auth,
-  useDonationMetrics: mocks.metrics,
-}));
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
-
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
+
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED", "false");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+function session(id: string) {
+  const email = "staff@example.test";
+
+  return Response.json({
+    user: { id: "user-1", email },
+    profile: {
+      id,
+      user_id: "user-1",
+      email,
+      first_name: null,
+      last_name: null,
+      display_name: null,
+      avatar_url: null,
+    },
+  });
+}
+
+type Gift = Omit<ReturnType<typeof gift>, "currency"> & {
+  currency: string | null;
+};
+
+let readingSession = false;
+let metrics: Promise<Response>;
+
+function giving(gifts: Gift[]) {
+  return Promise.resolve(
+    Response.json({
+      currency: "USD",
+      donations: gifts.map((entry, index) => ({
+        id: String(index),
+        amount: entry.amountCents,
+        currency: entry.currency,
+        donor_id: entry.donorId,
+        created_at: entry.date,
+        status: entry.status,
+        donation_type: entry.type,
+      })),
+    }),
+  );
+}
+
+let waiting: ReturnType<typeof Promise.withResolvers<Response>>;
+
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if ((init.method ?? "GET") === "GET") {
+    if (path === "/api/auth/session?profile=1") {
+      return readingSession ? await waiting.promise : session("m-1");
+    }
+
+    if (path === "/api/missionaries/m-1/metrics?months=25") {
+      return await metrics;
+    }
+  }
+
+  throw new Error(`Unexpected analytics request: ${path}`);
+});
+
+async function showAnalytics() {
+  await act(async () => {
+    render(<AnalyticsPage />);
+  });
+}
 
 /** A month offset from now, mid-month so time zones can't move it. */
 function monthsAgo(months: number) {
   const now = new Date();
+
   return new Date(
     now.getFullYear(),
     now.getMonth() - months,
@@ -50,25 +115,39 @@ const gift = (
 });
 
 beforeEach(() => {
-  mocks.auth.mockReturnValue({ profile: { id: "m-1" }, loading: false });
-  mocks.metrics.mockReturnValue({
-    gifts: [
-      gift(1, 10_000, "a"),
-      gift(2, 10_000, "a"),
-      gift(3, 5_000, "b", "one_time"),
-      gift(4, 15_000, null, "offline"),
-      // The year before: partners a and c.
-      gift(14, 10_000, "a"),
-      gift(15, 10_000, "c"),
-    ],
-    isLoading: false,
-    error: null,
-  });
+  readingSession = false;
+  waiting = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", transport);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  metrics = giving([
+    gift(1, 10_000, "a"),
+    gift(2, 10_000, "a"),
+    gift(3, 5000, "b", "one_time"),
+    gift(4, 15_000, null, "offline"),
+    // The year before: partners a and c.
+    gift(14, 10_000, "a"),
+    gift(15, 10_000, "c"),
+  ]);
 });
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  waiting.resolve(Response.json({}));
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw result.value;
+    }
+  }
+
   vi.useRealTimers();
 });
 
@@ -91,17 +170,14 @@ function showMonthlyAmounts() {
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
   return toggle;
 }
 
 describe("missionary analytics", () => {
-  it("describes a single gift and a single returning partner", () => {
-    mocks.metrics.mockReturnValue({
-      gifts: [gift(1, 74_123, "a"), gift(13, 12_000, "a")],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
+  it("describes a single gift and a single returning partner", async () => {
+    metrics = giving([gift(1, 74_123, "a"), gift(13, 12_000, "a")]);
+    await showAnalytics();
     expect(
       within(screen.getByRole("region", { name: "Typical gift" })).getByText(
         "One completed gift in the last 12 months",
@@ -114,21 +190,20 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
   });
 
-  it("identifies the missing completed gifts when a payment is still processing", () => {
-    mocks.metrics.mockReturnValue({
-      gifts: [{ ...gift(1, 74_123, "a"), status: "processing" }],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
+  it("identifies the missing completed gifts when a payment is still processing", async () => {
+    metrics = giving([{ ...gift(1, 74_123, "a"), status: "processing" }]);
+    await showAnalytics();
     expect(
       screen.getByText("No completed gifts in the last 12 months."),
     ).toBeTruthy();
   });
 
-  it("asks for two years of gifts for the signed-in missionary", () => {
-    render(<AnalyticsPage />);
-    expect(mocks.metrics).toHaveBeenCalledWith("m-1");
+  it("asks for two years of gifts for the signed-in missionary", async () => {
+    await showAnalytics();
+    expect(transport).toHaveBeenCalledWith(
+      "/api/missionaries/m-1/metrics?months=25",
+      expect.anything(),
+    );
     expect(
       screen.getByRole("heading", { level: 1, name: "Analytics" }),
     ).toBeTruthy();
@@ -137,11 +212,13 @@ describe("missionary analytics", () => {
     ).toBeNull();
   });
 
-  it("states each number with a written comparison", () => {
-    render(<AnalyticsPage />);
+  it("states each number with a written comparison", async () => {
+    await showAnalytics();
+
     const given = screen.getByRole("region", {
       name: "Given in the last 12 months",
     });
+
     expect(within(given).getByText("$400.00")).toBeTruthy();
     expect(
       within(given).getByText("Up 100% on the 12 months before ($200.00)"),
@@ -150,6 +227,7 @@ describe("missionary analytics", () => {
     const retention = screen.getByRole("region", {
       name: "Partners who gave again",
     });
+
     expect(within(retention).getByText("50%")).toBeTruthy();
     expect(
       within(retention).getByText(
@@ -164,42 +242,44 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
   });
 
-  it("shows how people gave as parts of the whole", () => {
-    render(<AnalyticsPage />);
+  it("shows how people gave as parts of the whole", async () => {
+    await showAnalytics();
     const mix = screen.getByRole("region", { name: "How people gave" });
     expect(within(mix).getByText("Recurring")).toBeTruthy();
     expect(within(mix).getByText("$200.00 · 50%")).toBeTruthy();
     expect(within(mix).getByText("$50.00 · 13%")).toBeTruthy();
     expect(within(mix).getByText("$150.00 · 38%")).toBeTruthy();
+
     // One bar split by kind, in the same colours as the home chart.
     const bar = within(mix).getByRole("img", {
       name: "Recurring 50%, One-time 13%, Offline (cash and checks) 38%",
     });
+
     expect(
       [...bar.children].map((part) => part.getAttribute("data-kind")),
     ).toEqual(["recurring", "one-time", "offline"]);
     // Each part is as wide as its share of the total.
     expect(
-      [...bar.children].map((part) =>
-        (part as HTMLElement).style.getPropertyValue("--share"),
-      ),
+      [...bar.children].map((part) => {
+        assert.instanceOf(part, HTMLElement);
+
+        return part.style.getPropertyValue("--share");
+      }),
     ).toEqual(["50%", "12.5%", "37.5%"]);
   });
 
-  it("shows exact amounts with cents, never rounded to whole dollars", () => {
-    mocks.metrics.mockReturnValue({
-      gifts: [
-        gift(1, 70_667, "a"),
-        gift(2, 12_345, "b", "one_time"),
-        gift(14, 50_000, "a"),
-      ],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
+  it("shows exact amounts with cents, never rounded to whole dollars", async () => {
+    metrics = giving([
+      gift(1, 70_667, "a"),
+      gift(2, 12_345, "b", "one_time"),
+      gift(14, 50_000, "a"),
+    ]);
+    await showAnalytics();
+
     const given = screen.getByRole("region", {
       name: "Given in the last 12 months",
     });
+
     expect(within(given).getByText("$830.12")).toBeTruthy();
     expect(
       within(given).getByText("Up 66% on the 12 months before ($500.00)"),
@@ -214,24 +294,22 @@ describe("missionary analytics", () => {
     expect(within(mix).getByText("$123.45 · 15%")).toBeTruthy();
   });
 
-  it("gives the year-over-year chart a table of its monthly values", () => {
+  it("gives the year-over-year chart a table of its monthly values", async () => {
     freezeClock(new Date(2026, 10, 10, 12));
-    mocks.metrics.mockReturnValue({
-      gifts: [
-        gift(1, 10_000, "a"),
-        gift(2, 10_000, "a"),
-        gift(3, 5_000, "b", "one_time"),
-        gift(4, 15_000, null, "offline"),
-        gift(14, 10_000, "a"),
-        gift(15, 10_050, "c"),
-      ],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
+    metrics = giving([
+      gift(1, 10_000, "a"),
+      gift(2, 10_000, "a"),
+      gift(3, 5000, "b", "one_time"),
+      gift(4, 15_000, null, "offline"),
+      gift(14, 10_000, "a"),
+      gift(15, 10_050, "c"),
+    ]);
+    await showAnalytics();
+
     const chart = screen.getByRole("region", {
       name: "The last 12 months beside the year before",
     });
+
     // The summary sentence stays as it was, with the exact amount.
     expect(
       within(chart).getByText(
@@ -241,9 +319,11 @@ describe("missionary analytics", () => {
     // No image wrapper repeats what the table says.
     expect(within(chart).queryByRole("img")).toBeNull();
     const toggle = showMonthlyAmounts();
+
     const table = within(chart).getByRole("table", {
       name: "The last 12 months beside the year before, December 2025 to November 2026",
     });
+
     expect(table.closest(".sr-only")).toBeNull();
     expect(
       within(table)
@@ -280,42 +360,37 @@ describe("missionary analytics", () => {
     expect(within(chart).queryByRole("table")).toBeNull();
   });
 
-  it("names months without the year when the 12 months share one", () => {
+  it("names months without the year when the 12 months share one", async () => {
     freezeClock(new Date(2026, 11, 10, 12));
     // Gifts are dated from the frozen clock, not the real one, so the test
     // keeps its data whatever today's date is.
-    mocks.metrics.mockReturnValue({
-      gifts: [gift(1, 10_000, "a"), gift(14, 10_000, "a")],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
+    metrics = giving([gift(1, 10_000, "a"), gift(14, 10_000, "a")]);
+    await showAnalytics();
     showMonthlyAmounts();
+
     const table = screen.getByRole("table", {
       name: "The last 12 months beside the year before, January 2026 to December 2026",
     });
+
     const months = within(table)
       .getAllByRole("rowheader")
       .map((header) => header.textContent);
+
     expect(months[0]).toBe("January");
     expect(months.at(-1)).toBe("December");
   });
 
-  it("says so plainly when there is no history yet", () => {
-    mocks.metrics.mockReturnValue({ gifts: [], isLoading: false, error: null });
-    render(<AnalyticsPage />);
+  it("says so plainly when there is no history yet", async () => {
+    metrics = giving([]);
+    await showAnalytics();
     expect(
       screen.getByText("No completed gifts in the last 12 months."),
     ).toBeTruthy();
   });
 
-  it("keeps the previous year available when there are no recent gifts", () => {
-    mocks.metrics.mockReturnValue({
-      gifts: [gift(13, 15_000, "a")],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
+  it("keeps the previous year available when there are no recent gifts", async () => {
+    metrics = giving([gift(13, 15_000, "a")]);
+    await showAnalytics();
     const mix = screen.getByRole("region", { name: "How people gave" });
     expect(
       within(mix).getByText("No completed gifts in the last 12 months."),
@@ -325,23 +400,24 @@ describe("missionary analytics", () => {
     expect(screen.getByRole("table").textContent).toContain("$150.00");
   });
 
-  it("keeps the unauthenticated loading identity boundary", () => {
-    mocks.auth.mockReturnValue({ profile: null, loading: true });
-    mocks.metrics.mockReturnValue({ gifts: [], isLoading: true, error: null });
-    render(<AnalyticsPage />);
-    expect(mocks.metrics).toHaveBeenCalledWith("");
+  it("keeps the unauthenticated loading identity boundary", async () => {
+    readingSession = true;
+    metrics = waiting.promise;
+    await showAnalytics();
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session?profile=1",
+      expect.anything(),
+    );
     expect(
       screen.getByRole("status", { name: "Loading analytics" }),
     ).toBeTruthy();
   });
 
-  it("reports a failed load with a way forward", () => {
-    mocks.metrics.mockReturnValue({
-      gifts: [],
-      isLoading: false,
-      error: new Error("offline"),
-    });
-    render(<AnalyticsPage />);
+  it("reports a failed load with a way forward", async () => {
+    metrics = Promise.resolve(
+      Response.json({ error: "offline" }, { status: 503 }),
+    );
+    await showAnalytics();
     expect(screen.getByRole("alert").textContent).toContain(
       "We couldn’t load your giving history.",
     );
@@ -349,31 +425,30 @@ describe("missionary analytics", () => {
 });
 
 describe("Analytics currency containment", () => {
-  it.each(["JPY", null, "XXX"])("does not combine USD with %s", (currency) => {
-    mocks.metrics.mockReturnValue({
-      gifts: [
-        gift(1, 70667, "a"),
+  it.each(["JPY", null, "XXX"])(
+    "does not combine USD with %s",
+    async (currency) => {
+      metrics = giving([
+        gift(1, 70_667, "a"),
         { ...gift(2, 1000, "b"), currency },
         gift(14, 1000, "a"),
-      ],
-      isLoading: false,
-      error: null,
-    });
-    render(<AnalyticsPage />);
-    expect(
-      screen.getAllByText(/currencies are mixed or unknown/).length,
-    ).toBeGreaterThan(0);
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.queryByRole("img")).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "Given in the last 12 months" })
-        .textContent,
-    ).not.toMatch(/\$|Up \d|Down \d/);
-    expect(
-      screen.getByRole("region", { name: "Partners who gave again" })
-        .textContent,
-    ).toContain("100%");
-  });
+      ]);
+      await showAnalytics();
+      expect(
+        screen.getAllByText(/currencies are mixed or unknown/).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(
+        screen.getByRole("region", { name: "Given in the last 12 months" })
+          .textContent,
+      ).not.toMatch(/\$|Up \d|Down \d/);
+      expect(
+        screen.getByRole("region", { name: "Partners who gave again" })
+          .textContent,
+      ).toContain("100%");
+    },
+  );
 
   it.each([
     ["JPY", 1000, "¥1,000"],
@@ -381,13 +456,9 @@ describe("Analytics currency containment", () => {
     ["USD", Number.MAX_SAFE_INTEGER, "$90,071,992,547,409.91"],
   ])(
     "keeps %s original units in the accessible chart table",
-    (currency, amount, expected) => {
-      mocks.metrics.mockReturnValue({
-        gifts: [{ ...gift(1, amount, "a"), currency }],
-        isLoading: false,
-        error: null,
-      });
-      render(<AnalyticsPage />);
+    async (currency, amount, expected) => {
+      metrics = giving([{ ...gift(1, amount, "a"), currency }]);
+      await showAnalytics();
       showMonthlyAmounts();
       expect(screen.getByRole("table").textContent).toContain(expected);
     },
@@ -403,13 +474,15 @@ describe("Analytics stat cards fit their figures", () => {
     "Typical gift",
   ];
 
-  it("goes three across from the cards' own column width, not the viewport alone", () => {
-    render(<AnalyticsPage />);
+  it("goes three across from the cards' own column width, not the viewport alone", async () => {
+    await showAnalytics();
+
     const grids = new Set(
       STAT_TITLES.map(
         (name) => screen.getByRole("region", { name }).parentElement,
       ),
     );
+
     expect(grids.size).toBe(1);
     const [grid] = [...grids];
     expect(grid?.classList.contains("md:@2xl/stats:grid-cols-3")).toBe(true);
@@ -419,8 +492,9 @@ describe("Analytics stat cards fit their figures", () => {
     );
   });
 
-  it("steps a value down one size in a card too narrow for six figures, never truncating it", () => {
-    render(<AnalyticsPage />);
+  it("steps a value down one size in a card too narrow for six figures, never truncating it", async () => {
+    await showAnalytics();
+
     for (const name of STAT_TITLES) {
       const card = screen.getByRole("region", { name });
       const content = card.querySelector('[data-slot="card-content"]');
@@ -432,10 +506,12 @@ describe("Analytics stat cards fit their figures", () => {
       expect(valueBox?.parentElement).toBe(content);
       expect(valueBox?.classList.contains("@container/stat")).toBe(true);
       expect(value?.classList.contains("text-2xl")).toBe(true);
-      expect(value?.classList.contains("@min-[11.5rem]/stat:text-3xl")).toBe(
+      expect(value?.classList.contains("@min-[14rem]/stat:text-3xl")).toBe(
         true,
       );
+      expect(value?.classList.contains("wrap-anywhere")).toBe(true);
       expect(value?.classList.contains("text-3xl")).toBe(false);
+
       for (const element of [card, content, valueBox, value]) {
         expect(element?.className).not.toMatch(
           /\b(truncate|text-ellipsis|line-clamp-\d|overflow-hidden|overflow-clip)\b/,
@@ -444,9 +520,9 @@ describe("Analytics stat cards fit their figures", () => {
     }
   });
 
-  it("lays the loading placeholders out on the same rule", () => {
-    mocks.metrics.mockReturnValue({ gifts: [], isLoading: true, error: null });
-    render(<AnalyticsPage />);
+  it("lays the loading placeholders out on the same rule", async () => {
+    metrics = waiting.promise;
+    await showAnalytics();
     const status = screen.getByRole("status", { name: "Loading analytics" });
     const grid = status.firstElementChild;
     expect(status.classList.contains("@container/stats")).toBe(true);

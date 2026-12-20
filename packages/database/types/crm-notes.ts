@@ -1,4 +1,5 @@
 export type CrmNoteSortField = "updatedAt" | "createdAt" | "title";
+
 export type CrmNoteSortDirection = "asc" | "desc";
 
 export type CrmNoteRow = {

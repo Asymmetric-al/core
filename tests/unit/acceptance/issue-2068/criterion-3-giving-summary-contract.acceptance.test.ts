@@ -77,12 +77,17 @@ import {
 /** Quoted string literals in a file as it was at the spec base. */
 function baseSource(relativePath: string): string {
   const shown = git(["show", `${SPEC_BASE_SHA}:${relativePath}`]);
-  if (shown.status !== 0) throw new Error(`git show failed: ${relativePath}`);
+
+  if (shown.status !== 0) {
+    throw new Error(`git show failed: ${relativePath}`);
+  }
+
   return shown.stdout;
 }
 
 const GIVING_CATALOG =
   "packages/api/src/generated-documents/purpose-catalog/catalog.ts";
+
 const CATALOG_TYPES =
   "packages/api/src/generated-documents/purpose-catalog/types.ts";
 
@@ -91,7 +96,11 @@ function baseGivingBlock(): string {
   const source = baseSource(GIVING_CATALOG);
   const start = source.indexOf(`"${PURPOSE_ID}": {`);
   const end = source.indexOf('  "tribute.notification@1": {', start);
-  if (start < 0 || end < 0) throw new Error("giving entry not found at base");
+
+  if (start === -1 || end === -1) {
+    throw new Error("giving entry not found at base");
+  }
+
   return source.slice(start, end);
 }
 
@@ -100,10 +109,12 @@ function arrayLiterals(block: string, name: string): string[] {
   const match = new RegExp(`\\b${name}\\b[^=:]*[=:]\\s*\\[([^\\]]*)\\]`).exec(
     block,
   );
-  if (!match) throw new Error(`${name} array not found`);
-  return [...(match[1] as string).matchAll(/"([^"]+)"/g)].map(
-    (m) => m[1] as string,
-  );
+
+  if (match?.[1] === undefined) {
+    throw new Error(`${name} array not found`);
+  }
+
+  return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[0].slice(1, -1));
 }
 
 const contract = () => getDocumentPurposeContract(PURPOSE_ID);
@@ -151,11 +162,13 @@ describe("issue #2068 done criterion 3: launch.gates", () => {
     expect(arrayLiterals(baseGivingBlock(), "gates")).toEqual([
       ...BASE_GIVING_GATES,
     ]);
+
     for (const gate of NEW_GATES) {
       expect(BASE_PURPOSE_LAUNCH_GATES as readonly string[]).not.toContain(
         gate,
       );
     }
+
     // Live: still an existing name, and now on the giving entry.
     expect(PURPOSE_LAUNCH_GATES as readonly string[]).toContain(
       EXISTING_GATE_ADDED_TO_GIVING,
@@ -169,6 +182,7 @@ describe("issue #2068 done criterion 3: launch.gates", () => {
     for (const gate of BASE_PURPOSE_LAUNCH_GATES) {
       expect(PURPOSE_LAUNCH_GATES as readonly string[]).toContain(gate);
     }
+
     const base = BASE_PURPOSE_LAUNCH_GATES as readonly string[];
     expect(PURPOSE_LAUNCH_GATES.filter((gate) => base.includes(gate))).toEqual([
       ...BASE_PURPOSE_LAUNCH_GATES,
@@ -190,14 +204,16 @@ describe("issue #2068 done criterion 3: approved data view (D2a)", () => {
   it("criterion 3 / addendum 1 item 3: tenant_display_name, donor_display_name, period_start, period_end and not_official_statement stay unchanged versus cc568c92", () => {
     const base = arrayLiterals(baseGivingBlock(), "fields");
     expect(base).toEqual([...BASE_GIVING_FIELDS]);
+
     for (const field of [...UNCHANGED_FIELDS, ...DIRECT_GIFT_FIELDS]) {
       expect(base).toContain(field);
       expect(contract().approved_data_view.fields).toContain(field);
     }
+
     // Every base field other than period_total is kept under its base name
     // (order is not asserted).
     const kept = base.filter((field) => field !== "period_total");
-    const live = contract().approved_data_view.fields as readonly string[];
+    const live = contract().approved_data_view.fields;
     expect(kept.filter((field) => !live.includes(field))).toEqual([]);
   });
 
@@ -225,6 +241,7 @@ describe('issue #2068 done criterion 3: "tests assert each one"', () => {
     const tests = [CATALOG_TEST_FILE, AVAILABILITY_TEST_FILE]
       .map(readRepoFile)
       .join("\n");
+
     const missing = [
       EXPECTED_SOURCE_OWNER,
       EXPECTED_RECIPIENT_ROLE,
@@ -232,6 +249,7 @@ describe('issue #2068 done criterion 3: "tests assert each one"', () => {
       ...ADDED_SECTION_FIELDS,
       "period_total",
     ].filter((value) => !tests.includes(value));
+
     expect(
       missing,
       `values not named in ${CATALOG_TEST_FILE} or ${AVAILABILITY_TEST_FILE}`,

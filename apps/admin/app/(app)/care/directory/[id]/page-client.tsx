@@ -29,6 +29,8 @@ import { Flag, UserX } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useId, useSyncExternalStore } from "react";
 
+import { runDetached } from "../../../_lib/route-guards";
+
 import type {
   ActivityLogEntry,
   CarePersonnel,
@@ -60,8 +62,9 @@ import {
 import { formatDate } from "@/features/mission-control/care/utils";
 
 const minuteClock = {
-  subscribe(onChange: () => void) {
+  subscribe: (onChange: () => void) => {
     const timer = setInterval(onChange, 60_000);
+
     return () => clearInterval(timer);
   },
   getSnapshot: () => Math.floor(Date.now() / 60_000),
@@ -74,14 +77,20 @@ function useLocalTime(timeZone: string) {
     minuteClock.getSnapshot,
     minuteClock.getServerSnapshot,
   );
-  if (minute === null) return null;
+
+  if (minute === null) {
+    return null;
+  }
+
   const now = new Date(minute * 60_000);
+
   try {
     const time = new Intl.DateTimeFormat("en-US", {
       timeZone,
       hour: "numeric",
       minute: "2-digit",
     }).format(now);
+
     const hour = Number(
       new Intl.DateTimeFormat("en-US", {
         timeZone,
@@ -89,6 +98,7 @@ function useLocalTime(timeZone: string) {
         hourCycle: "h23",
       }).format(now),
     );
+
     return { time, workingHours: hour >= 9 && hour < 17 };
   } catch {
     return null;
@@ -100,9 +110,10 @@ function CareFactsCard({
   rows,
 }: {
   title: string;
-  rows: Array<[string, React.ReactNode]>;
+  rows: [string, React.ReactNode][];
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId}>
       <Card>
@@ -141,6 +152,7 @@ function CareDetailsCard({
   goals: MemberCareGoal[];
 }) {
   const local = useLocalTime(personnel.timezone);
+
   return (
     <CareFactsCard
       title="Details"
@@ -231,7 +243,10 @@ function CareProfileContent({ id }: { id: string }) {
             {profile.error instanceof Error
               ? profile.error.message
               : "The care record is unavailable."}
-            <Button variant="outline" onClick={() => void profile.refetch()}>
+            <Button
+              variant="outline"
+              onClick={() => runDetached(profile.refetch())}
+            >
               Try again
             </Button>
           </AlertDescription>

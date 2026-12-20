@@ -45,7 +45,8 @@ const LineChartContent = dynamic(
       series: SupportReportSeries;
       title: string;
     }) {
-      const gradientId = `support-line-${useId().replace(/:/g, "")}`;
+      const gradientId = `support-line-${useId().replaceAll(":", "")}`;
+
       if (series.buckets.length === 0) {
         return (
           <div className="flex h-70 items-center justify-center text-xs text-muted-foreground">
@@ -53,11 +54,14 @@ const LineChartContent = dynamic(
           </div>
         );
       }
+
       const data = series.buckets.map((bucket) => ({
         label: bucket.label,
         value: bucket.value,
       }));
+
       const config = { value: { label: title, color: "var(--chart-1)" } };
+
       const grid = (
         <CartesianGrid
           strokeDasharray="3 3"
@@ -65,6 +69,7 @@ const LineChartContent = dynamic(
           stroke="var(--border)"
         />
       );
+
       const xAxis = (
         <XAxis
           dataKey="label"
@@ -74,6 +79,7 @@ const LineChartContent = dynamic(
           stroke="var(--muted-foreground)"
         />
       );
+
       const yAxis = (
         <YAxis
           fontSize={12}
@@ -83,6 +89,7 @@ const LineChartContent = dynamic(
           allowDecimals={false}
         />
       );
+
       // A month by day drawn as a curve reads as one spike over quiet days;
       // bars keep each day its own mark.
       if (reportTrendChartForm(data.length) === "bar") {
@@ -115,6 +122,7 @@ const LineChartContent = dynamic(
           </div>
         );
       }
+
       return (
         <div className="h-70 w-full">
           <ChartContainer layout="fill" className="w-full" config={config}>

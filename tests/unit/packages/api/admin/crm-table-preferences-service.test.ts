@@ -1,5 +1,5 @@
 import { applyCrmViewSettingsPatch } from "@asym/database/types";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   getCrmTablePreferences,
@@ -9,28 +9,57 @@ import {
   saveCrmUserTablePreference,
 } from "../../../../../packages/api/src/admin/crm/table-preferences/service";
 
-import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import { z } from "zod";
+import type { CrmViewSettingsLayer } from "@asym/database/types";
+import { crmViewSettingsLayerSchema } from "../../../../../packages/api/src/admin/crm/table-preferences/settings-schema";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
+interface PreferenceRow {
+  pinned_action_id: string | null;
+  schema_version: number;
+  settings?: CrmViewSettingsLayer | null;
+}
+
+interface PreferenceTables {
+  crm_table_user_preferences?: PreferenceRow | null;
+  crm_table_tenant_defaults?: PreferenceRow | null;
+}
 
 interface StubState {
   dropActiveViewBeforeUserPreferenceRpc?: boolean;
   /** Who the session client is signed in as; the RPCs derive the actor from it (#2402). */
   session?: { profileId: string; isSuperAdmin?: boolean };
-  namedViews?: Array<Record<string, unknown>>;
-  rowsByTable?: Record<string, Record<string, unknown> | null>;
+  namedViews?: {
+    id: string;
+    tenant_id: string;
+    profile_id: string;
+    table_id: string;
+  }[];
+  rowsByTable?: PreferenceTables;
 }
 
-function delegatedManagerProfileIds(
-  row: Record<string, unknown> | null,
-): string[] {
-  const settings = row?.settings;
-  if (typeof settings !== "object" || settings === null) {
-    return [];
-  }
+const saveParams = z.strictObject({
+  p_tenant_id: z.string(),
+  p_table_id: z.string(),
+  p_pinned_action_id: z.string().nullable(),
+  p_pinned_action_id_is_set: z.boolean(),
+  p_schema_version: z.number(),
+  p_settings_patch: crmViewSettingsLayerSchema,
+});
 
-  const value = (settings as Record<string, unknown>)
-    .delegatedManagerProfileIds;
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
+function delegatedManagerProfileIds(settings: unknown) {
+  const parsed = z
+    .object({ delegatedManagerProfileIds: z.array(z.unknown()) })
+    .safeParse(settings);
+
+  return parsed.success
+    ? parsed.data.delegatedManagerProfileIds.filter(
+        (entry): entry is string => typeof entry === "string",
+      )
     : [];
 }
 
@@ -39,16 +68,24 @@ const uuidPattern =
 
 function createSupabaseStub(state: StubState = {}) {
   const namedViews = [...(state.namedViews ?? [])];
-  const rowsByTable = { ...(state.rowsByTable ?? {}) };
-  const upserts: Array<{ table: string; payload: Record<string, unknown> }> =
-    [];
-  const inserts: Array<{ table: string; payload: Record<string, unknown> }> =
-    [];
-  const rpcCalls: Array<{
-    name: string;
-    params: Record<string, unknown>;
-  }> = [];
-  const auditEvents: Array<Record<string, unknown>> = [];
+  const rowsByTable = { ...state.rowsByTable };
+
+  const rpcCalls: { name: string; params: object }[] = [];
+
+  const auditEvents: {
+    tenant_id: string;
+    actor_profile_id: string;
+    table_id: string;
+    before_snapshot: {
+      pinnedActionId: string | null;
+      settings: CrmViewSettingsLayer | null;
+    };
+    after_snapshot: {
+      pinnedActionId: string | null;
+      settings: CrmViewSettingsLayer;
+    };
+  }[] = [];
+
   const session = {
     profileId: "profile-1",
     isSuperAdmin: false,
@@ -56,209 +93,175 @@ function createSupabaseStub(state: StubState = {}) {
     ...state.session,
   };
 
-  const stub = {
-    async rpc(name: string, params: Record<string, unknown>) {
-      rpcCalls.push({ name, params });
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-      if (name === "save_crm_user_table_preference") {
-        const existing = rowsByTable.crm_table_user_preferences ?? null;
-        const settingsPatch =
-          (params.p_settings_patch as Record<string, unknown>) ?? {};
-        const activeViewId = settingsPatch.activeViewId;
+    if (init?.method === "GET") {
+      const table = pathname.slice("/rest/v1/".length);
 
-        if (typeof activeViewId === "string") {
-          if (!uuidPattern.test(activeViewId)) {
-            return {
-              data: null,
-              error: {
-                code: "22023",
-                message: "Active named view id must be a UUID.",
-              },
-            };
-          }
+      if (
+        table !== "crm_table_user_preferences" &&
+        table !== "crm_table_tenant_defaults"
+      ) {
+        throw new Error(`Unexpected table: ${table}`);
+      }
 
-          if (state.dropActiveViewBeforeUserPreferenceRpc) {
-            namedViews.length = 0;
-          }
+      const row = rowsByTable[table];
 
-          const activeViewExists = namedViews.some(
-            (row) =>
-              row.id === activeViewId &&
-              row.tenant_id === params.p_tenant_id &&
-              row.profile_id === session.profileId &&
-              row.table_id === params.p_table_id,
+      return Response.json(row ? [row] : []);
+    }
+
+    if (!pathname.startsWith("/rest/v1/rpc/") || init?.method !== "POST") {
+      throw new Error(`Unexpected preference request: ${pathname}`);
+    }
+
+    const name = pathname.slice("/rest/v1/rpc/".length);
+    const body = await parsePostgrestJsonBody(init, z.looseObject({}));
+    rpcCalls.push({ name, params: body });
+    const params = saveParams.parse(body);
+    const settingsPatch = params.p_settings_patch;
+
+    if (name === "save_crm_user_table_preference") {
+      const existing = rowsByTable.crm_table_user_preferences ?? null;
+
+      const activeViewId = settingsPatch.activeViewId;
+
+      if (activeViewId !== null && activeViewId !== undefined) {
+        if (!uuidPattern.test(activeViewId)) {
+          return Response.json(
+            { code: "22023", message: "Active named view id must be a UUID." },
+            { status: 400 },
           );
-
-          if (!activeViewExists) {
-            return {
-              data: null,
-              error: {
-                code: "P0002",
-                message: "Active named view not found.",
-              },
-            };
-          }
         }
 
-        const settings = applyCrmViewSettingsPatch(
-          (existing?.settings as Record<string, unknown> | null) ?? null,
-          settingsPatch,
-        );
-        const row = {
-          pinned_action_id:
-            params.p_pinned_action_id_is_set === true
-              ? params.p_pinned_action_id
-              : (existing?.pinned_action_id ?? null),
-          schema_version: params.p_schema_version,
-          settings,
-        };
-        rowsByTable.crm_table_user_preferences = row;
-
-        return { data: row, error: null };
-      }
-
-      if (name === "save_crm_tenant_table_default") {
-        const existing = rowsByTable.crm_table_tenant_defaults ?? null;
-        const settingsPatch =
-          (params.p_settings_patch as Record<string, unknown>) ?? {};
-        const actorCanManageDefaults = session.isSuperAdmin;
-        const actorProfileId = session.profileId;
-
-        if (!actorCanManageDefaults) {
-          if (
-            Object.prototype.hasOwnProperty.call(
-              settingsPatch,
-              "delegatedManagerProfileIds",
-            )
-          ) {
-            return {
-              data: null,
-              error: {
-                code: "42501",
-                message:
-                  "Forbidden: only super admins can change delegated default managers.",
-              },
-            };
-          }
-
-          const delegatedIds = delegatedManagerProfileIds(existing);
-          if (!delegatedIds.includes(actorProfileId)) {
-            return {
-              data: null,
-              error: {
-                code: "42501",
-                message:
-                  "Forbidden: requires crm.gift_history.manage_view_defaults",
-              },
-            };
-          }
+        if (state.dropActiveViewBeforeUserPreferenceRpc) {
+          namedViews.length = 0;
         }
 
-        const settings = applyCrmViewSettingsPatch(
-          (existing?.settings as Record<string, unknown> | null) ?? null,
-          settingsPatch,
+        const activeViewExists = namedViews.some(
+          (row) =>
+            row.id === activeViewId &&
+            row.tenant_id === params.p_tenant_id &&
+            row.profile_id === session.profileId &&
+            row.table_id === params.p_table_id,
         );
-        const row = {
-          pinned_action_id:
-            params.p_pinned_action_id_is_set === true
-              ? params.p_pinned_action_id
-              : (existing?.pinned_action_id ?? null),
-          schema_version: params.p_schema_version,
-          settings,
-        };
-        rowsByTable.crm_table_tenant_defaults = row;
-        auditEvents.push({
-          tenant_id: params.p_tenant_id,
-          actor_profile_id: actorProfileId,
-          table_id: params.p_table_id,
-          before_snapshot: {
-            pinnedActionId: existing?.pinned_action_id ?? null,
-            settings: existing?.settings ?? null,
-          },
-          after_snapshot: {
-            pinnedActionId: row.pinned_action_id,
-            settings,
-          },
-        });
 
-        return { data: row, error: null };
+        if (!activeViewExists) {
+          return Response.json(
+            { code: "P0002", message: "Active named view not found." },
+            { status: 404 },
+          );
+        }
       }
 
-      throw new Error(`Unexpected RPC: ${name}`);
-    },
-    from(table: string) {
-      const filters: Record<string, unknown> = {};
-      const builder = {
-        select() {
-          return builder;
-        },
-        eq(column: string, value: unknown) {
-          filters[column] = value;
-          return builder;
-        },
-        async maybeSingle() {
-          if (table === "crm_table_named_views") {
-            const match =
-              namedViews.find((row) =>
-                Object.entries(filters).every(
-                  ([column, value]) => row[column] === value,
-                ),
-              ) ?? null;
+      const settings = applyCrmViewSettingsPatch(
+        existing?.settings ?? null,
+        settingsPatch,
+      );
 
-            return { data: match, error: null };
-          }
-
-          return { data: rowsByTable[table] ?? null, error: null };
-        },
-        upsert(payload: Record<string, unknown>) {
-          upserts.push({ table, payload });
-          return {
-            select() {
-              return {
-                async single() {
-                  return {
-                    data: {
-                      pinned_action_id: payload.pinned_action_id,
-                      schema_version: payload.schema_version,
-                    },
-                    error: null,
-                  };
-                },
-              };
-            },
-          };
-        },
-        insert(payload: Record<string, unknown>) {
-          inserts.push({ table, payload });
-          return Promise.resolve({ error: null });
-        },
+      const row = {
+        pinned_action_id: params.p_pinned_action_id_is_set
+          ? params.p_pinned_action_id
+          : (existing?.pinned_action_id ?? null),
+        schema_version: params.p_schema_version,
+        settings,
       };
-      return builder;
-    },
-  };
 
-  return {
-    sessionClient: stub as unknown as RequestSessionClient,
-    auditEvents,
-    namedViews,
-    upserts,
-    inserts,
-    rpcCalls,
-    rowsByTable,
-  };
+      rowsByTable.crm_table_user_preferences = row;
+
+      return Response.json(row);
+    }
+
+    if (name === "save_crm_tenant_table_default") {
+      const existing = rowsByTable.crm_table_tenant_defaults ?? null;
+
+      const actorCanManageDefaults = session.isSuperAdmin;
+      const actorProfileId = session.profileId;
+
+      if (!actorCanManageDefaults) {
+        if (Object.hasOwn(settingsPatch, "delegatedManagerProfileIds")) {
+          return Response.json(
+            {
+              code: "42501",
+              message:
+                "Forbidden: only super admins can change delegated default managers.",
+            },
+            { status: 403 },
+          );
+        }
+
+        const delegatedIds = delegatedManagerProfileIds(existing?.settings);
+
+        if (!delegatedIds.includes(actorProfileId)) {
+          return Response.json(
+            {
+              code: "42501",
+              message:
+                "Forbidden: requires crm.gift_history.manage_view_defaults",
+            },
+            { status: 403 },
+          );
+        }
+      }
+
+      const settings = applyCrmViewSettingsPatch(
+        existing?.settings ?? null,
+        settingsPatch,
+      );
+
+      const row = {
+        pinned_action_id: params.p_pinned_action_id_is_set
+          ? params.p_pinned_action_id
+          : (existing?.pinned_action_id ?? null),
+        schema_version: params.p_schema_version,
+        settings,
+      };
+
+      rowsByTable.crm_table_tenant_defaults = row;
+      auditEvents.push({
+        tenant_id: params.p_tenant_id,
+        actor_profile_id: actorProfileId,
+        table_id: params.p_table_id,
+        before_snapshot: {
+          pinnedActionId: existing?.pinned_action_id ?? null,
+          settings: existing?.settings ?? null,
+        },
+        after_snapshot: {
+          pinnedActionId: row.pinned_action_id,
+          settings,
+        },
+      });
+
+      return Response.json(row);
+    }
+
+    throw new Error(`Unexpected RPC: ${name}`);
+  });
+
+  return { sessionClient, auditEvents, namedViews, rpcCalls, rowsByTable };
+}
+
+function savedSettings(
+  rowsByTable: PreferenceTables,
+  table: keyof PreferenceTables,
+) {
+  return rowsByTable[table]?.settings ?? null;
 }
 
 describe("admin/crm/table-preferences/service", () => {
   it("uses the system fallback when row security returns no visible preference layer", async () => {
     const { sessionClient } = createSupabaseStub({ rowsByTable: {} });
+
     const result = await getCrmTablePreferences({
       sessionClient,
       tenantId: "tenant-empty",
       profileId: "profile-empty",
       tableId: "crm.giftHistory",
     });
+
     expect(result).toMatchObject({ user: null, tenantDefault: null });
   });
+
   it("loads user and tenant preference records as the server source of truth", async () => {
     const { sessionClient } = createSupabaseStub({
       rowsByTable: {
@@ -303,7 +306,9 @@ describe("admin/crm/table-preferences/service", () => {
     });
 
     expect(saved.actionId).toBe("resend_receipt");
-    expect(Object.keys(rpcCalls[0]!.params)).toEqual([
+    const rpcCall = rpcCalls[0];
+    assert.isDefined(rpcCall);
+    expect(Object.keys(rpcCall.params)).toEqual([
       "p_tenant_id",
       "p_table_id",
       "p_pinned_action_id",
@@ -386,6 +391,7 @@ describe("admin/crm/table-preferences/service", () => {
 
   it("lets the save RPC validate active named views atomically", async () => {
     const activeViewId = "9f4d1a80-a772-4df3-b3d0-9f8a89301bb8";
+
     const { rowsByTable, rpcCalls, sessionClient } = createSupabaseStub({
       namedViews: [
         {
@@ -436,6 +442,7 @@ describe("admin/crm/table-preferences/service", () => {
 
   it("rejects active named views deleted before the save RPC validates them", async () => {
     const activeViewId = "9f4d1a80-a772-4df3-b3d0-9f8a89301bb8";
+
     const { rpcCalls, sessionClient } = createSupabaseStub({
       dropActiveViewBeforeUserPreferenceRpc: true,
       namedViews: [
@@ -492,7 +499,9 @@ describe("admin/crm/table-preferences/service", () => {
     });
 
     // The actor and its authority come from the session, not arguments.
-    expect(Object.keys(rpcCalls[0]!.params)).toEqual([
+    const rpcCall1 = rpcCalls[0];
+    assert.isDefined(rpcCall1);
+    expect(Object.keys(rpcCall1.params)).toEqual([
       "p_tenant_id",
       "p_table_id",
       "p_pinned_action_id",
@@ -609,74 +618,61 @@ describe("admin/crm/table-preferences/service", () => {
   });
 
   it("throws 500 when preference reads or writes receive a malformed row (#2763)", async () => {
-    const makeTableBuilder = (data: unknown) => {
-      const builder: Record<string, unknown> = {};
-      for (const m of ["select", "eq"]) {
-        builder[m] = () => builder;
-      }
-      builder.maybeSingle = async () => ({ data, error: null });
-      return builder;
-    };
-
     await expect(
       getCrmTablePreferences({
-        sessionClient: {
-          from: (table: string) =>
-            makeTableBuilder(
-              table === "crm_table_user_preferences"
-                ? {
+        sessionClient: createFakeSupabaseClient(async (input) =>
+          Response.json(
+            postgrestRequestUrl(input).pathname ===
+              "/rest/v1/crm_table_user_preferences"
+              ? [
+                  {
                     pinned_action_id: 123,
                     schema_version: "bad",
                     settings: "x",
-                  }
-                : null,
-            ),
-        } as never,
+                  },
+                ]
+              : [],
+          ),
+        ),
         tenantId: "tenant-1",
         profileId: "profile-1",
         tableId: "crm.giftHistory",
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Invalid CRM table preference row.",
+    });
 
     await expect(
       saveCrmUserTablePreference({
-        sessionClient: {
-          rpc: async () => ({
-            data: [
-              { pinned_action_id: 123, schema_version: 1, settings: null },
-            ],
-            error: null,
-          }),
-        } as never,
+        sessionClient: createFakeSupabaseClient(async () =>
+          Response.json([
+            { pinned_action_id: 123, schema_version: 1, settings: null },
+          ]),
+        ),
         tenantId: "tenant-1",
         tableId: "crm.giftHistory",
         pinnedActionId: "resend_receipt",
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Failed to save table preferences.",
+    });
 
     await expect(
       saveCrmTenantTableDefault({
-        sessionClient: {
-          rpc: async () => ({
-            data: [
-              { pinned_action_id: null, schema_version: "bad", settings: null },
-            ],
-            error: null,
-          }),
-        } as never,
+        sessionClient: createFakeSupabaseClient(async () =>
+          Response.json([
+            { pinned_action_id: null, schema_version: "bad", settings: null },
+          ]),
+        ),
         tenantId: "tenant-1",
         tableId: "crm.giftHistory",
         pinnedActionId: "resend_receipt",
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Failed to save the organization default.",
+    });
   });
 });
-
-function savedSettings(
-  rowsByTable: Record<string, Record<string, unknown> | null>,
-  table: string,
-): Record<string, unknown> | null {
-  const row = rowsByTable[table];
-
-  return (row?.settings as Record<string, unknown> | null | undefined) ?? null;
-}

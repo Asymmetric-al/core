@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,6 +8,44 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/command";
 
 describe("parseContributionCommand", () => {
+  it("keeps the reviewed receipt version and exact copy parent together when a request is rebuilt", () => {
+    const payload = {
+      stagedGiftId: "staged_1",
+      expectedFactsVersion: 2,
+      copy: true,
+      resendOf: "a62ba53a-ccb4-4342-8cfe-ac3d5579054c",
+    };
+
+    const command = parseContributionCommand("resend_receipt", payload);
+
+    expect(serializeContributionCommand(command)).toEqual(payload);
+    expect(command).toMatchObject({ copy: true, extras: {} });
+
+    for (const copy of [1, "true", "false", null]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", { ...payload, copy }),
+      ).toThrow("Invalid receipt copy choice.");
+    }
+
+    for (const review of [
+      { resendOf: undefined },
+      { expectedFactsVersion: undefined },
+    ]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", { ...payload, ...review }),
+      ).toThrow("Invalid receipt copy choice.");
+    }
+
+    for (const expectedFactsVersion of [0, -1, 1.25, "2", null]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", {
+          ...payload,
+          expectedFactsVersion,
+        }),
+      ).toThrow("Invalid receipt version.");
+    }
+  });
+
   it("rejects unsupported action types with a 400 message", () => {
     expect(() => parseContributionCommand("not_an_action", {})).toThrow(
       "Unsupported contribution action: not_an_action",
@@ -42,6 +81,7 @@ describe("parseContributionCommand", () => {
       stagedGiftId: "staged_1",
       fingerprintNote: "keep-me",
     };
+
     const command = parseContributionCommand("approve_staged_gift", payload);
 
     expect(command).toEqual({
@@ -57,9 +97,11 @@ describe("parseContributionCommand", () => {
     const command = parseContributionCommand("refund", payload);
 
     expect(command.type).toBe("refund");
+
     if (command.type !== "refund") {
       throw new Error("expected refund command");
     }
+
     expect(command.amount).toBeUndefined();
     expect(command.extras).toEqual({ amount: "1000", reason: "typo-shape" });
     expect(serializeContributionCommand(command)).toEqual(payload);
@@ -73,28 +115,35 @@ describe("parseContributionCommand", () => {
       type: "fund_correction",
       extras: { fundId: 12, extraLine: true },
     });
+
     if (command.type !== "fund_correction") {
       throw new Error("expected fund_correction command");
     }
+
     expect(command.fundId).toBeUndefined();
     expect(serializeContributionCommand(command)).toEqual(payload);
   });
 
   it("round-trips a JSON __proto__ extras key as an own property", () => {
-    const payload = JSON.parse(
+    const payload: unknown = JSON.parse(
       '{"__proto__":{"marker":"keep"},"note":"ok"}',
-    ) as Record<string, unknown>;
+    );
+
+    if (!isRecord(payload)) {
+      throw new TypeError("Expected the receipt extras JSON object");
+    }
+
     const command = parseContributionCommand("receipt_correction", payload);
 
     expect(Object.getPrototypeOf(command.extras)).toBeNull();
     expect(Object.hasOwn(command.extras, "__proto__")).toBe(true);
-    expect(command.extras.__proto__).toEqual({ marker: "keep" });
+    expect(command.extras).toHaveProperty(["__proto__"], { marker: "keep" });
 
     const serialized = serializeContributionCommand(command);
     expect(Object.hasOwn(serialized, "__proto__")).toBe(true);
-    expect(JSON.parse(JSON.stringify(serialized))).toEqual(
-      JSON.parse(JSON.stringify(payload)),
-    );
+    const wire = JSON.stringify(serialized);
+    const originalWire = JSON.stringify(payload);
+    expect(JSON.parse(wire)).toEqual(JSON.parse(originalWire));
   });
 });
 
@@ -122,6 +171,7 @@ describe("serializeContributionCommand", () => {
       receiptDelivery: { mode: "email" },
       requestedReceiptDelivery: { mode: "none" },
     };
+
     const command = parseContributionCommand("amount_correction", payload);
 
     expect(serializeContributionCommand(command)).toEqual(payload);
@@ -134,6 +184,7 @@ describe("serializeContributionCommand", () => {
       missionaryId: "missionary_1",
       note: "split",
     };
+
     const command = parseContributionCommand("allocation_correction", payload);
 
     expect(serializeContributionCommand(command)).toEqual(payload);

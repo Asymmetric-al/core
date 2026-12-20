@@ -8,16 +8,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 afterEach(cleanup);
 
-it("announces active domain filters while preserving toggle, reset, and search callbacks", async () => {
+test("announces active domain filters while preserving toggle, reset, and search callbacks", async () => {
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
-  const onDomainToggle = vi.fn();
-  const clearDomains = vi.fn();
-  const onSearchChange = vi.fn();
+
+  const onDomainToggle = vi.fn<() => void>();
+  const clearDomains = vi.fn<() => void>();
+  const onSearchChange = vi.fn<() => void>();
   render(
     <CrmRelationshipsFilters
       search=""
@@ -29,9 +30,10 @@ it("announces active domain filters while preserving toggle, reset, and search c
   );
   const all = screen.getByRole("button", { name: "All" });
   expect(all.getAttribute("aria-pressed")).toBe("true");
-  const domain = screen
-    .getAllByRole("button")
-    .find((button) => button !== all)!;
+
+  const domain = screen.getAllByRole("button").find((button) => button !== all);
+  assert.isDefined(domain);
+
   expect(domain.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(domain);
   expect(onDomainToggle).toHaveBeenCalledOnce();
@@ -47,20 +49,23 @@ it("announces active domain filters while preserving toggle, reset, and search c
   expect(onSearchChange).toHaveBeenCalledWith("household");
 });
 
-it("is one shared toggle group: a single tab stop, arrow keys, and All clearing the types", async () => {
+test("is one shared toggle group: a single tab stop, arrow keys, and All clearing the types", async () => {
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
-  const onDomainToggle = vi.fn();
-  const clearDomains = vi.fn();
+
+  const onDomainToggle = vi.fn<() => void>();
+  const clearDomains = vi.fn<() => void>();
+
   const filters = (domains: ("people" | "churches")[]) => (
     <CrmRelationshipsFilters
       search=""
       domains={domains}
       onDomainToggle={onDomainToggle}
       clearDomains={clearDomains}
-      onSearchChange={vi.fn()}
+      onSearchChange={vi.fn<() => void>()}
     />
   );
+
   const view = render(filters([]));
   const group = screen.getByRole("group", { name: "Relationship types" });
   expect(group.getAttribute("data-slot")).toBe("toggle-group");
@@ -76,23 +81,33 @@ it("is one shared toggle group: a single tab stop, arrow keys, and All clearing 
   ]);
   // Seven chips, one Tab stop; the arrows move between them.
   expect(chips.filter((chip) => chip.tabIndex === 0)).toEqual([chips[0]]);
-  chips[0]!.focus();
-  fireEvent.keyDown(chips[0]!, { key: "ArrowRight" });
+  const chip1 = chips[0];
+  assert.isDefined(chip1);
+  chip1.focus();
+  const chip2 = chips[0];
+  assert.isDefined(chip2);
+  fireEvent.keyDown(chip2, { key: "ArrowRight" });
   await waitFor(() => expect(document.activeElement).toBe(chips[1]));
 
   // Pressing All while it is on keeps it on and changes nothing.
-  fireEvent.click(chips[0]!);
+  const chip3 = chips[0];
+  assert.isDefined(chip3);
+  fireEvent.click(chip3);
   expect(clearDomains).not.toHaveBeenCalled();
   expect(onDomainToggle).not.toHaveBeenCalled();
-  fireEvent.click(chips[1]!);
+  const chip4 = chips[1];
+  assert.isDefined(chip4);
+  fireEvent.click(chip4);
   expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("people");
 
   view.rerender(filters(["people", "churches"]));
+
   const pressed = () =>
     within(group)
       .getAllByRole("button")
       .filter((chip) => chip.getAttribute("aria-pressed") === "true")
       .map((chip) => chip.textContent);
+
   expect(pressed()).toEqual(["People", "Churches"]);
   onDomainToggle.mockClear();
   fireEvent.click(within(group).getByRole("button", { name: "Churches" }));

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   compareToBaseline,
@@ -37,7 +38,7 @@ function git(root: string, ...args: string[]) {
       "core.autocrlf=false",
       ...args,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 }
 
@@ -50,26 +51,41 @@ function repository(files: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), "comment-ratchet-"));
   repositories.push(root);
   git(root, "init", "--quiet", "--initial-branch=develop");
-  for (const [file, text] of Object.entries(files)) write(root, file, text);
+
+  for (const [file, text] of Object.entries(files)) {
+    write(root, file, text);
+  }
+
   git(root, "add", "--all");
   git(root, "commit", "--quiet", "--message=base");
+
   return root;
 }
 
 function run(root: string, ...args: string[]) {
   const output: string[] = [];
+
   const status = runCommentRatchet({
     root,
     args: ["--base", "develop", ...args],
     env: {},
-    log: (line: string) => output.push(line),
-    error: (line: string) => output.push(line),
+    log: (line: string) => {
+      output.push(line);
+    },
+    error: (line: string) => {
+      output.push(line);
+    },
   });
+
   return { status, output: output.join("\n") };
 }
 
 const baselineOf = (root: string): Record<string, number> =>
-  JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf8"));
+  z
+    .record(z.string(), z.number())
+    .parse(
+      JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8")),
+    );
 
 afterEach(() => {
   for (const root of repositories.splice(0)) {
@@ -200,6 +216,7 @@ describe("the comment ratchet", () => {
       "packages/api/src/a.ts": COMMENTED,
       "packages/api/src/b.ts": "// only\nexport const b = 1;\n",
     });
+
     run(root, "--write");
     write(root, "packages/api/src/a.ts", "// one\nexport const a = 1;\n");
     write(root, "packages/api/src/b.ts", "export const b = 1;\n");
@@ -269,6 +286,7 @@ describe("the comment ratchet", () => {
   it("checks the mirror alone when the default base is absent", () => {
     const root = repository({ "packages/api/src/a.ts": COMMENTED });
     const output: string[] = [];
+
     const options = {
       root,
       env: {},
@@ -292,8 +310,12 @@ describe("the comment ratchet", () => {
         root,
         args: ["--write"],
         env: {},
-        log: (line: string) => output.push(line),
-        error: (line: string) => output.push(line),
+        log: (line: string) => {
+          output.push(line);
+        },
+        error: (line: string) => {
+          output.push(line);
+        },
       }),
     ).toBe(1);
     expect(output.join("\n")).toContain("--base");
@@ -313,15 +335,22 @@ describe("the comment ratchet", () => {
       `${JSON.stringify({ "packages/api/src/a.ts": 3 }, null, 2)}\n`,
     );
     git(root, "commit", "--quiet", "--all", "--message=pushed");
+
     const check = (pushedFrom: string) => {
       const output: string[] = [];
+
       const status = runCommentRatchet({
         root,
         args: [],
         env: { COMMENT_RATCHET_PUSHED_FROM: pushedFrom },
-        log: (line: string) => output.push(line),
-        error: (line: string) => output.push(line),
+        log: (line: string) => {
+          output.push(line);
+        },
+        error: (line: string) => {
+          output.push(line);
+        },
       });
+
       return { status, output: output.join("\n") };
     };
 
@@ -342,6 +371,7 @@ describe("the comment ratchet", () => {
     git(root, "add", "--all");
     git(root, "commit", "--quiet", "--message=ancestor");
     const ancestor = git(root, "rev-parse", "HEAD").trim();
+
     const commitWith = (text: string, count: number, message: string) => {
       write(root, "packages/api/src/a.ts", text);
       write(
@@ -350,20 +380,28 @@ describe("the comment ratchet", () => {
         `${JSON.stringify({ "packages/api/src/a.ts": count }, null, 2)}\n`,
       );
       git(root, "commit", "--quiet", "--all", `--message=${message}`);
+
       return git(root, "rev-parse", "HEAD").trim();
     };
+
     const replaced = commitWith("// one\nexport const a = 1;\n", 1, "tip");
     git(root, "reset", "--quiet", "--hard", ancestor);
     commitWith(COMMENTED, 2, "forced");
 
     const output: string[] = [];
+
     const status = runCommentRatchet({
       root,
       args: [],
       env: { COMMENT_RATCHET_PUSHED_FROM: replaced },
-      log: (line: string) => output.push(line),
-      error: (line: string) => output.push(line),
+      log: (line: string) => {
+        output.push(line);
+      },
+      error: (line: string) => {
+        output.push(line);
+      },
     });
+
     expect(status).toBe(1);
     expect(output.join("\n")).toContain("packages/api/src/a.ts: 1 -> 2");
   });
@@ -382,6 +420,7 @@ describe("the comment ratchet", () => {
       `${JSON.stringify({ "packages/api/src/a.ts": 2 }, null, 2)}\n`,
     );
     git(root, "commit", "--quiet", "--all", "--message=forced");
+
     const check = (pushedFrom: string) =>
       runCommentRatchet({
         root,
@@ -400,6 +439,7 @@ describe("the comment ratchet", () => {
     run(root, "--write");
     git(root, "add", "--all");
     git(root, "commit", "--quiet", "--message=baseline");
+
     const check = (env: Record<string, string>) =>
       runCommentRatchet({
         root,
@@ -408,6 +448,7 @@ describe("the comment ratchet", () => {
         log: () => {},
         error: () => {},
       });
+
     const unknown = { COMMENT_RATCHET_PUSHED_FROM: "0".repeat(40) };
 
     expect(() => check(unknown)).toThrow(/no revision before it/);

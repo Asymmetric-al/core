@@ -5,24 +5,23 @@ import "./ui-sdk-strict";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ShortcutHint,
   useShortcutHint,
 } from "../../../../../../packages/ui/components/primitives/shortcut";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // This file never calls `setPlatform`, so UI SDK detects the platform the way
 // it does in a browser. The other shortcut tests pin it instead.
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[\u2066\u2069]/g, "");
+  (text ?? "").replaceAll(/[\u2066\u2069]/g, "");
 
 function Hint() {
   const hint = useShortcutHint("mod+k");
+
   return (
     <button type="button" aria-keyshortcuts={hint.ariaKeyshortcuts}>
       Search <span data-testid="text">{hint.text}</span>
@@ -55,18 +54,27 @@ describe("useShortcutHint and ShortcutHint", () => {
     let root: ReturnType<typeof hydrateRoot> | undefined;
     await act(async () => {
       root = hydrateRoot(container, <Hint />, {
-        onRecoverableError: (error) => errors.push(error),
+        onRecoverableError: (error) => {
+          errors.push(error);
+        },
       });
     });
     expect(errors).toEqual([]);
-    const text = (testId: string) =>
-      plain(container.querySelector(`[data-testid="${testId}"]`)!.textContent);
-    expect(
-      container.querySelector("button")!.getAttribute("aria-keyshortcuts"),
-    ).toBe("Meta+K");
+
+    const text = (testId: string) => {
+      const element = container.querySelector(`[data-testid="${testId}"]`);
+      assert.isNotNull(element);
+
+      return plain(element.textContent);
+    };
+
+    const button = container.querySelector("button");
+    assert.isNotNull(button);
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("Meta+K");
     expect(text("text")).toBe("⌘K");
     expect(text("platform-known")).toBe("true");
-    const kbd = container.querySelector("kbd")!;
+    const kbd = container.querySelector("kbd");
+    assert.isNotNull(kbd);
     expect(plain(kbd.textContent)).toBe("⌘K");
     expect(kbd.getAttribute("aria-hidden")).toBe("true");
     await act(async () => root?.unmount());
@@ -81,11 +89,14 @@ describe("useShortcutHint and ShortcutHint", () => {
       maxTouchPoints: 0,
     });
     const seen: string[] = [];
+
     function Probe() {
       const hint = useShortcutHint("mod+z");
       seen.push(`${plain(hint.text)} ${hint.ariaKeyshortcuts}`);
+
       return <span>{hint.text}</span>;
     }
+
     const container = document.createElement("div");
     document.body.append(container);
     const { createRoot } = await import("react-dom/client");

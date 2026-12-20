@@ -7,11 +7,10 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
 
-import {
-  signOutOnServer as defaultSignOutOnServer,
-  type ServerSignOutResult,
-} from "./client-signout";
+import { signOutOnServer as defaultSignOutOnServer } from "./client-signout";
+import type { ServerSignOutResult } from "./client-signout";
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
+import { isObjectValue, isText, isTruthValue } from "./guards";
 
 import type { SessionProfile, SessionUser } from "./session-profile";
 
@@ -45,12 +44,16 @@ export type SignOutClientSessionResult =
 
 let queryCacheUserId: string | null | undefined;
 let queryCacheSignal: string | null | undefined;
-const sessionCleanup = new Set<() => () => boolean | void>();
+
+type SessionCleanupCapture = () => (() => boolean) | (() => void);
+
+const sessionCleanup = new Set<SessionCleanupCapture>();
 
 export function registerClientSessionCleanup(
-  captureCleanup: () => () => boolean | void,
+  captureCleanup: SessionCleanupCapture,
 ) {
   sessionCleanup.add(captureCleanup);
+
   return () => {
     sessionCleanup.delete(captureCleanup);
   };
@@ -60,6 +63,7 @@ const sessionChangeCleanup = new Set<() => void>();
 
 export function registerSessionChangeCleanup(cleanup: () => void) {
   sessionChangeCleanup.add(cleanup);
+
   return () => {
     sessionChangeCleanup.delete(cleanup);
   };
@@ -68,20 +72,30 @@ export function registerSessionChangeCleanup(cleanup: () => void) {
 export function runSessionChangeCleanups() {
   markSharedBrowserSessionChange();
   clearScopedBrowserStorage({ reloadClaims: "crossing" });
-  for (const cleanup of [...sessionChangeCleanup]) cleanup();
+
+  const snapshot = [...sessionChangeCleanup];
+
+  for (const cleanup of snapshot) {
+    cleanup();
+  }
 }
 
 const sessionEndCleanup = new Set<() => void>();
 
 export function registerSessionEndCleanup(cleanup: () => void) {
   sessionEndCleanup.add(cleanup);
+
   return () => {
     sessionEndCleanup.delete(cleanup);
   };
 }
 
 export function runSessionEndCleanups() {
-  for (const cleanup of [...sessionEndCleanup]) cleanup();
+  const snapshot = [...sessionEndCleanup];
+
+  for (const cleanup of snapshot) {
+    cleanup();
+  }
 }
 
 function createSignedOutState(): ClientAuthState {
@@ -107,16 +121,22 @@ function isolateQueryCacheForOutcome(
   previousSignal: string | null | undefined,
   readSignal: string | null | undefined,
 ) {
-  if (outcome.kind === "unavailable") return;
+  if (outcome.kind === "unavailable") {
+    return;
+  }
+
   const nextUserId = outcome.state.user?.id ?? null;
   const previousUserId = queryCacheUserId;
+
   const previousOwner =
     queryCacheSignal === undefined ? previousSignal : queryCacheSignal;
+
   queryCacheUserId = nextUserId;
   queryCacheSignal = readSignal ?? null;
 
   const signedOutFromKnownOrUnknownUser =
     nextUserId === null && previousUserId !== null;
+
   const switchedAuthenticatedUser =
     previousUserId !== undefined &&
     previousUserId !== null &&
@@ -134,48 +154,95 @@ function isolateQueryCacheForOutcome(
   }
 }
 
+function isNullableText(value: unknown): value is string | null {
+  return value === null || isText(value);
+}
+
+function isSessionUser(value: unknown): value is SessionUser {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "email" in value &&
+    isNullableText(value.email)
+  );
+}
+
+function isSessionProfile(value: unknown): value is SessionProfile {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "user_id" in value &&
+    isText(value.user_id) &&
+    "email" in value &&
+    isNullableText(value.email) &&
+    "first_name" in value &&
+    isNullableText(value.first_name) &&
+    "last_name" in value &&
+    isNullableText(value.last_name) &&
+    "display_name" in value &&
+    isNullableText(value.display_name) &&
+    "avatar_url" in value &&
+    isNullableText(value.avatar_url)
+  );
+}
+
 export async function readSessionUser(): Promise<SessionUser | null> {
   const response = await ownApiFetch("/api/auth/session", { method: "GET" });
-  if (!response.ok) return null;
-  const body = (await response.json()) as {
-    user?: SessionUser | null;
-  } | null;
-  return body?.user ?? null;
+
+  if (!response.ok) {
+    return null;
+  }
+
+  const body: unknown = await response.json();
+
+  return isObjectValue(body) && "user" in body && isSessionUser(body.user)
+    ? body.user
+    : null;
 }
 
 async function fetchClientAuthOutcome(
   options: { includeProfile?: boolean } = {},
 ): Promise<SessionReadOutcome> {
   const includeProfile = options.includeProfile ?? true;
+
   try {
     const response = await ownApiFetch(
       includeProfile ? "/api/auth/session?profile=1" : "/api/auth/session",
       { method: "GET" },
     );
+
     if (response.headers?.has?.(SCOPE_REFUSED_HEADER)) {
       return { kind: "unavailable", state: createSignedOutState() };
     }
+
     if (response.status === 401) {
       return { kind: "signed_out", state: createSignedOutState() };
     }
+
     if (!response.ok) {
       return { kind: "unavailable", state: createSignedOutState() };
     }
-    const body = (await response.json()) as {
-      user?: SessionUser | null;
-      profile?: SessionProfile | null;
-    } | null;
-    const user = body?.user ?? null;
-    if (!user) {
+
+    const body: unknown = await response.json();
+
+    if (
+      !isObjectValue(body) ||
+      !("user" in body) ||
+      !isSessionUser(body.user)
+    ) {
       return { kind: "signed_out", state: createSignedOutState() };
     }
+
+    const profile =
+      includeProfile && "profile" in body && isSessionProfile(body.profile)
+        ? body.profile
+        : null;
+
     return {
       kind: "authenticated",
-      state: {
-        user,
-        profile: includeProfile ? (body?.profile ?? null) : null,
-        loading: false,
-      },
+      state: { user: body.user, profile, loading: false },
     };
   } catch {
     return { kind: "unavailable", state: createSignedOutState() };
@@ -186,6 +253,7 @@ export async function loadClientAuthState(
   options: { includeProfile?: boolean } = {},
 ): Promise<ClientAuthState> {
   const outcome = await fetchClientAuthOutcome(options);
+
   return outcome.state;
 }
 
@@ -199,45 +267,53 @@ export function subscribeToClientAuthState(
   let version = 0;
   let seenSignal = readBrowserSessionSignal();
 
-  function load(previousSignal = seenSignal) {
+  function reportLoadFailure(cause: unknown) {
+    logger.warn("[auth] client auth state load failed", cause);
+  }
+
+  async function load(previousSignal = seenSignal) {
     const current = ++version;
     const readSignal = seenSignal;
-    void fetchClientAuthOutcome({ includeProfile })
-      .then((outcome) => {
-        if (!active || current !== version) return;
-        const liveSignal = readBrowserSessionSignal();
-        if (readSignal !== liveSignal) {
-          seenSignal = liveSignal;
-          load(readSignal);
-          return;
-        }
-        isolateQueryCacheForOutcome(
-          outcome,
-          logger,
-          previousSignal,
-          readSignal,
-        );
-        onState(outcome.state);
-      })
-      .catch((error) => {
-        logger.warn("[auth] client auth state load failed", error);
-      });
+    const outcome = await fetchClientAuthOutcome({ includeProfile });
+
+    if (!active || current !== version) {
+      return;
+    }
+
+    const liveSignal = readBrowserSessionSignal();
+
+    if (readSignal !== liveSignal) {
+      seenSignal = liveSignal;
+      load(readSignal).catch(reportLoadFailure);
+
+      return;
+    }
+
+    isolateQueryCacheForOutcome(outcome, logger, previousSignal, readSignal);
+    onState(outcome.state);
   }
 
   function recheck() {
     if (
       typeof document !== "undefined" &&
       document.visibilityState === "hidden"
-    )
+    ) {
       return;
+    }
+
     const signal = readBrowserSessionSignal();
-    if (signal === seenSignal) return;
+
+    if (signal === seenSignal) {
+      return;
+    }
+
     const previousSignal = seenSignal;
     seenSignal = signal;
-    load(previousSignal);
+    load(previousSignal).catch(reportLoadFailure);
   }
 
-  load();
+  load().catch(reportLoadFailure);
+
   if (typeof window !== "undefined") {
     window.addEventListener("focus", recheck);
     window.addEventListener("pageshow", recheck);
@@ -246,6 +322,7 @@ export function subscribeToClientAuthState(
 
   return () => {
     active = false;
+
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", recheck);
       window.removeEventListener("pageshow", recheck);
@@ -256,6 +333,7 @@ export function subscribeToClientAuthState(
 
 function defaultNotify(message: string) {
   if (typeof window !== "undefined") {
+    // oxlint-disable-next-line eslint/no-alert -- AL-2728: callers without a notification handler must see a failed sign-out before proceeding.
     window.alert(message);
   }
 }
@@ -275,36 +353,53 @@ export async function signOutClientSession(
   const signingOutSignal = readBrowserSessionSignal() ?? null;
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
-  const serverSignOut = await signOutOnServer().catch((error) => {
-    logger.warn("[auth] server signout request failed", error);
+
+  function serverSignOutFailed(cause: unknown): ServerSignOutResult {
+    logger.warn("[auth] server signout request failed", cause);
+
     return {
       ok: false,
       message: DEFAULT_SIGN_OUT_ERROR,
     };
-  });
+  }
+
+  const serverSignOut = await signOutOnServer().catch(serverSignOutFailed);
 
   if (!serverSignOut.ok) {
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
     (options.notify ?? defaultNotify)(message);
+
     return { ok: false, message, redirected: false };
   }
 
   const liveSignal = readBrowserSessionSignal() ?? null;
-  const cleanedOwners = cleanups
-    .map((cleanup) => cleanup())
-    .filter((owned) => typeof owned === "boolean");
+
+  const cleanedOwners: boolean[] = [];
+
+  for (const cleanup of cleanups) {
+    const owned = cleanup();
+
+    if (isTruthValue(owned)) {
+      cleanedOwners.push(owned);
+    }
+  }
+
   const liveSessionReplaced =
     liveSignal !== null &&
     (signingOutSignal === null || liveSignal !== signingOutSignal);
+
   const switchedToDifferentKnownUser =
-    signingOutUserId != null &&
-    queryCacheUserId != null &&
+    isText(signingOutUserId) &&
+    isText(queryCacheUserId) &&
     queryCacheUserId !== signingOutUserId;
+
   const sessionCookieCleared = signingOutSignal !== null && liveSignal === null;
+
   const foreignCleanupOwner =
     !sessionCookieCleared &&
     cleanedOwners.length > 0 &&
     !cleanedOwners.some(Boolean);
+
   const replacedByAnotherSession =
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
@@ -319,6 +414,7 @@ export async function signOutClientSession(
         !switchedToDifferentKnownUser &&
         liveSignal === null,
     });
+
     return { ok: true, redirected: false };
   }
 
@@ -335,5 +431,6 @@ export async function signOutClientSession(
 
   const redirectTo = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
   (options.redirect ?? defaultRedirect)(redirectTo);
+
   return { ok: true, redirected: true };
 }

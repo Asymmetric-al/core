@@ -1,5 +1,6 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { createProviderSession } from "../shared/provider-session";
 import {
@@ -20,24 +21,32 @@ import {
   said,
   seedTwoTenants,
   staff,
-  type Fixture,
-  type Row,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Fixture, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 const TAX_ID = "99-0011223";
 const AUTO_POST = "SELECT public.auto_post_staged_gift($1::uuid) AS r";
-const PAUSE_KEY = 2681031;
+const PAUSE_KEY = 2_681_031;
 const DEADLINE_MS = 500;
 const LOCK_BOUND_MS = 3000;
 const STALL_MS = 8000;
 const WAIT_MS = 10_000;
 const STATEMENT_MS = 15_000;
+
 const SESSION = {
   connectionString: ADMIN_URL,
   statement_timeout: STATEMENT_MS,
@@ -165,14 +174,14 @@ type World = {
   financeA: Staff;
   id: string;
   donation: string;
-  w: pg.Client;
-  s: pg.Client;
+  w: Client;
+  s: Client;
 };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fixes F2 and F3: after a failed automatic post the worker takes approval's locks before it counts when the failure leads to a hold, respects an organization suspended meanwhile, bounds its own lock waits after a caught cancel, and never writes an auto_post_failed hold a second time (real stack, committed sessions)",
   () => {
-    const db = new pg.Client(SESSION);
+    const db = new Client(SESSION);
     let dbPid = 0;
 
     beforeAll(async () => {
@@ -188,7 +197,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function committedGift(amount: number) {
+    async function committedGift(
+      amount: number,
+      onBeforeGiftLookup?: (donationId: string) => Promise<void>,
+    ) {
       await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query(
@@ -208,12 +220,29 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await giftIntake(db, fx.A, { lines: [{ amount }] });
       await pay(db, intake);
       await role(db, null);
-      for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
-      const id = (await giftOf(db, intake.donationId))?.id;
-      if (typeof id !== "string")
+
+      for (const statement of GUARD_TEST_REVOKES) {
+        await db.query(statement);
+      }
+
+      await onBeforeGiftLookup?.(intake.donationId);
+
+      const parsedId = z
+        .string()
+        .safeParse((await giftOf(db, intake.donationId))?.id);
+
+      if (!parsedId.success) {
         throw new Error("Fixture did not stage a gift");
+      }
+
       await db.query("COMMIT");
-      return { fx, financeA, id, donation: intake.donationId as string };
+
+      return {
+        fx,
+        financeA,
+        id: parsedId.data,
+        donation: readText(intake.donationId),
+      };
     }
 
     type Lock = { advisory: number } | { table: string } | { row: true };
@@ -225,37 +254,49 @@ describe.skipIf(!ADMIN_URL)(
       lock: Lock,
       ms = WAIT_MS,
     ) {
-      const { waiting } = (
-        await db.query(
-          "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
-          [
-            pid,
-            holder,
-            "advisory" in lock ? lock.advisory : null,
-            "table" in lock ? lock.table : null,
-            ms,
-          ],
-        )
-      ).rows[0] as { waiting: boolean };
-      if (!waiting)
+      const waiting = readBoolean(
+        readRow(
+          (
+            await db.query(
+              "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
+              [
+                pid,
+                holder,
+                "advisory" in lock ? lock.advisory : null,
+                "table" in lock ? lock.table : null,
+                ms,
+              ],
+            )
+          ).rows[0],
+        ).waiting,
+      );
+
+      if (!waiting) {
         throw new Error(
           `${wait}: pid ${pid} was not waiting on pid ${holder} within ${ms} ms`,
         );
+      }
     }
 
     async function settlesWithin(work: Promise<unknown>, ms: number) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+
       const settled = await Promise.race([
-        work.then(
-          () => true,
-          () => true,
-        ),
+        Promise.allSettled([work]).then(() => true),
         new Promise<false>((resolve) => {
           timer = setTimeout(() => resolve(false), ms);
         }),
       ]);
+
       clearTimeout(timer);
+
       return settled;
+    }
+
+    function isOperation<T>(
+      work: Promise<T> | (() => Promise<T>),
+    ): work is () => Promise<T> {
+      return typeof work === "function";
     }
 
     async function within<T>(
@@ -263,64 +304,95 @@ describe.skipIf(!ADMIN_URL)(
       work: Promise<T> | (() => Promise<T>),
       ms = WAIT_MS,
     ): Promise<T> {
-      const pending = typeof work === "function" ? work() : work;
+      const pending = isOperation(work) ? work() : work;
+
       if (!(await settlesWithin(pending, ms))) {
         await pending.catch(() => undefined);
         throw new Error(`${wait}: no answer within ${ms} ms`);
       }
-      return pending;
+
+      return await pending;
     }
 
     async function holdPause() {
-      const { held } = (
-        await db.query("SELECT pg_try_advisory_lock($1) AS held", [PAUSE_KEY])
-      ).rows[0] as { held: boolean };
-      if (!held)
+      const held = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT pg_try_advisory_lock($1) AS held", [
+              PAUSE_KEY,
+            ])
+          ).rows[0],
+        ).held,
+      );
+
+      if (!held) {
         throw new Error(
           `the pause key ${PAUSE_KEY} is held by another session`,
         );
+      }
     }
 
     async function releasePause() {
-      const { released } = (
-        await db.query("SELECT pg_advisory_unlock($1) AS released", [PAUSE_KEY])
-      ).rows[0] as { released: boolean };
-      if (!released)
+      const released = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT pg_advisory_unlock($1) AS released", [
+              PAUSE_KEY,
+            ])
+          ).rows[0],
+        ).released,
+      );
+
+      if (!released) {
         throw new Error(
           "the pause was released by a session that does not hold it",
         );
+      }
     }
 
-    async function closeWorkers(workers: pg.Client[], pids: number[]) {
+    async function closeWorkers(workers: Client[], pids: number[]) {
       const closing = Promise.allSettled(workers.map((c) => c.end()));
-      if (await settlesWithin(closing, 2000)) return;
-      if (pids.length > 0)
+
+      if (await settlesWithin(closing, 2000)) {
+        return;
+      }
+
+      if (pids.length > 0) {
         await db
           .query(
             "SELECT pg_terminate_backend(pid) FROM unnest($1::int[]) AS pid",
             [pids],
           )
           .catch(() => undefined);
-      if (!(await settlesWithin(closing, 2000)))
+      }
+
+      if (!(await settlesWithin(closing, 2000))) {
         throw new Error(
           `the case's sessions ${pids.join(", ")} were still open 2000 ms after their termination`,
         );
+      }
     }
 
     async function scenario(
       amount: number,
       fn: (world: World) => Promise<void>,
+      onBeforeGiftLookup?: (donationId: string) => Promise<void>,
     ) {
-      const w = new pg.Client(SESSION);
-      const s = new pg.Client(SESSION);
+      const w = new Client(SESSION);
+      const s = new Client(SESSION);
       const pids: number[] = [];
       let fx: Fixture | undefined;
+
       try {
-        const made = await committedGift(amount);
+        const made = await committedGift(amount, onBeforeGiftLookup);
         fx = made.fx;
         await Promise.all([w.connect(), s.connect()]);
         pids.push(...(await Promise.all([pidOf(w), pidOf(s)])));
-        for (const statement of FAULT) await db.query(statement);
+
+        for (const statement of FAULT) {
+          await db.query(statement);
+        }
+
         await fn({ ...made, w, s });
       } finally {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -330,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
         await closeWorkers([w, s], pids);
         await role(db, null);
         await db.query("DROP SCHEMA IF EXISTS p1_pause CASCADE");
+
         if (fx) {
           const tenants = [fx.A.tenant, fx.B.tenant];
           await db.query(
@@ -350,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function prepare(
-      client: pg.Client,
+      client: Client,
       giftId: string,
       sqlstate: string,
       wait: boolean,
@@ -366,63 +439,83 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE service_role");
     }
 
-    async function finish(client: pg.Client, run: ReturnType<typeof launch>) {
+    async function finish(client: Client, run: ReturnType<typeof launch>) {
       const answer = await run;
       await client.query(answer.ok ? "COMMIT" : "ROLLBACK");
-      return answer.ok ? (answer.rows[0]!.r as Row) : said(answer);
+
+      return answer.ok ? readCommand(answer.rows[0]) : said(answer);
     }
 
     async function failuresOf(giftId: string) {
       await role(db, null);
-      return (
-        await db.query(
-          "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+
+      return readRows(
+        (
+          await db.query(
+            "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function heldAuditOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
           [giftId],
         )
-      ).rows.map((r) => r.details) as Row[];
+      ).rows.map((r) => readRow(readRow(r).details));
     }
 
     async function cancelBlockedPost(
-      w: pg.Client,
+      w: Client,
       id: string,
       recoveryTimeoutMs = WAIT_MS,
     ) {
       const pid = await pidOf(w);
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
-      const waitStarted = async (after: number, ms: number) =>
-        (
-          await db.query(
-            "SELECT p1_pause.wait_started($1, $2, $3) AS started",
-            [pid, after, ms],
-          )
-        ).rows[0].started as number | null;
+
+      const waitStarted = async (after: number, ms: number) => {
+        const started = readRow(
+          (
+            await db.query(
+              "SELECT p1_pause.wait_started($1, $2, $3) AS started",
+              [pid, after, ms],
+            )
+          ).rows[0],
+        ).started;
+
+        return started === null ? null : z.number().parse(started);
+      };
+
       const blockedAt = await waitStarted(0, WAIT_MS);
-      if (blockedAt === null)
+
+      if (blockedAt === null) {
         throw new Error(
           `the post: pid ${pid} was not waiting on a lock within ${WAIT_MS} ms`,
         );
+      }
+
       expect(
-        (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
-          .rows[0].cancelled,
+        readRow(
+          (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
+            .rows[0],
+        ).cancelled,
       ).toBe(true);
       const recoveredAt = await waitStarted(blockedAt, recoveryTimeoutMs);
-      if (recoveredAt === null)
+
+      if (recoveredAt === null) {
         throw new Error("No recovery lock wait observed after cancellation");
+      }
+
       return { run, pid, recoveredAt };
     }
 
-    async function pausedRun(w: pg.Client, giftId: string) {
+    async function pausedRun(w: Client, giftId: string) {
       const worker = await pidOf(w);
       await holdPause();
       await prepare(w, giftId, "P0001", true);
@@ -433,6 +526,7 @@ describe.skipIf(!ADMIN_URL)(
         dbPid,
         { advisory: PAUSE_KEY },
       );
+
       return { worker, run };
     }
 
@@ -453,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     async function takeWhilePaused(
-      s: pg.Client,
+      s: Client,
       paused: Awaited<ReturnType<typeof pausedRun>>,
       { table, sql, id }: Take,
       {
@@ -463,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
       }: {
         workerAhead?: boolean;
         boundMs?: number;
-        beforeGate?: () => Promise<unknown>;
+        beforeGate?: () => Promise<void>;
       } = {},
     ) {
       const other = await pidOf(s);
@@ -471,23 +565,36 @@ describe.skipIf(!ADMIN_URL)(
       const taking = `s taking ${relation} as the failed post rolls back`;
       await within("s beginning", s.query("BEGIN"));
       await s.query(`SET LOCAL lock_timeout = '${boundMs}ms'`);
-      if (beforeGate) await within("s's work before the hand-off", beforeGate);
+
+      if (beforeGate) {
+        await within("s's work before the hand-off", beforeGate);
+      }
+
       if (workerAhead) {
         await releasePause();
         await within("the worker's run with nothing in its way", paused.run);
       }
+
       const gate = launch(s, "SELECT p1_pause.take($1, $2, $3)", [
         relation,
         sql,
         id,
       ]);
+
       await waitUntilWaiting(`s asking for ${relation}`, other, paused.worker, {
         table: relation,
       });
-      if (!workerAhead) await releasePause();
+
+      if (!workerAhead) {
+        await releasePause();
+      }
+
       const taken = await within(taking, gate);
-      if (!taken.ok && taken.code === "55P03")
+
+      if (!taken.ok && taken.code === "55P03") {
         throw new Error(`${taking}: not granted within ${boundMs} ms`);
+      }
+
       expect(said(taken)).toBe("committed");
       await waitUntilWaiting(
         `the worker's recovery waiting on s for ${relation}`,
@@ -514,27 +621,26 @@ describe.skipIf(!ADMIN_URL)(
           "No recovery lock wait observed after cancellation",
         );
       }));
+
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
       await observer.connect();
-      const harness = await import("./wp8a-rest2a-harness");
-      const lookup = harness.giftOf;
       let visible: number | null = null;
-      const observed = vi
-        .spyOn(harness, "giftOf")
-        .mockImplementationOnce(async (client, donation) => {
-          visible = (
-            await observer.query(
-              "SELECT id FROM public.staged_gifts WHERE donation_id = $1",
-              [donation],
-            )
-          ).rowCount;
-          return lookup(client, donation);
-        });
+
       try {
-        await scenario(4400, async () => expect(visible).toBe(0));
+        await scenario(
+          4400,
+          async () => expect(visible).toBe(0),
+          async (donation) => {
+            visible = (
+              await observer.query(
+                "SELECT id FROM public.staged_gifts WHERE donation_id = $1",
+                [donation],
+              )
+            ).rowCount;
+          },
+        );
       } finally {
-        observed.mockRestore();
         await observer.end();
       }
     });
@@ -552,11 +658,13 @@ describe.skipIf(!ADMIN_URL)(
       "rechecks the committed %s state before recording a posting failure",
       (state) =>
         scenario(4801, async ({ fx, id, donation, w, s }) => {
-          if (["voided", "pending", "succeeded"].includes(state))
+          if (["voided", "pending", "succeeded"].includes(state)) {
             for (let i = 0; i < 2; i++) {
               await prepare(w, id, "40001", false);
               await finish(w, launch(w, AUTO_POST, [id]));
             }
+          }
+
           const before = await failuresOf(id);
           await s.query("BEGIN");
           await s.query(
@@ -567,40 +675,46 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id FROM public.staged_gifts WHERE id=$1 FOR UPDATE",
             [id],
           );
-          if (["refunded", "voided", "failed"].includes(state))
+
+          if (["refunded", "voided", "failed"].includes(state)) {
             await replica(
               s,
               "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
               [id, state],
             );
-          else if (state === "partial")
+          } else if (state === "partial") {
             await replica(
               s,
               "UPDATE public.donations SET refund_amount=1 WHERE id=$1",
               [donation],
             );
-          else
+          } else {
             await replica(
               s,
               "INSERT INTO public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,finalized_at) VALUES($1,$2,$3,1,CASE WHEN $3='claimed' THEN 'claimed' ELSE 'finalized' END,CASE WHEN $3='claimed' THEN NULL ELSE jsonb_build_object('status',$3::text) END,CASE WHEN $3='claimed' THEN NULL ELSE now() END)",
               [fx.A.tenant, donation, state],
             );
+          }
+
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
+
           const expected = ["claimed", "pending", "requires_action"].includes(
             state,
           )
             ? { outcome: "waiting", waiting_on: "refund_reserved" }
             : { outcome: "refused", refusal: "staged_gift_refunded_or_closed" };
-          expect(await finish(w, run)).toMatchObject(expected);
-          expect(await failuresOf(id)).toEqual(before);
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await heldAuditOf(id)).toEqual([]);
-          expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
-            expected,
-          );
+
+          await expect(finish(w, run)).resolves.toMatchObject(expected);
+          await expect(failuresOf(id)).resolves.toEqual(before);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(heldAuditOf(id)).resolves.toEqual([]);
+          expect(
+            readRow((await db.query(AUTO_POST, [id])).rows[0]).r,
+          ).toMatchObject(expected);
         }),
     );
+
     it("keeps a completed hold when its final write crosses the wait budget", () =>
       scenario(4810, async ({ id, w }) => {
         await db.query(`CREATE FUNCTION p1_pause.delay_audit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -610,17 +724,20 @@ describe.skipIf(!ADMIN_URL)(
         );
         await w.query("SET lock_timeout='100ms'");
         await prepare(w, id, "P0001", false);
-        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+        await expect(
+          finish(w, launch(w, AUTO_POST, [id])),
+        ).resolves.toMatchObject({
           outcome: "held",
           failed_runs: 1,
         });
-        expect(await failuresOf(id)).toHaveLength(1);
-        expect(await holdsOf(db, id)).toHaveLength(1);
-        expect(await heldAuditOf(id)).toHaveLength(1);
-        expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
-          "100ms",
-        );
+        await expect(failuresOf(id)).resolves.toHaveLength(1);
+        await expect(holdsOf(db, id)).resolves.toHaveLength(1);
+        await expect(heldAuditOf(id)).resolves.toHaveLength(1);
+        expect(
+          readRow((await w.query("SHOW lock_timeout")).rows[0]).lock_timeout,
+        ).toBe("100ms");
       }));
+
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const paused = await pausedRun(w, id);
@@ -638,25 +755,29 @@ describe.skipIf(!ADMIN_URL)(
             [id],
           ),
         );
+
         await within(
           "s ending its transaction",
           s.query(giftLock.ok ? "COMMIT" : "ROLLBACK"),
         );
+
         const answer = await within(
           "the worker's answer once s ended",
           finish(w, paused.run),
         );
 
+        const held: unknown = expect.objectContaining({
+          outcome: "held",
+          recorded: ["auto_post_failed"],
+          failed_sqlstate: "P0001",
+          failed_runs: 1,
+        });
+
         expect({ giftLock: said(giftLock), answer }).toEqual({
           giftLock: "committed",
-          answer: expect.objectContaining({
-            outcome: "held",
-            recorded: ["auto_post_failed"],
-            failed_sqlstate: "P0001",
-            failed_runs: 1,
-          }),
+          answer: held,
         });
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
         ]);
       }));
@@ -677,34 +798,43 @@ describe.skipIf(!ADMIN_URL)(
           await w.query("SET LOCAL ROLE service_role");
           const started = Date.now();
           const run = launch(w, AUTO_POST, [id]);
+
           const settled = await Promise.race([
             run,
-            new Promise<null>((resolve) =>
-              setTimeout(() => resolve(null), STALL_MS),
-            ),
+            new Promise<null>((resolve) => {
+              setTimeout(() => resolve(null), STALL_MS);
+            }),
           ]);
+
           const elapsed = Date.now() - started;
+
           if (!settled) {
             released = true;
             await s.query("COMMIT");
           }
+
           return { elapsed, answer: await finish(w, run) };
         }
 
         for (const runs of [1, 2]) {
           const { elapsed, answer } = await timedRun();
+
+          const failure: unknown = expect.objectContaining({
+            outcome: "failed",
+            failed_sqlstate: "57014",
+            failed_runs: runs,
+          });
+
           expect({ runs, answer }).toEqual({
             runs,
-            answer: expect.objectContaining({
-              outcome: "failed",
-              failed_sqlstate: "57014",
-              failed_runs: runs,
-            }),
+            answer: failure,
           });
           expect(elapsed).toBeLessThan(DEADLINE_MS + LOCK_BOUND_MS);
         }
 
         const third = await timedRun();
+        const timeout: unknown = expect.stringMatching(/^55P03 /);
+
         expect({
           answer: third.answer,
           endedByTheBound:
@@ -712,15 +842,15 @@ describe.skipIf(!ADMIN_URL)(
             third.elapsed < DEADLINE_MS + LOCK_BOUND_MS + 1500,
           released,
         }).toEqual({
-          answer: expect.stringMatching(/^55P03 /),
+          answer: timeout,
           endedByTheBound: true,
           released: false,
         });
         await s.query("ROLLBACK");
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 2, last_sqlstate: "57014" },
         ]);
-        expect(await holdsOf(db, id)).toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
       }));
 
     it("(c) an organization suspended after the post fails and before the hold is written: the handler reads the status under its lock and answers refused, organization_inactive, with no count, no hold and no audit row", () =>
@@ -733,20 +863,17 @@ describe.skipIf(!ADMIN_URL)(
         });
         await within("s committing the suspension", s.query("COMMIT"));
 
-        expect(
-          await within(
-            "the worker's answer once s committed",
-            finish(w, paused.run),
-          ),
-        ).toEqual({
+        await expect(
+          within("the worker's answer once s committed", finish(w, paused.run)),
+        ).resolves.toEqual({
           outcome: "refused",
           refusal: "organization_inactive",
           tenant_id: fx.A.tenant,
           staged_gift_id: id,
         });
-        expect(await holdsOf(db, id)).toEqual([]);
-        expect(await heldAuditOf(id)).toEqual([]);
-        expect(await failuresOf(id)).toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
+        await expect(heldAuditOf(id)).resolves.toEqual([]);
+        await expect(failuresOf(id)).resolves.toEqual([]);
       }));
 
     it("(d) with no table lock in the way, a first failure that is not transient holds the organization row for share and the donation for no-key update while it counts: another session asking for either row with NOWAIT meets the row conflict, and the gift is held", () =>
@@ -762,22 +889,34 @@ describe.skipIf(!ADMIN_URL)(
           dbPid,
           { advisory: PAUSE_KEY },
         );
-        const asked = (
-          await within(
-            "s asking for the organization row and the donation with NOWAIT",
-            s.query(
-              `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
+
+        const asked = readRow(
+          (
+            await within(
+              "s asking for the organization row and the donation with NOWAIT",
+              s.query(
+                `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
                       p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $2) AS donation,
                       p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR SHARE NOWAIT', $2) AS "donationForShare"`,
-              [fx.A.tenant, donation],
-            ),
-          )
-        ).rows[0] as Row;
+                [fx.A.tenant, donation],
+              ),
+            )
+          ).rows[0],
+        );
+
         await releasePause();
+
         const answer = await within(
           "the worker's answer once its count went on",
           finish(w, run),
         );
+
+        const held: unknown = expect.objectContaining({
+          outcome: "held",
+          recorded: ["auto_post_failed"],
+          failed_sqlstate: "P0001",
+          failed_runs: 1,
+        });
 
         expect({ asked, answer }).toEqual({
           asked: {
@@ -788,14 +927,9 @@ describe.skipIf(!ADMIN_URL)(
             donationForShare:
               '55P03 could not obtain lock on row in relation "donations"',
           },
-          answer: expect.objectContaining({
-            outcome: "held",
-            recorded: ["auto_post_failed"],
-            failed_sqlstate: "P0001",
-            failed_runs: 1,
-          }),
+          answer: held,
         });
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
         ]);
       }));
@@ -808,6 +942,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepare(w, id, "40001", false);
             await finish(w, launch(w, AUTO_POST, [id]));
           }
+
           const before = await failuresOf(id);
           expect(before).toHaveLength(prior);
           const gift = await giftOf(db, donation);
@@ -818,13 +953,13 @@ describe.skipIf(!ADMIN_URL)(
           );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
-          expect(await finish(w, run)).toMatchObject({
+          await expect(finish(w, run)).resolves.toMatchObject({
             outcome: "refused",
             refusal: "organization_inactive",
           });
-          expect(await giftOf(db, donation)).toEqual(gift);
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await failuresOf(id)).toEqual(before);
+          await expect(giftOf(db, donation)).resolves.toEqual(gift);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(failuresOf(id)).resolves.toEqual(before);
         }),
     );
 
@@ -836,6 +971,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepare(w, id, "40001", false);
             await finish(w, launch(w, AUTO_POST, [id]));
           }
+
           const before = await failuresOf(id);
           expect(before[0]?.failed_runs ?? 0).toBe(prior);
           const gift = await giftOf(db, donation);
@@ -846,20 +982,20 @@ describe.skipIf(!ADMIN_URL)(
           );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
-          expect(await finish(w, run)).toMatchObject({
+          await expect(finish(w, run)).resolves.toMatchObject({
             outcome: "auto_posting_off",
           });
-          expect(await giftOf(db, donation)).toEqual(gift);
-          expect(await holdsOf(db, id)).toEqual([]);
-          expect(await failuresOf(id)).toEqual(before);
+          await expect(giftOf(db, donation)).resolves.toEqual(gift);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
+          await expect(failuresOf(id)).resolves.toEqual(before);
         }),
     );
 
     it("queues a transient counter and an immediate hold for one gift", () =>
       scenario(4600, async ({ id, donation, w, s }) => {
         const before = await giftOf(db, donation);
-        expect(await failuresOf(id)).toEqual([]);
-        expect(await holdsOf(db, id)).toEqual([]);
+        await expect(failuresOf(id)).resolves.toEqual([]);
+        await expect(holdsOf(db, id)).resolves.toEqual([]);
         await pauseTheCount();
         await holdPause();
         const transientPid = await pidOf(w);
@@ -881,20 +1017,20 @@ describe.skipIf(!ADMIN_URL)(
           { row: true },
         );
         await releasePause();
-        expect(
-          await within("both runs' answers", Promise.all([transient, hold])),
-        ).toEqual([
+        await expect(
+          within("both runs' answers", Promise.all([transient, hold])),
+        ).resolves.toEqual([
           expect.objectContaining({ outcome: "failed", failed_runs: 1 }),
           expect.objectContaining({ outcome: "held", failed_runs: 1 }),
         ]);
-        expect(await failuresOf(id)).toEqual([
+        await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "40001" },
         ]);
-        expect(await holdsOf(db, id)).toEqual([
+        await expect(holdsOf(db, id)).resolves.toEqual([
           expect.objectContaining({ reason: "auto_post_failed" }),
         ]);
-        expect(await giftOf(db, donation)).toMatchObject({
-          status: before!.status,
+        await expect(giftOf(db, donation)).resolves.toMatchObject({
+          status: readStagedGift(before).status,
           review_reason: "held",
         });
       }));
@@ -907,6 +1043,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepare(w, id, "40001", false);
             await finish(w, launch(w, AUTO_POST, [id]));
           }
+
           const before = await failuresOf(id);
           expect(before[0]?.failed_runs ?? 0).toBe(prior);
           const gift = await giftOf(db, donation);
@@ -923,16 +1060,16 @@ describe.skipIf(!ADMIN_URL)(
           );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
-          expect(await finish(w, run)).toMatchObject({
+          await expect(finish(w, run)).resolves.toMatchObject({
             outcome: "held",
             recorded: [],
           });
-          expect(await giftOf(db, donation)).toEqual(gift);
-          expect(await holdsOf(db, id)).toEqual([
+          await expect(giftOf(db, donation)).resolves.toEqual(gift);
+          await expect(holdsOf(db, id)).resolves.toEqual([
             expect.objectContaining({ reason: "possible_duplicate" }),
           ]);
-          expect(await failuresOf(id)).toEqual(before);
-          expect(await heldAuditOf(id)).toEqual([]);
+          await expect(failuresOf(id)).resolves.toEqual(before);
+          await expect(heldAuditOf(id)).resolves.toEqual([]);
         }),
     );
 
@@ -958,13 +1095,16 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           const { run, pid, recoveredAt } = await cancelBlockedPost(w, id);
+
           const onPolicy = waitUntilWaiting(
             "the recovery waiting on the approval policy after the organization",
             pid,
             dbPid,
             { row: true },
           );
+
           onPolicy.catch(() => undefined);
+
           try {
             const perLockDelayMs = Math.floor(budget * 0.65);
             await s.query(
@@ -973,40 +1113,49 @@ describe.skipIf(!ADMIN_URL)(
             );
             await s.query("COMMIT");
             await onPolicy;
+
             const answer = await within(
               "the worker's answer once its budget ran out",
               run,
             );
-            const ended = (
-              await s.query(
-                "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
-                [pid],
-              )
-            ).rows[0] as { at: number; state: string };
+
+            const ended = readRow(
+              (
+                await s.query(
+                  "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
+                  [pid],
+                )
+              ).rows[0],
+            );
+
             expect({ ok: answer.ok, state: ended.state }).toEqual({
               ok: false,
               state: "idle in transaction (aborted)",
             });
-            expect(await finish(w, run)).toEqual(
+            await expect(finish(w, run)).resolves.toEqual(
               expect.stringMatching(/^55P03 /),
             );
-            expect(ended.at - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
-            expect(ended.at - recoveredAt).toBeLessThan(budget + 400);
+            const endedAt = z.number().parse(ended.at);
+            expect(endedAt - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
+            expect(endedAt - recoveredAt).toBeLessThan(budget + 400);
           } finally {
             await onPolicy.catch(() => undefined);
             await db.query("COMMIT");
           }
-          expect(await giftOf(db, donation)).toEqual(before);
-          expect(await failuresOf(id)).toEqual([]);
-          expect(await holdsOf(db, id)).toEqual([]);
+
+          await expect(giftOf(db, donation)).resolves.toEqual(before);
+          await expect(failuresOf(id)).resolves.toEqual([]);
+          await expect(holdsOf(db, id)).resolves.toEqual([]);
 
           await prepare(w, id, "40001", false);
-          expect((await w.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+          expect(
+            readRow((await w.query(AUTO_POST, [id])).rows[0]).r,
+          ).toMatchObject({
             outcome: "failed",
             failed_runs: 1,
           });
           expect(
-            (await w.query("SHOW lock_timeout")).rows[0]!.lock_timeout,
+            readRow((await w.query("SHOW lock_timeout")).rows[0]).lock_timeout,
           ).toBe(caller);
           await w.query("COMMIT");
         }),
@@ -1021,13 +1170,14 @@ describe.skipIf(!ADMIN_URL)(
             financeA.user,
             financeA.tenant,
           );
+
           await prepare(w, id, "40001", false);
-          expect(
-            await within(
+          await expect(
+            within(
               "the first, transient failure",
               finish(w, launch(w, AUTO_POST, [id])),
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             outcome: "failed",
             failed_runs: 1,
           });
@@ -1036,15 +1186,17 @@ describe.skipIf(!ADMIN_URL)(
           let hold = "";
           await takeWhilePaused(s, paused, organizationRow(fx), {
             beforeGate: async () => {
-              hold = (
-                await replica(
-                  s,
-                  `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+              hold = readRowId(
+                (
+                  await replica(
+                    s,
+                    `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
                  VALUES ($1, $2, $3, $4, $5, '{"sqlstate": "P0001", "failed_runs": 1}'::jsonb)
                  RETURNING id`,
-                  [fx.A.tenant, id, donation, fx.A.entity, reason],
-                )
-              )[0]!.id as string;
+                    [fx.A.tenant, id, donation, fx.A.entity, reason],
+                  )
+                )[0],
+              );
               await s.query(
                 `SELECT set_config('request.jwt.claims', $1, true),
                         set_config('request.jwt.claim.sub', '', true),
@@ -1078,7 +1230,8 @@ describe.skipIf(!ADMIN_URL)(
             "the worker's answer once s committed",
             finish(w, paused.run),
           );
-          expect(await failuresOf(id)).toEqual([
+
+          await expect(failuresOf(id)).resolves.toEqual([
             { failed_runs: 1, last_sqlstate: "40001" },
           ]);
           expect(answer).toMatchObject({
@@ -1087,7 +1240,7 @@ describe.skipIf(!ADMIN_URL)(
             failed_sqlstate: "P0001",
             failed_runs: 1,
           });
-          expect(await holdsOf(db, id)).toEqual([
+          await expect(holdsOf(db, id)).resolves.toEqual([
             expect.objectContaining({
               id: hold,
               reason,

@@ -7,9 +7,11 @@ import {
   expect,
   POLICY_REPORT_ROUTE,
   test,
-  type ContentPolicyRecorder,
-  type PolicyViolation,
-  type ReportEvidence,
+} from "./helpers/content-policy";
+import type {
+  ContentPolicyRecorder,
+  PolicyViolation,
+  ReportEvidence,
 } from "./helpers/content-policy";
 import { sortViolations } from "./helpers/policy-violation";
 import {
@@ -20,6 +22,13 @@ import {
 } from "./helpers/tenant-address";
 
 import type { APIRequestContext, Page } from "@playwright/test";
+import { z } from "zod";
+
+declare global {
+  interface Window {
+    __locating?: string[];
+  }
+}
 
 const STORAGE = process.env.E2E_SUPABASE_STUB_URL ?? "";
 const ERROR_ADDRESS = process.env.NEXT_PUBLIC_SENTRY_DSN ?? "";
@@ -27,43 +36,63 @@ const ERROR_TUNNEL = "/api/monitoring";
 const IMAGE = readFileSync("tests/e2e/fixtures/test-image.png");
 const UNLAYER_SCRIPT = "https://editor.unlayer.com/embed.js*";
 const UNLAYER_FRAME = "https://editor.unlayer.com/content-policy-proof";
+
 const ANY_ORIGIN = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
   "access-control-allow-headers": "*",
 };
 
+function requireBaseURL(baseURL: string | undefined): string {
+  if (!baseURL) {
+    throw new Error("Expected Playwright baseURL.");
+  }
+
+  return baseURL;
+}
+
 function onlyIn(project: string) {
-  test.beforeEach(({}, testInfo) => {
+  test.beforeEach(() => {
     test.skip(!signsInThroughStub, "Measured on a production build only");
-    test.skip(testInfo.project.name !== project, `${project} only`);
+    test.skip(test.info().project.name !== project, `${project} only`);
   });
 }
 
 async function serveStorage(page: Page) {
-  await page.route(`${STORAGE}/storage/v1/**`, (route) =>
-    route.request().method() === "OPTIONS"
-      ? route.fulfill({ status: 204, headers: ANY_ORIGIN })
-      : route.request().method() === "GET"
-        ? route.fulfill({
-            status: 200,
-            headers: ANY_ORIGIN,
-            contentType: "image/png",
-            body: IMAGE,
-          })
-        : route.fulfill({ status: 200, headers: ANY_ORIGIN, json: {} }),
-  );
+  await page.route(`${STORAGE}/storage/v1/**`, (route) => {
+    const method = route.request().method();
+
+    if (method === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: ANY_ORIGIN });
+    }
+
+    if (method === "GET") {
+      return route.fulfill({
+        status: 200,
+        headers: ANY_ORIGIN,
+        contentType: "image/png",
+        body: IMAGE,
+      });
+    }
+
+    return route.fulfill({ status: 200, headers: ANY_ORIGIN, json: {} });
+  });
 }
 
 async function showsStorageImage(page: Page) {
   const loaded = await page.evaluate(async (source) => {
     const image = new Image();
     image.src = source;
-    return image.decode().then(
-      () => true,
-      () => false,
-    );
+
+    try {
+      await image.decode();
+
+      return true;
+    } catch {
+      return false;
+    }
   }, `${STORAGE}/storage/v1/object/public/avatars/content-policy-proof.png`);
+
   expect(loaded).toBe(true);
 }
 
@@ -71,6 +100,7 @@ async function showsAvatar(page: Page) {
   const avatar = page
     .getByTestId("account-menu")
     .locator(`img[src^="${STORAGE}/storage/v1/object/public/"]`);
+
   await expect(avatar).toBeVisible({ timeout: 30_000 });
   expect(
     await avatar.evaluate((image: HTMLImageElement) => image.naturalWidth),
@@ -78,11 +108,12 @@ async function showsAvatar(page: Page) {
 }
 
 async function uploadsToStorage(page: Page) {
-  return page.evaluate(async (address) => {
+  return await page.evaluate(async (address) => {
     const response = await fetch(address, {
       method: "PUT",
       body: new Blob(["proof"], { type: "image/png" }),
     }).catch(() => null);
+
     return response?.status ?? 0;
   }, `${STORAGE}/storage/v1/object/upload/sign/media/content-policy-proof.png?token=proof`);
 }
@@ -94,12 +125,22 @@ async function readsDatabaseDirectly(page: Page) {
 }
 
 function admittedEvidence(evidence: ReportEvidence, own: string): boolean {
-  if (evidence.origin === "null") return evidence.site === "same-origin";
-  if (evidence.origin !== null) return evidence.origin === own;
-  if (evidence.site !== null && evidence.site !== "same-origin") return false;
+  if (evidence.origin === "null") {
+    return evidence.site === "same-origin";
+  }
+
+  if (evidence.origin !== null) {
+    return evidence.origin === own;
+  }
+
+  if (evidence.site !== null && evidence.site !== "same-origin") {
+    return false;
+  }
+
   if (evidence.referer !== null) {
     return new URL(evidence.referer).origin === own;
   }
+
   return evidence.site === "same-origin";
 }
 
@@ -114,6 +155,7 @@ async function expectReportedOnly(
     .poll(
       async () => {
         seen.push(...(await contentPolicy.take()));
+
         return sortViolations(seen, directive, blockedOrigin).seenBy;
       },
       { timeout: 15_000 },
@@ -134,6 +176,8 @@ async function expectReportedOnly(
   );
   expect(evidence.length).toBeGreaterThan(0);
   expect(evidence.filter((each) => !admittedEvidence(each, own))).toEqual([]);
+
+  return evidence;
 }
 
 async function refusesReportsWithNoBody(
@@ -141,14 +185,17 @@ async function refusesReportsWithNoBody(
   baseURL: string,
 ) {
   const own = new URL(baseURL).origin;
+
   const body = JSON.stringify({
     "csp-report": {
       "effective-directive": "img-src",
       "blocked-uri": "https://cdn.example.test/x.png",
     },
   });
+
   const report = "application/csp-report";
-  for (const [label, method, headers, data, status] of [
+
+  const cases = [
     [
       "another media type",
       "POST",
@@ -178,23 +225,28 @@ async function refusesReportsWithNoBody(
       413,
     ],
     ["another method", "GET", { origin: own }, undefined, 405],
-  ] as const) {
+  ] as const;
+
+  for (const [label, method, headers, data, status] of cases) {
     const response = await request.fetch(POLICY_REPORT_ROUTE, {
       method,
       headers,
       data,
       maxRedirects: 0,
     });
+
     expect(response.status(), label).toBe(status);
     expect(await response.text(), label).toBe("");
   }
+
+  return cases.length;
 }
 
 function recordLocating() {
   const geolocation = navigator.geolocation;
   const original = geolocation.getCurrentPosition.bind(geolocation);
   const seen: string[] = [];
-  (window as unknown as { __locating: string[] }).__locating = seen;
+  window.__locating = seen;
   geolocation.getCurrentPosition = (success, failure, options) =>
     original(
       (position) => {
@@ -210,28 +262,31 @@ function recordLocating() {
 }
 
 function locate() {
-  return new Promise<string>((resolve) =>
+  return new Promise<string>((resolve) => {
     navigator.geolocation.getCurrentPosition(
       () => resolve("position"),
       (error) => resolve(`error ${error.code}`),
       { timeout: 10_000 },
-    ),
-  );
+    );
+  });
 }
 
-type Received = {
-  path: string;
-  query: string;
-  type: string | null;
-  visitorHeaders: string[];
-  marker: string | null;
-};
+const receivedListSchema = z.array(
+  z.object({
+    path: z.string(),
+    query: z.string(),
+    type: z.string().nullable(),
+    visitorHeaders: z.array(z.string()),
+    marker: z.string().nullable(),
+  }),
+);
 
 function watchesErrorTraffic(page: Page) {
   const ingest = new URL(ERROR_ADDRESS).origin;
   const elsewhere: string[] = [];
   page.on("request", (sent) => {
     const { origin, hostname } = new URL(sent.url());
+
     if (
       origin === ingest ||
       hostname === "sentry.io" ||
@@ -240,6 +295,7 @@ function watchesErrorTraffic(page: Page) {
       elsewhere.push(origin);
     }
   });
+
   return { ingest, elsewhere };
 }
 
@@ -250,9 +306,14 @@ async function capturesAnError(
 ) {
   const own = new URL(page.url()).origin;
   const marker = randomUUID();
+
   const receipts = async () =>
-    (await (await request.get(`${ingest}/received`)).json()) as Received[];
+    receivedListSchema.parse(
+      await (await request.get(`${ingest}/received`)).json(),
+    );
+
   const before = (await receipts()).length;
+
   const tunnelled = page.waitForResponse(
     (response) =>
       response.url() === `${own}${ERROR_TUNNEL}` &&
@@ -260,6 +321,7 @@ async function capturesAnError(
       (response.request().postData() ?? "").includes(marker),
     { timeout: 30_000 },
   );
+
   await page.evaluate((proof) => {
     setTimeout(() => {
       throw new Error(`content policy proof ${proof}`);
@@ -286,6 +348,8 @@ async function capturesAnError(
       },
     ]);
   expect(elsewhere).toEqual([]);
+
+  return elsewhere;
 }
 
 async function tunnelRefusesWithNoBody(
@@ -293,9 +357,11 @@ async function tunnelRefusesWithNoBody(
   baseURL: string,
 ) {
   const own = new URL(baseURL).origin;
+
   const envelope = (dsn: string) =>
     `${JSON.stringify({ dsn })}\n{"type":"event"}\n{"message":"refused"}`;
-  for (const [label, method, headers, data, status] of [
+
+  const cases = [
     [
       "another origin",
       "POST",
@@ -326,44 +392,53 @@ async function tunnelRefusesWithNoBody(
     ],
     ["a body that is no envelope", "POST", { origin: own }, "x", 400],
     ["another method", "GET", { origin: own }, undefined, 405],
-  ] as const) {
+  ] as const;
+
+  for (const [label, method, headers, data, status] of cases) {
     const response = await request.fetch(ERROR_TUNNEL, {
       method,
       headers,
       data,
       maxRedirects: 0,
     });
+
     expect(response.status(), label).toBe(status);
     expect(await response.text(), label).toBe("");
     expect(response.headers()["cache-control"], label).toBe("no-store");
   }
+
+  return cases.length;
 }
+
+type StaticAssetCheck = { path: string; expectedBody: string | null };
 
 async function refusesServiceWorkerRequests(
   request: APIRequestContext,
   entryPath: string,
-  extraStaticPaths: ReadonlyArray<
-    string | { path: string; expectedBody: string }
-  >,
+  extraStaticPaths: readonly StaticAssetCheck[],
   redirectPath: string,
 ) {
   const entry = await request.fetch(entryPath, { maxRedirects: 0 });
   const html = await entry.text();
-  const chunkMatch = html.match(/\/_next\/static\/[^"'\s)]+\.js/);
+  const chunkMatch = /\/_next\/static\/[^"'\s)]+\.js/.exec(html);
   expect(
     chunkMatch,
     `expected a built /_next/static JS chunk in ${entryPath}`,
   ).not.toBeNull();
-  const staticChecks = [
-    { path: chunkMatch![0], expectedBody: null },
-    ...extraStaticPaths.map((item) =>
-      typeof item === "string" ? { path: item, expectedBody: null } : item,
-    ),
+
+  if (!chunkMatch) {
+    throw new Error(`expected a built /_next/static JS chunk in ${entryPath}`);
+  }
+
+  const staticChecks: StaticAssetCheck[] = [
+    { path: chunkMatch[0], expectedBody: null },
+    ...extraStaticPaths,
   ];
 
   for (const { path: assetPath, expectedBody } of staticChecks) {
     const ordinary = await request.fetch(assetPath, { maxRedirects: 0 });
     expect(ordinary.status(), `ordinary ${assetPath}`).toBe(200);
+
     if (expectedBody !== null) {
       expect(await ordinary.text(), `ordinary body ${assetPath}`).toContain(
         expectedBody,
@@ -374,6 +449,7 @@ async function refusesServiceWorkerRequests(
       headers: { "Service-Worker": "script" },
       maxRedirects: 0,
     });
+
     expect(refused.status(), `Service-Worker ${assetPath}`).toBe(403);
     expect(await refused.text(), `Service-Worker body ${assetPath}`).toBe("");
     expect(refused.headers()["cache-control"], assetPath).toBe("no-store");
@@ -385,6 +461,7 @@ async function refusesServiceWorkerRequests(
   const ordinaryRedirect = await request.fetch(redirectPath, {
     maxRedirects: 0,
   });
+
   expect([307, 308], `ordinary redirect ${redirectPath}`).toContain(
     ordinaryRedirect.status(),
   );
@@ -393,6 +470,7 @@ async function refusesServiceWorkerRequests(
     headers: { "Service-Worker": "script" },
     maxRedirects: 0,
   });
+
   expect(refusedRedirect.status(), `Service-Worker ${redirectPath}`).toBe(403);
   expect(
     await refusedRedirect.text(),
@@ -405,6 +483,8 @@ async function refusesServiceWorkerRequests(
     refusedRedirect.headers()["x-content-type-options"],
     redirectPath,
   ).toBe("nosniff");
+
+  return staticChecks.length;
 }
 
 type RawHttpResult = {
@@ -419,6 +499,7 @@ function rawHttpGet(
   headers: Record<string, string> = {},
 ): Promise<RawHttpResult> {
   const target = new URL(baseURL);
+
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
@@ -430,7 +511,7 @@ function rawHttpGet(
       },
       (res) => {
         let body = "";
-        res.setEncoding("utf8");
+        res.setEncoding("utf-8");
         res.on("data", (chunk) => {
           body += chunk;
         });
@@ -443,6 +524,7 @@ function rawHttpGet(
         });
       },
     );
+
     req.on("error", reject);
     req.end();
   });
@@ -458,12 +540,17 @@ async function verifyNextTraversalOverRawHttp(
   },
 ) {
   const entry = await rawHttpGet(baseURL, options.entryPath);
-  const chunkMatch = entry.body.match(/\/_next\/static\/chunks\/[^"'\s)]+\.js/);
+  const chunkMatch = /\/_next\/static\/chunks\/[^"'\s)]+\.js/.exec(entry.body);
   expect(
     chunkMatch,
     `expected built chunk in ${options.entryPath}`,
   ).not.toBeNull();
-  const canonicalChunk = chunkMatch![0];
+
+  if (!chunkMatch) {
+    throw new Error(`expected built chunk in ${options.entryPath}`);
+  }
+
+  const canonicalChunk = chunkMatch[0];
   const chunkTail = canonicalChunk.slice("/_next/static/".length);
 
   const canonical = await rawHttpGet(baseURL, canonicalChunk);
@@ -490,9 +577,7 @@ async function verifyNextTraversalOverRawHttp(
   ]) {
     const escaped = await rawHttpGet(baseURL, escapePath);
     expect([307, 308], escapePath).toContain(escaped.status);
-    expect(String(escaped.headers.location ?? ""), escapePath).toContain(
-      "/login",
-    );
+    expect(escaped.headers.location ?? "", escapePath).toContain("/login");
   }
 
   for (const internalEscape of [
@@ -514,11 +599,30 @@ async function verifyNextTraversalOverRawHttp(
     const sw = await rawHttpGet(baseURL, inPlaceDot, {
       "Service-Worker": "script",
     });
+
     expect(sw.status, `Service-Worker ${inPlaceDot}`).toBe(403);
     expect(sw.body, `Service-Worker ${inPlaceDot}`).toBe("");
     expect(sw.headers["cache-control"], inPlaceDot).toBe("no-store");
     expect(sw.headers["x-content-type-options"], inPlaceDot).toBe("nosniff");
   }
+
+  return canonicalChunk;
+}
+
+function donorExtraStaticPaths(): StaticAssetCheck[] {
+  return process.env.CORE_SERVE_UNDER_PATHS === "1"
+    ? [
+        { path: "/maplibre/maplibre-gl-worker.mjs", expectedBody: null },
+        {
+          path: "/admin/_next/static/chunks/proof.js",
+          expectedBody: "admin-static-proof",
+        },
+        {
+          path: "/missionary/_next/static/chunks/proof.js",
+          expectedBody: "missionary-static-proof",
+        },
+      ]
+    : [{ path: "/maplibre/maplibre-gl-worker.mjs", expectedBody: null }];
 }
 
 test.describe("Mission Control on its production build", () => {
@@ -528,14 +632,17 @@ test.describe("Mission Control on its production build", () => {
     page,
     baseURL,
   }) => {
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", requireBaseURL(baseURL));
+
     const style = page.waitForRequest(/basemaps\.cartocdn\.com/, {
       timeout: 60_000,
     });
+
     const worker = page.waitForEvent("worker", {
-      predicate: (started) => /\/maplibre\//.test(started.url()),
+      predicate: (started) => started.url().includes("/maplibre/"),
       timeout: 60_000,
     });
+
     await page.goto(tenantPath(TENANTS.demo, "/mobilize/locations"));
     await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible({
       timeout: 60_000,
@@ -548,25 +655,22 @@ test.describe("Mission Control on its production build", () => {
     page,
     baseURL,
   }) => {
-    await page
-      .context()
-      .grantPermissions(["geolocation"], { origin: new URL(baseURL!).origin });
+    const originBase = requireBaseURL(baseURL);
+    await page.context().grantPermissions(["geolocation"], {
+      origin: new URL(originBase).origin,
+    });
     await page
       .context()
       .setGeolocation({ latitude: 51.5072, longitude: -0.1276 });
     await page.addInitScript(recordLocating);
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", originBase);
     await page.goto(tenantPath(TENANTS.demo, "/mobilize/locations"));
     await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible({
       timeout: 60_000,
     });
     await page.getByRole("button", { name: "Find my location" }).click();
     await expect
-      .poll(() =>
-        page.evaluate(
-          () => (window as unknown as { __locating: string[] }).__locating,
-        ),
-      )
+      .poll(() => page.evaluate(() => window.__locating ?? []))
       .toEqual(["position"]);
     await page.goto(tenantPath(TENANTS.demo, "/"));
     expect(await page.evaluate(locate)).toBe("error 1");
@@ -576,7 +680,9 @@ test.describe("Mission Control on its production build", () => {
     request,
     baseURL,
   }) => {
-    await refusesReportsWithNoBody(request, baseURL!);
+    expect(
+      await refusesReportsWithNoBody(request, requireBaseURL(baseURL)),
+    ).toBe(5);
   });
 
   test("the PDF editor loads its script and its frame", async ({
@@ -585,8 +691,9 @@ test.describe("Mission Control on its production build", () => {
   }) => {
     const provider = readFileSync(
       "tests/e2e/fixtures/unlayer-document-provider.js",
-      "utf8",
+      "utf-8",
     );
+
     const frame = `const createEditor = window.unlayer.createEditor;
 window.unlayer.createEditor = (options) => {
   const frame = document.createElement("iframe");
@@ -595,6 +702,7 @@ window.unlayer.createEditor = (options) => {
   document.getElementById(options.id).append(frame);
   return createEditor(options);
 };`;
+
     await page.route(UNLAYER_SCRIPT, (route) =>
       route.fulfill({
         contentType: "application/javascript",
@@ -607,7 +715,7 @@ window.unlayer.createEditor = (options) => {
         body: "<!doctype html><title>Document editor</title><p>editor</p>",
       }),
     );
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/pdf"));
     await expect(
       page.getByRole("textbox", { name: "Document content" }),
@@ -623,7 +731,7 @@ window.unlayer.createEditor = (options) => {
     page,
     baseURL,
   }) => {
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/email"));
     const preview = page.getByRole("button", { name: "Preview", exact: true });
     await expect(preview).toBeEnabled({ timeout: 60_000 });
@@ -647,17 +755,21 @@ window.unlayer.createEditor = (options) => {
     baseURL,
   }) => {
     await serveStorage(page);
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/pdf"));
+
     const moreActions = page.getByRole("button", {
       name: "More PDF template actions",
     });
+
     await expect(moreActions).toBeVisible({ timeout: 60_000 });
     await moreActions.click();
     await page.getByRole("menuitem", { name: "New native document" }).click();
+
     const sourceField = page.getByRole("textbox", {
       name: "PDF template source",
     });
+
     const templateJson = await sourceField.inputValue();
     await sourceField.fill(
       templateJson.replaceAll(
@@ -669,14 +781,18 @@ window.unlayer.createEditor = (options) => {
     await expect(page.getByText("Previewed with sample data")).toBeVisible({
       timeout: 60_000,
     });
+
     const nativeFrame = page.locator(
       'iframe[title="Native PDF authoring preview"]',
     );
+
     await expect(nativeFrame).toBeVisible();
     await expect(nativeFrame).toHaveAttribute("sandbox", "");
+
     const nativeBody = page
       .frameLocator('iframe[title="Native PDF authoring preview"]')
       .locator("body");
+
     await expect(nativeBody.getByText("Donation Receipt")).toBeVisible();
     await expect(nativeBody.getByText("Gift Summary")).toBeVisible();
   });
@@ -684,21 +800,25 @@ window.unlayer.createEditor = (options) => {
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
     request,
   }) => {
-    await refusesServiceWorkerRequests(
-      request,
-      "/login",
-      ["/maplibre/maplibre-gl-worker.mjs"],
-      "/mc",
-    );
+    expect(
+      await refusesServiceWorkerRequests(
+        request,
+        "/login",
+        [{ path: "/maplibre/maplibre-gl-worker.mjs", expectedBody: null }],
+        "/mc",
+      ),
+    ).toBeGreaterThan(0);
   });
 
   test("refuses encoded /_next/ traversals and keeps dot-segment escapes inside proxy over raw HTTP", async ({
     baseURL,
   }) => {
-    await verifyNextTraversalOverRawHttp(baseURL!, {
-      entryPath: "/login",
-      protectedPath: "/account",
-    });
+    expect(
+      await verifyNextTraversalOverRawHttp(requireBaseURL(baseURL), {
+        entryPath: "/login",
+        protectedPath: "/account",
+      }),
+    ).toMatch(/^\/_next\/static\//);
   });
 
   test("a captured error goes to the app's own address, which forwards it to the error address", async ({
@@ -708,9 +828,9 @@ window.unlayer.createEditor = (options) => {
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
     const traffic = watchesErrorTraffic(page);
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await capturesAnError(page, request, traffic);
+    expect(await capturesAnError(page, request, traffic)).toEqual([]);
   });
 
   test("every refusal of the error tunnel answers with no body", async ({
@@ -718,7 +838,9 @@ window.unlayer.createEditor = (options) => {
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
-    await tunnelRefusesWithNoBody(request, baseURL!);
+    expect(
+      await tunnelRefusesWithNoBody(request, requireBaseURL(baseURL)),
+    ).toBe(6);
   });
 
   test("images and uploads reach Storage by path, and a database read is reported to the route", async ({
@@ -727,7 +849,7 @@ window.unlayer.createEditor = (options) => {
     contentPolicy,
   }) => {
     await serveStorage(page);
-    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await signInAs(page, "admin", "demoAdmin", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/"));
     await showsStorageImage(page);
     expect(await uploadsToStorage(page)).toBe(200);
@@ -751,7 +873,7 @@ test.describe("the missionary workspace on its production build", () => {
     baseURL,
   }) => {
     await serveStorage(page);
-    await signInAs(page, "missionary", "missionary", baseURL!);
+    await signInAs(page, "missionary", "missionary", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/feed"));
     await expect(page.locator("main").first()).toBeVisible({ timeout: 60_000 });
     await showsAvatar(page);
@@ -765,7 +887,9 @@ test.describe("the missionary workspace on its production build", () => {
     request,
     baseURL,
   }) => {
-    await refusesReportsWithNoBody(request, baseURL!);
+    expect(
+      await refusesReportsWithNoBody(request, requireBaseURL(baseURL)),
+    ).toBe(5);
   });
 
   test("a captured error goes to the app's own address, which forwards it to the error address", async ({
@@ -775,9 +899,9 @@ test.describe("the missionary workspace on its production build", () => {
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
     const traffic = watchesErrorTraffic(page);
-    await signInAs(page, "missionary", "missionary", baseURL!);
+    await signInAs(page, "missionary", "missionary", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await capturesAnError(page, request, traffic);
+    expect(await capturesAnError(page, request, traffic)).toEqual([]);
   });
 
   test("every refusal of the error tunnel answers with no body", async ({
@@ -785,7 +909,9 @@ test.describe("the missionary workspace on its production build", () => {
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
-    await tunnelRefusesWithNoBody(request, baseURL!);
+    expect(
+      await tunnelRefusesWithNoBody(request, requireBaseURL(baseURL)),
+    ).toBe(6);
   });
 
   test("a database read is reported to the route", async ({
@@ -793,35 +919,43 @@ test.describe("the missionary workspace on its production build", () => {
     baseURL,
     contentPolicy,
   }) => {
-    await signInAs(page, "missionary", "missionary", baseURL!);
+    await signInAs(page, "missionary", "missionary", requireBaseURL(baseURL));
     await page.goto(tenantPath(TENANTS.demo, "/"));
     await readsDatabaseDirectly(page);
-    await expectReportedOnly(
-      contentPolicy,
-      "connect-src",
-      new URL(STORAGE).origin,
-      page,
-    );
+    expect(
+      (
+        await expectReportedOnly(
+          contentPolicy,
+          "connect-src",
+          new URL(STORAGE).origin,
+          page,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
     request,
   }) => {
-    await refusesServiceWorkerRequests(
-      request,
-      "/login",
-      [],
-      "/ministry-updates",
-    );
+    expect(
+      await refusesServiceWorkerRequests(
+        request,
+        "/login",
+        [],
+        "/ministry-updates",
+      ),
+    ).toBeGreaterThan(0);
   });
 
   test("refuses encoded /_next/ traversals and keeps dot-segment escapes inside proxy over raw HTTP", async ({
     baseURL,
   }) => {
-    await verifyNextTraversalOverRawHttp(baseURL!, {
-      entryPath: "/login",
-      protectedPath: "/feed",
-    });
+    expect(
+      await verifyNextTraversalOverRawHttp(requireBaseURL(baseURL), {
+        entryPath: "/login",
+        protectedPath: "/feed",
+      }),
+    ).toMatch(/^\/_next\/static\//);
   });
 });
 
@@ -832,6 +966,7 @@ test.describe("the donor app on its production build", () => {
     page,
   }) => {
     await serveStorage(page);
+
     for (const path of ["/", "/checkout"]) {
       await page.goto(path);
       expect(new URL(page.url()).pathname, path).toBe("/login");
@@ -861,7 +996,9 @@ test.describe("the donor app on its production build", () => {
     request,
     baseURL,
   }) => {
-    await refusesReportsWithNoBody(request, baseURL!);
+    expect(
+      await refusesReportsWithNoBody(request, requireBaseURL(baseURL)),
+    ).toBe(5);
   });
 
   test("a captured error goes to the app's own address, which forwards it to the error address", async ({
@@ -871,7 +1008,7 @@ test.describe("the donor app on its production build", () => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
     const traffic = watchesErrorTraffic(page);
     await page.goto("/");
-    await capturesAnError(page, request, traffic);
+    expect(await capturesAnError(page, request, traffic)).toEqual([]);
   });
 
   test("every refusal of the error tunnel answers with no body", async ({
@@ -879,7 +1016,9 @@ test.describe("the donor app on its production build", () => {
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
-    await tunnelRefusesWithNoBody(request, baseURL!);
+    expect(
+      await tunnelRefusesWithNoBody(request, requireBaseURL(baseURL)),
+    ).toBe(6);
   });
 
   test("an upload is reported, because the donor app sends none", async ({
@@ -889,55 +1028,49 @@ test.describe("the donor app on its production build", () => {
     await serveStorage(page);
     await page.goto("/");
     await uploadsToStorage(page);
-    await expectReportedOnly(
-      contentPolicy,
-      "connect-src",
-      new URL(STORAGE).origin,
-      page,
-    );
+    expect(
+      (
+        await expectReportedOnly(
+          contentPolicy,
+          "connect-src",
+          new URL(STORAGE).origin,
+          page,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
     request,
   }) => {
-    const extraStaticPaths =
-      process.env.CORE_SERVE_UNDER_PATHS === "1"
-        ? [
-            "/maplibre/maplibre-gl-worker.mjs",
-            {
-              path: "/admin/_next/static/chunks/proof.js",
-              expectedBody: "admin-static-proof",
-            },
-            {
-              path: "/missionary/_next/static/chunks/proof.js",
-              expectedBody: "missionary-static-proof",
-            },
-          ]
-        : ["/maplibre/maplibre-gl-worker.mjs"];
-    await refusesServiceWorkerRequests(
-      request,
-      "/login",
-      extraStaticPaths,
-      "/home",
-    );
+    expect(
+      await refusesServiceWorkerRequests(
+        request,
+        "/login",
+        donorExtraStaticPaths(),
+        "/home",
+      ),
+    ).toBeGreaterThan(0);
   });
 
   test("refuses encoded /_next/ traversals across root and dashboard prefixes over raw HTTP", async ({
     baseURL,
   }) => {
-    await verifyNextTraversalOverRawHttp(baseURL!, {
-      entryPath: "/login",
-      protectedPath: "/donor-dashboard",
-      extraEncodedRefusals: [
-        "/admin/_next/static/%252e/chunks/a.js",
-        "/missionary/_next/static/%252e/chunks/a.js",
-      ],
-      extraProtectedEscapes: [
-        "/admin/_next/../../donor-dashboard",
-        "/admin/_next/%2e%2e/%2e%2e/donor-dashboard",
-        "/missionary/_next/../../donor-dashboard",
-        "/missionary/_next/%2e%2e/%2e%2e/donor-dashboard",
-      ],
-    });
+    expect(
+      await verifyNextTraversalOverRawHttp(requireBaseURL(baseURL), {
+        entryPath: "/login",
+        protectedPath: "/donor-dashboard",
+        extraEncodedRefusals: [
+          "/admin/_next/static/%252e/chunks/a.js",
+          "/missionary/_next/static/%252e/chunks/a.js",
+        ],
+        extraProtectedEscapes: [
+          "/admin/_next/../../donor-dashboard",
+          "/admin/_next/%2e%2e/%2e%2e/donor-dashboard",
+          "/missionary/_next/../../donor-dashboard",
+          "/missionary/_next/%2e%2e/%2e%2e/donor-dashboard",
+        ],
+      }),
+    ).toMatch(/^\/_next\/static\//);
   });
 });

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const ROOT = process.cwd();
 const ACC = "tests/unit/acceptance";
@@ -23,11 +24,17 @@ const FAIL = T('it("fails", () => expect(1).toBe(2));');
 const SKIP = T('it.skip("skipped", () => {});\nit.todo("todo");');
 const P1 = `${ACC}/issue-1/pass.test.ts`;
 const RUNNER = "scripts/verify/acceptance-tests.mjs";
+const HELPER = "scripts/lib/invoked-directly.mjs";
 const OTHER = "tests/unit/other/pass.test.ts";
+
 type Summary = "none" | "corrupt" | "valid";
+
 type Modules = "real" | "none" | { exit: number; summary: Summary };
+
 const dirs: string[] = [];
+
 afterAll(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true })));
+
 const write = (file: string, body: string) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, body);
@@ -35,16 +42,24 @@ const write = (file: string, body: string) => {
 
 /** Minimal Vitest JSON report: one passing acceptance file, one test. */
 const report = (dir: string) => ({
-  ...{ numTotalTestSuites: 1, numPassedTestSuites: 1, numFailedTestSuites: 0 },
-  ...{ numTotalTests: 1, numPassedTests: 1, numFailedTests: 0 },
-  ...{ numPendingTests: 0, numTodoTests: 0, success: true },
+  numTotalTestSuites: 1,
+  numPassedTestSuites: 1,
+  numFailedTestSuites: 0,
+  numTotalTests: 1,
+  numPassedTests: 1,
+  numFailedTests: 0,
+  numPendingTests: 0,
+  numTodoTests: 0,
+  success: true,
   testResults: [
     {
-      ...{ name: path.join(dir, P1), status: "passed" },
+      name: path.join(dir, P1),
+      status: "passed",
       assertionResults: [{ title: "passes", status: "passed" }],
     },
   ],
 });
+
 /** Stand-in Vitest CLI: records argv, writes `body` to --outputFile (else stdout). */
 const fakeCli = (exit: number, body: string) => `
 const a = process.argv.slice(2);
@@ -65,12 +80,17 @@ function fixture(files: Record<string, string>, modules: Modules) {
   const to = (rel: string) => path.join(dir, rel);
   const opts = { recursive: true };
   fs.cpSync(path.join(ROOT, "scripts/verify"), to("scripts/verify"), opts);
+  fs.cpSync(path.join(ROOT, HELPER), to(HELPER));
   fs.cpSync(path.join(ROOT, "package.json"), to("package.json"));
   const include = '["tests/unit/**/*.test.ts"]';
   const config = `export default { cacheDir: ".vite", test: { include: ${include} } };`;
   write(to("vitest.config.mts"), config);
   fs.mkdirSync(to(ACC), opts);
-  for (const [rel, body] of Object.entries(files)) write(to(rel), body);
+
+  for (const [rel, body] of Object.entries(files)) {
+    write(to(rel), body);
+  }
+
   if (modules === "real") {
     fs.symlinkSync(path.join(ROOT, "node_modules"), to("node_modules"), "dir");
   } else if (modules !== "none") {
@@ -84,18 +104,25 @@ function fixture(files: Record<string, string>, modules: Modules) {
     fs.mkdirSync(to("node_modules/.bin"));
     fs.symlinkSync("../vitest/vitest.mjs", to("node_modules/.bin/vitest"));
   }
+
   const strip = /^(VITEST|NODE_OPTIONS|NODE_V8_COVERAGE|TEST$)/;
   const env = Object.entries(process.env).filter(([k]) => !strip.test(k));
+
   const run = spawnSync(process.execPath, [RUNNER], {
-    ...{ cwd: dir, env: Object.fromEntries(env) },
-    ...{ encoding: "utf8", timeout: 120_000 },
+    cwd: dir,
+    env: Object.fromEntries(env),
+    encoding: "utf-8",
+    timeout: 120_000,
   });
+
   const out = `${run.stdout}\n${run.stderr}`;
   const argvFile = to("node_modules/vitest/argv.json");
-  const read = () => fs.readFileSync(argvFile, "utf8");
+  const read = () => fs.readFileSync(argvFile, "utf-8");
+
   const cliArgv = fs.existsSync(argvFile)
-    ? (JSON.parse(read()) as string[])
+    ? z.array(z.string()).parse(JSON.parse(read()))
     : null;
+
   return { status: run.status, out, cliArgv };
 }
 
@@ -108,45 +135,54 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
       { [P1]: PASS, [`${ACC}/issue-2/s.test.ts`]: SKIP },
       "real",
     );
+
     expect(r.status, r.out).toBe(0);
     const [, files, passed, , failed] = LINE.exec(r.out) ?? [];
     expect([files, passed, failed], r.out).toEqual(["2", "1", "0"]);
   });
+
   it("fails when any acceptance test fails, in any issue directory", () => {
     const r = fixture(
       { [P1]: PASS, [`${ACC}/issue-2/f.test.ts`]: FAIL },
       "real",
     );
+
     expect(r.status, r.out).not.toBe(0);
     expect(LINE.exec(r.out)?.[4], r.out).toBe("1");
   });
+
   it("fails with zero acceptance test files, even if other tests pass", () => {
     const r = fixture({ [OTHER]: PASS }, "real");
     expect(r.status, r.out).not.toBe(0);
   });
+
   it("fails when zero tests execute (all skipped/todo), even if others pass", () => {
     const r = fixture(
       { [`${ACC}/issue-1/s.test.ts`]: SKIP, [OTHER]: PASS },
       "real",
     );
+
     expect(r.status, r.out).not.toBe(0);
   });
+
   it("fails, without hanging, when Vitest is missing (spawn/resolve error)", () => {
     const r = fixture({ [P1]: PASS }, "none");
     expect(r.status, r.out).not.toBe(0);
     expect(r.status, "killed or timed out").not.toBeNull();
   });
+
   it("A2: runs the node_modules Vitest CLI as a child (JSON reporter), not the API", () => {
     const r = fixture({ [P1]: PASS }, { exit: 0, summary: "valid" });
     expect(r.status, r.out).toBe(0);
     expect(r.cliArgv, "stand-in CLI never ran").not.toBeNull();
     expect(r.cliArgv).toContain("run");
     expect(r.cliArgv?.join(" ")).toMatch(/--reporter[= ]json|--json/);
-    const src = fs.readFileSync(path.join(ROOT, RUNNER), "utf8");
+    const src = fs.readFileSync(path.join(ROOT, RUNNER), "utf-8");
     expect(src).toMatch(/node:child_process/);
     const api = /["']vitest(\/node)?["']|\b(startVitest|createVitest)\b/;
     expect(src, "Vitest programmatic API").not.toMatch(api);
   });
+
   it.each([
     ["Vitest exits 0 but writes no summary", 0, "none"],
     ["Vitest exits 0 with a corrupt summary", 0, "corrupt"],

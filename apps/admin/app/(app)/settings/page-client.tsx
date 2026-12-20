@@ -18,8 +18,8 @@ import {
   LayoutTemplate,
   Mail,
   Users,
-  type LucideIcon,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useId } from "react";
 
 import type { Role } from "@asym/config/navigation";
@@ -33,7 +33,7 @@ type AdminDestination = {
   requiredCapability?: string;
 };
 
-const SECTIONS: Array<{ title: string; items: AdminDestination[] }> = [
+const SECTIONS: { title: string; items: AdminDestination[] }[] = [
   {
     title: "People and access",
     items: [
@@ -102,6 +102,7 @@ function AdminSection({
   items: AdminDestination[];
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 id={headingId} className="text-sm font-medium text-muted-foreground">
@@ -134,15 +135,18 @@ function AdminSection({
 
 export default function AdminPage() {
   const { role, capabilities } = useMC();
-  const sections = SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter(
+
+  const sections = SECTIONS.flatMap((section) => {
+    const items = section.items.filter(
       (item) =>
         (!item.roles || item.roles.includes(role)) &&
         (!item.requiredCapability ||
           capabilities.includes(item.requiredCapability)),
-    ),
-  })).filter((section) => section.items.length > 0);
+    );
+
+    return items.length > 0 ? [{ ...section, items }] : [];
+  });
+
   return (
     <PageShell
       title="Administration"

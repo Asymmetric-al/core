@@ -1,4 +1,9 @@
-import { normalizeSharedPaymentStatus } from "../contribution-shared/row-contract";
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
+import {
+  isSharedReceiptSuppressed,
+  normalizeSharedPaymentStatus,
+} from "../contribution-shared/row-contract";
+import type { SharedContributionRowFields } from "../contribution-shared/row-contract";
 
 import type { ContributionActionType } from "./types";
 
@@ -31,7 +36,7 @@ export interface OperationDefinition {
   requiresReason: boolean;
   requiresConfirmation: boolean;
   /** Which operation-specific inputs to render. */
-  fields: Array<"amount" | "fundId">;
+  fields: ("amount" | "fundId")[];
   /**
    * Receipt-visible fields this operation changes (AL-263). When non-empty
    * and the gift's receipt was already sent, the shell renders the updated
@@ -41,7 +46,7 @@ export interface OperationDefinition {
   buildPayload: (input: {
     values: OperationFieldValues;
     stagedGiftId: string | null;
-  }) => Record<string, unknown>;
+  }) => { amount?: number; fundId?: string | null };
 }
 
 /**
@@ -59,22 +64,33 @@ const AMOUNT_PATTERN = /^\$?(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d{1,2}))?$/;
  */
 export function parseAmountToCents(text: string | undefined): number | null {
   const match = AMOUNT_PATTERN.exec((text ?? "").trim());
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   const [, whole = "", fraction] = match;
-  if (whole === "" && fraction === undefined) return null;
+
+  if (whole === "" && fraction === undefined) {
+    return null;
+  }
+
   const cents =
     Number(whole.replaceAll(",", "") || "0") * 100 +
     Number((fraction ?? "").padEnd(2, "0") || "0");
+
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
 function dollarsToCents(amountDollars: string | undefined): number {
   const cents = parseAmountToCents(amountDollars);
+
   if (cents === null) {
     // The shell validates the amount before it builds a payload; a payload
     // is never built from text that is not one whole amount.
     throw new Error("The amount is not a valid money amount.");
   }
+
   return cents;
 }
 
@@ -225,6 +241,19 @@ export interface ContributionReceiptSendBlock {
   nextStep: string;
 }
 
+export function receiptStatusForAction(
+  shared: SharedContributionRowFields,
+  delivery: ReceiptDeliveryState | null | undefined,
+) {
+  if (delivery?.state === "withheld" && delivery.factsVersion === null) {
+    return "withheld";
+  }
+
+  return isSharedReceiptSuppressed(shared, delivery)
+    ? "suppressed"
+    : shared.receiptStatus;
+}
+
 export function firstReceiptNotGone(
   receiptStatus: string | null | undefined,
 ): boolean {
@@ -255,8 +284,14 @@ export function giftTakesCorrectedReceipt(
   },
   after: { paymentStatus?: string } = {},
 ): boolean {
-  if (gift.shared.receiptStatus === "sent") return true;
-  if (!gift.stagedGift || gift.stagedGift.status === "refunded") return false;
+  if (gift.shared.receiptStatus === "sent") {
+    return true;
+  }
+
+  if (!gift.stagedGift || gift.stagedGift.status === "refunded") {
+    return false;
+  }
+
   return isCompletedContributionPaymentStatus(
     after.paymentStatus ?? gift.shared.paymentStatus ?? null,
   );
@@ -270,8 +305,26 @@ export const CORRECTED_RECEIPT_BOUNDARY_MESSAGE =
 
 export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
   "Receipts cannot be sent for a line-based gift until it is approved and posted.";
+
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =
   "Approve and post this gift before sending a receipt.";
+
+export const CLOSED_RETURNED_GIFT_REASON =
+  "This gift is closed: its whole amount went back before posting.";
+
+export const CLOSED_RETURNED_GIFT_NEXT_STEP =
+  "No action is left on it. Its history and holds stay as a record.";
+
+export function isClosedReturnedLineBasedGift(input: {
+  isLineBasedGift?: boolean;
+  stagedGiftStatus?: string | null;
+}): boolean {
+  return (
+    input.isLineBasedGift === true &&
+    (input.stagedGiftStatus === "refunded" ||
+      input.stagedGiftStatus === "voided")
+  );
+}
 
 /**
  * Why a receipt cannot be sent for a gift that has a staged gift record, or
@@ -285,10 +338,24 @@ export function getContributionReceiptSendBlock(input: {
   isLineBasedGift?: boolean;
   stagedGiftStatus?: string | null;
 }): ContributionReceiptSendBlock | null {
+  if (isClosedReturnedLineBasedGift(input)) {
+    return {
+      blockedReason: CLOSED_RETURNED_GIFT_REASON,
+      nextStep: CLOSED_RETURNED_GIFT_NEXT_STEP,
+    };
+  }
+
   if (input.isLineBasedGift === true && input.stagedGiftStatus !== "posted") {
     return {
       blockedReason: UNPOSTED_LINE_BASED_RECEIPT_REASON,
       nextStep: UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP,
+    };
+  }
+
+  if (input.receiptStatus === "withheld") {
+    return {
+      blockedReason: "This receipt is withheld.",
+      nextStep: "Ask a receipt manager to review the gift.",
     };
   }
 
@@ -307,8 +374,24 @@ export function getContributionReceiptSendBlock(input: {
     };
   }
 
+  if (input.isLineBasedGift !== true) {
+    return {
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+      nextStep: "Check the gift's receipt history before contacting the donor.",
+    };
+  }
+
   return null;
 }
+
+export const RETURNED_GIFT_REFUSAL =
+  "Pre-posted reversals exhaust gift balance.";
+
+export const RETURNED_GIFT_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It is closed and stays out of the totals.";
+
+export const RETURNED_GIFT_UNCLOSED_MESSAGE =
+  "This gift's money has all gone back, so it cannot be posted. It could not be closed just now. Try again.";
 
 export interface PostingCommandRefusalDescriptor {
   status: number;
@@ -316,9 +399,7 @@ export interface PostingCommandRefusalDescriptor {
   stale: boolean;
 }
 
-export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
-  Record<string, PostingCommandRefusalDescriptor>
-> = {
+export const POSTING_COMMAND_REFUSAL_MAP = {
   staged_gift_stale_revision: {
     status: 409,
     message:
@@ -340,7 +421,12 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
   staged_gift_refunded_or_closed: {
     status: 409,
     message:
-      "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.",
+      "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.",
+    stale: true,
+  },
+  [RETURNED_GIFT_REFUSAL]: {
+    status: 409,
+    message: RETURNED_GIFT_UNCLOSED_MESSAGE,
     stale: true,
   },
   staged_gift_held: {
@@ -439,7 +525,13 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
       "Required donor relink details are missing. Reload the gift detail and try again.",
     stale: false,
   },
-};
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
+
+function isPostingRefusal(
+  key: string,
+): key is keyof typeof POSTING_COMMAND_REFUSAL_MAP {
+  return Object.hasOwn(POSTING_COMMAND_REFUSAL_MAP, key);
+}
 
 const POSTING_AUTHORITY_REFUSAL_MESSAGE =
   "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.";
@@ -449,10 +541,11 @@ export function describePostingCommandRefusal(
   fallback: string,
 ): PostingCommandRefusalDescriptor {
   const key = error.message.trim();
-  const known = POSTING_COMMAND_REFUSAL_MAP[key];
-  if (known) {
-    return known;
+
+  if (isPostingRefusal(key)) {
+    return POSTING_COMMAND_REFUSAL_MAP[key];
   }
+
   if (error.code === "42501" || key.startsWith("tenant_guard:")) {
     return {
       status: 403,
@@ -460,6 +553,7 @@ export function describePostingCommandRefusal(
       stale: false,
     };
   }
+
   if (error.code === "P0002") {
     return {
       status: 404,
@@ -468,6 +562,7 @@ export function describePostingCommandRefusal(
       stale: false,
     };
   }
+
   if (
     error.code === "22023" ||
     error.code === "22P02" ||
@@ -482,6 +577,7 @@ export function describePostingCommandRefusal(
       stale: false,
     };
   }
+
   if (
     error.code === "40001" ||
     error.code === "23505" ||
@@ -495,6 +591,7 @@ export function describePostingCommandRefusal(
       stale: error.code === "40001",
     };
   }
+
   return {
     status: 500,
     message: fallback,
@@ -502,11 +599,12 @@ export function describePostingCommandRefusal(
   };
 }
 
-const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set(
-  Object.values(POSTING_COMMAND_REFUSAL_MAP)
+const STALE_POSTING_REFUSAL_MESSAGES: ReadonlySet<string> = new Set([
+  RETURNED_GIFT_MESSAGE,
+  ...Object.values(POSTING_COMMAND_REFUSAL_MAP)
     .filter((entry) => entry.stale)
     .map((entry) => entry.message),
-);
+]);
 
 export function isStaleContributionErrorMessage(message: string): boolean {
   return (
@@ -517,4 +615,149 @@ export function isStaleContributionErrorMessage(message: string): boolean {
     /already been refunded, voided, or closed/i.test(message) ||
     STALE_POSTING_REFUSAL_MESSAGES.has(message)
   );
+}
+
+const RECEIPT_RESEND_INVALID_MESSAGE =
+  "The resend request is not valid. Reload the gift and try again.";
+
+const RECEIPT_RESEND_REFUSAL_MAP = {
+  unposted_line_based_receipt: {
+    status: 409,
+    message: UNPOSTED_LINE_BASED_RECEIPT_REASON,
+    stale: false,
+  },
+  receipt_delivery_bounced: {
+    status: 409,
+    message:
+      "This receipt bounced or was reported as spam, so nothing was queued. Check the email send log for this gift.",
+    stale: false,
+  },
+  receipt_delivery_not_found: {
+    status: 404,
+    message: "Receipt delivery not found. Reload the gift and try again.",
+    stale: false,
+  },
+  corrected_receipt_file_unavailable: {
+    status: 409,
+    message:
+      "The correction was applied. Its corrected receipt is waiting for a PDF linked to this correction, so nothing was queued.",
+    stale: false,
+  },
+  receipt_delivery_cycle: {
+    status: 409,
+    message:
+      "This gift's receipt history cannot be followed, so nothing was queued. Check the email send log for this gift.",
+    stale: false,
+  },
+  receipt_resend_key_reused: {
+    status: 409,
+    message:
+      "That request was already used for a different receipt. Reload the gift and send again.",
+    stale: false,
+  },
+  contribution_not_found: {
+    status: 404,
+    message:
+      "This gift could not be found in your organization. Reload the list and try again.",
+    stale: false,
+  },
+  receipt_resend_input_invalid: {
+    status: 400,
+    message: RECEIPT_RESEND_INVALID_MESSAGE,
+    stale: false,
+  },
+  receipt_resend_request_key_invalid: {
+    status: 400,
+    message: RECEIPT_RESEND_INVALID_MESSAGE,
+    stale: false,
+  },
+  receipt_resend_source_surface_invalid: {
+    status: 400,
+    message: RECEIPT_RESEND_INVALID_MESSAGE,
+    stale: false,
+  },
+  receipt_resend_evidence_invalid: {
+    status: 400,
+    message:
+      "The provider evidence does not establish non-delivery for this receipt.",
+    stale: false,
+  },
+  receipt_resend_evidence_requires_parent: {
+    status: 400,
+    message:
+      "The provider evidence does not establish non-delivery for this receipt.",
+    stale: false,
+  },
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
+
+const RECEIPT_RESEND_SENTENCES: ReadonlySet<string> = new Set([
+  "Delivery is unresolved. Review the provider outcome before sending another receipt.",
+  "Reload and review the current receipt delivery before sending another copy.",
+  "The reviewed delivery does not belong to the current receipt.",
+  "A linked resend already exists. Reload the gift to review its delivery.",
+  "This delivery is no longer unknown. Reload the gift.",
+]);
+
+const RECEIPT_RESEND_CODE_REFUSALS = {
+  "40001": {
+    status: 409,
+    message:
+      "The delivery changed. Reload the gift and review its current delivery.",
+    stale: true,
+  },
+  "42501": {
+    status: 403,
+    message: "Your active assignment cannot authorize this receipt resend.",
+    stale: false,
+  },
+  P0002: {
+    status: 404,
+    message:
+      "No unknown receipt delivery matches this gift and provider identifier.",
+    stale: false,
+  },
+  "22023": {
+    status: 400,
+    message:
+      "The provider evidence does not establish non-delivery for this receipt.",
+    stale: false,
+  },
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
+
+export const RECEIPT_IN_PROGRESS_MESSAGE =
+  "This receipt is being sent now, so nothing was queued. Reload to see whether it went out.";
+
+function hasReceiptRefusalKey<T extends object>(
+  table: T,
+  key: string,
+): key is keyof T & string {
+  return Object.hasOwn(table, key);
+}
+
+export function describeReceiptResendRefusal(error: {
+  code?: string;
+  message: string;
+}): PostingCommandRefusalDescriptor {
+  const key = error.message.trim();
+
+  if (hasReceiptRefusalKey(RECEIPT_RESEND_REFUSAL_MAP, key)) {
+    return RECEIPT_RESEND_REFUSAL_MAP[key];
+  }
+
+  if (RECEIPT_RESEND_SENTENCES.has(key)) {
+    return { status: 409, message: key, stale: error.code === "40001" };
+  }
+
+  const code = error.code ?? "";
+
+  if (hasReceiptRefusalKey(RECEIPT_RESEND_CODE_REFUSALS, code)) {
+    return RECEIPT_RESEND_CODE_REFUSALS[code];
+  }
+
+  const posting = describePostingCommandRefusal(
+    error,
+    "The receipt could not be queued. Retry with the same request.",
+  );
+
+  return posting.status === 500 ? { ...posting, status: 503 } : posting;
 }

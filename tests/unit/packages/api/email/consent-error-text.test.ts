@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
 
@@ -16,35 +22,26 @@ function failingAt(failing: Read) {
   const echo = {
     message: `could not read the rows for ${ADDRESS} (filter email.ilike.${ADDRESS})`,
   };
-  return {
-    rpc: async (name: string, args: Record<string, unknown>) =>
-      name === failing
-        ? { data: null, error: echo }
-        : {
-            data:
-              name === "normalize_email" || name === "mail_suppression_key"
-                ? String(args.raw).toLowerCase()
-                : [],
-            error: null,
-          },
-    from(table: string) {
-      const result =
-        table === failing
-          ? { data: null, error: echo }
-          : { data: [], error: null };
-      const chain: Record<string, unknown> = {
-        then: (
-          resolve: (value: unknown) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) => Promise.resolve(result).then(resolve, reject),
-        maybeSingle: async () =>
-          table === failing ? result : { data: null, error: null },
-      };
-      for (const method of ["select", "eq", "ilike", "in", "limit"])
-        chain[method] = () => chain;
-      return chain;
-    },
-  };
+
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const read = pathname.split("/").at(-1);
+
+    if (read === failing) {
+      return Response.json(echo, { status: 400 });
+    }
+
+    if (read === "normalize_email" || read === "mail_suppression_key") {
+      const { raw } = await parsePostgrestJsonBody(
+        init,
+        z.object({ raw: z.string() }),
+      );
+
+      return Response.json(raw.toLowerCase());
+    }
+
+    return Response.json([]);
+  });
 }
 
 describe("AL-2681 P3b-2a fix 3: a consent read that fails throws no address", () => {
@@ -77,19 +74,19 @@ describe("AL-2681 P3b-2a fix 3: a consent read that fails throws no address", ()
     "reading %s, a failed %s read whose message echoes the address throws a message with none of it",
     async (_mode, failing, options) => {
       const thrown = await evaluateEmailConsentRecord({
-        supabaseAdmin: failingAt(failing) as never,
+        supabaseAdmin: failingAt(failing),
         tenantId: TENANT,
         email: ADDRESS,
         donorId: null,
         messageType: "transactional",
         ...options,
-      }).then(
-        () => null,
-        (error: unknown) => error,
-      );
-      expect(thrown).toBeInstanceOf(Error);
-      expect((thrown as Error).message).toContain("[address]");
-      expect((thrown as Error).message).not.toMatch(/@|example\.com|brien/);
+      })
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      assert.instanceOf(thrown, Error);
+      expect(thrown.message).toContain("[address]");
+      expect(thrown.message).not.toMatch(/@|example\.com|brien/);
     },
   );
 });

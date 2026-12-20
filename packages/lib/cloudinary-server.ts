@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 
 import { clientEnv, serverEnv } from "@asym/env";
 
@@ -39,25 +39,36 @@ export function generateCloudinarySignature(
     throw new Error("Cloudinary configuration is missing or incomplete");
   }
 
-  const timestamp = Math.round(new Date().getTime() / 1000);
+  const timestamp = Math.round(Date.now() / 1000);
 
-  const signatureParams: Record<string, CloudinarySignatureParam> = {
-    ...params,
-    timestamp,
-  };
+  const entries: [string, CloudinarySignatureParam][] = Object.entries(
+    params,
+  ).filter(([key]) => key !== "timestamp");
 
-  const sortedKeys = Object.keys(signatureParams).sort();
+  entries.push(["timestamp", timestamp]);
+
+  const sortedEntries = entries.sort(([left], [right]) => {
+    if (left < right) {
+      return -1;
+    }
+
+    if (left > right) {
+      return 1;
+    }
+
+    return 0;
+  });
 
   // Signature string: "key1=value1&key2=value2...apiSecret", skipping
   // UNSIGNED_UPLOAD_KEYS and null/undefined/empty values.
   const signatureString =
-    sortedKeys
-      .flatMap((key) =>
+    sortedEntries
+      .flatMap(([key, value]) =>
         !UNSIGNED_UPLOAD_KEYS.has(key) &&
-        signatureParams[key] !== undefined &&
-        signatureParams[key] !== null &&
-        signatureParams[key] !== ""
-          ? [`${key}=${String(signatureParams[key])}`]
+        value !== undefined &&
+        value !== null &&
+        value !== ""
+          ? [`${key}=${String(value)}`]
           : [],
       )
       .join("&") + apiSecret;

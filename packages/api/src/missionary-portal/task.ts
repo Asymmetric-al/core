@@ -1,4 +1,7 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { getAuthContext } from "@asym/auth/context";
+import type { JsonObject } from "@asym/database/types";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { writeMissionaryTask } from "./service";
@@ -14,7 +17,9 @@ const taskStatusSchema = z.enum([
   "completed",
   "deferred",
 ]);
+
 const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
+
 const taskTypeSchema = z.enum([
   "call",
   "email",
@@ -31,58 +36,85 @@ const updateTaskSchema = z
     task_type: taskTypeSchema.optional(),
     status: taskStatusSchema.optional(),
     priority: taskPrioritySchema.optional(),
-    due_date: z.string().datetime().nullable().optional(),
-    donor_id: z.string().uuid().nullable().optional(),
-    sort_key: z.number().finite().optional(),
+    due_date: z.iso.datetime().nullable().optional(),
+    donor_id: z.uuid().nullable().optional(),
+    sort_key: z.number().optional(),
   })
   .strict();
 
 type TaskParams = { params: Promise<{ taskId: string }> };
 
-function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
-  const update: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  };
+function taskUpdateFromInput(
+  input: z.infer<typeof updateTaskSchema>,
+): JsonObject {
+  const update: JsonObject = {};
+  update.updated_at = new Date().toISOString();
 
-  if (input.title !== undefined) update.title = input.title;
+  if (input.title !== undefined) {
+    update.title = input.title;
+  }
+
   if (input.description !== undefined) {
     update.description = input.description ?? null;
   }
-  if (input.task_type !== undefined) update.task_type = input.task_type;
+
+  if (input.task_type !== undefined) {
+    update.task_type = input.task_type;
+  }
+
   if (input.status !== undefined) {
     update.status = input.status;
     update.completed_at =
       input.status === "completed" ? new Date().toISOString() : null;
   }
-  if (input.priority !== undefined) update.priority = input.priority;
-  if (input.due_date !== undefined) update.due_date = input.due_date;
-  if (input.donor_id !== undefined) update.donor_id = input.donor_id;
-  if (input.sort_key !== undefined) update.sort_key = input.sort_key;
+
+  if (input.priority !== undefined) {
+    update.priority = input.priority;
+  }
+
+  if (input.due_date !== undefined) {
+    update.due_date = input.due_date;
+  }
+
+  if (input.donor_id !== undefined) {
+    update.donor_id = input.donor_id;
+  }
+
+  if (input.sort_key !== undefined) {
+    update.sort_key = input.sort_key;
+  }
 
   return update;
 }
 
-const patchTaskHandler = withOperation<TaskParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    const { taskId } = await routeContext!.params;
-    const scope = missionaryScope(auth);
-    const input = updateTaskSchema.parse(await ensureJsonBody(request));
+export function createTaskPatch(readAuth = getAuthContext) {
+  return withOperation<TaskParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const taskId = params?.taskId ?? "";
+      const scope = missionaryScope(auth);
+      const input = updateTaskSchema.parse(await ensureJsonBody(request));
 
-    const task = await writeMissionaryTask(
-      { sessionClient, ...scope },
-      "update",
-      requireRouteUuid(taskId),
-      taskUpdateFromInput(input),
-    );
+      const task = await writeMissionaryTask(
+        { sessionClient, ...scope },
+        "update",
+        requireRouteUuid(taskId),
+        taskUpdateFromInput(input),
+      );
 
-    return NextResponse.json({ task });
-  },
-  { roleClasses: ["missionary"] },
-);
+      return NextResponse.json({ task });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+const patchTaskHandler = createTaskPatch();
 
 const deleteTaskHandler = withOperation<TaskParams>(
   async ({ sessionClient, auth }, routeContext) => {
-    const { taskId } = await routeContext!.params;
+    const params = await routeContext?.params;
+    const taskId = params?.taskId ?? "";
     await writeMissionaryTask(
       { sessionClient, ...missionaryScope(auth) },
       "delete",

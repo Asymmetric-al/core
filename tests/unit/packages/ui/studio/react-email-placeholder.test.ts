@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -14,13 +14,10 @@ import {
   revealEmptyPlaceholders,
 } from "../../../../../packages/ui/components/studio/react-email-placeholder";
 // Tiptap is not hoisted to the repo root; use the copy packages/ui ships.
-import {
-  Editor,
-  Node,
-} from "../../../../../packages/ui/node_modules/@tiptap/core";
-import { Placeholder } from "../../../../../packages/ui/node_modules/@tiptap/extension-placeholder";
-import { AllSelection } from "../../../../../packages/ui/node_modules/@tiptap/pm/state";
-import StarterKit from "../../../../../packages/ui/node_modules/@tiptap/starter-kit";
+import { Editor, Node } from "@tiptap/react";
+import { Placeholder } from "../../../../../packages/ui/node_modules/@tiptap/extension-placeholder/dist/index.js";
+import { AllSelection } from "../../../../../packages/ui/node_modules/@tiptap/pm/dist/state/index.js";
+import { StarterKit } from "../../../../../packages/ui/node_modules/@tiptap/starter-kit/dist/index.js";
 
 // React Email wraps the body in a container node, so the empty paragraph is
 // a child of a top-level block, as in Email Studio.
@@ -32,11 +29,11 @@ const Container = Node.create({
   renderHTML: () => ["div", { "data-type": "container" }, 0],
 });
 
-let editor: Editor | undefined;
+let mountedEditor: Editor | undefined;
 
 afterEach(() => {
-  editor?.destroy();
-  editor = undefined;
+  mountedEditor?.destroy();
+  mountedEditor = undefined;
   document.body.replaceChildren();
 });
 
@@ -56,7 +53,7 @@ function createEmptyEmailEditor() {
     }),
   ];
 
-  editor = new Editor({
+  const editor = new Editor({
     element,
     extensions,
     content: {
@@ -64,12 +61,15 @@ function createEmptyEmailEditor() {
       content: [{ type: "container", content: [{ type: "paragraph" }] }],
     },
   });
+
+  mountedEditor = editor;
   // React Email builds the body after the editor starts, leaving the whole
   // document selected rather than a cursor in the empty paragraph, so the
   // placeholder (which marks only the paragraph holding the cursor) is off.
   editor.view.dispatch(
     editor.state.tr.setSelection(new AllSelection(editor.state.doc)),
   );
+
   return { editor, element };
 }
 
@@ -177,21 +177,32 @@ describe("revealEmptyPlaceholders", () => {
 
   describe("prompt colour on the email body", () => {
     const globalsCss = readFileSync(
-      resolve(__dirname, "../../../../../packages/ui/styles/globals.css"),
-      "utf8",
+      path.resolve(
+        import.meta.dirname,
+        "../../../../../packages/ui/styles/globals.css",
+      ),
+      "utf-8",
     );
 
     function lightMutedForeground(): string {
-      const root = globalsCss.match(/:root\s*\{([\s\S]*?)\n\}/);
+      const root = /:root\s*\{([\s\S]*?)\n\}/.exec(globalsCss);
       const value = root?.[1]?.match(/--muted-foreground:\s*([^;]+);/)?.[1];
-      if (!value) throw new Error("light --muted-foreground not found");
+
+      if (!value) {
+        throw new Error("light --muted-foreground not found");
+      }
+
       return value.trim();
     }
 
     // OKLCH to WCAG relative luminance (via OKLab and linear sRGB).
     function luminance(oklch: string): number {
-      const parts = oklch.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)/);
-      if (!parts) throw new Error(`not an oklch colour: ${oklch}`);
+      const parts = /oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)/.exec(oklch);
+
+      if (!parts) {
+        throw new Error(`not an oklch colour: ${oklch}`);
+      }
+
       const [l, c, h] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
       const a = c * Math.cos((h * Math.PI) / 180);
       const b = c * Math.sin((h * Math.PI) / 180);
@@ -202,15 +213,18 @@ describe("revealEmptyPlaceholders", () => {
       const g = -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_;
       const bl = -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_;
       const clamp = (v: number) => Math.min(1, Math.max(0, v));
+
       return 0.2126 * clamp(r) + 0.7152 * clamp(g) + 0.0722 * clamp(bl);
     }
 
     it("pins the muted token to its light value, since the email body stays white in dark mode", () => {
       // React Email paints the body white with black text whatever the app
       // theme, so the app's dark muted token would be too faint on it.
-      const pinned = EMAIL_PROMPT_CLASSES.match(
-        /\[&_p\.is-email-prompt\]:\[--muted-foreground:([^\]]+)\]/,
-      )?.[1];
+      const pinned =
+        /\[&_p\.is-email-prompt\]:\[--muted-foreground:([^\]]+)\]/.exec(
+          EMAIL_PROMPT_CLASSES,
+        )?.[1];
+
       expect(pinned?.replaceAll("_", " ")).toBe(lightMutedForeground());
       expect(EMAIL_PROMPT_CLASSES).toContain(
         "[&_p.is-email-prompt]:before:text-muted-foreground",

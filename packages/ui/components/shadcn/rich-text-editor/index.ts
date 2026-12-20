@@ -1,15 +1,19 @@
 export { RichTextEditor, EditorRoot, EditorContent } from "./rich-text-editor";
+
 export type { RichTextEditorProps } from "./rich-text-editor";
 
 export { EditorToolbar } from "./toolbar";
+
 export type { EditorToolbarProps, ToolbarTool } from "./toolbar";
 
 export { countWords, EditorWordCount } from "./word-count";
 
 export { RichTextViewer } from "./rich-text-viewer";
+
 export type { RichTextViewerProps } from "./rich-text-viewer";
 
 export { PostContent } from "./post-content";
+
 export type { PostContentProps } from "./post-content";
 
 export {
@@ -17,6 +21,7 @@ export {
   useEditorContext,
   useOptionalEditorContext,
 } from "./editor-context";
+
 export type { EditorContextValue } from "./editor-context";
 
 export {
@@ -29,6 +34,7 @@ export {
 } from "./helpers";
 
 export { LegacyRichTextEditor } from "./legacy-rich-text-editor";
+
 export type { LegacyRichTextEditorProps } from "./legacy-rich-text-editor";
 
 /* ------------------------------------------------------------------------ */
@@ -42,7 +48,11 @@ export type { LegacyRichTextEditorProps } from "./legacy-rich-text-editor";
 /* ------------------------------------------------------------------------ */
 
 export { Extension, Node, Mark } from "@tiptap/core";
+
 export type { Editor, Range, Extensions } from "@tiptap/react";
+
 export { default as Suggestion } from "@tiptap/suggestion";
+
 export type { SuggestionOptions } from "@tiptap/suggestion";
+
 export { default as Mention } from "@tiptap/extension-mention";

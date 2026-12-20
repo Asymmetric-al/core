@@ -60,7 +60,10 @@ function statusLabel(status: string) {
 
 /** "Prospect", "Prospect and Inactive", "Prospect, Inactive and No status". */
 function joinLabels(labels: string[]) {
-  if (labels.length <= 1) return labels.join("");
+  if (labels.length <= 1) {
+    return labels.join("");
+  }
+
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
 }
 
@@ -89,19 +92,23 @@ export function crmKanbanLaneCue(
 ): CrmKanbanLaneCue | null {
   const viewEnd = scrollLeft + clientWidth;
   const after = lanes.filter((lane) => lane.left + lane.width > viewEnd + 1);
+
   if (after.length > 0) {
     return {
       direction: "after",
       text: `Scroll sideways for ${joinLabels(after.map((lane) => lane.label))}`,
     };
   }
+
   const before = lanes.filter((lane) => lane.left < scrollLeft - 1);
+
   if (before.length > 0) {
     return {
       direction: "before",
       text: `Scroll back for ${joinLabels(before.map((lane) => lane.label))}`,
     };
   }
+
   return null;
 }
 
@@ -119,56 +126,74 @@ function KanbanLanes({
   children: ReactNode;
 }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+
   const [measured, setMeasured] = useState<{
     cue: CrmKanbanLaneCue | null;
   } | null>(null);
+
   const labelsKey = labels.join("\n");
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const laneLabels = labelsKey.split("\n");
-    const measure = () => {
-      if (scroller.clientWidth === 0) {
-        setMeasured(null);
-        return;
-      }
-      const lanes = Array.from(scroller.children, (lane, index) => ({
-        label: laneLabels[index] ?? "",
-        left: (lane as HTMLElement).offsetLeft,
-        width: (lane as HTMLElement).offsetWidth,
-      }));
-      const cue = crmKanbanLaneCue(lanes, {
-        scrollLeft: scroller.scrollLeft,
-        clientWidth: scroller.clientWidth,
-      });
-      // Re-render only when the cue's words change, not on every scroll.
-      setMeasured((current) =>
-        current && current.cue?.text === cue?.text ? current : { cue },
-      );
-    };
-    measure();
-    scroller.addEventListener("scroll", measure, { passive: true });
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(measure);
-    observer?.observe(scroller);
-    return () => {
-      scroller.removeEventListener("scroll", measure);
-      observer?.disconnect();
-    };
+    let cleanup: (() => void) | undefined;
+
+    if (scroller) {
+      const laneLabels = labelsKey.split("\n");
+
+      const measure = () => {
+        if (scroller.clientWidth === 0) {
+          setMeasured(null);
+
+          return;
+        }
+
+        const lanes = Array.from(scroller.children, (lane, index) => ({
+          label: laneLabels[index] ?? "",
+          left: lane instanceof HTMLElement ? lane.offsetLeft : 0,
+          width: lane instanceof HTMLElement ? lane.offsetWidth : 0,
+        }));
+
+        const cue = crmKanbanLaneCue(lanes, {
+          scrollLeft: scroller.scrollLeft,
+          clientWidth: scroller.clientWidth,
+        });
+
+        // Re-render only when the cue's words change, not on every scroll.
+        setMeasured((current) =>
+          current && current.cue?.text === cue?.text ? current : { cue },
+        );
+      };
+
+      measure();
+      scroller.addEventListener("scroll", measure, { passive: true });
+
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(measure);
+
+      observer?.observe(scroller);
+
+      cleanup = () => {
+        scroller.removeEventListener("scroll", measure);
+        observer?.disconnect();
+      };
+    }
+
+    return cleanup;
   }, [labelsKey]);
 
   const unmeasured = labels.slice(1);
-  const cue = measured
-    ? measured.cue
-    : unmeasured.length > 0
-      ? {
-          direction: "after" as const,
-          text: `Scroll sideways for ${joinLabels(unmeasured)}`,
-        }
-      : null;
+  let cue: CrmKanbanLaneCue | null = null;
+
+  if (measured) {
+    cue = measured.cue;
+  } else if (unmeasured.length > 0) {
+    cue = {
+      direction: "after",
+      text: `Scroll sideways for ${joinLabels(unmeasured)}`,
+    };
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -194,12 +219,14 @@ function KanbanLanes({
 }
 
 function orderStatuses(statuses: Iterable<string>) {
-  return Array.from(new Set(statuses)).sort((a, b) => {
+  return [...new Set(statuses)].sort((a, b) => {
     const rankA = CRM_LIFECYCLE_ORDER.indexOf(a);
     const rankB = CRM_LIFECYCLE_ORDER.indexOf(b);
+
     if (rankA !== -1 || rankB !== -1) {
       return (rankA === -1 ? 99 : rankA) - (rankB === -1 ? 99 : rankB);
     }
+
     return a.localeCompare(b);
   });
 }
@@ -213,14 +240,17 @@ function KanbanCard({
 }) {
   const name = record.displayName || "Unnamed record";
   const owner = crmRecordOwner(record).label;
+
   const organization =
     record.primaryOrganization && record.primaryOrganization !== name
       ? record.primaryOrganization
       : null;
+
   const subline =
     organization ??
     record.title ??
     (record.recordType ? toCrmLabel(record.recordType) : null);
+
   return (
     // The name button stretches over the card, so the whole card opens it.
     <li className="relative flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs transition-colors hover:bg-accent/40">
@@ -283,9 +313,11 @@ function KanbanColumn({
 }) {
   const headingId = useId();
   const label = statusLabel(status);
+
   const countLabel = `${records.length} ${partial ? "loaded " : ""}${
     records.length === 1 ? "record" : "records"
   }`;
+
   return (
     <section
       aria-labelledby={headingId}
@@ -352,18 +384,22 @@ export function KanbanView({
 }) {
   const columns = useMemo(() => {
     const grouped = new Map<string, CrmGridRow[]>();
+
     for (const row of rows) {
       const key = statusKey(row);
       grouped.set(key, [...(grouped.get(key) ?? []), row]);
     }
+
     return orderStatuses(grouped.keys()).map((status) => ({
       status,
       records: grouped.get(status) ?? [],
     }));
   }, [rows]);
+
   const headingId = useId();
 
   let body;
+
   if (error) {
     body = (
       <div role="alert" className="mx-4 rounded-lg border border-dashed">

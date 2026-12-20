@@ -1,4 +1,5 @@
 import { listReceivedEmails } from "@asym/email";
+import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
 import {
@@ -6,17 +7,24 @@ import {
   isInboundTenantActive,
   storeInboundMessage,
 } from "./inbound-delivery";
-import { isRecord } from "../shared/json-coerce";
-import {
-  HandoffAndReleaseError,
-  type ClaimReleaseFailure,
-} from "../workflows/ledger";
+import { HandoffAndReleaseError } from "../workflows/ledger";
+import type { ClaimReleaseFailure } from "../workflows/ledger";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type {
+  WorkflowRecoveryClient,
+  InboundReplyClient,
+} from "../workflows/ledger-client";
 
 const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const RECOVERY_PENDING = "inbound_recovery_pending";
+
+const storedInboundReplySchema = z.object({
+  skipped: z.boolean().optional(),
+  stored: z.boolean().optional(),
+  tenant_id: z.string().optional(),
+  id: z.string().optional(),
+});
 
 export type DeferredRecoveryFailure =
   | { operation: "record-inbound-outcome"; settingsId: string }
@@ -32,32 +40,61 @@ export function releaseFailure(
     : { operation: "release-claim", requestId };
 }
 
+export interface InboundRecoveryDeps {
+  decryptResendApiKey?: typeof decryptResendApiKey;
+  isInboundTenantActive?: typeof isInboundTenantActive;
+  listReceivedEmails?: typeof listReceivedEmails;
+  storeInboundMessage?: typeof storeInboundMessage;
+  dispatchInboundMessage?: typeof dispatchInboundMessage;
+}
+
 export class DeferredRecoveryError extends Error {
-  constructor(readonly failures: DeferredRecoveryFailure[]) {
+  readonly failures: DeferredRecoveryFailure[];
+
+  constructor(failures: DeferredRecoveryFailure[]) {
     super("inbound_recovery_outcome_record_failed");
+    this.name = "DeferredRecoveryError";
+    this.failures = failures;
   }
 }
 
 export async function recoverInboundReplies(
-  client: AdminSupabaseClient,
+  client: InboundReplyClient,
   tenantId: string,
   verifiedAt: string,
   apiKey: string,
   reportFailure?: (failure: DeferredRecoveryFailure) => void,
-): Promise<"deferred" | undefined> {
-  if (!(await isInboundTenantActive(client, tenantId))) return "deferred";
-  const messages = await listReceivedEmails(apiKey, MAX_MESSAGES);
+  deps?: InboundRecoveryDeps,
+): Promise<"deferred" | "recovered"> {
+  const checkActive = deps?.isInboundTenantActive ?? isInboundTenantActive;
+  const listMessages = deps?.listReceivedEmails ?? listReceivedEmails;
+  const storeMessage = deps?.storeInboundMessage ?? storeInboundMessage;
+
+  const dispatchMessage =
+    deps?.dispatchInboundMessage ?? dispatchInboundMessage;
+
+  if (!(await checkActive(client, tenantId))) {
+    return "deferred";
+  }
+
+  const messages = await listMessages(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
   let incomplete = false;
+
   for (const mail of messages.slice(0, MAX_MESSAGES)) {
     const received = Date.parse(mail.created_at);
+
     if (!Number.isFinite(received)) {
       incomplete = true;
       continue;
     }
-    if (received < cutoff) continue;
+
+    if (received < cutoff) {
+      continue;
+    }
+
     try {
-      const { data, error } = await storeInboundMessage(
+      const { data, error } = await storeMessage(
         client,
         {
           id: mail.id,
@@ -73,48 +110,72 @@ export async function recoverInboundReplies(
           recovery: { tenantId, verifiedAt },
         },
       );
-      if (error || !isRecord(data))
+
+      const parsed = storedInboundReplySchema.safeParse(data);
+
+      if (error || !parsed.success) {
         throw new Error("Inbound store unavailable");
-      if (data.skipped === true) continue;
+      }
+
+      if (parsed.data.skipped === true) {
+        continue;
+      }
+
       if (
-        data.stored !== true ||
-        data.tenant_id !== tenantId ||
-        typeof data.id !== "string"
+        parsed.data.stored !== true ||
+        parsed.data.tenant_id !== tenantId ||
+        parsed.data.id === undefined
       ) {
         throw new Error("Inbound store did not return an owned message");
       }
+
+      const storedId = parsed.data.id;
+
       try {
-        const result = await dispatchInboundMessage(
+        const result = await dispatchMessage(
           client,
           tenantId,
-          data.id,
+          storedId,
           mail.id,
         );
-        if ("claimReleaseFailed" in result && result.claimReleaseFailed)
+
+        if ("claimReleaseFailed" in result && result.claimReleaseFailed) {
           reportFailure?.(
             releaseFailure(result.request.id, result.claimReleaseFailed),
           );
-      } catch (error) {
+        }
+      } catch (error_) {
         reportFailure?.({
           operation: "dispatch-message",
-          messageId: data.id,
+          messageId: storedId,
         });
-        if (error instanceof HandoffAndReleaseError)
-          reportFailure?.(releaseFailure(error.requestId, error.release));
-        throw error;
+
+        if (error_ instanceof HandoffAndReleaseError) {
+          reportFailure?.(releaseFailure(error_.requestId, error_.release));
+        }
+
+        throw error_;
       }
     } catch {
       incomplete = true;
     }
   }
-  if (incomplete) throw new Error("Inbound recovery incomplete");
+
+  if (incomplete) {
+    throw new Error("Inbound recovery incomplete");
+  }
+
+  return "recovered";
 }
 
 export async function resumeDeferredInboundRecovery(
-  client: AdminSupabaseClient,
+  client: WorkflowRecoveryClient,
   _now: Date,
   limit: number,
+  deps?: InboundRecoveryDeps,
 ) {
+  const decryptKey = deps?.decryptResendApiKey ?? decryptResendApiKey;
+
   const { data, error } = await client
     .from("tenant_email_settings")
     .select(
@@ -127,30 +188,37 @@ export async function resumeDeferredInboundRecovery(
     .eq("tenants.status", "active")
     .order("updated_at", { ascending: true })
     .limit(limit);
-  if (error)
-    throw new Error("inbound_recovery_resume_failed: " + error.message);
+
+  if (error) {
+    throw new Error(`inbound_recovery_resume_failed: ${error.message}`);
+  }
+
   const failures: DeferredRecoveryFailure[] = [];
-  for (const settings of (data ?? []) as {
-    id: string;
-    tenant_id: string;
-    connection_verified_at: string;
-    resend_api_key_encrypted: string;
-  }[]) {
+
+  for (const settings of data ?? []) {
     let outcome: "recovered" | "incomplete" = "recovered";
+
     try {
       const recovery = await recoverInboundReplies(
         client,
         settings.tenant_id,
         settings.connection_verified_at,
-        decryptResendApiKey(settings.resend_api_key_encrypted),
-        (failure) => failures.push(failure),
+        decryptKey(settings.resend_api_key_encrypted),
+        (failure) => {
+          failures.push(failure);
+        },
+        deps,
       );
-      if (recovery === "deferred") continue;
+
+      if (recovery === "deferred") {
+        continue;
+      }
     } catch {
       outcome = "incomplete";
     }
+
     try {
-      const { error } = await client.rpc(
+      const { error: markError } = await client.rpc(
         "mark_tenant_email_settings_inbound_proven",
         {
           p_settings_id: settings.id,
@@ -158,7 +226,10 @@ export async function resumeDeferredInboundRecovery(
           p_outcome: outcome,
         },
       );
-      if (error) throw error;
+
+      if (markError) {
+        throw new Error(markError.message, { cause: markError });
+      }
     } catch {
       failures.push({
         operation: "record-inbound-outcome",
@@ -166,5 +237,8 @@ export async function resumeDeferredInboundRecovery(
       });
     }
   }
-  if (failures.length) throw new DeferredRecoveryError(failures);
+
+  if (failures.length) {
+    throw new DeferredRecoveryError(failures);
+  }
 }

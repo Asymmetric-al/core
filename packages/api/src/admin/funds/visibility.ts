@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+
 import {
   ORGANIZATION_FUNDS_CAPABILITY,
   UUID_PATTERN,
@@ -6,7 +8,6 @@ import {
   noStoreJson,
   rpcErrorResponse,
   visibilityBodySchema,
-  type OrganizationFundSessionClient,
 } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -15,6 +16,7 @@ export const POST = withOperation(
   async ({ auth, request, sessionClient, requestId }, routeContext) => {
     try {
       const fundId = await extractFundId(routeContext);
+
       if (!UUID_PATTERN.test(fundId)) {
         return noStoreJson(
           { error: "Valid fundId is required.", requestId },
@@ -24,6 +26,7 @@ export const POST = withOperation(
 
       const rawBody = await ensureJsonBody(request);
       const parsed = visibilityBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return noStoreJson(
           {
@@ -36,6 +39,7 @@ export const POST = withOperation(
       }
 
       const reason = isValidOptionalNote(parsed.data.reason);
+
       if (!reason.ok) {
         return noStoreJson(
           {
@@ -47,15 +51,14 @@ export const POST = withOperation(
         );
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-      const { data, error } = await client.rpc(
+      const { data, error } = await sessionClient.rpc(
         "set_organization_fund_visibility",
-        {
+        rpcArgs("set_organization_fund_visibility", {
           p_tenant_id: auth.tenantId,
           p_fund_id: fundId,
           p_public_visibility: parsed.data.publicVisibility,
           p_reason: reason.text,
-        },
+        }),
       );
 
       if (error) {

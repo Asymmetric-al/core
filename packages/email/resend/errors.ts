@@ -1,7 +1,19 @@
 import { HTTP_STATUS, RESEND_ERROR_CODES, RETRY_CONFIG } from "../constants";
 import { asNumber, asString, isJsonRecord } from "./json";
+import type { JsonRecord } from "./json";
 
 import type { ResendErrorDetails } from "./types";
+
+export type ResendHeadersInput =
+  | Headers
+  | JsonRecord
+  | Record<string, string | null | undefined>
+  | null
+  | undefined;
+
+function isResendHeadersInput(value: unknown): value is ResendHeadersInput {
+  return value instanceof Headers || isJsonRecord(value);
+}
 
 export function mapResendErrorCode(
   name?: string | null,
@@ -54,21 +66,20 @@ export function mapResendErrorCode(
   return RESEND_ERROR_CODES.UNKNOWN;
 }
 
-export function extractResendErrorDetails(
-  errorLike: unknown,
-): ResendErrorDetails {
-  if (!isJsonRecord(errorLike)) {
+export function extractResendErrorDetails(cause: unknown): ResendErrorDetails {
+  if (!isJsonRecord(cause)) {
     return {
       message: "Unknown Resend error",
     };
   }
 
-  const name = asString(errorLike.name) ?? undefined;
-  const message = asString(errorLike.message) ?? "Unknown Resend error";
-  const statusCode = asNumber(errorLike.statusCode) ?? undefined;
+  const name = asString(cause.name) ?? undefined;
+  const message = asString(cause.message) ?? "Unknown Resend error";
+  const statusCode = asNumber(cause.statusCode) ?? undefined;
 
   let retryAfter: number | undefined;
-  const retryAfterValue = asNumber(errorLike.retryAfter);
+  const retryAfterValue = asNumber(cause.retryAfter);
+
   if (retryAfterValue !== null && retryAfterValue >= 0) {
     retryAfter = retryAfterValue;
   }
@@ -76,8 +87,11 @@ export function extractResendErrorDetails(
   return { name, message, statusCode, retryAfter };
 }
 
-function getHeaderValue(headers: unknown, name: string): string | null {
-  if (!headers) {
+function getHeaderValue(
+  headers: ResendHeadersInput,
+  name: string,
+): string | null {
+  if (headers === null || headers === undefined) {
     return null;
   }
 
@@ -85,11 +99,8 @@ function getHeaderValue(headers: unknown, name: string): string | null {
     return headers.get(name);
   }
 
-  if (!isJsonRecord(headers)) {
-    return null;
-  }
-
   const lowerName = name.toLowerCase();
+
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() !== lowerName) {
       continue;
@@ -101,38 +112,48 @@ function getHeaderValue(headers: unknown, name: string): string | null {
   return null;
 }
 
-export function extractRetryAfterFromThrown(
-  error: unknown,
+export function extractRetryAfterSeconds(
+  headers: ResendHeadersInput,
 ): number | undefined {
-  if (error && typeof error === "object" && "headers" in error) {
-    const nested = extractRetryAfterSeconds(
-      (error as { headers?: unknown }).headers,
-    );
-    if (nested !== undefined) {
-      return nested;
-    }
-  }
-
-  return extractRetryAfterSeconds(error);
-}
-
-export function extractRetryAfterSeconds(headers: unknown): number | undefined {
   const retryAfter = getHeaderValue(headers, "retry-after");
+
   if (!retryAfter) {
     return undefined;
   }
 
   const seconds = asNumber(retryAfter);
+
   if (seconds !== null && seconds >= 0) {
     return seconds;
   }
 
   const dateMs = Date.parse(retryAfter);
+
   if (Number.isFinite(dateMs)) {
     return Math.max(0, Math.ceil((dateMs - Date.now()) / 1000));
   }
 
   return undefined;
+}
+
+export function extractRetryAfterFromThrown(
+  cause: unknown,
+): number | undefined {
+  if (isJsonRecord(cause) && "headers" in cause) {
+    const headersCandidate = cause.headers;
+
+    if (isResendHeadersInput(headersCandidate)) {
+      const nested = extractRetryAfterSeconds(headersCandidate);
+
+      if (nested !== undefined) {
+        return nested;
+      }
+    }
+  }
+
+  return isResendHeadersInput(cause)
+    ? extractRetryAfterSeconds(cause)
+    : undefined;
 }
 
 export function isRetryable(details: ResendErrorDetails): boolean {
@@ -150,6 +171,7 @@ export function isRetryable(details: ResendErrorDetails): boolean {
   }
 
   const message = details.message.toLowerCase();
+
   if (
     message.includes("fetch failed") ||
     message.includes("network") ||
@@ -186,5 +208,6 @@ export function calculateResendRetryDelayMs(
   const exponential = RETRY_CONFIG.baseDelayMs * 2 ** attemptNumber;
   const cappedDelay = Math.min(RETRY_CONFIG.maxDelayMs, exponential);
   const jitter = cappedDelay * RETRY_CONFIG.jitterRatio * Math.random();
+
   return Math.min(RETRY_CONFIG.maxDelayMs, Math.round(cappedDelay + jitter));
 }

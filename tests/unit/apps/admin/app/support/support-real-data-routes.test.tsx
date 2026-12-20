@@ -1,29 +1,112 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import {
+  getURLFromRedirectError,
+  getRedirectStatusCodeFromError,
+} from "next/dist/client/components/redirect";
+import {
+  administrator,
+  callerFetch,
+} from "../../../../packages/api/admin/organization-funds-fixture";
+import { afterEach, expect, test, vi, onTestFinished } from "vitest";
 
 import ContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
 import MacrosPage from "../../../../../../apps/admin/app/(app)/support/macros/page";
 import ReportsRoot from "../../../../../../apps/admin/app/(app)/support/reports/page";
 import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
-const mocks = vi.hoisted(() => ({
-  load: vi.fn(),
-  redirect: vi.fn(),
-  permanentRedirect: vi.fn(),
-}));
-vi.mock("@asym/api/admin/support/loaders", () => ({
-  loadSupportContacts: mocks.load,
-}));
-vi.mock("next/navigation", () => ({
-  redirect: mocks.redirect,
-  permanentRedirect: mocks.permanentRedirect,
-}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Contact loading awaits Next connection before reading the staff session, with no render request in jsdom.
+vi.mock("next/server", () => ({ connection: async () => undefined }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The contacts page needs the staff role and session cookie while the support redirects need an unprefixed request.
 vi.mock("next/headers", () => ({
-  headers: async () => ({ get: () => null }),
+  headers: async () =>
+    new Headers({
+      host: "localhost:3030",
+      "x-asym-role-class": "staff",
+    }),
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "sb-admin-auth-token",
+        value: JSON.stringify({
+          access_token: "fixture",
+          refresh_token: "offline",
+          expires_at: 4_102_444_800,
+        }),
+      },
+    ],
+  }),
 }));
+
+function contacts(
+  rows: { id: string; name: string; email: string; organization?: string }[],
+) {
+  const allowed = new Set([
+    "GET /auth/v1/user",
+    "GET /rest/v1/profiles",
+    "POST /rest/v1/rpc/current_user_assignments",
+    "GET /rest/v1/support_contacts",
+  ]);
+
+  const respond = callerFetch(administrator, async (url) => {
+    if (
+      url.pathname !== "/rest/v1/support_contacts" ||
+      url.searchParams.get("tenant_id") !== `eq.${administrator.tenantId}` ||
+      url.searchParams.get("order") !== "last_seen_at.desc"
+    ) {
+      throw new Error("Unexpected contact query");
+    }
+
+    return Response.json(rows);
+  });
+
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://admin.invalid");
+  const unexpected: string[] = [];
+
+  const offline: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const key = `${request.method} ${url.pathname}`;
+
+    try {
+      if (url.origin !== "https://admin.invalid" || !allowed.delete(key)) {
+        throw new Error(`Unexpected request ${key}`);
+      }
+
+      return await respond(request);
+    } catch (error) {
+      unexpected.push(key);
+      throw error;
+    }
+  };
+
+  vi.stubGlobal("fetch", offline);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    expect(unexpected, unexpected.join(",")).toEqual([]);
+    expect([...allowed]).toEqual([]);
+  });
+}
+
+async function redirectOf(action: Promise<unknown>, status: number) {
+  const result: unknown = await action.catch((error: unknown) => error);
+
+  if (!isRedirectError(result)) {
+    throw new Error("Expected a Next redirect", { cause: result });
+  }
+
+  expect(getRedirectStatusCodeFromError(result)).toBe(status);
+
+  return getURLFromRedirectError(result);
+}
+
 afterEach(cleanup);
-it("searches saved contacts and links to real ticket and CRM searches", async () => {
-  mocks.load.mockResolvedValue([
+
+test("searches saved contacts and links to real ticket and CRM searches", async () => {
+  contacts([
     {
       id: "saved",
       name: "Mina",
@@ -32,9 +115,11 @@ it("searches saved contacts and links to real ticket and CRM searches", async ()
     },
     { id: "other", name: "Other", email: "other@example.org" },
   ]);
+
   const element = ContactsPage({
     searchParams: Promise.resolve({ search: "Hope" }),
   });
+
   render(await resolveAsyncElement(element));
   expect(screen.getByRole("status").textContent).toContain(
     "Showing 1 of 2 contacts",
@@ -47,8 +132,9 @@ it("searches saved contacts and links to real ticket and CRM searches", async ()
   ).toBe("/crm?email=mina%40example.org");
   expect(screen.queryByText("Other")).toBeNull();
 });
-it("accepts repeated contact search parameters without crashing", async () => {
-  mocks.load.mockResolvedValue([
+
+test("accepts repeated contact search parameters without crashing", async () => {
+  contacts([
     {
       id: "saved",
       name: "Mina",
@@ -56,15 +142,18 @@ it("accepts repeated contact search parameters without crashing", async () => {
       organization: "Hope",
     },
   ]);
+
   const element = ContactsPage({
     searchParams: Promise.resolve({ search: ["Hope", "other"] }),
   });
+
   render(await resolveAsyncElement(element));
   expect(screen.getByRole("status").textContent).toContain(
     "Showing 1 of 1 contacts",
   );
 });
-it("preserves repeated and unknown report query parameters", async () => {
+
+test("preserves repeated and unknown report query parameters", async () => {
   const element = ReportsRoot({
     searchParams: Promise.resolve({
       scopeKind: "team",
@@ -74,19 +163,18 @@ it("preserves repeated and unknown report query parameters", async () => {
       extra: "keep",
     }),
   });
-  await resolveAsyncElement(element);
-  const url = new URL(
-    mocks.redirect.mock.calls.at(-1)![0],
-    "https://example.org",
-  );
+
+  const target = await redirectOf(resolveAsyncElement(element), 307);
+  const url = new URL(target, "https://example.org");
+
   expect(url.pathname).toBe("/support/reports/overview");
   expect(url.searchParams.getAll("label")).toEqual(["first", "second"]);
   expect(url.searchParams.get("scopeId")).toBe("care");
   expect(url.searchParams.get("extra")).toBe("keep");
 });
-it("redirects the retired sample macro library to the canonical settings route", async () => {
-  await MacrosPage();
-  expect(mocks.permanentRedirect).toHaveBeenCalledWith(
+
+test("redirects the retired sample macro library to the canonical settings route", async () => {
+  await expect(redirectOf(MacrosPage(), 308)).resolves.toBe(
     "/support/settings/macros",
   );
 });

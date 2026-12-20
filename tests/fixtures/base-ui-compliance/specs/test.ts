@@ -1,4 +1,23 @@
 import { test as base, expect } from "@playwright/test";
+import { z } from "zod";
+
+import type { Locator } from "@playwright/test";
+
+export async function requireBoundingBox(locator: Locator) {
+  const box = await locator.boundingBox();
+
+  if (box === null) {
+    throw new Error("Expected a visible fixture element");
+  }
+
+  return box;
+}
+
+export async function taskActionCounts(locator: Locator) {
+  const text = await locator.textContent();
+
+  return z.record(z.string(), z.number()).parse(JSON.parse(text || "{}"));
+}
 
 type Fixture = {
   path: string;
@@ -19,11 +38,13 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
             /duplicate extension names|multiple versions|already registered|loaded more than once/i.test(
               message.text(),
             ))
-        )
+        ) {
           errors.push(message.text());
+        }
       });
       await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
+
         if (
           url.hostname === "127.0.0.1" &&
           url.port === "5198" &&
@@ -37,27 +58,40 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
           await route.abort();
         }
       });
-      if (!fixture.themeAfterNavigation)
+
+      if (!fixture.themeAfterNavigation) {
         await page.addInitScript((dark) => {
           const applyTheme = () => {
-            if (!document.documentElement) return false;
+            if (document.documentElement === null) {
+              return false;
+            }
+
             document.documentElement.classList.toggle("dark", dark);
+
             return true;
           };
+
           if (!applyTheme()) {
             const observer = new MutationObserver(() => {
-              if (applyTheme()) observer.disconnect();
+              if (applyTheme()) {
+                observer.disconnect();
+              }
             });
+
             observer.observe(document, { childList: true });
           }
         }, testInfo.project.use.colorScheme === "dark");
+      }
+
       await page.goto(fixture.path);
+
       if (fixture.themeAfterNavigation) {
         await page.evaluate(
           (dark) => document.documentElement.classList.toggle("dark", dark),
           testInfo.project.use.colorScheme === "dark",
         );
       }
+
       expect(
         await page.evaluate(
           () => matchMedia("(prefers-reduced-motion: reduce)").matches,

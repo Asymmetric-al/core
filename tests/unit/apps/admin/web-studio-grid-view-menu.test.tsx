@@ -9,15 +9,21 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
 import {
-  GridViewMenu,
-  type GridViewColumn,
-} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
+import { GridViewMenu } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import type { GridViewColumn } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -26,11 +32,12 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+  }));
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -66,15 +73,18 @@ const COLUMNS: GridViewColumn[] = [
   },
 ];
 
+const ignoreToggle = () => {};
+
 // Payload saves the new order and hands the columns back in it.
 function StatefulMenu({
   onReorder,
-  onToggle = () => {},
+  onToggle = ignoreToggle,
 }: {
   onReorder: (order: string[]) => void;
   onToggle?: (id: string, visible: boolean) => void;
 }) {
   const [columns, setColumns] = useState(COLUMNS);
+
   return (
     <GridViewMenu
       columns={columns}
@@ -83,7 +93,12 @@ function StatefulMenu({
         onReorder(order);
         setColumns([
           ...columns.filter((column) => !column.movable),
-          ...order.map((id) => columns.find((column) => column.id === id)!),
+          ...order.map((id) => {
+            const column = columns.find((candidate) => candidate.id === id);
+            assert.isDefined(column);
+
+            return column;
+          }),
         ]);
       }}
     />
@@ -96,11 +111,13 @@ async function openMenu(props: Partial<Parameters<typeof StatefulMenu>[0]>) {
   const trigger = await screen.findByRole("button", { name: "View" });
   fireEvent.click(trigger);
   const panel = await screen.findByRole("dialog", { name: "Columns" });
+
   return { onReorder, panel, trigger };
 }
 
 const announced = () =>
   document.querySelector('[aria-live="assertive"]')?.textContent ?? "";
+
 const movableOrder = (panel: HTMLElement) =>
   within(within(panel).getByRole("list", { name: "Column order" }))
     .getAllByRole("listitem")
@@ -108,18 +125,21 @@ const movableOrder = (panel: HTMLElement) =>
 
 describe("Web Studio View panel columns", () => {
   it("lists the movable columns as a named sortable list and keeps the fixed ones outside it", async () => {
-    const onToggle = vi.fn();
+    const onToggle = vi.fn<() => void>();
     const { panel } = await openMenu({ onToggle });
 
     const list = within(panel).getByRole("list", { name: "Column order" });
     expect(list.getAttribute("aria-roledescription")).toBe("sortable list");
     expect(movableOrder(panel)).toEqual(["Slug", "Layout", "Updated At"]);
+
     for (const label of ["Slug", "Layout", "Updated At"]) {
       const handle = within(list).getByRole("button", {
         name: `Reorder ${label}`,
       });
+
       expect(handle.getAttribute("aria-pressed")).toBe("false");
     }
+
     // Title and Status keep their place: no handle, no moves, not in the list.
     expect(within(list).queryByText("Title")).toBeNull();
     expect(within(list).queryByText("Status")).toBeNull();
@@ -164,7 +184,7 @@ describe("Web Studio View panel columns", () => {
     expect(up.hasAttribute("disabled")).toBe(false);
     expect(document.activeElement).toBe(up);
     fireEvent.click(up);
-    expect(onReorder).toHaveBeenCalledTimes(1);
+    expect(onReorder).toHaveBeenCalledOnce();
     expect(
       within(panel)
         .getByRole("button", { name: "Move Updated At down" })

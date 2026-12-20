@@ -1,8 +1,15 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useSyncExternalStore,
+} from "react";
 
-const emptySubscribe = () => () => {};
+import type { ReactNode } from "react";
+
+const emptySubscribe = () => () => undefined;
 
 /**
  * False on the server and during the hydration render, true once the client
@@ -45,16 +52,22 @@ export interface LocaleFormatters {
   /** True once formatting reflects the visitor's own locale and time zone. */
   readonly hydrated: boolean;
   /** Same output shape as `Date#toLocaleDateString()` unless options are given. */
-  formatDate(value: DateInput, options?: Intl.DateTimeFormatOptions): string;
-  /** Same output shape as `Date#toLocaleString()` unless options are given. */
-  formatDateTime(
+  formatDate: (
     value: DateInput,
     options?: Intl.DateTimeFormatOptions,
-  ): string;
+  ) => string;
+  /** Same output shape as `Date#toLocaleString()` unless options are given. */
+  formatDateTime: (
+    value: DateInput,
+    options?: Intl.DateTimeFormatOptions,
+  ) => string;
   /** Same output shape as `Date#toLocaleTimeString()` unless options are given. */
-  formatTime(value: DateInput, options?: Intl.DateTimeFormatOptions): string;
+  formatTime: (
+    value: DateInput,
+    options?: Intl.DateTimeFormatOptions,
+  ) => string;
   /** A cached formatter for callers that already own an options object. */
-  dateTimeFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat;
+  dateTimeFormat: (options: Intl.DateTimeFormatOptions) => Intl.DateTimeFormat;
 }
 
 const DATE_DEFAULTS: Intl.DateTimeFormatOptions = {
@@ -85,12 +98,15 @@ function getDateTimeFormat(
     ...options,
     timeZone: options.timeZone ?? environment.timeZone,
   };
+
   const key = JSON.stringify([environment.locale ?? null, resolved]);
   let formatter = formatterCache.get(key);
+
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(environment.locale, resolved);
     formatterCache.set(key, formatter);
   }
+
   return formatter;
 }
 
@@ -117,6 +133,7 @@ function resolveDateOptions(
   if (isDateOnlyIso(value) && options.timeZone === undefined) {
     return { ...options, timeZone: "UTC" };
   }
+
   return options;
 }
 
@@ -126,10 +143,12 @@ function formatWith(
   options: Intl.DateTimeFormatOptions,
 ): string {
   const date = toDate(value);
+
   // Mirror Date#toLocale*String(), which never throws on invalid input.
   if (Number.isNaN(date.getTime())) {
     return "Invalid Date";
   }
+
   return getDateTimeFormat(environment, options).format(date);
 }
 
@@ -158,10 +177,23 @@ const SERVER_FORMATTERS = createLocaleFormatters(
   SERVER_FORMAT_ENVIRONMENT,
   false,
 );
+
 const BROWSER_FORMATTERS = createLocaleFormatters(
   BROWSER_FORMAT_ENVIRONMENT,
   true,
 );
+
+const LocaleFormatContext = createContext<LocaleFormatters | null>(null);
+
+export function LocaleFormatProvider({
+  value,
+  children,
+}: {
+  value: LocaleFormatters;
+  children: ReactNode;
+}) {
+  return createElement(LocaleFormatContext.Provider, { value }, children);
+}
 
 /**
  * Locale- and time-zone-aware date formatting that is safe to call during
@@ -170,6 +202,8 @@ const BROWSER_FORMATTERS = createLocaleFormatters(
  * render switches to the visitor's locale and time zone.
  */
 export function useLocaleFormat(): LocaleFormatters {
+  const override = useContext(LocaleFormatContext);
   const hydrated = useIsHydrated();
-  return hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS;
+
+  return override ?? (hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS);
 }

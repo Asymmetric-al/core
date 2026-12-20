@@ -7,19 +7,25 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { EmailMessage } from "../../../../../../../apps/admin/features/support-hub/components/detail/timeline/EmailMessage";
 import type { SupportMessage } from "../../../../../../../apps/admin/features/support-hub/types";
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", () => ({
-  RichTextViewer: () => null,
-}));
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-11-11T12:00:00.000Z",
-}));
+
+import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
+import type { ReactElement } from "react";
+
+function showMessage(messageView: ReactElement) {
+  vi.setSystemTime(new Date("2026-11-11T12:00:00.000Z"));
+
+  return render(messageView, { wrapper: SupportNowProvider });
+}
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
 function message(overrides: Partial<SupportMessage> = {}): SupportMessage {
   return {
     id: "message-1",
@@ -47,8 +53,9 @@ function message(overrides: Partial<SupportMessage> = {}): SupportMessage {
     ...overrides,
   };
 }
-it("shows sizes but never opens unverified attachment destinations", () => {
-  render(
+
+test("shows sizes but never opens unverified attachment destinations", () => {
+  showMessage(
     <EmailMessage
       message={message({
         attachments: [
@@ -64,6 +71,7 @@ it("shows sizes but never opens unverified attachment destinations", () => {
             filename: "Unsafe.html",
             contentType: "text/html",
             sizeBytes: 0,
+            // oxlint-disable-next-line no-script-url -- AL-2728: This hostile attachment must remain inert and render no download link.
             url: "javascript:alert(1)",
           },
         ],
@@ -75,10 +83,11 @@ it("shows sizes but never opens unverified attachment destinations", () => {
   expect(screen.getByText("0 B · Not available to download")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });
-it("preserves tenant-server recovery for failed inbound attachments", async () => {
+
+test("preserves tenant-server recovery for failed inbound attachments", async () => {
   const retry = vi.fn().mockResolvedValue({ ok: true });
   vi.stubGlobal("fetch", retry);
-  render(
+  showMessage(
     <EmailMessage
       message={message({
         inboundEmailId: "inbound-1",
@@ -100,9 +109,10 @@ it("preserves tenant-server recovery for failed inbound attachments", async () =
       }),
     ),
   );
-  expect(await screen.findByText("Attachments retrying")).toBeTruthy();
+  await expect(screen.findByText("Attachments retrying")).resolves.toBeTruthy();
 });
-it("announces the retry and moves focus to the message when Retry goes away", async () => {
+
+test("announces the retry and moves focus to the message when Retry goes away", async () => {
   let finish: ((response: { ok: boolean }) => void) | undefined;
   vi.stubGlobal(
     "fetch",
@@ -113,7 +123,7 @@ it("announces the retry and moves focus to the message when Retry goes away", as
         }),
     ),
   );
-  render(
+  showMessage(
     <EmailMessage
       message={message({
         inboundEmailId: "inbound-1",
@@ -137,9 +147,10 @@ it("announces the retry and moves focus to the message when Retry goes away", as
     screen.getByRole("article", { name: "Inbound email" }),
   );
 });
-it("keeps focus on Retry when the retry fails", async () => {
+
+test("keeps focus on Retry when the retry fails", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
-  render(
+  showMessage(
     <EmailMessage
       message={message({
         inboundEmailId: "inbound-1",
@@ -150,13 +161,14 @@ it("keeps focus on Retry when the retry fails", async () => {
   const retry = screen.getByRole("button", { name: "Retry" });
   retry.focus();
   fireEvent.click(retry);
-  expect(
-    await screen.findByRole("button", { name: "Retry failed — try again" }),
-  ).toBe(retry);
+  await expect(
+    screen.findByRole("button", { name: "Retry failed — try again" }),
+  ).resolves.toBe(retry);
   expect(document.activeElement).toBe(retry);
 });
-it("labels stored-only queued replies honestly instead of Queued", () => {
-  render(
+
+test("labels stored-only queued replies honestly instead of Queued", () => {
+  showMessage(
     <EmailMessage
       message={message({
         direction: "outbound",
@@ -177,8 +189,9 @@ it("labels stored-only queued replies honestly instead of Queued", () => {
     screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
   ).toBeTruthy();
 });
-it("reads the stored delivery state a stored-only reply now carries as Stored only", () => {
-  render(
+
+test("reads the stored delivery state a stored-only reply now carries as Stored only", () => {
+  showMessage(
     <EmailMessage
       message={message({
         direction: "outbound",
@@ -194,12 +207,14 @@ it("reads the stored delivery state a stored-only reply now carries as Stored on
     screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
   ).toBeTruthy();
 });
-it("preserves sent, delivered, and failed delivery badges", () => {
-  const { rerender } = render(
+
+test("preserves sent, delivered, and failed delivery badges", () => {
+  const { rerender } = showMessage(
     <EmailMessage
       message={message({ direction: "outbound", deliveryState: "delivered" })}
     />,
   );
+
   expect(screen.getByText("Delivered")).toBeTruthy();
   rerender(
     <EmailMessage

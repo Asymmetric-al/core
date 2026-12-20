@@ -54,12 +54,15 @@ import {
   Lock,
   MessageSquareText,
 } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";
 import { LogCareContactDialog } from "./log-care-contact-dialog";
 import {
+  useLogCareActivity,
   useCreateCarePrivateNote,
   useCreateCareThreadPost,
   useCreateOrUpdateCareGoal,
@@ -75,7 +78,7 @@ import type {
   MemberCareRequirement,
 } from "@asym/database/hooks";
 
-interface PersonnelProfileProps {
+export interface PersonnelProfileProps {
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
   privateNotes: MemberCarePrivateNote[];
@@ -83,36 +86,68 @@ interface PersonnelProfileProps {
   requirements?: MemberCareRequirement[];
 }
 
-const HEALTH_SIGNAL_LABELS: Record<
-  keyof CarePersonnel["healthSignals"],
-  string
-> = {
-  emotional: "Emotional",
-  spiritual: "Spiritual",
-  physical: "Physical",
-  financial: "Financial",
+type HealthSignal = {
+  key: keyof CarePersonnel["healthSignals"];
+  label: string;
 };
 
+const HEALTH_SIGNALS: readonly HealthSignal[] = [
+  { key: "emotional", label: "Emotional" },
+  { key: "spiritual", label: "Spiritual" },
+  { key: "physical", label: "Physical" },
+  { key: "financial", label: "Financial" },
+];
+
+type RequirementInput = Parameters<
+  ReturnType<typeof useUpsertCareRequirement>["mutate"]
+>[0];
+
+type GoalInput = Parameters<
+  ReturnType<typeof useCreateOrUpdateCareGoal>["mutate"]
+>[0];
+
 async function runCareAction(
-  action: () => Promise<unknown>,
+  action: () => Promise<void>,
   { success, failure }: { success: string; failure: string },
 ): Promise<boolean> {
   try {
     await action();
     toast.success(success);
+
     return true;
   } catch {
     toast.error(failure);
+
     return false;
   }
 }
 
-export function PersonnelProfileActions({
+type ProfileEditor = React.ComponentType<
+  React.ComponentProps<typeof LegacyRichTextEditor>
+>;
+
+export const CareTextDisplay = createContext(
+  (props: React.ComponentProps<typeof RichTextViewer>) => (
+    <RichTextViewer {...props} />
+  ),
+);
+
+function CareViewer(props: React.ComponentProps<typeof RichTextViewer>) {
+  return useContext(CareTextDisplay)(props);
+}
+
+export function ProfileActions({
+  setManualAttention,
+  log,
   personnel,
 }: {
   personnel: CarePersonnel;
+  setManualAttention: Pick<
+    ReturnType<typeof useSetManualAttentionFlag>,
+    "mutateAsync" | "isPending"
+  >;
+  log: React.ComponentProps<typeof LogCareContactDialog>["log"];
 }) {
-  const setManualAttention = useSetManualAttentionFlag();
   const flagged = Boolean(personnel.manualAttention);
 
   return (
@@ -121,27 +156,45 @@ export function PersonnelProfileActions({
         variant="outline"
         size="sm"
         disabled={setManualAttention.isPending}
-        onClick={() =>
-          void runCareAction(
-            () =>
-              setManualAttention.mutateAsync({
+        onClick={() => {
+          runCareAction(
+            async () => {
+              await setManualAttention.mutateAsync({
                 personnelId: personnel.id,
                 manualAttention: !flagged,
-              }),
+              });
+            },
             {
               success: flagged
                 ? "Attention flag cleared"
                 : "Flagged for attention",
               failure: "The flag could not be updated. Try again.",
             },
-          )
-        }
+          ).catch(globalThis.reportError);
+        }}
       >
         {flagged ? <FlagOff aria-hidden="true" /> : <Flag aria-hidden="true" />}
         {flagged ? "Clear attention flag" : "Flag for attention"}
       </Button>
-      <LogCareContactDialog personnel={personnel} />
+      <LogCareContactDialog personnel={personnel} log={log} />
     </>
+  );
+}
+
+export function PersonnelProfileActions({
+  personnel,
+}: {
+  personnel: CarePersonnel;
+}) {
+  const setManualAttention = useSetManualAttentionFlag();
+  const log = useLogCareActivity();
+
+  return (
+    <ProfileActions
+      personnel={personnel}
+      setManualAttention={setManualAttention}
+      log={log}
+    />
   );
 }
 
@@ -157,6 +210,7 @@ function ProfileCard({
   children: ReactNode;
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId}>
       <Card>
@@ -182,26 +236,38 @@ type CareContentNode = {
   content?: CareContentNode[];
 };
 
-const HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
+const careContentNode: z.ZodType<CareContentNode> = z.lazy(() =>
+  z.object({
+    text: z.string().optional().catch(undefined),
+    type: z.string().optional().catch(undefined),
+    attrs: z.object({ src: z.unknown() }).optional().catch(undefined),
+    content: z.array(careContentNode).optional().catch(undefined),
+  }),
+);
+
+const HTML_ENTITIES = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
 
 function decodeHtmlEntities(value: string): string {
-  return value.replace(
+  return value.replaceAll(
     /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
     (entity, code: string) => {
-      if (!code.startsWith("#"))
-        return HTML_ENTITIES[code.toLowerCase()] ?? entity;
+      if (!code.startsWith("#")) {
+        return HTML_ENTITIES.get(code.toLowerCase()) ?? entity;
+      }
+
       const point =
         code[1]?.toLowerCase() === "x"
-          ? parseInt(code.slice(2), 16)
+          ? Number.parseInt(code.slice(2), 16)
           : Number(code.slice(1));
-      return point > 0 && point <= 0x10ffff
+
+      return point > 0 && point <= 0x10_ff_ff
         ? String.fromCodePoint(point)
         : "\uFFFD";
     },
@@ -212,13 +278,18 @@ const HTML_IMG_SRC_PATTERN =
   /<(?:img|image)(?:[\s/]+(?:[^\s>='"/]+(?:\s*=\s*(?:(?:"[^"]*"|'[^']*')[\s/]*|[^\s>"']+[\s/]+)|[\s/]+))*)src\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
 function hasCustodyImageHtml(value: string): boolean {
-  if (!value || isRichText(value)) return false;
+  if (!value || isRichText(value)) {
+    return false;
+  }
+
   for (const match of value.matchAll(HTML_IMG_SRC_PATTERN)) {
     const rawSrc = match[1] ?? match[2];
+
     if (rawSrc && custodyImageSource(decodeHtmlEntities(rawSrc)) !== null) {
       return true;
     }
   }
+
   return false;
 }
 
@@ -226,18 +297,23 @@ function hasCustodyImageNode(node: CareContentNode): boolean {
   if (node.type === "image" && custodyImageSource(node.attrs?.src) !== null) {
     return true;
   }
+
   return (node.content ?? []).some(hasCustodyImageNode);
 }
 
 function hasCustodyImage(value: string): boolean {
-  if (!value) return false;
+  if (!value) {
+    return false;
+  }
+
   if (isRichText(value)) {
     try {
-      return hasCustodyImageNode(JSON.parse(value) as CareContentNode);
+      return hasCustodyImageNode(careContentNode.parse(JSON.parse(value)));
     } catch {
       return false;
     }
   }
+
   return hasCustodyImageHtml(value);
 }
 
@@ -248,28 +324,40 @@ function plainText(value: string) {
       !/<\/?(?:p|div|span|br|strong|em|b|i|u|s|a|ul|ol|li|blockquote|h[1-6]|pre|code|script|style)\b[^>]*>|<(?:img)\s+[^>]*\b(?:src|srcset)\s*=|<\/img\s*>/i.test(
         value,
       )
-    )
+    ) {
       return value;
+    }
+
     const text = extractPlainText(
       value
-        .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-        .replace(
+        .replaceAll(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+        .replaceAll(
           /<br\s*\/?\s*>|<\/(?:p|div|li|blockquote|h[1-6]|pre)\s*>/gi,
           "\n",
         ),
     );
+
     return decodeHtmlEntities(text).trim();
   }
+
   const readNode = (node: CareContentNode): string => {
-    if (node.type === "text") return node.text ?? "";
-    if (node.type === "hardBreak") return "\n";
+    if (node.type === "text") {
+      return node.text ?? "";
+    }
+
+    if (node.type === "hardBreak") {
+      return "\n";
+    }
+
     const text = (node.content ?? []).map(readNode).join("");
+
     return ["paragraph", "heading", "listItem"].includes(node.type ?? "")
       ? `${text}\n`
       : text;
   };
+
   try {
-    return readNode(JSON.parse(value)).trim();
+    return readNode(careContentNode.parse(JSON.parse(value))).trim();
   } catch {
     return "Content could not be displayed.";
   }
@@ -286,6 +374,7 @@ const ENTRY_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
 
 function useEntryDate() {
   const { formatDateTime } = useLocaleFormat();
+
   return (value: string) => formatDateTime(value, ENTRY_DATE_OPTIONS);
 }
 
@@ -300,9 +389,11 @@ function ActivityTimeline({
   rich?: boolean;
 }) {
   const entryDate = useEntryDate();
+
   if (activities.length === 0) {
     return <p className="text-sm text-muted-foreground">{emptyText}</p>;
   }
+
   return (
     <ol className="flex flex-col gap-4">
       {[...activities]
@@ -328,7 +419,7 @@ function ActivityTimeline({
               </div>
               {(rich && isRichText(activity.content)) ||
               hasCustodyImage(activity.content) ? (
-                <RichTextViewer
+                <CareViewer
                   value={activity.content}
                   size="sm"
                   imagePolicy="care"
@@ -366,27 +457,24 @@ function OverviewTab({
           }
         >
           <ul className="flex flex-col gap-4">
-            {(
-              Object.keys(HEALTH_SIGNAL_LABELS) as Array<
-                keyof CarePersonnel["healthSignals"]
-              >
-            ).map((key) => {
+            {HEALTH_SIGNALS.map(({ key, label }) => {
               const value = personnel.healthSignals[key];
+
               return (
                 <li key={key} className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-sm">
-                    <span>{HEALTH_SIGNAL_LABELS[key]}</span>
+                    <span>{label}</span>
                     <span className="tabular-nums text-muted-foreground">
                       {value ?? "Not assessed"}
                     </span>
                   </div>
                   {/* A measurement on a 0–100 scale, not a task's progress. */}
-                  {value !== null ? (
+                  {value === null ? null : (
                     <Meter
                       value={value}
-                      aria-label={`${HEALTH_SIGNAL_LABELS[key]} health ${value} out of 100`}
+                      aria-label={`${label} health ${value} out of 100`}
                     />
-                  ) : null}
+                  )}
                 </li>
               );
             })}
@@ -430,14 +518,43 @@ function OverviewTab({
 }
 
 function CareThreadTab({
+  RichTextEditor,
+  createThreadPost,
   personnel,
   activities,
 }: {
+  RichTextEditor: ProfileEditor;
+  createThreadPost: Pick<
+    ReturnType<typeof useCreateCareThreadPost>,
+    "mutateAsync" | "isPending"
+  >;
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
 }) {
   const [draft, setDraft] = useState("");
-  const createThreadPost = useCreateCareThreadPost();
+
+  const postUpdate = async () => {
+    if (createThreadPost.isPending || isPostContentEmpty(draft)) {
+      return;
+    }
+
+    const posted = await runCareAction(
+      async () => {
+        await createThreadPost.mutateAsync({
+          personnelId: personnel.id,
+          content: draft,
+        });
+      },
+      {
+        success: "Update posted",
+        failure: "The update could not be posted. Try again.",
+      },
+    );
+
+    if (posted) {
+      setDraft("");
+    }
+  };
 
   return (
     <TabsContent value="care-thread">
@@ -454,7 +571,7 @@ function CareThreadTab({
             emptyText="No updates yet. Post the first one below."
           />
           <div className="flex flex-col gap-3 rounded-lg border p-3">
-            <LegacyRichTextEditor
+            <RichTextEditor
               aria-label="Care thread update"
               readOnly={createThreadPost.isPending}
               imagePurpose="care-thread"
@@ -472,21 +589,8 @@ function CareThreadTab({
                 disabled={
                   createThreadPost.isPending || isPostContentEmpty(draft)
                 }
-                onClick={async () => {
-                  if (createThreadPost.isPending || isPostContentEmpty(draft))
-                    return;
-                  const posted = await runCareAction(
-                    () =>
-                      createThreadPost.mutateAsync({
-                        personnelId: personnel.id,
-                        content: draft,
-                      }),
-                    {
-                      success: "Update posted",
-                      failure: "The update could not be posted. Try again.",
-                    },
-                  );
-                  if (posted) setDraft("");
+                onClick={() => {
+                  postUpdate().catch(globalThis.reportError);
                 }}
               >
                 {createThreadPost.isPending ? "Posting…" : "Post update"}
@@ -505,62 +609,88 @@ const RHYTHM_ACTIVITY_LABELS = {
   "In-Person Visit": "In-person visit",
   "Pastoral Note": "Pastoral note",
 } as const;
+
 type RhythmActivity = keyof typeof RHYTHM_ACTIVITY_LABELS;
 
-function CareRhythmForm({
+export function CareRhythmForm({
+  upsertRequirement,
   personnelId,
   requirements,
 }: {
+  upsertRequirement: Pick<
+    ReturnType<typeof useUpsertCareRequirement>,
+    "mutateAsync" | "isPending"
+  >;
   personnelId: string;
   requirements: MemberCareRequirement[];
 }) {
   const fieldId = useId();
+
   const initial = requirements.find(
     (requirement) => requirement.activityType === "Check-in",
   );
+
   const [activity, setActivity] = useState<RhythmActivity>("Check-in");
+
   const [days, setDays] = useState(
     String(initial?.intervalDays ?? CHECK_IN_INTERVAL_DAYS),
   );
+
   const [note, setNote] = useState(initial?.notes ?? "");
   const [daysChecked, setDaysChecked] = useState(false);
   const daysRef = useRef<HTMLInputElement>(null);
+
   const existing = requirements.find(
     (requirement) => requirement.activityType === activity,
   );
-  const upsertRequirement = useUpsertCareRequirement();
+
   const interval = Number(days);
   const valid = Number.isInteger(interval) && interval > 0;
   const showDaysError = daysChecked && !valid;
   const daysErrorId = `${fieldId}-days-error`;
 
+  const scheduleLabel = existing ? "Update schedule" : "Add schedule";
+
+  const saveSchedule = async () => {
+    if (upsertRequirement.isPending) {
+      return;
+    }
+
+    if (!valid) {
+      setDaysChecked(true);
+      daysRef.current?.focus();
+
+      return;
+    }
+
+    const requirement: RequirementInput = {
+      personnelId,
+      activityType: activity,
+      intervalDays: interval,
+      notes: note.trim(),
+    };
+
+    if (existing) {
+      requirement.id = existing.id;
+    }
+
+    await runCareAction(
+      async () => {
+        await upsertRequirement.mutateAsync(requirement);
+      },
+      {
+        success: "Contact schedule saved",
+        failure: "The contact schedule could not be saved. Try again.",
+      },
+    );
+  };
+
   return (
     <form
       className="flex flex-col gap-3"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (upsertRequirement.isPending) return;
-        if (!valid) {
-          setDaysChecked(true);
-          daysRef.current?.focus();
-          return;
-        }
-        const trimmed = note.trim();
-        const saved = await runCareAction(
-          () =>
-            upsertRequirement.mutateAsync({
-              personnelId,
-              ...(existing ? { id: existing.id } : {}),
-              activityType: activity,
-              intervalDays: interval,
-              notes: trimmed,
-            }),
-          {
-            success: "Contact schedule saved",
-            failure: "The contact schedule could not be saved. Try again.",
-          },
-        );
-        if (!saved) return;
+        saveSchedule().catch(globalThis.reportError);
       }}
     >
       <p className="text-sm font-medium">
@@ -584,11 +714,16 @@ function CareRhythmForm({
             items={RHYTHM_ACTIVITY_LABELS}
             value={activity}
             onValueChange={(value) => {
-              if (!value) return;
+              if (!value) {
+                return;
+              }
+
               setActivity(value);
+
               const saved = requirements.find(
                 (requirement) => requirement.activityType === value,
               );
+
               setDays(String(saved?.intervalDays ?? CHECK_IN_INTERVAL_DAYS));
               setNote(saved?.notes ?? "");
             }}
@@ -597,13 +732,11 @@ function CareRhythmForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(Object.keys(RHYTHM_ACTIVITY_LABELS) as RhythmActivity[]).map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {RHYTHM_ACTIVITY_LABELS[value]}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(RHYTHM_ACTIVITY_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -653,21 +786,40 @@ function CareRhythmForm({
         className="self-start"
         disabled={upsertRequirement.isPending}
       >
-        {upsertRequirement.isPending
-          ? "Saving…"
-          : existing
-            ? "Update schedule"
-            : "Add schedule"}
+        {upsertRequirement.isPending ? "Saving…" : scheduleLabel}
       </Button>
     </form>
   );
 }
 
+function ConnectedRhythm(
+  props: Omit<React.ComponentProps<typeof CareRhythmForm>, "upsertRequirement">,
+) {
+  const upsertRequirement = useUpsertCareRequirement();
+
+  return <CareRhythmForm {...props} upsertRequirement={upsertRequirement} />;
+}
+
+function goalStatusLabel(status: MemberCareGoal["status"]): string {
+  if (status === "completed") {
+    return "Completed";
+  }
+
+  return status === "active" ? "Active" : "Pending";
+}
+
 function CarePlanTab({
+  Rhythm,
+  upsertCareGoal,
   personnel,
   goals,
   requirements,
 }: {
+  Rhythm: typeof ConnectedRhythm;
+  upsertCareGoal: Pick<
+    ReturnType<typeof useCreateOrUpdateCareGoal>,
+    "mutateAsync" | "isPending"
+  >;
   personnel: CarePersonnel;
   goals: MemberCareGoal[];
   requirements: MemberCareRequirement[];
@@ -676,8 +828,39 @@ function CarePlanTab({
   const [goal, setGoal] = useState("");
   const [targetDate, setTargetDate] = useState<Date>();
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const upsertCareGoal = useCreateOrUpdateCareGoal();
   const { formatDate } = useLocaleFormat();
+
+  const addGoal = async () => {
+    if (!goal.trim() || upsertCareGoal.isPending) {
+      return;
+    }
+
+    const newGoal: GoalInput = {
+      personnelId: personnel.id,
+      title: goal.trim(),
+      status: "active",
+    };
+
+    if (targetDate) {
+      newGoal.targetDate = format(targetDate, "yyyy-MM-dd");
+    }
+
+    const saved = await runCareAction(
+      async () => {
+        await upsertCareGoal.mutateAsync(newGoal);
+      },
+      {
+        success: "Care goal added",
+        failure: "The goal could not be saved. Try again.",
+      },
+    );
+
+    if (saved) {
+      setGoal("");
+      setTargetDate(undefined);
+    }
+  };
+
   return (
     <TabsContent value="care-plan">
       <ProfileCard
@@ -705,11 +888,7 @@ function CarePlanTab({
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="font-medium">{savedGoal.title}</span>
                       <span className="text-muted-foreground">
-                        {savedGoal.status === "completed"
-                          ? "Completed"
-                          : savedGoal.status === "active"
-                            ? "Active"
-                            : "Pending"}
+                        {goalStatusLabel(savedGoal.status)}
                         {savedGoal.targetDate
                           ? ` · Target ${formatDate(savedGoal.targetDate)}`
                           : ""}
@@ -725,10 +904,10 @@ function CarePlanTab({
                       }: ${savedGoal.title}`}
                       disabled={upsertCareGoal.isPending}
                       focusableWhenDisabled
-                      onClick={() =>
-                        void runCareAction(
-                          () =>
-                            upsertCareGoal.mutateAsync({
+                      onClick={() => {
+                        runCareAction(
+                          async () => {
+                            await upsertCareGoal.mutateAsync({
                               personnelId: personnel.id,
                               id: savedGoal.id,
                               title: savedGoal.title,
@@ -737,7 +916,8 @@ function CarePlanTab({
                                   ? "active"
                                   : "completed",
                               targetDate: savedGoal.targetDate,
-                            }),
+                            });
+                          },
                           {
                             success:
                               savedGoal.status === "completed"
@@ -746,8 +926,8 @@ function CarePlanTab({
                             failure:
                               "The goal could not be updated. Try again.",
                           },
-                        )
-                      }
+                        ).catch(globalThis.reportError);
+                      }}
                     >
                       {savedGoal.status === "completed"
                         ? "Reopen"
@@ -759,28 +939,9 @@ function CarePlanTab({
           )}
           <form
             className="flex flex-col gap-3"
-            onSubmit={async (event) => {
+            onSubmit={(event) => {
               event.preventDefault();
-              if (!goal.trim() || upsertCareGoal.isPending) return;
-              const saved = await runCareAction(
-                () =>
-                  upsertCareGoal.mutateAsync({
-                    personnelId: personnel.id,
-                    title: goal.trim(),
-                    status: "active",
-                    ...(targetDate
-                      ? { targetDate: format(targetDate, "yyyy-MM-dd") }
-                      : {}),
-                  }),
-                {
-                  success: "Care goal added",
-                  failure: "The goal could not be saved. Try again.",
-                },
-              );
-              if (saved) {
-                setGoal("");
-                setTargetDate(undefined);
-              }
+              addGoal().catch(globalThis.reportError);
             }}
           >
             <div className="flex flex-col gap-1.5">
@@ -865,7 +1026,7 @@ function CarePlanTab({
               </ul>
             )}
           </div>
-          <CareRhythmForm
+          <Rhythm
             key={requirements
               .map(
                 (requirement) =>
@@ -898,15 +1059,44 @@ function ActivityTab({ activities }: { activities: ActivityLogEntry[] }) {
 }
 
 function PrivateNotesTab({
+  RichTextEditor,
+  createPrivateNote,
   personnelId,
   privateNotes,
 }: {
+  RichTextEditor: ProfileEditor;
+  createPrivateNote: Pick<
+    ReturnType<typeof useCreateCarePrivateNote>,
+    "mutateAsync" | "isPending"
+  >;
   personnelId: string;
   privateNotes: MemberCarePrivateNote[];
 }) {
   const [draft, setDraft] = useState("");
-  const createPrivateNote = useCreateCarePrivateNote();
   const entryDate = useEntryDate();
+
+  const saveNote = async () => {
+    if (createPrivateNote.isPending || isPostContentEmpty(draft)) {
+      return;
+    }
+
+    const saved = await runCareAction(
+      async () => {
+        await createPrivateNote.mutateAsync({
+          personnelId,
+          content: draft,
+        });
+      },
+      {
+        success: "Private note saved",
+        failure: "The note could not be saved. Try again.",
+      },
+    );
+
+    if (saved) {
+      setDraft("");
+    }
+  };
 
   return (
     <TabsContent value="secure-notes">
@@ -937,7 +1127,7 @@ function PrivateNotesTab({
                   <div className="text-sm">
                     {isRichText(note.content) ||
                     hasCustodyImageHtml(note.content) ? (
-                      <RichTextViewer
+                      <CareViewer
                         value={note.content}
                         size="sm"
                         imagePolicy="care"
@@ -953,7 +1143,7 @@ function PrivateNotesTab({
             </ol>
           )}
           <div className="flex flex-col gap-3 rounded-lg border p-3">
-            <LegacyRichTextEditor
+            <RichTextEditor
               aria-label="Private care note"
               readOnly={createPrivateNote.isPending}
               imagePurpose="care-note"
@@ -967,21 +1157,8 @@ function PrivateNotesTab({
                 disabled={
                   createPrivateNote.isPending || isPostContentEmpty(draft)
                 }
-                onClick={async () => {
-                  if (createPrivateNote.isPending || isPostContentEmpty(draft))
-                    return;
-                  const saved = await runCareAction(
-                    () =>
-                      createPrivateNote.mutateAsync({
-                        personnelId,
-                        content: draft,
-                      }),
-                    {
-                      success: "Private note saved",
-                      failure: "The note could not be saved. Try again.",
-                    },
-                  );
-                  if (saved) setDraft("");
+                onClick={() => {
+                  saveNote().catch(globalThis.reportError);
                 }}
               >
                 {createPrivateNote.isPending ? "Saving…" : "Save note"}
@@ -1004,29 +1181,57 @@ const PROFILE_TABS = [
 
 type ProfileTab = (typeof PROFILE_TABS)[number]["value"];
 
-const PROFILE_TAB_LABELS = Object.fromEntries(
-  PROFILE_TABS.map((tab) => [tab.value, tab.label]),
-) as Record<ProfileTab, string>;
+function isProfileTab(value: unknown): value is ProfileTab {
+  return PROFILE_TABS.some((tab) => tab.value === value);
+}
 
-export function PersonnelProfile({
+const NO_GOALS: MemberCareGoal[] = [];
+
+const NO_REQUIREMENTS: MemberCareRequirement[] = [];
+
+export function ProfileWorkspace({
+  RichTextEditor = LegacyRichTextEditor,
+  createThreadPost,
+  createPrivateNote,
+  upsertCareGoal,
+  Rhythm,
   personnel,
   activities,
   privateNotes,
-  goals = [],
-  requirements = [],
-}: PersonnelProfileProps) {
+  goals = NO_GOALS,
+  requirements = NO_REQUIREMENTS,
+}: PersonnelProfileProps & {
+  RichTextEditor?: ProfileEditor;
+  createThreadPost: React.ComponentProps<
+    typeof CareThreadTab
+  >["createThreadPost"];
+  createPrivateNote: React.ComponentProps<
+    typeof PrivateNotesTab
+  >["createPrivateNote"];
+  upsertCareGoal: React.ComponentProps<typeof CarePlanTab>["upsertCareGoal"];
+  Rhythm: typeof ConnectedRhythm;
+}) {
   const [tab, setTab] = useState<ProfileTab>("overview");
+
   return (
     <Tabs
       value={tab}
-      onValueChange={(next) => setTab(next as ProfileTab)}
+      onValueChange={(next) => {
+        if (isProfileTab(next)) {
+          setTab(next);
+        }
+      }}
       className="flex flex-col gap-6"
     >
       <div className="sm:hidden">
         <Select<ProfileTab>
-          items={PROFILE_TAB_LABELS}
+          items={PROFILE_TABS}
           value={tab}
-          onValueChange={(next) => next && setTab(next)}
+          onValueChange={(next) => {
+            if (next) {
+              setTab(next);
+            }
+          }}
         >
           <SelectTrigger aria-label="Profile section">
             <SelectValue />
@@ -1050,14 +1255,42 @@ export function PersonnelProfile({
         </TabsList>
       </div>
       <OverviewTab personnel={personnel} activities={activities} />
-      <CareThreadTab personnel={personnel} activities={activities} />
+      <CareThreadTab
+        RichTextEditor={RichTextEditor}
+        createThreadPost={createThreadPost}
+        personnel={personnel}
+        activities={activities}
+      />
       <CarePlanTab
+        Rhythm={Rhythm}
+        upsertCareGoal={upsertCareGoal}
         personnel={personnel}
         goals={goals}
         requirements={requirements}
       />
       <ActivityTab activities={activities} />
-      <PrivateNotesTab personnelId={personnel.id} privateNotes={privateNotes} />
+      <PrivateNotesTab
+        RichTextEditor={RichTextEditor}
+        createPrivateNote={createPrivateNote}
+        personnelId={personnel.id}
+        privateNotes={privateNotes}
+      />
     </Tabs>
+  );
+}
+
+export function PersonnelProfile(props: PersonnelProfileProps) {
+  const createThreadPost = useCreateCareThreadPost();
+  const upsertCareGoal = useCreateOrUpdateCareGoal();
+  const createPrivateNote = useCreateCarePrivateNote();
+
+  return (
+    <ProfileWorkspace
+      {...props}
+      createThreadPost={createThreadPost}
+      createPrivateNote={createPrivateNote}
+      upsertCareGoal={upsertCareGoal}
+      Rhythm={ConnectedRhythm}
+    />
   );
 }

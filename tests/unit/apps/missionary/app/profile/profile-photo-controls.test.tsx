@@ -1,27 +1,25 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
-
-const uploads = vi.hoisted(() => ({ submitters: [] as unknown[] }));
-
-// The upload dialog needs storage; record each uploader and render its trigger.
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: ({
-    children,
-    uploadFile,
-  }: {
-    children: React.ReactNode;
-    uploadFile?: unknown;
-  }) => {
-    uploads.submitters.push(uploadFile);
-    return <>{children}</>;
-  },
-}));
-
+import { afterEach, expect, test, vi } from "vitest";
 import { initialProfile } from "../../../../../../apps/missionary/app/profile/profile-model";
 import { ProfileFormColumn } from "../../../../../../apps/missionary/app/profile/profile-form-column";
+
+import { ImageUpload } from "../../../../../../packages/ui/components/primitives/image-upload";
+import { uploadUpdateImage } from "@asym/ui/ministry-image-upload";
+
+const uploads = {
+  submitters: new Array<
+    React.ComponentProps<typeof ImageUpload>["uploadFile"]
+  >(),
+};
+
+function PhotoUploader(props: React.ComponentProps<typeof ImageUpload>) {
+  uploads.submitters.push(props.uploadFile);
+
+  return <ImageUpload {...props} />;
+}
 
 afterEach(() => {
   cleanup();
@@ -42,6 +40,7 @@ function show(
 ) {
   render(
     <ProfileFormColumn
+      photoUploader={avatarUrl ? PhotoUploader : undefined}
       profile={{
         ...initialProfile,
         avatarUrl,
@@ -53,7 +52,7 @@ function show(
       validationErrors={{}}
       bioWordCount={0}
       initials="JH"
-      updateProfile={vi.fn()}
+      updateProfile={vi.fn<() => void>()}
       onSave={vi.fn()}
       onSubmitPublicProfile={extra.onSubmitPublicProfile}
       onWithdraw={extra.onWithdraw}
@@ -62,21 +61,22 @@ function show(
   );
 }
 
-it("offers one clear way to change the profile picture", () => {
+test("offers one clear way to change the profile picture", () => {
   show("/api/media/11111111-1111-4111-8111-111111111111");
   expect(uploads.submitters).toEqual([expect.any(Function)]);
+  expect(uploads.submitters).toEqual([uploadUpdateImage]);
   expect(
     screen.getByRole("textbox", { name: "Public display name" }),
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Change photo" })).toBeTruthy();
 });
 
-it("asks for a first photo when there is none", () => {
+test("asks for a first photo when there is none", () => {
   show("");
   expect(screen.getByRole("button", { name: "Upload photo" })).toBeTruthy();
 });
 
-it.each([
+test.each([
   ["submitted", "Waiting for review"],
   ["approved", "Approved"],
   ["rejected", "Rejected"],
@@ -86,26 +86,26 @@ it.each([
   expect(screen.getByRole("status").textContent).toContain(label);
 });
 
-it.each(["submitted", "approved"] as const)(
+test.each(["submitted", "approved"] as const)(
   "offers a withdraw control for a %s revision and calls onWithdraw",
   (state) => {
-    const onWithdraw = vi.fn();
+    const onWithdraw = vi.fn<() => void>();
     show("", state, {
       revisionId: "50000000-0000-4000-8000-000000000001",
       onWithdraw,
     });
     const button = screen.getByRole("button", { name: "Withdraw revision" });
     fireEvent.click(button);
-    expect(onWithdraw).toHaveBeenCalledTimes(1);
+    expect(onWithdraw).toHaveBeenCalledOnce();
   },
 );
 
-it.each(["rejected", "withdrawn", ""] as const)(
+test.each(["rejected", "withdrawn", ""] as const)(
   "omits the withdraw control for a %s revision",
   (state) => {
     show("", state, {
       revisionId: "50000000-0000-4000-8000-000000000001",
-      onWithdraw: vi.fn(),
+      onWithdraw: vi.fn<() => void>(),
     });
     expect(
       screen.queryByRole("button", { name: "Withdraw revision" }),
@@ -113,18 +113,18 @@ it.each(["rejected", "withdrawn", ""] as const)(
   },
 );
 
-it("offers an explicit Submit for review control when withdrawn or rejected", () => {
-  const onSubmitPublicProfile = vi.fn();
+test("offers an explicit Submit for review control when withdrawn or rejected", () => {
+  const onSubmitPublicProfile = vi.fn<() => void>();
   show("", "withdrawn", {
     revisionId: "50000000-0000-4000-8000-000000000001",
     onSubmitPublicProfile,
   });
   fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
-  expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
+  expect(onSubmitPublicProfile).toHaveBeenCalledOnce();
 });
 
-it("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
-  const onSubmitPublicProfile = vi.fn();
+test("marks existing stored story or tagline as not yet submitted for review when no revision exists yet (R6)", () => {
+  const onSubmitPublicProfile = vi.fn<() => void>();
   show("", "", {
     bio: "Four hundred words stored before this release.",
     ministryFocus: "Community education",
@@ -134,5 +134,5 @@ it("marks existing stored story or tagline as not yet submitted for review when 
     "Not yet submitted for review",
   );
   fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
-  expect(onSubmitPublicProfile).toHaveBeenCalledTimes(1);
+  expect(onSubmitPublicProfile).toHaveBeenCalledOnce();
 });

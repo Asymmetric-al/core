@@ -8,10 +8,8 @@ import React, { useEffect, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "../../../apps/admin/src/cms-ui/web-studio/agent-permissions";
-import {
-  GridViewMenu,
-  type GridViewColumn,
-} from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import { GridViewMenu } from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
+import type { GridViewColumn } from "../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 
 declare global {
   interface Window {
@@ -69,6 +67,7 @@ export function App() {
   }, []);
 
   const movable = columns.filter((column) => column.movable);
+
   return (
     <main className="flex min-h-screen flex-col items-end gap-4 bg-background p-6 text-foreground">
       <AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />
@@ -83,10 +82,18 @@ export function App() {
         }
         onReorder={(order) => {
           (window.__saved ??= []).push(order);
-          setColumns((current) => [
-            ...current.filter((column) => !column.movable),
-            ...order.map((id) => current.find((column) => column.id === id)!),
-          ]);
+          setColumns((current) => {
+            const byId = new Map(current.map((column) => [column.id, column]));
+
+            return [
+              ...current.filter((column) => !column.movable),
+              ...order.flatMap((id) => {
+                const found = byId.get(id);
+
+                return found ? [found] : [];
+              }),
+            ];
+          });
         }}
       />
       <output aria-label="Saved order">
@@ -120,6 +127,9 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  const root = document.getElementById("root");
-  if (root) hydrateRoot(root, <App />);
+  const root = document.querySelector("#root");
+
+  if (root) {
+    hydrateRoot(root, <App />);
+  }
 }

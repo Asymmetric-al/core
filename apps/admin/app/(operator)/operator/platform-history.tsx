@@ -25,25 +25,39 @@ import type {
   PlatformHistoryRow,
 } from "@asym/auth/operator-mfa";
 
+import { runDetached } from "@/lib/detached";
+
 const TITLE = "Changes with no organization";
+
 const DESCRIPTION =
   "Changes to the assistant that apply to every organization, such as the global kill switch, newest first. Changes made in an organization are not listed here.";
+
 const EMPTY_TEXT = "No change has been recorded with no organization.";
+
 const REFUSED_TEXT =
   "The database refused this history. Sign out and sign in again.";
+
 const FAILED_TEXT = "The history could not be loaded.";
 
 type View = { kind: "loading" } | PlatformHistory;
 
 function loadedAnnouncement(view: View): string {
-  if (view.kind !== "rows") return "";
+  if (view.kind !== "rows") {
+    return "";
+  }
+
   const count = view.rows.length;
-  if (count === 0) return "History loaded: no changes.";
+
+  if (count === 0) {
+    return "History loaded: no changes.";
+  }
+
   return `History loaded: ${count} ${count === 1 ? "change" : "changes"}.`;
 }
 
 function recordedAt(createdAt: string): string {
   const date = new Date(createdAt);
+
   return Number.isNaN(date.getTime())
     ? createdAt
     : new Intl.DateTimeFormat(undefined, {
@@ -81,20 +95,24 @@ function HistoryBody({
   onRetry: () => void;
 }) {
   switch (view.kind) {
-    case "loading":
+    case "loading": {
       return (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-14 w-full" />
           <Skeleton className="h-14 w-full" />
         </div>
       );
-    case "refused":
+    }
+
+    case "refused": {
       return (
         <Alert variant="destructive">
           <AlertDescription>{REFUSED_TEXT}</AlertDescription>
         </Alert>
       );
-    case "failed":
+    }
+
+    case "failed": {
       return (
         <div className="flex flex-col gap-3">
           <Alert variant="destructive">
@@ -107,7 +125,9 @@ function HistoryBody({
           </div>
         </div>
       );
-    case "rows":
+    }
+
+    case "rows": {
       return view.rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{EMPTY_TEXT}</p>
       ) : (
@@ -117,6 +137,13 @@ function HistoryBody({
           ))}
         </ItemGroup>
       );
+    }
+
+    default: {
+      const exhaustive: never = view;
+
+      return exhaustive;
+    }
   }
 }
 
@@ -128,9 +155,15 @@ export function PlatformHistoryPanel() {
   const read = useCallback(() => {
     reads.current += 1;
     const turn = reads.current;
-    void readPlatformHistory().then((nextView) => {
-      if (turn === reads.current) setView(nextView);
-    });
+    runDetached(
+      (async () => {
+        const nextView = await readPlatformHistory();
+
+        if (turn === reads.current) {
+          setView(nextView);
+        }
+      })(),
+    );
   }, []);
 
   const retry = useCallback(() => {
@@ -140,6 +173,7 @@ export function PlatformHistoryPanel() {
 
   useEffect(() => {
     read();
+
     return () => {
       reads.current += 1;
     };

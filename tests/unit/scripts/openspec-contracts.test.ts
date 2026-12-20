@@ -10,7 +10,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import {
   contractDigest,
@@ -20,11 +20,14 @@ import {
 } from "../../../scripts/lib/openspec-contracts.mjs";
 
 const roots: string[] = [];
-const body =
-  "The system MUST preserve exact tenant authority. " +
-  "It MUST NOT infer consent or bypass the owner gate. ".repeat(12);
+
+const body = `The system MUST preserve exact tenant authority. ${"It MUST NOT infer consent or bypass the owner gate. ".repeat(
+  12,
+)}`;
+
 const scenario =
   "#### Scenario: Tenant denial\n\n- **WHEN** another tenant attempts access\n- **THEN** access is denied";
+
 const delta = `## ADDED Requirements\n\n### Requirement: Tenant authority\n\n${body.trim()}\n\n${scenario}\n`;
 
 afterEach(async () => {
@@ -45,25 +48,29 @@ describe("OpenSpec binding contract views", () => {
         ],
         { repoRoot: root, write: true },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Invalid capability: ../invalid");
     await expect(
       access(path.join(root, "openspec/contracts/tenants.md")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it.each([false, true])(
     "leaves companions unchanged after rejected generation (existing: %s)",
     async (existing) => {
       const root = await mkdtemp(path.join(os.tmpdir(), "openspec-contract-"));
       roots.push(root);
       const file = path.join(root, "openspec/contracts/tenants.md");
-      if (existing)
+
+      if (existing) {
         await renderContractView({
           repoRoot: root,
           capability: "tenants",
           content: delta,
           write: true,
         });
-      const before = existing ? await readFile(file, "utf8") : null;
+      }
+
+      const before = existing ? await readFile(file, "utf-8") : null;
       await expect(
         renderContractView({
           repoRoot: root,
@@ -72,8 +79,20 @@ describe("OpenSpec binding contract views", () => {
           write: true,
         }),
       ).rejects.toThrow(/missing|misidentified/i);
-      if (existing) expect(await readFile(file, "utf8")).toBe(before);
-      else await expect(access(file)).rejects.toThrow();
+
+      const after = await readFile(file, "utf-8").catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ENOENT"
+        ) {
+          return null;
+        }
+
+        throw error;
+      });
+
+      expect(after).toBe(before);
     },
   );
 
@@ -92,12 +111,13 @@ describe("OpenSpec binding contract views", () => {
         write: true,
       }),
     ).rejects.toThrow(/symlink|repository/i);
-    expect(await readFile(path.join(outside, "tenants.md"), "utf8")).toBe(
-      "untouched",
-    );
+    await expect(
+      readFile(path.join(outside, "tenants.md"), "utf-8"),
+    ).resolves.toBe("untouched");
   });
+
   it.each([
-    ["omitted", (line: string) => ""],
+    ["omitted", () => ""],
     ["misspelled", (line: string) => line.replace("contracts/", "contractz/")],
     [
       "conditional",
@@ -118,15 +138,20 @@ describe("OpenSpec binding contract views", () => {
   ])("rejects a %s binding", async (_, mutate) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openspec-contract-"));
     roots.push(root);
+
     const compact = await renderContractView({
       repoRoot: root,
       capability: "tenants",
       content: delta,
       write: true,
     });
+
     const line = compact
       .split("\n")
-      .find((value) => value.startsWith("Every clause"))!;
+      .find((value) => value.startsWith("Every clause"));
+
+    assert.isDefined(line);
+
     await expect(
       verifyContractReferences(
         root,
@@ -137,8 +162,9 @@ describe("OpenSpec binding contract views", () => {
   });
 
   it("detects semantic changes in inline code, list scope, and fenced indentation", () => {
-    const digest = (body: string) =>
-      contractDigest("tenants", "Exact bytes", body);
+    const digest = (text: string) =>
+      contractDigest("tenants", "Exact bytes", text);
+
     expect(digest("The system MUST emit `a  b`.")).not.toBe(
       digest("The system MUST emit `a b`."),
     );
@@ -149,6 +175,7 @@ describe("OpenSpec binding contract views", () => {
       digest("MUST emit:\n```\na b\n```"),
     );
   });
+
   it("preserves every clause and scenario, checks without writing, and is idempotent", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openspec-contract-"));
     roots.push(root);
@@ -159,36 +186,38 @@ describe("OpenSpec binding contract views", () => {
         content: delta,
       }),
     ).rejects.toThrow(/missing/i);
+
     const compact = await renderContractView({
       repoRoot: root,
       capability: "tenants",
       content: delta,
       write: true,
     });
+
     expect(compact).toContain(
       "The system MUST preserve exact tenant authority.",
     );
     expect(compact).toContain("MUST apply without exception");
     expect(compact.endsWith(`${scenario}\n`)).toBe(true);
     const file = path.join(root, "openspec/contracts/tenants.md");
-    const before = await readFile(file, "utf8");
+    const before = await readFile(file, "utf-8");
     expect(before).toContain(`\n\n${body.trim()}\n\n`);
-    expect(
-      await renderContractView({
+    await expect(
+      renderContractView({
         repoRoot: root,
         capability: "tenants",
         content: delta,
       }),
-    ).toBe(compact);
-    expect(
-      await renderContractView({
+    ).resolves.toBe(compact);
+    await expect(
+      renderContractView({
         repoRoot: root,
         capability: "tenants",
         content: compact,
         write: true,
       }),
-    ).toBe(compact);
-    expect(await readFile(file, "utf8")).toBe(before);
+    ).resolves.toBe(compact);
+    await expect(readFile(file, "utf-8")).resolves.toBe(before);
     await verifyContractReferences(root, "tenants", compact);
     await writeFile(file, before.replace('id="contract-', 'id="missing-'));
     await expect(
@@ -203,18 +232,21 @@ describe("OpenSpec binding contract views", () => {
   it("keeps distinct accepted and proposed bodies under separate references", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openspec-contract-"));
     roots.push(root);
+
     const accepted = await renderContractView({
       repoRoot: root,
       capability: "tenants",
       content: delta,
       write: true,
     });
+
     const proposed = await renderContractView({
       repoRoot: root,
       capability: "tenants",
       content: delta.replace("exact tenant", "exact organization"),
       write: true,
     });
+
     expect(accepted.match(/#contract-[a-f0-9]+/)?.[0]).not.toBe(
       proposed.match(/#contract-[a-f0-9]+/)?.[0],
     );

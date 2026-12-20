@@ -30,10 +30,7 @@ export function DataTableViewOptions<TData extends RowData>({
 }: DataTableViewOptionsProps<TData>) {
   const columns = table
     .getAllColumns()
-    .filter(
-      (column) =>
-        typeof column.accessorFn !== "undefined" && column.getCanHide(),
-    );
+    .filter((column) => column.accessorFn !== undefined && column.getCanHide());
 
   return (
     <DropdownMenu>
@@ -61,12 +58,15 @@ export function DataTableViewOptions<TData extends RowData>({
           <DropdownMenuSeparator />
           {columns.map((column) => {
             const columnMeta = column.columnDef.meta;
+
             return (
               <DropdownMenuCheckboxItem
                 key={column.id}
                 className="capitalize rounded-lg"
                 checked={column.getIsVisible()}
-                onCheckedChange={(value) => column.toggleVisibility(!!value)}
+                onCheckedChange={(value) => {
+                  column.toggleVisibility(value);
+                }}
               >
                 {columnMeta?.label ?? column.id}
               </DropdownMenuCheckboxItem>

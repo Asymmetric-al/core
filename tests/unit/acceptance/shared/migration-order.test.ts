@@ -52,10 +52,13 @@ describe("outOfOrderMigrations", () => {
 
 describe("ciBaseCommit", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "migration-order-"));
+
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
   const eventFile = (name: string, payload: unknown) => {
     const file = path.join(dir, `${name}.json`);
     writeFileSync(file, JSON.stringify(payload));
+
     return file;
   };
 
@@ -63,6 +66,7 @@ describe("ciBaseCommit", () => {
     const GITHUB_EVENT_PATH = eventFile("pr", {
       pull_request: { base: { sha: "a".repeat(40) } },
     });
+
     expect(
       ciBaseCommit({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH }),
     ).toBe("a".repeat(40));
@@ -72,6 +76,7 @@ describe("ciBaseCommit", () => {
     const GITHUB_EVENT_PATH = eventFile("mg", {
       merge_group: { base_sha: "b".repeat(40) },
     });
+
     expect(
       ciBaseCommit({ GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH }),
     ).toBe("b".repeat(40));
@@ -101,21 +106,27 @@ describe("ciBaseCommit", () => {
 // #2716 review round 2: git quotes a non-ASCII name unless it prints with -z.
 describe("migrationsAt", () => {
   const repo = mkdtempSync(path.join(tmpdir(), "migration-order-git-"));
+
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
   const git = (args: string[], input?: string) => {
-    const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", input });
+    const r = spawnSync("git", args, { cwd: repo, encoding: "utf-8", input });
     expect(r.status, r.stderr).toBe(0);
+
     return r.stdout.trim();
   };
+
   const NEWEST = "20261118100000_café.sql";
 
   it("lists a non-ASCII base migration verbatim, so it still sets the newest version", () => {
     git(["init", "-q"]);
     const blob = git(["hash-object", "-w", "--stdin"], "select 1;\n");
+
     const migrations = git(
       ["mktree"],
       `100644 blob ${blob}\t20261118090000_plain.sql\n100644 blob ${blob}\t${NEWEST}\n`,
     );
+
     const supabase = git(["mktree"], `040000 tree ${migrations}\tmigrations\n`);
     const root = git(["mktree"], `040000 tree ${supabase}\tsupabase\n`);
     const onBase = migrationsAt(root, repo);

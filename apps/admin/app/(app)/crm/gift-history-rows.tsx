@@ -32,12 +32,12 @@ interface StatusSegment {
   tone: StatusTone;
 }
 
-const RECEIPT_TONES: Record<string, StatusTone> = {
-  sent: "ok",
-  pending: "warning",
-  not_sent: "warning",
-  failed: "destructive-subtle",
-};
+const RECEIPT_TONES = new Map<string, StatusTone>([
+  ["sent", "ok"],
+  ["pending", "warning"],
+  ["not_sent", "warning"],
+  ["failed", "destructive-subtle"],
+]);
 
 const TONE_RANK: Record<StatusTone, number> = {
   ok: 0,
@@ -54,11 +54,12 @@ function giftStatusSegments(
   shared: CrmGiftHistoryRow["shared"],
 ): StatusSegment[] {
   const receipt = SHARED_RECEIPT_STATUS_LABELS[shared.receiptStatus];
+
   return [
     {
       key: "receipt",
       text: `Receipt ${receipt.toLowerCase()}`,
-      tone: RECEIPT_TONES[shared.receiptStatus] ?? "ok",
+      tone: RECEIPT_TONES.get(shared.receiptStatus) ?? "ok",
     },
   ];
 }
@@ -75,14 +76,18 @@ function GiftStatusLine({
   shared: CrmGiftHistoryRow["shared"];
 }) {
   const segments = giftStatusSegments(shared);
-  const flagged = segments.reduce<StatusSegment | null>(
-    (worst, segment) =>
+
+  let flagged: StatusSegment | null = null;
+
+  for (const segment of segments) {
+    if (
       segment.tone !== "ok" &&
-      (!worst || TONE_RANK[segment.tone] > TONE_RANK[worst.tone])
-        ? segment
-        : worst,
-    null,
-  );
+      (!flagged || TONE_RANK[segment.tone] > TONE_RANK[flagged.tone])
+    ) {
+      flagged = segment;
+    }
+  }
+
   return (
     <span
       id={id}
@@ -119,7 +124,11 @@ function GiftPaymentState({
 }) {
   const showPayment = shared.paymentStatus !== "completed";
   const partlyRefunded = shared.refundState === "partial_refund";
-  if (!showPayment && !partlyRefunded) return null;
+
+  if (!showPayment && !partlyRefunded) {
+    return null;
+  }
+
   return (
     <span id={id} className="flex flex-wrap items-center gap-1">
       {showPayment ? (
@@ -153,15 +162,19 @@ function GiftHistoryRow({
   const dateId = useId();
   const paymentId = useId();
   const shared = gift.shared;
+
   const formattedAmount = formatSharedContributionAmount(
     shared.amountCents,
     shared.currencyCode,
   );
+
   const giftDate = formatCrmDate(shared.giftDate);
   const { designation, statusLine } = viewSettings.columns;
+
   const hasPaymentState =
     shared.paymentStatus !== "completed" ||
     shared.refundState === "partial_refund";
+
   // Names the row's actions menu, so each gift's menu is told apart.
   const giftLabel = `${formattedAmount} gift${giftDate ? ` on ${giftDate}` : ""} to ${shared.designationSummary.fundName}`;
 
@@ -236,22 +249,31 @@ function GiftHistoryPinnedActionNote({
   onPinRowAction: (actionId: string | null) => void;
   tablePreferences: CrmTablePreferencesResponse | undefined;
 }) {
-  if (!tablePreferences?.user?.actionId) return null;
+  if (!tablePreferences?.user?.actionId) {
+    return null;
+  }
+
   const pinned = giftRows
     .map(
       (gift) =>
         resolveGiftRowAction(gift.inlineActions, tablePreferences).resolved,
     )
     .find((resolved) => resolved.source === "user_pin");
+
   // A pinned receipt action reads "Send receipt" or "Resend receipt" per
   // row (by receipt state), so the note names both.
-  const title =
-    pinned?.actionType === "resend_receipt"
-      ? "Send or resend receipt"
-      : pinned?.actionType
-        ? OPERATION_DEFINITIONS[pinned.actionType]?.title
-        : undefined;
-  if (!title) return null;
+  let title: string | undefined;
+
+  if (pinned?.actionType === "resend_receipt") {
+    title = "Send or resend receipt";
+  } else if (pinned?.actionType) {
+    title = OPERATION_DEFINITIONS[pinned.actionType]?.title;
+  }
+
+  if (!title) {
+    return null;
+  }
+
   // One muted line (each pinned row action already carries the pin glyph)
   // and, beside it or under it on phones, a small button back to each
   // gift's own next step (the unpinned default).
@@ -266,6 +288,25 @@ function GiftHistoryPinnedActionNote({
       </Button>
     </div>
   );
+}
+
+function giftListSummary(
+  count: number,
+  viewSettings: CrmGiftHistoryViewSettings,
+): string {
+  const { sortField, sortDirection } = viewSettings.filtersSort;
+  let order: string;
+
+  if (sortField === "amountCents") {
+    order =
+      sortDirection === "desc"
+        ? "largest amount first"
+        : "smallest amount first";
+  } else {
+    order = sortDirection === "desc" ? "newest first" : "oldest first";
+  }
+
+  return `Showing ${count} ${count === 1 ? "gift" : "gifts"}, ${order}`;
 }
 
 export function GiftHistoryRows({
@@ -325,20 +366,4 @@ export function GiftHistoryRows({
       )}
     </div>
   );
-}
-
-function giftListSummary(
-  count: number,
-  viewSettings: CrmGiftHistoryViewSettings,
-): string {
-  const { sortField, sortDirection } = viewSettings.filtersSort;
-  const order =
-    sortField === "amountCents"
-      ? sortDirection === "desc"
-        ? "largest amount first"
-        : "smallest amount first"
-      : sortDirection === "desc"
-        ? "newest first"
-        : "oldest first";
-  return `Showing ${count} ${count === 1 ? "gift" : "gifts"}, ${order}`;
 }

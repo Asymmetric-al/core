@@ -1,14 +1,13 @@
 import { custodyImagePath } from "@asym/database/media-address";
+import { z } from "zod";
 
 import { buildCrmGiftHistoryRow } from "./gift-history";
 import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
-import {
-  loadPostedEffectiveLinesForStaff,
-  type PostedEffectiveLineForStaff,
-} from "../../../shared/line-based-gifts";
+import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
+import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
-import { loadCorrectionApprovalPolicy } from "../../contribution-operations/correction-requests";
+import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
 
@@ -65,35 +64,12 @@ interface DonationRow {
   updated_at: string | null;
 }
 
-interface StagedGiftRow {
-  id: string;
-  donation_id: string;
-  fund_id: string | null;
-  missionary_id: string | null;
-  receipt_status: string | null;
-  crm_post_status: string | null;
-  status: string | null;
-  twenty_record_id: string | null;
-  posted_at: string | null;
-  created_at: string | null;
-}
-
 interface DonationCrmLinkRow {
   id: string;
   donation_id: string | null;
   staged_gift_id: string | null;
   link_status: string | null;
   twenty_record_id: string | null;
-}
-
-interface DonorActivityRow {
-  id: string;
-  type: string | null;
-  title: string | null;
-  description: string | null;
-  amount: number | string | null;
-  date: string | null;
-  created_at: string | null;
 }
 
 interface PledgeRow {
@@ -107,19 +83,31 @@ interface PledgeRow {
   updated_at: string | null;
 }
 
-interface DuplicateCandidateRow {
-  id: string;
-  existing: {
-    id: string;
-    name: string | null;
-    organization: string | null;
-  } | null;
-  incoming: {
-    id: string;
-    name: string | null;
-    organization: string | null;
-  } | null;
-}
+const duplicateDonorRefSchema = z
+  .object({
+    id: z.string(),
+    name: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((value) => value ?? null),
+    organization: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((value) => value ?? null),
+  })
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+const duplicateCandidateRowSchema = z.object({
+  id: z.string(),
+  existing: duplicateDonorRefSchema,
+  incoming: duplicateDonorRefSchema,
+});
+
+const duplicateCandidateRowsSchema = z.array(duplicateCandidateRowSchema);
 
 function assertNoError(
   error: { message?: string } | null,
@@ -136,25 +124,41 @@ function giftTimelineTitle(
   refundState: SharedContributionRefundState,
 ): string {
   switch (paymentStatus) {
-    case "completed":
+    case "completed": {
       return refundState === "partial_refund"
         ? "Gift received, partly refunded"
         : "Gift received";
-    case "refunded":
+    }
+
+    case "refunded": {
       return "Gift refunded";
-    case "failed":
+    }
+
+    case "reversed": {
+      return "Gift reversed";
+    }
+
+    case "failed": {
       return "Gift failed";
-    default:
+    }
+
+    case "pending": {
       return "Gift pending";
+    }
+
+    default: {
+      return "Gift pending";
+    }
   }
 }
 
 function toCents(value: number | string | null | undefined): number {
-  if (value == null) {
+  if (value === null || value === undefined) {
     return 0;
   }
 
-  const numberValue = typeof value === "number" ? value : Number(value);
+  const numberValue = Number(value);
+
   return Number.isFinite(numberValue) ? Math.round(numberValue) : 0;
 }
 
@@ -163,7 +167,8 @@ function previewNotes(notes: string | null): string | null {
     return null;
   }
 
-  const trimmed = notes.trim().replace(/\s+/g, " ");
+  const trimmed = notes.trim().replaceAll(/\s+/g, " ");
+
   return trimmed.length <= 160 ? trimmed : `${trimmed.slice(0, 157)}...`;
 }
 
@@ -175,8 +180,8 @@ function getLabel(
   return id ? (map.get(id) ?? fallback) : fallback;
 }
 
-function mergeUniqueIds(ids: Array<string | null | undefined>): string[] {
-  return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
+function mergeUniqueIds(ids: (string | null | undefined)[]): string[] {
+  return [...new Set(ids.filter((id): id is string => Boolean(id)))];
 }
 
 function buildSupportSummary(input: {
@@ -188,6 +193,7 @@ function buildSupportSummary(input: {
   pledges: PledgeRow[];
 }): CrmDonorDetailResponse["support"] {
   const byFund = new Map<string, { label: string; amountCents: number }>();
+
   const byMissionary = new Map<
     string,
     { label: string; amountCents: number }
@@ -197,6 +203,7 @@ function buildSupportSummary(input: {
     if (donation.intake_format === "line_based") {
       continue;
     }
+
     if (
       !SETTLED_DONATION_STATUS_SET.has(
         donation.status?.trim().toLowerCase() ?? "",
@@ -207,14 +214,17 @@ function buildSupportSummary(input: {
 
     const amountCents = toCents(donation.amount);
     const fundKey = donation.fund_id ?? "unassigned";
+
     const fund = byFund.get(fundKey) ?? {
       amountCents: 0,
       label: getLabel(input.fundsById, donation.fund_id, "Unassigned fund"),
     };
+
     fund.amountCents += amountCents;
     byFund.set(fundKey, fund);
 
     const missionaryKey = donation.missionary_id ?? "unassigned";
+
     const missionary = byMissionary.get(missionaryKey) ?? {
       amountCents: 0,
       label: getLabel(
@@ -223,33 +233,45 @@ function buildSupportSummary(input: {
         "Unassigned missionary",
       ),
     };
+
     missionary.amountCents += amountCents;
     byMissionary.set(missionaryKey, missionary);
   }
 
   let postedTotalCents = 0;
   let latestPostedGiftDate: string | null = null;
+
   for (const line of input.postedLines) {
     const amountCents = Math.max(0, line.effective_amount_cents);
-    if (amountCents <= 0) continue;
+
+    if (amountCents <= 0) {
+      continue;
+    }
+
     postedTotalCents += amountCents;
+
     if (
       line.gift_date &&
       (!latestPostedGiftDate || line.gift_date > latestPostedGiftDate)
     ) {
       latestPostedGiftDate = line.gift_date;
     }
+
     if (line.fund_id || !line.missionary_id) {
       const fundKey = line.fund_id ?? "unassigned";
+
       const fund = byFund.get(fundKey) ?? {
         amountCents: 0,
         label: getLabel(input.fundsById, line.fund_id, "Unassigned fund"),
       };
+
       fund.amountCents += amountCents;
       byFund.set(fundKey, fund);
     }
+
     if (line.missionary_id) {
       const missionaryKey = line.missionary_id;
+
       const missionary = byMissionary.get(missionaryKey) ?? {
         amountCents: 0,
         label: getLabel(
@@ -258,6 +280,7 @@ function buildSupportSummary(input: {
           "Unassigned missionary",
         ),
       };
+
       missionary.amountCents += amountCents;
       byMissionary.set(missionaryKey, missionary);
     }
@@ -266,31 +289,41 @@ function buildSupportSummary(input: {
   const activeRecurringCommitments = input.pledges.filter(
     (pledge) => pledge.status === "active",
   ).length;
+
   const lapsedCommitments = input.pledges.filter(
     (pledge) => pledge.status === "lapsed" || pledge.status === "cancelled",
   ).length;
+
   const now = Date.now();
+
   const atRiskCommitments = input.pledges.filter((pledge) => {
     if (pledge.status !== "active" || !pledge.next_payment_date) {
       return false;
     }
 
     const nextPaymentAt = new Date(pledge.next_payment_date).getTime();
+
     return Number.isFinite(nextPaymentAt) && nextPaymentAt < now;
   }).length;
 
-  const postedLastGiftAt = latestPostedGiftDate
-    ? latestPostedGiftDate.includes("T")
+  let postedLastGiftAt: string | null = null;
+
+  if (latestPostedGiftDate) {
+    postedLastGiftAt = latestPostedGiftDate.includes("T")
       ? latestPostedGiftDate
-      : `${latestPostedGiftDate}T00:00:00.000Z`
-    : null;
+      : `${latestPostedGiftDate}T00:00:00.000Z`;
+  }
+
   const legacyLastGiftAt = input.donor.last_gift_date;
   let lastGiftAt = legacyLastGiftAt;
+
   if (postedLastGiftAt) {
     const legacyMs = legacyLastGiftAt
       ? Date.parse(legacyLastGiftAt)
       : Number.NaN;
+
     const postedMs = Date.parse(postedLastGiftAt);
+
     if (
       !Number.isFinite(legacyMs) ||
       (Number.isFinite(postedMs) && postedMs > legacyMs)
@@ -302,18 +335,16 @@ function buildSupportSummary(input: {
   return {
     activeRecurringCommitments,
     atRiskCommitments,
-    byFund: Array.from(byFund.entries()).map(([fundId, row]) => ({
+    byFund: [...byFund.entries()].map(([fundId, row]) => ({
       amountCents: row.amountCents,
       fundId: fundId === "unassigned" ? null : fundId,
       fundName: row.label,
     })),
-    byMissionary: Array.from(byMissionary.entries()).map(
-      ([missionaryId, row]) => ({
-        amountCents: row.amountCents,
-        missionaryId: missionaryId === "unassigned" ? null : missionaryId,
-        missionaryName: row.label,
-      }),
-    ),
+    byMissionary: [...byMissionary.entries()].map(([missionaryId, row]) => ({
+      amountCents: row.amountCents,
+      missionaryId: missionaryId === "unassigned" ? null : missionaryId,
+      missionaryName: row.label,
+    })),
     lapsedCommitments,
     lastGiftAt,
     lifetimeGivingCents: toCents(input.donor.total_given) + postedTotalCents,
@@ -344,18 +375,24 @@ export async function getAdminCrmDonorDetail(input: {
   if (donorResult.error && donorResult.error.code !== "22P02") {
     throw new ApiHttpError(500, "Failed to load the CRM donor record.");
   }
+
   if (!donorResult.data) {
     throw new ApiHttpError(404, "CRM donor record not found.");
   }
 
-  const donor = donorResult.data as DonorRow;
-  donor.profile_id = donor.party_id
+  const linkedProfileId = donorResult.data.party_id
     ? ((
         await linkedLoginsByParty(input.sessionClient, input.tenantId, [
-          donor.party_id,
+          donorResult.data.party_id,
         ])
-      ).get(donor.party_id) ?? null)
+      ).get(donorResult.data.party_id) ?? null)
     : null;
+
+  const donor: DonorRow = {
+    ...donorResult.data,
+    profile_id: linkedProfileId,
+  };
+
   const donationsResult = await input.sessionClient
     .from("donations")
     .select(
@@ -365,12 +402,14 @@ export async function getAdminCrmDonorDetail(input: {
     .eq("donor_id", donor.id)
     .order("created_at", { ascending: false })
     .limit(GIFT_HISTORY_LIMIT + 1);
+
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
-  const donationRows = (donationsResult.data ?? []) as DonationRow[];
+  const donationRows = donationsResult.data ?? [];
   const giftHistoryTruncated = donationRows.length > GIFT_HISTORY_LIMIT;
   const donations = donationRows.slice(0, GIFT_HISTORY_LIMIT);
 
   const donationIds = mergeUniqueIds(donations.map((donation) => donation.id));
+
   const [
     stagedGiftResult,
     activityResult,
@@ -419,14 +458,16 @@ export async function getAdminCrmDonorDetail(input: {
       donorId: donor.id,
     }),
   ]);
+
   assertNoError(stagedGiftResult.error, "Failed to load staged gift links.");
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
-  const stagedGifts = (stagedGiftResult.data ?? []) as StagedGiftRow[];
-  const pledges = (pledgeResult.data ?? []) as PledgeRow[];
+  const stagedGifts = stagedGiftResult.data ?? [];
+  const pledges = pledgeResult.data ?? [];
 
   const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
+
   const [linkResult, sharedInputs] = await Promise.all([
     stagedGiftIds.length > 0
       ? input.sessionClient
@@ -455,8 +496,9 @@ export async function getAdminCrmDonorDetail(input: {
       ],
     }),
   ]);
+
   assertNoError(linkResult.error, "Failed to load donation CRM links.");
-  const links = (linkResult.data ?? []) as DonationCrmLinkRow[];
+  const links = linkResult.data ?? [];
 
   const {
     correctionsByDonationId,
@@ -467,22 +509,27 @@ export async function getAdminCrmDonorDetail(input: {
   } = sharedInputs;
 
   const ownerKey = donor.ministry_assignment_id;
+
   const ownerAssignmentId =
     ownerKey && missionariesById.has(ownerKey) ? ownerKey : null;
 
   const stagedByDonationId = new Map(
     stagedGifts.map((gift) => [gift.donation_id, gift]),
   );
-  const linkByStagedGiftId = new Map(
-    links
-      .filter((link) => link.staged_gift_id)
-      .map((link) => [link.staged_gift_id!, link]),
-  );
+
+  const linkByStagedGiftId = new Map<string, DonationCrmLinkRow>();
+
+  for (const link of links) {
+    if (link.staged_gift_id) {
+      linkByStagedGiftId.set(link.staged_gift_id, link);
+    }
+  }
 
   const giftHistory = donations.map((donation) => {
     const stagedGift = stagedByDonationId.get(donation.id) ?? null;
     const link = stagedGift ? linkByStagedGiftId.get(stagedGift.id) : null;
     const effectiveResult = effectiveByDonationId.get(donation.id);
+
     const effective = effectiveResult?.effective ?? {
       amountCents: toCents(donation.amount),
       fundId: donation.fund_id,
@@ -562,6 +609,7 @@ export async function getAdminCrmDonorDetail(input: {
         gift.shared.refundState === "refunded"
           ? ("refunded" as const)
           : gift.shared.paymentStatus;
+
       return {
         amountCents: gift.amountCents,
         currencyCode: gift.currencyCode,
@@ -575,7 +623,7 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...((activityResult.data ?? []) as DonorActivityRow[]).map((activity) => ({
+    ...(activityResult.data ?? []).map((activity) => ({
       amountCents: toCents(activity.amount) || null,
       currencyCode: null,
       paymentStatus: null,
@@ -594,15 +642,26 @@ export async function getAdminCrmDonorDetail(input: {
       new Date(left.occurredAt).getTime(),
   );
 
-  const duplicateWarnings = (
-    (duplicateResult.data ?? []) as unknown as DuplicateCandidateRow[]
-  ).flatMap((candidate) => {
+  const parsedDuplicates = duplicateCandidateRowsSchema.safeParse(
+    duplicateResult.data ?? [],
+  );
+
+  if (!parsedDuplicates.success) {
+    throw new ApiHttpError(500, "Failed to load duplicate warnings.");
+  }
+
+  const duplicateWarnings = parsedDuplicates.data.flatMap((candidate) => {
     const other =
       candidate.existing?.id === donor.id
         ? candidate.incoming
         : candidate.existing;
-    if (!other) return [];
+
+    if (!other) {
+      return [];
+    }
+
     const label = other.name || other.organization || "Unnamed donor";
+
     return [
       {
         id: candidate.id,

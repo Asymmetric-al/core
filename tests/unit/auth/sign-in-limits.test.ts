@@ -1,17 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const admin = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  available: true,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () =>
-    admin.available
-      ? { client: { rpc: admin.rpc }, error: null }
-      : { client: null, error: "Admin client unavailable." },
-}));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { signInAccountKey } from "../../../packages/api/src/auth/sign-in-answers";
 import {
   clearSignInAccount,
@@ -20,32 +15,60 @@ import {
   takeSignInAttempt,
 } from "../../../packages/api/src/identity/sign-in-limits";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-admin-key");
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Reservation tests verify the privileged key before any RPC and replay the database's blank-key refusals without opening a sign-in window.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: (_url: string, key: string) => {
+    if (key !== "fixture-admin-key") {
+      throw new Error("Unexpected database client");
+    }
+
+    return { rpc: admin.rpc };
+  },
+}));
+
+const admin = vi.hoisted(() => ({
+  rpc: vi.fn(),
+}));
+
 const WINDOW = "2026-11-28T12:00:00+00:00";
 
 function databaseRpcRefusingBlankKeys(answer: string | null) {
-  return async (name: string, args: Record<string, unknown>) => {
-    const account = String(args.p_account ?? "").trim();
-    const address = String(args.p_address ?? "").trim();
+  return async (
+    name: string,
+    args: { p_account?: string; p_address?: string },
+  ) => {
+    const account = (args.p_account ?? "").trim();
+    const address = (args.p_address ?? "").trim();
     const needsAddress = name !== "clear_sign_in_account";
+
     if (
       !account ||
       account.length > 320 ||
       (needsAddress && (!address || address.length > 100))
-    )
+    ) {
       return {
         data: null,
         error: { code: "22023", message: "sign_in_account_required" },
       };
-    if (name === "reserve_sign_in_attempt")
+    }
+
+    if (name === "reserve_sign_in_attempt") {
       return { data: answer, error: null };
+    }
+
     return { data: null, error: null };
   };
 }
 
 beforeEach(() => {
   admin.rpc.mockReset();
-  admin.available = true;
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
   it("keys the account by the address in the provider's normalisation: trimmed, case folded, non-ASCII capitals included", () => {
@@ -88,11 +111,13 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
 
   it("settles a reservation by the provider's answer: accepted, refused, or the provider's own failure (review of pull request 2875)", async () => {
     admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
+
     const reservation = {
       account: "known@example.test",
       address: "198.51.100.7",
       window: WINDOW,
     };
+
     for (const outcome of ["accepted", "refused", "provider_failed"] as const) {
       await settleSignInAttempt(reservation, outcome);
       expect(admin.rpc).toHaveBeenLastCalledWith("settle_sign_in_attempt", {
@@ -102,6 +127,7 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
         p_outcome: outcome,
       });
     }
+
     expect(admin.rpc).toHaveBeenCalledTimes(3);
   });
 
@@ -112,16 +138,19 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
         ? { data: window, error: null }
         : { data: null, error: null },
     );
+
     const reservation = await takeSignInAttempt({
       account: "known@example.test",
       address: "198.51.100.7",
     });
+
     expect(reservation).toEqual({
       account: "known@example.test",
       address: "198.51.100.7",
       window,
     });
-    await settleSignInAttempt(reservation!, "accepted");
+    assert.isNotNull(reservation);
+    await settleSignInAttempt(reservation, "accepted");
     expect(admin.rpc).toHaveBeenLastCalledWith("settle_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",
@@ -158,15 +187,18 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       }),
     ).resolves.toBeNull();
 
-    for (const data of [true, "", 1])
+    for (const data of [true, "", 1]) {
       admin.rpc.mockResolvedValueOnce({ data, error: null });
-    for (let i = 0; i < 3; i += 1)
+    }
+
+    for (let i = 0; i < 3; i += 1) {
       await expect(
         takeSignInAttempt({
           account: "known@example.test",
           address: "198.51.100.7",
         }),
       ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
+    }
 
     admin.rpc.mockRejectedValue(new TypeError("fetch failed"));
     await expect(
@@ -176,12 +208,17 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       }),
     ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
 
-    admin.available = false;
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    vi.resetModules();
+
+    const unavailable =
+      await import("../../../packages/api/src/identity/sign-in-limits");
+
     await expect(
-      takeSignInAttempt({
+      unavailable.takeSignInAttempt({
         account: "known@example.test",
         address: "198.51.100.7",
       }),
-    ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
+    ).rejects.toBeInstanceOf(unavailable.SignInLimitsUnavailableError);
   });
 });

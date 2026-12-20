@@ -1,13 +1,9 @@
-import {
-  getAuthContext,
-  hasContextCapability,
-  type AuthContext,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { contextCapabilities, getAuthContext } from "@asym/auth/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Suspense } from "react";
 
 import { ContributionsBoneyardFallback } from "./boneyard-fallback";
+import { canChooseOrganizationFunds } from "./page-access";
 import PageClient from "./page-client";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
 
@@ -28,34 +24,20 @@ function ContributionsPageFallback() {
   );
 }
 
-function isAuthenticatedContext(
-  auth: AuthContext,
-): auth is AuthenticatedContext {
-  return auth.isAuthenticated;
-}
-
-function canChooseOrganizationFunds(auth: AuthContext): boolean {
-  if (!isAuthenticatedContext(auth)) {
-    return false;
-  }
-
-  return (
-    hasContextCapability(auth, "admin.reports.view") &&
-    hasContextCapability(auth, "admin.gifts.manage")
-  );
-}
-
 export default async function Page() {
   const auth = await getAuthContext();
+  const capabilities = contextCapabilities(auth);
 
   return (
     <Suspense fallback={<ContributionsPageFallback />}>
       <PageClient
-        canUseProviderActions={hasContextCapability(
-          auth,
+        canUseProviderActions={capabilities.includes(
           "contributions.use_provider_actions",
         )}
-        canChooseOrganizationFunds={canChooseOrganizationFunds(auth)}
+        canChooseOrganizationFunds={canChooseOrganizationFunds(
+          auth.isAuthenticated,
+          capabilities,
+        )}
       />
     </Suspense>
   );

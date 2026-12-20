@@ -23,11 +23,15 @@ const verificationModel = mockModel({
 function isStepStartedEvent(
   event: unknown,
 ): event is { data: { stepIndex: number; turnId: string } } {
-  if (!event || typeof event !== "object" || !("data" in event)) return false;
+  if (typeof event !== "object" || event === null || !("data" in event)) {
+    return false;
+  }
+
   const data = event.data;
+
   return (
-    !!data &&
     typeof data === "object" &&
+    data !== null &&
     "stepIndex" in data &&
     typeof data.stepIndex === "number" &&
     "turnId" in data &&
@@ -43,15 +47,20 @@ function isStepStartedEvent(
  */
 export function createEveSpecialistAgent(specialistId: EveSpecialistId) {
   const specialist = EVE_SPECIALIST_CATALOG[specialistId];
+
   return defineAgent({
     description: specialist.description,
     model: defineDynamic({
       fallback: verificationModel,
       events: {
         "step.started": async (event, context) => {
-          if (!isStepStartedEvent(event)) return null;
+          if (!isStepStartedEvent(event)) {
+            return null;
+          }
+
           const nowMs = Date.now();
           const currentBudget = eveSpecialistBudgetState.get();
+
           const activation = await resolveEveSpecialistActivation({
             actionId: "engineering.dynamic_workflow.execute",
             auth: context.session.auth.current,
@@ -62,18 +71,23 @@ export function createEveSpecialistAgent(specialistId: EveSpecialistId) {
               state: currentBudget,
             }),
           });
-          if (!activation) return null;
+
+          if (!activation) {
+            return null;
+          }
 
           const resolvedLimits = resolveEveSpecialistBudgetLimits({
             catalog: specialist.budget,
             policy: activation.limits,
           });
+
           const allowed = reserveEveSpecialistModelStepInState({
             limits: resolvedLimits,
             nowMs,
             state: eveSpecialistBudgetState,
             stepKey: createEveSpecialistModelStepKey(event.data),
           });
+
           return allowed ? activation.model : null;
         },
       },

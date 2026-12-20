@@ -1,14 +1,16 @@
+import { readFailure } from "./wp8a-rest1-harness";
 import { randomUUID } from "node:crypto";
 
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type pg from "pg";
+import { readRowId, readRows } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 export type Answer = {
   ok: boolean;
-  rows: Array<Record<string, unknown>>;
+  rows: ReturnType<typeof readRows>;
   code?: string;
   message?: string;
 };
@@ -24,6 +26,7 @@ export type CallerKind = "admin" | "staff" | "donor";
 
 export async function inTx<T>(db: pg.Client, fn: () => Promise<T>) {
   await db.query("BEGIN");
+
   try {
     return await fn();
   } finally {
@@ -37,13 +40,16 @@ export async function attempt(
   params: unknown[] = [],
 ): Promise<Answer> {
   await db.query("SAVEPOINT eve_human_attempt");
+
   try {
-    const result = await db.query(sql, params);
+    const rows = readRows((await db.query(sql, params)).rows);
     await db.query("RELEASE SAVEPOINT eve_human_attempt");
-    return { ok: true, rows: result.rows };
+
+    return { ok: true, rows };
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT eve_human_attempt");
-    const e = error as { code?: string; message?: string };
+    const e = readFailure(error);
+
     return { ok: false, rows: [], code: e.code, message: e.message };
   }
 }
@@ -54,6 +60,7 @@ export async function eveOrg(db: pg.Client, label: string): Promise<string> {
     "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, $2, 'eve-human-' || $1::text)",
     [tenant, `Eve human commands ${label}`],
   );
+
   return tenant;
 }
 
@@ -61,7 +68,7 @@ export async function caller(
   db: pg.Client,
   tenant: string,
   kind: CallerKind,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const user = randomUUID();
   await db.query(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
@@ -71,23 +78,27 @@ export async function caller(
     user,
     tenant,
   ]);
-  const assignment = (
-    await db.query(
-      kind === "donor"
-        ? `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+
+  const assignment = readRowId(
+    (
+      await db.query(
+        kind === "donor"
+          ? `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, 'donor', true) RETURNING id`
-        : `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+          : `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
-      kind === "donor"
-        ? [user, tenant]
-        : [
-            user,
-            tenant,
-            kind === "admin" ? "finance" : "development",
-            kind === "admin",
-          ],
-    )
-  ).rows[0].id as string;
+        kind === "donor"
+          ? [user, tenant]
+          : [
+              user,
+              tenant,
+              kind === "admin" ? "finance" : "development",
+              kind === "admin",
+            ],
+      )
+    ).rows[0],
+  );
+
   return { user, tenant, assignment };
 }
 
@@ -117,9 +128,10 @@ export async function onOperatorList(db: pg.Client, who: Caller) {
 export async function verifiedOperator(
   db: pg.Client,
   tenant: string,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const who = await caller(db, tenant, "admin");
   await onOperatorList(db, who);
+
   return { ...who, aal: "aal2" };
 }
 
@@ -136,17 +148,18 @@ export async function humanContext(
     who.user,
     who.tenant,
   );
+
   return {
     claims: JSON.stringify({
       session_id: sessionId,
       sub: who.user,
       role: "authenticated",
-      ...(who.aal ? { aal: who.aal } : {}),
+      aal: who.aal || undefined,
     }),
     headers: JSON.stringify(
       headers ?? {
         "x-asym-tenant": who.tenant,
-        ...(who.assignment ? { "x-asym-assignment": who.assignment } : {}),
+        "x-asym-assignment": who.assignment || undefined,
       },
     ),
   };
@@ -168,6 +181,7 @@ export async function asHumanInTx(
   await client.query("SET LOCAL ROLE authenticated");
   const result = await client.query(sql, params);
   await client.query("RESET ROLE");
+
   return result;
 }
 
@@ -178,9 +192,11 @@ export async function asHumanCommitted(
   params: unknown[] = [],
 ) {
   await client.query("BEGIN");
+
   try {
     const result = await asHumanInTx(client, ctx, sql, params);
     await client.query("COMMIT");
+
     return result;
   } catch (error) {
     await client.query("ROLLBACK");
@@ -209,6 +225,7 @@ export async function asCaller(
   await db.query(
     "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
   );
+
   return answer;
 }
 
@@ -221,6 +238,7 @@ export async function asRoleInTx(
   await db.query(`SET LOCAL ROLE ${roleName}`);
   const answer = await attempt(db, sql, params);
   await db.query("RESET ROLE");
+
   return answer;
 }
 
@@ -228,15 +246,19 @@ export async function laneAdminCaller(
   db: pg.Client,
   tenant: string,
   profile: string,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const assignment = (
-    await db.query(
+    await db.query<{ id: string }>(
       `SELECT id FROM authz.memberships
         WHERE user_id = $1 AND tenant_id = $2 AND is_active AND is_tenant_admin`,
       [profile, tenant],
     )
-  ).rows[0]?.id as string | undefined;
-  if (!assignment) throw new Error("the lane administrator has no live row");
+  ).rows[0]?.id;
+
+  if (!assignment) {
+    throw new Error("the lane administrator has no live row");
+  }
+
   return { user: profile, tenant, assignment };
 }
 
@@ -244,9 +266,10 @@ export async function laneOperatorCaller(
   db: pg.Client,
   tenant: string,
   profile: string,
-): Promise<Caller> {
+): Promise<Caller & { assignment: string }> {
   const who = await laneAdminCaller(db, tenant, profile);
   await onOperatorList(db, who);
+
   return { ...who, aal: "aal2" };
 }
 
@@ -256,7 +279,8 @@ export async function endSessions(db: pg.Client, who: Caller) {
 
 export async function retentionState(db: pg.Client, tenant: string) {
   const rows = async (sql: string) =>
-    (await db.query(sql, [tenant])).rows as Array<Record<string, unknown>>;
+    readRows((await db.query(sql, [tenant])).rows);
+
   return {
     artifacts: await rows(
       "SELECT to_jsonb(a) AS row FROM public.eve_replay_artifacts AS a WHERE a.tenant_id = $1 ORDER BY a.id",

@@ -8,53 +8,103 @@
  */
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { MIGRATION_JOBS, SMOKE_GATE_NEEDS } from "../../helpers/migrate-jobs";
+import { isObject } from "../../helpers/workflow-values";
 import * as W from "../issue-2158/workflow-yaml";
 
 type Scenario = W.EventScenario;
+
 const CII = ".github/workflows/ci-integration.yml";
-const raw = readFileSync(CII, "utf8");
+const raw = readFileSync(CII, "utf-8");
 const doc = W.parseWorkflowSource(raw);
 const jobs = W.workflowJobs(doc, CII);
-const docs = readFileSync("docs/ci.md", "utf8");
+const docs = readFileSync("docs/ci.md", "utf-8");
 
 const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
+
 const IMAGE = `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@${DIGEST}`;
 const SERVICE_JOBS = [...MIGRATION_JOBS, "smoke", "test-e2e-smoke", "test-e2e"];
 const RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
+
 /** §1.2 own-condition wording; used only by the rootCauses self-check (#2234). */
 const OWN_SKIP =
   "test-e2e-smoke skipped by its own condition (same-repo guard)";
+
 /** Every scenario a gate runs under, incl. fork PRs and merge_group. */
 const SCENARIOS = W.EVENT_SCENARIOS;
-const MG = SCENARIOS.find((s) => s.label.startsWith("merge_group"))!;
+const MG = SCENARIOS.find((s) => s.label.startsWith("merge_group"));
+
+assert.isDefined(MG);
+
 const FORKS = SCENARIOS.filter((s) => s.fork);
 
-type Containers = Record<string, Record<string, unknown>>;
+const containerSchema = z.looseObject({
+  image: z.string(),
+  credentials: z.unknown(),
+});
+
+function assertContainer(
+  value: unknown,
+): asserts value is z.infer<typeof containerSchema> {
+  containerSchema.parse(value);
+}
+
 /** Every service/container block in the workflow, keyed `job/name`. */
-const containers = (): Containers =>
+const containers = () =>
   Object.fromEntries(
     Object.entries(jobs).flatMap(([id, job]) => {
-      const services = (job.services ?? {}) as Containers;
-      const entries = Object.entries(services).map(([n, s]) => [
-        `${id}/${n}`,
-        s,
-      ]);
-      if (job.container) entries.push([`${id}/(container)`, job.container]);
-      return entries as [string, Record<string, unknown>][];
+      const services = job.services ?? {};
+
+      if (!isObject(services)) {
+        throw new TypeError(`Invalid services in ${id}`);
+      }
+
+      const entries = Object.entries(services).map(
+        ([n, service]: [string, unknown]): [
+          string,
+          z.infer<typeof containerSchema>,
+        ] => {
+          assertContainer(service);
+
+          return [`${id}/${n}`, service];
+        },
+      );
+
+      if (job.container !== undefined && job.container !== null) {
+        assertContainer(job.container);
+        entries.push([`${id}/(container)`, job.container]);
+      }
+
+      return entries;
     }),
   );
 
-const combos = (ids: readonly string[]): Record<string, string>[] =>
-  ids.reduce<Record<string, string>[]>(
-    (acc, id) => acc.flatMap((c) => RESULTS.map((r) => ({ ...c, [id]: r }))),
-    [{}],
-  );
+function combos(ids: readonly string[]): Record<string, string>[] {
+  let combinations: Record<string, string>[] = [{}];
+
+  for (const id of ids) {
+    combinations = combinations.flatMap((c) =>
+      RESULTS.map((r) => ({ ...c, [id]: r })),
+    );
+  }
+
+  return combinations;
+}
+
+function jobById(id: string) {
+  const job = jobs[id];
+  assert.isDefined(job);
+
+  return job;
+}
+
 const run = (id: string, results: Record<string, string>, s: Scenario) =>
-  W.executeGateJob(jobs[id]!, { results }, s);
+  W.executeGateJob(jobById(id), { results }, s);
+
 /**
  * Every log line whose trimmed text starts with "Root cause:", with no
  * exceptions (#2234). Scope ruling: the §1.2 own-condition wording may still
@@ -71,12 +121,16 @@ const rootCauses = (stdout: string) =>
  * for every combination (including ones GitHub cannot produce). null = pass.
  */
 const SMOKE_NEEDS = SMOKE_GATE_NEEDS;
+
 const shardSuccess = Object.fromEntries(
   MIGRATION_JOBS.slice(1).map((id) => [id, "success"]),
 );
+
 const ORDER = ["migrate", "smoke", "e2e-smoke-gate"];
+
 const firstCause = (order: string[], r: Record<string, string>) => {
   const id = order.find((n) => r[n] !== "success");
+
   return id === undefined ? null : `${id} (${r[id]})`;
 };
 
@@ -85,11 +139,14 @@ describe("#2234 oracle self-check: rootCauses counts every Root cause line", () 
     const out = `Root cause: migrate (failure)\nRoot cause: ${OWN_SKIP}`;
     expect(rootCauses(out)).toHaveLength(2);
   });
+
   it("an indented Root cause line is counted", () => {
     const out =
       "  Root cause: smoke (cancelled)\n\tRoot cause: migrate (failure)";
+
     expect(rootCauses(out)).toHaveLength(2);
   });
+
   it("own-condition wording on a non-Root-cause line is not counted", () => {
     const out = `${OWN_SKIP}\nRoot cause: test-e2e-smoke (skipped)`;
     expect(rootCauses(out)).toEqual(["Root cause: test-e2e-smoke (skipped)"]);
@@ -101,10 +158,11 @@ describe("#2155 criterion 1, amended by AL-2671 (ruling D-16): every postgres im
     const images = Object.entries(containers()).map(([k, c]) => [k, c.image]);
     expect(images).toEqual(SERVICE_JOBS.map((id) => [`${id}/postgres`, IMAGE]));
   });
+
   it("every raw image: line is byte-identical (no anchors, expressions or Docker Hub)", () => {
     const lines = raw.split("\n").filter((l) => /^\s*image\s*:/.test(l));
     expect(lines.map((l) => l.trim())).toEqual(
-      Array(SERVICE_JOBS.length).fill(`image: ${IMAGE}`),
+      SERVICE_JOBS.map(() => `image: ${IMAGE}`),
     );
     expect(raw).not.toMatch(/docker\.io|registry-1\.docker|[\s"']postgres:\S/);
     expect(raw).not.toMatch(/[&*][A-Za-z0-9_-]+\s*$/m);
@@ -122,12 +180,13 @@ describe("#2155 criterion 2, amended by AL-2671 (ruling D-16): only the workflow
       expect(JSON.stringify(c)).not.toMatch(/secrets/);
     },
   );
+
   it.each([...MIGRATION_JOBS, "smoke"])(
     "%s still passes the #2158 fork model",
     (id) => {
-      expect(W.forkRejectProblems(jobs[id]!)).toEqual([]);
-      expect(W.requiredJobFailsClosedOnFork(jobs[id]!)).toBe(true);
-      expect(W.jobLevelReferencesSecrets(jobs[id]!)).toBe(false);
+      expect(W.forkRejectProblems(jobById(id))).toEqual([]);
+      expect(W.requiredJobFailsClosedOnFork(jobById(id))).toBe(true);
+      expect(W.jobLevelReferencesSecrets(jobById(id))).toBe(false);
     },
   );
 });
@@ -135,12 +194,14 @@ describe("#2155 criterion 2, amended by AL-2671 (ruling D-16): only the workflow
 describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
   const section =
     /\n## Integration workflow[\s\S]*?(?=\n## )/.exec(docs)?.[0] ?? "";
+
   it("names registry, tag and digest; drops the stale postgres:15 text", () => {
     expect(section).toContain("ghcr.io/asymmetric-al/core-ci-postgres");
     expect(section).toContain("17.11-alpine");
     expect(section).toContain(DIGEST);
     expect(docs).not.toContain("postgres:15");
   });
+
   it("says no secret/credential is required", () => {
     expect(section).toMatch(
       /\b(no|not|without)\b[^.\n]*\b(secrets?|credentials?)\b|\b(secrets?|credentials?)\b[^.\n]*\bnot (required|needed)\b/i,
@@ -149,7 +210,8 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 });
 
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
-  const gate = jobs["e2e-smoke-gate"]!;
+  const gate = jobById("e2e-smoke-gate");
+
   it("needs all five database jobs, smoke and browser smoke; stays always() on ubuntu-slim", () => {
     expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
     expect(W.isAlwaysExpression(W.ifExpression(gate))).toBe(true);
@@ -158,8 +220,10 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       "Fail if E2E smoke failed",
     ]);
   });
-  for (const s of SCENARIOS) {
-    it(`${s.label}: passes only on all-success; exact first-non-success Root cause`, () => {
+
+  it.each(SCENARIOS.map((s) => [s.label, s] as const))(
+    "%s: passes only on all-success; exact first-non-success Root cause",
+    (_label, s) => {
       for (const r of [
         ...combos(["migrate", "smoke", "test-e2e-smoke"]).map((results) => ({
           ...shardSuccess,
@@ -190,8 +254,9 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
           want === null ? [] : [`Root cause: ${want}`],
         );
       }
-    });
-  }
+    },
+  );
+
   it("an empty/unknown result fails and blames test-e2e-smoke", () => {
     const ex = run(
       "e2e-smoke-gate",
@@ -203,11 +268,13 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       },
       MG,
     );
+
     expect(ex.status).not.toBe(0);
     expect(rootCauses(ex.stdout).map((l) => l.trim())).toEqual([
       "Root cause: test-e2e-smoke ()",
     ]);
   });
+
   it("logs every need result", () => {
     const r = {
       ...shardSuccess,
@@ -215,11 +282,14 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       smoke: "failure",
       "test-e2e-smoke": "skipped",
     };
+
     const out = run("e2e-smoke-gate", r, MG).stdout;
+
     for (const [id, v] of Object.entries(r)) {
       expect(out).toMatch(new RegExp(`^\\W*${id}\\W[^\\n]*\\b${v}\\b`, "m"));
     }
   });
+
   it("fails closed on any non-success of any need (#2158/#2160 harness)", () => {
     expect(W.gateEnforcementProblems(gate, SMOKE_NEEDS)).toEqual([]);
     expect(
@@ -229,23 +299,28 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
 });
 
 describe("#2155 criterion 7: integration-gate names the first non-success", () => {
-  for (const s of SCENARIOS) {
-    it(`${s.label}: passes only when all three succeed`, () => {
+  it.each(SCENARIOS.map((s) => [s.label, s] as const))(
+    "%s: passes only when all three succeed",
+    (_label, s) => {
       for (const r of combos(ORDER)) {
         const ex = run("integration-gate", r, s);
         const want = firstCause(ORDER, r);
         const tag = JSON.stringify(r);
         expect(ex.status === 0, tag).toBe(want === null);
         const lines = rootCauses(ex.stdout).map((l) => l.trim());
-        expect(lines.length, tag).toBe(want === null ? 0 : 1);
-        if (want === null) continue;
-        const esc = want.replace(/[()]/g, "\\$&");
+        expect(lines).toHaveLength(want === null ? 0 : 1);
+
+        if (want === null) {
+          continue;
+        }
+
+        const esc = want.replaceAll(/[()]/g, "\\$&");
         expect(lines[0], tag).toMatch(
           new RegExp(`^Root cause: ${esc}(?:$|[^\\w(])`),
         );
       }
-    });
-  }
+    },
+  );
 });
 
 describe("#2155 criterion 6: fork PRs stay red end to end", () => {
@@ -255,6 +330,7 @@ describe("#2155 criterion 6: fork PRs stay red end to end", () => {
     smoke: "failure",
     "test-e2e-smoke": "skipped",
   };
+
   it.each(FORKS.map((s) => [s.label, s]))(
     "%s: both gates fail, blaming migrate",
     (_, s) => {
@@ -263,11 +339,13 @@ describe("#2155 criterion 6: fork PRs stay red end to end", () => {
       expect(rootCauses(smokeGate.stdout).map((l) => l.trim())).toEqual([
         "Root cause: migrate (failure)",
       ]);
+
       const integ = run(
         "integration-gate",
         { ...fork, "e2e-smoke-gate": "failure" },
         s,
       );
+
       expect(integ.status).not.toBe(0);
       expect(rootCauses(integ.stdout)[0]?.trim()).toMatch(
         /^Root cause: migrate \(failure\)/,
@@ -281,15 +359,19 @@ describe("#2155 criterion 8: merge_group with test-e2e skipped", () => {
     const ctx = W.scenarioContext(MG, {
       smoke: { result: "success", outputs: {} },
     });
-    expect(W.evaluateIfCondition(W.ifExpression(jobs["test-e2e"]!), ctx)).toBe(
-      false,
-    );
+
+    expect(
+      W.evaluateIfCondition(W.ifExpression(jobById("test-e2e")), ctx),
+    ).toBe(false);
+
     for (const id of ["e2e-smoke-gate", "integration-gate"]) {
-      expect(W.needsList(jobs[id]!)).not.toContain("test-e2e");
-      expect(W.needsList(jobs[id]!)).not.toContain("instant-nav");
+      expect(W.needsList(jobById(id))).not.toContain("test-e2e");
+      expect(W.needsList(jobById(id))).not.toContain("instant-nav");
+
       const ok = Object.fromEntries(
-        W.needsList(jobs[id]!).map((n) => [n, "success"]),
+        W.needsList(jobById(id)).map((n) => [n, "success"]),
       );
+
       const ex = run(id, ok, MG);
       expect([ex.jobRan, ex.status, rootCauses(ex.stdout)]).toEqual([
         true,
@@ -302,6 +384,6 @@ describe("#2155 criterion 8: merge_group with test-e2e skipped", () => {
 
 describe("#2155 criterion 9: integration-gate wiring", () => {
   it("integration-gate needs are unchanged", () => {
-    expect(W.needsList(jobs["integration-gate"]!)).toEqual(ORDER);
+    expect(W.needsList(jobById("integration-gate"))).toEqual(ORDER);
   });
 });

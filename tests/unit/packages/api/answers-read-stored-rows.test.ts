@@ -12,6 +12,8 @@ import {
 } from "../../../../packages/api/src/email/template-answers";
 import { pdfTemplatesAnswerSchema } from "../../../../packages/api/src/pdf-templates/answers";
 
+import type { Json } from "@asym/database/types";
+
 function storedGift(created_at: string | null, updated_at: string | null) {
   return buildContributionGridRow({
     donation: {
@@ -61,7 +63,7 @@ const postedPost = {
   author: null,
 };
 
-function pdfRow(overrides: Record<string, unknown>) {
+function pdfRow(overrides: Record<string, Json>) {
   return {
     id: "pdf-1",
     tenant_id: "tenant-1",
@@ -91,7 +93,7 @@ function pdfRow(overrides: Record<string, unknown>) {
   };
 }
 
-function emailRow(overrides: Record<string, unknown>) {
+function emailRow(overrides: Record<string, Json>) {
   return {
     id: "email-1",
     tenant_id: "tenant-1",
@@ -119,7 +121,7 @@ function emailRow(overrides: Record<string, unknown>) {
   };
 }
 
-function emailVersion(overrides: Record<string, unknown>) {
+function emailVersion(overrides: Record<string, Json>) {
   return {
     id: "version-1",
     template_id: "email-1",
@@ -243,6 +245,7 @@ describe("An answer reader takes every row its database stores", () => {
         emailRow({ id: "email-scalar", design_json: 3, editor_metadata: "x" }),
       ],
     });
+
     const saved = emailTemplateSavedAnswerSchema.safeParse({
       success: true,
       template: emailRow({ design_json: "legacy" }),

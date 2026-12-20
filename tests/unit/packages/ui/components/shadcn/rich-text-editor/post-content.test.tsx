@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import {
   normalizeStoredPostContent,
@@ -11,9 +11,10 @@ import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor/post-co
 
 afterEach(cleanup);
 
-it("renders only legacy text, formatting and navigable links from either a stored row or a projection", () => {
+test("renders only legacy text, formatting and navigable links from either a stored row or a projection", () => {
   const input =
     '<p title="a<b<c" background="" style="color:red">News <strong>today</strong><input type="image"><picture><source srcset=""></picture><audio src="">Fallback</audio><video poster=""><track></video><iframe></iframe><object></object><embed><svg></svg><math></math><img alt=it\'s> <a href="https://example.org">Visit</a></p>';
+
   for (const value of [
     input,
     withholdPostImages(normalizeStoredPostContent(input)),

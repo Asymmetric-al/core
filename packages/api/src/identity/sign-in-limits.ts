@@ -1,4 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import type { Database, RpcClient } from "@asym/database/types";
+import { z } from "zod";
 
 export interface SignInLimitKey {
   account: string;
@@ -12,19 +14,31 @@ export class SignInLimitsUnavailableError extends Error {
   }
 }
 
-async function callLimits(
-  name:
-    | "reserve_sign_in_attempt"
-    | "settle_sign_in_attempt"
-    | "clear_sign_in_account"
-    | "trim_sign_in_windows",
-  args: Record<string, string | boolean>,
-): Promise<unknown> {
+type SignInLimitRpcName =
+  | "reserve_sign_in_attempt"
+  | "settle_sign_in_attempt"
+  | "clear_sign_in_account"
+  | "trim_sign_in_windows";
+
+async function callLimits<FnName extends SignInLimitRpcName>(
+  name: FnName,
+  args: Database["public"]["Functions"][FnName]["Args"],
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
   const { client } = getAdminClient();
-  if (!client) throw new SignInLimitsUnavailableError();
+
+  if (!client) {
+    throw new SignInLimitsUnavailableError();
+  }
+
+  const functions: RpcClient = client;
+
   try {
-    const { data, error } = await client.rpc(name, args);
-    if (error) throw new SignInLimitsUnavailableError();
+    const { data, error } = await functions.rpc(name, args);
+
+    if (error) {
+      throw new SignInLimitsUnavailableError();
+    }
+
     return data;
   } catch {
     throw new SignInLimitsUnavailableError();
@@ -42,10 +56,22 @@ export async function takeSignInAttempt(
     p_account: key.account,
     p_address: key.address,
   });
-  if (window === null) return null;
-  if (typeof window !== "string" || !window)
+
+  const parsed = z.string().nullable().safeParse(window);
+
+  if (!parsed.success) {
     throw new SignInLimitsUnavailableError();
-  return { account: key.account, address: key.address, window };
+  }
+
+  if (parsed.data === null) {
+    return null;
+  }
+
+  if (!parsed.data) {
+    throw new SignInLimitsUnavailableError();
+  }
+
+  return { account: key.account, address: key.address, window: parsed.data };
 }
 
 export type SignInOutcome = "accepted" | "refused" | "provider_failed";
@@ -68,5 +94,7 @@ export async function clearSignInAccount(account: string): Promise<void> {
 
 export async function trimSignInWindows(): Promise<number> {
   const removed = await callLimits("trim_sign_in_windows", {});
-  return typeof removed === "number" ? removed : 0;
+  const parsed = z.number().safeParse(removed);
+
+  return parsed.success ? parsed.data : 0;
 }

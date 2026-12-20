@@ -1,7 +1,12 @@
-import * as fs from "node:fs";
+import { createHash } from "node:crypto";
+
 import path from "node:path";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+import ts from "typescript";
+import { isString, isNumber } from "../helpers/workflow-values";
+import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 
 // Audit attempts, including unsuccessful or caught writes. This is test
 // instrumentation, not the execution sandbox required for independent review.
@@ -11,89 +16,147 @@ const audit = vi.hoisted(() => ({
   writes: [] as string[],
   activeHomeReads: [] as string[],
   processes: [] as string[],
-  installerCalls: 0,
+  installerReads: 0,
+  unexpectedOperations: new Array<string>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect even caught write attempts and active-home reads while the hosted validator inspects retained files.
 vi.mock("node:fs", async () => {
+  const { isCallable } = await import("../../../packages/ui/lib/guards");
   const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
-  const wrapped: Record<string, unknown> = { ...actual };
+  const wrapped = { ...actual };
+
   const mutations =
     /^(?:appendFile|writeFile|write|writev|mkdir|mkdtemp|rename|rm|rmdir|unlink|copyFile|cp|link|symlink|chmod|chown|lchmod|lchown|fchmod|fchown|truncate|ftruncate|utimes|lutimes|futimes)(?:Sync)?$/;
-  for (const [name, value] of Object.entries(actual)) {
-    if (typeof value !== "function") continue;
-    wrapped[name] = (...args: unknown[]) => {
-      if (audit.active) {
-        const flags = args[1];
-        const writingOpen =
-          /^open(?:Sync)?$/.test(name) &&
-          (typeof flags === "string"
-            ? /[wa+]/.test(flags)
-            : typeof flags === "number" &&
-              Boolean(
-                flags &
-                (actual.constants.O_WRONLY |
-                  actual.constants.O_RDWR |
-                  actual.constants.O_CREAT |
-                  actual.constants.O_TRUNC |
-                  actual.constants.O_APPEND),
-              ));
-        if (
-          mutations.test(name) ||
-          writingOpen ||
-          name === "createWriteStream"
-        ) {
-          audit.writes.push(name);
-          throw new Error(`Unexpected filesystem mutation: ${name}`);
-        }
-        if (String(args[0]).startsWith(audit.activeHome))
-          audit.activeHomeReads.push(`${name}: ${String(args[0])}`);
+
+  function auditCall(name: string, args: readonly unknown[]) {
+    if (audit.active) {
+      const flags = args[1];
+
+      const writingOpen =
+        /^open(?:Sync)?$/.test(name) &&
+        (isString(flags)
+          ? /[wa+]/.test(flags)
+          : isNumber(flags) &&
+            Boolean(
+              flags &
+              (actual.constants.O_WRONLY |
+                actual.constants.O_RDWR |
+                actual.constants.O_CREAT |
+                actual.constants.O_TRUNC |
+                actual.constants.O_APPEND),
+            ));
+
+      if (mutations.test(name) || writingOpen || name === "createWriteStream") {
+        audit.writes.push(name);
+        throw new Error(`Unexpected filesystem mutation: ${name}`);
       }
-      return Reflect.apply(value, actual, args);
-    };
+
+      if (
+        name === "readFileSync" &&
+        path.basename(String(args[0])) === "config.toml"
+      ) {
+        audit.installerReads++;
+        throw new Error(
+          "Hosted startup attempted to read the native installer configuration",
+        );
+      }
+
+      if (String(args[0]).startsWith(audit.activeHome)) {
+        audit.activeHomeReads.push(`${name}: ${String(args[0])}`);
+      }
+    }
   }
-  wrapped.promises = (await import("node:fs/promises")).default;
-  return { ...wrapped, default: wrapped };
+
+  for (const [name, value] of Object.entries(actual)) {
+    if (isCallable(value) && name !== "readFileSync") {
+      Object.assign(wrapped, {
+        [name]: (...args: unknown[]) => {
+          auditCall(name, args);
+          audit.unexpectedOperations.push(name);
+          throw new Error(`Unexpected hosted filesystem operation: ${name}`);
+        },
+      });
+    }
+  }
+
+  const api = {
+    ...wrapped,
+    readFileSync(...args: Parameters<typeof actual.readFileSync>) {
+      auditCall("readFileSync", args);
+
+      return actual.readFileSync(...args);
+    },
+    promises: (await import("node:fs/promises")).default,
+  };
+
+  return { ...api, default: api };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record asynchronous mutations and reject write-capable file opens before the validator can alter the hosted fixture.
 vi.mock("node:fs/promises", async () => {
   const actual =
     await vi.importActual<typeof import("node:fs/promises")>(
       "node:fs/promises",
     );
-  const wrapped: Record<string, unknown> = { ...actual };
-  for (const name of [
-    "appendFile",
-    "writeFile",
-    "mkdir",
-    "mkdtemp",
-    "rename",
-    "rm",
-    "rmdir",
-    "unlink",
-    "copyFile",
-    "cp",
-    "link",
-    "symlink",
-    "chmod",
-    "chown",
-    "truncate",
-    "utimes",
-    "lutimes",
-  ]) {
-    wrapped[name] = (...args: unknown[]) => {
+
+  function mutation<Args extends unknown[], Result>(
+    name: keyof typeof actual,
+    method: (...args: Args) => Result,
+  ) {
+    return (...args: Args) => {
       if (audit.active) {
         audit.writes.push(`promises.${name}`);
         throw new Error(`Unexpected filesystem mutation: ${name}`);
       }
-      return Reflect.apply(
-        actual[name as keyof typeof actual] as (...args: unknown[]) => unknown,
-        actual,
-        args,
-      );
+
+      return method.call(actual, ...args);
     };
   }
+
+  function read<Args extends unknown[], Result>(
+    name: keyof typeof actual,
+    method: (...args: Args) => Result,
+  ) {
+    return (...args: Args) => {
+      if (audit.active && String(args[0]).startsWith(audit.activeHome)) {
+        audit.activeHomeReads.push(`promises.${name}: ${String(args[0])}`);
+      }
+
+      return method.call(actual, ...args);
+    };
+  }
+
+  const wrapped = {
+    ...actual,
+    appendFile: mutation("appendFile", actual.appendFile),
+    writeFile: mutation("writeFile", actual.writeFile),
+    mkdir: mutation("mkdir", actual.mkdir),
+    mkdtemp: mutation("mkdtemp", actual.mkdtemp),
+    rename: mutation("rename", actual.rename),
+    rm: mutation("rm", actual.rm),
+    rmdir: mutation("rmdir", actual.rmdir),
+    unlink: mutation("unlink", actual.unlink),
+    copyFile: mutation("copyFile", actual.copyFile),
+    cp: mutation("cp", actual.cp),
+    link: mutation("link", actual.link),
+    symlink: mutation("symlink", actual.symlink),
+    chmod: mutation("chmod", actual.chmod),
+    chown: mutation("chown", actual.chown),
+    truncate: mutation("truncate", actual.truncate),
+    utimes: mutation("utimes", actual.utimes),
+    lutimes: mutation("lutimes", actual.lutimes),
+    readFile: read("readFile", actual.readFile),
+    stat: read("stat", actual.stat),
+    lstat: read("lstat", actual.lstat),
+    realpath: read("realpath", actual.realpath),
+    access: read("access", actual.access),
+    readdir: read("readdir", actual.readdir),
+    readlink: read("readlink", actual.readlink),
+  };
+
   // A hosted validator has no reason to obtain write-capable FileHandles.
-  wrapped.open = (...args: unknown[]) => {
+  wrapped.open = (...args: Parameters<typeof actual.open>) => {
     if (
       audit.active &&
       args[1] !== undefined &&
@@ -103,45 +166,26 @@ vi.mock("node:fs/promises", async () => {
       audit.writes.push("promises.open");
       throw new Error("Unexpected write-capable open");
     }
-    if (audit.active && String(args[0]).startsWith(audit.activeHome))
+
+    if (audit.active && String(args[0]).startsWith(audit.activeHome)) {
       audit.activeHomeReads.push(`promises.open: ${String(args[0])}`);
-    return Reflect.apply(actual.open, actual, args);
+    }
+
+    return actual.open(...args);
   };
-  for (const name of [
-    "readFile",
-    "stat",
-    "lstat",
-    "realpath",
-    "access",
-    "readdir",
-    "readlink",
-  ] as const) {
-    wrapped[name] = (...args: unknown[]) => {
-      if (audit.active && String(args[0]).startsWith(audit.activeHome))
-        audit.activeHomeReads.push(`promises.${name}: ${String(args[0])}`);
-      return Reflect.apply(actual[name], actual, args);
-    };
-  }
+
   return { ...wrapped, default: wrapped };
 });
 
-vi.mock("../../../scripts/factory/install-native.mjs", () => ({
-  installNative: () => {
-    audit.installerCalls++;
-    throw new Error("Hosted startup invoked the local installer");
-  },
-  runNativeCli: () => {
-    audit.installerCalls++;
-    throw new Error("Hosted startup invoked the installer CLI");
-  },
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Fail any spawn outside the inspected execute callback so hosted startup cannot launch an installer or an unreviewed command.
 vi.mock("node:child_process", async () => {
   const actual =
     await vi.importActual<typeof import("node:child_process")>(
       "node:child_process",
     );
+
   const wrapped = { ...actual };
+
   for (const name of [
     "spawn",
     "spawnSync",
@@ -160,20 +204,27 @@ vi.mock("node:child_process", async () => {
       },
     });
   }
+
   return { ...wrapped, default: wrapped };
 });
 
+const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+
 const roles = ["samson", "ezra", "bezalel", "micaiah", "luke", "agabus"];
+
 const nativeTools = [
   "collaboration.spawn_agent",
   "collaboration.followup_task",
   "collaboration.wait_agent",
   "update_plan",
 ];
+
 const skillRelative = "docs/ai/skills/samson-factory/SKILL.md";
 const protocolRelative = "docs/ai/skills/samson-factory/references/protocol.md";
+
 const policy =
   "<!-- BEGIN Samson coordination policy -->\nSamson alone coordinates; specialists report their own role.\n<!-- END Samson coordination policy -->\n";
+
 const roots: string[] = [];
 
 function fixture(consumption: "retained" | "mirror" = "retained") {
@@ -181,30 +232,39 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
   const root = fs.mkdtempSync(
     path.join(process.cwd(), ".factory-hosted-test-"),
   );
+
   roots.push(root);
   const sourceRoot = path.join(root, "retained");
   const home = path.join(root, "personal");
   const workspaceRoot = path.join(root, "workspace");
   const activeHome = path.join(root, "runtime");
+
   const consumedRoleRoot =
     consumption === "retained"
       ? path.join(sourceRoot, ".codex/agents")
       : path.join(root, "observed-handoff-mirror");
+
   function put(file: string, bytes: string | Uint8Array) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, bytes);
   }
+
   function pair(relative: string, bytes: string) {
     put(path.join(sourceRoot, relative), bytes);
+
     if (relative.startsWith(".codex/agents/")) {
       put(path.join(consumedRoleRoot, path.basename(relative)), bytes);
+
       return;
     }
+
     const installed = relative.startsWith("docs/")
       ? relative.replace("docs/ai/skills/", ".agents/skills/")
       : relative;
+
     put(path.join(home, installed), bytes);
   }
+
   pair(
     skillRelative,
     "---\nname: samson-factory\ndescription: Coordinator-only hosted startup guidance.\n---\n# Samson\nValidate retained assets read-only.\n",
@@ -213,6 +273,7 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
     protocolRelative,
     "# Native handoffs\nUse fresh own-role prompts and normal returns.\n",
   );
+
   for (const role of roles) {
     const identity = role[0].toUpperCase() + role.slice(1);
     pair(
@@ -220,11 +281,13 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
       `model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are ${identity}. Your only role is the assigned task."\n`,
     );
   }
+
   put(path.join(sourceRoot, ".codex/factory-AGENTS.md"), policy);
   put(
     path.join(workspaceRoot, "AGENTS.md"),
     `Personal workspace instructions\n${policy}`,
   );
+
   // No package.json/config.toml/.node-version exists in the retained package.
   return {
     root,
@@ -240,32 +303,104 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
 
 type Fixture = ReturnType<typeof fixture>;
 
+function checkStartupImports(source: string) {
+  const allowed = new Set([
+    "node:fs",
+    "node:crypto",
+    "node:child_process",
+    "node:path",
+  ]);
+
+  const indirect = new Set([
+    "require",
+    "createRequire",
+    "module",
+    "process",
+    "global",
+    "globalThis",
+    "eval",
+    "Function",
+    "constructor",
+  ]);
+
+  const file = ts.createSourceFile(
+    "validate-hosted-startup.mjs",
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.JS,
+  );
+
+  function visit(node: ts.Node): void {
+    if (ts.isImportDeclaration(node)) {
+      const specifier = node.moduleSpecifier;
+
+      if (!ts.isStringLiteral(specifier) || !allowed.has(specifier.text)) {
+        throw new Error(
+          "Hosted startup must only import its reviewed Node builtins",
+        );
+      }
+    }
+
+    if (
+      ts.isExportDeclaration(node) ||
+      ts.isImportEqualsDeclaration(node) ||
+      node.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node) && indirect.has(node.text))
+    ) {
+      throw new Error("Hosted startup must not load indirect dependencies");
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(file);
+}
+
+const startupSource = fs.readFileSync(
+  "scripts/factory/validate-hosted-startup.mjs",
+  "utf-8",
+);
+
+checkStartupImports(startupSource);
+
 async function invoke(
   f: Fixture,
-  overrides: Record<string, unknown> & {
+  overrides: {
+    unavailable?: string;
+    consumedRoleRoot?: string | number;
+    nativeTools?: string[];
+    expectedNodeVersion?: string;
+    expectedBunVersion?: string;
     parserFailure?: { command: "python3" | "bun"; stderr: string };
   } = {},
 ) {
   const { validateHostedStartup } =
     await import("../../../scripts/factory/validate-hosted-startup.mjs");
+
   const actualProcess =
     await vi.importActual<typeof import("node:child_process")>(
       "node:child_process",
     );
+
   const { unavailable, parserFailure, ...optionsOverride } = overrides;
+
   const execute = (
     command: string,
     args: string[],
-    options: Record<string, unknown>,
+    options: SpawnSyncOptionsWithStringEncoding,
   ) => {
     audit.processes.push([command, ...args].join(" "));
-    if (command === unavailable)
+
+    if (command === unavailable) {
       return {
         status: null,
         stdout: "",
         stderr: "",
         error: new Error("ENOENT"),
       };
+    }
+
     if (
       (command === "python3" &&
         args.includes("-B") &&
@@ -276,30 +411,44 @@ async function invoke(
         args[0] === "-e" &&
         args[1].includes("Bun.YAML.parse"))
     ) {
-      if (parserFailure?.command === command)
+      if (parserFailure?.command === command) {
         return { status: 1, stdout: "", stderr: parserFailure.stderr };
+      }
+
       return actualProcess.spawnSync(command, args, {
         ...options,
         shell: false,
       });
     }
-    const versions: Record<string, string> = {
-      bash: "GNU bash, version 5.2.0\n",
-      git: "git version 2.43.0\n",
-      gh: "gh version 2.60.0\n",
-      node: "v24.15.0\n",
-      bun: "1.4.0\n",
-      python3: "Python 3.11.0\n",
-    };
-    if (args.length !== 1 || args[0] !== "--version" || !(command in versions))
+
+    const versions = new Map(
+      Object.entries({
+        bash: "GNU bash, version 5.2.0\n",
+        git: "git version 2.43.0\n",
+        gh: "gh version 2.60.0\n",
+        node: "v24.15.0\n",
+        bun: "1.4.0\n",
+        python3: "Python 3.11.0\n",
+      }),
+    );
+
+    if (
+      args.length !== 1 ||
+      args[0] !== "--version" ||
+      !versions.has(command)
+    ) {
       throw new Error(`Uninspected process invocation: ${command}`);
-    return { status: 0, stdout: versions[command], stderr: "" };
+    }
+
+    return { status: 0, stdout: versions.get(command), stderr: "" };
   };
+
   audit.activeHome = f.activeHome;
   vi.stubEnv("CODEX_HOME", f.activeHome);
   audit.active = true;
+
   try {
-    return await validateHostedStartup({
+    const result = validateHostedStartup({
       ...f,
       nativeTools,
       expectedNodeVersion: "24.15.0",
@@ -307,6 +456,22 @@ async function invoke(
       execute,
       ...optionsOverride,
     });
+
+    return {
+      ...result,
+      roleInstructions: z
+        .record(z.string(), z.string())
+        .parse(result.roleInstructions),
+      requestedRoleSettings: z
+        .record(
+          z.string(),
+          z.looseObject({
+            model: z.string(),
+            model_reasoning_effort: z.string(),
+          }),
+        )
+        .parse(result.requestedRoleSettings),
+    };
   } finally {
     audit.active = false;
   }
@@ -314,64 +479,98 @@ async function invoke(
 
 afterEach(() => {
   audit.active = false;
+
   try {
-    expect(audit.writes).toEqual([]);
-    expect(audit.activeHomeReads).toEqual([]);
-    expect(audit.installerCalls).toBe(0);
-    expect(
+    assert.deepEqual(audit.writes, []);
+    assert.deepEqual(audit.unexpectedOperations, []);
+    assert.deepEqual(audit.activeHomeReads, []);
+    assert.strictEqual(audit.installerReads, 0);
+    assert.isFalse(
       audit.processes.some((command) =>
         /install-native|setup-cloud|\bcodex\b|app-server/.test(command),
       ),
-    ).toBe(false);
+    );
   } finally {
-    audit.writes.length =
-      audit.activeHomeReads.length =
-      audit.processes.length =
-        0;
-    audit.installerCalls = 0;
+    audit.writes.length = 0;
+    audit.unexpectedOperations.length = 0;
+    audit.activeHomeReads.length = 0;
+    audit.processes.length = 0;
+    audit.installerReads = 0;
     vi.unstubAllEnvs();
+
     for (const root of roots.splice(0)) {
       const runtime = path.join(root, "runtime");
-      if (fs.existsSync(runtime)) fs.chmodSync(runtime, 0o755);
+
+      if (fs.existsSync(runtime)) {
+        fs.chmodSync(runtime, 0o755);
+      }
+
       fs.rmSync(root, { recursive: true, force: true });
     }
   }
 });
 
-it.each(["absent", "read-only"])(
+test.each([
+  'import {installNative} from "./install-native.mjs"; try {installNative()} catch {}',
+  'import {run} from "./helper.mjs"; try {run()} catch {}',
+  'export * from "./helper.mjs"',
+  'try { require("./install-native.mjs").runNativeCli() } catch {}',
+  'import {createRequire} from "node:module"; const load=createRequire(import.meta.url); load("./helper.mjs")',
+  'try { (await import("./install-native.mjs")).installNative() } catch {}',
+  "try { await import(target) } catch {}",
+])(
+  "rejects unreviewed startup dependencies before evaluation: %s",
+  (source) => {
+    expect(() => checkStartupImports(source)).toThrow(/Hosted startup must/);
+  },
+);
+
+test.each(["absent", "read-only"])(
   "validates hosted startup with %s active CODEX_HOME without touching it",
   async (mode) => {
     const f = fixture();
+
     if (mode === "read-only") {
       fs.mkdirSync(f.activeHome);
       fs.chmodSync(f.activeHome, 0o555);
     }
+
     // The audit, rather than permissions/root privileges, proves zero attempts.
-    await invoke(f);
+    await expect(invoke(f)).resolves.toMatchObject({ nativeTools });
   },
 );
 
-it.each(["retained", "mirror"] as const)(
+test.each(["retained", "mirror"] as const)(
   "validates the observed %s consumed role directory without personal role copies",
   async (consumption) => {
     const f = fixture(consumption);
     expect(fs.existsSync(path.join(f.home, ".codex/agents"))).toBe(false);
     const result = await invoke(f);
+
     const roleAssets = result.assets.filter((asset: { path: string }) =>
       asset.path.endsWith(".toml"),
     );
+
     expect(roleAssets).toHaveLength(6);
+
     for (const role of roles) {
       expect(roleAssets).toContainEqual({
         path: path.join(f.sourceRoot, ".codex/agents", `${role}.toml`),
         consumedPath: path.join(f.consumedRoleRoot, `${role}.toml`),
-        sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        sha256: createHash("sha256")
+          .update(
+            fs.readFileSync(
+              path.join(f.sourceRoot, ".codex/agents", `${role}.toml`),
+            ),
+          )
+          .digest("hex"),
       });
       expect(result.requestedRoleSettings[role]).toEqual({
         model: "gpt-6.1-sol",
         model_reasoning_effort: "high",
       });
     }
+
     expect(result.roleInstructions).toEqual({
       samson: "You are Samson. Your only role is the assigned task.",
       ezra: "You are Ezra. Your only role is the assigned task.",
@@ -384,7 +583,7 @@ it.each(["retained", "mirror"] as const)(
   },
 );
 
-it.each([undefined, "", "   ", 17])(
+test.each([undefined, "", "   ", 17])(
   "blocks a missing or invalid explicit consumedRoleRoot: %s",
   async (consumedRoleRoot) => {
     await expect(invoke(fixture(), { consumedRoleRoot })).rejects.toThrow(
@@ -393,12 +592,14 @@ it.each([undefined, "", "   ", 17])(
   },
 );
 
-it("returns the exact parsed handoff instructions and hash of the consumed bytes", async () => {
+test("returns the exact parsed handoff instructions and hash of the consumed bytes", async () => {
   const f = fixture("mirror");
+
   // Independently fixed SHA-256 of this literal TOML, including its final newline.
   // The handoff preserves the parsed instruction's trailing spaces and newline.
   const bytes =
     'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = """\nYou are Ezra.\nKeep exact handoff whitespace.  \n"""\n';
+
   f.pair(".codex/agents/ezra.toml", bytes);
   const result = await invoke(f);
   expect(result.roleInstructions.ezra).toBe(
@@ -411,39 +612,51 @@ it("returns the exact parsed handoff instructions and hash of the consumed bytes
   });
 });
 
-it("ignores stale personal roles that explicit handoffs do not consume", async () => {
+test("ignores stale personal roles that explicit handoffs do not consume", async () => {
   const f = fixture("mirror");
-  for (const role of roles)
+
+  for (const role of roles) {
     f.put(
       path.join(f.home, ".codex/agents", `${role}.toml`),
       "stale malformed TOML",
     );
+  }
+
   const result = await invoke(f);
   expect(result.roleInstructions.ezra).toBe(
     "You are Ezra. Your only role is the assigned task.",
   );
-  for (const role of roles)
+
+  for (const role of roles) {
     expect(
       fs.readFileSync(
         path.join(f.home, ".codex/agents", `${role}.toml`),
-        "utf8",
+        "utf-8",
       ),
     ).toBe("stale malformed TOML");
+  }
 });
 
-it("compares personal roles when the supported loader actually consumes that directory", async () => {
+test("compares personal roles when the supported loader actually consumes that directory", async () => {
   const f = fixture("mirror");
   const personalRoleRoot = path.join(f.home, ".codex/agents");
-  for (const role of roles)
+
+  for (const role of roles) {
     f.put(
       path.join(personalRoleRoot, `${role}.toml`),
       fs.readFileSync(path.join(f.consumedRoleRoot, `${role}.toml`)),
     );
+  }
+
   const result = await invoke(f, { consumedRoleRoot: personalRoleRoot });
   expect(result.assets).toContainEqual({
     path: path.join(f.sourceRoot, ".codex/agents/ezra.toml"),
     consumedPath: path.join(personalRoleRoot, "ezra.toml"),
-    sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    sha256: createHash("sha256")
+      .update(
+        fs.readFileSync(path.join(f.sourceRoot, ".codex/agents/ezra.toml")),
+      )
+      .digest("hex"),
   });
   f.put(path.join(personalRoleRoot, "ezra.toml"), 'model = "unreviewed"\n');
   await expect(
@@ -455,7 +668,7 @@ it("compares personal roles when the supported loader actually consumes that dir
   ).rejects.toThrow(/BLOCKED.*ezra/i);
 });
 
-it.each([skillRelative, protocolRelative])(
+test.each([skillRelative, protocolRelative])(
   "blocks missing, empty or mismatched coordinator asset %s",
   async (relative) => {
     for (const invalid of [
@@ -465,15 +678,22 @@ it.each([skillRelative, protocolRelative])(
       "mismatch",
     ]) {
       const f = fixture();
+
       const installed = path.join(
         f.home,
         relative.replace("docs/ai/skills/", ".agents/skills/"),
       );
-      if (invalid === "missing-source")
+
+      if (invalid === "missing-source") {
         fs.rmSync(path.join(f.sourceRoot, relative));
-      else if (invalid === "missing-personal") fs.rmSync(installed);
-      else if (invalid === "empty") f.pair(relative, "");
-      else f.put(installed, "Unreviewed coordinator guidance\n");
+      } else if (invalid === "missing-personal") {
+        fs.rmSync(installed);
+      } else if (invalid === "empty") {
+        f.pair(relative, "");
+      } else {
+        f.put(installed, "Unreviewed coordinator guidance\n");
+      }
+
       await expect(invoke(f)).rejects.toThrow(
         /BLOCKED.*(?:skill|protocol|coordinator|SKILL)/i,
       );
@@ -481,7 +701,7 @@ it.each([skillRelative, protocolRelative])(
   },
 );
 
-it.each([
+test.each([
   {
     defect: "wrong skill name",
     relative: skillRelative,
@@ -546,32 +766,41 @@ it.each([
   },
 );
 
-it.each(roles)(
+test.each(roles)(
   "blocks missing or drifted source/consumed %s role",
   async (role) => {
-    for (const target of ["source", "consumed"])
+    for (const target of ["source", "consumed"]) {
       for (const defect of ["missing", "drift", "empty", "invalid-utf8"]) {
         const f = fixture("mirror");
+
         const file = path.join(
           target === "source"
             ? path.join(f.sourceRoot, ".codex/agents")
             : f.consumedRoleRoot,
           `${role}.toml`,
         );
-        if (defect === "missing") fs.rmSync(file);
-        else if (defect === "empty") f.put(file, " \n");
-        else if (defect === "invalid-utf8") f.put(file, Uint8Array.of(0xff));
-        else
-          // Still valid TOML with the same identity/settings: content drift blocks.
-          f.put(file, fs.readFileSync(file, "utf8") + "# unreviewed drift\n");
+
+        if (defect === "missing") {
+          fs.rmSync(file);
+        } else if (defect === "empty") {
+          f.put(file, " \n");
+        } else if (defect === "invalid-utf8") {
+          f.put(file, Uint8Array.of(0xff));
+        } else
+        // Still valid TOML with the same identity/settings: content drift blocks.
+        {
+          f.put(file, `${fs.readFileSync(file, "utf-8")}# unreviewed drift\n`);
+        }
+
         await expect(invoke(f)).rejects.toThrow(
           new RegExp(`BLOCKED.*${role}`, "i"),
         );
       }
+    }
   },
 );
 
-it.each(roles)(
+test.each(roles)(
   "blocks matching source/consumed %s roles with invalid TOML, identity or own settings",
   async (role) => {
     const valid = {
@@ -579,6 +808,7 @@ it.each(roles)(
       model_reasoning_effort: '"high"',
       developer_instructions: `"You are ${role}. Your only role is the assigned task."`,
     };
+
     const invalid: (string | Uint8Array)[] = [
       'model = "unterminated',
       "",
@@ -586,20 +816,23 @@ it.each(roles)(
       Uint8Array.of(0xff),
       'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are SomeoneElse."\n',
     ];
+
     for (const key of Object.keys(valid)) {
       for (const value of [undefined, '""', '"   "', "17", "true", "[]"]) {
-        const fields: Record<string, string | undefined> = {
+        const fields = {
           ...valid,
           [key]: value,
         };
+
         invalid.push(
-          Object.entries(fields)
+          `${Object.entries(fields)
             .filter(([, entry]) => entry !== undefined)
             .map(([name, entry]) => `${name} = ${entry}`)
-            .join("\n") + "\n",
+            .join("\n")}\n`,
         );
       }
     }
+
     for (const bytes of invalid) {
       const f = fixture("mirror");
       f.put(path.join(f.sourceRoot, ".codex/agents", `${role}.toml`), bytes);
@@ -611,7 +844,7 @@ it.each(roles)(
   },
 );
 
-it.each(
+test.each(
   roles.flatMap((role) =>
     ["-Samson", "/Samson"].map((suffix) => ({ role, suffix })),
   ),
@@ -632,7 +865,7 @@ it.each(
   },
 );
 
-it.each(
+test.each(
   roles.flatMap((role) =>
     [
       { delimiter: "period", ending: ". Your only role is the assigned task." },
@@ -663,7 +896,7 @@ it.each(
   },
 );
 
-it.each(nativeTools)(
+test.each(nativeTools)(
   "blocks unavailable registered tool %s",
   async (missing) => {
     await expect(
@@ -676,7 +909,7 @@ it.each(nativeTools)(
   },
 );
 
-it.each(["bash", "git", "gh", "node", "bun", "python3"])(
+test.each(["bash", "git", "gh", "node", "bun", "python3"])(
   "blocks missing executable %s",
   async (missing) => {
     await expect(invoke(fixture(), { unavailable: missing })).rejects.toThrow(
@@ -685,7 +918,7 @@ it.each(["bash", "git", "gh", "node", "bun", "python3"])(
   },
 );
 
-it.each([
+test.each([
   "ModuleNotFoundError: No module named 'tomllib'\n",
   "Python 3.11 or later is required\n",
 ])("explains a stderr-only Python parser failure: %s", async (stderr) => {
@@ -694,43 +927,52 @@ it.each([
   ).rejects.toThrow(/BLOCKED.*python3.*(?:3\.11.*tomllib|tomllib.*3\.11)/i);
 });
 
-it.each(["python3", "bun"] as const)(
+test.each(["python3", "bun"] as const)(
   "%s parser failure diagnostics do not disclose supplied stderr metadata",
   async (command) => {
     const f = fixture();
     const marker = "PRIVATE_RETAINED_INPUT_FIXTURE_1955";
-    if (command === "bun")
+
+    if (command === "bun") {
       f.pair(
         skillRelative,
         `---\nname: samson-factory\ndescription: ${marker}\n---\n# Samson\nValidate retained assets read-only.\n`,
       );
-    else
+    } else {
       f.pair(
         ".codex/agents/samson.toml",
         `model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are Samson. ${marker}"\n`,
       );
+    }
+
     async function message(stderr: string) {
+      let failure: unknown;
+
       try {
         await invoke(f, { parserFailure: { command, stderr } });
       } catch (error) {
-        expect(error).toBeInstanceOf(Error);
-        const text = (error as Error).message;
-        expect(text).toMatch(/BLOCKED/);
-        expect(text).toContain(command);
-        return text;
+        failure = error;
       }
-      throw new Error("Expected hosted startup to block on parser failure");
+
+      assert.instanceOf(failure, Error);
+      expect(failure.message).toMatch(/BLOCKED/);
+      expect(failure.message).toContain(command);
+
+      return failure.message;
     }
+
     const generic = await message("Parser failed\n");
+
     const privateInput = await message(
       `Parser failed while reading description: ${marker}\n`,
     );
+
     expect(privateInput).not.toContain(marker);
     expect(privateInput).toBe(generic);
   },
 );
 
-it.each(["node", "bun"])("blocks a version mismatch for %s", async (tool) => {
+test.each(["node", "bun"])("blocks a version mismatch for %s", async (tool) => {
   await expect(
     invoke(fixture(), {
       [tool === "node" ? "expectedNodeVersion" : "expectedBunVersion"]:
@@ -739,7 +981,7 @@ it.each(["node", "bun"])("blocks a version mismatch for %s", async (tool) => {
   ).rejects.toThrow(new RegExp(`BLOCKED.*${tool}`, "i"));
 });
 
-it.each(["expectedNodeVersion", "expectedBunVersion"])(
+test.each(["expectedNodeVersion", "expectedBunVersion"])(
   "requires explicit reviewed pin %s",
   async (pin) => {
     await expect(invoke(fixture(), { [pin]: undefined })).rejects.toThrow(
@@ -748,19 +990,23 @@ it.each(["expectedNodeVersion", "expectedBunVersion"])(
   },
 );
 
-it.each(["missing", "malformed", "mismatch"])(
+test.each(["missing", "malformed", "mismatch"])(
   "blocks %s workspace coordination policy",
   async (invalid) => {
     const f = fixture();
     const file = path.join(f.workspaceRoot, "AGENTS.md");
-    if (invalid === "missing") fs.rmSync(file);
-    else
+
+    if (invalid === "missing") {
+      fs.rmSync(file);
+    } else {
       f.put(
         file,
         invalid === "malformed"
           ? "<!-- BEGIN Samson coordination policy -->\n"
           : policy.replace("Samson alone", "Anyone"),
       );
+    }
+
     await expect(invoke(f)).rejects.toThrow(
       /BLOCKED.*(?:policy|AGENTS|coordination)/i,
     );

@@ -1,4 +1,5 @@
 import type { CurrencyFoundationTables } from "./currency-foundation.generated";
+import type { JsonObject } from "./json";
 
 /**
  * MULTI-TENANCY APPROACH
@@ -39,31 +40,32 @@ export type UserRole =
   | "admin"
   | "staff"
   | "super_admin";
+
 export type MembershipRole = "donor" | "missionary" | "staff";
+
 export type StaffSubrole =
   | "finance"
   | "mobilizer"
   | "development"
   | "hr"
   | "member_care";
+
 export type DonationStatus =
   | "pending"
   | "processing"
   | "completed"
   | "failed"
   | "refunded";
+
 export type GivingFrequency =
   | "weekly"
   | "biweekly"
   | "monthly"
   | "quarterly"
   | "yearly";
-export type DonationSource =
-  | "direct"
-  | "one_time"
-  | "pledge"
-  | "import"
-  | string;
+
+export type DonationSource = string;
+
 export type MoneyCents = number;
 
 export interface Profile {
@@ -99,7 +101,7 @@ export interface Tenant {
   name: string;
   slug: string;
   org_post_visibility: OrgPostVisibility;
-  org_settings: Record<string, unknown>;
+  org_settings: JsonObject;
   stripe_secret_key: string | null;
   stripe_publishable_key: string | null;
   stripe_webhook_secret: string | null;
@@ -389,7 +391,7 @@ export interface Donor {
   location: string | null;
   type: string | null;
   status: string | null;
-  giving_preferences: Record<string, unknown>;
+  giving_preferences: JsonObject;
   total_given: MoneyCents;
   first_gift_date: string | null;
   last_gift_date: string | null;
@@ -399,8 +401,8 @@ export interface Donor {
   joined_date: string | null;
   tags: string[] | null;
   score: number | null;
-  address: Record<string, unknown> | null;
-  work_address: Record<string, unknown> | null;
+  address: JsonObject | null;
+  work_address: JsonObject | null;
   website: string | null;
   organization: string | null;
   title: string | null;
@@ -604,12 +606,12 @@ export interface ContributionCorrection {
   reason: string;
   source_surface: ContributionOperationSourceSurface;
   actor_profile_id: string | null;
-  before_summary: Record<string, unknown>;
-  after_summary: Record<string, unknown>;
-  provider_outcome: Record<string, unknown>;
-  donor_visible_effect: Record<string, unknown>;
-  receipt_effect: Record<string, unknown>;
-  statement_effect: Record<string, unknown>;
+  before_summary: JsonObject;
+  after_summary: JsonObject;
+  provider_outcome: JsonObject;
+  donor_visible_effect: JsonObject;
+  receipt_effect: JsonObject;
+  statement_effect: JsonObject;
   audit_event_id: string | null;
   created_at: string;
   applied_at: string | null;
@@ -630,11 +632,11 @@ export interface ContributionOperationAuditEvent {
   source_surface: ContributionOperationSourceSurface;
   reason: string | null;
   confirmation_label: string | null;
-  policy_snapshot: Record<string, unknown>;
-  before_snapshot: Record<string, unknown>;
-  after_snapshot: Record<string, unknown>;
-  provider_outcome: Record<string, unknown>;
-  downstream_effects: Record<string, unknown>;
+  policy_snapshot: JsonObject;
+  before_snapshot: JsonObject;
+  after_snapshot: JsonObject;
+  provider_outcome: JsonObject;
+  downstream_effects: JsonObject;
   related_task_ids: string[];
   related_batch_id: string | null;
   correlation_id: string;
@@ -648,7 +650,7 @@ export interface ContributionAdjustment {
   correction_id: string | null;
   adjustment_type: string;
   status: "applied" | "reversed";
-  effective_values: Record<string, unknown>;
+  effective_values: JsonObject;
   reason: string;
   actor_profile_id: string | null;
   source_surface: ContributionOperationSourceSurface;
@@ -680,7 +682,7 @@ export interface ContributionCorrectionRequest {
   requester_assignment_id: string | null;
   request_command_id: string | null;
   action_type: string;
-  payload: Record<string, unknown>;
+  payload: JsonObject;
   reason: string;
   requested_by_profile_id: string | null;
   source_surface: ContributionOperationSourceSurface;
@@ -694,7 +696,7 @@ export interface ContributionCorrectionRequest {
     | "decision_refused";
   expected_revision: string | null;
   idempotency_key: string | null;
-  receipt_delivery_proposal: Record<string, unknown>;
+  receipt_delivery_proposal: JsonObject;
   decided_by_profile_id: string | null;
   decided_at: string | null;
   decision_reason: string | null;
@@ -735,7 +737,7 @@ export interface ContributionApprovalNotification {
   channel: "in_app" | "email";
   kind: "approval_requested" | "reminder" | "escalation" | "outcome";
   dedupe_key: string;
-  payload: Record<string, unknown>;
+  payload: JsonObject;
   created_at: string;
 }
 
@@ -788,7 +790,7 @@ export interface ContributionNotificationEvent {
   template_variant: string | null;
   template_version: number | null;
   decision: ContributionNotificationDecision;
-  policy_snapshot: Record<string, unknown>;
+  policy_snapshot: JsonObject;
   suppression_reason: string | null;
   personal_note_present: boolean;
   recipient_donor_id: string | null;
@@ -809,7 +811,9 @@ export type MissionControlTaskStatus =
   | "completed"
   | "dismissed"
   | "suppressed";
+
 export type MissionControlTaskUrgency = "normal" | "high" | "critical";
+
 export type MissionControlAttentionStatus =
   | "open"
   | "resolved"
@@ -856,7 +860,7 @@ export interface MissionControlTaskLink {
   record_type: string;
   record_id: string;
   relationship: string | null;
-  metadata: Record<string, unknown>;
+  metadata: JsonObject;
   created_at: string;
 }
 
@@ -869,7 +873,7 @@ export interface MissionControlAttentionItem {
   status: MissionControlAttentionStatus;
   task_id: string | null;
   summary: string;
-  details: Record<string, unknown>;
+  details: JsonObject;
   first_seen_at: string;
   last_seen_at: string;
   resolved_at: string | null;
@@ -880,6 +884,7 @@ export interface MissionControlAttentionItem {
 }
 
 export type MissionControlAutomationMode = "simple" | "advanced";
+
 export type MissionControlAutomationRunMode = "automatic" | "review_first";
 
 export interface MissionControlAutomationRule {
@@ -888,13 +893,13 @@ export interface MissionControlAutomationRule {
   name: string;
   description: string | null;
   mode: MissionControlAutomationMode;
-  trigger: Record<string, unknown>;
+  trigger: JsonObject;
   conditions: unknown[];
   actions: unknown[];
   run_mode: MissionControlAutomationRunMode;
-  reviewer_policy: Record<string, unknown>;
-  failure_policy: Record<string, unknown>;
-  activity_log_policy: Record<string, unknown>;
+  reviewer_policy: JsonObject;
+  failure_policy: JsonObject;
+  activity_log_policy: JsonObject;
   enabled: boolean;
   activation_status: string;
   version: number;
@@ -913,7 +918,7 @@ export interface MissionControlAutomationActivityLog {
   tenant_id: string;
   rule_id: string | null;
   run_id: string | null;
-  trigger: Record<string, unknown>;
+  trigger: JsonObject;
   matched_records: unknown[];
   attempted_actions: unknown[];
   completed_actions: unknown[];
@@ -932,9 +937,11 @@ export type ContributionOperationBatchStatus =
   | "complete_with_issues"
   | "failed"
   | "cancelled";
+
 export type ContributionOperationBatchExecutionMode =
   | "immediate"
   | "background";
+
 export type ContributionOperationBatchItemStatus =
   | "pending"
   | "running"
@@ -948,10 +955,10 @@ export interface ContributionOperationBatch {
   operation: string;
   risk_level: "low" | "high";
   source_surface: string;
-  selection_snapshot: Record<string, unknown>;
-  preview_snapshot: Record<string, unknown>;
+  selection_snapshot: JsonObject;
+  preview_snapshot: JsonObject;
   preview_skipped: boolean;
-  confirmation_snapshot: Record<string, unknown>;
+  confirmation_snapshot: JsonObject;
   reason: string | null;
   status: ContributionOperationBatchStatus;
   execution_mode: ContributionOperationBatchExecutionMode;
@@ -982,8 +989,8 @@ export interface ContributionOperationBatchItem {
   skip_reason: string | null;
   error_code: string | null;
   error_message: string | null;
-  payload: Record<string, unknown>;
-  result: Record<string, unknown>;
+  payload: JsonObject;
+  result: JsonObject;
   operation_audit_event_id: string | null;
   task_id: string | null;
   processed_at: string | null;
@@ -999,8 +1006,8 @@ export interface Campaign {
   story: string | null;
   channel: string;
   status: string;
-  audience_filter: Record<string, unknown>;
-  metadata: Record<string, unknown>;
+  audience_filter: JsonObject;
+  metadata: JsonObject;
   goal_amount: MoneyCents;
   current_amount: MoneyCents;
   share_url: string | null;
@@ -1026,7 +1033,7 @@ export interface NotificationQueueItem {
   notification_type: string;
   channel: string;
   template_key: string | null;
-  payload: Record<string, unknown>;
+  payload: JsonObject;
   dedupe_key: string | null;
   status: string;
   attempts: number;
@@ -1098,7 +1105,7 @@ export interface PledgeChargeAttempt {
   currency: string;
   scheduled_for_date: string;
   stripe_payment_intent_id: string | null;
-  gateway_response: Record<string, unknown>;
+  gateway_response: JsonObject;
   error_code: string | null;
   error_message: string | null;
   attempted_at: string;

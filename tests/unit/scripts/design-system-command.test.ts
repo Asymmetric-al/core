@@ -20,6 +20,7 @@ describe("workspace-aware design-system lint command", () => {
       cwd: path.join(rootDir, "apps/donor"),
       args: ["app/global-not-found.tsx", "--format", "json"],
     });
+
     expect(invocation.cwd).toBe(rootDir);
     expect(invocation.args).toContain("--no-config-lookup");
     expect(invocation.args).toContain(
@@ -45,7 +46,7 @@ describe("workspace-aware design-system lint command", () => {
     (flag) => {
       expect(() =>
         lintInvocation({ rootDir, cwd: rootDir, args: [flag] }),
-      ).toThrow();
+      ).toThrow(/Unknown option/);
     },
   );
 
@@ -55,6 +56,7 @@ describe("workspace-aware design-system lint command", () => {
       cwd: rootDir,
       args: ["packages/api/src/example.ts", "--fix"],
     });
+
     expect(invocation.workspaces).toEqual([]);
     expect(invocation.args).toContain("--fix");
   });
@@ -65,6 +67,7 @@ describe("workspace-aware design-system lint command", () => {
       cwd: path.join(rootDir, "apps/donor"),
       args: ["components/**/*.tsx"],
     });
+
     expect(invocation.workspaces).toEqual(["apps/donor"]);
   });
 
@@ -88,42 +91,43 @@ describe("workspace-aware design-system lint command", () => {
       validateSuppressions({
         "apps/donor/components/old.tsx": { "no-debugger": { count: 1 } },
       }),
-    ).toThrow();
+    ).toThrow("Invalid or unrelated suppression");
     expect(() =>
       validateSuppressions({
         "packages/api/src/old.ts": { "shadcn/no-restyle": { count: 1 } },
       }),
-    ).toThrow();
+    ).toThrow("Suppression path is outside first-party UI");
     expect(() =>
       validateSuppressions({
         "apps/donor/../other.tsx": { "shadcn/no-restyle": { count: 1 } },
       }),
-    ).toThrow();
+    ).toThrow("Suppression path is outside first-party UI");
     expect(() =>
       validateSuppressions({
         "apps/donor/components/old.tsx": { "shadcn/no-restyle": { count: -1 } },
       }),
-    ).toThrow();
+    ).toThrow("Invalid or unrelated suppression");
   });
 
   it("fails closed on the plugin's operational warnings and preserves native statuses", async () => {
     const temporary = await mkdtemp(
       path.join(os.tmpdir(), "core-lint-stderr-"),
     );
+
     try {
       const script = path.join(temporary, "probe.mjs");
       await writeFile(
         script,
         'console.warn("[@shadcn/lint] theme unavailable");',
       );
-      expect(await runCheckedProcess(script, [], temporary)).toBe(2);
+      await expect(runCheckedProcess(script, [], temporary)).resolves.toBe(2);
       await writeFile(
         script,
         'console.warn("an unrelated tool warning contains error");',
       );
-      expect(await runCheckedProcess(script, [], temporary)).toBe(0);
+      await expect(runCheckedProcess(script, [], temporary)).resolves.toBe(0);
       await writeFile(script, "process.exitCode = 1;");
-      expect(await runCheckedProcess(script, [], temporary)).toBe(1);
+      await expect(runCheckedProcess(script, [], temporary)).resolves.toBe(1);
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
@@ -133,6 +137,7 @@ describe("workspace-aware design-system lint command", () => {
     const temporary = await mkdtemp(
       path.join(os.tmpdir(), "core-lint-phases-"),
     );
+
     try {
       await mkdir(path.join(temporary, "tooling/eslint-config"), {
         recursive: true,
@@ -150,14 +155,14 @@ describe("workspace-aware design-system lint command", () => {
         "export default [];",
       );
       const report = path.join(temporary, "report.json");
-      expect(
-        await runLint({
+      await expect(
+        runLint({
           rootDir: temporary,
           cwd: path.join(temporary, "apps/donor"),
           args: ["--format", "json", "--output-file", report],
         }),
-      ).toBe(2);
-      await expect(access(report)).rejects.toThrow();
+      ).resolves.toBe(2);
+      await expect(access(report)).rejects.toThrow(/ENOENT/);
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }

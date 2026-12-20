@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 // Use the UI package's context under Bun's isolated peer graph.
 import {
@@ -14,7 +14,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { CommentsDialog } from "../../../../packages/ui/components/ministry-update/comments-dialog";
 import type {
@@ -22,48 +22,48 @@ import type {
   UpdateComment,
 } from "../../../../packages/ui/components/ministry-update/engagement-transport";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
-  Toaster: () => null,
-}));
-
 const clients: QueryClient[] = [];
+
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
-  vi.mocked(toast.error).mockClear();
 });
 
 function renderComments(transport: EngagementTransport) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+
   clients.push(client);
+
   return render(
     <QueryClientProvider client={client}>
       <CommentsDialog
         updateId="update-1"
         transport={transport}
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />
     </QueryClientProvider>,
   );
 }
 
-it("communicates pending comment submission without allowing a duplicate", async () => {
+test("communicates pending comment submission without allowing a duplicate", async () => {
   let accept: (value: { persisted: false }) => void = () => {};
+
   const addComment = vi.fn(
     () =>
       new Promise<{ persisted: false }>((resolve) => {
         accept = resolve;
       }),
   );
+
   const transport: EngagementTransport = {
     listComments: vi.fn().mockResolvedValue([]),
     addComment,
     setReaction: vi.fn().mockResolvedValue({ applied: true }),
   };
+
   renderComments(transport);
   await screen.findByText("No comments yet. Be the first to comment!");
   const input = screen.getByRole("textbox", { name: "Comment text" });
@@ -75,23 +75,27 @@ it("communicates pending comment submission without allowing a duplicate", async
   );
   const submit = screen.getByRole("button", { name: "Send comment" });
   expect(submit.hasAttribute("disabled")).toBe(true);
-  fireEvent.submit(submit.closest("form")!);
-  expect(addComment).toHaveBeenCalledTimes(1);
+  const form = submit.closest("form");
+  assert.isNotNull(form);
+  fireEvent.submit(form);
+  expect(addComment).toHaveBeenCalledOnce();
   accept({ persisted: false });
   await screen.findByText("Thanks for the update");
 });
 
 function pendingPosts() {
-  const posts: Array<{
+  const posts: {
     accept: (value: { persisted: false }) => void;
     fail: (error: Error) => void;
-  }> = [];
+  }[] = [];
+
   const addComment = vi.fn(
     () =>
-      new Promise<{ persisted: false }>((accept, fail) => {
-        posts.push({ accept, fail });
+      new Promise<{ persisted: false }>((resolve, reject) => {
+        posts.push({ accept: resolve, fail: reject });
       }),
   );
+
   return { posts, addComment };
 }
 
@@ -102,13 +106,18 @@ async function composer(addComment: EngagementTransport["addComment"]) {
     setReaction: vi.fn().mockResolvedValue({ applied: true }),
   });
   await screen.findByText("No comments yet. Be the first to comment!");
+
   const input = screen.getByRole<HTMLInputElement>("textbox", {
     name: "Comment text",
   });
-  return { input, form: input.closest("form")! };
+
+  const form = input.closest("form");
+  assert.isNotNull(form);
+
+  return { input, form };
 }
 
-it("keeps focus in the composer while a comment posts, then returns it to the cleared input for the next one", async () => {
+test("keeps focus in the composer while a comment posts, then returns it to the cleared input for the next one", async () => {
   const { posts, addComment } = pendingPosts();
   const { input, form } = await composer(addComment);
 
@@ -122,7 +131,9 @@ it("keeps focus in the composer while a comment posts, then returns it to the cl
   expect(input.hasAttribute("disabled")).toBe(true);
   expect(document.activeElement).toBe(form);
 
-  await act(async () => posts[0]!.accept({ persisted: false }));
+  const firstPost = posts[0];
+  assert.isDefined(firstPost);
+  await act(async () => firstPost.accept({ persisted: false }));
   await screen.findByText("Praying for the team");
   expect(input.hasAttribute("disabled")).toBe(false);
   expect(input.value).toBe("");
@@ -134,13 +145,17 @@ it("keeps focus in the composer while a comment posts, then returns it to the cl
   send.focus();
   fireEvent.click(send);
   await waitFor(() => expect(document.activeElement).toBe(form));
-  await act(async () => posts[1]!.accept({ persisted: false }));
+  const secondPost = posts[1];
+  assert.isDefined(secondPost);
+  await act(async () => secondPost.accept({ persisted: false }));
   await screen.findByText("And for the clinic");
   expect(input.value).toBe("");
   expect(document.activeElement).toBe(input);
 });
 
-it("returns focus to where the comment was sent from when it fails, keeping the text and saying it failed", async () => {
+test("returns focus to where the comment was sent from when it fails, keeping the text and saying it failed", async () => {
+  const toastStart = toast.getHistory().length;
+  const notificationId: unknown = expect.any(Number);
   const { posts, addComment } = pendingPosts();
   const { input, form } = await composer(addComment);
 
@@ -149,29 +164,42 @@ it("returns focus to where the comment was sent from when it fails, keeping the 
   send.focus();
   fireEvent.click(send);
   await waitFor(() => expect(document.activeElement).toBe(form));
-  await act(async () => posts[0]!.fail(new Error("Offline")));
+  const firstPost = posts[0];
+  assert.isDefined(firstPost);
+  await act(async () => firstPost.fail(new Error("Offline")));
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
-  expect(toast.error).toHaveBeenCalledWith(
-    "Couldn't add your comment. Please try again.",
-  );
+  expect(toast.getHistory().slice(toastStart)).toContainEqual({
+    type: "error",
+    title: "Couldn't add your comment. Please try again.",
+    dismissible: true,
+    id: notificationId,
+  });
   expect(input.value).toBe("Thank you");
   expect(document.activeElement).toBe(send);
 
   input.focus();
   fireEvent.submit(form);
   await waitFor(() => expect(document.activeElement).toBe(form));
-  await act(async () => posts[1]!.fail(new Error("Offline")));
+  const secondPost = posts[1];
+  assert.isDefined(secondPost);
+  await act(async () => secondPost.fail(new Error("Offline")));
   await waitFor(() => expect(input.hasAttribute("disabled")).toBe(false));
-  expect(toast.error).toHaveBeenCalledTimes(2);
+  expect(
+    toast
+      .getHistory()
+      .slice(toastStart)
+      .filter((entry) => "type" in entry && entry.type === "error"),
+  ).toHaveLength(2);
   expect(input.value).toBe("Thank you");
   expect(document.activeElement).toBe(input);
 });
 
-it("shows a comment fetch failure distinctly from an empty thread and supports retry", async () => {
+test("shows a comment fetch failure distinctly from an empty thread and supports retry", async () => {
   const listComments = vi
     .fn()
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValue([]);
+
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   expect((await screen.findByRole("alert")).textContent).toContain(
     "Couldn't load comments",
@@ -191,12 +219,14 @@ type Attempt = {
 
 function deferredComments() {
   const attempts: Attempt[] = [];
+
   const listComments = vi.fn(
     () =>
       new Promise<UpdateComment[]>((resolve, reject) => {
         attempts.push({ resolve, reject });
       }),
   );
+
   return { attempts, listComments };
 }
 
@@ -212,11 +242,13 @@ const comment: UpdateComment = {
   },
 };
 
-it("keeps focus in the dialog through a retry that loads from nothing: the heading while loading, the new Try again on failure", async () => {
+test("keeps focus in the dialog through a retry that loads from nothing: the heading while loading, the new Try again on failure", async () => {
   const { attempts, listComments } = deferredComments();
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   await waitFor(() => expect(attempts).toHaveLength(1));
-  await act(async () => attempts[0]!.reject(new Error("Offline")));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.reject(new Error("Offline")));
   const heading = screen.getByRole("heading", { name: "Comments" });
 
   // With nothing cached the retry shows the spinner, which removes the button.
@@ -226,28 +258,39 @@ it("keeps focus in the dialog through a retry that loads from nothing: the headi
   await screen.findByRole("status", { name: "Loading" });
   expect(document.activeElement).toBe(heading);
 
-  await act(async () => attempts[1]!.reject(new Error("Offline")));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  await act(async () => secondAttempt.reject(new Error("Offline")));
   const secondRetry = await screen.findByRole("button", { name: "Try again" });
   expect(document.activeElement).toBe(secondRetry);
 
   fireEvent.click(secondRetry);
   await screen.findByRole("status", { name: "Loading" });
   expect(document.activeElement).toBe(heading);
-  await act(async () => attempts[2]!.resolve([comment]));
+  const thirdAttempt = attempts[2];
+  assert.isDefined(thirdAttempt);
+  await act(async () => thirdAttempt.resolve([comment]));
   await screen.findByText("Praying for you");
   expect(document.activeElement).toBe(heading);
 });
 
-it("keeps focus on Try again while a refetch of loaded comments retries, then lands on the heading", async () => {
+test("keeps focus on Try again while a refetch of loaded comments retries, then lands on the heading", async () => {
   const { attempts, listComments } = deferredComments();
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   await waitFor(() => expect(attempts).toHaveLength(1));
-  await act(async () => attempts[0]!.resolve([]));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.resolve([]));
   await screen.findByText("No comments yet. Be the first to comment!");
-  void clients[0]!.refetchQueries();
+  const client1 = clients[0];
+  assert.isDefined(client1);
+  const refetch = client1.refetchQueries();
   await waitFor(() => expect(attempts).toHaveLength(2));
-  await act(async () => attempts[1]!.reject(new Error("Offline")));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  await act(async () => secondAttempt.reject(new Error("Offline")));
 
+  await refetch;
   const retry = await screen.findByRole("button", { name: "Try again" });
   retry.focus();
   fireEvent.click(retry);
@@ -258,7 +301,9 @@ it("keeps focus on Try again while a refetch of loaded comments retries, then la
   expect(listComments).toHaveBeenCalledTimes(3);
 
   // A failed retry leaves the same button focused and ready again.
-  await act(async () => attempts[2]!.reject(new Error("Offline")));
+  const thirdAttempt = attempts[2];
+  assert.isDefined(thirdAttempt);
+  await act(async () => thirdAttempt.reject(new Error("Offline")));
   await waitFor(() =>
     expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
   );
@@ -267,7 +312,9 @@ it("keeps focus on Try again while a refetch of loaded comments retries, then la
   await waitFor(() => expect(attempts).toHaveLength(4));
   expect(document.activeElement).toBe(retry);
 
-  await act(async () => attempts[3]!.resolve([comment]));
+  const fourthAttempt = attempts[3];
+  assert.isDefined(fourthAttempt);
+  await act(async () => fourthAttempt.resolve([comment]));
   await screen.findByText("Praying for you");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(document.activeElement).toBe(

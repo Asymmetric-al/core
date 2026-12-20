@@ -19,14 +19,20 @@ export const MISSION_CONTROL_HREF = "/";
  * would send a person in two organizations to Mission Control's chooser and
  * lose where they were. Outside a Web Studio document it goes to `/`.
  */
-export function MissionControlLink(props: Omit<ComponentProps<"a">, "href">) {
+export function MissionControlLink({
+  children,
+  ...props
+}: Omit<ComponentProps<"a">, "href">) {
   const organization = useWebStudioOrganization();
+
   return (
     <a
       {...props}
       href={withAppBasePath(
         organization?.missionControlHref ?? MISSION_CONTROL_HREF,
       )}
-    />
+    >
+      {children}
+    </a>
   );
 }

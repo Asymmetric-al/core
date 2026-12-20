@@ -1,10 +1,10 @@
-import {
-  EVE_SPECIALIST_IDS,
-  type EveDelegationCap,
-  type EveDelegationDecision,
-  type EveSpecialistCatalogEntry,
-  type EveSpecialistId,
-  type EveWorkflowType,
+import { EVE_SPECIALIST_IDS } from "./types";
+import type {
+  EveDelegationCap,
+  EveDelegationDecision,
+  EveSpecialistCatalogEntry,
+  EveSpecialistId,
+  EveWorkflowType,
 } from "./types";
 
 const READ_ONLY_REPOSITORY_TOOLS = [
@@ -37,7 +37,7 @@ function specialist(input: {
     },
     evalGate: {
       suiteId: `eve-${input.id}`,
-      minimumScoreBps: 9_000,
+      minimumScoreBps: 9000,
     },
     routingKeywords: input.keywords,
     workflowTypes: input.workflows,
@@ -195,6 +195,7 @@ export function routeEveSpecialists(input: {
   workflowType: EveWorkflowType;
 }): EveSpecialistCatalogEntry[] {
   const query = input.query.toLocaleLowerCase("en-US");
+
   return EVE_SPECIALIST_IDS.map((id) => EVE_SPECIALIST_CATALOG[id])
     .filter((entry) => entry.workflowTypes.includes(input.workflowType))
     .map((entry) => ({
@@ -218,11 +219,14 @@ export function evaluateEveDelegationCap(input: {
   workflowType: EveWorkflowType;
 }): EveDelegationDecision {
   const cap = EVE_DELEGATION_CAPS[input.workflowType];
+
   if (input.currentDepth >= cap.maxDepth) {
     return { allowed: false, cap, reason: "depth_cap_reached" };
   }
+
   if (input.dispatchedSubagents >= cap.maxSubagents) {
     return { allowed: false, cap, reason: "subagent_cap_reached" };
   }
+
   return { allowed: true, cap };
 }

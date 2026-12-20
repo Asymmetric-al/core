@@ -1,3 +1,5 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -5,57 +7,40 @@ import {
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 
-const {
-  mockedCreateServerClient,
-  mockedGetUser,
-  mockedGetSession,
-  mockedGetSupabasePublicConfig,
-} = vi.hoisted(() => ({
-  mockedCreateServerClient: vi.fn(),
-  mockedGetUser: vi.fn(),
-  mockedGetSession: vi.fn(),
-  mockedGetSupabasePublicConfig: vi.fn(),
-}));
+const { mockedCreateServerClient, mockedGetUser, mockedGetSession } =
+  vi.hoisted(() => ({
+    mockedCreateServerClient: vi.fn(),
+    mockedGetUser: vi.fn(),
+    mockedGetSession: vi.fn(),
+  }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The donor proxy checks when a client is built and getUser is skipped, as well as how assignment answers change checkout and claim redirects.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: mockedCreateServerClient,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: mockedGetSupabasePublicConfig,
-}));
-
 const originalE2EAuthBypass = process.env.E2E_AUTH_BYPASS;
-const originalNodeEnv = process.env.NODE_ENV;
 const originalE2ESecret = process.env.E2E_AUTH_SECRET;
 const originalE2EAllowlist = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
 
-function createMockRequest(
+function proxyRequest(
   url: string,
   cookieMap?: Record<string, string>,
   hostHeader?: string,
 ) {
-  const nextUrl = new URL(url);
   const headers = new Headers();
+
   if (hostHeader) {
     headers.set("host", hostHeader);
   }
 
-  return {
-    headers,
-    url: nextUrl.href,
-    method: "GET",
-    nextUrl,
-    cookies: {
-      getAll: () => [],
-      set: vi.fn(),
-      get: vi.fn((name: string) =>
-        cookieMap && name in cookieMap
-          ? { name, value: cookieMap[name]! }
-          : undefined,
-      ),
-    },
-  };
+  const request = new NextRequest(url, { headers });
+
+  for (const [name, value] of Object.entries(cookieMap ?? {})) {
+    request.cookies.set(name, value);
+  }
+
+  return request;
 }
 
 async function invokeDonorProxy(
@@ -64,7 +49,8 @@ async function invokeDonorProxy(
   hostHeader?: string,
 ) {
   const { proxy } = await import("../../../apps/donor/proxy");
-  return proxy(createMockRequest(url, cookieMap, hostHeader) as never);
+
+  return await proxy(proxyRequest(url, cookieMap, hostHeader));
 }
 
 describe("apps/donor/proxy (auth middleware)", () => {
@@ -72,7 +58,6 @@ describe("apps/donor/proxy (auth middleware)", () => {
     vi.resetModules();
     vi.clearAllMocks();
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = "proxy-middleware-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedCreateServerClient.mockReturnValue({
@@ -84,22 +69,19 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = originalE2ESecret;
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalE2EAllowlist;
     vi.restoreAllMocks();
   });
 
   it("sends a verified login with zero assignments to the claim page, while refusing operators and failed reads", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     mockedGetUser.mockResolvedValue({
       data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
     });
+
     for (const [operator, history, expected] of [
       [false, false, "/auth/claim"],
       [false, true, "/no-access"],
@@ -108,24 +90,30 @@ describe("apps/donor/proxy (auth middleware)", () => {
       [null, false, "/no-access"],
     ] as const) {
       const rpc = vi.fn(async (name: string) => {
-        if (name === "current_user_assignments")
+        if (name === "current_user_assignments") {
           return { data: [], error: null };
+        }
+
         const data =
           name === "caller_is_platform_operator" ? operator : history;
+
         return { data, error: data === null ? { message: "offline" } : null };
       });
+
       mockedCreateServerClient.mockReturnValue({
         auth: { getUser: mockedGetUser, getSession: mockedGetSession },
         rpc,
       });
+
       const response = await invokeDonorProxy(
         "https://give.asymmetric.al/donor-dashboard",
       );
+
       expect(
         rpc.mock.calls.filter(([name]) => name === "caller_has_donor_history"),
       ).toHaveLength(operator === false ? 1 : 0);
       expect(response.headers.get("location")).toBe(
-        "https://give.asymmetric.al" + expected,
+        `https://give.asymmetric.al${expected}`,
       );
     }
   });
@@ -134,17 +122,14 @@ describe("apps/donor/proxy (auth middleware)", () => {
     const response = await invokeDonorProxy(
       "https://hope-mission.example/auth/claim",
     );
+
     expect(response.status).toBe(404);
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(mockedGetUser).not.toHaveBeenCalled();
   });
 
   it("redirects unauthenticated protected routes to login with next param", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const response = await invokeDonorProxy(
@@ -158,15 +143,15 @@ describe("apps/donor/proxy (auth middleware)", () => {
     expect(response.headers.get("location")).not.toContain(
       "auth_misconfigured",
     );
-    expect(mockedGetSupabasePublicConfig).toHaveBeenCalled();
+    expect(mockedCreateServerClient).toHaveBeenCalledWith(
+      "https://example.supabase.co",
+      "anon-key",
+      expect.any(Object),
+    );
   });
 
   it("sends signed-out checkout visitors to sign in and back to the same gift", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const response = await invokeDonorProxy(
@@ -184,14 +169,11 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("allows authenticated checkout visitors through the donor proxy", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://example.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://example.supabase.co");
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockedGetUser.mockResolvedValue({ data: { user: null } });
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
@@ -211,18 +193,13 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("throws before serving when bypass is enabled against a non-allowlisted datasource", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: "https://prodxxxx.supabase.co",
-      key: "anon-key",
-      keyType: "anon",
-    });
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedGetUser.mockResolvedValue({ data: { user: null } });
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     await expect(
       invokeDonorProxy(
@@ -237,14 +214,11 @@ describe("apps/donor/proxy (auth middleware)", () => {
   });
 
   it("fails closed on protected routes when public Supabase config is missing", async () => {
-    mockedGetSupabasePublicConfig.mockReturnValue({
-      url: null,
-      key: null,
-      keyType: null,
-    });
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
+
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const response = await invokeDonorProxy(
       "https://give.asymmetric.al/donor-dashboard?tab=history",

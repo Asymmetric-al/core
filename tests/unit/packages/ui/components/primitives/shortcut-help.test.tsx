@@ -12,7 +12,8 @@ import {
   within,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useShortcut } from "../../../../../../packages/ui/components/primitives/shortcut";
@@ -27,9 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   setPlatform("other");
@@ -50,19 +49,24 @@ afterEach(() => {
 });
 
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {
-  if (target instanceof HTMLElement) target.focus();
+  if (target instanceof HTMLElement) {
+    target.focus();
+  }
+
   const event = new KeyboardEvent("keydown", {
     bubbles: true,
     cancelable: true,
     ...init,
   });
+
   act(() => {
     (target ?? document.body).dispatchEvent(event);
   });
+
   return event;
 }
 
@@ -77,12 +81,14 @@ function PageShortcut({
   description?: string;
 }) {
   useShortcut(keys, () => {}, { description });
+
   return null;
 }
 
 function Region({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useShortcut("j", () => {}, { description: "Next conversation", within: ref });
+
   return (
     <div ref={ref} role="region" aria-label="Inbox">
       {children}
@@ -118,6 +124,7 @@ function AccountMenu() {
 }
 
 const dialog = () => screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+
 const rows = () =>
   within(dialog())
     .getAllByRole("listitem")
@@ -125,6 +132,7 @@ const rows = () =>
       const name = item.querySelector("span:not(.sr-only)");
       const keys = item.querySelector("kbd");
       const spoken = item.querySelector(".sr-only");
+
       return [name?.textContent, plain(keys?.textContent), spoken?.textContent];
     });
 
@@ -141,9 +149,11 @@ describe("ShortcutHelp", () => {
       ["Toggle sidebar", "Ctrl+B", "Control+B"],
       ["Show keyboard shortcuts", "Shift+?", "Shift+?"],
     ]);
+
     const keys = within(dialog()).getAllByText((_, element) =>
       Boolean(element?.matches("kbd")),
     );
+
     expect(
       keys.every((kbd) => kbd.getAttribute("aria-hidden") === "true"),
     ).toBe(true);
@@ -173,9 +183,9 @@ describe("ShortcutHelp", () => {
     expect(rows().map(([name]) => name)).not.toContain("Next conversation");
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
 
     help(screen.getByRole("button", { name: "Conversation" }));
@@ -189,7 +199,7 @@ describe("ShortcutHelp", () => {
     const event = help(screen.getByRole("textbox", { name: "Name" }));
 
     expect(event.defaultPrevented).toBe(false);
-    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("closes on Escape and on Shift+? again, returning focus to where it was", async () => {
@@ -200,9 +210,9 @@ describe("ShortcutHelp", () => {
     await waitFor(() => expect(dialog()).toBeTruthy());
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(before));
 
@@ -211,9 +221,9 @@ describe("ShortcutHelp", () => {
     const inside = within(dialog()).queryAllByRole("button")[0] ?? dialog();
     help(inside);
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(before));
   });
@@ -231,6 +241,7 @@ describe("ShortcutHelp", () => {
     const item = await screen.findByRole("menuitem", {
       name: "Keyboard shortcuts",
     });
+
     expect(item.getAttribute("aria-keyshortcuts")).toBe("Shift+?");
     const hint = item.querySelector("kbd");
     expect(plain(hint?.textContent)).toBe("Shift+?");
@@ -238,7 +249,7 @@ describe("ShortcutHelp", () => {
 
     fireEvent.click(item);
     await waitFor(() => expect(dialog()).toBeTruthy());
-    expect(screen.queryByRole("menu")).toBe(null);
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(rows().map(([name]) => name)).toEqual([
       "Search",
       "Toggle sidebar",
@@ -247,9 +258,9 @@ describe("ShortcutHelp", () => {
 
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
@@ -273,9 +284,9 @@ describe("ShortcutHelp", () => {
     expect(rows().map(([name]) => name)).not.toContain("Next conversation");
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     cleanup();
 

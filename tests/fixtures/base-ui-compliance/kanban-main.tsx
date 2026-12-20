@@ -44,10 +44,12 @@ const initialTasks: Task[] = [
     updated_at: "2026-10-22T00:00:00Z",
   },
 ];
+
 function App() {
   const [tasks, setTasks] = useState(initialTasks);
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const requested = new URLSearchParams(location.search).get("moveResult");
+
   const [saveResult, setSaveResult] = useState<
     | "success"
     | "false"
@@ -64,11 +66,14 @@ function App() {
       ? requested
       : "success",
   );
+
   const finishSave = useRef<(() => void) | null>(null);
   const [saving, setSaving] = useState(false);
+
   const [moves, setMoves] = useState<
     { taskId: string; status: TaskStatus; index: number }[]
   >([]);
+
   return (
     <main className="min-h-svh bg-background text-foreground p-4 space-y-4">
       <Toaster />
@@ -87,12 +92,12 @@ function App() {
           List view
         </Button>
         <Button
-          onClick={() =>
+          onClick={() => {
             toast.message("Unrelated task update", {
               id: "kanban-fixture-unrelated",
               duration: Infinity,
-            })
-          }
+            });
+          }}
         >
           Show unrelated notice
         </Button>
@@ -107,6 +112,7 @@ function App() {
           tasks={tasks}
           onMoveTask={async (taskId, status, index) => {
             setMoves((current) => [...current, { taskId, status, index }]);
+
             if (saveResult.startsWith("pending")) {
               setSaving(true);
               await new Promise<void>((resolve) => {
@@ -115,17 +121,28 @@ function App() {
               finishSave.current = null;
               setSaving(false);
             }
-            if (saveResult === "throw" || saveResult === "pending-throw")
+
+            if (saveResult === "throw" || saveResult === "pending-throw") {
               throw new Error("Simulated task persistence failure");
-            if (saveResult === "false" || saveResult === "pending-false")
+            }
+
+            if (saveResult === "false" || saveResult === "pending-false") {
               return false;
+            }
+
             setTasks((current) => {
               const moving = current.find((task) => task.id === taskId);
-              if (!moving) return current;
+
+              if (!moving) {
+                return current;
+              }
+
               const destination = current
                 .filter((task) => task.status === status && task.id !== taskId)
                 .sort((a, b) => a.sort_key - b.sort_key);
+
               destination.splice(index, 0, { ...moving, status });
+
               return [
                 ...current.filter(
                   (task) => task.status !== status && task.id !== taskId,
@@ -136,11 +153,12 @@ function App() {
                 })),
               ];
             });
+
             return true;
           }}
-          onEditTask={() => {}}
-          onCompleteTask={() => {}}
-          onDeleteTask={() => {}}
+          onEditTask={() => undefined}
+          onCompleteTask={() => undefined}
+          onDeleteTask={() => undefined}
         />
       ) : (
         <section aria-label="Task list">
@@ -159,4 +177,11 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(<App />);

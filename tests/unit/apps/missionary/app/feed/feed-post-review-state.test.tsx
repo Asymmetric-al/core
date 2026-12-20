@@ -1,22 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/ui/components/ministry-update", () => ({
-  MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
-  ReactionBar: () => (
-    <button type="button" aria-label="Love">
-      Love 0
-    </button>
-  ),
-}));
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
 
 const { PublishedPostCard } =
   await import("../../../../../../apps/missionary/app/feed/feed-post-card");
@@ -34,6 +20,7 @@ beforeEach(() => {
     removeListener: vi.fn(),
     dispatchEvent: () => false,
   }));
+
   for (const name of ["ResizeObserver", "IntersectionObserver"]) {
     vi.stubGlobal(
       name,
@@ -69,23 +56,25 @@ function post(overrides: Partial<Post>): Post {
     review_state: "approved",
     review_reason: null,
     ...overrides,
-  } as unknown as Post;
+  };
 }
 
-function renderCard(entry: Post, onWithdraw = vi.fn()) {
+function renderCard(entry: Post, onWithdraw = vi.fn<() => void>()) {
   render(
     <PublishedPostCard
       post={entry}
-      onEdit={vi.fn()}
-      onDelete={vi.fn()}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
       onWithdraw={onWithdraw}
     />,
   );
+
   return onWithdraw;
 }
 
 async function menuItems() {
   fireEvent.click(screen.getByRole("button", { name: /Update actions for/ }));
+
   return (await screen.findAllByRole("menuitem")).map(
     (item) => item.textContent,
   );
@@ -122,18 +111,22 @@ describe("the author sees where each update stands in review (AL-2680, WP7 pull 
 
   it("offers Withdraw on an update waiting for review or approved, and not on one already withdrawn or not approved", async () => {
     const onWithdraw = renderCard(post({ review_state: "submitted" }));
-    expect(await menuItems()).toContain("Withdraw");
+    await expect(menuItems()).resolves.toContain("Withdraw");
     fireEvent.click(screen.getByRole("menuitem", { name: "Withdraw" }));
-    expect(onWithdraw).toHaveBeenCalledTimes(1);
+    expect(onWithdraw).toHaveBeenCalledOnce();
     cleanup();
 
     renderCard(post({ review_state: "approved" }));
-    expect(await menuItems()).toContain("Withdraw");
+    await expect(menuItems()).resolves.toContain("Withdraw");
     cleanup();
 
-    for (const state of ["withdrawn", "rejected"]) {
-      renderCard(post({ review_state: state as never }));
-      expect(await menuItems(), state).not.toContain("Withdraw");
+    const unavailable: Post["review_state"][] = ["withdrawn", "rejected"];
+
+    for (const state of unavailable) {
+      renderCard(post({ review_state: state }));
+      await expect(menuItems(), String(state)).resolves.not.toContain(
+        "Withdraw",
+      );
       cleanup();
     }
   });

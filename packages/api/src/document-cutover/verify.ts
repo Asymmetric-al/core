@@ -51,15 +51,22 @@ const LEGACY_ATTESTATION_FIELDS = [
   "attestationContext",
 ] as const;
 
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
+}
+
 function checkLegacyAttestation(
   proof: DocumentCutoverEnvironmentProof,
 ): DocumentCutoverProofVerificationFailure[] {
-  const record = proof as unknown as Record<string, unknown>;
-  return LEGACY_ATTESTATION_FIELDS.filter((field) => field in record).map(
-    (field) => ({
-      code: "legacy_attestation",
-      detail: `The proof carries a self-declared \`${field}\` attestation; only the owner's PR review of the committed proof approves it.`,
-    }),
+  return LEGACY_ATTESTATION_FIELDS.flatMap((field) =>
+    field in proof
+      ? [
+          {
+            code: "legacy_attestation" as const,
+            detail: `The proof carries a self-declared \`${field}\` attestation; only the owner's PR review of the committed proof approves it.`,
+          },
+        ]
+      : [],
   );
 }
 
@@ -75,19 +82,26 @@ function checkEnvironmentMatchesTarget(
       },
     ];
   }
+
   const recorded = proof.environment;
-  return DOCUMENT_CUTOVER_VERIFIED_ENVIRONMENT_FIELDS.filter(
-    (field) => recorded[field] !== target[field],
-  ).map((field) => ({
-    code: "environment_mismatch",
-    detail: `The proof's ${field} (${recorded[field]}) differs from the current target (${target[field]}).`,
-  }));
+
+  return DOCUMENT_CUTOVER_VERIFIED_ENVIRONMENT_FIELDS.flatMap((field) =>
+    recorded[field] === target[field]
+      ? []
+      : [
+          {
+            code: "environment_mismatch" as const,
+            detail: `The proof's ${field} (${recorded[field]}) differs from the current target (${target[field]}).`,
+          },
+        ],
+  );
 }
 
 function checkCleanOutcomeConsistency(
   proof: DocumentCutoverEnvironmentProof,
 ): DocumentCutoverProofVerificationFailure[] {
   const failures: DocumentCutoverProofVerificationFailure[] = [];
+
   const inconsistent = (detail: string) => {
     failures.push({ code: "outcome_inconsistent", detail });
   };
@@ -95,15 +109,19 @@ function checkCleanOutcomeConsistency(
   if (proof.blockingReasons.length > 0) {
     inconsistent("A clean proof cannot carry blocking reasons.");
   }
+
   if (proof.assessmentStatus !== "complete") {
     inconsistent("A clean proof requires a complete assessment.");
   }
+
   if (proof.approval.decision !== "go") {
     inconsistent("A clean proof requires an explicit go decision.");
   }
+
   if (!proof.owner.ownerId.trim() || !proof.owner.ownerRole.trim()) {
     inconsistent("A clean proof requires a named owner identity and role.");
   }
+
   if (
     proof.environment === null ||
     proof.environment.productionClassification !== "non_production"
@@ -112,6 +130,7 @@ function checkCleanOutcomeConsistency(
       "A clean proof requires an authoritative non-production classification.",
     );
   }
+
   for (const procedure of [
     proof.procedures.resetRebuild,
     proof.procedures.rollbackBeforeFirstCanonicalWrite,
@@ -126,14 +145,16 @@ function checkCleanOutcomeConsistency(
       );
     }
   }
+
   for (const evidence of proof.evidence) {
     if (evidence.completeness !== "complete" || evidence.failure) {
       inconsistent(
         `Evidence for ${evidence.surfaceKind}:${evidence.surfaceId} is not complete.`,
       );
     }
+
     for (const [key, count] of Object.entries(evidence.relianceCounts)) {
-      if (typeof count === "number" && count !== 0) {
+      if (isNumber(count) && count !== 0) {
         inconsistent(
           count < 0
             ? `Evidence for ${evidence.surfaceKind}:${evidence.surfaceId} reports impossible negative ${key} (${count}).`
@@ -167,10 +188,12 @@ export async function verifyDocumentCutoverEnvironmentProof(
       code: "schema_version_unsupported",
       detail: `Proof schema version ${proof.proofSchemaVersion} is not supported by this verifier.`,
     });
+
     return { valid: false, failures };
   }
 
   const expectedPlanDigest = await digestDestructiveCutoverPlan(proof.plan);
+
   if (expectedPlanDigest !== proof.planDigest) {
     failures.push({
       code: "plan_digest_mismatch",
@@ -181,6 +204,7 @@ export async function verifyDocumentCutoverEnvironmentProof(
   for (const evidence of proof.evidence) {
     const { evidenceDigest, ...body } = evidence;
     const expected = await digestCanonicalValue(body);
+
     if (expected !== evidenceDigest) {
       failures.push({
         code: "evidence_digest_mismatch",
@@ -191,6 +215,7 @@ export async function verifyDocumentCutoverEnvironmentProof(
 
   const { digest, ...body } = proof;
   const expectedProofDigest = await digestCanonicalValue(body);
+
   if (expectedProofDigest !== digest) {
     failures.push({
       code: "proof_digest_mismatch",
@@ -227,6 +252,7 @@ export async function verifyDocumentCutoverEnvironmentProof(
     const maxAgeMs = options.maxProofAgeMs ?? DOCUMENT_CUTOVER_PROOF_MAX_AGE_MS;
     const recordedAtMs = Date.parse(proof.recordedAt);
     const ageMs = now.getTime() - recordedAtMs;
+
     if (!Number.isFinite(recordedAtMs) || ageMs < 0 || ageMs > maxAgeMs) {
       failures.push({
         code: "proof_stale",

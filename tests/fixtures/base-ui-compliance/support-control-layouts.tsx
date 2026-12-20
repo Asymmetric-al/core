@@ -12,6 +12,7 @@ import type {
 } from "@asym/database/hooks";
 
 const timestamp = "2026-10-01T00:00:00.000Z";
+
 const conversation: SupportConversation = {
   id: "conversation-a",
   tenantId: "tenant-a",
@@ -89,9 +90,9 @@ export function SupportControlLayouts({ surface }: { surface: string }) {
               key={view.id}
               view={view}
               isActive={false}
-              onSelect={() => setResult("Selected " + view.id)}
-              onRename={() => setResult("Renamed " + view.id)}
-              onDelete={() => setResult("Deleted " + view.id)}
+              onSelect={() => setResult(`Selected ${view.id}`)}
+              onRename={() => setResult(`Renamed ${view.id}`)}
+              onDelete={() => setResult(`Deleted ${view.id}`)}
             />
           ))}
         </section>

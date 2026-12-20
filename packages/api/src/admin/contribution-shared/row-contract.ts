@@ -9,6 +9,11 @@
  */
 
 import { summarizeContributionDesignationSet } from "./designation-set";
+import {
+  normalizeSharedCurrencyCode,
+  resolveSharedFundDisplayName,
+} from "./fund-display";
+import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
 
 import type {
@@ -115,21 +120,51 @@ export interface SharedContributionRowContract extends SharedContributionRowFiel
 /** True when the gift's receipts are suppressed (the server will not send one). */
 export function isSharedReceiptSuppressed(
   shared: SharedContributionRowFields,
+  delivery?: ReceiptDeliveryState | null,
 ): boolean {
+  if (delivery?.state === "withheld" && delivery.reason === "contact_blocked") {
+    return !(
+      delivery.canRetrySuppressed &&
+      delivery.attemptId &&
+      delivery.factsVersion !== null &&
+      shared.receiptStatus === "not_sent"
+    );
+  }
+
+  if (
+    delivery &&
+    (delivery.factsVersion ?? 0) > 1 &&
+    delivery.reason !== "contact_blocked" &&
+    delivery.reason !== "needs_review"
+  ) {
+    return false;
+  }
+
   return "receiptSuppressed" in shared && shared.receiptSuppressed === true;
 }
 
-export const SHARED_GENERAL_FUND_NAME = "General Fund";
-export const SHARED_FEE_COVER_FUND_NAME = "Fee cover";
+export function projectCurrentReceiptFields(
+  shared: SharedContributionRowFields,
+  receiptStatus: SharedContributionReceiptStatus,
+  delivery: ReceiptDeliveryState | null,
+): SharedContributionRowFields {
+  const projected = { ...shared, receiptStatus };
 
-export function resolveSharedFundDisplayName(
-  fund: { name: string | null; system_purpose?: string | null } | null,
-): string {
-  if (fund?.system_purpose === "fee_cover") {
-    return SHARED_FEE_COVER_FUND_NAME;
+  if (isSharedReceiptSuppressed(projected, delivery)) {
+    projected.receiptSuppressed = true;
+  } else {
+    delete projected.receiptSuppressed;
   }
-  return fund?.name?.trim() || SHARED_GENERAL_FUND_NAME;
+
+  return projected;
 }
+
+export {
+  normalizeSharedCurrencyCode,
+  resolveSharedFundDisplayName,
+  SHARED_FEE_COVER_FUND_NAME,
+  SHARED_GENERAL_FUND_NAME,
+} from "./fund-display";
 
 export const SHARED_PAYMENT_STATUS_LABELS: Record<
   SharedContributionPaymentStatus,
@@ -139,6 +174,7 @@ export const SHARED_PAYMENT_STATUS_LABELS: Record<
   pending: "Pending",
   failed: "Failed",
   refunded: "Refunded",
+  reversed: "Reversed",
 };
 
 export const SHARED_RECEIPT_STATUS_LABELS: Record<
@@ -205,9 +241,10 @@ export function formatSharedContributionAmount(
 export function canonicalizeSharedPaymentStatusInput(
   status: string | null | undefined,
 ): string | null | undefined {
-  if (typeof status !== "string") {
+  if (status === null || status === undefined) {
     return status;
   }
+
   return status.trim().toLowerCase();
 }
 
@@ -215,15 +252,19 @@ export function normalizeSharedPaymentStatus(
   status: string | null | undefined,
 ): SharedContributionPaymentStatus {
   const canonicalStatus = canonicalizeSharedPaymentStatusInput(status);
+
   if (
-    typeof canonicalStatus === "string" &&
+    canonicalStatus !== null &&
+    canonicalStatus !== undefined &&
     SETTLED_DONATION_STATUS_SET.has(canonicalStatus)
   ) {
     return "completed";
   }
+
   if (canonicalStatus === "failed" || canonicalStatus === "refunded") {
     return canonicalStatus;
   }
+
   // Unknown money state is never presented as settled. Processing, pending,
   // null, and unrecognized legacy values all stay pending until confirmed.
   return "pending";
@@ -232,16 +273,27 @@ export function normalizeSharedPaymentStatus(
 export function normalizeSharedReceiptStatus(
   receiptStatus: string | null | undefined,
 ): SharedContributionReceiptStatus {
+  if (receiptStatus === null || receiptStatus === undefined) {
+    return "pending";
+  }
+
   switch (receiptStatus) {
-    case "sent":
+    case "sent": {
       return "sent";
-    case "failed":
+    }
+
+    case "failed": {
       return "failed";
+    }
+
     case "not_required":
-    case "suppressed":
+    case "suppressed": {
       return "not_sent";
-    default:
+    }
+
+    default: {
       return "pending";
+    }
   }
 }
 
@@ -261,12 +313,6 @@ export function normalizeSharedCrmPostStatus(
   return null;
 }
 
-export function normalizeSharedCurrencyCode(
-  currency: string | null | undefined,
-): string {
-  return (currency ?? "usd").trim().toUpperCase();
-}
-
 export function deriveSharedGiftDate(
   donation: Pick<SharedContributionDonationInput, "gift_date" | "created_at">,
 ): string {
@@ -279,6 +325,7 @@ export function deriveSharedRefundState(
   if (donation.refund_amount <= 0) {
     return "none";
   }
+
   return donation.refund_amount >= donation.amount
     ? "refunded"
     : "partial_refund";
@@ -298,9 +345,11 @@ export function deriveSharedRecurringLinkState(
   if (donation.pledge_id) {
     return "agreement_linked";
   }
+
   if (donation.is_recurring || donation.recurring_interval) {
     return "provider_only";
   }
+
   return "none";
 }
 
@@ -310,12 +359,15 @@ export function deriveSharedCorrectionState(
   if (!corrections || corrections.length === 0) {
     return "none";
   }
+
   if (corrections.some((correction) => correction.status === "pending")) {
     return "pending";
   }
+
   if (corrections.some((correction) => correction.status === "applied")) {
     return "applied";
   }
+
   return "none";
 }
 
@@ -324,11 +376,13 @@ export function deriveSharedDonorName(
   profile: SharedContributionProfileInput | null,
 ): string {
   const donorName = donor?.name?.trim();
+
   if (donorName) {
     return donorName;
   }
 
   const displayName = profile?.display_name?.trim();
+
   if (displayName) {
     return displayName;
   }
@@ -337,11 +391,13 @@ export function deriveSharedDonorName(
     .filter(Boolean)
     .join(" ")
     .trim();
+
   if (fullName) {
     return fullName;
   }
 
   const email = donor?.email?.trim() || profile?.email?.trim();
+
   if (email) {
     return email;
   }
@@ -360,10 +416,12 @@ function buildFallbackDesignationSummary(input: {
   missionary: BuildSharedContributionRowFieldsInput["missionary"];
 }): SharedContributionDesignationSummary {
   const { donation, fund, missionary } = input;
+
   const missionaryId =
     missionary?.id ?? donation.missionary_id ?? fund?.missionary_id ?? null;
 
   let missionaryName: string | null = null;
+
   if (missionaryId !== null) {
     if (missionary?.id === missionaryId) {
       missionaryName = missionary.display_name?.trim() || null;
@@ -385,12 +443,23 @@ export function buildSharedContributionRowFields(
   input: BuildSharedContributionRowFieldsInput,
 ): SharedContributionRowContract {
   const { donation, donor, profile, fund, missionary, stagedGift } = input;
+
   const refundState = deriveSharedRefundState({
     amount: input.refundBasis?.originalAmountCents ?? donation.amount,
     refund_amount: donation.refund_amount,
   });
 
-  return {
+  let paymentStatus: SharedContributionPaymentStatus;
+
+  if (stagedGift?.status === "voided") {
+    paymentStatus = "reversed";
+  } else if (refundState === "refunded") {
+    paymentStatus = "refunded";
+  } else {
+    paymentStatus = normalizeSharedPaymentStatus(donation.status);
+  }
+
+  const row: SharedContributionRowContract = {
     donationId: donation.id,
     amountCents: donation.amount,
     currencyCode: normalizeSharedCurrencyCode(donation.currency),
@@ -400,19 +469,22 @@ export function buildSharedContributionRowFields(
     designationSummary: input.designationSet
       ? summarizeContributionDesignationSet(input.designationSet)
       : buildFallbackDesignationSummary({ donation, fund, missionary }),
-    paymentStatus:
-      refundState === "refunded"
-        ? "refunded"
-        : normalizeSharedPaymentStatus(donation.status),
+    paymentStatus,
     receiptStatus: normalizeSharedReceiptStatus(stagedGift?.receipt_status),
     crmPostStatus: normalizeSharedCrmPostStatus(stagedGift?.crm_post_status),
     refundState,
     refundedAmountCents: Math.max(0, donation.refund_amount),
     correctionState: deriveSharedCorrectionState(input.corrections),
     recurringLinkState: deriveSharedRecurringLinkState(donation),
-    ...(stagedGift?.receipt_status === "suppressed"
-      ? { receiptSuppressed: true as const }
-      : {}),
-    ...(input.amountNetOfRefunds ? { amountNetOfRefunds: true as const } : {}),
   };
+
+  if (stagedGift?.receipt_status === "suppressed") {
+    row.receiptSuppressed = true;
+  }
+
+  if (input.amountNetOfRefunds) {
+    row.amountNetOfRefunds = true;
+  }
+
+  return row;
 }

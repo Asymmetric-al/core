@@ -143,11 +143,13 @@ describe("the checkout's gift-key book names its locks and records exactly as be
   it("AL-2681: signed-in gift claims distinguish legal name edits so retries after fixing a typo take a fresh key", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
+
     const book = createGiftBook({
       locks: recordingLocks(),
       events: null,
       settleMs: 0,
     });
+
     const base: GiftKeyInputs = {
       lines: [{ fundId: "fund-1", amountCents: 2500 }],
       coverFees: false,
@@ -161,16 +163,19 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       },
       sourceSiteId: null,
     };
+
     const first = await book.claim(base, shared, {
       tab,
       target: SCOPE,
       owner: "session-1",
     });
+
     const same = await book.claim(base, shared, {
       tab,
       target: SCOPE,
       owner: "session-1",
     });
+
     const edited = await book.claim(
       {
         ...base,
@@ -187,18 +192,22 @@ describe("the checkout's gift-key book names its locks and records exactly as be
         owner: "session-1",
       },
     );
+
     expect(first.state).toBe("held");
     expect(same.state).toBe("held");
     expect(edited.state).toBe("held");
+
     if (
-      first.state === "held" &&
-      same.state === "held" &&
-      edited.state === "held"
+      first.state !== "held" ||
+      same.state !== "held" ||
+      edited.state !== "held"
     ) {
-      expect(same.key).toBe(first.key);
-      expect(edited.key).not.toBe(first.key);
-      expect(edited.digest).not.toBe(first.digest);
+      throw new Error("expected held claims");
     }
+
+    expect(same.key).toBe(first.key);
+    expect(edited.key).not.toBe(first.key);
+    expect(edited.digest).not.toBe(first.digest);
   });
 
   it("AL-2681: does not reuse a known legacy email-only record after a legal name edit, while an unresolved legacy record still reconciles", async () => {
@@ -211,6 +220,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       contact: { email: "dana@example.test" },
       sourceSiteId: null,
     };
+
     const withName: GiftKeyInputs = {
       ...emailOnly,
       contact: {
@@ -222,19 +232,28 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     const sharedKnown = memoryStorage();
     const tabKnown = memoryStorage();
+
     const knownBook = createGiftBook({
       locks: recordingLocks(),
       events: null,
       settleMs: 0,
     });
+
     const declined = await knownBook.claim(emailOnly, sharedKnown, {
       tab: tabKnown,
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(declined.state).toBe("held");
-    if (declined.state !== "held") throw new Error("expected held claim");
-    expect(await knownBook.markHandedOut(sharedKnown, declined.key)).toBe(true);
+
+    if (declined.state !== "held") {
+      throw new Error("expected held claim");
+    }
+
+    await expect(
+      knownBook.markHandedOut(sharedKnown, declined.key),
+    ).resolves.toBe(true);
     rememberPayment(tabKnown, {
       key: declined.key,
       digest: declined.digest,
@@ -253,30 +272,41 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(freshAfterDecline.state).toBe("held");
-    if (freshAfterDecline.state === "held") {
-      expect(freshAfterDecline.reused).toBe(false);
-      expect(freshAfterDecline.key).not.toBe(declined.key);
-      expect(freshAfterDecline.digest).not.toBe(declined.digest);
+
+    if (freshAfterDecline.state !== "held") {
+      throw new Error("expected held claim");
     }
+
+    expect(freshAfterDecline.reused).toBe(false);
+    expect(freshAfterDecline.key).not.toBe(declined.key);
+    expect(freshAfterDecline.digest).not.toBe(declined.digest);
 
     const sharedUnresolved = memoryStorage();
     const tabUnresolved = memoryStorage();
+
     const unresolvedBook = createGiftBook({
       locks: recordingLocks(),
       events: null,
       settleMs: 0,
     });
+
     const pending = await unresolvedBook.claim(emailOnly, sharedUnresolved, {
       tab: tabUnresolved,
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(pending.state).toBe("held");
-    if (pending.state !== "held") throw new Error("expected held claim");
-    expect(
-      await unresolvedBook.markHandedOut(sharedUnresolved, pending.key),
-    ).toBe(true);
+
+    if (pending.state !== "held") {
+      throw new Error("expected held claim");
+    }
+
+    await expect(
+      unresolvedBook.markHandedOut(sharedUnresolved, pending.key),
+    ).resolves.toBe(true);
     unresolvedBook.release(pending.key);
 
     const reconciled = await unresolvedBook.claim(withName, sharedUnresolved, {
@@ -284,11 +314,15 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(reconciled.state).toBe("held");
-    if (reconciled.state === "held") {
-      expect(reconciled.reused).toBe(true);
-      expect(reconciled.key).toBe(pending.key);
-      expect(reconciled.digest).toBe(pending.digest);
+
+    if (reconciled.state !== "held") {
+      throw new Error("expected held claim");
     }
+
+    expect(reconciled.reused).toBe(true);
+    expect(reconciled.key).toBe(pending.key);
+    expect(reconciled.digest).toBe(pending.digest);
   });
 });

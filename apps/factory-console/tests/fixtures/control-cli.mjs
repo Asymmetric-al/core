@@ -6,6 +6,9 @@ const response = await fetch("http://127.0.0.1:39994/fixture/control", {
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ argv: process.argv.slice(2), env: process.env }),
 });
+
 const result = await response.json();
+
 process.stdout.write(result.stdout ?? "");
+
 process.exitCode = result.code ?? 1;

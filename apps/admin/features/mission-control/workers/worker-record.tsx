@@ -26,16 +26,15 @@ import {
   isUnreviewed,
   useWorker,
   workerQueryKey,
-  type Worker,
 } from "./workers-api";
+import type { Worker } from "./workers-api";
 import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadSource,
-} from "../use-reread-after-unknown";
+import { useRereadAfterUnknown } from "../use-reread-after-unknown";
+import type { ReadSource } from "../use-reread-after-unknown";
 
 function BackToWorkers() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
+
   return (
     <Link
       href={unreviewedOnly ? "/workers?review=unreviewed" : "/workers"}
@@ -66,6 +65,7 @@ function WorkerControls({
   read: ReadSource;
 }) {
   const raised = worker.securityLevel !== "standard" || worker.doNotPublish;
+
   return (
     <section aria-label="Safety settings" className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -100,6 +100,7 @@ function WorkerDetails({
   securityHeld: boolean;
 }) {
   const unlessHeld = (value: string) => (securityHeld ? NOT_CONFIRMED : value);
+
   return (
     <div className="flex flex-col gap-6">
       <WorkerBadges worker={worker} unconfirmed={securityHeld} />
@@ -148,6 +149,7 @@ export function WorkerRecord() {
   const canInvite = capabilities.includes(MEMBERS_CAPABILITY);
   const query = useWorker(assignmentId);
   const worker = query.data;
+
   const securityHeld = useRereadAfterUnknown(
     workerQueryKey(assignmentId),
     query,
@@ -155,11 +157,13 @@ export function WorkerRecord() {
 
   if (query.isError && !worker) {
     const error = query.error;
+
     const message =
       error instanceof WorkerRequestError &&
       (error.status === 403 || error.status === 404)
         ? error.message
         : "Workers could not be loaded.";
+
     return (
       <PageShell title="Worker" breadcrumbs={<BackToWorkers />}>
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
@@ -169,7 +173,9 @@ export function WorkerRecord() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void query.refetch()}
+              onClick={() => {
+                query.refetch().catch(globalThis.reportError);
+              }}
             >
               Try again
             </Button>
@@ -191,16 +197,18 @@ export function WorkerRecord() {
     );
   }
 
+  let aliasLine: string | undefined;
+
+  if (securityHeld) {
+    aliasLine = `Public alias: ${NOT_CONFIRMED}`;
+  } else if (worker.publicAlias) {
+    aliasLine = `Public alias: ${worker.publicAlias}`;
+  }
+
   return (
     <PageShell
       title={worker.displayName}
-      description={
-        securityHeld
-          ? `Public alias: ${NOT_CONFIRMED}`
-          : worker.publicAlias
-            ? `Public alias: ${worker.publicAlias}`
-            : undefined
-      }
+      description={aliasLine}
       breadcrumbs={<BackToWorkers />}
     >
       {query.isError ? (
@@ -209,7 +217,9 @@ export function WorkerRecord() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void query.refetch()}
+            onClick={() => {
+              query.refetch().catch(globalThis.reportError);
+            }}
           >
             Try again
           </Button>

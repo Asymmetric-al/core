@@ -1,8 +1,21 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A staff expiry decision must end the cookie session only in the specified cases. The test needs to distinguish limit checks from signOut calls.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -12,17 +25,11 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-  }),
-}));
+
 const bearer = vi.hoisted(() => vi.fn());
-vi.mock("../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: bearer,
-}));
+
 const tenant = "00000000-0000-0000-0000-000000000001";
+
 const gate = createAuthMiddleware({
   roleClass: "staff",
   tenantAddress: true,
@@ -30,13 +37,55 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "http://local-db.example/rest/v1/rpc/check_staff_session"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected staff session request");
+      }
+
+      const accessToken = request.headers
+        .get("authorization")
+        ?.replace(/^Bearer /, "");
+
+      const args = z
+        .object({ p_tenant_id: z.string().nullable(), p_touch: z.boolean() })
+        .parse(await request.json());
+
+      return Response.json(
+        await bearer(accessToken, args.p_tenant_id, args.p_touch),
+      );
+    },
+  );
+
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   session.rpc
     .mockReset()
     .mockResolvedValue({ data: { state: "expired" }, error: null });
   session.signOut.mockReset().mockResolvedValue({ error: null });
+
+  return restorePublicEnv;
 });
-afterEach(() => vi.unstubAllEnvs());
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 describe.each([false, true])(
   "staff expiry behind the admitted proxy, paths=%s",
@@ -50,44 +99,53 @@ describe.each([false, true])(
     ] as const)("ends the shared session on %s", async (path, status) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
-      const req = new NextRequest("http://" + host + path, {
+
+      const req = new NextRequest(`http://${host}${path}`, {
         headers: {
           host,
           cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
         },
       });
+
       const response = await gate(
         req,
         on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
       );
+
       expect(response.status).toBe(status);
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(response.cookies.get("sb-local-db-auth-token.0")?.maxAge).toBe(0);
       expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
       expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
-      if (status === 307)
-        expect(new URL(response.headers.get("location")!).pathname).toMatch(
-          /\/login$/,
-        );
+
+      const redirect = response.headers.get("location");
+      const target = redirect === null ? null : new URL(redirect).pathname;
+
+      const loginPath: unknown = expect.stringMatching(/\/login$/);
+
+      expect(target).toEqual(status === 307 ? loginPath : null);
     });
   },
 );
 
-it.each([" ", "  "])(
+test.each([" ", "  "])(
   "checks the same staff bearer as the API handler for scheme separator %j",
   async (space) => {
     bearer.mockResolvedValue({ state: "expired" });
+
     const body = Buffer.from(
       JSON.stringify({ role: "authenticated" }),
     ).toString("base64url");
+
     const res = await gate(
       new NextRequest("http://admin.localhost/api/admin/reports", {
         headers: {
           host: "admin.localhost",
-          authorization: "Bearer" + space + "fixture." + body + ".signature",
+          authorization: `Bearer${space}fixture.${body}.signature`,
         },
       }),
     );
+
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toContain("no-store");
   },
@@ -102,24 +160,27 @@ describe.each([false, true])(
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
         bearer.mockResolvedValue({
           state: "active",
-          userId: "user",
-          sessionId: "bearer-session",
+          user_id: "user",
+          session_id: "bearer-session",
           proof: null,
         });
         const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+
         const claims = Buffer.from(
           JSON.stringify({ role: "authenticated" }),
         ).toString("base64url");
+
         const response = await gate(
-          new NextRequest("http://" + host + path, {
+          new NextRequest(`http://${host}${path}`, {
             headers: {
               host,
-              authorization: "Bearer fixture." + claims + ".signature",
+              authorization: `Bearer fixture.${claims}.signature`,
               cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
             },
           }),
           on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
         );
+
         expect(response.status).toBe(401);
         expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
           p_tenant_id: null,
@@ -135,24 +196,26 @@ describe.each([false, true])(
   },
 );
 
-it("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
+test("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
   const { rebaseLocation } = await import("../../../packages/auth/front");
   const upstream = "https://admin.asymmetric.al";
   const origin = "https://ministry.example.org";
-  const req = new NextRequest(upstream + "/account", {
+
+  const req = new NextRequest(`${upstream}/account`, {
     headers: {
       host: new URL(origin).host,
       cookie:
         "__Host-sb-local-db-auth-token.0=fixture; __Host-asym-session=fixture",
     },
   });
+
   const result = await gate(req, { nameTenantId: tenant, nameGeneration: 1 });
   expect(rebaseLocation(result, upstream, origin).headers.get("location")).toBe(
-    upstream + "/login",
+    `${upstream}/login`,
   );
 });
 
-it.each([
+test.each([
   ["next-router-prefetch", "1"],
   ["next-router-segment-prefetch", "/_tree"],
   ["purpose", "prefetch"],
@@ -166,6 +229,7 @@ it.each([
       },
     }),
   );
+
   expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
     p_tenant_id: null,
     p_touch: false,
@@ -204,20 +268,24 @@ describe.each([
       "answers 503 SESSION_UNAVAILABLE on %s and admits nothing",
       async (path) => {
         failSessionCheck();
+
         const response = await gate(
-          new NextRequest("http://admin.localhost" + path, {
+          new NextRequest(`http://admin.localhost${path}`, {
             headers: {
               host: "admin.localhost",
               cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
             },
           }),
         );
+
         expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
           p_tenant_id: null,
-          p_touch: expect.any(Boolean),
+          p_touch: false,
         });
         expect(response.status).toBe(503);
-        expect(await response.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
+        await expect(response.json()).resolves.toEqual({
+          code: "SESSION_UNAVAILABLE",
+        });
         expect(response.headers.get("cache-control")).toContain("no-store");
         expect(response.headers.has("x-middleware-next")).toBe(false);
         expect(response.headers.has("x-middleware-rewrite")).toBe(false);

@@ -4,16 +4,18 @@ import { commandClient } from "../../posts/command-client";
 import {
   expireEveNotificationRecords,
   refusesEveRun,
-  type EveNotificationExpiryRun,
 } from "../notifications/store";
+import type { EveNotificationExpiryRun } from "../notifications/store";
+import { isPlainObject, isString } from "../value-guards";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Database, RpcFunctionName } from "@asym/database/types";
 
 export const EVE_RETENTION_STEP_BUDGET_MS = 20_000;
 
 const ARTIFACT_PAGE_MAX = 499;
-const RECORD_PAGE_MAX = 1_999;
+const RECORD_PAGE_MAX = 1999;
 
 type RpcAnswer = {
   data: unknown;
@@ -27,16 +29,19 @@ function runRefusal(answer: RpcAnswer) {
 }
 
 const STORAGE_FAILURE = "Storage did not remove the artifact's object.";
+
 const ARTIFACT_CLAIM_MISMATCH =
   "Retention artifact claim answered for another organization.";
+
 const ARTIFACT_REPORT_MISMATCH =
   "Retention artifact report answered for another organization.";
+
 const RECORD_MISMATCH =
   "Retention record expiry answered for another organization.";
 
 const unknownAnchorSchema = z
   .object({ outcome: z.literal("unknown_anchor") })
-  .passthrough();
+  .loose();
 
 const artifactAnchorListSchema = z.array(
   z.object({ id: z.string(), tenant_id: z.string() }),
@@ -170,8 +175,9 @@ async function askOnceMore(
   mayRepeat: () => boolean,
 ) {
   const first = await ask();
+
   return first.error && !refusesEveRun(first.error) && mayRepeat()
-    ? ask()
+    ? await ask()
     : first;
 }
 
@@ -179,8 +185,12 @@ function isMatchingBusyRelease(
   answer: RpcAnswer,
   anchor: { readonly id: string; readonly tenant_id: string },
 ): boolean {
-  if (answer.error) return false;
+  if (answer.error) {
+    return false;
+  }
+
   const parsed = artifactReportSchema.safeParse(answer.data);
+
   return (
     parsed.success &&
     !("outcome" in parsed.data) &&
@@ -191,6 +201,10 @@ function isMatchingBusyRelease(
   );
 }
 
+function withinBudget(startedAt: number) {
+  return () => performance.now() - startedAt < EVE_RETENTION_STEP_BUDGET_MS;
+}
+
 async function releaseWithinBudget(
   ask: () => PromiseLike<RpcAnswer>,
   anchor: { readonly id: string; readonly tenant_id: string },
@@ -199,20 +213,33 @@ async function releaseWithinBudget(
   const mayRepeat = withinBudget(startedAt);
   let answer = await askOnceMore(ask, mayRepeat);
   let retry = 0;
+
   while (isMatchingBusyRelease(answer, anchor)) {
     const remainingMs =
       EVE_RETENTION_STEP_BUDGET_MS - (performance.now() - startedAt);
-    if (remainingMs <= 0) break;
+
+    if (remainingMs <= 0) {
+      break;
+    }
+
     const delayMs = Math.min(
       remainingMs,
       RELEASE_BUSY_MAX_DELAY_MS,
       RELEASE_BUSY_BASE_DELAY_MS * 2 ** retry,
     );
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    if (!mayRepeat()) break;
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delayMs);
+    });
+
+    if (!mayRepeat()) {
+      break;
+    }
+
     retry += 1;
     answer = await askOnceMore(ask, mayRepeat);
   }
+
   return answer;
 }
 
@@ -223,10 +250,6 @@ function takeTurns<T>(first: readonly T[], second: readonly T[]) {
   )
     .flat()
     .filter((anchor): anchor is T => anchor !== undefined);
-}
-
-function withinBudget(startedAt: number) {
-  return () => performance.now() - startedAt < EVE_RETENTION_STEP_BUDGET_MS;
 }
 
 export type EveRetentionRemoveStorageObject = (
@@ -240,30 +263,48 @@ interface RetentionClientInput {
   removeStorageObject?: EveRetentionRemoveStorageObject;
 }
 
-function call(
+function call<
+  ServiceFn extends RpcFunctionName,
+  OperatorFn extends RpcFunctionName,
+>(
   input: RetentionClientInput,
-  serviceName: string,
-  operatorName: string,
-  args: Record<string, unknown>,
-) {
+  serviceName: ServiceFn,
+  operatorName: OperatorFn,
+  args: Database["public"]["Functions"][ServiceFn]["Args"] &
+    Database["public"]["Functions"][OperatorFn]["Args"],
+): PromiseLike<RpcAnswer> {
   if (input.sessionClient) {
-    return commandClient(input.sessionClient).rpc(
-      operatorName,
-      args,
-    ) as unknown as PromiseLike<RpcAnswer>;
+    return commandClient(input.sessionClient).rpc(operatorName, args);
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve retention expiry client is unavailable.");
   }
-  return input.supabaseAdmin.rpc(
-    serviceName as never,
-    args as never,
-  ) as unknown as PromiseLike<RpcAnswer>;
+
+  return input.supabaseAdmin.rpc(serviceName, args);
 }
 
 const DEFINITE_STORAGE_REFUSALS = new Set([401, 403]);
 
 type Removal = "removed" | "refused" | "uncertain";
+
+const storageErrorStatusSchema = z.object({ status: z.number() });
+
+async function removeStorageTarget(
+  input: RetentionClientInput,
+  bucket: string,
+  path: string,
+): Promise<{ error: { message: string; status?: number } | null }> {
+  if (input.removeStorageObject) {
+    return await input.removeStorageObject(bucket, path);
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.storage.from(bucket).remove([path]);
+  }
+
+  return { error: { message: "Storage remover unavailable" } };
+}
 
 async function removeObject(
   input: RetentionClientInput,
@@ -271,15 +312,16 @@ async function removeObject(
   path: string,
 ): Promise<Removal> {
   try {
-    const result = input.removeStorageObject
-      ? await input.removeStorageObject(bucket, path)
-      : input.supabaseAdmin
-        ? await input.supabaseAdmin.storage.from(bucket).remove([path])
-        : { error: { message: "Storage remover unavailable" } };
-    const { error } = result;
-    if (!error) return "removed";
-    const status = (error as { status?: unknown }).status;
-    return typeof status === "number" && DEFINITE_STORAGE_REFUSALS.has(status)
+    const { error } = await removeStorageTarget(input, bucket, path);
+
+    if (!error) {
+      return "removed";
+    }
+
+    const parsedStatus = storageErrorStatusSchema.safeParse(error);
+
+    return parsedStatus.success &&
+      DEFINITE_STORAGE_REFUSALS.has(parsedStatus.data.status)
       ? "refused"
       : "uncertain";
   } catch {
@@ -297,31 +339,46 @@ export async function expireEveReplayArtifacts(
   },
 ): Promise<EveRetentionArtifactStep> {
   const page = pageOf(input.limit, ARTIFACT_PAGE_MAX);
+
   const { data, error } = await call(
     input,
     "expired_eve_replay_artifacts",
     "platform_eve_retention_list_expired_artifacts",
     { p_limit: page + 1 },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const listed = artifactAnchorListSchema.parse(data ?? []);
   const startedAt = performance.now();
   const step = { claimed: 0, expired: 0, released: 0, skipped: 0, failed: 0 };
   const failures: EveRetentionArtifactFailure[] = [];
   const failedArtifacts = new Set<string>();
+
   const fail = (artifactId: string, reason: string) => {
     failedArtifacts.add(artifactId);
     step.failed = failedArtifacts.size;
     failures.push({ artifactId, reason });
   };
+
   let attempted = 0;
   let pending = 0;
   let busyClaims = 0;
   let refusal: string | undefined;
+
   for (const anchor of listed) {
-    if (attempted - busyClaims >= page) break;
-    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
+    if (attempted - busyClaims >= page) {
+      break;
+    }
+
+    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) {
+      break;
+    }
+
     attempted += 1;
+
     const claim = await askOnceMore(
       () =>
         call(
@@ -334,11 +391,17 @@ export async function expireEveReplayArtifacts(
         ),
       withinBudget(startedAt),
     );
+
     refusal = runRefusal(claim);
-    if (refusal !== undefined) break;
+
+    if (refusal !== undefined) {
+      break;
+    }
+
     const claimed = claim.error
       ? null
       : claimAnswerSchema.safeParse(claim.data);
+
     if (!claimed?.success) {
       fail(
         anchor.id,
@@ -347,10 +410,12 @@ export async function expireEveReplayArtifacts(
       );
       continue;
     }
+
     if ("outcome" in claimed.data) {
       step.skipped += 1;
       continue;
     }
+
     if (
       claimed.data.tenant_id !== anchor.tenant_id ||
       claimed.data.artifact_id !== anchor.id
@@ -359,23 +424,33 @@ export async function expireEveReplayArtifacts(
       refusal = ARTIFACT_CLAIM_MISMATCH;
       break;
     }
+
     if (!claimed.data.claimed) {
       step.skipped += 1;
+
       if (claimed.data.busy) {
         pending += 1;
         busyClaims += 1;
       }
+
       continue;
     }
+
     step.claimed += 1;
     const start = claimed.data.deletion_started_at;
+
     const removal = await removeObject(
       input,
       claimed.data.storage_bucket,
       claimed.data.storage_path,
     );
+
     const removed = removal === "removed";
-    if (!removed) fail(anchor.id, STORAGE_FAILURE);
+
+    if (!removed) {
+      fail(anchor.id, STORAGE_FAILURE);
+    }
+
     if (
       removal === "uncertain" ||
       (removal === "refused" && claimed.data.reclaimed)
@@ -383,6 +458,7 @@ export async function expireEveReplayArtifacts(
       pending += 1;
       continue;
     }
+
     const report = removed
       ? await askOnceMore(
           () =>
@@ -410,11 +486,17 @@ export async function expireEveReplayArtifacts(
           anchor,
           startedAt,
         );
+
     refusal = runRefusal(report);
-    if (refusal !== undefined) break;
+
+    if (refusal !== undefined) {
+      break;
+    }
+
     const reported = report.error
       ? null
       : artifactReportSchema.safeParse(report.data);
+
     if (!reported?.success) {
       fail(
         anchor.id,
@@ -423,6 +505,7 @@ export async function expireEveReplayArtifacts(
       );
       continue;
     }
+
     if ("outcome" in reported.data) {
       fail(
         anchor.id,
@@ -430,6 +513,7 @@ export async function expireEveReplayArtifacts(
       );
       continue;
     }
+
     if (
       reported.data.tenant_id !== anchor.tenant_id ||
       reported.data.artifact_id !== anchor.id
@@ -438,17 +522,28 @@ export async function expireEveReplayArtifacts(
       refusal = ARTIFACT_REPORT_MISMATCH;
       break;
     }
+
     if (!removed) {
-      if (reported.data.released) step.released += 1;
-      else pending += 1;
+      if (reported.data.released) {
+        step.released += 1;
+      } else {
+        pending += 1;
+      }
+
       continue;
     }
-    if (reported.data.expired) step.expired += 1;
-    else {
+
+    if (reported.data.expired) {
+      step.expired += 1;
+    } else {
       step.skipped += 1;
-      if (reported.data.busy || reported.data.held) pending += 1;
+
+      if (reported.data.busy || reported.data.held) {
+        pending += 1;
+      }
     }
   }
+
   return withRefusal(
     {
       ...step,
@@ -471,49 +566,70 @@ export async function expireEveRetentionRecords(
   },
 ): Promise<EveRetentionRecordStep> {
   const page = pageOf(input.limit, RECORD_PAGE_MAX);
+
   const { data, error } = await call(
     input,
     "expired_eve_retention_records",
     "platform_eve_retention_list_expired_records",
     { p_limit: page + 1 },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const listed = recordAnchorListSchema.parse(data ?? []);
   const auditEvents = listed.filter((anchor) => anchor.kind === "audit_event");
   const runSummaries = listed.filter((anchor) => anchor.kind === "run_summary");
+
   const anchors = takeTurns(
     auditEvents.slice(0, page),
     runSummaries.slice(0, page),
   );
+
   const startedAt = performance.now();
   const step = { expired: 0, referenced: 0, skipped: 0, failed: 0 };
   const failures: EveRetentionRecordFailure[] = [];
   let attempted = 0;
   let busy = 0;
   let refusal: string | undefined;
+
   for (const anchor of anchors) {
-    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
+    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) {
+      break;
+    }
+
     attempted += 1;
     const auditEvent = anchor.kind === "audit_event";
+
     const answer = await askOnceMore(
       () =>
-        call(
-          input,
-          auditEvent ? "expire_eve_audit_event" : "expire_eve_run_summary",
-          auditEvent
-            ? "platform_eve_retention_expire_audit_event"
-            : "platform_eve_retention_expire_run_summary",
-          auditEvent
-            ? { p_audit_event_id: anchor.id }
-            : { p_run_summary_id: anchor.id },
-        ),
+        auditEvent
+          ? call(
+              input,
+              "expire_eve_audit_event",
+              "platform_eve_retention_expire_audit_event",
+              { p_audit_event_id: anchor.id },
+            )
+          : call(
+              input,
+              "expire_eve_run_summary",
+              "platform_eve_retention_expire_run_summary",
+              { p_run_summary_id: anchor.id },
+            ),
       withinBudget(startedAt),
     );
+
     refusal = runRefusal(answer);
-    if (refusal !== undefined) break;
+
+    if (refusal !== undefined) {
+      break;
+    }
+
     const parsed = answer.error
       ? null
       : recordAnswerSchema.safeParse(answer.data);
+
     if (!parsed?.success) {
       step.failed += 1;
       failures.push({
@@ -524,13 +640,16 @@ export async function expireEveRetentionRecords(
       });
       continue;
     }
+
     if ("outcome" in parsed.data) {
       step.skipped += 1;
       continue;
     }
+
     const echoed = auditEvent
       ? parsed.data.audit_event_id
       : parsed.data.run_summary_id;
+
     if (parsed.data.tenant_id !== anchor.tenant_id || echoed !== anchor.id) {
       step.failed += 1;
       failures.push({
@@ -541,13 +660,20 @@ export async function expireEveRetentionRecords(
       refusal = RECORD_MISMATCH;
       break;
     }
-    if (parsed.data.expired) step.expired += 1;
-    else if (parsed.data.referenced) step.referenced += 1;
-    else {
+
+    if (parsed.data.expired) {
+      step.expired += 1;
+    } else if (parsed.data.referenced) {
+      step.referenced += 1;
+    } else {
       step.skipped += 1;
-      if (parsed.data.busy) busy += 1;
+
+      if (parsed.data.busy) {
+        busy += 1;
+      }
     }
   }
+
   return withRefusal(
     {
       listed: anchors.length,
@@ -576,7 +702,11 @@ export async function expireEveUnownedRetentionRecords(
     "platform_eve_retention_expire_unowned",
     { p_limit: pageOf(input.limit, RECORD_PAGE_MAX) },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return unownedAnswerSchema.parse(data);
 }
 
@@ -605,8 +735,13 @@ async function launchManifests(
     "platform_eve_retention_list_expired_manifests",
     { p_limit: input.limit },
   );
-  if (listed.error) throw new Error(listed.error.message);
+
+  if (listed.error) {
+    throw new Error(listed.error.message);
+  }
+
   let removed = 0;
+
   for (const manifest of listedManifestsSchema.parse(listed.data ?? [])) {
     const { data, error } = await call(
       input,
@@ -614,18 +749,31 @@ async function launchManifests(
       "platform_eve_retention_expire_manifest",
       { p_manifest_id: manifest.id },
     );
-    if (error) throw new Error(error.message);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
     const answer = manifestAnswerSchema.parse(data);
-    if ("outcome" in answer) continue;
+
+    if ("outcome" in answer) {
+      continue;
+    }
+
     if (
       answer.tenant_id !== manifest.tenant_id ||
       answer.manifest_id !== manifest.id
-    )
+    ) {
       throw new Error(
         "Retention launch manifest expiry answered for another organization.",
       );
-    if (!answer.busy && answer.removed) removed += 1;
+    }
+
+    if (!answer.busy && answer.removed) {
+      removed += 1;
+    }
   }
+
   return removed;
 }
 
@@ -636,23 +784,34 @@ export async function runEveRetentionSteps(
 ): Promise<EveRetentionRun> {
   const failedSteps: EveRetentionRunStep[] = [];
   const stepErrors: Partial<Record<EveRetentionRunStep, string>> = {};
+
   const attempt = async <T>(
     step: EveRetentionRunStep,
     run: () => Promise<T>,
     failed: (value: T) => boolean = () => false,
   ): Promise<T | null> => {
-    const value = await run().catch((error: unknown) => {
+    let value: T | null = null;
+
+    try {
+      value = await run();
+    } catch (error) {
       stepErrors[step] =
         error instanceof Error ? error.message : "The step failed.";
-      return null;
-    });
+    }
+
     const refusal =
-      value !== null && typeof value === "object" && "refusal" in value
+      isPlainObject(value) && "refusal" in value && isString(value.refusal)
         ? value.refusal
         : undefined;
-    if (typeof refusal === "string") stepErrors[step] = refusal;
-    if (value === null || failed(value) || typeof refusal === "string")
+
+    if (refusal !== undefined) {
+      stepErrors[step] = refusal;
+    }
+
+    if (value === null || failed(value) || refusal !== undefined) {
       failedSteps.push(step);
+    }
+
     return value;
   };
 
@@ -661,19 +820,23 @@ export async function runEveRetentionSteps(
     () => expireEveReplayArtifacts(input),
     (value) => value.failed > 0,
   );
+
   const records = await attempt(
     "records",
     () => expireEveRetentionRecords(input),
     (value) => value.failed > 0,
   );
+
   const unowned = await attempt("unowned_records", () =>
     expireEveUnownedRetentionRecords(input),
   );
+
   const notificationRecords = await attempt(
     "notification_records",
     () => expireEveNotificationRecords(input),
     (value) => value.failed > 0,
   );
+
   const manifests = await attempt("launch_manifests", () =>
     launchManifests(input),
   );

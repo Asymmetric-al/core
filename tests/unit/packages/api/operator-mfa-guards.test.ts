@@ -1,4 +1,11 @@
+import { operatorRequests } from "./operator-request";
+import { serverEnv } from "@asym/env";
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  enrolPOST,
+  removePOST,
+} from "../../../../packages/api/src/operator/mfa";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -15,10 +22,14 @@ function factor(id: string, status: "verified" | "unverified") {
   };
 }
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-operator");
+});
+
 const h = vi.hoisted(() => ({
   level: "aal1",
-  factors: [] as Array<{ id: string; status: string; factor_type: string }>,
-  staleReads: [] as Array<Array<{ id: string; status: string }>>,
+  factors: [] as { id: string; status: string; factor_type: string }[],
+  staleReads: [] as { id: string; status: string }[][],
   lease: null as string | null,
   leases: 0,
   enroll: vi.fn(),
@@ -28,48 +39,61 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: OPERATOR }, error: null }),
-      refreshSession: h.refreshSession,
-      mfa: {
-        listFactors: async () => {
-          await Promise.resolve();
-          const stale = h.staleReads.shift();
-          return { data: { all: stale ?? [...h.factors] }, error: null };
-        },
-        getAuthenticatorAssuranceLevel: async () => ({
-          data: { currentLevel: h.level },
-          error: null,
-        }),
-        enroll: h.enroll,
-        challengeAndVerify: vi.fn(),
-        unenroll: h.unenroll,
-      },
-    },
-    rpc: async (fn: string) =>
-      fn === "caller_is_platform_operator"
-        ? { data: true, error: null }
-        : { data: null, error: { code: "42883" } },
-  }),
-}));
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: h.take,
-  releaseLinkIssuanceLease: h.release,
-}));
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: vi.fn(),
-  settleSignInAttempt: vi.fn(),
-}));
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
+const providerRequests = operatorRequests({
+  user: OPERATOR,
+  level: () => h.level,
+  factors: async () => {
+    await Promise.resolve();
 
-import {
-  enrolPOST,
-  removePOST,
-} from "../../../../packages/api/src/operator/mfa";
+    return h.staleReads.shift() ?? [...h.factors];
+  },
+  enroll: h.enroll,
+  unenroll: h.unenroll,
+  refresh: h.refreshSession,
+});
+
+const database = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const response = await providerRequests.dispatch(request);
+
+  if (response) {
+    return response;
+  }
+
+  if (new URL(request.url).origin !== serverEnv.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  const { pathname, searchParams } = new URL(request.url);
+
+  if (request.headers.get("authorization") !== "Bearer offline-operator") {
+    throw new Error("Missing the operator ledger client");
+  }
+
+  if (request.method !== "POST" || searchParams.size !== 0) {
+    throw new Error("Expected a lease command");
+  }
+
+  if (pathname === "/rest/v1/rpc/take_link_issuance_lease") {
+    const { p_account } = z
+      .strictObject({ p_account: z.string() })
+      .parse(await request.json());
+
+    return Response.json(await h.take(p_account));
+  }
+
+  if (pathname === "/rest/v1/rpc/release_link_issuance_lease") {
+    const { p_account, p_token } = z
+      .strictObject({ p_account: z.string(), p_token: z.string() })
+      .parse(await request.json());
+
+    await h.release(p_account, p_token);
+
+    return new Response(null, { status: 204 });
+  }
+
+  throw new Error(`Unexpected lease request ${pathname}`);
+});
 
 function post(path: string, body: unknown) {
   return new Request(`https://ops.example.test${path}`, {
@@ -84,17 +108,19 @@ function post(path: string, body: unknown) {
 }
 
 const remove = (factorId: string) =>
-  removePOST(post("/api/operator/mfa/remove", { factorId }));
-const enrol = () => enrolPOST(post("/api/operator/mfa/enrol", {}));
+  providerRequests.handle(removePOST)(
+    post("/api/operator/mfa/remove", { factorId }),
+  );
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
+const enrol = () =>
+  providerRequests.handle(enrolPOST)(post("/api/operator/mfa/enrol", {}));
 
 const verifiedLeft = () =>
   h.factors.filter((one) => one.status === "verified").map((one) => one.id);
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", database);
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.level = "aal1";
   h.factors = [];
@@ -108,19 +134,42 @@ beforeEach(() => {
   h.unenroll.mockReset().mockImplementation(async ({ factorId }) => {
     await Promise.resolve();
     h.factors = h.factors.filter((one) => one.id !== factorId);
+
     return { error: null };
   });
   h.refreshSession.mockReset().mockResolvedValue({ error: null });
   h.take.mockReset().mockImplementation(async () => {
     await Promise.resolve();
-    if (h.lease) return null;
+
+    if (h.lease) {
+      return null;
+    }
+
     h.leases += 1;
     h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+
     return h.lease;
   });
   h.release.mockReset().mockImplementation(async (_account, token) => {
-    if (h.lease === token) h.lease = null;
+    if (h.lease === token) {
+      h.lease = null;
+    }
   });
+});
+
+afterEach(async () => {
+  try {
+    await providerRequests.settle();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+
+  for (const result of database.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of the operator's second factor", () => {
@@ -128,7 +177,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-1", "verified"), factor("f-pending", "unverified")];
     const response = await enrol();
     expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ ok: false, reread: true });
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      reread: true,
+    });
     expect(h.unenroll).not.toHaveBeenCalled();
     expect(h.enroll).not.toHaveBeenCalled();
   });
@@ -152,18 +204,18 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-pending", "unverified")];
     const response = await enrol();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: true,
       factorId: "f-new",
     });
     expect(h.unenroll).toHaveBeenCalledWith({ factorId: "f-pending" });
-    expect(h.enroll).toHaveBeenCalledTimes(1);
+    expect(h.enroll).toHaveBeenCalledOnce();
   });
 
   it("cancelling the first enrolment at the first level removes the pending factor", async () => {
     h.factors = [factor("f-pending", "unverified")];
     const response = await remove("f-pending");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.factors).toEqual([]);
   });
 
@@ -172,7 +224,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-1", "verified")];
     const response = await enrol();
     expect(response.status).toBe(200);
-    expect(h.enroll).toHaveBeenCalledTimes(1);
+    expect(h.enroll).toHaveBeenCalledOnce();
   });
 
   it("the last verified factor is never removed, also at the higher level: 409, the provider untouched", async () => {
@@ -180,7 +232,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.factors = [factor("f-1", "verified")];
     const response = await remove("f-1");
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ ok: false, reread: true });
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      reread: true,
+    });
     expect(h.unenroll).not.toHaveBeenCalled();
     expect(verifiedLeft()).toEqual(["f-1"]);
   });
@@ -192,7 +247,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     const unknown = await remove("no-such-factor");
     expect(another.status).toBe(404);
     expect(unknown.status).toBe(404);
-    expect(await another.json()).toEqual(await unknown.json());
+    await expect(another.json()).resolves.toEqual(await unknown.json());
     expect(h.unenroll).not.toHaveBeenCalled();
   });
 
@@ -205,9 +260,13 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
       h.level = "aal2";
       h.factors = [factor("f-1", "verified"), factor("f-2", "verified")];
       const answers = await Promise.all([remove(first), remove(second)]);
-      const statuses = answers.map((answer) => answer.status).sort();
+
+      const statuses = answers
+        .map((answer) => answer.status)
+        .sort((left, right) => left - right);
+
       expect(statuses).toEqual([200, 409]);
-      expect(h.unenroll).toHaveBeenCalledTimes(1);
+      expect(h.unenroll).toHaveBeenCalledOnce();
       expect(verifiedLeft()).toHaveLength(1);
       expect(h.lease).toBeNull();
     },
@@ -234,10 +293,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of
     h.level = "aal2";
     h.factors = [factor("f-1", "verified"), factor("f-2", "verified")];
     const response = await remove("f-2");
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.take).toHaveBeenCalledWith(OPERATOR.email);
-    expect(h.release).toHaveBeenCalledTimes(1);
-    expect(h.refreshSession).toHaveBeenCalledTimes(1);
+    expect(h.release).toHaveBeenCalledOnce();
+    expect(h.refreshSession).toHaveBeenCalledOnce();
     expect(verifiedLeft()).toEqual(["f-1"]);
   });
 });

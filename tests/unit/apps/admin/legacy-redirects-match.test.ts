@@ -1,9 +1,5 @@
-import {
-  compile,
-  pathToRegexp,
-  regexpToFunction,
-  type Key,
-} from "next/dist/compiled/path-to-regexp";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
+import { prepareDestination } from "next/dist/shared/lib/router/utils/prepare-destination";
 import { describe, expect, it } from "vitest";
 
 import { legacyRedirects as staffRedirects } from "../../../../apps/admin/lib/legacy-redirects";
@@ -13,31 +9,34 @@ type Redirect = { source: string; destination: string; permanent: boolean };
 
 function nextMatch(redirects: readonly Redirect[], pathname: string) {
   for (const redirect of redirects) {
-    const keys: Key[] = [];
-    const regexp = pathToRegexp(redirect.source, keys, {
-      delimiter: "/",
+    const match = getPathMatch(redirect.source, {
       sensitive: false,
       strict: true,
     });
-    const matched = regexpToFunction<Record<string, string | string[]>>(
-      regexp,
-      keys,
-    )(pathname);
-    if (matched) {
-      const to = compile(redirect.destination, { validate: false })(
-        matched.params,
-      );
+
+    const params = match(pathname);
+
+    if (params !== false) {
+      const { newUrl: to } = prepareDestination({
+        destination: redirect.destination,
+        params,
+        query: {},
+        appendParamsToQuery: false,
+      });
+
       return {
         destination: to === "" ? "/" : to,
         permanent: redirect.permanent,
       };
     }
   }
+
   return null;
 }
 
 function mine(redirects: readonly Redirect[], pathname: string) {
   const matched = matchConfigRedirect(redirects, pathname);
+
   return matched
     ? { destination: matched.destination, permanent: matched.permanent }
     : null;

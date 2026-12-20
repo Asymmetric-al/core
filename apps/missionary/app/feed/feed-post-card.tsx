@@ -43,11 +43,12 @@ import Image from "next/image";
 import { useId, useState } from "react";
 
 import {
+  isStringValue,
   normalizeVisibility,
   postTypeLabel,
   VISIBILITY_LABELS,
-  type Post,
 } from "./feed-model";
+import type { Post } from "./feed-model";
 
 const SHORT_DATE: Intl.DateTimeFormatOptions = {
   month: "short",
@@ -55,17 +56,23 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = {
   year: "numeric",
 };
 
+function postDate(value: Post["created_at"]) {
+  return isStringValue(value) ? value : Number(value);
+}
+
 // Names a card's controls so each one says which update it acts on.
 function usePostName(post: Post) {
   const { formatDate } = useLocaleFormat();
+
   return (
     post.title?.trim() ||
-    `${postTypeLabel(post.post_type)} from ${formatDate(post.created_at, SHORT_DATE)}`
+    `${postTypeLabel(post.post_type)} from ${formatDate(postDate(post.created_at), SHORT_DATE)}`
   );
 }
 
 function MediaImage({ url, alt }: { url: string; alt: string }) {
   const [failed, setFailed] = useState(false);
+
   return (
     <div className="relative aspect-video w-full overflow-hidden bg-muted">
       {failed ? (
@@ -88,15 +95,20 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
 function PostMedia({ post, name }: { post: Post; name: string }) {
   const media = (post.media ?? []).flatMap((item) => {
     const src = item.type === "image" ? custodyImageSource(item.url) : null;
+
     return src ? [src] : [];
   });
-  if (media.length === 0) return null;
+
+  if (media.length === 0) {
+    return null;
+  }
+
   const alt = post.title?.trim() || "Photo from this update";
+  const singleMedia = media.length === 1 ? media[0] : undefined;
+
   return (
     <div className="overflow-hidden rounded-xl border border-border">
-      {media.length === 1 ? (
-        <MediaImage url={media[0]!} alt={alt} />
-      ) : (
+      {singleMedia === undefined ? (
         <Carousel aria-label={`Photos from ${name}`}>
           <CarouselContent>
             {media.map((src, index) => (
@@ -111,6 +123,8 @@ function PostMedia({ post, name }: { post: Post; name: string }) {
           <CarouselPrevious placement="inside" />
           <CarouselNext placement="inside" />
         </Carousel>
+      ) : (
+        <MediaImage url={singleMedia} alt={alt} />
       )}
     </div>
   );
@@ -127,6 +141,7 @@ function ReviewMark({ post }: { post: Post }) {
     post.review_state && post.review_state !== "approved"
       ? REVIEW_MARKS[post.review_state]
       : null;
+
   return mark ? <Badge variant={mark.variant}>{mark.label}</Badge> : null;
 }
 
@@ -220,7 +235,9 @@ export function PublishedPostCard({
               <ReviewMark post={post} />
             </div>
             <p className="text-sm text-muted-foreground">
-              <span id={dateId}>{formatDate(post.created_at, SHORT_DATE)}</span>{" "}
+              <span id={dateId}>
+                {formatDate(postDate(post.created_at), SHORT_DATE)}
+              </span>{" "}
               · {VISIBILITY_LABELS[visibility]}
             </p>
           </div>
@@ -252,7 +269,9 @@ export function PublishedPostCard({
           </h2>
         ) : null}
         <PostMedia post={post} name={name} />
-        <PostContent value={post.content} />
+        {isStringValue(post.content) ? (
+          <PostContent value={post.content} />
+        ) : null}
         {post.review_reason &&
         (post.review_state === "rejected" ||
           post.review_state === "withdrawn") ? (
@@ -287,6 +306,7 @@ export function DraftPostCard({
   const { formatDate } = useLocaleFormat();
   const headline = post.title?.trim() || "Untitled draft";
   const name = usePostName(post);
+
   return (
     <Card>
       <CardHeader>
@@ -295,7 +315,7 @@ export function DraftPostCard({
         </CardTitle>
         <CardDescription>
           {postTypeLabel(post.post_type)} · Saved{" "}
-          {formatDate(post.created_at, SHORT_DATE)}
+          {formatDate(postDate(post.created_at), SHORT_DATE)}
         </CardDescription>
         <CardAction>
           <PostMenu
@@ -308,7 +328,9 @@ export function DraftPostCard({
       </CardHeader>
       <CardContent>
         <div className="line-clamp-3 text-sm text-muted-foreground">
-          <PostContent value={post.content} />
+          {isStringValue(post.content) ? (
+            <PostContent value={post.content} />
+          ) : null}
         </div>
       </CardContent>
       <CardFooter>

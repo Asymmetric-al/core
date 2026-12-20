@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -10,6 +20,7 @@ const ANON = process.env.OPERATOR_MFA_ANON_KEY ?? "";
 const SERVICE = process.env.OPERATOR_MFA_SERVICE_KEY ?? "";
 const DB_URL = process.env.OPERATOR_MFA_DB_URL ?? "";
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
+
 const REQUIRED =
   process.env.OPERATOR_MFA_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
@@ -19,7 +30,7 @@ const PNG = Buffer.from(
   "hex",
 );
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "requires local Supabase stack values for the Storage status proof",
   () => expect(READY).toBe(true),
 );
@@ -32,31 +43,36 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
+
   const body = Buffer.from(await response.arrayBuffer());
-  let json: unknown = null;
+
   try {
-    json = JSON.parse(body.toString("utf8"));
+    const json: unknown = JSON.parse(body.toString("utf-8"));
+
+    return { status: response.status, body, json };
   } catch {
-    json = null;
+    return { status: response.status, body, json: null };
   }
-  return { status: response.status, body, json };
 }
 
 describe.skipIf(!READY)(
   "AL-2676: a donor's avatar folder through the migrated Storage API follows the organization's status",
   () => {
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `ta8-storage-${randomUUID()}`;
     const tenantId = randomUUID();
+
     const donor = {
       email: `ta8-storage-donor-${randomUUID()}@example.test`,
       id: "",
     };
+
     let token = "";
     let connected = false;
     const written: string[] = [];
@@ -75,6 +91,7 @@ describe.skipIf(!READY)(
 
     function upload(path: string) {
       written.push(path);
+
       return call(`${API}/storage/v1/object/profiles/${path}`, {
         method: "POST",
         headers: headers(token, {
@@ -107,18 +124,24 @@ describe.skipIf(!READY)(
       ]);
     }
 
-    beforeAll(async () => {
+    async function prepareDonorSession() {
       const host = new URL(API).hostname;
-      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
+
+      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
         throw new Error(`Expected loopback URL, got ${host}`);
-      if (!isLoopbackDatabaseUrl(DB_URL))
+      }
+
+      if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
+      }
+
       await db.connect();
       connected = true;
       await db.query(
         "insert into public.tenants (id, name, slug, status) values ($1, 'TA8 Storage Status Proof', $2, 'active')",
         [tenantId, `ta8-storage-${tenantId}`],
       );
+
       const created = await call(`${API}/auth/v1/admin/users`, {
         method: "POST",
         headers: headers(SERVICE, { "content-type": "application/json" }),
@@ -128,74 +151,98 @@ describe.skipIf(!READY)(
           email_confirm: true,
         }),
       });
-      expect(created.status, created.body.toString("utf8")).toBe(200);
-      donor.id = String((created.json as { id: string }).id);
+
+      expect(created.status, created.body.toString("utf-8")).toBe(200);
+      donor.id = readText(readColumn(created.json, "id"));
       await db.query(
         "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'donor', true)",
         [donor.id, tenantId],
       );
+
       const session = await call(`${API}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: headers(ANON, { "content-type": "application/json" }),
         body: JSON.stringify({ email: donor.email, password }),
       });
-      expect(session.status, session.body.toString("utf8")).toBe(200);
-      token = String((session.json as { access_token: string }).access_token);
-    });
+
+      expect(session.status, session.body.toString("utf-8")).toBe(200);
+      token = readText(readColumn(session.json, "access_token"));
+    }
+
+    beforeAll(prepareDonorSession);
 
     afterAll(async () => {
       const errors: unknown[] = [];
+
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
-      if (written.length > 0)
+
+      if (written.length > 0) {
         await attempt(async () => {
           const removed = await remove(written, SERVICE);
-          if (removed.status !== 200)
+
+          if (removed.status !== 200) {
             throw new Error(
               `removing proof objects returned ${removed.status}`,
             );
+          }
         });
-      if (connected)
+      }
+
+      if (connected) {
         await attempt(async () => {
-          if (donor.id)
+          if (donor.id) {
             await db.query("delete from authz.memberships where user_id = $1", [
               donor.id,
             ]);
+          }
+
           await db.query("delete from public.tenants where id = $1", [
             tenantId,
           ]);
         });
-      if (donor.id)
+      }
+
+      if (donor.id) {
         await attempt(async () => {
           const removed = await call(`${API}/auth/v1/admin/users/${donor.id}`, {
             method: "DELETE",
             headers: headers(SERVICE),
           });
-          if (removed.status !== 200)
+
+          if (removed.status !== 200) {
             throw new Error(`deleting proof login returned ${removed.status}`);
+          }
         });
-      if (connected) await attempt(() => db.end());
-      if (errors.length > 0)
+      }
+
+      if (connected) {
+        await attempt(() => db.end());
+      }
+
+      if (errors.length > 0) {
         throw new AggregateError(errors, "Storage status proof cleanup failed");
+      }
     });
 
     it("lets a donor of an active organization upload, read and delete in its own avatar folder, with only the grants the migrations leave", async () => {
       const path = `${folder()}/active-${randomUUID()}.png`;
       const uploaded = await upload(path);
-      expect(uploaded.status, uploaded.body.toString("utf8")).toBe(200);
+      expect(uploaded.status, uploaded.body.toString("utf-8")).toBe(200);
       const read = await download(path);
-      expect(read.status, read.body.toString("utf8")).toBe(200);
+      expect(read.status, read.body.toString("utf-8")).toBe(200);
       expect(read.body.equals(PNG)).toBe(true);
       const removed = await remove([path]);
-      expect(removed.status, removed.body.toString("utf8")).toBe(200);
-      expect(
-        (removed.json as Array<{ name: string }>).map((object) => object.name),
-      ).toEqual([path]);
+      expect(removed.status, removed.body.toString("utf-8")).toBe(200);
+      assert(Array.isArray(removed.json));
+      expect(readRows(removed.json).map((object) => object.name)).toEqual([
+        path,
+      ]);
       expect((await download(path)).status).not.toBe(200);
     });
 
@@ -205,20 +252,23 @@ describe.skipIf(!READY)(
         const kept = `${folder()}/kept-${status}-${randomUUID()}.png`;
         expect((await upload(kept)).status).toBe(200);
         await setStatus(status);
+
         try {
           const refused = await upload(
             `${folder()}/${status}-${randomUUID()}.png`,
           );
-          expect(refused.status, refused.body.toString("utf8")).not.toBe(200);
+
+          expect(refused.status, refused.body.toString("utf-8")).not.toBe(200);
           expect((await download(kept)).status).not.toBe(200);
           const removal = await remove([kept]);
-          expect(removal.status, removal.body.toString("utf8")).toBe(200);
+          expect(removal.status, removal.body.toString("utf-8")).toBe(200);
           expect(removal.json).toEqual([]);
         } finally {
           await setStatus("active");
         }
+
         const read = await download(kept);
-        expect(read.status, read.body.toString("utf8")).toBe(200);
+        expect(read.status, read.body.toString("utf-8")).toBe(200);
         expect(read.body.equals(PNG)).toBe(true);
       },
     );

@@ -1,23 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@asym/ui/components/ministry-update", () => ({
-  MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
-  // Stands in for the real bar's buttons, which carry `describedBy`.
-  ReactionBar: ({ describedBy }: { describedBy?: string }) => (
-    <button type="button" aria-describedby={describedBy}>
-      Love 0
-    </button>
-  ),
-}));
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const { DraftPostCard, PublishedPostCard } =
   await import("../../../../../../apps/missionary/app/feed/feed-post-card");
@@ -35,6 +20,7 @@ beforeEach(() => {
     removeListener: vi.fn(),
     dispatchEvent: () => false,
   }));
+
   for (const name of ["ResizeObserver", "IntersectionObserver"]) {
     vi.stubGlobal(
       name,
@@ -68,34 +54,41 @@ function post(overrides: Partial<Post>): Post {
     post_author_public_name: "Anna Lee",
     media: [],
     ...overrides,
-  } as unknown as Post;
+  };
 }
 
 function renderCards(Card: typeof PublishedPostCard, posts: Post[]) {
   render(
     <>
       {posts.map((entry) => (
-        <Card key={entry.id} post={entry} onEdit={vi.fn()} onDelete={vi.fn()} />
+        <Card
+          key={entry.id}
+          post={entry}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
+        />
       ))}
     </>,
   );
 }
 
-it("names each published update's menu for that update", () => {
+test("names each published update's menu for that update", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "New classroom" }),
     post({ id: "b", title: "Clinic opening" }),
   ]);
+
   const names = screen
     .getAllByRole("button", { name: /^Update actions/ })
     .map((button) => button.getAttribute("aria-label"));
+
   expect(names).toEqual([
     "Update actions for New classroom",
     "Update actions for Clinic opening",
   ]);
 });
 
-it("names an untitled update by its type and date", () => {
+test("names an untitled update by its type and date", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "", post_type: "Prayer Request" }),
   ]);
@@ -106,7 +99,7 @@ it("names an untitled update by its type and date", () => {
   ).toBeTruthy();
 });
 
-it("ties each published update's reactions to its title", () => {
+test("ties each published update's reactions to its title", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "New classroom" }),
     post({ id: "b", title: "Clinic opening" }),
@@ -115,7 +108,7 @@ it("ties each published update's reactions to its title", () => {
     screen
       .getAllByRole("button", { name: "Love 0" })
       .map((button) => button.getAttribute("aria-describedby"))
-      .map((ids) => document.getElementById(ids ?? "")?.textContent),
+      .map((ids) => document.querySelector(`[id="${ids ?? ""}"]`)?.textContent),
   ).toEqual(["New classroom", "Clinic opening"]);
   expect(
     screen.getByRole("button", {
@@ -125,7 +118,7 @@ it("ties each published update's reactions to its title", () => {
   ).toBeTruthy();
 });
 
-it("ties an untitled update's reactions to its type and date", () => {
+test("ties an untitled update's reactions to its type and date", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: " ", post_type: "Prayer Request" }),
   ]);
@@ -137,7 +130,7 @@ it("ties an untitled update's reactions to its type and date", () => {
   ).toBeTruthy();
 });
 
-it("names the photo carousel for its update", () => {
+test("names the photo carousel for its update", () => {
   renderCards(PublishedPostCard, [
     post({
       media: [
@@ -150,15 +143,17 @@ it("names the photo carousel for its update", () => {
           type: "image",
         },
       ],
-    } as Partial<Post>),
+    }),
   ]);
+
   const carousel = screen.getByRole("region", {
     name: "Photos from New classroom",
   });
+
   expect(carousel.getAttribute("aria-roledescription")).toBe("carousel");
 });
 
-it("names each draft's Keep writing action for that draft", () => {
+test("names each draft's Keep writing action for that draft", () => {
   renderCards(DraftPostCard, [
     post({ id: "a", title: "New classroom", status: "draft" }),
     post({ id: "b", title: "", status: "draft" }),
@@ -184,14 +179,14 @@ it("names each draft's Keep writing action for that draft", () => {
   ]);
 });
 
-it("names a published update's author by the post's public author name, and Unknown author without one (AL-2678 r1)", () => {
+test("names a published update's author by the post's public author name, and Unknown author without one (AL-2678 r1)", () => {
   renderCards(PublishedPostCard, [
     post({ id: "a", title: "New classroom" }),
     post({
       id: "b",
       title: "Clinic opening",
       post_author_public_name: null,
-    } as unknown as Partial<Post>),
+    }),
   ]);
   expect(screen.getByText("Anna Lee")).toBeTruthy();
   expect(screen.getByText("Unknown author")).toBeTruthy();

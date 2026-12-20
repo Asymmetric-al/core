@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, describe, expect, it, test } from "vitest";
 
 import {
   readAppliedMigrations,
@@ -36,30 +36,55 @@ import {
 } from "./support/test-database";
 
 const ref = "wp13rtestprojectrefx";
-const source = listSourceMigrations({ root: process.cwd() });
+
+function isMigrationName(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+const listed = listSourceMigrations({ root: process.cwd() });
+const sourceSupabase = listed.supabase;
+const sourcePayload = listed.payload;
+
+assert(sourceSupabase.every(isMigrationName), "a Supabase migration version");
+
+assert(sourcePayload.every(isMigrationName), "a Payload migration name");
+
+const source = { supabase: sourceSupabase, payload: sourcePayload };
 const created: string[] = [];
 
 function database(label: string, { contract = true, marker = true } = {}) {
   const db = createDatabase(label);
   created.push(db.name);
   psql(db.url, LEDGER_SQL);
-  if (contract) psql(db.url, CONTRACT_STUB_SQL);
-  if (contract && marker) psql(db.url, MARK_DISPOSABLE_SQL);
+
+  if (contract) {
+    psql(db.url, CONTRACT_STUB_SQL);
+  }
+
+  if (contract && marker) {
+    psql(db.url, MARK_DISPOSABLE_SQL);
+  }
+
   return db;
 }
 
 function applyLedgers(url: string, supabase: string[], payload: string[]) {
   const values = (list: string[], render: (v: string) => string) =>
     list.length ? list.map(render).join(",") : null;
+
   const s = values(supabase, (v) => `('${v}')`);
   const p = values(payload, (v) => `('${v}', 1)`);
-  if (s)
+
+  if (s) {
     psql(
       url,
       `INSERT INTO supabase_migrations.schema_migrations (version) VALUES ${s};`,
     );
-  if (p)
+  }
+
+  if (p) {
     psql(url, `INSERT INTO cms.payload_migrations (name, batch) VALUES ${p};`);
+  }
 }
 
 function step(name: string, url: string, extra: Record<string, string> = {}) {
@@ -67,7 +92,7 @@ function step(name: string, url: string, extra: Record<string, string> = {}) {
     process.execPath,
     ["scripts/release/release-database.mjs", name],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: {
         ...process.env,
@@ -79,14 +104,17 @@ function step(name: string, url: string, extra: Record<string, string> = {}) {
       },
     },
   );
+
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
 afterAll(() => {
-  for (const name of created) dropDatabase(name);
+  for (const name of created) {
+    dropDatabase(name);
+  }
 });
 
-it.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
+test.runIf(IN_MIGRATE_JOB && !adminDatabaseUrl)(
   "the migrate job sets RELEASE_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(adminDatabaseUrl).not.toBe(""),
 );
@@ -102,6 +130,7 @@ describe.skipIf(!adminDatabaseUrl)(
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
     END $$;
     ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT ON TABLES TO anon;`;
+
     const settingsFor = (url: string) =>
       readReleaseSettings({
         RELEASE_ENVIRONMENT: "preview",
@@ -127,6 +156,7 @@ describe.skipIf(!adminDatabaseUrl)(
           RELEASE_ROLE_VERIFIER: scramSha256Verifier(readerUrl.password),
         },
       });
+
       try {
         expect(psql(input.databaseUrl, "SELECT current_user")).toBe(reader);
         expect(
@@ -135,7 +165,9 @@ describe.skipIf(!adminDatabaseUrl)(
             "SELECT has_schema_privilege('supabase_migrations', 'USAGE')",
           ),
         ).toBe("f");
-        expect(() => readSupabaseLedger(input)).toThrow(
+        expect(() => {
+          readSupabaseLedger(input);
+        }).toThrow(
           /^Could not check for the Supabase ledger\. The database refused the read\.$/,
         );
         psql(
@@ -177,11 +209,14 @@ describe.skipIf(!adminDatabaseUrl)(
       const db = database("global_default");
       applyLedgers(db.url, source.supabase, source.payload);
       psql(db.url, "SELECT platform.advance_environment('production')");
-      for (const ledger of ["supabase", "payload"] as const)
+
+      for (const ledger of ["supabase", "payload"] as const) {
         psql(
           db.url,
           `SELECT platform.record_migration_head('${ledger}', '${source[ledger].at(-1)}')`,
         );
+      }
+
       psql(db.url, OPEN_DEFAULTS_SQL.replace(" IN SCHEMA public", ""));
       psql(db.url, "CREATE TABLE public.inherits_default (id integer)");
       expect(
@@ -245,16 +280,19 @@ describe.skipIf(!adminDatabaseUrl)(
       for (const marker of ["shared", null]) {
         const db = database("partial_contract", { marker: false });
         psql(db.url, "DROP FUNCTION public.platform_health()");
-        if (marker)
+
+        if (marker) {
           psql(
             db.url,
             "INSERT INTO platform.environment(kind) VALUES ('shared')",
           );
-        else
+        } else {
           psql(
             db.url,
             `SELECT platform.record_migration_head('supabase','${source.supabase.at(-1)}')`,
           );
+        }
+
         const result = step("first-rebuild", db.url, {
           RELEASE_ENVIRONMENT: "production",
           RELEASE_CENSUS_SIGNOFF:
@@ -262,6 +300,7 @@ describe.skipIf(!adminDatabaseUrl)(
           RELEASE_CONFIRMATION: `rebuild ${ref}`,
           RELEASE_SEED_LOGIN_PASSWORD: "",
         });
+
         expect(result.status).toBe(1);
         expect(result.output).toMatch(
           marker ? /marked shared/ : /recorded head/i,
@@ -292,16 +331,21 @@ describe.skipIf(!adminDatabaseUrl)(
       "first-rebuild guard: marker=%s heads=%j signoff=%s",
       (marker, ledgers, signoff, expected) => {
         const db = database("first_guard", { marker: false });
-        if (marker)
+
+        if (marker) {
           psql(
             db.url,
             `INSERT INTO platform.environment (kind) VALUES ('${marker}')`,
           );
-        for (const ledger of ledgers)
+        }
+
+        for (const ledger of ledgers) {
           psql(
             db.url,
             `SELECT platform.record_migration_head('${ledger}', '${source[ledger].at(-1)}')`,
           );
+        }
+
         const result = step("first-rebuild", db.url, {
           RELEASE_ENVIRONMENT: "production",
           RELEASE_SEED_LOGIN_PASSWORD: "",
@@ -311,6 +355,7 @@ describe.skipIf(!adminDatabaseUrl)(
               ? "https://github.com/Asymmetric-al/core/issues/2671"
               : signoff,
         });
+
         expect(result.status).toBe(1);
         expect(result.output).toMatch(expected);
       },
@@ -321,17 +366,21 @@ describe.skipIf(!adminDatabaseUrl)(
       (marked) => {
         const db = createDatabase("empty_guard");
         created.push(db.name);
-        if (marked)
+
+        if (marked) {
           psql(
             db.url,
             "CREATE SCHEMA platform; CREATE TABLE platform.environment(kind text); INSERT INTO platform.environment VALUES ('disposable')",
           );
+        }
+
         const result = step("first-rebuild", db.url, {
           RELEASE_ENVIRONMENT: "production",
           RELEASE_CONFIRMATION: `rebuild ${ref}`,
           RELEASE_CENSUS_SIGNOFF: "empty-project",
           RELEASE_SEED_LOGIN_PASSWORD: "",
         });
+
         expect(result.status).toBe(1);
         expect(result.output).toMatch(
           marked
@@ -348,18 +397,22 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(
         readStateAfterFailedReset({ settings: settingsFor(db.url) }),
       ).toEqual({ marker: "disposable", open: false });
+
       const refused = step("preflight", db.url, {
         RELEASE_ENVIRONMENT: "production",
       });
+
       expect(refused.status).toBe(1);
       expect(refused.output).toMatch(/no recorded head.*first-rebuild/s);
       psql(
         db.url,
         `SELECT platform.record_migration_head('supabase', '${source.supabase.at(-1)}')`,
       );
+
       const result = step("preflight", db.url, {
         RELEASE_ENVIRONMENT: "production",
       });
+
       expect(result.status).toBe(0);
       expect(result.output).toContain(
         `payload: ${source.payload.length} pending, database head none`,
@@ -368,7 +421,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
     it("stops a release that carries an out-of-order migration, naming it", () => {
       const db = database("out_of_order");
-      const skipped = source.supabase[10]!;
+      const skipped = source.supabase[10];
       applyLedgers(
         db.url,
         source.supabase.filter((version) => version !== skipped),
@@ -383,7 +436,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
     it("stops a release that carries a Payload migration behind the Payload ledger's head, naming it (836 c, B4-P1-2b)", () => {
       const db = database("payload_out_of_order");
-      const behind = source.payload[2]!;
+      const behind = source.payload[2];
       applyLedgers(
         db.url,
         source.supabase,
@@ -412,12 +465,14 @@ describe.skipIf(!adminDatabaseUrl)(
       applyLedgers(db.url, source.supabase, source.payload);
       const result = step("record-heads", db.url);
       expect(result.status).toBe(0);
+
       const settings = readReleaseSettings({
         RELEASE_ENVIRONMENT: "preview",
         RELEASE_SUPABASE_PROJECT_REF: ref,
         RELEASE_DATABASE_URL: db.url,
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
+
       expect(readReleaseHealth({ databaseUrl: settings.databaseUrl })).toEqual({
         environment: "disposable",
         heads: {
@@ -435,10 +490,12 @@ describe.skipIf(!adminDatabaseUrl)(
           RELEASE_CONFIRMATION: `${ref}:shared`,
         }).status,
       ).toBe(0);
+
       const back = step("set-marker", db.url, {
         RELEASE_MARKER: "disposable",
         RELEASE_CONFIRMATION: `${ref}:disposable`,
       });
+
       expect(back.status).toBe(1);
       expect(back.output).toMatch(/forward only/);
       expect(psql(db.url, "SELECT kind FROM platform.environment;")).toBe(
@@ -452,6 +509,7 @@ describe.skipIf(!adminDatabaseUrl)(
       const owner = `wp13r_owner_${suffix}`;
       const runtime = `wp13r_runtime_${suffix}`;
       psql(db.url, `CREATE ROLE ${owner} LOGIN; CREATE ROLE ${runtime} LOGIN;`);
+
       try {
         const settings = readReleaseSettings({
           RELEASE_ENVIRONMENT: "preview",
@@ -459,10 +517,12 @@ describe.skipIf(!adminDatabaseUrl)(
           RELEASE_DATABASE_URL: db.url,
           RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
         });
+
         const env = {
           WP13R_OWNER_PASSWORD: randomBytes(24).toString("base64url"),
           WP13R_RUNTIME_PASSWORD: randomBytes(24).toString("base64url"),
         };
+
         const log: string[] = [];
         setCmsRolePasswords({
           settings,
@@ -471,14 +531,18 @@ describe.skipIf(!adminDatabaseUrl)(
             [owner]: "WP13R_OWNER_PASSWORD",
             [runtime]: "WP13R_RUNTIME_PASSWORD",
           },
-          log: (line: string) => log.push(line),
+          log: (line: string) => {
+            log.push(line);
+          },
         });
         expect(log).toHaveLength(2);
+
         const verifier = (role: string) =>
           psql(
             adminDatabaseUrl,
             `SELECT rolpassword FROM pg_authid WHERE rolname = '${role}';`,
           );
+
         const stored = verifier(owner);
         expect(stored.startsWith("SCRAM-SHA-256$4096:")).toBe(true);
         expect(stored).not.toContain(env.WP13R_OWNER_PASSWORD);
@@ -489,13 +553,16 @@ describe.skipIf(!adminDatabaseUrl)(
           [owner]: "WP13R_OWNER_PASSWORD",
           [runtime]: "WP13R_RUNTIME_PASSWORD",
         };
+
         const runtimeStored = verifier(runtime);
         const again: string[] = [];
         setCmsRolePasswords({
           settings,
           env,
           roles,
-          log: (line: string) => again.push(line),
+          log: (line: string) => {
+            again.push(line);
+          },
         });
         expect(again).toEqual([
           `The ${owner} password already logs in; nothing changed.`,
@@ -508,6 +575,7 @@ describe.skipIf(!adminDatabaseUrl)(
           ...env,
           WP13R_OWNER_PASSWORD: randomBytes(24).toString("base64url"),
         };
+
         const rotation: string[] = [];
         let clock = 0;
         setCmsRolePasswords({
@@ -515,7 +583,9 @@ describe.skipIf(!adminDatabaseUrl)(
           env: rotated,
           now: () => (clock += 600),
           roles,
-          log: (line: string) => rotation.push(line),
+          log: (line: string) => {
+            rotation.push(line);
+          },
         });
         expect(rotation).toEqual([
           expect.stringMatching(
@@ -550,26 +620,32 @@ describe.skipIf(!adminDatabaseUrl)(
            (3, '', NULL),
            (4, '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g', NULL);`,
       );
+
       const settings = readReleaseSettings({
         RELEASE_ENVIRONMENT: "preview",
         RELEASE_SUPABASE_PROJECT_REF: ref,
         RELEASE_DATABASE_URL: db.url,
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
+
       const password = randomBytes(30).toString("base64url");
       // Council round 3, lens 2 I2: the release preflight counts such logins.
       expect(countPublishedLogins({ settings })).toBe(1);
+
       const before = psql(
         db.url,
         "SELECT string_agg(id || '=' || encrypted_password, ',' ORDER BY id) FROM auth.users WHERE id <> 1;",
       );
+
       expect(
         replaceSeededLoginPasswords({ settings, password, log: () => {} }),
       ).toEqual({ seeded_logins: 1, published: 0 });
+
       const seeded = psql(
         db.url,
         "SELECT encrypted_password FROM auth.users WHERE id = 1;",
       );
+
       expect(seeded).toMatch(/^\$argon2id\$v=19\$/);
       expect(seeded).not.toContain(password);
       expect(
@@ -600,11 +676,13 @@ describe.skipIf(!adminDatabaseUrl)(
          INSERT INTO public.sites VALUES ('${s1}', '${t1}'), ('${s2}', '${t2}');
          INSERT INTO cms.site_presentations VALUES ('${s1}', '${t1}'), ('${s2}', '${t1}'), ('${loose}', '${t2}');`,
       );
+
       const rows = () =>
         psql(
           db.url,
           "SELECT string_agg(id || '=' || tenant, ',' ORDER BY id) FROM cms.site_presentations;",
         );
+
       const before = rows();
       const refused = step("preflight", db.url);
       expect(refused.status).toBe(1);
@@ -625,38 +703,53 @@ describe.skipIf(!adminDatabaseUrl)(
   { timeout: 180_000 },
   () => {
     const migration = (name: string) =>
-      readFileSync(`supabase/migrations/${name}`, "utf8");
+      readFileSync(`supabase/migrations/${name}`, "utf-8");
+
     const extract = (text: string, pattern: RegExp) => {
       const found = pattern.exec(text)?.[0];
-      if (!found) throw new Error(`no match for ${pattern}`);
+
+      if (!found) {
+        throw new Error(`no match for ${pattern}`);
+      }
+
       return found;
     };
+
     const TABLE_SQL = extract(
       migration("20261212010100_n5_2_core_link_hosts.sql"),
       /CREATE TABLE private\.core_surface_hosts \([\s\S]*?\nALTER TABLE private\.core_surface_hosts FORCE ROW LEVEL SECURITY;/,
     );
+
     const GUARD_SQL = extract(
       migration("20270127010000_wp3c_invitation_dispatch_activate.sql"),
       /CREATE OR REPLACE FUNCTION private\.check_member_invitation_accept_host\(\)[\s\S]*?\$\$;/,
     );
+
     const TRIGGER_SQL = extract(
       migration("20270114010000_wp3c_invitation_dispatch.sql"),
       /CREATE TRIGGER check_member_invitation_accept_host[\s\S]*?;/,
     );
+
     const HOSTS = [
       { surface: "donor_account", host: "donor.asymmetric.al" },
       { surface: "missionary", host: "missionary.asymmetric.al" },
       { surface: "staff", host: "admin.asymmetric.al" },
     ];
+
     const WRITTEN =
       "donor_account=donor.asymmetric.al,missionary=missionary.asymmetric.al,staff=admin.asymmetric.al";
 
     function hostDatabase(label: string, { table = true } = {}) {
       const db = database(label);
       psql(db.url, "CREATE SCHEMA IF NOT EXISTS private;");
-      if (table) psql(db.url, TABLE_SQL);
+
+      if (table) {
+        psql(db.url, TABLE_SQL);
+      }
+
       return db;
     }
+
     const settingsOf = (url: string) =>
       readReleaseSettings({
         RELEASE_ENVIRONMENT: "production",
@@ -664,6 +757,7 @@ describe.skipIf(!adminDatabaseUrl)(
         RELEASE_DATABASE_URL: url,
         RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
       });
+
     const rows = (url: string) =>
       psql(
         url,
@@ -673,7 +767,11 @@ describe.skipIf(!adminDatabaseUrl)(
     it("writes the three pairs over an empty table and over a moved host, and reads them back", () => {
       const db = hostDatabase("hosts_write");
       const lines: string[] = [];
-      const log = (line: string) => lines.push(line);
+
+      const log = (line: string) => {
+        lines.push(line);
+      };
+
       writeCoreSurfaceHosts({
         settings: settingsOf(db.url),
         hosts: HOSTS,
@@ -703,13 +801,13 @@ describe.skipIf(!adminDatabaseUrl)(
 
     it("stops when the table does not exist, and writes all three pairs or none", () => {
       const absent = hostDatabase("hosts_absent", { table: false });
-      expect(() =>
+      expect(() => {
         writeCoreSurfaceHosts({
           settings: settingsOf(absent.url),
           hosts: HOSTS,
           log: () => {},
-        }),
-      ).toThrow(
+        });
+      }).toThrow(
         /private\.core_surface_hosts does not exist after the migrations/,
       );
 
@@ -718,17 +816,16 @@ describe.skipIf(!adminDatabaseUrl)(
         db.url,
         "INSERT INTO private.core_surface_hosts VALUES ('donor_account', 'old-donor.example'), ('missionary', 'old-missionary.example'), ('staff', 'old-admin.example');",
       );
-      expect(() =>
+      expect(() => {
         writeCoreSurfaceHosts({
           settings: settingsOf(db.url),
           hosts: [
-            HOSTS[0]!,
-            HOSTS[1]!,
+            ...HOSTS.slice(0, 2),
             { surface: "staff", host: "Not_A_Host" },
           ],
           log: () => {},
-        }),
-      ).toThrow(/core_surface_hosts_host_check/);
+        });
+      }).toThrow(/core_surface_hosts_host_check/);
       expect(rows(db.url)).toBe(
         "donor_account=old-donor.example,missionary=old-missionary.example,staff=old-admin.example",
       );
@@ -751,11 +848,13 @@ describe.skipIf(!adminDatabaseUrl)(
            (1, 'staff', 'old-admin.asymmetric.al', gen_random_uuid(), 'issued'),
            (2, 'staff', 'admin.asymmetric.al', gen_random_uuid(), 'issued');`,
       );
+
       const accept = (id: number) =>
         psql(
           db.url,
           `UPDATE public.membership_invitations SET status = 'accepted' WHERE id = ${id};`,
         );
+
       psql(
         db.url,
         "BEGIN; UPDATE public.membership_invitations SET status = 'accepted' WHERE id = 1; ROLLBACK;",

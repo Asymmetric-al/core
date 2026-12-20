@@ -134,11 +134,26 @@ export function isBreakpoint(width: number, breakpoint: Breakpoint): boolean {
 }
 
 export function getBreakpoint(width: number): Breakpoint | "xs" {
-  if (width >= BREAKPOINTS["2xl"]) return "2xl";
-  if (width >= BREAKPOINTS.xl) return "xl";
-  if (width >= BREAKPOINTS.lg) return "lg";
-  if (width >= BREAKPOINTS.md) return "md";
-  if (width >= BREAKPOINTS.sm) return "sm";
+  if (width >= BREAKPOINTS["2xl"]) {
+    return "2xl";
+  }
+
+  if (width >= BREAKPOINTS.xl) {
+    return "xl";
+  }
+
+  if (width >= BREAKPOINTS.lg) {
+    return "lg";
+  }
+
+  if (width >= BREAKPOINTS.md) {
+    return "md";
+  }
+
+  if (width >= BREAKPOINTS.sm) {
+    return "sm";
+  }
+
   return "xs";
 }
 
@@ -149,11 +164,12 @@ export function clamp(min: number, preferred: string, max: number): string {
 export function fluidSize(
   minSize: number,
   maxSize: number,
-  minVw: number = 320,
-  maxVw: number = 1536,
+  minVw = 320,
+  maxVw = 1536,
 ): string {
   const slope = (maxSize - minSize) / (maxVw - minVw);
   const yIntercept = minSize - slope * minVw;
+
   return `clamp(${minSize}px, ${yIntercept.toFixed(4)}px + ${(slope * 100).toFixed(4)}vw, ${maxSize}px)`;
 }
 
@@ -234,11 +250,23 @@ export function getResponsiveValue<T>(
 ): T {
   switch (breakpoint) {
     case "xs":
-    case "sm":
+    case "sm": {
       return value.mobile;
-    case "md":
+    }
+
+    case "md": {
       return value.tablet;
-    default:
+    }
+
+    case "lg":
+    case "xl":
+    case "2xl": {
       return value.desktop;
+    }
+
+    default: {
+      const exhaustive: never = breakpoint;
+      throw new Error(`Unhandled breakpoint: ${String(exhaustive)}`);
+    }
   }
 }

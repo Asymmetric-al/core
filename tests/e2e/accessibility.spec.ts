@@ -1,7 +1,14 @@
-import AxeBuilder from "@axe-core/playwright";
-import { test, expect, type Page } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+
+function logViolations(label: string, violations: readonly unknown[]) {
+  if (violations.length > 0) {
+    console.log(label, JSON.stringify(violations, null, 2));
+  }
+}
 
 async function gotoStableRoute(page: Page, path: string) {
   await page.goto(path);
@@ -12,7 +19,7 @@ async function gotoStableRoute(page: Page, path: string) {
     await page.waitForLoadState("domcontentloaded");
   }
 
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("load");
   await page.evaluate(async () => {
     if ("fonts" in document) {
       await document.fonts.ready;
@@ -40,19 +47,13 @@ test.describe("Accessibility Tests", () => {
       (v) => v.impact === "critical" || v.impact === "serious",
     );
 
-    if (criticalViolations.length > 0) {
-      console.log(
-        "Critical A11y Violations:",
-        JSON.stringify(criticalViolations, null, 2),
-      );
-    }
+    logViolations("Critical A11y Violations:", criticalViolations);
 
     expect(criticalViolations).toHaveLength(0);
   });
 
   test("Login page should be accessible", async ({ page }) => {
     await gotoStableRoute(page, "/login");
-    await page.waitForLoadState("networkidle");
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
 
     const accessibilityScanResults = await new AxeBuilder({ page })
@@ -68,7 +69,6 @@ test.describe("Accessibility Tests", () => {
 
   test("Register page should be accessible", async ({ page }) => {
     await gotoStableRoute(page, "/register");
-    await page.waitForLoadState("networkidle");
     await expect(
       page.getByRole("heading", {
         name: /Create Account|Create Donor Account|Registration unavailable/i,
@@ -113,7 +113,6 @@ test.describe("Accessibility Tests", () => {
 
   test("All forms should have proper labels", async ({ page }) => {
     await gotoStableRoute(page, "/login");
-    await page.waitForLoadState("networkidle");
     await expect(page.locator("form")).toHaveCount(1);
 
     const accessibilityScanResults = await new AxeBuilder({ page })
@@ -138,12 +137,7 @@ test.describe("Accessibility Tests", () => {
       (v) => v.id === "color-contrast",
     );
 
-    if (contrastViolations.length > 0) {
-      console.log(
-        "Contrast violations:",
-        JSON.stringify(contrastViolations, null, 2),
-      );
-    }
+    logViolations("Contrast violations:", contrastViolations);
 
     expect(contrastViolations).toHaveLength(0);
   });

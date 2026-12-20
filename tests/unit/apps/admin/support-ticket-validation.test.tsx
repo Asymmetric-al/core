@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,10 +23,15 @@ describe("Support ticket form validation", () => {
       "required",
       true,
     );
+
     const form = view
       .getByRole("button", { name: "Create ticket" })
       .closest("form");
-    if (!form) throw new Error("Create ticket must submit its form");
+
+    if (!form) {
+      throw new Error("Create ticket must submit its form");
+    }
+
     fireEvent.submit(form);
     expect(
       view.getAllByRole("alert").map((error) => error.textContent),

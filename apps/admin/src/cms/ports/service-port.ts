@@ -1,10 +1,22 @@
-import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
-import {
-  normalizeSitePagePath,
-  type SitePageSubject,
-} from "../publish-serializer";
-import { idOf } from "../tenancy/reference-id";
+import { z } from "zod";
 
+import {
+  isBoolean,
+  isNumber,
+  isObjectValue,
+  isString,
+} from "../../../lib/value-guards";
+import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import { normalizeSitePagePath } from "../publish-serializer";
+import { idOf } from "../tenancy/reference-id";
+import {
+  payloadDocumentSchema,
+  payloadFieldValueSchema,
+} from "./payload-doc-schema";
+
+import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { SitePageSubject } from "../publish-serializer";
+import type { PayloadDocument } from "./payload-doc-schema";
 import type {
   BasePayload,
   CollectionSlug,
@@ -26,7 +38,7 @@ type PayloadStore = Pick<
   "create" | "delete" | "find" | "findByID" | "update"
 >;
 
-type Doc = Record<string, unknown> & { id: string };
+export type ServiceDocument = PayloadDocument;
 
 export type PrincipalLinkRow = {
   id: string;
@@ -35,41 +47,94 @@ export type PrincipalLinkRow = {
   updatedAt: string;
 };
 
+const principalLinkRowSchema: z.ZodType<PrincipalLinkRow> = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  email: z.string().nullish(),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+});
+
+const referenceValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.object({ id: z.union([z.string(), z.number()]) }),
+]);
+
+const pageVersionDocSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String).optional(),
+  parent: referenceValueSchema.nullish(),
+  latest: z.boolean().optional(),
+  version: z.record(z.string(), payloadFieldValueSchema).nullish(),
+});
+
+function hasServicePortMarker(
+  value: RequestContext | undefined,
+): value is RequestContext & { [SERVICE_PORT]: boolean } {
+  return value !== undefined && SERVICE_PORT in value;
+}
+
 function serviceContext(): RequestContext {
-  return {
-    [SERVICE_PORT]: true,
-    _asymServicePort: true,
-  } as unknown as RequestContext;
+  const ctx: RequestContext = { _asymServicePort: true };
+
+  Object.defineProperty(ctx, SERVICE_PORT, {
+    value: true,
+    enumerable: true,
+    configurable: true,
+  });
+
+  return ctx;
 }
 
 export function isServicePortRequest(
   req: Pick<PayloadRequest, "context"> | null | undefined,
 ): boolean {
-  const context = req?.context as Record<PropertyKey, unknown> | undefined;
-  return context?.[SERVICE_PORT] === true;
+  const context = req?.context;
+
+  return hasServicePortMarker(context) && context[SERVICE_PORT];
 }
 
-function errorText(error: unknown): string {
-  if (!error || typeof error !== "object") return String(error ?? "");
-  const parts: string[] = [];
-  let current: unknown = error;
-  for (let depth = 0; current && depth < 5; depth += 1) {
-    const value = current as {
-      code?: unknown;
-      message?: unknown;
-      data?: unknown;
-      cause?: unknown;
-    };
-    if (typeof value.code === "string") parts.push(`code:${value.code}`);
-    if (typeof value.message === "string") parts.push(value.message);
-    if (value.data) parts.push(JSON.stringify(value.data));
-    current = value.cause;
+function errorText(cause: unknown): string {
+  if (!isObjectValue(cause)) {
+    if (isString(cause)) {
+      return cause;
+    }
+
+    if (isNumber(cause) || isBoolean(cause)) {
+      return String(cause);
+    }
+
+    return "";
   }
+
+  const parts: string[] = [];
+  let current: unknown = cause;
+
+  for (let depth = 0; isObjectValue(current) && depth < 5; depth += 1) {
+    if ("code" in current && isString(current.code)) {
+      parts.push(`code:${current.code}`);
+    }
+
+    if ("message" in current && isString(current.message)) {
+      parts.push(current.message);
+    }
+
+    if (
+      "data" in current &&
+      current.data !== undefined &&
+      current.data !== null
+    ) {
+      parts.push(JSON.stringify(current.data));
+    }
+
+    current = "cause" in current ? current.cause : null;
+  }
+
   return parts.join(" ");
 }
 
-export function isUniqueViolation(error: unknown): boolean {
-  const text = errorText(error);
+export function isUniqueViolation(cause: unknown): boolean {
+  const text = errorText(cause);
+
   return text.includes("code:23505") || /must be unique/i.test(text);
 }
 
@@ -77,7 +142,7 @@ async function findOne(
   payload: PayloadStore,
   collection: CollectionSlug,
   where: Where,
-): Promise<Doc | null> {
+): Promise<ServiceDocument | null> {
   const { docs } = await payload.find({
     collection,
     context: serviceContext(),
@@ -87,7 +152,10 @@ async function findOne(
     pagination: false,
     where,
   });
-  return (docs[0] as Doc | undefined) ?? null;
+
+  const [first] = docs;
+
+  return first ? payloadDocumentSchema.parse(first) : null;
 }
 
 export async function ensurePrincipalLink(
@@ -96,76 +164,103 @@ export async function ensurePrincipalLink(
 ): Promise<PrincipalLinkRow> {
   const where: Where = { id: { equals: login.userId } };
   const email = login.email ?? null;
-  let row = (await findOne(
-    payload,
-    PRINCIPAL_LINKS_SLUG,
-    where,
-  )) as PrincipalLinkRow | null;
+  const found = await findOne(payload, PRINCIPAL_LINKS_SLUG, where);
+  let row = found ? principalLinkRowSchema.parse(found) : null;
+
   if (!row) {
     try {
-      row = (await payload.create({
+      const created = await payload.create({
         collection: PRINCIPAL_LINKS_SLUG,
         context: serviceContext(),
         data: { id: login.userId, email },
         depth: 0,
         overrideAccess: true,
-      })) as unknown as PrincipalLinkRow;
+      });
+
+      row = principalLinkRowSchema.parse(created);
     } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-      row = (await findOne(
-        payload,
-        PRINCIPAL_LINKS_SLUG,
-        where,
-      )) as PrincipalLinkRow | null;
-      if (!row) throw error;
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+
+      const retryFound = await findOne(payload, PRINCIPAL_LINKS_SLUG, where);
+      row = retryFound ? principalLinkRowSchema.parse(retryFound) : null;
+
+      if (!row) {
+        throw error;
+      }
     }
   }
+
   if ((row.email ?? null) !== email) {
-    row = (await payload.update({
+    const updated = await payload.update({
       id: row.id,
       collection: PRINCIPAL_LINKS_SLUG,
       context: serviceContext(),
       data: { email },
       depth: 0,
       overrideAccess: true,
-    })) as unknown as PrincipalLinkRow;
+    });
+
+    row = principalLinkRowSchema.parse(updated);
   }
+
   return row;
 }
 
 async function createOwnedRow(
   payload: PayloadStore,
   collection: CollectionSlug,
-  input: Record<string, unknown> & { id: string; tenant: string },
-): Promise<Doc> {
+  input: JsonBodyObject & { id: string; tenant: string },
+): Promise<ServiceDocument> {
   const data = {
     ...input,
     id: input.id.toLowerCase(),
     tenant: input.tenant.toLowerCase(),
   };
+
   const where: Where = { id: { equals: data.id } };
-  const owned = (row: Doc | null): Doc | null => {
-    if (row && String(row.tenant).toLowerCase() !== data.tenant) {
+
+  const owned = (row: ServiceDocument | null): ServiceDocument | null => {
+    if (
+      row &&
+      (isString(row.tenant) ? row.tenant.toLowerCase() : "") !== data.tenant
+    ) {
       throw new Error(
         `The ${collection} row ${data.id} belongs to another organization.`,
       );
     }
+
     return row;
   };
+
   const existing = owned(await findOne(payload, collection, where));
-  if (existing) return existing;
+
+  if (existing) {
+    return existing;
+  }
+
   try {
-    return (await payload.create({
+    const created = await payload.create({
       collection,
       context: serviceContext(),
       data,
       depth: 0,
       overrideAccess: true,
-    })) as unknown as Doc;
+    });
+
+    return payloadDocumentSchema.parse(created);
   } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
+    if (!isUniqueViolation(error)) {
+      throw error;
+    }
+
     const row = owned(await findOne(payload, collection, where));
-    if (!row) throw error;
+
+    if (!row) {
+      throw error;
+    }
+
     return row;
   }
 }
@@ -173,8 +268,8 @@ async function createOwnedRow(
 export async function createSitePresentation(
   payload: PayloadStore,
   site: { siteId: string; tenantId: string },
-): Promise<Doc> {
-  return createOwnedRow(payload, "site-presentations", {
+): Promise<ServiceDocument> {
+  return await createOwnedRow(payload, "site-presentations", {
     id: site.siteId,
     tenant: site.tenantId,
   });
@@ -191,8 +286,8 @@ export type MediaRecordInput = {
 export async function registerMediaRecord(
   payload: PayloadStore,
   media: MediaRecordInput,
-): Promise<Doc> {
-  return createOwnedRow(payload, "media", {
+): Promise<ServiceDocument> {
+  return await createOwnedRow(payload, "media", {
     id: media.id,
     tenant: media.tenantId,
     alt: media.alt,
@@ -201,9 +296,15 @@ export async function registerMediaRecord(
   });
 }
 
-function isNotFound(error: unknown): boolean {
-  const value = error as { status?: unknown; name?: unknown } | null;
-  return value?.status === 404 || value?.name === "NotFound";
+function isNotFound(cause: unknown): boolean {
+  if (!isObjectValue(cause)) {
+    return false;
+  }
+
+  return (
+    ("status" in cause && cause.status === 404) ||
+    ("name" in cause && cause.name === "NotFound")
+  );
 }
 
 export async function deleteMediaRecord(
@@ -214,10 +315,15 @@ export async function deleteMediaRecord(
   const key = id.toLowerCase();
   const tenant = tenantId.toLowerCase();
   const row = await findOne(payload, "media", { id: { equals: key } });
-  if (!row) return;
-  if (String(row.tenant).toLowerCase() !== tenant) {
+
+  if (!row) {
+    return;
+  }
+
+  if ((isString(row.tenant) ? row.tenant.toLowerCase() : "") !== tenant) {
     throw new Error(`The media row ${key} belongs to another organization.`);
   }
+
   try {
     await payload.delete({
       id: key,
@@ -226,35 +332,39 @@ export async function deleteMediaRecord(
       overrideAccess: true,
     });
   } catch (error) {
-    if (!isNotFound(error)) throw error;
+    if (!isNotFound(error)) {
+      throw error;
+    }
   }
 }
 
 export type ServiceWrite = {
   collection: CollectionSlug;
-  data: Record<string, unknown>;
+  data: JsonBodyObject;
   draft?: boolean;
 };
 
 export async function serviceCreate(
   payload: PayloadStore,
   { collection, data, draft }: ServiceWrite,
-): Promise<Doc> {
-  return (await payload.create({
+): Promise<ServiceDocument> {
+  const created = await payload.create({
     collection,
     context: serviceContext(),
     data,
     depth: 0,
     draft,
     overrideAccess: true,
-  })) as unknown as Doc;
+  });
+
+  return payloadDocumentSchema.parse(created);
 }
 
 export async function serviceUpdate(
   payload: PayloadStore,
   { collection, data, draft, id }: ServiceWrite & { id: string },
-): Promise<Doc> {
-  return (await payload.update({
+): Promise<ServiceDocument> {
+  const updated = await payload.update({
     id,
     collection,
     context: serviceContext(),
@@ -262,7 +372,9 @@ export async function serviceUpdate(
     depth: 0,
     draft,
     overrideAccess: true,
-  })) as unknown as Doc;
+  });
+
+  return payloadDocumentSchema.parse(updated);
 }
 
 export async function serviceFind(
@@ -280,12 +392,13 @@ export async function serviceFind(
     draft?: boolean;
     req?: PayloadRequest;
   },
-): Promise<Doc[]> {
+): Promise<ServiceDocument[]> {
   if (req !== undefined && !isServicePortRequest(req)) {
     throw new Error(
       "The service port joins only a request it made; a person's request never becomes a service read.",
     );
   }
+
   const { docs } = await payload.find({
     collection,
     context: serviceContext(),
@@ -297,7 +410,8 @@ export async function serviceFind(
     req,
     where,
   });
-  return docs as unknown as Doc[];
+
+  return docs.map((doc) => payloadDocumentSchema.parse(doc));
 }
 
 export async function serviceDelete(
@@ -324,28 +438,44 @@ export type ReadPublishDocumentsInput = {
 };
 
 type PgQueryPool = {
-  query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>;
+  query: (
+    sql: string,
+    params: readonly (string | number | boolean | null)[],
+  ) => Promise<{ rows: readonly JsonBodyObject[] }>;
 };
 
-function readPayloadPgPool(payload: unknown): PgQueryPool | null {
-  const db = (payload as { db?: { pool?: unknown } } | null)?.db;
-  const pool = db?.pool as { query?: unknown } | undefined;
-  return pool && typeof pool.query === "function"
-    ? (pool as PgQueryPool)
-    : null;
+function isPgQueryPool(value: unknown): value is PgQueryPool {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "query" in value &&
+    typeof value.query === "function"
+  );
+}
+
+function readPayloadPgPool(payload: PublishPayloadStore): PgQueryPool | null {
+  if (!("db" in payload) || !isObjectValue(payload.db)) {
+    return null;
+  }
+
+  if (!("pool" in payload.db)) {
+    return null;
+  }
+
+  return isPgQueryPool(payload.db.pool) ? payload.db.pool : null;
 }
 
 export type PublishPageVersion = {
   id: string;
   parent: string;
-  version: Record<string, unknown>;
+  version: JsonBodyObject;
 };
 
 export type ReadPublishDocumentsResult =
   | {
       ok: true;
       pageVersion: PublishPageVersion | null;
-      navigationDoc: Doc | null;
+      navigationDoc: ServiceDocument | null;
       sitePagePaths: Map<string, string>;
       sitePageSubjects: Map<string, SitePageSubject>;
       mediaAltById: Map<string, string>;
@@ -369,52 +499,59 @@ export async function readPublishDocuments(
   const pool = input.verifySourceLock ? readPayloadPgPool(payload) : null;
 
   let pageVersion: PublishPageVersion | null = null;
+
   if (input.page) {
     const pageDocId = input.page.docId.toLowerCase();
     const pageVersionId = input.page.versionId.toLowerCase();
+
     if (pool) {
       const locked = await pool.query(
         "select id from cms.pages where id = $1 and lower(tenant) = $2 and site_id = $3 for share",
         [pageDocId, tenant, site],
       );
+
       if (locked.rows.length === 0) {
         return { ok: false, reason: "page_not_found" };
       }
     }
-    let found: {
-      id?: unknown;
-      parent?: unknown;
-      version?: unknown;
-    } | null = null;
+
+    let found: z.infer<typeof pageVersionDocSchema> | null = null;
+
     try {
-      found = (await payload.findVersionByID({
+      const rawVersion = await payload.findVersionByID({
         collection: "pages",
         context: serviceContext(),
         depth: 0,
         id: pageVersionId,
         overrideAccess: true,
-      })) as unknown as {
-        id?: unknown;
-        parent?: unknown;
-        version?: unknown;
-      } | null;
+      });
+
+      const parsedVersion = pageVersionDocSchema.safeParse(rawVersion);
+      found = parsedVersion.success ? parsedVersion.data : null;
     } catch (error) {
-      if (!isNotFound(error)) throw error;
+      if (!isNotFound(error)) {
+        throw error;
+      }
     }
+
     const parentId = idOf(found?.parent)?.toLowerCase() ?? null;
-    const versionObj =
-      found?.version && typeof found.version === "object"
-        ? (found.version as Record<string, unknown>)
-        : null;
+    const versionObj = found?.version ?? null;
+
+    const versionTenant =
+      versionObj && isString(versionObj.tenant)
+        ? versionObj.tenant.toLowerCase()
+        : "";
+
     if (
       !found ||
       !versionObj ||
       parentId !== pageDocId ||
-      String(versionObj.tenant ?? "").toLowerCase() !== tenant ||
+      versionTenant !== tenant ||
       idOf(versionObj.site)?.toLowerCase() !== site
     ) {
       return { ok: false, reason: "page_not_found" };
     }
+
     const latest = await payload.findVersions({
       collection: "pages",
       context: serviceContext(),
@@ -427,16 +564,17 @@ export async function readPublishDocuments(
         and: [{ parent: { equals: pageDocId } }, { latest: { equals: true } }],
       },
     });
-    const latestId =
-      typeof latest.docs[0]?.id === "string"
-        ? latest.docs[0].id.toLowerCase()
-        : null;
-    if (
-      latestId !== pageVersionId ||
-      (found as { latest?: unknown }).latest !== true
-    ) {
+
+    const firstLatestId = latest.docs[0]?.id;
+
+    const latestId = isString(firstLatestId)
+      ? firstLatestId.toLowerCase()
+      : null;
+
+    if (latestId !== pageVersionId || found.latest !== true) {
       return { ok: false, reason: "page_version_moved" };
     }
+
     pageVersion = {
       id: pageVersionId,
       parent: pageDocId,
@@ -444,30 +582,43 @@ export async function readPublishDocuments(
     };
   }
 
-  let navigationDoc: Doc | null = null;
+  let navigationDoc: ServiceDocument | null = null;
+
   if (input.navigation) {
     const navDocId = input.navigation.docId.toLowerCase();
+
     if (pool) {
       const locked = await pool.query(
         "select id from cms.navigation where id = $1 and lower(tenant) = $2 and site_id = $3 for share",
         [navDocId, tenant, site],
       );
+
       if (locked.rows.length === 0) {
         return { ok: false, reason: "navigation_not_found" };
       }
     }
+
     const row = await findOne(payload, "navigation", {
       id: { equals: navDocId },
     });
+
+    const rowTenant =
+      row && isString(row.tenant) ? row.tenant.toLowerCase() : "";
+
     if (
       !row ||
-      String(row.tenant ?? "").toLowerCase() !== tenant ||
+      rowTenant !== tenant ||
       idOf(row.site)?.toLowerCase() !== site
     ) {
       return { ok: false, reason: "navigation_not_found" };
     }
-    const actualInstant = Date.parse(String(row.updatedAt ?? ""));
+
+    const actualInstant = Date.parse(
+      isString(row.updatedAt) ? row.updatedAt : "",
+    );
+
     const expectedInstant = Date.parse(input.navigation.updatedAt);
+
     if (
       Number.isNaN(actualInstant) ||
       Number.isNaN(expectedInstant) ||
@@ -475,6 +626,7 @@ export async function readPublishDocuments(
     ) {
       return { ok: false, reason: "navigation_moved" };
     }
+
     navigationDoc = row;
   }
 
@@ -485,22 +637,27 @@ export async function readPublishDocuments(
 
   const sitePagePaths = new Map<string, string>();
   const sitePageSubjects = new Map<string, SitePageSubject>();
-  const recordSubject = (pageId: string, source: Record<string, unknown>) => {
+
+  const recordSubject = (pageId: string, source: JsonBodyObject) => {
     const family = source.family;
+
     const missionaryId =
       family === "missionary"
         ? (idOf(source.missionaryId)?.toLowerCase() ?? null)
         : null;
+
     const fundId =
       family === "project"
         ? (idOf(source.fundId)?.toLowerCase() ?? null)
         : null;
+
     if (missionaryId || fundId) {
       sitePageSubjects.set(pageId, { missionaryId, fundId });
     } else {
       sitePageSubjects.delete(pageId);
     }
   };
+
   if (pageVersion) {
     try {
       sitePagePaths.set(
@@ -515,9 +672,10 @@ export async function readPublishDocuments(
   }
 
   const mediaAltById = new Map<string, string>();
+
   for (const item of tenantMedia) {
-    if (typeof item.alt === "string") {
-      mediaAltById.set(String(item.id).toLowerCase(), item.alt);
+    if (isString(item.alt)) {
+      mediaAltById.set(item.id.toLowerCase(), item.alt);
     }
   }
 

@@ -1,9 +1,5 @@
-import {
-  expect,
-  type BrowserContext,
-  type Page,
-  type Request,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 
 import {
   isLoopbackDatabaseUrl,
@@ -31,9 +27,11 @@ export function proofReady(): boolean {
 
 function dbUrl(): string {
   const url = process.env.N2_ON_DB_URL ?? "";
+
   if (!isLoopbackDatabaseUrl(url)) {
     throw new Error("the proof's database must be on this machine");
   }
+
   return url;
 }
 
@@ -87,9 +85,9 @@ const DOMAIN_COLUMNS =
   "host, tenant_id, generation, surfaces, site_id, expected_project, control_proved_at, attached_at, attached_by, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at, activation_proved_by";
 
 export function restoreName(saved: SavedName): void {
-  const domain = saved.domain.replace(/'/g, "''");
-  const homes = saved.homes.replace(/'/g, "''");
-  const sites = saved.sites.replace(/'/g, "''");
+  const domain = saved.domain.replaceAll("'", "''");
+  const homes = saved.homes.replaceAll("'", "''");
+  const sites = saved.sites.replaceAll("'", "''");
   sql(`BEGIN;
     UPDATE public.donor_portal_hosts SET primary_domain = NULL WHERE primary_domain IN ('${NAME}', '${SPARE_NAME}');
     UPDATE public.sites SET primary_domain = NULL WHERE primary_domain IN ('${NAME}', '${SPARE_NAME}');
@@ -109,6 +107,7 @@ export function bumpGeneration(): number {
   sql(
     `UPDATE public.site_domains SET generation = DEFAULT WHERE host = '${NAME}'`,
   );
+
   return generation();
 }
 
@@ -170,7 +169,11 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   const byRequest = new Map<Request, OwnApiCall>();
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (!url.pathname.startsWith("/admin/api/")) return;
+
+    if (!url.pathname.startsWith("/admin/api/")) {
+      return;
+    }
+
     const call: OwnApiCall = {
       url: url.pathname + url.search,
       method: request.method(),
@@ -179,21 +182,28 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
       refused: null,
       failure: null,
     };
+
     calls.push(call);
     byRequest.set(request, call);
   });
   page.on("response", (response) => {
     const call = byRequest.get(response.request());
-    if (!call) return;
+
+    if (!call) {
+      return;
+    }
+
     call.status = response.status();
     call.refused = response.headers()["x-asym-scope-refused"] ?? null;
   });
   page.on("requestfailed", (request) => {
     const call = byRequest.get(request);
+
     if (call && call.status === null) {
       call.failure = request.failure()?.errorText ?? "unknown";
     }
   });
+
   return calls;
 }
 
@@ -202,6 +212,7 @@ export async function documentScope(
 ): Promise<{ prefix: string | null; assignment: string | null }> {
   const marker = page.locator("[data-tenant-scope]").first();
   await expect(marker).toBeAttached();
+
   return {
     prefix: await marker.getAttribute("data-tenant-scope"),
     assignment: await marker.getAttribute("data-tenant-assignment"),
@@ -220,19 +231,25 @@ export async function sendAs(
   claims: Record<string, string>,
   init: { method?: string; body?: unknown } = {},
 ): Promise<Answer> {
-  return page.evaluate(
+  return await page.evaluate(
     async ({ path: target, claims: headers, method, body }) => {
-      const response = await fetch(target, {
+      const requestHeaders = new Headers(headers);
+      requestHeaders.set("x-n2-on-proof", "replay");
+
+      const requestInit: RequestInit = {
         method: method ?? "GET",
         credentials: "same-origin",
         cache: "no-store",
-        headers: {
-          ...headers,
-          "x-n2-on-proof": "replay",
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
+        headers: requestHeaders,
+      };
+
+      if (body !== undefined) {
+        requestHeaders.set("content-type", "application/json");
+        requestInit.body = JSON.stringify(body);
+      }
+
+      const response = await fetch(target, requestInit);
+
       return {
         status: response.status,
         refused: response.headers.get("x-asym-scope-refused"),
@@ -243,17 +260,22 @@ export async function sendAs(
   );
 }
 
-export function claimsOf(call: OwnApiCall): Record<string, string> {
-  const claims: Record<string, string> = {};
+export function claimsOf(call: OwnApiCall) {
+  const entries: [string, string][] = [];
+
   for (const name of [
     "x-asym-tenant",
     "x-asym-assignment",
     "x-asym-scope-generation",
   ]) {
     const value = call.headers[name];
-    if (value !== undefined) claims[name] = value;
+
+    if (value !== undefined) {
+      entries.push([name, value]);
+    }
   }
-  return claims;
+
+  return Object.fromEntries(entries);
 }
 
 export const LOCATION = {
@@ -273,6 +295,7 @@ export async function recordReloadNotices(context: BrowserContext) {
         observer.disconnect();
       }
     };
+
     const observer = new MutationObserver(mark);
     document.addEventListener("DOMContentLoaded", () => {
       observer.observe(document.documentElement, {
@@ -285,13 +308,14 @@ export async function recordReloadNotices(context: BrowserContext) {
 }
 
 export async function reloadNoticesSeen(page: Page): Promise<number> {
-  return page.evaluate(() =>
+  return await page.evaluate(() =>
     Number(sessionStorage.getItem("n2-on:notice") ?? "0"),
   );
 }
 
 export function addressCarriesNoScope(address: string): boolean {
   const url = new URL(address);
+
   return (
     !ORGANIZATION_ID.test(url.pathname + url.search) &&
     !url.pathname.includes("~")

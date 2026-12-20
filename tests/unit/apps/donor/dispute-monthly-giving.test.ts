@@ -1,12 +1,7 @@
-import { expect, it, vi } from "vitest";
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
-}));
-
+import { expect, test } from "vitest";
 import { monthlyGivingSeries } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
-it("deducts a dispute reversal from the gift's month", () => {
+test("deducts a dispute reversal from the gift's month", () => {
   const months = monthlyGivingSeries(
     [
       {
@@ -18,5 +13,6 @@ it("deducts a dispute reversal from the gift's month", () => {
     ],
     "2026",
   );
+
   expect(months[10]?.amount).toBe(65);
 });

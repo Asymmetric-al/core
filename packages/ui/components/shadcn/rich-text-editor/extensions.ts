@@ -1,5 +1,5 @@
-import Placeholder from "@tiptap/extension-placeholder";
-import StarterKit from "@tiptap/starter-kit";
+import { Placeholder } from "@tiptap/extension-placeholder";
+import { StarterKit } from "@tiptap/starter-kit";
 
 import { isAllowedPostLinkHref } from "./helpers";
 import { ResizableImageExtension } from "./image-view";
@@ -79,6 +79,7 @@ export function createDefaultExtensions(
         if (node.type.name === "heading") {
           return `Heading ${node.attrs.level}`;
         }
+
         return placeholderText;
       },
       includeChildren: true,

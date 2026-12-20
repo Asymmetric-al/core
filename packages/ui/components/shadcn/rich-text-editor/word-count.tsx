@@ -24,6 +24,7 @@ export function countWords(text: string): number {
 export function EditorWordCount({ className }: { className?: string }) {
   const ctx = useOptionalEditorContext();
   const editor = ctx?.editor ?? null;
+
   const words =
     useEditorState({
       editor,
@@ -31,7 +32,10 @@ export function EditorWordCount({ className }: { className?: string }) {
         current ? countWords(current.getText()) : 0,
     }) ?? 0;
 
-  if (!editor) return null;
+  if (!editor) {
+    return null;
+  }
+
   return (
     <span
       className={cn("text-sm tabular-nums text-muted-foreground", className)}

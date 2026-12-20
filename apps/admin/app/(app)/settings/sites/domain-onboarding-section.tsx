@@ -23,7 +23,10 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
+
+import { hasClipboardWriteText, runDetached } from "../../_lib/route-guards";
 
 import {
   DOMAIN_ONBOARDING_QUERY_KEY,
@@ -34,30 +37,47 @@ import {
   checkDomainVerification,
   isWebsiteName,
   loadDomainOnboarding,
-  type AttemptView,
-  type DomainSurface,
-  type DomainView,
-  type HostingProviderVerification,
+} from "./domain-onboarding-api";
+import type {
+  AttemptView,
+  DomainSurface,
+  DomainView,
+  HostingProviderVerification,
 } from "./domain-onboarding-api";
 
 import type { SiteSummary } from "./site-settings-api";
 
 function surfaceLabel(surface: DomainSurface): string {
   switch (surface) {
-    case "website":
+    case "website": {
       return "Website";
-    case "donor_account":
+    }
+
+    case "donor_account": {
       return "Donor account";
-    case "staff":
+    }
+
+    case "staff": {
       return "Mission Control";
-    case "missionary":
+    }
+
+    case "missionary": {
       return "Missionary workspace";
+    }
+
+    default: {
+      return surface;
+    }
   }
 }
 
 function isAttemptExpired(attempt: AttemptView): boolean {
-  if (attempt.attempt_status === "expired") return true;
+  if (attempt.attempt_status === "expired") {
+    return true;
+  }
+
   const expiresMs = Date.parse(attempt.expires_at);
+
   return !Number.isNaN(expiresMs) && expiresMs <= Date.now();
 }
 
@@ -65,11 +85,14 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
-    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    const clipboard = globalThis.navigator?.clipboard;
+
+    if (!hasClipboardWriteText(clipboard)) {
       return;
     }
+
     try {
-      await navigator.clipboard.writeText(value);
+      await clipboard.writeText(value);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -91,7 +114,7 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => void handleCopy()}
+        onClick={() => runDetached(handleCopy())}
       >
         {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
       </Button>
@@ -110,27 +133,32 @@ const proofTimeFormat = new Intl.DateTimeFormat(undefined, {
 
 function signInProof(domain: DomainView): ProofItem {
   const check = domain.refusals_check;
+
   if (check?.result === "failed") {
     return {
       label: "Sign-in refusal check failed",
       failedAt: check.observed_at,
     };
   }
+
   if (check?.result === "passed") {
     return {
       label: "Sign-in refused",
       done: Boolean(domain.sign_in_ready_at),
     };
   }
+
   if (domain.sign_in_ready_at) {
     return { label: "Earlier readiness check", done: true };
   }
+
   return { label: "Sign-in refused", done: false };
 }
 
 function ProofBadge({ item }: { item: ProofItem }) {
   if ("failedAt" in item) {
     const when = proofTimeFormat.format(new Date(item.failedAt));
+
     return (
       <Badge variant="destructive-subtle">
         <span aria-hidden="true">
@@ -142,6 +170,7 @@ function ProofBadge({ item }: { item: ProofItem }) {
       </Badge>
     );
   }
+
   return (
     <Badge variant={item.done ? "secondary" : "outline"}>
       <span aria-hidden="true">{item.label}</span>
@@ -161,6 +190,7 @@ function ProofChecklist({ domain }: { domain: DomainView }) {
     signInProof(domain),
     { label: "Active", done: Boolean(domain.activation_proved_at) },
   ];
+
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((item) => (
@@ -189,6 +219,7 @@ export function DomainOnboardingSection({
   const [siteId, setSiteId] = useState(defaultSiteId);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
   const [hostingPrompt, setHostingPrompt] =
     useState<HostingProviderVerification | null>(null);
 
@@ -205,12 +236,17 @@ export function DomainOnboardingSection({
     await onSettled();
   }
 
-  async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
+  async function handleAdd(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busyKey) return;
+
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey("add");
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       await addDomainVerification({
         host: host.trim(),
@@ -231,25 +267,32 @@ export function DomainOnboardingSection({
   }
 
   async function handleCheckAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`attempt:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       const answer = await checkDomainVerification({
         attemptId: attempt.id,
         host: attempt.host,
       });
+
       if (answer.ok) {
         toast.success(`Verified control of ${attempt.host}.`);
       } else {
         setFeedback(
           answer.message ?? "Domain control TXT record was not found yet.",
         );
+
         if (answer.hostingProviderVerification) {
           setHostingPrompt(answer.hostingProviderVerification);
         }
       }
+
       await refreshAll();
     } catch (error) {
       setFeedback(
@@ -263,9 +306,13 @@ export function DomainOnboardingSection({
   }
 
   async function handleCancelAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`cancel:${attempt.id}`);
     setFeedback(null);
+
     try {
       await cancelDomainVerification(attempt.id);
       toast.success(`Cancelled verification for ${attempt.host}.`);
@@ -282,27 +329,35 @@ export function DomainOnboardingSection({
   }
 
   async function handleCheckDomain(domain: DomainView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`check:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       const answer = await checkDomainVerification({
         host: domain.host,
         generation: domain.generation,
       });
+
       if (answer.ok) {
         toast.success(`${domain.host} passed all readiness checks.`);
       } else {
         setFeedback(answer.message ?? "Some domain proofs are still pending.");
+
         if (answer.hostingProviderVerification) {
           setHostingPrompt(answer.hostingProviderVerification);
         }
       }
+
       await refreshAll();
     } catch (error) {
       if (error instanceof DomainOnboardingError) {
         setFeedback(error.message);
+
         if (error.hostingProviderVerification) {
           setHostingPrompt(error.hostingProviderVerification);
         }
@@ -315,10 +370,14 @@ export function DomainOnboardingSection({
   }
 
   async function handleActivate(domain: DomainView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`activate:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       await activateDomain(domain.host);
       toast.success(`${domain.host} is now active.`);
@@ -326,6 +385,7 @@ export function DomainOnboardingSection({
     } catch (error) {
       if (error instanceof DomainOnboardingError) {
         setFeedback(error.message);
+
         if (error.hostingProviderVerification) {
           setHostingPrompt(error.hostingProviderVerification);
         }
@@ -338,10 +398,14 @@ export function DomainOnboardingSection({
   }
 
   async function handleRestartAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`restart:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       await addDomainVerification({
         host: attempt.host,
@@ -364,10 +428,12 @@ export function DomainOnboardingSection({
   }
 
   const data = query.data;
+
   const pendingAttempts =
     data?.attempts.filter(
       (item) => item.attempt_status === "pending" && !isAttemptExpired(item),
     ) ?? [];
+
   const expiredAttempts =
     data?.attempts.filter(
       (item) =>
@@ -406,7 +472,7 @@ export function DomainOnboardingSection({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void query.refetch()}
+                onClick={() => runDetached(query.refetch())}
               >
                 Try again
               </Button>
@@ -492,7 +558,7 @@ export function DomainOnboardingSection({
         </CardHeader>
         <CardContent>
           <form
-            onSubmit={(event) => void handleAdd(event)}
+            onSubmit={(event) => runDetached(handleAdd(event))}
             className="flex flex-col gap-4"
           >
             <Field>
@@ -555,6 +621,7 @@ export function DomainOnboardingSection({
             <CardContent className="flex flex-col gap-4">
               {pendingAttempts.map((attempt) => {
                 const supported = isWebsiteName(attempt);
+
                 return (
                   <div
                     key={attempt.id}
@@ -592,7 +659,7 @@ export function DomainOnboardingSection({
                         type="button"
                         size="sm"
                         disabled={busyKey !== null || !supported}
-                        onClick={() => void handleCheckAttempt(attempt)}
+                        onClick={() => runDetached(handleCheckAttempt(attempt))}
                       >
                         Check again
                       </Button>
@@ -601,7 +668,9 @@ export function DomainOnboardingSection({
                         variant="outline"
                         size="sm"
                         disabled={busyKey !== null || !supported}
-                        onClick={() => void handleCancelAttempt(attempt)}
+                        onClick={() =>
+                          runDetached(handleCancelAttempt(attempt))
+                        }
                       >
                         Cancel
                       </Button>
@@ -644,7 +713,7 @@ export function DomainOnboardingSection({
                       type="button"
                       size="sm"
                       disabled={busyKey !== null}
-                      onClick={() => void handleRestartAttempt(attempt)}
+                      onClick={() => runDetached(handleRestartAttempt(attempt))}
                     >
                       Start again
                     </Button>
@@ -681,12 +750,7 @@ export function DomainOnboardingSection({
                 <CardContent className="flex flex-col gap-3">
                   <ProofChecklist domain={domain} />
 
-                  {!isWebsiteName(domain) ? (
-                    <p className="text-sm text-muted-foreground">
-                      Read-only here; Core now serves an organization&apos;s
-                      name only as its website.
-                    </p>
-                  ) : (
+                  {isWebsiteName(domain) ? (
                     <>
                       {domain.pointing.visible &&
                       domain.pointing.records.length > 0 ? (
@@ -719,17 +783,19 @@ export function DomainOnboardingSection({
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {domain.state !== "active" ? (
+                        {domain.state === "active" ? null : (
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             disabled={busyKey !== null}
-                            onClick={() => void handleCheckDomain(domain)}
+                            onClick={() =>
+                              runDetached(handleCheckDomain(domain))
+                            }
                           >
                             Check again
                           </Button>
-                        ) : null}
+                        )}
 
                         {domain.reviewUrl ? (
                           <a
@@ -747,13 +813,18 @@ export function DomainOnboardingSection({
                             type="button"
                             size="sm"
                             disabled={busyKey !== null}
-                            onClick={() => void handleActivate(domain)}
+                            onClick={() => runDetached(handleActivate(domain))}
                           >
                             Activate
                           </Button>
                         ) : null}
                       </div>
                     </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Read-only here; Core now serves an organization&apos;s
+                      name only as its website.
+                    </p>
                   )}
                 </CardContent>
               </Card>

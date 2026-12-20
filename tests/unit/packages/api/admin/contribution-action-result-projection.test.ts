@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { projectContributionActionResultForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
+import type { ContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type { ContributionActionResult } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const DONOR_CARE_CAPABILITIES = [
@@ -13,7 +15,20 @@ const DONOR_CARE_CAPABILITIES = [
 
 const PROVIDER_CAPABILITIES = ["contributions.use_provider_actions"];
 
-function makeResult(): ContributionActionResult {
+const projectedStripe = z.object({
+  payment: z.object({
+    stripe: z.object({
+      paymentIntentId: z.string().nullable(),
+      chargeId: z.string().nullable(),
+    }),
+  }),
+});
+
+const projectedAvailability = z.object({
+  actionAvailability: z.array(z.object({ actionType: z.string() })),
+});
+
+function makeResult(): ContributionActionResult<ContributionDetail> {
   return {
     canonicalContribution: buildContributionDetail({
       donation: {
@@ -75,11 +90,10 @@ describe("admin/contribution-operations route action-result projection", () => {
       DONOR_CARE_CAPABILITIES,
     );
 
-    const canonical = projected.canonicalContribution as {
-      payment: {
-        stripe: { paymentIntentId: string | null; chargeId: string | null };
-      };
-    };
+    assert.exists(projected.canonicalContribution);
+
+    const canonical = projectedStripe.parse(projected.canonicalContribution);
+
     expect(canonical.payment.stripe.paymentIntentId).toBeNull();
     expect(canonical.payment.stripe.chargeId).toBeNull();
     // The provider outcome's raw identifiers (e.g. the live Stripe refund id)
@@ -97,11 +111,10 @@ describe("admin/contribution-operations route action-result projection", () => {
       PROVIDER_CAPABILITIES,
     );
 
-    const canonical = projected.canonicalContribution as {
-      payment: {
-        stripe: { paymentIntentId: string | null; chargeId: string | null };
-      };
-    };
+    assert.exists(projected.canonicalContribution);
+
+    const canonical = projectedStripe.parse(projected.canonicalContribution);
+
     expect(canonical.payment.stripe.paymentIntentId).toBe("pi_proof");
     expect(canonical.payment.stripe.chargeId).toBe("ch_proof");
     // Provider-authorized viewers keep the raw provider outcome.
@@ -114,11 +127,12 @@ describe("admin/contribution-operations route action-result projection", () => {
   });
 
   it("passes through a result whose canonicalContribution is not a detail object", () => {
-    const result: ContributionActionResult = {
+    const result: ContributionActionResult<null> = {
       canonicalContribution: null,
       auditEventId: "audit_2",
       taskIds: [],
     };
+
     expect(
       projectContributionActionResultForViewer(result, DONOR_CARE_CAPABILITIES),
     ).toBe(result);
@@ -138,12 +152,17 @@ describe("admin/contribution-operations route action-result projection", () => {
         },
       },
     );
-    const canonical = projected.canonicalContribution as {
-      actionAvailability: Array<{ actionType: string }>;
-    };
+
+    assert.exists(projected.canonicalContribution);
+
+    const canonical = projectedAvailability.parse(
+      projected.canonicalContribution,
+    );
+
     const actionTypes = canonical.actionAvailability.map(
       (entry) => entry.actionType,
     );
+
     expect(actionTypes).not.toContain("amount_correction");
     expect(actionTypes).not.toContain("fund_correction");
 
@@ -154,9 +173,13 @@ describe("admin/contribution-operations route action-result projection", () => {
       makeResult(),
       DONOR_CARE_CAPABILITIES,
     );
-    const defaultedCanonical = defaulted.canonicalContribution as {
-      actionAvailability: Array<{ actionType: string }>;
-    };
+
+    assert.exists(defaulted.canonicalContribution);
+
+    const defaultedCanonical = projectedAvailability.parse(
+      defaulted.canonicalContribution,
+    );
+
     expect(
       defaultedCanonical.actionAvailability.map((entry) => entry.actionType),
     ).toContain("amount_correction");

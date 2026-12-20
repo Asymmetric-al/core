@@ -1,5 +1,6 @@
 import { membershipHasCapability } from "@asym/auth/context";
 import { CSV_RECORD_SEPARATOR, CSV_UTF8_BOM, csvSafeCell } from "@asym/lib/csv";
+import { z } from "zod";
 
 import { reportGroupRevision } from "./report-revision";
 import { resolveProjection } from "../../../projection";
@@ -8,12 +9,14 @@ import { admits } from "../../../projection/policy";
 import type { buildAdminCrmExportGroups } from "./service";
 import type { FieldPolicySet } from "../../../field-policies/reader";
 import type { AuthenticatedContext } from "@asym/auth/context";
+import type { CrmReportFilters } from "@asym/database/types";
 
 export const reportRecordType = "crm_report_groups";
 const surface = "mission_control";
 const purpose = "crm.report.export";
 const operation = "bulk_export";
 const notApplicable = { kind: "not_applicable" } as const;
+
 const allowedMeasures = [
   "label",
   "net_amount_cents",
@@ -24,12 +27,28 @@ const allowedMeasures = [
   "report_gift_limit",
 ];
 
+type CsvCellValue = string | number | boolean | null;
+
+type CsvRecord = Record<string, CsvCellValue | undefined>;
+
+const csvCellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+
+export type CrmExportAuditDetails = {
+  filters: string[];
+  groupIds: string[];
+  anonymousGroups?: number;
+  rowCount: number;
+};
+
 export type CrmReportAudience = "finance" | "identity_restricted";
 
 export function resolveCrmReportAudience(
   assignment: AuthenticatedContext["assignment"] | null | undefined,
 ): CrmReportAudience {
-  if (!assignment) return "identity_restricted";
+  if (!assignment) {
+    return "identity_restricted";
+  }
+
   return assignment.staffRole === "finance" ||
     membershipHasCapability(
       {
@@ -58,18 +77,24 @@ export function serializeAdminCrmReportCsv(
     surface,
     recordType: reportRecordType,
   } as const;
+
   const ceiling = {
     ...context,
     readableFields: allowedMeasures,
     exportableFields: allowedMeasures,
   };
+
   const keys = allowedMeasures.filter(
     (key) =>
       policies.surface === surface &&
       policies.recordType === reportRecordType &&
       admits(policies, key, { binding: context, ceiling }),
   );
-  if (!keys.length) throw new Error("Missing exportable report policy");
+
+  if (!keys.length) {
+    throw new Error("Missing exportable report policy");
+  }
+
   const audience = resolveCrmReportAudience(assignment);
   // The audit row is readable by every staff member of the tenant, so a donor
   // who explicitly chose anonymity is audited only as a count, whoever
@@ -78,7 +103,8 @@ export function serializeAdminCrmReportCsv(
   // unlabeled.
   const groupIds: string[] = [];
   let anonymousGroups = 0;
-  const records: Record<string, unknown>[] = [];
+  const records: CsvRecord[] = [];
+
   for (const {
     row,
     groupId,
@@ -98,6 +124,7 @@ export function serializeAdminCrmReportCsv(
         anonymous,
       }),
     };
+
     const binding = {
       ...current,
       sourceRevision: revision,
@@ -111,6 +138,7 @@ export function serializeAdminCrmReportCsv(
       sourceRef: `${tenant_id}:${groupId}`,
       operation,
     } as const;
+
     const resolved = resolveProjection({
       surface,
       recordType: reportRecordType,
@@ -150,48 +178,69 @@ export function serializeAdminCrmReportCsv(
         ownership: notApplicable,
         relationship: notApplicable,
         anonymity:
-          report.slice !== "donors"
-            ? notApplicable
-            : {
+          report.slice === "donors"
+            ? {
                 kind: "applicable",
                 intent: anonymous ? "anonymous" : "named",
                 audience,
                 identityFields: ["id", "label"],
                 identityField: "id",
                 identityRequired: true,
-              },
+              }
+            : notApplicable,
         flags: notApplicable,
         state: notApplicable,
         predicates: [],
       },
     });
+
     // Policy subtracts fields inside an allowed projection. A refusal here
     // is a group that fails its binding (its revision, tenant or group), so
     // the export fails rather than answer with an incomplete file (fix
     // check G3).
-    if (resolved.kind !== "allowed")
+    if (resolved.kind !== "allowed") {
       throw new Error("A report group failed its binding");
+    }
+
     if (
       report.search &&
       !resolved.projection.label
         ?.toLowerCase()
         .includes(report.search.toLowerCase())
-    )
+    ) {
       continue;
-    const cells = Object.entries(resolved.projection).filter(
-      ([, value]) =>
-        value === null ||
-        ["string", "number", "boolean"].includes(typeof value),
-    );
-    if (!cells.length) continue;
-    records.push(Object.fromEntries(cells));
-    if (report.slice === "donors" && anonymous) anonymousGroups += 1;
-    else groupIds.push(groupId);
+    }
+
+    const record: CsvRecord = {};
+    let cellCount = 0;
+
+    for (const [key, value] of Object.entries(resolved.projection)) {
+      const parsedCell = csvCellSchema.safeParse(value);
+
+      if (parsedCell.success) {
+        record[key] = parsedCell.data;
+        cellCount += 1;
+      }
+    }
+
+    if (cellCount === 0) {
+      continue;
+    }
+
+    records.push(record);
+
+    if (report.slice === "donors" && anonymous) {
+      anonymousGroups += 1;
+    } else {
+      groupIds.push(groupId);
+    }
   }
+
   const lines = [
     keys,
     ...records.map((record) => keys.map((key) => record[key])),
   ];
+
   return {
     csv:
       CSV_UTF8_BOM +
@@ -210,20 +259,29 @@ export function serializeAdminCrmReportCsv(
  * never values, and no reference to a donor who chose anonymity.
  */
 export function crmExportAuditDetails(
-  filters: object,
+  filters: CrmReportFilters,
   exported: Pick<
     ReturnType<typeof serializeAdminCrmReportCsv>,
     "groupIds" | "anonymousGroups" | "rowCount"
   >,
-) {
-  return {
-    filters: Object.entries(filters)
-      .filter(([, value]) => value !== null)
-      .map(([key]) => key),
+): CrmExportAuditDetails {
+  const activeFilters: string[] = [];
+
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== null) {
+      activeFilters.push(key);
+    }
+  }
+
+  const details: CrmExportAuditDetails = {
+    filters: activeFilters,
     groupIds: exported.groupIds,
-    ...(exported.anonymousGroups
-      ? { anonymousGroups: exported.anonymousGroups }
-      : {}),
     rowCount: exported.rowCount,
   };
+
+  if (exported.anonymousGroups) {
+    details.anonymousGroups = exported.anonymousGroups;
+  }
+
+  return details;
 }

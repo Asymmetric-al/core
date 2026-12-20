@@ -7,11 +7,20 @@
  * the fixtures in this directory.
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import { describe, expect, it, test } from "vitest";
 
 import { TITLES, loadSpec, pick, runFresh, runTest } from "./harness";
 
+function byTitle(reg: ReturnType<typeof loadSpec>, title: string) {
+  const testCase = reg.tests.find((t) => t.title === title);
+  assert.ok(testCase, title);
+
+  return testCase;
+}
+
 const DONOR_READY = { roles: { donor: true } };
+
 const posts = (r: { world: { requests: { method: string; url: string }[] } }) =>
   r.world.requests.filter(
     (q) => q.method === "POST" && q.url.includes("/api/auth/demo-account"),
@@ -22,6 +31,7 @@ describe("#2224 criterion 10: a non-2xx readiness response is reported as unavai
     const r = await runFresh(pick.open, {
       demo: { status: 503, body: DONOR_READY },
     });
+
     expect(r.outcome, r.details.join("\n")).toBe("skipped");
     expect(r.skipReason).toMatch(/503/);
     expect(posts(r)).toEqual([]);
@@ -33,6 +43,7 @@ describe("#2224 criterion 10: a non-2xx readiness response is reported as unavai
       { demo: { status: 503, body: DONOR_READY } },
       { env: { CI: "1" } },
     );
+
     expect(r.outcome).toBe("failed");
     expect(r.error).toMatch(/503/);
   });
@@ -43,6 +54,7 @@ describe("#2224 criterion 10: a non-2xx readiness response is reported as unavai
       { demo: { status: 200, body: DONOR_READY } },
       { env: { CI: "1" } },
     );
+
     expect(r.outcome, r.details.join("\n")).toBe("passed");
     expect(posts(r).length).toBeGreaterThan(0);
   });
@@ -62,15 +74,14 @@ describe("#2224 criterion 11: under CI, unavailable demo auth fails the auth-req
     async (ci, status) => {
       const titles = authRequired().map((t) => t.title);
       expect(titles.length).toBeGreaterThan(0);
+
       for (const title of titles) {
         const reg = loadSpec({ env: { CI: ci } });
-        const r = await runTest(
-          reg,
-          reg.tests.find((t) => t.title === title)!,
-          {
-            demo: { status, body: {} },
-          },
-        );
+
+        const r = await runTest(reg, byTitle(reg, title), {
+          demo: { status, body: {} },
+        });
+
         expect(r.outcome, `${title}: ${r.details.join("\n")}`).toBe("failed");
       }
     },
@@ -79,13 +90,11 @@ describe("#2224 criterion 11: under CI, unavailable demo auth fails the auth-req
   it("without CI, every auth-required test skips with a reason", async () => {
     for (const t of authRequired()) {
       const reg = loadSpec();
-      const r = await runTest(
-        reg,
-        reg.tests.find((x) => x.title === t.title)!,
-        {
-          demo: { status: 500, body: {} },
-        },
-      );
+
+      const r = await runTest(reg, byTitle(reg, t.title), {
+        demo: { status: 500, body: {} },
+      });
+
       expect(r.outcome, t.title).toBe("skipped");
       expect(r.skipReason, t.title).toBeTruthy();
     }
@@ -114,39 +123,47 @@ describe("#2224 criterion 11: under CI, unavailable demo auth fails the auth-req
         { demo: { status: 503, body: {} } },
         { env: { CI: "1" } },
       );
+
       expect(r.outcome, r.details.join("\n")).toBe("passed");
     }
   });
 
   it("no test is declared skip, fixme, fail or only", () => {
-    for (const t of loadSpec({ env: { CI: "1" } }).tests)
+    for (const t of loadSpec({ env: { CI: "1" } }).tests) {
       expect(
         t.modifiers.filter((m) =>
           ["skip", "fixme", "fail", "only"].includes(m),
         ),
         t.title,
       ).toEqual([]);
+    }
   });
 });
 
 describe("#2224 criterion 12: the API 401 tests and the controls test are kept", () => {
   it("the invalid-token test passes on a 401 and fails on a 501", async () => {
     expect((await runFresh(pick.apiInvalid)).outcome).toBe("passed");
+
     const r = await runFresh(pick.apiInvalid, {
       upload: { missing: 401, invalid: 501, other: 501, errorBody: true },
     });
+
     expect(r.outcome).toBe("failed");
   });
 
   it("the missing-auth test passes on a 401 with an error body and fails otherwise", async () => {
     expect((await runFresh(pick.apiMissing)).outcome).toBe("passed");
+
     const wrongStatus = await runFresh(pick.apiMissing, {
       upload: { missing: 501, invalid: 401, other: 501, errorBody: true },
     });
+
     expect(wrongStatus.outcome).toBe("failed");
+
     const noBody = await runFresh(pick.apiMissing, {
       upload: { missing: 401, invalid: 401, other: 501, errorBody: false },
     });
+
     expect(noBody.outcome).toBe("failed");
   });
 
@@ -159,4 +176,20 @@ describe("#2224 criterion 12: the API 401 tests and the controls test are kept",
       (await runFresh(pick.controls, { uploadPhotoEnabled: false })).outcome,
     ).toBe("failed");
   });
+});
+
+test("keeps unsupported page reads visible inside an accessor", async () => {
+  const reg = loadSpec({
+    source: `import { test } from "@playwright/test";
+      test("accessor", async ({ page }) => {
+        Object.defineProperty(page, "forwarded", {
+          get() { return this.neverSupported; },
+        });
+        await page.forwarded;
+      });`,
+  });
+
+  const result = await runTest(reg, byTitle(reg, "accessor"));
+  expect(result.outcome).toBe("failed");
+  expect(result.error).toContain("FakeUnsupported: page.neverSupported");
 });

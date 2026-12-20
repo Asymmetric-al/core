@@ -4,8 +4,8 @@ import {
   describeViolation,
   sortViolations,
   violationLog,
-  type PolicyViolation,
 } from "../../e2e/helpers/policy-violation";
+import type { PolicyViolation } from "../../e2e/helpers/policy-violation";
 
 const STORAGE = "http://127.0.0.1:24599";
 const PAGE = "http://localhost:24632/";
@@ -56,12 +56,14 @@ describe("the content policy proof's own reading of a violation (AL-2671 N6 part
       blocked: "https://elsewhere.example.test/x",
       at: PAGE,
     };
+
     const otherDirective: PolicyViolation = {
       seenBy: "report",
       directive: "img-src",
       blocked: `${STORAGE}/x.png`,
       at: PAGE,
     };
+
     expect(
       sortViolations([meant("page"), meant("report")], "connect-src", STORAGE),
     ).toEqual({ seenBy: ["page", "report"], others: [] });
@@ -100,6 +102,7 @@ describe("the proof's record of violations (AL-2671 N6 part 3b, confirmation not
         at: "http://localhost:24652/checkout?fund_id=f1",
       },
     );
+
     return log;
   }
 
@@ -123,12 +126,19 @@ describe("the proof's record of violations (AL-2671 N6 part 3b, confirmation not
 
   it("prints none of them when a case expects no violation and finds one", () => {
     let printed = "";
+
     try {
       expect(recorded().take()).toEqual([]);
-    } catch (failure) {
-      const { message, actual } = failure as Error & { actual?: unknown };
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      const { message } = error;
+      const actual = "actual" in error ? error.actual : undefined;
       printed = `${message} ${JSON.stringify(actual)}`;
     }
+
     expect(printed).toContain("upload/sign/a.png");
     expect(printed).not.toMatch(SECRETS);
   });

@@ -1,26 +1,43 @@
 "use client";
 
 import {
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
   useRef,
 } from "react";
+import type { RefObject } from "react";
+
+import { runDetached } from "../lib/detached";
+import { isObjectValue } from "../lib/guards";
+
+type RefetchResult = { readonly isError: boolean };
+
+type RefetchSettlement = RefetchResult | readonly RefetchResult[] | undefined;
+
+type RetryAction = (() => void) | (() => PromiseLike<RefetchSettlement>);
 
 /** Nothing holds focus: it is on the page body, or nowhere. */
 export function focusIsLost(): boolean {
   const active = document.activeElement;
+
   return !active || active === document.body;
 }
 
 // Focuses `target`, made focusable from script if it is not already. True
 // once something holds focus.
 function focusOn(target: HTMLElement | null | undefined): boolean {
-  if (!target?.isConnected) return false;
-  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+  if (!target?.isConnected) {
+    return false;
+  }
+
+  if (!target.hasAttribute("tabindex")) {
+    target.tabIndex = -1;
+  }
+
   target.focus();
+
   return !focusIsLost();
 }
 
@@ -32,7 +49,10 @@ function focusOn(target: HTMLElement | null | undefined): boolean {
 export function focusHeadingIfLost(
   container: HTMLElement | null | undefined,
 ): boolean {
-  if (!focusIsLost()) return true;
+  if (!focusIsLost()) {
+    return true;
+  }
+
   return focusOn(container?.querySelector("h1"));
 }
 
@@ -60,17 +80,29 @@ export function useFocusHandoff(land: (from: HTMLElement) => boolean) {
   const removedFrom = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const from = removedFrom.current;
-    if (!from) return;
-    if (focusIsLost() && !land(from)) return;
+
+    if (!from) {
+      return;
+    }
+
+    if (focusIsLost() && !land(from)) {
+      return;
+    }
+
     removedFrom.current = null;
   });
-  return useCallback((view: HTMLElement | null) => {
-    if (!view) return;
+
+  return useCallback((view: HTMLElement | null): (() => void) | undefined => {
+    if (!view) {
+      return undefined;
+    }
+
     // React detaches the ref before it removes the view, so focus is still
     // inside it here.
     return () => {
-      if (view.contains(document.activeElement))
+      if (view.contains(document.activeElement)) {
         removedFrom.current = view.parentElement;
+      }
     };
   }, []);
 }
@@ -88,14 +120,18 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 // or a query collection's list of them, carries `isError`. A failure only
 // ends the retry without waiting a task; the page's own `error` decides how
 // it went.
-function refetchFailed(result: unknown): boolean {
-  if (Array.isArray(result)) return result.some(refetchFailed);
-  return (
-    typeof result === "object" &&
-    result !== null &&
-    "isError" in result &&
-    result.isError === true
-  );
+function isRefetchList(
+  settlement: RefetchSettlement,
+): settlement is readonly RefetchResult[] {
+  return Array.isArray(settlement);
+}
+
+function refetchFailed(settlement: RefetchSettlement): boolean {
+  if (isRefetchList(settlement)) {
+    return settlement.some(refetchFailed);
+  }
+
+  return isObjectValue(settlement) && settlement.isError;
 }
 
 type Press<E> = {
@@ -187,7 +223,7 @@ export function useLoadRetry<E>({
 }: {
   error: E | false | null | undefined;
   loading: boolean;
-  onRetry: (() => unknown) | undefined;
+  onRetry: RetryAction | undefined;
   landing: (from: HTMLElement | null) => HTMLElement | null | undefined;
   retryRef?: RefObject<HTMLButtonElement | null>;
 }) {
@@ -209,28 +245,46 @@ export function useLoadRetry<E>({
   // A passive effect, so the page's own earlier effects can move focus first.
   useEffect(() => {
     const pending = landFrom.current;
-    if (!pending) return;
-    if (focusIsLost() && !focusOn(landing(pending.from))) return;
+
+    if (!pending) {
+      return;
+    }
+
+    if (focusIsLost() && !focusOn(landing(pending.from))) {
+      return;
+    }
+
     landFrom.current = null;
   });
 
   useEffect(() => {
-    if (!attempt) return;
-    if (loading) {
-      started.current = true;
+    if (!attempt) {
       return;
     }
+
+    if (loading) {
+      started.current = true;
+
+      return;
+    }
+
     const failed = failure !== null;
     const { press, settled } = attempt;
+
     const answered =
       !failed ||
       started.current ||
       (press.awaited
         ? settled !== undefined && (settled.failed || settled.rendered)
         : failure !== press.error);
-    if (!answered) return;
+
+    if (!answered) {
+      return;
+    }
+
     started.current = false;
     const button = retryRef?.current ?? press.button;
+
     const onButton =
       focusIsLost() || (button !== null && document.activeElement === button);
 
@@ -238,19 +292,29 @@ export function useLoadRetry<E>({
 
     if (failed) {
       const retryButton = retryRef?.current;
-      if (onButton && retryButton?.isConnected) retryButton.focus();
+
+      if (onButton && retryButton?.isConnected) {
+        retryButton.focus();
+      }
+
       return;
     }
-    if (onButton && !focusOn(landing(button)))
+
+    if (onButton && !focusOn(landing(button))) {
       landFrom.current = { from: button };
+    }
   }, [attempt, failure, landing, loading, retryRef]);
 
   const retry = useCallback(
     (event?: { currentTarget?: unknown }) => {
-      if (attempt || failure === null || !onRetry) return;
+      if (attempt || failure === null || !onRetry) {
+        return;
+      }
+
       started.current = false;
       landFrom.current = null;
       const result = onRetry();
+
       const press: Press<E> = {
         error: failure,
         button:
@@ -262,32 +326,57 @@ export function useLoadRetry<E>({
       };
 
       dispatch({ type: "press", press });
-      if (!isThenable(result)) return;
+
+      if (!isThenable(result)) {
+        return;
+      }
+
       const settle = (failed: boolean) => {
         const update = (rendered: boolean) =>
           dispatch({ type: "settle", press, failed, rendered });
 
         update(false);
-        setTimeout(() => update(true));
+        setTimeout(() => update(true), 0);
       };
-      result.then(
-        (value) => settle(refetchFailed(value)),
-        () => settle(true),
-      );
+
+      const settleAfter = async (pending: PromiseLike<RefetchSettlement>) => {
+        let settlement: RefetchSettlement;
+
+        try {
+          settlement = await pending;
+        } catch {
+          settle(true);
+
+          return;
+        }
+
+        settle(refetchFailed(settlement));
+      };
+
+      runDetached(settleAfter(result));
     },
     [attempt, failure, onRetry, retryRef],
   );
 
-  const failureView = useCallback((view: HTMLElement | null) => {
-    if (!view) return;
-    // React detaches the ref before it removes the view, so focus is still
-    // inside it here.
-    return () => {
-      if (!view.contains(document.activeElement)) return;
-      landFrom.current = { from: view.parentElement };
-      removed();
-    };
-  }, []);
+  const failureView = useCallback(
+    (view: HTMLElement | null): (() => void) | undefined => {
+      if (!view) {
+        return undefined;
+      }
+
+      // React detaches the ref before it removes the view, so focus is still
+      // inside it here.
+      return () => {
+        if (!view.contains(document.activeElement)) {
+          return;
+        }
+
+        landFrom.current = { from: view.parentElement };
+        removed();
+      };
+    },
+    [],
+  );
 
   return {
     error: attempt ? attempt.press.error : failure,

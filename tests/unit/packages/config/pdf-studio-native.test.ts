@@ -48,7 +48,7 @@ describe("native PDF Studio config", () => {
       configured: true,
       mode: "production",
       renderBaseUrl: "https://admin.example.test",
-      timeoutMs: 45000,
+      timeoutMs: 45_000,
     });
     expect(JSON.stringify(config)).not.toContain("docraptor-secret");
     expect(JSON.stringify(config)).not.toContain("callback-secret");
@@ -80,6 +80,7 @@ describe("native PDF Studio config", () => {
         PDF_STUDIO_NATIVE_BUILDER_TENANTS: "tenant_a",
       },
     });
+
     const disabled = resolvePDFStudioNativeFeatureFlagContract({
       category: "tax_receipt",
       tenantId: "tenant_b",

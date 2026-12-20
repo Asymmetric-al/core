@@ -20,7 +20,20 @@ import {
 } from "../../../scripts/archon-factory/pack/deliver/scripts/publish-logic.mjs";
 
 const acceptance = { revision: "rev1", criteria: [{ id: "C1" }, { id: "C2" }] };
-const final = (overrides: Record<string, unknown> = {}) => ({
+
+const final = (
+  overrides: {
+    task_status?: string;
+    decision?: string;
+    criteria?: {
+      id: string;
+      result: string;
+      evidence: string;
+      correction: string;
+      owner?: string;
+    }[];
+  } = {},
+) => ({
   task_status: "DONE",
   decision: "PASS",
   candidate_sha: "c0ffee",
@@ -52,6 +65,7 @@ describe("Ezra's final result (independence#10)", () => {
       }),
       acceptance,
     );
+
     expect(result.decision).toBe("INCONCLUSIVE");
     expect(result.notes.join(" ")).toMatch(/FAIL/);
   });
@@ -69,6 +83,7 @@ describe("Ezra's final result (independence#10)", () => {
         },
       ],
     });
+
     expect(finalDecision(failing, acceptance).decision).toBe("FAIL");
     const { repair, fingerprint } = failRepair(failing);
     expect(repair).toEqual({
@@ -98,7 +113,25 @@ describe("Ezra's final result (independence#10)", () => {
 });
 
 describe("publication gate (I8, independence#3)", () => {
-  const value = (overrides: Record<string, unknown> = {}) => ({
+  const value = (
+    overrides: {
+      reviews?: {
+        micaiah?: { decision: string; candidate: string; acceptance: string };
+        luke?: {
+          decision: string;
+          candidate: string;
+          acceptance: string;
+          cleared?: boolean;
+        };
+      } | null;
+      final?: {
+        decision: string;
+        taskStatus?: string;
+        candidate: string;
+        acceptanceRevision: string;
+      } | null;
+    } = {},
+  ) => ({
     acceptance,
     reviews: {
       micaiah: { decision: "CLEAR", candidate: "c0ffee", acceptance: "rev1" },
@@ -139,6 +172,7 @@ describe("publication gate (I8, independence#3)", () => {
       }),
       candidate: "c0ffee",
     });
+
     expect(problems).toEqual([expect.stringMatching(/micaiah/i)]);
   });
 
@@ -218,6 +252,7 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
         },
       ],
     });
+
     const { repair, fingerprint } = failRepair(failing);
     expect(repair).toEqual({
       acceptance: [
@@ -238,6 +273,7 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
         ],
       }),
     );
+
     expect(repair).toMatchObject({
       acceptance: [],
       implementation: ["[C2] e Correction: c"],
@@ -259,13 +295,16 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
         ],
       }),
     );
+
     expect(repair).toMatchObject({
       acceptance: [],
       implementation: ["[C1] e Correction: c"],
     });
     expect(criterionOwner({ owner: "acceptance" })).toBe("acceptance");
-    for (const owner of ["implementation", "tests", "", undefined, null, 1])
+
+    for (const owner of ["implementation", "tests", "", undefined, null, 1]) {
       expect(criterionOwner({ owner }), String(owner)).toBe("implementation");
+    }
   });
 });
 
@@ -288,6 +327,7 @@ describe("Ezra's final assignment (I9, S5.8, R6.4)", () => {
       materials: "/materials/ezra-final",
       request: "Fix totals",
     });
+
     expect(text).toMatch(/candidate_sha: c0ffee/);
     expect(text).toMatch(/owner/);
     expect(text).toMatch(
@@ -312,7 +352,8 @@ describe("what a read-only role is told about the change and its checks", () => 
       tests: [["tests/x/a.test.ts", "blob1"]],
     },
   };
-  const final = (changed?: string[]) =>
+
+  const finalText = (changed?: string[]) =>
     finalAcceptanceText({
       issue: 101,
       assignment: "a101",
@@ -326,7 +367,7 @@ describe("what a read-only role is told about the change and its checks", () => 
     });
 
   it("lists the changed paths as a fact the factory read from Git", () => {
-    const text = final(["docs/a.md", "tests/x/a.test.ts"]);
+    const text = finalText(["docs/a.md", "tests/x/a.test.ts"]);
     expect(text).toContain(
       [
         "Files changed from base b0 to candidate c0ffee (2), read from Git by the factory:",
@@ -348,12 +389,14 @@ describe("what a read-only role is told about the change and its checks", () => 
       }),
     ).toContain("Files changed from base b0 to candidate c1 (0)");
     const many = Array.from({ length: 450 }, (_, index) => `f/${index}.ts`);
+
     const section = changeSection({
       base: "b0",
       candidate: "c1",
       changed: many,
       materials: "/m",
     });
+
     expect(section).toContain("(450)");
     expect(section).toContain("- f/399.ts");
     expect(section).not.toContain("- f/400.ts");
@@ -361,14 +404,14 @@ describe("what a read-only role is told about the change and its checks", () => 
   });
 
   it("tells final acceptance how checks run against a read-only node_modules", () => {
-    expect(final(["docs/a.md"])).toContain(READ_ONLY_CHECKS);
+    expect(finalText(["docs/a.md"])).toContain(READ_ONLY_CHECKS);
     expect(READ_ONLY_CHECKS).toBe(
       "Checks run in a disposable container where node_modules is read-only, so a tool that writes a cache there fails at startup. Run Vitest as: node node_modules/vitest/vitest.mjs run --configLoader runner --no-fsModuleCache <paths>",
     );
   });
 
   it("tells read-only roles which gates the factory runs itself and what an environment failure is", () => {
-    expect(final(["docs/a.md"])).toContain(TRUSTED_GATES);
+    expect(finalText(["docs/a.md"])).toContain(TRUSTED_GATES);
     // Repository-wide gates are the pre-push gate's job, on the same commit.
     expect(TRUSTED_GATES).toContain("pre-push gate");
     expect(TRUSTED_GATES).toContain("this exact commit");
@@ -385,21 +428,23 @@ describe("what a read-only role is told about the change and its checks", () => 
     expect(
       readFileSync(
         "scripts/archon-factory/pack/deliver/scripts/after-scope.ts",
-        "utf8",
+        "utf-8",
       ),
     ).toMatch(/"How to work",[\s\S]{0,900}FINAL_EVIDENCE/);
   });
 
   it("still renders without the change facts (an older caller)", () => {
-    expect(final()).toMatch(/candidate_sha: c0ffee/);
-    expect(final()).not.toContain("Files changed from base");
+    expect(finalText()).toMatch(/candidate_sha: c0ffee/);
+    expect(finalText()).not.toContain("Files changed from base");
   });
 });
 
 // 12 Nov 2026, PR #2659: Micaiah sealed FINDINGS (one P3), Samson assessed it
 // as not material, and the pull request said "Micaiah CLEAR".
 describe("what the PR body says about the independent reviews", () => {
-  const review = (overrides: Record<string, unknown> = {}) => ({
+  const review = (
+    overrides: { decision?: string; findings?: number; cleared?: boolean } = {},
+  ) => ({
     decision: "CLEAR",
     findings: 0,
     ...overrides,
@@ -445,8 +490,9 @@ describe("what the PR body says about the independent reviews", () => {
         "../../../scripts/archon-factory/pack/deliver/scripts/publish.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(source).toContain("reviewsLine(value.reviews)");
     expect(source).toContain("briefText(value.brief.summary)");
     expect(source).not.toContain("value.reviews?.micaiah?.decision");
@@ -463,12 +509,16 @@ describe("the coordinator brief in the PR body", () => {
       { length: 200 },
       (_, n) => `Line ${n} of the brief.`,
     );
+
     const text = briefText(lines.join("\n"), 400);
     expect(text.length).toBeLessThanOrEqual(400 + 60);
     const kept = text.split("\n");
     expect(kept.at(-1)).toBe("_(The coordinator brief is shortened here.)_");
     expect(kept.at(-2)).toBe("");
-    for (const line of kept.slice(0, -2)) expect(lines).toContain(line);
+
+    for (const line of kept.slice(0, -2)) {
+      expect(lines).toContain(line);
+    }
   });
 });
 
@@ -483,6 +533,7 @@ describe("hook evidence in the PR body (boundary-shell-secrets#2, publication-me
       },
       { prePush: true },
     );
+
     expect(line).toMatch(
       /^- Pre-commit hook \(lint-staged\) ran and passed in this round; /,
     );
@@ -513,16 +564,18 @@ describe("hook evidence in the PR body (boundary-shell-secrets#2, publication-me
       );
       expect(line).toMatch(/no pre-commit receipt/);
     }
+
     for (const publication of [
       undefined,
       {},
       { prePush: false },
       { prePush: "yes" },
-    ])
+    ]) {
       expect(
         hooksLine({ preCommit: "earlier-round" }, publication),
         JSON.stringify(publication),
       ).toMatch(/pre-push hook not verified/);
+    }
   });
 });
 
@@ -549,6 +602,7 @@ describe("pending acceptance corrections at publication (I8)", () => {
         acceptanceRevision: "rev1",
       },
     };
+
     expect(publicationGate({ value, candidate: "c0ffee" })).toEqual([
       expect.stringMatching(/acceptance correction/i),
     ]);

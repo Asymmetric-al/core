@@ -25,6 +25,7 @@ const roots: string[] = [];
 
 async function rawTree(name: string, target: string, relative = "") {
   await mkdir(path.join(target, relative), { recursive: true });
+
   for (const entry of await readdir(path.join(fixtureRoot, name, relative), {
     withFileTypes: true,
   })) {
@@ -32,6 +33,7 @@ async function rawTree(name: string, target: string, relative = "") {
       await rawTree(name, target, path.join(relative, entry.name));
       continue;
     }
+
     await cp(
       path.join(fixtureRoot, name, relative, entry.name),
       path.join(target, relative, entry.name.replace(/\.raw$/u, "")),
@@ -44,11 +46,12 @@ async function restoredSkill(name: string) {
   const root = await mkdtemp(path.join(repo, ".tmp/explicit-policy-test-"));
   roots.push(root);
   await rawTree(name, root);
+
   return root;
 }
 
 const metadata = (root: string) =>
-  readFile(path.join(root, "agents/openai.yaml"), "utf8");
+  readFile(path.join(root, "agents/openai.yaml"), "utf-8");
 
 async function skillTree(frontmatter: string, openaiYaml?: string) {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
@@ -63,16 +66,19 @@ ${frontmatter}
 # Fixture
 `,
   );
+
   if (openaiYaml !== undefined) {
     await mkdir(path.join(root, "agents"), { recursive: true });
     await writeFile(path.join(root, "agents/openai.yaml"), openaiYaml);
   }
+
   return root;
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 // A refresh replaces the canonical tree with upstream content. Core's
@@ -86,10 +92,10 @@ describe("explicit-only policy after an upstream refresh", () => {
 
     await applyManagedSkillCompatibility("animate", root);
 
-    expect(await readFile(path.join(root, "SKILL.md"), "utf8")).toContain(
-      "disable-model-invocation: true",
-    );
-    expect(await metadata(root)).toBe(NATIVE_EXPLICIT_POLICY);
+    await expect(
+      readFile(path.join(root, "SKILL.md"), "utf-8"),
+    ).resolves.toContain("disable-model-invocation: true");
+    await expect(metadata(root)).resolves.toBe(NATIVE_EXPLICIT_POLICY);
   });
 
   it("adds the policy to upstream metadata without dropping its interface", async () => {
@@ -102,10 +108,10 @@ describe("explicit-only policy after an upstream refresh", () => {
 
     await applyManagedSkillCompatibility("better-ui", root);
 
-    expect(await metadata(root)).toBe(
+    await expect(metadata(root)).resolves.toBe(
       await readFile(
         path.join(repo, "docs/ai/skills/better-ui/agents/openai.yaml"),
-        "utf8",
+        "utf-8",
       ).then((text) => text.replaceAll("\r\n", "\n")),
     );
   });
@@ -117,11 +123,11 @@ describe("explicit-only policy after an upstream refresh", () => {
     const first = await metadata(root);
     await applyManagedSkillCompatibility("animate", root);
 
-    expect(await metadata(root)).toBe(first);
+    await expect(metadata(root)).resolves.toBe(first);
     expect(first).toBe(
       await readFile(
         path.join(repo, "docs/ai/skills/animate/agents/openai.yaml"),
-        "utf8",
+        "utf-8",
       ).then((text) => text.replaceAll("\r\n", "\n")),
     );
   });
@@ -131,9 +137,9 @@ describe("explicit-only policy after an upstream refresh", () => {
 
     await applyManagedSkillCompatibility("tdd", root);
 
-    expect(await readFile(path.join(root, "SKILL.md"), "utf8")).not.toContain(
-      "disable-model-invocation: true",
-    );
+    await expect(
+      readFile(path.join(root, "SKILL.md"), "utf-8"),
+    ).resolves.not.toContain("disable-model-invocation: true");
     await expect(metadata(root)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
@@ -147,14 +153,14 @@ describe("native policy derived from the final frontmatter", () => {
   it("creates the policy for an explicit-only skill without metadata", async () => {
     const root = await skillTree(explicitOnly);
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(true);
-    expect(await metadata(root)).toBe(NATIVE_EXPLICIT_POLICY);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(true);
+    await expect(metadata(root)).resolves.toBe(NATIVE_EXPLICIT_POLICY);
   });
 
   it("leaves a model-invocable skill without native policy", async () => {
     const root = await skillTree("name: fixture\ndescription: Fixture.");
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(false);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(false);
     await expect(metadata(root)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -166,7 +172,7 @@ describe("native policy derived from the final frontmatter", () => {
 
     await ensureExplicitOnlyNativePolicy(root);
 
-    expect(await metadata(root)).toBe(
+    await expect(metadata(root)).resolves.toBe(
       'interface:\n  display_name: "Fixture"\npolicy:\n    allow_implicit_invocation: false\n',
     );
   });
@@ -179,20 +185,24 @@ describe("native policy derived from the final frontmatter", () => {
 
     await ensureExplicitOnlyNativePolicy(root);
 
-    expect(await metadata(root)).toBe(
-      'interface:\n  display_name: "Fixture"\n# allow_implicit_invocation: false\n\n' +
-        NATIVE_EXPLICIT_POLICY,
+    await expect(metadata(root)).resolves.toBe(
+      `interface:\n  display_name: "Fixture"\n# allow_implicit_invocation: false\n\n${
+        NATIVE_EXPLICIT_POLICY
+      }`,
     );
   });
 
   it("ignores the key text inside another field's block scalar", async () => {
     const upstream =
       "interface:\n  short_description: |\n    allow_implicit_invocation: true\n";
+
     const root = await skillTree(explicitOnly, upstream);
 
     await ensureExplicitOnlyNativePolicy(root);
 
-    expect(await metadata(root)).toBe(upstream + "\n" + NATIVE_EXPLICIT_POLICY);
+    await expect(metadata(root)).resolves.toBe(
+      `${upstream}\n${NATIVE_EXPLICIT_POLICY}`,
+    );
   });
 
   it("adds the key to an existing policy mapping with that mapping's indentation", async () => {
@@ -203,7 +213,7 @@ describe("native policy derived from the final frontmatter", () => {
 
     await ensureExplicitOnlyNativePolicy(root);
 
-    expect(await metadata(root)).toBe(
+    await expect(metadata(root)).resolves.toBe(
       "policy:\n    allow_implicit_invocation: false\n    other_setting: true\ninterface:\n  display_name: Fixture\n",
     );
   });
@@ -215,7 +225,7 @@ describe("native policy derived from the final frontmatter", () => {
     await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
       /inline policy/i,
     );
-    expect(await metadata(root)).toBe(upstream);
+    await expect(metadata(root)).resolves.toBe(upstream);
   });
 
   // A refreshed tree is upstream content. The GitHub refresh path copies
@@ -224,14 +234,20 @@ describe("native policy derived from the final frontmatter", () => {
     "refuses to write through a symlinked %s",
     async (linked) => {
       const root = await skillTree(explicitOnly);
+
       const outside = await mkdtemp(
         path.join(repo, ".tmp/explicit-policy-outside-"),
       );
+
       roots.push(outside);
       const outsideFile = path.join(outside, "openai.yaml");
       await writeFile(outsideFile, "owner: someone-else\n");
       const isDirectoryLink = linked === "agents";
-      if (!isDirectoryLink) await mkdir(path.join(root, "agents"));
+
+      if (!isDirectoryLink) {
+        await mkdir(path.join(root, "agents"));
+      }
+
       try {
         await symlink(
           isDirectoryLink ? outside : outsideFile,
@@ -240,26 +256,39 @@ describe("native policy derived from the final frontmatter", () => {
         );
       } catch (error) {
         // Windows without Developer Mode cannot create links; Linux CI can.
-        if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "EPERM"
+        ) {
+          return;
+        }
+
         throw error;
       }
 
       await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
         /must be a regular/i,
       );
-      expect(await readFile(outsideFile, "utf8")).toBe("owner: someone-else\n");
+      await expect(readFile(outsideFile, "utf-8")).resolves.toBe(
+        "owner: someone-else\n",
+      );
     },
   );
 
   it("refuses a skill root that is itself a link", async () => {
     const real = await skillTree(explicitOnly);
-    const linkedRoot = real + "-link";
+    const linkedRoot = `${real}-link`;
     roots.push(linkedRoot);
+
     try {
       await symlink(real, linkedRoot, "dir");
     } catch (error) {
       // Windows without Developer Mode cannot create links; Linux CI can.
-      if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+      if (error instanceof Error && "code" in error && error.code === "EPERM") {
+        return;
+      }
+
       throw error;
     }
 
@@ -288,7 +317,7 @@ describe("native policy derived from the final frontmatter", () => {
     await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
       /review it by hand/i,
     );
-    expect(await metadata(root)).toBe(upstream);
+    await expect(metadata(root)).resolves.toBe(upstream);
   });
 
   // Only a single-line Boolean scalar is rewritten in place. Any other value
@@ -334,7 +363,7 @@ describe("native policy derived from the final frontmatter", () => {
     await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
       /review it by hand/i,
     );
-    expect(await metadata(root)).toBe(upstream);
+    await expect(metadata(root)).resolves.toBe(upstream);
   });
 
   it("appends the policy to metadata that opens with a document start marker", async () => {
@@ -345,8 +374,8 @@ describe("native policy derived from the final frontmatter", () => {
 
     await ensureExplicitOnlyNativePolicy(root);
 
-    expect(await metadata(root)).toBe(
-      "---\ninterface:\n  display_name: Fixture\n\n" + NATIVE_EXPLICIT_POLICY,
+    await expect(metadata(root)).resolves.toBe(
+      `---\ninterface:\n  display_name: Fixture\n\n${NATIVE_EXPLICIT_POLICY}`,
     );
   });
 
@@ -363,12 +392,13 @@ describe("native policy derived from the final frontmatter", () => {
     async (_label, frontmatter) => {
       const upstream =
         "interface:\n  display_name: Fixture\npolicy:\n  allow_implicit_invocation: false\n";
+
       const root = await skillTree(frontmatter, upstream);
 
       await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
         /review it by hand/i,
       );
-      expect(await metadata(root)).toBe(upstream);
+      await expect(metadata(root)).resolves.toBe(upstream);
     },
   );
 
@@ -388,13 +418,14 @@ describe("native policy derived from the final frontmatter", () => {
   it("leaves other policy metadata on a model-invocable skill untouched", async () => {
     const upstream =
       "interface:\n  display_name: Fixture\npolicy:\n  allow_implicit_invocation: true\n";
+
     const root = await skillTree(
       "name: fixture\ndescription: Fixture.",
       upstream,
     );
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(false);
-    expect(await metadata(root)).toBe(upstream);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(false);
+    await expect(metadata(root)).resolves.toBe(upstream);
   });
 
   it("rewrites a quoted policy child instead of adding a second key", async () => {
@@ -405,7 +436,7 @@ describe("native policy derived from the final frontmatter", () => {
 
     await ensureExplicitOnlyNativePolicy(root);
 
-    expect(await metadata(root)).toBe(
+    await expect(metadata(root)).resolves.toBe(
       "policy: # reviewed\n  allow_implicit_invocation: false\n",
     );
   });
@@ -415,11 +446,11 @@ describe("native policy derived from the final frontmatter", () => {
     "'disable-model-invocation': true",
   ])("treats the quoted frontmatter flag %s as explicit-only", async (flag) => {
     const root = await skillTree(
-      "name: fixture\ndescription: Fixture.\n" + flag,
+      `name: fixture\ndescription: Fixture.\n${flag}`,
     );
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(true);
-    expect(await metadata(root)).toBe(NATIVE_EXPLICIT_POLICY);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(true);
+    await expect(metadata(root)).resolves.toBe(NATIVE_EXPLICIT_POLICY);
   });
 
   // Core's pipeline writes exactly `true`. Another spelling may still mean
@@ -432,7 +463,7 @@ describe("native policy derived from the final frontmatter", () => {
     ],
   ])("refuses a frontmatter flag with %s", async (_label, flag) => {
     const root = await skillTree(
-      "name: fixture\ndescription: Fixture.\n" + flag,
+      `name: fixture\ndescription: Fixture.\n${flag}`,
     );
 
     await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
@@ -446,7 +477,7 @@ describe("native policy derived from the final frontmatter", () => {
       "name: fixture\ndescription: Fixture.\ndisable-model-invocation: false",
     );
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(false);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(false);
     await expect(metadata(root)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -455,8 +486,8 @@ describe("native policy derived from the final frontmatter", () => {
       "name: fixture\ndescription: Fixture.\ndisable-model-invocation: true # explicit request only",
     );
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(true);
-    expect(await metadata(root)).toBe(NATIVE_EXPLICIT_POLICY);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(true);
+    await expect(metadata(root)).resolves.toBe(NATIVE_EXPLICIT_POLICY);
   });
 
   it("does not treat a commented-out frontmatter flag as explicit-only", async () => {
@@ -464,7 +495,7 @@ describe("native policy derived from the final frontmatter", () => {
       "name: fixture\ndescription: Fixture.\n# disable-model-invocation: true",
     );
 
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(false);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(false);
     await expect(metadata(root)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -473,10 +504,10 @@ describe("native policy derived from the final frontmatter", () => {
     await ensureExplicitOnlyNativePolicy(root);
     const first = await metadata(root);
     await ensureExplicitOnlyNativePolicy(root);
-    expect(await metadata(root)).toBe(first);
+    await expect(metadata(root)).resolves.toBe(first);
 
     await rm(path.join(root, "SKILL.md"));
-    expect(await ensureExplicitOnlyNativePolicy(root)).toBe(false);
+    await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(false);
   });
 });
 
@@ -501,50 +532,63 @@ describe("staged skill entrypoint", () => {
 
   it("rejects a linked SKILL.md without touching its target", async () => {
     const root = await skillTree("name: fixture\ndescription: Fixture.");
+
     const outside = await mkdtemp(
       path.join(repo, ".tmp/explicit-policy-outside-"),
     );
+
     roots.push(outside);
     const outsideFile = path.join(outside, "SKILL.md");
     await writeFile(outsideFile, "owner: someone-else\n");
     await rm(path.join(root, "SKILL.md"));
+
     try {
       await symlink(outsideFile, path.join(root, "SKILL.md"), "file");
     } catch (error) {
       // Windows without Developer Mode cannot create links; Linux CI can.
-      if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+      if (error instanceof Error && "code" in error && error.code === "EPERM") {
+        return;
+      }
+
       throw error;
     }
 
     await expect(assertRegularSkillEntrypoint(root)).rejects.toThrow(
       /must be a regular file/i,
     );
-    expect(await readFile(outsideFile, "utf8")).toBe("owner: someone-else\n");
+    await expect(readFile(outsideFile, "utf-8")).resolves.toBe(
+      "owner: someone-else\n",
+    );
   });
 
   it("checks the GitHub staging copy before any transform touches it", async () => {
     const source = await readFile(
       path.join(repo, "scripts/refresh-upstream-skills.mjs"),
-      "utf8",
+      "utf-8",
     );
+
     const start = source.indexOf("async function prepareGithubSkillRefresh(");
     expect(start).toBeGreaterThanOrEqual(0);
     const body = source.slice(start, source.indexOf("\n}\n", start));
+
     const at = (needle: string) => {
       const index = body.indexOf(needle);
       expect(index, needle).toBeGreaterThanOrEqual(0);
+
       return index;
     };
 
     const copy = at("await cp(upstreamSkillDir, staging");
     const check = at("await assertRegularSkillEntrypoint(staging)");
     expect(check).toBeGreaterThan(copy);
+
     for (const transform of [
       "await copySkillExtraFiles(",
       "await formatSkillTarget(staging)",
       "await restoreCoreOverlay(staging",
       "await applyPostRefreshReplacements(skillName, staging)",
-    ])
+    ]) {
       expect(check, transform).toBeLessThan(at(transform));
+    }
   });
 });

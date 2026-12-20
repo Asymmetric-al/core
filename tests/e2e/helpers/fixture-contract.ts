@@ -15,7 +15,8 @@ export const CMS_FIXTURE_CONTRACT: FixtureContract = {
     "a reachable, migrated Payload database seeded with the CMS fixtures and their Web Studio proof user",
 };
 
-type SetupSkipper = { skip(condition: boolean, description: string): void };
+type SetupSkipper = { skip: (condition: boolean, description: string) => void };
+
 type SetupEnv = Readonly<Record<string, string | undefined>>;
 
 export function fixturePromised(contract: FixtureContract, env: SetupEnv) {
@@ -33,6 +34,7 @@ export function requireSetupUnder(
         `Required E2E setup unavailable: ${reason} This run sets ${contract.flag}, which promises ${contract.promises}, so the missing setup fails the test instead of skipping it.`,
       );
     }
+
     test.skip(true, reason);
   };
 }

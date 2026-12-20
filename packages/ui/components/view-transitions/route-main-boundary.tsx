@@ -1,7 +1,5 @@
 "use client";
 
-import type {} from "react/experimental";
-
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { useReducedMotion } from "@asym/lib/motion";
 import {
@@ -36,6 +34,7 @@ export function RouteMainViewTransitionBoundary({
   const pathname = useRoutePathname();
   const reduceMotion = useReducedMotion();
   const supportsViewTransitions = useSupportsViewTransitions();
+
   const enabled =
     isViewTransitionsFeatureEnabled() &&
     supportsViewTransitions &&

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   boundPacket,
@@ -26,7 +27,22 @@ describe("analysis evidence packet budget", () => {
     const evidence = Array.from({ length: 20 }, (_, index) =>
       excerpt(index + 1, 3000),
     );
-    const { packet, kept, dropped } = boundPacket(evidence, 48_000);
+
+    const { packet, kept, dropped } = z
+      .object({
+        packet: z.string(),
+        kept: z.array(
+          z.looseObject({
+            id: z.string(),
+            kind: z.string(),
+            source: z.string(),
+            text: z.string(),
+          }),
+        ),
+        dropped: z.array(z.string()),
+      })
+      .parse(boundPacket(evidence, 48_000));
+
     expect(packet.length).toBeLessThanOrEqual(48_000);
     expect(JSON.parse(packet)).toEqual(kept);
     expect(kept.length).toBeGreaterThan(0);
@@ -46,8 +62,9 @@ describe("analysis evidence packet budget", () => {
   it("is what collect.ts uses, citing only kept excerpts and recording omissions", () => {
     const source = readFileSync(
       path.resolve("scripts/archon-factory/pack/analyze/scripts/collect.ts"),
-      "utf8",
+      "utf-8",
     );
+
     expect(source).toContain("boundPacket(");
     expect(source).not.toMatch(/packet\.slice\(0, LIMITS\.packetChars\)/);
     expect(source).toMatch(/ids: kept\.map/);
@@ -57,17 +74,21 @@ describe("analysis evidence packet budget", () => {
 
 describe("analysis evidence redaction", () => {
   it("redacts tokens, webhook secrets and authorization values", () => {
-    const text = redact(
+    const text: unknown = redact(
       'ghp_abc123 sk-ant-xyz CORE_FACTORY_SIGNING_SECRET=whsec_QUJD+/= "Authorization": "Bearer abc.def" authorization: token ghs_123',
     );
+
+    assert.isString(text);
+
     for (const secret of [
       "ghp_abc123",
       "sk-ant-xyz",
       "whsec_QUJD",
       "abc.def",
       "ghs_123",
-    ])
+    ]) {
       expect(text).not.toContain(secret);
+    }
   });
 });
 
@@ -84,6 +105,7 @@ describe("material findings reach Samson's chat snapshot", () => {
       history: [],
     },
   };
+
   const attention = {
     v: 1,
     items: [
@@ -117,20 +139,24 @@ describe("material findings reach Samson's chat snapshot", () => {
       },
       attention,
     });
+
     expect(snapshot.attention).toEqual([attention.items[0]]);
     expect(snapshot.workItems).toHaveLength(1);
-    expect(snapshot.workItems[0]).toMatchObject({
-      issue: 12,
-      status: "active",
-      lease: null,
-    });
+    expect(snapshot.workItems).toMatchObject([
+      {
+        issue: 12,
+        status: "active",
+        lease: null,
+      },
+    ]);
   });
 
   it("is what the chat facts script uses", () => {
     const source = readFileSync(
       path.resolve("scripts/archon-factory/pack/answer/scripts/facts.ts"),
-      "utf8",
+      "utf-8",
     );
+
     expect(source).toContain("chatSnapshot(");
     expect(source).toContain('archon.get("core/attention")');
   });
@@ -143,12 +169,14 @@ describe("material findings reach Samson's chat snapshot", () => {
 describe("analysis turn budget (S11.16)", () => {
   const workflow = readFileSync(
     path.resolve("scripts/archon-factory/pack/analyze/analyze.yaml"),
-    "utf8",
+    "utf-8",
   );
+
   const analyst = workflow.slice(
     workflow.indexOf("  - id: analyst"),
     workflow.indexOf("  - id: record"),
   );
+
   const comment = analyst
     .split("\n")
     .filter((line) => line.trim().startsWith("#"))

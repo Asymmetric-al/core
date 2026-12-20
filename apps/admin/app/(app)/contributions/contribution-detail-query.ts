@@ -7,7 +7,11 @@ import {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
 } from "@asym/database/hooks";
 import { ownApiFetch } from "@asym/database/own-api";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { receiptDeliveryPollDelay } from "@asym/api/admin/contribution-shared";
+import type { ReceiptDeliveryStateName } from "@asym/api/admin/contribution-shared";
+import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "./use-admin-contributions";
 
@@ -102,7 +106,21 @@ async function fetchContributionDetail(
     contributionDetailAnswerSchema,
     { refused: DETAIL_REFUSED, unread: DETAIL_UNREAD },
   );
+
   return contribution;
+}
+
+export function receiptPollInterval(
+  tracker: { state: ReceiptDeliveryStateName | null; since: number },
+  state: ReceiptDeliveryStateName | null,
+  updates: number,
+): number | false {
+  if (tracker.state !== state) {
+    tracker.state = state;
+    tracker.since = updates;
+  }
+
+  return receiptDeliveryPollDelay(state, updates - tracker.since);
 }
 
 export function useContributionDetail(donationId: string | null) {
@@ -110,10 +128,27 @@ export function useContributionDetail(donationId: string | null) {
     ? donationId
     : null;
 
+  const receiptPolls = useRef<{
+    state: ReceiptDeliveryStateName | null;
+    since: number;
+  }>({ state: null, since: 0 });
+
   return useQuery({
     enabled: Boolean(validDonationId),
-    queryFn: () => fetchContributionDetail(validDonationId!),
+    queryFn: () => {
+      if (!validDonationId) {
+        throw new Error(INVALID_CONTRIBUTION_LINK_MESSAGE);
+      }
+
+      return fetchContributionDetail(validDonationId);
+    },
     queryKey: contributionDetailQueryKey(validDonationId ?? "none"),
+    refetchInterval: (query) =>
+      receiptPollInterval(
+        receiptPolls.current,
+        query.state.data?.receiptState?.state ?? null,
+        query.state.dataUpdateCount,
+      ),
     refetchOnWindowFocus: false,
     staleTime: 30_000,
   });

@@ -1,4 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { frontNotFound } from "./front";
 import { ownOriginUrl } from "./middleware";
@@ -20,7 +21,7 @@ const PATTERN_PARAM = /^:([A-Za-z_][A-Za-z0-9_]*)\((.+)\)$/;
 const NAMED_PARAM = /^:([A-Za-z_][A-Za-z0-9_]*)$/;
 
 function asciiLower(value: string): string {
-  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return value.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function matchSource(
@@ -30,31 +31,59 @@ function matchSource(
   const pattern = source.split("/");
   const path = pathname.split("/");
   const params: Record<string, string> = {};
+
   for (const [index, part] of pattern.entries()) {
-    const rest = REST_PARAM.exec(part);
-    if (rest) {
-      if (index !== pattern.length - 1) return null;
+    const [, restName] = REST_PARAM.exec(part) ?? [];
+
+    if (restName !== undefined) {
+      if (index !== pattern.length - 1) {
+        return null;
+      }
+
       const remainder = path.slice(index);
-      if (remainder.at(-1) === "") return null;
-      params[rest[1]!] = remainder.join("/");
+
+      if (remainder.at(-1) === "") {
+        return null;
+      }
+
+      params[restName] = remainder.join("/");
+
       return params;
     }
+
     const segment = path[index];
-    if (segment === undefined) return null;
-    const patterned = PATTERN_PARAM.exec(part);
-    if (patterned) {
-      if (!new RegExp(`^(?:${patterned[2]})$`, "i").test(segment)) return null;
-      params[patterned[1]!] = segment;
+
+    if (segment === undefined) {
+      return null;
+    }
+
+    const [, patternedName, patternSource] = PATTERN_PARAM.exec(part) ?? [];
+
+    if (patternedName !== undefined && patternSource !== undefined) {
+      if (!new RegExp(`^(?:${patternSource})$`, "i").test(segment)) {
+        return null;
+      }
+
+      params[patternedName] = segment;
       continue;
     }
-    const named = NAMED_PARAM.exec(part);
-    if (named) {
-      if (segment === "") return null;
-      params[named[1]!] = segment;
+
+    const [, namedName] = NAMED_PARAM.exec(part) ?? [];
+
+    if (namedName !== undefined) {
+      if (segment === "") {
+        return null;
+      }
+
+      params[namedName] = segment;
       continue;
     }
-    if (asciiLower(segment) !== asciiLower(part)) return null;
+
+    if (asciiLower(segment) !== asciiLower(part)) {
+      return null;
+    }
   }
+
   return path.length === pattern.length ? params : null;
 }
 
@@ -63,17 +92,26 @@ function compileDestination(
   params: Readonly<Record<string, string>>,
 ): string {
   const parts: string[] = [];
+
   for (const part of destination.split("/")) {
-    const rest = REST_PARAM.exec(part);
-    if (rest) {
-      const value = params[rest[1]!] ?? "";
-      if (value !== "") parts.push(value);
+    const [, restName] = REST_PARAM.exec(part) ?? [];
+
+    if (restName !== undefined) {
+      const value = params[restName] ?? "";
+
+      if (value !== "") {
+        parts.push(value);
+      }
+
       continue;
     }
-    const named = NAMED_PARAM.exec(part);
-    parts.push(named ? (params[named[1]!] ?? "") : part);
+
+    const [, namedName] = NAMED_PARAM.exec(part) ?? [];
+    parts.push(namedName === undefined ? part : (params[namedName] ?? ""));
   }
+
   const compiled = parts.join("/");
+
   return compiled === "" ? "/" : compiled;
 }
 
@@ -83,6 +121,7 @@ export function matchConfigRedirect(
 ): ConfigRedirectMatch | null {
   for (const redirect of redirects) {
     const params = matchSource(redirect.source, pathname);
+
     if (params) {
       return {
         destination: compileDestination(redirect.destination, params),
@@ -91,6 +130,7 @@ export function matchConfigRedirect(
       };
     }
   }
+
   return null;
 }
 
@@ -102,10 +142,12 @@ function redirectWithin(
   if (destination.includes("\\") || destination.startsWith("//")) {
     return frontNotFound();
   }
+
   const target = ownOriginUrl(
     request,
     `${destination}${request.nextUrl.search}`,
   );
+
   return target ? NextResponse.redirect(target, status) : frontNotFound();
 }
 
@@ -116,6 +158,7 @@ export function answerAdmittedRedirect(
 ): NextResponse | null {
   const { pathname } = request.nextUrl;
   const matched = matchConfigRedirect(redirects, pathname);
+
   if (matched && accepts(matched)) {
     return redirectWithin(
       request,
@@ -123,8 +166,10 @@ export function answerAdmittedRedirect(
       matched.permanent ? 308 : 307,
     );
   }
+
   if (pathname !== "/" && pathname.endsWith("/")) {
     return redirectWithin(request, pathname.slice(0, -1), 308);
   }
+
   return null;
 }

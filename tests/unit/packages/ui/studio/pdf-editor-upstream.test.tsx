@@ -1,6 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { PdfEditor, type PdfEditorRef } from "@asym/pdf-editor";
+import { PdfEditor } from "@asym/pdf-editor";
+import type { PdfEditorRef } from "@asym/pdf-editor";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 

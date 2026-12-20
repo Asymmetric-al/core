@@ -2,21 +2,21 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const sources = execFileSync(
   "git",
   ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-  { cwd: ROOT, encoding: "utf8" },
+  { cwd: ROOT, encoding: "utf-8" },
 )
   .split("\n")
   .filter(
     (file) => /\.(ts|tsx)$/.test(file) && existsSync(path.join(ROOT, file)),
   );
 
-const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 const isClientModule = (text: string) => /^\s*["']use client["']/.test(text);
 
 const PROVIDER_SESSION_CALL =
@@ -26,8 +26,10 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
   it("no client module calls the provider for a session, a token, a sign-out, a second factor or Storage", () => {
     const offenders = sources.filter((file) => {
       const text = read(file);
+
       return isClientModule(text) && PROVIDER_SESSION_CALL.test(text);
     });
+
     expect(offenders).toEqual([]);
   });
 
@@ -56,28 +58,42 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
         ":!**/*.test.*",
         ":!**/tests/**",
       ],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     )
       .split("\n")
       .filter(
         (file) => /\.(ts|tsx)$/.test(file) && existsSync(path.join(ROOT, file)),
       );
+
     const known = new Set(all);
+
     const directive =
       /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
+
     const relative =
       /(?:from\s+|import\s*\(\s*)["']((?:\.{1,2}|@)\/[^"']+)["']/g;
+
     const aliasRoot = (from: string) => {
       const app = /^apps\/([^/]+)\//.exec(from)?.[1];
-      if (!app) return null;
+
+      if (!app) {
+        return null;
+      }
+
       return app === "factory-console" ? `apps/${app}/src` : `apps/${app}`;
     };
+
     const resolve = (from: string, specifier: string) => {
       const root = specifier.startsWith("@/") ? aliasRoot(from) : null;
-      if (specifier.startsWith("@/") && !root) return undefined;
+
+      if (specifier.startsWith("@/") && !root) {
+        return null;
+      }
+
       const base = root
         ? path.posix.join(root, specifier.slice(2))
         : path.posix.join(path.posix.dirname(from), specifier);
+
       return [
         base,
         `${base}.ts`,
@@ -86,25 +102,40 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
         `${base}/index.tsx`,
       ].find((candidate) => known.has(candidate));
     };
+
     const reached = new Set(all.filter((file) => directive.test(read(file))));
     const queue = [...reached];
+
     while (queue.length > 0) {
-      const file = queue.pop()!;
-      const code = read(file).replace(/(?:import|export)\s+type\s[^;]*;/g, "");
+      const file = queue.pop();
+      assert.isDefined(file);
+
+      const code = read(file).replaceAll(
+        /(?:import|export)\s+type\s[^;]*;/g,
+        "",
+      );
+
       for (const match of code.matchAll(relative)) {
-        const target = resolve(file, match[1]!);
+        const [, specifier] = match;
+        assert.isDefined(specifier);
+        const target = resolve(file, specifier);
+
         if (target && !reached.has(target)) {
           reached.add(target);
           queue.push(target);
         }
       }
     }
+
     const bearer =
       /authorization["']?\s*[:,]\s*(?:`Bearer\s|["']Bearer\s*["']?\s*\+)/i;
+
     const offenders = [...reached].filter((file) => {
       const text = read(file);
+
       return PROVIDER_SESSION_CALL.test(text) || bearer.test(text);
     });
+
     expect(reached.size).toBeGreaterThan(
       sources.filter((file) => isClientModule(read(file))).length,
     );
@@ -114,11 +145,13 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
   it("no page sends an Authorization header with a session token to its own API", () => {
     const offenders = sources.filter((file) => {
       const text = read(file);
+
       return (
         isClientModule(text) &&
         /Authorization["']?\s*:\s*`Bearer \$\{/.test(text)
       );
     });
+
     expect(offenders).toEqual([]);
   });
 });

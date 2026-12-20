@@ -11,17 +11,23 @@ const SEED_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 function gitGrepFiles(args: string[]): string[] {
   const result = spawnSync("git", ["grep", "-l", "-z", ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
-  if (result.status === 1) return [];
+
+  if (result.status === 1) {
+    return [];
+  }
+
   if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr}`);
   }
+
   return result.stdout.split("\0").filter(Boolean);
 }
 
 function isTest(path: string): boolean {
   const name = path.split("/").pop() ?? path;
+
   return path.startsWith("tests/") || /\.(test|spec)\./.test(name);
 }
 
@@ -41,7 +47,7 @@ function shipped(paths: string[]): string[] {
   ].toSorted();
 }
 
-const WRITERS_OF_THE_SEED_ORGANIZATION: Record<string, string> = {
+const WRITERS_OF_THE_SEED_ORGANIZATION = {
   "packages/auth/constants.ts":
     "the definition, kept for tests (ruling Q2); test one pins that no shipped file imports it",
   "packages/database/scripts/seed-demo-users.ts":
@@ -70,8 +76,13 @@ const WILDCARD_REEXPORT =
 function wildcardReexportsAuthConstants(path: string, text: string): boolean {
   return [...text.matchAll(WILDCARD_REEXPORT)].some(([, specifier = ""]) => {
     const bare = specifier.replace(/\.(ts|js|mjs)$/, "");
-    if (/(^|\/)packages\/auth\/constants$|^@asym\/auth\/constants$/.test(bare))
+
+    if (
+      /(^|\/)packages\/auth\/constants$|^@asym\/auth\/constants$/.test(bare)
+    ) {
       return true;
+    }
+
     return (
       path.startsWith("packages/auth/") && /^(\.\.?\/)+constants$/.test(bare)
     );
@@ -114,9 +125,10 @@ describe("AL-2676 (plan :939): no demo-organization constant in code that ships"
         /\.(ts|tsx|js|mjs|cjs|mts)$/.test(path) &&
         wildcardReexportsAuthConstants(
           path,
-          readFileSync(`${root}${path}`, "utf8"),
+          readFileSync(`${root}${path}`, "utf-8"),
         ),
     );
+
     expect(offenders).toEqual([]);
   });
 
@@ -137,6 +149,7 @@ describe("AL-2676 (plan :939): no demo-organization constant in code that ships"
         "DEMO_PUBLIC_TENANT_ID",
       ]),
     ]);
+
     expect(writers).toEqual(
       Object.keys(WRITERS_OF_THE_SEED_ORGANIZATION).toSorted(),
     );

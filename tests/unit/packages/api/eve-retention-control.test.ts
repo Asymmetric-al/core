@@ -1,12 +1,34 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  eveCookie,
+  eveRequest,
+  offlineEveFetch,
+  stubEveSession,
+  adminClient,
+} from "./eve-route-fixture";
+import { createEveRetentionPost } from "../../../../packages/api/src/eve/retention/route";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+import type { JsonObject } from "@asym/database/types";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { AuthClient } from "@supabase/supabase-js";
 
+import { eveRpcClient } from "./eve-rpc-client";
+import type { EveRpcReply } from "./eve-rpc-client";
+
+import { isNumber } from "../../../../packages/api/src/eve/value-guards";
 import { ApiHttpError } from "../../../../packages/api/src/shared/api-http-error";
 
 import { eveRetentionIncompleteRunAnswerSchema } from "../../../../packages/api/src/eve/retention/answer";
+import { entryAt } from "../../../../packages/api/tests/fixtures/defined";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const auth = {
   userId: "user_1",
@@ -16,48 +38,106 @@ const auth = {
   role: "admin",
   memberships: [],
   isAuthenticated: true,
-} as AuthenticatedContext;
+} satisfies AuthenticatedContext;
 
 const superAdminAuth = {
   ...auth,
   role: "super_admin",
-} as AuthenticatedContext;
+} satisfies AuthenticatedContext;
+
+type StorageReply = { error: { message: string } | null };
+
+function replayClient(
+  upload: (path: string, content: string) => Promise<StorageReply>,
+  remove?: (paths: string[]) => Promise<StorageReply>,
+  storageFrom?: (bucket: string) => void,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    const [bucket, ...path] = pathname
+      .slice("/storage/v1/object/".length)
+      .split("/");
+
+    if (!bucket || !pathname.startsWith("/storage/v1/object/")) {
+      throw new Error(`Unexpected storage request ${pathname}`);
+    }
+
+    storageFrom?.(bucket);
+
+    if (init?.method === "DELETE" && remove) {
+      const { prefixes } = await parsePostgrestJsonBody(
+        init,
+        z.object({ prefixes: z.array(z.string()) }),
+      );
+
+      const { error } = await remove(prefixes);
+
+      return error ? Response.json(error, { status: 400 }) : Response.json([]);
+    }
+
+    if (init?.method !== "POST") {
+      throw new Error(`Unexpected storage method ${init?.method}`);
+    }
+
+    const key = path.join("/");
+    const { error } = await upload(key, await new Response(init.body).text());
+
+    return error
+      ? Response.json(error, { status: 400 })
+      : Response.json({ Key: key });
+  });
+}
 
 describe("Eve retention controls", () => {
   const ARTIFACT = "00000000-0000-4000-8000-0000000000a1";
   const PENDING_PATH = `${auth.tenantId}/${auth.profileId}/${ARTIFACT}.json`;
   const EXPIRES = "2027-01-01T00:00:00.000Z";
-  type Reply = { data: unknown; error: Record<string, unknown> | null };
 
-  function callerRpc(...replies: Reply[]) {
-    const rpc = vi.fn();
-    for (const reply of replies) rpc.mockResolvedValueOnce(reply);
-    return rpc;
-  }
-  const prepared = (storagePath = PENDING_PATH): Reply => ({
+  const prepared = (storagePath = PENDING_PATH): EveRpcReply => ({
     data: { artifactId: ARTIFACT, storagePath, expiresAt: EXPIRES },
     error: null,
   });
-  const completed: Reply = {
+
+  const completed: EveRpcReply = {
     data: { artifactId: ARTIFACT, completed: true },
     error: null,
   };
-  const abandoned: Reply = {
+
+  const abandoned: EveRpcReply = {
     data: { artifactId: ARTIFACT, abandoned: true },
     error: null,
   };
-  const checkFailed: Reply = {
+
+  const checkFailed: EveRpcReply = {
     data: null,
     error: { code: "23514", message: "violates check constraint" },
   };
 
   it("redacts content before uploading it to the private path the database chose, and names no organization or actor", async () => {
-    const rpc = callerRpc(prepared(), completed);
-    const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
+    const rpc = vi.fn((name: string, _args: JsonObject) =>
+      name === "prepare_eve_replay_artifact" ? prepared() : completed,
+    );
+
+    const sessionClient = createFakeSupabaseClient(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
+      const args = await parsePostgrestJsonBody(init, jsonObjectSchema);
+      const reply = rpc(pathname.slice("/rest/v1/rpc/".length), args);
+
+      return Response.json(reply.data);
+    });
+
+    const upload = vi.fn(async (_path: string, _content: string) => ({
+      data: {},
+      error: null,
+    }));
+
     const remove = vi.fn();
-    const storageFrom = vi.fn(() => ({ upload, remove }));
+    const storageFrom = vi.fn((_bucket: string) => undefined);
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
+
     const result = await storeEveReplayArtifact({
       artifactKind: "replay",
       content: JSON.stringify({
@@ -73,13 +153,13 @@ describe("Eve retention controls", () => {
         ],
       }),
       redactedSummary: "Failure for admin@example.com with Bearer secret",
-      sessionClient: { rpc } as never,
-      supabaseAdmin: {
-        storage: { from: storageFrom },
-      } as unknown as AdminSupabaseClient,
+      sessionClient,
+      supabaseAdmin: replayClient(upload, remove, storageFrom),
     });
+
     expect(rpc.mock.calls[0]?.[0]).toBe("prepare_eve_replay_artifact");
-    const params = rpc.mock.calls[0]?.[1] as Record<string, unknown>;
+    const params = rpc.mock.calls[0]?.[1];
+    assert(params !== undefined && "p_redacted_summary" in params);
     expect(Object.keys(params).sort()).toEqual([
       "p_artifact_kind",
       "p_redacted_summary",
@@ -90,7 +170,7 @@ describe("Eve retention controls", () => {
     expect(params.p_redacted_summary).not.toContain("admin@example.com");
     expect(storageFrom).toHaveBeenCalledWith("eve-replay-artifacts");
     expect(upload.mock.calls[0]?.[0]).toBe(PENDING_PATH);
-    const uploadedBody = upload.mock.calls[0]?.[1] as string;
+    const uploadedBody = entryAt(upload.mock.calls, 0)[1];
     expect(uploadedBody).not.toContain("admin@example.com");
     expect(uploadedBody).not.toContain("Bearer secret");
     expect(uploadedBody).not.toContain("private model response");
@@ -113,11 +193,16 @@ describe("Eve retention controls", () => {
   });
 
   it("redacts labeled prompt, response, and transcript text in debug artifacts", async () => {
-    const rpc = callerRpc(
+    const { client: sessionClient, rpc } = eveRpcClient(
       prepared(PENDING_PATH.replace(/\.json$/, ".txt")),
       completed,
     );
-    const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
+
+    const upload = vi.fn(async (_path: string, _content: string) => ({
+      data: {},
+      error: null,
+    }));
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -135,13 +220,11 @@ describe("Eve retention controls", () => {
         "Assistant: private transcript reply",
       ].join("\n"),
       redactedSummary: "Safe debug artifact",
-      sessionClient: { rpc } as never,
-      supabaseAdmin: {
-        storage: { from: () => ({ upload }) },
-      } as unknown as AdminSupabaseClient,
+      sessionClient,
+      supabaseAdmin: replayClient(upload),
     });
 
-    const uploadedBody = upload.mock.calls[0]?.[1] as string;
+    const uploadedBody = entryAt(upload.mock.calls, 0)[1];
     expect(uploadedBody).toContain("status: failed");
     expect(uploadedBody).not.toContain("private model prompt");
     expect(uploadedBody).not.toContain("multiline continuation");
@@ -158,8 +241,9 @@ describe("Eve retention controls", () => {
   });
 
   it("rejects gateway telemetry bodies before registering or uploading them", async () => {
-    const rpc = vi.fn();
+    const { client: sessionClient, rpc } = eveRpcClient();
     const upload = vi.fn();
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -168,10 +252,8 @@ describe("Eve retention controls", () => {
         artifactKind: "gateway_telemetry",
         content: JSON.stringify({ prompt: "private prompt" }),
         redactedSummary: "Gateway telemetry",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        sessionClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toMatchObject({ status: 400 });
     expect(rpc).not.toHaveBeenCalled();
@@ -179,11 +261,13 @@ describe("Eve retention controls", () => {
   });
 
   it("rejects replay artifacts associated with a run owned by another profile", async () => {
-    const rpc = callerRpc({
+    const { client: sessionClient, rpc } = eveRpcClient({
       data: null,
       error: { code: "P0001", message: "eve_replay_run_owner_mismatch" },
     });
+
     const upload = vi.fn();
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -193,10 +277,8 @@ describe("Eve retention controls", () => {
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Safe replay artifact",
         runId: "00000000-0000-4000-8000-000000000003",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        sessionClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(rpc).toHaveBeenCalledWith("prepare_eve_replay_artifact", {
@@ -208,8 +290,9 @@ describe("Eve retention controls", () => {
   });
 
   it("rejects oversized encoded bodies before registering or uploading them", async () => {
-    const rpc = vi.fn();
+    const { client: sessionClient, rpc } = eveRpcClient();
     const upload = vi.fn();
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -218,10 +301,8 @@ describe("Eve retention controls", () => {
         artifactKind: "debug",
         content: "é".repeat(2_500_001),
         redactedSummary: "Oversized debug artifact",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        sessionClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toMatchObject({ status: 400 });
     expect(rpc).not.toHaveBeenCalled();
@@ -244,8 +325,13 @@ describe("Eve retention controls", () => {
   ])(
     "uploads nothing when the database's answer to prepare is %s",
     async (_answer, data) => {
-      const rpc = callerRpc({ data, error: null });
+      const { client: sessionClient, rpc } = eveRpcClient({
+        data,
+        error: null,
+      });
+
       const upload = vi.fn();
+
       const { storeEveReplayArtifact } =
         await import("../../../../packages/api/src/eve/retention/control");
 
@@ -254,10 +340,8 @@ describe("Eve retention controls", () => {
           artifactKind: "replay",
           content: JSON.stringify({ status: "failed" }),
           redactedSummary: "Replay artifact",
-          sessionClient: { rpc } as never,
-          supabaseAdmin: {
-            storage: { from: () => ({ upload }) },
-          } as unknown as AdminSupabaseClient,
+          sessionClient,
+          supabaseAdmin: replayClient(upload),
         }),
       ).rejects.toThrow("eve_retention_mutation_failed");
       expect(upload).not.toHaveBeenCalled();
@@ -276,7 +360,11 @@ describe("Eve retention controls", () => {
   ])(
     "names no hold when the database's answer to setting one is %s",
     async (_answer, data) => {
-      const rpc = callerRpc({ data, error: null });
+      const { client: sessionClient, rpc } = eveRpcClient({
+        data,
+        error: null,
+      });
+
       const { setEveRetentionHold } =
         await import("../../../../packages/api/src/eve/retention/control");
 
@@ -285,7 +373,7 @@ describe("Eve retention controls", () => {
           holdType: "legal",
           reason: "Kept for review",
           scopeType: "run_summary",
-          sessionClient: { rpc },
+          sessionClient,
           targetId: "00000000-0000-4000-8000-0000000000c1",
         }),
       ).rejects.toThrow("eve_retention_mutation_failed");
@@ -294,11 +382,13 @@ describe("Eve retention controls", () => {
   );
 
   it("abandons the pending artifact through the caller's own command when the upload fails, and says the upload failed", async () => {
-    const rpc = callerRpc(prepared(), abandoned);
+    const { client: sessionClient, rpc } = eveRpcClient(prepared(), abandoned);
+
     const upload = vi.fn().mockResolvedValue({
       data: null,
       error: { message: "storage unavailable" },
     });
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -307,10 +397,8 @@ describe("Eve retention controls", () => {
         artifactKind: "replay",
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Replay artifact",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload }) },
-        } as unknown as AdminSupabaseClient,
+        sessionClient,
+        supabaseAdmin: replayClient(upload),
       }),
     ).rejects.toThrow("storage unavailable");
     expect(rpc).toHaveBeenCalledTimes(2);
@@ -320,11 +408,14 @@ describe("Eve retention controls", () => {
   });
 
   it("abandons the pending artifact and preserves 503 when the storage adapter throws a pre-upload ApiHttpError", async () => {
-    const rpc = callerRpc(prepared(), abandoned);
+    const { client: sessionClient, rpc } = eveRpcClient(prepared(), abandoned);
+
     const upload = vi
       .fn()
       .mockRejectedValue(new ApiHttpError(503, "Media storage unavailable"));
+
     const remove = vi.fn();
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -333,7 +424,7 @@ describe("Eve retention controls", () => {
         artifactKind: "replay",
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Replay artifact",
-        sessionClient: { rpc } as never,
+        sessionClient,
         storage: { upload, remove },
       }),
     ).rejects.toMatchObject({
@@ -347,9 +438,10 @@ describe("Eve retention controls", () => {
   });
 
   it("does not abandon the pending artifact on an uncertain transport error during storage upload", async () => {
-    const rpc = callerRpc(prepared());
+    const { client: sessionClient, rpc } = eveRpcClient(prepared());
     const upload = vi.fn().mockRejectedValue(new Error("socket hang up"));
     const remove = vi.fn();
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -358,20 +450,26 @@ describe("Eve retention controls", () => {
         artifactKind: "replay",
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Replay artifact",
-        sessionClient: { rpc } as never,
+        sessionClient,
         storage: { upload, remove },
       }),
     ).rejects.toThrow("socket hang up");
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("keeps pending metadata when completion and Storage cleanup both fail", async () => {
-    const rpc = callerRpc(prepared(), checkFailed);
+    const { client: sessionClient, rpc } = eveRpcClient(
+      prepared(),
+      checkFailed,
+    );
+
     const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
+
     const remove = vi.fn().mockResolvedValue({
       data: null,
       error: { message: "storage unavailable" },
     });
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -380,10 +478,8 @@ describe("Eve retention controls", () => {
         artifactKind: "replay",
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Failed replay artifact",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload, remove }) },
-        } as unknown as AdminSupabaseClient,
+        sessionClient,
+        supabaseAdmin: replayClient(upload, remove),
       }),
     ).rejects.toThrow("eve_replay_artifact_storage_cleanup_failed");
 
@@ -392,9 +488,15 @@ describe("Eve retention controls", () => {
   });
 
   it("abandons pending metadata through the caller's own command only after failed completion cleanup succeeds", async () => {
-    const rpc = callerRpc(prepared(), checkFailed, abandoned);
+    const { client: sessionClient, rpc } = eveRpcClient(
+      prepared(),
+      checkFailed,
+      abandoned,
+    );
+
     const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
     const remove = vi.fn().mockResolvedValue({ data: [], error: null });
+
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -403,10 +505,8 @@ describe("Eve retention controls", () => {
         artifactKind: "replay",
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Failed replay artifact",
-        sessionClient: { rpc } as never,
-        supabaseAdmin: {
-          storage: { from: () => ({ upload, remove }) },
-        } as unknown as AdminSupabaseClient,
+        sessionClient,
+        supabaseAdmin: replayClient(upload, remove),
       }),
     ).rejects.toMatchObject({ status: 400 });
 
@@ -420,10 +520,12 @@ describe("Eve retention controls", () => {
   it("sets and clears a hold through the caller's own commands, naming the hold and no organization or actor", async () => {
     const HOLD = "00000000-0000-4000-8000-0000000000b1";
     const RUN = "00000000-0000-4000-8000-0000000000c1";
-    const rpc = callerRpc(
+
+    const { client: sessionClient, rpc } = eveRpcClient(
       { data: { holdId: HOLD }, error: null },
       { data: { holdId: HOLD, cleared: true }, error: null },
     );
+
     const { clearEveRetentionHold, setEveRetentionHold } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -432,30 +534,26 @@ describe("Eve retention controls", () => {
         holdType: "legal",
         reason: "Kept for review",
         scopeType: "run_summary",
-        sessionClient: { rpc } as never,
+        sessionClient,
         targetId: RUN,
       }),
     ).resolves.toBe(HOLD);
     await clearEveRetentionHold({
       holdId: HOLD,
       reason: "Review finished",
-      sessionClient: { rpc } as never,
+      sessionClient,
     });
-    expect(rpc.mock.calls).toEqual([
-      [
-        "set_eve_retention_hold",
-        {
-          p_hold_type: "legal",
-          p_scope_type: "run_summary",
-          p_target_id: RUN,
-          p_reason: "Kept for review",
-        },
-      ],
-      [
-        "clear_eve_retention_hold",
-        { p_hold_id: HOLD, p_reason: "Review finished" },
-      ],
-    ]);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenNthCalledWith(1, "set_eve_retention_hold", {
+      p_hold_type: "legal",
+      p_scope_type: "run_summary",
+      p_target_id: RUN,
+      p_reason: "Kept for review",
+    });
+    expect(rpc).toHaveBeenNthCalledWith(2, "clear_eve_retention_hold", {
+      p_hold_id: HOLD,
+      p_reason: "Review finished",
+    });
   });
 
   it.each([
@@ -466,10 +564,11 @@ describe("Eve retention controls", () => {
   ])(
     "a hold command refused for %s answers %i and writes nothing more",
     async (_name, status, code, hint) => {
-      const rpc = callerRpc({
+      const { client: sessionClient, rpc } = eveRpcClient({
         data: null,
         error: { code, hint, message: "refused" },
       });
+
       const { setEveRetentionHold } =
         await import("../../../../packages/api/src/eve/retention/control");
 
@@ -477,17 +576,28 @@ describe("Eve retention controls", () => {
         holdType: "legal",
         reason: "Kept",
         scopeType: "category",
-        sessionClient: { rpc } as never,
+        sessionClient,
         targetId: "audit_record",
       }).catch((error: unknown) => error);
+
+      const proofChallenge: unknown = expect.objectContaining({
+        "x-asym-fresh-proof": "required",
+      });
+
+      type RefusalDetails = { code?: string; headers?: unknown };
+
+      const expected: RefusalDetails = {};
+
+      if (hint) {
+        expected.code = hint;
+      }
+
+      if (hint === "FRESH_PROOF_REQUIRED") {
+        expected.headers = proofChallenge;
+      }
+
       expect(refusal).toMatchObject({ status });
-      if (hint) expect(refusal).toMatchObject({ code: hint });
-      if (hint === "FRESH_PROOF_REQUIRED")
-        expect(refusal).toMatchObject({
-          headers: expect.objectContaining({
-            "x-asym-fresh-proof": "required",
-          }),
-        });
+      expect(refusal).toMatchObject(expected);
       expect(rpc).toHaveBeenCalledOnce();
     },
   );
@@ -497,7 +607,11 @@ describe("Eve retention controls", () => {
     ["duplicate key value violates unique constraint", 409, "23505"],
     ["invalid_eve_retention_scope", 400, "22023"],
   ])("a hold command answered %s answers %i", async (message, status, code) => {
-    const rpc = callerRpc({ data: null, error: { code, message } });
+    const { client: sessionClient } = eveRpcClient({
+      data: null,
+      error: { code, message },
+    });
+
     const { clearEveRetentionHold } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -505,88 +619,110 @@ describe("Eve retention controls", () => {
       clearEveRetentionHold({
         holdId: "00000000-0000-4000-8000-0000000000b1",
         reason: "Done",
-        sessionClient: { rpc } as never,
+        sessionClient,
       }),
     ).rejects.toMatchObject({ status });
   });
 
-  const ROUTE_BOUNDARIES = [
-    "@asym/auth/context",
-    "@asym/database/supabase/admin",
-    "@asym/database/supabase/server",
-    "@asym/lib/audit/logger",
-  ] as const;
-
-  async function retentionRoute(input: {
+  function retentionRoute(input: {
     auth: () => AuthenticatedContext;
-    serviceKey: unknown;
-    sessionClient: unknown;
+    rpc: (
+      name: string,
+      args?: JsonObject,
+    ) => Promise<{ data: unknown; error: unknown }>;
   }) {
-    vi.resetModules();
-    const createClient = vi.fn(
-      async (..._args: unknown[]) => input.sessionClient,
-    );
-    vi.doMock("@asym/auth/context", async () => {
-      const actual =
-        await vi.importActual<typeof import("@asym/auth/context")>(
-          "@asym/auth/context",
-        );
-      return {
-        ...actual,
-        getAuthContext: vi.fn(async () => input.auth()),
-      } satisfies typeof actual;
+    const sessions = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+    onTestFinished(() => {
+      sessions.mockRestore();
     });
-    vi.doMock("@asym/database/supabase/admin", async () => {
-      const actual = await vi.importActual<
-        typeof import("@asym/database/supabase/admin")
-      >("@asym/database/supabase/admin");
-      return {
-        ...actual,
-        getAdminClient: () => ({
-          client: input.serviceKey as AdminSupabaseClient,
-          error: null,
-        }),
-      } satisfies typeof actual;
-    });
-    vi.doMock("@asym/database/supabase/server", async () => {
-      const actual = await vi.importActual<
-        typeof import("@asym/database/supabase/server")
-      >("@asym/database/supabase/server");
-      return {
-        ...actual,
-        createClient: createClient as unknown as typeof actual.createClient,
-      } satisfies typeof actual;
-    });
-    vi.doMock("@asym/lib/audit/logger", async () => {
-      const actual = await vi.importActual<
-        typeof import("@asym/lib/audit/logger")
-      >("@asym/lib/audit/logger");
-      return {
-        ...actual,
-        createAuditLogger: vi.fn(
-          () => ({}) as ReturnType<typeof actual.createAuditLogger>,
-        ),
-      } satisfies typeof actual;
-    });
-    const { POST } =
-      await import("../../../../packages/api/src/eve/retention/route");
-    return { POST, createClient };
-  }
 
-  function unmockRetentionRoute() {
-    for (const specifier of ROUTE_BOUNDARIES) vi.doUnmock(specifier);
-    vi.resetModules();
+    function scopes() {
+      return [...new Set(sessions.mock.contexts)].map((client) => {
+        const { headers } = z
+          .object({ headers: z.record(z.string(), z.string()) })
+          .parse(client);
+
+        const tenantId = headers["x-asym-tenant"];
+        const assignmentId = headers["x-asym-assignment"];
+
+        if (tenantId === undefined && assignmentId === undefined) {
+          return null;
+        }
+
+        if (!tenantId || !assignmentId) {
+          throw new Error("Incomplete caller scope");
+        }
+
+        return { tenantId, assignmentId };
+      });
+    }
+
+    const POST = createEveRetentionPost(async () => input.auth());
+    stubEveSession(
+      {
+        userId: auth.userId,
+        profileId: auth.profileId,
+        tenantId: auth.tenantId,
+        email: auth.email,
+        role: "staff",
+        staffRole: "development",
+        revision: "1",
+        assignmentId: "asg-1",
+        isTenantAdmin: true,
+      },
+      async (url, request) => {
+        if (request.method !== "POST" || url.search) {
+          throw new Error("Unexpected retention request");
+        }
+
+        const name = url.pathname.slice("/rest/v1/rpc/".length);
+        const args = jsonObjectSchema.parse(await request.json());
+
+        if (name === "platform_operator_session") {
+          z.strictObject({}).parse(args);
+        }
+
+        const { data, error } =
+          name === "platform_operator_session"
+            ? await input.rpc(name)
+            : await input.rpc(name, args);
+
+        if (error instanceof Error) {
+          return Response.json(
+            {
+              message: error.message,
+              code: "code" in error ? error.code : undefined,
+            },
+            { status: 403 },
+          );
+        }
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 400,
+        });
+      },
+      () => Boolean(input.auth().assignment),
+    );
+
+    return {
+      POST: (request: NextRequest) => eveRequest(request, POST),
+      scopes,
+      sessions,
+    };
   }
 
   function retentionRequest(body: unknown, session: boolean) {
-    return new Request("http://localhost/api/admin/eve/retention", {
+    const headers = new Headers({ "content-type": "application/json" });
+
+    if (session) {
+      headers.set("cookie", eveCookie(auth.userId, false));
+    }
+
+    return new NextRequest("http://localhost/api/admin/eve/retention", {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(session ? { cookie: "sb-127-auth-token=session" } : {}),
-      },
+      headers,
       body: JSON.stringify(body),
-    }) as never;
+    });
   }
 
   const administrator = {
@@ -600,127 +736,147 @@ describe("Eve retention controls", () => {
         isTenantAdmin: true,
       },
     ],
-    assignment: { tenantId: auth.tenantId, assignmentId: "asg-1" },
-  } as unknown as AuthenticatedContext;
-
-  const untouchableServiceKey = new Proxy(
-    {},
-    {
-      get: (_target, key) => {
-        throw new Error(`service-key client used: ${String(key)}`);
-      },
+    assignment: {
+      tenantId: auth.tenantId,
+      assignmentId: "asg-1",
+      userId: auth.userId,
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+      revision: "1",
     },
-  );
+  } satisfies AuthenticatedContext;
 
   it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session, no assignment or no operator session before any command", async () => {
     let current: AuthenticatedContext = administrator;
     let operator = true;
+
     const sessionClient = {
-      rpc: vi.fn(async (fn: string) =>
-        fn === "platform_operator_session"
-          ? operator
-            ? { data: { operator_id: administrator.userId }, error: null }
-            : { data: null, error: { code: "42501", message: "refused" } }
-          : { data: { holdId: "hold-1" }, error: null },
-      ),
+      rpc: vi.fn(async (fn: string, _args?: JsonObject) => {
+        if (fn === "set_eve_retention_hold") {
+          return { data: { holdId: "hold-1" }, error: null };
+        }
+
+        if (fn !== "platform_operator_session") {
+          throw new Error(`Unexpected hold RPC ${fn}`);
+        }
+
+        return operator
+          ? { data: { operator_id: administrator.userId }, error: null }
+          : { data: null, error: { code: "42501", message: "refused" } };
+      }),
     };
+
     const commands = () =>
       sessionClient.rpc.mock.calls.filter(
         ([fn]) => fn !== "platform_operator_session",
       );
-    try {
-      const { POST, createClient } = await retentionRoute({
-        auth: () => current,
-        serviceKey: untouchableServiceKey,
-        sessionClient,
-      });
-      const send = (session: boolean) =>
-        POST(
-          retentionRequest(
-            {
-              action: "set_hold",
-              holdType: "legal",
-              scopeType: "category",
-              targetId: "audit_record",
-              reason: "Kept for review",
-            },
-            session,
-          ),
-        );
 
-      const noSession = await send(false);
-      expect(noSession.status).toBe(403);
-      expect(createClient).not.toHaveBeenCalled();
+    const { POST, scopes, sessions } = retentionRoute({
+      auth: () => current,
+      rpc: sessionClient.rpc,
+    });
 
-      operator = false;
-      expect((await send(true)).status).toBe(403);
-      expect(commands()).toEqual([]);
-      operator = true;
-      createClient.mockClear();
-
-      current = {
-        ...administrator,
-        assignment: null,
-      } as unknown as AuthenticatedContext;
-      expect((await send(true)).status).toBe(403);
-      expect(createClient.mock.calls.every((call) => call[0] === null)).toBe(
-        true,
-      );
-      expect(commands()).toEqual([]);
-
-      current = administrator;
-      createClient.mockClear();
-      const held = await send(true);
-      expect(held.status).toBe(200);
-      expect(await held.json()).toMatchObject({ result: { holdId: "hold-1" } });
-      expect(createClient.mock.calls.map((call) => call[0])).toEqual([
-        { tenantId: auth.tenantId, assignmentId: "asg-1" },
-        { tenantId: auth.tenantId, assignmentId: "asg-1" },
-      ]);
-      expect(commands()).toEqual([
-        [
-          "set_eve_retention_hold",
+    const send = (session: boolean) =>
+      POST(
+        retentionRequest(
           {
-            p_hold_type: "legal",
-            p_scope_type: "category",
-            p_target_id: "audit_record",
-            p_reason: "Kept for review",
+            action: "set_hold",
+            holdType: "legal",
+            scopeType: "category",
+            targetId: "audit_record",
+            reason: "Kept for review",
           },
-        ],
-      ]);
-    } finally {
-      unmockRetentionRoute();
-    }
+          session,
+        ),
+      );
+
+    const noSession = await send(false);
+    expect(noSession.status).toBe(403);
+    expect(scopes()).toEqual([]);
+
+    operator = false;
+    expect((await send(true)).status).toBe(403);
+    expect(commands()).toEqual([]);
+    operator = true;
+    sessions.mockClear();
+
+    current = {
+      ...administrator,
+      assignment: null,
+    };
+    expect((await send(true)).status).toBe(403);
+    expect(scopes()).toEqual([null]);
+    expect(commands()).toEqual([]);
+
+    current = administrator;
+    sessions.mockClear();
+    const held = await send(true);
+    expect(held.status).toBe(200);
+    await expect(held.json()).resolves.toMatchObject({
+      result: { holdId: "hold-1" },
+    });
+    expect(scopes()).toEqual([
+      { tenantId: auth.tenantId, assignmentId: "asg-1" },
+      { tenantId: auth.tenantId, assignmentId: "asg-1" },
+    ]);
+    expect(commands()).toEqual([
+      [
+        "set_eve_retention_hold",
+        {
+          p_hold_type: "legal",
+          p_scope_type: "category",
+          p_target_id: "audit_record",
+          p_reason: "Kept for review",
+        },
+      ],
+    ]);
+    expect(adminClient).not.toHaveBeenCalled();
   });
 
   const T = auth.tenantId;
   const STARTED = "2026-12-06T10:00:00.123456+00:00";
+
   const STORAGE_REFUSED = {
     message: "Forbidden",
     status: 403,
     statusCode: "403",
   };
-  type Answer = (args: Record<string, unknown>) => unknown;
 
-  function runRpc(answers: Record<string, Answer>) {
-    return vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+  type ExpiryArgs = {
+    p_artifact_id?: string;
+    p_deletion_started_at?: string;
+    p_manifest_id?: string;
+    p_limit?: number;
+    p_run_summary_id?: string;
+    p_audit_event_id?: string;
+  };
+
+  type Answer = (args: ExpiryArgs) => object | undefined;
+
+  function runRpc(answers: Partial<Record<string, Answer>>) {
+    return vi.fn(async (name: string, args: ExpiryArgs = {}) => {
       const answer = answers[name];
-      if (!answer)
-        return { data: null, error: { message: `unexpected ${name}` } };
+
+      if (!answer) {
+        throw new Error(`unexpected ${name}`);
+      }
+
       const value = answer(args);
+
       return value instanceof Error
         ? {
             data: null,
             error: {
               message: value.message,
-              code: (value as Error & { code?: string }).code,
+              code: "code" in value ? value.code : undefined,
             },
           }
         : { data: value, error: null };
     });
   }
 
-  const quiet: Record<string, Answer> = {
+  const quiet = {
     expired_eve_replay_artifacts: () => [],
     expired_eve_retention_records: () => [],
     expire_eve_unowned_retention_records: () => ({
@@ -736,7 +892,7 @@ describe("Eve retention controls", () => {
       manifest_id: id,
       removed: true,
     }),
-  };
+  } satisfies Partial<Record<string, Answer>>;
 
   async function runWith(
     rpc: ReturnType<typeof runRpc>,
@@ -748,16 +904,62 @@ describe("Eve retention controls", () => {
   ) {
     const { runEveRetentionExpiry } =
       await import("../../../../packages/api/src/eve/retention/control");
-    return runEveRetentionExpiry({
+
+    return await runEveRetentionExpiry({
       auth: superAdminAuth,
       limit,
       platformOperator: true,
-      supabaseAdmin: {
-        rpc,
-        storage: { from: () => ({ remove }) },
-      } as unknown as AdminSupabaseClient,
+      supabaseAdmin: createFakeSupabaseClient(
+        offlineEveFetch(async (input, init) => {
+          const { pathname, search } = postgrestRequestUrl(input);
+
+          if (
+            init?.method !== "POST" ||
+            search ||
+            !pathname.startsWith("/rest/v1/rpc/")
+          ) {
+            throw new Error(`Unexpected expiry request ${pathname}`);
+          }
+
+          const args = await parsePostgrestJsonBody(
+            init,
+            z.strictObject({
+              p_artifact_id: z.string().optional(),
+              p_deletion_started_at: z.string().optional(),
+              p_manifest_id: z.string().optional(),
+              p_limit: z.number().optional(),
+              p_run_summary_id: z.string().optional(),
+              p_audit_event_id: z.string().optional(),
+              p_notification_id: z.string().optional(),
+            }),
+          );
+
+          const { data, error } = await rpc(
+            pathname.slice("/rest/v1/rpc/".length),
+            args,
+          );
+
+          return Response.json(error ?? data, { status: error ? 400 : 200 });
+        }),
+      ),
+      removeStorageObject: (bucket, path) => {
+        if (bucket !== "eve-replay-artifacts") {
+          throw new Error("Unexpected replay bucket");
+        }
+
+        return remove([path]);
+      },
     });
   }
+
+  const claimedArtifact = ({ p_artifact_id: id }: ExpiryArgs) => ({
+    tenant_id: T,
+    artifact_id: id,
+    claimed: true,
+    storage_bucket: "eve-replay-artifacts",
+    storage_path: `${String(id)}.json`,
+    deletion_started_at: STARTED,
+  });
 
   it("serves each listed artifact by itself: claimed and begun in one call, removed, then finalized; a failed removal is released; an artifact answered busy, held or gone is left, and what remains is said", async () => {
     const remove = vi.fn(async (paths: string[]) =>
@@ -765,25 +967,28 @@ describe("Eve retention controls", () => {
         ? { data: null, error: STORAGE_REFUSED }
         : { data: [], error: null },
     );
+
     const rpc = runRpc({
       ...quiet,
       expired_eve_replay_artifacts: () =>
         ["a", "b", "busy", "held", "gone"].map((id) => ({ id, tenant_id: T })),
-      claim_eve_replay_artifact_expiry: ({ p_artifact_id: id }) =>
-        id === "gone"
-          ? { outcome: "unknown_anchor", artifact_id: id }
-          : id === "busy"
-            ? { tenant_id: T, artifact_id: id, claimed: false, busy: true }
-            : id === "held"
-              ? { tenant_id: T, artifact_id: id, claimed: false }
-              : {
-                  tenant_id: T,
-                  artifact_id: id,
-                  claimed: true,
-                  storage_bucket: "eve-replay-artifacts",
-                  storage_path: `${String(id)}.json`,
-                  deletion_started_at: STARTED,
-                },
+      claim_eve_replay_artifact_expiry: (args) => {
+        const id = args.p_artifact_id;
+
+        if (id === "gone") {
+          return { outcome: "unknown_anchor", artifact_id: id };
+        }
+
+        if (id === "busy") {
+          return { tenant_id: T, artifact_id: id, claimed: false, busy: true };
+        }
+
+        if (id === "held") {
+          return { tenant_id: T, artifact_id: id, claimed: false };
+        }
+
+        return claimedArtifact(args);
+      },
       release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
         tenant_id: T,
         artifact_id: id,
@@ -982,6 +1187,7 @@ describe("Eve retention controls", () => {
   it("N3: audit events and run summaries take turns within one time budget, so a backlog of audit events does not starve the run summaries", async () => {
     let clock = 0;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+
     try {
       const rpc = runRpc({
         ...quiet,
@@ -994,10 +1200,12 @@ describe("Eve retention controls", () => {
         ],
         expire_eve_audit_event: ({ p_audit_event_id: id }) => {
           clock += 15_000;
+
           return { tenant_id: T, audit_event_id: id, expired: true };
         },
         expire_eve_run_summary: ({ p_run_summary_id: id }) => {
           clock += 15_000;
+
           return { tenant_id: T, run_summary_id: id, expired: true };
         },
       });
@@ -1022,15 +1230,6 @@ describe("Eve retention controls", () => {
     } finally {
       now.mockRestore();
     }
-  });
-
-  const claimedArtifact: Answer = ({ p_artifact_id: id }) => ({
-    tenant_id: T,
-    artifact_id: id,
-    claimed: true,
-    storage_bucket: "eve-replay-artifacts",
-    storage_path: `${String(id)}.json`,
-    deletion_started_at: STARTED,
   });
 
   it("N5: an artifact report answered for another artifact ends the artifact step with that cause, asks no further artifact, and the run goes on", async () => {
@@ -1076,12 +1275,12 @@ describe("Eve retention controls", () => {
     });
   });
 
-  const leftBehind: Array<{
+  const leftBehind: {
     label: string;
     removeFails: boolean;
     failed: number;
-    answers: Record<string, Answer>;
-  }> = [
+    answers: Partial<Record<string, Answer>>;
+  }[] = [
     {
       label: "its finalize was answered busy",
       removeFails: false,
@@ -1131,6 +1330,7 @@ describe("Eve retention controls", () => {
           ? { data: null, error: STORAGE_REFUSED }
           : { data: [], error: null },
       );
+
       const rpc = runRpc({
         ...quiet,
         expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
@@ -1261,7 +1461,7 @@ describe("Eve retention controls", () => {
         }),
       });
 
-      const result = await runWith(rpc, vi.fn(remove) as never);
+      const result = await runWith(rpc, vi.fn(remove));
 
       expect(
         rpc.mock.calls
@@ -1296,7 +1496,7 @@ describe("Eve retention controls", () => {
       ...quiet,
       expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
       claim_eve_replay_artifact_expiry: (args) => ({
-        ...(claimedArtifact(args) as Record<string, unknown>),
+        ...claimedArtifact(args),
         reclaimed: true,
       }),
       release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
@@ -1308,7 +1508,7 @@ describe("Eve retention controls", () => {
 
     const result = await runWith(
       rpc,
-      vi.fn(async () => ({ data: null, error: STORAGE_REFUSED })) as never,
+      vi.fn(async () => ({ data: null, error: STORAGE_REFUSED })),
     );
 
     expect(rpc).not.toHaveBeenCalledWith(
@@ -1343,7 +1543,7 @@ describe("Eve retention controls", () => {
         paths[0] === "a.json"
           ? { data: null, error: STORAGE_REFUSED }
           : { data: [], error: null },
-      ) as never,
+      ),
     );
 
     expect(result.artifacts).toMatchObject({
@@ -1406,17 +1606,20 @@ describe("Eve retention controls", () => {
         { id: "a3", tenant_id: T },
         { id: "a4", tenant_id: T },
       ],
-      claim_eve_replay_artifact_expiry: (args) =>
-        args.p_artifact_id === "a2"
-          ? new Error("connection reset")
-          : args.p_artifact_id === "a3"
-            ? Object.assign(
-                new Error(
-                  "permission denied for function claim_eve_replay_artifact_expiry",
-                ),
-                { code: "42501" },
-              )
-            : claimedArtifact(args),
+      claim_eve_replay_artifact_expiry: (args) => {
+        if (args.p_artifact_id === "a2") {
+          return new Error("connection reset");
+        }
+
+        return args.p_artifact_id === "a3"
+          ? Object.assign(
+              new Error(
+                "permission denied for function claim_eve_replay_artifact_expiry",
+              ),
+              { code: "42501" },
+            )
+          : claimedArtifact(args);
+      },
       finalize_eve_replay_artifact_expiry: ({ p_artifact_id: id }) => ({
         tenant_id: T,
         artifact_id: id,
@@ -1498,18 +1701,23 @@ describe("Eve retention controls", () => {
     );
   });
 
+  const failedNotification: unknown = expect.objectContaining({
+    listed: 1,
+    failed: 1,
+  });
+
   it.each([
     {
       label: "its list fails",
       list: () => new Error("connection reset"),
-      record: () => undefined,
+      record: (): undefined => undefined,
       notificationRecords: null,
     },
     {
       label: "one record fails twice",
       list: () => [{ id: "n1", tenant_id: T }],
       record: () => new Error("connection reset"),
-      notificationRecords: expect.objectContaining({ listed: 1, failed: 1 }),
+      notificationRecords: failedNotification,
     },
   ])(
     "item 2: when the notification step fails ($label), the launch manifests still expire, and the result names the step that failed",
@@ -1552,24 +1760,27 @@ describe("Eve retention controls", () => {
       ...quiet,
       expired_eve_launch_manifests: () =>
         ["busy", "m1", "held", "gone"].map((id) => ({ id, tenant_id: T })),
-      expire_eve_launch_manifest: ({ p_manifest_id: id }) =>
-        id === "gone"
-          ? { outcome: "unknown_anchor", manifest_id: id }
-          : {
-              tenant_id: T,
-              manifest_id: id,
-              removed: id === "m1",
-              ...(id === "busy" ? { busy: true } : {}),
-            },
+      expire_eve_launch_manifest: ({ p_manifest_id: id }) => {
+        if (id === "gone") {
+          return { outcome: "unknown_anchor", manifest_id: id };
+        }
+
+        const result = { tenant_id: T, manifest_id: id, removed: id === "m1" };
+
+        return id === "busy" ? { ...result, busy: true } : result;
+      },
     });
 
     const result = await runWith(rpc);
 
     expect(result).toMatchObject({ launchManifests: 1, failedSteps: [] });
-    for (const id of ["busy", "m1", "held", "gone"])
+
+    for (const id of ["busy", "m1", "held", "gone"]) {
       expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifest", {
         p_manifest_id: id,
       });
+    }
+
     expect(rpc).not.toHaveBeenCalledWith(
       "expire_eve_launch_manifests",
       expect.anything(),
@@ -1604,8 +1815,10 @@ describe("Eve retention controls", () => {
 
   const T2 = "00000000-0000-4000-8000-0000000000ff";
   const OTHER_OWNER = "00000000-0000-4000-8000-0000000000fe";
+
   const at = (day: number) =>
     `2026-11-${String(day).padStart(2, "0")}T00:00:00.000Z`;
+
   const uuid = (n: number) =>
     `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -1615,7 +1828,13 @@ describe("Eve retention controls", () => {
       tenant: string,
       owner: string,
       created: number,
-      extra: Record<string, unknown> = {},
+      extra?: {
+        status: string;
+        expires_at: string;
+        content_type: null;
+        byte_size: null;
+        sha256: null;
+      },
     ) => ({
       id: uuid(n),
       tenant_id: tenant,
@@ -1632,11 +1851,12 @@ describe("Eve retention controls", () => {
       created_at: at(created),
       ...extra,
     });
+
     const event = (
       n: number,
       tenant: string,
       action: string,
-      created: number | unknown,
+      created: number | string | boolean,
     ) => ({
       id: uuid(n),
       tenant_id: tenant,
@@ -1644,9 +1864,10 @@ describe("Eve retention controls", () => {
       target_type: "artifact",
       target_id: uuid(n),
       detail: {},
-      created_at: typeof created === "number" ? at(created) : created,
+      created_at: isNumber(created) ? at(created) : created,
     });
-    const rows: Record<string, Array<Record<string, unknown>>> = {
+
+    const rows = {
       eve_retention_categories: [
         {
           category: "replay",
@@ -1656,10 +1877,10 @@ describe("Eve retention controls", () => {
         },
       ],
       eve_replay_artifacts: [
-        artifact(1, T, auth.profileId!, 2),
-        artifact(2, T, auth.profileId!, 3),
+        artifact(1, T, auth.profileId, 2),
+        artifact(2, T, auth.profileId, 3),
         artifact(3, T, OTHER_OWNER, 4),
-        artifact(4, T2, auth.profileId!, 5),
+        artifact(4, T2, auth.profileId, 5),
       ],
       eve_retention_holds: [
         {
@@ -1705,19 +1926,65 @@ describe("Eve retention controls", () => {
         event(26, T2, "hold.set", 8),
       ],
     };
+
     return { rows, event, artifact };
   }
 
-  async function loadView(
-    rows: Record<string, Array<Record<string, unknown>>>,
-  ) {
-    const { from } = strictTableClient(rows);
+  async function loadView(rows: Parameters<typeof strictTableClient>[0]) {
+    const tables = strictTableClient(rows);
+
+    const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const query = tables.from(pathname.slice("/rest/v1/".length));
+
+      const counted = new Headers(init?.headers)
+        .get("prefer")
+        ?.includes("count=exact");
+
+      for (const [column, value] of searchParams) {
+        if (column === "select") {
+          query.select(value, counted ? { count: "exact" } : undefined);
+        } else if (column === "order") {
+          const [key, direction] = value.split(".");
+
+          if (!key) {
+            throw new Error("Missing retention order column");
+          }
+
+          query.order(key, { ascending: direction !== "desc" });
+        } else if (column === "limit") {
+          query.limit(Number(value));
+        } else if (value.startsWith("eq.")) {
+          query.eq(column, value.slice(3));
+        } else if (value.startsWith("neq.")) {
+          query.neq(column, value.slice(4));
+        } else {
+          throw new Error(`Unexpected retention filter ${column}`);
+        }
+      }
+
+      const { data, error, count } = await query;
+
+      if (error) {
+        return Response.json(error, { status: 400 });
+      }
+
+      const headers = new Headers();
+
+      if (count !== undefined) {
+        headers.set("content-range", `0-0/${count}`);
+      }
+
+      return Response.json(data, { headers });
+    });
+
     const { loadEveRetentionAdminView } =
       await import("../../../../packages/api/src/eve/retention/store");
-    return loadEveRetentionAdminView({
-      supabaseAdmin: { from } as unknown as AdminSupabaseClient,
+
+    return await loadEveRetentionAdminView({
+      supabaseAdmin,
       tenantId: T,
-      ownerProfileId: auth.profileId!,
+      ownerProfileId: auth.profileId,
     });
   }
 
@@ -1732,11 +1999,14 @@ describe("Eve retention controls", () => {
 
   it("AL-2681 review note 4: with 101 lifecycle rows of the organization to show, the view shows the newest 100 and leaves out the oldest", async () => {
     const { rows, event } = viewTables();
+
     const minute = (n: number) =>
       new Date(Date.UTC(2026, 9, 1) + n * 60_000).toISOString();
+
     const shown = Array.from({ length: 101 }, (_, n) =>
       event(100 + n, T, "hold.set", minute(n)),
     );
+
     const view = await loadView({
       ...rows,
       eve_retention_lifecycle_events: [
@@ -1756,11 +2026,13 @@ describe("Eve retention controls", () => {
 
   it("AL-2681 late finding 12: the newest expiry's time is parsed like every other row: a row whose time is not text is refused, and none is null", async () => {
     const { rows, event } = viewTables();
+
     const broken = {
       ...rows,
       eve_retention_lifecycle_events: [event(23, T, "records.expired", true)],
     };
-    await expect(loadView(broken)).rejects.toThrow();
+
+    await expect(loadView(broken)).rejects.toThrow("created_at");
 
     const none = { ...rows, eve_retention_lifecycle_events: [] };
     await expect(loadView(none)).resolves.toMatchObject({
@@ -1770,17 +2042,18 @@ describe("Eve retention controls", () => {
 
   it("AL-2681 late finding 23: the page never shows an artifact as waiting for its upload once its expiry has passed (an abandoned upload): it shows it expired; one whose upload time is still running stays pending", async () => {
     const { rows, artifact } = viewTables();
+
     const view = await loadView({
       ...rows,
       eve_replay_artifacts: [
-        artifact(1, T, auth.profileId!, 2, {
+        artifact(1, T, auth.profileId, 2, {
           status: "upload_pending",
           expires_at: "2020-01-01T00:00:00.000Z",
           content_type: null,
           byte_size: null,
           sha256: null,
         }),
-        artifact(2, T, auth.profileId!, 3, {
+        artifact(2, T, auth.profileId, 3, {
           status: "upload_pending",
           expires_at: "2099-01-01T00:00:00.000Z",
           content_type: null,
@@ -1800,16 +2073,21 @@ describe("Eve retention controls", () => {
     const operator = {
       ...administrator,
       role: "super_admin",
-    } as unknown as AuthenticatedContext;
+    } satisfies AuthenticatedContext;
+
     const sessionClient = {
-      rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+      rpc: vi.fn(async (name: string, args: JsonObject = {}) => {
         switch (name) {
-          case "platform_operator_session":
+          case "platform_operator_session": {
             return { data: { operator_id: operator.userId }, error: null };
+          }
+
           case "platform_eve_retention_list_expired_artifacts":
-          case "platform_eve_retention_list_expired_records":
+          case "platform_eve_retention_list_expired_records": {
             return { data: [], error: null };
-          case "platform_eve_retention_expire_unowned":
+          }
+
+          case "platform_eve_retention_expire_unowned": {
             return {
               data: {
                 auditEvents: 0,
@@ -1818,9 +2096,13 @@ describe("Eve retention controls", () => {
               },
               error: null,
             };
-          case "platform_eve_retention_list_expired_notifications":
+          }
+
+          case "platform_eve_retention_list_expired_notifications": {
             return { data: [{ id: "n1", tenant_id: T }], error: null };
-          case "platform_eve_retention_expire_notification":
+          }
+
+          case "platform_eve_retention_expire_notification": {
             return {
               data: null,
               error: Object.assign(
@@ -1830,7 +2112,9 @@ describe("Eve retention controls", () => {
                 { code: "42501" },
               ),
             };
-          case "platform_eve_retention_list_expired_manifests":
+          }
+
+          case "platform_eve_retention_list_expired_manifests": {
             return {
               data: [
                 { id: "m1", tenant_id: T },
@@ -1840,7 +2124,9 @@ describe("Eve retention controls", () => {
               ],
               error: null,
             };
-          case "platform_eve_retention_expire_manifest":
+          }
+
+          case "platform_eve_retention_expire_manifest": {
             return {
               data: {
                 tenant_id: T,
@@ -1849,49 +2135,47 @@ describe("Eve retention controls", () => {
               },
               error: null,
             };
-          default:
-            return { data: null, error: { message: `unexpected ${name}` } };
+          }
+
+          default: {
+            throw new Error(`unexpected ${name}`);
+          }
         }
       }),
     };
-    const rpc = vi.fn();
-    try {
-      const { POST } = await retentionRoute({
-        auth: () => operator,
-        serviceKey: {
-          rpc,
-          storage: {
-            from: () => ({ remove: async () => ({ data: [], error: null }) }),
-          },
-        },
-        sessionClient,
-      });
 
-      const response = await POST(
-        retentionRequest({ action: "run_expiry", limit: 100 }, true),
-      );
+    const { POST } = retentionRoute({
+      auth: () => operator,
+      rpc: sessionClient.rpc,
+    });
 
-      expect(rpc).not.toHaveBeenCalled();
-      expect(sessionClient.rpc).toHaveBeenCalledWith(
-        "platform_operator_session",
-      );
-      expect(response.status).toBe(500);
-      const body = (await response.json()) as Record<string, unknown>;
-      expect(body).toMatchObject({
-        error: expect.stringContaining("notification"),
-        result: { launchManifests: 4, failedSteps: ["notification_records"] },
-        requestId: expect.any(String),
-      });
-      expect(
-        eveRetentionIncompleteRunAnswerSchema.safeParse(body).success,
-      ).toBe(true);
-    } finally {
-      unmockRetentionRoute();
-    }
+    const response = await POST(
+      retentionRequest({ action: "run_expiry", limit: 100 }, true),
+    );
+
+    expect(adminClient).not.toHaveBeenCalled();
+    expect(sessionClient.rpc).toHaveBeenCalledWith("platform_operator_session");
+    expect(response.status).toBe(500);
+    const body: unknown = await response.json();
+
+    const notificationError: unknown = expect.stringContaining("notification");
+
+    const requestId: unknown = expect.any(String);
+
+    expect(body).toMatchObject({
+      error: notificationError,
+      result: { launchManifests: 4, failedSteps: ["notification_records"] },
+      requestId,
+    });
+    expect(eveRetentionIncompleteRunAnswerSchema.safeParse(body).success).toBe(
+      true,
+    );
+    expect(adminClient).not.toHaveBeenCalled();
   });
 
   it("rejects tenant admins before global expiry RPCs execute", async () => {
-    const rpc = vi.fn();
+    const { client: supabaseAdmin, rpc } = eveRpcClient();
+
     const { runEveRetentionExpiry } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -1899,7 +2183,7 @@ describe("Eve retention controls", () => {
       runEveRetentionExpiry({
         auth,
         limit: 100,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(rpc).not.toHaveBeenCalled();
@@ -1908,7 +2192,8 @@ describe("Eve retention controls", () => {
   // AL-2675 (WP2c, part 1): the role name decides nothing; only the shared
   // operator check does.
   it("rejects a super_admin role name the operator check did not confirm before global expiry RPCs execute", async () => {
-    const rpc = vi.fn();
+    const { client: supabaseAdmin, rpc } = eveRpcClient();
+
     const { runEveRetentionExpiry } =
       await import("../../../../packages/api/src/eve/retention/control");
 
@@ -1918,10 +2203,11 @@ describe("Eve retention controls", () => {
           auth: superAdminAuth,
           limit: 100,
           platformOperator,
-          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+          supabaseAdmin,
         }),
       ).rejects.toMatchObject({ status: 403 });
     }
+
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -1930,6 +2216,7 @@ describe("Eve retention controls", () => {
 
     let busyLeft = 2;
     const releaseStarts: unknown[] = [];
+
     const rpcWithin = runRpc({
       ...quiet,
       expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
@@ -1939,20 +2226,25 @@ describe("Eve retention controls", () => {
         p_deletion_started_at: startedAt,
       }) => {
         releaseStarts.push(startedAt);
+
         if (busyLeft > 0) {
           busyLeft -= 1;
+
           return { tenant_id: T, artifact_id: id, released: false, busy: true };
         }
+
         return { tenant_id: T, artifact_id: id, released: true };
       },
     });
+
     const released = await runWith(rpcWithin, remove);
     expect(released.releasedArtifacts).toBe(1);
     expect(releaseStarts).toEqual([STARTED, STARTED, STARTED]);
 
-    let now = 1_000;
+    let now = 1000;
     const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
     const budgetStarts: unknown[] = [];
+
     const rpcExpired = runRpc({
       ...quiet,
       expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
@@ -1963,9 +2255,11 @@ describe("Eve retention controls", () => {
       }) => {
         budgetStarts.push(startedAt);
         now += 15_000;
+
         return { tenant_id: T, artifact_id: id, released: false, busy: true };
       },
     });
+
     try {
       const leftPending = await runWith(rpcExpired, remove);
       expect(leftPending.releasedArtifacts).toBe(0);
@@ -1985,12 +2279,14 @@ describe("Eve retention controls", () => {
       { tenant_id: T, artifact_id: "other-artifact" },
     ]) {
       let releaseCalls = 0;
+
       const rpc = runRpc({
         ...quiet,
         expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
         claim_eve_replay_artifact_expiry: claimedArtifact,
         release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => {
           releaseCalls += 1;
+
           if (releaseCalls === 1) {
             return {
               ...mismatched,
@@ -1998,9 +2294,11 @@ describe("Eve retention controls", () => {
               busy: true,
             };
           }
+
           return { tenant_id: T, artifact_id: id, released: true };
         },
       });
+
       const result = await runWith(rpc, remove);
       expect(releaseCalls).toBe(1);
       expect(result.releasedArtifacts).toBe(0);

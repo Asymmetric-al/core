@@ -1,5 +1,6 @@
 import { FileText, ImageIcon, LayoutList } from "lucide-react";
 
+import { isString } from "../../../../lib/value-guards";
 import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
 import {
   isNativeCollectionWebStudioEnabled,
@@ -7,9 +8,22 @@ import {
 } from "../feature-flags";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
 
+import type { JsonBodyObject } from "../../../../lib/value-guards";
 import type { NativeWebStudioRollout } from "../feature-flags";
 
 export type WebStudioCollectionSlug = "media" | "navigation" | "pages";
+
+export const WEB_STUDIO_COLLECTION_SLUGS: readonly WebStudioCollectionSlug[] = [
+  "media",
+  "navigation",
+  "pages",
+];
+
+export function isWebStudioCollectionSlug(
+  slug: string,
+): slug is WebStudioCollectionSlug {
+  return slug === "media" || slug === "navigation" || slug === "pages";
+}
 
 export type WebStudioCollectionConfig = {
   createLabel: string;
@@ -20,9 +34,7 @@ export type WebStudioCollectionConfig = {
   hasVersions: boolean;
   listPath: string;
   previewMode: "none" | "public-link";
-  previewPathForData?: (
-    data: Record<string, unknown> | undefined,
-  ) => string | null;
+  previewPathForData?: (data: JsonBodyObject | undefined) => string | null;
   preferences: (typeof WEB_STUDIO_COLLECTION_PREFERENCE_MAP)[WebStudioCollectionSlug];
   sectionLabel: string;
   slug: WebStudioCollectionSlug;
@@ -84,7 +96,9 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
       if (data?.family !== undefined && data.family !== "standard") {
         return null;
       }
-      const slug = typeof data?.slug === "string" ? data.slug : "";
+
+      const slug = isString(data?.slug) ? data.slug : "";
+
       return buildDonorPreviewPathForPageSlug(slug);
     },
     sectionLabel: "Pages",
@@ -100,11 +114,11 @@ export function getWebStudioCollectionConfig(
   return WEB_STUDIO_COLLECTION_CONFIGS[slug];
 }
 
-export const WEB_STUDIO_COLLECTION_GROUPS: ReadonlyArray<{
+export const WEB_STUDIO_COLLECTION_GROUPS: readonly {
   id: "content" | "site";
   label: string;
   slugs: readonly WebStudioCollectionSlug[];
-}> = [
+}[] = [
   {
     id: "content",
     label: "Content",
@@ -117,6 +131,16 @@ export const WEB_STUDIO_COLLECTION_GROUPS: ReadonlyArray<{
   },
 ];
 
+export function getEnabledWebStudioCollections(
+  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
+) {
+  return WEB_STUDIO_COLLECTION_SLUGS.flatMap((slug) =>
+    isNativeCollectionWebStudioEnabled(slug, rollout)
+      ? [WEB_STUDIO_COLLECTION_CONFIGS[slug]]
+      : [],
+  );
+}
+
 export function getGroupedWebStudioCollections(
   rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
 ) {
@@ -126,23 +150,14 @@ export function getGroupedWebStudioCollections(
       config,
     ]),
   );
-  return WEB_STUDIO_COLLECTION_GROUPS.map((group) => ({
-    ...group,
-    collections: group.slugs.flatMap((slug) => {
-      const config = enabled.get(slug);
-      return config ? [config] : [];
-    }),
-  })).filter((group) => group.collections.length > 0);
-}
 
-export function getEnabledWebStudioCollections(
-  rollout: NativeWebStudioRollout = readNativeWebStudioRollout(),
-) {
-  return (
-    Object.keys(WEB_STUDIO_COLLECTION_CONFIGS) as WebStudioCollectionSlug[]
-  ).flatMap((slug) =>
-    isNativeCollectionWebStudioEnabled(slug, rollout)
-      ? [WEB_STUDIO_COLLECTION_CONFIGS[slug]]
-      : [],
-  );
+  return WEB_STUDIO_COLLECTION_GROUPS.flatMap((group) => {
+    const collections = group.slugs.flatMap((slug) => {
+      const config = enabled.get(slug);
+
+      return config ? [config] : [];
+    });
+
+    return collections.length > 0 ? [{ ...group, collections }] : [];
+  });
 }

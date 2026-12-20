@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   supportHubCollectionQueryKey,
@@ -25,35 +25,27 @@ import {
   fetchSupportTeams,
 } from "../../../../packages/database/collections/support-hub";
 
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
-
 const collectionsPath = fileURLToPath(
   new URL(
     "../../../../packages/database/collections/support-hub.ts",
     import.meta.url,
   ),
 );
+
 const schemaPath = fileURLToPath(
   new URL(
     "../../../../packages/database/collections/support-hub.schema.ts",
     import.meta.url,
   ),
 );
+
 const apiSchemasPath = fileURLToPath(
   new URL(
     "../../../../packages/api/src/admin/support-hub/schemas.ts",
     import.meta.url,
   ),
 );
+
 const automationFormPath = fileURLToPath(
   new URL(
     "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx",
@@ -64,15 +56,24 @@ const automationFormPath = fileURLToPath(
 const ISO = "2026-01-01T00:00:00.000Z";
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
 
 function conversationRow(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+  overrides: Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Record<string, string | null>
+    | string[]
+  > = {},
+) {
   return {
     id: "conv_1",
     tenantId: "tenant_1",
@@ -108,14 +109,23 @@ function conversationRow(
 }
 
 describe("Support Hub route-backed collections", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() => {
+        throw new Error("Unexpected Support Hub request");
+      }),
+    );
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   it("keeps Give Hope seed out of the browser collection and schema", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
-    const schemaSource = readFileSync(schemaPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
+    const schemaSource = readFileSync(schemaPath, "utf-8");
 
     expect(collectionsSource).not.toContain("tenant-give-hope");
     expect(schemaSource).not.toContain("tenant-give-hope");
@@ -124,13 +134,14 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("does not hardcode Give Hope on automation rule preview", () => {
-    const formSource = readFileSync(automationFormPath, "utf8");
+    const formSource = readFileSync(automationFormPath, "utf-8");
 
     expect(formSource).not.toContain("tenant-give-hope");
   });
 
   it("isolates collection query keys from live Support Hub hook keys", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
+
     const collectionKey = supportHubCollectionQueryKey(
       supportHubQueryKeys.conversations,
     );
@@ -150,7 +161,7 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("does not register a hollow support_messages collection or fetch helper", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
 
     expect(collectionsSource).not.toContain(
       "export const supportMessagesCollection",
@@ -163,7 +174,7 @@ describe("Support Hub route-backed collections", () => {
   });
 
   it("keeps API Support Hub schemas off the client hooks barrel", () => {
-    const apiSchemas = readFileSync(apiSchemasPath, "utf8");
+    const apiSchemas = readFileSync(apiSchemasPath, "utf-8");
 
     expect(apiSchemas).not.toContain("@asym/database/hooks");
     expect(apiSchemas).toContain(
@@ -173,21 +184,27 @@ describe("Support Hub route-backed collections", () => {
 
   it("fetches conversations from the tenant-scoped conversations route", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ conversations: [] }));
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ conversations: [] }));
+
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchSupportConversations()).resolves.toEqual([]);
+    const requestSignal: unknown = expect.any(AbortSignal);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/support/conversations",
       expect.objectContaining({
         cache: "no-store",
         credentials: "same-origin",
-        headers: { Accept: "application/json" },
-        signal: expect.any(AbortSignal),
+        signal: requestSignal,
       }),
     );
+    expect(
+      Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
+    ).toEqual({
+      accept: "application/json",
+    });
   });
 
   it.each(["a@b", "a@", "a@@b", " a@b "])(
@@ -200,7 +217,9 @@ describe("Support Hub route-backed collections", () => {
         avatarUrl: null,
         title: null,
       };
+
       const conversation = conversationRow({ assignee: agent });
+
       const inbox = {
         id: "inbox_1",
         tenantId: "tenant_1",
@@ -215,20 +234,28 @@ describe("Support Hub route-backed collections", () => {
         createdAt: ISO,
         updatedAt: ISO,
       };
+
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
-          switch (String(input)) {
-            case "/api/admin/support/agents":
+          switch (input instanceof Request ? input.url : String(input)) {
+            case "/api/admin/support/agents": {
               return jsonResponse({ agents: [agent] });
-            case "/api/admin/support/conversations":
+            }
+
+            case "/api/admin/support/conversations": {
               return jsonResponse({ conversations: [conversation] });
-            case "/api/admin/support/inboxes":
+            }
+
+            case "/api/admin/support/inboxes": {
               return jsonResponse({ inboxes: [inbox] });
-            default:
+            }
+
+            default: {
               throw new Error(
-                `Unexpected collection request: ${String(input)}`,
+                `Unexpected collection request: ${input instanceof Request ? input.url : String(input)}`,
               );
+            }
           }
         }),
       );
@@ -242,7 +269,7 @@ describe("Support Hub route-backed collections", () => {
   );
 
   it("times out Support Hub collection fetches after 15 seconds", () => {
-    const collectionsSource = readFileSync(collectionsPath, "utf8");
+    const collectionsSource = readFileSync(collectionsPath, "utf-8");
 
     expect(collectionsSource).toContain(
       "AbortSignal.timeout(SUPPORT_HUB_REQUEST_TIMEOUT_MS)",
@@ -266,45 +293,59 @@ describe("Support Hub route-backed collections", () => {
 
   it("unwraps named keys for the remaining Support Hub lists", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+      const url = input instanceof Request ? input.url : String(input);
+
       if (url.endsWith("/labels")) {
         return jsonResponse({ labels: [] });
       }
+
       if (url.endsWith("/macros")) {
         return jsonResponse({ macros: [] });
       }
+
       if (url.endsWith("/canned-responses")) {
         return jsonResponse({ cannedResponses: [] });
       }
+
       if (url.endsWith("/saved-views")) {
         return jsonResponse({ savedViews: [] });
       }
+
       if (url.endsWith("/inboxes")) {
         return jsonResponse({ inboxes: [] });
       }
+
       if (url.endsWith("/teams")) {
         return jsonResponse({ teams: [] });
       }
+
       if (url.endsWith("/agents")) {
         return jsonResponse({ agents: [] });
       }
+
       if (url.endsWith("/business-hours")) {
         return jsonResponse({ businessHours: [] });
       }
+
       if (url.endsWith("/sla-policies")) {
         return jsonResponse({ slaPolicies: [] });
       }
+
       if (url.endsWith("/signatures")) {
         return jsonResponse({ signatures: [] });
       }
+
       if (url.endsWith("/automation-rules")) {
         return jsonResponse({ automationRules: [] });
       }
+
       if (url.endsWith("/notification-preferences")) {
         return jsonResponse({ preferences: [] });
       }
+
       return jsonResponse({ error: `unexpected ${url}` }, 500);
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchSupportLabels()).resolves.toEqual([]);
@@ -369,19 +410,26 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
 
+    const expectedContact: unknown = expect.objectContaining({
+      donorId: "donor-1",
+      contactId: null,
+    });
+
     await expect(fetchSupportConversations()).resolves.toEqual([
       valid,
       expect.objectContaining({
         id: "conv_adapter_shaped",
         subject: "(no subject)",
         externalContactEmail: "a@b",
-        contact: expect.objectContaining({
-          donorId: "donor-1",
-          contactId: null,
-        }),
+        contact: expectedContact,
       }),
     ]);
-    expect(warn).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        path: "/api/admin/support/conversations",
+      }),
+    );
   });
 
   it("identifies rejected rows and their count without discarding valid conversations", async () => {
@@ -400,8 +448,8 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
     await expect(fetchSupportConversations()).resolves.toEqual([valid]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
+    const issues: unknown = expect.any(Array);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Support Hub dropped invalid collection rows",
       expect.objectContaining({
         path: "/api/admin/support/conversations",
@@ -410,9 +458,9 @@ describe("Support Hub route-backed collections", () => {
         invalidRows: [
           expect.objectContaining({
             rowId: "invalid-tenant",
-            issues: expect.any(Array),
+            issues,
           }),
-          expect.objectContaining({ rowId: null, issues: expect.any(Array) }),
+          expect.objectContaining({ rowId: null, issues }),
         ],
       }),
     );

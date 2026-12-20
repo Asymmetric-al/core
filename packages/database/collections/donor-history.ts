@@ -48,6 +48,8 @@ const donorHistoryTransactionSchema = z.object({
       z.object({ state: z.literal("ready"), url: z.string().min(1) }),
       z.object({ state: z.literal("pending") }),
       z.object({ state: z.literal("reissuing") }),
+      z.object({ state: z.literal("unavailable") }),
+      z.object({ state: z.literal("not_due") }),
     ])
     .optional(),
 });
@@ -99,33 +101,47 @@ const DONOR_HISTORY_TRANSACTIONS_SEED: DonorHistoryTransaction[] = [
   },
 ];
 
-export type DonorPortalHistoryGift = {
-  id: string;
-  date: string;
-  amount: number;
-  amountCents?: number;
-  refundedAmount?: number;
-  refundedAmountCents?: number;
-  reversedAmountCents?: number;
-  currency?: string;
-  statementYear?: number | null;
-  designation: {
-    name: string;
-    type: "missionary" | "fund" | "general";
-    avatarUrl: string | null;
-  };
-  missionary: { id: string; name: string; avatarUrl: string | null } | null;
-  fund: { id: string; name: string } | null;
-  type: "Recurring" | "One-Time";
-  method: string;
-  status: DonorHistoryTransaction["status"];
-  receiptFile?: DonorHistoryTransaction["receiptFile"];
-};
+const historyGiftSchema = z.looseObject({
+  ...donorHistoryTransactionSchema.pick({
+    id: true,
+    date: true,
+    amount: true,
+    amountCents: true,
+    refundedAmount: true,
+    refundedAmountCents: true,
+    reversedAmountCents: true,
+    currency: true,
+    statementYear: true,
+    type: true,
+    method: true,
+    status: true,
+  }).shape,
+  designation: z.looseObject({
+    name: z.string(),
+    type: z.enum(["missionary", "fund", "general"]),
+    avatarUrl: z.string().nullable(),
+  }),
+  missionary: z
+    .looseObject({
+      id: z.string(),
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+    })
+    .nullish(),
+  fund: z.looseObject({ id: z.string(), name: z.string() }).nullish(),
+  receiptFile: donorHistoryTransactionSchema.shape.receiptFile.nullable(),
+});
 
-type DonorPortalHistory = {
-  donations: DonorPortalHistoryGift[];
-  donationsComplete?: boolean;
-};
+const historyResponseSchema = z.looseObject({
+  portal: z.looseObject({
+    donations: z.array(historyGiftSchema),
+    donationsComplete: z.boolean().nullish(),
+  }),
+});
+
+export type DonorPortalHistoryGift = z.output<typeof historyGiftSchema>;
+
+type DonorPortalHistory = z.output<typeof historyResponseSchema>["portal"];
 
 /**
  * One history row: who the gift supports (the missionary, else the fund or
@@ -135,7 +151,8 @@ export function toDonorHistoryTransaction(
   donation: DonorPortalHistoryGift,
 ): DonorHistoryTransaction {
   const missionary = donation.missionary;
-  return {
+
+  const transaction: DonorHistoryTransaction = {
     id: donation.id,
     date: donation.date,
     amount: donation.amount,
@@ -157,16 +174,23 @@ export function toDonorHistoryTransaction(
     type: donation.type,
     method: donation.method,
     status: donation.status,
-    ...(donation.receiptFile ? { receiptFile: donation.receiptFile } : {}),
   };
+
+  if (donation.receiptFile) {
+    transaction.receiptFile = donation.receiptFile;
+  }
+
+  return transaction;
 }
 
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
   const rows = portal.donations.map(toDonorHistoryTransaction);
   const oldest = rows.at(-1);
+
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;
   }
+
   return rows;
 }
 
@@ -185,7 +209,8 @@ async function fetchDonorHistoryTransactions(): Promise<
     throw new Error(`Unable to load donor portal (${response.status})`);
   }
 
-  const payload = (await response.json()) as { portal: DonorPortalHistory };
+  const payload = historyResponseSchema.parse(await response.json());
+
   return toDonorHistoryTransactions(payload.portal);
 }
 
@@ -201,7 +226,7 @@ export const donorHistoryTransactionsCollection = createCollection(
         return cloneValue(DONOR_HISTORY_TRANSACTIONS_SEED);
       }
 
-      return fetchDonorHistoryTransactions();
+      return await fetchDonorHistoryTransactions();
     },
   }),
 );

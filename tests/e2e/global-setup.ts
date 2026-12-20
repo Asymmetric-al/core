@@ -1,6 +1,7 @@
-import { chromium, type FullConfig } from "@playwright/test";
-import fs from "fs";
-import path from "path";
+import { chromium } from "@playwright/test";
+import type { FullConfig } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 
 async function writeEmptyStorage(authFile: string) {
@@ -33,6 +34,7 @@ async function prepareAuthState({
     console.warn(
       `[e2e] Set credentials for ${roleLabel} auth state. Using empty storage state at ${path.basename(authFile)}.`,
     );
+
     return;
   }
 
@@ -71,6 +73,7 @@ export default async function globalSetup(_config: FullConfig) {
       writeEmptyStorage(donorAuthFile),
       writeEmptyStorage(adminAuthFile),
     ]);
+
     return;
   }
 
@@ -79,6 +82,7 @@ export default async function globalSetup(_config: FullConfig) {
       writeEmptyStorage(donorAuthFile),
       writeEmptyStorage(adminAuthFile),
     ]);
+
     return;
   }
 

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { TaskTable } from "@asym/missionary/components/tasks/task-table";
 
 afterEach(cleanup);
-it("names the task table and its actions column", () => {
+
+test("names the task table and its actions column", () => {
   render(
     <TaskTable
       tasks={[]}

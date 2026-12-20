@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   assessAnalysis,
@@ -13,6 +14,7 @@ import {
   nodeOutcome as answerOutcome,
   readNodeOutcomes,
 } from "../../../scripts/archon-factory/pack/answer/scripts/record-logic.mjs";
+import { isRecord } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { parseWorkflowSource } from "../helpers/workflow-yaml";
 
 // The chat and analysis record nodes run with trigger_rule all_done so a
@@ -22,26 +24,39 @@ import { parseWorkflowSource } from "../helpers/workflow-yaml";
 // certified output; failed ones only an error).
 
 const PACK = path.resolve("scripts/archon-factory/pack");
-type Node = {
-  id: string;
-  trigger_rule?: string;
-  depends_on?: string[];
-  with?: unknown;
-  retry?: { max_attempts?: number };
-};
+
+const workflowSchema = z.looseObject({
+  nodes: z.array(
+    z.looseObject({
+      id: z.string(),
+      trigger_rule: z.string().optional(),
+      depends_on: z.array(z.string()).optional(),
+      retry: z.looseObject({ max_attempts: z.number().optional() }).optional(),
+      allowed_tools: z.array(z.string()).optional(),
+    }),
+  ),
+});
+
 const workflow = (file: string) =>
-  parseWorkflowSource(
-    readFileSync(path.join(PACK, file), "utf8"),
-  ) as unknown as { nodes: Node[]; budget?: unknown };
-const node = (file: string, id: string) =>
-  workflow(file).nodes.find((entry) => entry.id === id)!;
+  workflowSchema.parse(
+    parseWorkflowSource(readFileSync(path.join(PACK, file), "utf-8")),
+  );
+
+function node(file: string, id: string) {
+  const found = workflow(file).nodes.find((entry) => entry.id === id);
+  assert.isDefined(found);
+
+  return found;
+}
 
 const RUN = "run-1";
+
 const listing = (nodes: unknown[]) => ({
   run_id: RUN,
   first_failed_node: null,
   nodes,
 });
+
 const ANSWER = {
   answer: "Two issues are active.",
   sources: ["core/issues/12"],
@@ -55,6 +70,7 @@ const ANSWER = {
     reason: "",
   },
 };
+
 const ANALYSIS = {
   result: "findings",
   observations: [{ text: "Repeated claim refusals", evidence: ["E1"] }],
@@ -73,28 +89,34 @@ const ANALYSIS = {
 };
 
 const dirs: string[] = [];
+
 afterEach(() => {
-  for (const dir of dirs.splice(0))
+  for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("record nodes read the AI result from the node-outcome listing", () => {
-  for (const [file, ai] of [
+  it.each([
     ["answer/answer.yaml", "answer"],
     ["analyze/analyze.yaml", "analyst"],
-  ] as const)
-    it(`${file} binds nothing from the ${ai} node, so its failure cannot fail record`, () => {
+  ] as const)(
+    "%s binds nothing from the %s node, so its failure cannot fail record",
+    (file, ai) => {
       const record = node(file, "record");
       expect(record.trigger_rule).toBe("all_done");
       expect(record.depends_on).toContain(ai);
       expect(record.with).toBeUndefined();
+
       const source = readFileSync(
         path.join(PACK, path.dirname(file), "scripts", "record.ts"),
-        "utf8",
+        "utf-8",
       );
+
       expect(source).toContain("NODE_OUTCOMES_FILE");
       expect(source).not.toMatch(/INPUTS_(ANSWER|ANALYST)/);
-    });
+    },
+  );
 
   it("reads a completed node's certified output, and a failed node's error", () => {
     const outcomes = listing([
@@ -109,6 +131,7 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
         error: "Structured output did not match the schema",
       },
     ]);
+
     expect(answerOutcome(outcomes, "answer", RUN)).toEqual({
       state: "failed",
       output: null,
@@ -129,6 +152,7 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
       ...listing([{ node_id: "answer", state: "completed", output: ANSWER }]),
       run_id: "run-2",
     };
+
     expect(answerOutcome(other, "answer", RUN)).toMatchObject({
       state: "unknown",
       output: null,
@@ -166,6 +190,7 @@ describe("chat record (core-answer)", () => {
       ],
       { ...turn, outcome: { state: "completed", output: ANSWER, error: "" } },
     );
+
     expect(messages).toEqual([
       {
         role: "operator",
@@ -206,13 +231,16 @@ describe("chat record (core-answer)", () => {
         },
       },
     );
+
     expect(messages[0]).toMatchObject({ role: "operator", status: "failed" });
     expect(messages[1]).toMatchObject({
       role: "samson",
       failed: true,
       request: "req-1",
     });
-    expect(messages[1].text).toContain("Idle timeout after 600000 ms");
+    const message: unknown = messages[1];
+    assert(isRecord(message));
+    expect(message.text).toContain("Idle timeout after 600000 ms");
   });
 
   it("treats a malformed answer as a failed turn rather than crashing", () => {
@@ -224,6 +252,7 @@ describe("chat record (core-answer)", () => {
         error: "",
       },
     });
+
     expect(messages.at(-1)).toMatchObject({ role: "samson", failed: true });
   });
 
@@ -235,6 +264,7 @@ describe("chat record (core-answer)", () => {
       endState: "unchanged",
       reason: "Owner asked",
     };
+
     const messages = chatMessages([], {
       ...turn,
       outcome: {
@@ -243,6 +273,7 @@ describe("chat record (core-answer)", () => {
         error: "",
       },
     });
+
     expect(messages.at(-1)).toMatchObject({
       operation: { ...operation, status: "proposed" },
     });
@@ -251,6 +282,7 @@ describe("chat record (core-answer)", () => {
 
 describe("analysis record (core-analyze)", () => {
   const ids = ["E1", "E2"];
+
   const completed = (output: unknown) => ({
     state: "completed",
     output,
@@ -270,6 +302,7 @@ describe("analysis record (core-analyze)", () => {
       outcome: { state: "failed", output: null, error: "Idle timeout" },
       ids,
     });
+
     expect(verdict).toMatchObject({ status: "failed", result: null });
     expect(verdict.problem).toContain("Idle timeout");
   });
@@ -280,14 +313,16 @@ describe("analysis record (core-analyze)", () => {
       "text",
       { ...ANALYSIS, observations: "x" },
       { ...ANALYSIS, findings: [{ title: "t" }] },
-    ])
+    ]) {
       expect(assessAnalysis({ outcome: completed(output), ids })).toMatchObject(
         { status: "failed", result: null },
       );
+    }
   });
 
   it("marks unknown evidence, too many findings, uncited material findings and oversize output inconclusive", () => {
     const finding = ANALYSIS.findings[0];
+
     const cases = [
       { ...ANALYSIS, observations: [{ text: "x", evidence: ["E9"] }] },
       { ...ANALYSIS, findings: Array.from({ length: 6 }, () => finding) },
@@ -298,10 +333,12 @@ describe("analysis record (core-analyze)", () => {
       },
       { ...ANALYSIS, findings: [] },
     ];
-    for (const output of cases)
+
+    for (const output of cases) {
       expect(assessAnalysis({ outcome: completed(output), ids })).toMatchObject(
         { status: "inconclusive", result: null },
       );
+    }
   });
 
   it("reads the analyst outcome from the listing", () => {
@@ -324,7 +361,7 @@ describe("analysis budgets enforceable in the pinned engine", () => {
   // so each attempt is a single structured reply, and by at most two attempts.
   it("gives the analyst no tools and at most one retry", () => {
     const analyst = node("analyze/analyze.yaml", "analyst");
-    expect((analyst as { allowed_tools?: string[] }).allowed_tools).toEqual([]);
+    expect(analyst.allowed_tools).toEqual([]);
     expect(analyst.retry?.max_attempts).toBe(1);
   });
 });

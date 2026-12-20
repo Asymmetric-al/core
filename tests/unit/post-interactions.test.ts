@@ -1,11 +1,45 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "../../packages/database/types/supabase.generated";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   fetchUserPostInteractions,
   fetchUserPostInteractionSets,
   toUserPostInteractionSets,
-  type UserPostInteractionRow,
 } from "../../packages/database/supabase/post-interactions";
+import type { UserPostInteractionRow } from "../../packages/database/supabase/post-interactions";
+
+function interactionClient(reply?: UserPostInteractionRow[] | Error) {
+  const client = createClient<Database>(
+    "https://example.supabase.co",
+    "fixture",
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+
+          if (
+            request.method !== "POST" ||
+            new URL(request.url).pathname !==
+              "/rest/v1/rpc/get_user_post_interactions" ||
+            !reply
+          ) {
+            throw new Error("Unexpected post interaction request");
+          }
+
+          if (reply instanceof Error) {
+            return Response.json({ message: reply.message }, { status: 400 });
+          }
+
+          return Response.json(reply);
+        },
+      },
+    },
+  );
+
+  return { supabaseAdmin: client, rpc: vi.spyOn(client, "rpc") };
+}
 
 describe("post interaction helpers", () => {
   it("normalizes post IDs before calling the RPC", async () => {
@@ -17,14 +51,15 @@ describe("post interaction helpers", () => {
         user_fired: true,
       },
     ];
-    const rpc = vi.fn().mockResolvedValue({ data: rows, error: null });
-    const supabaseAdmin = { rpc };
 
-    const result = await fetchUserPostInteractions(
-      supabaseAdmin as never,
-      "user-1",
-      [" post-1 ", "post-1", "", "post-2"],
-    );
+    const { supabaseAdmin, rpc } = interactionClient(rows);
+
+    const result = await fetchUserPostInteractions(supabaseAdmin, "user-1", [
+      " post-1 ",
+      "post-1",
+      "",
+      "post-2",
+    ]);
 
     expect(rpc).toHaveBeenCalledWith("get_user_post_interactions", {
       p_user_id: "user-1",
@@ -34,14 +69,13 @@ describe("post interaction helpers", () => {
   });
 
   it("returns early when user or post IDs are missing", async () => {
-    const rpc = vi.fn();
-    const supabaseAdmin = { rpc };
+    const { supabaseAdmin, rpc } = interactionClient();
 
     await expect(
-      fetchUserPostInteractions(supabaseAdmin as never, "", ["post-1"]),
+      fetchUserPostInteractions(supabaseAdmin, "", ["post-1"]),
     ).resolves.toEqual([]);
     await expect(
-      fetchUserPostInteractions(supabaseAdmin as never, "user-1", []),
+      fetchUserPostInteractions(supabaseAdmin, "user-1", []),
     ).resolves.toEqual([]);
 
     expect(rpc).not.toHaveBeenCalled();
@@ -49,11 +83,10 @@ describe("post interaction helpers", () => {
 
   it("throws when the RPC returns an error", async () => {
     const rpcError = new Error("rpc failed");
-    const rpc = vi.fn().mockResolvedValue({ data: null, error: rpcError });
-    const supabaseAdmin = { rpc };
+    const { supabaseAdmin } = interactionClient(rpcError);
 
     await expect(
-      fetchUserPostInteractions(supabaseAdmin as never, "user-1", ["post-1"]),
+      fetchUserPostInteractions(supabaseAdmin, "user-1", ["post-1"]),
     ).rejects.toThrow("rpc failed");
   });
 
@@ -72,12 +105,13 @@ describe("post interaction helpers", () => {
         user_fired: false,
       },
     ];
-    const rpc = vi.fn().mockResolvedValue({ data: rows, error: null });
-    const supabaseAdmin = { rpc };
+
+    const { supabaseAdmin } = interactionClient(rows);
 
     const setsFromRows = toUserPostInteractionSets(rows);
+
     const setsFromFetch = await fetchUserPostInteractionSets(
-      supabaseAdmin as never,
+      supabaseAdmin,
       "user-1",
       ["post-1", "post-2"],
     );
@@ -86,8 +120,8 @@ describe("post interaction helpers", () => {
     expect(setsFromRows.prayedPostIds.has("post-2")).toBe(true);
     expect(setsFromRows.firedPostIds.has("post-1")).toBe(true);
 
-    expect(Array.from(setsFromFetch.likedPostIds)).toEqual(["post-1"]);
-    expect(Array.from(setsFromFetch.prayedPostIds)).toEqual(["post-2"]);
-    expect(Array.from(setsFromFetch.firedPostIds)).toEqual(["post-1"]);
+    expect([...setsFromFetch.likedPostIds]).toEqual(["post-1"]);
+    expect([...setsFromFetch.prayedPostIds]).toEqual(["post-2"]);
+    expect([...setsFromFetch.firedPostIds]).toEqual(["post-1"]);
   });
 });

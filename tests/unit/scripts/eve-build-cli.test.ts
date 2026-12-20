@@ -14,17 +14,21 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { CustomPromisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
-const execFileAsync = promisify(execFile);
+const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
+const execFileAsync = promisify(runFile);
 
 const require = createRequire(import.meta.url);
 const fixtures: string[] = [];
 
 afterEach(() => {
-  for (const directory of fixtures.splice(0))
+  for (const directory of fixtures.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 function runScript(
@@ -41,15 +45,20 @@ function runScript(
     "packages/eve-runtime/scripts/build.mjs",
     path.join(directory, "scripts/build.mjs"),
   );
+
   if (governanceProbeSource !== undefined) {
     writeFileSync(
       path.join(directory, "scripts/check-production-governance.ts"),
       governanceProbeSource,
     );
   }
-  const pkg = JSON.parse(
-    readFileSync("packages/eve-runtime/package.json", "utf8"),
-  );
+
+  const pkg = z
+    .object({ scripts: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(readFileSync("packages/eve-runtime/package.json", "utf-8")),
+    );
+
   writeFileSync(
     path.join(directory, "package.json"),
     JSON.stringify({ type: "module", scripts: pkg.scripts }),
@@ -77,6 +86,7 @@ function runScript(
     "dir",
   );
   const output = path.join(directory, "sdk-argv.json");
+
   const result = spawnSync("bun", ["run", script, ...args], {
     cwd: directory,
     env: {
@@ -85,15 +95,19 @@ function runScript(
       EVE_BUILD_TEST_OUTPUT: output,
       ...signals,
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
-  if (result.error) throw result.error;
+
+  if (result.error) {
+    throw result.error;
+  }
+
   return {
     status: result.status,
     stderr: result.stderr,
     sdkArgs: existsSync(output)
-      ? JSON.parse(readFileSync(output, "utf8"))
+      ? z.array(z.string()).parse(JSON.parse(readFileSync(output, "utf-8")))
       : null,
   };
 }
@@ -110,6 +124,7 @@ describe("named Eve build commands", () => {
         VERCEL_ENV: "preview",
         VERCEL_TARGET_ENV: "core-development",
       });
+
       expect(result.status, JSON.stringify(result.sdkArgs)).not.toBe(0);
       expect(result.sdkArgs).toBeNull();
     },
@@ -121,6 +136,7 @@ describe("named Eve build commands", () => {
       ["--profile", "report.json"],
       "artifacts",
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.sdkArgs).toEqual(["build", "--profile", "report.json"]);
   });
@@ -131,6 +147,7 @@ describe("named Eve build commands", () => {
       ["--skip-sandbox-prewarm"],
       "artifacts",
     );
+
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(
       "--skip-sandbox-prewarm is only supported in artifacts mode.",
@@ -156,6 +173,7 @@ describe("named Eve build commands", () => {
       },
       'process.stdout.write(JSON.stringify({ allowed: false, reason: "release_disabled" }) + "\\n");\n',
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.sdkArgs).toEqual(["build", "--skip-sandbox-prewarm"]);
   });
@@ -188,6 +206,7 @@ describe("named Eve build commands", () => {
         },
         probeSource,
       );
+
       expect(result.status, result.stderr).toBe(0);
       expect(result.sdkArgs).toEqual(["build"]);
     },
@@ -200,10 +219,11 @@ describe("named Eve build commands", () => {
       {
         cwd: path.resolve("packages/eve-runtime"),
         env: { PATH: process.env.PATH },
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 15_000,
       },
     );
+
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     const lastLine = result.stdout.trim().split(/\r?\n/).at(-1) ?? "";
@@ -215,7 +235,8 @@ describe("named Eve build commands", () => {
 
   it("real production governance probe handles canonical and padded production Vercel signals end-to-end against loopback PostgREST", async () => {
     let requests = 0;
-    let row: Record<string, unknown> = {
+
+    let row = {
       release_enabled: false,
       emergency_off: false,
       kill_switch_state: {
@@ -236,11 +257,14 @@ describe("named Eve build commands", () => {
 
     const server = createServer((req, res) => {
       requests += 1;
+
       if (req.url?.startsWith("/rest/v1/eve_governance_state")) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(row));
+
         return;
       }
+
       res.writeHead(404);
       res.end();
     });
@@ -251,10 +275,12 @@ describe("named Eve build commands", () => {
 
     try {
       const address = server.address();
-      if (!address || typeof address === "string") {
-        throw new Error("Expected TCP loopback address");
+
+      if (!(address instanceof Object)) {
+        throw new TypeError("Expected TCP loopback address");
       }
-      const baseEnv: Record<string, string> = {
+
+      const baseEnv = {
         PATH: process.env.PATH ?? "",
         VERCEL: "1",
         NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
@@ -284,6 +310,7 @@ describe("named Eve build commands", () => {
           });
           process.stdout.write("CAPTURED:" + JSON.stringify({ status, args: captured }) + "\\n");
         `;
+
         const { stdout } = await execFileAsync(
           process.execPath,
           ["--input-type=module", "-e", harness],
@@ -293,14 +320,18 @@ describe("named Eve build commands", () => {
             timeout: 15_000,
           },
         );
+
         const line = stdout
           .split(/\r?\n/u)
           .findLast((entry) => entry.startsWith("CAPTURED:"));
-        if (!line) throw new Error(`Missing CAPTURED output: ${stdout}`);
-        return JSON.parse(line.slice("CAPTURED:".length)) as {
-          status: number;
-          args: string[];
-        };
+
+        if (!line) {
+          throw new Error(`Missing CAPTURED output: ${stdout}`);
+        }
+
+        return z
+          .looseObject({ status: z.number(), args: z.array(z.string()) })
+          .parse(JSON.parse(line.slice("CAPTURED:".length)));
       };
 
       // 1. Canonical production + release_disabled -> skips prewarm
@@ -316,10 +347,12 @@ describe("named Eve build commands", () => {
 
       // 2. Padded conflicting preview + production target + release_disabled -> normalizes env & skips prewarm
       requests = 0;
+
       const padded = await runRealDispatcher({
         VERCEL_ENV: " Preview ",
         VERCEL_TARGET_ENV: " Production ",
       });
+
       expect(requests).toBe(1);
       expect(padded.status).toBe(0);
       expect(padded.args).toEqual([
@@ -344,7 +377,9 @@ describe("named Eve build commands", () => {
       expect(enabled.status).toBe(0);
       expect(enabled.args).toEqual([expect.any(String), "build"]);
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
     }
   });
 });

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   EXPECTED_PROJECTS,
@@ -11,11 +12,15 @@ import {
   validateVercelProjectSettings,
 } from "../../../scripts/verify/vercel-build-controls.mjs";
 
-const adminProject = EXPECTED_PROJECTS[0]!;
+const adminProject = EXPECTED_PROJECTS[0];
+
+assert.isDefined(adminProject);
+
+const passingChecks = z.array(z.object({ ok: z.literal(true) })).min(1);
 
 const localConfig = {
   $schema: "https://openapi.vercel.sh/vercel.json",
-  installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+  installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
   buildCommand: "cd ../.. && bun run build:admin",
   ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs admin",
   git: {
@@ -47,7 +52,7 @@ describe("Vercel build controls verifier", () => {
         projectId: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
         rootDirectory: "apps/admin",
         vercelConfigPath: "apps/admin/vercel.json",
-        installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+        installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
         buildCommand: "cd ../.. && bun run build:admin",
         ignoreCommand:
           "node ../../scripts/vercel/should-ignore-build.mjs admin",
@@ -57,7 +62,7 @@ describe("Vercel build controls verifier", () => {
         projectId: "prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL",
         rootDirectory: "apps/donor",
         vercelConfigPath: "apps/donor/vercel.json",
-        installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+        installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
         buildCommand: "cd ../.. && bun run build:donor",
         ignoreCommand:
           "node ../../scripts/vercel/should-ignore-build.mjs donor",
@@ -67,7 +72,7 @@ describe("Vercel build controls verifier", () => {
         projectId: "prj_6tXSJKsdv2JpK70GKkg9HIg5hiYN",
         rootDirectory: "apps/missionary",
         vercelConfigPath: "apps/missionary/vercel.json",
-        installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+        installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
         buildCommand: "cd ../.. && bun run build:missionary",
         ignoreCommand:
           "node ../../scripts/vercel/should-ignore-build.mjs missionary",
@@ -81,9 +86,13 @@ describe("Vercel build controls verifier", () => {
       config: localConfig,
     });
 
-    expect(checks.every((item) => item.ok)).toBe(true);
-    expect(validateLocalVercelConfigs().every((item) => item.ok)).toBe(true);
-    expect(validateTurboIgnoreFiles().every((item) => item.ok)).toBe(true);
+    expect(passingChecks.safeParse(checks).success).toBe(true);
+    expect(passingChecks.safeParse(validateLocalVercelConfigs()).success).toBe(
+      true,
+    );
+    expect(passingChecks.safeParse(validateTurboIgnoreFiles()).success).toBe(
+      true,
+    );
   });
 
   it("fails local config checks when build controls drift", () => {
@@ -169,9 +178,9 @@ describe("Vercel build controls verifier", () => {
   });
 
   it("validates the ignored-build decision matrix", () => {
-    expect(validateIgnoredBuildDecisionMatrix().every((item) => item.ok)).toBe(
-      true,
-    );
+    expect(
+      passingChecks.safeParse(validateIgnoredBuildDecisionMatrix()).success,
+    ).toBe(true);
   });
 
   it.each(["22.x", undefined, null])(
@@ -181,6 +190,7 @@ describe("Vercel build controls verifier", () => {
         project: adminProject,
         settings: { ...runtimeSettings, nodeVersion },
       });
+
       expect(checks).toContainEqual(
         expect.objectContaining({
           ok: false,
@@ -197,6 +207,7 @@ describe("Vercel build controls verifier", () => {
         project: adminProject,
         settings: { ...runtimeSettings, bunVersion },
       });
+
       expect(checks).toContainEqual(
         expect.objectContaining({
           ok: false,
@@ -210,10 +221,12 @@ describe("Vercel build controls verifier", () => {
     "accepts an unset live Bun runtime: %s",
     (bunVersion) => {
       expect(
-        validateVercelProjectSettings({
-          project: adminProject,
-          settings: { ...runtimeSettings, bunVersion },
-        }).every((check) => check.ok),
+        passingChecks.safeParse(
+          validateVercelProjectSettings({
+            project: adminProject,
+            settings: { ...runtimeSettings, bunVersion },
+          }),
+        ).success,
       ).toBe(true);
     },
   );
@@ -228,7 +241,7 @@ describe("Vercel build controls verifier", () => {
         nodeVersion: "24.x",
         bunVersion: null,
         buildCommand: "bun run build",
-        installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+        installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
         enableAffectedProjectsDeployments: true,
         previewDeploymentsDisabled: true,
         resourceConfig: {
@@ -239,7 +252,7 @@ describe("Vercel build controls verifier", () => {
       },
     });
 
-    expect(checks.every((item) => item.ok)).toBe(true);
+    expect(passingChecks.safeParse(checks).success).toBe(true);
   });
 
   it("reports disabled affected-project deployments and remote cache drift", () => {

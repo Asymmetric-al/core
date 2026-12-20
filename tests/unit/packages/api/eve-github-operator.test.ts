@@ -1,15 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createGithubBotEveAuditIdentity,
-  type EveAuditEventRecord,
-} from "@asym/api/eve/audit";
+import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
+import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import {
   EVE_GITHUB_OPERATOR_OPERATIONS,
   executeEveGithubOperation,
   prepareEveGithubOperation,
-  type EveGithubOperatorInput,
 } from "@asym/api/eve/github-operator";
+import type { EveGithubOperatorInput } from "@asym/api/eve/github-operator";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 
@@ -88,6 +86,7 @@ describe("Eve GitHub operator guardrails", () => {
         productDirection: false,
       }),
     );
+
     expect(
       prepared.request.operation === "open_pull_request"
         ? prepared.request.body
@@ -163,6 +162,7 @@ describe("Eve GitHub operator guardrails", () => {
   it("fails closed without an app-owned product-direction classification", () => {
     expect(() =>
       prepareEveGithubOperation(
+        // @ts-expect-error AL-2728: A pull request missing productDirection must also be rejected at runtime.
         input({
           operation: "open_pull_request",
           issueNumber: 431,
@@ -170,7 +170,7 @@ describe("Eve GitHub operator guardrails", () => {
           baseBranch: "develop",
           title: "fix: safe improvement",
           body: "Explains the bounded engineering change.",
-        } as EveGithubOperatorInput["request"]),
+        }),
       ),
     ).toThrow(/product-direction classification/u);
   });
@@ -202,6 +202,7 @@ describe("Eve GitHub operator control", () => {
   it("gates, performs, and audits one accountable operation", async () => {
     const audit: EveAuditEventRecord[] = [];
     const performOperation = vi.fn(async () => ({ resourceId: "431" }));
+
     const result = await executeEveGithubOperation(
       input({
         operation: "create_issue",
@@ -209,7 +210,11 @@ describe("Eve GitHub operator control", () => {
         body: "Issue-first work initiation for a safe repository improvement.",
       }),
       {
-        auditStore: { append: async (record) => void audit.push(record) },
+        auditStore: {
+          append: async (record) => {
+            audit.push(record);
+          },
+        },
         consultPolicy: vi.fn(async () => ({
           actionId: "engineering.github_operation.write",
           decision: "allow" as const,
@@ -241,6 +246,7 @@ describe("Eve GitHub operator control", () => {
   it("takes no policy or GitHub action while release is disabled", async () => {
     const consultPolicy = vi.fn();
     const performOperation = vi.fn();
+
     const result = await executeEveGithubOperation(
       input({
         operation: "create_issue",
@@ -257,6 +263,7 @@ describe("Eve GitHub operator control", () => {
         performOperation,
       },
     );
+
     expect(result).toMatchObject({
       executed: false,
       reason: "release_disabled",

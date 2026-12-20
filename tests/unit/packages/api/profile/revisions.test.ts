@@ -1,10 +1,22 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 import type { ProfileRevision } from "../../../../../packages/api/src/profile/revisions";
+import { GET, PATCH } from "../../../../../packages/api/src/profile";
+import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
 
 const TENANT_ID = "aaaaaaaa-0000-4000-8000-00000000000a";
 const USER_ID = "cccccccc-0000-4000-8000-00000000000c";
@@ -14,165 +26,280 @@ const ASSIGNMENT_ID = "40000000-0000-4000-8000-000000000001";
 const PHOTO_ID = "60000000-0000-4000-8000-000000000001";
 const NEW_PHOTO_ID = "60000000-0000-4000-8000-000000000002";
 
-const state = vi.hoisted(() => ({
-  auth: {} as Record<string, unknown>,
-  revisions: [] as ProfileRevision[],
-  policyMode: "review" as "review" | "automatic",
-  rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-  rpcError: null as { code?: string; message?: string; hint?: string } | null,
-  profileRow: {} as Record<string, unknown>,
-  missionaryRow: {} as Record<string, unknown>,
-  missionaryPatches: [] as Record<string, unknown>[],
-  profileUpdates: [] as Record<string, unknown>[],
-}));
+type ProfileCommand = {
+  p_tenant_id?: string;
+  p_profile_patch?: { first_name?: string | null; last_name?: string | null };
+  p_missionary_patch?: {
+    phone?: string | null;
+    location?: string | null;
+    mission_field?: string | null;
+    social_links?: object;
+  };
+  p_story?: string | null;
+  p_tagline?: string | null;
+  p_display_name?: string | null;
+  p_photo_asset_id?: string | null;
+};
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => state.auth,
-}));
+type ProfileFixture = {
+  auth: AuthContext.AuthenticatedContext | null;
+  revisions: ProfileRevision[];
+  policyMode: "review" | "automatic";
+  rpcCalls: { fn: string; args: ProfileCommand }[];
+  rpcError: { code?: string; message?: string; hint?: string } | null;
+  profileRow: Record<string, Json>;
+  missionaryRow: Record<string, Json>;
+  missionaryPatches: NonNullable<ProfileCommand["p_missionary_patch"]>[];
+  profileUpdates: Record<string, Json>[];
+};
 
-function fieldPoliciesQuery() {
-  const filters: Record<string, string> = {};
-  const byRecord: Record<string, readonly string[]> = {
-    profiles: ["email", "first_name", "last_name", "avatar_url"],
-    missionaries: [
-      "phone",
-      "location",
-      "tagline",
-      "bio",
-      "cover_url",
-      "social_links",
+const state: ProfileFixture = {
+  auth: null,
+  revisions: [],
+  policyMode: "review",
+  rpcCalls: [],
+  rpcError: null,
+  profileRow: {},
+  missionaryRow: {},
+  missionaryPatches: [],
+  profileUpdates: [],
+};
+
+function fieldPolicies(url: URL) {
+  const byRecord = new Map<string, readonly string[]>([
+    ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+    [
+      "missionaries",
+      ["phone", "location", "tagline", "bio", "cover_url", "social_links"],
     ],
-  };
-  const chain = {
-    select: () => chain,
-    eq: (col: string, val: string) => {
-      filters[col] = val;
-      return chain;
-    },
-    is: async () => ({
-      data: (byRecord[filters.record_type ?? ""] ?? []).map((field_key) => ({
-        record_type: filters.record_type ?? "",
-        field_key,
-        surface: filters.surface ?? "",
-        tenant_id: null,
-        visible: true,
-        editable: true,
-        exportable: false,
-        sensitivity_category: "contact",
-      })),
-      error: null,
-    }),
-  };
-  return chain;
+  ]);
+
+  const record = url.searchParams.get("record_type");
+  const surface = url.searchParams.get("surface");
+
+  if (
+    !record?.startsWith("eq.") ||
+    !surface?.startsWith("eq.") ||
+    url.searchParams.get("tenant_id") !== "is.null"
+  ) {
+    throw new Error("Unexpected field policy query");
+  }
+
+  const fields = byRecord.get(record.slice(3));
+
+  if (!fields) {
+    throw new Error("Unexpected profile record type");
+  }
+
+  return Response.json(
+    fields.map((field_key) => ({
+      record_type: record.slice(3),
+      field_key,
+      surface: surface.slice(3),
+      tenant_id: null,
+      visible: true,
+      editable: true,
+      exportable: false,
+      sensitivity_category: "contact",
+    })),
+  );
 }
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => ({
-      from: (table: string) => {
-        if (table === "field_policies") return fieldPoliciesQuery();
-        if (table === "profiles") {
-          return {
-            select: () => ({
-              eq: () => ({
-                single: async () => ({
-                  data: { ...state.profileRow },
-                  error: null,
-                }),
-                maybeSingle: async () => ({
-                  data: { ...state.profileRow },
-                  error: null,
-                }),
+const transportErrors: unknown[] = [];
+
+function installTransport() {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        const auth = state.auth;
+        const assignment = auth?.assignment;
+
+        if (
+          !assignment ||
+          url.origin !== "http://127.0.0.1:54321" ||
+          token !== "Bearer test-token"
+        ) {
+          throw new Error("Unexpected caller or missing assignment");
+        }
+
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          return Response.json({ id: auth.userId, email: auth.email });
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${auth.userId}` &&
+          url.searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: auth.profileId });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        if (
+          request.headers.get("x-asym-tenant") !== TENANT_ID ||
+          request.headers.get("x-asym-assignment") !== ASSIGNMENT_ID
+        ) {
+          throw new Error("Unexpected revision assignment");
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/field_policies"
+        ) {
+          return fieldPolicies(url);
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("id") === `eq.${PROFILE_ID}`
+        ) {
+          return Response.json(
+            request.headers.get("accept") ===
+              "application/vnd.pgrst.object+json"
+              ? state.profileRow
+              : [state.profileRow],
+          );
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/ministry_profile_revisions" &&
+          url.searchParams.get("tenant_id") === `eq.${TENANT_ID}` &&
+          url.searchParams.get("ministry_assignment_id") ===
+            `eq.${MISSIONARY_ID}`
+        ) {
+          return Response.json(state.revisions.slice(-1));
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/missionary_own_workspace_record"
+        ) {
+          return Response.json([state.missionaryRow]);
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/update_own_profile"
+        ) {
+          const {
+            p_profile_patch: profilePatch,
+            p_missionary_patch: missionaryPatch,
+          } = z
+            .object({
+              p_tenant_id: z.literal(TENANT_ID),
+              p_profile_patch: z.record(z.string(), z.json()),
+              p_missionary_patch: z.looseObject({
+                phone: z.string().nullish(),
+                location: z.string().nullish(),
+                mission_field: z.string().nullish(),
+                social_links: z.record(z.string(), z.json()).optional(),
               }),
-            }),
-          };
-        }
-        if (table !== "ministry_profile_revisions") {
-          throw new Error(`Unexpected session table: ${table}`);
-        }
-        const query = {
-          select: () => query,
-          eq: () => query,
-          order: () => query,
-          limit: () => query,
-          maybeSingle: async () => ({
-            data: state.revisions.at(-1) ?? null,
-            error: null,
-          }),
-        };
-        return query;
-      },
-      rpc: (fn: string, args: Record<string, unknown> = {}) => {
-        if (fn === "missionary_own_workspace_record") {
-          return {
-            select: () => ({
-              maybeSingle: async () => ({
-                data: { ...state.missionaryRow },
-                error: null,
-              }),
-            }),
-          };
-        }
-        if (fn === "update_own_profile") {
-          const profilePatch = (args.p_profile_patch ?? {}) as Record<
-            string,
-            unknown
-          >;
-          const missionaryPatch = (args.p_missionary_patch ?? {}) as Record<
-            string,
-            unknown
-          >;
+            })
+            .parse(await request.json());
+
           if (Object.keys(profilePatch).length > 0) {
             state.profileUpdates.push(profilePatch);
             Object.assign(state.profileRow, profilePatch);
           }
+
           if (Object.keys(missionaryPatch).length > 0) {
             state.missionaryPatches.push(missionaryPatch);
             Object.assign(state.missionaryRow, missionaryPatch);
           }
-          return Promise.resolve({
-            data: {
-              profile: { ...state.profileRow },
-              missionary: { ...state.missionaryRow },
-            },
-            error: null,
+
+          return Response.json({
+            profile: state.profileRow,
+            missionary: state.missionaryRow,
           });
         }
-        state.rpcCalls.push({ fn, args });
-        if (state.rpcError) {
-          return Promise.resolve({ data: null, error: state.rpcError });
-        }
-        if (fn === "submit_profile_revision") {
-          const nextId = `70000000-0000-4000-8000-00000000000${state.revisions.length + 1}`;
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/submit_profile_revision"
+        ) {
+          const args = z
+            .looseObject({
+              p_tenant_id: z.literal(TENANT_ID),
+              p_story: z.string().nullable(),
+              p_tagline: z.string().nullable(),
+              p_display_name: z.string().nullable(),
+              p_photo_asset_id: z.string().nullable(),
+            })
+            .parse(await request.json());
+
+          state.rpcCalls.push({ fn: "submit_profile_revision", args });
+
+          if (state.rpcError) {
+            return Response.json(state.rpcError, { status: 400 });
+          }
+
           const next: ProfileRevision = {
-            id: nextId,
-            story: (args.p_story as string | null) ?? null,
-            tagline: (args.p_tagline as string | null) ?? null,
-            display_name: (args.p_display_name as string | null) ?? null,
-            photo_asset_id: (args.p_photo_asset_id as string | null) ?? null,
+            id: `70000000-0000-4000-8000-00000000000${state.revisions.length + 1}`,
+            story: args.p_story,
+            tagline: args.p_tagline,
+            display_name: args.p_display_name,
+            photo_asset_id: args.p_photo_asset_id,
             review_state:
               state.policyMode === "automatic" ? "approved" : "submitted",
           };
-          state.revisions.push(next);
-          return Promise.resolve({ data: nextId, error: null });
-        }
-        throw new Error(`Unexpected session RPC: ${fn}`);
-      },
-    }),
-  }),
-);
 
-import { GET, PATCH } from "../../../../../packages/api/src/profile";
-import { submitProfileChanges } from "../../../../../packages/api/src/profile/revisions";
+          state.revisions.push(next);
+
+          return Response.json(next.id);
+        }
+
+        throw new Error(
+          `Unexpected profile request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+}
+
+function checkTransport() {
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected profile transport",
+    );
+  }
+}
 
 function missionaryAuth() {
   const memberships = membershipsForRole("missionary", TENANT_ID);
-  const membership = memberships[0]!;
+  const membership = memberships[0];
+  assert.isDefined(membership);
+  assert.isDefined(membership.isTenantAdmin);
+
   return {
     isAuthenticated: true,
     email: "worker@example.test",
@@ -190,21 +317,27 @@ function missionaryAuth() {
     tenantId: TENANT_ID,
     profileId: PROFILE_ID,
     role: "missionary",
-  };
+  } satisfies AuthContext.AuthenticatedContext;
 }
 
-function patchRequest(body: Record<string, unknown>) {
+interface RequestBody {
+  [field: string]: Json | undefined;
+}
+
+function patchRequest(body: RequestBody) {
   return new NextRequest("http://localhost/api/profile", {
     method: "PATCH",
     headers: {
       "content-type": "application/json",
       authorization: "Bearer test-token",
+      "x-asym-role-class": "missionary",
     },
     body: JSON.stringify(body),
   });
 }
 
 beforeEach(() => {
+  installTransport();
   state.auth = missionaryAuth();
   state.revisions = [];
   state.policyMode = "review";
@@ -229,6 +362,8 @@ beforeEach(() => {
     social_links: {},
   };
 });
+
+afterEach(checkTransport);
 
 describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
   const withdrawnRevision: ProfileRevision = {
@@ -268,7 +403,9 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       expect(response.status).toBe(200);
       expect(state.rpcCalls).toEqual([]);
       expect(state.revisions).toHaveLength(1);
-      expect(state.revisions[0]!.review_state).toBe("withdrawn");
+      const revision1 = state.revisions[0];
+      assert.isDefined(revision1);
+      expect(revision1.review_state).toBe("withdrawn");
       expect(state.missionaryPatches).toEqual([
         {
           phone: "+15559990000",
@@ -276,17 +413,14 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
           social_links: {},
         },
       ]);
-      const body = (await response.json()) as {
-        profile: {
-          public_revision: { id: string; state: string };
-          missionary: { phone: string };
-        };
-      };
-      expect(body.profile.public_revision).toEqual({
+
+      const body: unknown = await response.json();
+
+      expect(body).toHaveProperty("profile.public_revision", {
         id: withdrawnRevision.id,
         state: "withdrawn",
       });
-      expect(body.profile.missionary.phone).toBe("+15559990000");
+      expect(body).toHaveProperty("profile.missionary.phone", "+15559990000");
     },
   );
 
@@ -296,7 +430,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
 
     const unchanged = await submitProfileChanges(
       patchRequest({}),
-      auth as never,
+      auth,
       MISSIONARY_ID,
       {
         bio: "Approved then withdrawn story",
@@ -305,12 +439,13 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         avatarUrl: null,
       },
     );
+
     expect(unchanged?.review_state).toBe("withdrawn");
     expect(state.rpcCalls).toEqual([]);
 
     const explicit = await submitProfileChanges(
       patchRequest({}),
-      auth as never,
+      auth,
       MISSIONARY_ID,
       {
         bio: "Approved then withdrawn story",
@@ -320,14 +455,16 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         submitPublicProfile: true,
       },
     );
+
     expect(state.rpcCalls).toHaveLength(1);
     expect(explicit?.review_state).toBe("submitted");
 
     state.revisions = [{ ...withdrawnRevision }];
     state.rpcCalls = [];
+
     const edited = await submitProfileChanges(
       patchRequest({}),
-      auth as never,
+      auth,
       MISSIONARY_ID,
       {
         bio: "Revised story for review",
@@ -336,6 +473,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         avatarUrl: `/api/media/${NEW_PHOTO_ID}`,
       },
     );
+
     expect(state.rpcCalls).toHaveLength(1);
     expect(edited?.story).toBe("Revised story for review");
     expect(edited?.photo_asset_id).toBe(NEW_PHOTO_ID);
@@ -345,24 +483,29 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     const storedStory = Array.from({ length: 400 }, (_, i) => `word${i}`).join(
       " ",
     );
+
     state.missionaryRow.bio = storedStory;
     state.missionaryRow.tagline = "Existing tagline";
 
     const loaded = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "missionary",
+        },
       }),
     );
+
     expect(loaded.status).toBe(200);
-    const loadedBody = (await loaded.json()) as {
-      profile: {
-        public_revision: unknown;
-        missionary: { bio: string | null; tagline: string | null };
-      };
-    };
-    expect(loadedBody.profile.public_revision).toBeNull();
-    expect(loadedBody.profile.missionary.bio).toBe(storedStory);
-    expect(loadedBody.profile.missionary.tagline).toBe("Existing tagline");
+
+    const loadedBody: unknown = await loaded.json();
+
+    expect(loadedBody).toHaveProperty("profile.public_revision", null);
+    expect(loadedBody).toHaveProperty("profile.missionary.bio", storedStory);
+    expect(loadedBody).toHaveProperty(
+      "profile.missionary.tagline",
+      "Existing tagline",
+    );
 
     const phoneOnly = await PATCH(
       patchRequest({
@@ -377,6 +520,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(phoneOnly.status).toBe(200);
     expect(state.rpcCalls).toEqual([]);
     expect(state.missionaryRow.phone).toBe("+15559990000");
@@ -395,6 +539,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         submitPublicProfile: true,
       }),
     );
+
     expect(explicitSubmit.status).toBe(200);
     expect(state.rpcCalls).toHaveLength(1);
     expect(state.rpcCalls[0]).toEqual({
@@ -425,26 +570,30 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
 
     const loaded = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "missionary",
+        },
       }),
     );
+
     expect(loaded.status).toBe(200);
-    const loadedBody = (await loaded.json()) as {
-      profile: {
-        public_revision: { id: string; state: string } | null;
-        avatar_url: string | null;
-        missionary: { bio: string | null; tagline: string | null };
-      };
-    };
-    expect(loadedBody.profile.public_revision).toEqual({
+
+    const loadedBody: unknown = await loaded.json();
+
+    expect(loadedBody).toHaveProperty("profile.public_revision", {
       id: "50000000-0000-4000-8000-000000000099",
       state: "withdrawn",
     });
-    expect(loadedBody.profile.avatar_url).toBeNull();
-    expect(loadedBody.profile.missionary.bio).toBe(
+    expect(loadedBody).toHaveProperty("profile.avatar_url", null);
+    expect(loadedBody).toHaveProperty(
+      "profile.missionary.bio",
       "New story before restriction",
     );
-    expect(loadedBody.profile.missionary.tagline).toBe("New tagline");
+    expect(loadedBody).toHaveProperty(
+      "profile.missionary.tagline",
+      "New tagline",
+    );
 
     const phoneOnly = await PATCH(
       patchRequest({
@@ -459,6 +608,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(phoneOnly.status).toBe(200);
     expect(state.rpcCalls).toEqual([]);
     expect(state.missionaryRow.phone).toBe("+15559990000");
@@ -484,6 +634,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(mixed.status).toBe(200);
     expect(state.missionaryPatches).toEqual([
       {
@@ -492,26 +643,36 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         social_links: {},
       },
     ]);
-    const mixedBody = (await mixed.json()) as {
-      profile: { missionary: { phone: string } };
-      public_profile_notice?: string;
-      code?: string;
-    };
-    expect(mixedBody.profile.missionary.phone).toBe("+15559990000");
-    expect(mixedBody.code).toBe("PROFILE_RESTRICTED");
-    expect(mixedBody.public_profile_notice).toMatch(/public profile/i);
-    expect(mixedBody.public_profile_notice).toMatch(/restriction/i);
+
+    const mixedBody: unknown = await mixed.json();
+
+    expect(mixedBody).toHaveProperty(
+      "profile.missionary.phone",
+      "+15559990000",
+    );
+    expect(mixedBody).toHaveProperty("code", "PROFILE_RESTRICTED");
+    expect(mixedBody).toHaveProperty(
+      "public_profile_notice",
+      expect.stringMatching(/public profile/i),
+    );
+    expect(mixedBody).toHaveProperty(
+      "public_profile_notice",
+      expect.stringMatching(/restriction/i),
+    );
 
     const publicOnly = await PATCH(
       patchRequest({ bio: "Only public change while restricted" }),
     );
+
     expect(publicOnly.status).toBe(409);
-    const publicOnlyBody = (await publicOnly.json()) as {
-      error: string;
-      code?: string;
-    };
-    expect(publicOnlyBody.code).toBe("PROFILE_RESTRICTED");
-    expect(publicOnlyBody.error).toMatch(/public profile/i);
+
+    const publicOnlyBody: unknown = await publicOnly.json();
+
+    expect(publicOnlyBody).toHaveProperty("code", "PROFILE_RESTRICTED");
+    expect(publicOnlyBody).toHaveProperty(
+      "error",
+      expect.stringMatching(/public profile/i),
+    );
   });
 
   it("A4: saves personal fields and reports why the public part was not changed when another sign-in has a waiting revision, never 403", async () => {
@@ -534,6 +695,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(mixed.status).toBe(200);
     expect(state.missionaryPatches).toEqual([
       {
@@ -542,26 +704,42 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         social_links: {},
       },
     ]);
-    const mixedBody = (await mixed.json()) as {
-      profile: { missionary: { phone: string } };
-      public_profile_notice?: string;
-      code?: string;
-    };
-    expect(mixedBody.profile.missionary.phone).toBe("+15558887777");
-    expect(mixedBody.code).toBe("PROFILE_REVISION_PENDING_OTHER_AUTHOR");
-    expect(mixedBody.public_profile_notice).toMatch(/personal details/i);
-    expect(mixedBody.public_profile_notice).toMatch(/another sign-in/i);
+
+    const mixedBody: unknown = await mixed.json();
+
+    expect(mixedBody).toHaveProperty(
+      "profile.missionary.phone",
+      "+15558887777",
+    );
+    expect(mixedBody).toHaveProperty(
+      "code",
+      "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
+    );
+    expect(mixedBody).toHaveProperty(
+      "public_profile_notice",
+      expect.stringMatching(/personal details/i),
+    );
+    expect(mixedBody).toHaveProperty(
+      "public_profile_notice",
+      expect.stringMatching(/another sign-in/i),
+    );
 
     const publicOnly = await PATCH(
       patchRequest({ bio: "Second login public-only change" }),
     );
+
     expect(publicOnly.status).toBe(409);
-    const publicOnlyBody = (await publicOnly.json()) as {
-      error: string;
-      code?: string;
-    };
-    expect(publicOnlyBody.code).toBe("PROFILE_REVISION_PENDING_OTHER_AUTHOR");
-    expect(publicOnlyBody.error).toMatch(/another sign-in/i);
+
+    const publicOnlyBody: unknown = await publicOnly.json();
+
+    expect(publicOnlyBody).toHaveProperty(
+      "code",
+      "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
+    );
+    expect(publicOnlyBody).toHaveProperty(
+      "error",
+      expect.stringMatching(/another sign-in/i),
+    );
   });
 
   it.each(["Profile text is too long", "Choose a ready photo you uploaded"])(
@@ -577,7 +755,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ error: reason });
+      await expect(response.json()).resolves.toMatchObject({ error: reason });
       expect(state.missionaryPatches).toEqual([]);
       expect(state.profileUpdates).toEqual([]);
     },

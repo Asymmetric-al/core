@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   localSupabaseStarts,
@@ -90,16 +90,13 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
   );
 
   it.each([
-    "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
-    "tests/unit/acceptance/issue-2678/assignment-keys.realstack.acceptance.test.ts",
-    "tests/unit/acceptance/issue-2678/assignment-keys-race.realstack.acceptance.test.ts",
+    "tests/unit/acceptance/issue-2678/worker-keys-expand.realstack.acceptance.test.ts",
     "tests/unit/acceptance/issue-2678/assignment-keys-migration.realstack.acceptance.test.ts",
-    "tests/unit/acceptance/issue-2678/assignment-keys.helpers.ts",
     "packages/api/src/admin/crm/**",
     "packages/database/types/crm-detail.ts",
     "packages/database/types/crm-grid.ts",
   ])(
-    "starts the assignment-key proof when %s, a suite or a CRM reader or response type it drives, changes (AL-2678 r3)",
+    "starts the assignment-key proof when %s, a suite or a CRM reader or response type it drives, changes (AL-2678 r3; D-18: retired derive-family suites replaced by worker-keys-expand.realstack)",
     (file) => {
       expect(localSupabaseStarts(file), file).toBe(true);
     },
@@ -270,6 +267,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey starts the stack",
 
 function resolveImport(from: string, specifier: string): string | null {
   const base = path.posix.join(path.posix.dirname(from), specifier);
+
   for (const candidate of [
     base,
     `${base}.ts`,
@@ -278,27 +276,49 @@ function resolveImport(from: string, specifier: string): string | null {
     `${base}.js`,
     `${base}/index.ts`,
   ]) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      return candidate;
+    }
   }
+
   return null;
 }
 
 function journeyImports(entry: string): string[] {
   const seen = new Set<string>();
   const queue = [entry];
-  while (queue.length) {
-    const file = queue.shift()!;
-    const text = readFileSync(file, "utf8");
+
+  while (true) {
+    const file = queue.shift();
+
+    if (file === undefined) {
+      break;
+    }
+
+    const text = readFileSync(file, "utf-8");
+
     for (const [, specifier] of text.matchAll(
       /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/g,
     )) {
-      const target = resolveImport(file, specifier!);
+      if (specifier === undefined) {
+        continue;
+      }
+
+      const target = resolveImport(file, specifier);
       expect(target, `${file} imports ${specifier}`).not.toBeNull();
-      if (!target || seen.has(target)) continue;
+
+      if (!target || seen.has(target)) {
+        continue;
+      }
+
       seen.add(target);
-      if (target.startsWith("tests/")) queue.push(target);
+
+      if (target.startsWith("tests/")) {
+        queue.push(target);
+      }
     }
   }
+
   return [...seen].sort();
 }
 
@@ -381,7 +401,7 @@ describe("AL-2973 issue 3013: the dispatch outcome Data API proof starts when it
   });
 });
 
-it.each([
+test.each([
   "apps/admin/src/cms/collections/pages.ts",
   "apps/admin/src/cms-ui/editor.tsx",
   "tests/e2e/helpers/cms-local-login.ts",

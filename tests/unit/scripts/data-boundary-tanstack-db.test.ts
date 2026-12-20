@@ -19,12 +19,12 @@ const PACKAGE_FILE = "packages/lib/browser.ts";
 
 describe("TanStack DB browser data boundary", () => {
   it("flags raw @supabase/supabase-js imports in regular app source", () => {
-    const violations = collectAppSupabaseViolationsFromSource(
-      REGULAR_FILE,
-      'import { createClient } from "@supabase/supabase-js";\n',
-    );
-
-    expect(violations).toEqual([
+    expect(
+      collectAppSupabaseViolationsFromSource(
+        REGULAR_FILE,
+        'import { createClient } from "@supabase/supabase-js";\n',
+      ),
+    ).toEqual([
       `${REGULAR_FILE}:1:import { createClient } from "@supabase/supabase-js";`,
     ]);
   });
@@ -35,7 +35,7 @@ describe("TanStack DB browser data boundary", () => {
     expect(
       collectAppSupabaseViolationsFromSource(RAW_ALLOWLISTED_FILE, rawImport),
     ).toHaveLength(1);
-    expect(readFileSync(STRATEGY_SOURCE, "utf8")).not.toContain(
+    expect(readFileSync(STRATEGY_SOURCE, "utf-8")).not.toContain(
       "@supabase/supabase-js",
     );
     expect(
@@ -104,6 +104,7 @@ describe("no product module makes a browser database client (AL-2671 N6 part 3a)
 
   it("flags a value import from @supabase/ in a client module, after leading comments and across lines", () => {
     const file = "packages/ui/components/example.tsx";
+
     const source = [
       "// A header comment.",
       '"use client";',
@@ -161,7 +162,7 @@ describe("no product module makes a browser database client (AL-2671 N6 part 3a)
 const CLIENT_MODULE = "packages/ui/components/example.tsx";
 const USE_CLIENT = '"use client";\n\n';
 
-const FOLLOWED: Record<string, { file: string; source: string }> = {
+const FOLLOWED = {
   "createBrowserClient named on any line": {
     file: PACKAGE_FILE,
     source: "export const client = createBrowserClient(url, key);\n",
@@ -213,6 +214,7 @@ describe("the ways of loading a database client the gate follows, as its header 
     expect(BROWSER_CLIENT_LOADS.notFollowed).toContain(
       'a comment just before the quoted name, as in from /* note */ "@supabase/ssr" or import(/* note */ "@supabase/ssr")',
     );
+
     for (const source of [
       `${USE_CLIENT}import { createClient } from /* note */ "@supabase/supabase-js";\n`,
       `${USE_CLIENT}export const load = () => import(/* note */ "@supabase/supabase-js");\n`,

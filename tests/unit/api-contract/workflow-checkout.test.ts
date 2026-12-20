@@ -11,39 +11,61 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const WORKFLOW = ".github/workflows/api-contract.yml";
 
 /** The `with:` options of the first actions/checkout step of `job`. */
-export function checkoutOptions(
-  workflow: string,
-  job: string,
-): Record<string, string> {
-  const lines = workflow.replace(/\r\n/g, "\n").split("\n");
-  const start = lines.findIndex((line) => line === `  ${job}:`);
-  if (start < 0) throw new Error(`no job ${job}`);
+export function checkoutOptions(workflow: string, job: string) {
+  const lines = workflow.replaceAll("\r\n", "\n").split("\n");
+  const start = lines.indexOf(`  ${job}:`);
+
+  if (start === -1) {
+    throw new Error(`no job ${job}`);
+  }
+
   const end = lines.findIndex((line, i) => i > start && /^ {0,2}\S/.test(line));
-  const body = lines.slice(start + 1, end < 0 ? undefined : end);
+  const body = lines.slice(start + 1, end === -1 ? undefined : end);
+
   const at = body.findIndex((line) =>
     /^\s*- uses: actions\/checkout@/.test(line),
   );
-  if (at < 0) throw new Error(`job ${job} has no actions/checkout step`);
-  const stepIndent = body[at]!.indexOf("-");
-  const options: Record<string, string> = {};
-  for (const line of body.slice(at + 1)) {
-    if (line.trim() === "") continue;
-    if (line.search(/\S/) <= stepIndent) break;
-    const option = /^\s+([\w-]+):\s*(\S.*?)\s*(?:#.*)?$/.exec(line);
-    if (option) options[option[1]!] = option[2]!;
+
+  if (at === -1) {
+    throw new Error(`job ${job} has no actions/checkout step`);
   }
+
+  const body1 = body[at];
+  assert.isDefined(body1);
+  const stepIndent = body1.indexOf("-");
+  const options: Record<string, string> = {};
+
+  for (const line of body.slice(at + 1)) {
+    if (line.trim() === "") {
+      continue;
+    }
+
+    if (line.search(/\S/) <= stepIndent) {
+      break;
+    }
+
+    const option = /^\s+([\w-]+):\s*(\S.*?)\s*(?:#.*)?$/.exec(line);
+
+    if (option) {
+      const [, key, value] = option;
+      assert.isDefined(key);
+      assert.isDefined(value);
+      options[key] = value;
+    }
+  }
+
   return options;
 }
 
 describe("api-contract workflow checkout", () => {
   const options = checkoutOptions(
-    readFileSync(path.join(repoRoot, WORKFLOW), "utf8"),
+    readFileSync(path.join(repoRoot, WORKFLOW), "utf-8"),
     "api-contract",
   );
 

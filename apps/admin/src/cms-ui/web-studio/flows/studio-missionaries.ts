@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 export type StudioMissionaryRow = {
   id: string;
@@ -31,6 +32,7 @@ export function studioMissionaryContext(
 export function studioMissionaryOptions(missionaries: StudioMissionaryRow[]) {
   const nameCounts = new Map<string, number>();
   const labelCounts = new Map<string, number>();
+
   const options = missionaries.map((missionary) => {
     const name = studioMissionaryName(missionary);
     const context = studioMissionaryContext(missionary);
@@ -39,8 +41,10 @@ export function studioMissionaryOptions(missionaries: StudioMissionaryRow[]) {
     const labelKey = label.toLowerCase();
     nameCounts.set(nameKey, (nameCounts.get(nameKey) ?? 0) + 1);
     labelCounts.set(labelKey, (labelCounts.get(labelKey) ?? 0) + 1);
+
     return { value: missionary.id, nameKey, labelKey, context, label };
   });
+
   return options.map(({ value, nameKey, labelKey, context, label }) => ({
     value,
     label:
@@ -54,22 +58,50 @@ export function studioMissionaryOptions(missionaries: StudioMissionaryRow[]) {
 const PAGE_SIZE = 200;
 const LOAD_ERROR = "The missionary directory didn't load. Try again.";
 
+const studioMissionariesPageSchema = z.object({
+  missionaries: z.array(
+    z.object({
+      id: z.string(),
+      location: z.string().nullish(),
+      missionField: z.string().nullish(),
+      profile: z
+        .object({
+          full_name: z.string().nullish(),
+          display_name: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+
 export async function fetchStudioMissionaries(
   signal?: AbortSignal,
 ): Promise<StudioMissionaryRow[]> {
   const missionaries: StudioMissionaryRow[] = [];
+
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const response = await ownApiFetch(
       `/api/admin/missionaries?limit=${PAGE_SIZE}&offset=${offset}`,
       { credentials: "include", signal },
     );
-    if (!response.ok) throw new Error(LOAD_ERROR);
-    const page = (await response.json()) as {
-      missionaries?: StudioMissionaryRow[];
-    };
-    if (!Array.isArray(page.missionaries)) throw new Error(LOAD_ERROR);
-    missionaries.push(...page.missionaries);
-    if (page.missionaries.length < PAGE_SIZE) return missionaries;
+
+    if (!response.ok) {
+      throw new Error(LOAD_ERROR);
+    }
+
+    const parsed = studioMissionariesPageSchema.safeParse(
+      await response.json(),
+    );
+
+    if (!parsed.success) {
+      throw new Error(LOAD_ERROR);
+    }
+
+    missionaries.push(...parsed.data.missionaries);
+
+    if (parsed.data.missionaries.length < PAGE_SIZE) {
+      return missionaries;
+    }
   }
 }
 

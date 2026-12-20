@@ -1,8 +1,32 @@
 import { describe, expect, it } from "vitest";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 
 type SnapshotInput = Parameters<typeof buildDonorPortalSnapshot>[0];
+
+const donorDetails = {
+  name: null,
+  email: null,
+  phone: null,
+  mobile: null,
+  preferred_contact: null,
+  avatar_url: null,
+  location: null,
+  total_given: null,
+  first_gift_date: null,
+  last_gift_date: null,
+  last_gift_amount: null,
+  gift_count: null,
+  frequency: null,
+  joined_date: null,
+  receipt_email_frequency: null,
+  default_update_frequency: null,
+  preferred_language: null,
+  do_not_contact: null,
+  do_not_email: null,
+  has_active_pledge: null,
+};
 
 function donationRow(id: string, status: string, amount: number) {
   return {
@@ -27,7 +51,7 @@ function donationRow(id: string, status: string, amount: number) {
 
 describe("donor portal gift status", () => {
   it("names each gift Paid, Processing, Failed or Refunded, and counts only paid gifts this year", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "profile-1",
@@ -40,6 +64,7 @@ describe("donor portal gift status", () => {
         avatar_url: null,
       },
       donor: {
+        ...donorDetails,
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "profile-1",
@@ -47,14 +72,16 @@ describe("donor portal gift status", () => {
         giving_preferences: {},
       },
       donations: [
-        donationRow("paid", "completed", 5_000),
-        donationRow("processing", "pending", 2_000),
-        donationRow("failed", "failed", 3_000),
-        donationRow("refunded", "refunded", 4_000),
+        donationRow("paid", "completed", 5000),
+        donationRow("processing", "pending", 2000),
+        donationRow("failed", "failed", 3000),
+        donationRow("refunded", "refunded", 4000),
       ],
       pledges: [],
       feedPreferences: null,
-    } as unknown as SnapshotInput);
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
 
     expect(snapshot.donations.map((gift) => [gift.id, gift.status])).toEqual([
       ["paid", "Paid"],
@@ -62,13 +89,13 @@ describe("donor portal gift status", () => {
       ["failed", "Failed"],
       ["refunded", "Refunded"],
     ]);
-    expect(snapshot.summary.yearToDateCents).toBe(5_000);
+    expect(snapshot.summary.yearToDateCents).toBe(5000);
   });
 });
 
 describe("donor portal gift recipient", () => {
   it("names an unnamed missionary by the fund the gift went to", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "p",
@@ -81,6 +108,7 @@ describe("donor portal gift recipient", () => {
         avatar_url: null,
       },
       donor: {
+        ...donorDetails,
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "p",
@@ -89,14 +117,17 @@ describe("donor portal gift recipient", () => {
       },
       donations: [
         {
-          ...donationRow("g", "completed", 3_000),
+          ...donationRow("g", "completed", 3000),
           fund: { id: "f", name: "Nairobi Water Wells" },
           missionary: { id: "m", worker_public_name: null, profile: null },
         },
       ],
       pledges: [],
       feedPreferences: null,
-    } as unknown as SnapshotInput);
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
+
     expect(snapshot.donations[0]?.missionary).toEqual({
       id: "m",
       name: "Nairobi Water Wells",
@@ -111,9 +142,10 @@ describe("donor portal worker names (AL-2678 r1)", () => {
     worker_public_name: name,
     profile: { id: "worker-profile", avatar_url: null },
   });
+
   const pledgeRow = (id: string, missionary: ReturnType<typeof worker>) => ({
     id,
-    amount: 1_000,
+    amount: 1000,
     currency: "usd",
     frequency: "monthly",
     status: "active",
@@ -133,7 +165,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
   });
 
   it("names a gift's and a recurring gift's worker by worker_public_name only, and a worker with none as Missionary support, or by the gift's fund", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "p",
@@ -146,6 +178,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
         avatar_url: null,
       },
       donor: {
+        ...donorDetails,
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "p",
@@ -154,15 +187,15 @@ describe("donor portal worker names (AL-2678 r1)", () => {
       },
       donations: [
         {
-          ...donationRow("cedar", "completed", 1_000),
+          ...donationRow("cedar", "completed", 1000),
           missionary: worker("Cedar"),
         },
         {
-          ...donationRow("none", "completed", 1_000),
+          ...donationRow("none", "completed", 1000),
           missionary: worker(null),
         },
         {
-          ...donationRow("fund", "completed", 1_000),
+          ...donationRow("fund", "completed", 1000),
           fund: { id: "f", name: "Clean Water" },
           missionary: worker(null),
         },
@@ -172,7 +205,10 @@ describe("donor portal worker names (AL-2678 r1)", () => {
         pledgeRow("pn", worker(null)),
       ],
       feedPreferences: null,
-    } as unknown as SnapshotInput);
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
+
     expect(
       snapshot.donations.map((g) => [
         g.id,
@@ -199,7 +235,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
 
 describe("donor portal model", () => {
   it("builds a self-service snapshot from owned donor data only", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "profile-1",
@@ -310,7 +346,9 @@ describe("donor portal model", () => {
         },
       ],
       feedPreferences: null,
-    });
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
 
     expect(snapshot.profile.displayName).toBe("Ada Lovelace");
     expect(snapshot.summary.yearToDateCents).toBe(10_000);
@@ -326,7 +364,7 @@ describe("donor portal model", () => {
         type: "missionary",
       },
     });
-    expect("receiptUrl" in snapshot.donations[0]!).toBe(false);
+    expect("receiptUrl" in defined(snapshot.donations[0])).toBe(false);
     expect(snapshot.donations[1]?.status).toBe("Processing");
     expect(snapshot.donations.map((gift) => gift.method)).toEqual([
       "Saved payment method",
@@ -365,7 +403,7 @@ describe("donor portal model", () => {
 
   it("B1: groups distinct Stripe-backed pledges separately by opaque pledge ID without colliding with offline pledges or exposing processor IDs", () => {
     const basePledge = {
-      amount: 5_000,
+      amount: 5000,
       currency: "usd",
       frequency: "monthly",
       status: "active",
@@ -374,13 +412,14 @@ describe("donor portal model", () => {
       next_payment_date: "2026-06-01",
       next_charge_at: null,
       payment_method: "card",
-      total_paid: 5_000,
+      total_paid: 5000,
       total_expected: 60_000,
       payments_completed: 1,
       payments_remaining: 11,
       fund: null,
       missionary: null,
     };
+
     const snapshot = buildDonorPortalSnapshot({
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
@@ -516,6 +555,7 @@ describe("donor portal model", () => {
         email: "   ",
       },
     });
+
     expect(partsFallback.profile.displayName).toBe("Ada");
     expect(partsFallback.profile.email).toBeNull();
 
@@ -533,6 +573,7 @@ describe("donor portal model", () => {
         email: "   ",
       },
     });
+
     expect(defaultFallback.profile.displayName).toBe("Donor");
     expect(defaultFallback.profile.email).toBeNull();
   });

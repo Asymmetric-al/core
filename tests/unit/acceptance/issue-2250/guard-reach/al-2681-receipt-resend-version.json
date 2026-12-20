@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2681 staff receipt requests. The command binds the active assignment, gift and current receipt under the gift lock. Replays read the caller-scoped status. Worker pickup and failure recording require the same organization, staged gift and active dispatch. No private table or profile column grant changes."
+  ],
+  "entries": [
+    "private.receipt_request_projection(uuid,uuid) EXECUTE",
+    "private.receipt_request_work(uuid,uuid,uuid,text) EXECUTE",
+    "private.reserve_receipt_request(tenant_guard.command_context,uuid,uuid,uuid,uuid,jsonb) EXECUTE"
+  ]
+}

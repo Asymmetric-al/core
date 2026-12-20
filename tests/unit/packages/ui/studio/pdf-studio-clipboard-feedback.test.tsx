@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -13,35 +13,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PDFStudioSetupStatus } from "../../../../../packages/ui/components/studio/PDFStudioSetupStatus";
 
-vi.mock("@asym/config/pdf-studio", () => ({
-  getPDFStudioSetupStatus: () => ({
-    status: "not_configured",
-    message: "Configure the PDF editor",
-    features: [],
-    missingFeatures: [],
-    setupUrl: "https://example.com/setup",
-  }),
-  getUnlayerAccountConfig: () => ({
-    environment: "development",
-    projectId: null,
-    allowedDomains: [],
-    isConfigured: false,
-    isWhiteLabel: false,
-  }),
-  PDF_STUDIO_SETUP_INSTRUCTIONS: {
-    steps: [
-      {
-        step: 1,
-        title: "Set project ID",
-        description: "Add the project setting",
-        code: "NEXT_PUBLIC_UNLAYER_PROJECT_ID=123456",
-      },
-    ],
-    whiteLabelSteps: [],
-  },
-}));
+const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
 afterEach(() => {
+  if (clipboard) {
+    Object.defineProperty(navigator, "clipboard", clipboard);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
+
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -58,33 +38,45 @@ async function openSetup() {
 describe("PDF Studio clipboard feedback", () => {
   it("names the copy action and reports success only after the clipboard resolves", async () => {
     let resolveCopy!: () => void;
+
     const writeText = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           resolveCopy = resolve;
         }),
     );
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     await openSetup();
     fireEvent.click(
-      screen.getByRole("button", { name: "Copy Set project ID setting" }),
+      screen.getByRole("button", {
+        name: "Copy Configure Environment setting",
+      }),
     );
     expect(writeText).toHaveBeenCalledWith(
       "NEXT_PUBLIC_UNLAYER_PROJECT_ID=123456",
     );
     expect(screen.queryByText("Setting copied to clipboard.")).toBeNull();
     await act(async () => resolveCopy());
-    expect(
-      await screen.findByText("Setting copied to clipboard."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Setting copied to clipboard."),
+    ).resolves.toBeTruthy();
   });
 
   it("reports clipboard failure without a successful copy announcement", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("Clipboard denied"));
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     await openSetup();
     fireEvent.click(
-      screen.getByRole("button", { name: "Copy Set project ID setting" }),
+      screen.getByRole("button", {
+        name: "Copy Configure Environment setting",
+      }),
     );
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(
@@ -98,9 +90,11 @@ describe("PDF Studio clipboard feedback", () => {
 describe("PDF Studio setup status badge", () => {
   it("says what it opens, so the free-mode note needs no toast on every load", async () => {
     render(<PDFStudioSetupStatus />);
+
     const badge = screen.getByRole("button", {
       name: "Free mode: open PDF Studio setup",
     });
+
     expect(badge.textContent?.trim()).toBe("Free mode");
   });
 });
@@ -108,10 +102,12 @@ describe("PDF Studio setup status badge", () => {
 describe("PDF Studio page", () => {
   it("does not repeat the free-mode badge as a toast each time the editor loads", async () => {
     const { readFileSync } = await import("node:fs");
+
     const source = readFileSync(
       "apps/admin/app/(app)/pdf/page-client.tsx",
-      "utf8",
+      "utf-8",
     );
+
     expect(source).not.toContain("PDF Studio is using the free editor");
   });
 });

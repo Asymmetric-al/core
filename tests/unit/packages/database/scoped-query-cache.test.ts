@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderDocumentScope } from "./scope-fixture";
@@ -29,8 +29,10 @@ const KEY = ["admin", "crm", "records", "infinite"] as const;
 
 async function load() {
   vi.resetModules();
+
   const { getQueryClient } =
     await import("../../../../packages/database/providers/query-client");
+
   return { queryClient: getQueryClient() };
 }
 
@@ -65,5 +67,177 @@ describe("the browser query cache", () => {
     await queryClient.invalidateQueries({ queryKey: ["admin", "crm"] });
 
     expect(queryClient.getQueryState(KEY)?.isInvalidated).toBe(true);
+  });
+});
+
+describe("the missionary partner cache", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps redacted rows and pages within the document's assignment, including a legacy last page", async () => {
+    const { queryClient } = await load();
+
+    const { QueryProvider } =
+      await import("../../../../packages/database/providers/query-provider");
+
+    const { useMissionaryDonorRows } =
+      await import("../../../../packages/database/hooks/missionary-donors");
+
+    const key = ["donors", "missionary", "m1", "redacted"];
+    queryClient.setQueryData(key, {
+      pages: [{ donors: [{ id: "other-tenant" }] }],
+      pageParams: [0],
+    });
+    await renderDocumentScope(A);
+
+    const anonymous = {
+      id: "partner",
+      name: "Anonymous",
+      initials: "A",
+      type: "Individual",
+      status: "Active",
+      total_given: null,
+      last_gift_date: null,
+      last_gift_amount: null,
+      frequency: "Monthly",
+      email: "",
+      phone: "",
+      preferred_contact: null,
+      location: "",
+      address: {},
+      joined_date: "2026-02-21",
+      tags: [],
+      score: 0,
+      activities: [],
+      recurring_donations: [],
+      has_active_pledge: false,
+      is_anonymous: true,
+      extension: { source: "posted" },
+    };
+
+    const partner = {
+      ...anonymous,
+      id: "visible-partner",
+      is_anonymous: false,
+      name: "Visible Partner",
+      initials: "VP",
+      activities: [
+        {
+          id: "legacy-activity",
+          date: null,
+          title: "Legacy note",
+          type: "note",
+          currency: null,
+        },
+      ],
+      recurring_donations: [
+        {
+          id: "legacy-pledge",
+          start_date: null,
+          amount: 2000,
+          currency: "USD",
+          frequency: "Monthly",
+          status: "active",
+          total_paid: 0,
+          total_expected: 12_000,
+          payments_completed: 0,
+          payments_remaining: 6,
+        },
+      ],
+    };
+
+    const send = vi.fn(async (path: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+
+      if (
+        headers.get("x-asym-tenant") !== A.tenantId ||
+        headers.get("x-asym-assignment") !== A.assignmentId
+      ) {
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+      }
+
+      return path.endsWith("offset=0")
+        ? Response.json({
+            donors: [anonymous, partner],
+            hasMore: true,
+            nextOffset: 50,
+          })
+        : Response.json({ donors: null, hasMore: null, nextOffset: "100" });
+    });
+
+    vi.stubGlobal("fetch", send);
+
+    const { result } = renderHook(() => useMissionaryDonorRows("m1"), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() =>
+      expect(result.current.data).toStrictEqual([anonymous, partner]),
+    );
+    expect(result.current.hasMore).toBe(true);
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(send.mock.calls.map(([path]) => path)).toStrictEqual([
+      "/api/missionary/donors?limit=50&offset=0",
+      "/api/missionary/donors?limit=50&offset=50",
+    ]);
+    expect(queryClient.getQueryData(key)).toStrictEqual({
+      pages: [
+        { donors: [anonymous, partner], hasMore: true, nextOffset: 50 },
+        { donors: [], hasMore: false, nextOffset: null },
+      ],
+      pageParams: [0, 50],
+    });
+  });
+
+  it("keeps a missing page list distinct from a denied request", async () => {
+    const { queryClient } = await load();
+
+    const { QueryProvider } =
+      await import("../../../../packages/database/providers/query-provider");
+
+    const { useMissionaryDonorRows } =
+      await import("../../../../packages/database/hooks/missionary-donors");
+
+    await renderDocumentScope(A);
+
+    const send = vi.fn(async () =>
+      Response.json(
+        { error: "Assignment denied", code: "forbidden" },
+        { status: 403 },
+      ),
+    );
+
+    send.mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal("fetch", send);
+
+    const { result, rerender } = renderHook(
+      (id: string) => useMissionaryDonorRows(id),
+      { initialProps: "m1", wrapper: QueryProvider },
+    );
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(["donors", "missionary", "m1", "redacted"]),
+      ).toStrictEqual({
+        pages: [{ donors: [], hasMore: false, nextOffset: null }],
+        pageParams: [0],
+      }),
+    );
+    rerender("m2");
+    await waitFor(() =>
+      expect(result.current.error).toMatchObject({
+        message: "Assignment denied",
+        status: 403,
+        code: "forbidden",
+      }),
+    );
+    expect(
+      queryClient.getQueryData(["donors", "missionary", "m2", "redacted"]),
+    ).toBeUndefined();
   });
 });

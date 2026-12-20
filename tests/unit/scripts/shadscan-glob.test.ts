@@ -13,6 +13,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   scannerArguments,
@@ -27,6 +28,7 @@ import {
 const require = createRequire(import.meta.url);
 const cliRequire = createRequire(require.resolve("@shadscan/cli/package.json"));
 const globURL = pathToFileURL(cliRequire.resolve("tinyglobby")).href;
+
 const preloadURL = new URL(
   "../../../scripts/shadscan-glob.mjs",
   import.meta.url,
@@ -78,9 +80,11 @@ describe("Shadscan Windows glob discovery", () => {
 
   it("does not intercept other importers, dependencies, or operating systems", () => {
     const scannerURL = "file:///scanner/cli.js";
+
     const nextResolve = (specifier: string) => ({
-      url: "original:" + specifier,
+      url: `original:${specifier}`,
     });
+
     for (const [platform, parentURL, specifier] of [
       ["linux", scannerURL, "tinyglobby"],
       ["win32", "file:///scanner/other.js", "tinyglobby"],
@@ -100,6 +104,15 @@ describe("Shadscan Windows glob discovery", () => {
       const fixture = mkdtempSync(
         path.join(os.tmpdir(), "core-shadscan-glob-"),
       );
+
+      if (
+        !path
+          .resolve(fixture)
+          .startsWith(path.join(os.tmpdir(), "core-shadscan-glob-"))
+      ) {
+        throw new Error("Unexpected fixture directory");
+      }
+
       try {
         for (const file of [
           "app/page.tsx",
@@ -115,6 +128,7 @@ describe("Shadscan Windows glob discovery", () => {
           });
           writeFileSync(path.join(fixture, file), "export default null;\n");
         }
+
         const dependency = path.join(fixture, "node_modules/tinyglobby");
         mkdirSync(dependency, { recursive: true });
         writeFileSync(
@@ -123,7 +137,7 @@ describe("Shadscan Windows glob discovery", () => {
         );
         writeFileSync(
           path.join(dependency, "index.mjs"),
-          "export * from " + JSON.stringify(globURL) + ";\n",
+          `export * from ${JSON.stringify(globURL)};\n`,
         );
         writeFileSync(
           path.join(fixture, "other.mjs"),
@@ -146,16 +160,38 @@ describe("Shadscan Windows glob discovery", () => {
           ].join("\n"),
         );
         const vendorBefore = readFileSync(cliRequire.resolve("tinyglobby"));
-        const result = JSON.parse(
-          execFileSync(process.execPath, scannerArguments(binary, fixture), {
-            env: scannerEnvironment(),
-            encoding: "utf8",
-            timeout: 10_000,
-          }),
-        );
+
+        const result = z
+          .looseObject({
+            native: z.array(z.string()),
+            posix: z.array(z.string()),
+            single: z.array(z.string()),
+            other: z.array(z.string()),
+            syncExport: z.string(),
+            options: z.looseObject({
+              followSymbolicLinks: z.boolean(),
+              ignore: z.array(z.string()),
+            }),
+          })
+          .parse(
+            JSON.parse(
+              execFileSync(
+                process.execPath,
+                scannerArguments(binary, fixture),
+                {
+                  env: scannerEnvironment(),
+                  encoding: "utf-8",
+                  timeout: 10_000,
+                },
+              ),
+            ),
+          );
+
         expect(result.native).toEqual(result.posix);
+
         const relative = (file: string) =>
           path.relative(fixture, file).replaceAll("\\", "/");
+
         expect(result.native.map(relative)).toEqual([
           "app/global-error.tsx",
           "app/global-not-found.tsx",
@@ -164,15 +200,25 @@ describe("Shadscan Windows glob discovery", () => {
         ]);
         expect(result.single.map(relative)).toEqual(["app/global-error.tsx"]);
         const appDir = path.resolve(fixture, "app");
+
         const hasLoadingBoundary = (file: string) => {
           let currentDir = path.dirname(file);
+
           while (currentDir.startsWith(appDir)) {
-            if (existsSync(path.join(currentDir, "loading.tsx"))) return true;
-            if (currentDir === appDir) break;
+            if (existsSync(path.join(currentDir, "loading.tsx"))) {
+              return true;
+            }
+
+            if (currentDir === appDir) {
+              break;
+            }
+
             currentDir = path.dirname(currentDir);
           }
+
           return false;
         };
+
         expect(
           result.native
             .filter((file: string) => file.endsWith("page.tsx"))
@@ -186,12 +232,6 @@ describe("Shadscan Windows glob discovery", () => {
           vendorBefore,
         );
       } finally {
-        if (
-          !path
-            .resolve(fixture)
-            .startsWith(path.join(os.tmpdir(), "core-shadscan-glob-"))
-        )
-          throw new Error("Unexpected fixture directory");
         rmSync(fixture, { recursive: true, force: true });
       }
     },

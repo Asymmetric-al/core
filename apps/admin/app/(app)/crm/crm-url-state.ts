@@ -1,3 +1,5 @@
+import { isString } from "../_lib/route-guards";
+
 import type {
   ColumnFiltersState,
   SortingState,
@@ -46,17 +48,21 @@ const OWNED_PARAMS = [
 export function readCrmUrlState(params: URLSearchParams): CrmUrlState {
   const columnFilters: ColumnFiltersState = [];
   const search = params.get("q")?.trim();
+
   if (search) {
     columnFilters.push({ id: SEARCH_FILTER_ID, value: search });
   }
+
   for (const [columnId, param] of LIST_FILTER_PARAMS) {
     const values = params.getAll(param).filter(Boolean);
+
     if (values.length > 0) {
       columnFilters.push({ id: columnId, value: values });
     }
   }
 
   const sortId = params.get("sort");
+
   const sorting =
     sortId && SORTABLE_COLUMN_IDS.has(sortId)
       ? [{ id: sortId, desc: params.get("dir") !== "asc" }]
@@ -78,18 +84,23 @@ export function writeCrmUrlState(
   state: CrmUrlState,
 ): URLSearchParams {
   const params = new URLSearchParams(current);
+
   for (const param of OWNED_PARAMS) {
     params.delete(param);
   }
 
   const valueOf = (id: string) =>
     state.columnFilters.find((filter) => filter.id === id)?.value;
+
   const search = valueOf(SEARCH_FILTER_ID);
-  if (typeof search === "string" && search.trim()) {
+
+  if (isString(search) && search.trim()) {
     params.set("q", search.trim());
   }
+
   for (const [columnId, param] of LIST_FILTER_PARAMS) {
     const values = valueOf(columnId);
+
     if (Array.isArray(values)) {
       for (const value of values) {
         params.append(param, String(value));
@@ -98,6 +109,7 @@ export function writeCrmUrlState(
   }
 
   const sort = state.sorting[0];
+
   if (
     sort &&
     SORTABLE_COLUMN_IDS.has(sort.id) &&
@@ -106,9 +118,11 @@ export function writeCrmUrlState(
     params.set("sort", sort.id);
     params.set("dir", sort.desc ? "desc" : "asc");
   }
+
   if (state.view === "kanban") {
     params.set("view", "board");
   }
+
   return params;
 }
 

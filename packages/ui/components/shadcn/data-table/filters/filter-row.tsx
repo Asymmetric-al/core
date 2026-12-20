@@ -16,14 +16,16 @@ import {
   FilterDateInput,
 } from "./filter-value-inputs";
 import {
-  type FilterCondition,
-  type FilterFieldDefinition,
-  type FilterOperator,
-  type FilterValue,
   OPERATOR_LABELS,
   OPERATORS_BY_TYPE,
   VALUE_LESS_OPERATORS,
   getDefaultValue,
+} from "./types";
+import type {
+  FilterCondition,
+  FilterFieldDefinition,
+  FilterOperator,
+  FilterValue,
 } from "./types";
 import { Button } from "../../button";
 import {
@@ -45,6 +47,110 @@ interface FilterRowProps {
   className?: string;
 }
 
+function FilterValueInput({
+  field,
+  operator,
+  value,
+  onChange,
+}: FilterValueInputProps) {
+  const isMultiSelect = ["in", "not_in"].includes(operator);
+
+  switch (field.type) {
+    case "text": {
+      return (
+        <FilterTextInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+
+    case "number": {
+      return (
+        <FilterNumberInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+
+    case "currency": {
+      return (
+        <FilterCurrencyInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+
+    case "date":
+    case "datetime": {
+      return (
+        <FilterDateInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+
+    case "select": {
+      if (isMultiSelect) {
+        return (
+          <FilterMultiSelectInput
+            field={field}
+            operator={operator}
+            value={value}
+            onChange={onChange}
+          />
+        );
+      }
+
+      return (
+        <FilterSelectInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+
+    case "multi-select": {
+      return (
+        <FilterMultiSelectInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+
+    case "boolean": {
+      return null;
+    }
+
+    default: {
+      return (
+        <FilterTextInput
+          field={field}
+          operator={operator}
+          value={value}
+          onChange={onChange}
+        />
+      );
+    }
+  }
+}
+
 export function FilterRow({
   condition,
   fields,
@@ -61,7 +167,10 @@ export function FilterRow({
   );
 
   const availableOperators = useMemo(() => {
-    if (!field) return [];
+    if (!field) {
+      return [];
+    }
+
     return field.operators ?? OPERATORS_BY_TYPE[field.type] ?? [];
   }, [field]);
 
@@ -75,9 +184,9 @@ export function FilterRow({
   );
 
   const handleOperatorChange = useCallback(
-    (newOperator: string) => {
-      const op = newOperator as FilterOperator;
+    (op: FilterOperator) => {
       onOperatorChange(op);
+
       if (VALUE_LESS_OPERATORS.includes(op)) {
         onValueChange(null);
       } else if (field) {
@@ -88,6 +197,7 @@ export function FilterRow({
             !["in", "not_in"].includes(condition.operator)) ||
           (["in", "not_in"].includes(condition.operator) &&
             !["in", "not_in"].includes(op));
+
         if (needsReset) {
           onValueChange(getDefaultValue(field.type, op));
         }
@@ -104,10 +214,13 @@ export function FilterRow({
       )}
     >
       <Select
-        items={[...fields.map((f) => ({ value: f.id, label: f.label }))]}
+        items={fields.map((f) => ({ value: f.id, label: f.label }))}
         value={condition.field}
         onValueChange={(newFieldId) => {
-          if (newFieldId === null) return;
+          if (newFieldId === null) {
+            return;
+          }
+
           handleFieldChange(newFieldId);
         }}
       >
@@ -124,15 +237,16 @@ export function FilterRow({
       </Select>
 
       <Select
-        items={[
-          ...availableOperators.map((op) => ({
-            value: op,
-            label: OPERATOR_LABELS[op],
-          })),
-        ]}
+        items={availableOperators.map((op) => ({
+          value: op,
+          label: OPERATOR_LABELS[op],
+        }))}
         value={condition.operator}
         onValueChange={(newOperator) => {
-          if (newOperator === null) return;
+          if (newOperator === null) {
+            return;
+          }
+
           handleOperatorChange(newOperator);
         }}
       >
@@ -180,92 +294,4 @@ interface FilterValueInputProps {
   operator: FilterOperator;
   value: FilterValue;
   onChange: (value: FilterValue) => void;
-}
-
-function FilterValueInput({
-  field,
-  operator,
-  value,
-  onChange,
-}: FilterValueInputProps) {
-  const isMultiSelect = ["in", "not_in"].includes(operator);
-
-  switch (field.type) {
-    case "text":
-      return (
-        <FilterTextInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-    case "number":
-      return (
-        <FilterNumberInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-    case "currency":
-      return (
-        <FilterCurrencyInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-    case "date":
-    case "datetime":
-      return (
-        <FilterDateInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-    case "select":
-      if (isMultiSelect) {
-        return (
-          <FilterMultiSelectInput
-            field={field}
-            operator={operator}
-            value={value}
-            onChange={onChange}
-          />
-        );
-      }
-      return (
-        <FilterSelectInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-    case "multi-select":
-      return (
-        <FilterMultiSelectInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-    case "boolean":
-      return null;
-    default:
-      return (
-        <FilterTextInput
-          field={field}
-          operator={operator}
-          value={value}
-          onChange={onChange}
-        />
-      );
-  }
 }

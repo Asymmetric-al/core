@@ -1,114 +1,77 @@
+import { serviceClient, scopedClient } from "./staff-clients";
+import { staffRequests, staffRpc } from "./staff-requests";
+import type { Caller } from "./organization-funds-fixture";
+import { getCurrentScope } from "@sentry/nextjs";
+
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const TENANT = "00000000-0000-4000-8000-0000000000a1";
-const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
-const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
-const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
-const SITE = "00000000-0000-4000-8000-00000000c0c1";
-const SEEDED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
-const DB_TEXT =
-  "tenant_guard: Site management is not active for this assignment";
-
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-  auditLog: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
-
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import type { MockInstance } from "vitest";
+import { z } from "zod";
 import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
 import {
   createSitePost,
   GET as settingsGET,
   POST as createPOST,
 } from "../../../../../packages/api/src/admin/sites/settings";
+import type { SiteCreatedStep } from "../../../../../packages/api/src/admin/sites/settings";
 import { POST as statusPOST } from "../../../../../packages/api/src/admin/sites/status";
+import type { Json } from "@asym/database/types";
 
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
+const USER = "00000000-0000-4000-9000-000000000001";
+const TENANT = "00000000-0000-4000-8000-0000000000a1";
+const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
+const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
+const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
+const SITE = "00000000-0000-4000-8000-00000000c0c1";
+const SEEDED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
+
+const DB_TEXT =
+  "tenant_guard: Site management is not active for this assignment";
+
+const callSite = vi.fn<(fn: string, args: unknown) => Promise<RpcAnswer>>();
+
+const staff = staffRequests(
+  "sites-fixture",
+  async (url, request) =>
+    await staffRpc(url, request, USER, TENANT, async (name, args) => {
+      if (!ROUTES.some((route) => route.rpcName === name)) {
+        throw new Error(`Unexpected Sites RPC ${name}`);
+      }
+
+      return await callSite(name, args);
+    }),
+);
+
+const captured = vi.spyOn(getCurrentScope(), "captureException");
+
+afterAll(() => captured.mockRestore());
 
 type Handler = (request: NextRequest) => Promise<Response>;
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
   isTenantAdmin = false,
-): AuthContext {
-  const staffRole = membershipRole === "staff" ? "development" : null;
-  const assignmentId = isTenantAdmin ? ADMIN_ROW : STAFF_ROW;
+): Caller {
   return {
-    userId: "00000000-0000-4000-9000-000000000001",
+    userId: USER,
     email: "member@example.org",
     tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : membershipRole,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: membershipRole,
-        staffRole,
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId,
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole,
-      staffRole,
-      isTenantAdmin,
-    },
-    assignmentDenial: null,
+    role: membershipRole,
+    staffRole: membershipRole === "staff" ? "development" : null,
+    isTenantAdmin,
+    assignmentId: isTenantAdmin ? ADMIN_ROW : STAFF_ROW,
+    revision: "1",
     profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
   };
 }
 
@@ -117,8 +80,7 @@ const URL_BASE = "https://admin.example.test";
 function getRequest() {
   return new NextRequest(`${URL_BASE}/api/admin/sites`, {
     headers: {
-      authorization: "Bearer sites-fixture",
-      "x-asym-tenant": OTHER_TENANT,
+      ...staff.headers(),
     },
   });
 }
@@ -128,18 +90,19 @@ function postRequest(
   body: unknown,
   contentType = "application/json",
 ) {
+  const text = z.string().safeParse(body);
+
   return new NextRequest(`${URL_BASE}${path}`, {
     method: "POST",
     headers: {
       "content-type": contentType,
-      authorization: "Bearer sites-fixture",
-      "x-asym-tenant": OTHER_TENANT,
+      ...staff.headers(),
     },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body: text.success ? text.data : JSON.stringify(body),
   });
 }
 
-function siteRow(overrides: Record<string, unknown> = {}) {
+function siteRow(overrides: Record<string, Json> = {}) {
   return {
     id: SITE,
     tenant_id: TENANT,
@@ -163,14 +126,14 @@ const WRITES: Route[] = [
   {
     label: "create",
     operation: "admin.sites.create",
-    handler: createPOST as Handler,
+    handler: createPOST,
     request: () => postRequest("/api/admin/sites", { name: "Spanish site" }),
     rpcName: "create_site",
   },
   {
     label: "status",
     operation: "admin.sites.status",
-    handler: statusPOST as Handler,
+    handler: statusPOST,
     request: () =>
       postRequest("/api/admin/sites/status", {
         siteId: SITE,
@@ -181,7 +144,7 @@ const WRITES: Route[] = [
   {
     label: "brand",
     operation: "admin.sites.brand",
-    handler: brandPOST as Handler,
+    handler: brandPOST,
     request: () =>
       postRequest("/api/admin/sites/brand", { displayName: "Hope Givers" }),
     rpcName: "set_account_brand",
@@ -192,21 +155,44 @@ const ROUTES: Route[] = [
   {
     label: "read",
     operation: "admin.sites.read",
-    handler: settingsGET as Handler,
+    handler: settingsGET,
     request: getRequest,
     rpcName: "tenant_site_settings_v2",
   },
   ...WRITES,
 ];
 
-function sessionAnswering(answer: (fn: string, args: unknown) => unknown) {
+type RpcAnswer = {
+  data: unknown;
+  error: {
+    code: string;
+    message: string;
+    details?: string;
+    hint?: string;
+  } | null;
+};
+
+function sessionAnswering(answer: (fn: string, args: unknown) => RpcAnswer) {
   const rpc = vi.fn(async (fn: string, args: unknown) => answer(fn, args));
-  h.session.mockResolvedValue({ rpc });
+  callSite.mockImplementation(rpc);
+
   return rpc;
 }
 
+const responseBody = z.looseObject({
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+
 async function bodyOf(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
+  return responseBody.parse(await response.json());
+}
+
+function routeIn(routes: readonly Route[], label: string): Route {
+  const route = routes.find((r) => r.label === label);
+  assert.isDefined(route, `the ${label} route`);
+
+  return route;
 }
 
 function expectNoStore(response: Response, label: string) {
@@ -217,7 +203,7 @@ function serializedForLogs(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item instanceof Error
       ? {
-          ...item,
+          ...Object.fromEntries(Object.entries(item)),
           name: item.name,
           message: item.message,
           stack: item.stack,
@@ -227,14 +213,11 @@ function serializedForLogs(value: unknown): string {
   );
 }
 
-let consoleError: ReturnType<typeof vi.spyOn>;
+let consoleError: MockInstance<typeof console.error>;
 
 beforeEach(() => {
-  h.auth.mockReset();
-  h.session.mockReset();
-  h.serviceKeyUsed.mockReset();
-  h.captureError.mockReset();
-  h.auditLog.mockReset();
+  callSite.mockReset();
+  captured.mockClear();
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -246,40 +229,47 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   it.each(ROUTES)(
     "$label: refuses a member without sites.manage with 403 before any database call, with no-store",
     async (route) => {
+      staff.select(makeAuth("staff", true));
+      const forged = route.request();
+      forged.headers.set("x-asym-tenant", OTHER_TENANT);
+      const refused = await route.handler(forged);
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get("x-asym-scope-refused")).toBe("no_assignment");
+      expect(scopedClient).not.toHaveBeenCalled();
+      expect(callSite).not.toHaveBeenCalled();
+
       for (const auth of [
         makeAuth("staff", false),
         makeAuth("missionary"),
         makeAuth("donor"),
       ]) {
-        h.auth.mockResolvedValue(auth);
+        staff.select(auth);
         const rpc = sessionAnswering(() => ({ data: null, error: null }));
         const response = await route.handler(route.request());
         expect(response.status, auth.role ?? "").toBe(403);
         expectNoStore(response, route.label);
         expect(rpc).not.toHaveBeenCalled();
-        expect(h.session).not.toHaveBeenCalled();
+        expect(scopedClient).not.toHaveBeenCalled();
       }
-      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+
+      expect(serviceClient).not.toHaveBeenCalled();
     },
   );
 
   it.each(ROUTES)(
     "$label: answers an unauthenticated request 401 with no-store",
     async (route) => {
-      h.auth.mockResolvedValue({
-        ...makeAuth("staff", true),
-        isAuthenticated: false,
-        userId: null,
-      });
+      staff.select(null);
       const response = await route.handler(route.request());
       expect(response.status).toBe(401);
       expectNoStore(response, route.label);
-      expect(h.session).not.toHaveBeenCalled();
+      expect(scopedClient).not.toHaveBeenCalled();
     },
   );
 
   it("reads the organization's Sites and brand for auth.tenantId only, 200 with no-store", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const answer = {
       sites: [
         {
@@ -301,37 +291,40 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       ],
       brand: { display_name: "GiveHope" },
     };
+
     const rpc = sessionAnswering(() => ({ data: answer, error: null }));
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
     expectNoStore(response, "read");
-    expect(await bodyOf(response)).toEqual(answer);
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
+    await expect(bodyOf(response)).resolves.toEqual(answer);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
   });
 
   it("reads an organization with no Site and no brand as an empty list and a null brand", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering(() => ({ data: { sites: [], brand: null }, error: null }));
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
-    expect(await bodyOf(response)).toEqual({ sites: [], brand: null });
+    await expect(bodyOf(response)).resolves.toEqual({ sites: [], brand: null });
   });
 
   it("creates a Site by calling create_site exactly once and no other RPC, 201 with the command's five fields", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const rpc = sessionAnswering(() => ({
       data: siteRow({ name: "Spanish site (stored)" }),
       error: null,
     }));
+
     const response = await createPOST(
       postRequest("/api/admin/sites", { name: "Spanish site" }),
     );
+
     expect(response.status).toBe(201);
     expectNoStore(response, "create");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SITE,
         name: "Spanish site (stored)",
@@ -340,28 +333,30 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         primary_domain: null,
       },
     });
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("create_site", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_site", {
       p_tenant_id: TENANT,
       p_name: "Spanish site",
     });
   });
 
   it("sets a Site's status, 200 with the command's five fields, never the request's", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const rpc = sessionAnswering(() => ({
       data: siteRow({ id: SEEDED_SITE, status: "inactive", name: "Stored" }),
       error: null,
     }));
+
     const response = await statusPOST(
       postRequest("/api/admin/sites/status", {
         siteId: SEEDED_SITE,
         status: "inactive",
       }),
     );
+
     expect(response.status).toBe(200);
     expectNoStore(response, "status");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SEEDED_SITE,
         name: "Stored",
@@ -378,14 +373,17 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   });
 
   it("sets the brand, 200 with the command's display name only, no tenant_id", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const rpc = sessionAnswering(() => ({
       data: { tenant_id: TENANT, display_name: "Hope Givers (stored)" },
       error: null,
     }));
+
     const response = await brandPOST(
       postRequest("/api/admin/sites/brand", { displayName: "Hope Givers" }),
     );
+
     expect(response.status).toBe(200);
     expectNoStore(response, "brand");
     const body = await bodyOf(response);
@@ -434,9 +432,9 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   ])(
     "%s: refuses the body %j with 400 INVALID_REQUEST and no RPC",
     async (label, path, body) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
-      const route = WRITES.find((r) => r.label === label)!;
+      const route = routeIn(WRITES, label);
       const response = await route.handler(postRequest(path, body));
       expect(response.status).toBe(400);
       expectNoStore(response, label);
@@ -448,12 +446,14 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   it.each(WRITES)(
     "$label: keeps ensureJsonBody's 415 for a non-JSON type and 400 for bad JSON, with no RPC",
     async (route) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
       const path = new URL(route.request().url).pathname;
+
       const wrongType = await route.handler(
         postRequest(path, "name=x", "text/plain"),
       );
+
       expect(wrongType.status).toBe(415);
       expectNoStore(wrongType, route.label);
       const badJson = await route.handler(postRequest(path, "{not json"));
@@ -463,7 +463,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     },
   );
 
-  const REFUSED_NAMES: Array<[string, string]> = [
+  const REFUSED_NAMES: [string, string][] = [
     ["empty", ""],
     ["a leading space", " a"],
     ["a trailing space", "a "],
@@ -488,9 +488,9 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   )(
     "%s: refuses a name with %s as 400 INVALID_NAME, untrimmed, with no RPC",
     async (label, _what, body) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
-      const route = WRITES.find((r) => r.label === label)!;
+      const route = routeIn(WRITES, label);
       const path = new URL(route.request().url).pathname;
       const response = await route.handler(postRequest(path, body));
       expect(response.status).toBe(400);
@@ -505,7 +505,8 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   );
 
   const ASTRAL = "\u{1F30D}";
-  const ACCEPTED_NAMES: Array<[string, string]> = [
+
+  const ACCEPTED_NAMES: [string, string][] = [
     [
       "160 code points with an astral character counted once",
       `${ASTRAL}${"a".repeat(159)}`,
@@ -520,26 +521,44 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       ["brand", what, value],
     ]),
   )("%s: sends %s exactly as typed", async (label, _what, value) => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
+
     const rpc = sessionAnswering((fn) =>
       fn === "create_site"
         ? { data: siteRow({ name: value }), error: null }
         : { data: { tenant_id: TENANT, display_name: value }, error: null },
     );
-    const route = WRITES.find((r) => r.label === label)!;
+
+    const route = routeIn(WRITES, label);
     const path = new URL(route.request().url).pathname;
+
     const response = await route.handler(
       postRequest(
         path,
         label === "create" ? { name: value } : { displayName: value },
       ),
     );
+
     expect(response.status).toBe(label === "create" ? 201 : 200);
-    const args = rpc.mock.calls[0]![1] as Record<string, unknown>;
-    expect(args[label === "create" ? "p_name" : "p_display_name"]).toBe(value);
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).toHaveProperty(
+      label === "create" ? "p_name" : "p_display_name",
+      value,
+    );
   });
 
-  const ERROR_MAP: Array<[string, string, number, string | null]> = [
+  const TEXTS = {
+    NOT_PERMITTED: "You can't manage Sites in this organization.",
+    SITE_NOT_FOUND:
+      "This Site isn't in this organization any more. Reload to see the current list.",
+    DEFAULT_SITE_ALWAYS_ACTIVE: "The default Site is always active.",
+    INVALID_NAME:
+      "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
+    SITES_UNAVAILABLE: "Sites can't be loaded or changed right now. Try again.",
+  };
+
+  const ERROR_MAP: [string, string, number, keyof typeof TEXTS][] = [
     ["read", "42501", 403, "NOT_PERMITTED"],
     ["read", "22004", 500, "SITES_UNAVAILABLE"],
     ["read", "PGRST202", 500, "SITES_UNAVAILABLE"],
@@ -560,20 +579,10 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     ["brand", "XX000", 500, "SITES_UNAVAILABLE"],
   ];
 
-  const TEXTS: Record<string, string> = {
-    NOT_PERMITTED: "You can't manage Sites in this organization.",
-    SITE_NOT_FOUND:
-      "This Site isn't in this organization any more. Reload to see the current list.",
-    DEFAULT_SITE_ALWAYS_ACTIVE: "The default Site is always active.",
-    INVALID_NAME:
-      "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
-    SITES_UNAVAILABLE: "Sites can't be loaded or changed right now. Try again.",
-  };
-
   it.each(ERROR_MAP)(
     "%s: answers SQLSTATE %s with %i %s and a fixed text, never the database's",
     async (label, sqlstate, status, code) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       sessionAnswering(() => ({
         data: null,
         error: {
@@ -583,7 +592,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
           hint: "tenant_guard: hint",
         },
       }));
-      const route = ROUTES.find((r) => r.label === label)!;
+      const route = routeIn(ROUTES, label);
       const response = await route.handler(route.request());
       expect(response.status).toBe(status);
       expectNoStore(response, label);
@@ -591,48 +600,49 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       expect(text).not.toContain("tenant_guard:");
       const body = await bodyOf(response);
       expect(body.code).toBe(code);
-      expect(body.error).toBe(TEXTS[code!]);
+      expect(body.error).toBe(TEXTS[code]);
+
       const logged = serializedForLogs([
         consoleError.mock.calls,
-        h.captureError.mock.calls,
+        captured.mock.calls,
       ]);
+
       expect(logged).not.toContain("tenant_guard:");
-      if (status === 500) {
-        expect(h.captureError).toHaveBeenCalledTimes(1);
-        const diagnostic = h.captureError.mock.calls[0]![1] as {
-          code: string | null;
-          status: number;
-        };
-        expect(diagnostic.code).toBe(sqlstate);
-        expect(diagnostic.status).toBe(500);
-        expect(
-          consoleError.mock.calls.filter((call: unknown[]) =>
-            String(call[0]).startsWith(`[${route.operation}]`),
-          ),
-        ).toHaveLength(1);
-      } else {
-        expect(h.captureError).not.toHaveBeenCalled();
-      }
+      expect(captured).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
+
+      expect(
+        captured.mock.calls.map((call) => call[1]?.captureContext),
+      ).toMatchObject(
+        status === 500 ? [{ extra: { code: sqlstate, status: 500 } }] : [],
+      );
+
+      expect(
+        consoleError.mock.calls.filter((call: unknown[]) =>
+          String(call[0]).startsWith(`[${route.operation}]`),
+        ),
+      ).toHaveLength(status === 500 ? 1 : 0);
     },
   );
 
   it.each(WRITES)(
     "$label: reports a 500 once with no name, display name or body in the log",
     async (route) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       sessionAnswering(() => ({
         data: null,
         error: { code: "XX000", message: "Spanish site Hope Givers" },
       }));
       const response = await route.handler(route.request());
       expect(response.status).toBe(500);
+
       const logged = serializedForLogs([
         consoleError.mock.calls,
-        h.captureError.mock.calls,
+        captured.mock.calls,
       ]);
+
       expect(logged).not.toContain("Spanish site");
       expect(logged).not.toContain("Hope Givers");
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(captured).toHaveBeenCalledOnce();
     },
   );
 
@@ -705,29 +715,31 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   ])(
     "answers %s 500 SITES_UNAVAILABLE, reported once",
     async (_what, label, data) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       sessionAnswering(() => ({ data, error: null }));
-      const route = ROUTES.find((r) => r.label === label)!;
+      const route = routeIn(ROUTES, label);
       const response = await route.handler(route.request());
       expect(response.status).toBe(500);
       expectNoStore(response, label);
       const body = await bodyOf(response);
       expect(body.code).toBe("SITES_UNAVAILABLE");
       expect(JSON.stringify(body)).not.toContain(OTHER_TENANT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(captured).toHaveBeenCalledOnce();
     },
   );
 
   it("accepts a write row whose tenant_id differs only in letter case", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     const upper = "00000000-0000-4000-8000-0000000000A1";
     sessionAnswering(() => ({
       data: siteRow({ tenant_id: upper }),
       error: null,
     }));
+
     const response = await createPOST(
       postRequest("/api/admin/sites", { name: "Spanish site" }),
     );
+
     expect(response.status).toBe(201);
   });
 });
@@ -737,13 +749,20 @@ describe("AL-2676 WP3b part 3, last round: the privacy assertions read an Error'
     const planted = new Error("tenant_guard: Spanish site", {
       cause: new Error("Hope Givers"),
     });
+
     const logged = [["[admin.sites.create] Request failed", planted]];
     expect(JSON.stringify(logged)).not.toContain("Spanish site");
     const seen = serializedForLogs(logged);
     expect(seen).toContain("tenant_guard: Spanish site");
     expect(seen).toContain("Hope Givers");
-    expect(seen).toContain(planted.stack!.split("\n")[1]!.trim());
-    expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow();
+    const { stack } = planted;
+    assert.isDefined(stack, "the planted Error has a stack");
+    const entry = stack.split("\n")[1];
+    assert.isDefined(entry);
+    expect(seen).toContain(entry.trim());
+    expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow(
+      /tenant_guard:/,
+    );
     expect(serializedForLogs({ plain: "value", count: 1 })).toBe(
       JSON.stringify({ plain: "value", count: 1 }),
     );
@@ -782,25 +801,24 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
   }
 
   it("runs the step once after create_site, with the Site's ID, the tenant and a reader of Core on the caller's own token", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     const rpc = answering();
     const seen: unknown[] = [];
-    const step = vi.fn(
-      async ({
-        readSite,
-      }: {
-        readSite: (siteId: string) => Promise<unknown>;
-      }) => {
-        seen.push(await readSite(SITE.toUpperCase()));
-        seen.push(await readSite(OTHER_TENANT));
-      },
-    );
+
+    const step = vi.fn<SiteCreatedStep>(async ({ readSite }) => {
+      seen.push(
+        await readSite(SITE.toUpperCase()),
+        await readSite(OTHER_TENANT),
+      );
+    });
+
     const response = await createSitePost(step)(
       postRequest("/api/admin/sites", { name: "Spanish site" }),
     );
+
     expect(response.status).toBe(201);
     expectNoStore(response, "create");
-    expect(await bodyOf(response)).toEqual({
+    await expect(bodyOf(response)).resolves.toEqual({
       site: {
         id: SITE,
         name: "Spanish site (stored)",
@@ -809,8 +827,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         primary_domain: null,
       },
     });
-    expect(step).toHaveBeenCalledTimes(1);
-    expect(step).toHaveBeenCalledWith(
+    expect(step).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ siteId: SITE, tenantId: TENANT }),
     );
     expect(seen).toEqual([{ id: SITE, tenantId: TENANT }, null]);
@@ -822,30 +839,37 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     expect(rpc).toHaveBeenLastCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("answers 201 with the Site when the step fails after create_site committed, and reports the failure once without its text", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     answering();
+
     const step = vi.fn(async () => {
       throw new Error("Spanish site could not be presented");
     });
+
     const response = await createSitePost(step)(
       postRequest("/api/admin/sites", { name: "Spanish site" }),
     );
+
     expect(response.status).toBe(201);
-    expect(await bodyOf(response)).toMatchObject({ site: { id: SITE } });
-    expect(h.captureError).toHaveBeenCalledTimes(1);
+    await expect(bodyOf(response)).resolves.toMatchObject({
+      site: { id: SITE },
+    });
+    expect(captured).toHaveBeenCalledOnce();
     expect(
       consoleError.mock.calls.filter((call: unknown[]) =>
         String(call[0]).startsWith("[admin.sites.create.presentation]"),
       ),
     ).toHaveLength(1);
+
     const logged = serializedForLogs([
       consoleError.mock.calls,
-      h.captureError.mock.calls,
+      captured.mock.calls,
     ]);
+
     expect(logged).not.toContain("could not be presented");
   });
 
@@ -861,49 +885,55 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
       500,
     ],
   ])("never runs the step when %s", async (_label, answer, status) => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering(() => answer);
     const step = vi.fn();
+
     const response = await createSitePost(step)(
       postRequest("/api/admin/sites", { name: "Spanish site" }),
     );
+
     expect(response.status).toBe(status);
     expect(step).not.toHaveBeenCalled();
   });
 
   it("gives the step a reader that throws when Core's read fails, so the step can only refuse", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering((fn) =>
       fn === "create_site"
         ? { data: siteRow(), error: null }
         : { data: null, error: { code: "XX000", message: DB_TEXT } },
     );
     let read: Promise<unknown> | undefined;
+
     const response = await createSitePost(async ({ readSite }) => {
       read = readSite(SITE);
       await read.catch(() => undefined);
     })(postRequest("/api/admin/sites", { name: "Spanish site" }));
+
     expect(response.status).toBe(201);
-    await expect(read).rejects.toThrow();
+    await expect(read).rejects.toThrow("Core could not read the Sites.");
   });
 });
 
-it.each([
+test.each([
   ["SESSION_EXPIRED", 401, null],
   ["FRESH_PROOF_REQUIRED", 403, "required"],
 ] as const)(
   "returns the same staff challenge if the command reports %s after admission",
   async (hint, status, challenge) => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering(() => ({
       data: null,
       error: { code: "42501", hint, message: "Staff verification required." },
     }));
+
     const response = await brandPOST(
       postRequest("/api/admin/sites/brand", { displayName: "Fixture" }),
     );
+
     expect(response.status).toBe(status);
-    expect(await bodyOf(response)).toMatchObject({ code: hint });
+    await expect(bodyOf(response)).resolves.toMatchObject({ code: hint });
     expect(response.headers.get("x-asym-fresh-proof")).toBe(challenge);
     expectNoStore(response, hint);
   },

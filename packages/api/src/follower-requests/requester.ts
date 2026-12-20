@@ -1,6 +1,6 @@
 import { custodyImagePath } from "@asym/database/media-address";
 
-import { isWithheldFromWorker } from "../missionary-portal/redaction";
+import { isNamedToWorker } from "../missionary-portal/redaction";
 
 export type FollowerRequestDonor = {
   id?: string | null;
@@ -36,12 +36,18 @@ export function donorOfRequest(row: FollowerRequestRow): FollowerRequestDonor {
   };
 }
 
+export interface ResolvedRequester {
+  donor: FollowerRequestDonor | null;
+  shown: boolean;
+}
+
 export function requesterOf(
   donor: FollowerRequestDonor[] | FollowerRequestDonor | null | undefined,
-): { donor: FollowerRequestDonor | null; shown: boolean } {
+): ResolvedRequester {
   const resolved = (Array.isArray(donor) ? donor[0] : donor) ?? null;
+
   return {
     donor: resolved,
-    shown: resolved !== null && !isWithheldFromWorker(resolved.named_to_worker),
+    shown: resolved !== null && isNamedToWorker(resolved.named_to_worker),
   };
 }

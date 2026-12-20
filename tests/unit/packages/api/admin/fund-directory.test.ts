@@ -1,63 +1,81 @@
-import { describe, expect, it, vi } from "vitest";
+import { serviceClient as getAdminClientMock } from "./staff-clients";
+import { offlineRequests } from "./staff-requests";
+import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
+import { createFundDirectoryGet } from "../../../../../packages/api/src/admin/fund-directory";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
-    throw new Error("getAdminClient must not be called");
-  }),
-}));
+let readFunds: (url: URL, request: Request) => Promise<Response>;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: () => {
-    throw new Error(
-      "fund-directory must use withOperation, not withPlatformOperation",
-    );
-  },
-}));
-
-import { GET } from "../../../../../packages/api/src/admin/fund-directory";
-
-type Call = [method: string, ...args: unknown[]];
-
-function recordingClient(rows: unknown[] = []) {
-  const calls: Call[] = [];
-  const query: Record<string, unknown> = {};
-  for (const method of ["select", "order", "range", "eq", "ilike", "is"]) {
-    query[method] = (...args: unknown[]) => {
-      calls.push([method, ...args]);
-      return query;
-    };
-  }
-  query.then = (resolve: (value: unknown) => unknown) =>
-    resolve({ data: rows, error: null });
-  return {
-    calls,
-    client: {
-      from: (table: string) => {
-        calls.push(["from", table]);
-        return query;
-      },
-    },
-  };
-}
-
-const handler = GET as unknown as (context: unknown) => Promise<Response>;
+offlineRequests(async (url, request) => await readFunds(url, request));
 
 async function callDirectory(
   url: string,
-  auth: { role: string; tenantId: string },
+  auth: { role: "admin" | "super_admin"; tenantId: string },
 ) {
-  const { calls, client } = recordingClient([{ id: "fund-1" }]);
-  const response = await handler({
-    sessionClient: client,
-    auth,
-    request: new Request(url),
-  });
+  const GET = createFundDirectoryGet(async () => ({
+    ...auth,
+    userId: "user-1",
+    profileId: "profile-1",
+    email: null,
+    isAuthenticated: true,
+    memberships: [
+      {
+        role: "staff",
+        staffRole: "development",
+        tenantId: auth.tenantId,
+        isActive: true,
+        isTenantAdmin: true,
+      },
+    ],
+    assignment: {
+      assignmentId: "assignment-1",
+      userId: "user-1",
+      tenantId: auth.tenantId,
+      revision: "1",
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+    },
+  }));
+
+  const calls: [string, ...unknown[]][] = [];
+
+  readFunds = async ({ pathname, searchParams }, request) => {
+    if (
+      request.method !== "GET" ||
+      pathname !== "/rest/v1/funds" ||
+      request.headers.get("authorization") !== "Bearer directory" ||
+      request.headers.get("x-asym-tenant") !== auth.tenantId ||
+      request.headers.get("x-asym-assignment") !== "assignment-1"
+    ) {
+      throw new Error("Unexpected fund directory request");
+    }
+
+    calls.push(["from", pathname.slice("/rest/v1/".length)]);
+
+    for (const [key, filter] of searchParams) {
+      if (filter.startsWith("eq.")) {
+        calls.push(["eq", key, filter.slice(3)]);
+      }
+
+      if (filter.startsWith("ilike.")) {
+        calls.push(["ilike", key, filter.slice(6)]);
+      }
+
+      if (filter === "is.null") {
+        calls.push(["is", key, null]);
+      }
+    }
+
+    return Response.json([{ id: "fund-1" }]);
+  };
+
+  const response = await GET(
+    new NextRequest(url, { headers: { authorization: "Bearer directory" } }),
+  );
+
   expect(getAdminClientMock).not.toHaveBeenCalled();
+
   return { calls, response };
 }
 
@@ -70,9 +88,11 @@ describe("admin fund directory", () => {
 
     expect(response.status).toBe(200);
     expect(calls).toContainEqual(["is", "system_purpose", null]);
+
     const tenantFilters = calls.filter(
       ([method, column]) => method === "eq" && column === "tenant_id",
     );
+
     expect(tenantFilters).toEqual([["eq", "tenant_id", "tenant-own"]]);
   });
 
@@ -83,9 +103,11 @@ describe("admin fund directory", () => {
     );
 
     expect(response.status).toBe(200);
+
     const tenantFilters = calls.filter(
       ([method, column]) => method === "eq" && column === "tenant_id",
     );
+
     expect(tenantFilters).toEqual([["eq", "tenant_id", "tenant-own"]]);
   });
 

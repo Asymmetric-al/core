@@ -2,7 +2,7 @@
 
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import {
   StudioPreviewDeviceToggle,
@@ -12,7 +12,7 @@ import {
 
 afterEach(cleanup);
 
-it("keeps the document name visible at every width without an inert Templates crumb", () => {
+test("keeps the document name visible at every width without an inert Templates crumb", () => {
   render(
     <StudioTemplateBreadcrumb
       name="Quarterly newsletter"
@@ -25,8 +25,8 @@ it("keeps the document name visible at every width without an inert Templates cr
   );
 });
 
-it("opens the template picker only when a working callback is supplied", () => {
-  const onOpenTemplates = vi.fn();
+test("opens the template picker only when a working callback is supplied", () => {
+  const onOpenTemplates = vi.fn<() => void>();
   render(
     <StudioTemplateBreadcrumb
       name="Quarterly newsletter"
@@ -38,15 +38,17 @@ it("opens the template picker only when a working callback is supplied", () => {
   expect(onOpenTemplates).toHaveBeenCalledOnce();
 });
 
-it("keeps preview and save actions explicitly named when visible labels collapse", () => {
-  const onChange = vi.fn();
-  const onSave = vi.fn();
+test("keeps preview and save actions explicitly named when visible labels collapse", () => {
+  const onChange = vi.fn<() => void>();
+  const onSave = vi.fn<() => void>();
+
   const view = render(
     <TooltipProvider>
       <StudioPreviewDeviceToggle value="desktop" onChange={onChange} />
       <StudioSaveButton onClick={onSave} disabled={false} isSaving={false} />
     </TooltipProvider>,
   );
+
   const desktop = screen.getByRole("button", { name: "Desktop preview" });
   const mobile = screen.getByRole("button", { name: "Mobile preview" });
   expect(desktop.getAttribute("aria-label")).toBe("Desktop preview");
@@ -69,7 +71,7 @@ it("keeps preview and save actions explicitly named when visible labels collapse
   expect(onSave).not.toHaveBeenCalled();
 });
 
-it("announces unsaved document state without requiring hover", () => {
+test("announces unsaved document state without requiring hover", () => {
   render(
     <TooltipProvider>
       <StudioTemplateBreadcrumb name="Quarterly newsletter" hasUnsavedChanges />
@@ -79,10 +81,10 @@ it("announces unsaved document state without requiring hover", () => {
   expect(screen.getByText("Quarterly newsletter")).toBeTruthy();
 });
 
-it("advertises the Save shortcut it is given", () => {
+test("advertises the Save shortcut it is given", () => {
   render(
     <StudioSaveButton
-      onClick={vi.fn()}
+      onClick={vi.fn<() => void>()}
       disabled={false}
       isSaving={false}
       aria-keyshortcuts="Control+S"

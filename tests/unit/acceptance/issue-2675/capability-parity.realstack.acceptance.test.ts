@@ -9,10 +9,19 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import { readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -24,6 +33,10 @@ import { CAPABILITY_REGISTRY } from "../../../../packages/auth/capabilities/regi
 
 import type { MembershipRole, StaffSubrole } from "@asym/database/types";
 
+function isCapability(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 const SUBROLES: StaffSubrole[] = [
   "finance",
   "mobilizer",
@@ -33,7 +46,7 @@ const SUBROLES: StaffSubrole[] = [
 ];
 
 /** Every assignment shape a membership row can take, with the flag on staff rows. */
-const SHAPES: {
+const ASSIGNMENTS: {
   label: string;
   role: MembershipRole;
   staffRole: StaffSubrole | null;
@@ -62,10 +75,7 @@ const SHAPES: {
 ];
 
 /** Plan 5.4: each new capability and its default holders. */
-const NEW_CAPABILITIES: Record<
-  string,
-  (shape: (typeof SHAPES)[number]) => boolean
-> = {
+const NEW_CAPABILITIES = {
   "people.manage_members": (s) => s.isTenantAdmin,
   "people.erase": (s) => s.isTenantAdmin,
   "sites.manage": (s) => s.isTenantAdmin,
@@ -77,19 +87,25 @@ const NEW_CAPABILITIES: Record<
   "care.access": (s) => s.staffRole === "member_care",
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
-};
+} satisfies Record<
+  string,
+  (assignment: (typeof ASSIGNMENTS)[number]) => boolean
+>;
 
-const registryFor = (shape: (typeof SHAPES)[number], tenantId: string) => [
+const registryFor = (
+  assignment: (typeof ASSIGNMENTS)[number],
+  tenantId: string,
+) => [
   ...resolveAssignmentCapabilities({
     assignmentId: randomUUID(),
     tenantId,
-    membershipRole: shape.role,
-    staffRole: shape.staffRole,
-    isTenantAdmin: shape.isTenantAdmin,
+    membershipRole: assignment.role,
+    staffRole: assignment.staffRole,
+    isTenantAdmin: assignment.isTenantAdmin,
   }),
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -114,21 +130,30 @@ describe("the registry's subjects (no database)", () => {
     const own = SUBROLES.map((s) =>
       ROLE_DEFAULT_BUNDLES[`staff:${s}`].filter((b) => b !== "staff_base"),
     );
+
     expect(own).toEqual(SUBROLES.map((s) => [`staff_${s}`]));
   });
 
   it("registers every new capability of plan 5.4, and the missionary's partners.add, held by member:missionary alone (D-18, AL-2678 WP5 rest, D-16 ruling on Add Partner)", () => {
-    for (const capability of Object.keys(NEW_CAPABILITIES))
+    for (const capability of Object.keys(NEW_CAPABILITIES)) {
       expect(Object.keys(CAPABILITY_REGISTRY)).toContain(capability);
+    }
   });
 });
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 SQL capability function and registry (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
-    const sql: Record<string, string[]> = {};
+    const sql = new Map<string, string[]>();
+
+    const capabilitiesFor = (label: string) => {
+      const capabilities = sql.get(label);
+      assert.isDefined(capabilities, label);
+
+      return capabilities;
+    };
 
     beforeAll(async () => {
       await db.connect();
@@ -137,7 +162,8 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.tenants (id, name, slug) values ($1, 'acc2675 parity', $2)",
         [tenant, `acc2675-parity-${tenant}`],
       );
-      for (const shape of SHAPES) {
+
+      for (const assignment of ASSIGNMENTS) {
         const user = randomUUID();
         await db.query("insert into auth.users (id) values ($1)", [user]);
         await db.query("delete from authz.memberships where user_id = $1", [
@@ -146,54 +172,76 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
            values ($1, $2, $3, $4, $5)`,
-          [user, tenant, shape.role, shape.staffRole, shape.isTenantAdmin],
+          [
+            user,
+            tenant,
+            assignment.role,
+            assignment.staffRole,
+            assignment.isTenantAdmin,
+          ],
         );
+
         const again = await db.query(
           "select authz.assignment_capabilities(id) caps from authz.memberships where user_id = $1",
           [user],
         );
-        sql[shape.label] = again.rows[0].caps as string[];
+
+        const { caps } = readRow(again.rows[0]);
+
+        if (!Array.isArray(caps) || !caps.every(isCapability)) {
+          throw new TypeError("Expected a list of capability names");
+        }
+
+        sql.set(assignment.label, caps);
       }
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
     });
 
-    it.each(SHAPES.map((s) => [s.label, s] as const))(
+    it.each(ASSIGNMENTS.map((s) => [s.label, s] as const))(
       "%s: the SQL function equals the registry",
-      (label, shape) => {
-        expect(sql[label]).toEqual(registryFor(shape, tenant));
+      (label, assignment) => {
+        expect(capabilitiesFor(label)).toEqual(registryFor(assignment, tenant));
       },
     );
 
     it.each(Object.entries(NEW_CAPABILITIES))(
       "%s is held by its default holders and refused to every other sub-role",
       (capability, holds) => {
-        for (const shape of SHAPES) {
-          const expected = holds(shape);
-          expect(sql[shape.label]!.includes(capability), shape.label).toBe(
-            expected,
-          );
+        for (const assignment of ASSIGNMENTS) {
+          const expected = holds(assignment);
           expect(
-            registryFor(shape, tenant).includes(capability),
-            shape.label,
+            capabilitiesFor(assignment.label).includes(capability),
+            assignment.label,
+          ).toBe(expected);
+          expect(
+            registryFor(assignment, tenant).some((key) => key === capability),
+            assignment.label,
           ).toBe(expected);
         }
       },
     );
 
     it("a tenant administrator holds contributions.manage_settings; staff without the flag do not", () => {
-      for (const shape of SHAPES)
+      for (const assignment of ASSIGNMENTS) {
         expect(
-          sql[shape.label]!.includes("contributions.manage_settings"),
-          shape.label,
-        ).toBe(shape.isTenantAdmin);
+          capabilitiesFor(assignment.label).includes(
+            "contributions.manage_settings",
+          ),
+          assignment.label,
+        ).toBe(assignment.isTenantAdmin);
+      }
     });
 
     it("no subject can approve a widening (no holder until Phase 12)", () => {
-      for (const shape of SHAPES)
-        expect(sql[shape.label]).not.toContain("permissions.approve_widening");
+      for (const assignment of ASSIGNMENTS) {
+        expect(capabilitiesFor(assignment.label)).not.toContain(
+          "permissions.approve_widening",
+        );
+      }
     });
   },
 );

@@ -4,8 +4,10 @@ import {
   EVE_SHARED_CONTEXT_CATEGORIES,
   EVE_SHARED_CONTEXT_PROVENANCE_KINDS,
   EVE_SHARED_CONTEXT_RISKS,
-  type EveSharedContextValue,
-  type EveSharedContextWriteInput,
+} from "./types";
+import type {
+  EveSharedContextValue,
+  EveSharedContextWriteInput,
 } from "./types";
 
 function isJsonValue(value: unknown): value is EveSharedContextValue {
@@ -16,9 +18,19 @@ function isJsonValue(value: unknown): value is EveSharedContextValue {
   ) {
     return true;
   }
-  if (typeof value === "number") return Number.isFinite(value);
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  if (typeof value !== "object") return false;
+
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isJsonValue);
+  }
+
+  if (typeof value !== "object") {
+    return false;
+  }
+
   return Object.values(value).every(isJsonValue);
 }
 
@@ -56,11 +68,12 @@ export const eveSharedContextWriteSchema = z
       "contradicts",
       "supersedes",
     ]),
-    relatedClaimIds: z.array(z.string().uuid()).max(20),
+    relatedClaimIds: z.array(z.uuid()).max(20),
   })
   .strict()
   .superRefine((value, context) => {
     const hasRelationship = value.relationship !== "independent";
+
     if (hasRelationship && value.relatedClaimIds.length === 0) {
       context.addIssue({
         code: "custom",
@@ -68,6 +81,7 @@ export const eveSharedContextWriteSchema = z
         path: ["relatedClaimIds"],
       });
     }
+
     if (!hasRelationship && value.relatedClaimIds.length > 0) {
       context.addIssue({
         code: "custom",
@@ -79,10 +93,10 @@ export const eveSharedContextWriteSchema = z
 
 export const eveSharedContextResolutionSchema = z
   .object({
-    conflictId: z.string().uuid(),
+    conflictId: z.uuid(),
     evidence: z.array(eveSharedContextEvidenceSchema).min(1).max(20),
-    outcome: z.string().trim().min(1).max(2_000),
+    outcome: z.string().trim().min(1).max(2000),
     policyId: z.string().trim().min(1).max(200),
-    selectedClaimIds: z.array(z.string().uuid()).min(1).max(20),
+    selectedClaimIds: z.array(z.uuid()).min(1).max(20),
   })
   .strict();

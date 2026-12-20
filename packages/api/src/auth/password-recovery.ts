@@ -31,15 +31,20 @@ export async function GET(request: Request) {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusal();
   }
+
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
 
   const response = callbackRedirect(PASSWORD_RECOVERY_PATHS.reset);
+
   if (code) {
     const supabase = await createClient(null); // Auth only: reads no tenant table.
     // A refused exchange issues no session; the reset screen reports it.
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) markSharedOriginSessionChange(response);
+
+    if (!error) {
+      markSharedOriginSessionChange(response);
+    }
   }
 
   return response;

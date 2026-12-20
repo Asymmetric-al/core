@@ -5,8 +5,8 @@ import {
   hasSharedContributionIssue,
   matchesSharedContributionFilter,
   SHARED_CONTRIBUTION_FILTERS,
-  type SharedContributionFilter,
 } from "../../../../../packages/api/src/admin/contribution-shared/filters";
+import type { SharedContributionFilter } from "../../../../../packages/api/src/admin/contribution-shared/filters";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
@@ -61,9 +61,11 @@ describe("admin/contribution-shared/filters", () => {
         correctionState: "applied",
       }),
     };
+
     const cleanSent = {
       shared: sharedFields({ receiptStatus: "sent", correctionState: "none" }),
     };
+
     const neverSent = {
       shared: sharedFields({
         receiptStatus: "not_sent",
@@ -145,6 +147,7 @@ describe("admin/contribution-shared/filters", () => {
       shared: sharedFields(),
       designationIssues: ["Lines total $240.00 but the gift is $250.00."],
     };
+
     const clean = { shared: sharedFields(), designationIssues: [] };
 
     expect(
@@ -187,14 +190,17 @@ describe("admin/contribution-shared/filters", () => {
       is_recurring: true,
       recurring_interval: "month",
     };
+
     const donor = { id: "donor-1", name: "Alice", email: "a@example.com" };
     const fund = { id: "fund-1", name: "Clean Water Initiative" };
+
     const stagedGift = {
       id: "staged-9",
       status: "posted",
       receipt_status: "sent",
       crm_post_status: "failed",
     };
+
     const corrections = [{ status: "pending" }];
 
     const crmRow = buildCrmGiftHistoryRow({
@@ -205,6 +211,7 @@ describe("admin/contribution-shared/filters", () => {
       stagedGift: { ...stagedGift, twenty_record_id: null },
       corrections,
     });
+
     const hubRow = buildContributionGridRow({
       donation: {
         ...donation,
@@ -236,7 +243,6 @@ describe("admin/contribution-shared/filters", () => {
       stagedGift: {
         ...stagedGift,
         review_reason: null,
-        receipt_send_log_id: null,
       },
       corrections,
     });
@@ -256,8 +262,8 @@ describe("admin/contribution-shared/filters", () => {
       const crmMatch = filterSharedContributions([crmRow], filterSet);
       const hubMatch = filterSharedContributions([hubRow], filterSet);
 
-      expect(crmMatch.length).toBe(hubMatch.length);
-      expect(crmMatch.length).toBe(1);
+      expect(crmMatch).toHaveLength(hubMatch.length);
+      expect(crmMatch).toHaveLength(1);
     }
   });
 

@@ -1,61 +1,55 @@
 // @vitest-environment jsdom
 
+import { NextRequest } from "next/server";
+import {
+  BasePayload,
+  executeAuthStrategies,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
-  rows: [] as Array<Record<string, unknown>>,
+  rows: new Array<ReturnType<typeof row>>(),
   userId: "",
-  scope: {
-    userId: "",
-    tenantId: "",
-    assignmentId: "",
-    addressPrefix: "",
-  },
-  strategies: [] as Array<{
-    name: string;
-    authenticate: (args: never) => Promise<{ user: unknown }>;
-  }>,
-  findByID: vi.fn(),
+  userReads: 0,
+  assignmentReads: 0,
+  afterAdmission: new Array<ReturnType<typeof row>>(),
+  findByID:
+    vi.fn<
+      (args: {
+        user: { tenantId: string; assignmentId: string };
+      }) => Promise<{ id: string; title: string; _status: string } | null>
+    >(),
 }));
 
-vi.mock("next/headers", () => ({ headers: async () => state.headers }));
-vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("not-found");
-  },
-  redirect: (url: string) => {
-    throw new Error(`redirect:${url}`);
-  },
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deliver the signed selection and verified name headers without document claims to the real preview strategy outside a Next request.
+vi.mock("next/headers", () => ({
+  headers: async () => state.headers,
+  cookies: async () =>
+    new NextRequest("https://admin.example.test", { headers: state.headers })
+      .cookies,
 }));
 
-async function runStrategies(args: Record<string, unknown>) {
-  for (const strategy of state.strategies) {
-    const result = await strategy.authenticate(args as never);
-    if (result.user) return result;
-  }
-  return { user: null };
-}
-
-vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
-  createPayloadRequest: async ({
-    req,
-    user,
-  }: {
-    req: Record<string, unknown>;
-    user?: unknown;
-  }) => ({ context: {}, ...req, user: user ?? null }),
-  executeAuthStrategies: async (args: Record<string, unknown>) =>
-    runStrategies(args),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The name-based preview calls connection before resolving its page parameters and has no Next render pass in jsdom.
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  connection: async () => undefined,
 }));
+
+const unexpected: unknown[] = [];
 
 const payloadStore = {
   find: vi.fn(async () => ({ docs: [] })),
@@ -69,25 +63,23 @@ const payloadStore = {
   })),
 };
 
-vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: async () => ({
-    ...payloadStore,
-    authStrategies: state.strategies,
-    auth: async ({ headers, req }: { headers: Headers; req?: object }) =>
-      runStrategies({
-        headers,
-        payload: payloadStore,
-        req: { context: {}, ...(req ?? { headers }) },
-      }),
-    findByID: state.findByID,
-  }),
-}));
-vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
-  requireWebStudioAccess: async () => ({
-    scope: state.scope,
-    organization: { name: "Alpha Mission", canSwitch: true },
-  }),
-}));
+function installDraftStore() {
+  vi.spyOn(BasePayload.prototype, "init").mockImplementation(
+    async ({ config }) => {
+      const payload = new BasePayload();
+      payload.config = await config;
+
+      const principal = payload.config.collections.find(
+        ({ slug }) => slug === payload.config.admin.user,
+      );
+
+      assert.isDefined(principal);
+      payload.authStrategies = principal.auth.strategies;
+
+      return Object.assign(payload, payloadStore, { findByID: state.findByID });
+    },
+  );
+}
 
 const SECRET = "unit-test-preview-on-name-secret";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -110,64 +102,104 @@ function row(id: string, user: string, tenant: string, staffRole: string) {
 
 const P_DEV = row("00000000-0000-4000-8000-000000000a01", P, TA, "development");
 const P_FIN = row("00000000-0000-4000-8000-000000000a02", P, TA, "finance");
+
 const Q_CARE = row(
   "00000000-0000-4000-8000-000000000a03",
   Q,
   TA,
   "member_care",
 );
+
 const R_DEV = row("00000000-0000-4000-8000-000000000b01", R, TB, "development");
 
 async function signedInAs(
   userId: string,
-  rows: Array<ReturnType<typeof row>>,
+  rows: ReturnType<typeof row>[],
   selected: ReturnType<typeof row>,
 ) {
   state.userId = userId;
   state.rows = rows;
-  state.scope = {
-    userId,
-    tenantId: selected.tenant_id,
-    assignmentId: selected.id,
-    addressPrefix: "",
-  };
+  state.afterAdmission = rows;
+  state.userReads = 0;
+  state.assignmentReads = 0;
+
   const cookie = await signWebStudioSelection(
     { tenantId: selected.tenant_id, assignmentId: selected.id },
     SECRET,
   );
+
+  const session = Buffer.from(
+    JSON.stringify({
+      user: { id: userId, email: "staff@example.org" },
+      access_token: "offline-user",
+      refresh_token: "offline-refresh",
+      expires_at: 4_102_444_800,
+    }),
+  ).toString("base64url");
+
   state.headers = new Headers({
-    cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}`,
+    cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}; __Host-sb-example-auth-token=base64-${session}`,
     "x-asym-name-tenant": TA,
     "x-asym-name-generation": "7",
   });
 }
 
 beforeEach(() => {
+  installDraftStore();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  const strategy = createSupabaseAuthStrategy({
-    createSupabaseClient: (() => ({
-      auth: {
-        getUser: async () => ({
-          data: { user: { id: state.userId, email: "staff@example.org" } },
-        }),
-      },
-      rpc: async (fn: string) => {
-        if (fn !== "current_user_assignments") throw new Error(fn);
-        return { data: state.rows, error: null };
-      },
-    })) as never,
-  });
-  state.strategies = [
-    {
-      name: strategy.name,
-      authenticate: (args) => strategy.authenticate(args),
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const { url, method, headers } = new Request(input, init);
+        assert.equal(headers.get("authorization"), "Bearer offline-user");
+
+        const operation = `${method} ${url}`;
+
+        switch (operation) {
+          case "GET https://example.supabase.co/auth/v1/user": {
+            state.userReads += 1;
+
+            return Response.json({
+              id: state.userId,
+              email: "staff@example.org",
+            });
+          }
+
+          case "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments": {
+            state.assignmentReads += 1;
+
+            return Response.json(
+              state.assignmentReads === 1 ? state.rows : state.afterAdmission,
+            );
+          }
+
+          case "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations": {
+            return Response.json(
+              state.rows.map(({ tenant_id }) => ({
+                tenant_id,
+                name: tenant_id === TA ? "Alpha Mission" : "Bravo Mission",
+              })),
+            );
+          }
+
+          default: {
+            throw new Error(`Unexpected request: ${operation}`);
+          }
+        }
+      } catch (error) {
+        unexpected.push(error);
+        throw error;
+      }
     },
-  ];
+  );
+
   state.findByID.mockImplementation(
     async ({ user }: { user: { tenantId: string } }) =>
       user.tenantId === TA
@@ -178,14 +210,18 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 async function renderPreview() {
   vi.resetModules();
+
   const { default: PreviewPage } =
     await import("../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page");
+
   return render(
     await PreviewPage({
       params: Promise.resolve({ collection: "pages", id: "page-1" }),
@@ -194,9 +230,11 @@ async function renderPreview() {
 }
 
 function actedAs() {
+  expect(state.userReads).toBe(2);
+  expect(state.assignmentReads).toBe(2);
   const [call] = state.findByID.mock.calls;
-  return (call?.[0] as { user: { assignmentId: string } } | undefined)?.user
-    .assignmentId;
+
+  return call?.[0].user.assignmentId;
 }
 
 describe("on: a draft preview opens on the name's headers, which carry no claim (F2)", () => {
@@ -226,7 +264,43 @@ describe("on: a draft preview opens on the name's headers, which carry no claim 
 
   it("gives a person of another organization nothing (guard)", async () => {
     await signedInAs(R, [R_DEV], R_DEV);
-    await expect(renderPreview()).rejects.toThrow();
+    await expect(renderPreview()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
+    expect(state.userReads).toBe(1);
+    expect(state.assignmentReads).toBe(1);
+    expect(state.findByID).not.toHaveBeenCalled();
+
+    const { getPayloadClient } =
+      await import("../../../../apps/admin/src/cms/get-payload");
+
+    const auth = await executeAuthStrategies({
+      headers: state.headers,
+      payload: await getPayloadClient(),
+    });
+
+    expect(auth.user).toBeNull();
+    expect(state.userReads).toBe(2);
+    expect(state.assignmentReads).toBe(1);
+    expect(state.findByID).not.toHaveBeenCalled();
+
+    const revoked = row(
+      "00000000-0000-4000-8000-000000000a04",
+      R,
+      TA,
+      "development",
+    );
+
+    await signedInAs(R, [revoked, R_DEV], revoked);
+    state.afterAdmission = [R_DEV];
+    const redirect = await renderPreview().catch((error: unknown) => error);
+    expect(state.userReads).toBe(2);
+    expect(state.assignmentReads).toBe(2);
+    expect(redirect).toBeInstanceOf(Error);
+    expect(redirect).toHaveProperty(
+      "digest",
+      expect.stringMatching(/^NEXT_REDIRECT;replace;.*\/login\?next=/),
+    );
     expect(state.findByID).not.toHaveBeenCalled();
   });
 });

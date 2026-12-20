@@ -1,4 +1,5 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import {
@@ -8,29 +9,30 @@ import {
   PDF_TEMPLATE_ORIENTATIONS,
   PDF_TEMPLATE_PAGE_SIZES,
   PDF_TEMPLATE_STATUSES,
-  type PdfTemplateAnswer,
-  type PdfTemplatesAnswer,
 } from "./answers";
+import type { PdfTemplateAnswer, PdfTemplatesAnswer } from "./answers";
 import {
   archivePdfTemplate,
   createPdfTemplate,
   listPdfTemplates,
   readPdfTemplate,
   updatePdfTemplate,
-  type PdfTemplateListFilters,
 } from "./store";
+import type { PdfTemplateListFilters } from "./store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 const pdfTemplateCategorySchema = z.enum(PDF_TEMPLATE_CATEGORIES);
 const pdfTemplateStatusSchema = z.enum(PDF_TEMPLATE_STATUSES);
 const pdfTemplateEngineSchema = z.enum(PDF_TEMPLATE_ENGINES);
+
 const pdfTemplateMigrationStatusSchema = z.enum(
   PDF_TEMPLATE_MIGRATION_STATUSES,
 );
+
 const pdfTemplatePageSizeSchema = z.enum(PDF_TEMPLATE_PAGE_SIZES);
 const pdfTemplateOrientationSchema = z.enum(PDF_TEMPLATE_ORIENTATIONS);
-const jsonRecordSchema = z.record(z.string(), z.unknown());
+const jsonRecordSchema = z.record(z.string(), z.json());
 
 const pdfTemplateMarginsSchema = z.object({
   top: z.number().nonnegative(),
@@ -40,10 +42,10 @@ const pdfTemplateMarginsSchema = z.object({
 });
 
 const pdfTemplateMutationSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.uuid().optional(),
   name: z.string().min(1, "Template name is required").max(160),
   description: z.string().max(1000).nullable().optional(),
-  thumbnail: z.string().url().nullable().optional(),
+  thumbnail: z.url().nullable().optional(),
   design: jsonRecordSchema,
   html: z.string().nullable().optional(),
   category: pdfTemplateCategorySchema.optional(),
@@ -55,16 +57,8 @@ const pdfTemplateMutationSchema = z.object({
   is_default: z.boolean().optional(),
   engine: pdfTemplateEngineSchema.optional(),
   native_schema_version: z.number().int().positive().nullable().optional(),
-  native_template_current_draft_version_id: z
-    .string()
-    .uuid()
-    .nullable()
-    .optional(),
-  native_template_current_published_version_id: z
-    .string()
-    .uuid()
-    .nullable()
-    .optional(),
+  native_template_current_draft_version_id: z.uuid().nullable().optional(),
+  native_template_current_published_version_id: z.uuid().nullable().optional(),
   legacy_unlayer_project_id: z.string().max(160).nullable().optional(),
   migration_status: pdfTemplateMigrationStatusSchema.optional(),
   migration_report: jsonRecordSchema.optional(),
@@ -75,11 +69,12 @@ const pdfTemplatePatchSchema = pdfTemplateMutationSchema.partial().extend({
   design: jsonRecordSchema.optional(),
 });
 
-const templateIdSchema = z.string().uuid("Template id must be a UUID");
+const templateIdSchema = z.uuid("Template id must be a UUID");
 
 function parseTemplateFilters(request: NextRequest): PdfTemplateListFilters {
   const category = request.nextUrl.searchParams.get("category");
   const status = request.nextUrl.searchParams.get("status");
+
   const includeArchived =
     request.nextUrl.searchParams.get("includeArchived") === "true";
 
@@ -92,14 +87,22 @@ function parseTemplateFilters(request: NextRequest): PdfTemplateListFilters {
 
 type TemplateContext = { params: Promise<{ templateId: string }> };
 
-async function parseTemplateId(context: TemplateContext): Promise<string> {
+async function parseTemplateId(
+  context: TemplateContext | undefined,
+): Promise<string> {
+  if (!context) {
+    throw new ApiHttpError(400, "Template id is required");
+  }
+
   const { templateId } = await context.params;
+
   return templateIdSchema.parse(templateId);
 }
 
 export const GET = withOperation(
   async ({ auth, request, sessionClient }) => {
     const filters = parseTemplateFilters(request);
+
     const templates = await listPdfTemplates(
       sessionClient,
       auth.tenantId,
@@ -117,6 +120,7 @@ export const GET = withOperation(
 export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = pdfTemplateMutationSchema.parse(await ensureJsonBody(request));
+
     const template = await createPdfTemplate({
       client: sessionClient,
       tenantId: auth.tenantId,
@@ -133,7 +137,8 @@ export const POST = withOperation(
 
 export const GET_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const templateId = await parseTemplateId(context!);
+    const templateId = await parseTemplateId(context);
+
     const template = await readPdfTemplate(
       sessionClient,
       auth.tenantId,
@@ -154,8 +159,9 @@ export const GET_TEMPLATE = withOperation<TemplateContext>(
 
 export const PUT_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, request, sessionClient }, context) => {
-    const templateId = await parseTemplateId(context!);
+    const templateId = await parseTemplateId(context);
     const body = pdfTemplatePatchSchema.parse(await ensureJsonBody(request));
+
     const template = await updatePdfTemplate({
       client: sessionClient,
       tenantId: auth.tenantId,
@@ -175,8 +181,9 @@ export const PATCH_TEMPLATE = PUT_TEMPLATE;
 
 export const DELETE_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
-    const templateId = await parseTemplateId(context!);
+    const templateId = await parseTemplateId(context);
     await archivePdfTemplate(sessionClient, auth.tenantId, templateId);
+
     return new NextResponse(null, { status: 204 });
   },
   { tenantAdministrator: true },

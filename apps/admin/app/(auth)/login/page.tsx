@@ -18,10 +18,12 @@ type LoginPageProps = {
 };
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const appId = "admin";
   const operations = await readOperationsSignIn();
   const params = await searchParams;
+
   const { nextPath } = await requireAnonymousVisitor({
-    appId: "admin",
+    appId,
     searchParams: operations ? { next: OPERATOR_AREA_ROOT } : params,
   });
 
@@ -29,9 +31,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <>
       <PayloadClipboardReset />
       <LoginScreen
-        appId="admin"
+        appId={appId}
         nextPath={nextPath}
-        demoOnly={!operations && serverEnv.DEMO_ONLY_LOGIN === true}
+        demoOnly={!operations && serverEnv.DEMO_ONLY_LOGIN}
         title="Sign in"
         subtitle="Access is by invitation. Ask your Mission Control administrator for an account."
         showRegisterLink={false}

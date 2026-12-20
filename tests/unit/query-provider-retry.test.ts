@@ -1,34 +1,68 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { isCallable } from "../../packages/ui/lib/guards";
 import { getQueryClient } from "../../packages/database/providers/query-client";
 
-type RetryFunction = (failureCount: number, error: unknown) => boolean;
-
-function getRetryFunction(): RetryFunction {
+function getRetryFunction() {
   const retry = getQueryClient().getDefaultOptions().queries?.retry;
-  if (typeof retry !== "function") {
-    throw new Error("Expected queries.retry to be a function.");
+
+  if (!isCallable(retry)) {
+    throw new TypeError("Expected queries.retry to be a function.");
   }
-  return retry as RetryFunction;
+
+  return retry;
 }
 
 describe("query provider retry policy", () => {
   const retry = getRetryFunction();
 
-  it("does not retry auth status codes", () => {
-    expect(retry(0, { status: 401 })).toBe(false);
-    expect(retry(0, { response: { status: 403 } })).toBe(false);
+  async function firstRetryDecision(error: unknown) {
+    const client = getQueryClient();
+    const policy = vi.fn(retry);
+
+    try {
+      await expect(
+        client.query({
+          queryKey: ["retry-policy"],
+          queryFn: vi.fn<() => Promise<never>>().mockRejectedValue(error),
+          retry: policy,
+          retryDelay: 0,
+        }),
+      ).rejects.toBe(error);
+      expect(policy).toHaveBeenCalledExactlyOnceWith(0, error);
+
+      const [result] = policy.mock.results;
+
+      if (result?.type !== "return") {
+        throw new Error("The retry policy did not return");
+      }
+
+      return result.value;
+    } finally {
+      client.clear();
+    }
+  }
+
+  it("does not retry auth status codes", async () => {
+    await expect(firstRetryDecision({ status: 401 })).resolves.toBe(false);
+    await expect(
+      firstRetryDecision({ response: { status: 403 } }),
+    ).resolves.toBe(false);
   });
 
-  it("does not retry PostgREST JWT auth error codes", () => {
-    expect(retry(0, { code: "PGRST301" })).toBe(false);
-    expect(retry(0, { code: "PGRST302" })).toBe(false);
-    expect(retry(0, { code: "PGRST303" })).toBe(false);
+  it("does not retry PostgREST JWT auth error codes", async () => {
+    await expect(firstRetryDecision({ code: "PGRST301" })).resolves.toBe(false);
+    await expect(firstRetryDecision({ code: "PGRST302" })).resolves.toBe(false);
+    await expect(firstRetryDecision({ code: "PGRST303" })).resolves.toBe(false);
   });
 
-  it("does not retry nested auth errors", () => {
-    expect(retry(0, { cause: { code: "PGRST302" } })).toBe(false);
-    expect(retry(0, { error: { code: "PGRST301" } })).toBe(false);
+  it("does not retry nested auth errors", async () => {
+    await expect(
+      firstRetryDecision({ cause: { code: "PGRST302" } }),
+    ).resolves.toBe(false);
+    await expect(
+      firstRetryDecision({ error: { code: "PGRST301" } }),
+    ).resolves.toBe(false);
   });
 
   it("retries unknown errors up to three failures", () => {

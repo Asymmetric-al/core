@@ -1,11 +1,15 @@
+import "../../helpers/isolated-next-config";
+import { readInteger, readRow } from "./postgres-result";
 import "next/dist/server/node-environment-baseline";
 
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { normalizeAppPath } from "next/dist/shared/lib/router/utils/app-paths";
+import { sortPages } from "next/dist/shared/lib/router/utils/sortable-routes";
+import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
+import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
 import path from "node:path";
 
-import * as mailProvider from "@asym/email";
 import {
   getRedirectUrl,
   getRewrittenUrl,
@@ -13,12 +17,19 @@ import {
   unstable_getResponseFromNextConfig,
 } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  guardMailFetch,
+  staffMailSession,
+  staffMailRequest,
   SENDER,
   holdMailPart,
   mailDeps,
@@ -28,58 +39,60 @@ import {
   releaseMailPart,
   removeMailSides,
   serviceClient,
+  sessionClient,
   setReceipt,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import { humanContext } from "./eve-human-commands-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
+import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
-import { decideContributionCorrectionRequest } from "../../../../packages/api/src/admin/contribution-operations/correction-requests";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import * as contributionOperationsIndex from "../../../../packages/api/src/admin/contribution-operations/index";
-import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
 import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
-import * as emailCrypto from "../../../../packages/api/src/email/crypto";
 import {
   deliverMail,
   mailClient,
   requestDigest,
 } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import * as emailSettingsStore from "../../../../packages/api/src/email/settings-store";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
-import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
 import type { NextConfig } from "next";
-
-vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: (handler: unknown) => handler,
-}));
+import type { Database } from "@asym/database/types";
 
 const signIn = vi.hoisted(() => ({
   as: null as null | { userId: string; sessionId: string },
   calls: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retired PDF proxy probe requires a signed-in staff session without contacting Supabase Auth and checks getUser and check_staff_session in order.
 vi.mock("@supabase/ssr", async (importOriginal) => {
-  const actual = await importOriginal<{
-    createServerClient: (...args: unknown[]) => unknown;
-  }>();
-  const createServerClient = (...args: unknown[]) => {
+  const actual = await importOriginal<typeof import("@supabase/ssr")>();
+
+  const createServerClient = (
+    ...args: Parameters<(typeof actual)["createServerClient"]>
+  ) => {
     const who = signIn.as;
-    if (!who) return actual.createServerClient(...args);
+
+    if (!who) {
+      return actual.createServerClient<Database>(...args);
+    }
+
     return {
       auth: {
         getUser: async () => {
           signIn.calls.push("getUser");
+
           return { data: { user: { id: who.userId } }, error: null };
         },
         signOut: async () => ({ error: null }),
       },
       rpc: async (name: string) => {
         signIn.calls.push(name);
+
         return name === "check_staff_session"
           ? {
               data: {
@@ -93,59 +106,38 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
       },
     };
   };
+
   return { ...actual, createServerClient };
 });
 
-vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
-const ROOT = path.resolve(__dirname, "../../../..");
 const BOUNDARY_MESSAGE =
   "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
 
 function adminRequestResolver() {
-  const require = createRequire(path.join(ROOT, "apps/admin/package.json"));
-  const util = (name: string) =>
-    require(`next/dist/shared/lib/router/utils/${name}.js`) as Record<
-      string,
-      unknown
-    >;
-  const { normalizeAppPath } = util("app-paths") as {
-    normalizeAppPath: (route: string) => string;
-  };
-  const { getSortedRoutes } = util("sorted-routes") as {
-    getSortedRoutes: (routes: readonly string[]) => string[];
-  };
-  const { getRouteRegex } = util("route-regex") as {
-    getRouteRegex: (route: string) => {
-      re: RegExp;
-      groups: Record<string, unknown>;
-    };
-  };
-  const { getRouteMatcher } = util("route-matcher") as {
-    getRouteMatcher: (regex: {
-      re: RegExp;
-      groups: Record<string, unknown>;
-    }) => (pathname: string) => false | Record<string, unknown>;
-  };
   const entries: string[] = [];
+
   const walk = (dir: string, rel: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith("_"))
+        if (!entry.name.startsWith("_")) {
           walk(path.join(dir, entry.name), `${rel}/${entry.name}`);
+        }
       } else if (/^(page|route)\.(tsx?|jsx?|mdx)$/.test(entry.name)) {
         entries.push(`${rel}/${entry.name.replace(/\.[^.]+$/, "")}`);
       }
     }
   };
+
   walk(path.join(ROOT, "apps/admin/app"), "");
-  const routes = getSortedRoutes([...new Set(entries.map(normalizeAppPath))]);
+  const routes = sortPages([...new Set(entries.map(normalizeAppPath))]);
+
   const matchers = routes.map((route) => ({
     route,
     match: getRouteMatcher(getRouteRegex(route)),
   }));
+
   return (pathname: string) =>
     matchers.find(({ match }) => match(pathname) !== false)?.route ?? null;
 }
@@ -154,38 +146,64 @@ type AdminAnswer =
   | { status: number; location?: string | null }
   | { handler: string };
 
+type ConfigFactory = (
+  phase: string,
+  context: { defaultConfig: NextConfig },
+) => NextConfig | Promise<NextConfig>;
+
+function isConfigFactory(
+  value: NextConfig | ConfigFactory,
+): value is ConfigFactory {
+  return typeof value === "function";
+}
+
+function resolveConfig(config: NextConfig | ConfigFactory) {
+  return isConfigFactory(config)
+    ? config("phase-production-build", { defaultConfig: {} })
+    : config;
+}
+
 async function adminRouter() {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-  const exported: unknown = (await import("../../../../apps/admin/next.config"))
-    .default;
-  const nextConfig = (
-    typeof exported === "function"
-      ? await exported("phase-production-build", { defaultConfig: {} })
-      : exported
-  ) as NextConfig;
+
+  const exported = (await import("../../../../apps/admin/next.config")).default;
+  const nextConfig = await resolveConfig(exported);
+
   const afterProxy: NextConfig = { ...nextConfig, redirects: async () => [] };
   const { config, proxy } = await import("../../../../apps/admin/proxy");
   const resolve = adminRequestResolver();
+
   return async (url: string, cookie: string): Promise<AdminAnswer> => {
     const headers = { host: new URL(url).host, cookie };
+
     const configured = await unstable_getResponseFromNextConfig({
       url,
       nextConfig,
       headers,
     });
+
     const redirect = getRedirectUrl(configured);
-    if (redirect) return { status: configured.status, location: redirect };
+
+    if (redirect) {
+      return { status: configured.status, location: redirect };
+    }
+
     let target = new URL(url);
+
     if (unstable_doesMiddlewareMatch({ config, url, headers, nextConfig })) {
       const answer = await proxy(new NextRequest(url, { headers }));
       const rewritten = answer.headers.get("x-middleware-rewrite");
-      if (rewritten) target = new URL(rewritten, url);
-      else if (answer.headers.get("x-middleware-next") !== "1")
+
+      if (rewritten) {
+        target = new URL(rewritten, url);
+      } else if (answer.headers.get("x-middleware-next") !== "1") {
         return {
           status: answer.status,
           location: answer.headers.get("location"),
         };
+      }
     }
+
     const rewrite = getRewrittenUrl(
       await unstable_getResponseFromNextConfig({
         url: target.href,
@@ -193,9 +211,11 @@ async function adminRouter() {
         headers,
       }),
     );
+
     const handler = resolve(
       rewrite ? new URL(rewrite, target).pathname : target.pathname,
     );
+
     return handler ? { handler } : { status: 404 };
   };
 }
@@ -215,42 +235,50 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
     const supabaseUrl = "https://example.supabase.co";
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", supabaseUrl);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+
     const policy = sessionCookiePolicy(
       { protocol: "https:", host: new URL(origin).host },
       { url: supabaseUrl, env: {} },
     );
-    const cookie = `${policy!.name}=signed-in`;
+
+    if (!policy) {
+      throw new Error("Expected a session cookie policy");
+    }
+
+    const cookie = `${policy.name}=signed-in`;
     signIn.as = { userId: randomUUID(), sessionId: randomUUID() };
     signIn.calls.length = 0;
+
     try {
       const send = await adminRouter();
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contribution-operations/receipt-snapshots/${randomUUID()}/pdf`,
           cookie,
         ),
-      ).toEqual({ status: 404 });
+      ).resolves.toEqual({ status: 404 });
       expect(signIn.calls).toEqual(["getUser", "check_staff_session"]);
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contributions/${randomUUID()}/receipt-file/pdf`,
           cookie,
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         handler: "/api/admin/contributions/[contributionId]/receipt-file/pdf",
       });
-      expect(
-        await send(
+      await expect(
+        send(
           `${origin}/api/admin/contribution-operations/${randomUUID()}`,
           cookie,
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         handler: "/api/admin/contribution-operations/[contributionId]",
       });
     } finally {
       signIn.as = null;
       vi.unstubAllEnvs();
     }
+
     expect(adminRequestResolver()("/web-studio/api/globals/site")).toBe(
       "/web-studio/api/[...slug]",
     );
@@ -285,8 +313,9 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   it("removes the retired snapshot PDF route from runtime-map.md and deletes dead Email/PDF/Defer choice exports (N2/N3)", () => {
     const runtimeMap = readFileSync(
       path.join(ROOT, "docs/guides/architecture/runtime-map.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(runtimeMap).not.toContain("receipt-snapshots/[snapshotId]/pdf");
 
     expect(
@@ -297,13 +326,15 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
         ),
       ),
     ).toBe(false);
+
     const deliveryModelSource = readFileSync(
       path.join(
         ROOT,
         "apps/admin/app/(app)/contributions/receipt-delivery-model.ts",
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(deliveryModelSource).not.toContain(
       "resolveInitialReceiptDeliveryValue",
     );
@@ -337,7 +368,9 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+registerMailGuard();
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the snapshot retirement database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -345,21 +378,32 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b-3 P8a: legacy receipt snapshot retirement (real PG17)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     const sides: MailSide[] = [];
+    const createdUsers: string[] = [];
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      staffMailSession();
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     }, 60_000);
 
     afterAll(async () => {
-      if (db && sides.length > 0) {
-        const tenants = sides.map((s) => s.tenant);
-        try {
+      vi.unstubAllEnvs();
+
+      if (db === undefined) {
+        return;
+      }
+
+      try {
+        if (sides.length > 0) {
+          const tenants = sides.map((s) => s.tenant);
+
           await db.query("BEGIN");
+
           try {
             await db.query("SET LOCAL session_replication_role = replica");
+
             for (const table of [
               "contribution_operation_audit_events",
               "contribution_corrections",
@@ -371,24 +415,59 @@ describe.skipIf(!ADMIN_URL)(
                 [tenants],
               );
             }
+
             await db.query("COMMIT");
           } catch (error) {
             await db.query("ROLLBACK").catch(() => undefined);
             throw error;
           }
+
+          await db.query(
+            "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
+            [tenants],
+          );
+
           await removeMailSides(db, sides);
-        } finally {
-          await db.end();
         }
-      } else {
-        await db?.end();
+
+        if (createdUsers.length > 0) {
+          await db.query(
+            "DELETE FROM auth.sessions WHERE user_id = ANY($1::uuid[])",
+            [createdUsers],
+          );
+          await db.query(
+            "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
+            [createdUsers],
+          );
+          await db.query(
+            "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
+            [createdUsers],
+          );
+          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
+            createdUsers,
+          ]);
+        }
+      } finally {
+        await db.end();
       }
     }, 60_000);
 
     async function newLegacyGift(label: string) {
       const s = await mailSide(db, label);
       sides.push(s);
+
+      if (!process.env.RESEND_ENCRYPTION_KEY) {
+        process.env.RESEND_ENCRYPTION_KEY = "0123456789abcdef".repeat(4);
+      }
+
+      await db.query(
+        `INSERT INTO public.tenant_email_settings
+           (tenant_id, is_connected, resend_api_key_encrypted, default_from_email, default_from_name)
+         VALUES ($1, true, $2, 'receipts@example.test', 'Org')`,
+        [s.tenant, encryptResendApiKey("re_test_key")],
+      );
       await setReceipt(db, s.gift, "sent");
+
       return s;
     }
 
@@ -397,37 +476,21 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
         [tenantId],
       );
-      return res.rows[0]!.n;
+
+      return readInteger(readRow(res.rows[0]).n);
     }
 
     function spyMail() {
-      const sendSpy = vi
-        .spyOn(mailProvider, "sendEmail")
-        .mockImplementation(async () => ({
-          success: true,
-          messageId: `msg-unexpected-${randomUUID()}`,
-          correlationId: `corr-unexpected-${randomUUID()}`,
-          recipientCount: 1,
-          retryCount: 0,
-        }));
-      const settingsSpy = vi
-        .spyOn(emailSettingsStore, "readTenantEmailSettings")
-        .mockResolvedValue({
-          is_connected: true,
-          resend_api_key_encrypted: "enc",
-          default_from_email: "receipts@example.test",
-          default_from_name: "Org",
-          reply_to_email: null,
-        } as never);
-      const decryptSpy = vi
-        .spyOn(emailCrypto, "decryptResendApiKey")
-        .mockReturnValue("re_test_key");
+      const sendSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+        guardMailFetch(async () => {
+          throw new Error("unexpected provider send");
+        }),
+      );
+
       return {
         sendSpy,
         restore: () => {
           sendSpy.mockRestore();
-          settingsSpy.mockRestore();
-          decryptSpy.mockRestore();
         },
       };
     }
@@ -437,55 +500,44 @@ describe.skipIf(!ADMIN_URL)(
       ["pdf", { choice: "pdf" }],
       ["defer", { choice: "defer", deferReason: "Wait until settled" }],
     ] as const)(
-      "replay carrying receiptDelivery=%s returns the same WP8c boundary answer with zero snapshots, zero mail rows, and zero provider calls",
+      "retired legacy correction carrying receiptDelivery=%s refuses with 410 and zero snapshots, zero mail rows, and zero provider calls",
       async (label, receiptDelivery) => {
         const s = await newLegacyGift(`Replay-${label}`);
         const mail = spyMail();
         const client = serviceClient(ADMIN_URL);
         const key = `p8a-replay-${label}-${randomUUID()}`;
-        try {
-          const first = await applyContributionCorrection({
-            supabaseAdmin: client as never,
-            tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2000, receiptDelivery },
-            reason: "Corrected amount",
-            actorProfileId: null,
-            sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
-            idempotencyKey: key,
-          });
-          const expectedOutcome = {
-            status: "not_required",
-            reason: BOUNDARY_MESSAGE,
-            snapshotId: null,
-            affectedFields: ["amount"],
-            requested: null,
-            confirmed: null,
-          };
-          expect(first.idempotentReplay).toBe(false);
-          expect(first.receiptOutcome).toEqual(expectedOutcome);
 
-          const replayed = await applyContributionCorrection({
-            supabaseAdmin: client as never,
-            tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2000, receiptDelivery },
-            reason: "Corrected amount",
-            actorProfileId: null,
-            sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
-            idempotencyKey: key,
-          });
-          expect(replayed.idempotentReplay).toBe(true);
-          expect(replayed.adjustmentId).toBe(first.adjustmentId);
-          expect(replayed.receiptOutcome).toEqual(expectedOutcome);
-          expect(
-            await countRows("contribution_receipt_snapshots", s.tenant),
-          ).toBe(0);
-          expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+        try {
+          await expect(
+            executeContributionAction({
+              tenantId: s.tenant,
+              actorProfileId: null,
+              actorPermissions: ["finance:manage_contributions"],
+              actorCapabilities: [
+                "contributions.request_corrections",
+                "contributions.apply_corrections",
+                "contributions.manage_receipts",
+              ],
+              sourceSurface: "contribution_hub",
+              contributionId: s.donation,
+              command: {
+                type: "amount_correction",
+                // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
+                payload: { amount: 2000, receiptDelivery },
+              },
+              reason: "Corrected amount",
+              confirmationToken: "confirm",
+              idempotencyKey: key,
+              dependencies: createContributionActionDependencies(
+                receiptClient(client, "detail"),
+              ),
+            }),
+          ).rejects.toMatchObject({ status: 410 });
+
+          await expect(
+            countRows("contribution_receipt_snapshots", s.tenant),
+          ).resolves.toBe(0);
+          await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
           expect(mail.sendSpy).not.toHaveBeenCalled();
         } finally {
           mail.restore();
@@ -493,10 +545,11 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("replays a pre-existing historical adjustment carrying email, pdf, or defer with zero snapshots, zero mail rows, and zero provider calls", async () => {
+    it("refuses retired legacy correction replays on a pre-existing historical adjustment with 410 and zero snapshots, zero mail rows, and zero provider calls", async () => {
       const s = await newLegacyGift("HistoricalReplay");
       const key = `p8a-hist-${randomUUID()}`;
-      const seeded = await db.query<{ adjustment_id: string }>(
+
+      await db.query(
         `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
            $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":2100}'::jsonb,
            'Historical correction', NULL, 'contribution_hub', 'rev-hist',
@@ -504,49 +557,66 @@ describe.skipIf(!ADMIN_URL)(
          )`,
         [s.tenant, s.donation, key],
       );
-      const adjustmentId = seeded.rows[0]!.adjustment_id;
+
       const mail = spyMail();
       const client = serviceClient(ADMIN_URL);
+
       try {
         for (const receiptDelivery of [
           { choice: "email" },
           { choice: "pdf" },
           { choice: "defer", deferReason: "Historical defer" },
         ]) {
-          const replayed = await applyContributionCorrection({
-            supabaseAdmin: client as never,
-            tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2100, receiptDelivery },
-            reason: "Historical correction",
-            actorProfileId: null,
-            sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
-            idempotencyKey: key,
-          });
-          expect(replayed.idempotentReplay).toBe(true);
-          expect(replayed.adjustmentId).toBe(adjustmentId);
-          expect(replayed.receiptOutcome).toEqual({
-            status: "not_required",
-            reason: BOUNDARY_MESSAGE,
-            snapshotId: null,
-            affectedFields: ["amount"],
-            requested: null,
-            confirmed: null,
-          });
+          await expect(
+            executeContributionAction({
+              tenantId: s.tenant,
+              actorProfileId: null,
+              actorPermissions: ["finance:manage_contributions"],
+              actorCapabilities: [
+                "contributions.request_corrections",
+                "contributions.apply_corrections",
+                "contributions.manage_receipts",
+              ],
+              sourceSurface: "contribution_hub",
+              contributionId: s.donation,
+              command: {
+                type: "amount_correction",
+                // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
+                payload: { amount: 2100, receiptDelivery },
+              },
+              reason: "Historical correction",
+              confirmationToken: "confirm",
+              idempotencyKey: key,
+              dependencies: createContributionActionDependencies(
+                receiptClient(client, "detail"),
+              ),
+            }),
+          ).rejects.toMatchObject({ status: 410 });
         }
-        expect(
-          await countRows("contribution_receipt_snapshots", s.tenant),
-        ).toBe(0);
-        expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+
+        await expect(
+          countRows("contribution_receipt_snapshots", s.tenant),
+        ).resolves.toBe(0);
+        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
         expect(mail.sendSpy).not.toHaveBeenCalled();
       } finally {
         mail.restore();
       }
     });
 
-    it("correction request approval returns the WP8c boundary message without creating snapshots or sending mail, and replay never reads snapshots", async () => {
+    it("removes legacy correction decision exports and refuses approved legacy correction execution with 410 without reading snapshots or sending mail", async () => {
+      expect(
+        "POST_CORRECTION_REQUEST_DECISION" in contributionOperationsRoute,
+      ).toBe(false);
+      expect(
+        existsSync(
+          path.join(
+            ROOT,
+            "apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
+          ),
+        ),
+      ).toBe(false);
+
       const s = await newLegacyGift("ApprovalBoundary");
       const reqId = randomUUID();
       await db.query(
@@ -558,66 +628,48 @@ describe.skipIf(!ADMIN_URL)(
       const mail = spyMail();
       const base = serviceClient(ADMIN_URL);
       const queriedTables: string[] = [];
+
       const tracked = {
         ...base,
         from(table: string) {
           queriedTables.push(table);
+
           return base.from(table);
         },
       };
-      const deps = {
-        ...createContributionActionDependencies(tracked as never),
-        sendCorrectionNotification: async () => ({
-          decision: "not_required" as const,
-          taskIds: [],
-        }),
-      };
-      try {
-        const approved = await decideContributionCorrectionRequest({
-          supabaseAdmin: tracked as never,
-          tenantId: s.tenant,
-          requestId: reqId,
-          decision: "approve",
-          reason: "Approved",
-          deciderProfileId: null,
-          deciderCapabilities: [
-            "contributions.apply_corrections",
-            "contributions.approve_corrections",
-            "contributions.manage_receipts",
-          ],
-          dependencies: deps,
-        });
-        expect(approved.request.status).toBe("approved");
-        expect(approved.result?.receiptOutcome).toEqual({
-          status: "not_required",
-          reason: BOUNDARY_MESSAGE,
-          snapshotId: null,
-          affectedFields: ["amount"],
-          requested: null,
-          confirmed: null,
-        });
 
-        queriedTables.length = 0;
-        const replayed = await decideContributionCorrectionRequest({
-          supabaseAdmin: tracked as never,
-          tenantId: s.tenant,
-          requestId: reqId,
-          decision: "approve",
-          reason: "Approved",
-          deciderProfileId: null,
-          deciderCapabilities: [
-            "contributions.apply_corrections",
-            "contributions.approve_corrections",
-            "contributions.manage_receipts",
-          ],
-          dependencies: deps,
-        });
-        expect(replayed.idempotentReplay).toBe(true);
+      const deps = createContributionActionDependencies(
+        receiptClient(tracked, "detail"),
+      );
+
+      try {
+        await expect(
+          executeContributionAction({
+            tenantId: s.tenant,
+            actorProfileId: null,
+            actorPermissions: [],
+            actorCapabilities: [
+              "contributions.apply_corrections",
+              "contributions.approve_corrections",
+              "contributions.manage_receipts",
+            ],
+            sourceSurface: "contribution_hub",
+            contributionId: s.donation,
+            command: {
+              type: "amount_correction",
+              // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
+              payload: { amount: 1900 },
+            },
+            reason: "Approved",
+            dependencies: deps,
+          }),
+        ).rejects.toMatchObject({ status: 410 });
+
         expect(queriedTables).not.toContain("contribution_receipt_snapshots");
-        expect(
-          await countRows("contribution_receipt_snapshots", s.tenant),
-        ).toBe(0);
-        expect(await countRows("email_send_logs", s.tenant)).toBe(0);
+        await expect(
+          countRows("contribution_receipt_snapshots", s.tenant),
+        ).resolves.toBe(0);
+        await expect(countRows("email_send_logs", s.tenant)).resolves.toBe(0);
         expect(mail.sendSpy).not.toHaveBeenCalled();
       } finally {
         mail.restore();
@@ -657,57 +709,91 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const base = serviceClient(ADMIN_URL);
       const queriedTables: string[] = [];
-      const tracked = {
-        ...base,
-        from(table: string) {
-          queriedTables.push(table);
-          return base.from(table);
-        },
+
+      const createStaffSession = async (
+        staffRole: "finance" | "development",
+      ) => {
+        const userId = randomUUID();
+        const email = `p8a-${staffRole}-${userId.slice(0, 8)}@example.test`;
+        createdUsers.push(userId);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [userId, email],
+        );
+
+        const membership = await db.query<{ id: string }>(
+          `INSERT INTO authz.memberships
+             (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+           VALUES ($1, $2, 'staff', $3, true, false)
+           RETURNING id`,
+          [userId, s.tenant, staffRole],
+        );
+
+        const assignmentId = membership.rows[0]?.id;
+
+        if (!assignmentId) {
+          throw new Error("Expected membership id");
+        }
+
+        const base = sessionClient(
+          ADMIN_URL,
+          await humanContext(db, {
+            user: userId,
+            tenant: s.tenant,
+            assignment: assignmentId,
+          }),
+        );
+
+        const tracked = {
+          ...base,
+          from(table: string) {
+            queriedTables.push(table);
+
+            return base.from(table);
+          },
+        };
+
+        return {
+          tracked,
+          who: {
+            tenantId: s.tenant,
+            userId,
+            email,
+            assignmentId,
+            staffRole,
+            isTenantAdmin: false,
+          },
+        };
       };
-      const getDetail = contributionOperationsRoute.GET as unknown as (
-        ctx: Partial<PlatformOperationContext>,
-      ) => Promise<Response>;
 
-      const financeMembership = [
-        {
-          tenantId: s.tenant,
-          role: "staff" as const,
-          staffRole: "finance" as const,
-          isActive: true,
-          isTenantAdmin: false,
-        },
-      ];
-      const commsMembership = [
-        {
-          tenantId: s.tenant,
-          role: "staff" as const,
-          staffRole: "communications" as const,
-          isActive: true,
-          isTenantAdmin: false,
-        },
-      ];
+      const getDetail = (
+        session: Awaited<ReturnType<typeof createStaffSession>>,
+      ) =>
+        staffMailRequest(
+          new NextRequest(
+            `https://admin.asymmetric.al/api/admin/contribution-operations/${s.donation}`,
+          ),
+          session.who,
+          (request) =>
+            contributionOperationsRoute.GET(request, {
+              params: Promise.resolve({ contributionId: s.donation }),
+            }),
+          { client: session.tracked, scope: "detail" },
+        );
 
-      const financeResponse = await getDetail({
-        supabaseAdmin: tracked as never,
-        auth: {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId: "user-finance",
-          profileId: null,
-          role: "staff",
-          memberships: financeMembership,
-        } as never,
-        requestId: "req-finance",
-        routeContext: {
-          params: Promise.resolve({ contributionId: s.donation }),
-        },
-      });
+      const financeSession = await createStaffSession("finance");
+
+      const financeResponse = await getDetail(financeSession);
+
       expect(financeResponse.status).toBe(200);
-      const financeBody = (await financeResponse.json()) as {
-        contribution: Record<string, unknown>;
+
+      const financeBody = {
+        contribution: readRow(
+          readRow(await financeResponse.json()).contribution,
+        ),
       };
+
       expect(financeBody.contribution.receiptFileVisible).toBe(true);
       expect(financeBody.contribution.receiptDelivery).toBeNull();
       expect("legacyReceipt" in financeBody.contribution).toBe(false);
@@ -717,54 +803,41 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(queriedTables).not.toContain("contribution_receipt_snapshots");
 
-      const commsResponse = await getDetail({
-        supabaseAdmin: tracked as never,
-        auth: {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId: "user-comms",
-          profileId: null,
-          role: "staff",
-          memberships: commsMembership,
-        } as never,
-        requestId: "req-comms",
-        routeContext: {
-          params: Promise.resolve({ contributionId: s.donation }),
-        },
-      });
-      expect(commsResponse.status).toBe(200);
-      const commsBody = (await commsResponse.json()) as {
-        contribution: Record<string, unknown>;
+      const developmentSession = await createStaffSession("development");
+
+      const developmentResponse = await getDetail(developmentSession);
+
+      expect(developmentResponse.status).toBe(200);
+
+      const developmentBody = {
+        contribution: readRow(
+          readRow(await developmentResponse.json()).contribution,
+        ),
       };
-      expect(commsBody.contribution.receiptFileVisible).toBe(false);
-      expect(commsBody.contribution.receiptDelivery).toBeNull();
-      expect("legacyReceipt" in commsBody.contribution).toBe(false);
-      expect(commsBody.contribution.receiptAttempt).toBeNull();
+
+      expect(developmentBody.contribution.receiptFileVisible).toBe(false);
+      expect(developmentBody.contribution.receiptDelivery).toBeNull();
+      expect("legacyReceipt" in developmentBody.contribution).toBe(false);
+      expect(developmentBody.contribution.receiptAttempt).toBeNull();
 
       await db.query(
         `INSERT INTO public.contribution_receipt_delivery_policies (tenant_id, pdf_capability)
          VALUES ($1, 'contributions.custom_pdf_only')`,
         [s.tenant],
       );
-      const restrictedPolicyResponse = await getDetail({
-        supabaseAdmin: tracked as never,
-        auth: {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId: "user-finance-2",
-          profileId: null,
-          role: "staff",
-          memberships: financeMembership,
-        } as never,
-        requestId: "req-policy",
-        routeContext: {
-          params: Promise.resolve({ contributionId: s.donation }),
-        },
-      });
+
+      const restrictedPolicySession = await createStaffSession("finance");
+
+      const restrictedPolicyResponse = await getDetail(restrictedPolicySession);
+
       expect(restrictedPolicyResponse.status).toBe(200);
-      const restrictedPolicyBody = (await restrictedPolicyResponse.json()) as {
-        contribution: Record<string, unknown>;
+
+      const restrictedPolicyBody = {
+        contribution: readRow(
+          readRow(await restrictedPolicyResponse.json()).contribution,
+        ),
       };
+
       expect(restrictedPolicyBody.contribution.receiptFileVisible).toBe(false);
     });
 
@@ -781,18 +854,27 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const client = serviceClient(ADMIN_URL);
+
       const before = await givingReceipts.rebuildStagedGiftReceipt({
-        supabaseAdmin: client as never,
+        supabaseAdmin: receiptClient(client),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
       });
+
       expect(before.withheld).toBeNull();
-      const pendingSubmission = before.submission!;
+      const pendingSubmission = before.submission;
+
+      if (!pendingSubmission) {
+        throw new Error("Expected the pending receipt submission");
+      }
+
       const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+
       const originalContent = pendingSubmission.content(
         new Date(requestedAt),
         requestedAt,
       );
+
       expect(originalContent.text).toContain("$250.00");
 
       const opened = await client.rpc("mail_delivery_open_anchored", {
@@ -829,43 +911,38 @@ describe.skipIf(!ADMIN_URL)(
           refusal_message: null,
         },
       });
+
       expect(opened.error).toBeNull();
 
-      const corrected = await applyContributionCorrection({
-        supabaseAdmin: client as never,
-        tenantId: s.tenant,
-        contributionId: s.donation,
-        actionType: "amount_correction",
-        payload: { amount: 20_000 },
-        reason: "Corrected from $250 to $200 before receipt went out",
-        actorProfileId: null,
-        sourceSurface: "contribution_hub",
-        actorCapabilities: ["contributions.manage_receipts"],
-        idempotencyKey: `p8a-pending-refuse-${randomUUID()}`,
-      });
-      expect(corrected.receiptOutcome).toEqual({
-        status: "not_required",
-        reason: BOUNDARY_MESSAGE,
-        snapshotId: null,
-        affectedFields: ["amount"],
-        requested: null,
-        confirmed: null,
-      });
+      await db.query(
+        `SELECT public.apply_contribution_adjustment_locked(
+           $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":20000}'::jsonb,
+           'Corrected from $250 to $200 before receipt went out', NULL, 'contribution_hub', 'rev-pending-refuse',
+           $3::text, NULL, NULL, NULL, NULL
+         )`,
+        [s.tenant, s.donation, `p8a-pending-refuse-${randomUUID()}`],
+      );
 
       const sink = provider();
       const deps = mailDeps(ADMIN_URL, sink.send);
+
       const after = await givingReceipts.rebuildStagedGiftReceipt({
-        supabaseAdmin: client as never,
+        supabaseAdmin: receiptClient(client),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
       });
+
       expect(after.withheld).toBeNull();
+
+      if (!after.submission) {
+        throw new Error("Expected the corrected receipt submission");
+      }
 
       await expect(
         deliverMail(
           mailClient(client),
           {
-            ...after.submission!,
+            ...after.submission,
             submissionKey: pendingSubmission.submissionKey,
             followUp: false,
             takeUp: true,
@@ -879,11 +956,13 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await holdMailPart(db);
+
       try {
         const part = await runMailPart({
           supabaseAdmin: client,
           deps,
         });
+
         expect(part.called).toBe(0);
         expect(part.sent).toBe(0);
       } finally {
@@ -892,7 +971,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(
         givingReceipts.sendStagedGiftReceipt({
-          supabaseAdmin: client as never,
+          supabaseAdmin: receiptClient(client),
           tenantId: s.tenant,
           stagedGiftId: s.gift,
           mail: deps,
@@ -905,8 +984,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(sink.calls).toHaveLength(0);
       const logs = await recordsOf(db, s.tenant);
       expect(logs).toHaveLength(1);
-      expect(logs[0]!.status).toBe("pending");
-      expect(logs[0]!.resend_message_id).toBeNull();
+      expect(readRow(logs[0]).status).toBe("pending");
+      expect(readRow(logs[0]).resend_message_id).toBeNull();
     });
   },
 );

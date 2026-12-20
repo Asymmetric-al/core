@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { fundSchema } from "../../../../packages/database/collections/schemas/giving";
 import {
@@ -6,7 +6,7 @@ import {
   missionarySchema,
 } from "../../../../packages/database/collections/schemas/people";
 
-it("preserves giving target identity in browser collection rows", () => {
+test("preserves giving target identity in browser collection rows", () => {
   const entity = "00000000-0000-4000-8000-000000000001";
   expect(
     fundSchema
@@ -20,13 +20,13 @@ it("preserves giving target identity in browser collection rows", () => {
   ).toEqual({ legal_entity_id: entity });
 });
 
-it("refuses a missionary row that names no legal entity", () => {
+test("refuses a missionary row that names no legal entity", () => {
   expect(
     missionarySchema.pick({ legal_entity_id: true }).safeParse({}).success,
   ).toBe(false);
 });
 
-it("accepts unlinked workers and donors with null or omitted profile_id while keeping non-empty ids valid", () => {
+test("accepts unlinked workers and donors with null or omitted profile_id while keeping non-empty ids valid", () => {
   const baseMissionary = {
     id: "00000000-0000-4000-8000-000000000010",
     tenant_id: "00000000-0000-4000-8000-000000000001",

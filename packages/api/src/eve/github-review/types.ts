@@ -24,12 +24,12 @@ export interface EveGithubProtectedArea {
 
 export interface EveGithubPreparedReview {
   body: string;
-  comments: Array<{
+  comments: {
     body: string;
     line: number;
     path: string;
     side: "LEFT" | "RIGHT";
-  }>;
+  }[];
   event: "COMMENT";
   protectedAreas: EveGithubProtectedArea[];
 }
@@ -50,12 +50,12 @@ export interface EveGithubReviewPublicationInput {
 
 export interface EveGithubReviewPublicationDependencies {
   auditStore: EveAuditStore;
-  consultPolicy(input: {
+  consultPolicy: (input: {
     identity: EveVerifiedAuditIdentity;
     targetKey: string;
-  }): Promise<EvePolicyConsultResult>;
+  }) => Promise<EvePolicyConsultResult>;
   governanceStore: EveGovernanceStore;
-  postReview(review: EveGithubPreparedReview): Promise<unknown>;
+  postReview: (review: EveGithubPreparedReview) => Promise<void>;
 }
 
 export type EveGithubReviewPublicationResult =

@@ -1,11 +1,44 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+import { z } from "zod";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
 import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";
 
 import type pg from "pg";
+
+const createdLoginSchema = z.object({ id: z.string() });
+
+const stripePaymentIntentsSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        id: z.string(),
+        amount: z.number(),
+        status: z.string(),
+        livemode: z.boolean(),
+      }),
+    )
+    .optional(),
+});
+
+export interface GivingReadbackRow {
+  donation_id: string;
+  tenant_id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  site_id: string | null;
+  entry_surface: string | null;
+  provider_account_ref: string | null;
+  livemode: boolean;
+  payment_method: string | null;
+  has_donor: boolean;
+  stripe_payment_intent_id: string | null;
+  paid_on: string | null;
+}
 
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
@@ -52,6 +85,7 @@ const label = () => randomUUID().replaceAll("-", "").slice(0, 10);
 
 export function journeyAccounts(): GivingAccounts {
   const account = () => `acct_e2e${label()}`;
+
   return { A1: account(), A2: account(), B1: account() };
 }
 
@@ -104,6 +138,7 @@ async function entityWithAccount(
      VALUES ($1, $2, $3, 'Fee cover', 'fee_cover')`,
     [feeCover, tenant, entity],
   );
+
   return { entity, fund, feeCover };
 }
 
@@ -121,13 +156,20 @@ async function workerOf(
      VALUES ($1, $2, 'Journey legal name', $3, 'standard', 'manual', $4)`,
     [party, tenant, alias, doNotPublish],
   );
-  return (
-    await db.query(
-      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
-       VALUES ($1, $2, $3) RETURNING id`,
-      [tenant, entity, party],
-    )
-  ).rows[0].id as string;
+
+  const inserted = await db.query<{ id: string }>(
+    `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [tenant, entity, party],
+  );
+
+  const workerId = inserted.rows[0]?.id;
+
+  if (!workerId) {
+    throw new Error("Expected inserted missionary id.");
+  }
+
+  return workerId;
 }
 
 async function siteWithName(
@@ -137,12 +179,17 @@ async function siteWithName(
   surfaces: string[],
   isDefault: boolean,
 ): Promise<string> {
-  const site = (
-    await db.query(
-      "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, $3) RETURNING id",
-      [tenant, host.split(".")[0], isDefault],
-    )
-  ).rows[0].id as string;
+  const inserted = await db.query<{ id: string }>(
+    "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, $3) RETURNING id",
+    [tenant, host.split(".")[0], isDefault],
+  );
+
+  const site = inserted.rows[0]?.id;
+
+  if (!site) {
+    throw new Error("Expected inserted site id.");
+  }
+
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${PROOFS})
      VALUES ($1, $2, $3, $4::text[], 'donor', now(), now(), now(), now(), now(), now())`,
@@ -152,6 +199,7 @@ async function siteWithName(
     site,
     host,
   ]);
+
   return site;
 }
 
@@ -161,14 +209,17 @@ export async function createGivingWorld(
 ): Promise<GivingWorld> {
   const run = label();
   const tenants = { A: randomUUID(), B: randomUUID() };
+
   const hosts = {
     siteA: `gg${run}-site-a.localhost`,
     homeA: `gg${run}-home-a.localhost`,
     siteB: `gg${run}-site-b.localhost`,
   };
+
   await db.query("BEGIN");
+
   try {
-    for (const [side, tenant] of Object.entries(tenants))
+    for (const [side, tenant] of Object.entries(tenants)) {
       await db.query(
         "INSERT INTO public.tenants (id, name, slug) VALUES ($1, $2, $3)",
         [
@@ -177,6 +228,8 @@ export async function createGivingWorld(
           `gg-${run}-${side.toLowerCase()}`,
         ],
       );
+    }
+
     const a1 = await entityWithAccount(db, tenants.A, "Entity A1", accounts.A1);
     const a2 = await entityWithAccount(db, tenants.A, "Entity A2", accounts.A2);
     const b1 = await entityWithAccount(db, tenants.B, "Entity B1", accounts.B1);
@@ -197,6 +250,7 @@ export async function createGivingWorld(
         "Unsafe\u202EFund",
       ],
     );
+
     const workers = {
       named: await workerOf(
         db,
@@ -213,6 +267,7 @@ export async function createGivingWorld(
         true,
       ),
     };
+
     const homeA = await siteWithName(
       db,
       tenants.A,
@@ -220,6 +275,7 @@ export async function createGivingWorld(
       ["website", "donor_account"],
       true,
     );
+
     const siteA = await siteWithName(
       db,
       tenants.A,
@@ -227,6 +283,7 @@ export async function createGivingWorld(
       ["website"],
       false,
     );
+
     const siteB = await siteWithName(
       db,
       tenants.B,
@@ -234,6 +291,7 @@ export async function createGivingWorld(
       ["website"],
       true,
     );
+
     await db.query(
       "INSERT INTO public.donor_portal_hosts (tenant_id, primary_domain) VALUES ($1, $2)",
       [tenants.A, hosts.homeA],
@@ -243,6 +301,7 @@ export async function createGivingWorld(
       [tenants.A, `Guest giving A ${run}`],
     );
     await db.query("COMMIT");
+
     return {
       tenants,
       hosts,
@@ -265,6 +324,41 @@ export async function createGivingWorld(
   }
 }
 
+async function removeTenants(db: pg.Client, tenants: string[]) {
+  const tables = (
+    await db.query<{ name: string }>(
+      `SELECT pg_catalog.format('%I.%I', c.table_schema, c.table_name) AS name
+         FROM information_schema.columns AS c
+         JOIN information_schema.tables AS t
+           ON t.table_schema = c.table_schema
+          AND t.table_name = c.table_name
+          AND t.table_type = 'BASE TABLE'
+        WHERE c.column_name = 'tenant_id'
+          AND c.table_schema IN ('public', 'private', 'authz')`,
+    )
+  ).rows.map((row) => row.name);
+
+  await db.query("BEGIN");
+
+  try {
+    await db.query("SET LOCAL session_replication_role = replica");
+
+    for (const table of tables) {
+      await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
+        tenants,
+      ]);
+    }
+
+    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
+      tenants,
+    ]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+}
+
 export async function removeGivingWorld(db: pg.Client, world: GivingWorld) {
   await removeTenants(db, [world.tenants.A, world.tenants.B]);
 }
@@ -276,7 +370,7 @@ export async function removeLeftWorlds(
   accounts: GivingAccounts,
 ) {
   const bound = (
-    await db.query(
+    await db.query<{ account: string; slug: string }>(
       `SELECT a.provider_account_id AS account, t.slug
          FROM public.payment_provider_accounts AS a
          JOIN public.tenants AS t ON t.id = a.tenant_id
@@ -284,71 +378,69 @@ export async function removeLeftWorlds(
           AND a.livemode = false`,
       [[accounts.A1, accounts.A2, accounts.B1]],
     )
-  ).rows as Array<{ account: string; slug: string }>;
+  ).rows;
+
   const order = [accounts.A1, accounts.A2, accounts.B1];
   bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
   const foreign = bound.find((row) => !PROOF_TENANT.test(row.slug));
-  if (foreign)
+
+  if (foreign) {
     throw new Error(
       `the TEST account ${foreign.account} is already bound in tenant ${foreign.slug}, which this proof did not make: remove that binding from this disposable stack (or that tenant) and run the proof again`,
     );
+  }
+
   const runs = [
-    ...new Set(bound.map((row) => PROOF_TENANT.exec(row.slug)![1]!)),
+    ...new Set(
+      bound.flatMap((row) => {
+        const match = PROOF_TENANT.exec(row.slug);
+
+        return match?.[1] ? [match[1]] : [];
+      }),
+    ),
   ];
-  if (runs.length === 0) return;
+
+  if (runs.length === 0) {
+    return;
+  }
+
   const tenants = (
-    await db.query(
+    await db.query<{ id: string }>(
       "SELECT id FROM public.tenants WHERE slug = ANY($1::text[])",
       [runs.flatMap((run) => [`gg-${run}-a`, `gg-${run}-b`])],
     )
-  ).rows.map((row: { id: string }) => row.id);
+  ).rows.map((row) => row.id);
+
   await removeTenants(db, tenants);
 }
 
-async function removeTenants(db: pg.Client, tenants: string[]) {
-  const tables = (
-    await db.query(
-      `SELECT pg_catalog.format('%I.%I', c.table_schema, c.table_name) AS name
-         FROM information_schema.columns AS c
-         JOIN information_schema.tables AS t
-           ON t.table_schema = c.table_schema
-          AND t.table_name = c.table_name
-          AND t.table_type = 'BASE TABLE'
-        WHERE c.column_name = 'tenant_id'
-          AND c.table_schema IN ('public', 'private', 'authz')`,
-    )
-  ).rows.map((row: { name: string }) => row.name);
-  await db.query("BEGIN");
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-    for (const table of tables)
-      await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
-        tenants,
-      ]);
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
-}
-
 export async function givingCounts(db: pg.Client, tenant: string) {
-  return (
-    await db.query(
-      `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based') AS gifts,
-              (SELECT count(*)::int FROM public.donation_intake_requests WHERE tenant_id = $1) AS keys,
-              (SELECT count(*)::int FROM public.donation_saga_outbox WHERE tenant_id = $1 AND kind = 'provider_request') AS requests`,
-      [tenant],
-    )
-  ).rows[0] as { gifts: number; keys: number; requests: number };
+  const result = await db.query<{
+    gifts: number;
+    keys: number;
+    requests: number;
+  }>(
+    `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based') AS gifts,
+            (SELECT count(*)::int FROM public.donation_intake_requests WHERE tenant_id = $1) AS keys,
+            (SELECT count(*)::int FROM public.donation_saga_outbox WHERE tenant_id = $1 AND kind = 'provider_request') AS requests`,
+    [tenant],
+  );
+
+  const row = result.rows[0];
+
+  if (!row) {
+    throw new Error("Expected giving counts row.");
+  }
+
+  return row;
 }
 
-export async function givingReadback(db: pg.Client, world: GivingWorld) {
+export async function givingReadback(
+  db: pg.Client,
+  world: GivingWorld,
+): Promise<GivingReadbackRow[]> {
   return (
-    await db.query(
+    await db.query<GivingReadbackRow>(
       `SELECT d.id AS donation_id, d.tenant_id, d.status, d.amount::int, d.currency, d.site_id,
               d.entry_surface, d.provider_account_ref, d.livemode, d.payment_method,
               d.donor_id IS NOT NULL AS has_donor, d.stripe_payment_intent_id,
@@ -365,17 +457,20 @@ export async function givingReadback(db: pg.Client, world: GivingWorld) {
         ORDER BY d.created_at`,
       [[world.tenants.A, world.tenants.B]],
     )
-  ).rows as Record<string, unknown>[];
+  ).rows;
 }
 
 function localAuth() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   const host = url ? new URL(url).hostname : "";
-  if (!key || !["127.0.0.1", "localhost", "::1"].includes(host))
+
+  if (!key || !["127.0.0.1", "localhost", "::1"].includes(host)) {
     throw new Error(
       "A signed-in journey needs the local stack's Auth (NEXT_PUBLIC_SUPABASE_URL on this machine and SUPABASE_SERVICE_ROLE_KEY).",
     );
+  }
+
   return {
     url,
     headers: {
@@ -391,22 +486,28 @@ export async function createDonorLogin(
   password: string,
 ): Promise<string> {
   const auth = localAuth();
+
   const created = await fetch(`${auth.url}/auth/v1/admin/users`, {
     method: "POST",
     headers: auth.headers,
     body: JSON.stringify({ email, password, email_confirm: true }),
   });
-  if (created.status !== 200)
+
+  if (created.status !== 200) {
     throw new Error(`creating the journey login answered ${created.status}`);
-  return ((await created.json()) as { id: string }).id;
+  }
+
+  return createdLoginSchema.parse(await created.json()).id;
 }
 
 export async function removeDonorLogin(id: string) {
   const auth = localAuth();
+
   const removed = await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
     method: "DELETE",
     headers: auth.headers,
   });
+
   if (!removed.ok && removed.status !== 404) {
     throw new Error(`removing the journey login answered ${removed.status}`);
   }
@@ -462,8 +563,15 @@ export async function signInOnCore(
   await page.waitForURL((url) => url.pathname === landing.pathname);
   const landed = new URL(page.url());
   expect(landed.origin).toBe(landing.origin);
-  expect([...landed.searchParams].sort()).toEqual(
-    [...landing.searchParams].sort(),
+
+  const compareParam = (
+    left: [string, string],
+    right: [string, string],
+  ): number =>
+    left[0].localeCompare(right[0]) || left[1].localeCompare(right[1]);
+
+  expect([...landed.searchParams].sort(compareParam)).toEqual(
+    [...landing.searchParams].sort(compareParam),
   );
 }
 
@@ -508,18 +616,24 @@ export const STRIPE_JS_STUB = `(() => {
           create(type, createOptions) {
             log.paymentElements.push(createOptions || {});
             const handlers = {};
+            let box;
+            const unmount = () => box?.remove();
             return {
               mount(node) {
                 const target = typeof node === "string" ? document.querySelector(node) : node;
-                const box = document.createElement("div");
+                box = document.createElement("div");
                 box.setAttribute("data-testid", "stripe-stub-" + type);
                 box.textContent = "Card details (Stripe.js stub)";
                 if (target) target.appendChild(box);
-                setTimeout(() => (handlers.ready || []).forEach((cb) => cb({ elementType: type })), 0);
+                setTimeout(() => {
+                  if (!box.isConnected) return;
+                  const event = plan().elementEvents?.shift() ?? "ready";
+                  (handlers[event] || []).forEach((cb) => cb({ elementType: type }));
+                }, 0);
               },
               on(event, cb) { (handlers[event] = handlers[event] || []).push(cb); return this; },
               off(event, cb) { handlers[event] = (handlers[event] || []).filter((x) => x !== cb); return this; },
-              update(next) { if (next) log.paymentElements.push(next); }, unmount() {}, destroy() {}, focus() {}, blur() {}, clear() {},
+              update(next) { if (next) log.paymentElements.push(next); }, unmount, destroy: unmount, focus() {}, blur() {}, clear() {},
             };
           },
           getElement() { return null; },
@@ -569,31 +683,39 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
     (url) => STRIPE_HOSTS.test(url.hostname),
     async (route: Route) => {
       const url = new URL(route.request().url());
+
       if (
         url.hostname === "js.stripe.com" &&
         url.pathname.endsWith("/stripe.js")
-      )
-        return route.fulfill({
+      ) {
+        await route.fulfill({
           status: 200,
           contentType: "application/javascript",
           body: STRIPE_JS_STUB,
         });
+
+        return;
+      }
+
       escaped.push(`${url.hostname}${url.pathname}`);
-      return route.abort();
+      await route.abort();
     },
   );
+
   return escaped;
 }
 
 export async function paymentIntentsOn(
   account: string,
   since: number,
-): Promise<Array<{ id: string; amount: number; status: string }>> {
+): Promise<{ id: string; amount: number; status: string }[]> {
   const key = assertStripeTestModeKey(process.env.STRIPE_SECRET_KEY ?? "");
+
   const query = new URLSearchParams({
     "created[gte]": String(since),
     limit: "100",
   });
+
   const response = await fetch(
     `https://api.stripe.com/v1/payment_intents?${query}`,
     {
@@ -604,21 +726,20 @@ export async function paymentIntentsOn(
       },
     },
   );
-  if (!response.ok)
+
+  if (!response.ok) {
     throw new Error(
       `Stripe answered ${response.status} for the PaymentIntents of ${account}`,
     );
-  const page = (await response.json()) as {
-    data?: Array<{
-      id: string;
-      amount: number;
-      status: string;
-      livemode: boolean;
-    }>;
-  };
+  }
+
+  const page = stripePaymentIntentsSchema.parse(await response.json());
+
   return (page.data ?? []).map((intent) => {
-    if (intent.livemode !== false)
+    if (intent.livemode) {
       throw new Error(`${intent.id} on ${account} is not in test mode`);
+    }
+
     return { id: intent.id, amount: intent.amount, status: intent.status };
   });
 }

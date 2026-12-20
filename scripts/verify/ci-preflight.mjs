@@ -1,13 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import {
   BUILD_APPS,
   readCompilationChanges,
   resolveCompilation,
 } from "./ci-build-policy.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -28,8 +29,10 @@ export const FULL_PASS_LINE = "==> PASS ci:preflight";
 
 const USAGE = "Usage: ci:preflight [--fast | --full] [--only <stage>]";
 const TAIL_LINES = 40;
+
 // Windows caps a command line at 8,191 characters when a shim relays it.
 const FORMAT_CHUNK_CHARS = 6000;
+
 const AFFECTED_FILTERS = [
   "--affected",
   "--filter=./apps/*",
@@ -40,18 +43,20 @@ const AFFECTED_FILTERS = [
 /**
  * Full profile (`bun run ci:preflight`). Mirrors blocking GitHub CI checks:
  * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
- * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> lint -> verify:comments
+ * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> verify:down-sql-ownership
+ * -> verify:migration-expand-only -> verify:supabase-client-inventory -> verify:module-mocks
+ * -> verify:typescript-programs -> lint (typed Oxlint and the ESLint bridges) -> verify:comments
  * -> verify:service-role-clients -> verify:data-boundary
  * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
  * -> verify:workspace-contract -> verify:bun-lock-drift
- * -> verify:eslint -> verify:shadcn-config
+ * -> verify:eslint (lint config contract) -> verify:shadcn-config
  * -> typecheck -> build -> test-unit -> acceptance -> oracles
  */
-// Exceptions to the mirror: ci.yml has no step for verify:shadcn-config (it
-// runs only here), and getPreflightStages replaces `build` with the selected
-// compilation (none for routine development changes). The shadcn upstream
-// review is deliberately not a stage: it depends on the public registry, so
-// it runs only by hand.
+// Exception to the mirror: getPreflightStages replaces `build` with the
+// selected compilation (none for routine development changes). The shadcn
+// upstream review is deliberately not a stage: it depends on the public
+// registry, so it runs only by hand. Formatting is Oxfmt (`format:check`);
+// no Prettier or Biome configuration remains (verify:eslint rejects one).
 const stages = [
   {
     id: "runtime",
@@ -98,12 +103,20 @@ const stages = [
     script: "verify:migration-expand-only",
   },
   {
-    id: "lint",
-    script: "lint",
+    id: "verify-supabase-client-inventory",
+    script: "verify:supabase-client-inventory",
   },
   {
-    id: "verify-lint-pending",
-    script: "verify:lint-pending",
+    id: "verify-module-mocks",
+    script: "verify:module-mocks",
+  },
+  {
+    id: "verify-typescript-programs",
+    script: "verify:typescript-programs",
+  },
+  {
+    id: "lint",
+    script: "lint",
   },
   {
     id: "verify-comments",
@@ -172,10 +185,11 @@ const stages = [
 
 // Fast profile (the pre-push default): the full profile's order without the
 // slow stages that required CI already runs on every pull request.
-// skills:verify (183 s) and verify:eslint (54 s) were timed alone on the
-// loaded Windows host and were not cheap.
+// skills:verify (183 s), verify:eslint (54 s) and the Supabase client
+// inventory (65 s) were timed alone on the loaded Windows host.
 const FAST_EXCLUDED = new Set([
   "skills-verify",
+  "verify-supabase-client-inventory",
   "verify-eslint",
   "build",
   "test-unit",
@@ -207,6 +221,7 @@ const SHARED_INPUTS = [
 ];
 
 const PRD = "docs/prds/sitestacker-parity/";
+
 // Each list is every repository path the stage's scripts opened when traced
 // on 2026-11-18 (Node fs calls and git commands), collapsed to the
 // directories they read or list, plus the scripts themselves. Each of these
@@ -261,11 +276,6 @@ const STAGE_INPUTS = {
     "scripts/verify/down-sql-ownership.mjs",
     "scripts/lib/sql-signature.mjs",
   ],
-  "verify-lint-pending": [
-    "oxlint.config.mts",
-    "tooling/quality/",
-    "scripts/verify/lint-pending.mts",
-  ],
   "verify-migration-expand-only": [
     "supabase/migrations/",
     "scripts/verify/migration-expand-only.mjs",
@@ -306,6 +316,8 @@ const STAGE_INPUTS = {
   // finds route handlers, segment config and private capture routes.
   "verify-workspace-contract": [
     /^apps\/[^/]+\/(?:src\/)?app\//,
+    /^apps\/[^/]+\/(?:tsconfig(?:\.[^/]+)?\.json|next\.config\.[cm]?[jt]s)$/,
+    "tooling/typescript-config/",
     "docs/guides/architecture/runtime-map.md",
     "docs/maintenance/modernization/pdf-owner-release.json",
     "docs/maintenance/modernization/pdf-package-provenance.json",
@@ -317,7 +329,10 @@ const STAGE_INPUTS = {
 };
 
 function matchesInput(file, input) {
-  if (input instanceof RegExp) return input.test(file);
+  if (input instanceof RegExp) {
+    return input.test(file);
+  }
+
   return input.endsWith("/") ? file.startsWith(input) : file === input;
 }
 
@@ -353,16 +368,22 @@ export function formatChunks(files, limit = FORMAT_CHUNK_CHARS) {
   const chunks = [];
   let chunk = [];
   let length = 0;
+
   for (const file of files) {
     if (chunk.length > 0 && length + 1 + file.length > limit) {
       chunks.push(chunk);
       chunk = [];
       length = 0;
     }
+
     length += (chunk.length > 0 ? 1 : 0) + file.length;
     chunk.push(file);
   }
-  if (chunk.length > 0) chunks.push(chunk);
+
+  if (chunk.length > 0) {
+    chunks.push(chunk);
+  }
+
   return chunks;
 }
 
@@ -378,21 +399,31 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
   const scopeKnown = known && changedFiles.length > 0;
   const scoped = scopedStageInputs();
   const skipped = (stage, skip) => ({ ...stage, runs: [], skip });
+
   return stages
+    .values()
     .filter((stage) => !FAST_EXCLUDED.has(stage.id))
     .map((stage) => {
-      if (!known) return stage;
+      if (!known) {
+        return stage;
+      }
+
       if (stage.id in scoped) {
         const inputs = scoped[stage.id];
-        if (!scopeKnown || !inputs || touchesInputs(changedFiles, inputs))
+
+        if (!scopeKnown || !inputs || touchesInputs(changedFiles, inputs)) {
           return stage;
+        }
+
         return skipped(
           stage,
           "no change to its inputs; required CI runs it on every pull request",
         );
       }
+
       if (stage.id === "format") {
         const files = changedFiles.filter((file) => exists(file));
+
         return files.length === 0
           ? skipped(stage, "no changed file to format")
           : {
@@ -406,7 +437,8 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
               })),
             };
       }
-      if (stage.id === "typecheck")
+
+      if (stage.id === "typecheck") {
         return {
           id: stage.id,
           runs: [
@@ -416,8 +448,11 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
             },
           ],
         };
+      }
+
       return stage;
-    });
+    })
+    .toArray();
 }
 
 export function getPreflightStages({
@@ -432,14 +467,20 @@ export function getPreflightStages({
     changedFiles,
     full,
   });
+
   // `bun run build` compiles exactly the product apps; any other selected app
   // (or a partial product selection) runs its own `build:<app>` stage.
   const wholeProduct = BUILD_APPS.every((app) => apps.includes(app));
+
   const separate = wholeProduct
     ? apps.filter((app) => !BUILD_APPS.includes(app))
     : apps;
+
   return stages.flatMap((stage) => {
-    if (stage.id !== "build") return [stage];
+    if (stage.id !== "build") {
+      return [stage];
+    }
+
     return [
       ...(wholeProduct ? [stage] : []),
       ...separate.map((app) => ({
@@ -455,50 +496,78 @@ export function parsePreflightArgs(argv) {
   let fast = false;
   let full = false;
   let only = null;
+
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (argument === "--fast") fast = true;
-    else if (argument === "--full") full = true;
-    else if (argument === "--only") {
+
+    if (argument === "--fast") {
+      fast = true;
+    } else if (argument === "--full") {
+      full = true;
+    } else if (argument === "--only") {
       const value = argv[index + 1];
-      if (!value || value.startsWith("--")) throw new Error(USAGE);
+
+      if (!value || value.startsWith("--")) {
+        throw new Error(USAGE);
+      }
+
       only = value;
       index += 1;
-    } else throw new Error(USAGE);
+    } else {
+      throw new Error(USAGE);
+    }
   }
-  if (fast && full) throw new Error(USAGE);
+
+  if (fast && full) {
+    throw new Error(USAGE);
+  }
+
   return { profile: fast ? "fast" : "full", full, only };
 }
 
 export function selectStages(selected, only) {
-  if (!only) return selected;
+  if (!only) {
+    return selected;
+  }
+
   const match = selected.filter((stage) => stage.id === only);
-  if (match.length === 0)
+
+  if (match.length === 0) {
     throw new Error(
       `Unknown stage "${only}". Stages in this profile: ${selected
         .map((stage) => stage.id)
         .join(", ")}`,
     );
+  }
+
   return match;
 }
 
 /** The exact command that repeats one stage, scope and environment included. */
 export function rerunCommand(stage, profile, full = false) {
-  if (stage.script && !stage.env) return `bun run ${stage.script}`;
+  if (stage.script && !stage.env) {
+    return `bun run ${stage.script}`;
+  }
+
   const flags = [
     ...(profile === "fast" ? ["--fast"] : []),
     ...(full ? ["--full"] : []),
     "--only",
     stage.id,
   ];
+
   return `bun run ci:preflight -- ${flags.join(" ")}`;
 }
 
 function lastLines(text, count = TAIL_LINES) {
   const lines = String(text ?? "")
-    .replace(/\r\n?/g, "\n")
+    .replaceAll(/\r\n?/g, "\n")
     .split("\n");
-  while (lines.length > 0 && lines.at(-1).trim() === "") lines.pop();
+
+  while (lines.length > 0 && lines.at(-1).trim() === "") {
+    lines.pop();
+  }
+
   return lines.slice(-count);
 }
 
@@ -511,8 +580,9 @@ export function failureLines({
   tail,
 }) {
   const shown = lastLines(tail);
+
   return [
-    `==> FAIL ${stage.id} (${error ? error : `exit ${exit ?? "unknown"}`})`,
+    `==> FAIL ${stage.id} (${error || `exit ${exit ?? "unknown"}`})`,
     `==> Re-run this stage alone: ${rerunCommand(stage, profile, full)}`,
     `==> Last ${shown.length} lines of ${stage.id}:`,
     ...shown,
@@ -533,21 +603,27 @@ export function completionLines({
   only,
   onlySkipped,
 }) {
-  if (only && onlySkipped)
+  if (only && onlySkipped) {
     return [
       `==> ${only} did not run (${onlySkipped.skip}); nothing was checked. Run it alone with: ${rerunCommand(onlySkipped, profile)}`,
     ];
-  if (only)
+  }
+
+  if (only) {
     return [
       `==> PASS ${only} (only this stage ran; this is not a complete ${profile} profile)`,
     ];
-  if (profile === "full")
+  }
+
+  if (profile === "full") {
     return [
       `==> Full profile: all ${ran} stages passed in ${seconds}s`,
       FULL_PASS_LINE,
     ];
+  }
+
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 
@@ -579,6 +655,7 @@ export function runTeed(
         clearTimeout(idleTimer);
         idleTimer = null;
       }
+
       if (maxTimer !== null) {
         clearTimeout(maxTimer);
         maxTimer = null;
@@ -586,20 +663,32 @@ export function runTeed(
     };
 
     let child;
+
     const finish = (result, destroyStreams = false) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimers();
+
       if (destroyStreams) {
         child?.stdout?.destroy();
         child?.stderr?.destroy();
       }
+
       resolve(result);
     };
 
     const scheduleIdleDrain = () => {
-      if (settled || !exited) return;
-      if (idleTimer !== null) clearTimeout(idleTimer);
+      if (settled || !exited) {
+        return;
+      }
+
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer);
+      }
+
       idleTimer = setTimeout(() => {
         finish({ status: exitStatus, tail }, true);
       }, exitDrainIdleMs);
@@ -619,15 +708,23 @@ export function runTeed(
       });
     } catch (error) {
       finish({ status: null, error: error.message, tail });
+
       return;
     }
+
     child.stdout?.on("data", (chunk) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       stdout.write(chunk);
       keep(chunk);
     });
     child.stderr?.on("data", (chunk) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       stderr.write(chunk);
       keep(chunk);
     });
@@ -635,7 +732,10 @@ export function runTeed(
       finish({ status: null, error: error.message, tail }, true),
     );
     child.on("exit", (status) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       exited = true;
       exitStatus = status;
       scheduleIdleDrain();
@@ -650,15 +750,20 @@ export function runTeed(
 /** Runs one stage: "passed", "skipped" or "failed". */
 async function runStage(stage, { profile, full }) {
   console.log(`==> CI preflight: ${stage.id}`);
+
   if (stage.skip) {
     console.log(`==> SKIP ${stage.id} (${stage.skip})`);
+
     return "skipped";
   }
+
   const started = Date.now();
   const runs = stage.runs ?? [{ args: ["run", stage.script] }];
+
   for (const run of runs) {
-    const env = { ...process.env, ...(stage.env ?? {}), ...(run.env ?? {}) };
+    const env = { ...process.env, ...stage.env, ...run.env };
     const result = await runTeed(run.args, env);
+
     if (result.error || result.status !== 0) {
       for (const line of failureLines({
         stage,
@@ -667,18 +772,24 @@ async function runStage(stage, { profile, full }) {
         exit: result.status,
         error: result.error,
         tail: result.tail,
-      }))
+      })) {
         console.error(line);
+      }
+
       return "failed";
     }
   }
+
   console.log(stagePassLine(stage.id, Date.now() - started));
+
   return "passed";
 }
 
 function describeChanges(changedFiles) {
-  if (!Array.isArray(changedFiles))
+  if (!Array.isArray(changedFiles)) {
     return "branch diff unknown (no origin/develop?): checking the whole repository";
+  }
+
   return changedFiles.length === 0
     ? "no change against origin/develop: every scoped stage runs"
     : `${changedFiles.length} changed files against origin/develop, working tree included`;
@@ -688,6 +799,7 @@ async function main() {
   const { profile, full, only } = parsePreflightArgs(process.argv.slice(2));
   const changedFiles = readCompilationChanges({ includeWorkingTree: true });
   let selected;
+
   if (profile === "fast") {
     console.log(
       "==> Profile: fast pre-push checks (the full preflight is `bun run ci:preflight`)",
@@ -696,10 +808,12 @@ async function main() {
     selected = getFastStages({ changedFiles });
   } else {
     console.log(`==> Profile: full${full ? ", every app compiled" : ""}`);
+
     const branch = execFileSync("git", ["branch", "--show-current"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
+
     selected = getPreflightStages({ full, branch, changedFiles });
     console.log(
       `Compilation: ${
@@ -710,14 +824,21 @@ async function main() {
       }`,
     );
   }
+
   selected = selectStages(selected, only);
   const started = Date.now();
   const outcomes = [];
+
   for (const stage of selected) {
     const outcome = await runStage(stage, { profile, full });
-    if (outcome === "failed") return 1;
+
+    if (outcome === "failed") {
+      return 1;
+    }
+
     outcomes.push(outcome);
   }
+
   for (const line of completionLines({
     profile,
     ran: outcomes.filter((outcome) => outcome === "passed").length,
@@ -725,18 +846,18 @@ async function main() {
     seconds: Math.round((Date.now() - started) / 1000),
     only,
     onlySkipped: only && selected[0]?.skip ? selected[0] : undefined,
-  }))
+  })) {
     console.log(line);
+  }
+
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  main().then(
-    (code) => {
-      process.exitCode = code;
-    },
-    (error) => {
-      console.error(error.message);
-      process.exitCode = 1;
-    },
-  );
+if (invokedDirectly(import.meta.url)) {
+  try {
+    process.exitCode = await main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

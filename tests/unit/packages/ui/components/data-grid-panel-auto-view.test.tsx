@@ -7,8 +7,8 @@ import {
   DataGridPanel,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
 } from "../../../../../packages/ui/components/data-grid-panel";
+import type { DataGridColumnDef } from "../../../../../packages/ui/components/data-grid-panel";
 
 type Row = { id: string; name: string; owner: string };
 
@@ -31,6 +31,7 @@ function Grid() {
     columns: COLUMNS,
     getRowId: (row) => row.id,
   });
+
   return (
     <DataGridPanel
       table={table}
@@ -59,7 +60,7 @@ beforeEach(() => {
     },
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    () => ({ width: panelWidth }) as DOMRect,
+    () => new DOMRect(0, 0, panelWidth, 0),
   );
 });
 

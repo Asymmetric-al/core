@@ -9,13 +9,15 @@ import { diagnosticLocations } from "../../../../setup/tsc-diagnostics";
 
 const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 const apiSrc = path.join(repoRoot, "packages/api/src");
+
 const scratch = mkdtempSync(
   path.join(repoRoot, "node_modules", ".principal-types-"),
 );
+
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const fixtureText = (name: string) =>
-  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+  readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf-8");
 
 /** Type-checks one fixture with packages/api's compiler options (pattern: payload-collection-type-boundary.test.ts). */
 function compile(fixture: string) {
@@ -32,6 +34,7 @@ function compile(fixture: string) {
       compilerOptions: { noEmit: true, incremental: false, rootDir: repoRoot },
     }),
   );
+
   const result = spawnSync(
     "bun",
     [
@@ -45,9 +48,11 @@ function compile(fixture: string) {
       "--project",
       config,
     ],
-    { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 30_000 },
+    { cwd: repoRoot, encoding: "utf-8", shell: false, timeout: 30_000 },
   );
+
   expect(result.error).toBeUndefined();
+
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
@@ -72,9 +77,11 @@ describe("Principal union compile checks (criterion 1)", () => {
     (_name, fixture) => {
       const { status, output } = compile(fixture);
       expect(status, output).not.toBe(0);
+
       const marked = fixtureText(fixture)
         .split(/\r?\n/)
         .findIndex((l) => l.endsWith("// type error expected"));
+
       expect(marked).toBeGreaterThan(-1);
       expect(
         diagnosticLocations(output, path.dirname(apiSrc), scratch),

@@ -1,9 +1,12 @@
 "use client";
 
-import { cva, type VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import { useMemo } from "react";
 
 import { cn } from "@asym/ui/lib/utils";
+
+import { isEmptyNode } from "../../lib/react-node";
 
 import { Label } from "./label";
 import { Separator } from "./separator";
@@ -112,11 +115,14 @@ function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
 
 function FieldLabel({
   className,
+  htmlFor,
+  children,
   ...props
 }: React.ComponentProps<typeof Label>) {
   return (
     <Label
       data-slot="field-label"
+      htmlFor={htmlFor}
       className={cn(
         "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50",
         "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col has-[>[data-slot=field]]:rounded-md has-[>[data-slot=field]]:border [&>*]:data-[slot=field]:p-4",
@@ -124,7 +130,9 @@ function FieldLabel({
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </Label>
   );
 }
 
@@ -166,7 +174,7 @@ function FieldSeparator({
   return (
     <div
       data-slot="field-separator"
-      data-content={!!children}
+      data-content={!isEmptyNode(children)}
       className={cn(
         "relative -my-2 h-5 text-sm group-data-[variant=outline]/field-group:-mb-2",
         className,
@@ -174,7 +182,7 @@ function FieldSeparator({
       {...props}
     >
       <Separator className="absolute inset-0 top-1/2" />
-      {children && (
+      {isEmptyNode(children) ? null : (
         <span
           className="relative mx-auto block w-fit bg-background px-2 text-muted-foreground"
           data-slot="field-separator-content"
@@ -192,14 +200,14 @@ function FieldError({
   errors,
   ...props
 }: React.ComponentProps<"div"> & {
-  errors?: Array<{ message?: string } | undefined>;
+  errors?: ({ message?: string } | undefined)[];
 }) {
   const content = useMemo(() => {
-    if (children) {
+    if (!isEmptyNode(children)) {
       return children;
     }
 
-    if (!errors?.length) {
+    if (errors === undefined || errors.length === 0) {
       return null;
     }
 
@@ -207,7 +215,7 @@ function FieldError({
       ...new Map(errors.map((error) => [error?.message, error])).values(),
     ];
 
-    if (uniqueErrors?.length == 1) {
+    if (uniqueErrors.length === 1) {
       return uniqueErrors[0]?.message;
     }
 
@@ -221,7 +229,7 @@ function FieldError({
     );
   }, [children, errors]);
 
-  if (!content) {
+  if (isEmptyNode(content)) {
     return null;
   }
 

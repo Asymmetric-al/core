@@ -1,4 +1,4 @@
-import { supportHubAdapter } from "./adapter";
+import { supportRouteServices } from "./route-services";
 import {
   saveNotificationPreferencesSchema,
   saveSavedViewSchema,
@@ -27,12 +27,17 @@ export class SupportHubForbiddenError extends Error {
 
 const NOT_AN_AGENT =
   "You aren’t set up as a support agent, so there’s nothing here to change.";
+
 const OTHERS_PREFERENCES =
   "You can only change your own notification preferences.";
+
 const OTHERS_VIEWS = "You can only change your own saved views.";
+
 const WORKSPACE_VIEWS =
   "Only support admins can share a view with the whole workspace.";
+
 const UNKNOWN_AGENT = "Pick a support agent in this workspace.";
+
 const OWNERLESS_PERSONAL_VIEW =
   "A personal view needs an owner who is a support agent.";
 
@@ -66,15 +71,20 @@ export function matchSupportAgentId(
   context: Pick<SupportHubContext, "userId" | "userEmail">,
 ): string | null {
   const linked = agents.find((agent) => agent.userId === context.userId);
-  if (linked) return linked.id;
+
+  if (linked) {
+    return linked.id;
+  }
 
   const email = context.userEmail?.trim().toLowerCase() ?? null;
+
   const match = agents.find(
     (agent) =>
-      agent.userId == null &&
+      (agent.userId === null || agent.userId === undefined) &&
       email !== null &&
       agent.email.toLowerCase() === email,
   );
+
   return match?.id ?? null;
 }
 
@@ -92,6 +102,7 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
     context: SupportHubContext,
   ): Promise<SupportActor> {
     const agents = await adapter.agents.list();
+
     return {
       agentId: matchSupportAgentId(agents, context),
       canManageAll: context.canManageAll,
@@ -113,6 +124,7 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
 
   async function findView(id: string) {
     const views = await adapter.savedViews.list();
+
     return views.find((view) => view.id === id) ?? null;
   }
 
@@ -134,7 +146,11 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
         resolveActor(context),
         adapter.notificationPreferences.list(),
       ]);
-      if (actor.canManageAll) return preferences;
+
+      if (actor.canManageAll) {
+        return preferences;
+      }
+
       return preferences.filter(
         (preference) =>
           actor.agentId !== null && preference.agentId === actor.agentId,
@@ -147,15 +163,20 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
     ) {
       const parsed = saveNotificationPreferencesSchema.parse(input);
       const actor = await resolveActor(context);
+
       if (actor.canManageAll) {
         requireTenantAgent(actor, parsed.agentId);
       } else {
-        if (!actor.agentId) throw new SupportHubForbiddenError(NOT_AN_AGENT);
+        if (!actor.agentId) {
+          throw new SupportHubForbiddenError(NOT_AN_AGENT);
+        }
+
         if (parsed.agentId !== actor.agentId) {
           throw new SupportHubForbiddenError(OTHERS_PREFERENCES);
         }
       }
-      return adapter.notificationPreferences.save(parsed);
+
+      return await adapter.notificationPreferences.save(parsed);
     },
 
     async listSavedViews(context: SupportHubContext) {
@@ -163,7 +184,11 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
         resolveActor(context),
         adapter.savedViews.list(),
       ]);
-      if (actor.canManageAll) return views;
+
+      if (actor.canManageAll) {
+        return views;
+      }
+
       // Shared views, legacy ownerless views, and the agent's own.
       return views.filter(
         (view) =>
@@ -184,38 +209,53 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
           parsed.scope === "personal"
             ? (parsed.ownerAgentId ?? actor.agentId)
             : parsed.ownerAgentId;
+
         if (parsed.scope === "personal" && ownerAgentId === null) {
           throw new SupportHubForbiddenError(OWNERLESS_PERSONAL_VIEW);
         }
+
         requireTenantAgent(actor, ownerAgentId);
-        return adapter.savedViews.save({ ...parsed, ownerAgentId });
+
+        return await adapter.savedViews.save({ ...parsed, ownerAgentId });
       }
 
-      if (!actor.agentId) throw new SupportHubForbiddenError(NOT_AN_AGENT);
+      if (!actor.agentId) {
+        throw new SupportHubForbiddenError(NOT_AN_AGENT);
+      }
+
       if (parsed.scope === "workspace") {
         throw new SupportHubForbiddenError(WORKSPACE_VIEWS);
       }
+
       if (
         parsed.ownerAgentId !== null &&
         parsed.ownerAgentId !== actor.agentId
       ) {
         throw new SupportHubForbiddenError(OTHERS_VIEWS);
       }
+
       if (parsed.id) {
         const existing = await findView(parsed.id);
+
         if (!existing || !ownsView(actor, existing)) {
           throw new SupportHubForbiddenError(OTHERS_VIEWS);
         }
+
         // The write repeats the ownership condition, so a transfer that lands
         // between this check and the write is refused, not overwritten.
         const updated = await adapter.savedViews.updateIfOwned(
           { ...parsed, id: parsed.id, ownerAgentId: actor.agentId },
           actor.agentId,
         );
-        if (!updated) throw new SupportHubForbiddenError(OTHERS_VIEWS);
+
+        if (!updated) {
+          throw new SupportHubForbiddenError(OTHERS_VIEWS);
+        }
+
         return updated;
       }
-      return adapter.savedViews.save({
+
+      return await adapter.savedViews.save({
         ...parsed,
         ownerAgentId: actor.agentId,
       });
@@ -223,22 +263,39 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
 
     async deleteSavedView(context: SupportHubContext, id: string) {
       const actor = await resolveActor(context);
+
       if (!actor.canManageAll) {
-        if (!actor.agentId) throw new SupportHubForbiddenError(NOT_AN_AGENT);
+        if (!actor.agentId) {
+          throw new SupportHubForbiddenError(NOT_AN_AGENT);
+        }
+
         const existing = await findView(id);
+
         if (!existing || !ownsView(actor, existing)) {
           throw new SupportHubForbiddenError(OTHERS_VIEWS);
         }
+
         if (!(await adapter.savedViews.deleteIfOwned(id, actor.agentId))) {
           throw new SupportHubForbiddenError(OTHERS_VIEWS);
         }
+
         return;
       }
+
       await adapter.savedViews.delete(id);
     },
   };
 }
 
 /** Ownership-checked reads and writes for per-agent Support Hub settings. */
-export const supportHubOwnership =
-  createSupportOwnershipService(supportHubAdapter);
+export const supportHubOwnership = createSupportOwnershipService({
+  get agents() {
+    return supportRouteServices().adapter.agents;
+  },
+  get notificationPreferences() {
+    return supportRouteServices().adapter.notificationPreferences;
+  },
+  get savedViews() {
+    return supportRouteServices().adapter.savedViews;
+  },
+});

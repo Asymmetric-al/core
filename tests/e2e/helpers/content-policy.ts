@@ -1,15 +1,9 @@
-import {
-  test as base,
-  expect,
-  type BrowserContext,
-  type Request,
-} from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
+import type { BrowserContext, Request } from "@playwright/test";
+import { z } from "zod";
 
-import {
-  redactAddress,
-  violationLog,
-  type PolicyViolation,
-} from "./policy-violation";
+import { redactAddress, violationLog } from "./policy-violation";
+import type { PolicyViolation } from "./policy-violation";
 
 export { describeViolation, type PolicyViolation } from "./policy-violation";
 
@@ -24,9 +18,9 @@ export type ReportEvidence = {
 };
 
 export type ContentPolicyRecorder = {
-  take(): Promise<PolicyViolation[]>;
-  reportsAnswered(): Promise<number[]>;
-  reportEvidence(): Promise<ReportEvidence[]>;
+  take: () => Promise<PolicyViolation[]>;
+  reportsAnswered: () => Promise<number[]>;
+  reportEvidence: () => Promise<ReportEvidence[]>;
 };
 
 type ViolationEvent = {
@@ -35,12 +29,41 @@ type ViolationEvent = {
   at: string;
 };
 
-function recordViolations(binding: string) {
+type ViolationWindow = Window & {
+  __contentPolicyViolation?: (event: ViolationEvent) => void;
+};
+
+const reportingApiEntrySchema = z.object({
+  body: z
+    .object({
+      effectiveDirective: z.string().optional(),
+      blockedURL: z.string().optional(),
+      documentURL: z.string().optional(),
+    })
+    .optional(),
+});
+
+const legacyCspReportSchema = z.object({
+  "csp-report": z
+    .object({
+      "effective-directive": z.string().optional(),
+      "violated-directive": z.string().optional(),
+      "blocked-uri": z.string().optional(),
+      "document-uri": z.string().optional(),
+    })
+    .optional(),
+});
+
+function recordViolations() {
   document.addEventListener(
     "securitypolicyviolation",
     (event) => {
-      const send = (window as unknown as Record<string, unknown>)[binding];
-      if (typeof send !== "function") return;
+      const send = (window as ViolationWindow).__contentPolicyViolation;
+
+      if (!send) {
+        return;
+      }
+
       send({
         directive: event.effectiveDirective || event.violatedDirective,
         blocked: event.blockedURI,
@@ -52,7 +75,10 @@ function recordViolations(binding: string) {
 }
 
 function isPolicyReport(request: Request): boolean {
-  if (request.method() !== "POST") return false;
+  if (request.method() !== "POST") {
+    return false;
+  }
+
   try {
     return new URL(request.url()).pathname.endsWith(POLICY_REPORT_ROUTE);
   } catch {
@@ -60,55 +86,58 @@ function isPolicyReport(request: Request): boolean {
   }
 }
 
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 function violationsInReport(request: Request): PolicyViolation[] {
   let parsed: unknown;
+
   try {
     parsed = JSON.parse(request.postData() ?? "null");
   } catch {
     return [{ seenBy: "report", directive: "unreadable", blocked: "", at: "" }];
   }
+
   if (Array.isArray(parsed)) {
-    return parsed.map((entry) => {
-      const body = (entry as { body?: Record<string, unknown> })?.body ?? {};
+    return parsed.map((entry: unknown) => {
+      const parsedEntry = reportingApiEntrySchema.safeParse(entry);
+      const body = parsedEntry.success ? parsedEntry.data.body : undefined;
+
       return {
         seenBy: "report" as const,
-        directive: text(body.effectiveDirective),
-        blocked: text(body.blockedURL),
-        at: text(body.documentURL),
+        directive: body?.effectiveDirective ?? "",
+        blocked: body?.blockedURL ?? "",
+        at: body?.documentURL ?? "",
       };
     });
   }
-  const body =
-    (parsed as { "csp-report"?: Record<string, unknown> } | null)?.[
-      "csp-report"
-    ] ?? {};
+
+  const parsedLegacy = legacyCspReportSchema.safeParse(parsed);
+
+  const body = parsedLegacy.success
+    ? parsedLegacy.data["csp-report"]
+    : undefined;
+
   return [
     {
       seenBy: "report",
-      directive: text(
-        body["effective-directive"] ?? body["violated-directive"],
-      ),
-      blocked: text(body["blocked-uri"]),
-      at: text(body["document-uri"]),
+      directive:
+        body?.["effective-directive"] ?? body?.["violated-directive"] ?? "",
+      blocked: body?.["blocked-uri"] ?? "",
+      at: body?.["document-uri"] ?? "",
     },
   ];
 }
 
 async function settle(context: BrowserContext) {
   await Promise.all(
-    context
-      .pages()
-      .map((page) =>
-        page
-          .evaluate(
-            () => new Promise<void>((resolve) => setTimeout(resolve, 250)),
-          )
-          .catch(() => undefined),
-      ),
+    context.pages().map((page) =>
+      page
+        .evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(resolve, 250);
+            }),
+        )
+        .catch(() => undefined),
+    ),
   );
 }
 
@@ -121,9 +150,12 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       await context.exposeBinding(BINDING, (_source, event: ViolationEvent) => {
         violations.add({ seenBy: "page", ...event });
       });
-      await context.addInitScript(recordViolations, BINDING);
+      await context.addInitScript(recordViolations);
       context.on("request", (request) => {
-        if (!isPolicyReport(request)) return;
+        if (!isPolicyReport(request)) {
+          return;
+        }
+
         violations.add(...violationsInReport(request));
         evidence.push(
           request
@@ -148,13 +180,14 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       await use({
         async take() {
           await settle(context);
+
           return violations.take();
         },
         async reportsAnswered() {
-          return Promise.all(answers.splice(0));
+          return await Promise.all(answers.splice(0));
         },
         async reportEvidence() {
-          return Promise.all(evidence.splice(0));
+          return await Promise.all(evidence.splice(0));
         },
       });
       await settle(context);

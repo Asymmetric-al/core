@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Ministry Update engagement module tests.
@@ -32,7 +32,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 import {
   createEngineState,
@@ -43,17 +44,13 @@ import {
 } from "../../../../packages/ui/components/ministry-update/engagement-engine";
 
 import type {
+  EngagementSnapshot,
   EngagementTransport,
   ReactionKind,
 } from "@asym/ui/components/ministry-update";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
-  Toaster: () => null,
-}));
-
 beforeAll(() => {
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: (query: string) => ({
@@ -76,8 +73,10 @@ afterEach(() => {
 
 /** Unique update ids so tests never share module-store state. */
 let updateSequence = 0;
+
 function nextUpdateId(): string {
   updateSequence += 1;
+
   return `update-${updateSequence}`;
 }
 
@@ -86,31 +85,34 @@ function nextUpdateId(): string {
  * Gives tests exact control over in-flight windows for coalescing checks.
  */
 function gateSetReaction(inner: EngagementTransport) {
-  let queued: Array<() => void> = [];
+  let queued: (() => void)[] = [];
   let started = 0;
+
   const transport: EngagementTransport = {
     setReaction(updateId, kind, active, signal) {
       started += 1;
-      return new Promise((resolve, reject) => {
+
+      return new Promise((resolve) => {
         queued.push(() => {
-          inner
-            .setReaction(updateId, kind, active, signal)
-            .then(resolve, reject);
+          resolve(inner.setReaction(updateId, kind, active, signal));
         });
       });
     },
     listComments: (updateId, signal) => inner.listComments(updateId, signal),
     addComment: (updateId, content) => inner.addComment(updateId, content),
   };
+
   return {
     transport,
     startedCount: () => started,
     async release() {
       const batch = queued;
       queued = [];
+
       for (const run of batch) {
         run();
       }
+
       // Let the inner promise chain and hook settle logic flush.
       await act(async () => {
         await Promise.resolve();
@@ -153,6 +155,7 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       liked: true,
       user_liked: false,
     });
+
     expect(snapshot.updateId).toBe("1");
     expect(snapshot.love.count).toBe(10);
     expect(snapshot.prayer.count).toBe(21);
@@ -170,6 +173,7 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       prayed: true,
       comments: [{}, {}, {}],
     });
+
     expect(snapshot.love).toEqual({ count: 7, mine: true });
     expect(snapshot.prayer).toEqual({ count: 8, mine: true });
     expect(snapshot.fire).toEqual({ count: 0, mine: false });
@@ -182,6 +186,7 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       comment_count: 9,
       comments: [{}],
     });
+
     expect(snapshot.commentCount).toBe(9);
   });
 
@@ -202,6 +207,7 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       comment_count: Number.POSITIVE_INFINITY,
       comments: null,
     });
+
     expect(clamped.love.count).toBe(0);
     expect(clamped.prayer.count).toBe(2);
     expect(clamped.fire.count).toBe(0);
@@ -214,6 +220,7 @@ describe("toEngagementSnapshot (I5, I1)", () => {
       like_count: Number.NaN,
       likes_count: 7,
     });
+
     expect(snapshot.love.count).toBe(7);
   });
 });
@@ -238,6 +245,7 @@ describe("createMemoryEngagementTransport", () => {
     const transport = createMemoryEngagementTransport({
       u1: { love: { count: 2, mine: false } },
     });
+
     await expect(transport.setReaction("u1", "love", true)).resolves.toEqual({
       applied: true,
     });
@@ -287,6 +295,7 @@ describe("createMemoryEngagementTransport", () => {
         ],
       },
     });
+
     await expect(transport.addComment("u1", "fresh")).resolves.toEqual({
       persisted: true,
     });
@@ -320,6 +329,7 @@ describe("engagement engine (internal reducer)", () => {
       ...baseline,
       fire: { count: 0, mine: true },
     });
+
     state = engagementEngineReducer(state, { type: "toggle", kind: "fire" });
     expect(deriveEngagementSnapshot(state).fire.count).toBe(0);
   });
@@ -369,11 +379,13 @@ describe("engagement engine (internal reducer)", () => {
       kind: "love",
       active: true,
     });
+
     const again = engagementEngineReducer(state, {
       type: "operationStarted",
       kind: "love",
       active: false,
     });
+
     expect(again).toBe(state);
   });
 
@@ -417,6 +429,7 @@ describe("useEngagement", () => {
   it("applies an optimistic toggle and persists once", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
+
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 2 }, { transport }),
     );
@@ -434,6 +447,7 @@ describe("useEngagement", () => {
     const reactionCalls = transport.calls.filter(
       (call) => call.method === "setReaction",
     );
+
     expect(reactionCalls).toHaveLength(1);
     expect(reactionCalls[0]?.args.slice(0, 3)).toEqual([id, "love", true]);
   });
@@ -442,8 +456,8 @@ describe("useEngagement", () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
     transport.failNext();
-    const onError = vi.fn();
-    vi.mocked(toast.error).mockClear();
+    const onError = vi.fn<() => void>();
+    const beforeToggle = toast.getHistory().length;
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 2 }, { transport, onError }),
@@ -456,20 +470,21 @@ describe("useEngagement", () => {
 
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
     expect(result.current.snapshot.love).toEqual({ count: 2, mine: false });
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError).toHaveBeenCalledWith(
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ code: "unavailable" }),
       { updateId: id, kind: "love" },
     );
     // Custom onError replaces the default toast.
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeToggle)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
   });
 
   it("shows one sonner toast by default when a toggle fails (I7)", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
     transport.failNext();
-    vi.mocked(toast.error).mockClear();
+    const beforeToggle = toast.getHistory().length;
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 1 }, { transport }),
@@ -481,7 +496,12 @@ describe("useEngagement", () => {
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
 
     expect(result.current.snapshot.love).toEqual({ count: 1, mine: false });
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(
+      toast
+        .getHistory()
+        .slice(beforeToggle)
+        .filter((item) => "type" in item && item.type === "error"),
+    ).toHaveLength(1);
   });
 
   it("coalesces rapid toggles: one op in flight, <=1 follow-up (I2)", async () => {
@@ -511,6 +531,7 @@ describe("useEngagement", () => {
     const reactionCalls = inner.calls.filter(
       (call) => call.method === "setReaction",
     );
+
     expect(reactionCalls.length).toBeLessThanOrEqual(2);
     expect(reactionCalls.map((call) => call.args[2])).toEqual([true, false]);
   });
@@ -518,9 +539,11 @@ describe("useEngagement", () => {
   it("keeps the optimistic value when the server answers applied:false", async () => {
     const id = nextUpdateId();
     const calls: unknown[][] = [];
+
     const alreadyApplied: EngagementTransport = {
       async setReaction(...args) {
         calls.push([...args]);
+
         return { applied: false };
       },
       async listComments() {
@@ -597,6 +620,7 @@ describe("useEngagement", () => {
       ({ update }) => useEngagement(update, { transport }),
       { initialProps: { update: { id: first, like_count: 1 } } },
     );
+
     expect(result.current.snapshot.updateId).toBe(first);
     expect(result.current.snapshot.love).toEqual({ count: 1, mine: false });
 
@@ -614,6 +638,7 @@ describe("useEngagement", () => {
     const first = renderHook(() =>
       useEngagement({ id, like_count: 1 }, { transport }),
     );
+
     const second = renderHook(() =>
       useEngagement({ id, like_count: 1 }, { transport }),
     );
@@ -636,7 +661,7 @@ describe("useEngagement", () => {
   it("notifies onChange with the new snapshot", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
-    const onChange = vi.fn();
+    const onChange = vi.fn<(snapshot: EngagementSnapshot) => void>();
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 0 }, { transport, onChange }),
@@ -647,8 +672,13 @@ describe("useEngagement", () => {
     });
     await waitFor(() => expect(result.current.isPending("prayer")).toBe(false));
 
-    expect(onChange).toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prayer: { count: 1, mine: true },
+      }),
+    );
     const lastSnapshot = onChange.mock.calls.at(-1)?.[0];
+    assert.isDefined(lastSnapshot);
     expect(lastSnapshot.prayer).toEqual({ count: 1, mine: true });
   });
 });
@@ -739,10 +769,7 @@ describe("ReactionBar interactive", () => {
     for (const kind of kinds) {
       expect(
         screen.getByRole("button", {
-          name: new RegExp(
-            kind === "love" ? "love" : kind === "prayer" ? "pray" : "fire",
-            "i",
-          ),
+          name: new RegExp(kind === "prayer" ? "pray" : kind, "i"),
         }),
       ).toBeTruthy();
     }
@@ -757,6 +784,7 @@ describe("ReactionBar interactive", () => {
       const reactionCalls = transport.calls.filter(
         (call) => call.method === "setReaction",
       );
+
       expect(reactionCalls).toHaveLength(1);
       expect(reactionCalls[0]?.args.slice(0, 3)).toEqual([id, "love", true]);
     });
@@ -764,7 +792,7 @@ describe("ReactionBar interactive", () => {
 
   it("delegates the comment affordance to the caller with {onOpen}", () => {
     const id = nextUpdateId();
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
 
     render(
       <ReactionBar
@@ -824,6 +852,7 @@ describe("ReactionBar interactive", () => {
       );
       const buttons = screen.getAllByRole("button");
       expect(buttons).toHaveLength(4);
+
       for (const name of ["Love 2", "Pray 1", "Fire 0", "Comments 4"]) {
         expect(
           screen.getByRole("button", { name, description: "Field update" }),
@@ -840,6 +869,7 @@ describe("ReactionBar interactive", () => {
         transport={createMemoryEngagementTransport()}
       />,
     );
+
     for (const button of screen.getAllByRole("button")) {
       expect(button.hasAttribute("aria-describedby")).toBe(false);
     }

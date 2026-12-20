@@ -1,4 +1,11 @@
 import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+
+async function navigateToPolicyIfNeeded(policies: Locator, label: string) {
+  if (label !== "Privacy") {
+    await policies.getByRole("link", { name: label }).click();
+  }
+}
 
 test("policy navigation keeps the current document and its heading in view", async ({
   page,
@@ -11,8 +18,8 @@ test("policy navigation keeps the current document and its heading in view", asy
     ["Cookies", "Cookie Policy"],
   ] as const) {
     const policies = page.getByRole("navigation", { name: "Policies" });
-    if (label !== "Privacy")
-      await policies.getByRole("link", { name: label }).click();
+    await navigateToPolicyIfNeeded(policies, label);
+
     const heading = page.getByRole("heading", { level: 1, name: title });
     await expect(heading).toBeVisible();
     await expect(policies.getByRole("link", { name: label })).toHaveAttribute(
@@ -25,7 +32,9 @@ test("policy navigation keeps the current document and its heading in view", asy
           .getByRole("banner")
           .locator(":scope > :not(a)")
           .boundingBox();
+
         const box = await heading.boundingBox();
+
         return Boolean(nav && box && box.y >= nav.y + nav.height);
       })
       .toBe(true);

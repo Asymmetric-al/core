@@ -39,6 +39,7 @@ describe("Eve governance kernel", () => {
       ...enabledSnapshot,
       releaseEnabled: false,
     });
+
     const effect = vi.fn();
 
     const result = await runGovernedEveAction({
@@ -67,9 +68,9 @@ describe("Eve governance kernel", () => {
   it("fails closed when governance state is absent or unavailable", async () => {
     const absentStore = createStore(null);
     const unavailableStore = createStore(enabledSnapshot);
-    unavailableStore.loadSnapshot = vi
-      .fn()
-      .mockRejectedValue(new Error("database unavailable"));
+    vi.spyOn(unavailableStore, "loadSnapshot").mockRejectedValue(
+      new Error("database unavailable"),
+    );
     const effect = vi.fn();
 
     const absentResult = await runGovernedEveAction({
@@ -78,6 +79,7 @@ describe("Eve governance kernel", () => {
       store: absentStore,
       effect,
     });
+
     const unavailableResult = await runGovernedEveAction({
       action: "schedule.tick",
       domain: "dynamic_workflows",

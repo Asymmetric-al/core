@@ -11,47 +11,61 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, assert, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   requirePreviewUrl,
   sceneScreenshotName,
   renderSceneContactSheet,
 } from "../../../scripts/refresh-overlays/taste-preview-boundary.mjs";
 import { applyTastePreviewCompatibility } from "../../../scripts/lib/taste-preview-adapter.mjs";
-const repo = process.cwd(),
-  roots: string[] = [];
+
+const repo = process.cwd();
+const roots: string[] = [];
+
 const source = path.join(repo, "docs/ai/skills/design-taste-frontend");
+
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), "taste-preview-"));
   roots.push(root);
   await mkdir(path.join(root, "scripts/lib"), { recursive: true });
-  for (const name of ["inspect", "scenes"])
+
+  for (const name of ["inspect", "scenes"]) {
     await cp(
       path.join(
         repo,
         "tests/fixtures/managed-skill-refresh/design-taste-frontend/scripts",
-        name + ".mjs.raw",
+        `${name}.mjs.raw`,
       ),
-      path.join(root, "scripts", name + ".mjs"),
+      path.join(root, "scripts", `${name}.mjs`),
     );
+  }
+
   for (const relative of ["SKILL.md", "references/scenes.md"]) {
     const from = path.join(
       repo,
       "tests/fixtures/managed-skill-refresh/design-taste-frontend",
-      relative + ".raw",
+      `${relative}.raw`,
     );
+
     const to = path.join(root, relative);
     await mkdir(path.dirname(to), { recursive: true });
     await cp(from, to);
   }
+
   return root;
 }
+
 afterEach(async () => {
   vi.restoreAllMocks();
-  for (const root of roots.splice(0))
+
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
+
   vi.unstubAllGlobals();
 });
+
 describe("Core taste browser boundaries", () => {
   it.each([
     "index.html",
@@ -59,26 +73,34 @@ describe("Core taste browser boundaries", () => {
     "/tmp/index.html",
     "file:///tmp/index.html",
     "data:text/html,test",
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Preview admission must reject the literal script URL as non-HTTP(S).
     "javascript:alert(1)",
   ])("refuses non-HTTP(S) input %s", (input) =>
     expect(() => requirePreviewUrl(input)).toThrow("HTTP(S)"),
   );
+
   it.each(["http://localhost:3000/page", "https://example.invalid/page"])(
     "preserves explicit URL input %s",
     (input) => expect(requirePreviewUrl(input)).toBe(input),
   );
+
   it("uses bounded, distinct filenames independent of scene IDs", () => {
     expect(sceneScreenshotName(0, "desktop")).toBe("scene-1-desktop.jpg");
     expect(sceneScreenshotName(1, "desktop")).toBe("scene-2-desktop.jpg");
     expect(sceneScreenshotName(0, "phone")).toBe("scene-1-phone.jpg");
+
     for (const [index, label] of [
       [-1, "desktop"],
       [Infinity, "desktop"],
       [0, "../../outside"],
       [0, "/outside"],
-    ])
-      expect(() => sceneScreenshotName(index, label)).toThrow();
+    ]) {
+      expect(() => sceneScreenshotName(index, label)).toThrow(
+        "Invalid scene screenshot identity",
+      );
+    }
   });
+
   it("renders contact-sheet labels as literal text", async () => {
     const dom = new JSDOM("<!doctype html><body></body>");
     vi.stubGlobal("document", dom.window.document);
@@ -86,11 +108,13 @@ describe("Core taste browser boundaries", () => {
       configurable: true,
       value: async () => {},
     });
+
     const labels = [
       '<img src=x onerror="alert(1)">',
       "../../scene",
       "<svg onload=alert(1)>",
     ];
+
     await renderSceneContactSheet({
       frames: ["AA==", "AA==", "AA=="],
       labels,
@@ -108,6 +132,7 @@ describe("Core taste browser boundaries", () => {
     ).toHaveLength(0);
     expect(document.querySelectorAll("figure > img")).toHaveLength(3);
   });
+
   it.each(["inspect", "scenes"])(
     "rejects local paths before browser or output creation in %s",
     async (name) => {
@@ -125,11 +150,13 @@ describe("Core taste browser boundaries", () => {
         path.join(root, "scripts/lib/rules.mjs"),
         "export const judge=()=>[],judgeLayout=judge,judgeApp=judge,APP_SKIP=new Set();",
       );
+
       const run = (input: string) =>
-        spawnSync(process.execPath, ["scripts/" + name + ".mjs", input], {
+        spawnSync(process.execPath, [`scripts/${name}.mjs`, input], {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
         });
+
       const local = run("index.html");
       expect(local.status, local.stderr).toBe(2);
       expect(local.stderr).toContain("HTTP(S)");
@@ -141,6 +168,7 @@ describe("Core taste browser boundaries", () => {
       expect(url.stderr).toContain("BROWSER_STUB_STARTED");
     },
   );
+
   it.each([
     "http://localhost:3000/preview?view=mobile",
     "https://example.invalid/preview?view=mobile#details",
@@ -189,29 +217,55 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       path.join(root, "scripts/lib/rules.mjs"),
       "export const judge=()=>[],judgeLayout=judge,judgeApp=judge,APP_SKIP=new Set();",
     );
+
     const result = spawnSync(
       process.execPath,
       ["scripts/inspect.mjs", url, "--widths", "390", "--json"],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toBe("");
-    const report = JSON.parse(
+
+    const report: unknown = JSON.parse(
       await readFile(
         path.join(root, ".taste-skill/inspect/report.json"),
-        "utf8",
+        "utf-8",
       ),
     );
-    expect(report.url).toBe(url);
-    expect(report.viewports).toHaveLength(1);
-    expect(report.viewports[0]).toMatchObject({ width: 390, load: "load" });
-    expect(report.findings).toEqual([]);
+
+    const {
+      url: reportedUrl,
+      viewports,
+      findings,
+      images: [imageSet],
+    } = z
+      .looseObject({
+        url: z.string(),
+        viewports: z.array(z.unknown()),
+        findings: z.array(z.unknown()),
+        images: z.array(
+          z.looseObject({ fold: z.string(), pages: z.array(z.string()) }),
+        ),
+      })
+      .parse(report);
+
+    assert.isDefined(imageSet);
+    expect(reportedUrl).toBe(url);
+    expect(viewports).toHaveLength(1);
+    expect(viewports[0]).toMatchObject({ width: 390, load: "load" });
+    expect(findings).toEqual([]);
     expect(JSON.parse(result.stdout)).toEqual(report);
-    for (const image of [report.images[0].fold, ...report.images[0].pages])
-      expect(await readFile(image, "utf8")).toBe("synthetic screenshot");
+
+    for (const image of [imageSet.fold, ...imageSet.pages]) {
+      await expect(readFile(image, "utf-8")).resolves.toBe(
+        "synthetic screenshot",
+      );
+    }
+
     expect(
       JSON.parse(
-        await readFile(path.join(root, "browser-events.json"), "utf8"),
+        await readFile(path.join(root, "browser-events.json"), "utf-8"),
       ),
     ).toEqual([
       "launch",
@@ -222,32 +276,40 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       "browser-close",
     ]);
   });
+
   it("restores reviewed raw tools without execution and is idempotent", async () => {
     const root = await fixture();
     await applyTastePreviewCompatibility(root);
+
     for (const file of [
       "scripts/inspect.mjs",
       "scripts/scenes.mjs",
       "scripts/lib/preview-boundary.mjs",
-    ])
-      expect(await readFile(path.join(root, file), "utf8")).toBe(
-        await readFile(path.join(source, file), "utf8"),
+    ]) {
+      await expect(readFile(path.join(root, file), "utf-8")).resolves.toBe(
+        await readFile(path.join(source, file), "utf-8"),
       );
+    }
+
     for (const relative of ["SKILL.md", "references/scenes.md"]) {
-      const document = await readFile(path.join(root, relative), "utf8");
+      const document = await readFile(path.join(root, relative), "utf-8");
       expect(document).toContain("<existing-dev-server-url>");
       expect(document).not.toContain("--public-root");
       expect(document).not.toContain("The inspector serves local files");
     }
+
     await applyTastePreviewCompatibility(root);
+
     const scenes = await readFile(
       path.join(root, "scripts/scenes.mjs"),
-      "utf8",
+      "utf-8",
     );
+
     expect(scenes).toContain("sceneScreenshotName(sceneIndex, label)");
     expect(scenes).toContain("renderSceneContactSheet");
     expect(scenes).not.toContain("createServer");
   });
+
   it("rejects source drift before publishing either tool or helper", async () => {
     const root = await fixture();
     const first = await readFile(path.join(root, "scripts/inspect.mjs"));
@@ -258,13 +320,14 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     await expect(applyTastePreviewCompatibility(root)).rejects.toThrow(
       "source drifted",
     );
-    expect(await readFile(path.join(root, "scripts/inspect.mjs"))).toEqual(
-      first,
-    );
+    await expect(
+      readFile(path.join(root, "scripts/inspect.mjs")),
+    ).resolves.toEqual(first);
     await expect(
       readFile(path.join(root, "scripts/lib/preview-boundary.mjs")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it("rejects a linked helper destination without changing its target", async () => {
     const root = await fixture();
     const outside = path.join(root, "outside.mjs");
@@ -273,6 +336,6 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     await expect(applyTastePreviewCompatibility(root)).rejects.toThrow(
       "Unsafe",
     );
-    expect(await readFile(outside, "utf8")).toBe("unchanged");
+    await expect(readFile(outside, "utf-8")).resolves.toBe("unchanged");
   });
 });

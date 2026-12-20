@@ -21,7 +21,8 @@ export function devServerLockPath(app, root = REPO_ROOT) {
 /** The server Next.js records in its dev lock, or null. */
 export function readDevServerLock(lockPath, readFile = readFileSync) {
   try {
-    const info = JSON.parse(readFile(lockPath, "utf8"));
+    const info = JSON.parse(readFile(lockPath, "utf-8"));
+
     return Number.isInteger(info?.pid) && Number.isInteger(info?.port)
       ? info
       : null;
@@ -33,6 +34,7 @@ export function readDevServerLock(lockPath, readFile = readFileSync) {
 export function processIsAlive(pid) {
   try {
     process.kill(pid, 0);
+
     return true;
   } catch (error) {
     return error?.code === "EPERM";
@@ -42,10 +44,12 @@ export function processIsAlive(pid) {
 export function portIsListening(port, host, timeoutMs = 1000) {
   return new Promise((resolve) => {
     const socket = net.connect({ port, host });
+
     const done = (listening) => {
       socket.destroy();
       resolve(listening);
     };
+
     socket.setTimeout(timeoutMs, () => done(false));
     socket.once("connect", () => done(true));
     socket.once("error", () => done(false));
@@ -65,8 +69,11 @@ export async function runningDevServer({
   isListening = portIsListening,
 }) {
   const server = readDevServerLock(devServerLockPath(app, root), readFile);
-  if (!server || server.pid === process.pid || !isAlive(server.pid))
+
+  if (!server || server.pid === process.pid || !isAlive(server.pid)) {
     return null;
+  }
+
   return (await isListening(server.port, server.hostname || "localhost"))
     ? server
     : null;
@@ -83,7 +90,9 @@ export function devServerConflictMessage({
     platform === "win32"
       ? `taskkill /PID ${server.pid} /T /F`
       : `kill ${server.pid}`;
+
   const url = server.appUrl || `http://localhost:${server.port}`;
+
   return [
     `Playwright needs its own next dev for apps/${app} on ${hostname}:${port}, but one is already running:`,
     `  ${url} (PID ${server.pid})`,
@@ -101,13 +110,24 @@ export async function checkDevServerLock(
 ) {
   if (!app || !port || !hostname) {
     error("usage: dev-server-lock.mjs <app> <port> <hostname>");
+
     return 2;
   }
+
   const server = await runningDevServer({ app, ...options });
-  if (!server) return 0;
+
+  if (!server) {
+    return 0;
+  }
+
   error(devServerConflictMessage({ app, port, hostname, server }));
+
   return 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   process.exitCode = await checkDevServerLock(process.argv.slice(2));
+}

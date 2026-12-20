@@ -7,18 +7,16 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import ts from "typescript";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
+
 export const ALLOWLIST_PATH =
   "docs/security/service-role-client-allowlist.json";
+
 export const KINDS = [
   "admin_client",
   "service_role_key",
@@ -26,14 +24,17 @@ export const KINDS = [
   "operation_admin_context",
   "visitor_forwarding_fetch",
 ];
+
 // The key name is assembled here so this file holds no site of its own and is
 // scanned like any other file, with no self-exemption.
 const KEY_NAME = ["SERVICE", "ROLE", "KEY"].join("_");
 const SECRET_KEY_NAME = ["SUPABASE", "SECRET", "KEY"].join("_");
+
 const KEY_RE = new RegExp(
   `(?<![A-Za-z0-9_])(?:(?:SUPABASE_)?${KEY_NAME}|${SECRET_KEY_NAME})(?![A-Za-z0-9_])`,
   "g",
 );
+
 /** The modules whose bindings are tracked, by the site kind they produce. */
 const MODULES = [
   {
@@ -67,24 +68,24 @@ const MODULES = [
     names: ["visitorForwardingFetch"],
   },
 ];
+
 const SCAN_ROOTS = ["apps", "packages", "scripts", "tooling"];
 const SOURCE_RE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+
 // *.test.*, *.spec.* and *.d.ts by file name only; these directory names at
 // any depth. The repo-root tests/ tree is outside SCAN_ROOTS, so a tests/
 // directory inside a scan root is scanned.
 const EXCLUDED_DIR_RE = /(^|\/)(__tests__|e2e|node_modules|\.next|dist)\//;
 const EXCLUDED_NAME_RE = /\.d\.ts$|\.(test|spec)\./;
+
 export const isExcluded = (file) =>
   EXCLUDED_NAME_RE.test(path.posix.basename(file)) ||
   EXCLUDED_DIR_RE.test(file);
+
 export const isExempt = (file) =>
   file === "packages/database/supabase/admin.ts";
 
 export const CEILING_ROWS = `
-packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
-packages/api/src/admin/contribution-operations/route.ts operation_admin_context 3
-packages/api/src/admin/contributions/index.ts admin_client 1
-packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
@@ -105,13 +106,15 @@ packages/api/src/identity/sign-in-limits.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/tenant-guard.ts admin_client 1 ruling:D-2910
 packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
-packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
+packages/api/src/receipt-files/staff-route.ts operation_admin_context 1 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
+packages/api/src/storage/import-store.ts admin_client 1 ruling:D-2686
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1
 packages/api/src/stripe/payment-events-webhook.ts admin_client 1 ruling:W8-R39
 packages/api/src/workflows/admin-client.ts admin_client 1
 packages/api/src/workflows/functions/dispatch-recovery-scan.ts workflow_admin_wrapper 1
+packages/api/src/workflows/functions/import-schedule.ts workflow_admin_wrapper 1 ruling:D-2686
 packages/api/src/workflows/functions/inbound-email-processing.ts workflow_admin_wrapper 1
 packages/api/src/workflows/functions/mail-schedule.ts workflow_admin_wrapper 1 ruling:W8-R42
 packages/api/src/workflows/functions/money-schedule.ts workflow_admin_wrapper 1 ruling:W8-R40
@@ -136,16 +139,28 @@ const RULING_TOKEN_RE = /^ruling:(?:W\d+[a-z]?-R\d+|D-\d+(?:-Q\d+)?)$/;
 const COUNT_RE = /^[1-9]\d*$/;
 
 function ceilingRowProblem(fields) {
-  if (fields.length < 3 || fields.length > 4)
+  if (fields.length < 3 || fields.length > 4) {
     return "expected 3 or 4 fields: <file> <kind> <count> [ruling:<ID>]";
-  if (fields.some((field) => field === "" || /\s/.test(field)))
+  }
+
+  if (fields.some((field) => field === "" || /\s/.test(field))) {
     return "fields must be separated by single spaces and hold no other whitespace";
+  }
+
   const [, kind, count, token] = fields;
-  if (!KINDS.includes(kind)) return `kind must be one of ${KINDS.join(", ")}`;
-  if (!COUNT_RE.test(count))
+
+  if (!KINDS.includes(kind)) {
+    return `kind must be one of ${KINDS.join(", ")}`;
+  }
+
+  if (!COUNT_RE.test(count)) {
     return "count must be a positive integer without a leading zero";
-  if (token !== undefined && !RULING_TOKEN_RE.test(token))
+  }
+
+  if (token !== undefined && !RULING_TOKEN_RE.test(token)) {
     return "a fourth field must be ruling:<ID>, <ID> in the form W8-R10 or D-16-Q1";
+  }
+
   return null;
 }
 
@@ -154,26 +169,37 @@ export function parseCeilingRows(text) {
   const problems = [];
   const seen = new Set();
   let previous = null;
-  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
-    if (line === "") continue;
+
+  for (const line of text.replaceAll("\r\n", "\n").split("\n")) {
+    if (line === "") {
+      continue;
+    }
+
     const fields = line.split(" ");
     const problem = ceilingRowProblem(fields);
+
     if (problem) {
       problems.push(`CEILING_MALFORMED ${line}: ${problem}`);
       continue;
     }
+
     const [file, kind, count, token] = fields;
     const key = `${file} ${kind}`;
+
     if (seen.has(key)) {
       problems.push(`CEILING_DUPLICATE ${key}`);
       continue;
     }
+
     seen.add(key);
+
     if (
       previous !== null &&
       Buffer.compare(Buffer.from(key), Buffer.from(previous)) < 0
-    )
+    ) {
       problems.push(`CEILING_UNSORTED ${key}: after ${previous}`);
+    }
+
     previous = key;
     rows.push({
       file,
@@ -182,6 +208,7 @@ export function parseCeilingRows(text) {
       ruling: token === undefined ? null : token.slice("ruling:".length),
     });
   }
+
   return { rows, problems };
 }
 
@@ -195,22 +222,27 @@ export const CEILING = new Map(
 export function ceilingGrowth(baseRows, headRows) {
   const base = new Map(baseRows.map((row) => [`${row.file} ${row.kind}`, row]));
   const failures = [];
+
   for (const row of headRows) {
     const key = `${row.file} ${row.kind}`;
     const before = base.get(key);
+
     if (!before) {
-      if (row.ruling === null)
+      if (row.ruling === null) {
         failures.push(
           `CEILING_GROWTH ${key}: added at ${row.count} without a ruling token`,
         );
+      }
     } else if (
       row.count > before.count &&
       (row.ruling === null || row.ruling === before.ruling)
-    )
+    ) {
       failures.push(
         `CEILING_GROWTH ${key}: raised from ${before.count} to ${row.count} without a new ruling token`,
       );
+    }
   }
+
   return failures;
 }
 
@@ -223,35 +255,60 @@ function importTarget(file, specifier) {
         .replace(/^@asym\/api\//, "packages/api/src/")
         .replace(/^@asym\/(database|lib)\//, "packages/$1/");
 }
+
 function moduleKind(file, specifier) {
   const target = importTarget(file, specifier);
+
   return MODULES.find((m) => m.file === target || m.alias === target);
 }
 
-const memberName = (node) =>
-  ts.isPropertyAccessExpression(node)
-    ? node.name.text
-    : ts.isStringLiteralLike(node.argumentExpression)
-      ? node.argumentExpression.text
-      : null;
+const memberName = (node) => {
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text;
+  }
+
+  return ts.isStringLiteralLike(node.argumentExpression)
+    ? node.argumentExpression.text
+    : null;
+};
+
 const propertyKey = (element) => {
   const key = element.propertyName ?? element.name;
-  if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) return key.text;
-  if (ts.isComputedPropertyName(key) && ts.isStringLiteralLike(key.expression))
+
+  if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) {
+    return key.text;
+  }
+
+  if (
+    ts.isComputedPropertyName(key) &&
+    ts.isStringLiteralLike(key.expression)
+  ) {
     return key.expression.text;
+  }
+
   return null;
 };
+
 const inTypePosition = (node) => {
-  for (let n = node.parent; n; n = n.parent) if (ts.isTypeNode(n)) return true;
+  for (let n = node.parent; n; n = n.parent) {
+    if (ts.isTypeNode(n)) {
+      return true;
+    }
+  }
+
   return false;
 };
+
 const unwrap = (node) => {
   let n = node;
+
   while (
     ts.isAwaitExpression(n.parent) ||
     ts.isParenthesizedExpression(n.parent)
-  )
+  ) {
     n = n.parent;
+  }
+
   return n;
 };
 
@@ -268,18 +325,22 @@ export function scanSource(file, text) {
   const reexportTargets = [];
   const importedFrom = new Map();
   const lineAt = (offset) => text.slice(0, offset).split("\n").length;
-  for (const match of text.matchAll(KEY_RE))
+
+  for (const match of text.matchAll(KEY_RE)) {
     sites.push({ kind: "service_role_key", line: lineAt(match.index) });
+  }
 
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const at = (node) => lineAt(node.getStart(source));
   /** local name -> { module, namespace } */
   const bindings = new Map();
   const declarations = new Set();
+
   const bind = (id, module, namespace) => {
     bindings.set(id.text, { module, namespace });
     declarations.add(id);
   };
+
   const site = (module, node) =>
     sites.push({ kind: module.kind, line: at(node) });
 
@@ -288,6 +349,7 @@ export function scanSource(file, text) {
       const module = moduleKind(file, node.moduleSpecifier.text);
       const clause = node.importClause;
       const named = clause?.namedBindings;
+
       if (
         !named ||
         clause.name ||
@@ -295,52 +357,79 @@ export function scanSource(file, text) {
         named.elements.some((s) => !s.isTypeOnly)
       ) {
         const target = importTarget(file, node.moduleSpecifier.text);
+
         const names =
           !clause || clause.name || !named || ts.isNamespaceImport(named)
             ? null
             : named.elements
                 .filter((s) => !s.isTypeOnly)
                 .map((s) => (s.propertyName ?? s.name).text);
+
         fileImports.push({ target, line: at(node), names });
-        if (clause?.name) importedFrom.set(clause.name.text, target);
-        if (named && ts.isNamespaceImport(named))
+
+        if (clause?.name) {
+          importedFrom.set(clause.name.text, target);
+        }
+
+        if (named && ts.isNamespaceImport(named)) {
           importedFrom.set(named.name.text, target);
-        else
-          for (const s of named?.elements ?? [])
-            if (!s.isTypeOnly) importedFrom.set(s.name.text, target);
-        if (target !== "packages/api/src/shared/with-operation")
+        } else {
+          for (const s of named?.elements ?? []) {
+            if (!s.isTypeOnly) {
+              importedFrom.set(s.name.text, target);
+            }
+          }
+        }
+
+        if (target !== "packages/api/src/shared/with-operation") {
           imports.push({ target, line: at(node), names });
-        else if (named && ts.isNamespaceImport(named))
+        } else if (named && ts.isNamespaceImport(named)) {
           callerNamespaces.add(named.name.text);
-        else
+        } else {
           for (const binding of named?.elements ?? []) {
             if (
               !binding.isTypeOnly &&
               (binding.propertyName ?? binding.name).text === "withOperation"
-            )
+            ) {
               callerNames.add(binding.name.text);
+            }
           }
+        }
+
         if (target === "packages/api/src/storage/media-store" && clause) {
-          if (clause.name) mediaStoreLocalBindings.add(clause.name.text);
-          if (named && ts.isNamespaceImport(named))
+          if (clause.name) {
+            mediaStoreLocalBindings.add(clause.name.text);
+          }
+
+          if (named && ts.isNamespaceImport(named)) {
             mediaStoreLocalBindings.add(named.name.text);
-          else
-            for (const s of named?.elements ?? [])
-              if (!s.isTypeOnly) mediaStoreLocalBindings.add(s.name.text);
+          } else {
+            for (const s of named?.elements ?? []) {
+              if (!s.isTypeOnly) {
+                mediaStoreLocalBindings.add(s.name.text);
+              }
+            }
+          }
         }
       }
+
       if (module && clause) {
-        if (clause.name) bind(clause.name, module, true);
-        const named = clause.namedBindings;
-        if (named && ts.isNamespaceImport(named))
+        if (clause.name) {
+          bind(clause.name, module, true);
+        }
+
+        if (named && ts.isNamespaceImport(named)) {
           bind(named.name, module, true);
-        else
-          for (const s of named?.elements ?? [])
+        } else {
+          for (const s of named?.elements ?? []) {
             if (
               !s.isTypeOnly &&
               module.names.includes((s.propertyName ?? s.name).text)
-            )
+            ) {
               bind(s.name, module, false);
+            }
+          }
+        }
       }
     } else if (
       ts.isExportDeclaration(node) &&
@@ -350,16 +439,21 @@ export function scanSource(file, text) {
       const module = moduleKind(file, node.moduleSpecifier.text);
       const target = importTarget(file, node.moduleSpecifier.text);
       const clause = node.exportClause;
+
       const hasValueExport =
         !clause ||
         ts.isNamespaceExport(clause) ||
         clause.elements.some((s) => !s.isTypeOnly);
+
       if (hasValueExport) {
         fileImports.push({ target, line: at(node), names: null });
         reexportTargets.push(target);
-        if (target === "packages/api/src/storage/media-store")
+
+        if (target === "packages/api/src/storage/media-store") {
           reexports.push({ kind: "media_store", line: at(node) });
+        }
       }
+
       if (
         module &&
         (!clause ||
@@ -369,8 +463,9 @@ export function scanSource(file, text) {
               !s.isTypeOnly &&
               module.names.includes((s.propertyName ?? s.name).text),
           ))
-      )
+      ) {
         reexports.push({ kind: module.kind, line: at(node) });
+      }
     } else if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
@@ -382,76 +477,97 @@ export function scanSource(file, text) {
       const module = moduleKind(file, node.arguments[0].text);
       const target = importTarget(file, node.arguments[0].text);
       fileImports.push({ target, line: at(node), names: null });
-      if (target !== "packages/api/src/shared/with-operation")
-        imports.push({ target, line: at(node), names: null });
-      else {
+
+      if (target === "packages/api/src/shared/with-operation") {
         const declaration = unwrap(node).parent;
+
         if (
           ts.isVariableDeclaration(declaration) &&
           ts.isIdentifier(declaration.name)
-        )
+        ) {
           callerNamespaces.add(declaration.name.text);
-        else if (
+        } else if (
           ts.isVariableDeclaration(declaration) &&
           ts.isObjectBindingPattern(declaration.name)
         ) {
-          for (const element of declaration.name.elements)
+          for (const element of declaration.name.elements) {
             if (
               propertyKey(element) === "withOperation" &&
               ts.isIdentifier(element.name)
-            )
+            ) {
               callerNames.add(element.name.text);
+            }
+          }
         } else if (
           (ts.isPropertyAccessExpression(declaration) ||
             ts.isElementAccessExpression(declaration)) &&
           memberName(declaration) === "withOperation"
-        )
+        ) {
           callsCaller = true;
+        }
+      } else {
+        imports.push({ target, line: at(node), names: null });
       }
+
       if (target === "packages/api/src/storage/media-store") {
         const declaration = unwrap(node).parent;
+
         if (
           ts.isVariableDeclaration(declaration) &&
           ts.isIdentifier(declaration.name)
-        )
+        ) {
           mediaStoreLocalBindings.add(declaration.name.text);
-        else if (
+        } else if (
           ts.isVariableDeclaration(declaration) &&
           ts.isObjectBindingPattern(declaration.name)
         ) {
-          for (const element of declaration.name.elements)
-            if (ts.isIdentifier(element.name))
+          for (const element of declaration.name.elements) {
+            if (ts.isIdentifier(element.name)) {
               mediaStoreLocalBindings.add(element.name.text);
+            }
+          }
         }
       }
+
       if (module) {
         const outer = unwrap(node);
         const p = outer.parent;
+
         if (ts.isVariableDeclaration(p) && p.initializer === outer) {
-          if (ts.isIdentifier(p.name)) bind(p.name, module, true);
-          else if (ts.isObjectBindingPattern(p.name))
+          if (ts.isIdentifier(p.name)) {
+            bind(p.name, module, true);
+          } else if (ts.isObjectBindingPattern(p.name)) {
             for (const e of p.name.elements) {
               const key = propertyKey(e);
-              if (e.dotDotDotToken && ts.isIdentifier(e.name))
+
+              if (e.dotDotDotToken && ts.isIdentifier(e.name)) {
                 bind(e.name, module, true);
-              else if (key === null || !ts.isIdentifier(e.name))
+              } else if (key === null || !ts.isIdentifier(e.name)) {
                 site(module, e);
-              else if (module.names.includes(key)) bind(e.name, module, false);
+              } else if (module.names.includes(key)) {
+                bind(e.name, module, false);
+              }
             }
-          else site(module, p);
+          } else {
+            site(module, p);
+          }
         } else if (
           (ts.isPropertyAccessExpression(p) ||
             ts.isElementAccessExpression(p)) &&
           p.expression === outer
         ) {
           const member = memberName(p);
+
           if (
             member === null ||
             member === "then" ||
             module.names.includes(member)
-          )
+          ) {
             site(module, p);
-        } else site(module, outer);
+          }
+        } else {
+          site(module, outer);
+        }
       }
     } else if (
       ts.isCallExpression(node) &&
@@ -466,6 +582,7 @@ export function scanSource(file, text) {
         unresolvedDynamic: true,
       });
     }
+
     ts.forEachChild(node, collect);
   };
 
@@ -473,15 +590,21 @@ export function scanSource(file, text) {
     ts.isParenthesizedExpression(expression)
       ? withoutParentheses(expression.expression)
       : expression;
+
   const isDefaultExported = (identifier) => {
     let parent = identifier.parent;
-    while (ts.isParenthesizedExpression(parent)) parent = parent.parent;
+
+    while (ts.isParenthesizedExpression(parent)) {
+      parent = parent.parent;
+    }
+
     return ts.isExportAssignment(parent);
   };
 
   const references = (node) => {
     if (ts.isCallExpression(node)) {
       const fn = node.expression;
+
       if (
         (ts.isIdentifier(fn) && callerNames.has(fn.text)) ||
         ((ts.isPropertyAccessExpression(fn) ||
@@ -489,9 +612,11 @@ export function scanSource(file, text) {
           ts.isIdentifier(fn.expression) &&
           callerNamespaces.has(fn.expression.text) &&
           memberName(fn) === "withOperation")
-      )
+      ) {
         callsCaller = true;
+      }
     }
+
     if (
       ts.isExportSpecifier(node) &&
       !node.isTypeOnly &&
@@ -499,33 +624,42 @@ export function scanSource(file, text) {
       !node.parent.parent.isTypeOnly
     ) {
       const local = (node.propertyName ?? node.name).text;
-      if (importedFrom.has(local))
+
+      if (importedFrom.has(local)) {
         reexportTargets.push(importedFrom.get(local));
+      }
     } else if (
       ts.isExportAssignment(node) &&
       ts.isIdentifier(withoutParentheses(node.expression)) &&
       importedFrom.has(withoutParentheses(node.expression).text)
-    )
+    ) {
       reexportTargets.push(
         importedFrom.get(withoutParentheses(node.expression).text),
       );
+    }
+
     if (
       ts.isIdentifier(node) &&
       mediaStoreLocalBindings.has(node.text) &&
       !declarations.has(node)
     ) {
       const p = node.parent;
+
       if (ts.isExportSpecifier(p)) {
         const declaration = p.parent.parent;
+
         if (
           !declaration.moduleSpecifier &&
           !declaration.isTypeOnly &&
           !p.isTypeOnly
-        )
+        ) {
           reexports.push({ kind: "media_store", line: at(node) });
-      } else if (isDefaultExported(node))
+        }
+      } else if (isDefaultExported(node)) {
         reexports.push({ kind: "media_store", line: at(node) });
+      }
     }
+
     if (
       ts.isIdentifier(node) &&
       bindings.has(node.text) &&
@@ -533,39 +667,51 @@ export function scanSource(file, text) {
     ) {
       const { module, namespace } = bindings.get(node.text);
       const p = node.parent;
+
       const isName =
         ((ts.isPropertyAccessExpression(p) || ts.isPropertyAssignment(p)) &&
           p.name === node) ||
         (ts.isBindingElement(p) && p.propertyName === node) ||
         ts.isImportSpecifier(p) ||
         ts.isQualifiedName(p);
+
       if (ts.isExportSpecifier(p)) {
         const declaration = p.parent.parent;
+
         if (
           !declaration.moduleSpecifier &&
           !declaration.isTypeOnly &&
           !p.isTypeOnly
-        )
+        ) {
           reexports.push({ kind: module.kind, line: at(node) });
-      } else if (isDefaultExported(node))
+        }
+      } else if (isDefaultExported(node)) {
         reexports.push({ kind: module.kind, line: at(node) });
-      else if (!isName && !inTypePosition(node)) {
-        if (!namespace) site(module, node);
-        else if (
+      } else if (!isName && !inTypePosition(node)) {
+        if (!namespace) {
+          site(module, node);
+        } else if (
           (ts.isPropertyAccessExpression(p) ||
             ts.isElementAccessExpression(p)) &&
           p.expression === node
         ) {
           const member = memberName(p);
-          if (member === null || module.names.includes(member)) site(module, p);
-        } else site(module, node);
+
+          if (member === null || module.names.includes(member)) {
+            site(module, p);
+          }
+        } else {
+          site(module, node);
+        }
       }
     }
+
     ts.forEachChild(node, references);
   };
 
   collect(source);
   references(source);
+
   return {
     sites,
     reexports,
@@ -588,10 +734,13 @@ export function listScannedFiles(root = repoRoot) {
       "--",
       ...SCAN_ROOTS,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
-  if (r.status !== 0)
+
+  if (r.status !== 0) {
     throw new Error(`git ls-files failed: ${r.stderr || r.error}`);
+  }
+
   return [...new Set(r.stdout.split("\0"))]
     .filter((f) => SOURCE_RE.test(f) && !isExcluded(f) && !isExempt(f))
     .filter((f) => existsSync(path.join(root, f)))
@@ -603,6 +752,7 @@ const isObject = (v) =>
 
 const keyedCounts = (items) =>
   new Map(items.map((item) => [`${item.file} ${item.kind}`, item.count]));
+
 const allowlistEntries = (allowlist) =>
   isObject(allowlist) && Array.isArray(allowlist.entries)
     ? allowlist.entries.filter(isObject)
@@ -619,22 +769,30 @@ export function ceilingRoom({
   const baseListed = keyedCounts(allowlistEntries(baseAllowlist));
   const headListed = keyedCounts(allowlistEntries(headAllowlist));
   const found = new Map();
+
   for (const site of sites) {
     const key = `${site.file} ${site.kind}`;
     found.set(key, (found.get(key) ?? 0) + 1);
   }
+
   const failures = [];
+
   for (const row of headRows) {
     const key = `${row.file} ${row.kind}`;
+
     const touched =
       baseCeiling.get(key) !== row.count ||
       baseListed.get(key) !== headListed.get(key);
+
     const count = found.get(key) ?? 0;
-    if (touched && row.count > count)
+
+    if (touched && row.count > count) {
       failures.push(
         `CEILING_ROOM ${key}: ceiling ${row.count}, ${count ? `${count} found; lower the row to ${count}` : "none found; delete the row"}`,
       );
+    }
   }
+
   return failures;
 }
 
@@ -651,27 +809,34 @@ export function evaluateServiceRoleClientGate(
 ) {
   const failures = [];
   const byKey = new Map();
+
   for (const s of sites) {
     const key = `${s.file} ${s.kind}`;
     byKey.set(key, [...(byKey.get(key) ?? []), s.line]);
   }
+
   const where = (key) => {
     const file = key.split(" ")[0];
     const lines = byKey.get(key) ?? [];
+
     return lines.length
       ? lines.map((l) => `${file}:${l}`).join(", ")
       : "none left";
   };
+
   const fail = (code, key, detail) => {
     const [file, kind] = key.split(" ");
     failures.push(`${code} ${kind} ${file}: ${detail} (sites: ${where(key)})`);
   };
-  for (const r of reexports)
+
+  for (const r of reexports) {
     failures.push(
       `REEXPORT ${r.kind} ${r.file}:${r.line}: re-exports a tracked service-role entry point; re-exports are never allowlisted, import it from its defining module instead`,
     );
+  }
 
   const allowed = new Map();
+
   if (
     allowlist instanceof Error ||
     !isObject(allowlist) ||
@@ -684,39 +849,58 @@ export function evaluateServiceRoleClientGate(
     for (const [i, entry] of allowlist.entries.entries()) {
       const key = `${entry?.file} ${entry?.kind}`;
       const problems = [];
-      if (typeof entry?.file !== "string" || !entry.file)
+
+      if (typeof entry?.file !== "string" || !entry.file) {
         problems.push("missing file");
-      if (!KINDS.includes(entry?.kind))
+      }
+
+      if (!KINDS.includes(entry?.kind)) {
         problems.push(`kind must be one of ${KINDS.join(", ")}`);
-      if (!Number.isInteger(entry?.count) || entry.count < 1)
+      }
+
+      if (!Number.isInteger(entry?.count) || entry.count < 1) {
         problems.push("count must be a positive integer");
-      if (typeof entry?.reason !== "string" || !entry.reason.trim())
+      }
+
+      if (typeof entry?.reason !== "string" || !entry.reason.trim()) {
         problems.push("reason must not be empty");
-      if (allowed.has(key)) problems.push("duplicate (file, kind) entry");
-      if (problems.length)
+      }
+
+      if (allowed.has(key)) {
+        problems.push("duplicate (file, kind) entry");
+      }
+
+      if (problems.length) {
         fail("ALLOWLIST_MALFORMED", key, `entry ${i}: ${problems.join("; ")}`);
-      if (!allowed.has(key))
+      }
+
+      if (!allowed.has(key)) {
         allowed.set(key, Number.isInteger(entry?.count) ? entry.count : 0);
+      }
+
       const cap = ceiling.get(key);
-      if (cap === undefined)
+
+      if (cap === undefined) {
         fail(
           "ALLOWLIST_GROWTH",
           key,
           "entry is not in the frozen ceiling; the allowlist is shrink-only",
         );
-      else if (entry?.count > cap)
+      } else if (entry?.count > cap) {
         fail(
           "ALLOWLIST_GROWTH",
           key,
           `count ${entry.count} is above the frozen ceiling ${cap}; the allowlist is shrink-only`,
         );
+      }
     }
   }
 
   for (const key of [...new Set([...byKey.keys(), ...allowed.keys()])].sort()) {
     const actual = byKey.get(key)?.length ?? 0;
     const listed = allowed.get(key) ?? 0;
-    if (actual > listed)
+
+    if (actual > listed) {
       fail(
         "NEW_SITE",
         key,
@@ -724,7 +908,7 @@ export function evaluateServiceRoleClientGate(
           ? `${actual} sites, allowlist ${listed}; move the new site behind withTenant (packages/api/src/identity)`
           : `${actual} site(s) in a file the allowlist does not list; use withTenant (packages/api/src/identity)`,
       );
-    else if (actual < listed)
+    } else if (actual < listed) {
       fail(
         "STALE",
         key,
@@ -732,10 +916,15 @@ export function evaluateServiceRoleClientGate(
           ? `allowlist ${listed}, ${actual} found; shrink the entry to ${actual}`
           : `allowlist ${listed}, none found; delete the entry`,
       );
+    }
   }
 
   const totals = Object.fromEntries(KINDS.map((k) => [k, 0]));
-  for (const s of sites) totals[s.kind] += 1;
+
+  for (const s of sites) {
+    totals[s.kind] += 1;
+  }
+
   return {
     ok: failures.length === 0,
     failures,
@@ -745,6 +934,7 @@ export function evaluateServiceRoleClientGate(
 }
 
 const MEDIA_STORE = "packages/api/src/storage/media-store";
+const IMPORT_STORE = "packages/api/src/storage/import-store";
 const MAIL_HUB = "packages/api/src/email/sender-secrets";
 
 export const CALLER_PRIVILEGED_IMPORT_EXCEPTIONS = Object.freeze([
@@ -783,6 +973,7 @@ export const CALLER_MAIL_HUB_ALLOWED_EXPORTS = Object.freeze([
 export const CALLER_PRIVILEGED_ALLOWED_EXPORTS = Object.freeze({
   [MEDIA_STORE]: CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
   [MAIL_HUB]: CALLER_MAIL_HUB_ALLOWED_EXPORTS,
+  [IMPORT_STORE]: Object.freeze(["signImportUpload"]),
 });
 
 const WITH_OPERATION = "packages/api/src/shared/with-operation";
@@ -801,12 +992,17 @@ const sameModule = (module, target) =>
   module === target || module === `${target}/index`;
 
 const edgeCarriesReach = (from, { target, names }) => {
-  if (!Array.isArray(names) || names.length === 0) return true;
+  if (!Array.isArray(names) || names.length === 0) {
+    return true;
+  }
+
   if (
     sameModule(WITH_OPERATION, target) &&
     names.every((name) => name === "withOperation")
-  )
+  ) {
     return false;
+  }
+
   return !CALLER_REVIEWED_FORWARDING_EDGES.some(
     (edge) =>
       edge.from === from &&
@@ -821,62 +1017,98 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
   const imports = [];
   const moduleEdges = new Map();
   const reexportEdges = new Map();
+
   for (const file of listScannedFiles(root)) {
     const { sites, reexports, callerImports, fileImports, reexportTargets } =
-      scanSource(file, readFileSync(path.join(root, file), "utf8"));
-    for (const s of sites) found.sites.push({ file, ...s });
-    for (const r of reexports) found.reexports.push({ file, ...r });
-    for (const entry of callerImports) imports.push({ file, ...entry });
+      scanSource(file, readFileSync(path.join(root, file), "utf-8"));
+
+    for (const s of sites) {
+      found.sites.push({ file, ...s });
+    }
+
+    for (const r of reexports) {
+      found.reexports.push({ file, ...r });
+    }
+
+    for (const entry of callerImports) {
+      imports.push({ file, ...entry });
+    }
+
     moduleEdges.set(
       file.replace(SOURCE_RE, ""),
       fileImports.map(({ target, names }) => ({ target, names })),
     );
     reexportEdges.set(file.replace(SOURCE_RE, ""), reexportTargets);
   }
+
   let allowlist;
+
   try {
     allowlist = JSON.parse(
-      readFileSync(path.join(root, ALLOWLIST_PATH), "utf8"),
+      readFileSync(path.join(root, ALLOWLIST_PATH), "utf-8"),
     );
   } catch (error) {
     allowlist = new Error(error.message);
   }
+
   const result = evaluateServiceRoleClientGate(found, allowlist);
   result.failures.push(...parseCeilingRows(CEILING_ROWS).problems);
   const guards = new Set(CALLER_GUARD_MODULES);
+
   const privileged = new Set(
     found.sites
       .filter((site) => site.kind === "admin_client")
       .map((site) => site.file.replace(SOURCE_RE, ""))
       .filter((mod) => !guards.has(mod)),
   );
+
   privileged.add("packages/database/supabase/admin");
   const forwardsPrivileged = new Set();
+
   const handsOnPrivileged = (target) =>
     [target, `${target}/index`].some(
       (mod) => privileged.has(mod) || forwardsPrivileged.has(mod),
     );
+
   let forwarded = true;
+
   while (forwarded) {
     forwarded = false;
+
     for (const [mod, targets] of reexportEdges) {
-      if (!mod.startsWith("packages/api/src/") || forwardsPrivileged.has(mod))
+      if (!mod.startsWith("packages/api/src/") || forwardsPrivileged.has(mod)) {
         continue;
+      }
+
       if (targets.some(handsOnPrivileged)) {
         forwardsPrivileged.add(mod);
         forwarded = true;
       }
     }
   }
+
   const callerImportExceptions = new Set(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS);
-  const reachesPrivileged = new Set([...privileged, MEDIA_STORE, MAIL_HUB]);
+
+  const reachesPrivileged = new Set([
+    ...privileged,
+    MEDIA_STORE,
+    MAIL_HUB,
+    IMPORT_STORE,
+  ]);
+
   const reaches = (target) =>
     reachesPrivileged.has(target) || reachesPrivileged.has(`${target}/index`);
+
   let grew = true;
+
   while (grew) {
     grew = false;
+
     for (const [mod, edges] of moduleEdges) {
-      if (reachesPrivileged.has(mod) || guards.has(mod)) continue;
+      if (reachesPrivileged.has(mod) || guards.has(mod)) {
+        continue;
+      }
+
       if (
         edges.some(
           (edge) => edgeCarriesReach(mod, edge) && reaches(edge.target),
@@ -887,9 +1119,11 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       }
     }
   }
+
   const privilegedForwarders = new Set(
     [...reachesPrivileged].filter((mod) => !callerImportExceptions.has(mod)),
   );
+
   for (const { file, target, line, names, unresolvedDynamic } of imports) {
     if (unresolvedDynamic) {
       result.failures.push(
@@ -897,19 +1131,28 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       );
       continue;
     }
-    if (callerImportExceptions.has(target)) {
+
+    if (
+      callerImportExceptions.has(target) ||
+      (file === "packages/api/src/admin/crm/imports/index.ts" &&
+        target === IMPORT_STORE)
+    ) {
       const allowed = CALLER_PRIVILEGED_ALLOWED_EXPORTS[target];
+
       const validNamedOnly =
         Array.isArray(names) &&
         names.length > 0 &&
         names.every((name) => allowed.includes(name));
+
       if (!validNamedOnly) {
         result.failures.push(
           `CALLER_PRIVILEGED_IMPORT ${file}:${line}: caller operation imports disallowed binding from ${target} (allowed named exports: ${allowed.join(", ")})`,
         );
       }
+
       continue;
     }
+
     if (
       privileged.has(target) ||
       privileged.has(`${target}/index`) ||
@@ -923,6 +1166,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       );
     }
   }
+
   return { ...result, ok: !result.failures.length, found, allowlist };
 }
 
@@ -930,15 +1174,19 @@ const GATE_PATH = "scripts/verify/service-role-client-gate.mjs";
 const DEFAULT_CEILING_BASE = "origin/develop";
 const PUSHED_REVISION = /^(?!0{40}$)[0-9a-f]{40}$/;
 const NEW_BRANCH = /^0{40}$/;
+
 const CEILING_BLOCK_RE =
   /(?:^|\n)(?:export\s+)?const CEILING_ROWS = `([\s\S]*?)`/;
+
 const USAGE =
   "Usage: node scripts/verify/service-role-client-gate.mjs [--base <git ref>] [--require-base]";
 
 const gitAt = (root, args) =>
-  spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  spawnSync("git", args, { cwd: root, encoding: "utf-8" });
+
 const gitError = (r) =>
   String(r.stderr || r.error?.message || `git exited ${r.status}`).trim();
+
 const unresolved = (subject, reason) => ({
   base: null,
   failure: `CEILING_BASE_UNRESOLVED ${subject}: ${reason}`,
@@ -947,12 +1195,15 @@ const unresolved = (subject, reason) => ({
 function resolveCeilingBase(root, { requested, pushedFrom, requireBase }) {
   if (requested !== undefined) {
     const r = gitAt(root, ["merge-base", requested, "HEAD"]);
+
     return r.status === 0
       ? { base: r.stdout.trim(), failure: null }
       : unresolved(requested, `no merge base with HEAD (${gitError(r)})`);
   }
+
   if (PUSHED_REVISION.test(pushedFrom)) {
     const r = gitAt(root, ["cat-file", "-e", `${pushedFrom}^{commit}`]);
+
     return r.status === 0
       ? { base: pushedFrom, failure: null }
       : unresolved(
@@ -960,12 +1211,17 @@ function resolveCeilingBase(root, { requested, pushedFrom, requireBase }) {
           "the revision before this push is not in this checkout",
         );
   }
-  if (pushedFrom && !NEW_BRANCH.test(pushedFrom))
+
+  if (pushedFrom && !NEW_BRANCH.test(pushedFrom)) {
     return unresolved(pushedFrom, "not a revision");
+  }
+
   const r = gitAt(root, ["merge-base", DEFAULT_CEILING_BASE, "HEAD"]);
   const base = r.status === 0 ? r.stdout.trim() : null;
+
   if (pushedFrom) {
     const head = gitAt(root, ["rev-parse", "HEAD"]).stdout.trim();
+
     return base === null || base === head
       ? unresolved(
           pushedFrom,
@@ -973,7 +1229,11 @@ function resolveCeilingBase(root, { requested, pushedFrom, requireBase }) {
         )
       : { base, failure: null };
   }
-  if (base !== null) return { base, failure: null };
+
+  if (base !== null) {
+    return { base, failure: null };
+  }
+
   return requireBase
     ? unresolved(
         DEFAULT_CEILING_BASE,
@@ -984,10 +1244,13 @@ function resolveCeilingBase(root, { requested, pushedFrom, requireBase }) {
 
 function baseAllowlistAt(root, base) {
   const shown = gitAt(root, ["show", `${base}:${ALLOWLIST_PATH}`]);
-  if (shown.status !== 0)
+
+  if (shown.status !== 0) {
     return {
       failure: `CEILING_BASE_UNRESOLVED ${base}: cannot read ${ALLOWLIST_PATH} at the base (${gitError(shown)})`,
     };
+  }
+
   try {
     return { allowlist: JSON.parse(shown.stdout) };
   } catch (error) {
@@ -999,23 +1262,37 @@ function baseAllowlistAt(root, base) {
 
 function ceilingFailuresSince(root, base, { found, allowlist }) {
   const shown = gitAt(root, ["show", `${base}:${GATE_PATH}`]);
-  if (shown.status !== 0)
+
+  if (shown.status !== 0) {
     return [
       `CEILING_BASE_UNRESOLVED ${base}: cannot read ${GATE_PATH} at the base (${gitError(shown)})`,
     ];
-  const block = shown.stdout.replace(/\r\n/g, "\n").match(CEILING_BLOCK_RE);
-  if (!block)
+  }
+
+  const block = shown.stdout.replaceAll("\r\n", "\n").match(CEILING_BLOCK_RE);
+
+  if (!block) {
     return [
       `CEILING_BASE_UNRESOLVED ${base}: ${GATE_PATH} at the base holds no CEILING_ROWS block`,
     ];
+  }
+
   const parsed = parseCeilingRows(block[1]);
-  if (parsed.problems.length)
+
+  if (parsed.problems.length) {
     return [
       `CEILING_BASE_UNRESOLVED ${base}: the base ceiling does not parse (${parsed.problems.join("; ")})`,
     ];
+  }
+
   const baseListed = baseAllowlistAt(root, base);
-  if (baseListed.failure) return [baseListed.failure];
+
+  if (baseListed.failure) {
+    return [baseListed.failure];
+  }
+
   const headRows = parseCeilingRows(CEILING_ROWS).rows;
+
   return [
     ...ceilingGrowth(parsed.rows, headRows),
     ...ceilingRoom({
@@ -1028,11 +1305,9 @@ function ceilingFailuresSince(root, base, { found, allowlist }) {
   ];
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   let options;
+
   try {
     options = parseArgs({
       args: process.argv.slice(2),
@@ -1045,41 +1320,51 @@ if (
     console.error(`error: ${error.message}\n${USAGE}`);
     process.exit(1);
   }
+
   const result = runServiceRoleClientGate();
+
   const { base, failure } = resolveCeilingBase(repoRoot, {
     requested:
       options.base ?? (process.env.SERVICE_ROLE_CEILING_BASE || undefined),
     pushedFrom: process.env.SERVICE_ROLE_CEILING_PUSHED_FROM ?? "",
     requireBase: options["require-base"],
   });
+
   if (!failure && base === null) {
     console.log(
       "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row, and a row with room is reported as a note, not failed",
     );
+
     for (const line of ceilingRoom({
       baseRows: [],
       headRows: parseCeilingRows(CEILING_ROWS).rows,
       baseAllowlist: null,
       headAllowlist: result.allowlist,
       sites: result.found.sites,
-    }))
+    })) {
       console.log(`note: ${line}`);
+    }
   }
-  const failures = [
-    ...result.failures,
-    ...(failure
-      ? [failure]
-      : base === null
-        ? []
-        : ceilingFailuresSince(repoRoot, base, result)),
-  ];
+
+  const failures = [...result.failures];
+
+  if (failure) {
+    failures.push(failure);
+  } else if (base !== null) {
+    failures.push(...ceilingFailuresSince(repoRoot, base, result));
+  }
+
   if (failures.length) {
-    for (const line of failures) console.error(line);
+    for (const line of failures) {
+      console.error(line);
+    }
+
     console.error(
       `error: service-role client gate failed with ${failures.length} problem(s). See docs/security/tenant-guard.md#ci-gates.`,
     );
     process.exit(1);
   }
+
   const t = result.totals;
   console.log(
     `PASS: service-role client gate: ${Object.values(t).reduce((a, n) => a + n, 0)} sites in ${result.files} files (${KINDS.map((k) => `${t[k]} ${k}`).join(", ")}), all within the frozen allowlist.`,

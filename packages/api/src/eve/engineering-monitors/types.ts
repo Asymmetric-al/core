@@ -1,5 +1,6 @@
 import type { EveGovernanceSnapshot } from "../governance/types";
 import type { EveSessionIdentity } from "../session-ownership/types";
+import type { JsonObject } from "@asym/database/types";
 
 export const EVE_ENGINEERING_MONITOR_TYPES = [
   "ci_failure",
@@ -19,6 +20,7 @@ export const EVE_ENGINEERING_FINDING_SEVERITIES = [
   "high",
   "critical",
 ] as const;
+
 export type EveEngineeringFindingSeverity =
   (typeof EVE_ENGINEERING_FINDING_SEVERITIES)[number];
 
@@ -28,6 +30,7 @@ export const EVE_ENGINEERING_FINDING_STATUSES = [
   "resolved",
   "stale",
 ] as const;
+
 export type EveEngineeringFindingStatus =
   (typeof EVE_ENGINEERING_FINDING_STATUSES)[number];
 
@@ -64,13 +67,13 @@ export interface EveEngineeringMonitorRunContext {
   sessionId: string;
 }
 
-interface EveEngineeringEvidenceBase {
+type EveEngineeringEvidenceBase = {
   observedAt: string;
   repository: "Asymmetric-al/core";
   safeUrl: string;
   targetId: string;
   targetRevision: string;
-}
+};
 
 export type EveEngineeringMonitorEvidence =
   | (EveEngineeringEvidenceBase & {
@@ -130,7 +133,7 @@ export interface EveEngineeringFinding {
   status: EveEngineeringFindingStatus;
   dedupeKey: string;
   policyVersion: number;
-  safeEvidence: Record<string, unknown>;
+  safeEvidence: JsonObject;
   decisionSummary: string;
   observationCount: number;
 }
@@ -149,7 +152,7 @@ export interface EveEngineeringMonitorGateResult {
 export interface EveEngineeringMonitorAdminView {
   configs: EveEngineeringMonitorConfig[];
   findings: EveEngineeringFinding[];
-  recentRuns: Array<{
+  recentRuns: {
     id: string;
     monitorId: string;
     status: "blocked" | "failed" | "running" | "succeeded" | "suppressed";
@@ -157,5 +160,5 @@ export interface EveEngineeringMonitorAdminView {
     findingCount: number;
     startedAt: string;
     completedAt?: string;
-  }>;
+  }[];
 }

@@ -8,17 +8,30 @@ import { repositoryGitEnvironment } from "../../scripts/git/environment.mjs";
  * helpers cannot write into the launching checkout (#2526).
  */
 const repositoryEnvironment = repositoryGitEnvironment(process.env);
+
 for (const name of Object.keys(process.env)) {
-  if (!Object.hasOwn(repositoryEnvironment, name)) delete process.env[name];
+  if (
+    !Object.hasOwn(repositoryEnvironment, name) &&
+    !Reflect.deleteProperty(process.env, name)
+  ) {
+    throw new TypeError(
+      `Could not clear ${name} from the unit test environment`,
+    );
+  }
 }
 
 process.env.SKIP_ENV_VALIDATION ??= "1";
+
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://example.supabase.co";
+
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "example-anon-key";
+
 process.env.PAYLOAD_SECRET = "unit-test-payload-secret";
 
 /** Prevent CMS/auth unit tests from opening real Supabase when .env.local sets a service role key. */
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+delete process.env.STRIPE_SECRET_KEY;
 
 const localStorageDescriptor = Object.getOwnPropertyDescriptor(
   globalThis,
@@ -42,12 +55,12 @@ if (!localStorageDescriptor || "get" in localStorageDescriptor) {
         return storage.get(key) ?? null;
       },
       key(index: number) {
-        return Array.from(storage.keys())[index] ?? null;
+        return [...storage.keys()][index] ?? null;
       },
       removeItem(key: string) {
         storage.delete(key);
       },
-      setItem(key: string, value: string) {
+      setItem(key: string, value: unknown) {
         storage.set(key, String(value));
       },
     },
@@ -55,12 +68,12 @@ if (!localStorageDescriptor || "get" in localStorageDescriptor) {
 }
 
 beforeEach(() => {
-  if (typeof MouseEvent !== "undefined") {
-    globalThis.PointerEvent ??= MouseEvent as typeof PointerEvent;
-  }
-
-  if (typeof Element !== "undefined") {
-    Element.prototype.getAnimations ??= function getAnimations() {
+  if (
+    typeof Element !== "undefined" &&
+    (Element.prototype.getAnimations === undefined ||
+      Element.prototype.getAnimations === null)
+  ) {
+    Element.prototype.getAnimations = function getAnimations() {
       return [];
     };
   }

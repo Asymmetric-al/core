@@ -20,7 +20,8 @@ import {
   useConsole,
 } from "./shared";
 import { duration } from "../lib/contracts";
-import { finishedAt, issueTiming, type AttemptState } from "../lib/timing";
+import { finishedAt, issueTiming } from "../lib/timing";
+import type { AttemptState } from "../lib/timing";
 
 import type { IssueDetailView, WorkItem } from "../lib/factory";
 
@@ -45,14 +46,20 @@ export function IssueTiming({
   item: WorkItem;
 }) {
   const { now } = useConsole();
-  if (!now) return <EmptyNote>Measuring…</EmptyNote>;
+
+  if (!now) {
+    return <EmptyNote>Measuring…</EmptyNote>;
+  }
+
   const timing = issueTiming({
     assignedAt: item.assignment.assignedAt,
     finishedAt: finishedAt(item),
     rounds: view.rounds,
     now,
   });
+
   const attempt = timing.attempt;
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Facts>
@@ -170,7 +177,7 @@ export function IssueTiming({
       timing.rounds.some((round) => round.error) ? (
         <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
           {timing.rounds
-            .filter((round) => round.error || round.ms === null)
+            .filter((round) => Boolean(round.error) || round.ms === null)
             .map((round) => (
               <li key={`${round.run}-${round.round}`} className="break-words">
                 Round {round.round ?? "?"}: {round.error ?? "no recorded start"}

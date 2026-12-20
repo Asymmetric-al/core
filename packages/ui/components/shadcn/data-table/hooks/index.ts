@@ -2,6 +2,7 @@ export {
   useDataTableUrlState,
   createDataTableSearchParams,
 } from "./use-data-table-url-state";
+
 export type {
   DataTableUrlStateOptions,
   DataTableUrlState,
@@ -11,6 +12,7 @@ export {
   useDataTableKeyboard,
   getKeyboardNavigationStyles,
 } from "./use-data-table-keyboard";
+
 export type {
   KeyboardNavigationOptions,
   KeyboardNavigationState,
@@ -18,8 +20,11 @@ export type {
 } from "./use-data-table-keyboard";
 
 export { useColumnResizing, ColumnResizeHandle } from "./use-column-resizing";
+
 export type { UseColumnResizingReturn } from "./use-column-resizing";
+
 export { getColumnResizingTableOptions } from "./column-resizing-options";
+
 export type { ColumnResizingOptions } from "./column-resizing-options";
 
 export { useDataTableWithLiveQuery } from "./use-data-table-live-query";
@@ -30,6 +35,7 @@ export {
   getVirtualPadding,
   DEFAULT_VIRTUALIZATION_DEFAULTS,
 } from "./use-data-table-virtualization";
+
 export type {
   VirtualizationLegacyConfig,
   VirtualizationDefaults,
@@ -40,11 +46,11 @@ export type {
 } from "./use-data-table-virtualization";
 
 export {
-  useDataTableState,
   useDataTableStateCore,
   useDataTableStateWithUrl,
   getDefaultDataTableRowId,
 } from "./use-data-table-state";
+
 export type {
   UseDataTableStateOptions,
   UseDataTableStateReturn,

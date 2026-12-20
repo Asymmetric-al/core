@@ -4,19 +4,37 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { COMMITTED, downSql, SUFFIX } from "./assignment-keys.helpers";
-import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MIG,
+  downSql,
+  migration,
+  readResponseRows,
+  readResponse,
+} from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 import { reviewLater } from "../issue-2680/later-gate-data";
+import {
+  readBoolean,
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+const SUFFIX = "_wp5_2r3_assignment_keys";
+
+const COMMITTED =
+  "select to_regprocedure('private.repair_ministry_assignment_ids()') is not null as committed";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -24,14 +42,16 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r3, the migration on a scratch database: twice, the committed check and the Down",
   () => {
     const name = `acc2678r3_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let file = "";
     let through = "";
+
     const psql = (target: string) => {
       const { connection, env } = psqlConnection(url);
+
       return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
@@ -46,12 +66,19 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", env, timeout: 120_000 },
+        { encoding: "utf-8", env, timeout: 120_000 },
       );
     };
+
     const definitions = async () =>
       (
-        await db.query(
+        await db.query<{
+          fn: string;
+          def: string;
+          acl: string | null;
+          comment: string | null;
+          owner: string;
+        }>(
           `select p.oid::regprocedure::text as fn, pg_get_functiondef(p.oid) as def, p.proacl::text as acl,
                   obj_description(p.oid, 'pg_proc') as comment, p.proowner::regrole::text as owner
              from pg_proc p where p.oid = any(array['public.missionary_owned_tasks(uuid,uuid,uuid)',
@@ -59,19 +86,27 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
         )
       ).rows;
+
     const committed = async () =>
-      (await db.query(COMMITTED)).rows[0].committed as boolean;
+      readBoolean(readColumn((await db.query(COMMITTED)).rows[0], "committed"));
+
     const policies = async () =>
-      (
-        await db.query(
-          `select count(*) filter (where p.record_type = 'donors' and p.field_key = 'ministry_assignment_id')::int as key_rows,
+      readRequiredRow(
+        (
+          await db.query<{
+            key_rows: number;
+            total: number;
+            digest: string | null;
+          }>(
+            `select count(*) filter (where p.record_type = 'donors' and p.field_key = 'ministry_assignment_id')::int as key_rows,
                   count(*)::int as total,
                   md5(string_agg(p::text, E'\\n' order by p::text)) as digest
              from public.field_policies p`,
-        )
-      ).rows[0] as { key_rows: number; total: number; digest: string };
+          )
+        ).rows[0],
+      );
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
       const version = path.basename(file).slice(0, 14);
       const target = new URL(ADMIN_URL);
@@ -80,10 +115,13 @@ describe.skipIf(!ADMIN_URL)(
       await admin.connect();
       await admin.query(`create database ${name} template template0`);
       created = true;
+
       const replayed = readdirSync(MIG)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f.slice(0, 14) < version)
         .sort();
-      through = replayed.at(-1)!.slice(0, 14);
+
+      through = readText(replayed.at(-1)).slice(0, 14);
+
       for (const step of [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...replayed.map((f) => `${MIG}/${f}`),
@@ -91,16 +129,21 @@ describe.skipIf(!ADMIN_URL)(
         const run = psql(step);
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
-      db = new pg.Client({ connectionString: url });
+
+      db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
         await db?.end();
       } finally {
         try {
-          if (created) await admin.query(`drop database ${name} with (force)`);
+          if (created) {
+            await admin.query(`drop database ${name} with (force)`);
+          }
         } finally {
           await admin.end();
         }
@@ -112,21 +155,22 @@ describe.skipIf(!ADMIN_URL)(
       const base = captureFingerprint({ databaseUrl: url });
       const basePolicies = await policies();
       expect(basePolicies.key_rows, "no key rows before the file").toBe(0);
-      expect(await committed(), "before the file").toBe(false);
+      await expect(committed(), "before the file").resolves.toBe(false);
 
       const first = psql(file);
       expect(first.status, first.stderr).toBe(0);
-      expect(await committed(), "after the file").toBe(true);
+      await expect(committed(), "after the file").resolves.toBe(true);
       const applied = captureFingerprint({ databaseUrl: url });
-      expect(await policies()).toMatchObject({
+      await expect(policies()).resolves.toMatchObject({
         key_rows: 5,
         total: basePolicies.total + 5,
       });
 
-      const again = await db.query(readFileSync(file, "utf8")).then(
-        () => null,
-        (e: { code?: string; message?: string }) => e,
-      );
+      const again = await db
+        .query(readFileSync(file, "utf-8"))
+        .then(() => null)
+        .catch((error: unknown) => error);
+
       await db.query("rollback");
       expect(again).toMatchObject({
         code: "42701",
@@ -138,11 +182,12 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ equal: true });
 
       await db.query(downSql(file));
-      expect(await committed(), "after the Down").toBe(false);
-      expect(await definitions()).toEqual(sources);
-      expect(await policies(), "field_policies after the Down").toEqual(
-        basePolicies,
-      );
+      await expect(committed(), "after the Down").resolves.toBe(false);
+      await expect(definitions()).resolves.toEqual(sources);
+      await expect(
+        policies(),
+        "field_policies after the Down",
+      ).resolves.toEqual(basePolicies);
       expect(
         diffFingerprints(base, captureFingerprint({ databaseUrl: url })),
       ).toMatchObject({
@@ -151,6 +196,7 @@ describe.skipIf(!ADMIN_URL)(
         unexpected: [],
         changed: [],
       });
+
       const gate = spawnSync(
         process.execPath,
         [
@@ -160,30 +206,46 @@ describe.skipIf(!ADMIN_URL)(
 console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.PSQL_BIN?.trim() || "psql", appliedThrough: process.env.ACC_THROUGH })));`,
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ACC_URL: url, ACC_THROUGH: through },
           timeout: 120_000,
         },
       );
-      const verdict = JSON.parse(
-        gate.stdout.trim().split("\n").pop() || "{}",
-      ) as {
-        ok?: boolean;
-        failures?: {
-          code: string;
-          table?: string;
-          detail?: string;
-          function?: string;
-        }[];
-      };
+
+      const verdict = readResponse(
+        JSON.parse(gate.stdout.trim().split("\n").pop() || "{}"),
+      );
+
       expect(verdict.failures, gate.stderr).toBeInstanceOf(Array);
+
+      function isFailure(row: ReturnType<typeof readResponse>): row is {
+        code: string;
+        table?: string;
+        function?: string;
+        detail?: string;
+      } {
+        return (
+          typeof row.code === "string" &&
+          (row.table === undefined || typeof row.table === "string") &&
+          (row.detail === undefined || typeof row.detail === "string") &&
+          (row.function === undefined || typeof row.function === "string")
+        );
+      }
+
+      const failures = readResponseRows(verdict.failures);
+
+      if (!failures.every(isFailure)) {
+        throw new TypeError("Malformed catalog failure");
+      }
+
       const noSuperAdminBody = readFileSync(
         migration("_wp2c_rest_no_super_admin"),
-        "utf8",
+        "utf-8",
       )
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))
         .join("\n");
+
       const alteredByWp2cB = new Set(
         [
           ...noSuperAdminBody.matchAll(
@@ -191,20 +253,26 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           ),
         ].map((m) => `${m[2]}|${m[1]}`),
       );
+
       expect(alteredByWp2cB.size).toBe(62);
+
       const isAltered = (f: { table?: string; detail?: string }) => {
         const policy = /^policy "([^"]+)"/.exec(f.detail ?? "")?.[1];
+
         return (
           policy !== undefined && alteredByWp2cB.has(`${f.table}|${policy}`)
         );
       };
+
       const sessionReaderAddedLater = (f: {
         code: string;
         function?: string;
       }) =>
         f.code === "SESSION_CLAIM_READER_STALE" &&
         f.function === "private.staff_request_session_id()";
-      expect(verdict.failures!.filter(sessionReaderAddedLater)).toHaveLength(1);
+
+      expect(failures.filter(sessionReaderAddedLater)).toHaveLength(1);
+
       const staffSessionLeafAddedLater = (f: {
         code: string;
         function?: string;
@@ -212,9 +280,9 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         f.code === "STAFF_SESSION_LEAF_MISSING" &&
         f.function ===
           "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
-      expect(verdict.failures!.filter(staffSessionLeafAddedLater)).toHaveLength(
-        1,
-      );
+
+      expect(failures.filter(staffSessionLeafAddedLater)).toHaveLength(1);
+
       const launchPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         [
@@ -223,13 +291,15 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           "eve_launch_records",
           "eve_policy_decisions",
         ].includes(f.table ?? "");
-      expect(verdict.failures!.filter(launchPolicyAddedLater)).toHaveLength(4);
+
+      expect(failures.filter(launchPolicyAddedLater)).toHaveLength(4);
+
       const attentionPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         f.table === "mission_control_attention_items";
-      expect(verdict.failures!.filter(attentionPolicyAddedLater)).toHaveLength(
-        1,
-      );
+
+      expect(failures.filter(attentionPolicyAddedLater)).toHaveLength(1);
+
       const supportHubPolicyAddedLater = (f: {
         code: string;
         table?: string;
@@ -241,9 +311,9 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           "support_inbound_routes",
           "support_inbound_routing_reviews",
         ].includes(f.table ?? "");
-      expect(verdict.failures!.filter(supportHubPolicyAddedLater)).toHaveLength(
-        4,
-      );
+
+      expect(failures.filter(supportHubPolicyAddedLater)).toHaveLength(4);
+
       const later = (f: {
         code: string;
         table?: string;
@@ -288,7 +358,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           isAltered(f)) ||
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
-          /^policy "field_policies_read"/.test(f.detail ?? "")) ||
+          (f.detail ?? "").startsWith('policy "field_policies_read"')) ||
         ([
           "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)",
           "tenant_guard.start_account_claim(p_tenant_id uuid)",
@@ -298,9 +368,10 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
             "COMMAND_EXCEPTION_UNREVIEWED",
             "COMMAND_HUMAN_NO_PREAMBLE",
           ].includes(f.code));
+
       expect(
-        verdict
-          .failures!.filter((f) => f.code === "NO_POLICY_UNLISTED")
+        failures
+          .filter((f) => f.code === "NO_POLICY_UNLISTED")
           .map((f) => f.table),
       ).toEqual([
         "contribution_receipt_snapshots",
@@ -341,7 +412,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         }),
       ).toBe(false);
       expect(
-        verdict.failures!.filter((f) => !later(f)),
+        failures.filter((f) => !later(f)),
         gate.stderr,
       ).toEqual([]);
     }, 300_000);

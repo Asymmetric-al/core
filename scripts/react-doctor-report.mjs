@@ -20,6 +20,7 @@ export function parseReactDoctorReport(report, target, expectedDirectory) {
       "React Doctor CLI report protocol, version, scope, or success is invalid.",
     );
   }
+
   if (
     !Array.isArray(report.projects) ||
     report.projects.length !== 1 ||
@@ -27,7 +28,9 @@ export function parseReactDoctorReport(report, target, expectedDirectory) {
   ) {
     throw new Error("A target scan must contain exactly one complete project.");
   }
+
   const nonEmptyString = (value) => typeof value === "string" && value !== "";
+
   if (
     report.diagnostics.some(
       (diagnostic) =>
@@ -39,18 +42,22 @@ export function parseReactDoctorReport(report, target, expectedDirectory) {
   ) {
     throw new Error("Diagnostic identity or severity is unsupported.");
   }
+
   if (
     report.skippedProjects !== undefined &&
     (!Array.isArray(report.skippedProjects) || report.skippedProjects.length)
   ) {
     throw new Error("React Doctor skipped one or more projects.");
   }
+
   const project = report.projects[0];
+
   const identity = [
     project.directory,
     project.packageRoot,
     project.project?.rootDirectory,
   ];
+
   if (
     identity.some(
       (directory) =>
@@ -66,6 +73,7 @@ export function parseReactDoctorReport(report, target, expectedDirectory) {
       "React Doctor project identity or diagnostic accounting is inconsistent.",
     );
   }
+
   if (
     project.complete !== true ||
     !Array.isArray(project.skippedChecks) ||
@@ -86,16 +94,20 @@ export function parseReactDoctorReport(report, target, expectedDirectory) {
             ([check, reason]) => `${check}: ${String(reason)}`,
           )
         : [];
+
     throw new Error(
       `React Doctor skipped checks, omitted source coverage, or returned a partial project for ${target}${reasons.length ? ` (${reasons.join("; ")})` : ""}.`,
     );
   }
+
   const errors = report.diagnostics.filter(
     (item) => item.severity === "error",
   ).length;
+
   const warnings = report.diagnostics.filter(
     (item) => item.severity === "warning",
   ).length;
+
   if (
     report.summary?.score !== null ||
     report.summary.totalDiagnosticCount !== report.diagnostics.length ||
@@ -107,6 +119,7 @@ export function parseReactDoctorReport(report, target, expectedDirectory) {
       "React Doctor returned a score or inconsistent diagnostic accounting.",
     );
   }
+
   return {
     target,
     complete: true,

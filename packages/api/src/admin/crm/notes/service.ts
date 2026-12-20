@@ -1,27 +1,32 @@
 import { z } from "zod";
 
 import { mapCrmNoteRow } from "./model";
-import { encodeCrmNoteCursor, type AdminCrmNotesParams } from "./query";
+import type { CrmNoteRecord } from "./model";
+import { encodeCrmNoteCursor } from "./query";
+import type { AdminCrmNotesParams } from "./query";
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
 import type { ActorContext } from "../../../crm/types";
+import { rpcArgs } from "@asym/database/types";
 import type {
   AdminCrmNoteCreateResponse,
   AdminCrmNotesListResponse,
+  Json,
 } from "@asym/database/types";
+import type { RequestSessionClient } from "../../../shared/request-session-client";
 
-type JsonRecord = Record<string, unknown>;
-
-export type NotesClient = {
-  rpc: (
-    fn: "crm_notes_page",
-    args: NotesPageArgs,
-  ) => PromiseLike<{
-    data: unknown;
-    error: { message?: string; code?: string } | null;
-  }>;
-};
+export type NotesClient =
+  | RequestSessionClient
+  | {
+      rpc: (
+        fn: "crm_notes_page",
+        args: NotesPageArgs,
+      ) => PromiseLike<{
+        data: Json;
+        error: { message?: string; code?: string } | null;
+      }>;
+    };
 
 type NotesPageArgs = {
   p_tenant_id: string;
@@ -32,15 +37,17 @@ type NotesPageArgs = {
   p_limit: number;
 };
 
-export type NoteCommandClient = {
-  rpc: (
-    fn: "create_crm_note",
-    args: CreateCrmNoteCommandArgs,
-  ) => PromiseLike<{
-    data: unknown;
-    error: { message?: string; code?: string } | null;
-  }>;
-};
+export type NoteCommandClient =
+  | RequestSessionClient
+  | {
+      rpc: (
+        fn: "create_crm_note",
+        args: CreateCrmNoteCommandArgs,
+      ) => PromiseLike<{
+        data: Json;
+        error: { message?: string; code?: string } | null;
+      }>;
+    };
 
 export type CreateCrmNoteCommandArgs = {
   p_tenant_id: string;
@@ -89,10 +96,13 @@ const ROLLBACK_CONTRACT = {
   existingCrmPath: "/crm",
 } as const;
 
-const COMMAND_REFUSALS: Record<string, [number, string]> = {
-  "22023": [400, "The CRM note is not valid."],
-  "23505": [409, "This submission key was already used for another CRM note."],
-};
+const COMMAND_REFUSALS = new Map<string, readonly [number, string]>([
+  ["22023", [400, "The CRM note is not valid."]],
+  [
+    "23505",
+    [409, "This submission key was already used for another CRM note."],
+  ],
+]);
 
 function commandRefusal(error: { message?: string; code?: string }): Error {
   if (error.code === "42501") {
@@ -103,10 +113,13 @@ function commandRefusal(error: { message?: string; code?: string }): Error {
         : "Forbidden: this assignment cannot create CRM notes.",
     );
   }
-  const refusal = error.code ? COMMAND_REFUSALS[error.code] : undefined;
+
+  const refusal = error.code ? COMMAND_REFUSALS.get(error.code) : undefined;
+
   if (refusal) {
     return new ApiHttpError(refusal[0], refusal[1]);
   }
+
   return new Error(error.message ?? "Failed to save CRM note.");
 }
 
@@ -135,15 +148,24 @@ const crmNotesPageSchema = z.object({
   rows: z.array(crmNoteRowSchema),
 });
 
-function readCommandResult(data: unknown): {
-  note: JsonRecord;
+interface CreateCrmNoteCommandResult {
+  note: CrmNoteRecord;
   commandLogId: string;
   duplicate: boolean;
-} {
+}
+
+interface CrmNotesPageResult {
+  totalCount: number;
+  rows: CrmNoteRecord[];
+}
+
+function readCommandResult(data: Json): CreateCrmNoteCommandResult {
   const parsed = createCrmNoteReplySchema.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to save CRM note.");
   }
+
   return {
     commandLogId: parsed.data.commandLogId,
     duplicate: parsed.data.duplicate,
@@ -154,14 +176,17 @@ function readCommandResult(data: unknown): {
 async function loadNotesPage(
   supabase: NotesClient,
   args: NotesPageArgs,
-): Promise<{ totalCount: number; rows: JsonRecord[] }> {
-  const { data, error } = await supabase.rpc("crm_notes_page", args);
+): Promise<CrmNotesPageResult> {
+  const { data, error } = await ("from" in supabase
+    ? supabase.rpc("crm_notes_page", rpcArgs("crm_notes_page", args))
+    : supabase.rpc("crm_notes_page", args));
 
   if (error) {
     throw new Error(error.message ?? "Failed to load CRM notes.");
   }
 
   const parsed = crmNotesPageSchema.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to load CRM notes.");
   }
@@ -175,6 +200,7 @@ export async function listMissionControlCrmNotes(
   assertCrmTenantAccess(options.actor);
 
   const offset = options.params.cursor?.offset ?? 0;
+
   const page = await loadNotesPage(options.supabase, {
     p_tenant_id: options.actor.tenantId,
     p_search: options.params.search,
@@ -183,13 +209,17 @@ export async function listMissionControlCrmNotes(
     p_offset: offset,
     p_limit: options.params.limit,
   });
+
   const pageRows = page.rows.map((record) => {
     const row = mapCrmNoteRow(record);
+
     if (!row) {
       throw new ApiHttpError(500, "Failed to load CRM notes.");
     }
+
     return row;
   });
+
   const nextOffset = offset + page.rows.length;
   const hasMore = nextOffset < page.totalCount;
 
@@ -226,7 +256,7 @@ export async function createMissionControlCrmNote(
     throw new ApiHttpError(400, "Note title and body are required.");
   }
 
-  const { data, error } = await options.supabase.rpc("create_crm_note", {
+  const createArgs: CreateCrmNoteCommandArgs = {
     p_body: body,
     p_idempotency_key: options.idempotencyKey,
     p_linked_record_id: linkedRecordId,
@@ -236,7 +266,14 @@ export async function createMissionControlCrmNote(
     p_tenant_id: options.actor.tenantId,
     p_title: title,
     p_visibility: visibility,
-  });
+  };
+
+  const { data, error } = await ("from" in options.supabase
+    ? options.supabase.rpc(
+        "create_crm_note",
+        rpcArgs("create_crm_note", createArgs),
+      )
+    : options.supabase.rpc("create_crm_note", createArgs));
 
   if (error) {
     throw commandRefusal(error);
@@ -244,6 +281,7 @@ export async function createMissionControlCrmNote(
 
   const result = readCommandResult(data);
   const note = mapCrmNoteRow(result.note);
+
   if (!note) {
     throw new ApiHttpError(500, "Failed to save CRM note.");
   }

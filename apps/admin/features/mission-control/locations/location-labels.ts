@@ -5,10 +5,6 @@ export const LOCATION_TYPE_LABELS = {
   partner: "Partner",
 } as const;
 
-export const LOCATION_TYPE_OPTIONS = (
-  Object.keys(LOCATION_TYPE_LABELS) as Array<keyof typeof LOCATION_TYPE_LABELS>
-).map((value) => ({ value, label: LOCATION_TYPE_LABELS[value] }));
-
 const LOCATION_TYPE_TONES = {
   missionary: "bg-primary",
   project: "bg-info",
@@ -17,16 +13,23 @@ const LOCATION_TYPE_TONES = {
 } as const;
 
 export function isLocationType(
-  value: string,
+  value: string | null,
 ): value is keyof typeof LOCATION_TYPE_LABELS {
-  return Object.hasOwn(LOCATION_TYPE_LABELS, value);
+  return value !== null && Object.hasOwn(LOCATION_TYPE_LABELS, value);
 }
 
-export function getLocationTypeLabel(value: string) {
+export const LOCATION_TYPE_OPTIONS = Object.keys(LOCATION_TYPE_LABELS).flatMap(
+  (value) =>
+    isLocationType(value)
+      ? [{ value, label: LOCATION_TYPE_LABELS[value] }]
+      : [],
+);
+
+export function getLocationTypeLabel(value: string | null) {
   return isLocationType(value) ? LOCATION_TYPE_LABELS[value] : value;
 }
 
-export function getLocationTypeTone(value: string) {
+export function getLocationTypeTone(value: string | null) {
   return isLocationType(value)
     ? LOCATION_TYPE_TONES[value]
     : "bg-muted-foreground";

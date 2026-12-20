@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { servePartners } from "./layout-shell";
 import {
   act,
   cleanup,
@@ -9,40 +10,27 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted(() => ({ rows: [] as Donor[], width: 1440 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "r21-missionary" }, loading: false }),
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-if (!Element.prototype.scrollIntoView) {
+if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
 }
 
@@ -53,7 +41,7 @@ function partner(id: string, name: string): Donor {
     initials: name.slice(0, 2).toUpperCase(),
     type: "Individual",
     status: "Active",
-    total_given: 20400,
+    total_given: 20_400,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",
@@ -68,12 +56,13 @@ function partner(id: string, name: string): Donor {
     activities: [],
     recurring_donations: [],
     has_active_pledge: false,
-  } as unknown as Donor;
+  };
 }
 
 function matchesWidth(query: string, width: number) {
   const min = /min-width:\s*(\d+)px/.exec(query);
   const max = /max-width:\s*(\d+)px/.exec(query);
+
   return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]));
 }
 
@@ -109,12 +98,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPartners(children: React.ReactNode) {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>{children}</DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+async function renderPartners(children: React.ReactNode) {
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("r21-missionary", fixture.rows, (path, init) => {
+          if (path === "/api/missionary/portal" && init.method === "GET") {
+            return new Promise<Response>(() => {});
+          }
+
+          throw new Error(`Unexpected request ${init.method} ${path}`);
+        })}
+      >
+        <DonorsPageViewProvider>{children}</DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
 }
 
 /** The virtualized desktop table needs a measured scroll box to render rows. */
@@ -130,12 +129,13 @@ function openControl(name: string) {
 describe("open partner in the desktop roster", () => {
   it("marks only the open partner, quietly and without the keyboard ring", async () => {
     giveTheTableRoom();
-    renderPartners(<DonorsPageRoster />);
+    await renderPartners(<DonorsPageRoster />);
 
     // Each partner is a real control, so the keyboard can reach the list.
     const openB = await screen.findByRole("button", {
       name: /^Roster Partner B/,
     });
+
     expect(openB.getAttribute("aria-current")).toBeNull();
     act(() => openB.focus());
     fireEvent.click(openB);
@@ -145,21 +145,26 @@ describe("open partner in the desktop roster", () => {
         "true",
       ),
     );
-    const openRow = openControl("Roster Partner B").closest("tr")!;
-    const otherRow = openControl("Roster Partner A").closest("tr")!;
-    expect(openControl("Roster Partner A").getAttribute("aria-current")).toBe(
-      null,
-    );
+    const openRow = openControl("Roster Partner B").closest("tr");
+    assert.isNotNull(openRow);
+    const otherRow = openControl("Roster Partner A").closest("tr");
+    assert.isNotNull(otherRow);
+    expect(
+      openControl("Roster Partner A").getAttribute("aria-current"),
+    ).toBeNull();
     // The table's own selected row: a muted fill.
     expect(openRow.getAttribute("data-state")).toBe("selected");
     expect(otherRow.getAttribute("data-state")).not.toBe("selected");
 
     // Like the Tasks page's active card, a primary edge rather than a solid
     // primary disc.
-    const avatar = openRow.querySelector('[data-slot="avatar"]')!;
+    const avatar = openRow.querySelector('[data-slot="avatar"]');
+    assert.isNotNull(avatar);
     expect(avatar.className).toContain("border-primary");
-    const fallback = openRow.querySelector('[data-slot="avatar-fallback"]')!;
+    const fallback = openRow.querySelector('[data-slot="avatar-fallback"]');
+    assert.isNotNull(fallback);
     expect(fallback.className).not.toContain("bg-primary");
+
     // Clicking a partner leaves no keyboard ring on its row.
     for (const row of [openRow, otherRow]) {
       expect(row.className).not.toMatch(/\bring-2\b/);
@@ -168,17 +173,19 @@ describe("open partner in the desktop roster", () => {
 
   it("gives every partner a native button in the tab order", async () => {
     giveTheTableRoom();
-    renderPartners(<DonorsPageRoster />);
+    await renderPartners(<DonorsPageRoster />);
+
     const openA = await screen.findByRole("button", {
       name: /^Roster Partner A/,
     });
+
     // Native buttons turn Enter and Space into a click.
     expect(openA.tagName).toBe("BUTTON");
     expect(openA.tabIndex).toBe(0);
     // The photo and initials stay out of the name; the partner's name leads.
     expect(openA.textContent).toContain("RO");
     // No second, unreachable row-by-row model competes with it.
-    expect(openA.closest("tr")!.tabIndex).toBe(-1);
+    expect(openA.closest("tr")).toHaveProperty("tabIndex", -1);
     act(() => openA.focus());
     fireEvent.click(openA);
     await waitFor(() =>
@@ -198,10 +205,10 @@ describe("open partner's giving summary", () => {
 
   it("keeps unqualified scalar totals unavailable and does not invent a last gift", async () => {
     fixture.rows = [
-      { ...partner("r21-a", "Roster Partner A"), total_given: 75500 },
+      { ...partner("r21-a", "Roster Partner A"), total_given: 75_500 },
       {
         ...partner("r21-b", "Roster Partner B"),
-        total_given: 70667,
+        total_given: 70_667,
         last_gift_amount: 7550,
         last_gift_date: "2026-03-11T12:00:00Z",
       },
@@ -213,17 +220,19 @@ describe("open partner's giving summary", () => {
       },
     ];
     giveTheTableRoom();
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageRoster />
         <DonorsPageDetail />
       </>,
     );
+
     // The roster's amount is everything given, not a monthly figure, so it
     // says so beside a "Monthly" badge and in the row's name.
     const row = await screen.findByRole("button", {
-      name: /^Roster Partner A.*Unavailable given$/,
+      name: /^Roster Partner A.*Lifetime giving unavailable$/,
     });
+
     fireEvent.click(row);
     await screen.findByRole("heading", { name: "Roster Partner A" });
     expect(statValue("Lifetime")).toBe("Unavailable");
@@ -243,30 +252,43 @@ describe("open partner's giving summary", () => {
 
 describe("partner open on a phone", () => {
   function rowFor(name: string) {
-    return screen
+    const row = screen
       .getByText(name)
-      .closest<HTMLElement>('button, [tabindex="0"]')!;
+      .closest<HTMLElement>('button, [tabindex="0"]');
+
+    assert.isNotNull(row);
+
+    return row;
   }
 
   it("steps the summary aside for the open partner and restores it on Back", async () => {
     fixture.width = 390;
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageStats />
         <DonorsPageRoster />
         <DonorsPageDetail />
       </>,
     );
+
     const summary = screen.getByRole("button", {
       name: /Monthly partners/,
-    }).parentElement!;
+    }).parentElement;
+
+    assert.isNotNull(summary);
+
     expect(summary.className.split(/\s+/)).not.toContain("max-lg:hidden");
+
     // Totals carry cents, so the figures step down a size on phones to stay
     // inside two-up tiles.
-    const total = screen
+    const card = screen
       .getByText("Given, all time")
-      .closest('[data-slot="card"]')!
-      .querySelector('[data-slot="card-content"] p')!;
+      .closest('[data-slot="card"]');
+
+    assert.isNotNull(card);
+    const total = card.querySelector('[data-slot="card-content"] p');
+    assert.isNotNull(total);
+
     expect(total.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["text-xl", "sm:text-2xl"]),
     );
@@ -274,9 +296,11 @@ describe("partner open on a phone", () => {
     const row = rowFor("Roster Partner B");
     act(() => row.focus());
     fireEvent.click(row);
+
     const back = await screen.findByRole("button", {
       name: "Back to partner list",
     });
+
     // Below lg the detail starts at the top: the tiles hide like the list.
     expect(summary.className.split(/\s+/)).toContain("max-lg:hidden");
     expect(summary.className.split(/\s+/)).not.toContain("hidden");
@@ -291,7 +315,7 @@ describe("partner open on a phone", () => {
 
   it("shows an edge cue for tabs past either end of the rail", async () => {
     fixture.width = 390;
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageRoster />
         <DonorsPageDetail />
@@ -305,35 +329,46 @@ describe("partner open on a phone", () => {
         .map((tab) => tab.textContent),
     ).toEqual(["Overview", "Tasks", "Contact", "Recurring", "Giving"]);
 
-    const railRoot = tablist.closest<HTMLElement>('[data-slot="scroll-area"]')!;
-    const frame = railRoot.parentElement!;
+    const railRoot = tablist.closest<HTMLElement>('[data-slot="scroll-area"]');
+    assert.isNotNull(railRoot);
+    const frame = railRoot.parentElement;
+    assert.isNotNull(frame);
     // Phones get a narrower inset so more of the rail shows.
     expect(frame.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["px-4", "sm:px-6"]),
     );
-    const cues = Array.from(
-      frame.querySelectorAll<HTMLElement>(":scope > [aria-hidden='true']"),
-    );
+
+    const cues = [
+      ...frame.querySelectorAll<HTMLElement>(":scope > [aria-hidden='true']"),
+    ];
+
     expect(cues).toHaveLength(2);
     const [start, end] = cues;
+    assert.isDefined(start);
+    assert.isDefined(end);
     // Base UI marks the rail root while tabs are hidden past an edge.
-    expect(start!.className).toContain(
+    expect(start.className).toContain(
       "group-has-data-[overflow-x-start]/tab-rail:flex",
     );
-    expect(end!.className).toContain(
+    expect(end.className).toContain(
       "group-has-data-[overflow-x-end]/tab-rail:flex",
     );
+
     for (const cue of cues) {
       expect(cue.className.split(/\s+/)).toContain("hidden");
       expect(cue.className).toContain("pointer-events-none");
       // The fade is a transparency mask, so a bare chevron would sit on
       // half-faded tab text; a solid disc in the card colour keeps it clean.
-      const disc = cue.querySelector("svg")!.parentElement!;
+      const icon = cue.querySelector("svg");
+      assert.isNotNull(icon);
+      const disc = icon.parentElement;
+      assert.isNotNull(disc);
       expect(disc).not.toBe(cue);
       expect(disc.className.split(/\s+/)).toEqual(
         expect.arrayContaining(["rounded-full", "bg-card"]),
       );
     }
+
     expect(frame.className).toContain("group/tab-rail");
   });
 
@@ -343,16 +378,20 @@ describe("partner open on a phone", () => {
     const TABS = ["Overview", "Tasks", "Contact", "Recurring", "Giving"];
     const WIDTHS = [79, 54, 71, 77.56, 59.8];
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-      function (this: Element) {
+      function measureRail(this: Element) {
         if (this.getAttribute("data-slot") === "scroll-area-viewport") {
           return new DOMRect(RAIL.left, 220, RAIL.width, 44);
         }
+
         const viewport = this.closest<HTMLElement>(
           '[data-slot="scroll-area-viewport"]',
         );
+
         const index = TABS.indexOf(this.textContent ?? "");
-        if (this.getAttribute("role") === "tab" && viewport && index >= 0) {
+
+        if (this.getAttribute("role") === "tab" && viewport && index !== -1) {
           const offset = WIDTHS.slice(0, index).reduce((a, b) => a + b, 0);
+
           return new DOMRect(
             RAIL.left + 3 + offset - viewport.scrollLeft,
             224,
@@ -360,10 +399,11 @@ describe("partner open on a phone", () => {
             36,
           );
         }
+
         return new DOMRect(0, 0, 0, 0);
       },
     );
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageRoster />
         <DonorsPageDetail />
@@ -380,9 +420,13 @@ describe("partner open on a phone", () => {
     await screen.findByRole("heading", { name: "Roster Partner B" });
     const giving = screen.getByRole("tab", { name: "Giving" });
     expect(giving.getAttribute("aria-selected")).toBe("true");
+
     const rail = giving.closest<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
-    )!;
+    );
+
+    assert.isNotNull(rail);
+
     await waitFor(() => expect(rail.scrollLeft).toBeGreaterThan(0));
     expect(giving.getBoundingClientRect().right).toBeLessThanOrEqual(
       RAIL.left + RAIL.width,

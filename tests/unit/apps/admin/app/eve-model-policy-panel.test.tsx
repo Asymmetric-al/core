@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -16,6 +16,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
@@ -28,6 +29,7 @@ import type {
 import type { ComponentType } from "react";
 
 let EveModelPolicyPanel: ComponentType;
+
 const activePolicy: EveModelPolicyRecord = {
   id: "policy-1",
   policy: createDefaultEveModelPolicy(),
@@ -38,6 +40,7 @@ const activePolicy: EveModelPolicyRecord = {
   status: "active",
   version: 1,
 };
+
 const view: EveModelPolicyAdminView = {
   activePolicy,
   budgetOverrides: [],
@@ -48,14 +51,18 @@ const view: EveModelPolicyAdminView = {
 beforeAll(async () => {
   const module =
     await import("../../../../../apps/admin/app/(app)/settings/eve/model-policy-panel");
+
   EveModelPolicyPanel = module.EveModelPolicyPanel;
 });
+
 beforeEach(() => getQueryClient().clear());
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   getQueryClient().clear();
 });
+
 function renderPanel() {
   return render(
     <QueryProvider>
@@ -63,6 +70,7 @@ function renderPanel() {
     </QueryProvider>,
   );
 }
+
 function response(data: EveModelPolicyAdminView) {
   return { ok: true, json: async () => ({ ...data, requestId: "request-1" }) };
 }
@@ -74,12 +82,13 @@ describe("Eve model-policy scope control", () => {
       vi.fn(() => new Promise(() => {})),
     );
     renderPanel();
+
     for (const section of [
       "eve-model-policy",
       "eve-eval-health",
       "eve-subagents",
     ]) {
-      expect(document.getElementById(section)).not.toBeNull();
+      expect(document.querySelector(`[id="${section}"]`)).not.toBeNull();
     }
   });
 
@@ -92,16 +101,19 @@ describe("Eve model-policy scope control", () => {
         json: async () => ({ error: "Policy unavailable" }),
       })
       .mockResolvedValue(response(view));
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
     await screen.findByText("Could not load Eve model policy");
+
     for (const section of [
       "eve-model-policy",
       "eve-eval-health",
       "eve-subagents",
     ]) {
-      expect(document.getElementById(section)).not.toBeNull();
+      expect(document.querySelector(`[id="${section}"]`)).not.toBeNull();
     }
+
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText(/Active policy v1/);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -111,6 +123,7 @@ describe("Eve model-policy scope control", () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
     const scope = await screen.findByRole("combobox", { name: /Scope type/ });
@@ -134,7 +147,7 @@ describe("Eve model-policy scope control", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Review emergency override" }),
     );
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(
       screen.getByText(/This applies only to subagent reviewer/),
     ).toBeTruthy();
@@ -145,7 +158,10 @@ describe("Eve model-policy scope control", () => {
       const patch = fetchMock.mock.calls.find(
         ([, init]) => init?.method === "PATCH",
       );
-      expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({
+
+      const body = patch?.[1]?.body;
+
+      expect(JSON.parse(z.string().parse(body))).toMatchObject({
         action: "override_budget",
         policyId: "policy-1",
         scopeType: "subagent",
@@ -163,7 +179,7 @@ describe("Eve model-policy scope control", () => {
       vi.fn(async () => response({ ...view, canManage: false })),
     );
     renderPanel();
-    expect(await screen.findByText("Read only")).toBeTruthy();
+    await expect(screen.findByText("Read only")).resolves.toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /Scope type/ })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Review emergency override" }),
@@ -180,9 +196,11 @@ describe("Eve emergency override form", () => {
     renderPanel();
     const scopeId = await screen.findByLabelText("Scope identifier");
     fireEvent.change(scopeId, { target: { value: " " } });
+
     const review = screen.getByRole("button", {
       name: "Review emergency override",
     });
+
     expect(review.hasAttribute("disabled")).toBe(false);
     expect(review.getAttribute("type")).toBe("submit");
 
@@ -191,14 +209,16 @@ describe("Eve emergency override form", () => {
     const reason = screen.getByLabelText("Reason");
     await waitFor(() => expect(document.activeElement).toBe(scopeId));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+
     for (const [field, message] of [
       [scopeId, "Enter a scope identifier."],
       [reason, "Enter a reason."],
     ] as const) {
       expect(field.getAttribute("aria-invalid")).toBe("true");
       expect(
-        document.getElementById(field.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
+        document.querySelector(
+          `[id="${field.getAttribute("aria-describedby") ?? ""}"]`,
+        )?.textContent,
       ).toBe(message);
     }
   });
@@ -214,7 +234,7 @@ describe("Eve emergency override form", () => {
     reason.focus();
     fireEvent.submit(reason);
 
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(screen.getByText(/This applies only to role agent/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

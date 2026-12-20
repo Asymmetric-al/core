@@ -4,14 +4,15 @@ import "./ui-sdk-strict";
 
 import { setPlatform } from "@ui-sdk/core/testing";
 import { cleanup, render, screen } from "@testing-library/react";
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useRef } from "react";
+import type { ReactNode, RefObject } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   listShortcuts,
   useShortcut,
-  type ShortcutOptions,
 } from "../../../../../../packages/ui/components/primitives/shortcut";
+import type { ShortcutOptions } from "../../../../../../packages/ui/components/primitives/shortcut";
 import {
   Dialog,
   DialogContent,
@@ -25,9 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   setPlatform("other");
@@ -49,17 +48,22 @@ afterEach(() => {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {
-  if (target instanceof HTMLElement) target.focus();
+  if (target instanceof HTMLElement) {
+    target.focus();
+  }
+
   const event = new KeyboardEvent("keydown", {
     bubbles: true,
     cancelable: true,
     ...init,
   });
+
   (target ?? document.body).dispatchEvent(event);
+
   return event;
 }
 
@@ -75,7 +79,8 @@ function Shortcut({
   children?: ReactNode;
 }) {
   useShortcut(keys, onRun, options);
-  return <>{children}</>;
+
+  return children;
 }
 
 function ScopedShortcut({
@@ -89,12 +94,13 @@ function ScopedShortcut({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useShortcut("j", onRun, { ...options, within: ref });
+
   return <>{children(ref)}</>;
 }
 
 describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   it("runs the platform's own modifier and marks the key press handled", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <Shortcut keys="mod+k" onRun={onRun}>
         <button type="button">Page action</button>
@@ -109,18 +115,18 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(press(origin, { key: "k", ctrlKey: true }).defaultPrevented).toBe(
       true,
     );
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
 
     setPlatform("apple");
     press(origin, { key: "k", ctrlKey: true });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
     press(origin, { key: "k", metaKey: true });
     expect(onRun).toHaveBeenCalledTimes(2);
   });
 
   it("leaves typing alone, even for modifier shortcuts, unless asked", () => {
-    const onRun = vi.fn();
-    const onTyping = vi.fn();
+    const onRun = vi.fn<() => void>();
+    const onTyping = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+k" onRun={onRun} />
@@ -134,10 +140,11 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         <select aria-label="Country">
           <option>One</option>
         </select>
-        <div contentEditable aria-label="Editor" tabIndex={0} />
+        <div contentEditable aria-label="Editor" />
         <div role="textbox" aria-label="Custom editor" tabIndex={0} />
       </>,
     );
+
     for (const field of [
       screen.getByRole("textbox", { name: "Name" }),
       screen.getByRole("textbox", { name: "Details" }),
@@ -149,17 +156,18 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         false,
       );
     }
+
     expect(onRun).not.toHaveBeenCalled();
 
     press(screen.getByRole("textbox", { name: "Details" }), {
       key: "Enter",
       ctrlKey: true,
     });
-    expect(onTyping).toHaveBeenCalledTimes(1);
+    expect(onTyping).toHaveBeenCalledOnce();
   });
 
   it("treats only text entry as typing: a slider, checkbox or button input does not block a shortcut", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+k" onRun={onRun} />
@@ -170,16 +178,19 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         <input type="search" aria-label="Filter" />
       </>,
     );
+
     for (const name of ["Zoom", "Show archived", "Weekly"]) {
       const target =
         screen.queryByRole("slider", { name }) ??
         screen.queryByRole("checkbox", { name }) ??
         screen.getByRole("radio", { name });
+
       expect(
         press(target, { key: "k", ctrlKey: true }).defaultPrevented,
         name,
       ).toBe(true);
     }
+
     press(screen.getByRole("button", { name: "Apply" }), {
       key: "k",
       ctrlKey: true,
@@ -196,7 +207,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("yields to a local handler, key repeat, composition and extra modifiers", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <Shortcut keys="mod+k" onRun={onRun}>
         <button type="button" onKeyDown={(event) => event.preventDefault()}>
@@ -210,6 +221,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       ctrlKey: true,
     });
     const origin = screen.getByRole("button", { name: "Page action" });
+
     for (const extra of [
       { repeat: true },
       { isComposing: true },
@@ -220,11 +232,12 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     ]) {
       press(origin, { key: "k", ctrlKey: true, ...extra });
     }
+
     expect(onRun).not.toHaveBeenCalled();
   });
 
   it("keeps a held shortcut from the browser without running it again", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+s" onRun={onRun} />
@@ -240,7 +253,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(
       press(origin, { key: "s", ctrlKey: true, repeat: true }).defaultPrevented,
     ).toBe(true);
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
 
     // A held key the shortcut would not take stays the browser's.
     expect(
@@ -259,8 +272,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("repeats the same shortcut UI SDK ran for the first press when two share keys", () => {
-    const first = vi.fn();
-    const last = vi.fn();
+    const first = vi.fn<() => void>();
+    const last = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+j" onRun={first} options={{ repeat: true }} />
@@ -277,8 +290,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("runs a held shortcut again only when it asks to repeat", () => {
-    const onUndo = vi.fn();
-    const onSave = vi.fn();
+    const onUndo = vi.fn<() => void>();
+    const onSave = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+z" onRun={onUndo} options={{ repeat: true }} />
@@ -297,7 +310,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
 
     press(canvas, { key: "s", ctrlKey: true });
     press(canvas, { key: "s", ctrlKey: true, repeat: true });
-    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledOnce();
 
     // Its guards still hold while the key is held.
     press(screen.getByRole("textbox", { name: "Name" }), {
@@ -309,7 +322,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("pauses a page shortcut while a Base UI dialog or menu owns the keyboard", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
+
     const view = render(
       <>
         <Shortcut keys="mod+b" onRun={onRun} />
@@ -322,12 +336,18 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         </Dialog>
       </>,
     );
+
     const save = await screen.findByRole("button", { name: "Save note" });
     expect(press(save, { key: "b", ctrlKey: true }).defaultPrevented).toBe(
       false,
     );
     // A modal that has not received focus yet still owns the keyboard.
-    (document.activeElement as HTMLElement | null)?.blur();
+    const active = document.activeElement;
+
+    if (active instanceof HTMLElement || active instanceof SVGElement) {
+      active.blur();
+    }
+
     press(null, { key: "b", ctrlKey: true });
     expect(onRun).not.toHaveBeenCalled();
 
@@ -357,11 +377,11 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "b",
       ctrlKey: true,
     });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("keeps a shortcut the page must always own running inside any dialog", async () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     render(
       <>
         <Shortcut
@@ -378,16 +398,18 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         </Dialog>
       </>,
     );
+
     const event = press(
       await screen.findByRole("textbox", { name: "Recipient" }),
       { key: "s", ctrlKey: true },
     );
+
     expect(event.defaultPrevented).toBe(true);
-    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("scopes a shortcut to one region, including a region inside a dialog", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <>
         <button type="button">Outside</button>
@@ -403,7 +425,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     press(screen.getByRole("button", { name: "Outside" }), { key: "j" });
     expect(onRun).not.toHaveBeenCalled();
     press(screen.getByRole("button", { name: "Inside list" }), { key: "j" });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
     cleanup();
 
     render(
@@ -428,11 +450,13 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("gives a region's shortcut the key over a page shortcut, whatever the mount order", () => {
-    const onPage = vi.fn();
-    const onRegion = vi.fn();
+    const onPage = vi.fn<() => void>();
+    const onRegion = vi.fn<() => void>();
+
     function Region({ children }: { children?: ReactNode }) {
       const ref = useRef<HTMLDivElement>(null);
       useShortcut("mod+k", onRegion, { within: ref });
+
       return (
         <div ref={ref}>
           <button type="button">In region</button>
@@ -440,6 +464,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         </div>
       );
     }
+
     // The page shortcut mounts last, so UI SDK alone would prefer it.
     render(
       <>
@@ -452,28 +477,31 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "k",
       ctrlKey: true,
     });
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onRegion).toHaveBeenCalledOnce();
     expect(onPage).not.toHaveBeenCalled();
     press(screen.getByRole("button", { name: "On page" }), {
       key: "k",
       ctrlKey: true,
     });
-    expect(onPage).toHaveBeenCalledTimes(1);
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onPage).toHaveBeenCalledOnce();
+    expect(onRegion).toHaveBeenCalledOnce();
   });
 
   it("matches a region's claim whatever order the modifiers are written in", () => {
-    const onPage = vi.fn();
-    const onRegion = vi.fn();
+    const onPage = vi.fn<() => void>();
+    const onRegion = vi.fn<() => void>();
+
     function Region() {
       const ref = useRef<HTMLDivElement>(null);
       useShortcut("shift+mod+k", onRegion, { within: ref });
+
       return (
         <div ref={ref}>
           <button type="button">In region</button>
         </div>
       );
     }
+
     render(
       <>
         <Region />
@@ -485,22 +513,25 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       ctrlKey: true,
       shiftKey: true,
     });
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onRegion).toHaveBeenCalledOnce();
     expect(onPage).not.toHaveBeenCalled();
   });
 
   it("matches a region's claim whatever key names it uses: esc and escape, ctrl and mod", () => {
-    const onPage = vi.fn();
-    const onRegion = vi.fn();
+    const onPage = vi.fn<() => void>();
+    const onRegion = vi.fn<() => void>();
+
     function Region() {
       const ref = useRef<HTMLDivElement>(null);
       useShortcut("ctrl+esc", onRegion, { within: ref });
+
       return (
         <div ref={ref}>
           <button type="button">In region</button>
         </div>
       );
     }
+
     render(
       <>
         <Region />
@@ -511,13 +542,14 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "Escape",
       ctrlKey: true,
     });
-    expect(onRegion).toHaveBeenCalledTimes(1);
+    expect(onRegion).toHaveBeenCalledOnce();
     expect(onPage).not.toHaveBeenCalled();
   });
 
   it("repeats the shortcut UI SDK ran first even after an earlier one changes its description", () => {
-    const first = vi.fn();
-    const last = vi.fn();
+    const first = vi.fn<() => void>();
+    const last = vi.fn<() => void>();
+
     function Shortcuts({ label }: { label: string }) {
       return (
         <>
@@ -531,6 +563,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         </>
       );
     }
+
     const view = render(<Shortcuts label="Jump" />);
     // UI SDK registers the first shortcut again, so it now runs first.
     view.rerender(<Shortcuts label="Jump to next" />);
@@ -542,10 +575,12 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("keeps a page shortcut running inside the one overlay it opens", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
+
     function Palette() {
       const input = useRef<HTMLInputElement>(null);
       useShortcut("mod+k", onRun, { overlay: input });
+
       return (
         <Dialog open>
           <DialogContent>
@@ -557,12 +592,13 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         </Dialog>
       );
     }
+
     const view = render(<Palette />);
     press(await screen.findByRole("button", { name: "Close search" }), {
       key: "k",
       ctrlKey: true,
     });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
 
     // Another dialog still pauses it.
     view.rerender(
@@ -585,41 +621,45 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       key: "k",
       ctrlKey: true,
     });
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("runs in the text field of the overlay it opens, so the same keys close it", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
+
     function Palette() {
       const input = useRef<HTMLInputElement>(null);
       useShortcut("mod+k", onRun, { overlay: input });
+
       return (
-        <>
-          <Dialog open>
-            <DialogContent>
-              <DialogTitle>Search</DialogTitle>
-              <DialogDescription>Find a page.</DialogDescription>
-              <input ref={input} aria-label="Query" />
-            </DialogContent>
-          </Dialog>
-        </>
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Search</DialogTitle>
+            <DialogDescription>Find a page.</DialogDescription>
+            <input ref={input} aria-label="Query" />
+          </DialogContent>
+        </Dialog>
       );
     }
+
     render(<Palette />);
     const query = await screen.findByRole("textbox", { name: "Query" });
     expect(press(query, { key: "k", ctrlKey: true }).defaultPrevented).toBe(
       true,
     );
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("still leaves a page text field alone when the shortcut opens an overlay", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
+
     function Page() {
       const input = useRef<HTMLInputElement>(null);
       useShortcut("mod+k", onRun, { overlay: input });
+
       return <input aria-label="Page note" />;
     }
+
     render(<Page />);
     expect(
       press(screen.getByRole("textbox", { name: "Page note" }), {
@@ -631,7 +671,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("checks `when` on every press without swallowing the key", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     let enabled = false;
     render(
       <Shortcut keys="mod+s" onRun={onRun} options={{ when: () => enabled }}>
@@ -646,17 +686,19 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
     expect(press(origin, { key: "s", ctrlKey: true }).defaultPrevented).toBe(
       true,
     );
-    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("registers nothing for null keys and unregisters on unmount", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
+
     const view = render(
       <>
         <Shortcut keys={null} onRun={onRun} />
         <Shortcut keys="mod+k" onRun={onRun} />
       </>,
     );
+
     expect(listShortcuts().map((shortcut) => shortcut.keys)).toEqual(["mod+k"]);
     view.unmount();
     expect(listShortcuts()).toEqual([]);

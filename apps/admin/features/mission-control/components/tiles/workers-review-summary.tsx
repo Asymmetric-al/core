@@ -17,6 +17,7 @@ function workerCount(count: number) {
 
 export function WorkersReviewSummary() {
   const query = useUnreviewedWorkersCount();
+
   if (query.isError) {
     return (
       <div
@@ -24,13 +25,23 @@ export function WorkersReviewSummary() {
         role="status"
       >
         <span>Couldn&apos;t check workers&apos; security levels.</span>
-        <Button variant="ghost" size="sm" onClick={() => void query.refetch()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            query.refetch().catch(globalThis.reportError);
+          }}
+        >
           Retry
         </Button>
       </div>
     );
   }
-  if (query.isPending || !query.data) return null;
+
+  if (query.isPending || !query.data) {
+    return null;
+  }
+
   return (
     <Item
       variant="outline"

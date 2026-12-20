@@ -1,19 +1,17 @@
 "use client";
 
 import { useLiveQuery } from "@tanstack/react-db";
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import {
   adminLocationsCollection,
   fetchAdminLocationsResponse,
+  savedLocationSchema,
 } from "../collections/admin-locations";
 import { parseJsonResponse } from "../http/parse-json-response";
 import {
@@ -28,6 +26,7 @@ export type {
 } from "../collections/admin-locations";
 
 export type LocationType = "missionary" | "project" | "custom" | "partner";
+
 export type LocationStatus = "draft" | "published";
 
 type LocationMutationPayload = {
@@ -50,7 +49,7 @@ async function invalidateAdminLocationCaches(
   ]);
 }
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => undefined;
 
 export function useLocations() {
   // The collection is process-wide and fetches a relative route, so it starts
@@ -60,9 +59,11 @@ export function useLocations() {
     () => true,
     () => false,
   );
+
   const query = useLiveQuery(() =>
     isHydrated ? adminLocationsCollection : null,
   );
+
   return {
     ...query,
     isLoading: query.isLoading || !query.isEnabled,
@@ -93,7 +94,7 @@ export function useUpsertLocation() {
         method: "POST",
       });
 
-      return parseJsonResponse<{ location: Location }>(response);
+      return await parseJsonResponse(response, savedLocationSchema);
     },
     onSuccess: () => invalidateAdminLocationCaches(queryClient),
   });
@@ -114,7 +115,10 @@ export function useDeleteLocation() {
         method: "DELETE",
       });
 
-      await parseJsonResponse<{ success: true }>(response);
+      await parseJsonResponse(
+        response,
+        z.looseObject({ success: z.literal(true) }),
+      );
     },
     onSuccess: () => invalidateAdminLocationCaches(queryClient),
   });

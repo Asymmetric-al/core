@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -8,10 +8,15 @@ test("Eve operations navigation stays visible and named at every supported width
   const navigation = page.getByRole("navigation", {
     name: "Eve operations panels",
   });
+
   await expect(navigation).toBeVisible();
   const links = navigation.getByRole("link");
   expect(await links.count()).toBeGreaterThan(5);
-  for (const link of await links.all()) await expect(link).toBeVisible();
+
+  for (const link of await links.all()) {
+    await expect(link).toBeVisible();
+  }
+
   expect(
     (
       await new AxeBuilder({ page })
@@ -25,18 +30,24 @@ test("Mission Control search names permitted routes, supports keyboard selection
   page,
 }) => {
   const scope = page.locator("#admin-shadscan-contracts");
+
   const trigger = scope
     .getByRole("button", { name: "Open Mission Control search" })
     .filter({ visible: true });
+
   await trigger.focus();
   await trigger.press("Control+k");
+
   const dialog = page.getByRole("dialog", {
     name: "Mission Control navigation",
   });
+
   await expect(dialog).toBeVisible();
+
   const search = dialog.getByRole("combobox", {
     name: "Search Mission Control pages",
   });
+
   await expect(search).toBeFocused();
   await expect(
     dialog.getByRole("option", { name: "Contributions" }),

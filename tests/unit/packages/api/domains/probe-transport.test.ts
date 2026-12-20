@@ -2,7 +2,7 @@ import { ClientRequest, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { PassThrough } from "node:stream";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   DOMAIN_PROBE_DIGEST_HEADER,
@@ -14,12 +14,14 @@ import {
   createManualAttachmentReadbackPort,
   createNodeDnsPort,
   isPublicIpAddress,
-  type ProbeHttpsRequestFn,
-  type ProbeLookupFn,
+} from "../../../../../packages/api/src/domains/ports";
+import type {
+  ProbeHttpsRequestFn,
+  ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
+import type { LookupAddress } from "node:dns";
 import type { RequestOptions } from "node:https";
-import type { TLSSocket } from "node:tls";
 
 function makeFakeHttpsRequest(
   behavior: (
@@ -27,15 +29,11 @@ function makeFakeHttpsRequest(
     onResponse: (res: IncomingMessage) => void,
     req: ClientRequest,
   ) => void,
-): {
-  fn: ProbeHttpsRequestFn;
-  calls: RequestOptions[];
-  destroyedRequests: number[];
-} {
+) {
   const calls: RequestOptions[] = [];
   const destroyedRequests: number[] = [];
 
-  const fn: ProbeHttpsRequestFn = (options, callback) => {
+  const fn: ProbeHttpsRequestFn = (options, onResponse) => {
     const idx = calls.length;
     calls.push(options);
 
@@ -59,8 +57,8 @@ function makeFakeHttpsRequest(
 
     req.end = () => {
       queueMicrotask(() => {
-        if (callback) {
-          behavior(options, callback, req);
+        if (onResponse) {
+          behavior(options, onResponse, req);
         }
       });
 
@@ -79,10 +77,7 @@ function makeFakeResponse(input: {
   chunks?: Buffer[];
   tlsAuthorized?: boolean;
   certCn?: string;
-}): {
-  res: IncomingMessage;
-  wasDestroyed: () => boolean;
-} {
+}) {
   const res = new IncomingMessage(new Socket());
   let destroyed = false;
   res.statusCode = input.statusCode;
@@ -97,7 +92,7 @@ function makeFakeResponse(input: {
             subjectaltname: `DNS:${input.certCn}`,
           }
         : {},
-  } as unknown as TLSSocket;
+  };
 
   Object.defineProperty(res, "socket", {
     value: fakeSocket,
@@ -113,7 +108,10 @@ function makeFakeResponse(input: {
 
   queueMicrotask(() => {
     for (const chunk of input.chunks ?? []) {
-      if (destroyed) return;
+      if (destroyed) {
+        return;
+      }
+
       res.emit("data", chunk);
     }
 
@@ -163,6 +161,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       "not-an-ip",
       "",
     ];
+
     for (const ip of refused) {
       expect(isPublicIpAddress(ip), ip).toBe(false);
     }
@@ -178,13 +177,14 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       "2606:4700::6810:85e5",
       "2001:4860:4860::8888",
     ];
+
     for (const ip of admitted) {
       expect(isPublicIpAddress(ip), ip).toBe(true);
     }
   });
 
   it("A7: allows only global unicast addresses outside every IANA IPv4 and IPv6 special-purpose range", () => {
-    const specialPurposeRanges: ReadonlyArray<readonly [string, string]> = [
+    const specialPurposeRanges: readonly (readonly [string, string])[] = [
       ["IPv4 this network 0.0.0.0/8", "0.10.20.30"],
       ["IPv4 private 10.0.0.0/8", "10.1.2.3"],
       ["IPv4 CGNAT 100.64.0.0/10", "100.64.1.1"],
@@ -252,13 +252,14 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       "2a00:1450:4001::1",
       "3ffe:ffff::1",
     ];
+
     for (const ip of allowedGlobalUnicast) {
       expect(isPublicIpAddress(ip), `global unicast ${ip}`).toBe(true);
     }
   });
 
   it("refuses every non-public resolved address without opening a connection", async () => {
-    const refusedCases: Array<{ address: string; family: 4 | 6 }> = [
+    const refusedCases: { address: string; family: 4 | 6 }[] = [
       { address: "127.0.0.1", family: 4 },
       { address: "10.0.0.5", family: 4 },
       { address: "172.16.4.2", family: 4 },
@@ -281,9 +282,11 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
 
     for (const entry of refusedCases) {
       const lookup = vi.fn<ProbeLookupFn>(async () => [entry]);
+
       const fake = makeFakeHttpsRequest(() => {
         throw new Error("should never open a socket for non-public address");
       });
+
       const port = createDefaultProbeTransportPort({
         lookup,
         request: fake.fn,
@@ -294,10 +297,10 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         host: "hope-missions.org",
         probeHeader: "signed-probe-token",
       });
-      expect(probe.ok, entry.address).toBe(false);
-      if (!probe.ok) {
-        expect(probe.reason.length).toBeGreaterThan(0);
-      }
+
+      assert.isFalse(probe.ok, entry.address);
+      expect(probe.reason.length).toBeGreaterThan(0);
+
       expect(fake.calls).toHaveLength(0);
 
       const refusal = await port.probeRefusal({
@@ -305,6 +308,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         host: "hope-missions.org",
         method: "GET",
       });
+
       expect(refusal.kind, entry.address).toBe("failed");
       expect(fake.calls).toHaveLength(0);
     }
@@ -315,63 +319,81 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       { address: "76.76.21.21", family: 4 },
       { address: "10.0.0.5", family: 4 },
     ]);
+
     const fakeMixed = makeFakeHttpsRequest(() => {
       throw new Error("should not connect when any answer is non-public");
     });
+
     const mixedPort = createDefaultProbeTransportPort({
       lookup: mixedLookup,
       request: fakeMixed.fn,
     });
+
     const mixedAnswer = await mixedPort.fetchSignedProbe({
       url: "https://hope-missions.org/_asym/domain-probe",
       host: "hope-missions.org",
       probeHeader: "signed-probe",
     });
+
     expect(mixedAnswer.ok).toBe(false);
-    expect(mixedLookup).toHaveBeenCalledTimes(1);
+    expect(mixedLookup).toHaveBeenCalledOnce();
     expect(fakeMixed.calls).toHaveLength(0);
 
     let lookupCount = 0;
+
     const rebindingLookup = vi.fn<ProbeLookupFn>(async () => {
       lookupCount += 1;
+
       if (lookupCount === 1) {
         return [{ address: "76.76.21.21", family: 4 }];
       }
+
       return [{ address: "127.0.0.1", family: 4 }];
     });
 
     const expectedDigest = "a".repeat(64);
-    let pinnedAll: unknown = null;
-    let pinnedSingle: unknown = null;
+    let pinnedAll: string | LookupAddress[] | null = null;
+
+    let pinnedSingle: {
+      address: string | LookupAddress[];
+      family: number | undefined;
+    } | null = null;
 
     const fakePinned = makeFakeHttpsRequest((options, onResponse) => {
       expect(options.servername).toBe("hope-missions.org");
       expect(options.rejectUnauthorized).toBe(true);
       expect(options.agent).toBe(false);
-      expect(
-        (options.headers as Record<string, string>)[DOMAIN_PROBE_HEADER],
-      ).toBe("signed-probe");
-      expect(typeof options.lookup).toBe("function");
-
-      options.lookup!(
-        "hope-missions.org",
-        { all: true } as never,
-        ((err: NodeJS.ErrnoException | null, addresses: unknown) => {
-          expect(err).toBeNull();
-          pinnedAll = addresses;
-        }) as never,
+      expect(options.headers).toHaveProperty(
+        [DOMAIN_PROBE_HEADER],
+        "signed-probe",
       );
-      options.lookup!(
+      expect(options.lookup).toBeTypeOf("function");
+
+      const { lookup } = options;
+      assert.exists(lookup, "the request carries the pinned lookup");
+
+      lookup(
         "hope-missions.org",
-        {} as never,
-        ((
-          err: NodeJS.ErrnoException | null,
-          address: string,
-          family: number,
+        { all: true },
+        (
+          lookupError: NodeJS.ErrnoException | null,
+          addresses: string | LookupAddress[],
         ) => {
-          expect(err).toBeNull();
+          expect(lookupError).toBeNull();
+          pinnedAll = addresses;
+        },
+      );
+      lookup(
+        "hope-missions.org",
+        {},
+        (
+          lookupError: NodeJS.ErrnoException | null,
+          address: string | LookupAddress[],
+          family?: number,
+        ) => {
+          expect(lookupError).toBeNull();
           pinnedSingle = { address, family };
-        }) as never,
+        },
       );
 
       const { res } = makeFakeResponse({
@@ -381,6 +403,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         tlsAuthorized: true,
         certCn: "hope-missions.org",
       });
+
       onResponse(res);
     });
 
@@ -388,13 +411,14 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       lookup: rebindingLookup,
       request: fakePinned.fn,
     });
+
     const okAnswer = await pinnedPort.fetchSignedProbe({
       url: "https://hope-missions.org/_asym/domain-probe",
       host: "hope-missions.org",
       probeHeader: "signed-probe",
     });
 
-    expect(rebindingLookup).toHaveBeenCalledTimes(1);
+    expect(rebindingLookup).toHaveBeenCalledOnce();
     expect(pinnedAll).toEqual([{ address: "76.76.21.21", family: 4 }]);
     expect(pinnedSingle).toEqual({ address: "76.76.21.21", family: 4 });
     expect(okAnswer).toEqual({
@@ -412,6 +436,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
     ]);
 
     let responseDestroyed = false;
+
     const fakeBig = makeFakeHttpsRequest((_options, onResponse) => {
       const { res, wasDestroyed } = makeFakeResponse({
         statusCode: 200,
@@ -423,14 +448,19 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         tlsAuthorized: true,
         certCn: "hope-missions.org",
       });
+
       const origDestroy = res.destroy.bind(res);
       res.destroy = () => {
         responseDestroyed = true;
+
         return origDestroy();
       };
+
       onResponse(res);
       queueMicrotask(() => {
-        if (wasDestroyed()) responseDestroyed = true;
+        if (wasDestroyed()) {
+          responseDestroyed = true;
+        }
       });
     });
 
@@ -438,11 +468,13 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       lookup,
       request: fakeBig.fn,
     });
+
     const bigAnswer = await bigPort.fetchSignedProbe({
       url: "https://hope-missions.org/_asym/domain-probe",
       host: "hope-missions.org",
       probeHeader: "signed-probe",
     });
+
     expect(bigAnswer.ok).toBe(false);
     expect(responseDestroyed).toBe(true);
     expect(fakeBig.destroyedRequests).toEqual([0]);
@@ -455,17 +487,21 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         tlsAuthorized: true,
         certCn: "hope-missions.org",
       });
+
       onResponse(res);
     });
+
     const redirectPort = createDefaultProbeTransportPort({
       lookup,
       request: fakeRedirect.fn,
     });
+
     const redirectAnswer = await redirectPort.fetchSignedProbe({
       url: "https://hope-missions.org/_asym/domain-probe",
       host: "hope-missions.org",
       probeHeader: "signed-probe",
     });
+
     expect(fakeRedirect.calls).toHaveLength(1);
     expect(redirectAnswer).toMatchObject({
       ok: true,
@@ -484,10 +520,12 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
   it("B5: createNodeDnsPort returns empty only on ENODATA/ENOTFOUND and rejects on resolver errors like ETIMEOUT or ESERVFAIL", async () => {
     const enodata = () =>
       Promise.reject(Object.assign(new Error("ENODATA"), { code: "ENODATA" }));
+
     const enotfound = () =>
       Promise.reject(
         Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }),
       );
+
     const etimeout = () =>
       Promise.reject(
         Object.assign(new Error("ETIMEOUT"), { code: "ETIMEOUT" }),
@@ -499,10 +537,13 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       resolve6: enotfound,
       resolveCname: enodata,
     });
-    expect(
-      await missingPort.resolveTxt("_asym-verify.hope-missions.org"),
-    ).toEqual([]);
-    expect(await missingPort.resolveAddress("hope-missions.org")).toEqual({
+
+    await expect(
+      missingPort.resolveTxt("_asym-verify.hope-missions.org"),
+    ).resolves.toEqual([]);
+    await expect(
+      missingPort.resolveAddress("hope-missions.org"),
+    ).resolves.toEqual({
       a: [],
       aaaa: [],
       cname: [],
@@ -514,6 +555,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       resolve6: enodata,
       resolveCname: enodata,
     });
+
     await expect(
       failingPort.resolveTxt("_asym-verify.hope-missions.org"),
     ).rejects.toMatchObject({ code: "ETIMEOUT" });

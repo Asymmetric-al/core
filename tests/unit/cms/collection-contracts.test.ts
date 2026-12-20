@@ -1,32 +1,44 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import type { CollectionConfig, Field } from "payload";
+import { isString } from "../../../apps/admin/lib/value-guards";
 
-let collections: Record<string, CollectionConfig>;
+import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
-beforeAll(async () => {
-  const load = (name: string) =>
-    import(`../../../apps/admin/src/cms/collections/${name}.ts`);
+async function loadCollections() {
   const [sites, pages, navigation, media, links] = await Promise.all([
-    load("site-presentations"),
-    load("pages"),
-    load("navigation"),
-    load("media"),
-    load("principal-links"),
+    import("../../../apps/admin/src/cms/collections/site-presentations"),
+    import("../../../apps/admin/src/cms/collections/pages"),
+    import("../../../apps/admin/src/cms/collections/navigation"),
+    import("../../../apps/admin/src/cms/collections/media"),
+    import("../../../apps/admin/src/cms/collections/principal-links"),
   ]);
-  collections = {
+
+  return {
     "site-presentations": sites.SitePresentations,
     pages: pages.Pages,
     navigation: navigation.Navigation,
     media: media.Media,
     "principal-links": links.PrincipalLinks,
   };
+}
+
+let collections: Awaited<ReturnType<typeof loadCollections>>;
+
+beforeAll(async () => {
+  collections = await loadCollections();
 }, 60_000);
 
-const named = (fields: Field[]) =>
-  Object.fromEntries(
-    fields.flatMap((field) => ("name" in field ? [[field.name, field]] : [])),
-  ) as Record<string, Field & Record<string, unknown>>;
+function named(fields: Field[]) {
+  const byName = new Map<string, Field>();
+
+  for (const field of fields) {
+    if ("name" in field) {
+      byName.set(field.name, field);
+    }
+  }
+
+  return byName;
+}
 
 describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype collections with five, plan 6.2)", () => {
   it("defines exactly the five target collections", () => {
@@ -40,101 +52,152 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
   });
 
   it("keeps versions on pages only, with drafts validated, autosave every two seconds and at most 50 versions", () => {
-    expect(collections.pages!.versions).toEqual({
+    expect(collections.pages.versions).toEqual({
       maxPerDoc: 50,
       drafts: {
         autosave: { interval: 2000, showSaveDraftButton: true },
         validate: true,
       },
     });
+
     for (const slug of [
       "site-presentations",
       "navigation",
       "media",
       "principal-links",
-    ]) {
-      expect(collections[slug]!.versions, slug).toBe(false);
+    ] satisfies (keyof typeof collections)[]) {
+      expect(collections[slug].versions, slug).toBe(false);
     }
   });
 
   it("records authorship on the four tenant collections and not on principal-links", () => {
-    for (const slug of ["site-presentations", "pages", "navigation", "media"]) {
-      expect(collections[slug]!.authorship, slug).toBe(true);
+    for (const slug of [
+      "site-presentations",
+      "pages",
+      "navigation",
+      "media",
+    ] satisfies (keyof typeof collections)[]) {
+      expect(collections[slug].authorship, slug).toBe(true);
     }
-    expect(collections["principal-links"]!.authorship).toBe(false);
+
+    expect(collections["principal-links"].authorship).toBe(false);
   });
 
   it("gives the four tenant collections a required, indexed tenant text field and principal-links none", () => {
-    for (const slug of ["site-presentations", "pages", "navigation", "media"]) {
-      expect(named(collections[slug]!.fields).tenant, slug).toMatchObject({
-        type: "text",
-        required: true,
-        index: true,
-      });
+    for (const slug of [
+      "site-presentations",
+      "pages",
+      "navigation",
+      "media",
+    ] satisfies (keyof typeof collections)[]) {
+      expect(named(collections[slug].fields).get("tenant"), slug).toMatchObject(
+        {
+          type: "text",
+          required: true,
+          index: true,
+        },
+      );
     }
+
     expect(
-      named(collections["principal-links"]!.fields).tenant,
+      named(collections["principal-links"].fields).get("tenant"),
     ).toBeUndefined();
-    expect(named(collections["principal-links"]!.fields).role).toBeUndefined();
+    expect(
+      named(collections["principal-links"].fields).get("role"),
+    ).toBeUndefined();
   });
 
   it("gives pages its Site, family, references and indexed fields", () => {
-    const fields = named(collections.pages!.fields);
-    expect(fields.site).toMatchObject({
+    const fields = named(collections.pages.fields);
+    expect(fields.get("site")).toMatchObject({
       type: "relationship",
       relationTo: "site-presentations",
       required: true,
     });
-    expect(fields.family).toMatchObject({
+    expect(fields.get("family")).toMatchObject({
       type: "select",
       defaultValue: "standard",
     });
-    expect(
-      (fields.family!.options as Array<{ value: string }>).map(
-        (option) => option.value,
-      ),
-    ).toEqual(["standard", "missionary", "project"]);
-    expect(fields.title).toMatchObject({ required: true });
-    expect(fields.slug).toMatchObject({ required: true, index: true });
-    for (const name of ["templateKey", "missionaryId", "fundId"]) {
-      expect(fields[name], name).toMatchObject({ type: "text", index: true });
+    const family = fields.get("family");
+
+    if (family?.type !== "select") {
+      throw new Error("Missing family select field");
     }
-    expect(fields.layout).toMatchObject({ type: "blocks" });
-    expect(fields.content).toMatchObject({ type: "richText" });
-    expect(fields.content!.required).toBeUndefined();
-    expect(fields.legacyContentFallback).toMatchObject({ type: "checkbox" });
-    expect(collections.pages!.admin?.useAsTitle).toBe("title");
+
+    expect(
+      family.options.map((option) => {
+        if (isString(option)) {
+          throw new Error("Page family options must have explicit values");
+        }
+
+        return option.value;
+      }),
+    ).toEqual(["standard", "missionary", "project"]);
+    expect(fields.get("title")).toMatchObject({ required: true });
+    expect(fields.get("slug")).toMatchObject({ required: true, index: true });
+
+    for (const name of ["templateKey", "missionaryId", "fundId"]) {
+      expect(fields.get(name), name).toMatchObject({
+        type: "text",
+        index: true,
+      });
+    }
+
+    expect(fields.get("layout")).toMatchObject({ type: "blocks" });
+    expect(fields.get("content")).toMatchObject({ type: "richText" });
+    const content = fields.get("content");
+
+    if (content?.type !== "richText") {
+      throw new Error("Missing content richText field");
+    }
+
+    expect(content.required).toBeUndefined();
+    expect(fields.get("legacyContentFallback")).toMatchObject({
+      type: "checkbox",
+    });
+    expect(collections.pages.admin?.useAsTitle).toBe("title");
   });
 
   it("keeps navigation items to a page or an address, and media to its three editorial fields", () => {
-    const items = named(collections.navigation!.fields).items!;
+    const items = named(collections.navigation.fields).get("items");
+
+    if (items?.type !== "array") {
+      throw new Error("Missing items array field");
+    }
+
     expect(items).toMatchObject({ type: "array", required: true });
-    expect(Object.keys(named(items.fields as Field[]))).toEqual([
+    expect([...named(items.fields).keys()]).toEqual([
       "label",
       "page",
       "href",
       "openInNewTab",
     ]);
-    expect(named(items.fields as Field[]).page).toMatchObject({
+    expect(named(items.fields).get("page")).toMatchObject({
       type: "relationship",
       relationTo: "pages",
     });
-    expect(collections.media!.upload).toBeUndefined();
-    expect(Object.keys(named(collections.media!.fields))).toEqual([
+    expect(collections.media.upload).toBeUndefined();
+    expect([...named(collections.media.fields).keys()]).toEqual([
       "tenant",
       "alt",
       "credit",
       "folder",
     ]);
-    expect(collections.media!.admin?.useAsTitle).toBe("alt");
+    expect(collections.media.admin?.useAsTitle).toBe("alt");
   });
 
   it("keeps principal-links an auth collection with no local strategy, an optional email and no list", () => {
-    const links = collections["principal-links"]!;
+    const links = collections["principal-links"];
     expect(links.auth).toMatchObject({ disableLocalStrategy: true });
-    expect(named(links.fields).email).toMatchObject({ type: "text" });
-    expect(named(links.fields).email!.required).toBeUndefined();
-    expect(named(links.fields).email!.unique).toBeUndefined();
+    const email = named(links.fields).get("email");
+    expect(email).toMatchObject({ type: "text" });
+
+    if (email?.type !== "text") {
+      throw new Error("Missing email text field");
+    }
+
+    expect(email.required).toBeUndefined();
+    expect(email.unique).toBeUndefined();
     expect(links.admin?.hidden).toBe(true);
     expect(links.admin?.components).toBeUndefined();
   });
@@ -145,30 +208,34 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
       "navigation",
       "site-presentations",
       "principal-links",
-    ]) {
-      expect(collections[slug]!.admin?.enableRichTextRelationship, slug).toBe(
+    ] satisfies (keyof typeof collections)[]) {
+      expect(collections[slug].admin?.enableRichTextRelationship, slug).toBe(
         false,
       );
     }
-    expect(
-      collections.media!.admin?.enableRichTextRelationship,
-    ).toBeUndefined();
+
+    expect(collections.media.admin?.enableRichTextRelationship).toBeUndefined();
+
     for (const slug of [
       "media",
       "navigation",
       "site-presentations",
       "principal-links",
-    ]) {
-      expect(collections[slug]!.admin?.enableRichTextLink, slug).toBe(false);
+    ] satisfies (keyof typeof collections)[]) {
+      expect(collections[slug].admin?.enableRichTextLink, slug).toBe(false);
     }
-    expect(collections.pages!.admin?.enableRichTextLink).toBeUndefined();
+
+    expect(collections.pages.admin?.enableRichTextLink).toBeUndefined();
   });
 
   it("registers native Mission Control list and edit views for pages, navigation and media", () => {
-    for (const slug of ["pages", "navigation", "media"]) {
-      const views = collections[slug]!.admin?.components?.views as
-        | Record<string, unknown>
-        | undefined;
+    for (const slug of [
+      "pages",
+      "navigation",
+      "media",
+    ] satisfies (keyof typeof collections)[]) {
+      const views = collections[slug].admin?.components?.views;
+
       expect(views?.list, slug).toBeDefined();
       expect(views?.edit, slug).toBeDefined();
     }

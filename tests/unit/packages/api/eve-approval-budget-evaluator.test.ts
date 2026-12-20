@@ -16,13 +16,14 @@ const governance: EveGovernanceSnapshot = {
   stateVersion: 1,
   updatedAt: "2026-07-17T00:00:00.000Z",
 };
+
 const budget: EveBudgetRecord = {
   id: crypto.randomUUID(),
   scopeType: "expensive_feature",
   scopeId: "policy-tracer",
   maxRequests: 3,
   maxUsdMicros: 10_000,
-  maxInputTokens: 1_000,
+  maxInputTokens: 1000,
   maxOutputTokens: 500,
   windowSeconds: 3600,
   usedRequests: 0,
@@ -68,6 +69,7 @@ describe("Eve approval and budget policy", () => {
       }),
     ).toMatchObject({ decision: "deny", reason: "governance_blocked" });
   });
+
   it("allows an engineering operational action under its persisted zone policy", () => {
     expect(
       evaluateEveApprovalBudgetPolicy({

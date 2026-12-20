@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../fixtures/fake-supabase-client";
 import { TenantGuardError } from "../../src/identity";
 import { acquireWorkClaim, releaseWorkClaim } from "../../src/workflows/claims";
+
+import type { Json } from "@asym/database/types";
 
 /**
  * Interface tests for Product Work Claims: the tenant-scoped mutual
@@ -13,18 +21,46 @@ import { acquireWorkClaim, releaseWorkClaim } from "../../src/workflows/claims";
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 
+const rpcArgsSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
 /** Guarded claim RPCs echo the tenant they ran for (#2250). */
-const echoed = (data: object) => ({ ...data, tenant_id: TENANT_ID });
+const echoed = (data: Readonly<Record<string, Json>>) => ({
+  ...data,
+  tenant_id: TENANT_ID,
+});
 
 function fakeClaimsClient(result: {
-  data?: unknown;
+  data?: Json;
   error?: { message: string } | null;
 }) {
-  const rpc = vi.fn().mockResolvedValue({
-    data: result.data ?? null,
-    error: result.error ?? null,
+  const rpc =
+    vi.fn<
+      (
+        fn: string,
+        args: Record<string, string | number | boolean | null>,
+      ) => void
+    >();
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const fn = postgrestRequestUrl(input).pathname.replace(
+      /^\/rest\/v1\/rpc\//,
+      "",
+    );
+
+    const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
+    rpc(fn, args);
+
+    if (result.error) {
+      return Response.json(result.error, { status: 500 });
+    }
+
+    return Response.json(result.data ?? null);
   });
-  return { client: { rpc } as never, rpc };
+
+  return { client, rpc };
 }
 
 function acquireInput(overrides = {}) {

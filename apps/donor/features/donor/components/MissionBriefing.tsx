@@ -27,6 +27,7 @@ export function MissionBriefing({
     () => new Set(activeSupport),
     [activeSupport],
   );
+
   const briefingItems = feeds.filter((f) => activeSupportIds.has(f.id));
 
   return (

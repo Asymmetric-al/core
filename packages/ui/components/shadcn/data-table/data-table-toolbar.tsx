@@ -3,6 +3,7 @@
 import { Search, X } from "lucide-react";
 import * as React from "react";
 
+import { isText } from "../../../lib/guards";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "../button";
@@ -29,7 +30,7 @@ const EMPTY_FILTER_FIELDS: DataTableFilterField<unknown>[] = [];
 
 export function DataTableToolbar<TData extends RowData>({
   table,
-  filterFields = EMPTY_FILTER_FIELDS as DataTableFilterField<TData>[],
+  filterFields = EMPTY_FILTER_FIELDS,
   searchKey,
   searchPlaceholder = "Search...",
   enableColumnVisibility = true,
@@ -43,25 +44,39 @@ export function DataTableToolbar<TData extends RowData>({
   const sawUrlStatePendingRef = React.useRef(false);
   React.useLayoutEffect(() => {
     urlStatePendingRef.current = urlStatePending;
+
     if (urlStatePending && resetRequested) {
       sawUrlStatePendingRef.current = true;
     }
   }, [urlStatePending, resetRequested]);
-  React.useEffect(() => {
-    if (urlStatePending || !resetRequested) return;
+  React.useEffect((): (() => void) | undefined => {
+    if (urlStatePending || !resetRequested) {
+      return undefined;
+    }
+
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
       setResetRequested(false);
-      return;
+
+      return undefined;
     }
+
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) setResetRequested(false);
+      if (!urlStatePendingRef.current) {
+        setResetRequested(false);
+      }
     }, 1);
+
     return () => window.clearTimeout(timeout);
   }, [urlStatePending, resetRequested]);
   // v9 removed `table.getState()`; `table.state` is the render-read surface.
   const isFiltered = table.state.columnFilters.length > 0;
+
+  const searchFilter =
+    searchKey === undefined
+      ? undefined
+      : table.getColumn(searchKey)?.getFilterValue();
 
   return (
     <div className={cn("flex flex-col gap-4 py-4", className)}>
@@ -72,9 +87,7 @@ export function DataTableToolbar<TData extends RowData>({
             <Input
               aria-label={searchPlaceholder}
               placeholder={searchPlaceholder}
-              value={
-                (table.getColumn(searchKey)?.getFilterValue() as string) ?? ""
-              }
+              value={isText(searchFilter) ? searchFilter : ""}
               onChange={(event) =>
                 table.getColumn(searchKey)?.setFilterValue(event.target.value)
               }
@@ -87,7 +100,10 @@ export function DataTableToolbar<TData extends RowData>({
         <div className="flex flex-1 flex-wrap items-center gap-2">
           {filterFields.map((field) => {
             const column = table.getColumn(String(field.id));
-            if (!column || !field.options) return null;
+
+            if (!column || !field.options) {
+              return null;
+            }
 
             return (
               <DataTableFacetedFilter

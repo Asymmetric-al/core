@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   buildMissionaryPortalSnapshot,
@@ -120,7 +120,7 @@ describe("missionary portal model", () => {
         },
         {
           donor_id: "donor-1",
-          amount: 9_000,
+          amount: 9000,
           currency: "USD",
           frequency: "monthly",
           status: "active",
@@ -324,7 +324,7 @@ describe("monthlyCommittedCents", () => {
   });
 });
 
-it("rounds the exact combined biweekly support once", () => {
+test("rounds the exact combined biweekly support once", () => {
   expect(
     monthlyCommittedCents(
       ["a", "b", "c"].map((donor_id) => ({

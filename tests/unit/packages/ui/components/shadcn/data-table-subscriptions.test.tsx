@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Behavior tests for the focused-subscription data-table chrome.
@@ -22,6 +22,7 @@ import {
 } from "@testing-library/react";
 import * as React from "react";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -30,6 +31,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../../../packages/ui/lib/guards";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 import { DataTablePagination } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-pagination";
@@ -42,7 +44,6 @@ import type {
   ColumnDef,
   PaginationState,
   RowSelectionState,
-  Updater,
 } from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 
 type Person = {
@@ -69,10 +70,14 @@ beforeAll(() => {
       disconnect() {}
     },
   );
-  if (typeof Element.prototype.scrollIntoView !== "function") {
+
+  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
+
+  if (!isCallable(elementMethods.scrollIntoView)) {
     Element.prototype.scrollIntoView = () => {};
   }
-  if (typeof window.matchMedia !== "function") {
+
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -90,17 +95,17 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
 });
 
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
 function renderPeopleTable() {
   return render(
-    <DataTable<Person, unknown>
+    <DataTable<Person>
       columns={columns}
       data={people}
       getRowId={(row) => row.id}
@@ -149,9 +154,9 @@ describe("memoized action bar behavior", () => {
       screen.queryByRole("button", { name: "Clear selection" }),
     ).toBeNull();
 
-    fireEvent.click(
-      screen.getAllByRole("checkbox", { name: "Select row" })[0] as Element,
-    );
+    const first = screen.getAllByRole("checkbox", { name: "Select row" })[0];
+    assert.isDefined(first);
+    fireEvent.click(first);
 
     expect(screen.getByText("selected")).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
@@ -164,12 +169,6 @@ describe("memoized action bar behavior", () => {
   });
 });
 
-function resolveUpdater<T>(updater: Updater<T>, previous: T): T {
-  return typeof updater === "function"
-    ? (updater as (old: T) => T)(previous)
-    : updater;
-}
-
 /**
  * Standalone table owner that mirrors the shared layer: `useTable` with the
  * default full-state selector and externally controlled state, so the owner
@@ -181,6 +180,7 @@ function PaginationProbeHarness({
   pageSizes: readonly number[];
 }) {
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+
   const [pagination, setPagination] = React.useState<PaginationState>({
     pageIndex: 0,
     pageSize: 2,
@@ -189,16 +189,12 @@ function PaginationProbeHarness({
   const table = useTable({
     features: dataTableFeatures,
     data: people,
-    columns: columns as ColumnDef<Person, unknown>[],
+    columns,
     getRowId: (row) => row.id,
     state: { rowSelection, pagination },
     enableRowSelection: true,
-    onRowSelectionChange: (updater) => {
-      setRowSelection((old) => resolveUpdater(updater, old));
-    },
-    onPaginationChange: (updater) => {
-      setPagination((old) => resolveUpdater(updater, old));
-    },
+    onRowSelectionChange: setRowSelection,
+    onPaginationChange: setPagination,
   });
 
   const firstRow = table.getRowModel().rows[0];
@@ -222,18 +218,8 @@ function PaginationProbeHarness({
 
 describe("pagination chrome focused subscriptions", () => {
   it("does not re-render when a row is selected, but does on page change", () => {
-    // Render-count probe: the pagination component calls `pageSizes.map(...)`
-    // exactly once per render while building the page-size options, so a
-    // stable proxied array counts its renders without touching the component.
-    const paginationRenderProbe = vi.fn();
-    const probedPageSizes = new Proxy([2, 4] as readonly number[], {
-      get(target, property, receiver) {
-        if (property === "map") {
-          paginationRenderProbe();
-        }
-        return Reflect.get(target, property, receiver) as unknown;
-      },
-    }) as readonly number[];
+    const probedPageSizes = [2, 4];
+    const paginationRenderProbe = vi.spyOn(probedPageSizes, "map");
 
     render(<PaginationProbeHarness pageSizes={probedPageSizes} />);
 
@@ -247,7 +233,7 @@ describe("pagination chrome focused subscriptions", () => {
     expect(screen.getByTestId("harness-selected-count").textContent).toBe("1");
     // ...but the pagination chrome (selected count hidden) did not re-render:
     // it subscribes only to the pagination/filter slices it renders.
-    expect(paginationRenderProbe.mock.calls.length).toBe(rendersAfterMount);
+    expect(paginationRenderProbe).toHaveBeenCalledTimes(rendersAfterMount);
 
     fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
 

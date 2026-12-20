@@ -120,9 +120,9 @@ Next.js + Node 24.x Functions runtime.
 
 | Vercel project | `installCommand`                                       | `buildCommand`                         | `ignoreCommand`                                                |
 | -------------- | ------------------------------------------------------ | -------------------------------------- | -------------------------------------------------------------- |
-| `admin`        | `bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile` | `cd ../.. && bun run build:admin`      | `node ../../scripts/vercel/should-ignore-build.mjs admin`      |
-| `donor`        | `bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile` | `cd ../.. && bun run build:donor`      | `node ../../scripts/vercel/should-ignore-build.mjs donor`      |
-| `missionary`   | `bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile` | `cd ../.. && bun run build:missionary` | `node ../../scripts/vercel/should-ignore-build.mjs missionary` |
+| `admin`        | `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` | `cd ../.. && bun run build:admin`      | `node ../../scripts/vercel/should-ignore-build.mjs admin`      |
+| `donor`        | `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` | `cd ../.. && bun run build:donor`      | `node ../../scripts/vercel/should-ignore-build.mjs donor`      |
+| `missionary`   | `bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile` | `cd ../.. && bun run build:missionary` | `node ../../scripts/vercel/should-ignore-build.mjs missionary` |
 
 Vercel runs `ignoreCommand` from the app root. The helper returns `0` to skip
 the build and `1` to continue the build, matching Vercel's ignored-build
@@ -320,6 +320,29 @@ empty with the switch off (the default; see
 
 The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary was retired in AL-2681 part C-2b; delete it in Stripe.
 
+Create the `/api/webhooks/stripe-payment-events` destination in test mode with
+"Events from: Connected accounts", payload style **snapshot** and API version
+`2026-05-27.dahlia`, the version the server pins in
+`packages/api/src/stripe/api-version.ts`. Subscribe it to these event types:
+
+- one-time gifts: `payment_intent.succeeded`, `payment_intent.payment_failed`,
+  `payment_intent.processing` and `payment_intent.canceled`
+- monthly gifts: `invoice.created`, `invoice.finalized`, `invoice.paid`,
+  `invoice.payment_failed`, `invoice.voided`, `customer.subscription.updated`
+  and `customer.subscription.deleted`
+- refunds: `charge.refunded`, `charge.refund.updated`, `refund.created`,
+  `refund.updated` and `refund.failed`
+- disputes: `charge.dispute.created`, `charge.dispute.updated`,
+  `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and
+  `charge.dispute.funds_reinstated`
+
+Stripe sends only the types a destination subscribes to, so a type left out
+causes no error in the app: its events never arrive. A monthly gift posts from
+`invoice.paid`, not from the payment intent of its invoice. The endpoint
+answers `200` and takes no action for an event from the platform's own
+account, from a connected account it does not know, or in live mode, and for a
+type it has no handler for.
+
 If the development domain is protected by Vercel Authentication, Stripe cannot
 reach the endpoint directly. A protected endpoint returns Vercel `401`
 before the Next.js route runs, which Stripe records as a failed delivery.
@@ -428,7 +451,7 @@ Production Stripe webhook endpoints (`<prefix>` as in section 5.5):
 | Admin | `https://admin.asymmetric.al<prefix>/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`) |
 | Admin | `https://admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`)                    |
 
-The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary, with its `payment_intent.*` and `charge.refunded` subscription, was retired in AL-2681 part C-2b; delete it in Stripe. The `/api/webhooks/stripe-connect` destination takes Accounts v2 account events as thin payloads, and its signing secret goes only in `STRIPE_CONNECT_WEBHOOK_SECRET` on the admin app. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
+The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary, with its `payment_intent.*` and `charge.refunded` subscription, was retired in AL-2681 part C-2b; delete it in Stripe. The `/api/webhooks/stripe-connect` destination takes Accounts v2 account events as thin payloads, and its signing secret goes only in `STRIPE_CONNECT_WEBHOOK_SECRET` on the admin app. The `/api/webhooks/stripe-payment-events` destination takes the settings and event types listed in section 5.5. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
 
 Production Resend webhook endpoint (`<prefix>` as in section 5.5; with a
 prefix, give this address as the workflow's `endpoint`, whose default has

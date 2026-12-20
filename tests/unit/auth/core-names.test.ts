@@ -1,17 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { coreHostText, isCoreName } from "../../../packages/auth/core-names";
 import { isCoreSessionHost } from "../../../packages/auth/staff-session";
 import { isLegacyPlatformHost } from "../../../packages/auth/verified-name";
 
-const env: Record<string, string | undefined> = {
+const env = {
   OPERATIONS_NAMES: "ops-custom.example.org,ops-port.example.net:443",
   VERCEL_URL: "core-admin-git-x.vercel.app",
   VERCEL_BRANCH_URL: "https://core-admin-branch.vercel.app/path",
   VERCEL_PROJECT_PRODUCTION_URL: "core-admin.vercel.app:443",
 };
 
-const CASES: ReadonlyArray<readonly [string, boolean]> = [
+const CASES: readonly (readonly [string, boolean])[] = [
   ["asymmetric.al", true],
   ["admin.asymmetric.al", true],
   ["ADMIN.Asymmetric.AL.:443", true],
@@ -73,18 +73,17 @@ describe("isCoreName: the one rule for names Core controls", () => {
   });
 
   it("the old two predicates agree with it on every case", () => {
-    const saved = { ...process.env };
     try {
-      Object.assign(process.env, env);
+      for (const [key, value] of Object.entries(env)) {
+        vi.stubEnv(key, value);
+      }
+
       for (const [host, expected] of CASES) {
         expect(isLegacyPlatformHost(host, env), host).toBe(expected);
         expect(isCoreSessionHost(host), host).toBe(expected);
       }
     } finally {
-      for (const key of Object.keys(env)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
-      }
+      vi.unstubAllEnvs();
     }
   });
 });

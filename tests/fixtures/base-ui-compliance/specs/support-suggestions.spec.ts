@@ -1,6 +1,28 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
+
+import type { Locator } from "@playwright/test";
+
+async function optionId(option: Locator) {
+  const id = await option.getAttribute("id");
+
+  if (id === null) {
+    throw new Error("Missing suggestion option id");
+  }
+
+  return id;
+}
+
+async function requireBoundingBox(locator: Locator, message: string) {
+  const box = await locator.boundingBox();
+
+  if (!box) {
+    throw new Error(message);
+  }
+
+  return box;
+}
 
 test("real Support mention suggestions keep editor focus, announce the active option and retain selection", async ({
   page,
@@ -13,20 +35,20 @@ test("real Support mention suggestions keep editor focus, announce the active op
   await expect(popup).toBeVisible();
   await expect(popup.getByRole("option")).toHaveCount(2);
   await expect(editor).toBeFocused();
+  await expect(popup).toHaveAttribute("id", /.+/);
   const popupId = await popup.getAttribute("id");
-  expect(popupId).toBeTruthy();
-  await expect(editor).toHaveAttribute("aria-controls", popupId!);
+  await expect(editor).toHaveAttribute("aria-controls", popupId ?? "");
   const first = popup.getByRole("option", { name: "Morgan Care" });
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
-    (await first.getAttribute("id"))!,
+    await optionId(first),
   );
   await editor.press("ArrowDown");
   const second = popup.getByRole("option", { name: "Riley Care" });
   await expect(second).toHaveAttribute("aria-selected", "true");
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
-    (await second.getAttribute("id"))!,
+    await optionId(second),
   );
   await expect(editor).toBeFocused();
   expect(
@@ -85,6 +107,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
   const editor = page
     .locator("#support-suggestion-contracts")
     .getByRole("textbox", { name: "Internal note" });
+
   await editor.click();
   await editor.pressSequentially("@");
   const popup = page.getByRole("listbox", { name: "Mention agent" });
@@ -93,17 +116,25 @@ test("Support eight-item keyboard navigation keeps the active option within the 
   const last = popup.getByRole("option", { name: "Finley Care" });
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
-    (await last.getAttribute("id"))!,
+    await optionId(last),
   );
-  const viewport = await popup.locator("ul").boundingBox();
-  const active = await last.boundingBox();
-  if (!viewport || !active)
-    throw new Error("Actual suggestion viewport did not render");
+
+  const viewport = await requireBoundingBox(
+    popup.locator("ul"),
+    "Actual suggestion viewport did not render",
+  );
+
+  const active = await requireBoundingBox(
+    last,
+    "Actual suggestion viewport did not render",
+  );
+
   expect(active.y).toBeGreaterThanOrEqual(viewport.y);
   expect(active.y + active.height).toBeLessThanOrEqual(
     viewport.y + viewport.height + 1,
   );
   await expect(editor).toBeFocused();
+
   // Current axe recognizes the textbox-owned popup focus model. Keep the
   // complete report and require zero violations; the old scroll-region
   // exception is no longer needed. DOM focus remains in the editor.
@@ -111,6 +142,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
     .include('#support-suggestion-contracts [contenteditable="true"]')
     .include('[role="listbox"]')
     .analyze();
+
   await testInfo.attach("support-eight-item-axe-report", {
     body: JSON.stringify(report, null, 2),
     contentType: "application/json",

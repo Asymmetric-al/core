@@ -3,6 +3,8 @@
 import { documentStorageKey } from "@asym/database/document-storage";
 import { useCallback, useReducer, useState, useEffect } from "react";
 
+import { isNumeric, isObjectValue } from "../../../../lib/guards";
+
 import type { ColumnSizingState, RowData, Header } from "../tanstack";
 import type { ColumnResizingOptions } from "./column-resizing-options";
 
@@ -11,7 +13,7 @@ export interface UseColumnResizingReturn {
   setColumnSizing: (sizing: ColumnSizingState) => void;
   resetColumnSizing: () => void;
   getResizeHandler: (
-    header: Header<RowData, unknown>,
+    header: Header<RowData>,
   ) => (e: React.MouseEvent | React.TouchEvent) => void;
   isResizing: boolean;
 }
@@ -26,35 +28,76 @@ const STORAGE_PREFIX = "data-table-column-sizing-";
  * its sizes in memory and stores nothing.
  */
 function storageKeyFor(persistKey: string): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") {
+    return null;
+  }
+
   return documentStorageKey(STORAGE_PREFIX + persistKey);
+}
+
+function isColumnSizing(value: unknown): value is ColumnSizingState {
+  return (
+    isObjectValue(value) &&
+    !Array.isArray(value) &&
+    Object.values(value).every(isNumeric)
+  );
 }
 
 function loadFromStorage(persistKey: string): ColumnSizingState | null {
   const key = storageKeyFor(persistKey);
-  if (!key) return null;
+
+  if (!key) {
+    return null;
+  }
+
   try {
     const stored = localStorage.getItem(key);
-    return stored ? JSON.parse(stored) : null;
+    const parsed: unknown = stored ? JSON.parse(stored) : null;
+
+    return isColumnSizing(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
-function saveToStorage(persistKey: string, sizing: ColumnSizingState) {
+function saveToStorage(persistKey: string, sizing: ColumnSizingState): boolean {
   const key = storageKeyFor(persistKey);
-  if (!key) return;
+
+  if (!key) {
+    return false;
+  }
+
   try {
     localStorage.setItem(key, JSON.stringify(sizing));
-  } catch {}
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function removeFromStorage(persistKey: string) {
+function removeFromStorage(persistKey: string): boolean {
   const key = storageKeyFor(persistKey);
-  if (!key) return;
+
+  if (!key) {
+    return false;
+  }
+
   try {
     localStorage.removeItem(key);
-  } catch {}
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type PointerSample =
+  | { clientX: number }
+  | { touches: ArrayLike<{ clientX: number }> };
+
+function pointerClientX(event: PointerSample): number {
+  return "touches" in event ? (event.touches[0]?.clientX ?? 0) : event.clientX;
 }
 
 type SizingChange =
@@ -86,9 +129,12 @@ export function useColumnResizing(
   const [isResizing, setIsResizing] = useState(false);
 
   useEffect(() => {
-    if (!persistKey) return;
+    if (!persistKey) {
+      return;
+    }
 
     const stored = loadFromStorage(persistKey);
+
     if (stored) {
       dispatchSizing({ type: "replace", sizes: stored });
     }
@@ -110,15 +156,19 @@ export function useColumnResizing(
 
   const resetColumnSizing = useCallback(() => {
     dispatchSizing({ type: "replace", sizes: {} });
+
     if (persistKey) {
       removeFromStorage(persistKey);
     }
+
     onColumnSizeChange?.({});
   }, [persistKey, onColumnSizeChange]);
 
   const getResizeHandler = useCallback(
-    (header: Header<RowData, unknown>) => {
-      if (!enabled) return () => {};
+    (header: Header<RowData>) => {
+      if (!enabled) {
+        return () => undefined;
+      }
 
       return (e: React.MouseEvent | React.TouchEvent) => {
         e.preventDefault();
@@ -126,20 +176,16 @@ export function useColumnResizing(
 
         setIsResizing(true);
 
-        const startX =
-          "touches" in e && e.touches.length > 0
-            ? (e.touches[0]?.clientX ?? 0)
-            : (e as React.MouseEvent).clientX;
+        const startX = pointerClientX(e);
+
         const startSize = header.getSize();
         const columnId = header.column.id;
 
         const handleMove = (moveEvent: MouseEvent | TouchEvent) => {
-          const currentX =
-            "touches" in moveEvent &&
-            (moveEvent as TouchEvent).touches.length > 0
-              ? ((moveEvent as TouchEvent).touches[0]?.clientX ?? 0)
-              : (moveEvent as MouseEvent).clientX;
+          const currentX = pointerClientX(moveEvent);
+
           const delta = currentX - startX;
+
           const newSize = Math.max(
             minColumnSize,
             Math.min(maxColumnSize, startSize + delta),
@@ -192,8 +238,14 @@ export function ColumnResizeHandle({
       onMouseDown={onResize}
       onTouchStart={onResize}
       onKeyDown={(e) => {
-        if (!onKeyboardResize) return;
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        if (!onKeyboardResize) {
+          return;
+        }
+
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") {
+          return;
+        }
+
         e.preventDefault();
         const step = e.shiftKey ? 50 : 10;
         onKeyboardResize(e.key === "ArrowRight" ? step : -step);

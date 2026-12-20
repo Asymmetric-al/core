@@ -1,16 +1,13 @@
+import { readInteger, readRow } from "../issue-2681/postgres-result";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import {
-  digest,
-  protectedLinkFixtures,
-  type Link,
-  type Login,
-} from "./protected-links-fixtures";
+import { digest, protectedLinkFixtures } from "./protected-links-fixtures";
+import type { Link, Login } from "./protected-links-fixtures";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -19,6 +16,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4, review of pull request 2993: a link record whose mail certainly did not go is ended by the guard that owns it (real stack)",
   () => {
     const f = protectedLinkFixtures(ADMIN_URL, "n4-unsent");
+
     const {
       admin,
       tenantA,
@@ -32,6 +30,7 @@ describe.skipIf(!ADMIN_URL)(
     } = f;
 
     beforeAll(() => f.setup());
+
     afterAll(() => f.teardown());
 
     const end = (link: Link, verifier: Buffer = link.verifier) =>
@@ -41,28 +40,37 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     const liveLinks = async (kind: string, email: string) =>
-      (
-        await admin.query(
-          `select count(*)::int as n from public.protected_action_links
+      readInteger(
+        readRow(
+          (
+            await admin.query(
+              `select count(*)::int as n from public.protected_action_links
             where tenant_id = $1 and kind = $2 and recipient_email_normalized = lower($3)
               and status in ('issued', 'redeemed', 'opened')`,
-          [tenantA, kind, email],
-        )
-      ).rows[0].n as number;
+              [tenantA, kind, email],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const newAddress = () => `n4-unsent-new-${randomUUID()}@example.test`;
 
     async function endedAndNotLive(link: Link, kind: string, who: Login) {
-      expect(await end(link, randomBytes(32))).toMatchObject({ ended: false });
+      await expect(end(link, randomBytes(32))).resolves.toMatchObject({
+        ended: false,
+      });
       expect((await stored(link)).status).toBe("issued");
-      expect(await end(link)).toEqual({ ended: true, tenant_id: tenantA });
-      expect(await stored(link)).toMatchObject({
+      await expect(end(link)).resolves.toEqual({
+        ended: true,
+        tenant_id: tenantA,
+      });
+      await expect(stored(link)).resolves.toMatchObject({
         status: "replaced",
         sealed_credential: null,
         seal_version: null,
       });
-      expect(await liveLinks(kind, who.email)).toBe(0);
-      expect(await end(link)).toMatchObject({ ended: false });
+      await expect(liveLinks(kind, who.email)).resolves.toBe(0);
+      await expect(end(link)).resolves.toMatchObject({ ended: false });
     }
 
     it("a recovery link is ended, not live, sealed to nothing, and a second request for the same person issues a live link as a first", async () => {
@@ -70,23 +78,27 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issue(who);
       expect(link.answer).toMatchObject({ issued: true });
       await endedAndNotLive(link, "recovery", who);
-      expect(await press(link, landing())).toEqual({ status: "refused" });
+      await expect(press(link, landing())).resolves.toEqual({
+        status: "refused",
+      });
       const second = await issue(who);
       expect(second.answer).toMatchObject({ issued: true });
       expect((await stored(second)).status).toBe("issued");
-      expect(await liveLinks("recovery", who.email)).toBe(1);
+      await expect(liveLinks("recovery", who.email)).resolves.toBe(1);
     });
 
     it("a registration link is ended and not live, and a second request for the same address issues a live link as a first", async () => {
       const who = await login({ confirmed: false });
+
       const registration = () =>
         issue(who, { kind: "registration", surface: "donor_account" });
+
       const link = await registration();
       expect(link.answer).toMatchObject({ issued: true });
       await endedAndNotLive(link, "registration", who);
       const second = await registration();
       expect(second.answer).toMatchObject({ issued: true });
-      expect(await liveLinks("registration", who.email)).toBe(1);
+      await expect(liveLinks("registration", who.email)).resolves.toBe(1);
     });
 
     it("an invitation's link is ended and not live, and a second link for the same invitation is issued live as a first", async () => {
@@ -97,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
       await endedAndNotLive(link, "invitation", who);
       const second = await f.issueInvitation(who, invitation);
       expect(second.answer).toMatchObject({ issued: true });
-      expect(await liveLinks("invitation", who.email)).toBe(1);
+      await expect(liveLinks("invitation", who.email)).resolves.toBe(1);
     });
 
     it("an ended link for a new sign-in address no longer holds that address: another login's request for it is then mailed (the same class)", async () => {
@@ -110,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         issued: true,
         deliver_new: false,
       });
-      expect(await end(held.fresh)).toEqual({
+      await expect(end(held.fresh)).resolves.toEqual({
         ended: true,
         tenant_id: tenantA,
       });
@@ -121,18 +133,18 @@ describe.skipIf(!ADMIN_URL)(
     it("ends only a link still waiting to be pressed: a pressed link, an unknown selector and a wrong verifier end nothing", async () => {
       const who = await staff();
       const link = await issue(who);
-      expect(
-        await press(link, landing(), { sealed: randomBytes(70) }),
-      ).toMatchObject({ status: "redeemed" });
+      await expect(
+        press(link, landing(), { sealed: randomBytes(70) }),
+      ).resolves.toMatchObject({ status: "redeemed" });
       const before = await stored(link);
-      expect(await end(link)).toMatchObject({ ended: false });
-      expect(await stored(link)).toEqual(before);
-      expect(
-        await call("select public.end_unsent_protected_link($1, $2) as r", [
+      await expect(end(link)).resolves.toMatchObject({ ended: false });
+      await expect(stored(link)).resolves.toEqual(before);
+      await expect(
+        call("select public.end_unsent_protected_link($1, $2) as r", [
           "x".repeat(43),
           digest("v:unknown"),
         ]),
-      ).toEqual({ ended: false });
+      ).resolves.toEqual({ ended: false });
     });
 
     it("the guard ends nothing for another organization's id, nor for a missing verifier digest, and leaves the link as it was (review of the auth pull request, note 3)", async () => {
@@ -140,24 +152,21 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issue(who);
       expect(link.answer).toMatchObject({ issued: true });
       const before = await stored(link);
-      expect(
-        await call(
-          "select tenant_guard.end_unsent_protected_link($1, $2, $3) as r",
-          [
-            f.tenantB,
-            link.selector,
-            digest(`v:${link.verifier.toString("hex")}`),
-          ],
-        ),
-      ).toEqual({ ended: false, tenant_id: f.tenantB });
-      expect(await stored(link)).toEqual(before);
-      expect(
-        await call("select public.end_unsent_protected_link($1, $2) as r", [
+      await expect(
+        call("select tenant_guard.end_unsent_protected_link($1, $2, $3) as r", [
+          f.tenantB,
+          link.selector,
+          digest(`v:${link.verifier.toString("hex")}`),
+        ]),
+      ).resolves.toEqual({ ended: false, tenant_id: f.tenantB });
+      await expect(stored(link)).resolves.toEqual(before);
+      await expect(
+        call("select public.end_unsent_protected_link($1, $2) as r", [
           link.selector,
           null,
         ]),
-      ).toEqual({ ended: false, tenant_id: tenantA });
-      expect(await stored(link)).toEqual(before);
+      ).resolves.toEqual({ ended: false, tenant_id: tenantA });
+      await expect(stored(link)).resolves.toEqual(before);
       expect(before.status).toBe("issued");
     });
 
@@ -168,11 +177,13 @@ describe.skipIf(!ADMIN_URL)(
                 has_function_privilege(r, 'tenant_guard.end_unsent_protected_link(uuid, text, bytea)', 'EXECUTE') as guard
            from unnest(array['anon', 'authenticated', 'service_role']) as r order by r`,
       );
+
       expect(rows).toEqual([
         { r: "anon", wrapper: false, guard: false },
         { r: "authenticated", wrapper: false, guard: false },
         { r: "service_role", wrapper: true, guard: true },
       ]);
+
       const owners = (
         await admin.query(
           `select p.oid::regprocedure::text as f, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer
@@ -182,6 +193,7 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
         )
       ).rows;
+
       expect(owners).toEqual([
         {
           f: "end_unsent_protected_link(text,bytea)",

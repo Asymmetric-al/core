@@ -1,5 +1,6 @@
+import { z } from "zod";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import * as seo from "@asym/lib/seo";
 import CookiePolicyPage from "../../../../apps/donor/app/(public)/(solid)/cookies/page";
@@ -28,16 +29,19 @@ describe("JSON-LD components", () => {
 
   it("escapes script-breaking less-than characters while using the caller-supplied origin instead of Core's demo URL", () => {
     const unsafeName = 'Policy </script><script>alert("xss")</script> page';
+
     const BreadcrumbJsonLd = seo.BreadcrumbJsonLd as (props: {
       origin: string;
-      items: Array<{ name: string; href: string }>;
+      items: { name: string; href: string }[];
     }) => React.ReactElement;
+
     const markup = renderToStaticMarkup(
       <BreadcrumbJsonLd
         origin="https://harbor.example.org"
         items={[{ name: unsafeName, href: "/privacy" }]}
       />,
     );
+
     const jsonText = extractJsonLd(markup);
 
     expect(jsonText).toContain("\\u003c/script>");
@@ -45,9 +49,15 @@ describe("JSON-LD components", () => {
     expect(jsonText).not.toContain("</script><script>");
     expect(jsonText).not.toContain("givehope.org");
 
-    const parsed = JSON.parse(jsonText) as {
-      itemListElement: Array<{ name: string; item: string }>;
-    };
+    assert.isDefined(jsonText);
+
+    const parsed = z
+      .object({
+        itemListElement: z.array(
+          z.object({ name: z.string(), item: z.string() }),
+        ),
+      })
+      .parse(JSON.parse(jsonText));
 
     expect(parsed.itemListElement[0]?.name).toBe(unsafeName);
     expect(parsed.itemListElement[0]?.item).toBe(

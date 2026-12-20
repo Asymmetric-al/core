@@ -1,16 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   evaluateEmailConsent,
   evaluateEmailConsentRecord,
 } from "../../../../../packages/api/src/email/consent";
-import {
-  strictTableClient,
-  type StrictTableQuery,
-} from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-type Row = Record<string, unknown>;
-type Settled = Awaited<StrictTableQuery>;
+type Donor = {
+  id?: string;
+  tenant_id: string;
+  email: string | null;
+  email_normalized: string | null;
+  party_id: string | null;
+  do_not_email: boolean | "bad";
+  do_not_contact: boolean | "bad";
+};
+
+type AccountLink = { tenant_id: string; user_id: string; party_id: string };
+
+type ConsentRow = Donor | AccountLink;
 
 const TYPED = "Shared@Example.org";
 const KEY = "shared@example.org";
@@ -22,14 +36,14 @@ type Hooks = {
 };
 
 type World = {
-  logins?: Row[];
-  donors?: Row[];
-  account_links?: Row[];
+  logins?: { id: string; email: string }[];
+  donors?: Donor[];
+  account_links?: AccountLink[];
 };
 
 const keyOf = (raw: unknown) => String(raw).trim().toLowerCase();
 
-function donor(fields: Row): Row {
+function donor(fields: Partial<Donor>): Donor {
   return {
     tenant_id: "tenant-1",
     email: null,
@@ -57,57 +71,12 @@ const ELSEWHERE = {
   ],
 };
 
-function afterEachRead(query: StrictTableQuery, after: () => void) {
-  const settle = query.then.bind(query);
-  query.then = <A = Settled, B = never>(
-    resolve?: ((value: Settled) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): PromiseLike<A | B> => {
-    const settled = settle();
-    after();
-    return settled.then(resolve, reject);
-  };
-  return query;
-}
-
 const RETIRED_DONOR_COLUMNS = new Set(["profile_id"]);
-
-function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {
-  const target = query as unknown as Record<
-    string,
-    (column: string, ...rest: unknown[]) => unknown
-  >;
-  for (const method of ["eq", "in", "is", "neq", "not", "or"]) {
-    const original = target[method];
-    if (typeof original !== "function") continue;
-    target[method] = (column: string, ...rest: unknown[]) => {
-      filtered.push(column);
-      if (RETIRED_DONOR_COLUMNS.has(column)) {
-        throw new Error(`column donors.${column} does not exist (42703)`);
-      }
-      return original.call(query, column, ...rest);
-    };
-  }
-  return query;
-}
-
-function suppressionRead(failing: boolean) {
-  const result = failing
-    ? { data: null, error: UNAVAILABLE }
-    : { data: [], error: null };
-  const chain = {
-    select: () => chain,
-    eq: () => chain,
-    ilike: () => chain,
-    limit: () => Promise.resolve(result),
-  };
-  return chain;
-}
 
 const donorFilters: string[] = [];
 
 function database(world: World, hooks: Hooks) {
-  const tables = strictTableClient(
+  const tables = strictTableClient<ConsentRow>(
     {
       donors: [...ELSEWHERE.donors, ...(world.donors ?? [])],
       account_links: [
@@ -117,31 +86,80 @@ function database(world: World, hooks: Hooks) {
     },
     hooks.failing ? { failures: { [hooks.failing]: UNAVAILABLE } } : {},
   );
-  return {
-    rpc: async (name: string, args: Row) => {
-      if (hooks.failing === name) return { data: null, error: UNAVAILABLE };
-      if (name === "normalize_email" || name === "mail_suppression_key")
-        return { data: keyOf(args.raw), error: null };
-      if (name === "login_ids_at_address")
-        return {
-          data: (world.logins ?? [])
-            .filter((login) => keyOf(login.email) === keyOf(args.p_email))
+
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const name = pathname.split("/").at(-1);
+
+    if (!name) {
+      throw new Error(`Unexpected request ${pathname}`);
+    }
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      if (hooks.failing === name) {
+        return Response.json(UNAVAILABLE, { status: 400 });
+      }
+
+      if (name === "normalize_email" || name === "mail_suppression_key") {
+        const { raw } = await parsePostgrestJsonBody(
+          init,
+          z.object({ raw: z.string() }),
+        );
+
+        return Response.json(keyOf(raw));
+      }
+
+      if (name === "login_ids_at_address") {
+        const { p_email } = await parsePostgrestJsonBody(
+          init,
+          z.object({ p_email: z.string() }),
+        );
+
+        return Response.json(
+          (world.logins ?? [])
+            .filter((login) => keyOf(login.email) === keyOf(p_email))
             .map((login) => login.id),
-          error: null,
-        };
-      return { data: null, error: { message: `unexpected ${name}` } };
-    },
-    from(table: string) {
-      if (table === "email_suppressions")
-        return suppressionRead(hooks.failing === table);
-      const query = afterEachRead(tables.from(table), () =>
-        hooks.afterRead?.(table),
-      );
-      return table === "donors"
-        ? withoutRetiredColumns(query, donorFilters)
-        : query;
-    },
-  };
+        );
+      }
+
+      throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    if (name === "email_suppressions") {
+      return hooks.failing === name
+        ? Response.json(UNAVAILABLE, { status: 400 })
+        : Response.json([]);
+    }
+
+    const query = tables.from(name);
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "limit") {
+        query.limit(Number(filter));
+      } else {
+        if (name === "donors") {
+          donorFilters.push(column);
+
+          if (RETIRED_DONOR_COLUMNS.has(column)) {
+            throw new Error(`column donors.${column} does not exist (42703)`);
+          }
+        }
+
+        if (!filter.startsWith("eq.")) {
+          throw new Error(`Unexpected donor filter ${filter}`);
+        }
+
+        query.eq(column, filter.slice(3));
+      }
+    }
+
+    const { data, error } = await query;
+    hooks.afterRead?.(name);
+
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
 }
 
 const LINKED_LOGIN = {
@@ -157,7 +175,7 @@ function consentInput(
   hooks: Hooks = {},
 ) {
   return {
-    supabaseAdmin: database(world, hooks) as never,
+    supabaseAdmin: database(world, hooks),
     tenantId: "tenant-1",
     email: TYPED,
     everyDonorAtAddress: true,
@@ -171,10 +189,67 @@ const typedSend = (
   hooks: Hooks = {},
 ) => evaluateEmailConsent(consentInput(world, messageType, hooks));
 
+describe.each(["single donor", "shared address"])(
+  "independent donor opt-outs for a %s",
+  (recipient) => {
+    it.each([
+      {
+        messageType: "transactional",
+        reason: "do_not_contact",
+        do_not_contact: true,
+        do_not_email: "bad",
+      },
+      {
+        messageType: "marketing",
+        reason: "do_not_email",
+        do_not_contact: "bad",
+        do_not_email: true,
+      },
+    ] as const)(
+      "honors $reason with an unreadable sibling flag",
+      async ({ messageType, reason, do_not_contact, do_not_email }) => {
+        const input = consentInput(
+          {
+            donors: [
+              donor({ id: "other", email_normalized: KEY }),
+              donor({
+                id: "target",
+                email_normalized: KEY,
+                do_not_contact,
+                do_not_email,
+              }),
+            ],
+          },
+          messageType,
+        );
+
+        const expected = {
+          allowed: false,
+          reason,
+          flags: {
+            donor_found: true,
+            do_not_contact: do_not_contact === true,
+            do_not_email: do_not_email === true,
+          },
+        };
+
+        const request =
+          recipient === "single donor"
+            ? { ...input, donorId: "target", everyDonorAtAddress: false }
+            : input;
+
+        await expect(
+          evaluateEmailConsentRecord(request),
+        ).resolves.toMatchObject(expected);
+      },
+    );
+  },
+);
+
 describe("evaluateEmailConsent for a typed address: every donor of the organization reachable at it", () => {
   it("refuses when the donor whose stored address has the typed address's key asked for no contact", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         donors: [
           donor({
             email: "  SHARED@example.org ",
@@ -183,38 +258,38 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           }),
         ],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
   it("refuses when the address's login is linked, through its account link, to a donor with no address of its own who asked for no contact", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         ...LINKED_LOGIN,
         donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
   it("reaches every donor of the login's linked party by the party, never by the retired donors.profile_id", async () => {
     donorFilters.length = 0;
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         ...LINKED_LOGIN,
         donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
     expect(donorFilters).toContain("party_id");
     expect(donorFilters).not.toContain("profile_id");
   });
 
   it("takes the address's logins from the identity provider's current record: a login whose record now holds another address reaches none of its donors", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         logins: [{ id: "login-1", email: "moved@example.org" }],
         account_links: LINKED_LOGIN.account_links,
         donors: [donor({ party_id: "party-1", do_not_contact: true })],
       }),
-    ).toEqual({ allowed: true });
+    ).resolves.toEqual({ allowed: true });
   });
 
   it("keeps a refusal one read saw, although the donor leaves the address before the next read", async () => {
@@ -224,15 +299,25 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         donor({ email: KEY, email_normalized: KEY, do_not_contact: true }),
       ],
     };
+
     let donorReads = 0;
+
     const leave = (table: string) => {
-      if (table !== "donors" || (donorReads += 1) > 1) return;
-      world.donors[0]!.email = "elsewhere@example.org";
-      world.donors[0]!.email_normalized = "elsewhere@example.org";
+      if (table !== "donors" || (donorReads += 1) > 1) {
+        return;
+      }
+
+      const donor1 = world.donors[0];
+      assert.isDefined(donor1);
+      donor1.email = "elsewhere@example.org";
+      const donor2 = world.donors[0];
+      assert.isDefined(donor2);
+      donor2.email_normalized = "elsewhere@example.org";
     };
-    expect(
-      await typedSend(world, "transactional", { afterRead: leave }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+
+    await expect(
+      typedSend(world, "transactional", { afterRead: leave }),
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
     expect(donorReads).toBeGreaterThan(1);
   });
 
@@ -256,32 +341,40 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           }),
         ],
       };
+
       let donorReads = 0;
+
       const optOutMidway = (table: string) => {
-        if (table !== "donors" || (donorReads += 1) > 1) return;
-        world.donors[0]!.do_not_contact = !flaggedFirst;
+        if (table !== "donors" || (donorReads += 1) > 1) {
+          return;
+        }
+
+        const donor3 = world.donors[0];
+        assert.isDefined(donor3);
+        donor3.do_not_contact = !flaggedFirst;
       };
-      expect(
-        await typedSend(world, "transactional", { afterRead: optOutMidway }),
-      ).toEqual({ allowed: false, reason: "do_not_contact" });
+
+      await expect(
+        typedSend(world, "transactional", { afterRead: optOutMidway }),
+      ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
     },
   );
 
   it("joins the flags of every donor found with OR: a donor at the address who allows mail does not hide a linked donor who refused", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         ...LINKED_LOGIN,
         donors: [
           donor({ email: KEY, email_normalized: KEY }),
           donor({ party_id: "party-1", do_not_contact: true }),
         ],
       }),
-    ).toEqual({ allowed: false, reason: "do_not_contact" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
   it("reads an email opt-out the same way, for marketing", async () => {
-    expect(
-      await typedSend(
+    await expect(
+      typedSend(
         {
           donors: [
             donor({
@@ -293,28 +386,29 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         },
         "marketing",
       ),
-    ).toEqual({ allowed: false, reason: "do_not_email" });
+    ).resolves.toEqual({ allowed: false, reason: "do_not_email" });
   });
 
   it("records whether any donor of the organization was found, by any read", async () => {
     const found = async (world: World) =>
       (await evaluateEmailConsentRecord(consentInput(world))).flags.donor_found;
-    expect(await found(LINKED_LOGIN)).toBe(false);
-    expect(
-      await found({
+
+    await expect(found(LINKED_LOGIN)).resolves.toBe(false);
+    await expect(
+      found({
         ...LINKED_LOGIN,
         donors: [donor({ party_id: "party-1" })],
       }),
-    ).toBe(true);
+    ).resolves.toBe(true);
   });
 
   it("does not read donors of another organization, by the address, the profile or the account link", async () => {
-    expect(
-      await typedSend({
+    await expect(
+      typedSend({
         logins: [{ id: "login-1", email: KEY }],
         donors: [donor({ email: KEY, email_normalized: KEY })],
       }),
-    ).toEqual({ allowed: true });
+    ).resolves.toEqual({ allowed: true });
   });
 
   it.each([
@@ -332,7 +426,7 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         "transactional",
         { failing },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("unavailable");
   });
 
   it("throws, and so refuses, when the address's login names more than one donor in the organization", async () => {
@@ -344,6 +438,8 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           donor({ party_id: "party-1", do_not_contact: true }),
         ],
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      "Failed to load donor consent flags: a login names more than one donor.",
+    );
   });
 });

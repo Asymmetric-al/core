@@ -2,35 +2,46 @@ import {
   adjustmentsCorrectCurrency,
   effectiveGiftCurrency,
 } from "./gift-currency";
+import { isText } from "./json-coerce";
 import { readAllPages } from "./read-all-pages";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import { normalizeSharedPaymentStatus } from "../admin/contribution-shared/row-contract";
 import { toContributionCents } from "../admin/contribution-shared/row-inputs";
 
 import type { RequestSessionClient } from "./request-session-client";
+import type { Database } from "@asym/database/types";
 
 export function splitCents(total: number, weights: number[]): number[] {
   const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+
   if (weightSum <= 0) {
     return weights.map((_, index) => (index === 0 ? total : 0));
   }
 
-  const parts = weights.map((weight) =>
-    Math.floor((total * weight) / weightSum),
-  );
-  let remainder = total - parts.reduce((sum, part) => sum + part, 0);
-  const byWeight = weights
-    .map((weight, index) => ({ index, weight }))
-    .sort((left, right) => right.weight - left.weight);
-  for (let cursor = 0; remainder > 0; cursor = (cursor + 1) % parts.length) {
-    parts[byWeight[cursor]!.index]! += 1;
-    remainder -= 1;
+  const parts = weights.map((weight) => ({
+    weight,
+    amount: Math.floor((total * weight) / weightSum),
+  }));
+
+  let remainder = total - parts.reduce((sum, part) => sum + part.amount, 0);
+  const byWeight = [...parts].sort((left, right) => right.weight - left.weight);
+
+  while (remainder > 0) {
+    for (const part of byWeight) {
+      part.amount += 1;
+      remainder -= 1;
+
+      if (remainder <= 0) {
+        break;
+      }
+    }
   }
-  return parts;
+
+  return parts.map((part) => part.amount);
 }
 
 export interface LegacyGiftMoney {
@@ -74,6 +85,7 @@ export function effectiveLegacyGift(
     effective.amountCents -
       Math.max(0, toContributionCents(gift.refund_amount)),
   );
+
   const designations =
     effectiveDesignationLines && effectiveDesignationLines.length > 0
       ? effectiveDesignationLines
@@ -84,6 +96,7 @@ export function effectiveLegacyGift(
             missionaryId: effective.missionaryId,
           },
         ];
+
   const shares = splitCents(
     netAmountCents,
     designations.map((line) => Math.max(0, line.amountCents)),
@@ -106,11 +119,15 @@ export function legacyWorkerShareCents(
   gift: EffectiveLegacyGift,
   workerId: string,
 ): number {
-  return gift.lines.reduce(
-    (sum, line) =>
-      line.missionaryId === workerId ? sum + line.amountCents : sum,
-    0,
-  );
+  let share = 0;
+
+  for (const line of gift.lines) {
+    if (line.missionaryId === workerId) {
+      share += line.amountCents;
+    }
+  }
+
+  return share;
 }
 
 export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
@@ -127,9 +144,11 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
   | null {
   const effective = effectiveLegacyGift(gift, adjustments);
   const share = legacyWorkerShareCents(effective, workerId);
+
   const currency = adjustmentsCorrectCurrency(adjustments)
     ? effectiveGiftCurrency(gift.currency, adjustments)
     : (gift.currency ?? null);
+
   if (!effective.settled) {
     return {
       ...gift,
@@ -139,7 +158,11 @@ export function toWorkerLegacyGift<T extends LegacyGiftMoney>(
       status: effective.paymentStatus,
     };
   }
-  if (effective.netAmountCents > 0 && share === 0) return null;
+
+  if (effective.netAmountCents > 0 && share === 0) {
+    return null;
+  }
+
   return {
     ...gift,
     amount: share,
@@ -157,17 +180,17 @@ export function ownLegacyGiftNet<T extends LegacyGiftMoney>(
     toContributionCents(gift.amount) -
       Math.max(0, toContributionCents(gift.refund_amount)),
   );
+
   const settled =
     normalizeSharedPaymentStatus(gift.status ?? "pending") === "completed";
+
+  const settledStatus = net > 0 ? "completed" : "refunded";
+
   return {
     ...gift,
     amount: net,
     refund_amount: 0,
-    status: settled
-      ? net > 0
-        ? "completed"
-        : "refunded"
-      : (gift.status ?? "pending"),
+    status: settled ? settledStatus : (gift.status ?? "pending"),
   };
 }
 
@@ -182,28 +205,39 @@ export function holdsLegacyGift(
 }
 
 const ADJUSTMENT_CHUNK_SIZE = 500;
+
 const ADJUSTMENT_COLUMNS =
   "id, donation_id, status, effective_values, created_at";
 
-type AdjustmentRow = Record<string, unknown>;
+type AdjustmentRow = Pick<
+  Database["public"]["Tables"]["contribution_adjustments"]["Row"],
+  "id" | "donation_id" | "status" | "effective_values" | "created_at"
+>;
 
 function groupAdjustments(rows: AdjustmentRow[]) {
   const byDonationId = new Map<string, ContributionAdjustmentRecord[]>();
+
   for (const row of rows) {
-    if (typeof row.donation_id !== "string") continue;
+    if (!isText(row.donation_id)) {
+      continue;
+    }
+
     const list = byDonationId.get(row.donation_id) ?? [];
     list.push(mapContributionAdjustmentRow(row));
     byDonationId.set(row.donation_id, list);
   }
+
   return byDonationId;
 }
 
 function chunks(ids: readonly string[]) {
   const unique = [...new Set(ids.filter(Boolean))];
   const result: string[][] = [];
+
   for (let start = 0; start < unique.length; start += ADJUSTMENT_CHUNK_SIZE) {
     result.push(unique.slice(start, start + ADJUSTMENT_CHUNK_SIZE));
   }
+
   return result;
 }
 
@@ -212,16 +246,20 @@ async function readAdjustmentPages(
     from: number,
     to: number,
   ) => PromiseLike<{
-    data: unknown;
+    data: AdjustmentRow[] | null;
     error: { code?: string; message: string } | null;
   }>,
   onError: (error: { code?: string; message: string }) => never,
 ) {
-  return readAllPages<AdjustmentRow>(async (from, to) => {
+  return await readAllPages<AdjustmentRow>(async (from, to) => {
     const { data, error } = await page(from, to);
-    if (error) onError(error);
+
+    if (error) {
+      onError(error);
+    }
+
     return {
-      data: Array.isArray(data) ? (data as AdjustmentRow[]) : [],
+      data: Array.isArray(data) ? data : [],
       error: null,
     };
   });
@@ -234,6 +272,7 @@ export async function loadAppliedLegacyAdjustments(
   onError: (error: { code?: string; message: string }) => never,
 ): Promise<Map<string, ContributionAdjustmentRecord[]>> {
   const rows: AdjustmentRow[] = [];
+
   for (const ids of chunks(donationIds)) {
     rows.push(
       ...(await readAdjustmentPages((from, to) => {
@@ -242,7 +281,11 @@ export async function loadAppliedLegacyAdjustments(
           .select(ADJUSTMENT_COLUMNS)
           .eq("status", "applied")
           .in("donation_id", ids);
-        if (tenantId) query = query.eq("tenant_id", tenantId);
+
+        if (tenantId) {
+          query = query.eq("tenant_id", tenantId);
+        }
+
         return query
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
@@ -250,5 +293,6 @@ export async function loadAppliedLegacyAdjustments(
       }, onError)),
     );
   }
+
   return groupAdjustments(rows);
 }

@@ -1,7 +1,9 @@
+import type { Json } from "@asym/database/types";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -18,7 +20,11 @@ function grantSource() {
   const sql = read(migration(SUFFIX));
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
-  if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+
+  if (start === -1 || end <= start) {
+    throw new Error("no DO block in the grant");
+  }
+
   return { sql, block: sql.slice(start, end) };
 }
 
@@ -34,7 +40,7 @@ type Written = {
   granted_by: string | null;
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -60,17 +66,21 @@ describe("AL-2677 WP4b part 1b: the demonstration Member Care grant (migration t
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b part 1b: the demonstration Member Care grant (real stack; every check is rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const notices: string[] = [];
 
     beforeAll(async () => {
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
     });
+
     afterAll(() => db.end());
 
     async function rolledBack<T>(run: () => Promise<T>): Promise<T> {
       await db.query("BEGIN");
+
       try {
         return await run();
       } finally {
@@ -81,6 +91,7 @@ describe.skipIf(!ADMIN_URL)(
     async function grant(block = grantSource().block) {
       notices.length = 0;
       await db.query(block);
+
       return [...notices];
     }
 
@@ -94,6 +105,7 @@ describe.skipIf(!ADMIN_URL)(
           where m.xmin::text::bigint = pg_catalog.txid_current() % 4294967296
           order by m.id`,
       );
+
       return rows;
     }
 
@@ -104,13 +116,14 @@ describe.skipIf(!ADMIN_URL)(
         action: string;
         resource_type: string;
         resource_id: string;
-        details: Record<string, unknown>;
+        details: Json;
       }>(
         `select a.tenant_id, a.user_id, a.action, a.resource_type,
                 a.resource_id, a.details
            from public.audit_logs as a
           where a.xmin::text::bigint = pg_catalog.txid_current() % 4294967296`,
       );
+
       return rows;
     }
 
@@ -126,11 +139,12 @@ describe.skipIf(!ADMIN_URL)(
           order by m.staff_role::text`,
         [OWNER, DEMO],
       );
+
       return rows;
     }
 
     it("the seeded owner is the demonstration organization's administrator on one development row, and holds no member care row", async () => {
-      expect(await ownerStaffRows()).toEqual([
+      await expect(ownerStaffRows()).resolves.toEqual([
         { staff_role: "development", is_active: true, is_tenant_admin: true },
       ]);
     });
@@ -140,9 +154,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("select pg_catalog.txid_current()");
         const first = await grant();
         const rows = await writtenMemberships();
+        const membershipId: unknown = expect.any(String);
+
         expect(rows).toEqual([
           {
-            id: expect.any(String),
+            id: membershipId,
             user_id: OWNER,
             tenant_id: DEMO,
             role: "staff",
@@ -155,31 +171,36 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(first.join("\n")).toMatch(/granted/i);
         const audit = await writtenAudit();
+        const membership = readRequiredRow(rows[0]);
+        const grantingMigration: unknown = expect.stringContaining(SUFFIX);
+
+        const details: unknown = expect.objectContaining({
+          target_user_id: OWNER,
+          granted_by_migration: grantingMigration,
+          to: {
+            membership_id: membership.id,
+            role: "staff",
+            staff_role: "member_care",
+            is_tenant_admin: false,
+          },
+        });
+
         expect(audit).toEqual([
           {
             tenant_id: DEMO,
             user_id: null,
             action: "membership_granted",
             resource_type: "membership",
-            resource_id: rows[0]!.id,
-            details: expect.objectContaining({
-              target_user_id: OWNER,
-              granted_by_migration: expect.stringContaining(SUFFIX),
-              to: {
-                membership_id: rows[0]!.id,
-                role: "staff",
-                staff_role: "member_care",
-                is_tenant_admin: false,
-              },
-            }),
+            resource_id: membership.id,
+            details,
           },
         ]);
 
         const second = await grant();
-        expect(await writtenMemberships()).toEqual(rows);
-        expect(await writtenAudit()).toEqual(audit);
+        await expect(writtenMemberships()).resolves.toEqual(rows);
+        await expect(writtenAudit()).resolves.toEqual(audit);
         expect(second.join("\n")).toMatch(/already holds/i);
-        expect(await ownerStaffRows()).toEqual([
+        await expect(ownerStaffRows()).resolves.toEqual([
           {
             staff_role: "development",
             is_active: true,
@@ -210,8 +231,8 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         const said = await grant();
-        expect(await writtenMemberships()).toEqual(before);
-        expect(await writtenAudit()).toEqual([]);
+        await expect(writtenMemberships()).resolves.toEqual(before);
+        await expect(writtenAudit()).resolves.toEqual([]);
         expect(said.join("\n")).toMatch(/already holds/i);
       });
     });
@@ -247,11 +268,15 @@ describe.skipIf(!ADMIN_URL)(
       async (_label, rewrite, setup) => {
         await rolledBack(async () => {
           await db.query("select pg_catalog.txid_current()");
-          if (setup) await db.query(setup, [OWNER, DEMO]);
+
+          if (setup) {
+            await db.query(setup, [OWNER, DEMO]);
+          }
+
           const before = await writtenMemberships();
           const said = await grant(rewrite(grantSource().block));
-          expect(await writtenMemberships()).toEqual(before);
-          expect(await writtenAudit()).toEqual([]);
+          await expect(writtenMemberships()).resolves.toEqual(before);
+          await expect(writtenAudit()).resolves.toEqual([]);
           expect(said.join("\n")).toMatch(/nothing changed/i);
           expect(
             (await ownerStaffRows()).filter(

@@ -1,65 +1,75 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 const LCP_THRESHOLD_MS = 2500;
+
 // This suite runs against `next dev` (Turbopack), where homepage TTFB includes
 // development-time server overhead. Baseline runs showed ~500-900ms, so we
 // keep a 1s guardrail to catch real regressions without flaking on harness noise.
 const TTFB_THRESHOLD_MS = 1000;
-const FCP_THRESHOLD_MS = 1800;
 
 async function measureWebVitals(page: Page) {
-  return page.evaluate(() => {
-    return new Promise<{
-      lcp: number | null;
-      fcp: number | null;
-      ttfb: number | null;
-      cls: number | null;
-    }>((resolve) => {
-      let lcp: number | null = null;
-      let fcp: number | null = null;
-      let ttfb: number | null = null;
-      let cls: number | null = 0;
+  return await page.evaluate(
+    () =>
+      new Promise<{
+        lcp: number | null;
+        fcp: number | null;
+        ttfb: number | null;
+        cls: number | null;
+      }>((resolve) => {
+        let lcp: number | null = null;
+        let fcp: number | null = null;
+        let ttfb: number | null = null;
+        let cls = 0;
 
-      const navEntry = performance.getEntriesByType(
-        "navigation",
-      )[0] as PerformanceNavigationTiming;
-      if (navEntry) {
-        ttfb = navEntry.responseStart - navEntry.requestStart;
-      }
+        const navEntry = performance.getEntriesByType("navigation")[0];
 
-      const paintEntries = performance.getEntriesByType("paint");
-      for (const entry of paintEntries) {
-        if (entry.name === "first-contentful-paint") {
-          fcp = entry.startTime;
+        if (navEntry instanceof PerformanceNavigationTiming) {
+          ttfb = navEntry.responseStart - navEntry.requestStart;
         }
-      }
 
-      new PerformanceObserver((list) => {
-        const entries = list.getEntries();
-        for (const entry of entries) {
-          if (entry.entryType === "largest-contentful-paint") {
-            lcp = entry.startTime;
+        const paintEntries = performance.getEntriesByType("paint");
+
+        for (const entry of paintEntries) {
+          if (entry.name === "first-contentful-paint") {
+            fcp = entry.startTime;
           }
         }
-      }).observe({ type: "largest-contentful-paint", buffered: true });
 
-      new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          const layoutShift = entry as PerformanceEntry & {
-            hadRecentInput: boolean;
-            value: number;
-          };
-          if (!layoutShift.hadRecentInput) {
-            cls = (cls || 0) + layoutShift.value;
+        new PerformanceObserver((list) => {
+          const entries = list.getEntries();
+
+          for (const entry of entries) {
+            if (entry.entryType === "largest-contentful-paint") {
+              lcp = entry.startTime;
+            }
           }
-        }
-      }).observe({ type: "layout-shift", buffered: true });
+        }).observe({ type: "largest-contentful-paint", buffered: true });
 
-      setTimeout(() => {
-        resolve({ lcp, fcp, ttfb, cls });
-      }, 3000);
-    });
-  });
+        const isLayoutShift = (
+          entry: PerformanceEntry,
+        ): entry is PerformanceEntry & {
+          hadRecentInput: boolean;
+          value: number;
+        } =>
+          "hadRecentInput" in entry &&
+          typeof entry.hadRecentInput === "boolean" &&
+          "value" in entry &&
+          typeof entry.value === "number";
+
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (isLayoutShift(entry) && !entry.hadRecentInput) {
+              cls = (Number.isNaN(cls) ? 0 : cls) + entry.value;
+            }
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+
+        setTimeout(() => {
+          resolve({ lcp, fcp, ttfb, cls });
+        }, 3000);
+      }),
+  );
 }
 
 test.describe("@perf Performance Budgets", () => {
@@ -69,7 +79,8 @@ test.describe("@perf Performance Budgets", () => {
 
     page.on("response", (response) => {
       const url = response.url();
-      if (url.includes("/_next/static/") || url.match(/\.(js|css|woff2?)$/)) {
+
+      if (url.includes("/_next/static/") || /\.(js|css|woff2?)$/.test(url)) {
         staticAssetRequests.push({
           url,
           cacheControl: response.headers()["cache-control"] ?? null,
@@ -78,6 +89,7 @@ test.describe("@perf Performance Budgets", () => {
     });
 
     await page.goto("/privacy");
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The public page budget samples its completed asset requests at network idle, as pinned by #2225.
     await page.waitForLoadState("networkidle");
 
     for (const asset of staticAssetRequests) {
@@ -96,6 +108,7 @@ test.describe("@perf Performance Budgets", () => {
 
   test("Login page LCP should be under 2.5s", async ({ page }) => {
     await page.goto("/login");
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The login LCP check samples after the network-idle wait required by #2225.
     await page.waitForLoadState("networkidle");
 
     const vitals = await measureWebVitals(page);
@@ -133,13 +146,15 @@ test.describe("@perf SSR Integrity", () => {
 
   test("Login page renders without hydration errors", async ({ page }) => {
     const consoleErrors: string[] = [];
+    const messageType = (msg: { type: () => string }) => msg.type();
     page.on("console", (msg) => {
-      if (msg.type() === "error") {
+      if (messageType(msg) === "error") {
         consoleErrors.push(msg.text());
       }
     });
 
     await page.goto("/login");
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The #2225 hydration check collects console errors through network idle so it includes late client work.
     await page.waitForLoadState("networkidle");
 
     const hydrationErrors = consoleErrors.filter(

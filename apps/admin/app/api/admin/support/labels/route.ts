@@ -8,9 +8,10 @@ import {
 import { saveLabelSchema } from "@asym/api/admin/support-hub/schemas";
 
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const labels = await listSupportLabels();
+
       return Response.json({ labels });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to list labels.");
@@ -19,11 +20,16 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, saveLabelSchema);
-    if (!body.ok) return body.response;
+
+    if (!body.ok) {
+      return body.response;
+    }
+
     try {
       const label = await saveSupportLabel(body.body);
+
       return Response.json({ label }, { status: 201 });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to save label.");

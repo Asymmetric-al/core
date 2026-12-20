@@ -11,17 +11,24 @@ function addBudgetOverride(
   budget: EveModelBudget,
   overrides: EveModelBudgetOverride[],
 ): EveModelBudget {
-  return overrides.reduce(
-    (current, override) => ({
-      maxInputTokens: current.maxInputTokens + override.additionalInputTokens,
-      maxOutputTokens:
-        current.maxOutputTokens + override.additionalOutputTokens,
-      maxRequestsPerMinute:
-        current.maxRequestsPerMinute + override.additionalRequests,
-      maxUsdMicros: current.maxUsdMicros + override.additionalUsdMicros,
-    }),
-    budget,
-  );
+  let maxInputTokens = budget.maxInputTokens;
+  let maxOutputTokens = budget.maxOutputTokens;
+  let maxRequestsPerMinute = budget.maxRequestsPerMinute;
+  let maxUsdMicros = budget.maxUsdMicros;
+
+  for (const override of overrides) {
+    maxInputTokens += override.additionalInputTokens;
+    maxOutputTokens += override.additionalOutputTokens;
+    maxRequestsPerMinute += override.additionalRequests;
+    maxUsdMicros += override.additionalUsdMicros;
+  }
+
+  return {
+    maxInputTokens,
+    maxOutputTokens,
+    maxRequestsPerMinute,
+    maxUsdMicros,
+  };
 }
 
 export function resolveEveModelRole(input: {
@@ -43,14 +50,17 @@ export function resolveEveModelRole(input: {
   const subagentOverride = input.subagentName
     ? input.policy.policy.subagentOverrides[input.subagentName]
     : undefined;
+
   const roleName = subagentOverride?.role ?? input.requestedRole;
   const role = input.policy.policy.roles[roleName];
+
   if (!role) {
     return { allowed: false, reason: "role_missing" };
   }
 
   const baseBudget = { ...role.budget, ...subagentOverride?.budget };
   const now = input.now ?? new Date();
+
   const activeOverrides = (input.overrides ?? []).filter(
     (override) =>
       override.policyId === input.policy.id &&
@@ -59,6 +69,7 @@ export function resolveEveModelRole(input: {
         (override.scopeType === "subagent" &&
           override.scopeId === input.subagentName)),
   );
+
   const budget = addBudgetOverride(baseBudget, activeOverrides);
 
   if (input.usage.requestsInCurrentMinute >= budget.maxRequestsPerMinute) {
@@ -77,6 +88,7 @@ export function resolveEveModelRole(input: {
     input.governance.emergencyOff ||
     input.governance.killSwitchState.all_automation ||
     input.governance.killSwitchState.model_policy_changes;
+
   const selectedFallback = subagentOverride?.fallbackProviderId
     ? role.fallbacks.find(
         (fallback) =>

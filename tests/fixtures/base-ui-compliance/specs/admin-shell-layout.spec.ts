@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { expect, test } from "@playwright/test";
 
 test("the shell mounts the Shift+? help and no Eve assistant (D-18, AL-2910 under ADR-0241: Eve is for platform operators only, so Mission Control's shell mounts no panel and the panel itself is deleted with its cases)", async ({
@@ -26,7 +27,14 @@ test("long audit targets stay inside the card on a narrow viewport", async ({
     await target.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
-      const card = element.closest("#eve-audit")!.getBoundingClientRect();
+      const auditCard = element.closest("#eve-audit");
+
+      if (!auditCard) {
+        throw new Error("Missing audit card");
+      }
+
+      const card = auditCard.getBoundingClientRect();
+
       return [...range.getClientRects()].every(
         (rect) => rect.left >= card.left && rect.right <= card.right,
       );
@@ -38,25 +46,36 @@ test("quick actions keep a full-width row of independent click targets", async (
   page,
 }) => {
   await page.goto("/admin-shell.html?surface=tile");
+
   // The shortcuts take their own labelled row below the tile text.
   const row = page.getByRole("group", {
     name: "Fixture workspace shortcuts",
     exact: true,
   });
+
   const first = row.getByRole("link", { name: "First action", exact: true });
   const second = row.getByRole("link", { name: "Second action", exact: true });
-  const rowBox = (await row.boundingBox())!;
-  const purposeBox = (await page
+  const rowBox = await row.boundingBox();
+  assert.ok(rowBox);
+
+  const purposeBox = await page
     .getByText("Exercise independent action targets", { exact: true })
-    .boundingBox())!;
-  const firstBox = (await first.boundingBox())!;
-  const secondBox = (await second.boundingBox())!;
+    .boundingBox();
+
+  assert.ok(purposeBox);
+
+  const firstBox = await first.boundingBox();
+  assert.ok(firstBox);
+  const secondBox = await second.boundingBox();
+  assert.ok(secondBox);
   expect(rowBox.width).toBeGreaterThan(250);
   expect(rowBox.y).toBeGreaterThanOrEqual(purposeBox.y + purposeBox.height);
+
   for (const box of [firstBox, secondBox]) {
     expect(box.x).toBeGreaterThanOrEqual(rowBox.x);
     expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
   }
+
   // Neither target overlaps the other, so each edge belongs to one action.
   expect(
     firstBox.x + firstBox.width <= secondBox.x ||
@@ -78,7 +97,8 @@ test("standalone Studio shell fills a short viewport (D-18: WP6 part 2b removes 
   await expect(
     shell.getByRole("heading", { name: "Template gallery", exact: true }),
   ).toBeVisible();
-  expect((await shell.boundingBox())!.height).toBeGreaterThanOrEqual(
-    page.viewportSize()!.height,
-  );
+  const box = await shell.boundingBox();
+  const viewport = page.viewportSize();
+  assert.ok(box && viewport);
+  expect(box.height).toBeGreaterThanOrEqual(viewport.height);
 });

@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   DONOR_FEED_PAGE_SIZE,
@@ -9,21 +9,60 @@ import {
   useDonorFeedPostPages,
   useDonorFeedPosts,
 } from "../../../../packages/database/hooks/donor-feed-posts";
-import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
+import * as reactQuery from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
+const queryModule = z.object({
+  onlineManager: z.object({
+    setOnline: z.function({ input: [z.boolean()] }),
+  }),
+});
+
+function hasOnlineManager(
+  module: typeof reactQuery,
+): module is typeof reactQuery & z.infer<typeof queryModule> {
+  return queryModule.safeParse(module).success;
+}
+
 const post = (id: number) => ({ id: `post-${id}` });
 
-function respondWith(pages: Array<Array<{ id: string }>>) {
+const failures: unknown[] = [];
+
+function respondWith(pages: { id: string }[][]) {
   const fetchMock = vi.fn(async (url: string) => {
     const offset = Number(
       new URL(url, "http://local").searchParams.get("offset") ?? 0,
     );
+
     const page = pages[offset / DONOR_FEED_PAGE_SIZE] ?? [];
-    return new Response(JSON.stringify({ posts: page }), { status: 200 });
+
+    return Response.json(
+      { posts: page },
+      { status: 200, headers: { "content-type": "text/plain;charset=UTF-8" } },
+    );
   });
-  vi.stubGlobal("fetch", fetchMock);
+
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    try {
+      const target = new URL(url, "http://local");
+
+      if (
+        target.origin !== "http://local" ||
+        target.pathname !== "/api/posts" ||
+        (init?.method ?? "GET") !== "GET"
+      ) {
+        throw new Error("Unexpected feed request");
+      }
+
+      return await fetchMock(url);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  });
+
   return fetchMock;
 }
 
@@ -39,7 +78,11 @@ function renderPages() {
  */
 function setOnline(online: boolean) {
   act(() => {
-    onlineManager.setOnline(online);
+    if (!hasOnlineManager(reactQuery)) {
+      throw new TypeError("Expected TanStack Query's online manager");
+    }
+
+    reactQuery.onlineManager.setOnline(online);
   });
 }
 
@@ -48,6 +91,7 @@ afterEach(() => {
   setOnline(true);
   vi.unstubAllGlobals();
   getQueryClient().clear();
+  assert.deepEqual(failures.splice(0), []);
 });
 
 describe("useDonorFeedPostPages", () => {
@@ -55,6 +99,7 @@ describe("useDonorFeedPostPages", () => {
     const full = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
       post(i),
     );
+
     const fetchMock = respondWith([full, [post(100), post(101)]]);
     const { result } = renderPages();
 
@@ -62,7 +107,9 @@ describe("useDonorFeedPostPages", () => {
     expect(result.current.data).toHaveLength(DONOR_FEED_PAGE_SIZE);
     // A full page may not be the end.
     expect(result.current.hasMore).toBe(true);
-    const first = new URL(fetchMock.mock.calls[0]![0], "http://local");
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    const first = new URL(firstCall[0], "http://local");
     expect(first.searchParams.get("limit")).toBe(String(DONOR_FEED_PAGE_SIZE));
     expect(first.searchParams.get("offset")).toBeNull();
 
@@ -70,7 +117,9 @@ describe("useDonorFeedPostPages", () => {
     await waitFor(() =>
       expect(result.current.data).toHaveLength(DONOR_FEED_PAGE_SIZE + 2),
     );
-    const second = new URL(fetchMock.mock.calls[1]![0], "http://local");
+    const secondCall = fetchMock.mock.calls[1];
+    assert.isDefined(secondCall);
+    const second = new URL(secondCall[0], "http://local");
     expect(second.searchParams.get("offset")).toBe(
       String(DONOR_FEED_PAGE_SIZE),
     );
@@ -82,7 +131,9 @@ describe("useDonorFeedPostPages", () => {
     const full = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
       post(i),
     );
-    const last = full.at(-1)!;
+
+    const last = full.at(-1);
+    assert.isDefined(last);
     // Newest first, by offset: an update published after the first page
     // loaded moves that page's last update to the start of the next one.
     respondWith([full, [last, post(100)]]);
@@ -112,7 +163,10 @@ describe("useDonorFeedPostPages", () => {
       const { result } = renderPages();
       await waitFor(() => expect(result.current.data).toHaveLength(1));
       fetchMock.mockResolvedValue(
-        new Response(JSON.stringify({ error: "Denied" }), { status }),
+        Response.json(
+          { error: "Denied" },
+          { status, headers: { "content-type": "text/plain;charset=UTF-8" } },
+        ),
       );
       await act(async () => {
         await client.refetchQueries({ queryKey: [DONOR_FEED_POSTS_QUERY_KEY] });
@@ -161,7 +215,7 @@ describe("useDonorFeedPostPages", () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.isPending).toBe(true);
     expect(result.current.data).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     // The connection returns, so the retry runs and answers.
     setOnline(true);
@@ -212,6 +266,7 @@ describe("useDonorFeedPostPages", () => {
     expect(result.current.isFetching).toBe(false);
 
     let answer: (response: Response) => void = () => {};
+
     fetchMock.mockImplementationOnce(
       () =>
         new Promise<Response>((resolve) => {
@@ -223,7 +278,7 @@ describe("useDonorFeedPostPages", () => {
     act(() => result.current.retry());
     await waitFor(() => expect(result.current.isPaused).toBe(true));
     expect(result.current.isFetching).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     // Back online it runs; over loaded updates it is neither a first load
     // nor a page load, yet it has not answered.
@@ -236,9 +291,13 @@ describe("useDonorFeedPostPages", () => {
 
     await act(async () => {
       answer(
-        new Response(JSON.stringify({ posts: [post(1), post(2)] }), {
-          status: 200,
-        }),
+        Response.json(
+          { posts: [post(1), post(2)] },
+          {
+            status: 200,
+            headers: { "content-type": "text/plain;charset=UTF-8" },
+          },
+        ),
       );
     });
     await waitFor(() => expect(result.current.isFetching).toBe(false));
@@ -252,9 +311,11 @@ describe("useDonorFeedPosts", () => {
     client.setQueryDefaults([DONOR_FEED_POSTS_QUERY_KEY], { retry: false });
     const fetchMock = respondWith([[post(1)]]);
     fetchMock.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+
     const { result } = renderHook(() => useDonorFeedPosts({ limit: 5 }), {
       wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
     });
+
     await waitFor(() => expect(result.current.error).not.toBeNull());
     expect(result.current.data).toEqual([]);
 
@@ -273,9 +334,11 @@ describe("useDonorFeedPosts", () => {
     // Offline before anything is cached, the first load waits without
     // fetching.
     setOnline(false);
+
     const { result } = renderHook(() => useDonorFeedPosts({ limit: 5 }), {
       wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
     });
+
     await waitFor(() => expect(result.current.isPaused).toBe(true));
     expect(result.current.isPending).toBe(true);
     expect(result.current.isLoading).toBe(false);
@@ -292,18 +355,26 @@ describe("useDonorFeedPosts", () => {
 
   it("does not call a loaded empty feed pending while its refresh waits for a connection", async () => {
     respondWith([[]]);
+
     const { result } = renderHook(() => useDonorFeedPosts({ limit: 5 }), {
       wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.isPending).toBe(false);
 
     setOnline(false);
+    let refresh: ReturnType<typeof result.current.refetch> | undefined;
     act(() => {
-      void result.current.refetch();
+      refresh = result.current.refetch();
     });
+    assert.isDefined(refresh);
     await waitFor(() => expect(result.current.isPaused).toBe(true));
     expect(result.current.isPending).toBe(false);
     expect(result.current.data).toEqual([]);
+    await act(async () => {
+      setOnline(true);
+      await refresh;
+    });
   });
 });

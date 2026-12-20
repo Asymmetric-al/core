@@ -67,11 +67,10 @@ describe("workflow dispatch adapter", () => {
   it("refuses to send an envelope that fails validation", async () => {
     const send = vi.fn();
     const dispatch = createWorkflowDispatcher({ send });
-    const { tenantId: _omitted, ...withoutTenant } = safeEnvelope();
 
     const result = await dispatch({
       name: "donations/saga.recovery.requested",
-      envelope: withoutTenant as never,
+      envelope: { ...safeEnvelope(), tenantId: "" },
     });
 
     expect(result.dispatched).toBe(false);

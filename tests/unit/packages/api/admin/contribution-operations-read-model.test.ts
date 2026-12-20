@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  LEGACY_CORRECTION_ACTION_TYPES,
+  LEGACY_CORRECTION_RETIRED_REASON,
+  LEGACY_REFUND_RETIRED_REASON,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 
 type ContributionDetailInputForTest = Parameters<
   typeof buildContributionDetail
 >[0];
+
 type ContributionAdjustmentForTest = NonNullable<
   ContributionDetailInputForTest["adjustments"]
 >[number];
+
 type ContributionDetailForTest = ReturnType<typeof buildContributionDetail>;
 
 function donationInput(
@@ -53,7 +60,7 @@ function adjustmentInput(
     id: "adj_test",
     adjustmentType: "amount_correction",
     status: "applied",
-    effectiveValues: { amountCents: 9_000 },
+    effectiveValues: { amountCents: 9000 },
     reason: "test correction",
     actorProfileId: "profile_1",
     sourceSurface: "contribution_hub",
@@ -69,15 +76,18 @@ function availabilityFor(
   const entry = detail.actionAvailability.find(
     (candidate) => candidate.actionType === actionType,
   );
+
   if (!entry) {
     throw new Error(`No availability entry for ${actionType}`);
   }
+
   return entry;
 }
 
 describe("contribution operations detail read model", () => {
   it("shows the posted amount and fund in staff detail while preserving the original charge", () => {
     const donation = donationInput({ intakeFormat: "line_based" });
+
     const updatedFund = {
       id: "fund_2",
       name: "Field support",
@@ -86,6 +96,7 @@ describe("contribution operations detail read model", () => {
       start_date: null,
       end_date: null,
     };
+
     const postedLines = [
       {
         donation_id: donation.id,
@@ -95,9 +106,10 @@ describe("contribution operations detail read model", () => {
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
-        amount: 12000,
+        amount: 12_000,
       },
     ];
+
     const detail = buildContributionDetail({
       donation,
       isLineBasedGift: true,
@@ -107,29 +119,32 @@ describe("contribution operations detail read model", () => {
       allocations: [
         {
           id: "staged",
-          amount: 10000,
+          amount: 10_000,
           fund_id: "fund_1",
           missionary_id: null,
           memo: null,
         },
       ],
     });
-    expect(detail.shared.amountCents).toBe(12000);
+
+    expect(detail.shared.amountCents).toBe(12_000);
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
       fundName: "Field support — current designation",
     });
     expect(detail.designations.lines).toMatchObject([
-      { amountCents: 12000, fundId: "fund_2" },
+      { amountCents: 12_000, fundId: "fund_2" },
     ]);
-    expect(detail.effective.amountCents).toBe(12000);
-    expect(detail.original.amountCents).toBe(10000);
+    expect(detail.effective.amountCents).toBe(12_000);
+    expect(detail.original.amountCents).toBe(10_000);
   });
+
   it("does not mark an unchanged posted allocation as a correction", () => {
     const donation = donationInput({
       intakeFormat: "line_based",
       fundId: null,
     });
+
     const detail = buildContributionDetail({
       donation,
       isPostedLineBasedGift: true,
@@ -142,19 +157,20 @@ describe("contribution operations detail read model", () => {
           missionary_id: null,
           worker_public_name: null,
           is_fee_cover: false,
-          amount: 10000,
+          amount: 10_000,
         },
       ],
       allocations: [
         {
           id: "staged",
-          amount: 10000,
+          amount: 10_000,
           fund_id: "fund_2",
           missionary_id: null,
           memo: "Original note",
         },
       ],
     });
+
     expect(detail.effective.changedFields).toEqual([]);
     expect(detail.effective.materiallyDiffers).toBe(false);
     expect(detail.designations.lines[0]?.memo).toBe("Original note");
@@ -174,10 +190,11 @@ describe("contribution operations detail read model", () => {
           missionary_id: null,
           worker_public_name: null,
           is_fee_cover: false,
-          amount: 10000,
+          amount: 10_000,
         },
       ],
     });
+
     expect(pendingDetail.shared.correctionState).toBe("pending");
     expect(pendingDetail.shared.amountNetOfRefunds).toBe(true);
 
@@ -198,9 +215,11 @@ describe("contribution operations detail read model", () => {
         },
       ],
     });
+
     expect(appliedDetail.shared.correctionState).toBe("applied");
     expect(appliedDetail.shared.amountNetOfRefunds).toBe(true);
   });
+
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({
       donation: {
@@ -209,7 +228,7 @@ describe("contribution operations detail read model", () => {
         donorId: "donor_1",
         missionaryId: "missionary_1",
         fundId: "fund_1",
-        amount: 12000,
+        amount: 12_000,
         currency: "usd",
         status: "refunded",
         donationType: "recurring",
@@ -228,7 +247,7 @@ describe("contribution operations detail read model", () => {
         errorCode: null,
         errorMessage: null,
         refundedAt: "2026-05-02T00:00:00.000Z",
-        refundAmount: 12000,
+        refundAmount: 12_000,
         source: "online",
         createdAt: "2026-05-01T00:00:00.000Z",
         updatedAt: "2026-05-02T00:00:00.000Z",
@@ -276,7 +295,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.payment.stripe.paymentIntentId).toBe("pi_123");
     expect(detail.payment.stripe.chargeId).toBe("ch_123");
     expect(detail.refund.status).toBe("refunded");
-    expect(detail.refund.amount).toBe(12000);
+    expect(detail.refund.amount).toBe(12_000);
     expect(detail.receipt.status).toBe("sent");
     expect(detail.recurring.isRecurring).toBe(true);
     expect(detail.crm.postStatus).toBe("posted");
@@ -308,7 +327,7 @@ describe("contribution operations detail read model", () => {
         donorId: "donor_1",
         missionaryId: null,
         fundId: null,
-        amount: 12000,
+        amount: 12_000,
         currency: "usd",
         status: "completed",
         donationType: "one_time",
@@ -395,22 +414,50 @@ describe("contribution operations detail read model", () => {
     });
 
     expect(detail.actionAvailability).toEqual([
-      expect.objectContaining({
+      {
         actionType: "approve_staged_gift",
         available: false,
-        blockedReason: expect.stringMatching(/not awaiting finance review/i),
-        nextStep: expect.stringMatching(/received or needs review/i),
-      }),
-      expect.objectContaining({
+        blockedReason:
+          "This gift is not awaiting finance review (current workflow state: posted).",
+        nextStep:
+          "Approval is only needed while a gift is received or needs review.",
+        riskLevel: "low",
+      },
+      {
         actionType: "resend_receipt",
-        available: true,
-      }),
-      expect.objectContaining({
+        available: false,
+        blockedReason: "Receipts cannot be sent for gifts in the older format.",
+        nextStep:
+          "Check the gift's receipt history before contacting the donor.",
+        riskLevel: "low",
+      },
+      {
         actionType: "refund",
-        available: true,
-        blockedReason: null,
-      }),
+        available: false,
+        blockedReason: LEGACY_REFUND_RETIRED_REASON,
+        nextStep:
+          "Approve and post eligible gifts, then open the Posted gift requests panel on the contribution detail screen to request a refund.",
+        riskLevel: "high",
+      },
+      ...LEGACY_CORRECTION_ACTION_TYPES.map((actionType) => ({
+        actionType,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+        nextStep:
+          "Open the Posted gift requests panel on the contribution detail screen for posted gifts, or use allocation review before approving and posting.",
+        riskLevel: [
+          "allocation_correction",
+          "receipt_correction",
+          "statement_correction",
+        ].includes(actionType)
+          ? "medium"
+          : "high",
+      })),
     ]);
+
+    const approveEntry = availabilityFor(detail, "approve_staged_gift");
+    expect(approveEntry.blockedReason).toMatch(/not awaiting finance review/i);
+    expect(approveEntry.nextStep).toMatch(/received or needs review/i);
 
     expect(detail.shared).toEqual({
       donationId: "donation_2",
@@ -444,7 +491,7 @@ describe("contribution operations detail read model", () => {
         donorId: "donor_1",
         missionaryId: null,
         fundId: null,
-        amount: 7_500,
+        amount: 7500,
         currency: "usd",
         status: "completed",
         donationType: "one_time",
@@ -480,24 +527,37 @@ describe("contribution operations detail read model", () => {
     });
 
     expect(detail.stagedGift).toBeNull();
-    expect(detail.shared.amountCents).toBe(7_500);
+    expect(detail.shared.amountCents).toBe(7500);
     expect(detail.shared.designationSummary.fundName).toBe("General Fund");
     // Receipt state stays a normal workflow state, not an error: without a
     // staged gift the receipt has simply not been produced yet (#258).
     expect(detail.receipt.status).toBe("pending");
     expect(detail.shared.receiptStatus).toBe("pending");
     // Donor context renders for read-only gifts.
-    expect(detail.donor.name).toBe("Legacy Donor");
+    expect(detail.donor).toMatchObject({ id: "donor_1", name: "Legacy Donor" });
 
-    expect(availabilityFor(detail, "approve_staged_gift")).toMatchObject({
+    const approveEntry = availabilityFor(detail, "approve_staged_gift");
+    expect(approveEntry.available).toBe(false);
+    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(approveEntry.nextStep).toMatch(/valid/i);
+
+    const receiptEntry = availabilityFor(detail, "resend_receipt");
+    expect(receiptEntry.available).toBe(false);
+    expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(receiptEntry.nextStep).toMatch(/valid/i);
+    expect(approveEntry).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
+      blockedReason:
+        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
+      nextStep:
+        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
-    expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
+    expect(receiptEntry).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/no staged gift/i),
-      nextStep: expect.stringMatching(/valid/i),
+      blockedReason:
+        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
+      nextStep:
+        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
 
     // Refund execution is wired (AL-265), but a gift without any provider
@@ -505,6 +565,7 @@ describe("contribution operations detail read model", () => {
     const refundEntry = detail.actionAvailability.find(
       (entry) => entry.actionType === "refund",
     );
+
     expect(refundEntry?.available).toBe(false);
     expect(refundEntry?.blockedReason).toMatch(
       /no payment provider charge to refund against/i,
@@ -825,7 +886,7 @@ describe("contribution operations detail read model", () => {
       donorId: "donor_1",
       missionaryId: null,
       fundId: null,
-      amount: 5_000,
+      amount: 5000,
       currency: "usd",
       status: "completed",
       donationType: "recurring",
@@ -858,7 +919,7 @@ describe("contribution operations detail read model", () => {
         id: "pledge_1",
         status: "active",
         frequency: "monthly",
-        amountCents: 5_000,
+        amountCents: 5000,
         currencyCode: "USD",
         fundId: "fund_1",
         fundName: "General Fund",
@@ -870,6 +931,7 @@ describe("contribution operations detail read model", () => {
         lastLinkedGiftAt: "2026-06-01T00:00:00.000Z",
       },
     });
+
     expect(linked.recurring.agreement?.id).toBe("pledge_1");
     expect(linked.recurring.agreement).toMatchObject({
       missionaryId: "missionary_1",
@@ -888,6 +950,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: "pledge_1",
       },
     });
+
     expect(linkedWithoutLoadedAgreement.recurring.agreement).toBeNull();
     expect(linkedWithoutLoadedAgreement.recurring.isRecurring).toBe(true);
     expect(
@@ -905,6 +968,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: null,
       },
     });
+
     expect(providerOnly.recurring.agreement).toBeNull();
     expect(providerOnly.recurring.providerRecurrenceWithoutAgreement).toBe(
       true,
@@ -919,6 +983,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: null,
       },
     });
+
     expect(oneTime.recurring.providerRecurrenceWithoutAgreement).toBe(false);
     expect(oneTime.shared.recurringLinkState).toBe("none");
 
@@ -932,6 +997,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: "pledge_1",
       },
     });
+
     expect(oneTimeWithAgreementLink.recurring.isRecurring).toBe(false);
     expect(oneTimeWithAgreementLink.recurring.pledgeId).toBe("pledge_1");
     expect(
@@ -947,11 +1013,12 @@ describe("contribution operations detail read model", () => {
       pledgeId: "pledge_1",
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const agreement = {
       id: "pledge_1",
       status: "active",
       frequency: "monthly",
-      amountCents: 5_000,
+      amountCents: 5000,
       currencyCode: "USD",
       fundId: null,
       fundName: null,
@@ -967,6 +1034,7 @@ describe("contribution operations detail read model", () => {
       donation,
       recurringAgreement: agreement,
     });
+
     // A new gift arriving under the same agreement changes only the
     // gift-history context; it must not invalidate in-flight corrections
     // on this gift via the optimistic-concurrency revision.
@@ -1094,7 +1162,7 @@ describe("contribution operations detail read model", () => {
   it("preserves corrected fund ids when fund metadata is not loaded", () => {
     const detail = buildContributionDetail({
       donation: donationInput({ fundId: "fund_1" }),
-      funds: [
+      allocationFunds: [
         {
           id: "fund_1",
           name: "Original Fund",
@@ -1129,22 +1197,22 @@ describe("contribution operations detail read model", () => {
   it.each([
     {
       scenario: "a refund equal to a downward correction leaves charge balance",
-      correctedAmountCents: 7_500,
-      refundedAmountCents: 7_500,
+      correctedAmountCents: 7500,
+      refundedAmountCents: 7500,
       refundStatus: "partial_refund",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Partially Refunded",
-      refundAvailable: true,
+      refundBlockedReason: LEGACY_REFUND_RETIRED_REASON,
     },
     {
       scenario:
         "a refund exceeding a downward correction leaves charge balance",
-      correctedAmountCents: 7_500,
-      refundedAmountCents: 8_000,
+      correctedAmountCents: 7500,
+      refundedAmountCents: 8000,
       refundStatus: "partial_refund",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Partially Refunded",
-      refundAvailable: true,
+      refundBlockedReason: LEGACY_REFUND_RETIRED_REASON,
     },
     {
       scenario:
@@ -1154,16 +1222,16 @@ describe("contribution operations detail read model", () => {
       refundStatus: "refunded",
       sharedPaymentStatus: "refunded",
       donorVisibleStatus: "Refunded",
-      refundAvailable: false,
+      refundBlockedReason: "This gift is already fully refunded.",
     },
     {
-      scenario: "a corrected gift without refunds remains refundable",
-      correctedAmountCents: 7_500,
+      scenario: "a corrected gift without refunds uses retired refund guidance",
+      correctedAmountCents: 7500,
       refundedAmountCents: 0,
       refundStatus: "none",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Succeeded",
-      refundAvailable: true,
+      refundBlockedReason: LEGACY_REFUND_RETIRED_REASON,
     },
   ])("uses the original charge for refund truth: $scenario", (testCase) => {
     const detail = buildContributionDetail({
@@ -1195,10 +1263,8 @@ describe("contribution operations detail read model", () => {
       testCase.refundedAmountCents,
     );
     expect(availabilityFor(detail, "refund")).toMatchObject({
-      available: testCase.refundAvailable,
-      blockedReason: testCase.refundAvailable
-        ? null
-        : "This gift is already fully refunded.",
+      available: false,
+      blockedReason: testCase.refundBlockedReason,
     });
     expect(detail.refund.status).toBe(testCase.refundStatus);
     expect(detail.shared.refundState).toBe(testCase.refundStatus);
@@ -1232,17 +1298,24 @@ describe("contribution operations detail read model", () => {
     expect(detail.payment.status).toBe("failed");
     expect(detail.shared.paymentStatus).toBe("failed");
     expect(detail.donorVisible.status).toBe("Failed");
-    expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
+    const receiptEntry = availabilityFor(detail, "resend_receipt");
+    expect(receiptEntry.available).toBe(false);
+    expect(receiptEntry.blockedReason).toMatch(/not completed/i);
+
+    const refundEntry = availabilityFor(detail, "refund");
+    expect(refundEntry.available).toBe(false);
+    expect(refundEntry.blockedReason).toMatch(/only completed payments/i);
+    expect(receiptEntry).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/not completed/i),
+      blockedReason: "The payment is not completed yet.",
     });
-    expect(availabilityFor(detail, "refund")).toMatchObject({
+    expect(refundEntry).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/only completed payments/i),
+      blockedReason: "Only completed payments can be refunded.",
     });
   });
 
-  it("keeps PaymentIntent-only proof refundable now that execution is wired", () => {
+  it("marks legacy PaymentIntent-only gifts unavailable with retired refund guidance instead of missing-charge", () => {
     const detail = buildContributionDetail({
       donation: donationInput({
         stripePaymentIntentId: "pi_only",
@@ -1260,11 +1333,9 @@ describe("contribution operations detail read model", () => {
 
     expect(detail.payment.stripe.paymentIntentId).toBe("pi_only");
     expect(detail.payment.stripe.chargeId).toBeNull();
-    // The refund executor accepts a PaymentIntent as provider proof, so a
-    // PaymentIntent-only gift advertises refund (AL-265).
     expect(availabilityFor(detail, "refund")).toMatchObject({
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason: LEGACY_REFUND_RETIRED_REASON,
     });
   });
 
@@ -1303,19 +1374,37 @@ describe("contribution operations detail read model", () => {
     ]);
   });
 
+  it("keeps revision bytes for reordered correction fields and excludes unowned keys", () => {
+    for (const effectiveValues of [
+      { ignored: 12, missionaryId: null, amountCents: 0, fundId: null },
+      { fundId: null, amountCents: 0, missionaryId: null, ignored: 23 },
+    ]) {
+      const detail = buildContributionDetail({
+        donation: donationInput(),
+        adjustments: [adjustmentInput({ effectiveValues })],
+      });
+
+      expect(detail.revision).toBe(
+        "2026-05-21T00:00:00.000Z#1#7dfb9d5732ebf497",
+      );
+    }
+  });
+
   it("changes revision when adjustment state changes with the same donation timestamp and count", () => {
     const donation = donationInput({
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const adjustment = adjustmentInput({
       id: "adj_same_count",
-      effectiveValues: { amountCents: 8_000 },
+      effectiveValues: { amountCents: 8000 },
     });
 
     const applied = buildContributionDetail({
       donation,
       adjustments: [adjustment],
     });
+
     const reversed = buildContributionDetail({
       donation,
       adjustments: [{ ...adjustment, status: "reversed" }],
@@ -1334,6 +1423,7 @@ describe("contribution operations detail read model", () => {
     const donation = donationInput({
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const pending = buildContributionDetail({
       donation,
       stagedGift: {
@@ -1345,6 +1435,7 @@ describe("contribution operations detail read model", () => {
         twentyRecordId: null,
       },
     });
+
     const posted = buildContributionDetail({
       donation,
       stagedGift: {
@@ -1364,6 +1455,7 @@ describe("contribution operations detail read model", () => {
     const donation = donationInput({
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const queued = buildContributionDetail({
       donation,
       crmLinks: [
@@ -1377,6 +1469,7 @@ describe("contribution operations detail read model", () => {
         },
       ],
     });
+
     const failed = buildContributionDetail({
       donation,
       crmLinks: [

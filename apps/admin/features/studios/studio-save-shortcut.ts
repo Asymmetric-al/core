@@ -15,10 +15,14 @@ function modalDialogOpen() {
 // Submit the Save dialog's form the way its submit button would, so its own
 // validation and pending guard decide.
 function submitFormAround(target: EventTarget | null) {
-  if (!(target instanceof Element)) return;
+  if (!(target instanceof Element)) {
+    return;
+  }
+
   const form =
     target.closest("form") ??
     target.closest('[role="dialog"]')?.querySelector("form");
+
   form?.requestSubmit();
 }
 
@@ -41,9 +45,14 @@ export function useStudioSaveShortcut(
     (event) => {
       if (saveDialogOpen) {
         submitFormAround(event.target);
+
         return;
       }
-      if (otherDialogOpen || modalDialogOpen()) return;
+
+      if (otherDialogOpen || modalDialogOpen()) {
+        return;
+      }
+
       openSaveDialog();
     },
     { allowInInput: true, allowInOverlay: true, description: "Save template" },

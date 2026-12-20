@@ -13,22 +13,25 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 const pack = fileURLToPath(
   new URL("../../../scripts/archon-factory/pack", import.meta.url),
 );
+
 const bun =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["bun"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["bun"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["bun"], { encoding: "utf-8" }).trim();
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const scripts = () =>
@@ -36,6 +39,7 @@ const scripts = () =>
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
     .flatMap((workflow) => {
       const dir = path.join(pack, workflow.name, "scripts");
+
       return existsSync(dir)
         ? readdirSync(dir)
             .filter((name) => name.endsWith(".ts"))
@@ -44,10 +48,11 @@ const scripts = () =>
     })
     .sort();
 
-it("bundles every trusted pack script with bun, including claim, record, freeze and context", () => {
+test("bundles every trusted pack script with bun, including claim, record, freeze and context", () => {
   const out = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-bundle-")),
   );
+
   roots.push(out);
   const entries = scripts();
 
@@ -61,7 +66,7 @@ it("bundles every trusted pack script with bun, including claim, record, freeze 
       pack,
       ...entries.map((entry) => path.join(pack, entry)),
     ],
-    { encoding: "utf8", timeout: 60_000 },
+    { encoding: "utf-8", timeout: 60_000 },
   );
 
   expect({

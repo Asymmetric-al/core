@@ -32,6 +32,7 @@ describe("auth/demo-login", () => {
     expect(safeNextParam("https://evil.example")).toBeNull();
     expect(safeNextParam("//evil.example")).toBeNull();
     expect(safeNextParam("/..//evil.example")).toBeNull();
+    // oxlint-disable-next-line no-script-url -- AL-2728: safeNextParam must reject the literal script URL as a login destination.
     expect(safeNextParam("javascript:alert(1)")).toBeNull();
     expect(safeNextParam("/login")).toBeNull();
     expect(safeNextParam("/register")).toBeNull();

@@ -1,4 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { withAppBasePath } from "@asym/database/app-base-path";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -6,7 +10,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import TeamsPage from "../../../../../apps/admin/app/(app)/settings/teams/page-client";
 import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
@@ -16,38 +29,65 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const workspace = vi.hoisted(() => ({
-  role: "admin" as string,
-  canManageMembers: true as boolean | undefined,
-  currentMembershipId: "m-self" as string | null,
-  userId: "u-self" as string | null,
+const workspace = {
+  role: "admin",
+  canManageMembers: true,
+  currentMembershipId: "m-self",
+  userId: "u-self",
   pathname: "/00000000-0000-4000-8000-000000000001/settings/teams",
-}));
+};
 
-vi.mock("@asym/auth/tenant-navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/tenant-navigation")>()),
-  useRoutePathname: () => workspace.pathname,
-}));
+type MemberReply = {
+  ok: boolean;
+  status?: number;
+  json?: () => Promise<object>;
+};
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({
-    role: workspace.role,
-    canManageMembers: workspace.canManageMembers,
-    currentMembershipId: workspace.currentMembershipId,
-    user: workspace.userId ? { id: workspace.userId } : null,
-  }),
-}));
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<MemberReply>>();
 
-const fetchMock = vi.fn();
 let client: QueryClient;
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+
+    if (method === "GET" && url === withAppBasePath("/api/auth/session")) {
+      return Response.json({
+        user: { id: workspace.userId, email: "ada@example.org" },
+      });
+    }
+
+    const reads = [
+      "/api/admin/users?limit=100&offset=0",
+      "/api/admin/users?limit=100&offset=100",
+      "/api/admin/members/invitations",
+    ];
+
+    const writes = [
+      "/api/admin/members/invitations",
+      "/api/admin/members/role",
+      "/api/admin/members/revoke",
+      "/api/admin/members/invitations/inv-pending-1/revoke",
+    ];
+
+    if (
+      (method === "GET" && reads.map(withAppBasePath).includes(url)) ||
+      (method === "POST" && writes.map(withAppBasePath).includes(url))
+    ) {
+      return await fetchMock(url, init);
+    }
+
+    unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+    throw unexpected;
+  });
   fetchMock.mockReset().mockImplementation(async (url: string) => {
-    if (String(url).startsWith("/api/admin/members/invitations")) {
+    if (url.startsWith("/api/admin/members/invitations")) {
       return { ok: true, json: async () => ({ invitations: [] }) };
     }
+
     return { ok: true, json: async () => ({ users: [] }) };
   });
   vi.stubGlobal(
@@ -66,6 +106,8 @@ beforeEach(() => {
   }));
 });
 
+let unexpected: Error | undefined;
+
 afterEach(() => {
   cleanup();
   client.clear();
@@ -78,13 +120,30 @@ afterEach(() => {
   workspace.userId = "u-self";
   workspace.pathname = "/00000000-0000-4000-8000-000000000001/settings/teams";
   vi.unstubAllGlobals();
+
   vi.unstubAllEnvs();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <TeamsPage />
+      <PathnameContext.Provider value={workspace.pathname}>
+        <MCProvider
+          initialState={createMCBootstrapState({
+            ...workspace,
+            tenantId: "t-1",
+            email: "ada@example.org",
+          })}
+        >
+          <TeamsPage />
+        </MCProvider>
+      </PathnameContext.Provider>
     </QueryClientProvider>,
   );
 }
@@ -92,9 +151,10 @@ function show() {
 describe("Members screen", () => {
   it("renders the Members heading, lists staff and missionaries keyed by membership_id, and never collapses multi-row people", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -146,7 +206,7 @@ describe("Members screen", () => {
     ).toBeTruthy();
 
     const dualCells = await view.findAllByText("Alex Dual");
-    expect(dualCells.length).toBe(2);
+    expect(dualCells).toHaveLength(2);
     expect(view.getByText("Finance")).toBeTruthy();
     expect(view.getByText("Missionary")).toBeTruthy();
     expect(view.getByText("Administrator")).toBeTruthy();
@@ -181,7 +241,7 @@ describe("Members screen", () => {
     });
 
     const view = show();
-    expect(await view.findByText("Zoe Staff")).toBeTruthy();
+    await expect(view.findByText("Zoe Staff")).resolves.toBeTruthy();
     expect(view.queryByRole("button", { name: /invite member/i })).toBeNull();
     expect(view.queryByRole("button", { name: /change role/i })).toBeNull();
     expect(view.queryByRole("button", { name: /revoke/i })).toBeNull();
@@ -190,28 +250,28 @@ describe("Members screen", () => {
     ).toBeNull();
     expect(
       fetchMock.mock.calls.some(([url]) =>
-        String(url).includes("/api/admin/members/invitations"),
+        url.includes("/api/admin/members/invitations"),
       ),
     ).toBe(false);
     expect(view.getByRole("note").textContent).toContain("Read-only directory");
   });
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
-    let resolveInvite!: (value: unknown) => void;
-    const pendingInvite = new Promise((resolve) => {
+    let resolveInvite!: (value: MemberReply) => void;
+
+    const pendingInvite = new Promise<MemberReply>((resolve) => {
       resolveInvite = resolve;
     });
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (
-        String(url) === "/api/admin/members/invitations" &&
-        init?.method === "POST"
-      ) {
-        return pendingInvite;
+      if (url === "/api/admin/members/invitations" && init?.method === "POST") {
+        return await pendingInvite;
       }
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return { ok: true, json: async () => ({ users: [] }) };
     });
 
@@ -244,12 +304,15 @@ describe("Members screen", () => {
         delivery: "mailed",
       }),
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
 
     fireEvent.click(view.getByRole("button", { name: /invite member/i }));
-    const emailInput = (await view.findByLabelText(
-      "Email address",
-    )) as HTMLInputElement;
+
+    const emailInput = await view.findByLabelText("Email address");
+    assert.instanceOf(emailInput, HTMLInputElement);
+
     expect(emailInput.value).toBe("");
     expect(view.queryByText("Invitation sent")).toBeNull();
     expect(view.queryByLabelText("Invitation link")).toBeNull();
@@ -279,7 +342,7 @@ describe("Members screen", () => {
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === `${base}/api/admin/members/invitations` &&
+          url === `${base}/api/admin/members/invitations` &&
           init?.method === "POST"
         ) {
           return {
@@ -297,14 +360,17 @@ describe("Members screen", () => {
             }),
           };
         }
-        if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
+
+        if (url.startsWith(`${base}/api/admin/members/invitations`)) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
 
       const view = show();
       await view.findByText("No members found");
+
       const invite = async (email: string) => {
         fireEvent.click(view.getByRole("button", { name: /invite member/i }));
         fireEvent.change(view.getByLabelText("Email address"), {
@@ -319,7 +385,7 @@ describe("Members screen", () => {
       };
 
       await invite("missionary-on@example.org");
-      expect(await view.findByText("Invitation sent")).toBeTruthy();
+      await expect(view.findByText("Invitation sent")).resolves.toBeTruthy();
       expect(
         view.getByText(
           "We’ve emailed missionary-on@example.org a link to accept the invitation. It works once, until the invitation expires.",
@@ -334,7 +400,7 @@ describe("Members screen", () => {
 
       delivery = "not-mailed";
       await invite("missionary-late@example.org");
-      expect(await view.findByText("Invitation created")).toBeTruthy();
+      await expect(view.findByText("Invitation created")).resolves.toBeTruthy();
       expect((await view.findByRole("alert")).textContent).toBe(
         "The invitation was created, but we couldn’t confirm its email was sent. Revoke it and invite again in a few minutes.",
       );
@@ -353,7 +419,7 @@ describe("Members screen", () => {
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === `${base}/api/admin/members/invitations` &&
+          url === `${base}/api/admin/members/invitations` &&
           init?.method === "POST"
         ) {
           return {
@@ -371,18 +437,23 @@ describe("Members screen", () => {
             }),
           };
         }
-        if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
+
+        if (url.startsWith(`${base}/api/admin/members/invitations`)) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
 
       const view = show();
       await view.findByText("No members found");
+
       const open = async () => {
         fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+
         return await view.findByRole("dialog");
       };
+
       const submit = (email: string) => {
         fireEvent.change(view.getByLabelText("Email address"), {
           target: { value: email },
@@ -397,28 +468,30 @@ describe("Members screen", () => {
 
       const dialog = await open();
       const region = dialog.querySelector('[role="status"]');
-      expect(region, "mounted before the submit").not.toBeNull();
-      expect(region!.textContent).toBe("");
+      assert.isNotNull(region, "mounted before the submit");
+      expect(region.textContent).toBe("");
       submit("announced@example.org");
       await waitFor(() =>
-        expect(region!.textContent).toBe(
+        expect(region.textContent).toBe(
           "We’ve emailed announced@example.org a link to accept the invitation. It works once, until the invitation expires.",
         ),
       );
-      expect(region!.isConnected).toBe(true);
+      expect(region.isConnected).toBe(true);
       fireEvent.click(view.getByRole("button", { name: "Done" }));
 
       delivery = "not-mailed";
       await open();
       submit("unsent@example.org");
-      expect(await view.findByText("Invitation created")).toBeTruthy();
+      await expect(view.findByText("Invitation created")).resolves.toBeTruthy();
       const failed = await view.findByRole("dialog");
       expect(failed.textContent).not.toContain("accepts from the email");
       expect(failed.textContent).toContain(
         "We couldn’t confirm its email was sent.",
       );
       expect(failed.textContent).not.toMatch(/not sent|No email was sent/);
-      expect(failed.querySelector('[role="status"]')!.textContent).toBe("");
+      const status = failed.querySelector('[role="status"]');
+      assert.isNotNull(status);
+      expect(status.textContent).toBe("");
     },
   );
 
@@ -448,7 +521,7 @@ describe("Members screen", () => {
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === "/api/admin/members/invitations" &&
+          url === "/api/admin/members/invitations" &&
           init?.method === "POST"
         ) {
           return {
@@ -467,9 +540,11 @@ describe("Members screen", () => {
             }),
           };
         }
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
 
@@ -483,27 +558,33 @@ describe("Members screen", () => {
         target: { value: "Reason announced" },
       });
       fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
-      expect(await view.findByText(title)).toBeTruthy();
+      await expect(view.findByText(title)).resolves.toBeTruthy();
       expect((await view.findByRole("alert")).textContent).toBe(sentence);
       const dialog = view.getByRole("dialog");
       expect(dialog.textContent).toContain(line);
-      expect(dialog.textContent!.includes("No email was sent.")).toBe(
+      expect(dialog.textContent.includes("No email was sent.")).toBe(
         reason !== "unavailable",
       );
-      expect(dialog.querySelector('[role="status"]')!.textContent).toBe("");
+      const status = dialog.querySelector('[role="status"]');
+      assert.isNotNull(status);
+      expect(status.textContent).toBe("");
     },
   );
 
   describe("reads the route's answer with the route's own schema (review of pull request 2993)", () => {
-    function answering(post: { ok: boolean; body: unknown }) {
+    function answering(post: { ok: boolean; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
-          String(url) === "/api/admin/members/invitations" &&
+          url === "/api/admin/members/invitations" &&
           init?.method === "POST"
-        )
+        ) {
           return { ok: post.ok, json: async () => post.body };
-        if (String(url).startsWith("/api/admin/members/invitations"))
+        }
+
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
     }
@@ -521,6 +602,7 @@ describe("Members screen", () => {
         target: { value: "Reason read" },
       });
       fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+
       return view;
     }
 
@@ -534,19 +616,19 @@ describe("Members screen", () => {
     };
 
     it("shows only the issuer's returned handoff, clears it on dismissal and keeps it out of cached reads", async () => {
-      const handoffUrl =
-        "https://staff.asymmetric.al/invite/" +
-        "a".repeat(32) +
-        "#" +
-        "b".repeat(43);
+      const handoffUrl = `https://staff.asymmetric.al/invite/${"a".repeat(
+        32,
+      )}#${"b".repeat(43)}`;
+
       answering({
         ok: true,
         body: { invitation: created, delivery: "handoff", handoffUrl },
       });
       const view = await invite();
-      const field = await view.findByLabelText<HTMLInputElement>(
-        "Private invitation link",
-      );
+
+      const field = await view.findByLabelText("Private invitation link");
+      assert.instanceOf(field, HTMLInputElement);
+
       expect(field.value === handoffUrl && field.readOnly).toBe(true);
       expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
       expect(
@@ -555,8 +637,8 @@ describe("Members screen", () => {
             .getQueryCache()
             .getAll()
             .map((q) => q.state.data),
-        ).includes(handoffUrl),
-      ).toBe(false);
+        ),
+      ).not.toContain(handoffUrl);
       fireEvent.click(view.getByRole("button", { name: "Done" }));
       fireEvent.click(view.getByRole("button", { name: /invite member/i }));
       expect(view.queryByLabelText("Private invitation link")).toBeNull();
@@ -585,7 +667,7 @@ describe("Members screen", () => {
         },
       });
       const view = await invite();
-      expect(await view.findByText("Invitation created")).toBeTruthy();
+      await expect(view.findByText("Invitation created")).resolves.toBeTruthy();
       expect((await view.findByRole("alert")).textContent).toBe(
         "The invitation was created, but its email wasn’t confirmed sent. Revoke it before you invite this person again.",
       );
@@ -597,33 +679,37 @@ describe("Members screen", () => {
     it("never says the invitation was not created when the route created it but its answer cannot be read", async () => {
       answering({ ok: true, body: { invitation: created, delivery: "maybe" } });
       const view = await invite();
-      expect(
-        await view.findByText(
+      await expect(
+        view.findByText(
           "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.",
         ),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(view.queryByText("Could not create invitation.")).toBeNull();
     });
 
     it("shows the route's own refusal only when it is text, and its fixed words otherwise", async () => {
       answering({ ok: false, body: { error: { message: "not text" } } });
       const view = await invite();
-      expect(
-        await view.findByText("Could not create invitation."),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("Could not create invitation."),
+      ).resolves.toBeTruthy();
     });
 
     it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
       fetchMock.mockImplementation(async (url: string) => {
-        if (String(url).startsWith("/api/admin/members/invitations"))
+        if (url.startsWith("/api/admin/members/invitations")) {
           return {
             ok: true,
             json: async () => ({ invitations: [{ id: "inv-bad", email: 7 }] }),
           };
+        }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
       const view = show();
-      expect(await view.findByText("Could not load invitations")).toBeTruthy();
+      await expect(
+        view.findByText("Could not load invitations"),
+      ).resolves.toBeTruthy();
     });
   });
 
@@ -662,7 +748,7 @@ describe("Members screen", () => {
       fetchMock.mockImplementation(async (url: string) => ({
         ok: true,
         json: async () =>
-          String(url).includes("/invitations")
+          url.includes("/invitations")
             ? {
                 invitations: [
                   {
@@ -688,25 +774,28 @@ describe("Members screen", () => {
       expect(
         (await view.findByText(new RegExp(copy, "i"))).textContent,
       ).toContain(copy);
-      if (!["sent", "waiting"].includes(delivery))
-        expect(
-          view.getByText(/revoke this invitation and invite again/i),
-        ).toBeTruthy();
+
+      expect(
+        view.queryByText(/revoke this invitation and invite again/i) !== null,
+      ).toBe(!["sent", "waiting"].includes(delivery));
     },
   );
+
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
-    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const calls: { url: string; method: string; body: unknown }[] = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
+      const body = init?.body;
       calls.push({
-        url: String(url),
+        url,
         method,
-        body: init?.body ? JSON.parse(String(init.body)) : null,
+        body:
+          body === undefined || body === null || body === ""
+            ? null
+            : JSON.parse(z.string().parse(body)),
       });
-      if (
-        String(url) === "/api/admin/members/invitations" &&
-        method === "GET"
-      ) {
+
+      if (url === "/api/admin/members/invitations" && method === "GET") {
         return {
           ok: true,
           json: async () => ({
@@ -728,8 +817,9 @@ describe("Members screen", () => {
           }),
         };
       }
+
       if (
-        String(url) === "/api/admin/members/invitations/inv-pending-1/revoke" &&
+        url === "/api/admin/members/invitations/inv-pending-1/revoke" &&
         method === "POST"
       ) {
         return {
@@ -744,7 +834,8 @@ describe("Members screen", () => {
           }),
         };
       }
-      if (String(url) === "/api/admin/members/role" && method === "POST") {
+
+      if (url === "/api/admin/members/role" && method === "POST") {
         return {
           ok: true,
           json: async () => ({
@@ -762,6 +853,7 @@ describe("Members screen", () => {
           }),
         };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -784,7 +876,7 @@ describe("Members screen", () => {
     });
 
     const view = show();
-    expect(await view.findByText("pending@example.org")).toBeTruthy();
+    await expect(view.findByText("pending@example.org")).resolves.toBeTruthy();
 
     fireEvent.click(
       view.getByRole("button", {
@@ -820,6 +912,7 @@ describe("Members screen", () => {
       const roleCall = calls.find(
         (c) => c.url === "/api/admin/members/role" && c.method === "POST",
       );
+
       expect(roleCall?.body).toMatchObject({
         membershipId: "00000000-0000-4000-8000-00000000a0a3",
         expectedUpdatedAt: "2026-11-23T09:12:34.567890+00:00",
@@ -830,9 +923,10 @@ describe("Members screen", () => {
 
   it("offers no Change role or Revoke on any row of the signed-in person, and Give up admin only on the current administrator row", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -891,7 +985,7 @@ describe("Members screen", () => {
     });
 
     const view = show();
-    expect(await view.findAllByText("Ada Admin")).toHaveLength(3);
+    await expect(view.findAllByText("Ada Admin")).resolves.toHaveLength(3);
     expect(
       view.getByRole("button", { name: "Change role for Sam Staff" }),
     ).toBeTruthy();
@@ -910,13 +1004,17 @@ describe("Members screen", () => {
   it("distinguishes a failed load from no members and retries", async () => {
     fetchMock.mockResolvedValue({ ok: false });
     const view = show();
-    expect(await view.findByText("Could not load members")).toBeTruthy();
+    await expect(
+      view.findByText("Could not load members"),
+    ).resolves.toBeTruthy();
     expect(view.queryByText("No members found")).toBeNull();
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({ users: [] }),
     });
-    fireEvent.click(view.getAllByRole("button", { name: "Retry" })[0]!);
+    const entry = view.getAllByRole("button", { name: "Retry" })[0];
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     await view.findByText("No members found");
   });
 
@@ -927,9 +1025,10 @@ describe("Members screen", () => {
     "says members couldn't be read when a person carries %s this screen does not know, never hiding that person or guessing their subrole",
     async (_, values) => {
       fetchMock.mockImplementation(async (url: string) => {
-        if (String(url).startsWith("/api/admin/members/invitations")) {
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return {
           ok: true,
           json: async () => ({
@@ -951,7 +1050,9 @@ describe("Members screen", () => {
       });
 
       const view = show();
-      expect(await view.findByText("Could not load members")).toBeTruthy();
+      await expect(
+        view.findByText("Could not load members"),
+      ).resolves.toBeTruthy();
       expect(view.queryByText("Sam Staff")).toBeNull();
       expect(view.queryByText("No members found")).toBeNull();
     },
@@ -959,13 +1060,14 @@ describe("Members screen", () => {
 
   it("reads beyond the first 100-member page", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return {
         ok: true,
         json: async () => ({
-          users: String(url).includes("offset=0")
+          users: url.includes("offset=0")
             ? Array.from({ length: 100 }, (_, i) => ({
                 id: `s${i}`,
                 membership_id: `m${i}`,
@@ -998,27 +1100,26 @@ describe("Members screen", () => {
     show();
     await waitFor(() =>
       expect(
-        fetchMock.mock.calls.some(([url]) =>
-          String(url).includes("offset=100"),
-        ),
+        fetchMock.mock.calls.some(([url]) => url.includes("offset=100")),
       ).toBe(true),
     );
   });
 
   describe("a refused role change is read through the members routes' refusal envelope (CodeRabbit on pull request 3015, discussion r4812343470)", () => {
-    function refusingRoleChange(answer: { status: number; body: unknown }) {
+    function refusingRoleChange(answer: { status: number; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-        if (
-          String(url) === "/api/admin/members/role" &&
-          init?.method === "POST"
-        )
+        if (url === "/api/admin/members/role" && init?.method === "POST") {
           return {
             ok: false,
             status: answer.status,
             json: async () => answer.body,
           };
-        if (String(url).startsWith("/api/admin/members/invitations"))
+        }
+
+        if (url.startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
         return {
           ok: true,
           json: async () => ({
@@ -1050,6 +1151,7 @@ describe("Members screen", () => {
         target: { value: "Promote Sam" },
       });
       fireEvent.click(view.getByRole("button", { name: /save role/i }));
+
       return view;
     }
 
@@ -1062,9 +1164,9 @@ describe("Members screen", () => {
         },
       });
       const view = await changeRole();
-      expect(
-        await view.findByText("This membership changed since you opened it."),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("This membership changed since you opened it."),
+      ).resolves.toBeTruthy();
       expect(view.getByRole("button", { name: "Reload members" })).toBeTruthy();
     });
 
@@ -1077,9 +1179,9 @@ describe("Members screen", () => {
         },
       });
       const view = await changeRole();
-      expect(
-        await view.findByText("Could not update member role."),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("Could not update member role."),
+      ).resolves.toBeTruthy();
       expect(view.getByRole("button", { name: "Reload members" })).toBeTruthy();
     });
 
@@ -1100,7 +1202,7 @@ describe("Members screen", () => {
     ])("offers no Reload members for %s", async (_case, status, body) => {
       refusingRoleChange({ status, body });
       const view = await changeRole();
-      expect(await view.findByText("Role not changed.")).toBeTruthy();
+      await expect(view.findByText("Role not changed.")).resolves.toBeTruthy();
       expect(view.queryByRole("button", { name: "Reload members" })).toBeNull();
     });
   });
@@ -1109,6 +1211,7 @@ describe("Members screen", () => {
 describe("a members write whose outcome is unknown is never offered again until the list has been read (rule A)", () => {
   const UNKNOWN_CHANGE =
     "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
   const UNKNOWN_INVITATION =
     "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
@@ -1141,31 +1244,44 @@ describe("a members write whose outcome is unknown is never offered again until 
 
   function unavailable(element: HTMLElement) {
     return (
-      (element as HTMLButtonElement).disabled ||
+      ("disabled" in element && element.disabled === true) ||
       element.getAttribute("aria-disabled") === "true"
     );
   }
 
   function serving(write: {
     url: string;
-    answer: () => Promise<unknown>;
-    secondUsers?: Promise<unknown>;
-    secondInvitations?: Promise<unknown>;
+    answer: () => Promise<MemberReply>;
+    secondUsers?: Promise<MemberReply>;
+    secondInvitations?: Promise<MemberReply>;
   }) {
     const reads = { users: 0, invitations: 0 };
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
-      if (String(url) === write.url && method === "POST") return write.answer();
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+
+      if (url === write.url && method === "POST") {
+        return await write.answer();
+      }
+
+      if (url.startsWith("/api/admin/members/invitations")) {
         reads.invitations += 1;
-        if (reads.invitations > 1 && write.secondInvitations)
-          return write.secondInvitations;
+
+        if (reads.invitations > 1 && write.secondInvitations) {
+          return await write.secondInvitations;
+        }
+
         return { ok: true, json: async () => ({ invitations: [pending] }) };
       }
+
       reads.users += 1;
-      if (reads.users > 1 && write.secondUsers) return write.secondUsers;
+
+      if (reads.users > 1 && write.secondUsers) {
+        return await write.secondUsers;
+      }
+
       return { ok: true, json: async () => ({ users: [sam("finance")] }) };
     });
+
     return reads;
   }
 
@@ -1179,12 +1295,26 @@ describe("a members write whose outcome is unknown is never offered again until 
     });
   }
 
-  function thrown(): Promise<unknown> {
+  function thrown(): Promise<never> {
     return Promise.reject(new TypeError("Failed to fetch"));
   }
 
-  function unanswered(): Promise<unknown> {
+  function unanswered(): Promise<never> {
     return new Promise(() => {});
+  }
+
+  function rolePosts() {
+    return fetchMock.mock.calls
+      .filter(
+        ([url, init]) =>
+          url === "/api/admin/members/role" && init?.method === "POST",
+      )
+      .map(([, init]) => {
+        const body = init?.body;
+        const post: unknown = JSON.parse(z.string().parse(body));
+
+        return z.record(z.string(), z.unknown()).parse(post);
+      });
   }
 
   async function changeRole() {
@@ -1196,11 +1326,13 @@ describe("a members write whose outcome is unknown is never offered again until 
       target: { value: "Promote Sam" },
     });
     fireEvent.click(view.getByRole("button", { name: /save role/i }));
+
     return view;
   }
 
   it("keeps the role change open and unavailable after a cut-off answer, reads the list again at once, then offers it once the read succeeds, and the next save sends the same change against the version the read showed", async () => {
-    let answerUsers: (value: unknown) => void = () => {};
+    let answerUsers: (value: MemberReply) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/role",
       answer: cutOff,
@@ -1208,13 +1340,14 @@ describe("a members write whose outcome is unknown is never offered again until 
         answerUsers = resolve;
       }),
     });
+
     const view = await changeRole();
 
     await waitFor(() => expect(reads.users).toBe(2));
     expect(unavailable(view.getByRole("button", { name: /save role/i }))).toBe(
       true,
     );
-    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
 
     answerUsers({ ok: true, json: async () => ({ users: [sam("finance")] }) });
 
@@ -1250,6 +1383,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       target: { value: "Mistyped address" },
     });
     fireEvent.click(view.getByRole("button", { name: /^revoke invitation$/i }));
+
     return view;
   }
 
@@ -1273,12 +1407,20 @@ describe("a members write whose outcome is unknown is never offered again until 
     async ({ url, list, start, action }) => {
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
-        if (String(path) === url && init?.method === "POST") return cutOff();
-        const read = String(path).startsWith("/api/admin/members/invitations")
+        if (path === url && init?.method === "POST") {
+          return await cutOff();
+        }
+
+        const read = path.startsWith("/api/admin/members/invitations")
           ? "invitations"
           : "users";
+
         reads[read] += 1;
-        if (read === list && reads[read] === 2) return { ok: false };
+
+        if (read === list && reads[read] === 2) {
+          return { ok: false };
+        }
+
         return read === "users"
           ? { ok: true, json: async () => ({ users: [sam("finance")] }) }
           : { ok: true, json: async () => ({ invitations: [pending] }) };
@@ -1286,7 +1428,9 @@ describe("a members write whose outcome is unknown is never offered again until 
       const view = await start();
       const dialog = await view.findByRole("dialog");
 
-      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(READ_FAILED_TOO),
+      ).resolves.toBeTruthy();
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Read again" }),
       );
@@ -1309,6 +1453,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       target: { value: "Left the organization" },
     });
     fireEvent.click(view.getByRole("button", { name: "Revoke membership" }));
+
     return view;
   }
 
@@ -1370,9 +1515,10 @@ describe("a members write whose outcome is unknown is never offered again until 
         secondUsers: list === "users" ? unanswered() : undefined,
         secondInvitations: list === "invitations" ? unanswered() : undefined,
       });
+
       const view = await start();
 
-      expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+      await expect(view.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
       await waitFor(() => expect(reads[list]).toBe(2));
     },
   );
@@ -1383,9 +1529,10 @@ describe("a members write whose outcome is unknown is never offered again until 
       answer: thrown,
       secondUsers: unanswered(),
     });
+
     const view = await changeRole();
 
-    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
     expect(view.queryByText("Failed to fetch")).toBeNull();
     expect(
       view.queryByText("Could not reach the server. Try again."),
@@ -1399,6 +1546,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       answer: thrown,
       secondUsers: unanswered(),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: "Revoke Sam Staff" }),
@@ -1408,7 +1556,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     });
     fireEvent.click(view.getByRole("button", { name: "Revoke membership" }));
 
-    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
     expect(
       view.queryByText("Could not reach the server. Try again."),
     ).toBeNull();
@@ -1421,6 +1569,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       answer: thrown,
       secondInvitations: unanswered(),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", {
@@ -1432,7 +1581,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     });
     fireEvent.click(view.getByRole("button", { name: /^revoke invitation$/i }));
 
-    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
     expect(
       view.queryByText("Could not reach the server. Try again."),
     ).toBeNull();
@@ -1448,6 +1597,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         json: async () => ({ users: [] }),
       }),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: "Revoke Sam Staff" }),
@@ -1474,6 +1624,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         json: async () => ({ invitations: [] }),
       }),
     });
+
     const view = await revokeInvitation();
 
     await waitFor(() => expect(reads.invitations).toBe(2));
@@ -1487,11 +1638,13 @@ describe("a members write whose outcome is unknown is never offered again until 
   it("says an invitation that threw after it was sent may have been created, and reads the invitations again", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const reads = serving({
       url: "/api/admin/members/invitations",
       answer: thrown,
       secondInvitations: unanswered(),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: /invite member/i }),
@@ -1504,7 +1657,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     });
     fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
 
-    expect(await view.findByText(UNKNOWN_INVITATION)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN_INVITATION)).resolves.toBeTruthy();
     expect(
       view.queryByText("Could not reach the server. Try again."),
     ).toBeNull();
@@ -1513,18 +1666,9 @@ describe("a members write whose outcome is unknown is never offered again until 
 
   const CHANGED_AT = "2026-12-06T08:00:00.000000+00:00";
 
-  function rolePosts() {
-    return fetchMock.mock.calls
-      .filter(
-        ([url, init]) =>
-          String(url) === "/api/admin/members/role" &&
-          (init as RequestInit | undefined)?.method === "POST",
-      )
-      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-  }
-
   it("never shows the member's old role or offers their row while the change is unconfirmed (note 4)", async () => {
-    let answerUsers: (value: unknown) => void = () => {};
+    let answerUsers: (value: MemberReply) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/role",
       answer: cutOff,
@@ -1532,11 +1676,12 @@ describe("a members write whose outcome is unknown is never offered again until 
         answerUsers = resolve;
       }),
     });
+
     const view = await changeRole();
     await waitFor(() => expect(reads.users).toBe(2));
     fireEvent.click(view.getByRole("button", { name: /^cancel$/i }));
 
-    expect(await view.findByText("Not confirmed")).toBeTruthy();
+    await expect(view.findByText("Not confirmed")).resolves.toBeTruthy();
     expect(
       unavailable(
         view.getByRole("button", { name: "Change role for Sam Staff" }),
@@ -1562,7 +1707,8 @@ describe("a members write whose outcome is unknown is never offered again until 
   });
 
   it("keeps the open editor on the row the read returned, so a save after it is checked against what is stored (note 4)", async () => {
-    let answerUsers: (value: unknown) => void = () => {};
+    let answerUsers: (value: MemberReply) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/role",
       answer: cutOff,
@@ -1570,6 +1716,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         answerUsers = resolve;
       }),
     });
+
     const view = await changeRole();
     await waitFor(() => expect(reads.users).toBe(2));
 
@@ -1597,7 +1744,8 @@ describe("a members write whose outcome is unknown is never offered again until 
   it("keeps an invitation unconfirmed when its dialog was cancelled while the request was in flight, and Create invitation stays unavailable on reopen (note 9)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    let answerInvite: (value: unknown) => void = () => {};
+    let answerInvite: (value: MemberReply) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/invitations",
       answer: () =>
@@ -1606,6 +1754,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         }),
       secondInvitations: new Promise(() => {}),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: /invite member/i }),
@@ -1629,7 +1778,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     });
 
     await waitFor(() => expect(reads.invitations).toBe(2));
-    expect(await view.findByText(UNKNOWN_INVITATION)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN_INVITATION)).resolves.toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: /invite member/i }));
     expect(
       unavailable(
@@ -1642,7 +1791,7 @@ describe("a members write whose outcome is unknown is never offered again until 
 describe("AL-2676: Members screen displays revoked invitations and their revocation reason", () => {
   it("shows revoked invitations with Revoked status and revocation_reason alongside pending invitations, with no revoke action button on revoked rows", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return {
           ok: true,
           json: async () => ({
@@ -1682,17 +1831,22 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
           }),
         };
       }
+
       return { ok: true, json: async () => ({ users: [] }) };
     });
 
     const view = show();
-    expect(await view.findByText("still-pending@example.org")).toBeTruthy();
+    await expect(
+      view.findByText("still-pending@example.org"),
+    ).resolves.toBeTruthy();
+
     const revokedHeading = await view.findByRole("heading", {
       name: "Revoked invitations",
     });
+
     const revokedSection = revokedHeading.closest("section");
-    expect(revokedSection).not.toBeNull();
-    const scoped = within(revokedSection!);
+    assert.isNotNull(revokedSection);
+    const scoped = within(revokedSection);
     expect(scoped.getByText("blocked-admin@example.org")).toBeTruthy();
     expect(scoped.getByText("Revoked")).toBeTruthy();
     expect(
@@ -1705,7 +1859,7 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
 
   it("shows No pending invitations while still displaying revoked invitations and handles null revocation_reason cleanly", async () => {
     fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith("/api/admin/members/invitations")) {
+      if (url.startsWith("/api/admin/members/invitations")) {
         return {
           ok: true,
           json: async () => ({
@@ -1729,12 +1883,17 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
           }),
         };
       }
+
       return { ok: true, json: async () => ({ users: [] }) };
     });
 
     const view = show();
-    expect(await view.findByText("No pending invitations.")).toBeTruthy();
-    expect(await view.findByText("legacy-revoked@example.org")).toBeTruthy();
+    await expect(
+      view.findByText("No pending invitations."),
+    ).resolves.toBeTruthy();
+    await expect(
+      view.findByText("legacy-revoked@example.org"),
+    ).resolves.toBeTruthy();
     expect(view.getByText("Revoked")).toBeTruthy();
     expect(view.queryByText("null")).toBeNull();
   });

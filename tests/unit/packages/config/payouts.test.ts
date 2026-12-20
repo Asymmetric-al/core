@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   getClientSafePayoutFeatureConfig,
-  type PayoutFeatureEnv,
   resolvePayoutFeatureConfig,
 } from "../../../../packages/config/payouts";
+import type { PayoutFeatureEnv } from "../../../../packages/config/payouts";
 
 describe("payout feature config", () => {
   it("keeps payouts disabled by default", () => {
@@ -100,8 +100,9 @@ describe("payout feature config", () => {
   it("keeps payout resolvers off the shared config barrel", async () => {
     const configRoot = await readFile(
       new URL("../../../../packages/config/index.ts", import.meta.url),
-      "utf8",
+      "utf-8",
     );
+
     const payoutReexports = [
       ...configRoot.matchAll(
         /export\s+(type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+["']\.\/payouts["'];/g,

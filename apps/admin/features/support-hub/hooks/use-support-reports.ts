@@ -8,6 +8,7 @@ import { useSupportTeams } from "./use-support-agents";
 import { useSupportBusinessHours } from "./use-support-inbox-settings";
 import { useSupportLabels } from "./use-support-labels";
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { buildReportSeries } from "../lib/report-aggregations";
 
@@ -18,7 +19,7 @@ interface UseSupportReportsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome[]>;
 }
 
 interface UseSupportReportOptions {
@@ -42,9 +43,10 @@ export function useSupportReport(
       request.scope.kind === "inbox" ? (request.scope.id ?? null) : null,
     ),
     queryFn: async () =>
-      supportApiGet("/api/admin/support/reports", supportReportsAnswer),
+      await supportApiGet("/api/admin/support/reports", supportReportsAnswer),
     ...supportApiQueryDefaults,
   });
+
   const labels = useSupportLabels();
   const businessHours = useSupportBusinessHours();
   const teams = useSupportTeams();
@@ -56,6 +58,7 @@ export function useSupportReport(
       (businessHours.data ?? []).find((row) => row.isDefault) ??
       (businessHours.data ?? [])[0] ??
       null;
+
     return buildReportSeries(request, {
       conversations: query.data?.conversations ?? [],
       messages: query.data?.messages ?? [],
@@ -77,11 +80,13 @@ export function useSupportReport(
     labels.isLoading ||
     businessHours.isLoading ||
     (teamScope && (teams.isLoading || !teamSelected));
+
   const isReady =
     query.isSuccess &&
     labels.isReady &&
     businessHours.isReady &&
     (!teamScope || (teams.isReady && teamSelected));
+
   const isError =
     query.isError ||
     labels.isError ||
@@ -89,11 +94,12 @@ export function useSupportReport(
     (teamScope && teams.isError);
 
   const refetch = async () =>
-    Promise.all([
+    await Promise.all([
       ...(query.isError ? [query.refetch()] : []),
       ...(labels.isError ? [labels.refetch()] : []),
       ...(businessHours.isError ? [businessHours.refetch()] : []),
       ...(teamScope && teams.isError ? [teams.refetch()] : []),
     ]);
+
   return { data, isLoading, isReady, isError, refetch };
 }

@@ -25,8 +25,10 @@ function inAppLink(event: MouseEvent) {
   ) {
     return null;
   }
+
   const link =
     event.target instanceof Element ? event.target.closest("a[href]") : null;
+
   if (
     !(link instanceof HTMLAnchorElement) ||
     link.target === "_blank" ||
@@ -34,12 +36,18 @@ function inAppLink(event: MouseEvent) {
   ) {
     return null;
   }
+
   const url = new URL(link.href, window.location.href);
   const here = window.location;
-  if (url.origin !== here.origin) return null;
+
+  if (url.origin !== here.origin) {
+    return null;
+  }
+
   if (url.pathname === here.pathname && url.search === here.search) {
     return null;
   }
+
   return link;
 }
 
@@ -57,25 +65,42 @@ export function UnsavedChangesGuard({
 }) {
   const [pendingLink, setPendingLink] =
     React.useState<HTMLAnchorElement | null>(null);
+
   const leaving = React.useRef(false);
 
-  React.useEffect(() => {
-    if (!when) return;
+  React.useEffect((): (() => void) | undefined => {
+    if (!when) {
+      return undefined;
+    }
+
     const holdNavigation = (event: MouseEvent) => {
-      if (leaving.current) return;
+      if (leaving.current) {
+        return;
+      }
+
       const link = inAppLink(event);
-      if (!link) return;
+
+      if (!link) {
+        return;
+      }
+
       event.preventDefault();
       setPendingLink(link);
     };
+
     document.addEventListener("click", holdNavigation, true);
+
     return () => document.removeEventListener("click", holdNavigation, true);
   }, [when]);
 
   const leave = () => {
     const link = pendingLink;
     setPendingLink(null);
-    if (!link?.isConnected) return;
+
+    if (!link?.isConnected) {
+      return;
+    }
+
     leaving.current = true;
     link.click();
     leaving.current = false;
@@ -85,7 +110,9 @@ export function UnsavedChangesGuard({
     <AlertDialog
       open={pendingLink !== null}
       onOpenChange={(open) => {
-        if (!open) setPendingLink(null);
+        if (!open) {
+          setPendingLink(null);
+        }
       }}
     >
       <AlertDialogContent>

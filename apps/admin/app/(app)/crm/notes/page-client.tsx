@@ -94,10 +94,11 @@ import {
 } from "../crm-display";
 import { crmVirtualOptions, useCrmVirtualAllowance } from "../crm-virtual";
 import { useCrmGridLayout } from "../use-crm-grid-layout";
+import { runDetached } from "../../_lib/route-guards";
 
 import type { CrmNoteRow } from "@asym/database/hooks";
 import type { DataGridRow } from "@asym/ui/components/data-grid-panel";
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
 
 import {
   CRM_NOTES_PAGE_META,
@@ -108,12 +109,13 @@ import {
 const NOTE_ROW_HEIGHT = 68;
 
 /** Server sort choices for phones, where the table headers are not shown. */
-const CRM_NOTE_SORT_LABELS: Record<string, string> = {
+const CRM_NOTE_SORT_LABELS = {
   "updatedAt:desc": "Updated: newest",
   "updatedAt:asc": "Updated: oldest",
   "title:asc": "Title: A–Z",
   "title:desc": "Title: Z–A",
-};
+} satisfies Record<string, string>;
+
 const TITLE_MAX = 160;
 const NOTE_TITLE_FIELD_ID = "crm-note-title";
 
@@ -138,7 +140,9 @@ function CrmNoteMobileRow({
               className="after:absolute after:inset-0"
               onClick={() => onOpen(note)}
             >
-              <span className="truncate text-sm font-medium">{note.title}</span>
+              <span className="text-sm font-medium wrap-anywhere whitespace-normal">
+                {note.title}
+              </span>
             </DataGridRowPrimary>
             <CrmNoteRestrictedBadge note={note} />
           </div>
@@ -150,7 +154,7 @@ function CrmNoteMobileRow({
               {`Linked to ${note.linkedRecordLabel}`}
             </p>
           ) : null}
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground wrap-anywhere">
             {note.authorName || "Mission Control"} ·{" "}
             {formatCrmDate(note.updatedAt) ?? "—"}
           </p>
@@ -167,7 +171,10 @@ function CrmNotesCount({
   count: number;
   searching: boolean;
 }) {
-  if (count === 0) return null;
+  if (count === 0) {
+    return null;
+  }
+
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
       {`${count} ${count === 1 ? "note" : "notes"}${
@@ -186,8 +193,16 @@ function CrmNoteDialog({
 }) {
   // A long note opens at its title, not scrolled to the Close button.
   const headerRef = useRef<HTMLDivElement>(null);
+
   return (
-    <Dialog open={note !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={note !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
       {note ? (
         // The title, author, linked record and Close stay pinned while a
         // long note (up to 10,000 characters) scrolls between them.
@@ -274,12 +289,15 @@ function crmNoteWriteBlocker(input: {
   if (!input.configured || input.missing.length > 0) {
     return "CRM notes are not available in this environment.";
   }
+
   if (isCrmPermissionError(input.tableError)) {
     return "You need staff CRM access to add notes.";
   }
+
   if (input.isLoading && !input.hasNotes && !input.tableError) {
     return "Checking your CRM access…";
   }
+
   return null;
 }
 
@@ -306,8 +324,10 @@ function CrmNoteComposer({
   const hasInput = title.trim().length > 0 && body.trim().length > 0;
   const canSubmit = hasInput && !writeBlocker;
   const saveHintId = useId();
+
   const saveHint =
     writeBlocker ?? (hasInput ? null : "Add a title and note to save.");
+
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -318,6 +338,7 @@ function CrmNoteComposer({
   // Only parked focus moves on: Safari focuses the form on a button click.
   useLayoutEffect(() => {
     const save = saveRef.current;
+
     if (saveDisabled && document.activeElement === save) {
       if (isCreatingNote) {
         formRef.current?.focus({ preventScroll: true });
@@ -326,16 +347,24 @@ function CrmNoteComposer({
         // A blocked composer disables Title too.
         (writeBlocker ? formRef.current : titleRef.current)?.focus();
       }
+
       return;
     }
-    if (isCreatingNote || !parkedRef.current) return;
+
+    if (isCreatingNote || !parkedRef.current) {
+      return;
+    }
+
     parkedRef.current = false;
-    if (document.activeElement !== formRef.current) return;
+
+    if (document.activeElement !== formRef.current) {
+      return;
+    }
+
     (saveDisabled ? titleRef.current : save)?.focus();
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submitNote() {
     if (!canSubmit) {
       return;
     }
@@ -356,6 +385,11 @@ function CrmNoteComposer({
           error instanceof Error ? error.message : "Unexpected CRM error.",
       });
     }
+  }
+
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    runDetached(submitNote());
   }
 
   return (
@@ -440,7 +474,13 @@ function CrmNoteComposer({
   );
 }
 
-export default function CrmNotesPageClient() {
+const NO_NOTES: CrmNoteRow[] = [];
+
+export function CrmNotesWorkspace({
+  grid,
+}: {
+  grid: ReturnType<typeof useAdminCrmNotesGrid>;
+}) {
   const {
     configured,
     createNote,
@@ -451,16 +491,27 @@ export default function CrmNotesPageClient() {
     loadMore,
     missing,
     mode,
-    notes,
+    notes: loadedRows,
+    hasIncompleteRows,
     onRefresh,
     onSearchChange,
     onSortingChange,
     search,
     sorting,
-    tableError,
+    tableError: queryError,
     totalCount,
-  } = useAdminCrmNotesGrid();
+  } = grid;
+
+  const notes = hasIncompleteRows ? NO_NOTES : loadedRows;
+
+  const tableError =
+    queryError ??
+    (hasIncompleteRows
+      ? new Error("The note list is incomplete. Retry to load it again.")
+      : null);
+
   const isMobile = useIsMobile();
+
   const writeBlocker = crmNoteWriteBlocker({
     configured,
     hasNotes: notes.length > 0,
@@ -468,24 +519,33 @@ export default function CrmNotesPageClient() {
     missing,
     tableError,
   });
+
   const [openNote, setOpenNoteState] = useState<CrmNoteRow | null>(null);
+
   // A save toast lingers a few seconds; on phones it would sit over the
   // bottom of the note just opened, so opening a note clears it.
   const setOpenNote = useCallback((note: CrmNoteRow | null) => {
-    if (note) toast.dismiss();
+    if (note) {
+      toast.dismiss();
+    }
+
     setOpenNoteState(note);
   }, []);
+
   const columns = useMemo(
     () => getCrmNoteColumns({ onOpenNote: setOpenNote }),
     [setOpenNote],
   );
+
   const { panelRef, columnVisibility, columnSizing, onColumnVisibilityChange } =
     useCrmGridLayout({
       columns,
       fillColumnId: CRM_NOTE_FILL_COLUMN_ID,
       tiers: CRM_NOTE_COLUMN_TIERS,
     });
+
   const virtualAllowance = useCrmVirtualAllowance(panelRef);
+
   const table = useTable({
     features: dataGridFeatures,
     data: notes,
@@ -498,7 +558,9 @@ export default function CrmNotesPageClient() {
     // The notes hook pages by cursor; show every loaded note.
     manualPagination: true,
   });
+
   const searching = search.trim().length > 0;
+
   const searchBox = (
     <DataGridSearch
       label="Search CRM notes"
@@ -522,7 +584,9 @@ export default function CrmNotesPageClient() {
             className="xl:hidden"
             disabled={!!writeBlocker}
             onClick={() =>
-              document.getElementById(NOTE_TITLE_FIELD_ID)?.focus()
+              document
+                .querySelector<HTMLElement>(`#${NOTE_TITLE_FIELD_ID}`)
+                ?.focus()
             }
           >
             <Plus aria-hidden="true" />
@@ -591,7 +655,9 @@ export default function CrmNotesPageClient() {
               // An access denial reads "Access required", without a Retry.
               error={crmPanelError(tableError, {
                 resource: "CRM notes",
-                onRetry: () => void onRefresh(),
+                onRetry: () => {
+                  runDetached(onRefresh());
+                },
               })}
               empty={
                 <Empty>
@@ -616,42 +682,40 @@ export default function CrmNotesPageClient() {
                 <CrmNoteMobileRow note={row.original} onOpen={setOpenNote} />
               )}
               toolbar={
-                <>
-                  {isMobile ? (
-                    // Phones keep Refresh beside the search as a named icon
-                    // button; the cards have no headers, so sorting follows.
-                    <>
-                      <div className="flex w-full min-w-0 items-center gap-2">
-                        {searchBox}
-                        <CrmRefreshButton
-                          compact
-                          refreshing={isLoading}
-                          onRefresh={onRefresh}
-                        />
-                      </div>
-                      <DataGridSortSelect
-                        label="Sort notes"
-                        options={CRM_NOTE_SORT_LABELS}
-                        fallback="updatedAt:desc"
-                        sorting={sorting}
-                        onSortingChange={onSortingChange}
-                      />
-                    </>
-                  ) : (
-                    <>
+                isMobile ? (
+                  // Phones keep Refresh beside the search as a named icon
+                  // button; the cards have no headers, so sorting follows.
+                  <>
+                    <div className="flex w-full min-w-0 items-center gap-2">
                       {searchBox}
-                      <DataGridToolbarSpacer />
-                      <div className="ms-auto flex items-center gap-2">
-                        <CrmRefreshButton
-                          refreshing={isLoading}
-                          onRefresh={onRefresh}
-                        />
-                        {/* Columns only exist in the table layout. */}
-                        <DataGridViewOptions table={table} />
-                      </div>
-                    </>
-                  )}
-                </>
+                      <CrmRefreshButton
+                        compact
+                        refreshing={isLoading}
+                        onRefresh={onRefresh}
+                      />
+                    </div>
+                    <DataGridSortSelect
+                      label="Sort notes"
+                      options={CRM_NOTE_SORT_LABELS}
+                      fallback="updatedAt:desc"
+                      sorting={sorting}
+                      onSortingChange={onSortingChange}
+                    />
+                  </>
+                ) : (
+                  <>
+                    {searchBox}
+                    <DataGridToolbarSpacer />
+                    <div className="ms-auto flex items-center gap-2">
+                      <CrmRefreshButton
+                        refreshing={isLoading}
+                        onRefresh={onRefresh}
+                      />
+                      {/* Columns only exist in the table layout. */}
+                      <DataGridViewOptions table={table} />
+                    </div>
+                  </>
+                )
               }
               // Only with something to say: an empty list ends at the card
               // edge rather than a blank footer band.
@@ -685,4 +749,8 @@ export default function CrmNotesPageClient() {
       <CrmNoteDialog note={openNote} onClose={() => setOpenNote(null)} />
     </PageShell>
   );
+}
+
+export default function CrmNotesPageClient() {
+  return <CrmNotesWorkspace grid={useAdminCrmNotesGrid()} />;
 }

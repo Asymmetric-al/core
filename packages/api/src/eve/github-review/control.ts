@@ -19,6 +19,7 @@ function policyTargetKey(input: EveGithubReviewPublicationInput): string {
     .update(publicationTarget(input))
     .digest("hex")
     .slice(0, 32);
+
   return `github_review:${fingerprint}`;
 }
 
@@ -31,11 +32,14 @@ export async function publishEveGithubReview(
     changedPaths: input.changedPaths,
     rawOutput: input.rawOutput,
   });
+
   const prepared = {
     ...preparedReview,
     body: `${preparedReview.body}\n<!-- eve:run:${input.runId} -->`,
   };
+
   const target = publicationTarget(input);
+
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
     action: "github.review.publish",
@@ -49,6 +53,7 @@ export async function publishEveGithubReview(
         identity: input.identity,
         targetKey: policyTargetKey(input),
       });
+
       if (policy.decision !== "allow") {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
@@ -77,12 +82,14 @@ export async function publishEveGithubReview(
             toolName: "github.pull_request_review",
           },
         });
+
         return { published: false, reason: policy.reason } as const;
       }
 
       const reviewFingerprint = createHash("sha256")
         .update(prepared.body)
         .digest("hex");
+
       const auditBase = {
         action: "github.review.publish",
         change: {
@@ -114,6 +121,7 @@ export async function publishEveGithubReview(
         store: dependencies.auditStore,
         event: { ...auditBase, result: "started" },
       });
+
       try {
         await dependencies.postReview(prepared);
       } catch (error) {
@@ -123,6 +131,7 @@ export async function publishEveGithubReview(
         }).catch(() => undefined);
         throw error;
       }
+
       await traceEveAuditEvent({
         store: dependencies.auditStore,
         event: { ...auditBase, result: "succeeded" },
@@ -139,6 +148,7 @@ export async function publishEveGithubReview(
   if (!governed.executed) {
     return { published: false, reason: governed.reason };
   }
+
   return governed.value;
 }
 
@@ -159,5 +169,6 @@ export async function authorizeEveGithubReviewTrigger(input: {
     target: input.target,
     effect: () => true,
   });
+
   return result.executed;
 }

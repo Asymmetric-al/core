@@ -29,7 +29,7 @@ export interface AssignmentRow {
 }
 
 export interface AssignmentReader {
-  listActiveAssignments(): Promise<ReadonlyArray<AssignmentRow>>;
+  readonly listActiveAssignments: () => Promise<readonly AssignmentRow[]>;
 }
 
 export interface SessionIdentity {

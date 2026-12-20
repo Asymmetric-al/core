@@ -33,13 +33,18 @@ type GuardedWindow = Window & { [GUARD]?: true };
 let leaving = false;
 
 function stopSecondPrompt(event: Event) {
-  if (!leaving) return;
+  if (!leaving) {
+    return;
+  }
+
   leaving = false;
   event.stopImmediatePropagation();
 }
 
-function askAgainWhenRestored(event: Event) {
-  if ((event as PageTransitionEvent).persisted) leaving = false;
+function askAgainWhenRestored(event: PageTransitionEvent) {
+  if (event.persisted) {
+    leaving = false;
+  }
 }
 
 /**
@@ -52,7 +57,10 @@ function askAgainWhenRestored(event: Event) {
 export function installWebStudioLeaveGuard(
   target: GuardedWindow = window,
 ): void {
-  if (target[GUARD]) return;
+  if (target[GUARD]) {
+    return;
+  }
+
   target.addEventListener("beforeunload", stopSecondPrompt, { capture: true });
   target.addEventListener("pageshow", askAgainWhenRestored);
   target[GUARD] = true;

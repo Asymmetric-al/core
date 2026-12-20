@@ -13,6 +13,7 @@ import { checkDatabaseUrl } from "../../../scripts/document-cutover/assess-docum
 
 const REF = "readerhost2067ref";
 const OTHER_REF = "otherhost2067ref";
+
 /** Obviously fake, built at runtime; never a real credential. */
 const PASSWORD = ["reader", "host", "2067", "not", "a", "pw"].join("-");
 const HOSTED_ENV = { SUPABASE_URL: `https://${REF}.supabase.co` };
@@ -120,6 +121,7 @@ describe("#2067 review r4334143546 — the hosted reader host is pinned", () => 
       SUPABASE_URL: "http://127.0.0.1:54321",
       DOCUMENT_CUTOVER_DATABASE_URL: `postgresql://document_cutover_reader:${PASSWORD}@127.0.0.1:54322/postgres`,
     });
+
     expect(result).toHaveProperty("config");
   });
 });

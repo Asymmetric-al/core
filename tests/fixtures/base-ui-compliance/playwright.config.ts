@@ -1,17 +1,19 @@
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
+const repositoryRoot = "../../..";
+
 export default defineConfig({
   testDir: "./specs",
-  outputDir: resolve(
-    __dirname,
-    "../../../test-results/base-ui-compliance/playwright",
+  outputDir: path.join(
+    repositoryRoot,
+    "test-results/base-ui-compliance/playwright",
   ),
   timeout: 45_000,
   // Keep the full four-project browser matrix within a bounded suite budget.
   globalTimeout: 600_000,
-  expect: { timeout: 5_000 },
+  expect: { timeout: 5000 },
   fullyParallel: true,
   workers: 2,
   retries: 0,
@@ -21,9 +23,9 @@ export default defineConfig({
     [
       "html",
       {
-        outputFolder: resolve(
-          __dirname,
-          "../../../test-results/base-ui-compliance/report",
+        outputFolder: path.join(
+          repositoryRoot,
+          "test-results/base-ui-compliance/report",
         ),
         open: "never",
       },
@@ -74,10 +76,10 @@ export default defineConfig({
   ],
   webServer: {
     command: "node tests/fixtures/base-ui-compliance/server.mjs",
-    cwd: resolve(__dirname, "../../.."),
+    cwd: repositoryRoot,
     url: "http://127.0.0.1:5198",
     reuseExistingServer: false,
     timeout: 60_000,
-    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
   },
 });

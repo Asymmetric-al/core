@@ -1,4 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  signWebStudioSelection,
+  WEB_STUDIO_TENANT_COOKIE,
+} from "@asym/auth/web-studio";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 /**
  * Payload's server functions in Web Studio (plan 5.2: "A save, upload or
@@ -18,35 +31,121 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const ROW_A = "00000000-0000-4000-8000-0000000000a1";
 const ROW_B = "00000000-0000-4000-8000-0000000000b1";
 
-const request = vi.hoisted(() => ({ headers: new Headers() }));
-const access = vi.hoisted(() => ({
-  selection: { kind: "selected", tenantId: "", assignmentId: "" } as
-    | { kind: "selected"; tenantId: string; assignmentId: string }
-    | { kind: "signed_out" }
-    | { kind: "none" }
-    | { kind: "unavailable" },
-}));
+const request = vi.hoisted(() => ({ headers: new Headers(), selection: "" }));
 
+let unexpected: Error | undefined;
+const userId = "00000000-0000-4000-8000-0000000000c1";
+let unavailable = false;
+
+function sessionCookies() {
+  return [
+    {
+      name: "__Host-sb-127-auth-token",
+      value: JSON.stringify({
+        access_token: "offline-user",
+        refresh_token: "offline-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    },
+  ];
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the document claims independently from the signed selection cookie to exercise mismatched rows without a Next action server.
 vi.mock("next/headers", () => ({
   headers: async () => request.headers,
+  cookies: async () => ({
+    getAll: sessionCookies,
+    get: (name: string) =>
+      name === WEB_STUDIO_TENANT_COOKIE
+        ? { name, value: request.selection }
+        : undefined,
+  }),
 }));
-vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
-  readWebStudioSelection: async () => access.selection,
-}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The live assignment read in this server action depends on a Next render connection that Vitest cannot establish.
+vi.mock("next/server", () => ({ connection: async () => undefined }));
 
 const { runForWebStudioDocument, webStudioServerFunctionRefusal } =
   await import("../../../../apps/admin/src/cms/web-studio-server-function");
 
 function claims(tenant?: string, assignment?: string): Headers {
   const headers = new Headers();
-  if (tenant) headers.set("x-asym-web-studio-tenant", tenant);
-  if (assignment) headers.set("x-asym-web-studio-assignment", assignment);
+
+  if (tenant) {
+    headers.set("x-asym-web-studio-tenant", tenant);
+  }
+
+  if (assignment) {
+    headers.set("x-asym-web-studio-assignment", assignment);
+  }
+
   return headers;
 }
 
-beforeEach(() => {
-  access.selection = { kind: "selected", tenantId: TA, assignmentId: ROW_A };
+beforeEach(async () => {
+  unavailable = false;
   request.headers = claims(TA, ROW_A);
+  request.selection = await signWebStudioSelection(
+    { tenantId: TA, assignmentId: ROW_A },
+    "unit-test-payload-secret",
+  );
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const providerRequest = new Request(input, init);
+      const { url, method } = providerRequest;
+      const project = "http://127.0.0.1:54321";
+
+      if (method === "GET" && url === `${project}/auth/v1/user`) {
+        return Response.json({ id: userId });
+      }
+
+      if (
+        method === "POST" &&
+        url === `${project}/rest/v1/rpc/current_user_assignments`
+      ) {
+        if (unavailable) {
+          return Response.json(
+            { message: "Assignments unavailable" },
+            { status: 500 },
+          );
+        }
+
+        return Response.json([
+          {
+            id: ROW_A,
+            user_id: userId,
+            tenant_id: TA,
+            role: "staff",
+            staff_role: "development",
+            is_tenant_admin: false,
+            updated_at: "1",
+          },
+        ]);
+      }
+
+      if (
+        method === "POST" &&
+        url === `${project}/rest/v1/rpc/current_user_organizations`
+      ) {
+        return Response.json([{ tenant_id: TA, name: "Alpha Mission" }]);
+      }
+
+      unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+      throw unexpected;
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("which server function a Web Studio document may run", () => {
@@ -54,17 +153,19 @@ describe("which server function a Web Studio document may run", () => {
   // ordinary failure, which the person can retry, never a refusal that asks
   // them to choose an organization again.
   it("fails, unrefused, when the person's rows cannot be read: no handler runs", async () => {
-    access.selection = { kind: "unavailable" };
+    unavailable = true;
     const handler = vi.fn();
+
     const failed = await runForWebStudioDocument(handler).catch(
       (error: unknown) => error,
     );
+
     expect(handler).not.toHaveBeenCalled();
     expect(failed).toBeInstanceOf(Error);
-    expect(
-      String((failed as Error & { digest?: string }).digest ?? ""),
-    ).not.toMatch(/ASYM_WEB_STUDIO_REFUSAL/);
-    expect((failed as Error).message).toMatch(/try again/i);
+    assert.instanceOf(failed, Error);
+    const { digest } = z.object({ digest: z.string().nullish() }).parse(failed);
+    expect(digest ?? "").not.toMatch(/ASYM_WEB_STUDIO_REFUSAL/);
+    expect(failed.message).toMatch(/try again/i);
   });
 
   it("runs one from a document rendered for the row the cookie selects", async () => {
@@ -86,15 +187,19 @@ describe("which server function a Web Studio document may run", () => {
     async (_label, headers) => {
       request.headers = headers;
       const handler = vi.fn();
+
       const refused = await runForWebStudioDocument(handler).catch(
         (error: unknown) => error,
       );
+
       expect(handler).not.toHaveBeenCalled();
       expect(refused).toBeInstanceOf(Error);
-      expect((refused as Error & { digest?: string }).digest).toBe(
+      assert.instanceOf(refused, Error);
+      expect(refused).toHaveProperty(
+        "digest",
         "ASYM_WEB_STUDIO_REFUSAL;scope_mismatch",
       );
-      expect((refused as Error).message).toBe(
+      expect(refused.message).toBe(
         "This page was opened for a different organization. Reload the page to continue; nothing was saved.",
       );
     },

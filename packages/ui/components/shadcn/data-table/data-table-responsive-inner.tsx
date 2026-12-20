@@ -8,16 +8,10 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import {
-  type ColumnDef,
-  type Row,
-  type RowData,
-  type Table,
-  dataTableFeatures,
-  useTable,
-} from "./tanstack";
-import { Checkbox } from "../checkbox";
+import { dataTableFeatures, useTable } from "./tanstack";
+import type { ColumnDef, Row, RowData, Table } from "./tanstack";
 import { DataTableCardView } from "./data-table-card-view";
+import { Checkbox } from "../checkbox";
 import { DataTableFloatingBar } from "./data-table-floating-bar";
 import { DataTablePagination } from "./data-table-pagination";
 import {
@@ -29,29 +23,73 @@ import {
   EMPTY_RESPONSIVE_DATA_TABLE_CONFIG,
   EMPTY_RESPONSIVE_FILTER_FIELDS,
   EMPTY_RESPONSIVE_INITIAL_STATE,
-  type DataTableResponsiveProps,
-  type ViewMode,
+} from "./data-table-responsive-types";
+import type {
+  DataTableResponsiveProps,
+  ViewMode,
 } from "./data-table-responsive-types";
 import {
   DataTableSkeleton,
   DataTableLoadingOverlay,
 } from "./data-table-skeleton";
-import {
-  createEmptyFilterState,
-  type AdvancedFilterState,
-} from "./filters/types";
+import { createEmptyFilterState } from "./filters/types";
+import { readRowField } from "./row-field";
+import type { AdvancedFilterState } from "./filters/types";
 import { createAdvancedFilterFn } from "./filters/use-advanced-filter";
 import {
   useDataTableKeyboard,
   getKeyboardNavigationStyles,
-  type UseDataTableKeyboardReturn,
 } from "./hooks/use-data-table-keyboard";
+import type { UseDataTableKeyboardReturn } from "./hooks/use-data-table-keyboard";
 
 import type { UseDataTableStateReturn } from "./hooks/use-data-table-state";
-import type { DataTableConfig, DataTableFilterField } from "./types";
+import type { DataTableConfig } from "./types";
 
-type DataTableResponsiveBodyProps<TData extends RowData, TValue> = Omit<
-  DataTableResponsiveProps<TData, TValue>,
+interface PageRowSelection {
+  getIsAllPageRowsSelected: () => boolean;
+  getIsSomePageRowsSelected: () => boolean;
+  toggleAllPageRowsSelected: (value?: boolean) => void;
+}
+
+interface RowSelection {
+  getIsSelected: () => boolean;
+  toggleSelected: (value?: boolean) => void;
+}
+
+function SelectAllPageRowsHeader({ table }: { table: PageRowSelection }) {
+  return (
+    <Checkbox
+      checked={table.getIsAllPageRowsSelected()}
+      indeterminate={
+        table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()
+      }
+      onCheckedChange={(value) => {
+        table.toggleAllPageRowsSelected(value);
+      }}
+      aria-label="Select all"
+      className="translate-y-0.5"
+    />
+  );
+}
+
+function SelectRowCell({ row }: { row: RowSelection }) {
+  return (
+    <Checkbox
+      checked={row.getIsSelected()}
+      onCheckedChange={(value) => {
+        row.toggleSelected(value);
+      }}
+      aria-label="Select row"
+      className="translate-y-0.5"
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
+
+type DataTableResponsiveBodyProps<TData extends RowData> = Omit<
+  DataTableResponsiveProps<TData>,
   "urlState"
 >;
 
@@ -60,12 +98,17 @@ function resolveResponsiveViewMode(
   preferredViewMode: ViewMode,
 ): ViewMode {
   switch (preferredViewMode) {
-    case "table":
+    case "table": {
       return isMobile ? "card" : "table";
-    case "card":
+    }
+
+    case "card": {
       return "card";
+    }
+
     default: {
       const _exhaustive: never = preferredViewMode;
+
       return _exhaustive;
     }
   }
@@ -86,7 +129,7 @@ function DataTableResponsiveEmptyState() {
   );
 }
 
-function DataTableResponsiveResults<TData extends RowData, TValue>({
+function DataTableResponsiveResults<TData extends RowData>({
   table,
   label,
   tableColumnsLength,
@@ -123,21 +166,15 @@ function DataTableResponsiveResults<TData extends RowData, TValue>({
   virtualRowHeight?: number;
   virtualOverscan?: number;
   virtualContainerHeight?: number | string;
-  rowActions?: DataTableResponsiveProps<TData, TValue>["rowActions"];
-  infiniteScroll?: DataTableResponsiveProps<TData, TValue>["infiniteScroll"];
+  rowActions?: DataTableResponsiveProps<TData>["rowActions"];
+  infiniteScroll?: DataTableResponsiveProps<TData>["infiniteScroll"];
   stickyHeader: boolean;
   isLoading: boolean;
   isMobile: boolean;
   viewMode: ViewMode;
-  mobileCardConfig?: DataTableResponsiveProps<
-    TData,
-    TValue
-  >["mobileCardConfig"];
+  mobileCardConfig?: DataTableResponsiveProps<TData>["mobileCardConfig"];
   enableRowSelection: boolean;
-  getRowActionAriaLabel?: DataTableResponsiveProps<
-    TData,
-    TValue
-  >["getRowActionAriaLabel"];
+  getRowActionAriaLabel?: DataTableResponsiveProps<TData>["getRowActionAriaLabel"];
 }) {
   const showTable = viewMode === "table" && !isMobile;
   const showCards = viewMode === "card" || isMobile;
@@ -198,10 +235,7 @@ function DataTableResponsiveFooter<TData extends RowData>({
   enablePagination: boolean;
   enableRowSelection: boolean;
   table: Table<TData>;
-  floatingBarActions?: DataTableResponsiveProps<
-    TData,
-    unknown
-  >["floatingBarActions"];
+  floatingBarActions?: DataTableResponsiveProps<TData>["floatingBarActions"];
   urlStatePending?: boolean;
 }) {
   return (
@@ -221,14 +255,13 @@ function DataTableResponsiveFooter<TData extends RowData>({
   );
 }
 
-export function DataTableResponsiveInner<TData extends RowData, TValue>({
+export function DataTableResponsiveInner<TData extends RowData>({
   tableState,
   columns,
   data,
   label,
-  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS as DataTableFilterField<TData>[],
+  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
   advancedFilterFields = EMPTY_ADVANCED_FILTER_FIELDS,
-  searchKey,
   searchColumnId,
   searchPlaceholder,
   config = EMPTY_RESPONSIVE_DATA_TABLE_CONFIG,
@@ -251,14 +284,10 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
   emptyState,
   toolbar,
   devtoolsKey,
-  initialState = EMPTY_RESPONSIVE_INITIAL_STATE as NonNullable<
-    DataTableResponsiveProps<TData, TValue>["initialState"]
-  >,
-}: DataTableResponsiveBodyProps<TData, TValue> & {
+  initialState = EMPTY_RESPONSIVE_INITIAL_STATE,
+}: DataTableResponsiveBodyProps<TData> & {
   tableState: UseDataTableStateReturn;
 }) {
-  const toolbarSearchColumnId = searchColumnId ?? searchKey;
-
   const {
     enableRowSelection = true,
     enableColumnVisibility = true,
@@ -285,45 +314,25 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
 
   const [preferredViewMode, setPreferredViewMode] =
     React.useState(defaultViewMode);
+
   const isMobile = useMediaQuery(`(max-width: ${mobileBreakpoint - 1}px)`);
   // Narrow viewports always render cards; derive the coercion instead of
   // writing it back into state so the user's table preference survives a
   // resize back to desktop.
   const viewMode = resolveResponsiveViewMode(isMobile, preferredViewMode);
+
   const resolvedEnableVirtualization =
     enableVirtualization ?? configVirtualizationEnabled;
+
   const [advancedFilter, setAdvancedFilter] = React.useState(
     initialState.advancedFilter ?? createEmptyFilterState(),
   );
 
-  const selectColumn = React.useMemo<ColumnDef<TData, unknown>>(
+  const selectColumn = React.useMemo<ColumnDef<TData>>(
     () => ({
       id: "select",
-      header: ({ table }) => (
-        <Checkbox
-          checked={table.getIsAllPageRowsSelected()}
-          indeterminate={
-            table.getIsSomePageRowsSelected() &&
-            !table.getIsAllPageRowsSelected()
-          }
-          onCheckedChange={(value) => {
-            table.toggleAllPageRowsSelected(!!value);
-          }}
-          aria-label="Select all"
-          className="translate-y-0.5"
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => {
-            row.toggleSelected(!!value);
-          }}
-          aria-label="Select row"
-          className="translate-y-0.5"
-          onClick={(e) => e.stopPropagation()}
-        />
-      ),
+      header: SelectAllPageRowsHeader,
+      cell: SelectRowCell,
       enableSorting: false,
       enableHiding: false,
       size: 48,
@@ -334,42 +343,40 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     [],
   );
 
-  const tableColumns = React.useMemo<ColumnDef<TData, unknown>[]>(() => {
-    // Columns with heterogeneous TValue collapse to `unknown` for the engine,
-    // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    const baseColumns = columns as ColumnDef<TData, unknown>[];
+  const tableColumns = React.useMemo<ColumnDef<TData>[]>(() => {
     if (enableRowSelection) {
-      return [selectColumn, ...baseColumns];
+      return [selectColumn, ...columns];
     }
-    return baseColumns;
+
+    return columns;
   }, [columns, enableRowSelection, selectColumn]);
 
-  const advancedFilterFn = React.useMemo(() => {
-    if (!enableAdvancedFilters || advancedFilter.conditions.length === 0) {
-      return undefined;
-    }
-    return createAdvancedFilterFn<TData>(advancedFilter);
-  }, [enableAdvancedFilters, advancedFilter]);
+  const advancedFilterFn = React.useMemo(
+    () =>
+      enableAdvancedFilters && advancedFilter.conditions.length > 0
+        ? createAdvancedFilterFn<TData>(advancedFilter)
+        : null,
+    [enableAdvancedFilters, advancedFilter],
+  );
 
   const filteredData = React.useMemo(() => {
-    if (!advancedFilterFn) return data;
-    return data.filter((row) =>
-      advancedFilterFn(row, (r, columnId) => {
-        const original = r as Record<string, unknown>;
-        return original[columnId];
-      }),
-    );
+    if (advancedFilterFn === null) {
+      return data;
+    }
+
+    return data.filter((row) => advancedFilterFn(row, readRowField));
   }, [data, advancedFilterFn]);
 
   const resolvedRowCount = rowCount ?? undefined;
+
   const resolvedPageCount =
-    rowCount == null ? (pageCount ?? undefined) : undefined;
+    rowCount === undefined ? (pageCount ?? undefined) : undefined;
 
   React.useEffect(() => {
     if (
       process.env.NODE_ENV !== "production" &&
-      rowCount != null &&
-      pageCount != null
+      rowCount !== undefined &&
+      pageCount !== undefined
     ) {
       console.warn(
         "[asym/ui] DataTableResponsive received both rowCount and pageCount. pageCount is ignored because rowCount is authoritative. Pass only one of these props.",
@@ -410,7 +417,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     enabled: enableKeyboardNavigation && viewMode === "table",
     onEnterRow: (row) => {
       if (onRowClick) {
-        onRowClick(row as Row<TData>);
+        onRowClick(row);
       }
     },
     enableRowSelection,
@@ -440,7 +447,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
         advancedFilterFields={advancedFilterFields}
         advancedFilter={advancedFilter}
         onAdvancedFilterChange={handleAdvancedFilterChange}
-        searchKey={toolbarSearchColumnId}
+        searchKey={searchColumnId}
         searchPlaceholder={searchPlaceholder}
         enableColumnVisibility={enableColumnVisibility}
         enableAdvancedFilters={enableAdvancedFilters}

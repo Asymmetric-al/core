@@ -43,7 +43,7 @@ const CRM_RELATIONSHIP_SPARSE_COLUMNS = {
   commitmentAmountCents: false,
 } as const;
 
-const CRM_RELATIONSHIP_NARROW_TIERS: Array<Record<string, boolean>> = [
+const CRM_RELATIONSHIP_NARROW_TIERS: Record<string, boolean>[] = [
   CRM_RELATIONSHIP_SPARSE_COLUMNS,
   { ...CRM_RELATIONSHIP_SPARSE_COLUMNS, location: false },
   {
@@ -53,23 +53,29 @@ const CRM_RELATIONSHIP_NARROW_TIERS: Array<Record<string, boolean>> = [
   },
 ];
 
-/** Column tiers for each pair of (contact shown, commitment shown). */
-function relationshipTiers(contact: boolean, commitment: boolean) {
-  return [
-    {
-      ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
-      ...(contact ? {} : { primaryContactName: false }),
-      ...(commitment ? {} : { commitmentAmountCents: false }),
-    },
-    ...CRM_RELATIONSHIP_NARROW_TIERS,
-  ];
-}
+const CRM_RELATIONSHIP_BOTH_COLUMNS = {
+  ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
+} as const;
 
+const CRM_RELATIONSHIP_CONTACT_COLUMNS = {
+  ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
+  commitmentAmountCents: false,
+} as const;
+
+const CRM_RELATIONSHIP_COMMITMENT_COLUMNS = {
+  ...CRM_RELATIONSHIP_REPEATED_COLUMNS,
+  primaryContactName: false,
+} as const;
+
+/** Column tiers for each pair of (contact shown, commitment shown). */
 const CRM_RELATIONSHIP_TIER_SETS = {
-  both: relationshipTiers(true, true),
-  contact: relationshipTiers(true, false),
-  commitment: relationshipTiers(false, true),
-  neither: relationshipTiers(false, false),
+  both: [CRM_RELATIONSHIP_BOTH_COLUMNS, ...CRM_RELATIONSHIP_NARROW_TIERS],
+  contact: [CRM_RELATIONSHIP_CONTACT_COLUMNS, ...CRM_RELATIONSHIP_NARROW_TIERS],
+  commitment: [
+    CRM_RELATIONSHIP_COMMITMENT_COLUMNS,
+    ...CRM_RELATIONSHIP_NARROW_TIERS,
+  ],
+  neither: [CRM_RELATIONSHIP_SPARSE_COLUMNS, ...CRM_RELATIONSHIP_NARROW_TIERS],
 };
 
 /**
@@ -79,15 +85,29 @@ const CRM_RELATIONSHIP_TIER_SETS = {
  */
 export function crmRelationshipColumnTiers(
   rows: readonly CrmRelationshipRow[],
-): Array<Record<string, boolean>> {
-  if (rows.length === 0) return CRM_RELATIONSHIP_TIER_SETS.neither;
+): Record<string, boolean>[] {
+  if (rows.length === 0) {
+    return CRM_RELATIONSHIP_TIER_SETS.neither;
+  }
+
   const filled = (has: (row: CrmRelationshipRow) => boolean) =>
     rows.filter(has).length * 2 >= rows.length;
+
   const contact = filled((row) => Boolean(row.primaryContactName));
-  const commitment = filled((row) => row.commitmentAmountCents != null);
-  if (contact && commitment) return CRM_RELATIONSHIP_TIER_SETS.both;
-  if (contact) return CRM_RELATIONSHIP_TIER_SETS.contact;
-  if (commitment) return CRM_RELATIONSHIP_TIER_SETS.commitment;
+  const commitment = filled((row) => row.commitmentAmountCents !== null);
+
+  if (contact && commitment) {
+    return CRM_RELATIONSHIP_TIER_SETS.both;
+  }
+
+  if (contact) {
+    return CRM_RELATIONSHIP_TIER_SETS.contact;
+  }
+
+  if (commitment) {
+    return CRM_RELATIONSHIP_TIER_SETS.commitment;
+  }
+
   return CRM_RELATIONSHIP_TIER_SETS.neither;
 }
 
@@ -104,17 +124,17 @@ export const CRM_RELATIONSHIP_FILL_MINIMUMS: readonly (number | undefined)[] = [
 export const CRM_RELATIONSHIP_FILL_COLUMN_ID = "displayName";
 
 /** Singular row labels; the filter buttons keep the plural domain names. */
-const DOMAIN_ROW_LABELS: Record<string, string> = {
-  people: "Person",
-  organizations: "Organization",
-  churches: "Church",
-  households: "Household",
-  pledges: "Pledge",
-  activity: "Activity",
-};
+const DOMAIN_ROW_LABELS = new Map<string, string>([
+  ["people", "Person"],
+  ["organizations", "Organization"],
+  ["churches", "Church"],
+  ["households", "Household"],
+  ["pledges", "Pledge"],
+  ["activity", "Activity"],
+]);
 
 export function crmRelationshipDomainLabel(domain: string): string {
-  return DOMAIN_ROW_LABELS[domain] ?? toCrmLabel(domain);
+  return DOMAIN_ROW_LABELS.get(domain) ?? toCrmLabel(domain);
 }
 
 /**
@@ -125,10 +145,18 @@ export function crmRelationshipSecondaryLabel(
   row: CrmRelationshipRow,
 ): string | null {
   const label = row.secondaryLabel?.trim();
-  if (!label) return null;
+
+  if (!label) {
+    return null;
+  }
+
   const repeats = [row.commitmentFrequency, row.primaryContactName].some(
-    (value) => value && label.toLowerCase() === value.trim().toLowerCase(),
+    (value) =>
+      value !== null &&
+      value.length > 0 &&
+      label.toLowerCase() === value.trim().toLowerCase(),
   );
+
   return repeats ? null : label;
 }
 
@@ -136,7 +164,10 @@ export function crmRelationshipSecondaryLabel(
 export function crmRelationshipMembersLabel(
   row: CrmRelationshipRow,
 ): string | null {
-  if (row.memberCount == null) return null;
+  if (row.memberCount === null) {
+    return null;
+  }
+
   return row.memberCount === 1 ? "1 member" : `${row.memberCount} members`;
 }
 
@@ -149,13 +180,15 @@ export function crmRelationshipRecordHref(
 }
 
 export function formatCrmCommitment(row: CrmRelationshipRow): string | null {
-  if (row.commitmentAmountCents == null) {
+  if (row.commitmentAmountCents === null) {
     return null;
   }
+
   const amount = formatCrmMoneyCents(
     row.commitmentAmountCents,
     row.commitmentCurrency,
   );
+
   // Labelled as the Commitment column labels it ("semi_annual" reads
   // "semi annual"), lower case as it follows the amount.
   return row.commitmentFrequency
@@ -166,13 +199,22 @@ export function formatCrmCommitment(row: CrmRelationshipRow): string | null {
 /** Where the row's details are kept, in staff language. */
 export function crmRelationshipAuthority(row: CrmRelationshipRow): string {
   switch (row.authorityScope) {
-    case "finance_summary":
+    case "finance_summary": {
       return "Summary from Contributions";
+    }
+
     case "member_care":
-    case "care_excluded":
+    case "care_excluded": {
       return "Kept in Member Care";
-    default:
+    }
+
+    case "crm_relationship": {
       return "CRM";
+    }
+
+    default: {
+      return "CRM";
+    }
   }
 }
 
@@ -204,6 +246,12 @@ export function CrmRelationshipName({
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
   const href = crmRelationshipRecordHref(row);
+
+  const nameClassName = cn(
+    "text-sm font-medium text-foreground underline-offset-4 hover:underline",
+    stretched ? "wrap-anywhere whitespace-normal" : "truncate",
+  );
+
   if (!href) {
     return (
       <DataGridRowPrimary
@@ -211,12 +259,11 @@ export function CrmRelationshipName({
         className={cn(stretched && "after:absolute after:inset-0")}
         onClick={() => onOpenDetails(row)}
       >
-        <span className="truncate text-sm font-medium text-foreground underline-offset-4 hover:underline">
-          {row.displayName}
-        </span>
+        <span className={nameClassName}>{row.displayName}</span>
       </DataGridRowPrimary>
     );
   }
+
   // The arrow marks a name that leaves for the CRM record; names without
   // a record open their details in place.
   return (
@@ -224,9 +271,7 @@ export function CrmRelationshipName({
       render={<Link href={href} title={row.displayName} />}
       className={cn(stretched && "after:absolute after:inset-0")}
     >
-      <span className="truncate text-sm font-medium text-foreground underline-offset-4 hover:underline">
-        {row.displayName}
-      </span>
+      <span className={nameClassName}>{row.displayName}</span>
       <ArrowUpRight
         aria-hidden="true"
         data-slot="opens-record"
@@ -238,6 +283,7 @@ export function CrmRelationshipName({
 
 function DateCell({ value }: { value: string | null }) {
   const formatted = formatCrmDate(value);
+
   return formatted ? (
     <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
       {formatted}
@@ -259,8 +305,10 @@ export function getCrmRelationshipColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row, table }) => {
         const relationship = row.original;
+
         const hidden = (columnId: string) =>
           table.getColumn(columnId)?.getIsVisible() === false;
+
         // A hidden Commitment or Contact column moves its value under the
         // name, so a pledge keeps its amount and a household its contact.
         const detail = [
@@ -275,6 +323,7 @@ export function getCrmRelationshipColumns({
         ]
           .filter(Boolean)
           .join(" · ");
+
         // Name and type share the first line; detail, when there is any,
         // sits under it, so rows without detail stay one line tall.
         return (
@@ -301,7 +350,7 @@ export function getCrmRelationshipColumns({
       },
       enableHiding: false,
       size: 300,
-      minSize: 240,
+      minSize: 232,
       meta: { headerTitle: "Relationship" },
     },
     {
@@ -373,13 +422,15 @@ export function getCrmRelationshipColumns({
       ),
       cell: ({ row }) => {
         const relationship = row.original;
-        if (relationship.commitmentAmountCents == null) {
+
+        if (relationship.commitmentAmountCents === null) {
           return (
             <div className="text-end">
               <CrmEmptyValue />
             </div>
           );
         }
+
         return (
           <div className="flex flex-col items-end whitespace-nowrap">
             <span className="text-sm font-medium text-foreground tabular-nums">
@@ -403,7 +454,7 @@ export function getCrmRelationshipColumns({
       accessorKey: "lastActivityAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => <DateCell value={row.original.lastActivityAt} />,
-      size: 120,
+      size: 140,
       meta: { headerTitle: "Last activity" },
     },
     {

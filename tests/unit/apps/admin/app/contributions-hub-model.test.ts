@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
+
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import {
   contributionDonorDetail,
@@ -11,8 +13,6 @@ import {
   planBulkReceipt,
   summarizeContributions,
 } from "../../../../../apps/admin/app/(app)/contributions/hub-model";
-
-import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
 
 describe("matchesContributionSearch", () => {
   const gift = makeMobileContribution({
@@ -38,6 +38,7 @@ describe("matchesContributionSearch", () => {
       id: "8f3a2c1d-5b6e-4f70-9a8b-0c1d2e3f4a5b",
       transactionId: null,
     });
+
     expect(matchesContributionSearch(noTransaction, noTransaction.id)).toBe(
       true,
     );
@@ -66,6 +67,7 @@ describe("matchesContributionSearch", () => {
       donorEmail: "hidden@example.org",
       isAnonymous: true,
     });
+
     expect(matchesContributionSearch(anonymous, "hidden")).toBe(false);
     expect(matchesContributionSearch(anonymous, "anonymous")).toBe(true);
   });
@@ -117,9 +119,9 @@ describe("summarizeContributions", () => {
 
     expect(summary.totalCount).toBe(5);
     expect(summary.receivedCount).toBe(2);
-    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 12550 }]);
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 12_550 }]);
     expect(summary.pendingCount).toBe(2);
-    expect(summary.pending).toEqual([{ currencyCode: "USD", cents: 20000 }]);
+    expect(summary.pending).toEqual([{ currencyCode: "USD", cents: 20_000 }]);
     // Math.round(12550 / 2) = 6275 cents.
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 6275 }]);
     expect(summary.recurringCount).toBe(1);
@@ -127,6 +129,7 @@ describe("summarizeContributions", () => {
 
   it("counts received money net of refunds, and completed gifts as the Status filter does", () => {
     const shared = makeMobileContribution().shared;
+
     const rows = [
       makeMobileContribution({ id: "kept", status: "completed" }),
       // Partly refunded: still completed, but only $70.00 stayed received.
@@ -148,19 +151,44 @@ describe("summarizeContributions", () => {
           ...shared,
           paymentStatus: "refunded",
           refundState: "refunded",
-          refundedAmountCents: 10000,
+          refundedAmountCents: 10_000,
         },
       }),
     ];
 
     const summary = summarizeContributions(rows);
 
-    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 17000 }]);
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 17_000 }]);
     expect(summary.receivedCount).toBe(2);
-    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 13000 }]);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 13_000 }]);
     expect(summary.refundedCount).toBe(2);
     // Math.round(17000 / 2) = 8500 cents per completed gift.
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 8500 }]);
+  });
+
+  it("counts nothing received for a gift closed by a lost dispute, while its partial refund stays refunded", () => {
+    const shared = makeMobileContribution().shared;
+
+    const rows = [
+      makeMobileContribution({ id: "kept", status: "completed" }),
+      makeMobileContribution({
+        id: "reversed",
+        status: "completed",
+        shared: {
+          ...shared,
+          paymentStatus: "reversed",
+          refundState: "partial_refund",
+          refundedAmountCents: 2500,
+        },
+      }),
+    ];
+
+    const summary = summarizeContributions(rows);
+
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 10_000 }]);
+    expect(summary.receivedCount).toBe(1);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 2500 }]);
+    expect(summary.refundedCount).toBe(1);
   });
 
   it("preserves actual refunds when a correction lowers the effective gift amount", () => {
@@ -179,6 +207,7 @@ describe("summarizeContributions", () => {
     expect(summary.refundedCount).toBe(1);
     expect(summary.received).toEqual([{ currencyCode: "USD", cents: 0 }]);
   });
+
   it("keeps each currency separate instead of adding euros to dollars", () => {
     const eur = makeMobileContribution({
       id: "eur",
@@ -188,13 +217,14 @@ describe("summarizeContributions", () => {
         currencyCode: "eur",
       },
     });
+
     const summary = summarizeContributions([
       makeMobileContribution({ id: "usd" }),
       eur,
     ]);
 
     expect(summary.received).toEqual([
-      { currencyCode: "USD", cents: 10000 },
+      { currencyCode: "USD", cents: 10_000 },
       { currencyCode: "EUR", cents: 5000 },
     ]);
     expect(formatCurrencyAmounts(summary.received)).toBe("$100.00 + €50.00");
@@ -206,11 +236,12 @@ describe("summarizeContributions", () => {
 
   it("does not subtract recorded refunds a second time when a posted row amount is already net of refunds", () => {
     const base = makeMobileContribution();
+
     const postedPartialRefund = makeMobileContribution({
       id: "posted-partial",
       status: "completed",
       amount: 6500,
-      amountGross: 10000,
+      amountGross: 10_000,
       shared: {
         ...base.shared,
         amountCents: 6500,
@@ -219,18 +250,19 @@ describe("summarizeContributions", () => {
         refundedAmountCents: 1500,
       },
     });
+
     const postedFullRefund = makeMobileContribution({
       id: "posted-full",
       status: "completed",
       amount: 0,
-      amountGross: 10000,
+      amountGross: 10_000,
       shared: {
         ...base.shared,
         amountCents: 0,
         amountNetOfRefunds: true,
         paymentStatus: "refunded",
         refundState: "refunded",
-        refundedAmountCents: 10000,
+        refundedAmountCents: 10_000,
       },
     });
 
@@ -242,7 +274,7 @@ describe("summarizeContributions", () => {
     expect(summary.received).toEqual([{ currencyCode: "USD", cents: 6500 }]);
     expect(summary.receivedCount).toBe(1);
     expect(summary.average).toEqual([{ currencyCode: "USD", cents: 6500 }]);
-    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 11500 }]);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 11_500 }]);
     expect(summary.refundedCount).toBe(2);
   });
 });
@@ -273,20 +305,52 @@ describe("effectiveContributionStatus", () => {
       ),
     ).toBe("processing");
   });
+
+  it("shows a gift closed by a lost dispute as reversed", () => {
+    const shared = makeMobileContribution().shared;
+
+    expect(
+      effectiveContributionStatus(
+        makeMobileContribution({
+          status: "completed",
+          shared: { ...shared, paymentStatus: "reversed" },
+        }),
+      ),
+    ).toBe("reversed");
+    expect(
+      effectiveContributionStatus(
+        makeMobileContribution({
+          status: "processing",
+          shared: { ...shared, paymentStatus: "reversed" },
+        }),
+      ),
+    ).toBe("reversed");
+  });
 });
 
 describe("planBulkReceipt", () => {
+  function postedGift(overrides: Partial<Contribution> = {}) {
+    return makeMobileContribution({
+      isLineBasedGift: true,
+      stagedGiftStatus: "posted",
+      ...overrides,
+    });
+  }
+
   it("sends only gifts the server would receipt and names why the rest are skipped", () => {
-    const ready = makeMobileContribution({ id: "ready" });
-    const pending = makeMobileContribution({
+    const ready = postedGift({ id: "ready" });
+
+    const pending = postedGift({
       id: "pending",
       status: "pending",
     });
-    const processing = makeMobileContribution({
+
+    const processing = postedGift({
       id: "processing",
       status: "processing",
     });
-    const noRecord = makeMobileContribution({
+
+    const noRecord = postedGift({
       id: "no-record",
       stagedGiftId: null,
     });
@@ -305,17 +369,19 @@ describe("planBulkReceipt", () => {
   });
 
   it("skips a suppressed receipt with the server's reason even though the grid shows Not sent", () => {
-    const base = makeMobileContribution({ id: "suppressed" });
-    const suppressed = makeMobileContribution({
+    const base = postedGift({ id: "suppressed" });
+
+    const suppressed = postedGift({
       id: "suppressed",
       receiptStatus: "not_sent",
       shared: {
         ...base.shared,
         receiptStatus: "not_sent",
         receiptSuppressed: true,
-      } as Contribution["shared"],
+      },
     });
-    const notRequired = makeMobileContribution({
+
+    const notRequired = postedGift({
       id: "not-required",
       receiptStatus: "not_sent",
       shared: { ...base.shared, receiptStatus: "not_sent" },
@@ -329,18 +395,66 @@ describe("planBulkReceipt", () => {
     ]);
   });
 
+  it.each([
+    ["unknown", "sent"],
+    ["unknown", "failed"],
+    ["queued", "pending"],
+    ["sending", "sent"],
+    ["not_due", "not_sent"],
+  ] as const)(
+    "excludes %s delivery even when the gift shows %s and staff approve copies",
+    (state, receiptStatus) => {
+      const blocked = postedGift({
+        id: "pending-review",
+        receiptStatus,
+        receiptSent: receiptStatus === "sent",
+        receiptState: {
+          state,
+          reason: state === "unknown" ? "outcome_unknown" : null,
+          factsVersion: 2,
+          receiptNumber: 7,
+          attemptedAt: null,
+          nextAttemptAt: null,
+          attemptId: "11111111-1111-4111-8111-111111111119",
+          ...(state === "unknown" && receiptStatus === "sent"
+            ? { previouslyAccepted: true as const }
+            : undefined),
+        },
+      });
+
+      const first = postedGift({ id: "ready" });
+
+      const accepted = postedGift({
+        id: "confirmed",
+        receiptStatus: "sent",
+        receiptSent: true,
+      });
+
+      const plan = planBulkReceipt([blocked, first, accepted]);
+
+      expect(plan.skippedCount).toBe(1);
+      expect(plan.skipped[0]?.count).toBe(1);
+      expect(plan.skipped[0]?.reason).toBeTruthy();
+      expect(bulkReceiptRowsToSend(plan, false)).toEqual([first]);
+      expect(bulkReceiptRowsToSend(plan, true)).toEqual([first, accepted]);
+    },
+  );
+
   it("keeps gifts whose receipt was already sent apart from first sends", () => {
-    const fresh = makeMobileContribution({ id: "fresh" });
-    const sent = makeMobileContribution({
+    const fresh = postedGift({ id: "fresh" });
+
+    const sent = postedGift({
       id: "sent",
       receiptStatus: "sent",
       receiptSent: true,
     });
-    const failed = makeMobileContribution({
+
+    const failed = postedGift({
       id: "failed",
       receiptStatus: "failed",
     });
-    const sentButPending = makeMobileContribution({
+
+    const sentButPending = postedGift({
       id: "sent-pending",
       receiptStatus: "sent",
       receiptSent: true,
@@ -360,12 +474,14 @@ describe("planBulkReceipt", () => {
   });
 
   it("sends already-sent gifts again only when resends are included", () => {
-    const fresh = makeMobileContribution({ id: "fresh" });
-    const sent = makeMobileContribution({
+    const fresh = postedGift({ id: "fresh" });
+
+    const sent = postedGift({
       id: "sent",
       receiptStatus: "sent",
       receiptSent: true,
     });
+
     const plan = planBulkReceipt([fresh, sent]);
 
     expect(bulkReceiptRowsToSend(plan, false).map((row) => row.id)).toEqual([
@@ -378,11 +494,45 @@ describe("planBulkReceipt", () => {
   });
 
   it("reports nothing skipped when every gift is ready", () => {
-    const plan = planBulkReceipt([makeMobileContribution()]);
+    const plan = planBulkReceipt([postedGift()]);
     expect(plan.ready).toHaveLength(1);
     expect(plan.alreadySent).toEqual([]);
     expect(plan.skipped).toEqual([]);
     expect(plan.skippedCount).toBe(0);
+  });
+
+  it("excludes older gifts from both first sends and additional copies", () => {
+    const first = makeMobileContribution({
+      id: "legacy",
+      stagedGiftStatus: "received",
+      status: "completed",
+    });
+
+    const sent = makeMobileContribution({
+      ...first,
+      id: "legacy-sent",
+      receiptStatus: "sent",
+      receiptSent: true,
+    });
+
+    const posted = makeMobileContribution({
+      id: "posted",
+      isLineBasedGift: true,
+      stagedGiftStatus: "posted",
+      status: "completed",
+    });
+
+    const plan = planBulkReceipt([first, sent, posted]);
+
+    expect(plan.ready.map((row) => row.id)).toEqual(["posted"]);
+    expect(plan.alreadySent).toEqual([]);
+    expect(plan.skipped).toEqual([
+      {
+        reason: "Receipts cannot be sent for gifts in the older format.",
+        count: 2,
+      },
+    ]);
+    expect(bulkReceiptRowsToSend(plan, true)).toEqual([posted]);
   });
 
   it("A6: skips paid unposted line-based gifts and includes posted line-based gifts in bulk receipt plans", () => {
@@ -391,13 +541,14 @@ describe("planBulkReceipt", () => {
       isLineBasedGift: true,
       stagedGiftStatus: "needs_review",
       status: "completed",
-    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    });
+
     const posted = makeMobileContribution({
       id: "line-posted",
       isLineBasedGift: true,
       stagedGiftStatus: "posted",
       status: "completed",
-    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    });
 
     const plan = planBulkReceipt([unposted, posted]);
     expect(plan.ready.map((row) => row.id)).toEqual(["line-posted"]);

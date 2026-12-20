@@ -1,20 +1,22 @@
+import { z } from "zod";
+import { readRows } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { Replay } from "../issue-2674/privileges-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
     expect(ADMIN_URL).not.toBe("");
   },
 );
 
-type Outcome = { code?: string; rows: Record<string, unknown>[] };
+type Outcome = { code?: string; rows: ReturnType<typeof readRows> };
 
 const KEYS = [
   {
@@ -121,7 +123,7 @@ type Organization = ReturnType<typeof organization>;
 const own = organization();
 const other = organization();
 
-async function plant(db: pg.Client, org: Organization, label: string) {
+async function plant(db: Client, org: Organization, label: string) {
   await db.query(
     "insert into public.tenants (id, name, slug) values ($1, $2, $3)",
     [org.tenant, `Batch keys ${label}`, `batch-keys-${label}-${org.tenant}`],
@@ -178,13 +180,14 @@ async function plant(db: pg.Client, org: Organization, label: string) {
   await db.query("set local session_replication_role = origin");
 }
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "upgrades a populated organization through the annual statement and batch keys without losing a gift, batch or follower request",
   async () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
     const replay = new Replay(ADMIN_URL, true);
     const org = organization();
     const start = "20270150010000";
+
     const row = `
       select b.id as batch, i.donation_id as donation, g.id as staged, f.donor_id as follower
       from public.contribution_operation_batches b
@@ -192,6 +195,7 @@ it.skipIf(!ADMIN_URL)(
       join public.staged_gifts g on g.id = i.staged_gift_id and g.donation_id = i.donation_id and g.tenant_id = b.tenant_id
       join public.follower_requests f on f.tenant_id = b.tenant_id
       where b.id = $1`;
+
     const expected = [
       {
         batch: org.batch,
@@ -200,11 +204,15 @@ it.skipIf(!ADMIN_URL)(
         follower: org.donor,
       },
     ];
+
     try {
       await replay.build(
         (file) => file.slice(0, 14) > "20270152020000",
         async (file) => {
-          if (!file.startsWith(start + "_")) return;
+          if (!file.startsWith(`${start}_`)) {
+            return;
+          }
+
           const db = await replay.db();
           await db.query("begin");
           await plant(db, org, "upgrade");
@@ -217,16 +225,18 @@ it.skipIf(!ADMIN_URL)(
             [org.tenant, org.donor],
           );
           await db.query("commit");
-          expect(await replay.rows(row, [org.batch])).toEqual(expected);
+          await expect(replay.rows(row, [org.batch])).resolves.toEqual(
+            expected,
+          );
         },
       );
-      expect(await replay.rows(row, [org.batch])).toEqual(expected);
-      expect(
-        await replay.rows(
+      await expect(replay.rows(row, [org.batch])).resolves.toEqual(expected);
+      await expect(
+        replay.rows(
           "select conname from pg_constraint where conname = any($1::text[]) and convalidated and cardinality(conkey) = 2",
           [KEYS.map((key) => key.name)],
         ),
-      ).toHaveLength(KEYS.length);
+      ).resolves.toHaveLength(KEYS.length);
     } finally {
       await replay.close();
     }
@@ -237,11 +247,15 @@ it.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "tenant-scoped keys on contribution batches, their audit trail, follower requests and bulk-move retries",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
-    beforeAll(async () => {
+    async function connectLoopback() {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
       await db.connect();
+    }
+
+    beforeAll(async () => {
+      await connectLoopback();
       await db.query("begin");
       await plant(db, own, "own");
       await plant(db, other, "other");
@@ -259,6 +273,9 @@ describe.skipIf(!ADMIN_URL)(
       ...then: [string, unknown[]][]
     ): Promise<Outcome> {
       await db.query("savepoint batch_keys_probe");
+
+      let result;
+
       try {
         if (role === "service_role") {
           await db.query(
@@ -266,20 +283,30 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query("set local role service_role");
         }
-        let result = await db.query(sql, params);
-        if (role === "service_role") await db.query("reset role");
-        for (const [next, nextParams] of then)
+
+        result = await db.query(sql, params);
+
+        if (role === "service_role") {
+          await db.query("reset role");
+        }
+
+        for (const [next, nextParams] of then) {
           result = await db.query(next, nextParams);
-        return { rows: result.rows };
+        }
       } catch (error) {
-        return { code: (error as { code?: string }).code, rows: [] };
+        const { code } = z.object({ code: z.string().optional() }).parse(error);
+
+        return { code, rows: [] };
       } finally {
         await db.query("rollback to savepoint batch_keys_probe");
       }
+
+      return { rows: readRows(result.rows) };
     }
 
     const insertItem = (org: Organization, refs: Record<string, string>) => {
       const columns = Object.keys(refs);
+
       return attempt(
         "service_role",
         `insert into public.contribution_operation_batch_items (batch_id, tenant_id${columns.map((c) => `, ${c}`).join("")})
@@ -307,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
           order by c.conname`,
         [KEYS.map((key) => key.name)],
       );
+
       expect(rows).toEqual(
         [...KEYS]
           .sort((a, b) => a.name.localeCompare(b.name))
@@ -324,16 +352,18 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses, for the route's service_role client, a batch item naming the other organization's donation (23503)", async () => {
-      expect(await insertItem(own, { donation_id: other.donation })).toEqual({
+      await expect(
+        insertItem(own, { donation_id: other.donation }),
+      ).resolves.toEqual({
         code: "23503",
         rows: [],
       });
     });
 
     it("refuses, for the route's service_role client, a batch item naming the other organization's staged gift (23503)", async () => {
-      expect(
-        await insertItem(own, { staged_gift_id: other.stagedGift }),
-      ).toEqual({ code: "23503", rows: [] });
+      await expect(
+        insertItem(own, { staged_gift_id: other.stagedGift }),
+      ).resolves.toEqual({ code: "23503", rows: [] });
     });
 
     it("refuses a batch item naming the other organization's audit event or follow-up task (23503)", async () => {
@@ -359,13 +389,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses an audit event naming the other organization's donor, which the audit trigger never checked (23503)", async () => {
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "service_role",
           "insert into public.contribution_operation_audit_events (tenant_id, operation, source_surface, donor_id) values ($1, 'donor_relink', 'contribution_hub', $2) returning id",
           [own.tenant, other.donor],
         ),
-      ).toEqual({ code: "23503", rows: [] });
+      ).resolves.toEqual({ code: "23503", rows: [] });
     });
 
     it("refuses a batch whose activity audit event belongs to the other organization (23503)", async () => {
@@ -393,13 +423,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses, as the table owner (the only role granted INSERT), a follower request naming the other organization's donor (23503)", async () => {
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "insert into public.follower_requests (tenant_id, donor_id) values ($1, $2) returning id",
           [own.tenant, other.donor],
         ),
-      ).toEqual({ code: "23503", rows: [] });
+      ).resolves.toEqual({ code: "23503", rows: [] });
     });
 
     it("still accepts every one of those rows inside one organization", async () => {
@@ -409,8 +439,10 @@ describe.skipIf(!ADMIN_URL)(
         operation_audit_event_id: own.auditEvent,
         task_id: own.task,
       });
+
       expect(item.code).toBeUndefined();
       expect(item.rows).toHaveLength(1);
+
       for (const [role, sql, params] of [
         [
           "service_role",
@@ -444,8 +476,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("nulls only donation_id, keeping tenant_id, when a donation a same-organization batch item names is deleted", async () => {
       const item = randomUUID();
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "insert into public.contribution_operation_batch_items (id, batch_id, tenant_id, donation_id) values ($1, $2, $3, $4)",
           [item, own.batch, own.tenant, own.donation],
@@ -455,7 +487,9 @@ describe.skipIf(!ADMIN_URL)(
             [item],
           ],
         ),
-      ).toEqual({ rows: [{ tenant_id: own.tenant, donation_id: null }] });
+      ).resolves.toEqual({
+        rows: [{ tenant_id: own.tenant, donation_id: null }],
+      });
     });
 
     it("nulls only the named column, keeping tenant_id, when any other SET NULL parent of these rows is deleted", async () => {
@@ -464,6 +498,7 @@ describe.skipIf(!ADMIN_URL)(
       const event = randomUUID();
       const notice = randomUUID();
       await db.query("savepoint batch_keys_parents");
+
       try {
         await db.query(
           "insert into public.contribution_operation_batch_items (id, batch_id, tenant_id, staged_gift_id, operation_audit_event_id, task_id) values ($1, $2, $3, $4, $5, $6)",
@@ -503,6 +538,7 @@ describe.skipIf(!ADMIN_URL)(
           own.emailLog,
         ]);
         await db.query("delete from public.donors where id = $1", [own.donor]);
+
         const { rows } = await db.query(
           `select
              (select row(tenant_id, staged_gift_id, operation_audit_event_id, task_id)::text from public.contribution_operation_batch_items where id = $1) as item,
@@ -511,6 +547,7 @@ describe.skipIf(!ADMIN_URL)(
              (select row(tenant_id, email_send_log_id)::text from public.contribution_notification_events where id = $4) as notice`,
           [item, batch, event, notice],
         );
+
         expect(rows).toEqual([
           {
             item: `(${own.tenant},,,)`,
@@ -526,8 +563,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("removes a batch's items with the batch, as before", async () => {
       const item = randomUUID();
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "insert into public.contribution_operation_batch_items (id, batch_id, tenant_id) values ($1, $2, $3)",
           [item, own.batch, own.tenant],
@@ -540,12 +577,12 @@ describe.skipIf(!ADMIN_URL)(
             [item],
           ],
         ),
-      ).toEqual({ rows: [{ items: 0 }] });
+      ).resolves.toEqual({ rows: [{ items: 0 }] });
     });
 
     it("deletes a bulk-move operation that a retry points at, nulling only retry_of and keeping the retry's tenant_id", async () => {
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "owner",
           "delete from public.support_bulk_move_operations where id = $1",
           [own.operation],
@@ -554,7 +591,7 @@ describe.skipIf(!ADMIN_URL)(
             [own.retry],
           ],
         ),
-      ).toEqual({ rows: [{ tenant_id: own.tenant, retry_of: null }] });
+      ).resolves.toEqual({ rows: [{ tenant_id: own.tenant, retry_of: null }] });
     });
   },
 );

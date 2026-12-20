@@ -39,12 +39,14 @@ const MONTH_ABBR = [
 
 function monthKey(date: string): string | null {
   const match = /^(\d{4})-(\d{2})/.exec(date);
+
   return match ? `${match[1]}-${match[2]}` : null;
 }
 
 function labelFor(key: string): string {
   const [year, month] = key.split("-");
   const index = Number(month) - 1;
+
   return `${MONTH_ABBR[index] ?? month} ${year}`;
 }
 
@@ -59,9 +61,16 @@ export function buildGivingTrends(
   const byMonth = new Map<string, { totalCents: number; giftCount: number }>();
 
   for (const donation of donations) {
-    if (donation.status !== "Paid") continue;
+    if (donation.status !== "Paid") {
+      continue;
+    }
+
     const key = monthKey(donation.date);
-    if (!key) continue;
+
+    if (!key) {
+      continue;
+    }
+
     const current = byMonth.get(key) ?? { totalCents: 0, giftCount: 0 };
     current.totalCents += Number.isFinite(donation.amountCents)
       ? donation.amountCents

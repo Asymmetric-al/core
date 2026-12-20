@@ -1,6 +1,26 @@
 // @vitest-environment jsdom
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
+import type { SignedInAssignments } from "../../../packages/auth/context";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import type { ActiveAssignment } from "../../../packages/auth/principal/types";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ReactElement } from "react";
 
@@ -11,25 +31,17 @@ import type { ReactElement } from "react";
 
 const DEMO = "00000000-0000-0000-0000-000000000001";
 
-const state = vi.hoisted(() => ({ signedIn: null as unknown }));
+interface ChooserFixture {
+  signedIn: SignedInAssignments | null;
+}
 
-vi.mock("server-only", () => ({}));
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
+const state = vi.hoisted((): ChooserFixture => ({
+  signedIn: null,
 }));
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: (to: string) => {
-    throw Object.assign(new Error("NEXT_REDIRECT"), { to });
-  },
-}));
-
-// `redirectInTenant` reads the request's address prefix; these pages and
-// gates have none, so it is the plain redirect (council round 1, A10).
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 const { default: AdminChooserPage } =
   await import("../../../apps/admin/app/(auth)/choose-organization/page");
+
 const { default: MissionaryChooserPage } =
   await import("../../../apps/missionary/app/choose-organization/page");
 
@@ -53,15 +65,136 @@ async function streamedPart(
       };
     };
   };
+
   const choices = element.props.children;
-  return choices.type(choices.props);
+
+  return await choices.type(choices.props);
+}
+
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
+  }),
+).toString("base64url");
+
+aroundEach(async (runTest) => {
+  const request = new NextRequest("https://localhost/", {
+    headers: {
+      host: "localhost",
+      "x-forwarded-proto": "https",
+      cookie: `__Host-sb-example-auth-token=base64-${session}`,
+    },
+  });
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: "/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: () => {},
+      onAfterTaskError: undefined,
+    },
+  });
+
+  await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, runTest),
+  );
+});
+
+const unexpected: string[] = [];
+
+async function send(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const endpoint = `${request.method} ${request.url}`;
+
+  if (
+    request.headers.get("apikey") === "anon-key" &&
+    request.headers.get("authorization") === "Bearer unit-session"
+  ) {
+    const person = state.signedIn;
+
+    if (endpoint === "GET https://example.supabase.co/auth/v1/user" && person) {
+      if (person.kind === "unavailable") {
+        return Response.json({ message: "Unavailable" }, { status: 500 });
+      }
+
+      if (person.kind === "signed_out") {
+        return Response.json({ message: "Signed out" }, { status: 403 });
+      }
+
+      return Response.json({ id: person.userId });
+    }
+
+    if (person?.kind === "signed_in" && (await request.text()) === "{}") {
+      if (
+        endpoint ===
+        "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+      ) {
+        return Response.json(
+          person.assignments.map((assignment) => ({
+            id: assignment.assignmentId,
+            user_id: assignment.userId,
+            tenant_id: assignment.tenantId,
+            role: assignment.membershipRole,
+            staff_role: assignment.staffRole,
+            is_tenant_admin: assignment.isTenantAdmin,
+            updated_at: assignment.revision,
+          })),
+        );
+      }
+
+      if (
+        endpoint ===
+        "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+      ) {
+        return Response.json(
+          Array.from(person.organizationNames, ([tenant_id, name]) => ({
+            tenant_id,
+            name,
+          })),
+        );
+      }
+    }
+  }
+
+  unexpected.push(endpoint);
+  throw new Error(`Unexpected provider request: ${endpoint}`);
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", send);
+  stubSupabasePublicEnv();
   state.signedIn = null;
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
+  vi.unstubAllEnvs();
   cleanup();
 });
 
@@ -70,12 +203,14 @@ const SECOND = "00000000-0000-0000-0000-000000000002";
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const USER = "00000000-0000-4000-8000-0000000000c1";
 let rowNumber = 0;
+
 function row(
   tenantId: string,
   membershipRole: "staff" | "missionary",
-  staffRole: string | null,
+  staffRole: ActiveAssignment["staffRole"],
 ) {
   rowNumber += 1;
+
   return {
     assignmentId: `00000000-0000-4000-8000-${rowNumber.toString(16).padStart(12, "0")}`,
     userId: USER,
@@ -86,6 +221,7 @@ function row(
     isTenantAdmin: false,
   };
 }
+
 function signedIn(rows: ReturnType<typeof row>[]) {
   state.signedIn = {
     kind: "signed_in",
@@ -97,16 +233,22 @@ function signedIn(rows: ReturnType<typeof row>[]) {
     ]),
   };
 }
+
 async function redirectOf(
   Page: (typeof PAGES)[number][1],
   params: Params,
 ): Promise<string | null> {
   try {
     await streamedPart(Page, params);
+
     return null;
   } catch (error) {
-    const to = (error as { to?: string }).to;
-    if (typeof to === "string") return to;
+    if (isRedirectError(error)) {
+      const to = getURLFromRedirectError(error);
+
+      return to;
+    }
+
     throw error;
   }
 }
@@ -133,7 +275,7 @@ describe("the chooser's redirects", () => {
     "%s sends a signed-out person to sign-in",
     async (_s, Page) => {
       state.signedIn = { kind: "signed_out" };
-      expect(await redirectOf(Page, {})).toBe("/login");
+      await expect(redirectOf(Page, {})).resolves.toBe("/login");
     },
   );
 
@@ -141,9 +283,11 @@ describe("the chooser's redirects", () => {
     "%s sends a person with no choice there to /no-access (an organization they do not belong to)",
     async (surface, Page) => {
       signedIn(ROWS[surface].several());
-      expect(await redirectOf(Page, { tenant: FOREIGN })).toBe("/no-access");
+      await expect(redirectOf(Page, { tenant: FOREIGN })).resolves.toBe(
+        "/no-access",
+      );
       signedIn([]);
-      expect(await redirectOf(Page, {})).toBe("/no-access");
+      await expect(redirectOf(Page, {})).resolves.toBe("/no-access");
     },
   );
 
@@ -151,9 +295,9 @@ describe("the chooser's redirects", () => {
     "%s takes a person with one choice straight to it, with the page they asked for",
     async (surface, Page) => {
       signedIn(ROWS[surface].one());
-      expect(await redirectOf(Page, { next: "/settings?tab=account" })).toBe(
-        `/${DEMO}/settings?tab=account`,
-      );
+      await expect(
+        redirectOf(Page, { next: "/settings?tab=account" }),
+      ).resolves.toBe(`/${DEMO}/settings?tab=account`);
     },
   );
 
@@ -161,9 +305,9 @@ describe("the chooser's redirects", () => {
     "%s shows the choices to a person with several",
     async (surface, Page) => {
       signedIn(ROWS[surface].several());
-      expect(await redirectOf(Page, {})).toBeNull();
+      await expect(redirectOf(Page, {})).resolves.toBeNull();
       render(await streamedPart(Page, {}));
-      expect(screen.getAllByRole("link").length).toBe(2);
+      expect(screen.getAllByRole("link")).toHaveLength(2);
     },
   );
 });
@@ -176,6 +320,7 @@ describe("the chooser's choices", () => {
   it("are named once, with the organization where a role alone would not say it", async () => {
     const { OrganizationChooser } =
       await import("../../../packages/ui/components/auth/organization-chooser");
+
     render(
       <OrganizationChooser
         organizations={[
@@ -199,7 +344,7 @@ describe("the chooser's choices", () => {
     expect(
       screen
         .getAllByRole("link")
-        .map((link) => link.textContent?.replace(/\s+/g, " ").trim()),
+        .map((link) => link.textContent?.replaceAll(/\s+/g, " ").trim()),
     ).toEqual(["Open Acme", "Beta: Finance", "Beta: HR"]);
   });
 });
@@ -232,7 +377,10 @@ describe("when the person's organizations cannot be read", () => {
 
       const href = screen
         .getByRole("link", { name: "Try again" })
-        .getAttribute("href")!;
+        .getAttribute("href");
+
+      assert.isNotNull(href);
+
       const url = new URL(href, "https://app.test");
       expect(url.origin).toBe("https://app.test");
       expect(url.pathname).toBe("/choose-organization");

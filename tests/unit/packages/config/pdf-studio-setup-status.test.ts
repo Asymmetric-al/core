@@ -1,26 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { env } = vi.hoisted(() => ({
-  env: {
-    NEXT_PUBLIC_UNLAYER_PROJECT_ID: undefined as string | undefined,
-    NEXT_PUBLIC_UNLAYER_WHITE_LABEL: false,
-  },
-}));
-
-vi.mock("@asym/env", () => ({ clientEnv: env }));
-
-import { getPDFStudioSetupStatus } from "../../../../packages/config/pdf-studio";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("PDF Studio setup status", () => {
-  beforeEach(() => {
-    env.NEXT_PUBLIC_UNLAYER_PROJECT_ID = undefined;
-    env.NEXT_PUBLIC_UNLAYER_WHITE_LABEL = false;
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
-  it("says a configured account still exports with the editor's branding until white-label is on", () => {
-    env.NEXT_PUBLIC_UNLAYER_PROJECT_ID = "123456";
+  async function setupStatus(whiteLabel: boolean) {
+    vi.resetModules();
+    vi.stubEnv("SKIP_ENV_VALIDATION", "");
+    vi.stubEnv("NEXT_PUBLIC_UNLAYER_PROJECT_ID", "123456");
+    vi.stubEnv("NEXT_PUBLIC_UNLAYER_WHITE_LABEL", String(whiteLabel));
 
-    const status = getPDFStudioSetupStatus();
+    const { getPDFStudioSetupStatus } =
+      await import("../../../../packages/config/pdf-studio");
+
+    return getPDFStudioSetupStatus();
+  }
+
+  it("says a configured account still exports with the editor's branding until white-label is on", async () => {
+    const status = await setupStatus(false);
 
     expect(status.status).toBe("configured");
     expect(status.message).toBe(
@@ -28,11 +27,8 @@ describe("PDF Studio setup status", () => {
     );
   });
 
-  it("does not mention branding once white-label is enabled", () => {
-    env.NEXT_PUBLIC_UNLAYER_PROJECT_ID = "123456";
-    env.NEXT_PUBLIC_UNLAYER_WHITE_LABEL = true;
-
-    const status = getPDFStudioSetupStatus();
+  it("does not mention branding once white-label is enabled", async () => {
+    const status = await setupStatus(true);
 
     expect(status.status).toBe("white_label");
     expect(status.message).not.toMatch(/branding/i);

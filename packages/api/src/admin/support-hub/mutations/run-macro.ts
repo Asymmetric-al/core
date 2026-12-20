@@ -1,4 +1,4 @@
-import { supportHubAdapter } from "../adapter";
+import { supportHubAdapter as defaultAdapter } from "../adapter";
 
 import type {
   SupportAssignee,
@@ -37,52 +37,69 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export async function runSupportMacroOnServer(
   input: RunMacroInput,
+  supportHubAdapter = defaultAdapter,
 ): Promise<RunMacroResult> {
   if (supportHubAdapter.macros.run) {
-    return supportHubAdapter.macros.run({
+    return await supportHubAdapter.macros.run({
       conversationId: input.conversationId,
       macroId: input.macroId,
     });
   }
+
   const conversation = await supportHubAdapter.conversations.get(
     input.conversationId,
   );
+
   if (!conversation) {
     throw new Error("This conversation is no longer available.");
   }
+
   const macros = await supportHubAdapter.macros.list();
+
   const macro: SupportMacro | undefined = macros.find(
     (entry) => entry.id === input.macroId,
   );
-  if (!macro) throw new Error("This macro is no longer available.");
+
+  if (!macro) {
+    throw new Error("This macro is no longer available.");
+  }
+
   let agents: SupportAssignee[] | undefined;
   let labels: SupportLabel[] | undefined;
 
   const outcomes: RunMacroOutcome[] = [];
+
   for (const [index, action] of macro.actions.entries()) {
     let status: RunMacroOutcome["status"] = "ok";
     let message = "";
+
     try {
       switch (action.kind) {
-        case "set_status":
+        case "set_status": {
           await supportHubAdapter.conversations.setStatus({
             conversationId: input.conversationId,
             status: action.status,
           });
           message = `Status set to ${action.status}.`;
           break;
-        case "set_priority":
+        }
+
+        case "set_priority": {
           await supportHubAdapter.conversations.setPriority({
             conversationId: input.conversationId,
             priority: action.priority,
           });
           message = `Priority set to ${action.priority}.`;
           break;
+        }
+
         case "assign_agent": {
           agents ??= await supportHubAdapter.agents.list();
+
           const agentName =
             agents.find((agent) => agent.id === action.agentId)?.name ??
             "the selected agent";
+
           await supportHubAdapter.conversations.assign({
             conversationId: input.conversationId,
             assigneeAgentId: action.agentId,
@@ -90,16 +107,21 @@ export async function runSupportMacroOnServer(
           message = `Assigned to ${agentName}.`;
           break;
         }
-        case "assign_team":
+
+        case "assign_team": {
           status = "skipped";
           message = "Skipped: conversations can't be assigned to a team yet.";
           break;
+        }
+
         case "add_label":
         case "remove_label": {
           labels ??= await supportHubAdapter.labels.list();
+
           const labelName =
             labels.find((label) => label.id === action.labelId)?.name ??
             "the selected label";
+
           await supportHubAdapter.conversations.toggleLabel({
             conversationId: input.conversationId,
             labelId: action.labelId,
@@ -111,10 +133,12 @@ export async function runSupportMacroOnServer(
               : `Removed label ${labelName}.`;
           break;
         }
+
         case "snooze": {
           const snoozedUntil = new Date(
             Date.now() + action.hours * HOUR_MS,
           ).toISOString();
+
           await supportHubAdapter.conversations.snooze({
             conversationId: input.conversationId,
             snoozedUntil,
@@ -122,12 +146,15 @@ export async function runSupportMacroOnServer(
           message = `Snoozed for ${action.hours}h.`;
           break;
         }
-        case "send_canned_response":
+
+        case "send_canned_response": {
           status = "skipped";
           message =
             "Skipped: insert the canned response in the reply composer.";
           break;
-        case "add_private_note":
+        }
+
+        case "add_private_note": {
           await supportHubAdapter.messages.addPrivateNote({
             conversationId: input.conversationId,
             authorAgentId: input.authorAgentId,
@@ -135,6 +162,8 @@ export async function runSupportMacroOnServer(
           });
           message = "Internal note added.";
           break;
+        }
+
         default: {
           action satisfies never;
           status = "skipped";
@@ -145,6 +174,7 @@ export async function runSupportMacroOnServer(
       status = "failed";
       message = "Could not complete this action. Try again.";
     }
+
     outcomes.push({ index, action, status, message });
   }
 

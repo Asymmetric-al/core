@@ -1,8 +1,7 @@
 "use client";
 
-import useEmblaCarousel, {
-  type UseEmblaCarouselType,
-} from "embla-carousel-react";
+import useEmblaCarousel from "embla-carousel-react";
+import type { UseEmblaCarouselType } from "embla-carousel-react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import * as React from "react";
 
@@ -12,8 +11,11 @@ import { Button } from "./button";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 
 type CarouselApi = UseEmblaCarouselType[1];
+
 type UseCarouselParameters = Parameters<typeof useEmblaCarousel>;
+
 type CarouselOptions = UseCarouselParameters[0];
+
 type CarouselPlugin = UseCarouselParameters[1];
 
 type CarouselProps = {
@@ -60,6 +62,7 @@ function Carousel({
     },
     plugins,
   );
+
   const scrollPrev = React.useCallback(() => {
     api?.scrollPrev();
   }, [api]);
@@ -85,7 +88,10 @@ function Carousel({
   // exists. Embla only exposes it after mount, so this is a one-time handoff
   // of an imperative object rather than live state being mirrored upward.
   React.useEffect(() => {
-    if (!api || !setApi) return;
+    if (!api || !setApi) {
+      return;
+    }
+
     // react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent, react-doctor/no-pass-data-to-parent
     setApi(api);
   }, [api, setApi]);
@@ -118,7 +124,7 @@ function Carousel({
   const contextValue = React.useMemo<CarouselContextProps>(
     () => ({
       carouselRef,
-      api: api,
+      api,
       opts,
       orientation:
         orientation || (opts?.axis === "y" ? "vertical" : "horizontal"),
@@ -194,6 +200,30 @@ function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
+function previousButtonPosition(horizontal: boolean, inside: boolean) {
+  if (horizontal) {
+    return inside
+      ? "top-1/2 left-2 -translate-y-1/2 sm:left-4"
+      : "top-1/2 -left-12 -translate-y-1/2";
+  }
+
+  return inside
+    ? "top-2 left-1/2 -translate-x-1/2 rotate-90"
+    : "-top-12 left-1/2 -translate-x-1/2 rotate-90";
+}
+
+function nextButtonPosition(horizontal: boolean, inside: boolean) {
+  if (horizontal) {
+    return inside
+      ? "top-1/2 right-2 -translate-y-1/2 sm:right-4"
+      : "top-1/2 -right-12 -translate-y-1/2";
+  }
+
+  return inside
+    ? "bottom-2 left-1/2 -translate-x-1/2 rotate-90"
+    : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90";
+}
+
 function CarouselPrevious({
   className,
   variant = "outline",
@@ -211,13 +241,10 @@ function CarouselPrevious({
       className={mergeBaseUIClassName(
         cn(
           "absolute size-8 rounded-full",
-          orientation === "horizontal"
-            ? placement === "inside"
-              ? "top-1/2 left-2 -translate-y-1/2 sm:left-4"
-              : "top-1/2 -left-12 -translate-y-1/2"
-            : placement === "inside"
-              ? "top-2 left-1/2 -translate-x-1/2 rotate-90"
-              : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
+          previousButtonPosition(
+            orientation === "horizontal",
+            placement === "inside",
+          ),
         ),
         className,
       )}
@@ -248,13 +275,10 @@ function CarouselNext({
       className={mergeBaseUIClassName(
         cn(
           "absolute size-8 rounded-full",
-          orientation === "horizontal"
-            ? placement === "inside"
-              ? "top-1/2 right-2 -translate-y-1/2 sm:right-4"
-              : "top-1/2 -right-12 -translate-y-1/2"
-            : placement === "inside"
-              ? "bottom-2 left-1/2 -translate-x-1/2 rotate-90"
-              : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
+          nextButtonPosition(
+            orientation === "horizontal",
+            placement === "inside",
+          ),
         ),
         className,
       )}

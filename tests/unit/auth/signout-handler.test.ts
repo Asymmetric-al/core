@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env = { ...ORIGINAL_ENV };
+  vi.restoreAllMocks();
   global.fetch = ORIGINAL_FETCH;
 });
 
@@ -23,6 +24,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
   it("uses current-session Supabase signout scope explicitly", async () => {
     const { signOutCurrentSession } =
       await import("../../../packages/api/src/auth/signout");
+
     const signOut = vi.fn(async () => ({ error: null }));
 
     await expect(signOutCurrentSession({ auth: { signOut } })).resolves.toEqual(
@@ -52,18 +54,23 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
         "private, no-cache, no-store, must-revalidate, max-age=0",
       );
     }
+
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("rejects Origin headers carrying a path or trailing slash while still accepting Referer URLs with a path", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
+
     const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = input instanceof Request ? input.url : input.toString();
+
       if (url.endsWith("/auth/v1/logout?scope=local")) {
         return new Response(null, { status: 204 });
       }
-      return new Response(JSON.stringify({}), { status: 200 });
+
+      return Response.json({}, { status: 200 });
     });
+
     global.fetch = fetchSpy;
 
     for (const badOrigin of [
@@ -75,17 +82,20 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
       const url = badOrigin.startsWith("https://")
         ? "https://app.asymmetric.al/api/auth/signout"
         : "http://localhost/api/auth/signout";
+
       const res = await POST(
         new Request(url, {
           method: "POST",
           headers: { origin: badOrigin },
         }),
       );
+
       expect(res.status, badOrigin).toBe(403);
       expect(res.headers.get("cache-control")).toBe(
         "private, no-cache, no-store, must-revalidate, max-age=0",
       );
     }
+
     expect(fetchSpy).not.toHaveBeenCalled();
 
     const refererRes = await POST(
@@ -94,18 +104,23 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
         headers: { referer: "https://app.asymmetric.al/some/path" },
       }),
     );
+
     expect(refererRes.status).toBe(200);
   });
 
   it("allows same-origin sec-fetch-site when origin and referer are absent", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/auth/v1/logout")) {
-        return new Response("", { status: 204 });
-      }
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (url.includes("/auth/v1/logout")) {
+          return new Response("", { status: 204 });
+        }
+
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost/api/auth/signout", {
       method: "POST",
@@ -114,7 +129,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -122,6 +137,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
   it("rejects cross-origin requests", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
+
     const request = new Request("http://localhost/api/auth/signout", {
       method: "POST",
       headers: { origin: "https://evil.example.com" },
@@ -136,13 +152,17 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
   it("accepts loopback same-port requests across localhost and 127.0.0.1", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/auth/v1/logout")) {
-        return new Response("", { status: 204 });
-      }
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (url.includes("/auth/v1/logout")) {
+          return new Response("", { status: 204 });
+        }
+
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost:3005/api/auth/signout", {
       method: "POST",
@@ -154,7 +174,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -162,13 +182,17 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
   it("returns ok true on valid same-origin request", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/auth/v1/logout")) {
-        return new Response("", { status: 204 });
-      }
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (url.includes("/auth/v1/logout")) {
+          return new Response("", { status: 204 });
+        }
+
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost/api/auth/signout", {
       method: "POST",
@@ -180,7 +204,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -219,7 +243,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
@@ -244,10 +268,12 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const response = await POST(request);
     expect(response.status).toBe(200);
+
     const cleared = response.headers
       .getSetCookie()
       .filter((cookie) => /max-age=0/i.test(cookie))
       .map((cookie) => cookie.slice(0, cookie.indexOf("=")));
+
     expect(cleared).toEqual(
       expect.arrayContaining(["asym_e2e_auth", "asym_e2e_auth_admin"]),
     );

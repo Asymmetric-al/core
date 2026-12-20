@@ -1,18 +1,22 @@
-import { Fragment, isValidElement, Suspense, type ReactNode } from "react";
+import { Fragment, isValidElement, Suspense } from "react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { isNumber, isString } from "./workflow-values";
 import { resolveAsyncElement } from "./resolve-async-element";
 
 async function Greeting({ name }: { name: string }) {
   await Promise.resolve();
+
   return <p>Hello {name}</p>;
 }
 
 async function Nested({ children }: { children: ReactNode }) {
   await Promise.resolve();
+
   return (
     <Suspense fallback={<p>Loading</p>}>
-      <>{children}</>
+      <Fragment key="children">{children}</Fragment>
     </Suspense>
   );
 }
@@ -23,9 +27,18 @@ async function Refuses(): Promise<never> {
 }
 
 function textOf(node: ReactNode): string {
-  if (Array.isArray(node)) return node.map(textOf).join("");
-  if (typeof node === "string" || typeof node === "number") return `${node}`;
-  if (!isValidElement<{ children?: ReactNode }>(node)) return "";
+  if (Array.isArray(node)) {
+    return node.map(textOf).join("");
+  }
+
+  if (isString(node) || isNumber(node)) {
+    return `${node}`;
+  }
+
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
+    return "";
+  }
+
   return textOf(node.props.children);
 }
 
@@ -36,21 +49,24 @@ describe("resolveAsyncElement", () => {
         <Greeting name="Mina" />
       </Suspense>,
     );
+
     expect(isValidElement(resolved) && resolved.type).toBe("p");
     expect(textOf(resolved)).toBe("Hello Mina");
   });
 
   it("sees through fragments, arrays and nested boundaries the same way", async () => {
     const direct = await resolveAsyncElement(<Greeting name="Mina" />);
+
     const wrapped = await resolveAsyncElement(
       <Suspense fallback={null}>
-        <>
+        <Fragment key="nested">
           <Nested>
             <Greeting name="Mina" />
           </Nested>
-        </>
+        </Fragment>
       </Suspense>,
     );
+
     expect(textOf(wrapped)).toBe(textOf(direct));
 
     const list = await resolveAsyncElement([
@@ -60,16 +76,17 @@ describe("resolveAsyncElement", () => {
         <Greeting name="B" />
       </Fragment>,
     ]);
+
     expect(textOf(list)).toBe("Hello AandHello B");
   });
 
   it("leaves synchronous components and plain values for render to handle", async () => {
     const Sync = vi.fn(() => <p>sync</p>);
     const element = <Sync />;
-    expect(await resolveAsyncElement(element)).toBe(element);
+    await expect(resolveAsyncElement(element)).resolves.toBe(element);
     expect(Sync).not.toHaveBeenCalled();
-    expect(await resolveAsyncElement(null)).toBeNull();
-    expect(await resolveAsyncElement("text")).toBe("text");
+    await expect(resolveAsyncElement(null)).resolves.toBeNull();
+    await expect(resolveAsyncElement("text")).resolves.toBe("text");
   });
 
   it("rejects with what an async component throws", async () => {

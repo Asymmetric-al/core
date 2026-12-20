@@ -23,7 +23,9 @@ export function judgeStaleCalls(
   const stale = calls.filter(
     (call) => call.headers["x-asym-scope-generation"] !== moved,
   );
+
   const unanswered = stale.filter((call) => call.status === null);
+
   return {
     pending: unanswered.filter((call) => call.failure === null),
     cancelled: unanswered.filter((call) => call.failure === NAVIGATION_ABORT)

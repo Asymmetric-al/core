@@ -1,8 +1,18 @@
 import { spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { readColumn, readRow, readText } from "../../../fixtures/pg-results";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 
@@ -12,16 +22,18 @@ const SERVICE = process.env.OPERATOR_MFA_SERVICE_KEY ?? "";
 const DB_URL = process.env.OPERATOR_MFA_DB_URL ?? "";
 const MAIL_URL = process.env.OPERATOR_MFA_MAIL_URL ?? "";
 const READY = Boolean(API && ANON && SERVICE && DB_URL && MAIL_URL);
+
 const REQUIRED =
   process.env.OPERATOR_MFA_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
 
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
 const DENIED = "permission denied for function provision_tenant";
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "requires local Supabase stack values for the provisioning second-factor proof",
   () => expect(READY).toBe(true),
 );
@@ -31,17 +43,24 @@ function base32(secret: string): Buffer {
   const bytes: number[] = [];
   let bits = 0;
   let value = 0;
-  for (const char of secret.replace(/=+$/, "").toUpperCase()) {
+
+  for (const char of secret.replace(/[=]+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+
+    if (index === -1) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
+
     if (bits >= 8) {
       bytes.push((value >>> (bits - 8)) & 0xff);
       bits -= 8;
       value &= (1 << bits) - 1;
     }
   }
+
   return Buffer.from(bytes);
 }
 
@@ -49,22 +68,22 @@ function totp(secret: string, at = Date.now()): string {
   const step = Buffer.alloc(8);
   step.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const mac = createHmac("sha1", base32(secret)).update(step).digest();
-  const offset = mac[mac.length - 1]! & 0x0f;
-  const code =
-    ((mac[offset]! & 0x7f) << 24) |
-    (mac[offset + 1]! << 16) |
-    (mac[offset + 2]! << 8) |
-    mac[offset + 3]!;
+  const offset = mac.readUInt8(mac.length - 1) & 0x0f;
+  const code = mac.readUInt32BE(offset) & 0x7f_ff_ff_ff;
+
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-function claims(token: string): Record<string, unknown> {
-  return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
-  ) as Record<string, unknown>;
+function claims(token: string) {
+  const payload = token.split(".")[1];
+  assert(payload !== undefined);
+
+  return readRow(
+    JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")),
+  );
 }
 
-type Reply = { status: number; json: Record<string, unknown> | null };
+type Reply = { status: number; json: unknown };
 
 async function call(url: string, init: RequestInit): Promise<Reply> {
   const response = await fetch(url, {
@@ -72,15 +91,16 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
+
   const text = await response.text();
-  return {
-    status: response.status,
-    json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
-  };
+  const json: unknown = text ? JSON.parse(text) : null;
+
+  return { status: response.status, json };
 }
 
 function assertLoopbackHttp(url: string) {
   const host = new URL(url).hostname;
+
   if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
     throw new Error(`Expected loopback URL, got ${host}`);
   }
@@ -89,14 +109,16 @@ function assertLoopbackHttp(url: string) {
 describe.skipIf(!READY)(
   "AL-2676 WP3a part 2a: platform.provision_tenant second-factor proof on local Supabase",
   () => {
-    const db = new pg.Client({
+    const db = new Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `wp3a2-op-${randomUUID()}`;
     const tag = randomUUID().slice(0, 8);
+
     const request = {
       p_provisioning_key: `wp3a2-proof-${tag}`,
       p_name: `WP3a2 Provisioning Proof ${tag}`,
@@ -105,10 +127,12 @@ describe.skipIf(!READY)(
       p_staff_role: null,
       p_reason: "Provisioning second-factor proof on the local stack",
     };
+
     const operator = {
       email: `wp3a2-op-${randomUUID()}@example.test`,
       id: "",
     };
+
     const outsider = {
       email: `wp3a2-outsider-${randomUUID()}@example.test`,
       id: "",
@@ -150,8 +174,9 @@ describe.skipIf(!READY)(
         undefined,
         true,
       );
+
       expect(created.status, JSON.stringify(created.json)).toBe(200);
-      login.id = String(created.json!.id);
+      login.id = readText(readColumn(created.json, "id"));
     }
 
     async function signIn(email: string) {
@@ -159,8 +184,10 @@ describe.skipIf(!READY)(
         email,
         password,
       });
+
       expect(session.status, JSON.stringify(session.json)).toBe(200);
-      return String(session.json!.access_token);
+
+      return readText(readColumn(session.json, "access_token"));
     }
 
     async function secondFactor(token: string) {
@@ -169,18 +196,25 @@ describe.skipIf(!READY)(
         { factor_type: "totp", friendly_name: `wp3a2-${randomUUID()}` },
         token,
       );
+
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
-      const factorId = String(enrolled.json!.id);
-      const secret = String((enrolled.json!.totp as { secret: string }).secret);
+      const factorId = readText(readColumn(enrolled.json, "id"));
+      const secret = readText(readColumn(enrolled.json, "totp", "secret"));
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
+
       const verified = await auth(
         `/factors/${factorId}/verify`,
-        { challenge_id: String(challenge.json!.id), code: totp(secret) },
+        {
+          challenge_id: readText(readColumn(challenge.json, "id")),
+          code: totp(secret),
+        },
         token,
       );
+
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
-      return String(verified.json!.access_token);
+
+      return readText(readColumn(verified.json, "access_token"));
     }
 
     async function mailCountFor(email: string): Promise<number> {
@@ -188,14 +222,14 @@ describe.skipIf(!READY)(
         `${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
         { redirect: "error", signal: AbortSignal.timeout(10_000) },
       );
+
       expect(res.status).toBe(200);
-      const data = (await res.json()) as unknown;
-      const messages =
-        data !== null && typeof data === "object" && "messages" in data
-          ? data.messages
-          : undefined;
+      const data = readRow(await res.json());
+      const { messages } = data;
       expect(Array.isArray(messages), JSON.stringify(data)).toBe(true);
-      return (messages as unknown[]).length;
+      assert(Array.isArray(messages));
+
+      return messages.length;
     }
 
     async function nothingProvisioned() {
@@ -204,15 +238,17 @@ describe.skipIf(!READY)(
                 (select count(*)::int from platform.tenant_provisioning where provisioning_key = $2) as steps`,
         [request.p_slug, request.p_provisioning_key],
       );
+
       expect(rows[0]).toEqual({ tenants: 0, steps: 0 });
     }
 
     let operatorAal1 = "";
     let connected = false;
 
-    beforeAll(async () => {
+    async function prepareOperator() {
       assertLoopbackHttp(API);
       assertLoopbackHttp(MAIL_URL);
+
       if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
       }
@@ -235,34 +271,40 @@ describe.skipIf(!READY)(
           "Provisioning TOTP proof on local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
       );
+
       expect(added.status, added.stderr).toBe(0);
 
       operatorAal1 = await signIn(operator.email);
-    });
+    }
+
+    beforeAll(prepareOperator);
 
     afterAll(async () => {
       const ids = [operator.id, outsider.id].filter(Boolean);
       const errors: unknown[] = [];
+
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           const { rows } = await db.query(
             "select tenant_id as id from platform.tenant_provisioning where provisioning_key = $1",
             [request.p_provisioning_key],
           );
-          const tenants = rows.map((row) => row.id as string);
+
+          const tenants = rows.map((row) => readText(readColumn(row, "id")));
+
           for (const table of [
             "platform.tenant_provisioning",
             "public.membership_invitations",
@@ -273,23 +315,27 @@ describe.skipIf(!READY)(
             "public.funds",
             "public.legal_entities",
             "public.audit_logs",
-          ])
+          ]) {
             await db.query(
               `delete from ${table} where tenant_id = any($1::uuid[])`,
               [tenants],
             );
+          }
+
           await db.query(
             "delete from public.tenants where id = any($1::uuid[])",
             [tenants],
           );
         });
+      }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           await db.query(
             "delete from public.audit_logs where resource_type = 'platform_operator' and resource_id = any($1::text[])",
             [ids],
           );
+
           if (ids.length > 0) {
             await db.query(
               "delete from authz.platform_operators where user_id = any($1::uuid[])",
@@ -301,6 +347,7 @@ describe.skipIf(!READY)(
             );
           }
         });
+      }
 
       for (const id of ids) {
         await attempt(async () => {
@@ -308,6 +355,7 @@ describe.skipIf(!READY)(
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
+
           if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} returned ${removed.status}`,
@@ -316,7 +364,10 @@ describe.skipIf(!READY)(
         });
       }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
+
       if (errors.length > 0) {
         throw new AggregateError(errors, "provisioning proof cleanup failed");
       }
@@ -340,6 +391,7 @@ describe.skipIf(!READY)(
       const outsiderAal1 = await signIn(outsider.email);
       const outsiderAal2 = await secondFactor(outsiderAal1);
       expect(claims(outsiderAal2).aal).toBe("aal2");
+
       for (const token of [outsiderAal1, outsiderAal2]) {
         const res = await provision(token);
         expect(res.status).toBe(403);
@@ -361,7 +413,8 @@ describe.skipIf(!READY)(
         created: true,
         invitation: { staff_role: "development" },
       });
-      const tenant = String(res.json!.tenant_id);
+      const tenant = readText(readColumn(res.json, "tenant_id"));
+
       const { rows } = await db.query(
         `select t.status,
                 (select count(*)::int from public.sites s where s.tenant_id = t.id and s.is_default) as default_sites,
@@ -372,6 +425,7 @@ describe.skipIf(!READY)(
            from public.tenants t where t.id = $1`,
         [tenant, operator.id],
       );
+
       expect(rows).toEqual([
         {
           status: "active",
@@ -387,7 +441,7 @@ describe.skipIf(!READY)(
       expect(again.status, JSON.stringify(again.json)).toBe(200);
       expect(again.json).toEqual({ tenant_id: tenant, created: false });
 
-      expect(await mailCountFor(request.p_admin_email)).toBe(0);
+      await expect(mailCountFor(request.p_admin_email)).resolves.toBe(0);
     });
   },
 );

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildRegistrySmokePlan,
@@ -8,14 +9,32 @@ import {
   shadcnViewSpawnSpec,
 } from "../../../scripts/verify/shadcn-registry-smoke.mjs";
 
-describe("shadcn registry smoke helpers", () => {
-  it("previews UI Kit with the API key forwarded by the private launcher", () => {
-    const config = JSON.parse(
+const registryEntry = z.looseObject({ url: z.string() });
+
+const registryConfig = z.object({
+  registries: z.object({
+    "@shadcnuikit": registryEntry,
+    "@reui": registryEntry,
+    "@shadcnblocks": registryEntry,
+    "@ss-blocks": registryEntry,
+  }),
+});
+
+function readRegistryConfig() {
+  return registryConfig.parse(
+    JSON.parse(
       readFileSync(
         new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
+        "utf-8",
       ),
-    );
+    ),
+  );
+}
+
+describe("shadcn registry smoke helpers", () => {
+  it("previews UI Kit with the API key forwarded by the private launcher", () => {
+    const config = readRegistryConfig();
+
     expect(
       buildRegistrySmokePlan({
         registries: { "@shadcnuikit": config.registries["@shadcnuikit"] },
@@ -32,16 +51,13 @@ describe("shadcn registry smoke helpers", () => {
   });
 
   it("requires the ReUI license before previewing a paid block", () => {
-    const config = JSON.parse(
-      readFileSync(
-        new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
-      ),
-    );
+    const config = readRegistryConfig();
+
     const input = {
       registries: { "@reui": config.registries["@reui"] },
       canaries: { "@reui": "settings-2" },
     };
+
     expect(buildRegistrySmokePlan({ ...input, env: {} })).toEqual([
       {
         namespace: "@reui",
@@ -66,12 +82,8 @@ describe("shadcn registry smoke helpers", () => {
   });
 
   it("can preview Blocks with the supplied credential and Base UI style URL", () => {
-    const config = JSON.parse(
-      readFileSync(
-        new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
-      ),
-    );
+    const config = readRegistryConfig();
+
     const registry = config.registries["@shadcnblocks"];
     expect(registry).toBeDefined();
     expect(registry.url).toBe("https://www.shadcnblocks.com/r/{style}/{name}");
@@ -92,12 +104,8 @@ describe("shadcn registry smoke helpers", () => {
   });
 
   it("uses the private launcher's Studio credential names for a paid preview", () => {
-    const config = JSON.parse(
-      readFileSync(
-        new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
-      ),
-    );
+    const config = readRegistryConfig();
+
     const plan = buildRegistrySmokePlan({
       registries: { "@ss-blocks": config.registries["@ss-blocks"] },
       env: {
@@ -124,11 +132,11 @@ describe("shadcn registry smoke helpers", () => {
       collectEnvRefs({
         url: "https://example.test/r/{name}.json",
         params: {
-          email: "${EMAIL}",
-          license_key: "${LICENSE_KEY}",
+          email: `\${EMAIL}`,
+          license_key: `\${LICENSE_KEY}`,
         },
         headers: {
-          Authorization: "Bearer ${REGISTRY_TOKEN}",
+          Authorization: `Bearer \${REGISTRY_TOKEN}`,
         },
       }),
     ).toEqual(["EMAIL", "LICENSE_KEY", "REGISTRY_TOKEN"]);
@@ -138,10 +146,10 @@ describe("shadcn registry smoke helpers", () => {
     expect(
       collectEnvRefs({
         headers: {
-          Authorization: "Bearer ${registryToken}",
+          Authorization: `Bearer \${registryToken}`,
         },
         params: {
-          tenant: "${Registry_Tenant_1}",
+          tenant: `\${Registry_Tenant_1}`,
         },
       }),
     ).toEqual(["Registry_Tenant_1", "registryToken"]);
@@ -153,7 +161,7 @@ describe("shadcn registry smoke helpers", () => {
         "@shadcnuikit": {
           url: "https://shadcnuikit.com/r/{name}.json",
           headers: {
-            Authorization: "Bearer ${REGISTRY_TOKEN}",
+            Authorization: `Bearer \${REGISTRY_TOKEN}`,
           },
         },
       },
@@ -176,7 +184,7 @@ describe("shadcn registry smoke helpers", () => {
         "@shadcnuikit": {
           url: "https://shadcnuikit.com/r/{name}.json",
           headers: {
-            Authorization: "Bearer ${REGISTRY_TOKEN}",
+            Authorization: `Bearer \${REGISTRY_TOKEN}`,
           },
         },
       },
@@ -201,7 +209,7 @@ describe("shadcn registry smoke helpers", () => {
         "@efferd": {
           url: "https://efferd.com/r/{style}/{name}.json",
           headers: {
-            Authorization: "Bearer ${EFFERD_REGISTRY_TOKEN}",
+            Authorization: `Bearer \${EFFERD_REGISTRY_TOKEN}`,
           },
         },
       },

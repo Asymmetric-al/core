@@ -1,11 +1,13 @@
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
-  type E2EAuthMembership,
+  e2eAuthCookieNamesToRead,
 } from "../../../../packages/auth/e2e-auth";
+import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
 /**
  * WP2b acceptance (plan 12, WP2; AL-2675; council round 1 on slice B, SB9):
@@ -26,36 +28,32 @@ import {
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 
-vi.mock("next/headers", () => ({
-  // The session client reads the request's Supabase session cookies; this
-  // caller has none, so its Data API requests go out with the anon key.
-  cookies: vi.fn(async () => ({ getAll: () => [], set: () => undefined })),
-  headers: vi.fn(async () => {
-    throw new Error("an API request carries its own headers");
-  }),
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
+const lifecycle = createAuthRequests();
+
+const adminAccess = (): never => {
+  unexpected.push("service-key client used");
+  throw new Error("service-key client used");
+};
+
+async function inScope(
+  request: NextRequest,
+  handle: (input: NextRequest) => Promise<Response>,
+) {
+  const { runWithOperationResources } =
+    await import("../../../../packages/api/src/shared/with-operation");
+
+  return await runWithOperationResources(
+    { createAuditLogger, getAdminClient: adminAccess },
+    () => lifecycle.inRequest(request, () => handle(request), new Headers()),
+  );
+}
 
 const SUPABASE_URL = "https://example.supabase.co";
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const USER = "00000000-0000-4000-8000-0000000e2e40";
+
 const IN_DEMO: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e41",
   tenantId: DEMO,
@@ -63,55 +61,72 @@ const IN_DEMO: E2EAuthMembership = {
   staffRole: "development",
   isTenantAdmin: true,
 };
+
 const IN_SECOND: E2EAuthMembership = {
   ...IN_DEMO,
   id: "00000000-0000-4000-8000-0000000e2e42",
   tenantId: SECOND,
 };
 
-const ENV_KEYS = [
-  "E2E_AUTH_BYPASS",
-  "NODE_ENV",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "E2E_AUTH_SECRET",
-  "E2E_AUTH_ALLOWED_SUPABASE_REFS",
-] as const;
-const savedEnv = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
 /** Every request that left for Supabase's Data API, with its headers. */
 let sessionRows: E2EAuthMembership[] = [];
-const dataApi: Array<{ url: string; headers: Headers }> = [];
+const unexpected: string[] = [];
+const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
-  Object.assign(process.env, {
-    E2E_AUTH_BYPASS: "true",
-    NODE_ENV: "development",
-    NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    E2E_AUTH_SECRET: "request-scope-chain-secret",
-    E2E_AUTH_ALLOWED_SUPABASE_REFS: "example",
-  });
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", "request-scope-chain-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
   dataApi.length = 0;
+  unexpected.length = 0;
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = String(input instanceof Request ? input.url : input);
+
       const headers = new Headers(
         init.headers ?? (input instanceof Request ? input.headers : undefined),
       );
-      if (headers.get("authorization") === "Bearer verified-unit-session") {
-        const path = new URL(url).pathname;
-        if (path === "/auth/v1/user")
+
+      const target = new URL(url);
+      const path = target.pathname;
+
+      const method =
+        init.method ?? (input instanceof Request ? input.method : "GET");
+
+      const bearer =
+        headers.get("authorization") === "Bearer verified-unit-session";
+
+      const project =
+        target.origin === SUPABASE_URL &&
+        headers.get("apikey") === "example-anon-key";
+
+      if (project && bearer) {
+        if (method === "GET" && path === "/auth/v1/user") {
           return Response.json({
             id: USER,
             aud: "authenticated",
             email: "staff@example.test",
           });
-        if (path === "/rest/v1/profiles") return Response.json({ id: USER });
-        if (path === "/rest/v1/rpc/current_user_assignments")
+        }
+
+        if (
+          method === "GET" &&
+          path === "/rest/v1/profiles" &&
+          target.searchParams.get("user_id") === `eq.${USER}` &&
+          target.searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: USER });
+        }
+
+        if (
+          method === "POST" &&
+          path === "/rest/v1/rpc/current_user_assignments"
+        ) {
           return Response.json(
             sessionRows.map((row) => ({
               id: row.id,
@@ -123,22 +138,38 @@ beforeEach(() => {
               updated_at: "2026-11-01T00:00:00Z",
             })),
           );
+        }
       }
-      if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
+
+      if (
+        project &&
+        method === "POST" &&
+        ((bearer && path === "/rest/v1/rpc/tenant_member_directory") ||
+          (headers.get("authorization") === "Bearer example-anon-key" &&
+            path === "/rest/v1/rpc/platform_operator_session"))
+      ) {
         dataApi.push({ url, headers });
+
         return Response.json([]);
       }
-      return Response.json({ message: "not served here" }, { status: 404 });
+
+      unexpected.push(`${method} ${path}`);
+      throw new Error("Unexpected Supabase request");
     },
   );
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.resetModules();
-  for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+afterEach(async () => {
+  try {
+    await lifecycle.settle();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    vi.unstubAllEnvs();
+  }
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
   }
 });
 
@@ -149,7 +180,8 @@ async function listUsers(
 ) {
   sessionRows = memberships;
   const { GET } = await import("../../../../packages/api/src/admin/users");
-  return GET(
+
+  return await inScope(
     new NextRequest("http://localhost:3030/api/admin/users", {
       headers: {
         ...scopeHeaders,
@@ -157,16 +189,31 @@ async function listUsers(
         "x-asym-role-class": "staff",
       },
     }),
+    GET,
   );
 }
 
-async function identityCookie(memberships: E2EAuthMembership[]) {
-  return `${E2E_AUTH_COOKIE_NAME}=${await createE2EAuthCookieValue({
-    userId: USER,
-    role: "staff",
-    tenantId: memberships[0]!.tenantId,
-    memberships,
-  })}`;
+async function identityCookie(
+  memberships: [E2EAuthMembership, ...E2EAuthMembership[]],
+) {
+  return `${e2eAuthCookieNamesToRead(null)[0]}=${await createE2EAuthCookieValue(
+    {
+      userId: USER,
+      role: "staff",
+      tenantId: memberships[0].tenantId,
+      memberships,
+    },
+  )}`;
+}
+
+function firstRead(requests: typeof dataApi) {
+  const [first] = requests;
+
+  if (!first) {
+    throw new TypeError("Expected a recorded Data API request");
+  }
+
+  return first;
 }
 
 function directoryReads() {
@@ -185,8 +232,10 @@ describe("a forged header, through the resolver, to the session client's request
     expect(response.status).toBe(200);
     const reads = directoryReads();
     expect(reads).toHaveLength(1);
-    expect(reads[0]!.headers.get("x-asym-tenant")).toBe(SECOND);
-    expect(reads[0]!.headers.get("x-asym-assignment")).toBe(IN_SECOND.id);
+    expect(firstRead(reads).headers.get("x-asym-tenant")).toBe(SECOND);
+    expect(firstRead(reads).headers.get("x-asym-assignment")).toBe(
+      IN_SECOND.id,
+    );
   });
 
   it("sends the resolved row, not the caller's headers, when the caller sent none", async () => {
@@ -195,8 +244,8 @@ describe("a forged header, through the resolver, to the session client's request
     expect(response.status).toBe(200);
     const reads = directoryReads();
     expect(reads).toHaveLength(1);
-    expect(reads[0]!.headers.get("x-asym-tenant")).toBe(DEMO);
-    expect(reads[0]!.headers.get("x-asym-assignment")).toBe(IN_DEMO.id);
+    expect(firstRead(reads).headers.get("x-asym-tenant")).toBe(DEMO);
+    expect(firstRead(reads).headers.get("x-asym-assignment")).toBe(IN_DEMO.id);
   });
 
   it.each([
@@ -286,8 +335,10 @@ describe("Eve governance operator route", () => {
   async function patchGovernance(scopeHeaders: Record<string, string>) {
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
+
     const identity = await identityCookie([IN_SECOND]);
-    return PATCH(
+
+    return await inScope(
       new NextRequest("http://localhost:3030/api/eve/governance", {
         method: "PATCH",
         headers: {
@@ -296,15 +347,18 @@ describe("Eve governance operator route", () => {
           "x-asym-role-class": "staff",
         },
       }),
+      PATCH,
     );
   }
 
   it("runs the operator RPC under the resolver's assignment, even when no scope headers were sent", async () => {
     const response = await patchGovernance({});
     expect(dataApi).toHaveLength(1);
-    expect(dataApi[0]!.url).toContain("/rpc/platform_operator_session");
-    expect(dataApi[0]!.headers.get("x-asym-tenant")).toBe(SECOND);
-    expect(dataApi[0]!.headers.get("x-asym-assignment")).toBe(IN_SECOND.id);
+    expect(firstRead(dataApi).url).toContain("/rpc/platform_operator_session");
+    expect(firstRead(dataApi).headers.get("x-asym-tenant")).toBe(SECOND);
+    expect(firstRead(dataApi).headers.get("x-asym-assignment")).toBe(
+      IN_SECOND.id,
+    );
     expect(response.status).toBe(403);
     expect(response.headers.has("x-asym-scope-refused")).toBe(false);
   });
@@ -314,6 +368,7 @@ describe("Eve governance operator route", () => {
       "x-asym-tenant": DEMO,
       "x-asym-assignment": IN_DEMO.id,
     });
+
     expect(response.status).toBe(401);
     expect(response.headers.get("x-asym-scope-refused")).toBe(
       "not_owned_or_inactive",

@@ -33,6 +33,7 @@ describe("admin/contribution-operations/approval-policy", () => {
       suppressed_gates: ["amount_correction"],
       stronger_approval_categories: [],
     });
+
     expect(
       correctionRequiresApproval({
         actionType: "amount_correction",
@@ -54,6 +55,31 @@ describe("admin/contribution-operations/approval-policy", () => {
     expect(
       correctionRequiresApproval({ actionType: "fund_correction", policy }),
     ).toBe(false);
+  });
+
+  it("never requires approval for donor_relink under any approval policy", () => {
+    for (const policy of [
+      resolveCorrectionApprovalPolicy(null),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "one_approver",
+        suppressed_gates: [],
+        stronger_approval_categories: [],
+      }),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "no_approval_required",
+        suppressed_gates: [],
+        stronger_approval_categories: [],
+      }),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "separation_of_duties",
+        suppressed_gates: [],
+        stronger_approval_categories: ["donor_relink"],
+      }),
+    ]) {
+      expect(
+        correctionRequiresApproval({ actionType: "donor_relink", policy }),
+      ).toBe(false);
+    }
   });
 
   it("ignores unknown configured action types", () => {
@@ -80,7 +106,7 @@ describe("admin/contribution-operations/approval-policy", () => {
         deciderProfileId: "profile-1",
         deciderCapabilities: ["contributions.approve_corrections"],
       }),
-    ).toThrowError(/cannot approve|own/i);
+    ).toThrow(/cannot approve|own/i);
 
     expect(() =>
       assertCanDecideCorrectionRequest({
@@ -115,6 +141,6 @@ describe("admin/contribution-operations/approval-policy", () => {
         deciderProfileId: "profile-2",
         deciderCapabilities: ["contributions.view_detail"],
       }),
-    ).toThrowError(/approve_corrections/);
+    ).toThrow(/approve_corrections/);
   });
 });

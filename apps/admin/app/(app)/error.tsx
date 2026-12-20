@@ -12,6 +12,8 @@ import {
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 
+import { isString } from "./_lib/route-guards";
+
 export default function RouteError({
   error,
   retry,
@@ -22,10 +24,9 @@ export default function RouteError({
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
+
   const digest =
-    error instanceof Error &&
-    "digest" in error &&
-    typeof error.digest === "string"
+    error instanceof Error && "digest" in error && isString(error.digest)
       ? error.digest
       : null;
 

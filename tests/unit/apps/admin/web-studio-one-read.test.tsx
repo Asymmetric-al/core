@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -10,39 +10,15 @@ const signalOf = (person: string) => `session-of-${person}`;
  * session that changed between them sent Payload's REST call with no claims.
  */
 
-const reads = vi.hoisted(() => ({
-  queue: [] as Array<string | null | undefined>,
-}));
-vi.mock(
-  "../../../../packages/database/document-session",
-  async (importOriginal) => {
-    const real =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-session")
-      >();
-    return {
-      ...real,
-      readBrowserSessionSignal: () =>
-        reads.queue.length > 0
-          ? reads.queue.shift()
-          : real.readBrowserSessionSignal(),
-    };
-  },
-);
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      reloadDocument: vi.fn(),
-      loadDocument: vi.fn(),
-    };
-  },
-);
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
+
+const reads: string[] = [];
 
 const PERSON_A = "00000000-0000-4000-8000-0000000000c1";
 const PERSON_B = "00000000-0000-4000-8000-0000000000c2";
+
 const SCOPE = {
   userId: PERSON_A,
   tenantId: "00000000-0000-0000-0000-000000000002",
@@ -51,6 +27,7 @@ const SCOPE = {
 };
 
 const sent: Headers[] = [];
+
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     sent.push(
@@ -58,25 +35,41 @@ const underlyingFetch = vi.fn(
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
       ),
     );
+
     return new Response("{}", { status: 200 });
   },
 );
-const originalFetch = window.fetch;
 
 beforeAll(() => {
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  vi.stubGlobal("fetch", underlyingFetch);
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(PERSON_A)}; path=/`,
+    document.URL,
+  );
+  const cookies = document.cookie;
+  vi.spyOn(document, "cookie", "get").mockImplementation(() => {
+    const signal = reads.shift();
+
+    return signal === undefined ? cookies : `asym-session=${signal}`;
+  });
   window.sessionStorage.clear();
 });
+
 afterAll(() => {
   cleanup();
-  window.fetch = originalFetch;
+  vi.restoreAllMocks();
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
+  vi.unstubAllGlobals();
 });
 
-it("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
+test("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
-  reads.queue.push(signalOf(PERSON_A));
+
   render(
     <WebStudioDocument
       scope={SCOPE}
@@ -90,7 +83,7 @@ it("a session that changes between two cookie reads never sends a REST call with
     </WebStudioDocument>,
   );
 
-  reads.queue.push(
+  reads.push(
     signalOf(PERSON_A),
     signalOf(PERSON_B),
     signalOf(PERSON_B),
@@ -100,6 +93,12 @@ it("a session that changes between two cookie reads never sends a REST call with
     method: "PATCH",
     body: "{}",
   });
+
+  expect(underlyingFetch).toHaveBeenCalledExactlyOnceWith(
+    "/web-studio/api/pages/7?draft=true",
+    expect.objectContaining({ method: "PATCH", body: "{}" }),
+  );
+  expect(reads).toHaveLength(3);
 
   for (const headers of sent) {
     expect(headers.get("x-asym-assignment")).toBe(SCOPE.assignmentId);

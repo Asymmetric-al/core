@@ -10,10 +10,12 @@ import {
 } from "../../../../packages/ui/components/shadcn/data-table/tanstack";
 
 type RecordRow = { id: string; name: string };
+
 const selectedRows: RecordRow[] = [
   { id: "one", name: "First record" },
   { id: "two", name: "Second record" },
 ];
+
 const columns = [{ accessorKey: "name", header: "Name" }];
 
 function SelectionHarness({
@@ -33,6 +35,7 @@ function SelectionHarness({
     initialState: { rowSelection: { one: true, two: true } },
     enableRowSelection: true,
   });
+
   return <DataTableFloatingBar table={table} actions={actions} />;
 }
 
@@ -69,23 +72,29 @@ describe("floating selection action reachability", () => {
     "exposes every action exactly once at %ipx, including actions hidden from the mobile toolbar",
     async (width) => {
       setViewport(width);
+
       const actions = [
         { label: "Archive", hideOnMobile: true, onClick: vi.fn() },
         { label: "Export", onClick: vi.fn() },
         { label: "Delete", onClick: vi.fn() },
         { label: "Publish", onClick: vi.fn() },
       ];
+
       render(<SelectionHarness actions={actions} />);
-      if (width < 768) {
-        expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
-      }
+
+      expect(screen.queryAllByRole("button", { name: "Archive" })).toHaveLength(
+        width < 768 ? 0 : 1,
+      );
+
       fireEvent.click(screen.getByRole("button", { name: "Open actions" }));
       await screen.findByRole("menu");
+
       for (const action of actions) {
         const available = [
           ...screen.queryAllByRole("button", { name: action.label }),
           ...screen.queryAllByRole("menuitem", { name: action.label }),
         ];
+
         expect(
           available,
           `${action.label} must have one reachable control`,
@@ -96,12 +105,12 @@ describe("floating selection action reachability", () => {
 
   it("passes the original selected records to an overflow action", async () => {
     setViewport(390);
-    const onPublish = vi.fn();
+    const onPublish = vi.fn<() => void>();
     render(
       <SelectionHarness
         actions={[
-          { label: "Export", onClick: vi.fn() },
-          { label: "Archive", onClick: vi.fn() },
+          { label: "Export", onClick: vi.fn<() => void>() },
+          { label: "Archive", onClick: vi.fn<() => void>() },
           { label: "Publish", onClick: onPublish },
         ]}
       />,

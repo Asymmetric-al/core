@@ -9,8 +9,8 @@ import {
   supportPageLabel,
   SupportSettingsSideNav,
   SupportSubNav,
-  type SupportSection,
 } from "./SupportSubNav";
+import type { SupportSection } from "./SupportSubNav";
 import { SupportNowProvider } from "../../lib/now";
 
 interface SupportWorkspaceShellProps {
@@ -39,6 +39,7 @@ export function SupportWorkspaceShell({
 }: SupportWorkspaceShellProps) {
   const pathname = usePathname();
   const leafLabel = supportPageLabel(pathname) ?? title;
+
   return (
     <PageShell
       title={section === "settings" ? leafLabel : title}

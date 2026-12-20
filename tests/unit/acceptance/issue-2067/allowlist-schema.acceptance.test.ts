@@ -31,6 +31,8 @@ import path from "node:path";
 
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
+import { isString } from "../../helpers/workflow-values";
+
 import {
   LOCAL_TARGET_ENV,
   cleanTarget,
@@ -40,65 +42,105 @@ import {
   readAllowlist,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
 import type * as NodeFs from "node:fs";
 import type * as NodeFsPromises from "node:fs/promises";
 
-const scripted = vi.hoisted(() => ({
+interface AllowlistFixture {
+  suffix: string;
+  text: string | null;
+}
+
+const scripted = vi.hoisted((): AllowlistFixture => ({
   suffix: "docs/ops/document-cutover/allowlist.json",
-  text: null as string | null,
+  text: null,
 }));
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A valid allowlist must reach a clean reader census so schema failures stay distinguishable from database outages. No target is provisioned.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
-function isScriptedAllowlist(target: unknown): boolean {
-  if (scripted.text === null) return false;
-  const value = target instanceof URL ? target.pathname : String(target ?? "");
-  return value.replaceAll("\\", "/").endsWith(scripted.suffix);
+function allowlistContents(
+  target:
+    | Parameters<typeof import("node:fs").readFileSync>[0]
+    | Parameters<typeof import("node:fs/promises").readFile>[0],
+): string | null {
+  if (scripted.text === null) {
+    return null;
+  }
+
+  if (
+    !isString(target) &&
+    !Buffer.isBuffer(target) &&
+    !(target instanceof URL)
+  ) {
+    return null;
+  }
+
+  const value = target instanceof URL ? target.pathname : target.toString();
+
+  return value.replaceAll("\\", "/").endsWith(scripted.suffix)
+    ? scripted.text
+    : null;
 }
 
-function encodeAs(text: string, options: unknown): string | Buffer {
-  const encoding =
-    typeof options === "string"
-      ? options
-      : (options as { encoding?: string } | undefined)?.encoding;
-  return encoding ? text : Buffer.from(text, "utf8");
+function encodeAs(
+  text: string,
+  options:
+    | BufferEncoding
+    | { encoding?: BufferEncoding | null }
+    | null
+    | undefined,
+): string | Buffer {
+  const encoding = isString(options) ? options : options?.encoding;
+
+  return encoding ? text : Buffer.from(text, "utf-8");
 }
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The loader reads a fixed repository path on each call. Serve malformed and control allowlists without replacing the committed file or bypassing its parser.
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFs>();
-  const wrapped: Record<string, unknown> = {
+
+  const wrapped = {
     ...actual,
-    existsSync: (target: unknown) =>
-      isScriptedAllowlist(target) ||
-      actual.existsSync(target as Parameters<typeof actual.existsSync>[0]),
-    readFileSync: (target: unknown, options?: unknown) =>
-      isScriptedAllowlist(target)
-        ? encodeAs(scripted.text as string, options)
-        : (actual.readFileSync as (...args: unknown[]) => unknown)(
-            target,
-            options,
-          ),
+    existsSync: (target: Parameters<typeof actual.existsSync>[0]) =>
+      allowlistContents(target) !== null || actual.existsSync(target),
+    readFileSync: (
+      target: Parameters<typeof actual.readFileSync>[0],
+      options: Parameters<typeof actual.readFileSync>[1],
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? actual.readFileSync(target, options)
+        : encodeAs(contents, options);
+    },
   };
+
   return { ...wrapped, default: wrapped };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The same per-run allowlist must cover asynchronous readers. The node:fs wrapper cannot supply scripted bytes to node:fs/promises imports.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFsPromises>();
-  const wrapped: Record<string, unknown> = {
+
+  const wrapped = {
     ...actual,
-    readFile: async (target: unknown, options?: unknown) =>
-      isScriptedAllowlist(target)
-        ? encodeAs(scripted.text as string, options)
-        : (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
-            target,
-            options,
-          ),
+    readFile: async (
+      target: Parameters<typeof actual.readFile>[0],
+      options: Parameters<typeof actual.readFile>[1],
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? await actual.readFile(target, options)
+        : encodeAs(contents, options);
+    },
   };
+
   return { ...wrapped, default: wrapped };
 });
 
@@ -111,7 +153,7 @@ function allowlistText(nonProductionProjects: unknown[]): string {
   return JSON.stringify({ owners: [MOCK_OWNER], nonProductionProjects });
 }
 
-const INVALID_ENTRIES: Array<[string, unknown[]]> = [
+const INVALID_ENTRIES: [string, unknown[]][] = [
   ["an object entry", [{ ref: "acceptance2067objectref" }]],
   ["an empty string", [""]],
   ["a whitespace-only string", ["   "]],
@@ -123,8 +165,9 @@ const tempDir = mkdtempSync(
 );
 
 function tempAllowlist(name: string, text: string): string {
-  const file = path.join(tempDir, `${name.replace(/\W+/g, "-")}.json`);
+  const file = path.join(tempDir, `${name.replaceAll(/\W+/g, "-")}.json`);
   writeFileSync(file, text);
+
   return file;
 }
 
@@ -144,6 +187,7 @@ describe("issue #2067 — addendum 3: suite reader rejects bad nonProductionProj
       "valid",
       allowlistText(["acceptance2067refa", "acceptance2067refb"]),
     );
+
     expect(readAllowlist(file).nonProductionProjects).toEqual([
       "acceptance2067refa",
       "acceptance2067refb",
@@ -166,11 +210,13 @@ describe("issue #2067 — addendum 3: the command's allowlist loader rejects bad
     scripted.text = text;
     cleanTarget();
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: decisionArgs("go", MOCK_OWNER),
       env: LOCAL_TARGET_ENV,
       store,
     });
+
     return { result, proofs: await store.list() };
   }
 
@@ -178,6 +224,7 @@ describe("issue #2067 — addendum 3: the command's allowlist loader rejects bad
     const { result, proofs } = await goWithScriptedAllowlist(
       allowlistText(["acceptance2067refa"]),
     );
+
     expect(result.exitCode).toBe(0);
     expect(proofs).toHaveLength(1);
   });
@@ -188,6 +235,7 @@ describe("issue #2067 — addendum 3: the command's allowlist loader rejects bad
       const { result, proofs } = await goWithScriptedAllowlist(
         allowlistText(entries),
       );
+
       expect(result.exitCode).toBe(1);
       expect(proofs).toEqual([]);
     },
@@ -208,14 +256,17 @@ describe("issue #2067 addendum 4 m4 — DC11 with a populated nonProductionProje
       store,
     });
     const [proof] = await store.list();
+
     return proof?.environment?.productionClassification;
   }
 
   it("DC11 (m4): a hosted project listed in the scripted allowlist's nonProductionProjects classifies as non_production", async () => {
-    expect(await classificationWith(LISTED_REF)).toBe("non_production");
+    await expect(classificationWith(LISTED_REF)).resolves.toBe(
+      "non_production",
+    );
   });
 
   it("DC11 (m4) control: with the same populated allowlist, an unlisted hosted project stays unknown", async () => {
-    expect(await classificationWith(UNLISTED_REF)).toBe("unknown");
+    await expect(classificationWith(UNLISTED_REF)).resolves.toBe("unknown");
   });
 });

@@ -8,8 +8,8 @@ import {
 
 describe("image-upload helpers", () => {
   it("runs both handlers when the consumer handler does not cancel the event", () => {
-    const consumerHandler = vi.fn();
-    const internalHandler = vi.fn();
+    const consumerHandler = vi.fn<() => void>();
+    const internalHandler = vi.fn<() => void>();
     const event = { defaultPrevented: false };
 
     composeEventHandlers(consumerHandler, internalHandler)(event);
@@ -22,7 +22,8 @@ describe("image-upload helpers", () => {
     const consumerHandler = vi.fn((event: { defaultPrevented: boolean }) => {
       event.defaultPrevented = true;
     });
-    const internalHandler = vi.fn();
+
+    const internalHandler = vi.fn<() => void>();
     const event = { defaultPrevented: false };
 
     composeEventHandlers(consumerHandler, internalHandler)(event);

@@ -1,19 +1,35 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { findFullProfileById } from "../../../../../packages/api/src/profile/queries";
 
-function createSingleChainMock<T>(result: {
-  data: T | null;
+function createSingleChainMock(result: {
+  data: unknown;
   error: { message: string } | null;
 }) {
-  const single = vi.fn().mockResolvedValue(result);
-  const eq = vi.fn().mockReturnThis();
-  const select = vi.fn().mockReturnThis();
-  const query = { select, eq, single };
-  const from = vi.fn().mockReturnValue(query);
-  const rpc = vi.fn();
-  const supabase = { from, rpc } as never;
-  return { supabase, from, select, eq, rpc };
+  const requests: URL[] = [];
+
+  const supabase = createFakeSupabaseClient(async (input, init) => {
+    requests.push(postgrestRequestUrl(input));
+
+    if (
+      new Headers(init?.headers).get("accept") !==
+      "application/vnd.pgrst.object+json"
+    ) {
+      throw new Error("Expected a single profile");
+    }
+
+    return result.error
+      ? Response.json(result.error, { status: 400 })
+      : Response.json(result.data);
+  });
+
+  const rpc = vi.spyOn(supabase, "rpc");
+
+  return { supabase, requests, rpc };
 }
 
 /**
@@ -29,17 +45,25 @@ describe("api/profile/queries", () => {
       data: { id: "profile-1", tenant_id: "tenant-1" },
       error: null,
     };
+
     const mock = createSingleChainMock(result);
 
     const response = await findFullProfileById(mock.supabase, "profile-1");
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      count: null,
+      success: true,
+      status: 200,
+      statusText: "",
+    });
     expect(mock.rpc).not.toHaveBeenCalled();
-    expect(mock.from).toHaveBeenCalledWith("profiles");
-    expect(mock.select).toHaveBeenCalledWith(
-      "id, email, first_name, last_name, avatar_url",
-    );
-    expect(mock.eq.mock.calls).toEqual([["id", "profile-1"]]);
+    expect(mock.requests).toHaveLength(1);
+    expect(mock.requests[0]?.pathname).toBe("/rest/v1/profiles");
+    expect([...(mock.requests[0]?.searchParams ?? [])]).toEqual([
+      ["select", "id,email,first_name,last_name,avatar_url"],
+      ["id", "eq.profile-1"],
+    ]);
   });
 
   it("returns null data for missing profile", async () => {
@@ -48,7 +72,13 @@ describe("api/profile/queries", () => {
 
     const response = await findFullProfileById(mock.supabase, "profile-1");
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      count: null,
+      success: false,
+      status: 400,
+      statusText: "",
+    });
   });
 
   it("returns raw error from Supabase (error path)", async () => {
@@ -57,6 +87,12 @@ describe("api/profile/queries", () => {
 
     const response = await findFullProfileById(mock.supabase, "profile-1");
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      count: null,
+      success: false,
+      status: 400,
+      statusText: "",
+    });
   });
 });

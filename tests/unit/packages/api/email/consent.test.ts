@@ -1,4 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { mailRequests } from "./mail-requests";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import { evaluateEmailConsent } from "../../../../../packages/api/src/email/consent";
 
@@ -7,60 +14,97 @@ type TableResult = {
   error?: { message: string } | null;
 };
 
-/**
- * Minimal chainable Supabase mock. Filter methods return the chain; `limit`
- * returns a thenable that also exposes `maybeSingle`, so both the donor lookup
- * (`.limit(1).maybeSingle()`) and the suppression lookup (`.limit(10)` awaited
- * directly) resolve their per-table result. Records eq/ilike args for scoping
- * assertions.
- */
+mailRequests();
+
+const unexpected: unknown[] = [];
+
+afterEach(() => {
+  if (unexpected.length > 0) {
+    throw new AggregateError(
+      unexpected.splice(0),
+      "Unexpected consent requests",
+    );
+  }
+});
+
 function buildClient(handlers: Record<string, () => TableResult>) {
   const calls: Record<string, { eq: unknown[][]; ilike: unknown[][] }> = {};
 
-  const client = {
-    rpc: vi.fn(async (name: string, args: { raw?: unknown }) =>
-      name === "normalize_email" || name === "mail_suppression_key"
-        ? { data: String(args.raw).trim().toLowerCase(), error: null }
-        : { data: null, error: { message: `unexpected ${name}` } },
-    ),
-    from: vi.fn((table: string) => {
-      if (!handlers[table]) {
-        throw new Error(`Unexpected table in mock: ${table}`);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const request = new Request(input, init);
+
+      if (new URL(request.url).origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected database destination");
       }
-      calls[table] ??= { eq: [], ilike: [] };
 
-      const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn((...args: unknown[]) => {
-        calls[table].eq.push(args);
-        return chain;
-      });
-      chain.ilike = vi.fn((...args: unknown[]) => {
-        calls[table].ilike.push(args);
-        return chain;
-      });
-      chain.limit = vi.fn(() => {
-        const settled = Promise.resolve(handlers[table]());
-        return {
-          maybeSingle: vi.fn(() => settled),
-          then: settled.then.bind(settled),
-          catch: settled.catch.bind(settled),
-          finally: settled.finally.bind(settled),
-        };
-      });
-      return chain;
-    }),
-  };
+      const { pathname, searchParams } = new URL(request.url);
 
-  return { client: client as never, calls };
+      if (
+        request.method === "POST" &&
+        (pathname === "/rest/v1/rpc/mail_suppression_key" ||
+          pathname === "/rest/v1/rpc/normalize_email")
+      ) {
+        const { raw } = z
+          .strictObject({ raw: z.string() })
+          .parse(await request.json());
+
+        return Response.json(raw.trim().toLowerCase());
+      }
+
+      const table = pathname.slice("/rest/v1/".length);
+      const handler = handlers[table];
+
+      if (
+        request.method !== "GET" ||
+        !pathname.startsWith("/rest/v1/") ||
+        handler === undefined ||
+        (table !== "donors" && table !== "email_suppressions")
+      ) {
+        throw new Error(`Unexpected consent request ${pathname}`);
+      }
+
+      const record = calls[table] ?? { eq: [], ilike: [] };
+      calls[table] = record;
+
+      for (const [column, value] of searchParams) {
+        if (value.startsWith("eq.")) {
+          record.eq.push([column, value.slice(3)]);
+        } else if (value.startsWith("ilike.")) {
+          record.ilike.push([column, value.slice(6)]);
+        } else if (column !== "select" && column !== "limit") {
+          throw new Error(`Unexpected consent filter ${column}`);
+        }
+      }
+
+      const { data, error } = handler();
+
+      if (error) {
+        return Response.json(error, { status: 400 });
+      }
+
+      if (table === "donors") {
+        return Response.json(data === null ? [] : [data]);
+      }
+
+      return Response.json(data);
+    } catch (error) {
+      unexpected.push(error);
+      throw error;
+    }
+  });
+
+  return { client, calls };
 }
 
 const cleanDonor = () => ({
   data: { do_not_email: false, do_not_contact: false },
   error: null,
 });
+
 const noDonor = () => ({ data: null, error: null });
 const noSuppression = () => ({ data: [], error: null });
+
 const suppressedWith =
   (...types: string[]) =>
   () => ({
@@ -75,6 +119,7 @@ describe("evaluateEmailConsent", () => {
         donors: cleanDonor,
         email_suppressions: noSuppression,
       });
+
       const decision = await evaluateEmailConsent({
         supabaseAdmin: client,
         tenantId: "tenant-1",
@@ -82,6 +127,7 @@ describe("evaluateEmailConsent", () => {
         donorId: "donor-1",
         messageType,
       });
+
       expect(decision).toEqual({ allowed: true });
     }
   });
@@ -95,6 +141,7 @@ describe("evaluateEmailConsent", () => {
         }),
         email_suppressions: noSuppression,
       });
+
       const decision = await evaluateEmailConsent({
         supabaseAdmin: client,
         tenantId: "tenant-1",
@@ -102,6 +149,7 @@ describe("evaluateEmailConsent", () => {
         donorId: "donor-1",
         messageType,
       });
+
       expect(decision).toEqual({ allowed: false, reason: "do_not_contact" });
     }
   });
@@ -120,6 +168,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "marketing",
     });
+
     expect(marketing).toEqual({ allowed: false, reason: "do_not_email" });
 
     const transactional = await evaluateEmailConsent({
@@ -130,6 +179,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "transactional",
     });
+
     expect(transactional).toEqual({ allowed: true });
   });
 
@@ -144,6 +194,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "marketing",
     });
+
     expect(marketing).toEqual({
       allowed: false,
       reason: "suppressed",
@@ -160,6 +211,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "transactional",
     });
+
     expect(transactional).toEqual({ allowed: true });
   });
 
@@ -168,15 +220,16 @@ describe("evaluateEmailConsent", () => {
       donors: cleanDonor,
       email_suppressions: suppressedWith("unsubscribe"),
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
       email: "ada@example.com",
       donorId: "donor-1",
-      messageType: "unclassified" as Parameters<
-        typeof evaluateEmailConsent
-      >[0]["messageType"],
+      // @ts-expect-error AL-2728: unclassified mail is outside EmailMessageType and must still honor unsubscribes at runtime.
+      messageType: "unclassified",
     });
+
     expect(decision, "an unsubscribe must block unclassified mail").toEqual({
       allowed: false,
       reason: "suppressed",
@@ -191,6 +244,7 @@ describe("evaluateEmailConsent", () => {
         donors: cleanDonor,
         email_suppressions: suppressedWith(suppressionType),
       });
+
       const decision = await evaluateEmailConsent({
         supabaseAdmin: client,
         tenantId: "tenant-1",
@@ -198,6 +252,7 @@ describe("evaluateEmailConsent", () => {
         donorId: "donor-1",
         messageType: "transactional",
       });
+
       expect(decision).toEqual({
         allowed: false,
         reason: "suppressed",
@@ -211,6 +266,7 @@ describe("evaluateEmailConsent", () => {
       donors: cleanDonor,
       email_suppressions: suppressedWith("unsubscribe", "bounce"),
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
@@ -218,6 +274,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "transactional",
     });
+
     expect(decision).toEqual({
       allowed: false,
       reason: "suppressed",
@@ -233,6 +290,7 @@ describe("evaluateEmailConsent", () => {
       }),
       email_suppressions: suppressedWith("bounce"),
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
@@ -240,6 +298,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "marketing",
     });
+
     expect(decision).toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
@@ -248,12 +307,14 @@ describe("evaluateEmailConsent", () => {
       donors: noDonor,
       email_suppressions: noSuppression,
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
       email: "stranger@example.com",
       messageType: "marketing",
     });
+
     expect(decision).toEqual({ allowed: true });
   });
 
@@ -272,8 +333,8 @@ describe("evaluateEmailConsent", () => {
     });
 
     expect(decision).toEqual({ allowed: true });
-    expect(calls.donors.eq).toContainEqual(["id", "donor-1"]);
-    expect(calls.donors.eq).toContainEqual(["tenant_id", "tenant-1"]);
+    expect(defined(calls.donors).eq).toContainEqual(["id", "donor-1"]);
+    expect(defined(calls.donors).eq).toContainEqual(["tenant_id", "tenant-1"]);
   });
 
   it("resolves donor consent by tenant + email (escaped) when no donorId is given", async () => {
@@ -293,8 +354,8 @@ describe("evaluateEmailConsent", () => {
     });
 
     expect(decision).toEqual({ allowed: false, reason: "do_not_email" });
-    expect(calls.donors.eq).toContainEqual(["tenant_id", "tenant-1"]);
-    expect(calls.donors.ilike).toContainEqual([
+    expect(defined(calls.donors).eq).toContainEqual(["tenant_id", "tenant-1"]);
+    expect(defined(calls.donors).ilike).toContainEqual([
       "email",
       "ada\\_lovelace@example.com",
     ]);
@@ -310,6 +371,7 @@ describe("evaluateEmailConsent", () => {
       donors: () => ({ data: null, error: { message: "donor boom" } }),
       email_suppressions: noSuppression,
     });
+
     await expect(
       evaluateEmailConsent({
         supabaseAdmin: client,
@@ -329,6 +391,7 @@ describe("evaluateEmailConsent", () => {
         error: { message: "suppression boom" },
       }),
     });
+
     await expect(
       evaluateEmailConsent({
         supabaseAdmin: client,
@@ -345,6 +408,7 @@ describe("evaluateEmailConsent", () => {
       donors: cleanDonor,
       email_suppressions: noSuppression,
     });
+
     await expect(
       evaluateEmailConsent({
         supabaseAdmin: client,

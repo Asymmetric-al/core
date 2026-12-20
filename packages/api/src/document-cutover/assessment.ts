@@ -35,20 +35,22 @@ import type {
  */
 export const DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS = 30_000;
 
-const RELIANCE_REASON_BY_KEY: Record<
-  DocumentCutoverRelianceCountKey,
-  DocumentCutoverBlockingCode
-> = {
-  tenants: "tenant_data_present",
-  users: "user_data_present",
-  rows: "rows_present",
-  objects: "storage_objects_present",
-  externalReferences: "external_reference_present",
-  retainedHistory: "retained_history_present",
-  activeJobs: "active_job_present",
-  reports: "report_present",
-  integrations: "integration_present",
-};
+const RELIANCE_REASON_BY_KEY = new Map<string, DocumentCutoverBlockingCode>(
+  Object.entries({
+    tenants: "tenant_data_present",
+    users: "user_data_present",
+    rows: "rows_present",
+    objects: "storage_objects_present",
+    externalReferences: "external_reference_present",
+    retainedHistory: "retained_history_present",
+    activeJobs: "active_job_present",
+    reports: "report_present",
+    integrations: "integration_present",
+  } satisfies Record<
+    DocumentCutoverRelianceCountKey,
+    DocumentCutoverBlockingCode
+  >),
+);
 
 export interface DocumentCutoverProcedureInput {
   reference: string;
@@ -98,8 +100,9 @@ async function resolveWithTimeout(
   timeoutMs: number,
 ): Promise<DocumentCutoverEnvironmentIdentity> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    const timeout = new Promise<never>((_, reject) => {
+    const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(
           new Error(
@@ -108,9 +111,12 @@ async function resolveWithTimeout(
         );
       }, timeoutMs);
     });
+
     return await Promise.race([resolveEnvironment(), timeout]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -139,6 +145,7 @@ async function inspectWithTimeout(
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Unknown detector failure";
+
     return {
       completeness: "indeterminate",
       detectorQuery: `${detector.detectorId} threw before producing evidence`,
@@ -148,7 +155,9 @@ async function inspectWithTimeout(
       },
     };
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -190,6 +199,7 @@ async function resolveProcedureReference(
   readProcedure: (reference: string) => Promise<string | null>,
 ): Promise<DocumentCutoverProcedureReference> {
   let content: string | null = null;
+
   try {
     content = await readProcedure(input.reference);
   } catch {
@@ -217,12 +227,14 @@ function procedureReasons(
       explanation: `The ${name} procedure at ${procedure.reference} is missing; the cutover cannot proceed without it.`,
     });
   }
+
   if (!procedure.pinnedVersion.trim()) {
     reasons.push({
       code: "procedure_unpinned",
       explanation: `The ${name} procedure at ${procedure.reference} has no pinned version.`,
     });
   }
+
   if (!expectedDigest.trim()) {
     reasons.push({
       code: "procedure_unpinned",
@@ -247,6 +259,7 @@ function environmentReasons(
     const detail = resolutionDetail
       ? ` Resolver detail: ${resolutionDetail}`
       : "";
+
     return [
       {
         code: "environment_resolution_failed",
@@ -266,6 +279,7 @@ function environmentReasons(
       explanation: `The target is classified ${environment.productionClassification}; destructive document cutover is only assessable against unprotected pre-production targets.`,
     });
   }
+
   if (environment.productionClassification === "unknown") {
     reasons.push({
       code: "unknown_environment_classification",
@@ -284,6 +298,7 @@ function environmentReasons(
         "The server-resolved database identity does not match the operator-declared target.",
     });
   }
+
   if (
     expected?.environmentLabel &&
     expected.environmentLabel !== environment.environmentLabel
@@ -294,6 +309,7 @@ function environmentReasons(
         "The server-resolved environment label does not match the operator-declared target.",
     });
   }
+
   if (
     expected?.schemaVersion &&
     expected.schemaVersion !== environment.schemaVersion
@@ -307,10 +323,15 @@ function environmentReasons(
   return reasons;
 }
 
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
+}
+
 function evidenceReasons(
   evidence: DocumentCutoverSurfaceEvidence,
 ): DocumentCutoverBlockingReason[] {
   const reasons: DocumentCutoverBlockingReason[] = [];
+
   const location = {
     surfaceKind: evidence.surfaceKind,
     surfaceId: evidence.surfaceId,
@@ -331,9 +352,9 @@ function evidenceReasons(
   }
 
   for (const [key, count] of Object.entries(evidence.relianceCounts)) {
-    if (typeof count === "number" && count !== 0) {
+    if (isNumber(count) && count !== 0) {
       reasons.push({
-        code: RELIANCE_REASON_BY_KEY[key as DocumentCutoverRelianceCountKey],
+        code: RELIANCE_REASON_BY_KEY.get(key),
         ...location,
         explanation:
           count < 0
@@ -357,19 +378,22 @@ export async function assessDocumentCutoverEnvironment(
 ): Promise<DocumentCutoverAssessment> {
   const now = input.now ?? (() => new Date());
   const generateId = input.generateId ?? (() => crypto.randomUUID());
+
   const timeoutMs =
     input.detectorTimeoutMs ?? DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS;
+
   const startedAt = now().toISOString();
 
   const blockingReasons: DocumentCutoverBlockingReason[] = [];
 
-  blockingReasons.push(...validateDestructiveCutoverPlan(input.plan));
   blockingReasons.push(
+    ...validateDestructiveCutoverPlan(input.plan),
     ...checkDetectorCompleteness(input.plan, input.detectors),
   );
 
   let environment: DocumentCutoverEnvironmentIdentity | null = null;
   let environmentResolutionDetail: string | undefined;
+
   try {
     environment = await resolveWithTimeout(input.resolveEnvironment, timeoutMs);
   } catch (error) {
@@ -378,6 +402,7 @@ export async function assessDocumentCutoverEnvironment(
       error instanceof Error ? error.message : "Unknown resolver failure",
     );
   }
+
   blockingReasons.push(
     ...environmentReasons(
       environment,
@@ -406,10 +431,12 @@ export async function assessDocumentCutoverEnvironment(
             surfaceId,
             timeoutMs,
           );
-          return buildSurfaceEvidence(detector, surfaceId, inspection);
+
+          return await buildSurfaceEvidence(detector, surfaceId, inspection);
         }),
     ),
   );
+
   evidence.sort((left, right) =>
     compareOrdinal(
       `${left.surfaceKind}:${left.surfaceId}`,
@@ -431,6 +458,7 @@ export async function assessDocumentCutoverEnvironment(
       input.readProcedure,
     ),
   };
+
   blockingReasons.push(
     ...procedureReasons(
       "fresh reset/rebuild",
@@ -447,11 +475,13 @@ export async function assessDocumentCutoverEnvironment(
   const hasIndeterminateEvidence = evidence.some(
     (item) => item.completeness === "indeterminate",
   );
+
   const hasCoverageGap = blockingReasons.some(
     (reason) =>
       reason.code === "plan_surface_without_detector" ||
       reason.code === "detector_without_plan_surface",
   );
+
   const status =
     environment === null || hasIndeterminateEvidence || hasCoverageGap
       ? "incomplete"

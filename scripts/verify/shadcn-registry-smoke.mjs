@@ -2,12 +2,10 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+
 const COMPONENTS_CONFIG_PATH = "packages/ui/components.json";
 const SHADCN_CWD = "packages/ui";
 const BASE_VIEW_ITEM = "button";
@@ -19,7 +17,7 @@ export const REGISTRY_CANARIES = Object.freeze({
 
 function readComponentsConfig() {
   return JSON.parse(
-    readFileSync(path.join(REPO_ROOT, COMPONENTS_CONFIG_PATH), "utf8"),
+    readFileSync(path.join(REPO_ROOT, COMPONENTS_CONFIG_PATH), "utf-8"),
   );
 }
 
@@ -41,6 +39,7 @@ export function shadcnViewSpawnSpec(
   } = {},
 ) {
   const args = commandArgs(item);
+
   if (platform === "win32") {
     return {
       command: comspec,
@@ -62,6 +61,7 @@ export function collectEnvRefs(value) {
       for (const match of current.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) {
         refs.add(match[1]);
       }
+
       return;
     }
 
@@ -69,6 +69,7 @@ export function collectEnvRefs(value) {
       for (const item of current) {
         visit(item);
       }
+
       return;
     }
 
@@ -80,6 +81,7 @@ export function collectEnvRefs(value) {
   }
 
   visit(value);
+
   return [...refs].sort();
 }
 
@@ -102,6 +104,7 @@ export function buildRegistrySmokePlan({
     }
 
     const canary = canaries[namespace];
+
     if (!canary) {
       return {
         namespace,
@@ -134,9 +137,10 @@ function sanitizeOutput(text) {
 
 function runView(item) {
   const spawnSpec = shadcnViewSpawnSpec(item);
+
   const result = spawnSync(spawnSpec.command, spawnSpec.args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: process.env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -150,6 +154,7 @@ function runView(item) {
 
   if (result.status !== 0) {
     const output = sanitizeOutput(result.stderr || result.stdout || "");
+
     return {
       ok: false,
       detail: output || `exit ${result.status ?? "unknown"}`,
@@ -164,10 +169,12 @@ function runView(item) {
 
 async function main() {
   const config = readComponentsConfig();
+
   const plan = buildRegistrySmokePlan({
     registries: config.registries,
     env: process.env,
   });
+
   const failures = [];
   let attempted = 0;
   let skipped = 0;
@@ -175,7 +182,10 @@ async function main() {
   console.log(`[shadcn-registry-smoke] RUN ${commandText(BASE_VIEW_ITEM)}`);
   attempted += 1;
   const baseResult = runView(BASE_VIEW_ITEM);
-  if (!baseResult.ok) {
+
+  if (baseResult.ok) {
+    console.log(`[shadcn-registry-smoke] PASS ${BASE_VIEW_ITEM}`);
+  } else {
     failures.push({
       label: BASE_VIEW_ITEM,
       detail: baseResult.detail,
@@ -183,8 +193,6 @@ async function main() {
     console.error(
       `[shadcn-registry-smoke] FAIL ${BASE_VIEW_ITEM}: ${baseResult.detail}`,
     );
-  } else {
-    console.log(`[shadcn-registry-smoke] PASS ${BASE_VIEW_ITEM}`);
   }
 
   for (const item of plan) {
@@ -199,6 +207,7 @@ async function main() {
     attempted += 1;
     console.log(`[shadcn-registry-smoke] RUN ${commandText(item.item)}`);
     const result = runView(item.item);
+
     if (!result.ok) {
       failures.push({
         label: item.item,
@@ -218,6 +227,7 @@ async function main() {
       `[shadcn-registry-smoke] BLOCKED (${failures.length} attempted checks failed, ${skipped} skipped)`,
     );
     process.exitCode = 1;
+
     return;
   }
 
@@ -226,8 +236,6 @@ async function main() {
   );
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

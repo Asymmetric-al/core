@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -8,11 +8,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
-
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
-
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
 
 const registrationRoute = vi.fn<(body: unknown) => Promise<Response>>();
@@ -20,16 +15,24 @@ const registrationRoute = vi.fn<(body: unknown) => Promise<Response>>();
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/registration") &&
-        init?.method === "POST"
-      )
-        return registrationRoute(JSON.parse(String(init.body)));
-      throw new Error(`Unexpected request from the screen: ${String(input)}`);
-    }),
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (
+          String(input).endsWith("/api/auth/registration") &&
+          init?.method === "POST"
+        ) {
+          return await registrationRoute(JSON.parse(String(init.body)));
+        }
+
+        throw new Error(`Unexpected request from the screen: ${String(input)}`);
+      },
+    ),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -80,6 +83,7 @@ describe.each([
     it("says so when the organization cannot send email, in the route's words, and gives the general message for any other failure", async () => {
       const error =
         "This organization can’t send email right now, so we couldn’t send a registration link. Ask the organization for help.";
+
       registrationRoute.mockResolvedValueOnce(
         Response.json(
           { ok: false, code: "REGISTRATION_MAIL_UNAVAILABLE", error },
@@ -89,7 +93,7 @@ describe.each([
       render(<RegisterScreen appId="donor" enabled />);
       type("Email", "ada@example.com");
       fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-      expect(await screen.findByText(error)).toBeTruthy();
+      await expect(screen.findByText(error)).resolves.toBeTruthy();
 
       registrationRoute.mockResolvedValueOnce(
         Response.json(
@@ -98,11 +102,11 @@ describe.each([
         ),
       );
       fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-      expect(
-        await screen.findByText(
+      await expect(
+        screen.findByText(
           "Your account couldn’t be created. Try again in a moment.",
         ),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(screen.queryByText("anything")).toBeNull();
     });
   },

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -26,8 +26,9 @@ import {
   tryReport,
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -36,10 +37,12 @@ const unknown = (delay = 30) => ({
   result: "unknown",
   retry_delay_seconds: delay,
 });
+
 const notPerformed = (delay = 30) => ({
   result: "not_performed",
   retry_delay_seconds: delay,
 });
+
 const succeeded = (object = paymentIntent()) => ({
   result: "succeeded",
   provider_object_id: object,
@@ -57,38 +60,52 @@ const PARKED_LINK = (caseId: string) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-request machine, guards (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const intakeRow = async (donationId: string) => {
       await role(db, null);
-      return (
-        await db.query(
-          "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as Record<string, unknown>;
+
+      return readRow(
+        (
+          await db.query(
+            "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
+
     const auditCount = async (tenantId: string) => {
       await role(db, null);
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
-          [tenantId],
-        )
-      ).rows[0].n as number;
+
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
+              [tenantId],
+            )
+          ).rows[0],
+        ).n,
+      );
     };
+
     const parkedTaskText = async (caseId: string) => {
       await role(db, null);
-      return (
-        await db.query(
-          `SELECT t.description FROM public.mission_control_tasks AS t
+
+      return readRow(
+        (
+          await db.query(
+            `SELECT t.description FROM public.mission_control_tasks AS t
              JOIN public.mission_control_task_links AS l ON l.task_id = t.id AND l.tenant_id = t.tenant_id
             WHERE l.record_type = 'payment_repair_case' AND l.record_id = $1`,
-          [caseId],
-        )
-      ).rows[0]?.description as string;
+            [caseId],
+          )
+        ).rows[0],
+      ).description;
     };
 
     it("F1.1 (guard): transition 11 with an intake that already names another object is 23514 intake_names_another_object, leaving the request sending with its lease, the intake on its reference and no audit row; an intake that already names the same object links and its row is not written again", () =>
@@ -96,11 +113,14 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const other = await guardIntake(db, fx.A);
         const same = await guardIntake(db, fx.A);
-        for (const i of [other, same])
-          expect(await claim(db, i.operationId)).toMatchObject({
+
+        for (const i of [other, same]) {
+          await expect(claim(db, i.operationId)).resolves.toMatchObject({
             outcome: "claimed",
             attempt: 1,
           });
+        }
+
         const existing = paymentIntent();
         const sameObject = paymentIntent();
         await role(db, null);
@@ -115,12 +135,14 @@ describe.skipIf(!ADMIN_URL)(
         const requestBefore = await rowOf(db, other.operationId);
         const intakeBefore = await intakeRow(other.donationId);
         const auditsBefore = await auditCount(fx.A.tenant);
+
         const mismatch = await tryReport(
           db,
           other.operationId,
           1,
           succeeded(paymentIntent()),
         );
+
         expect(refusal(mismatch)).toBe("23514 intake_names_another_object");
         const requestAfter = await rowOf(db, other.operationId);
         expect(requestAfter).toEqual(requestBefore);
@@ -128,16 +150,18 @@ describe.skipIf(!ADMIN_URL)(
           "sending",
           requestBefore.lease_expires_at,
         ]);
-        expect(await intakeRow(other.donationId)).toEqual(intakeBefore);
+        await expect(intakeRow(other.donationId)).resolves.toEqual(
+          intakeBefore,
+        );
         expect(
           (await intakeRow(other.donationId)).stripe_payment_intent_id,
         ).toBe(existing);
-        expect(await auditCount(fx.A.tenant)).toBe(auditsBefore);
+        await expect(auditCount(fx.A.tenant)).resolves.toBe(auditsBefore);
 
         const sameBefore = await intakeRow(same.donationId);
-        expect(
-          await report(db, same.operationId, 1, succeeded(sameObject)),
-        ).toEqual({
+        await expect(
+          report(db, same.operationId, 1, succeeded(sameObject)),
+        ).resolves.toEqual({
           outcome: "linked",
           operation_id: same.operationId,
           tenant_id: fx.A.tenant,
@@ -145,7 +169,7 @@ describe.skipIf(!ADMIN_URL)(
           provider_object_id: sameObject,
           donation_id: same.donationId,
         });
-        expect(await intakeRow(same.donationId)).toEqual(sameBefore);
+        await expect(intakeRow(same.donationId)).resolves.toEqual(sameBefore);
         expect((await rowOf(db, same.operationId)).status).toBe("linked");
       }));
 
@@ -155,19 +179,20 @@ describe.skipIf(!ADMIN_URL)(
         const queued = await guardIntake(db, fx.A);
         const parked = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, parked.operationId);
-        expect(
-          await report(db, parked.operationId, 1, unknown()),
-        ).toMatchObject({
+        await expect(
+          report(db, parked.operationId, 1, unknown()),
+        ).resolves.toMatchObject({
           outcome: "parked",
         });
         const linked = await guardIntake(db, fx.A);
         await claim(db, linked.operationId);
-        expect(
-          await report(db, linked.operationId, 1, succeeded()),
-        ).toMatchObject({
+        await expect(
+          report(db, linked.operationId, 1, succeeded()),
+        ).resolves.toMatchObject({
           outcome: "linked",
         });
         const got: string[] = [];
+
         for (const [label, id] of [
           ["queued", queued.operationId],
           ["parked", parked.operationId],
@@ -175,43 +200,48 @@ describe.skipIf(!ADMIN_URL)(
           ["missing", randomUUID()],
         ] as const) {
           await enterAs(db, "tenant_guard", fx.A.tenant);
+
           const r = await attempt(
             db,
             "SELECT tenant_guard.money_park_operation($1, 'window_passed', NULL)",
             [id],
           );
+
           await role(db, null);
           got.push(`${label}: ${refusal(r)}`);
         }
+
         expect(got).toEqual([
           "queued: 55000 not_parkable",
           "parked: 55000 not_parkable",
           "linked: 55000 not_parkable",
           "missing: 55000 not_parkable",
         ]);
-        expect((await casesOf(db, parked.operationId)).length).toBe(1);
+        await expect(casesOf(db, parked.operationId)).resolves.toHaveLength(1);
       }));
 
     it("F1.3 (guard): parked, retried inside the window (row 19) and parked again holds two cases (one resolved, one open), two tasks and two links; a duplicate parked link and a duplicate dead-letter link are 23505 on mission_control_task_links_provider_request_key (the links are inserted as the owner, which needs no grant)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A, { maxAttempts: 2 });
-        expect(await claim(db, intake.operationId, 60)).toMatchObject({
+        await expect(claim(db, intake.operationId, 60)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
         await windowEndsIn(db, intake.operationId, 1200);
         const first = await report(db, intake.operationId, 1, unknown(600));
         expect(first).toMatchObject({ outcome: "parked", attempt: 1 });
-        await resolveCase(db, first.case_id as string, "retried");
+        await resolveCase(db, readText(first.case_id), "retried");
+
         const back = await guardUpdate(
           db,
           fx.A.tenant,
           "UPDATE public.donation_saga_outbox SET status = 'retry_wait', next_attempt_at = clock_timestamp() WHERE id = $1",
           [intake.operationId],
         );
+
         expect(back.ok, refusal(back)).toBe(true);
-        expect(await claim(db, intake.operationId, 60)).toMatchObject({
+        await expect(claim(db, intake.operationId, 60)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 2,
         });
@@ -232,41 +262,49 @@ describe.skipIf(!ADMIN_URL)(
         expect(tasks).toHaveLength(2);
         expect(tasks).toEqual(
           expect.arrayContaining([
-            PARKED_LINK(first.case_id as string),
-            PARKED_LINK(second.case_id as string),
+            PARKED_LINK(readText(first.case_id)),
+            PARKED_LINK(readText(second.case_id)),
           ]),
         );
         await role(db, null);
+
         const taskIds = (
           await db.query(
             "SELECT DISTINCT task_id FROM public.mission_control_task_links WHERE record_id = ANY($1::text[])",
             [[first.case_id, second.case_id]],
           )
-        ).rows.map((r) => r.task_id as string);
+        ).rows.map((r) => readText(readRow(r).task_id));
+
         expect(taskIds).toHaveLength(2);
         expect(taskIds[0]).not.toBe(taskIds[1]);
 
         const dead = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, dead.operationId);
-        expect(
-          await report(db, dead.operationId, 1, notPerformed()),
-        ).toMatchObject({
+        await expect(
+          report(db, dead.operationId, 1, notPerformed()),
+        ).resolves.toMatchObject({
           outcome: "dead_letter",
         });
         await role(db, null);
+
         const taskOf = async (recordId: string) =>
-          (
-            await db.query(
-              "SELECT task_id FROM public.mission_control_task_links WHERE record_id = $1",
-              [recordId],
-            )
-          ).rows[0].task_id as string;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT task_id FROM public.mission_control_task_links WHERE record_id = $1",
+                  [recordId],
+                )
+              ).rows[0],
+            ).task_id,
+          );
+
         const duplicate = async (
           recordType: string,
           recordId: string,
           relationship: string,
         ) =>
-          attempt(
+          await attempt(
             db,
             `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id, relationship, metadata)
              SELECT tenant_id, task_id, record_type, record_id, relationship, metadata FROM public.mission_control_task_links
@@ -279,25 +317,30 @@ describe.skipIf(!ADMIN_URL)(
               relationship,
             ],
           );
+
         const missingAttempt = await attempt(
           db,
           "INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship) VALUES($1,$2,'donation_saga_outbox',$3,'provider_request_dead_letter')",
           [fx.A.tenant, await taskOf(dead.operationId), dead.operationId],
         );
+
         expect(missingAttempt).toMatchObject({
           code: "23514",
           constraint: "provider_dead_letter_link_attempt_check",
         });
+
         const parkedDuplicate = await duplicate(
           "payment_repair_case",
-          second.case_id as string,
+          readText(second.case_id),
           "provider_request_parked",
         );
+
         const deadDuplicate = await duplicate(
           "donation_saga_outbox",
           dead.operationId,
           "provider_request_dead_letter",
         );
+
         expect(
           [parkedDuplicate, deadDuplicate].map(
             (r) => `${r.code} ${r.constraint}`,
@@ -312,16 +355,19 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const got: string[] = [];
+
         const unchanged = async (
           label: string,
           operationId: string,
           attemptNumber: number,
-          result: object,
+          result:
+            | ReturnType<typeof succeeded | typeof notPerformed>
+            | { result: "refused" },
         ) => {
           const before = await rowOf(db, operationId);
           const r = await tryReport(db, operationId, attemptNumber, result);
           got.push(`${label}: ${refusal(r)}`);
-          expect(await rowOf(db, operationId), label).toEqual(before);
+          await expect(rowOf(db, operationId), label).resolves.toEqual(before);
         };
 
         const linked = await guardIntake(db, fx.A);
@@ -338,14 +384,14 @@ describe.skipIf(!ADMIN_URL)(
         const late = await guardIntake(db, fx.A);
         await claim(db, late.operationId);
         await expireLease(db, late.operationId);
-        expect(await claim(db, late.operationId)).toMatchObject({
+        await expect(claim(db, late.operationId)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 2,
         });
         const winner = paymentIntent();
-        expect(
-          await report(db, late.operationId, 2, succeeded(winner)),
-        ).toMatchObject({
+        await expect(
+          report(db, late.operationId, 2, succeeded(winner)),
+        ).resolves.toMatchObject({
           outcome: "linked",
         });
         await unchanged(
@@ -384,7 +430,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
-        expect(await claim(db, intake.operationId)).toMatchObject({
+        await expect(claim(db, intake.operationId)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -412,10 +458,10 @@ describe.skipIf(!ADMIN_URL)(
         await windowEndsIn(db, intake.operationId, -1);
         const parked = await claim(db, intake.operationId);
         expect(parked).toMatchObject({ outcome: "parked" });
-        const text = await parkedTaskText(parked.case_id as string);
+        const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
-            `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${parked.case_id} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
+            `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${readText(parked.case_id)} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
           ),
         );
         expect(text).not.toContain("can only be");
@@ -429,10 +475,10 @@ describe.skipIf(!ADMIN_URL)(
         await claim(db, intake.operationId);
         const parked = await report(db, intake.operationId, 1, unknown());
         expect(parked).toMatchObject({ outcome: "parked" });
-        const text = await parkedTaskText(parked.case_id as string);
+        const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
-            `\\(attempts_exhausted\\); repair case ${parked.case_id} needs a decision before the send deadline .+\\.$`,
+            `\\(attempts_exhausted\\); repair case ${readText(parked.case_id)} needs a decision before the send deadline .+\\.$`,
           ),
         );
       }));

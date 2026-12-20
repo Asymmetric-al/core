@@ -91,6 +91,7 @@ async function verifyAssessmentIntegrity(
   assessment: DocumentCutoverAssessment,
 ): Promise<void> {
   const planIssues = validateDestructiveCutoverPlan(assessment.plan);
+
   if (planIssues.length > 0) {
     throw new DocumentCutoverApprovalError(
       "assessment_tampered",
@@ -101,6 +102,7 @@ async function verifyAssessmentIntegrity(
   const expectedPlanDigest = await digestDestructiveCutoverPlan(
     assessment.plan,
   );
+
   if (expectedPlanDigest !== assessment.planDigest) {
     throw new DocumentCutoverApprovalError(
       "assessment_tampered",
@@ -111,6 +113,7 @@ async function verifyAssessmentIntegrity(
   for (const evidence of assessment.evidence) {
     const { evidenceDigest, ...body } = evidence;
     const expected = await digestCanonicalValue(body);
+
     if (expected !== evidenceDigest) {
       throw new DocumentCutoverApprovalError(
         "assessment_tampered",
@@ -137,12 +140,16 @@ function ownerIsAllowlisted(
   authorization: RecordDocumentCutoverApprovalInput["authorization"],
 ): boolean | null {
   const owners = authorization?.owners;
+
   if (owners) {
     return owners.some(
       (entry) => entry.id === owner.ownerId && entry.role === owner.ownerRole,
     );
   }
+
+  // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 preserves the legacy ID check from #2066 only when the role-bound owners list is absent.
   const ids = authorization?.allowedOwnerIds;
+
   return ids ? ids.includes(owner.ownerId) : null;
 }
 
@@ -152,6 +159,7 @@ function hasNonEmptyAllowlist(
   return (
     (authorization?.owners?.length ?? 0) > 0 ||
     (!authorization?.owners &&
+      // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 counts the legacy IDs from #2066 only when no role-bound owners list was supplied.
       (authorization?.allowedOwnerIds?.length ?? 0) > 0)
   );
 }
@@ -171,12 +179,17 @@ function requireAuthorizedGoOwner(
       "A clean go requires a non-empty owner allowlist; self-declared owners are rejected.",
     );
   }
+
   if (ownerIsAllowlisted(owner, authorization) !== true) {
     throw new DocumentCutoverApprovalError(
       "owner_unauthorized",
       "The named owner and role are not in the owner allowlist.",
     );
   }
+}
+
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
 }
 
 /**
@@ -204,6 +217,7 @@ function requireCleanAssessment(
   if (assessment.environment === null) {
     throw unsafe("the target environment was never resolved.");
   }
+
   if (assessment.environment.productionClassification !== "non_production") {
     throw unsafe(
       `the target is classified ${assessment.environment.productionClassification}; only an authoritative non-production target can be approved.`,
@@ -229,6 +243,7 @@ function requireCleanAssessment(
     assessment.plan,
     assessment.evidence,
   );
+
   if (coverageGaps.length > 0) {
     throw unsafe(
       `plan-surface evidence coverage is incomplete (${coverageGaps[0]}).`,
@@ -240,9 +255,10 @@ function requireCleanAssessment(
       item.completeness !== "complete" ||
       item.failure !== undefined ||
       Object.values(item.relianceCounts).some(
-        (count) => typeof count === "number" && count !== 0,
+        (count) => isNumber(count) && count !== 0,
       ),
   );
+
   if (unsafeEvidence) {
     throw unsafe(
       `${unsafeEvidence.surfaceKind}:${unsafeEvidence.surfaceId} carries reliance or indeterminate evidence.`,
@@ -255,6 +271,7 @@ function requireCleanAssessment(
       "Approval rejected: the assessment completion time is invalid or in the future.",
     );
   }
+
   if (ageMs > maxAgeMs) {
     throw new DocumentCutoverApprovalError(
       "assessment_stale",
@@ -278,8 +295,10 @@ export async function recordDocumentCutoverApproval(
 ): Promise<DocumentCutoverEnvironmentProof> {
   const now = input.now ?? (() => new Date());
   const generateId = input.generateId ?? (() => crypto.randomUUID());
+
   const maxAgeMs =
     input.maxAssessmentAgeMs ?? DOCUMENT_CUTOVER_ASSESSMENT_MAX_AGE_MS;
+
   const recordedAt = now();
 
   if (!input.owner.ownerId.trim() || !input.owner.ownerRole.trim()) {
@@ -288,6 +307,7 @@ export async function recordDocumentCutoverApproval(
       "A named accountable owner (id and role) is required before any proof is recorded.",
     );
   }
+
   if (!input.approval.approvalStatement.trim()) {
     throw new DocumentCutoverApprovalError(
       "approval_invalid",
@@ -320,6 +340,7 @@ export async function recordDocumentCutoverApproval(
 
   const proofId = generateId();
   const recordedAtIso = recordedAt.toISOString();
+
   const body: Omit<DocumentCutoverEnvironmentProof, "digest"> = {
     proofId,
     proofSchemaVersion: input.assessment.proofSchemaVersion,
@@ -356,5 +377,6 @@ export async function recordDocumentCutoverApproval(
   };
 
   await input.store.append(proof);
+
   return proof;
 }

@@ -7,11 +7,13 @@ import {
   DataGridSortSelect,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridPanelError,
-  type DataGridRow,
-  type PaginationState,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridPanelError,
+  DataGridRow,
+  PaginationState,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -47,28 +49,33 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { getLocationTypeLabel } from "../location-labels";
+import { getLocationTypeLabel, isLocationType } from "../location-labels";
 
-import type { Location } from "../hooks/use-locations";
+import type {
+  Location,
+  LocationStatus,
+  LocationType,
+} from "../hooks/use-locations";
 
 const PAGE_SIZE = 10;
+
 // The pager's own default list starts at 5; this grid keeps Core's 10 floor.
 const PAGE_SIZES = [10, 25, 50, 100];
 
-const TYPE_ICONS: Record<Location["type"], typeof User> = {
+const TYPE_ICONS: Record<LocationType, typeof User> = {
   missionary: User,
   project: Activity,
   custom: Globe,
   partner: User,
 };
 
-const STATUS_LABELS: Record<Location["status"], string> = {
+const STATUS_LABELS: Record<LocationStatus, string> = {
   published: "Published",
   draft: "Draft",
 };
 
 /** The card view's sorts: the same ones the table's column headers offer. */
-const LOCATION_SORT_LABELS: Record<string, string> = {
+const LOCATION_SORT_LABELS = {
   "title:asc": "Location: A–Z",
   "title:desc": "Location: Z–A",
   "type:asc": "Type: A–Z",
@@ -80,8 +87,19 @@ const LOCATION_SORT_LABELS: Record<string, string> = {
   "updated_at:asc": "Last updated: oldest",
 };
 
-function formatUpdated(value: string) {
+function locationStatusLabel(value: Location["status"]) {
+  return value === "published" || value === "draft"
+    ? STATUS_LABELS[value]
+    : null;
+}
+
+function formatUpdated(value: string | null) {
+  if (value === null) {
+    return "—";
+  }
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "—"
     : date.toLocaleDateString("en-US", {
@@ -98,7 +116,7 @@ function formatCoordinates(location: Location) {
 function StatusBadge({ status }: { status: Location["status"] }) {
   return (
     <Badge variant={status === "published" ? "success" : "secondary"}>
-      {STATUS_LABELS[status]}
+      {locationStatusLabel(status)}
     </Badge>
   );
 }
@@ -142,7 +160,10 @@ function locationColumns(
         <DataGridColumnHeader column={column} title="Type" />
       ),
       cell: ({ row }) => {
-        const Icon = TYPE_ICONS[row.original.type] ?? MapPin;
+        const Icon = isLocationType(row.original.type)
+          ? TYPE_ICONS[row.original.type]
+          : MapPin;
+
         return (
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
             <Icon aria-hidden="true" className="size-3.5" />
@@ -231,7 +252,7 @@ function LocationMobileRow({
               className="after:absolute after:inset-0"
               onClick={() => onEdit(location)}
             >
-              <span className="truncate text-sm font-medium">
+              <span className="text-sm font-medium wrap-anywhere whitespace-normal">
                 {location.title}
               </span>
             </DataGridRowPrimary>
@@ -269,20 +290,24 @@ export function LocationTable({
   onDelete,
 }: LocationTableProps) {
   const [search, setSearch] = useState("");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "title", desc: false },
   ]);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: PAGE_SIZE,
   });
+
   const query = search.trim().toLowerCase();
+
   const rows = query
     ? data.filter((location) =>
         [
           location.title,
           getLocationTypeLabel(location.type),
-          STATUS_LABELS[location.status],
+          locationStatusLabel(location.status),
         ]
           .join(" ")
           .toLowerCase()
@@ -296,6 +321,7 @@ export function LocationTable({
     0,
     Math.ceil(rows.length / pagination.pageSize) - 1,
   );
+
   const page =
     pagination.pageIndex > lastPageIndex
       ? { ...pagination, pageIndex: lastPageIndex }
@@ -357,7 +383,7 @@ export function LocationTable({
         <>
           <DataGridSearch
             label="Search locations"
-            placeholder="Search by title, type or status…"
+            placeholder="Search locations…"
             value={search}
             onValueChange={(value) => {
               setSearch(value);

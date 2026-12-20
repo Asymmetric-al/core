@@ -1,18 +1,27 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  pgError,
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOn,
+} from "./harness";
+import { readRowId, readRows } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const SUBMIT =
   "select public.submit_ministry_update($1, null, 'Race', 'Body', '[]'::jsonb, 'public', null, true, null, false) as id";
+
 const APPROVE = "select public.approve_ministry_update($1, $2, 1)";
+
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
 
@@ -30,17 +39,20 @@ type Fixture = {
   donorAssignment: string;
 };
 
-const outcome = (call: Promise<unknown>) =>
-  call.then(
-    () => "done",
-    (e) => {
-      const err = e as { code?: string; message?: string };
-      return `${err.code ?? "?"} ${err.message ?? ""}`;
-    },
-  );
+async function outcome(call: Promise<unknown>) {
+  try {
+    await call;
+
+    return "done";
+  } catch (error) {
+    const err = pgError(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
 
 async function signIn(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -62,12 +74,13 @@ describe.skipIf(!ADMIN_URL)(
       run: (
         f: Fixture,
         post: string,
-        connections: [pg.Client, pg.Client, pg.Client],
+        connections: [Client, Client, Client],
       ) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
+
       const f: Fixture = {
         tenant: randomUUID(),
         author: randomUUID(),
@@ -81,8 +94,10 @@ describe.skipIf(!ADMIN_URL)(
         donor: randomUUID(),
         donorAssignment: randomUUID(),
       };
+
       const users = [f.author, f.reviewer, f.admin, f.donor];
       await admin.connect();
+
       try {
         await admin.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2680 race', 'acc2680-race-' || $1::text)",
@@ -135,12 +150,13 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("commit");
         await first.connect();
         await second.connect();
-        await run(f, submitted.rows[0].id as string, [first, second, admin]);
+        await run(f, readRowId(submitted.rows[0]), [first, second, admin]);
       } finally {
         try {
           await first.end().catch(() => undefined);
           await second.end().catch(() => undefined);
           await admin.query("rollback").catch(() => undefined);
+
           for (const sql of [
             "delete from public.audit_logs where tenant_id = $1",
             "delete from public.posts where tenant_id = $1",
@@ -151,8 +167,10 @@ describe.skipIf(!ADMIN_URL)(
             "delete from public.parties where tenant_id = $1",
             "delete from authz.memberships where tenant_id = $1",
             "delete from public.legal_entities where tenant_id = $1",
-          ])
+          ]) {
             await admin.query(sql, [f.tenant]);
+          }
+
           await admin.query(
             "delete from auth.users where id = any($1::uuid[])",
             [users],
@@ -166,30 +184,35 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const reviewState = async (client: pg.Client, post: string) =>
-      (
-        await client.query(
-          "select review_state, worker_withheld from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0];
+    const reviewState = async (client: Client, post: string) =>
+      readRows(
+        (
+          await client.query(
+            "select review_state, worker_withheld from public.posts where id = $1",
+            [post],
+          )
+        ).rows,
+      )[0];
 
-    const readers = async (f: Fixture, client: pg.Client, post: string) => {
+    const readers = async (f: Fixture, client: Client, post: string) => {
       const byPost = "select id from public.posts where id = $1";
       await client.query("begin; set local role anon");
       const anon = await outcome(client.query(byPost, [post]));
       await client.query("rollback");
       await signIn(client, f.donor, f.tenant, f.donorAssignment);
+
       try {
         const r = await client.query(byPost, [post]);
+
         return { anon, donorSees: r.rows.length === 1 };
       } finally {
         await client.query("rollback");
       }
     };
+
     const ANON_REFUSED = "42501 permission denied for table posts";
 
-    const automatic = (f: Fixture, client: pg.Client) =>
+    const automatic = (f: Fixture, client: Client) =>
       client.query(
         "insert into public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id) values ($1, $2, 'update', 'automatic', 'Trusted writer', $3, $4)",
         [f.tenant, f.ministry, f.admin, f.adminAssignment],
@@ -203,19 +226,21 @@ describe.skipIf(!ADMIN_URL)(
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
         await restrictor.query(RESTRICT, [f.tenant, f.party]);
         await signIn(submitter, f.author, f.tenant, f.authorAssignment);
+
         const submission = submitter
           .query(SUBMIT, [f.tenant])
-          .then((r) => r.rows[0].id as string);
+          .then((r) => readRowId(r.rows[0]));
+
         submission.catch(() => undefined);
         await waitsOn(observer, submitterPid, restrictorPid);
         await restrictor.query("commit");
         const post = await submission;
         await submitter.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -228,20 +253,22 @@ describe.skipIf(!ADMIN_URL)(
         const restrictorPid = await backendPid(restrictor);
         await signIn(submitter, f.author, f.tenant, f.authorAssignment);
         const submitted = await submitter.query(SUBMIT, [f.tenant]);
-        const post = submitted.rows[0].id as string;
+        const post = readRowId(submitted.rows[0]);
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
+
         const restriction = outcome(
           restrictor.query(RESTRICT, [f.tenant, f.party]),
         );
+
         await waitsOn(observer, restrictorPid, submitterPid);
         await submitter.query("commit");
-        expect(await restriction).toBe("done");
+        await expect(restriction).resolves.toBe("done");
         await restrictor.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -257,25 +284,31 @@ describe.skipIf(!ADMIN_URL)(
           [f.authorAssignment],
         );
         await signIn(editor, f.author, f.tenant, f.authorAssignment);
+
         const edit = outcome(
           editor.query(
             "select public.submit_ministry_update($1, $2, 'Edited', 'Edited body', '[]'::jsonb, 'public', null, true, null, false)",
             [f.tenant, post],
           ),
         );
+
         await waitsOn(observer, editorPid, revokerPid);
         await revoker.query("commit");
-        expect(await edit).toMatch(/^42501 /);
+        await expect(edit).resolves.toMatch(/^42501 /);
         await editor.query("rollback");
+
         const row = await observer.query(
           "select title from public.posts where id = $1",
           [post],
         );
+
         expect(row.rows).toEqual([{ title: "Race" }]);
+
         const audit = await observer.query(
           "select action from public.audit_logs where tenant_id = $1",
           [f.tenant],
         );
+
         expect(audit.rows).toEqual([{ action: "ministry_update.submit" }]);
       }));
 
@@ -292,11 +325,11 @@ describe.skipIf(!ADMIN_URL)(
         const approval = outcome(approver.query(APPROVE, [f.tenant, post]));
         await waitsOn(observer, approverPid, withdrawerPid);
         await withdrawer.query("commit");
-        expect(await approval).toBe(
+        await expect(approval).resolves.toBe(
           "22023 Only a submitted update can be approved",
         );
         await approver.query("rollback");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "withdrawn",
           worker_withheld: false,
         });
@@ -309,21 +342,23 @@ describe.skipIf(!ADMIN_URL)(
         await signIn(approver, f.reviewer, f.tenant, f.reviewerAssignment);
         await approver.query(APPROVE, [f.tenant, post]);
         await signIn(withdrawer, f.author, f.tenant, f.authorAssignment);
+
         const withdrawal = outcome(
           withdrawer.query(
             "select public.withdraw_own_ministry_update($1, $2)",
             [f.tenant, post],
           ),
         );
+
         await waitsOn(observer, withdrawerPid, approverPid);
         await approver.query("commit");
-        expect(await withdrawal).toBe("done");
+        await expect(withdrawal).resolves.toBe("done");
         await withdrawer.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "withdrawn",
           worker_withheld: false,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -339,11 +374,11 @@ describe.skipIf(!ADMIN_URL)(
         const approval = outcome(approver.query(APPROVE, [f.tenant, post]));
         await waitsOn(observer, approverPid, restrictorPid);
         await restrictor.query("commit");
-        expect(await approval).toBe(
+        await expect(approval).resolves.toBe(
           "22023 The worker's updates are withheld while they are restricted",
         );
         await approver.query("rollback");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "submitted",
           worker_withheld: true,
         });
@@ -356,18 +391,20 @@ describe.skipIf(!ADMIN_URL)(
         await signIn(approver, f.reviewer, f.tenant, f.reviewerAssignment);
         await approver.query(APPROVE, [f.tenant, post]);
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
+
         const restriction = outcome(
           restrictor.query(RESTRICT, [f.tenant, f.party]),
         );
+
         await waitsOn(observer, restrictorPid, approverPid);
         await approver.query("commit");
-        expect(await restriction).toBe("done");
+        await expect(restriction).resolves.toBe("done");
         await restrictor.query("commit");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual({
+        await expect(readers(f, observer, post)).resolves.toEqual({
           anon: ANON_REFUSED,
           donorSees: false,
         });
@@ -386,16 +423,18 @@ describe.skipIf(!ADMIN_URL)(
         const approval = outcome(approver.query(APPROVE, [f.tenant, post]));
         await waitsOn(observer, approverPid, revokerPid);
         await revoker.query("commit");
-        expect(await approval).toMatch(/^42501 /);
+        await expect(approval).resolves.toMatch(/^42501 /);
         await approver.query("rollback");
-        expect(await reviewState(observer, post)).toEqual({
+        await expect(reviewState(observer, post)).resolves.toEqual({
           review_state: "submitted",
           worker_withheld: false,
         });
+
         const audit = await observer.query(
           "select action from public.audit_logs where tenant_id = $1 order by created_at",
           [f.tenant],
         );
+
         expect(audit.rows).toEqual([{ action: "ministry_update.submit" }]);
       }));
   },

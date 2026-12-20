@@ -99,6 +99,7 @@ describe("normalizeStoredPostContent", () => {
               text: "Click me",
               marks: [
                 { type: "bold" },
+                // oxlint-disable-next-line no-script-url -- AL-2728: The stored link sanitizer must strip this script URL while retaining bold text.
                 { type: "link", attrs: { href: "javascript:alert(1)" } },
               ],
             },

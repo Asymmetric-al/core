@@ -14,30 +14,58 @@ import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
 import { ReportSummaryCards } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
+import type { SupportReportGroupBy } from "../../../types";
 
-export function OverviewReport() {
-  const { request, state } = useSupportReportRouteState();
-  const volume = useSupportReport(request("volume"));
-  const openCount = useSupportReport(request("open-count"));
-  const firstResponse = useSupportReport(request("first-response"));
-  const resolution = useSupportReport(request("resolution"));
-  const customerWaiting = useSupportReport(request("customer-waiting"));
+function reportedDuration(count: number, minutes: number): string {
+  if (!count) {
+    return "—";
+  }
 
+  return minutes === 0 ? "<1 min" : formatSupportDuration(minutes);
+}
+
+type Report = ReturnType<typeof useSupportReport>;
+
+export function OverviewReportView({
+  groupBy,
+  volume,
+  openCount,
+  firstResponse,
+  resolution,
+  customerWaiting,
+  ExportMenu = ReportExportMenu,
+  BarChart = ReportBarChart,
+}: {
+  groupBy: SupportReportGroupBy;
+  volume: Report;
+  openCount: Report;
+  firstResponse: Report;
+  resolution: Report;
+  customerWaiting: Report;
+  ExportMenu?: React.ComponentType<
+    React.ComponentProps<typeof ReportExportMenu>
+  >;
+  BarChart?: React.ComponentType<React.ComponentProps<typeof ReportBarChart>>;
+}) {
   // The "Open or pending" card's detail line splits its total.
   const activeSplit = React.useMemo(() => {
     const count = (key: string) =>
       openCount.data.buckets.find((bucket) => bucket.key === key)?.value ?? 0;
+
     return `${count("open").toLocaleString("en-US")} open · ${count("pending").toLocaleString("en-US")} pending`;
   }, [openCount.data.buckets]);
 
   const responded =
     firstResponse.data.buckets.find((bucket) => bucket.key === "responded")
       ?.value ?? 0;
+
   const resolved =
     resolution.data.buckets.find((bucket) => bucket.key === "resolved")
       ?.value ?? 0;
+
   const sample = (count: number) =>
     `Average of ${count} conversation${count === 1 ? "" : "s"} started in this range`;
+
   const cards = [
     {
       label: "Created",
@@ -46,23 +74,16 @@ export function OverviewReport() {
     },
     {
       label: "First reply",
-      value: responded
-        ? firstResponse.data.total === 0
-          ? "<1 min"
-          : formatSupportDuration(firstResponse.data.total)
-        : "—",
+      value: reportedDuration(responded, firstResponse.data.total),
       helper: responded ? sample(responded) : "No replies in this range",
     },
     {
       label: "Resolution",
-      value: resolved
-        ? resolution.data.total === 0
-          ? "<1 min"
-          : formatSupportDuration(resolution.data.total)
-        : "—",
+      value: reportedDuration(resolved, resolution.data.total),
       helper: resolved ? sample(resolved) : "None resolved in this range",
     },
   ];
+
   const currentCards = [
     {
       label: "Open or pending",
@@ -75,6 +96,7 @@ export function OverviewReport() {
     customerWaiting.data.buckets.find(
       (bucket) => bucket.key === "conversations-waiting",
     )?.value ?? 0;
+
   // The aggregation names wait rows "Average wait (min)"; the table shows
   // them as durations (h, d), so the unit leaves the name.
   const waiting = React.useMemo(
@@ -87,6 +109,7 @@ export function OverviewReport() {
     }),
     [customerWaiting.data],
   );
+
   // Plotted in hours (one decimal), as the cards and table read; the
   // series itself stays in minutes.
   const waitTimes = React.useMemo(
@@ -109,6 +132,7 @@ export function OverviewReport() {
     { label: "Resolution", series: resolution.data },
     { label: "Customer waiting (minutes)", series: customerWaiting.data },
   ];
+
   const { rootRef, ...reportStatus } = useReportStatus([
     volume,
     openCount,
@@ -116,12 +140,13 @@ export function OverviewReport() {
     resolution,
     customerWaiting,
   ]);
-  if (reportStatus.isError || reportStatus.isLoading)
+
+  if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
           trailing={
-            <ReportExportMenu
+            <ExportMenu
               items={exports}
               disabled
               disabledReason={
@@ -147,9 +172,11 @@ export function OverviewReport() {
         )}
       </div>
     );
+  }
+
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
-      <ReportFilters trailing={<ReportExportMenu items={exports} />} />
+      <ReportFilters trailing={<ExportMenu items={exports} />} />
 
       <ReportSummaryCards
         cards={cards}
@@ -170,7 +197,7 @@ export function OverviewReport() {
         />
         {/* The count and the two wait times have different units, so the
             chart plots only the wait times and the count leads its text. */}
-        <ReportBarChart
+        <BarChart
           series={waitTimes}
           title="Customer waiting"
           description={`${waitingCount === 1 ? "1 donor is" : `${waitingCount.toLocaleString("en-US")} donors are`} waiting on a reply. Wait times in hours.`}
@@ -186,7 +213,7 @@ export function OverviewReport() {
           series={volume.data}
           caption="Conversations created"
           columns={["Period", "Conversations"]}
-          periodUnit={state.groupBy}
+          periodUnit={groupBy}
         />
         <ReportTable
           series={waiting}
@@ -200,5 +227,25 @@ export function OverviewReport() {
         />
       </div>
     </div>
+  );
+}
+
+export function OverviewReport() {
+  const { request, state } = useSupportReportRouteState();
+  const volume = useSupportReport(request("volume"));
+  const openCount = useSupportReport(request("open-count"));
+  const firstResponse = useSupportReport(request("first-response"));
+  const resolution = useSupportReport(request("resolution"));
+  const customerWaiting = useSupportReport(request("customer-waiting"));
+
+  return (
+    <OverviewReportView
+      groupBy={state.groupBy}
+      volume={volume}
+      openCount={openCount}
+      firstResponse={firstResponse}
+      resolution={resolution}
+      customerWaiting={customerWaiting}
+    />
   );
 }

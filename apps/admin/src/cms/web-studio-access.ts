@@ -79,12 +79,15 @@ function fallbackName(tenantId: string) {
  */
 const decideWebStudioRequest = cache(async () => {
   const signedIn = await getSignedInAssignments();
+
   if (signedIn.kind !== "signed_in") {
     return { signedIn, decision: null, nameTenantId: null, generation: null };
   }
+
   const name = await readServerNameTenantState();
   const nameTenantId = nameTenantIdOf(name);
   const nameGeneration = await readServerNameGeneration();
+
   if (
     isNameTenantRefused(name) ||
     isNameGenerationRefused(name, nameGeneration)
@@ -96,16 +99,20 @@ const decideWebStudioRequest = cache(async () => {
       generation: null,
     };
   }
+
   const generation =
     nameGeneration.kind === "valid" ? nameGeneration.generation : null;
+
   const cookie = await readWebStudioTenantCookie(
     (await cookies()).get(WEB_STUDIO_TENANT_COOKIE)?.value,
   );
+
   const decision = decideWebStudioAccess({
     assignments: signedIn.assignments,
     cookie,
     nameTenantId,
   });
+
   return { signedIn, decision, nameTenantId, generation };
 });
 
@@ -130,31 +137,39 @@ export async function requireWebStudioAccess(
 ): Promise<WebStudioAccess> {
   const { signedIn, decision, nameTenantId, generation } =
     await decideWebStudioRequest();
+
   // Slice A's tenant-safe redirect: Web Studio's addresses carry no tenant
   // prefix, so each one is sent unchanged.
   if (signedIn.kind === "signed_out") {
-    return redirectInTenant(`/login?next=${encodeURIComponent(pathname)}`);
+    return await redirectInTenant(
+      `/login?next=${encodeURIComponent(pathname)}`,
+    );
   }
+
   if (signedIn.kind === "unavailable") {
-    return redirectInTenant(webStudioChooserAddress(pathname));
+    return await redirectInTenant(webStudioChooserAddress(pathname));
   }
+
   if (decision === null || decision.kind === "refuse") {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   if (decision.kind === "choose") {
-    return redirectInTenant(
+    return await redirectInTenant(
       `${WEB_STUDIO_CHOOSER_PATH}?next=${encodeURIComponent(pathname)}${
         decision.refused ? `&${WEB_STUDIO_REFUSED_PARAM}=1` : ""
       }`,
     );
   }
+
   const { assignment } = decision;
+
   const staffRows = signedIn.assignments.filter(
     (row) =>
       row.membershipRole === WEB_STUDIO_ROLE_CLASS &&
       (nameTenantId === null || row.tenantId === nameTenantId),
   );
+
   // The address Mission Control's chooser would give this row.
   const home =
     nameTenantId === null
@@ -170,15 +185,20 @@ export async function requireWebStudioAccess(
           nameTenantId,
         }).find((choice) => choice.assignmentId === assignment.assignmentId)
           ?.prefix || "/";
+
+  const baseScope: DocumentScope = {
+    userId: signedIn.userId,
+    tenantId: assignment.tenantId,
+    assignmentId: assignment.assignmentId,
+    addressPrefix: "",
+    sessionSignal: await readServerSessionSignal(),
+  };
+
+  const scope: DocumentScope =
+    generation === null ? baseScope : { ...baseScope, generation };
+
   return {
-    scope: {
-      userId: signedIn.userId,
-      tenantId: assignment.tenantId,
-      assignmentId: assignment.assignmentId,
-      addressPrefix: "",
-      ...(generation === null ? {} : { generation }),
-      sessionSignal: await readServerSessionSignal(),
-    },
+    scope,
     organization: {
       name:
         signedIn.organizationNames.get(assignment.tenantId) ??
@@ -196,13 +216,28 @@ export async function requireWebStudioAccess(
  */
 export async function readWebStudioSelection(): Promise<WebStudioSelectionState> {
   const { signedIn, decision, generation } = await decideWebStudioRequest();
-  if (signedIn.kind === "signed_out") return { kind: "signed_out" };
-  if (signedIn.kind === "unavailable") return { kind: "unavailable" };
-  if (decision?.kind !== "allow") return { kind: "none" };
-  return {
+
+  if (signedIn.kind === "signed_out") {
+    return { kind: "signed_out" };
+  }
+
+  if (signedIn.kind === "unavailable") {
+    return { kind: "unavailable" };
+  }
+
+  if (decision?.kind !== "allow") {
+    return { kind: "none" };
+  }
+
+  const selected: Extract<WebStudioSelectionState, { kind: "selected" }> = {
     kind: "selected",
     tenantId: decision.assignment.tenantId,
     assignmentId: decision.assignment.assignmentId,
-    ...(generation === null ? {} : { generation }),
   };
+
+  if (generation !== null) {
+    selected.generation = generation;
+  }
+
+  return selected;
 }

@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getFullTaskMoveIndex } from "../../../../packages/lib/hooks/task-move-index";
 import { useTasks } from "../../../../packages/lib/hooks/use-tasks";
@@ -11,23 +11,7 @@ import type {
   TaskStatus,
 } from "../../../../packages/lib/hooks/use-tasks";
 
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
-
-vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
-  useAuth: () => ({ profile: { id: "missionary-fixture" } }),
-}));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
-
-const tasks: Task[] = [
+const tasks: [Task, ...Task[]] = [
   {
     id: "a",
     title: "Call Anna",
@@ -73,35 +57,103 @@ const tasks: Task[] = [
     updated_at: "2026-10-22T00:00:00Z",
   },
 ];
+
 const fetchMock = vi.fn<typeof fetch>();
+
+const failures: unknown[] = [];
+let session = Promise.withResolvers<Response>();
+
+async function signIn() {
+  await act(async () => {
+    session.resolve(
+      Response.json({
+        user: { id: "user-1", email: null },
+        profile: {
+          id: "missionary-fixture",
+          user_id: "user-1",
+          email: null,
+          first_name: null,
+          last_name: null,
+          display_name: null,
+          avatar_url: null,
+        },
+      }),
+    );
+    await session.promise;
+  });
+}
+
+async function transport(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    if (input === "/api/auth/session?profile=1" && init?.method === "GET") {
+      return await session.promise;
+    }
+
+    const method = init?.method;
+
+    const reading =
+      method === "GET" &&
+      (input === "/api/missionary/tasks?" ||
+        input === "/api/missionary/tasks?donorId=donor-fixture");
+
+    if (
+      !reading &&
+      !(method === "PATCH" && input === "/api/missionary/tasks/a")
+    ) {
+      throw new Error("Unexpected task request");
+    }
+
+    const response = await fetchMock(input, init);
+
+    if (!(response instanceof Response)) {
+      throw new TypeError("Unexpected extra task request");
+    }
+
+    return response;
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  }
+}
+
 function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
-async function loadedTasks(rows = tasks) {
+
+async function loadedTasks(rows: Task[] = tasks) {
   fetchMock.mockResolvedValueOnce(json({ tasks: rows }));
   const hook = renderHook(() => useTasks({ autoFetch: false }));
+  await signIn();
+  expect(fetchMock).not.toHaveBeenCalled();
   await act(async () => {
     await hook.result.current.refresh();
   });
+  expect(fetchMock).toHaveBeenCalledOnce();
   fetchMock.mockClear();
+
   return hook;
 }
+
 beforeEach(() => {
   fetchMock.mockReset();
   vi.clearAllMocks();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(toast, "error");
+  session = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", transport);
   vi.spyOn(Date, "now").mockReturnValue(2_000_000);
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  assert.deepEqual(failures.splice(0), []);
 });
 
-it.each<{
+test.each<{
   name: string;
   status: TaskStatus;
   index: number;
@@ -140,6 +192,7 @@ it.each<{
     act(() => {
       saved = result.current.moveTask("a", status, index).then((value) => {
         settled = true;
+
         return value;
       });
     });
@@ -153,38 +206,42 @@ it.each<{
       status,
       sort_key: sortKey,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/tasks/a",
+      {
+        method: "PATCH",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: new Headers({
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        }),
+        body: JSON.stringify({ status, sort_key: sortKey }),
       },
-      body: JSON.stringify({ status, sort_key: sortKey }),
-    });
+    );
     await act(async () => {
       response.resolve(
         json({ task: { ...tasks[0], status, sort_key: sortKey } }),
       );
-      expect(await saved).toBe(true);
+      await expect(saved).resolves.toBe(true);
     });
     expect(
       result.current.tasks
         .filter((task) => task.status === status)
         .map((task) => task.id),
     ).toEqual(order);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
   },
 );
 
-it.each(["denied", "network"] as const)(
+test.each(["denied", "network"] as const)(
   "restores the original tasks without a duplicate toast after a %s save failure",
   async (failure) => {
     const { result } = await loadedTasks();
     const response = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(response.promise);
+    const networkError = new Error("Network unavailable");
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     let saved = Promise.resolve(true);
     act(() => {
@@ -194,51 +251,60 @@ it.each(["denied", "network"] as const)(
       "waiting",
     );
     await act(async () => {
-      if (failure === "denied")
+      if (failure === "denied") {
         response.resolve(json({ error: "No task access" }, 403));
-      else response.reject(new Error("Network unavailable"));
-      expect(await saved).toBe(false);
+      } else {
+        response.reject(networkError);
+      }
+
+      await expect(saved).resolves.toBe(false);
     });
     expect(result.current.tasks).toEqual(tasks);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
-    expect(logged).toHaveBeenCalledTimes(1);
+    expect(failures.splice(0)).toEqual(
+      failure === "network" ? [networkError] : [],
+    );
+    expect(logged).toHaveBeenCalledOnce();
   },
 );
 
-it("does not submit a missing task", async () => {
+test("does not submit a missing task", async () => {
   const { result } = await loadedTasks();
   await act(async () => {
-    expect(await result.current.moveTask("missing", "waiting", 0)).toBe(false);
+    await expect(
+      result.current.moveTask("missing", "waiting", 0),
+    ).resolves.toBe(false);
   });
   expect(fetchMock).not.toHaveBeenCalled();
   expect(result.current.tasks).toEqual(tasks);
 });
 
-it("persists a filtered move after the last shown sibling in the full column", async () => {
+test("persists a filtered move after the last shown sibling in the full column", async () => {
   const rows: Task[] = [
     {
-      ...tasks[0]!,
+      ...tasks[0],
       id: "a",
       title: "Visible A",
       task_type: "call",
       sort_key: 100,
     },
     {
-      ...tasks[0]!,
+      ...tasks[0],
       id: "b",
       title: "Hidden B",
       task_type: "email",
       sort_key: 200,
     },
     {
-      ...tasks[0]!,
+      ...tasks[0],
       id: "c",
       title: "Visible C",
       task_type: "call",
       sort_key: 300,
     },
   ];
+
   const visible = rows.filter((task) => task.task_type === "call");
   expect(visible.map((task) => task.id)).toEqual(["a", "c"]);
   const { result } = await loadedTasks(rows);
@@ -246,8 +312,8 @@ it("persists a filtered move after the last shown sibling in the full column", a
     json({ task: { ...rows[0], sort_key: 400 } }),
   );
   await act(async () => {
-    expect(
-      await result.current.moveTask(
+    await expect(
+      result.current.moveTask(
         "a",
         "not_started",
         getFullTaskMoveIndex(
@@ -258,12 +324,16 @@ it("persists a filtered move after the last shown sibling in the full column", a
           1,
         ),
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
   });
   expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
     method: "PATCH",
     credentials: "same-origin",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    cache: "no-store",
+    headers: new Headers({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    }),
     body: JSON.stringify({ status: "not_started", sort_key: 400 }),
   });
   expect(result.current.tasks.map((task) => task.id)).toEqual(["b", "c", "a"]);
@@ -277,6 +347,7 @@ type FilteredMoveCase = {
   rank: number;
   order: string[];
 };
+
 const filteredMoves: FilteredMoveCase[] = [
   {
     name: "hidden middle sibling",
@@ -386,6 +457,7 @@ const filteredMoves: FilteredMoveCase[] = [
     order: ["a"],
   },
 ];
+
 const visibilityFilters = [
   { name: "type", matches: (task: Task) => task.task_type === "call" },
   { name: "priority", matches: (task: Task) => task.priority === "high" },
@@ -394,7 +466,8 @@ const visibilityFilters = [
     matches: (task: Task) => task.title.toLowerCase().includes("shown"),
   },
 ];
-it.each(
+
+test.each(
   filteredMoves.flatMap((scenario) =>
     visibilityFilters.map((filter) => ({
       ...scenario,
@@ -406,7 +479,7 @@ it.each(
   "preserves $name through the $filter filter and actual HTTP hook",
   async (scenario) => {
     const rows: Task[] = scenario.rows.map((row) => ({
-      ...tasks[0]!,
+      ...tasks[0],
       id: row.id,
       title: `${row.shown ? "Shown" : "Hidden"} ${row.id}`,
       task_type: row.shown ? "call" : "email",
@@ -414,12 +487,14 @@ it.each(
       status: row.status ?? "not_started",
       sort_key: row.rank,
     }));
+
     const visible = rows.filter(scenario.matches);
     expect(visible.map((task) => task.id)).toEqual(
       scenario.rows.filter((row) => row.shown).map((row) => row.id),
     );
     const { result } = await loadedTasks(rows);
     const before = structuredClone(result.current.tasks);
+
     const index = getFullTaskMoveIndex(
       result.current.tasks,
       visible,
@@ -427,6 +502,7 @@ it.each(
       scenario.status,
       scenario.index,
     );
+
     expect(result.current.tasks).toEqual(before);
     fetchMock.mockResolvedValueOnce(
       json({
@@ -434,23 +510,26 @@ it.each(
       }),
     );
     await act(async () => {
-      expect(await result.current.moveTask("a", scenario.status, index)).toBe(
-        true,
-      );
+      await expect(
+        result.current.moveTask("a", scenario.status, index),
+      ).resolves.toBe(true);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/tasks/a",
+      {
+        method: "PATCH",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: new Headers({
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        }),
+        body: JSON.stringify({
+          status: scenario.status,
+          sort_key: scenario.rank,
+        }),
       },
-      body: JSON.stringify({
-        status: scenario.status,
-        sort_key: scenario.rank,
-      }),
-    });
+    );
     expect(
       result.current.tasks
         .filter((task) => task.status === scenario.status)
@@ -464,7 +543,7 @@ it.each(
   },
 );
 
-it.each([-1, 0.5, 99])(
+test.each([-1, 0.5, 99])(
   "rejects a stale or invalid displayed position %s without changing input",
   (index) => {
     const before = structuredClone(tasks);

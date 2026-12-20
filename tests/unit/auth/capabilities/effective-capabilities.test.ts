@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   CAPABILITY_BUNDLES,
@@ -10,9 +10,18 @@ import { deepFreeze } from "../../../../packages/auth/capabilities/freeze";
 import { CAPABILITY_REGISTRY } from "../../../../packages/auth/capabilities/registry";
 import { capabilityRegistryRows } from "../../../../packages/auth/capabilities/rows";
 
+import { isObjectValue, isTextList } from "../../../../packages/auth/guards";
+
 const TENANT = "tenant-1";
 
-const assignment = (fields: Record<string, unknown> = {}) => ({
+const assignment = (
+  fields: {
+    role?: string;
+    staffRole?: unknown;
+    isActive?: unknown;
+    tenantId?: string;
+  } = {},
+) => ({
   kind: "assignment",
   assignmentId: "assignment-1",
   tenantId: TENANT,
@@ -22,7 +31,7 @@ const assignment = (fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
-const named = (fields: Record<string, unknown> = {}) => ({
+const named = (fields: { subject?: string; active?: unknown } = {}) => ({
   kind: "named",
   grantId: "grant-1",
   tenantId: TENANT,
@@ -32,51 +41,86 @@ const named = (fields: Record<string, unknown> = {}) => ({
 });
 
 /** Runtime call with untyped input, as a forged caller would make it. */
-function resolveUntyped(...sources: unknown[]) {
-  const context = { tenantId: TENANT, sources };
-  return Reflect.apply(resolveEffectiveCapabilities, undefined, [context]);
+function resolveContext(context: {
+  tenantId: string;
+  sources: readonly unknown[];
+}) {
+  // @ts-expect-error AL-2728: Runtime grant checks must reject forged sources outside SelectedGrantContext.
+  const result: unknown = resolveEffectiveCapabilities(context);
+
+  if (!isTextList(result)) {
+    throw new Error("Expected a capability list");
+  }
+
+  return result;
 }
 
-function errorOf(run: () => unknown) {
+function resolveUntyped(...sources: unknown[]) {
+  return resolveContext({ tenantId: TENANT, sources });
+}
+
+function errorOf(run: () => string[]) {
   try {
     run();
   } catch (error) {
-    expect(error).toBeInstanceOf(CapabilityResolutionError);
-    return error as CapabilityResolutionError;
+    assert.instanceOf(error, CapabilityResolutionError);
+
+    return error;
   }
+
   throw new Error("expected a CapabilityResolutionError");
 }
 
-const codeOf = (run: () => unknown) => errorOf(run).code;
+const codeOf = (run: () => string[]) => errorOf(run).code;
 
 /** Paths of every object or array node under `value` that is not frozen. */
 function unfrozenPaths(value: unknown, path: string): string[] {
-  if (typeof value !== "object" || value === null) return [];
-  const nested = Reflect.ownKeys(value).flatMap((key) =>
-    unfrozenPaths(
-      (value as Record<PropertyKey, unknown>)[key],
-      `${path}.${String(key)}`,
-    ),
-  );
+  if (!isObjectValue(value)) {
+    return [];
+  }
+
+  const nested = Reflect.ownKeys(value).flatMap((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+    const child: unknown =
+      descriptor?.get === undefined
+        ? descriptor?.value
+        : descriptor.get.call(value);
+
+    return unfrozenPaths(child, `${path}.${String(key)}`);
+  });
+
   return Object.isFrozen(value) ? nested : [path, ...nested];
 }
 
 /** Counts property reads; keys in `later` return a different value after `after` reads. */
 function counted<T extends object>(
   target: T,
-  later: Record<string, unknown> = {},
+  later: { kind?: string } = {},
   after = 1,
 ) {
   const reads = new Map<PropertyKey, number>();
+
   const proxy = new Proxy(target, {
     get(object, key, receiver) {
       const count = (reads.get(key) ?? 0) + 1;
       reads.set(key, count);
-      if (count > after && typeof key === "string" && key in later)
+
+      if (count > after && key === "kind" && key in later) {
         return later[key];
-      return Reflect.get(object, key, receiver);
+      }
+
+      const descriptor = Object.getOwnPropertyDescriptor(object, key);
+
+      const value: unknown =
+        descriptor?.get === undefined
+          ? descriptor?.value
+          : descriptor.get.call(receiver);
+
+      return value;
     },
   });
+
   return { proxy, reads };
 }
 
@@ -113,7 +157,7 @@ describe("resolveEffectiveCapabilities", () => {
   // Review r1 F1/F2: a subrole is null or a primitive string, never coerced.
   it.each([
     ["an array", ["finance"]],
-    ["a boxed string", new String("finance")],
+    ["a boxed string", new Object("finance")],
     ["an object with toString", { toString: () => "finance" }],
     [
       "an object with Symbol.toPrimitive",
@@ -163,16 +207,19 @@ describe("resolveEffectiveCapabilities", () => {
   // Review r1 F3: each field is read once, so accessors cannot change it between checks.
   it("reads the context and every source field at most once", () => {
     const sources = [counted(assignment()), counted(named())];
+
     const context = counted({
       tenantId: TENANT,
       sources: sources.map(({ proxy }) => proxy),
     });
-    const resolved = Reflect.apply(resolveEffectiveCapabilities, undefined, [
-      context.proxy,
-    ]);
+
+    const resolved = resolveContext(context.proxy);
+
     expect(resolved).toEqual(resolveUntyped(assignment(), named()));
-    for (const { reads } of [context, ...sources])
+
+    for (const { reads } of [context, ...sources]) {
       expect(Math.max(...reads.values())).toBe(1);
+    }
   });
 
   it("uses the first read of a source kind that changes afterwards", () => {
@@ -186,11 +233,13 @@ describe("resolveEffectiveCapabilities", () => {
     // The reviewer's case: `kind` reads as named for three reads, then as an
     // assignment carrying a finance subrole.
     const forged = { ...named(), role: "staff", staffRole: "finance" };
+
     const flipping = counted(
       { ...forged, isActive: true },
       { kind: "assignment" },
       3,
     );
+
     const resolved = resolveUntyped(assignment(), flipping.proxy);
     expect(resolved).toEqual(resolveUntyped(assignment(), named()));
   });
@@ -201,16 +250,13 @@ describe("resolveEffectiveCapabilities", () => {
 
   // #2303: the indexed loop reads a hole as undefined; for…in or forEach would skip it.
   it.each([
+    // oxlint-disable-next-line eslint/no-sparse-arrays -- AL-2303 requires a real leading hole so a loop that skips absent sources fails this case.
     ["a leading hole", [, named()]],
     ["a trailing hole", Object.assign([named()], { length: 2 })],
   ])("rejects sources with %s as missing_context", (_label, sources) => {
     expect(Object.keys(sources)).toHaveLength(sources.length - 1);
     const context = { tenantId: TENANT, sources };
-    expect(
-      codeOf(() =>
-        Reflect.apply(resolveEffectiveCapabilities, undefined, [context]),
-      ),
-    ).toBe("missing_context");
+    expect(codeOf(() => resolveContext(context))).toBe("missing_context");
   });
 });
 
@@ -226,21 +272,21 @@ describe("static capability tables", () => {
 
   it("throws TypeError on writes and leaves resolution unchanged", () => {
     const before = resolveUntyped(assignment(), named());
-    const registry = CAPABILITY_REGISTRY as Record<string, { label: string }>;
-    const bundles = CAPABILITY_BUNDLES as unknown as Record<string, string[]>;
-    const defaults = ROLE_DEFAULT_BUNDLES as unknown as Record<
-      string,
-      string[]
-    >;
-    expect(() => {
-      registry["permissions.view"]!.label = "x";
-    }).toThrow(TypeError);
     expect(() =>
-      bundles.donor_care!.push("permissions.approve_widening"),
+      Object.assign(CAPABILITY_REGISTRY["permissions.view"], { label: "x" }),
     ).toThrow(TypeError);
-    expect(() => {
-      defaults["member:donor"] = ["contribution_admin"];
-    }).toThrow(TypeError);
+    expect(() =>
+      Array.prototype.push.call(
+        CAPABILITY_BUNDLES.donor_care,
+        "permissions.approve_widening",
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      Object.assign(ROLE_DEFAULT_BUNDLES, {
+        "member:donor": ["contribution_admin"],
+      }),
+    ).toThrow(TypeError);
+    const defaults: { tenant_admin?: readonly string[] } = ROLE_DEFAULT_BUNDLES;
     expect(() => delete defaults.tenant_admin).toThrow(TypeError);
     expect(resolveUntyped(assignment(), named())).toEqual(before);
   });

@@ -11,7 +11,6 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const APPROVAL_REQUEST_ACTION_TYPES = [
-  "donor_relink",
   "amount_correction",
   "designation_correction",
   "fund_correction",
@@ -117,6 +116,7 @@ describe("contribution operations permissions", () => {
 
   it("requires granular capability for low-risk contribution actions", () => {
     const nonMember = authContext({ role: "staff" });
+
     const financeStaff = authContext({
       memberships: [
         {
@@ -152,13 +152,22 @@ describe("contribution operations permissions", () => {
     for (const actionType of APPROVAL_REQUEST_ACTION_TYPES) {
       expect(() =>
         assertContributionActionPermission(donorCare, actionType),
-      ).toThrow();
+      ).toThrow(expect.objectContaining({ status: 403 }));
       expect(() =>
         assertContributionActionPermission(donorCare, actionType, {
           mode: "request",
         }),
       ).not.toThrow();
     }
+
+    expect(() =>
+      assertContributionActionPermission(donorCare, "donor_relink"),
+    ).toThrow("contributions.apply_corrections");
+    expect(() =>
+      assertContributionActionPermission(donorCare, "donor_relink", {
+        mode: "request",
+      }),
+    ).toThrow("contributions.apply_corrections");
 
     expect(() =>
       assertContributionActionPermission(donorCare, "resend_receipt"),
@@ -183,6 +192,7 @@ describe("contribution operations permissions", () => {
           },
         ],
       });
+
       const admin = authContext(ADMIN);
 
       expect(() =>
@@ -198,13 +208,14 @@ describe("contribution operations permissions", () => {
     },
   );
 
-  it("checks the original capability before retiring a stored CRM or Stripe batch", () => {
+  it("checks apply_corrections, held by the same finance staff and tenant administrators, before retiring a stored CRM batch, and the original capability before retiring a stored Stripe batch", () => {
     const staffWith = (staffRole: "finance" | "development") =>
       authContext({
         memberships: [
           { tenantId: "tenant_1", role: "staff", staffRole, isActive: true },
         ],
       });
+
     const financeStaff = staffWith("finance");
     const donorCare = staffWith("development");
     const admin = authContext(ADMIN);
@@ -215,11 +226,12 @@ describe("contribution operations permissions", () => {
       ).not.toThrow();
       expect(() =>
         assertContributionActionPermission(donorCare, operation),
-      ).toThrow("Forbidden: requires contributions.retry_crm_post");
+      ).toThrow("Forbidden: requires contributions.apply_corrections");
       expect(() =>
         assertContributionActionPermission(admin, operation),
       ).not.toThrow();
     }
+
     expect(() =>
       assertContributionActionPermission(financeStaff, "stripe_replay"),
     ).toThrow("Forbidden: requires contributions.use_provider_actions");
@@ -254,6 +266,7 @@ describe("contribution operations permissions", () => {
         ],
       }),
     );
+
     expect(donorCare).toContain("contributions.view_detail");
     expect(donorCare).toContain("contributions.request_corrections");
     expect(donorCare).not.toContain("contributions.apply_corrections");
@@ -271,9 +284,11 @@ describe("contribution operations permissions", () => {
         ],
       }),
     );
+
     expect(financeStaff).toContain("contributions.apply_corrections");
     expect(financeStaff).toContain("contributions.manage_receipts");
     expect(financeStaff).not.toContain("contributions.approve_corrections");
+    expect(financeStaff).not.toContain("contributions.retry_crm_post");
 
     // AL-2675: the tenant administrator holds the contribution-settings set
     // the retired platform_admin grant held (plan 5.1).
@@ -282,11 +297,13 @@ describe("contribution operations permissions", () => {
     expect(admin).toContain("contributions.run_refunds");
     expect(admin).toContain("contributions.manage_settings");
     expect(admin).toContain("crm.gift_history.manage_view_defaults");
+    expect(admin).not.toContain("contributions.retry_crm_post");
 
     // A role name grants nothing without a membership behind it.
     const superAdmin = resolveContributionCapabilities(
       authContext({ role: "super_admin", memberships: [] }),
     );
+
     expect(superAdmin).toEqual([]);
   });
 
@@ -312,6 +329,7 @@ describe("contribution operations permissions", () => {
         ],
       }),
     );
+
     const missionaryCapabilities = resolveContributionCapabilities(
       authContext({
         role: "missionary",

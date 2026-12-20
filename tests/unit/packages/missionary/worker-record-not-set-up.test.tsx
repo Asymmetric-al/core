@@ -6,12 +6,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { useDonationMetrics } from "@asym/lib/hooks/use-donation-metrics";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
 
 import { parseJsonResponse } from "../../../../packages/database/http/parse-json-response";
+import { jsonValueSchema } from "../../../../packages/database/types/json";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -23,58 +25,98 @@ import {
   WorkerRecordStatus,
 } from "../../../../packages/missionary/components/worker-record-not-set-up";
 
-vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
-  useAuth: () => ({ profile: { id: "missionary-test" } }),
-}));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
-
 const NOT_SET_UP_BODY = {
   error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
   code: WORKER_RECORD_NOT_SET_UP,
 };
+
 const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+const failures: unknown[] = [];
+
+function workspaceRequests(path: string) {
+  const sent = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    try {
+      if (
+        input === "/api/auth/session?profile=1" &&
+        init?.method === "GET" &&
+        path === "/api/missionary/tasks?"
+      ) {
+        return Response.json({
+          user: { id: "user-1", email: null },
+          profile: {
+            id: "missionary-test",
+            user_id: "user-1",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+          },
+        });
+      }
+
+      expect(input).toBe(path);
+      expect(init?.method ?? "GET").toBe("GET");
+
+      return answer(409, NOT_SET_UP_BODY);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  });
+
+  vi.stubGlobal("fetch", sent);
+
+  return sent;
+}
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  assert.deepEqual(failures.splice(0), []);
 });
 
 describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the pages' readers", () => {
   it("the portal's reader keeps the answer's code, so the home page can tell the state from a failure (red: only the status rides on the error)", async () => {
-    const failure = await parseJsonResponse(answer(409, NOT_SET_UP_BODY)).catch(
-      (error: unknown) => error,
-    );
+    const failure = await parseJsonResponse(
+      answer(409, NOT_SET_UP_BODY),
+      jsonValueSchema,
+    ).catch((error: unknown) => error);
+
     expect(isWorkerRecordNotSetUpError(failure)).toBe(true);
+
     const other = await parseJsonResponse(
       answer(409, { error: "Conflict", code: "SOMETHING_ELSE" }),
+      jsonValueSchema,
     ).catch((error: unknown) => error);
+
     expect(isWorkerRecordNotSetUpError(other)).toBe(false);
   });
 
   it("the tasks hook says the workspace is not set up instead of offering no tasks (red: the hook has no such state)", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(answer(409, NOT_SET_UP_BODY)),
-    );
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+    const sent = workspaceRequests("/api/missionary/tasks?");
     const { result } = renderHook(() => useTasks());
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.notSetUp).toBe(true);
     expect(result.current.tasks).toEqual([]);
   });
 
   it("the gift history hook keeps the answer's code, so the analytics page and the home tiles can show the state (red: only the status's words)", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(answer(409, NOT_SET_UP_BODY)),
+    const sent = workspaceRequests(
+      "/api/missionaries/missionary-test/metrics?months=25",
     );
+
     const { result } = renderHook(() => useDonationMetrics("missionary-test"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(sent).toHaveBeenCalledOnce();
     expect(isWorkerRecordNotSetUpError(result.current.error)).toBe(true);
   });
 
@@ -107,10 +149,13 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
   });
 
   it("fix round C5: the pages' query client never retries the not-set-up answer, and still retries a failure (red: three retries, about seven seconds, before the notice)", () => {
-    const retry = getQueryClient().getDefaultOptions().queries?.retry as (
-      failures: number,
-      error: unknown,
-    ) => boolean;
+    const retry = z
+      .function({
+        input: [z.number(), z.instanceof(Error)],
+        output: z.boolean(),
+      })
+      .parse(getQueryClient().getDefaultOptions().queries?.retry);
+
     expect(
       retry(
         0,

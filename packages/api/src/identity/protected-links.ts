@@ -1,4 +1,14 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
+import type {
+  Database,
+  Json,
+  JsonObject,
+  RpcArgs,
+  RpcClient,
+  RpcFunctionName,
+} from "@asym/database/types";
+import { z } from "zod";
 
 export class ProtectedLinksUnavailableError extends Error {
   constructor() {
@@ -23,39 +33,68 @@ const SURFACES: readonly ProtectedSurface[] = [
   "missionary",
 ];
 
+const jsonObjectSchema = z.record(z.string(), z.json().optional());
+const jsonObjectListSchema = z.array(jsonObjectSchema);
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+function isNumber(value: Json | undefined): value is number {
+  return typeof value === "number";
+}
+
+function isBoolean(value: Json | undefined): value is boolean {
+  return typeof value === "boolean";
+}
+
 const bytea = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
 
-const base64Bytes = (value: unknown): Buffer | null =>
-  typeof value === "string" && value !== ""
-    ? Buffer.from(value.replace(/\s+/g, ""), "base64")
+const base64Bytes = (value: Json | undefined): Buffer | null =>
+  isString(value) && value !== ""
+    ? Buffer.from(value.replaceAll(/\s+/g, ""), "base64")
     : null;
 
-const text = (value: unknown): string | null =>
-  typeof value === "string" && value !== "" ? value : null;
+const text = (value: Json | undefined): string | null =>
+  isString(value) && value !== "" ? value : null;
 
-async function callLinks(
-  name: string,
-  args: Record<string, unknown>,
-): Promise<unknown> {
+async function callLinks<FnName extends RpcFunctionName>(
+  name: FnName,
+  args: RpcArgs<FnName>,
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
   const { client } = getAdminClient();
-  if (!client) throw new ProtectedLinksUnavailableError();
+
+  if (!client) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  const functions: RpcClient = client;
+
   try {
-    const { data, error } = await client.rpc(name, args);
-    if (error) throw new ProtectedLinksUnavailableError();
+    const { data, error } = await functions.rpc(name, rpcArgs(name, args));
+
+    if (error) {
+      throw new ProtectedLinksUnavailableError();
+    }
+
     return data;
   } catch {
     throw new ProtectedLinksUnavailableError();
   }
 }
 
-async function answerOf(
-  name: string,
-  args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+async function answerOf<FnName extends RpcFunctionName>(
+  name: FnName,
+  args: RpcArgs<FnName>,
+): Promise<JsonObject> {
   const data = await callLinks(name, args);
-  if (!data || typeof data !== "object" || Array.isArray(data))
+  const parsed = jsonObjectSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ProtectedLinksUnavailableError();
-  return data as Record<string, unknown>;
+  }
+
+  return parsed.data;
 }
 
 export async function issueProtectedLink(link: {
@@ -69,28 +108,39 @@ export async function issueProtectedLink(link: {
   sealedCredential: Buffer;
   lifetimeSeconds: number;
 }): Promise<{ host: string; expiresAt: string } | null> {
-  const answer = await answerOf(
+  const common = {
+    p_surface: link.surface,
+    p_kind: link.kind,
+    p_recipient_user_id: link.recipientUserId,
+    p_recipient_email: link.recipientEmail,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  };
+
+  const answer =
     "site" in link.anchor
-      ? "issue_site_protected_link"
-      : "issue_membership_protected_link",
-    {
-      ...("site" in link.anchor
-        ? { p_site_id: link.anchor.site }
-        : { p_membership_id: link.anchor.membership }),
-      p_surface: link.surface,
-      p_kind: link.kind,
-      p_recipient_user_id: link.recipientUserId,
-      p_recipient_email: link.recipientEmail,
-      p_selector: link.selector,
-      p_verifier_digest: bytea(link.verifierDigest),
-      p_sealed_credential: bytea(link.sealedCredential),
-      p_lifetime_seconds: link.lifetimeSeconds,
-    },
-  );
-  if (answer.issued !== true) return null;
+      ? await answerOf("issue_site_protected_link", {
+          p_site_id: link.anchor.site,
+          ...common,
+        })
+      : await answerOf("issue_membership_protected_link", {
+          p_membership_id: link.anchor.membership,
+          ...common,
+        });
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
-  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
   return { host, expiresAt };
 }
 
@@ -114,10 +164,18 @@ export async function issueInvitationLink(link: {
     p_sealed_credential: bytea(link.sealedCredential),
     p_lifetime_seconds: link.lifetimeSeconds,
   });
-  if (answer.issued !== true) return null;
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
-  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
   return { host, expiresAt };
 }
 
@@ -137,11 +195,19 @@ export async function issueAccountClaimLink(link: {
     p_sealed_credential: bytea(link.sealedCredential),
     p_token_sha256: bytea(link.tokenSha256),
   });
-  if (answer.issued !== true) return null;
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
   const email = text(answer.email);
-  if (!host || !expiresAt || !email) throw new ProtectedLinksUnavailableError();
+
+  if (!host || !expiresAt || !email) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
   return { host, expiresAt, email };
 }
 
@@ -153,6 +219,7 @@ export async function endUnsentProtectedLink(
     p_selector: selector,
     p_verifier_digest: bytea(verifierDigest),
   });
+
   return answer.ended === true;
 }
 
@@ -186,24 +253,37 @@ export async function redeemProtectedLink(link: {
       : null,
     p_new_landing_digest: bytea(link.newLandingDigest),
   });
+
   const kind = text(answer.kind);
   const surface = text(answer.surface);
+
   const landingSeconds =
-    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+    isNumber(answer.landing_seconds) && answer.landing_seconds > 0
       ? answer.landing_seconds
       : null;
+
   if (answer.status === "redeemed") {
     const sealed = base64Bytes(answer.sealed_credential);
-    if (!kind || !surface || !sealed || landingSeconds === null)
+
+    if (!kind || !surface || !sealed || landingSeconds === null) {
       throw new ProtectedLinksUnavailableError();
+    }
+
     return { status: "redeemed", kind, surface, sealed, landingSeconds };
   }
+
   if (answer.status === "resumed") {
-    if (!kind || !surface || landingSeconds === null)
+    if (!kind || !surface || landingSeconds === null) {
       throw new ProtectedLinksUnavailableError();
+    }
+
     return { status: "resumed", kind, surface, landingSeconds };
   }
-  if (answer.status === "replayed") return { status: "replayed" };
+
+  if (answer.status === "replayed") {
+    return { status: "replayed" };
+  }
+
   return { status: "refused" };
 }
 
@@ -251,16 +331,22 @@ export async function pressProtectedLink(link: {
     p_new_landing_digest: bytea(link.newLandingDigest),
     p_landing_sealed: link.landingSealed ? bytea(link.landingSealed) : null,
   });
+
   const kind = text(answer.kind);
   const surface = text(answer.surface);
+
   const landingSeconds =
-    typeof answer.landing_seconds === "number" && answer.landing_seconds > 0
+    isNumber(answer.landing_seconds) && answer.landing_seconds > 0
       ? answer.landing_seconds
       : null;
+
   if (answer.status === "sealable") {
     const sealed = base64Bytes(answer.sealed_credential);
-    if (!kind || !surface || !sealed)
+
+    if (!kind || !surface || !sealed) {
       throw new ProtectedLinksUnavailableError();
+    }
+
     return {
       status: "sealable",
       kind,
@@ -269,9 +355,12 @@ export async function pressProtectedLink(link: {
       recipientUserId: text(answer.recipient_user_id),
     };
   }
+
   if (answer.status === "redeemed" || answer.status === "resumed") {
-    if (!kind || !surface || landingSeconds === null)
+    if (!kind || !surface || landingSeconds === null) {
       throw new ProtectedLinksUnavailableError();
+    }
+
     return answer.status === "redeemed"
       ? { status: "redeemed", kind, surface, landingSeconds }
       : {
@@ -282,7 +371,11 @@ export async function pressProtectedLink(link: {
           recipientUserId: text(answer.recipient_user_id),
         };
   }
-  if (answer.status === "replayed") return { status: "replayed" };
+
+  if (answer.status === "replayed") {
+    return { status: "replayed" };
+  }
+
   return { status: "refused" };
 }
 
@@ -308,6 +401,7 @@ export async function sealProtectedLanding(
     ...landingArgs(key),
     p_sealed_credential: bytea(sealedCredential),
   });
+
   return answer.status === "sealed";
 }
 
@@ -326,6 +420,7 @@ export async function readProtectedLanding(
   const answer = await answerOf("read_protected_landing", landingArgs(key));
   const kind = text(answer.kind);
   const surface = text(answer.surface);
+
   if (
     answer.status === "live" &&
     (answer.state === "redeemed" ||
@@ -333,8 +428,10 @@ export async function readProtectedLanding(
       answer.state === "landed") &&
     kind &&
     surface
-  )
+  ) {
     return { status: "live", state: answer.state, kind, surface };
+  }
+
   return { status: "refused" };
 }
 
@@ -357,10 +454,16 @@ export async function openProtectedLanding(
     ...landingArgs(key),
     p_kind: kind,
   });
+
   const recipientUserId = text(answer.recipient_user_id);
+
   if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);
-    if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
+
+    if (!recipientUserId || !sealed) {
+      throw new ProtectedLinksUnavailableError();
+    }
+
     return answer.status === "sealed"
       ? {
           status: "sealed",
@@ -370,10 +473,15 @@ export async function openProtectedLanding(
         }
       : { status: "session", recipientUserId, sealed };
   }
+
   if (answer.status === "open") {
-    if (!recipientUserId) throw new ProtectedLinksUnavailableError();
+    if (!recipientUserId) {
+      throw new ProtectedLinksUnavailableError();
+    }
+
     return { status: "open", recipientUserId };
   }
+
   return { status: "refused" };
 }
 
@@ -387,6 +495,7 @@ export async function confirmProtectedLanding(
     p_kind: kind,
     p_recipient_user_id: recipientUserId,
   });
+
   return answer.status === "opened";
 }
 
@@ -402,6 +511,7 @@ export async function stashProtectedLandingSession(
     p_recipient_user_id: recipientUserId,
     p_sealed_session: bytea(sealedSession),
   });
+
   return answer.status === "stashed";
 }
 
@@ -415,6 +525,7 @@ export async function consumeProtectedLanding(
     p_kind: kind,
     p_recipient_user_id: recipientUserId,
   });
+
   return answer.status === "landed";
 }
 
@@ -452,11 +563,18 @@ export async function issueAddressChange(request: {
     p_deliver_new: request.deliverNew,
     p_expected_epoch: request.expectedEpoch,
   });
-  if (answer.issued !== true) return null;
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
-  if (!host || !expiresAt || typeof answer.deliver_new !== "boolean")
+
+  if (!host || !expiresAt || !isBoolean(answer.deliver_new)) {
     throw new ProtectedLinksUnavailableError();
+  }
+
   return { host, expiresAt, deliverNew: answer.deliver_new };
 }
 
@@ -478,16 +596,23 @@ export async function recordAddressChange(
     p_kind: kind,
     p_recipient_user_id: recipientUserId,
   });
+
   if (answer.status === "ready") {
     const requestId = text(answer.request_id);
     const newEmail = text(answer.new_email);
     const oldEmail = text(answer.old_email);
-    if (!requestId || !newEmail || !oldEmail)
+
+    if (!requestId || !newEmail || !oldEmail) {
       throw new ProtectedLinksUnavailableError();
+    }
+
     return { status: "ready", requestId, newEmail, oldEmail };
   }
-  if (answer.status === "waiting" || answer.status === "declined")
+
+  if (answer.status === "waiting" || answer.status === "declined") {
     return { status: answer.status };
+  }
+
   return { status: "refused" };
 }
 
@@ -505,6 +630,7 @@ export async function finishAddressChange(
     p_request_id: requestId,
     p_applied: applied,
   });
+
   return answer.status === "applied" || answer.status === "declined"
     ? answer.status
     : "refused";
@@ -516,40 +642,59 @@ export async function admitLinkRecipient(
   kind: string,
   email: string,
 ): Promise<boolean> {
-  const answer =
-    "invitation" in anchor
-      ? await callLinks("admit_invitation_link_recipient", {
-          p_invitation_selector: anchor.invitation,
-          p_surface: surface,
-          p_email: email,
-        })
-      : await callLinks(
-          "site" in anchor
-            ? "admit_site_link_recipient"
-            : "admit_membership_link_recipient",
-          {
-            ...("site" in anchor
-              ? { p_site_id: anchor.site }
-              : { p_membership_id: anchor.membership }),
-            p_surface: surface,
-            p_kind: kind,
-            p_email: email,
-          },
-        );
-  return answer === true;
+  if ("invitation" in anchor) {
+    return z.literal(true).safeParse(
+      await callLinks("admit_invitation_link_recipient", {
+        p_invitation_selector: anchor.invitation,
+        p_surface: surface,
+        p_email: email,
+      }),
+    ).success;
+  }
+
+  if ("site" in anchor) {
+    return z.literal(true).safeParse(
+      await callLinks("admit_site_link_recipient", {
+        p_site_id: anchor.site,
+        p_surface: surface,
+        p_kind: kind,
+        p_email: email,
+      }),
+    ).success;
+  }
+
+  return z.literal(true).safeParse(
+    await callLinks("admit_membership_link_recipient", {
+      p_membership_id: anchor.membership,
+      p_surface: surface,
+      p_kind: kind,
+      p_email: email,
+    }),
+  ).success;
 }
 
-function oneRow(data: unknown): Record<string, unknown> | null {
-  if (!Array.isArray(data)) throw new ProtectedLinksUnavailableError();
-  if (data.length === 0) return null;
-  const row: unknown = data[0];
-  if (data.length !== 1 || !row || typeof row !== "object")
+function oneRow(data: readonly JsonObject[]): JsonObject | null {
+  const parsed = jsonObjectListSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ProtectedLinksUnavailableError();
-  return row as Record<string, unknown>;
+  }
+
+  if (parsed.data.length === 0) {
+    return null;
+  }
+
+  const [row] = parsed.data;
+
+  if (parsed.data.length !== 1 || !row) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return row;
 }
 
-const canonicalId = (value: unknown): string | null =>
-  typeof value === "string" && CANONICAL_ID.test(value) ? value : null;
+const canonicalId = (value: Json | undefined): string | null =>
+  isString(value) && CANONICAL_ID.test(value) ? value : null;
 
 export async function readSoleRecoveryAssignment(
   email: string,
@@ -557,11 +702,22 @@ export async function readSoleRecoveryAssignment(
   const row = oneRow(
     await callLinks("sole_recovery_membership", { p_email: email }),
   );
-  if (!row) return null;
-  if (row.membership_id === null && row.tenant_id === null) return null;
+
+  if (!row) {
+    return null;
+  }
+
+  if (row.membership_id === null && row.tenant_id === null) {
+    return null;
+  }
+
   const membershipId = canonicalId(row.membership_id);
   const tenantId = canonicalId(row.tenant_id);
-  if (!membershipId || !tenantId) throw new ProtectedLinksUnavailableError();
+
+  if (!membershipId || !tenantId) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
   return { membershipId, tenantId };
 }
 
@@ -573,12 +729,19 @@ export async function readProtectedLinkOrigin(selector: string): Promise<{
   const row = oneRow(
     await callLinks("protected_link_origin", { p_selector: selector }),
   );
-  if (!row) return null;
+
+  if (!row) {
+    return null;
+  }
+
   const tenantId = canonicalId(row.tenant_id);
   const host = text(row.host);
   const surface = SURFACES.find((candidate) => candidate === row.surface);
-  if (!tenantId || !host || !surface)
+
+  if (!tenantId || !host || !surface) {
     throw new ProtectedLinksUnavailableError();
+  }
+
   return { tenantId, host, surface };
 }
 
@@ -591,10 +754,22 @@ export async function takeLinkIssuanceLease(
   const token = await callLinks("take_link_issuance_lease", {
     p_account: account,
   });
-  if (token === null) return null;
-  if (typeof token !== "string" || !LEASE_TOKEN.test(token))
+
+  const parsed = z.string().nullable().safeParse(token);
+
+  if (!parsed.success) {
     throw new ProtectedLinksUnavailableError();
-  return token;
+  }
+
+  if (parsed.data === null) {
+    return null;
+  }
+
+  if (!LEASE_TOKEN.test(parsed.data)) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return parsed.data;
 }
 
 export async function extendLinkIssuanceLease(
@@ -602,13 +777,13 @@ export async function extendLinkIssuanceLease(
   token: string,
   seconds: number,
 ): Promise<boolean> {
-  return (
-    (await callLinks("extend_link_issuance_lease", {
+  return z.literal(true).safeParse(
+    await callLinks("extend_link_issuance_lease", {
       p_account: account,
       p_token: token,
       p_seconds: seconds,
-    })) === true
-  );
+    }),
+  ).success;
 }
 
 export async function releaseLinkIssuanceLease(
@@ -623,9 +798,13 @@ export async function releaseLinkIssuanceLease(
 
 export async function readLoginLinkEpoch(userId: string): Promise<number> {
   const epoch = await callLinks("login_link_epoch", { p_user_id: userId });
-  if (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0)
+  const parsed = z.number().int().nonnegative().safeParse(epoch);
+
+  if (!parsed.success || !Number.isSafeInteger(parsed.data)) {
     throw new ProtectedLinksUnavailableError();
-  return epoch;
+  }
+
+  return parsed.data;
 }
 
 export async function advanceLoginLinkEpoch(userId: string): Promise<void> {
@@ -636,22 +815,22 @@ export async function loginRecoveryUnused(
   userId: string,
   startedAt: Date,
 ): Promise<boolean> {
-  return (
-    (await callLinks("login_recovery_unused", {
+  return z.literal(true).safeParse(
+    await callLinks("login_recovery_unused", {
       p_user_id: userId,
       p_started_at: startedAt.toISOString(),
-    })) === true
-  );
+    }),
+  ).success;
 }
 
 export async function takeLinkIssuance(
   account: string,
   address: string,
 ): Promise<boolean> {
-  return (
-    (await callLinks("take_link_issuance", {
+  return z.literal(true).safeParse(
+    await callLinks("take_link_issuance", {
       p_account: account,
       p_address: address,
-    })) === true
-  );
+    }),
+  ).success;
 }

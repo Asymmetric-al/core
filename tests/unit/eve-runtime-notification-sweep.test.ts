@@ -1,6 +1,20 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import { runEveNotificationSweep } from "../../packages/eve-runtime/src/notifications/sweep";
+import {
+  EveNotificationDeferralUnrecorded,
+  EveNotificationDeliveredUnrecorded,
+  EveNotificationReportRefusal,
+} from "@asym/api/eve/notifications";
+import { createFakeSupabaseClient } from "../../packages/api/tests/fixtures/fake-supabase-client";
+import { runEveNotificationSweep as sweep } from "../../packages/eve-runtime/src/notifications/sweep";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 import type {
@@ -8,56 +22,88 @@ import type {
   EveNotificationRecord,
 } from "@asym/api/eve/notifications";
 
-const mocks = vi.hoisted(() => ({
-  DeferralUnrecorded: class extends Error {},
-  ReportRefusal: class extends Error {},
-  Unrecorded: class extends Error {},
-  claimDueRecords: vi.fn(),
+type Operations = NonNullable<Parameters<typeof sweep>[0]>;
+
+const mocks = {
+  claimDueRecords: vi.fn<Operations["claimDueEveNotificationRecords"]>(),
   claimSessionOwnership: vi.fn(),
-  completeAttempt: vi.fn(),
-  deliverRecord: vi.fn(),
-  executePolicyConsult: vi.fn(),
-  getAdminClient: vi.fn(),
-  loadWorkerContext: vi.fn(),
-  loadGovernance: vi.fn(),
-  resolveAttemptState: vi.fn(),
-}));
+  completeAttempt: vi.fn<Operations["completeEveNotificationAttempt"]>(),
+  deliverRecord: vi.fn<Operations["deliverEveNotificationRecord"]>(),
+  getAdminClient: vi.fn<Operations["notificationAdmin"]>(),
+  loadWorkerContext: vi.fn<Operations["loadEveNotificationWorkerContext"]>(),
+  loadGovernance:
+    vi.fn<(args: unknown) => Promise<ReturnType<typeof governanceResult>>>(),
+  resolveAttemptState:
+    vi.fn<Operations["resolveEveNotificationAttemptState"]>(),
+};
 
-vi.mock("@asym/api/eve/approval-budget", () => ({
-  executeEveRuntimePolicyConsult: mocks.executePolicyConsult,
-}));
-
-vi.mock("@asym/api/eve/audit", () => ({
-  createServiceEveAuditIdentity: vi.fn((identity) => identity),
-}));
-
-vi.mock("@asym/api/eve/governance", () => ({
-  loadEveGovernanceSnapshot: mocks.loadGovernance,
-}));
-
-vi.mock("@asym/api/eve/notifications", () => ({
-  EveNotificationDeferralUnrecorded: mocks.DeferralUnrecorded,
-  EveNotificationDeliveredUnrecorded: mocks.Unrecorded,
-  EveNotificationReportRefusal: mocks.ReportRefusal,
-  claimDueEveNotificationRecords: mocks.claimDueRecords,
-  completeEveNotificationAttempt: mocks.completeAttempt,
-  deliverEveNotificationRecord: mocks.deliverRecord,
-  loadEveNotificationWorkerContext: mocks.loadWorkerContext,
-  resolveEveNotificationAttemptState: mocks.resolveAttemptState,
-}));
-
-vi.mock("@asym/api/eve/session-ownership", () => ({
-  claimEveSessionOwnership: mocks.claimSessionOwnership,
-  createServiceEveSessionIdentity: vi.fn((identity) => identity),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+function runEveNotificationSweep() {
+  return sweep({
+    notificationAdmin: mocks.getAdminClient,
+    claimDueEveNotificationRecords: mocks.claimDueRecords,
+    completeEveNotificationAttempt: mocks.completeAttempt,
+    deliverEveNotificationRecord: mocks.deliverRecord,
+    loadEveNotificationWorkerContext: mocks.loadWorkerContext,
+    resolveEveNotificationAttemptState: mocks.resolveAttemptState,
+  });
+}
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-07-18T09:30:00.000Z");
-const adminClient = {};
+
+const failures: unknown[] = [];
+
+const adminClient = createFakeSupabaseClient(async (input, init) => {
+  try {
+    const request = new Request(input, init);
+    assert.strictEqual(request.method, "POST");
+    const body: unknown = await request.json();
+
+    if (
+      request.url ===
+      "https://example.supabase.co/rest/v1/eve_session_ownership"
+    ) {
+      mocks.claimSessionOwnership(body);
+
+      return new Response(null, { status: 201 });
+    }
+
+    assert.strictEqual(
+      request.url,
+      "https://example.supabase.co/rest/v1/rpc/read_eve_governance_for_worker",
+    );
+    assert.deepStrictEqual(body, {});
+    const result = await mocks.loadGovernance(body);
+
+    return Response.json(result.data);
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  }
+});
+
+function workerContext(channelConfig: EveNotificationChannelConfig) {
+  return {
+    channelConfig,
+    channel: channelConfig.channel,
+    tenantId: channelConfig.tenantId,
+  };
+}
+
+function governanceResult(snapshot: EveGovernanceSnapshot) {
+  return {
+    data: {
+      release_enabled: snapshot.releaseEnabled,
+      emergency_off: snapshot.emergencyOff,
+      kill_switch_state: snapshot.killSwitchState,
+      policy_status: snapshot.policyStatus,
+      policy_summary: snapshot.policySummary ?? null,
+      state_version: snapshot.stateVersion,
+      updated_at: snapshot.updatedAt,
+    },
+    error: null,
+  };
+}
 
 const governance: EveGovernanceSnapshot = {
   source: "persisted",
@@ -89,7 +135,7 @@ function notificationConfig(
     minimumSeverity: "high",
     richDetailEnabled: false,
     destinationKey: "discord:ops-primary",
-    dedupeWindowSeconds: 3_600,
+    dedupeWindowSeconds: 3600,
     maxAttempts: 3,
     retryBaseSeconds: 60,
     policyVersion: 7,
@@ -134,19 +180,42 @@ function notificationRecord(
 
 describe("Eve notification runtime sweep", () => {
   beforeEach(() => {
-    process.env.EVE_GITHUB_TENANT_ID = TENANT_ID;
-    mocks.getAdminClient.mockReturnValue({ client: adminClient });
-    mocks.claimSessionOwnership.mockResolvedValue(undefined);
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
+    mocks.getAdminClient.mockResolvedValue({
+      client: adminClient,
+      error: null,
+    });
     mocks.completeAttempt.mockResolvedValue(undefined);
     mocks.deliverRecord.mockResolvedValue(undefined);
-    mocks.loadGovernance.mockResolvedValue(governance);
-    mocks.loadWorkerContext.mockResolvedValue({
-      channelConfig: notificationConfig(),
-    });
+    mocks.loadGovernance.mockResolvedValue(governanceResult(governance));
+    mocks.loadWorkerContext.mockResolvedValue(
+      workerContext(notificationConfig()),
+    );
   });
 
-  afterAll(() => {
-    delete process.env.EVE_GITHUB_TENANT_ID;
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetAllMocks();
+    assert.deepStrictEqual(failures.splice(0), []);
+  });
+
+  it("refuses an invalid worker tenant before obtaining a client", async () => {
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", "invalid");
+    await expect(sweep()).rejects.toThrow(
+      "Eve notification tenant configuration is unavailable.",
+    );
+    await expect(runEveNotificationSweep()).rejects.toThrow(
+      "Eve notification tenant configuration is unavailable.",
+    );
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(mocks.claimDueRecords).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on the default worker when unit setup has removed the service key", async () => {
+    await expect(sweep()).rejects.toThrow(
+      "Eve notification store is unavailable.",
+    );
+    expect(mocks.claimDueRecords).not.toHaveBeenCalled();
   });
 
   it("reloads governance and channel controls for every delivery attempt", async () => {
@@ -154,6 +223,7 @@ describe("Eve notification runtime sweep", () => {
       notificationRecord("22222222-2222-4222-8222-222222222222"),
       notificationRecord("33333333-3333-4333-8333-333333333333"),
     ];
+
     const pausedConfig = notificationConfig({ paused: true });
     const emergencyGovernance = { ...governance, emergencyOff: true };
     mocks.claimDueRecords.mockResolvedValue({
@@ -162,11 +232,11 @@ describe("Eve notification runtime sweep", () => {
       skipped: 0,
     });
     mocks.loadGovernance
-      .mockResolvedValueOnce(governance)
-      .mockResolvedValueOnce(emergencyGovernance);
+      .mockResolvedValueOnce(governanceResult(governance))
+      .mockResolvedValueOnce(governanceResult(emergencyGovernance));
     mocks.loadWorkerContext
-      .mockResolvedValueOnce({ channelConfig: notificationConfig() })
-      .mockResolvedValueOnce({ channelConfig: pausedConfig });
+      .mockResolvedValueOnce(workerContext(notificationConfig()))
+      .mockResolvedValueOnce(workerContext(pausedConfig));
 
     await runEveNotificationSweep();
 
@@ -188,16 +258,18 @@ describe("Eve notification runtime sweep", () => {
 
   it("serves each claimed record under the record's own organization, never the one EVE_GITHUB_TENANT_ID names", async () => {
     const other = "66666666-6666-4666-8666-666666666666";
+
     const record = notificationRecord("22222222-2222-4222-8222-222222222222", {
       tenantId: other,
     });
+
     const otherConfig = notificationConfig({ tenantId: other, maxAttempts: 5 });
     mocks.claimDueRecords.mockResolvedValue({
       records: [record],
       failed: [],
       skipped: 0,
     });
-    mocks.loadWorkerContext.mockResolvedValue({ channelConfig: otherConfig });
+    mocks.loadWorkerContext.mockResolvedValue(workerContext(otherConfig));
     mocks.claimSessionOwnership.mockClear();
     mocks.loadWorkerContext.mockClear();
     mocks.deliverRecord.mockClear();
@@ -208,15 +280,19 @@ describe("Eve notification runtime sweep", () => {
       supabaseAdmin: adminClient,
       notificationId: record.id,
     });
+    const identity: unknown = expect.objectContaining({ tenantId: other });
+
     expect(mocks.claimSessionOwnership).toHaveBeenCalledWith(
       expect.objectContaining({
-        identity: expect.objectContaining({ tenantId: other }),
+        tenant_id: other,
+        initiator_id: record.id,
+        session_id: `notification:${record.id}:1`,
       }),
     );
     expect(mocks.deliverRecord).toHaveBeenCalledWith(
       expect.objectContaining({
         config: otherConfig,
-        identity: expect.objectContaining({ tenantId: other }),
+        identity,
         record,
       }),
     );
@@ -227,6 +303,7 @@ describe("Eve notification runtime sweep", () => {
       notificationRecord("22222222-2222-4222-8222-222222222222"),
       notificationRecord("33333333-3333-4333-8333-333333333333"),
     ];
+
     mocks.claimDueRecords.mockResolvedValue({
       records,
       failed: [
@@ -248,7 +325,8 @@ describe("Eve notification runtime sweep", () => {
   });
 
   it("late item 3: a sweep with failed claims leaves one warning an operator can find, with the count and the record ids and no reason; a sweep without failures stays quiet", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
     try {
       mocks.claimDueRecords.mockResolvedValueOnce({
         records: [],
@@ -267,8 +345,10 @@ describe("Eve notification runtime sweep", () => {
 
       await runEveNotificationSweep();
 
-      expect(warn).toHaveBeenCalledTimes(1);
-      const line = String(warn.mock.calls[0]![0]);
+      expect(warn).toHaveBeenCalledOnce();
+      const warning = warn.mock.calls[0];
+      assert.isDefined(warning);
+      const line = String(warning[0]);
       expect(line).toContain("[eve/notifications]");
       expect(line).toContain("2");
       expect(line).toContain("77777777-7777-4777-8777-777777777777");
@@ -301,7 +381,7 @@ describe("Eve notification runtime sweep", () => {
     await expect(runEveNotificationSweep()).rejects.toThrow(
       "permission denied for function claim_eve_notification_record",
     );
-    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverRecord).toHaveBeenCalledOnce();
   });
 
   it("AL-2681 late finding 6: a send the provider accepted but the store could not record is never marked for a retry, so it is not sent again; it counts as a failure of the sweep", async () => {
@@ -311,7 +391,9 @@ describe("Eve notification runtime sweep", () => {
       failed: [],
       skipped: 0,
     });
-    mocks.deliverRecord.mockRejectedValueOnce(new mocks.Unrecorded());
+    mocks.deliverRecord.mockRejectedValueOnce(
+      new EveNotificationDeliveredUnrecorded(),
+    );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,
       retryable: true,
@@ -328,7 +410,7 @@ describe("Eve notification runtime sweep", () => {
   });
 
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {
-    delete process.env.EVE_GITHUB_TENANT_ID;
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", undefined);
     mocks.claimDueRecords.mockClear();
 
     await expect(runEveNotificationSweep()).rejects.toThrow(
@@ -348,20 +430,22 @@ describe("Eve notification runtime sweep", () => {
 
     await runEveNotificationSweep();
 
-    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
-    expect(mocks.deliverRecord.mock.calls[0]![0]).not.toHaveProperty("now");
+    expect(mocks.deliverRecord).toHaveBeenCalledOnce();
+    const firstCall = mocks.deliverRecord.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).not.toHaveProperty("now");
   });
 
   it.each([
     {
       attemptCount: 0,
       expectedDelay: 60,
-      expectedStatus: "retryable_failed",
+      expectedStatus: "retryable_failed" as const,
     },
     {
       attemptCount: 2,
       expectedDelay: undefined,
-      expectedStatus: "terminal_failed",
+      expectedStatus: "terminal_failed" as const,
     },
   ])(
     "bounds runtime failures at attempt $attemptCount, with the retry a delay the database applies on its own clock",
@@ -370,6 +454,7 @@ describe("Eve notification runtime sweep", () => {
         "22222222-2222-4222-8222-222222222222",
         { attemptCount },
       );
+
       mocks.claimDueRecords.mockResolvedValue({
         records: [record],
         failed: [],
@@ -380,6 +465,7 @@ describe("Eve notification runtime sweep", () => {
       );
       mocks.resolveAttemptState.mockReturnValue({
         retryDelaySeconds: expectedDelay,
+        retryable: expectedDelay !== undefined,
         status: expectedStatus,
       });
 
@@ -409,7 +495,9 @@ describe("Eve notification runtime sweep", () => {
       failed: [],
       skipped: 0,
     });
-    mocks.deliverRecord.mockRejectedValueOnce(new mocks.DeferralUnrecorded());
+    mocks.deliverRecord.mockRejectedValueOnce(
+      new EveNotificationDeferralUnrecorded(),
+    );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,
       retryable: true,
@@ -433,7 +521,7 @@ describe("Eve notification runtime sweep", () => {
       skipped: 0,
     });
     mocks.deliverRecord.mockRejectedValueOnce(
-      new mocks.ReportRefusal("stale_eve_notification_lease"),
+      new EveNotificationReportRefusal("stale_eve_notification_lease"),
     );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,

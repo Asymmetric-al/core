@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import {
   DONORS,
@@ -16,8 +16,10 @@ import {
 afterEach(removeTempDirs);
 
 const index = "CREATE INDEX city ON public.donors (email);";
+
 const add =
   "ALTER TABLE public.donors ADD CONSTRAINT nn CHECK (email IS NOT NULL) NOT VALID;";
+
 const validate = "ALTER TABLE public.donors VALIDATE CONSTRAINT nn;";
 const enforce = "ALTER TABLE public.donors ALTER COLUMN email SET NOT NULL;";
 const scan = [["SET_NOT_NULL_SCANS", DONORS]];
@@ -48,6 +50,7 @@ BEGIN ATOMIC
 END;
 DROP TABLE public.legacy;
 ${index}`;
+
       expect(findDestructiveStatements(sql)).toMatchObject([
         { kind: "DROP_TABLE", line: 7 },
       ]);
@@ -74,6 +77,7 @@ CREATE FUNCTION public.a() RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT 1 AS
   ])("retains the modifying CTE before MERGE: %s", (write, kind) => {
     const sql = `WITH changed AS (\n  ${write} RETURNING id)
 MERGE INTO public.funds f USING changed c ON f.id = c.id WHEN MATCHED THEN DO NOTHING;`;
+
     expect(findLockHazards(sql)).toMatchObject([
       { kind, line: 2, table: DONORS },
     ]);
@@ -96,6 +100,7 @@ WHEN NOT MATCHED THEN INSERT (id) VALUES (c.id);`),
 describe("proof of a fresh relation or validated check", () => {
   const childKey =
     "ALTER TABLE public.small_child ADD CONSTRAINT child_fk FOREIGN KEY (donor_id) REFERENCES public.donors(id);";
+
   it("does not exempt a possibly populated child", () => {
     expect(
       kinds(
@@ -203,6 +208,7 @@ describe("proof of a fresh relation or validated check", () => {
     const { result } = verifyNew(enforce, {
       "20270101000000_uncommitted.sql": `${add} BEGIN; ${validate}`,
     });
+
     expect(result.lockViolations).toMatchObject([
       { kind: "SET_NOT_NULL_SCANS" },
     ]);
@@ -216,6 +222,7 @@ ALTER TABLE public.donors ADD COLUMN email text DEFAULT '';
 ${enforce}`,
       { "20270101000000_check.sql": add + validate },
     );
+
     expect(result.violations).toEqual([]);
     expect(result.lockViolations).toMatchObject([
       { kind: "SET_NOT_NULL_SCANS", line: 4 },
@@ -271,10 +278,13 @@ CALL public.touch(NULL);`),
 SELECT public.touch();`),
     ).toEqual(update);
   });
+
   const write =
     "CREATE FUNCTION public.backfill(n integer) RETURNS void LANGUAGE sql AS $$UPDATE public.donors SET id=id$$;";
+
   const safe = (args: string) =>
     `CREATE OR REPLACE FUNCTION public.backfill(${args}) RETURNS void LANGUAGE sql AS $$SELECT 1$$;`;
+
   it.each(["", "text"])(
     "keeps the integer overload after defining (%s)",
     (args) => {
@@ -283,12 +293,14 @@ SELECT public.touch();`),
       ).toEqual(update);
     },
   );
+
   it("replaces only the same input signature and handles a different arity", () => {
     expect(
       kinds(`${write} ${safe("n int4")} SELECT public.backfill(1);`),
     ).toEqual([]);
     expect(kinds(`${safe("")} ${write} SELECT public.backfill();`)).toEqual([]);
   });
+
   it.each(["n integer DEFAULT 1", "VARIADIC n integer[]"])(
     "considers optional arguments for %s",
     (arg) => {
@@ -316,6 +328,7 @@ describe("transaction and file boundaries for concurrent work", () => {
       ).toMatchObject([{ kind: "REINDEX_NOT_CONCURRENT" }]);
     },
   );
+
   it.each([
     "REINDEX TABLE CONCURRENTLY public.donors",
     "REINDEX (CONCURRENTLY true) TABLE public.donors",
@@ -330,6 +343,7 @@ describe("transaction and file boundaries for concurrent work", () => {
 
   const first = "CREATE INDEX CONCURRENTLY city ON public.donors(email);";
   const second = "CREATE INDEX CONCURRENTLY code ON public.funds(code);";
+
   it.each([
     [first, second],
     [second, first],
@@ -361,10 +375,12 @@ describe("migration order", () => {
     const { result } = verifyNew(enforce, {
       "20270401000000_validate.sql": add + validate,
     });
+
     expect(result.lockViolations).toMatchObject([
       { kind: "SET_NOT_NULL_SCANS" },
     ]);
   });
+
   it("merges unsorted targets with intervening history and reports only targets", () => {
     const { dir, paths } = migrationsRepo({
       "20270101000000_early.sql": enforce,
@@ -372,13 +388,21 @@ describe("migration order", () => {
       "20270301000000_history.sql": validate + index,
       "20270401000000_late.sql": enforce,
     });
-    const [early, added, , late] = Object.values(paths);
+
+    const early = paths["20270101000000_early.sql"];
+    const added = paths["20270201000000_add.sql"];
+    const late = paths["20270401000000_late.sql"];
+    assert.isDefined(early);
+    assert.isDefined(added);
+    assert.isDefined(late);
+
     const result = verifyMigrationExpandOnly({
-      files: [late!, added!, early!],
+      files: [late, added, early],
       repoRoot: dir,
       log: () => {},
       error: () => {},
     });
+
     expect(result.checkedFiles).toBe(3);
     expect(result.lockViolations).toMatchObject([
       { file: early, kind: "SET_NOT_NULL_SCANS" },

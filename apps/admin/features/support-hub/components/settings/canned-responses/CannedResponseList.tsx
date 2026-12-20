@@ -30,16 +30,19 @@ import type { SupportCannedResponse } from "../../../types";
 export function CannedResponseList() {
   const query = useSupportCannedResponses();
   const responses = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: responses.length,
   };
+
   const deleteResponse = useDeleteSupportCannedResponse();
   const editor = useSettingsEditor<SupportCannedResponse>();
   const editingResponse = editor.record;
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportCannedResponse) => {
     await confirm({
       title: `Delete the ${row.title} canned response?`,
@@ -118,7 +121,9 @@ export function CannedResponseList() {
                     <SettingsIconButton
                       label={`Delete ${row.title}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

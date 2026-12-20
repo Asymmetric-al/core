@@ -8,9 +8,10 @@ import {
 import { saveMacroSchema } from "@asym/api/admin/support-hub/schemas";
 
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const macros = await listSupportMacros();
+
       return Response.json({ macros });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to list macros.");
@@ -19,11 +20,16 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, saveMacroSchema);
-    if (!body.ok) return body.response;
+
+    if (!body.ok) {
+      return body.response;
+    }
+
     try {
       const macro = await saveSupportMacro(body.body);
+
       return Response.json({ macro }, { status: 201 });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to save macro.");

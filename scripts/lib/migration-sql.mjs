@@ -1,8 +1,11 @@
 import { QUALIFIED_NAME_SOURCE } from "./sql-signature.mjs";
 
-const DOLLAR_TAG_RE = /\$(?:[A-Za-z_\x80-\uFFFF][A-Za-z0-9_\x80-\uFFFF]*)?\$/y;
-const WORD_START_RE = /[A-Za-z_\x80-\uFFFF]/;
-const WORD_PART_RE = /[A-Za-z0-9_$\x80-\uFFFF]/;
+const DOLLAR_TAG_RE =
+  /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y;
+
+const WORD_START_RE = /[A-Za-z_\u0080-\uFFFF]/;
+const WORD_PART_RE = /[A-Za-z0-9_$\u0080-\uFFFF]/;
+
 const ROUTINE_HEAD_RE =
   /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i;
 
@@ -15,7 +18,13 @@ const ISSUE_KEY_RE = /\bissue=AL-\d+\b/;
 
 function countNewlines(text, from, to) {
   let count = 0;
-  for (let k = from; k < to; k += 1) if (text[k] === "\n") count += 1;
+
+  for (let k = from; k < to; k += 1) {
+    if (text[k] === "\n") {
+      count += 1;
+    }
+  }
+
   return count;
 }
 
@@ -34,12 +43,14 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
       while (i < n && sql[i] !== "\n") {
         i += 1;
       }
+
       continue;
     }
 
     if (ch === "/" && next === "*") {
       let depth = 1;
       i += 2;
+
       while (i < n && depth > 0) {
         if (sql[i] === "/" && sql[i + 1] === "*") {
           depth += 1;
@@ -48,10 +59,14 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
           depth -= 1;
           i += 2;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
+
       out += " ";
       continue;
     }
@@ -59,6 +74,7 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
     if (ch === '"') {
       out += ch;
       i += 1;
+
       while (i < n) {
         if (sql[i] === '"' && sql[i + 1] === '"') {
           out += '""';
@@ -72,6 +88,7 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
           i += 1;
         }
       }
+
       continue;
     }
 
@@ -79,10 +96,15 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
       const escapes =
         /[eE]/.test(sql[i - 1] ?? "") &&
         !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+
       i += 1;
+
       while (i < n) {
         if (escapes && sql[i] === "\\") {
-          if (sql[i + 1] === "\n") out += "\n";
+          if (sql[i + 1] === "\n") {
+            out += "\n";
+          }
+
           i += 2;
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
@@ -90,17 +112,25 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
           i += 1;
           break;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
+
       out += "''";
       continue;
     }
 
     if (WORD_START_RE.test(ch)) {
       const start = i++;
-      while (i < n && WORD_PART_RE.test(sql[i])) i += 1;
+
+      while (i < n && WORD_PART_RE.test(sql[i])) {
+        i += 1;
+      }
+
       out += sql.slice(start, i);
       continue;
     }
@@ -108,18 +138,22 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
     if (ch === "$") {
       DOLLAR_TAG_RE.lastIndex = i;
       const tagMatch = DOLLAR_TAG_RE.exec(sql);
+
       if (tagMatch) {
         const tag = tagMatch[0];
         const end = sql.indexOf(tag, i + tag.length);
+
         if (end !== -1) {
           const newlines = countNewlines(sql, i, end + tag.length);
+
           if (Array.isArray(dollarBodies)) {
             line += countNewlines(sql, lineCountedTo, i);
             lineCountedTo = i;
             out += `$${dollarBodies.length}$`;
             dollarBodies.push({ text: sql.slice(i + tag.length, end), line });
           }
-          out += "\n".repeat(newlines) + " ";
+
+          out += `${"\n".repeat(newlines)} `;
           i = end + tag.length;
           continue;
         }
@@ -142,6 +176,7 @@ export function splitStatementsWithLines(text) {
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
+
     if (ch === '"') {
       const close = text.indexOf('"', i + 1);
       const end = close === -1 ? text.length - 1 : close;
@@ -152,15 +187,23 @@ export function splitStatementsWithLines(text) {
       !WORD_PART_RE.test(text[i - 1] ?? "")
     ) {
       const begin = i;
-      while (i + 1 < text.length && WORD_PART_RE.test(text[i + 1])) i += 1;
+
+      while (i + 1 < text.length && WORD_PART_RE.test(text[i + 1])) {
+        i += 1;
+      }
+
       const word = text.slice(begin, i + 1).toUpperCase();
+
       if (
         atomicStatement === null &&
         word === "BEGIN" &&
         ROUTINE_HEAD_RE.test(text.slice(start, begin))
       ) {
         const atomic = /^\s+ATOMIC(?![\w$])/i.exec(text.slice(i + 1));
-        if (atomic) atomicStatement = i + 1 + atomic[0].length;
+
+        if (atomic) {
+          atomicStatement = i + 1 + atomic[0].length;
+        }
       } else if (
         atomicStatement !== null &&
         word === "END" &&
@@ -172,13 +215,16 @@ export function splitStatementsWithLines(text) {
       atomicStatement = i + 1;
     } else if (ch === ";") {
       const raw = text.slice(start, i);
+
       if (raw.trim() !== "") {
         statements.push({ text: raw, line: stmtLine });
       }
+
       start = i + 1;
       stmtLine = line;
     } else if (ch === "\n") {
       line += 1;
+
       if (text.slice(start, i + 1).trim() === "") {
         stmtLine = line;
       }
@@ -186,27 +232,38 @@ export function splitStatementsWithLines(text) {
   }
 
   const tail = text.slice(start);
+
   if (tail.trim() !== "") {
     statements.push({ text: tail, line: stmtLine });
   }
+
   return statements;
 }
 
 export function leadingCommentLines(sql) {
   const comments = [];
+
   for (const rawLine of sql.split(/\r?\n/)) {
     const line = rawLine.trim();
-    if (line === "") continue;
-    if (!line.startsWith("--")) break;
+
+    if (line === "") {
+      continue;
+    }
+
+    if (!line.startsWith("--")) {
+      break;
+    }
+
     comments.push(line);
   }
+
   return comments;
 }
 
 export function hasIssueAndReason(body) {
   return (
     ISSUE_KEY_RE.test(body) &&
-    /[\p{L}\p{N}]/u.test(body.replace(/\bissue=AL-\d+\b/g, ""))
+    /[\p{L}\p{N}]/u.test(body.replaceAll(/\bissue=AL-\d+\b/g, ""))
   );
 }
 

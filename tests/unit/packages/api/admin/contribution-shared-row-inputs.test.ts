@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   applyEffectiveContributionToDonation,
@@ -10,6 +11,12 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "./organization-funds-fixture";
+import type { JsonObject } from "@asym/database/types";
 
 import type {
   DesignationAllocationInput,
@@ -139,6 +146,7 @@ describe("admin/contribution-shared/row-inputs", () => {
       donation,
       effectiveByDonationId,
     );
+
     expect(effectiveDonation.amount).toBe(30_000);
     expect(effectiveDonation.fund_id).toBe("fund-2");
 
@@ -146,6 +154,7 @@ describe("admin/contribution-shared/row-inputs", () => {
       { ...donation, id: "donation-unknown" },
       effectiveByDonationId,
     );
+
     expect(untouched.amount).toBe(25_000);
   });
 
@@ -321,9 +330,94 @@ describe("admin/contribution-shared/row-inputs", () => {
     expect(set?.reconcilesToGiftAmount).toBe(true);
   });
 
+  it("moves a legacy gift's only staged allocation to an applied fund or worker correction, and keeps a split as staged", () => {
+    const legacy = { ...donation, fund_id: "fund-1", missionary_id: null };
+    const workerGift = { ...legacy, id: "donation-2" };
+    const splitGift = { ...legacy, id: "donation-3" };
+
+    const { effectiveByDonationId } = assembleSharedContributionEffectiveState({
+      donations: [legacy, workerGift, splitGift],
+      corrections: [],
+      correctionRequests: [],
+      adjustments: [
+        {
+          ...appliedAmountAdjustment,
+          effective_values: { fundId: "fund-2" },
+        },
+        {
+          ...appliedAmountAdjustment,
+          id: "adjustment-2",
+          donation_id: "donation-2",
+          effective_values: { missionaryId: "missionary-1" },
+        },
+        {
+          ...appliedAmountAdjustment,
+          id: "adjustment-3",
+          donation_id: "donation-3",
+          effective_values: { fundId: "fund-2" },
+        },
+      ],
+    });
+
+    const only = (id: string): DesignationAllocationInput => ({
+      id,
+      amount: 25_000,
+      fund_id: "fund-1",
+      missionary_id: null,
+      memo: null,
+    });
+
+    const sets = buildSharedContributionDesignationSets({
+      donations: [legacy, workerGift, splitGift],
+      stagedGifts: [
+        { id: "staged-1", donation_id: "donation-1" },
+        { id: "staged-2", donation_id: "donation-2" },
+        { id: "staged-3", donation_id: "donation-3" },
+      ],
+      allocationsByStagedGiftId: new Map([
+        ["staged-1", [only("alloc-1")]],
+        ["staged-2", [only("alloc-2")]],
+        [
+          "staged-3",
+          [
+            { ...only("alloc-3"), amount: 10_000 },
+            { ...only("alloc-4"), amount: 15_000 },
+          ],
+        ],
+      ]),
+      effectiveByDonationId,
+      funds,
+      missionaries,
+    });
+
+    expect(
+      sets
+        .get("donation-1")
+        ?.lines.map((line) => [
+          line.id,
+          line.fundId,
+          line.missionaryId,
+          line.amountCents,
+        ]),
+    ).toEqual([["alloc-1", "fund-2", "missionary-1", 25_000]]);
+    expect(
+      sets
+        .get("donation-2")
+        ?.lines.map((line) => [line.id, line.fundId, line.missionaryId]),
+    ).toEqual([["alloc-2", "fund-1", "missionary-1"]]);
+    expect(
+      sets.get("donation-3")?.lines.map((line) => [line.id, line.fundId]),
+    ).toEqual([
+      ["alloc-3", "fund-1"],
+      ["alloc-4", "fund-1"],
+    ]);
+  });
+
   it("keeps the Contributions Hub service-client queries and worker names, read through the worker's account link (AL-2678 WP5), tenant-scoped", async () => {
     type ChainCall = [method: string, args: unknown[]];
+
     const chainsByTable = new Map<string, ChainCall[][]>();
+
     const resultsByTable = new Map<string, unknown[]>([
       ["missionaries", [{ id: "missionary-9", party_id: "party-9" }]],
       ["account_links", [{ party_id: "party-9", user_id: "login-9" }]],
@@ -355,44 +449,31 @@ describe("admin/contribution-shared/row-inputs", () => {
       ],
     ]);
 
-    function createQueryStub(table: string) {
+    const supabaseStub = createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = z.string().parse(pathname.split("/").at(-1));
       const calls: ChainCall[] = [];
+
+      for (const [key, value] of searchParams) {
+        if (key === "select") {
+          calls.push(["select", [value]]);
+        }
+
+        if (value.startsWith("eq.")) {
+          calls.push(["eq", [key, value.slice(3)]]);
+        }
+
+        if (value.startsWith("in.(")) {
+          calls.push(["in", [key, value.slice(4, -1).split(",")]]);
+        }
+      }
+
       const existing = chainsByTable.get(table) ?? [];
       existing.push(calls);
       chainsByTable.set(table, existing);
 
-      const builder = {
-        select: (...args: unknown[]) => {
-          calls.push(["select", args]);
-          return builder;
-        },
-        eq: (...args: unknown[]) => {
-          calls.push(["eq", args]);
-          return builder;
-        },
-        in: (...args: unknown[]) => {
-          calls.push(["in", args]);
-          return builder;
-        },
-        order: (...args: unknown[]) => {
-          calls.push(["order", args]);
-          return builder;
-        },
-        then: (
-          resolve: (value: { data: unknown[]; error: null }) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) =>
-          Promise.resolve({
-            data: resultsByTable.get(table) ?? [],
-            error: null,
-          }).then(resolve, reject),
-      };
-      return builder;
-    }
-
-    const supabaseStub = {
-      from: (table: string) => createQueryStub(table),
-    } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0];
+      return Response.json(resultsByTable.get(table) ?? []);
+    });
 
     const hub = await loadSharedContributionRowInputs(supabaseStub, {
       tenantId: "tenant-1",
@@ -401,9 +482,11 @@ describe("admin/contribution-shared/row-inputs", () => {
     });
 
     expect(hub.missionaryLabelsById.get("missionary-9")).toBe("Hub worker");
+
     const expectTenantScoped = (table: string) => {
       const chains = chainsByTable.get(table);
       expect(chains, `expected a query against ${table}`).toBeDefined();
+
       for (const calls of chains ?? []) {
         expect(
           calls.some(
@@ -419,8 +502,10 @@ describe("admin/contribution-shared/row-inputs", () => {
 
     expectTenantScoped("contribution_corrections");
     expectTenantScoped("contribution_correction_requests");
+
     const correctionRequestChains =
       chainsByTable.get("contribution_correction_requests") ?? [];
+
     for (const calls of correctionRequestChains) {
       expect(
         calls.some(
@@ -430,6 +515,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         "expected correction requests to filter pending status only",
       ).toBe(true);
     }
+
     expectTenantScoped("contribution_adjustments");
     expectTenantScoped("staged_gift_allocations");
     expectTenantScoped("funds");
@@ -441,58 +527,47 @@ describe("admin/contribution-shared/row-inputs", () => {
           .filter(([method]) => method === "select")
           .map(([, args]) => args[0]),
       ),
-    ).toEqual(["id, party_id"]);
+    ).toEqual(["id,party_id"]);
 
     // Missionaries owned by looked-up funds are labeled too: designation
     // lines fall back to fund.missionary_id, so the missionary query must
     // include ids discovered through the funds fetch.
     const missionaryChains = chainsByTable.get("missionaries") ?? [];
+
     const missionaryInIds = missionaryChains.flatMap((calls) =>
       calls
         .filter(([method]) => method === "in")
-        .flatMap(([, args]) => args[1] as string[]),
+        .flatMap(([, args]) => z.array(z.string()).parse(args[1])),
     );
+
     expect(missionaryInIds).toContain("missionary-9");
   });
 
   it("labels reserved fee-cover funds as Fee cover and behaves cleanly when no fee-cover fund exists", async () => {
     const createLoaderStub = (
-      fundRows: Array<Record<string, unknown>>,
-      allocationRows: Array<Record<string, unknown>>,
+      fundRows: JsonObject[],
+      allocationRows: JsonObject[],
     ) => {
       const selectedByTable = new Map<string, string[]>();
-      const makeBuilder = (table: string) => {
-        const builder = {
-          select: (cols: string) => {
-            const list = selectedByTable.get(table) ?? [];
-            list.push(cols);
-            selectedByTable.set(table, list);
-            return builder;
-          },
-          eq: () => builder,
-          in: () => builder,
-          order: () => builder,
-          then: (
-            resolve: (value: { data: unknown[]; error: null }) => unknown,
-            reject?: (reason: unknown) => unknown,
-          ) => {
-            const data =
-              table === "funds"
-                ? fundRows
-                : table === "staged_gift_allocations"
-                  ? allocationRows
-                  : [];
-            return Promise.resolve({ data, error: null }).then(resolve, reject);
-          },
-        };
-        return builder;
-      };
-      return {
-        selectedByTable,
-        client: {
-          from: (table: string) => makeBuilder(table),
-        } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0],
-      };
+
+      const rows = new Map([
+        ["funds", fundRows],
+        ["staged_gift_allocations", allocationRows],
+      ]);
+
+      const client = createFakeSupabaseClient(async (input) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
+        const table = z.string().parse(pathname.split("/").at(-1));
+        const cols = z.string().parse(searchParams.get("select"));
+        selectedByTable.set(table, [
+          ...(selectedByTable.get(table) ?? []),
+          cols,
+        ]);
+
+        return Response.json(rows.get(table) ?? []);
+      });
+
+      return { selectedByTable, client };
     };
 
     const withFeeCover = createLoaderStub(
@@ -528,7 +603,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         {
           id: "alloc-2",
           staged_gift_id: "staged-1",
-          amount: 1_000,
+          amount: 1000,
           fund_id: "fund-fee-cover",
           missionary_id: null,
           memo: null,
@@ -573,6 +648,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         stagedGifts: [],
       },
     );
+
     expect(unseededLoaded.fundNamesById.get("fund-1")).toBe(
       "Clean Water Initiative",
     );
@@ -580,6 +656,269 @@ describe("admin/contribution-shared/row-inputs", () => {
       unseededLoaded.designationSetByDonationId.get("donation-1")?.lines[0]
         ?.fundName,
     ).toBe("Clean Water Initiative");
+  });
+});
+
+describe("a held gift's fee-cover line read on the staff session, which cannot read system_purpose funds", () => {
+  const sessionWithoutSystemFunds = (allocationRows: JsonObject[]) => {
+    const selectedByTable = new Map<string, string[]>();
+
+    const tables = {
+      contribution_corrections: [
+        { tenant_id: "tenant-2", donation_id: "donation-1", status: "applied" },
+      ],
+      contribution_correction_requests: [
+        { tenant_id: "tenant-2", donation_id: "donation-1", status: "pending" },
+      ],
+      contribution_adjustments: [
+        {
+          tenant_id: "tenant-2",
+          id: "adjustment-foreign",
+          donation_id: "donation-1",
+          status: "applied",
+          effective_values: { amountCents: 99_000 },
+          created_at: "2026-04-10T09:00:00.000Z",
+        },
+      ],
+      staged_gift_allocations: [
+        ...allocationRows.map((row, index) => ({
+          ...row,
+          tenant_id: "tenant-1",
+          created_at: `2026-04-08T10:00:0${index}.000Z`,
+        })),
+        {
+          id: "alloc-foreign",
+          tenant_id: "tenant-2",
+          staged_gift_id: "staged-1",
+          amount: 5000,
+          fund_id: "fund-foreign",
+          missionary_id: null,
+          memo: null,
+          is_fee_cover: false,
+          created_at: "2026-04-08T09:00:00.000Z",
+        },
+        {
+          id: "alloc-unrelated",
+          tenant_id: "tenant-1",
+          staged_gift_id: "staged-unrelated",
+          amount: 7000,
+          fund_id: "fund-1",
+          missionary_id: null,
+          memo: null,
+          is_fee_cover: false,
+          created_at: "2026-04-08T09:30:00.000Z",
+        },
+      ],
+      posted_gifts: [],
+      funds: [
+        {
+          tenant_id: "tenant-1",
+          id: "fund-1",
+          name: "Clean Water Initiative",
+          missionary_id: null,
+          goal_amount: 100_000,
+          start_date: null,
+          end_date: null,
+          system_purpose: null,
+          fund_kind: "project",
+        },
+        {
+          tenant_id: "tenant-2",
+          id: "fund-fee-cover",
+          name: "Another organization's fund",
+          missionary_id: null,
+          goal_amount: null,
+          start_date: null,
+          end_date: null,
+          system_purpose: null,
+          fund_kind: "project",
+        },
+      ],
+    };
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch(tables, (table, cols) => {
+        selectedByTable.set(table, [
+          ...(selectedByTable.get(table) ?? []),
+          cols,
+        ]);
+      }),
+    );
+
+    return { selectedByTable, client };
+  };
+
+  const allocation = (isFeeCover: boolean | null) => [
+    {
+      id: "alloc-gift",
+      staged_gift_id: "staged-1",
+      amount: 24_000,
+      fund_id: "fund-1",
+      missionary_id: null,
+      memo: null,
+      is_fee_cover: isFeeCover === null ? null : false,
+    },
+    {
+      id: "alloc-fee",
+      staged_gift_id: "staged-1",
+      amount: 1000,
+      fund_id: "fund-fee-cover",
+      missionary_id: null,
+      memo: null,
+      is_fee_cover: isFeeCover,
+    },
+  ];
+
+  const load = async (isFeeCover: boolean | null) => {
+    const session = sessionWithoutSystemFunds(allocation(isFeeCover));
+
+    const loaded = await loadSharedContributionRowInputs(session.client, {
+      tenantId: "tenant-1",
+      donations: [{ ...donation, fund_id: null, missionary_id: null }],
+      stagedGifts: [{ id: "staged-1", donation_id: "donation-1" }],
+    });
+
+    const set = loaded.designationSetByDonationId.get("donation-1");
+
+    assert.isDefined(set);
+
+    return {
+      session,
+      loaded,
+      set,
+    };
+  };
+
+  it("selects is_fee_cover with the designation lines", async () => {
+    const { session } = await load(true);
+
+    expect(
+      session.selectedByTable.get("staged_gift_allocations")?.[0]?.split(","),
+    ).toContain("is_fee_cover");
+  });
+
+  it("reads only this organization's lines of this staged gift, so another organization's line on the same staged gift id, an unrelated staged gift's line and another organization's fund of the same id never reach the designation set", async () => {
+    const { set, loaded } = await load(true);
+
+    expect(set.lines.map((line) => line.id)).toEqual([
+      "alloc-gift",
+      "alloc-fee",
+    ]);
+    expect([...loaded.allocationsByStagedGiftId.keys()]).toEqual(["staged-1"]);
+    expect(
+      loaded.allocationsByStagedGiftId.get("staged-1")?.map((line) => line.id),
+    ).toEqual(["alloc-gift", "alloc-fee"]);
+    expect(loaded.fundNamesById.has("fund-fee-cover")).toBe(false);
+    expect(JSON.stringify(set)).not.toContain("Another organization's fund");
+    expect(set.reconcilesToGiftAmount).toBe(true);
+  });
+
+  it("reads a fee-cover line whose fund row is missing as Fee cover, keeps its fund id and its allocation's own fields, and raises no designation issue", async () => {
+    const { set, loaded } = await load(true);
+
+    expect(set.lines[1]).toEqual({
+      id: "alloc-fee",
+      amountCents: 1000,
+      currencyCode: "USD",
+      fundId: "fund-fee-cover",
+      fundName: "Fee cover",
+      fundType: "general",
+      missionaryId: null,
+      missionaryName: null,
+      memo: null,
+      restriction: null,
+      correctionState: "none",
+    });
+    expect(set.issues).toEqual([]);
+    expect(set.reconcilesToGiftAmount).toBe(true);
+    expect(
+      loaded.allocationsByStagedGiftId.get("staged-1")?.[1]?.is_fee_cover,
+    ).toBe(true);
+  });
+
+  it("keeps the unknown-fund issue for a line that is not fee cover, and for a legacy line whose is_fee_cover is null", async () => {
+    for (const flag of [false, null]) {
+      const { set } = await load(flag);
+
+      expect(set.lines[1]?.fundName).toBe("General Fund");
+      expect(set.issues).toEqual([
+        "Designation line alloc-fee references an unknown fund and was defaulted to General Fund.",
+      ]);
+    }
+  });
+});
+
+describe("a posted gift's fee-cover line read on the staff session, which cannot read system_purpose funds", () => {
+  it("reads the posted fee-cover line as Fee cover with its own fund id and raises no designation issue, by the same shared rule as a held gift's line", () => {
+    const postedLine = (
+      lineNumber: number,
+      fundId: string,
+      fundName: string,
+      amount: number,
+      isFeeCover: boolean,
+    ) => ({
+      donation_id: "donation-1",
+      line_number: lineNumber,
+      fund_id: fundId,
+      fund_name: fundName,
+      missionary_id: null,
+      worker_public_name: null,
+      is_fee_cover: isFeeCover,
+      amount,
+    });
+
+    const postedRowsByDonationId = new Map([
+      [
+        "donation-1",
+        {
+          donationId: "donation-1",
+          correctionState: "none" as const,
+          lineCount: 2,
+          lines: [
+            postedLine(1, "fund-1", "Clean Water Initiative", 24_000, false),
+            postedLine(2, "fund-fee-cover", "Fee cover", 1000, true),
+          ],
+        },
+      ],
+    ]);
+
+    const donations = [
+      {
+        ...donation,
+        fund_id: null,
+        missionary_id: null,
+        intake_format: "line_based",
+      },
+    ];
+
+    const { effectiveByDonationId } = assembleSharedContributionEffectiveState({
+      donations,
+      corrections: [],
+      correctionRequests: [],
+      adjustments: [],
+      postedRowsByDonationId,
+    });
+
+    const set = buildSharedContributionDesignationSets({
+      donations,
+      stagedGifts: [],
+      allocationsByStagedGiftId: new Map(),
+      effectiveByDonationId,
+      funds,
+      missionaries: new Map(),
+      postedRowsByDonationId,
+    }).get("donation-1");
+
+    assert.isDefined(set);
+
+    expect(set.lines[1]).toMatchObject({
+      fundId: "fund-fee-cover",
+      fundName: "Fee cover",
+      fundType: "general",
+      amountCents: 1000,
+    });
+    expect(set.issues).toEqual([]);
+    expect(set.reconcilesToGiftAmount).toBe(true);
   });
 });
 
@@ -594,6 +933,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       receipt_status: "sent",
       crm_post_status: "posted",
     };
+
     const allocationsByStagedGiftId = new Map<
       string,
       DesignationAllocationInput[]
@@ -627,6 +967,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         correctionRequests: [{ donation_id: "donation-1", status: "pending" }],
         adjustments: [appliedAmountAdjustment],
       });
+
     const designationSetByDonationId = buildSharedContributionDesignationSets({
       donations: [donation],
       stagedGifts: [stagedGift],
@@ -635,8 +976,9 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       funds,
       missionaries,
     });
+
     const fundNamesById = new Map(
-      Array.from(funds.values()).map((fund) => [fund.id, fund.name]),
+      [...funds.values()].map((fund) => [fund.id, fund.name]),
     );
 
     // Contributions Hub assembly (mirrors listAdminContributions).
@@ -661,6 +1003,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       },
       effectiveByDonationId,
     );
+
     const hubRow = buildContributionGridRow({
       donation: hubDonation,
       donor: {
@@ -689,7 +1032,6 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         status: stagedGift.status,
         review_reason: null,
         receipt_status: stagedGift.receipt_status,
-        receipt_send_log_id: null,
         crm_post_status: stagedGift.crm_post_status,
       },
       corrections: correctionsByDonationId.get("donation-1"),
@@ -697,7 +1039,12 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
     });
 
     // CRM gift history assembly (mirrors getAdminCrmDonorDetail).
-    const effective = effectiveByDonationId.get("donation-1")!.effective;
+    const effectiveEntry = effectiveByDonationId.get("donation-1");
+
+    assert.isDefined(effectiveEntry);
+
+    const effective = effectiveEntry.effective;
+
     const crmRow = buildCrmGiftHistoryRow({
       designationSet: designationSetByDonationId.get("donation-1"),
       donation: {

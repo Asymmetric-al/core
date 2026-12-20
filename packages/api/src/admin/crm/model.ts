@@ -26,8 +26,12 @@ type DonorRow = {
 };
 
 function toNumber(value: number | string | null | undefined): number {
-  if (value == null) return 0;
-  const n = typeof value === "number" ? value : Number(value);
+  if (value === null || value === undefined) {
+    return 0;
+  }
+
+  const n = Number(value);
+
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -35,8 +39,12 @@ function previewNotes(
   notes: string | null | undefined,
   max = 120,
 ): string | null {
-  if (!notes?.trim()) return null;
+  if (!notes?.trim()) {
+    return null;
+  }
+
   const t = notes.trim();
+
   return t.length <= max ? t : `${t.slice(0, max)}…`;
 }
 
@@ -45,7 +53,8 @@ export function buildCrmGridRow(
   missionaryDisplayName: string | null,
   ownerAssignmentId: string | null,
 ): CrmGridRow {
-  const linked = donor.profile_id != null && donor.profile_id.length > 0;
+  const linked = donor.profile_id !== null && donor.profile_id.length > 0;
+
   return {
     id: donor.id,
     recordType: donor.type,

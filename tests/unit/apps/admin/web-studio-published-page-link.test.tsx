@@ -60,6 +60,7 @@ const fixture = vi.hoisted(() => ({
   setPreviewURL: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Payload form, locale and live-preview providers require an initialized editor while this test exercises the separate Core release-head requests.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -69,7 +70,16 @@ vi.mock(
       BeforeDocumentControls?: ReactNode;
     }) => <div>{BeforeDocumentControls}</div>,
     useAuth: () => ({ user: null }),
-    useConfig: () => ({ config: { routes: { api: fixture.api } } }),
+    Link: ({ children, ...props }: ComponentProps<"a">) => (
+      <a {...props}>{children}</a>
+    ),
+    useServerFunctions: () => ({ serverFunction: recentDocs }),
+    useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        routes: { admin: "/web-studio", api: fixture.api },
+      },
+    }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,
@@ -91,22 +101,8 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: (props: ComponentProps<"a">) => <a {...props} />,
-}));
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({ StudioLayout: ({ children }: { children: ReactNode }) => children }),
-);
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeDocumentWorkspaceSettingsDialog",
-  () => ({ NativeDocumentWorkspaceSettingsDialog: () => null }),
-);
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-pin-toggle",
-  () => ({ DocumentPinToggle: () => null }),
-);
-
+const recentDocs = vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 }));
+const unexpected: string[] = [];
 const fetchMock = vi.fn<typeof fetch>();
 let queryClient: QueryClient;
 
@@ -134,8 +130,31 @@ beforeEach(() => {
   });
   fixture.api = "/web-studio-api";
   fixture.locale = { code: "en" };
-  fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  unexpected.length = 0;
+
+  fetchMock.mockReset().mockImplementation(async () => {
+    unexpected.push("extra head read");
+    throw new Error("Unexpected additional head request");
+  });
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    if (
+      path === "/web-studio-api/payload-preferences/pinned-documents" &&
+      !init?.method
+    ) {
+      return Promise.resolve(Response.json({ value: [] }));
+    }
+
+    if (
+      path !==
+        `/web-studio-api/web-studio/heads?docKind=page&docId=${fixture.info.id}&siteId=${SITE_A}&locale=en` ||
+      init?.method !== "GET"
+    ) {
+      unexpected.push(path);
+      throw new Error(`Unexpected Web Studio request ${path}`);
+    }
+
+    return fetchMock(path, init);
+  });
   vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://give.example.org");
   vi.stubEnv("DONOR_APP_URL", "");
   queryClient = new QueryClient({
@@ -148,12 +167,21 @@ afterEach(() => {
   queryClient.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected Studio requests ${unexpected.join(", ")}`);
+  }
 });
 
 function editor() {
   return (
     <QueryClientProvider client={queryClient}>
-      <NativeCollectionEditView studioCollection="pages" />
+      <NativeCollectionEditView
+        studioCollection="pages"
+        documentSubViewType="default"
+        formState={{}}
+        viewType="document"
+      />
     </QueryClientProvider>
   );
 }
@@ -170,35 +198,33 @@ function headResponse(
     siteHost?: string | null;
   } = {},
 ) {
-  return new Response(
-    JSON.stringify({
-      canPublish: overrides.canPublish ?? false,
-      orgDefaultReach: "listed",
-      latestVersionId: overrides.latestVersionId ?? VER_1,
-      siteHost:
-        overrides.siteHost === undefined
-          ? "site-a.example.org"
-          : overrides.siteHost,
-      head:
-        overrides.head === null
-          ? null
-          : {
-              id: HEAD_A,
-              status: overrides.status ?? "live",
-              path: overrides.path === undefined ? "/about" : overrides.path,
-              releaseId: REL_A,
-              headRevision: 1,
-              reach: overrides.reach === undefined ? "listed" : overrides.reach,
-              sourceVersionId:
-                overrides.sourceVersionId === undefined
-                  ? VER_1
-                  : overrides.sourceVersionId,
-              publishedAt: "2026-12-01T07:00:00.000Z",
-              updatedAt: "2026-12-01T07:00:00.000Z",
-            },
-      siteNavigations: [],
-    }),
-  );
+  return Response.json({
+    canPublish: overrides.canPublish ?? false,
+    orgDefaultReach: "listed",
+    latestVersionId: overrides.latestVersionId ?? VER_1,
+    siteHost:
+      overrides.siteHost === undefined
+        ? "site-a.example.org"
+        : overrides.siteHost,
+    head:
+      overrides.head === null
+        ? null
+        : {
+            id: HEAD_A,
+            status: overrides.status ?? "live",
+            path: overrides.path === undefined ? "/about" : overrides.path,
+            releaseId: REL_A,
+            headRevision: 1,
+            reach: overrides.reach === undefined ? "listed" : overrides.reach,
+            sourceVersionId:
+              overrides.sourceVersionId === undefined
+                ? VER_1
+                : overrides.sourceVersionId,
+            publishedAt: "2026-12-01T07:00:00.000Z",
+            updatedAt: "2026-12-01T07:00:00.000Z",
+          },
+    siteNavigations: [],
+  });
 }
 
 function expectNoPublishedLinks() {
@@ -251,7 +277,9 @@ describe("Web Studio published page address from Core heads", () => {
   });
 
   it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {
-    fetchMock.mockImplementation(async () => headResponse({ path: "/about" }));
+    fetchMock.mockImplementationOnce(async () =>
+      headResponse({ path: "/about" }),
+    );
     const view = render(editor());
     await expectPublishedLinks("https://site-a.example.org/about");
     expect(fetchMock).toHaveBeenCalledWith(
@@ -263,7 +291,7 @@ describe("Web Studio published page address from Core heads", () => {
       }),
     );
 
-    fetchMock.mockImplementation(async () =>
+    fetchMock.mockImplementationOnce(async () =>
       headResponse({
         path: "/about",
         sourceVersionId: VER_1,
@@ -303,11 +331,13 @@ describe("Web Studio published page address from Core heads", () => {
     const view = render(editor());
     await expectPublishedLinks("https://site-a.example.org/");
 
-    fixture.info.data = { ...fixture.info.data, family: "missionary" } as never;
+    const missionary = { ...fixture.info.data, family: "missionary" };
+    fixture.info.data = missionary;
     fixture.info.versionCount += 1;
     fetchMock.mockResolvedValueOnce(headResponse({ path: "/ana-north" }));
     view.rerender(editor());
     await expectPublishedLinks("https://site-a.example.org/ana-north");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("aborts old request on document or locale change and hides link on failure", async () => {
@@ -317,7 +347,7 @@ describe("Web Studio published page address from Core heads", () => {
       .mockReturnValueOnce(oldReq.promise)
       .mockReturnValueOnce(newReq.promise);
     const view = render(editor());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const oldSignal = fetchMock.mock.calls[0]?.[1]?.signal;
 
     fixture.info.id = DOC_B;

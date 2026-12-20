@@ -412,6 +412,11 @@
       scroll-behavior: auto !important;
     }
 
+    [data-slot="collapsible-content"],
+    [data-slot="accordion-content"] {
+      transition-duration: 0s !important;
+    }
+
     /* Essential-status exemption: loading spinners keep spinning (gently)
        for reduced-motion users — a frozen spinner reads as a hang. Must live
        in this same layer: for !important declarations cascade-layer order is
@@ -453,6 +458,10 @@
     a:not(.inline-link),
     input[type="checkbox"],
     input[type="radio"],
+    input[data-slot="input"]:not([type="hidden"], .sr-only),
+    input[data-slot="input-group-control"],
+    input[data-slot="number-field-input"],
+    [data-slot="input-group"]:has(> input),
     select,
     .touch-target {
       min-height: var(--touch-target-min);
@@ -460,10 +469,16 @@
 
     nav a,
     [role="menuitem"],
+    [role="menuitemradio"],
+    [role="menuitemcheckbox"],
     [role="option"],
     [role="listbox"] > *,
     .sidebar-menu-button {
       min-height: var(--touch-target-min);
+    }
+
+    :is(button, a)[data-size^="icon"]:not([data-day]) {
+      min-width: var(--touch-target-min);
     }
   }
 
@@ -495,6 +510,43 @@
 }
 
 @layer utilities {
+  @media (pointer: coarse) {
+    [data-slot="data-grid-panel-pagination"]
+      button[aria-label]:not([role="combobox"]) {
+      min-width: var(--touch-target-min);
+    }
+  }
+
+  @container grid-paging (width < 35rem) {
+    [data-slot="data-grid-pagination"],
+    [data-slot="data-grid-pagination"] > :has([aria-current="page"]) {
+      flex-direction: column;
+      max-width: 100%;
+    }
+  }
+
+  @container grid-paging (width < 27rem) {
+    [data-slot="data-grid-pagination"]
+      :has(> [aria-current="page"]):has(> button:nth-child(6)) {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-rows: repeat(2, auto);
+      justify-items: center;
+
+      &:has(> button:nth-child(9)) {
+        grid-template-rows: repeat(3, auto);
+      }
+
+      & > button:first-child {
+        grid-area: 1 / 1 / -1 / 2;
+      }
+
+      & > button:last-child {
+        grid-area: 1 / -2 / -1 / -1;
+      }
+    }
+  }
+
   .container-responsive {
     @apply mx-auto w-full;
     max-width: var(--container-max-width);

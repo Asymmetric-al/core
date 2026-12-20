@@ -33,19 +33,21 @@ import {
 
 const people = [{ id: "one", name: "Conrad" }];
 const columns = [{ accessorKey: "name", meta: { label: "Name" } }];
+
 const image =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Crect width='300' height='300' fill='gray'/%3E%3C/svg%3E";
+
 const transport: EngagementTransport = {
   listComments: async () => [],
   setReaction: async () => ({ applied: true }),
   addComment: () =>
-    new Promise((resolve) =>
+    new Promise((resolve) => {
       document.addEventListener(
         "fixture-comment-accept",
         () => resolve({ persisted: false }),
         { once: true },
-      ),
-    ),
+      );
+    }),
 };
 
 export function ShadscanContracts() {
@@ -57,6 +59,7 @@ export function ShadscanContracts() {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
   const [archives, setArchives] = useState(0);
+
   const [client] = useState(
     () =>
       new QueryClient({
@@ -66,6 +69,7 @@ export function ShadscanContracts() {
         },
       }),
   );
+
   const table = useTable({
     features: dataTableFeatures,
     data: people,

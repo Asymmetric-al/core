@@ -1,7 +1,4 @@
-import {
-  readHasLiveSiteHead,
-  type PublishReadClient,
-} from "@asym/api/cms/publish/reads";
+import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
   sessionCookieClient,
@@ -13,32 +10,52 @@ import {
 } from "@asym/lib/payments/checkout-designations";
 import { createServerClient } from "@supabase/ssr";
 
+import { isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 
+import type { ServerSupabaseClient } from "@asym/database/supabase/server";
+import type { Database } from "@asym/database/types";
 import type { PayloadRequest } from "payload";
 
-type CoreSessionClient = Pick<
-  ReturnType<typeof createServerClient>,
-  "auth" | "from" | "rpc"
->;
+type CoreSessionClient = ServerSupabaseClient;
 
 export type CoreSession = {
   client: CoreSessionClient;
   tenantId: string;
 };
 
+type CoreSessionClientOptions = ReturnType<
+  typeof sessionCookieClient
+>["options"] & {
+  global?: {
+    headers?: Record<string, string>;
+  };
+};
+
+function createDefaultCoreSessionClient(
+  url: string,
+  anonKey: string,
+  options: CoreSessionClientOptions,
+) {
+  return createServerClient<Database>(url, anonKey, options);
+}
+
 type Dependencies = {
-  createClient?: typeof createServerClient;
+  createClient?: typeof createDefaultCoreSessionClient;
 };
 
 function parseCookieHeader(header: string | null | undefined) {
-  if (!header) return [];
+  if (!header) {
+    return [];
+  }
+
   return header
     .split(";")
     .map((cookie) => cookie.trim())
     .filter(Boolean)
     .map((cookie) => {
       const [name, ...value] = cookie.split("=");
+
       return { name: name ?? "", value: value.join("=") };
     })
     .filter((cookie) => cookie.name.length > 0);
@@ -59,30 +76,46 @@ export async function openCoreSession(
   const actor = readEditingActor(req);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!actor || !url || !anonKey) return null;
+
+  if (!actor || !url || !anonKey) {
+    return null;
+  }
+
   const cookies = parseCookieHeader(req.headers?.get("cookie"));
-  if (cookies.length === 0 || !req.headers) return null;
+
+  if (cookies.length === 0) {
+    return null;
+  }
+
   const policy = sessionCookiePolicyForHeaders(
     req.headers,
     requestAddress(req),
     { url },
   );
-  if (!policy) return null;
-  const client = (dependencies.createClient ?? createServerClient)(
-    url,
-    anonKey,
-    {
-      ...sessionCookieClient(policy, { getAll: () => cookies }).options,
-      global: {
-        headers: requestScopeHeaders({
-          tenantId: actor.tenantId,
-          assignmentId: actor.assignmentId,
-        }),
-      },
+
+  if (!policy) {
+    return null;
+  }
+
+  const createClient =
+    dependencies.createClient ?? createDefaultCoreSessionClient;
+
+  const client = createClient(url, anonKey, {
+    ...sessionCookieClient(policy, { getAll: () => cookies }).options,
+    global: {
+      headers: requestScopeHeaders({
+        tenantId: actor.tenantId,
+        assignmentId: actor.assignmentId,
+      }),
     },
-  );
+  });
+
   const { data } = await client.auth.getSession();
-  if (data.session?.user?.id !== actor.userId) return null;
+
+  if (data.session?.user?.id !== actor.userId) {
+    return null;
+  }
+
   return { client, tenantId: actor.tenantId };
 }
 
@@ -112,33 +145,33 @@ export async function readMediaCustody(
     .eq("id", assetId)
     .eq("tenant_id", session.tenantId)
     .maybeSingle();
-  if (error) return { kind: "unreadable" };
-  if (!data) return { kind: "missing" };
-  const row = data as Partial<MediaCustody>;
+
+  if (error) {
+    return { kind: "unreadable" };
+  }
+
+  if (!data) {
+    return { kind: "missing" };
+  }
+
   if (
-    typeof row.id !== "string" ||
-    typeof row.tenant_id !== "string" ||
-    typeof row.status !== "string" ||
-    row.tenant_id.toLowerCase() !== session.tenantId.toLowerCase()
+    !isString(data.id) ||
+    !isString(data.tenant_id) ||
+    !isString(data.status) ||
+    data.tenant_id.toLowerCase() !== session.tenantId.toLowerCase()
   ) {
     return { kind: "unreadable" };
   }
+
   return {
     kind: "found",
     asset: {
-      id: row.id.toLowerCase(),
-      tenant_id: row.tenant_id.toLowerCase(),
-      status: row.status,
+      id: data.id.toLowerCase(),
+      tenant_id: data.tenant_id.toLowerCase(),
+      status: data.status,
     },
   };
 }
-
-type MissionarySubjectRow = {
-  id: string;
-  public_name: string | null;
-  security_level: string | null;
-  security_level_source: string | null;
-};
 
 export async function readMissionary(
   session: CoreSession,
@@ -150,6 +183,7 @@ export async function readMissionary(
   securityLevelSource: string | null;
 } | null> {
   const target = missionaryId.toLowerCase();
+
   const { data, error } = await session.client.rpc(
     "web_studio_missionary_subject",
     {
@@ -157,12 +191,21 @@ export async function readMissionary(
       p_missionary_id: target,
     },
   );
-  if (error) throw new Error("Core could not check the missionary.");
-  const row = ((data ?? []) as MissionarySubjectRow[]).find(
+
+  if (error) {
+    throw new Error("Core could not check the missionary.");
+  }
+
+  const row = (data ?? []).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
-  if (!row) return null;
+
+  if (!row) {
+    return null;
+  }
+
   const name = row.public_name?.trim() ?? "";
+
   return {
     id: row.id.toLowerCase(),
     name: name || "Missionary",
@@ -170,16 +213,6 @@ export async function readMissionary(
     securityLevelSource: row.security_level_source ?? null,
   };
 }
-
-type FundSubjectRow = {
-  id: string;
-  public_name: string | null;
-  public_description: string | null;
-  is_active: boolean | null;
-  missionary_id: string | null;
-  worker_security_level: string | null;
-  worker_security_level_source: string | null;
-};
 
 export async function readFund(
   session: CoreSession,
@@ -192,27 +225,34 @@ export async function readFund(
   missionaryId: string | null;
 } | null> {
   const target = fundId.toLowerCase();
+
   const { data, error } = await session.client.rpc("web_studio_fund_subject", {
     p_tenant_id: session.tenantId,
     p_fund_id: target,
   });
-  if (error) throw new Error("Core could not check the fund.");
-  const row = ((data ?? []) as FundSubjectRow[]).find(
+
+  if (error) {
+    throw new Error("Core could not check the fund.");
+  }
+
+  const row = (data ?? []).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
-  if (!row) return null;
+
+  if (!row) {
+    return null;
+  }
+
   return {
     id: row.id.toLowerCase(),
-    name: typeof row.public_name === "string" ? row.public_name : null,
-    description:
-      typeof row.public_description === "string"
-        ? row.public_description
-        : null,
-    isActive: row.is_active === true,
-    missionaryId:
-      typeof row.missionary_id === "string"
-        ? row.missionary_id.toLowerCase()
-        : null,
+    name: isString(row.public_name) ? row.public_name : null,
+    description: isString(row.public_description)
+      ? row.public_description
+      : null,
+    isActive: row.is_active,
+    missionaryId: isString(row.missionary_id)
+      ? row.missionary_id.toLowerCase()
+      : null,
   };
 }
 
@@ -220,19 +260,27 @@ export async function readPublishHosts(
   session: CoreSession,
 ): Promise<ReadonlySet<string>> {
   const hosts = new Set<string>(CORE_SHARED_HOSTS);
+
   const { data, error } = await session.client.rpc("web_studio_publish_hosts", {
     p_tenant_id: session.tenantId,
   });
+
   if (error) {
     throw new Error("Core could not read verified organization hosts.");
   }
+
   if (Array.isArray(data)) {
-    for (const row of data as Array<{ host?: unknown }>) {
-      const normalized =
-        typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
-      if (normalized) hosts.add(normalized);
+    for (const row of data) {
+      const normalized = isString(row?.host)
+        ? normalizeCoreHost(row.host)
+        : null;
+
+      if (normalized) {
+        hosts.add(normalized);
+      }
     }
   }
+
   return hosts;
 }
 
@@ -249,22 +297,26 @@ export async function readLiveSitePages(
       p_locale: locale,
     },
   );
+
   if (error) {
     throw new Error("Core could not read live site pages.");
   }
+
   const paths = new Map<string, string>();
+
   if (Array.isArray(data)) {
-    for (const row of data as Array<{ doc_id?: unknown; path?: unknown }>) {
+    for (const row of data) {
       if (
-        typeof row?.doc_id === "string" &&
+        isString(row?.doc_id) &&
         row.doc_id.length > 0 &&
-        typeof row?.path === "string" &&
+        isString(row?.path) &&
         row.path.length > 0
       ) {
         paths.set(row.doc_id.toLowerCase(), row.path);
       }
     }
   }
+
   return paths;
 }
 
@@ -273,7 +325,7 @@ export async function hasLiveSiteHead(
   docKind: "page" | "navigation",
   docId: string,
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  return readHasLiveSiteHead(session.client as unknown as PublishReadClient, {
+  return await readHasLiveSiteHead(session.client, {
     tenantId: session.tenantId,
     docKind,
     docId,

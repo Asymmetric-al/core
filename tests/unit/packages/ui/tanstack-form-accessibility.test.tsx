@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { runDetached } from "../../../../packages/ui/lib/detached";
 import { useAsymForm } from "@asym/ui/components/shadcn/tanstack-form";
 import {
   cleanup,
@@ -10,7 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 function FormExample() {
   const form = useAsymForm({
@@ -67,13 +68,14 @@ function FormExample() {
 
 function PendingFormExample({ onSubmit }: { onSubmit: () => Promise<void> }) {
   const form = useAsymForm({ defaultValues: { name: "Conrad" }, onSubmit });
+
   return (
     <form.AppForm>
       <form
         aria-label="Pending contract"
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit();
+          runDetached(form.handleSubmit());
         }}
       >
         <form.AppField name="name">
@@ -91,6 +93,7 @@ afterEach(cleanup);
 
 function SwitchExample() {
   const form = useAsymForm({ defaultValues: { inspector: true } });
+
   return (
     <form.AppForm>
       <form.AppField name="inspector">
@@ -122,9 +125,11 @@ describe("shared form accessible relationships", () => {
   it("keeps a switch's description under its label, with the switch beside them", () => {
     render(<SwitchExample />);
     const control = screen.getByRole("switch", { name: "Inspector" });
+
     const description = screen.getByText(
       "Show document state beside the form.",
     );
+
     const label = screen.getByText("Inspector");
     const content = description.closest('[data-slot="field-content"]');
     expect(content).toBeTruthy();
@@ -135,24 +140,28 @@ describe("shared form accessible relationships", () => {
 
   it("natively disables pending submit controls and suppresses repeat clicks and form submissions", async () => {
     let complete!: () => void;
+
     const onSubmit = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           complete = resolve;
         }),
     );
+
     render(<PendingFormExample onSubmit={onSubmit} />);
     const button = screen.getByRole("button", { name: "Save changes" });
     button.focus();
     fireEvent.click(button);
+
     const pending = await screen.findByRole("button", {
       name: "Saving changes",
     });
+
     expect(pending.getAttribute("aria-disabled")).not.toBe("true");
     expect(pending.hasAttribute("disabled")).toBe(true);
     fireEvent.click(pending);
     fireEvent.submit(screen.getByRole("form", { name: "Pending contract" }));
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledOnce();
     await act(async () => {
       complete();
     });
@@ -162,6 +171,7 @@ describe("shared form accessible relationships", () => {
         .hasAttribute("disabled"),
     ).toBe(false);
   });
+
   it.each([
     ["textbox", "Full name"],
     ["textbox", "Amount"],
@@ -174,19 +184,29 @@ describe("shared form accessible relationships", () => {
     // Base UI Switch labels both its focusable root and hidden form input.
     expect(screen.getAllByLabelText(name)).toContain(control);
     expect(control.id).not.toBe("");
-    if (name === "Amount") expect(control.id).toBe("custom-amount");
+  });
+
+  it("keeps the custom id on the Amount textbox", () => {
+    render(<FormExample />);
+    const control = screen.getByRole("textbox", { name: "Amount" });
+    expect(control.id).toBe("custom-amount");
   });
 
   it("links visible validation errors and descriptions, then removes resolved errors", async () => {
     const { container } = render(<FormExample />);
-    const input = container.querySelector('input[name="name"]')!;
+    const input = container.querySelector('input[name="name"]');
+    assert.instanceOf(input, HTMLInputElement);
     fireEvent.blur(input);
     const error = await screen.findByRole("alert");
     expect(error.textContent).toBe("Name is required");
     expect(error.id).toBe(input.getAttribute("aria-errormessage"));
-    const descriptionIds = input.getAttribute("aria-describedby")!.split(" ");
+    const describedBy = input.getAttribute("aria-describedby");
+    assert.isNotNull(describedBy);
+    const descriptionIds = describedBy.split(" ");
     expect(
-      descriptionIds.map((id) => document.getElementById(id)?.textContent),
+      descriptionIds.map(
+        (id) => document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent,
+      ),
     ).toEqual(["Enter your full name", "Name is required"]);
     expect(input.getAttribute("aria-invalid")).toBe("true");
 
@@ -195,8 +215,10 @@ describe("shared form accessible relationships", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(input.hasAttribute("aria-errormessage")).toBe(false);
     expect(input.getAttribute("aria-invalid")).toBe("false");
+    const descriptionId = input.getAttribute("aria-describedby");
+    assert.isNotNull(descriptionId);
     expect(
-      document.getElementById(input.getAttribute("aria-describedby")!)
+      document.querySelector(`[id="${CSS.escape(descriptionId)}"]`)
         ?.textContent,
     ).toBe("Enter your full name");
   });

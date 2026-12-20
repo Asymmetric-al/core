@@ -27,6 +27,7 @@ describe("parseColumnFiltersFromUrlString", () => {
       { id: "status", value: "open" },
       { id: "role", value: ["a", "b"] },
     ]);
+
     expect(parseColumnFiltersFromUrlString(raw)).toEqual({
       ok: true,
       filters: [
@@ -46,7 +47,9 @@ describe("parseColumnFiltersFromUrlString", () => {
       filters: [],
       shouldClearParam: true,
     });
-    expect(warn).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "[asym/ui] DataTable URL filter: invalid JSON; column filters cleared.",
+    );
 
     warn.mockRestore();
   });
@@ -60,7 +63,9 @@ describe("parseColumnFiltersFromUrlString", () => {
       filters: [],
       shouldClearParam: true,
     });
-    expect(warn).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "[asym/ui] DataTable URL filter: expected JSON array; column filters cleared.",
+    );
 
     warn.mockRestore();
   });
@@ -74,7 +79,9 @@ describe("parseColumnFiltersFromUrlString", () => {
       filters: [],
       shouldClearParam: true,
     });
-    expect(warn).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "[asym/ui] DataTable URL filter: invalid filter entry; column filters cleared.",
+    );
 
     warn.mockRestore();
   });

@@ -9,6 +9,7 @@ export async function StaffIdleLimitFromRequest({
   appName: string;
 }) {
   const deadlines = readStaffDeadlines(await headers());
+
   return deadlines ? (
     <StaffIdleLimit deadlines={deadlines} appName={appName} />
   ) : null;

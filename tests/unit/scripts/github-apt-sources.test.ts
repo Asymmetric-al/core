@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   aptFixture,
@@ -19,6 +19,7 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
           const fixture = aptFixture({
             [file]: `deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] ${inputUri} noble-updates main restricted universe multiverse\ndeb-src ${inputUri} noble-security main universe\n`,
           });
+
           const result = fixture.run();
 
           expect({
@@ -33,13 +34,15 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     },
   );
 
-  it.each(ubuntuSources)(
+  test.each(ubuntuSources)(
     "normalizes Deb822 %s while preserving Signed-By and security pockets",
     (_name, inputUri, expectedUri) => {
       const file = "sources.list.d/ubuntu.sources";
+
       const fixture = aptFixture({
         [file]: `Types: deb deb-src\nURIs: ${inputUri}\nSuites: noble noble-updates noble-backports noble-security\nComponents: main restricted universe multiverse\nArchitectures: amd64 arm64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n`,
       });
+
       const result = fixture.run();
 
       expect({ status: result.status, sources: fixture.read(file) }).toEqual({
@@ -49,11 +52,12 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     },
   );
 
-  it("normalizes official mirror-file entries while preserving unrelated entries", () => {
+  test("normalizes official mirror-file entries while preserving unrelated entries", () => {
     const fixture = aptFixture({
       "apt-mirrors.txt":
         "http://azure.archive.ubuntu.com/ubuntu/\nhttps://azure.archive.ubuntu.com/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\nhttp://security.ubuntu.com/ubuntu/\nhttps://archive.ubuntu.com/ubuntu/\nhttp://mirror.example.org/ubuntu/\n",
     });
+
     const result = fixture.run();
 
     expect({
@@ -66,9 +70,10 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     });
   });
 
-  it("preserves unrelated hosts, repository paths, comments and lookalike endpoints", () => {
+  test("preserves unrelated hosts, repository paths, comments and lookalike endpoints", () => {
     const sources =
       "deb http://mirror.example.org/ubuntu noble main\ndeb http://archive.ubuntu.com.example.org/ubuntu noble main\ndeb http://azure.archive.ubuntu.com.example.org/ubuntu noble main\ndeb http://security.ubuntu.com.example.org/ubuntu noble-security main\ndeb http://archive.ubuntu.com/ubuntu-other noble main\ndeb http://azure.archive.ubuntu.com/ubuntu-other noble main\ndeb http://security.ubuntu.com/ubuntu-other noble-security main\ndeb http://archive.ubuntu.com:8080/ubuntu noble main\ndeb mirror+file:/etc/apt/apt-mirrors.txt.other noble main\n# third-party note: http://archive.ubuntu.com/ubuntu\n";
+
     const fixture = aptFixture({ "sources.list.d/unrelated.list": sources });
     const result = fixture.run();
 
@@ -78,12 +83,14 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     }).toEqual({ status: 0, sources });
   });
 
-  it("preserves mixed Deb822 URI fields, continuation lines and embedded signing keys", () => {
+  test("preserves mixed Deb822 URI fields, continuation lines and embedded signing keys", () => {
     const file = "sources.list.d/mixed.sources";
+
     const fixture = aptFixture({
       [file]:
         "Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/ http://mirror.example.org/ubuntu/\n http://security.ubuntu.com/ubuntu/\nSuites: noble noble-security\nComponents: main universe\nArchitectures: amd64\nSigned-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n fixture-key-material\n -----END PGP PUBLIC KEY BLOCK-----\n\nTypes: deb\nURIs: http://vendor.example.org/packages\nSuites: stable\nComponents: main\nSigned-By: /usr/share/keyrings/vendor.gpg\n",
     });
+
     const result = fixture.run();
 
     expect({ status: result.status, sources: fixture.read(file) }).toEqual({
@@ -93,7 +100,7 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     });
   });
 
-  it("leaves already-normalized source and mirror files unchanged on repeated preparation", () => {
+  test("leaves already-normalized source and mirror files unchanged on repeated preparation", () => {
     const files = {
       "sources.list":
         "deb https://archive.ubuntu.com/ubuntu noble-updates main\n",
@@ -102,6 +109,7 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
       "apt-mirrors.txt":
         "https://archive.ubuntu.com/ubuntu/\nhttps://security.ubuntu.com/ubuntu/\n",
     };
+
     const fixture = aptFixture(files);
     const first = fixture.run();
     const second = fixture.run();
@@ -114,12 +122,13 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     }).toEqual({ statuses: [0, 0], files });
   });
 
-  it("remains idempotent after normalizing HTTP and Azure source forms", () => {
+  test("remains idempotent after normalizing HTTP and Azure source forms", () => {
     const fixture = aptFixture({
       "sources.list": "deb http://azure.archive.ubuntu.com/ubuntu noble main\n",
       "sources.list.d/security.sources":
         "Types: deb\nURIs: http://security.ubuntu.com/ubuntu/\nSuites: noble-security\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
     });
+
     const first = fixture.run();
     const second = fixture.run();
 
@@ -135,11 +144,12 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     });
   });
 
-  it("retains the existing Microsoft .list disabling behavior", () => {
+  test("retains the existing Microsoft .list disabling behavior", () => {
     const fixture = aptFixture({
       "sources.list.d/microsoft.list":
         "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/code stable main\n",
     });
+
     fixture.run();
 
     expect(fixture.read("sources.list.d/microsoft.list")).toBe(
@@ -147,9 +157,10 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     );
   });
 
-  it("retains the existing Microsoft Deb822 disabling behavior", () => {
+  test("retains the existing Microsoft Deb822 disabling behavior", () => {
     const sources =
       "Types: deb\nURIs: https://packages.microsoft.com/repos/code\nSuites: stable\nComponents: main\nSigned-By: /usr/share/keyrings/microsoft.gpg\n";
+
     const fixture = aptFixture({ "sources.list.d/microsoft.sources": sources });
     fixture.run();
 
@@ -161,7 +172,7 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
     }).toEqual({ originalExists: false, disabledSources: sources });
   });
 
-  it("sets only the established Acquire timeout and retry settings", () => {
+  test("sets only the established Acquire timeout and retry settings", () => {
     const fixture = aptFixture();
     fixture.run();
 
@@ -174,10 +185,11 @@ describeLinux("github apt prepares existing Ubuntu sources over HTTPS", () => {
 describeLinux(
   "github apt fallback discovery, Ubuntu host scoping, and reversal (AL-2671)",
   () => {
-    it.each(installCases)(
+    test.each(installCases)(
       "%s falls back to the runner image mirror when official archive update fails or exits 0 with warnings",
       (script) => {
         const fixture = aptFixture(runnerImageAptFiles);
+
         const result = fixture.run({
           script,
           unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -205,13 +217,14 @@ describeLinux(
       },
     );
 
-    it.each(installCases)(
+    test.each(installCases)(
       "%s also installs through a direct Azure mirror in legacy sources.list when official archive is unreachable",
       (script) => {
         const fixture = aptFixture({
           "sources.list":
             "deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu resolute main universe\ndeb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu resolute-security main universe\n",
         });
+
         const result = fixture.run({
           script,
           unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -237,16 +250,18 @@ describeLinux(
       },
     );
 
-    it("discovers a fallback mirror when Deb822 Types lists deb on a continuation line, and still excludes deb-src-only stanzas", () => {
+    test("discovers a fallback mirror when Deb822 Types lists deb on a continuation line, and still excludes deb-src-only stanzas", () => {
       const multilineDeb = aptFixture({
         "apt-mirrors.txt": "http://azure.archive.ubuntu.com/ubuntu/\n",
         "sources.list.d/ubuntu.sources":
           "Types: deb-src\n deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
       });
+
       const debRes = multilineDeb.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       expect(debRes.status, debRes.stderr).toBe(0);
       expect(debRes.updateUris[1]).toBe(
         "http://azure.archive.ubuntu.com/ubuntu/",
@@ -257,10 +272,12 @@ describeLinux(
         "sources.list.d/ubuntu.sources":
           "Types: deb-src\n # deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: https://archive.ubuntu.com/ubuntu\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
       });
+
       const srcRes = debSrcOnly.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       expect(srcRes.status).toBe(100);
       expect(srcRes.stderr).toContain(
         "no runner image fallback mirror available",
@@ -268,7 +285,7 @@ describeLinux(
       expect(srcRes.contactedHosts).not.toContain("azure.archive.ubuntu.com");
     });
 
-    it.each([
+    test.each([
       [
         "ARM ports.ubuntu.com",
         "http://ports.ubuntu.com/ubuntu-ports",
@@ -290,6 +307,7 @@ describeLinux(
         const fixture = aptFixture({
           "sources.list.d/ubuntu.sources": `Types: deb\nURIs: ${uri}\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n`,
         });
+
         const result = fixture.run({
           script: "install-postgresql-client.sh",
           unreachableHosts: [host],
@@ -309,10 +327,11 @@ describeLinux(
       },
     );
 
-    it.each(installCases)(
+    test.each(installCases)(
       "%s fails without attempting install and names both sources when official archive and runner image mirror are both unreachable",
       (script) => {
         const fixture = aptFixture(runnerImageAptFiles);
+
         const result = fixture.run({
           script,
           unreachableHosts: [
@@ -321,6 +340,7 @@ describeLinux(
             "azure.archive.ubuntu.com",
           ],
         });
+
         const output = `${result.stdout}\n${result.stderr}`;
 
         const scriptDiagnosticLines = output
@@ -353,16 +373,18 @@ describeLinux(
       },
     );
 
-    it("rejects a reachable credentialed mirror in apt-mirrors.txt without contacting it or printing credentials", () => {
+    test("rejects a reachable credentialed mirror in apt-mirrors.txt without contacting it or printing credentials", () => {
       const fixture = aptFixture({
         "apt-mirrors.txt":
           "http://ci-user:top-secret-token@mirror.example.org/ubuntu/\n",
         "sources.list.d/ubuntu.sources":
           "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
       });
+
       const result = fixture.run({
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       const output = `${result.stdout}\n${result.stderr}`;
 
       expect(result.status).toBe(100);
@@ -378,10 +400,11 @@ describeLinux(
       ]);
     });
 
-    it.each(installCases)(
+    test.each(installCases)(
       "%s uses only the official HTTPS archive with no extra attempt or delay when healthy",
       (script, packages) => {
         const fixture = aptFixture(runnerImageAptFiles);
+
         const result = fixture.run({
           script,
           unreachableHosts: [],
@@ -409,7 +432,7 @@ describeLinux(
       },
     );
 
-    it.each(installCases)(
+    test.each(installCases)(
       "%s ignores an unrelated third-party feed failure with a warning when Ubuntu indexes arrive and leaves no strict config behind",
       (script, packages) => {
         const fixture = aptFixture({
@@ -417,6 +440,7 @@ describeLinux(
           "sources.list.d/third-party.list":
             "deb https://third-party.example.invalid/repo resolute main\n",
         });
+
         const result = fixture.run({
           script,
           unreachableHosts: ["third-party.example.invalid"],
@@ -446,8 +470,9 @@ describeLinux(
       },
     );
 
-    it("runs apt-get update under LC_ALL=C so localized warnings cannot defeat failure detection", () => {
+    test("runs apt-get update under LC_ALL=C so localized warnings cannot defeat failure detection", () => {
       const fixture = aptFixture(runnerImageAptFiles);
+
       const result = fixture.run({
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
         forceZeroWarningOnUnreachable: true,
@@ -462,10 +487,11 @@ describeLinux(
       );
     });
 
-    it.each(installCases)(
+    test.each(installCases)(
       "%s fails closed when apt-get update reports an unattributable error",
       (script) => {
         const fixture = aptFixture(runnerImageAptFiles);
+
         const result = fixture.run({
           script,
           unattributableUpdateError: true,
@@ -480,7 +506,7 @@ describeLinux(
       },
     );
 
-    it("reverses only its own fallback rewrite on a later step without reviving deleted or edited files", () => {
+    test("reverses only its own fallback rewrite on a later step without reviving deleted or edited files", () => {
       const fixture = aptFixture({
         ...runnerImageAptFiles,
         "sources.list.d/extra-removed.list":
@@ -488,10 +514,12 @@ describeLinux(
         "sources.list.d/extra-edited.list":
           "deb https://extra-b.example.org/apt resolute main\n",
       });
+
       const first = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       expect(first.status).toBe(0);
 
       fixture.remove("sources.list.d/extra-removed.list");
@@ -538,17 +566,20 @@ describeLinux(
       });
     });
 
-    it("preserves a co-located direct entry for the chosen mirror in the same file while reversing only the helper-rewritten entry", () => {
+    test("preserves a co-located direct entry for the chosen mirror in the same file while reversing only the helper-rewritten entry", () => {
       const mirror = "http://mirror.example.org/ubuntu/";
+
       const fixture = aptFixture({
         "apt-mirrors.txt": `${mirror}\n`,
         "sources.list.d/ubuntu.sources": `Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n`,
         "sources.list.d/mixed.list": `deb ${mirror} resolute-partner main\ndeb https://archive.ubuntu.com/ubuntu resolute universe\n`,
       });
+
       const first = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       expect(first.status).toBe(0);
       expect(fixture.read("sources.list.d/mixed.list")).toBe(
         `deb ${mirror} resolute-partner main\ndeb ${mirror} resolute universe\n`,
@@ -558,44 +589,51 @@ describeLinux(
         script: "install-postgresql-client.sh",
         unreachableHosts: [],
       });
+
       expect(second.status).toBe(0);
       expect(fixture.read("sources.list.d/mixed.list")).toBe(
         `deb ${mirror} resolute-partner main\ndeb https://archive.ubuntu.com/ubuntu resolute universe\n`,
       );
     });
 
-    it("does not rewrite direct mirror entries across unrelated files when the substitution record is missing even if the marker says fallback", () => {
+    test("does not rewrite direct mirror entries across unrelated files when the substitution record is missing even if the marker says fallback", () => {
       const mirror = "http://mirror.example.org/ubuntu/";
       const directFile = `deb ${mirror} resolute-partner main\n`;
+
       const fixture = aptFixture({
         "apt-mirrors.txt": `${mirror}\n`,
         "sources.list.d/ubuntu.sources":
           runnerImageAptFiles["sources.list.d/ubuntu.sources"],
         "sources.list.d/direct-partner.list": directFile,
       });
+
       fixture.write(".core-ci-apt-source", `fallback\t${mirror}\n`);
 
       const result = fixture.run({
         script: "prepare-apt.sh",
         unreachableHosts: [],
       });
+
       expect(result.status).toBe(0);
       expect(fixture.read("sources.list.d/direct-partner.list")).toBe(
         directFile,
       );
     });
 
-    it("recovers a fallback rewrite interrupted between file write and active-source marker write on the next run", () => {
+    test("recovers a fallback rewrite interrupted between file write and active-source marker write on the next run", () => {
       const mirror = "http://mirror.example.org/ubuntu/";
+
       const fixture = aptFixture({
         "apt-mirrors.txt": `${mirror}\n`,
         "sources.list.d/ubuntu.sources":
           runnerImageAptFiles["sources.list.d/ubuntu.sources"],
       });
+
       const first = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       expect(first.status).toBe(0);
 
       fixture.write(
@@ -607,22 +645,25 @@ describeLinux(
         script: "install-postgresql-client.sh",
         unreachableHosts: [],
       });
+
       expect(second.status).toBe(0);
       expect(second.updateUris).toEqual([
         "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
       ]);
     });
 
-    it("reverses a non-Azure fallback mirror back to official HTTPS on a later call without copying saved files", () => {
+    test("reverses a non-Azure fallback mirror back to official HTTPS on a later call without copying saved files", () => {
       const fixture = aptFixture({
         "apt-mirrors.txt": "http://mirror.example.org/ubuntu/\n",
         "sources.list.d/ubuntu.sources":
           runnerImageAptFiles["sources.list.d/ubuntu.sources"],
       });
+
       const first = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
       });
+
       expect(first.status).toBe(0);
       expect(first.installUris).toEqual([
         "http://mirror.example.org/ubuntu/ http://mirror.example.org/ubuntu/",
@@ -632,6 +673,7 @@ describeLinux(
         "sources.list.d/ubuntu.sources",
         `# keep edit\n${fixture.read("sources.list.d/ubuntu.sources")}`,
       );
+
       const second = fixture.run({
         script: "install-postgresql-client.sh",
         unreachableHosts: [],
@@ -648,9 +690,10 @@ describeLinux(
       ).toBe(true);
     });
 
-    it("ignores an incomplete snapshot directory left by a failed copy and captures a fresh snapshot", () => {
+    test("ignores an incomplete snapshot directory left by a failed copy and captures a fresh snapshot", () => {
       const fixture = aptFixture(runnerImageAptFiles);
       fixture.mkdir(".core-ci-image-sources/sources.list.d");
+
       const result = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -663,12 +706,13 @@ describeLinux(
       );
     });
 
-    it("ignores a disabled stanza referencing the mirror list when discovering fallback", () => {
+    test("ignores a disabled stanza referencing the mirror list when discovering fallback", () => {
       const fixture = aptFixture({
         "apt-mirrors.txt": "http://azure.archive.ubuntu.com/ubuntu/\n",
         "sources.list.d/ubuntu.sources":
           "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: resolute\nComponents: main\nEnabled: no\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: resolute resolute-updates\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
       });
+
       const result = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -689,11 +733,12 @@ describeLinux(
       });
     });
 
-    it("ignores a disabled stanza with a direct Azure URI when discovering fallback", () => {
+    test("ignores a disabled stanza with a direct Azure URI when discovering fallback", () => {
       const fixture = aptFixture({
         "sources.list.d/ubuntu.sources":
           "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: resolute\nComponents: main\nEnabled: no\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: resolute\nComponents: main\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n",
       });
+
       const result = fixture.run({
         script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -714,13 +759,14 @@ describeLinux(
       });
     });
 
-    it("skips mirror-list entries with unsupported restrictions and selects an unrestricted priority entry", () => {
+    test("skips mirror-list entries with unsupported restrictions and selects an unrestricted priority entry", () => {
       const fixture = aptFixture({
         "apt-mirrors.txt":
           "http://suite-only.example.org/ubuntu/ suite:resolute\nhttp://arch-only.example.org/ubuntu/ arch:amd64\nhttp://azure.archive.ubuntu.com/ubuntu/ priority:1\n",
         "sources.list.d/ubuntu.sources":
           runnerImageAptFiles["sources.list.d/ubuntu.sources"],
       });
+
       const result = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -733,13 +779,14 @@ describeLinux(
       );
     });
 
-    it("reports no fallback when every mirror-list entry carries unsupported restrictions", () => {
+    test("reports no fallback when every mirror-list entry carries unsupported restrictions", () => {
       const fixture = aptFixture({
         "apt-mirrors.txt":
           "http://suite-only.example.org/ubuntu/ suite:resolute\nhttp://arch-only.example.org/ubuntu/ arch:amd64\n",
         "sources.list.d/ubuntu.sources":
           runnerImageAptFiles["sources.list.d/ubuntu.sources"],
       });
+
       const result = fixture.run({
         script: "install-postgresql-client.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -760,7 +807,7 @@ describeLinux(
       });
     });
 
-    it.each([
+    test.each([
       "https://mirror.example/ubuntu?secret",
       "https://mirror.example/ubuntu?sig=abc",
       "https://mirror.example/ubuntu#frag",
@@ -772,6 +819,7 @@ describeLinux(
           "sources.list.d/ubuntu.sources":
             runnerImageAptFiles["sources.list.d/ubuntu.sources"],
         });
+
         const result = fixture.run({
           unreachableHosts: [
             "archive.ubuntu.com",
@@ -779,6 +827,7 @@ describeLinux(
             "mirror.example",
           ],
         });
+
         const output = `${result.stdout}\n${result.stderr}`;
 
         expect({
@@ -800,18 +849,21 @@ describeLinux(
       },
     );
 
-    it("hands a path-bearing fallback mirror to apt while printing only scheme and host in script diagnostics", () => {
+    test("hands a path-bearing fallback mirror to apt while printing only scheme and host in script diagnostics", () => {
       const mirrorUri = "https://mirror.example.org/opaque-token-123/ubuntu";
+
       const fixture = aptFixture({
         "apt-mirrors.txt": `${mirrorUri}\n`,
         "sources.list.d/ubuntu.sources":
           runnerImageAptFiles["sources.list.d/ubuntu.sources"],
       });
+
       const result = fixture.run({
         script: "install-canvas-deps.sh",
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
         installStatuses: [100, 100],
       });
+
       const scriptLines = `${result.stdout}\n${result.stderr}`
         .split("\n")
         .filter((line) => /^apt-get (update|install) /.test(line));
@@ -832,19 +884,21 @@ describeLinux(
       ).toBe(false);
     });
 
-    it("prints only scheme and host in its own warning when a credentialed third-party feed handed to apt fails", () => {
+    test("prints only scheme and host in its own warning when a credentialed third-party feed handed to apt fails", () => {
       const fixture = aptFixture({
         ...runnerImageAptFiles,
         "sources.list.d/partner.list":
           "deb https://ci-user:top-secret-token@partner.example.org/private/apt resolute main\n",
       });
+
       const result = fixture.run({
         script: "install-postgresql-client.sh",
         unreachableHosts: ["partner.example.org"],
       });
+
       const warningLines = result.stderr
         .split("\n")
-        .filter((line) => /^Warning: /.test(line));
+        .filter((line) => line.startsWith("Warning: "));
 
       expect(result.status).toBe(0);
       expect(result.updateUris[0]).toContain(
@@ -857,7 +911,7 @@ describeLinux(
       expect(warningLines[0]).not.toContain("/private/apt");
     });
 
-    it.each([
+    test.each([
       [
         "install-canvas-deps.sh",
         "deb822 PPA file",
@@ -889,6 +943,7 @@ describeLinux(
           ...runnerImageAptFiles,
           [filePath]: fileContents,
         });
+
         const result = fixture.run({
           script,
           unreachableHosts: ["ppa.launchpadcontent.net"],
@@ -910,7 +965,7 @@ describeLinux(
       },
     );
 
-    it.each([
+    test.each([
       [
         "sources.list",
         "deb https://regional.mirror.example/ubuntu noble main\n",
@@ -941,6 +996,7 @@ describeLinux(
         const fixture = aptFixture({
           [filePath]: fileContents,
         });
+
         const result = fixture.run({
           script: "prepare-apt.sh",
           unreachableHosts: ["regional.mirror.example"],
@@ -958,7 +1014,7 @@ describeLinux(
       },
     );
 
-    it.each([
+    test.each([
       [
         "install-canvas-deps.sh",
         "deb822 vendor keyring file",
@@ -1002,6 +1058,7 @@ describeLinux(
           ...runnerImageAptFiles,
           [filePath]: fileContents,
         });
+
         const result = fixture.run({
           script,
           unreachableHosts: ["vendor.example.com"],

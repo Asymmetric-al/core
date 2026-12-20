@@ -18,20 +18,24 @@ import type {
 } from "./types";
 
 const DISPLAY_NAME_SPECIAL_CHARS = /[()<>[\]:;@\\,."]/;
-const DISPLAY_NAME_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
+const DISPLAY_NAME_CONTROL_CHARS = /\p{Cc}/u;
 const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 
 function formatAddress(email: string, name?: string, legacy = false): string {
   const shown = legacy
     ? name
-    : name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+    : name?.replaceAll(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+
   if (!shown) {
     return email;
   }
+
   if (!DISPLAY_NAME_SPECIAL_CHARS.test(shown)) {
     return `${shown} <${email}>`;
   }
+
   const escaped = shown.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+
   return `"${escaped}" <${email}>`;
 }
 
@@ -46,27 +50,28 @@ function escapeHtmlValue(value: string): string {
 
 function stripHtml(html: string): string {
   return html
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replaceAll(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replaceAll(/<[^>]+>/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
 function sanitizeTagToken(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
+  return value.replaceAll(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
 }
 
 function buildTags(
-  tags?: Array<{ name: string; value: string }>,
+  tags?: { name: string; value: string }[],
   customArgs?: Record<string, string>,
-): Array<{ name: string; value: string }> | undefined {
-  const normalized: Array<{ name: string; value: string }> = [];
+): { name: string; value: string }[] | undefined {
+  const normalized: { name: string; value: string }[] = [];
 
   if (Array.isArray(tags)) {
     for (const tag of tags) {
       const name = sanitizeTagToken(tag.name);
       const value = sanitizeTagToken(tag.value);
+
       if (name.length > 0 && value.length > 0) {
         normalized.push({ name, value });
       }
@@ -76,7 +81,8 @@ function buildTags(
   if (customArgs) {
     for (const [rawName, rawValue] of Object.entries(customArgs)) {
       const name = sanitizeTagToken(rawName);
-      const value = sanitizeTagToken(String(rawValue));
+      const value = sanitizeTagToken(rawValue);
+
       if (name.length > 0 && value.length > 0) {
         normalized.push({ name, value });
       }
@@ -95,19 +101,25 @@ const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 function attachmentProblem(options: SendEmailOptions): string | null {
   const attachments = options.attachments ?? [];
+
   if (attachments.length > MAX_ATTACHMENTS) {
     return `At most ${MAX_ATTACHMENTS} attachments are allowed.`;
   }
+
   if (attachments.some((a) => a.contentType !== "application/pdf")) {
     return "Only PDF attachments are allowed.";
   }
+
   if (attachments.some((a) => a.filename.trim().length === 0)) {
     return "Every attachment needs a file name.";
   }
+
   const total = attachments.reduce((sum, a) => sum + a.content.byteLength, 0);
+
   if (total > MAX_ATTACHMENT_BYTES) {
     return "Attachments may hold at most 10 MB in all.";
   }
+
   return null;
 }
 
@@ -132,13 +144,14 @@ function validationFailure(
 }
 
 function displayNameHasControlCharacters(name: string | undefined): boolean {
-  return typeof name === "string" && DISPLAY_NAME_CONTROL_CHARS.test(name);
+  return name !== undefined && DISPLAY_NAME_CONTROL_CHARS.test(name);
 }
 
 function collectDisplayNames(
   options: SendEmailOptions,
-): Array<string | undefined> {
+): (string | undefined)[] {
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
+
   return [
     options.from.name,
     options.replyTo?.name,
@@ -146,11 +159,16 @@ function collectDisplayNames(
   ];
 }
 
+export interface ValidatedSendEmailOptions {
+  error: EmailSendResult | null;
+  idempotencyKey: string;
+}
+
 export function validateSendEmailOptions(
   options: SendEmailOptions,
   recipientCount: number,
   correlationId: string,
-): { error: EmailSendResult | null; idempotencyKey: string } {
+): ValidatedSendEmailOptions {
   const idempotencyKey = (options.idempotencyKey ?? "").trim();
 
   if (idempotencyKey.length === 0) {
@@ -209,6 +227,7 @@ export function validateSendEmailOptions(
   }
 
   const problem = attachmentProblem(options);
+
   if (problem) {
     return {
       idempotencyKey,
@@ -227,6 +246,7 @@ function sendFailure(
   details: ResendErrorDetails,
 ): EmailSendResult {
   const errorCode = mapResendErrorCode(details.name, details.statusCode);
+
   return {
     success: false,
     correlationId,
@@ -254,11 +274,13 @@ export async function sendEmail(
   const correlationId = crypto.randomUUID();
   const resend = createResendClientInstance(apiKey);
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
+
   const { error: validationError, idempotencyKey } = validateSendEmailOptions(
     options,
     recipients.length,
     correlationId,
   );
+
   if (validationError) {
     return validationError;
   }
@@ -301,6 +323,7 @@ export async function sendEmail(
 
   for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
     const abortSignal = AbortSignal.timeout(RESEND_LIMITS.requestTimeoutMs);
+
     const sendOptions = {
       idempotencyKey,
       signal: abortSignal,
@@ -325,9 +348,7 @@ export async function sendEmail(
         lastError = { message: "Resend request timed out" };
       } else {
         const details = extractResendErrorDetails(response.error);
-        details.retryAfter ??= extractRetryAfterSeconds(
-          (response as { headers?: unknown }).headers,
-        );
+        details.retryAfter ??= extractRetryAfterSeconds(response.headers);
         lastError = details;
       }
     } catch (error) {
@@ -343,10 +364,6 @@ export async function sendEmail(
       }
     }
 
-    if (!lastError) {
-      break;
-    }
-
     if (attempt < RETRY_CONFIG.maxRetries && isRetryable(lastError)) {
       if (
         lastError.statusCode === undefined ||
@@ -355,6 +372,7 @@ export async function sendEmail(
       ) {
         unansweredAttempts += 1;
       }
+
       await sleep(calculateResendRetryDelayMs(attempt, lastError.retryAfter));
       continue;
     }
@@ -383,11 +401,17 @@ export async function sendEmail(
   };
 }
 
+export interface TestEmailContent {
+  subject: string;
+  html: string;
+  text: string;
+}
+
 export function testEmailContent(input: {
   fromEmail: string;
   fromName: string;
   toEmail: string;
-}): { subject: string; html: string; text: string } {
+}): TestEmailContent {
   const safeFromName = escapeHtmlValue(input.fromName);
   const safeFromEmail = escapeHtmlValue(input.fromEmail);
   const safeToEmail = escapeHtmlValue(input.toEmail);
@@ -421,7 +445,7 @@ export async function sendTestEmail(
   fromName: string,
   options: SendTestEmailOptions = {},
 ): Promise<EmailSendResult> {
-  return sendEmail(apiKey, {
+  return await sendEmail(apiKey, {
     to: { email: toEmail },
     from: { email: fromEmail, name: fromName },
     ...testEmailContent({ fromEmail, fromName, toEmail }),

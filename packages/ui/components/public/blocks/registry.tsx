@@ -7,8 +7,8 @@ import {
   parseMediaFeatureBlock,
   parseRichTextBlock,
   parseTestimonialBlock,
-  type RawBlock,
 } from "./block-data";
+import type { RawBlock } from "./block-data";
 import {
   CallToActionSection,
   FaqSection,
@@ -17,10 +17,11 @@ import {
   MediaFeatureSection,
   RichTextSection,
   TestimonialSection,
-  type PublicBlockSectionProps,
 } from "./block-sections";
+import type { PublicBlockSectionProps } from "./block-sections";
 
 import type { PublicBlockSurface } from "./surface";
+import type { PublicCmsField } from "@asym/lib/cms/public-page";
 import type { ComponentType, ReactNode } from "react";
 
 /**
@@ -40,9 +41,9 @@ interface BlockRenderContext {
 
 export interface PublicBlockDefinition<TData> {
   /** Reads a stored block into the data its section renders. */
-  parse(raw: RawBlock): TData;
+  parse: (raw: RawBlock) => TData;
   /** Reads and renders a stored block. */
-  render(raw: RawBlock, context: BlockRenderContext): ReactNode;
+  render: (raw: RawBlock, context: BlockRenderContext) => ReactNode;
 }
 
 function defineBlock<TData>(
@@ -69,14 +70,14 @@ export const publicBlockRegistry = {
 
 export type PublicBlockType = keyof typeof publicBlockRegistry;
 
-export const PUBLIC_BLOCK_TYPES = Object.freeze(
-  Object.keys(publicBlockRegistry) as PublicBlockType[],
-);
-
 export function isPublicBlockType(value: unknown): value is PublicBlockType {
   // Own keys only, so `constructor` or `__proto__` never count as a type.
   return typeof value === "string" && Object.hasOwn(publicBlockRegistry, value);
 }
+
+export const PUBLIC_BLOCK_TYPES = Object.freeze(
+  Object.keys(publicBlockRegistry).filter(isPublicBlockType),
+);
 
 /**
  * Renders a stored layout, in order, through the registry. Entries that are
@@ -85,7 +86,7 @@ export function isPublicBlockType(value: unknown): value is PublicBlockType {
  * that there is nothing to show.
  */
 export function renderPublicBlocks(
-  layout: unknown,
+  layout: readonly unknown[] | PublicCmsField,
   options: { keyPrefix: string; surface: PublicBlockSurface },
 ): ReactNode[] {
   if (!Array.isArray(layout)) {
@@ -93,13 +94,16 @@ export function renderPublicBlocks(
   }
 
   const rendered: ReactNode[] = [];
-  for (const entry of layout) {
+  const entries: readonly unknown[] = layout;
+
+  for (const entry of entries) {
     if (!isRawBlock(entry) || !isPublicBlockType(entry.blockType)) {
       continue;
     }
 
     const definition: PublicBlockDefinition<unknown> =
       publicBlockRegistry[entry.blockType];
+
     rendered.push(
       definition.render(entry, {
         key: `${options.keyPrefix}-layout-${rendered.length}`,

@@ -37,6 +37,7 @@ describe("licensed settings compositions", () => {
 
     function SettingsFixture() {
       const [value, setValue] = useState("profile");
+
       return (
         <SettingsLayout
           value={value}
@@ -77,7 +78,7 @@ describe("licensed settings compositions", () => {
     "uses the appropriate keyboard navigation at viewport %i",
     async (width, key, orientation) => {
       vi.stubGlobal("innerWidth", width);
-      const onValueChange = vi.fn();
+      const onValueChange = vi.fn<() => void>();
       render(
         <SettingsLayout
           value="profile"
@@ -108,7 +109,7 @@ describe("licensed settings compositions", () => {
   );
 
   it("names matrix channels and rows while retaining caller-owned controls", () => {
-    const onEmailChange = vi.fn();
+    const onEmailChange = vi.fn<() => void>();
     render(
       <NotificationPreferencesMatrix
         caption="Notification channel preferences"

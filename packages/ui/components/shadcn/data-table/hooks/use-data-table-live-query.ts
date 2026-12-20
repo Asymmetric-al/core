@@ -7,34 +7,63 @@ import { useTanStackTableDevtools } from "@tanstack/react-table-devtools";
 import * as React from "react";
 
 import { useNotifyingState } from "./use-notifying-state";
+import { runDetached } from "../../../../lib/detached";
+import { isObjectValue } from "../../../../lib/guards";
 import { createEmptyFilterState } from "../filters/types";
 import { createAdvancedFilterFn } from "../filters/use-advanced-filter";
-import {
-  type ColumnFiltersState,
-  type SortingState,
-  type PaginationState,
-  type RowData,
-  type RowSelectionState,
-  type Table,
-  type VisibilityState,
-  dataTableFeatures,
-  useTable,
-  type ColumnDef,
-  type TableOptions,
+import { readRowField } from "../row-field";
+import { dataTableFeatures, useTable } from "../tanstack";
+import type {
+  ColumnFiltersState,
+  SortingState,
+  PaginationState,
+  RowData,
+  RowSelectionState,
+  Table,
+  VisibilityState,
+  ColumnDef,
+  TableOptions,
 } from "../tanstack";
 
 import type {
   AdvancedFilterState,
   FilterFieldDefinition,
 } from "../filters/types";
-import type { Context, InitialQueryBuilder, QueryBuilder } from "@tanstack/db";
+import type {
+  Context,
+  GetResult,
+  InitialQueryBuilder,
+  QueryBuilder,
+} from "@tanstack/db";
+
+type LiveQueryRow<TContext extends Context> = Extract<
+  GetResult<TContext>,
+  RowData
+>;
+
+function isLiveQueryRow<TContext extends Context>(
+  result: GetResult<TContext>,
+): result is LiveQueryRow<TContext> {
+  return isObjectValue(result);
+}
+
+function liveQueryRows<TContext extends Context>(
+  data: GetResult<TContext>[] | GetResult<TContext> | undefined,
+): LiveQueryRow<TContext>[] {
+  if (data === undefined) {
+    return [];
+  }
+
+  const results = Array.isArray(data) ? data : [data];
+
+  return results.filter(isLiveQueryRow<TContext>);
+}
 
 interface UseDataTableWithLiveQueryOptions<
   TData extends RowData,
-  TValue,
   TContext extends Context,
 > {
-  columns: ColumnDef<TData, TValue>[];
+  columns: ColumnDef<TData>[];
   queryBuilder: (q: InitialQueryBuilder) => QueryBuilder<TContext>;
   queryKey?: readonly string[];
   advancedFilterFields?: FilterFieldDefinition[];
@@ -88,11 +117,7 @@ interface UseDataTableWithLiveQueryReturn<TData extends RowData> {
   refetch: () => void;
 }
 
-export function useDataTableWithLiveQuery<
-  TData extends RowData,
-  TValue = unknown,
-  TContext extends Context = Context,
->({
+export function useDataTableWithLiveQuery<TContext extends Context = Context>({
   columns,
   queryBuilder,
   queryKey,
@@ -110,29 +135,36 @@ export function useDataTableWithLiveQuery<
   onFiltersChange,
   onAdvancedFilterChange,
 }: UseDataTableWithLiveQueryOptions<
-  TData,
-  TValue,
+  LiveQueryRow<TContext>,
   TContext
->): UseDataTableWithLiveQueryReturn<TData> {
+>): UseDataTableWithLiveQueryReturn<LiveQueryRow<TContext>> {
+  type TData = LiveQueryRow<TContext>;
+
   const queryClient = useQueryClient();
+
   const [rowSelection, setRowSelection] = useNotifyingState<RowSelectionState>(
     initialState.rowSelection ?? {},
     onRowSelectionChange,
   );
+
   const [columnVisibility, setColumnVisibility] =
     React.useState<VisibilityState>(initialState.columnVisibility ?? {});
+
   const [columnFilters, setColumnFilters] =
     useNotifyingState<ColumnFiltersState>(
       initialState.columnFilters ?? [],
       onFiltersChange,
     );
+
   const [sorting, setSorting] = useNotifyingState<SortingState>(
     initialState.sorting ?? [],
     onSortingChange,
   );
+
   const [pagination, setPagination] = React.useState<PaginationState>(
     initialState.pagination ?? { pageIndex: 0, pageSize },
   );
+
   const [advancedFilter, setAdvancedFilter] =
     useNotifyingState<AdvancedFilterState>(
       initialState.advancedFilter ?? createEmptyFilterState(),
@@ -141,44 +173,38 @@ export function useDataTableWithLiveQuery<
 
   // `readonly string[]` from `queryKey` is not inferred as `unknown[]`; without a mutable
   // dependency array TypeScript falls through to later `useLiveQuery` overloads and errors.
-  const deps: unknown[] = queryKey?.length ? [...queryKey] : [];
+  const deps: unknown[] =
+    queryKey !== undefined && queryKey.length > 0 ? [...queryKey] : [];
+
   const liveQueryResult = useLiveQuery(queryBuilder, deps);
 
-  const rawData = React.useMemo(() => {
-    const data = liveQueryResult?.data;
-    if (Array.isArray(data)) return data as TData[];
-    if (data) return [data] as TData[];
-    return [] as TData[];
-  }, [liveQueryResult?.data]);
+  const rawData = React.useMemo(
+    () => liveQueryRows<TContext>(liveQueryResult.data),
+    [liveQueryResult.data],
+  );
 
   const isLoading =
     (liveQueryResult as { status?: string })?.status === "pending";
-  const error = React.useMemo(() => {
-    if (!(liveQueryResult as { isError?: boolean })?.isError) {
+
+  const error = React.useMemo(
+    () => (liveQueryResult.isError ? new Error("Query error") : null),
+    [liveQueryResult.isError],
+  );
+
+  const advancedFilterFn = React.useMemo(() => {
+    if (advancedFilter.conditions.length === 0) {
       return null;
     }
 
-    const queryError = (liveQueryResult as { error?: unknown })?.error;
-    if (queryError instanceof Error) {
-      return queryError;
-    }
-
-    return new Error(queryError ? String(queryError) : "Query error");
-  }, [liveQueryResult]);
-
-  const advancedFilterFn = React.useMemo(() => {
-    if (advancedFilter.conditions.length === 0) return null;
     return createAdvancedFilterFn<TData>(advancedFilter);
   }, [advancedFilter]);
 
   const filteredData = React.useMemo(() => {
-    if (!advancedFilterFn) return rawData;
-    return rawData.filter((row) =>
-      advancedFilterFn(row, (r, columnId) => {
-        const original = r as Record<string, unknown>;
-        return original[columnId];
-      }),
-    );
+    if (!advancedFilterFn) {
+      return rawData;
+    }
+
+    return rawData.filter((row) => advancedFilterFn(row, readRowField));
   }, [rawData, advancedFilterFn]);
 
   const tableOptions: TableOptions<TData> = {
@@ -188,9 +214,7 @@ export function useDataTableWithLiveQuery<
     manualSorting: !enableSorting,
     manualPagination: !enablePagination,
     data: filteredData,
-    // Columns with heterogeneous TValue collapse to `unknown` for the engine,
-    // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    columns: columns as ColumnDef<TData, unknown>[],
+    columns,
     // Devtools identity: registration is skipped unless a key exists.
     key: devtoolsKey,
     state: {
@@ -217,17 +241,18 @@ export function useDataTableWithLiveQuery<
   // and the adapter exports a no-op outside development builds.
   useTanStackTableDevtools(table, { enabled: Boolean(devtoolsKey) });
 
-  const selectedRows = React.useMemo(() => {
-    return table.getFilteredSelectedRowModel().rows.map((row) => row.original);
-  }, [table]);
+  const selectedRows = React.useMemo(
+    () => table.getFilteredSelectedRowModel().rows.map((row) => row.original),
+    [table],
+  );
 
   const clearSelection = React.useCallback(() => {
     setRowSelection({});
   }, [setRowSelection]);
 
   const refetch = React.useCallback(() => {
-    if (queryKey?.length) {
-      void queryClient.invalidateQueries({ queryKey: [...queryKey] });
+    if (queryKey !== undefined && queryKey.length > 0) {
+      runDetached(queryClient.invalidateQueries({ queryKey: [...queryKey] }));
     }
   }, [queryClient, queryKey]);
 
@@ -235,7 +260,7 @@ export function useDataTableWithLiveQuery<
     table,
     data: filteredData,
     isLoading,
-    error: error as Error | null,
+    error,
     rowSelection,
     setRowSelection,
     sorting,

@@ -3,7 +3,7 @@
  * release-source.yml and on synthetic workflows for every OQ-5 trigger.
  * Owned by Acceptance; implementers must not edit.
  */
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   PROXMOX,
@@ -15,6 +15,7 @@ import {
 } from "./guard-harness";
 
 const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+
 const SETUP_NODE =
   "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1";
 
@@ -32,17 +33,20 @@ const synthetic = (on: string, value: string) =>
     "    steps:",
     "      - name: Report",
     "        env:",
-    "          EVENT_ACTION: ${{ github.event.action }}",
+    `          EVENT_ACTION: \${{ github.event.action }}`,
     '        run: echo "$EVENT_ACTION"',
     "",
   ].join("\n");
 
+function releaseSource() {
+  const yaml = realTree()["release-source.yml"];
+  assert.isDefined(yaml);
+
+  return yaml;
+}
+
 const SUBJECTS: [file: string, job: string, source: () => string][] = [
-  [
-    "release-source.yml",
-    "release-source-gate",
-    () => realTree()["release-source.yml"]!,
-  ],
+  ["release-source.yml", "release-source-gate", releaseSource],
   ...(
     [
       ["workflow_run", "\n    workflows: [CI]\n    types: [completed]"],
@@ -58,10 +62,13 @@ const SUBJECTS: [file: string, job: string, source: () => string][] = [
 ];
 
 const STEPS = "    steps:\n";
+
 const step = (yaml: string) => (s: string) =>
   mutate(s, STEPS, `${STEPS}${yaml}\n`);
+
 const run = (body: string) =>
   step(`      - name: Echo\n        run: echo "${body}"`);
+
 const TOP_PERMS = "\npermissions:\n  contents: read\n";
 const JOB_RUNS_ON = "    runs-on: ubuntu-latest\n";
 
@@ -71,6 +78,7 @@ const JOB_RUNS_ON = "    runs-on: ubuntu-latest\n";
  * and undefined leaves the slot open (not ruled).
  */
 type Slot = "job" | "on" | "local" | undefined;
+
 const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
   [
     "(a) proxmox runs-on",
@@ -157,7 +165,7 @@ const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
   [
     "(e) secrets.X reference",
     step(
-      "      - name: Leak\n        env:\n          X: ${{ secrets.X }}\n        run: echo ok",
+      `      - name: Leak\n        env:\n          X: \${{ secrets.X }}\n        run: echo ok`,
     ),
     "job",
   ],
@@ -178,39 +186,50 @@ const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
   ],
   [
     "(f) github.event.pull_request.title in run:",
-    run("${{ github.event.pull_request.title }}"),
+    run(`\${{ github.event.pull_request.title }}`),
     "job",
   ],
-  ["(f) github.head_ref in run:", run("${{ github.head_ref }}"), "job"],
-  ["(f) inputs.* in run:", run("${{ inputs.name }}"), "job"],
+  ["(f) github.head_ref in run:", run(`\${{ github.head_ref }}`), "job"],
+  ["(f) inputs.* in run:", run(`\${{ inputs.name }}`), "job"],
 ];
 
 describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
-  for (const [file, job, source] of SUBJECTS) {
-    describe(file, () => {
-      it("control: the unmutated workflow passes", async () => {
-        const g = await guard();
-        expect(g.selfHostedRunnerProblems(treeWith(file, source()))).toEqual(
-          [],
-        );
-      });
-      for (const [label, edit, slot] of MUTATIONS) {
-        const want = slot === "job" ? job : slot;
-        it(`${label} fails R3${want ? ` in slot ${want}` : ""}`, async () => {
-          const g = await guard();
-          const tree = treeWith(file, edit(source()));
-          expectProblem(g.selfHostedRunnerProblems(tree), file, 3, want);
-        });
-      }
+  describe.each(SUBJECTS)("%s", (file, job, source) => {
+    it("control: the unmutated workflow passes", async () => {
+      const g = await guard();
+      expect(g.selfHostedRunnerProblems(treeWith(file, source()))).toEqual([]);
     });
-  }
+
+    const cases = MUTATIONS.map(
+      ([label, edit, slot]): [string, typeof edit, string | undefined] => {
+        const want = slot === "job" ? job : slot;
+
+        return [
+          `${label} fails R3${want ? ` in slot ${want}` : ""}`,
+          edit,
+          want,
+        ];
+      },
+    );
+
+    it.each(cases)("%s", async (_title, edit, want) => {
+      const g = await guard();
+      const tree = treeWith(file, edit(source()));
+      expect.hasAssertions();
+      expectProblem(g.selfHostedRunnerProblems(tree), file, 3, want);
+    });
+  });
+
   it("job-scoped R3 problems name the job (release-source-gate)", async () => {
     const g = await guard();
-    const src = realTree()["release-source.yml"]!;
+    const src = releaseSource();
+
     const tree = treeWith(
       "release-source.yml",
       step(`      - uses: ${CHECKOUT}`)(src),
     );
+
+    expect.hasAssertions();
     expectProblem(
       g.selfHostedRunnerProblems(tree),
       "release-source.yml",
@@ -218,9 +237,10 @@ describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
       "release-source-gate",
     );
   });
+
   it("github.token stays allowed under read-only permissions (release-source.yml)", async () => {
     const g = await guard();
-    expect(realTree()["release-source.yml"]).toContain("${{ github.token }}");
+    expect(realTree()["release-source.yml"]).toContain(`\${{ github.token }}`);
     expect(g.selfHostedRunnerProblems(realTree())).toEqual([]);
   });
 });

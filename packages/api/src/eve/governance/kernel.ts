@@ -22,16 +22,16 @@ export function evaluateEveGovernance(
     return { allowed: false, reason: "release_disabled" };
   }
 
-  if (snapshot.killSwitchState.all_automation === true) {
+  if (snapshot.killSwitchState.all_automation) {
     return { allowed: false, reason: "kill_switch_active" };
   }
 
-  if (snapshot.killSwitchState[input.domain] === true) {
+  if (snapshot.killSwitchState[input.domain]) {
     return { allowed: false, reason: "kill_switch_active" };
   }
 
   if (
-    snapshot.killSwitchState.force_approval === true &&
+    snapshot.killSwitchState.force_approval &&
     input.approvalGranted !== true
   ) {
     return { allowed: false, reason: "approval_required" };
@@ -92,6 +92,7 @@ export async function runGovernedEveAction<Value>(input: {
       initiatedByProfileId: input.initiatedByProfileId,
       accountableTrigger: input.accountableTrigger,
     });
+
     return { executed: false, reason: "governance_unavailable" };
   }
 
@@ -99,6 +100,7 @@ export async function runGovernedEveAction<Value>(input: {
     domain: input.domain,
     approvalGranted: input.approvalGranted,
   });
+
   if (!evaluation.allowed) {
     await tryRecordBlockedDecision(input.store, {
       id: runId,
@@ -111,6 +113,7 @@ export async function runGovernedEveAction<Value>(input: {
       initiatedByProfileId: input.initiatedByProfileId,
       accountableTrigger: input.accountableTrigger,
     });
+
     return { executed: false, reason: evaluation.reason };
   }
 
@@ -133,6 +136,7 @@ export async function runGovernedEveAction<Value>(input: {
   }
 
   let value: Value;
+
   try {
     value = await input.effect();
   } catch (error) {

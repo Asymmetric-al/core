@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 export interface CommentsForReaderRpcClient {
-  rpc(
+  rpc: (
     fn: "post_comments_for_reader",
     args: { p_post_id: string },
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 const commentForReaderSchema = z.object({
@@ -17,6 +17,7 @@ const commentForReaderSchema = z.object({
   author_name: z.string().nullable(),
   author_avatar_url: z.string().nullable(),
 });
+
 const commentsForReaderSchema = z.array(commentForReaderSchema);
 
 export type CommentForReader = z.infer<typeof commentForReaderSchema>;
@@ -35,12 +36,15 @@ export async function readCommentsForReader(
   const { data, error } = await client.rpc("post_comments_for_reader", {
     p_post_id: postId,
   });
-  if (error) {
+
+  if (error !== null && error !== undefined) {
     throw new CommentsForReaderError("post_comments_for_reader failed", {
       cause: error,
     });
   }
+
   const result = commentsForReaderSchema.safeParse(data);
+
   if (!result.success) {
     throw new CommentsForReaderError(
       Array.isArray(data)
@@ -48,5 +52,6 @@ export async function readCommentsForReader(
         : "post_comments_for_reader returned a non-array result",
     );
   }
+
   return result.data;
 }

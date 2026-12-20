@@ -7,7 +7,13 @@ import AdminPage from "../../../apps/admin/app/(app)/settings/page-client";
 import { MotionProvider } from "../../../packages/lib/motion-provider";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   <ThemeProvider
     attribute="class"
     forcedTheme="light"

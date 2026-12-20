@@ -187,7 +187,7 @@ export const PHASE_18_DESTRUCTIVE_CUTOVER_PLAN: DestructiveCutoverPlan = {
 export async function digestDestructiveCutoverPlan(
   plan: DestructiveCutoverPlan,
 ): Promise<string> {
-  return digestCanonicalValue(plan);
+  return await digestCanonicalValue(plan);
 }
 
 export function validateDestructiveCutoverPlan(
@@ -211,8 +211,10 @@ export function validateDestructiveCutoverPlan(
   }
 
   const seen = new Set<string>();
+
   for (const surface of plan.surfaces) {
     const key = `${surface.surfaceKind}:${surface.surfaceId}`;
+
     if (seen.has(key)) {
       reasons.push({
         code: "plan_invalid",
@@ -221,6 +223,7 @@ export function validateDestructiveCutoverPlan(
         explanation: `The destructive plan lists ${key} more than once.`,
       });
     }
+
     seen.add(key);
 
     if (!surface.surfaceId.trim()) {
@@ -245,6 +248,7 @@ export function checkDetectorCompleteness(
   detectors: readonly DocumentCutoverDetector[],
 ): DocumentCutoverBlockingReason[] {
   const reasons: DocumentCutoverBlockingReason[] = [];
+
   const planSurfaces = new Set(
     plan.surfaces.map(
       (surface) => `${surface.surfaceKind}:${surface.surfaceId}`,
@@ -252,9 +256,11 @@ export function checkDetectorCompleteness(
   );
 
   const covered = new Map<string, string>();
+
   for (const detector of detectors) {
     for (const surfaceId of detector.surfaceIds) {
       const key = `${detector.surfaceKind}:${surfaceId}`;
+
       if (!planSurfaces.has(key)) {
         reasons.push({
           code: "detector_without_plan_surface",
@@ -264,7 +270,9 @@ export function checkDetectorCompleteness(
         });
         continue;
       }
+
       const existing = covered.get(key);
+
       if (existing && existing !== detector.detectorId) {
         reasons.push({
           code: "plan_invalid",
@@ -273,12 +281,14 @@ export function checkDetectorCompleteness(
           explanation: `Surface ${key} is claimed by both ${existing} and ${detector.detectorId}; coverage must be unambiguous.`,
         });
       }
+
       covered.set(key, detector.detectorId);
     }
   }
 
   for (const surface of plan.surfaces) {
     const key = `${surface.surfaceKind}:${surface.surfaceId}`;
+
     if (!covered.has(key)) {
       reasons.push({
         code: "plan_surface_without_detector",
@@ -302,6 +312,7 @@ export function checkPlanEvidenceCoverage(
   evidence: readonly DocumentCutoverSurfaceEvidence[],
 ): string[] {
   const gaps: string[] = [];
+
   const planKeys = new Set(
     plan.surfaces.map(
       (surface) => `${surface.surfaceKind}:${surface.surfaceId}`,
@@ -309,9 +320,11 @@ export function checkPlanEvidenceCoverage(
   );
 
   const seen = new Map<string, number>();
+
   for (const item of evidence) {
     const key = `${item.surfaceKind}:${item.surfaceId}`;
     seen.set(key, (seen.get(key) ?? 0) + 1);
+
     if (!planKeys.has(key)) {
       gaps.push(`evidence for undeclared surface ${key}`);
     }
@@ -319,6 +332,7 @@ export function checkPlanEvidenceCoverage(
 
   for (const key of planKeys) {
     const count = seen.get(key) ?? 0;
+
     if (count === 0) {
       gaps.push(`no evidence for plan surface ${key}`);
     } else if (count > 1) {

@@ -3,36 +3,57 @@
 import { useConfig } from "@payloadcms/ui";
 import { isFieldDisabled } from "payload/shared";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { z } from "zod";
 
+import { runDetached } from "../../../../../../lib/detached";
+import {
+  isJsonBodyRecord,
+  isNumber,
+  isString,
+} from "../../../../../../lib/value-guards";
+
+import type { JsonBodyValue } from "../../../../../../lib/value-guards";
 import type { RelationshipFilterOptions } from "./payload-where-filters";
 import type { FilterOption } from "@asym/ui/components/shadcn/data-table";
+import type { ClientField } from "payload";
 
 /** Enough documents to choose from in a filter (tenants, authors…). */
 const OPTION_LIMIT = 100;
 
-type RelationshipFieldLike = {
-  name?: string;
-  type?: string;
-  relationTo?: string | string[];
-  admin?: { hidden?: boolean; disabled?: unknown } | null;
-};
+export type RelationshipFieldInput = ClientField | JsonBodyValue;
+
+const relationshipFieldSchema = z.object({
+  type: z.literal("relationship"),
+  name: z.string().min(1),
+  relationTo: z.string(),
+  admin: z
+    .object({
+      hidden: z.boolean().optional(),
+      disabled: z.unknown().optional(),
+    })
+    .nullish(),
+});
+
+const relationshipDocsBodySchema = z.object({
+  docs: z.array(z.unknown()).optional(),
+});
 
 /** Top-level relationships to a single collection, keyed by field name. */
 export function filterableRelationships(
-  fields: readonly unknown[],
-): Array<{ name: string; relationTo: string }> {
+  fields: readonly RelationshipFieldInput[],
+): { name: string; relationTo: string }[] {
   return fields.flatMap((raw) => {
-    const field = (raw ?? {}) as RelationshipFieldLike;
+    const parsed = relationshipFieldSchema.safeParse(raw);
+
     if (
-      field.type !== "relationship" ||
-      !field.name ||
-      typeof field.relationTo !== "string" ||
-      field.admin?.hidden ||
-      isFieldDisabled(field, "filter")
+      !parsed.success ||
+      parsed.data.admin?.hidden ||
+      isFieldDisabled(parsed.data, "filter")
     ) {
       return [];
     }
-    return [{ name: field.name, relationTo: field.relationTo }];
+
+    return [{ name: parsed.data.name, relationTo: parsed.data.relationTo }];
   });
 }
 
@@ -54,64 +75,103 @@ export async function loadRelationshipFilterOptions({
   fetcher,
   signal,
 }: {
-  relationships: ReadonlyArray<{ name: string; relationTo: string }>;
+  relationships: readonly { name: string; relationTo: string }[];
   apiURL: string;
   titleFieldOf: (collectionSlug: string) => string;
   fetcher?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<RelationshipFilterOptions> {
   const entries = await Promise.all(
-    relationships.map(async ({ name, relationTo }) => {
-      const titleField = titleFieldOf(relationTo);
-      const params = new URLSearchParams({
-        depth: "0",
-        limit: String(OPTION_LIMIT),
-        sort: titleField,
-        [`select[${titleField}]`]: "true",
-      });
-      try {
-        const url = `${apiURL}/${encodeURIComponent(relationTo)}?${params}`;
-        const init: RequestInit = { credentials: "include", signal };
-        const response = await (fetcher
-          ? fetcher(url, init)
-          : fetch(url, init));
-        if (!response.ok) return [name, []] as const;
-        const body = (await response.json()) as {
-          docs?: Array<Record<string, unknown>>;
-        };
-        const options: FilterOption[] = (body.docs ?? []).flatMap((doc) => {
-          if (doc.id === undefined || doc.id === null) return [];
-          const id = String(doc.id);
-          const title = doc[titleField];
-          return [
-            {
-              label:
-                typeof title === "string" && title.trim() ? title : `#${id}`,
-              value: id,
-            },
-          ];
+    relationships.map(
+      async ({
+        name,
+        relationTo,
+      }): Promise<readonly [string, readonly FilterOption[]]> => {
+        const titleField = titleFieldOf(relationTo);
+
+        const params = new URLSearchParams({
+          depth: "0",
+          limit: String(OPTION_LIMIT),
+          sort: titleField,
+          [`select[${titleField}]`]: "true",
         });
-        return [name, options] as const;
-      } catch {
-        return [name, []] as const;
-      }
-    }),
+
+        try {
+          const url = `${apiURL}/${encodeURIComponent(relationTo)}?${params}`;
+          const init: RequestInit = { credentials: "include", signal };
+
+          const response = await (fetcher
+            ? fetcher(url, init)
+            : fetch(url, init));
+
+          if (!response.ok) {
+            return [name, []];
+          }
+
+          const parsed = relationshipDocsBodySchema.safeParse(
+            await response.json(),
+          );
+
+          if (!parsed.success) {
+            return [name, []];
+          }
+
+          const options: FilterOption[] = (parsed.data.docs ?? []).flatMap(
+            (rawDoc) => {
+              if (!isJsonBodyRecord(rawDoc)) {
+                return [];
+              }
+
+              const rawId = rawDoc.id;
+
+              if (!isString(rawId) && !isNumber(rawId)) {
+                return [];
+              }
+
+              const id = String(rawId);
+              const title = rawDoc[titleField];
+
+              return [
+                {
+                  label: isString(title) && title.trim() ? title : `#${id}`,
+                  value: id,
+                },
+              ];
+            },
+          );
+
+          return [name, options];
+        } catch {
+          return [name, []];
+        }
+      },
+    ),
   );
-  return Object.fromEntries(entries);
+
+  const result: Record<string, readonly FilterOption[]> = {};
+
+  for (const [name, options] of entries) {
+    result[name] = options;
+  }
+
+  return result;
 }
 
 /** Relationship filter options for a collection's fields, loaded once. */
 export function useRelationshipFilterOptions(
-  fields: readonly unknown[],
+  fields: readonly RelationshipFieldInput[],
 ): RelationshipFilterOptions {
   const { config, getEntityConfig } = useConfig();
+
   const relationships = useMemo(
     () => filterableRelationships(fields),
     [fields],
   );
+
   const key = relationships
     .map(({ name, relationTo }) => `${name}:${relationTo}`)
     .join(",");
+
   const apiURL = `${config?.serverURL ?? ""}${config?.routes?.api ?? "/api"}`;
   const [options, setOptions] = useState<RelationshipFilterOptions>({});
 
@@ -123,9 +183,8 @@ export function useRelationshipFilterOptions(
       relationships,
       apiURL: url,
       titleFieldOf: (collectionSlug) => {
-        const entity = getEntityConfig?.({ collectionSlug }) as
-          | { admin?: { useAsTitle?: string } }
-          | undefined;
+        const entity = getEntityConfig?.({ collectionSlug });
+
         return entity?.admin?.useAsTitle ?? "id";
       },
       signal,
@@ -133,11 +192,22 @@ export function useRelationshipFilterOptions(
   );
 
   useEffect(() => {
-    if (key === "") return;
+    if (key === "") {
+      return () => undefined;
+    }
+
     const controller = new AbortController();
-    void loadOptions(apiURL, controller.signal).then((loaded) => {
-      if (!controller.signal.aborted) setOptions(loaded);
-    });
+
+    runDetached(
+      (async () => {
+        const loaded = await loadOptions(apiURL, controller.signal);
+
+        if (!controller.signal.aborted) {
+          setOptions(loaded);
+        }
+      })(),
+    );
+
     return () => controller.abort();
   }, [key, apiURL]);
 
@@ -149,15 +219,21 @@ export function useRelationshipFilterOptions(
  * a populated document) stored on a row; null while the option is unknown.
  */
 export function relationshipLabel(
-  value: unknown,
+  value: JsonBodyValue,
   options: readonly FilterOption[] | undefined,
 ): string | null {
-  if (!options || value === null || value === undefined) return null;
-  const id =
-    typeof value === "object" && "id" in value
-      ? (value as { id: unknown }).id
-      : value;
-  if (id === null || id === undefined) return null;
-  const match = options.find((option) => String(option.value) === String(id));
-  return match ? String(match.label) : null;
+  if (!options || value === null || value === undefined) {
+    return null;
+  }
+
+  const rawId = isJsonBodyRecord(value) && "id" in value ? value.id : value;
+
+  if (!isString(rawId) && !isNumber(rawId)) {
+    return null;
+  }
+
+  const id = String(rawId);
+  const match = options.find((option) => option.value === id);
+
+  return match ? match.label : null;
 }

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,11 +11,11 @@ import { CrmRecordSubline } from "../../../../../apps/admin/app/(app)/crm/column
  * spacing must come from the separator's own margin, not from whitespace.
  */
 function separators(container: HTMLElement) {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
+  return [
+    ...container.querySelectorAll<HTMLElement>(
       '[data-slot="crm-subline-separator"]',
     ),
-  );
+  ];
 }
 
 function expectMarginSpaced(separator: HTMLElement) {
@@ -35,6 +35,7 @@ describe("CRM record subline separators", () => {
         subline="High school chemistry teacher"
       />,
     );
+
     const found = separators(container);
     expect(found).toHaveLength(2);
     found.forEach(expectMarginSpaced);
@@ -49,6 +50,7 @@ describe("CRM record subline separators", () => {
         stacked
       />,
     );
+
     // The title has its own line on a card, so only type and owner share one.
     const found = separators(container);
     expect(found).toHaveLength(1);
@@ -59,6 +61,7 @@ describe("CRM record subline separators", () => {
     const { container } = render(
       <CrmRecordSubline recordType={null} owner={null} subline="Teacher" />,
     );
+
     expect(separators(container)).toHaveLength(0);
   });
 });

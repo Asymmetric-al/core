@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
+import { getEventListeners } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -26,6 +27,7 @@ import {
 import { fireRound } from "../../../scripts/archon-factory/pack/.shared/webhook.mjs";
 
 const secret = `whsec_${Buffer.alloc(32, 7).toString("base64")}`;
+
 const config = {
   root: "/srv/core-factory",
   archon: {
@@ -46,6 +48,7 @@ const config = {
 };
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+
 const syntheticAuth = () => ({
   loggedIn: true,
   authMethod: "claude.ai",
@@ -58,9 +61,11 @@ const syntheticAuth = () => ({
 });
 
 const temporaryRoots: string[] = [];
+
 afterEach(() => {
-  for (const root of temporaryRoots.splice(0))
+  for (const root of temporaryRoots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function runFixture() {
@@ -69,16 +74,19 @@ function runFixture() {
   const localConfig = { ...config, root: root.replaceAll("\\", "/") };
   const runId = "run-identity-001";
   const binding = { ...config.nativeIdentity, profileDigest: "a".repeat(64) };
+
   const execution = {
     runId,
     path: "facts",
     invocation: { id: "inv-1", loopPath: [] },
     attempt: { id: "attempt-1" },
   };
+
   const env = {
     WORKFLOW_ID: runId,
     ARCHON_NODE_EXECUTION: JSON.stringify(execution),
   };
+
   const metadata = {
     run: {
       id: runId,
@@ -97,8 +105,10 @@ function runFixture() {
       },
     ],
   };
-  const fetchImpl = vi.fn(async () => new Response(JSON.stringify(metadata)));
+
+  const fetchImpl = vi.fn(async () => Response.json(metadata));
   const verifyIdentity = vi.fn(async () => binding);
+
   return {
     config: localConfig,
     runId,
@@ -126,7 +136,7 @@ describe("immutable native run bindings", () => {
           fixture.runId,
           "native-identity.json",
         ),
-        "utf8",
+        "utf-8",
       ),
     ).not.toMatch(/email|orgId|token|accountDigest/);
   });
@@ -178,7 +188,7 @@ describe("immutable native run bindings", () => {
 describe("first-entry binding", () => {
   it("binds an authoritative genuinely initial root before its first AI node", async () => {
     const fixture = runFixture();
-    expect(await ensureInitialRunIdentity(fixture)).toEqual({
+    await expect(ensureInitialRunIdentity(fixture)).resolves.toEqual({
       v: 1,
       runId: fixture.runId,
       ...fixture.binding,
@@ -249,7 +259,7 @@ describe("first-entry binding", () => {
       event_type: "credential_check_inconclusive",
       data: { provider: "claude", source: "native" },
     });
-    expect(await ensureInitialRunIdentity(fixture)).toMatchObject({
+    await expect(ensureInitialRunIdentity(fixture)).resolves.toMatchObject({
       runId: fixture.runId,
       profileDigest: fixture.binding.profileDigest,
     });
@@ -305,6 +315,7 @@ describe("first-entry binding", () => {
 function launchFixture() {
   const fixture = runFixture();
   bindRunIdentity(fixture);
+
   return {
     ...fixture,
     args: [
@@ -344,16 +355,19 @@ describe("installed native Claude launcher", () => {
 
   it("allows provider plugin scoping JSON but not identity-changing settings", async () => {
     const fixture = launchFixture();
+
     const settings = JSON.stringify({
       enabledPlugins: { "fixture@local": false },
       syncClaudeAiPlugins: false,
     });
+
     await expect(
       planNativeClaude({
         ...fixture,
         args: [...fixture.args, "--settings", settings],
       }),
     ).resolves.toMatchObject({ executable: "/opt/claude/2.1.317" });
+
     for (const changed of [
       { apiKeyHelper: "credential-fixture" },
       { env: { ANTHROPIC_API_KEY: "credential-fixture" } },
@@ -393,11 +407,13 @@ describe("installed native Claude launcher", () => {
 
   it("allows only exact --version without a run, never auth or unbound model access", async () => {
     const fixture = launchFixture();
+
     const env = {
       ...fixture.env,
       WORKFLOW_ID: undefined,
       ARCHON_NODE_EXECUTION: undefined,
     };
+
     await expect(
       planNativeClaude({ ...fixture, env, args: ["--version"] }),
     ).resolves.toBeDefined();
@@ -438,18 +454,28 @@ describe("installed native Claude launcher", () => {
 
   it("inherits streaming stdio and forwards termination without swallowing child exit", async () => {
     const fixture = launchFixture();
-    const signals = new EventEmitter();
-    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    const events = new EventTarget();
+
+    const signals = {
+      on: events.addEventListener.bind(events),
+      off: events.removeEventListener.bind(events),
+    };
+
+    const child = new ChildProcess();
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+
     const spawnImpl = vi.fn(() => {
       queueMicrotask(() => {
-        signals.emit("SIGTERM");
+        events.dispatchEvent(new Event("SIGTERM"));
         child.emit("close", 23, null);
       });
+
       return child;
     });
-    expect(
-      await launchNativeClaude({ ...fixture, spawnImpl, signals }),
-    ).toEqual({ code: 23, signal: null });
+
+    await expect(
+      launchNativeClaude({ ...fixture, spawnImpl, signals }),
+    ).resolves.toEqual({ code: 23, signal: null });
     expect(spawnImpl).toHaveBeenCalledWith(
       "/opt/claude/2.1.317",
       fixture.args,
@@ -459,8 +485,8 @@ describe("installed native Claude launcher", () => {
         env: fixture.env,
       }),
     );
-    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
-    expect(signals.listenerCount("SIGTERM")).toBe(0);
+    expect(kill).toHaveBeenCalledWith("SIGTERM");
+    expect(getEventListeners(events, "SIGTERM")).toHaveLength(0);
   });
 });
 
@@ -479,11 +505,13 @@ describe("installed identity policy", () => {
     const installed = buildFactoryConfig(where);
     expect(installed.nativeIdentity).toEqual(config.nativeIdentity);
     expect(validateConfig(installed)).toBe(installed);
+
     const explicit = {
       owner: "other",
       profile: config.owners.other.profile,
       provider: "claude",
     };
+
     expect(
       buildFactoryConfig({
         ...where,
@@ -501,9 +529,9 @@ describe("installed identity policy", () => {
     { ...config.nativeIdentity, profile: "/home/admin/.claude-other" },
     { ...config.nativeIdentity, provider: "api" },
   ])("rejects a configured service/profile mismatch %j", (nativeIdentity) => {
-    expect(() =>
-      validateConfig({ ...buildFactoryConfig(where), nativeIdentity }),
-    ).toThrow(/nativeIdentity/);
+    expect(() => {
+      validateConfig({ ...buildFactoryConfig(where), nativeIdentity });
+    }).toThrow(/nativeIdentity/);
   });
 
   it("treats any installed account identity change as a drained-policy switch", () => {
@@ -516,6 +544,7 @@ describe("installed identity policy", () => {
         accountDigest: "a".repeat(64),
       },
     };
+
     expect(
       policySwitch(previous, {
         ...previous,
@@ -534,6 +563,7 @@ describe("installed identity policy", () => {
       identityModule: "/opt/factory/pack/.shared/identity.mjs",
       configFile: "/srv/core-factory/control/core-factory.json",
     });
+
     expect(launcher).toBe(
       "#!/bin/sh\nexec '/opt/node/bin/node' '/opt/factory/pack/.shared/identity.mjs' launch --config '/srv/core-factory/control/core-factory.json' -- \"$@\"\n",
     );
@@ -558,6 +588,7 @@ describe("installed identity policy", () => {
       claude: "/native-claude",
       runtime: "/r",
     });
+
     expect(() =>
       settingsDigest(files, {
         managed: {
@@ -575,8 +606,10 @@ function identityFixture() {
     claude: "/opt/factory/native-claude",
     runtime: "/control/.shared",
   });
+
   const archonHome = archonHomeConfig({ claude: "/opt/factory/native-claude" });
   const auth = syntheticAuth();
+
   const release = {
     policyRevision: "c".repeat(64),
     nativeIdentity: {
@@ -606,6 +639,7 @@ function identityFixture() {
       archonHomeConfig: `${config.archon.home}/config.yaml`,
     },
   };
+
   const files = new Map<string, string>([
     [release.claudeBinary, "actual-claude"],
     [release.claudeLauncher.path, "launcher"],
@@ -618,25 +652,43 @@ function identityFixture() {
       text,
     ]),
   ]);
-  const run = vi.fn(async () => ({
-    code: 0,
-    stdout: JSON.stringify(auth),
-    stderr: "",
-  }));
+
+  const run = vi.fn(
+    async (
+      _command: string[],
+      _options?: { env?: NodeJS.ProcessEnv; timeoutMs?: number },
+    ) => ({
+      code: 0,
+      stdout: JSON.stringify(auth),
+      stderr: "",
+    }),
+  );
+
   const readFile = (file: string) => {
-    if (file.endsWith("/core-factory-release.json"))
+    if (file.endsWith("/core-factory-release.json")) {
       return JSON.stringify(release);
-    if (!files.has(file)) throw new Error("fixture-file-missing");
-    return files.get(file)!;
+    }
+
+    const text = files.get(file);
+
+    if (text === undefined) {
+      throw new Error("fixture-file-missing");
+    }
+
+    return text;
   };
+
   const readManaged = vi.fn(() => ({}));
-  const env: Record<string, string> = {
+
+  const env: NodeJS.ProcessEnv = {
     HOME: config.archon.serviceHome,
     CLAUDE_CONFIG_DIR: config.nativeIdentity.profile,
     ARCHON_HOME: config.archon.home,
   };
+
   const verify = (extra = {}) =>
     verifyNativeIdentity({ config, env, run, readFile, readManaged, ...extra });
+
   return { auth, release, files, run, readManaged, env, verify };
 }
 
@@ -655,6 +707,7 @@ describe("account continuity across a release change", () => {
       sha256: sha("launcher-next"),
     };
     fixture.files.set("/opt/factory-next/native-claude", "launcher-next");
+
     return { fixture, original, predecessor };
   }
 
@@ -663,10 +716,12 @@ describe("account continuity across a release change", () => {
     await expect(
       fixture.verify({ expectedDigest: original.profileDigest }),
     ).rejects.toThrow(/^identity-drift$/);
+
     const binding = await fixture.verify({
       expectedDigest: original.profileDigest,
       predecessor,
     });
+
     expect(binding).toMatchObject(config.nativeIdentity);
     expect(binding.profileDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(binding.profileDigest).not.toBe(original.profileDigest);
@@ -683,9 +738,11 @@ describe("account continuity across a release change", () => {
         orgId: fixture.auth.orgId,
       }),
     );
+
     const error = await fixture
       .verify({ expectedDigest: original.profileDigest, predecessor })
-      .catch((caught: Error) => caught);
+      .catch((error_: unknown) => error_);
+
     expect(error).toMatchObject({ code: "identity-account-drift" });
     expect(JSON.stringify(error)).not.toContain("someone-else");
   });
@@ -747,16 +804,17 @@ describe("native identity verification", () => {
     const binding = await fixture.verify();
     expect(binding).toMatchObject(config.nativeIdentity);
     expect(binding.profileDigest).toMatch(/^[a-f0-9]{64}$/);
-    expect(fixture.run).toHaveBeenCalledWith(
+    expect(fixture.run).toHaveBeenCalledOnce();
+    expect(fixture.run.mock.calls[0]).toMatchObject([
       [fixture.release.claudeBinary, "auth", "status", "--json"],
-      expect.objectContaining({
-        env: expect.objectContaining({
+      {
+        env: {
           HOME: "/home/admin",
           CLAUDE_CONFIG_DIR: "/home/admin/.claude",
-        }),
+        },
         timeoutMs: 30_000,
-      }),
-    );
+      },
+    ]);
     expect(JSON.stringify(binding)).not.toContain(fixture.auth.email);
     expect(JSON.stringify(binding)).not.toContain(fixture.auth.orgId);
   });
@@ -782,9 +840,11 @@ describe("native identity verification", () => {
       const fixture = identityFixture();
       const original = await fixture.verify();
       Object.assign(fixture.auth, { [field]: "changed-private-fixture" });
+
       const error = await fixture
         .verify({ expectedDigest: original.profileDigest })
-        .catch((caught: Error) => caught);
+        .catch((error_: unknown) => error_);
+
       expect(error).toMatchObject({
         code: "identity-account-drift",
         message: "identity-account-drift",
@@ -808,6 +868,8 @@ describe("native identity verification", () => {
     "CLAUDE_CODE_USE_VERTEX",
     "IS_SANDBOX",
     "NODE_OPTIONS",
+    "BUN_OPTIONS",
+    "XDG_CONFIG_HOME",
   ])("refuses %s before invoking native auth", async (key) => {
     const fixture = identityFixture();
     fixture.env[key] = "private-override-fixture";

@@ -3,18 +3,22 @@ import { z } from "zod";
 
 import { postContentHasSubstance } from "../posts/content";
 
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 export const postsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100),
   offset: z.coerce.number().int().min(0).max(10_000),
   status: z.enum(["published", "draft"]).default("published"),
   id: z.preprocess(
     (value) => (value === null ? undefined : value),
-    z.string().uuid("Invalid post ID").optional(),
+    z.uuid("Invalid post ID").optional(),
   ),
 });
 
 export const postIdParamSchema = z.object({
-  postId: z.string().uuid("Invalid post ID"),
+  postId: z.uuid("Invalid post ID"),
 });
 
 /** The update types the composer and both feeds understand. */
@@ -39,11 +43,16 @@ const postMediaSchema = z
     z.object({
       url: z.string().transform((url, context) => {
         const path = custodyImagePath(url);
-        if (path) return path;
+
+        if (path) {
+          return path;
+        }
+
         context.addIssue({
           code: "custom",
           message: "Media must be an image uploaded for this update",
         });
+
         return z.NEVER;
       }),
       type: z.literal("image"),
@@ -54,8 +63,12 @@ const postMediaSchema = z
   .max(10);
 
 const optionalTitle = z.preprocess((value) => {
-  if (typeof value !== "string") return value;
+  if (!isString(value)) {
+    return value;
+  }
+
   const trimmed = value.trim();
+
   return trimmed.length > 0 ? trimmed : undefined;
 }, z.string().max(120).optional());
 
@@ -79,8 +92,12 @@ export const postUpdateSchema = z
   .object({
     title: z
       .preprocess((value) => {
-        if (typeof value !== "string") return value;
+        if (!isString(value)) {
+          return value;
+        }
+
         const trimmed = value.trim();
+
         return trimmed.length > 0 ? trimmed : null;
       }, z.string().max(120).nullable())
       .optional(),
@@ -90,11 +107,7 @@ export const postUpdateSchema = z
     status: z.enum(["published", "draft"]).optional(),
     media: postMediaSchema.optional(),
     autosave: z.literal(true).optional(),
-    expected_updated_at: z
-      .string()
-      .datetime({ offset: true })
-      .nullable()
-      .optional(),
+    expected_updated_at: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .superRefine((input, context) => {
     if (

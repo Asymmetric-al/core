@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 
@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 const LONG_NAME = "Grace Community Church of the Willamette Valley";
 
-const task = {
+const task: Task = {
   id: "task-partner-name",
   title: "Call Grace",
   task_type: "call",
@@ -25,19 +25,18 @@ const task = {
   donor: {
     id: "donor-grace",
     name: LONG_NAME,
-    email: null,
     avatar_url: null,
   },
-} as unknown as Task;
+};
 
 function renderBoard() {
   return render(
     <TaskKanbanBoard
       tasks={[task]}
       onMoveTask={vi.fn().mockResolvedValue(true)}
-      onEditTask={vi.fn()}
+      onEditTask={vi.fn<() => void>()}
       onCompleteTask={vi.fn()}
-      onDeleteTask={vi.fn()}
+      onDeleteTask={vi.fn<() => void>()}
     />,
   );
 }
@@ -46,7 +45,7 @@ function renderBoard() {
 // cut off after one line ("Grace Communit…"), yet wrapping without a limit
 // stretched cards to five lines. Names get two lines, and the full name stays
 // in the text and its tooltip.
-it("shows a long partner name on up to two lines, keeping the full name", () => {
+test("shows a long partner name on up to two lines, keeping the full name", () => {
   renderBoard();
   const name = screen.getByText(LONG_NAME);
   expect(name.className).not.toMatch(/\btruncate\b/);
@@ -57,6 +56,7 @@ it("shows a long partner name on up to two lines, keeping the full name", () => 
   // No ancestor inside the card caps the name's width.
   const card = name.closest('[data-slot="card"]');
   expect(card).not.toBeNull();
+
   for (
     let element = name.parentElement;
     element && element !== card;

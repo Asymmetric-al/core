@@ -3,6 +3,7 @@
  * amended: criterion 12 docs live in tenant-guard.md).
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
@@ -14,8 +15,9 @@ import {
 } from "../../helpers/workflow-yaml";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf-8") : "");
 const MIG = "supabase/migrations";
+
 /**
  * Migrations looked up by EXACT file name (never a glob or date prefix), each
  * asserted to exist, so other issues' migrations landing on develop cannot be
@@ -23,17 +25,23 @@ const MIG = "supabase/migrations";
  */
 const OWN_MIGRATION = "20261024150000_tenant_guard.sql";
 const AUTHZ_FOUNDATION = "20260226113000_authz_memberships_foundation.sql";
+
 /** Returns `name` after asserting supabase/migrations/<name> exists. */
 const migration = (name: string) => {
   expect(existsSync(`${MIG}/${name}`), `${MIG}/${name} must exist`).toBe(true);
+
   return name;
 };
+
 const migFile = () => migration(OWN_MIGRATION);
 const sql = () => read(`${MIG}/${migFile()}`);
 const STEP = "Verify tenant isolation (real stack)";
+
 const REALSTACK =
   "tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts";
+
 const DOC = "docs/security/tenant-guard.md";
+
 /** "label :: regex" lines docs/security/tenant-guard.md must match (criteria 7, 11, 12, 14, 15, 17). */
 const DOC_RULES = String.raw`
 12: route and why: function-call, SECURITY DEFINER, NOLOGIN NOBYPASSRLS, no new credential :: (?=[\s\S]*function-call)(?=[\s\S]*SECURITY DEFINER)(?=[\s\S]*NOLOGIN)(?=[\s\S]*NOBYPASSRLS)(?=[\s\S]*no (new )?credential)
@@ -50,7 +58,12 @@ const DOC_RULES = String.raw`
 `
   .trim()
   .split("\n")
-  .map((line) => line.split(" :: ") as [string, string]);
+  .map((line): [string, string] => {
+    const [label, pattern] = line.split(" :: ");
+    assert.ok(label !== undefined && pattern !== undefined, line);
+
+    return [label, pattern];
+  });
 
 describe("#2250 migration text (static)", () => {
   it(`2: supabase/migrations/${OWN_MIGRATION} exists after 20261021064500 with a -- Down: header`, () => {
@@ -63,14 +76,17 @@ describe("#2250 migration text (static)", () => {
       /ALTER\s+DEFAULT\s+PRIVILEGES\s+IN\s+SCHEMA\s+tenant_guard\s+REVOKE\s+EXECUTE\s+ON\s+FUNCTIONS\s+FROM\s+PUBLIC/i,
     );
   });
+
   it(`9: authz.current_tenant_id() is still defined only by ${AUTHZ_FOUNDATION}`, () => {
     const def = /FUNCTION\s+authz\.current_tenant_id\s*\(/i;
     migration(OWN_MIGRATION);
     expect(read(`${MIG}/${migration(AUTHZ_FOUNDATION)}`)).toMatch(def);
+
     // All forward migrations: no later one (including #2250's) may redefine it.
     const defs = readdirSync(MIG)
       .filter((f) => /^\d{14}_.+\.sql$/.test(f))
       .filter((f) => def.test(read(`${MIG}/${f}`)));
+
     // Amended by AL-2675 (WP2b, second release; record D-18): the plan's
     // repoint (5.4) redefines the helper once more, onto the request's tenant
     // header and a live membership. No other migration may, and the guard's
@@ -92,8 +108,9 @@ describe("#2250 CI step (criterion 11)", () => {
       .migrate?.steps ?? [];
 
   it(`'${STEP}' is a blocking migrate step that runs ${REALSTACK} against the job's database`, () => {
+    expect.hasAssertions();
     expectRealstackStep(STEP, [REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
     });
   });
 
@@ -109,12 +126,16 @@ describe("#2250 CI step (criterion 11)", () => {
       GITHUB_ACTIONS: "true",
       GITHUB_JOB: "migrate",
     };
-    env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = env.VITEST = "";
+
+    env.VITEST = "";
+    env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = "";
+
     const r = spawnSync(
       process.execPath,
       ["node_modules/vitest/vitest.mjs", "run", REALSTACK],
-      { env, encoding: "utf8" },
+      { env, encoding: "utf-8" },
     );
+
     expect(r.status).toBe(1);
     expect(r.stdout + r.stderr).toContain("TENANT_GUARD_IT_ADMIN_DATABASE_URL");
   }, 120_000);
@@ -146,8 +167,12 @@ describe("#2250 routed callers (criterion 10)", () => {
           /releaseWorkClaim\(\s*[\w.]+\s*,\s*\{([^}]*)\}/g,
         ),
       ];
+
       expect(calls.length).toBeGreaterThan(0);
-      for (const c of calls) expect(c[1]).toMatch(/\btenantId\b/);
+
+      for (const c of calls) {
+        expect(c[1]).toMatch(/\btenantId\b/);
+      }
     },
   );
 });

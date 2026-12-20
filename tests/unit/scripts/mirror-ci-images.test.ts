@@ -11,7 +11,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const SCRIPT = path.resolve("scripts/github/mirror-ci-images.mjs");
 const TOKEN = "stub-token-4f1d9c2e";
@@ -49,16 +50,22 @@ save();
 process.exit(2);
 `;
 
-type Call = { args: string[]; stdin: string };
-type State = {
-  calls: Call[];
-  manifests: Record<string, string>;
-  sources: Record<string, string>;
-  corrupt: boolean;
-};
+const stateSchema = z.looseObject({
+  calls: z.array(
+    z.looseObject({ args: z.array(z.string()), stdin: z.string() }),
+  ),
+  manifests: z.record(z.string(), z.string()),
+  sources: z.record(z.string(), z.string()),
+  corrupt: z.boolean(),
+});
+
+type State = z.infer<typeof stateSchema>;
+
+type Call = State["calls"][number];
 
 const manifest = (text: string) => {
   const bytes = Buffer.from(text);
+
   return {
     base64: bytes.toString("base64"),
     digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
@@ -67,6 +74,7 @@ const manifest = (text: string) => {
 
 const POSTGRES = manifest('{"schemaVersion":2,"manifests":["postgres"]}');
 const POSTGREST = manifest('{"schemaVersion":2,"manifests":["postgrest"]}');
+
 const LIST = {
   images: [
     {
@@ -81,6 +89,7 @@ const LIST = {
     },
   ],
 };
+
 const PUBLIC_SOURCES = {
   [`public.ecr.aws/docker/library/postgres@${POSTGRES.digest}`]:
     POSTGRES.base64,
@@ -88,8 +97,11 @@ const PUBLIC_SOURCES = {
 };
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
@@ -112,9 +124,10 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
   );
   const listFile = path.join(root, "ci-images.json");
   writeFileSync(listFile, JSON.stringify(list));
+
   const run = (env: Record<string, string> = {}) => {
     const result = spawnSync("node", [SCRIPT, listFile], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
         HOME: root,
@@ -124,15 +137,20 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
         ...env,
       },
     });
+
     return { ...result, output: `${result.stdout}\n${result.stderr}` };
   };
-  const read = () => JSON.parse(readFileSync(stateFile, "utf8")) as State;
+
+  const read = () =>
+    stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf-8")));
+
   return { run, read };
 }
 
 const verbs = (calls: Call[]) => calls.map((call) => call.args[0]);
+
 const copies = (calls: Call[]) =>
-  calls.filter((call) => call.args[0] === "copy").map((call) => call.args);
+  calls.flatMap((call) => (call.args[0] === "copy" ? [call.args] : []));
 
 describe("mirror-ci-images: copies each listed image by digest into the organization's registry", () => {
   it("copies every image with skopeo --all --preserve-digests from its digest, never a tag", () => {
@@ -165,17 +183,21 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
     const box = sandbox();
     expect(box.run().status).toBe(0);
     const calls = box.read().calls.map((call) => call.args.join(" "));
+
     const pairs: [string, string][] = [
       ["ghcr.io/asymmetric-al/core-ci-postgres", POSTGRES.digest],
       ["ghcr.io/asymmetric-al/core-ci-postgrest", POSTGREST.digest],
     ];
+
     for (const [repository, digest] of pairs) {
       const copy = calls.findIndex(
         (call) => call.startsWith("copy") && call.includes(repository),
       );
+
       const readBack = calls.lastIndexOf(
         `inspect --raw --retry-times 3 docker://${repository}@${digest}`,
       );
+
       expect(copy).toBeGreaterThanOrEqual(0);
       expect(readBack).toBeGreaterThan(copy);
     }
@@ -224,6 +246,7 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
         "ghcr.io/asymmetric-al/core-ci-postgrest:v16.4": POSTGREST.base64,
       },
     });
+
     const result = box.run();
     expect(result.status, result.output).toBe(0);
     expect(copies(box.read().calls).map((args) => args.at(-1))).toEqual([
@@ -241,6 +264,7 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
         "ghcr.io/asymmetric-al/core-ci-postgrest:v16.4": POSTGREST.base64,
       },
     });
+
     const result = box.run();
     expect(result.status, result.output).toBe(0);
     const state = box.read();
@@ -255,9 +279,14 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
   it("asks every registry with retries", () => {
     const box = sandbox();
     expect(box.run().status).toBe(0);
-    for (const call of box.read().calls)
-      if (call.args[0] === "inspect" || call.args[0] === "copy")
-        expect(call.args.join(" ")).toContain("--retry-times 3");
+
+    for (const call of box
+      .read()
+      .calls.filter(
+        ({ args }) => args[0] === "inspect" || args[0] === "copy",
+      )) {
+      expect(call.args.join(" ")).toContain("--retry-times 3");
+    }
   });
 });
 
@@ -278,7 +307,11 @@ describe("mirror-ci-images: the token", () => {
       stdin: TOKEN,
     });
     expect(calls.at(-1)?.args).toEqual(["logout", "ghcr.io"]);
-    for (const call of calls) expect(call.args.join(" ")).not.toContain(TOKEN);
+
+    for (const call of calls) {
+      expect(call.args.join(" ")).not.toContain(TOKEN);
+    }
+
     expect(result.output).not.toContain(TOKEN);
   });
 
@@ -287,6 +320,7 @@ describe("mirror-ci-images: the token", () => {
       { REGISTRY_TOKEN: "" },
       { REGISTRY_USER: "" },
     ];
+
     for (const env of blanks) {
       const box = sandbox();
       const result = box.run(env);
@@ -298,7 +332,9 @@ describe("mirror-ci-images: the token", () => {
 });
 
 describe("mirror-ci-images: the list is checked before anything is copied", () => {
-  const entry = LIST.images[0]!;
+  const entry = LIST.images[0];
+  assert.isDefined(entry);
+
   it.each([
     ["an empty list", { images: [] }, "lists no images"],
     [

@@ -1,21 +1,37 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
 
 import { provesRollback } from "../../shared/command-outcome";
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError, logApiError } from "../../shared/http-errors";
+
+export type PublishBodyValue =
+  | boolean
+  | number
+  | string
+  | null
+  | undefined
+  | readonly PublishBodyValue[]
+  | { readonly [key: string]: PublishBodyValue };
+
+export type PublishBodyObject = {
+  readonly [key: string]: PublishBodyValue;
+};
 
 export type FulfilSitePublishInput = {
   intentId: string;
   pageDocId: string | null;
   pageVersionId: string | null;
   pageSlug: string | null;
-  pageBody: Record<string, unknown> | null;
+  pageBody: PublishBodyObject | null;
   pageMediaAssetIds: string[];
   pageReferencedWorkerIds: string[];
   pageReferencedFundIds: string[];
   pageReferencedPagePaths?: string[];
   navigationDocId: string | null;
   navigationUpdatedAt: string | null;
-  navigationBody: Record<string, unknown> | null;
+  navigationBody: PublishBodyObject | null;
   navigationReferencedWorkerIds?: string[];
   navigationReferencedFundIds?: string[];
   navigationReferencedPagePaths?: string[];
@@ -35,61 +51,52 @@ export type FulfilSitePublishResult = {
   alreadyFulfilled: boolean;
 };
 
-type FulfilRpcClient = {
-  rpc: (
-    name: "fulfil_site_publish",
-    params: Record<string, unknown>,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message?: string; details?: string } | null;
-  }>;
-};
+const nonEmptyNullableStringSchema = z.string().min(1).nullable().catch(null);
 
-function parseNullableString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+const finiteNullableNumberSchema = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .min(1)
+      .transform(Number)
+      .refine((value) => Number.isFinite(value)),
+  ])
+  .nullable()
+  .catch(null);
 
-function parseNullableNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.length > 0) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
+const fulfilPayloadSchema = z.object({
+  tenant_id: z.string().min(1),
+  intent_id: z.string().min(1),
+  site_id: z.string().min(1),
+  reach: z.enum(["listed", "link_only"]),
+  page_release_id: nonEmptyNullableStringSchema,
+  navigation_release_id: nonEmptyNullableStringSchema,
+  page_head_revision: finiteNullableNumberSchema,
+  navigation_head_revision: finiteNullableNumberSchema,
+  path: nonEmptyNullableStringSchema,
+  already_fulfilled: z.unknown().optional(),
+});
 
-function parseFulfilPayload(data: unknown): FulfilSitePublishResult {
-  if (!data || typeof data !== "object") {
+function parseFulfilPayload(data: Json): FulfilSitePublishResult {
+  const parsed = fulfilPayloadSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to fulfil site publish");
   }
-  const record = data as Record<string, unknown>;
-  const tenantId = parseNullableString(record.tenant_id);
-  const intentId = parseNullableString(record.intent_id);
-  const siteId = parseNullableString(record.site_id);
-  const reach = record.reach;
-  if (
-    !tenantId ||
-    !intentId ||
-    !siteId ||
-    (reach !== "listed" && reach !== "link_only")
-  ) {
-    throw new ApiHttpError(500, "Failed to fulfil site publish");
-  }
+
   return {
-    tenantId: tenantId.toLowerCase(),
-    intentId: intentId.toLowerCase(),
-    siteId: siteId.toLowerCase(),
-    pageReleaseId:
-      parseNullableString(record.page_release_id)?.toLowerCase() ?? null,
+    tenantId: parsed.data.tenant_id.toLowerCase(),
+    intentId: parsed.data.intent_id.toLowerCase(),
+    siteId: parsed.data.site_id.toLowerCase(),
+    pageReleaseId: parsed.data.page_release_id?.toLowerCase() ?? null,
     navigationReleaseId:
-      parseNullableString(record.navigation_release_id)?.toLowerCase() ?? null,
-    pageHeadRevision: parseNullableNumber(record.page_head_revision),
-    navigationHeadRevision: parseNullableNumber(
-      record.navigation_head_revision,
-    ),
-    reach,
-    path: parseNullableString(record.path),
-    alreadyFulfilled: Boolean(record.already_fulfilled),
+      parsed.data.navigation_release_id?.toLowerCase() ?? null,
+    pageHeadRevision: parsed.data.page_head_revision,
+    navigationHeadRevision: parsed.data.navigation_head_revision,
+    reach: parsed.data.reach,
+    path: parsed.data.path,
+    alreadyFulfilled: Boolean(parsed.data.already_fulfilled),
   };
 }
 
@@ -97,6 +104,7 @@ export async function fulfilSitePublish(
   input: FulfilSitePublishInput,
 ): Promise<FulfilSitePublishResult> {
   const { client, error } = getAdminClient();
+
   if (error || !client) {
     throw new ApiHttpError(
       503,
@@ -104,76 +112,74 @@ export async function fulfilSitePublish(
     );
   }
 
-  const { data, error: rpcError } = await (
-    client as unknown as FulfilRpcClient
-  ).rpc("fulfil_site_publish", {
-    p_intent_id: input.intentId.toLowerCase(),
-    p_page_doc_id: input.pageDocId?.toLowerCase() ?? null,
-    p_page_version_id: input.pageVersionId?.toLowerCase() ?? null,
-    p_page_slug: input.pageSlug,
-    p_page_body: input.pageBody,
-    p_page_media_asset_ids: input.pageMediaAssetIds.map((id) =>
-      id.toLowerCase(),
-    ),
-    p_page_referenced_worker_ids: input.pageReferencedWorkerIds.map((id) =>
-      id.toLowerCase(),
-    ),
-    p_page_referenced_fund_ids: input.pageReferencedFundIds.map((id) =>
-      id.toLowerCase(),
-    ),
-    p_navigation_doc_id: input.navigationDocId?.toLowerCase() ?? null,
-    p_navigation_updated_at: input.navigationUpdatedAt,
-    p_navigation_body: input.navigationBody,
-    p_content_digest: input.contentDigest,
-    p_navigation_referenced_worker_ids: (
-      input.navigationReferencedWorkerIds ?? []
-    ).map((id) => id.toLowerCase()),
-    p_navigation_referenced_fund_ids: (
-      input.navigationReferencedFundIds ?? []
-    ).map((id) => id.toLowerCase()),
-    p_page_referenced_page_paths: input.pageReferencedPagePaths ?? [],
-    p_navigation_referenced_page_paths:
-      input.navigationReferencedPagePaths ?? [],
-  });
+  const { data, error: rpcError } = await client.rpc(
+    "fulfil_site_publish",
+    rpcArgs("fulfil_site_publish", {
+      p_intent_id: input.intentId.toLowerCase(),
+      p_page_doc_id: input.pageDocId?.toLowerCase() ?? null,
+      p_page_version_id: input.pageVersionId?.toLowerCase() ?? null,
+      p_page_slug: input.pageSlug,
+      p_page_body: input.pageBody === null ? null : toJson(input.pageBody),
+      p_page_media_asset_ids: input.pageMediaAssetIds.map((id) =>
+        id.toLowerCase(),
+      ),
+      p_page_referenced_worker_ids: input.pageReferencedWorkerIds.map((id) =>
+        id.toLowerCase(),
+      ),
+      p_page_referenced_fund_ids: input.pageReferencedFundIds.map((id) =>
+        id.toLowerCase(),
+      ),
+      p_navigation_doc_id: input.navigationDocId?.toLowerCase() ?? null,
+      p_navigation_updated_at: input.navigationUpdatedAt,
+      p_navigation_body:
+        input.navigationBody === null ? null : toJson(input.navigationBody),
+      p_content_digest: input.contentDigest,
+      p_navigation_referenced_worker_ids: (
+        input.navigationReferencedWorkerIds ?? []
+      ).map((id) => id.toLowerCase()),
+      p_navigation_referenced_fund_ids: (
+        input.navigationReferencedFundIds ?? []
+      ).map((id) => id.toLowerCase()),
+      p_page_referenced_page_paths: input.pageReferencedPagePaths ?? [],
+      p_navigation_referenced_page_paths:
+        input.navigationReferencedPagePaths ?? [],
+    }),
+  );
 
   if (rpcError) {
     if (rpcError.code === "42501") {
-      throw new ApiHttpError(
-        403,
-        rpcError.message || "Forbidden",
-        undefined,
-        rpcError.details,
-      );
+      throw new ApiHttpError(403, "Forbidden");
     }
+
     if (
       rpcError.code === "22023" ||
       rpcError.code === "22004" ||
       rpcError.code === "23514"
     ) {
-      throw new ApiHttpError(
-        400,
-        rpcError.message || "Invalid publish payload",
-      );
+      throw new ApiHttpError(400, "Invalid publish payload");
     }
+
     if (rpcError.code === "P0002") {
-      throw new ApiHttpError(
-        404,
-        rpcError.message || "Publish intent not found",
-      );
+      throw new ApiHttpError(404, "Publish intent not found");
     }
+
     if (
       rpcError.code === "40001" ||
       rpcError.code === "23505" ||
       rpcError.code === "55006"
     ) {
-      throw new ApiHttpError(409, rpcError.message || "Publish conflict");
+      throw new ApiHttpError(409, "Publish conflict");
     }
+
+    logApiError("cms.publish.fulfil", rpcError);
+
     if (!provesRollback(rpcError.code)) {
       throw new ApiHttpError(
         503,
         "Publish outcome could not be confirmed; retry safely.",
       );
     }
+
     throw new ApiHttpError(500, "Failed to fulfil site publish");
   }
 

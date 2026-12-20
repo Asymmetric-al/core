@@ -1,8 +1,9 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -14,33 +15,40 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 const PR1_MIGRATION =
   "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
+
 const PR2_MIGRATION =
   "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql";
+
 const WAVE3_MIGRATION =
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
 
-async function wave3PolicyName(db: pg.Client) {
+async function wave3PolicyName(db: Client) {
   const result = await db.query<{ polname: string }>(
     `SELECT polname FROM pg_policy
       WHERE polrelid = 'public.workflow_dispatch_requests'::regclass
         AND polname IN ('member_invitation_dispatch_insert', 'tenant_guard_dispatch_insert_allowlist')`,
   );
+
   return result.rows.map((row) => row.polname);
 }
 
 function extractDownSql(filePath: string) {
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
+
   const start = lines.findIndex((line) =>
     /^--\s*(?:--\s*)?Down\s+begins\b/i.test(line.trimStart()),
   );
+
   const end = lines.findIndex(
     (line, index) =>
       index > start && /^--\s*(?:--\s*)?Down\s+ends\b/i.test(line.trimStart()),
   );
-  if (start < 0 || end < 0) {
+
+  if (start === -1 || end === -1) {
     throw new Error(`Could not locate Down block in ${filePath}`);
   }
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^\s*--\s?/, ""))
@@ -53,28 +61,27 @@ function extractDownSql(filePath: string) {
 }
 
 function extractUpBodySql(filePath: string) {
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
-  let commitIndex = -1;
-  for (let i = lines.length - 1; i > beginIndex; i -= 1) {
-    if (/^\s*COMMIT\s*;\s*$/i.test(lines[i]!)) {
-      commitIndex = i;
-      break;
-    }
-  }
-  if (beginIndex < 0 || commitIndex < 0) {
+
+  const commitIndex = lines.findLastIndex(
+    (line, index) => index > beginIndex && /^\s*COMMIT\s*;\s*$/i.test(line),
+  );
+
+  if (beginIndex === -1 || commitIndex === -1) {
     throw new Error(`Could not locate BEGIN/COMMIT body in ${filePath}`);
   }
+
   return lines.slice(beginIndex + 1, commitIndex).join("\n");
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
 function withoutDollarBodies(sql: string) {
-  return sql.replace(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
+  return sql.replaceAll(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
 }
 
 function dropBracketProblems(downSql: string) {
@@ -82,30 +89,47 @@ function dropBracketProblems(downSql: string) {
   const problems: string[] = [];
   let inRole = false;
   let sawSet = false;
+
   for (const stmt of code.split(";")) {
     if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) {
-      if (inRole)
+      if (inRole) {
         problems.push("SET LOCAL ROLE tenant_guard again before RESET ROLE");
+      }
+
       inRole = true;
       sawSet = true;
       continue;
     }
+
     if (/\bRESET\s+ROLE\b/i.test(stmt)) {
-      if (!inRole)
+      if (!inRole) {
         problems.push("RESET ROLE with no SET LOCAL ROLE tenant_guard open");
+      }
+
       inRole = false;
       continue;
     }
+
     const match =
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
-    if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
+
+    if (match && !inRole) {
+      problems.push(`unbracketed DROP ${match[1]}`);
+    }
   }
-  if (!sawSet) problems.push("no SET LOCAL ROLE tenant_guard");
-  if (inRole) problems.push("SET LOCAL ROLE tenant_guard is never reset");
+
+  if (!sawSet) {
+    problems.push("no SET LOCAL ROLE tenant_guard");
+  }
+
+  if (inRole) {
+    problems.push("SET LOCAL ROLE tenant_guard is never reset");
+  }
+
   return problems;
 }
 
-const CREATE_BRACKET_ORDER: Array<[string, RegExp]> = [
+const CREATE_BRACKET_ORDER: [string, RegExp][] = [
   [
     "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard",
     /\bGRANT\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+TO\s+tenant_guard\s*;/gi,
@@ -125,22 +149,32 @@ const CREATE_BRACKET_ORDER: Array<[string, RegExp]> = [
 function createBracketProblems(downSql: string) {
   const code = withoutDollarBodies(downSql);
   const problems: string[] = [];
-  const positions: number[] = [];
+  const positions: { label: string; index: number }[] = [];
+
   for (const [label, pattern] of CREATE_BRACKET_ORDER) {
-    const found = [...code.matchAll(pattern)].map((match) => match.index!);
+    const found = [...code.matchAll(pattern)].map((match) => match.index);
+
     if (found.length !== 1) {
       problems.push(`${label} occurs ${found.length} times, not once`);
     }
-    positions.push(found[0] ?? -1);
+
+    positions.push({ label, index: found[0] ?? -1 });
   }
-  if (problems.length > 0) return problems;
-  for (let i = 1; i < positions.length; i += 1) {
-    if (positions[i]! < positions[i - 1]!) {
-      problems.push(
-        `${CREATE_BRACKET_ORDER[i]![0]} comes before ${CREATE_BRACKET_ORDER[i - 1]![0]}`,
-      );
+
+  if (problems.length > 0) {
+    return problems;
+  }
+
+  let previous;
+
+  for (const position of positions) {
+    if (previous !== undefined && position.index < previous.index) {
+      problems.push(`${position.label} comes before ${previous.label}`);
     }
+
+    previous = position;
   }
+
   return problems;
 }
 
@@ -156,6 +190,7 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
   it("D-18 (AL-2671 lane A3, item 15): the two bracket checks read the statements' order, not only that each is present", () => {
     const drop =
       "DROP FUNCTION IF EXISTS tenant_guard.support_send_reply(uuid);";
+
     expect(
       dropBracketProblems(
         ["RESET ROLE;", "SET LOCAL ROLE tenant_guard;", drop].join("\n"),
@@ -176,8 +211,10 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
         ["SET LOCAL ROLE tenant_guard;", drop, "RESET ROLE;"].join("\n"),
       ),
     ).toEqual([]);
+
     const replace =
       "CREATE OR REPLACE FUNCTION tenant_guard.create_crm_note(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;";
+
     expect(
       createBracketProblems(
         [
@@ -217,10 +254,10 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
 describe.skipIf(!ADMIN_URL)(
   "WP4b Wave 1 (#3128 and #3129) real-stack Down and re-apply round-trip",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeEach(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("BEGIN");
     });
@@ -238,7 +275,7 @@ describe.skipIf(!ADMIN_URL)(
       const upSql = extractUpBodySql(PR2_MIGRATION);
 
       await db.query(extractDownSql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "member_invitation_dispatch_insert",
       ]);
       await db.query(downSql);
@@ -253,6 +290,7 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NULL AS reader_dropped,
            pg_catalog.has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') AS has_create`,
       );
+
       expect(afterDown.rows[0]).toEqual({
         tg_fns: 0,
         fp_rows: 0,
@@ -274,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
            pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NOT NULL AS reader_restored`,
       );
+
       expect(afterReapply.rows[0]).toEqual({
         tg_fns: 18,
         fp_rows: 30,
@@ -281,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await db.query(extractUpBodySql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
     });
@@ -306,6 +345,7 @@ describe.skipIf(!ADMIN_URL)(
              WHERE p.oid = 'tenant_guard.create_crm_note(uuid,uuid,text,text,text,text,text,text,uuid)'::regprocedure) AS note_owner,
            pg_catalog.has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') AS has_create`,
       );
+
       expect(afterDown.rows[0]).toEqual({
         shell_dropped: true,
         dir_dropped: true,
@@ -330,6 +370,7 @@ describe.skipIf(!ADMIN_URL)(
            (SELECT r.rolname FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
              WHERE p.oid = 'tenant_guard.create_crm_note(uuid,uuid,text,text,text,text,text,text,uuid)'::regprocedure) AS note_owner`,
       );
+
       expect(afterReapply.rows[0]).toEqual({
         shell_restored: true,
         dir_restored: true,
@@ -342,14 +383,17 @@ describe.skipIf(!ADMIN_URL)(
     it("D-18 (AL-2671 lane A3, item 16): a staff caller writes a CRM note through public.create_crm_note after #3128's Down and after its Up, and may insert into public.crm_notes directly only after the Down", async () => {
       const id = fixtureIds();
       await db.query(fixtureSql(id));
+
       const asStaff = async (sql: string, params: unknown[]) => {
         await db.query("savepoint act");
+
         try {
           const sessionId = await fixtureSessionId(
             db,
             "authenticated",
             id.UDEV,
           );
+
           await db.query("set local role authenticated");
           await db.query(
             "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
@@ -371,46 +415,59 @@ describe.skipIf(!ADMIN_URL)(
             "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
           );
           await db.query("release savepoint act");
+
           return null;
         } catch (error) {
           await db.query("rollback to savepoint act");
-          return (error as { code?: string }).code ?? "?";
+
+          return isRecord(error) ? (error.code ?? "?") : "?";
         }
       };
+
       const command = (key: string) =>
         asStaff(
           "select public.create_crm_note($1, $2, 'Meeting', 'Summary', 'standard', null, null, null, $3)",
           [id.TA, key, randomUUID()],
         );
+
       const direct = (title: string) =>
         asStaff(
           "insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id) values ($1, $2, 'Body', 'standard', $3)",
           [id.TA, title, id.UDEV],
         );
+
       const notes = async (column: string, value: string) =>
         (
-          await db.query(
+          await db.query<{
+            tenant_id: string;
+            author_profile_id: string | null;
+          }>(
             `select tenant_id, author_profile_id from public.crm_notes where ${column} = $1`,
             [value],
           )
         ).rows;
+
       const written = [{ tenant_id: id.TA, author_profile_id: id.UDEV }];
 
       await db.query(extractDownSql(PR1_MIGRATION));
       const afterDownKey = randomUUID();
-      expect(await command(afterDownKey)).toBeNull();
-      expect(await notes("idempotency_key", afterDownKey)).toEqual(written);
+      await expect(command(afterDownKey)).resolves.toBeNull();
+      await expect(notes("idempotency_key", afterDownKey)).resolves.toEqual(
+        written,
+      );
       const afterDownTitle = `Direct ${randomUUID()}`;
-      expect(await direct(afterDownTitle)).toBeNull();
-      expect(await notes("title", afterDownTitle)).toEqual(written);
+      await expect(direct(afterDownTitle)).resolves.toBeNull();
+      await expect(notes("title", afterDownTitle)).resolves.toEqual(written);
 
       await db.query(extractUpBodySql(PR1_MIGRATION));
       const afterUpKey = randomUUID();
-      expect(await command(afterUpKey)).toBeNull();
-      expect(await notes("idempotency_key", afterUpKey)).toEqual(written);
+      await expect(command(afterUpKey)).resolves.toBeNull();
+      await expect(notes("idempotency_key", afterUpKey)).resolves.toEqual(
+        written,
+      );
       const afterUpTitle = `Direct ${randomUUID()}`;
-      expect(await direct(afterUpTitle)).toBe("42501");
-      expect(await notes("title", afterUpTitle)).toEqual([]);
+      await expect(direct(afterUpTitle)).resolves.toBe("42501");
+      await expect(notes("title", afterUpTitle)).resolves.toEqual([]);
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
@@ -420,7 +477,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(extractUpBodySql(PR1_MIGRATION));
       await db.query(extractUpBodySql(PR2_MIGRATION));
       await db.query(extractUpBodySql(WAVE3_MIGRATION));
-      expect(await wave3PolicyName(db)).toEqual([
+      await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
 
@@ -430,6 +487,7 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('tenant_guard.support_send_reply(uuid,text,text,jsonb,text,text,jsonb)') IS NOT NULL AS pr2_ok,
            pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)') IS NOT NULL AS pr2_worker_ok`,
       );
+
       expect(check.rows[0]).toEqual({
         pr1_ok: true,
         pr2_ok: true,

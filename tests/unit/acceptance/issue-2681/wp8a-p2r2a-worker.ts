@@ -1,10 +1,11 @@
-import { tryClaim, tryReport, type Attempt } from "./wp8a-p2r1a-harness";
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
-  type RpcResponse,
+import { tryClaim, tryReport } from "./wp8a-p2r1a-harness";
+import type { Attempt } from "./wp8a-p2r1a-harness";
+import { runProviderOperation } from "../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
+  RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 
@@ -27,19 +28,31 @@ export async function runWorker(
     args: ProviderOperationRpcArgs[ProviderOperationRpcName],
   ) => {
     if (fn === "claim_provider_operation") {
-      const a = args as ProviderOperationRpcArgs["claim_provider_operation"];
-      return rpcAnswer(await tryClaim(db, a.p_operation_id, a.p_lease_seconds));
+      if (!("p_lease_seconds" in args)) {
+        throw new TypeError("Expected claim arguments");
+      }
+
+      return rpcAnswer(
+        await tryClaim(db, args.p_operation_id, args.p_lease_seconds),
+      );
     }
-    const a =
-      args as ProviderOperationRpcArgs["record_provider_operation_result"];
+
+    if (!("p_attempt" in args)) {
+      throw new TypeError("Expected report arguments");
+    }
+
     await hooks.beforeReport?.();
-    if (hooks.dropReport)
+
+    if (hooks.dropReport) {
       return { data: null, error: { message: "the worker crashed" } };
+    }
+
     return rpcAnswer(
-      await tryReport(db, a.p_operation_id, a.p_attempt, a.p_result),
+      await tryReport(db, args.p_operation_id, args.p_attempt, args.p_result),
     );
   };
-  return runProviderOperation({
+
+  return await runProviderOperation({
     rpc,
     adapter: createStripePaymentAdapter({
       secretKey: "sk_test_provider_fake",

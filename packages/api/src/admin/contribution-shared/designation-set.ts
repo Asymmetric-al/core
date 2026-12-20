@@ -1,8 +1,9 @@
 import {
   normalizeSharedCurrencyCode,
   resolveSharedFundDisplayName,
+  SHARED_FEE_COVER_FUND_NAME,
   SHARED_GENERAL_FUND_NAME,
-} from "./row-contract";
+} from "./fund-display";
 
 import type {
   ContributionDesignationLine,
@@ -39,6 +40,7 @@ export interface DesignationAllocationInput {
   fund_id: string | null;
   missionary_id: string | null;
   memo: string | null;
+  is_fee_cover?: boolean | null;
 }
 
 export interface BuildContributionDesignationSetInput {
@@ -68,30 +70,78 @@ export function deriveFundType(
   if (!fund) {
     return "general";
   }
-  switch (fund.fund_kind) {
-    case "organization":
-    case "other":
-    case "system":
-      return "general";
-    case "missionary":
-      return "missionary";
-    case "campaign":
-      return "campaign";
-    case "project":
-      return "project";
-    default:
-      break;
+
+  if (fund.fund_kind !== null && fund.fund_kind !== undefined) {
+    switch (fund.fund_kind) {
+      case "organization":
+      case "other":
+      case "system": {
+        return "general";
+      }
+
+      case "missionary": {
+        return "missionary";
+      }
+
+      case "campaign": {
+        return "campaign";
+      }
+
+      case "project": {
+        return "project";
+      }
+
+      default: {
+        break;
+      }
+    }
   }
+
   if (fund.missionary_id) {
     return "missionary";
   }
+
   if (fund.start_date || fund.end_date) {
     return "campaign";
   }
+
   if ((fund.goal_amount ?? 0) > 0) {
     return "project";
   }
+
   return "general";
+}
+
+function reservedFeeCoverFund(id: string): DesignationFundInput {
+  return {
+    id,
+    name: SHARED_FEE_COVER_FUND_NAME,
+    missionary_id: null,
+    goal_amount: null,
+    start_date: null,
+    end_date: null,
+    system_purpose: "fee_cover",
+    fund_kind: "system",
+  };
+}
+
+function allocationFund(
+  allocation: DesignationAllocationInput,
+  funds: Map<string, DesignationFundInput>,
+): DesignationFundInput | null {
+  if (!allocation.fund_id) {
+    return null;
+  }
+
+  const fund = funds.get(allocation.fund_id);
+
+  if (fund) {
+    return fund;
+  }
+
+  return allocation.is_fee_cover === true
+    ? reservedFeeCoverFund(allocation.fund_id)
+    : null;
 }
 
 function buildLine(input: {
@@ -142,9 +192,8 @@ export function buildContributionDesignationSet(
 
   if (input.allocations.length > 0) {
     lines = input.allocations.map((allocation) => {
-      const fund = allocation.fund_id
-        ? (input.funds.get(allocation.fund_id) ?? null)
-        : null;
+      const fund = allocationFund(allocation, input.funds);
+
       if (!allocation.fund_id) {
         issues.push(
           `Designation line ${allocation.id} has no fund; donor intent defaulted to ${SHARED_GENERAL_FUND_NAME}.`,
@@ -196,6 +245,7 @@ export function buildContributionDesignationSet(
     (total, line) => total + line.amountCents,
     0,
   );
+
   const reconcilesToGiftAmount =
     totalAmountCents === input.effectiveAmountCents;
 
@@ -220,8 +270,9 @@ export function buildContributionDesignationSet(
 export function summarizeContributionDesignationSet(
   set: ContributionDesignationSet,
 ): SharedContributionDesignationSummary {
-  if (set.lines.length === 1) {
-    const line = set.lines[0]!;
+  const [line] = set.lines;
+
+  if (set.lines.length === 1 && line !== undefined) {
     return {
       fundId: line.fundId,
       fundName: line.fundName,

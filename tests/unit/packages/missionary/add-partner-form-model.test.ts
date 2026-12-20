@@ -49,26 +49,29 @@ describe("packages/missionary/components/add-partner-form-model", () => {
     expect(
       partnerIntent({
         ...VALUES,
-        name: "Alice\u00a0 Johnson\u200b ",
+        name: "Alice\u00A0 Johnson\u200B ",
         phone: " \u2060",
-        location: "Denver,\u3000 CO\ufeff",
+        location: "Denver,\u3000 CO\uFEFF",
       }),
     ).toBe(intent);
+
     for (const changed of [
       { name: "Alice Jonson" },
       { phone: "555 0100" },
       { type: "Individual" as const },
       { frequency: "Monthly" as const },
       { location: "Boulder, CO" },
-    ])
+    ]) {
       expect([changed, partnerIntent({ ...VALUES, ...changed })]).not.toEqual([
         changed,
         intent,
       ]);
+    }
   });
 
   it("leaves a name blank exactly when the database's safety normalization leaves nothing, for every code point alone", () => {
     const wrong: string[] = [];
+
     for (let c = 0x00_01; c <= 0x10_ff_ff; c++) {
       if (c >= 0xd8_00 && c <= 0xdf_ff) {
         continue;
@@ -81,6 +84,7 @@ describe("packages/missionary/components/add-partner-form-model", () => {
         wrong.push(c.toString(16));
       }
     }
+
     expect(wrong).toEqual([]);
   });
 });

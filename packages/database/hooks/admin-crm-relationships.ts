@@ -2,16 +2,142 @@
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorText } from "../http/parse-json-response";
+
 import type {
-  AdminCrmRelationshipsListResponse,
-  CrmRelationshipDomain,
   CrmRelationshipRow,
+  CrmRelationshipReport,
+  CrmRelationshipDomain,
   CrmRelationshipSortField,
 } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
+
+const domainSchema = z.enum([
+  "people",
+  "churches",
+  "organizations",
+  "households",
+  "pledges",
+  "activity",
+]);
+
+const relationshipSchema = z.looseObject({
+  id: z.string(),
+  recordKind: z.enum([
+    "person",
+    "missionary",
+    "church",
+    "organization",
+    "household",
+    "commitment",
+    "activity",
+  ]),
+  recordId: z.string(),
+  donorId: z.string().nullable(),
+  domain: domainSchema,
+  displayName: z.string(),
+  secondaryLabel: z.string().nullable(),
+  relationshipKind: z.string(),
+  status: z.string().nullable(),
+  location: z.string().nullable(),
+  sourceSystem: z.enum([
+    "Asym CRM",
+    "Asym finance summary",
+    "Asym member care",
+  ]),
+  authorityScope: z.enum([
+    "crm_relationship",
+    "finance_summary",
+    "member_care",
+    "care_excluded",
+  ]),
+  authorityLabel: z.string(),
+  memberCount: z.number().nullable(),
+  commitmentAmountCents: z.number().nullable(),
+  commitmentCurrency: z.string().nullable(),
+  commitmentFrequency: z.string().nullable(),
+  lastActivityAt: z.string().nullable(),
+  primaryContactName: z.string().nullable(),
+  tenantId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  dedupeKey: z.string().nullable(),
+}) satisfies z.ZodType<CrmRelationshipRow>;
+
+const summarySchema = z.looseObject({
+  generatedAt: z.string().optional(),
+  sourceSystems: z.looseObject({
+    auth: z.string(),
+    crm: z.string(),
+    finance: z.string(),
+    care: z.string(),
+  }),
+  totalRows: z.number(),
+  domainCounts: z.looseObject({
+    people: z.number(),
+    churches: z.number(),
+    organizations: z.number(),
+    households: z.number(),
+    pledges: z.number(),
+    activity: z.number(),
+  }),
+  activeCommitments: z.looseObject({
+    pledgeCount: z.number(),
+    monthlyByCurrency: z.array(
+      z.looseObject({
+        currency: z.string(),
+        monthlyCents: z.number(),
+        pledgeCount: z.number(),
+      }),
+    ),
+    unknownFrequencyCount: z.number(),
+  }),
+  householdCount: z.number(),
+  recentActivityCount: z.number(),
+  duplicateCompanyCandidates: z.number(),
+  duplicatePersonCandidates: z.number(),
+  excludedCareActivityCount: z.number(),
+}) satisfies z.ZodType<CrmRelationshipReport>;
+
+const relationshipsSchema = z.array(relationshipSchema);
+
+const pageSchema = z.looseObject({
+  mode: z.enum(["local", "live"]),
+  configured: z.boolean(),
+  missing: z.array(z.string()),
+  rows: z.array(relationshipSchema.partial().required({ id: true })),
+  nextCursor: z.string().nullish(),
+  hasMore: z.boolean().optional(),
+  totalCount: z.number().optional(),
+  limit: z.number().optional(),
+  sort: z
+    .looseObject({
+      field: z.enum([
+        "updatedAt",
+        "createdAt",
+        "displayName",
+        "domain",
+        "status",
+        "lastActivityAt",
+        "commitmentAmountCents",
+      ]),
+      direction: z.enum(["asc", "desc"]),
+    })
+    .optional(),
+  filters: z
+    .looseObject({
+      search: z.string().nullable(),
+      domains: z.array(domainSchema),
+    })
+    .optional(),
+  report: summarySchema.partial().required({ totalRows: true }).nullable(),
+  rollback: z.looseObject({ existingCrmPath: z.literal("/crm") }).optional(),
+});
 
 const CRM_RELATIONSHIPS_QUERY_KEY = ["admin", "crm", "relationships"] as const;
 
@@ -41,32 +167,45 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
   return debouncedValue;
 }
 
-function mapSortField(sorting: SortingState): {
+type CrmRelationshipSortOrder = {
   dir: "asc" | "desc";
   sort: CrmRelationshipSortField;
-} {
+};
+
+function mapSortField(sorting: SortingState): CrmRelationshipSortOrder {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc", sort: "updatedAt" };
   }
 
   switch (primary.id) {
-    case "displayName":
+    case "displayName": {
       return { dir: primary.desc ? "desc" : "asc", sort: "displayName" };
-    case "domain":
+    }
+
+    case "domain": {
       return { dir: primary.desc ? "desc" : "asc", sort: "domain" };
-    case "status":
+    }
+
+    case "status": {
       return { dir: primary.desc ? "desc" : "asc", sort: "status" };
-    case "lastActivityAt":
+    }
+
+    case "lastActivityAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "lastActivityAt" };
-    case "commitmentAmountCents":
+    }
+
+    case "commitmentAmountCents": {
       return {
         dir: primary.desc ? "desc" : "asc",
         sort: "commitmentAmountCents",
       };
-    case "updatedAt":
-    default:
+    }
+
+    default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
+    }
   }
 }
 
@@ -85,9 +224,11 @@ function buildRelationshipsSearchParams({
   const sort = mapSortField(sorting);
 
   searchParams.set("limit", "50");
+
   if (after) {
     searchParams.set("after", after);
   }
+
   searchParams.set("sort", sort.sort);
   searchParams.set("dir", sort.dir);
 
@@ -100,14 +241,6 @@ function buildRelationshipsSearchParams({
   }
 
   return searchParams;
-}
-
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
 }
 
 async function fetchCrmRelationships({
@@ -129,6 +262,7 @@ async function fetchCrmRelationships({
     search,
     sorting,
   });
+
   const response = await ownApiFetch(
     `/api/admin/crm/relationships?${searchParams}`,
     {
@@ -142,42 +276,42 @@ async function fetchCrmRelationships({
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to load CRM relationships (${response.status})`,
       ),
     );
   }
 
-  return (await response.json()) as AdminCrmRelationshipsListResponse;
+  return pageSchema.parse(await response.json());
 }
 
 export function useAdminCrmRelationshipsGrid() {
   const [search, setSearch] = React.useState("");
   const [domains, setDomains] = React.useState<CrmRelationshipDomain[]>([]);
+
   // Newest activity first; Updated stays one click away in View.
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "lastActivityAt", desc: true },
   ]);
+
   const debouncedSearch = useDebouncedValue(search, 250);
+
   // Toggling appends/removes domains, so the raw array's order depends on the
   // toggle sequence. Normalize the key to a sorted serialization so equivalent
   // selections (e.g. people+churches vs churches+people) share one cache entry.
-  const domainsKey = React.useMemo(
-    () => [...domains].sort().join(","),
-    [domains],
-  );
+  const selectedDomains = React.useMemo(() => [...domains].sort(), [domains]);
 
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
     queryKey: [
       ...CRM_RELATIONSHIPS_QUERY_KEY,
-      { domains: domainsKey, search: debouncedSearch, sorting },
+      { domains: selectedDomains, search: debouncedSearch, sorting },
     ],
     queryFn: ({ signal, pageParam }) =>
       fetchCrmRelationships({
-        domains,
+        domains: selectedDomains,
         after: pageParam,
         search: debouncedSearch,
         signal,
@@ -203,17 +337,24 @@ export function useAdminCrmRelationshipsGrid() {
   const clearDomains = React.useCallback(() => setDomains([]), []);
 
   const firstPage = relationshipsQuery.data?.pages[0];
-  const relationships = React.useMemo(
-    () =>
-      (relationshipsQuery.data?.pages ?? []).flatMap(
-        (page) => page.rows,
-      ) as CrmRelationshipRow[],
-    [relationshipsQuery.data],
-  );
+
+  const grid = React.useMemo(() => {
+    const relationships = (relationshipsQuery.data?.pages ?? []).flatMap(
+      (page) => page.rows,
+    );
+
+    const complete = relationshipsSchema.safeParse(relationships);
+
+    return complete.success
+      ? { relationships: complete.data, hasIncompleteRows: false as const }
+      : { relationships, hasIncompleteRows: true as const };
+  }, [relationshipsQuery.data]);
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
+
   const loadMore = React.useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
+      runDetached(fetchNextPage());
     }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
@@ -231,7 +372,7 @@ export function useAdminCrmRelationshipsGrid() {
     onRefresh: relationshipsQuery.refetch,
     onSearchChange: setSearch,
     onSortingChange: setSorting,
-    relationships,
+    ...grid,
     report: firstPage?.report ?? null,
     rollback: firstPage?.rollback,
     search,

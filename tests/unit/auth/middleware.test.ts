@@ -1,9 +1,9 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 
@@ -26,27 +26,22 @@ function membershipFor(role: "donor" | "staff" | "missionary"): AuthMembership {
 type MockCookieToSet = {
   name: string;
   value: string;
-  options?: Record<string, unknown>;
+  options?: Partial<
+    import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
+  >;
 };
 
 // Stable object identity for hoisted mock factory (reassigning `let` can desync the mock).
-const mockSupabaseConfig = {
-  url: null as string | null,
-  key: null as string | null,
-  keyType: null as "anon" | "publishable" | null,
-};
+
 const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
   supabaseCookiesToSetRef: {
     cookies: [] as MockCookieToSet[],
-    headers: {} as Record<string, string>,
+    headers: {},
   },
   supabaseSessionRef: { userId: null as string | null },
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => mockSupabaseConfig,
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The middleware must forward refresh writes and response headers supplied through setAll during getUser, which an empty local session cannot trigger.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -85,7 +80,6 @@ const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
 
 const originalE2EAuthBypass = process.env.E2E_AUTH_BYPASS;
-const originalNodeEnv = process.env.NODE_ENV;
 const originalE2ESecret = process.env.E2E_AUTH_SECRET;
 const originalE2EAllowlist = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
 
@@ -94,60 +88,48 @@ function createRequest(
   cookieMap?: Record<string, string>,
   hostHeader?: string,
 ) {
-  const nextUrl = new URL(`https://example.org${pathname}`);
-  (nextUrl as URL & { clone: () => URL }).clone = () =>
-    new URL(nextUrl.toString());
-
   const headers = new Headers();
+
   if (hostHeader) {
     headers.set("host", hostHeader);
   }
 
-  return {
-    url: nextUrl.href,
-    method: "GET",
-    nextUrl,
+  const request = new NextRequest(new URL(`https://example.org${pathname}`), {
     headers,
-    cookies: {
-      get: vi.fn((name: string) =>
-        cookieMap && name in cookieMap
-          ? { name, value: cookieMap[name]! }
-          : undefined,
-      ),
-      getAll: vi.fn(() => []),
-      set: vi.fn(),
-    },
-  } as never;
+  });
+
+  for (const [name, value] of Object.entries(cookieMap ?? {})) {
+    request.cookies.set(name, value);
+  }
+
+  return request;
 }
 
 function mockNoConfig() {
-  mockSupabaseConfig.url = null;
-  mockSupabaseConfig.key = null;
-  mockSupabaseConfig.keyType = null;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
   supabaseCookiesToSetRef.cookies = [];
   supabaseCookiesToSetRef.headers = {};
   supabaseSessionRef.userId = null;
 }
 
 function mockConfigWithUser(userId: string | null = "user_123") {
-  mockSupabaseConfig.url = "https://example.supabase.co";
-  mockSupabaseConfig.key = "anon-key";
-  mockSupabaseConfig.keyType = "anon";
+  stubSupabasePublicEnv();
   supabaseSessionRef.userId = userId;
 }
 
 describe("createAuthMiddleware", () => {
   beforeEach(() => {
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = "middleware-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockNoConfig();
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = originalE2ESecret;
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalE2EAllowlist;
   });
@@ -158,6 +140,7 @@ describe("createAuthMiddleware", () => {
       { name: "sb-session.0", value: "fresh" },
     ];
     supabaseCookiesToSetRef.headers = { "Cache-Control": "private, no-store" };
+
     const request = new NextRequest("https://example.org/donor-dashboard", {
       headers: { cookie: "sb-session.0=stale" },
     });
@@ -180,9 +163,11 @@ describe("createAuthMiddleware", () => {
     "sets the surface's role class on %s, overwriting a client-sent value (AL-2675)",
     async (pathname) => {
       mockConfigWithUser();
+
       const resolveUserRole = vi.fn(async () => ({
         memberships: [membershipFor("donor")],
       }));
+
       const request = new NextRequest(`https://example.org${pathname}`, {
         headers: { "x-asym-role-class": "staff" },
       });
@@ -198,17 +183,17 @@ describe("createAuthMiddleware", () => {
       expect(
         response.headers.get("x-middleware-request-x-asym-role-class"),
       ).toBe("donor");
-      if (pathname.startsWith("/api/"))
-        expect(resolveUserRole).not.toHaveBeenCalled();
-      else
-        expect(resolveUserRole).toHaveBeenCalledWith(
-          expect.objectContaining({ roleClass: "donor" }),
-        );
+
+      const donorCall = [expect.objectContaining({ roleClass: "donor" })];
+      expect(resolveUserRole.mock.calls).toEqual(
+        pathname.startsWith("/api/") ? [] : [donorCall],
+      );
     },
   );
 
   it("removes a client-sent role class when the proxy has none", async () => {
     mockConfigWithUser();
+
     const request = new NextRequest("https://example.org/anything", {
       headers: { "x-asym-role-class": "staff" },
     });
@@ -225,6 +210,7 @@ describe("createAuthMiddleware", () => {
 
   it("redirects unauthenticated page requests to login with next param", async () => {
     mockConfigWithUser(null);
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/register", "/auth/callback"],
       protectedRoutePrefixes: ["/"],
@@ -252,6 +238,7 @@ describe("createAuthMiddleware", () => {
 
   it("allows requests to auth routes without redirecting", async () => {
     mockConfigWithUser();
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -264,6 +251,7 @@ describe("createAuthMiddleware", () => {
 
   it("redirects to login from protected route when no session", async () => {
     mockConfigWithUser(null);
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/register", "/auth/callback"],
       protectedRoutePrefixes: ["/"],
@@ -282,6 +270,7 @@ describe("createAuthMiddleware", () => {
   it("accepts legacy E2E auth cookie when bypass is enabled and role is allowed", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
     mockConfigWithUser(null);
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       protectedRoutePrefixes: ["/donor-dashboard"],
@@ -289,22 +278,26 @@ describe("createAuthMiddleware", () => {
       allowedRoles: ["donor", "super_admin"],
       resolveUserRole: async () => null,
     });
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
       tenantId: null,
     });
+
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: cookieValue,
+        asym_e2e_auth: cookieValue,
       }),
     );
+
     expect(response.status).toBe(200);
   });
 
   it("accepts surface E2E auth cookie when bypass is enabled and role is allowed", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
     mockConfigWithUser(null);
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
@@ -334,13 +327,15 @@ describe("createAuthMiddleware", () => {
 
   it("redirects valid surface E2E auth cookie when bypass is unset in development", async () => {
     delete process.env.E2E_AUTH_BYPASS;
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockConfigWithUser(null);
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
       tenantId: null,
     });
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       protectedRoutePrefixes: ["/donor-dashboard"],
@@ -367,15 +362,17 @@ describe("createAuthMiddleware", () => {
 
   it("redirects valid surface E2E auth cookie when bypass is false against a non-allowlisted datasource", async () => {
     process.env.E2E_AUTH_BYPASS = "false";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockConfigWithUser(null);
-    mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
       tenantId: null,
     });
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       protectedRoutePrefixes: ["/donor-dashboard"],
@@ -403,6 +400,7 @@ describe("createAuthMiddleware", () => {
   it("rejects E2E auth cookie when role is not allowed", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
     mockConfigWithUser(null);
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       protectedRoutePrefixes: ["/donor-dashboard"],
@@ -410,22 +408,26 @@ describe("createAuthMiddleware", () => {
       allowedRoles: ["donor", "super_admin"],
       resolveUserRole: async () => null,
     });
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-admin-user",
       role: "admin",
       tenantId: null,
     });
+
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: cookieValue,
+        asym_e2e_auth: cookieValue,
       }),
     );
+
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toContain("/login");
   });
 
   it("allows auth route request when session present", async () => {
     mockConfigWithUser();
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -438,6 +440,7 @@ describe("createAuthMiddleware", () => {
 
   it("redirects a signed-in visitor away from an auth route when redirectAuthenticatedTo is set", async () => {
     mockConfigWithUser();
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -461,6 +464,7 @@ describe("createAuthMiddleware", () => {
         options: { path: "/", httpOnly: true },
       },
     ];
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -494,6 +498,7 @@ describe("createAuthMiddleware", () => {
         Expires: "0",
         Pragma: "no-cache",
       };
+
       const middleware = createAuthMiddleware({
         publicRoutes: ["/login"],
         protectedRoutePrefixes: ["/donor-dashboard"],
@@ -516,6 +521,7 @@ describe("createAuthMiddleware", () => {
 
   it("honours a safe next param when redirecting a signed-in visitor off an auth route", async () => {
     mockConfigWithUser();
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -534,6 +540,7 @@ describe("createAuthMiddleware", () => {
 
   it("ignores an off-origin next param when redirecting a signed-in visitor", async () => {
     mockConfigWithUser();
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -552,6 +559,7 @@ describe("createAuthMiddleware", () => {
 
   it("redirects a signed-in wrong-role visitor without entering an auth loop", async () => {
     mockConfigWithUser("user_donor");
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/no-access"],
       protectedRoutePrefixes: ["/"],
@@ -577,6 +585,7 @@ describe("createAuthMiddleware", () => {
     // the redirect off `userId` would bounce the e2e suite off /login.
     mockConfigWithUser(null);
     process.env.E2E_AUTH_BYPASS = "true";
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register", "/auth/callback"],
       loginPath: "/login",
@@ -590,6 +599,7 @@ describe("createAuthMiddleware", () => {
 
   it("uses only nextUrl.origin for redirect (no open redirect)", async () => {
     mockNoConfig();
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/register", "/auth/callback"],
       loginPath: "/login",
@@ -598,22 +608,23 @@ describe("createAuthMiddleware", () => {
     const request = createRequest("/reports");
     const response = await middleware(request);
 
-    if (response.status === 307) {
-      const location = response.headers.get("location") ?? "";
-      expect(location).toMatch(/^https:\/\/example\.org\/login/);
-      expect(location).not.toMatch(/^https:\/\/evil\.com/);
-    }
+    expect(response.status).toBe(307);
+    const location = response.headers.get("location");
+    expect(location).toMatch(/^https:\/\/example\.org\/login/);
+    expect(location).not.toMatch(/^https:\/\/evil\.com/);
   });
 
   it("allows protected routes when E2E bypass cookie is present (no Supabase user)", async () => {
     process.env.E2E_AUTH_BYPASS = "true";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockConfigWithUser(null);
+
     const e2eValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
       tenantId: null,
     });
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login", "/register"],
       protectedRoutePrefixes: ["/donor-dashboard"],
@@ -622,7 +633,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: e2eValue,
+        asym_e2e_auth: e2eValue,
       }),
     );
 
@@ -631,19 +642,20 @@ describe("createAuthMiddleware", () => {
 
   it("throws before serving when bypass is enabled against a non-allowlisted datasource", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockConfigWithUser(null);
     // Point at a production-looking ref that is NOT in the allowlist.
-    mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
+
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
+
     const middleware = createAuthMiddleware({
       publicRoutes: ["/login"],
       protectedRoutePrefixes: ["/donor-dashboard"],
       loginPath: "/login",
     });
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
@@ -684,7 +696,7 @@ describe("preview role-gate diagnostics", () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "false");
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("VERCEL_TARGET_ENV", "preview");
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockReturnValue(undefined);
   });
 
   afterEach(() => {
@@ -703,13 +715,15 @@ describe("preview role-gate diagnostics", () => {
           options: { path: "/", httpOnly: true, sameSite: "lax" },
         },
       ];
+
       const middleware = middlewareFor({
         memberships: [membershipFor("donor")],
       });
 
       const response = await middleware(
-        createRequest(pathname + "?private=secret-query"),
+        createRequest(`${pathname}?private=secret-query`),
       );
+
       expect(response.status).toBe(307);
       expect(response.headers.get("location")).toBe(
         "https://example.org/no-access",
@@ -742,9 +756,11 @@ describe("preview role-gate diagnostics", () => {
           options: { path: "/", httpOnly: true },
         },
       ];
+
       const middleware = middlewareFor({
         memberships: [membershipFor("donor")],
       });
+
       const response = await middleware(createRequest(pathname));
       expect(response.status).toBe(307);
       expect(response.headers.get("location")).toBe(
@@ -753,7 +769,7 @@ describe("preview role-gate diagnostics", () => {
       expect(response.cookies.get("sb-access-token")?.value).toBe(
         "private-refresh-cookie",
       );
-      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(console.warn).toHaveBeenCalledOnce();
     },
   );
 
@@ -761,9 +777,11 @@ describe("preview role-gate diagnostics", () => {
     "keeps %s denied but silent when production contradicts a preview target",
     async (pathname) => {
       vi.stubEnv("VERCEL_ENV", "production");
+
       const middleware = middlewareFor({
         memberships: [membershipFor("donor")],
       });
+
       const response = await middleware(createRequest(pathname));
       expect(response.status).toBe(307);
       expect(response.headers.get("location")).toBe(
@@ -779,6 +797,7 @@ describe("preview role-gate diagnostics", () => {
       const allowed = await middlewareFor({
         memberships: [membershipFor("staff")],
       })(createRequest(pathname));
+
       expect(allowed.status).toBe(pathname === "/login" ? 307 : 200);
       expect(allowed.headers.get("location")).toBe(
         pathname === "/login" ? "https://example.org/crm" : null,
@@ -882,6 +901,7 @@ describe("edge role enforcement", () => {
 
   it("sends an anonymous visitor on a protected home page to login", async () => {
     mockConfigWithUser(null);
+
     const middleware = missionaryLikeMiddleware(async () => ({
       memberships: [membershipFor("missionary")],
     }));

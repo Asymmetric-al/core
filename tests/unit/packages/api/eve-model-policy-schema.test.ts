@@ -36,7 +36,7 @@ describe("Eve model-policy schemas", () => {
       reasoning: "medium",
       fallbackProviderId: "partner-gpu",
       budget: { maxUsdMicros: 750_000 },
-      evalGate: { suiteId: "security", minimumScoreBps: 9_750 },
+      evalGate: { suiteId: "security", minimumScoreBps: 9750 },
     };
     policy.roles.review.fallbacks.push({
       route: "direct_provider",
@@ -72,7 +72,7 @@ describe("Eve model-policy schemas", () => {
     expect(
       mutateEveModelPolicySchema.safeParse({
         ...base,
-        additionalRequests: 1_001,
+        additionalRequests: 1001,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       }).success,
     ).toBe(false);
@@ -88,7 +88,8 @@ describe("Eve model-policy schemas", () => {
         expiresAt: new Date(Date.now() - 60_000).toISOString(),
       }).success,
     ).toBe(false);
-    for (const overrideId of [undefined, "press-1"])
+
+    for (const overrideId of [undefined, "press-1"]) {
       expect(
         mutateEveModelPolicySchema.safeParse({
           ...base,
@@ -96,5 +97,6 @@ describe("Eve model-policy schemas", () => {
           expiresAt: new Date(Date.now() + 60_000).toISOString(),
         }).success,
       ).toBe(false);
+    }
   });
 });

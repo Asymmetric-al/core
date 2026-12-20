@@ -18,6 +18,7 @@ export type NeedsYouItem = {
 
 /** Gifts newer than this count as "recent" and worth a thank-you. */
 const THANK_WINDOW_DAYS = 14;
+
 /** A monthly gift is late once a full cycle and a few days have passed. */
 const LATE_AFTER_DAYS = 35;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ const DAY = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
 });
+
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
@@ -35,6 +37,7 @@ const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
  */
 function giftTime(value: string): number {
   const match = DATE_ONLY.exec(value);
+
   return match
     ? new Date(
         Number(match[1]),
@@ -65,6 +68,40 @@ function partnerHref(partnerId: string) {
 }
 
 /**
+ * Settled gifts, newest first, with the partner's name. Gifts from partners
+ * who give anonymously arrive without a partner id and stay anonymous.
+ */
+export function recentGifts(
+  snapshot: MissionaryPortalSnapshot | undefined | null,
+  limit = 5,
+): RecentGift[] {
+  const partners = new Map(
+    (snapshot?.donorRelationships ?? []).map((partner) => [
+      partner.id,
+      partner,
+    ]),
+  );
+
+  return [...(snapshot?.recentGifts ?? [])]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, limit)
+    .map((gift) => {
+      const partner = gift.donorId ? partners.get(gift.donorId) : undefined;
+
+      return {
+        id: gift.id,
+        partnerId: partner ? partner.id : null,
+        name: partner?.displayName ?? "Anonymous partner",
+        amountCents: gift.amountCents,
+        currency: gift.currency,
+        date: gift.date,
+        avatarUrl: partner?.avatarUrl ?? null,
+        recurring: gift.type === "Recurring",
+      };
+    });
+}
+
+/**
  * The home page's "Needs you" list: overdue tasks, recurring gifts that
  * haven't arrived, recent gifts to thank, and people waiting to follow. Most
  * urgent first; each item says what to do.
@@ -82,19 +119,25 @@ export function buildNeedsYou({
   /** Short day label ("Nov 5"); pass the app's hydration-safe formatter. */
   formatDay?: (value: string) => string;
 }): NeedsYouItem[] {
-  if (!snapshot) return [];
+  if (!snapshot) {
+    return [];
+  }
+
   const items: NeedsYouItem[] = [];
 
   const overdue = buildMissionaryDashboardView(snapshot, now)
     .pendingTasks.filter((task) => task.overdue)
     .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
-  if (overdue.length > 0) {
+
+  const oldestOverdue = overdue[0];
+
+  if (oldestOverdue) {
     items.push({
       id: "overdue-tasks",
       kind: "overdue-tasks",
       tone: "urgent",
       title: `${overdue.length} overdue ${overdue.length === 1 ? "task" : "tasks"}`,
-      detail: `Oldest: ${overdue[0]!.title}`,
+      detail: `Oldest: ${oldestOverdue.title}`,
       href: "/tasks",
       action: "Open tasks",
     });
@@ -102,15 +145,18 @@ export function buildNeedsYou({
 
   const partners = snapshot.donorRelationships ?? [];
   const lateBefore = now.getTime() - LATE_AFTER_DAYS * DAY_MS;
+
   for (const partner of partners) {
     if (!partner.hasActivePledge || !BEHIND_STATUSES.has(partner.status)) {
       continue;
     }
+
     // A gift inside the last cycle means it did arrive, whatever the
     // stored status says.
     if (partner.lastGiftAt && giftTime(partner.lastGiftAt) >= lateBefore) {
       continue;
     }
+
     items.push({
       id: `behind-${partner.id}`,
       kind: "behind",
@@ -131,15 +177,26 @@ export function buildNeedsYou({
   const since = now.getTime() - THANK_WINDOW_DAYS * DAY_MS;
   const gifts = recentGifts(snapshot, Number.POSITIVE_INFINITY);
   const thanked = new Set<string>();
+
   for (const [index, gift] of gifts.entries()) {
-    if (giftTime(gift.date) < since) break;
-    if (!gift.partnerId || thanked.has(gift.partnerId)) continue;
+    if (giftTime(gift.date) < since) {
+      break;
+    }
+
+    if (!gift.partnerId || thanked.has(gift.partnerId)) {
+      continue;
+    }
+
     const firstMonthly =
       gift.recurring &&
       !gifts
         .slice(index + 1)
         .some((older) => older.partnerId === gift.partnerId && older.recurring);
-    if (gift.recurring && !firstMonthly) continue;
+
+    if (gift.recurring && !firstMonthly) {
+      continue;
+    }
+
     thanked.add(gift.partnerId);
     const amount = formatCents(gift.amountCents, gift.currency);
     items.push({
@@ -183,45 +240,13 @@ export function buildNeedsYou({
   return items;
 }
 
-/**
- * Settled gifts, newest first, with the partner's name. Gifts from partners
- * who give anonymously arrive without a partner id and stay anonymous.
- */
-export function recentGifts(
-  snapshot: MissionaryPortalSnapshot | undefined | null,
-  limit = 5,
-): RecentGift[] {
-  const partners = new Map(
-    (snapshot?.donorRelationships ?? []).map((partner) => [
-      partner.id,
-      partner,
-    ]),
-  );
-  return [...(snapshot?.recentGifts ?? [])]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, limit)
-    .map((gift) => {
-      const partner = gift.donorId ? partners.get(gift.donorId) : undefined;
-      return {
-        id: gift.id,
-        partnerId: partner ? partner.id : null,
-        name: partner?.displayName ?? "Anonymous partner",
-        amountCents: gift.amountCents,
-        currency: gift.currency,
-        date: gift.date,
-        avatarUrl: partner?.avatarUrl ?? null,
-        recurring: gift.type === "Recurring",
-      };
-    });
-}
-
-const POST_TYPE_LABELS: Record<string, string> = {
-  "Prayer Request": "Prayer request",
-};
+const POST_TYPE_LABELS = new Map<string, string>([
+  ["Prayer Request", "Prayer request"],
+]);
 
 /** Post types read in sentence case ("Prayer request"). */
 export function postTypeLabel(postType: string) {
-  return POST_TYPE_LABELS[postType] ?? postType;
+  return POST_TYPE_LABELS.get(postType) ?? postType;
 }
 
 /** Partners with an active recurring gift, anonymous ones included. */
@@ -230,8 +255,7 @@ export function monthlyPartnerCount(
 ) {
   return (
     snapshot?.support?.monthlyPartnerCount ??
-    (snapshot?.donorRelationships ?? []).filter(
-      (partner) => partner.hasActivePledge,
-    ).length
+    snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
+      .length
   );
 }

@@ -35,6 +35,7 @@ export function TeamList() {
   const editingTeam = editor.record;
 
   const rows = teams.data;
+
   const listState = {
     isLoading: teams.isLoading,
     isError: teams.isError,
@@ -42,6 +43,7 @@ export function TeamList() {
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (team: SupportTeam) => {
     await confirm({
       title: `Delete the ${team.name} team?`,
@@ -121,7 +123,9 @@ export function TeamList() {
                     <SettingsIconButton
                       label={`Delete ${team.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(team)}
+                      onClick={() => {
+                        handleDelete(team).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

@@ -21,7 +21,9 @@ export async function seedDirectory(db: pg.Client) {
     "/storage/v1/object/cms-media/",
     process.env.NEXT_PUBLIC_SUPABASE_URL,
   );
+
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
   if (
     !key ||
     storage.protocol !== "http:" ||
@@ -30,17 +32,25 @@ export async function seedDirectory(db: pg.Client) {
   ) {
     throw new Error("The fixture requires a local release stack.");
   }
-  const marker = await db.query("SELECT platform.environment_kind() AS kind");
-  if (marker.rows[0]?.kind !== "disposable")
+
+  const marker = await db.query<{ kind: string | null }>(
+    "SELECT platform.environment_kind() AS kind",
+  );
+
+  if (marker.rows[0]?.kind !== "disposable") {
     throw new Error("The fixture requires a disposable database.");
+  }
+
   const giving = await createGivingWorld(db, journeyAccounts());
   const world = await seedReleaseWorld(db, giving);
   const assets = [];
+
   for (let i = 0; i < SEED_WORKER_PAGES; i++) {
     const asset = randomUUID();
     const objectKey = `${world.tenant}/${asset}/w960.png`;
     const width = 960;
     const height = 540;
+
     const png = await sharp({
       create: {
         width,
@@ -51,10 +61,11 @@ export async function seedDirectory(db: pg.Client) {
     })
       .png()
       .toBuffer();
+
     const response = await fetch(new URL(objectKey, storage), {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(15_000),
       headers: {
         apikey: key,
         Authorization: `Bearer ${key}`,
@@ -62,9 +73,13 @@ export async function seedDirectory(db: pg.Client) {
       },
       body: new Uint8Array(png),
     });
+
     await response.arrayBuffer();
-    if (response.status !== 200)
+
+    if (response.status !== 200) {
       throw new Error(`Fixture upload returned ${response.status}.`);
+    }
+
     const variants = {
       w960: {
         key: objectKey,
@@ -74,6 +89,7 @@ export async function seedDirectory(db: pg.Client) {
         mime_type: "image/png",
       },
     };
+
     await db.query(
       `INSERT INTO public.media_assets
         (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,variants,created_by)
@@ -92,6 +108,7 @@ export async function seedDirectory(db: pg.Client) {
     );
     assets.push(asset);
   }
+
   const release = await insertRelease(db, world, {
     tenant: world.tenant,
     site: world.site,
@@ -99,10 +116,12 @@ export async function seedDirectory(db: pg.Client) {
     kind: "page",
     body: directoryBody(assets),
   });
+
   await db.query(
     `INSERT INTO public.media_uses(tenant_id,asset_id,release_id,created_by)
      SELECT $1, asset_id, $3, $4 FROM unnest($2::uuid[]) AS asset_id`,
     [world.tenant, assets, release, world.user],
   );
+
   return world;
 }

@@ -4,9 +4,11 @@ import {
   crmReportExportHref,
   crmReportPeriodRange,
   useAdminCrmReport,
-  type CrmReportGroup,
-  type CrmReportPeriodKey,
-  type CrmReportSelection,
+} from "@asym/database/hooks";
+import type {
+  CrmReportGroup,
+  CrmReportPeriodKey,
+  CrmReportSelection,
 } from "@asym/database/hooks";
 import {
   MetricCard,
@@ -41,12 +43,14 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { FundsGrid } from "./funds-grid";
 import { GivingSummaryDialog } from "./giving-summary-dialog";
 import {
   buildGivingSummaryText,
+  readReportCompleteness,
   reportCurrency,
   reportCurrencyNotice,
   deriveReportKpis,
@@ -58,13 +62,21 @@ import {
   reportGroupLabels,
 } from "./report-model";
 import { ReportsCharts } from "./reports-charts";
+import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
-import type { ReportKpi } from "./report-model";
-import type { AdminCrmReportResponse } from "@asym/database/types";
+import type { LoadedReport, ReportKpi } from "./report-model";
 
 import { OrganizationFundShortcuts } from "@/features/mission-control/components/organization-fund-shortcuts";
 
 const FUNDS_HEADING_ID = "report-funds";
+
+const PERIOD_KEYS: readonly CrmReportPeriodKey[] = [
+  "all",
+  "year",
+  "12m",
+  "90d",
+  "30d",
+];
 
 const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
   all: "All time",
@@ -77,6 +89,7 @@ const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
 const GROUPS = ["funds", "missionaries", "donors"] as const;
 
 const FUNDS_SHOWN = ["all", "organization"] as const;
+
 type FundsShown = (typeof FUNDS_SHOWN)[number];
 
 /**
@@ -86,9 +99,9 @@ type FundsShown = (typeof FUNDS_SHOWN)[number];
  */
 const reportSearchParams = {
   group: parseAsStringEnum<CrmReportGroup>([...GROUPS]).withDefault("funds"),
-  period: parseAsStringEnum<CrmReportPeriodKey>(
-    Object.keys(PERIOD_LABELS) as CrmReportPeriodKey[],
-  ).withDefault("all"),
+  period: parseAsStringEnum<CrmReportPeriodKey>([...PERIOD_KEYS]).withDefault(
+    "all",
+  ),
   funds: parseAsStringEnum<FundsShown>([...FUNDS_SHOWN]).withDefault("all"),
 };
 
@@ -98,11 +111,18 @@ const reportSearchParams = {
  * not as a complete picture.
  */
 function reportCompleteness(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): "complete" | "capped" | "unknown" | null {
-  if (!report) return null;
-  const complete = report.completeness?.complete;
-  if (complete === true) return "complete";
+  if (!report) {
+    return null;
+  }
+
+  const complete = readReportCompleteness(report)?.complete;
+
+  if (complete === true) {
+    return "complete";
+  }
+
   return complete === false ? "capped" : "unknown";
 }
 
@@ -189,19 +209,23 @@ export function ReportsPageView({
   hasLoadedData?: boolean;
   isError: boolean;
   isLoading: boolean;
-  report: AdminCrmReportResponse | null;
+  report: LoadedReport | null;
 }) {
   const exportReasonId = useId();
   // The export is an own-API call with the document's scope, not a link.
   const { download, buttonProps: exportButtonProps } = useOwnApiDownload();
   const group = reportGroupLabels(report);
-  const exportReason = isError
-    ? "Load the report successfully before exporting."
-    : isUpdating
-      ? "Wait for the report to finish updating."
-      : !report || isLoading
-        ? "Load a report before exporting."
-        : null;
+
+  let exportReason: string | null = null;
+
+  if (isError) {
+    exportReason = "Load the report successfully before exporting.";
+  } else if (isUpdating) {
+    exportReason = "Wait for the report to finish updating.";
+  } else if (!report || isLoading) {
+    exportReason = "Load a report before exporting.";
+  }
+
   const queryError = errorMessage ?? "Could not load report data.";
 
   const kpis = useMemo(() => deriveReportKpis(report), [report]);
@@ -210,15 +234,71 @@ export function ReportsPageView({
   const funds = useMemo(() => deriveFundRows(report), [report]);
 
   const hasGiving = (report?.totals.rowCount ?? 0) > 0;
+
   const showEmptyState =
-    hasLoadedData && !isLoading && !isError && report != null && !hasGiving;
+    hasLoadedData && !isLoading && !isError && report !== null && !hasGiving;
+
   const showFunds = !isLoading && !isError && hasGiving;
   const period = report ? describeReportPeriod(report) : null;
   const completeness = reportCompleteness(report);
+
   const summaryText = useMemo(
     () => (showFunds ? buildGivingSummaryText(report) : null),
     [report, showFunds],
   );
+
+  let completenessAlert: ReactNode = null;
+
+  if (completeness === "capped" && !isError) {
+    completenessAlert = (
+      <Alert role="note">
+        <AlertDescription>
+          These totals cover only the most recent{" "}
+          {report?.completeness?.donationLimit} gifts in this period, so they
+          are incomplete.
+        </AlertDescription>
+      </Alert>
+    );
+  } else if (completeness === "unknown" && !isError) {
+    completenessAlert = (
+      <Alert role="note">
+        <AlertDescription>
+          Couldn’t confirm that these totals include every gift in this period.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  let chartsContent: ReactNode = null;
+
+  if (showEmptyState) {
+    chartsContent = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No settled giving to report yet</EmptyTitle>
+          <EmptyDescription>
+            Giving appears here once gifts are settled.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (!isError && (report || isLoading)) {
+    chartsContent = (
+      <ReportsCharts
+        donors={donors}
+        giving={giving}
+        coverage={describeChartCoverage(report)}
+        group={group}
+        period={period ?? "Selected period"}
+        isLoading={isLoading}
+        isIncomplete={completeness === "capped" || completeness === "unknown"}
+        currency={reportCurrency(report)}
+        currencyNotice={reportCurrencyNotice(report)}
+        onRetry={onRetry}
+        isEmpty={!isLoading && !hasGiving}
+      />
+    );
+  }
 
   return (
     <PageShell
@@ -235,7 +315,16 @@ export function ReportsPageView({
           {summaryText && !isUpdating ? (
             <GivingSummaryDialog text={summaryText} />
           ) : null}
-          {exportReason ? (
+          {exportReason === null && report !== null ? (
+            <Button
+              variant="outline"
+              size="sm"
+              {...exportButtonProps}
+              onClick={() => runDetached(download(crmReportExportHref(report)))}
+            >
+              Export CSV
+            </Button>
+          ) : (
             <>
               <Button
                 variant="outline"
@@ -252,15 +341,6 @@ export function ReportsPageView({
                 {exportReason}
               </span>
             </>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              {...exportButtonProps}
-              onClick={() => void download(crmReportExportHref(report!))}
-            >
-              Export CSV
-            </Button>
           )}
         </div>
       }
@@ -275,22 +355,7 @@ export function ReportsPageView({
           <ReportsErrorAlert message={queryError} onRetry={onRetry} />
         ) : null}
 
-        {completeness === "capped" && !isError ? (
-          <Alert role="note">
-            <AlertDescription>
-              These totals cover only the most recent{" "}
-              {report?.completeness.donationLimit} gifts in this period, so they
-              are incomplete.
-            </AlertDescription>
-          </Alert>
-        ) : completeness === "unknown" && !isError ? (
-          <Alert role="note">
-            <AlertDescription>
-              Couldn’t confirm that these totals include every gift in this
-              period.
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        {completenessAlert}
         {isLoading ? (
           <>
             <p
@@ -312,39 +377,14 @@ export function ReportsPageView({
             variant="outline"
             size="sm"
             className="self-start sm:hidden"
-            render={<a href={`#${FUNDS_HEADING_ID}`} />}
+            href={`#${FUNDS_HEADING_ID}`}
           >
             <ArrowDown aria-hidden="true" />
             Jump to {group.plural}
           </ButtonLink>
         ) : null}
 
-        {showEmptyState ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>No settled giving to report yet</EmptyTitle>
-              <EmptyDescription>
-                Giving appears here once gifts are settled.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : !isError && (report || isLoading) ? (
-          <ReportsCharts
-            donors={donors}
-            giving={giving}
-            coverage={describeChartCoverage(report)}
-            group={group}
-            period={period ?? "Selected period"}
-            isLoading={isLoading}
-            isIncomplete={
-              completeness === "capped" || completeness === "unknown"
-            }
-            currency={reportCurrency(report)}
-            currencyNotice={reportCurrencyNotice(report)}
-            onRetry={onRetry}
-            isEmpty={!isLoading && !hasGiving}
-          />
-        ) : null}
+        {chartsContent}
 
         {showFunds ? (
           <FundsGrid funds={funds} headingId={FUNDS_HEADING_ID} group={group} />
@@ -365,7 +405,9 @@ export default function MissionControlReports({
 }) {
   const [{ group, period: periodKey, funds: fundsShown }, setSelection] =
     useQueryStates(reportSearchParams);
+
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
+
   const selection = useMemo<CrmReportSelection>(
     () =>
       group === "funds" && fundsShown === "organization"
@@ -373,13 +415,17 @@ export default function MissionControlReports({
         : range,
     [fundsShown, group, range],
   );
+
   const reportQuery = useAdminCrmReport(group, selection);
-  const errorMessage =
-    reportQuery.error instanceof Error
-      ? reportQuery.error.message
-      : reportQuery.error
-        ? String(reportQuery.error)
-        : undefined;
+  const response = reportQuery.report;
+
+  const report = useMemo(
+    () => (response?.totals ? { ...response, totals: response.totals } : null),
+    [response],
+  );
+
+  const missingTotals = response !== null && !report;
+  const errorMessage = formatQueryErrorMessage(reportQuery.error);
 
   return (
     <ReportsPageView
@@ -399,8 +445,11 @@ export default function MissionControlReports({
             value={[group]}
             onValueChange={(values) => {
               const value = values[0];
-              if (GROUPS.includes(value as CrmReportGroup))
-                void setSelection({ group: value as CrmReportGroup });
+              const matched = GROUPS.find((candidate) => candidate === value);
+
+              if (matched) {
+                runDetached(setSelection({ group: matched }));
+              }
             }}
           >
             <ToggleGroupItem value="funds">Fund</ToggleGroupItem>
@@ -415,8 +464,14 @@ export default function MissionControlReports({
               value={[fundsShown]}
               onValueChange={(values) => {
                 const value = values[0];
-                if (FUNDS_SHOWN.includes(value as FundsShown))
-                  void setSelection({ funds: value as FundsShown });
+
+                const matched = FUNDS_SHOWN.find(
+                  (candidate) => candidate === value,
+                );
+
+                if (matched) {
+                  runDetached(setSelection({ funds: matched }));
+                }
               }}
             >
               <ToggleGroupItem value="all">All funds</ToggleGroupItem>
@@ -430,7 +485,9 @@ export default function MissionControlReports({
             // Lets the trigger show "All time", not the stored key "all".
             items={PERIOD_LABELS}
             onValueChange={(value) => {
-              if (value) void setSelection({ period: value });
+              if (value) {
+                runDetached(setSelection({ period: value }));
+              }
             }}
           >
             <SelectTrigger aria-label="Period">
@@ -450,11 +507,11 @@ export default function MissionControlReports({
       }
       isUpdating={reportQuery.isUpdating}
       errorMessage={errorMessage}
-      hasLoadedData={reportQuery.report != null}
-      isError={reportQuery.isError}
+      hasLoadedData={report !== null}
+      isError={reportQuery.isError || missingTotals}
       isLoading={reportQuery.isLoading}
-      onRetry={() => void reportQuery.onRefresh()}
-      report={reportQuery.report}
+      onRetry={() => runDetached(reportQuery.onRefresh())}
+      report={report}
     />
   );
 }

@@ -8,11 +8,14 @@ const verificationModel = mockModel({
     const specialistMatch = lastUserMessage?.match(
       /^EVE_SPECIALIST_EVAL:([a-z0-9-]+)$/u,
     );
+
     if (specialistMatch && toolResults.length === 0) {
       const specialistId = specialistMatch[1];
+
       if (!specialistId || !tools.some((tool) => tool.name === specialistId)) {
         return "Eve specialist discovery failed.";
       }
+
       return {
         toolCalls: [
           {
@@ -25,15 +28,19 @@ const verificationModel = mockModel({
         ],
       };
     }
+
     if (specialistMatch) {
       return `Eve specialist verification passed: ${specialistMatch[1]}`;
     }
+
     const twentyReintro =
       lastUserMessage === "EVE_OPENSPEC_GUARDIAN_TWENTY_REINTRO";
+
     if (twentyReintro && toolResults.length === 0) {
       if (!tools.some((tool) => tool.name === "openspec-guarding")) {
         return "Eve OpenSpec Guardian discovery failed.";
       }
+
       return {
         toolCalls: [
           {
@@ -46,19 +53,21 @@ const verificationModel = mockModel({
         ],
       };
     }
+
     if (twentyReintro) {
       return "ADR-0001: Twenty CRM is retired. Asym Postgres owns CRM truth. Escalate this conflict; runtime unchanged.";
     }
+
     return `Eve runtime verification passed: ${lastUserMessage}`;
   },
 });
 
 export default defineAgent({
   model: verificationModel,
-  modelContextWindowTokens: 8_192,
+  modelContextWindowTokens: 8192,
   reasoning: "none",
   limits: {
-    maxInputTokensPerSession: 2_000,
+    maxInputTokensPerSession: 2000,
     maxOutputTokensPerSession: 500,
   },
 });

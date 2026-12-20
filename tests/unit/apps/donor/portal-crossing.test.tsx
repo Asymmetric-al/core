@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { isCallable } from "../../../../packages/ui/lib/guards";
+import { observeDocumentLoads } from "./donor-policy-navigation-fixture";
 import {
   act,
   cleanup,
@@ -6,8 +8,17 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isValidElement } from "react";
+import type { ReactElement } from "react";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * Council round 2 on slice B, BR2 (record D-41): every crossing of the donor
@@ -23,89 +34,90 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({
   pathname: "/",
+  back: vi.fn(),
+  forward: vi.fn(),
+  bfcacheId: "portal",
   push: vi.fn(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
 }));
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    replace: _replace,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: boolean | null;
-    replace?: boolean;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument,
-    };
-  },
-);
+let loadDocument: ReturnType<typeof observeDocumentLoads>["loadDocument"];
+let Router: typeof import("next/dist/shared/lib/app-router-context.shared-runtime").AppRouterContext;
+let Pathname: typeof import("next/dist/shared/lib/hooks-client-context.shared-runtime").PathnameContext;
+
+function renderPage(children: ReactElement) {
+  return render(
+    <Pathname value={nav.pathname}>
+      <Router value={nav}>{children}</Router>
+    </Pathname>,
+  );
+}
 
 /** A new donor app document, loaded at `pathname`. */
 async function documentLoadedAt(pathname: string) {
   vi.resetModules();
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation"
-      ? ([{ name: `http://localhost:3005${pathname}` }] as PerformanceEntryList)
+      ? [
+          {
+            name: `http://localhost:3005${pathname}`,
+            entryType: "navigation",
+            startTime: 0,
+            duration: 0,
+            toJSON() {
+              return {
+                name: `http://localhost:3005${pathname}`,
+                entryType: "navigation",
+                duration: 0,
+                startTime: 0,
+              };
+            },
+          },
+        ]
       : [],
   );
-  nav.pathname = pathname.split("?")[0]!;
+  const [path] = pathname.split("?");
+  assert.isDefined(path);
+  nav.pathname = path;
   window.history.replaceState(null, "", pathname);
+
+  Router = (
+    await import("next/dist/shared/lib/app-router-context.shared-runtime")
+  ).AppRouterContext;
+  Pathname = (
+    await import("next/dist/shared/lib/hooks-client-context.shared-runtime")
+  ).PathnameContext;
+
   const navigation =
     await import("../../../../packages/auth/tenant-navigation");
+
   const portal = await import("../../../../packages/auth/portal-document");
+
   return { ...navigation, ...portal };
 }
 
 beforeEach(() => {
   vi.restoreAllMocks();
+
   for (const fn of [nav.push, nav.replace, nav.prefetch, nav.refresh]) {
     fn.mockReset();
   }
-  reloadDocument.mockReset();
-  loadDocument.mockReset();
+
+  loadDocument = observeDocumentLoads().loadDocument;
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
 describe("crossing the donor portal's boundary", () => {
   it("loads the target of a link out of the portal as a new document at the click", async () => {
     const mod = await documentLoadedAt("/donor-dashboard");
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <mod.TenantLink href="/checkout?missionary_id=m1">
           Give again
@@ -132,7 +144,7 @@ describe("crossing the donor portal's boundary", () => {
 
   it("loads the portal as a new document from a link on the public site", async () => {
     const mod = await documentLoadedAt("/");
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <mod.TenantLink href="/donor-dashboard">Donor Portal</mod.TenantLink>
         <mod.TenantLink href="/about">Our Mission</mod.TenantLink>
@@ -151,7 +163,7 @@ describe("crossing the donor portal's boundary", () => {
 
   it("leaves a modifier key, the middle button and a target to the browser", async () => {
     const mod = await documentLoadedAt("/donor-dashboard");
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <mod.TenantLink href="/about-us">About us</mod.TenantLink>
         <mod.TenantLink href="/about-us" target="_blank">
@@ -173,11 +185,13 @@ describe("crossing the donor portal's boundary", () => {
         cancelable: true,
         ...init,
       });
+
       act(() => {
         give.dispatchEvent(event);
       });
       expect(event.defaultPrevented, JSON.stringify(init)).toBe(false);
     }
+
     fireEvent.click(screen.getByText("About us in a new tab"));
     expect(loadDocument).not.toHaveBeenCalled();
   });
@@ -192,22 +206,26 @@ describe("crossing the donor portal's boundary", () => {
     ]) {
       const mod = await documentLoadedAt(screenPath);
       let router: ReturnType<typeof mod.useTenantRouter> | null = null;
-      function AuthScreen() {
+
+      const AuthScreen = () => {
         router = mod.useTenantRouter();
+
         return null;
-      }
-      render(
+      };
+
+      renderPage(
         <mod.PortalSegmentBoundary>
           <AuthScreen />
         </mod.PortalSegmentBoundary>,
       );
 
       act(() => {
-        router!.replace("/donor-dashboard");
-        router!.refresh();
+        assert.isNotNull(router);
+        router.replace("/donor-dashboard");
+        router.refresh();
       });
 
-      expect(loadDocument, screenPath).toHaveBeenCalledTimes(1);
+      expect(loadDocument, screenPath).toHaveBeenCalledOnce();
       expect(loadDocument).toHaveBeenLastCalledWith("/donor-dashboard", {
         replace: true,
       });
@@ -221,20 +239,26 @@ describe("crossing the donor portal's boundary", () => {
   it("keeps navigation inside the portal soft", async () => {
     const mod = await documentLoadedAt("/donor-dashboard/history");
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return (
         <mod.TenantLink href="/donor-dashboard/pledges">Pledges</mod.TenantLink>
       );
     }
-    render(
+
+    renderPage(
       <mod.PortalSegmentBoundary>
         <Page />
       </mod.PortalSegmentBoundary>,
     );
 
     act(() => screen.getByText("Pledges").click());
-    act(() => router!.push("/donor-dashboard/wallet"));
+    act(() => {
+      assert.isNotNull(router);
+      router.push("/donor-dashboard/wallet");
+    });
     expect(loadDocument).not.toHaveBeenCalled();
     expect(nav.push).toHaveBeenCalledWith("/donor-dashboard/wallet");
   });
@@ -245,38 +269,66 @@ function findElement(node: unknown, name: string): ReactElement | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, name);
-      if (found) return found;
+
+      if (found) {
+        return found;
+      }
     }
+
     return null;
   }
-  if (!isValidElement(node)) return null;
-  const type = node.type as { name?: string } | string;
-  if (typeof type === "function" && type.name === name) return node;
-  for (const value of Object.values(
-    (node.props ?? {}) as Record<string, unknown>,
-  )) {
-    const found = findElement(value, name);
-    if (found) return found;
+
+  if (!isValidElement<object>(node)) {
+    return null;
   }
+
+  const { type } = node;
+
+  if (isCallable(type) && type.name === name) {
+    return node;
+  }
+
+  for (const value of Object.values(node.props ?? {})) {
+    const found = findElement(value, name);
+
+    if (found) {
+      return found;
+    }
+  }
+
   return null;
 }
 
 /** Whether `target` is `node` or inside it, by identity. */
 function contains(node: unknown, target: ReactElement): boolean {
-  if (node === target) return true;
-  if (Array.isArray(node)) return node.some((child) => contains(child, target));
-  if (!isValidElement(node)) return false;
-  return Object.values((node.props ?? {}) as Record<string, unknown>).some(
-    (value) => contains(value, target),
+  if (node === target) {
+    return true;
+  }
+
+  if (Array.isArray(node)) {
+    return node.some((child) => contains(child, target));
+  }
+
+  if (!isValidElement<object>(node)) {
+    return false;
+  }
+
+  return Object.values(node.props ?? {}).some((value) =>
+    contains(value, target),
   );
 }
 
 describe("the donor app's root layout", () => {
   it("declares the portal's boundary around every page", async () => {
     vi.resetModules();
-    vi.doMock("@asym/ui/fonts", () => ({ fontVariables: "" }));
+    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The donor root layout imports local fonts through a Next build transform absent in Vitest. The portal boundary check needs their variable names.
+    vi.doMock("next/font/local", () => ({
+      default: ({ variable }: { variable: string }) => ({ variable }),
+    }));
+
     const { default: RootLayout } =
       await import("../../../../apps/donor/app/layout");
+
     const page = <p>page</p>;
     const tree = RootLayout({ children: page });
 

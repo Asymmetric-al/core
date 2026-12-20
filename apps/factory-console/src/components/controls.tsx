@@ -16,15 +16,11 @@ import { RotateCcw } from "lucide-react";
 import { createContext, useContext, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useControl, type Control, type ControlState } from "./data";
+import { useControl } from "./data";
+import type { Control, ControlState } from "./data";
 import { Mono, StatusBadge, When, useConsole } from "./shared";
-import {
-  DESTRUCTIVE,
-  actionKey,
-  describeAction,
-  type ControlAction,
-  type ControlReceipt,
-} from "../lib/factory";
+import { DESTRUCTIVE, actionKey, describeAction } from "../lib/factory";
+import type { ControlAction, ControlReceipt } from "../lib/factory";
 
 const OUTCOME_LABEL: Record<ControlReceipt["outcome"], string> = {
   applied: "Applied",
@@ -51,14 +47,31 @@ const OUTCOME_BADGE: Record<ControlReceipt["outcome"], string> = {
 /** The part of a control attempt a receipt needs (also satisfied by chat Apply). */
 export type ReceiptSource = Pick<Control, "state" | "canRetry" | "retry">;
 
-/** Requested → observed for one control attempt, announced politely. */
-export function ReceiptView({ control }: { control: ReceiptSource }) {
-  const { state } = control;
+function RetryButton({ control }: { control: ReceiptSource }) {
   return (
-    <div aria-live="polite" className="min-w-0">
-      <ReceiptBody state={state} control={control} />
+    <div>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          control.retry().catch(globalThis.reportError);
+        }}
+      >
+        <RotateCcw aria-hidden="true" />
+        Retry with the same request id
+      </Button>
     </div>
   );
+}
+
+function recordedText(recorded: boolean | null) {
+  if (recorded === true) {
+    return " · the document records this request";
+  }
+
+  return recorded === false
+    ? " · the document does not record this request"
+    : "";
 }
 
 function ReceiptBody({
@@ -68,8 +81,11 @@ function ReceiptBody({
   state: ControlState;
   control: ReceiptSource;
 }) {
-  if (state.phase === "idle") return null;
-  if (state.phase === "running")
+  if (state.phase === "idle") {
+    return null;
+  }
+
+  if (state.phase === "running") {
     return (
       <p role="status" className="flex items-center gap-2 text-sm">
         <Spinner aria-hidden="true" />
@@ -83,7 +99,9 @@ function ReceiptBody({
         … waiting for the factory to answer.
       </p>
     );
-  if (state.phase === "error")
+  }
+
+  if (state.phase === "error") {
     return (
       <div
         role="alert"
@@ -99,7 +117,10 @@ function ReceiptBody({
         {control.canRetry ? <RetryButton control={control} /> : null}
       </div>
     );
+  }
+
   const { receipt } = state;
+
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -127,11 +148,7 @@ function ReceiptBody({
           {receipt.observed ? (
             <>
               {receipt.observed.summary}
-              {receipt.observed.recorded === true
-                ? " · the document records this request"
-                : receipt.observed.recorded === false
-                  ? " · the document does not record this request"
-                  : ""}{" "}
+              {recordedText(receipt.observed.recorded)}{" "}
               <span className="text-muted-foreground">
                 (<When value={receipt.observed.at} />)
               </span>
@@ -146,13 +163,13 @@ function ReceiptBody({
   );
 }
 
-function RetryButton({ control }: { control: ReceiptSource }) {
+/** Requested → observed for one control attempt, announced politely. */
+export function ReceiptView({ control }: { control: ReceiptSource }) {
+  const { state } = control;
+
   return (
-    <div>
-      <Button size="sm" variant="outline" onClick={() => void control.retry()}>
-        <RotateCcw aria-hidden="true" />
-        Retry with the same request id
-      </Button>
+    <div aria-live="polite" className="min-w-0">
+      <ReceiptBody state={state} control={control} />
     </div>
   );
 }
@@ -182,12 +199,29 @@ export function ViewAuthority({
 export function useAuthority() {
   const { authority, authorityReason } = useConsole();
   const viewReason = useContext(ViewAuthorityContext);
+
   return {
     allowed: authority && viewReason === null,
     /** The global reason is already shown in the connection banner. */
     global: !authority,
-    reason: !authority ? authorityReason : viewReason,
+    reason: authority ? viewReason : authorityReason,
   };
+}
+
+function ControlStatus({ state }: { state: ControlState }) {
+  if (state.phase === "idle") {
+    return null;
+  }
+
+  if (state.phase === "running") {
+    return "Requested";
+  }
+
+  if (state.phase === "error") {
+    return "Not confirmed";
+  }
+
+  return OUTCOME_LABEL[state.receipt.outcome];
 }
 
 /**
@@ -221,16 +255,24 @@ export function ControlButton({
   const destructive = DESTRUCTIVE.has(actionKey(action));
   const running = control.state.phase === "running";
   const blocked = disabled || !authority.allowed || running;
+
   // Losing authority (or the control becoming inapplicable) cancels an open
   // confirmation; it does not reopen when authority returns.
-  if (confirming && blocked && !running) setConfirming(false);
+  if (confirming && blocked && !running) {
+    setConfirming(false);
+  }
+
   const reason =
     authority.reason ?? (disabled ? (disabledReason ?? null) : null);
+
   const text = label ?? describeAction(action);
+
   const go = async (confirmed: boolean) => {
     await control.run(action, { confirmed });
   };
+
   const detached = feedbackTarget !== undefined;
+
   const unavailable =
     reason &&
     blocked &&
@@ -247,6 +289,7 @@ export function ControlButton({
         {reason}
       </p>
     ));
+
   const receipt = (
     <ReceiptView
       control={{
@@ -256,6 +299,7 @@ export function ControlButton({
       }}
     />
   );
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div>
@@ -273,9 +317,15 @@ export function ControlButton({
             reason && blocked && !running ? reasonId : undefined
           }
           onClick={() => {
-            if (blocked) return;
-            if (destructive) setConfirming(true);
-            else void go(false);
+            if (blocked) {
+              return;
+            }
+
+            if (destructive) {
+              setConfirming(true);
+            } else {
+              go(false).catch(globalThis.reportError);
+            }
           }}
         >
           {detached ? (
@@ -285,9 +335,8 @@ export function ControlButton({
             >
               {running ? <Spinner /> : null}
             </span>
-          ) : running ? (
-            <Spinner aria-hidden="true" />
           ) : null}
+          {!detached && running ? <Spinner aria-hidden="true" /> : null}
           {text}
         </Button>
         {!detached || authority.global ? unavailable : null}
@@ -300,7 +349,7 @@ export function ControlButton({
           {feedbackTarget
             ? createPortal(
                 <div>
-                  {!authority.global ? unavailable : null}
+                  {authority.global ? null : unavailable}
                   {receipt}
                 </div>,
                 feedbackTarget,
@@ -327,8 +376,12 @@ export function ControlButton({
                 disabled={blocked}
                 onClick={() => {
                   setConfirming(false);
-                  if (blocked) return;
-                  void go(true);
+
+                  if (blocked) {
+                    return;
+                  }
+
+                  go(true).catch(globalThis.reportError);
                 }}
               >
                 {text}
@@ -339,11 +392,4 @@ export function ControlButton({
       ) : null}
     </div>
   );
-}
-
-function ControlStatus({ state }: { state: ControlState }) {
-  if (state.phase === "idle") return null;
-  if (state.phase === "running") return "Requested";
-  if (state.phase === "error") return "Not confirmed";
-  return OUTCOME_LABEL[state.receipt.outcome];
 }

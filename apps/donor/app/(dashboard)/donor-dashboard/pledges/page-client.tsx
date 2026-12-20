@@ -2,11 +2,8 @@
 
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
-import {
-  useDonorPortalSnapshot,
-  useDonorWallet,
-  type DonorPortalRecurringGift,
-} from "@asym/database/hooks";
+import { useDonorPortalSnapshot, useDonorWallet } from "@asym/database/hooks";
+import type { DonorPortalRecurringGift } from "@asym/database/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   Avatar,
@@ -29,11 +26,14 @@ import { useRef } from "react";
 
 import { todayDateInputValue } from "@/lib/dates";
 
+import { MonthlyGifts } from "./recurring-controls";
+
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 const PAUSED = new Set(["paused"]);
+
 const CANONICAL_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -41,29 +41,32 @@ function organizationGivingHref(
   host: string | null | undefined,
 ): string | null {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
+
   return `https://${normalized}/#support-our-ministry`;
 }
 
 /** How often a gift repeats, in the words people use. */
-const SCHEDULE: Record<string, { phrase: string; periodsPerYear: number }> = {
-  weekly: { phrase: "a week", periodsPerYear: 52 },
-  biweekly: { phrase: "every 2 weeks", periodsPerYear: 26 },
-  monthly: { phrase: "a month", periodsPerYear: 12 },
-  quarterly: { phrase: "every 3 months", periodsPerYear: 4 },
-  annually: { phrase: "a year", periodsPerYear: 1 },
-  annual: { phrase: "a year", periodsPerYear: 1 },
-  yearly: { phrase: "a year", periodsPerYear: 1 },
-};
+const SCHEDULE = new Map<string, { phrase: string; periodsPerYear: number }>([
+  ["weekly", { phrase: "a week", periodsPerYear: 52 }],
+  ["biweekly", { phrase: "every 2 weeks", periodsPerYear: 26 }],
+  ["monthly", { phrase: "a month", periodsPerYear: 12 }],
+  ["quarterly", { phrase: "every 3 months", periodsPerYear: 4 }],
+  ["annually", { phrase: "a year", periodsPerYear: 1 }],
+  ["annual", { phrase: "a year", periodsPerYear: 1 }],
+  ["yearly", { phrase: "a year", periodsPerYear: 1 }],
+]);
 
 function schedule(frequency: string) {
   return (
-    SCHEDULE[frequency.toLowerCase()] ?? {
+    SCHEDULE.get(frequency.toLowerCase()) ?? {
       phrase: frequency,
       periodsPerYear: 0,
     }
@@ -80,8 +83,15 @@ type GiftStanding = "Active" | "Paused" | "Stopped";
 
 function standing(status: string): GiftStanding {
   const normalized = status.toLowerCase();
-  if (ACTIVE.has(normalized)) return "Active";
-  if (PAUSED.has(normalized)) return "Paused";
+
+  if (ACTIVE.has(normalized)) {
+    return "Active";
+  }
+
+  if (PAUSED.has(normalized)) {
+    return "Paused";
+  }
+
   return "Stopped";
 }
 
@@ -99,8 +109,10 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
   const activeGifts = gifts.filter(
     (gift) => standing(gift.status) === "Active",
   );
+
   const currencyGifts = activeGifts.length > 0 ? activeGifts : gifts;
   const currency = giftCurrency(currencyGifts[0]?.currency);
+
   if (
     !currency ||
     currencyGifts.some((gift) => giftCurrency(gift.currency) !== currency)
@@ -109,8 +121,10 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
   }
 
   let annualMinorUnits = 0n;
+
   for (const gift of activeGifts) {
     const periodsPerYear = schedule(gift.frequency).periodsPerYear;
+
     if (
       !Number.isSafeInteger(gift.amountCents) ||
       gift.amountCents < 0 ||
@@ -118,9 +132,12 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
     ) {
       return null;
     }
+
     annualMinorUnits += BigInt(gift.amountCents) * BigInt(periodsPerYear);
   }
+
   const amountCents = Number((annualMinorUnits + 6n) / 12n);
+
   return Number.isSafeInteger(amountCents) ? { amountCents, currency } : null;
 }
 
@@ -143,15 +160,17 @@ function initials(name: string) {
   );
 }
 
+const CARD_BRAND_NAMES = new Map<string, string>([
+  ["visa", "Visa"],
+  ["mastercard", "Mastercard"],
+  ["amex", "American Express"],
+  ["discover", "Discover"],
+]);
+
 function brandName(brand: string) {
-  const names: Record<string, string> = {
-    visa: "Visa",
-    mastercard: "Mastercard",
-    amex: "American Express",
-    discover: "Discover",
-  };
   return (
-    names[brand.toLowerCase()] ?? brand.charAt(0).toUpperCase() + brand.slice(1)
+    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
+    brand.charAt(0).toUpperCase() + brand.slice(1)
   );
 }
 
@@ -166,24 +185,31 @@ function GiftRow({
   const avatar = gift.missionary?.avatarUrl ?? gift.designation.avatarUrl;
   const giftStanding = standing(gift.status);
   const currency = giftCurrency(gift.currency);
+
   const amount =
     currency && Number.isSafeInteger(gift.amountCents) && gift.amountCents >= 0
       ? formatMoney(gift.amountCents, currency, "en-US")
       : "Amount unavailable";
+
   const nameId = `recurring-gift-${gift.id}`;
+
   // An unnamed missionary is shown by its fund; don't repeat it below.
   const fundLine =
     gift.fund?.name === name ? null : (gift.fund?.name ?? "General support");
-  const when =
-    giftStanding === "Active"
-      ? gift.nextChargeAt
-        ? nextGiftLabel(gift.nextChargeAt)
-        : "Next gift date not set"
-      : giftStanding === "Paused"
-        ? "No gift scheduled while paused"
-        : gift.endsAt
-          ? `Stopped ${formatPledgeDate(gift.endsAt)}`
-          : "No more gifts scheduled";
+
+  let when: string;
+
+  if (giftStanding === "Active") {
+    when = gift.nextChargeAt
+      ? nextGiftLabel(gift.nextChargeAt)
+      : "Next gift date not set";
+  } else if (giftStanding === "Paused") {
+    when = "No gift scheduled while paused";
+  } else {
+    when = gift.endsAt
+      ? `Stopped ${formatPledgeDate(gift.endsAt)}`
+      : "No more gifts scheduled";
+  }
 
   return (
     <li
@@ -225,10 +251,12 @@ export default function DonorPledgesPage() {
   const snapshot = useDonorPortalSnapshot();
   const wallet = useDonorWallet();
   const pageRef = useRef<HTMLDivElement>(null);
+
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not empty.
   const loading =
     snapshot.isLoading || (snapshot.isPending && snapshot.isPaused);
+
   // However the gifts recover, focus on the error view moves to the heading.
   const { failureView, ...giftsRetry } = useLoadRetry({
     error: snapshot.error,
@@ -238,45 +266,161 @@ export default function DonorPledgesPage() {
   });
 
   const gifts = snapshot.data?.recurringGifts ?? [];
+
   // Active and paused first, then stopped gifts for the record.
   const ordered = [...gifts].sort(
     (a, b) =>
       Number(standing(a.status) === "Stopped") -
       Number(standing(b.status) === "Stopped"),
   );
+
   const methods = wallet.data?.status === "linked" ? wallet.data.methods : [];
+
   const paidWith = (gift: DonorPortalRecurringGift) => {
     const method = methods.find((candidate) =>
       candidate.recurringGiftIds.includes(gift.id),
     );
-    if (!method) return gift.paymentMethodLabel;
+
+    if (!method) {
+      return gift.paymentMethodLabel;
+    }
+
     return method.kind === "bank"
       ? `Bank account ending in ${method.last4}`
       : `${brandName(method.brand)} ending in ${method.last4}`;
   };
+
   const activeGifts = gifts.filter(
     (gift) => standing(gift.status) === "Active",
   );
+
   const activeCount = activeGifts.length;
   // Only the newest recurring gifts load; an older active gift may be
   // missing, so a total over them would be understated.
   const giftsComplete = snapshot.data?.recurringGiftsComplete !== false;
   const monthlyTotal = giftsComplete ? monthlyEquivalent(gifts) : null;
+
   const spreadsGifts = activeGifts.some((gift) => {
     const periodsPerYear = schedule(gift.frequency).periodsPerYear;
+
     return periodsPerYear > 0 && periodsPerYear < 12;
   });
 
-  return (
-    <div
-      ref={pageRef}
-      className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-20"
-    >
-      <PageHeader
-        title="Recurring gifts"
-        description="Gifts that repeat on a schedule."
-      />
+  const givingHref = organizationGivingHref(
+    snapshot.data?.organizationWebsiteHost,
+  );
 
+  let activeCountSentence: string;
+
+  if (!giftsComplete) {
+    activeCountSentence = `From at least ${activeCount} active gifts.`;
+  } else if (activeCount === 1) {
+    activeCountSentence = "From 1 active gift.";
+  } else {
+    activeCountSentence = `From ${activeCount} active gifts.`;
+  }
+
+  let body: React.ReactNode;
+
+  if (loading && !giftsRetry.retrying) {
+    body = (
+      <div
+        className="flex flex-col gap-4"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading recurring gifts"
+      >
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    );
+  } else if (snapshot.error || giftsRetry.retrying) {
+    body = (
+      <Card ref={failureView}>
+        <CardContent className="flex flex-col items-start gap-3">
+          <p
+            key={giftsRetry.failedRetries}
+            role="alert"
+            className="text-sm text-foreground"
+          >
+            We couldn’t load your recurring gifts.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={giftsRetry.retrying}
+            focusableWhenDisabled
+            onClick={giftsRetry.retry}
+          >
+            {giftsRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  } else if (gifts.length === 0) {
+    body = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No recurring gifts yet</EmptyTitle>
+          <EmptyDescription>
+            A monthly gift gives a missionary support they can plan around.
+          </EmptyDescription>
+        </EmptyHeader>
+        {givingHref ? (
+          <EmptyContent>
+            <a
+              href={givingHref}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Support our ministry
+            </a>
+          </EmptyContent>
+        ) : null}
+      </Empty>
+    );
+  } else {
+    body = (
+      <>
+        <Card>
+          <CardContent className="flex flex-col gap-1">
+            <p className="text-sm text-muted-foreground">
+              Your recurring giving
+            </p>
+            <p className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+              {monthlyTotal
+                ? `${formatMoney(monthlyTotal.amountCents, monthlyTotal.currency, "en-US")} a month`
+                : "Monthly total unavailable"}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {activeCountSentence}
+              {spreadsGifts
+                ? " Gifts every 3 months or once a year are spread across the months."
+                : null}
+            </p>
+            {monthlyTotal ? null : (
+              <p className="text-sm text-muted-foreground">
+                {giftsComplete
+                  ? "Gift amounts, currencies or schedules cannot be combined into one monthly total."
+                  : "Only your newest recurring gifts are listed here, so they can’t be added up into a monthly total."}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <ul className="flex flex-col divide-y divide-border">
+              {ordered.map((gift) => (
+                <GiftRow key={gift.id} gift={gift} paidWith={paidWith(gift)} />
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </>
+    );
+  }
+
+  const previous = (
+    <>
       <div className="grid text-sm text-muted-foreground">
         <span aria-hidden="true" className="invisible col-start-1 row-start-1">
           {BILLING_UNAVAILABLE_SENTENCE}
@@ -295,103 +439,28 @@ export default function DonorPledgesPage() {
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {loading && !giftsRetry.retrying ? (
-        <div
-          className="flex flex-col gap-4"
-          role="status"
-          aria-busy="true"
-          aria-label="Loading recurring gifts"
-        >
-          <Skeleton className="h-24 w-full rounded-xl" />
-          <Skeleton className="h-64 w-full rounded-xl" />
-        </div>
-      ) : snapshot.error || giftsRetry.retrying ? (
-        <Card ref={failureView}>
-          <CardContent className="flex flex-col items-start gap-3">
-            <p
-              key={giftsRetry.failedRetries}
-              role="alert"
-              className="text-sm text-foreground"
-            >
-              We couldn’t load your recurring gifts.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={giftsRetry.retrying}
-              focusableWhenDisabled
-              onClick={giftsRetry.retry}
-            >
-              {giftsRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : gifts.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>No recurring gifts yet</EmptyTitle>
-            <EmptyDescription>
-              A monthly gift gives a missionary support they can plan around.
-            </EmptyDescription>
-          </EmptyHeader>
-          {organizationGivingHref(snapshot.data?.organizationWebsiteHost) ? (
-            <EmptyContent>
-              <a
-                href={organizationGivingHref(
-                  snapshot.data?.organizationWebsiteHost,
-                )!}
-                className={buttonVariants({ variant: "outline" })}
-              >
-                Support our ministry
-              </a>
-            </EmptyContent>
-          ) : null}
-        </Empty>
+      {body}
+    </>
+  );
+
+  const donorId = snapshot.data?.donor?.id;
+
+  return (
+    <div
+      ref={pageRef}
+      className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-20"
+    >
+      <PageHeader
+        title="Recurring gifts"
+        description="Gifts that repeat on a schedule."
+      />
+
+      {donorId ? (
+        <MonthlyGifts donorId={donorId} hasLegacy={gifts.length > 0}>
+          {previous}
+        </MonthlyGifts>
       ) : (
-        <>
-          <Card>
-            <CardContent className="flex flex-col gap-1">
-              <p className="text-sm text-muted-foreground">
-                Your recurring giving
-              </p>
-              <p className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
-                {monthlyTotal
-                  ? `${formatMoney(monthlyTotal.amountCents, monthlyTotal.currency, "en-US")} a month`
-                  : "Monthly total unavailable"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {!giftsComplete
-                  ? `From at least ${activeCount} active gifts.`
-                  : activeCount === 1
-                    ? "From 1 active gift."
-                    : `From ${activeCount} active gifts.`}
-                {spreadsGifts
-                  ? " Gifts every 3 months or once a year are spread across the months."
-                  : null}
-              </p>
-              {!monthlyTotal ? (
-                <p className="text-sm text-muted-foreground">
-                  {giftsComplete
-                    ? "Gift amounts, currencies or schedules cannot be combined into one monthly total."
-                    : "Only your newest recurring gifts are listed here, so they can’t be added up into a monthly total."}
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
-              <ul className="flex flex-col divide-y divide-border">
-                {ordered.map((gift) => (
-                  <GiftRow
-                    key={gift.id}
-                    gift={gift}
-                    paidWith={paidWith(gift)}
-                  />
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        </>
+        previous
       )}
     </div>
   );

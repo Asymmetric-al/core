@@ -7,7 +7,8 @@
  *   TZ=America/Los_Angeles bun <this> --mode=hydrate --html='<div>...</div>'
  */
 import { JSDOM } from "jsdom";
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement } from "react";
+import type { ReactElement } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
@@ -66,6 +67,7 @@ function Probe() {
 
 function readTexts(root: ParentNode): LocaleFormatProbeTexts {
   const text = (id: string) => root.querySelector(`#${id}`)?.textContent ?? "";
+
   return {
     hydrated: text("hydrated"),
     instantDate: text("instant-date"),
@@ -77,21 +79,25 @@ function readTexts(root: ParentNode): LocaleFormatProbeTexts {
 }
 
 function parseArgs(argv: string[]) {
-  const args: { mode: string; html: string } = {
+  const args = {
     html: process.env.LOCALE_FORMAT_SSR_HTML ?? "",
     mode: "",
   };
+
   for (let i = 0; i < argv.length; i += 1) {
-    const part = argv[i];
+    const part = argv[i] ?? "";
+
     if (part === "--mode") {
       args.mode = argv[i + 1] ?? "";
       i += 1;
       continue;
     }
+
     if (part.startsWith("--mode=")) {
       args.mode = part.slice("--mode=".length);
     }
   }
+
   return args;
 }
 
@@ -100,6 +106,7 @@ function installDom(body = '<div id="root"></div>') {
     pretendToBeVisual: true,
     url: "http://localhost/",
   });
+
   const { window } = dom;
   Object.assign(globalThis, {
     window,
@@ -107,16 +114,19 @@ function installDom(body = '<div id="root"></div>') {
     navigator: window.navigator,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
+
   return window.document;
 }
 
 async function renderSsr() {
   const html = renderToString(createElement(Probe) as ReactElement);
   const document = installDom(`<div id="root">${html}</div>`);
-  const root = document.getElementById("root");
+  const root = document.querySelector<HTMLElement>("#root");
+
   if (!root) {
     throw new Error("SSR worker missing #root");
   }
+
   return {
     html,
     texts: readTexts(root),
@@ -127,7 +137,8 @@ async function renderSsr() {
 
 async function hydrateFromSsr(html: string) {
   const document = installDom(`<div id="root">${html}</div>`);
-  const root = document.getElementById("root");
+  const root = document.querySelector<HTMLElement>("#root");
+
   if (!root) {
     throw new Error("hydrate worker missing #root");
   }
@@ -159,6 +170,7 @@ function visitorFormatters() {
     { locale: "en-US", timeZone: "America/Los_Angeles" },
     true,
   );
+
   return {
     dateOnly: formatters.formatDate(DATE_ONLY),
     dateOnlyExplicitLa: formatters.formatDate(DATE_ONLY, {
@@ -176,6 +188,7 @@ async function main() {
 
   if (mode === "ssr") {
     process.stdout.write(`${JSON.stringify(await renderSsr())}\n`);
+
     return;
   }
 
@@ -183,12 +196,15 @@ async function main() {
     if (!html) {
       throw new Error("hydrate mode requires --html");
     }
+
     process.stdout.write(`${JSON.stringify(await hydrateFromSsr(html))}\n`);
+
     return;
   }
 
   if (mode === "visitor") {
     process.stdout.write(`${JSON.stringify(visitorFormatters())}\n`);
+
     return;
   }
 

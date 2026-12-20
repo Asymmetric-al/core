@@ -6,14 +6,15 @@ import {
 } from "./row-action";
 import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
-import { isRecord } from "../../../shared/json-coerce";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
+import { rpcArgs, toJson } from "@asym/database/types";
 import type {
   CrmTablePreferencesResponse,
   CrmTableRowActionPreference,
   CrmViewSettingsLayer,
   CrmViewSettingsPatch,
+  Json,
 } from "@asym/database/types";
 
 // Re-exported so existing consumers (route handlers) keep importing the patch
@@ -37,42 +38,67 @@ const preferenceRowSchema = z.object({
 
 const PREFERENCE_COLUMNS = "pinned_action_id, schema_version, settings";
 
-function firstRpcValue(data: unknown): unknown {
-  return Array.isArray(data) ? data[0] : data;
+interface RawPreferenceRow {
+  pinned_action_id: string | null;
+  schema_version: number | null;
+  settings: Json;
 }
 
 function parseOptionalPreferenceRow(
-  data: unknown,
+  data: RawPreferenceRow | null,
   message: string,
 ): PreferenceRow | null {
-  if (data === null || data === undefined) {
+  if (data === null) {
     return null;
   }
+
   const parsed = preferenceRowSchema.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
   }
+
   return parsed.data;
 }
 
-function parsePreferenceRpcRow(data: unknown, message: string): PreferenceRow {
-  const parsed = preferenceRowSchema.safeParse(firstRpcValue(data));
+function parsePreferenceRpcRow(
+  data: RawPreferenceRow | RawPreferenceRow[] | null,
+  message: string,
+): PreferenceRow {
+  const candidate = Array.isArray(data) ? data[0] : data;
+  const parsed = preferenceRowSchema.safeParse(candidate);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
   }
+
   return parsed.data;
 }
 
-function isInsufficientPrivilegeError(error: unknown): boolean {
-  return isRecord(error) && error.code === "42501";
+function isInsufficientPrivilegeError(
+  error: { code?: string } | null,
+): boolean {
+  return error?.code === "42501";
 }
 
-function isNoDataFoundError(error: unknown): boolean {
-  return isRecord(error) && error.code === "P0002";
+function isNoDataFoundError(error: { code?: string } | null): boolean {
+  return error?.code === "P0002";
 }
 
-function isInvalidParameterValueError(error: unknown): boolean {
-  return isRecord(error) && error.code === "22023";
+function isInvalidParameterValueError(
+  error: { code?: string } | null,
+): boolean {
+  return error?.code === "22023";
+}
+
+function mapRequiredPreferenceRow(
+  row: PreferenceRow,
+): CrmTableRowActionPreference {
+  return {
+    actionId: row.pinned_action_id,
+    schemaVersion: row.schema_version ?? CRM_ROW_ACTION_SCHEMA_VERSION,
+    settings: row.settings ?? null,
+  };
 }
 
 function mapPreferenceRow(
@@ -82,11 +108,7 @@ function mapPreferenceRow(
     return null;
   }
 
-  return {
-    actionId: row.pinned_action_id,
-    schemaVersion: row.schema_version ?? CRM_ROW_ACTION_SCHEMA_VERSION,
-    settings: row.settings ?? null,
-  };
+  return mapRequiredPreferenceRow(row);
 }
 
 export async function getCrmTablePreferences(input: {
@@ -114,6 +136,7 @@ export async function getCrmTablePreferences(input: {
   if (userResult.error) {
     throw new ApiHttpError(500, userResult.error.message);
   }
+
   if (tenantResult.error) {
     throw new ApiHttpError(500, tenantResult.error.message);
   }
@@ -156,17 +179,19 @@ export async function saveCrmUserTablePreference(
     input.pinnedActionId === undefined
       ? null
       : normalizeCrmPinnedActionId(input.pinnedActionId);
+
   const { data, error } = await input.sessionClient.rpc(
     "save_crm_user_table_preference",
-    {
+    rpcArgs("save_crm_user_table_preference", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_pinned_action_id: pinnedActionId,
       p_pinned_action_id_is_set: input.pinnedActionId !== undefined,
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
-      p_settings_patch: input.settingsPatch ?? {},
-    },
+      p_settings_patch: toJson(input.settingsPatch ?? {}),
+    }),
   );
+
   if (isNoDataFoundError(error)) {
     throw new ApiHttpError(
       404,
@@ -187,7 +212,7 @@ export async function saveCrmUserTablePreference(
 
   const row = parsePreferenceRpcRow(data, "Failed to save table preferences.");
 
-  return mapPreferenceRow(row)!;
+  return mapRequiredPreferenceRow(row);
 }
 
 export async function saveCrmUserRowActionPin(input: {
@@ -196,7 +221,7 @@ export async function saveCrmUserRowActionPin(input: {
   tableId: string;
   pinnedActionId: string | null;
 }): Promise<CrmTableRowActionPreference> {
-  return saveCrmUserTablePreference(input);
+  return await saveCrmUserTablePreference(input);
 }
 
 export async function saveCrmTenantTableDefault(
@@ -206,17 +231,19 @@ export async function saveCrmTenantTableDefault(
     input.pinnedActionId === undefined
       ? null
       : normalizeCrmPinnedActionId(input.pinnedActionId);
+
   const { data, error } = await input.sessionClient.rpc(
     "save_crm_tenant_table_default",
-    {
+    rpcArgs("save_crm_tenant_table_default", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_pinned_action_id: pinnedActionId,
       p_pinned_action_id_is_set: input.pinnedActionId !== undefined,
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
-      p_settings_patch: input.settingsPatch ?? {},
-    },
+      p_settings_patch: toJson(input.settingsPatch ?? {}),
+    }),
   );
+
   if (isInsufficientPrivilegeError(error)) {
     throw new ApiHttpError(
       403,
@@ -234,7 +261,7 @@ export async function saveCrmTenantTableDefault(
     "Failed to save the organization default.",
   );
 
-  return mapPreferenceRow(row)!;
+  return mapRequiredPreferenceRow(row);
 }
 
 export async function saveCrmTenantRowActionDefault(input: {
@@ -243,5 +270,5 @@ export async function saveCrmTenantRowActionDefault(input: {
   tableId: string;
   pinnedActionId: string | null;
 }): Promise<CrmTableRowActionPreference> {
-  return saveCrmTenantTableDefault(input);
+  return await saveCrmTenantTableDefault(input);
 }

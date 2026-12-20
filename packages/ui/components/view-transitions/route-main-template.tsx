@@ -1,7 +1,5 @@
 "use client";
 
-import type {} from "react/experimental";
-
 import { useReducedMotion } from "@asym/lib/motion";
 import {
   ViewTransitionRouteLayerContext,
@@ -39,6 +37,7 @@ export function RouteMainViewTransitionTemplate({
 }: RouteMainTemplateProps) {
   const reduceMotion = useReducedMotion();
   const supportsViewTransitions = useSupportsViewTransitions();
+
   const enabled =
     isViewTransitionsFeatureEnabled() &&
     supportsViewTransitions &&

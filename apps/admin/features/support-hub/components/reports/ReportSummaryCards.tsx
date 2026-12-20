@@ -3,8 +3,8 @@
 import {
   MetricCard,
   MetricGrid,
-  type MetricTone,
 } from "@asym/ui/components/primitives/metric-card";
+import type { MetricTone } from "@asym/ui/components/primitives/metric-card";
 
 interface SummaryCard {
   label: string;
@@ -30,8 +30,18 @@ export function ReportSummaryCards({
   isError = false,
   label = "Report summary",
 }: ReportSummaryCardsProps) {
-  if (cards.length === 0) return null;
-  const state = isError ? "unavailable" : isLoading ? "loading" : "ready";
+  if (cards.length === 0) {
+    return null;
+  }
+
+  let state: "ready" | "loading" | "unavailable" = "ready";
+
+  if (isError) {
+    state = "unavailable";
+  } else if (isLoading) {
+    state = "loading";
+  }
+
   return (
     <section className="space-y-3">
       {heading && <h2 className="text-sm font-semibold">{heading}</h2>}
@@ -40,11 +50,7 @@ export function ReportSummaryCards({
           <MetricCard
             key={card.label}
             label={card.label}
-            value={
-              typeof card.value === "number"
-                ? card.value.toLocaleString("en-US")
-                : card.value
-            }
+            value={card.value.toLocaleString("en-US")}
             // Helpers are computed from the cards' data, which is still empty
             // placeholder data while the report loads.
             detail={state === "ready" ? card.helper : undefined}

@@ -1,5 +1,23 @@
+import { isDeepStrictEqual } from "node:util";
+import { getAuthContext, requireAuth } from "@asym/auth/context";
+import type { SessionRpc } from "../admin/staff-clients";
+import type { Database } from "@asym/database/types";
+import { createServerClient } from "@supabase/ssr";
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import * as portal from "../../../../../packages/api/src/missionary-portal";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
@@ -12,174 +30,324 @@ import * as follower from "../../../../../packages/api/src/follower-requests/req
 import * as profile from "../../../../../packages/api/src/profile";
 import * as directory from "../../../../../packages/api/src/missionaries";
 import {
+  createDonorPatch,
+  createDonorActivityPost,
   POST_ACTIVITY,
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 
-const fake = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  from: vi.fn(),
+const fake = {
+  rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
+  tableReply:
+    vi.fn<
+      (table: string, params: URLSearchParams) => ReturnType<typeof query>
+    >(),
   role: "missionary",
-  assigned: true,
-  update: vi.fn(),
-  selection: vi.fn(),
-}));
+};
+
 const tenant = "00000000-0000-4000-8000-000000000001";
 const id = "00000000-0000-4000-8000-000000000002";
 const assignment = "00000000-0000-4000-8000-000000000003";
-vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
-  readOwnProfileRevision: async () => null,
-  submitProfileChanges: async () => null,
-}));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => fake,
-  }),
-);
-function crmRequest(record: string) {
-  return new NextRequest("https://app.test/api/admin/crm/records/" + record, {
-    headers: { authorization: "Bearer staff-fixture" },
-  });
-}
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fake, error: null }),
-}));
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => ({
+let expectedToken: string;
+
+function caller() {
+  const [membership] = membershipsForRole(fake.role, tenant);
+
+  if (!membership) {
+    throw new Error("Missing test membership");
+  }
+
+  return {
+    ...membership,
+    isTenantAdmin: false,
     userId: id,
     profileId: id,
-    tenantId: tenant,
-    isAuthenticated: true,
-    role: fake.role,
-    memberships: membershipsForRole(fake.role, tenant),
-    assignment: fake.assigned
-      ? {
-          assignmentId: assignment,
-          membershipRole: fake.role,
-          tenantId: tenant,
-          userId: id,
-          revision: "1",
-        }
-      : null,
-  }),
-}));
+    email: null,
+    assignmentId: assignment,
+    revision: "1",
+  };
+}
+
+function crmRequest(record: string) {
+  expectedToken = "staff-fixture";
+
+  return new NextRequest(`https://app.test/api/admin/crm/records/${record}`, {
+    headers: callerHeaders(caller(), "staff-fixture"),
+  });
+}
+
 function query(data: unknown, error: unknown = null) {
-  const result = { data, error };
-  const chain = {
-    select: (columns: string) => {
-      fake.selection(columns);
-      return chain;
-    },
-    update: (value: unknown) => {
-      fake.update(value);
-      return chain;
-    },
-    in: () => chain,
-    eq: () => chain,
-    is: () => chain,
-    neq: () => chain,
-    not: () => chain,
-    or: () => chain,
-    gt: () => chain,
-    order: () => chain,
-    range: () => chain,
-    limit: () => chain,
-    single: async () => result,
-    maybeSingle: async () => result,
-    then: (resolve: (value: unknown) => unknown) => resolve(result),
-  };
-  return chain;
+  return { data, error };
 }
-function fieldPolicyQuery() {
-  const filters: Record<string, string> = {};
-  const fieldsByRecord: Record<string, readonly string[]> = {
-    profiles: ["email", "first_name", "last_name", "avatar_url"],
-    missionaries: [
-      "bio",
-      "mission_field",
-      "funding_goal",
-      "current_funding",
-      "tagline",
-      "location",
-      "phone",
-      "cover_url",
-      "social_links",
+
+function fieldPolicyQuery(params: URLSearchParams) {
+  const fieldsByRecord = new Map<string, readonly string[]>([
+    ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+    [
+      "missionaries",
+      [
+        "bio",
+        "mission_field",
+        "funding_goal",
+        "current_funding",
+        "tagline",
+        "location",
+        "phone",
+        "cover_url",
+        "social_links",
+      ],
     ],
-    donors: [
-      "name",
-      "email",
-      "phone",
-      "mobile",
-      "work_phone",
-      "preferred_contact",
-      "avatar_url",
-      "location",
-      "website",
-      "organization",
-      "birthday",
-      "anniversary",
-      "spouse",
-      "total_given",
-      "last_gift_date",
-      "last_gift_amount",
-      "gift_count",
-      "frequency",
-      "has_active_pledge",
+    [
+      "donors",
+      [
+        "name",
+        "email",
+        "phone",
+        "mobile",
+        "work_phone",
+        "preferred_contact",
+        "avatar_url",
+        "location",
+        "website",
+        "organization",
+        "birthday",
+        "anniversary",
+        "spouse",
+        "total_given",
+        "last_gift_date",
+        "last_gift_amount",
+        "gift_count",
+        "frequency",
+        "has_active_pledge",
+      ],
     ],
+  ]);
+
+  const record = params.get("record_type");
+  const selected = params.get("surface");
+
+  if (
+    !record?.startsWith("eq.") ||
+    !selected?.startsWith("eq.") ||
+    params.get("tenant_id") !== "is.null"
+  ) {
+    throw new Error("Unscoped field policy");
+  }
+
+  const recordType = record.slice(3);
+  const surface = selected.slice(3);
+  const fields = fieldsByRecord.get(recordType);
+
+  if (!fields) {
+    throw new Error(`Unexpected field policy ${recordType}`);
+  }
+
+  return {
+    data: fields.map((field_key) => ({
+      record_type: recordType,
+      field_key,
+      surface,
+      tenant_id: null,
+      visible: true,
+      editable: true,
+      exportable: false,
+      sensitivity_category: "contact",
+    })),
+    error: null,
   };
-  const chain = {
-    select: () => chain,
-    eq: (column: string, value: string) => {
-      filters[column] = value;
-      return chain;
-    },
-    is: async () => {
-      const recordType = filters.record_type ?? "";
-      const surface = filters.surface ?? "";
-      const rows = (fieldsByRecord[recordType] ?? []).map((field_key) => ({
-        record_type: recordType,
-        field_key,
-        surface,
-        tenant_id: null,
-        visible: true,
-        editable: true,
-        exportable: false,
-        sensitivity_category: "contact",
-      }));
-      return { data: rows, error: null };
-    },
-  };
-  return chain;
 }
+
+function hasMethod<T extends object, K extends keyof T>(
+  prototype: unknown,
+  instance: T,
+  name: K,
+): prototype is Pick<T, K> {
+  if (
+    prototype === null ||
+    typeof prototype !== "object" ||
+    typeof instance[name] !== "function"
+  ) {
+    return false;
+  }
+
+  const method = Object.getOwnPropertyDescriptor(prototype, name);
+
+  return method
+    ? method.value === instance[name]
+    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
+}
+
+function observeSession() {
+  const client = createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+    {
+      cookies: { getAll: () => [] },
+    },
+  );
+
+  const prototype = Reflect.getPrototypeOf(client);
+
+  if (
+    !hasMethod(prototype, client, "from") ||
+    !hasMethod(prototype, client, "rpc")
+  ) {
+    throw new Error("Session methods unavailable");
+  }
+
+  const table = client.from("profiles");
+  const tablePrototype = Reflect.getPrototypeOf(table);
+  const result = client.rpc("missionary_own_tasks");
+  const resultPrototype = Reflect.getPrototypeOf(result);
+
+  if (
+    !hasMethod(tablePrototype, table, "update") ||
+    !hasMethod(tablePrototype, table, "select") ||
+    !hasMethod(resultPrototype, result, "select")
+  ) {
+    throw new Error("Query methods unavailable");
+  }
+
+  return {
+    from: vi.spyOn(prototype, "from"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
+    update: vi.spyOn(tablePrototype, "update"),
+    select: vi.spyOn(resultPrototype, "select"),
+    tableSelect: vi.spyOn(tablePrototype, "select"),
+  };
+}
+
+let observed: ReturnType<typeof observeSession>;
+const dispatched: string[] = [];
+
+const transport = vi.fn<typeof fetch>();
+const authReads: string[] = [];
+
+const tables = new Set([
+  "ministry_profile_revisions",
+  "profiles",
+  "field_policies",
+  "donors",
+  "donor_pledges",
+  "posts",
+  "donations",
+  "donor_activities",
+  "donor_merge_candidates",
+  "contribution_approval_policies",
+  "donor_avatar_uploads",
+  "donor_avatar_clears",
+]);
+
+const functions = new Set([
+  "missionary_own_workspace_record",
+  "missionary_own_legacy_gifts",
+  "missionary_own_partners",
+  "missionary_own_tasks",
+  "missionary_own_follower_requests",
+  "missionary_own_donor_activities",
+  "missionary_tenant_directory",
+  "missionary_posted_effective_lines",
+  "write_missionary_task",
+  "decide_follower_request",
+  "record_missionary_partner_activity",
+  "update_own_profile",
+  "donor_own_avatar_state",
+  "posted_gift_effective_lines_for_staff",
+  "admin_missionary_directory_rows",
+]);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  const reads = [
+    ...observed.from.mock.calls.map(([table]) => `/rest/v1/${table}`),
+    ...observed.rpc.mock.calls.map(([name]) => `/rest/v1/rpc/${name}`),
+  ];
+
+  vi.restoreAllMocks();
+
+  if (!isDeepStrictEqual(reads.toSorted(), dispatched.toSorted())) {
+    throw new Error(
+      `Session calls did not match requests: ${reads.join(", ")} vs ${dispatched.join(", ")}`,
+    );
+  }
+
+  const failed = transport.mock.settledResults.filter(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failed.length > 0) {
+    throw new Error("Unexpected offline request", { cause: failed });
+  }
+
+  if (
+    !isDeepStrictEqual(authReads, [
+      "/auth/v1/user",
+      "/rest/v1/profiles",
+      "/rest/v1/rpc/current_user_assignments",
+    ])
+  ) {
+    throw new Error(`Unexpected authority reads: ${authReads.join(", ")}`);
+  }
+});
+
 function request(method: string, body?: unknown) {
   // Typed as the browser sends it: the shared JSON reader refuses an untyped
   // or text/plain body (AL-2677, fix check G1).
   return new NextRequest("https://app.test/api/resource", {
     method,
     headers: {
-      authorization: "Bearer test-token",
-      ...(body ? { "content-type": "application/json" } : {}),
+      ...callerHeaders(caller(), "test-token"),
+      ...(Boolean(body) && { "content-type": "application/json" }),
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(Boolean(body) && { body: JSON.stringify(body) }),
   });
 }
+
 const args = { params: Promise.resolve({ taskId: id, requestId: id }) };
+
+async function withoutAssignment(req?: Request) {
+  const auth = await getAuthContext(req);
+  requireAuth(auth);
+
+  return { ...auth, assignment: null };
+}
+
+const mounted = {
+  portal: portal.GET,
+  donors: donors.GET,
+  taskList: tasks.GET,
+  taskUpdate: task.PATCH,
+  profile: profile.GET,
+  profileUpdate: profile.PATCH,
+};
+
+const unassigned = {
+  portal: portal.createPortalGet(withoutAssignment),
+  donors: donors.createDonorsGet(withoutAssignment),
+  taskList: tasks.createMissionaryTasksGetHandler({
+    readAuth: withoutAssignment,
+  }),
+  taskUpdate: task.createTaskPatch(withoutAssignment),
+  profile: profile.createProfileGet(withoutAssignment),
+  profileUpdate: profile.createProfilePatch(withoutAssignment),
+  createTask: tasks.createTaskPost(withoutAssignment),
+  decideFollower: follower.createDecisionHandler("update", withoutAssignment),
+  updateDonor: createDonorPatch(withoutAssignment),
+  logActivity: createDonorActivityPost(withoutAssignment),
+};
+
 const routes = [
   [
     "portal",
     "missionary_own_workspace_record",
-    () => portal.GET(request("GET")),
+    (handlers = mounted) => handlers.portal(request("GET")),
   ],
   [
     "donors",
     "missionary_own_donor_activities",
-    () => donors.GET(request("GET")),
+    (handlers = mounted) => handlers.donors(request("GET")),
   ],
   [
     "directory",
@@ -194,7 +362,11 @@ const routes = [
         params: Promise.resolve({ donorId: id }),
       }),
   ],
-  ["task list", "missionary_own_tasks", () => tasks.GET(request("GET"))],
+  [
+    "task list",
+    "missionary_own_tasks",
+    (handlers = mounted) => handlers.taskList(request("GET")),
+  ],
   [
     "task create",
     "write_missionary_task",
@@ -203,7 +375,8 @@ const routes = [
   [
     "task update",
     "write_missionary_task",
-    () => task.PATCH(request("PATCH", { title: "call" }), args),
+    (handlers = mounted) =>
+      handlers.taskUpdate(request("PATCH", { title: "call" }), args),
   ],
   [
     "task delete",
@@ -228,20 +401,23 @@ const routes = [
   [
     "missionary profile",
     "missionary_own_workspace_record",
-    () => profile.GET(request("GET")),
+    (handlers = mounted) => handlers.profile(request("GET")),
   ],
   [
     "missionary profile update",
     "update_own_profile",
-    () => profile.PATCH(request("PATCH", { missionField: "Training" })),
+    (handlers = mounted) =>
+      handlers.profileUpdate(request("PATCH", { missionField: "Training" })),
   ],
 ] as const;
+
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
   email: "worker@example.test",
   avatar_url: null,
 };
+
 const expectedMissionary = {
   id,
   phone: null,
@@ -251,6 +427,7 @@ const expectedMissionary = {
   cover_url: null,
   social_links: null,
 };
+
 const careFields = [
   "health_status",
   "health_signals",
@@ -259,8 +436,8 @@ const careFields = [
   "last_check_in",
 ] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function isRecord(value: unknown): value is object {
+  return isObjectValue(value) && !Array.isArray(value);
 }
 
 function expectProjectedProfile(
@@ -275,75 +452,189 @@ function expectProjectedProfile(
         missionary: expectedMissionary,
       }
     : expectedProfile;
+
   expect(payload).toStrictEqual({ profile: expected });
-  if (!isRecord(payload) || !isRecord(payload.profile)) {
+
+  if (
+    !isRecord(payload) ||
+    !("profile" in payload) ||
+    !isRecord(payload.profile)
+  ) {
     throw new Error("expected profile object");
   }
+
   expect(Object.keys(payload.profile).sort()).toEqual(
     Object.keys(expected).sort(),
   );
+
   for (const field of careFields) {
     expect(payload.profile).not.toHaveProperty(field);
   }
-  if (withMissionary) {
-    if (!isRecord(payload.profile.missionary)) {
-      throw new Error("expected missionary object");
-    }
-    expect(Object.keys(payload.profile.missionary).sort()).toEqual(
-      Object.keys(expectedMissionary).sort(),
-    );
-    for (const field of careFields) {
-      expect(payload.profile.missionary).not.toHaveProperty(field);
-    }
+
+  if (!withMissionary) {
+    return;
   }
+
+  if (
+    !("missionary" in payload.profile) ||
+    !isRecord(payload.profile.missionary)
+  ) {
+    throw new Error("expected missionary object");
+  }
+
+  expect(Object.keys(payload.profile.missionary).sort()).toEqual(
+    Object.keys(expectedMissionary).sort(),
+  );
+
+  for (const field of careFields) {
+    expect(payload.profile.missionary).not.toHaveProperty(field);
+  }
+}
+
+async function serveSession({ pathname, searchParams }: URL, req: Request) {
+  const name = pathname.slice(pathname.lastIndexOf("/") + 1);
+
+  const rpc =
+    req.method === "POST" &&
+    pathname === `/rest/v1/rpc/${name}` &&
+    functions.has(name);
+
+  const table =
+    req.method === "GET" && pathname === `/rest/v1/${name}` && tables.has(name);
+
+  if (
+    req.headers.get("x-asym-tenant") !== tenant ||
+    req.headers.get("x-asym-assignment") !== assignment ||
+    (!rpc && !table)
+  ) {
+    throw new Error(`Unexpected authority request ${req.method} ${pathname}`);
+  }
+
+  dispatched.push(pathname);
+
+  const { data, error } = rpc
+    ? fake.rpcReply(name, await req.json())
+    : fake.tableReply(name, searchParams);
+
+  const single =
+    req.headers.get("accept") === "application/vnd.pgrst.object+json";
+
+  const body =
+    single ||
+    name === "update_own_profile" ||
+    data === null ||
+    Array.isArray(data)
+      ? data
+      : [data];
+
+  return Response.json(error ?? body, { status: error === null ? 200 : 400 });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  dispatched.length = 0;
+  authReads.length = 0;
+  observed = observeSession();
   fake.role = "missionary";
-  fake.assigned = true;
-  fake.from.mockImplementation((table: string) => {
-    if (table === "field_policies") return fieldPolicyQuery();
-    if (table === "donors") {
-      const donors = query([
-        { id, missionary_id: id, ministry_assignment_id: id },
-      ]);
-      donors.maybeSingle = async () => ({
-        data: {
-          id,
-          missionary_id: id,
-          giving_preferences: { defaultAnonymousToRecipient: false },
-          donor_is_restricted_party: false,
-        },
-        error: null,
-      });
-      return donors;
+  expectedToken = "test-token";
+  transport.mockImplementation(async (input, init) => {
+    const req = new Request(input, init);
+    const { origin, pathname } = new URL(req.url);
+
+    if (
+      origin !== "http://127.0.0.1:54321" ||
+      req.headers.get("apikey") !== "test-anon-key" ||
+      req.headers.get("authorization") !== `Bearer ${expectedToken}`
+    ) {
+      throw new Error(`Unexpected authority request ${req.method} ${pathname}`);
     }
-    if (table === "donor_pledges") return query([]);
-    if (table === "donor_avatar_uploads" || table === "donor_avatar_clears")
-      return query(null);
-    if (table === "donations" || table === "posts") return query([]);
-    if (table !== "profiles") throw Error("unscoped access");
-    return query({ id, ...expectedProfile });
+
+    if (!req.headers.has("x-asym-tenant")) {
+      authReads.push(pathname);
+    }
+
+    return await callerFetch(caller(), serveSession, expectedToken)(req);
   });
-  fake.rpc.mockImplementation((fn: string) =>
-    query(
-      fn === "missionary_own_workspace_record"
-        ? { id }
-        : fn === "missionary_own_partners"
-          ? [{ id, ministry_assignment_id: id }]
-          : fn === "donor_own_avatar_state"
-            ? [{ state: "none", asset_id: null }]
-            : fn === "missionary_own_tasks" ||
-                fn === "missionary_own_follower_requests" ||
-                fn === "missionary_own_donor_activities" ||
-                fn === "missionary_tenant_directory" ||
-                fn === "missionary_posted_effective_lines"
-              ? []
-              : null,
-    ),
+  vi.stubGlobal("fetch", transport);
+  fake.tableReply.mockImplementation(
+    (table: string, params: URLSearchParams) => {
+      if (table === "field_policies") {
+        return fieldPolicyQuery(params);
+      }
+
+      if (table === "donors") {
+        if (params.get("select")?.includes("giving_preferences")) {
+          return query({
+            id,
+            missionary_id: id,
+            giving_preferences: { defaultAnonymousToRecipient: false },
+            donor_is_restricted_party: false,
+          });
+        }
+
+        return query([{ id, missionary_id: id, ministry_assignment_id: id }]);
+      }
+
+      if (table === "ministry_profile_revisions") {
+        if (
+          params.get("tenant_id") !== `eq.${tenant}` ||
+          params.get("ministry_assignment_id") !== `eq.${id}` ||
+          params.get("limit") !== "1"
+        ) {
+          throw new Error("Unexpected profile revision scope");
+        }
+
+        return query(null);
+      }
+
+      if (table === "donor_pledges") {
+        return query([]);
+      }
+
+      if (table === "donor_avatar_uploads" || table === "donor_avatar_clears") {
+        return query(null);
+      }
+
+      if (table === "donations" || table === "posts") {
+        return query([]);
+      }
+
+      if (table !== "profiles") {
+        throw new Error("unscoped access");
+      }
+
+      return query({ id, ...expectedProfile });
+    },
   );
+  fake.rpcReply.mockImplementation((fn: string) => {
+    switch (fn) {
+      case "missionary_own_workspace_record": {
+        return query({ id });
+      }
+
+      case "missionary_own_partners": {
+        return query([{ id, ministry_assignment_id: id }]);
+      }
+
+      case "donor_own_avatar_state": {
+        return query([{ state: "none", asset_id: null }]);
+      }
+
+      case "missionary_own_tasks":
+      case "missionary_own_follower_requests":
+      case "missionary_own_donor_activities":
+      case "missionary_tenant_directory":
+      case "missionary_posted_effective_lines": {
+        return query([]);
+      }
+
+      default: {
+        return query(null);
+      }
+    }
+  });
 });
+
 describe("missionary handler delegation", () => {
   it.each([
     ["POST", { title: "General task" }, "create", 201],
@@ -352,17 +643,20 @@ describe("missionary handler delegation", () => {
   ] as const)(
     "%s delegates %j to the database history check",
     async (method, body, operation, status) => {
-      fake.rpc.mockReturnValue(query({ id, donor_id: null }));
+      fake.rpcReply.mockReturnValue(query({ id, donor_id: null }));
+
       const response =
         method === "POST"
           ? await tasks.POST(request(method, body))
           : await task.PATCH(request(method, body), args);
+
       expect(response.status).toBe(status);
-      expect(fake.rpc).toHaveBeenCalledWith("write_missionary_task", {
+      const expectedPatch: unknown = expect.objectContaining(body);
+      expect(observed.rpc).toHaveBeenCalledWith("write_missionary_task", {
         p_tenant_id: tenant,
         p_operation: operation,
         p_task_id: method === "POST" ? null : id,
-        p_patch: expect.objectContaining(body),
+        p_patch: expectedPatch,
       });
     },
   );
@@ -371,15 +665,23 @@ describe("missionary handler delegation", () => {
     "%s uses caller-token RPCs and never passes a profile id or assignment id (D-18, AL-2677 WP4b Wave 2A)",
     async (_name, fn, invoke) => {
       const response = await invoke();
-      const matching = fake.rpc.mock.calls.filter(([called]) => called === fn);
+
+      const matching = observed.rpc.mock.calls.filter(
+        ([called]) => called === fn,
+      );
+
       expect(matching.length).toBeGreaterThan(0);
-      for (const [, callArgs] of fake.rpc.mock.calls) {
-        if (callArgs && typeof callArgs === "object") {
-          expect(callArgs).not.toHaveProperty("p_profile_id");
-          expect(callArgs).not.toHaveProperty("p_assignment_id");
+
+      for (const [, callArgs] of observed.rpc.mock.calls) {
+        if (!isObjectValue(callArgs)) {
+          continue;
         }
+
+        expect(callArgs).not.toHaveProperty("p_profile_id");
+        expect(callArgs).not.toHaveProperty("p_assignment_id");
       }
-      const bodies: Record<string, unknown> = {
+
+      const bodies = {
         directory: { missionaries: [] },
         donors: { donors: [{ id }], hasMore: false },
         "task list": { tasks: [] },
@@ -402,13 +704,20 @@ describe("missionary handler delegation", () => {
         },
         portal: { portal: { publicPage: { missionaryId: id } } },
       };
-      const payload = await response.json();
-      expect(payload).toMatchObject(
-        bodies[_name] ?? { error: expect.any(String) },
-      );
+
+      const payload: unknown = await response.json();
+      const error: unknown = expect.any(String);
+
+      const expectedBody = Object.entries(bodies).find(
+        ([name]) => name === _name,
+      )?.[1] ?? { error };
+
+      expect(payload).toMatchObject(expectedBody);
+
       if (_name === "missionary profile") {
         expectProjectedProfile(payload, true);
       }
+
       expect(response.status).toBe(
         [
           "portal",
@@ -424,6 +733,7 @@ describe("missionary handler delegation", () => {
       );
     },
   );
+
   describe.each(["staff", "donor"])("%s class", (role) => {
     it.each(routes)(
       "%s does not dispatch missionary work",
@@ -431,16 +741,21 @@ describe("missionary handler delegation", () => {
         fake.role = role;
         const response = await invoke();
         expect(response.status).toBe(name === "missionary profile" ? 200 : 403);
-        const payload = await response.json();
-        expect(payload).toMatchObject(
+        const payload: unknown = await response.json();
+        const error: unknown = expect.any(String);
+
+        const expectedBody =
           name === "missionary profile"
             ? { profile: expectedProfile }
-            : { error: expect.any(String) },
-        );
+            : { error };
+
+        expect(payload).toMatchObject(expectedBody);
+
         if (name === "missionary profile") {
           expectProjectedProfile(payload, false);
         }
-        const calledFns = fake.rpc.mock.calls.map(([called]) => String(called));
+
+        const calledFns = observed.rpc.mock.calls.map(([called]) => called);
         expect(
           calledFns.filter(
             (called) =>
@@ -451,6 +766,7 @@ describe("missionary handler delegation", () => {
         ).toEqual([]);
       },
     );
+
     it("saves common profile fields without a missionary write", async () => {
       fake.role = role;
       expect(
@@ -460,71 +776,88 @@ describe("missionary handler delegation", () => {
           )
         ).status,
       ).toBe(200);
-      expect(fake.rpc).toHaveBeenCalledWith("update_own_profile", {
+
+      const expectedProfilePatch: unknown = expect.objectContaining({
+        first_name: "Jo",
+        phone: "123",
+      });
+
+      expect(observed.rpc).toHaveBeenCalledWith("update_own_profile", {
         p_tenant_id: tenant,
-        p_profile_patch: expect.objectContaining({
-          first_name: "Jo",
-          phone: "123",
-        }),
+        p_profile_patch: expectedProfilePatch,
         p_missionary_patch: {},
       });
     });
   });
+
   it.each(["donor_activities", "missionaries"])(
     "preserves staff read refusal on %s",
     async (table) => {
       fake.role = "staff";
-      fake.from.mockImplementation((name: string) =>
-        name === table
-          ? query(null, { code: "42501", message: "Insufficient privilege" })
-          : query(
-              name === "donors"
-                ? { id }
-                : name === "contribution_approval_policies"
-                  ? null
-                  : [],
-            ),
-      );
+      fake.tableReply.mockImplementation((name: string) => {
+        if (name === table) {
+          return query(null, {
+            code: "42501",
+            message: "Insufficient privilege",
+          });
+        }
+
+        if (name === "donors") {
+          return query({ id });
+        }
+
+        return query(name === "contribution_approval_policies" ? null : []);
+      });
+
       if (table === "missionaries") {
-        fake.rpc.mockResolvedValue({
+        fake.rpcReply.mockReturnValue({
           data: null,
           error: { code: "42501", message: "Insufficient privilege" },
         });
       }
+
+      expectedToken = "staff-fixture";
+
       const response =
         table === "missionaries"
           ? await adminDirectory.GET(
               new NextRequest("https://app.test/api/admin/missionaries", {
-                headers: { authorization: "Bearer staff-fixture" },
+                headers: callerHeaders(caller(), "staff-fixture"),
               }),
             )
           : await crm.GET(crmRequest(id));
-      if (table === "missionaries") {
-        expect(fake.rpc).toHaveBeenCalledWith(
-          "admin_missionary_directory_rows",
-          { p_limit: 50, p_offset: 0 },
-        );
-      } else {
-        expect(fake.from).toHaveBeenCalledWith(table);
-      }
+
+      const read = table === "missionaries" ? observed.rpc : observed.from;
+
+      const expectedArgs =
+        table === "missionaries"
+          ? ["admin_missionary_directory_rows", { p_limit: 50, p_offset: 0 }]
+          : [table];
+
+      expect(read).toHaveBeenCalledWith(...expectedArgs);
+
       expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({
-        error: "Insufficient privilege",
+      const body: unknown = await response.json();
+      expect(body).toMatchObject({
+        error: "You do not have permission to perform this action.",
       });
+      expect(JSON.stringify(body)).not.toContain("Insufficient privilege");
     },
   );
+
   it.each(["missionary", "donor", "staff"])(
     "enforces CRM record read access for %s",
     async (role) => {
       fake.role = role;
-      fake.from.mockReturnValue(query(null));
+      fake.tableReply.mockReturnValue(query(null));
       const response = await crm.GET(crmRequest(id));
       expect(response.status).toBe(role === "staff" ? 404 : 403);
-      expect(fake.from.mock.calls.map(([table]) => table)).toEqual(
-        role === "staff" ? ["donors"] : [],
-      );
+      expect(
+        observed.from.mock.calls.map(([table]: unknown[]) => table),
+      ).toEqual(role === "staff" ? ["donors"] : []);
     },
   );
+
   it.each(
     routes.filter(([name]) =>
       [
@@ -539,75 +872,87 @@ describe("missionary handler delegation", () => {
   )(
     "%s refuses missing assignment before accessing data",
     async (_name, _fn, invoke) => {
-      fake.assigned = false;
-      expect((await invoke()).status).toBe(403);
-      expect(fake.rpc).not.toHaveBeenCalled();
-      expect(fake.from).not.toHaveBeenCalled();
+      const response = await invoke(unassigned);
+      expect(response.status).toBe(403);
+      expect(observed.rpc).not.toHaveBeenCalled();
+      expect(observed.from).not.toHaveBeenCalled();
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Active assignment required",
+      });
     },
   );
+
   it.each([
-    ["task create", () => tasks.POST(request("POST", {}))],
+    ["task create", () => unassigned.createTask(request("POST", {}))],
     [
       "task update",
-      () => task.PATCH(request("PATCH", { priority: "invalid" }), args),
+      () =>
+        unassigned.taskUpdate(request("PATCH", { priority: "invalid" }), args),
     ],
     [
       "follower decision",
-      () => follower.PATCH(request("PATCH", { status: "invalid" }), args),
+      () =>
+        unassigned.decideFollower(
+          request("PATCH", { status: "invalid" }),
+          args,
+        ),
     ],
     [
       "donor edit",
       () =>
-        patchDonor(request("PATCH", {}), {
+        unassigned.updateDonor(request("PATCH", {}), {
           params: Promise.resolve({ donorId: "invalid" }),
         }),
     ],
     [
       "donor activity",
       () =>
-        POST_ACTIVITY(request("POST", {}), {
+        unassigned.logActivity(request("POST", {}), {
           params: Promise.resolve({ donorId: "invalid" }),
         }),
     ],
   ] as const)(
     "requires an assignment before validating %s",
     async (_name, invoke) => {
-      fake.assigned = false;
       const response = await invoke();
       expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({
+      await expect(response.json()).resolves.toMatchObject({
         error: "Active assignment required",
       });
-      expect(fake.rpc).not.toHaveBeenCalled();
-      expect(fake.from).not.toHaveBeenCalled();
+      expect(observed.rpc).not.toHaveBeenCalled();
+      expect(observed.from).not.toHaveBeenCalled();
     },
   );
+
   it("returns the selected missionary portal snapshot", async () => {
-    fake.from.mockImplementation((name: string) =>
-      name === "field_policies"
-        ? fieldPolicyQuery()
-        : query(
-            name === "profiles" ? { id, email: "person@example.test" } : [],
-          ),
+    fake.tableReply.mockImplementation(
+      (name: string, params: URLSearchParams) =>
+        name === "field_policies"
+          ? fieldPolicyQuery(params)
+          : query(
+              name === "profiles" ? { id, email: "person@example.test" } : [],
+            ),
     );
-    fake.rpc.mockImplementation((fn: string) =>
+    fake.rpcReply.mockImplementation((fn: string) =>
       query(fn === "missionary_own_workspace_record" ? { id } : []),
     );
     const response = await portal.GET(request("GET"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       portal: {
         profile: { id, email: "person@example.test" },
         publicPage: { missionaryId: id },
       },
     });
   });
+
   it("preserves a database permission refusal", async () => {
-    fake.rpc.mockReturnValue(
+    fake.rpcReply.mockReturnValue(
       query(null, { code: "42501", message: "permission denied" }),
     );
     expect((await tasks.GET(request("GET"))).status).toBe(403);
   });
+
   it.each(
     routes.filter(([, fn]) =>
       [
@@ -618,7 +963,7 @@ describe("missionary handler delegation", () => {
       ].includes(fn),
     ),
   )("%s returns its success status", async (name, _fn, invoke) => {
-    fake.rpc.mockImplementation((fn: string) =>
+    fake.rpcReply.mockImplementation((fn: string) =>
       query(
         fn === "update_own_profile"
           ? { profile: expectedProfile, missionary: expectedMissionary }
@@ -627,7 +972,8 @@ describe("missionary handler delegation", () => {
     );
     const response = await invoke();
     expect(response.status).toBe(name.endsWith("create") ? 201 : 200);
-    const bodies: Record<string, unknown> = {
+
+    const bodies = {
       "task create": { task: { id } },
       "task update": { task: { id } },
       "task delete": { success: true },
@@ -643,16 +989,25 @@ describe("missionary handler delegation", () => {
         },
       },
     };
-    const payload = await response.json();
-    expect(payload).toMatchObject(bodies[name]!);
+
+    const payload: unknown = await response.json();
+
+    const expectedBody = Object.entries(bodies).find(
+      ([key]) => key === name,
+    )?.[1];
+
+    assert(isRecord(expectedBody));
+    expect(payload).toMatchObject(expectedBody);
+
     if (name === "missionary profile update") {
       expectProjectedProfile(payload, true);
     }
   });
+
   it.each([false, true])(
     "a profile save whose worker record the workspace refuses writes nothing, its profile fields included, missionary-only field %s (D-18, fix round C7: the entry answers a row or refuses, so the save's 404 for a missing record is gone)",
     async (missionaryField) => {
-      fake.rpc.mockReturnValue(
+      fake.rpcReply.mockReturnValue(
         query(null, {
           code: "55000",
           message:
@@ -660,6 +1015,7 @@ describe("missionary handler delegation", () => {
           hint: "worker_record_not_set_up",
         }),
       );
+
       const response = await profile.PATCH(
         request("PATCH", {
           firstName: "Jo",
@@ -667,49 +1023,63 @@ describe("missionary handler delegation", () => {
           ...(missionaryField && { bio: "new" }),
         }),
       );
+
       expect(response.status).toBe(409);
-      expect(fake.update).not.toHaveBeenCalled();
+      expect(observed.update).not.toHaveBeenCalled();
     },
   );
+
   it.each(["POST", "PATCH"])(
     "%s keeps a fractional sort key, the midpoint between two cards (AL-2678, record line 594)",
     async (method) => {
-      fake.rpc.mockReturnValue(query({ id }));
+      fake.rpcReply.mockReturnValue(query({ id }));
       const req = request(method, { title: "task", sort_key: 15.5 });
+
       const response =
         method === "POST" ? await tasks.POST(req) : await task.PATCH(req, args);
+
       expect(response.status).toBe(method === "POST" ? 201 : 200);
-      expect(fake.rpc).toHaveBeenCalledWith(
+
+      const expectedPatch: unknown = expect.objectContaining({
+        sort_key: 15.5,
+      });
+
+      expect(observed.rpc).toHaveBeenCalledWith(
         "write_missionary_task",
         expect.objectContaining({
-          p_patch: expect.objectContaining({ sort_key: 15.5 }),
+          p_patch: expectedPatch,
         }),
       );
     },
   );
+
   it("passes an echoed null donor and the title to the scoped task update", async () => {
     const patch = { donor_id: null, title: "edited" };
-    fake.rpc.mockReturnValue(query({ id, ...patch }));
+    fake.rpcReply.mockReturnValue(query({ id, ...patch }));
     const response = await task.PATCH(request("PATCH", patch), args);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       task: { id, ...patch, donor: null },
     });
-    expect(fake.rpc).toHaveBeenCalledWith(
+    const expectedPatch: unknown = expect.objectContaining(patch);
+    expect(observed.rpc).toHaveBeenCalledWith(
       "write_missionary_task",
       expect.objectContaining({
         p_operation: "update",
         p_task_id: id,
         p_tenant_id: tenant,
-        p_patch: expect.objectContaining(patch),
+        p_patch: expectedPatch,
       }),
     );
   });
+
   it("selects only the deleted task id", async () => {
-    fake.rpc.mockReturnValue(query({ id }));
+    fake.rpcReply.mockReturnValue(query({ id }));
     expect((await task.DELETE(request("DELETE"), args)).status).toBe(200);
-    expect(fake.selection).toHaveBeenCalledExactlyOnceWith("id");
+    expect(observed.select).toHaveBeenCalledExactlyOnceWith("id");
+    expect(observed.tableSelect).not.toHaveBeenCalled();
   });
+
   const invalid = {
     params: Promise.resolve({
       taskId: "invalid",
@@ -717,30 +1087,37 @@ describe("missionary handler delegation", () => {
       donorId: "invalid",
     }),
   };
+
   it("rejects a malformed CRM donor id before its lookup", async () => {
     fake.role = "staff";
     const response = await crm.GET(crmRequest("invalid"));
     expect(response.status).toBe(404);
-    expect(fake.from).not.toHaveBeenCalled();
+    expect(observed.from).not.toHaveBeenCalled();
   });
+
   it("refuses a donor update without a selected missionary row", async () => {
-    fake.assigned = false;
-    expect(
-      (
-        await patchDonor(request("PATCH", { tags: [] }), {
-          params: Promise.resolve({ donorId: id }),
-        })
-      ).status,
-    ).toBe(403);
-    expect(fake.from).not.toHaveBeenCalled();
+    const response = await unassigned.updateDonor(
+      request("PATCH", { tags: [] }),
+      {
+        params: Promise.resolve({ donorId: id }),
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(observed.from).not.toHaveBeenCalled();
+    expect(observed.rpc).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Active assignment required",
+    });
   });
+
   it.each([
     () => patchDonor(request("PATCH", { tags: [] }), invalid),
     () =>
       tasks.GET(
         new NextRequest(
           "https://app.test/api/missionary/tasks?donorId=invalid",
-          { headers: { authorization: "Bearer test-token" } },
+          { headers: callerHeaders(caller(), "test-token") },
         ),
       ),
     () => task.PATCH(request("PATCH", { title: "task" }), invalid),
@@ -754,6 +1131,6 @@ describe("missionary handler delegation", () => {
       ),
   ])("rejects an invalid path or query id before dispatch", async (invoke) => {
     expect((await invoke()).status).toBe(404);
-    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(observed.rpc).not.toHaveBeenCalled();
   });
 });

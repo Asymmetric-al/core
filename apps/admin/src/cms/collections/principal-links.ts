@@ -1,3 +1,4 @@
+import { isPlainObject, isString } from "../../../lib/value-guards";
 import {
   canPublishWebStudio,
   PRINCIPAL_LINKS_SLUG,
@@ -10,8 +11,7 @@ import { discardSuppliedId } from "../tenancy/tenant-scoped";
 import type { Access, CollectionConfig } from "payload";
 
 const ownRowOnly: Access = ({ req }) =>
-  req.user?.collection === PRINCIPAL_LINKS_SLUG &&
-  typeof req.user.id === "string"
+  req.user?.collection === PRINCIPAL_LINKS_SLUG && isString(req.user.id)
     ? { id: { equals: req.user.id } }
     : false;
 
@@ -43,11 +43,14 @@ export const PrincipalLinks: CollectionConfig = {
     afterLogout: [clearWebStudioTenantOnLogout],
     afterMe: [
       ({ req, response }) => {
-        const res = response as { user?: unknown } | null | undefined;
-        if (res?.user && typeof res.user === "object") {
-          (res.user as Record<string, unknown>).canPublish =
-            canPublishWebStudio(readCmsActor(req));
+        const res: unknown = response;
+
+        if (isPlainObject(res) && "user" in res && isPlainObject(res.user)) {
+          Object.assign(res.user, {
+            canPublish: canPublishWebStudio(readCmsActor(req)),
+          });
         }
+
         return response;
       },
     ],

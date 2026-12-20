@@ -2,17 +2,15 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 const REQUIRED_BUILD_QUEUE_CONFIGURATION = "WAIT_FOR_NAMESPACE_QUEUE";
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const EXPECTED_PROJECTS = Object.freeze([
   Object.freeze({
@@ -20,7 +18,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     projectId: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
     rootDirectory: "apps/admin",
     vercelConfigPath: "apps/admin/vercel.json",
-    installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+    installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
     buildCommand: "cd ../.. && bun run build:admin",
     ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs admin",
   }),
@@ -29,7 +27,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     projectId: "prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL",
     rootDirectory: "apps/donor",
     vercelConfigPath: "apps/donor/vercel.json",
-    installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+    installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
     buildCommand: "cd ../.. && bun run build:donor",
     ignoreCommand: "node ../../scripts/vercel/should-ignore-build.mjs donor",
   }),
@@ -38,7 +36,7 @@ export const EXPECTED_PROJECTS = Object.freeze([
     projectId: "prj_6tXSJKsdv2JpK70GKkg9HIg5hiYN",
     rootDirectory: "apps/missionary",
     vercelConfigPath: "apps/missionary/vercel.json",
-    installCommand: "bunx bun@1.4.3 install --cwd ../.. --frozen-lockfile",
+    installCommand: "bunx bun@1.5.0 install --cwd ../.. --frozen-lockfile",
     buildCommand: "cd ../.. && bun run build:missionary",
     ignoreCommand:
       "node ../../scripts/vercel/should-ignore-build.mjs missionary",
@@ -128,7 +126,7 @@ function requireCheck(checks, ok, label, detail) {
 }
 
 function readText(filePath) {
-  return readFileSync(path.join(REPO_ROOT, filePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, filePath), "utf-8");
 }
 
 function parseJson(text, fallback = {}) {
@@ -145,7 +143,7 @@ function readJsonFile(filePath) {
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -154,11 +152,12 @@ function run(command, args, options = {}) {
 function commandErrorMessage(error) {
   const stderr =
     typeof error?.stderr?.toString === "function"
-      ? error.stderr.toString("utf8").trim()
+      ? error.stderr.toString("utf-8").trim()
       : "";
+
   const stdout =
     typeof error?.stdout?.toString === "function"
-      ? error.stdout.toString("utf8").trim()
+      ? error.stdout.toString("utf-8").trim()
       : "";
 
   return stderr || stdout || error?.message || String(error);
@@ -194,6 +193,7 @@ function commandUsesBunRuntimeFlag(command) {
 export function validateLocalVercelConfig({ project, config }) {
   const checks = [];
   const branchGate = config?.git?.deploymentEnabled;
+
   const bunRuntimeCommands = [
     config?.installCommand,
     config?.buildCommand,
@@ -293,6 +293,7 @@ export function validateIgnoredBuildDecisionMatrix() {
     app: "unknown",
     changedFiles: ["docs/ops/environments.md"],
   });
+
   requireCheck(
     checks,
     unknownAppDecision.build === true,
@@ -304,6 +305,7 @@ export function validateIgnoredBuildDecisionMatrix() {
     app: "admin",
     changedFiles: [],
   });
+
   requireCheck(
     checks,
     missingDiffDecision.build === true,
@@ -315,6 +317,7 @@ export function validateIgnoredBuildDecisionMatrix() {
     app: "admin",
     changedFiles: ["", "   "],
   });
+
   requireCheck(
     checks,
     emptyDiffDecision.build === true,
@@ -333,6 +336,7 @@ function readVercelProject(project, scope) {
     scope,
     "--raw",
   ]);
+
   return parseJson(output);
 }
 
@@ -342,11 +346,13 @@ function readRemoteCacheStatus(teamId) {
     `/v8/artifacts/status?teamId=${teamId}`,
     "--raw",
   ]);
+
   return parseJson(output);
 }
 
 export function validateVercelProjectSettings({ project, settings }) {
   const checks = [];
+
   const buildQueueConfiguration =
     settings?.resourceConfig?.buildQueue?.configuration ??
     settings?.defaultResourceConfig?.buildQueue?.configuration ??
@@ -378,7 +384,7 @@ export function validateVercelProjectSettings({ project, settings }) {
   );
   requireCheck(
     checks,
-    settings?.bunVersion == null,
+    (settings?.bunVersion ?? null) === null,
     `${project.key} Vercel Bun runtime is not configured`,
     settings?.bunVersion ?? "<unset>",
   );
@@ -465,13 +471,13 @@ export function formatBuildControlsReport(checks, { scope, teamId, remote }) {
   }
 
   const failures = checks.filter((item) => !item.ok);
-  lines.push("");
   lines.push(
+    "",
     failures.length === 0
       ? "Overall: READY"
       : `Overall: BLOCKED (${failures.length} failed checks)`,
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }
@@ -523,6 +529,7 @@ async function main() {
 
   if (args.help) {
     printHelp();
+
     return;
   }
 
@@ -554,8 +561,6 @@ async function main() {
   }
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

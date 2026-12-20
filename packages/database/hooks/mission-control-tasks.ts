@@ -1,8 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
+
+import { readErrorText } from "../http/parse-json-response";
 
 export interface MissionControlNeedsAttentionItem {
   id: string;
@@ -26,6 +29,40 @@ export interface MissionControlNeedsAttentionGroup {
   items: MissionControlNeedsAttentionItem[];
 }
 
+const urgencySchema = z.enum(["normal", "high", "critical"]);
+
+const attentionItemsSchema = z.array(
+  z.looseObject({
+    id: z.string(),
+    taskId: z.string().nullable(),
+    issueType: z.string(),
+    issueLabel: z.string(),
+    urgency: urgencySchema,
+    status: z.string(),
+    summary: z.string(),
+    contributionId: z.string().nullable(),
+    donorId: z.string().nullable(),
+    firstSeenAt: z.string(),
+    lastSeenAt: z.string(),
+  }),
+);
+
+const attentionSchema: z.ZodType<{
+  groups: MissionControlNeedsAttentionGroup[];
+  items: MissionControlNeedsAttentionItem[];
+}> = z.looseObject({
+  groups: z.array(
+    z.looseObject({
+      key: z.string(),
+      title: z.string(),
+      urgency: urgencySchema,
+      count: z.number(),
+      items: attentionItemsSchema,
+    }),
+  ),
+  items: attentionItemsSchema,
+});
+
 export const MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY = [
   "admin",
   "mission-control",
@@ -44,16 +81,12 @@ async function loadNeedsAttention() {
   );
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load Needs Attention.");
+    throw new Error(
+      await readErrorText(response, "Could not load Needs Attention."),
+    );
   }
 
-  return (await response.json()) as {
-    groups: MissionControlNeedsAttentionGroup[];
-    items: MissionControlNeedsAttentionItem[];
-  };
+  return attentionSchema.parse(await response.json());
 }
 
 export function useMissionControlNeedsAttention() {

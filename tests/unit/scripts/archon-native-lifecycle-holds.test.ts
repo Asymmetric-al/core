@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { releaseInactiveReservations } from "../../../scripts/archon-factory/pack/.shared/reservations.mjs";
 import {
@@ -10,6 +11,27 @@ import {
   planReconcile,
   planSweep,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
+
+import type { ControlPlan, Lease, WorkItem } from "./archon-workitem-fixtures";
+
+type NativeItem = Omit<WorkItem, "blocker" | "cleanup" | "history"> & {
+  blocker:
+    | (NonNullable<WorkItem["blocker"]> & {
+        detail?: string;
+        recovery?: string;
+        at?: string;
+      })
+    | null;
+  cleanup?: { step: string; runId: string; receipt: null };
+  history: (WorkItem["history"][number] & { next?: string })[];
+};
+
+type Observed = {
+  name: string;
+  revision: number;
+  value: NativeItem;
+  lease: Lease;
+};
 
 const NOW = "2026-11-12T09:00:00.000Z";
 const POLICY = "c".repeat(64);
@@ -122,7 +144,7 @@ function item() {
   };
 }
 
-function observed(value: ReturnType<typeof item> & { nativeFaults?: unknown }) {
+function observed(value: NativeItem): Observed {
   return {
     name: "core/issues/12",
     revision: 7,
@@ -140,7 +162,11 @@ function claim(document: ReturnType<typeof observed>, runId = RUN) {
   });
 }
 
-function expectNativeHold(operation: () => unknown) {
+function expectNativeHold(
+  operation: () =>
+    | ControlPlan
+    | ReturnType<typeof planClaim | typeof planReconcile | typeof planFinish>,
+) {
   expect(operation).toThrow(Refusal);
   expect(operation).toThrow("native-fault-held");
 }
@@ -149,7 +175,7 @@ function control(
   document: ReturnType<typeof observed>,
   action: string,
   policyRevision = "d".repeat(64),
-) {
+): ControlPlan {
   return planControl(document, {
     action,
     by: "fixture-operator",
@@ -186,6 +212,7 @@ describe("native-fault ownership holds", () => {
 
   it("refuses dead-lease reconciliation even when the original run completed", () => {
     const document = observed({ ...item(), nativeFaults: HELD_REPORT });
+    const original = structuredClone(document);
 
     expectNativeHold(() =>
       planReconcile(document, {
@@ -193,6 +220,7 @@ describe("native-fault ownership holds", () => {
         runStatus: { id: RUN, status: "completed" },
       }),
     );
+    expect(document).toEqual(original);
   });
 
   it("skips native-held work before sweep can schedule reconciliation", () => {
@@ -211,6 +239,7 @@ describe("native-fault ownership holds", () => {
     };
 
     expectNativeHold(() => claim(document));
+    expect(document.lease).toEqual({ runId: RUN, live: true });
   });
 
   it("does not dispatch idle held work after its execution lease ended", () => {
@@ -231,7 +260,9 @@ describe("native-fault ownership holds", () => {
     const document = observed(item());
 
     expect(claim(document).resuming).toBe(true);
-    expect(planReconcile(document, { now: NOW }).value.run).toBeNull();
+    expect(planReconcile(document, { now: NOW })).toMatchObject({
+      value: { run: null },
+    });
     expect(planSweep(document, { factory: FACTORY })).toEqual({
       action: "reconcile",
       runId: RUN,
@@ -244,7 +275,9 @@ describe("native-fault ownership holds", () => {
       const document = observed({ ...item(), nativeFaults });
 
       expect(claim(document).resuming).toBe(true);
-      expect(planReconcile(document, { now: NOW }).value.run).toBeNull();
+      expect(planReconcile(document, { now: NOW })).toMatchObject({
+        value: { run: null },
+      });
       expect(planSweep(document, { factory: FACTORY })).toEqual({
         action: "reconcile",
         runId: RUN,
@@ -277,6 +310,7 @@ describe("native-fault ownership holds", () => {
             control: mode,
             nativeFaults,
           });
+
           const original = structuredClone(document);
 
           expectNativeHold(() => control(document, action));
@@ -301,10 +335,12 @@ describe("native-fault ownership holds", () => {
 
   it("does not finish away an unresolved native-held run", () => {
     const document = observed({ ...item(), nativeFaults: HELD_REPORT });
+    const original = structuredClone(document);
 
     expectNativeHold(() =>
       planFinish(document, { runId: RUN, now: NOW, outcome: "BLOCKED" }),
     );
+    expect(document).toEqual(original);
   });
 });
 
@@ -315,16 +351,19 @@ function reservationStore(holder: ReturnType<typeof observed>) {
     value: { v: 1, areas: { lockfile: 12, unrelated: 13 } },
     lease: null,
   };
+
   const other = {
     ...observed({ ...item(), issue: 13, status: "MERGED", run: null }),
     name: "core/issues/13",
     lease: null,
   };
-  const documents = new Map([
+
+  const documents = new Map<string, Observed | typeof reservations>([
     [reservations.name, reservations],
     [holder.name, holder],
     [other.name, other],
   ]);
+
   const archon = {
     get: vi.fn(async (name: string) => structuredClone(documents.get(name))),
     put: vi.fn(async (name: string, value: unknown, options: unknown) => ({
@@ -333,6 +372,7 @@ function reservationStore(holder: ReturnType<typeof observed>) {
       options,
     })),
   };
+
   return { archon, reservations };
 }
 
@@ -345,7 +385,8 @@ describe("recover-native", () => {
     action: "native-recovery",
     reason: "native-transient",
   };
-  const held = (extra: Record<string, unknown> = {}) =>
+
+  const held = (extra: Partial<NativeItem> = {}) =>
     observed({
       ...item(),
       nativeFaults: TRANSIENT,
@@ -357,11 +398,16 @@ describe("recover-native", () => {
         at: NOW,
       },
       ...extra,
-    } as ReturnType<typeof item>);
+    });
+
   const recover = (
     document: ReturnType<typeof observed>,
-    extra: Record<string, unknown> = {},
-  ) =>
+    extra: {
+      runStatus?: { id: string; status: string } | null;
+      installed?: { policyRevision: string; profileDigest: string };
+      effects?: { ok: boolean; detail?: string; unrecorded?: string };
+    } = {},
+  ): { value: NativeItem; noop?: boolean } =>
     planControl(document, {
       action: "recover-native",
       by: "fixture-operator",
@@ -373,43 +419,51 @@ describe("recover-native", () => {
       effects: { ok: true },
       ...extra,
     });
-  const refusal = (operation: () => unknown) => {
+
+  const refusal = (
+    operation: () => ReturnType<typeof recover> | ControlPlan,
+  ) => {
     try {
       operation();
     } catch (error) {
-      return (error as { code?: string }).code;
+      assert.instanceOf(error, Refusal);
+
+      return z.string().parse(error.code);
     }
+
     return "accepted";
   };
 
   it("clears the hold and waits on the interrupted route once the run has ended and its effects were read back", () => {
-    const plan = recover(held()) as { value: Record<string, any> };
+    const plan = recover(held());
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
       route: plan.value.route,
       run: plan.value.run,
       blocker: plan.value.blocker,
-      history: plan.value.history.at(-1),
-      request: plan.value.requests.at(-1),
     }).toEqual({
       held: false,
       status: "waiting",
       route: "repair",
       run: null,
       blocker: null,
-      history: expect.objectContaining({
+    });
+    expect(plan.value.history.at(-1)).toEqual(
+      expect.objectContaining({
         run: RUN,
         outcome: "reconciled",
         next: "repair",
         summary:
           "Native fault hold (native-recovery: native-transient) cleared by fixture-operator: run run-native-original ended (cancelled) and its remote effects were read back",
       }),
-      request: expect.objectContaining({
+    );
+    expect(plan.value.requests.at(-1)).toEqual(
+      expect.objectContaining({
         id: "request-native-recover",
         action: "recover-native",
       }),
-    });
+    );
   });
 
   it.each([
@@ -449,31 +503,33 @@ describe("recover-native", () => {
   // November 2026). The hold must not outlive that for good.
   it("sends a held issue whose branch holds a commit the factory did not publish to the feedback route", () => {
     const outside = "b".repeat(40);
-    const plan = recover(
-      held({ pr: { number: 7, head: "a".repeat(40) } } as never),
-      { effects: { ok: false, unrecorded: outside, detail: "moved" } },
-    ) as { value: Record<string, any> };
+
+    const plan = recover(held({ pr: { number: 7, head: "a".repeat(40) } }), {
+      effects: { ok: false, unrecorded: outside, detail: "moved" },
+    });
+
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
       route: plan.value.route,
-      next: plan.value.history.at(-1).next,
-      summary: plan.value.history.at(-1).summary,
+      next: plan.value.history.at(-1)?.next,
     }).toEqual({
       held: false,
       status: "waiting",
       route: "feedback",
       next: "feedback",
-      summary: expect.stringMatching(
+    });
+    expect(plan.value.history.at(-1)?.summary).toEqual(
+      expect.stringMatching(
         /bbbbbbbbbbbb, which the factory did not publish.*pull request is read first/s,
       ),
-    });
+    );
   });
 
   it("still refuses an unrecorded remote commit when there is no pull request to read", () => {
     expect(
       refusal(() =>
-        recover(held({ pr: null } as never), {
+        recover(held({ pr: null }), {
           effects: { ok: false, unrecorded: "b".repeat(40), detail: "moved" },
         }),
       ),
@@ -496,9 +552,11 @@ describe("recover-native", () => {
 
   it("refuses an issue without a native hold, under another policy, another profile or an unconfirmed cleanup", () => {
     const clean = observed(item());
+
     const cleanup = held({
       cleanup: { step: "hooks-commit", runId: RUN, receipt: null },
     });
+
     expect([
       refusal(() => recover(clean)),
       refusal(() =>
@@ -524,19 +582,20 @@ describe("recover-native", () => {
   });
 
   it("does nothing when the same request is sent again", () => {
-    const first = recover(held()) as { value: Record<string, unknown> };
+    const first = recover(held());
+
     const again = recover({
       ...held(),
       revision: 8,
       value: first.value,
-    } as never);
-    expect((again as { noop?: boolean }).noop).toBe(true);
+    });
+
+    expect(again.noop).toBe(true);
   });
 
   it("blocks an issue whose rounds keep ending in a native fault", () => {
-    const plan = recover(held({ repeats: { "native-fault": 2 } })) as {
-      value: Record<string, any>;
-    };
+    const plan = recover(held({ repeats: { "native-fault": 2 } }));
+
     expect({
       status: plan.value.status,
       code: plan.value.blocker?.code,
@@ -545,9 +604,9 @@ describe("recover-native", () => {
 
   it("clears a hold left on an issue no run owns, leaving its state as it was", () => {
     const settled = held({ status: "BLOCKED", run: null, route: null });
-    const plan = recover({ ...settled, lease: null }, { runStatus: null }) as {
-      value: Record<string, any>;
-    };
+
+    const plan = recover({ ...settled, lease: null }, { runStatus: null });
+
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
@@ -562,10 +621,11 @@ describe("recover-native", () => {
   });
 
   it("stays the only control a native hold accepts", () => {
-    for (const action of ["retry", "reopen", "release", "reconcile"])
+    for (const action of ["retry", "reopen", "release", "reconcile"]) {
       expect(refusal(() => control(held(), action, POLICY))).toBe(
         "native-fault-held",
       );
+    }
   });
 });
 
@@ -597,11 +657,12 @@ describe("native-held conflict reservations", () => {
         ...observed({ ...item(), status, nativeFaults: COMPACT_REPORT }),
         lease: null,
       };
+
       const { archon } = reservationStore(holder);
 
-      expect(
-        await releaseInactiveReservations(archon, { issues: [12] }),
-      ).toEqual({ noop: true, released: [] });
+      await expect(
+        releaseInactiveReservations(archon, { issues: [12] }),
+      ).resolves.toEqual({ noop: true, released: [] });
       expect(archon.put).not.toHaveBeenCalled();
     },
   );

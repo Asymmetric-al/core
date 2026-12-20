@@ -2,7 +2,7 @@
 
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId } from "react";
+import { createContext, useContext, useId } from "react";
 
 import {
   DeleteNamedViewDialog,
@@ -13,16 +13,19 @@ import {
 import { GiftHistoryRows } from "./gift-history-rows";
 import { GiftHistoryViewSettingsMenu } from "./gift-history-view-settings-menu";
 import { GiftHistoryViewSwitcher } from "./gift-history-view-switcher";
-import { useGiftHistoryViewController } from "./use-gift-history-view-controller";
+import {
+  useGiftHistoryViewController,
+  useGiftHistorySettings,
+} from "./use-gift-history-view-controller";
 import { ContributionOperationShell } from "../contributions/operation-shell";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
-interface GiftHistorySectionProps {
+export interface GiftHistorySectionProps {
   detail: CrmDonorDetailResponse | undefined;
   isLoading: boolean;
   onOpenGift: (donationId: string) => void;
-  onRefresh: () => void | Promise<unknown>;
+  onRefresh: (() => void) | (() => Promise<void>);
 }
 
 function GiftHistoryLoading() {
@@ -37,52 +40,76 @@ function GiftHistoryLoading() {
   );
 }
 
-export function GiftHistorySection({
+export function GiftHistoryView({
+  settings,
   detail,
   isLoading,
   onOpenGift,
   onRefresh,
-}: GiftHistorySectionProps) {
-  const giftHistory = useGiftHistoryViewController({ detail });
+}: GiftHistorySectionProps & {
+  settings: ReturnType<typeof useGiftHistorySettings>;
+}) {
+  const giftHistory = useGiftHistoryViewController({ detail, settings });
   const headingId = useId();
 
   const handleGiftHistoryApplyNamedView = giftHistory.applyNamedView;
+
   const handleGiftHistoryOpenCreateViewDialog =
     giftHistory.openCreateViewDialog;
+
   const handleGiftHistoryOpenRenameViewDialog =
     giftHistory.openRenameViewDialog;
+
   const handleGiftHistoryOpenDuplicateViewDialog =
     giftHistory.openDuplicateViewDialog;
+
   const handleGiftHistorySetDefaultView = giftHistory.setDefaultView;
+
   const handleGiftHistoryOpenDeleteViewDialog =
     giftHistory.openDeleteViewDialog;
+
   const handleGiftHistorySaveViewSettings = giftHistory.saveViewSettings;
+
   const handleGiftHistoryRequestViewSettingsReset =
     giftHistory.requestViewSettingsReset;
+
   const handleGiftHistoryRequestSetTenantDefault =
     giftHistory.requestSetTenantDefault;
+
   const handleGiftHistoryPinRowAction = giftHistory.pinRowAction;
   const handleGiftHistoryRunInlineOperation = giftHistory.runInlineOperation;
+
   const handleGiftHistoryCloseInlineOperation =
     giftHistory.closeInlineOperation;
+
   const handleGiftHistoryClosePendingReset = giftHistory.closePendingReset;
   const handleGiftHistoryConfirmPendingReset = giftHistory.confirmPendingReset;
+
   const handleGiftHistoryClosePendingTenantDefault =
     giftHistory.closePendingTenantDefault;
+
   const handleGiftHistoryConfirmSetTenantDefault =
     giftHistory.confirmSetTenantDefault;
+
   const handleGiftHistoryCloseViewNameDialog = giftHistory.closeViewNameDialog;
+
   const handleGiftHistorySubmitViewNameDialog =
     giftHistory.submitViewNameDialog;
+
   const handleGiftHistorySetViewNameInput = giftHistory.setViewNameInput;
+
   const handleGiftHistoryCloseDeleteViewDialog =
     giftHistory.closeDeleteViewDialog;
+
   const handleGiftHistoryConfirmDeleteView = giftHistory.confirmDeleteView;
+
   const handleGiftHistorySetNextDefaultChoice =
     giftHistory.setNextDefaultChoice;
 
+  const hasGiftHistory = (detail?.giftHistory.length ?? 0) > 0;
   let body;
-  if (detail?.giftHistory.length) {
+
+  if (hasGiftHistory) {
     body = (
       // The heading's "First 100 shown" badge states the cap once.
       <GiftHistoryRows
@@ -121,18 +148,18 @@ export function GiftHistorySection({
               >
                 Gift history
               </h3>
-              {detail?.giftHistory.length ? (
+              {hasGiftHistory ? (
                 <>
                   <Badge variant="secondary">
                     {giftHistory.giftRows.length}
                   </Badge>
-                  {detail.giftHistoryTruncated ? (
+                  {detail?.giftHistoryTruncated ? (
                     <Badge variant="outline">First 100 shown</Badge>
                   ) : null}
                 </>
               ) : null}
             </div>
-            {detail?.giftHistory.length ? (
+            {hasGiftHistory ? (
               <div className="flex items-center gap-1">
                 <GiftHistoryViewSwitcher
                   views={giftHistory.namedViews}
@@ -203,4 +230,20 @@ export function GiftHistorySection({
       />
     </>
   );
+}
+
+function ConnectedGiftHistory(props: GiftHistorySectionProps) {
+  const settings = useGiftHistorySettings();
+
+  return <GiftHistoryView {...props} settings={settings} />;
+}
+
+export const GiftHistorySource = createContext(
+  (props: GiftHistorySectionProps) => <ConnectedGiftHistory {...props} />,
+);
+
+export function GiftHistorySection(props: GiftHistorySectionProps) {
+  const renderHistory = useContext(GiftHistorySource);
+
+  return renderHistory(props);
 }

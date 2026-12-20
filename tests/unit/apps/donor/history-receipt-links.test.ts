@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 // Source-contract test (repo convention, see ui-route-cleanup-contracts.test.ts):
@@ -34,7 +34,8 @@ describe("donor history receipt/statement links", () => {
     const page = readRepoFile(
       "apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx",
     );
-    expect(page).toContain("download(`/api/donor/statements/${year}`)");
+
+    expect(page).toContain(`download(\`/api/donor/statements/\${year}\`)`);
   });
 
   it("introduces no one-off hex colors (Maia/zinc tokens only)", () => {

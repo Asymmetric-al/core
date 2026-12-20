@@ -1,31 +1,18 @@
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "@asym/auth/e2e-auth";
+import { getAuthContext } from "@asym/auth/context";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
+import {
+  createDonorPortalGetHandler,
+  GET as deployedGET,
+} from "../../../../../packages/api/src/donor-portal";
 
-const { getAdminClientMock, getAuthContextMock, buildSpy } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-  getAuthContextMock: vi.fn(),
-  buildSpy: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: getAuthContextMock,
-}));
-
-vi.mock(
-  import("../../../../../packages/api/src/donor-portal/model"),
-  async (importOriginal) => {
-    const actual = await importOriginal();
-    buildSpy.mockImplementation(actual.buildDonorPortalSnapshot);
-    return { ...actual, buildDonorPortalSnapshot: buildSpy };
-  },
-);
-
-import { GET } from "../../../../../packages/api/src/donor-portal";
+const buildSpy = vi.fn(buildDonorPortalSnapshot);
+const GET = createDonorPortalGetHandler(buildSpy);
 
 const T = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "11111111-1111-1111-1111-111111111111";
@@ -61,46 +48,89 @@ function donorContext(userId: string) {
   };
 }
 
+const transport = vi.fn<typeof fetch>(async () => {
+  throw new Error("A demo session must not consult a service");
+});
+
 const originalBypass = process.env.E2E_AUTH_BYPASS;
 
 beforeEach(() => {
   process.env.E2E_AUTH_BYPASS = "true";
   buildSpy.mockClear();
-  getAdminClientMock.mockReturnValue({
-    client: null,
-    error: "SUPABASE_SERVICE_ROLE_KEY is not configured.",
-  });
+  vi.stubGlobal("fetch", transport);
 });
 
 afterEach(() => {
-  if (originalBypass === undefined) delete process.env.E2E_AUTH_BYPASS;
-  else process.env.E2E_AUTH_BYPASS = originalBypass;
+  vi.unstubAllGlobals();
+
+  if (originalBypass === undefined) {
+    delete process.env.E2E_AUTH_BYPASS;
+  } else {
+    process.env.E2E_AUTH_BYPASS = originalBypass;
+  }
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
-function request() {
-  return new NextRequest("http://localhost:3000/api/donor/portal");
+async function request(userId: string) {
+  const value = await createE2EAuthCookieValue({
+    userId,
+    profileId: PROFILE,
+    tenantId: T,
+    role: "donor",
+    memberships: [
+      {
+        id: ASSIGNMENT,
+        tenantId: T,
+        role: "donor",
+        staffRole: null,
+        isTenantAdmin: false,
+      },
+    ],
+  });
+
+  return new NextRequest("http://localhost:3000/api/donor/portal", {
+    headers: { cookie: `${E2E_AUTH_COOKIE_NAMES.donor}=${value}` },
+  });
 }
 
 describe("AL-2676: the demo donor portal snapshot takes the bypass session's organization", () => {
   it("builds the fixture donor row in the synthetic context's tenant, not the seed's", async () => {
-    getAuthContextMock.mockResolvedValue(donorContext("e2e-donor-user"));
-
-    const response = await GET(request());
+    const req = await request("e2e-donor-user");
+    await expect(getAuthContext(req)).resolves.toMatchObject(
+      donorContext("e2e-donor-user"),
+    );
+    const response = await GET(req);
 
     expect(response.status).toBe(200);
-    expect(buildSpy).toHaveBeenCalledTimes(1);
+    const deployed = await deployedGET(await request("e2e-donor-user"));
+    expect(deployed.status).toBe(200);
+    await expect(deployed.json()).resolves.toEqual(
+      await response.clone().json(),
+    );
+    expect(buildSpy).toHaveBeenCalledOnce();
     expect(buildSpy.mock.calls[0]?.[0].donor.tenant_id).toBe(T);
-    const body = (await response.json()) as { portal: { donor: object } };
-    expect(body.portal.donor).not.toHaveProperty("tenantId");
-    expect(body.portal.donor).not.toHaveProperty("tenant_id");
+    const body: unknown = await response.json();
+    expect(body).toHaveProperty("portal.donor", expect.any(Object));
+    expect(body).not.toHaveProperty("portal.donor.tenantId");
+    expect(body).not.toHaveProperty("portal.donor.tenant_id");
   });
 
   it("guard: without a Supabase session a context that is not synthetic answers 401 SESSION_REQUIRED", async () => {
-    getAuthContextMock.mockResolvedValue(donorContext("real-donor-user"));
-
-    const response = await GET(request());
+    const req = await request("real-donor-user");
+    await expect(getAuthContext(req)).resolves.toMatchObject(
+      donorContext("real-donor-user"),
+    );
+    const response = await GET(req);
 
     expect(response.status).toBe(401);
+    expect((await deployedGET(await request("real-donor-user"))).status).toBe(
+      401,
+    );
     expect(buildSpy).not.toHaveBeenCalled();
   });
 });

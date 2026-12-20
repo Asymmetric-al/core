@@ -1,6 +1,7 @@
 import config from "@payload-config";
 import { getPayload } from "payload";
 
+import { isObjectValue, isString } from "../../lib/value-guards";
 import {
   assertPayloadDatabaseConfiguration,
   isDirectSupabaseDatabaseHost,
@@ -23,47 +24,41 @@ export class PayloadClientInitializationError extends Error {
   }
 }
 
-function isDnsLookupFailure(error: unknown) {
-  if (!error || typeof error !== "object") {
+function isDnsLookupFailure(cause: unknown) {
+  if (!isObjectValue(cause)) {
     return false;
   }
 
-  const code =
-    "code" in error && typeof error.code === "string" ? error.code : null;
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : "";
+  const code = "code" in cause && isString(cause.code) ? cause.code : null;
+  const message = cause instanceof Error ? cause.message : "";
 
   return code === "ENOTFOUND" || message.includes("ENOTFOUND");
 }
 
-function normalizePayloadInitializationError(error: unknown) {
-  if (error instanceof PayloadClientInitializationError) {
-    return error;
+function normalizePayloadInitializationError(cause: unknown) {
+  if (cause instanceof PayloadClientInitializationError) {
+    return cause;
   }
 
-  if (error instanceof PayloadDatabaseConfigurationError) {
-    return new PayloadClientInitializationError(error.message, {
-      cause: error,
-      statusCode: error.statusCode,
+  if (cause instanceof PayloadDatabaseConfigurationError) {
+    return new PayloadClientInitializationError(cause.message, {
+      cause,
+      statusCode: cause.statusCode,
     });
   }
 
   const { host } = resolvePayloadDatabaseConfig();
 
-  if (isDnsLookupFailure(error) && isDirectSupabaseDatabaseHost(host)) {
+  if (isDnsLookupFailure(cause) && isDirectSupabaseDatabaseHost(host)) {
     return new PayloadClientInitializationError(
       "Payload CMS could not initialize because this environment cannot resolve the Supabase direct database host. Supabase direct connections are IPv6-only; configure PAYLOAD_DATABASE_URI with the Supavisor session pooler connection string for IPv4-only environments.",
-      { cause: error },
+      { cause },
     );
   }
 
   return new PayloadClientInitializationError(
     "Payload CMS could not initialize its database client.",
-    { cause: error },
+    { cause },
   );
 }
 
@@ -71,6 +66,15 @@ export function isPayloadClientInitializationError(
   error: unknown,
 ): error is PayloadClientInitializationError {
   return error instanceof PayloadClientInitializationError;
+}
+
+async function initializePayloadClient() {
+  try {
+    return await getPayload({ config });
+  } catch (error) {
+    payloadPromise = null;
+    throw normalizePayloadInitializationError(error);
+  }
 }
 
 export function getPayloadClient() {
@@ -81,10 +85,7 @@ export function getPayloadClient() {
       return Promise.reject(normalizePayloadInitializationError(error));
     }
 
-    payloadPromise = getPayload({ config }).catch((error: unknown) => {
-      payloadPromise = null;
-      throw normalizePayloadInitializationError(error);
-    });
+    payloadPromise = initializePayloadClient();
   }
 
   return payloadPromise;

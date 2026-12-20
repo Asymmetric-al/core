@@ -56,19 +56,24 @@ function fail(message) {
 }
 
 function readHead(value, ledger) {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined) {
+    return null;
+  }
+
   if (typeof value !== "string" || !HEAD_PATTERN.test(value)) {
     fail(`the ${ledger} head is not a migration name`);
   }
+
   return value;
 }
 
 /**
  * Validates the health function's result.
- * @returns {{ environment: string | null, heads: { supabase: string | null, payload: string | null } }}
+ * @returns {{ environment: string | null, heads: { supabase: string | null, payload: string | null } }} Normalized environment marker and migration heads.
  */
 export function parseReleaseHealth(value) {
   let parsed = value;
+
   if (typeof value === "string") {
     try {
       parsed = JSON.parse(value);
@@ -76,17 +81,23 @@ export function parseReleaseHealth(value) {
       fail("the result is not JSON");
     }
   }
+
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     fail("the result is not an object");
   }
+
   const environment = parsed.environment ?? null;
+
   if (environment !== null && !ENVIRONMENT_MARKERS.includes(environment)) {
     fail("the environment marker has an unknown value");
   }
+
   const heads = parsed.expected_heads;
+
   if (!heads || typeof heads !== "object" || Array.isArray(heads)) {
     fail("the result has no expected migration heads");
   }
+
   return {
     environment,
     heads: {
@@ -98,9 +109,13 @@ export function parseReleaseHealth(value) {
 
 /** Reads the build heads that next.config inlined; null when absent or malformed. */
 export function parseBuildMigrationHeads(raw) {
-  if (typeof raw !== "string" || raw.length === 0) return null;
+  if (typeof raw !== "string" || raw.length === 0) {
+    return null;
+  }
+
   try {
     const parsed = JSON.parse(raw);
+
     return {
       supabase: readHead(parsed?.supabase, "supabase"),
       payload: readHead(parsed?.payload, "payload"),
@@ -111,9 +126,18 @@ export function parseBuildMigrationHeads(raw) {
 }
 
 function compareLedger(build, database) {
-  if (build === null) return database === null ? "equal" : "ahead";
-  if (database === null) return "behind";
-  if (database === build) return "equal";
+  if (build === null) {
+    return database === null ? "equal" : "ahead";
+  }
+
+  if (database === null) {
+    return "behind";
+  }
+
+  if (database === build) {
+    return "equal";
+  }
+
   return database > build ? "ahead" : "behind";
 }
 
@@ -124,6 +148,7 @@ function compareLedger(build, database) {
  */
 export function compareMigrationHeads(build, database) {
   const ledgers = {};
+
   for (const ledger of MIGRATION_LEDGERS) {
     ledgers[ledger] = {
       build: build ? build[ledger] : null,
@@ -133,10 +158,15 @@ export function compareMigrationHeads(build, database) {
         : "unknown",
     };
   }
-  if (!build) return { status: "unknown", ledgers };
+
+  if (!build) {
+    return { status: "unknown", ledgers };
+  }
+
   const behind = MIGRATION_LEDGERS.some(
     (ledger) => ledgers[ledger].state === "behind",
   );
+
   return { status: behind ? "behind" : "ok", ledgers };
 }
 
@@ -144,5 +174,6 @@ export function compareMigrationHeads(build, database) {
 export function isForwardMarkerChange(current, next) {
   const from = ENVIRONMENT_MARKERS.indexOf(current);
   const to = ENVIRONMENT_MARKERS.indexOf(next);
+
   return from !== -1 && to !== -1 && to > from;
 }

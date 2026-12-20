@@ -1,16 +1,18 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readRows } from "../../../fixtures/pg-results";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   admissionIds,
   insertRelease,
   seedAdmission,
+  releaseFor,
 } from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -31,15 +33,16 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4d: one host spelling rule for the four anonymous name reads, on the real database",
   () => {
     const id = admissionIds();
-    let db: pg.Client;
+    let db: Client;
     let seeded: Seeded;
     const generations = new Map<string, string>();
 
-    beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+    async function prepareHostFixture() {
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
+
       const frenchRelease = await insertRelease(db, id, {
         tenant: id.TA,
         site: id.sites.a,
@@ -47,22 +50,32 @@ describe.skipIf(!ADMIN_URL)(
         kind: "page",
         locale: "fr",
       });
+
       const heads = await db.query(
         "select locale, status from public.site_release_heads where release_id = $1",
         [frenchRelease],
       );
+
       expect(heads.rows).toEqual([{ locale: "fr", status: "live" }]);
+
       const names = await db.query<{ host: string; generation: string }>(
         "select host, generation from public.site_domains where host = any($1::text[])",
         [[id.hosts.a, id.hosts.a3]],
       );
+
       expect(names.rows).toHaveLength(2);
-      for (const row of names.rows) generations.set(row.host, row.generation);
+
+      for (const row of names.rows) {
+        generations.set(row.host, row.generation);
+      }
+
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],
       );
-    });
+    }
+
+    beforeAll(prepareHostFixture);
 
     afterAll(async () => {
       await db?.query("rollback").catch(() => undefined);
@@ -71,16 +84,19 @@ describe.skipIf(!ADMIN_URL)(
 
     async function asAnon(sql: string, params: unknown[]): Promise<unknown[]> {
       await db.query("savepoint read");
+
       try {
         await db.query("set local role anon");
-        return (await db.query(sql, params)).rows;
+
+        return readRows((await db.query(sql, params)).rows);
       } finally {
         await db.query("rollback to savepoint read");
       }
     }
 
     async function answers(host: string | null): Promise<Answers> {
-      const release = seeded.releases[PATH]!;
+      const release = releaseFor(seeded.releases, PATH);
+
       return {
         verified: await asAnon(
           "select tenant_id, site_id from public.resolve_verified_host($1)",
@@ -103,6 +119,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps the legacy and expanded admission functions under the same execution grants", async () => {
       const functions = ["admit_public_request", "admit_public_request_v2"];
+
       const { rows } = await db.query(
         `select p.proname, p.proowner::regrole::text as owner, p.provolatile, p.proparallel,
                 p.prosecdef, p.proconfig,
@@ -113,6 +130,7 @@ describe.skipIf(!ADMIN_URL)(
           order by p.proname`,
         [functions.map((name) => `public.${name}(text,text)`)],
       );
+
       expect(rows).toEqual(
         functions.map((proname) => ({
           proname,
@@ -145,6 +163,7 @@ describe.skipIf(!ADMIN_URL)(
       "one anonymous read agrees with both legacy answers for %s %s",
       async (name, path, listed) => {
         const host = id.hosts[name];
+
         const standing =
           name === "a" || name === "a3"
             ? [
@@ -157,24 +176,28 @@ describe.skipIf(!ADMIN_URL)(
                 },
               ]
             : [];
-        const page =
-          path === null
-            ? standing
-            : listed === null
-              ? []
-              : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+
+        const admitted =
+          listed === null
+            ? []
+            : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+
+        const page = path === null ? standing : admitted;
+
         const legacy = "select * from public.admit_public_request($1, $2)";
-        expect(await asAnon(legacy, [host, null])).toEqual(standing);
-        expect(await asAnon(legacy, [host, path])).toEqual(page);
+        await expect(asAnon(legacy, [host, null])).resolves.toEqual(standing);
+        await expect(asAnon(legacy, [host, path])).resolves.toEqual(page);
+
         const expected = page.length
           ? page
           : standing.map((row) => ({ ...row, tenant_id: null }));
-        expect(
-          await asAnon("select * from public.admit_public_request_v2($1, $2)", [
+
+        await expect(
+          asAnon("select * from public.admit_public_request_v2($1, $2)", [
             host,
             path,
           ]),
-        ).toEqual(expected);
+        ).resolves.toEqual(expected);
       },
     );
 
@@ -203,9 +226,9 @@ describe.skipIf(!ADMIN_URL)(
       "the name %s reaches the same organization through all four",
       async (_label, spell) => {
         const spelled = spell(id.hosts.a);
-        expect(await answers(spelled), spelled).toEqual(
-          await answers(id.hosts.a),
-        );
+        const spelledAnswers = await answers(spelled);
+        const canonicalAnswers = await answers(id.hosts.a);
+        expect(spelledAnswers, spelled).toEqual(canonicalAnswers);
       },
     );
 
@@ -217,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
       "the name %s reaches nothing through all four",
       async (_label, spell) => {
         const spelled = spell(id.hosts.a);
-        expect(await answers(spelled), String(spelled)).toEqual({
+        await expect(answers(spelled), String(spelled)).resolves.toEqual({
           verified: [],
           home: [],
           admitted: [],

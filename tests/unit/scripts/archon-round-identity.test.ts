@@ -1,22 +1,54 @@
 import { describe, expect, it, vi } from "vitest";
 import { inheritRoundIdentity } from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+
 const digest = "a".repeat(64);
+
 const binding = {
   owner: "fixture",
   profile: "/home/fixture/.claude",
   provider: "claude",
   profileDigest: digest,
 };
+
+type BindInput = {
+  runId: string;
+  binding: typeof binding & { runId?: string; v?: number };
+};
+
+type RunEvent = {
+  event_type: string;
+  workflow_run_id: string;
+  step_name?: string;
+  data?: object;
+};
+
+type ExtraEvent = Omit<RunEvent, "workflow_run_id"> & {
+  workflow_run_id?: string;
+};
+
+type RunDetail = {
+  code: number;
+  json: {
+    id: string;
+    parent_run_id: string | null;
+    status?: string;
+    adopted_from_run_id?: string | null;
+    workflow_name?: string;
+    events?: RunEvent[];
+  } | null;
+};
+
 const fixture = (parent: string | null = "parent-run000") => ({
   runId: "child-run000",
   config: { nativeIdentity: binding },
   archon: {
-    raw: vi.fn(async () => ({
+    raw: vi.fn(async (): Promise<RunDetail> => ({
       code: 0,
       json: { id: "child-run000", parent_run_id: parent },
     })),
   },
 });
+
 describe("round native identity inheritance", () => {
   it("creates an initial child binding only from its immutable parent and matching current invocation", async () => {
     const round = fixture();
@@ -40,15 +72,24 @@ describe("round native identity inheritance", () => {
           },
         ],
       },
-    } as any);
-    const read = vi.fn(({ runId }: any) => {
-      if (runId === round.runId)
+    });
+
+    const read = vi.fn(({ runId }: { runId: string }) => {
+      if (runId === round.runId) {
         throw Object.assign(new Error("missing"), {
           code: "identity-run-binding-missing",
         });
+      }
+
       return { ...binding, v: 1, runId };
     });
-    const bind = vi.fn((input: any) => input.binding);
+
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
       bindIdentity: bind,
@@ -62,20 +103,15 @@ describe("round native identity inheritance", () => {
         }),
       },
     });
-    expect(bind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        binding: expect.objectContaining({
-          runId: "parent-run000",
-          profileDigest: digest,
-        }),
-      }),
-    );
+    expect(bind.mock.calls).toMatchObject([
+      [{ binding: { runId: "parent-run000", profileDigest: digest } }],
+    ]);
   });
 
   // Observed on the pinned engine (delivery run 10e8844c, 12 November 2026):
   // the engine records its undecided native credential preflight before the
   // workflow starts, so a genuinely first claim sees three events, not two.
-  const initialRoot = (extra: Record<string, unknown>[] = []) => {
+  const initialRoot = (extra: ExtraEvent[] = []) => {
     const round = fixture(null);
     const invocation = { id: "inv-1", loopPath: [] };
     const attempt = { id: "attempt-1" };
@@ -107,14 +143,22 @@ describe("round native identity inheritance", () => {
           })),
         ],
       },
-    } as any);
+    });
+
     const read = () => {
       throw Object.assign(new Error("missing"), {
         code: "identity-run-binding-missing",
       });
     };
-    const bind = vi.fn((input: any) => input.binding);
+
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     const verify = vi.fn(async () => binding);
+
     const run = () =>
       inheritRoundIdentity(round, binding, {
         readIdentity: read,
@@ -129,6 +173,7 @@ describe("round native identity inheritance", () => {
           }),
         },
       });
+
     return { round, bind, verify, run };
   };
 
@@ -144,12 +189,9 @@ describe("round native identity inheritance", () => {
     expect(verify).toHaveBeenCalledWith(
       expect.objectContaining({ expectedDigest: digest }),
     );
-    expect(bind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        runId: round.runId,
-        binding: expect.objectContaining({ profileDigest: digest }),
-      }),
-    );
+    expect(bind.mock.calls).toMatchObject([
+      [{ runId: round.runId, binding: { profileDigest: digest } }],
+    ]);
   });
 
   it.each([
@@ -177,11 +219,13 @@ describe("round native identity inheritance", () => {
   it("refuses to recreate a resumed root binding from ambient identity", async () => {
     const round = fixture(null);
     const verify = vi.fn();
+
     const read = () => {
       throw Object.assign(new Error("missing"), {
         code: "identity-run-binding-missing",
       });
     };
+
     await expect(
       inheritRoundIdentity(round, binding, {
         readIdentity: read,
@@ -194,7 +238,13 @@ describe("round native identity inheritance", () => {
   it("copies immutable parent binding and verifies the same digest before binding child", async () => {
     const round = fixture();
     const read = vi.fn(() => ({ ...binding, runId: "parent-run000", v: 1 }));
-    const bind = vi.fn((input: any) => input.binding);
+
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     const verify = vi.fn(async () => binding);
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
@@ -208,17 +258,19 @@ describe("round native identity inheritance", () => {
     expect(verify).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "fixture", expectedDigest: digest }),
     );
-    expect(bind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        runId: round.runId,
-        binding: expect.objectContaining(binding),
-      }),
-    );
+    expect(bind.mock.calls).toMatchObject([[{ runId: round.runId, binding }]]);
   });
+
   it("binds a root only to the explicit assignment digest", async () => {
     const round = fixture(null);
     const read = () => ({ ...binding, runId: round.runId, v: 1 });
-    const bind = vi.fn((input: any) => input.binding);
+
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     const verify = vi.fn(async () => binding);
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
@@ -230,6 +282,7 @@ describe("round native identity inheritance", () => {
     );
     expect(bind).toHaveBeenCalledOnce();
   });
+
   it.each([
     {},
     { owner: "other", profileDigest: digest },
@@ -242,16 +295,17 @@ describe("round native identity inheritance", () => {
         bindIdentity: bind,
         verifyIdentity: vi.fn(),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/^identity-(?:assignment-invalid|run-binding-drift)$/);
     expect(bind).not.toHaveBeenCalled();
   });
+
   it("refuses unavailable metadata without selecting ambient identity", async () => {
     const round = fixture();
-    round.archon.raw.mockResolvedValue({ code: 1, json: null } as any);
+    round.archon.raw.mockResolvedValue({ code: 1, json: null });
     const verify = vi.fn();
     await expect(
       inheritRoundIdentity(round, binding, { verifyIdentity: verify }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/^identity-run-invalid$/);
     expect(verify).not.toHaveBeenCalled();
   });
 });

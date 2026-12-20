@@ -3,11 +3,27 @@ import { extractResendErrorDetails } from "./errors";
 import { asString, isJsonRecord } from "./json";
 import { createResendClientInstance } from "./sdk";
 
-import type { ResendWebhookEnvelope } from "../types";
+import type { EmailJsonValue, ResendWebhookEnvelope } from "../types";
 import type { VerifyWebhookOptions } from "./types";
+import type { Resend } from "resend";
+
+type VerifiedResendWebhookEvent = ReturnType<Resend["webhooks"]["verify"]>;
+
+export type ResendWebhookEnvelopeInput =
+  | EmailJsonValue
+  | VerifiedResendWebhookEvent
+  | null
+  | undefined;
+
+export interface VerifyResendWebhookSignatureResult {
+  success: boolean;
+  event?: ResendWebhookEnvelope;
+  error?: string;
+  errorCode?: string;
+}
 
 export function parseResendWebhookEnvelope(
-  value: unknown,
+  value: ResendWebhookEnvelopeInput,
 ): ResendWebhookEnvelope | null {
   if (!isJsonRecord(value)) {
     return null;
@@ -15,11 +31,13 @@ export function parseResendWebhookEnvelope(
 
   const type = asString(value.type);
   const createdAt = asString(value.created_at);
+
   if (!type || !createdAt) {
     return null;
   }
 
   const data = isJsonRecord(value.data) ? value.data : {};
+
   return {
     type,
     created_at: createdAt,
@@ -27,12 +45,9 @@ export function parseResendWebhookEnvelope(
   };
 }
 
-export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
-  success: boolean;
-  event?: ResendWebhookEnvelope;
-  error?: string;
-  errorCode?: string;
-} {
+export function verifyResendWebhookSignature(
+  options: VerifyWebhookOptions,
+): VerifyResendWebhookSignatureResult {
   if (!options.secret) {
     return {
       success: false,
@@ -42,6 +57,7 @@ export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
   }
 
   const resolvedApiKey = options.apiKey || process.env.RESEND_API_KEY;
+
   if (!resolvedApiKey) {
     return {
       success: false,
@@ -64,7 +80,9 @@ export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
       headers: verificationHeaders,
       webhookSecret: options.secret,
     });
+
     const event = parseResendWebhookEnvelope(verified);
+
     if (!event) {
       return {
         success: false,
@@ -79,6 +97,7 @@ export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
     };
   } catch (error) {
     const details = extractResendErrorDetails(error);
+
     return {
       success: false,
       error: details.message || "Invalid webhook signature",

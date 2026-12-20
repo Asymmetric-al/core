@@ -1,14 +1,5 @@
+import { createFakeSupabaseClient } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { rpcMock, revalidateTagMock } = vi.hoisted(() => ({
-  rpcMock: vi.fn(),
-  revalidateTagMock: vi.fn(),
-}));
-
-vi.mock("next/cache", () => ({
-  revalidateTag: revalidateTagMock,
-}));
-
 import {
   createCarePrivateNote,
   createCareThreadPost,
@@ -18,19 +9,28 @@ import {
   upsertCareRequirement,
 } from "../../../../../../packages/api/src/admin/member-care/mutations";
 
+const { revalidateTagMock } = vi.hoisted(() => ({
+  revalidateTagMock: vi.fn(),
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retirement check must detect even an attempted revalidateTag after a care write, without relying on Next's missing cache store to throw.
+vi.mock("next/cache", () => ({
+  revalidateTag: revalidateTagMock,
+}));
+
 const TENANT_ID = "00000000-0000-0000-0000-000000000001";
 const MISSIONARY_ID = "33333333-3333-4333-8333-333333333333";
 const RESULT_ID = "44444444-4444-4444-8444-444444444444";
 
 describe("api/admin/member-care/mutations", () => {
-  const sessionClient = { rpc: rpcMock } as never;
+  const sessionClient = createFakeSupabaseClient(async () =>
+    Response.json([{ id: RESULT_ID }]),
+  );
+
+  const rpcMock = vi.spyOn(sessionClient, "rpc");
 
   beforeEach(() => {
     vi.clearAllMocks();
-    rpcMock.mockResolvedValue({
-      data: [{ id: RESULT_ID }],
-      error: null,
-    });
   });
 
   it("maps display activity labels to db enum values for activity writes", async () => {

@@ -6,11 +6,13 @@
  * the fixtures in this directory.
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   EXPECTED_E2E_COUNT,
@@ -27,7 +29,16 @@ import {
   specSource,
 } from "./harness";
 
-const pkg = () => JSON.parse(read(path.join(ROOT, "package.json")));
+const pkg = () =>
+  z
+    .object({
+      devDependencies: z.object({ canvas: z.string() }),
+      scripts: z.object({
+        "test:e2e:smoke": z.string(),
+        "verify:e2e": z.string(),
+      }),
+    })
+    .parse(JSON.parse(read(path.join(ROOT, "package.json"))));
 
 describe("#2224 criterion 1: no `if (await openAvatarCropper` bypass remains", () => {
   it("the spec has no `if (await openAvatarCropper(` (the §4.1 rg)", () => {
@@ -76,20 +87,23 @@ describe("#2224 criterion 12: Playwright lists upload-crop under [chromium-donor
       ],
       {
         cwd: ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, CI: "" },
         timeout: 120_000,
       },
     );
+
     const out = `${r.stdout}\n${r.stderr}`;
     expect(r.status, out).toBe(0);
+
     const lines = out
       .split("\n")
       .filter(
         (l) =>
           l.includes("[chromium-donor]") && l.includes("upload-crop.spec.ts"),
       );
-    expect(lines.length, out).toBe(EXPECTED_E2E_COUNT);
+
+    expect(lines).toHaveLength(EXPECTED_E2E_COUNT);
     expect(
       lines.some((l) => l.includes(TITLES.apiInvalidToken)),
       out,
@@ -102,10 +116,12 @@ describe("#2224 criterion 12: Playwright lists upload-crop under [chromium-donor
 
   it(`both API tests stay in the "${TITLES.apiSuite}" suite, unrenamed`, () => {
     const reg = loadSpec();
+
     for (const title of [TITLES.apiInvalidToken, TITLES.apiMissingAuth]) {
       const t = reg.tests.filter((x) => x.title === title);
       expect(t, title).toHaveLength(1);
-      expect(t[0]!.describes, title).toEqual([TITLES.apiSuite]);
+      assert.ok(t[0]);
+      expect(t[0].describes, title).toEqual([TITLES.apiSuite]);
     }
   });
 });
@@ -145,6 +161,7 @@ describe("#2224 criterion 14 (repo side): the spec's test inventory matches the 
     const titles = loadSpec().tests.map((t) =>
       [...t.describes, t.title].join(" > "),
     );
+
     expect(new Set(titles).size).toBe(titles.length);
   });
 });
@@ -184,9 +201,13 @@ describe("#2224 criterion 15: no change to package.json, playwright.config.ts, C
     expect(src).not.toMatch(
       /\bretries\b|test\.slow|\.setTimeout\(|describe\.configure/,
     );
-    const timeouts = [...src.matchAll(/timeout:\s*([\d_]+)/g)].map((m) =>
-      Number(m[1]!.replace(/_/g, "")),
-    );
+
+    const timeouts = [...src.matchAll(/timeout:\s*([\d_]+)/g)].map((m) => {
+      assert.ok(m[1] !== undefined);
+
+      return Number(m[1].replaceAll("_", ""));
+    });
+
     expect(timeouts.filter((t) => t > 5000)).toEqual([]);
   });
 
@@ -200,9 +221,11 @@ describe("#2224 criterion 15: no change to package.json, playwright.config.ts, C
     expect(utils).toMatch(/MAX_SAFEGUARD_SIZE_MB = 50\b/);
     expect(utils).toContain("file.size > MAX_SAFEGUARD_SIZE_BYTES");
     expect(utils).toContain("!isValidMime && !isValidExtension");
+
     const upload = read(
       path.join(ROOT, "packages/ui/components/primitives/image-upload.tsx"),
     );
+
     expect(upload).toContain(
       'const acceptTypes = "image/jpeg,image/png,image/webp,image/gif";',
     );

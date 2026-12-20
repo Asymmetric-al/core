@@ -1,4 +1,5 @@
 "use client";
+
 import { toast } from "sonner";
 
 import { useSetSupportConversationStatus } from "./use-support-mutations";
@@ -8,18 +9,33 @@ import type { SupportConversation } from "../types";
 
 export function useResolveSupportConversation() {
   const setStatus = useSetSupportConversationStatus();
+
   return async (conversation: SupportConversation | undefined) => {
     if (
       !conversation ||
       conversation.status === "resolved" ||
       setStatus.isPending
-    )
+    ) {
       return;
+    }
+
     const previous = {
       conversationId: conversation.id,
       status: conversation.status,
       snoozedUntil: conversation.snoozedUntil,
     };
+
+    const undo = async () => {
+      try {
+        await setStatus.mutateAsync(previous);
+      } catch (error) {
+        toastSupportWriteFailure(
+          error,
+          "Couldn’t undo. The conversation is still resolved.",
+        );
+      }
+    };
+
     try {
       await setStatus.mutateAsync({
         conversationId: conversation.id,
@@ -28,15 +44,8 @@ export function useResolveSupportConversation() {
       toast.success("Conversation resolved.", {
         action: {
           label: "Undo",
-          onClick: async () => {
-            try {
-              await setStatus.mutateAsync(previous);
-            } catch (error) {
-              toastSupportWriteFailure(
-                error,
-                "Couldn’t undo. The conversation is still resolved.",
-              );
-            }
+          onClick: () => {
+            undo().catch(globalThis.reportError);
           },
         },
       });

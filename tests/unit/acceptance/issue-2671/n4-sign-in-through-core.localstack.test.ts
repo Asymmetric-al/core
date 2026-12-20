@@ -1,7 +1,9 @@
+import { readColumn, readInteger } from "../../../fixtures/pg-results";
 import { randomInt, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { z } from "zod";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type * as ServerClient from "../../../../packages/database/supabase/server";
 
@@ -10,25 +12,31 @@ const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
 const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
 const MAIL_URL = process.env.N4_SIGN_IN_IT_MAIL_URL ?? "";
+
 const REQUIRED =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
+
 const READY = Boolean(API && ANON && SERVICE && DB_URL && MAIL_URL);
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "the local-supabase job supplies N4_SIGN_IN_IT_* (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 
 const jar = vi.hoisted(() => ({ current: new Map<string, string>() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Sign-in and recovery need a fresh cookie jar per browser outside a Next request.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     getAll: () => Array.from(jar.current, ([name, value]) => ({ name, value })),
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) jar.current.delete(name);
-      else jar.current.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        jar.current.delete(name);
+      } else {
+        jar.current.set(name, value);
+      }
     },
   }),
 }));
@@ -49,7 +57,7 @@ describe.skipIf(!READY)(
     let changePassword: Handler;
     let signInAccountKey: (email: string) => string;
     let createClient: typeof ServerClient.createClient;
-    let db: pg.Client;
+    let db: Client;
     const created: string[] = [];
 
     beforeAll(async () => {
@@ -66,14 +74,8 @@ describe.skipIf(!READY)(
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ createClient } =
         await import("../../../../packages/database/supabase/server"));
-      db = new pg.Client({ connectionString: DB_URL });
+      db = new Client({ connectionString: DB_URL });
       await db.connect();
-    });
-
-    afterAll(async () => {
-      for (const id of created) await adminDelete(id);
-      await db?.end();
-      vi.unstubAllEnvs();
     });
 
     const service = {
@@ -92,9 +94,15 @@ describe.skipIf(!READY)(
           email_confirm: confirmed,
         }),
       });
+
       expect(response.status, "create a login").toBe(200);
-      const { id } = (await response.json()) as { id: string };
+
+      const { id } = z
+        .looseObject({ id: z.string() })
+        .parse(await response.json());
+
       created.push(id);
+
       return id;
     }
 
@@ -104,6 +112,15 @@ describe.skipIf(!READY)(
         headers: service,
       });
     }
+
+    afterAll(async () => {
+      for (const id of created) {
+        await adminDelete(id);
+      }
+
+      await db?.end();
+      vi.unstubAllEnvs();
+    });
 
     function post(handler: Handler, path: string, body: unknown, from: string) {
       return handler(
@@ -121,6 +138,7 @@ describe.skipIf(!READY)(
     async function inFreshBrowser<T>(work: () => Promise<T>): Promise<T> {
       const previous = jar.current;
       jar.current = new Map();
+
       try {
         return await work();
       } finally {
@@ -133,10 +151,11 @@ describe.skipIf(!READY)(
     }
 
     const tryPassword = (email: string, password: string, from = address()) =>
-      inFreshBrowser(async () =>
-        answer(
-          await post(signIn, "/api/auth/sign-in", { email, password }, from),
-        ),
+      inFreshBrowser(
+        async () =>
+          await answer(
+            await post(signIn, "/api/auth/sign-in", { email, password }, from),
+          ),
       );
 
     async function liveSessions(userId: string) {
@@ -144,11 +163,38 @@ describe.skipIf(!READY)(
         "SELECT count(*)::int AS n FROM auth.sessions WHERE user_id = $1",
         [userId],
       );
-      return rows[0].n as number;
+
+      return readInteger(readColumn(rows[0], "n"));
+    }
+
+    async function countingPasswordGrants<T>(
+      work: () => Promise<T>,
+    ): Promise<{ result: T; grants: number }> {
+      const realFetch = globalThis.fetch;
+      let grants = 0;
+      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+
+        if (
+          url.includes("/auth/v1/token") &&
+          url.includes("grant_type=password")
+        ) {
+          grants += 1;
+        }
+
+        return realFetch(input, init);
+      });
+
+      try {
+        return { result: await work(), grants };
+      } finally {
+        vi.stubGlobal("fetch", realFetch);
+      }
     }
 
     it("keys an account by the installed provider's own normalisation: it folds ASCII case, and it refuses an address with a non-ASCII capital, which then answers as an unknown one", async () => {
       const spelled = `N4-Mixed-${nonce()}@Example.TEST`;
+
       const create = await fetch(`${API}/auth/v1/admin/users`, {
         method: "POST",
         headers: service,
@@ -158,10 +204,16 @@ describe.skipIf(!READY)(
           email_confirm: true,
         }),
       });
+
       expect(create.status).toBe(200);
-      const stored = (await create.json()) as { id: string; email: string };
+
+      const stored = z
+        .looseObject({ id: z.string(), email: z.string() })
+        .parse(await create.json());
+
       created.push(stored.id);
       expect(stored.email).toBe(spelled.toLowerCase());
+
       for (const variant of [
         spelled,
         spelled.toLowerCase(),
@@ -174,6 +226,7 @@ describe.skipIf(!READY)(
       }
 
       const accented = `n4-École-${nonce()}@example.test`;
+
       const refused = await fetch(`${API}/auth/v1/admin/users`, {
         method: "POST",
         headers: service,
@@ -183,14 +236,17 @@ describe.skipIf(!READY)(
           email_confirm: true,
         }),
       });
+
       expect(refused.status).toBe(400);
+
       const unknown = await tryPassword(
         `n4-nobody-${nonce()}@example.test`,
         PASSWORD,
       );
-      expect(await tryPassword(accented.toUpperCase(), PASSWORD)).toEqual(
-        unknown,
-      );
+
+      await expect(
+        tryPassword(accented.toUpperCase(), PASSWORD),
+      ).resolves.toEqual(unknown);
       expect(signInAccountKey(accented.toUpperCase())).toBe(
         accented.toLowerCase(),
       );
@@ -200,19 +256,24 @@ describe.skipIf(!READY)(
       const login = `n4-ix-${nonce()}@example.test`;
       await adminCreate(login);
       const dotted = login.replace("ix", "\u0130x");
+
       const direct = await fetch(`${API}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: { apikey: ANON, "Content-Type": "application/json" },
         body: JSON.stringify({ email: dotted, password: PASSWORD }),
       });
+
       expect(direct.status).toBe(200);
+
       const unknown = await tryPassword(
         `n4-nobody-${nonce()}@example.test`,
         PASSWORD,
       );
+
       const { result, grants } = await countingPasswordGrants(() =>
         tryPassword(dotted, PASSWORD),
       );
+
       expect(result).toEqual(unknown);
       expect(grants).toBe(0);
     });
@@ -224,16 +285,22 @@ describe.skipIf(!READY)(
       await adminCreate(known);
       await adminCreate(unconfirmed, false);
       await adminCreate(limited);
-      for (let i = 0; i < 10; i += 1) await tryPassword(limited, WRONG);
+
+      for (let i = 0; i < 10; i += 1) {
+        await tryPassword(limited, WRONG);
+      }
 
       const unknown = await tryPassword(
         `n4-nobody-${nonce()}@example.test`,
         WRONG,
       );
+
       expect(unknown.status).toBe(401);
-      expect(await tryPassword(known, WRONG)).toEqual(unknown);
-      expect(await tryPassword(unconfirmed, PASSWORD)).toEqual(unknown);
-      expect(await tryPassword(limited, PASSWORD)).toEqual(unknown);
+      await expect(tryPassword(known, WRONG)).resolves.toEqual(unknown);
+      await expect(tryPassword(unconfirmed, PASSWORD)).resolves.toEqual(
+        unknown,
+      );
+      await expect(tryPassword(limited, PASSWORD)).resolves.toEqual(unknown);
       expect(unknown.body).not.toMatch(
         /invalid login credentials|not confirmed/i,
       );
@@ -245,52 +312,38 @@ describe.skipIf(!READY)(
       await adminCreate(target);
       await adminCreate(other);
       const addresses = [address(), address(), address()];
-      for (let i = 0; i < 10; i += 1)
+
+      for (let i = 0; i < 10; i += 1) {
         await tryPassword(target, WRONG, addresses[i % 3]);
+      }
 
       expect((await tryPassword(target, PASSWORD, address())).status).toBe(401);
-      for (const from of addresses)
+
+      for (const from of addresses) {
         expect((await tryPassword(other, PASSWORD, from)).status, from).toBe(
           200,
         );
+      }
     });
 
     it("limits one address after thirty refused passwords across accounts, while the same account signs in from another address", async () => {
       const person = `n4-person-${nonce()}@example.test`;
       await adminCreate(person);
       const noisy = address();
-      for (let i = 0; i < 30; i += 1)
+
+      for (let i = 0; i < 30; i += 1) {
         await tryPassword(`n4-guess-${nonce()}@example.test`, WRONG, noisy);
+      }
 
       expect((await tryPassword(person, PASSWORD, noisy)).status).toBe(401);
       expect((await tryPassword(person, PASSWORD, address())).status).toBe(200);
     });
 
-    async function countingPasswordGrants<T>(
-      work: () => Promise<T>,
-    ): Promise<{ result: T; grants: number }> {
-      const realFetch = globalThis.fetch;
-      let grants = 0;
-      vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = input instanceof Request ? input.url : String(input);
-        if (
-          url.includes("/auth/v1/token") &&
-          url.includes("grant_type=password")
-        )
-          grants += 1;
-        return realFetch(input, init);
-      });
-      try {
-        return { result: await work(), grants };
-      } finally {
-        vi.stubGlobal("fetch", realFetch);
-      }
-    }
-
     it("never sends more than ten guesses at one account to the provider, however many arrive at once", async () => {
       const target = `n4-burst-${nonce()}@example.test`;
       await adminCreate(target);
       jar.current = new Map();
+
       const { result, grants } = await countingPasswordGrants(() =>
         Promise.all(
           Array.from({ length: 20 }, () =>
@@ -303,6 +356,7 @@ describe.skipIf(!READY)(
           ),
         ),
       );
+
       expect(result.every((status) => status === 401)).toBe(true);
       expect(grants).toBeLessThanOrEqual(10);
       expect((await tryPassword(target, PASSWORD)).status).toBe(401);
@@ -310,6 +364,7 @@ describe.skipIf(!READY)(
 
     it("never sends more than thirty guesses from one address to the provider, however many arrive at once", async () => {
       const noisy = address();
+
       const { grants } = await countingPasswordGrants(() =>
         Promise.all(
           Array.from({ length: 40 }, () =>
@@ -325,6 +380,7 @@ describe.skipIf(!READY)(
           ),
         ),
       );
+
       expect(grants).toBeLessThanOrEqual(30);
     });
 
@@ -342,6 +398,7 @@ describe.skipIf(!READY)(
           )
         ).status,
       ).toBe(200);
+
       const { result, grants } = await countingPasswordGrants(() =>
         Promise.all(
           Array.from({ length: 20 }, () =>
@@ -354,6 +411,7 @@ describe.skipIf(!READY)(
           ),
         ),
       );
+
       expect(result.every((status) => status === 403 || status === 429)).toBe(
         true,
       );
@@ -363,15 +421,19 @@ describe.skipIf(!READY)(
     it("refuses each of the limiter's six functions to a signed-out and to a signed-in caller of the Data API (N4 closing round, J6; reserve and settle since the review of pull request 2875)", async () => {
       const email = `n4-rpc-${nonce()}@example.test`;
       await adminCreate(email);
+
       const grant = await fetch(`${API}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: { apikey: ANON, "Content-Type": "application/json" },
         body: JSON.stringify({ email, password: PASSWORD }),
       });
+
       expect(grant.status).toBe(200);
-      const { access_token: signedIn } = (await grant.json()) as {
-        access_token: string;
-      };
+
+      const { access_token: signedIn } = z
+        .looseObject({ access_token: z.string() })
+        .parse(await grant.json());
+
       const calls = [
         [
           "take_sign_in_attempt",
@@ -402,10 +464,11 @@ describe.skipIf(!READY)(
         ["clear_sign_in_account", { p_account: "a@example.test" }],
         ["trim_sign_in_windows", {}],
       ] as const;
+
       for (const [caller, bearer, refused] of [
         ["signed out", ANON, 401],
         ["signed in", signedIn, 403],
-      ] as const)
+      ] as const) {
         for (const [name, body] of calls) {
           const response = await fetch(`${API}/rest/v1/rpc/${name}`, {
             method: "POST",
@@ -416,11 +479,16 @@ describe.skipIf(!READY)(
             },
             body: JSON.stringify(body),
           });
-          const refusal = (await response.json()) as { code?: string };
+
+          const refusal = z
+            .looseObject({ code: z.string().optional() })
+            .parse(await response.json());
+
           expect([response.status, refusal.code], `${caller}: ${name}`).toEqual(
             [refused, "42501"],
           );
         }
+      }
     });
 
     it("changes a password only by the right current one, and the check leaves no extra live session", async () => {
@@ -446,8 +514,9 @@ describe.skipIf(!READY)(
         { currentPassword: WRONG, newPassword: NEW_PASSWORD },
         from,
       );
+
       expect(wrong.status).toBe(403);
-      expect(await liveSessions(userId)).toBe(before);
+      await expect(liveSessions(userId)).resolves.toBe(before);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
       const withAnotherBrowser = await liveSessions(userId);
 
@@ -457,9 +526,10 @@ describe.skipIf(!READY)(
         { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
         from,
       );
+
       expect(right.status).toBe(200);
       expect(withAnotherBrowser).toBe(before + 1);
-      expect(await liveSessions(userId)).toBe(1);
+      await expect(liveSessions(userId)).resolves.toBe(1);
       expect((await tryPassword(email, PASSWORD)).status).toBe(401);
       expect((await tryPassword(email, NEW_PASSWORD)).status).toBe(200);
     });
@@ -479,14 +549,16 @@ describe.skipIf(!READY)(
         ).status,
       ).toBe(200);
       const before = await liveSessions(userId);
+
       const refused = await post(
         changePassword,
         "/api/auth/password",
         { currentPassword: PASSWORD, newPassword: "n4".repeat(50) },
         address(),
       );
+
       expect(refused.status).toBe(422);
-      expect(await liveSessions(userId)).toBe(before);
+      await expect(liveSessions(userId)).resolves.toBe(before);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
     });
 
@@ -494,8 +566,10 @@ describe.skipIf(!READY)(
       const email = `n4-forged-${nonce()}@example.test`;
       const userId = await adminCreate(email);
       const now = Math.floor(Date.now() / 1000);
+
       const part = (value: unknown) =>
         Buffer.from(JSON.stringify(value)).toString("base64url");
+
       const forged = [
         part({ alg: "HS256", typ: "JWT" }),
         part({
@@ -508,6 +582,7 @@ describe.skipIf(!READY)(
         }),
         Buffer.from("not the provider's signature").toString("base64url"),
       ].join(".");
+
       const ref = new URL(API).hostname.split(".")[0];
       jar.current = new Map([
         [
@@ -524,12 +599,14 @@ describe.skipIf(!READY)(
           ).toString("base64url")}`,
         ],
       ]);
+
       const response = await post(
         changePassword,
         "/api/auth/password",
         { newPassword: NEW_PASSWORD },
         address(),
       );
+
       expect([401, 403]).toContain(response.status);
       expect((await tryPassword(email, PASSWORD)).status).toBe(200);
     });
@@ -539,21 +616,40 @@ describe.skipIf(!READY)(
         const search = await fetch(
           `${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
         );
-        const { messages } = (await search.json()) as {
-          messages?: Array<{ ID: string }>;
-        };
+
+        const { messages } = z
+          .looseObject({
+            messages: z.array(z.looseObject({ ID: z.string() })).nullish(),
+          })
+          .parse(await search.json());
+
         const id = messages?.[0]?.ID;
+
         if (id) {
-          const message = (await (
-            await fetch(`${MAIL_URL}/api/v1/message/${id}`)
-          ).json()) as { HTML?: string; Text?: string };
-          const href = `${message.HTML ?? ""}\n${message.Text ?? ""}`.match(
-            /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/,
-          )?.[0];
-          if (href) return href.replaceAll("&amp;", "&");
+          const message = z
+            .looseObject({
+              HTML: z.string().nullish(),
+              Text: z.string().nullish(),
+            })
+            .parse(
+              await (await fetch(`${MAIL_URL}/api/v1/message/${id}`)).json(),
+            );
+
+          const href =
+            /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/.exec(
+              `${message.HTML ?? ""}\n${message.Text ?? ""}`,
+            )?.[0];
+
+          if (href) {
+            return href.replaceAll("&amp;", "&");
+          }
         }
-        await new Promise((resolve) => setTimeout(resolve, 500));
+
+        await new Promise((resolve) => {
+          setTimeout(resolve, 500);
+        });
       }
+
       throw new Error(
         `no recovery mail reached the local catcher for ${email}`,
       );
@@ -562,24 +658,34 @@ describe.skipIf(!READY)(
     it("saves a new password without the current one only on a recovery session, which a limited account still reaches", async () => {
       const email = `n4-recover-${nonce()}@example.test`;
       await adminCreate(email);
-      for (let i = 0; i < 10; i += 1) await tryPassword(email, WRONG);
+
+      for (let i = 0; i < 10; i += 1) {
+        await tryPassword(email, WRONG);
+      }
+
       expect((await tryPassword(email, PASSWORD)).status).toBe(401);
 
       jar.current = new Map();
       const supabase = await createClient(null);
+
       const requested = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: "http://localhost:3000/forgot-password/callback",
       });
+
       expect(requested.error).toBeNull();
+
       const followed = await fetch(await recoveryLink(email), {
         redirect: "manual",
       });
+
       const code = new URL(
         followed.headers.get("location") ?? "",
       ).searchParams.get("code");
+
       expect(code).toBeTruthy();
       expect(
-        (await supabase.auth.exchangeCodeForSession(code!)).error,
+        (await supabase.auth.exchangeCodeForSession(z.string().parse(code)))
+          .error,
       ).toBeNull();
 
       const saved = await post(
@@ -588,19 +694,24 @@ describe.skipIf(!READY)(
         { newPassword: NEW_PASSWORD },
         address(),
       );
+
       expect(saved.status).toBe(200);
+
       const again = await post(
         changePassword,
         "/api/auth/password",
         { newPassword: "n4 third sign-in phrase" },
         address(),
       );
+
       expect(again.status).toBe(403);
+
       const provider = await fetch(`${API}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: { apikey: ANON, "Content-Type": "application/json" },
         body: JSON.stringify({ email, password: NEW_PASSWORD }),
       });
+
       expect(provider.status).toBe(200);
 
       const ordinary = `n4-ordinary-${nonce()}@example.test`;

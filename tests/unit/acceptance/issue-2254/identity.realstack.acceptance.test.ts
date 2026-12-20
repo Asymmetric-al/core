@@ -24,8 +24,9 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   FIXTURE,
@@ -39,26 +40,37 @@ import {
 } from "./harness";
 
 const URL_ = process.env.DATABASE_URL ?? "";
+
 /** Classified columns, and five field_policies rows for each, from the manifest. */
-const MANIFEST = JSON.parse(
-  readFileSync(
-    path.join(ROOT, "docs/security/field-policies/manifest.json"),
-    "utf8",
-  ),
-) as {
-  surfaces: string[];
-  record_types: Record<string, object>;
-  derived_record_types: Record<string, object>;
-};
-const fieldCount = (types: Record<string, object>) =>
+const recordFields = z.record(z.string(), z.record(z.string(), z.json()));
+
+const MANIFEST = z
+  .object({
+    surfaces: z.array(z.string()),
+    record_types: recordFields,
+    derived_record_types: recordFields,
+  })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        path.join(ROOT, "docs/security/field-policies/manifest.json"),
+        "utf-8",
+      ),
+    ),
+  );
+
+const fieldCount = (types: z.infer<typeof recordFields>) =>
   Object.values(types).reduce(
     (count, fields) => count + Object.keys(fields).length,
     0,
   );
+
 const CLASSIFIED = fieldCount(MANIFEST.record_types);
+
 const POLICY_ROWS =
   (CLASSIFIED + fieldCount(MANIFEST.derived_record_types)) *
   MANIFEST.surfaces.length;
+
 const local = (() => {
   try {
     return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(URL_).hostname);
@@ -66,14 +78,18 @@ const local = (() => {
     return false;
   }
 })();
+
 const TA = "22540000-0000-4000-8000-00000000000a";
 const TB = "22540000-0000-4000-8000-00000000000b";
 const P = "22540000-0000-4000-8000-0000000000f1";
+
 const lit = (s: string | null) =>
-  s === null ? "NULL" : `'${s.replace(/'/g, "''")}'`;
+  s === null ? "NULL" : `'${s.replaceAll("'", "''")}'`;
+
 const SETUP = `BEGIN;
 INSERT INTO public.tenants(id,name,slug) VALUES ('${TA}','acc2254 a','acc2254-a'),('${TB}','acc2254 b','acc2254-b');
 INSERT INTO auth.users(id) VALUES ('${P}');`;
+
 const donor = (
   t: string,
   email: string | null,
@@ -84,11 +100,14 @@ const donor = (
   beforeParties
     ? `INSERT INTO public.donors(id,tenant_id,profile_id,email) VALUES (${id},'${t}',${profile ? `'${profile}'` : "NULL"},${lit(email)});`
     : `/* D-18, AL-2678 WP5 rest 2a. each fixture donor names its Party through the Party writer, as every donor writer must before party_id becomes NOT NULL (r5b); beforeParties is the chain before Parties existed */ INSERT INTO public.donors(id,tenant_id,party_id,profile_id,email) VALUES (${id},'${t}',public.donor_party_for_insert('${t}',${profile ? `'${profile}'` : "NULL"},NULL,${lit(email)}),${profile ? `'${profile}'` : "NULL"},${lit(email)});`;
+
 const tx = (body: string, url = URL_) =>
   psql(url, `${SETUP}\n${body}\nROLLBACK;`);
+
 const q = (sql: string, url = URL_) => {
   const r = psql(url, sql);
   expect(r.status, r.stderr).toBe(0);
+
   return r.stdout;
 };
 
@@ -99,9 +118,11 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       const out = q(
         `SELECT coalesce(public.normalize_email(${input}), '<NULL>');`,
       );
+
       expect(out).toBe(expected ?? "<NULL>");
     },
   );
+
   it.each(FIXTURE)(
     "Q1: the pre-check's inline expression agrees with normalize_email on %s",
     (input) => {
@@ -112,12 +133,14 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ).toBe("t");
     },
   );
+
   it('criterion 1: one normalize_email, IMMUTABLE STRICT PARALLEL SAFE, search_path=""', () => {
-    const fn = JSON.parse(
+    const fn: unknown = JSON.parse(
       q(`SELECT coalesce(json_agg(json_build_object('sig', p.oid::regprocedure::text, 'ret', p.prorettype::regtype::text,
       'vol', p.provolatile, 'strict', p.proisstrict, 'par', p.proparallel, 'cfg', p.proconfig, 'lang', l.lanname)), '[]')
       FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE p.proname ~* 'normali[sz]e_?email|email_?normali[sz]e';`),
     );
+
     expect(fn).toEqual([
       {
         sig: "normalize_email(text)",
@@ -130,13 +153,15 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       },
     ]);
   });
+
   it("criterion 2: the database is UTF8", () => {
     expect(
       q(
         "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database();",
       ),
-    ).toBe("UTF8");
+    ).toMatch(/^UTF8$/);
   });
+
   it("criterion 3: email_normalized is generated, follows UPDATE and rejects direct writes", () => {
     expect(
       q(
@@ -148,10 +173,12 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       WHERE a.attrelid = 'public.donors'::regclass AND a.attname = 'email_normalized';`),
     ).toBe("s|normalize_email(email)");
     const id = "'22540000-0000-4000-8000-0000000000d1'";
+
     const r = tx(`${donor(TA, " MiXed@Case.COM ", null, id)}
       SELECT email_normalized FROM public.donors WHERE id = ${id};
       UPDATE public.donors SET email = 'Other@X.com' WHERE id = ${id};
       SELECT email_normalized FROM public.donors WHERE id = ${id};`);
+
     expect(r.stdout.split("\n"), r.stderr).toEqual([
       "mixed@case.com",
       "other@x.com",
@@ -167,6 +194,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ).sqlstate,
     ).toBe("428C9");
   });
+
   it("criterion 4: email_verified_at is NULL everywhere, nullable timestamptz, no default, no trigger", () => {
     expect(
       q(
@@ -183,19 +211,27 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ),
     ).toBe("0");
   });
+
   it("criterion 5: one donor per (tenant_id, profile_id); same profile allowed across tenants; no UNIQUE(profile_id)", () => {
     expect(tx(`${donor(TA, null, P)} ${donor(TB, null, P)}`).status).toBe(0);
     expect(tx(`${donor(TA, null, P)} ${donor(TA, null, P)}`).sqlstate).toBe(
       "23505",
     );
-    const defs: string[] = JSON.parse(
-      q(
-        "SELECT coalesce(json_agg(pg_get_indexdef(indexrelid)), '[]') FROM pg_index WHERE indrelid = 'public.donors'::regclass AND indisunique;",
-      ),
-    );
-    expect(defs.some((d) => / \(tenant_id, profile_id\)$/.test(d))).toBe(true);
-    expect(defs.filter((d) => / \(profile_id\)/.test(d))).toEqual([]);
+
+    const defs = z
+      .array(z.string())
+      .parse(
+        JSON.parse(
+          q(
+            "SELECT coalesce(json_agg(pg_get_indexdef(indexrelid)), '[]') FROM pg_index WHERE indrelid = 'public.donors'::regclass AND indisunique;",
+          ),
+        ),
+      );
+
+    expect(defs.some((d) => d.endsWith(" (tenant_id, profile_id)"))).toBe(true);
+    expect(defs.filter((d) => d.includes(" (profile_id)"))).toEqual([]);
   });
+
   it("criterion 6: partial unique (tenant_id, email_normalized) index, exactly as specified", () => {
     expect(
       q(
@@ -205,6 +241,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       "CREATE UNIQUE INDEX donors_tenant_email_normalized_uidx ON public.donors USING btree (tenant_id, email_normalized) WHERE (email_normalized IS NOT NULL)",
     );
   });
+
   it.each([
     [" A@X.com", "a@x.com"],
     ["ＦＯＯ@ＢＡＲ.ＣＯＭ", "foo@bar.com"],
@@ -213,6 +250,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
     expect(r.sqlstate).toBe("23505");
     expect(r.stderr).toContain("donors_tenant_email_normalized_uidx");
   });
+
   it("criterion 6: allowed in another tenant; two NULL and two blank emails allowed", () => {
     const r = tx(
       [
@@ -224,8 +262,10 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
         donor(TA, ""),
       ].join("\n"),
     );
+
     expect(r.status, r.stderr).toBe(0);
   });
+
   it("criterion 8: the demo seed has no duplicate under either key", () => {
     expect(
       q(`SELECT count(*) FROM (SELECT 1 FROM public.donors WHERE public.normalize_email(email) IS NOT NULL
@@ -233,32 +273,43 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       UNION ALL SELECT 1 FROM public.donors WHERE profile_id IS NOT NULL GROUP BY tenant_id, profile_id HAVING count(*) > 1) d;`),
     ).toBe("0");
   });
+
   it("criterion 9: the 10 new field_policies rows match In 4 exactly; five rows per classified column in total", () => {
-    const rows = JSON.parse(
-      q(`SELECT coalesce(json_agg(to_jsonb(p)), '[]') FROM public.field_policies p
+    const rows = z
+      .array(z.looseObject({ field_key: z.string(), surface: z.string() }))
+      .parse(
+        JSON.parse(
+          q(`SELECT coalesce(json_agg(to_jsonb(p)), '[]') FROM public.field_policies p
       WHERE p.record_type = 'donors' AND p.field_key IN ('email_normalized','email_verified_at');`),
-    );
+        ),
+      );
+
     const key = (r: { field_key: string; surface: string }) =>
       `${r.field_key}/${r.surface}`;
+
     const sort = <T extends { field_key: string; surface: string }>(rs: T[]) =>
       [...rs].sort((a, b) => (key(a) < key(b) ? -1 : 1));
+
     expect(sort(rows)).toEqual(sort(NEW_ROWS));
     expect(MANIFEST.surfaces).toHaveLength(5);
     expect(q("SELECT count(*) FROM public.field_policies;")).toBe(
       String(POLICY_ROWS),
     );
   });
+
   it("criterion 9: the census and supabase/tests/field_policies*.sql pass on this database", () => {
     const census = spawnSync(
       process.execPath,
       ["scripts/verify/field-policy-census.mjs"],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     );
+
     expect(census.status, census.stderr).toBe(0);
     // D-18: pin physical columns independently of derived fields and their policy rows.
     expect(census.stdout).toContain(
       `equal the manifest's ${CLASSIFIED} physical columns`,
     );
+
     for (const f of [
       "field_policies_foundation.sql",
       "field_policies_rls.sql",
@@ -272,28 +323,39 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
 /** Disposable database with the chain applied up to the prior migration. */
 const DB = `acc2254_q10_${randomBytes(4).toString("hex")}`;
 let disposable: string | undefined;
+
 function prior(): string {
   const file = migrationFile();
-  if (disposable) return disposable;
+
+  if (disposable) {
+    return disposable;
+  }
+
   q(`CREATE DATABASE ${DB};`);
   const url = Object.assign(new URL(URL_), { pathname: `/${DB}` }).toString();
   disposable = url;
+
   const files = [
     "scripts/sql/supabase-compat-bootstrap.sql",
     ...forwardMigrations()
       .filter((f) => f < file)
       .map((f) => `${MIGRATIONS}/${f}`),
   ];
+
   for (const f of files) {
     const r = psql(url, "", path.join(ROOT, f));
     expect(r.status, `${f}: ${r.stderr}`).toBe(0);
   }
+
   return url;
 }
+
 const apply = (url: string) =>
   psql(url, "", path.join(ROOT, MIGRATIONS, migrationFile()));
+
 const agg = (expr: string, from: string) =>
   `(SELECT json_agg(x ORDER BY x) FROM (SELECT ${expr} AS x FROM ${from}) s)`;
+
 const CATALOG = `SELECT json_build_object(
   'fn', (SELECT count(*) FROM pg_proc WHERE proname = 'normalize_email'),
   'cols', ${agg("table_name || '.' || column_name", "information_schema.columns WHERE table_schema = 'public'")},
@@ -302,9 +364,21 @@ const CATALOG = `SELECT json_build_object(
   'donor_cons', ${agg("conname::text", "pg_constraint WHERE conrelid = 'public.donors'::regclass")},
   'policies', ${agg("row_to_json(p)::text", "pg_policies p")},
   'triggers', ${agg("tgrelid::regclass::text || '.' || tgname", "pg_trigger WHERE NOT tgisinternal")});`;
+
 const CLEAN = `DELETE FROM public.donors WHERE tenant_id = '${TA}'; DO $$ BEGIN IF to_regclass('public.parties') IS NOT NULL THEN DELETE FROM public.parties WHERE tenant_id IN ('${TA}','${TB}'); END IF; END $$; DELETE FROM public.tenants WHERE id IN ('${TA}','${TB}');
 DELETE FROM public.profiles WHERE id = '${P}'; DELETE FROM auth.users WHERE id = '${P}';`;
-const snapshot = (url: string) => JSON.parse(q(CATALOG, url));
+
+const snapshot = (url: string) =>
+  z
+    .looseObject({
+      fn: z.number(),
+      cols: z.array(z.string()),
+      rels: z.array(z.string()).nullable(),
+      policies: z.array(z.string()).nullable(),
+      triggers: z.array(z.string()).nullable(),
+    })
+    .parse(JSON.parse(q(CATALOG, url)));
+
 const rows = (url: string, t: string) =>
   q(
     `SELECT json_agg(to_jsonb(d) ORDER BY d.id) FROM public.donors d WHERE tenant_id = '${t}';`,
@@ -315,8 +389,11 @@ describe.skipIf(!local)(
   "#2254 criterion 7 (Q10) and catalog diffs, disposable database",
   () => {
     afterAll(() => {
-      if (disposable) psql(URL_, `DROP DATABASE IF EXISTS ${DB} WITH (FORCE);`);
+      if (disposable) {
+        psql(URL_, `DROP DATABASE IF EXISTS ${DB} WITH (FORCE);`);
+      }
     });
+
     it.each([
       [
         "case/whitespace email duplicate",
@@ -332,10 +409,12 @@ describe.skipIf(!local)(
       "fails loudly on a %s with an ids-only report and leaves schema and rows unchanged",
       (_n, emails, sameProfile) => {
         const url = prior();
+
         const ids = [
           "22540000-0000-4000-8000-0000000000e1",
           "22540000-0000-4000-8000-0000000000e2",
         ];
+
         q(
           `${CLEAN}${SETUP.replace("BEGIN;", "")}\n${emails.map((e, i) => donor(TA, e, sameProfile ? P : null, `'${ids[i]}'`, true)).join("\n")}`,
           url,
@@ -343,11 +422,19 @@ describe.skipIf(!local)(
         const before = { catalog: snapshot(url), rows: rows(url, TA) };
         const r = apply(url);
         expect(r.status, "the migration must fail").not.toBe(0);
-        for (const id of [...ids, TA]) expect(r.stderr).toContain(id);
+
+        for (const id of [...ids, TA]) {
+          expect(r.stderr).toContain(id);
+        }
+
         expect(r.stderr, "no email text in the report").not.toContain("@");
-        for (const e of emails)
-          for (const part of e.trim().toLowerCase().split("@"))
+
+        for (const e of emails) {
+          for (const part of e.trim().toLowerCase().split("@")) {
             expect(r.stderr.toLowerCase()).not.toContain(part);
+          }
+        }
+
         const after = snapshot(url);
         expect(after.fn).toBe(0);
         expect(after.cols).not.toContain("donors.email_normalized");
@@ -356,6 +443,7 @@ describe.skipIf(!local)(
         expect(rows(url, TA)).toBe(before.rows);
       },
     );
+
     it("criteria 10 + 11: without duplicates it applies; RLS, triggers and tables unchanged, only the two columns added", () => {
       const url = prior();
       q(CLEAN, url); // drop the duplicate fixtures the Q10 cases left behind
@@ -386,8 +474,10 @@ describe.skipIf(!local)(
 
 const TC = "22540000-0000-4000-8000-00000000000c";
 const ROUNDS = 3;
+
 const pid = (n: number) =>
-  `22540000-0000-4000-8000-${(0xc00 + n).toString(16).padStart(12, "0")}`;
+  `22540000-0000-4000-8000-${(0xc_00 + n).toString(16).padStart(12, "0")}`;
+
 const CLEAN_C = `DELETE FROM public.donation_saga_outbox WHERE tenant_id = '${TC}';
 DELETE FROM public.audit_logs WHERE tenant_id = '${TC}'; DELETE FROM public.donations WHERE tenant_id = '${TC}';
 DELETE FROM public.donors WHERE tenant_id = '${TC}'; DELETE FROM public.parties WHERE tenant_id = '${TC}'; DELETE FROM public.tenants WHERE id = '${TC}';
@@ -396,19 +486,36 @@ DELETE FROM auth.users WHERE id::text LIKE '22540000-0000-4000-8000-000000000c%'
 
 async function beginDonationSaga(
   client: pg.Client,
-  args: Record<string, unknown>,
+  args: {
+    p_tenant_id: string;
+    p_profile_id: string;
+    p_actor_user_id: string;
+    p_amount: number;
+    p_idempotency_key: string;
+  },
 ): Promise<
   { ok: true; replayed: boolean } | { ok: false; code: string; message: string }
 > {
   const named = Object.entries(args);
+
   try {
     const r = await client.query(
       `SELECT public.begin_donation_saga(${named.map(([n], j) => `${n} => $${j + 1}`).join(", ")}) AS data`,
       named.map(([, v]) => v),
     );
-    return { ok: true, replayed: r.rows[0].data?.replayed === true };
-  } catch (e) {
-    const err = e as { code?: string; message: string };
+
+    const { data } = z
+      .object({
+        data: z.object({ replayed: z.unknown().optional() }).nullish(),
+      })
+      .parse(r.rows[0]);
+
+    return { ok: true, replayed: data?.replayed === true };
+  } catch (error) {
+    const err = z
+      .object({ code: z.string().optional(), message: z.string() })
+      .parse(error);
+
     return { ok: false, code: err.code ?? "", message: err.message };
   }
 }
@@ -419,6 +526,7 @@ describe.skipIf(!local)(
     afterAll(() => {
       q(CLEAN_C);
     });
+
     it(`criterion 15: a first gift for a profile through begin_donation_saga, the RPC POST /api/donate called, is 42883 and writes no donor, gift or outbox row (x${ROUNDS}) (D-18, AL-2681 WP8b: the saga is dropped; at the base two overlapping first gifts with different keys both succeeded on one donor)`, async () => {
       q(
         `${CLEAN_C} INSERT INTO public.tenants(id,name,slug) VALUES ('${TC}','acc2254 c','acc2254-c');
@@ -426,9 +534,11 @@ describe.skipIf(!local)(
       );
       const client = new pg.Client({ connectionString: URL_ });
       await client.connect();
+
       try {
         for (let round = 1; round <= ROUNDS; round++) {
           const profile = pid(round);
+
           const result = await beginDonationSaga(client, {
             p_tenant_id: TC,
             p_profile_id: profile,
@@ -436,6 +546,7 @@ describe.skipIf(!local)(
             p_amount: 1000,
             p_idempotency_key: `acc2254-c15-${round}`,
           });
+
           expect(result.ok ? "ok" : result.code, `round ${round}`).toBe(
             "42883",
           );
@@ -443,12 +554,14 @@ describe.skipIf(!local)(
       } finally {
         await client.end();
       }
+
       expect(
         q(
           `SELECT (SELECT count(*) FROM public.donors WHERE tenant_id = '${TC}') || '|' || (SELECT count(*) FROM public.donations WHERE tenant_id = '${TC}') || '|' || (SELECT count(*) FROM public.donation_saga_outbox WHERE tenant_id = '${TC}');`,
         ),
       ).toBe("0|0|0");
     }, 60_000);
+
     it("criterion 15: the saga that held the normalized-email key's race is gone, and no gift writes donors.email (D-18, AL-2681 WP8b)", () => {
       expect(
         q(

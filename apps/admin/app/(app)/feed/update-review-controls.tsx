@@ -23,37 +23,37 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import {
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   ModerationNotice,
   authorName,
   useModerationActions,
-  type ModerationPost,
-  type PublicationMode,
 } from "./use-moderation-feed";
+import type { ModerationPost, PublicationMode } from "./use-moderation-feed";
+import { runDetached } from "../_lib/route-guards";
 
 const REASON_MAX = 500;
 
 function useSubmit() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const run = async (action: () => Promise<string | null>) => {
-    if (pending) return false;
+    if (pending) {
+      return false;
+    }
+
     setPending(true);
     setError(null);
     const refusal = await action();
     setPending(false);
     setError(refusal);
+
     return refusal === null;
   };
+
   return { pending, error, setError, run };
 }
 
@@ -86,14 +86,20 @@ export function ReasonDialog({
   const [reason, setReason] = useState("");
   const [blank, setBlank] = useState(false);
   const submit = useSubmit();
+
   return (
     <Dialog
       open={open}
-      onOpenChangeComplete={(open) => {
-        if (!open) dialogVisibility(id, false);
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
+          dialogVisibility(id, false);
+        }
       }}
       onOpenChange={(next) => {
-        if (submit.pending) return;
+        if (submit.pending) {
+          return;
+        }
+
         if (next) {
           dialogVisibility(id, true);
           setReason("");
@@ -101,6 +107,7 @@ export function ReasonDialog({
           submit.setError(null);
           onOpen?.();
         }
+
         setOpen(next);
       }}
     >
@@ -122,17 +129,27 @@ export function ReasonDialog({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (submit.pending) return;
+
+            if (submit.pending) {
+              return;
+            }
+
             if (normalizesToNothing(reason)) {
               setBlank(true);
               field.current?.focus();
+
               return;
             }
-            void submit
-              .run(() => onSubmit(reason))
-              .then((done) => {
-                if (done) setOpen(false);
-              });
+
+            runDetached(
+              (async () => {
+                const done = await submit.run(() => onSubmit(reason));
+
+                if (done) {
+                  setOpen(false);
+                }
+              })(),
+            );
           }}
         >
           {children}
@@ -190,12 +207,14 @@ type BoundVersion = {
 
 function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
   const { reject, held } = useModerationActions();
+
   const [bound, setBound] = useState<BoundVersion>({
     version: post.content_version,
     content: post.content,
     name,
     changed: false,
   });
+
   return (
     <ReasonDialog
       trigger="Don’t approve"
@@ -217,13 +236,16 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
           { id: post.id, content_version: bound.version, name: bound.name },
           reason,
         );
-        if (changedTo)
+
+        if (changedTo) {
           setBound({
             version: changedTo.content_version,
             content: changedTo.content,
             name: changedTo.title || authorName(changedTo.author),
             changed: true,
           });
+        }
+
         return error;
       }}
     >
@@ -252,8 +274,12 @@ export function UpdateReviewActions({
 }) {
   const { review, held } = useModerationActions();
   const approve = useSubmit();
-  if (post.status !== "published") return null;
-  if (post.review_state === "submitted")
+
+  if (post.status !== "published") {
+    return null;
+  }
+
+  if (post.review_state === "submitted") {
     return (
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
@@ -262,7 +288,9 @@ export function UpdateReviewActions({
             aria-label={`Approve ${name}`}
             disabled={approve.pending || held.post(post.id)}
             onClick={() =>
-              void approve.run(() => review({ ...post, name }, "approve"))
+              runDetached(
+                approve.run(() => review({ ...post, name }, "approve")),
+              )
             }
           >
             Approve
@@ -276,7 +304,9 @@ export function UpdateReviewActions({
         ) : null}
       </div>
     );
-  if (post.review_state === "approved")
+  }
+
+  if (post.review_state === "approved") {
     return (
       <ReasonDialog
         trigger="Withdraw"
@@ -288,6 +318,8 @@ export function UpdateReviewActions({
         onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
+  }
+
   return null;
 }
 
@@ -303,10 +335,13 @@ export function PublicationPolicyDialog({
   path?: "update" | "profile";
 }) {
   const id = useId();
+
   const label =
     path === "profile" ? "Profile publication policy" : "Publication policy";
+
   const { setPolicy, held } = useModerationActions();
   const [choice, setChoice] = useState<PublicationMode>(mode);
+
   return (
     <ReasonDialog
       trigger="Publication policy"

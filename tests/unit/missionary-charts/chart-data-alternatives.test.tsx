@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
   cleanup,
   fireEvent,
@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
 
 import YearOverYearChart from "../../../apps/missionary/app/analytics/analytics-charts";
 import GivingBreakdownView from "../../../packages/missionary/internal/charts/giving-breakdown-view";
@@ -25,41 +25,48 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
   });
+
   const sized = (element: Element) =>
     element.classList.contains("recharts-responsive-container") ||
     element.classList.contains("recharts-wrapper");
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const [width, height] = sized(this) ? [600, 300] : [0, 0];
-    return {
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: width,
-      bottom: height,
-      width,
-      height,
-      toJSON() {},
-    } as DOMRect;
-  };
+
+  HTMLElement.prototype.getBoundingClientRect =
+    function getBoundingClientRect() {
+      const [width, height] = sized(this) ? [600, 300] : [0, 0];
+
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: height,
+        width,
+        height,
+        toJSON() {},
+      };
+    };
+
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
-    get() {
+    get(this: HTMLElement) {
       return sized(this) ? 600 : 0;
     },
   });
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
     configurable: true,
-    get() {
+    get(this: HTMLElement) {
       return sized(this) ? 300 : 0;
     },
   });
@@ -68,23 +75,26 @@ beforeAll(() => {
 afterEach(() => cleanup());
 
 /** The plotted area: drawn for sighted people, hidden from screen readers. */
-function expectHiddenPlot(container: HTMLElement) {
-  const svg = container.querySelector("svg.recharts-surface");
-  expect(svg).not.toBeNull();
-  expect(svg!.getAttribute("aria-hidden")).toBe("true");
+function expectHiddenPlot(svg: Element | null) {
+  assert.isNotNull(svg);
+  expect(svg.getAttribute("aria-hidden")).toBe("true");
   // Nothing hidden from screen readers may take keyboard focus.
-  expect(svg!.hasAttribute("tabindex")).toBe(false);
-  expect(svg!.hasAttribute("role")).toBe(false);
+  expect(svg.hasAttribute("tabindex")).toBe(false);
+  expect(svg.hasAttribute("role")).toBe(false);
 }
 
 /** Hovers the first month and returns the tooltip's text. */
 async function firstMonthTooltip(container: HTMLElement) {
-  fireEvent.mouseMove(container.querySelector(".recharts-wrapper")!, {
+  const chart = container.querySelector(".recharts-wrapper");
+  assert.isNotNull(chart);
+  fireEvent.mouseMove(chart, {
     clientX: 150,
     clientY: 150,
   });
-  const tooltip = container.querySelector(".recharts-tooltip-wrapper")!;
+  const tooltip = container.querySelector(".recharts-tooltip-wrapper");
+  assert.isNotNull(tooltip);
   await waitFor(() => expect(tooltip.textContent).not.toBe(""));
+
   return tooltip.textContent;
 }
 
@@ -101,18 +111,18 @@ const homeMonths = [
   {
     month: "Oct",
     year: 2025,
-    recurring: 10000,
+    recurring: 10_000,
     oneTime: 2550,
     offline: 0,
-    total: 12550,
+    total: 12_550,
   },
   {
     month: "Jan",
     year: 2026,
-    recurring: 70667,
+    recurring: 70_667,
     oneTime: 0,
     offline: 0,
-    total: 70667,
+    total: 70_667,
   },
   {
     month: "Feb",
@@ -129,16 +139,21 @@ describe("Home giving chart data alternative", () => {
     const { container } = render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
-    expectHiddenPlot(container);
+
+    const svg = container.querySelector("svg.recharts-surface");
+    expect(svg).not.toBeNull();
+    expectHiddenPlot(svg);
   });
 
   it("lists each month's amounts by kind of gift in a visually hidden table", () => {
     render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
+
     const table = screen.getByRole("table", {
       name: "Giving by month, October 2025 to February 2026",
     });
+
     // A table grows to fit its content whatever its width, so sr-only on the
     // table itself can widen the page on phones. A hidden wrapper clips it.
     expect(table.classList.contains("sr-only")).toBe(false);
@@ -165,7 +180,9 @@ describe("Home giving chart data alternative", () => {
     const { container } = render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
-    const legend = container.querySelector(".recharts-legend-wrapper")!;
+
+    const legend = container.querySelector(".recharts-legend-wrapper");
+    assert.isNotNull(legend);
     expect(legend.closest("[aria-hidden]")).toBeNull();
     expect(legend.textContent).toContain("Recurring");
     expect(legend.textContent).toContain("One-time");
@@ -175,6 +192,7 @@ describe("Home giving chart data alternative", () => {
     const { container } = render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
+
     const text = await firstMonthTooltip(container);
     expect(text).toContain("Recurring$100.00");
     expect(text).toContain("One-time$25.50");
@@ -183,21 +201,25 @@ describe("Home giving chart data alternative", () => {
 
 describe("Analytics year-over-year chart", () => {
   const months = [
-    { label: "Oct", thisYear: 10000, lastYear: 2550 },
-    { label: "Nov", thisYear: 70667, lastYear: 0 },
+    { label: "Oct", thisYear: 10_000, lastYear: 2550 },
+    { label: "Nov", thisYear: 70_667, lastYear: 0 },
   ];
 
   it("hides the plotted area and keeps it out of the tab order", () => {
     const { container } = render(
       <YearOverYearChart currency="USD" data={months} />,
     );
-    expectHiddenPlot(container);
+
+    const svg = container.querySelector("svg.recharts-surface");
+    expect(svg).not.toBeNull();
+    expectHiddenPlot(svg);
   });
 
   it("shows exact amounts with cents in the tooltip", async () => {
     const { container } = render(
       <YearOverYearChart currency="USD" data={months} />,
     );
+
     const text = await firstMonthTooltip(container);
     expect(text).toContain("Last 12 months$100.00");
     expect(text).toContain("Year before$25.50");
@@ -207,19 +229,24 @@ describe("Analytics year-over-year chart", () => {
     const { container } = render(
       <YearOverYearChart currency="USD" data={months} />,
     );
+
     const ticks = [
       ...container.querySelectorAll(
         ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
       ),
     ].map((tick) => tick.textContent);
+
     expect(ticks.length).toBeGreaterThan(0);
-    for (const tick of ticks) expect(tick).toMatch(/^\$[\d,.]+k?$/);
+
+    for (const tick of ticks) {
+      expect(tick).toMatch(/^\$[\d,.]+k?$/);
+    }
   });
 });
 
 describe("chart currency correctness", () => {
   it.each([
-    ["USD", 70667, "$706.67"],
+    ["USD", 70_667, "$706.67"],
     ["JPY", 1000, "¥1,000"],
     ["BHD", 1234, "1.234"],
     ["USD", Number.MAX_SAFE_INTEGER, "$90,071,992,547,409.91"],
@@ -241,8 +268,9 @@ describe("chart currency correctness", () => {
           ]}
         />,
       );
+
       expect(screen.getByRole("table").textContent).toContain(expected);
-      expect(await firstMonthTooltip(container)).toContain(expected);
+      await expect(firstMonthTooltip(container)).resolves.toContain(expected);
     },
   );
 
@@ -259,7 +287,8 @@ describe("chart currency correctness", () => {
           data={[{ label: "Jan", thisYear: amount, lastYear: 0 }]}
         />,
       );
-      expect(await firstMonthTooltip(container)).toContain(expected);
+
+      await expect(firstMonthTooltip(container)).resolves.toContain(expected);
     },
   );
 
@@ -276,6 +305,7 @@ describe("chart currency correctness", () => {
         />
       </>,
     );
+
     expect(container.querySelector("svg.recharts-surface")).toBeNull();
     expect(container.textContent).toContain("currencies are mixed or unknown");
     expect(container.textContent).not.toContain("$");
@@ -292,10 +322,11 @@ describe("chart currency correctness", () => {
         <GivingBreakdownView
           currency="USD"
           monthlyBreakdown={homeMonths}
-          committedCents={10000}
+          committedCents={10_000}
           committedCurrency={committedCurrency}
         />,
       );
+
       expect(
         container.querySelectorAll(".recharts-reference-line"),
       ).toHaveLength(lines);

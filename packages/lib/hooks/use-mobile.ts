@@ -2,7 +2,8 @@
 
 import * as React from "react";
 
-import { BREAKPOINTS, type Breakpoint, getBreakpoint } from "../responsive";
+import { BREAKPOINTS, getBreakpoint } from "../responsive";
+import type { Breakpoint } from "../responsive";
 
 type MediaMatch = (media: MediaQueryList) => boolean;
 
@@ -88,6 +89,7 @@ export function useBreakpoint() {
 
     updateBreakpoint();
     window.addEventListener("resize", updateBreakpoint);
+
     return () => window.removeEventListener("resize", updateBreakpoint);
   }, []);
 
@@ -129,6 +131,7 @@ export function useResponsive(): ResponsiveState {
 
     updateState();
     window.addEventListener("resize", updateState);
+
     return () => window.removeEventListener("resize", updateState);
   }, []);
 

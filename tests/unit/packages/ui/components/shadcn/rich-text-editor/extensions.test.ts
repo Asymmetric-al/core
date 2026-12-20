@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,8 +6,25 @@ import {
   viewerExtensions,
 } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/extensions";
 
-function getExtension(extensions: { name: string }[], name: string) {
+function getExtension(
+  extensions: ReturnType<typeof createDefaultExtensions>,
+  name: string,
+) {
   return extensions.find((extension) => extension.name === name);
+}
+
+const starterOptions = z.object({
+  link: z.object({
+    openOnClick: z.unknown(),
+    HTMLAttributes: z.object({ target: z.unknown(), rel: z.unknown() }),
+    isAllowedUri: z.function({ input: [z.string()], output: z.boolean() }),
+    defaultProtocol: z.unknown(),
+  }),
+  heading: z.object({ levels: z.unknown() }),
+});
+
+function starterKit(extensions: ReturnType<typeof createDefaultExtensions>) {
+  return starterOptions.parse(getExtension(extensions, "starterKit")?.options);
 }
 
 describe("rich-text-editor/extensions", () => {
@@ -19,73 +37,53 @@ describe("rich-text-editor/extensions", () => {
   });
 
   it("configures editor links as non-clickable and viewer links as clickable", () => {
-    const editorStarterKit = getExtension(
-      createDefaultExtensions(),
-      "starterKit",
-    ) as { options?: Record<string, unknown> };
-    const viewerStarterKit = getExtension(viewerExtensions, "starterKit") as {
-      options?: Record<string, unknown>;
-    };
-
-    const editorLinkOptions = editorStarterKit.options?.link as Record<
-      string,
-      unknown
-    >;
-    const viewerLinkOptions = viewerStarterKit.options?.link as Record<
-      string,
-      unknown
-    >;
+    const editorLinkOptions = starterKit(createDefaultExtensions()).link;
+    const viewerLinkOptions = starterKit(viewerExtensions).link;
 
     expect(editorLinkOptions?.openOnClick).toBe(false);
     expect(viewerLinkOptions?.openOnClick).toBe(true);
   });
 
   it("keeps image allowBase64 disabled and heading limited to h1/h2", () => {
-    const starterKit = getExtension(
-      createDefaultExtensions(),
-      "starterKit",
-    ) as {
-      options?: Record<string, unknown>;
-    };
-    const image = getExtension(createDefaultExtensions(), "image") as {
-      options?: Record<string, unknown>;
-    };
+    const { heading } = starterKit(createDefaultExtensions());
 
-    const heading = starterKit.options?.heading as Record<string, unknown>;
+    const image = z
+      .object({ allowBase64: z.unknown() })
+      .parse(getExtension(createDefaultExtensions(), "image")?.options);
 
     expect(heading?.levels).toEqual([1, 2]);
-    expect(image.options?.allowBase64).toBe(false);
+    expect(image.allowBase64).toBe(false);
   });
 
   it("applies secure link HTML attributes and URL guards", () => {
-    const starterKit = getExtension(
+    const { HTMLAttributes: htmlAttributes, isAllowedUri } = starterKit(
       createDefaultExtensions(),
-      "starterKit",
-    ) as {
-      options?: Record<string, unknown>;
-    };
-
-    const link = starterKit.options?.link as Record<string, unknown>;
-    const htmlAttributes = link?.HTMLAttributes as Record<string, unknown>;
-    const isAllowedUri = link?.isAllowedUri as (url: string) => boolean;
+    ).link;
 
     expect(htmlAttributes.target).toBe("_blank");
     expect(htmlAttributes.rel).toBe("noopener noreferrer");
-    expect(typeof isAllowedUri).toBe("function");
+    expect(isAllowedUri).toBeTypeOf("function");
     expect(isAllowedUri("https://example.com")).toBe(true);
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: The StarterKit link guard must reject this script URL.
     expect(isAllowedUri("javascript:alert(1)")).toBe(false);
   });
 
   it("prompts in plain sentence case and names an empty heading by its level", () => {
-    const placeholder = (
-      getExtension(createDefaultExtensions(), "placeholder") as {
-        options: {
-          placeholder: (props: {
-            node: { type: { name: string }; attrs: { level?: number } };
-          }) => string;
-        };
-      }
-    ).options.placeholder;
+    const { placeholder } = z
+      .object({
+        placeholder: z.function({
+          input: [
+            z.object({
+              node: z.object({
+                type: z.object({ name: z.string() }),
+                attrs: z.object({ level: z.number().optional() }),
+              }),
+            }),
+          ],
+          output: z.string(),
+        }),
+      })
+      .parse(getExtension(createDefaultExtensions(), "placeholder")?.options);
 
     expect(
       placeholder({ node: { type: { name: "paragraph" }, attrs: {} } }),
@@ -96,11 +94,7 @@ describe("rich-text-editor/extensions", () => {
   });
 
   it("autolinks bare domains over https", () => {
-    const starterKit = getExtension(
-      createDefaultExtensions(),
-      "starterKit",
-    ) as { options?: Record<string, unknown> };
-    const link = starterKit.options?.link as Record<string, unknown>;
+    const { link } = starterKit(createDefaultExtensions());
 
     expect(link.defaultProtocol).toBe("https");
   });

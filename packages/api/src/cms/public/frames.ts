@@ -3,11 +3,11 @@ import { createAnonymousClient } from "@asym/database/supabase/server";
 import {
   isReleaseAssetId,
   readReleaseImage,
-  type ReleaseImage,
 } from "@asym/lib/cms/release-image";
+import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import { z } from "zod";
 
-import type { SiteFunctions } from "@asym/database/types";
+import type { Json, SiteFunctions } from "@asym/database/types";
 
 export interface PublicWorkerUpdate {
   position: number;
@@ -51,7 +51,7 @@ const workerRow = z.object({
   name: text,
   tagline: text,
   story: text,
-  updates: z.array(z.unknown()).max(3),
+  updates: z.array(z.json()).max(3),
 });
 
 const updateRow = z.object({
@@ -66,39 +66,75 @@ const projectRow = z.object({
   public_note: text,
 });
 
+const imageAttrsSchema = z.object({
+  src: z.string(),
+  alt: text.catch(null),
+});
+
+const richTextNodeSchema = z.object({
+  attrs: z.json().optional().catch(undefined),
+  type: z.string().optional().catch(undefined),
+  text: z.string().optional().catch(undefined),
+  content: z.array(z.json()).optional().catch(undefined),
+});
+
+type RichTextNode = z.infer<typeof richTextNodeSchema>;
+
+function codePointCount(value: string): number {
+  let count = 0;
+
+  for (
+    let index = 0;
+    index < value.length;
+    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1
+  ) {
+    count += 1;
+  }
+
+  return count;
+}
+
+function sliceCodePoints(value: string, maxCodePoints: number): string {
+  let count = 0;
+  let index = 0;
+
+  while (index < value.length && count < maxCodePoints) {
+    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1;
+    count += 1;
+  }
+
+  return value.slice(0, index);
+}
+
 function shownText(value: string | null, maxLength: number): string | null {
-  if (value === null || value.trim() === "") return null;
-  if ([...value].length > maxLength || UNSHOWABLE.test(value)) return null;
+  if (value === null || value.trim() === "") {
+    return null;
+  }
+
+  if (codePointCount(value) > maxLength || UNSHOWABLE.test(value)) {
+    return null;
+  }
+
   return value;
 }
 
 function cleanAuthoredText(value: string): string {
   return value
-    .replace(DIRECTION, "")
-    .replace(CONTROL, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(DIRECTION, "")
+    .replaceAll(CONTROL, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
 function paragraphsOf(value: string): string[] {
   return value
-    .replace(/\r\n?/g, "\n")
+    .replaceAll(/\r\n?/g, "\n")
     .split(/\n[^\S\n]*\n/)
     .map(cleanAuthoredText)
     .filter((paragraph) => paragraph !== "")
     .slice(0, MAX_PARAGRAPHS)
-    .map((paragraph) => [...paragraph].slice(0, MAX_PARAGRAPH).join(""));
+    .map((paragraph) => sliceCodePoints(paragraph, MAX_PARAGRAPH));
 }
-
-type RichTextNode = {
-  attrs?: unknown;
-  type?: unknown;
-  text?: unknown;
-  content?: unknown;
-};
-
-const isNode = (value: unknown): value is RichTextNode =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 const BLOCKS = new Set([
   "paragraph",
@@ -111,74 +147,95 @@ const BLOCKS = new Set([
   "tableHeader",
 ]);
 
-function documentText(node: unknown, images: ReleaseImage[]): string {
-  if (!isNode(node)) return "";
+function documentText(node: RichTextNode, images: ReleaseImage[]): string {
   if (node.type === "image") {
-    if (images.length >= MAX_UPDATE_IMAGES) return "";
-    const attrs = node.attrs;
-    if (
-      attrs &&
-      typeof attrs === "object" &&
-      "src" in attrs &&
-      typeof attrs.src === "string"
-    ) {
+    if (images.length >= MAX_UPDATE_IMAGES) {
+      return "";
+    }
+
+    const attrs = imageAttrsSchema.safeParse(node.attrs);
+
+    if (attrs.success) {
       const match =
         /^\/api\/media\/([^/?]+)(?:\?variant=w(?:320|960|1600))?$/.exec(
-          attrs.src,
+          attrs.data.src,
         );
-      const image = readReleaseImage(
-        match?.[1],
-        "alt" in attrs ? attrs.alt : null,
-      );
+
+      const image = readReleaseImage(match?.[1], attrs.data.alt ?? null);
+
       if (image) {
-        const alt = [...cleanAuthoredText(image.alt)]
-          .slice(0, MAX_IMAGE_ALT)
-          .join("");
+        const alt = sliceCodePoints(
+          cleanAuthoredText(image.alt),
+          MAX_IMAGE_ALT,
+        );
+
         images.push({ assetId: image.assetId, alt });
       }
     }
+
     return "";
   }
-  if (node.type === "text")
-    return typeof node.text === "string" ? node.text : "";
-  if (node.type === "hardBreak") return "\n";
-  const children = Array.isArray(node.content)
-    ? node.content.map((child) => documentText(child, images)).join("")
-    : "";
-  return typeof node.type === "string" && BLOCKS.has(node.type)
+
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
+
+  if (node.type === "hardBreak") {
+    return "\n";
+  }
+
+  const children = (node.content ?? [])
+    .map((child) => {
+      const parsedChild = richTextNodeSchema.safeParse(child);
+
+      return parsedChild.success ? documentText(parsedChild.data, images) : "";
+    })
+    .join("");
+
+  return node.type !== undefined && BLOCKS.has(node.type)
     ? `${children}\n\n`
     : children;
 }
 
 function storedDocument(content: string): RichTextNode | null {
-  if (!content.trimStart().startsWith("{")) return null;
+  if (!content.trimStart().startsWith("{")) {
+    return null;
+  }
+
   try {
-    const parsed: unknown = JSON.parse(content);
-    return isNode(parsed) && parsed.type === "doc" ? parsed : null;
+    const parsed = richTextNodeSchema.safeParse(JSON.parse(content));
+
+    return parsed.success && parsed.data.type === "doc" ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: String.fromCharCode(160),
-};
+const ENTITIES = new Map<string, string>([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", String.fromCodePoint(160)],
+]);
 
 function decodeEntities(value: string): string {
-  return value.replace(
+  return value.replaceAll(
     /&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]+);/gi,
     (entity, name: string) => {
-      if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? entity;
+      if (!name.startsWith("#")) {
+        return ENTITIES.get(name.toLowerCase()) ?? entity;
+      }
+
       const code = Number.parseInt(
         name[1] === "x" || name[1] === "X" ? name.slice(2) : name.slice(1),
         name[1] === "x" || name[1] === "X" ? 16 : 10,
       );
-      return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+
+      return code > 0 &&
+        code <= 0x10_ff_ff &&
+        (code < 0xd8_00 || code > 0xdf_ff)
         ? String.fromCodePoint(code)
         : "";
     },
@@ -188,27 +245,33 @@ function decodeEntities(value: string): string {
 function markupText(content: string): string {
   return decodeEntities(
     content
-      .replace(
+      .replaceAll(
         /<(script|style|iframe|object|embed|template)\b[\s\S]*?<\/\1\s*>/gi,
         "",
       )
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(
+      .replaceAll(/<br\s*\/?>/gi, "\n")
+      .replaceAll(
         /<\/(p|div|li|h[1-6]|blockquote|pre|tr|section|article)\s*>/gi,
         "\n\n",
       )
-      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-      .replace(/<[/!?]?[a-z][^>]*(?:>|$)/gi, ""),
+      .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, "")
+      .replaceAll(/<[/!?]?[a-z][^>]*(?:>|$)/gi, ""),
   );
 }
 
 function updateBody(content: string | null) {
   const images: ReleaseImage[] = [];
-  if (content === null) return { paragraphs: [], images };
+
+  if (content === null) {
+    return { paragraphs: [], images };
+  }
+
   const stored = storedDocument(content);
+
   const paragraphs = paragraphsOf(
     stored ? documentText(stored, images) : markupText(content),
   );
+
   return { paragraphs, images };
 }
 
@@ -216,9 +279,13 @@ export function plainUpdateParagraphs(content: string | null): string[] {
   return updateBody(content).paragraphs;
 }
 
-function updateOf(value: unknown, position: number): PublicWorkerUpdate[] {
+function updateOf(value: Json, position: number): PublicWorkerUpdate[] {
   const update = updateRow.safeParse(value);
-  if (!update.success) return [];
+
+  if (!update.success) {
+    return [];
+  }
+
   try {
     return [
       {
@@ -233,20 +300,35 @@ function updateOf(value: unknown, position: number): PublicWorkerUpdate[] {
   }
 }
 
-async function askForFrame<F extends FrameRead>(
+async function askForFrame<F extends FrameRead, T>(
   fn: F,
   args: SiteFunctions[F]["Args"],
-): Promise<unknown | null> {
+  schema: z.ZodType<T>,
+): Promise<T | null> {
   const client = createAnonymousClient();
-  if (!client) return null;
+
+  if (!client) {
+    return null;
+  }
+
   try {
     const answer = await withinPublicReadDeadline((signal) =>
       client.rpc(fn, args).abortSignal(signal),
     );
-    if (!answer) return null;
+
+    if (!answer) {
+      return null;
+    }
+
     const { data, error } = answer;
-    if (error || !Array.isArray(data) || data.length !== 1) return null;
-    return data[0];
+
+    if (error || !Array.isArray(data) || data.length !== 1) {
+      return null;
+    }
+
+    const parsed = schema.safeParse(data[0]);
+
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -257,23 +339,29 @@ export async function readPublicWorkerFrame(
   path: string,
   releaseId: string,
 ): Promise<PublicWorkerFrame | null> {
-  const row = workerRow.safeParse(
-    await askForFrame("read_public_worker_frame", {
+  const row = await askForFrame(
+    "read_public_worker_frame",
+    {
       p_host: tenantHost,
       p_path: path,
       p_release_id: releaseId,
-    }),
+    },
+    workerRow,
   );
-  if (!row.success) return null;
+
+  if (row === null) {
+    return null;
+  }
+
   return {
-    workerId: row.data.worker_id,
-    photoAssetId: isReleaseAssetId(row.data.photo_asset_id)
-      ? row.data.photo_asset_id
+    workerId: row.worker_id,
+    photoAssetId: isReleaseAssetId(row.photo_asset_id)
+      ? row.photo_asset_id
       : null,
-    name: shownText(row.data.name, 160),
-    tagline: shownText(row.data.tagline, 300),
-    story: row.data.story === null ? [] : paragraphsOf(row.data.story),
-    updates: row.data.updates.flatMap(updateOf),
+    name: shownText(row.name, 160),
+    tagline: shownText(row.tagline, 300),
+    story: row.story === null ? [] : paragraphsOf(row.story),
+    updates: row.updates.flatMap(updateOf),
   };
 }
 
@@ -282,19 +370,29 @@ export async function readPublicProjectFrame(
   path: string,
   releaseId: string,
 ): Promise<PublicProjectFrame | null> {
-  const row = projectRow.safeParse(
-    await askForFrame("read_public_project_frame", {
+  const row = await askForFrame(
+    "read_public_project_frame",
+    {
       p_host: tenantHost,
       p_path: path,
       p_release_id: releaseId,
-    }),
+    },
+    projectRow,
   );
-  if (!row.success) return null;
-  const name = shownText(row.data.name, 160);
-  if (name === null) return null;
+
+  if (row === null) {
+    return null;
+  }
+
+  const name = shownText(row.name, 160);
+
+  if (name === null) {
+    return null;
+  }
+
   return {
-    fundId: row.data.fund_id,
+    fundId: row.fund_id,
     name,
-    publicNote: shownText(row.data.public_note, 500),
+    publicNote: shownText(row.public_note, 500),
   };
 }

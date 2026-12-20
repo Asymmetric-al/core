@@ -9,18 +9,18 @@ const SETS_CMS_ROLE_PASSWORDS =
 const suites = readdirSync("tests", { recursive: true })
   .map((entry) => path.posix.join("tests", String(entry).replaceAll("\\", "/")))
   .filter((file) => /\.realstack(?:\.acceptance)?\.test\.ts$/.test(file))
-  .filter((file) => SETS_CMS_ROLE_PASSWORDS.test(readFileSync(file, "utf8")))
+  .filter((file) => SETS_CMS_ROLE_PASSWORDS.test(readFileSync(file, "utf-8")))
   .sort();
 
 const globToRegExp = (glob: string) =>
   new RegExp(
-    `^${glob.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", "[^/]*")}$`,
+    `^${glob.replaceAll(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", "[^/]*")}$`,
   );
 
 const vitestRuns = readdirSync(".github/workflows")
   .filter((name) => name.endsWith(".yml"))
   .flatMap((name) =>
-    readFileSync(path.join(".github/workflows", name), "utf8")
+    readFileSync(path.join(".github/workflows", name), "utf-8")
       .split("\n")
       .filter((line) => /\bvitest run\b/.test(line))
       .map((line) => ({ workflow: name, line })),
@@ -47,10 +47,12 @@ describe("real-stack suites that set the CMS roles' cluster-wide passwords (AL-2
     (suite) => {
       const runs = vitestRuns.filter(({ line }) => names(line, suite));
       expect(runs.length, suite).toBeGreaterThan(0);
-      for (const { workflow, line } of runs)
+
+      for (const { workflow, line } of runs) {
         expect(line, `${workflow}: ${line.trim()}`).toContain(
           "--no-file-parallelism",
         );
+      }
     },
   );
 });

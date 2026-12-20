@@ -6,9 +6,11 @@ import type { KnownSelectDefect } from "./known-defects";
 import type { SelectSite } from "./select-inventory";
 import type { SessionReadSelect } from "./session-read-selects";
 
+export type ResolvedSelectSite = SelectSite & { table: string; select: string };
+
 /** One distinct select (all its call sites) that PostgREST refused. */
 export type SelectFailure = {
-  sites: SelectSite[];
+  sites: [ResolvedSelectSite, ...ResolvedSelectSite[]];
   code: string;
   message: string;
   details: string;
@@ -26,7 +28,7 @@ export type FailureTriage = {
 };
 
 export const compactSelect = (select: string) =>
-  select.replace(/\s+/g, " ").trim();
+  select.replaceAll(/\s+/g, " ").trim();
 
 /**
  * An entry explains a failure when the file, table and PostgREST code agree,
@@ -36,14 +38,27 @@ export const compactSelect = (select: string) =>
  * failure of the same select.
  */
 function matches(entry: KnownSelectDefect, failure: SelectFailure): boolean {
-  if (entry.code !== failure.code) return false;
-  if (entry.match.trim() === "" || entry.message.trim() === "") return false;
-  if (!failure.message.includes(entry.message)) return false;
+  if (entry.code !== failure.code) {
+    return false;
+  }
+
+  if (entry.match.trim() === "" || entry.message.trim() === "") {
+    return false;
+  }
+
+  if (!failure.message.includes(entry.message)) {
+    return false;
+  }
+
   const site = failure.sites.find(
     (candidate) =>
       candidate.file === entry.file && candidate.table === entry.table,
   );
-  if (!site) return false;
+
+  if (!site) {
+    return false;
+  }
+
   return (
     compactSelect(site.select ?? "").includes(entry.match) ||
     failure.message.includes(entry.match)
@@ -60,22 +75,38 @@ export function triageFailures(
     stale: [],
     ambiguous: [],
   };
+
   const tooBroad = new Set<KnownSelectDefect>();
+
   for (const entry of entries) {
     const matched = failures.filter((failure) => matches(entry, failure));
-    if (matched.length === 0) triage.stale.push(entry);
+
+    if (matched.length === 0) {
+      triage.stale.push(entry);
+    }
+
     if (matched.length > 1) {
       tooBroad.add(entry);
       triage.ambiguous.push({ entry, failures: matched });
     }
   }
+
   for (const failure of failures) {
     const explaining = entries.filter((entry) => matches(entry, failure));
-    if (explaining.some((entry) => tooBroad.has(entry))) continue;
-    if (explaining.length === 1)
-      triage.known.push({ entry: explaining[0]!, failure });
-    else triage.unexpected.push(failure);
+
+    if (explaining.some((entry) => tooBroad.has(entry))) {
+      continue;
+    }
+
+    const [entry] = explaining;
+
+    if (entry && explaining.length === 1) {
+      triage.known.push({ entry, failure });
+    } else {
+      triage.unexpected.push(failure);
+    }
   }
+
   return triage;
 }
 
@@ -84,7 +115,7 @@ export type SelectProbeError = Omit<SelectFailure, "sites">;
 export async function verifySessionSelects(
   serviceFailures: readonly SelectFailure[],
   entries: readonly SessionReadSelect[],
-  runAsUser: (site: SelectSite) => Promise<SelectProbeError | null>,
+  runAsUser: (site: ResolvedSelectSite) => Promise<SelectProbeError | null>,
 ) {
   const triage = triageFailures(
     serviceFailures,
@@ -95,13 +126,20 @@ export async function verifySessionSelects(
       defect: e.reason,
     })),
   );
+
   const failures = [...triage.unexpected];
-  const verified: SelectSite[][] = [];
+  const verified: SelectFailure["sites"][] = [];
+
   for (const { failure } of triage.known) {
-    const error = await runAsUser(failure.sites[0]!);
-    if (error) failures.push({ sites: failure.sites, ...error });
-    else verified.push(failure.sites);
+    const error = await runAsUser(failure.sites[0]);
+
+    if (error) {
+      failures.push({ sites: failure.sites, ...error });
+    } else {
+      verified.push(failure.sites);
+    }
   }
+
   return {
     failures,
     verified,

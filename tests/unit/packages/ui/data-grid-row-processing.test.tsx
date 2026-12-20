@@ -9,6 +9,7 @@ const rows = Array.from({ length: 15 }, (_, index) => ({
   id: `donor-${index}`,
   name: `Donor ${index}`,
 }));
+
 const columns = [{ id: "name", header: "Name", accessorKey: "name" as const }];
 
 afterEach(cleanup);
@@ -72,13 +73,18 @@ describe("DataGrid row processing", () => {
     const headerRow = screen
       .getByRole("columnheader", { name: "Name" })
       .closest('[role="row"]');
+
     expect(headerRow).not.toBeNull();
+
     const dataRows = () =>
       screen.getAllByRole("row").filter((row) => row !== headerRow);
+
     expect(dataRows()).toHaveLength(15);
+
     for (const row of rows) {
       expect(screen.getByText(row.name)).toBeDefined();
     }
+
     expect(screen.getByText("15 rows")).toBeDefined();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Search grid" }), {
@@ -88,6 +94,7 @@ describe("DataGrid row processing", () => {
     expect(dataRows()).toHaveLength(1);
     expect(screen.getByText("Donor 14")).toBeDefined();
     expect(screen.getByText("1 row")).toBeDefined();
+
     for (const row of rows.slice(0, 14)) {
       expect(screen.queryByText(row.name)).toBeNull();
     }

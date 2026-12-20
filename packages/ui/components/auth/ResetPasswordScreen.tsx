@@ -1,10 +1,8 @@
 "use client";
 
 import { runSessionChangeCleanups } from "@asym/auth/client-session";
-import {
-  getDefaultPostLoginPathForApp,
-  type AppId,
-} from "@asym/auth/demo-login";
+import { getDefaultPostLoginPathForApp } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { PASSWORD_RECOVERY_PATHS } from "@asym/auth/password-recovery";
 import {
   TenantLink as Link,
@@ -15,6 +13,8 @@ import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { CloudOff, KeyRound, LinkIcon } from "lucide-react";
 import * as React from "react";
 
+import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
   AuthCard,
@@ -65,6 +65,7 @@ function validate(password: string, confirmation: string): Problem | null {
       message: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
     };
   }
+
   if (confirmation !== password) {
     return {
       kind: "field",
@@ -72,6 +73,7 @@ function validate(password: string, confirmation: string): Problem | null {
       message: "The passwords don’t match.",
     };
   }
+
   return null;
 }
 
@@ -95,58 +97,28 @@ async function saveRecoveredPassword(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ newPassword }),
     });
-    const { ok, status, body } = await readJsonBody<{
-      ok?: boolean;
-      code?: unknown;
-      error?: unknown;
-    }>(response);
-    if (ok && body?.ok === true) return null;
-    if (typeof body?.code === "string" && RECOVERY_ENDED.has(body.code))
+
+    const { ok, status, body } = await readJsonBody(response);
+
+    if (ok && isOkBody(body)) {
+      return null;
+    }
+
+    if (hasCodeText(body) && RECOVERY_ENDED.has(body.code)) {
       return { kind: "expired" };
-    if (
-      typeof body?.code !== "string" ||
-      typeof body.error !== "string" ||
-      !body.error.trim()
-    )
+    }
+
+    if (!hasCodeText(body) || !hasErrorText(body) || !body.error.trim()) {
       return {
         kind: "save",
         message: status >= 400 && status < 500 ? NOT_SAVED : SAVE_FALLBACK,
       };
+    }
+
     return { kind: "save", message: body.error };
   } catch {
     return { kind: "save", message: SAVE_FALLBACK };
   }
-}
-
-/**
- * The last step of password recovery: the person chooses a new password and
- * continues to the app signed in. Offered only to a session that a recovery
- * link created; anything else gets an explanation and a way to ask for a new
- * link.
- */
-export function ResetPasswordScreen({
-  appId,
-  recovery,
-  requestHref = PASSWORD_RECOVERY_PATHS.request,
-  loginHref = "/login",
-}: ResetPasswordScreenProps) {
-  if (recovery === "unavailable") {
-    return <RecoveryUnavailable loginHref={loginHref} />;
-  }
-  if (!recovery) {
-    return (
-      <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
-    );
-  }
-
-  return (
-    <NewPasswordForm
-      appId={appId}
-      email={recovery.email}
-      secondsLeft={recovery.secondsLeft}
-      requestHref={requestHref}
-    />
-  );
 }
 
 function RecoveryUnavailable({ loginHref }: { loginHref: string }) {
@@ -209,6 +181,37 @@ function ExpiredRecoveryLink({
   );
 }
 
+function ProblemMessage({
+  problem,
+  errorId,
+  requestHref,
+}: {
+  problem: Problem;
+  errorId: string;
+  requestHref: string;
+}) {
+  if (problem.kind !== "expired") {
+    return (
+      <AuthMessage id={errorId} tone="error">
+        {problem.message}
+      </AuthMessage>
+    );
+  }
+
+  return (
+    <AuthMessage id={errorId} tone="error">
+      This link has expired: a new password can be chosen only for a limited
+      time after the link is opened.{" "}
+      <Link
+        href={requestHref}
+        className="font-medium underline underline-offset-4"
+      >
+        Send a new link
+      </Link>
+    </AuthMessage>
+  );
+}
+
 function NewPasswordForm({
   appId,
   email,
@@ -220,7 +223,7 @@ function NewPasswordForm({
   secondsLeft: number;
   requestHref: string;
 }) {
-  const { replace, refresh } = useTenantRouter();
+  const router = useTenantRouter();
   const [password, setPassword] = React.useState("");
   const [confirmation, setConfirmation] = React.useState("");
   const [problem, setProblem] = React.useState<Problem | null>(null);
@@ -239,7 +242,10 @@ function NewPasswordForm({
   // set once for each value the server gives.
   const countedFrom = React.useRef<number | null>(null);
   React.useEffect(() => {
-    if (countedFrom.current === secondsLeft) return;
+    if (countedFrom.current === secondsLeft) {
+      return;
+    }
+
     countedFrom.current = secondsLeft;
     deadline.current = Date.now() + secondsLeft * 1000;
   }, [secondsLeft]);
@@ -249,32 +255,41 @@ function NewPasswordForm({
   const hintId = React.useId();
   const errorId = React.useId();
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submissionInFlight.current) return;
+
+    if (submissionInFlight.current) {
+      return;
+    }
 
     if (deadline.current !== null && Date.now() > deadline.current) {
       setProblem({ kind: "expired" });
+
       return;
     }
 
     const invalid = validate(password, confirmation);
     setProblem(invalid);
+
     if (invalid?.kind === "field") {
       const field =
         invalid.field === "password" ? passwordRef : confirmationRef;
+
       field.current?.focus();
+
       return;
     }
 
     submissionInFlight.current = true;
     setIsSaving(true);
+
     try {
       const refusal = await saveRecoveredPassword(password);
+
       if (refusal === null) {
         runSessionChangeCleanups();
-        replace(getDefaultPostLoginPathForApp(appId));
-        refresh();
+        router.replace(getDefaultPostLoginPathForApp(appId));
+        router.refresh();
       } else {
         setProblem(refusal);
       }
@@ -286,6 +301,7 @@ function NewPasswordForm({
 
   // Only the field at fault is marked invalid and points at the message.
   const fieldAtFault = problem?.kind === "field" ? problem.field : null;
+
   const describedBy = (field: Field, hint?: string) =>
     [hint, fieldAtFault === field ? errorId : null].filter(Boolean).join(" ") ||
     undefined;
@@ -303,7 +319,12 @@ function NewPasswordForm({
           </AuthCardDescription>
         </AuthCardHeader>
         <AuthCardContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              runDetached(handleSubmit(event));
+            }}
+          >
             <div className="flex flex-col gap-2">
               <AuthLabel htmlFor={passwordId}>New password</AuthLabel>
               <AuthInput
@@ -342,22 +363,13 @@ function NewPasswordForm({
               />
             </div>
 
-            {problem?.kind === "expired" ? (
-              <AuthMessage id={errorId} tone="error">
-                This link has expired: a new password can be chosen only for a
-                limited time after the link is opened.{" "}
-                <Link
-                  href={requestHref}
-                  className="font-medium underline underline-offset-4"
-                >
-                  Send a new link
-                </Link>
-              </AuthMessage>
-            ) : problem ? (
-              <AuthMessage id={errorId} tone="error">
-                {problem.message}
-              </AuthMessage>
-            ) : null}
+            {problem === null ? null : (
+              <ProblemMessage
+                problem={problem}
+                errorId={errorId}
+                requestHref={requestHref}
+              />
+            )}
 
             <AuthButton type="submit" loading={isSaving}>
               Save new password
@@ -366,5 +378,37 @@ function NewPasswordForm({
         </AuthCardContent>
       </AuthCard>
     </AuthShell>
+  );
+}
+
+/**
+ * The last step of password recovery: the person chooses a new password and
+ * continues to the app signed in. Offered only to a session that a recovery
+ * link created; anything else gets an explanation and a way to ask for a new
+ * link.
+ */
+export function ResetPasswordScreen({
+  appId,
+  recovery,
+  requestHref = PASSWORD_RECOVERY_PATHS.request,
+  loginHref = "/login",
+}: ResetPasswordScreenProps) {
+  if (recovery === "unavailable") {
+    return <RecoveryUnavailable loginHref={loginHref} />;
+  }
+
+  if (!recovery) {
+    return (
+      <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
+    );
+  }
+
+  return (
+    <NewPasswordForm
+      appId={appId}
+      email={recovery.email}
+      secondsLeft={recovery.secondsLeft}
+      requestHref={requestHref}
+    />
   );
 }

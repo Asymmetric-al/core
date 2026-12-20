@@ -4,7 +4,7 @@ import {
   useDocumentScope,
 } from "@asym/database/document-scope";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
  * Each Web Studio document carries the tenant it was rendered for (plan 5.2;
@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 
 const TB = "00000000-0000-0000-0000-000000000002";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000c1",
   tenantId: TB,
@@ -25,24 +26,23 @@ const SCOPE = {
   addressPrefix: "",
 };
 
-const sent: Array<{ url: string; method: string; headers: Headers }> = [];
+const sent: { url: string; method: string; headers: Headers }[] = [];
+
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
+    const url = input instanceof Request ? input.url : input.toString();
+
     const fromRequest = input instanceof Request ? input.headers : undefined;
     sent.push({
       url,
       method: init?.method ?? (input instanceof Request ? input.method : "GET"),
       headers: new Headers(init?.headers ?? fromRequest),
     });
+
     return new Response("{}", { status: 200 });
   },
 );
+
 const originalFetch = window.fetch;
 
 let WebStudioDocument: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document").WebStudioDocument;
@@ -51,10 +51,11 @@ let useWebStudioOrganization: typeof import("../../../../apps/admin/src/cms-ui/w
 beforeAll(async () => {
   // A Web Studio page: its scope is valid inside `/web-studio` only.
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  window.fetch = underlyingFetch;
   ({ WebStudioDocument, useWebStudioOrganization } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
+
 afterAll(() => {
   window.fetch = originalFetch;
 });
@@ -62,6 +63,7 @@ afterAll(() => {
 function Probe() {
   const scope = useDocumentScope();
   const organization = useWebStudioOrganization();
+
   return (
     <p>
       {scope?.tenantId} {organization?.name}
@@ -110,13 +112,17 @@ describe("a Web Studio document", () => {
     );
 
     expect(sent).toHaveLength(3);
+
     for (const call of sent) {
       expect(call.headers.get("x-asym-tenant"), call.url).toBe(TB);
       expect(call.headers.get("x-asym-assignment"), call.url).toBe(
         SCOPE.assignmentId,
       );
     }
-    expect(sent[0]!.headers.get("content-type")).toBe("application/json");
+
+    const sent1 = sent[0];
+    assert.isDefined(sent1);
+    expect(sent1.headers.get("content-type")).toBe("application/json");
   });
 
   it("leaves other addresses alone: Mission Control's API, pages and other origins", async () => {
@@ -129,6 +135,7 @@ describe("a Web Studio document", () => {
     await window.fetch("/web-studio/apis");
 
     expect(sent).toHaveLength(4);
+
     for (const call of sent) {
       expect(call.headers.get("x-asym-tenant"), call.url).toBeNull();
       expect(call.headers.get("x-asym-assignment"), call.url).toBeNull();
@@ -137,14 +144,18 @@ describe("a Web Studio document", () => {
 
   it("is valid inside /web-studio only: outside it the scope is withheld and no call names it (slice B's segment)", async () => {
     window.history.replaceState(null, "", "/");
+
     try {
       expect(getDocumentScope()).toBeNull();
       sent.length = 0;
       await window.fetch("/web-studio/api/pages/7", { method: "PATCH" });
-      expect(sent[0]!.headers.get("x-asym-tenant")).toBeNull();
+      const call = sent[0];
+      assert.isDefined(call);
+      expect(call.headers.get("x-asym-tenant")).toBeNull();
     } finally {
       window.history.replaceState(null, "", "/web-studio/collections/pages");
     }
+
     expect(getDocumentScope()).toEqual(SCOPE);
   });
 
@@ -162,11 +173,17 @@ describe("a Web Studio document", () => {
     });
 
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.headers.get("x-asym-web-studio-tenant")).toBe(TB);
-    expect(sent[0]!.headers.get("x-asym-web-studio-assignment")).toBe(
+    const sent2 = sent[0];
+    assert.isDefined(sent2);
+    expect(sent2.headers.get("x-asym-web-studio-tenant")).toBe(TB);
+    const sent3 = sent[0];
+    assert.isDefined(sent3);
+    expect(sent3.headers.get("x-asym-web-studio-assignment")).toBe(
       SCOPE.assignmentId,
     );
-    expect(sent[0]!.headers.get("next-action")).toBe("0123abcd");
+    const sent4 = sent[0];
+    assert.isDefined(sent4);
+    expect(sent4.headers.get("next-action")).toBe("0123abcd");
   });
 
   it("sends no claim on the chooser's own action, a plain post or a read of a page", async () => {
@@ -181,6 +198,7 @@ describe("a Web Studio document", () => {
     });
 
     expect(sent).toHaveLength(3);
+
     for (const call of sent) {
       expect(call.headers.get("x-asym-web-studio-tenant"), call.url).toBeNull();
     }
@@ -218,12 +236,12 @@ describe("a Web Studio document", () => {
 
     // Next reads the answer itself; the document only watches it.
     expect(response.status).toBe(500);
-    expect(await response.text()).toContain("ASYM_WEB_STUDIO_REFUSAL");
-    expect(
-      await screen.findByRole("alertdialog", {
+    await expect(response.text()).resolves.toContain("ASYM_WEB_STUDIO_REFUSAL");
+    await expect(
+      screen.findByRole("alertdialog", {
         name: "This page belongs to another organization",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("wraps fetch once however often it renders", () => {

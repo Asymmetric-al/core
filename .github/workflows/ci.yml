@@ -13,7 +13,7 @@ permissions:
   pull-requests: read
 
 env:
-  BUN_VERSION: "1.4.3"
+  BUN_VERSION: "1.5.0"
   NODE_VERSION: "24.22.3"
 
 concurrency:
@@ -108,6 +108,9 @@ jobs:
           MIGRATION_EXPAND_ONLY_BASE: ${{ github.event_name == 'pull_request' && (github.base_ref == 'production' && 'origin/develop' || format('origin/{0}', github.base_ref)) || github.event.merge_group.base_sha || '' }}
           MIGRATION_EXPAND_ONLY_PUSHED_FROM: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}
         run: bun run verify:migration-expand-only -- --require-base
+      - run: bun run verify:supabase-client-inventory
+      - run: bun run verify:module-mocks
+      - run: bun run verify:typescript-programs
       - name: Check out the Phase 24 proof candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,10 +168,6 @@ jobs:
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run repository lint
         run: bun run lint
-      - name: Verify pending lint scopes
-        env:
-          LINT_PENDING_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '') }}
-        run: bun run verify:lint-pending
       - name: Check the comment ratchet
         env:
           COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}

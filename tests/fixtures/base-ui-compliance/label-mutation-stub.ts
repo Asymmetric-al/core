@@ -1,9 +1,15 @@
-export let savedLabel: unknown;
+let lastLabel: unknown;
+
+export const savedLabel = {
+  toJSON: () => lastLabel,
+};
+
 export function useSaveSupportLabel() {
   return {
     isPending: false,
     mutateAsync: async (value: unknown) => {
-      savedLabel = value;
+      lastLabel = value;
+
       return value;
     },
   };

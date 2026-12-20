@@ -4,12 +4,14 @@ import { existsSync, readFileSync } from "node:fs";
 /** Spec §6: the one migration this issue adds, by exact name. */
 export const MIGRATION =
   "supabase/migrations/20261024163000_authz_definer_execute_lockdown.sql";
+
 export const DOC = "docs/security/function-execute-grants.md";
+
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Spec §1.2: exact EXECUTE grantees per function (regprocedure text). */
-export const GRANTS: Record<string, string[]> = {
+export const GRANTS = {
   "current_user_memberships(uuid)": ["authenticated", "postgres"],
   "authz.is_super_admin()": ["authenticated", "postgres", "service_role"],
   "authz.has_membership(uuid,authz.membership_role[])": [
@@ -35,6 +37,7 @@ export const POLICIES: [string, string][] = [
   ["crm_merge_candidates", "insert"],
   ["crm_merge_candidates", "update"],
 ];
+
 export const CRM_TABLES = [...new Set(POLICIES.map(([t]) => t))];
 
 /** Spec §1.4, verbatim (normative). */
@@ -57,9 +60,9 @@ COMMIT;`;
 /** SQL with comments removed, split into whitespace-normalized statements. */
 export function statements(sql: string) {
   return sql
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }

@@ -41,6 +41,41 @@ interface SettingsEditorSheetProps<T> {
   children: React.ReactNode;
 }
 
+export function SettingsDiscardConfirmation<T>({
+  editor,
+}: {
+  editor: SettingsEditor<T>;
+}) {
+  return (
+    <AlertDialog
+      open={editor.isConfirmingDiscard}
+      onOpenChange={(open) => {
+        if (!open) {
+          editor.keepEditing();
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your changes in this editor won’t be saved.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={editor.discardChanges}
+          >
+            Discard changes
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 /**
  * Side sheet holding one settings editor beside its list, so staff keep their
  * place in the list and Cancel and Save stay in view below the fields.
@@ -56,7 +91,9 @@ export function SettingsEditorSheet<T>({
     <Sheet
       open={editor.open}
       onOpenChange={(open) => {
-        if (!open) editor.requestClose();
+        if (!open) {
+          editor.requestClose();
+        }
       }}
     >
       <SheetContent
@@ -119,14 +156,29 @@ export function SettingsEditorForm<TDraft>({
   const saveDisabled = !canSave || isSaving;
 
   React.useEffect(() => {
-    if (guardRef) guardRef.current = { hasChanges, isSaving };
+    if (guardRef) {
+      guardRef.current = { hasChanges, isSaving };
+    }
   }, [guardRef, hasChanges, isSaving]);
   React.useEffect(
     () => () => {
-      if (guardRef) guardRef.current = { hasChanges: false, isSaving: false };
+      if (guardRef) {
+        guardRef.current = { hasChanges: false, isSaving: false };
+      }
     },
     [guardRef],
   );
+  React.useLayoutEffect(() => {
+    const form = formRef.current;
+
+    const unpark = () => {
+      parkedRef.current = false;
+    };
+
+    form?.addEventListener("blur", unpark);
+
+    return () => form?.removeEventListener("blur", unpark);
+  }, []);
   // A disabled submit button drops focus to the sheet, so focus waits on the
   // form while the save runs and then returns to Save. Only focus parked here
   // goes back: Safari also focuses the form when a button in it is clicked.
@@ -136,10 +188,14 @@ export function SettingsEditorForm<TDraft>({
         formRef.current?.focus({ preventScroll: true });
         parkedRef.current = true;
       }
+
       return;
     }
-    if (parkedRef.current && document.activeElement === formRef.current)
+
+    if (parkedRef.current && document.activeElement === formRef.current) {
       saveRef.current?.focus();
+    }
+
     parkedRef.current = false;
   }, [saveDisabled]);
 
@@ -149,12 +205,12 @@ export function SettingsEditorForm<TDraft>({
       tabIndex={-1}
       // Each editor validates its own fields and says what to fix.
       noValidate
-      onBlur={(event) => {
-        if (event.target === event.currentTarget) parkedRef.current = false;
-      }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!saveDisabled) onSave();
+
+        if (!saveDisabled) {
+          onSave();
+        }
       }}
       className="flex min-h-0 flex-1 flex-col gap-4 outline-none"
     >
@@ -178,38 +234,5 @@ export function SettingsEditorForm<TDraft>({
         </Button>
       </SheetFooter>
     </form>
-  );
-}
-
-export function SettingsDiscardConfirmation<T>({
-  editor,
-}: {
-  editor: SettingsEditor<T>;
-}) {
-  return (
-    <AlertDialog
-      open={editor.isConfirmingDiscard}
-      onOpenChange={(open) => {
-        if (!open) editor.keepEditing();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your changes in this editor won’t be saved.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={editor.discardChanges}
-          >
-            Discard changes
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

@@ -1,22 +1,27 @@
-import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type Locator,
-  type Page,
-  type PlaywrightWorkerArgs,
-  type Route,
-  type TestInfo,
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import type {
+  ConsoleMessage,
+  Locator,
+  Page,
+  PlaywrightWorkerArgs,
+  Route,
+  TestInfo,
 } from "@playwright/test";
+import { z } from "zod";
 
 import { donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { expectTouchTarget } from "./helpers/touch";
 import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
-import type { MissionaryPortalTask } from "../../packages/database/hooks/missionary-portal";
+import type {
+  MissionaryPortalSnapshot,
+  MissionaryPortalTask,
+} from "../../packages/database/hooks/missionary-portal";
 
 // Keyboard, focus and naming on the donor portal and the missionary
 // workspace, proven in the running Next.js apps (real server rendering,
@@ -36,15 +41,19 @@ const VIEWPORTS = [
   { label: "1280", width: 1280, height: 900, phone: false },
   { label: "375", width: 375, height: 812, phone: true },
 ] as const;
+
 type Viewport = (typeof VIEWPORTS)[number];
 
 type PortalRole = "donor" | "missionary";
+
 type PortalApp = { title: string; baseURL: string; role: PortalRole };
+
 const DONOR_APP: PortalApp = {
   title: "donor portal",
   baseURL: donorBaseURL,
   role: "donor",
 };
+
 const MISSIONARY_APP: PortalApp = {
   title: "missionary workspace",
   baseURL: missionaryBaseURL,
@@ -58,20 +67,80 @@ const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
 // Console and hydration
 
 type Collected = { hydration: string[]; errors: string[] };
+
+type JsonPrimitive = string | number | boolean | null;
+
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+  accounts: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+});
+
+const profilePatchSchema = z.looseObject({
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+  phone: z.string().optional(),
+});
+
+const taskPatchSchema = z.looseObject({
+  status: z.string().optional(),
+});
+
+const consoleType = (message: ConsoleMessage) => message.type();
+
+function requireItem<T>(value: T | undefined, label: string): T {
+  if (value === undefined) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
 const consoleOf = new WeakMap<Page, Collected>();
 
 function collectConsole(page: Page) {
   const collected: Collected = { hydration: [], errors: [] };
   consoleOf.set(page, collected);
   page.on("console", (message) => {
-    const text = `${message.type()}: ${message.text()}`;
-    if (HYDRATION.test(message.text())) collected.hydration.push(text);
-    else if (message.type() === "error") collected.errors.push(text);
+    const kind = consoleType(message);
+    const text = `${kind}: ${message.text()}`;
+
+    if (HYDRATION.test(message.text())) {
+      collected.hydration.push(text);
+    } else if (kind === "error") {
+      collected.errors.push(text);
+    }
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
-    if (HYDRATION.test(error.message)) collected.hydration.push(text);
-    else collected.errors.push(text);
+
+    if (HYDRATION.test(error.message)) {
+      collected.hydration.push(text);
+    } else {
+      collected.errors.push(text);
+    }
   });
 }
 
@@ -103,28 +172,39 @@ async function requireApp(
   app: PortalApp,
 ) {
   const request = await playwright.request.newContext();
+
   try {
     const availability = new URL("/api/auth/demo-account", app.baseURL);
+
     const response = await request
       .get(availability.toString(), { timeout: 120_000 })
       .catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
       );
+
     if (response instanceof Error) {
       // No server listening skips the block; a server that hangs or errors fails it.
-      if (!/ECONNREFUSED/.test(response.message)) throw response;
+      if (!response.message.includes("ECONNREFUSED")) {
+        throw response;
+      }
+
       skipUnlessRequired(
         true,
         `The ${app.title} server at ${app.baseURL} did not answer: ${response.message}`,
       );
+
       return;
     }
+
     // A working server answers 200, with each role's availability inside.
     expect(
       response.status(),
       `The ${app.title} demo availability endpoint at ${availability.toString()} answered ${response.status()}: ${await response.text()}`,
     ).toBe(200);
-    const roles = getDemoRoleMap(await response.json()) ?? {};
+
+    const roles =
+      getDemoRoleMap(demoAvailabilitySchema.parse(await response.json())) ?? {};
+
     skipUnlessRequired(
       !roles[app.role],
       `The ${app.role} demo account is not configured at ${app.baseURL}.`,
@@ -144,18 +224,21 @@ async function installClientIdentity(page: Page, app: PortalApp) {
   const origin = new URL(app.baseURL).origin;
   const userId = `e2e-${app.role}-user`;
   const user = { id: userId, email: `hermetic-${app.role}@example.test` };
+
   const headers = {
     "access-control-allow-origin": origin,
     "access-control-allow-credentials": "true",
     "access-control-allow-headers": "*",
     "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
   };
+
   // Registered first, so the specific routes below take precedence.
   await page.route(`${SUPABASE_URL}/**`, (route) =>
     route.request().method() === "OPTIONS"
       ? route.fulfill({ status: 204, headers })
       : route.fulfill({ json: [], headers }),
   );
+
   const profile = {
     id: DEMO_PROFILE_ID,
     user_id: userId,
@@ -165,6 +248,7 @@ async function installClientIdentity(page: Page, app: PortalApp) {
     display_name: null,
     avatar_url: null,
   };
+
   await page.route(
     (url) => url.origin === origin && url.pathname === "/api/auth/session",
     (route) =>
@@ -182,11 +266,13 @@ async function signIn(page: Page, app: PortalApp, viewport: Viewport) {
     width: viewport.width,
     height: viewport.height,
   });
+
   const session = await installDemoSessionInBrowser(
     page,
     app.role,
     app.baseURL,
   );
+
   expect(
     session.ok,
     `The ${app.role} demo sign-in answered ${session.status}`,
@@ -216,9 +302,13 @@ async function hydrated(page: Page, element: Locator) {
     .toBe(true);
   await page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 }
 
@@ -235,20 +325,26 @@ async function tabTo(
   { backwards = false, limit = 40 } = {},
 ) {
   for (let presses = 0; presses < limit; presses += 1) {
-    if (await hasFocus(target)) return;
+    if (await hasFocus(target)) {
+      return;
+    }
+
     await page.keyboard.press(backwards ? "Shift+Tab" : "Tab");
   }
+
   await expect(target).toBeFocused();
 }
 
 /** The `tabindex` of each item, by accessible name. */
 async function tabStops(items: Locator) {
-  return items.evaluateAll((nodes) =>
-    nodes.map((node) => ({
-      name: node.getAttribute("aria-label") ?? node.textContent?.trim() ?? "",
-      tabIndex: node.getAttribute("tabindex"),
-    })),
-  );
+  return await items.evaluateAll((nodes) => {
+    const readAttr = (node: Element, attr: string) => node.getAttribute(attr);
+
+    return nodes.map((node) => ({
+      name: readAttr(node, "aria-label") ?? node.textContent?.trim() ?? "",
+      tabIndex: readAttr(node, "tabindex"),
+    }));
+  });
 }
 
 /** Exactly one item is in the tab order, and it is `name`. */
@@ -269,9 +365,11 @@ const focusIsInside = (container: Locator) =>
 const effectiveOpacity = (element: Locator) =>
   element.evaluate((node) => {
     let opacity = 1;
+
     for (let at: Element | null = node; at; at = at.parentElement) {
       opacity *= Number(getComputedStyle(at).opacity);
     }
+
     return opacity;
   });
 
@@ -291,11 +389,13 @@ async function axeViolations(
     .include(include)
     .withTags(AXE_TAGS)
     .analyze();
+
   const summary = results.violations.map((violation) => ({
     id: violation.id,
     impact: violation.impact ?? null,
     nodes: violation.nodes.map((node) => node.target.join(" ")),
   }));
+
   await attachJson(
     testInfo,
     `axe-${name}`,
@@ -309,21 +409,99 @@ async function axeViolations(
       })),
     })),
   );
+
   return summary;
 }
 
 // ---------------------------------------------------------------------------
 // Request capture
 
-type Captured = { method: string; url: string; body: unknown };
+type Captured = { method: string; url: string; body: JsonValue | null };
 
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, json: body });
 }
 
-function requestBody(route: Route): unknown {
+function requestBody(route: Route): JsonValue | null {
   const raw = route.request().postData();
-  return raw ? (JSON.parse(raw) as unknown) : null;
+
+  return raw ? jsonValueSchema.parse(JSON.parse(raw)) : null;
+}
+
+async function verifyInitialTaskView(
+  page: Page,
+  views: Locator,
+  board: Locator,
+  list: Locator,
+  viewport: Viewport,
+) {
+  const opening = viewport.phone ? list : board;
+  const other = viewport.phone ? board : list;
+  await expect(opening).toHaveAttribute("aria-pressed", "true");
+  await expect(other).toHaveAttribute("aria-pressed", "false");
+  await expectOneTabStop(views, viewport.phone ? "List view" : "Board view");
+
+  await opening.click();
+  await expect(opening).toBeFocused();
+  await page.keyboard.press(viewport.phone ? "ArrowLeft" : "ArrowRight");
+  await expect(other).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(other).toHaveAttribute("aria-pressed", "true");
+  await expect(opening).toHaveAttribute("aria-pressed", "false");
+  await expectOneTabStop(views, viewport.phone ? "Board view" : "List view");
+
+  if (viewport.phone) {
+    await page.keyboard.press("ArrowRight");
+    await expect(list).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(list).toHaveAttribute("aria-pressed", "true");
+  }
+}
+
+async function captureDesktopEmptyDetail(
+  emptyDetail: Locator,
+  viewport: Viewport,
+) {
+  if (viewport.phone) {
+    return null;
+  }
+
+  const box = await emptyDetail.boundingBox();
+  expect(box).not.toBeNull();
+
+  return box;
+}
+
+async function verifyDesktopEmptyDetailY(
+  emptyDetail: Locator,
+  emptyBefore: { y: number } | null,
+  viewport: Viewport,
+) {
+  if (!viewport.phone) {
+    expect((await emptyDetail.boundingBox())?.y).toBe(emptyBefore?.y);
+  }
+}
+
+async function arrowDownToMenuItem(
+  page: Page,
+  target: Locator,
+  maxSteps: number,
+) {
+  for (let step = 0; step < maxSteps; step += 1) {
+    if (await hasFocus(target)) {
+      break;
+    }
+
+    await page.keyboard.press("ArrowDown");
+  }
+}
+
+async function verifyPhoneDetailBackFocus(page: Page, viewport: Viewport) {
+  if (viewport.phone) {
+    await expect(
+      page.getByRole("button", { name: "Back to partner list" }),
+    ).toBeFocused();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -348,12 +526,14 @@ function apiPost(fixture: {
   const created = new Date(
     Date.now() - fixture.daysAgo * 86_400_000,
   ).toISOString();
+
   const counts = fixture.counts ?? {
     likes: 0,
     prayers: 0,
     fires: 0,
     comments: 0,
   };
+
   return {
     id: fixture.id,
     tenant_id: DEMO_TENANT_ID,
@@ -408,6 +588,7 @@ function feedPost(
 
 const JORDAN = { id: "missionary-jordan", first: "Jordan", last: "Hale" };
 const GRACE = { id: "missionary-grace", first: "Grace", last: "Okafor" };
+
 const DONOR_FEED = [
   feedPost("feed-1", "Story", "A new well in Kibera", JORDAN, 1),
   feedPost("feed-2", "Prayer Request", "Pray for the clinic team", JORDAN, 2),
@@ -658,10 +839,12 @@ function partner(
   },
 ) {
   const recurring = fixture.recurring_donations ?? [];
+
   const [joined] = [
     fixture.joined_date,
     ...recurring.map((gift) => gift.start_date),
   ].sort();
+
   return {
     id,
     type: fixture.type,
@@ -736,6 +919,7 @@ const PARTNERS = [
 
 // The signed-in missionary's own updates.
 const SAM = { id: DEMO_PROFILE_ID, first: "Sam", last: "Carter" };
+
 const PUBLISHED_UPDATE = apiPost({
   id: "post-clinic",
   postType: "Story",
@@ -770,9 +954,11 @@ const DRAFT_UPDATES = [
 /** A route answer the test releases when it is ready to see the result. */
 function deferred() {
   let release: () => void = () => {};
+
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   return { released, release };
 }
 
@@ -780,6 +966,7 @@ function deferred() {
 // The suites
 
 test.use({ reducedMotion: "reduce" });
+
 // The dev-only Next.js overlay covers bottom-left controls; see the helper.
 test.beforeEach(async ({ context }) => {
   await hideNextDevOverlay(context);
@@ -799,7 +986,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
-    if (!collected) return;
+
+    if (!collected) {
+      return;
+    }
+
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
   });
@@ -823,13 +1014,17 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
         try {
           await open(page, DONOR_APP, "/donor-dashboard/pledges");
+
           const loading = page.getByRole("status", {
             name: "Loading recurring gifts",
           });
+
           await hydrated(page, loading);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
           const top = () =>
             loading.evaluate((node) => node.getBoundingClientRect().y);
+
           const before = await top();
           wallet.release();
           await expect(
@@ -853,8 +1048,12 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await page.route(
         (url) => url.pathname === "/api/posts",
         (route) => {
-          if (route.request().method() !== "GET") return route.continue();
+          if (route.request().method() !== "GET") {
+            return route.continue();
+          }
+
           feedRequests.push(route.request().url());
+
           return json(route, { posts: DONOR_FEED });
         },
       );
@@ -862,8 +1061,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
       const group = page.getByRole("group", { name: "Type of update" });
       const chips = group.getByRole("button");
+
       const chip = (name: string) =>
         group.getByRole("button", { name, exact: true });
+
       const articles = page.getByRole("main").getByRole("article");
       const result = page.locator('p[role="status"][aria-atomic="true"]');
 
@@ -966,6 +1167,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       const search = page.getByRole("textbox", {
         name: "Search giving history",
       });
+
       const typeTrigger = page.getByRole("button", { name: /^Type: / });
       const statusTrigger = page.getByRole("button", { name: /^Status: / });
       const result = page.locator('p[role="status"][aria-atomic="true"]');
@@ -983,9 +1185,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(menu).toBeVisible();
       await expect(menu.getByRole("group", { name: "Type" })).toBeVisible();
       const allTypes = menu.getByRole("menuitemradio", { name: "All types" });
+
       const monthly = menu.getByRole("menuitemradio", {
         name: "Monthly gift",
       });
+
       await expect(allTypes).toHaveAttribute("aria-checked", "true");
       await expect(monthly).toHaveAttribute("aria-checked", "false");
       await expect(allTypes).toBeFocused();
@@ -1026,9 +1230,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       // Reopened, the menu starts on its first item, with the choice still
       // checked; choosing "All statuses" clears that filter.
       await page.keyboard.press("Enter");
+
       const allStatuses = menu.getByRole("menuitemradio", {
         name: "All statuses",
       });
+
       await expect(allStatuses).toBeFocused();
       await expect(paid).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Enter");
@@ -1053,20 +1259,38 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         (url) => url.pathname === "/api/donor/portal",
         async (route) => {
           const request = route.request();
+
           if (request.method() === "GET") {
-            return json(route, { portal: portalSnapshot(profile) });
+            await json(route, { portal: portalSnapshot(profile) });
+
+            return;
           }
-          if (request.method() !== "PATCH") return route.continue();
+
+          if (request.method() !== "PATCH") {
+            await route.continue();
+
+            return;
+          }
+
           const body = requestBody(route);
           patches.push({ method: "PATCH", url: request.url(), body });
+
           if (refuse) {
-            return json(route, { error: "Forbidden" }, 403);
+            await json(route, { error: "Forbidden" }, 403);
+
+            return;
           }
-          if (!body || typeof body !== "object" || Array.isArray(body)) {
-            return json(route, { error: "Expected a profile patch" }, 400);
+
+          const parsedPatch = profilePatchSchema.safeParse(body);
+
+          if (!parsedPatch.success) {
+            await json(route, { error: "Expected a profile patch" }, 400);
+
+            return;
           }
-          profile = { ...profile, ...body };
-          return json(route, { portal: portalSnapshot(profile) });
+
+          profile = { ...profile, ...parsedPatch.data };
+          await json(route, { saved: true, portal: portalSnapshot(profile) });
         },
       );
       await open(page, DONOR_APP, "/donor-dashboard/settings");
@@ -1133,9 +1357,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         url: new URL("/api/donor/portal", DONOR_APP.baseURL).toString(),
         body: { firstName: "Avery Jane" },
       });
+
       for (const field of [firstName, lastName, phone]) {
         await expect(field).toHaveAttribute("readonly", "");
       }
+
       await expect(save).toBeDisabled();
       // A read-only field still takes focus but keeps its value.
       await firstName.click();
@@ -1189,13 +1415,22 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await page.route(
         (url) => url.pathname === "/api/posts",
         async (route) => {
-          if (route.request().method() !== "GET") return route.continue();
+          if (route.request().method() !== "GET") {
+            await route.continue();
+
+            return;
+          }
+
           feedRequests.push(route.request().url());
           const loads = feedLoads;
-          if (hold) await hold.released;
-          return loads
+
+          if (hold) {
+            await hold.released;
+          }
+
+          await (loads
             ? json(route, { posts: DONOR_FEED })
-            : json(route, { error: "Service unavailable" }, 503);
+            : json(route, { error: "Service unavailable" }, 503));
         },
       );
       await open(page, DONOR_APP, "/donor-dashboard");
@@ -1204,12 +1439,15 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         level: 1,
         name: /^Welcome back/,
       });
+
       const latest = page.getByRole("region", { name: "Latest update" });
       const more = page.getByRole("region", { name: "More updates" });
       const alert = latest.getByRole("alert");
+
       const retry = latest.getByRole("button", {
         name: /^(Try again|Trying again…)$/,
       });
+
       await hydrated(page, heading);
       await expect(heading).toHaveText("Welcome back, Avery");
       // The query retries a failed load three times before it gives up.
@@ -1253,7 +1491,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
       // The updates replace the button; focus lands on the page heading.
       await expect(
-        latest.getByRole("heading", { name: DONOR_FEED[0]!.title }),
+        latest.getByRole("heading", {
+          name: requireItem(DONOR_FEED[0], "first donor feed item").title,
+        }),
       ).toBeVisible();
       await expect(retry).toHaveCount(0);
       await expect(more.getByRole("link")).toHaveCount(4);
@@ -1262,11 +1502,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         fetch("/api/donor/portal").then(() => undefined),
       );
       expect(feedRequests).toHaveLength(failedLoads + 1);
+
       for (const url of feedRequests) {
         expect(new URL(url).searchParams.toString()).toBe(
           "status=published&limit=5",
         );
       }
+
       await snap(page, testInfo, `donor-overview-updates-${viewport.label}`);
       expect(await axeViolations(page, testInfo, "donor-overview")).toEqual([]);
     });
@@ -1327,6 +1569,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       rows.evaluateAll((nodes) =>
         nodes.map((node) => node.getAttribute("tabindex")),
       );
+
     expect(await rowStops()).toEqual(["0", "-1", "-1", "-1"]);
     await tabTo(page, rows.first());
     await page.keyboard.press("ArrowDown");
@@ -1372,9 +1615,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
     await expect(cards).toHaveCount(4);
     // No grid and so no row model on a phone.
     await expect(page.getByRole("grid")).toHaveCount(0);
+
     const monthlyLink = cards
       .nth(1)
       .getByRole("link", { name: "Monthly gift" });
+
     await search.click();
     await tabTo(page, monthlyLink);
     await snap(page, testInfo, "donor-history-card-link-375");
@@ -1382,6 +1627,36 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
     await page.waitForURL("**/donor-dashboard/pledges", { timeout: 120_000 });
   });
 });
+
+async function checkPhonePartnerTabs(
+  page: Page,
+  recurring: Locator,
+  width: number,
+) {
+  if (width !== 320) {
+    return;
+  }
+
+  await expectTouchTarget(
+    page.getByRole("button", { name: "Back to partner list" }),
+  );
+  await expect
+    .configure({ soft: true })
+    .poll(() =>
+      recurring.evaluate((tab) => {
+        const viewport = tab.closest('[data-slot="scroll-area-viewport"]');
+        const rect = tab.getBoundingClientRect();
+        const frame = viewport?.getBoundingClientRect();
+
+        return (
+          frame &&
+          rect.left >= frame.left + 23 &&
+          rect.right <= frame.right - 23
+        );
+      }),
+    )
+    .toBe(true);
+}
 
 test.describe("Missionary workspace keyboard and focus in the running app", () => {
   test.describe.configure({ timeout: 300_000 });
@@ -1396,7 +1671,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
-    if (!collected) return;
+
+    if (!collected) {
+      return;
+    }
+
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
   });
@@ -1406,10 +1685,14 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     await page.route(
       (url) => url.pathname === "/api/missionary/tasks",
       (route) => {
-        if (route.request().method() !== "GET") return route.continue();
+        if (route.request().method() !== "GET") {
+          return route.continue();
+        }
+
         const donorId = new URL(route.request().url()).searchParams.get(
           "donorId",
         );
+
         return json(route, {
           tasks: donorId
             ? TASKS.filter((item) => item.donor_id === donorId)
@@ -1421,16 +1704,425 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       (url) => url.pathname.startsWith("/api/missionary/tasks/"),
       (route) => {
         const request = route.request();
-        if (request.method() !== "PATCH") return route.continue();
+
+        if (request.method() !== "PATCH") {
+          return route.continue();
+        }
+
         const id = new URL(request.url()).pathname.split("/").at(-1);
-        const body = requestBody(route) as Record<string, unknown>;
+        const body = requestBody(route);
+        const parsedPatch = taskPatchSchema.parse(body);
         patches.push({ method: "PATCH", url: request.url(), body });
         const current = TASKS.find((item) => item.id === id);
-        return json(route, { task: { ...current, ...body } });
+
+        return json(route, { task: { ...current, ...parsedPatch } });
       },
     );
+
     return patches;
   }
+
+  test.describe("touch layouts", () => {
+    test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+    test.beforeEach(async ({ page }) => {
+      await page.route("**/api/follower-requests**", (route) =>
+        json(route, { requests: [] }),
+      );
+      await page.route("**/api/missionary/portal", (route) =>
+        json(route, { portal: { tasks: [], support: null } }),
+      );
+    });
+
+    test("Updates distinguishes a pending account from a refused read", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      const identity = deferred();
+      await page.route(
+        (url) => url.pathname === "/api/auth/session",
+        async (route) => {
+          await identity.released;
+          await route.fallback();
+        },
+      );
+      await page.route("**/api/posts**", (route) =>
+        json(route, { error: "Unavailable" }, 403),
+      );
+
+      const refused = page.getByText(
+        "Your updates are unavailable in this account.",
+      );
+
+      const editor = page.getByRole("heading", { name: "Share an update" });
+
+      try {
+        await open(page, MISSIONARY_APP, "/feed");
+        await expect(
+          page.getByRole("button", { name: "Search missionary pages" }),
+        ).toBeVisible();
+        await expect.soft(refused).toHaveCount(0, { timeout: 2500 });
+        await expect
+          .soft(page.getByRole("status", { name: "Loading updates" }))
+          .toBeVisible({ timeout: 2500 });
+        await expect(editor).toHaveCount(0);
+      } finally {
+        identity.release();
+      }
+
+      await expect(refused).toBeVisible();
+      await expect(editor).toHaveCount(0);
+    });
+
+    test("the entire task filter stays in reach when switching to List on a tablet", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await stubTasks(page);
+      await open(page, MISSIONARY_APP, "/tasks");
+      const list = page.getByRole("button", { name: "List view" });
+      await hydrated(page, list);
+      await expectTouchTarget(list);
+      await list.tap();
+      const rail = page.getByRole("tablist", { name: "Show tasks" });
+      const all = rail.getByRole("tab", { name: "All", exact: true });
+      await expect(all).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expectTouchTarget(
+        page.getByRole("button", { name: "Refresh tasks" }),
+      );
+      await expectTouchTarget(page.getByPlaceholder("Search tasks…"));
+
+      for (const width of [768, 320, 820, 1024]) {
+        await page.setViewportSize({ width, height: 840 });
+        expect
+          .soft(await rail.evaluate((el) => el.getBoundingClientRect().right))
+          .toBeLessThanOrEqual(width);
+        expect
+          .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBe(width);
+      }
+
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await all.tap();
+      await expect(all).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("button", { name: "Refine" }).tap();
+
+      const email = page.getByRole("menuitemradio", {
+        name: "Email",
+        exact: true,
+      });
+
+      await expectTouchTarget(email);
+      await email.tap();
+      await page.keyboard.press("Escape");
+      await expect(email).toBeHidden();
+
+      const clear = page.getByRole("button", {
+        name: "Remove Type: Email filter",
+      });
+
+      await expectTouchTarget(clear);
+      await clear.tap();
+      await expect(clear).toHaveCount(0);
+    });
+
+    test("the giving chart, recent gifts and monthly amounts stay readable", async ({
+      page,
+    }) => {
+      await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      const church = "Grace Community Church";
+      const date = new Date().toISOString();
+      await page.route("**/api/missionary/portal", (route) =>
+        json(route, {
+          portal: {
+            profile: { id: DEMO_PROFILE_ID, displayName: "Sam Carter" },
+            support: {
+              goalCents: 500_000,
+              goalCurrency: "USD",
+              recurringMonthlyCents: 200_000,
+              recurringCurrency: "USD",
+              monthlyPartnerCount: 1,
+            },
+            donorRelationships: [
+              {
+                id: "partner-grace",
+                displayName: church,
+                email: null,
+                phone: null,
+                preferredContact: null,
+                avatarUrl: null,
+                location: null,
+                status: "active",
+                totalGivenCents: null,
+                lastGiftAt: date,
+                lastGiftAmountCents: null,
+                giftCount: 1,
+                frequency: null,
+                tags: [],
+                hasActivePledge: false,
+              },
+            ],
+            recentGifts: [
+              {
+                id: "gift-1",
+                donorId: "partner-grace",
+                date,
+                amountCents: 5000,
+                currency: "USD",
+                type: "One-Time",
+              },
+            ],
+            ministryUpdates: [],
+            tasks: [],
+          } satisfies MissionaryPortalSnapshot,
+        }),
+      );
+      await page.route("**/api/missionaries/*/metrics**", (route) =>
+        json(route, {
+          currency: "USD",
+          donations: [
+            {
+              id: "gift-1",
+              donor_id: "partner-grace",
+              created_at: date,
+              amount: 5000,
+              currency: "USD",
+              status: "completed",
+              donation_type: "one_time",
+            },
+          ],
+        }),
+      );
+      await open(page, MISSIONARY_APP, "/");
+      const chart = page.getByRole("region", { name: "Giving by month" });
+
+      const ticks = chart.locator(
+        ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+      );
+
+      await expect(ticks.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expect
+        .configure({ soft: true })
+        .poll(() =>
+          ticks.evaluateAll((labels) =>
+            labels
+              .filter((label) => {
+                const svg = label.closest("svg");
+
+                return (
+                  !svg ||
+                  label.getBoundingClientRect().left <
+                    svg.getBoundingClientRect().left - 1
+                );
+              })
+              .map((label) => label.textContent),
+          ),
+        )
+        .toEqual([]);
+
+      const recipient = page
+        .getByRole("region", { name: "Recent gifts" })
+        .getByText(church, { exact: true });
+
+      await expect(recipient).toBeVisible();
+      expect
+        .soft(
+          await recipient.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        )
+        .toBe(true);
+      await page.setViewportSize({ width: 768, height: 1024 });
+
+      const stats = page
+        .getByRole("region", { name: "Monthly support" })
+        .getByRole("definition");
+
+      await expect(stats).toHaveCount(4);
+
+      const positions = await stats.evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect().top),
+      );
+
+      expect.soft(positions[0]).toBe(positions[1]);
+      expect.soft(positions[2]).toBe(positions[3]);
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.route("**/api/missionaries/*/metrics**", (route) =>
+        json(route, {
+          currency: "USD",
+          donations: [
+            {
+              id: "gift-2",
+              donor_id: "partner-grace",
+              created_at: date,
+              amount: 271_607_226,
+              currency: "USD",
+              status: "completed",
+              donation_type: "one_time",
+            },
+          ],
+        }),
+      );
+      await open(page, MISSIONARY_APP, "/analytics");
+
+      const total = page
+        .getByRole("region", { name: "Given in the last 12 months" })
+        .getByText("$2,716,072.26", { exact: true });
+
+      await expect(total).toBeVisible();
+      expect(
+        await total.evaluate(
+          (node) => node.scrollWidth <= node.clientWidth + 1,
+        ),
+      ).toBe(true);
+    });
+
+    for (const width of [320, 768, 1024]) {
+      test(`partner names, locations and statuses fit at ${width}px`, async ({
+        page,
+      }) => {
+        await signIn(page, MISSIONARY_APP, VIEWPORTS[1]);
+        await page.setViewportSize({ width, height: 844 });
+        await page.route(
+          (url) => url.pathname === "/api/missionary/donors",
+          (route) =>
+            json(route, {
+              donors: PARTNERS,
+              hasMore: false,
+              nextOffset: null,
+            }),
+        );
+        await open(page, MISSIONARY_APP, "/donors");
+
+        const partnerButton = page.getByRole("button", {
+          name: /^Avery Brooks/,
+        });
+
+        await hydrated(page, partnerButton);
+        await page.evaluate(() => document.fonts.ready);
+
+        for (const label of ["Sort partners", "Filter partners"]) {
+          await expectTouchTarget(page.getByRole("button", { name: label }));
+        }
+
+        await expectTouchTarget(
+          page.getByRole("textbox", { name: "Search partners" }),
+        );
+
+        const roster = page
+          .locator('[data-slot="card"]')
+          .filter({ has: partnerButton });
+
+        const bounds = await roster.evaluate(
+          (node) => node.getBoundingClientRect().right,
+        );
+
+        const locations = roster.getByText("Nashville, TN", { exact: true });
+        await expect(locations).toHaveCount(PARTNERS.length);
+
+        for (const location of await locations.all()) {
+          await expect.soft(location).toBeVisible();
+          expect
+            .soft(
+              await location.evaluate(
+                (node) =>
+                  node.scrollHeight <= node.clientHeight + 1 &&
+                  node.scrollWidth <= node.clientWidth + 1,
+              ),
+            )
+            .toBe(true);
+        }
+
+        const status = roster.getByText("Active", { exact: true }).first();
+        await expect(status).toBeVisible();
+        expect
+          .soft(await status.evaluate((el) => el.getBoundingClientRect().right))
+          .toBeLessThanOrEqual(bounds);
+        expect
+          .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBe(width);
+        await partnerButton.tap();
+
+        const tabs = page.getByRole("tablist", {
+          name: "Avery Brooks details",
+        });
+
+        await expect(tabs).toBeVisible();
+
+        const name = page.getByRole("heading", {
+          name: "Avery Brooks",
+          exact: true,
+        });
+
+        await expect(name).toBeAttached();
+        await expect.soft(name).toBeVisible();
+        expect
+          .soft(
+            await name.evaluate(
+              (node) => node.scrollWidth <= node.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+
+        const unavailable = page
+          .getByText("Lifetime", { exact: true })
+          .locator("..")
+          .getByText("Unavailable", { exact: true });
+
+        await expect(unavailable).toBeVisible();
+        expect
+          .soft(
+            await unavailable.evaluate(
+              (node) => node.scrollWidth <= node.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+        await expectTouchTarget(
+          page.getByRole("button", { name: "Partner actions" }),
+        );
+
+        const recurring = tabs.getByRole("tab", {
+          name: "Recurring",
+          exact: true,
+        });
+
+        await recurring.tap();
+        await expect(recurring).toHaveAttribute("aria-selected", "true");
+        const panel = page.getByRole("tabpanel", { name: "Recurring" });
+        await expect(
+          panel.getByText("Total Paid", { exact: true }),
+        ).toBeVisible();
+
+        const overflow = (view: Locator) =>
+          view.evaluate((el) => {
+            const region = el.closest('[data-slot="scroll-area-viewport"]');
+
+            return region
+              ? region.scrollWidth - region.clientWidth
+              : el.scrollWidth - el.clientWidth;
+          });
+
+        expect.soft(await overflow(panel)).toBeLessThanOrEqual(1);
+
+        await checkPhonePartnerTabs(page, recurring, width);
+
+        await tabs.getByRole("tab", { name: "Contact", exact: true }).tap();
+        const contact = page.getByRole("tabpanel", { name: "Contact" });
+        await expect(
+          contact.getByText("partner-avery@example.test"),
+        ).toBeVisible();
+        expect.soft(await overflow(contact)).toBeLessThanOrEqual(1);
+        await tabs.getByRole("tab", { name: "Giving", exact: true }).tap();
+        const giving = page.getByRole("tabpanel", { name: "Giving" });
+        await expect(
+          giving.getByText("No giving history available"),
+        ).toBeVisible();
+        expect.soft(await overflow(giving)).toBeLessThanOrEqual(1);
+      });
+    }
+  });
 
   for (const viewport of VIEWPORTS) {
     test(`Tasks: the view toggle group, the Refine menu and completing a task keep focus in place at ${viewport.label}`, async ({
@@ -1445,38 +2137,13 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const board = viewGroup.getByRole("button", { name: "Board view" });
       const list = viewGroup.getByRole("button", { name: "List view" });
       await hydrated(page, board);
+
       const checkbox = (title: string) =>
         page.getByRole("checkbox", { name: `Mark ${title} complete` });
 
       // Wide screens open on the board, phones on the list.
-      const opening = viewport.phone ? list : board;
-      const other = viewport.phone ? board : list;
-      await expect(opening).toHaveAttribute("aria-pressed", "true");
-      await expect(other).toHaveAttribute("aria-pressed", "false");
-      await expectOneTabStop(
-        views,
-        viewport.phone ? "List view" : "Board view",
-      );
+      await verifyInitialTaskView(page, views, board, list, viewport);
 
-      // Arrows move between the two views; Enter switches.
-      await opening.click();
-      await expect(opening).toBeFocused();
-      await page.keyboard.press(viewport.phone ? "ArrowLeft" : "ArrowRight");
-      await expect(other).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(other).toHaveAttribute("aria-pressed", "true");
-      await expect(opening).toHaveAttribute("aria-pressed", "false");
-      await expectOneTabStop(
-        views,
-        viewport.phone ? "Board view" : "List view",
-      );
-      if (viewport.phone) {
-        // Back to the list, where tasks are completed.
-        await page.keyboard.press("ArrowRight");
-        await expect(list).toBeFocused();
-        await page.keyboard.press("Space");
-        await expect(list).toHaveAttribute("aria-pressed", "true");
-      }
       await expect(list).toBeFocused();
       await expect(
         page.getByRole("tablist", { name: "Show tasks" }),
@@ -1577,16 +2244,21 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         try {
           await open(page, MISSIONARY_APP, "/donors");
           const heading = page.getByRole("heading", { name: /^All partners/ });
+
           const header = page.locator('[data-slot="card-header"]').filter({
             has: heading,
           });
+
           const search = page.getByRole("textbox", { name: "Search partners" });
+
           const emptyDetail = page.getByText("Choose a partner", {
             exact: true,
           });
+
           const geometry = () =>
             header.evaluate((element) => {
               const { top, bottom, left } = element.getBoundingClientRect();
+
               return {
                 top: top + window.scrollY,
                 bottom: bottom + window.scrollY,
@@ -1596,6 +2268,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
                 ),
               };
             });
+
           await hydrated(page, search);
           await page.evaluate(async () => {
             await document.fonts.ready;
@@ -1604,19 +2277,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           const pending = await geometry();
           expect(pending.actions).toHaveLength(2);
 
-          const emptyBefore = viewport.phone
-            ? null
-            : await emptyDetail.boundingBox();
-          if (!viewport.phone) expect(emptyBefore).not.toBeNull();
+          const emptyBefore = await captureDesktopEmptyDetail(
+            emptyDetail,
+            viewport,
+          );
+
           profile.release();
           await expect(
             page
               .getByRole("button", { name: "Add partner", exact: true })
               .first(),
           ).toBeVisible({ timeout: 30_000 });
-          if (!viewport.phone) {
-            expect((await emptyDetail.boundingBox())?.y).toBe(emptyBefore?.y);
-          }
+
+          await verifyDesktopEmptyDetailY(emptyDetail, emptyBefore, viewport);
 
           donors.release();
           await expect(
@@ -1636,10 +2309,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           const ready = await geometry();
           await search.fill("Avery");
+
           const clear = page.getByRole("button", {
             name: "Clear all",
             exact: true,
           });
+
           await expect(clear).toBeVisible();
           await expect(heading).toHaveAccessibleName("All partners (1)");
           expect.soft(await geometry()).toEqual(ready);
@@ -1678,8 +2353,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const sort = page.getByRole("button", { name: "Sort partners" });
       const filter = page.getByRole("button", { name: "Filter partners" });
       const search = page.getByRole("textbox", { name: "Search partners" });
+
       const partnerButton = (name: string) =>
         page.getByRole("button", { name: new RegExp(`^${name}`) });
+
       const order = () =>
         page
           .getByRole("button", {
@@ -1693,6 +2370,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
                 ) ?? "",
             ),
           );
+
       await hydrated(page, sort);
       await expect(partnerButton("Avery Brooks")).toBeVisible();
       // Newest gift first.
@@ -1734,10 +2412,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         menu.getByRole("group", { name: "Monthly giving" }),
       ).toBeVisible();
+
       const active = menu.getByRole("menuitemradio", {
         name: "Active",
         exact: true,
       });
+
       await expect(
         menu.getByRole("menuitemradio", { name: "All" }).first(),
       ).toBeFocused();
@@ -1745,14 +2425,14 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(active).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(active).toHaveAttribute("aria-checked", "true");
+
       // Down to "Gives monthly" in the next group.
       const givesMonthly = menu.getByRole("menuitemradio", {
         name: "Gives monthly",
       });
-      for (let step = 0; step < 8; step += 1) {
-        if (await hasFocus(givesMonthly)) break;
-        await page.keyboard.press("ArrowDown");
-      }
+
+      await arrowDownToMenuItem(page, givesMonthly, 8);
+
       await expect(givesMonthly).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(givesMonthly).toHaveAttribute("aria-checked", "true");
@@ -1770,9 +2450,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const clearStatus = page.getByRole("button", {
         name: "Clear Active status filter",
       });
+
       const clearMonthly = page.getByRole("button", {
         name: "Clear recurring filter",
       });
+
       await search.click();
       await page.keyboard.press("Tab");
       await expect(clearStatus).toBeFocused();
@@ -1792,12 +2474,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await page.keyboard.press("Enter");
       const tabs = page.getByRole("tablist", { name: "Avery Brooks details" });
       await expect(tabs).toBeVisible();
-      if (viewport.phone) {
-        // The roster steps aside on a phone; focus moves into the detail.
-        await expect(
-          page.getByRole("button", { name: "Back to partner list" }),
-        ).toBeFocused();
-      }
+
+      await verifyPhoneDetailBackFocus(page, viewport);
+
       const tab = (name: string) => tabs.getByRole("tab", { name });
       await expect(tab("Overview")).toHaveAttribute("aria-selected", "true");
       await expectOneTabStop(tabs.getByRole("tab"), "Overview");
@@ -1852,20 +2531,25 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         (url) => url.pathname === "/api/posts",
         (route) => {
           const request = route.request();
+
           if (request.method() === "GET") {
             const status = new URL(request.url()).searchParams.get("status");
+
             return json(route, {
               posts: status === "published" ? [PUBLISHED_UPDATE] : [],
             });
           }
+
           if (request.method() === "POST") {
             posts.push({
               method: "POST",
               url: request.url(),
               body: requestBody(route),
             });
+
             return json(route, { error: "Forbidden" }, 403);
           }
+
           return route.continue();
         },
       );
@@ -1881,12 +2565,16 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const composer = page.getByRole("region", { name: "Share an update" });
       const group = page.getByRole("group", { name: "Type of update" });
       const chips = group.getByRole("button");
+
       const chip = (name: string) =>
         group.getByRole("button", { name, exact: true });
+
       const title = page.getByRole("textbox", { name: "Title" });
+
       const editor = page.getByRole("textbox", {
         name: "Ministry post content",
       });
+
       await hydrated(page, chip("Update"));
       await expect(composer).toBeVisible();
       await expect(chips).toHaveText([
@@ -1919,6 +2607,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const actions = page.getByRole("button", {
         name: `Update actions for ${PUBLISHED_UPDATE.title}`,
       });
+
       await actions.click();
       const menu = page.getByRole("menu");
       await expect(menu).toBeVisible();
@@ -1945,18 +2634,23 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       // While writable, the editor's bottom row holds its formatting
       // controls and the composer's actions.
       const editorRoot = composer.locator('[data-slot="rich-text-editor"]');
+
       const formatting = editorRoot.getByRole("toolbar", {
         name: "Text formatting",
       });
+
       const publish = editorRoot.getByRole("button", { name: "Publish" });
       const saveDraft = editorRoot.getByRole("button", { name: "Save draft" });
+
       const audience = editorRoot.getByRole("button", {
         name: "Who can see this: Public",
       });
+
       await expect(formatting).toBeVisible();
       await expect(
         editorRoot.getByText("0 words", { exact: true }),
       ).toBeVisible();
+
       for (const action of [audience, saveDraft, publish]) {
         await expect(action).toBeVisible();
       }
@@ -1971,9 +2665,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(publish).toBeEnabled();
       await publish.click();
       const content = composer.locator('[data-slot="card-content"]');
+
       const notice = content.getByRole("status").filter({
         hasText: "Your updates are read-only.",
       });
+
       await expect(notice).toBeVisible();
       expect(posts).toHaveLength(1);
       expect(posts[0]?.body).toMatchObject({
@@ -1986,8 +2682,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       expect(JSON.stringify(posts[0]?.body)).toContain(
         "All twelve wells are pumping.",
       );
+
       const reason =
         "Your updates are read-only. Your readable draft is kept, but cannot be submitted.";
+
       await expect(notice).toHaveText(reason);
       // The notice opens the card's content, above the type of update; the
       // card's header keeps only its title and description.
@@ -2034,9 +2732,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(title).toHaveValue("Water project finished");
       await expect(title).toHaveAccessibleDescription(reason);
       await expect(group).toHaveAccessibleDescription(reason);
+
       for (const name of ["Update", "Story", "Prayer request", "Milestone"]) {
         await expect(chip(name)).toBeDisabled();
       }
+
       await expect(chip("Milestone")).toHaveAttribute("aria-pressed", "true");
 
       // The actions stay in the editor and reachable, so the reason is
@@ -2047,6 +2747,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         await expect(action).toHaveAttribute("aria-disabled", "true");
         await expect(action).toHaveAccessibleDescription(reason);
       }
+
       await page.keyboard.press("Enter");
       await expect(publish).toBeFocused();
       await page.keyboard.press("Shift+Tab");
@@ -2094,17 +2795,31 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         (url) => url.pathname === "/api/posts",
         async (route) => {
           const request = route.request();
-          if (request.method() !== "GET") return route.continue();
-          const status = new URL(request.url()).searchParams.get("status");
-          if (status !== "draft") {
-            return json(route, { posts: [PUBLISHED_UPDATE] });
+
+          if (request.method() !== "GET") {
+            await route.continue();
+
+            return;
           }
+
+          const status = new URL(request.url()).searchParams.get("status");
+
+          if (status !== "draft") {
+            await json(route, { posts: [PUBLISHED_UPDATE] });
+
+            return;
+          }
+
           draftRequests.push(request.url());
           const loads = draftsLoad;
-          if (hold) await hold.released;
-          return loads
+
+          if (hold) {
+            await hold.released;
+          }
+
+          await (loads
             ? json(route, { posts: DRAFT_UPDATES })
-            : json(route, { error: "Unable to load posts" }, 500);
+            : json(route, { error: "Unable to load posts" }, 500));
         },
       );
       await page.route(
@@ -2121,9 +2836,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const draftsTab = tabs.getByRole("tab", { name: /^Drafts/ });
       const draftsPanel = page.getByRole("tabpanel", { name: /^Drafts/ });
       const alert = draftsPanel.getByRole("alert");
+
       const retry = draftsPanel.getByRole("button", {
         name: /^(Try again|Trying again…)$/,
       });
+
       await hydrated(page, publishedTab);
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
@@ -2180,17 +2897,23 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect.poll(() => draftRequests.length).toBe(initialLoads + 2);
       hold.release();
       await expect(
-        draftsPanel.getByRole("heading", { name: DRAFT_UPDATES[0]!.title }),
+        draftsPanel.getByRole("heading", {
+          name: requireItem(DRAFT_UPDATES[0], "first draft update").title,
+        }),
       ).toBeVisible();
       await expect(
-        draftsPanel.getByRole("heading", { name: DRAFT_UPDATES[1]!.title }),
+        draftsPanel.getByRole("heading", {
+          name: requireItem(DRAFT_UPDATES[1], "second draft update").title,
+        }),
       ).toBeVisible();
       await expect(retry).toHaveCount(0);
       await expect(draftsPanel).toBeFocused();
       expect(draftRequests).toHaveLength(initialLoads + 2);
+
       for (const url of draftRequests) {
         expect(new URL(url).searchParams.toString()).toBe("status=draft");
       }
+
       await attachJson(testInfo, "draft-requests", draftRequests);
       await snap(page, testInfo, `missionary-drafts-loaded-${viewport.label}`);
       expect(

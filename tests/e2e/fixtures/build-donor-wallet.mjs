@@ -4,10 +4,12 @@ import path from "node:path";
 const root = process.cwd();
 const require = createRequire(path.join(root, "apps/donor/package.json"));
 const imageComponent = require.resolve("next/dist/client/image-component");
+
 // One React Query instance for the fixture and the data hooks it renders.
 const reactQuery = createRequire(
   path.join(root, "packages/database/package.json"),
 ).resolve("@tanstack/react-query");
+
 const result = await Bun.build({
   entrypoints: ["tests/e2e/fixtures/donor-wallet.tsx"],
   outdir: path.dirname(process.argv[2]),
@@ -59,4 +61,7 @@ const result = await Bun.build({
     },
   ],
 });
-if (!result.success) throw new Error(result.logs.map(String).join("\n"));
+
+if (!result.success) {
+  throw new Error(result.logs.map(String).join("\n"));
+}

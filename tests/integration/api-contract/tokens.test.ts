@@ -4,7 +4,7 @@
  */
 import { createHmac } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { claimsForAuthUser, mintToken } from "./tokens";
 
@@ -12,9 +12,21 @@ const SECRET = "a-test-secret-that-is-at-least-32-chars";
 
 function decode(token: string) {
   const [header, payload, signature] = token.split(".");
+
+  assert.isDefined(header);
+  assert.isDefined(payload);
+
+  const decodedHeader: unknown = JSON.parse(
+    Buffer.from(header, "base64url").toString(),
+  );
+
+  const decodedPayload: unknown = JSON.parse(
+    Buffer.from(payload, "base64url").toString(),
+  );
+
   return {
-    header: JSON.parse(Buffer.from(header!, "base64url").toString()),
-    payload: JSON.parse(Buffer.from(payload!, "base64url").toString()),
+    header: decodedHeader,
+    payload: decodedPayload,
     signature,
     signed: `${header}.${payload}`,
   };
@@ -25,6 +37,7 @@ describe("mintToken", () => {
     const token = mintToken({ role: "service_role" }, SECRET, {
       now: 1_700_000_000,
     });
+
     const parts = decode(token);
     expect(parts.header).toEqual({ alg: "HS256", typ: "JWT" });
     expect(parts.payload).toEqual({

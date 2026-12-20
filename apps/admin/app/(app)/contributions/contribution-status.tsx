@@ -1,8 +1,8 @@
 import {
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
-  type SharedContributionReceiptStatus,
 } from "@asym/api/admin/contribution-shared";
+import type { SharedContributionReceiptStatus } from "@asym/api/admin/contribution-shared";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { cn } from "@asym/ui/lib/utils";
 import {
@@ -11,6 +11,7 @@ import {
   Clock,
   LoaderCircle,
   RotateCcw,
+  Undo2,
   XCircle,
 } from "lucide-react";
 
@@ -48,6 +49,11 @@ export const CONTRIBUTION_STATUS_PRESENTATION: Record<
     variant: "outline",
     label: SHARED_PAYMENT_STATUS_LABELS.refunded,
   },
+  reversed: {
+    icon: Undo2,
+    variant: "outline",
+    label: SHARED_PAYMENT_STATUS_LABELS.reversed,
+  },
 };
 
 export function ContributionStatusBadge({
@@ -58,7 +64,9 @@ export function ContributionStatusBadge({
   const presentation =
     CONTRIBUTION_STATUS_PRESENTATION[status] ??
     CONTRIBUTION_STATUS_PRESENTATION.pending;
+
   const Icon = presentation.icon;
+
   return (
     <Badge variant={presentation.variant}>
       <Icon aria-hidden="true" />
@@ -87,6 +95,7 @@ export function ContributionReceiptStatus({
 }) {
   const presentation = RECEIPT_PRESENTATION[status];
   const Icon = presentation.icon;
+
   return (
     <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-foreground">
       <Icon

@@ -12,7 +12,14 @@ import { cn } from "@asym/ui/lib/utils";
 import type { PublicWorkerUpdate } from "@asym/api/cms/public";
 import type { ReactNode } from "react";
 
+const publicReaders = {
+  readPublicWorkerFrame,
+  readPublicProjectFrame,
+  acceptedGivingTargets,
+};
+
 type FrameProps = {
+  readers?: typeof publicReaders;
   host: string;
   path: string;
   releaseId: string;
@@ -63,9 +70,16 @@ function FrameShell({
 }
 
 function UpdateDate({ createdAt }: { createdAt: string | null }) {
-  if (createdAt === null) return null;
+  if (createdAt === null) {
+    return null;
+  }
+
   const when = new Date(createdAt);
-  if (Number.isNaN(when.getTime())) return null;
+
+  if (Number.isNaN(when.getTime())) {
+    return null;
+  }
+
   return (
     <time dateTime={createdAt} className="text-sm text-muted-foreground">
       {UPDATE_DATE.format(when)}
@@ -78,7 +92,10 @@ function WorkerUpdates({
 }: {
   updates: readonly PublicWorkerUpdate[];
 }) {
-  if (updates.length === 0) return null;
+  if (updates.length === 0) {
+    return null;
+  }
+
   return (
     <div className="flex flex-col gap-4 border-t border-border pt-4">
       <h3 className="text-lg font-semibold text-foreground">Updates</h3>
@@ -116,10 +133,15 @@ export async function WorkerFrame({
   path,
   releaseId,
   pageTitle,
+  readers = publicReaders,
 }: FrameProps) {
-  const frame = await readPublicWorkerFrame(host, path, releaseId);
-  if (!frame) return null;
-  const accepted = await acceptedGivingTargets(host, [
+  const frame = await readers.readPublicWorkerFrame(host, path, releaseId);
+
+  if (!frame) {
+    return null;
+  }
+
+  const accepted = await readers.acceptedGivingTargets(host, [
     { missionary_id: frame.workerId },
   ]);
 
@@ -149,10 +171,19 @@ export async function WorkerFrame({
   );
 }
 
-export async function ProjectFrame({ host, path, releaseId }: FrameProps) {
-  const frame = await readPublicProjectFrame(host, path, releaseId);
-  if (!frame) return null;
-  const accepted = await acceptedGivingTargets(host, [
+export async function ProjectFrame({
+  host,
+  path,
+  releaseId,
+  readers = publicReaders,
+}: FrameProps) {
+  const frame = await readers.readPublicProjectFrame(host, path, releaseId);
+
+  if (!frame) {
+    return null;
+  }
+
+  const accepted = await readers.acceptedGivingTargets(host, [
     { fund_id: frame.fundId },
   ]);
 

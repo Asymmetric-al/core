@@ -1,36 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as requestHeaders from "../../../packages/auth/request-headers";
-
-type Reading =
-  | { kind: "off" }
-  | { kind: "absent" }
-  | { kind: "invalid" }
-  | { kind: "valid"; generation: number };
+import * as api from "../../../packages/auth/request-headers";
 
 const NAME_GENERATION = "x-asym-name-generation";
 const SCOPE_GENERATION = "x-asym-scope-generation";
 const TA = "00000000-0000-0000-0000-000000000001";
 
-const api = requestHeaders as unknown as {
-  NAME_GENERATION_HEADER: string;
-  SCOPE_GENERATION_HEADER: string;
-  PAGE_SCOPE_HEADERS: readonly string[];
-  readNameGeneration: (headers: {
-    get(name: string): string | null;
-  }) => Reading;
-  isNameGenerationRefused: (
-    name: requestHeaders.NameTenantState,
-    generation: Reading,
-  ) => boolean;
-};
-
 function raw(value: string | null) {
   let reads = 0;
+
   return {
     headers: {
       get: (name: string) => {
         reads += 1;
+
         return name === NAME_GENERATION ? value : null;
       },
     },
@@ -44,6 +27,7 @@ function on(basePath: string) {
 }
 
 beforeEach(() => on("/admin"));
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the two generation headers", () => {

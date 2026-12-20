@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import { AuthButton } from "../../../../packages/ui/components/auth/auth-primitives";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
+
 afterEach(cleanup);
-it("retains focus and changing names while an auth action is loading, without duplicate activation", () => {
-  const click = vi.fn();
+
+test("retains focus and changing names while an auth action is loading, without duplicate activation", () => {
+  const click = vi.fn<() => void>();
+
   const view = render(
     <AuthButton disabled={false} onClick={click}>
       Sign in
     </AuthButton>,
   );
+
   const button = screen.getByRole("button", { name: "Sign in" });
   button.focus();
   fireEvent.click(button);
@@ -25,17 +29,22 @@ it("retains focus and changing names while an auth action is loading, without du
   expect(button.hasAttribute("disabled")).toBe(false);
   const id = button.getAttribute("aria-labelledby");
   expect(id).not.toBeNull();
-  expect(document.getElementById(id!)?.textContent).toBe("Signing in");
+  assert.isNotNull(id);
+  expect(document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent).toBe(
+    "Signing in",
+  );
   fireEvent.click(button);
   expect(click).toHaveBeenCalledOnce();
 });
-it("keeps ordinary disabled auth actions unfocusable", () => {
+
+test("keeps ordinary disabled auth actions unfocusable", () => {
   render(<AuthButton disabled>Sign in</AuthButton>);
   expect(
     screen.getByRole("button", { name: "Sign in" }).hasAttribute("disabled"),
   ).toBe(true);
 });
-it("natively disables a loading submit AuthButton instead of using aria-disabled", () => {
+
+test("natively disables a loading submit AuthButton instead of using aria-disabled", () => {
   render(
     <form
       onSubmit={(event) => {
@@ -59,7 +68,8 @@ it("natively disables a loading submit AuthButton instead of using aria-disabled
   expect(button.hasAttribute("disabled")).toBe(true);
   expect(button.getAttribute("aria-disabled")).not.toBe("true");
 });
-it("natively disables a submit Button even when focusableWhenDisabled is set", () => {
+
+test("natively disables a submit Button even when focusableWhenDisabled is set", () => {
   render(
     <form
       onSubmit={(event) => {
@@ -76,7 +86,8 @@ it("natively disables a submit Button even when focusableWhenDisabled is set", (
   expect(button.hasAttribute("disabled")).toBe(true);
   expect(button.getAttribute("aria-disabled")).not.toBe("true");
 });
-it("keeps a non-submit Button focusable when focusableWhenDisabled is set", () => {
+
+test("keeps a non-submit Button focusable when focusableWhenDisabled is set", () => {
   render(
     <Button disabled focusableWhenDisabled type="button">
       Save draft

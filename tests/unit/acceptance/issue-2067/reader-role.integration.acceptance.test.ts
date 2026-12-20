@@ -68,7 +68,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { REPO_ROOT } from "./command-harness";
 import {
@@ -83,6 +83,7 @@ const ADMIN_URL = process.env.DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL ?? "";
 const PSQL = process.env.PSQL_BIN || "psql";
 const READER = "document_cutover_reader";
 const LOCKED_OUT_ROLES = ["anon", "authenticated", "service_role"];
+
 const DIRECT_READ_TARGETS = [
   "auth.users",
   "supabase_migrations.schema_migrations",
@@ -98,12 +99,17 @@ interface PsqlResult {
 }
 
 function psql(url: string, script: string, password?: string): PsqlResult {
-  const { connection, env } = psqlConnection(url, {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    ...(password === undefined ? {} : { PGPASSWORD: password }),
-  });
+  const environment = { PATH: process.env.PATH, HOME: process.env.HOME };
+
+  const { connection, env } = psqlConnection(
+    url,
+    password === undefined
+      ? environment
+      : { ...environment, PGPASSWORD: password },
+  );
+
   env.PGCONNECT_TIMEOUT = "10";
+
   const child = spawnSync(
     PSQL,
     [
@@ -123,9 +129,13 @@ function psql(url: string, script: string, password?: string): PsqlResult {
       "-f",
       "-",
     ],
-    { input: script, encoding: "utf8", env, timeout: 60_000 },
+    { input: script, encoding: "utf-8", env, timeout: 60_000 },
   );
-  if (child.error) throw child.error;
+
+  if (child.error) {
+    throw child.error;
+  }
+
   return {
     status: child.status,
     stdout: child.stdout,
@@ -140,9 +150,11 @@ function admin(script: string): PsqlResult {
 
 function adminOk(script: string): string[] {
   const result = admin(script);
+
   if (result.status !== 0) {
     throw new Error(`admin psql failed (${result.sqlstate}): ${result.stderr}`);
   }
+
   return result.stdout.split("\n").filter((line) => line.length > 0);
 }
 
@@ -158,9 +170,18 @@ function readerUrl(adminUrl = ADMIN_URL): string {
   url.search = url.search
     .slice(1)
     .split("&")
-    .filter((pair) => decodeURIComponent(pair.split("=")[0]!) !== "password")
+    .filter(
+      (pair) =>
+        decodeURIComponent(
+          pair.slice(0, pair.includes("=") ? pair.indexOf("=") : pair.length),
+        ) !== "password",
+    )
     .join("&");
-  if (!url.hostname || url.hostname.startsWith("/")) url.hostname = "127.0.0.1";
+
+  if (!url.hostname || url.hostname.startsWith("/")) {
+    url.hostname = "127.0.0.1";
+  }
+
   return url.toString();
 }
 
@@ -178,11 +199,12 @@ function listFunctions(): CutoverFunction[] {
     where n.nspname = 'document_cutover'
     order by 1;
   `).map((line) => {
-    const [signature, name, types] = line.split("\t") as [
-      string,
-      string,
-      string,
-    ];
+    const [signature, name, types] = line.split("\t");
+
+    if (signature === undefined || name === undefined) {
+      throw new Error("Missing column in psql catalog result");
+    }
+
     return { signature, name, argTypes: types ? types.split(",") : [] };
   });
 }
@@ -194,6 +216,7 @@ function callSql(fn: CutoverFunction): string {
       ? "'pdf_templates'"
       : `NULL::${type}`,
   );
+
   return `select * from document_cutover.${fn.name}(${args.join(", ")});`;
 }
 
@@ -218,12 +241,17 @@ function listResultColumns(): ResultColumn[] {
     where ns.nspname = 'document_cutover' and u.m in ('o', 't', 'b')
     order by 1, 2;
   `).map((line) => {
-    const [fn, name, type, retset] = line.split("\t") as [
-      string,
-      string,
-      string,
-      string,
-    ];
+    const [fn, name, type, retset] = line.split("\t");
+
+    if (
+      fn === undefined ||
+      name === undefined ||
+      type === undefined ||
+      retset === undefined
+    ) {
+      throw new Error("Missing column in psql catalog result");
+    }
+
     return { fn, name, type, retset };
   });
 }
@@ -231,9 +259,10 @@ function listResultColumns(): ResultColumn[] {
 /** DO blocks in the document_cutover migration(s) that create the reader role. */
 function readerRoleDoBlocks(): string[] {
   const dir = path.join(REPO_ROOT, "supabase", "migrations");
+
   return readdirSync(dir)
     .filter((file) => file.endsWith(".sql") && !file.startsWith("rollback"))
-    .map((file) => readFileSync(path.join(dir, file), "utf8"))
+    .map((file) => readFileSync(path.join(dir, file), "utf-8"))
     .filter((sql) =>
       /create\s+schema\s+(if\s+not\s+exists\s+)?"?document_cutover"?/i.test(
         sql,
@@ -265,16 +294,19 @@ describe.skipIf(!enabled)(
     }
 
     beforeAll(() => {
-      const version = spawnSync(PSQL, ["--version"], { encoding: "utf8" });
+      const version = spawnSync(PSQL, ["--version"], { encoding: "utf-8" });
+
       if (version.error || version.status !== 0) {
         throw new Error(
           `psql not found (${PSQL}); install a PostgreSQL client or set PSQL_BIN.`,
         );
       }
+
       functions = listFunctions();
       initialLogin = adminOk(
         `select rolcanlogin from pg_roles where rolname = '${READER}';`,
       )[0];
+
       if (initialLogin !== undefined) {
         adminOk(
           `alter role ${READER} with login password ${quoteLiteral(password)};`,
@@ -292,9 +324,11 @@ describe.skipIf(!enabled)(
     it("migration applied: document_cutover_reader exists as NOLOGIN, non-superuser, no BYPASSRLS, and the schema has functions", () => {
       // NOLOGIN as migrated (observed before this test turned LOGIN on).
       expect(initialLogin).toBe("f");
+
       const rows = adminOk(
         `select rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication from pg_roles where rolname = '${READER}';`,
       );
+
       expect(rows).toEqual(["f\tf\tf\tf\tf"]);
       expect(functions.length).toBeGreaterThan(0);
     });
@@ -305,6 +339,7 @@ describe.skipIf(!enabled)(
         where rolname in ('anon', 'authenticated', 'service_role', 'authenticator')
         order by 1;
       `);
+
       expect(roles).toEqual([
         "anon",
         "authenticated",
@@ -332,25 +367,30 @@ describe.skipIf(!enabled)(
 
     it("ruling 11: every document_cutover function's result columns are numeric (pg_proc), single-row scalars or TABLE columns named as in the contract", () => {
       const columns = listResultColumns();
+
       const nonNumeric = columns
         .filter((column) => !NUMERIC_RESULT_TYPES.has(column.type))
         .map(
           (column) =>
             `${column.fn}.${column.name || "<return>"}: ${column.type}`,
         );
+
       expect(nonNumeric).toEqual([]);
+
       for (const fn of DOCUMENT_CUTOVER_FUNCTIONS) {
         const mine = columns.filter((column) => column.fn === fn.name);
-        if (fn.columns.length > 1) {
-          expect(
-            mine.map((column) => column.name),
-            fn.name,
-          ).toEqual(fn.columns.map((column) => column.name).sort());
-        } else {
-          expect(mine, fn.name).toHaveLength(1);
-          // A scalar SETOF would be a row stream, not a count.
-          if (mine[0]?.name === "")
-            expect(mine[0]?.retset, fn.name).toBe("false");
+
+        const table = fn.columns.length > 1;
+        expect(
+          table ? mine.map((column) => column.name) : mine.length,
+          fn.name,
+        ).toEqual(table ? fn.columns.map((column) => column.name).sort() : 1);
+
+        // A scalar SETOF would be a row stream, not a count.
+        for (const column of mine.filter(
+          (item) => !table && item.name === "",
+        )) {
+          expect(column.retset, fn.name).toBe("false");
         }
       }
     });
@@ -372,6 +412,7 @@ describe.skipIf(!enabled)(
         where r.rolname in ('postgres', 'service_role', 'authenticator', 'supabase_admin')
           and pg_has_role('${READER}', r.oid, 'member');
       `);
+
       expect(rows).toEqual([]);
     });
 
@@ -384,17 +425,21 @@ describe.skipIf(!enabled)(
     it("criterion 10: the reader CAN execute each document_cutover function", () => {
       expect(functions.length).toBeGreaterThan(0);
       const failures: string[] = [];
+
       for (const fn of functions) {
         const result = reader(callSql(fn));
+
         const allText = fn.argTypes.every((type) =>
           /^(text|character varying|name)$/.test(type),
         );
+
         if (allText ? result.status !== 0 : result.sqlstate === "42501") {
           failures.push(
             `${fn.signature}: ${result.sqlstate} ${result.stderr.trim()}`,
           );
         }
       }
+
       expect(failures).toEqual([]);
     });
 
@@ -424,6 +469,7 @@ describe.skipIf(!enabled)(
           )
         order by 1;
       `);
+
       expect(rows).toEqual([]);
     });
 
@@ -432,11 +478,14 @@ describe.skipIf(!enabled)(
         select has_schema_privilege('${READER}', 'document_cutover', 'USAGE'),
                has_schema_privilege('${READER}', 'document_cutover', 'CREATE');
       `);
+
       expect(rows).toEqual(["t\tf"]);
+
       const missing = adminOk(`
         select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'document_cutover' and not has_function_privilege('${READER}', p.oid, 'EXECUTE');
       `);
+
       expect(missing).toEqual([]);
     });
 
@@ -445,16 +494,19 @@ describe.skipIf(!enabled)(
       (role) => {
         expect(functions.length).toBeGreaterThan(0);
         const wrong: string[] = [];
+
         for (const fn of functions) {
           const result = admin(
             `begin;\nset local role ${role};\n${callSql(fn)}\nrollback;`,
           );
+
           if (result.sqlstate !== "42501") {
             wrong.push(
               `${fn.signature}: ${result.sqlstate ?? "succeeded"} ${result.stderr.trim()}`,
             );
           }
         }
+
         expect(wrong).toEqual([]);
       },
     );
@@ -467,15 +519,22 @@ describe.skipIf(!enabled)(
         join pg_roles r on r.oid = p.proowner
         where n.nspname = 'document_cutover' order by 1;
       `);
+
       expect(rows.length).toBeGreaterThan(0);
+
       const bad = rows.filter((row) => {
-        const [, owner, secdef, config] = row.split("\t") as [
-          string,
-          string,
-          string,
-          string,
-        ];
+        const [, owner, secdef, config] = row.split("\t");
+
+        if (
+          owner === undefined ||
+          secdef === undefined ||
+          config === undefined
+        ) {
+          throw new Error("Missing column in psql catalog result");
+        }
+
         const settings = config.split("|");
+
         return (
           owner !== "postgres" ||
           secdef !== "t" ||
@@ -485,6 +544,7 @@ describe.skipIf(!enabled)(
           !settings.includes("row_security=off")
         );
       });
+
       expect(bad).toEqual([]);
     });
 
@@ -495,7 +555,9 @@ describe.skipIf(!enabled)(
         where n.nspname = 'document_cutover'
           and (a.grantee = 0 or a.grantee::regrole::text in ('anon', 'authenticated', 'service_role'));
       `);
+
       expect(schemaAcl).toEqual([]);
+
       const functionAcl = adminOk(`
         select p.oid::regprocedure::text || ' -> ' || case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
@@ -503,6 +565,7 @@ describe.skipIf(!enabled)(
         where n.nspname = 'document_cutover'
           and (a.grantee = 0 or a.grantee::regrole::text in ('anon', 'authenticated', 'service_role'));
       `);
+
       expect(functionAcl).toEqual([]);
     });
 
@@ -519,7 +582,9 @@ describe.skipIf(!enabled)(
           and (a.grantee = 0 or a.grantee::regrole::text in ('anon', 'authenticated', 'service_role'))
         order by 1;
       `);
+
       expect(namedGrants).toEqual([]);
+
       // Effective privilege (includes PUBLIC and inherited grants).
       const executable = adminOk(`
         select p.oid::regprocedure::text || ' -> ' || r.rolname
@@ -531,7 +596,9 @@ describe.skipIf(!enabled)(
           and has_function_privilege(r.oid, p.oid, 'EXECUTE')
         order by 1;
       `);
+
       expect(executable).toEqual([]);
+
       const violations = adminOk(`
         select p.oid::regprocedure::text || ' -> ' ||
                case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -543,7 +610,9 @@ describe.skipIf(!enabled)(
           and (a.grantee = 0 or a.grantee not in (p.proowner, '${READER}'::regrole))
         order by 1;
       `);
+
       expect(violations).toEqual([]);
+
       const missingReader = adminOk(`
         select p.oid::regprocedure::text
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -551,6 +620,7 @@ describe.skipIf(!enabled)(
           and not has_function_privilege('${READER}', p.oid, 'EXECUTE')
         order by 1;
       `);
+
       expect(missingReader).toEqual([]);
     });
 
@@ -563,6 +633,7 @@ describe.skipIf(!enabled)(
           and (a.grantee = 0 or a.grantee not in (n.nspowner, '${READER}'::regrole))
         order by 1;
       `);
+
       expect(violations).toEqual([]);
       expect(
         adminOk(
@@ -589,6 +660,7 @@ describe.skipIf(!enabled)(
           )
         order by 1;
       `);
+
       expect(
         publicExecutable,
         `PUBLIC has EXECUTE on: ${publicExecutable.join(", ")}`,
@@ -612,6 +684,7 @@ describe.skipIf(!enabled)(
             and a.grantee <> 0 and a.grantee::regrole::text in ('anon', 'authenticated', 'service_role');
         rollback;
       `);
+
       expect(result.stderr).toBe("");
       expect(result.status).toBe(0);
       expect(result.stdout.trim()).toBe("");
@@ -620,17 +693,20 @@ describe.skipIf(!enabled)(
     it("criterion 6: a forced-RLS detector table that has rows is still fully counted by its detector function (reader role, rolled back)", () => {
       const censusName =
         contractFunction("table_census")?.name ?? "table_census";
+
       const census = functions.find(
         (fn) =>
           fn.name === censusName &&
           fn.argTypes.length === 1 &&
           fn.argTypes[0] === "text",
       );
+
       expect(
         census,
         `no document_cutover.${censusName}(text) — see ./document-cutover-contract.ts`,
       ).toBeDefined();
       const marker = `acceptance-2067-rls-${randomBytes(6).toString("hex")}`;
+
       const result = admin(`
         begin;
         insert into public.pdf_templates (name, design)
@@ -647,22 +723,27 @@ describe.skipIf(!enabled)(
         select 'READER_COUNT', s.* from document_cutover.${census?.name ?? "missing"}('pdf_templates') s;
         rollback;
       `);
+
       expect(result.stderr, result.stderr).toBe("");
+
       const tagged = new Map(
         result.stdout
           .split("\n")
           .filter(Boolean)
           .map((line) => {
             const [tag, ...rest] = line.split("\t");
-            return [tag as string, rest];
+
+            return [tag, rest];
           }),
       );
+
       expect(tagged.get("MARKED")).toEqual(["3"]);
       expect(tagged.get("FORCED")).toEqual(["t", "t"]);
       expect(tagged.get("AS")).toEqual([READER]);
       const trueCount = Number(tagged.get("TRUE_COUNT")?.[0]);
       expect(trueCount).toBeGreaterThanOrEqual(3);
       expect(Number(tagged.get("READER_COUNT")?.[0])).toBe(trueCount);
+
       // Ruling 11: the census row carries counts only.
       for (const value of tagged.get("READER_COUNT") ?? []) {
         expect(value).toMatch(/^\d+$/);
@@ -672,7 +753,7 @@ describe.skipIf(!enabled)(
     it("criterion 3 (real connection): the gate run with DOCUMENT_CUTOVER_DATABASE_URL set to the admin connection exits non-zero with an identity blocker", () => {
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -681,6 +762,7 @@ describe.skipIf(!enabled)(
           DOCUMENT_CUTOVER_DATABASE_URL: ADMIN_URL,
         },
       });
+
       expect(child.error).toBeUndefined();
       expect(child.status).not.toBe(0);
       expect(`${child.stdout}\n${child.stderr}`).toMatch(
@@ -692,17 +774,20 @@ describe.skipIf(!enabled)(
       // https://github.com/Asymmetric-al/core/pull/2169#issuecomment-6311002194 item 2:
       // pg honours ?user= / ?options=; the session would be the admin with
       // current_user = the reader (SET ROLE via startup options).
-      const admin = new URL(ADMIN_URL);
+      const adminUrl = new URL(ADMIN_URL);
       const url = new URL(readerUrl());
       url.password = password;
-      url.searchParams.set("user", decodeURIComponent(admin.username));
-      if (admin.password) {
-        url.searchParams.set("password", decodeURIComponent(admin.password));
+      url.searchParams.set("user", decodeURIComponent(adminUrl.username));
+
+      if (adminUrl.password) {
+        url.searchParams.set("password", decodeURIComponent(adminUrl.password));
       }
+
       url.searchParams.set("options", `-c role=${READER}`);
+
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -711,6 +796,7 @@ describe.skipIf(!enabled)(
           DOCUMENT_CUTOVER_DATABASE_URL: url.toString(),
         },
       });
+
       expect(child.error).toBeUndefined();
       const output = `${child.stdout}\n${child.stderr}`;
       expect(child.status, output).not.toBe(0);
@@ -721,9 +807,10 @@ describe.skipIf(!enabled)(
     it("criterion 1 (real connection): the gate run as document_cutover_reader hits no permission error", () => {
       const url = new URL(readerUrl());
       url.password = password;
+
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -732,6 +819,7 @@ describe.skipIf(!enabled)(
           DOCUMENT_CUTOVER_DATABASE_URL: url.toString(),
         },
       });
+
       expect(child.error).toBeUndefined();
       const output = `${child.stdout}\n${child.stderr}`;
       expect(output).not.toMatch(/42501|permission denied/i);
@@ -746,16 +834,20 @@ describe.skipIf(!enabled)(
 describe.skipIf(enabled)(
   "issue #2067 addendum 4 — real stack (skipped)",
   () => {
-    it.skip("set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test", () => {});
+    // oxlint-disable-next-line vitest/warn-todo -- AL-2728: This setup notice tells offline runs which disposable Postgres URL enables the separate reader-role suite.
+    it.todo(
+      "set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test",
+    );
   },
 );
 
-it("the reader's address drops a query password as well as the login's, so psql logs in with the reader's own (PR 3028 review, note 8)", () => {
+test("the reader's address drops a query password as well as the login's, so psql logs in with the reader's own (PR 3028 review, note 8)", () => {
   const { env } = psqlConnection(
     readerUrl(
       "postgresql://postgres@127.0.0.1:5432/disposable?password=admin-word",
     ),
     { PGPASSWORD: "reader-word" },
   );
+
   expect(env.PGPASSWORD).toBe("reader-word");
 });

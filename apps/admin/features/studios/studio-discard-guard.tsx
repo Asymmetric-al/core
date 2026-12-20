@@ -15,27 +15,37 @@ import { useCallback, useEffect, useState } from "react";
 export function useStudioDiscardGuard(dirty: boolean) {
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty) {
+      return () => undefined;
+    }
+
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = "";
     };
+
     window.addEventListener("beforeunload", warnBeforeUnload);
+
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
   }, [dirty]);
 
   const requestAction = useCallback(
     (action: () => void) => {
-      if (dirty) setPendingAction(() => action);
-      else action();
+      if (dirty) {
+        setPendingAction(() => action);
+      } else {
+        action();
+      }
     },
     [dirty],
   );
+
   const cancel = useCallback(() => setPendingAction(null), []);
+
   const confirm = () => {
     setPendingAction(null);
     pendingAction?.();
   };
+
   return { pending: pendingAction !== null, requestAction, cancel, confirm };
 }
 
@@ -48,7 +58,9 @@ export function StudioDiscardDialog({
     <AlertDialog
       open={guard.pending}
       onOpenChange={(open) => {
-        if (!open) guard.cancel();
+        if (!open) {
+          guard.cancel();
+        }
       }}
     >
       <AlertDialogContent>

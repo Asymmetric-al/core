@@ -2,10 +2,12 @@
 
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 import { useRender } from "@base-ui/react/use-render";
-import { cva, type VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import { ChevronDownIcon } from "lucide-react";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isCallable } from "../../lib/guards";
 
 import type * as React from "react";
 
@@ -83,6 +85,7 @@ function AccordionContentLayout({
       : "pt-0 pb-4",
     className,
   );
+
   return useRender({
     defaultTagName: "div",
     render,
@@ -93,7 +96,7 @@ function AccordionContentLayout({
       children: (
         <div
           className={
-            typeof contentClassName === "function"
+            isCallable(contentClassName)
               ? contentClassName(state)
               : contentClassName
           }

@@ -6,6 +6,7 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isCallable, isNumeric } from "../../lib/guards";
 
 function Slider({
   className,
@@ -22,7 +23,8 @@ function Slider({
 }) {
   const _values = React.useMemo(() => {
     const currentValue = value ?? defaultValue ?? min;
-    return Array.isArray(currentValue) ? currentValue : [currentValue];
+
+    return isNumeric(currentValue) ? [currentValue] : currentValue;
   }, [value, defaultValue, min]);
 
   return (
@@ -54,9 +56,8 @@ function Slider({
         </SliderPrimitive.Track>
         {Array.from({ length: _values.length }, (_, index) => {
           const { className: thumbClassName, ...resolvedThumbProps } =
-            (typeof thumbProps === "function"
-              ? thumbProps(index)
-              : thumbProps) ?? {};
+            (isCallable(thumbProps) ? thumbProps(index) : thumbProps) ?? {};
+
           return (
             <SliderPrimitive.Thumb
               data-slot="slider-thumb"

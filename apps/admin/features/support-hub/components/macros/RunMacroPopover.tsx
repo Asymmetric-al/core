@@ -55,13 +55,18 @@ export function RunMacroPopover({
   const handleRun = async (macro: SupportMacro) => {
     if (!currentAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
       return;
     }
+
     if (macroNeedsComposerInsert(macro) && !onCannedResponseInsert) {
       toast.error("Open the reply composer to insert canned responses.");
+
       return;
     }
+
     setBusyMacroId(macro.id);
+
     try {
       const result = await runMacro.mutateAsync({
         conversationId: conversation.id,
@@ -69,9 +74,11 @@ export function RunMacroPopover({
         authorAgentId: currentAgentId,
         onCannedResponseInsert,
       });
+
       const failed = result.outcomes.filter(
         (outcome) => outcome.status === "failed",
       );
+
       if (failed.length > 0) {
         toast.error(
           `Macro "${macro.name}" finished with ${failed.length} failed step(s).`,
@@ -79,6 +86,7 @@ export function RunMacroPopover({
       } else {
         toast.success(`Ran macro "${macro.name}".`);
       }
+
       onAfterRun?.();
     } catch (error) {
       toast.error(
@@ -91,7 +99,7 @@ export function RunMacroPopover({
     }
   };
 
-  if (macroQuery.isError)
+  if (macroQuery.isError) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Macros couldn’t load</AlertTitle>
@@ -100,20 +108,26 @@ export function RunMacroPopover({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void macroQuery.refetch()}
+            onClick={() => {
+              macroQuery.refetch().catch(globalThis.reportError);
+            }}
           >
             Try again
           </Button>
         </AlertDescription>
       </Alert>
     );
-  if (macroQuery.isLoading || !macroQuery.isReady)
+  }
+
+  if (macroQuery.isLoading || !macroQuery.isReady) {
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
         Loading macros…
       </p>
     );
-  if (macros.length === 0)
+  }
+
+  if (macros.length === 0) {
     return (
       <div className="p-4 text-sm">
         <p>No macros yet.</p>
@@ -125,6 +139,8 @@ export function RunMacroPopover({
         </Link>
       </div>
     );
+  }
+
   return (
     <Command>
       <CommandInput popoverChrome placeholder="Search macros..." />
@@ -135,7 +151,9 @@ export function RunMacroPopover({
             <CommandItem
               key={macro.id}
               value={`${macro.name} ${macro.description ?? ""}`}
-              onSelect={() => void handleRun(macro)}
+              onSelect={() => {
+                handleRun(macro).catch(globalThis.reportError);
+              }}
               disabled={busyMacroId !== null}
             >
               <div className="flex w-full min-w-0 flex-col items-start gap-1">

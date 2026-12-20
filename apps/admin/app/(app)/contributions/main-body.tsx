@@ -16,14 +16,16 @@ import {
   DATA_GRID_ROW_PRIMARY_ATTRIBUTE,
   dataGridFeatures,
   useTable,
-  type ColumnFiltersState,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type DataGridView,
-  type PaginationState,
-  type RowSelectionState,
-  type SortingState,
-  type VisibilityState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  ColumnFiltersState,
+  DataGridColumnDef,
+  DataGridRow,
+  DataGridView,
+  PaginationState,
+  RowSelectionState,
+  SortingState,
+  VisibilityState,
 } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
@@ -78,11 +80,10 @@ import {
 import { toast } from "sonner";
 
 import {
-  continueContributionBatch,
   createContributionBatch,
   MAX_CONTRIBUTION_BATCH_RECORDS,
-  type ContributionBatchResponse,
 } from "./batch-continuation";
+import type { ContributionBatchResponse } from "./batch-continuation";
 import {
   CONTRIBUTION_DEFAULT_COLUMNS_WIDTH,
   CONTRIBUTION_DEFAULT_HIDDEN_COLUMNS,
@@ -110,8 +111,8 @@ import {
   isContributionLoadCapped,
   planBulkReceipt,
   summarizeContributions,
-  type ContributionHubSummary,
 } from "./hub-model";
+import type { ContributionHubSummary } from "./hub-model";
 import {
   ContributionNeedsAttentionPanel,
   needsAttentionGroupLabel,
@@ -120,6 +121,7 @@ import {
   hubSharedContributionFilterChips,
   hubSharedFilterColumnVisibility,
 } from "./shared-filters";
+import { isString, runDetached } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 import type { ContributionsLoadIssue } from "./use-admin-contributions";
@@ -200,15 +202,15 @@ const INITIAL_COLUMN_VISIBILITY: VisibilityState = {
 const INITIAL_SORTING: SortingState = [{ id: "date", desc: true }];
 
 /** Sorts offered where gifts show as cards (phones and the card view). */
-const CONTRIBUTION_SORT_LABELS: Record<string, string> = {
+const CONTRIBUTION_SORT_LABELS = {
   "date:desc": "Newest first",
   "date:asc": "Oldest first",
   "amount:desc": "Amount: high to low",
   "amount:asc": "Amount: low to high",
-};
+} satisfies Record<string, string>;
 
 /** Header sorts chosen in the table, named when the cards show them. */
-const CONTRIBUTION_EXTRA_SORT_LABELS: Record<string, string> = {
+const CONTRIBUTION_EXTRA_SORT_LABELS = {
   "status:asc": "Status: A–Z",
   "status:desc": "Status: Z–A",
   "type:asc": "Type: A–Z",
@@ -217,7 +219,7 @@ const CONTRIBUTION_EXTRA_SORT_LABELS: Record<string, string> = {
   "paymentMethod:desc": "Payment method: Z–A",
   "source:asc": "Source: A–Z",
   "source:desc": "Source: Z–A",
-};
+} satisfies Record<string, string>;
 
 const INITIAL_PAGINATION: PaginationState = { pageIndex: 0, pageSize: 10 };
 
@@ -267,9 +269,12 @@ function useContributionGridState(
           ]
         : [],
   );
+
   const [sorting, setSortingState] = useState<SortingState>(INITIAL_SORTING);
+
   const [pagination, setPagination] =
     useState<PaginationState>(INITIAL_PAGINATION);
+
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(
     initialNeedsAttentionKeys.length > 0,
   );
@@ -279,6 +284,7 @@ function useContributionGridState(
       previous.pageIndex === 0 ? previous : { ...previous, pageIndex: 0 },
     );
   }, []);
+
   const setColumnFilters = useCallback(
     (updater: Updater<ColumnFiltersState>) => {
       setColumnFilterState(updater);
@@ -286,6 +292,7 @@ function useContributionGridState(
     },
     [toFirstPage],
   );
+
   const setSorting = useCallback(
     (updater: Updater<SortingState>) => {
       setSortingState(updater);
@@ -311,18 +318,23 @@ function indexNeedsAttentionGroups(
   groups: readonly MissionControlNeedsAttentionGroup[],
 ): ReadonlyMap<string, string[]> {
   const index = new Map<string, string[]>();
+
   for (const group of groups) {
     for (const item of group.items) {
       if (!item.contributionId) {
         continue;
       }
+
       const keys = index.get(item.contributionId) ?? [];
+
       if (!keys.includes(group.key)) {
         keys.push(group.key);
       }
+
       index.set(item.contributionId, keys);
     }
   }
+
   return index;
 }
 
@@ -345,7 +357,9 @@ function needsAttentionFilterColumn(
       if (!Array.isArray(filterValue) || filterValue.length === 0) {
         return true;
       }
+
       const keys = index.get(row.original.id) ?? [];
+
       return keys.some((key) => filterValue.includes(key));
     },
   };
@@ -356,33 +370,47 @@ function needsAttentionFilterColumn(
  * until the element has been laid out (and in environments without layout),
  * so callers keep their wide-panel defaults until a real width is known.
  */
+function isVisibilityUpdaterFn(
+  value: Updater<VisibilityState>,
+): value is (previous: VisibilityState) => VisibilityState {
+  return typeof value === "function";
+}
+
 function useElementWidth<T extends HTMLElement>(ref: RefObject<T | null>) {
   const [width, setWidth] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element) {
-      return;
-    }
-    const update = (next: number) => {
-      if (next > 0) {
-        setWidth(Math.round(next));
+    let cleanup: (() => void) | undefined;
+
+    if (element) {
+      const update = (next: number) => {
+        if (next > 0) {
+          setWidth(Math.round(next));
+        }
+      };
+
+      // Measure before the first paint so a narrow panel never flashes the
+      // wide column set.
+      update(element.getBoundingClientRect().width);
+
+      if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver((entries) => {
+          const entry = entries.find(
+            (candidate) => candidate.target === element,
+          );
+
+          if (entry) {
+            update(entry.contentRect.width);
+          }
+        });
+
+        observer.observe(element);
+        cleanup = () => observer.disconnect();
       }
-    };
-    // Measure before the first paint so a narrow panel never flashes the
-    // wide column set.
-    update(element.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") {
-      return;
     }
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries.find((candidate) => candidate.target === element);
-      if (entry) {
-        update(entry.contentRect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
+
+    return cleanup;
   }, [ref]);
 
   return width;
@@ -402,14 +430,17 @@ function describeResendChoice({
 }): string {
   const donors = alreadySentCount === 1 ? "this donor" : "these donors";
   const getsCopy = `${donors} will get a second copy.`;
+
   if (resendLocked) {
     const saved = batchMayBeSaved
       ? "This batch may already be saved with this choice"
       : "This batch is saved with this choice";
+
     return includeResends
       ? `${saved}, so ${getsCopy}`
       : `${saved}, so ${donors} ${alreadySentCount === 1 ? "is" : "are"} not sent another copy.`;
   }
+
   return includeResends
     ? `${getsCopy.charAt(0).toUpperCase()}${getsCopy.slice(1)}`
     : `Not sent unless ticked. If ticked, ${getsCopy}`;
@@ -435,16 +466,20 @@ function describeResendOnly({
   resendLocked: boolean;
 }): string {
   const one = alreadySentCount === 1;
+
   if (includeResends) {
     return one
       ? "Sends another copy of the receipt for the 1 gift that already has one."
       : `Sends another copy of the receipt for each of the ${alreadySentCount} gifts that already have one.`;
   }
+
   const rest =
     skippedCount > 0
       ? "none of the others can be sent a first receipt"
       : "none need a first one";
+
   const state = `${alreadySentCount} of ${formatSelectedContributionCount(selectedCount)} already ${one ? "has" : "have"} a receipt, and ${rest}.`;
+
   return resendLocked
     ? state
     : `${state} Tick the box below to send another copy.`;
@@ -460,15 +495,17 @@ function describeBulkReceiptOutcome(
   { succeeded, failed, skipped }: ContributionBatchResponse["batch"]["summary"],
 ): string {
   if (status === "failed" || status === "cancelled") {
-    return `The receipt batch ${status === "failed" ? "failed" : "was cancelled"}: ${succeeded} sent, ${failed} failed.`;
+    return `The receipt batch ${status === "failed" ? "failed" : "was cancelled"}: ${succeeded} queued, ${failed} failed.`;
   }
+
   const problems = [
     failed > 0 ? `${failed} failed` : null,
     skipped > 0 ? `${skipped} skipped` : null,
   ].filter(Boolean);
+
   return problems.length > 0
-    ? `Sent ${formatReceiptCount(succeeded)}; ${problems.join(" and ")}.`
-    : `Sent ${formatReceiptCount(succeeded)}.`;
+    ? `Queued ${formatReceiptCount(succeeded)}; ${problems.join(" and ")}.`
+    : `Queued ${formatReceiptCount(succeeded)}.`;
 }
 
 interface EarlierBatchSelection {
@@ -481,11 +518,42 @@ function describeEarlierBatch(
   { selected, outside }: EarlierBatchSelection,
 ): string {
   const intro = `An earlier receipt batch for ${formatGiftCount(earlierCount)} may not have finished. Resume it first.`;
-  if (outside === 0) return intro;
+
+  if (outside === 0) {
+    return intro;
+  }
+
   const verb = outside === 1 ? "isn’t" : "aren’t";
+
   return outside === selected
     ? `${intro} The ${formatGiftCount(outside)} selected now ${verb} part of it and won’t be sent.`
     : `${intro} Of the ${formatGiftCount(selected)} selected now, ${outside} ${verb} part of it and won’t be sent.`;
+}
+
+function bulkReceiptActionLabel({
+  submitting,
+  earlierBatch,
+  hasEligibleReceipts,
+  onlyResends,
+}: {
+  submitting: boolean;
+  earlierBatch: EarlierBatchSelection | null;
+  hasEligibleReceipts: boolean;
+  onlyResends: boolean;
+}): string {
+  if (submitting) {
+    return "Queuing receipts...";
+  }
+
+  if (earlierBatch !== null && hasEligibleReceipts) {
+    return "Resume earlier batch";
+  }
+
+  if (hasEligibleReceipts) {
+    return onlyResends ? "Resend receipts" : "Send receipts";
+  }
+
+  return onlyResends ? "No new receipts to send" : "No eligible receipts";
 }
 
 function BulkReceiptConfirmDialog({
@@ -498,7 +566,6 @@ function BulkReceiptConfirmDialog({
   onIncludeResendsChange,
   onOpenChange,
   open,
-  processedCount,
   resendLocked,
   rows,
   submitting,
@@ -514,7 +581,6 @@ function BulkReceiptConfirmDialog({
   onIncludeResendsChange: (includeResends: boolean) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  processedCount: number | null;
   /**
    * The batch is saved with its records, so the resend choice is fixed: a
    * retry continues that batch and must send what the dialog shows.
@@ -537,20 +603,31 @@ function BulkReceiptConfirmDialog({
   const overLimit = eligibleCount > MAX_CONTRIBUTION_BATCH_RECORDS;
   const canSend = hasEligibleReceipts && !overLimit;
   const onlyResends = plan.ready.length === 0 && alreadySentCount > 0;
-  // Only the gifts the batch sends count toward progress.
-  const actionLabel = submitting
-    ? processedCount === null
-      ? "Starting batch..."
-      : `Processing batch... ${Math.min(processedCount, eligibleCount)} of ${eligibleCount}`
-    : earlierBatch !== null && hasEligibleReceipts
-      ? "Resume earlier batch"
-      : hasEligibleReceipts
-        ? onlyResends
-          ? "Resend receipts"
-          : "Send receipts"
-        : onlyResends
-          ? "No new receipts to send"
-          : "No eligible receipts";
+
+  const actionLabel = bulkReceiptActionLabel({
+    submitting,
+    earlierBatch,
+    hasEligibleReceipts,
+    onlyResends,
+  });
+
+  let dialogTitle = "Resume the earlier receipt batch?";
+  let dialogDescription: string;
+
+  if (earlierBatch === null) {
+    dialogTitle = onlyResends ? "Resend receipts?" : "Send receipts?";
+    dialogDescription = onlyResends
+      ? describeResendOnly({
+          alreadySentCount,
+          selectedCount,
+          skippedCount: plan.skippedCount,
+          includeResends,
+          resendLocked,
+        })
+      : `Sends a receipt for each ready gift among ${formatSelectedContributionCount(selectedCount)}.`;
+  } else {
+    dialogDescription = describeEarlierBatch(eligibleCount, earlierBatch);
+  }
 
   return (
     <AlertDialog
@@ -566,29 +643,11 @@ function BulkReceiptConfirmDialog({
           {/* With nothing ready, the only send left is another copy for
               gifts that already have a receipt, so the dialog asks about a
               resend instead of promising first receipts. */}
-          <AlertDialogTitle>
-            {earlierBatch !== null
-              ? "Resume the earlier receipt batch?"
-              : onlyResends
-                ? "Resend receipts?"
-                : "Send receipts?"}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {earlierBatch !== null
-              ? describeEarlierBatch(eligibleCount, earlierBatch)
-              : onlyResends
-                ? describeResendOnly({
-                    alreadySentCount,
-                    selectedCount,
-                    skippedCount: plan.skippedCount,
-                    includeResends,
-                    resendLocked,
-                  })
-                : `Sends a receipt for each ready gift among ${formatSelectedContributionCount(selectedCount)}.`}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{dialogTitle}</AlertDialogTitle>
+          <AlertDialogDescription>{dialogDescription}</AlertDialogDescription>
         </AlertDialogHeader>
 
-        {earlierBatch !== null ? (
+        {earlierBatch === null ? null : (
           <div className="flex flex-col gap-1 text-sm">
             <p id={earlierListId} className="font-medium text-foreground">
               Gifts in the earlier batch
@@ -607,7 +666,7 @@ function BulkReceiptConfirmDialog({
               ) : null}
             </ul>
           </div>
-        ) : null}
+        )}
 
         {/* Two by two on phones, one row from sm. The 1px gap over the
             border colour draws the dividers in either layout. */}
@@ -649,9 +708,7 @@ function BulkReceiptConfirmDialog({
               aria-describedby={`${resendId}-description`}
               checked={includeResends}
               disabled={submitting || resendLocked}
-              onCheckedChange={(checked) =>
-                onIncludeResendsChange(checked === true)
-              }
+              onCheckedChange={(checked) => onIncludeResendsChange(checked)}
             />
             <FieldContent>
               <FieldLabel htmlFor={resendId}>
@@ -752,6 +809,7 @@ function describeSummaryScope(
   if (isLoadingOlder) {
     return `Loading all gifts · ${totalCount.toLocaleString("en-US")} so far`;
   }
+
   return isContributionLoadCapped(totalCount) || loadIssue?.kind === "older"
     ? `Most recent ${formatGiftCount(totalCount)}`
     : `All ${formatGiftCount(totalCount)}`;
@@ -797,11 +855,13 @@ function ContributionSummarySection({
   loadIssue: ContributionsLoadIssue | null;
 }) {
   const headingId = useId();
+
   const scope = describeSummaryScope(
     summary.totalCount,
     isLoadingOlder,
     loadIssue,
   );
+
   // Totals climb as older pages land; showing them mid-load would pass a
   // partial sum off as the total.
   const metricState = isLoadingOlder ? "loading" : "ready";
@@ -871,15 +931,15 @@ function ContributionSummarySection({
 interface HeldBulkReceipt {
   token: string;
   rows: Contribution[];
-  records: ReadonlyArray<
-    Pick<Contribution, "id" | "receiptStatus" | "stagedGiftId">
-  >;
+  records: readonly Pick<
+    Contribution,
+    "id" | "receiptStatus" | "stagedGiftId"
+  >[];
   excludedCount: number;
   includeResends: boolean;
   continuation: ContributionBatchResponse | null;
   message: string | null;
   running: Promise<ContributionBatchResponse> | null;
-  showProgress: ((processed: number) => void) | null;
 }
 
 let heldBulkReceipt: HeldBulkReceipt | null = null;
@@ -891,8 +951,12 @@ export function forgetHeldBulkReceipt() {
 function toastBulkReceiptOutcome({
   status,
   summary,
+  replayed,
 }: ContributionBatchResponse["batch"]) {
-  const outcome = describeBulkReceiptOutcome(status, summary);
+  const outcome = replayed
+    ? `Receipt batch already recorded. ${summary.succeeded} requests recorded, ${summary.skipped} skipped, ${summary.failed} failed. Check each gift for its current receipt status.`
+    : describeBulkReceiptOutcome(status, summary);
+
   if (status === "failed" || status === "cancelled") {
     toast.error(outcome);
   } else if (status === "complete_with_issues") {
@@ -906,6 +970,7 @@ async function runHeldBulkReceipt(
   held: HeldBulkReceipt,
 ): Promise<ContributionBatchResponse> {
   const current = () => heldBulkReceipt === held;
+
   try {
     held.continuation ??= await createContributionBatch((signal) =>
       ownApiFetch("/api/admin/contribution-batches", {
@@ -922,40 +987,35 @@ async function runHeldBulkReceipt(
         signal,
       }),
     );
-    const body = await continueContributionBatch({
-      fetcher: ownApiFetch,
-      initialResponse: held.continuation,
-      onContinuationAction: (nextAction) => {
-        if (held.continuation) {
-          held.continuation = { batch: held.continuation.batch, nextAction };
-        }
-      },
-      onProgress: (batch) => {
-        held.continuation = {
-          batch,
-          nextAction: held.continuation?.nextAction,
-        };
-        held.showProgress?.(batch.summary.processed);
-      },
-    });
+
+    const body = held.continuation;
+
     if (current()) {
       heldBulkReceipt = null;
       toastBulkReceiptOutcome(body.batch);
     }
+
     return body;
   } catch (error) {
-    if (!current()) throw error;
+    if (!current()) {
+      throw error;
+    }
+
     if (isUnknownOutcome(error)) {
       held.message = error.message;
       toast.warning(error.message);
     } else {
-      if (!held.continuation && held.message === null) heldBulkReceipt = null;
+      if (!held.continuation && held.message === null) {
+        heldBulkReceipt = null;
+      }
+
       toast.error(
         error instanceof Error
           ? error.message
           : "Could not send receipts in bulk.",
       );
     }
+
     throw error;
   }
 }
@@ -964,374 +1024,8 @@ function sendHeldBulkReceipt(held: HeldBulkReceipt) {
   held.running ??= runHeldBulkReceipt(held).finally(() => {
     held.running = null;
   });
+
   return held.running;
-}
-
-export function ContributionsMainBody({
-  data,
-  isLoading,
-  isLoadingOlder = false,
-  loadIssue = null,
-  onSelectContribution,
-  needsAttentionGroups = EMPTY_NEEDS_ATTENTION_GROUPS,
-  needsAttentionFailed = false,
-  onRetryNeedsAttention,
-  onOpenContributionById,
-  onBulkReceiptSuccess,
-  showFreshness = false,
-  onRefresh,
-  initialNeedsAttentionKeys,
-}: {
-  data: Contribution[];
-  isLoading: boolean;
-  /**
-   * Older pages are still loading behind the rows shown, so the summary
-   * labels its totals as covering the gifts loaded so far.
-   */
-  isLoadingOlder?: boolean;
-  /**
-   * An older page or a refresh failed after gifts were shown. The rows stay
-   * and the summary offers a retry of what failed.
-   */
-  loadIssue?: ContributionsLoadIssue | null;
-  onSelectContribution: (c: Contribution) => void;
-  needsAttentionGroups?: MissionControlNeedsAttentionGroup[];
-  /**
-   * The needs-attention check failed while gifts loaded, so its empty groups
-   * must not read as "nothing needs attention".
-   */
-  needsAttentionFailed?: boolean;
-  onRetryNeedsAttention?: () => void;
-  onOpenContributionById?: (contributionId: string) => void;
-  /**
-   * Fired after a bulk receipt batch is accepted so the page can refresh the
-   * shared contribution queries (ADR-CD-032), mirroring the detail overlay's
-   * onActionSuccess contract.
-   */
-  onBulkReceiptSuccess?: () => void;
-  /** Quiet "Updated just now" after shared data refreshes (ADR-CD-022). */
-  showFreshness?: boolean;
-  /** Reloads the list from the empty state. */
-  onRefresh?: () => void;
-  /** Needs-attention kinds to filter to on arrival (`?attention=`). */
-  initialNeedsAttentionKeys?: readonly string[];
-}) {
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const gridState = useContributionGridState(initialNeedsAttentionKeys);
-  const { setColumnFilters, setMoreFiltersOpen } = gridState;
-  const gridFrameRef = useRef<HTMLDivElement>(null);
-  const [pendingBulkReceiptRows, setPendingBulkReceiptRows] = useState<
-    Contribution[]
-  >([]);
-  const [pendingExcludedCount, setPendingExcludedCount] = useState(0);
-  const [bulkReceiptProcessedCount, setBulkReceiptProcessedCount] = useState<
-    number | null
-  >(null);
-  const [isBulkReceiptSubmitting, setIsBulkReceiptSubmitting] = useState(false);
-  // Gifts that already have a receipt are resent only on explicit opt-in.
-  const [includeBulkReceiptResends, setIncludeBulkReceiptResends] =
-    useState(false);
-  // Set once the batch is saved: its records, and so the resend choice,
-  // are fixed for any retry.
-  const [bulkReceiptBatchLock, setBulkReceiptBatchLock] = useState<
-    "saved" | "held" | null
-  >(null);
-  const [bulkReceiptHeldMessage, setBulkReceiptHeldMessage] = useState<
-    string | null
-  >(null);
-  const [bulkReceiptEarlierBatch, setBulkReceiptEarlierBatch] =
-    useState<EarlierBatchSelection | null>(null);
-  const isBulkReceiptSubmittingRef = useRef(false);
-  const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
-  const bulkReceiptDialogOpenRef = useRef(false);
-
-  const summary = useMemo(() => summarizeContributions(data), [data]);
-  const selectedIds = useMemo(
-    () => data.filter((row) => rowSelection[row.id]).map((row) => row.id),
-    [data, rowSelection],
-  );
-
-  const closeBulkReceiptDialog = useCallback(() => {
-    bulkReceiptDialogOpenRef.current = false;
-    setBulkReceiptProcessedCount(null);
-    setIncludeBulkReceiptResends(false);
-    setBulkReceiptBatchLock(null);
-    setBulkReceiptHeldMessage(null);
-    setBulkReceiptEarlierBatch(null);
-    setPendingBulkReceiptRows([]);
-  }, []);
-
-  const handleBulkReceipt = useCallback(
-    (rows: Contribution[], excludedCount: number) => {
-      if (rows.length === 0) {
-        return;
-      }
-      const held = heldBulkReceipt;
-      bulkReceiptDialogOpenRef.current = true;
-      bulkReceiptOpenedForRef.current = held;
-      setBulkReceiptProcessedCount(null);
-      if (held) {
-        const settled = () => {
-          if (
-            !bulkReceiptDialogOpenRef.current ||
-            bulkReceiptOpenedForRef.current !== held
-          ) {
-            return;
-          }
-          if (heldBulkReceipt !== held) {
-            closeBulkReceiptDialog();
-            return;
-          }
-          setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
-          setBulkReceiptHeldMessage(held.message);
-        };
-        void held.running?.then(settled, settled);
-        const heldIds = new Set(held.records.map((record) => record.id));
-        const outside = selectedIds.filter((id) => !heldIds.has(id)).length;
-        setBulkReceiptEarlierBatch(
-          outside === 0 && heldIds.size === selectedIds.length
-            ? null
-            : { selected: selectedIds.length, outside },
-        );
-        setIncludeBulkReceiptResends(held.includeResends);
-        setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
-        setBulkReceiptHeldMessage(held.message);
-        setPendingExcludedCount(held.excludedCount);
-        setPendingBulkReceiptRows(held.rows);
-        return;
-      }
-      setIncludeBulkReceiptResends(false);
-      setBulkReceiptBatchLock(null);
-      setBulkReceiptHeldMessage(null);
-      setBulkReceiptEarlierBatch(null);
-      setPendingExcludedCount(excludedCount);
-      setPendingBulkReceiptRows(rows);
-    },
-    [closeBulkReceiptDialog, selectedIds],
-  );
-
-  /**
-   * Needs attention to grid: filter the gifts to the chosen groups, open
-   * More filters so the applied chip shows, bring the grid into view and
-   * move focus to that chip: a visible control that names the filter just
-   * applied and removes it (the search box if the chip is not offered).
-   */
-  const showNeedsAttentionInGrid = useCallback(
-    (groupKeys: string[]) => {
-      setColumnFilters((previous) => [
-        ...previous.filter((filter) => filter.id !== NEEDS_ATTENTION_FILTER_ID),
-        { id: NEEDS_ATTENTION_FILTER_ID, value: groupKeys },
-      ]);
-      setMoreFiltersOpen(true);
-      window.requestAnimationFrame(() => {
-        const frame = gridFrameRef.current;
-        frame?.scrollIntoView?.({ block: "start" });
-        const target =
-          frame?.querySelector<HTMLElement>(
-            `[data-slot="${NEEDS_ATTENTION_FILTER_SLOT}"] button`,
-          ) ?? frame?.querySelector<HTMLElement>('input[type="search"]');
-        target?.focus({ preventScroll: true });
-      });
-    },
-    [setColumnFilters, setMoreFiltersOpen],
-  );
-
-  // Skip link target: the first gift's open control, else the search box,
-  // else the grid box itself (an empty workspace has nothing focusable).
-  const skipToGifts = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
-    const frame = gridFrameRef.current;
-    if (!frame) {
-      return;
-    }
-    event.preventDefault();
-    const target =
-      frame.querySelector<HTMLElement>(
-        `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`,
-      ) ??
-      frame.querySelector<HTMLElement>('input[type="search"]') ??
-      frame;
-    frame.scrollIntoView?.({ block: "start" });
-    target.focus({ preventScroll: true });
-  }, []);
-
-  const handleBulkReceiptDialogOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open && !isBulkReceiptSubmitting) {
-        closeBulkReceiptDialog();
-      }
-    },
-    [closeBulkReceiptDialog, isBulkReceiptSubmitting],
-  );
-
-  const submitBulkReceipt = useCallback(async () => {
-    if (!bulkReceiptDialogOpenRef.current) return;
-    const openedFor = bulkReceiptOpenedForRef.current;
-    if (openedFor && heldBulkReceipt !== openedFor) {
-      if (!isBulkReceiptSubmittingRef.current) closeBulkReceiptDialog();
-      return;
-    }
-    // Send only gifts the server would receipt; the dialog listed the rest
-    // as skipped, and sending them would only fail and open follow-up tasks.
-    // Gifts that already have a receipt go only when the admin opted in.
-    const held = heldBulkReceipt;
-    const selectedRows = held?.rows ?? pendingBulkReceiptRows;
-    const includeResends = held?.includeResends ?? includeBulkReceiptResends;
-    const records =
-      held?.records ??
-      bulkReceiptRowsToSend(planBulkReceipt(selectedRows), includeResends).map(
-        ({ id, receiptStatus, stagedGiftId }) => ({
-          id,
-          receiptStatus,
-          stagedGiftId,
-        }),
-      );
-    // A saved batch continues with its own records, whatever the rows say.
-    if (
-      (records.length === 0 && !held?.continuation) ||
-      (!held && records.length > MAX_CONTRIBUTION_BATCH_RECORDS) ||
-      isBulkReceiptSubmittingRef.current
-    ) {
-      return;
-    }
-
-    const batch = (heldBulkReceipt = held ?? {
-      token: crypto.randomUUID(),
-      rows: selectedRows,
-      records,
-      excludedCount: pendingExcludedCount,
-      includeResends,
-      continuation: null,
-      message: null,
-      running: null,
-      showProgress: null,
-    });
-    batch.showProgress = setBulkReceiptProcessedCount;
-    bulkReceiptOpenedForRef.current = batch;
-    isBulkReceiptSubmittingRef.current = true;
-    setIsBulkReceiptSubmitting(true);
-    try {
-      await sendHeldBulkReceipt(batch);
-      closeBulkReceiptDialog();
-      const sent = new Set(batch.records.map((record) => record.id));
-      setRowSelection((previous) =>
-        Object.fromEntries(
-          Object.entries(previous).filter(([id]) => !sent.has(id)),
-        ),
-      );
-      onBulkReceiptSuccess?.();
-    } catch {
-      // AlertDialog may request closure after its action event. Reopen it on
-      // failure so the operator can retry the saved process action instead of
-      // creating a second persisted batch.
-      setPendingBulkReceiptRows(selectedRows);
-      bulkReceiptDialogOpenRef.current = true;
-      const kept = heldBulkReceipt === batch;
-      if (!kept) bulkReceiptOpenedForRef.current = null;
-      setBulkReceiptBatchLock(
-        kept ? (batch.continuation ? "saved" : "held") : null,
-      );
-      setBulkReceiptHeldMessage(kept ? batch.message : null);
-    } finally {
-      isBulkReceiptSubmittingRef.current = false;
-      setIsBulkReceiptSubmitting(false);
-    }
-  }, [
-    closeBulkReceiptDialog,
-    pendingBulkReceiptRows,
-    pendingExcludedCount,
-    includeBulkReceiptResends,
-    onBulkReceiptSuccess,
-  ]);
-
-  return (
-    <div className="relative flex flex-col gap-4 sm:gap-6">
-      {/* Needs attention, the summary and the grid toolbar put dozens of
-          Tab stops before the first gift; this link jumps straight to it.
-          Hidden until focused, so it never moves the layout. Below md the
-          visible link below replaces it. */}
-      <a
-        href={`#${CONTRIBUTION_GIFTS_ID}`}
-        onClick={skipToGifts}
-        className="pointer-events-none absolute top-0 left-0 z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground opacity-0 shadow-md outline-none focus:pointer-events-auto focus:opacity-100 focus:ring-2 focus:ring-ring max-md:hidden"
-      >
-        Skip to gifts
-      </a>
-      {summary.totalCount > 0 ? (
-        // Below md (phones and small tablets, where gifts show as cards)
-        // Needs attention and the summary stack above the gifts and push the
-        // first one below the fold; touch users get a visible way to them.
-        <ButtonLink
-          variant="outline"
-          size="sm"
-          className="self-start md:hidden"
-          render={<a href={`#${CONTRIBUTION_GIFTS_ID}`} />}
-          onClick={skipToGifts}
-        >
-          <ArrowDown aria-hidden="true" />
-          Jump to gifts
-        </ButtonLink>
-      ) : null}
-      <BulkReceiptConfirmDialog
-        batchMayBeSaved={bulkReceiptBatchLock === "held"}
-        earlierBatch={bulkReceiptEarlierBatch}
-        excludedCount={pendingExcludedCount}
-        heldMessage={bulkReceiptHeldMessage}
-        includeResends={includeBulkReceiptResends}
-        onConfirm={submitBulkReceipt}
-        onIncludeResendsChange={setIncludeBulkReceiptResends}
-        onOpenChange={handleBulkReceiptDialogOpenChange}
-        open={pendingBulkReceiptRows.length > 0}
-        processedCount={bulkReceiptProcessedCount}
-        resendLocked={bulkReceiptBatchLock !== null}
-        rows={pendingBulkReceiptRows}
-        submitting={isBulkReceiptSubmitting}
-      />
-
-      <ContributionNeedsAttentionPanel
-        groups={needsAttentionGroups}
-        failed={needsAttentionFailed}
-        onRetry={onRetryNeedsAttention}
-        onOpenContribution={(contributionId) => {
-          const contribution = data.find((row) => row.id === contributionId);
-          if (contribution) {
-            onSelectContribution(contribution);
-            return;
-          }
-          onOpenContributionById?.(contributionId);
-        }}
-        onShowInGrid={showNeedsAttentionInGrid}
-      />
-
-      {/* With no gifts at all the grid's empty state says so once; a
-          Summary over nothing would repeat it. Freshness after an action
-          (e.g. on a deep-linked gift) still shows on its own. */}
-      {summary.totalCount > 0 ? (
-        <ContributionSummarySection
-          summary={summary}
-          showFreshness={showFreshness}
-          isLoadingOlder={isLoadingOlder}
-          loadIssue={loadIssue}
-        />
-      ) : showFreshness ? (
-        <div className="flex justify-end">
-          <ContributionFreshnessIndicator show />
-        </div>
-      ) : null}
-
-      <ContributionResultsGrid
-        data={data}
-        isLoading={isLoading}
-        gridState={gridState}
-        frameRef={gridFrameRef}
-        needsAttentionGroups={needsAttentionGroups}
-        rowSelection={rowSelection}
-        onRowSelectionChange={setRowSelection}
-        onSelectContribution={onSelectContribution}
-        onBulkReceipt={handleBulkReceipt}
-        onRefresh={onRefresh}
-      />
-    </div>
-  );
 }
 
 function ContributionMobileRow({
@@ -1351,66 +1045,66 @@ function ContributionMobileRow({
   // status rows share one content column, so the status row starts exactly
   // under the donor name.
   return (
-    <Item variant="outline" size="sm" render={<div />}>
-      <label className="mt-1 flex size-6 shrink-0 cursor-pointer items-center justify-center self-start">
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(checked) => row.toggleSelected(checked === true)}
-        />
-        <span className="sr-only">
-          Select contribution {contribution.id} from {donorLabel}
+    <div className="@container/gift grid min-w-0 grid-cols-1">
+      <Item variant="outline" size="sm" render={<div />}>
+        <label className="mt-1 flex size-6 shrink-0 cursor-pointer items-center justify-center self-start pointer-coarse:-mt-1 pointer-coarse:-mx-2.5 pointer-coarse:size-11">
+          <Checkbox
+            checked={selected}
+            onCheckedChange={(checked) => row.toggleSelected(checked)}
+          />
+          <span className="sr-only">
+            Select contribution {contribution.id} from {donorLabel}
+          </span>
+        </label>
+        {/* Decorative initials; phones spend the width on the gift details. */}
+        <span className="hidden shrink-0 self-start @min-[22rem]/gift:flex">
+          <ContributionDonorAvatar contribution={contribution} />
         </span>
-      </label>
-      {/* Decorative initials; phones spend the width on the gift details. */}
-      <span className="hidden shrink-0 self-start sm:flex">
-        <ContributionDonorAvatar contribution={contribution} />
-      </span>
-      {/* Top-aligned: cards in one row share a height, and a donor name
+        {/* Top-aligned: cards in one row share a height, and a donor name
           that wraps must not shift its neighbours' content down. */}
-      <ItemContent className="min-w-0 gap-2 self-start">
-        <div className="flex min-w-0 items-start justify-between gap-3">
-          <DataGridRowPrimary
-            className="grow"
-            onClick={() => onOpen(contribution)}
-          >
-            <span className="min-w-0">
-              {/* Long organisation names wrap to a second line rather than
-                  lose the part that tells similar donors apart. */}
-              <span className="line-clamp-2 block text-sm font-medium break-words text-foreground">
-                {donorLabel}
+        <ItemContent className="min-w-0 gap-2 self-start">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <DataGridRowPrimary
+              className="grow basis-32"
+              onClick={() => onOpen(contribution)}
+            >
+              <span className="min-w-0 wrap-anywhere whitespace-normal">
+                <span className="block text-sm font-medium text-foreground">
+                  {donorLabel}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {contribution.shared.designationSummary.fundName}
+                </span>
               </span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {contribution.shared.designationSummary.fundName}
+            </DataGridRowPrimary>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 @min-[19rem]/gift:flex-col @min-[19rem]/gift:items-end">
+              <span className="text-sm font-medium wrap-anywhere text-foreground tabular-nums">
+                {formatSharedContributionAmount(
+                  contribution.shared.amountCents,
+                  contribution.shared.currencyCode,
+                )}
               </span>
-            </span>
-          </DataGridRowPrimary>
-          <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span className="text-sm font-medium whitespace-nowrap text-foreground tabular-nums">
-              {formatSharedContributionAmount(
-                contribution.shared.amountCents,
-                contribution.shared.currencyCode,
-              )}
-            </span>
-            <span className="text-xs whitespace-nowrap text-muted-foreground">
-              {dateLabel}
-            </span>
+              <span className="text-xs whitespace-nowrap text-muted-foreground">
+                {dateLabel}
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <ContributionStatusBadge
-            status={effectiveContributionStatus(contribution)}
-          />
-          {/* Receipt state, as in the grid's Receipt column. */}
-          <ContributionReceiptStatus
-            status={contribution.shared.receiptStatus}
-          />
-        </div>
-        <span className="truncate text-xs text-muted-foreground">
-          {contribution.type} ·{" "}
-          {formatPaymentMethod(contribution.paymentMethod)}
-        </span>
-      </ItemContent>
-    </Item>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <ContributionStatusBadge
+              status={effectiveContributionStatus(contribution)}
+            />
+            {/* Receipt state, as in the grid's Receipt column. */}
+            <ContributionReceiptStatus
+              status={contribution.shared.receiptStatus}
+            />
+          </div>
+          <span className="text-xs text-muted-foreground wrap-anywhere">
+            {contribution.type} ·{" "}
+            {formatPaymentMethod(contribution.paymentMethod)}
+          </span>
+        </ItemContent>
+      </Item>
+    </div>
   );
 }
 
@@ -1423,6 +1117,27 @@ function ContributionsEmptyState({
   onClearFilters: () => void;
   onRefresh?: () => void;
 }) {
+  let emptyAction = null;
+
+  if (isFiltered) {
+    emptyAction = (
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={onClearFilters}>
+          Clear filters
+        </Button>
+      </EmptyContent>
+    );
+  } else if (onRefresh) {
+    emptyAction = (
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={onRefresh}>
+          <RotateCw aria-hidden="true" />
+          Refresh
+        </Button>
+      </EmptyContent>
+    );
+  }
+
   return (
     <Empty>
       <EmptyHeader>
@@ -1439,20 +1154,7 @@ function ContributionsEmptyState({
             : "Gifts appear here as soon as they're received."}
         </EmptyDescription>
       </EmptyHeader>
-      {isFiltered ? (
-        <EmptyContent>
-          <Button variant="outline" size="sm" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        </EmptyContent>
-      ) : onRefresh ? (
-        <EmptyContent>
-          <Button variant="outline" size="sm" onClick={onRefresh}>
-            <RotateCw aria-hidden="true" />
-            Refresh
-          </Button>
-        </EmptyContent>
-      ) : null}
+      {emptyAction}
     </Empty>
   );
 }
@@ -1501,6 +1203,7 @@ function ContributionResultsGrid({
   onRefresh?: () => void;
 }) {
   const moreFiltersId = useId();
+
   const {
     columnFilters,
     setColumnFilters,
@@ -1511,22 +1214,28 @@ function ContributionResultsGrid({
     moreFiltersOpen,
     setMoreFiltersOpen,
   } = gridState;
+
   const frameWidth = useElementWidth(frameRef);
   const [view, setView] = useState<DataGridView>("table");
+
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
     INITIAL_COLUMN_VISIBILITY,
   );
+
   // Null until staff show or hide Fund / designation themselves in View.
   const [fundColumnChoice, setFundColumnChoice] = useState<boolean | null>(
     null,
   );
+
   const [columnPinning, setColumnPinning] = useState(
     CONTRIBUTION_PINNED_COLUMNS,
   );
 
-  const gridWidth = frameWidth == null ? null : frameWidth - PANEL_BORDER_PX;
+  const gridWidth = frameWidth === null ? null : frameWidth - PANEL_BORDER_PX;
+
   const fundColumnFits =
-    gridWidth == null || gridWidth >= CONTRIBUTION_DEFAULT_COLUMNS_WIDTH;
+    gridWidth === null || gridWidth >= CONTRIBUTION_DEFAULT_COLUMNS_WIDTH;
+
   const visibleColumns = useMemo<VisibilityState>(
     () => ({
       ...columnVisibility,
@@ -1534,26 +1243,33 @@ function ContributionResultsGrid({
     }),
     [columnVisibility, fundColumnChoice, fundColumnFits],
   );
+
   const columnsOverflow =
-    gridWidth != null &&
+    gridWidth !== null &&
     getVisibleContributionColumnsWidth(visibleColumns) > gridWidth;
 
   const handleColumnVisibilityChange = (updater: Updater<VisibilityState>) => {
-    const next =
-      typeof updater === "function" ? updater(visibleColumns) : updater;
+    const next = isVisibilityUpdaterFn(updater)
+      ? updater(visibleColumns)
+      : updater;
+
     const nextFundVisible = next.fundName !== false;
+
     if (nextFundVisible !== visibleColumns.fundName) {
       setFundColumnChoice(nextFundVisible);
     }
+
     setColumnVisibility(next);
   };
 
   const showAvatar = fundColumnFits;
   const fundInDonorLine = visibleColumns.fundName === false;
+
   const needsAttentionIndex = useMemo(
     () => indexNeedsAttentionGroups(needsAttentionGroups),
     [needsAttentionGroups],
   );
+
   const columns = useMemo(
     () => [
       ...getContributionColumns({
@@ -1595,6 +1311,7 @@ function ContributionResultsGrid({
 
   const filteredRows = table.getFilteredRowModel().rows;
   const filteredCount = filteredRows.length;
+
   // When the list shrinks under staff (a refresh, or a filter matching
   // fewer gifts), stay on the last page that still has gifts. Runs before
   // paint, so an empty page never shows.
@@ -1602,6 +1319,7 @@ function ContributionResultsGrid({
     0,
     Math.ceil(filteredCount / pagination.pageSize) - 1,
   );
+
   useLayoutEffect(() => {
     if (pagination.pageIndex > lastPageIndex) {
       setPagination((previous) => ({ ...previous, pageIndex: lastPageIndex }));
@@ -1614,35 +1332,49 @@ function ContributionResultsGrid({
   const selectedRows = filteredRows
     .filter((row) => rowSelection[row.id])
     .map((row) => row.original);
-  const selectedTotal = data.reduce(
-    (count, row) => (rowSelection[row.id] ? count + 1 : count),
-    0,
-  );
+
+  let selectedTotal = 0;
+
+  for (const row of data) {
+    if (rowSelection[row.id]) {
+      selectedTotal += 1;
+    }
+  }
+
   const hiddenSelectedCount = selectedTotal - selectedRows.length;
-  const searchValue =
-    (columnFilters.find((filter) => filter.id === SEARCH_COLUMN_ID)?.value as
-      | string
-      | undefined) ?? "";
+
+  const rawSearchValue = columnFilters.find(
+    (filter) => filter.id === SEARCH_COLUMN_ID,
+  )?.value;
+
+  const searchValue = isString(rawSearchValue) ? rawSearchValue : "";
+
   const isCompactToolbar = useMediaQuery(COMPACT_TOOLBAR_MEDIA_QUERY);
+
   const primaryFilters = isCompactToolbar
     ? PRIMARY_FILTERS.filter((filter) => filter.id === "status")
     : PRIMARY_FILTERS;
+
   const overflowFilters = isCompactToolbar
     ? PRIMARY_FILTERS.filter((filter) => filter.id !== "status")
     : [];
+
   const moreFilterCount = columnFilters.filter(
     (filter) =>
       MORE_FILTER_IDS.has(filter.id) ||
       overflowFilters.some((overflow) => overflow.id === filter.id),
   ).length;
+
   const isFiltered = columnFilters.length > 0;
   const isWideSearch = useMediaQuery(XL_MEDIA_QUERY);
   // Before the first gift arrives there is nothing to search, filter, sort
   // or page: the workspace is one empty state, not an empty table.
   const isEmptyWorkspace = !isLoading && data.length === 0 && !isFiltered;
+
   const hasNeedsAttentionFilter = columnFilters.some(
     (filter) => filter.id === NEEDS_ATTENTION_FILTER_ID,
   );
+
   const needsAttentionOptions = needsAttentionGroups.map((group) => ({
     label: needsAttentionGroupLabel(group),
     value: group.key,
@@ -1823,6 +1555,431 @@ function ContributionResultsGrid({
           }
         />
       )}
+    </div>
+  );
+}
+
+export function ContributionsMainBody({
+  data,
+  isLoading,
+  isLoadingOlder = false,
+  loadIssue = null,
+  onSelectContribution,
+  needsAttentionGroups = EMPTY_NEEDS_ATTENTION_GROUPS,
+  needsAttentionFailed = false,
+  onRetryNeedsAttention,
+  onOpenContributionById,
+  onBulkReceiptSuccess,
+  showFreshness = false,
+  onRefresh,
+  initialNeedsAttentionKeys,
+}: {
+  data: Contribution[];
+  isLoading: boolean;
+  /**
+   * Older pages are still loading behind the rows shown, so the summary
+   * labels its totals as covering the gifts loaded so far.
+   */
+  isLoadingOlder?: boolean;
+  /**
+   * An older page or a refresh failed after gifts were shown. The rows stay
+   * and the summary offers a retry of what failed.
+   */
+  loadIssue?: ContributionsLoadIssue | null;
+  onSelectContribution: (c: Contribution) => void;
+  needsAttentionGroups?: MissionControlNeedsAttentionGroup[];
+  /**
+   * The needs-attention check failed while gifts loaded, so its empty groups
+   * must not read as "nothing needs attention".
+   */
+  needsAttentionFailed?: boolean;
+  onRetryNeedsAttention?: () => void;
+  onOpenContributionById?: (contributionId: string) => void;
+  /**
+   * Fired after a bulk receipt batch is accepted so the page can refresh the
+   * shared contribution queries (ADR-CD-032), mirroring the detail overlay's
+   * onActionSuccess contract.
+   */
+  onBulkReceiptSuccess?: () => void;
+  /** Quiet "Updated just now" after shared data refreshes (ADR-CD-022). */
+  showFreshness?: boolean;
+  /** Reloads the list from the empty state. */
+  onRefresh?: () => void;
+  /** Needs-attention kinds to filter to on arrival (`?attention=`). */
+  initialNeedsAttentionKeys?: readonly string[];
+}) {
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const gridState = useContributionGridState(initialNeedsAttentionKeys);
+  const { setColumnFilters, setMoreFiltersOpen } = gridState;
+  const gridFrameRef = useRef<HTMLDivElement>(null);
+
+  const [pendingBulkReceiptRows, setPendingBulkReceiptRows] = useState<
+    Contribution[]
+  >([]);
+
+  const [pendingExcludedCount, setPendingExcludedCount] = useState(0);
+
+  const [isBulkReceiptSubmitting, setIsBulkReceiptSubmitting] = useState(false);
+
+  // Gifts that already have a receipt are resent only on explicit opt-in.
+  const [includeBulkReceiptResends, setIncludeBulkReceiptResends] =
+    useState(false);
+
+  // Set once the batch is saved: its records, and so the resend choice,
+  // are fixed for any retry.
+  const [bulkReceiptBatchLock, setBulkReceiptBatchLock] = useState<
+    "saved" | "held" | null
+  >(null);
+
+  const [bulkReceiptHeldMessage, setBulkReceiptHeldMessage] = useState<
+    string | null
+  >(null);
+
+  const [bulkReceiptEarlierBatch, setBulkReceiptEarlierBatch] =
+    useState<EarlierBatchSelection | null>(null);
+
+  const isBulkReceiptSubmittingRef = useRef(false);
+  const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
+  const bulkReceiptDialogOpenRef = useRef(false);
+
+  const summary = useMemo(() => summarizeContributions(data), [data]);
+
+  const selectedIds = useMemo(
+    () => data.filter((row) => rowSelection[row.id]).map((row) => row.id),
+    [data, rowSelection],
+  );
+
+  const closeBulkReceiptDialog = useCallback(() => {
+    bulkReceiptDialogOpenRef.current = false;
+    setIncludeBulkReceiptResends(false);
+    setBulkReceiptBatchLock(null);
+    setBulkReceiptHeldMessage(null);
+    setBulkReceiptEarlierBatch(null);
+    setPendingBulkReceiptRows([]);
+  }, []);
+
+  const handleBulkReceipt = useCallback(
+    (rows: Contribution[], excludedCount: number) => {
+      if (rows.length === 0) {
+        return;
+      }
+
+      const held = heldBulkReceipt;
+      bulkReceiptDialogOpenRef.current = true;
+      bulkReceiptOpenedForRef.current = held;
+
+      if (held) {
+        const settled = () => {
+          if (
+            !bulkReceiptDialogOpenRef.current ||
+            bulkReceiptOpenedForRef.current !== held
+          ) {
+            return;
+          }
+
+          if (heldBulkReceipt !== held) {
+            closeBulkReceiptDialog();
+
+            return;
+          }
+
+          setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
+          setBulkReceiptHeldMessage(held.message);
+        };
+
+        if (held.running) {
+          runDetached(held.running.then(settled).catch(settled));
+        }
+
+        const heldIds = new Set(held.records.map((record) => record.id));
+        const outside = selectedIds.filter((id) => !heldIds.has(id)).length;
+        setBulkReceiptEarlierBatch(
+          outside === 0 && heldIds.size === selectedIds.length
+            ? null
+            : { selected: selectedIds.length, outside },
+        );
+        setIncludeBulkReceiptResends(held.includeResends);
+        setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
+        setBulkReceiptHeldMessage(held.message);
+        setPendingExcludedCount(held.excludedCount);
+        setPendingBulkReceiptRows(held.rows);
+
+        return;
+      }
+
+      setIncludeBulkReceiptResends(false);
+      setBulkReceiptBatchLock(null);
+      setBulkReceiptHeldMessage(null);
+      setBulkReceiptEarlierBatch(null);
+      setPendingExcludedCount(excludedCount);
+      setPendingBulkReceiptRows(rows);
+    },
+    [closeBulkReceiptDialog, selectedIds],
+  );
+
+  /**
+   * Needs attention to grid: filter the gifts to the chosen groups, open
+   * More filters so the applied chip shows, bring the grid into view and
+   * move focus to that chip: a visible control that names the filter just
+   * applied and removes it (the search box if the chip is not offered).
+   */
+  const showNeedsAttentionInGrid = useCallback(
+    (groupKeys: string[]) => {
+      setColumnFilters((previous) => [
+        ...previous.filter((filter) => filter.id !== NEEDS_ATTENTION_FILTER_ID),
+        { id: NEEDS_ATTENTION_FILTER_ID, value: groupKeys },
+      ]);
+      setMoreFiltersOpen(true);
+      window.requestAnimationFrame(() => {
+        const frame = gridFrameRef.current;
+        frame?.scrollIntoView?.({ block: "start" });
+
+        const target =
+          frame?.querySelector<HTMLElement>(
+            `[data-slot="${NEEDS_ATTENTION_FILTER_SLOT}"] button`,
+          ) ?? frame?.querySelector<HTMLElement>('input[type="search"]');
+
+        target?.focus({ preventScroll: true });
+      });
+    },
+    [setColumnFilters, setMoreFiltersOpen],
+  );
+
+  // Skip link target: the first gift's open control, else the search box,
+  // else the grid box itself (an empty workspace has nothing focusable).
+  const skipToGifts = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
+    const frame = gridFrameRef.current;
+
+    if (!frame) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const target =
+      frame.querySelector<HTMLElement>(
+        `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`,
+      ) ??
+      frame.querySelector<HTMLElement>('input[type="search"]') ??
+      frame;
+
+    frame.scrollIntoView?.({ block: "start" });
+    target.focus({ preventScroll: true });
+  }, []);
+
+  const handleBulkReceiptDialogOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open && !isBulkReceiptSubmitting) {
+        closeBulkReceiptDialog();
+      }
+    },
+    [closeBulkReceiptDialog, isBulkReceiptSubmitting],
+  );
+
+  const submitBulkReceipt = useCallback(async () => {
+    if (!bulkReceiptDialogOpenRef.current) {
+      return;
+    }
+
+    const openedFor = bulkReceiptOpenedForRef.current;
+
+    if (openedFor && heldBulkReceipt !== openedFor) {
+      if (!isBulkReceiptSubmittingRef.current) {
+        closeBulkReceiptDialog();
+      }
+
+      return;
+    }
+
+    // Send only gifts the server would receipt; the dialog listed the rest
+    // as skipped, and sending them would only fail and open follow-up tasks.
+    // Gifts that already have a receipt go only when the admin opted in.
+    const held = heldBulkReceipt;
+    const selectedRows = held?.rows ?? pendingBulkReceiptRows;
+    const includeResends = held?.includeResends ?? includeBulkReceiptResends;
+
+    const records =
+      held?.records ??
+      bulkReceiptRowsToSend(planBulkReceipt(selectedRows), includeResends).map(
+        ({ id, receiptStatus, stagedGiftId, receiptState }) => ({
+          id,
+          receiptStatus,
+          stagedGiftId,
+          expectedFactsVersion: receiptState?.factsVersion ?? undefined,
+          resendOf:
+            receiptState?.reason === "previous_receipt_unresolved"
+              ? undefined
+              : receiptState?.attemptId,
+        }),
+      );
+
+    // A saved batch continues with its own records, whatever the rows say.
+    if (
+      (records.length === 0 && !held?.continuation) ||
+      (!held && records.length > MAX_CONTRIBUTION_BATCH_RECORDS) ||
+      isBulkReceiptSubmittingRef.current
+    ) {
+      return;
+    }
+
+    const batch: HeldBulkReceipt = held ?? {
+      token: crypto.randomUUID(),
+      rows: selectedRows,
+      records,
+      excludedCount: pendingExcludedCount,
+      includeResends,
+      continuation: null,
+      message: null,
+      running: null,
+    };
+
+    heldBulkReceipt = batch;
+
+    bulkReceiptOpenedForRef.current = batch;
+    isBulkReceiptSubmittingRef.current = true;
+    setIsBulkReceiptSubmitting(true);
+
+    try {
+      await sendHeldBulkReceipt(batch);
+      closeBulkReceiptDialog();
+      const sent = new Set(batch.records.map((record) => record.id));
+      setRowSelection((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(([id]) => !sent.has(id)),
+        ),
+      );
+      onBulkReceiptSuccess?.();
+    } catch {
+      // AlertDialog may request closure after its action event. Reopen it on
+      // failure so the operator can retry the saved process action instead of
+      // creating a second persisted batch.
+      setPendingBulkReceiptRows(selectedRows);
+      bulkReceiptDialogOpenRef.current = true;
+      const kept = heldBulkReceipt === batch;
+
+      if (!kept) {
+        bulkReceiptOpenedForRef.current = null;
+      }
+
+      let nextLock: "saved" | "held" | null = null;
+
+      if (kept) {
+        nextLock = batch.continuation ? "saved" : "held";
+      }
+
+      setBulkReceiptBatchLock(nextLock);
+      setBulkReceiptHeldMessage(kept ? batch.message : null);
+    } finally {
+      isBulkReceiptSubmittingRef.current = false;
+      setIsBulkReceiptSubmitting(false);
+    }
+  }, [
+    closeBulkReceiptDialog,
+    pendingBulkReceiptRows,
+    pendingExcludedCount,
+    includeBulkReceiptResends,
+    onBulkReceiptSuccess,
+  ]);
+
+  let summarySection = null;
+
+  if (summary.totalCount > 0) {
+    summarySection = (
+      <ContributionSummarySection
+        summary={summary}
+        showFreshness={showFreshness}
+        isLoadingOlder={isLoadingOlder}
+        loadIssue={loadIssue}
+      />
+    );
+  } else if (showFreshness) {
+    summarySection = (
+      <div className="flex justify-end">
+        <ContributionFreshnessIndicator show />
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex flex-col gap-4 sm:gap-6">
+      {/* Needs attention, the summary and the grid toolbar put dozens of
+          Tab stops before the first gift; this link jumps straight to it.
+          Hidden until focused, so it never moves the layout. Below md the
+          visible link below replaces it. */}
+      <a
+        href={`#${CONTRIBUTION_GIFTS_ID}`}
+        onClick={skipToGifts}
+        className="pointer-events-none absolute top-0 left-0 z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground opacity-0 shadow-md outline-none focus:pointer-events-auto focus:opacity-100 focus:ring-2 focus:ring-ring max-md:hidden"
+      >
+        Skip to gifts
+      </a>
+      {summary.totalCount > 0 ? (
+        // Below md (phones and small tablets, where gifts show as cards)
+        // Needs attention and the summary stack above the gifts and push the
+        // first one below the fold; touch users get a visible way to them.
+        <ButtonLink
+          variant="outline"
+          size="sm"
+          className="self-start md:hidden"
+          href={`#${CONTRIBUTION_GIFTS_ID}`}
+          onClick={skipToGifts}
+        >
+          <ArrowDown aria-hidden="true" />
+          Jump to gifts
+        </ButtonLink>
+      ) : null}
+      <BulkReceiptConfirmDialog
+        batchMayBeSaved={bulkReceiptBatchLock === "held"}
+        earlierBatch={bulkReceiptEarlierBatch}
+        excludedCount={pendingExcludedCount}
+        heldMessage={bulkReceiptHeldMessage}
+        includeResends={includeBulkReceiptResends}
+        onConfirm={() => {
+          runDetached(submitBulkReceipt());
+        }}
+        onIncludeResendsChange={setIncludeBulkReceiptResends}
+        onOpenChange={handleBulkReceiptDialogOpenChange}
+        open={pendingBulkReceiptRows.length > 0}
+        resendLocked={bulkReceiptBatchLock !== null}
+        rows={pendingBulkReceiptRows}
+        submitting={isBulkReceiptSubmitting}
+      />
+
+      <ContributionNeedsAttentionPanel
+        groups={needsAttentionGroups}
+        failed={needsAttentionFailed}
+        onRetry={onRetryNeedsAttention}
+        onOpenContribution={(contributionId) => {
+          const contribution = data.find((row) => row.id === contributionId);
+
+          if (contribution) {
+            onSelectContribution(contribution);
+
+            return;
+          }
+
+          onOpenContributionById?.(contributionId);
+        }}
+        onShowInGrid={showNeedsAttentionInGrid}
+      />
+
+      {/* With no gifts at all the grid's empty state says so once; a
+          Summary over nothing would repeat it. Freshness after an action
+          (e.g. on a deep-linked gift) still shows on its own. */}
+      {summarySection}
+
+      <ContributionResultsGrid
+        data={data}
+        isLoading={isLoading}
+        gridState={gridState}
+        frameRef={gridFrameRef}
+        needsAttentionGroups={needsAttentionGroups}
+        rowSelection={rowSelection}
+        onRowSelectionChange={setRowSelection}
+        onSelectContribution={onSelectContribution}
+        onBulkReceipt={handleBulkReceipt}
+        onRefresh={onRefresh}
+      />
     </div>
   );
 }

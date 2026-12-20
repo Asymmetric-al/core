@@ -54,16 +54,22 @@ import { OperatorDomainsPanel } from "./operator-domains-panel";
 import { PlatformHistoryPanel } from "./platform-history";
 
 import type { FactorState, VerifiedFactor } from "@asym/auth/operator-mfa";
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
+
+import { runDetached } from "@/lib/detached";
 
 const CODE_LENGTH = 6;
 const VERIFIED_TEXT = "Your session is verified with a second factor.";
+
 const REFUSED_TEXT =
   "The database did not confirm your operator session. Sign out and sign in again.";
+
 const ENROLMENT_TEXT =
   "Operator actions need a second factor. Scan this code with an authenticator app, or enter the key by hand.";
+
 const LOST_TEXT =
   "Ask the release owner to remove the lost factor and end your other sessions. You then set up a new authenticator here.";
+
 const REMOVE_TEXT =
   "You will no longer be able to sign in to the operator area with this authenticator.";
 
@@ -78,8 +84,12 @@ interface PendingEnrolment {
 const RAW_SVG_PREFIX = "data:image/svg+xml;utf-8,";
 
 function qrImageSource(qrCode: string): string {
-  if (!qrCode.startsWith(RAW_SVG_PREFIX)) return qrCode.trim();
+  if (!qrCode.startsWith(RAW_SVG_PREFIX)) {
+    return qrCode.trim();
+  }
+
   const svg = qrCode.slice(RAW_SVG_PREFIX.length).trim();
+
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -89,6 +99,7 @@ function groupsOfFour(secret: string): string {
 
 function addedOn(createdAt: string): string {
   const date = new Date(createdAt);
+
   return Number.isNaN(date.getTime())
     ? createdAt
     : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
@@ -136,15 +147,20 @@ function useAlive() {
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+
     return () => {
       alive.current = false;
     };
   }, []);
+
   return alive;
 }
 
 function FailureAlert({ message }: { message: string | null }) {
-  if (!message) return null;
+  if (!message) {
+    return null;
+  }
+
   return (
     <Alert variant="destructive">
       <AlertDescription>{message}</AlertDescription>
@@ -171,13 +187,21 @@ function EnrolmentPanel({
   const titleId = useId();
 
   async function start() {
-    if (inFlight.current) return;
+    if (inFlight.current) {
+      return;
+    }
+
     inFlight.current = true;
     setPending(true);
     setMessage(null);
+
     try {
       const result = await startEnrolment();
-      if (!alive.current) return;
+
+      if (!alive.current) {
+        return;
+      }
+
       if (result.ok) {
         setCode("");
         setEnrolment({
@@ -196,15 +220,24 @@ function EnrolmentPanel({
     }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!enrolment || inFlight.current || code.length !== CODE_LENGTH) return;
+
+    if (!enrolment || inFlight.current || code.length !== CODE_LENGTH) {
+      return;
+    }
+
     inFlight.current = true;
     setPending(true);
     setMessage(null);
+
     try {
       const result = await verifyCode(enrolment.factorId, code);
-      if (!alive.current) return;
+
+      if (!alive.current) {
+        return;
+      }
+
       if (result.ok) {
         setEnrolment(null);
         setCode("");
@@ -224,19 +257,32 @@ function EnrolmentPanel({
   }
 
   async function cancel() {
-    if (!enrolment || inFlight.current) return;
+    if (!enrolment || inFlight.current) {
+      return;
+    }
+
     const { factorId } = enrolment;
     inFlight.current = true;
     setEnrolment(null);
     setCode("");
     setMessage(null);
     setPending(true);
+
     try {
       const result = await removeFactor(factorId);
-      if (!alive.current) return;
+
+      if (!alive.current) {
+        return;
+      }
+
       if (!result.ok) {
-        if (result.message) setMessage(result.message);
-        if (result.reread) onReread();
+        if (result.message) {
+          setMessage(result.message);
+        }
+
+        if (result.reread) {
+          onReread();
+        }
       }
     } finally {
       inFlight.current = false;
@@ -248,7 +294,13 @@ function EnrolmentPanel({
     return (
       <div className="flex flex-col gap-3">
         <div>
-          <Button variant="outline" onClick={start} disabled={pending}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              runDetached(start());
+            }}
+            disabled={pending}
+          >
             Add another authenticator
           </Button>
         </div>
@@ -269,7 +321,12 @@ function EnrolmentPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {enrolment ? (
-          <form className="flex flex-col gap-6" onSubmit={submit}>
+          <form
+            className="flex flex-col gap-6"
+            onSubmit={(event) => {
+              runDetached(submit(event));
+            }}
+          >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
               <Image
                 src={qrImageSource(enrolment.qrCode)}
@@ -315,7 +372,9 @@ function EnrolmentPanel({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={cancel}
+                  onClick={() => {
+                    runDetached(cancel());
+                  }}
                   disabled={pending}
                 >
                   Cancel
@@ -329,7 +388,12 @@ function EnrolmentPanel({
         ) : (
           <>
             <div>
-              <Button onClick={start} disabled={pending}>
+              <Button
+                onClick={() => {
+                  runDetached(start());
+                }}
+                disabled={pending}
+              >
                 Set up an authenticator
               </Button>
             </div>
@@ -362,31 +426,55 @@ function ChallengePanel({
   const codeId = useId();
   const gone = () => !alive.current || stopped();
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current || code.length !== CODE_LENGTH || gone()) return;
+
+    if (inFlight.current || code.length !== CODE_LENGTH || gone()) {
+      return;
+    }
+
     inFlight.current = true;
     setPending(true);
     setMessage(null);
+
     try {
       let failure: string | null = null;
+
       for (const factorId of factorIds) {
-        if (gone()) return;
+        if (gone()) {
+          return;
+        }
+
         const result = await verifyCode(factorId, code);
-        if (gone()) return;
+
+        if (gone()) {
+          return;
+        }
+
         if (result.ok) {
           setCode("");
           onVerified();
+
           return;
         }
+
         if (result.reread) {
           onReread();
+
           return;
         }
+
         failure = result.message;
-        if (!result.mismatch) break;
+
+        if (!result.mismatch) {
+          break;
+        }
       }
-      if (gone()) return;
+
+      if (gone()) {
+        return;
+      }
+
       setCode("");
       setMessage(failure);
     } finally {
@@ -408,7 +496,12 @@ function ChallengePanel({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-4" onSubmit={submit}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            runDetached(submit(event));
+          }}
+        >
           <CodeField
             id={codeId}
             labelledBy={titleId}
@@ -464,22 +557,31 @@ function AreaPanel({
   const canRemove = factors.length >= 2 && !removalLocked;
 
   function askToRemove(factor: VerifiedFactor) {
-    if (removalLocked) return;
+    if (removalLocked) {
+      return;
+    }
+
     setMessage(null);
     setTarget(factor);
     setDialogOpen(true);
   }
 
   async function confirmRemoval() {
-    if (!target || !beginRemoval()) return;
+    if (!target || !beginRemoval()) {
+      return;
+    }
+
     const { id } = target;
     setDialogOpen(false);
     setMessage(null);
     const result = await removeFactor(id);
+
     if (result.ok || result.reread) {
       settleRemoval(true);
+
       return;
     }
+
     settleRemoval(false);
     setMessage(result.message);
   }
@@ -546,7 +648,12 @@ function AreaPanel({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={confirmRemoval}>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                runDetached(confirmRemoval());
+              }}
+            >
               Remove
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -576,11 +683,13 @@ function StateBody({
   removal: RemovalLock;
 }) {
   switch (view.kind) {
-    case "enrol":
+    case "enrol": {
       return signingOut ? null : (
         <EnrolmentPanel mode="first" onVerified={reread} onReread={reread} />
       );
-    case "challenge":
+    }
+
+    case "challenge": {
       return signingOut ? null : (
         <ChallengePanel
           factorIds={view.factorIds}
@@ -589,7 +698,9 @@ function StateBody({
           stopped={isSigningOut}
         />
       );
-    case "area":
+    }
+
+    case "area": {
       return (
         <AreaPanel
           factors={view.factors}
@@ -600,13 +711,17 @@ function StateBody({
           settleRemoval={removal.settleRemoval}
         />
       );
-    case "refused":
+    }
+
+    case "refused": {
       return (
         <Alert variant="destructive">
           <AlertDescription>{REFUSED_TEXT}</AlertDescription>
         </Alert>
       );
-    case "failed":
+    }
+
+    case "failed": {
       return (
         <div className="flex flex-col gap-3">
           <Alert variant="destructive">
@@ -619,6 +734,13 @@ function StateBody({
           </div>
         </div>
       );
+    }
+
+    default: {
+      const exhaustive: never = view;
+
+      return exhaustive;
+    }
   }
 }
 
@@ -633,21 +755,34 @@ export function OperatorAreaClient() {
   const reread = useCallback(() => {
     reads.current += 1;
     const turn = reads.current;
-    void readFactorState().then((nextView) => {
-      if (turn !== reads.current) return;
-      const lock = removal.current;
-      if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
-        removal.current = null;
-        setRemovalLocked(false);
-      }
-      setView(nextView);
-    });
+    runDetached(
+      (async () => {
+        const nextView = await readFactorState();
+
+        if (turn !== reads.current) {
+          return;
+        }
+
+        const lock = removal.current;
+
+        if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
+          removal.current = null;
+          setRemovalLocked(false);
+        }
+
+        setView(nextView);
+      })(),
+    );
   }, []);
 
   const beginRemoval = useCallback(() => {
-    if (removal.current) return false;
+    if (removal.current) {
+      return false;
+    }
+
     removal.current = { settledAt: null };
     setRemovalLocked(true);
+
     return true;
   }, []);
 
@@ -656,8 +791,10 @@ export function OperatorAreaClient() {
       if (!changed) {
         removal.current = null;
         setRemovalLocked(false);
+
         return;
       }
+
       removal.current = { settledAt: reads.current + 1 };
       reread();
     },
@@ -674,6 +811,7 @@ export function OperatorAreaClient() {
     signingOutRef.current = true;
     flushSync(() => setSigningOut(true));
     const result = await signOutClientSession();
+
     if (!result.ok || !result.redirected) {
       signingOutRef.current = false;
       setSigningOut(false);
@@ -681,12 +819,15 @@ export function OperatorAreaClient() {
   }
 
   const loading = view.kind === "loading";
+
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <div className={loading ? "invisible" : undefined}>
         <Button
           variant="outline"
-          onClick={signOut}
+          onClick={() => {
+            runDetached(signOut());
+          }}
           disabled={loading || signingOut}
         >
           {loading ? null : "Sign out"}

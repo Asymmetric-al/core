@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import { isObject } from "../../helpers/workflow-values";
 import { DOCUMENT_PURPOSE_CATALOG } from "../../../../packages/api/src/generated-documents/purpose-catalog/catalog";
 import {
   CANONICAL_SAMPLE_EXPECTED,
@@ -31,16 +32,28 @@ import {
 } from "./oracle";
 
 function codeUnitCompare(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
+  if (left < right) {
+    return -1;
+  }
+
+  if (left > right) {
+    return 1;
+  }
+
   return 0;
 }
 
-function referenceCanonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(referenceCanonicalize);
-  if (typeof value !== "object" || value === null) return value;
+function referenceCanonicalize<T>(value: T): T | object {
+  if (Array.isArray(value)) {
+    return value.map((child: unknown) => referenceCanonicalize(child));
+  }
+
+  if (!isObject(value)) {
+    return value;
+  }
+
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
+    Object.entries(value)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => codeUnitCompare(left, right))
       .map(([key, child]) => [key, referenceCanonicalize(child)]),
@@ -64,6 +77,7 @@ describe("issue #2206 oracle self-check", () => {
     const entries = CODE_POINT_PURPOSE_ORDER.map(
       (id) => DOCUMENT_PURPOSE_CATALOG[id],
     );
+
     const canonical = JSON.stringify(
       referenceCanonicalize({
         schema_version: "2",
@@ -71,6 +85,7 @@ describe("issue #2206 oracle self-check", () => {
         entries,
       }),
     );
+
     expect(createHash("sha256").update(canonical).digest("hex")).toBe(
       PINNED_CATALOG_DIGEST,
     );

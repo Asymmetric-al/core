@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 import {
   countWorkflowNotifications,
   evaluateWorkflowNotification,
-  type WorkflowNotificationOverrides,
 } from "../../workflows/notification-policy";
+import type { WorkflowNotificationOverrides } from "../../workflows/notification-policy";
 
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -33,6 +34,11 @@ const summaryRowSchema = z.object({
   dispatched_at: z.string().nullable(),
 });
 
+const workflowNotificationOverridesSchema = z.object({
+  urgentOnRetry: z.array(z.string()).optional(),
+  muteFailed: z.array(z.string()).optional(),
+});
+
 async function loadOverrides(
   client: RequestSessionClient,
   tenantId: string,
@@ -43,19 +49,28 @@ async function loadOverrides(
     .eq("tenant_id", tenantId)
     .maybeSingle();
 
-  if (error)
+  if (error) {
     throw new Error(
       "workflow_summaries_failed: workflow_notification_policies",
     );
+  }
 
-  return (data?.overrides ?? {}) as WorkflowNotificationOverrides;
+  const parsed = workflowNotificationOverridesSchema.safeParse(
+    data?.overrides ?? {},
+  );
+
+  return parsed.success ? parsed.data : {};
 }
 
 async function loadSummaries(
   client: RequestSessionClient,
 ): Promise<WorkflowRunSummary[]> {
   const { data, error } = await client.rpc("admin_workflow_run_summaries");
-  if (error) throw new Error("workflow_summaries_failed: run summaries");
+
+  if (error) {
+    throw new Error("workflow_summaries_failed: run summaries");
+  }
+
   return z
     .array(summaryRowSchema)
     .parse(data ?? [])
@@ -78,22 +93,26 @@ async function loadSummaries(
  * notification levels. No raw Inngest step logs, secrets, provider
  * internals, signed URLs, stack traces, or cross-tenant details.
  */
-export const GET = withOperation(
-  async ({ sessionClient, auth }) => {
-    const overrides = await loadOverrides(sessionClient, auth.tenantId);
-    const summaries = await loadSummaries(sessionClient);
+export async function readWorkflowSummaries({
+  sessionClient,
+  auth,
+}: OperationContext) {
+  const overrides = await loadOverrides(sessionClient, auth.tenantId);
+  const summaries = await loadSummaries(sessionClient);
 
-    const withNotifications = summaries.map((summary) => ({
-      ...summary,
-      notification: evaluateWorkflowNotification(summary, overrides),
-    }));
+  const withNotifications = summaries.map((summary) => ({
+    ...summary,
+    notification: evaluateWorkflowNotification(summary, overrides),
+  }));
 
-    return NextResponse.json({
-      summaries: withNotifications,
-      counts: countWorkflowNotifications(
-        withNotifications.map((summary) => summary.notification),
-      ),
-    } satisfies WorkflowSummariesAnswer);
-  },
-  { capability: "admin.dashboard.access" },
-);
+  return NextResponse.json({
+    summaries: withNotifications,
+    counts: countWorkflowNotifications(
+      withNotifications.map((summary) => summary.notification),
+    ),
+  } satisfies WorkflowSummariesAnswer);
+}
+
+export const GET = withOperation(readWorkflowSummaries, {
+  capability: "admin.dashboard.access",
+});

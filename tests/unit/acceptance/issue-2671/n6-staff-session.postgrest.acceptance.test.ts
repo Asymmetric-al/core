@@ -1,21 +1,48 @@
+import { z } from "zod";
+import { readRow, readRows } from "../../../fixtures/pg-results";
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { rpcArgs } from "@asym/database/types";
+import type { Database, RpcArgs, RpcFunctionName } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
+
+type Commands<Scope extends "p_tenant_id" | "p_personnel_id"> = {
+  [
+    Name in RpcFunctionName as Scope extends keyof RpcArgs<Name> ? Name : never
+  ]?: Omit<RpcArgs<Name>, Scope>;
+};
+
+function* commandEntries<T extends object>(commands: T) {
+  for (const name in commands) {
+    if (Object.hasOwn(commands, name)) {
+      yield { name, args: commands[name] };
+    }
+  }
+}
 
 const api = process.env.N4_SIGN_IN_IT_URL ?? "";
 const anon = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const service = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
 const database = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
 const ready = Boolean(api && anon && service && database);
+
 const required =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "requires the local provider and database in the stack job",
   () => expect(ready).toBe(true),
 );
@@ -23,11 +50,12 @@ it.runIf(required && !ready)(
 describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   const tenants = [randomUUID(), randomUUID()] as const;
   const [tenant, other] = tenants;
-  const db = new pg.Client({ connectionString: database });
+  const db = new Client({ connectionString: database });
   const people: string[] = [];
   const password = randomBytes(24).toString("base64url");
   const site = randomUUID();
   const worker = randomUUID();
+
   const careCalls = {
     create_care_thread_post: { p_content: "Fixture" },
     create_care_private_note: { p_content: "Fixture" },
@@ -35,8 +63,9 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     log_care_activity: { p_type: "contact", p_content: "Fixture" },
     upsert_care_requirement: { p_activity_type: "contact", p_interval_days: 5 },
     set_manual_attention_flag: { p_manual_attention: true },
-  };
-  let email: string;
+  } satisfies Commands<"p_personnel_id">;
+
+  let staffEmail: string;
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
   let staff: string;
   let first: Awaited<ReturnType<typeof signIn>>;
@@ -44,29 +73,52 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   let connected = false;
 
   async function signIn(email: string) {
-    const client = createClient(api, anon, options);
+    const client = createClient<Database>(api, anon, options);
+
     const { data, error } = await client.auth.signInWithPassword({
       email,
       password,
     });
-    if (error || !data.session) throw new Error("Fixture sign-in failed");
+
+    const signedIn = !error && Boolean(data.session);
+
+    if (!signedIn) {
+      throw new Error("Fixture sign-in failed");
+    }
+
     const token = data.session.access_token;
-    const { session_id: id } = JSON.parse(
-      Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
-    ) as { session_id: string };
+
+    const payload = token.split(".")[1];
+
+    if (payload === undefined) {
+      throw new TypeError("Fixture token has no payload");
+    }
+
+    const { session_id: id } = z
+      .object({ session_id: z.string() })
+      .parse(JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")));
+
     return { id, token };
   }
 
   async function identity(role: "staff" | "missionary" | "donor") {
     const email = `n6-session-${randomUUID()}@example.test`;
-    const admin = createClient(api, service, options);
+    const admin = createClient<Database>(api, service, options);
+
     const { data, error } = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
     });
-    if (error || !data.user) throw new Error("Fixture account creation failed");
+
+    const created = !error && Boolean(data.user);
+
+    if (!created) {
+      throw new Error("Fixture account creation failed");
+    }
+
     people.push(data.user.id);
+
     for (const org of role === "staff" ? tenants : [tenant]) {
       await db.query(
         "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values($1,$2,$3,$4,$5,true)",
@@ -79,11 +131,12 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         ],
       );
     }
+
     return { user: data.user.id, email };
   }
 
-  function as(session: typeof first, org = tenant) {
-    return createClient(api, anon, {
+  function as(session: typeof first, org: string = tenant) {
+    return createClient<Database>(api, anon, {
       ...options,
       accessToken: async () => session.token,
       global: { headers: { "x-asym-tenant": org } },
@@ -92,38 +145,56 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
 
   async function reads(session: typeof first) {
     const sizes = [];
-    for (const table of ["donors", "donations", "site_release_heads"]) {
+
+    for (const table of [
+      "donors",
+      "donations",
+      "site_release_heads",
+    ] satisfies (keyof Database["public"]["Tables"])[]) {
       const { data, error } = await as(session)
         .from(table)
         .select("tenant_id")
         .eq("tenant_id", tenant);
+
       expect(error?.code, table).toBeUndefined();
       sizes.push(data?.length);
     }
+
     return sizes;
   }
 
   async function writes() {
-    return (
-      await db.query(
-        "select (select count(*) from public.sites where tenant_id=any($1)) sites, (select count(*) from public.audit_logs where tenant_id=any($1)) audits, (select array_agg(display_name order by tenant_id) from public.donor_account_brands where tenant_id=any($1)) brands",
-        [tenants],
-      )
-    ).rows;
+    return readRows(
+      (
+        await db.query(
+          "select (select count(*) from public.sites where tenant_id=any($1)) sites, (select count(*) from public.audit_logs where tenant_id=any($1)) audits, (select array_agg(display_name order by tenant_id) from public.donor_account_brands where tenant_id=any($1)) brands",
+          [tenants],
+        )
+      ).rows,
+    );
   }
 
-  beforeAll(async () => {
+  async function connectToStack() {
     if (
       !["localhost", "127.0.0.1", "[::1]"].includes(new URL(api).hostname) ||
       !isLoopbackDatabaseUrl(database)
-    )
+    ) {
       throw new Error("This fixture requires a loopback stack");
+    }
+
     await db.connect();
     connected = true;
+
     const guard = await db.query(
       "select to_regprocedure('private.require_fresh_staff_proof(uuid,uuid)') is not null as installed",
     );
-    expect(guard.rows[0].installed).toBe(true);
+
+    expect(readRow(guard.rows[0]).installed).toBe(true);
+  }
+
+  beforeAll(async () => {
+    await connectToStack();
+
     for (const org of tenants) {
       await db.query(
         "insert into public.tenants(id,name,slug) values($1,'Session fixture',$2)",
@@ -134,9 +205,10 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         [org],
       );
     }
+
     const account = await identity("staff");
     staff = account.user;
-    email = account.email;
+    staffEmail = account.email;
     second = await signIn(account.email);
 
     const party = randomUUID();
@@ -170,15 +242,21 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     );
   });
 
-  beforeEach(async () => {
-    first = await signIn(email);
+  async function startDistinctSession() {
+    first = await signIn(staffEmail);
     expect(first.id).not.toBe(second.id);
-  });
+  }
+
+  beforeEach(startDistinctSession);
 
   afterAll(async () => {
-    if (!connected) return;
+    if (!connected) {
+      return;
+    }
+
     try {
       await db.query("begin");
+
       for (const table of [
         "private.staff_session_proofs",
         "public.site_release_heads",
@@ -201,6 +279,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
           tenants,
         ]);
       }
+
       await db.query("delete from auth.users where id=any($1)", [people]);
       await db.query("delete from public.tenants where id=any($1)", [tenants]);
       await db.query("commit");
@@ -210,21 +289,26 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   });
 
   it("does not use a proof from another organization, another session, or more than ten minutes ago", async () => {
-    expect(await reads(first)).toEqual([1, 1, 1]);
+    await expect(reads(first)).resolves.toEqual([1, 1, 1]);
+
     const record = await db.query(
       "select public.record_staff_proof($1,$2,$3,'password') proved",
       [staff, first.id, tenant],
     );
-    expect(record.rows[0].proved).toBe(true);
+
+    expect(readRow(record.rows[0]).proved).toBe(true);
+
     const brand = (session: typeof first, org: string, name: string) =>
       as(session, org).rpc("set_account_brand", {
         p_tenant_id: org,
         p_display_name: name,
       });
+
     expect(
       (await brand(first, tenant, "Proved fixture")).error?.code,
     ).toBeUndefined();
     const before = await writes();
+
     for (const [session, org] of [
       [first, other],
       [second, tenant],
@@ -233,6 +317,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         { code: "42501", hint: "FRESH_PROOF_REQUIRED" },
       );
     }
+
     await db.query(
       "update private.staff_session_proofs set proved_at=clock_timestamp()-interval '10 minutes 1 second' where session_id=$1",
       [first.id],
@@ -241,7 +326,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       code: "42501",
       hint: "FRESH_PROOF_REQUIRED",
     });
-    expect(await writes()).toEqual(before);
+    await expect(writes()).resolves.toEqual(before);
   });
 
   it.each(["absolute", "idle", "unseen", "ended", "signed out"])(
@@ -255,16 +340,21 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         "insert into private.staff_sessions(session_id,last_seen_at) values($1,clock_timestamp()) on conflict(session_id) do update set last_seen_at=excluded.last_seen_at,ended_at=null",
         [first.id],
       );
-      if (ending === "absolute")
+
+      if (ending === "absolute") {
         await db.query(
           "update auth.sessions set created_at=clock_timestamp()-interval '12 hours 1 minute' where id=$1",
           [first.id],
         );
-      if (ending === "idle")
+      }
+
+      if (ending === "idle") {
         await db.query(
           "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id=$1",
           [first.id],
         );
+      }
+
       if (ending === "unseen") {
         await db.query(
           "delete from private.staff_sessions where session_id=$1",
@@ -275,21 +365,28 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
           [first.id],
         );
       }
-      if (ending === "ended")
+
+      if (ending === "ended") {
         await db.query(
           "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
           [first.id],
         );
-      if (ending === "signed out") {
-        const { error } = await createClient(
-          api,
-          service,
-          options,
-        ).auth.admin.signOut(first.token, "local");
-        expect(error?.status).toBeUndefined();
       }
+
+      const signOut =
+        ending === "signed out"
+          ? await createClient<Database>(
+              api,
+              service,
+              options,
+            ).auth.admin.signOut(first.token, "local")
+          : undefined;
+
+      expect(signOut?.error).toBe(ending === "signed out" ? null : undefined);
+
       const before = await writes();
-      const commands: Record<string, Record<string, unknown>> = {
+
+      const commands = {
         create_crm_note: {
           p_idempotency_key: null,
           p_title: null,
@@ -318,20 +415,26 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         approve_ministry_update: { p_post_id: null, p_version: null },
         delete_media_asset: { p_asset_id: null },
         contain_media_asset: { p_asset_id: null, p_reason: null },
-      };
-      for (const [name, args] of Object.entries(commands)) {
-        const { error } = await as(first).rpc(name, {
-          ...args,
-          p_tenant_id: tenant,
-        });
+      } satisfies Commands<"p_tenant_id">;
+
+      for (const { name, args } of commandEntries(commands)) {
+        const { error } = await as(first).rpc(
+          name,
+          rpcArgs(name, {
+            ...args,
+            p_tenant_id: tenant,
+          }),
+        );
+
         expect(error, name).toMatchObject({
           code: "42501",
           hint: "SESSION_EXPIRED",
           message: "Staff verification required.",
         });
       }
-      expect(await reads(first)).toEqual([0, 0, 0]);
-      expect(await writes()).toEqual(before);
+
+      await expect(reads(first)).resolves.toEqual([0, 0, 0]);
+      await expect(writes()).resolves.toEqual(before);
     },
   );
 
@@ -343,37 +446,44 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         and c.prosrc ilike '%tenant_guard.begin_human_command(%'
         and strpos(lower(p.prosrc),'tenant_guard.'||c.proname||'(') > strpos(lower(p.prosrc),'authz.current_tenant_id()'))
       order by p.proname`);
-    expect(wrappers.rows.map((row) => row.proname)).toEqual(
+
+    expect(readRows(wrappers.rows).map((row) => row.proname)).toEqual(
       Object.keys(careCalls).sort(),
     );
+
     const state = async () =>
-      (
-        await db.query(
-          `select
+      readRow(
+        (
+          await db.query(
+            `select
       (select count(*) from public.member_care_activities where missionary_id=$1) as activities,
       (select count(*) from public.member_care_private_notes where missionary_id=$1) as notes,
       (select count(*) from public.member_care_goals where missionary_id=$1) as goals,
       (select count(*) from public.member_care_requirements where missionary_id=$1) as requirements,
       (select manual_attention from public.missionaries where id=$1) as flagged`,
-          [worker],
-        )
-      ).rows[0];
+            [worker],
+          )
+        ).rows[0],
+      );
+
     const before = await state();
     await db.query(
       "update auth.sessions set created_at=clock_timestamp()-interval '13 hours' where id=$1",
       [first.id],
     );
-    for (const [name, args] of Object.entries(careCalls)) {
+
+    for (const { name, args } of commandEntries(careCalls)) {
       const { error } = await as(first).rpc(name, {
         p_personnel_id: worker,
         ...args,
       });
+
       expect(error, name).toMatchObject({
         code: "42501",
         hint: null,
         message: "Member care writes require an active tenant assignment.",
       });
-      expect(await state(), name).toEqual(before);
+      await expect(state(), name).resolves.toEqual(before);
     }
   });
 
@@ -387,15 +497,20 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         [session.id],
       );
       const client = as(session);
-      const { data, error } = await client.rpc("resolve_command_assignment", {
+
+      const assignment = await client.rpc("resolve_command_assignment", {
         p_tenant_id: tenant,
       });
-      expect(error?.code).toBeUndefined();
+
+      expect(assignment.error?.code).toBeUndefined();
+      const data = z.object({ role: z.string() }).parse(assignment.data);
       expect(data.role).toBe(role);
+
       const read = await client
         .from("field_policies")
         .select("visible")
         .limit(1);
+
       expect(read.error?.code).toBeUndefined();
       expect(read.data).toHaveLength(1);
     },

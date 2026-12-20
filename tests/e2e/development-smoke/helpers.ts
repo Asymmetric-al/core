@@ -1,9 +1,18 @@
-import {
-  expect,
-  type Locator,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { z } from "zod";
+
+type LoginPathOrOptions =
+  | string
+  | {
+      targetPath?: string;
+      authenticatedMarker?: AuthMarker;
+    }
+  | undefined;
+
+function isStringValue(value: LoginPathOrOptions): value is string {
+  return z.string().safeParse(value).success;
+}
 
 /**
  * A positive authenticated-state marker. Each surface passes one of these in
@@ -15,16 +24,24 @@ import {
 export type AuthMarker = (page: Page) => Locator;
 
 type AuthResponse = { method: string; status: number; url: string };
+
 const authResponses = new WeakMap<Page, AuthResponse[]>();
 
 /** Observe only bounded request metadata, never headers, cookies or bodies. */
 export function observeAuthenticationRequests(page: Page): void {
-  if (authResponses.has(page)) return;
+  if (authResponses.has(page)) {
+    return;
+  }
+
   const responses: AuthResponse[] = [];
   authResponses.set(page, responses);
   page.on("response", (response) => {
     const request = response.request();
-    if (!["document", "fetch", "xhr"].includes(request.resourceType())) return;
+
+    if (!["document", "fetch", "xhr"].includes(request.resourceType())) {
+      return;
+    }
+
     try {
       const url = new URL(response.url());
       responses.push({
@@ -32,7 +49,10 @@ export function observeAuthenticationRequests(page: Page): void {
         status: response.status(),
         url: `${url.origin}${url.pathname}`,
       });
-      if (responses.length > 50) responses.shift();
+
+      if (responses.length > 50) {
+        responses.shift();
+      }
     } catch {
       // Non-URL responses cannot contribute safe navigation evidence.
     }
@@ -64,6 +84,7 @@ export function getQaCredentials(): QaCredentials {
       "Missing QA_TEST_EMAIL. Set it in .claude/settings.local.json (env object).",
     );
   }
+
   if (!password) {
     throw new Error(
       "Missing QA_TEST_PASSWORD. Set it in .claude/settings.local.json (env object).",
@@ -95,6 +116,7 @@ async function fillLoginFields(
     .getByLabel(/email/i)
     .or(page.locator('input[type="email"]'))
     .first();
+
   const passwordInput = page
     .getByLabel(/password/i)
     .or(page.locator('input[type="password"]:not([aria-hidden="true"])'))
@@ -117,6 +139,7 @@ async function clickSubmit(page: Page): Promise<void> {
   const submit = page
     .getByRole("button", { name: /^(sign in|log ?in)$/i })
     .first();
+
   await submit.click();
 }
 
@@ -129,7 +152,7 @@ async function rejectionVisible(page: Page): Promise<boolean> {
     return await page
       .getByText(/invalid login credentials/i)
       .first()
-      .isVisible({ timeout: 3_000 });
+      .isVisible();
   } catch {
     return false;
   }
@@ -159,15 +182,16 @@ async function waitForAuthenticatedState(
     // Wait for URL to leave /login first (fast signal that the submit
     // request resolved), then wait for the positive authenticated marker.
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-      timeout: Math.max(1_000, deadline - Date.now()),
+      timeout: Math.max(1000, deadline - Date.now()),
     });
     await options
       .authenticatedMarker(page)
       .first()
       .waitFor({
         state: "visible",
-        timeout: Math.max(1_000, deadline - Date.now()),
+        timeout: Math.max(1000, deadline - Date.now()),
       });
+
     // If we got the marker but the URL has since bounced back, that's still a
     // failure — the marker may have rendered transiently before the redirect.
     if (isOnLoginRoute(page)) {
@@ -175,15 +199,17 @@ async function waitForAuthenticatedState(
         "Authenticated marker appeared but page bounced back to /login.",
       );
     }
+
     return;
   }
 
   // No marker: the URL must leave /login and stay off it for a short window.
-  const stabilityWindowMs = options.stabilityWindowMs ?? 2_500;
+  const stabilityWindowMs = options.stabilityWindowMs ?? 2500;
+
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-      timeout: Math.max(1_000, remaining),
+      timeout: Math.max(1000, remaining),
     });
 
     const bouncedBack = await page
@@ -195,8 +221,9 @@ async function waitForAuthenticatedState(
 
     if (!bouncedBack) {
       await page
-        .waitForLoadState("domcontentloaded", { timeout: 5_000 })
-        .catch(() => {});
+        .waitForLoadState("domcontentloaded", { timeout: 5000 })
+        .catch(() => undefined);
+
       return;
     }
   }
@@ -231,12 +258,15 @@ export async function loginThroughForm(
         authenticatedMarker,
         timeoutMs: 25_000,
       });
+
       return;
     } catch {
       // First attempt: fall through to retry. Second attempt: handled below.
     }
 
-    if (attempt === 2) break;
+    if (attempt === 2) {
+      break;
+    }
 
     // Decide whether retry is sensible. If the app surfaced a rejection
     // toast, give it one more clean attempt. If we're back on /login without
@@ -245,7 +275,10 @@ export async function loginThroughForm(
     // different kind of failure; do not loop.
     const rejected = await rejectionVisible(page);
     const stillOnLogin = isOnLoginRoute(page);
-    if (!rejected && !stillOnLogin) break;
+
+    if (!rejected && !stillOnLogin) {
+      break;
+    }
   }
 
   if (isOnLoginRoute(page)) {
@@ -291,10 +324,11 @@ export async function ensureAuthenticated(
       },
 ): Promise<void> {
   observeAuthenticationRequests(page);
-  const options =
-    typeof pathOrOptions === "string"
-      ? { targetPath: pathOrOptions }
-      : (pathOrOptions ?? {});
+
+  const options = isStringValue(pathOrOptions)
+    ? { targetPath: pathOrOptions }
+    : (pathOrOptions ?? {});
+
   const targetPath = options.targetPath ?? "/";
 
   await page.goto(targetPath);
@@ -304,14 +338,14 @@ export async function ensureAuthenticated(
   // post-goto race where `page.goto()` resolves before the unauthenticated
   // middleware redirect to `/login` fires.
   for (let cycle = 1; cycle <= 2; cycle += 1) {
-    await page.waitForLoadState("domcontentloaded").catch(() => {});
+    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
     // Give any in-flight unauthenticated redirect a chance to manifest before
     // sampling the URL, without using a fixed sleep.
     await page
       .waitForURL((url) => url.pathname.startsWith("/login"), {
         timeout: 300,
       })
-      .catch(() => {});
+      .catch(() => undefined);
 
     if (isOnLoginRoute(page)) {
       await loginThroughForm(page, {
@@ -328,11 +362,14 @@ export async function ensureAuthenticated(
           .first()
           .waitFor({ state: "visible", timeout: 15_000 });
         break;
-      } catch (err) {
+      } catch (error) {
         // If the wait failed because the page redirected to /login, loop and
         // run the login form on the next cycle. Otherwise the failure is real.
-        if (isOnLoginRoute(page) && cycle === 1) continue;
-        throw err;
+        if (isOnLoginRoute(page) && cycle === 1) {
+          continue;
+        }
+
+        throw error;
       }
     }
 
@@ -348,6 +385,7 @@ export async function assertNoVisibleLoginPrompt(page: Page): Promise<void> {
   const visiblePassword = page.locator(
     'input[type="password"]:visible:not([aria-hidden="true"])',
   );
+
   await expect(visiblePassword).toHaveCount(0);
 }
 
@@ -357,7 +395,10 @@ export async function assertNoVisibleLoginPrompt(page: Page): Promise<void> {
  * are not flagged here.
  */
 export async function assertNoErrorBanner(page: Page): Promise<void> {
-  const alerts = page.locator('[role="alert"]:has(:not(:empty))');
+  const alerts = page.locator('[role="alert"]:not(#__next-route-announcer__)', {
+    hasText: /\S/,
+  });
+
   await expect(alerts).toHaveCount(0);
 }
 
@@ -376,7 +417,9 @@ export async function collectFailureEvidence(
   page: Page,
   testInfo: TestInfo,
 ): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
+  if (testInfo.status === testInfo.expectedStatus) {
+    return;
+  }
 
   const evidence = await page
     .evaluate(() => ({
@@ -385,12 +428,13 @@ export async function collectFailureEvidence(
       heading:
         document.querySelector("h1,h2,h3")?.textContent?.trim().slice(0, 120) ??
         null,
-      visiblePasswordInputs: Array.from(
-        document.querySelectorAll('input[type="password"]'),
-      ).filter((el) => {
-        const e = el as HTMLElement;
-        return !!(e.offsetWidth || e.offsetHeight);
-      }).length,
+      visiblePasswordInputs: [
+        ...document.querySelectorAll('input[type="password"]'),
+      ].filter(
+        (el) =>
+          el instanceof HTMLElement &&
+          Boolean(el.offsetWidth || el.offsetHeight),
+      ).length,
     }))
     .catch(() => ({
       url: null,

@@ -8,11 +8,8 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import {
-  inventorySelects,
-  inventorySelectsInSource,
-  type SelectSite,
-} from "./select-inventory";
+import { inventorySelects, inventorySelectsInSource } from "./select-inventory";
+import type { SelectSite } from "./select-inventory";
 
 const one = (source: string): SelectSite[] =>
   inventorySelectsInSource("pkg/file.ts", source);
@@ -26,6 +23,7 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites).toEqual([
       {
         file: "pkg/file.ts",
@@ -38,23 +36,24 @@ describe("inventorySelectsInSource", () => {
     ]);
   });
 
-  it("resolves a same-file const, a template and a ${CONST} substitution", () => {
+  it(`resolves a same-file const, a template and a \${CONST} substitution`, () => {
     const sites = one(
       [
         'const DONOR = "id, name";',
         "const TASK_SELECT = `",
         "  id,",
-        "  donor:donors!missionary_tasks_donor_id_fkey(${DONOR})",
+        `  donor:donors!missionary_tasks_donor_id_fkey(\${DONOR})`,
         "` as const;",
         'const read = (c) => c.from("missionary_tasks").select(TASK_SELECT);',
       ].join("\n"),
     );
+
     expect(sites).toHaveLength(1);
     expect(sites[0]).toMatchObject({
       table: "missionary_tasks",
       line: 6,
     });
-    expect(sites[0]?.select?.replace(/\s+/g, "")).toBe(
+    expect(sites[0]?.select?.replaceAll(/\s+/g, "")).toBe(
       "id,donor:donors!missionary_tasks_donor_id_fkey(id,name)",
     );
   });
@@ -66,6 +65,7 @@ describe("inventorySelectsInSource", () => {
         'export const load = (c) => c.from("pdf_templates").select(COLUMNS).limit(5);',
       ].join("\n"),
     );
+
     expect(sites[0]).toMatchObject({
       table: "pdf_templates",
       select: "id, tenant_id, name",
@@ -82,6 +82,7 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites).toEqual([
       expect.objectContaining({
         line: 2,
@@ -110,12 +111,16 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites.map((s) => [s.line, s.table, s.select])).toEqual([
       [2, null, "id"],
       [3, "donors", null],
       [4, null, "id"],
     ]);
-    for (const site of sites) expect(site.unresolved).toMatch(/\S/);
+
+    for (const site of sites) {
+      expect(site.unresolved).toMatch(/\S/);
+    }
   });
 
   it("ignores rpc() selects and .select calls that are not Supabase chains", () => {
@@ -128,12 +133,14 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites).toEqual([]);
   });
 });
 
 describe("inventorySelects (files)", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "al2708-inventory-"));
+
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it("follows a relative named import to an exported const", () => {
@@ -175,12 +182,15 @@ describe("the real packages/api inventory", () => {
         s.table === "post_comments" &&
         s.select?.includes("posts!post_comments_same_tenant_post_fkey"),
     );
+
     expect(disambiguated.length).toBeGreaterThan(0);
+
     const portal = sites.filter(
       (s) =>
         s.file === "packages/api/src/missionary-portal/service.ts" &&
         s.table === "donor_pledges",
     );
+
     expect(
       portal.length,
       "Home reads legacy gifts through the missionary_own_legacy_gifts RPC since AL-2671 lane A4, which this inventory leaves to the real-stack suites; its pledges select stays a .from() chain",

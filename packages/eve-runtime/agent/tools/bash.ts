@@ -7,12 +7,10 @@ import {
 } from "@asym/api/eve/sandbox";
 import { defineTool } from "eve/tools";
 import { bash } from "eve/tools/defaults";
+import { z } from "zod";
 
 import { resolveSandboxClientContext } from "../../src/session-client-registry";
-
-interface BashInput {
-  command: string;
-}
+import { isNumber, isObjectValue } from "../../src/value-guards";
 
 interface BashOutput {
   exitCode: number;
@@ -21,16 +19,12 @@ interface BashOutput {
   truncated: boolean;
 }
 
-function parseBashInput(input: unknown): BashInput | null {
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    "command" in input &&
-    typeof input.command === "string"
-  ) {
-    return { command: input.command };
-  }
-  return null;
+const bashInput = z.object({ command: z.string() });
+
+function hasNumericExitCode(output: unknown): output is { exitCode: number } {
+  return (
+    isObjectValue(output) && "exitCode" in output && isNumber(output.exitCode)
+  );
 }
 
 function blockedOutput(message: string): BashOutput {
@@ -43,17 +37,22 @@ function blockedOutput(message: string): BashOutput {
 }
 
 export function createEveBashTool(
-  executeBash: typeof bash.execute = bash.execute,
+  executeBash: typeof bash.execute = (toolInput, ctx) =>
+    bash.execute(toolInput, ctx),
 ) {
   return defineTool({
     ...bash,
     approval({ toolInput }) {
-      const input = parseBashInput(toolInput);
-      if (!input) {
+      const parsed = bashInput.safeParse(toolInput);
+
+      if (!parsed.success) {
         return { type: "denied", reason: "Invalid sandbox command input." };
       }
 
+      const input = parsed.data;
+
       const scan = scanEveSandboxCommand(input.command);
+
       if (hasBlockingSandboxFinding(scan)) {
         return {
           type: "denied",
@@ -61,6 +60,7 @@ export function createEveBashTool(
             "The command references material that may never enter the sandbox.",
         };
       }
+
       // Arbitrary shell syntax can obscure filesystem targets through expansion,
       // command substitution, cwd changes, and executable behavior. Eve 0.25.1
       // has no transactional sandbox primitive that could safely resolve those
@@ -68,12 +68,16 @@ export function createEveBashTool(
       return "user-approval";
     },
     async execute(rawInput, ctx) {
-      const input = parseBashInput(rawInput);
-      if (!input) {
+      const parsed = bashInput.safeParse(rawInput);
+
+      if (!parsed.success) {
         return blockedOutput("Invalid sandbox command input.");
       }
 
+      const input = parsed.data;
+
       const scan = scanEveSandboxCommand(input.command);
+
       if (hasBlockingSandboxFinding(scan)) {
         return blockedOutput(
           "Sandbox paused: the command references forbidden sensitive material.",
@@ -81,15 +85,19 @@ export function createEveBashTool(
       }
 
       const sandbox = await ctx.getSandbox();
+
       const clientCtx = await resolveSandboxClientContext({
         auth: ctx.session.auth?.current,
         rootSessionId: ctx.session.parent?.rootSessionId,
         sessionId: ctx.session.id,
       });
+
       const decision = await resolveEveSandboxNetworkDecision(clientCtx);
+
       if (!decision.allowed) {
         return blockedOutput(`Sandbox paused: ${decision.reason}.`);
       }
+
       try {
         await sandbox.setNetworkPolicy(decision.networkPolicy);
       } catch {
@@ -99,9 +107,11 @@ export function createEveBashTool(
       }
 
       const runId = crypto.randomUUID();
+
       const findings = scan.findings.map(
         (finding) => `${finding.kind}:${finding.rule}`,
       );
+
       const auditStarted = await recordEveSandboxAction({
         ...clientCtx,
         action: "command",
@@ -115,6 +125,7 @@ export function createEveBashTool(
           ? "sandbox-command-with-egress"
           : "sandbox-command",
       });
+
       if (!auditStarted) {
         try {
           await sandbox.setNetworkPolicy("deny-all");
@@ -123,16 +134,20 @@ export function createEveBashTool(
             "Sandbox paused: the network could not be returned to deny-all.",
           );
         }
+
         return blockedOutput("Sandbox paused: command audit is unavailable.");
       }
 
       try {
-        const output = (await executeBash(input, ctx)) as BashOutput;
+        const output = await executeBash(input, ctx);
+
         // The delegated tool is not guaranteed to return a numeric exitCode.
         // Treat a missing one as success, since a genuine failure throws and is
         // recorded by the catch below; assuming failure would mislabel the trail.
-        const exitCode =
-          typeof output?.exitCode === "number" ? output.exitCode : undefined;
+        const exitCode = hasNumericExitCode(output)
+          ? output.exitCode
+          : undefined;
+
         await recordEveSandboxAction({
           ...clientCtx,
           action: "command",
@@ -147,6 +162,7 @@ export function createEveBashTool(
             ? "sandbox-command-with-egress"
             : "sandbox-command",
         });
+
         return output;
       } catch (error) {
         await recordEveSandboxAction({

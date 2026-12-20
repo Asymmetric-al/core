@@ -63,10 +63,13 @@ export const emailTemplateSavedAnswerSchema = z.object({
 });
 
 export type EmailTemplateRowAnswer = z.infer<typeof emailTemplateRowSchema>;
+
 export type EmailTemplateVersionRowAnswer = z.infer<
   typeof emailTemplateVersionRowSchema
 >;
+
 export type EmailTemplatesAnswer = z.infer<typeof emailTemplatesAnswerSchema>;
+
 export type EmailTemplateSavedAnswer = z.infer<
   typeof emailTemplateSavedAnswerSchema
 >;

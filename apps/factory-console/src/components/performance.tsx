@@ -32,71 +32,186 @@ import { duration } from "../lib/contracts";
 import type { Delivery, PerformanceView, Statistic } from "../lib/performance";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table/tanstack";
 
-export function Performance({ active }: { active: boolean }) {
-  const { scope, paused, now } = useConsole();
-  const read = usePerformance(scope, { paused, active });
-  const view = read.data ?? null;
-  // Measured on the browser clock from when this read arrived.
-  const stale = Boolean(
-    view && now && now - read.dataUpdatedAt > 2 * PERFORMANCE_REFRESH_MS,
-  );
+type PerformanceRead = PerformanceView & {
+  malformed: { name: string; reason: string }[];
+};
+
+function StatisticText({ value, min }: { value: Statistic; min: number }) {
+  if (!value.enough || value.median === null) {
+    return (
+      <span>
+        Not enough history: {value.n} of {min} comparable verified deliveries.
+        {value.latestAt ? (
+          <>
+            {" "}
+            Latest <Ago value={value.latestAt} />.
+          </>
+        ) : null}
+      </span>
+    );
+  }
+
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {stale && !read.isError ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <p className="text-sm text-muted-foreground">
-            This observation is stale; refresh before relying on it.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={read.isFetching}
-            onClick={() => void read.refetch()}
-          >
-            <RefreshCw aria-hidden="true" />
-            Refresh performance
-          </Button>
-        </div>
+    <span>
+      Median {duration(value.median)}; middle half {duration(value.low)} to{" "}
+      {duration(value.high)} (n = {value.n}
+      {value.latestAt ? (
+        <>
+          , latest <Ago value={value.latestAt} />
+        </>
       ) : null}
-      {read.isError ? (
-        <ErrorNote>
-          <p className="font-medium">Performance could not be read</p>
-          <p>{failureText(read.error)}</p>
-          {view ? (
-            <p className="text-xs">
-              Showing the last observation, from{" "}
-              <When value={view.observedAt} />.
-            </p>
-          ) : null}
-          <div className="mt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={read.isFetching}
-              onClick={() => void read.refetch()}
-            >
-              <RotateCcw aria-hidden="true" />
-              Retry
-            </Button>
-          </div>
-        </ErrorNote>
+      )
+    </span>
+  );
+}
+
+function VerifiedCell({ row }: { row: Delivery }) {
+  return row.verified ? (
+    <StatusBadge value="PASS" label="verified" />
+  ) : (
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      <StatusBadge value="waiting" label="not verified" />
+      <span className="block max-w-64 whitespace-normal break-words text-xs text-muted-foreground">
+        {row.reason}
+      </span>
+    </span>
+  );
+}
+
+function OutcomeCell({ row }: { row: Delivery }) {
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <StatusBadge value={row.outcome} />
+      {row.mergedOutside ? (
+        <span className="text-xs text-muted-foreground">
+          merged outside the factory
+        </span>
       ) : null}
-      {view ? (
-        <PerformanceBody view={view} />
-      ) : read.isPending && read.fetchStatus !== "idle" ? (
-        <LoadingRows label="Loading performance…" rows={6} />
-      ) : !read.isError ? (
-        <Unavailable>Performance has not been read yet.</Unavailable>
+    </span>
+  );
+}
+
+const DELIVERY_COLUMNS: ColumnDef<Delivery>[] = [
+  {
+    id: "issue",
+    accessorFn: (row) => row.issue,
+    header: "Issue",
+    cell: ({ row }) => <IssueButton issue={row.original.issue} />,
+    enableHiding: false,
+    meta: { label: "Issue" },
+  },
+  {
+    id: "outcome",
+    accessorFn: (row) => row.outcome,
+    header: "Outcome",
+    cell: ({ row }) => <OutcomeCell row={row.original} />,
+    meta: { label: "Outcome" },
+  },
+  {
+    id: "verified",
+    accessorFn: (row) => (row.verified ? 1 : 0),
+    header: "Evidence",
+    cell: ({ row }) => <VerifiedCell row={row.original} />,
+    meta: { label: "Evidence" },
+  },
+  {
+    id: "cycle",
+    accessorFn: (row) => row.cycleMs ?? -1,
+    header: "Cycle",
+    cell: ({ row }) => (
+      <span className="text-sm">{duration(row.original.cycleMs)}</span>
+    ),
+    meta: { label: "Cycle" },
+  },
+  {
+    id: "wait",
+    accessorFn: (row) => row.waitMs ?? -1,
+    header: "Between rounds",
+    cell: ({ row }) => (
+      <span className="text-sm">{duration(row.original.waitMs)}</span>
+    ),
+    meta: { label: "Between rounds" },
+  },
+  {
+    id: "rework",
+    accessorFn: (row) => row.repairRounds,
+    header: "Repair rounds",
+    cell: ({ row }) => (
+      <span className="text-sm">
+        {row.original.repairRounds} of {row.original.rounds}
+      </span>
+    ),
+    meta: { label: "Repair rounds" },
+  },
+  {
+    id: "at",
+    accessorFn: (row) => row.at ?? "",
+    header: "Reached",
+    cell: ({ row }) => (
+      <span className="text-sm">
+        <Ago value={row.original.at} />
+      </span>
+    ),
+    meta: { label: "Reached" },
+  },
+  {
+    id: "pr",
+    accessorFn: (row) => row.pr?.number ?? 0,
+    header: "PR",
+    cell: ({ row }) =>
+      row.original.pr ? (
+        <ExternalLink href={row.original.pr.url}>
+          PR #{row.original.pr.number}
+        </ExternalLink>
+      ) : (
+        <span className="text-sm text-muted-foreground">None</span>
+      ),
+    meta: { label: "PR" },
+  },
+];
+
+const DELIVERY_TABLE = {
+  enableRowSelection: false,
+  enableViewToggle: false,
+  defaultViewMode: "table" as const,
+};
+
+function DeliveryCard({ row }: { row: Delivery }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <IssueButton issue={row.issue} />
+        <OutcomeCell row={row} />
+      </div>
+      <VerifiedCell row={row} />
+      <dl className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-1">
+        <dt className="text-muted-foreground">Cycle</dt>
+        <dd>{duration(row.cycleMs)}</dd>
+        <dt className="text-muted-foreground">Between rounds</dt>
+        <dd>{duration(row.waitMs)}</dd>
+        <dt className="text-muted-foreground">Repair rounds</dt>
+        <dd>
+          {row.repairRounds} of {row.rounds}
+        </dd>
+        <dt className="text-muted-foreground">Owner</dt>
+        <dd className="break-all">
+          <Mono>{row.owner}</Mono>
+        </dd>
+      </dl>
+      {row.pr ? (
+        <ExternalLink href={row.pr.url}>PR #{row.pr.number}</ExternalLink>
       ) : null}
     </div>
   );
 }
 
-function PerformanceBody({
-  view,
-}: {
-  view: PerformanceView & { malformed: { name: string; reason: string }[] };
-}) {
+const DELIVERY_CARD = {
+  renderCard: (row: { original: Delivery }) => (
+    <DeliveryCard row={row.original} />
+  ),
+};
+
+function PerformanceBody({ view }: { view: PerformanceRead }) {
   return (
     <>
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
@@ -237,175 +352,88 @@ function PerformanceBody({
   );
 }
 
-function StatisticText({ value, min }: { value: Statistic; min: number }) {
-  if (!value.enough || value.median === null)
-    return (
-      <span>
-        Not enough history: {value.n} of {min} comparable verified deliveries.
-        {value.latestAt ? (
-          <>
-            {" "}
-            Latest <Ago value={value.latestAt} />.
-          </>
-        ) : null}
-      </span>
-    );
-  return (
-    <span>
-      Median {duration(value.median)}; middle half {duration(value.low)} to{" "}
-      {duration(value.high)} (n = {value.n}
-      {value.latestAt ? (
-        <>
-          , latest <Ago value={value.latestAt} />
-        </>
-      ) : null}
-      )
-    </span>
+function PerformanceContent({
+  view,
+  loading,
+  failed,
+}: {
+  view: PerformanceRead | null;
+  loading: boolean;
+  failed: boolean;
+}) {
+  if (view) {
+    return <PerformanceBody view={view} />;
+  }
+
+  if (loading) {
+    return <LoadingRows label="Loading performance…" rows={6} />;
+  }
+
+  return failed ? null : (
+    <Unavailable>Performance has not been read yet.</Unavailable>
   );
 }
 
-function VerifiedCell({ row }: { row: Delivery }) {
-  return row.verified ? (
-    <StatusBadge value="PASS" label="verified" />
-  ) : (
-    <span className="flex min-w-0 flex-col items-start gap-1">
-      <StatusBadge value="waiting" label="not verified" />
-      <span className="block max-w-64 whitespace-normal break-words text-xs text-muted-foreground">
-        {row.reason}
-      </span>
-    </span>
+export function Performance({ active }: { active: boolean }) {
+  const { scope, paused, now } = useConsole();
+  const read = usePerformance(scope, { paused, active });
+  const view = read.data ?? null;
+
+  // Measured on the browser clock from when this read arrived.
+  const stale = Boolean(
+    view && now && now - read.dataUpdatedAt > 2 * PERFORMANCE_REFRESH_MS,
   );
-}
 
-function OutcomeCell({ row }: { row: Delivery }) {
+  const refresh = () => {
+    read.refetch().catch(globalThis.reportError);
+  };
+
   return (
-    <span className="flex flex-col items-start gap-1">
-      <StatusBadge value={row.outcome} />
-      {row.mergedOutside ? (
-        <span className="text-xs text-muted-foreground">
-          merged outside the factory
-        </span>
+    <div className="flex min-w-0 flex-col gap-6">
+      {stale && !read.isError ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="text-sm text-muted-foreground">
+            This observation is stale; refresh before relying on it.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={read.isFetching}
+            onClick={refresh}
+          >
+            <RefreshCw aria-hidden="true" />
+            Refresh performance
+          </Button>
+        </div>
       ) : null}
-    </span>
-  );
-}
-
-const DELIVERY_COLUMNS: ColumnDef<Delivery>[] = [
-  {
-    id: "issue",
-    accessorFn: (row) => row.issue,
-    header: "Issue",
-    cell: ({ row }) => <IssueButton issue={row.original.issue} />,
-    enableHiding: false,
-    meta: { label: "Issue" },
-  },
-  {
-    id: "outcome",
-    accessorFn: (row) => row.outcome,
-    header: "Outcome",
-    cell: ({ row }) => <OutcomeCell row={row.original} />,
-    meta: { label: "Outcome" },
-  },
-  {
-    id: "verified",
-    accessorFn: (row) => (row.verified ? 1 : 0),
-    header: "Evidence",
-    cell: ({ row }) => <VerifiedCell row={row.original} />,
-    meta: { label: "Evidence" },
-  },
-  {
-    id: "cycle",
-    accessorFn: (row) => row.cycleMs ?? -1,
-    header: "Cycle",
-    cell: ({ row }) => (
-      <span className="text-sm">{duration(row.original.cycleMs)}</span>
-    ),
-    meta: { label: "Cycle" },
-  },
-  {
-    id: "wait",
-    accessorFn: (row) => row.waitMs ?? -1,
-    header: "Between rounds",
-    cell: ({ row }) => (
-      <span className="text-sm">{duration(row.original.waitMs)}</span>
-    ),
-    meta: { label: "Between rounds" },
-  },
-  {
-    id: "rework",
-    accessorFn: (row) => row.repairRounds,
-    header: "Repair rounds",
-    cell: ({ row }) => (
-      <span className="text-sm">
-        {row.original.repairRounds} of {row.original.rounds}
-      </span>
-    ),
-    meta: { label: "Repair rounds" },
-  },
-  {
-    id: "at",
-    accessorFn: (row) => row.at ?? "",
-    header: "Reached",
-    cell: ({ row }) => (
-      <span className="text-sm">
-        <Ago value={row.original.at} />
-      </span>
-    ),
-    meta: { label: "Reached" },
-  },
-  {
-    id: "pr",
-    accessorFn: (row) => row.pr?.number ?? 0,
-    header: "PR",
-    cell: ({ row }) =>
-      row.original.pr ? (
-        <ExternalLink href={row.original.pr.url}>
-          PR #{row.original.pr.number}
-        </ExternalLink>
-      ) : (
-        <span className="text-sm text-muted-foreground">None</span>
-      ),
-    meta: { label: "PR" },
-  },
-];
-
-const DELIVERY_TABLE = {
-  enableRowSelection: false,
-  enableViewToggle: false,
-  defaultViewMode: "table" as const,
-};
-
-const DELIVERY_CARD = {
-  renderCard: (row: { original: Delivery }) => (
-    <DeliveryCard row={row.original} />
-  ),
-};
-
-function DeliveryCard({ row }: { row: Delivery }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <IssueButton issue={row.issue} />
-        <OutcomeCell row={row} />
-      </div>
-      <VerifiedCell row={row} />
-      <dl className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-1">
-        <dt className="text-muted-foreground">Cycle</dt>
-        <dd>{duration(row.cycleMs)}</dd>
-        <dt className="text-muted-foreground">Between rounds</dt>
-        <dd>{duration(row.waitMs)}</dd>
-        <dt className="text-muted-foreground">Repair rounds</dt>
-        <dd>
-          {row.repairRounds} of {row.rounds}
-        </dd>
-        <dt className="text-muted-foreground">Owner</dt>
-        <dd className="break-all">
-          <Mono>{row.owner}</Mono>
-        </dd>
-      </dl>
-      {row.pr ? (
-        <ExternalLink href={row.pr.url}>PR #{row.pr.number}</ExternalLink>
+      {read.isError ? (
+        <ErrorNote>
+          <p className="font-medium">Performance could not be read</p>
+          <p>{failureText(read.error)}</p>
+          {view ? (
+            <p className="text-xs">
+              Showing the last observation, from{" "}
+              <When value={view.observedAt} />.
+            </p>
+          ) : null}
+          <div className="mt-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={read.isFetching}
+              onClick={refresh}
+            >
+              <RotateCcw aria-hidden="true" />
+              Retry
+            </Button>
+          </div>
+        </ErrorNote>
       ) : null}
+      <PerformanceContent
+        view={view}
+        loading={read.isPending && read.fetchStatus !== "idle"}
+        failed={read.isError}
+      />
     </div>
   );
 }

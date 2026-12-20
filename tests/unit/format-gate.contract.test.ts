@@ -1,25 +1,25 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const FORMAT = "oxfmt --no-error-on-unmatched-pattern --disable-nested-config";
 const PACKAGE_JSON_PATH = "package.json";
 const PRE_COMMIT_HOOK_PATH = ".husky/pre-commit";
 
-type PackageJson = {
-  scripts: Record<string, string>;
-  "lint-staged": Record<string, string[]>;
-};
-
 function isOxfmtCommand(command: string): boolean {
   return command.split(" ")[0] === "oxfmt";
 }
 
-const packageJson = JSON.parse(
-  readFileSync(PACKAGE_JSON_PATH, "utf8"),
-) as PackageJson;
+const packageJson = z
+  .looseObject({
+    scripts: z.record(z.string(), z.string()),
+    "lint-staged": z.record(z.string(), z.array(z.string())),
+  })
+  .parse(JSON.parse(readFileSync(PACKAGE_JSON_PATH, "utf-8")));
+
 const lintStagedConfig = packageJson["lint-staged"];
-const preCommitHook = readFileSync(PRE_COMMIT_HOOK_PATH, "utf8");
+const preCommitHook = readFileSync(PRE_COMMIT_HOOK_PATH, "utf-8");
 
 const globsRunningOxfmt = Object.entries(lintStagedConfig)
   .filter(([, commands]) => commands.some(isOxfmtCommand))
@@ -35,7 +35,9 @@ describe("format gate contract", () => {
   });
 
   it("ignores staged files Oxfmt cannot parse instead of failing the commit", () => {
-    const commands = lintStagedConfig["*"].filter(isOxfmtCommand);
+    const staged = lintStagedConfig["*"];
+    assert.isDefined(staged);
+    const commands = staged.filter(isOxfmtCommand);
 
     expect(commands).toHaveLength(1);
     expect(commands[0]).toBe(`${FORMAT} --check`);
@@ -67,7 +69,7 @@ describe("format gate contract", () => {
       "oxc.disableNestedConfig": true,
       "eslint.enable": false,
       "prettier.enable": false,
-      "typescript.tsdk": "node_modules/typescript/lib",
+      "js/ts.tsdk.path": "node_modules/typescript/lib",
     });
   });
 

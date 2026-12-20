@@ -16,21 +16,32 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 const ROOT = new URL("../../../../", import.meta.url);
+
 const read = (file: string) => {
   const path = new URL(file, ROOT);
   expect(existsSync(path), `${file} must exist (#2308)`).toBe(true);
-  return readFileSync(path, "utf8");
+
+  return readFileSync(path, "utf-8");
 };
 
 /** An allowlist row: a whole `count` and exactly that many line numbers. */
 const isAllowlistEntry = (
   e: unknown,
-): e is { kind: string; reason: string; count: number; lines: number[] } =>
+): e is {
+  file: string;
+  kind: string;
+  reason: string;
+  count: number;
+  lines: number[];
+} =>
   typeof e === "object" &&
   e !== null &&
+  "file" in e &&
+  typeof e.file === "string" &&
   "kind" in e &&
   typeof e.kind === "string" &&
   "reason" in e &&
@@ -51,50 +62,60 @@ describe("#2308 static contracts (A)", () => {
       );
     },
   );
+
   it("C11: API package exports the shared handler", () => {
     expect(
-      JSON.parse(read("packages/api/package.json")).exports["./upload/image"],
+      z
+        .object({ exports: z.object({ "./upload/image": z.string() }) })
+        .parse(JSON.parse(read("packages/api/package.json"))).exports[
+        "./upload/image"
+      ],
     ).toBe("./src/upload/image.ts");
   });
-  it.each(["donor"])("C11: runtime map has the %s upload row", (app) => {
-    const rows = read("docs/guides/architecture/runtime-map.md")
-      .split("\n")
-      .filter((row) =>
-        new RegExp(
-          `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
-        ).test(row),
-      );
-    expect(rows).toHaveLength(1);
-    if (app === "donor")
+
+  it.each(["donor"] as const)(
+    "C11: runtime map has the %s upload row",
+    (app) => {
+      const rows = read("docs/guides/architecture/runtime-map.md")
+        .split("\n")
+        .filter((row) =>
+          new RegExp(
+            `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
+          ).test(row),
+        );
+
+      expect(rows).toHaveLength(1);
+
       expect(rows[0]).toContain(
         "Shared profile-photo upload, request-scoped client",
       );
-  });
+    },
+  );
+
   it("C11: handler imports nothing from the service-role admin module", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
       "@asym/database/supabase/admin",
     );
   });
+
   it("C12: bun run verify:service-role-clients passes", () => {
     const result = spawnSync("bun", ["run", "verify:service-role-clients"], {
       cwd: ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
+
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
   });
+
   it("C12: the service-role allowlist stays within the reviewed ceilings and does not restore retired allowances", () => {
     const doc: unknown = JSON.parse(
       read("docs/security/service-role-client-allowlist.json"),
     );
-    const entries: unknown[] =
-      typeof doc === "object" &&
-      doc !== null &&
-      "entries" in doc &&
-      Array.isArray(doc.entries)
-        ? doc.entries
-        : [];
+
+    const { entries } = z.object({ entries: z.array(z.unknown()) }).parse(doc);
+
     expect(entries.length, "allowlist entries").toBeGreaterThan(0);
     // Each row holds `count` line numbers; a malformed row cannot be counted.
     expect(
@@ -102,17 +123,21 @@ describe("#2308 static contracts (A)", () => {
       "entries without a whole count and a lines array of that many line numbers",
     ).toEqual([]);
     const rows = entries.filter(isAllowlistEntry);
+
     for (const file of ["packages/api/src/admin/users.ts"]) {
       expect(rows).not.toContainEqual(expect.objectContaining({ file }));
     }
+
     const platform = rows.filter(
       (entry) => entry.kind === "operation_admin_context",
     );
+
     const helpers = platform.filter(
       (entry) =>
         entry.reason ===
         "counted from 21 November 2026; reached the key before the split through an uncounted helper",
     );
+
     expect(helpers.length).toBeLessThanOrEqual(6);
     expect(
       helpers.reduce((sites, entry) => sites + entry.count, 0),
@@ -122,11 +147,15 @@ describe("#2308 static contracts (A)", () => {
     expect(
       originals.reduce((sites, entry) => sites + entry.count, 0),
     ).toBeLessThanOrEqual(65);
-    for (const entry of originals)
+
+    for (const entry of originals) {
       expect(entry.reason).toContain("withPlatformOperation");
+    }
+
     const nonW8R10 = rows.filter(
       (entry) => entry.file !== "packages/api/src/stripe/connect-webhook.ts",
     );
+
     expect(nonW8R10.length).toBeLessThanOrEqual(115);
     expect(nonW8R10.reduce((n, e) => n + e.count, 0)).toBeLessThanOrEqual(177);
     expect(rows.length).toBeLessThanOrEqual(116);
@@ -134,7 +163,7 @@ describe("#2308 static contracts (A)", () => {
   });
 });
 
-it("uses the custody uploader for the missionary profile photo", () => {
+test("uses the custody uploader for the missionary profile photo", () => {
   const source = read("apps/missionary/app/profile/profile-form-column.tsx");
   expect(source).toContain("uploadFile={uploadUpdateImage}");
   expect(source).not.toContain('path="covers"');

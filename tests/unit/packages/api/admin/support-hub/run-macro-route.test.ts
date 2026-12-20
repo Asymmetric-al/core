@@ -1,42 +1,36 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { offlineRequests } from "../staff-requests";
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
-
-const getAuthContextMock = vi.hoisted(() => vi.fn());
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
-
-vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: vi.fn(async () => ({})),
-  }),
-);
-
-vi.mock(
-  "../../../../../../packages/api/src/admin/support-hub/adapter",
-  async () => {
-    const actual = await vi.importActual<
-      typeof import("../../../../../../packages/api/src/admin/support-hub/adapter")
-    >("../../../../../../packages/api/src/admin/support-hub/adapter");
-    return {
-      ...actual,
-      supportHubAdapter: actual.inMemorySupportHubAdapter,
-    };
-  },
-);
-
 import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import {
   __resetInMemorySupportHubStore,
   inMemorySupportHubAdapter,
 } from "../../../../../../packages/api/src/admin/support-hub/adapter";
 import { POST } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/run-macro/route";
+
+import type { getAuthContext } from "@asym/auth/context";
+import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
+
+const getAuthContextMock = vi.fn<typeof getAuthContext>();
+
+aroundEach(async (run) => {
+  await runWithSupportRouteServices(
+    { readAuth: getAuthContextMock, adapter: inMemorySupportHubAdapter },
+    run,
+  );
+});
+
+offlineRequests(async () => {
+  throw new Error("Unexpected Support Hub request");
+});
 
 beforeEach(() => {
   __resetInMemorySupportHubStore();
@@ -50,7 +44,7 @@ beforeEach(() => {
       tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
       userId: "auth-user-admin",
       membershipRole: "staff",
-      staffRole: "operations",
+      staffRole: "development",
       isTenantAdmin: true,
       revision: "1",
     },
@@ -63,7 +57,8 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetInMemorySupportHubStore();
-  vi.clearAllMocks();
+
+  getAuthContextMock.mockReset();
 });
 
 describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
@@ -71,7 +66,11 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
-    if (!conversation) throw new Error("seed missing");
+
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
+
     const macro = await inMemorySupportHubAdapter.macros.save({
       name: "Add internal note",
       description: null,
@@ -92,6 +91,7 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
           headers: {
             "content-type": "application/json",
             cookie: "__Host-sb-127-auth-token=session",
+            authorization: "Bearer fixture",
           },
           body: JSON.stringify({
             conversationId: conversation.id,
@@ -104,12 +104,15 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
     );
 
     expect(response.status).toBe(200);
+
     const messages = await inMemorySupportHubAdapter.conversations.listMessages(
       conversation.id,
     );
+
     const note = messages.find((message) =>
       message.body.text.includes("Server-side attribution check."),
     );
+
     expect(note?.author.name).toBe("Emily Thompson");
     expect(note?.author.name).not.toBe("Rachel Kim");
   });

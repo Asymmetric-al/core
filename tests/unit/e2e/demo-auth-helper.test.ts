@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  getDemoRoleMap,
-  type DemoAvailabilityPayload,
-} from "../../../tests/e2e/helpers/demo-auth";
+import { getDemoRoleMap } from "../../../tests/e2e/helpers/demo-auth";
+import type { DemoAvailabilityPayload } from "../../../tests/e2e/helpers/demo-auth";
 
 describe("getDemoRoleMap", () => {
   it("prefers availableRoles when both payload shapes exist", () => {

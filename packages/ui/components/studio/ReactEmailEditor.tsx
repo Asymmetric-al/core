@@ -3,10 +3,15 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   EMPTY_REACT_EMAIL_DESIGN,
-  type EmailStudioEditorHandle,
-  type EmailStudioExportOptions,
-  type EmailStudioExportResult,
+  isRecord,
 } from "@asym/email/email-builder-types";
+import type {
+  EmailStudioDesignDocument,
+  EmailStudioEditorHandle,
+  EmailStudioExportOptions,
+  EmailStudioExportResult,
+} from "@asym/email/email-builder-types";
+import type { EmailJsonObject } from "@asym/email/types";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { composeReactEmail } from "@react-email/editor/core";
 import { StarterKit as ReactEmailStarterKit } from "@react-email/editor/extensions";
@@ -15,17 +20,19 @@ import { Placeholder } from "@tiptap/extension-placeholder";
 import { Loader2, Mail } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
-  forwardRef,
   useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from "react";
+import type { Ref } from "react";
 
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
 
+import { hasErrorText, hasUrlText } from "../../lib/api-body";
+import { isText } from "../../lib/guards";
 import { EditorAccessibility } from "./editor-accessibility";
 import { createMergeTagNode, MergeTagExtension } from "./merge-tag-extension";
 import {
@@ -37,6 +44,7 @@ import {
 } from "./react-email-placeholder";
 
 import type { EmailEditorProps, EmailEditorRef } from "@react-email/editor";
+import type { Content, Editor, JSONContent } from "@tiptap/core";
 
 const EmailEditor = dynamic(
   () => import("@react-email/editor").then((mod) => mod.EmailEditor),
@@ -47,82 +55,94 @@ const EmailEditor = dynamic(
 );
 
 export interface ReactEmailEditorProps {
-  initialDesign?: Record<string, unknown> | string | null;
+  initialDesign?: EmailStudioDesignDocument | string | null;
   templateId?: string | null;
   className?: string;
   /** Shows the email without letting anyone change it. */
   readOnly?: boolean;
   onReady?: () => void;
-  onDesignUpdate?: (design: Record<string, unknown>) => void;
+  onDesignUpdate?: (design: EmailJsonObject) => void;
   onExport?: (result: EmailStudioExportResult) => void;
+  ref?: Ref<EmailStudioEditorHandle>;
 }
+
+const EMPTY_EDITOR_CONTENT: JSONContent = {
+  type: "doc",
+  content: [],
+};
 
 function normalizeInitialDesign(
   design: ReactEmailEditorProps["initialDesign"],
-): EmailEditorProps["content"] {
-  if (!design) {
-    return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
+): Content {
+  if (design === undefined || design === null || design === "") {
+    return EMPTY_EDITOR_CONTENT;
   }
-  if (typeof design === "string") {
+
+  let content: unknown = design;
+
+  if (isText(design)) {
     try {
-      return JSON.parse(design) as EmailEditorProps["content"];
+      content = JSON.parse(design);
     } catch {
-      return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
+      return EMPTY_EDITOR_CONTENT;
     }
   }
-  return design as EmailEditorProps["content"];
+
+  if (
+    content === null ||
+    isText(content) ||
+    isRecord(content) ||
+    (Array.isArray(content) && content.every(isRecord))
+  ) {
+    return content;
+  }
+
+  return EMPTY_EDITOR_CONTENT;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : EMPTY_REACT_EMAIL_DESIGN;
+function toEmailDesignObject(value: JSONContent | undefined): EmailJsonObject {
+  return isRecord(value) ? value : EMPTY_REACT_EMAIL_DESIGN;
 }
 
 function applyLoadedDesign(
-  editor: Parameters<typeof placeCaretAtStart>[0] & {
-    commands: {
-      setContent: (content: never, options?: { emitUpdate?: boolean }) => void;
-    };
-  },
-  design: Record<string, unknown> | string,
+  editor: Editor,
+  design: EmailStudioDesignDocument | string,
 ) {
-  const nextDesign =
-    typeof design === "string" ? normalizeInitialDesign(design) : design;
-  editor.commands.setContent(nextDesign as never, { emitUpdate: false });
+  const nextDesign = normalizeInitialDesign(design);
+
+  editor.commands.setContent(nextDesign, { emitUpdate: false });
   // New content starts with a caret at the top: the old selection would
   // otherwise carry over, and a range opens the formatting bubble.
   placeCaretAtStart(editor);
 }
 
-export const ReactEmailEditor = forwardRef<
-  EmailStudioEditorHandle,
-  ReactEmailEditorProps
->(function ReactEmailEditor(
-  {
-    initialDesign,
-    templateId,
-    className,
-    readOnly,
-    onReady,
-    onDesignUpdate,
-    onExport,
-  },
+export function ReactEmailEditor({
+  initialDesign,
+  templateId,
+  className,
+  readOnly,
+  onReady,
+  onDesignUpdate,
+  onExport,
   ref,
-) {
+}: ReactEmailEditorProps) {
   const editorRef = useRef<EmailEditorRef>(null);
-  const pendingDesignRef = useRef<Record<string, unknown> | string | null>(
+
+  const pendingDesignRef = useRef<EmailStudioDesignDocument | string | null>(
     null,
   );
+
   const [isReady, setIsReady] = useState(false);
   // React Email paints its bubble menu visible before any selection exists,
   // so a formatting bar floated over a blank email. It stays hidden until
   // someone first works in the editor; after that the editor drives it.
   const [hasInteracted, setHasInteracted] = useState(false);
+
   const content = useMemo(
     () => normalizeInitialDesign(initialDesign),
     [initialDesign],
   );
+
   const extensions = useMemo<NonNullable<EmailEditorProps["extensions"]>>(
     () =>
       [
@@ -132,6 +152,7 @@ export const ReactEmailEditor = forwardRef<
             if (node.type.name === "heading") {
               return `Heading ${node.attrs.level}`;
             }
+
             return EMAIL_START_PLACEHOLDER;
           },
           emptyNodeClass: emailPlaceholderClass,
@@ -144,16 +165,18 @@ export const ReactEmailEditor = forwardRef<
     [],
   );
 
-  const exportDesign = useCallback(async () => {
-    return asRecord(editorRef.current?.getJSON());
-  }, []);
+  const exportDesign = useCallback(
+    async () => toEmailDesignObject(editorRef.current?.getJSON()),
+    [],
+  );
 
   const exportEmail = useCallback(
     async (
       options?: EmailStudioExportOptions,
     ): Promise<EmailStudioExportResult> => {
       const editor = editorRef.current?.editor;
-      const design = asRecord(editorRef.current?.getJSON());
+      const design = toEmailDesignObject(editorRef.current?.getJSON());
+
       const email = editor
         ? await composeReactEmail({
             editor,
@@ -172,6 +195,7 @@ export const ReactEmailEditor = forwardRef<
       };
 
       onExport?.(result);
+
       return result;
     },
     [onExport],
@@ -180,21 +204,27 @@ export const ReactEmailEditor = forwardRef<
   const saveDesign = useCallback(
     async (options?: EmailStudioExportOptions) => {
       const result = await exportEmail(options);
+
       return result.design;
     },
     [exportEmail],
   );
 
-  const loadDesign = useCallback((design: Record<string, unknown> | string) => {
-    const editor = editorRef.current?.editor;
-    if (!editor) {
-      pendingDesignRef.current = design;
-      return;
-    }
+  const loadDesign = useCallback(
+    (design: EmailStudioDesignDocument | string) => {
+      const editor = editorRef.current?.editor;
 
-    pendingDesignRef.current = null;
-    applyLoadedDesign(editor, design);
-  }, []);
+      if (!editor) {
+        pendingDesignRef.current = design;
+
+        return;
+      }
+
+      pendingDesignRef.current = null;
+      applyLoadedDesign(editor, design);
+    },
+    [],
+  );
 
   const undo = useCallback(() => {
     editorRef.current?.editor?.commands.undo();
@@ -208,13 +238,15 @@ export const ReactEmailEditor = forwardRef<
     editorRef.current?.editor?.commands.focus();
   }, []);
 
-  const canUndo = useCallback(() => {
-    return editorRef.current?.editor?.can().undo() ?? false;
-  }, []);
+  const canUndo = useCallback(
+    () => editorRef.current?.editor?.can().undo() ?? false,
+    [],
+  );
 
-  const canRedo = useCallback(() => {
-    return editorRef.current?.editor?.can().redo() ?? false;
-  }, []);
+  const canRedo = useCallback(
+    () => editorRef.current?.editor?.can().redo() ?? false,
+    [],
+  );
 
   const insertMergeTag = useCallback((key: string) => {
     editorRef.current?.editor
@@ -256,17 +288,19 @@ export const ReactEmailEditor = forwardRef<
   const handleReady = useCallback(
     (readyEditor?: EmailEditorRef) => {
       const editor = readyEditor?.editor ?? editorRef.current?.editor;
+
       if (!editor) {
         return;
       }
 
       const pending = pendingDesignRef.current;
-      if (pending !== null) {
-        pendingDesignRef.current = null;
-        applyLoadedDesign(editor, pending);
-      } else {
+
+      if (pending === null) {
         // A blank email shows its starting prompt before anyone clicks in.
         revealEmptyPlaceholders(editor);
+      } else {
+        pendingDesignRef.current = null;
+        applyLoadedDesign(editor, pending);
       }
 
       setIsReady(true);
@@ -277,7 +311,7 @@ export const ReactEmailEditor = forwardRef<
 
   const handleUpdate = useCallback(
     (editor: EmailEditorRef) => {
-      onDesignUpdate?.(asRecord(editor.getJSON()));
+      onDesignUpdate?.(toEmailDesignObject(editor.getJSON()));
     },
     [onDesignUpdate],
   );
@@ -286,6 +320,7 @@ export const ReactEmailEditor = forwardRef<
     async (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
+
       if (templateId) {
         formData.append("templateId", templateId);
       }
@@ -295,13 +330,12 @@ export const ReactEmailEditor = forwardRef<
         body: formData,
       });
 
-      const { ok, body: payload } = await readJsonBody<{
-        url?: string;
-        error?: string;
-      }>(response);
+      const { ok, body: payload } = await readJsonBody(response);
 
-      if (!ok || !payload?.url) {
-        throw new Error(payload?.error ?? "Image upload failed");
+      if (!ok || !hasUrlText(payload) || payload.url === "") {
+        throw new Error(
+          hasErrorText(payload) ? payload.error : "Image upload failed",
+        );
       }
 
       return { url: payload.url };
@@ -364,6 +398,6 @@ export const ReactEmailEditor = forwardRef<
       />
     </div>
   );
-});
+}
 
 export default ReactEmailEditor;

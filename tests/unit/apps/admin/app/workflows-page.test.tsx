@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   act,
   cleanup,
@@ -12,16 +19,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import WorkflowsPageClient from "../../../../../apps/admin/app/(app)/workflows/page-client";
 
-const navigation = vi.hoisted(() => ({
-  params: new URLSearchParams(),
-  replace: vi.fn(),
-}));
+const navigation = { params: new URLSearchParams(), replace: vi.fn() };
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/workflows",
-  useRouter: () => ({ replace: navigation.replace }),
-  useSearchParams: () => navigation.params,
-}));
+const router = {
+  ...adaptForAppRouterInstance(pagesRouter),
+  replace: navigation.replace,
+};
+
+function WorkflowsRoute() {
+  return (
+    <AppRouterContext value={router}>
+      <PathnameContext value="/workflows">
+        <SearchParamsContext value={navigation.params}>
+          <WorkflowsPageClient />
+        </SearchParamsContext>
+      </PathnameContext>
+    </AppRouterContext>
+  );
+}
 
 beforeEach(() => {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
@@ -91,7 +106,7 @@ describe("Workflow runs page", () => {
       "fetch",
       vi.fn(() => new Promise(() => {})),
     );
-    const view = render(<WorkflowsPageClient />);
+    const view = render(<WorkflowsRoute />);
     expect(
       screen.getByRole("status", { name: "Loading workflow summaries" }),
     ).toBeTruthy();
@@ -99,20 +114,21 @@ describe("Workflow runs page", () => {
     expect(screen.queryByText(/0 in progress;/)).toBeNull();
     view.unmount();
     respond([], 0);
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     await screen.findByText(/Showing the latest 0 runs, up to 50/);
     expect(screen.queryByText("No workflow runs to compare yet.")).toBeNull();
     expect(screen.queryByText(/0 in progress;/)).toBeNull();
   });
+
   it("scopes summary figures to the returned runs without repeating them in a chart", async () => {
     respond(
       [run("a", "failed", "urgent"), run("b", "completed", "visible")],
       1,
     );
-    render(<WorkflowsPageClient />);
-    expect(
-      await screen.findByText(/Showing the latest 2 runs, up to 50/),
-    ).toBeTruthy();
+    render(<WorkflowsRoute />);
+    await expect(
+      screen.findByText(/Showing the latest 2 runs, up to 50/),
+    ).resolves.toBeTruthy();
     expect(
       screen.queryByRole("heading", { name: "Recent runs by outcome" }),
     ).toBeNull();
@@ -133,12 +149,14 @@ describe("Workflow runs page", () => {
       ],
       2,
     );
-    render(<WorkflowsPageClient />);
-    expect(await screen.findByText("2 urgent runs")).toBeTruthy();
+    render(<WorkflowsRoute />);
+    await expect(screen.findByText("2 urgent runs")).resolves.toBeTruthy();
+
     // The callout must not give held emails as a reason for urgency.
     const callout = screen
       .getByText("2 urgent runs")
       .closest('[role="alert"], [data-slot="alert"]');
+
     expect(callout?.textContent ?? "").not.toMatch(/held email/i);
     // The routing-review card names its own subset, not "waiting on staff".
     expect(screen.getByText("Held for routing review")).toBeTruthy();
@@ -162,8 +180,8 @@ describe("Workflow runs page", () => {
       ],
       1,
     );
-    render(<WorkflowsPageClient />);
-    expect(await screen.findByText("Refund notice")).toBeTruthy();
+    render(<WorkflowsRoute />);
+    await expect(screen.findByText("Refund notice")).resolves.toBeTruthy();
     expect(screen.queryByText("Year-end statement")).toBeNull();
   });
 
@@ -178,9 +196,10 @@ describe("Workflow runs page", () => {
           counts: { urgent: 0, visible: 0 },
         }),
       });
+
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     const title = await screen.findByText("Couldn't load workflow runs");
     expect(title).toBeTruthy();
     expect(
@@ -200,10 +219,12 @@ describe("Workflow runs page", () => {
 
   it("moves focus to the status filter when Show urgent runs removes itself", async () => {
     respond([run("a", "failed", "urgent", "Refund notice")], 1);
-    const view = render(<WorkflowsPageClient />);
+    const view = render(<WorkflowsRoute />);
+
     const show = await screen.findByRole("button", {
       name: "Show urgent runs",
     });
+
     act(() => show.focus());
     fireEvent.click(show);
     const filter = screen.getByRole("combobox", { name: "Filter by status" });
@@ -211,13 +232,15 @@ describe("Workflow runs page", () => {
     // when assistive technology can first read it.
     const announced: string[] = [];
     filter.addEventListener("focus", () =>
-      queueMicrotask(() => announced.push(filter.textContent ?? "")),
+      queueMicrotask(() => {
+        announced.push(filter.textContent ?? "");
+      }),
     );
     // Focus waits for the URL so the filter is announced with its new value.
     expect(document.activeElement).toBe(show);
 
     navigation.params = new URLSearchParams("status=urgent");
-    view.rerender(<WorkflowsPageClient />);
+    view.rerender(<WorkflowsRoute />);
     await Promise.resolve();
     expect(
       screen.queryByRole("button", { name: "Show urgent runs" }),
@@ -229,6 +252,7 @@ describe("Workflow runs page", () => {
 
   it("keeps focus on the reload from Retry through to the loaded runs", async () => {
     let finish: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -237,15 +261,18 @@ describe("Workflow runs page", () => {
           finish = resolve;
         }),
       );
+
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     const retry = await screen.findByRole("button", { name: "Retry" });
     act(() => retry.focus());
     fireEvent.click(retry);
+
     const loading = screen.getByRole("status", {
       name: "Loading workflow summaries",
     });
+
     expect(document.activeElement).toBe(loading);
 
     await act(async () => {
@@ -257,9 +284,11 @@ describe("Workflow runs page", () => {
         }),
       });
     });
+
     const summary = await screen.findByText(
       /Showing the latest 1 run, up to 50/,
     );
+
     expect(document.activeElement).toBe(summary);
   });
 
@@ -275,30 +304,40 @@ describe("Workflow runs page", () => {
     // one: the commit asks for a paint, so the scheduler yields first. Press
     // Retry between the two, from the microtask that follows the commit.
     let pressed: (active: Element | null) => void = () => {};
+
     const focusAfterPress = new Promise<Element | null>((resolve) => {
       pressed = resolve;
     });
+
     const observer = new MutationObserver(() => {
       const retry = screen.queryByRole("button", { name: "Retry" });
-      if (!retry) return;
+
+      if (!retry) {
+        return;
+      }
+
       observer.disconnect();
       retry.focus();
       fireEvent.click(retry);
       pressed(document.activeElement);
     });
+
     observer.observe(document.body, { childList: true, subtree: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
+
     try {
-      render(<WorkflowsPageClient />);
+      render(<WorkflowsRoute />);
+
       const active = await Promise.race([
         focusAfterPress,
-        new Promise<never>((_, reject) => {
+        new Promise<never>((resolve, reject) => {
           timer = setTimeout(
             () => reject(new Error("Retry did not appear within 5 s")),
-            5_000,
+            5000,
           );
         }),
       ]);
+
       expect(active).toBe(
         screen.getByRole("status", { name: "Loading workflow summaries" }),
       );
@@ -312,9 +351,10 @@ describe("Workflow runs page", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(new Response(null, { status: 503 }));
+
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     const retry = await screen.findByRole("button", { name: "Retry" });
     act(() => retry.focus());
     fireEvent.click(retry);
@@ -328,6 +368,7 @@ describe("Workflow runs page", () => {
 
   it("leaves focus alone when the person moved on while the runs reloaded", async () => {
     let finish: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -336,11 +377,12 @@ describe("Workflow runs page", () => {
           finish = resolve;
         }),
       );
+
     vi.stubGlobal("fetch", fetchMock);
     render(
       <>
         <button type="button">Elsewhere</button>
-        <WorkflowsPageClient />
+        <WorkflowsRoute />
       </>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
@@ -368,8 +410,10 @@ describe("The workflow runs page reads the summaries through the route's schema"
   }
 
   async function expectUnread() {
-    expect(await screen.findByText("Couldn't load workflow runs")).toBeTruthy();
-    expect(screen.getByText(UNREAD)).toBeTruthy();
+    await expect(
+      screen.findByText("Couldn't load workflow runs"),
+    ).resolves.toBeTruthy();
+
     expect(screen.queryByText(/Showing the latest/)).toBeNull();
     expect(
       screen.queryByRole("region", { name: "Workflow summary" }),
@@ -378,14 +422,16 @@ describe("The workflow runs page reads the summaries through the route's schema"
 
   it("says runs of the wrong shape couldn't be read", async () => {
     answer({ summaries: "none", counts: { urgent: 0, visible: 0 } });
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("says the same when the counts are missing", async () => {
     answer({ summaries: [run("a", "completed", "visible")] });
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("says the same of a notification level the screen does not know", async () => {
@@ -398,8 +444,9 @@ describe("The workflow runs page reads the summaries through the route's schema"
       ],
       counts: { urgent: 0, visible: 0 },
     });
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("says the runs couldn't be read when the request threw", async () => {
@@ -407,8 +454,9 @@ describe("The workflow runs page reads the summaries through the route's schema"
       "fetch",
       vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
     );
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     await expectUnread();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
   });
 
   it("shows a run state it does not know as itself, as the table is built to", async () => {
@@ -416,7 +464,7 @@ describe("The workflow runs page reads the summaries through the route's schema"
       summaries: [run("a", "paused_by_operator", "visible", "Refund notice")],
       counts: { urgent: 0, visible: 1 },
     });
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     expect(
       (await screen.findAllByText("paused by operator")).length,
     ).toBeGreaterThan(0);
@@ -427,7 +475,7 @@ describe("The workflow runs page reads the summaries through the route's schema"
       summaries: [run("a", "paused_by_operator", "visible", "Refund notice")],
       counts: { urgent: 0, visible: 1 },
     });
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     await screen.findAllByText("paused by operator");
     expect(
       screen.getByRole("region", { name: "Workflow summary" }).textContent,
@@ -439,7 +487,7 @@ describe("The workflow runs page reads the summaries through the route's schema"
       summaries: [run("a", "constructor", "visible", "Refund notice")],
       counts: { urgent: 0, visible: 1 },
     });
-    render(<WorkflowsPageClient />);
+    render(<WorkflowsRoute />);
     expect((await screen.findAllByText("constructor")).length).toBeGreaterThan(
       0,
     );

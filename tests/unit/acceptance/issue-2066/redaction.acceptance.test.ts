@@ -55,6 +55,7 @@ const DONOR_SURNAME = "Fakedonorova";
 const DONOR_NAME = `Marguerite ${DONOR_SURNAME}`;
 const DONOR_EMAIL = "marguerite.fakedonorova@example.org";
 const CARD_NUMBER = "4111111111111111";
+
 /**
  * Stripe-live-key-shaped fake, assembled at runtime so no provider-key-shaped
  * literal lives in source (GitHub push protection). Same value as before.
@@ -137,6 +138,7 @@ function failureMessageDetectors(): DocumentCutoverDetector[] {
       if (table === THROWING_TABLE) {
         throw new Error(sensitiveFailureMessage(THROWN_MARKER));
       }
+
       return table === FAILING_TABLE
         ? {
             completeness: "indeterminate",
@@ -168,6 +170,7 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
         detectors: failureMessageDetectors(),
       }),
     );
+
     const messages = assessment.evidence
       .filter((evidence) =>
         [FAILING_TABLE, THROWING_TABLE].includes(evidence.surfaceId),
@@ -177,7 +180,10 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
     expect(messages).toHaveLength(2);
     expect(messages.join("\n")).toContain(FAILURE_MARKER);
     expect(messages.join("\n")).toContain(THROWN_MARKER);
-    for (const message of messages) expectNoFailureValue(message, "failure");
+
+    for (const message of messages) {
+      expectNoFailureValue(message, "failure");
+    }
   });
 
   it("DC6: library — the recorded proof carries none of those values", async () => {
@@ -186,7 +192,8 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
         detectors: failureMessageDetectors(),
       }),
     );
-    const proof = await recordDocumentCutoverApproval({
+
+    const legacyInput = {
       assessment,
       owner: ACCEPTANCE_OWNER,
       approval: {
@@ -199,7 +206,12 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
         attestationContext: "issue-2066",
       },
       store: new InMemoryDocumentCutoverProofStore(),
-    });
+    } as const;
+
+    const proof = await recordDocumentCutoverApproval(legacyInput);
+
+    expect(proof.approval).not.toHaveProperty("approverId");
+    expect(proof).not.toHaveProperty("attestation");
 
     expect(JSON.stringify(proof)).toContain(FAILURE_MARKER);
     expectNoFailureValue(JSON.stringify(proof), "serialized proof");
@@ -223,6 +235,7 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
 
   it("DC6: command — a --decision no_go run leaks none of them to output or to any proof it records", async () => {
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: [
         "--decision",
@@ -242,6 +255,7 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
     expect(result.exitCode).not.toBe(0);
     expectNoFailureValue(result.stdout, "stdout");
     expectNoFailureValue(result.stderr, "stderr");
+
     for (const proof of await store.list()) {
       expectNoFailureValue(JSON.stringify(proof), "recorded proof");
     }
@@ -266,6 +280,7 @@ describe("issue #2066 — DC6 redaction at the command layer", () => {
 
   it("DC6: stdout and stderr of a --decision run contain none of them, nor does any proof the command records", async () => {
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: [
         "--decision",
@@ -285,6 +300,7 @@ describe("issue #2066 — DC6 redaction at the command layer", () => {
     expect(result.exitCode).not.toBe(0);
     expectNoneOf(result.stdout, "stdout");
     expectNoneOf(result.stderr, "stderr");
+
     for (const proof of await store.list()) {
       expectNoneOf(JSON.stringify(proof), "recorded proof");
     }
@@ -296,7 +312,8 @@ describe("issue #2066 — DC6 redaction at the command layer", () => {
         detectors: piiDetectors(),
       }),
     );
-    const proof = await recordDocumentCutoverApproval({
+
+    const legacyInput = {
       assessment,
       owner: ACCEPTANCE_OWNER,
       approval: {
@@ -309,9 +326,21 @@ describe("issue #2066 — DC6 redaction at the command layer", () => {
         attestationContext: "issue-2066",
       },
       store: new InMemoryDocumentCutoverProofStore(),
-    });
+    } as const;
 
-    expectNoneOf(JSON.stringify(proof), "serialized proof");
+    const proof = await recordDocumentCutoverApproval(legacyInput);
+
+    expect(proof.approval).not.toHaveProperty("approverId");
+    expect(proof).not.toHaveProperty("attestation");
+
+    const serialized = JSON.stringify(proof);
+
+    for (const value of FORBIDDEN) {
+      expect(serialized, `serialized proof leaked ${value}`).not.toContain(
+        value,
+      );
+    }
+
     expectNoneOf(JSON.stringify(proof, null, 2), "pretty serialized proof");
   });
 });

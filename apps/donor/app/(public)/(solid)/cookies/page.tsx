@@ -4,10 +4,10 @@ import type { Metadata } from "next";
 
 import { CookiePolicyDocument } from "@/components/openpolicy/cookie-policy";
 import { LegalPageShell } from "@/components/openpolicy/legal-page-shell";
-import openPolicyConfig from "@/openpolicy";
+import { openPolicyConfig } from "@/openpolicy";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return publicLeafMetadata("cookies");
+  return await publicLeafMetadata("cookies");
 }
 
 export default function CookiePolicyPage() {

@@ -4,8 +4,8 @@ import * as address from "../../../packages/auth/tenant-address";
 import {
   decideNameAddress,
   listNameAddressChoices,
-  type AddressRow,
 } from "../../../packages/auth/tenant-address-decisions";
+import type { AddressRow } from "../../../packages/auth/tenant-address-decisions";
 
 import type { MembershipRole, StaffSubrole } from "@asym/database/types";
 
@@ -168,6 +168,7 @@ describe("on: the helpers carry the sub-role, never an ID", () => {
 
 describe("on: decisions over the name's rows", () => {
   const USER = "u";
+
   function row(
     tenantId: string,
     membershipRole: MembershipRole,
@@ -184,14 +185,18 @@ describe("on: decisions over the name's rows", () => {
       isTenantAdmin: false,
     };
   }
-  const P = [
+
+  type Assignment = ReturnType<typeof row>;
+
+  const P: [Assignment, Assignment, ...Assignment[]] = [
     row(TA, "staff", "development", 1),
     row(TA, "staff", "finance", 2),
     row(TB, "staff", "development", 3),
     row(TA, "missionary", null, 4),
     row(TB, "missionary", null, 5),
   ];
-  const Q = [row(TA, "staff", "member_care", 6)];
+
+  const Q: [Assignment] = [row(TA, "staff", "member_care", 6)];
   const decide = decideNameAddress;
   const list = listNameAddressChoices;
 
@@ -247,6 +252,7 @@ describe("on: decisions over the name's rows", () => {
         subRole: "finance",
       }),
     ).toEqual({ kind: "allow", assignment: P[1], prefix: "/~finance" });
+
     for (const subRole of [null, "member_care"] as const) {
       expect(
         decide({
@@ -257,6 +263,7 @@ describe("on: decisions over the name's rows", () => {
         }),
       ).toEqual({ kind: "choose" });
     }
+
     expect(
       decide({
         assignments: P,
@@ -281,13 +288,13 @@ describe("on: decisions over the name's rows", () => {
     ).toEqual([
       {
         tenantId: TA,
-        assignmentId: P[1]!.assignmentId,
+        assignmentId: P[1].assignmentId,
         subRole: "finance",
         prefix: "/~finance",
       },
       {
         tenantId: TA,
-        assignmentId: P[0]!.assignmentId,
+        assignmentId: P[0].assignmentId,
         subRole: "development",
         prefix: "/~development",
       },
@@ -297,7 +304,7 @@ describe("on: decisions over the name's rows", () => {
     ).toEqual([
       {
         tenantId: TA,
-        assignmentId: Q[0]!.assignmentId,
+        assignmentId: Q[0].assignmentId,
         subRole: "member_care",
         prefix: "",
       },

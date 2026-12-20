@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildReportSeries,
@@ -13,46 +13,20 @@ import type {
 
 const NOW = "2026-04-15T12:00:00.000Z";
 
-it("includes the first-response sample count", () => {
-  const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
-    conversations: [
-      buildConversation({ firstRespondedAt: "2026-04-15T12:05:00.000Z" }),
-    ],
-    messages: [],
-    labels: [],
-  });
-  expect(
-    series.buckets.find((bucket) => bucket.key === "responded")?.value,
-  ).toBe(1);
-});
-it("counts everyone waiting now, not only conversations started in the range", () => {
-  const series = buildReportSeries(
-    buildRequest({ slice: "customer-waiting" }),
-    {
-      conversations: [
-        buildConversation({ createdAt: "2026-01-01T00:00:00.000Z" }),
-      ],
-      messages: [],
-      labels: [],
-      businessHours: null,
-      now: NOW,
-    },
-  );
-  expect(
-    series.buckets.find((bucket) => bucket.key === "conversations-waiting")
-      ?.value,
-  ).toBe(1);
-});
-
 // Report days are the viewer's local days; these fixtures are written for a
 // viewer on UTC (report-range-local.test.ts covers other zones).
 const ORIGINAL_TZ = process.env.TZ;
+
 beforeAll(() => {
   process.env.TZ = "UTC";
 });
+
 afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
+  if (ORIGINAL_TZ === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = ORIGINAL_TZ;
+  }
 });
 
 function buildConversation(
@@ -136,12 +110,47 @@ function buildRequest(
   };
 }
 
+test("includes the first-response sample count", () => {
+  const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
+    conversations: [
+      buildConversation({ firstRespondedAt: "2026-04-15T12:05:00.000Z" }),
+    ],
+    messages: [],
+    labels: [],
+  });
+
+  expect(
+    series.buckets.find((bucket) => bucket.key === "responded")?.value,
+  ).toBe(1);
+});
+
+test("counts everyone waiting now, not only conversations started in the range", () => {
+  const series = buildReportSeries(
+    buildRequest({ slice: "customer-waiting" }),
+    {
+      conversations: [
+        buildConversation({ createdAt: "2026-01-01T00:00:00.000Z" }),
+      ],
+      messages: [],
+      labels: [],
+      businessHours: null,
+      now: NOW,
+    },
+  );
+
+  expect(
+    series.buckets.find((bucket) => bucket.key === "conversations-waiting")
+      ?.value,
+  ).toBe(1);
+});
+
 describe("filterConversationsByScope", () => {
   it("returns rows unchanged when scope is 'all'", () => {
     const conversations = [
       buildConversation({ id: "a" }),
       buildConversation({ id: "b" }),
     ];
+
     expect(
       filterConversationsByScope(conversations, { kind: "all" }),
     ).toHaveLength(2);
@@ -152,6 +161,7 @@ describe("filterConversationsByScope", () => {
       buildConversation({ id: "a" }),
       buildConversation({ id: "b" }),
     ];
+
     expect(
       filterConversationsByScope(conversations, {
         kind: "inbox",
@@ -182,6 +192,26 @@ describe("isIsoWithinRange", () => {
 });
 
 describe("buildReportSeries", () => {
+  it("reports the middle first-response time, averaging the two middle ones for an even count", () => {
+    const respondedAfter = (minutes: number) =>
+      buildConversation({
+        firstRespondedAt: new Date(
+          Date.parse(NOW) + minutes * 60_000,
+        ).toISOString(),
+      });
+
+    const medianOf = (minutes: number[]) =>
+      buildReportSeries(buildRequest({ slice: "first-response" }), {
+        conversations: minutes.map(respondedAfter),
+        messages: [],
+        labels: [],
+      }).buckets.find((bucket) => bucket.key === "median")?.value;
+
+    expect(medianOf([30, 5, 10])).toBe(10);
+    expect(medianOf([5, 40, 20, 10])).toBe(15);
+    expect(medianOf([])).toBe(0);
+  });
+
   it("groups team mix by team within the selected range and scope, keeping No team", () => {
     const team = {
       id: "team-care",
@@ -190,7 +220,9 @@ describe("buildReportSeries", () => {
       initials: "CA",
       description: null,
     };
+
     const otherTeam = { ...team, id: "team-finance", name: "Finance" };
+
     const series = buildReportSeries(
       buildRequest({
         slice: "team-mix",
@@ -225,6 +257,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     expect(series.slice).toBe("team-mix");
     expect(series.total).toBe(4);
     expect(series.buckets).toEqual([
@@ -250,6 +283,7 @@ describe("buildReportSeries", () => {
       "label-mix",
       "agent-mix",
     ];
+
     for (const slice of slices) {
       const series = buildReportSeries(
         buildRequest({ slice, range: { from: "", to: "" } }),
@@ -260,13 +294,16 @@ describe("buildReportSeries", () => {
           now: NOW,
         },
       );
+
       // Open and snoozed counts describe the inbox now, not the range.
       if (
         slice === "open-count" ||
         slice === "snoozed-count" ||
         slice === "customer-waiting"
-      )
+      ) {
         continue;
+      }
+
       // Nothing falls inside an empty range; fixed wait-time bands may
       // still be listed, each empty.
       expect(series.total, slice).toBe(0);
@@ -290,6 +327,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     expect(series.total).toBe(1);
     expect(series.unit).toBe("count");
   });
@@ -305,6 +343,7 @@ describe("buildReportSeries", () => {
       labels: [],
       now: NOW,
     });
+
     expect(series.total).toBe(3);
     const day14 = series.buckets.find((b) => b.key === "2026-04-14");
     expect(day14?.value).toBe(2);
@@ -329,6 +368,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     expect(series.buckets.map((b) => [b.key, b.value])).toEqual([
       ["2026-04-10", 0],
       ["2026-04-11", 0],
@@ -353,6 +393,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     // Weeks of Mar 30 (holds Apr 1) through Apr 27 (holds Apr 30).
     expect(weeks.buckets.map((b) => [b.key, b.value])).toEqual([
       ["2026-03-30", 1],
@@ -384,6 +425,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     expect(series.total).toBe(2);
     const counted = series.buckets.reduce((sum, b) => sum + b.value, 0);
     expect(counted).toBe(2);
@@ -433,6 +475,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     expect(series.total).toBe(0);
   });
 
@@ -447,6 +490,7 @@ describe("buildReportSeries", () => {
       labels: [],
       now: NOW,
     });
+
     expect(series.total).toBe(2);
     expect(series.buckets.find((b) => b.key === "open")?.value).toBe(1);
     expect(series.buckets.find((b) => b.key === "pending")?.value).toBe(1);
@@ -469,6 +513,7 @@ describe("buildReportSeries", () => {
         now: NOW,
       },
     );
+
     expect(
       series.buckets.find((b) => b.key === "conversations-waiting")?.value,
     ).toBe(1);

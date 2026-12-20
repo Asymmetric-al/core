@@ -5,8 +5,8 @@ import {
   EditorRoot,
   EditorToolbar,
   useEditorContext,
-  type Extensions,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Extensions } from "@asym/ui/components/shadcn/rich-text-editor";
 import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
 
@@ -15,7 +15,7 @@ import {
   SUPPORT_REPLY_TOOLS,
 } from "./support-toolbar-tools";
 
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 export interface SupportEditorHandle {
   focus: () => void;
@@ -38,9 +38,37 @@ interface SupportTipTapEditorProps {
   beforeBody?: ReactNode;
   /** Optional row rendered below the editor body (action row, attachments). */
   footer?: ReactNode;
-  beforeToolbar?: ReactNode;
-  afterToolbar?: ReactNode;
+  beforeToolbar?: ReactElement;
+  afterToolbar?: ReactElement;
   extraExtensions?: Extensions;
+}
+
+function EditorFocus({
+  active,
+  handleRef,
+}: {
+  active: boolean;
+  handleRef?: React.Ref<SupportEditorHandle>;
+}) {
+  const { editor } = useEditorContext();
+  React.useImperativeHandle(
+    handleRef,
+    () => ({
+      focus: () => {
+        if (editor?.isEditable) {
+          editor.commands.focus("end");
+        }
+      },
+    }),
+    [editor],
+  );
+  React.useEffect(() => {
+    if (active && editor?.isEditable) {
+      editor.commands.focus("end");
+    }
+  }, [active, editor]);
+
+  return null;
 }
 
 export function SupportTipTapEditor({
@@ -92,27 +120,4 @@ export function SupportTipTapEditor({
       {footer}
     </EditorRoot>
   );
-}
-
-function EditorFocus({
-  active,
-  handleRef,
-}: {
-  active: boolean;
-  handleRef?: React.Ref<SupportEditorHandle>;
-}) {
-  const { editor } = useEditorContext();
-  React.useImperativeHandle(
-    handleRef,
-    () => ({
-      focus: () => {
-        if (editor?.isEditable) editor.commands.focus("end");
-      },
-    }),
-    [editor],
-  );
-  React.useEffect(() => {
-    if (active && editor?.isEditable) editor.commands.focus("end");
-  }, [active, editor]);
-  return null;
 }

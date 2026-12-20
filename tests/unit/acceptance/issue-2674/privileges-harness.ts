@@ -10,39 +10,56 @@
  * read (`HOSTED_DEFAULTS`; WP1.6). Lock and statement timeouts make a lock wait fail fast;
  * DROP DATABASE ... WITH (FORCE) cleans up.
  */
+import { isObject } from "../../helpers/workflow-values";
+import { readRows } from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 
-export const ROOT = path.resolve(__dirname, "../../../..");
+export const ROOT = path.resolve(import.meta.dirname, "../../../..");
 export const MIG = "supabase/migrations";
 export const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
+
 /** The platform's default privileges in `public`, as the release job's replay applies them. */
 export const HOSTED_DEFAULTS = "scripts/sql/hosted-default-privileges.sql";
 export const MANIFEST = "docs/security/field-policies/manifest.json";
 
 /** The manifest's classified columns, and five field_policies rows for each. */
 export function manifestTotals() {
-  const m = JSON.parse(readFileSync(path.join(ROOT, MANIFEST), "utf8")) as {
-    surfaces: string[];
-    record_types: Record<string, object>;
-    derived_record_types?: Record<string, object>;
-  };
+  const source: unknown = JSON.parse(
+    readFileSync(path.join(ROOT, MANIFEST), "utf-8"),
+  );
+
+  const records = z.record(z.string(), z.looseObject({}));
+
+  const m = z
+    .object({
+      surfaces: z.array(z.string()),
+      record_types: records,
+      derived_record_types: records.optional(),
+    })
+    .parse(source);
+
   const columns = Object.values(m.record_types).reduce(
     (n, cols) => n + Object.keys(cols).length,
     0,
   );
+
   // D-18: derived fields add policy rows, not physical columns, to the expected census.
   const derived = Object.values(m.derived_record_types ?? {}).reduce(
     (sum, fields) => sum + Object.keys(fields).length,
     0,
   );
+
   return { columns, rows: (columns + derived) * m.surfaces.length };
 }
+
 export const GATE = "scripts/verify/field-policy-census.mjs";
 export const FP = "docs/security/field-policies";
 
@@ -50,14 +67,19 @@ export const FP = "docs/security/field-policies";
 export const PRIVILEGES = "close_default_privileges_and_demo_grants";
 export const BUCKETS = "limit_email_assets_bucket";
 export const RETIRE = "retire_backup_tables_and_crm_link_writes";
+
 export function migrationFile(name: string): string {
   const found = readdirSync(path.join(ROOT, MIG)).filter((f) =>
     new RegExp(`^\\d{14}_${name}\\.sql$`).test(f),
   );
-  if (found.length !== 1)
+
+  if (found.length !== 1) {
     throw new Error(`expected one ${name} migration, found ${found.length}`);
+  }
+
   return `${MIG}/${found[0]}`;
 }
+
 export const OWN_MIGRATIONS = [PRIVILEGES, BUCKETS, RETIRE];
 
 /** The 21 tables of 20260216153000_demo_readonly_rls.sql ("public read"). */
@@ -84,6 +106,7 @@ export const DEMO_TABLES = [
   "pdf_templates",
   "assets",
 ];
+
 /** Demo tables whose anon SELECT grant outlived its policy. */
 export const DEMO_GRANT_RESIDUE = [
   "donations",
@@ -92,8 +115,10 @@ export const DEMO_GRANT_RESIDUE = [
   "donors",
   "profiles",
 ];
+
 /** The one anonymous read that stays (audit NA-06; AL-2680, WP7 part 4b). */
 export const KEPT_ANON_READS = ["currency_metadata"];
+
 export const BACKUP_TABLES = [
   "backup_money_donations_20260214",
   "backup_money_donor_activities_20260214",
@@ -104,6 +129,7 @@ export const BACKUP_TABLES = [
   "backup_money_pledge_charge_attempts_20260214",
   "backup_notification_queue_orphans_20260214",
 ];
+
 /** Twenty-era sync tables, dropped by 20260818010000_retire_twenty_crm_runtime.sql. */
 export const TWENTY_TABLES = [
   "crm_outbound_jobs",
@@ -113,13 +139,16 @@ export const TWENTY_TABLES = [
   "crm_reconciliation_runs",
   "crm_projection_state",
 ];
+
 /** Kept: written or read by current code, or kept by the plan. */
 export const KEPT_CRM_TABLES = [
   "crm_command_logs",
   "crm_record_links",
   "donation_crm_links",
 ];
+
 export const RETIRED_CRM_TABLES = ["crm_merge_candidates"];
+
 export const TWENTY_TYPES = [
   "crm_duplicate_confidence",
   "crm_merge_candidate_status",
@@ -131,8 +160,10 @@ export const TWENTY_TYPES = [
   "crm_sync_domain",
   "crm_sync_record_status",
 ];
+
 export const TWENTY_TYPES_DROP = `${MIG}/20270153010000_al2671_drop_retired_crm_enum_types.sql`;
-export const TWENTY_TYPE_LABELS: Record<string, string[]> = {
+
+export const TWENTY_TYPE_LABELS = {
   crm_duplicate_confidence: ["low", "medium", "high"],
   crm_merge_candidate_status: [
     "pending",
@@ -183,31 +214,44 @@ export const TWENTY_TYPE_LABELS: Record<string, string[]> = {
     "paused",
   ],
 };
+
 export const KEPT_CRM_TYPES = ["crm_link_entity_type", "crm_link_status"];
+
 export const IMAGE_TYPES = [
   "image/gif",
   "image/jpeg",
   "image/png",
   "image/webp",
 ];
+
 export const IMAGE_LIMIT = "5242880";
 
 export const read = (file: string) =>
-  readFileSync(path.join(ROOT, file), "utf8");
+  readFileSync(path.join(ROOT, file), "utf-8");
 
-type Row = Record<string, unknown>;
+type Row = ReturnType<typeof readRows>[number];
+
+function replayRows(result: QueryResult | QueryResult[]): Row[] {
+  if (Array.isArray(result)) {
+    return result.flatMap((statement) => readRows(statement.rows));
+  }
+
+  return readRows(result.rows);
+}
 
 function psql(url: string, args: string[]): Promise<number | null> {
   const { connection, env } = psqlConnection(url);
+
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.env.PSQL_BIN?.trim() || "psql",
       [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
       {
         stdio: ["ignore", "ignore", "pipe"],
-        env: { ...env, PGCLIENTENCODING: "UTF8" },
+        env: { ...env, PGCLIENTENCODING: "utf-8" },
       },
     );
+
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
@@ -215,16 +259,18 @@ function psql(url: string, args: string[]): Promise<number | null> {
     child.on("error", reject);
     child.on("close", (code) => {
       // Never echo the URL; psql errors name the file and line only.
-      if (code !== 0)
+      if (code === 0) {
+        resolve(code);
+      } else {
         reject(
           new Error(
             `psql ${args.at(-1)} failed: ${stderr
               .split("\n")
-              .filter((l) => /ERROR/.test(l))
+              .filter((l) => l.includes("ERROR"))
               .join(" ")}`,
           ),
         );
-      else resolve(code);
+      }
     });
   });
 }
@@ -232,15 +278,16 @@ function psql(url: string, args: string[]): Promise<number | null> {
 export class Replay {
   readonly database = `acc2674_${randomUUID().replaceAll("-", "")}`;
   readonly url: string;
-  private readonly admin: pg.Client;
-  private client: pg.Client | null = null;
+  private readonly admin: Client;
+  private client: Client | null = null;
   private created = false;
 
-  constructor(
-    private readonly adminUrl: string,
-    readonly hosted: boolean,
-  ) {
-    this.admin = new pg.Client({ connectionString: adminUrl });
+  private readonly adminUrl: string;
+  readonly hosted: boolean;
+  constructor(adminUrl: string, hosted: boolean) {
+    this.adminUrl = adminUrl;
+    this.hosted = hosted;
+    this.admin = new Client({ connectionString: adminUrl });
     const url = new URL(adminUrl);
     url.pathname = `/${this.database}`;
     this.url = url.toString();
@@ -257,13 +304,20 @@ export class Replay {
     );
     this.created = true;
     await psql(this.url, ["-f", path.join(ROOT, BOOTSTRAP)]);
-    if (this.hosted)
+
+    if (this.hosted) {
       await psql(this.url, ["-f", path.join(ROOT, HOSTED_DEFAULTS)]);
+    }
+
     const files = readdirSync(path.join(ROOT, MIG))
       .filter((f) => /^\d{14}_.+\.sql$/.test(f))
       .sort();
+
     for (const file of files) {
-      if (skip(file)) continue;
+      if (skip(file)) {
+        continue;
+      }
+
       await beforeMigration?.(file);
       await psql(this.url, [
         ...(file === "20260214090000_foundation_1_schema.sql"
@@ -273,6 +327,7 @@ export class Replay {
         path.join(ROOT, MIG, file),
       ]);
     }
+
     return this;
   }
 
@@ -285,28 +340,35 @@ export class Replay {
       `create database ${copy.database} template ${this.database}`,
     );
     copy.created = true;
+
     return copy;
   }
 
   async db() {
     if (!this.client) {
-      this.client = new pg.Client({ connectionString: this.url });
+      this.client = new Client({ connectionString: this.url });
       await this.client.connect();
       await this.client.query(
         "set lock_timeout = '10s'; set statement_timeout = '60s'",
       );
     }
+
     return this.client;
   }
 
-  async rows(sql: string, params: unknown[] = []): Promise<Row[]> {
-    return (await (await this.db()).query(sql, params)).rows as Row[];
+  async rows(sql: string, params: unknown[] = []) {
+    const client = await this.db();
+
+    return replayRows(await client.query(sql, params));
   }
 
   async disconnect() {
     const client = this.client;
     this.client = null;
-    if (client) await client.end();
+
+    if (client) {
+      await client.end();
+    }
   }
 
   async close() {
@@ -314,10 +376,11 @@ export class Replay {
       await this.disconnect();
     } finally {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(
             `drop database if exists ${this.database} with (force)`,
           );
+        }
       } finally {
         await this.admin.end().catch(() => undefined);
       }
@@ -325,9 +388,14 @@ export class Replay {
   }
 
   /** Runs `sql` as an API role inside a rolled-back transaction; returns rows or the SQLSTATE. */
-  async as(role: "anon" | "authenticated", sql: string, sub = "") {
+  async as(
+    role: "anon" | "authenticated",
+    sql: string,
+    sub = "",
+  ): Promise<{ code: string | null; rows: Row[] }> {
     const db = await this.db();
     await db.query("begin");
+
     try {
       await db.query(`set local role ${role}`);
       await db.query(
@@ -335,9 +403,18 @@ export class Replay {
         [sub, JSON.stringify({ sub: sub || null, role })],
       );
       const r = await db.query(sql);
-      return { code: null as string | null, rows: r.rows as Row[] };
+
+      return { code: null, rows: replayRows(r) };
     } catch (error) {
-      return { code: (error as { code?: string }).code ?? "error", rows: [] };
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      return {
+        code:
+          code === null || code === undefined
+            ? "error"
+            : z.string().parse(code),
+        rows: [],
+      };
     } finally {
       await db.query("rollback");
     }

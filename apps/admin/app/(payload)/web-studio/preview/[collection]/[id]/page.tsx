@@ -1,10 +1,7 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
-import {
-  renderPublicBlocks,
-  type PublicBlockSurface,
-} from "@asym/ui/components/public/blocks";
+import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
+import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
   Alert,
   AlertDescription,
@@ -17,9 +14,11 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { createPayloadRequest, executeAuthStrategies } from "payload";
+import { z } from "zod";
 
 import type { Metadata } from "next";
 
+import { PreviewDocument } from "./PreviewDocument";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import {
   buildWebStudioPreviewModel,
@@ -34,6 +33,119 @@ type PageProps = {
     collection: string;
     id: string;
   }>;
+};
+
+const optionalNonEmptyString = z
+  .string()
+  .transform((value) => (value.trim() ? value : null))
+  .catch(null);
+
+const previewMediaSchema = z.object({
+  alt: optionalNonEmptyString,
+  cardURL: optionalNonEmptyString,
+  thumbnailURL: optionalNonEmptyString,
+  url: optionalNonEmptyString,
+});
+
+function readPreviewMedia(
+  value: PublicBlockSurface["renderMedia"] extends (
+    input: infer Input,
+  ) => React.ReactNode
+    ? Input extends { media: infer Media }
+      ? Media
+      : never
+    : never,
+) {
+  const parsed = previewMediaSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  const url =
+    parsed.data.cardURL ?? parsed.data.thumbnailURL ?? parsed.data.url;
+
+  if (!url) {
+    return null;
+  }
+
+  return {
+    alt: parsed.data.alt ?? "",
+    url,
+  };
+}
+
+const previewDocStatusSchema = z.object({
+  _status: z.enum(["draft", "published"]).optional(),
+});
+
+function previewStatusLabel(
+  status: "draft" | "published" | undefined,
+): string | null {
+  if (status === "published") {
+    return "Published";
+  }
+
+  if (status === "draft") {
+    return "Draft";
+  }
+
+  return null;
+}
+
+/**
+ * How the private preview draws what a block hands its surface. Calls to
+ * action are inert: an editor can see and focus them, and the destination is
+ * written beside each one.
+ */
+const previewSurface: PublicBlockSurface = {
+  renderAction: ({ label, href, emphasis, openInNewTab }) => (
+    <div className="min-w-0 space-y-2">
+      <Button
+        type="button"
+        variant={emphasis === "secondary" ? "outline" : undefined}
+        disabled
+        focusableWhenDisabled
+      >
+        {label}
+      </Button>
+      <p className="break-words text-sm text-muted-foreground">
+        Links to {href}
+        {openInNewTab ? ", in a new tab" : null}
+      </p>
+    </div>
+  ),
+  renderMedia: ({ media, slot }) => {
+    const image = readPreviewMedia(media);
+
+    if (!image) {
+      return null;
+    }
+
+    return slot === "banner" ? (
+      <div className="relative h-64 w-full bg-muted">
+        <Image
+          alt={image.alt}
+          className="object-cover"
+          fill
+          sizes="(min-width: 1024px) 960px, 100vw"
+          src={image.url}
+          unoptimized
+        />
+      </div>
+    ) : (
+      <div className="relative aspect-video overflow-hidden rounded-md bg-muted">
+        <Image
+          alt={image.alt}
+          className="object-cover"
+          fill
+          sizes="(min-width: 1024px) 384px, 100vw"
+          src={image.url}
+          unoptimized
+        />
+      </div>
+    );
+  },
 };
 
 /**
@@ -53,6 +165,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
   if (!isWebStudioPreviewCollection(collection)) {
     notFound();
   }
+
   // Every render asks the gate, a client navigation included: the layout
   // does not render again then. Rendered for another organization than the
   // open document's, the preview shows nothing and reloads (AL-2675, council
@@ -66,7 +179,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
   const auth = await executeAuthStrategies({ headers: headerStore, payload });
 
   if (!auth.user) {
-    return redirectInTenant(
+    return await redirectInTenant(
       `/login?next=${encodeURIComponent(
         `/web-studio/preview/${collection}/${id}`,
       )}`,
@@ -78,6 +191,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
     req: { headers: headerStore },
     user: auth.user,
   });
+
   const doc = await payload.findByID({
     collection,
     depth: 2,
@@ -94,28 +208,21 @@ export default async function WebStudioAuthenticatedPreviewPage({
   }
 
   const preview = buildWebStudioPreviewModel({ collection, doc });
-  const renderedContent = renderPublicCmsPageContent(
-    preview.content,
-    preview.id,
-  );
-  const renderedBlocks = renderPublicBlocks(preview.layout, {
-    keyPrefix: preview.id,
-    surface: previewSurface,
-  });
-  const renderedLayout = renderedBlocks.length ? (
-    <div className="space-y-4">{renderedBlocks}</div>
-  ) : null;
+
   const label = getWebStudioPreviewCollectionLabel(collection);
-  const status =
-    doc._status === "published"
-      ? "Published"
-      : doc._status === "draft"
-        ? "Draft"
-        : null;
+  const parsedStatus = previewDocStatusSchema.safeParse(doc);
+
+  const status = parsedStatus.success
+    ? previewStatusLabel(parsedStatus.data._status)
+    : null;
 
   return (
     <WebStudioPageScope scope={access.scope}>
-      <main className="min-h-dvh bg-background text-foreground">
+      <PreviewDocument
+        preview={preview}
+        surface={previewSurface}
+        renderBlocks={renderPublicBlocks}
+      >
         <header className="border-border border-b bg-card px-4 py-4 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
@@ -151,112 +258,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
             </AlertDescription>
           </Alert>
         </div>
-
-        <article className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
-          {preview.summary ? (
-            <p className="mb-8 max-w-3xl text-lg text-muted-foreground">
-              {preview.summary}
-            </p>
-          ) : null}
-
-          <div className="space-y-6">
-            {renderedLayout}
-
-            {renderedContent ? (
-              <section className="prose prose-zinc max-w-none rounded-lg border border-border bg-card p-6">
-                {renderedContent}
-              </section>
-            ) : null}
-
-            {!renderedLayout && !renderedContent ? (
-              <section className="rounded-lg border border-border bg-card p-6">
-                <p className="text-muted-foreground text-sm">
-                  This draft has no previewable rich-text or layout content yet.
-                </p>
-              </section>
-            ) : null}
-          </div>
-        </article>
-      </main>
+      </PreviewDocument>
     </WebStudioPageScope>
   );
-}
-
-/**
- * How the private preview draws what a block hands its surface. Calls to
- * action are inert: an editor can see and focus them, and the destination is
- * written beside each one.
- */
-const previewSurface: PublicBlockSurface = {
-  renderAction: ({ label, href, emphasis, openInNewTab }) => (
-    <div className="min-w-0 space-y-2">
-      <Button
-        type="button"
-        variant={emphasis === "secondary" ? "outline" : undefined}
-        disabled
-        focusableWhenDisabled
-      >
-        {label}
-      </Button>
-      <p className="break-words text-sm text-muted-foreground">
-        Links to {href}
-        {openInNewTab ? ", in a new tab" : null}
-      </p>
-    </div>
-  ),
-  renderMedia: ({ media, slot }) => {
-    const image = readPreviewMedia(media);
-    if (!image) {
-      return null;
-    }
-
-    return slot === "banner" ? (
-      <div className="relative h-64 w-full bg-muted">
-        <Image
-          alt={image.alt}
-          className="object-cover"
-          fill
-          sizes="(min-width: 1024px) 960px, 100vw"
-          src={image.url}
-          unoptimized
-        />
-      </div>
-    ) : (
-      <div className="relative aspect-video overflow-hidden rounded-md bg-muted">
-        <Image
-          alt={image.alt}
-          className="object-cover"
-          fill
-          sizes="(min-width: 1024px) 384px, 100vw"
-          src={image.url}
-          unoptimized
-        />
-      </div>
-    );
-  },
-};
-
-function readPreviewMedia(value: unknown) {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const media = value as Record<string, unknown>;
-  const url =
-    readOptionalString(media.cardURL) ??
-    readOptionalString(media.thumbnailURL) ??
-    readOptionalString(media.url);
-
-  if (!url) {
-    return null;
-  }
-
-  return {
-    alt: readOptionalString(media.alt) ?? "",
-    url,
-  };
-}
-
-function readOptionalString(value: unknown) {
-  return typeof value === "string" && value.trim() ? value : null;
 }

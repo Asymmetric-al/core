@@ -33,11 +33,12 @@ import {
   readAllowlist,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The authorized owner must record a clean proof while unauthorized runs record none. The fixture has no live reader role.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -59,11 +60,13 @@ function safeAllowlistText(): string {
 async function goOnCleanLoopback(extraArgs: string[] = []) {
   cleanTarget();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: [...decisionArgs("go", allowlistedOwner()), ...extraArgs],
     env: LOCAL_TARGET_ENV,
     store,
   });
+
   return { result, proofs: await store.list() };
 }
 
@@ -76,6 +79,7 @@ async function classificationFor(env: Record<string, string>) {
     store,
   });
   const [proof] = await store.list();
+
   return proof?.environment?.productionClassification;
 }
 
@@ -98,6 +102,7 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
     expect(safeAllowlistText()).not.toContain(NOT_ALLOWLISTED);
     cleanTarget();
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: decisionArgs("go", {
         id: NOT_ALLOWLISTED,
@@ -112,29 +117,48 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
     });
 
     expect(result.exitCode).toBe(1);
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("DC3: `rg 'DOCUMENT_CUTOVER_(OWNER|APPROVER)_ALLOWLIST' scripts packages` finds no runtime read (and parseIdentityAllowlist is gone)", () => {
     const hits: string[] = [];
     const skipDirs = new Set(["node_modules", "dist", ".turbo", ".next"]);
+
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
-        if (skipDirs.has(name)) continue;
+        if (skipDirs.has(name)) {
+          continue;
+        }
+
         const full = path.join(dir, name);
         const rel = path.relative(REPO_ROOT, full);
+
         if (statSync(full).isDirectory()) {
-          if (name === "tests" || name === "__tests__") continue;
+          if (name === "tests" || name === "__tests__") {
+            continue;
+          }
+
           walk(full);
           continue;
         }
-        if (!/\.(ts|tsx|js|mjs|cjs)$/.test(name)) continue;
-        if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(name)) continue;
-        readFileSync(full, "utf8")
+
+        if (!/\.(ts|tsx|js|mjs|cjs)$/.test(name)) {
+          continue;
+        }
+
+        if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(name)) {
+          continue;
+        }
+
+        readFileSync(full, "utf-8")
           .split("\n")
           .forEach((line, index) => {
             const code = line.trim();
-            if (code.startsWith("//") || code.startsWith("*")) return;
+
+            if (code.startsWith("//") || code.startsWith("*")) {
+              return;
+            }
+
             if (
               /DOCUMENT_CUTOVER_(OWNER|APPROVER)_ALLOWLIST/.test(code) ||
               /\bparseIdentityAllowlist\b/.test(code)
@@ -144,6 +168,7 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
           });
       }
     };
+
     walk(path.join(REPO_ROOT, "scripts"));
     walk(path.join(REPO_ROOT, "packages"));
     expect(hits).toEqual([]);
@@ -154,6 +179,7 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
       "--approver",
       allowlistedOwner().id,
     ]);
+
     expect(result.exitCode).toBe(1);
     expect(proofs).toEqual([]);
   });
@@ -162,9 +188,11 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
 describe("issue #2067 — DC11 non-production classification comes only from the repo allowlist", () => {
   it("DC11: setting DOCUMENT_CUTOVER_NON_PRODUCTION_PROJECTS has no effect (an unlisted hosted project stays unknown)", async () => {
     expect(safeAllowlistText()).not.toContain(UNLISTED_HOSTED_REF);
+
     const without = await classificationFor(
       hostedTargetEnv(UNLISTED_HOSTED_REF),
     );
+
     const withEnv = await classificationFor({
       ...hostedTargetEnv(UNLISTED_HOSTED_REF),
       DOCUMENT_CUTOVER_NON_PRODUCTION_PROJECTS: UNLISTED_HOSTED_REF,
@@ -175,7 +203,9 @@ describe("issue #2067 — DC11 non-production classification comes only from the
   });
 
   it("DC11 (addendum 2 item 4): a loopback target classifies as non_production", async () => {
-    expect(await classificationFor(LOCAL_TARGET_ENV)).toBe("non_production");
+    await expect(classificationFor(LOCAL_TARGET_ENV)).resolves.toBe(
+      "non_production",
+    );
   });
 
   it("DC11: passing --allow-non-production-project is rejected (exit 1) and records no proof", async () => {
@@ -183,6 +213,7 @@ describe("issue #2067 — DC11 non-production classification comes only from the
       "--allow-non-production-project",
       UNLISTED_HOSTED_REF,
     ]);
+
     expect(result.exitCode).toBe(1);
     expect(proofs).toEqual([]);
   });

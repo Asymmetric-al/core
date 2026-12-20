@@ -4,7 +4,8 @@ import {
   hasContextRoleClass,
   requestScopeOf,
 } from "@asym/auth/context";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { incompleteActivity, loadAnnualActivity } from "./annual-activity";
 import { formatMoney } from "../money";
@@ -17,44 +18,64 @@ const sourceNames = {
   import: "Imported",
   previous_system: "Imported · Recorded in previous system",
 };
+
 function field(value: string) {
-  return value.replace(/[\t\r\n]+/g, " ");
+  return value.replaceAll(/[\t\r\n]+/g, " ");
 }
 
-export async function GET(
+async function downloadActivity(
   request: NextRequest,
-  { params }: { params: Promise<{ year: string }> },
+  params: Promise<{ year: string }>,
+  readAuth: typeof getAuthContext,
 ) {
   try {
-    const auth = await getAuthContext(request);
-    if (auth.scopeRefused) throw new ScopeRefusedError(auth.assignmentDenial);
-    if (!auth.userId)
+    const auth = await readAuth(request);
+
+    if (auth.scopeRefused) {
+      throw new ScopeRefusedError(auth.assignmentDenial);
+    }
+
+    if (!auth.userId) {
       throw new ApiHttpError(401, "Sign in to download giving activity.");
+    }
+
     const scope = requestScopeOf(auth);
-    if (!scope || !auth.profileId || !hasContextRoleClass(auth, "donor"))
+
+    if (!scope || !auth.profileId || !hasContextRoleClass(auth, "donor")) {
       throw new ApiHttpError(404, "Giving activity not found.");
+    }
+
     const year = Number((await params).year);
+
     if (
       !Number.isInteger(year) ||
       year < 2000 ||
       year > new Date().getUTCFullYear() + 1
-    )
+    ) {
       throw new ApiHttpError(400, "Invalid statement year");
+    }
+
     const activity = await loadAnnualActivity(
       await createRequestSessionClient(request, scope),
       year,
     );
+
     const totals = new Map<string, { gross: number; refunded: number }>();
+
     const gifts = activity.gifts.map((row) => {
       const total = totals.get(row.currency) ?? { gross: 0, refunded: 0 };
       total.gross += row.gross;
       total.refunded += row.refunded;
+
       if (
         !Number.isSafeInteger(total.gross) ||
         !Number.isSafeInteger(total.refunded)
-      )
+      ) {
         throw incompleteActivity();
+      }
+
       totals.set(row.currency, total);
+
       return [
         row.date,
         row.id,
@@ -65,14 +86,15 @@ export async function GET(
         sourceNames[row.source],
       ].join("\t");
     });
+
     const text = [
-      year + " Giving activity",
+      `${year} Giving activity`,
       "Personal activity export of the settled gifts listed below.",
       "Not an official statement.",
       "",
-      "Donor: " + field(activity.name),
-      ...(activity.email ? ["Email: " + field(activity.email)] : []),
-      "Gift count: " + gifts.length,
+      `Donor: ${field(activity.name)}`,
+      ...(activity.email ? [`Email: ${field(activity.email)}`] : []),
+      `Gift count: ${gifts.length}`,
       "",
       "Currency\tOriginal gifts\tConfirmed refunds",
       ...[...totals]
@@ -89,6 +111,7 @@ export async function GET(
       ...gifts,
       "",
     ].join("\n");
+
     return new NextResponse(text, {
       headers: {
         "content-disposition": `attachment; filename="giving-statement-${year}.txt"`,
@@ -101,3 +124,12 @@ export async function GET(
     return toErrorResponse(error, "Unable to download giving activity.");
   }
 }
+
+export function createStatementGetHandler(readAuth = getAuthContext) {
+  return (
+    request: NextRequest,
+    { params }: { params: Promise<{ year: string }> },
+  ) => downloadActivity(request, params, readAuth);
+}
+
+export const GET = createStatementGetHandler();

@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import NoAccessPage from "../../../../apps/donor/app/no-access/page";
 
@@ -19,13 +19,15 @@ afterEach(() => cleanup());
  * It is now a button that signs out first, as in the other two apps
  * (tests/unit/apps/no-access-switch-account.test.tsx proves it signs out).
  */
-it("offers a way out that does not lead back to the portal that refused the person", () => {
+test("offers a way out that does not lead back to the portal that refused the person", () => {
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
+
   const hrefs = screen
     .queryAllByRole("link")
     .map((link) => link.getAttribute("href"));
+
   expect(hrefs).not.toContain("/donor-dashboard");
   expect(hrefs).not.toContain("/login");
   expect(hrefs).not.toContain("/");

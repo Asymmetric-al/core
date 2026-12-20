@@ -19,14 +19,11 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { LOOPBACK_HOSTS, isLoopbackDatabaseUrl } from "../lib/psql.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 export const SUITE =
   "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts";
@@ -45,18 +42,24 @@ const START_HINT =
 /** The CLI arguments that print the stack's values. */
 export function statusArguments(env = process.env) {
   const workdir = env.OPERATOR_MFA_SUPABASE_WORKDIR?.trim();
+
   return ["status", "-o", "env", ...(workdir ? ["--workdir", workdir] : [])];
 }
 
 /** The suite's environment from `supabase status -o env` output. Throws, naming no value. */
 export function operatorMfaEnvFromStatus(output) {
   const reported = {};
+
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
-    if (match) reported[match[1]] = match[2];
+
+    if (match) {
+      reported[match[1]] = match[2];
+    }
   }
 
   const missing = Object.keys(STATUS_NAMES).filter((name) => !reported[name]);
+
   if (missing.length > 0) {
     throw new Error(
       `the local Supabase stack did not report ${missing.join(", ")}. ${START_HINT}`,
@@ -64,11 +67,13 @@ export function operatorMfaEnvFromStatus(output) {
   }
 
   let apiHost = "";
+
   try {
     apiHost = new URL(reported.API_URL).hostname;
   } catch {
     apiHost = "";
   }
+
   if (!LOOPBACK_HOSTS.has(apiHost) || !isLoopbackDatabaseUrl(reported.DB_URL)) {
     throw new Error(
       "the stack is not on this machine; the operators' second-factor proof runs only against a local Supabase stack.",
@@ -89,20 +94,24 @@ export function runOperatorMfa(args, spawn = spawnSync) {
   const status = spawn(
     process.execPath,
     ["scripts/supabase-cli.mjs", ...statusArguments()],
-    { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 60_000 },
+    { cwd: repoRoot, encoding: "utf-8", shell: false, timeout: 60_000 },
   );
+
   if (status.error || status.status !== 0) {
     console.error(
       `error: could not read the local Supabase stack (\`supabase status\` exit ${status.status ?? status.error?.message}). ${START_HINT}`,
     );
+
     return 1;
   }
 
   let suiteEnv;
+
   try {
     suiteEnv = operatorMfaEnvFromStatus(status.stdout);
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
+
     return 1;
   }
 
@@ -117,17 +126,18 @@ export function runOperatorMfa(args, spawn = spawnSync) {
       timeout: 480_000,
     },
   );
+
   if (run.error) {
     console.error(
       `error: the operator MFA suite failed to run (${run.error.code ?? "spawn error"}).`,
     );
+
     return 1;
   }
+
   return run.status ?? 1;
 }
 
-const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (invokedDirectly) process.exit(runOperatorMfa(process.argv.slice(2)));
+if (invokedDirectly(import.meta.url)) {
+  process.exit(runOperatorMfa(process.argv.slice(2)));
+}

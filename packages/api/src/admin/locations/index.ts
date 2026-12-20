@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -27,16 +29,14 @@ const DIRECTORY_PAGE = 200;
 const DIRECTORY_MAX_PAGES = 50;
 
 const locationMutationSchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   title: z.string().trim().min(1, "Title is required"),
   lat: z
-    .number()
-    .finite("Latitude must be a number")
+    .number("Latitude must be a number")
     .min(-90, "Latitude must be at least -90")
     .max(90, "Latitude must be at most 90"),
   lng: z
-    .number()
-    .finite("Longitude must be a number")
+    .number("Longitude must be a number")
     .min(-180, "Longitude must be at least -180")
     .max(180, "Longitude must be at most 180"),
   type: z.enum(["missionary", "project", "custom", "partner"]),
@@ -46,7 +46,7 @@ const locationMutationSchema = z.object({
 });
 
 const deleteLocationSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
 });
 
 const directoryRowSchema = z.object({
@@ -57,14 +57,20 @@ const directoryRowSchema = z.object({
 
 async function readMissionaryNames(sessionClient: RequestSessionClient) {
   const names: { id: string; full_name: string }[] = [];
+
   for (let page = 0; page < DIRECTORY_MAX_PAGES; page += 1) {
     const { data, error } = await sessionClient.rpc(
       "admin_missionary_directory_rows",
       { p_limit: DIRECTORY_PAGE, p_offset: page * DIRECTORY_PAGE },
     );
-    if (error) throw new ApiHttpError(500, error.message);
+
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
+
     const rows = z.array(directoryRowSchema).parse(data ?? []);
-    for (const row of rows)
+
+    for (const row of rows) {
       names.push({
         id: row.id,
         full_name:
@@ -72,8 +78,13 @@ async function readMissionaryNames(sessionClient: RequestSessionClient) {
           row.display_name?.trim() ||
           "Unnamed missionary",
       });
-    if (rows.length < DIRECTORY_PAGE) break;
+    }
+
+    if (rows.length < DIRECTORY_PAGE) {
+      break;
+    }
   }
+
   return names.sort((left, right) =>
     left.full_name.localeCompare(right.full_name),
   );
@@ -88,7 +99,9 @@ export const GET = withOperation(
       .order("sort_key", { ascending: true })
       .order("title", { ascending: true });
 
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
 
     return NextResponse.json({
       locations: locations ?? [],
@@ -104,18 +117,22 @@ export const GET = withOperation(
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
     const body = locationMutationSchema.parse(await ensureJsonBody(request));
-    const location = await runCommand<Record<string, unknown>>(
-      sessionClient.rpc("upsert_admin_location", {
-        p_tenant_id: auth.tenantId,
-        p_location_id: body.id ?? null,
-        p_title: body.title,
-        p_lat: body.lat,
-        p_lng: body.lng,
-        p_type: body.type,
-        p_linked_id: body.linked_id ?? null,
-        p_summary: body.summary ?? null,
-        p_status: body.status,
-      }),
+
+    const location = await runCommand<Json>(
+      sessionClient.rpc(
+        "upsert_admin_location",
+        rpcArgs("upsert_admin_location", {
+          p_tenant_id: auth.tenantId,
+          p_location_id: body.id ?? null,
+          p_title: body.title,
+          p_lat: body.lat,
+          p_lng: body.lng,
+          p_type: body.type,
+          p_linked_id: body.linked_id ?? null,
+          p_summary: body.summary ?? null,
+          p_status: body.status,
+        }),
+      ),
       { notFound: "Location not found", fallback: "Location save failed" },
     );
 

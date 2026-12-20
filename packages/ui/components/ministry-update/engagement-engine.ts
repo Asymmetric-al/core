@@ -120,18 +120,22 @@ export function nextReactionOp(
   if (kind.inFlight !== null) {
     return null;
   }
+
   if (kind.desiredMine === kind.confirmedMine) {
     return null;
   }
+
   return { active: kind.desiredMine };
 }
 
 /** Displayed reaction state, derived from confirmed + desired. */
 export function deriveReactionState(kind: KindEngineState): ReactionState {
   let delta = 0;
+
   if (kind.desiredMine !== kind.confirmedMine) {
     delta = kind.desiredMine ? 1 : -1;
   }
+
   return {
     count: clampCount(kind.confirmedCount + delta),
     mine: kind.desiredMine,
@@ -175,6 +179,7 @@ export function deriveEngagementView(
   previous?: EngagementView,
 ): EngagementView {
   let snapshot = deriveEngagementSnapshot(state);
+
   if (previous && snapshotsEqual(snapshot, previous.snapshot)) {
     snapshot = previous.snapshot;
   }
@@ -184,6 +189,7 @@ export function deriveEngagementView(
     prayer: isKindPending(state.kinds.prayer),
     fire: isKindPending(state.kinds.fire),
   };
+
   if (
     previous &&
     REACTION_KINDS.every((kind) => pending[kind] === previous.pending[kind])
@@ -198,6 +204,7 @@ export function deriveEngagementView(
   ) {
     return previous;
   }
+
   return { snapshot, pending };
 }
 
@@ -221,12 +228,15 @@ function reduceBaseline(
 
   for (const kind of REACTION_KINDS) {
     const current = kinds[kind];
+
     if (isKindPending(current)) {
       // A pending op (or unconfirmed desire) owns this kind; the stale
       // baseline must not clobber the optimistic value (invariant I6).
       continue;
     }
+
     const incoming = kindFromBaseline(baseline[kind]);
+
     if (
       incoming.confirmedCount !== current.confirmedCount ||
       incoming.confirmedMine !== current.confirmedMine
@@ -237,6 +247,7 @@ function reduceBaseline(
   }
 
   const commentCount = clampCount(baseline.commentCount);
+
   if (commentCount !== state.commentCount) {
     changed = true;
   }
@@ -244,6 +255,7 @@ function reduceBaseline(
   if (!changed) {
     return state;
   }
+
   return { ...state, kinds, commentCount };
 }
 
@@ -258,6 +270,7 @@ export function engagementEngineReducer(
   switch (event.type) {
     case "toggle": {
       const kind = state.kinds[event.kind];
+
       return withKind(state, event.kind, {
         ...kind,
         desiredMine: !kind.desiredMine,
@@ -266,10 +279,12 @@ export function engagementEngineReducer(
 
     case "operationStarted": {
       const kind = state.kinds[event.kind];
+
       if (kind.inFlight !== null) {
         // At most one HTTP op per (updateId, kind) — invariant I2.
         return state;
       }
+
       return withKind(state, event.kind, {
         ...kind,
         inFlight: { active: event.active },
@@ -278,16 +293,20 @@ export function engagementEngineReducer(
 
     case "operationSucceeded": {
       const kind = state.kinds[event.kind];
+
       if (kind.inFlight === null) {
         return state;
       }
+
       // `applied: false` means "already in the desired state" — the
       // optimistic value is kept either way, so both outcomes promote the
       // optimistic delta into the confirmed pair.
       let delta = 0;
+
       if (event.active !== kind.confirmedMine) {
         delta = event.active ? 1 : -1;
       }
+
       return withKind(state, event.kind, {
         ...kind,
         inFlight: null,
@@ -298,9 +317,11 @@ export function engagementEngineReducer(
 
     case "operationFailed": {
       const kind = state.kinds[event.kind];
+
       if (kind.inFlight === null) {
         return state;
       }
+
       // Atomic rollback: displayed mine and count both derive from the
       // confirmed pair once desire is reset (invariant I7).
       return withKind(state, event.kind, {
@@ -310,13 +331,16 @@ export function engagementEngineReducer(
       });
     }
 
-    case "baselineReceived":
+    case "baselineReceived": {
       return reduceBaseline(state, event.baseline);
+    }
 
-    case "commentAdded":
+    case "commentAdded": {
       return { ...state, commentCount: state.commentCount + 1 };
+    }
 
-    default:
+    default: {
       return state;
+    }
   }
 }

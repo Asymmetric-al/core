@@ -9,6 +9,7 @@ import { MotionProvider } from "../../../packages/lib/motion-provider";
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 });
+
 client.setQueryData(["donor", "wallet"], {
   status: "linked",
   methods: [
@@ -44,6 +45,7 @@ client.setQueryData(["donor", "wallet"], {
     },
   ],
 });
+
 client.setQueryData(["donor", "portal"], {
   recurringGifts: [
     {
@@ -55,7 +57,7 @@ client.setQueryData(["donor", "portal"], {
     },
     {
       id: "pledge-2",
-      amountCents: 12000,
+      amountCents: 12_000,
       currency: "USD",
       frequency: "quarterly",
       designation: {
@@ -65,7 +67,13 @@ client.setQueryData(["donor", "portal"], {
   ],
 });
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <MotionProvider>
       <main className="p-4 sm:p-6">

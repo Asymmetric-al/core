@@ -20,6 +20,16 @@ export type ProcessRunner = (
   },
 ) => Promise<ProcessResult>;
 
+function toChildProcessEnv(entries: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV };
+
+  if (!Object.hasOwn(entries, "NODE_ENV")) {
+    Reflect.deleteProperty(env, "NODE_ENV");
+  }
+
+  return Object.assign(env, entries);
+}
+
 /**
  * Spawn one process from an explicit argv array (never a shell), with an
  * explicit minimal environment, a hard timeout and bounded captured output.
@@ -36,17 +46,23 @@ export const runProcess: ProcessRunner = (argv, options) =>
     let timedOut = false;
     let settled = false;
     let started = false;
+
     const finish = (code: number | null, spawnFailed = false) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimeout(timer);
       resolve({ code, stdout, stderr, timedOut, overflow, spawnFailed });
     };
+
     let child: ReturnType<typeof spawn>;
+
     try {
       child = spawn(file, args, {
         cwd: options.cwd,
-        env: options.env as NodeJS.ProcessEnv,
+        env: toChildProcessEnv(options.env),
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
@@ -60,27 +76,38 @@ export const runProcess: ProcessRunner = (argv, options) =>
         overflow,
         spawnFailed: true,
       });
+
       return;
     }
+
     child.on("spawn", () => {
       started = true;
     });
+
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
     }, options.timeoutMs);
+
     const collect = (target: "stdout" | "stderr") => (chunk: Buffer) => {
       size += chunk.byteLength;
+
       if (size > options.maxOutput) {
         if (!overflow) {
           overflow = true;
           child.kill("SIGKILL");
         }
+
         return;
       }
-      if (target === "stdout") stdout += chunk.toString("utf8");
-      else stderr += chunk.toString("utf8");
+
+      if (target === "stdout") {
+        stdout += chunk.toString("utf-8");
+      } else {
+        stderr += chunk.toString("utf-8");
+      }
     };
+
     child.stdout?.on("data", collect("stdout"));
     child.stderr?.on("data", collect("stderr"));
     // An error before "spawn" means the executable never ran; a later error or
@@ -92,10 +119,15 @@ export const runProcess: ProcessRunner = (argv, options) =>
 
 /** Strip NUL and other control characters (keeping tab/newline) from argv text. */
 export function argvText(value: string, maximum: number) {
-  return Array.from(value.trim().slice(0, maximum))
-    .filter((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code === 9 || code === 10 || (code >= 32 && code !== 127);
-    })
-    .join("");
+  let text = "";
+
+  for (const character of value.trim().slice(0, maximum)) {
+    const code = character.codePointAt(0) ?? 0;
+
+    if (code === 9 || code === 10 || (code >= 32 && code !== 127)) {
+      text += character;
+    }
+  }
+
+  return text;
 }

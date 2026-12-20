@@ -1,27 +1,25 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import {
-  readWebStudioReleaseHead,
-  type PublishReadClient,
-} from "@asym/api/cms/publish/reads";
+import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
-import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
+import { rpcArgs, toJson } from "@asym/database/types";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
+import { isCallable, isString } from "../../lib/value-guards";
 import {
   canPublishWebStudio,
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
   serializeNavigationForPublish,
   serializePageForPublish,
-  type ReferenceSourceMap,
-  type SerializedNavigationPublish,
 } from "./publish-serializer";
 import {
   openCoreSession,
@@ -29,7 +27,60 @@ import {
   readPublishHosts,
 } from "./tenancy/core-session";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
+import type {
+  ReferenceSourceMap,
+  SerializedNavigationPublish,
+} from "./publish-serializer";
+import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
+
+const sitePublishIntentResponseSchema = z.object({
+  intent_id: z.string(),
+  resolved_reach: z.enum(["listed", "link_only"]),
+});
+
+const withdrawSiteReleaseResponseSchema = z.object({
+  head_id: z.string(),
+  withdrawn_release_id: z.string().nullable().optional(),
+  head_revision: z.coerce.number().optional(),
+});
+
+export function parseSitePublishIntentResponse(value: Json | undefined): {
+  intentId: string;
+  resolvedReach: "listed" | "link_only";
+} | null {
+  const parsed = sitePublishIntentResponseSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    intentId: parsed.data.intent_id.toLowerCase(),
+    resolvedReach: parsed.data.resolved_reach,
+  };
+}
+
+export function parseWithdrawSiteReleaseResponse(value: Json | undefined): {
+  headId: string;
+  withdrawnReleaseId: string | null;
+  headRevision: number;
+} | null {
+  const parsed = withdrawSiteReleaseResponseSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    headId: parsed.data.head_id.toLowerCase(),
+    withdrawnReleaseId: parsed.data.withdrawn_release_id
+      ? parsed.data.withdrawn_release_id.toLowerCase()
+      : null,
+    headRevision: parsed.data.head_revision ?? 0,
+  };
+}
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -74,19 +125,27 @@ const withdrawBodySchema = z
   })
   .strict();
 
-function json(body: unknown, status = 200) {
+function json(body: JsonBodyValue, status = 200) {
   return Response.json(body, { status, headers: NO_STORE });
 }
 
 function requirePublishingActor(req: PayloadRequest) {
   const actor = readPublishingActor(req);
-  if (!actor) throw new Forbidden(req.t);
+
+  if (!actor) {
+    throw new Forbidden(req.t);
+  }
+
   return actor;
 }
 
-async function openSession(req: PayloadRequest) {
-  const session = await openCoreSession(req);
-  if (session) return session;
+async function openSession(req: PayloadRequest, open: typeof openCoreSession) {
+  const session = await open(req);
+
+  if (session) {
+    return session;
+  }
+
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
 }
@@ -98,8 +157,7 @@ async function readBody<T>(
   schema: z.ZodType<T>,
 ): Promise<Parsed<T>> {
   try {
-    const raw = await ensureJsonBody(req as unknown as Request);
-    return { ok: true, value: schema.parse(raw) };
+    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 415) {
       return {
@@ -107,6 +165,7 @@ async function readBody<T>(
         response: json({ errors: [{ message: error.message }] }, 415),
       };
     }
+
     return {
       ok: false,
       response: json({ error: "Invalid request body" }, 400),
@@ -120,33 +179,51 @@ function mergeReferenceSources(
 ): ReferenceSourceMap {
   const workers = new Map<string, string[]>();
   const funds = new Map<string, string[]>();
+
   for (const map of [pageSources, navSources]) {
-    if (!map) continue;
+    if (!map) {
+      continue;
+    }
+
     for (const [id, labels] of map.workers.entries()) {
       workers.set(id, [...new Set([...(workers.get(id) ?? []), ...labels])]);
     }
+
     for (const [id, labels] of map.funds.entries()) {
       funds.set(id, [...new Set([...(funds.get(id) ?? []), ...labels])]);
     }
   }
+
   return { workers, funds };
 }
 
 function prefixItemSource(
   message: string,
-  detailText: unknown,
+  detailText: string | undefined,
   sources?: ReferenceSourceMap,
 ): string {
-  if (!sources || typeof detailText !== "string") return message;
+  if (!sources || detailText === undefined) {
+    return message;
+  }
+
   const match = /^(worker_id|fund_id)=([0-9a-f-]{36})$/i.exec(
     detailText.trim(),
   );
-  if (!match) return message;
+
+  if (!match) {
+    return message;
+  }
+
   const kind = match[1]?.toLowerCase();
   const id = match[2]?.toLowerCase() ?? "";
+
   const labels =
     kind === "worker_id" ? sources.workers.get(id) : sources.funds.get(id);
-  if (!labels || labels.length === 0) return message;
+
+  if (!labels || labels.length === 0) {
+    return message;
+  }
+
   return `${labels.join(", ")}: ${message}`;
 }
 
@@ -155,14 +232,23 @@ function mapRpcError(
   sources?: ReferenceSourceMap,
 ): Response {
   const staffRefusal = databaseStaffRefusal(error);
-  if (staffRefusal) return staffRefusal;
+
+  if (staffRefusal) {
+    return staffRefusal;
+  }
+
   const baseMessage = error.message || "Request refused";
+
   const message = prefixItemSource(
     baseMessage,
     error.details ?? error.detail,
     sources,
   );
-  if (error.code === "42501") return json({ error: message }, 403);
+
+  if (error.code === "42501") {
+    return json({ error: message }, 403);
+  }
+
   if (
     error.code === "22023" ||
     error.code === "22004" ||
@@ -170,7 +256,11 @@ function mapRpcError(
   ) {
     return json({ error: message }, 400);
   }
-  if (error.code === "P0002") return json({ error: message }, 404);
+
+  if (error.code === "P0002") {
+    return json({ error: message }, 404);
+  }
+
   if (
     error.code === "40001" ||
     error.code === "23505" ||
@@ -178,6 +268,7 @@ function mapRpcError(
   ) {
     return json({ error: message }, 409);
   }
+
   return json({ error: "Could not complete request; retry safely." }, 503);
 }
 
@@ -189,9 +280,11 @@ function mapReadRefusal(
     | "navigation_moved",
 ): Response {
   switch (reason) {
-    case "page_not_found":
+    case "page_not_found": {
       return json({ error: "Page version not found on this Site." }, 404);
-    case "page_version_moved":
+    }
+
+    case "page_version_moved": {
       return json(
         {
           error:
@@ -199,9 +292,13 @@ function mapReadRefusal(
         },
         409,
       );
-    case "navigation_not_found":
+    }
+
+    case "navigation_not_found": {
       return json({ error: "Navigation menu not found on this Site." }, 404);
-    case "navigation_moved":
+    }
+
+    case "navigation_moved": {
       return json(
         {
           error:
@@ -209,18 +306,42 @@ function mapReadRefusal(
         },
         409,
       );
+    }
+
+    default: {
+      const exhaustive: never = reason;
+
+      return json(
+        { error: `Unhandled publish refusal: ${String(exhaustive)}` },
+        500,
+      );
+    }
   }
 }
 
-export const webStudioPublishEndpoint: Endpoint = {
-  method: "post",
-  path: "/web-studio/publish",
-  handler: async (req): Promise<Response> => {
+const publishPorts = {
+  open: openCoreSession,
+  read: readPublishDocuments,
+  fulfil: fulfilSitePublish,
+  find: actorFind,
+};
+
+function publishHandler({
+  open,
+  read,
+  fulfil,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
     const body = await readBody(req, publishBodySchema);
-    if (!body.ok) return body.response;
+
+    if (!body.ok) {
+      return body.response;
+    }
+
     const { siteId, page, navigation, reach } = body.value;
     const locale = body.value.locale || "en";
+
     if (!page && !navigation) {
       return json(
         { error: "Choose a page, a navigation menu, or both to publish." },
@@ -228,9 +349,10 @@ export const webStudioPublishEndpoint: Endpoint = {
       );
     }
 
-    const session = await openSession(req);
+    const session = await openSession(req, open);
     let ownHosts: ReadonlySet<string>;
     let liveSitePages: Map<string, string>;
+
     try {
       [ownHosts, liveSitePages] = await Promise.all([
         readPublishHosts(session),
@@ -242,24 +364,29 @@ export const webStudioPublishEndpoint: Endpoint = {
         503,
       );
     }
-    const initialRead = await readPublishDocuments(req.payload as never, {
+
+    const initialRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
       page: page ?? null,
       navigation: navigation ?? null,
     });
+
     if (!initialRead.ok) {
       return mapReadRefusal(initialRead.reason);
     }
 
     const initialPagePaths = new Map<string, string>(liveSitePages);
+
     for (const [docId, docPath] of initialRead.sitePagePaths.entries()) {
       initialPagePaths.set(docId, docPath);
     }
 
     let serializedPage: ReturnType<typeof serializePageForPublish> | null =
       null;
+
     let serializedNav: SerializedNavigationPublish | null = null;
+
     try {
       if (initialRead.pageVersion) {
         serializedPage = serializePageForPublish(
@@ -272,6 +399,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           },
         );
       }
+
       if (initialRead.navigationDoc) {
         serializedNav = serializeNavigationForPublish(
           initialRead.navigationDoc,
@@ -292,83 +420,72 @@ export const webStudioPublishEndpoint: Endpoint = {
       );
     }
 
-    const { data: intentData, error: intentError } = await (
-      session.client as unknown as {
-        rpc: (
-          name: "request_site_publish",
-          params: Record<string, unknown>,
-        ) => Promise<{
-          data: unknown;
-          error: {
-            code?: string;
-            message?: string;
-            details?: string;
-            detail?: string;
-          } | null;
-        }>;
-      }
-    ).rpc("request_site_publish", {
-      p_tenant_id: actor.tenantId,
-      p_site_id: siteId,
-      p_page_doc_id: page?.docId ?? null,
-      p_page_version_id: page?.versionId ?? null,
-      p_page_slug: serializedPage?.slug ?? null,
-      p_subject_kind: serializedPage?.subjectKind ?? null,
-      p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
-      p_fund_id: serializedPage?.fundId ?? null,
-      p_referenced_worker_ids: serializedPage?.referencedWorkerIds ?? [],
-      p_referenced_fund_ids: serializedPage?.referencedFundIds ?? [],
-      p_navigation_doc_id: navigation?.docId ?? null,
-      p_navigation_updated_at: navigation?.updatedAt ?? null,
-      p_reach: reach ?? null,
-      p_locale: locale,
-      p_navigation_referenced_worker_ids:
-        serializedNav?.referencedWorkerIds ?? [],
-      p_navigation_referenced_fund_ids: serializedNav?.referencedFundIds ?? [],
-      p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
-      p_navigation_referenced_page_paths:
-        serializedNav?.referencedPagePaths ?? [],
-      p_page_body: serializedPage?.body ?? null,
-      p_navigation_body: serializedNav?.body ?? null,
-    });
+    const { data: intentData, error: intentError } = await session.client.rpc(
+      "request_site_publish",
+      rpcArgs("request_site_publish", {
+        p_tenant_id: actor.tenantId,
+        p_site_id: siteId,
+        p_page_doc_id: page?.docId ?? null,
+        p_page_version_id: page?.versionId ?? null,
+        p_page_slug: serializedPage?.slug ?? null,
+        p_subject_kind: serializedPage?.subjectKind ?? null,
+        p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
+        p_fund_id: serializedPage?.fundId ?? null,
+        p_referenced_worker_ids: serializedPage?.referencedWorkerIds ?? [],
+        p_referenced_fund_ids: serializedPage?.referencedFundIds ?? [],
+        p_navigation_doc_id: navigation?.docId ?? null,
+        p_navigation_updated_at: navigation?.updatedAt ?? null,
+        p_reach: reach ?? null,
+        p_locale: locale,
+        p_navigation_referenced_worker_ids:
+          serializedNav?.referencedWorkerIds ?? [],
+        p_navigation_referenced_fund_ids:
+          serializedNav?.referencedFundIds ?? [],
+        p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
+        p_navigation_referenced_page_paths:
+          serializedNav?.referencedPagePaths ?? [],
+        p_page_body:
+          serializedPage?.body !== undefined && serializedPage.body !== null
+            ? toJson(serializedPage.body)
+            : null,
+        p_navigation_body:
+          serializedNav?.body !== undefined && serializedNav.body !== null
+            ? toJson(serializedNav.body)
+            : null,
+      }),
+    );
 
     const initialSources = mergeReferenceSources(
       serializedPage?.referenceSources,
       serializedNav?.referenceSources,
     );
+
     if (intentError) {
       return mapRpcError(intentError, initialSources);
     }
 
-    const intentRecord =
-      intentData && typeof intentData === "object"
-        ? (intentData as Record<string, unknown>)
-        : null;
-    const intentId =
-      typeof intentRecord?.intent_id === "string"
-        ? intentRecord.intent_id.toLowerCase()
-        : null;
-    const resolvedReach =
-      intentRecord?.resolved_reach === "listed" ||
-      intentRecord?.resolved_reach === "link_only"
-        ? intentRecord.resolved_reach
-        : null;
-    if (!intentId || !resolvedReach) {
+    const parsedIntent = parseSitePublishIntentResponse(intentData);
+
+    if (!parsedIntent) {
       return json({ error: "Failed to open publish intent." }, 500);
     }
 
-    const verifiedRead = await readPublishDocuments(req.payload as never, {
+    const { intentId, resolvedReach } = parsedIntent;
+
+    const verifiedRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
       page: page ?? null,
       navigation: navigation ?? null,
       verifySourceLock: true,
     });
+
     if (!verifiedRead.ok) {
       return mapReadRefusal(verifiedRead.reason);
     }
 
     let verifiedLiveSitePages: Map<string, string>;
+
     try {
       verifiedLiveSitePages = await readLiveSitePages(session, siteId, locale);
     } catch {
@@ -377,7 +494,9 @@ export const webStudioPublishEndpoint: Endpoint = {
         503,
       );
     }
+
     const verifiedPagePaths = new Map<string, string>(verifiedLiveSitePages);
+
     for (const [docId, docPath] of verifiedRead.sitePagePaths.entries()) {
       verifiedPagePaths.set(docId, docPath);
     }
@@ -394,6 +513,7 @@ export const webStudioPublishEndpoint: Endpoint = {
           },
         );
       }
+
       if (verifiedRead.navigationDoc) {
         serializedNav = serializeNavigationForPublish(
           verifiedRead.navigationDoc,
@@ -421,13 +541,14 @@ export const webStudioPublishEndpoint: Endpoint = {
       locale,
       reach: resolvedReach,
     });
+
     const verifiedSources = mergeReferenceSources(
       serializedPage?.referenceSources,
       serializedNav?.referenceSources,
     );
 
     try {
-      const fulfilled = await fulfilSitePublish({
+      const fulfilled = await fulfil({
         intentId,
         pageDocId: page?.docId ?? null,
         pageVersionId: page?.versionId ?? null,
@@ -445,6 +566,7 @@ export const webStudioPublishEndpoint: Endpoint = {
         navigationReferencedPagePaths: serializedNav?.referencedPagePaths ?? [],
         contentDigest,
       });
+
       return json(fulfilled, 200);
     } catch (error) {
       if (error instanceof ApiHttpError) {
@@ -455,36 +577,31 @@ export const webStudioPublishEndpoint: Endpoint = {
           error.status,
         );
       }
+
       return json({ error: "Publish fulfillment failed." }, 500);
     }
-  },
-};
+  };
+}
 
-export const webStudioWithdrawEndpoint: Endpoint = {
-  method: "post",
-  path: "/web-studio/withdraw",
-  handler: async (req): Promise<Response> => {
+function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
     const body = await readBody(req, withdrawBodySchema);
-    if (!body.ok) return body.response;
+
+    if (!body.ok) {
+      return body.response;
+    }
+
     if (normalizesToNothing(body.value.reason)) {
       return json(
         { error: "A reason is required to withdraw a published document." },
         400,
       );
     }
-    const session = await openSession(req);
-    const { data, error } = await (
-      session.client as unknown as {
-        rpc: (
-          name: "withdraw_site_release",
-          params: Record<string, unknown>,
-        ) => Promise<{
-          data: unknown;
-          error: { code?: string; message?: string } | null;
-        }>;
-      }
-    ).rpc("withdraw_site_release", {
+
+    const session = await openSession(req, open);
+
+    const { data, error } = await session.client.rpc("withdraw_site_release", {
       p_tenant_id: actor.tenantId,
       p_site_id: body.value.siteId,
       p_doc_kind: body.value.docKind,
@@ -493,40 +610,40 @@ export const webStudioWithdrawEndpoint: Endpoint = {
       p_reason: body.value.reason,
       p_expected_release_id: body.value.expectedReleaseId,
     });
+
     if (error) {
       return mapRpcError(error);
     }
-    const record =
-      data && typeof data === "object"
-        ? (data as Record<string, unknown>)
-        : null;
-    if (!record || typeof record.head_id !== "string") {
+
+    const parsedWithdraw = parseWithdrawSiteReleaseResponse(data);
+
+    if (!parsedWithdraw) {
       return json({ error: "Failed to withdraw release." }, 500);
     }
+
     return json({
-      headId: record.head_id.toLowerCase(),
-      withdrawnReleaseId:
-        typeof record.withdrawn_release_id === "string"
-          ? record.withdrawn_release_id.toLowerCase()
-          : null,
-      headRevision: Number(record.head_revision ?? 0),
+      ...parsedWithdraw,
       status: "withdrawn",
     });
-  },
-};
+  };
+}
 
-export const webStudioHeadsEndpoint: Endpoint = {
-  method: "get",
-  path: "/web-studio/heads",
-  handler: async (req): Promise<Response> => {
+function headsHandler({
+  open,
+  find,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
+
     const url = new URL(
       req.url ?? "https://admin.local/web-studio/api/web-studio/heads",
     );
+
     const docKind = url.searchParams.get("docKind");
     const docIdRaw = url.searchParams.get("docId");
     const siteIdRaw = url.searchParams.get("siteId");
     const locale = url.searchParams.get("locale")?.trim() || "en";
+
     if (
       (docKind !== "page" && docKind !== "navigation") ||
       !docIdRaw ||
@@ -539,9 +656,11 @@ export const webStudioHeadsEndpoint: Endpoint = {
         400,
       );
     }
+
     const docId = docIdRaw.toLowerCase();
     const siteId = siteIdRaw.toLowerCase();
-    const session = await openCoreSession(req);
+    const session = await open(req);
+
     if (!session) {
       return json(
         {
@@ -553,7 +672,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
     }
 
     const [headRead, navDocs, latestPageVersion] = await Promise.all([
-      readWebStudioReleaseHead(session.client as unknown as PublishReadClient, {
+      readWebStudioReleaseHead(session.client, {
         tenantId: actor.tenantId,
         siteId,
         docKind,
@@ -561,12 +680,12 @@ export const webStudioHeadsEndpoint: Endpoint = {
         locale,
       }),
       docKind === "page"
-        ? actorFind(req, {
+        ? find(req, {
             collection: "navigation",
             where: { site: { equals: siteId } },
           })
         : Promise.resolve([]),
-      docKind === "page" && typeof req.payload?.findVersions === "function"
+      docKind === "page" && isCallable(req.payload?.findVersions)
         ? req.payload
             .findVersions({
               collection: "pages",
@@ -586,11 +705,11 @@ export const webStudioHeadsEndpoint: Endpoint = {
                 ],
               },
             })
-            .then((result) =>
-              typeof result.docs[0]?.id === "string"
-                ? result.docs[0].id.toLowerCase()
-                : null,
-            )
+            .then((result) => {
+              const latestId = result.docs[0]?.id;
+
+              return isString(latestId) ? latestId.toLowerCase() : null;
+            })
             .catch(() => null)
         : Promise.resolve(null),
     ]);
@@ -606,10 +725,42 @@ export const webStudioHeadsEndpoint: Endpoint = {
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
-        id: String(nav.id).toLowerCase(),
-        label: typeof nav.label === "string" ? nav.label : "Navigation",
-        updatedAt: typeof nav.updatedAt === "string" ? nav.updatedAt : "",
+        id: nav.id.toLowerCase(),
+        label: isString(nav.label) ? nav.label : "Navigation",
+        updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
       })),
     });
-  },
-};
+  };
+}
+
+export function createPublishEndpoints(ports: typeof publishPorts) {
+  const webStudioPublishEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/publish",
+    handler: publishHandler(ports),
+  };
+
+  const webStudioWithdrawEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/withdraw",
+    handler: withdrawHandler(ports.open),
+  };
+
+  const webStudioHeadsEndpoint: Endpoint = {
+    method: "get",
+    path: "/web-studio/heads",
+    handler: headsHandler(ports),
+  };
+
+  return {
+    webStudioPublishEndpoint,
+    webStudioWithdrawEndpoint,
+    webStudioHeadsEndpoint,
+  };
+}
+
+export const {
+  webStudioPublishEndpoint,
+  webStudioWithdrawEndpoint,
+  webStudioHeadsEndpoint,
+} = createPublishEndpoints(publishPorts);

@@ -1,7 +1,8 @@
+import type { Row, PaymentEvent } from "./wp8a-p2r2a-harness";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,11 +24,17 @@ import {
   syncLease,
   tryApply,
   work,
-  type Outcome,
 } from "./wp8a-p2r2a-harness";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  readInteger,
+  readCommand,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -38,6 +45,7 @@ const FUNCTIONS = [
   "tenant_guard.money_apply_payment_event(uuid)",
   "tenant_guard.money_enqueue_payment_request(uuid)",
 ];
+
 const TRIGGER_FUNCTIONS = [
   "private.donations_line_status()",
   "private.staged_gifts_generation()",
@@ -57,27 +65,35 @@ const SQL_WORDS = new Set(
 function unqualifiedCalls(definition: string) {
   const body = definition
     .slice(definition.indexOf("AS $"))
-    .replace(/--[^\n]*/g, "")
-    .replace(/'(?:[^']|'')*'/g, "''");
+    .replaceAll(/--[^\n]*/g, "")
+    .replaceAll(/'(?:[^']|'')*'/g, "''");
+
   const names = new Set<string>();
+
   for (const m of body.matchAll(/(^|[^.\w"])([a-z_][a-z0-9_]*)\s*\(/gi)) {
-    const name = m[2]!.toLowerCase();
-    if (!SQL_WORDS.has(name)) names.add(name);
+    const name = readText(m[2]).toLowerCase();
+
+    if (!SQL_WORDS.has(name)) {
+      names.add(name);
+    }
   }
+
   return [...names].sort();
 }
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the entry's fences, the stored event's checks and the privileges (index sections 3.5, 4.1, 4.2; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const paid = async (fx: Awaited<ReturnType<typeof seedTwoTenants>>) => {
       const intake = await lineIntake(db, fx.A);
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
+
       return { intake, pi };
     };
 
@@ -87,14 +103,17 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, pi } = await paid(fx);
         const e = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         const before = JSON.stringify(await moneyRows(db, fx.A.tenant));
+
         const code = async (attemptNo: number) => {
           const r = await tryApply(db, e.id, attemptNo);
+
           return r.ok
-            ? `ok ${String((r.rows[0]!.r as Outcome).outcome)}`
+            ? `ok ${String(readCommand(r.rows[0]).outcome)}`
             : `${r.code} ${r.message}`;
         };
-        expect(await code(0)).toBe("55000 lease_lost");
-        expect(await claimEvent(db, e.id)).toMatchObject({
+
+        await expect(code(0)).resolves.toBe("55000 lease_lost");
+        await expect(claimEvent(db, e.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -107,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
           [e.id],
         );
-        expect(await code(1)).toBe("55000 lease_lost");
+        await expect(code(1)).resolves.toBe("55000 lease_lost");
         await db.query(
           "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() + interval '5 minutes' WHERE id = $1",
           [e.id],
@@ -117,14 +136,14 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.payment_provider_accounts SET sync_lease_event_id = $2 WHERE tenant_id = $1",
           [fx.A.tenant, other.id],
         );
-        expect(await code(1)).toBe("55000 lease_lost");
+        await expect(code(1)).resolves.toBe("55000 lease_lost");
         await db.query(
           "UPDATE public.payment_provider_accounts SET sync_lease_event_id = $2 WHERE tenant_id = $1",
           [fx.A.tenant, e.id],
         );
         expect(JSON.stringify(await moneyRows(db, fx.A.tenant))).toBe(before);
-        expect(await code(1)).toBe("ok applied");
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(code(1)).resolves.toBe("ok applied");
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
       }));
 
     it("C11: the stored event is checked against its row before anything is read or written: account, mode, type, id, object, creation time; a PaymentIntent that is not one of this mode with integer amounts, a lower-case currency and metadata: 22023 payment_event_malformed; a type outside the four is ignored_type and the event is completed", () =>
@@ -132,28 +151,94 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
         const base = { pi, amount: intake.amount };
-        type P = Record<string, unknown>;
-        const pio = (p: P) => (p.data as { object: P }).object;
-        const cases: [string, (p: P) => P][] = [
+
+        const pio = (p: Row) => readRow(readRow(p.data).object);
+
+        const cases: [string, NonNullable<PaymentEvent["payload"]>][] = [
           ["account", (p) => ({ ...p, account: "acct_Other0001" })],
           ["mode", (p) => ({ ...p, livemode: true })],
           ["mode as text", (p) => ({ ...p, livemode: "false" })],
           ["type", (p) => ({ ...p, type: "payment_intent.canceled" })],
           ["id", (p) => ({ ...p, id: "evt_Another0001" })],
           ["object", (p) => ({ ...p, object: "Event" })],
-          ["created", (p) => ({ ...p, created: (p.created as number) + 1 })],
+          ["created", (p) => ({ ...p, created: readInteger(p.created) + 1 })],
           ["created as text", (p) => ({ ...p, created: String(p.created) })],
-          ["not a PaymentIntent", (p) => ((pio(p).object = "charge"), p)],
-          ["id not pi_", (p) => ((pio(p).id = "ch_1234"), p)],
-          ["amount 10300.5", (p) => ((pio(p).amount = 10300.5), p)],
-          ["amount as text", (p) => ((pio(p).amount = "10300"), p)],
-          ["received as text", (p) => ((pio(p).amount_received = "10300"), p)],
-          ["received missing", (p) => (delete pio(p).amount_received, p)],
-          ["currency upper case", (p) => ((pio(p).currency = "USD"), p)],
-          ["object mode", (p) => ((pio(p).livemode = true), p)],
-          ["metadata", (p) => ((pio(p).metadata = null), p)],
+          [
+            "not a PaymentIntent",
+            (p) => {
+              pio(p).object = "charge";
+
+              return p;
+            },
+          ],
+          [
+            "id not pi_",
+            (p) => {
+              pio(p).id = "ch_1234";
+
+              return p;
+            },
+          ],
+          [
+            "amount 10300.5",
+            (p) => {
+              pio(p).amount = 10_300.5;
+
+              return p;
+            },
+          ],
+          [
+            "amount as text",
+            (p) => {
+              pio(p).amount = "10300";
+
+              return p;
+            },
+          ],
+          [
+            "received as text",
+            (p) => {
+              pio(p).amount_received = "10300";
+
+              return p;
+            },
+          ],
+          [
+            "received missing",
+            (p) => {
+              delete pio(p).amount_received;
+
+              return p;
+            },
+          ],
+          [
+            "currency upper case",
+            (p) => {
+              pio(p).currency = "USD";
+
+              return p;
+            },
+          ],
+          [
+            "object mode",
+            (p) => {
+              pio(p).livemode = true;
+
+              return p;
+            },
+          ],
+          [
+            "metadata",
+            (p) => {
+              pio(p).metadata = null;
+
+              return p;
+            },
+          ],
         ];
+
         const got: string[] = [];
+
         for (const [label, payload] of cases) {
           const e = await storeEvent(db, fx.A, { ...base, payload });
           await claimEvent(db, e.id);
@@ -165,6 +250,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
         }
+
         for (const [label, rawText] of [
           [
             "amount 10300.0",
@@ -189,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
         }
+
         expect(got).toEqual(
           [...cases.map(([l]) => l), "amount 10300.0", "received 10300.0"].map(
             (l) => `${l}: 22023 payment_event_malformed`,
@@ -198,31 +285,35 @@ describe.skipIf(!ADMIN_URL)(
 
         const text = '{"id":"evt_x","amount":1e2,"other":100.0}';
         expect(
-          (await db.query("SELECT $1::jsonb::text AS t", [text])).rows[0].t,
+          readRow(
+            (await db.query("SELECT $1::jsonb::text AS t", [text])).rows[0],
+          ).t,
         ).toBe('{"id": "evt_x", "other": 100.0, "amount": 100}');
 
         const ignored = await storeEvent(db, fx.A, {
           type: "charge.succeeded",
           payload: (p) => ({ ...p, data: { object: { object: "charge" } } }),
         });
-        expect(await work(db, ignored.id)).toEqual({
+
+        await expect(work(db, ignored.id)).resolves.toEqual({
           outcome: "ignored_type",
           attempt: 1,
           replayed: false,
           event_id: ignored.id,
           tenant_id: fx.A.tenant,
         });
-        expect(await eventRow(db, ignored.id)).toMatchObject({
+        await expect(eventRow(db, ignored.id)).resolves.toMatchObject({
           processing_status: "processed",
           lease_expires_at: null,
           processing_outcome: { outcome: "ignored_type", attempt: 1 },
         });
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
       }));
 
     it("D1: the function table of index section 3.5; anon and authenticated get 42501 on the wrapper and the entry; the entry called with another tenant is 42501; the wrapper on an event with no tenant answers unknown_anchor; the catalog gate passes", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const table = (
           await db.query(
             `SELECT p.oid::regprocedure::text AS f, pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer,
@@ -235,7 +326,9 @@ describe.skipIf(!ADMIN_URL)(
             [[...FUNCTIONS, ...TRIGGER_FUNCTIONS]],
           )
         ).rows;
+
         const sp = ['search_path=""'];
+
         const row = (
           f: string,
           owner: string,
@@ -248,6 +341,7 @@ describe.skipIf(!ADMIN_URL)(
           config: sp,
           execute,
         });
+
         expect(table).toEqual([
           row(
             "apply_payment_outcome(uuid,integer)",
@@ -300,7 +394,8 @@ describe.skipIf(!ADMIN_URL)(
         const e = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await claimEvent(db, e.id);
         const denied: string[] = [];
-        for (const who of ["anon", "authenticated"])
+
+        for (const who of ["anon", "authenticated"]) {
           for (const [sql, params] of [
             ["SELECT public.apply_payment_outcome($1, 1)", [e.id]],
             [
@@ -312,6 +407,8 @@ describe.skipIf(!ADMIN_URL)(
             denied.push(`${who} ${(await attempt(db, sql, [...params])).code}`);
             await role(db, null);
           }
+        }
+
         expect(denied).toEqual([
           "anon 42501",
           "anon 42501",
@@ -322,37 +419,48 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
         );
         await role(db, "service_role");
+
         const crossed = await attempt(
           db,
           "SELECT tenant_guard.apply_payment_outcome($1, $2, 1)",
           [fx.B.tenant, e.id],
         );
+
         await role(db, null);
         expect(refusal(crossed)).toBe("42501 not_found");
-        const tenantless = (
-          await db.query(
-            `INSERT INTO public.stripe_connect_events
+
+        const tenantless = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.stripe_connect_events
                (stripe_event_id, event_type, livemode, event_created_at, payload_sha256, raw_payload, processing_status)
              VALUES ($1, 'payment_intent.succeeded', false, now(), $2, '{}'::jsonb, 'ignored') RETURNING id`,
-            [
-              `evt_${randomUUID().replaceAll("-", "")}`,
-              createHash("sha256").update("{}").digest("hex"),
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                `evt_${randomUUID().replaceAll("-", "")}`,
+                createHash("sha256").update("{}").digest("hex"),
+              ],
+            )
+          ).rows[0],
+        );
+
         for (const id of [tenantless, randomUUID()]) {
           await role(db, "service_role");
           expect(
-            (
-              await db.query(
-                "SELECT public.apply_payment_outcome($1, 1) AS r",
-                [id],
-              )
-            ).rows[0].r,
+            readRow(
+              (
+                await db.query(
+                  "SELECT public.apply_payment_outcome($1, 1) AS r",
+                  [id],
+                )
+              ).rows[0],
+            ).r,
           ).toEqual({ outcome: "unknown_anchor", event_id: id });
           await role(db, null);
         }
-        expect(await apply(db, e.id, 1)).toMatchObject({ outcome: "applied" });
+
+        await expect(apply(db, e.id, 1)).resolves.toMatchObject({
+          outcome: "applied",
+        });
         await enterAs(db, "tenant_guard", fx.B.tenant);
         expect(
           (
@@ -369,15 +477,19 @@ describe.skipIf(!ADMIN_URL)(
     it("D1 (static): M5's four functions and R2a's seven trigger functions name their columns (no * and no %ROWTYPE) and call no unqualified built-in", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const defs = (
-          await db.query(
+          await db.query<{ f: string; d: string }>(
             "SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS d FROM pg_proc AS p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1",
             [[...FUNCTIONS, ...TRIGGER_FUNCTIONS]],
           )
-        ).rows as { f: string; d: string }[];
+        ).rows;
+
         expect(defs).toHaveLength(11);
+
         const findings = defs.flatMap(({ f, d }) => {
-          const body = d.replace(/'(?:[^']|'')*'/g, "''");
+          const body = d.replaceAll(/'(?:[^']|'')*'/g, "''");
+
           return [
             ...(/(SELECT|RETURNING|,)\s+\*|\.\*|%ROWTYPE/i.test(body)
               ? [`${f}: * or %ROWTYPE`]
@@ -385,6 +497,7 @@ describe.skipIf(!ADMIN_URL)(
             ...unqualifiedCalls(d).map((name) => `${f}: unqualified ${name}()`),
           ];
         });
+
         expect(findings).toEqual([]);
         expect(
           unqualifiedCalls(

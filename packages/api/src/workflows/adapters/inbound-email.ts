@@ -1,18 +1,21 @@
 import {
   ensureRoutingReview,
   resolveInboundRouteDecision,
-  type InboundRouteDecision,
 } from "./inbound-routing";
+import type { InboundRouteDecision } from "./inbound-routing";
 import {
   routeInboundToSupportHub,
   runWithInboundWorkerClient,
-  type InboundRouterResult,
 } from "../../admin/support-hub/inbound-router";
+import type { InboundRouterResult } from "../../admin/support-hub/inbound-router";
 import { isInboundTenantActive } from "../../email/inbound-tenant";
 import { getHeaderValue } from "../../email/webhooks/resend";
 import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
 
 type InboundWorkflowClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -46,6 +49,32 @@ export interface InboundEmailRow {
   support_message_id: string | null;
 }
 
+const inboundEmailRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  resend_email_id: z.string(),
+  received_via_connection: z.boolean(),
+  from_email: z.string(),
+  subject: z.string().nullable(),
+  to_recipients: z.array(z.string()),
+  cc_recipients: z.array(z.string()),
+  bcc_recipients: z.array(z.string()),
+  received_at: z.string().nullable(),
+  parsed_text: z.string().nullable(),
+  parsed_html: z.string().nullable(),
+  message_id_header: z.string().nullable(),
+  in_reply_to_header: z.string().nullable(),
+  references_headers: z.array(z.string()),
+  attachment_count: z.number().nullable(),
+  body_retrieval_status: z.string(),
+  body_retrieval_attempts: z.number(),
+  attachment_retrieval_status: z.string(),
+  attachment_retrieval_attempts: z.number(),
+  attachments_retrieved_at: z.string().nullable(),
+  conversation_id: z.string().nullable(),
+  support_message_id: z.string().nullable(),
+});
+
 const INBOUND_COLUMNS =
   "id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, attachments_retrieved_at, conversation_id, support_message_id";
 
@@ -59,14 +88,24 @@ export async function holdInboundForInactiveTenant(
   client: InboundWorkflowClient,
   input: InboundRun,
 ): Promise<boolean> {
-  if (await isInboundTenantActive(client, input.tenantId)) return false;
-  if (!input.dispatchRequestId) return true;
+  if (await isInboundTenantActive(client, input.tenantId)) {
+    return false;
+  }
+
+  if (!input.dispatchRequestId) {
+    return true;
+  }
+
   const { error } = await client.rpc("inbound_email_release_dispatch", {
     p_expected_tenant_id: input.tenantId,
     p_inbound_email_id: input.inboundEmailRowId,
     p_dispatch_request_id: input.dispatchRequestId,
   });
-  if (error) throw new Error(`inbound_email_hold_failed: ${error.message}`);
+
+  if (error) {
+    throw new Error(`inbound_email_hold_failed: ${error.message}`);
+  }
+
   return true;
 }
 
@@ -78,37 +117,45 @@ export async function claimInboundRun(
     dispatchRequestId?: string;
   },
 ): Promise<boolean> {
-  if (!input.dispatchRequestId) return true;
+  if (!input.dispatchRequestId) {
+    return true;
+  }
+
   const request = await client
     .from("workflow_dispatch_requests")
     .select("idempotency_key")
     .eq("tenant_id", input.tenantId)
     .eq("id", input.dispatchRequestId)
     .maybeSingle();
-  if (request.error)
+
+  if (request.error) {
     throw new Error(`inbound_email_run_claim_failed: ${request.error.message}`);
-  const key = (request.data as { idempotency_key?: string } | null)
-    ?.idempotency_key;
+  }
+
+  const key = request.data?.idempotency_key;
+
   if (
     !key ||
     !(
       isInboundResumeKey(input.inboundEmailRowId, key) ||
       isInitialInboundKey(input.inboundEmailRowId, key)
     )
-  )
+  ) {
     return true;
+  }
+
   const current = await client
     .from(INBOUND_TABLE)
     .select("initial_dispatch_request_id")
     .eq("id", input.inboundEmailRowId)
     .eq("tenant_id", input.tenantId)
     .maybeSingle();
-  if (current.error)
+
+  if (current.error) {
     throw new Error(`inbound_email_run_claim_failed: ${current.error.message}`);
-  return (
-    (current.data as { initial_dispatch_request_id?: string | null } | null)
-      ?.initial_dispatch_request_id === input.dispatchRequestId
-  );
+  }
+
+  return current.data?.initial_dispatch_request_id === input.dispatchRequestId;
 }
 
 export async function loadInboundEmailForWorkflow(
@@ -130,7 +177,7 @@ export async function loadInboundEmailForWorkflow(
     throw new Error("inbound_email_not_found");
   }
 
-  const row = data as unknown as InboundEmailRow;
+  const row = inboundEmailRowSchema.parse(data);
 
   if (row.tenant_id !== input.tenantId) {
     // Tenant isolation: a workflow event may never operate on another
@@ -151,7 +198,7 @@ export interface InboundProviderClient {
     data?: {
       text?: string | null;
       html?: string | null;
-      headers?: unknown;
+      headers?: Json;
     } | null;
   }>;
   fetchAttachments: (
@@ -171,11 +218,17 @@ async function inboundKey(
   row: InboundEmailRow,
 ) {
   if (row.received_via_connection) {
-    if (!provider.tenantKey)
+    if (!provider.tenantKey) {
       throw new Error("inbound_email_connection_unavailable");
-    return provider.tenantKey(row.tenant_id);
+    }
+
+    return await provider.tenantKey(row.tenant_id);
   }
-  if (!provider.apiKey) throw new Error("inbound_email_provider_unconfigured");
+
+  if (!provider.apiKey) {
+    throw new Error("inbound_email_provider_unconfigured");
+  }
+
   return provider.apiKey;
 }
 
@@ -190,10 +243,10 @@ type ProviderAnswer<T> = {
   data?: T | null;
 };
 
-function providerFailure(error: unknown) {
+function providerFailure(cause: unknown) {
   return {
     success: false,
-    error: error instanceof Error ? error.message : "provider call failed",
+    error: cause instanceof Error ? cause.message : "provider call failed",
     data: null,
   };
 }
@@ -206,18 +259,30 @@ async function callProviderWhileActive<T>(
   call: (key: string) => Promise<ProviderAnswer<T>>,
 ): Promise<ProviderAnswer<T> | "held"> {
   let key: string;
+
   try {
     key = await inboundKey(provider, row);
   } catch (error) {
-    const code =
-      error instanceof Error && ALLOWED_PROVIDER_ERROR_CODES.has(error.message)
-        ? error.message
-        : row.received_via_connection
-          ? "inbound_email_connection_unavailable"
-          : "inbound_email_provider_unconfigured";
+    let code: string;
+
+    if (
+      error instanceof Error &&
+      ALLOWED_PROVIDER_ERROR_CODES.has(error.message)
+    ) {
+      code = error.message;
+    } else if (row.received_via_connection) {
+      code = "inbound_email_connection_unavailable";
+    } else {
+      code = "inbound_email_provider_unconfigured";
+    }
+
     return { success: false, error: code, data: null };
   }
-  if (await holdInboundForInactiveTenant(client, input)) return "held";
+
+  if (await holdInboundForInactiveTenant(client, input)) {
+    return "held";
+  }
+
   try {
     return await call(key);
   } catch (error) {
@@ -239,6 +304,7 @@ function classifyProviderErrorCode(
     | "inbound_attachments_provider_error",
 ): string {
   const trimmed = (raw ?? "").trim();
+
   return ALLOWED_PROVIDER_ERROR_CODES.has(trimmed) ? trimmed : fallback;
 }
 
@@ -272,26 +338,32 @@ export async function retrieveInboundBody(
     input,
     (key) => provider.fetchReceivedEmail(key, row.resend_email_id),
   );
-  if (received === "held")
+
+  if (received === "held") {
     return { status: "held", attempts: row.body_retrieval_attempts };
+  }
 
   if (!received.success || !received.data) {
     const errorCode = classifyProviderErrorCode(
       received.error,
       "inbound_body_provider_error",
     );
-    await client.rpc("inbound_email_record_body", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: "attempt_failed",
-      p_attempts: attempts,
-      p_parsed_text: null,
-      p_parsed_html: null,
-      p_message_id_header: null,
-      p_in_reply_to_header: null,
-      p_references_headers: null,
-      p_error: errorCode,
-    });
+
+    await client.rpc(
+      "inbound_email_record_body",
+      rpcArgs("inbound_email_record_body", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: "attempt_failed",
+        p_attempts: attempts,
+        p_parsed_text: null,
+        p_parsed_html: null,
+        p_message_id_header: null,
+        p_in_reply_to_header: null,
+        p_references_headers: null,
+        p_error: errorCode,
+      }),
+    );
 
     throw new Error(`inbound_body_retrieval_failed: ${errorCode}`);
   }
@@ -300,18 +372,21 @@ export async function retrieveInboundBody(
   const parsedHtml = received.data.html?.trim() ?? null;
 
   if (!parsedText && !parsedHtml) {
-    await client.rpc("inbound_email_record_body", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: "attempt_failed",
-      p_attempts: attempts,
-      p_parsed_text: null,
-      p_parsed_html: null,
-      p_message_id_header: null,
-      p_in_reply_to_header: null,
-      p_references_headers: null,
-      p_error: "provider returned empty body",
-    });
+    await client.rpc(
+      "inbound_email_record_body",
+      rpcArgs("inbound_email_record_body", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: "attempt_failed",
+        p_attempts: attempts,
+        p_parsed_text: null,
+        p_parsed_html: null,
+        p_message_id_header: null,
+        p_in_reply_to_header: null,
+        p_references_headers: null,
+        p_error: "provider returned empty body",
+      }),
+    );
 
     throw new Error(
       "inbound_body_retrieval_failed: provider returned empty body",
@@ -319,29 +394,36 @@ export async function retrieveInboundBody(
   }
 
   const headers = received.data.headers ?? null;
+
   const messageIdHeader =
     getHeaderValue(headers, ["message-id", "message_id"]) ??
     row.message_id_header;
+
   const inReplyToHeader =
     getHeaderValue(headers, ["in-reply-to", "in_reply_to"]) ??
     row.in_reply_to_header;
+
   const referencesHeader = getHeaderValue(headers, ["references"]);
+
   const referencesHeaders = referencesHeader
     ? referencesHeader.split(/\s+/).filter(Boolean)
     : row.references_headers;
 
-  const updated = await client.rpc("inbound_email_record_body", {
-    p_expected_tenant_id: row.tenant_id,
-    p_inbound_email_id: row.id,
-    p_status: "available",
-    p_attempts: attempts,
-    p_parsed_text: parsedText,
-    p_parsed_html: parsedHtml,
-    p_message_id_header: messageIdHeader,
-    p_in_reply_to_header: inReplyToHeader,
-    p_references_headers: referencesHeaders,
-    p_error: null,
-  });
+  const updated = await client.rpc(
+    "inbound_email_record_body",
+    rpcArgs("inbound_email_record_body", {
+      p_expected_tenant_id: row.tenant_id,
+      p_inbound_email_id: row.id,
+      p_status: "available",
+      p_attempts: attempts,
+      p_parsed_text: parsedText,
+      p_parsed_html: parsedHtml,
+      p_message_id_header: messageIdHeader,
+      p_in_reply_to_header: inReplyToHeader,
+      p_references_headers: referencesHeaders,
+      p_error: null,
+    }),
+  );
 
   if (updated.error) {
     throw new Error(`inbound_body_persist_failed: ${updated.error.message}`);
@@ -383,36 +465,45 @@ export async function listInboundAttachments(
     input,
     (key) => provider.fetchAttachments(key, row.resend_email_id),
   );
-  if (listed === "held")
+
+  if (listed === "held") {
     return { status: "held", count: row.attachment_count ?? 0 };
+  }
 
   if (!listed.success || !listed.data) {
     const errorCode = classifyProviderErrorCode(
       listed.error,
       "inbound_attachments_provider_error",
     );
-    await client.rpc("inbound_email_record_attachments", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: "failed",
-      p_attempts: attempts,
-      p_count: null,
-      p_error: errorCode,
-    });
+
+    await client.rpc(
+      "inbound_email_record_attachments",
+      rpcArgs("inbound_email_record_attachments", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: "failed",
+        p_attempts: attempts,
+        p_count: null,
+        p_error: errorCode,
+      }),
+    );
 
     return { status: "failed", count: row.attachment_count ?? 0 };
   }
 
   const count = listed.data.length;
 
-  await client.rpc("inbound_email_record_attachments", {
-    p_expected_tenant_id: row.tenant_id,
-    p_inbound_email_id: row.id,
-    p_status: count > 0 ? "available" : "none",
-    p_attempts: attempts,
-    p_count: count,
-    p_error: null,
-  });
+  await client.rpc(
+    "inbound_email_record_attachments",
+    rpcArgs("inbound_email_record_attachments", {
+      p_expected_tenant_id: row.tenant_id,
+      p_inbound_email_id: row.id,
+      p_status: count > 0 ? "available" : "none",
+      p_attempts: attempts,
+      p_count: count,
+      p_error: null,
+    }),
+  );
 
   return { status: count > 0 ? "available" : "none", count };
 }
@@ -483,17 +574,19 @@ export async function routeReadyInboundEmail(
   const existingRow = existingMessage.data?.[0];
 
   if (existingRow?.id) {
-    const recoveredConversationId = existingRow.conversation_id
-      ? String(existingRow.conversation_id)
-      : null;
-    const recoveredMessageId = String(existingRow.id);
+    const recoveredConversationId = existingRow.conversation_id ?? null;
 
-    const recovered = await client.rpc("inbound_email_link_support_message", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_conversation_id: recoveredConversationId,
-      p_support_message_id: recoveredMessageId,
-    });
+    const recoveredMessageId = existingRow.id;
+
+    const recovered = await client.rpc(
+      "inbound_email_link_support_message",
+      rpcArgs("inbound_email_link_support_message", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_conversation_id: recoveredConversationId,
+        p_support_message_id: recoveredMessageId,
+      }),
+    );
 
     if (recovered.error) {
       throw new Error(
@@ -530,13 +623,17 @@ export async function routeReadyInboundEmail(
   }
 
   const decision = await resolveDecision(client, row);
+
   const held = {
     status: "held" as const,
     conversationId: null,
     messageId: null,
     reason: "The organization is not active; the message waits.",
   };
-  if (await holdInboundForInactiveTenant(client, input)) return held;
+
+  if (await holdInboundForInactiveTenant(client, input)) {
+    return held;
+  }
 
   if (decision.kind === "review") {
     await ensureRoutingReview(client, row, decision);
@@ -553,6 +650,7 @@ export async function routeReadyInboundEmail(
   }
 
   let routing: InboundRouterResult;
+
   try {
     routing = await runWithInboundWorkerClient(
       getWorkerClient ?? (() => client),
@@ -581,8 +679,10 @@ export async function routeReadyInboundEmail(
       error instanceof Error &&
       error.message === "inbound_tenant_inactive" &&
       (await holdInboundForInactiveTenant(client, input))
-    )
+    ) {
       return held;
+    }
+
     throw error;
   }
 
@@ -629,18 +729,21 @@ export async function markInboundBodyRetrievalFailed(
   client: InboundWorkflowClient,
   input: { tenantId: string; inboundEmailRowId: string },
 ): Promise<void> {
-  await client.rpc("inbound_email_record_body", {
-    p_expected_tenant_id: input.tenantId,
-    p_inbound_email_id: input.inboundEmailRowId,
-    p_status: "failed",
-    p_attempts: null,
-    p_parsed_text: null,
-    p_parsed_html: null,
-    p_message_id_header: null,
-    p_in_reply_to_header: null,
-    p_references_headers: null,
-    p_error: null,
-  });
+  await client.rpc(
+    "inbound_email_record_body",
+    rpcArgs("inbound_email_record_body", {
+      p_expected_tenant_id: input.tenantId,
+      p_inbound_email_id: input.inboundEmailRowId,
+      p_status: "failed",
+      p_attempts: null,
+      p_parsed_text: null,
+      p_parsed_html: null,
+      p_message_id_header: null,
+      p_in_reply_to_header: null,
+      p_references_headers: null,
+      p_error: null,
+    }),
+  );
 }
 
 export async function recordInboundProcessingFailure(
@@ -654,8 +757,10 @@ export async function recordInboundProcessingFailure(
 ): Promise<void> {
   if (!input.tenantId) {
     console.error("[workflows] inbound_processing_failure_missing_tenant");
+
     return;
   }
+
   if (
     [
       "inbound_tenant_status_failed",
@@ -663,16 +768,23 @@ export async function recordInboundProcessingFailure(
       "inbound_email_hold_failed",
     ].some((code) => errorMessage?.split(":")[0] === code)
   ) {
-    if (!input.dispatchRequestId) return;
+    if (!input.dispatchRequestId) {
+      return;
+    }
+
     const { error } = await client.rpc("inbound_email_release_dispatch", {
       p_expected_tenant_id: input.tenantId,
       p_inbound_email_id: input.inboundEmailRowId,
       p_dispatch_request_id: input.dispatchRequestId,
     });
-    if (error)
+
+    if (error) {
       throw new Error(`inbound_email_release_failed: ${error.message}`);
+    }
+
     return;
   }
+
   await markInboundBodyRetrievalFailed(client, {
     tenantId: input.tenantId,
     inboundEmailRowId: input.inboundEmailRowId,

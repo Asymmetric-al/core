@@ -1,49 +1,39 @@
 // @vitest-environment jsdom
 
 import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { supportWriteBody } from "../../support-hub/support-fixture";
+import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const requirementMutation = vi.hoisted(() => ({
-  mutateAsync: vi.fn().mockResolvedValue({}),
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/mission-control/care/hooks/use-care",
-  () => {
-    const useMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
-    return {
-      useCreateCareThreadPost: useMutation,
-      useCreateCarePrivateNote: useMutation,
-      useCreateOrUpdateCareGoal: useMutation,
-      useLogCareActivity: useMutation,
-      useSetManualAttentionFlag: useMutation,
-      useUpsertCareRequirement: () => ({
-        mutateAsync: requirementMutation.mutateAsync,
-        isPending: false,
-      }),
-    };
-  },
-);
-
-vi.mock(
-  "@asym/ui/components/shadcn/rich-text-editor",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    LegacyRichTextEditor: () => null,
-    RichTextViewer: () => null,
-  }),
-);
-
+import {
+  afterEach,
+  beforeEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { PersonnelProfile } from "../../../../../../../apps/admin/features/mission-control/care/components/PersonnelProfile";
-
 import type { CarePersonnel } from "../../../../../../../apps/admin/features/mission-control/care/types";
+
+const requirementMutation = vi.fn<(input: unknown) => void>();
+const unexpected: string[] = [];
+let client: QueryClient;
+
+function render(ui: React.ReactElement) {
+  return renderBase(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+  );
+}
 
 const personnel: CarePersonnel = {
   id: "person-1",
@@ -60,6 +50,28 @@ const personnel: CarePersonnel = {
 };
 
 beforeEach(() => {
+  onTestFinished(() => {
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Unexpected network requests: ${unexpected.splice(0).join(", ")}`,
+      );
+    }
+  });
+  client = new QueryClient();
+  unexpected.length = 0;
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (
+      path !== "/api/admin/member-care/requirements" ||
+      init?.method !== "POST"
+    ) {
+      unexpected.push(path);
+      throw new Error(`Unexpected request to ${path}`);
+    }
+
+    requirementMutation(supportWriteBody(init));
+
+    return Response.json({ id: "requirement-1" });
+  });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
@@ -70,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  client.clear();
   vi.unstubAllGlobals();
 });
 
@@ -85,9 +98,11 @@ describe("Care Base UI controls", () => {
 
     const tablist = screen.getByRole("tablist", { name: "Personnel profile" });
     const overview = within(tablist).getByRole("tab", { name: "Overview" });
+
     const careThread = within(tablist).getByRole("tab", {
       name: "Care thread",
     });
+
     overview.focus();
     fireEvent.keyDown(overview, { key: "ArrowRight" });
     await waitFor(() => expect(document.activeElement).toBe(careThread));
@@ -123,9 +138,11 @@ describe("Care Base UI controls", () => {
     fireEvent.mouseDown(
       screen.getByRole("combobox", { name: "Profile section" }),
     );
+
     const option = await screen.findByRole("option", {
       name: "Private notes",
     });
+
     fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
     fireEvent.click(option);
 
@@ -148,16 +165,18 @@ describe("Care Base UI controls", () => {
       />,
     );
     fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
+
     const days = await screen.findByRole("spinbutton", {
       name: "Every (days)",
     });
+
     fireEvent.change(days, { target: { value: "14" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Note (optional)" }), {
       target: { value: "Fortnightly call while on furlough" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add schedule" }));
     await waitFor(() =>
-      expect(requirementMutation.mutateAsync).toHaveBeenCalledWith({
+      expect(requirementMutation).toHaveBeenCalledWith({
         personnelId: "person-1",
         activityType: "Check-in",
         intervalDays: 14,

@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { isObjectValue } from "../../../apps/admin/lib/value-guards";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 type PayloadConfig = Awaited<
   (typeof import("../../../apps/admin/payload.config"))["default"]
@@ -13,8 +19,10 @@ beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
+
   const { default: configured } =
     await import("../../../apps/admin/payload.config");
+
   config = await configured;
 });
 
@@ -46,7 +54,10 @@ describe.each(collectionContracts)(
       const collection = config.collections.find(
         (entry) => entry.slug === slug,
       );
-      if (!collection) throw new Error(`Missing product collection: ${slug}`);
+
+      if (!collection) {
+        throw new Error(`Missing product collection: ${slug}`);
+      }
 
       expect(Boolean(collection.versions)).toBe(versioned);
     });
@@ -55,16 +66,21 @@ describe.each(collectionContracts)(
       const collection = config.collections.find(
         (entry) => entry.slug === slug,
       );
-      if (!collection) throw new Error(`Missing product collection: ${slug}`);
+
+      if (!collection) {
+        throw new Error(`Missing product collection: ${slug}`);
+      }
 
       const authors = collection.fields.filter(
         (field) =>
           "name" in field &&
           (field.name === "createdBy" || field.name === "updatedBy"),
       );
+
       expect(
         authors.map((field) => ("name" in field ? field.name : null)),
       ).toEqual(authored ? ["createdBy", "updatedBy"] : []);
+
       for (const field of authors) {
         expect(field).toMatchObject({
           type: "relationship",
@@ -93,6 +109,7 @@ describe("Web Studio display conventions", () => {
       config.i18n.translations?.en?.general?.noLabel,
       "Web Studio's empty label must be neutral",
     ).toBe("Not set");
+
     const serializedComponents = JSON.stringify({
       adminComponents: config.admin.components,
       collections: config.collections.map((collection) => ({
@@ -101,11 +118,13 @@ describe("Web Studio display conventions", () => {
         fields: collection.fields,
       })),
     });
+
     expect(
-      serializedComponents.includes("StudioTitleCell"),
+      serializedComponents,
       "Web Studio must keep native title cells",
-    ).toBe(false);
+    ).not.toContain("StudioTitleCell");
   });
+
   it("shows dates in the short form the rest of Mission Control uses", () => {
     // "Nov 9, 2026, 3:45 PM", not Payload's "November 9th 2026, 3:45 PM",
     // which truncates on phone cards and widens list columns.
@@ -114,16 +133,28 @@ describe("Web Studio display conventions", () => {
 
   it("keeps page-builder internals out of list columns and filters", () => {
     const pages = config.collections.find(({ slug }) => slug === "pages");
-    if (!pages) throw new Error("Missing pages collection");
+
+    if (!pages) {
+      throw new Error("Missing pages collection");
+    }
+
     for (const name of ["layout", "content", "legacyContentFallback"]) {
       const field = pages.fields.find(
         (entry) => "name" in entry && entry.name === name,
       );
+
       // Payload 4: admin.disabled replaces disableListColumn/ListFilter.
-      const disabled = (field?.admin as { disabled?: unknown } | undefined)
-        ?.disabled as { column?: boolean; filter?: boolean } | undefined;
-      expect(disabled?.column, name).toBe(true);
-      expect(disabled?.filter, name).toBe(true);
+      const admin = field?.admin;
+
+      const disabled =
+        admin && "disabled" in admin ? admin.disabled : undefined;
+
+      if (!isObjectValue(disabled)) {
+        throw new Error(`Missing disabled options for ${name}`);
+      }
+
+      expect(disabled.column, name).toBe(true);
+      expect(disabled.filter, name).toBe(true);
     }
   });
 });
@@ -138,6 +169,7 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
   it("answer an anonymous Web Studio refusal with JSON that says why", async () => {
     const { webStudioRefusalAfterError } =
       await import("../../../apps/admin/src/cms/auth/web-studio-refusal");
+
     expect(config.hooks?.afterError).toContain(webStudioRefusalAfterError);
   });
 
@@ -150,6 +182,7 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
           workflows?: unknown[];
         }
       | undefined;
+
     expect(jobs?.tasks ?? []).toEqual([]);
     expect(jobs?.workflows ?? []).toEqual([]);
     expect(jobs?.enabled).not.toBe(true);
@@ -177,44 +210,63 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     // configuration without running onInit again, keeps it (CR2, lens 1 I2).
     const { lockAccessInOrganization, lockHeldByCaller } =
       await import("../../../apps/admin/src/cms/document-locks");
+
     const locks = config.collections.find(
       (collection) => collection.slug === "payload-locked-documents",
     );
+
     expect(locks).toBeDefined();
-    const access = locks!.access as Record<string, unknown>;
-    expect(
-      await (access.create as (args: unknown) => unknown)({
-        req: {
-          user: {
-            id: "00000000-0000-4000-8000-0000000000a1",
-            collection: "principal-links",
-          },
-        },
-      }),
-    ).toBe(false);
-    for (const operation of ["read", "update", "delete"]) {
+    assert.isDefined(locks);
+    const { access } = locks;
+    assert.isDefined(access.create);
+    const payload = new BasePayload();
+    payload.config = config;
+
+    const req = await createPayloadRequest({
+      payload,
+      user: {
+        id: "00000000-0000-4000-8000-0000000000a1",
+        collection: "principal-links",
+      },
+    });
+
+    const createAllowed = await access.create({ req, slug: locks.slug });
+
+    expect(createAllowed).toBe(false);
+
+    const operations: ("read" | "update" | "delete")[] = [
+      "read",
+      "update",
+      "delete",
+    ];
+
+    for (const operation of operations) {
       expect(access[operation], operation).toBe(lockAccessInOrganization);
     }
-    expect(locks!.hooks?.beforeChange).toContain(lockHeldByCaller);
+
+    expect(locks.hooks?.beforeChange).toContain(lockHeldByCaller);
     expect(config.onInit).toBeUndefined();
   });
 
   it("dispatches form-state through Web Studio's lock rule from the Payload layout", async () => {
     const { readFileSync } = await import("node:fs");
-    const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf8");
+    const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
+
     const { webStudioServerFunctions } =
       await import("../../../apps/admin/src/cms/web-studio-server-functions");
+
     expect(Object.keys(webStudioServerFunctions)).toEqual(["form-state"]);
   });
 
   it("schedules no publication: the schedule-publish function queues jobs on publish permission alone", () => {
     for (const collection of config.collections) {
       const drafts = collection.versions && collection.versions.drafts;
-      const schedulePublish =
-        drafts && typeof drafts === "object"
-          ? drafts.schedulePublish
-          : undefined;
+
+      const schedulePublish = isObjectValue(drafts)
+        ? drafts.schedulePublish
+        : undefined;
+
       expect(Boolean(schedulePublish), collection.slug).toBe(false);
     }
   });
@@ -224,12 +276,14 @@ describe("Postgres adapter settings", () => {
   it("never lets Payload create a missing database or schema", () => {
     // The adapter keeps its options on the instance that init returns; init
     // only records the Payload reference and opens no connection.
-    const adapter = config.db.init({
-      payload: { config, logger: console },
-    } as unknown as Parameters<typeof config.db.init>[0]) as {
-      disableCreateDatabase?: boolean;
-      schemaName?: string;
-    };
+    const payload = new BasePayload();
+    payload.config = config;
+    const adapter = config.db.init({ payload });
+
+    if (!("schemaName" in adapter && "disableCreateDatabase" in adapter)) {
+      throw new Error("Missing Postgres adapter settings");
+    }
+
     expect(adapter.schemaName).toBe("cms");
     expect(adapter.disableCreateDatabase).toBe(true);
   });

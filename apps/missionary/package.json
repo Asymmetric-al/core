@@ -8,8 +8,8 @@
     "dev:playwright": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
+    "typecheck": "next typegen && node ../../tooling/quality/typecheck.mts --noEmit",
     "lint:query": "node ../../node_modules/eslint/bin/eslint.js --config ../../tooling/quality/eslint-query.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 \"**/*.{ts,tsx}\""
   },
   "dependencies": {
@@ -44,9 +44,8 @@
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "eslint": "10.13.0",
     "postcss": "8.5.31",
     "tailwindcss": "4.3.3",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

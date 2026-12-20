@@ -14,8 +14,13 @@ import type {
  * method records itself and throws, so any test that reaches a write path
  * fails loudly. `snapshot()` supports the byte-for-byte unchanged assertions.
  */
+type FixtureRow = {
+  id: string;
+  tenant_id?: string | null;
+};
+
 export class DocumentEnvironmentFixture {
-  readonly tables = new Map<string, Array<Record<string, unknown>>>();
+  readonly tables = new Map<string, FixtureRow[]>();
   readonly storageObjects: string[] = [];
   readonly externalUrls: string[] = [];
   activeJobs = 0;
@@ -24,7 +29,7 @@ export class DocumentEnvironmentFixture {
   docraptorRenders = 0;
   readonly attemptedWrites: string[] = [];
 
-  seedRow(table: string, row: Record<string, unknown>): void {
+  seedRow(table: string, row: FixtureRow): void {
     this.tables.set(table, [...(this.tables.get(table) ?? []), row]);
   }
 
@@ -102,13 +107,17 @@ export function buildFixtureDetectors(
       (async (table) => ({
         completeness: "complete",
         detectorQuery: `fixture count(${table})`,
-        relianceCounts: {
-          rows: fixture.countRows(table),
-          tenants: fixture.countTenantRows(table),
-          ...(table === "pdf_template_audit_events"
-            ? { retainedHistory: fixture.countRows(table) }
-            : {}),
-        },
+        relianceCounts:
+          table === "pdf_template_audit_events"
+            ? {
+                rows: fixture.countRows(table),
+                tenants: fixture.countTenantRows(table),
+                retainedHistory: fixture.countRows(table),
+              }
+            : {
+                rows: fixture.countRows(table),
+                tenants: fixture.countTenantRows(table),
+              },
       })),
   };
 
@@ -234,7 +243,10 @@ export function fixtureProcedureReader(
   contents: Record<string, string | null> = {},
 ): (reference: string) => Promise<string | null> {
   return async (reference) => {
-    if (reference in contents) return contents[reference];
+    if (reference in contents) {
+      return contents[reference];
+    }
+
     return `procedure body for ${reference}`;
   };
 }

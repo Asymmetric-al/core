@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -18,8 +18,6 @@ import {
   vi,
 } from "vitest";
 
-import type { ComponentType } from "react";
-
 /**
  * Save note on /crm/notes keeps keyboard focus: a natively disabled submit
  * button drops focus to the page, so focus waits on the busy composer, then
@@ -29,45 +27,59 @@ import type { ComponentType } from "react";
 const notes = vi.hoisted(() => ({
   configured: true,
   isCreatingNote: false,
-  createNote: vi.fn(),
+  createNote:
+    vi.fn<
+      ReturnType<
+        typeof import("@asym/database/hooks").useAdminCrmNotesGrid
+      >["createNote"]
+    >(),
 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useAdminCrmNotesGrid: () => ({
-    configured: notes.configured,
-    createNote: notes.createNote,
-    createNoteError: null,
-    isCreatingNote: notes.isCreatingNote,
-    hasMore: false,
-    isFetchingMore: false,
-    isLoading: false,
-    loadMore: vi.fn(),
-    missing: [],
-    mode: "local",
-    notes: [],
-    onRefresh: vi.fn(),
-    onSearchChange: vi.fn(),
-    onSortingChange: vi.fn(),
-    rollback: { existingCrmPath: "/crm" },
-    search: "",
-    sorting: [{ id: "updatedAt", desc: true }],
-    tableError: null,
-  }),
-}));
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
-}));
+let Workspace: typeof import("../../../../../apps/admin/app/(app)/crm/notes/page-client").CrmNotesWorkspace;
 
-let NotesPage: ComponentType;
+function NotesPage() {
+  return (
+    <Workspace
+      grid={{
+        hasIncompleteRows: false,
+        totalCount: null,
+        configured: notes.configured,
+        createNote: notes.createNote,
+        createNoteError: null,
+        isCreatingNote: notes.isCreatingNote,
+        hasMore: false,
+        isFetchingMore: false,
+        isLoading: false,
+        loadMore: vi.fn<() => void>(),
+        missing: [],
+        mode: "local",
+        notes: [],
+        onRefresh: vi.fn(),
+        onSearchChange: vi.fn<() => void>(),
+        onSortingChange: vi.fn<() => void>(),
+        rollback: { existingCrmPath: "/crm" },
+        search: "",
+        sorting: [{ id: "updatedAt", desc: true }],
+        tableError: null,
+      }}
+    />
+  );
+}
 
 function deferred() {
-  let resolve: () => void = () => undefined;
-  let reject: (error: Error) => void = () => undefined;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
+  let complete: (receipt: { note: { id: string } }) => void;
+  let fail: (error: Error) => void;
+
+  const promise = new Promise<{ note: { id: string } }>((resolve, reject) => {
+    complete = resolve;
+    fail = reject;
   });
-  return { promise, resolve, reject };
+
+  return {
+    promise,
+    resolve: () => complete({ note: { id: "saved" } }),
+    reject: (error: Error) => fail(error),
+  };
 }
 
 function expectFocusKept() {
@@ -81,56 +93,89 @@ function startSave() {
   notes.createNote.mockReturnValue(request.promise);
   const view = render(<NotesPage />);
   const composer = screen.getByRole("complementary", { name: "New note" });
-  const title = within(composer).getByRole("textbox", { name: "Title" });
+
+  const title = within(composer).getByRole<HTMLInputElement>("textbox", {
+    name: "Title",
+  });
+
   fireEvent.change(title, { target: { value: "Gala follow-up" } });
   fireEvent.change(within(composer).getByRole("textbox", { name: "Body" }), {
     target: { value: "Thank the table hosts." },
   });
   const save = within(composer).getByRole("button", { name: "Save note" });
   const form = save.closest("form");
-  if (!form) throw new Error("composer form not found");
+
+  if (!form) {
+    throw new Error("composer form not found");
+  }
+
   save.focus();
   fireEvent.click(save);
-  expect(notes.createNote).toHaveBeenCalled();
+  expect(notes.createNote).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: "Gala follow-up",
+    }),
+  );
+
   const setPending = (isCreatingNote: boolean) => {
     notes.isCreatingNote = isCreatingNote;
     view.rerender(<NotesPage />);
   };
+
   setPending(true);
+
   return { form, request, save, setPending, title };
 }
 
 describe("CRM notes composer focus", () => {
   beforeAll(async () => {
-    NotesPage = (
+    Workspace = (
       await import("../../../../../apps/admin/app/(app)/crm/notes/page-client")
-    ).default;
+    ).CrmNotesWorkspace;
   }, 120_000);
 
   beforeEach(() => {
     notes.configured = true;
     notes.isCreatingNote = false;
     notes.createNote.mockReset();
-    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-    Element.prototype.getAnimations ??= () => [];
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+
+    if (
+      Element.prototype.getAnimations === undefined ||
+      Element.prototype.getAnimations === null
+    ) {
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: () => [],
+      });
+    }
   });
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 
@@ -164,7 +209,7 @@ describe("CRM notes composer focus", () => {
     await act(async () => {
       request.resolve();
     });
-    expect((title as HTMLInputElement).value).toBe("");
+    expect(title.value).toBe("");
     setPending(false);
 
     expect(document.activeElement).toBe(title);
@@ -180,7 +225,7 @@ describe("CRM notes composer focus", () => {
       request.resolve();
     });
 
-    expect((title as HTMLInputElement).value).toBe("");
+    expect(title.value).toBe("");
     expect(document.activeElement).toBe(title);
   });
 

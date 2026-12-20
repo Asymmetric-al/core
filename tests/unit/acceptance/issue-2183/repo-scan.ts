@@ -9,10 +9,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "..",
   "..",
   "..",
@@ -41,13 +40,17 @@ export const IN_FILES = {
   groundtruth: "docs/ai/repo-groundtruth.md",
 } as const;
 
-export function git(args: string[]): { status: number; stdout: string } {
+export function git(args: string[]) {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (result.error) throw result.error;
+
+  if (result.error) {
+    throw result.error;
+  }
+
   return { status: result.status ?? 1, stdout: result.stdout };
 }
 
@@ -63,28 +66,41 @@ export interface GrepHit {
  */
 export function grepTracked(pattern: string): GrepHit[] {
   const result = git(["grep", "-n", "-I", "-E", "-e", pattern]);
-  if (result.status === 1) return [];
-  if (result.status !== 0) throw new Error(`git grep failed for ${pattern}`);
+
+  if (result.status === 1) {
+    return [];
+  }
+
+  if (result.status !== 0) {
+    throw new Error(`git grep failed for ${pattern}`);
+  }
+
   return result.stdout
     .split("\n")
     .filter(Boolean)
     .map((raw) => {
       const match = /^(.*?):(\d+):(.*)$/.exec(raw);
-      if (!match) throw new Error(`unparseable git grep line: ${raw}`);
+
+      if (match?.[1] === undefined || match[3] === undefined) {
+        throw new Error(`unparseable git grep line: ${raw}`);
+      }
+
       return {
-        file: match[1] as string,
+        file: match[1],
         line: Number(match[2]),
-        text: match[3] as string,
+        text: match[3],
       };
     });
 }
 
 export function readRepoFile(relative: string): string {
   const absolute = path.join(REPO_ROOT, relative);
+
   if (!existsSync(absolute)) {
     throw new Error(`${relative} does not exist`);
   }
-  return readFileSync(absolute, "utf8");
+
+  return readFileSync(absolute, "utf-8");
 }
 
 export function formatHits(hits: GrepHit[]): string {
@@ -125,26 +141,43 @@ export function markdownBlocks(file: string, source: string): Block[] {
   source.split("\n").forEach((line, index) => {
     const startsItem = /^\s*(?:[-*+]|\d+\.)\s/.test(line);
     const heading = /^#{1,6}\s/.test(line);
+
     if (line.trim() === "" || startsItem || heading) {
-      if (current) blocks.push(current);
+      if (current) {
+        blocks.push(current);
+      }
+
       current = undefined;
     }
-    if (line.trim() === "") return;
-    if (heading) {
-      blocks.push({ file, startLine: index + 1, text: line });
+
+    if (line.trim() === "") {
       return;
     }
-    if (!current) current = { file, startLine: index + 1, text: line };
-    else current.text += `\n${line}`;
+
+    if (heading) {
+      blocks.push({ file, startLine: index + 1, text: line });
+
+      return;
+    }
+
+    if (current) {
+      current.text += `\n${line}`;
+    } else {
+      current = { file, startLine: index + 1, text: line };
+    }
   });
-  if (current) blocks.push(current);
+
+  if (current) {
+    blocks.push(current);
+  }
+
   return blocks;
 }
 
 /** Sentences of a block (split on . ; ! ? followed by whitespace). */
 export function sentences(text: string): string[] {
   return text
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s+/g, " ")
     .split(/(?<=[.;!?])\s+/)
     .filter(Boolean);
 }
@@ -157,9 +190,14 @@ export function markdownSections(
   source.split("\n").forEach((line, index) => {
     if (/^#{1,6}\s/.test(line)) {
       sections.push({ heading: line, startLine: index + 1, body: "" });
-    } else if (sections.length > 0) {
-      (sections.at(-1) as { body: string }).body += `${line}\n`;
+    } else {
+      const section = sections.at(-1);
+
+      if (section) {
+        section.body += `${line}\n`;
+      }
     }
   });
+
   return sections;
 }

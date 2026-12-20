@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import type { Json } from "@asym/database/types";
+import { Client, escapeIdentifier } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
   expect,
   it,
+  test as vitestTest,
   vi,
 } from "vitest";
 
@@ -19,15 +22,22 @@ import {
   mailSide,
   provider,
   removeMailSides,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import {
   deliverMail,
   requestDigest,
-  type MailSubmission,
 } from "../../../../packages/api/src/email/gateway";
+import type { MailSubmission } from "../../../../packages/api/src/email/gateway";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+vitestTest.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -35,11 +45,14 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "stored mail gateway anchors (20261229010000_mail_gateway_anchors.sql)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    let a: MailSide, b: MailSide;
-    let sharedLogin: string, membershipA: string, membershipB: string;
+    const db = new Client({ connectionString: ADMIN_URL });
+    let a: MailSide;
+    let b: MailSide;
+    let sharedLogin: string;
+    let membershipA: string;
+    let membershipB: string;
     beforeAll(() => db.connect());
-    afterAll(() => db.end());
+
     beforeEach(async () => {
       await db.query("BEGIN");
       a = await mailSide(db, "AnchorA");
@@ -53,15 +66,19 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
         [sharedLogin, a.email],
       );
+
       const membership = async (org: string) =>
         String(
-          (
-            await db.query(
-              "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
-              [sharedLogin, org],
-            )
-          ).rows[0].id,
+          readRow(
+            (
+              await db.query(
+                "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+                [sharedLogin, org],
+              )
+            ).rows[0],
+          ).id,
         );
+
       membershipA = await membership(a.tenant);
       membershipB = await membership(b.tenant);
     });
@@ -69,40 +86,64 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("ROLLBACK");
     });
 
-    async function call(
+    afterAll(() => db.end());
+
+    async function rpc(
       fn: string,
-      args: unknown[] | Record<string, unknown>,
+      parameters: unknown[] | Record<string, Json | undefined>,
       expectedOrganization = a.tenant,
     ) {
-      if (
-        Array.isArray(args) &&
+      const args =
+        Array.isArray(parameters) &&
         (fn.endsWith("_anchored") || fn === "mail_prepare_test_request")
-      )
-        args = [expectedOrganization, ...args];
+          ? [expectedOrganization, ...parameters]
+          : parameters;
+
       await db.query("SAVEPOINT rpc");
+
       try {
         await db.query("SET LOCAL ROLE service_role");
+
         const sql = Object.keys(args)
           .map((key, i) =>
             Array.isArray(args)
-              ? "$" + (i + 1)
-              : pg.escapeIdentifier(key) + " => $" + (i + 1),
+              ? `$${i + 1}`
+              : `${escapeIdentifier(key)} => $${i + 1}`,
           )
           .join(",");
+
         const { rows } = await db.query(
-          "SELECT public." + fn + "(" + sql + ") AS result",
+          `SELECT public.${fn}(${sql}) AS result`,
           Object.values(args),
         );
+
         await db.query("RESET ROLE");
         await db.query("RELEASE SAVEPOINT rpc");
-        return rows[0].result;
-      } catch (err) {
+
+        return { data: readRow(rows[0]).result, error: null };
+      } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT rpc");
         await db.query("RELEASE SAVEPOINT rpc");
-        throw err;
+        throw error;
       }
     }
+
+    async function call(
+      fn: string,
+      args: unknown[],
+      expectedOrganization = a.tenant,
+    ) {
+      return readRow((await rpc(fn, args, expectedOrganization)).data);
+    }
+
+    async function linkSourceId(kind: string, selector: string) {
+      const { data } = await rpc("mail_link_source_id", [kind, selector]);
+
+      return data === null ? null : readText(data);
+    }
+
     const denied = { code: "42501", message: "mail_anchor_not_found" };
+
     function request(s: MailSide) {
       return {
         purpose: "receipt",
@@ -111,18 +152,20 @@ describe.skipIf(!ADMIN_URL)(
         staged_gift_id: s.gift,
         recipient_kind: "donor",
         recipient_id: s.donor,
-        submission_key: "receipt/" + s.gift,
+        submission_key: `receipt/${s.gift}`,
         consent: { allowed: true },
         sender_ready: true,
         request_digest: "a".repeat(64),
       };
     }
-    const open = (s: MailSide, patch: Record<string, unknown> = {}) =>
+
+    const open = (s: MailSide, patch: Record<string, Json | undefined> = {}) =>
       call(
         "mail_delivery_open_anchored",
         [s.gift, { ...request(s), ...patch }],
         s.tenant,
       );
+
     const claim = (id: string, source: string) =>
       call("mail_delivery_claim_anchored", [
         id,
@@ -133,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
         null,
         false,
       ]);
+
     const settle = (id: string, source: string, stamp: string) =>
       call("mail_delivery_settle_anchored", [
         id,
@@ -143,28 +187,38 @@ describe.skipIf(!ADMIN_URL)(
         null,
         stamp,
       ]);
+
     const repair = (gift: string, src: string) =>
       call("mail_delivery_repair_anchored", [gift, "receipt", src]);
+
     async function ledger() {
-      return (
-        await db.query(
-          "SELECT id,tenant_id,status,resend_message_id FROM public.email_send_logs WHERE tenant_id=ANY($1::uuid[]) ORDER BY id",
-          [[a.tenant, b.tenant]],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "SELECT id,tenant_id,status,resend_message_id FROM public.email_send_logs WHERE tenant_id=ANY($1::uuid[]) ORDER BY id",
+            [[a.tenant, b.tenant]],
+          )
+        ).rows,
+      );
     }
+
     it.each(["prepare", "open", "claim", "settle", "repair"] as const)(
       "%s refuses a foreign source and refuses a valid request for a different bound organization",
       async (command) => {
         const member = membershipB;
-        const {
-          rows: [setting],
-        } = await db.query(
-          "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
-          [b.tenant],
+
+        const settingId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
+              [b.tenant],
+            )
+          ).rows[0],
         );
+
         const valid = await call("mail_delivery_open", [b.tenant, request(b)]);
         const digest = request(b).request_digest;
+
         const lease =
           command === "settle" || command === "repair"
             ? await call("mail_delivery_claim", [
@@ -177,7 +231,8 @@ describe.skipIf(!ADMIN_URL)(
                 false,
               ])
             : null;
-        if (command === "repair") {
+
+        const settleAndResetReceipt = async () => {
           await call("mail_delivery_settle", [
             b.tenant,
             valid.id,
@@ -185,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
             "test-message",
             null,
             null,
-            lease.claimed_at,
+            readText(readRow(lease).claimed_at),
           ]);
           expect(
             (
@@ -195,27 +250,37 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+        };
+
+        if (command === "repair") {
+          await settleAndResetReceipt();
         }
+
         const nonce = randomUUID();
         const absent = randomUUID();
+
         const invoke = (missing: boolean, expected: string) => {
           switch (command) {
-            case "prepare":
+            case "prepare": {
               return call(
                 "mail_prepare_test_request",
-                [missing ? absent : member, setting.id, nonce],
+                [missing ? absent : member, settingId, nonce],
                 expected,
               );
-            case "open":
+            }
+
+            case "open": {
               return call(
                 "mail_delivery_open_anchored",
                 [
                   missing ? absent : b.gift,
-                  { ...request(b), submission_key: "new/" + b.gift },
+                  { ...request(b), submission_key: `new/${b.gift}` },
                 ],
                 expected,
               );
-            case "claim":
+            }
+
+            case "claim": {
               return call(
                 "mail_delivery_claim_anchored",
                 [
@@ -229,7 +294,9 @@ describe.skipIf(!ADMIN_URL)(
                 ],
                 expected,
               );
-            case "settle":
+            }
+
+            case "settle": {
               return call(
                 "mail_delivery_settle_anchored",
                 [
@@ -239,29 +306,40 @@ describe.skipIf(!ADMIN_URL)(
                   "new-message",
                   null,
                   null,
-                  lease.claimed_at,
+                  readText(readRow(lease).claimed_at),
                 ],
                 expected,
               );
-            case "repair":
+            }
+
+            case "repair": {
               return call(
                 "mail_delivery_repair_anchored",
                 [missing ? absent : b.gift, "receipt", b.gift],
                 expected,
               );
+            }
+
+            default: {
+              throw new Error(`Unexpected mail command ${String(command)}`);
+            }
           }
         };
+
         const state = async () =>
-          (
-            await db.query(
-              `SELECT
+          readRow(
+            (
+              await db.query(
+                `SELECT
           nullif(current_setting('app.current_tenant_id',true),'') AS bound,
           (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM public.email_send_logs l WHERE tenant_id=ANY($1::uuid[])) AS ledger,
           (SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM private.mail_test_requests r WHERE tenant_id=ANY($1::uuid[])) AS requests,
           (SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM public.staged_gifts g WHERE tenant_id=ANY($1::uuid[])) AS gifts`,
-              [[a.tenant, b.tenant]],
-            )
-          ).rows[0];
+                [[a.tenant, b.tenant]],
+              )
+            ).rows[0],
+          );
+
         const assertRefusals = async (
           bound: string | null,
           expected: string,
@@ -270,10 +348,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(before.bound).toBe(bound);
           await expect(invoke(true, expected)).rejects.toMatchObject(denied);
           await expect(invoke(false, expected)).rejects.toMatchObject(denied);
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         };
+
         await assertRefusals(null, a.tenant);
         await db.query("SAVEPOINT unbound_owner");
+
         const accepted = {
           prepare: { id: nonce },
           open: { created: true },
@@ -281,7 +361,10 @@ describe.skipIf(!ADMIN_URL)(
           settle: { status: "sent" },
           repair: { repaired: true },
         };
-        expect(await invoke(false, b.tenant)).toMatchObject(accepted[command]);
+
+        await expect(invoke(false, b.tenant)).resolves.toMatchObject(
+          accepted[command],
+        );
         await db.query("ROLLBACK TO SAVEPOINT unbound_owner");
         await db.query("RELEASE SAVEPOINT unbound_owner");
         expect((await open(a)).created).toBe(true);
@@ -289,16 +372,19 @@ describe.skipIf(!ADMIN_URL)(
         await assertRefusals(a.tenant, b.tenant);
       },
     );
+
     const senderSettings = () =>
       db.query(
         "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
         [a.tenant],
       );
+
     const preparedRequests = () =>
       db.query(
         "SELECT id FROM private.mail_test_requests WHERE tenant_id=ANY($1::uuid[]) ORDER BY id",
         [[a.tenant, b.tenant]],
       );
+
     const testRequest = (id: string) => ({
       purpose: "test_send",
       source_kind: "test_request",
@@ -315,11 +401,14 @@ describe.skipIf(!ADMIN_URL)(
       expect((await senderSettings()).rows).toEqual([]);
 
       const nonce = randomUUID();
+
       const legacy = await call("mail_delivery_open", [
         a.tenant,
         testRequest(nonce),
       ]);
+
       expect(legacy).toMatchObject({ created: true, status: "pending" });
+
       const legacyClaim = await call("mail_delivery_claim", [
         a.tenant,
         legacy.id,
@@ -329,49 +418,58 @@ describe.skipIf(!ADMIN_URL)(
         null,
         false,
       ]);
+
       expect(legacyClaim.claimed).toBe(true);
 
       const next = randomUUID();
+
       const prepared = await call("mail_prepare_test_request", [
         membershipA,
         null,
         next,
       ]);
+
       expect(prepared).toEqual({ id: next });
+
       const anchored = await call("mail_delivery_open_anchored", [
         next,
         testRequest(next),
       ]);
+
       expect(anchored).toMatchObject({ created: true, status: "pending" });
-      expect((await claim(anchored.id, next)).claimed).toBe(true);
+      expect((await claim(readRowId(anchored), next)).claimed).toBe(true);
       expect((await senderSettings()).rows).toEqual([]);
     });
 
     it("refuses preparation without settings for active staff who are not an organization administrator", async () => {
       expect((await senderSettings()).rows).toEqual([]);
+
       const staff = await db.query(
         "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1 RETURNING is_active,is_tenant_admin",
         [membershipA],
       );
+
       expect(staff.rows).toEqual([{ is_active: true, is_tenant_admin: false }]);
       const id = randomUUID();
       await expect(
         call("mail_prepare_test_request", [membershipA, null, id]),
       ).rejects.toMatchObject(denied);
       expect((await preparedRequests()).rows).toEqual([]);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
     });
 
     it("refuses to open a prepared test after its administrator is revoked", async () => {
       expect((await senderSettings()).rows).toEqual([]);
       const id = randomUUID();
-      expect(
-        await call("mail_prepare_test_request", [membershipA, null, id]),
-      ).toEqual({ id });
+      await expect(
+        call("mail_prepare_test_request", [membershipA, null, id]),
+      ).resolves.toEqual({ id });
+
       const revoked = await db.query(
         "UPDATE authz.memberships SET revoked_at=now() WHERE id=$1 RETURNING id,is_active,revoked_at IS NOT NULL AS revoked",
         [membershipA],
       );
+
       expect(revoked.rows).toEqual([
         { id: membershipA, is_active: false, revoked: true },
       ]);
@@ -382,58 +480,79 @@ describe.skipIf(!ADMIN_URL)(
         call("mail_delivery_open_anchored", [id, testRequest(id)]),
       ).rejects.toMatchObject(denied);
       expect((await preparedRequests()).rows).toEqual([{ id }]);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
     });
 
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
-      const nonce = randomUUID(),
-        staff = membershipA;
-      const {
-        rows: [setting],
-      } = await db.query(
-        "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
-        [a.tenant],
+      const nonce = randomUUID();
+      const staff = membershipA;
+
+      const settingId = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
+            [a.tenant],
+          )
+        ).rows[0],
       );
+
       const prepare = () =>
-        call("mail_prepare_test_request", [staff, setting.id, nonce]);
-      expect(await prepare()).toEqual({ id: nonce });
+        call("mail_prepare_test_request", [staff, settingId, nonce]);
+
+      await expect(prepare()).resolves.toEqual({ id: nonce });
+
       const created = () =>
         db.query(
           "SELECT created_at::text AS stamp,created_at=now() AS uses_database_time FROM private.mail_test_requests WHERE id=$1",
           [nonce],
         );
+
       const first = await created();
+      const databaseStamp: unknown = expect.any(String);
+
       expect(first.rows).toEqual([
-        { stamp: expect.any(String), uses_database_time: true },
+        { stamp: databaseStamp, uses_database_time: true },
       ]);
+
       const aged = await db.query(
         "UPDATE private.mail_test_requests SET created_at=created_at-interval '1 day' WHERE id=$1 RETURNING created_at::text AS stamp",
         [nonce],
       );
+
       expect(aged.rowCount).toBe(1);
-      expect(await prepare()).toEqual({ id: nonce });
+      await expect(prepare()).resolves.toEqual({ id: nonce });
       expect((await created()).rows).toEqual([
-        { stamp: aged.rows[0].stamp, uses_database_time: false },
+        { stamp: readRow(aged.rows[0]).stamp, uses_database_time: false },
       ]);
-      const {
-        rows: [column],
-      } = await db.query(
+
+      const { rows: columns } = await db.query(
         "SELECT attnotnull,atttypid='timestamptz'::regtype AS correct_type FROM pg_attribute WHERE attrelid='private.mail_test_requests'::regclass AND attname='created_at'",
       );
-      expect(column).toEqual({ attnotnull: true, correct_type: true });
+
+      expect(readRow(columns[0])).toEqual({
+        attnotnull: true,
+        correct_type: true,
+      });
     });
+
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
-        return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
+        return String(
+          readRow((await db.query(`${sql} RETURNING id`, args)).rows[0]).id,
+        );
       }
-      const user = sharedLogin,
-        membership = membershipA;
+
+      const user = sharedLogin;
+      const membership = membershipA;
+
       const settings = (tenant: string) =>
         id("INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1)", [
           tenant,
         ]);
+
       const setting = await settings(a.tenant);
       const nonce = randomUUID();
+
       for (const invalidSetting of [await settings(b.tenant), randomUUID()]) {
         await expect(
           call("mail_prepare_test_request", [
@@ -443,15 +562,17 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         ).rejects.toMatchObject(denied);
         expect((await preparedRequests()).rows).toEqual([]);
-        expect(await ledger()).toEqual([]);
+        await expect(ledger()).resolves.toEqual([]);
       }
-      const test = (
-        await call("mail_prepare_test_request", [membership, setting, nonce])
-      ).id;
-      expect(test).toBe(nonce);
-      expect(
+
+      const test = readRowId(
         await call("mail_prepare_test_request", [membership, setting, nonce]),
-      ).toEqual({ id: nonce });
+      );
+
+      expect(test).toBe(nonce);
+      await expect(
+        call("mail_prepare_test_request", [membership, setting, nonce]),
+      ).resolves.toEqual({ id: nonce });
       expect(
         (
           await db.query(
@@ -460,48 +581,60 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows,
       ).toEqual([{ ct: 1 }]);
+
       const approval = await id(
         "INSERT INTO public.contribution_correction_requests(tenant_id,donation_id,action_type,reason,source_surface) VALUES($1,$2,'amount_correction','review','api')",
         [a.tenant, a.donation],
       );
+
       await db.query(
         "INSERT INTO public.contribution_approval_notifications(tenant_id,correction_request_id,recipient_profile_id,channel,kind,dedupe_key) VALUES($1,$2,$3,'email','approval_requested','approval')",
         [a.tenant, approval, user],
       );
+
       const audit = await id(
         "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,operation,source_surface) VALUES($1,$2,$3,'amount_correction','api')",
         [a.tenant, a.donation, a.donor],
       );
+
       const snapshot = await id(
         "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email')",
         [a.tenant, a.donation],
       );
+
       const notice = await id(
         `INSERT INTO public.eve_notification_records(id,tenant_id,channel,destination_class,recipient_profile_id,safe_envelope,dedupe_key,idempotency_key,status,next_attempt_at,delivery_expires_at,retention_category,retention_expires_at) VALUES(gen_random_uuid(),$1,'email','owner',$2,'{"version":"eve-notification-v1","sourceKind":"engineering_monitor","redactionVersion":"eve-notification-redaction-v1"}',repeat('c',64),'notice','pending',now(),now()+interval '1 day','notification_record',now()+interval '1 week')`,
         [a.tenant, user],
       );
+
       const invitation = await id(
         "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day')",
         [a.tenant, a.email, user],
       );
+
       const link = async (kind: string, email = a.email) =>
-        id(
+        await id(
           "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')",
           [a.tenant, kind, user, email],
         );
+
       const recovery = await link("recovery");
-      const {
-        rows: [selectors],
-      } = await db.query(
-        "SELECT i.selector AS invitation,l.selector AS link FROM public.membership_invitations i CROSS JOIN public.protected_action_links l WHERE i.id=$1 AND l.id=$2",
-        [invitation, recovery],
+
+      const selectors = readRow(
+        (
+          await db.query(
+            "SELECT i.selector AS invitation,l.selector AS link FROM public.membership_invitations i CROSS JOIN public.protected_action_links l WHERE i.id=$1 AND l.id=$2",
+            [invitation, recovery],
+          )
+        ).rows[0],
       );
-      expect(
-        await call("mail_link_source_id", ["invitation", selectors.invitation]),
-      ).toBe(invitation);
-      expect(
-        await call("mail_link_source_id", ["registration", selectors.link]),
-      ).toBeNull();
+
+      await expect(
+        linkSourceId("invitation", readText(selectors.invitation)),
+      ).resolves.toBe(invitation);
+      await expect(
+        linkSourceId("registration", readText(selectors.link)),
+      ).resolves.toBeNull();
       expect(
         (
           await db.query(
@@ -509,30 +642,39 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows,
       ).toEqual([{ invitation: false, link: false }]);
-      const current = await link("address_change_current"),
-        fresh = await link("address_change_new", "new@example.test");
+
+      const current = await link("address_change_current");
+      const fresh = await link("address_change_new", "new@example.test");
+
       const changed = await id(
         "INSERT INTO private.login_address_changes(tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,current_recorded_at,new_recorded_at,recorded_at,finished_at,status) VALUES($1,$2,$3,'new@example.test',0,$4,$5,now(),now(),now(),now(),'applied')",
         [a.tenant, user, a.email, current, fresh],
       );
-      const stableKeys: Partial<Record<string, string>> = {
-        receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
-        updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}/email`,
-        correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
-        approval_notice: `approval-notification/${a.tenant}/approval`,
-        operator_notification: "notice",
-        auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
-      };
+
+      const stableKeys = new Map(
+        Object.entries({
+          receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
+          updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}/email`,
+          correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
+          approval_notice: `approval-notification/${a.tenant}/approval`,
+          operator_notification: "notice",
+          auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
+        }),
+      );
+
       await db.query("SET LOCAL ROLE service_role");
+
       const routing = await db.query(
         "SELECT id,tenant_id,kind,purpose FROM tenant_guard.mail_gateway_anchors WHERE id=ANY($1::uuid[]) ORDER BY kind,purpose",
         [[invitation, recovery, changed, membership]],
       );
+
       const columns = await db.query(
         "SELECT column_name FROM information_schema.columns WHERE table_schema='tenant_guard' AND table_name='mail_gateway_anchors' ORDER BY ordinal_position",
       );
+
       await db.query("RESET ROLE");
-      expect(columns.rows.map((r) => r.column_name)).toEqual([
+      expect(columns.rows.map((r) => readRow(r).column_name)).toEqual([
         "tenant_id",
         "id",
         "kind",
@@ -570,6 +712,7 @@ describe.skipIf(!ADMIN_URL)(
           purpose: "auth_address_change_new",
         },
       ]);
+
       const examples = [
         ["receipt", "staged_gift", a.gift, "donor", a.donor],
         ["updated_receipt", "receipt_snapshot", snapshot, "donor", a.donor],
@@ -596,6 +739,7 @@ describe.skipIf(!ADMIN_URL)(
         ["auth_address_change_current", "auth_request", current, "login", user],
         ["auth_address_change_new", "auth_request", fresh, "typed", user],
       ] as const;
+
       for (const [purpose, kind, source, recipientKind, who] of examples) {
         const req = {
           ...request(a),
@@ -608,17 +752,22 @@ describe.skipIf(!ADMIN_URL)(
             purpose === "updated_receipt" || purpose === "receipt"
               ? a.gift
               : null,
-          submission_key: stableKeys[purpose] ?? purpose + "/" + randomUUID(),
+          submission_key:
+            stableKeys.get(purpose) ?? `${purpose}/${randomUUID()}`,
           follow_up: [
             "receipt",
             "updated_receipt",
             "auth_address_changed",
           ].includes(purpose),
         };
+
         await db.query("SAVEPOINT caller_cutover");
+
         const email =
           purpose === "auth_address_change_new" ? "new@example.test" : a.email;
+
         const content = { subject: purpose, text: purpose, html: purpose };
+
         const submission: MailSubmission = {
           tenantId: a.tenant,
           purpose,
@@ -636,23 +785,22 @@ describe.skipIf(!ADMIN_URL)(
           metadata: {},
           content: () => content,
         };
+
         const recorder = provider();
-        const deliver = (tenantId: string, id: string) =>
+
+        const deliver = (tenantId: string, sourceId: string) =>
           deliverMail(
-            {
-              rpc: async (fn, args) => ({
-                data: await call(fn, args),
-                error: null,
-              }),
-            },
-            { ...submission, tenantId, source: { kind, id } },
+            { rpc },
+            { ...submission, tenantId, source: { kind, id: sourceId } },
             {
               readSender: async (tenant) => {
                 expect(tenant).toBe(tenantId);
+
                 return SENDER;
               },
               evaluateConsent: async (input) => {
                 expect(input).toMatchObject({ tenantId, email });
+
                 return {
                   allowed: true,
                   reason: null,
@@ -670,6 +818,7 @@ describe.skipIf(!ADMIN_URL)(
               sendEmail: recorder.send,
             },
           );
+
         const before = await ledger();
         await expect(deliver(b.tenant, source), purpose).rejects.toMatchObject(
           denied,
@@ -678,9 +827,10 @@ describe.skipIf(!ADMIN_URL)(
           deliver(b.tenant, randomUUID()),
           purpose,
         ).rejects.toMatchObject(denied);
-        expect(await ledger()).toEqual(before);
+        await expect(ledger()).resolves.toEqual(before);
         expect(recorder.calls).toHaveLength(0);
-        const prior = stableKeys[purpose]
+
+        const prior = stableKeys.get(purpose)
           ? await call("mail_delivery_open", [
               a.tenant,
               {
@@ -689,14 +839,25 @@ describe.skipIf(!ADMIN_URL)(
               },
             ])
           : null;
+
         const sent = await deliver(a.tenant, source);
-        expect(sent, purpose).toMatchObject({
-          status: "sent",
-          called: true,
-          created: prior === null,
-        });
-        if (prior) expect(sent.recordId).toBe(prior.id);
-        expect(await deliver(a.tenant, source)).toMatchObject({
+
+        const verifyDelivery = () => {
+          expect(sent, purpose).toMatchObject({
+            status: "sent",
+            called: true,
+            created: prior === null,
+          });
+
+          if (prior === null) {
+            return;
+          }
+
+          expect(sent.recordId).toBe(readRowId(prior));
+        };
+
+        verifyDelivery();
+        await expect(deliver(a.tenant, source)).resolves.toMatchObject({
           status: "sent",
           called: false,
           recordId: sent.recordId,
@@ -704,7 +865,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(recorder.calls.map((c) => c.options)).toMatchObject([
           { to: { email }, idempotencyKey: req.submission_key },
         ]);
-        expect(await ledger()).toContainEqual({
+        await expect(ledger()).resolves.toContainEqual({
           id: sent.recordId,
           tenant_id: a.tenant,
           status: "sent",
@@ -718,45 +879,63 @@ describe.skipIf(!ADMIN_URL)(
             { ...req, recipient_id: b.donor },
           ]),
         ).rejects.toMatchObject(denied);
-        if (stableKeys[purpose]) {
-          const prior = await call("mail_delivery_open", [a.tenant, req]);
-          expect(prior).toMatchObject({
+
+        const replayStableDelivery = async (tenantId: string) => {
+          const pendingDelivery = await call("mail_delivery_open", [
+            tenantId,
+            req,
+          ]);
+
+          expect(pendingDelivery).toMatchObject({
             created: true,
             status: "pending",
             submission_key: req.submission_key,
           });
+
           const replay = await call("mail_delivery_open_anchored", [
             source,
             req,
           ]);
+
           expect(replay).toMatchObject({
-            id: prior.id,
+            id: pendingDelivery.id,
             created: false,
             status: "pending",
-            submission_key: prior.submission_key,
+            submission_key: pendingDelivery.submission_key,
           });
-          if (purpose === "receipt") {
-            const recovered = await call("mail_delivery_open_anchored", [
-              source,
-              {
-                ...req,
-                submission_key: prior.submission_key,
-                follow_up: false,
-                resend_of: null,
-              },
-            ]);
-            expect(recovered).toMatchObject({
-              id: prior.id,
-              created: false,
-              submission_key: prior.submission_key,
-            });
+
+          if (purpose !== "receipt") {
+            return;
           }
-        } else {
-          expect(
-            await call("mail_delivery_open_anchored", [source, req]),
-          ).toMatchObject({ created: true, status: "pending" });
-        }
+
+          const recovered = await call("mail_delivery_open_anchored", [
+            source,
+            {
+              ...req,
+              submission_key: pendingDelivery.submission_key,
+              follow_up: false,
+              resend_of: null,
+            },
+          ]);
+
+          expect(recovered).toMatchObject({
+            id: pendingDelivery.id,
+            created: false,
+            submission_key: pendingDelivery.submission_key,
+          });
+        };
+
+        const verifyNewDelivery = async () => {
+          await expect(
+            call("mail_delivery_open_anchored", [source, req]),
+          ).resolves.toMatchObject({ created: true, status: "pending" });
+        };
+
+        await (stableKeys.get(purpose)
+          ? replayStableDelivery(a.tenant)
+          : verifyNewDelivery());
       }
+
       for (const [purpose, recipientKind] of [
         ["auth_address_change_current", "login"],
         ["auth_address_change_new", "typed"],
@@ -770,27 +949,33 @@ describe.skipIf(!ADMIN_URL)(
           recipient_id: user,
           recipient_kind: recipientKind,
           staged_gift_id: null,
-          submission_key: purpose + "/" + membership,
+          submission_key: `${purpose}/${membership}`,
         };
+
         await expect(
           call("mail_delivery_open_anchored", [membership, refused]),
         ).rejects.toMatchObject(denied);
-        expect(
-          await call("mail_delivery_open_anchored", [
+        await expect(
+          call("mail_delivery_open_anchored", [
             membership,
             { ...refused, consent: { allowed: false, reason: "suppressed" } },
           ]),
-        ).toMatchObject({ created: true, status: "suppressed" });
+        ).resolves.toMatchObject({ created: true, status: "suppressed" });
       }
+
       expect((await ledger()).map((r) => r.tenant_id)).toEqual(
-        Array(examples.length + 2).fill(a.tenant),
+        Array.from({ length: examples.length + 2 }, () => a.tenant),
       );
+
       const testDelivery = await db.query(
         "SELECT id,idempotency_key FROM public.email_send_logs WHERE tenant_id=$1 AND purpose='test_send' AND source_id=$2",
         [a.tenant, test],
       );
+
       expect(testDelivery.rowCount).toBe(1);
+      const deliveryId = readRowId(testDelivery.rows[0]);
       const before = await ledger();
+
       const reopenTest = () =>
         call("mail_delivery_open_anchored", [
           test,
@@ -802,9 +987,10 @@ describe.skipIf(!ADMIN_URL)(
             staged_gift_id: null,
             recipient_kind: "typed",
             recipient_id: user,
-            submission_key: testDelivery.rows[0].idempotency_key,
+            submission_key: readRow(testDelivery.rows[0]).idempotency_key,
           },
         ]);
+
       await db.query("SAVEPOINT sender_setting");
       expect(
         (
@@ -814,11 +1000,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      expect(await reopenTest()).toMatchObject({
-        id: testDelivery.rows[0].id,
+      await expect(reopenTest()).resolves.toMatchObject({
+        id: deliveryId,
         created: false,
       });
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       expect(
         (
@@ -829,9 +1015,9 @@ describe.skipIf(!ADMIN_URL)(
         ).rowCount,
       ).toBe(1);
       await expect(reopenTest()).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
-      const lease = await claim(testDelivery.rows[0].id, test);
+      const lease = await claim(deliveryId, test);
       expect(lease.claimed).toBe(true);
       expect(
         (
@@ -841,60 +1027,76 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
+      await expect(
+        settle(deliveryId, test, readText(lease.claimed_at)),
+      ).resolves.toMatchObject({
+        status: "sent",
+        message_id: "provider-message",
+      });
       expect(
-        await settle(testDelivery.rows[0].id, test, lease.claimed_at),
-      ).toMatchObject({ status: "sent", message_id: "provider-message" });
-      expect(
-        (await ledger()).find((row) => row.id === testDelivery.rows[0].id),
+        (await ledger()).find((row) => row.id === deliveryId),
       ).toMatchObject({
         status: "sent",
         resend_message_id: "provider-message",
       });
     });
+
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
-      const {
-        rows: [other],
-      } = await db.query(
-        "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status) VALUES($1,$2,2500,'usd','completed') RETURNING id",
-        [a.tenant, a.donor],
+      const otherDonationId = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status) VALUES($1,$2,2500,'usd','completed') RETURNING id",
+            [a.tenant, a.donor],
+          )
+        ).rows[0],
       );
-      const {
-        rows: [audit],
-      } = await db.query(
-        "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,operation,source_surface) VALUES($1,$2,$3,$4,'amount_correction','api') RETURNING id",
-        [a.tenant, a.donation, a.donor, a.gift],
+
+      const auditId = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,operation,source_surface) VALUES($1,$2,$3,$4,'amount_correction','api') RETURNING id",
+            [a.tenant, a.donation, a.donor, a.gift],
+          )
+        ).rows[0],
       );
+
       const notice = () =>
         call("mail_delivery_open_anchored", [
-          audit.id,
+          auditId,
           {
             ...request(a),
             purpose: "correction_notice",
             source_kind: "operation_audit_event",
-            source_id: audit.id,
+            source_id: auditId,
             staged_gift_id: null,
-            submission_key: "notice/" + audit.id,
+            submission_key: `notice/${auditId}`,
           },
         ]);
+
       const moveGift = (donation: string) =>
         db.query(
           "UPDATE public.staged_gifts SET donation_id=$2 WHERE id=$1 RETURNING id",
           [a.gift, donation],
         );
-      expect((await moveGift(other.id)).rowCount).toBe(1);
+
+      expect((await moveGift(otherDonationId)).rowCount).toBe(1);
       await expect(notice()).rejects.toMatchObject(denied);
       expect((await moveGift(a.donation)).rowCount).toBe(1);
-      const {
-        rows: [correction],
-      } = await db.query(
-        "INSERT INTO public.contribution_corrections(tenant_id,donation_id,correction_type,reason,source_surface) VALUES($1,$2,'amount_correction','correction','api') RETURNING id",
-        [a.tenant, a.donation],
+
+      const correctionId = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.contribution_corrections(tenant_id,donation_id,correction_type,reason,source_surface) VALUES($1,$2,'amount_correction','correction','api') RETURNING id",
+            [a.tenant, a.donation],
+          )
+        ).rows[0],
       );
+
       expect(
         (
           await db.query(
             "UPDATE public.contribution_operation_audit_events SET staged_gift_id=$2,correction_id=$3 WHERE id=$1 RETURNING id",
-            [audit.id, a.gift, correction.id],
+            [auditId, a.gift, correctionId],
           )
         ).rowCount,
       ).toBe(1);
@@ -902,25 +1104,26 @@ describe.skipIf(!ADMIN_URL)(
         (
           await db.query(
             "UPDATE public.contribution_corrections SET donation_id=$2 WHERE id=$1 RETURNING id",
-            [correction.id, other.id],
+            [correctionId, otherDonationId],
           )
         ).rowCount,
       ).toBe(1);
       await expect(notice()).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
       expect(
         (
           await db.query(
             "UPDATE public.contribution_operation_audit_events SET correction_id=NULL WHERE id=$1 RETURNING id",
-            [audit.id],
+            [auditId],
           )
         ).rowCount,
       ).toBe(1);
-      expect(await notice()).toMatchObject({
+      await expect(notice()).resolves.toMatchObject({
         created: true,
         status: "pending",
       });
     });
+
     it("pins the owners, execution modes and exact grants of both halves of every worker entry", async () => {
       const names = [
         "mail_delivery_claim_anchored",
@@ -929,6 +1132,7 @@ describe.skipIf(!ADMIN_URL)(
         "mail_delivery_settle_anchored",
         "mail_prepare_test_request",
       ];
+
       const { rows } = await db.query(
         `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,p.proconfig AS settings,
         ARRAY(SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END
@@ -936,6 +1140,7 @@ describe.skipIf(!ADMIN_URL)(
         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','tenant_guard') AND p.proname=ANY($1::text[]) ORDER BY 1,2`,
         [names],
       );
+
       expect(rows).toEqual(
         ["public", "tenant_guard"].flatMap((schema) =>
           names.map((name) => ({
@@ -952,11 +1157,15 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
     });
+
     it("the database binds a profile to its own login and only the issuer's profile can anchor an invitation", async () => {
-      const issuer = randomUUID(),
-        other = randomUUID();
-      for (const user of [issuer, other])
+      const issuer = randomUUID();
+      const other = randomUUID();
+
+      for (const user of [issuer, other]) {
         await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
+      }
+
       await db.query("SAVEPOINT unequal_profile");
       await expect(
         db.query("INSERT INTO public.profiles(id,user_id) VALUES($1,$2)", [
@@ -968,59 +1177,73 @@ describe.skipIf(!ADMIN_URL)(
         constraint: "profiles_user_id_matches_id",
       });
       await db.query("ROLLBACK TO SAVEPOINT unequal_profile");
+
       for (const user of [issuer, other]) {
         await db.query(
           "INSERT INTO public.profiles(id,user_id) VALUES($1,$1) ON CONFLICT(id) DO NOTHING",
           [user],
         );
-        for (const org of [a, b])
+
+        for (const org of [a, b]) {
           await db.query(
             "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
             [user, org.tenant],
           );
+        }
       }
-      const {
-        rows: [i],
-      } = await db.query(
-        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
-        [a.tenant, a.email, issuer],
+
+      const invitationId = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
+            [a.tenant, a.email, issuer],
+          )
+        ).rows[0],
       );
+
       const invite = (profile: string) =>
         call("mail_delivery_open_anchored", [
-          i.id,
+          invitationId,
           {
             ...request(a),
             purpose: "auth_invitation",
             source_kind: "auth_request",
-            source_id: i.id,
+            source_id: invitationId,
             staged_gift_id: null,
             recipient_kind: "typed",
             recipient_id: profile,
           },
         ]);
+
       await expect(invite(other)).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual([]);
-      expect(await invite(issuer)).toMatchObject({ created: true });
+      await expect(ledger()).resolves.toEqual([]);
+      await expect(invite(issuer)).resolves.toMatchObject({ created: true });
     });
+
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const scope = async () =>
-        (
-          await db.query(
-            "SELECT nullif(current_setting('app.mail_receipt_gift',true),'') AS gift",
-          )
-        ).rows[0].gift;
+        readRow(
+          (
+            await db.query(
+              "SELECT nullif(current_setting('app.mail_receipt_gift',true),'') AS gift",
+            )
+          ).rows[0],
+        ).gift;
+
       const result = await open(a);
       expect(result.created).toBe(true);
-      expect(await scope()).toBeNull();
-      const lease = await claim(result.id, a.gift);
+      await expect(scope()).resolves.toBeNull();
+      const lease = await claim(readRowId(result), a.gift);
       expect(lease.claimed).toBe(true);
-      expect(await scope()).toBeNull();
-      expect(await settle(result.id, a.gift, lease.claimed_at)).toMatchObject({
+      await expect(scope()).resolves.toBeNull();
+      await expect(
+        settle(readRowId(result), a.gift, readText(lease.claimed_at)),
+      ).resolves.toMatchObject({
         status: "sent",
       });
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
       await repair(a.gift, a.gift);
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
 
       await db.query("SET LOCAL ROLE service_role");
       await db.query(
@@ -1031,7 +1254,7 @@ describe.skipIf(!ADMIN_URL)(
           IF SQLERRM <> 'mail_anchor_not_found' THEN RAISE; END IF;
         END $test$`,
       );
-      expect(await scope()).toBeNull();
+      await expect(scope()).resolves.toBeNull();
       await db.query("RESET ROLE");
       await db.query("SET LOCAL ROLE tenant_guard");
       expect(
@@ -1043,60 +1266,83 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
       await db.query("RESET ROLE");
     });
+
     it("a correction notice waits for its donation before taking the gift or correction lock", async () => {
-      const posting = new pg.Client({ connectionString: ADMIN_URL });
-      const notice = new pg.Client({ connectionString: ADMIN_URL });
+      const posting = new Client({ connectionString: ADMIN_URL });
+      const notice = new Client({ connectionString: ADMIN_URL });
       await Promise.all([posting.connect(), notice.connect()]);
       let side: MailSide | undefined;
       let opened: Promise<unknown> | undefined;
+
       try {
         side = await mailSide(posting, "NoticeOrder");
-        const {
-          rows: [c],
-        } = await posting.query(
-          "INSERT INTO public.contribution_corrections(tenant_id,donation_id,staged_gift_id,correction_type,reason,source_surface) VALUES($1,$2,$3,'amount_correction','fixture','api') RETURNING id",
-          [side.tenant, side.donation, side.gift],
+
+        const correctionId = readRowId(
+          (
+            await posting.query(
+              "INSERT INTO public.contribution_corrections(tenant_id,donation_id,staged_gift_id,correction_type,reason,source_surface) VALUES($1,$2,$3,'amount_correction','fixture','api') RETURNING id",
+              [side.tenant, side.donation, side.gift],
+            )
+          ).rows[0],
         );
-        const {
-          rows: [event],
-        } = await posting.query(
-          "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,correction_id,operation,source_surface) VALUES($1,$2,$3,$4,$5,'amount_correction','api') RETURNING id",
-          [side.tenant, side.donation, side.donor, side.gift, c.id],
+
+        const eventId = readRowId(
+          (
+            await posting.query(
+              "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,correction_id,operation,source_surface) VALUES($1,$2,$3,$4,$5,'amount_correction','api') RETURNING id",
+              [side.tenant, side.donation, side.donor, side.gift, correctionId],
+            )
+          ).rows[0],
         );
+
         const req = {
           ...request(side),
           purpose: "correction_notice",
           source_kind: "operation_audit_event",
-          source_id: event.id,
+          source_id: eventId,
           staged_gift_id: null,
         };
+
         await posting.query("BEGIN");
         await posting.query(
           "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
           [side.donation],
         );
-        const {
-          rows: [pid],
-        } = await notice.query("SELECT pg_backend_pid() AS worker");
+
+        const workerPid = readInteger(
+          readRow(
+            (await notice.query("SELECT pg_backend_pid() AS worker")).rows[0],
+          ).worker,
+        );
+
         await notice.query("BEGIN");
         await notice.query("SET LOCAL ROLE service_role");
         await notice.query("SET LOCAL statement_timeout='15s'");
-        opened = notice
-          .query(
-            "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS result",
-            [side.tenant, event.id, req],
-          )
-          .then(
-            (r) => r.rows[0].result,
-            (error: Error) => error,
-          );
+
+        const openNotice = async (tenant: string) => {
+          let response;
+
+          try {
+            response = await notice.query(
+              "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS result",
+              [tenant, eventId, req],
+            );
+          } catch (error) {
+            return error;
+          }
+
+          return readRow(response.rows[0]).result;
+        };
+
+        opened = openNotice(side.tenant);
         await vi.waitFor(
           async () => {
             const { rows } = await posting.query(
               "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting",
-              [pid.worker],
+              [workerPid],
             );
-            expect(rows[0].waiting).toBe(true);
+
+            expect(readRow(rows[0]).waiting).toBe(true);
           },
           { timeout: 8000 },
         );
@@ -1112,12 +1358,12 @@ describe.skipIf(!ADMIN_URL)(
           (
             await posting.query(
               "SELECT id FROM public.contribution_corrections WHERE id=$1 FOR UPDATE NOWAIT",
-              [c.id],
+              [correctionId],
             )
           ).rows,
         ).toHaveLength(1);
         await posting.query("COMMIT");
-        expect(await opened).toMatchObject({
+        await expect(opened).resolves.toMatchObject({
           created: true,
           status: "pending",
         });
@@ -1125,6 +1371,7 @@ describe.skipIf(!ADMIN_URL)(
         await posting.query("ROLLBACK");
         await opened;
         await notice.query("ROLLBACK");
+
         if (side) {
           await posting.query(
             "DELETE FROM public.contribution_operation_audit_events WHERE tenant_id=$1",
@@ -1136,8 +1383,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           await removeMailSides(posting, [side]);
         }
+
         await Promise.all([posting.end(), notice.end()]);
       }
+
       expect(
         (
           await db.query(
@@ -1147,39 +1396,50 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([]);
     });
+
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
-      const blocker = new pg.Client({ connectionString: ADMIN_URL });
-      const label = "w8t-receipt-" + randomUUID();
+      const blocker = new Client({ connectionString: ADMIN_URL });
+      const label = `w8t-receipt-${randomUUID()}`;
+
       const workers = [0, 1].map(
         () =>
-          new pg.Client({
+          new Client({
             connectionString: ADMIN_URL,
             application_name: label,
           }),
       );
+
       await Promise.all([blocker, ...workers].map((c) => c.connect()));
       let side: MailSide | undefined;
       let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
+
       try {
         side = await mailSide(blocker, "ConcurrentAnchor");
-        const {
-          rows: [snapshot],
-        } = await blocker.query(
-          "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email') RETURNING id",
-          [side.tenant, side.donation],
+
+        const snapshotId = readRowId(
+          (
+            await blocker.query(
+              "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email') RETURNING id",
+              [side.tenant, side.donation],
+            )
+          ).rows[0],
         );
+
         const receiptTenant = side.tenant;
+
         const req = {
           ...request(side),
           consent: { allowed: false, reason: "suppressed" },
         };
+
         const replacement = {
           ...req,
           purpose: "updated_receipt",
           source_kind: "receipt_snapshot",
-          source_id: snapshot.id,
-          submission_key: "updated/" + snapshot.id,
+          source_id: snapshotId,
+          submission_key: `updated/${snapshotId}`,
         };
+
         await blocker.query("BEGIN");
         await blocker.query(
           "SELECT id FROM public.staged_gifts WHERE id=$1 FOR SHARE",
@@ -1188,50 +1448,64 @@ describe.skipIf(!ADMIN_URL)(
         pending = Promise.allSettled(
           [req, replacement].map(async (r, i) => {
             const c = workers[i];
+            assert.isDefined(c);
             await c.query("BEGIN");
+
             try {
               await c.query("SET LOCAL statement_timeout='12s'");
               await c.query("SET LOCAL ROLE service_role");
+
               const { rows } = await c.query(
                 "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS record",
                 [receiptTenant, r.source_id, r],
               );
+
               await c.query("COMMIT");
-              return rows[0].record;
-            } catch (err) {
+
+              return readRow(readRow(rows[0]).record);
+            } catch (error) {
               await c.query("ROLLBACK");
-              throw err;
+              throw error;
             }
           }),
         );
         await vi.waitFor(
           async () => {
             await db.query("SELECT pg_stat_clear_snapshot()");
+
             const { rows } = await db.query(
               "SELECT count(*)::int n FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",
               [label],
             );
-            expect(rows[0].n).toBe(2);
+
+            expect(readRow(rows[0]).n).toBe(2);
           },
           { timeout: 5000 },
         );
         await blocker.query("COMMIT");
-        expect(await pending).toEqual(
-          [0, 1].map(() => ({
-            status: "fulfilled",
-            value: expect.objectContaining({
+
+        await expect(pending).resolves.toEqual(
+          [0, 1].map(() => {
+            const value: unknown = expect.objectContaining({
               created: true,
               status: "suppressed",
-            }),
-          })),
+            });
+
+            return { status: "fulfilled", value };
+          }),
         );
       } finally {
         await blocker.query("ROLLBACK");
         await pending;
-        if (side) await removeMailSides(blocker, [side]);
+
+        if (side) {
+          await removeMailSides(blocker, [side]);
+        }
+
         await Promise.all([blocker, ...workers].map((c) => c.end()));
       }
     });
+
     it("an implicit follow-up cannot attach a prior delivery for a different donor", async () => {
       const original = await open(a);
       expect(
@@ -1242,46 +1516,54 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      const {
-        rows: [donor],
-      } = await db.query(
-        "WITH p AS (INSERT INTO public.parties(tenant_id,display_name) VALUES($1,'New recipient') RETURNING id) INSERT INTO public.donors(tenant_id,party_id,name,email) SELECT $1,p.id,'New recipient','new@example.test' FROM p RETURNING id",
-        [a.tenant],
+
+      const donorId = readRowId(
+        (
+          await db.query(
+            "WITH p AS (INSERT INTO public.parties(tenant_id,display_name) VALUES($1,'New recipient') RETURNING id) INSERT INTO public.donors(tenant_id,party_id,name,email) SELECT $1,p.id,'New recipient','new@example.test' FROM p RETURNING id",
+            [a.tenant],
+          )
+        ).rows[0],
       );
+
       for (const [table, id] of [
         ["donations", a.donation],
         ["staged_gifts", a.gift],
       ]) {
         const result = await db.query(
-          "UPDATE public." +
-            table +
-            " SET donor_id=$2 WHERE id=$1 RETURNING id",
-          [id, donor.id],
+          `UPDATE public.${table} SET donor_id=$2 WHERE id=$1 RETURNING id`,
+          [id, donorId],
         );
+
         expect(result.rowCount).toBe(1);
       }
+
       const before = await ledger();
       await expect(
-        open(a, { recipient_id: donor.id, follow_up: true }),
+        open(a, { recipient_id: donorId, follow_up: true }),
       ).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual(before);
+      await expect(ledger()).resolves.toEqual(before);
     });
+
     it("the private source check uses the organization already entered by its worker", async () => {
       await open(a);
       await db.query("SET LOCAL ROLE tenant_guard");
+
       const check = (s: MailSide) =>
         db.query("SELECT private.require_mail_source($1,$2,$3)", [
           s.tenant,
           s.gift,
           request(s),
         ]);
+
       await check(a);
       await db.query("SAVEPOINT foreign_source");
       await expect(check(b)).rejects.toMatchObject(denied);
       await db.query("ROLLBACK TO SAVEPOINT foreign_source");
       await db.query("RESET ROLE");
-      expect(await ledger()).toHaveLength(1);
+      await expect(ledger()).resolves.toHaveLength(1);
     });
+
     it("a worker transaction already bound to one organization treats another complete source as absent", async () => {
       await open(a);
       const expected = await ledger();
@@ -1289,18 +1571,15 @@ describe.skipIf(!ADMIN_URL)(
       await expect(
         call("mail_delivery_open_anchored", [randomUUID(), request(b)]),
       ).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual(expected);
+      await expect(ledger()).resolves.toEqual(expected);
     });
+
     it("the gateway calls the recording provider once only after the stored source authorizes the claim", async () => {
       const recorder = provider();
+
       const submit = (source: MailSide, recipient = source) =>
         deliverMail(
-          {
-            rpc: async (fn, args) => ({
-              data: await call(fn, args),
-              error: null,
-            }),
-          },
+          { rpc },
           {
             tenantId: a.tenant,
             purpose: "receipt",
@@ -1313,7 +1592,7 @@ describe.skipIf(!ADMIN_URL)(
               email: recipient.email,
               name: null,
             },
-            submissionKey: "receipt/" + source.gift,
+            submissionKey: `receipt/${source.gift}`,
             followUp: false,
             metadata: {},
             content: () => ({
@@ -1325,6 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             readSender: async (tenant) => {
               expect(tenant).toBe(a.tenant);
+
               return SENDER;
             },
             sendEmail: recorder.send,
@@ -1333,6 +1613,7 @@ describe.skipIf(!ADMIN_URL)(
                 tenantId: a.tenant,
                 email: recipient.email,
               });
+
               return {
                 allowed: true,
                 reason: null,
@@ -1349,19 +1630,27 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         );
+
       await expect(submit(b)).rejects.toMatchObject(denied);
       await expect(submit({ ...b, gift: randomUUID() })).rejects.toMatchObject(
         denied,
       );
       await expect(submit(a, b)).rejects.toMatchObject(denied);
       expect(recorder.calls).toHaveLength(0);
-      expect(await ledger()).toEqual([]);
-      expect(await submit(a)).toMatchObject({ status: "sent", called: true });
-      expect(await submit(a)).toMatchObject({ status: "sent", called: false });
+      await expect(ledger()).resolves.toEqual([]);
+      await expect(submit(a)).resolves.toMatchObject({
+        status: "sent",
+        called: true,
+      });
+      await expect(submit(a)).resolves.toMatchObject({
+        status: "sent",
+        called: false,
+      });
       expect(recorder.calls).toHaveLength(1);
       expect(recorder.calls[0]?.options.to).toMatchObject({ email: a.email });
-      expect(await ledger()).toHaveLength(1);
+      await expect(ledger()).resolves.toHaveLength(1);
     });
+
     async function reassignGiftDonor(side: MailSide) {
       const changed = await db.query(
         `WITH party AS (
@@ -1374,13 +1663,15 @@ describe.skipIf(!ADMIN_URL)(
           WHERE staged_gifts.tenant_id=$1 AND staged_gifts.id=$2 RETURNING staged_gifts.id`,
         [side.tenant, side.gift, "reassigned@example.test"],
       );
+
       expect(changed.rowCount).toBe(1);
     }
 
     it("uses the ordinary claim decision when the digest still matches but the donor has changed", async () => {
-      const { id } = await open(a);
+      const id = readRowId(await open(a));
       await reassignGiftDonor(a);
       await db.query("SAVEPOINT original_decision");
+
       const legacy = await call("mail_delivery_claim", [
         a.tenant,
         id,
@@ -1390,6 +1681,7 @@ describe.skipIf(!ADMIN_URL)(
         null,
         false,
       ]);
+
       expect(legacy).toMatchObject({
         claimed: false,
         status: "not_sent",
@@ -1397,20 +1689,22 @@ describe.skipIf(!ADMIN_URL)(
       });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT original_decision");
-      expect(await claim(id, a.gift)).toEqual(legacy);
-      expect(await ledger()).toEqual(expected);
+      await expect(claim(id, a.gift)).resolves.toEqual(legacy);
+      await expect(ledger()).resolves.toEqual(expected);
     });
 
     it("records a late accepted message without an owning claim stamp as the earlier settle does", async () => {
-      const { id } = await open(a);
+      const id = readRowId(await open(a));
       expect((await claim(id, a.gift)).claimed).toBe(true);
       const report = ["sent", "late-message", null, null, null];
       await db.query("SAVEPOINT original_answer");
+
       const legacy = await call("mail_delivery_settle", [
         a.tenant,
         id,
         ...report,
       ]);
+
       expect(legacy).toMatchObject({
         status: "sent",
         message_id: "late-message",
@@ -1418,15 +1712,17 @@ describe.skipIf(!ADMIN_URL)(
       });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT original_answer");
-      expect(
-        await call("mail_delivery_settle_anchored", [id, a.gift, ...report]),
-      ).toEqual(legacy);
-      expect(await ledger()).toEqual(expected);
+      await expect(
+        call("mail_delivery_settle_anchored", [id, a.gift, ...report]),
+      ).resolves.toEqual(legacy);
+      await expect(ledger()).resolves.toEqual(expected);
     });
+
     it("preserves the no-send recovery answer after the stored gift changes donors", async () => {
-      const { id } = await open(a);
+      const id = readRowId(await open(a));
       await reassignGiftDonor(a);
       await db.query("SAVEPOINT before_recovery");
+
       const legacy = await call("mail_delivery_claim", [
         a.tenant,
         id,
@@ -1436,11 +1732,12 @@ describe.skipIf(!ADMIN_URL)(
         null,
         false,
       ]);
+
       expect(legacy).toMatchObject({ claimed: false, status: "unknown" });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT before_recovery");
-      expect(
-        await call("mail_delivery_claim_anchored", [
+      await expect(
+        call("mail_delivery_claim_anchored", [
           id,
           a.gift,
           "",
@@ -1449,65 +1746,84 @@ describe.skipIf(!ADMIN_URL)(
           null,
           false,
         ]),
-      ).toMatchObject({ claimed: false, status: "unknown" });
-      expect(await ledger()).toEqual(expected);
+      ).resolves.toMatchObject({ claimed: false, status: "unknown" });
+      await expect(ledger()).resolves.toEqual(expected);
     });
+
     it("records provider acceptance on the claimed delivery when the gift changes donors during submission", async () => {
-      const { id } = await open(a);
+      const id = readRowId(await open(a));
       const lease = await claim(id, a.gift);
       expect(lease.claimed).toBe(true);
       const recorder = provider();
+
       const result = await recorder.send("fixture", {
         from: { email: "sender@example.test" },
         to: { email: a.email },
         subject: "Receipt",
         text: "Receipt",
         html: "Receipt",
-        idempotencyKey: lease.submission_key,
+        idempotencyKey: readText(lease.submission_key),
       });
+
       expect(result.success).toBe(true);
       expect(recorder.calls).toHaveLength(1);
       await reassignGiftDonor(a);
       await db.query("SAVEPOINT before_settle");
       const reported = ["sent", result.messageId, null, null, lease.claimed_at];
+
       const legacy = await call("mail_delivery_settle", [
         a.tenant,
         id,
         ...reported,
       ]);
+
       expect(legacy).toMatchObject({
         status: "sent",
         message_id: result.messageId,
       });
       const expected = await ledger();
       await db.query("ROLLBACK TO SAVEPOINT before_settle");
-      expect(
-        await call("mail_delivery_settle_anchored", [id, a.gift, ...reported]),
-      ).toMatchObject({ status: "sent", message_id: result.messageId });
-      expect(await ledger()).toEqual(expected);
+      await expect(
+        call("mail_delivery_settle_anchored", [id, a.gift, ...reported]),
+      ).resolves.toMatchObject({
+        status: "sent",
+        message_id: result.messageId,
+      });
+      await expect(ledger()).resolves.toEqual(expected);
       expect(recorder.calls).toHaveLength(1);
     });
+
     it("keeps an old invitation delivery and sends two later calls for the same invitation under separate keys", async () => {
       const login = sharedLogin;
-      const {
-        rows: [invite],
-      } = await db.query(
-        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
-        [a.tenant, a.email, login],
-      );
-      const recorder = provider();
-      const expected = [];
-      const history = async () =>
+
+      const inviteId = readRowId(
         (
           await db.query(
-            "SELECT id,source_id,idempotency_key,status,resend_message_id FROM public.email_send_logs WHERE tenant_id=$1 ORDER BY requested_at,id",
-            [a.tenant],
+            "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
+            [a.tenant, a.email, login],
           )
-        ).rows;
+        ).rows[0],
+      );
+
+      const recorder = provider();
+      const expected = [];
+
+      const history = async () =>
+        readRows(
+          (
+            await db.query(
+              "SELECT id,source_id,idempotency_key,status,resend_message_id FROM public.email_send_logs WHERE tenant_id=$1 ORDER BY requested_at,id",
+              [a.tenant],
+            )
+          ).rows,
+        );
+
       for (const legacy of [true, false, false]) {
-        const nonce = randomUUID(),
-          source = legacy ? nonce : invite.id;
+        const nonce = randomUUID();
+        const source = legacy ? nonce : inviteId;
+
         const key = `auth/${a.tenant}/${nonce}/auth_invitation`;
+
         const req = {
           ...request(a),
           purpose: "auth_invitation",
@@ -1518,10 +1834,13 @@ describe.skipIf(!ADMIN_URL)(
           recipient_id: login,
           submission_key: key,
         };
+
         const opened = legacy
           ? await call("mail_delivery_open", [a.tenant, req])
           : await call("mail_delivery_open_anchored", [source, req]);
+
         expect(opened.created).toBe(true);
+
         const lease = legacy
           ? await call("mail_delivery_claim", [
               a.tenant,
@@ -1532,26 +1851,30 @@ describe.skipIf(!ADMIN_URL)(
               null,
               false,
             ])
-          : await claim(opened.id, source);
+          : await claim(readRowId(opened), source);
+
         expect(lease).toMatchObject({ claimed: true, submission_key: key });
+
         const sent = await recorder.send("fixture", {
           from: { email: "sender@example.test" },
           to: { email: a.email },
           subject: "Invitation",
           html: "Invitation",
           text: "Invitation",
-          idempotencyKey: lease.submission_key,
+          idempotencyKey: readText(lease.submission_key),
         });
+
         expect(sent.success).toBe(true);
         const report = ["sent", sent.messageId, null, null, lease.claimed_at];
-        if (legacy)
-          await call("mail_delivery_settle", [a.tenant, opened.id, ...report]);
-        else
-          await call("mail_delivery_settle_anchored", [
-            opened.id,
-            source,
-            ...report,
-          ]);
+
+        await (legacy
+          ? call("mail_delivery_settle", [a.tenant, opened.id, ...report])
+          : call("mail_delivery_settle_anchored", [
+              opened.id,
+              source,
+              ...report,
+            ]));
+
         expected.push({
           id: opened.id,
           source_id: source,
@@ -1559,12 +1882,14 @@ describe.skipIf(!ADMIN_URL)(
           status: "sent",
           resend_message_id: sent.messageId,
         });
-        expect(await history()).toEqual(expected);
+        await expect(history()).resolves.toEqual(expected);
       }
+
       expect(recorder.calls.map((c) => c.options.idempotencyKey)).toEqual(
         expected.map((r) => r.idempotency_key),
       );
     });
+
     it("sends account-claim mail only for the login's protected link in the requested organization", async () => {
       const link = async (tenant: string) => {
         const {
@@ -1579,13 +1904,20 @@ describe.skipIf(!ADMIN_URL)(
            RETURNING id, selector`,
           [tenant, sharedLogin, a.email],
         );
-        return row!;
+
+        return {
+          id: readRowId(row),
+          selector: readText(readRow(row).selector),
+        };
       };
+
       const own = await link(a.tenant);
       const foreign = await link(b.tenant);
       const recorder = provider();
+
       const send = async (source: string, recipient = sharedLogin) => {
         const key = `auth/${a.tenant}/${randomUUID()}/auth_account_claim`;
+
         const record = await call("mail_delivery_open_anchored", [
           source,
           {
@@ -1599,8 +1931,10 @@ describe.skipIf(!ADMIN_URL)(
             submission_key: key,
           },
         ]);
-        const lease = await claim(record.id, source);
+
+        const lease = await claim(readRowId(record), source);
         expect(lease).toMatchObject({ claimed: true, submission_key: key });
+
         const sent = await recorder.send("fixture", {
           from: { email: "sender@example.test" },
           to: { email: a.email },
@@ -1609,6 +1943,7 @@ describe.skipIf(!ADMIN_URL)(
           text: "Account claim",
           idempotencyKey: key,
         });
+
         expect(sent.success).toBe(true);
         await call("mail_delivery_settle_anchored", [
           record.id,
@@ -1619,30 +1954,35 @@ describe.skipIf(!ADMIN_URL)(
           null,
           lease.claimed_at,
         ]);
-        return record.id;
+
+        return readRowId(record);
       };
-      expect(
-        await call("mail_link_source_id", ["account_claim", own.selector]),
-      ).toBe(own.id);
-      expect(
-        await call("mail_link_source_id", ["account_claim", randomUUID()]),
-      ).toBeNull();
+
+      await expect(linkSourceId("account_claim", own.selector)).resolves.toBe(
+        own.id,
+      );
+      await expect(
+        linkSourceId("account_claim", randomUUID()),
+      ).resolves.toBeNull();
       await expect(send(foreign.id)).rejects.toMatchObject(denied);
       await expect(send(randomUUID())).rejects.toMatchObject(denied);
       await expect(send(own.id, randomUUID())).rejects.toMatchObject(denied);
-      expect(await ledger()).toEqual([]);
+      await expect(ledger()).resolves.toEqual([]);
       expect(recorder.calls).toHaveLength(0);
       const id = await send(own.id);
-      expect(await ledger()).toEqual([
+      const resendId: unknown = expect.any(String);
+
+      await expect(ledger()).resolves.toEqual([
         {
           id,
           tenant_id: a.tenant,
           status: "sent",
-          resend_message_id: expect.any(String),
+          resend_message_id: resendId,
         },
       ]);
       expect(recorder.calls).toHaveLength(1);
     });
+
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },
@@ -1655,9 +1995,10 @@ describe.skipIf(!ADMIN_URL)(
       ]) {
         await expect(open(a, patch)).rejects.toMatchObject(denied);
       }
-      expect(await ledger()).toEqual([]);
+
+      await expect(ledger()).resolves.toEqual([]);
       const own = await open(a);
-      expect(await ledger()).toEqual([
+      await expect(ledger()).resolves.toEqual([
         {
           id: own.id,
           tenant_id: a.tenant,
@@ -1666,23 +2007,30 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
     });
+
     it("claims and settles only the named delivery and its own source, then repairs only the same gift", async () => {
       const r = await open(a);
       const before = await ledger();
+
       for (const other of [b.gift, randomUUID()]) {
-        await expect(claim(r.id, other)).rejects.toMatchObject(denied);
+        await expect(claim(readRowId(r), other)).rejects.toMatchObject(denied);
       }
-      expect(await ledger()).toEqual(before);
-      const leased = await claim(r.id, a.gift);
+
+      await expect(ledger()).resolves.toEqual(before);
+      const leased = await claim(readRowId(r), a.gift);
       expect(leased.claimed).toBe(true);
       const pending = await ledger();
+
       for (const other of [b.gift, randomUUID()]) {
         await expect(
-          settle(r.id, other, leased.claimed_at),
+          settle(readRowId(r), other, readText(leased.claimed_at)),
         ).rejects.toMatchObject(denied);
       }
-      expect(await ledger()).toEqual(pending);
-      expect(await settle(r.id, a.gift, leased.claimed_at)).toMatchObject({
+
+      await expect(ledger()).resolves.toEqual(pending);
+      await expect(
+        settle(readRowId(r), a.gift, readText(leased.claimed_at)),
+      ).resolves.toMatchObject({
         status: "sent",
         current_claim: true,
       });
@@ -1694,9 +2042,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      for (const other of [b.gift, randomUUID()])
+
+      for (const other of [b.gift, randomUUID()]) {
         await expect(repair(a.gift, other)).rejects.toMatchObject(denied);
-      expect(await repair(a.gift, a.gift)).toMatchObject({
+      }
+
+      await expect(repair(a.gift, a.gift)).resolves.toMatchObject({
         repaired: true,
         id: r.id,
       });

@@ -1,5 +1,4 @@
 import {
-  getAuthContext,
   hasContextCapability,
   requestScopeOf,
   scopeRefusedHeaders,
@@ -7,9 +6,10 @@ import {
 } from "@asym/auth/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { ZodError, type ZodType } from "zod";
+import { ZodError, z } from "zod";
+import type { ZodType } from "zod";
 
-import { supportHubAdapter } from "./adapter";
+import { supportRouteServices } from "./route-services";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
 import { runWithSupportHubRequestContext } from "./request-context";
@@ -24,6 +24,7 @@ import {
 } from "../../shared/request-session-client";
 
 import type { RequestScope } from "@asym/database/request-scope-headers";
+import type { JsonObject } from "@asym/database/types";
 
 export type SupportHubContext = {
   tenantId: string;
@@ -37,9 +38,20 @@ type AuthResult =
   | { ok: true; context: SupportHubContext; scope: RequestScope | null }
   | { ok: false; response: Response };
 
-type JsonResult<T = unknown> =
-  | { ok: true; body: T }
-  | { ok: false; response: Response };
+type JsonResult<T> = { ok: true; body: T } | { ok: false; response: Response };
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPgCodedError(value: unknown): value is { code: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "code" in value &&
+    typeof value.code === "string"
+  );
+}
 
 /**
  * Auth gate for every Support Hub route handler. Mirrors
@@ -55,8 +67,13 @@ type JsonResult<T = unknown> =
 export async function requireSupportHubAccess(
   request?: Request,
 ): Promise<AuthResult> {
-  const auth = await getAuthContext(request).catch(respondToSessionOutage);
-  if (auth instanceof Response) return { ok: false, response: auth };
+  const auth = await supportRouteServices()
+    .readAuth(request)
+    .catch(respondToSessionOutage);
+
+  if (auth instanceof Response) {
+    return { ok: false, response: auth };
+  }
 
   if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) {
     return {
@@ -97,7 +114,11 @@ export async function withSupportHubAccess(
   handler: (context: SupportHubContext) => Promise<Response>,
 ): Promise<Response> {
   const auth = await requireSupportHubAccess(request);
-  if (!auth.ok) return markRouteRefusal(auth.response);
+
+  if (!auth.ok) {
+    return markRouteRefusal(auth.response);
+  }
+
   if (!auth.scope) {
     return markRouteRefusal(
       Response.json(
@@ -106,6 +127,7 @@ export async function withSupportHubAccess(
       ),
     );
   }
+
   if (!requestCarriesSupabaseSession(request)) {
     return markRouteRefusal(
       Response.json(
@@ -114,7 +136,9 @@ export async function withSupportHubAccess(
       ),
     );
   }
+
   const sessionClient = await createRequestSessionClient(request, auth.scope);
+
   return markRouteRefusal(
     await runWithSupportHubRequestContext(
       { tenantId: auth.context.tenantId, sessionClient },
@@ -126,16 +150,27 @@ export async function withSupportHubAccess(
 export async function resolveCurrentSupportAgentId(
   context: SupportHubContext,
 ): Promise<string | null> {
-  return matchSupportAgentId(await supportHubAdapter.agents.list(), context);
+  return matchSupportAgentId(
+    await supportRouteServices().adapter.agents.list(),
+    context,
+  );
 }
 
-export async function readJsonBody<T = unknown>(
+export async function readJsonBody<T>(
+  request: Request,
+  schema: ZodType<T>,
+): Promise<JsonResult<T>>;
+export async function readJsonBody(
+  request: Request,
+): Promise<JsonResult<JsonObject>>;
+export async function readJsonBody<T>(
   request: Request,
   schema?: ZodType<T>,
-): Promise<JsonResult<T>> {
+): Promise<JsonResult<T | JsonObject>> {
   try {
-    const body = await ensureJsonBody(request);
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
+    const body: unknown = await ensureJsonBody(request);
+
+    if (!isJsonObject(body)) {
       return {
         ok: false,
         response: Response.json(
@@ -144,30 +179,36 @@ export async function readJsonBody<T = unknown>(
         ),
       };
     }
+
     if (schema) {
       const parsed = schema.safeParse(body);
+
       if (!parsed.success) {
         return {
           ok: false,
           response: Response.json(
             {
               error: "Invalid request payload.",
-              details: parsed.error.flatten(),
+              details: z.flattenError(parsed.error),
             },
             { status: 422 },
           ),
         };
       }
+
       return { ok: true, body: parsed.data };
     }
-    return { ok: true, body: body as T };
+
+    return { ok: true, body };
   } catch (error) {
     // The shared reader refuses a body that is not JSON (fix check G1).
-    if (error instanceof ApiHttpError && error.status === 415)
+    if (error instanceof ApiHttpError && error.status === 415) {
       return {
         ok: false,
         response: Response.json({ error: error.message }, { status: 415 }),
       };
+    }
+
     return {
       ok: false,
       response: Response.json({ error: "Invalid JSON body." }, { status: 400 }),
@@ -176,25 +217,28 @@ export async function readJsonBody<T = unknown>(
 }
 
 export function toApiErrorResponse(
-  error: unknown,
+  cause: unknown,
   fallbackMessage: string,
   status = 500,
 ): Response {
-  if (error instanceof SupportCannedResponseError) {
-    return Response.json({ error: error.message }, { status: error.status });
+  if (cause instanceof SupportCannedResponseError) {
+    return Response.json({ error: cause.message }, { status: cause.status });
   }
-  if (error instanceof SupportHubForbiddenError) {
-    return Response.json({ error: error.message }, { status: 403 });
+
+  if (cause instanceof SupportHubForbiddenError) {
+    return Response.json({ error: cause.message }, { status: 403 });
   }
-  if (error instanceof ZodError) {
+
+  if (cause instanceof ZodError) {
     return Response.json(
-      { error: "Invalid request payload.", details: error.flatten() },
+      { error: "Invalid request payload.", details: z.flattenError(cause) },
       { status: 422 },
     );
   }
+
   if (
-    error instanceof Error &&
-    error.message === "SUPPORT_HUB_TENANT_MISMATCH"
+    cause instanceof Error &&
+    cause.message === "SUPPORT_HUB_TENANT_MISMATCH"
   ) {
     return Response.json(
       {
@@ -204,24 +248,23 @@ export function toApiErrorResponse(
       { status: 403 },
     );
   }
-  const pgCode =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof (error as { code?: unknown }).code === "string"
-      ? (error as { code: string }).code
-      : null;
+
+  const pgCode = isPgCodedError(cause) ? cause.code : null;
+
   if (pgCode === "42501") {
     return Response.json({ error: "Forbidden." }, { status: 403 });
   }
+
   if (pgCode === "P0002") {
     return Response.json({ error: "Not found." }, { status: 404 });
   }
+
   if (pgCode === "22023") {
     return Response.json(
       { error: "Invalid request payload." },
       { status: 422 },
     );
   }
+
   return Response.json({ error: fallbackMessage }, { status });
 }

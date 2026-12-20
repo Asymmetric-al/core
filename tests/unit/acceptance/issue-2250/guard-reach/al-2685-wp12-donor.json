@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-2685 WP12 donor commands run as tenant_guard. Their invoker helpers resolve the selected donor, read the donor’s monthly commitments, check changes and record the donor’s request in the same organization."
+  ],
+  "entries": [
+    "private.lock_recurring_cohort(uuid,uuid,uuid,boolean) EXECUTE",
+    "private.queue_recurring_change(uuid,uuid,uuid,uuid,integer,text,text,jsonb) EXECUTE",
+    "private.recurring_donor(uuid,uuid,uuid) EXECUTE",
+    "private.recurring_donor_page(uuid,uuid,integer,uuid,boolean) EXECUTE",
+    "private.recurring_next_date(uuid,uuid) EXECUTE",
+    "private.recurring_require_sendable(uuid,uuid,uuid) EXECUTE",
+    "private.require_recurring_edit(uuid,uuid) EXECUTE"
+  ]
+}

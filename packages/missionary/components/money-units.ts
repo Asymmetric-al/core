@@ -16,19 +16,30 @@ export function summarizeMoney(
 ) {
   const currency = moneyCurrency(rows[0]?.currency);
   const unavailable = { total: null, currency: null };
-  if (!currency) return unavailable;
+
+  if (!currency) {
+    return unavailable;
+  }
+
   let total = 0;
+
   for (const row of rows) {
     if (
-      row.amountCents == null ||
+      row.amountCents === null ||
       !Number.isSafeInteger(row.amountCents) ||
       row.amountCents < 0 ||
       moneyCurrency(row.currency) !== currency
-    )
+    ) {
       return unavailable;
+    }
+
     total += row.amountCents;
-    if (!Number.isSafeInteger(total)) return unavailable;
+
+    if (!Number.isSafeInteger(total)) {
+      return unavailable;
+    }
   }
+
   return { total, currency };
 }
 
@@ -39,18 +50,24 @@ export function moneyProgress(
   goalCurrency: string | null | undefined,
 ) {
   const currency = moneyCurrency(committedCurrency);
+
   if (
     !currency ||
     currency !== moneyCurrency(goalCurrency) ||
-    committed == null ||
-    goal == null ||
+    committed === null ||
+    committed === undefined ||
+    goal === null ||
+    goal === undefined ||
     !Number.isSafeInteger(committed) ||
     !Number.isSafeInteger(goal) ||
     committed < 0 ||
     goal <= 0
-  )
+  ) {
     return null;
+  }
+
   const covered = Math.min(committed, goal);
+
   return {
     covered,
     remaining: Math.max(0, goal - committed),
@@ -63,13 +80,15 @@ export function formatCents(
   currency: string | null | undefined,
 ): string {
   if (
-    minorUnits == null ||
+    minorUnits === null ||
+    minorUnits === undefined ||
     !Number.isSafeInteger(minorUnits) ||
     !currency ||
     !isSupportedCurrency(currency)
   ) {
     return "Unavailable";
   }
+
   return formatMoney(minorUnits, currency, "en-US");
 }
 
@@ -78,10 +97,20 @@ export function formatCurrencyFromCents(
   currency: string | null | undefined,
 ): string {
   const exact = formatCents(minorUnits, currency);
-  if (exact === "Unavailable" || minorUnits == null) return exact;
-  if (currency?.trim().toUpperCase() === "USD" && minorUnits >= 100000) {
-    const thousands = minorUnits / 100000;
+
+  if (
+    exact === "Unavailable" ||
+    minorUnits === null ||
+    minorUnits === undefined
+  ) {
+    return exact;
+  }
+
+  if (currency?.trim().toUpperCase() === "USD" && minorUnits >= 100_000) {
+    const thousands = minorUnits / 100_000;
+
     return `$${thousands.toFixed(Number.isInteger(thousands) ? 0 : 1)}k`;
   }
+
   return exact;
 }

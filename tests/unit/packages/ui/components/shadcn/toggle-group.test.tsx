@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ToggleGroup,
@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("ToggleGroup", () => {
   it("routes item presses through the group value callback", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
 
     render(
       <ToggleGroup value={["desktop"]} onValueChange={onValueChange}>
@@ -49,14 +49,17 @@ describe("ToggleGroup", () => {
   describe("roving tab stop", () => {
     // Models a real Tab press: the next element in document order that is in the tab sequence.
     function tabFrom(element: HTMLElement) {
-      const sequence = Array.from(
-        document.querySelectorAll<HTMLElement>("button, [tabindex]"),
-      ).filter(
+      const sequence = [
+        ...document.querySelectorAll<HTMLElement>("button, [tabindex]"),
+      ].filter(
         (candidate) =>
-          candidate.tabIndex >= 0 && !(candidate as HTMLButtonElement).disabled,
+          candidate.tabIndex >= 0 &&
+          !("disabled" in candidate && candidate.disabled === true),
       );
+
       const next = sequence[sequence.indexOf(element) + 1];
       next?.focus();
+
       return next;
     }
 
@@ -81,13 +84,17 @@ describe("ToggleGroup", () => {
         screen.getByRole("button", { name: "Photo" }),
       );
 
-      fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      const current = document.activeElement;
+      assert.isNotNull(current);
+      fireEvent.keyDown(current, { key: "ArrowRight" });
       await waitFor(() =>
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Video" }),
         ),
       );
-      fireEvent.keyDown(document.activeElement!, { key: "Home" });
+      const next = document.activeElement;
+      assert.isNotNull(next);
+      fireEvent.keyDown(next, { key: "Home" });
       await waitFor(() =>
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Text" }),
@@ -100,13 +107,13 @@ describe("ToggleGroup", () => {
         <ToggleGroup aria-label="Question category" defaultValue={["giving"]}>
           <ToggleGroupItem
             value="all"
-            render={(props) => <button {...props} />}
+            render={(props) => <button type="button" {...props} />}
           >
             All
           </ToggleGroupItem>
           <ToggleGroupItem
             value="giving"
-            render={(props) => <button {...props} />}
+            render={(props) => <button type="button" {...props} />}
           >
             Giving
           </ToggleGroupItem>
@@ -164,6 +171,7 @@ describe("ToggleGroup", () => {
           </ToggleGroup>
         </>
       );
+
       const { rerender } = render(group("board"));
       expect(tabIndexes(["Board", "List"])).toEqual([0, -1]);
 
@@ -178,6 +186,7 @@ describe("ToggleGroup", () => {
     it("keeps focus on the pressed item when the user changes the value from inside", () => {
       function Controlled() {
         const [view, setView] = React.useState(["board"]);
+
         return (
           <ToggleGroup
             aria-label="Task view"
@@ -189,6 +198,7 @@ describe("ToggleGroup", () => {
           </ToggleGroup>
         );
       }
+
       render(<Controlled />);
       const list = screen.getByRole("button", { name: "List" });
 
@@ -205,8 +215,11 @@ describe("ToggleGroup", () => {
         const [view, setView] = React.useState(["board"]);
         const listRef = React.useRef<HTMLButtonElement>(null);
         React.useEffect(() => {
-          if (view[0] === "list") listRef.current?.focus();
+          if (view[0] === "list") {
+            listRef.current?.focus();
+          }
         }, [view]);
+
         return (
           <>
             {view[0] === "board" ? (
@@ -227,6 +240,7 @@ describe("ToggleGroup", () => {
           </>
         );
       }
+
       render(<ShowInList />);
       const show = screen.getByRole("button", { name: "Show in list" });
       show.focus();
@@ -234,7 +248,9 @@ describe("ToggleGroup", () => {
 
       const list = screen.getByRole("button", { name: "List" });
       await waitFor(() => expect(document.activeElement).toBe(list));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
       expect(screen.getByRole("button", { name: "List" })).toBe(list);
       expect(document.activeElement).toBe(list);
       expect(tabIndexes(["Board", "List"])).toEqual([-1, 0]);
@@ -243,6 +259,7 @@ describe("ToggleGroup", () => {
     it("keeps its buttons when a press does not move focus (Safari, touch)", () => {
       function Controlled() {
         const [view, setView] = React.useState(["board"]);
+
         return (
           <ToggleGroup
             aria-label="Task view"
@@ -254,6 +271,7 @@ describe("ToggleGroup", () => {
           </ToggleGroup>
         );
       }
+
       render(<Controlled />);
       const board = screen.getByRole("button", { name: "Board" });
       const list = screen.getByRole("button", { name: "List" });
@@ -274,6 +292,7 @@ describe("ToggleGroup", () => {
             {value}
           </ToggleGroupItem>
         ));
+
       const { rerender } = render(
         <ToggleGroup aria-label="View" defaultValue={["a"]}>
           {items(["a", "b", "c"])}

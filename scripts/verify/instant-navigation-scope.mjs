@@ -6,7 +6,7 @@
 // runs always run both. See openspec/changes/rebalance-ci-test-scope/design.md.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
 
@@ -37,6 +37,7 @@ export const INSTANT_NAVIGATION_INPUTS = Object.freeze([
 export const STAFF_IDLE_LIMIT_INPUTS = Object.freeze([
   "apps/admin/**",
   "apps/*/proxy.ts",
+  "apps/*/lib/proxy-pipeline.ts",
   ...INSTANT_NAVIGATION_INPUTS.filter(
     (pattern) => !pattern.startsWith("apps/"),
   ),
@@ -44,15 +45,21 @@ export const STAFF_IDLE_LIMIT_INPUTS = Object.freeze([
 
 function globToRegExp(pattern) {
   let source = "";
+
   for (let index = 0; index < pattern.length; index += 1) {
     const character = pattern[index];
+
     if (character === "*" && pattern[index + 1] === "*") {
       // [\s\S], not ".": a name may hold a newline, which "." never matches.
       source += "[\\s\\S]*";
       index += 1;
-    } else if (character === "*") source += "[^/]*";
-    else source += character.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+    } else if (character === "*") {
+      source += "[^/]*";
+    } else {
+      source += character.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&");
+    }
   }
+
   return new RegExp(`^${source}$`);
 }
 
@@ -65,17 +72,22 @@ const matchesAny = (file, patterns) =>
   patterns.some((pattern) => matchesGlob(file, pattern));
 
 function selectFrom(inputs, words, { event, baseRef, changedFiles }) {
-  if (event !== "pull_request" || baseRef !== "develop")
+  if (event !== "pull_request" || baseRef !== "develop") {
     return {
       run: true,
       reason: `${event || "unknown event"}${baseRef ? ` into ${baseRef}` : ""}: ${words.always}`,
     };
-  if (!Array.isArray(changedFiles) || changedFiles.length === 0)
+  }
+
+  if (!Array.isArray(changedFiles) || changedFiles.length === 0) {
     return {
       run: true,
       reason: `the pull request's changed files could not be computed: ${words.runs}`,
     };
+  }
+
   const hit = changedFiles.find((file) => matchesAny(file, inputs));
+
   return hit
     ? { run: true, reason: `${hit} changed: ${words.runs}` }
     : { run: false, reason: words.skipped };
@@ -110,7 +122,7 @@ export function selectStaffIdleLimit(context) {
 
 function runGit(args) {
   return execFileSync("git", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   });
 }
@@ -121,10 +133,15 @@ function runGit(args) {
  * failed diff.
  */
 export function readChangedFiles({ base, head, git = runGit } = {}) {
-  if (!SHA.test(base ?? "") || !SHA.test(head ?? "")) return null;
+  if (!SHA.test(base ?? "") || !SHA.test(head ?? "")) {
+    return null;
+  }
+
   try {
-    if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false")
+    if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") {
       return null;
+    }
+
     // -z: NUL-separated names exactly as stored. Without it git quotes and
     // escapes unusual names ("caf\303\251"), which then match no pattern.
     return [
@@ -149,10 +166,12 @@ export function readChangedFiles({ base, head, git = runGit } = {}) {
 function changeContext(env, readChanges) {
   const event = env.GITHUB_EVENT_NAME;
   const baseRef = env.GITHUB_BASE_REF;
+
   const changedFiles =
     event === "pull_request" && baseRef === "develop"
       ? readChanges({ base: env.CI_BASE_SHA, head: env.CI_HEAD_SHA })
       : null;
+
   return { event, baseRef, changedFiles };
 }
 
@@ -172,13 +191,17 @@ function main() {
   const idle = decide(selectStaffIdleLimit, "the staff idle limit spec runs");
   console.log(`instant-nav scope: ${guards.reason}`);
   console.log(`staff idle limit scope: ${idle.reason}`);
-  if (process.env.GITHUB_OUTPUT)
+
+  if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       `run=${guards.run}\nidle=${idle.run}\n`,
     );
+  }
+
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main();
+}

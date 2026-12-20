@@ -18,6 +18,8 @@ import {
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
 
+import { isEmptyNode } from "../../../lib/react-node";
+
 import type { LucideIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -46,16 +48,18 @@ type Props = {
 
 /** Up to two initials from a name (or an email's local part). */
 export function initialsOf(nameOrEmail: string) {
-  const words = nameOrEmail
-    .split("@")[0]!
-    .split(/[\s._-]+/)
-    .filter(Boolean);
+  const [localPart = ""] = nameOrEmail.split("@");
+  const words = localPart.split(/[\s._-]+/).filter(Boolean);
+
   const initials = words
     .slice(0, 2)
     .map((word) => word.charAt(0).toUpperCase())
     .join("");
+
   return initials;
 }
+
+const NO_MENU_ITEMS: readonly ProfileDropdownMenuItem[] = [];
 
 const ProfileDropdown = ({
   trigger,
@@ -63,7 +67,7 @@ const ProfileDropdown = ({
   align = "end",
   user,
   detail,
-  menuItems = [],
+  menuItems = NO_MENU_ITEMS,
   children,
   onSignOut,
 }: Props) => {
@@ -103,7 +107,7 @@ const ProfileDropdown = ({
             </div>
           </DropdownMenuLabel>
 
-          {(menuItems.length > 0 || children) && (
+          {(menuItems.length > 0 || !isEmptyNode(children)) && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>

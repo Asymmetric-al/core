@@ -1,6 +1,17 @@
 import { randomBytes } from "node:crypto";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import {
   codeOf,
@@ -8,8 +19,8 @@ import {
   FAIL_REFUSALS,
   PASS_REFUSALS,
   THROUGH_HTTPS,
-  type Org,
 } from "./domain-world";
+import type { Org } from "./domain-world";
 import { domainRecordSchema } from "../../../../packages/api/src/domains/contract";
 import {
   CHECK_DEADLINE_MS,
@@ -17,21 +28,28 @@ import {
   RECORD_DEADLINE_MS,
   verifyAndRecordLiveProofs,
 } from "../../../../packages/api/src/domains/onboarding-service";
-import {
-  createManualAttachmentReadbackPort,
-  type DomainOnboardingPorts,
-  type RefusalProbeAnswer,
+import { createManualAttachmentReadbackPort } from "../../../../packages/api/src/domains/ports";
+import type {
+  DomainOnboardingPorts,
+  RefusalProbeAnswer,
 } from "../../../../packages/api/src/domains/ports";
 import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
+import {
+  readColumn,
+  readRequiredRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const PROBE_KEY = randomBytes(32).toString("hex").slice(0, 32);
+
 const REFUSED: RefusalProbeAnswer = {
   kind: "answered",
   status: 404,
@@ -59,6 +77,7 @@ function serverPorts(
           keys: { key: PROBE_KEY },
           now: serverNow,
         });
+
         return verified.ok
           ? {
               ok: true,
@@ -84,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => w.connect());
     beforeEach(() => w.reset());
+
     afterAll(() => w.close());
 
     function recordThroughHttps(org: Org) {
@@ -96,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
       serverNow: number,
       refuses: boolean,
     ) {
-      return verifyAndRecordLiveProofs({
+      return await verifyAndRecordLiveProofs({
         domain: domainRecordSchema.parse(await w.domainRecord(org)),
         actor: {
           kind: "human",
@@ -111,15 +131,17 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function readOf(org: Org) {
-      const row = await w.inTx<{
-        result: { domains: Array<Record<string, unknown>> };
-      }>(
+      const row = await w.inTx(
         s1,
         (c) => w.asStaff(c, org),
         "select public.read_tenant_domain_onboarding($1) as result",
         [org.tenantId],
       );
-      return row.result.domains.find((domain) => domain.host === org.host);
+
+      const domains = readColumn(row, "result", "domains");
+      assert(Array.isArray(domains));
+
+      return readRows(domains).find((domain) => domain.host === org.host);
     }
 
     async function latestRefusalsAt(org: Org) {
@@ -131,6 +153,7 @@ describe.skipIf(!ADMIN_URL)(
           limit 1`,
         [org.tenantId, org.host],
       );
+
       return res.rows[0]?.at;
     }
 
@@ -138,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
       const org = await w.seedReady("refusals-latest");
       await w.activate(org);
       const passedAt = await latestRefusalsAt(org);
-      expect(await readOf(org)).toMatchObject({
+      await expect(readOf(org)).resolves.toMatchObject({
         state: "active",
         refusals_check: { result: "passed", observed_at: passedAt },
       });
@@ -154,11 +177,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(second?.sign_in_ready_at).not.toBeNull();
 
       await w.record(s1, org, [PASS_REFUSALS]);
-      expect(await readOf(org)).toMatchObject({
+      const readOrg = await readOf(org);
+      const observedAt = await latestRefusalsAt(org);
+      expect(readOrg).toMatchObject({
         state: "active",
         refusals_check: {
           result: "passed",
-          observed_at: await latestRefusalsAt(org),
+          observed_at: observedAt,
         },
       });
     });
@@ -175,14 +200,16 @@ describe.skipIf(!ADMIN_URL)(
            clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp())`,
         [older.host, older.tenantId, older.siteId],
       );
-      expect(await readOf(proved)).toMatchObject({
+      const readProved = await readOf(proved);
+      const provedObservedAt = await latestRefusalsAt(proved);
+      expect(readProved).toMatchObject({
         state: "ready",
         refusals_check: {
           result: "passed",
-          observed_at: await latestRefusalsAt(proved),
+          observed_at: provedObservedAt,
         },
       });
-      expect(await readOf(older)).toMatchObject({
+      await expect(readOf(older)).resolves.toMatchObject({
         state: "active",
         refusals_check: null,
       });
@@ -191,27 +218,31 @@ describe.skipIf(!ADMIN_URL)(
     it("a pass from a server whose clock runs 10 seconds ahead, then a failure from a check that began later on a server with a true clock: the failure is recorded, the name is not ready and activation is refused", async () => {
       const org = await w.seedClaimedAndAttached("clock-ahead");
       await recordThroughHttps(org);
+
       const ahead = await checkFrom(
         s1,
         org,
         Date.parse(await w.clock()) + 10_000,
         true,
       );
+
       expect(ahead).toEqual(
         expect.objectContaining({ ok: true, phase: "ready" }),
       );
       expect((await w.domainRow(org)).state).toBe("ready");
+
       const later = await checkFrom(
         s2,
         org,
         Date.parse(await w.clock()),
         false,
       );
+
       expect(later).toEqual(
         expect.objectContaining({ ok: false, code: "REFUSALS_PROOF_MISSING" }),
       );
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
       expect((await w.domainRow(org)).activation_proved_at).toBeNull();
     });
 
@@ -223,17 +254,19 @@ describe.skipIf(!ADMIN_URL)(
         expect.objectContaining({ ok: true, phase: "ready" }),
       );
       expect((await w.domainRow(org)).state).toBe("ready");
+
       const behind = await checkFrom(
         s2,
         org,
         Date.parse(await w.clock()) - 10_000,
         false,
       );
+
       expect(behind).toEqual(
         expect.objectContaining({ ok: false, code: "REFUSALS_PROOF_MISSING" }),
       );
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
       expect((await w.domainRow(org)).activation_proved_at).toBeNull();
     });
 
@@ -244,14 +277,18 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).state).toBe("ready");
       await w.activate(org);
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
+
       const evidence = await observer.query<{
-        evidence: Record<string, unknown>;
+        evidence: unknown;
       }>(
         "select evidence from public.site_domain_proof_evidence where tenant_id=$1 and proof_step='activation'",
         [org.tenantId],
       );
-      expect(evidence.rows[0]!.evidence).toHaveProperty("refusals_observed_at");
-      expect(evidence.rows[0]!.evidence).not.toHaveProperty(
+
+      expect(readRequiredRow(evidence.rows[0]).evidence).toHaveProperty(
+        "refusals_observed_at",
+      );
+      expect(readRequiredRow(evidence.rows[0]).evidence).not.toHaveProperty(
         "sign_in_ready_observed_at",
       );
     });
@@ -262,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
       await w.record(s1, org, [PASS_REFUSALS]);
       await w.record(s1, org, [FAIL_REFUSALS]);
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
       expect((await w.domainRow(org)).activation_proved_at).toBeNull();
     });
 
@@ -278,18 +315,18 @@ describe.skipIf(!ADMIN_URL)(
         "update public.site_domains set sign_in_ready_at = clock_timestamp() where tenant_id=$1 and host=$2",
         [org.tenantId, org.host],
       );
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
       expect((await w.domainRow(org)).activation_proved_at).toBeNull();
     });
 
     it("a new login-ready observation is no longer accepted", async () => {
       const org = await w.seedClaimedAndAttached("nologin");
       await recordThroughHttps(org);
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.record(s1, org, [{ proof_step: "sign_in_ready", passed: true }]),
         ),
-      ).toBe("22023");
+      ).resolves.toBe("22023");
     });
 
     it("a refusals pass that skips HTTPS fails with 23514", async () => {
@@ -298,46 +335,55 @@ describe.skipIf(!ADMIN_URL)(
         { proof_step: "control", passed: true },
         { proof_step: "routing", passed: true },
       ]);
-      expect(await codeOf(w.record(s1, org, [PASS_REFUSALS]))).toBe("23514");
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.record(s1, org, [PASS_REFUSALS]))).resolves.toBe(
+        "23514",
+      );
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("backdating fails with 23514: before the HTTPS observation, beyond two minutes, or before the step's last observation", async () => {
       const org = await w.seedClaimedAndAttached("backdate");
       await recordThroughHttps(org);
-      expect(
-        await codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], -3 * 60)),
-      ).toBe("23514");
+      await expect(
+        codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], -3 * 60)),
+      ).resolves.toBe("23514");
       const later = await w.clock();
       await w.record(s1, org, [FAIL_REFUSALS], later);
-      expect(
-        await codeOf(
+      await expect(
+        codeOf(
           w.record(
             s1,
             org,
             [PASS_REFUSALS],
-            new Date(Date.parse(later) - 1_000).toISOString(),
+            new Date(Date.parse(later) - 1000).toISOString(),
           ),
         ),
-      ).toBe("23514");
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      ).resolves.toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: a failed refusals check five seconds past it is refused as back-dated, five seconds inside it is recorded", async () => {
       const org = await w.seedClaimedAndAttached("floor");
-      const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1_000;
+      const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1000;
+
       const refusalOf = async (seconds: number) => {
         try {
           await w.recordShifted(s1, org, [FAIL_REFUSALS], seconds);
+
           return "";
         } catch (error) {
-          return String((error as Error).message);
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return readText(error.message);
         }
       };
-      expect(await refusalOf(-(floorSeconds + 5))).toBe(
+
+      await expect(refusalOf(-(floorSeconds + 5))).resolves.toBe(
         "record_site_domain_check: cannot back-date proof evidence",
       );
-      expect(await refusalOf(-(floorSeconds - 5))).toBe("");
+      await expect(refusalOf(-(floorSeconds - 5))).resolves.toBe("");
       expect(CHECK_DEADLINE_MS + RECORD_DEADLINE_MS).toBe(
         DATABASE_RECORD_FLOOR_MS,
       );
@@ -346,12 +392,14 @@ describe.skipIf(!ADMIN_URL)(
     it("a supplied time ahead of the database's own fails with 23514, even by one second, and leaves the name unready; a time the database issued is recorded and admits activation", async () => {
       const org = await w.seedClaimedAndAttached("future");
       await recordThroughHttps(org);
+
       for (const ahead of [1, 30]) {
-        expect(
-          await codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], ahead)),
+        await expect(
+          codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], ahead)),
           `${ahead} s ahead of the database's clock in the same statement`,
-        ).toBe("23514");
+        ).resolves.toBe("23514");
       }
+
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       await w.record(s1, org, [PASS_REFUSALS], await w.clock());
       expect((await w.domainRow(org)).state).toBe("ready");
@@ -364,36 +412,41 @@ describe.skipIf(!ADMIN_URL)(
       await recordThroughHttps(org);
       const endedStart = await w.clock();
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
       await w.record(s1, org, [PASS_REFUSALS], await w.clock());
       expect((await w.domainRow(org)).state).toBe("ready");
-      expect(await codeOf(w.record(s1, org, [FAIL_REFUSALS], endedStart))).toBe(
-        "23514",
-      );
+      await expect(
+        codeOf(w.record(s1, org, [FAIL_REFUSALS], endedStart)),
+      ).resolves.toBe("23514");
       expect((await w.domainRow(org)).state).toBe("ready");
     });
 
     it("a check whose start the database issued first, passing after a later-issued check failed, is refused, and activation fails with 23514", async () => {
       const org = await w.seedClaimedAndAttached("skew");
       await recordThroughHttps(org);
+
       const issue = async (client: typeof s1) => {
         const answer = await w.worker(client).rpc("issue_domain_check_start");
         expect(answer.error).toBeNull();
+
         return String(answer.data);
       };
+
       const stampA = await issue(s1);
       const stampB = await issue(s2);
+
       const order = await observer.query<{ earlier: boolean }>(
         "select $1::timestamptz < $2::timestamptz as earlier",
         [stampA, stampB],
       );
-      expect(order.rows[0]!.earlier).toBe(true);
+
+      expect(readRequiredRow(order.rows[0]).earlier).toBe(true);
       await w.record(s2, org, [FAIL_REFUSALS], stampB);
-      expect(await codeOf(w.record(s1, org, [PASS_REFUSALS], stampA))).toBe(
-        "23514",
-      );
+      await expect(
+        codeOf(w.record(s1, org, [PASS_REFUSALS], stampA)),
+      ).resolves.toBe("23514");
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("a pass with the same observation time as the step's last failure is refused, so a failure wins a tie, and activation fails with 23514", async () => {
@@ -401,11 +454,11 @@ describe.skipIf(!ADMIN_URL)(
       await recordThroughHttps(org);
       const at = await w.clock();
       await w.record(s2, org, [FAIL_REFUSALS], at);
-      expect(await codeOf(w.record(s1, org, [PASS_REFUSALS], at))).toBe(
-        "23514",
-      );
+      await expect(
+        codeOf(w.record(s1, org, [PASS_REFUSALS], at)),
+      ).resolves.toBe("23514");
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("a failure with the same observation time as the step's last pass is recorded and clears readiness, and activation fails with 23514", async () => {
@@ -415,7 +468,7 @@ describe.skipIf(!ADMIN_URL)(
       await w.record(s1, org, [PASS_REFUSALS], at);
       await w.record(s2, org, [FAIL_REFUSALS], at);
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("an older success begun in session 1 and committed after session 2 commits a newer failure is refused, and activation fails with 23514", async () => {
@@ -425,6 +478,7 @@ describe.skipIf(!ADMIN_URL)(
       await s1.query("begin");
       await w.asCaller(s1, "service_role", {});
       await w.record(s2, org, [FAIL_REFUSALS], await w.clock());
+
       const late = await codeOf(
         s1.query(
           "select public.record_domain_check($1,$2::timestamptz,'human',$3,$4,$5::jsonb)",
@@ -437,10 +491,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ),
       );
+
       await s1.query(late ? "rollback" : "commit");
       expect(late).toBe("23514");
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("an older success holding the row in session 1 while session 2 waits to record a newer failure leaves the failure as the latest proof", async () => {
@@ -448,14 +503,14 @@ describe.skipIf(!ADMIN_URL)(
       await recordThroughHttps(org);
       const older = await w.clock();
       await w.record(s1, org, [PASS_REFUSALS], older, true);
-      const newer = new Date(Date.parse(older) + 1_000).toISOString();
+      const newer = new Date(Date.parse(older) + 1000).toISOString();
       await observer.query("select pg_sleep(1.1)");
       const pending = codeOf(w.record(s2, org, [FAIL_REFUSALS], newer));
       await w.waitForBlocker(w.pids.s2, w.pids.s1);
       await s1.query("commit");
-      expect(await pending).toBeNull();
+      await expect(pending).resolves.toBeNull();
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
-      expect(await codeOf(w.activate(org))).toBe("23514");
+      await expect(codeOf(w.activate(org))).resolves.toBe("23514");
     });
 
     it("a record that waits on a row another session holds gives up after its own lock bound of 5 seconds, under the service's record bound, refused 55P03 with nothing written (AL-2671 N5 part 2 PR 2 fix round, note N8)", async () => {
@@ -465,25 +520,30 @@ describe.skipIf(!ADMIN_URL)(
       await w.record(s1, org, [PASS_REFUSALS], at, true);
       const started = Date.now();
       const pending = codeOf(w.record(s2, org, [FAIL_REFUSALS], at));
+
       const first = await Promise.race([
         pending,
-        new Promise<string>((resolve) =>
-          setTimeout(() => resolve("still waiting"), 9_000),
-        ),
+        new Promise<string>((resolve) => {
+          setTimeout(() => resolve("still waiting"), 9000);
+        }),
       ]);
+
       const waited = Date.now() - started;
       await s1.query("rollback");
       await pending;
       expect(first).toBe("55P03");
-      expect(waited).toBeGreaterThanOrEqual(4_500);
+      expect(waited).toBeGreaterThanOrEqual(4500);
       expect(waited).toBeLessThan(RECORD_DEADLINE_MS);
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       expect(
-        (
-          await observer.query(
-            "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
-          )
-        ).rows[0]!.config,
+        readColumn(
+          (
+            await observer.query(
+              "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
+            )
+          ).rows[0],
+          "config",
+        ),
       ).toBe('search_path="",lock_timeout=5s');
     }, 30_000);
   },

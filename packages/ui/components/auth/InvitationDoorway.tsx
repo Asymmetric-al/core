@@ -25,6 +25,8 @@ import {
   AuthMessage,
   AuthShell,
 } from "./auth-primitives";
+import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { isObjectValue, isText } from "../../lib/guards";
 import { ButtonLink } from "../shadcn/button";
 
 export interface InvitationDoorwayProps {
@@ -40,6 +42,27 @@ type AcceptResponse = {
   tenant_id?: string;
   redirectPath?: string;
 };
+
+function hasTenantIdText(body: unknown): body is { tenant_id: string } {
+  return isObjectValue(body) && "tenant_id" in body && isText(body.tenant_id);
+}
+
+function hasRedirectPathText(body: unknown): body is { redirectPath: string } {
+  return (
+    isObjectValue(body) && "redirectPath" in body && isText(body.redirectPath)
+  );
+}
+
+async function readAcceptResponse(response: Response): Promise<AcceptResponse> {
+  const raw: unknown = await response.json().catch(() => null);
+
+  return {
+    error: hasErrorText(raw) ? raw.error : undefined,
+    code: hasCodeText(raw) ? raw.code : undefined,
+    tenant_id: hasTenantIdText(raw) ? raw.tenant_id : undefined,
+    redirectPath: hasRedirectPathText(raw) ? raw.redirectPath : undefined,
+  };
+}
 
 function createInviteFragmentStore() {
   let current: { selector: string; verifier: string | null } | null = null;
@@ -86,6 +109,7 @@ export function InvitationDoorway({
     fragments.read,
     fragments.read,
   );
+
   const checkedHash = fragment !== null;
   const verifier = fragment?.verifier;
 
@@ -108,9 +132,7 @@ export function InvitationDoorway({
         body: JSON.stringify({ selector, verifier: acceptedVerifier }),
       });
 
-      const payload = (await response
-        .json()
-        .catch(() => ({}))) as AcceptResponse;
+      const payload = await readAcceptResponse(response);
 
       if (!response.ok) {
         if (response.status === 401 || payload.code === "UNAUTHENTICATED") {
@@ -118,12 +140,15 @@ export function InvitationDoorway({
           setErrorMessage(
             "Sign in with the invited email address, then reopen your full invitation link to accept.",
           );
+
           return;
         }
+
         setErrorMessage(
           payload.error?.trim() ||
             "Invitation is invalid or no longer available.",
         );
+
         return;
       }
 
@@ -132,6 +157,7 @@ export function InvitationDoorway({
         (!isServeUnderPathsEnabled() && payload.tenant_id
           ? `/${payload.tenant_id}`
           : "/");
+
       if (onNavigate) {
         onNavigate(destination);
       } else {
@@ -142,7 +168,10 @@ export function InvitationDoorway({
   );
 
   const handleAccept = React.useCallback(() => {
-    if (!verifier || submissionRef.current) return;
+    if (!verifier || submissionRef.current) {
+      return;
+    }
+
     submissionRef.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);

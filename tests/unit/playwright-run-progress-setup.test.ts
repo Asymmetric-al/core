@@ -1,3 +1,4 @@
+import type { SpawnSyncReturns } from "node:child_process";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -10,19 +11,28 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+const progressReport = z.looseObject({
+  status: z.string(),
+  finishedAt: z.string().optional(),
+});
 
 let directory: string;
 let statusFile: string;
 let marker: string;
 let sentinel: string;
 let args: string[];
+let prior: SpawnSyncReturns<string>;
 let child: ReturnType<typeof spawn> | undefined;
+
 const environment: NodeJS.ProcessEnv = {
   ...process.env,
   CI: "1",
   REPORTER_SETUP_MODE: "pass",
 };
+
 delete environment.NO_COLOR;
 
 beforeEach(() => {
@@ -68,46 +78,78 @@ export default async function setup(){
     "-c",
     configFile,
   ];
-  const prior = spawnSync(process.execPath, args, {
+
+  prior = spawnSync(process.execPath, args, {
     cwd: directory,
     env: environment,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
-  expect(prior.status, prior.stderr).toBe(0);
-  expect(existsSync(sentinel)).toBe(true);
-  expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-  expect(JSON.parse(readFileSync(statusFile, "utf8")).status).toBe("passed");
 });
 
 afterEach(() => {
   if (child && child.exitCode === null && child.signalCode === null) {
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid!, "SIGKILL");
+    if (process.platform === "win32") {
+      child.kill("SIGKILL");
+    } else {
+      if (child.pid === undefined) {
+        throw new Error("Missing child process ID");
+      }
+
+      process.kill(-child.pid, "SIGKILL");
+    }
   }
+
   child = undefined;
-  if (directory) rmSync(directory, { recursive: true, force: true });
+
+  if (directory) {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
-it("invalidates the previous PASS before a global setup hang can be hard-killed", async () => {
+test("invalidates the previous PASS before a global setup hang can be hard-killed", async () => {
+  expect(prior.status, prior.stderr).toBe(0);
+  expect(existsSync(sentinel)).toBe(true);
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+  expect(
+    progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))).status,
+  ).toBe("passed");
+
   child = spawn(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "hang" },
     stdio: "ignore",
     detached: process.platform !== "win32",
   });
-  const closed = new Promise<void>((resolve) =>
-    child!.once("exit", () => resolve()),
-  );
+
+  const running = child;
+
+  const closed = new Promise<void>((resolve) => {
+    running.once("exit", () => resolve());
+  });
+
   await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
     timeout: 10_000,
     interval: 25,
   });
-  if (process.platform === "win32") child.kill("SIGKILL");
-  else process.kill(-child.pid!, "SIGKILL");
+
+  if (process.platform === "win32") {
+    child.kill("SIGKILL");
+  } else {
+    if (child.pid === undefined) {
+      throw new Error("Missing child process ID");
+    }
+
+    process.kill(-child.pid, "SIGKILL");
+  }
+
   await closed;
-  expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-  const status = JSON.parse(readFileSync(statusFile, "utf8"));
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+
+  const status = progressReport.parse(
+    JSON.parse(readFileSync(statusFile, "utf-8")),
+  );
+
   expect(status).toMatchObject({
     status: "running",
     phase: "setup",
@@ -118,17 +160,25 @@ it("invalidates the previous PASS before a global setup hang can be hard-killed"
   expect(status.finishedAt).toBeUndefined();
 }, 15_000);
 
-it("finalizes an early global setup error as failed with unknown inventory", () => {
+test("finalizes an early global setup error as failed with unknown inventory", () => {
+  expect(prior.status, prior.stderr).toBe(0);
+  expect(existsSync(sentinel)).toBe(true);
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+  expect(
+    progressReport.parse(JSON.parse(readFileSync(statusFile, "utf-8"))).status,
+  ).toBe("passed");
+
   const failed = spawnSync(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "fail" },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
+
   expect(failed.status).toBe(1);
-  expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
   expect(existsSync(statusFile)).toBe(true);
-  const contents = readFileSync(statusFile, "utf8");
+  const contents = readFileSync(statusFile, "utf-8");
   expect(JSON.parse(contents)).toMatchObject({
     status: "failed",
     phase: "setup",
@@ -136,6 +186,8 @@ it("finalizes an early global setup error as failed with unknown inventory", () 
     finishedAttempts: 0,
     globalErrors: 1,
   });
-  expect(JSON.parse(contents).finishedAt).toEqual(expect.any(String));
+  expect(progressReport.parse(JSON.parse(contents)).finishedAt).toEqual(
+    expect.any(String),
+  );
   expect(contents).not.toContain("confidential");
 }, 20_000);

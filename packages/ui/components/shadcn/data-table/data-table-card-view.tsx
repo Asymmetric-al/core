@@ -11,6 +11,7 @@ import { Button } from "../button";
 import { Card, CardContent } from "../card";
 import { Checkbox } from "../checkbox";
 import { DataTableRowActions } from "./data-table-row-actions";
+import { readRowField, rowFieldText } from "./row-field";
 
 import type { Row, RowData, Table } from "./tanstack";
 import type { DataTableInteractiveRowAction } from "./types";
@@ -32,60 +33,6 @@ interface DataTableCardViewProps<TData extends RowData> {
   className?: string;
 }
 
-export function DataTableCardView<TData extends RowData>({
-  rows,
-  primaryField,
-  secondaryField,
-  tertiaryField,
-  badgeField,
-  avatarField,
-  enableRowSelection = true,
-  onRowClick,
-  rowActions,
-  getRowActionAriaLabel,
-  renderCard,
-  emptyState,
-  className,
-}: DataTableCardViewProps<TData>) {
-  if (rows.length === 0) {
-    return (
-      emptyState ?? (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
-          <p className="text-sm text-muted-foreground">No results found</p>
-        </div>
-      )
-    );
-  }
-
-  return (
-    <div className={cn("grid grid-cols-1 gap-3", className)}>
-      {rows.map((row) => {
-        if (renderCard) {
-          return (
-            <DataTableCustomCard key={row.id} row={row} render={renderCard} />
-          );
-        }
-
-        return (
-          <DataTableCardItem
-            key={row.id}
-            row={row}
-            primaryField={primaryField}
-            secondaryField={secondaryField}
-            tertiaryField={tertiaryField}
-            badgeField={badgeField}
-            avatarField={avatarField}
-            enableRowSelection={enableRowSelection}
-            onRowClick={onRowClick}
-            rowActions={rowActions}
-            getRowActionAriaLabel={getRowActionAriaLabel}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
 function DataTableCustomCard<TData extends RowData>({
   row,
   render,
@@ -96,21 +43,8 @@ function DataTableCustomCard<TData extends RowData>({
   return <div className="relative">{render(row)}</div>;
 }
 
-interface DataTableCardItemProps<TData extends RowData> {
-  row: Row<TData>;
-  primaryField?: string;
-  secondaryField?: string;
-  tertiaryField?: string;
-  badgeField?: string;
-  avatarField?: string;
-  enableRowSelection?: boolean;
-  onRowClick?: (row: Row<TData>) => void;
-  rowActions?: DataTableInteractiveRowAction<TData>[];
-  getRowActionAriaLabel?: (row: Row<TData>) => string;
-}
-
-function cardField(original: Record<string, unknown>, field?: string): string {
-  return field ? String(original[field] ?? "") : "";
+function cardField(source: RowData, field?: string): string {
+  return field ? rowFieldText(readRowField(source, field)) : "";
 }
 
 function DataTableCardSelection<TData extends RowData>({
@@ -132,7 +66,9 @@ function DataTableCardSelection<TData extends RowData>({
     <div className="pt-0.5">
       <Checkbox
         checked={isSelected}
-        onCheckedChange={(checked) => row.toggleSelected(!!checked)}
+        onCheckedChange={(checked) => {
+          row.toggleSelected(checked);
+        }}
         aria-label={
           primaryLabelValue ? `Select ${primaryLabelValue}` : "Select row"
         }
@@ -208,6 +144,7 @@ function DataTableCardIdentity({
   onOpen?: () => void;
 }) {
   const hasPrimary = primaryValue.trim() !== "";
+
   return (
     <div className="min-w-0 flex-1">
       {hasPrimary && (
@@ -243,6 +180,7 @@ function DataTableCardTrailing<TData extends RowData>({
   onOpenFallback?: () => void;
 }) {
   const hasRowActions = Boolean(rowActions && rowActions.length > 0);
+
   return (
     <div className="flex items-center gap-2 shrink-0">
       {badgeValue && (
@@ -290,20 +228,21 @@ function DataTableCardItem<TData extends RowData>({
   rowActions,
   getRowActionAriaLabel,
 }: DataTableCardItemProps<TData>) {
-  const original = row.original as Record<string, unknown>;
   const isSelected = row.getIsSelected();
-  const primaryValue = cardField(original, primaryField);
-  const secondaryValue = cardField(original, secondaryField);
-  const tertiaryValue = cardField(original, tertiaryField);
-  const badgeValue = cardField(original, badgeField);
-  const avatarValue = cardField(original, avatarField);
+  const primaryValue = cardField(row.original, primaryField);
+  const secondaryValue = cardField(row.original, secondaryField);
+  const tertiaryValue = cardField(row.original, tertiaryField);
+  const badgeValue = cardField(row.original, badgeField);
+  const avatarValue = cardField(row.original, avatarField);
   const isRowClickable = Boolean(onRowClick);
   const primaryLabelValue = primaryValue.trim();
   const openRow = onRowClick ? () => onRowClick(row) : undefined;
   const hasCardText = primaryLabelValue !== "" || secondaryValue.trim() !== "";
+
   const contextualRowActionAriaLabel = primaryLabelValue
     ? () => `Row actions for ${primaryLabelValue}`
     : undefined;
+
   const rowActionAriaLabel =
     getRowActionAriaLabel ?? contextualRowActionAriaLabel;
 
@@ -352,6 +291,73 @@ function DataTableCardItem<TData extends RowData>({
       </CardContent>
     </Card>
   );
+}
+
+export function DataTableCardView<TData extends RowData>({
+  rows,
+  primaryField,
+  secondaryField,
+  tertiaryField,
+  badgeField,
+  avatarField,
+  enableRowSelection = true,
+  onRowClick,
+  rowActions,
+  getRowActionAriaLabel,
+  renderCard,
+  emptyState,
+  className,
+}: DataTableCardViewProps<TData>) {
+  if (rows.length === 0) {
+    return (
+      emptyState ?? (
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <p className="text-sm text-muted-foreground">No results found</p>
+        </div>
+      )
+    );
+  }
+
+  return (
+    <div className={cn("grid grid-cols-1 gap-3", className)}>
+      {rows.map((row) => {
+        if (renderCard) {
+          return (
+            <DataTableCustomCard key={row.id} row={row} render={renderCard} />
+          );
+        }
+
+        return (
+          <DataTableCardItem
+            key={row.id}
+            row={row}
+            primaryField={primaryField}
+            secondaryField={secondaryField}
+            tertiaryField={tertiaryField}
+            badgeField={badgeField}
+            avatarField={avatarField}
+            enableRowSelection={enableRowSelection}
+            onRowClick={onRowClick}
+            rowActions={rowActions}
+            getRowActionAriaLabel={getRowActionAriaLabel}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+interface DataTableCardItemProps<TData extends RowData> {
+  row: Row<TData>;
+  primaryField?: string;
+  secondaryField?: string;
+  tertiaryField?: string;
+  badgeField?: string;
+  avatarField?: string;
+  enableRowSelection?: boolean;
+  onRowClick?: (row: Row<TData>) => void;
+  rowActions?: DataTableInteractiveRowAction<TData>[];
+  getRowActionAriaLabel?: (row: Row<TData>) => string;
 }
 
 interface DataTableMobileViewProps<TData extends RowData> {

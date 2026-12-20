@@ -1,15 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
 
-import {
-  loadWorkflowDocument,
-  type WorkflowStep,
-} from "./helpers/workflow-yaml";
+import { loadWorkflowDocument } from "./helpers/workflow-yaml";
+import { isString } from "./helpers/workflow-values";
 import { adminServerLogFile } from "../e2e/helpers/auth-mail";
 
 /**
@@ -25,68 +23,101 @@ import { adminServerLogFile } from "../e2e/helpers/auth-mail";
 
 const { default: config } = await import("../../playwright.auth-mail.config");
 
-type Server = {
-  command: string;
-  url: string;
-  env?: Record<string, string>;
-};
+function serversOf(loaded: typeof config) {
+  const servers = Array.isArray(loaded.webServer)
+    ? loaded.webServer
+    : [loaded.webServer];
 
-function serversOf(loaded: typeof config): Server[] {
-  return (
-    Array.isArray(loaded.webServer) ? loaded.webServer : [loaded.webServer]
-  ) as Server[];
+  return servers.map((serverConfig) => {
+    assert.isDefined(serverConfig);
+    const { url } = serverConfig;
+    assert.isDefined(url);
+
+    return { ...serverConfig, url };
+  });
 }
 
-function server(app: string, loaded: typeof config = config): Server {
+function server(app: string, loaded: typeof config = config) {
   const servers = serversOf(loaded);
   const found = servers.find((s) => s.command.includes(`apps/${app} `));
-  if (!found) throw new Error(`no web server for ${app}`);
+
+  if (!found) {
+    throw new Error(`no web server for ${app}`);
+  }
+
   return found;
 }
 
 function uploadedPaths(): string[] {
   const uploads: string[] = [];
+
   for (const file of readdirSync(".github/workflows").filter((name) =>
     /\.ya?ml$/.test(name),
   )) {
-    const document = loadWorkflowDocument(`.github/workflows/${file}`) as {
-      jobs?: Record<string, { steps?: WorkflowStep[] }>;
-    };
+    const document = loadWorkflowDocument(`.github/workflows/${file}`);
+
     for (const job of Object.values(document.jobs ?? {})) {
       for (const step of job.steps ?? []) {
-        if (!String(step.uses ?? "").startsWith("actions/upload-artifact"))
+        if (!(step.uses ?? "").startsWith("actions/upload-artifact")) {
           continue;
-        for (const line of String(step.with?.path ?? "").split(/\r?\n/)) {
+        }
+
+        const uploadPath = step.with?.path ?? "";
+
+        if (!isString(uploadPath)) {
+          throw new TypeError("Expected a workflow upload path");
+        }
+
+        for (const line of uploadPath.split(/\r?\n/)) {
           const entry = line.trim();
-          if (entry && !entry.startsWith("!")) uploads.push(entry);
+
+          if (entry && !entry.startsWith("!")) {
+            uploads.push(entry);
+          }
         }
       }
     }
   }
+
   return uploads;
 }
 
-it("caps each auth-mail case at four minutes and gives it one attempt", () => {
+test("caps each auth-mail case at four minutes and gives it one attempt", () => {
   expect(config.timeout).toBeGreaterThan(0);
   expect(config.timeout).toBeLessThanOrEqual(240_000);
   expect(config.retries).toBe(0);
   expect(config.workers).toBe(1);
 });
 
-it("summarizes a timed-out mail case with its project and a local-stack rerun", async () => {
+test("summarizes a timed-out mail case with its project and a local-stack rerun", async () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "mail-summary-"));
   const summary = path.join(scratch, "summary.md");
+
   try {
     vi.stubEnv("GITHUB_STEP_SUMMARY", summary);
     vi.stubEnv("VITEST_WORKER_ID", undefined);
     vi.resetModules();
     const { default: mail } = await import("../../playwright.auth-mail.config");
-    const reporters = mail.reporter as [string][];
+    const reporters = mail.reporter;
+
+    if (!Array.isArray(reporters)) {
+      throw new TypeError("Expected a list of mail reporters");
+    }
+
     expect(reporters.map(([name]) => path.basename(name))).toEqual([
       "list",
       "guarded-failure-summary.cjs",
     ]);
-    const Reporter = createRequire(import.meta.url)(reporters[1]![0]);
+    const summaryReporter = reporters[1];
+    assert.isDefined(summaryReporter);
+    const reporterFile = summaryReporter[0];
+    expect(reporterFile).toBe(
+      path.resolve("scripts/ci/guarded-failure-summary.cjs"),
+    );
+
+    const { default: Reporter } =
+      await import("../../scripts/ci/guarded-failure-summary.cjs");
+
     const reporter = new Reporter();
     const file = "tests/e2e/auth-session-cookie.spec.ts";
     await reporter.onBegin(
@@ -104,7 +135,7 @@ it("summarizes a timed-out mail case with its project and a local-stack rerun", 
       },
     );
     await reporter.onEnd({ status: "failed" });
-    const text = readFileSync(summary, "utf8");
+    const text = readFileSync(summary, "utf-8");
     expect(text).toContain("session cookie round trip");
     expect(text).toContain(
       "bun run test:e2e:auth-mail --project 'auth-mail-admin' --retries=0 'tests/e2e/auth-session-cookie.spec.ts:25'",
@@ -131,6 +162,11 @@ describe("the auth email suite's dev servers", () => {
 describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   const adminPort = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
   it.each([
     ["**/auth-password-recovery.spec.ts", "an earlier journey"],
     ["**/auth-signup-confirmation.spec.ts", "an earlier journey"],
@@ -150,11 +186,6 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(config.testMatch).toContain(pattern);
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.resetModules();
-  });
-
   it("gives only Mission Control's server an operations address, its own localhost port", () => {
     expect(server("admin").env?.OPERATIONS_NAMES).toBe(
       `localhost:${adminPort}`,
@@ -166,8 +197,10 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   it("B12: sets its own operations list whatever the shell exports, admitting localhost and not 127.0.0.1", async () => {
     vi.stubEnv("OPERATIONS_NAMES", "evil.example,127.0.0.1:3130");
     vi.resetModules();
+
     const { default: fresh } =
       await import("../../playwright.auth-mail.config");
+
     expect(server("admin", fresh).env?.OPERATIONS_NAMES).toBe(
       `localhost:${adminPort}`,
     );
@@ -178,8 +211,10 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   it("F5: gives each server process the operations list the config names, whatever the shell exports, in the environment Playwright 1.63 starts it with (process.env, then the server's env)", async () => {
     vi.stubEnv("OPERATIONS_NAMES", "evil.example,127.0.0.1:3130");
     vi.resetModules();
+
     const { default: fresh } =
       await import("../../playwright.auth-mail.config");
+
     const seenBy = (app: string) =>
       spawnSync(
         process.execPath,
@@ -188,22 +223,27 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
           "process.stdout.write(process.env.OPERATIONS_NAMES ?? '<unset>')",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ...server(app, fresh).env },
         },
       ).stdout;
+
     expect(seenBy("admin")).toBe(`localhost:${adminPort}`);
     expect(seenBy("donor")).toBe("<unset>");
     expect(seenBy("missionary")).toBe("<unset>");
   });
 
   it("R1: keeps the admin server's log, which can hold forwarded browser output, outside every path a workflow uploads", () => {
-    const log = adminServerLogFile({} as NodeJS.ProcessEnv);
+    const log = adminServerLogFile({ NODE_ENV: "test" });
     expect(log).toBe(".e2e-logs/auth-mail-admin-server.log");
     const uploads = uploadedPaths();
     expect(uploads).toContain("test-results/auth-mail/");
+
     for (const entry of uploads) {
-      if (entry.startsWith("${{ runner.temp }}/")) continue;
+      if (entry.startsWith(`\${{ runner.temp }}/`)) {
+        continue;
+      }
+
       const prefix = entry.replace(/[*?[{$].*$/, "");
       expect(prefix, entry).not.toBe("");
       expect(log.startsWith(prefix), entry).toBe(false);
@@ -213,9 +253,9 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   it("F6: leaves no page snapshot of the operator journey in the uploaded results, because the journey closes its pages after a failure", () => {
     expect(config.outputDir).toBe("test-results/auth-mail");
     expect(uploadedPaths()).toContain("test-results/auth-mail/");
-    const spec = readFileSync("tests/e2e/auth-operator-area.spec.ts", "utf8");
+    const spec = readFileSync("tests/e2e/auth-operator-area.spec.ts", "utf-8");
     expect(spec).toMatch(
-      /test\.afterEach\(\s*async\s*\(\{\s*page\s*\},\s*testInfo\)\s*=>\s*closePagesAfterFailure\(testInfo,\s*page\.context\(\)\)/,
+      /test\.afterEach\(\s*async\s*\(\{\s*page\s*\},\s*testInfo\)\s*=>\s*(?:await\s+)?closePagesAfterFailure\(testInfo,\s*page\.context\(\)\)/,
     );
   });
 
@@ -229,6 +269,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
       process.env.AUTH_MAIL_ADMIN_LOG_FILE?.trim() ||
         ".e2e-logs/auth-mail-admin-server.log",
     );
+
     for (const app of ["donor", "missionary"]) {
       expect(server(app).command).not.toContain("tee-dev-server");
     }
@@ -245,8 +286,10 @@ describe("AL-2671: the servers send the organization's mail to the journeys' cat
     vi.stubEnv("AUTH_MAIL_MAIL_PORT", "34199");
     vi.stubEnv("AUTH_MAIL_RESEND_ENCRYPTION_KEY", "r".repeat(64));
     vi.resetModules();
+
     const { default: loaded } =
       await import("../../playwright.auth-mail.config");
+
     for (const app of ["donor", "admin", "missionary"]) {
       expect(server(app, loaded).env).toMatchObject({
         RESEND_BASE_URL: "http://localhost:34199",

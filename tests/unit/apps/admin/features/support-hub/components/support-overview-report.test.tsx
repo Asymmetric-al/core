@@ -1,17 +1,41 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { supportHubQueryKeys } from "@asym/database/query-keys";
+import { supportConversation } from "../support-conversation";
+import { supportQueries } from "../support-fixture";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import {
+  cleanup,
+  render as renderBase,
+  screen,
+  within,
+} from "@testing-library/react";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import { OverviewReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
+import { useSupportReportRouteState } from "../../../../../../../apps/admin/features/support-hub/lib/report-state";
+import {
+  OverviewReport as ConnectedOverviewReport,
+  OverviewReportView,
+} from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
 import { formatSupportDuration } from "../../../../../../../apps/admin/features/support-hub/lib/format-duration";
 
-import type { SupportReportSeries } from "../../../../../../../apps/admin/features/support-hub/types";
+import type {
+  SupportConversation,
+  SupportReportSeries,
+} from "../../../../../../../apps/admin/features/support-hub/types";
 
 function series(
   slice: SupportReportSeries["slice"],
   total: number,
-  buckets: Array<[key: string, label: string, value: number]> = [],
+  buckets: [key: string, label: string, value: number][] = [],
   unit: SupportReportSeries["unit"] = "count",
 ): SupportReportSeries {
   return {
@@ -28,9 +52,9 @@ function series(
   };
 }
 
-const exportMenu = vi.hoisted(() => vi.fn(() => null));
+const exportMenu = vi.fn(() => null);
 
-const SERIES: Record<string, SupportReportSeries> = {
+const SERIES = {
   volume: series("volume", 14, [
     ["2026-11-07", "Nov 7", 0],
     ["2026-11-08", "Nov 8", 14],
@@ -63,60 +87,97 @@ const SERIES: Record<string, SupportReportSeries> = {
   ),
 };
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
-  () => ({
-    useSupportReport: (slice: string) => ({ data: SERIES[slice] }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({
-    useSupportReportRouteState: () => ({
-      request: (slice: string) => slice,
-      state: { groupBy: "week" },
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
-  () => ({
-    ReportFilters: ({ trailing }: { trailing: React.ReactNode }) => (
-      <>{trailing}</>
+const unexpected: string[] = [];
+
+function refuse(operation: string): never {
+  unexpected.push(operation);
+  throw new Error(operation);
+}
+
+function report(data: SupportReportSeries) {
+  return {
+    data,
+    isReady: true,
+    isLoading: false,
+    isError: false,
+    refetch: async (): Promise<never> => refuse("Unexpected report retry"),
+  };
+}
+
+function WaitingChart({
+  series: chart,
+  title,
+  description,
+}: {
+  series: SupportReportSeries;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <figure aria-label={title}>
+      <figcaption>{description}</figcaption>
+      {chart.buckets.map((bucket) => (
+        <span key={bucket.key} data-value={bucket.value}>
+          {bucket.label}
+        </span>
+      ))}
+    </figure>
+  );
+}
+
+function OverviewReport() {
+  const { state } = useSupportReportRouteState();
+
+  return (
+    <OverviewReportView
+      groupBy={state.groupBy}
+      volume={report(SERIES.volume)}
+      openCount={report(SERIES["open-count"])}
+      firstResponse={report(SERIES["first-response"])}
+      resolution={report(SERIES.resolution)}
+      customerWaiting={report(SERIES["customer-waiting"])}
+      ExportMenu={exportMenu}
+      BarChart={WaitingChart}
+    />
+  );
+}
+
+function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
+  const { client, wrapper: Queries, fetchSupport } = supportQueries();
+  vi.stubGlobal("fetch", fetchSupport);
+
+  for (const key of [
+    supportHubQueryKeys.agents,
+    supportHubQueryKeys.teams,
+    supportHubQueryKeys.inboxes,
+    supportHubQueryKeys.labels,
+  ]) {
+    client.setQueryData(key, []);
+  }
+
+  if (conversations) {
+    client.setQueryData(supportHubQueryKeys.businessHours, []);
+
+    for (const { slice } of Object.values(SERIES)) {
+      client.setQueryData(supportHubQueryKeys.reports(slice, null), {
+        conversations,
+        messages: [],
+      });
+    }
+  }
+
+  fetchSupport.mockImplementation(async (path) => refuse(path));
+
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <Queries>
+        <NuqsTestingAdapter searchParams="?groupBy=week&from=2026-04-01&to=2026-04-30">
+          {children}
+        </NuqsTestingAdapter>
+      </Queries>
     ),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
-  () => ({ ReportExportMenu: exportMenu }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart",
-  () => ({ ReportLineChart: () => null }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
-  () => ({
-    ReportBarChart: ({
-      series: chart,
-      title,
-      description,
-    }: {
-      series: SupportReportSeries;
-      title: string;
-      description?: string;
-    }) => (
-      <figure aria-label={title}>
-        <figcaption>{description}</figcaption>
-        {chart.buckets.map((bucket) => (
-          <span key={bucket.key} data-value={bucket.value}>
-            {bucket.label}
-          </span>
-        ))}
-      </figure>
-    ),
-  }),
-);
+  });
+}
 
 beforeEach(() => {
   // The report table sits on the shared data grid, which reads the
@@ -138,9 +199,16 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected support requests: ${unexpected.splice(0).join(", ")}`,
+    );
+  }
 });
 
 describe("Support overview report", () => {
@@ -162,6 +230,7 @@ describe("Support overview report", () => {
       undefined,
     );
   });
+
   it("groups current figures apart from the range and names the timing samples", () => {
     render(<OverviewReport />);
     expect(screen.getByRole("heading", { name: "In this range" })).toBeTruthy();
@@ -173,8 +242,9 @@ describe("Support overview report", () => {
       screen.getByText("Average of 1 conversation started in this range"),
     ).toBeTruthy();
   });
+
   it("distinguishes no sample from a genuine zero-minute first reply", () => {
-    const original = SERIES["first-response"]!;
+    const original = SERIES["first-response"];
     SERIES["first-response"] = {
       ...original,
       total: 0,
@@ -194,6 +264,7 @@ describe("Support overview report", () => {
     expect(screen.getByText("No replies in this range")).toBeTruthy();
     SERIES["first-response"] = original;
   });
+
   it("formats durations the same way as the inbox", () => {
     expect(formatSupportDuration(45)).toBe("45 min");
     expect(formatSupportDuration(420)).toBe("7 h");
@@ -224,10 +295,12 @@ describe("Support overview report", () => {
 
   it("gives the customer waiting chart a table of the same values with named columns", () => {
     render(<OverviewReport />);
+
     // The shared grid's region carries the caption; the table sits inside.
     const table = within(
       screen.getByRole("region", { name: "Customer waiting" }),
     ).getByRole("table");
+
     expect(
       within(table)
         .getAllByRole("columnheader")
@@ -244,33 +317,45 @@ describe("Support overview report", () => {
   it("keeps the short Customer waiting table its own height beside a long period table", () => {
     render(<OverviewReport />);
     const waiting = screen.getByRole("region", { name: "Customer waiting" });
+
     const created = screen.getByRole("region", {
       name: "Conversations created",
     });
+
     // Both tables share one grid row, which aligns its cards to the top
     // instead of stretching the three-row card to a month of days.
     let grid: HTMLElement | null = waiting.parentElement;
-    while (grid && !grid.contains(created)) grid = grid.parentElement;
-    expect(grid!.className.split(" ")).toContain("items-start");
+
+    while (grid && !grid.contains(created)) {
+      grid = grid.parentElement;
+    }
+
+    assert.isNotNull(grid);
+    expect(grid.className.split(" ")).toContain("items-start");
   });
 
   it("offers to hide periods with no activity in the selected grouping, keeping them by default", () => {
     render(<OverviewReport />);
+
     const created = screen.getByRole("region", {
       name: "Conversations created",
     });
+
     const toggle = within(created).getByRole("switch", {
       name: "Hide weeks with no activity",
     });
+
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(within(created).getByText("Nov 7")).toBeTruthy();
   });
 
   it("splits the active conversations into open and pending, as A's table did", () => {
     render(<OverviewReport />);
+
     const summary = screen.getByRole("region", {
       name: "Current support summary",
     });
+
     expect(within(summary).getByText("9")).toBeTruthy();
     expect(within(summary).getByText("6 open · 3 pending")).toBeTruthy();
   });
@@ -281,5 +366,56 @@ describe("Support overview report", () => {
     expect(within(summary).getByText("7 h")).toBeTruthy();
     expect(within(summary).getByText("2 d")).toBeTruthy();
     expect(within(summary).queryByText(/min$/)).toBeNull();
+
+    cleanup();
+    render(<ConnectedOverviewReport />, [
+      {
+        ...supportConversation,
+        status: "resolved",
+        firstRespondedAt: "2026-04-15T16:00:00.000Z",
+        resolvedAt: "2026-04-17T12:00:00.000Z",
+      },
+      {
+        ...supportConversation,
+        id: "conv-2",
+        firstRespondedAt: "2026-04-15T22:00:00.000Z",
+        lastMessageDirection: "outbound",
+      },
+      { ...supportConversation, id: "conv-3", status: "pending" },
+    ]);
+
+    const connected = within(
+      screen.getByRole("region", { name: "Support summary" }),
+    );
+
+    function card(label: string) {
+      const element = connected
+        .getByText(label)
+        .closest<HTMLElement>('[data-slot="metric-card"]');
+
+      assert.isNotNull(element);
+
+      return within(element);
+    }
+
+    expect(card("Created").getByText("3")).toBeTruthy();
+    expect(card("First reply").getByText("7 h")).toBeTruthy();
+    expect(
+      card("First reply").getByText(
+        "Average of 2 conversations started in this range",
+      ),
+    ).toBeTruthy();
+    expect(card("Resolution").getByText("2 d")).toBeTruthy();
+    expect(
+      card("Resolution").getByText(
+        "Average of 1 conversation started in this range",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("1 open · 1 pending")).toBeTruthy();
+    expect(screen.getByText(/1 donor is waiting on a reply/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "Hide weeks with no activity" }),
+    ).toBeTruthy();
   });
 });

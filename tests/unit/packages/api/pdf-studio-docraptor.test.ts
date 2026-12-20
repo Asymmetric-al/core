@@ -11,6 +11,7 @@ import {
 describe("PDF Studio DocRaptor server boundary", () => {
   it("does not require provider credentials when native production rendering is disabled", async () => {
     const runtime = resolvePdfStudioDocRaptorRuntime({});
+
     const client = await getPdfStudioDocRaptorClient({
       env: {},
     });
@@ -45,7 +46,7 @@ describe("PDF Studio DocRaptor server boundary", () => {
     });
 
     expect(client).toBeDefined();
-    expect(typeof client?.renderSync).toBe("function");
+    expect(client).toHaveProperty("renderSync", expect.any(Function));
   });
 
   it("keeps DocRaptor and production preview imports behind server-only dynamic imports", async () => {
@@ -54,13 +55,14 @@ describe("PDF Studio DocRaptor server boundary", () => {
         "../../../../packages/api/src/pdf-templates/docraptor.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
+
     const previewModule = await loadPdfStudioDocRaptorPreviewModule();
 
     expect(source).toContain('await import("@asym/docraptor-client")');
     expect(source).toContain(
-      'return import("@asym/pdf-renderer/docraptor-preview")',
+      'return await import("@asym/pdf-renderer/docraptor-preview")',
     );
     expect(source).not.toMatch(
       /import\s+\{[^}]*createDocRaptorClient[^}]*\}\s+from\s+["']@asym\/docraptor-client["']/,

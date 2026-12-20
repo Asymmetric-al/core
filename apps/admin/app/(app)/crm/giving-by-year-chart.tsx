@@ -6,13 +6,15 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
 import { useId } from "react";
 
-import { crmGivingByYear, type CrmGivingYear } from "./giving-by-year";
+import { crmGivingByYear } from "./giving-by-year";
+import type { CrmGivingYear } from "./giving-by-year";
+import { isNumber } from "../_lib/route-guards";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
@@ -46,6 +48,7 @@ const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
       currencyCode: string;
     }) {
       const compact = compactCurrency(currencyCode);
+
       return (
         <ChartContainer config={givingConfig} layout="fill">
           {/* No keyboard layer: the chart is hidden from assistive
@@ -74,7 +77,7 @@ const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
               content={
                 <ChartTooltipContent
                   formatter={(value) =>
-                    typeof value === "number"
+                    isNumber(value)
                       ? formatSharedContributionAmount(value, currencyCode)
                       : String(value)
                   }
@@ -153,6 +156,7 @@ export function GivingByYearChart({
 }) {
   const headingId = useId();
   const yearKey = useCalendarNow("year");
+
   if (!detail || yearKey === null) {
     return isLoading ? (
       <div role="status" className="flex flex-col gap-2">
@@ -164,7 +168,10 @@ export function GivingByYearChart({
   }
 
   const giving = crmGivingByYear(detail, calendarStart(yearKey).getFullYear());
-  if (giving.kind === "none") return null;
+
+  if (giving.kind === "none") {
+    return null;
+  }
 
   const heading = (
     <h3 id={headingId} className="text-sm font-semibold text-foreground">
@@ -186,6 +193,7 @@ export function GivingByYearChart({
 
   const { currencyCode, years } = giving;
   const firstYear = years[0]?.year;
+
   const notes = [
     "Settled gifts, after refunds.",
     giving.olderYearsLeftOut ? `Last ${years.length} years.` : null,

@@ -9,8 +9,20 @@ interface SupportTicketRouteParams {
 
 export const GET = withOperation<SupportTicketRouteParams>(
   async ({ auth, sessionClient }, routeContext) => {
-    const { id } = await (routeContext as SupportTicketRouteParams).params;
-    const ticket = await getSupportTicket(sessionClient, auth.tenantId, id);
+    const resolved = await routeContext?.params;
+
+    if (!resolved?.id) {
+      return NextResponse.json(
+        { error: "Support ticket not found." },
+        { status: 404 },
+      );
+    }
+
+    const ticket = await getSupportTicket(
+      sessionClient,
+      auth.tenantId,
+      resolved.id,
+    );
 
     if (!ticket) {
       return NextResponse.json(

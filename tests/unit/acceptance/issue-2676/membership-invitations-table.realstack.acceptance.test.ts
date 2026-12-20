@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -10,8 +10,13 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -19,16 +24,18 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3c item 1: membership_invitations table, field policies, reader and internal issuer",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
+
     const hdr = (tenant: string, assignment?: string) => ({
-      "x-asym-tenant": id[tenant]!,
-      ...(assignment ? { "x-asym-assignment": id[assignment]! } : {}),
+      "x-asym-tenant": readText(id[tenant]),
+      ...(assignment && { "x-asym-assignment": readText(id[assignment]) }),
     });
 
     async function tx<T>(body: () => Promise<T>): Promise<T> {
       await db.query("begin");
+
       try {
         return await body();
       } finally {
@@ -39,6 +46,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query("commit");
@@ -91,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
              join pg_namespace n on n.oid = c.relnamespace
             where n.nspname = 'public' and c.relname = 'membership_invitations'`,
         );
+
         expect(rel.rows).toEqual([
           { rls: true, force_rls: true, owner: "postgres" },
         ]);
@@ -102,6 +111,7 @@ describe.skipIf(!ADMIN_URL)(
               and contype = 'f'
               and confrelid = 'public.tenants'::regclass`,
         );
+
         expect(fk.rows).toEqual([{ del: "r" }]);
 
         const privs = await db.query(
@@ -113,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
             group by 1
             order by 1`,
         );
+
         expect(privs.rows).toEqual([
           { grantee: "tenant_guard", privs: "INSERT,SELECT,UPDATE" },
         ]);
@@ -124,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
               and a.grantee <> 'postgres'::regrole
             order by 1, 2, 3`,
         );
+
         expect(colPrivs.rows).toEqual([
           { col: "selector", grantee: "service_role", priv: "SELECT" },
           { col: "tenant_id", grantee: "service_role", priv: "SELECT" },
@@ -137,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
              from pg_proc p
             where p.oid = to_regprocedure('tenant_guard.issue_membership_invitation(uuid,text,authz.membership_role,authz.staff_role,boolean,text,text,uuid,text,interval)')`,
         );
+
         expect(issuer.rows).toEqual([
           {
             owner: "postgres",
@@ -151,6 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         await db.query("set local role tenant_guard");
         await db.query("select tenant_guard.enter($1::uuid)", [id.TA]);
+
         const issued = await db.query<{
           invitation_id: string;
           selector: string;
@@ -172,8 +186,9 @@ describe.skipIf(!ADMIN_URL)(
              )`,
           [id.TA, id.UADM],
         );
+
         expect(issued.rows).toHaveLength(1);
-        const row = issued.rows[0]!;
+        const row = readRequiredRow(issued.rows[0]);
         expect(row.selector).toMatch(/^[A-Za-z0-9_-]{32}$/);
         expect(row.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(Buffer.from(row.verifier, "base64url").byteLength).toBe(32);
@@ -189,12 +204,15 @@ describe.skipIf(!ADMIN_URL)(
             where id = $1`,
           [row.invitation_id],
         );
+
         expect(stored.rows).toHaveLength(1);
+
         const expectedDigest = createHash("sha256")
           .update(
             `asym-membership-invitation:v1:${row.selector}:${row.verifier}`,
           )
           .digest("hex");
+
         expect(stored.rows[0]).toMatchObject({
           id: row.invitation_id,
           tenant_id: id.TA,
@@ -214,7 +232,9 @@ describe.skipIf(!ADMIN_URL)(
           accepted_at: null,
           revoked_at: null,
         });
-        expect(stored.rows[0].serialized).not.toContain(row.verifier);
+        expect(readColumn(stored.rows[0], "serialized")).not.toContain(
+          row.verifier,
+        );
 
         await expect(
           db.query(
@@ -237,6 +257,7 @@ describe.skipIf(!ADMIN_URL)(
            )`,
           [id.TA, id.UADM],
         );
+
         expect(first.rows).toHaveLength(1);
 
         await db.query("savepoint sp_dup");
@@ -256,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
           `update public.membership_invitations
               set status = 'revoked', revoked_at = pg_catalog.now(), revoked_by = $2
             where id = $1`,
-          [first.rows[0]!.invitation_id, id.UADM],
+          [readRequiredRow(first.rows[0]).invitation_id, id.UADM],
         );
 
         const replacement = await db.query<{ invitation_id: string }>(
@@ -267,6 +288,7 @@ describe.skipIf(!ADMIN_URL)(
            )`,
           [id.TA, id.UADM],
         );
+
         expect(replacement.rows).toHaveLength(1);
       }));
 
@@ -282,6 +304,7 @@ describe.skipIf(!ADMIN_URL)(
           `select * from tenant_guard.issue_membership_invitation('${id.TA}', 'a@example.test', 'staff'::authz.membership_role, 'development'::authz.staff_role, false, 'operator_admin_invite', 'operator_handoff', '${id.UADM}', 'reason')`,
           `select * from tenant_guard.issue_membership_invitation('${id.TA}', 'a@example.test', 'staff'::authz.membership_role, 'development'::authz.staff_role, true, 'operator_admin_invite', 'email', '${id.UADM}', 'reason')`,
         ];
+
         for (const sql of badCalls) {
           await db.query("savepoint sp");
           await expect(db.query(sql), sql).rejects.toMatchObject({
@@ -296,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UADM" },
             `select * from tenant_guard.issue_membership_invitation('${id.TA}', 'x@example.test', 'missionary'::authz.membership_role, null, false, 'member_invite', 'email', '${id.UADM}', 'reason')`,
           );
+
           expect([role, refused.code]).toEqual([role, "42501"]);
         }
       }));
@@ -309,11 +333,13 @@ describe.skipIf(!ADMIN_URL)(
            )`,
           [id.TA, id.UADM],
         );
+
         const directTable = await as(
           "authenticated",
           { sub: "UADM", headers: hdr("TA", "mAdm") },
           "select * from public.membership_invitations",
         );
+
         expect(directTable.code).toBe("42501");
 
         const allowed = await as(
@@ -321,9 +347,10 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UADM", headers: hdr("TA", "mAdm") },
           `select * from public.tenant_membership_invitations('${id.TA}')`,
         );
+
         expect(allowed.code, allowed.message ?? "").toBeNull();
         expect(allowed.rows).toHaveLength(1);
-        expect(Object.keys(allowed.rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRequiredRow(allowed.rows[0])).sort()).toEqual([
           "created_at",
           "delivery_mode",
           "email",
@@ -337,8 +364,10 @@ describe.skipIf(!ADMIN_URL)(
           "status",
           "tenant_id",
         ]);
-        expect(allowed.rows[0]!.id).toBe(issued.rows[0]!.invitation_id);
-        expect(allowed.rows[0]!.mail_delivery).toBeNull();
+        expect(readColumn(allowed.rows[0], "id")).toBe(
+          readRequiredRow(issued.rows[0]).invitation_id,
+        );
+        expect(readColumn(allowed.rows[0], "mail_delivery")).toBeNull();
 
         for (const [label, role, caller] of [
           [
@@ -363,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
             caller,
             `select * from public.tenant_membership_invitations('${id.TA}')`,
           );
+
           expect([label, refused.code]).toEqual([label, "42501"]);
         }
 
@@ -370,11 +400,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.tenants set status = 'suspended' where id = $1",
           [id.TA],
         );
+
         const suspended = await as(
           "authenticated",
           { sub: "UADM", headers: hdr("TA", "mAdm") },
           `select * from public.tenant_membership_invitations('${id.TA}')`,
         );
+
         expect(suspended.code).toBe("42501");
       }));
 
@@ -383,7 +415,8 @@ describe.skipIf(!ADMIN_URL)(
         const result = await db.query(
           "select attname from pg_attribute where attrelid='public.membership_invitations'::regclass and attname in ('dispatch_id','issuance_key','issuance_host','recipient_digest','minted_at') order by attname",
         );
-        expect(result.rows.map((r) => r.attname)).toEqual([
+
+        expect(result.rows.map((r) => readColumn(r, "attname"))).toEqual([
           "dispatch_id",
           "issuance_host",
           "issuance_key",
@@ -398,6 +431,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ forced: true }, { forced: true }]);
       }));
+
     it("seeds five field_policies rows per column with security secrets hidden on every surface (D-18, AL-2678 WP5 rest part B: party_id adds five rows; AL-2676: revocation_reason adds five rows)", () =>
       tx(async () => {
         const policies = await db.query<{
@@ -414,11 +448,15 @@ describe.skipIf(!ADMIN_URL)(
               and tenant_id is null
             order by field_key, surface`,
         );
+
         expect(policies.rows).toHaveLength(29 * 5);
+
         const revocationReasonRows = policies.rows.filter(
           (r) => r.field_key === "revocation_reason",
         );
+
         expect(revocationReasonRows).toHaveLength(5);
+
         for (const r of revocationReasonRows) {
           expect(r).toMatchObject({
             visible: r.surface === "mission_control",
@@ -427,6 +465,7 @@ describe.skipIf(!ADMIN_URL)(
             sensitivity_category: "internal",
           });
         }
+
         for (const secretCol of [
           "selector",
           "verifier_digest",
@@ -439,6 +478,7 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           const rows = policies.rows.filter((r) => r.field_key === secretCol);
           expect(rows).toHaveLength(5);
+
           for (const r of rows) {
             expect(r).toMatchObject({
               visible: false,

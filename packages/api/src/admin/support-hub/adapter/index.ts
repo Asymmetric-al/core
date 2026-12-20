@@ -9,6 +9,7 @@
 export { supabaseSupportHubAdapter as supportHubAdapter } from "./supabase";
 
 export type { SupportHubAdapter } from "./types";
+
 export type {
   AddPrivateNoteInput,
   AssignConversationInput,
@@ -34,5 +35,7 @@ export type {
 } from "./types";
 
 export { __resetInMemorySupportHubStore } from "./in-memory";
+
 export { inMemorySupportHubAdapter } from "./in-memory";
+
 export { supabaseSupportHubAdapter } from "./supabase";

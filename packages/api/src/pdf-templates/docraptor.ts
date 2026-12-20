@@ -1,7 +1,5 @@
-import {
-  resolvePDFStudioNativeBuilderConfig,
-  type PDFStudioNativeBuilderEnv,
-} from "@asym/config/pdf-studio-native";
+import { resolvePDFStudioNativeBuilderConfig } from "@asym/config/pdf-studio-native";
+import type { PDFStudioNativeBuilderEnv } from "@asym/config/pdf-studio-native";
 import { serverEnv } from "@asym/env";
 
 import type {
@@ -33,6 +31,24 @@ let cachedClient:
     }
   | undefined;
 
+function readSecret(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function createClientCacheSignature(config: DocRaptorClientConfig) {
+  return [
+    config.mode ?? "test",
+    config.defaultTimeoutMs ?? "",
+    config.apiKey,
+  ].join(":");
+}
+
 export function resolvePdfStudioDocRaptorRuntime(
   env: PDFStudioNativeBuilderEnv = serverEnv,
 ): PdfStudioDocRaptorRuntime {
@@ -50,6 +66,26 @@ export function resolvePdfStudioDocRaptorRuntime(
   };
 }
 
+function resolveDocRaptorClientConfig(
+  env: PDFStudioNativeBuilderEnv,
+  fetch?: DocRaptorFetch,
+): DocRaptorClientConfig | undefined {
+  const apiKey = readSecret(env.DOCRAPTOR_API_KEY);
+
+  if (apiKey === undefined) {
+    return undefined;
+  }
+
+  const runtime = resolvePdfStudioDocRaptorRuntime(env);
+
+  return {
+    apiKey,
+    defaultTimeoutMs: runtime.timeoutMs,
+    fetch,
+    mode: runtime.mode,
+  };
+}
+
 export async function getPdfStudioDocRaptorClient(
   options: GetPdfStudioDocRaptorClientOptions = {},
 ): Promise<DocRaptorClient | undefined> {
@@ -63,6 +99,7 @@ export async function getPdfStudioDocRaptorClient(
   }
 
   const signature = createClientCacheSignature(clientConfig);
+
   if (options.fetch === undefined && cachedClient?.signature === signature) {
     return cachedClient.client;
   }
@@ -81,41 +118,5 @@ export async function getPdfStudioDocRaptorClient(
 }
 
 export async function loadPdfStudioDocRaptorPreviewModule() {
-  return import("@asym/pdf-renderer/docraptor-preview");
-}
-
-function resolveDocRaptorClientConfig(
-  env: PDFStudioNativeBuilderEnv,
-  fetch?: DocRaptorFetch,
-): DocRaptorClientConfig | undefined {
-  const apiKey = readSecret(env.DOCRAPTOR_API_KEY);
-  if (apiKey === undefined) {
-    return undefined;
-  }
-
-  const runtime = resolvePdfStudioDocRaptorRuntime(env);
-
-  return {
-    apiKey,
-    defaultTimeoutMs: runtime.timeoutMs,
-    fetch,
-    mode: runtime.mode,
-  };
-}
-
-function createClientCacheSignature(config: DocRaptorClientConfig) {
-  return [
-    config.mode ?? "test",
-    config.defaultTimeoutMs ?? "",
-    config.apiKey,
-  ].join(":");
-}
-
-function readSecret(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  return await import("@asym/pdf-renderer/docraptor-preview");
 }

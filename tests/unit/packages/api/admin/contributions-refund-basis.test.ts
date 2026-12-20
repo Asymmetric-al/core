@@ -1,3 +1,7 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { parseAdminContributionsParams } from "../../../../../packages/api/src/admin/contributions/query";
@@ -34,7 +38,8 @@ function makeDatabase(amount: number, refunded: number) {
     created_at: "2026-04-08T10:00:00.000Z",
     updated_at: "2026-04-08T12:00:00.000Z",
   };
-  const tables: Record<string, unknown[]> = {
+
+  const tables = {
     donations: [donation],
     staged_gifts: [],
     contribution_corrections: [{ donation_id: donation.id, status: "applied" }],
@@ -53,43 +58,45 @@ function makeDatabase(amount: number, refunded: number) {
       },
     ],
   };
-  const database = {
-    from(table: string) {
-      if (!(table in tables)) {
-        throw new Error(`Unexpected table ${table}`);
-      }
-      const result = { data: tables[table], error: null };
-      const query = {
-        select: () => query,
-        eq: () => query,
-        or: () => query,
-        in: () => query,
-        order: () => query,
-        limit: () => Promise.resolve(result),
-        then: (resolve: (value: typeof result) => unknown) =>
-          Promise.resolve(result).then(resolve),
-      };
-      return query;
-    },
-  } as unknown as Parameters<typeof listAdminContributions>[0];
+
+  const database = createFakeSupabaseClient(async (input) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (pathname === "/rest/v1/rpc/staff_receipt_delivery_states") {
+      return Response.json([]);
+    }
+
+    const rows = Object.entries(tables).find(
+      ([name]) => pathname === `/rest/v1/${name}`,
+    );
+
+    if (!rows) {
+      throw new Error(`Unexpected table ${pathname}`);
+    }
+
+    return Response.json(rows[1]);
+  });
+
   return { database, donation };
 }
 
 describe("Contributions Hub refund basis (D-18, AL-2681: the fake answers .or, the filter that leaves unpaid line-based intakes out of the list)", () => {
   it.each([
-    [7_500, 7_500, "partial_refund", "completed"],
-    [7_500, 8_000, "partial_refund", "completed"],
+    [7500, 7500, "partial_refund", "completed"],
+    [7500, 8000, "partial_refund", "completed"],
     [15_000, 10_000, "refunded", "refunded"],
-    [7_500, 0, "none", "completed"],
+    [7500, 0, "none", "completed"],
   ] as const)(
     "preserves the original charge through Hub list assembly with corrected %i and refunded %i",
     async (amount, refunded, refundState, paymentStatus) => {
       const { database, donation } = makeDatabase(amount, refunded);
+
       const result = await listAdminContributions(
         database,
         "tenant-1",
         parseAdminContributionsParams(new URLSearchParams()),
       );
+
       expect(result.rows).toHaveLength(1);
       expect(result.rows[0]).toMatchObject({
         amount,

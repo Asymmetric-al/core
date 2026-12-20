@@ -3,10 +3,11 @@ import { existsSync, readdirSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
+
 const isolatedGitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
@@ -16,6 +17,7 @@ async function createTempRepo(prefix: string) {
   await mkdir(testRoot, { recursive: true });
   const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -34,7 +36,7 @@ async function copyScript(tempRoot: string, relativePath: string) {
 function runSync(tempRoot: string, environment: Record<string, string> = {}) {
   return execFileSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...isolatedGitEnv, ...environment },
     stdio: "pipe",
   });
@@ -52,6 +54,7 @@ function leftoverSwapDirectories(root: string) {
     ".claude/skills",
   ]) {
     const absolute = path.join(root, relative);
+
     if (!existsSync(absolute)) {
       continue;
     }
@@ -104,10 +107,11 @@ describe("sync-agent-skills EXDEV fallback", () => {
         expect(existsSync(path.join(mirror, "reference/obsolete.md"))).toBe(
           false,
         );
-        expect(await readFile(path.join(mirror, "SKILL.md"), "utf8")).toBe(
-          current,
-        );
+        await expect(
+          readFile(path.join(mirror, "SKILL.md"), "utf-8"),
+        ).resolves.toBe(current);
       }
+
       expect(leftoverSwapDirectories(tempRoot)).toEqual([]);
     },
   );
@@ -117,6 +121,7 @@ describe("sync-agent-skills EXDEV fallback", () => {
     async (fault) => {
       const tempRoot = await createTempRepo("sync-failure");
       await copyScript(tempRoot, "scripts/sync-agent-skills.mjs");
+
       for (const directory of [
         "docs/ai/skills/vitest",
         ".agents/skills/vitest",
@@ -131,8 +136,9 @@ describe("sync-agent-skills EXDEV fallback", () => {
           "keep complete tree\n",
         );
       }
+
       const scriptPath = path.join(tempRoot, "scripts/sync-agent-skills.mjs");
-      let script = await readFile(scriptPath, "utf8");
+      let script = await readFile(scriptPath, "utf-8");
       script = script
         .replace("  rename,\n", "  rename as realRename,\n")
         .replace("  rm,\n", "  rm as realRm,\n");
@@ -157,17 +163,19 @@ async function rm(target, options) {
 }
 `;
       await writeFile(scriptPath, script);
+
+      const env: NodeJS.ProcessEnv = { ...isolatedGitEnv, SYNC_FAULT: fault };
+
+      if (fault === "partial-remove") {
+        env.CORE_SKILLS_SIMULATE_RENAME_EXDEV = "1";
+      }
+
       const result = spawnSync(process.execPath, [scriptPath], {
         cwd: tempRoot,
-        encoding: "utf8",
-        env: {
-          ...isolatedGitEnv,
-          SYNC_FAULT: fault,
-          ...(fault === "partial-remove"
-            ? { CORE_SKILLS_SIMULATE_RENAME_EXDEV: "1" }
-            : {}),
-        },
+        encoding: "utf-8",
+        env,
       });
+
       expect(result.stderr).toContain(
         fault === "occupied"
           ? "REACHED_OCCUPIED_SYNC"
@@ -175,28 +183,28 @@ async function rm(target, options) {
       );
       expect(result.status).not.toBe(0);
       const live = path.join(tempRoot, ".agents/skills/vitest");
-      if (fault === "occupied") {
-        expect(await readFile(path.join(live, "concurrent.txt"), "utf8")).toBe(
-          "preserve concurrent destination",
-        );
-        const backup = readdirSync(path.dirname(live)).find((name) =>
-          name.startsWith(".vitest.backup-"),
-        );
-        expect(backup).toBeDefined();
-        expect(
-          await readFile(
-            path.join(path.dirname(live), backup!, "SKILL.md"),
-            "utf8",
-          ),
-        ).toBe("# Original\n");
-      } else {
-        expect(await readFile(path.join(live, "SKILL.md"), "utf8")).toBe(
-          "# Original\n",
-        );
-        expect(await readFile(path.join(live, "second.txt"), "utf8")).toBe(
-          "keep complete tree\n",
-        );
-      }
+
+      const occupied = fault === "occupied";
+
+      const original = occupied
+        ? readdirSync(path.dirname(live)).find((name) =>
+            name.startsWith(".vitest.backup-"),
+          )
+        : path.basename(live);
+
+      assert.isDefined(original);
+      const retained = occupied ? "concurrent.txt" : "second.txt";
+
+      const expected = occupied
+        ? "preserve concurrent destination"
+        : "keep complete tree\n";
+
+      await expect(readFile(path.join(live, retained), "utf-8")).resolves.toBe(
+        expected,
+      );
+      await expect(
+        readFile(path.join(path.dirname(live), original, "SKILL.md"), "utf-8"),
+      ).resolves.toBe("# Original\n");
     },
   );
 
@@ -230,7 +238,7 @@ async function rm(target, options) {
       ".claude/skills",
     ]) {
       await expect(
-        readFile(path.join(tempRoot, runtimeRoot, "vitest/SKILL.md"), "utf8"),
+        readFile(path.join(tempRoot, runtimeRoot, "vitest/SKILL.md"), "utf-8"),
       ).resolves.toContain("description: After EXDEV");
     }
 
@@ -254,7 +262,7 @@ async function rm(target, options) {
     ).toContain("agent skill sync complete");
 
     await expect(
-      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf8"),
+      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf-8"),
     ).resolves.toContain("description: Fresh");
     expect(leftoverSwapDirectories(tempRoot)).toEqual([]);
   });
@@ -297,7 +305,7 @@ async function rm(target, options) {
 
     expect(existsSync(stalePath)).toBe(false);
     await expect(
-      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf8"),
+      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf-8"),
     ).resolves.toContain("description: After EXDEV");
     expect(leftoverSwapDirectories(tempRoot)).toEqual([]);
   });

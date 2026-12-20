@@ -28,15 +28,17 @@ const PROTECTED_NON_PROD = {
 async function loadSchemaWith(overrides: Record<string, string | undefined>) {
   vi.resetModules();
   const merged = { ...PROTECTED_NON_PROD, ...overrides };
+
   for (const [key, value] of Object.entries(merged)) {
     if (value === undefined) {
       vi.stubEnv(key, "");
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       vi.stubEnv(key, value);
     }
   }
-  return import("../../../../packages/env/src/schema");
+
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("protected-deployment E2E_AUTH_BYPASS and SKIP_ENV_VALIDATION schema guards", () => {

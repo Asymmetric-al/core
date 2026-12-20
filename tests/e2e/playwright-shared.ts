@@ -1,10 +1,5 @@
-import path from "node:path";
-
-import {
-  defineConfig,
-  devices,
-  type PlaywrightTestConfig,
-} from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary-reporter.cjs";
 
@@ -19,13 +14,14 @@ import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary
 
 const DEFAULT_LOCAL_WORKERS = 1;
 const DEFAULT_WEB_SERVER_TIMEOUT_MS = 120_000;
+
 /**
  * Every assertion's timeout, stated rather than inherited from Playwright, so
  * that a wait which must cover a route's first compile in `next dev` says
  * so with its own timeout in the spec instead of hiding behind this one or
  * behind CI's retries (council round 1, A17).
  */
-const EXPECT_TIMEOUT_MS = 5_000;
+const EXPECT_TIMEOUT_MS = 5000;
 
 export interface BoneyardSurface {
   /** Workspace directory under apps/ that owns the dev server. */
@@ -79,6 +75,7 @@ function normalizeHostname(hostname: string): string {
 
 export function isLocalHostname(hostname: string): boolean {
   const normalized = normalizeHostname(hostname).replace(/^\[(.*)\]$/, "$1");
+
   return (
     normalized === "localhost" ||
     normalized === "127.0.0.1" ||
@@ -97,12 +94,14 @@ export function normalizeLocalBaseUrl(
 ): string {
   try {
     const parsed = new URL(baseUrl);
+
     if (!isLocalHostname(parsed.hostname)) {
       return baseUrl;
     }
 
     const port =
       parsed.port || String(parsed.protocol === "https:" ? 443 : defaultPort);
+
     return `http://localhost:${port}`;
   } catch {
     return `http://localhost:${defaultPort}`;
@@ -112,6 +111,7 @@ export function normalizeLocalBaseUrl(
 export function isLocalBaseUrl(baseUrl: string): boolean {
   try {
     const parsed = new URL(baseUrl);
+
     return isLocalHostname(parsed.hostname);
   } catch {
     return true;
@@ -120,6 +120,7 @@ export function isLocalBaseUrl(baseUrl: string): boolean {
 
 export function getWorkerCount(env: NodeJS.ProcessEnv = process.env): number {
   const envWorkers = Number(env.PLAYWRIGHT_WORKERS);
+
   if (Number.isFinite(envWorkers) && envWorkers > 0) {
     return envWorkers;
   }
@@ -164,6 +165,7 @@ export function devServerCommand(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const start = `bun run --cwd apps/${app} dev:playwright -- --port ${port} --hostname ${hostname}`;
+
   return env.CI
     ? start
     : `node tests/e2e/dev-server-lock.mjs ${app} ${port} ${hostname} && ${start}`;
@@ -175,10 +177,12 @@ function firstConfiguredEnvValue(
 ): string | undefined {
   for (const name of envVars) {
     const value = env[name];
+
     if (value) {
       return value;
     }
   }
+
   return undefined;
 }
 
@@ -187,6 +191,7 @@ export function resolveSurfaceBaseUrl(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const configured = firstConfiguredEnvValue(surface.baseUrlEnvVars, env);
+
   return normalizeLocalBaseUrl(
     configured || `http://localhost:${surface.defaultPort}`,
     surface.defaultPort,
@@ -204,14 +209,30 @@ export function defineBoneyardConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): PlaywrightTestConfig {
   const baseURL = resolveSurfaceBaseUrl(surface, env);
+
   const baseUrlConfigured = Boolean(
     firstConfiguredEnvValue(surface.baseUrlEnvVars, env),
   );
+
   const startLocalWebServer =
     isLocalBaseUrl(baseURL) &&
     !(surface.skipWebServerWhenBaseUrlConfigured && baseUrlConfigured);
 
-  return defineConfig({
+  const webServerEnv: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) {
+      webServerEnv[key] = value;
+    }
+  }
+
+  webServerEnv.E2E_AUTH_BYPASS = env.E2E_AUTH_BYPASS || "true";
+  webServerEnv.E2E_AUTH_TENANT_ID =
+    env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001";
+  // The E2E cookie is chosen by port for the default ports only.
+  webServerEnv.ASYM_E2E_AUTH_SURFACE = surface.app;
+
+  const config: PlaywrightTestConfig = {
     testDir: "./tests/e2e",
     testIgnore: ["**/n2-on-*.spec.ts", "**/public-release.spec.ts"],
     outputDir: `test-results/${surface.projectName}`,
@@ -219,13 +240,12 @@ export function defineBoneyardConfig(
     forbidOnly: !!env.CI,
     retries: env.CI ? 2 : 0,
     workers: getWorkerCount(env),
-    ...(surface.testTimeout ? { timeout: surface.testTimeout } : {}),
     expect: { timeout: EXPECT_TIMEOUT_MS },
     reporter: [
       ["list"],
-      ...playwrightSummaryReporters(path.resolve(__dirname, "..", "..")).map(
-        (file): [string] => [file],
-      ),
+      ...playwrightSummaryReporters(process.cwd()).map((file): [string] => [
+        file,
+      ]),
     ],
     use: {
       baseURL,
@@ -247,17 +267,16 @@ export function defineBoneyardConfig(
             env,
           ),
           url: baseURL,
-          env: {
-            ...env,
-            E2E_AUTH_BYPASS: env.E2E_AUTH_BYPASS || "true",
-            E2E_AUTH_TENANT_ID:
-              env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001",
-            // The E2E cookie is chosen by port for the default ports only.
-            ASYM_E2E_AUTH_SURFACE: surface.app,
-          } as Record<string, string>,
+          env: webServerEnv,
           reuseExistingServer: shouldReuseExistingServer(env),
           timeout: DEFAULT_WEB_SERVER_TIMEOUT_MS,
         }
       : undefined,
-  });
+  };
+
+  if (surface.testTimeout !== undefined) {
+    config.timeout = surface.testTimeout;
+  }
+
+  return defineConfig(config);
 }

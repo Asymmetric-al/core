@@ -8,6 +8,13 @@ import type {
   MissionControlUrgency,
 } from "./types";
 
+export interface MissionControlTaskEvent {
+  type: string;
+  issueType: MissionControlIssueType;
+  urgency: MissionControlUrgency;
+  linkedRecordCount: number;
+}
+
 export interface CreateMissionControlTaskInput {
   tenantId: string;
   source: string;
@@ -40,7 +47,7 @@ export interface CreateMissionControlTaskInput {
     ) => Promise<void>;
     appendEvent: (
       taskId: string,
-      event: Record<string, unknown>,
+      event: MissionControlTaskEvent,
     ) => Promise<void>;
   };
 }
@@ -53,12 +60,14 @@ export async function createMissionControlTask(
     defaultQueueId: input.queueId,
     mode: input.assignmentMode,
   });
+
   const urgency =
     input.urgency ??
     getSuggestedAttentionUrgency({
       issueType: input.issueType,
       firstSeenAt: new Date().toISOString(),
     });
+
   const taskId = await input.dependencies.insertTask({
     tenantId: input.tenantId,
     source: input.source,

@@ -1,3 +1,8 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
@@ -18,48 +23,36 @@ const database = vi.hoisted(() => ({
   error: null as { message: string; code: string } | null,
 }));
 
-const observed = vi.fn();
-function fakeClient() {
-  return {
-    from: (table: string) => {
-      observed(table);
-      const predicates: Array<(row: DatabaseRow) => boolean> = [];
-      const query = {
-        select: () => query,
-        eq: (key: keyof DatabaseRow, value: unknown) => {
-          predicates.push((row) => row[key] === value);
-          return query;
-        },
-        is: (key: keyof DatabaseRow, value: null) => {
-          predicates.push((row) => row[key] === value);
-          return query;
-        },
-        order: () => query,
-        then: (
-          resolve: (result: {
-            data: DatabaseRow[] | null;
-            error: typeof database.error;
-          }) => unknown,
-        ) =>
-          Promise.resolve(
-            resolve({
-              data: database.error
-                ? null
-                : database.rows.filter((row) =>
-                    predicates.every((predicate) => predicate(row)),
-                  ),
-              error: database.error,
-            }),
-          ),
-      };
-      return query;
-    },
-  };
-}
+const sessionClient = createFakeSupabaseClient(async (input) => {
+  const { pathname, searchParams } = postgrestRequestUrl(input);
+  const table = pathname.slice("/rest/v1/".length);
 
-const sessionClient = fakeClient() as unknown as Parameters<
-  typeof loadFieldPolicies
->[0]["sessionClient"];
+  if (database.error) {
+    return Response.json(database.error, { status: 400 });
+  }
+
+  const query = strictTableClient({ field_policies: database.rows }).from(
+    table,
+  );
+
+  for (const [column, term] of searchParams) {
+    if (column === "select") {
+      query.select(term);
+    } else if (term.startsWith("eq.")) {
+      query.eq(column, term.slice(3));
+    } else if (term === "is.null") {
+      query.is(column, null);
+    } else {
+      throw new Error(`Unsupported field policy filter ${column}`);
+    }
+  }
+
+  const { data } = await query;
+
+  return Response.json(data);
+});
+
+const observed = vi.spyOn(sessionClient, "from");
 
 function row(overrides: Partial<DatabaseRow> = {}): DatabaseRow {
   return {
@@ -108,11 +101,13 @@ describe("loadFieldPolicies request scope (WP2b, AL-2675; NR-56)", () => {
 describe("loadFieldPolicies static ceiling", () => {
   it("returns a typed policy for a classified whole column", async () => {
     database.rows = [row()];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "donors",
     });
+
     expect(policies.get("email")).toEqual({
       recordType: "donors",
       fieldKey: "email",
@@ -131,6 +126,7 @@ describe("loadFieldPolicies static ceiling", () => {
       surface: "donor",
       recordType: "donors",
     });
+
     expect({
       surface: policies.surface,
       recordType: policies.recordType,
@@ -148,57 +144,68 @@ describe("loadFieldPolicies static ceiling", () => {
         surface,
         recordType: "donors",
       });
+
       expect(operations(policies.get("future_private_column"))).toEqual(denied);
     },
   );
 
   it("leaves dotted keys inert even when an explicit positive row exists", async () => {
     database.rows = [row({ field_key: "address.street" })];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "donors",
     });
+
     expect(operations(policies.get("address.street"))).toEqual(denied);
   });
 
   it("reads a whole JSONB column without evaluating child keys", async () => {
     database.rows = [row({ field_key: "address" })];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "donors",
     });
+
     expect(policies.get("address")?.sensitivityCategory).toBe("contact");
   });
 
   it("does not infer child access from a positive whole-column policy", async () => {
     database.rows = [row({ field_key: "address" })];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "donors",
     });
+
     expect(operations(policies.get("address.street"))).toEqual(denied);
   });
 
   it("does not reuse policies from another record type", async () => {
     database.rows = [row()];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "profiles",
     });
+
     expect(operations(policies.get("email"))).toEqual(denied);
   });
 
   it("does not reuse policies from another surface", async () => {
     database.rows = [row()];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "missionary",
       recordType: "donors",
     });
+
     expect(operations(policies.get("email"))).toEqual(denied);
   });
 
@@ -212,11 +219,13 @@ describe("loadFieldPolicies static ceiling", () => {
         sensitivity_category: "public",
       }),
     ];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "future_surface_491",
       recordType: "donors",
     });
+
     expect(policies.get("display_name")).toEqual({
       recordType: "donors",
       fieldKey: "display_name",
@@ -233,11 +242,13 @@ describe("loadFieldPolicies static ceiling", () => {
     database.rows = [
       row({ field_key: "display_name", sensitivity_category: "public" }),
     ];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "future_surface_491",
       recordType: "donors",
     });
+
     expect(operations(policies.get("display_name"))).toEqual(denied);
   });
 
@@ -246,12 +257,14 @@ describe("loadFieldPolicies static ceiling", () => {
       row({ visible: false, editable: false }),
       row({ tenant_id: "tenant-491", exportable: true }),
     ];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "donors",
       tenantId: "tenant-491",
     });
+
     expect(operations(policies.get("email"))).toEqual(denied);
   });
 
@@ -259,22 +272,24 @@ describe("loadFieldPolicies static ceiling", () => {
     database.rows = [
       row({ sensitivity_category: "future_sensitive_category" }),
     ];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "donor",
       recordType: "donors",
     });
+
     expect(operations(policies.get("email"))).toEqual(denied);
   });
 
-  for (const fieldKey of [
+  describe.each([
     "stripe_charge_id",
     "stripe_customer_id",
     "stripe_subscription_id",
     "stripe_payment_intent_id",
     "stripe_payment_method_id",
     "stripe_refund_ids",
-  ]) {
+  ])("%s", (fieldKey) => {
     it.each(["donor", "missionary", "public", "export", "future_surface_491"])(
       `${fieldKey} cannot disclose through an erroneously permissive row on %s`,
       async (surface) => {
@@ -286,15 +301,17 @@ describe("loadFieldPolicies static ceiling", () => {
             sensitivity_category: "public",
           }),
         ];
+
         const policies = await loadFieldPolicies({
           sessionClient,
           surface,
           recordType: "donors",
         });
+
         expect(operations(policies.get(fieldKey))).toEqual(denied);
       },
     );
-  }
+  });
 
   it.each([
     "stripe_charge_id",
@@ -315,11 +332,13 @@ describe("loadFieldPolicies static ceiling", () => {
           sensitivity_category: "financial",
         }),
       ];
+
       const policies = await loadFieldPolicies({
         sessionClient,
         surface: "mission_control",
         recordType: "donations",
       });
+
       expect(policies.get(fieldKey)?.exportable ?? false).toBe(false);
     },
   );
@@ -334,19 +353,21 @@ describe("loadFieldPolicies static ceiling", () => {
         sensitivity_category: "financial",
       }),
     ];
+
     const policies = await loadFieldPolicies({
       sessionClient,
       surface: "mission_control",
       recordType: "donations",
     });
+
     expect(policies.get("stripe_refund_ids")?.editable ?? false).toBe(false);
   });
 
-  for (const recordType of [
+  describe.each([
     "receipts",
     "gift_receipt_records",
     "contribution_receipt_snapshots",
-  ]) {
+  ])("%s", (recordType) => {
     it.each([
       "mission_control",
       "donor",
@@ -373,13 +394,15 @@ describe("loadFieldPolicies static ceiling", () => {
             sensitivity_category: "financial",
           }),
         ];
+
         const policies = await loadFieldPolicies({
           sessionClient,
           surface,
           recordType,
         });
+
         expect(operations(policies.get("amount"))).toEqual(denied);
       },
     );
-  }
+  });
 });

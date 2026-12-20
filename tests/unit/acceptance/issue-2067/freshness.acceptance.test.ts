@@ -12,6 +12,8 @@
 
 import { describe, expect, it } from "vitest";
 
+import { isObject, isString } from "../../helpers/workflow-values";
+
 import { allowlistedOwner, authorizationFor } from "./command-harness";
 import {
   DOCUMENT_CUTOVER_ASSESSMENT_MAX_AGE_MS,
@@ -28,7 +30,7 @@ import {
 const COMPLETED_AT = new Date("2026-10-20T12:00:00.000Z");
 
 async function cleanAssessment() {
-  return assessDocumentCutoverEnvironment(
+  return await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture(), {
       now: () => COMPLETED_AT,
     }),
@@ -36,12 +38,10 @@ async function cleanAssessment() {
 }
 
 /** Approve a clean assessment `ageMs` after it completed; resolves to the rejection (or null). */
-async function approveAt(ageMs: number): Promise<unknown> {
+async function approveAt(ageMs: number) {
   const assessment = await cleanAssessment();
   const owner = allowlistedOwner();
-  // Loosely typed: the approval input shape changes in #2067 (no approver
-  // flag, provenance instead of attestation); only the freshness rule is
-  // under test here.
+
   const input = {
     assessment,
     owner: { ownerId: owner.id, ownerRole: owner.role },
@@ -58,21 +58,33 @@ async function approveAt(ageMs: number): Promise<unknown> {
     },
     store: new InMemoryDocumentCutoverProofStore(),
     now: () => new Date(COMPLETED_AT.getTime() + ageMs),
-  } as unknown as Parameters<typeof recordDocumentCutoverApproval>[0];
+  } satisfies Parameters<typeof recordDocumentCutoverApproval>[0] & {
+    approval: { approverId: string };
+    authorization: { allowedApproverIds: string[] };
+  };
+
   try {
     await recordDocumentCutoverApproval(input);
-    return null;
+
+    return { error: null };
   } catch (error) {
-    return error;
+    return { error };
   }
 }
 
-function isStaleRejection(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const { code, message } = error as { code?: unknown; message?: unknown };
+function isStaleRejection({
+  error,
+}: Awaited<ReturnType<typeof approveAt>>): boolean {
+  if (!isObject(error)) {
+    return false;
+  }
+
+  const code = "code" in error ? error.code : undefined;
+  const message = "message" in error ? error.message : undefined;
+
   return (
     code === "assessment_stale" ||
-    (typeof message === "string" && /stale|freshness/i.test(message))
+    (isString(message) && /stale|freshness/i.test(message))
   );
 }
 

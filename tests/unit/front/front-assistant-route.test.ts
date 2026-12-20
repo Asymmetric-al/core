@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -11,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { expectRefused, rawPathRequest } from "./donor-admission/fixtures";
 import {
   FRONT_ORIGIN_HEADER,
@@ -21,50 +23,16 @@ import {
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
-      const data =
-        args.p_host === "one.asymmetric.al"
-          ? [
-              {
-                tenant_id: "00000000-0000-0000-0000-000000000001",
-                site_id: "00000000-0000-4000-8000-000000000011",
-                generation: 1,
-                surfaces: ["website", "donor_account", "staff", "missionary"],
-                state: "active",
-                is_home: true,
-              },
-            ]
-          : [];
-      return { abortSignal: async () => ({ data, error: null }) };
-    },
-  }),
-}));
 
 const donorModule = await import("../../../apps/donor/proxy");
 
@@ -100,21 +68,24 @@ function frontRequest(
 ) {
   const host = options.host ?? "one.asymmetric.al";
   const withBody = method === "POST" || method === "PUT" || method === "PATCH";
+
   const request = new NextRequest(`https://${host}${path}`, {
     method,
     headers: {
       host,
-      ...(withBody ? { "content-type": "application/json" } : {}),
+      ...(withBody ? { "content-type": "application/json" } : undefined),
       ...options.headers,
     },
-    ...(withBody ? { body: "{}" } : {}),
+    body: withBody ? "{}" : undefined,
   });
+
   if (options.raw !== undefined) {
     Object.defineProperty(request.nextUrl, "pathname", {
       value: options.raw,
       configurable: true,
     });
   }
+
   return request;
 }
 
@@ -123,6 +94,7 @@ function forwarded(response: Response, name: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   vi.stubGlobal("fetch", network.fetchSpy);
   resetFrontConfigLogForTests();
   adminKey = freshKey();
@@ -138,7 +110,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  expect(network.reached.splice(0)).toEqual([]);
+  deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
@@ -180,6 +152,7 @@ describe("the front's five assistant routes under /admin/eve/v1/", () => {
       await expect(
         verifyFrontStamp(origin, "/admin", stamp, { key: missionaryKey }),
       ).resolves.toBe(false);
+
       for (const name of [
         "x-forwarded-host",
         "x-asym-front-extra",
@@ -239,6 +212,8 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
     const response = await donorModule.proxy(
       frontRequest(method, "/", { raw, headers: FORGED_HEADERS }),
     );
+
+    expect(network.fetchSpy).not.toHaveBeenCalled();
     await expectRefused(response, `${method} ${raw}`);
   });
 
@@ -251,6 +226,8 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
     const response = await donorModule.proxy(
       rawPathRequest("one.asymmetric.al", raw),
     );
+
+    expect(network.fetchSpy).not.toHaveBeenCalled();
     await expectRefused(response, raw);
   });
 });
@@ -281,7 +258,7 @@ describe("other dashboard paths are routed as today", () => {
   });
 
   it("refuses an allowed route on an unlisted name or with the configuration incomplete", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
     await expectRefused(
       await donorModule.proxy(
         frontRequest("POST", "/admin/eve/v1/session", {
@@ -295,10 +272,12 @@ describe("other dashboard paths are routed as today", () => {
       await donorModule.proxy(frontRequest("POST", "/admin/eve/v1/session")),
       "short admin key",
     );
+    expect(network.fetchSpy).not.toHaveBeenCalled();
   });
 
   it("sends nothing to a dashboard with the switch off (an /admin address now answers the donor app's reserved 404 instead of reaching its auth proxy: N3 rest PR 1, F2)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
     for (const [method, path] of [
       ["POST", "/admin/eve/v1/session"],
       ["GET", "/admin/eve/v1/health"],

@@ -9,6 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../../../packages/ui/components/shadcn/collapsible";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 import { mergeBaseUIClassName } from "../../../../packages/ui/lib/base-ui";
 
 afterEach(cleanup);
@@ -25,11 +26,15 @@ describe("Base UI className merging", () => {
     const callback = vi.fn((state: { open: boolean; disabled: boolean }) =>
       state.open ? "px-4 is-open" : undefined,
     );
+
     const className = mergeBaseUIClassName("px-2 baseline", callback);
     expect(callback).not.toHaveBeenCalled();
-    expect(typeof className).toBe("function");
-    if (typeof className !== "function")
+    expect(className).toBeTypeOf("function");
+
+    if (!isCallable(className)) {
       throw new Error("State callback was lost");
+    }
+
     const state = { open: true, disabled: false };
     expect(className(state)).toBe("baseline px-4 is-open");
     expect(callback).toHaveBeenCalledWith(state);
@@ -39,8 +44,8 @@ describe("Base UI className merging", () => {
   it("recomputes classes when Base UI state changes without breaking render refs or handlers", () => {
     const ref = createRef<HTMLButtonElement>();
     const renderedRef = createRef<HTMLButtonElement>();
-    const consumerClick = vi.fn();
-    const renderedClick = vi.fn();
+    const consumerClick = vi.fn<() => void>();
+    const renderedClick = vi.fn<() => void>();
     render(
       <Collapsible>
         <CollapsibleTrigger
@@ -51,14 +56,15 @@ describe("Base UI className merging", () => {
           onClick={consumerClick}
           render={
             <button
+              type="button"
               ref={renderedRef}
               className="rendered"
               onClick={renderedClick}
-            />
+            >
+              Toggle content
+            </button>
           }
-        >
-          Toggle content
-        </CollapsibleTrigger>
+        />
         <CollapsibleContent>Revealed content</CollapsibleContent>
       </Collapsible>,
     );
@@ -78,7 +84,7 @@ describe("Base UI className merging", () => {
   });
 
   it("preserves consumers' cancellation of Base UI event handling", () => {
-    const renderedClick = vi.fn();
+    const renderedClick = vi.fn<() => void>();
     render(
       <Collapsible>
         <CollapsibleTrigger
@@ -86,10 +92,12 @@ describe("Base UI className merging", () => {
             state.open ? "expanded" : "collapsed",
           )}
           onClick={(event) => event.preventBaseUIHandler()}
-          render={<button onClick={renderedClick} />}
-        >
-          Keep closed
-        </CollapsibleTrigger>
+          render={
+            <button type="button" onClick={renderedClick}>
+              Keep closed
+            </button>
+          }
+        />
         <CollapsibleContent>Hidden content</CollapsibleContent>
       </Collapsible>,
     );

@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 
+import { toJson } from "@asym/database/types";
+
 import type {
   AdminCrmReportCompleteness,
   CrmReportRow,
   CrmReportSlice,
+  Json,
+  JsonObject,
 } from "@asym/database/types";
 
 /** What a report group's source revision covers (F11(c), fix check G3). */
@@ -16,21 +20,33 @@ export type ReportGroupFacts = Readonly<{
   anonymous: boolean;
 }>;
 
+function isJsonObject(value: Json): value is JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /**
  * A value with every object's keys sorted, recursively, so the same values in
  * another key order serialize alike (re-check H5).
  */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value !== null && typeof value === "object")
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [
-          key,
-          canonical((value as Record<string, unknown>)[key]),
-        ]),
-    );
+function canonical(value: Json): Json {
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
+
+  if (isJsonObject(value)) {
+    const sorted: JsonObject = {};
+
+    for (const key of Object.keys(value).sort()) {
+      const entry = value[key];
+
+      if (entry !== undefined) {
+        sorted[key] = canonical(entry);
+      }
+    }
+
+    return sorted;
+  }
+
   return value;
 }
 
@@ -60,11 +76,12 @@ export function reportGroupRevision({
     row.donorCount,
     row.lastGiftAt,
     row.status,
-    JSON.stringify(canonical(row.metadata ?? null)),
+    JSON.stringify(canonical(toJson(row.metadata ?? null))),
     completeness.complete,
     completeness.includedGiftCount,
     completeness.donationLimit,
     anonymous,
   ];
+
   return createHash("sha256").update(JSON.stringify(tuple)).digest("hex");
 }

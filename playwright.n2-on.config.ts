@@ -1,5 +1,6 @@
-import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { defineConfig, devices } from "@playwright/test";
+
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -13,7 +14,7 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   reporter: [
     ["list"],
-    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...failureSummaryReporters(process.cwd()).map((file): [string] => [file]),
   ],
   use: {
     baseURL: process.env.N2_ON_BASE_URL,

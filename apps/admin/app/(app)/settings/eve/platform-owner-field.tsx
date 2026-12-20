@@ -11,11 +11,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { z } from "zod";
 
+import { runDetached } from "../../_lib/route-guards";
+
 import type { EveLaunchPermission } from "@asym/api/eve/launch-readiness";
 import type { EveLaunchOperator } from "@asym/api/eve/launch-readiness/operators";
 import type { SearchableSelectOption } from "@asym/ui/components/shadcn/searchable-select";
 
 const PLATFORM_OPERATORS_URL = "/api/admin/eve/launch-readiness/operators";
+
 const PLATFORM_OPERATORS_QUERY_KEY = [
   "admin",
   "eve",
@@ -24,8 +27,10 @@ const PLATFORM_OPERATORS_QUERY_KEY = [
 
 const NOT_AN_OPERATOR_TEXT =
   "Only a platform operator can grant launch permissions.";
+
 const LISTED_HINT =
   "Only platform operators who belong to this organization are listed.";
+
 const EMPTY_TEXT = "No platform operators belong to this organization.";
 
 export const LAUNCH_PERMISSION_LABELS: Record<
@@ -42,19 +47,22 @@ export const LAUNCH_PERMISSION_LABELS: Record<
   },
 };
 
-export const LAUNCH_PERMISSIONS = Object.keys(
-  LAUNCH_PERMISSION_LABELS,
-) as EveLaunchPermission[];
+export const LAUNCH_PERMISSIONS: EveLaunchPermission[] = [
+  "release.review",
+  "release.activate",
+];
 
 export function platformOperatorOption(
   operator: EveLaunchOperator,
 ): SearchableSelectOption {
   const name = operator.displayName?.trim();
   const email = operator.email?.trim();
+
   const label =
     name && email
       ? `${name} (${email})`
       : name || email || "Platform operator with no name or email on file";
+
   return { value: operator.id, label };
 }
 
@@ -83,17 +91,20 @@ async function loadPlatformOperators(): Promise<SearchableSelectOption[]> {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  const { ok, body } = await readJsonBody<unknown>(response);
+
+  const { ok, body } = await readJsonBody(response);
   const parsed = operatorsAnswerSchema.safeParse(body);
+
   if (!ok || !parsed.success) {
     throw new OperatorsReadError(response.status);
   }
+
   return parsed.data.operators
     .map(platformOperatorOption)
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function isRefusal(error: unknown): boolean {
+function isRefusal(error: Error): boolean {
   return error instanceof OperatorsReadError && error.status === 403;
 }
 
@@ -105,6 +116,7 @@ export function PlatformOwnerField({
   onProfileIdChange: (value: string) => void;
 }) {
   const hintId = useId();
+
   const people = useQuery({
     queryKey: PLATFORM_OPERATORS_QUERY_KEY,
     queryFn: loadPlatformOperators,
@@ -124,6 +136,7 @@ export function PlatformOwnerField({
 
   if (people.isError) {
     const isRetrying = people.isFetching;
+
     return (
       <div className="space-y-2">
         <Label htmlFor="eve-launch-profile">
@@ -137,7 +150,7 @@ export function PlatformOwnerField({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void people.refetch()}
+            onClick={() => runDetached(people.refetch())}
             disabled={isRetrying}
             focusableWhenDisabled
             aria-busy={isRetrying || undefined}
@@ -162,6 +175,7 @@ export function PlatformOwnerField({
   }
 
   const options = people.data ?? [];
+
   return (
     <div className="space-y-2">
       <Label id="eve-launch-profile-label" htmlFor="eve-launch-profile">

@@ -32,6 +32,54 @@ interface AutomationConditionRowProps {
   onRemove: () => void;
 }
 
+function defaultForKind(
+  kind: SupportAutomationCondition["kind"],
+): SupportAutomationCondition {
+  switch (kind) {
+    case "inbox_is": {
+      return { kind: "inbox_is", inboxId: "" };
+    }
+
+    case "label_includes": {
+      return { kind: "label_includes", labelId: "" };
+    }
+
+    case "from_domain_equals": {
+      return { kind: "from_domain_equals", domain: "" };
+    }
+
+    case "assignee_is_present": {
+      return { kind: "assignee_is_present", value: true };
+    }
+
+    case "is_overdue": {
+      return { kind: "is_overdue", value: true };
+    }
+
+    case "is_escalated": {
+      return { kind: "is_escalated", value: true };
+    }
+
+    case "subject_contains": {
+      return { kind: "subject_contains", value: "" };
+    }
+
+    case "body_contains": {
+      return { kind: "body_contains", value: "" };
+    }
+
+    default: {
+      const _exhaustive: never = kind;
+
+      return { kind: "subject_contains", value: "" };
+    }
+  }
+}
+
+function labelForKind(kind: SupportAutomationCondition["kind"]): string {
+  return AUTOMATION_CONDITION_LABELS[kind];
+}
+
 export function AutomationConditionRow({
   condition,
   index,
@@ -44,6 +92,7 @@ export function AutomationConditionRow({
   const errorId = React.useId();
   const row = `Condition ${index + 1}`;
   const kindLabel = labelForKind(condition.kind);
+
   const invalid = error
     ? { "aria-invalid": true, "aria-describedby": errorId }
     : {};
@@ -61,7 +110,9 @@ export function AutomationConditionRow({
         }))}
         value={condition.kind}
         onValueChange={(value) => {
-          if (value !== null) handleKindChange(value);
+          if (value !== null) {
+            handleKindChange(value);
+          }
         }}
       >
         <div className="min-w-50 flex-1">
@@ -91,7 +142,10 @@ export function AutomationConditionRow({
             }))}
             value={condition.inboxId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "inbox_is", inboxId: value });
             }}
             aria-label={`${row} inbox`}
@@ -111,7 +165,10 @@ export function AutomationConditionRow({
             }))}
             value={condition.labelId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "label_includes", labelId: value });
             }}
             aria-label={`${row} label`}
@@ -150,7 +207,7 @@ export function AutomationConditionRow({
               onChange({
                 kind: condition.kind,
                 value,
-              } as SupportAutomationCondition)
+              })
             }
             aria-label={`${row}: ${kindLabel}`}
           />
@@ -169,7 +226,7 @@ export function AutomationConditionRow({
               onChange({
                 kind: condition.kind,
                 value: event.target.value,
-              } as SupportAutomationCondition)
+              })
             }
             aria-label={`${row} word or phrase`}
             {...invalid}
@@ -195,35 +252,4 @@ export function AutomationConditionRow({
       ) : null}
     </li>
   );
-}
-
-function defaultForKind(
-  kind: SupportAutomationCondition["kind"],
-): SupportAutomationCondition {
-  switch (kind) {
-    case "inbox_is":
-      return { kind: "inbox_is", inboxId: "" };
-    case "label_includes":
-      return { kind: "label_includes", labelId: "" };
-    case "from_domain_equals":
-      return { kind: "from_domain_equals", domain: "" };
-    case "assignee_is_present":
-      return { kind: "assignee_is_present", value: true };
-    case "is_overdue":
-      return { kind: "is_overdue", value: true };
-    case "is_escalated":
-      return { kind: "is_escalated", value: true };
-    case "subject_contains":
-      return { kind: "subject_contains", value: "" };
-    case "body_contains":
-      return { kind: "body_contains", value: "" };
-    default: {
-      const _exhaustive: never = kind;
-      return { kind: "subject_contains", value: "" };
-    }
-  }
-}
-
-function labelForKind(kind: SupportAutomationCondition["kind"]): string {
-  return AUTOMATION_CONDITION_LABELS[kind];
 }

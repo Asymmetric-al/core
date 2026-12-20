@@ -6,7 +6,7 @@
  * the original verification, fork and gate contracts remain in force.
  */
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   SAME_REPO_GUARD,
@@ -38,7 +38,7 @@ import {
 const WORKFLOW_PATH = ".github/workflows/ci.yml";
 
 /** Complete job inventory, with the hosted-CI routing amendment. */
-const EXPECTED_RUNS_ON: Record<string, "ubuntu-latest" | "workflow-call"> = {
+const EXPECTED_RUNS_ON = {
   "compilation-plan": "ubuntu-latest",
   format: "ubuntu-latest",
   integrity: "ubuntu-latest",
@@ -50,7 +50,7 @@ const EXPECTED_RUNS_ON: Record<string, "ubuntu-latest" | "workflow-call"> = {
   "acceptance-tests": "ubuntu-latest",
   "ci-gate": "ubuntu-latest",
   "ci-gate-comment": "ubuntu-latest",
-};
+} satisfies Record<string, "ubuntu-latest" | "workflow-call">;
 
 /** Spec rev 3 line 358 — exact timeout-minutes for moved jobs in ci.yml. */
 const MOVED_JOBS = ["build", "test-unit"] as const;
@@ -69,37 +69,50 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
   const jobs = loadWorkflowJobs(WORKFLOW_PATH);
   const jobIds = Object.keys(jobs).sort();
 
+  function requiredJob(id: string) {
+    const job = jobs[id];
+
+    if (job === undefined) {
+      throw new Error(`missing job ${id}`);
+    }
+
+    return job;
+  }
+
   it("includes exactly the spec job inventory (no missing/extra jobs)", () => {
     expect(jobIds).toEqual(Object.keys(EXPECTED_RUNS_ON).sort());
   });
 
   describe("(a) complete hosted runner mapping", () => {
-    for (const [jobId, expected] of Object.entries(EXPECTED_RUNS_ON)) {
-      it(`${jobId} → ${expected}`, () => {
-        const job = jobs[jobId];
-        expect(job, `missing job ${jobId}`).toBeDefined();
+    it.each(Object.entries(EXPECTED_RUNS_ON))("%s → %s", (jobId, expected) => {
+      const job = requiredJob(jobId);
+      expect(job, `missing job ${jobId}`).toBeDefined();
 
-        if (expected === "workflow-call") {
-          expect(job.uses).toBe("./.github/workflows/shadscan.yml");
-          expect(job["runs-on"]).toBeUndefined();
-          return;
-        }
+      const runsOn = jobRunsOn(job);
 
-        const runsOn = jobRunsOn(job);
-        expect(isHostedUbuntuLatest(runsOn)).toBe(true);
-        expect(isForkAwareRunsOnExpression(runsOn)).toBe(false);
-      });
-    }
+      const observed =
+        expected === "workflow-call"
+          ? [job.uses, job["runs-on"]]
+          : [isHostedUbuntuLatest(runsOn), isForkAwareRunsOnExpression(runsOn)];
+
+      const wanted =
+        expected === "workflow-call"
+          ? ["./.github/workflows/shadscan.yml", undefined]
+          : [true, false];
+
+      expect(observed).toStrictEqual(wanted);
+    });
   });
 
   describe("(b) required check names unchanged (job id = GitHub check name)", () => {
-    for (const checkId of REQUIRED_CHECK_JOB_IDS) {
-      it(`job id ${checkId} exists and has no check-renaming name:`, () => {
-        const job = jobs[checkId];
+    it.each(REQUIRED_CHECK_JOB_IDS)(
+      "job id %s exists and has no check-renaming name:",
+      (checkId) => {
+        const job = requiredJob(checkId);
         expect(job).toBeDefined();
         expect(job.name).toBeUndefined();
-      });
-    }
+      },
+    );
 
     it("required migrate/smoke/e2e-smoke-gate are out of scope for ci.yml", () => {
       expect(jobs.migrate).toBeUndefined();
@@ -109,29 +122,32 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
   });
 
   describe("(c) timeout-minutes on moved jobs only (spec rev 3 §3 / line 358)", () => {
-    for (const jobId of MOVED_JOBS) {
-      it(`${jobId} has timeout-minutes per moved-job rules`, () => {
+    it.each(MOVED_JOBS)(
+      "%s has timeout-minutes per moved-job rules",
+      (jobId) => {
         expect(() =>
           assertMovedJobTimeoutMinutes(
             jobId,
-            jobs[jobId],
+            requiredJob(jobId),
             MOVED_JOB_EXACT_TIMEOUT_MINUTES,
           ),
         ).not.toThrow();
-      });
-    }
+      },
+    );
   });
 
   describe("(d) checkout persist-credentials: false on moved jobs", () => {
-    for (const jobId of MOVED_JOBS) {
-      it(`${jobId} checkouts set persist-credentials: false`, () => {
-        const checkouts = checkoutSteps(jobs[jobId]);
+    it.each(MOVED_JOBS)(
+      "%s checkouts set persist-credentials: false",
+      (jobId) => {
+        const checkouts = checkoutSteps(requiredJob(jobId));
         expect(checkouts.length).toBeGreaterThan(0);
+
         for (const step of checkouts) {
           expect(step.with?.["persist-credentials"]).toBe(false);
         }
-      });
-    }
+      },
+    );
   });
 
   describe("(e) same-repo guard G on moved non-required jobs", () => {
@@ -142,7 +158,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
     });
 
     it("build combines existing compilation if with the exact guard G, parenthesized", () => {
-      const expr = stripExpressionWrapper(ifExpression(jobs.build));
+      const expr = stripExpressionWrapper(ifExpression(requiredJob("build")));
       expect(expr).toContain(
         "needs.compilation-plan.outputs.requested == 'true'",
       );
@@ -154,7 +170,10 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
     });
 
     it("test-unit if is exactly guard G", () => {
-      const expr = stripExpressionWrapper(ifExpression(jobs["test-unit"]));
+      const expr = stripExpressionWrapper(
+        ifExpression(requiredJob("test-unit")),
+      );
+
       expect(expr).toBe(SAME_REPO_GUARD);
       expect(containsSameRepoGuard(expr)).toBe(true);
     });
@@ -179,35 +198,38 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
       overrides: Record<string, string>,
       requested: "true" | "false" = "true",
     ) =>
-      executeCiGateResultsStep(jobs["ci-gate"], {
+      executeCiGateResultsStep(requiredJob("ci-gate"), {
         results: { ...allSuccess(), ...overrides },
         outputs: { "compilation-plan": { requested } },
       });
 
     it("ci-gate uses if: always()", () => {
-      expect(isAlwaysExpression(ifExpression(jobs["ci-gate"]))).toBe(true);
+      expect(isAlwaysExpression(ifExpression(requiredJob("ci-gate")))).toBe(
+        true,
+      );
     });
 
     it("ci-gate needs include heavy jobs build and test-unit", () => {
-      const needs = needsList(jobs["ci-gate"]);
+      const needs = needsList(requiredJob("ci-gate"));
       expect(needs).toContain("build");
       expect(needs).toContain("test-unit");
     });
 
     it("ci-gate step invokes node scripts/verify/ci-build-policy.mjs --gate", () => {
-      const step = findCiGateResultsStep(jobs["ci-gate"]);
+      const step = findCiGateResultsStep(requiredJob("ci-gate"));
       expect(step, "ci-gate step with env.CI_RESULTS").toBeDefined();
       expect(normalizeWorkflowExpression(step?.run ?? "")).toBe(
         "node scripts/verify/ci-build-policy.mjs --gate",
       );
-      expect(findCiGatePolicyStep(jobs["ci-gate"])).toBe(step);
+      expect(findCiGatePolicyStep(requiredJob("ci-gate"))).toBe(step);
     });
 
     it("ci-gate CI_RESULTS is built from needs.*.result for every gate need", () => {
-      const step = findCiGateResultsStep(jobs["ci-gate"]);
+      const step = findCiGateResultsStep(requiredJob("ci-gate"));
       expect(step).toBeDefined();
-      expect(ciGateStepReferencesNeedResults(step!, CI_GATE_NEEDS)).toBe(true);
-      expect(String(step?.env?.CI_BUILD_REQUESTED ?? "")).toMatch(
+      assert.isDefined(step);
+      expect(ciGateStepReferencesNeedResults(step, CI_GATE_NEEDS)).toBe(true);
+      expect(step.env?.CI_BUILD_REQUESTED).toMatch(
         /\$\{\{\s*needs\.compilation-plan\.outputs\.requested\s*\}\}/,
       );
     });
@@ -227,24 +249,31 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
         { build: "skipped", "test-unit": "skipped" },
         "false",
       );
+
       expect(result.status, result.stdout + result.stderr).not.toBe(0);
     });
 
-    for (const heavy of ["build", "test-unit"] as const) {
-      for (const outcome of ["skipped", "failure", "cancelled"] as const) {
-        it(`executing the ci-gate step fails when ${heavy} is ${outcome} (compilation requested)`, () => {
-          const result = runGate({ [heavy]: outcome });
-          expect(result.status, result.stdout + result.stderr).not.toBe(0);
-        });
-      }
-    }
+    it.each(
+      (["build", "test-unit"] as const).flatMap((heavy) =>
+        (["skipped", "failure", "cancelled"] as const).map(
+          (outcome) => [heavy, outcome] as const,
+        ),
+      ),
+    )(
+      "executing the ci-gate step fails when %s is %s (compilation requested)",
+      (heavy, outcome) => {
+        const result = runGate({ [heavy]: outcome });
+        expect(result.status, result.stdout + result.stderr).not.toBe(0);
+      },
+    );
 
-    for (const need of CI_GATE_NEEDS) {
-      it(`executing the ci-gate step fails when ${need} failed (result is wired from needs)`, () => {
+    it.each(CI_GATE_NEEDS)(
+      "executing the ci-gate step fails when %s failed (result is wired from needs)",
+      (need) => {
         const result = runGate({ [need]: "failure" });
         expect(result.status, result.stdout + result.stderr).not.toBe(0);
-      });
-    }
+      },
+    );
 
     it("executing the ci-gate step passes when build was legitimately skipped (no compilation requested)", () => {
       const result = runGate({ build: "skipped" }, "false");
@@ -253,7 +282,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
 
     it("ci-gate fails closed when build and test-unit were skipped with compilation requested", () => {
       expect(
-        ciGateFailsClosedWhenHeavyNeedsSkippedOnFork(jobs["ci-gate"], [
+        ciGateFailsClosedWhenHeavyNeedsSkippedOnFork(requiredJob("ci-gate"), [
           "build",
           "test-unit",
         ]),
@@ -266,31 +295,35 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
   });
 
   describe("fork safety: hosted jobs retain the original trust boundary", () => {
-    const selfHosted = jobIds.filter((jobId) => isSelfHostedJob(jobs[jobId]));
+    const selfHosted = jobIds.filter((jobId) =>
+      isSelfHostedJob(requiredJob(jobId)),
+    );
 
     it("discovery finds no self-hosted jobs; both former local jobs are present and literal hosted", () => {
       expect(selfHosted).toEqual([]);
+
       for (const jobId of MOVED_JOBS) {
-        expect(jobs[jobId]).toBeDefined();
-        expect(jobRunsOn(jobs[jobId])).toBe("ubuntu-latest");
+        expect(requiredJob(jobId)).toBeDefined();
+        expect(jobRunsOn(requiredJob(jobId))).toBe("ubuntu-latest");
       }
     });
 
-    for (const jobId of ["build", "test-unit"]) {
-      it(`${jobId}: fork events skip it; same-repo events use hosted Ubuntu`, () => {
-        const report = analyzeSelfHostedForkSafety(jobs[jobId]);
+    it.each(["build", "test-unit"])(
+      "%s: fork events skip it; same-repo events use hosted Ubuntu",
+      (jobId) => {
+        const report = analyzeSelfHostedForkSafety(requiredJob(jobId));
         expect(report.problems).toEqual([]);
         expect(report.runsForSomeSameRepo).toBe(true);
         expect(report.forkReachable).toBe(false);
-      });
-    }
+      },
+    );
   });
 
   describe("negative: fork-aware runs-on belongs in ci-integration, not ci.yml", () => {
     it("no ci.yml job uses fork-aware runs-on (migrate/smoke are in PR B)", () => {
       for (const jobId of jobIds) {
         expect(
-          isForkAwareRunsOnExpression(jobRunsOn(jobs[jobId])),
+          isForkAwareRunsOnExpression(jobRunsOn(requiredJob(jobId))),
           `${jobId} must not use fork-aware runs-on in PR A`,
         ).toBe(false);
       }

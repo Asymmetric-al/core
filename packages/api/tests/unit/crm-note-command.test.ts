@@ -19,7 +19,7 @@ const actor: ActorContext = {
   userId: "user-from-session",
 };
 
-function stored(overrides: Record<string, unknown> = {}) {
+function stored() {
   return {
     author_name: "Mission Control",
     author_profile_id: "profile-from-session",
@@ -34,7 +34,6 @@ function stored(overrides: Record<string, unknown> = {}) {
     title: "Meeting",
     updated_at: "2026-11-23T00:00:00.000Z",
     visibility: "standard",
-    ...overrides,
   };
 }
 
@@ -52,6 +51,7 @@ describe("createMissionControlCrmNote", () => {
     const supabase = client({
       data: { note: stored(), commandLogId: "log-1", duplicate: false },
     });
+
     const response = await createMissionControlCrmNote({
       actor,
       idempotencyKey: KEY,
@@ -65,6 +65,7 @@ describe("createMissionControlCrmNote", () => {
       requestId: REQUEST,
       supabase,
     });
+
     expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith("create_crm_note", {
       p_body: "Summary",
       p_idempotency_key: KEY,
@@ -87,6 +88,7 @@ describe("createMissionControlCrmNote", () => {
     const supabase = client({
       data: { note: stored(), commandLogId: "log-1", duplicate: true },
     });
+
     const response = await createMissionControlCrmNote({
       actor,
       idempotencyKey: KEY,
@@ -94,6 +96,7 @@ describe("createMissionControlCrmNote", () => {
       requestId: REQUEST,
       supabase,
     });
+
     expect(response).toMatchObject({
       commandLogId: "log-1",
       duplicate: true,
@@ -109,6 +112,7 @@ describe("createMissionControlCrmNote", () => {
           "tenant_guard: a restricted CRM note needs the tenant-administrator flag",
       },
     });
+
     await expect(
       createMissionControlCrmNote({
         actor,
@@ -163,7 +167,7 @@ describe("createMissionControlCrmNote", () => {
   });
 
   it("fails without a stored note or log ID", async () => {
-    for (const data of [null, { note: stored() }, { commandLogId: "log-1" }])
+    for (const data of [null, { note: stored() }, { commandLogId: "log-1" }]) {
       await expect(
         createMissionControlCrmNote({
           actor,
@@ -172,6 +176,7 @@ describe("createMissionControlCrmNote", () => {
           supabase: client({ data }),
         }),
       ).rejects.toThrow("Failed to save CRM note.");
+    }
   });
 
   it("refuses a blank title or body before calling the database", async () => {

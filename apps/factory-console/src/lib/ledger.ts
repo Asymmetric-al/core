@@ -3,6 +3,9 @@
 // dispositions, selection, factory and scope requests, chat proposals,
 // attention and analysis) and sent to the browser one page at a time. Nothing
 // here is inferred: a fact the pack does not record is labeled as such.
+import { z } from "zod";
+
+import { isNonZero } from "./contracts";
 import { unverifiedReason } from "./performance";
 
 import type {
@@ -32,6 +35,7 @@ export type LedgerInput = {
 
 function time(value: string | null | undefined) {
   const parsed = value ? Date.parse(value) : Number.NaN;
+
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
@@ -45,7 +49,10 @@ function newestFirst<Row extends { at: string | null; id: string }>(
 }
 
 function clip(value: string | null | undefined, size = 1200) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   return value.length > size ? `${value.slice(0, size)}…` : value;
 }
 
@@ -53,43 +60,58 @@ function capitalize(value: string) {
   return value ? `${value[0].toUpperCase()}${value.slice(1)}` : value;
 }
 
+const admissionSchema = z.object({ summary: z.string() });
+
 /** The pack records the admission reason as JSON; keep its summary. */
 function admission(raw: string | null | undefined): string | null {
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
+
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "summary" in parsed) {
-      const { summary } = parsed as { summary: unknown };
-      if (typeof summary === "string" && summary.trim()) return summary;
+    const parsed = admissionSchema.safeParse(JSON.parse(raw));
+
+    if (parsed.success && parsed.data.summary.trim()) {
+      return parsed.data.summary;
     }
   } catch {
     // A plain-text reason.
   }
+
   return raw;
 }
 
 function feedbackSource(id: string) {
   const check = /^check-(\d+)$/.exec(id);
-  if (check)
+
+  if (check) {
     return {
       kind: "check" as const,
       label: `GitHub check run ${check[1]}`,
       id: check[1],
     };
+  }
+
   const review = /^review-(\d+)$/.exec(id);
-  if (review)
+
+  if (review) {
     return {
       kind: "review" as const,
       label: `GitHub review ${review[1]}`,
       id: review[1],
     };
+  }
+
   const comment = /^comment-(\d+)$/.exec(id);
-  if (comment)
+
+  if (comment) {
     return {
       kind: "comment" as const,
       label: `PR comment ${comment[1]}`,
       id: comment[1],
     };
+  }
+
   return { kind: "thread" as const, label: `Review thread ${id}`, id };
 }
 
@@ -100,14 +122,25 @@ function feedbackLink(
   repository: string | null,
 ): string | null {
   const source = feedbackSource(id);
-  if (source.kind === "check")
+
+  if (source.kind === "check") {
     return repository
       ? `https://github.com/${repository}/runs/${source.id}`
       : null;
-  if (!prUrl) return null;
-  if (source.kind === "review")
+  }
+
+  if (!prUrl) {
+    return null;
+  }
+
+  if (source.kind === "review") {
     return `${prUrl}#pullrequestreview-${source.id}`;
-  if (source.kind === "comment") return `${prUrl}#issuecomment-${source.id}`;
+  }
+
+  if (source.kind === "comment") {
+    return `${prUrl}#issuecomment-${source.id}`;
+  }
+
   return prUrl;
 }
 
@@ -127,6 +160,7 @@ export const HISTORY_KINDS = [
   "recommendation",
   "analysis",
 ] as const;
+
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export type HistoryEvent = {
@@ -143,16 +177,16 @@ export type HistoryEvent = {
   link: string | null;
 };
 
-const OPERATION_TEXT: Record<string, string> = {
-  "pause-intake": "pause intake",
-  "resume-intake": "resume intake",
-  drain: "drain the factory",
-  stop: "stop the factory",
-  resume: "resume the factory",
-  "hold-merge": "hold merges",
-  "release-merge": "release the merge hold",
-  "assign-scope": "assign a scope",
-};
+const OPERATION_TEXT = new Map([
+  ["pause-intake", "pause intake"],
+  ["resume-intake", "resume intake"],
+  ["drain", "drain the factory"],
+  ["stop", "stop the factory"],
+  ["resume", "resume the factory"],
+  ["hold-merge", "hold merges"],
+  ["release-merge", "release the merge hold"],
+  ["assign-scope", "assign a scope"],
+]);
 
 function proposalText(
   operation: NonNullable<ChatDoc["messages"][number]["operation"]>,
@@ -161,21 +195,31 @@ function proposalText(
     ["hold", "release", "retry", "reopen", "reprioritize"].includes(
       operation.kind,
     )
-  )
+  ) {
     return `${operation.kind} #${operation.issue}`;
-  if (operation.kind === "assign-scope")
+  }
+
+  if (operation.kind === "assign-scope") {
     return `assign a scope of ${operation.issues.map((issue) => `#${issue}`).join(", ") || "no issues"}`;
-  return OPERATION_TEXT[operation.kind] ?? operation.kind;
+  }
+
+  return OPERATION_TEXT.get(operation.kind) ?? operation.kind;
 }
 
 /** The policy and profile re-binding a retry, reopen or release recorded. */
 export function rebindText(request: WorkItem["requests"][number]) {
   const parts: string[] = [];
-  if (request.policy)
+
+  if (request.policy) {
     parts.push(
       `policy ${request.policy.from.slice(0, 12)} → ${request.policy.to.slice(0, 12)}`,
     );
-  if (request.profileRebound) parts.push("owner profile re-bound");
+  }
+
+  if (request.profileRebound) {
+    parts.push("owner profile re-bound");
+  }
+
   return parts.length
     ? `Re-bound to the installed release: ${parts.join("; ")}.`
     : null;
@@ -185,19 +229,32 @@ type Disposition = FeedbackDoc["dispositions"][string];
 
 /** Samson's action with an accepted fix's state. */
 export function dispositionResult(disposition: Disposition) {
-  if (disposition.status === "fixed") return `${disposition.action} (fixed)`;
-  if (disposition.status === "fix-pending")
+  if (disposition.status === "fixed") {
+    return `${disposition.action} (fixed)`;
+  }
+
+  if (disposition.status === "fix-pending") {
     return `${disposition.action} (fix pending)`;
+  }
+
   return disposition.action;
 }
 
+function fixState(disposition: Disposition) {
+  if (disposition.status === "fixed") {
+    return `Fixed in ${disposition.fixedIn ? disposition.fixedIn.slice(0, 12) : "an unrecorded head"}`;
+  }
+
+  if (disposition.status === "fix-pending") {
+    return "Fix pending: no fixing head has been published yet";
+  }
+
+  return null;
+}
+
 function dispositionDetail(disposition: Disposition) {
-  const state =
-    disposition.status === "fixed"
-      ? `Fixed in ${disposition.fixedIn ? disposition.fixedIn.slice(0, 12) : "an unrecorded head"}`
-      : disposition.status === "fix-pending"
-        ? "Fix pending: no fixing head has been published yet"
-        : null;
+  const state = fixState(disposition);
+
   return [disposition.reason, state].filter(Boolean).join("\n") || null;
 }
 
@@ -205,13 +262,31 @@ const OUTSIDE = "Merged outside the factory";
 
 function verification(item: WorkItem) {
   const reason = unverifiedReason(item);
+
   return reason
     ? `Not verified: ${reason}`
     : "Verified: CLEAR reviews and PASS final acceptance bound to the published head";
 }
 
+function roundKind(outcome: string): HistoryKind {
+  if (outcome === "PR_READY" || outcome === "MERGED") {
+    return "delivery";
+  }
+
+  return outcome === "BLOCKED" ? "blocked" : "round";
+}
+
+function appliedText(applied: boolean | null | undefined) {
+  if (applied === true) {
+    return "applied";
+  }
+
+  return applied === false ? "not applied" : "unknown";
+}
+
 export function historyEvents(input: LedgerInput): HistoryEvent[] {
   const events: HistoryEvent[] = [];
+
   const push = (
     event: Omit<HistoryEvent, "sources" | "link"> &
       Partial<Pick<HistoryEvent, "sources" | "link">>,
@@ -260,13 +335,10 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       run: null,
     });
     const last = item.history.at(-1);
+
     for (const entry of item.history) {
-      const kind: HistoryKind =
-        entry.outcome === "PR_READY" || entry.outcome === "MERGED"
-          ? "delivery"
-          : entry.outcome === "BLOCKED"
-            ? "blocked"
-            : "round";
+      const kind = roundKind(entry.outcome);
+
       const blocker =
         kind === "blocked" && entry === last && item.blocker
           ? [
@@ -276,14 +348,17 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
                 : null,
             ]
           : [];
+
       const verified =
         kind === "delivery" && entry === last && entry.outcome === item.status
           ? [verification(item)]
           : [];
+
       const outside =
         entry.external && !entry.summary?.startsWith(OUTSIDE)
           ? [`${OUTSIDE}: the factory did not perform this merge.`]
           : [];
+
       push({
         id: `round:${issue}:${entry.round}:${entry.run}:${entry.at}`,
         at: entry.at,
@@ -300,7 +375,8 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
         link: kind === "delivery" ? prUrl : null,
       });
     }
-    for (const request of item.requests)
+
+    for (const request of item.requests) {
       push({
         id: `direction:${issue}:${request.id}`,
         at: request.at,
@@ -312,9 +388,11 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
         outcome: null,
         run: null,
       });
+    }
+
     for (const [id, disposition] of Object.entries(
       input.feedback.get(issue)?.dispositions ?? {},
-    ))
+    )) {
       push({
         id: `disposition:${issue}:${id}`,
         at: disposition.at,
@@ -327,9 +405,10 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
         run: disposition.run ?? null,
         link: feedbackLink(id, prUrl, input.repository),
       });
+    }
   }
 
-  for (const request of input.factory?.requests ?? [])
+  for (const request of input.factory?.requests ?? []) {
     push({
       id: `direction:factory:${request.id}`,
       at: request.at,
@@ -341,7 +420,9 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: null,
       run: null,
     });
-  for (const request of input.scope?.requests ?? [])
+  }
+
+  for (const request of input.scope?.requests ?? []) {
     push({
       id: `direction:scope:${request.id}`,
       at: request.at,
@@ -354,10 +435,11 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: null,
       run: null,
     });
+  }
 
-  for (const { id, doc } of input.chats)
+  for (const { id, doc } of input.chats) {
     for (const message of doc.messages) {
-      if (message.role === "operator")
+      if (message.role === "operator") {
         push({
           id: `direction:chat:${id}:${message.request ?? message.at}`,
           at: message.at,
@@ -369,10 +451,11 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
           outcome: null,
           run: null,
         });
-      else if (message.operation) {
+      } else if (message.operation) {
         const applied = message.request
           ? input.proposals.get(`${id}/${message.request}`)
           : undefined;
+
         push({
           id: `proposal:${id}:${message.request ?? message.at}`,
           at: message.at,
@@ -382,18 +465,14 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
           detail: clip(message.operation.reason, 600),
           sources: message.sources ?? [],
           actor: "Samson (chat)",
-          outcome:
-            applied === true
-              ? "applied"
-              : applied === false
-                ? "not applied"
-                : "unknown",
+          outcome: appliedText(applied),
           run: message.run ?? null,
         });
       }
     }
+  }
 
-  for (const item of input.attention)
+  for (const item of input.attention) {
     push({
       id: `recommendation:${item.fingerprint}:${item.at}`,
       at: item.at,
@@ -410,7 +489,9 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: item.status,
       run: item.report ?? null,
     });
-  for (const report of input.analysis)
+  }
+
+  for (const report of input.analysis) {
     push({
       id: `analysis:${report.run}`,
       at: report.at,
@@ -424,6 +505,8 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: report.status,
       run: report.run,
     });
+  }
+
   return newestFirst(events);
 }
 
@@ -440,6 +523,7 @@ export const EVIDENCE_CATEGORIES = [
   "repair",
   "failure",
 ] as const;
+
 export type EvidenceCategory = (typeof EVIDENCE_CATEGORIES)[number];
 
 export type EvidenceRow = {
@@ -458,15 +542,17 @@ export type EvidenceRow = {
   link: string | null;
 };
 
-const REVIEWER_NAMES: Record<string, string> = {
-  micaiah: "Micaiah",
-  luke: "Luke",
-};
-const RETURNS: Record<string, string> = {
-  repair: "Bezalel (repair)",
-  oracle: "Ezra (acceptance correction)",
-  review: "Micaiah and Luke (review only)",
-};
+const REVIEWER_NAMES = new Map([
+  ["micaiah", "Micaiah"],
+  ["luke", "Luke"],
+]);
+
+const RETURNS = new Map([
+  ["repair", "Bezalel (repair)"],
+  ["oracle", "Ezra (acceptance correction)"],
+  ["review", "Micaiah and Luke (review only)"],
+]);
+
 const TERMINAL = new Set(["PR_READY", "MERGED", "BLOCKED", "stopped"]);
 
 function items(count: number) {
@@ -475,12 +561,14 @@ function items(count: number) {
 
 export function evidenceRows(input: LedgerInput): EvidenceRow[] {
   const rows: EvidenceRow[] = [];
+
   for (const item of input.items) {
     const issue = item.issue;
     const head = item.head ?? null;
     const revision = item.acceptance?.revision ?? null;
     const prHead = item.pr?.head ?? null;
     const prUrl = item.pr?.url ?? null;
+
     const bound = (
       candidate: string | null | undefined,
       acceptance?: string | null,
@@ -490,13 +578,13 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           (!acceptance || !revision || acceptance === revision)
         : null;
 
-    for (const [name, review] of Object.entries(item.reviews ?? {}))
+    for (const [name, review] of Object.entries(item.reviews ?? {})) {
       rows.push({
         id: `review:${issue}:${name}`,
         issue,
         at: review.sealedAt,
         category: "internal-review",
-        source: REVIEWER_NAMES[name] ?? capitalize(name),
+        source: REVIEWER_NAMES.get(name) ?? capitalize(name),
         result:
           review.cleared && review.decision === "CLEAR"
             ? "CLEAR (findings cleared by assessment)"
@@ -514,14 +602,17 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
         run: review.run,
         link: null,
       });
+    }
 
     if (item.final) {
       const passed = item.final.criteria.filter(
         (criterion) => criterion.result === "PASS",
       );
+
       const failing = item.final.criteria.filter(
         (criterion) => criterion.result !== "PASS",
       );
+
       rows.push({
         id: `final:${issue}`,
         issue,
@@ -547,7 +638,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
       });
     }
 
-    if (item.acceptance?.checks.length)
+    if (item.acceptance && item.acceptance.checks.length > 0) {
       rows.push({
         id: `prescribed:${issue}`,
         issue,
@@ -561,7 +652,9 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
         run: item.acceptance.run,
         link: null,
       });
-    if (item.pr?.publishedAt)
+    }
+
+    if (item.pr?.publishedAt) {
       rows.push({
         id: `prepush:${issue}`,
         issue,
@@ -576,6 +669,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
         run: null,
         link: prUrl,
       });
+    }
 
     for (const [id, disposition] of Object.entries(
       input.feedback.get(issue)?.dispositions ?? {},
@@ -601,9 +695,11 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
     const repair = item.brief?.repair;
     const latest = item.history.at(-1);
     const repairAt = latest?.at ?? item.updatedAt;
+
     if (repair) {
       const from = repair.source ? `From ${repair.source}.` : null;
-      if (repair.acceptance.length)
+
+      if (repair.acceptance.length) {
         rows.push({
           id: `repair:${issue}:acceptance`,
           issue,
@@ -617,7 +713,9 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: latest?.run ?? null,
           link: null,
         });
-      if (repair.implementation.length)
+      }
+
+      if (repair.implementation.length) {
         rows.push({
           id: `repair:${issue}:implementation`,
           issue,
@@ -633,7 +731,9 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: latest?.run ?? null,
           link: null,
         });
-      if (repair.reviewOnly)
+      }
+
+      if (repair.reviewOnly) {
         rows.push({
           id: `repair:${issue}:review`,
           issue,
@@ -647,17 +747,21 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: latest?.run ?? null,
           link: null,
         });
+      }
     }
 
     for (const entry of item.history) {
       const isLatest = entry === latest;
-      if (entry.outcome === "continue" && entry.next && RETURNS[entry.next])
+
+      const returnedTo = entry.next ? RETURNS.get(entry.next) : undefined;
+
+      if (entry.outcome === "continue" && returnedTo) {
         rows.push({
           id: `return:${issue}:${entry.round}:${entry.run}`,
           issue,
           at: entry.at,
           category: "repair",
-          source: `Round ${entry.round} returned to ${RETURNS[entry.next]}`,
+          source: `Round ${entry.round} returned to ${returnedTo}`,
           result: "returned",
           candidate: null,
           current: isLatest && !TERMINAL.has(item.status),
@@ -665,7 +769,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: entry.run,
           link: null,
         });
-      else if (entry.outcome === "BLOCKED")
+      } else if (entry.outcome === "BLOCKED") {
         rows.push({
           id: `blocked:${issue}:${entry.round}:${entry.run}`,
           issue,
@@ -687,7 +791,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: entry.run,
           link: null,
         });
-      else if (entry.summary && /^Node \S+ failed/.test(entry.summary))
+      } else if (entry.summary && /^Node \S+ failed/.test(entry.summary)) {
         rows.push({
           id: `nodefailed:${issue}:${entry.round}:${entry.run}`,
           issue,
@@ -701,8 +805,10 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: entry.run,
           link: null,
         });
+      }
     }
   }
+
   return newestFirst(rows);
 }
 
@@ -711,8 +817,12 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
 // ---------------------------------------------------------------------------
 
 function matches(haystack: (string | null | undefined)[], query: string) {
-  if (!query) return true;
+  if (!query) {
+    return true;
+  }
+
   const text = haystack.filter(Boolean).join("\n").toLowerCase();
+
   return query
     .toLowerCase()
     .split(/\s+/)
@@ -729,10 +839,23 @@ export function queryHistory(
     limit,
   }: { q?: string; kind?: HistoryKind; offset: number; limit: number },
 ) {
-  const counts = Object.fromEntries(
-    HISTORY_KINDS.map((entry) => [entry, 0]),
-  ) as Record<HistoryKind, number>;
-  for (const event of events) counts[event.kind] += 1;
+  const counts = {
+    selection: 0,
+    assignment: 0,
+    round: 0,
+    delivery: 0,
+    blocked: 0,
+    direction: 0,
+    proposal: 0,
+    disposition: 0,
+    recommendation: 0,
+    analysis: 0,
+  } satisfies Record<HistoryKind, number>;
+
+  for (const event of events) {
+    counts[event.kind] += 1;
+  }
+
   const found = events.filter(
     (event) =>
       (!kind || event.kind === kind) &&
@@ -743,13 +866,14 @@ export function queryHistory(
           event.actor,
           event.outcome,
           event.kind,
-          event.issue ? `#${event.issue}` : null,
+          isNonZero(event.issue) ? `#${event.issue}` : null,
           event.run,
           ...event.sources,
         ],
         q,
       ),
   );
+
   return {
     total: found.length,
     events: found.slice(offset, offset + limit),
@@ -775,13 +899,24 @@ export function queryEvidence(
     limit: number;
   },
 ) {
-  const counts = Object.fromEntries(
-    EVIDENCE_CATEGORIES.map((entry) => [entry, { current: 0, superseded: 0 }]),
-  ) as Record<EvidenceCategory, { current: number; superseded: number }>;
+  const counts = {
+    "internal-review": { current: 0, superseded: 0 },
+    acceptance: { current: 0, superseded: 0 },
+    "local-check": { current: 0, superseded: 0 },
+    "github-check": { current: 0, superseded: 0 },
+    "external-review": { current: 0, superseded: 0 },
+    repair: { current: 0, superseded: 0 },
+    failure: { current: 0, superseded: 0 },
+  } satisfies Record<EvidenceCategory, { current: number; superseded: number }>;
+
   for (const row of rows) {
-    if (row.current === false) counts[row.category].superseded += 1;
-    else counts[row.category].current += 1;
+    if (row.current === false) {
+      counts[row.category].superseded += 1;
+    } else {
+      counts[row.category].current += 1;
+    }
   }
+
   const found = rows.filter(
     (row) =>
       (!category || row.category === category) &&
@@ -802,6 +937,7 @@ export function queryEvidence(
         q,
       ),
   );
+
   return {
     total: found.length,
     rows: found.slice(offset, offset + limit),
@@ -859,12 +995,15 @@ export function ledgerPage(
   meta: Pick<PageBase, "observedAt" | "malformed">,
 ): LedgerPage {
   const base = { ...meta, offset: query.offset, limit: query.limit };
-  if (query.view === "history")
+
+  if (query.view === "history") {
     return {
       ...base,
       view: "history",
       ...queryHistory(historyEvents(input), query),
     };
+  }
+
   return {
     ...base,
     view: "evidence",

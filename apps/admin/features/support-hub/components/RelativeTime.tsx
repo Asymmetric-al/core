@@ -1,8 +1,10 @@
 "use client";
+
 import { cn } from "@asym/ui/lib/utils";
 
 import { useSupportNow } from "../lib/now";
 import { formatRelative } from "../lib/time";
+
 export function RelativeTime({
   value,
   compact = false,
@@ -15,22 +17,28 @@ export function RelativeTime({
   const now = useSupportNow();
   const relative = formatRelative(value, now);
   const date = new Date(value);
-  if (!Number.isFinite(date.getTime()))
+
+  if (!Number.isFinite(date.getTime())) {
     return (
       <span className={cn("font-sans tabular-nums", className)}>
         Time unavailable
       </span>
     );
+  }
+
   const exact = date.toLocaleString(undefined, {
     dateStyle: "full",
     timeStyle: "long",
   });
-  const label =
-    compact || relative === "just now"
-      ? relative
-      : date.getTime() > new Date(now).getTime()
-        ? `in ${relative}`
-        : `${relative} ago`;
+
+  let label = `${relative} ago`;
+
+  if (compact || relative === "just now") {
+    label = relative;
+  } else if (date.getTime() > new Date(now).getTime()) {
+    label = `in ${relative}`;
+  }
+
   return (
     <time
       dateTime={value}

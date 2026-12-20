@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { createViteServer } from "vitest/node";
+
+import { isString } from "./helpers/workflow-values";
 import {
   discoverAtAliasWorkspaces,
   findWorkspaceForImporter,
@@ -15,15 +18,24 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const tempDirs: string[] = [];
 
-function makeFixtureRoot(workspaces: Record<string, object | string>): string {
+type FixtureConfig =
+  | string
+  | {
+      compilerOptions: { paths?: { "@/*": string[] }; strict?: boolean };
+    };
+
+function makeFixtureRoot(
+  workspaces: Record<`${"apps" | "packages"}/${string}`, FixtureConfig>,
+): string {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "at-alias-"));
   tempDirs.push(fixtureRoot);
 
   for (const [workspacePath, tsconfig] of Object.entries(workspaces)) {
     const workspaceDir = path.join(fixtureRoot, workspacePath);
     fs.mkdirSync(workspaceDir, { recursive: true });
-    const content =
-      typeof tsconfig === "string" ? tsconfig : JSON.stringify(tsconfig);
+
+    const content = isString(tsconfig) ? tsconfig : JSON.stringify(tsconfig);
+
     fs.writeFileSync(path.join(workspaceDir, "tsconfig.json"), content);
   }
 
@@ -55,6 +67,7 @@ describe("discoverAtAliasWorkspaces", () => {
 
   it("maps the repo convention @/* -> ./* onto the workspace root", () => {
     const workspaces = discoverAtAliasWorkspaces(repoRoot);
+
     const ui = workspaces.find((workspace) =>
       workspace.workspaceRoot.endsWith(path.join("packages", "ui")),
     );
@@ -111,7 +124,7 @@ describe("discoverAtAliasWorkspaces", () => {
       "apps/broken": '{ "compilerOptions": { "paths": { "@/*": ["./*"] }',
     });
 
-    expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrowError(
+    expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrow(
       /Cannot parse .*apps[\\/]broken[\\/]tsconfig\.json/,
     );
   });
@@ -122,6 +135,7 @@ describe("findWorkspaceForImporter", () => {
     workspaceRoot: path.join(repoRoot, "packages", "ui"),
     aliasBaseDir: path.join(repoRoot, "packages", "ui"),
   };
+
   const nested = {
     workspaceRoot: path.join(repoRoot, "packages", "ui", "nested"),
     aliasBaseDir: path.join(repoRoot, "packages", "ui", "nested"),
@@ -141,8 +155,7 @@ describe("findWorkspaceForImporter", () => {
   });
 
   it("ignores importer query strings", () => {
-    const importer =
-      path.join(outer.workspaceRoot, "lib", "utils.ts") + "?v=123";
+    const importer = `${path.join(outer.workspaceRoot, "lib", "utils.ts")}?v=123`;
 
     expect(findWorkspaceForImporter([outer], importer)).toBe(outer);
   });
@@ -158,29 +171,62 @@ describe("perImporterAtAlias resolveId", () => {
   const uiImporter = path.join(repoRoot, "packages", "ui", "lib", "button.tsx");
   const outsideImporter = path.join(repoRoot, "tests", "unit", "some.test.ts");
 
-  /** Drives the plugin hook with a stub Rollup context that records resolves. */
   async function callResolveId(
     source: string,
     importer: string | undefined,
     innerResolve: (target: string) => { id: string } | null,
   ) {
     const requestedTargets: string[] = [];
-    const context = {
-      resolve(target: string) {
-        requestedTargets.push(target);
-        return Promise.resolve(innerResolve(target));
-      },
-    };
 
-    const hook = perImporterAtAlias(repoRoot).resolveId as unknown as (
-      this: typeof context,
-      source: string,
-      importer: string | undefined,
-      options: Record<string, unknown>,
-    ) => Promise<{ id: string } | null>;
+    const hook = perImporterAtAlias(repoRoot).resolveId;
 
-    const result = await hook.call(context, source, importer, {});
-    return { result, requestedTargets };
+    if (!hook || "handler" in hook) {
+      throw new TypeError("Expected an alias resolver function");
+    }
+
+    const probe = "virtual:per-importer-alias-test";
+
+    const server = await createViteServer({
+      configFile: false,
+      root: repoRoot,
+      server: { middlewareMode: true, watch: null, ws: false },
+      optimizeDeps: { noDiscovery: true, include: [] },
+      plugins: [
+        {
+          name: "exercise-alias-hook",
+          enforce: "pre",
+          async resolveId(id, _importer, options) {
+            if (id !== probe) {
+              return null;
+            }
+
+            return await hook.call(this, source, importer, options);
+          },
+        },
+        {
+          name: "record-inner-resolve",
+          enforce: "pre",
+          resolveId(target, from) {
+            if (target === probe || from !== importer) {
+              return null;
+            }
+
+            requestedTargets.push(target);
+
+            return innerResolve(target);
+          },
+        },
+      ],
+    });
+
+    try {
+      const result =
+        await server.environments.ssr.pluginContainer.resolveId(probe);
+
+      return { result, requestedTargets };
+    } finally {
+      await server.close();
+    }
   }
 
   const resolveToTarget = (target: string) => ({ id: target });
@@ -191,6 +237,7 @@ describe("perImporterAtAlias resolveId", () => {
       uiImporter,
       resolveToTarget,
     );
+
     const noImporter = await callResolveId(
       "@/lib/utils",
       undefined,
@@ -217,6 +264,7 @@ describe("perImporterAtAlias resolveId", () => {
       "lib",
       "utils",
     );
+
     expect(requestedTargets).toEqual([expectedTarget]);
     expect(result).toEqual({ id: expectedTarget });
   });

@@ -73,6 +73,7 @@ describe("decideCheckoutOutcome (server truth only)", () => {
       paymentIntentStatus: "processing",
       rail: "ach_debit",
     });
+
     expect(outcome.state).toBe("processing");
     expect(outcome.isSuccess).toBe(false);
     expect(outcome.showConfirmation).toBe(true);
@@ -110,6 +111,7 @@ describe("decideCheckoutOutcome (server truth only)", () => {
     const outcome = decideCheckoutOutcome({
       paymentIntentStatus: "requires_action",
     });
+
     expect(outcome.isSuccess).toBe(false);
     expect(outcome.showConfirmation).toBe(false);
   });
@@ -129,6 +131,7 @@ describe("decideCheckoutOutcome (server truth only)", () => {
       paymentIntentStatus: "requires_payment_method",
       hasLastPaymentError: true,
     });
+
     expect(outcome.state).toBe("failed");
     expect(outcome.isSuccess).toBe(false);
     expect(outcome.showConfirmation).toBe(false);
@@ -136,24 +139,22 @@ describe("decideCheckoutOutcome (server truth only)", () => {
 
   it("fails safe (non-success, no confirmation) on an out-of-contract status", () => {
     const outcome = decideCheckoutOutcome({
-      // Force an invalid value past the type to simulate a malformed payload.
-      paymentIntentStatus: "totally_unknown" as never,
+      // @ts-expect-error AL-2728: An unrecognized provider status must never show a successful checkout.
+      paymentIntentStatus: "totally_unknown",
     });
+
     expect(outcome.isSuccess).toBe(false);
     expect(outcome.showConfirmation).toBe(false);
     // Must still return a usable description (no undefined → no UI crash).
     expect(outcome.description).toBeTruthy();
-    expect(typeof outcome.description.label).toBe("string");
+    expect(outcome.description.label).toBeTypeOf("string");
   });
 
   it("INVARIANT: no PI status other than 'succeeded' is ever reported as success", () => {
     for (const status of STRIPE_PAYMENT_INTENT_STATUSES) {
       const outcome = decideCheckoutOutcome({ paymentIntentStatus: status });
-      if (status === "succeeded") {
-        expect(outcome.isSuccess).toBe(true);
-      } else {
-        expect(outcome.isSuccess).toBe(false);
-      }
+
+      expect(outcome.isSuccess).toBe(status === "succeeded");
     }
   });
 });

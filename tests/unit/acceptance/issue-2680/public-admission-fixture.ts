@@ -1,3 +1,4 @@
+import { readColumn, readText } from "../../../fixtures/pg-results";
 import { createHash, randomUUID } from "node:crypto";
 
 import { claimSql, HOME_SURFACES } from "../issue-2676/site-fixture";
@@ -45,6 +46,7 @@ export function admissionIds() {
   const TA = randomUUID();
   const TS = randomUUID();
   const TB = randomUUID();
+
   return {
     TA,
     TS,
@@ -125,6 +127,16 @@ export type Seeded = {
   navigationRelease: string;
   feeFund: string;
 };
+
+export function releaseFor(releases: Seeded["releases"], path: string) {
+  const release = releases[path];
+
+  if (release === undefined) {
+    throw new Error(`No seeded release for ${path}`);
+  }
+
+  return release;
+}
 
 export async function insertRelease(
   db: pg.Client,
@@ -217,6 +229,7 @@ export async function insertRelease(
       locale,
     ],
   );
+
   return release;
 }
 
@@ -254,6 +267,7 @@ export async function seedAdmission(
       id.TB,
     ],
   );
+
   for (const claim of [
     { host: id.hosts.a, tenant: id.TA, site: id.sites.a },
     { host: id.hosts.a3, tenant: id.TA, site: id.sites.a3 },
@@ -262,19 +276,21 @@ export async function seedAdmission(
     { host: id.hosts.account, tenant: id.TA, surfaces: HOME_SURFACES },
     { host: id.hosts.suspended, tenant: id.TS, site: id.sites.suspended },
     { host: id.hosts.b, tenant: id.TB, site: id.sites.b },
-  ])
+  ]) {
     await db.query(claimSql(claim));
+  }
+
   await db.query("insert into auth.users (id, email) values ($1, $2)", [
     id.user,
     `admission-${id.user.slice(0, 8)}@example.test`,
   ]);
+
   for (const [key, state] of Object.entries(WORKER_STATES)) {
-    const k = key as keyof typeof WORKER_STATES;
     await db.query(
       `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
        values ($1, $2, $3, $3, $4, $5, $6)`,
       [
-        id.parties[k],
+        readText(readColumn(id.parties, key)),
         id.TA,
         `Worker ${key}`,
         state.level,
@@ -285,9 +301,14 @@ export async function seedAdmission(
     await db.query(
       `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
        values ($1, $2, $3, null, $2)`,
-      [id.workers[k], id.TA, id.parties[k]],
+      [
+        readText(readColumn(id.workers, key)),
+        id.TA,
+        readText(readColumn(id.parties, key)),
+      ],
     );
   }
+
   await db.query(
     `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
      values ($1, $2, 'Worker B', 'Worker B', 'standard', 'manual', false)`,
@@ -318,7 +339,8 @@ export async function seedAdmission(
       id.TB,
     ],
   );
-  for (const state of OWN_FUND_WORKERS)
+
+  for (const state of OWN_FUND_WORKERS) {
     await db.query(
       `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
        values ($1, $2, $2, $3, true, 'missionary', 'direct_link_only', $4)`,
@@ -329,12 +351,15 @@ export async function seedAdmission(
         id.workers[state],
       ],
     );
+  }
+
   let feeFund = (
     await db.query<{ id: string }>(
       "select id from public.funds where tenant_id = $1 and system_purpose is not null limit 1",
       [id.TA],
     )
   ).rows[0]?.id;
+
   if (!feeFund) {
     feeFund = randomUUID();
     await db.query(
@@ -345,7 +370,8 @@ export async function seedAdmission(
   }
 
   const A = { tenant: id.TA, site: id.sites.a };
-  const pages: Record<string, Omit<Page, "path">> = {
+
+  const pages = {
     "/": A,
     "/about-us": A,
     "/a-only": A,
@@ -371,14 +397,18 @@ export async function seedAdmission(
     "/f-worker": { ...A, funds: [id.funds.worker], workers: [id.workers.ok] },
     "/f-hidden": { ...A, funds: [id.funds.hidden] },
     "/f-fee": { ...A, funds: [feeFund] },
-  };
+  } satisfies Record<string, Omit<Page, "path">>;
+
   const releases: Record<string, string> = {};
-  for (const [path, page] of Object.entries(pages))
+
+  for (const [path, page] of Object.entries(pages)) {
     releases[path] = await insertRelease(db, id, {
       ...page,
       path,
       kind: "page",
     });
+  }
+
   releases["inactive /"] = await insertRelease(db, id, {
     tenant: id.TA,
     site: id.sites.inactive,
@@ -397,11 +427,13 @@ export async function seedAdmission(
     path: "/b-only",
     kind: "page",
   });
+
   const navigationRelease = await insertRelease(db, id, {
     ...A,
     path: null,
     kind: "navigation",
   });
+
   return { releases, navigationRelease, feeFund };
 }
 

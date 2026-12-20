@@ -40,15 +40,24 @@ export function crmGivingByYear(
   let currencyCode: string | null = null;
 
   for (const { shared } of detail.giftHistory) {
-    if (shared.paymentStatus !== "completed") continue;
+    if (shared.paymentStatus !== "completed") {
+      continue;
+    }
+
     const netCents = shared.amountNetOfRefunds
       ? shared.amountCents
       : shared.amountCents - shared.refundedAmountCents;
-    if (netCents <= 0) continue;
+
+    if (netCents <= 0) {
+      continue;
+    }
+
     const currency = shared.currencyCode.toUpperCase();
+
     if (currencyCode && currency !== currencyCode) {
       return { kind: "mixed-currency" };
     }
+
     currencyCode = currency;
     const year = Number(shared.giftDate.slice(0, 4));
     const total = totals.get(year) ?? { amountCents: 0, giftCount: 0 };
@@ -57,14 +66,22 @@ export function crmGivingByYear(
     totals.set(year, total);
   }
 
-  if (!currencyCode) return { kind: "none" };
+  if (!currencyCode) {
+    return { kind: "none" };
+  }
+
   const givingYears = [...totals.keys()];
   const lastYear = Math.max(currentYear, ...givingYears);
   const earliestYear = Math.min(...givingYears);
-  if (lastYear === earliestYear) return { kind: "none" };
+
+  if (lastYear === earliestYear) {
+    return { kind: "none" };
+  }
+
   const firstYear = Math.max(earliestYear, lastYear - MAX_YEARS + 1);
 
   const years: CrmGivingYear[] = [];
+
   for (let year = firstYear; year <= lastYear; year += 1) {
     years.push({
       year,

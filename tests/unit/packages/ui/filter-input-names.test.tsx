@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
   cleanup,
   fireEvent,
@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 import {
   FilterTextInput,
   FilterNumberInput,
@@ -15,8 +15,8 @@ import {
 
 afterEach(cleanup);
 
-it("names a text filter and preserves its change payload", () => {
-  const onChange = vi.fn();
+test("names a text filter and preserves its change payload", () => {
+  const onChange = vi.fn<() => void>();
   render(
     <FilterTextInput
       field={{ id: "name", label: "Partner name", type: "text" }}
@@ -31,12 +31,12 @@ it("names a text filter and preserves its change payload", () => {
   expect(onChange).toHaveBeenCalledWith("Grace");
 });
 
-for (const [label, Input, type] of [
+describe.each([
   ["Age", FilterNumberInput, "number"],
   ["Gift amount", FilterCurrencyInput, "currency"],
-] as const) {
+] as const)("%s (%s)", (label, Input, type) => {
   it(`names the ${type} filter and preserves an empty editing draft`, () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <Input
         field={{ id: "value", label, type }}
@@ -50,8 +50,9 @@ for (const [label, Input, type] of [
     });
     expect(onChange).toHaveBeenCalledWith(null);
   });
+
   it(`distinguishes both ${type} range ends and preserves the opposite value`, () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <Input
         field={{ id: "value", label, type }}
@@ -71,15 +72,18 @@ for (const [label, Input, type] of [
     );
     expect(onChange).toHaveBeenLastCalledWith({ min: 10, max: null });
   });
-}
+});
 
-it("names and focuses saved-view renaming while preserving the update payload", async () => {
+test("names and focuses saved-view renaming while preserving the update payload", async () => {
   const { SavedFilters } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/saved-filters");
+
   const { createEmptyFilterState } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/types");
-  const onUpdate = vi.fn();
+
+  const onUpdate = vi.fn<() => void>();
   const noop = () => {};
+
   render(
     <SavedFilters
       savedFilters={[
@@ -102,19 +106,22 @@ it("names and focuses saved-view renaming while preserving the update payload", 
   fireEvent.click(screen.getByRole("button", { name: /Saved Views/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Open actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
   const name = await screen.findByRole("textbox", {
     name: "Rename saved view",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(name));
   fireEvent.change(name, { target: { value: " Active partners " } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm rename" }));
   expect(onUpdate).toHaveBeenCalledWith("view-1", "Active partners", undefined);
 });
 
-it("forwards native accessible names through input-group public controls", async () => {
+test("forwards native accessible names through input-group public controls", async () => {
   const { InputGroup, InputGroupInput, InputGroupTextarea } =
     await import("../../../../packages/ui/components/shadcn/input-group");
-  const onChange = vi.fn();
+
+  const onChange = vi.fn<() => void>();
   render(
     <>
       <InputGroup>
@@ -128,7 +135,7 @@ it("forwards native accessible names through input-group public controls", async
   fireEvent.change(screen.getByRole("textbox", { name: "Find views" }), {
     target: { value: "Active" },
   });
-  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledOnce();
   expect(screen.getByRole("textbox", { name: "View notes" }).tagName).toBe(
     "TEXTAREA",
   );

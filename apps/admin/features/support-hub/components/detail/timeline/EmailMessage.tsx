@@ -53,26 +53,29 @@ const DELIVERY_TONES: Partial<
 function emailMessageChrome(message: SupportMessage) {
   const isOutbound = message.direction === "outbound";
   const isDraft = message.deliveryState === "draft";
+
   const isStoredOnly =
     isOutbound &&
     (message.deliveryState === "stored" || message.deliveryState === "queued");
 
-  return {
-    isDraft,
-    isOutbound,
-    ariaLabel: isDraft
-      ? "Draft reply"
-      : isStoredOnly
-        ? "Stored reply (not sent by email)"
-        : isOutbound
-          ? "Outbound email"
-          : "Inbound email",
-    className: isDraft
-      ? "border-warning/30 bg-warning/5"
-      : isOutbound
-        ? "border-border border-l-2 border-l-success/30"
-        : "border-border border-l-2 border-l-border",
-  };
+  let ariaLabel = "Inbound email";
+  let className = "border-border border-l-2 border-l-border";
+
+  if (isDraft) {
+    ariaLabel = "Draft reply";
+  } else if (isStoredOnly) {
+    ariaLabel = "Stored reply (not sent by email)";
+  } else if (isOutbound) {
+    ariaLabel = "Outbound email";
+  }
+
+  if (isDraft) {
+    className = "border-warning/30 bg-warning/5";
+  } else if (isOutbound) {
+    className = "border-border border-l-2 border-l-success/30";
+  }
+
+  return { isDraft, isOutbound, ariaLabel, className };
 }
 
 function EmailMessageHeader({
@@ -135,6 +138,105 @@ function EmailMessageHeader({
   );
 }
 
+function showInboundAttachmentState(
+  message: SupportMessage,
+): message is SupportMessage & { inboundEmailId: string } {
+  return Boolean(
+    message.direction === "inbound" &&
+    message.inboundEmailId &&
+    message.inboundAttachmentStatus &&
+    message.inboundAttachmentStatus !== "none" &&
+    message.inboundAttachmentStatus !== "available",
+  );
+}
+
+/**
+ * Quiet inbound attachment state. Retrieval failures stay visible and
+ * retryable without blocking the conversation; the retry goes through the
+ * product server path, never to the email provider directly.
+ */
+function InboundAttachmentState({
+  message,
+  onRetryRequested,
+}: {
+  message: SupportMessage & { inboundEmailId: string };
+  onRetryRequested: () => void;
+}) {
+  const retryLabelId = useId();
+
+  const [retryState, setRetryState] = useState<
+    "idle" | "requesting" | "requested" | "error"
+  >("idle");
+
+  const status = message.inboundAttachmentStatus;
+  const config = INBOUND_ATTACHMENT_TONES.get(status);
+
+  if (!config) {
+    return null;
+  }
+
+  let retryLabel = "Retry";
+
+  if (retryState === "requesting") {
+    retryLabel = "Retrying…";
+  } else if (retryState === "error") {
+    retryLabel = "Retry failed — try again";
+  }
+
+  const requestRetry = async (event: MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
+    setRetryState("requesting");
+
+    try {
+      const response = await ownApiFetch(
+        "/api/admin/support-hub/inbound/retry",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            inboundEmailRowId: message.inboundEmailId,
+            kind: "attachments",
+          }),
+        },
+      );
+
+      // A successful request removes Retry, so focus moves off it first.
+      if (response.ok && document.activeElement === button) {
+        onRetryRequested();
+      }
+
+      setRetryState(response.ok ? "requested" : "error");
+    } catch {
+      setRetryState("error");
+    }
+  };
+
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Badge role="status" variant={config.variant}>
+        <Paperclip className="size-3" />
+        {retryState === "requested" ? "Attachments retrying" : config.label}
+      </Badge>
+      {status === "failed" && retryState !== "requested" ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={(event) => {
+            requestRetry(event).catch(globalThis.reportError);
+          }}
+          disabled={retryState === "requesting"}
+          focusableWhenDisabled={retryState === "requesting"}
+          aria-labelledby={retryLabelId}
+        >
+          <RotateCcw className="size-3" />
+          <span id={retryLabelId}>{retryLabel}</span>
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
 function EmailMessageAttachmentsFooter({
   message,
   onRetryRequested,
@@ -174,6 +276,22 @@ function EmailMessageAttachmentsFooter({
   );
 }
 
+function renderableBody(message: SupportMessage): string {
+  const html = message.body.html?.trim();
+
+  if (html) {
+    return html;
+  }
+
+  const text = message.body.text?.trim();
+
+  if (text) {
+    return text;
+  }
+
+  return "";
+}
+
 /**
  * Inbound or outbound email rendering. Inbound = neutral left accent;
  * outbound = success-toned left accent so agents can scan threads quickly.
@@ -211,106 +329,11 @@ export function EmailMessage({ message }: EmailMessageProps) {
   );
 }
 
-const INBOUND_ATTACHMENT_TONES: Record<
-  "pending" | "retrying" | "failed",
+const INBOUND_ATTACHMENT_TONES: ReadonlyMap<
+  SupportMessage["inboundAttachmentStatus"],
   { variant: BadgeVariant; label: string }
-> = {
-  pending: { variant: "secondary", label: "Attachments pending" },
-  retrying: { variant: "secondary", label: "Attachments retrying" },
-  failed: { variant: "warning", label: "Attachments unavailable" },
-};
-
-function showInboundAttachmentState(
-  message: SupportMessage,
-): message is SupportMessage & { inboundEmailId: string } {
-  return Boolean(
-    message.direction === "inbound" &&
-    message.inboundEmailId &&
-    message.inboundAttachmentStatus &&
-    message.inboundAttachmentStatus !== "none" &&
-    message.inboundAttachmentStatus !== "available",
-  );
-}
-
-/**
- * Quiet inbound attachment state. Retrieval failures stay visible and
- * retryable without blocking the conversation; the retry goes through the
- * product server path, never to the email provider directly.
- */
-function InboundAttachmentState({
-  message,
-  onRetryRequested,
-}: {
-  message: SupportMessage & { inboundEmailId: string };
-  onRetryRequested: () => void;
-}) {
-  const retryLabelId = useId();
-  const [retryState, setRetryState] = useState<
-    "idle" | "requesting" | "requested" | "error"
-  >("idle");
-  const status =
-    message.inboundAttachmentStatus as keyof typeof INBOUND_ATTACHMENT_TONES;
-  const config = INBOUND_ATTACHMENT_TONES[status];
-
-  if (!config) return null;
-
-  const requestRetry = async (event: MouseEvent<HTMLButtonElement>) => {
-    const button = event.currentTarget;
-    setRetryState("requesting");
-    try {
-      const response = await ownApiFetch(
-        "/api/admin/support-hub/inbound/retry",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            inboundEmailRowId: message.inboundEmailId,
-            kind: "attachments",
-          }),
-        },
-      );
-      // A successful request removes Retry, so focus moves off it first.
-      if (response.ok && document.activeElement === button) onRetryRequested();
-      setRetryState(response.ok ? "requested" : "error");
-    } catch {
-      setRetryState("error");
-    }
-  };
-
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <Badge role="status" variant={config.variant}>
-        <Paperclip className="size-3" />
-        {retryState === "requested" ? "Attachments retrying" : config.label}
-      </Badge>
-      {status === "failed" && retryState !== "requested" ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={requestRetry}
-          disabled={retryState === "requesting"}
-          focusableWhenDisabled={retryState === "requesting"}
-          aria-labelledby={retryLabelId}
-        >
-          <RotateCcw className="size-3" />
-          <span id={retryLabelId}>
-            {retryState === "requesting"
-              ? "Retrying…"
-              : retryState === "error"
-                ? "Retry failed — try again"
-                : "Retry"}
-          </span>
-        </Button>
-      ) : null}
-    </span>
-  );
-}
-
-function renderableBody(message: SupportMessage): string {
-  const html = message.body.html?.trim();
-  if (html) return html;
-  const text = message.body.text?.trim();
-  if (text) return text;
-  return "";
-}
+> = new Map([
+  ["pending", { variant: "secondary", label: "Attachments pending" }],
+  ["retrying", { variant: "secondary", label: "Attachments retrying" }],
+  ["failed", { variant: "warning", label: "Attachments unavailable" }],
+]);

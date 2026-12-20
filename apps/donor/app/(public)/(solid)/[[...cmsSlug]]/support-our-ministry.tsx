@@ -6,12 +6,24 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { SupportFragmentScroll } from "./support-fragment-scroll";
 
-export async function SupportOurMinistry({ host }: { host: string }) {
+export async function SupportOurMinistry({
+  host,
+  readFunds = givableOrganizationFunds,
+}: {
+  host: string;
+  readFunds?: typeof givableOrganizationFunds;
+}) {
   const asked = host.trim();
-  if (!asked) return null;
 
-  const funds = await givableOrganizationFunds(asked);
-  if (funds.length === 0) return null;
+  if (!asked) {
+    return null;
+  }
+
+  const funds = await readFunds(asked);
+
+  if (funds.length === 0) {
+    return null;
+  }
 
   return (
     <section

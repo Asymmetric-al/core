@@ -8,7 +8,7 @@ describe("db:migrate:hosted", () => {
       process.execPath,
       ["scripts/db-migrate-hosted.mjs"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         env: {
           ...process.env,
@@ -19,6 +19,7 @@ describe("db:migrate:hosted", () => {
         },
       },
     );
+
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(".github/workflows/release.yml");
     expect(result.stderr).toContain("docs/ops/release-job.md");

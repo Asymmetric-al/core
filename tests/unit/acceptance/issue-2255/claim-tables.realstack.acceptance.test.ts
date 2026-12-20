@@ -9,8 +9,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   CLAIMS,
@@ -29,12 +30,13 @@ import {
   AL2681_SERVICE_ROLE_D18,
   TABLES,
   body,
-  read,
+  read as readFile,
 } from "./harness";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 const PRIVS = [
   "SELECT",
   "INSERT",
@@ -44,9 +46,10 @@ const PRIVS = [
   "REFERENCES",
   "TRIGGER",
 ];
+
 const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "OQ12: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -55,6 +58,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const id = () => randomUUID();
   const [A, B, DA, DB] = [id(), id(), id(), id()];
+
   const U = {
     staffA: id(),
     staffA_off: id(),
@@ -62,9 +66,14 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     r1: id(),
     r2: id(),
   };
+
   const [cA1, cA2, cB1, iA, iB] = [id(), id(), id(), id(), id()];
+
+  const resultRows = z.array(z.looseObject({}));
+
   const rows = async (sql: string, p: unknown[] = []) =>
-    (await db.query(sql, p)).rows;
+    resultRows.parse((await db.query(sql, p)).rows);
+
   const one = async (sql: string, p: unknown[] = []) =>
     Object.values((await rows(sql, p))[0] ?? {})[0];
 
@@ -83,6 +92,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     tenant?: string,
   ) {
     await db.query("SAVEPOINT s");
+
     try {
       if (role) {
         const sessionId = await fixtureSessionId(db, role, sub);
@@ -96,14 +106,30 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           ],
         );
       }
+
       const r = await db.query(sql, p);
-      return { rows: r.rows, count: r.rowCount, code: undefined as unknown };
-    } catch (e) {
-      return { rows: [], count: 0, code: (e as { code?: string }).code, e };
+
+      return {
+        rows: resultRows.parse(r.rows),
+        count: r.rowCount,
+        code: undefined,
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
+      return {
+        rows: [],
+        count: 0,
+        code: z.object({ code: z.string().optional() }).parse(error).code,
+        e: error,
+      };
     } finally {
       await db.query("ROLLBACK TO SAVEPOINT s");
     }
   }
+
   /** The tenant each fixture person's requests name: their own. r2 holds no membership. */
   const TENANT_OF: Record<keyof typeof U, string | undefined> = {
     staffA: A,
@@ -112,17 +138,25 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     r1: A,
     r2: undefined,
   };
+
   const as = (who: keyof typeof U, sql: string, p: unknown[] = []) =>
     run(sql, p, "authenticated", U[who], TENANT_OF[who]);
+
+  const errorText = (error: unknown) =>
+    error instanceof Error ? error.toString() : String(error);
+
   const ids = async (who: keyof typeof U, table: string) => {
     const read = await as(who, `SELECT id FROM public.${table} ORDER BY id`);
     expect(
       read.code,
-      `${who} reads ${table} without an error (D-18, AL-2678 bot review #41): ${String(read.e ?? "")}`,
+      `${who} reads ${table} without an error (D-18, AL-2678 bot review #41): ${errorText(read.e ?? "")}`,
     ).toBeUndefined();
-    return read.rows.map((r) => r.id as string);
+
+    return read.rows.map((r) => z.string().parse(r.id));
   };
+
   const sorted = (...xs: string[]) => [...xs].sort();
+
   const snap = (t: string) =>
     one(
       `SELECT json_agg(x ORDER BY x.id)::text FROM public.${t} x WHERE tenant_id = $1`,
@@ -158,54 +192,58 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       [iA, iB, A, B, DA, DB],
     );
   }
+
   /** Each case: BEGIN, fixture, case, ROLLBACK. */
-  const tx = (name: string, fn: () => Promise<void>) =>
-    it(name, async () => {
-      await db.query("BEGIN");
-      try {
-        await fixture();
-        await fn();
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    });
+  async function tx(fn: () => Promise<void>) {
+    await db.query("BEGIN");
+
+    try {
+      await fixture();
+      await fn();
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  }
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
-  tx("1: staff see only their tenant; inactive staff see nothing", async () => {
-    expect(await ids("staffA", CLAIMS)).toEqual(sorted(cA1, cA2));
-    expect(await ids("staffA", INVITES)).toEqual([iA]);
-    expect(await ids("staffB", CLAIMS)).toEqual([cB1]);
-    expect(await ids("staffB", INVITES)).toEqual([iB]);
-    expect(await ids("staffA_off", CLAIMS)).toEqual([]);
-    expect(await ids("staffA_off", INVITES)).toEqual([]);
-  });
+  it("1: staff see only their tenant; inactive staff see nothing", () =>
+    tx(async () => {
+      await expect(ids("staffA", CLAIMS)).resolves.toEqual(sorted(cA1, cA2));
+      await expect(ids("staffA", INVITES)).resolves.toEqual([iA]);
+      await expect(ids("staffB", CLAIMS)).resolves.toEqual([cB1]);
+      await expect(ids("staffB", INVITES)).resolves.toEqual([iB]);
+      await expect(ids("staffA_off", CLAIMS)).resolves.toEqual([]);
+      await expect(ids("staffA_off", INVITES)).resolves.toEqual([]);
+    }));
 
-  tx(
-    "1: staff INSERT/UPDATE/DELETE fail with 42501; B's rows byte-identical",
-    async () => {
+  it("1: staff INSERT/UPDATE/DELETE fail with 42501; B's rows byte-identical", () =>
+    tx(async () => {
       for (const t of TABLES) {
         const before = await snap(t);
         const donor = t === CLAIMS ? "NULL" : `'${DA}'`;
+
         for (const sql of [
           `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ('${A}', ${donor}, 'n@x.com')`,
           `UPDATE public.${t} SET email = 'h@x.com' WHERE tenant_id = '${B}'`,
           `UPDATE public.${t} SET email = 'h@x.com' WHERE tenant_id = '${A}'`,
           `DELETE FROM public.${t} WHERE tenant_id = '${B}'`,
           `DELETE FROM public.${t} WHERE tenant_id = '${A}'`,
-        ])
+        ]) {
           expect((await as("staffA", sql)).code, `${t}: ${sql}`).toBe("42501");
-        expect(await snap(t)).toBe(before);
-      }
-    },
-  );
+        }
 
-  tx(
-    `2: a requester reads none of the claim rows directly; through the status function nothing of a request whose token they have not redeemed, and after a valid redemption exactly the status and three dates of that one request; another person's request is never visible; INSERT fails with 42501 (${AL2678_D18}; ${AL2678_STATUS_D18})`,
-    async () => {
-      expect(await ids("r1", CLAIMS)).toEqual([]);
-      expect(await ids("r2", CLAIMS)).toEqual([]);
+        await expect(snap(t)).resolves.toBe(before);
+      }
+    }));
+
+  it(`2: a requester reads none of the claim rows directly; through the status function nothing of a request whose token they have not redeemed, and after a valid redemption exactly the status and three dates of that one request; another person's request is never visible; INSERT fails with 42501 (${AL2678_D18}; ${AL2678_STATUS_D18})`, () =>
+    tx(async () => {
+      await expect(ids("r1", CLAIMS)).resolves.toEqual([]);
+      await expect(ids("r2", CLAIMS)).resolves.toEqual([]);
+
       const statusAs = async (
         who: keyof typeof U,
         header: string | undefined,
@@ -217,13 +255,17 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           U[who],
           header,
         );
+
         expect(
           read.code,
-          `${who}'s status read answers without an error (D-16): ${String(read.e ?? "")}`,
+          `${who}'s status read answers without an error (D-16): ${errorText(read.e ?? "")}`,
         ).toBeUndefined();
+
         return read;
       };
+
       const status = (who: keyof typeof U) => statusAs(who, A);
+
       for (const who of ["r1", "r2"] as const) {
         expect((await status(who)).rows, `${who}: unredeemed`).toEqual([]);
         expect(
@@ -231,6 +273,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           `${who}: unredeemed, as the fixture sends it`,
         ).toEqual([]);
       }
+
       await db.query(
         "UPDATE auth.users SET email = 'a1@x.com', email_confirmed_at = now() WHERE id = $1",
         [U.r1],
@@ -244,15 +287,18 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         [A, DA],
       );
       const token = randomBytes(32).toString("base64url");
-      expect(
-        await one(
-          "SELECT public.issue_account_claim_token($1, $2) ->> 'issued'",
-          [cA1, createHash("sha256").update(token, "utf8").digest()],
-        ),
-      ).toBe("true");
+      await expect(
+        one("SELECT public.issue_account_claim_token($1, $2) ->> 'issued'", [
+          cA1,
+          createHash("sha256").update(token, "utf-8").digest(),
+        ]),
+      ).resolves.toBe("true");
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");
-      for (const who of ["r1", "r2"] as const)
+
+      for (const who of ["r1", "r2"] as const) {
         expect((await status(who)).rows, `${who}: token issued`).toEqual([]);
+      }
+
       await db.query("SAVEPOINT redeem");
       await db.query("SET LOCAL ROLE authenticated");
       await db.query(
@@ -263,10 +309,12 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           JSON.stringify({ "x-asym-tenant": A }),
         ],
       );
+
       const redeemed = await one(
         "SELECT public.redeem_account_claim($1, $2) ->> 'status'",
         [A, token],
       );
+
       await db.query("RESET ROLE");
       await db.query(
         "SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
@@ -275,45 +323,55 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect(redeemed).toBe("linked");
       const own = await status("r1");
       expect(own.rows).toHaveLength(1);
-      expect(Object.keys(own.rows[0]!).sort()).toEqual([
+      const [request] = own.rows;
+
+      if (!request) {
+        throw new Error("Missing redeemed request");
+      }
+
+      expect(Object.keys(request).sort()).toEqual([
         "created_at",
         "resolved_at",
         "status",
         "updated_at",
       ]);
-      expect(own.rows[0]!.status).toBe("verified");
-      expect(own.rows[0]!.resolved_at).not.toBeNull();
+      expect(request.status).toBe("verified");
+      expect(request.resolved_at).not.toBeNull();
+
       for (const [label, header] of [
         ["redeemed, no header", undefined],
         ["redeemed, the other organization's header", B],
-      ] as const)
+      ] as const) {
         expect((await statusAs("r1", header)).rows, label).toEqual([]);
+      }
+
       expect((await status("r2")).rows, "another person's request").toEqual([]);
-      expect(await ids("r1", CLAIMS)).toEqual([]);
-      expect(await ids("r2", CLAIMS)).toEqual([]);
+      await expect(ids("r1", CLAIMS)).resolves.toEqual([]);
+      await expect(ids("r2", CLAIMS)).resolves.toEqual([]);
       expect((await statusAs("staffA", A)).rows).toEqual([]);
+
       const ins = await as(
         "r1",
         `INSERT INTO public.account_claim_requests (tenant_id, email, requested_by) VALUES ($1, 'me@x.com', $2)`,
         [A, U.r1],
       );
-      expect(ins.code).toBe("42501");
-    },
-  );
 
-  tx(
-    "3: non-staff see 0 invitations; anon has no privilege; authenticated holds SELECT only",
-    async () => {
-      expect(await ids("r1", INVITES)).toEqual([]);
-      expect(await ids("r2", INVITES)).toEqual([]);
+      expect(ins.code).toBe("42501");
+    }));
+
+  it("3: non-staff see 0 invitations; anon has no privilege; authenticated holds SELECT only", () =>
+    tx(async () => {
+      await expect(ids("r1", INVITES)).resolves.toEqual([]);
+      await expect(ids("r2", INVITES)).resolves.toEqual([]);
+
       for (const t of TABLES) {
         expect((await run(`SELECT 1 FROM public.${t}`, [], "anon")).code).toBe(
           "42501",
         );
       }
-      expect(await privileges()).toEqual(EXPECTED_PRIVS);
-    },
-  );
+
+      await expect(privileges()).resolves.toEqual(EXPECTED_PRIVS);
+    }));
 
   const EXPECTED_PRIVS = TABLES.flatMap((t) =>
     PRIVS.flatMap((p) => [
@@ -321,6 +379,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       `authenticated ${t} ${p} ${p === "SELECT" ? "t" : "f"}`,
     ]),
   ).sort();
+
   const privileges = async () =>
     (
       await rows(
@@ -329,57 +388,64 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         [TABLES, PRIVS],
       )
     )
-      .map((r) => r.v as string)
+      .map((r) => z.string().parse(r.v))
       .sort();
 
-  tx(
-    "4: after hosted-style GRANT ALL to anon/authenticated, re-applying the forward file restores criterion 3",
-    async () => {
+  it("4: after hosted-style GRANT ALL to anon/authenticated, re-applying the forward file restores criterion 3", () =>
+    tx(async () => {
       await db.query(
         `GRANT ALL ON public.${CLAIMS}, public.${INVITES} TO anon, authenticated, PUBLIC`,
       );
       await db.query(body(MIGRATION));
-      expect(await privileges()).toEqual(EXPECTED_PRIVS);
+      await expect(privileges()).resolves.toEqual(EXPECTED_PRIVS);
+
       const pub = await one(
         `SELECT count(*)::int FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) AND a.grantee = 0`,
       );
-      expect(pub, "no PUBLIC grant").toBe(0);
-    },
-  );
 
-  tx(
-    "5: a cross-tenant donor fails 23503 on the composite FK; NULL donor_id: claim ok, invitation 23502",
-    async () => {
+      expect(pub, "no PUBLIC grant").toBe(0);
+    }));
+
+  it("5: a cross-tenant donor fails 23503 on the composite FK; NULL donor_id: claim ok, invitation 23502", () =>
+    tx(async () => {
       for (const t of TABLES) {
         const r = await run(
           `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ($1, $2, 'x@x.com')`,
           [A, DB],
         );
+
         expect(r.code, t).toBe("23503");
+
         const def = await one(
           "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
-          [`public.${t}`, (r.e as { constraint?: string }).constraint],
+          [
+            `public.${t}`,
+            z.object({ constraint: z.string() }).parse(r.e).constraint,
+          ],
         );
+
         expect(def).toBe(
           "FOREIGN KEY (tenant_id, donor_id) REFERENCES donors(tenant_id, id)",
         );
       }
+
       const ok = await run(
         "INSERT INTO public.account_claim_requests (tenant_id, donor_id, email) VALUES ($1, NULL, 'x@x.com')",
         [A],
       );
+
       expect(ok.code).toBeUndefined();
+
       const inv = await run(
         "INSERT INTO public.legacy_account_invitations (tenant_id, donor_id, email) VALUES ($1, NULL, 'x@x.com')",
         [A],
       );
-      expect(inv.code).toBe("23502");
-    },
-  );
 
-  tx(
-    "6: out-of-set status fails 23514, every listed status is accepted; defaults pending/sent",
-    async () => {
+      expect(inv.code).toBe("23502");
+    }));
+
+  it("6: out-of-set status fails 23514, every listed status is accepted; defaults pending/sent", () =>
+    tx(async () => {
       for (const [t, set] of [
         [CLAIMS, CLAIM_STATUSES],
         [INVITES, INVITE_STATUSES],
@@ -389,40 +455,41 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             `INSERT INTO public.${t} (tenant_id, donor_id, email, status) VALUES ($1, $2, 'x@x.com', $3)`,
             [A, DA, s],
           );
-        for (const bad of ["bogus", "Pending", "SENT", ""])
+
+        for (const bad of ["bogus", "Pending", "SENT", ""]) {
           expect((await ins(bad)).code, `${t} ${bad}`).toBe("23514");
-        for (const s of set)
+        }
+
+        for (const s of set) {
           expect((await ins(s)).code, `${t} ${s}`).toBeUndefined();
+        }
       }
-      expect(
-        await one(
-          "SELECT status FROM public.account_claim_requests WHERE id = $1",
-          [cA1],
-        ),
-      ).toBe("pending");
-      expect(
-        await one(
+
+      await expect(
+        one("SELECT status FROM public.account_claim_requests WHERE id = $1", [
+          cA1,
+        ]),
+      ).resolves.toBe("pending");
+      await expect(
+        one(
           "SELECT status FROM public.legacy_account_invitations WHERE id = $1",
           [iA],
         ),
-      ).toBe("sent");
-    },
-  );
+      ).resolves.toBe("sent");
+    }));
 
-  tx(
-    "7: an invitation without expires_at expires now() + 7 days (±1 minute)",
-    async () => {
+  it("7: an invitation without expires_at expires now() + 7 days (±1 minute)", () =>
+    tx(async () => {
       const drift = await one(
         "SELECT abs(extract(epoch FROM expires_at - (clock_timestamp() + interval '7 days')))::float FROM public.legacy_account_invitations WHERE id = $1",
         [iA],
       );
-      expect(drift as number).toBeLessThanOrEqual(60);
-    },
-  );
 
-  tx(
-    "8: email_normalized = normalize_email(email), follows UPDATE, can't be written; blank email 23514",
-    async () => {
+      expect(z.number().parse(drift)).toBeLessThanOrEqual(60);
+    }));
+
+  it("8: email_normalized = normalize_email(email), follows UPDATE, can't be written; blank email 23514", () =>
+    tx(async () => {
       for (const t of TABLES) {
         for (const [raw, want] of [
           [" Foo@Bar.COM ", "foo@bar.com"],
@@ -432,15 +499,19 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ($1, $2, $3) RETURNING email, email_normalized, public.normalize_email(email) AS n`,
             [A, DA, raw],
           );
+
           expect(r.rows, `${t} ${raw}`).toEqual([
             { email: raw, email_normalized: want, n: want },
           ]);
         }
+
         const k = t === CLAIMS ? cA1 : iA;
+
         const up = await run(
           `UPDATE public.${t} SET email = ' Other@X.COM' WHERE id = $1 RETURNING email_normalized`,
           [k],
         );
+
         expect(up.rows).toEqual([{ email_normalized: "other@x.com" }]);
         expect(
           (
@@ -458,7 +529,8 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             )
           ).code,
         ).toBe("428C9");
-        for (const blank of ["   ", "", " \u00a0\u3000"])
+
+        for (const blank of ["   ", "", " \u00A0\u3000"]) {
           expect(
             (
               await run(
@@ -468,27 +540,29 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             ).code,
             `${t} ${JSON.stringify(blank)}`,
           ).toBe("23514");
-        expect(
-          await one(
+        }
+
+        await expect(
+          one(
             `SELECT count(*)::int FROM public.${t} WHERE email_normalized IS DISTINCT FROM public.normalize_email(email)`,
           ),
-        ).toBe(0);
+        ).resolves.toBe(0);
       }
-    },
-  );
+    }));
 
-  tx(
-    "9: link_token_sha256 takes exactly 32 bytes with an expiry; raw secrets 23514; duplicates 23505",
-    async () => {
+  it("9: link_token_sha256 takes exactly 32 bytes with an expiry; raw secrets 23514; duplicates 23505", () =>
+    tx(async () => {
       const put = (hash: string | null, exp: string | null, t = A, d = DA) =>
         run(
           `INSERT INTO public.legacy_account_invitations (tenant_id, donor_id, email, link_token_sha256, link_token_expires_at)
          VALUES ($1, $2, 'x@x.com', ${hash ?? "NULL"}, ${exp ?? "NULL"})`,
           [t, d],
         );
+
       const h32 = "sha256('acc2255-token'::bytea)";
       const exp = "now() + interval '1 hour'";
       expect((await put(h32, exp)).code).toBeUndefined();
+
       for (const raw of [
         "sha224('t'::bytea)",
         `convert_to(repeat('ab', 28), 'UTF8')`,
@@ -496,22 +570,28 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         `convert_to('https://p.supabase.co/auth/v1/verify?token=' || repeat('ab', 28) || '&type=invite', 'UTF8')`,
         `convert_to(encode(sha256('t'::bytea), 'hex'), 'UTF8')`,
         "''::bytea",
-      ])
+      ]) {
         expect((await put(raw, exp)).code, raw).toBe("23514");
+      }
+
       expect((await put(h32, null)).code).toBe("23514");
       expect((await put(null, exp)).code).toBe("23514");
       expect((await put(null, null)).code).toBeUndefined();
+
       const dup = await run(
         `INSERT INTO public.legacy_account_invitations (tenant_id, donor_id, email, link_token_sha256, link_token_expires_at)
        VALUES ($1, $2, 'x@x.com', ${h32}, ${exp}), ($3, $4, 'y@x.com', ${h32}, ${exp})`,
         [A, DA, B, DB],
       );
+
       expect(dup.code).toBe("23505");
+
       const named = await rows(
         `SELECT c.relname || '.' || a.attname AS col FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
        WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) AND a.attnum > 0 AND NOT a.attisdropped
          AND a.attname ~* '(token|otp|link|secret|url)' ORDER BY 1`,
       );
+
       expect(named.map((r) => r.col)).toEqual([
         `${CLAIMS}.token_expires_at`,
         `${CLAIMS}.token_redeemed_at`,
@@ -519,7 +599,11 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         `${INVITES}.link_token_expires_at`,
         `${INVITES}.link_token_sha256`,
       ]);
-      for (const raw of ["convert_to('123456', 'UTF8')", "sha224('t'::bytea)"])
+
+      for (const raw of [
+        "convert_to('123456', 'UTF8')",
+        "sha224('t'::bytea)",
+      ]) {
         expect(
           (
             await run(
@@ -529,21 +613,23 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           ).code,
           raw,
         ).toBe("23514");
+      }
+
       const comment = await one(
         `SELECT col_description('public.${INVITES}'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.${INVITES}'::regclass AND attname = 'link_token_sha256'))`,
       );
+
       expect(comment).toMatch(/never/i);
       expect(comment).toMatch(/raw/i);
-    },
-  );
+    }));
 
-  tx(
-    `10: RLS enabled + forced, exactly the 2 SELECT policies to authenticated and the guard's isolation policy, owner super/bypassrls, not an exception (${AL2678_D18}; D-18, AL-2675: WP2c rest B moved the two staff reads to the staff-read helper)`,
-    async () => {
+  it(`10: RLS enabled + forced, exactly the 2 SELECT policies to authenticated and the guard's isolation policy, owner super/bypassrls, not an exception (${AL2678_D18}; D-18, AL-2675: WP2c rest B moved the two staff reads to the staff-read helper)`, () =>
+    tx(async () => {
       const flags = await rows(
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, r.rolsuper OR r.rolbypassrls AS owner_ok
        FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) ORDER BY 1`,
       );
+
       expect(flags).toEqual(
         TABLES.map((t) => ({
           relname: t,
@@ -552,19 +638,21 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           owner_ok: true,
         })),
       );
+
       const pols = await rows(
         `SELECT tablename, policyname, cmd, roles::text[] AS roles, permissive, with_check,
               qual FROM pg_policies
        WHERE schemaname = 'public' AND tablename = ANY($1) AND 'authenticated' = ANY(roles) ORDER BY 1, 2`,
         [TABLES],
       );
-      expect(
-        await rows(
+
+      await expect(
+        rows(
           `SELECT tablename, cmd, roles::text[] AS roles, qual, with_check FROM pg_policies
            WHERE schemaname = 'public' AND tablename = ANY($1) AND NOT ('authenticated' = ANY(roles))`,
           [TABLES],
         ),
-      ).toEqual([
+      ).resolves.toEqual([
         {
           tablename: CLAIMS,
           cmd: "ALL",
@@ -573,9 +661,14 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           with_check: "(tenant_id = tenant_guard.current_tenant_id())",
         },
       ]);
+
       const REQ =
         /^\(requested_by = \( SELECT auth\.uid\(\) AS uid\)\)$|^\(\( SELECT auth\.uid\(\) AS uid\) = requested_by\)$/;
-      for (const p of pols) p.qual = String(p.qual).replace(REQ, "requester");
+
+      for (const p of pols) {
+        p.qual = z.string().parse(p.qual).replace(REQ, "requester");
+      }
+
       // Amended by AL-2675 (WP2b, second release; record D-18): the staff
       // policies keep their names, roles and command and read the request's
       // tenant and the staff class of its one assignment, as whole
@@ -592,14 +685,18 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           qual: n.endsWith("_requester_select") ? "requester" : STAFF_NOW,
         })),
       );
-      if (existsSync(EXCEPTIONS))
-        for (const t of TABLES) expect(read(EXCEPTIONS)).not.toContain(t);
-    },
-  );
 
-  tx(
-    `11: PKs (tenant_id, id), tenant FK, composite donor FKs, user FKs ON DELETE SET NULL, exact columns and indexes (${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18})`,
-    async () => {
+      if (!existsSync(EXCEPTIONS)) {
+        return;
+      }
+
+      for (const t of TABLES) {
+        expect(readFile(EXCEPTIONS)).not.toContain(t);
+      }
+    }));
+
+  it(`11: PKs (tenant_id, id), tenant FK, composite donor FKs, user FKs ON DELETE SET NULL, exact columns and indexes (${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18})`, () =>
+    tx(async () => {
       for (const t of TABLES) {
         const cons = (
           await rows(
@@ -608,8 +705,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             [`public.${t}`],
           )
         ).map((r) => r.d);
+
         const user =
           t === CLAIMS ? ["requested_by", "resolved_by"] : ["invited_by"];
+
         expect(cons).toEqual(
           [
             "f FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
@@ -621,6 +720,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             "p PRIMARY KEY (tenant_id, id)",
           ].sort(),
         );
+
         const cols = await rows(
           `SELECT a.attname, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull,
                 CASE WHEN a.attgenerated = '' THEN pg_get_expr(d.adbin, d.adrelid) END AS def,
@@ -629,26 +729,39 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
          WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`,
           [`public.${t}`],
         );
+
+        const compare = (a: readonly unknown[], b: readonly unknown[]) => {
+          const left = a.join(",");
+          const right = b.join(",");
+
+          if (left === right) {
+            return 0;
+          }
+
+          return left < right ? -1 : 1;
+        };
+
         expect(
           cols
             .map((c) => [c.attname, c.type, c.attnotnull, c.def, c.gen])
-            .sort(),
-        ).toEqual([...COLUMNS[t]!].sort());
+            .sort(compare),
+        ).toEqual([...COLUMNS[t]].sort(compare));
+
         const idx = (
           await rows(
             "SELECT pg_get_indexdef(indexrelid) AS d FROM pg_index WHERE indrelid = $1::regclass",
             [`public.${t}`],
           )
         ).map((r) =>
-          (r.d as string).replace(
-            /^CREATE (UNIQUE )?INDEX \S+ ON/,
-            "$1INDEX ON",
-          ),
+          z
+            .string()
+            .parse(r.d)
+            .replace(/^CREATE (UNIQUE )?INDEX \S+ ON/, "$1INDEX ON"),
         );
-        expect(idx.sort()).toEqual([...INDEXES[t]!].sort());
+
+        expect(idx.sort()).toEqual([...INDEXES[t]].sort());
       }
-    },
-  );
+    }));
 
   /** Name-level catalog snapshot (no oids) of everything the forward file could touch. */
   const catalog = async () =>
@@ -664,10 +777,12 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         UNION ALL SELECT 'col ' || attrelid::regclass || '.' || attname || ' ' || coalesce(col_description(attrelid, attnum), '') FROM pg_attribute WHERE attnum > 0 AND NOT attisdropped
           AND attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`)
     )
-      .map((r) => r.v as string)
+      .map((r) => z.string().parse(r.v))
       .sort();
+
   const ours = (v: string) =>
     /account_claim_requests|legacy_account_invitations/.test(v);
+
   /**
    * Amended by AL-2675 (WP2b, second release; record D-18): a later
    * migration rewrites the two staff policies this file creates, so applying
@@ -676,6 +791,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
    */
   const STAFF_NOW =
     "((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.staff_read() AS staff_read))";
+
   const rewrittenLater = (v: string) =>
     /^pol public\.(account_claim_requests account_claim_requests_staff_select|legacy_account_invitations legacy_account_invitations_staff_select|account_claim_requests account_claim_requests_requester_select) /.test(
       v,
@@ -683,19 +799,22 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     /token_sha256|token_expires_at|token_redeemed_at|donor_email_at_issue|donor_email_revision_at_issue|account_claim_requests tenant_guard_isolation/.test(
       v,
     );
+
   const regranted = (v: string) =>
     /^rel public\.(account_claim_requests|legacy_account_invitations) /.test(v)
-      ? v.replace(/,?service_role:(MAINTAIN|REFERENCES|TRIGGER|TRUNCATE)/g, "")
+      ? v.replaceAll(
+          /,?service_role:(MAINTAIN|REFERENCES|TRIGGER|TRUNCATE)/g,
+          "",
+        )
       : v;
 
-  tx(
-    `12: re-applying the forward file succeeds twice; the second changes nothing, the first only restores its own text of the two staff policies a later migration rewrote and the requester policy a later one dropped, and gives service_role back the four privileges a later migration revoked from its two tables (${AL2678_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`,
-    async () => {
+  it(`12: re-applying the forward file succeeds twice; the second changes nothing, the first only restores its own text of the two staff policies a later migration rewrote and the requester policy a later one dropped, and gives service_role back the four privileges a later migration revoked from its two tables (${AL2678_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`, () =>
+    tx(async () => {
       const before = await catalog();
       await db.query(body(MIGRATION));
       const once = await catalog();
       await db.query(body(MIGRATION));
-      expect(await catalog()).toEqual(once);
+      await expect(catalog()).resolves.toEqual(once);
       expect(
         once
           .filter((v) => !before.includes(v))
@@ -719,22 +838,23 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect(once.filter((v) => !rewrittenLater(v)).map(regranted)).toEqual(
         before.filter((v) => !rewrittenLater(v)).map(regranted),
       );
-    },
-  );
+    }));
 
-  tx(
-    `13: rollback removes both tables and nothing else; #2254 survives; forward re-creates them (the two staff policies in this file text) (${AL2678_D18}; the later claim columns, constraints, index, guard policy and guard grants are not this file's; ${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`,
-    async () => {
+  it(`13: rollback removes both tables and nothing else; #2254 survives; forward re-creates them (the two staff policies in this file text) (${AL2678_D18}; the later claim columns, constraints, index, guard policy and guard grants are not this file's; ${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`, () =>
+    tx(async () => {
       await db.query(
         "DELETE FROM public.legacy_account_invitations; DELETE FROM public.account_claim_requests",
       );
       const before = await catalog();
       await db.query(body(ROLLBACK));
       const after = await catalog();
-      for (const t of TABLES)
-        expect(
-          await one("SELECT to_regclass($1)::text", [`public.${t}`]),
-        ).toBeNull();
+
+      for (const t of TABLES) {
+        await expect(
+          one("SELECT to_regclass($1)::text", [`public.${t}`]),
+        ).resolves.toBeNull();
+      }
+
       expect(
         after.filter((v) => !before.includes(v)),
         "rollback added nothing",
@@ -743,29 +863,31 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         before.filter((v) => !after.includes(v) && !ours(v)),
         "rollback removed only #2255 objects",
       ).toEqual([]);
-      expect(
-        await one(
-          "SELECT to_regprocedure('public.normalize_email(text)')::text",
-        ),
-      ).toBe("normalize_email(text)");
-      expect(
-        await one(
+      await expect(
+        one("SELECT to_regprocedure('public.normalize_email(text)')::text"),
+      ).resolves.toBe("normalize_email(text)");
+      await expect(
+        one(
           `SELECT count(*)::int FROM pg_attribute WHERE attrelid = 'public.donors'::regclass AND attname IN ('email_normalized', 'email_verified_at') AND NOT attisdropped`,
         ),
-      ).toBe(2);
+      ).resolves.toBe(2);
       await db.query(body(MIGRATION));
+
       for (const table of TABLES) {
         await db.query(`alter table public.${table} drop constraint ${table}_tenant_id_fkey,
           add constraint ${table}_tenant_id_fkey foreign key (tenant_id) references public.tenants(id) on delete restrict`);
       }
+
       const withoutGuardGrants = (v: string) =>
         v.startsWith("rel public.account_claim_requests ")
-          ? v.replace(/,?tenant_guard:(INSERT|SELECT|UPDATE)/g, "")
+          ? v.replaceAll(/,?tenant_guard:(INSERT|SELECT|UPDATE)/g, "")
           : v;
+
       const notThisFile = (v: string) =>
-        rewrittenLater(v) || /account_claim_requests_id_idx/.test(v);
+        rewrittenLater(v) || v.includes("account_claim_requests_id_idx");
+
       expect(
-        before.filter((v) => /account_claim_requests_id_idx/.test(v)),
+        before.filter((v) => v.includes("account_claim_requests_id_idx")),
       ).toHaveLength(3);
       expect(
         (await catalog())
@@ -778,6 +900,5 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           .map(withoutGuardGrants)
           .map(regranted),
       );
-    },
-  );
+    }));
 });

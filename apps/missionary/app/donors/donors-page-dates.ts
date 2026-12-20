@@ -4,17 +4,23 @@ export function currentDisplayDate(): Date {
   return new globalThis.Date();
 }
 
+function isDateString(value: string | number | Date): value is string {
+  return typeof value === "string";
+}
+
 export function parseDisplayDate(value: string | number | Date): Date {
   if (value instanceof Date) {
     return new globalThis.Date(value.getTime());
   }
 
-  if (typeof value === "string") {
+  if (isDateString(value)) {
     const match = LOCAL_CALENDAR_DATE.exec(value);
+
     if (match) {
       const year = Number(match[1]);
       const monthIndex = Number(match[2]) - 1;
       const day = Number(match[3]);
+
       return new globalThis.Date(year, monthIndex, day);
     }
   }

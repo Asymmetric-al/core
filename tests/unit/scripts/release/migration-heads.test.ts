@@ -20,16 +20,22 @@ function fixture(files: { supabase?: string[]; payload?: string[] }) {
   const cms = path.join(root, "apps", "admin", "src", "migrations");
   mkdirSync(sql, { recursive: true });
   mkdirSync(cms, { recursive: true });
-  for (const name of files.supabase ?? [])
+
+  for (const name of files.supabase ?? []) {
     writeFileSync(path.join(sql, name), "");
-  for (const name of files.payload ?? [])
+  }
+
+  for (const name of files.payload ?? []) {
     writeFileSync(path.join(cms, name), "");
+  }
+
   return root;
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("source migration heads", () => {
@@ -48,6 +54,7 @@ describe("source migration heads", () => {
         "index.ts",
       ],
     });
+
     expect(listSourceMigrations({ root })).toEqual({
       supabase: ["20260214090000", "20260301000000"],
       payload: ["20260515_173042_first", "20261022_002409_second"],
@@ -62,6 +69,7 @@ describe("source migration heads", () => {
     const root = fixture({
       supabase: ["20260214090000_a.sql", "20260214090000_b.sql"],
     });
+
     expect(() => listSourceMigrations({ root })).toThrow(/duplicate/i);
   });
 
@@ -84,6 +92,7 @@ describe("migration order check", () => {
       source,
       applied: ["20260101000000"],
     });
+
     expect(result.ok).toBe(true);
     expect(result.pending).toEqual(["20260201000000", "20260301000000"]);
   });
@@ -94,6 +103,7 @@ describe("migration order check", () => {
       source: [...source, "20260115000000"].sort(),
       applied: ["20260101000000", "20260201000000"],
     });
+
     expect(result.ok).toBe(false);
     expect(result.outOfOrder).toEqual(["20260115000000"]);
     expect(result.reason).toMatch(/out of order/);
@@ -105,11 +115,13 @@ describe("migration order check", () => {
       "20261117_040437_third",
       "20261125_120829_fourth",
     ];
+
     const result = checkMigrationOrder({
       ledger: "payload",
       source: [...payload, "20261101_090000_merged_late"].sort(),
       applied: payload,
     });
+
     expect(result.ok).toBe(false);
     expect(result.outOfOrder).toEqual(["20261101_090000_merged_late"]);
     expect(result.reason).toBe(
@@ -123,6 +135,7 @@ describe("migration order check", () => {
       source,
       applied: ["20260101000000", "20260115000000", "20260201000000"],
     });
+
     expect(result.ok).toBe(false);
     expect(result.unknown).toEqual(["20260115000000"]);
   });
@@ -133,6 +146,7 @@ describe("migration order check", () => {
       source,
       applied: [...source, "20260401000000"],
     });
+
     expect(result).toMatchObject({
       ok: true,
       pending: [],

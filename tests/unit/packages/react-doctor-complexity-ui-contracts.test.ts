@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("ui package high-complexity extraction contracts", () => {
@@ -27,31 +27,29 @@ describe("ui package high-complexity extraction contracts", () => {
     expect(kpiTile).not.toContain('TrendingUp className="mr-1 size-3"');
   });
 
-  it("keeps the custom image trigger delegated to clone-props helpers", () => {
+  it("keeps the custom image trigger delegated to element-trigger helpers without cloneElement", () => {
     const helpers = readRepoFile(
       "packages/ui/components/primitives/image-upload-helpers.ts",
     );
+
     const source = readRepoFile(
       "packages/ui/components/primitives/image-upload.tsx",
     );
 
-    expect(helpers).toContain("function isImageUploadButtonLike(");
-    expect(helpers).toContain("function imageUploadClonedTriggerProps(");
+    expect(helpers).toContain("function composeEventHandlers");
+    expect(helpers).toContain("function resolveButtonTriggerType(");
     expect(source).toContain("function ImageUploadCustomTrigger(");
+    expect(source).toContain("function ImageUploadElementTrigger(");
+    expect(source).toContain("function ImageUploadRenderedTrigger(");
 
     const trigger = source.slice(
       source.indexOf("function ImageUploadCustomTrigger("),
       source.indexOf("function ImageUploadDefaultContent("),
     );
-    expect(trigger).toContain("cloneImageUploadTrigger(");
-    const clone = source.slice(
-      source.indexOf("function cloneImageUploadTrigger("),
-    );
-    expect(clone).toContain("isImageUploadButtonLike(");
-    expect(clone).toContain("imageUploadClonedTriggerProps(");
-    expect(clone).toContain("React.cloneElement(");
-    expect(clone).not.toContain("composeEventHandlers(");
-    expect(clone).not.toContain("resolveButtonTriggerType(");
+
+    expect(trigger).toContain("<ImageUploadElementTrigger");
+    expect(source).not.toContain("React.cloneElement(");
+    expect(source).not.toContain("cloneElement(");
   });
 
   it("keeps MotionPreset variants on a non-React builder", () => {
@@ -107,6 +105,7 @@ describe("ui package high-complexity extraction contracts", () => {
     const body = source.slice(
       source.indexOf("export function DataTableBodyWithTableState<"),
     );
+
     expect(body).toContain("<DataTableBodyEmptyState");
     expect(body).toContain("<DataTableBodyToolbar");
     expect(body).toContain("<DataTableBodyTableFrame");
@@ -152,6 +151,7 @@ describe("ui package high-complexity extraction contracts", () => {
     const inner = source.slice(
       source.indexOf("export function DataTableResponsiveInner<"),
     );
+
     expect(inner).toContain("resolveResponsiveViewMode(");
     expect(inner).toContain("<DataTableResponsiveResults");
     expect(inner).toContain("<DataTableResponsiveFooter");
@@ -176,6 +176,7 @@ describe("ui package high-complexity extraction contracts", () => {
       source.indexOf("export function DataTableToolbarResponsive<"),
       source.indexOf("interface MobileFiltersDrawerProps"),
     );
+
     expect(toolbar).toContain("<DataTableToolbarSearch");
     expect(toolbar).toContain("<DataTableToolbarFacetFilters");
     expect(toolbar).toContain("<DataTableToolbarActions");
@@ -201,8 +202,8 @@ describe("ui package high-complexity extraction contracts", () => {
 
     const toolbar = source.slice(
       source.indexOf("export function EditorToolbar("),
-      source.indexOf("function ToolbarButton("),
     );
+
     expect(toolbar).toContain("editorToolbarEnabledTools(");
     expect(toolbar).toContain("<EditorToolbarSectionList");
     expect(toolbar).not.toContain("toggleBold");

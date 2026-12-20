@@ -7,13 +7,13 @@ import {
 } from "../../../../packages/api/src/admin/crm/notes/service";
 import { requireCrmAccess } from "../../../../packages/api/src/crm/auth/access";
 
+import type { CreateCrmNoteCommandArgs } from "../../../../packages/api/src/admin/crm/notes/service";
 import type { ActorContext } from "../../../../packages/api/src/crm/types";
 import type { AuthContext } from "../../../../packages/auth/context";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
 const STAFF_ID = "33333333-3333-4333-8333-333333333333";
-const ADMIN_ID = "44444444-4444-4444-8444-444444444444";
 const NOTE_ID = "55555555-5555-4555-8555-555555555555";
 const SUBMISSION_KEY = "88888888-8888-4888-8888-888888888888";
 const REQUEST_ID_1 = "99999999-9999-4999-8999-999999999991";
@@ -34,61 +34,84 @@ type NoteRow = {
   updated_at: string;
 };
 
-type CommandLogRow = Record<string, unknown>;
+type CommandLogRow = {
+  action: string;
+  status: string;
+  tenant_id: string;
+};
+
+type NotesPageArgs = {
+  p_tenant_id: string;
+  p_search: string | null;
+  p_sort: string;
+  p_descending: boolean;
+  p_offset: number;
+  p_limit: number;
+};
 
 class MemoryCrmNotesSupabase {
   notes: NoteRow[] = [];
   commandLogs: CommandLogRow[] = [];
-  commandCalls: Record<string, unknown>[] = [];
+  commandCalls: CreateCrmNoteCommandArgs[] = [];
   refusal: string | null = null;
   refusalMessage = "refused";
 
-  pageCalls: Record<string, unknown>[] = [];
+  pageCalls: NotesPageArgs[] = [];
   pageError: { code?: string; message: string } | null = null;
 
   async rpc(
-    fn: "create_crm_note" | "crm_notes_page",
-    args: Record<string, unknown>,
+    ...[fn, args]:
+      | ["create_crm_note", CreateCrmNoteCommandArgs]
+      | ["crm_notes_page", NotesPageArgs]
   ) {
-    if (fn === "crm_notes_page") return this.page(args);
+    if (fn === "crm_notes_page") {
+      return this.page(args);
+    }
+
     this.commandCalls.push(args);
+
     if (this.refusal) {
       return {
         data: null,
         error: { code: this.refusal, message: this.refusalMessage },
       };
     }
+
     const existing = this.notes.find(
       (note) =>
         note.tenant_id === args.p_tenant_id &&
         note.idempotency_key === args.p_idempotency_key,
     );
+
     if (existing) {
       return {
         data: { note: existing, commandLogId: "log-1", duplicate: true },
         error: null,
       };
     }
+
     const note: NoteRow = {
       author_name: "Mission Control",
       author_profile_id: STAFF_ID,
-      body: String(args.p_body),
+      body: args.p_body,
       created_at: "2026-08-18T12:00:00.000Z",
       id: NOTE_ID,
-      idempotency_key: String(args.p_idempotency_key),
-      linked_record_id: (args.p_linked_record_id as string | null) ?? null,
-      linked_record_type: (args.p_linked_record_type as string | null) ?? null,
-      tenant_id: String(args.p_tenant_id),
-      title: String(args.p_title),
+      idempotency_key: args.p_idempotency_key,
+      linked_record_id: args.p_linked_record_id,
+      linked_record_type: args.p_linked_record_type,
+      tenant_id: args.p_tenant_id,
+      title: args.p_title,
       updated_at: "2026-08-18T12:00:00.000Z",
-      visibility: args.p_visibility as NoteRow["visibility"],
+      visibility: args.p_visibility,
     };
+
     this.notes.push(note);
     this.commandLogs.push({
       action: "crm.note.create",
       status: "succeeded",
       tenant_id: note.tenant_id,
     });
+
     return {
       data: {
         note,
@@ -99,20 +122,26 @@ class MemoryCrmNotesSupabase {
     };
   }
 
-  private page(args: Record<string, unknown>) {
+  private page(args: NotesPageArgs) {
     this.pageCalls.push(args);
-    if (this.pageError) return { data: null, error: this.pageError };
+
+    if (this.pageError) {
+      return { data: null, error: this.pageError };
+    }
+
     const rows = this.notes
       .filter((note) => note.tenant_id === args.p_tenant_id)
       .sort(
         (a, b) =>
           b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id),
       );
-    const offset = Number(args.p_offset);
+
+    const offset = args.p_offset;
+
     return {
       data: {
         totalCount: rows.length,
-        rows: rows.slice(offset, offset + Number(args.p_limit)),
+        rows: rows.slice(offset, offset + args.p_limit),
       },
       error: null,
     };
@@ -122,9 +151,11 @@ class MemoryCrmNotesSupabase {
     if (table === "crm_notes") {
       throw new Error("The list reads crm_notes only through crm_notes_page");
     }
+
     if (table === "crm_command_logs") {
       return this.commandLogsFrom();
     }
+
     throw new Error(`Unexpected table ${table}`);
   }
 
@@ -132,6 +163,7 @@ class MemoryCrmNotesSupabase {
     return {
       insert: (row: CommandLogRow) => {
         this.commandLogs.push(row);
+
         return {
           select: () => ({
             single: async () => ({
@@ -156,17 +188,6 @@ function staffActor(overrides: Partial<ActorContext> = {}): ActorContext {
     userId: STAFF_ID,
     ...overrides,
   };
-}
-
-function adminActor(overrides: Partial<ActorContext> = {}): ActorContext {
-  return staffActor({
-    // AL-2675: restricted notes are the tenant administrator's (plan 5.5).
-    isTenantAdministrator: true,
-    profileId: ADMIN_ID,
-    role: "admin",
-    userId: ADMIN_ID,
-    ...overrides,
-  });
 }
 
 const defaultParams = {
@@ -198,7 +219,9 @@ function seedNote(
     visibility: "standard",
     ...overrides,
   };
+
   store.notes.push(note);
+
   return note;
 }
 
@@ -228,11 +251,13 @@ describe("listMissionControlCrmNotes", () => {
 
   it("reads one page through crm_notes_page with the actor's tenant, the search, the sort and the page, and states the exact total (AL-2678 WP5 rest r6, plan line 999: Postgres filters, counts, sorts and pages under row security, which leaves restricted notes out for anyone but a tenant administrator, proved on the real stack by issue-2678/crm-pages)", async () => {
     const store = new MemoryCrmNotesSupabase();
-    for (let i = 0; i < 3; i += 1)
+
+    for (let i = 0; i < 3; i += 1) {
       seedNote(store, {
         id: `7777777${i}-7777-4777-8777-777777777777`,
         title: `Note ${i}`,
       });
+    }
 
     const response = await listMissionControlCrmNotes({
       actor: staffActor(),
@@ -291,6 +316,7 @@ describe("listMissionControlCrmNotes", () => {
 
   it("refuses an actor of another tenant before any read, through requireCrmAccess", async () => {
     const store = new MemoryCrmNotesSupabase();
+
     const auth: AuthContext = {
       userId: STAFF_ID,
       email: null,
@@ -310,6 +336,7 @@ describe("listMissionControlCrmNotes", () => {
       profileId: STAFF_ID,
       isAuthenticated: true,
     };
+
     const actor = requireCrmAccess(auth, {
       action: "crm.note.read",
       resourceType: "note",
@@ -413,6 +440,7 @@ describe("createMissionControlCrmNote", () => {
 
   it("returns the existing note for a duplicate idempotent submission", async () => {
     const store = new MemoryCrmNotesSupabase();
+
     const first = await createMissionControlCrmNote({
       actor: staffActor({ action: "crm.note.create" }),
       idempotencyKey: SUBMISSION_KEY,
@@ -420,6 +448,7 @@ describe("createMissionControlCrmNote", () => {
       requestId: REQUEST_ID_1,
       supabase: store,
     });
+
     const second = await createMissionControlCrmNote({
       actor: staffActor({ action: "crm.note.create" }),
       idempotencyKey: SUBMISSION_KEY,

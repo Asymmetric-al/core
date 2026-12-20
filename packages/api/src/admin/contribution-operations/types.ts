@@ -1,8 +1,11 @@
 import { z } from "zod";
 
+import type { ContributionProviderData } from "./answers";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type { ContributionCommand } from "./command";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
+import type { ReceiptSendStatus } from "../../giving/receipts";
+import type { JsonObject } from "@asym/database/types";
 
 export type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 
@@ -75,9 +78,9 @@ export interface ContributionOperationAuditEventInput {
   reason?: string | null;
   correctionId?: string | null;
   providerOutcome?: ContributionProviderOutcome | null;
-  beforeSummary?: Record<string, unknown> | null;
-  afterSummary?: Record<string, unknown> | null;
-  downstreamEffects?: Record<string, unknown>;
+  beforeSummary?: JsonObject | null;
+  afterSummary?: JsonObject | null;
+  downstreamEffects?: JsonObject;
 }
 
 export type RefundRecordContext = Pick<
@@ -85,22 +88,13 @@ export type RefundRecordContext = Pick<
   "actorProfileId" | "sourceSurface" | "stagedGiftId" | "reason"
 >;
 
-export type ContributionRefundExecution = ContributionProviderOutcome & {
-  decisionRecorded?: boolean;
-  executionRecord?: {
-    correctionId: string;
-    auditEventId: string;
-    createdByHolder?: true;
-  };
-};
-
 export interface ContributionProviderOutcome {
   provider: "stripe" | "resend" | "twenty" | "platform";
   status: string;
   referenceId?: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
-  raw?: Record<string, unknown>;
+  raw?: ContributionProviderData;
 }
 
 /**
@@ -119,7 +113,11 @@ const FAILED_PROVIDER_OUTCOME_STATUSES: ReadonlySet<string> = new Set([
 export function isFailedProviderOutcomeStatus(
   status: string | null | undefined,
 ): boolean {
-  return status != null && FAILED_PROVIDER_OUTCOME_STATUSES.has(status);
+  return (
+    status !== null &&
+    status !== undefined &&
+    FAILED_PROVIDER_OUTCOME_STATUSES.has(status)
+  );
 }
 
 /**
@@ -134,9 +132,11 @@ export function correctionStatusForProviderOutcome(
   if (isFailedProviderOutcomeStatus(status)) {
     return "failed";
   }
+
   if (status === "pending") {
     return "pending";
   }
+
   return "applied";
 }
 
@@ -149,18 +149,13 @@ export interface ContributionCorrectionRecordInput {
   correctionType: ContributionActionType;
   status?: "pending" | "applied" | "failed" | "voided";
   reason: string;
-  beforeSummary?: Record<string, unknown> | null;
-  afterSummary?: Record<string, unknown> | null;
+  beforeSummary?: JsonObject | null;
+  afterSummary?: JsonObject | null;
   providerOutcome?: ContributionProviderOutcome | null;
 }
 
-export interface CorrectionRequestApprovalContext {
-  requestId: string;
-  deciderProfileId: string | null;
-  decisionReason: string | null;
-}
-
 export interface ContributionActionResult<TContribution = unknown> {
+  receiptRequest?: { state: string | null; factsVersion: number | null };
   canonicalContribution: TContribution;
   auditEventId: string;
   correctionId?: string | null;
@@ -175,10 +170,6 @@ export interface ContributionActionResult<TContribution = unknown> {
   /** True when an idempotent retry returned the previously applied adjustment. */
   idempotentReplay?: boolean;
   decisionRecorded?: boolean;
-  notification?: {
-    decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
-    taskIds?: string[];
-  };
   taskIds: string[];
   providerOutcome?: ContributionProviderOutcome | null;
 }
@@ -189,16 +180,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     tenantId: string;
     contributionId: string;
     stagedGiftId: string;
-  }) => Promise<{ status: string; sendLogId?: string | null }>;
-  approveStagedGift?: (input: {
-    tenantId: string;
-    contributionId: string;
-    stagedGiftId: string;
-    actorProfileId: string | null;
-    note?: string | null;
-    expectedStagedGiftUpdatedAt?: string | null;
-    idempotencyKey?: string | null;
-  }) => Promise<unknown>;
+  }) => Promise<{ status: ReceiptSendStatus; sendLogId?: string | null }>;
   relinkDonor?: (input: {
     tenantId: string;
     contributionId: string;
@@ -209,65 +191,9 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     reason?: string | null;
     stagedGiftId?: string | null;
   }) => Promise<{
-    before?: Record<string, unknown> | null;
-    after?: Record<string, unknown> | null;
+    before?: JsonObject | null;
+    after?: JsonObject | null;
   }>;
-  applyCorrection?: (input: {
-    tenantId: string;
-    contributionId: string;
-    actionType: ContributionActionType;
-    payload: Record<string, unknown>;
-    reason: string;
-    actorProfileId: string | null;
-    sourceSurface: ContributionSourceSurface;
-    actorCapabilities?: string[];
-    expectedRevision?: string | null;
-    idempotencyKey?: string | null;
-    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  }) => Promise<{
-    before?: Record<string, unknown> | null;
-    after?: Record<string, unknown> | null;
-    status?: "pending" | "applied" | "failed" | "voided";
-    adjustmentId?: string | null;
-    idempotentReplay?: boolean;
-    decisionRecorded?: boolean;
-    receiptOutcome?: ReceiptDeliveryOutcome | null;
-  }>;
-  sendCorrectionNotification?: (input: {
-    tenantId: string;
-    actionType: ContributionActionType;
-    contributionId: string;
-    correctionId: string | null;
-    auditEventId: string;
-    actorProfileId: string | null;
-    providerOutcome?: ContributionProviderOutcome | null;
-    beforeSummary?: Record<string, unknown> | null;
-    afterSummary?: Record<string, unknown> | null;
-  }) => Promise<{
-    decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
-    taskIds?: string[];
-  }>;
-  refundContribution?: (input: {
-    recordContext?: RefundRecordContext;
-    tenantId: string;
-    contributionId: string;
-    amount: number;
-    reason: string;
-    confirmationToken: string;
-    expectedRevision?: string | null;
-    idempotencyKey: string;
-    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  }) => Promise<ContributionRefundExecution>;
-  /**
-   * Links a provider-accepted pending refund attempt to the correction that
-   * represents it, then immediately reconciles against authoritative provider
-   * state so a terminal transition cannot be missed between insert and link.
-   */
-  linkAndReconcilePendingRefundAttempt?: (input: {
-    tenantId: string;
-    providerReferenceId: string;
-    correctionId: string;
-  }) => Promise<void>;
   appendAuditEvent?: (
     input: ContributionOperationAuditEventInput,
   ) => Promise<string>;
@@ -278,40 +204,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     tenantId: string;
     contributionId: string;
   }) => Promise<TContribution>;
-  /** Persists a pending correction request (ADR-CD-005); returns its id. */
-  createCorrectionRequest?: (input: {
-    tenantId: string;
-    contributionId: string;
-    actionType: ContributionActionType;
-    payload: Record<string, unknown>;
-    reason: string;
-    requestedByProfileId: string | null;
-    sourceSurface: ContributionSourceSurface;
-    expectedRevision?: string | null;
-    idempotencyKey?: string | null;
-    legacyIdempotencyKey?: string | null;
-    /** Requester's proposed updated receipt delivery action (ADR-CD-030). */
-    receiptDeliveryProposal?: Record<string, unknown> | null;
-  }) => Promise<string>;
-  /**
-   * Validates that an approved request can be applied and returns the
-   * persisted payload/reason. The implementation must verify tenant,
-   * contribution, action type, approved status, ownership policy, and payload
-   * consistency before the executor bypasses request creation.
-   */
-  validateApprovedCorrectionRequest?: (input: {
-    tenantId: string;
-    contributionId: string;
-    actionType: ContributionActionType;
-    approvedRequestId: string;
-    actorProfileId: string | null;
-    actorCapabilities?: string[];
-    expectedRevision?: string | null;
-    requestedPayload: Record<string, unknown>;
-  }) => Promise<{
-    payload: Record<string, unknown>;
-    reason?: string | null;
-  }>;
 }
 
 export interface ExecuteContributionActionInput<TContribution = unknown> {
@@ -326,12 +218,6 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
    * suppression) applies and high-risk corrections create requests.
    */
   approvalPolicy?: CorrectionApprovalPolicy;
-  /**
-   * Set when an approver applies a previously approved correction request;
-   * bypasses request creation but never audit, reasons, or idempotency.
-   */
-  approvedRequestId?: string | null;
-  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   sourceSurface: ContributionSourceSurface;
   contributionId: string;
   stagedGiftId?: string | null;
@@ -364,11 +250,13 @@ export const POSTED_CHANGE_ACTIONS = [
   "imported_void",
   "refund",
 ] as const;
+
 export type PostedChangeAction = (typeof POSTED_CHANGE_ACTIONS)[number];
 
 const cents = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const allocation = z.guid().optional();
 const decisionState = z.enum(["pending", "approved", "refused"]);
+
 const requestFields = {
   id: z.guid(),
   reason: z.string(),
@@ -376,6 +264,7 @@ const requestFields = {
   decisionReason: z.string().nullable().optional(),
   canDecide: z.boolean(),
 };
+
 export const postedChangeViewSchema = z.discriminatedUnion("action", [
   z.object({
     ...requestFields,
@@ -411,7 +300,9 @@ export const postedChangeViewSchema = z.discriminatedUnion("action", [
     proposal: z.strictObject({}),
   }),
 ]);
+
 export type PostedChangeView = z.infer<typeof postedChangeViewSchema>;
+
 export const postedChangesViewSchema = z.object({
   giftId: z.guid(),
   currency: z.string().regex(/^[a-z]{3}$/i),
@@ -426,11 +317,14 @@ export const postedChangesViewSchema = z.object({
     .array(z.object({ id: z.guid(), number: z.number().int().positive() }))
     .default([]),
 });
+
 export type PostedChangesView = z.infer<typeof postedChangesViewSchema>;
+
 export const postedDecisionResult = z.object({
   id: z.guid(),
   status: decisionState,
 });
+
 export const postedExecutionResult = z.object({
   id: z.guid(),
   status: z.enum(["pending", "approved", "refused", "applied", "queued"]),

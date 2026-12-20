@@ -1,37 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import type * as AuthModule from "@asym/auth/context";
-import type { AuthContext } from "@asym/auth/context";
-import type { AuthMembership } from "@asym/auth/permissions";
-
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: {}, error: null })),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
 import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
@@ -45,47 +13,42 @@ import {
 } from "../../../../../packages/api/src/admin/funds/shortcuts";
 import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
+import {
+  administrator,
+  callerHeaders,
+  callerFetch,
+} from "./organization-funds-fixture";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const ENTITY_OTHER = "22222222-2222-4222-8222-222222222222";
 const CROSS_ORG_FUND = "33333333-3333-4333-8333-333333333333";
 
-function makeAuthContext(membership: Partial<AuthMembership>): AuthContext {
-  const full: AuthMembership = {
-    tenantId: TENANT_A,
-    role: "staff",
-    staffRole: "finance",
-    isActive: true,
-    isTenantAdmin: false,
-    ...membership,
-  };
-  return {
-    userId: "00000000-0000-4000-8000-0000000000b1",
-    email: "staff@example.test",
-    tenantId: TENANT_A,
-    role: full.isTenantAdmin ? "admin" : full.role,
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-000000000001",
-      tenantId: TENANT_A,
-      userId: "00000000-0000-4000-8000-0000000000b1",
-      membershipRole: full.role,
-      staffRole: full.staffRole,
-      isTenantAdmin: full.isTenantAdmin,
-      revision: "1",
-    },
-    memberships: [full],
-    profileId: "00000000-0000-4000-8000-0000000000c1",
-    isAuthenticated: true,
-  };
-}
+const caller = {
+  ...administrator,
+  tenantId: TENANT_A,
+  userId: "00000000-0000-4000-8000-0000000000b1",
+  email: "staff@example.test",
+  profileId: "00000000-0000-4000-8000-0000000000c1",
+  assignmentId: "00000000-0000-4000-8000-000000000001",
+};
 
 function makeRequest(method: string, path: string, body?: unknown) {
+  const headers = new Headers({
+    ...callerHeaders(caller),
+  });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(`https://admin.example.test${path}`, {
     method,
-    headers: {
-      cookie: "__Host-sb-127-auth-token=test-session",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    headers,
+    body: JSON.stringify(body),
   });
 }
 
@@ -97,10 +60,18 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
   it("refuses staff:finance (non-tenant-admin) with 403 across all seven handlers before any sessionClient call", async () => {
     const rpc = vi.fn();
     const from = vi.fn();
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance", isTenantAdmin: false }),
+    vi.stubGlobal(
+      "fetch",
+      callerFetch({ ...caller, isTenantAdmin: false }, async (url) => {
+        if (url.pathname.includes("/rpc/")) {
+          rpc(url.pathname);
+        } else {
+          from(url.pathname);
+        }
+
+        throw new Error("Unexpected session query");
+      }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc, from });
 
     const routeCtx = {
       params: Promise.resolve({ fundId: CROSS_ORG_FUND }),
@@ -155,6 +126,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
     for (const res of responses) {
       expect(res.status).toBe(403);
     }
+
     expect(rpc).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
   });
@@ -170,16 +142,21 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
             : "fund_not_found",
       },
     }));
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance", isTenantAdmin: true }),
+
+    vi.stubGlobal(
+      "fetch",
+      callerFetch(caller, async (url) => {
+        const { error } = await rpc(url.pathname.slice("/rest/v1/rpc/".length));
+
+        return Response.json(error, { status: 404 });
+      }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc, from: vi.fn() });
 
     const routeCtx = {
       params: Promise.resolve({ fundId: CROSS_ORG_FUND }),
     };
 
-    const calls: Array<[string, Promise<Response>]> = [
+    const calls: [string, Promise<Response>][] = [
       [
         "POST create (cross-org entity)",
         createFund(
@@ -245,6 +222,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
       expect(res.status, label).toBe(404);
       expect(res.headers.get("cache-control"), label).toBe("no-store");
     }
+
     expect(rpc).toHaveBeenCalledTimes(calls.length);
   });
 });

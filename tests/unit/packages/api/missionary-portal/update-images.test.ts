@@ -5,9 +5,10 @@ import { buildMissionaryPortalSnapshot } from "../../../../../packages/api/src/m
 const PHOTO = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 
 type Input = Parameters<typeof buildMissionaryPortalSnapshot>[0];
+
 type PostRow = Input["posts"][number];
 
-const base: Omit<Input, "posts"> = {
+const base = {
   profile: {
     id: "profile-1",
     email: "missionary@example.com",
@@ -33,7 +34,7 @@ const base: Omit<Input, "posts"> = {
     region: null,
     cover_url: null,
     social_links: null,
-  } as unknown as Input["missionary"],
+  } satisfies Input["missionary"] & { profile_id: string },
   donations: [],
   donors: [],
   tasks: [],
@@ -77,6 +78,7 @@ describe("WP7 2a: Home's picture of an update", () => {
         }),
       ],
     });
+
     expect(
       snapshot.ministryUpdates.map((update) => [update.id, update.imageUrl]),
     ).toEqual([

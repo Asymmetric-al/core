@@ -45,6 +45,7 @@ describe("NavigationMenu state styling", () => {
         </NavigationMenuList>
       </NavigationMenu>
     );
+
     const { rerender } = render(menu("resources"));
     const indicator = screen.getByTestId("indicator");
     expect(indicator.getAttribute("data-popup-open")).toBe("");

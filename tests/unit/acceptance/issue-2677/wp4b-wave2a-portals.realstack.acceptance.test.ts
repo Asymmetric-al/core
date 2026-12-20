@@ -1,9 +1,19 @@
+import { readPgFailure } from "../issue-2678/harness";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   CEILING,
@@ -11,6 +21,13 @@ import {
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -54,7 +71,7 @@ const DROPPED_PROCEDURES = [
 ] as const;
 
 const readRepoFile = (rel: string) =>
-  readFileSync(path.join(ROOT, rel), "utf8");
+  readFileSync(path.join(ROOT, rel), "utf-8");
 
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
   it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
@@ -69,12 +86,22 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
       ),
     ).toBe(false);
 
-    const allowlist = JSON.parse(
-      readRepoFile("docs/security/service-role-client-allowlist.json"),
-    ) as { entries: Array<{ file: string; kind: string; count: number }> };
+    const allowlist = z
+      .object({
+        entries: z.array(
+          z.object({ file: z.string(), kind: z.string(), count: z.number() }),
+        ),
+      })
+      .parse(
+        JSON.parse(
+          readRepoFile("docs/security/service-role-client-allowlist.json"),
+        ),
+      );
+
     const remainingFiles = new Set(
       allowlist.entries.map((entry) => entry.file),
     );
+
     for (const file of RETIRED_ALLOWLIST_FILES) {
       expect(remainingFiles.has(file), `${file} still in allowlist`).toBe(
         false,
@@ -90,9 +117,11 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
     "%s holds no service-role site of any kind (D-18, ADR 0012)",
     (file) => {
       const full = path.join(ROOT, file);
+
       const sites = existsSync(full)
-        ? scanSource(file, readFileSync(full, "utf8")).sites
+        ? scanSource(file, readFileSync(full, "utf-8")).sites
         : [];
+
       expect(sites).toEqual([]);
     },
   );
@@ -121,25 +150,17 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
   });
 
   it("aligns missionaries.social_links in manifest.json: contact category, ve- on mission_control and missionary, denied on donor/public/export", () => {
-    const manifest = JSON.parse(
+    const manifest: unknown = JSON.parse(
       readRepoFile("docs/security/field-policies/manifest.json"),
-    ) as {
-      record_types: Record<
-        string,
-        Record<
-          string,
-          {
-            category: string;
-            mission_control: string;
-            donor: string;
-            missionary: string;
-            public: string;
-            export: string;
-          }
-        >
-      >;
-    };
-    const entry = manifest.record_types.missionaries?.social_links;
+    );
+
+    const entry = readColumn(
+      manifest,
+      "record_types",
+      "missionaries",
+      "social_links",
+    );
+
     expect(entry).toMatchObject({
       category: "contact",
       mission_control: "ve-",
@@ -152,7 +173,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
 
   it("exposes portal projection helper stripping manifest-forbidden and unclassified fields including person_id while keeping anonymous donors redacted", async () => {
     const mod = await import("../../../../packages/api/src/projection/portal");
-    expect(typeof mod.projectPortalRow).toBe("function");
+    expect(mod.projectPortalRow).toBeTypeOf("function");
 
     const donorPolicies = {
       surface: "donor" as const,
@@ -170,6 +191,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
             sensitivityCategory: "contact" as const,
           });
         }
+
         if (fieldKey === "stripe_customer_id") {
           return Object.freeze({
             recordType: "donors",
@@ -182,19 +204,19 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
             sensitivityCategory: "financial" as const,
           });
         }
-        if (fieldKey === "giving_preferences") {
-          return Object.freeze({
-            recordType: "donors",
-            fieldKey,
-            surface: "donor" as const,
-            tenantId: null,
-            visible: false,
-            editable: false,
-            exportable: false,
-            sensitivityCategory: "security" as const,
-          });
-        }
-        return undefined;
+
+        return fieldKey === "giving_preferences"
+          ? Object.freeze({
+              recordType: "donors",
+              fieldKey,
+              surface: "donor" as const,
+              tenantId: null,
+              visible: false,
+              editable: false,
+              exportable: false,
+              sensitivityCategory: "security" as const,
+            })
+          : undefined;
       },
     };
 
@@ -233,6 +255,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
         unclassified_col: "must-not-leak",
       },
     });
+
     expect(projected).toEqual({
       name: "Drew Donor",
       email: "drew@example.test",
@@ -258,21 +281,22 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
             sensitivityCategory: "contact" as const,
           });
         }
-        if (fieldKey === "total_given") {
-          return Object.freeze({
-            recordType: "donors",
-            fieldKey,
-            surface: "missionary" as const,
-            tenantId: null,
-            visible: true,
-            editable: false,
-            exportable: false,
-            sensitivityCategory: "financial" as const,
-          });
-        }
-        return undefined;
+
+        return fieldKey === "total_given"
+          ? Object.freeze({
+              recordType: "donors",
+              fieldKey,
+              surface: "missionary" as const,
+              tenantId: null,
+              visible: true,
+              editable: false,
+              exportable: false,
+              sensitivityCategory: "financial" as const,
+            })
+          : undefined;
       },
     };
+
     const anonymousProjected = mod.projectPortalRow({
       surface: "missionary",
       recordType: "donors",
@@ -294,6 +318,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
         person_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
       },
     });
+
     expect(anonymousProjected).toEqual({ total_given: 5000 });
     expect("name" in anonymousProjected).toBe(false);
     expect("email" in anonymousProjected).toBe(false);
@@ -301,7 +326,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -309,22 +334,30 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 2A real-stack SQL isolation, suspension, concurrency, and retired RPCs",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const s1 = new pg.Client({ connectionString: ADMIN_URL });
-    const s2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const s1 = new Client({ connectionString: ADMIN_URL });
+    const s2 = new Client({ connectionString: ADMIN_URL });
     let s1Pid = 0;
     let s2Pid = 0;
 
     async function waitsOn(waiterPid: number, holderPid: number) {
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + 5000;
+
       while (Date.now() < deadline) {
         const res = await admin.query<{ blocked: boolean }>(
           "SELECT $2::int = ANY(pg_blocking_pids($1::int)) AS blocked FROM pg_stat_activity WHERE pid = $1::int",
           [waiterPid, holderPid],
         );
-        if (res.rows[0]?.blocked) return;
-        await new Promise((r) => setTimeout(r, 15));
+
+        if (res.rows[0]?.blocked) {
+          return;
+        }
+
+        await new Promise((resolve) => {
+          setTimeout(resolve, 15);
+        });
       }
+
       throw new Error(
         `Timed out waiting for backend ${waiterPid} to block on ${holderPid}`,
       );
@@ -376,6 +409,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const allTenants = [ids.tenantA, ids.tenantB, ids.tenantS];
+
     const allUsers = [
       ids.userMissA,
       ids.userMissB,
@@ -386,22 +420,25 @@ describe.skipIf(!ADMIN_URL)(
       ids.userAnonDonorA,
     ];
 
-    async function asCaller<T extends pg.QueryResultRow = pg.QueryResultRow>(
-      client: pg.Client,
+    async function asCaller(
+      client: Client,
       ctx: { userId: string; tenantId: string; assignmentId: string },
       sql: string,
       params: unknown[] = [],
     ): Promise<
-      | { ok: true; rows: T[] }
+      | { ok: true; rows: ReturnType<typeof readRows> }
       | { ok: false; code?: string; hint?: string; message: string }
     > {
       await client.query("BEGIN");
+      let result;
+
       try {
         const sessionId = await fixtureSessionId(
           client,
           "authenticated",
           ctx.userId,
         );
+
         await client.query("SET LOCAL ROLE authenticated");
         await client.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -418,30 +455,42 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
-        const res = await client.query<T>(sql, params);
+        result = await client.query(sql, params);
         await client.query("COMMIT");
-        return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await client.query("ROLLBACK");
-        const e = err as { code?: string; hint?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
+
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
+
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(err),
+          message,
         };
       }
+
+      return { ok: true, rows: readRows(result.rows) };
     }
 
     beforeAll(async () => {
       await Promise.all([admin.connect(), s1.connect(), s2.connect()]);
-      s1Pid = (
-        await s1.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-      ).rows[0]!.pid;
-      s2Pid = (
-        await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-      ).rows[0]!.pid;
+      s1Pid = readRequiredRow(
+        (await s1.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+          .rows[0],
+      ).pid;
+      s2Pid = readRequiredRow(
+        (await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+          .rows[0],
+      ).pid;
       await admin.query("BEGIN");
+
       try {
         await admin.query(
           `INSERT INTO public.tenants (id, name, slug, status)
@@ -579,11 +628,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query(
-          `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id, name, email, stripe_customer_id, giving_preferences)
-           VALUES ($1, $5, $8, $12, $19, $16, 'Named Donor A', 'named-a@w2a.test', 'cus_secret_a', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                  ($2, $6, $9, $13, $20, $17, 'Named Donor B', 'named-b@w2a.test', 'cus_secret_b', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                  ($3, $7, $10, $14, $21, $18, 'Named Donor S', 'named-s@w2a.test', 'cus_secret_s', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                  ($4, $5, $11, $15, $19, $16, 'Hidden Donor A', 'hidden-a@w2a.test', 'cus_secret_h', '{"defaultAnonymousToRecipient": true}'::jsonb)`,
+          `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, ministry_assignment_id, name, email, stripe_customer_id, giving_preferences)
+           VALUES ($1, $5, $8, $12, $16, 'Named Donor A', 'named-a@w2a.test', 'cus_secret_a', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                  ($2, $6, $9, $13, $17, 'Named Donor B', 'named-b@w2a.test', 'cus_secret_b', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                  ($3, $7, $10, $14, $18, 'Named Donor S', 'named-s@w2a.test', 'cus_secret_s', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                  ($4, $5, $11, $15, $16, 'Hidden Donor A', 'hidden-a@w2a.test', 'cus_secret_h', '{"defaultAnonymousToRecipient": true}'::jsonb)`,
           [
             ids.donorA,
             ids.donorB,
@@ -603,9 +652,6 @@ describe.skipIf(!ADMIN_URL)(
             ids.workerA,
             ids.workerB,
             ids.workerS,
-            ids.userMissA,
-            ids.userMissB,
-            ids.userMissS,
           ],
         );
         await admin.query(
@@ -624,14 +670,14 @@ describe.skipIf(!ADMIN_URL)(
           [ids.donationA, ids.tenantA, ids.donorA, ids.workerA, ids.fundA],
         );
         await admin.query(
-          `INSERT INTO public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
-           VALUES ($1, $2, $3, $4, $5, 'Call Named A', 'call', 'pending', 'medium')`,
-          [ids.taskA, ids.tenantA, ids.userMissA, ids.workerA, ids.donorA],
+          `INSERT INTO public.missionary_tasks (id, tenant_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
+           VALUES ($1, $2, $3, $4, 'Call Named A', 'call', 'pending', 'medium')`,
+          [ids.taskA, ids.tenantA, ids.workerA, ids.donorA],
         );
         await admin.query(
-          `INSERT INTO public.follower_requests (id, tenant_id, donor_id, missionary_id, ministry_assignment_id, status, access_level)
-           VALUES ($1, $2, $3, $4, $5, 'pending', 'view')`,
-          [ids.requestA, ids.tenantA, ids.donorA, ids.userMissA, ids.workerA],
+          `INSERT INTO public.follower_requests (id, tenant_id, donor_id, ministry_assignment_id, status, access_level)
+           VALUES ($1, $2, $3, $4, 'pending', 'view')`,
+          [ids.requestA, ids.tenantA, ids.donorA, ids.workerA],
         );
         await admin.query(
           `INSERT INTO public.donor_activities (id, tenant_id, donor_id, type, title, description, date)
@@ -644,10 +690,10 @@ describe.skipIf(!ADMIN_URL)(
           [ids.tenantA, ids.workerA, ids.userMissA, ids.memMissA],
         );
         await admin.query(
-          `INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
-           VALUES ($1, $4, $7, $10, $7, 'Update A', 'Body A', 'published', 'public', 'approved'),
-                  ($2, $5, $8, $11, $8, 'Update B', 'Body B', 'published', 'public', 'approved'),
-                  ($3, $6, $9, $12, $9, 'Update S', 'Body S', 'published', 'public', 'approved')`,
+          `INSERT INTO public.posts (id, tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
+           VALUES ($1, $4, $10, $7, 'Update A', 'Body A', 'published', 'public', 'approved'),
+                  ($2, $5, $11, $8, 'Update B', 'Body B', 'published', 'public', 'approved'),
+                  ($3, $6, $12, $9, 'Update S', 'Body S', 'published', 'public', 'approved')`,
           [
             ids.postA,
             ids.postB,
@@ -664,9 +710,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK");
-        throw err;
+        throw error;
       }
     });
 
@@ -753,9 +799,9 @@ describe.skipIf(!ADMIN_URL)(
           allUsers,
         ]);
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK").catch(() => undefined);
-        throw err;
+        throw error;
       } finally {
         await Promise.all([admin.end(), s1.end(), s2.end()]);
       }
@@ -773,6 +819,7 @@ describe.skipIf(!ADMIN_URL)(
                   has_function_privilege('anon', to_regprocedure($1), 'EXECUTE') AS anon_exec`,
           [sig],
         );
+
         expect(
           res.rows[0]?.found,
           `${sig} stays expand-only until WP5`,
@@ -803,8 +850,10 @@ describe.skipIf(!ADMIN_URL)(
         "missionary_own_record",
         "missionary_own_record_write",
       ];
+
       const retiredPattern = new RegExp(`\\b(${retiredNames.join("|")})\\b`);
       const callers: string[] = [];
+
       const walk = (dir: string) => {
         for (const entry of readdirSync(dir, { withFileTypes: true })) {
           if (
@@ -814,19 +863,27 @@ describe.skipIf(!ADMIN_URL)(
           ) {
             continue;
           }
+
           const full = path.join(dir, entry.name);
+
           if (entry.isDirectory()) {
             walk(full);
           } else if (
             /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
-            !/\.test\./.test(entry.name)
+            !entry.name.includes(".test.")
           ) {
-            if (retiredPattern.test(readFileSync(full, "utf8"))) {
-              callers.push(path.relative(ROOT, full));
+            const rel = path.relative(ROOT, full).replaceAll("\\", "/");
+
+            if (
+              rel !== "packages/database/types/supabase.generated.ts" &&
+              retiredPattern.test(readFileSync(full, "utf-8"))
+            ) {
+              callers.push(rel);
             }
           }
         }
       };
+
       walk(path.join(ROOT, "apps"));
       walk(path.join(ROOT, "packages"));
       expect(callers).toEqual([]);
@@ -838,6 +895,7 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: ids.tenantA,
         assignmentId: ids.memMissA,
       };
+
       const defaultAnonParty = randomUUID();
       const defaultAnonDonor = randomUUID();
       const defaultAnonAct = randomUUID();
@@ -892,23 +950,23 @@ describe.skipIf(!ADMIN_URL)(
       );
       await admin.query(
         `INSERT INTO public.donors (
-           id, tenant_id, party_id, missionary_id, ministry_assignment_id,
+           id, tenant_id, party_id, ministry_assignment_id,
            name, email, phone, mobile, work_phone, preferred_contact,
            avatar_url, location, address, website, organization, title,
            birthday, anniversary, spouse, notes, tags, total_given, giving_preferences
          )
          VALUES
-           ($1, $4, $5, $10, $8,
+           ($1, $4, $5, $8,
             'Default Anon Name', 'def-anon@b2.test', '555-0001', '555-0002', '555-0003', 'email',
             'https://cdn.example/def.png', 'Secret City 1', '{"street":"1 Secret Way"}'::jsonb,
             'https://def.example', 'Def Org', 'Director', '1980-01-01', '2010-01-01',
             'Spouse 1', 'Private note 1', ARRAY['vip'], 99999, '{}'::jsonb),
-           ($2, $4, $6, $10, $8,
+           ($2, $4, $6, $8,
             'Restricted Named', 'restricted@b2.test', '555-1001', '555-1002', '555-1003', 'phone',
             'https://cdn.example/res.png', 'Secret City 2', '{"street":"2 Secret Way"}'::jsonb,
             'https://res.example', 'Res Org', 'Elder', '1981-02-02', '2011-02-02',
             'Spouse 2', 'Private note 2', ARRAY['care'], 88888, '{"defaultAnonymousToRecipient": false, "extra": "leak"}'::jsonb),
-           ($3, $4, $7, $11, $9,
+           ($3, $4, $7, $9,
             'Other Worker Donor', 'other-worker@b2.test', '555-2001', '555-2002', '555-2003', 'email',
             'https://cdn.example/oth.png', 'Other City', '{"street":"3 Other Way"}'::jsonb,
             'https://oth.example', 'Other Org', 'Pastor', '1982-03-03', '2012-03-03',
@@ -923,8 +981,6 @@ describe.skipIf(!ADMIN_URL)(
           otherDonorParty,
           ids.workerA,
           otherMissWorker,
-          ids.userMissA,
-          otherMissUser,
         ],
       );
       await admin.query(
@@ -943,29 +999,27 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await admin.query(
-        `INSERT INTO public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
-         VALUES ($1, $3, $4, $5, $6, 'Follow up def anon', 'call', 'pending', 'medium'),
-                ($2, $3, $4, $5, $7, 'Follow up restricted', 'call', 'pending', 'medium')`,
+        `INSERT INTO public.missionary_tasks (id, tenant_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
+         VALUES ($1, $3, $4, $5, 'Follow up def anon', 'call', 'pending', 'medium'),
+                ($2, $3, $4, $6, 'Follow up restricted', 'call', 'pending', 'medium')`,
         [
           defaultAnonTask,
           restrictedTask,
           ids.tenantA,
-          ids.userMissA,
           ids.workerA,
           defaultAnonDonor,
           restrictedDonor,
         ],
       );
       await admin.query(
-        `INSERT INTO public.follower_requests (id, tenant_id, donor_id, missionary_id, ministry_assignment_id, status, access_level)
-         VALUES ($1, $3, $4, $5, $6, 'pending', 'view'),
-                ($2, $3, $7, $5, $6, 'pending', 'view')`,
+        `INSERT INTO public.follower_requests (id, tenant_id, donor_id, ministry_assignment_id, status, access_level)
+         VALUES ($1, $3, $4, $5, 'pending', 'view'),
+                ($2, $3, $6, $5, 'pending', 'view')`,
         [
           defaultAnonReq,
           restrictedReq,
           ids.tenantA,
           defaultAnonDonor,
-          ids.userMissA,
           ids.workerA,
           restrictedDonor,
         ],
@@ -998,24 +1052,28 @@ describe.skipIf(!ADMIN_URL)(
           missA,
           "SELECT * FROM public.missionary_own_partners()",
         );
-        expect(partnersRes.ok).toBe(true);
-        if (partnersRes.ok) {
-          const byId = new Map(
-            partnersRes.rows.map((r) => [r.id as string, r]),
-          );
+
+        assert.isTrue(partnersRes.ok);
+
+        {
+          const byId = new Map(partnersRes.rows.map((r) => [readRowId(r), r]));
+
           for (const hiddenId of [defaultAnonDonor, restrictedDonor]) {
             const row = byId.get(hiddenId);
             expect(
               row,
               `hidden donor ${hiddenId} must appear masked`,
             ).toBeDefined();
+
             for (const col of maskedPartnerColumns) {
               expect(row?.[col], `${hiddenId}.${col} must be NULL`).toBeNull();
             }
+
             expect(row?.giving_preferences).toBeNull();
             expect(row?.named_to_worker).toBe(false);
             expect(row?.donor_is_restricted_party).toBeNull();
           }
+
           expect(byId.get(ids.donorA)?.name).toBe("Named Donor A");
           expect(byId.get(ids.donorA)?.giving_preferences).toBeNull();
           expect(byId.get(ids.donorA)?.named_to_worker).toBe(true);
@@ -1027,10 +1085,9 @@ describe.skipIf(!ADMIN_URL)(
           missA,
           "SELECT id FROM public.missionary_own_partners(NULL, 2, 1)",
         );
-        expect(pagedRes.ok).toBe(true);
-        if (pagedRes.ok) {
-          expect(pagedRes.rows).toHaveLength(2);
-        }
+
+        assert.isTrue(pagedRes.ok);
+        expect(pagedRes.rows).toHaveLength(2);
 
         const otherNoGiftRes = await asCaller(
           admin,
@@ -1038,6 +1095,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_partners($1::uuid[])",
           [[otherDonor]],
         );
+
         expect(otherNoGiftRes).toEqual({ ok: true, rows: [] });
 
         const otherGiftId = randomUUID();
@@ -1053,13 +1111,16 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_partners($1::uuid[])",
           [[otherDonor]],
         );
+
         await admin.query("DELETE FROM public.donations WHERE id = $1", [
           otherGiftId,
         ]);
-        expect(otherByIdsRes.ok).toBe(true);
-        if (otherByIdsRes.ok) {
+        assert.isTrue(otherByIdsRes.ok);
+
+        {
           expect(otherByIdsRes.rows).toHaveLength(1);
-          const otherRow = otherByIdsRes.rows[0]!;
+          const otherRow = readRow(otherByIdsRes.rows[0]);
+
           for (const col of [
             ...maskedPartnerColumns,
             "total_given",
@@ -1074,6 +1135,7 @@ describe.skipIf(!ADMIN_URL)(
               `other-worker ${col} must be NULL`,
             ).toBeNull();
           }
+
           expect(otherRow.id).toBe(otherDonor);
         }
 
@@ -1083,6 +1145,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_donor_activities($1::uuid[])",
           [[defaultAnonDonor, restrictedDonor, otherDonor]],
         );
+
         expect(hiddenActsRes).toEqual({ ok: true, rows: [] });
 
         const namedActsRes = await asCaller(
@@ -1091,19 +1154,21 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.missionary_own_donor_activities($1::uuid[])",
           [[ids.donorA]],
         );
-        expect(namedActsRes.ok).toBe(true);
-        if (namedActsRes.ok) {
-          expect(namedActsRes.rows.map((r) => r.id)).toContain(ids.activityA);
-        }
+
+        assert.isTrue(namedActsRes.ok);
+        expect(namedActsRes.rows.map(readRowId)).toContain(ids.activityA);
 
         const tasksRes = await asCaller(
           admin,
           missA,
           "SELECT * FROM public.missionary_own_tasks()",
         );
-        expect(tasksRes.ok).toBe(true);
-        if (tasksRes.ok) {
-          const byId = new Map(tasksRes.rows.map((r) => [r.id as string, r]));
+
+        assert.isTrue(tasksRes.ok);
+
+        {
+          const byId = new Map(tasksRes.rows.map((r) => [readRowId(r), r]));
+
           for (const taskId of [defaultAnonTask, restrictedTask]) {
             const row = byId.get(taskId);
             expect(row).toBeDefined();
@@ -1111,6 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(row?.donor_email).toBeNull();
             expect(row?.donor_avatar_url).toBeNull();
           }
+
           expect(byId.get(ids.taskA)?.donor_name).toBe("Named Donor A");
         }
 
@@ -1119,9 +1185,12 @@ describe.skipIf(!ADMIN_URL)(
           missA,
           "SELECT * FROM public.missionary_own_follower_requests()",
         );
-        expect(reqsRes.ok).toBe(true);
-        if (reqsRes.ok) {
-          const byId = new Map(reqsRes.rows.map((r) => [r.id as string, r]));
+
+        assert.isTrue(reqsRes.ok);
+
+        {
+          const byId = new Map(reqsRes.rows.map((r) => [readRowId(r), r]));
+
           for (const reqId of [defaultAnonReq, restrictedReq]) {
             const row = byId.get(reqId);
             expect(row).toBeDefined();
@@ -1129,6 +1198,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(row?.donor_name).toBeNull();
             expect(row?.donor_avatar_url).toBeNull();
           }
+
           expect(byId.get(ids.requestA)?.donor_name).toBe("Named Donor A");
         }
 
@@ -1139,10 +1209,12 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT * FROM public.decide_follower_request($1, 'update', $2, 'approved', 'view')",
             [ids.tenantA, reqId],
           );
-          expect(decided.ok, `decide_follower_request(${reqId})`).toBe(true);
-          if (decided.ok) {
+
+          assert.isTrue(decided.ok, `decide_follower_request(${reqId})`);
+
+          {
             expect(decided.rows).toHaveLength(1);
-            const row = decided.rows[0]!;
+            const row = readRow(decided.rows[0]);
             expect("donor_total_given" in row).toBe(false);
             expect(row.donor_id).toBeNull();
             expect(row.donor_name).toBeNull();
@@ -1157,9 +1229,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.decide_follower_request($1, 'update', $2, 'approved', 'comment')",
           [ids.tenantA, ids.requestA],
         );
-        expect(decidedNamed.ok).toBe(true);
-        if (decidedNamed.ok) {
-          const row = decidedNamed.rows[0]!;
+
+        assert.isTrue(decidedNamed.ok);
+
+        {
+          const row = readRow(decidedNamed.rows[0]);
           expect("donor_total_given" in row).toBe(false);
           expect(row.donor_id).toBe(ids.donorA);
           expect(row.donor_name).toBe("Named Donor A");
@@ -1178,6 +1252,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(updatedPartner).toEqual({
           ok: true,
           rows: [{ id: ids.donorA }],
@@ -1189,6 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_missionary_partner($1, $2, $3::jsonb) AS id",
           [ids.tenantA, restrictedDonor, JSON.stringify({ notes: "Blocked" })],
         );
+
         expect(updatedRestricted).toEqual({ ok: true, rows: [{ id: null }] });
 
         const actRestricted = await asCaller(
@@ -1197,11 +1273,14 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.record_missionary_partner_activity($1, $2, 'note', 'Blocked', 'Desc', now())",
           [ids.tenantA, restrictedDonor],
         );
+
         expect(actRestricted).toEqual({ ok: true, rows: [] });
+
         const restrictedActsAfter = await admin.query<{ count: string }>(
           "SELECT count(*)::text AS count FROM public.donor_activities WHERE donor_id = $1 AND title = 'Blocked'",
           [restrictedDonor],
         );
+
         expect(restrictedActsAfter.rows[0]?.count).toBe("0");
       } finally {
         await admin.query("BEGIN");
@@ -1255,11 +1334,13 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: ids.tenantA,
         assignmentId: ids.memDonorA,
       };
+
       const missA = {
         userId: ids.userMissA,
         tenantId: ids.tenantA,
         assignmentId: ids.memMissA,
       };
+
       const draftPostId = randomUUID();
       const staffUser = randomUUID();
       const staffMem = randomUUID();
@@ -1272,8 +1353,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await admin.query("BEGIN");
       await admin.query(
-        `INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
-         VALUES ($1, $2, $3, $4, $3, 'Draft A', 'Secret draft', 'draft', 'public', 'draft')`,
+        `INSERT INTO public.posts (id, tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
+         VALUES ($1, $2, $4, $3, 'Draft A', 'Secret draft', 'draft', 'public', 'draft')`,
         [draftPostId, ids.tenantA, ids.userMissA, ids.workerA],
       );
       await admin.query(
@@ -1325,6 +1406,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.react_to_ministry_update($1, $2, 'like') AS res",
           [ids.tenantA, draftPostId],
         );
+
         expect(reactDraft).toMatchObject({ ok: false, code: "P0002" });
 
         const reactMissing = await asCaller(
@@ -1333,6 +1415,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.react_to_ministry_update($1, $2, 'like') AS res",
           [ids.tenantA, randomUUID()],
         );
+
         expect(reactMissing).toMatchObject({ ok: false, code: "P0002" });
 
         const reactValid = await asCaller(
@@ -1341,6 +1424,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.react_to_ministry_update($1, $2, 'like') AS res",
           [ids.tenantA, ids.postA],
         );
+
         expect(reactValid).toEqual({
           ok: true,
           rows: [{ res: { applied: true, duplicate: false, like_count: 1 } }],
@@ -1355,6 +1439,7 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify({ avatar_url: "https://evil.example/a.png" }),
           ],
         );
+
         expect(donorAvatarRejected).toMatchObject({ ok: false, code: "42501" });
 
         for (const [label, pPatch, mPatch] of [
@@ -1378,6 +1463,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.update_own_profile($1, $2::jsonb, $3::jsonb)",
             [ids.tenantA, JSON.stringify(pPatch), JSON.stringify(mPatch)],
           );
+
           expect(res, label).toMatchObject({ ok: false, code: "42501" });
         }
 
@@ -1386,6 +1472,7 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: ids.tenantA,
           assignmentId: staffMem,
         };
+
         const staffBadAvatar = await asCaller(
           admin,
           staffCtx,
@@ -1395,6 +1482,7 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify({ avatar_url: "https://evil.example/x.png" }),
           ],
         );
+
         expect(staffBadAvatar).toMatchObject({ ok: false, code: "22023" });
 
         const staffTraversalAvatar = await asCaller(
@@ -1408,25 +1496,26 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(staffTraversalAvatar).toMatchObject({
           ok: false,
           code: "22023",
         });
 
         const validStaffAvatar = `https://proj.supabase.co/storage/v1/object/public/profiles/avatars/${ids.tenantA}/${staffUser}/photo.webp`;
+
         const staffOkAvatar = await asCaller(
           admin,
           staffCtx,
           "SELECT public.update_own_profile($1, $2::jsonb, '{}'::jsonb) AS res",
           [ids.tenantA, JSON.stringify({ avatar_url: validStaffAvatar })],
         );
-        expect(staffOkAvatar.ok).toBe(true);
-        if (staffOkAvatar.ok) {
-          const payload = staffOkAvatar.rows[0]?.res as {
-            profile: { avatar_url: string | null };
-          };
-          expect(payload.profile.avatar_url).toBe(validStaffAvatar);
-        }
+
+        assert.isTrue(staffOkAvatar.ok);
+
+        expect(
+          readColumn(staffOkAvatar.rows[0], "res", "profile", "avatar_url"),
+        ).toBe(validStaffAvatar);
 
         const linkOnlyUpdate = await asCaller(
           admin,
@@ -1442,13 +1531,16 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify({ location: "Account Link City" }),
           ],
         );
-        expect(linkOnlyUpdate.ok).toBe(true);
-        if (linkOnlyUpdate.ok) {
-          const payload = linkOnlyUpdate.rows[0]?.res as {
-            missionary: { id: string; location: string };
-          };
-          expect(payload.missionary.id).toBe(linkOnlyWorker);
-          expect(payload.missionary.location).toBe("Account Link City");
+
+        assert.isTrue(linkOnlyUpdate.ok);
+
+        {
+          const missionary = readRow(
+            readColumn(linkOnlyUpdate.rows[0], "res", "missionary"),
+          );
+
+          expect(missionary.id).toBe(linkOnlyWorker);
+          expect(missionary.location).toBe("Account Link City");
         }
 
         const dirOk = await asCaller(
@@ -1456,9 +1548,11 @@ describe.skipIf(!ADMIN_URL)(
           missA,
           "SELECT id, linked_user_id, display_name FROM public.missionary_tenant_directory()",
         );
-        expect(dirOk.ok).toBe(true);
-        if (dirOk.ok) {
-          const returnedIds = dirOk.rows.map((r) => r.id as string);
+
+        assert.isTrue(dirOk.ok);
+
+        {
+          const returnedIds = dirOk.rows.map((r) => readRowId(r));
           expect(returnedIds).toContain(ids.workerA);
           expect(returnedIds).not.toContain(ids.workerB);
         }
@@ -1468,6 +1562,7 @@ describe.skipIf(!ADMIN_URL)(
           staffCtx,
           "SELECT id FROM public.missionary_tenant_directory()",
         );
+
         expect(dirWrongRole).toMatchObject({ ok: false, code: "42501" });
 
         const dirCrossTenant = await asCaller(
@@ -1479,6 +1574,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           "SELECT id FROM public.missionary_tenant_directory()",
         );
+
         expect(dirCrossTenant).toMatchObject({ ok: false, code: "42501" });
 
         const dirRevoked = await asCaller(
@@ -1490,6 +1586,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           "SELECT id FROM public.missionary_tenant_directory()",
         );
+
         expect(dirRevoked).toMatchObject({ ok: false, code: "42501" });
 
         const dirSuspended = await asCaller(
@@ -1501,6 +1598,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           "SELECT id FROM public.missionary_tenant_directory()",
         );
+
         expect(dirSuspended).toMatchObject({ ok: false, code: "42501" });
       } finally {
         await admin.query("BEGIN");
@@ -1547,6 +1645,7 @@ describe.skipIf(!ADMIN_URL)(
             AND field_key = 'social_links'
           ORDER BY surface`,
       );
+
       const bySurface = Object.fromEntries(res.rows.map((r) => [r.surface, r]));
       expect(bySurface.missionary).toMatchObject({
         visible: true,
@@ -1560,6 +1659,7 @@ describe.skipIf(!ADMIN_URL)(
         exportable: false,
         sensitivity_category: "contact",
       });
+
       for (const denied of ["donor", "public", "export"]) {
         expect(bySurface[denied]).toMatchObject({
           visible: false,
@@ -1575,26 +1675,31 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: ids.tenantA,
         assignmentId: ids.memMissA,
       };
+
       const missB = {
         userId: ids.userMissB,
         tenantId: ids.tenantB,
         assignmentId: ids.memMissB,
       };
+
       const missS = {
         userId: ids.userMissS,
         tenantId: ids.tenantS,
         assignmentId: ids.memMissS,
       };
+
       const donorA = {
         userId: ids.userDonorA,
         tenantId: ids.tenantA,
         assignmentId: ids.memDonorA,
       };
+
       const donorB = {
         userId: ids.userDonorB,
         tenantId: ids.tenantB,
         assignmentId: ids.memDonorB,
       };
+
       const donorS = {
         userId: ids.userDonorS,
         tenantId: ids.tenantS,
@@ -1606,19 +1711,19 @@ describe.skipIf(!ADMIN_URL)(
         missA,
         "SELECT * FROM public.missionary_own_workspace_record()",
       );
-      expect(ownRecA.ok).toBe(true);
-      if (ownRecA.ok) {
-        expect(ownRecA.rows).toHaveLength(1);
-        expect(ownRecA.rows[0]?.id).toBe(ids.workerA);
-        expect("health_status" in ownRecA.rows[0]!).toBe(false);
-        expect("profile_id" in ownRecA.rows[0]!).toBe(false);
-      }
+
+      assert.isTrue(ownRecA.ok);
+      expect(ownRecA.rows).toHaveLength(1);
+      expect(ownRecA.rows[0]?.id).toBe(ids.workerA);
+      expect("health_status" in readRow(ownRecA.rows[0])).toBe(false);
+      expect("profile_id" in readRow(ownRecA.rows[0])).toBe(false);
 
       const ownRecS = await asCaller(
         admin,
         missS,
         "SELECT * FROM public.missionary_own_workspace_record()",
       );
+
       expect(ownRecS).toMatchObject({ ok: false, code: "42501" });
 
       const crossWritePartner = await asCaller(
@@ -1627,6 +1732,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.update_missionary_partner($1, $2, $3::jsonb) AS id",
         [ids.tenantB, ids.donorA, JSON.stringify({ name: "Cross Tenant" })],
       );
+
       expect(crossWritePartner).toEqual({ ok: true, rows: [{ id: null }] });
 
       const crossWriteWrongTenantArg = await asCaller(
@@ -1635,6 +1741,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.update_missionary_partner($1, $2, $3::jsonb) AS id",
         [ids.tenantA, ids.donorA, JSON.stringify({ name: "Cross Tenant" })],
       );
+
       expect(crossWriteWrongTenantArg).toMatchObject({
         ok: false,
         code: "42501",
@@ -1646,6 +1753,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.write_missionary_task($1, 'create', NULL, $2::jsonb)",
         [ids.tenantS, JSON.stringify({ title: "Blocked" })],
       );
+
       expect(suspendedTaskWrite).toMatchObject({ ok: false, code: "42501" });
 
       const donorGiftB = await asCaller(
@@ -1653,6 +1761,7 @@ describe.skipIf(!ADMIN_URL)(
         donorB,
         "SELECT * FROM public.donor_own_gift_page('', 20)",
       );
+
       expect(donorGiftB).toEqual({ ok: true, rows: [] });
 
       const donorGiftA = await asCaller(
@@ -1660,13 +1769,14 @@ describe.skipIf(!ADMIN_URL)(
         donorA,
         "SELECT * FROM public.donor_own_gift_page('', 20)",
       );
-      expect(donorGiftA.ok).toBe(true);
-      if (donorGiftA.ok) {
+
+      assert.isTrue(donorGiftA.ok);
+
+      {
         expect(donorGiftA.rows.length).toBeGreaterThan(0);
-        const rawDonation = donorGiftA.rows[0]?.donation as Record<
-          string,
-          unknown
-        >;
+
+        const rawDonation = readRow(readColumn(donorGiftA.rows[0], "donation"));
+
         expect("stripe_payment_intent_id" in rawDonation).toBe(false);
         expect("stripe_charge_id" in rawDonation).toBe(false);
       }
@@ -1676,6 +1786,7 @@ describe.skipIf(!ADMIN_URL)(
         donorS,
         "SELECT * FROM public.donor_own_gift_page('', 20)",
       );
+
       expect(donorGiftS).toMatchObject({ ok: false, code: "42501" });
 
       const donorFeedS = await asCaller(
@@ -1683,6 +1794,7 @@ describe.skipIf(!ADMIN_URL)(
         donorS,
         "SELECT * FROM public.donor_own_feed_context()",
       );
+
       expect(donorFeedS).toMatchObject({ ok: false, code: "42501" });
 
       const reactCross = await asCaller(
@@ -1691,6 +1803,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.react_to_ministry_update($1, $2, 'like') AS res",
         [ids.tenantB, ids.postA],
       );
+
       expect(reactCross).toMatchObject({ ok: false, code: "P0002" });
 
       const reactSuspended = await asCaller(
@@ -1699,6 +1812,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.react_to_ministry_update($1, $2, 'like') AS res",
         [ids.tenantS, ids.postS],
       );
+
       expect(reactSuspended).toMatchObject({ ok: false, code: "42501" });
 
       const donorUpdateSuspended = await asCaller(
@@ -1711,6 +1825,7 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ location: "Blocked" }),
         ],
       );
+
       expect(donorUpdateSuspended).toMatchObject({ ok: false, code: "42501" });
 
       const profileSuspended = await asCaller(
@@ -1723,6 +1838,7 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ location: "Blocked" }),
         ],
       );
+
       expect(profileSuspended).toMatchObject({ ok: false, code: "42501" });
     });
 
@@ -1814,6 +1930,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT phone FROM public.profiles WHERE id = $1",
           [tempMissUser],
         );
+
         expect(missProfileAfter.rows[0]?.phone).toBe("000");
 
         await s1.query("BEGIN");
@@ -1847,6 +1964,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT location FROM public.donors WHERE id = $1",
           [tempDonorRow],
         );
+
         expect(donorRowAfter.rows[0]?.location).toBe("Start");
 
         const unlinkUser = randomUUID();
@@ -1919,15 +2037,19 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
             hint: "worker_record_not_set_up",
           });
+
           const unlinkedWorkerAfter = await admin.query<{ location: string }>(
             "SELECT location FROM public.missionaries WHERE id = $1",
             [unlinkWorker],
           );
+
           expect(unlinkedWorkerAfter.rows[0]?.location).toBe("Before Unlink");
+
           const unlinkedProfileAfter = await admin.query<{ phone: string }>(
             "SELECT phone FROM public.profiles WHERE id = $1",
             [unlinkUser],
           );
+
           expect(unlinkedProfileAfter.rows[0]?.phone).toBe("111");
         } finally {
           await admin.query("BEGIN");
@@ -1967,14 +2089,17 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify({ location: "ForbiddenMissionaryField" }),
           ],
         );
+
         expect(donorProfileAttemptMissionaryWrite).toMatchObject({
           ok: false,
           code: "42501",
         });
+
         const donorProfileUnchanged = await admin.query<{ first_name: string }>(
           "SELECT first_name FROM public.profiles WHERE id = $1",
           [ids.userDonorA],
         );
+
         expect(donorProfileUnchanged.rows[0]?.first_name).toBe("First");
       } finally {
         await admin.query("BEGIN");
@@ -2016,6 +2141,7 @@ describe.skipIf(!ADMIN_URL)(
       const restrictedDonor = randomUUID();
 
       await admin.query("BEGIN");
+
       try {
         await admin.query(
           "INSERT INTO auth.users (id, email) SELECT u, u::text || '@w2a.test' FROM unnest($1::uuid[]) AS u",
@@ -2058,9 +2184,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK");
-        throw err;
+        throw error;
       }
 
       try {
@@ -2069,29 +2195,32 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: ids.tenantA,
           assignmentId: staffMemA,
         };
+
         const staffS = {
           userId: staffUserS,
           tenantId: ids.tenantS,
           assignmentId: staffMemS,
         };
 
-        const byWorkerId = await asCaller<{ id: string; tenant_id: string }>(
+        const byWorkerId = await asCaller(
           admin,
           staffA,
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
           [ids.workerA],
         );
+
         expect(byWorkerId).toEqual({
           ok: true,
           rows: [{ id: ids.workerA, tenant_id: ids.tenantA }],
         });
 
-        const byUserId = await asCaller<{ id: string; tenant_id: string }>(
+        const byUserId = await asCaller(
           admin,
           staffA,
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
           [ids.userMissA],
         );
+
         expect(byUserId).toEqual({
           ok: true,
           rows: [{ id: ids.workerA, tenant_id: ids.tenantA }],
@@ -2103,29 +2232,29 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
           [ids.workerB],
         );
+
         expect(crossTenantWorker).toEqual({ ok: true, rows: [] });
 
-        const anonRes = await asCaller<{
-          id: string;
-          is_anonymous_to_recipient: boolean;
-        }>(
+        const anonRes = await asCaller(
           admin,
           staffA,
           "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[]) ORDER BY id",
           [[ids.donorA, ids.donorAnonA, restrictedDonor, ids.donorB]],
         );
-        expect(anonRes.ok).toBe(true);
-        if (anonRes.ok) {
-          expect(
-            Object.fromEntries(
-              anonRes.rows.map((r) => [r.id, r.is_anonymous_to_recipient]),
-            ),
-          ).toEqual({
-            [ids.donorA]: false,
-            [ids.donorAnonA]: true,
-            [restrictedDonor]: true,
-          });
-        }
+
+        assert.isTrue(anonRes.ok);
+        expect(
+          Object.fromEntries(
+            anonRes.rows.map((r) => [
+              readRowId(r),
+              readColumn(r, "is_anonymous_to_recipient"),
+            ]),
+          ),
+        ).toEqual({
+          [ids.donorA]: false,
+          [ids.donorAnonA]: true,
+          [restrictedDonor]: true,
+        });
 
         const suspendedResolve = await asCaller(
           admin,
@@ -2133,6 +2262,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
           [ids.workerS],
         );
+
         expect(suspendedResolve).toMatchObject({ ok: false, code: "42501" });
 
         const suspendedAnon = await asCaller(
@@ -2141,6 +2271,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[])",
           [[ids.donorS]],
         );
+
         expect(suspendedAnon).toMatchObject({ ok: false, code: "42501" });
 
         const missionaryRefused = await asCaller(
@@ -2153,6 +2284,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.staff_resolve_metrics_worker($1)",
           [ids.workerA],
         );
+
         expect(missionaryRefused).toMatchObject({ ok: false, code: "42501" });
 
         const donorRefused = await asCaller(
@@ -2165,6 +2297,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.staff_donor_recipient_anonymity($1::uuid[])",
           [[ids.donorA]],
         );
+
         expect(donorRefused).toMatchObject({ ok: false, code: "42501" });
       } finally {
         await admin.query("BEGIN");

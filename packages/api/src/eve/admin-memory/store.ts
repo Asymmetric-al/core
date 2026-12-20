@@ -12,9 +12,9 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const entryRowSchema = z.object({
-  id: z.string().uuid(),
-  tenant_id: z.string().uuid(),
-  owner_profile_id: z.string().uuid(),
+  id: z.uuid(),
+  tenant_id: z.uuid(),
+  owner_profile_id: z.uuid(),
   scope_type: z.literal("admin_private"),
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   title: z.string(),
@@ -26,26 +26,31 @@ const entryRowSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
 });
+
 const historyRowSchema = z.object({
-  id: z.string().uuid(),
-  entry_id: z.string().uuid(),
+  id: z.uuid(),
+  entry_id: z.uuid(),
   version: z.number().int().positive(),
   action: z.enum(["created", "updated", "deleted"]),
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   title: z.string(),
   content: z.string(),
   source: z.enum(["manual", "auto_save"]),
-  changed_by_profile_id: z.string().uuid(),
+  changed_by_profile_id: z.uuid(),
   changed_at: z.string(),
 });
+
 const settingRowSchema = z.object({
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   auto_save_enabled: z.boolean(),
   updated_at: z.string(),
 });
 
-function toEntry(value: unknown): EveAdminMemoryEntry {
-  const row = entryRowSchema.parse(value);
+type EntryRow = z.output<typeof entryRowSchema>;
+
+type HistoryRow = z.output<typeof historyRowSchema>;
+
+function toEntry(row: EntryRow): EveAdminMemoryEntry {
   return {
     id: row.id,
     tenantId: row.tenant_id,
@@ -63,8 +68,7 @@ function toEntry(value: unknown): EveAdminMemoryEntry {
   };
 }
 
-function toHistory(value: unknown): EveAdminMemoryHistoryRecord {
-  const row = historyRowSchema.parse(value);
+function toHistory(row: HistoryRow): EveAdminMemoryHistoryRecord {
   return {
     id: row.id,
     entryId: row.entry_id,
@@ -87,7 +91,11 @@ export async function loadEveAdminMemoryEntryById(input: {
   tenantId: string;
 }): Promise<EveAdminMemoryEntry | null> {
   const client = input.sessionClient ?? input.supabaseAdmin;
-  if (!client) throw new Error("Eve admin memory store client is unavailable.");
+
+  if (!client) {
+    throw new Error("Eve admin memory store client is unavailable.");
+  }
+
   const { data, error } = await client
     .from("eve_admin_memory_entries")
     .select(
@@ -98,8 +106,12 @@ export async function loadEveAdminMemoryEntryById(input: {
     .eq("owner_profile_id", input.ownerProfileId)
     .eq("scope_type", "admin_private")
     .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data ? toEntry(data) : null;
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data ? toEntry(entryRowSchema.parse(data)) : null;
 }
 
 export async function loadEveAdminMemoryAdminView(input: {
@@ -111,7 +123,11 @@ export async function loadEveAdminMemoryAdminView(input: {
   tenantId: string;
 }): Promise<EveAdminMemoryAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
-  if (!client) throw new Error("Eve admin memory store client is unavailable.");
+
+  if (!client) {
+    throw new Error("Eve admin memory store client is unavailable.");
+  }
+
   let entriesQuery = client
     .from("eve_admin_memory_entries")
     .select(
@@ -122,13 +138,17 @@ export async function loadEveAdminMemoryAdminView(input: {
     .eq("scope_type", "admin_private")
     .order("updated_at", { ascending: false })
     .limit(100);
-  if (input.includeDeleted === false)
+
+  if (input.includeDeleted === false) {
     entriesQuery = entriesQuery.eq("is_deleted", false);
-  if (input.query)
+  }
+
+  if (input.query) {
     entriesQuery = entriesQuery.textSearch("search_vector", input.query, {
       config: "simple",
       type: "websearch",
     });
+  }
 
   const [entriesResult, historyResult, settingsResult] = await Promise.all([
     entriesQuery,
@@ -147,12 +167,17 @@ export async function loadEveAdminMemoryAdminView(input: {
       .eq("tenant_id", input.tenantId)
       .eq("owner_profile_id", input.ownerProfileId),
   ]);
+
   for (const result of [entriesResult, historyResult, settingsResult]) {
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
   }
+
   const storedSettings = new Map(
     (settingsResult.data ?? []).map((value) => {
       const row = settingRowSchema.parse(value);
+
       return [
         row.category,
         {
@@ -163,9 +188,14 @@ export async function loadEveAdminMemoryAdminView(input: {
       ] as const;
     }),
   );
+
   return {
-    entries: (entriesResult.data ?? []).map(toEntry),
-    history: (historyResult.data ?? []).map(toHistory),
+    entries: (entriesResult.data ?? []).map((row) =>
+      toEntry(entryRowSchema.parse(row)),
+    ),
+    history: (historyResult.data ?? []).map((row) =>
+      toHistory(historyRowSchema.parse(row)),
+    ),
     settings: EVE_ADMIN_MEMORY_CATEGORIES.map(
       (category) =>
         storedSettings.get(category) ?? {

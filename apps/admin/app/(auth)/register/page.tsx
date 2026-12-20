@@ -9,12 +9,13 @@ export const metadata: Metadata = { title: "Registration unavailable" };
 
 export default async function RegisterPage() {
   const supabase = await createClient(null); // Auth only: reads no tenant table.
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (user) {
-    return redirectInTenant(getDefaultPostLoginPathForApp("admin"));
+    return await redirectInTenant(getDefaultPostLoginPathForApp("admin"));
   }
 
   return (

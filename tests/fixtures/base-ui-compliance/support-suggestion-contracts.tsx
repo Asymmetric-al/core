@@ -7,6 +7,7 @@ export function SupportSuggestionContracts() {
   const [value, setValue] = useState("");
   const [mounted, setMounted] = useState(true);
   const [selected, setSelected] = useState("none");
+
   const extensions = useMemo(
     () => [
       buildMentionExtension({
@@ -40,6 +41,7 @@ export function SupportSuggestionContracts() {
     ],
     [],
   );
+
   return (
     <section
       id="support-suggestion-contracts"

@@ -1,5 +1,5 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -8,19 +8,26 @@ import {
   caller,
   fixtureIds,
   fixtureSql,
-  type Ids,
 } from "./harness";
+import type { Ids } from "./harness";
+import {
+  readColumn,
+  readText,
+  readRowId,
+  readStrings,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const OLD_OWN_DONOR =
   "donor_id IN (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = (SELECT authz.current_tenant_id()) AND d.profile_id IN (SELECT authz.caller_profile_ids()))";
+
 const OLD_OWN_MISSIONARY =
   "missionary_id IN (SELECT m.id FROM public.missionaries AS m WHERE m.profile_id IN (SELECT authz.caller_profile_ids()))";
 
-const OLD_POLICIES: Record<string, [string, string, string | null]> = {
+const OLD_POLICIES = {
   donors: [
     "donors owner or staff select",
     "(tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.assignment_is('staff')) OR ((SELECT authz.assignment_is('donor')) AND profile_id IN (SELECT authz.caller_profile_ids()))))",
@@ -56,9 +63,9 @@ const OLD_POLICIES: Record<string, [string, string, string | null]> = {
     `tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.assignment_is('donor')) AND ${OLD_OWN_DONOR}`,
     null,
   ],
-};
+} satisfies Record<string, [string, string, string | null]>;
 
-const FIXTURE_ROWS: Record<string, (keyof Ids)[]> = {
+const FIXTURE_ROWS = {
   donors: ["dA", "dAB", "dC", "d2"],
   donations: ["gA", "gC", "g2", "gB"],
   donor_pledges: ["plA", "plC", "pl2", "plB"],
@@ -67,17 +74,17 @@ const FIXTURE_ROWS: Record<string, (keyof Ids)[]> = {
   follows: ["fA", "fC", "f2", "fB"],
   donor_feed_preferences: ["pfA", "pfC", "pf2", "pfB"],
   parties: ["pDA", "pDAB", "pDC", "pD2", "pMA", "pMB", "pM2"],
-};
+} satisfies Record<string, (keyof Ids)[]>;
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 own-row policies through account links (plan WP5, brief section B)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
-    const name = Object.fromEntries(
-      Object.entries(id).map(([k, v]) => [v, k]),
-    ) as Record<string, string>;
+
+    const name = Object.fromEntries(Object.entries(id).map(([k, v]) => [v, k]));
+
     const who = {
       donorA: caller(id, "UDA", "mDA", "TA"),
       donorAinB: caller(id, "UDA", "mDAB", "TB"),
@@ -90,20 +97,48 @@ describe.skipIf(!ADMIN_URL)(
       staff: caller(id, "US", "mS", "TA"),
       staffB: caller(id, "UBS", "mBS", "TB"),
     };
+
     type Who = keyof typeof who;
 
+    function isCallerName(label: string): label is Who {
+      return Object.hasOwn(who, label);
+    }
+
+    function callerName(label: string) {
+      if (!isCallerName(label)) {
+        throw new Error(`Unknown caller ${label}`);
+      }
+
+      return label;
+    }
+
     async function visible(person: Who, table: string) {
-      const rows = FIXTURE_ROWS[table]!.map((k) => `'${id[k]}'`).join(", ");
+      function isFixtureTable(
+        tableName: string,
+      ): tableName is keyof typeof FIXTURE_ROWS {
+        return Object.hasOwn(FIXTURE_ROWS, tableName);
+      }
+
+      if (!isFixtureTable(table)) {
+        throw new Error(`No rows for ${table}`);
+      }
+
+      const fixture = FIXTURE_ROWS[table];
+
+      const rows = fixture.map((k) => `'${id[k]}'`).join(", ");
+
       const result = await queryAs(
         "authenticated",
         who[person],
         `select id from public.${table} where id in (${rows})`,
       );
+
       expect(
         result.code,
         `${person} on ${table}: ${result.message}`,
       ).toBeNull();
-      return result.rows.map((r) => name[r.id as string]).sort();
+
+      return result.rows.map((r) => readText(name[readRowId(r)])).sort();
     }
 
     beforeAll(async () => {
@@ -111,12 +146,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       await db.query(fixtureSql(id));
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
     });
 
-    const expected: Record<string, Partial<Record<Who, string[]>>> = {
+    const expected = {
       donors: {
         donorA: ["dA"],
         claimed: ["dC"],
@@ -201,7 +237,7 @@ describe.skipIf(!ADMIN_URL)(
         staff: ["pD2", "pDA", "pDC", "pM2", "pMA"],
         staffB: ["pDAB", "pMB"],
       },
-    };
+    } satisfies Record<string, Partial<Record<Who, string[]>>>;
 
     it("account_links: the owner reads their own link (claimed and backfilled), another user of the tenant and the same user in another tenant read none of it, a forged header reads nothing, and staff read every link of their own tenant only", async () => {
       const cells: Partial<Record<Who, string[]>> = {
@@ -216,36 +252,49 @@ describe.skipIf(!ADMIN_URL)(
         staff: ["pD2", "pDA", "pDC", "pM2", "pMA"],
         staffB: ["pDAB", "pMB"],
       };
+
       for (const [person, rows] of Object.entries(cells)) {
         const result = await queryAs(
           "authenticated",
-          who[person as Who],
+          who[callerName(person)],
           `select party_id from public.account_links where tenant_id in ('${id.TA}', '${id.TB}')`,
         );
+
         expect(result.code, `${person}: ${result.message}`).toBeNull();
         expect(
-          result.rows.map((r) => name[r.party_id as string]).sort(),
+          result.rows
+            .map((r) => readText(name[readText(readColumn(r, "party_id"))]))
+            .sort(),
           person,
         ).toEqual(rows);
       }
     });
 
-    for (const [table, cells] of Object.entries(expected))
-      it(`${table}: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant`, async () => {
-        for (const [person, rows] of Object.entries(cells))
-          expect(await visible(person as Who, table), `${person}`).toEqual(
-            rows,
-          );
-      });
+    it.each(Object.entries(expected))(
+      "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant",
+      async (table, cells) => {
+        for (const [person, rows] of Object.entries(cells)) {
+          await expect(
+            visible(callerName(person), table),
+            person,
+          ).resolves.toEqual(rows);
+        }
+      },
+    );
 
     it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id", async () => {
       const donor = await db.query(
         "select profile_id from public.donors where id = $1",
         [id.dC],
       );
+
       expect(donor.rows).toEqual([{ profile_id: null }]);
-      const policies =
-        await db.query(`select tablename, policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') as text
+
+      const policies = await db.query<{
+        tablename: string;
+        policyname: string;
+        text: string;
+      }>(`select tablename, policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') as text
         from pg_policies where schemaname = 'public' and (tablename, policyname) in (
           ('donors', 'donors owner or staff select'),
           ('donations', 'donations owner or staff select'),
@@ -256,12 +305,10 @@ describe.skipIf(!ADMIN_URL)(
           ('donor_feed_preferences', 'donor_feed_preferences_own_select'),
           ('donor_feed_preferences', 'donor_feed_preferences_own_insert'),
           ('donor_feed_preferences', 'donor_feed_preferences_own_update'))`);
+
       expect(policies.rows).toHaveLength(9);
-      for (const p of policies.rows as {
-        tablename: string;
-        policyname: string;
-        text: string;
-      }[]) {
+
+      for (const p of policies.rows) {
         expect(p.text, p.policyname).not.toMatch(
           /profile_id|caller_profile_ids/,
         );
@@ -273,30 +320,37 @@ describe.skipIf(!ADMIN_URL)(
 
     it("compared with the policies of the base, every caller but the claimed donor reads exactly the same rows, and the claimed donor gains only their own (D-18, AL-2675: the base's texts lose their super-admin branch, whose function WP2c rest B dropped; no fixture caller's profile says super_admin, so each comparison reads the same rows with or without it)", async () => {
       for (const [table, [policy, using]] of Object.entries(OLD_POLICIES)) {
-        const people = Object.keys(who) as Who[];
+        const people = Object.keys(who).map(callerName);
         const now: Record<string, string[]> = {};
-        for (const person of people) now[person] = await visible(person, table);
+
+        for (const person of people) {
+          now[person] = await visible(person, table);
+        }
+
         await db.query("savepoint old_policy");
         const before: Record<string, string[]> = {};
+
         try {
           await db.query(
             `alter policy "${policy}" on public.${table} using (${using})`,
           );
-          for (const person of people)
+
+          for (const person of people) {
             before[person] = await visible(person, table);
+          }
         } finally {
           await db.query("rollback to savepoint old_policy");
         }
-        for (const person of people) {
-          if (person === "claimed") {
-            expect(before[person], `${table} claimed before`).toEqual([]);
-            expect(
-              now[person]!.length,
-              `${table} claimed now`,
-            ).toBeLessThanOrEqual(1);
-            continue;
-          }
-          expect(now[person], `${table} ${person}`).toEqual(before[person]);
+
+        const { claimed, ...unchanged } = before;
+        expect(claimed, `${table} claimed before`).toEqual([]);
+        expect(
+          readStrings(now.claimed).length,
+          `${table} claimed now`,
+        ).toBeLessThanOrEqual(1);
+
+        for (const [person, rows] of Object.entries(unchanged)) {
+          expect(now[person], `${table} ${person}`).toEqual(rows);
         }
       }
     });
@@ -308,23 +362,29 @@ describe.skipIf(!ADMIN_URL)(
         riley: "44444444-4444-4444-4444-444444444444",
         sam: "57000000-0000-4000-8000-000000000001",
       };
+
       const linkOnlyDonor = "30000000-0000-0000-0000-000000000016";
       const seededAs = asRole(db, seeded);
-      const rows = await db.query(
+
+      const rows = await db.query<{
+        user_id: string;
+        tenant_id: string;
+        id: string;
+      }>(
         "select user_id, tenant_id, id from authz.memberships where user_id = any($1::uuid[]) and is_active order by user_id, tenant_id, role",
         [Object.values(seeded)],
       );
+
       expect(rows.rows.length).toBeGreaterThanOrEqual(8);
+
       const byUser = Object.fromEntries(
         Object.entries(seeded).map(([k, v]) => [v, k]),
       );
+
       const read = async (table: string) => {
         const out: Record<string, string[]> = {};
-        for (const m of rows.rows as {
-          user_id: string;
-          tenant_id: string;
-          id: string;
-        }[]) {
+
+        for (const m of rows.rows) {
           const result = await seededAs(
             "authenticated",
             {
@@ -336,15 +396,19 @@ describe.skipIf(!ADMIN_URL)(
             },
             `select id from public.${table} order by id`,
           );
+
           expect(result.code, result.message).toBeNull();
-          out[m.id] = result.rows.map((r) => r.id as string);
+          out[m.id] = result.rows.map((r) => readRowId(r));
         }
+
         return out;
       };
+
       for (const [table, [policy, using]] of Object.entries(OLD_POLICIES)) {
         const now = await read(table);
         await db.query("savepoint seeded_old_policy");
         let before: Record<string, string[]> = {};
+
         try {
           await db.query(
             `alter policy "${policy}" on public.${table} using (${using})`,
@@ -353,14 +417,21 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await db.query("rollback to savepoint seeded_old_policy");
         }
-        for (const m of rows.rows as { user_id: string; id: string }[]) {
-          const gained = now[m.id]!.filter((r) => !before[m.id]!.includes(r));
-          const lost = before[m.id]!.filter((r) => !now[m.id]!.includes(r));
+
+        for (const m of rows.rows) {
+          const gained = readStrings(now[m.id]).filter(
+            (r) => !readStrings(before[m.id]).includes(r),
+          );
+
+          const lost = readStrings(before[m.id]).filter(
+            (r) => !readStrings(now[m.id]).includes(r),
+          );
+
           expect(lost, `${table} ${byUser[m.user_id]} lost`).toEqual([]);
           expect(gained, `${table} ${byUser[m.user_id]} gained`).toEqual(
             table === "donors" &&
               m.user_id === seeded.riley &&
-              now[m.id]!.includes(linkOnlyDonor)
+              readStrings(now[m.id]).includes(linkOnlyDonor)
               ? [linkOnlyDonor]
               : [],
           );
@@ -371,7 +442,9 @@ describe.skipIf(!ADMIN_URL)(
     it("donor_feed_preferences writes: the owner inserts and updates their own row; another donor's, another tenant's and a staff member's are refused", async () => {
       const write = (person: Who, sql: string) =>
         queryAs("authenticated", who[person], sql);
+
       await db.query("savepoint writes");
+
       try {
         await db.query(
           `delete from public.donor_feed_preferences where id in ('${id.pfC}', '${id.pfA}')`,
@@ -384,13 +457,14 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ donor_id: id.dC }]);
+
         for (const [person, tenant, donor] of [
           ["claimed", id.TA, id.d2],
           ["claimed", id.TB, id.dAB],
           ["claimed", id.TB, id.dC],
           ["staff", id.TA, id.dA],
           ["missionary", id.TA, id.dA],
-        ] as [Who, string, string][])
+        ] as [Who, string, string][]) {
           expect(
             (
               await write(
@@ -400,6 +474,7 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
             `${person} inserts for ${name[donor]} in ${name[tenant]}`,
           ).toBe("42501");
+        }
 
         expect(
           (
@@ -409,6 +484,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ id: id.pf2 }]);
+
         for (const person of [
           "claimed",
           "staff",
@@ -419,6 +495,7 @@ describe.skipIf(!ADMIN_URL)(
             person,
             `update public.donor_feed_preferences set updated_at = now() where id = '${id.pf2}' returning id`,
           );
+
           expect(
             updated.code,
             `${person} updates the second donor's row: ${updated.message}`,
@@ -428,11 +505,12 @@ describe.skipIf(!ADMIN_URL)(
             `${person} updates the second donor's row`,
           ).toEqual([]);
         }
+
         for (const set of [
           `donor_id = '${id.dC}'`,
           `tenant_id = '${id.TB}'`,
           `tenant_id = '${id.TB}', donor_id = '${id.dAB}'`,
-        ])
+        ]) {
           expect(
             (
               await write(
@@ -442,6 +520,7 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
             set,
           ).toBe("42501");
+        }
       } finally {
         await db.query("rollback to savepoint writes");
       }

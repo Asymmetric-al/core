@@ -19,18 +19,21 @@ function validateInput(input: EveStrictAutoMergeInput): void {
       "Eve strict auto-merge is restricted to Asymmetric-al/core.",
     );
   }
+
   if (
     !Number.isSafeInteger(input.installationId) ||
     input.installationId <= 0
   ) {
     throw new Error("Eve strict auto-merge requires a GitHub installation ID.");
   }
+
   if (
     !Number.isSafeInteger(input.pullRequestNumber) ||
     input.pullRequestNumber <= 0
   ) {
     throw new Error("Eve strict auto-merge requires a pull-request number.");
   }
+
   if (!SHA_PATTERN.test(input.expectedHeadSha)) {
     throw new Error("Eve strict auto-merge requires a full expected head SHA.");
   }
@@ -45,6 +48,7 @@ export function eveStrictAutoMergeTargetKey(
     )
     .digest("hex")
     .slice(0, 32);
+
   return `github_merge:${fingerprint}`;
 }
 
@@ -126,10 +130,12 @@ async function escalateAndAudit(input: {
     }).catch(() => undefined);
     throw error;
   }
+
   await traceEveAuditEvent({
     store: input.dependencies.auditStore,
     event: { ...input.audit, result: "blocked" },
   });
+
   return {
     merged: false,
     pullRequestNumber: input.evidence.pullRequestNumber,
@@ -143,6 +149,7 @@ export async function executeEveStrictAutoMerge(
   dependencies: EveStrictAutoMergeDependencies,
 ): Promise<EveStrictAutoMergeResult> {
   validateInput(input);
+
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
     action: "github.strict_auto_merge",
@@ -156,17 +163,20 @@ export async function executeEveStrictAutoMerge(
         identity: input.identity,
         targetKey: eveStrictAutoMergeTargetKey(input),
       });
+
       const base = auditBase({
         mergeInput: input,
         policyId: policy.actionId,
         policyStatus: policy.decision,
         rationale: policy.reason,
       });
+
       if (policy.decision !== "allow") {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...base, result: "blocked" },
         });
+
         return {
           merged: false,
           pullRequestNumber: input.pullRequestNumber,
@@ -176,6 +186,7 @@ export async function executeEveStrictAutoMerge(
 
       const evidence = await dependencies.inspect(input);
       const decision = evaluateEveStrictAutoMerge(evidence);
+
       const evidenceAudit = auditBase({
         evidence,
         mergeInput: input,
@@ -186,11 +197,13 @@ export async function executeEveStrictAutoMerge(
             ? "strict_safe_policy_passed"
             : decision.outcome,
       });
+
       if (decision.outcome === "already_merged") {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...evidenceAudit, result: "skipped" },
         });
+
         return {
           alreadyMerged: true,
           merged: true,
@@ -199,8 +212,9 @@ export async function executeEveStrictAutoMerge(
           resourceUrl: evidence.pullRequestUrl,
         };
       }
+
       if (decision.outcome === "escalate") {
-        return escalateAndAudit({
+        return await escalateAndAudit({
           audit: {
             ...evidenceAudit,
             decision: {
@@ -219,8 +233,9 @@ export async function executeEveStrictAutoMerge(
         event: { ...evidenceAudit, result: "started" },
       });
       const merged = await dependencies.merge({ evidence, request: input });
+
       if (!merged.merged) {
-        return escalateAndAudit({
+        return await escalateAndAudit({
           audit: {
             ...evidenceAudit,
             decision: {
@@ -233,6 +248,7 @@ export async function executeEveStrictAutoMerge(
           reasons: ["merge_api_rejected"],
         });
       }
+
       await traceEveAuditEvent({
         store: dependencies.auditStore,
         event: {
@@ -245,6 +261,7 @@ export async function executeEveStrictAutoMerge(
           result: "succeeded",
         },
       });
+
       return {
         merged: true,
         pullRequestNumber: input.pullRequestNumber,
@@ -261,12 +278,14 @@ export async function executeEveStrictAutoMerge(
       mergeInput: input,
       reason: governed.reason,
     });
+
     return {
       merged: false,
       pullRequestNumber: input.pullRequestNumber,
       reasons: [governed.reason],
     };
   }
+
   return governed.value;
 }
 
@@ -287,5 +306,6 @@ export async function authorizeEveStrictAutoMergeTrigger(input: {
     target: input.target,
     effect: () => true,
   });
+
   return result.executed;
 }

@@ -21,7 +21,8 @@ async function cleanProof(): Promise<DocumentCutoverEnvironmentProof> {
   const assessment = await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture()),
   );
-  return recordDocumentCutoverApproval({
+
+  return await recordDocumentCutoverApproval({
     assessment,
     owner: { ownerId: "owner-blake", ownerRole: "platform_owner" },
     approval: {
@@ -34,34 +35,52 @@ async function cleanProof(): Promise<DocumentCutoverEnvironmentProof> {
 }
 
 describe("canonical serialization and digests", () => {
+  it("hashes all own data fields in either insertion order", async () => {
+    const digest =
+      "8684d572a9093f90fc2f6d4509ca44c9b711c0e883cad31350a94b55a4f398e5";
+
+    await expect(
+      digestCanonicalValue({ z: 1, ["__proto__"]: { z: 2, a: 1 }, a: 0 }),
+    ).resolves.toBe(digest);
+    await expect(
+      digestCanonicalValue({ a: 0, ["__proto__"]: { a: 1, z: 2 }, z: 1 }),
+    ).resolves.toBe(digest);
+  });
+
+  it("keeps non-finite numbers on the version 1 JSON path", async () => {
+    await expect(digestCanonicalValue({ z: 1, a: Number.NaN })).resolves.toBe(
+      "f05132fc58ca432244c4e24f194a2af06a656134dec4ff3a1e3cb60567466514",
+    );
+  });
+
   it("produces identical digests for logically identical values regardless of key order", async () => {
     const left = { b: 2, a: 1, nested: { y: [1, 2], x: "v" } };
     const right = { a: 1, nested: { x: "v", y: [1, 2] }, b: 2 };
 
     expect(canonicalStringify(left)).toBe(canonicalStringify(right));
-    expect(await digestCanonicalValue(left)).toBe(
+    await expect(digestCanonicalValue(left)).resolves.toBe(
       await digestCanonicalValue(right),
     );
   });
 
   it("produces a different digest for any semantic change", async () => {
     const base = { a: 1, b: [1, 2, 3] };
-    expect(await digestCanonicalValue(base)).not.toBe(
+    await expect(digestCanonicalValue(base)).resolves.not.toBe(
       await digestCanonicalValue({ a: 1, b: [1, 2, 4] }),
     );
-    expect(await digestCanonicalValue(base)).not.toBe(
+    await expect(digestCanonicalValue(base)).resolves.not.toBe(
       await digestCanonicalValue({ a: 1, b: [1, 2, 3], c: null }),
     );
   });
 
   it("pins a deterministic digest vector so serializer changes are caught", async () => {
-    expect(
-      await digestCanonicalValue({ outcome: "clean_preproduction_proof" }),
-    ).toBe(
+    await expect(
+      digestCanonicalValue({ outcome: "clean_preproduction_proof" }),
+    ).resolves.toBe(
       await digestCanonicalValue({ outcome: "clean_preproduction_proof" }),
     );
     // A stable, precomputed vector: sha256 of {"a":1}
-    expect(await digestCanonicalValue({ a: 1 })).toBe(
+    await expect(digestCanonicalValue({ a: 1 })).resolves.toBe(
       "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
     );
   });
@@ -70,10 +89,12 @@ describe("canonical serialization and digests", () => {
 describe("verifyDocumentCutoverEnvironmentProof", () => {
   it("verifies an untouched proof", async () => {
     const proof = await cleanProof();
-    expect(await verifyDocumentCutoverEnvironmentProof(proof)).toEqual({
-      valid: true,
-      failures: [],
-    });
+    await expect(verifyDocumentCutoverEnvironmentProof(proof)).resolves.toEqual(
+      {
+        valid: true,
+        failures: [],
+      },
+    );
   });
 
   it("fails when one byte of the plan changes", async () => {
@@ -99,7 +120,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
   });
 
   it("fails when the procedure references, owner, outcome, or approval change", async () => {
-    const mutations: Array<(proof: DocumentCutoverEnvironmentProof) => void> = [
+    const mutations: ((proof: DocumentCutoverEnvironmentProof) => void)[] = [
       (proof) => {
         proof.procedures.resetRebuild.pinnedVersion = "2";
       },
@@ -147,6 +168,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
       detectorQuery: proof.evidence[0].detectorQuery,
       failure: undefined,
     };
+
     proof.evidence[0] = {
       ...forgedEvidenceBody,
       evidenceDigest: await digestCanonicalValue(forgedEvidenceBody),
@@ -193,6 +215,7 @@ describe("clean-proof coverage and freshness verification", () => {
     const expired = await verifyDocumentCutoverEnvironmentProof(proof, {
       now: () => new Date(Date.parse(proof.recordedAt) + 25 * 60 * 60 * 1000),
     });
+
     expect(expired.valid).toBe(false);
     expect(expired.failures.map((failure) => failure.code)).toContain(
       "proof_stale",
@@ -201,6 +224,7 @@ describe("clean-proof coverage and freshness verification", () => {
     const futureDated = await verifyDocumentCutoverEnvironmentProof(proof, {
       now: () => new Date(Date.parse(proof.recordedAt) - 60 * 1000),
     });
+
     expect(futureDated.valid).toBe(false);
     expect(futureDated.failures.map((failure) => failure.code)).toContain(
       "proof_stale",
@@ -219,9 +243,11 @@ describe("clean-proof coverage and freshness verification", () => {
 
   it("keeps a fresh clean proof valid within the bounded window", async () => {
     const proof = await cleanProof();
+
     const result = await verifyDocumentCutoverEnvironmentProof(proof, {
       now: () => new Date(Date.parse(proof.recordedAt) + 60 * 1000),
     });
+
     expect(result).toEqual({ valid: true, failures: [] });
   });
 
@@ -261,6 +287,7 @@ describe("clean-proof coverage and freshness verification", () => {
 
   it("rejects a digest-consistent clean proof that hides reliance behind negative counts", async () => {
     const proof = structuredClone(await cleanProof());
+
     const forgedEvidenceBody = {
       surfaceKind: proof.evidence[0].surfaceKind,
       surfaceId: proof.evidence[0].surfaceId,
@@ -273,6 +300,7 @@ describe("clean-proof coverage and freshness verification", () => {
       detectorQuery: proof.evidence[0].detectorQuery,
       failure: undefined,
     };
+
     proof.evidence[0] = {
       ...forgedEvidenceBody,
       evidenceDigest: await digestCanonicalValue(forgedEvidenceBody),
@@ -289,13 +317,14 @@ describe("clean-proof coverage and freshness verification", () => {
 });
 
 async function resealed(
-  proof: Record<string, unknown>,
+  proof: DocumentCutoverEnvironmentProof,
 ): Promise<DocumentCutoverEnvironmentProof> {
   const { digest: _old, ...body } = proof;
+
   return {
     ...body,
     digest: await digestCanonicalValue(body),
-  } as unknown as DocumentCutoverEnvironmentProof;
+  };
 }
 
 describe("#2067 legacy attestation and target environment", () => {
@@ -320,6 +349,7 @@ describe("#2067 legacy attestation and target environment", () => {
       await cleanProof(),
       { currentTarget: CLEAN_ENVIRONMENT },
     );
+
     expect(result).toEqual({ valid: true, failures: [] });
   });
 
@@ -330,6 +360,7 @@ describe("#2067 legacy attestation and target environment", () => {
         await cleanProof(),
         { currentTarget: { ...CLEAN_ENVIRONMENT, [field]: "other-target" } },
       );
+
       expect(result.valid).toBe(false);
       expect(result.failures.map((failure) => failure.code)).toEqual([
         "environment_mismatch",
@@ -339,13 +370,31 @@ describe("#2067 legacy attestation and target environment", () => {
 });
 
 describe("canonicalization hardening", () => {
+  it("keeps cutover leaves on the native JSON path in objects and arrays", () => {
+    const marker = Symbol("extra");
+
+    const raw = {
+      z: [undefined, marker, () => 1, new Date(0)],
+      [marker]: "ignored",
+      a: { z: marker, a: 2, missing: undefined },
+    };
+
+    expect(canonicalStringify(raw)).toBe(
+      '{"a":{"a":2},"z":[null,null,null,"1970-01-01T00:00:00.000Z"]}',
+    );
+    expect(() => canonicalStringify({ count: 1n })).toThrow(TypeError);
+    expect(() => canonicalStringify(new Date(Number.NaN))).toThrow(RangeError);
+  });
+
   it("canonicalizes Date values instead of silently losing them", async () => {
     const withDate = await digestCanonicalValue({
       at: new Date("2026-07-22T00:00:00.000Z"),
     });
+
     const withString = await digestCanonicalValue({
       at: "2026-07-22T00:00:00.000Z",
     });
+
     expect(withDate).toBe(withString);
   });
 

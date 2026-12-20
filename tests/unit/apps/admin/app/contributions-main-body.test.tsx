@@ -1,5 +1,5 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/"}
 
 import { readFileSync } from "node:fs";
 // This test runs under the jsdom environment, whose global `URL` rewrites
@@ -14,10 +14,25 @@ import {
   cleanup,
   fireEvent,
   render,
+  screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type {
   ContributionBatchApiResponse,
@@ -25,61 +40,46 @@ import type {
 } from "@asym/api/admin/contribution-batches";
 import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
 
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends, and it records the calls, so a test can tell a
-// call made through the wrapper from one made on the raw `fetch`.
-const { ownApiFetchSpy } = vi.hoisted(() => ({
-  ownApiFetchSpy: vi.fn((path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-  ),
-}));
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: ownApiFetchSpy,
-}));
+const toastId: unknown = expect.any(Number);
+let receiptHistory: typeof import("sonner").toast.getHistory;
+let beforeBatch: number;
 
-const toastErrorMock = vi.fn();
-const toastSuccessMock = vi.fn();
-const toastWarningMock = vi.fn();
-const onBulkReceiptSuccessMock = vi.fn();
+function receiptToasts() {
+  return receiptHistory().slice(beforeBatch);
+}
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: toastErrorMock,
-    success: toastSuccessMock,
-    warning: toastWarningMock,
-    info: vi.fn(),
-  },
-}));
+function receiptNotice(type: "success" | "warning" | "error", title: unknown) {
+  return { type, title, id: toastId, dismissible: true };
+}
+
+const onBulkReceiptSuccessMock = vi.fn<() => void>();
 
 const root = new NodeURL("../../../../../", import.meta.url);
-// Loaded after the mocks above are registered; tests may not import
-// apps/admin statically, so the loader's return type supplies the types.
+
 const loadMainBodyModule = () =>
   import("../../../../../apps/admin/app/(app)/contributions/main-body");
+
 type MainBodyModule = Awaited<ReturnType<typeof loadMainBodyModule>>;
+
 type ContributionsMainBodyComponent = MainBodyModule["ContributionsMainBody"];
+
 let ContributionsMainBody: ContributionsMainBodyComponent;
 let forgetHeldBulkReceipt: MainBodyModule["forgetHeldBulkReceipt"];
 let confirmDescriptor: PropertyDescriptor | undefined;
 let cryptoDescriptor: PropertyDescriptor | undefined;
 let customEventDescriptor: PropertyDescriptor | undefined;
 let eventTargetDescriptor: PropertyDescriptor | undefined;
-let fetchDescriptor: PropertyDescriptor | undefined;
 let windowConfirmDescriptor: PropertyDescriptor | undefined;
 
 function readRepoFile(path: string) {
-  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf8");
+  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf-8");
 }
 
 function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
   return {
     shared: {
       donationId: "00000000-0000-4000-8000-000000000001",
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: "donor_1",
@@ -108,8 +108,8 @@ function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,
@@ -135,7 +135,8 @@ function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
     receiptSent: false,
     receiptSentAt: null,
     stagedGiftId: "00000000-0000-4000-8000-000000000101",
-    stagedGiftStatus: "ready_to_post",
+    stagedGiftStatus: "posted",
+    isLineBasedGift: true,
     stagedGiftReviewReason: null,
     crmPostStatus: null,
     annualStatementEligible: true,
@@ -156,42 +157,46 @@ function renderMainBody(rows: Contribution[]) {
     <ContributionsMainBody
       data={rows}
       isLoading={false}
-      onSelectContribution={vi.fn()}
+      onSelectContribution={vi.fn<() => void>()}
       onBulkReceiptSuccess={onBulkReceiptSuccessMock}
     />,
   );
+
   // Ctrl/Cmd+A on a row selects every gift across pages (shared grid
   // keyboard contract), so bulk actions act on all rendered fixtures.
   const firstPrimary = view.container.querySelector<HTMLElement>(
     "[data-grid-row-primary]",
   );
+
   if (firstPrimary) {
     firstPrimary.focus();
     fireEvent.keyDown(firstPrimary, { key: "a", ctrlKey: true });
   }
+
   return view;
 }
 
 const BULK_RECEIPTS_ACTION = "Send receipts…";
-const CREATE_UNKNOWN =
-  "The receipt batch may have been made, and some receipts may have been sent, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
-const PROCESS_UNKNOWN =
-  "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
 
-function sentTokens(fetchMock: ReturnType<typeof vi.fn>) {
+const CREATE_UNKNOWN =
+  "The receipt batch may have been made, and some receipts may have been queued, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
+
+const submittedBatch = z.looseObject({
+  confirmationToken: z.string(),
+  records: z.array(z.unknown()),
+});
+
+function sentTokens(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
   return fetchMock.mock.calls
     .filter(([url]) => url === "/api/admin/contribution-batches")
-    .map(
-      ([, init]) =>
-        JSON.parse(String((init as RequestInit).body)) as {
-          confirmationToken: string;
-          records: unknown[];
-        },
-    );
+    .map(([, init]) => {
+      const body = init?.body;
+
+      return submittedBatch.parse(JSON.parse(z.string().parse(body)));
+    });
 }
 
 const persistedBatchId = "batch_9";
-const persistedBatchProcessHref = `/api/admin/contribution-batches/${persistedBatchId}/process`;
 
 function makeBatchResponse(
   overrides: {
@@ -201,7 +206,6 @@ function makeBatchResponse(
     skipped?: number;
     failed?: number;
     followUpTasksCreated?: number;
-    includeNextAction?: boolean;
   } = {},
 ): ContributionBatchApiResponse {
   return {
@@ -217,36 +221,43 @@ function makeBatchResponse(
         followUpTasksCreated: overrides.followUpTasksCreated ?? 0,
       },
     },
-    nextAction: overrides.includeNextAction
-      ? { method: "POST", href: persistedBatchProcessHref }
-      : undefined,
   };
 }
 
 function okBatchResponse(
   overrides: Parameters<typeof makeBatchResponse>[0] = {},
 ) {
-  return {
-    ok: true,
-    json: async () => makeBatchResponse(overrides),
-  };
+  return Response.json(makeBatchResponse(overrides));
 }
 
 function stubBatchFetch() {
-  const fetchMock = vi.fn().mockResolvedValue(
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
     okBatchResponse({
       processed: 2,
       succeeded: 2,
     }),
   );
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: fetchMock,
-  });
+
+  vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
+let tokenSequence = 0;
+
+const randomUUID = vi.fn(() => {
+  tokenSequence += 1;
+
+  return tokenSequence === 1
+    ? "confirmation-token"
+    : `confirmation-token-${tokenSequence}`;
+});
+
+const abortSignal: unknown = expect.any(AbortSignal);
+
 beforeEach(async () => {
+  tokenSequence = 0;
+  randomUUID.mockReset();
   // Vitest owns the jsdom Window; its document getter cannot be replaced.
   document.body.replaceChildren();
   confirmDescriptor = Object.getOwnPropertyDescriptor(globalThis, "confirm");
@@ -259,14 +270,22 @@ beforeEach(async () => {
     globalThis,
     "EventTarget",
   );
-  fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(() => {
+      throw new Error("Unexpected contribution request");
+    }),
+  );
 
-  globalThis.requestAnimationFrame = (callback) =>
-    window.setTimeout(callback, 0);
-  globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
-  Object.defineProperty(globalThis.window, "matchMedia", {
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) =>
+    window.setTimeout(frame, 0),
+  );
+  vi.stubGlobal("cancelAnimationFrame", (id: number) =>
+    window.clearTimeout(id),
+  );
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn().mockImplementation((query: string) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -276,12 +295,15 @@ beforeEach(async () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     })),
-  });
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 
   windowConfirmDescriptor =
     typeof window === "undefined"
@@ -292,18 +314,22 @@ beforeEach(async () => {
     configurable: true,
     value: vi.fn(),
   });
+
   if (typeof window !== "undefined") {
     Object.defineProperty(window, "confirm", {
       configurable: true,
       value: vi.fn(),
     });
   }
+
   Object.defineProperty(globalThis, "crypto", {
     configurable: true,
     value: {
-      randomUUID: vi.fn(() => "confirmation-token"),
+      randomUUID,
     },
   });
+  receiptHistory = (await import("sonner")).toast.getHistory;
+  beforeBatch = receiptHistory().length;
   const mainBodyModule = await loadMainBodyModule();
   ContributionsMainBody = mainBodyModule.ContributionsMainBody;
   forgetHeldBulkReceipt = mainBodyModule.forgetHeldBulkReceipt;
@@ -313,29 +339,31 @@ afterEach(() => {
   cleanup();
   forgetHeldBulkReceipt();
   vi.clearAllMocks();
+
   if (confirmDescriptor) {
     Object.defineProperty(globalThis, "confirm", confirmDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "confirm");
   }
+
   if (cryptoDescriptor) {
     Object.defineProperty(globalThis, "crypto", cryptoDescriptor);
   }
+
   if (customEventDescriptor) {
     Object.defineProperty(globalThis, "CustomEvent", customEventDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "CustomEvent");
   }
+
   if (eventTargetDescriptor) {
     Object.defineProperty(globalThis, "EventTarget", eventTargetDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "EventTarget");
   }
-  if (fetchDescriptor) {
-    Object.defineProperty(globalThis, "fetch", fetchDescriptor);
-  } else {
-    Reflect.deleteProperty(globalThis, "fetch");
-  }
+
+  vi.unstubAllGlobals();
+
   if (typeof window !== "undefined") {
     if (windowConfirmDescriptor) {
       Object.defineProperty(window, "confirm", windowConfirmDescriptor);
@@ -343,6 +371,495 @@ afterEach(() => {
       Reflect.deleteProperty(window, "confirm");
     }
   }
+});
+
+describe("staff monthly gifts", () => {
+  const group = "10000000-0000-4000-8000-000000000001";
+  const donor = "20000000-0000-4000-8000-000000000002";
+  const caseId = "30000000-0000-4000-8000-000000000003";
+  const first = "40000000-0000-4000-8000-000000000004";
+  const second = "50000000-0000-4000-8000-000000000005";
+
+  const gift = {
+    group_id: group,
+    donor_id: donor,
+    donor_label: "Maria Chen",
+    needs_proof: false,
+    status: "active",
+    revision: 3,
+    ctrl_state: "managed",
+    has_subscription: true,
+    amount_cents: 2500,
+    currency: "usd",
+    giving_tz: "UTC",
+    anchor_date: "2027-01-03",
+    next_date: "2027-03-03",
+    invoice_status: "paid",
+    cases: [],
+    lines: [
+      {
+        line_id: first,
+        label: "General",
+        amount_cents: 1500,
+        is_fee_cover: false,
+      },
+      {
+        line_id: second,
+        label: "Education",
+        amount_cents: 1000,
+        is_fee_cover: false,
+      },
+    ],
+  };
+
+  const held = {
+    ...gift,
+    cases: [
+      {
+        case_id: caseId,
+        kind: "amount_mismatch",
+        expected_cents: 2500,
+        paid_cents: 3000,
+        currency: "usd",
+      },
+    ],
+  };
+
+  const adopted = {
+    outcome: "adopted",
+    case_id: caseId,
+    donation_id: "60000000-0000-4000-8000-000000000006",
+    staged_gift_id: "70000000-0000-4000-8000-000000000007",
+  };
+
+  const page = (commitments: unknown[], nextCursor?: string) =>
+    Response.json({ commitments, canCancel: true, canAdopt: true, nextCursor });
+
+  function describedBy(control: HTMLElement) {
+    const id = control.getAttribute("aria-describedby");
+
+    return id ? document.querySelector(`[id="${id}"]`) : null;
+  }
+
+  async function open(fetchMock: typeof globalThis.fetch, donorId?: string) {
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+
+    const { RecurringCommitmentsPanel } =
+      await import("../../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel");
+
+    render(
+      <QueryClientProvider client={client}>
+        <RecurringCommitmentsPanel donorId={donorId} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+    return client;
+  }
+
+  it("shows staff a recorded stop that Core cannot send to the provider", async () => {
+    const pending = {
+      ...gift,
+      ctrl_state: "control_lost",
+      status: "stop_pending",
+      stop_failed: false,
+      next_date: null,
+    };
+
+    await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([pending])));
+    await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
+    expect(screen.getByText(/recorded.*cannot send/i)).toBeTruthy();
+    expect(screen.getByText(/payments may continue/i)).toBeTruthy();
+    expect(
+      screen.queryByText(/until the payment provider confirms/i),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
+  });
+
+  it("keeps live monthly controls out of the sample contributions body", () => {
+    renderMainBody([makeContribution()]);
+    expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps refusal distinct from a successful empty read and retries", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: "Active assignment required" }, { status: 403 }),
+      )
+      .mockResolvedValueOnce(page([]));
+
+    await open(fetchMock);
+    await expect(
+      screen.findByText("Active assignment required"),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("No monthly gifts.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    await expect(screen.findByText("No monthly gifts.")).resolves.toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("identifies otherwise identical commitments and carries the donor filter to older gifts", async () => {
+    const older = "10000000-0000-4000-8000-000000000009";
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([gift], group))
+      .mockResolvedValueOnce(
+        page([{ ...gift, group_id: older, has_failed_invoice: true }]),
+      );
+
+    await open(fetchMock, donor);
+
+    const current = await screen.findByRole("group", {
+      name: new RegExp(`Maria Chen.*${group}`),
+    });
+
+    const cancel = within(current).getByRole("button", {
+      name: "Cancel monthly gift",
+    });
+
+    expect(describedBy(cancel)?.textContent).toContain(group);
+    fireEvent.click(screen.getByRole("button", { name: /older gifts/i }));
+
+    const earlier = await screen.findByRole("group", {
+      name: new RegExp(older),
+    });
+
+    expect(within(earlier).getByText(/earlier payment failed/i)).toBeTruthy();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      `/api/admin/recurring?donorId=${donor}&after=${group}`,
+    );
+    expect(screen.queryByRole("button", { name: /older gifts/i })).toBeNull();
+    expect(screen.queryByText("Last payment failed")).toBeNull();
+  });
+
+  it("can record money already collected after losing provider control, without offering a stop", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([{ ...held, ctrl_state: "control_lost" }]));
+
+    await open(fetchMock);
+    await expect(
+      screen.findByText("Not controlled by Core"),
+    ).resolves.toBeTruthy();
+    expect(screen.getByRole("button", { name: "Adopt as gift" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeNull();
+  });
+
+  it("withholds cancellation until a pending gift has a current subscription", async () => {
+    const preparing = {
+      ...gift,
+      status: "pending",
+      has_subscription: false,
+      next_date: null,
+    };
+
+    const ready = {
+      ...preparing,
+      group_id: "10000000-0000-4000-8000-000000000019",
+      has_subscription: true,
+    };
+
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(page([preparing, ready])),
+    );
+
+    const preparingGroup = await screen.findByRole("group", {
+      name: new RegExp(group),
+    });
+
+    const readyGroup = screen.getByRole("group", {
+      name: new RegExp(ready.group_id),
+    });
+
+    expect(
+      within(preparingGroup).queryByRole("button", {
+        name: "Cancel monthly gift",
+      }),
+    ).toBeNull();
+    expect(
+      within(preparingGroup).getByText(/cancel.*once.*setup/i),
+    ).toBeTruthy();
+    expect(
+      within(readyGroup).getByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeTruthy();
+  });
+
+  it("refreshes a pending amount until the confirmed amount changes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    try {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([{ ...gift, amount_change: "pending" }]))
+        .mockImplementation(async () =>
+          page([
+            {
+              ...gift,
+              amount_cents: 3100,
+              lines: [{ ...gift.lines[0], amount_cents: 2100 }, gift.lines[1]],
+            },
+          ]),
+        );
+
+      await open(fetchMock);
+      await screen.findByText(/Amount change pending/);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await expect(
+        screen.findByText(/[$]31[.]00 a month/),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByText(/Amount change pending/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rereads a pending stop until the provider fails, then offers retry without polling further", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    try {
+      const pending = { ...gift, status: "stop_pending", next_date: null };
+
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([pending]))
+        .mockImplementation(async () =>
+          page([{ ...pending, stop_failed: true }]),
+        );
+
+      await open(fetchMock);
+      await screen.findByText("Stop pending");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await expect(
+        screen.findByRole("button", { name: "Retry stop" }),
+      ).resolves.toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  function enter(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+
+  const covered = {
+    ...gift,
+    amount_cents: 5210,
+    lines: [
+      { ...gift.lines[0], amount_cents: 5000 },
+      {
+        line_id: second,
+        label: "Processing costs",
+        amount_cents: 210,
+        is_fee_cover: true,
+      },
+    ],
+    cases: [{ ...held.cases[0], expected_cents: 5180, paid_cents: 5080 }],
+  };
+
+  it("shows the collected fee cover as fixed and submits only the balance to the ordinary destination", async () => {
+    const fee = { line_id: second, amount_cents: 180 };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        page([
+          { ...covered, cases: [{ ...covered.cases[0], fee_cover: fee }] },
+        ]),
+      )
+      .mockResolvedValueOnce(Response.json({ result: adopted }))
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.queryByLabelText(/Amount for Processing costs/)).toBeNull();
+    expect(screen.getByText(/fee cover.*\$1\.80/i)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Amount for General").getAttribute("value"),
+    ).toBe("49.00");
+    enter("Reason to adopt", "Checked invoice");
+    enter("Amount for General", "50.80");
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toContain("$49.00");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    enter("Amount for General", "49");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toEqual({
+      lines: [{ line_id: first, amount_cents: 4900 }, fee],
+      reason: "Checked invoice",
+    });
+  });
+
+  it.each([
+    ["legacy", undefined],
+    ["unverified", "unverified"],
+    ["wrong line", { line_id: first, amount_cents: 180 }],
+    ["no ordinary balance", { line_id: second, amount_cents: 5080 }],
+  ] as const)(
+    "keeps %s fee cover in review without offering adoption",
+    async (_, fee) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        page([
+          {
+            ...covered,
+            cases: [{ ...covered.cases[0], fee_cover: fee }],
+          },
+        ]),
+      );
+
+      await open(fetchMock);
+      await screen.findByText(/paid \$50\.80/i);
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull();
+      expect(screen.getByText(/fee cover.*review/i)).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("links amount errors, checks the total, omits an excluded line and refreshes the hub after adoption", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(Response.json({ result: adopted }))
+      .mockResolvedValueOnce(page([gift]));
+
+    const client = await open(fetchMock);
+    const list = ["admin", "contributions", "page"];
+    const attention = ["admin", "mission-control", "needs-attention", "tenant"];
+    client.setQueryData(list, []);
+    client.setQueryData(attention, []);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Donor confirmed");
+    fireEvent.click(submit);
+    const field = screen.getByLabelText("Amount for General");
+    await waitFor(() =>
+      expect(field.getAttribute("aria-invalid")).toBe("true"),
+    );
+
+    const error = describedBy(field);
+
+    expect(error?.textContent).toMatch(/\$30\.00/);
+    expect(error?.getAttribute("role")).toBe("alert");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    enter("Amount for General", "30");
+    enter("Amount for Education", "0");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toEqual({
+      lines: [{ line_id: first, amount_cents: 3000 }],
+      reason: "Donor confirmed",
+    });
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(attention)?.isInvalidated).toBe(true);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("refreshes an unknown result once and distinguishes a matching retry from a new gift", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([held]))
+      .mockRejectedValueOnce(new Error("Reply lost"))
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(
+        Response.json({ result: { ...adopted, outcome: "already_adopted" } }),
+      )
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Confirmed by phone");
+    enter("Amount for General", "");
+    enter("Amount for Education", "30");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const retry = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /may have been made/i,
+    );
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(0);
+    fireEvent.click(retry);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    const originalBody = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(originalBody);
+    expect(receiptToasts()).toContainEqual(
+      receiptNotice("success", expect.stringMatching(/already adopted/i)),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the original split visible after refreshing a conflicting adoption", async () => {
+    const result = {
+      ...adopted,
+      outcome: "allocation_conflict",
+      recorded_lines: [
+        { line_id: first, amount_cents: 1200 },
+        { line_id: second, amount_cents: 1800 },
+      ],
+    };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Payment already adopted.", result },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Donor confirmed");
+    enter("Amount for General", "20");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /already.*General.*\$12\.00.*Education.*\$18\.00/i,
+    );
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(0);
+  });
 });
 
 describe("ContributionsMainBody bulk receipt confirmation", () => {
@@ -359,7 +876,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     expect(globalThis.confirm).not.toHaveBeenCalled();
     expect(window.confirm).not.toHaveBeenCalled();
-    expect(await view.findByRole("alertdialog")).toBeTruthy();
+    await expect(view.findByRole("alertdialog")).resolves.toBeTruthy();
     expect(view.getByText("Send receipts?")).toBeTruthy();
     expect(
       view.getByText(
@@ -388,6 +905,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("posts the existing contribution batch payload when confirmed", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution(),
       makeContribution({
@@ -396,6 +914,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: null,
       }),
     ];
+
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -411,25 +932,34 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
             reason: "Bulk receipt resend requested from Contribution Hub.",
             // Only gifts the server would receipt are sent; the dialog
             // already listed the rest as skipped.
-            records: [rows[0]].map((row) => ({
+            records: [firstGift].map((row) => ({
               id: row.id,
               receiptStatus: row.receiptStatus,
               stagedGiftId: row.stagedGiftId,
             })),
           }),
-          headers: {
-            "content-type": "application/json",
-          },
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: new Headers({ "content-type": "application/json" }),
           method: "POST",
-          signal: expect.any(AbortSignal),
+          signal: abortSignal,
         },
       );
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
+    expect(
+      Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
+    ).toEqual({
+      "content-type": "application/json",
+    });
+    expect(receiptToasts()).toContainEqual(
+      receiptNotice("success", "Queued 2 receipts."),
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("counts a gift whose payment has not completed as skipped, with the server's reason", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution(),
       makeContribution({
@@ -438,6 +968,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: "00000000-0000-4000-8000-000000000102",
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -448,10 +979,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(readyValue?.textContent).toBe("1");
     expect(skippedValue?.textContent).toBe("1");
     expect(dialog.textContent).toContain("The payment is not completed yet.");
+
     // Each reason reads as a skip, with a counted noun, not a bare number.
     const reasons = within(dialog).getByRole("list", {
       name: "Skipped, and why",
     });
+
     expect(within(dialog).getByText("Skipped, and why")).toBeTruthy();
     expect(within(reasons).getByRole("listitem").textContent).toBe(
       "The payment is not completed yet.1 gift",
@@ -459,17 +992,23 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/contribution-batches",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
-        .body,
-    ) as { records: Array<{ id: string }> };
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+
+    const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
+    expect(JSON.parse(z.string().parse(body))).toHaveProperty("records", [
+      expect.objectContaining({ id: firstGift.id }),
+    ]);
   });
 
   it("does not resend a receipt that was already sent unless the admin opts in", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution(),
       makeContribution({
@@ -479,6 +1018,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: "00000000-0000-4000-8000-000000000102",
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -493,9 +1033,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(
       view.getByText("Will be skipped").nextElementSibling?.textContent,
     ).toBe("0");
+
     const resend = view.getByRole("checkbox", {
       name: /send another copy for 1 gift that already has a receipt/i,
     });
+
     expect(resend.getAttribute("aria-checked")).toBe("false");
     // One gift, one donor.
     expect(dialog.textContent).toContain(
@@ -505,31 +1047,110 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/contribution-batches",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
-        .body,
-    ) as { records: Array<{ id: string }> };
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+
+    const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
+    expect(JSON.parse(z.string().parse(body))).toHaveProperty("records", [
+      expect.objectContaining({ id: firstGift.id }),
+    ]);
   });
 
-  it("includes already-sent receipts once the admin chooses to resend them", async () => {
+  it("omits an unresolved receipt copy from a confirmed bulk resend", async () => {
     const fetchMock = stubBatchFetch();
+    const accepted = "11111111-1111-4111-8111-111111111117";
+    const unknown = "11111111-1111-4111-8111-111111111118";
+
+    const sent = makeContribution({
+      receiptStatus: "sent",
+      receiptSent: true,
+      receiptState: {
+        state: "sent",
+        factsVersion: 2,
+        receiptNumber: 7,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: null,
+        attemptId: accepted,
+      },
+    });
+
+    const unresolved = makeContribution({
+      id: "00000000-0000-4000-8000-000000000002",
+      stagedGiftId: "00000000-0000-4000-8000-000000000102",
+      receiptStatus: "sent",
+      receiptSent: true,
+      receiptState: {
+        state: "unknown",
+        factsVersion: 2,
+        receiptNumber: 8,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: "outcome_unknown",
+        attemptId: unknown,
+        previouslyAccepted: true,
+      },
+    });
+
+    const view = renderMainBody([sent, unresolved]);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
+    const dialog = await view.findByRole("alertdialog");
+
+    expect(within(dialog).getByText(/delivery unknown/i)).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: /send another copy for 1 gift that already has a receipt/i,
+      }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resend receipts" }),
+    );
+    await waitFor(() => expect(sentTokens(fetchMock)).toHaveLength(1));
+    expect(sentTokens(fetchMock)[0]?.records).toEqual([
+      expect.objectContaining({
+        id: sent.id,
+        expectedFactsVersion: 2,
+        resendOf: accepted,
+      }),
+    ]);
+  });
+
+  it("includes the reviewed receipt and version once the admin chooses to resend it", async () => {
+    const fetchMock = stubBatchFetch();
+    const parent = "11111111-1111-4111-8111-111111111119";
+
     const rows = [
       makeContribution({
+        receiptState: {
+          state: "sent",
+          factsVersion: 2,
+          receiptNumber: 7,
+          attemptedAt: null,
+          nextAttemptAt: null,
+          reason: null,
+          attemptId: parent,
+        },
         receiptStatus: "sent",
         receiptSent: true,
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
     // Nothing new to send until the admin opts in to the resend.
     const blocked = await view.findByRole("button", {
       name: "No new receipts to send",
     });
-    expect((blocked as HTMLButtonElement).disabled).toBe(true);
+
+    expect(blocked).toHaveProperty("disabled", true);
     // With nothing ready, the only possible send is another copy, so the
     // dialog asks about a resend and does not promise a first receipt.
     const dialog = view.getByRole("alertdialog");
@@ -553,17 +1174,27 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/contribution-batches",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
-        .body,
-    ) as { records: Array<{ id: string }> };
-    expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
+
+    const body = z.string().parse(fetchMock.mock.calls[0]?.[1]?.body);
+    const firstGift = rows[0];
+    assert.isDefined(firstGift);
+    expect(JSON.parse(z.string().parse(body))).toHaveProperty("records", [
+      expect.objectContaining({
+        id: firstGift.id,
+        expectedFactsVersion: 2,
+        resendOf: parent,
+      }),
+    ]);
   });
 
   it("does not claim skipped gifts need no first receipt when only resends are possible", async () => {
     stubBatchFetch();
+
     const rows = [
       makeContribution({
         receiptStatus: "sent",
@@ -578,6 +1209,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: null,
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -599,29 +1231,30 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("guards duplicate submission while the batch request is pending", async () => {
     let resolveFetch: (value: unknown) => void = () => {};
+
     const fetchMock = vi.fn(
       () =>
         new Promise((resolve) => {
           resolveFetch = resolve;
         }),
     );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
     const sendButton = await view.findByRole("button", {
       name: "Send receipts",
     });
+
     fireEvent.click(sendButton);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
     });
     fireEvent.click(sendButton);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     await act(async () => {
       resolveFetch(okBatchResponse({ processed: 1, succeeded: 1 }));
@@ -630,6 +1263,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("does not submit when no selected rows have staged gift ids", async () => {
     const fetchMock = stubBatchFetch();
+
     const view = renderMainBody([
       makeContribution({ stagedGiftId: null }),
       makeContribution({
@@ -643,7 +1277,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const disabledAction = await view.findByRole("button", {
       name: "No eligible receipts",
     });
-    expect((disabledAction as HTMLButtonElement).disabled).toBe(true);
+
+    expect(disabledAction).toHaveProperty("disabled", true);
     fireEvent.click(disabledAction);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -666,219 +1301,243 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 2 receipts."),
+      );
     });
     // The page wires this to invalidateContributionOperationQueries
     // (ADR-CD-032) so the table and needs-attention panel reload.
-    expect(onBulkReceiptSuccessMock).toHaveBeenCalledTimes(1);
+    expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("does not signal bulk receipt success when the batch request fails", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 409,
-      headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
-      json: async () => ({ error: "Batch rejected." }),
-    });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json(
+        { error: "Batch rejected." },
+        {
+          status: 409,
+          headers: { [ROUTE_REFUSAL_HEADER]: "1" },
+        },
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Batch rejected.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("error", "Batch rejected."),
+      );
     });
     expect(onBulkReceiptSuccessMock).not.toHaveBeenCalled();
   });
 
-  it("continues a background batch until the process endpoint returns a terminal result", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", processed: 25, succeeded: 25 }),
-      )
-      .mockResolvedValueOnce(
-        okBatchResponse({
-          processed: 30,
-          succeeded: 29,
-          failed: 1,
-          followUpTasksCreated: 1,
-        }),
-      );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+  it("reports the terminal batch counts and refreshes the page after the single request", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      okBatchResponse({
+        processed: 30,
+        succeeded: 29,
+        failed: 1,
+        followUpTasksCreated: 1,
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 29 receipts; 1 failed."),
+      );
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "Sent 29 receipts; 1 failed.",
-    );
-    expect(onBulkReceiptSuccessMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
-  it("sends every process step through the own-API wrapper, so each carries the document's scope (WP2b, AL-2675)", async () => {
-    // The process route resolves the caller's tenant and assignment
-    // (`withOperation` → `getAuthContext`). A step sent on the raw `fetch`
-    // names neither, and the resolver refuses a person in two organizations
-    // or with two staff rows in one: the batch would be saved, then stall.
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", processed: 25, succeeded: 25 }),
-      )
-      .mockResolvedValueOnce(okBatchResponse({ processed: 30, succeeded: 30 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
+  it("sends the batch and its retry through the own-API wrapper, so each carries the document's scope (WP2b, AL-2675)", async ({
+    onTestFinished,
+  }) => {
+    const scope = {
+      userId: "00000000-0000-4000-8000-0000000000a1",
+      tenantId: "00000000-0000-4000-8000-000000000002",
+      assignmentId: "00000000-0000-4000-8000-000000000102",
+      addressPrefix: "/hope",
+    };
+
+    const originalUrl = window.location.href;
+    onTestFinished(() => {
+      window.history.replaceState(null, "", originalUrl);
+      vi.resetModules();
     });
+
+    const { DocumentScopeProvider } =
+      await import("@asym/database/document-scope");
+
+    window.history.replaceState(null, "", scope.addressPrefix);
+    render(<DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>);
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("Connection lost."))
+      .mockResolvedValueOnce(okBatchResponse({ processed: 30, succeeded: 30 }));
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(ownApiFetchSpy.mock.calls.map(([path]) => path)).toEqual([
+    fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 30 receipts."),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
       "/api/admin/contribution-batches",
-      persistedBatchProcessHref,
-      persistedBatchProcessHref,
+      "/api/admin/contribution-batches",
+    ]);
+
+    const claims = {
+      "x-asym-tenant": scope.tenantId,
+      "x-asym-assignment": scope.assignmentId,
+    };
+
+    expect(
+      fetchMock.mock.calls.map(([, init]) =>
+        Object.fromEntries(new Headers(init?.headers)),
+      ),
+    ).toEqual([
+      { ...claims, "content-type": "application/json" },
+      { ...claims, "content-type": "application/json" },
     ]);
   });
 
-  it("retries the existing persisted batch instead of creating another batch", async () => {
+  it("sends a batch answered as still running again with the same confirmation, so the server finishes that batch instead of making another", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
-      .mockRejectedValueOnce(new Error("Connection lost."))
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(okBatchResponse({ status: "running" }))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-    const view = renderMainBody([makeContribution()]);
+
+    vi.stubGlobal("fetch", fetchMock);
+    const gift = makeContribution();
+    const view = renderMainBody([gift]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      1,
-      "/api/admin/contribution-batches",
-      expect.any(Object),
-    );
-    expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
+    expect(randomUUID).toHaveBeenCalledOnce();
+    const requests = sentTokens(fetchMock);
+    expect(requests[0]?.records).toEqual([
+      {
+        id: gift.id,
+        receiptStatus: gift.receiptStatus,
+        stagedGiftId: gift.stagedGiftId,
+      },
+    ]);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    for (const [path, init] of fetchMock.mock.calls) {
+      expect(path).toBe("/api/admin/contribution-batches");
+      expect(init).toMatchObject({
+        cache: "no-store",
+        credentials: "same-origin",
+        method: "POST",
+        signal: abortSignal,
+      });
+    }
+
+    const tokens = requests.map(({ confirmationToken }) => confirmationToken);
+
+    expect(tokens).toEqual(["confirmation-token", "confirmation-token"]);
   });
 
   it("retries a lost batch request with the same confirmation token, so the server returns the batch it already made", async () => {
-    const randomUUID = vi.mocked(globalThis.crypto.randomUUID);
     randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
 
-    const tokens = fetchMock.mock.calls
-      .filter(([url]) => url === "/api/admin/contribution-batches")
-      .map(
-        ([, init]) =>
-          (
-            JSON.parse(String((init as RequestInit).body)) as {
-              confirmationToken: string;
-            }
-          ).confirmationToken,
-      );
+    const tokens = sentTokens(fetchMock).map(
+      ({ confirmationToken }) => confirmationToken,
+    );
+
     expect(tokens).toEqual([
       "11111111-1111-4111-8111-111111111111",
       "11111111-1111-4111-8111-111111111111",
     ]);
   });
 
-  it("locks the resend choice once the batch is saved, so a retry sends what the dialog shows", async () => {
+  it("locks the resend choice once the batch may be saved, so a retry sends what the dialog shows", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
     const view = renderMainBody([
       makeContribution({ receiptStatus: "sent", receiptSent: true }),
     ]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
     const resendName =
       /send another copy for 1 gift that already has a receipt/i;
+
     fireEvent.click(await view.findByRole("checkbox", { name: resendName }));
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
 
     // The saved batch already holds the resend, so the choice can no
@@ -887,32 +1546,26 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(resend.getAttribute("aria-checked")).toBe("true");
     expect(resend.getAttribute("aria-disabled")).toBe("true");
     expect(view.getByRole("alertdialog").textContent).toContain(
-      "This batch is saved with this choice",
+      "This batch may already be saved with this choice",
     );
     fireEvent.click(resend);
     expect(resend.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const sent = sentTokens(fetchMock);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
   });
 
   it.each([
-    ["an unreadable answer", { ok: true, status: 200, json: async () => ({}) }],
-    [
-      "a 5xx answer",
-      {
-        ok: false,
-        status: 502,
-        json: async () => ({ error: "Bad gateway." }),
-      },
-    ],
+    ["an unreadable answer", Response.json({})],
+    ["a 5xx answer", Response.json({ error: "Bad gateway." }, { status: 502 })],
     ["no answer", new Error("Connection lost.")],
     [
       "a running batch with no next step (red: cached, and every retry failed without a request)",
@@ -920,31 +1573,30 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     ],
     [
       "a 4xx without the route's words (red: taken as a refusal)",
-      { ok: false, status: 400, json: async () => ({}) },
+      Response.json({}, { status: 400 }),
     ],
     [
       "a gateway's JSON 429 with words, which the route never marked (red: taken as a refusal, so the next send made a second batch)",
-      {
-        ok: false,
-        status: 429,
-        headers: new Headers({ "content-type": "application/json" }),
-        json: async () => ({ error: "Too many requests", source: "gateway" }),
-      },
+      Response.json(
+        { error: "Too many requests", source: "gateway" },
+        { status: 429 },
+      ),
     ],
   ])(
     "says the batch may have been made, never that the send failed, after %s to the create request",
     async (_, firstAnswer) => {
-      const fetchMock = vi.fn();
-      if (firstAnswer instanceof Error)
+      const fetchMock = vi.fn<typeof fetch>();
+
+      if (firstAnswer instanceof Error) {
         fetchMock.mockRejectedValueOnce(firstAnswer);
-      else fetchMock.mockResolvedValueOnce(firstAnswer);
+      } else {
+        fetchMock.mockResolvedValueOnce(firstAnswer);
+      }
+
       fetchMock.mockResolvedValueOnce(
         okBatchResponse({ processed: 1, succeeded: 1 }),
       );
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        value: fetchMock,
-      });
+      vi.stubGlobal("fetch", fetchMock);
       const view = renderMainBody([makeContribution()]);
 
       fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -953,16 +1605,24 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       );
 
       await waitFor(() => {
-        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("warning", CREATE_UNKNOWN),
+        );
       });
-      expect(toastErrorMock).not.toHaveBeenCalled();
+      expect(
+        receiptToasts().filter(
+          (item) => "type" in item && item.type === "error",
+        ),
+      ).toHaveLength(0);
       expect(view.getByRole("alertdialog").textContent).toContain(
         CREATE_UNKNOWN,
       );
 
       fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
       await waitFor(() => {
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Queued 1 receipt."),
+        );
       });
       const [first, second] = sentTokens(fetchMock);
       expect(second).toEqual(first);
@@ -970,24 +1630,25 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   );
 
   it("keeps a batch that may have been made through closing the dialog and leaving the page, so the next send replays it instead of making a second batch", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
@@ -999,7 +1660,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(dialog.textContent).toContain(CREATE_UNKNOWN);
     fireEvent.click(again.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
 
     const sent = sentTokens(fetchMock);
@@ -1008,16 +1671,19 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       "11111111-1111-4111-8111-111111111111",
     ]);
     expect(sent[1]?.records).toEqual(sent[0]?.records);
-    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(
+      receiptToasts().filter((item) => "type" in item && item.type === "error"),
+    ).toHaveLength(0);
   });
 
   it("keeps the batch on the page from the moment its first request goes out, so a fresh page waits for that request instead of making a second batch (red: a second token)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
-    let answerCreate: (value: unknown) => void = () => {};
+    let answerCreate: (value: Response) => void = () => {};
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1025,15 +1691,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1045,22 +1709,29 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
     });
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
 
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
-    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(1);
   });
 
   it("retires a dialog opened on a fresh page for a pending batch when that batch finishes before Send is pressed, so it never makes a second batch (red: the dialog stayed open with a new token to send)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
-    let answerCreate: (value: unknown) => void = () => {};
+    let answerCreate: (value: Response) => void = () => {};
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1068,15 +1739,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1086,23 +1755,26 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
     });
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
   });
 
   it("ignores a Send pressed after the batch finishes but before the retired dialog leaves the screen, so it never makes a second batch (red: the press made a new token)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
-    let answerCreate: (value: unknown) => void = () => {};
+    let answerCreate: (value: Response) => void = () => {};
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -1110,15 +1782,13 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const rows = [makeContribution()];
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1127,45 +1797,54 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     await act(async () => {
       answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
       await vi.waitFor(() =>
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Queued 1 receipt."),
+        ),
       );
       expect(send.isConnected).toBe(true);
       send.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
   });
 
-  it("keeps a saved batch through closing the dialog after one of its steps is refused, so the next send continues that batch (red: a second batch)", async () => {
+  it("keeps a batch that may be saved through closing the dialog after a retry of it is refused, so the next send continues that batch (red: a second batch)", async () => {
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(okBatchResponse({ status: "running" }))
       .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
+        Response.json(
+          { error: "The batch is busy. Try again." },
+          { status: 409, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+        ),
       )
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 409,
-        headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
-        json: async () => ({ error: "The batch is busy. Try again." }),
-      })
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-    const view = renderMainBody([makeContribution()]);
+
+    vi.stubGlobal("fetch", fetchMock);
+    const gift = makeContribution();
+    const view = renderMainBody([gift]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        "The batch is busy. Try again.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
+    });
+    fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("error", "The batch is busy. Try again."),
       );
     });
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
@@ -1174,32 +1853,47 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
-    expect(sentTokens(fetchMock)).toHaveLength(1);
+    expect(randomUUID).toHaveBeenCalledOnce();
+    const requests = sentTokens(fetchMock);
+    expect(requests[0]?.records).toEqual([
+      {
+        id: gift.id,
+        receiptStatus: gift.receiptStatus,
+        stagedGiftId: gift.stagedGiftId,
+      },
+    ]);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(requests[2]).toEqual(requests[0]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(requests.map(({ confirmationToken }) => confirmationToken)).toEqual([
+      "confirmation-token",
+      "confirmation-token",
+      "confirmation-token",
+    ]);
   });
 
   it("names the earlier batch's gifts and offers to resume it when a different selection is opened while that batch is held, sends only that batch, and keeps the new selection (red: the earlier gifts were shown as if they were the new selection)", async () => {
-    vi.mocked(globalThis.crypto.randomUUID)
+    randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+
     const fetchMock = vi
-      .fn()
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", CREATE_UNKNOWN),
+      );
     });
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
@@ -1217,6 +1911,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: "00000000-0000-4000-8000-000000000103",
       }),
     ]);
+
     fireEvent.click(later.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     const dialog = await later.findByRole("alertdialog");
     expect(
@@ -1225,9 +1920,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(dialog.textContent).toContain(
       "An earlier receipt batch for 1 gift may not have finished. Resume it first. The 2 gifts selected now aren’t part of it and won’t be sent.",
     );
+
     const gifts = within(dialog).getByRole("list", {
       name: "Gifts in the earlier batch",
     });
+
     expect(
       within(gifts)
         .getAllByRole("listitem")
@@ -1238,7 +1935,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       within(dialog).getByRole("button", { name: "Resume earlier batch" }),
     );
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 1 receipt."),
+      );
     });
     const sent = sentTokens(fetchMock);
     expect(sent.map(({ confirmationToken }) => confirmationToken)).toEqual([
@@ -1269,15 +1968,14 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
     function lostThenSent(count: number) {
       const fetchMock = vi
-        .fn()
+        .fn<typeof fetch>()
         .mockRejectedValueOnce(new Error("Connection lost."))
         .mockResolvedValueOnce(
           okBatchResponse({ processed: count, succeeded: count }),
         );
-      Object.defineProperty(globalThis, "fetch", {
-        configurable: true,
-        value: fetchMock,
-      });
+
+      vi.stubGlobal("fetch", fetchMock);
+
       return fetchMock;
     }
 
@@ -1288,7 +1986,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         await view.findByRole("button", { name: "Send receipts" }),
       );
       await waitFor(() => {
-        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("warning", CREATE_UNKNOWN),
+        );
       });
       fireEvent.click(view.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
@@ -1300,20 +2000,25 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       const b = gift(2, "Grace Hopper");
       const c = gift(3, "Katherine Johnson");
       const fetchMock = lostThenSent(1);
+
       const view = render(
         <ContributionsMainBody
           data={[a, b, c]}
           isLoading={false}
-          onSelectContribution={vi.fn()}
+          onSelectContribution={vi.fn<() => void>()}
         />,
       );
+
       const checkbox = (donor: string) =>
         view.getByRole("checkbox", { name: new RegExp(donor) });
+
       fireEvent.click(checkbox(a.donorName));
       fireEvent.click(checkbox(b.donorName));
+
       const search = view.getByRole("searchbox", {
         name: "Search contributions",
       });
+
       fireEvent.change(search, { target: { value: a.id } });
       await waitFor(() =>
         expect(view.queryAllByText(b.donorName)).toHaveLength(0),
@@ -1323,7 +2028,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         await view.findByRole("button", { name: "Send receipts" }),
       );
       await waitFor(() =>
-        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN),
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("warning", CREATE_UNKNOWN),
+        ),
       );
       expect(sentTokens(fetchMock)[0]?.records).toEqual([
         expect.objectContaining({ id: a.id, stagedGiftId: a.stagedGiftId }),
@@ -1337,6 +2044,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       fireEvent.click(checkbox(c.donorName));
       fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
       const dialog = await view.findByRole("alertdialog");
+
       return { a, b, c, checkbox, dialog, fetchMock, view };
     }
 
@@ -1350,11 +2058,14 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     it("keeps the originally hidden gift and the newly selected gift checked after resuming the submitted batch", async () => {
       const { a, b, c, checkbox, dialog, fetchMock, view } =
         await reopenBatchWithHiddenGift();
+
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
       await waitFor(() =>
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Queued 1 receipt."),
+        ),
       );
       await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
       const submissions = sentTokens(fetchMock);
@@ -1373,6 +2084,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         gift(2, "Grace Hopper"),
         gift(3, "Katherine Johnson"),
       ]);
+
       fireEvent.click(
         later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
       );
@@ -1385,7 +2097,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
       await waitFor(() => {
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Queued 2 receipts."),
+        );
       });
       await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
       fireEvent.click(
@@ -1413,9 +2127,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       expect(dialog.textContent).toContain(
         "An earlier receipt batch for 1 gift may not have finished.",
       );
+
       const gifts = within(dialog).getByRole("list", {
         name: "Gifts in the earlier batch",
       });
+
       expect(
         within(gifts)
           .getAllByRole("listitem")
@@ -1431,9 +2147,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         gift(1, "Ada Lovelace"),
         gift(2, "Grace Hopper"),
       ]);
+
       const search = later.getByRole("searchbox", {
         name: "Search contributions",
       });
+
       fireEvent.change(search, { target: { value: gift(1, "").id } });
       await waitFor(() =>
         expect(later.queryAllByText("Grace Hopper")).toHaveLength(0),
@@ -1450,7 +2168,9 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
       await waitFor(() => {
-        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+        expect(receiptToasts()).toContainEqual(
+          receiptNotice("success", "Queued 1 receipt."),
+        );
       });
       await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
       fireEvent.change(search, { target: { value: "" } });
@@ -1468,9 +2188,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("refuses more than 1,000 receipts before anything is sent or held, and keeps exactly 1,000 sendable (red: 1,001 were offered for sending)", async () => {
     const fetchMock = stubBatchFetch();
+
     const gifts = (count: number) =>
       Array.from({ length: count }, (_, index) => {
         const suffix = String(index + 1).padStart(12, "0");
+
         return makeContribution({
           id: `00000000-0000-4000-8000-${suffix}`,
           stagedGiftId: `00000000-0000-4000-9000-${suffix}`,
@@ -1485,7 +2207,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     );
     const send = within(dialog).getByRole("button", { name: "Send receipts" });
     expect(
-      (send as HTMLButtonElement).disabled ||
+      (send instanceof HTMLButtonElement && send.disabled) ||
         send.getAttribute("aria-disabled") === "true",
     ).toBe(true);
     fireEvent.click(send);
@@ -1503,117 +2225,108 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       within(exactDialog).getByRole("button", { name: "Send receipts" }),
     );
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalled();
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", expect.stringMatching(/^Queued /)),
+      );
     });
     expect(sentTokens(fetchMock).map(({ records }) => records.length)).toEqual([
       1000,
     ]);
   });
 
-  it("shows processed progress while a later batch chunk is pending", async () => {
-    let resolveFinalProcess: (value: unknown) => void = () => {};
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", processed: 25, succeeded: 25 }),
-      )
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveFinalProcess = resolve;
-          }),
-      );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+  it("shows Queuing receipts... without a count while the one request is pending", async () => {
+    let resolveBatch: (value: Response) => void = () => {};
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBatch = resolve;
+        }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
     const rows = Array.from({ length: 30 }, (_, index) =>
       makeContribution({
         id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
       }),
     );
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
-    expect(
-      await view.findByRole("button", {
-        name: "Processing batch... 25 of 30",
+    await expect(
+      view.findByRole("button", {
+        name: "Queuing receipts...",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
 
     await act(async () => {
-      resolveFinalProcess(okBatchResponse({ processed: 30, succeeded: 30 }));
+      resolveBatch(okBatchResponse({ processed: 30, succeeded: 30 }));
     });
+    await waitFor(() => {
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("success", "Queued 30 receipts."),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("shows a failure message when processing reaches a failed terminal state", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
-      .mockResolvedValueOnce(
-        okBatchResponse({
-          status: "failed",
-          processed: 1,
-          failed: 1,
-          followUpTasksCreated: 1,
-        }),
-      );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      okBatchResponse({
+        status: "failed",
+        processed: 1,
+        failed: 1,
+        followUpTasksCreated: 1,
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        "The receipt batch failed: 0 sent, 1 failed.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("error", "The receipt batch failed: 0 queued, 1 failed."),
       );
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("warns when processing completes with failed or skipped items", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        okBatchResponse({ status: "running", includeNextAction: true }),
-      )
-      .mockResolvedValueOnce(
-        okBatchResponse({
-          status: "complete_with_issues",
-          processed: 3,
-          succeeded: 1,
-          failed: 1,
-          skipped: 1,
-          followUpTasksCreated: 1,
-        }),
-      );
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      okBatchResponse({
+        status: "complete_with_issues",
+        processed: 3,
+        succeeded: 1,
+        failed: 1,
+        skipped: 1,
+        followUpTasksCreated: 1,
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastWarningMock).toHaveBeenCalledWith(
-        "Sent 1 receipt; 1 failed and 1 skipped.",
+      expect(receiptToasts()).toContainEqual(
+        receiptNotice("warning", "Queued 1 receipt; 1 failed and 1 skipped."),
       );
     });
-    expect(toastSuccessMock).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
 
@@ -1623,14 +2336,16 @@ describe("ContributionsMainBody skip to gifts", () => {
       <ContributionsMainBody
         data={[makeContribution()]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
     const link = view.getByRole("link", { name: "Skip to gifts" });
+
     const firstFocusable = view.container.querySelector<HTMLElement>(
       "a[href], button, input, [tabindex]:not([tabindex='-1'])",
     );
+
     expect(firstFocusable).toBe(link);
     // Invisible until focused, so it costs sighted mouse users nothing; it
     // keeps its padding when shown (sr-only would reset it on focus).
@@ -1655,7 +2370,7 @@ describe("ContributionsMainBody skip to gifts", () => {
       <ContributionsMainBody
         data={[makeContribution()]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1664,6 +2379,7 @@ describe("ContributionsMainBody skip to gifts", () => {
     const firstGift = view.container.querySelector<HTMLElement>(
       "[data-grid-row-primary]",
     );
+
     expect(firstGift).toBeTruthy();
     expect(document.activeElement).toBe(firstGift);
   });
@@ -1673,7 +2389,7 @@ describe("ContributionsMainBody skip to gifts", () => {
       <ContributionsMainBody
         data={[]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1692,7 +2408,7 @@ describe("ContributionsMainBody jump to gifts on phones", () => {
       <ContributionsMainBody
         data={[makeContribution()]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 
@@ -1721,7 +2437,7 @@ describe("ContributionsMainBody jump to gifts on phones", () => {
       <ContributionsMainBody
         data={[]}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
 

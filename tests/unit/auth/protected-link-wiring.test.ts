@@ -1,35 +1,37 @@
+import "../helpers/isolated-next-config";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { DONOR_ACCOUNT_ROOTS } from "../../../apps/donor/lib/route-policy";
+import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({ getUserCalls: 0, rpcCalls: 0 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The three proxies must make zero getUser or RPC calls on link entry, even when a missing cookie would let getUser finish without fetching.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.getUserCalls += 1;
+
         return { data: { user: null } };
       },
     },
     rpc: async () => {
       state.rpcCalls += 1;
+
       return { data: [], error: null };
     },
   }),
 }));
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
-
-import { DONOR_ACCOUNT_ROOTS } from "../../../apps/donor/lib/route-policy";
-import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
 
 const APPS = {
   admin: {
@@ -62,6 +64,7 @@ const APPS = {
 
 const SELECTOR = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
 const VERIFIER = "ZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxwvut";
+
 const PROTECTED = {
   "cache-control": "private, no-store, no-transform, max-age=0",
   "cdn-cache-control": "no-store",
@@ -70,9 +73,14 @@ const PROTECTED = {
 };
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.getUserCalls = 0;
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
@@ -83,6 +91,7 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     "the %s proxy passes /auth/link/<selector> to its route with the protected-action headers, signing no one in and reading nothing",
     async (app) => {
       const { proxy } = await APPS[app].proxy();
+
       for (const method of ["GET", "HEAD", "POST"]) {
         const response = await proxy(
           new NextRequest(
@@ -90,11 +99,15 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
             { method },
           ),
         );
+
         expect(response.headers.get("location"), method).toBeNull();
         expect(response.status, method).toBe(200);
-        for (const [name, value] of Object.entries(PROTECTED))
+
+        for (const [name, value] of Object.entries(PROTECTED)) {
           expect(response.headers.get(name), `${method} ${name}`).toBe(value);
+        }
       }
+
       expect(state.getUserCalls).toBe(0);
       expect(state.rpcCalls).toBe(0);
     },
@@ -105,12 +118,13 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
   });
 
   it("scrubs the verifier from a doorway address in monitoring, under any base path", () => {
-    for (const base of ["", "/admin", "/missionary"])
+    for (const base of ["", "/admin", "/missionary"]) {
       expect(
         scrubInviteFragmentFromUrl(
           `https://a.example.test${base}/auth/link/${SELECTOR}#v1.${VERIFIER}`,
         ),
       ).toBe(`https://a.example.test${base}/auth/link/${SELECTOR}`);
+    }
   });
 
   it.each(["admin", "missionary", "donor"] as const)(
@@ -118,23 +132,34 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     async (app) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
       const exported = (await APPS[app].config()).default;
+
       const config =
-        typeof exported === "function"
+        "call" in exported
           ? await exported("phase-production-build", { defaultConfig: {} })
           : exported;
+
       const rules = (await config.headers?.()) ?? [];
+
       const doorwayRule = rules.findIndex(
         (rule) => rule.source === "/auth/link/:path*",
       );
+
       expect(doorwayRule).toBeGreaterThanOrEqual(0);
+
+      const rule1 = rules[doorwayRule];
+      assert.isDefined(rule1);
+
       const headers = Object.fromEntries(
-        rules[doorwayRule]!.headers.map((h) => [h.key.toLowerCase(), h.value]),
+        rule1.headers.map((h) => [h.key.toLowerCase(), h.value]),
       );
+
       expect(headers).toMatchObject(PROTECTED);
-      for (const later of rules.slice(doorwayRule + 1))
+
+      for (const later of rules.slice(doorwayRule + 1)) {
         expect(
           later.headers.some((h) => h.key.toLowerCase() === "referrer-policy"),
         ).toBe(false);
+      }
     },
   );
 
@@ -144,8 +169,10 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
       const route = await APPS[app].link();
       const ask = await APPS[app].recovery();
       const shared = await import("../../../packages/api/src/auth/doorway");
+
       const asking =
         await import("../../../packages/api/src/auth/recovery-request");
+
       expect(route.GET).toBe(shared.GET);
       expect(route.HEAD).toBe(shared.HEAD);
       expect(route.POST).toBe(shared.POST);
@@ -157,14 +184,17 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     "the %s app mounts the change of e-mail request from Core's shared handler (N4 2c, ruling D3)",
     async (app) => {
       const route = await APPS[app].emailChange();
+
       const shared =
         await import("../../../packages/api/src/auth/email-change-request");
+
       expect(route.POST).toBe(shared.POST);
     },
   );
 
   it("only the donor app mounts the registration request, from Core's shared handler (N4 2b, ruling D4)", async () => {
     const { existsSync } = await import("node:fs");
+
     const mounted = (app: string) =>
       existsSync(
         new URL(
@@ -172,12 +202,16 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
           import.meta.url,
         ),
       );
+
     expect(mounted("admin")).toBe(false);
     expect(mounted("missionary")).toBe(false);
+
     const route =
       await import("../../../apps/donor/app/api/auth/registration/route");
+
     const shared =
       await import("../../../packages/api/src/auth/registration-request");
+
     expect(route.POST).toBe(shared.POST);
   });
 });

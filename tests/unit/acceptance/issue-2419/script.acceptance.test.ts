@@ -17,16 +17,16 @@ import {
   SERVICE_SENTINEL,
   TABLES,
   URL_VAR,
-  type Fixture,
-  type RunResult,
   lines,
   removeTempDirs,
   runScript,
 } from "./harness";
+import type { Fixture, RunResult } from "./harness";
 
 afterAll(removeTempDirs);
 
 const output = (r: RunResult) => `${r.stdout}\n${r.stderr}`;
+
 const why = (r: RunResult) =>
   `status=${r.status} signal=${r.signal}\nstdout:\n${r.stdout.slice(-1500)}\nstderr:\n${r.stderr.slice(-1500)}`;
 
@@ -66,21 +66,26 @@ describe.each(MISSING_KEY_CASES)(
       expect(r.signal, why(r)).toBeNull();
       expect(r.status, why(r)).not.toBe(0);
     });
+
     it("C2: makes no network request", () => {
       expect(r.requests, why(r)).toEqual([]);
     });
+
     it("C2: stderr names SUPABASE_SERVICE_ROLE_KEY", () => {
       expect(r.stderr, why(r)).toContain(KEY_VAR);
     });
+
     it("C2: the error states the key is required (not merely preferred or optional)", () => {
       expect(r.stderr, why(r)).toMatch(
         /\b(required|requires|missing|must be set|is not set|not set|unset|empty|blank)\b/i,
       );
       expect(r.stderr, why(r)).not.toMatch(/\b(preferred|optional)\b/i);
     });
+
     it("C2: output does not suggest the anon key", () => {
       expect(output(r), why(r)).not.toMatch(/ANON_KEY/i);
     });
+
     it("C4: output never echoes the anon key value", () => {
       expect(output(r), why(r)).not.toContain(ANON_SENTINEL);
     });
@@ -95,20 +100,23 @@ describe("#2419 C3: NEXT_PUBLIC_SUPABASE_URL missing-check is kept", () => {
       withUrl: false,
     });
   });
+
   it("C3: exits non-zero (not by timeout/signal)", () => {
     expect(r.signal, why(r)).toBeNull();
     expect(r.status, why(r)).not.toBe(0);
   });
+
   it("C3: stderr names NEXT_PUBLIC_SUPABASE_URL", () => {
     expect(r.stderr, why(r)).toContain(URL_VAR);
   });
+
   it("C4: output never echoes the service-role key value", () => {
     expect(output(r), why(r)).not.toContain(SERVICE_SENTINEL);
   });
 });
 
 /** Mixed fixture: YES, INCONCLUSIVE and ERROR verdicts, no NO → exit 0. */
-const MIXED: Record<string, Fixture> = {
+const MIXED = {
   donations: {
     status: 200,
     rows: [
@@ -122,10 +130,11 @@ const MIXED: Record<string, Fixture> = {
   },
   funds: {
     status: 200,
-    rows: [{ target_amount: 20000 }, { target_amount: "30000" }],
+    rows: [{ target_amount: 20_000 }, { target_amount: "30000" }],
   },
   campaigns: { status: 200, rows: [{ goal_amount: 500, current_amount: 300 }] },
-};
+} satisfies Record<string, Fixture>;
+
 const MIXED_LINES = [
   "donations.amount: YES | samples=2 | min=1000 median=1000 max=2599 | decimals=0 nonHundredMultiples=1",
   "  -> Found integer values not divisible by 100 (e.g. 2599), which strongly suggests cents.",
@@ -172,9 +181,11 @@ describe.each(PRESENT_CASES)(
       expect(r.signal, why(r)).toBeNull();
       expect(r.status, why(r)).toBe(0);
     });
+
     it("C5: samples each of the eight money tables exactly once", () => {
       expect(r.requests.map((q) => q.table).sort(), why(r)).toEqual(TABLES);
     });
+
     it("C5: keeps the select list and the default sample size of 200", () => {
       const q = r.requests.find((x) => x.table === "donations");
       const params = new URLSearchParams(q?.search ?? "");
@@ -183,6 +194,7 @@ describe.each(PRESENT_CASES)(
         "200",
       ]);
     });
+
     it("C1/C5: authenticates every request with SUPABASE_SERVICE_ROLE_KEY only", () => {
       expect(
         r.requests.map((q) => [q.apikey, q.authorization]),
@@ -191,11 +203,13 @@ describe.each(PRESENT_CASES)(
         TABLES.map(() => [SERVICE_SENTINEL, `Bearer ${SERVICE_SENTINEL}`]),
       );
     });
+
     it("C5: verdict lines are unchanged", () => {
       expect(lines(r.stdout), why(r)).toEqual(
         expect.arrayContaining(MIXED_LINES),
       );
     });
+
     it("C4: output never echoes either key value", () => {
       const out = output(r);
       expect(
@@ -203,12 +217,15 @@ describe.each(PRESENT_CASES)(
         why(r),
       ).toEqual([false, false]);
     });
+
     it("C4: an 'Auth key in use' line, if kept, names only SUPABASE_SERVICE_ROLE_KEY", () => {
       const authLines = lines(r.stdout).filter((l) =>
         /^auth key in use/i.test(l),
       );
-      for (const l of authLines)
+
+      for (const l of authLines) {
         expect(l, why(r)).toBe(`Auth key in use: ${KEY_VAR}`);
+      }
     });
   },
 );
@@ -226,11 +243,13 @@ describe("#2419 C5: a NO verdict still fails the run", () => {
       },
     });
   });
+
   it("C5: prints the NO verdict", () => {
     expect(lines(r.stdout), why(r)).toContain(
       "donors.total_given: NO | samples=1 | min=12.5 median=12.5 max=12.5 | decimals=1 nonHundredMultiples=0",
     );
   });
+
   it("C5: exits 1", () => {
     expect(r.signal, why(r)).toBeNull();
     expect(r.status, why(r)).toBe(1);

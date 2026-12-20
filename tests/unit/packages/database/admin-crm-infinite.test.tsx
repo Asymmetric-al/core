@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
@@ -18,11 +18,17 @@ const RECORDS = [
 
 function recordsFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = new URL(String(input), "http://localhost");
+    const url = new URL(
+      input instanceof Request ? input.url : input,
+      "http://localhost",
+    );
+
     const statuses = url.searchParams.getAll("status");
+
     const rows = statuses.length
       ? RECORDS.filter((row) => statuses.includes(row.lifecycleStatus))
       : RECORDS;
+
     return {
       ok: true,
       json: async () => ({
@@ -43,7 +49,10 @@ class CaptureErrors extends React.Component<
   { children: React.ReactNode; errors: Error[] },
   BoundaryState
 > {
-  state: BoundaryState = { error: null };
+  constructor(props: { children: React.ReactNode; errors: Error[] }) {
+    super(props);
+    this.state = { error: null };
+  }
 
   static getDerivedStateFromError(error: Error): BoundaryState {
     return { error };
@@ -68,12 +77,12 @@ function wrapperCapturing(errors: Error[]) {
   };
 }
 
-function rowIds(rows: Array<{ id: string }>) {
+function rowIds(rows: { id: string }[]) {
   return rows.map((row) => row.id);
 }
 
 async function expectRows(
-  read: () => Array<{ id: string }>,
+  read: () => { id: string }[],
   errors: Error[],
   ids: string[],
 ) {
@@ -83,7 +92,7 @@ async function expectRows(
   });
 }
 
-let consoleError: ReturnType<typeof vi.spyOn>;
+let consoleError: { mockRestore: () => void };
 
 beforeEach(() => {
   getQueryClient().clear();
@@ -220,16 +229,19 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     expect(entries()).toHaveLength(2);
     expect(entries().at(-1)?.queryKey).toBe(raw);
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
   });
 
   it("returns to every record when a column filter is cleared", async () => {
     vi.stubGlobal("fetch", recordsFetch());
     const errors: Error[] = [];
+
     const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
       wrapper: wrapperCapturing(errors),
       // StrictMode must be the root: React replays effects only beneath it.
       reactStrictMode: true,
     });
+
     const rows = () => result.current.rows;
 
     await expectRows(rows, errors, ALL_IDS);
@@ -237,15 +249,18 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     await expectRows(rows, errors, ["rec-1"]);
     act(() => result.current.onFiltersChange([]));
     await expectRows(rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
   });
 
   it("goes back to a filter it already showed", async () => {
     vi.stubGlobal("fetch", recordsFetch());
     const errors: Error[] = [];
+
     const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
       wrapper: wrapperCapturing(errors),
       reactStrictMode: true,
     });
+
     const rows = () => result.current.rows;
 
     await expectRows(rows, errors, ALL_IDS);
@@ -255,15 +270,18 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     await expectRows(rows, errors, ["rec-1"]);
     act(() => result.current.onFiltersChange(LAPSED));
     await expectRows(rows, errors, ["rec-2", "rec-4"]);
+    expect(errors).toEqual([]);
   });
 
   it("mounts again over cached records without inserting a row twice", async () => {
     vi.stubGlobal("fetch", recordsFetch());
     const errors: Error[] = [];
+
     const first = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
       wrapper: wrapperCapturing(errors),
       reactStrictMode: true,
     });
+
     await expectRows(() => first.result.current.rows, errors, ALL_IDS);
     first.unmount();
     await act(async () => {
@@ -274,6 +292,8 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
       wrapper: wrapperCapturing(errors),
       reactStrictMode: true,
     });
+
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { deriveEffectiveContribution } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
+
+import type { ContributionAdjustmentEffectiveValues } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
 
 const original = {
   amountCents: 25_000,
@@ -14,7 +16,7 @@ function adjustment(
     id: string;
     adjustmentType: string;
     status: "applied" | "reversed";
-    effectiveValues: Record<string, unknown>;
+    effectiveValues: ContributionAdjustmentEffectiveValues;
     createdAt: string;
   }> = {},
 ) {
@@ -133,11 +135,13 @@ describe("admin/contribution-shared/effective-values", () => {
       createdAt: later,
       effectiveValues: { amountCents: 200 },
     });
+
     const older = adjustment({
       id: "b",
       createdAt: earlier,
       effectiveValues: { amountCents: 100 },
     });
+
     for (const adjustments of [
       [newer, older],
       [older, newer],
@@ -167,11 +171,13 @@ describe("admin/contribution-shared/effective-values", () => {
       createdAt: left,
       effectiveValues: { amountCents: 200 },
     });
+
     const lesser = adjustment({
       id: "a",
       createdAt: right,
       effectiveValues: { amountCents: 100 },
     });
+
     for (const adjustments of [
       [greater, lesser],
       [lesser, greater],
@@ -198,15 +204,16 @@ describe("admin/contribution-shared/effective-values", () => {
 const staged = {
   id: "allocation",
   line_number: 1,
-  amount: 25000,
+  amount: 25_000,
   fund_id: "fund-1",
   missionary_id: null,
   memo: null,
 };
+
 const line = {
   line_number: 1,
   donation_id: "donation",
-  amount: 25000,
+  amount: 25_000,
   fund_id: "fund-1",
   missionary_id: "worker",
   worker_public_name: "Project",
@@ -214,7 +221,7 @@ const line = {
   is_fee_cover: false,
 };
 
-it("matches a staged worker fund to its resolved missionary but detects a real transfer", () => {
+test("matches a staged worker fund to its resolved missionary but detects a real transfer", () => {
   const compare = (fund: string) =>
     deriveEffectiveContribution({
       original,
@@ -222,11 +229,12 @@ it("matches a staged worker fund to its resolved missionary but detects a real t
       originalAllocations: [staged],
       postedLines: [{ ...line, fund_id: fund }],
     });
+
   expect(compare("fund-1").changedFields).toEqual([]);
   expect(compare("fund-2").changedFields).toContain("designationLines");
 });
 
-it.each([0, 1, 2])(
+test.each([0, 1, 2])(
   "projects a header target only for a single designation (%i designated lines)",
   (count) => {
     const postedLines =
@@ -235,8 +243,9 @@ it.each([0, 1, 2])(
         : Array.from({ length: count }, (_, index) => ({
             ...line,
             line_number: index + 1,
-            amount: 25000 / count,
+            amount: 25_000 / count,
           }));
+
     const result = deriveEffectiveContribution({
       original,
       adjustments: [],
@@ -247,6 +256,7 @@ it.each([0, 1, 2])(
       })),
       postedLines,
     });
+
     expect(result.effective).toMatchObject({
       fundId: count === 1 ? "fund-1" : null,
       missionaryId: count === 1 ? "worker" : null,

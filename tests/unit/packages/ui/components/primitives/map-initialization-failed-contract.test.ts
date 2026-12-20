@@ -3,10 +3,11 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const repoRoot = path.resolve(__dirname, "../../../../../../");
+const repoRoot = path.resolve(import.meta.dirname, "../../../../../../");
+
 const mapSource = readFileSync(
   path.join(repoRoot, "packages/ui/components/primitives/map.tsx"),
-  "utf8",
+  "utf-8",
 );
 
 describe("Map initialization-failed source contract", () => {
@@ -20,13 +21,13 @@ describe("Map initialization-failed source contract", () => {
 
   it("keeps map-only controls gated on a live map instance", () => {
     expect(mapSource).toMatch(
-      /export function MapControls\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*return null/,
+      /export function MapControls\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
     expect(mapSource).toMatch(
-      /export function MapStyleToggle\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*return null/,
+      /export function MapStyleToggle\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
     expect(mapSource).toMatch(
-      /export function MapLegend\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*return null/,
+      /export function MapLegend\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
   });
 });

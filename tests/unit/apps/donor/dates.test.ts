@@ -27,8 +27,8 @@ describe("makeDisplayDate", () => {
   });
 
   it("handles a numeric timestamp", () => {
-    const d = makeDisplayDate(1760000000000);
-    expect(d.getTime()).toBe(1760000000000);
+    const d = makeDisplayDate(1_760_000_000_000);
+    expect(d.getTime()).toBe(1_760_000_000_000);
   });
 
   it("out-of-range month falls through to native Date (no silent year rollover)", () => {

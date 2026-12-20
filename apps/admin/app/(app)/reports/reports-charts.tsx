@@ -7,14 +7,19 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
 import dynamic from "next/dynamic";
-import { useState, type ReactNode } from "react";
+
+import { isNumber } from "../_lib/route-guards";
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { FUND_GROUP_LABELS } from "./report-model";
 
 export interface GivingByFundPoint {
   label: string;
@@ -44,7 +49,9 @@ interface ReportsChartsProps {
 function currencyFormatters(currency: string | null | undefined) {
   const code =
     currency && isSupportedCurrency(currency) ? currency.toUpperCase() : "USD";
+
   const exponent = minorUnitExponent(code);
+
   return {
     exact: new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -96,6 +103,7 @@ const GivingChart = dynamic<{
       currency: string | null | undefined;
     }) {
       const { exact, compact } = currencyFormatters(currency);
+
       return (
         <div className="h-72 w-full">
           <ChartContainer config={givingConfig} layout="fill">
@@ -125,9 +133,7 @@ const GivingChart = dynamic<{
                 content={
                   <ChartTooltipContent
                     formatter={(value) =>
-                      typeof value === "number"
-                        ? exact.format(value)
-                        : String(value)
+                      isNumber(value) ? exact.format(value) : String(value)
                     }
                   />
                 }
@@ -201,13 +207,14 @@ export function ReportsCharts({
   currency = null,
   currencyNotice = null,
   onRetry,
-  group = { singular: "fund", plural: "funds", title: "Funds" },
+  group = FUND_GROUP_LABELS,
 }: ReportsChartsProps) {
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();
   const [shown, setShown] = useState<ChartKind>("giving");
   const compareDonors = group.singular !== "donor";
   const { exact } = currencyFormatters(currency);
+
   const state = {
     isEmpty,
     isLoading,
@@ -255,6 +262,7 @@ export function ReportsCharts({
 
   if ((isMobile || isTablet) && compareDonors) {
     const chart = charts[shown];
+
     return (
       <ChartCard
         {...state}
@@ -274,7 +282,10 @@ export function ReportsCharts({
             value={[shown]}
             onValueChange={(next) => {
               const [value] = next;
-              if (value === "giving" || value === "donors") setShown(value);
+
+              if (value === "giving" || value === "donors") {
+                setShown(value);
+              }
             }}
           >
             <ToggleGroupItem value="giving">Giving</ToggleGroupItem>

@@ -3,6 +3,7 @@ import "./analytics-fonts.css";
 
 import React, { useEffect, useState } from "react";
 
+import { isString } from "../../../apps/admin/lib/value-guards";
 import { DonorPortalHeader } from "../../../apps/donor/features/donor/components/donor-portal-header";
 import {
   MissionaryLayoutShell,
@@ -18,22 +19,28 @@ import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 function WorkspaceContracts() {
   const [destination, setDestination] = useState("");
   const [signOutCalls, setSignOutCalls] = useState(0);
+
   const missionary =
     new URLSearchParams(location.search).get("workspace") === "missionary";
+
   const shared =
     new URLSearchParams(location.search).get("workspace") === "shared";
+
   const analytics =
     missionary &&
     new URLSearchParams(location.search).get("surface") === "analytics";
 
   useEffect(() => {
     const navigate = (event: Event) => {
-      if (event instanceof CustomEvent && typeof event.detail === "string")
+      if (event instanceof CustomEvent && isString(event.detail)) {
         setDestination(event.detail);
+      }
     };
+
     const signOut = () => setSignOutCalls((count) => count + 1);
     document.addEventListener("fixture-workspace-navigation", navigate);
     document.addEventListener("fixture-workspace-signout-start", signOut);
+
     return () => {
       document.removeEventListener("fixture-workspace-navigation", navigate);
       document.removeEventListener("fixture-workspace-signout-start", signOut);
@@ -59,7 +66,7 @@ function WorkspaceContracts() {
     </div>
   );
 
-  if (shared)
+  if (shared) {
     return (
       <main className="min-h-svh bg-background text-foreground p-4">
         <NavigationCommandPalette
@@ -71,8 +78,10 @@ function WorkspaceContracts() {
         {content}
       </main>
     );
+  }
 
   const page = analytics ? <AnalyticsPage /> : content;
+
   return missionary ? (
     <MissionaryLayoutShell
       workspace={<MissionaryWorkspaceChrome>{page}</MissionaryWorkspaceChrome>}
@@ -88,10 +97,18 @@ function WorkspaceContracts() {
 }
 
 const workspace = <WorkspaceContracts />;
+
 const analytics =
   new URLSearchParams(location.search).get("workspace") === "missionary" &&
   new URLSearchParams(location.search).get("surface") === "analytics";
-createRoot(document.getElementById("root")!).render(
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   new URLSearchParams(location.search).get("workspace") === "shared" ? (
     workspace
   ) : (

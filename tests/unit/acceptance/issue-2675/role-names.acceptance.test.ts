@@ -34,7 +34,7 @@ import { describe, expect, it } from "vitest";
 
 const ls = (...dirs: string[]) =>
   spawnSync("git", ["ls-files", "-co", "--exclude-standard", ...dirs], {
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 1 << 28,
   })
     .stdout.split("\n")
@@ -49,6 +49,7 @@ const ls = (...dirs: string[]) =>
  * row's class with `staff`, `donor` or `missionary` is a membership fact.
  */
 const ROLE_NAME = String.raw`["'\`](?:admin|super_admin)["'\`]`;
+
 const PATTERNS = [
   /\b(?:requireRole|hasRole|hasAnyRole|hasContextRole|hasAnyContextRole)\s*\(/g,
   /\broles\s*:\s*\[/g,
@@ -58,12 +59,12 @@ const PATTERNS = [
 ];
 
 /** Remaining hits, by file, with the reason each stays. */
-const ALLOWED: Record<string, [number, string]> = {
+const ALLOWED = {
   "packages/api/src/auth/demo-account.ts": [
     1,
     "the demo persona to create; grants nothing",
   ],
-};
+} satisfies Record<string, [number, string]>;
 
 function roleNameHits(text: string): number {
   return PATTERNS.reduce((n, re) => n + [...text.matchAll(re)].length, 0);
@@ -72,10 +73,15 @@ function roleNameHits(text: string): number {
 describe("AL-2675 sweep: no handler passes or fails on a role-name string", () => {
   it("packages/api/src and packages/graphql: role-name hits equal the WP2c allowlist exactly (D-18, AL-2675: WP2c rest B removed the super_admin branches of the CRM's access, the fund directory and Support Hub's context, so their entries are gone)", () => {
     const found: Record<string, number> = {};
+
     for (const f of ls("packages/api/src", "packages/graphql")) {
-      const n = roleNameHits(readFileSync(f, "utf8"));
-      if (n > 0) found[f] = n;
+      const n = roleNameHits(readFileSync(f, "utf-8"));
+
+      if (n > 0) {
+        found[f] = n;
+      }
     }
+
     expect(found).toEqual(
       Object.fromEntries(Object.entries(ALLOWED).map(([f, [n]]) => [f, n])),
     );
@@ -83,16 +89,19 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
 
   it("every allowed hit is a super_admin branch or the demo persona chooser", () => {
     for (const f of Object.keys(ALLOWED)) {
-      const text = readFileSync(f, "utf8");
-      for (const re of PATTERNS)
+      const text = readFileSync(f, "utf-8");
+
+      for (const re of PATTERNS) {
         for (const m of text.matchAll(re)) {
-          const near = text.slice(m.index!, m.index! + 160);
+          const near = text.slice(m.index, m.index + 160);
           expect(
-            /super_admin/.test(near) ||
-              (f.endsWith("demo-account.ts") && /role === "admin"/.test(near)),
-            `${f}: ${near.split("\n")[0]!.trim()}`,
+            near.includes("super_admin") ||
+              (f.endsWith("demo-account.ts") &&
+                near.includes('role === "admin"')),
+            `${f}: ${near.slice(0, near.includes("\n") ? near.indexOf("\n") : near.length).trim()}`,
           ).toBe(true);
         }
+      }
     }
   });
 
@@ -104,21 +113,25 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
       'if ("super_admin" !== ctx.role) throw new Error("Forbidden");',
       "const role = auth.profileRole;",
       'hasAnyContextRole(ctx, ["missionary"]);',
-    ])
+    ]) {
       expect(roleNameHits(planted), planted).toBeGreaterThan(0);
+    }
+
     for (const clean of [
       'requireCapability(auth, "admin.crm.manage");',
       "requireTenantAdministrator(auth);",
       'withOperation(handler, { roleClasses: ["donor", "staff"] });',
       'hasContextRoleClass(ctx, "missionary");',
-    ])
+    ]) {
       expect(roleNameHits(clean), clean).toBe(0);
+    }
   });
 });
 
 describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () => {
   const CLAIM =
     /\b(?:app_metadata|user_metadata)\b|\bgetClaims\s*\(|\bjwt\.claims\b/;
+
   it("route code under packages/api/src, packages/graphql and the apps' API routes reads no claim", () => {
     const files = [
       ...ls("packages/api/src", "packages/graphql"),
@@ -128,8 +141,9 @@ describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () 
         "apps/missionary/app/api",
       ),
     ];
+
     expect(files.length).toBeGreaterThan(100);
-    expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf8")))).toEqual(
+    expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf-8")))).toEqual(
       [],
     );
   });
@@ -139,7 +153,8 @@ describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () 
       "const t = user.app_metadata?.tenant_id;",
       "const { data } = await supabase.auth.getClaims();",
       "const r = user.user_metadata.role;",
-    ])
+    ]) {
       expect(CLAIM.test(planted), planted).toBe(true);
+    }
   });
 });

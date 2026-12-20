@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FIXTURE_BUDGETS,
@@ -71,10 +71,15 @@ describe("renderer qualification budget contract", () => {
   });
 
   it("freezes the exported metric inventory so callers cannot weaken validation", () => {
+    const removeLastMetric = (metrics: string[]) => metrics.pop();
+    expect(removeLastMetric([...REQUIRED_BUDGET_METRICS])).toBe(
+      EXPECTED_BUDGET_METRICS.at(-1),
+    );
     expect(Object.isFrozen(REQUIRED_BUDGET_METRICS)).toBe(true);
-    expect(() =>
-      (REQUIRED_BUDGET_METRICS as unknown as string[]).pop(),
-    ).toThrow(TypeError);
+    expect(() => {
+      // @ts-expect-error The readonly inventory must reject a caller that removes a required metric.
+      removeLastMetric(REQUIRED_BUDGET_METRICS);
+    }).toThrow(TypeError);
   });
 
   it("keeps numeric limits out of the protocol-owned definitions", () => {
@@ -86,6 +91,7 @@ describe("renderer qualification budget contract", () => {
         (definition) => !("limit" in definition),
       ),
     ).toBe(true);
+
     for (const definition of PHASE_18_BUDGET_DEFINITIONS) {
       expect(Object.keys(definition).sort()).toEqual([
         "basis",
@@ -101,6 +107,7 @@ describe("renderer qualification budget contract", () => {
         ? { ...budget, limit: budget.limit + 1 }
         : budget,
     );
+
     const input = buildFixtureContestInput({ budgets: suppliedBudgets });
 
     expect(input.budgets).toEqual(suppliedBudgets);
@@ -110,7 +117,7 @@ describe("renderer qualification budget contract", () => {
   });
 
   it("fails closed when runtime input omits the required budget register", () => {
-    const input = buildFixtureContestInput({ budgets: undefined as never });
+    const input = buildFixtureContestInput({ budgets: undefined });
 
     expect(input.budgets).toEqual([]);
     expect(issueCodes(input, "budgets")).toContain("budget_unbounded");
@@ -129,11 +136,13 @@ describe("renderer qualification budget contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const prince = loadCandidateWorkPacket(
       charter,
       "P18-R-P",
       "operator-prince",
     );
+
     const typst = loadCandidateWorkPacket(charter, "P18-R-T", "operator-typst");
 
     expect(prince.budgets).toEqual(charter.budgets);
@@ -150,34 +159,45 @@ describe("renderer qualification budget contract", () => {
 
   it("rejects duplicate and extra metrics", () => {
     const duplicate = buildFixtureContestInput();
-    duplicate.budgets = [...duplicate.budgets, duplicate.budgets[0]!];
+    const firstBudget = duplicate.budgets[0];
+    assert.isDefined(firstBudget);
+    duplicate.budgets = [...duplicate.budgets, firstBudget];
     expect(issueCodes(duplicate, "budgets")).toContain("budget_unbounded");
 
-    const extra = buildFixtureContestInput();
-    extra.budgets = [
-      ...extra.budgets,
-      {
-        metric: "undeclared_metric",
-        limit: 1,
-        unit: "items",
-        basis: "not registered",
-      } as never,
-    ];
+    const fixture = buildFixtureContestInput();
+
+    const extra = {
+      ...fixture,
+      budgets: [
+        ...fixture.budgets,
+        {
+          metric: "undeclared_metric",
+          limit: 1,
+          unit: "items",
+          basis: "not registered",
+        },
+      ] as const,
+    };
+
+    // @ts-expect-error The register must reject a metric outside RequiredBudgetMetric.
     expect(issueCodes(extra, "budgets")).toContain(
       "protocol_fixed_field_changed",
     );
   });
 
   it("rejects a non-array or non-object budget register", () => {
-    const nonArray = buildFixtureContestInput();
-    nonArray.budgets = "not-an-array" as never;
+    const nonArray = { ...buildFixtureContestInput(), budgets: "not-an-array" };
+    // @ts-expect-error A string cannot serve as the budget register.
     expect(issueCodes(nonArray, "budgets")).toContain("budget_unbounded");
 
-    const nonObject = buildFixtureContestInput();
-    nonObject.budgets = [
-      ...nonObject.budgets.slice(1),
-      "not-an-object" as never,
-    ];
+    const fixture = buildFixtureContestInput();
+
+    const nonObject = {
+      ...fixture,
+      budgets: [...fixture.budgets.slice(1), "not-an-object"],
+    };
+
+    // @ts-expect-error Each register entry must be an AbsoluteBudget object.
     expect(issueCodes(nonObject, "budgets")).toContain("budget_unbounded");
   });
 
@@ -185,11 +205,22 @@ describe("renderer qualification budget contract", () => {
     "rejects the invalid runtime limit %s",
     (limit) => {
       const input = buildFixtureContestInput();
-      replaceBudget(input, "max_queue_age_seconds", {
-        limit: limit as number,
-      });
 
-      expect(issueCodes(input, "budgets")).toContain("budget_unbounded");
+      const budget = input.budgets.find(
+        (row) => row.metric === "max_queue_age_seconds",
+      );
+
+      assert.isDefined(budget);
+
+      const invalid = {
+        ...input,
+        budgets: input.budgets.map((row) =>
+          row === budget ? { ...row, limit } : row,
+        ),
+      };
+
+      // @ts-expect-error The string "100" is outside the numeric limit contract.
+      expect(issueCodes(invalid, "budgets")).toContain("budget_unbounded");
     },
   );
 
@@ -197,7 +228,7 @@ describe("renderer qualification budget contract", () => {
     const input = buildFixtureContestInput();
     input.budgets = input.budgets.map((budget) =>
       budget.metric === "batch_completion_minutes"
-        ? ({ ...budget, source: "not frozen" } as typeof budget)
+        ? { ...budget, source: "not frozen" }
         : budget,
     );
 
@@ -206,12 +237,25 @@ describe("renderer qualification budget contract", () => {
     );
 
     const missingField = buildFixtureContestInput();
-    missingField.budgets = missingField.budgets.map((budget) => {
-      if (budget.metric !== "batch_completion_minutes") return budget;
-      const { basis: _basis, ...withoutBasis } = budget;
-      return withoutBasis as typeof budget;
-    });
-    expect(issueCodes(missingField, "budgets")).toContain(
+
+    const budget = missingField.budgets.find(
+      (row) => row.metric === "batch_completion_minutes",
+    );
+
+    assert.isDefined(budget);
+    const { basis, ...withoutBasis } = budget;
+    assert.isDefined(basis);
+    assert.notProperty(withoutBasis, "basis");
+
+    const invalid = {
+      ...missingField,
+      budgets: missingField.budgets.map((row) =>
+        row === budget ? withoutBasis : row,
+      ),
+    };
+
+    // @ts-expect-error The batch completion budget requires its measurement basis.
+    expect(issueCodes(invalid, "budgets")).toContain(
       "protocol_fixed_field_changed",
     );
   });
@@ -244,9 +288,10 @@ describe("renderer qualification budget contract", () => {
       basis:
         "CPU time summed across all cores for one hostile or malformed attempt at maximum admitted bounds",
     });
-    for (const shape of ["short", "medium", "long"] as const) {
+
+    for (const size of ["short", "medium", "long"] as const) {
       expect(
-        definitions.get(`${shape}_item_cost_usd_per_thousand_documents`)?.unit,
+        definitions.get(`${size}_item_cost_usd_per_thousand_documents`)?.unit,
       ).toBe("USD per 1,000 documents");
     }
   });
@@ -265,13 +310,13 @@ describe("renderer qualification budget contract", () => {
   it.each([
     ["short_item_latency_p50_ms", 203],
     ["short_item_latency_p95_ms", 304],
-    ["short_item_latency_p99_ms", 1_011],
+    ["short_item_latency_p99_ms", 1011],
     ["medium_item_latency_p50_ms", 506],
     ["medium_item_latency_p95_ms", 607],
-    ["medium_item_latency_p99_ms", 1_011],
+    ["medium_item_latency_p99_ms", 1011],
     ["long_item_latency_p50_ms", 809],
     ["long_item_latency_p95_ms", 910],
-    ["long_item_latency_p99_ms", 1_011],
+    ["long_item_latency_p99_ms", 1011],
   ] as const)("rejects incoherent %s ordering", (metric, limit) => {
     const input = buildFixtureContestInput();
     replaceBudget(input, metric, { limit });
@@ -297,9 +342,11 @@ describe("renderer qualification budget contract", () => {
       expect(issueCodes(wrongActor, "approvals")).toContain("approval_missing");
 
       const duplicate = buildFixtureContestInput();
-      const approval = duplicate.approvals.find(
-        (entry) => entry.role === role,
-      )!;
+
+      const approval = duplicate.approvals.find((entry) => entry.role === role);
+
+      assert.isDefined(approval);
+
       duplicate.approvals = [...duplicate.approvals, approval];
       expect(issueCodes(duplicate, "approvals")).toContain(
         "approval_duplicate",

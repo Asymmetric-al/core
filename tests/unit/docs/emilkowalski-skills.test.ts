@@ -1,10 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+
+import lock from "../../../skills-lock.json" with { type: "json" };
 
 const repoRoot = process.cwd();
 const packSource = "emilkowalski/skills";
+
 const runtimeRoots = [
   "docs/ai/skills",
   ".agents/skills",
@@ -31,8 +34,10 @@ const upstreamFiles = {
 
 function listFiles(root: string, relativeRoot = ""): string[] {
   const directory = path.join(root, relativeRoot);
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relativePath = path.join(relativeRoot, entry.name);
+
     return entry.isDirectory()
       ? listFiles(root, relativePath)
       : [relativePath.replaceAll("\\", "/")];
@@ -41,24 +46,20 @@ function listFiles(root: string, relativeRoot = ""): string[] {
 
 function readSkillFile(
   runtimeRoot: (typeof runtimeRoots)[number],
-  skillName: keyof typeof upstreamFiles,
+  skillName: string,
   relativePath: string,
 ) {
   return readFileSync(
     path.join(repoRoot, runtimeRoot, skillName, relativePath),
-    "utf8",
+    "utf-8",
   );
 }
 
 describe("emilkowalski skill pack", () => {
   it("keeps every canonical file byte-identical in all three runtime mirrors", () => {
     for (const [skillName, requiredFiles] of Object.entries(upstreamFiles)) {
-      const typedSkillName = skillName as keyof typeof upstreamFiles;
-      const canonicalRoot = path.join(
-        repoRoot,
-        "docs/ai/skills",
-        typedSkillName,
-      );
+      const canonicalRoot = path.join(repoRoot, "docs/ai/skills", skillName);
+
       const canonicalFiles = listFiles(canonicalRoot).sort();
 
       expect(canonicalFiles).toEqual(
@@ -72,50 +73,46 @@ describe("emilkowalski skill pack", () => {
       for (const runtimeRoot of runtimeRoots.slice(1)) {
         for (const relativePath of canonicalFiles) {
           expect(
-            readSkillFile(runtimeRoot, typedSkillName, relativePath),
+            readSkillFile(runtimeRoot, skillName, relativePath),
             `${runtimeRoot}/${skillName}/${relativePath}`,
-          ).toBe(readSkillFile("docs/ai/skills", typedSkillName, relativePath));
+          ).toBe(readSkillFile("docs/ai/skills", skillName, relativePath));
         }
       }
     }
   });
 
   it("keeps discovery metadata, lock provenance, and shared routing valid", () => {
-    const lock = JSON.parse(
-      readFileSync(path.join(repoRoot, "skills-lock.json"), "utf8"),
-    ) as {
-      skills: Record<
-        string,
-        { source?: string; sourceType?: string; skillPath?: string }
-      >;
-    };
+    const skills = new Map(Object.entries(lock.skills));
+
     const skillRouting = readFileSync(
       path.join(repoRoot, "docs/ai/rules/agent-skill-routing.md"),
-      "utf8",
+      "utf-8",
     );
 
     for (const skillName of Object.keys(upstreamFiles)) {
-      const skill = readSkillFile(
-        "docs/ai/skills",
-        skillName as keyof typeof upstreamFiles,
-        "SKILL.md",
-      );
+      const skill = readSkillFile("docs/ai/skills", skillName, "SKILL.md");
+
       expect(skill).toMatch(/^---\r?\n/);
       expect(skill).toContain(`\nname: ${skillName}\n`);
       expect(skill).toMatch(/\ndescription: .+\n/);
       expect(skillRouting).toContain(`docs/ai/skills/${skillName}/SKILL.md`);
-      expect(lock.skills[skillName]).toMatchObject({
+      const entry = skills.get(skillName);
+      expect(entry).toMatchObject({
         source: packSource,
         sourceType: "github",
-        skillPath: expect.stringContaining(
+      });
+      assert.isDefined(entry);
+      assert("skillPath" in entry);
+      expect(entry.skillPath).toEqual(
+        expect.stringContaining(
           skillName === "emil-prototype"
             ? "skills/prototype/SKILL.md"
             : `skills/${skillName}/SKILL.md`,
         ),
-      });
+      );
     }
 
-    expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf8")).toBe(
+    expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf-8")).toBe(
       "@AGENTS.md\n",
     );
     expect(
@@ -133,14 +130,17 @@ describe("emilkowalski skill pack", () => {
       skillPath: "skills/mobile-native/SKILL.md",
     });
     expect(skillRouting).toContain("docs/ai/skills/mobile-native/SKILL.md");
+
     const mobileNative = readSkillFile(
       "docs/ai/skills",
       "mobile-native",
       "SKILL.md",
     );
-    const mobileFrontmatter = mobileNative.match(
-      /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u,
+
+    const mobileFrontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(
+      mobileNative,
     )?.[1];
+
     expect(mobileFrontmatter).toMatch(/^disable-model-invocation:\s*true$/mu);
     expect(readSkillFile("docs/ai/skills", "animate", "SKILL.md")).toContain(
       "disable-model-invocation: true",
@@ -160,21 +160,25 @@ describe("emilkowalski skill pack", () => {
       "animation-vocabulary",
       "SKILL.md",
     );
+
     const appleDesign = readSkillFile(
       "docs/ai/skills",
       "apple-design",
       "SKILL.md",
     );
+
     const audit = readSkillFile(
       "docs/ai/skills",
       "improve-animations",
       "AUDIT.md",
     );
+
     const planTemplate = readSkillFile(
       "docs/ai/skills",
       "improve-animations",
       "PLAN-TEMPLATE.md",
     );
+
     const standards = readSkillFile(
       "docs/ai/skills",
       "review-animations",
@@ -206,11 +210,12 @@ describe("emilkowalski skill pack", () => {
         repoRoot,
         "docs/ai/skills/emil-design-engineering/component-design.md",
       ),
-      "utf8",
+      "utf-8",
     );
+
     const askSonner = readFileSync(
       path.join(repoRoot, "docs/ai/skills/ask-sonner/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(componentDesign).not.toContain("asChild");
@@ -227,6 +232,7 @@ describe("emilkowalski skill pack", () => {
       "pick-ui-library",
       "SKILL.md",
     );
+
     expect(picker).toContain("Do not install Zustand");
     expect(picker).not.toContain("https://zustand.docs.pmnd.rs");
     expect(picker).not.toMatch(/→ zustand\./);
@@ -234,14 +240,16 @@ describe("emilkowalski skill pack", () => {
 
   it("keeps animate and prototype overlays from installing libraries or public prototype routes", () => {
     const animate = readSkillFile("docs/ai/skills", "animate", "SKILL.md");
+
     const prototype = readSkillFile(
       "docs/ai/skills",
       "emil-prototype",
       "SKILL.md",
     );
+
     const refreshScript = readFileSync(
       path.join(repoRoot, "scripts/refresh-upstream-skills.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     expect(animate).toContain("Do not invoke `pick-ui-library`");
@@ -269,11 +277,13 @@ describe("emilkowalski skill pack", () => {
     expect(askSonner).not.toContain("!text-red-900");
     expect(askSonner).not.toContain("toasterId");
     expect(askSonner).not.toContain("layout.tsx");
+
     const picker = readSkillFile(
       "docs/ai/skills",
       "pick-ui-library",
       "SKILL.md",
     );
+
     expect(picker).toContain("Do not add another `cmdk` tree");
     expect(picker).toContain("InputOTP");
     expect(picker).not.toContain("https://cmdk.paco.me");

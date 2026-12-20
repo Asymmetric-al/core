@@ -70,15 +70,28 @@ export type EveModelPolicyWrite =
 
 function writeReceipt(write: EveModelPolicyWrite) {
   switch (write.action) {
-    case "draft":
+    case "draft": {
       return z.object({ action: z.literal("draft"), policyId: z.string() });
-    case "override_budget":
+    }
+
+    case "override_budget": {
       return z.object({
         action: z.literal("override_budget"),
         overrideId: z.literal(write.overrideId),
       });
-    default:
+    }
+
+    case "evaluate":
+    case "activate":
+    case "rollback": {
       return z.object({ action: z.literal(write.action) });
+    }
+
+    default: {
+      const unreachable: never = write;
+
+      throw new Error(`Unsupported model policy write: ${String(unreachable)}`);
+    }
   }
 }
 

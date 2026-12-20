@@ -1,20 +1,49 @@
-/** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+// @vitest-environment jsdom
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  cleanup,
+  fireEvent,
+  render as renderBase,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
+import { z } from "zod";
 import {
   ShellNavigationProvider,
   useShellNavigation,
   useStudioDirtyState,
   useStudioFullscreen,
 } from "../../../../apps/admin/components/studio/shell-navigation-guard";
-const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const push = vi.fn<(href: string) => void>();
+
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push,
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
+
+function render(ui: React.ReactElement) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   push.mockReset();
 });
+
 function Editor({
   dirty = true,
   fullscreen = false,
@@ -26,15 +55,20 @@ function Editor({
   const root = useRef<HTMLDivElement>(null);
   useStudioFullscreen(fullscreen, root);
   const { requestAction } = useShellNavigation();
+
   return (
     <div ref={root} tabIndex={-1}>
       <a href="/crm">CRM</a>
-      <button onClick={() => requestAction(() => push("/reports"))}>
+      <button
+        type="button"
+        onClick={() => requestAction(() => push("/reports"))}
+      >
         Search result
       </button>
     </div>
   );
 }
+
 describe("shell editor navigation", () => {
   it("confirms links and page-search commands, and lets staff keep editing", async () => {
     const view = render(
@@ -42,6 +76,7 @@ describe("shell editor navigation", () => {
         <Editor />
       </ShellNavigationProvider>,
     );
+
     fireEvent.click(view.getByRole("link", { name: "CRM" }));
     expect(view.getByRole("alertdialog").textContent).toContain(
       "Discard unsaved changes?",
@@ -54,12 +89,14 @@ describe("shell editor navigation", () => {
       expect(push).toHaveBeenCalledExactlyOnceWith("/reports"),
     );
   });
+
   it("leaves modified links alone and stops prompting once saved", () => {
     const view = render(
       <ShellNavigationProvider>
         <Editor />
       </ShellNavigationProvider>,
     );
+
     fireEvent.click(view.getByRole("link", { name: "CRM" }), { ctrlKey: true });
     expect(view.queryByRole("alertdialog")).toBeNull();
     view.rerender(
@@ -70,59 +107,83 @@ describe("shell editor navigation", () => {
     fireEvent.click(view.getByRole("button", { name: "Search result" }));
     expect(push).toHaveBeenCalledWith("/reports");
   });
+
   it("restores a blocked history traversal before asking to discard", () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
+
     const view = render(
       <ShellNavigationProvider>
         <Editor />
       </ShellNavigationProvider>,
     );
+
     history.pushState({}, "", "/email");
+    const state = z.record(z.string(), z.unknown()).parse(history.state);
     fireEvent.popState(window, {
-      state: { ...history.state, coreShellIndex: 0 },
+      state: { ...state, coreShellIndex: 0 },
     });
     expect(go).toHaveBeenCalledWith(1);
     fireEvent.popState(window, {
-      state: { ...history.state, coreShellIndex: 1 },
+      state: {
+        ...z.record(z.string(), z.unknown()).parse(history.state),
+        coreShellIndex: 1,
+      },
     });
     expect(view.getByRole("alertdialog")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
     expect(go).toHaveBeenLastCalledWith(-1);
   });
+
   it("does not overwrite a later framework history wrapper during cleanup", () => {
-    const originalPush = history.pushState;
+    const originalPush = Object.getOwnPropertyDescriptor(history, "pushState");
+
     try {
       const view = render(
         <ShellNavigationProvider>
           <Editor dirty={false} />
         </ShellNavigationProvider>,
       );
-      const wrappedPush = history.pushState;
-      const frameworkPush: History["pushState"] = function (data, unused, url) {
-        wrappedPush.call(this, data, unused, url);
+
+      const wrappedPush = history.pushState.bind(history);
+
+      const frameworkPush: History["pushState"] = function frameworkPush(
+        this: History,
+        data,
+        unused,
+        url,
+      ) {
+        wrappedPush(data, unused, url);
       };
+
       history.pushState = frameworkPush;
       view.unmount();
-      expect(history.pushState).toBe(frameworkPush);
+      expect(history).toHaveProperty("pushState", frameworkPush);
       history.pushState({}, "", "/crm");
-      expect(history.state.coreShellIndex).toBeUndefined();
+      expect(
+        z.record(z.string(), z.unknown()).parse(history.state).coreShellIndex,
+      ).toBeUndefined();
     } finally {
-      history.pushState = originalPush;
+      if (originalPush) {
+        Object.defineProperty(history, "pushState", originalPush);
+      } else {
+        Reflect.deleteProperty(history, "pushState");
+      }
     }
   });
 
   it("moves focus into fullscreen and restores the previous control on exit", () => {
     const view = render(
       <ShellNavigationProvider>
-        <button>Full screen</button>
+        <button type="button">Full screen</button>
         <Editor dirty={false} />
       </ShellNavigationProvider>,
     );
+
     const trigger = view.getByRole("button", { name: "Full screen" });
     trigger.focus();
     view.rerender(
       <ShellNavigationProvider>
-        <button>Full screen</button>
+        <button type="button">Full screen</button>
         <Editor dirty={false} fullscreen />
       </ShellNavigationProvider>,
     );
@@ -131,7 +192,7 @@ describe("shell editor navigation", () => {
     ).toBe(true);
     view.rerender(
       <ShellNavigationProvider>
-        <button>Full screen</button>
+        <button type="button">Full screen</button>
         <Editor dirty={false} />
       </ShellNavigationProvider>,
     );

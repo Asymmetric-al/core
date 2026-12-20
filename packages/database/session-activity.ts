@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export const STAFF_ACTIVITY_PATH = "/api/auth/activity";
 
 export const STAFF_ACTIVITY_HEADER = "x-asym-activity";
@@ -10,20 +12,27 @@ export type StaffDeadlines = {
   checkedAt: string;
 };
 
-function isTime(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
-}
+const staffTimeSchema = z
+  .string()
+  .refine((value) => Number.isFinite(Date.parse(value)));
 
-export function staffDeadlinesOf(value: unknown): StaffDeadlines | null {
-  if (!value || typeof value !== "object") return null;
-  const { idleEndsAt, endsAt, checkedAt } = value as Record<string, unknown>;
-  if (!isTime(idleEndsAt) || !isTime(checkedAt)) return null;
-  return { idleEndsAt, endsAt: isTime(endsAt) ? endsAt : null, checkedAt };
-}
+const staffDeadlinesSchema = z.object({
+  idleEndsAt: staffTimeSchema,
+  endsAt: staffTimeSchema.nullable().catch(null),
+  checkedAt: staffTimeSchema,
+}) satisfies z.ZodType<StaffDeadlines>;
+
+const optionalDeadlines = staffDeadlinesSchema.nullable().catch(null);
+
+export const staffDeadlinesOf = optionalDeadlines.parse.bind(optionalDeadlines);
 
 export function readStaffDeadlines(headers: Headers): StaffDeadlines | null {
   const value = headers.get(STAFF_DEADLINES_HEADER);
-  if (!value) return null;
+
+  if (!value) {
+    return null;
+  }
+
   try {
     return staffDeadlinesOf(JSON.parse(value));
   } catch {

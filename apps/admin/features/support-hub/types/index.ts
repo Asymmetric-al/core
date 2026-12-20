@@ -1,13 +1,25 @@
 export * from "./automation";
+
 export * from "./conversation";
-export * from "./inbox";
+
+export type * from "./inbox";
+
 export * from "./label";
-export * from "./macro";
+
+export type * from "./macro";
+
 export * from "./message";
-export * from "./notification";
+
+export type * from "./notification";
+
 export * from "./participant";
-export * from "./policy";
+
+export type * from "./policy";
+
 export * from "./report";
+
 export * from "./route-state";
-export * from "./saved-view";
-export * from "./signature";
+
+export type * from "./saved-view";
+
+export type * from "./signature";

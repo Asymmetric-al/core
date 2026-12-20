@@ -15,7 +15,7 @@ const installer = joinWrappedStatements(
       "../../../scripts/archon-factory/installation/install.mjs",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   ),
 );
 
@@ -55,6 +55,7 @@ describe("installed native launcher binding", () => {
         sha256: "c".repeat(64),
       },
     };
+
     expect(
       policySwitch(previous, {
         ...previous,
@@ -76,10 +77,13 @@ describe("installed native launcher binding", () => {
       hostId: "fixture",
       environment: [],
     });
+
     const line = units["core-archon.service"]
       .split("\n")
       .find((value: string) => value.startsWith("UnsetEnvironment="));
+
     expect(line).toBeDefined();
+
     for (const key of [
       "CLAUDE_BIN_PATH",
       "ANTHROPIC_API_KEY",
@@ -88,7 +92,8 @@ describe("installed native launcher binding", () => {
       "CLAUDE_CODE_OAUTH_TOKEN",
       "NODE_OPTIONS",
       "BUN_OPTIONS",
-    ])
+    ]) {
       expect(line?.split(/[= ]/)).toContain(key);
+    }
   });
 });

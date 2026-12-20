@@ -8,22 +8,32 @@ import {
   loadDashboardStats,
 } from "../dashboard-stats-loader";
 
-export async function ReportsGivingTrend() {
-  const auth = await getAuthContext(undefined, { roleClass: "staff" });
+export async function renderReportsGivingTrend(
+  readAuth: typeof getAuthContext = getAuthContext,
+  readStats: typeof loadDashboardStats = loadDashboardStats,
+) {
+  const auth = await readAuth(undefined, { roleClass: "staff" });
 
   let stats: Awaited<ReturnType<typeof loadDashboardStats>>;
+
   try {
-    stats = await loadDashboardStats(auth);
+    stats = await readStats(auth);
   } catch (error) {
     if (error instanceof DashboardAuthorizationError) {
       const refused = getProtectedAppRedirectPath(
         auth,
         `/login?next=${encodeURIComponent("/reports")}`,
       );
-      return redirectInTenant(refused ?? "/no-access");
+
+      return await redirectInTenant(refused ?? "/no-access");
     }
+
     throw error;
   }
 
   return <RefreshableGivingTrendCard trend={stats?.givingTrend ?? null} />;
+}
+
+export async function ReportsGivingTrend() {
+  return await renderReportsGivingTrend();
 }

@@ -17,6 +17,7 @@ import {
 
 async function findOne(payload, collection, where) {
   const [doc] = await serviceFind(payload, { collection, where, draft: true });
+
   return doc ?? null;
 }
 
@@ -24,37 +25,56 @@ async function ensurePage(payload, { site, tenantId, slug, data, publish }) {
   const existing = await findOne(payload, "pages", {
     and: [{ site: { equals: site } }, { slug: { equals: slug } }],
   });
-  if (existing) return { doc: existing, status: "kept" };
+
+  if (existing) {
+    return { doc: existing, status: "kept" };
+  }
+
+  const page = {
+    tenant: tenantId,
+    site,
+    slug,
+    family: "standard",
+    ...data,
+  };
+
+  if (publish) {
+    page._status = "published";
+  }
+
   const doc = await serviceCreate(payload, {
     collection: "pages",
-    data: {
-      tenant: tenantId,
-      site,
-      slug,
-      family: "standard",
-      ...data,
-      ...(publish ? { _status: "published" } : {}),
-    },
+    data: page,
     draft: !publish,
   });
+
   return { doc, status: "inserted" };
 }
 
-export async function seedCmsFixtures(payload, sites) {
+export async function seedCmsFixtures(
+  payload,
+  sites,
+  presentSite = ensureSitePresentation,
+) {
   const summary = {};
+
   const core = new Map(
     sites.map((site) => [
       uuidKey(site.id),
       { id: uuidKey(site.id), tenantId: uuidKey(site.tenantId) },
     ]),
   );
+
   const readSite = async (siteId) => core.get(uuidKey(siteId)) ?? null;
+
   for (const site of sites) {
-    await ensureSitePresentation(payload, { siteId: site.id, readSite });
+    await presentSite(payload, { siteId: site.id, readSite });
   }
+
   summary["site presentations"] = String(sites.length);
 
   const defaults = sites.filter((site) => site.isDefault);
+
   for (const site of defaults) {
     const media = await registerMediaRecord(payload, {
       id: site.mediaId,
@@ -63,6 +83,7 @@ export async function seedCmsFixtures(payload, sites) {
       credit: "Local seed",
       folder: "Seed",
     });
+
     const home = await ensurePage(payload, {
       site: site.id,
       tenantId: site.tenantId,
@@ -80,6 +101,7 @@ export async function seedCmsFixtures(payload, sites) {
         legacyContentFallback: true,
       },
     });
+
     await ensurePage(payload, {
       site: site.id,
       tenantId: site.tenantId,
@@ -97,12 +119,14 @@ export async function seedCmsFixtures(payload, sites) {
         legacyContentFallback: true,
       },
     });
+
     const navigation = await findOne(payload, "navigation", {
       and: [
         { site: { equals: site.id } },
         { label: { equals: FIXTURE_NAVIGATION_LABEL } },
       ],
     });
+
     if (!navigation) {
       await serviceCreate(payload, {
         collection: "navigation",
@@ -122,7 +146,9 @@ export async function seedCmsFixtures(payload, sites) {
       });
     }
   }
+
   summary["media records"] = String(defaults.length);
   summary["seeded Sites with pages"] = String(defaults.length);
+
   return summary;
 }

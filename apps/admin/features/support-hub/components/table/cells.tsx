@@ -23,7 +23,7 @@ import type {
   SupportLabel,
   SupportPriority,
 } from "../../types";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 type BadgeVariant = ComponentProps<typeof Badge>["variant"];
 
@@ -87,10 +87,12 @@ export function DonorCell({ row }: { row: SupportConversation }) {
 export function SubjectCell({ row }: { row: SupportConversation }) {
   const nowIso = useSupportNow();
   const showAlert = row.escalatedAt !== null;
+
   const showPastDue =
     row.firstResponseDueAt !== null &&
     row.firstRespondedAt === null &&
     isPastDue(row.firstResponseDueAt, nowIso);
+
   return (
     <div className="flex min-w-0 items-center gap-2">
       {row.unreadCount > 0 ? (
@@ -135,6 +137,7 @@ export function AssigneeCell({
       </span>
     );
   }
+
   return (
     <span className="inline-flex items-center gap-2">
       <Avatar size="sm">
@@ -161,11 +164,14 @@ export function LabelsCell({
     allLabels,
     shownPriority ? PRIORITY_LABELS[shownPriority] : null,
   );
+
   if (labels.length === 0) {
     return <span className="text-sm text-muted-foreground">—</span>;
   }
+
   const visible = labels.slice(0, 2);
   const overflow = labels.length - visible.length;
+
   return (
     <div className="flex flex-wrap items-center gap-1">
       {visible.map((label) => (
@@ -183,7 +189,10 @@ export function LabelsCell({
 }
 
 export function RelativeTimeCell({ value }: { value: string | null }) {
-  if (!value) return <span className="text-sm text-muted-foreground">—</span>;
+  if (!value) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
+
   return (
     <span className="text-sm tabular-nums text-muted-foreground">
       <RelativeTime value={value} compact />
@@ -197,18 +206,24 @@ export function RelativeTimeCell({ value }: { value: string | null }) {
  */
 export function WaitingTimeCell({ row }: { row: SupportConversation }) {
   const nowIso = useSupportNow();
+
   if (row.status !== "open" && row.status !== "pending") {
     return <span className="text-sm text-muted-foreground">—</span>;
   }
+
   if (row.lastMessageDirection !== "inbound") {
     return <span className="text-sm text-muted-foreground">—</span>;
   }
+
   const since = row.lastCustomerMessageAt ?? row.lastMessageAt;
   const minutes = minutesBetween(since, nowIso);
+
   if (minutes === null) {
     return <span className="text-sm text-muted-foreground">—</span>;
   }
+
   const isOver24h = minutes >= 24 * 60;
+
   return (
     <span
       className={cn(
@@ -224,17 +239,17 @@ export function WaitingTimeCell({ row }: { row: SupportConversation }) {
 export function InboxCell({ inboxId }: { inboxId: string }) {
   const inboxes = useSupportInboxes();
   const inbox = inboxes.data.find((entry) => entry.id === inboxId);
-  return (
-    <span className="text-sm text-muted-foreground">
-      {!inboxId ? (
-        <span className="sr-only">None</span>
-      ) : inboxes.isLoading ? (
-        "Loading inbox…"
-      ) : inboxes.isError || !inbox ? (
-        "Inbox unavailable"
-      ) : (
-        inbox.name
-      )}
-    </span>
-  );
+  let label: ReactNode = <span className="sr-only">None</span>;
+
+  if (inboxId) {
+    label = "Inbox unavailable";
+
+    if (inboxes.isLoading) {
+      label = "Loading inbox…";
+    } else if (!inboxes.isError && inbox) {
+      label = inbox.name;
+    }
+  }
+
+  return <span className="text-sm text-muted-foreground">{label}</span>;
 }

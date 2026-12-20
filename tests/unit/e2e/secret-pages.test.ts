@@ -2,22 +2,27 @@ import { describe, expect, it, vi } from "vitest";
 
 import { closePagesAfterFailure } from "../../e2e/helpers/secret-pages";
 
-import type { BrowserContext, TestInfo } from "@playwright/test";
+import type { TestInfo } from "@playwright/test";
 
 function contextWith(count: number, refuse: number[] = []) {
   const pages = Array.from({ length: count }, (_page, index) => ({
     close: vi.fn(async () => {
-      if (refuse.includes(index)) throw new Error(`page ${index} refused`);
+      if (refuse.includes(index)) {
+        throw new Error(`page ${index} refused`);
+      }
     }),
   }));
+
   return {
-    context: { pages: () => pages } as unknown as BrowserContext,
+    context: { pages: () => pages },
     pages,
   };
 }
 
-function outcome(status: TestInfo["status"]): TestInfo {
-  return { status, expectedStatus: "passed" } as TestInfo;
+function outcome(
+  status: TestInfo["status"],
+): Pick<TestInfo, "status" | "expectedStatus"> {
+  return { status, expectedStatus: "passed" };
 }
 
 describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey after a failure", () => {
@@ -26,6 +31,7 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
     async (status) => {
       const { context, pages } = contextWith(2);
       await closePagesAfterFailure(outcome(status), context);
+
       for (const page of pages) {
         expect(page.close).toHaveBeenCalledWith({ runBeforeUnload: false });
       }
@@ -35,7 +41,10 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
   it("leaves a passing test's pages open", async () => {
     const { context, pages } = contextWith(2);
     await closePagesAfterFailure(outcome("passed"), context);
-    for (const page of pages) expect(page.close).not.toHaveBeenCalled();
+
+    for (const page of pages) {
+      expect(page.close).not.toHaveBeenCalled();
+    }
   });
 
   it("still closes the others when one page refuses, then reports it", async () => {
@@ -43,6 +52,9 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
     await expect(
       closePagesAfterFailure(outcome("failed"), context),
     ).rejects.toThrow("page 0 refused");
-    for (const page of pages) expect(page.close).toHaveBeenCalled();
+
+    for (const page of pages) {
+      expect(page.close).toHaveBeenCalledWith({ runBeforeUnload: false });
+    }
   });
 });

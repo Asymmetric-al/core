@@ -3,23 +3,18 @@ import { z } from "zod";
 import { expandStoredValueSpellings } from "./filter-variants";
 import { loadCrmMissionaryLabels } from "./member-labels";
 import { buildCrmGridRow } from "./model";
-import {
-  encodeCrmCursor,
-  type AdminCrmParams,
-  type CrmSortField,
-} from "./query";
+import { encodeCrmCursor } from "./query";
+import type { AdminCrmParams, CrmSortField } from "./query";
 import { ApiHttpError } from "../../shared/http-errors";
 import { linkedLoginsByParty } from "../../shared/queries";
 
 import type { AdminCrmListResponse } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
-import type {
-  AdminSupabaseFluentFilterBuilder,
-  SupabaseColumn,
-} from "../shared/supabase-filter-builder";
+import type { SupabaseColumn } from "../shared/supabase-filter-builder";
 import type { Donor } from "@asym/database/types";
 
 type DonorRow = Parameters<typeof buildCrmGridRow>[0];
+
 type DonorColumn = SupabaseColumn<Donor>;
 
 const SORT_COLUMN_BY_FIELD = {
@@ -32,53 +27,70 @@ const SORT_COLUMN_BY_FIELD = {
   lastGiftAt: "last_gift_date",
 } satisfies Record<CrmSortField, DonorColumn>;
 
-function escapeSearchValue(value: string) {
-  return value.replace(/[%(),]/g, " ").replaceAll("*", "%");
-}
-
 function normalizeIds(ids: Iterable<string>) {
-  return Array.from(new Set(ids)).filter(Boolean);
+  return [...new Set(ids)].filter(Boolean);
 }
 
-type DonorQueryBuilder<TQuery> = AdminSupabaseFluentFilterBuilder<
-  Donor,
-  TQuery
->;
+interface DonorQueryBuilder<TSelf> {
+  in: (column: "type" | "status", values: readonly string[]) => TSelf;
+  overlaps: (column: "tags", value: readonly string[]) => TSelf;
+  not: (column: "profile_id", operator: "is", value: null) => TSelf;
+  is: (column: DonorColumn | "profile_id", value: null) => TSelf;
+  order: (
+    column: DonorColumn,
+    options?: { ascending?: boolean; nullsFirst?: boolean },
+  ) => TSelf;
+  or: (filters: string) => TSelf;
+  gt: (column: "id", value: string) => TSelf;
+  lt: (column: "id", value: string) => TSelf;
+  limit: (count: number) => TSelf;
+}
 
 function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
   query: TQuery,
   params: AdminCrmParams,
 ): TQuery {
   const { filters } = params;
+  let nextQuery = query;
 
   // Writers stored these columns in several spellings (`at_risk`, `At Risk`),
   // so each filter value matches all of them.
   if (filters.recordTypes.length > 0) {
-    query = query.in("type", expandStoredValueSpellings(filters.recordTypes));
+    nextQuery = nextQuery.in(
+      "type",
+      expandStoredValueSpellings(filters.recordTypes),
+    );
   }
 
   if (filters.lifecycleStatuses.length > 0) {
-    query = query.in(
+    nextQuery = nextQuery.in(
       "status",
       expandStoredValueSpellings(filters.lifecycleStatuses),
     );
   }
 
   if (filters.tags.length > 0) {
-    query = query.overlaps("tags", filters.tags);
+    nextQuery = nextQuery.overlaps("tags", filters.tags);
   }
 
   if (filters.hasPortal === true) {
-    query = query.not("profile_id", "is", null);
+    nextQuery = nextQuery.not("profile_id", "is", null);
   } else if (filters.hasPortal === false) {
-    query = query.is("profile_id", null);
+    nextQuery = nextQuery.is("profile_id", null);
   }
 
-  return query;
+  return nextQuery;
+}
+
+function isNumber(value: string | number): value is number {
+  return typeof value === "number";
 }
 
 function cursorLiteral(value: string | number) {
-  if (typeof value === "number") return String(value);
+  if (isNumber(value)) {
+    return String(value);
+  }
+
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
@@ -90,50 +102,79 @@ function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
   const column = SORT_COLUMN_BY_FIELD[sort.field];
   const ascending = sort.direction === "asc";
   const nullsFirst = column === "last_gift_date" && ascending;
-  query = query
+
+  const orderedQuery = query
     .order(column, { ascending, nullsFirst })
     .order("id", { ascending });
-  if (!cursor) return query;
+
+  if (!cursor) {
+    return orderedQuery;
+  }
 
   const after = ascending ? "gt" : "lt";
   const afterId = `id.${after}.${cursorLiteral(cursor.id)}`;
+
   if (cursor.value === null) {
     return nullsFirst
-      ? query.or(`${column}.not.is.null,and(${column}.is.null,${afterId})`)
-      : query.is(column, null)[after]("id", cursor.id);
+      ? orderedQuery.or(
+          `${column}.not.is.null,and(${column}.is.null,${afterId})`,
+        )
+      : orderedQuery.is(column, null)[after]("id", cursor.id);
   }
 
   const value = cursorLiteral(cursor.value);
   const later = `${column}.${after}.${value},and(${column}.eq.${value},${afterId})`;
-  return query.or(nullsFirst ? later : `${later},${column}.is.null`);
+
+  return orderedQuery.or(nullsFirst ? later : `${later},${column}.is.null`);
 }
 
 function getCursorValue(donor: DonorRow, field: CrmSortField) {
-  const value = donor[SORT_COLUMN_BY_FIELD[field]];
-  return field === "lifetimeGiving" && typeof value === "string"
-    ? Number(value) || 0
-    : value;
+  if (field === "lifetimeGiving") {
+    const value = donor.total_given;
+
+    if (value === null) {
+      return null;
+    }
+
+    return Number(value) || 0;
+  }
+
+  return donor[SORT_COLUMN_BY_FIELD[field]];
 }
 
 function toWholeCents(value: number | string | null | undefined): number {
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : 0;
+  if (value === null || value === undefined) {
+    return 0;
   }
-  return 0;
+
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function newerIsoTimestamp(
   first: string | null | undefined,
   second: string | null | undefined,
 ): string | null {
-  if (!first) return second ?? null;
-  if (!second) return first;
+  if (!first) {
+    return second ?? null;
+  }
+
+  if (!second) {
+    return first;
+  }
+
   const firstMs = Date.parse(first);
   const secondMs = Date.parse(second);
-  if (!Number.isFinite(firstMs)) return second;
-  if (!Number.isFinite(secondMs)) return first;
+
+  if (!Number.isFinite(firstMs)) {
+    return second;
+  }
+
+  if (!Number.isFinite(secondMs)) {
+    return first;
+  }
+
   return secondMs > firstMs ? second : first;
 }
 
@@ -194,7 +235,11 @@ async function loadDonorPostedSummaries(
     string,
     { postedCents: number; lastPostedAt: string | null }
   >();
-  if (donorIds.length === 0) return summaries;
+
+  if (donorIds.length === 0) {
+    return summaries;
+  }
+
   const { data, error } = await sessionClient.rpc(
     "crm_donor_posted_summaries",
     {
@@ -202,19 +247,24 @@ async function loadDonorPostedSummaries(
       p_donor_ids: donorIds,
     },
   );
+
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
+
   const parsed = donorPostedSummaryRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid donor posted summary row.");
   }
+
   for (const row of parsed.data) {
     summaries.set(row.donor_id, {
       postedCents: toWholeCents(row.posted_cents),
       lastPostedAt: row.last_posted_at ?? null,
     });
   }
+
   return summaries;
 }
 
@@ -226,6 +276,7 @@ async function fetchFilteredDonorRows(
 ): Promise<{ rows: DonorRow[]; needsPostedEnrichment: boolean }> {
   const sortColumn = SORT_COLUMN_BY_FIELD[params.sort.field];
   const { filters } = params;
+
   const firstUnfilteredTextPage =
     ["name", "type", "status"].includes(sortColumn) &&
     !params.cursor &&
@@ -233,16 +284,19 @@ async function fetchFilteredDonorRows(
     !filters.lifecycleStatuses.length &&
     !filters.tags.length &&
     filters.hasPortal === null;
+
   const sortNeedsFullPostedProjection =
     params.sort.field === "lifetimeGiving" ||
     params.sort.field === "lastGiftAt";
+
   let donors;
   let needsPostedEnrichment = false;
   let donorsFromTable = false;
+
   if (params.search) {
     donors = sessionClient.rpc("search_crm_donors", {
       p_tenant_id: tenantId,
-      p_term: escapeSearchValue(params.search),
+      p_term: params.search,
     });
   } else if (firstUnfilteredTextPage) {
     donorsFromTable = true;
@@ -261,6 +315,7 @@ async function fetchFilteredDonorRows(
     donorsFromTable = true;
     needsPostedEnrichment = true;
   }
+
   let query = donors
     .select(
       `id, ${donorsFromTable ? "party_id" : "profile_id"}, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at`,
@@ -271,11 +326,13 @@ async function fetchFilteredDonorRows(
   query = applyOrderAndCursor(query, params);
 
   const { data, error } = await query.limit(limit);
+
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
 
   const parsed = donorRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM donor row.");
   }
@@ -286,6 +343,7 @@ async function fetchFilteredDonorRows(
       tenantId,
       parsed.data.map((row) => row.party_id ?? ""),
     );
+
     for (const row of parsed.data) {
       row.profile_id = row.party_id ? (logins.get(row.party_id) ?? null) : null;
     }
@@ -315,6 +373,7 @@ export async function listAdminCrmRecords(
   const assignmentIds = normalizeIds(
     pageRows.map((d) => d.ministry_assignment_id || ""),
   );
+
   const [missionaryNames, postedSummaries] = await Promise.all([
     loadCrmMissionaryLabels(sessionClient, tenantId, assignmentIds),
     needsPostedEnrichment
@@ -334,7 +393,11 @@ export async function listAdminCrmRecords(
   const enrichedPageRows = needsPostedEnrichment
     ? pageRows.map((donor) => {
         const posted = postedSummaries.get(donor.id);
-        if (!posted) return donor;
+
+        if (!posted) {
+          return donor;
+        }
+
         return {
           ...donor,
           total_given: toWholeCents(donor.total_given) + posted.postedCents,
@@ -349,6 +412,7 @@ export async function listAdminCrmRecords(
   const gridRows = enrichedPageRows.map((donor) => {
     const key = donor.ministry_assignment_id;
     const owner = key && missionaryNames.has(key) ? key : null;
+
     return buildCrmGridRow(
       donor,
       owner ? (missionaryNames.get(owner) ?? null) : null,
@@ -357,8 +421,9 @@ export async function listAdminCrmRecords(
   });
 
   let nextCursor: string | null = null;
-  if (hasMore && enrichedPageRows.length > 0) {
-    const last = enrichedPageRows[enrichedPageRows.length - 1]!;
+  const last = enrichedPageRows.at(-1);
+
+  if (hasMore && last) {
     nextCursor = encodeCrmCursor({
       id: last.id,
       field: params.sort.field,

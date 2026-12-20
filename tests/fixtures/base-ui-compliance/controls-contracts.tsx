@@ -30,6 +30,7 @@ export function ControlsContracts() {
   const [range, setRange] = useState([10, 80]);
   const [saved, setSaved] = useState("");
   const [submissionCount, setSubmissionCount] = useState(0);
+
   const form = useAsymForm({
     defaultValues: {
       name: "",
@@ -48,6 +49,7 @@ export function ControlsContracts() {
       setSaved(JSON.stringify(value));
     },
   });
+
   return (
     <section
       id="controls-contracts"
@@ -76,13 +78,17 @@ export function ControlsContracts() {
             getAriaValueText: (_formatted, value) => `${value} percent`,
           }}
           className={(state) =>
-            state.values[0]! > 20 ? "slider-changed" : "slider-original"
+            state.values[0] !== undefined && state.values[0] > 20
+              ? "slider-changed"
+              : "slider-original"
           }
         />
         <Slider
           value={range}
           onValueChange={(next) => {
-            if (Array.isArray(next)) setRange(next);
+            if (Array.isArray(next)) {
+              setRange(next);
+            }
           }}
           thumbProps={(index) => ({
             "aria-label": index === 0 ? "Contract minimum" : "Contract maximum",
@@ -103,8 +109,9 @@ export function ControlsContracts() {
           />
           Contract consent
         </label>
-        <label className="flex items-center gap-2">
+        <label htmlFor="contract-feature" className="flex items-center gap-2">
           <Switch
+            id="contract-feature"
             className={(state) =>
               state.checked ? "contract-on" : "contract-off"
             }
@@ -117,12 +124,18 @@ export function ControlsContracts() {
         defaultValue="email"
         className="flex flex-wrap gap-4"
       >
-        <label className="flex items-center gap-2">
-          <RadioGroupItem value="email" />
+        <label
+          htmlFor="contract-delivery-email"
+          className="flex items-center gap-2"
+        >
+          <RadioGroupItem id="contract-delivery-email" value="email" />
           Contract email
         </label>
-        <label className="flex items-center gap-2">
-          <RadioGroupItem value="paper" />
+        <label
+          htmlFor="contract-delivery-paper"
+          className="flex items-center gap-2"
+        >
+          <RadioGroupItem id="contract-delivery-paper" value="paper" />
           Contract paper
         </label>
       </RadioGroup>

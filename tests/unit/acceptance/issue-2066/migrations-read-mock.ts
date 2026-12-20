@@ -18,6 +18,8 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
+import { isString } from "../../helpers/workflow-values";
+
 export const SUPABASE_WRITE_METHODS: ReadonlySet<string> = new Set([
   "insert",
   "update",
@@ -55,10 +57,13 @@ interface ChainState {
 
 function readResult(state: ChainState, options: ReadOnlyClientOptions) {
   const version = state.migrations ? options.migrationsVersion() : null;
+
   if (version === null) {
     return { data: [], count: 0, error: null, status: 200 };
   }
+
   const row = { version };
+
   return {
     data: state.single ? row : [row],
     count: 1,
@@ -67,31 +72,33 @@ function readResult(state: ChainState, options: ReadOnlyClientOptions) {
   };
 }
 
-export function readOnlySupabaseClient(
-  options: ReadOnlyClientOptions,
-): unknown {
+export function readOnlySupabaseClient(options: ReadOnlyClientOptions) {
   const makeProxy = (
     trail: string,
     state: ChainState,
     lastProp?: string,
-  ): unknown =>
-    new Proxy(function fakeSupabase() {}, {
+  ): (() => void) =>
+    new Proxy(() => undefined, {
       get(_target, prop) {
         if (prop === "then") {
           return (resolve: (value: unknown) => void) =>
             resolve(readResult(state, options));
         }
-        if (typeof prop === "symbol") return undefined;
-        if (SUPABASE_WRITE_METHODS.has(prop)) {
+
+        if (isString(prop) && SUPABASE_WRITE_METHODS.has(prop)) {
           return (..._args: unknown[]) => {
             options.onWrite(`${trail}.${prop}`);
             throw new Error(`${options.writeErrorPrefix}: ${trail}.${prop}`);
           };
         }
-        return makeProxy(`${trail}.${prop}`, state, prop);
+
+        return isString(prop)
+          ? makeProxy(`${trail}.${prop}`, state, prop)
+          : undefined;
       },
       apply(_target, _thisArg, args: unknown[]) {
-        const name = typeof args[0] === "string" ? args[0] : "";
+        const name = isString(args[0]) ? args[0] : "";
+
         const next: ChainState = {
           migrations:
             state.migrations ||
@@ -100,8 +107,10 @@ export function readOnlySupabaseClient(
           single:
             state.single || lastProp === "single" || lastProp === "maybeSingle",
         };
+
         return makeProxy(`${trail}()`, next);
       },
     });
+
   return makeProxy("client", { migrations: false, single: false });
 }

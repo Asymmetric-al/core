@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
@@ -9,6 +10,16 @@ import {
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
+
+function requireConversationFixture() {
+  const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
+
+  if (!conversation) {
+    throw new Error("Support Hub needs a conversation fixture.");
+  }
+
+  return conversation;
+}
 
 /** Required setup is broken: fail under CI (the smoke gate), skip locally. */
 const requireDemoSetup = requireSetupUnder(
@@ -21,10 +32,13 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   if (!availability.ok()) {
     requireDemoSetup("Demo availability endpoint is unavailable.");
   }
+
   const roles = getDemoRoleMap(await availability.json()) ?? {};
+
   if (!roles.admin) {
     requireDemoSetup("Admin demo account is not configured.");
   }
@@ -34,6 +48,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     requireDemoSetup(`Demo admin session install failed (${status})`);
   }
@@ -73,11 +88,10 @@ test.describe("Support Hub smoke", () => {
     page,
   }) => {
     await ensureAdminDemo(page);
-    const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
-    if (!conversation)
-      throw new Error("Support Hub needs a conversation fixture.");
+    const conversation = requireConversationFixture();
 
     const access = { agentId: null, canManageAll: true };
+
     const reads = {
       agents: { agents: [] },
       "saved-views": { savedViews: [], access },
@@ -89,6 +103,7 @@ test.describe("Support Hub smoke", () => {
       "canned-responses": { cannedResponses: [] },
       "notification-preferences": { preferences: [], access },
     };
+
     for (const [resource, json] of Object.entries(reads)) {
       await page.route(adminPath(`/api/admin/support/${resource}`), (route) =>
         route.request().method() === "GET"

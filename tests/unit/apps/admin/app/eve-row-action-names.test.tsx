@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,13 +27,40 @@ const channelConfig = {
   policyVersion: 1,
 };
 
-function stubJson(body: unknown) {
+type EveAnswer =
+  | {
+      approvals: unknown[];
+      budgets: unknown[];
+      catalog: unknown[];
+      decisions: unknown[];
+      policies: unknown[];
+    }
+  | { entries: unknown[]; history: unknown[]; settings: unknown[] }
+  | {
+      channels: unknown[];
+      recentNotifications: unknown[];
+      recipients: unknown[];
+    }
+  | {
+      artifacts: unknown[];
+      categories: unknown[];
+      holds: unknown[];
+      lifecycle: unknown[];
+    }
+  | {
+      activePolicy: { id: string; version: number; status: string };
+      budgetOverrides: unknown[];
+      canManage: boolean;
+      policies: unknown[];
+    };
+
+function stubJson(body: EveAnswer) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ requestId: "request-1", ...(body as object) }),
+      json: async () => ({ requestId: "request-1", ...body }),
     })),
   );
 }
@@ -73,8 +100,8 @@ describe("Eve per-row action names", () => {
           additionalUsdMicros: 0,
           id: "budget-1",
           overrideIds: [],
-          maxInputTokens: 1_000,
-          maxOutputTokens: 1_000,
+          maxInputTokens: 1000,
+          maxOutputTokens: 1000,
           maxRequests: 10,
           maxUsdMicros: 10_000,
           scopeId: "review",
@@ -83,7 +110,7 @@ describe("Eve per-row action names", () => {
           usedOutputTokens: 0,
           usedRequests: 0,
           usedUsdMicros: 0,
-          windowSeconds: 3_600,
+          windowSeconds: 3600,
         },
       ],
       catalog: [],
@@ -92,11 +119,11 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveApprovalBudgetPanel />);
 
-    expect(
-      await screen.findByRole("button", {
+    await expect(
+      screen.findByRole("button", {
         name: "Approve: Write engineering review artifact on review:tracer",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Deny: Write engineering review artifact on review:tracer",
@@ -130,11 +157,11 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveApprovalBudgetPanel />);
 
-    expect(
-      await screen.findByRole("button", {
+    await expect(
+      screen.findByRole("button", {
         name: "Approve: constructor on review:tracer",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Deny: constructor on review:tracer",
@@ -169,9 +196,9 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveAdminMemoryPanel />);
 
-    expect(
-      await screen.findByRole("button", { name: "Edit: Project convention" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Edit: Project convention" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Delete: Project convention" }),
     ).toBeTruthy();
@@ -257,15 +284,16 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveRetentionPanel />);
 
-    expect(
-      await screen.findByRole("button", {
+    await expect(
+      screen.findByRole("button", {
         name: "Clear hold: Legal · Run summary",
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 
   it("names model policy version actions for their version", async () => {
     const policy = createDefaultEveModelPolicy();
+
     const active = {
       createdAt: timestamp,
       createdByProfileId: "profile-1",
@@ -277,6 +305,7 @@ describe("Eve per-row action names", () => {
       status: "active",
       version: 2,
     };
+
     const evaluated = {
       ...active,
       id: "policy-3",
@@ -285,6 +314,7 @@ describe("Eve per-row action names", () => {
       status: "evaluated",
       version: 3,
     };
+
     stubJson({
       activePolicy: active,
       budgetOverrides: [],
@@ -293,9 +323,9 @@ describe("Eve per-row action names", () => {
     });
     renderWithQuery(<EveModelPolicyPanel />);
 
-    expect(
-      await screen.findByRole("button", { name: "Run policy eval: Policy v3" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("button", { name: "Run policy eval: Policy v3" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Activate eval-passed policy: Policy v3",

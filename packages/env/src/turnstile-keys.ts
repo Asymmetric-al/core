@@ -21,10 +21,14 @@ export function isTurnstileTestingKey(
 export function turnstileTestingKeyProblem(
   env: Record<string, string | null | undefined>,
 ): string | null {
-  if (!isProtectedDeployment(env)) return null;
+  if (!isProtectedDeployment(env)) {
+    return null;
+  }
+
   const named = TURNSTILE_KEY_NAMES.filter((name) =>
     isTurnstileTestingKey(env[name]),
   );
+
   return named.length === 0
     ? null
     : `${named.join(" and ")} must not be a published Turnstile testing key in protected deployments.`;

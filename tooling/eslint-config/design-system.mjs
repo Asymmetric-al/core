@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import shadcn from "@shadcn/lint";
 
 import { designSystemExceptions } from "./design-system-exceptions.mjs";
+import { uiWorkspaces } from "./ui-workspaces.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -11,15 +12,7 @@ const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const fixGuide =
   "docs/ai/skills/moai-library-shadcn/references/design-system-lint-fixes.md";
 
-export const uiWorkspaces = [
-  "apps/admin",
-  "apps/donor",
-  "apps/missionary",
-  // Private VM 100 operator Console: not a product app, same UI system.
-  "apps/factory-console",
-  "packages/ui",
-  "packages/missionary",
-];
+export { uiWorkspaces } from "./ui-workspaces.mjs";
 
 // Placement only: upstream's "layout" category also permits control dimensions
 // and transforms. Button size, press feedback and focus treatment stay owned.
@@ -58,7 +51,9 @@ const dimensions = [
   "max-h-*",
   "size-*",
 ];
+
 const popupWidth = [...placement, "w-*", "min-w-*", "max-w-*"];
+
 const composition = [
   ...placement,
   ...dimensions,
@@ -72,6 +67,7 @@ const composition = [
   "overflow-*",
   "spacing",
 ];
+
 const contracts = [
   {
     pattern: "^(EditorRoot|EditorContent|EditorToolbar|DataGrid)$",
@@ -145,6 +141,7 @@ const motionTokens = [
   "duration-[var(--duration-drawer)]",
   "[animation-timing-function:var(--ease-out-soft)]",
 ];
+
 const primitiveArbitrary = [
   ...motionTokens,
   "focus-visible:ring-[3px]",
@@ -239,6 +236,22 @@ const structuralValues = {
   ],
 };
 
+function primitiveImplementationFiles(name) {
+  return [
+    "badge",
+    "button",
+    "button-group",
+    "tabs",
+    "toggle",
+    "navigation-menu",
+  ].includes(name)
+    ? [
+        `components/shadcn/${name}-component.tsx`,
+        `components/shadcn/${name}-variants.ts`,
+      ]
+    : [`components/shadcn/${name}.tsx`];
+}
+
 // Explicit leaf files, never a directory glob. New shared features/wrappers stay
 // consumers until their API is reviewed. OpenSpec: integrate-design-system-lint.
 export const primitiveFiles = [
@@ -297,27 +310,12 @@ export const primitiveFiles = [
   "visually-hidden",
 ].flatMap(primitiveImplementationFiles);
 
-function primitiveImplementationFiles(name) {
-  return [
-    "badge",
-    "button",
-    "button-group",
-    "tabs",
-    "toggle",
-    "navigation-menu",
-  ].includes(name)
-    ? [
-        `components/shadcn/${name}-component.tsx`,
-        `components/shadcn/${name}-variants.ts`,
-      ]
-    : [`components/shadcn/${name}.tsx`];
-}
-
 export function designSystemConfig({
   workspace,
   rootDir = repositoryRoot,
 } = {}) {
   const scopes = workspace ? [workspace] : uiWorkspaces;
+
   return scopes.flatMap((scope) => [
     {
       name: `core/design-system/${scope}`,

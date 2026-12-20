@@ -30,7 +30,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LOCAL_TARGET_ENV,
@@ -48,10 +48,11 @@ import {
   proofRunMarker,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The real proof writer must reach its path checks on a clean assessment. The test has no migrated reader database.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 const outsideDir = mkdtempSync(path.join(os.tmpdir(), "acceptance-2067-out-"));
@@ -61,15 +62,22 @@ const createdDirs = new Set<string>();
 afterEach(() => {
   vi.restoreAllMocks();
   cleanupProofFiles();
-  for (const file of strayFiles) rmSync(file, { force: true });
+
+  for (const file of strayFiles) {
+    rmSync(file, { force: true });
+  }
+
   strayFiles.clear();
 });
 
 afterAll(() => {
   rmSync(outsideDir, { recursive: true, force: true });
+
   for (const dir of createdDirs) {
     try {
-      if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
+      if (readdirSync(dir).length === 0) {
+        rmSync(dir, { recursive: true });
+      }
     } catch {
       // already gone
     }
@@ -83,34 +91,51 @@ function markedFiles(
   maxDepth = 2,
   depth = 0,
 ): string[] {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    return [];
+  }
+
   const out: string[] = [];
+
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === ".git") continue;
+    if (name === "node_modules" || name === ".git") {
+      continue;
+    }
+
     const full = path.join(dir, name);
     let stat;
+
     try {
       stat = statSync(full);
     } catch {
       continue;
     }
+
     if (stat.isDirectory()) {
       if (depth < maxDepth) {
         out.push(...markedFiles(full, marker, maxDepth, depth + 1));
       }
+
       continue;
     }
-    if (!name.endsWith(".json") || stat.size > 4 * 1024 * 1024) continue;
+
+    if (!name.endsWith(".json") || stat.size > 4 * 1024 * 1024) {
+      continue;
+    }
+
     try {
-      if (readFileSync(full, "utf8").includes(marker)) out.push(full);
+      if (readFileSync(full, "utf-8").includes(marker)) {
+        out.push(full);
+      }
     } catch {
       // unreadable
     }
   }
+
   return out;
 }
 
-const OUTSIDE_OUT: Array<[string, string]> = [
+const OUTSIDE_OUT: [string, string][] = [
   ["`--out .`", "."],
   ['`--out ""`', ""],
   ["`--out ../x`", "../x"],
@@ -124,6 +149,7 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
   const resolved = path.resolve(REPO_ROOT, out);
   const existed = existsSync(resolved);
   const before = listProofFiles();
+
   const result = await runCommand({
     argv: [
       ...decisionArgs(decision, allowlistedOwner(), markedStatement(marker)),
@@ -132,7 +158,11 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
     ],
     env: LOCAL_TARGET_ENV,
   });
-  if (!existed && existsSync(resolved)) createdDirs.add(resolved);
+
+  if (!existed && existsSync(resolved)) {
+    createdDirs.add(resolved);
+  }
+
   const written = [
     ...new Set([
       ...markedFiles(resolved, marker),
@@ -145,7 +175,11 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
       ),
     ]),
   ];
-  written.forEach((file) => strayFiles.add(file));
+
+  written.forEach((file) => {
+    strayFiles.add(file);
+  });
+
   return { result, written };
 }
 
@@ -153,7 +187,8 @@ describe("issue #2067 addendum 4 — criterion 9 (m3): --out must resolve inside
   it("control: --out docs/ops/document-cutover/proofs records the no_go proof there", async () => {
     const { written } = await runWithOut("no_go", PROOFS_DIR_REL);
     expect(written).toHaveLength(1);
-    expect(path.dirname(written[0] as string)).toBe(PROOFS_DIR);
+    assert.isDefined(written[0]);
+    expect(path.dirname(written[0])).toBe(PROOFS_DIR);
   });
 
   it.each(OUTSIDE_OUT)(
@@ -177,7 +212,10 @@ describe("issue #2067 addendum 4 — criterion 9 (m3): --out must resolve inside
 
 describe("issue #2067 addendum 4 — criterion 9 (m3): --verify rejects proof paths outside docs/ops/document-cutover/proofs/", () => {
   async function verify(target: string) {
-    return runCommand({ argv: ["--verify", target], env: LOCAL_TARGET_ENV });
+    return await runCommand({
+      argv: ["--verify", target],
+      env: LOCAL_TARGET_ENV,
+    });
   }
 
   it("criterion 9: an exact copy of a valid proof outside the proofs directory (OS temp dir) fails --verify, while the original passes", async () => {

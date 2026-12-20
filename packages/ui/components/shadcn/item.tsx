@@ -1,6 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { cva, type VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -73,15 +74,17 @@ function Item({
   }
 > &
   VariantProps<typeof itemVariants>) {
+  const ownProps: React.ComponentProps<"div"> = {
+    className: cn(itemVariants({ variant, size, className })),
+  };
+
+  if (!render) {
+    ownProps.role = "listitem";
+  }
+
   return useRender({
     defaultTagName: "div",
-    props: mergeProps<"div">(
-      {
-        className: cn(itemVariants({ variant, size, className })),
-        ...(!render ? { role: "listitem" } : {}),
-      },
-      props,
-    ),
+    props: mergeProps<"div">(ownProps, props),
     render,
     state: {
       slot: "item",
@@ -191,7 +194,7 @@ function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-footer"
       className={cn(
-        "flex basis-full items-center justify-between gap-2",
+        "flex min-w-0 basis-full flex-wrap items-center justify-between gap-2",
         className,
       )}
       {...props}

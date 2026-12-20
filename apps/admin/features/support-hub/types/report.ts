@@ -1,6 +1,7 @@
 import type { SupportReportSlice } from "@asym/database/hooks";
 
 export { SUPPORT_REPORT_SLICES } from "@asym/database/hooks";
+
 export type { SupportReportSlice } from "@asym/database/hooks";
 
 /* App-only computed shapes returned by `lib/report-aggregations.ts`. */

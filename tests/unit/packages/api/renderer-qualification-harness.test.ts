@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   buildFixtureContestInput,
@@ -36,6 +36,7 @@ function recordRemediationCycle(input: TestRemediationCycleInput) {
         affected_case_ids: [...input.affected_case_ids].sort(),
       }),
     );
+
   return recordRemediationCycleApi({
     ...input,
     operation_key: operationKey,
@@ -53,6 +54,7 @@ async function sealInitialSubmission(
 ): Promise<void> {
   const actor =
     candidate_id === "P18-R-P" ? "operator-prince" : "operator-typst";
+
   await sealCandidateSubmission({
     charter,
     expected_manifest_digest: charter.manifest_digest,
@@ -77,6 +79,7 @@ describe("InMemoryRendererQualificationStore", () => {
 describe("loadCandidateWorkPacket", () => {
   it("discloses open fixtures and held-back schemas but never held-back expectations", () => {
     const charter = frozenCharter();
+
     const packet = loadCandidateWorkPacket(
       charter,
       "P18-R-T",
@@ -86,11 +89,13 @@ describe("loadCandidateWorkPacket", () => {
     expect(packet.candidate_id).toBe("P18-R-T");
     expect(packet.manifest_digest).toBe(charter.manifest_digest);
     expect(packet.open_cases).toHaveLength(18);
+
     for (const openCase of packet.open_cases) {
       expect(openCase.expected).toBeDefined();
     }
 
     expect(packet.held_back_case_schemas).toHaveLength(12);
+
     for (const heldBack of packet.held_back_case_schemas) {
       expect(Object.keys(heldBack).sort()).toEqual([
         "bounds",
@@ -102,6 +107,7 @@ describe("loadCandidateWorkPacket", () => {
     // Held-back titles encode each fixture's hidden variation, so the pre-seal
     // packet must not carry them in any form.
     const serializedPacket = JSON.stringify(packet);
+
     for (const heldBack of charter.held_back_corpus) {
       expect(serializedPacket).not.toContain(heldBack.title);
     }
@@ -138,18 +144,19 @@ describe("loadCandidateWorkPacket", () => {
   it("rejects unknown candidates and never leaks expectations through errors", () => {
     const charter = frozenCharter();
 
+    let caught: unknown;
+
     try {
       loadCandidateWorkPacket(charter, "P18-R-X", "operator-prince");
       expect.unreachable("unknown candidate must throw");
     } catch (error) {
-      expect(error).toBeInstanceOf(QualificationHarnessError);
-      expect((error as QualificationHarnessError).code).toBe(
-        "candidate_unknown",
-      );
-      expect((error as Error).message).not.toContain(
-        syntheticDigest("sealed-H01"),
-      );
+      caught = error;
     }
+
+    assert.instanceOf(caught, QualificationHarnessError);
+    expect(caught).toBeInstanceOf(QualificationHarnessError);
+    expect(caught.code).toBe("candidate_unknown");
+    expect(caught.message).not.toContain(syntheticDigest("sealed-H01"));
   });
 });
 
@@ -171,7 +178,7 @@ describe("sealCandidateSubmission", () => {
     expect(submission.manifest_digest).toBe(charter.manifest_digest);
     expect(submission.candidate_lock_digest).toMatch(/^[0-9a-f]{64}$/);
     expect(submission.remediation_cycle_ordinal).toBe(0);
-    expect(await store.listSubmissions()).toEqual([submission]);
+    await expect(store.listSubmissions()).resolves.toEqual([submission]);
   });
 
   it("rejects sealing against the wrong charter digest, wrong actor, or invalid charter", async () => {
@@ -217,7 +224,7 @@ describe("sealCandidateSubmission", () => {
       }),
     ).rejects.toMatchObject({ code: "charter_invalid" });
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("invalidates prior candidate work when any frozen field changes the charter digest", async () => {
@@ -280,7 +287,7 @@ describe("sealCandidateSubmission clock ordering", () => {
       }),
     ).rejects.toMatchObject({ code: "submission_invalid" });
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("refuses to record a remediation cycle dated before the charter froze", async () => {
@@ -301,7 +308,7 @@ describe("sealCandidateSubmission clock ordering", () => {
       }),
     ).rejects.toMatchObject({ code: "remediation_incomplete" });
 
-    expect(await store.listRemediationCycles()).toHaveLength(0);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
   });
 });
 
@@ -390,7 +397,7 @@ describe("evidence record identity", () => {
       }),
     ).rejects.toMatchObject({ code: "submission_invalid" });
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 });
 
@@ -406,6 +413,7 @@ describe("recordRemediationCycle", () => {
       const charter = frozenCharter();
       const store = new InMemoryRendererQualificationStore();
       await sealInitialSubmission(charter, store, "P18-R-P");
+
       const cycle = await recordRemediationCycle({
         charter,
         candidate_id: "P18-R-P",
@@ -417,15 +425,16 @@ describe("recordRemediationCycle", () => {
         generateId: () => "fixed-cycle-id",
         now: () => new Date(overrides.recordedAt ?? "2026-07-22T13:00:00.000Z"),
       });
+
       return cycle.evidence_digest;
     };
 
     const baseline = await digestFor({});
-    expect(await digestFor({})).toBe(baseline);
-    expect(await digestFor({ hours_spent: 13 })).not.toBe(baseline);
-    expect(
-      await digestFor({ recordedAt: "2026-07-22T14:00:00.000Z" }),
-    ).not.toBe(baseline);
+    await expect(digestFor({})).resolves.toBe(baseline);
+    await expect(digestFor({ hours_spent: 13 })).resolves.not.toBe(baseline);
+    await expect(
+      digestFor({ recordedAt: "2026-07-22T14:00:00.000Z" }),
+    ).resolves.not.toBe(baseline);
   });
 
   it("meters both finalists equally: one initial attempt, two cycles, a third rejected", async () => {
@@ -437,6 +446,7 @@ describe("recordRemediationCycle", () => {
       ["P18-R-T", "operator-typst"],
     ] as const) {
       await sealInitialSubmission(charter, store, candidateId);
+
       const first = await recordRemediationCycle({
         charter,
         candidate_id: candidateId,
@@ -446,6 +456,7 @@ describe("recordRemediationCycle", () => {
         affected_case_ids: ["O16"],
         store,
       });
+
       expect(first.ordinal).toBe(1);
 
       await sealCandidateSubmission({
@@ -468,6 +479,7 @@ describe("recordRemediationCycle", () => {
         affected_case_ids: ["O15"],
         store,
       });
+
       expect(second.ordinal).toBe(2);
 
       await expect(
@@ -572,7 +584,7 @@ describe("recordRemediationCycle", () => {
       }),
     ).rejects.toMatchObject({ code: "role_forbidden" });
 
-    expect(await store.listRemediationCycles()).toHaveLength(0);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
   });
 
   it("requires the prior submission before each remediation cycle can be recorded", async () => {
@@ -634,7 +646,8 @@ describe("submission metering and integrity hardening", () => {
         }),
       ).rejects.toMatchObject({ code: "submission_invalid" });
     }
-    expect(await store.listSubmissions()).toHaveLength(0);
+
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("permits exactly one initial submission per candidate per charter", async () => {
@@ -677,13 +690,14 @@ describe("submission metering and integrity hardening", () => {
           actor: "operator-prince",
           source_digest: syntheticDigest(`bad-ordinal-${ordinal}-source`),
           output_digest: syntheticDigest(`bad-ordinal-${ordinal}-output`),
-          remediation_cycle_ordinal: ordinal as never,
+          // @ts-expect-error Submission ordinals outside 0, 1 and 2 must be rejected at runtime.
+          remediation_cycle_ordinal: ordinal,
           store,
         }),
       ).rejects.toMatchObject({ code: "submission_invalid" });
     }
 
-    expect(await store.listSubmissions()).toHaveLength(0);
+    await expect(store.listSubmissions()).resolves.toHaveLength(0);
   });
 
   it("keeps concurrent seal attempts in one meter slot", async () => {
@@ -719,7 +733,7 @@ describe("submission metering and integrity hardening", () => {
     expect(
       results.filter((result) => result.status === "rejected"),
     ).toHaveLength(1);
-    expect(await store.listSubmissions()).toHaveLength(1);
+    await expect(store.listSubmissions()).resolves.toHaveLength(1);
   });
 
   it("requires a recorded remediation cycle before sealing its submission", async () => {
@@ -760,6 +774,7 @@ describe("submission metering and integrity hardening", () => {
       remediation_cycle_ordinal: 1,
       store,
     });
+
     expect(sealed.remediation_cycle_ordinal).toBe(1);
   });
 });
@@ -776,7 +791,8 @@ describe("remediation accounting hardening", () => {
         actor: "operator-prince",
         hours_spent: 1,
         changes: ["phantom fix"],
-        affected_case_ids: ["O99" as never],
+        // @ts-expect-error O99 is outside the frozen qualification corpus.
+        affected_case_ids: ["O99"],
         store,
       }),
     ).rejects.toMatchObject({ code: "case_unknown" });
@@ -807,7 +823,9 @@ describe("remediation accounting hardening", () => {
     const charterA = frozenCharter();
     await sealInitialSubmission(charterA, store, "P18-R-T");
 
-    for (const cycle of [1, 2]) {
+    const cycles: (1 | 2)[] = [1, 2];
+
+    for (const cycle of cycles) {
       await recordRemediationCycle({
         charter: charterA,
         candidate_id: "P18-R-T",
@@ -824,7 +842,7 @@ describe("remediation accounting hardening", () => {
         actor: "operator-typst",
         source_digest: syntheticDigest(`typst-cycle-${cycle}-source`),
         output_digest: syntheticDigest(`typst-cycle-${cycle}-output`),
-        remediation_cycle_ordinal: cycle as 1 | 2,
+        remediation_cycle_ordinal: cycle,
         store,
       });
     }
@@ -845,6 +863,7 @@ describe("remediation accounting hardening", () => {
       affected_case_ids: ["O15"],
       store,
     });
+
     expect(fresh.ordinal).toBe(1);
   });
 
@@ -888,6 +907,6 @@ describe("remediation accounting hardening", () => {
         code: "evidence_append_conflict",
       },
     });
-    expect(await store.listRemediationCycles()).toHaveLength(1);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(1);
   });
 });

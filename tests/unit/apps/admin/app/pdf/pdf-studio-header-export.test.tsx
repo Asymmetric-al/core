@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import React from "react";
 import {
   afterEach,
@@ -26,13 +26,9 @@ vi.hoisted(() => {
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
 
-// The legacy Unlayer editor loads a remote script; the header never needs it.
-vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", () => ({
-  LegacyUnlayerDocumentEditor: () => null,
-}));
-
 type HeaderModule =
   typeof import("../../../../../../apps/admin/app/(app)/pdf/page-client");
+
 let PDFStudioHeaderSection: HeaderModule["PDFStudioHeaderSection"];
 
 beforeAll(async () => {
@@ -41,6 +37,7 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => setPlatform("other"));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -49,9 +46,10 @@ afterEach(() => {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 const noop = () => {};
+
 const actions = {
   onUndo: noop,
   onRedo: noop,
@@ -97,14 +95,10 @@ function renderHeader(
       actions={actions}
     />,
   );
-  if (pdfExportBlocked) {
-    expect(
-      screen
-        .getByText(/Free mode can't make PDFs/)
-        .closest('[data-slot="alert"]'),
-    ).toBeTruthy();
+
+  if (openMenu) {
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
   }
-  if (openMenu) fireEvent.click(screen.getByRole("button", { name: "Export" }));
 }
 
 describe("PDF Studio export menu", () => {
@@ -133,25 +127,35 @@ describe("PDF Studio export menu", () => {
       ).toBe(`${modifier}+Shift+Z`);
       expect(
         screen
-          .getByRole("button", { name: "Save", exact: true })
+          .getByRole("button", { name: "Save" })
           .getAttribute("aria-keyshortcuts"),
       ).toBe(`${modifier}+S`);
       // Keyboard focus opens the tooltip, which prints the same keys.
       act(() => undo.focus());
+
       const tooltipHint = await waitFor(() => {
         const hint = document.querySelector(
           '[data-slot="tooltip-content"] kbd',
         );
+
         expect(plain(hint?.textContent)).toBe(undoHint);
-        return hint!;
+
+        if (!hint) {
+          throw new Error("Missing shortcut hint");
+        }
+
+        return hint;
       });
+
       expect(tooltipHint.getAttribute("aria-hidden")).toBe("true");
       act(() => undo.blur());
 
       fireEvent.click(screen.getByRole("button", { name: "Export" }));
+
       const exportItem = await screen.findByRole("menuitem", {
         name: /Export as HTML/,
       });
+
       expect(exportItem.getAttribute("aria-keyshortcuts")).toBe(
         `${modifier}+E`,
       );
@@ -164,11 +168,14 @@ describe("PDF Studio export menu", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "More PDF template actions" }),
       );
+
     renderHeader(false, "unlayer", false);
     openMore();
+
     const enter = await screen.findByRole("menuitem", {
       name: /^Full screen/,
     });
+
     expect(enter.hasAttribute("aria-keyshortcuts")).toBe(false);
     expect(plain(enter.textContent)).not.toContain("Esc");
     expect(
@@ -178,20 +185,22 @@ describe("PDF Studio export menu", () => {
 
     renderHeader(false, "unlayer", false, true);
     openMore();
+
     const exit = await screen.findByRole("menuitem", {
       name: /^Exit full screen/,
     });
+
     expect(exit.getAttribute("aria-keyshortcuts")).toBe("Escape");
     expect(plain(exit.textContent)).toContain("Esc");
   });
 
   it("names native actions as a sample test render and JSON export, not a download", async () => {
     renderHeader(false, "asym_pdf_document_builder");
-    expect(
-      await screen.findByRole("menuitem", {
+    await expect(
+      screen.findByRole("menuitem", {
         name: /Test render with sample data/,
       }),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: /Export as JSON/ }),
     ).toBeTruthy();
@@ -200,15 +209,26 @@ describe("PDF Studio export menu", () => {
       screen.queryByText(/Scroll left or right within the editor below/),
     ).toBeNull();
   });
+
   it("warns before export in free mode that no PDF can be made", async () => {
-    renderHeader(true);
+    renderHeader(true, "unlayer", false);
+    expect(
+      screen
+        .getByText(/Free mode can't make PDFs/)
+        .closest('[data-slot="alert"]'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+
     const pdfItem = await screen.findByRole("menuitem", {
       name: /Export as PDF/,
     });
+
     expect(pdfItem.getAttribute("aria-disabled")).toBe("true");
+
     const note = screen.getByText(
       "Free mode can't make PDFs: Unlayer only exports PDFs on a paid plan. Export as HTML still works.",
     );
+
     // The reason is tied to the dimmed item, so a screen reader hears it
     // when arrow keys land on "Export as PDF".
     const describedBy = pdfItem.getAttribute("aria-describedby") ?? "";
@@ -235,9 +255,11 @@ describe("PDF Studio export menu", () => {
 
   it("offers PDF export with no warning once Unlayer is set up", async () => {
     renderHeader(false);
+
     const pdfItem = await screen.findByRole("menuitem", {
       name: /Export as PDF/,
     });
+
     expect(pdfItem.getAttribute("aria-disabled")).not.toBe("true");
     expect(pdfItem.hasAttribute("aria-describedby")).toBe(false);
     expect(screen.queryByText(/Free mode can't make PDFs/)).toBeNull();

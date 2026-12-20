@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * DataGrid search must filter rows when `enableSearch: true,
@@ -33,6 +33,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 import {
   dataTableFeatures,
@@ -65,10 +66,14 @@ beforeAll(() => {
       disconnect() {}
     },
   );
-  if (typeof Element.prototype.scrollIntoView !== "function") {
+
+  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
+
+  if (!isCallable(elementMethods.scrollIntoView)) {
     Element.prototype.scrollIntoView = () => {};
   }
-  if (typeof window.matchMedia !== "function") {
+
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -86,12 +91,12 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 /**
@@ -113,7 +118,7 @@ function SearchFilterHarness({
     manualSorting: true,
     manualPagination: true,
     data: donors,
-    columns: columns as ColumnDef<Donor, unknown>[],
+    columns,
     getRowId: (row) => row.id,
     state: { globalFilter },
     onGlobalFilterChange: setGlobalFilter,

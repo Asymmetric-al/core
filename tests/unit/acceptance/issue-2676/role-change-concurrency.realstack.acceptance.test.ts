@@ -1,19 +1,30 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 type RawOutcome = {
   code: string | null;
   message: string | null;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 async function runAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -25,6 +36,9 @@ async function runAs(
   },
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
+
+  let rows: unknown[];
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -32,48 +46,54 @@ async function runAs(
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
-    const claims: Record<string, unknown> = {
+
+    const claims = {
       session_id: sessionId,
       role,
-      ...(sub ? { sub } : {}),
-      ...(opts?.aal ? { aal: opts.aal } : {}),
+      sub: sub || undefined,
+      aal: opts?.aal || undefined,
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
-      ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...(opts?.tenant && { "x-asym-tenant": opts.tenant }),
+      ...opts?.headers,
     };
+
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
     ]);
     await client.query(`set local role ${role}`);
-    const res = await client.query(sql, opts?.params ?? []);
+    rows = (await client.query(sql, opts?.params ?? [])).rows;
     await client.query("reset role");
     await client.query("release savepoint sp_run_as");
-    return {
-      code: null,
-      message: null,
-      rows: res.rows as Record<string, unknown>[],
-    };
   } catch (error) {
-    const err = error as { code?: string; message?: string };
+    const err = isRecord(error) ? error : undefined;
     await client.query("rollback to savepoint sp_run_as");
     await client.query("release savepoint sp_run_as");
+
     return {
-      code: err.code ?? "UNKNOWN",
-      message: err.message ?? String(error),
+      code: readText(err?.code ?? "UNKNOWN"),
+      message: readText(err?.message ?? String(error)),
       rows: [],
     };
   }
+
+  return {
+    code: null,
+    message: null,
+    rows: readRows(rows),
+  };
 }
 
 async function runCommittedAs(
-  client: pg.Client,
+  client: Client,
   role: string,
   sub: string | null,
   sql: string,
@@ -85,6 +105,9 @@ async function runCommittedAs(
   },
 ): Promise<RawOutcome> {
   await client.query("begin");
+
+  let rows: unknown[];
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -92,43 +115,49 @@ async function runCommittedAs(
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
-    const claims: Record<string, unknown> = {
+
+    const claims = {
       session_id: sessionId,
       role,
-      ...(sub ? { sub } : {}),
-      ...(opts?.aal ? { aal: opts.aal } : {}),
+      sub: sub || undefined,
+      aal: opts?.aal || undefined,
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
-      ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
-      ...(opts?.headers ?? {}),
+      ...(opts?.tenant && { "x-asym-tenant": opts.tenant }),
+      ...opts?.headers,
     };
+
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
     ]);
     await client.query(`set local role ${role}`);
-    const res = await client.query(sql, opts?.params ?? []);
+    rows = (await client.query(sql, opts?.params ?? [])).rows;
     await client.query("reset role");
     await client.query("commit");
-    return {
-      code: null,
-      message: null,
-      rows: res.rows as Record<string, unknown>[],
-    };
   } catch (error) {
-    const err = error as { code?: string; message?: string };
+    const err = isRecord(error) ? error : undefined;
     await client.query("rollback");
+
     return {
-      code: err.code ?? "UNKNOWN",
-      message: err.message ?? String(error),
+      code: readText(err?.code ?? "UNKNOWN"),
+      message: readText(err?.message ?? String(error)),
       rows: [],
     };
   }
+
+  return {
+    code: null,
+    message: null,
+    rows: readRows(rows),
+  };
 }
 
 function makeIds() {
@@ -149,6 +178,7 @@ function makeIds() {
 
 function seedFixtureSql(i: ReturnType<typeof makeIds>) {
   const tag = i.tenant.slice(0, 8);
+
   return `
     insert into public.tenants (id, name, slug, status) values
       ('${i.tenant}', 'WP3c Role Org', 'wp3c-role-${tag}', 'active');
@@ -172,10 +202,7 @@ function seedFixtureSql(i: ReturnType<typeof makeIds>) {
   `;
 }
 
-async function cleanupFixture(
-  client: pg.Client,
-  i: ReturnType<typeof makeIds>,
-) {
+async function cleanupFixture(client: Client, i: ReturnType<typeof makeIds>) {
   const users = [i.admin1, i.admin2, i.staffTarget, i.operatorUser];
   await client.query(
     "delete from public.membership_invitations where tenant_id = $1",
@@ -202,7 +229,7 @@ async function cleanupFixture(
   await client.query("delete from public.tenants where id = $1", [i.tenant]);
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -210,9 +237,10 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3c part 1: role-change self-demotion, optimistic concurrency, F1 admin-lock and old-build compatibility (real stack) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(
@@ -220,6 +248,7 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<void> {
       const i = makeIds();
       await db.query("begin");
+
       try {
         await db.query(seedFixtureSql(i));
         await fn(i);
@@ -239,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
              (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'change_membership_role') as pub_count,
              (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'tenant_guard' and p.proname = 'change_membership_role') as tg_count`,
         );
+
         expect(sigs.rows[0]).toEqual({
           old_pub: null,
           old_tg: null,
@@ -261,6 +291,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant],
           },
         );
+
         expect(dirOldConsumer.code, dirOldConsumer.message ?? "").toBeNull();
         expect(dirOldConsumer.rows.length).toBeGreaterThanOrEqual(4);
 
@@ -275,8 +306,13 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev],
           },
         );
+
         expect(dirWithUpdated.code, dirWithUpdated.message ?? "").toBeNull();
-        const initialUpdatedAt = String(dirWithUpdated.rows[0]!.updated_at);
+
+        const initialUpdatedAt = String(
+          readColumn(dirWithUpdated.rows[0], "updated_at"),
+        );
+
         expect(initialUpdatedAt).toBeTruthy();
 
         const sixArgCall = await runAs(
@@ -290,6 +326,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev],
           },
         );
+
         expect(sixArgCall.code).toBe("22004");
 
         const firstChange = await runAs(
@@ -303,16 +340,21 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, initialUpdatedAt],
           },
         );
+
         expect(firstChange.code, firstChange.message ?? "").toBeNull();
 
         const afterFirst = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mTargetDev],
-            )
-          ).rows[0]!.updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mTargetDev],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
+
         expect(afterFirst).not.toBe(initialUpdatedAt);
 
         const stale = await runAs(
@@ -326,6 +368,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, initialUpdatedAt],
           },
         );
+
         expect(stale.code).toBe("40001");
 
         const fresh = await runAs(
@@ -339,14 +382,18 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, afterFirst],
           },
         );
+
         expect(fresh.code, fresh.message ?? "").toBeNull();
 
-        const afterSecond = (
-          await db.query(
-            "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
-            [i.mTargetDev],
-          )
-        ).rows[0]!;
+        const afterSecond = readRow(
+          (
+            await db.query(
+              "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
+              [i.mTargetDev],
+            )
+          ).rows[0],
+        );
+
         expect(String(afterSecond.updated_at)).not.toBe(afterFirst);
 
         const noop = await runAs(
@@ -360,34 +407,46 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, afterSecond.updated_at],
           },
         );
+
         expect(noop.code, noop.message ?? "").toBeNull();
-        expect(noop.rows[0]!.r).toMatchObject({ changed: false });
-        const afterNoop = (
-          await db.query(
-            "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
-            [i.mTargetDev],
-          )
-        ).rows[0]!;
+        expect(readColumn(noop.rows[0], "r")).toMatchObject({ changed: false });
+
+        const afterNoop = readRows(
+          (
+            await db.query(
+              "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
+              [i.mTargetDev],
+            )
+          ).rows,
+        )[0];
+
         expect(afterNoop).toEqual(afterSecond);
       }));
 
     it("D-113: lets an administrator give up their own flag when another administrator exists, refuses last admin, own sub-role, self-promotion and own revoke", () =>
       tx(async (i) => {
         const ts1 = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mAdmin1],
-            )
-          ).rows[0]!.updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mAdmin1],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
+
         const ts1Second = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mAdmin1Second],
-            )
-          ).rows[0]!.updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mAdmin1Second],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
 
         const ownSubrole = await runAs(
@@ -401,6 +460,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1, ts1],
           },
         );
+
         expect(ownSubrole.code).toBe("42501");
 
         const selfPromote = await runAs(
@@ -414,6 +474,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1Second, ts1Second],
           },
         );
+
         expect(selfPromote.code).toBe("42501");
 
         const selfRevoke = await runAs(
@@ -427,6 +488,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1],
           },
         );
+
         expect(selfRevoke.code).toBe("42501");
 
         const selfDemote = await runAs(
@@ -440,21 +502,26 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1, ts1],
           },
         );
+
         expect(selfDemote.code, selfDemote.message ?? "").toBeNull();
-        expect(selfDemote.rows[0]!.r).toMatchObject({
+        expect(readColumn(selfDemote.rows[0], "r")).toMatchObject({
           changed: true,
           membership_id: i.mAdmin1,
           is_tenant_admin: false,
         });
 
         const ts2 = String(
-          (
-            await db.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mAdmin2],
-            )
-          ).rows[0]!.updated_at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mAdmin2],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
+
         const lastAdminSelfDemote = await runAs(
           db,
           "authenticated",
@@ -466,16 +533,17 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin2, ts2],
           },
         );
+
         expect(lastAdminSelfDemote.code).toBe("42501");
         expect(lastAdminSelfDemote.message).toMatch(/last administrator/i);
       }));
 
     it("R4 & F5: concurrent role changes on the same membership (sub-role+sub-role, flag+flag, flag+sub-role) with expected_updated_at refuse the loser with 40001; a call that omits expected_updated_at is refused with 22004 (AL-2677 WP4b L4)", async () => {
-      const combos: Array<{
+      const combos: {
         name: string;
         reqA: { staff: string; admin: boolean };
         reqB: { staff: string; admin: boolean };
-      }> = [
+      }[] = [
         {
           name: "sub-role + sub-role",
           reqA: { staff: "mobilizer", admin: false },
@@ -493,25 +561,30 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      const barrier = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const barrier = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
+
       try {
         for (const combo of combos) {
           const i = makeIds();
+
           try {
             await barrier.query("begin");
             await barrier.query(seedFixtureSql(i));
             await barrier.query("commit");
 
             const initialTs = String(
-              (
-                await barrier.query(
-                  "select updated_at::text as updated_at from authz.memberships where id = $1",
-                  [i.mTargetDev],
-                )
-              ).rows[0]!.updated_at,
+              readColumn(
+                (
+                  await barrier.query(
+                    "select updated_at::text as updated_at from authz.memberships where id = $1",
+                    [i.mTargetDev],
+                  )
+                ).rows[0],
+                "updated_at",
+              ),
             );
 
             await barrier.query("begin");
@@ -537,6 +610,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               },
             );
+
             const pB = runCommittedAs(
               c2,
               "authenticated",
@@ -554,7 +628,10 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               },
             );
-            await new Promise((r) => setTimeout(r, 120));
+
+            await new Promise((resolve) => {
+              setTimeout(resolve, 120);
+            });
             await barrier.query("rollback");
             const [resA, resB] = await Promise.all([pA, pB]);
 
@@ -562,25 +639,31 @@ describe.skipIf(!ADMIN_URL)(
               { out: resA, req: combo.reqA },
               { out: resB, req: combo.reqB },
             ].filter((x) => x.out.code === null);
+
             const losses = [resA, resB].filter((x) => x.code !== null);
 
             expect(wins, combo.name).toHaveLength(1);
             expect(losses, combo.name).toHaveLength(1);
-            expect(losses[0]!.code, combo.name).toBe("40001");
+            expect(readRequiredRow(losses[0]).code, combo.name).toBe("40001");
 
-            const winnerId = String(
-              (wins[0]!.out.rows[0]!.r as Record<string, unknown>)
-                .membership_id,
+            const winner = readRequiredRow(wins[0]);
+
+            const winnerId = readText(
+              readColumn(winner.out.rows[0], "r", "membership_id"),
             );
-            const finalRow = (
-              await barrier.query(
-                "select staff_role::text as staff_role, is_tenant_admin, is_active from authz.memberships where id = $1",
-                [winnerId],
-              )
-            ).rows[0]!;
+
+            const finalRow = readRows(
+              (
+                await barrier.query(
+                  "select staff_role::text as staff_role, is_tenant_admin, is_active from authz.memberships where id = $1",
+                  [winnerId],
+                )
+              ).rows,
+            )[0];
+
             expect(finalRow, combo.name).toEqual({
-              staff_role: wins[0]!.req.staff,
-              is_tenant_admin: wins[0]!.req.admin,
+              staff_role: winner.req.staff,
+              is_tenant_admin: winner.req.admin,
               is_active: true,
             });
           } finally {
@@ -590,18 +673,22 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const iOld = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(iOld));
           await barrier.query("commit");
 
           const initialTs = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iOld.mTargetDev],
-              )
-            ).rows[0]!.updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iOld.mTargetDev],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -621,6 +708,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [iOld.tenant, iOld.mTargetDev, initialTs],
             },
           );
+
           const pOldBuildWindow = runCommittedAs(
             c2,
             "authenticated",
@@ -632,12 +720,17 @@ describe.skipIf(!ADMIN_URL)(
               params: [iOld.tenant, iOld.mTargetDev],
             },
           );
-          await new Promise((r) => setTimeout(r, 120));
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
+          });
           await barrier.query("rollback");
+
           const [outNew, outOld] = await Promise.all([
             pNewBuild,
             pOldBuildWindow,
           ]);
+
           expect(outOld.code, outOld.message ?? "").toBe("22004");
           expect(outNew.code, outNew.message ?? "").toBeNull();
         } finally {
@@ -650,32 +743,41 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("F1, D-113 & record line 640: serializes issue_admin_invitation vs change_membership_role(is_tenant_admin=true), two admins moving into one revoked sub-role (23505), and racing self-demotions", async () => {
-      const barrier = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const barrier = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
+
       try {
         const i640 = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(i640));
           await barrier.query("commit");
 
           const tsDev = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [i640.mTargetDev],
-              )
-            ).rows[0]!.updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [i640.mTargetDev],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
+
           const tsFin = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [i640.mTargetFin],
-              )
-            ).rows[0]!.updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [i640.mTargetFin],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -683,6 +785,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.tenants where id = $1 for update",
             [i640.tenant],
           );
+
           const pMove1 = runCommittedAs(
             c1,
             "authenticated",
@@ -694,6 +797,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [i640.tenant, i640.mTargetDev, tsDev],
             },
           );
+
           const pMove2 = runCommittedAs(
             c2,
             "authenticated",
@@ -705,40 +809,51 @@ describe.skipIf(!ADMIN_URL)(
               params: [i640.tenant, i640.mTargetFin, tsFin],
             },
           );
-          await new Promise((r) => setTimeout(r, 120));
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
+          });
           await barrier.query("rollback");
           const [m1, m2] = await Promise.all([pMove1, pMove2]);
           const okMoves = [m1, m2].filter((r) => r.code === null);
           const failMoves = [m1, m2].filter((r) => r.code !== null);
           expect(okMoves).toHaveLength(1);
           expect(failMoves).toHaveLength(1);
-          expect(failMoves[0]!.code).toBe("23505");
+          expect(readRequiredRow(failMoves[0]).code).toBe("23505");
         } finally {
           await barrier.query("rollback").catch(() => undefined);
           await cleanupFixture(barrier, i640).catch(() => undefined);
         }
 
         const iSelf = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(iSelf));
           await barrier.query("commit");
 
           const ts1 = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iSelf.mAdmin1],
-              )
-            ).rows[0]!.updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iSelf.mAdmin1],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
+
           const ts2 = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iSelf.mAdmin2],
-              )
-            ).rows[0]!.updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iSelf.mAdmin2],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -746,6 +861,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.tenants where id = $1 for update",
             [iSelf.tenant],
           );
+
           const pSelf1 = runCommittedAs(
             c1,
             "authenticated",
@@ -757,6 +873,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [iSelf.tenant, iSelf.mAdmin1, ts1],
             },
           );
+
           const pSelf2 = runCommittedAs(
             c2,
             "authenticated",
@@ -768,17 +885,27 @@ describe.skipIf(!ADMIN_URL)(
               params: [iSelf.tenant, iSelf.mAdmin2, ts2],
             },
           );
-          await new Promise((r) => setTimeout(r, 120));
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
+          });
           await barrier.query("rollback");
           const [s1, s2] = await Promise.all([pSelf1, pSelf2]);
           expect([s1, s2].filter((r) => r.code === null)).toHaveLength(1);
           expect([s1, s2].filter((r) => r.code === "42501")).toHaveLength(1);
-          const adminsLeft = (
-            await barrier.query(
-              "select count(*)::int as c from authz.memberships where tenant_id = $1 and is_active and revoked_at is null and is_tenant_admin",
-              [iSelf.tenant],
-            )
-          ).rows[0]!.c;
+
+          const adminsLeft = readInteger(
+            readColumn(
+              (
+                await barrier.query(
+                  "select count(*)::int as c from authz.memberships where tenant_id = $1 and is_active and revoked_at is null and is_tenant_admin",
+                  [iSelf.tenant],
+                )
+              ).rows[0],
+              "c",
+            ),
+          );
+
           expect(adminsLeft).toBe(1);
         } finally {
           await barrier.query("rollback").catch(() => undefined);
@@ -786,9 +913,11 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const iF1 = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(iF1));
+
           const opInv = await barrier.query(
             `select invitation_id
                from tenant_guard.issue_membership_invitation(
@@ -801,16 +930,20 @@ describe.skipIf(!ADMIN_URL)(
               iF1.operatorUser,
             ],
           );
-          const opInvId = String(opInv.rows[0]!.invitation_id);
+
+          const opInvId = String(readColumn(opInv.rows[0], "invitation_id"));
           await barrier.query("commit");
 
           const tsTarget = String(
-            (
-              await barrier.query(
-                "select updated_at::text as updated_at from authz.memberships where id = $1",
-                [iF1.mTargetDev],
-              )
-            ).rows[0]!.updated_at,
+            readColumn(
+              (
+                await barrier.query(
+                  "select updated_at::text as updated_at from authz.memberships where id = $1",
+                  [iF1.mTargetDev],
+                )
+              ).rows[0],
+              "updated_at",
+            ),
           );
 
           await barrier.query("begin");
@@ -818,6 +951,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.tenants where id = $1 for update",
             [iF1.tenant],
           );
+
           const pPromote = runCommittedAs(
             c1,
             "authenticated",
@@ -829,6 +963,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [iF1.tenant, iF1.mTargetDev, tsTarget],
             },
           );
+
           const pOpIssue = runCommittedAs(
             c2,
             "authenticated",
@@ -842,7 +977,10 @@ describe.skipIf(!ADMIN_URL)(
               ],
             },
           );
-          await new Promise((r) => setTimeout(r, 120));
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 120);
+          });
           await barrier.query("rollback");
           const [promOut, opOut] = await Promise.all([pPromote, pOpIssue]);
           expect(promOut.code, promOut.message ?? "").toBeNull();
@@ -852,19 +990,24 @@ describe.skipIf(!ADMIN_URL)(
             "select status from public.membership_invitations where id = $1",
             [opInvId],
           );
-          expect(invState.rows[0]!.status).toBe("revoked");
 
-          const invariant = (
-            await barrier.query(
-              `select
+          expect(readColumn(invState.rows[0], "status")).toBe("revoked");
+
+          const invariant = readRow(
+            (
+              await barrier.query(
+                `select
                  exists (select 1 from authz.memberships m where m.tenant_id = $1 and m.is_active and m.revoked_at is null and m.is_tenant_admin) as has_admin,
                  exists (select 1 from public.membership_invitations mi where mi.tenant_id = $1 and mi.purpose = 'operator_admin_invite' and mi.status = 'issued') as has_live_op_invite`,
-              [iF1.tenant],
-            )
-          ).rows[0] as { has_admin: boolean; has_live_op_invite: boolean };
-          expect(invariant.has_admin && invariant.has_live_op_invite).toBe(
-            false,
+                [iF1.tenant],
+              )
+            ).rows[0],
           );
+
+          expect(
+            readBoolean(readColumn(invariant, "has_admin")) &&
+              readBoolean(readColumn(invariant, "has_live_op_invite")),
+          ).toBe(false);
         } finally {
           await barrier.query("rollback").catch(() => undefined);
           await cleanupFixture(barrier, iF1).catch(() => undefined);
@@ -876,38 +1019,51 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R17: revoke_membership against change_membership_role (both orders) never deadlocks (40P01)", async () => {
       const i = makeIds();
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
-      const c1 = new pg.Client({ connectionString: ADMIN_URL });
-      const c2 = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
+      const c1 = new Client({ connectionString: ADMIN_URL });
+      const c2 = new Client({ connectionString: ADMIN_URL });
       await Promise.all([observer.connect(), c1.connect(), c2.connect()]);
+
       const waitForLock = async (pid: number) => {
         for (let attempt = 0; attempt < 150; attempt += 1) {
           const res = await observer.query<{ wait_event_type: string | null }>(
             "select wait_event_type from pg_stat_activity where pid = $1",
             [pid],
           );
-          if (res.rows[0]?.wait_event_type === "Lock") return;
-          await new Promise((r) => setTimeout(r, 20));
+
+          if (res.rows[0]?.wait_event_type === "Lock") {
+            return;
+          }
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+          });
         }
+
         throw new Error("Timed out waiting for concurrent session lock wait");
       };
+
       try {
         await observer.query("begin");
         await observer.query(seedFixtureSql(i));
         await observer.query("commit");
 
         const tsTargetDev = String(
-          (
-            await observer.query(
-              "select updated_at::text as updated_at from authz.memberships where id = $1",
-              [i.mTargetDev],
-            )
-          ).rows[0]!.updated_at,
+          readColumn(
+            (
+              await observer.query(
+                "select updated_at::text as updated_at from authz.memberships where id = $1",
+                [i.mTargetDev],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
         );
-        const c2Pid = Number(
+
+        const c2Pid = readRequiredRow(
           (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
-            .rows[0]!.pid,
-        );
+            .rows[0],
+        ).pid;
 
         await c1.query("begin");
         await c1.query(
@@ -918,6 +1074,7 @@ describe.skipIf(!ADMIN_URL)(
               for update`,
           [i.tenant, i.mAdmin2, i.mTargetFin],
         );
+
         const order1Role = runCommittedAs(
           c2,
           "authenticated",
@@ -929,7 +1086,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, tsTargetDev],
           },
         );
+
         await waitForLock(c2Pid);
+
         const order1Revoke = await runAs(
           c1,
           "authenticated",
@@ -941,13 +1100,15 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetFin],
           },
         );
+
         await c1.query("commit");
         const order1RoleOut = await order1Role;
         expect(order1Revoke.code, order1Revoke.message ?? "").toBeNull();
         expect(order1RoleOut.code, order1RoleOut.message ?? "").toBeNull();
 
-        const updatedDev = order1RoleOut.rows[0]!.r as Record<string, string>;
+        const updatedDev = readRow(readColumn(order1RoleOut.rows[0], "r"));
         await c1.query("begin");
+
         const order2Role = await runAs(
           c1,
           "authenticated",
@@ -959,7 +1120,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, updatedDev.membership_id, updatedDev.updated_at],
           },
         );
+
         expect(order2Role.code, order2Role.message ?? "").toBeNull();
+
         const order2Revoke = runCommittedAs(
           c2,
           "authenticated",
@@ -971,6 +1134,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1Second],
           },
         );
+
         await waitForLock(c2Pid);
         await c1.query("commit");
         const order2RevokeOut = await order2Revoke;

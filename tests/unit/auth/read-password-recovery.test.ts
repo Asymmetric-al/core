@@ -1,42 +1,48 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
-const createClient = vi.hoisted(() => vi.fn(async () => ({ auth })));
-const connection = vi.hoisted(() =>
-  vi.fn(async (): Promise<void> => undefined),
-);
-const redirectInTenant = vi.hoisted(() =>
-  vi.fn(async (url: string): Promise<never> => {
-    throw new Error(`redirect:${url}`);
-  }),
-);
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient,
-}));
-vi.mock("next/server", () => ({ connection }));
-vi.mock("next/navigation", () => ({
-  redirect: (url: string) => {
-    throw new Error(`redirect:${url}`);
-  },
-}));
-vi.mock("../../../packages/auth/tenant-server", () => ({
-  redirectInTenant,
-}));
-
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   readPasswordRecovery,
   requireAnonymousVisitor,
 } from "../../../packages/auth/auth-screen";
 
+const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
+const createServerClient = vi.hoisted(() => vi.fn(() => ({ auth })));
+
+const connection = vi.hoisted(() =>
+  vi.fn(async (): Promise<void> => undefined),
+);
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The anonymous gate checks client construction order relative to connection() and the first user read, which transport alone cannot observe.
+vi.mock("@supabase/ssr", () => ({ createServerClient }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Recovery reads require a local request host and empty cookie store even when the deferred connection is released outside a Next request.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({ getAll: () => [] }),
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The test deliberately suspends connection() to prove that client creation and the recovery clock wait for a request.
+vi.mock("next/server", () => ({ connection }));
+
 const NOW_MS = 1_800_000_000_000;
 const NOW = NOW_MS / 1000;
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   vi.useFakeTimers();
   vi.setSystemTime(NOW_MS);
 });
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.clearAllMocks();
 });
@@ -64,10 +70,10 @@ describe("reading a password recovery session", () => {
   it("waits for a request before reading the session and the clock", async () => {
     auth.getClaims.mockResolvedValue({ data: null, error: null });
     await readPasswordRecovery();
-    expect(connection).toHaveBeenCalledTimes(1);
-    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
-      auth.getClaims.mock.invocationCallOrder[0]!,
-    );
+    expect(connection).toHaveBeenCalledOnce();
+    const callOrder = auth.getClaims.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(callOrder);
   });
 
   it("refuses an ordinary signed-in session, which must give its current password", async () => {
@@ -143,18 +149,24 @@ describe("requiring an anonymous visitor", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(connection).toHaveBeenCalledTimes(1);
-    expect(createClient).not.toHaveBeenCalled();
+    expect(connection).toHaveBeenCalledOnce();
+    expect(createServerClient).not.toHaveBeenCalled();
     expect(auth.getUser).not.toHaveBeenCalled();
 
     releaseConnection();
     await expect(pending).resolves.toEqual({ nextPath: null });
-    expect(createClient).toHaveBeenCalledWith(null);
-    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
-      createClient.mock.invocationCallOrder[0]!,
+    expect(createServerClient).toHaveBeenCalledWith(
+      "https://example.supabase.co",
+      "anon-key",
+      expect.objectContaining({ global: { headers: {} } }),
     );
-    expect(createClient.mock.invocationCallOrder[0]).toBeLessThan(
-      auth.getUser.mock.invocationCallOrder[0]!,
+    const callOrder1 = createServerClient.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(connection.mock.invocationCallOrder[0]).toBeLessThan(callOrder1);
+    const callOrder2 = auth.getUser.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder2);
+    expect(createServerClient.mock.invocationCallOrder[0]).toBeLessThan(
+      callOrder2,
     );
   });
 
@@ -182,17 +194,21 @@ describe("requiring an anonymous visitor", () => {
       error: null,
     });
 
-    await expect(
-      requireAnonymousVisitor({
-        appId: "admin",
-        searchParams: { next: "/settings/eve" },
-      }),
-    ).rejects.toThrow("redirect:/settings/eve");
-    expect(redirectInTenant).toHaveBeenLastCalledWith("/settings/eve");
+    const requested = requireAnonymousVisitor({
+      appId: "admin",
+      searchParams: { next: "/settings/eve" },
+    });
 
-    await expect(requireAnonymousVisitor({ appId: "admin" })).rejects.toThrow(
-      "redirect:/",
-    );
-    expect(redirectInTenant).toHaveBeenLastCalledWith("/");
+    await expect(requested).rejects.toThrow("NEXT_REDIRECT");
+    await expect(requested).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/settings/eve;307;",
+    });
+
+    const fallback = requireAnonymousVisitor({ appId: "admin" });
+
+    await expect(fallback).rejects.toThrow("NEXT_REDIRECT");
+    await expect(fallback).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/;307;",
+    });
   });
 });

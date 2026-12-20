@@ -28,9 +28,12 @@ const PROTECTED = {
 
 async function loadWith(overrides: Record<string, string>) {
   vi.resetModules();
-  for (const [key, value] of Object.entries({ ...PROTECTED, ...overrides }))
+
+  for (const [key, value] of Object.entries({ ...PROTECTED, ...overrides })) {
     vi.stubEnv(key, value);
-  return import("../../../../packages/env/src/schema");
+  }
+
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("issue 2760: the optional previous tenant email encryption key", () => {
@@ -48,6 +51,7 @@ describe("issue 2760: the optional previous tenant email encryption key", () => 
     const { serverEnv } = await loadWith({
       RESEND_ENCRYPTION_KEY_PREVIOUS: "p".repeat(32),
     });
+
     expect(serverEnv.RESEND_ENCRYPTION_KEY_PREVIOUS).toHaveLength(32);
   });
 

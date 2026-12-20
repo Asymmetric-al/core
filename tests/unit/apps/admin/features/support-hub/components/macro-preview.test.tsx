@@ -1,26 +1,44 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { MacroPreviewLine } from "../../../../../../../apps/admin/features/support-hub/components/macros/MacroPreviewLine";
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: [{ id: "agent", name: "Alex" }] }),
-    useSupportTeams: () => ({ data: [{ id: "team", name: "Care" }] }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({
-    useSupportLabels: () => ({ data: [{ id: "label", name: "Finance" }] }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
-);
+
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+
 afterEach(cleanup);
-it("describes action targets without exposing identifiers", () => {
+
+test("describes action targets without exposing identifiers", () => {
+  const { client, wrapper } = supportQueries();
+  client.setQueryData(keys.agents, [
+    {
+      id: "agent",
+      name: "Alex",
+      email: "alex@example.test",
+      avatarUrl: null,
+      title: null,
+    },
+  ]);
+  client.setQueryData(keys.teams, [
+    {
+      id: "team",
+      name: "Care",
+      slug: "care",
+      initials: "C",
+      description: null,
+    },
+  ]);
+  client.setQueryData(keys.labels, [
+    {
+      id: "label",
+      name: "Finance",
+      slug: "finance",
+      tenantId: "tenant-1",
+      tone: "zinc",
+      description: null,
+    },
+  ]);
+  client.setQueryData(keys.cannedResponses, []);
   render(
     <MacroPreviewLine
       actions={[
@@ -33,7 +51,9 @@ it("describes action targets without exposing identifiers", () => {
         { kind: "snooze", hours: 4 },
       ]}
     />,
+    { wrapper },
   );
+
   for (const text of [
     "Set status: Resolved",
     "Set priority: Urgent",
@@ -42,6 +62,7 @@ it("describes action targets without exposing identifiers", () => {
     "Add label: Finance",
     "Remove label: Label unavailable",
     "Snooze 4 hours",
-  ])
+  ]) {
     expect(screen.getByText(text)).toBeTruthy();
+  }
 });

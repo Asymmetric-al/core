@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 /**
  * Structural checks on the Auth sections of `supabase/config.toml`, which the
@@ -10,22 +10,33 @@ import { describe, expect, it } from "vitest";
  */
 function readConfigSections(): Map<string, Map<string, string>> {
   const source = readFileSync(
-    resolve(process.cwd(), "supabase/config.toml"),
-    "utf8",
+    path.resolve(process.cwd(), "supabase/config.toml"),
+    "utf-8",
   );
-  const sections = new Map<string, Map<string, string>>([["", new Map()]]);
-  let current = sections.get("")!;
+
+  let current = new Map<string, string>();
+  const sections = new Map([["", current]]);
+
   for (const rawLine of source.split(/\r?\n/)) {
     const line = rawLine.trim();
-    const header = line.match(/^\[([^\]]+)\]$/);
+    const header = /^\[([^\]]+)\]$/.exec(line);
+
     if (header) {
       current = new Map();
-      sections.set(header[1]!, current);
+      assert.isDefined(header[1]);
+      sections.set(header[1], current);
       continue;
     }
-    const entry = line.match(/^([a-z_]+)\s*=\s*(.+)$/);
-    if (entry) current.set(entry[1]!, entry[2]!.trim());
+
+    const entry = /^([a-z_]+)\s*=\s*(.+)$/.exec(line);
+
+    if (entry) {
+      assert.isDefined(entry[1]);
+      assert.isDefined(entry[2]);
+      current.set(entry[1], entry[2].trim());
+    }
   }
+
   return sections;
 }
 
@@ -84,19 +95,25 @@ describe("hosted Auth settings captured per project", () => {
   );
 
   it("overrides nothing else for a hosted project", () => {
-    const remoteSections = [...readConfigSections().keys()].filter((name) =>
+    const sections = readConfigSections();
+
+    const remoteSections = [...sections.keys()].filter((name) =>
       name.startsWith("remotes."),
     );
+
     expect(remoteSections.sort()).toEqual([
       "remotes.development",
       "remotes.development.auth.email",
       "remotes.production",
       "remotes.production.auth.email",
     ]);
+
     for (const name of remoteSections.filter((n) =>
       n.endsWith(".auth.email"),
     )) {
-      expect([...readConfigSections().get(name)!.keys()].sort()).toEqual([
+      const values = sections.get(name);
+      assert.isDefined(values);
+      expect([...values.keys()].sort()).toEqual([
         "max_frequency",
         "otp_length",
       ]);

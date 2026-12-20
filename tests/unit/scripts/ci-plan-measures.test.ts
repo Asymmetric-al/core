@@ -3,17 +3,21 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const script = path.resolve("scripts/ci/plan-measures.py");
 const python = process.platform === "win32" ? "python" : "python3";
-it("keeps missing local evidence distinct from a measured zero and counts waits across midnight", () => {
+
+test("keeps missing local evidence distinct from a measured zero and counts waits across midnight", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "plan-measures-"));
+
   try {
     const code =
       'import runpy, sys; from datetime import date; from pathlib import Path; m=runpy.run_path(sys.argv[1]); m["local_measures"](date(2020,1,1),Path(sys.argv[2]))';
+
     const run = () =>
-      spawnSync(python, ["-c", code, script, dir], { encoding: "utf8" });
+      spawnSync(python, ["-c", code, script, dir], { encoding: "utf-8" });
+
     expect(run().stdout).toContain("unavailable");
     mkdirSync(path.join(dir, "handoffs"));
     mkdirSync(path.join(dir, "tmp/push-logs"), { recursive: true });
@@ -35,17 +39,18 @@ it("keeps missing local evidence distinct from a measured zero and counts waits 
   }
 });
 
-it("rejects invalid sample sizes before contacting GitHub", () => {
+test("rejects invalid sample sizes before contacting GitHub", () => {
   const result = spawnSync(
     python,
     [script, "--since", "2026-12-02", "--runs", "0"],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
+
   expect(result.status).toBe(2);
   expect(result.stderr).toContain("positive");
 });
 
-it("uses the first actual gate outcome even when a workflow later passed", () => {
+test("uses the first actual gate outcome even when a workflow later passed", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -57,13 +62,14 @@ it("uses the first actual gate outcome even when a workflow later passed", () =>
     "f.__globals__['pages']=pages",
     "f(date(2026,12,2))",
   ].join("\n");
-  const run = spawnSync(python, ["-c", fixture, script], { encoding: "utf8" });
+
+  const run = spawnSync(python, ["-c", fixture, script], { encoding: "utf-8" });
   expect(run.status).toBe(0);
   expect(run.stdout).toContain("1 of 1 (100.0%)");
   expect(run.stdout).toContain("1 missing/cancelled");
 });
 
-it("counts a cancelled gate with GitHub's job deadline annotation as a failed first attempt", () => {
+test("counts a cancelled gate with GitHub's job deadline annotation as a failed first attempt", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -77,15 +83,17 @@ it("counts a cancelled gate with GitHub's job deadline annotation as a failed fi
     "measure.__globals__['pages']=pages",
     "measure(date(2026,12,2))",
   ].join("\n");
+
   const result = spawnSync(python, ["-c", fixture, script], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
+
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("1 of 1 (100.0%)");
   expect(result.stdout).toContain("1 missing/cancelled");
 });
 
-it("reports the oldest date covered when the gate query hits GitHub's cap", () => {
+test("reports the oldest date covered when the gate query hits GitHub's cap", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -96,15 +104,17 @@ it("reports the oldest date covered when the gate query hits GitHub's cap", () =
     "f.__globals__['pages']=pages",
     "f(date(2026,11,1))",
   ].join("\n");
+
   const result = spawnSync(python, ["-c", fixture, script], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
+
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toMatch(/1,?000/);
   expect(result.stdout).toContain("2026-12-01");
 });
 
-it("excludes rerun waits from the browser-round duration", () => {
+test("excludes rerun waits from the browser-round duration", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -117,9 +127,11 @@ it("excludes rerun waits from the browser-round duration", () => {
     "f.__globals__.update(gh=gh,pages=pages)",
     "f(date(2026,12,1),2)",
   ].join("\n");
+
   const result = spawnSync(python, ["-c", fixture, script], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
+
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toContain("15.0 minutes (1 runs)");
 });

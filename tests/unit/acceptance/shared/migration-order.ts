@@ -10,6 +10,8 @@
  * Its better home is a migration verifier under `scripts/verify/`; it stays
  * in the acceptance suite until one owns it.
  */
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isString } from "../../helpers/workflow-values";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -17,18 +19,24 @@ export const MIGRATIONS = "supabase/migrations";
 const FORWARD = /^\d{14}_.+\.sql$/;
 const version = (file: string) => file.slice(0, 14);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** The base commit in the CI event payload, or undefined when the run has none. */
 export function ciBaseCommit(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
   const file = env.GITHUB_EVENT_PATH;
-  if (!file || !existsSync(file)) return undefined;
-  const event: unknown = JSON.parse(readFileSync(file, "utf8"));
-  if (!isRecord(event)) return undefined;
+
+  if (!file || !existsSync(file)) {
+    return undefined;
+  }
+
+  const event: unknown = JSON.parse(readFileSync(file, "utf-8"));
+
+  if (!isRecord(event)) {
+    return undefined;
+  }
+
   let sha: unknown;
+
   if (env.GITHUB_EVENT_NAME === "pull_request") {
     const pr = event.pull_request;
     const base = isRecord(pr) ? pr.base : undefined;
@@ -37,7 +45,8 @@ export function ciBaseCommit(
     const group = event.merge_group;
     sha = isRecord(group) ? group.base_sha : undefined;
   }
-  return typeof sha === "string" && sha !== "" ? sha : undefined;
+
+  return isString(sha) && sha !== "" ? sha : undefined;
 }
 
 /**
@@ -48,13 +57,15 @@ export function migrationsAt(commit: string, cwd?: string): string[] {
   const r = spawnSync(
     "git",
     ["ls-tree", "-z", "--name-only", `${commit}:${MIGRATIONS}`],
-    { cwd, encoding: "utf8" },
+    { cwd, encoding: "utf-8" },
   );
+
   if (r.status !== 0) {
     throw new Error(
       `cannot list ${MIGRATIONS} at base ${commit} (the checkout needs fetch-depth: 0): ${r.stderr.trim()}`,
     );
   }
+
   // -z prints each name verbatim and NUL-terminated; without it git quotes a
   // name with a non-ASCII or special character, which FORWARD then rejects.
   return r.stdout.split("\0").filter(Boolean);
@@ -70,7 +81,11 @@ export function outOfOrderMigrations(
 ): string[] {
   const base = onBase.filter((f) => FORWARD.test(f));
   const newest = base.map(version).sort().at(-1);
-  if (newest === undefined) return [];
+
+  if (newest === undefined) {
+    return [];
+  }
+
   return local
     .filter((f) => FORWARD.test(f) && !base.includes(f))
     .filter((f) => version(f) <= newest)

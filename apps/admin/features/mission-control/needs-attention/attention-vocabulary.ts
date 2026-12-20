@@ -12,9 +12,14 @@ type AttentionBadgeVariant = NonNullable<
   ComponentProps<typeof Badge>["variant"]
 >;
 
+export type AttentionPresentation = {
+  label: string;
+  variant: AttentionBadgeVariant;
+};
+
 export const ATTENTION_URGENCY: Record<
   AttentionUrgency,
-  { label: string; variant: AttentionBadgeVariant }
+  AttentionPresentation
 > = {
   // Solid: the subtle variant's neutral text read weaker than High's amber.
   critical: { label: "Critical", variant: "destructive" },
@@ -30,13 +35,11 @@ function isAttentionUrgency(value: string): value is AttentionUrgency {
  * An urgency the vocabulary does not know yet shows as itself, so a new
  * stored value is never passed off as "Normal".
  */
-export function attentionUrgency(value: string): {
-  label: string;
-  variant: AttentionBadgeVariant;
-} {
+export function attentionUrgency(value: string): AttentionPresentation {
   if (isAttentionUrgency(value)) {
     return ATTENTION_URGENCY[value];
   }
+
   return {
     label: value.charAt(0).toUpperCase() + value.slice(1),
     variant: "outline",
@@ -60,11 +63,13 @@ export function followUpLink(item: {
       label: "Open contribution",
     };
   }
+
   if (item.donorId) {
     return {
       href: `/crm?donor=${encodeURIComponent(item.donorId)}`,
       label: "Open donor",
     };
   }
+
   return null;
 }

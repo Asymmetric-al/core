@@ -32,7 +32,6 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { assertReviewedSkillFileModes } from "./lib/skill-file-modes.mjs";
 import {
   annotateSecretScannerMentions,
@@ -45,23 +44,28 @@ import {
   assertSecurityAuditSource,
 } from "./lib/security-audit-source.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..");
 
 const canonicalRoot = path.join(repoRoot, "docs", "ai", "skills");
 const skillsLockPath = path.join(repoRoot, "skills-lock.json");
+
 const lastReviewed =
   process.env.SKILLS_REFRESH_DATE?.trim() ||
   new Date().toISOString().slice(0, 10);
+
 const SAFE_CANONICAL_SKILL_DIR_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CORE_OVERLAY_START = "<!-- CORE-OVERLAY-START -->";
 const CORE_OVERLAY_END = "<!-- CORE-OVERLAY-END -->";
 const ASK_MATT_MAIN_FLOW_HEADING = "## The main flow: idea → ship";
 const ASK_MATT_MAIN_FLOW_STEP_TWO = "2. **Branch";
+
 const GRILL_UPSTREAM_DESCRIPTION =
   "description: Use when starting or reviewing a complex implementation where the user wants an agent to interrogate the plan against docs/source evidence, surface unknown unknowns, and avoid rushing into build mode. Combines docs-grounded grilling with a map-vs-territory unknowns pass.";
+
 const GRILL_CORE_DESCRIPTION =
   "description: Use only when the user explicitly invokes grill-for-unknowns or asks for a map-vs-territory unknowns pass, blindspot discovery, unknown-known prototypes, or a subagent launch packet before implementation.";
+
 const GRILL_REVIEWED_VERSION = "0.1.3";
 const MATT_POCOCK_LINEAGE_COMMIT = "391a2701dd948f94f56a39f7533f8eea9a859c87";
 
@@ -81,6 +85,7 @@ const emilKowalskiSkillNames = [
   "review-animations",
   "write-swift",
 ];
+
 const EMIL_EXPLICIT_ONLY_SKILLS = new Set([
   "animate",
   "animate-expo",
@@ -92,8 +97,10 @@ const EMIL_EXPLICIT_ONLY_SKILLS = new Set([
   "review-animations",
   "write-swift",
 ]);
+
 const ASK_SONNER_UPSTREAM_TOASTER_IMPORT =
   'import { Toaster } from "sonner"; // once, in layout';
+
 const ASK_SONNER_CORE_TOASTER_IMPORT =
   'import { Toaster } from "@asym/ui/components/shadcn/sonner"; // already mounted in Core layouts';
 
@@ -256,11 +263,9 @@ const githubUpstreamGroups = [
       return "skills/security-audit/";
     },
     sourceUrlForSkill() {
-      return (
-        "https://github.com/cloudflare/security-audit-skill/tree/" +
-        SECURITY_AUDIT_REVIEWED_COMMIT +
-        "/skills/security-audit"
-      );
+      return `https://github.com/cloudflare/security-audit-skill/tree/${
+        SECURITY_AUDIT_REVIEWED_COMMIT
+      }/skills/security-audit`;
     },
     skillExtraCopies: {
       "security-audit": [{ from: "LICENSE", to: "references/LICENSE.md" }],
@@ -1494,7 +1499,7 @@ async function readCoreOverlay(targetRoot) {
   const skillPath = path.join(targetRoot, "SKILL.md");
 
   try {
-    const content = await readFile(skillPath, "utf8");
+    const content = await readFile(skillPath, "utf-8");
     const startIndex = content.indexOf(CORE_OVERLAY_START);
     const endMarkerIndex = content.indexOf(CORE_OVERLAY_END);
 
@@ -1513,15 +1518,18 @@ async function readCoreOverlay(targetRoot) {
     }
 
     const endIndex = endMarkerIndex + CORE_OVERLAY_END.length;
+
     return content.slice(startIndex, endIndex);
   } catch (error) {
     const errorCode =
       typeof error === "object" && error !== null && "code" in error
         ? String(error.code)
         : "";
+
     if (errorCode === "ENOENT") {
       return null;
     }
+
     throw error;
   }
 }
@@ -1542,7 +1550,9 @@ function findAskMattMainFlowOverlayRange(content) {
     headingIndex + ASK_MATT_MAIN_FLOW_HEADING.length,
     stepTwoIndex,
   );
+
   const firstItemMatch = /\n1\. /.exec(between);
+
   const insertStart =
     firstItemMatch && firstItemMatch.index !== undefined
       ? headingIndex + ASK_MATT_MAIN_FLOW_HEADING.length + firstItemMatch.index
@@ -1553,6 +1563,7 @@ function findAskMattMainFlowOverlayRange(content) {
 
 async function restoreAskMattCoreOverlay(skillPath, content, overlay) {
   const range = findAskMattMainFlowOverlayRange(content);
+
   if (!range) {
     throw new Error(
       `Unable to locate Ask Matt main-flow overlay anchor in ${path.relative(repoRoot, skillPath)}`,
@@ -1564,7 +1575,7 @@ async function restoreAskMattCoreOverlay(skillPath, content, overlay) {
   await writeFile(
     skillPath,
     `${before}\n\n${overlay.trim()}\n${after}`,
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -1574,7 +1585,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = await readFile(skillPath, "utf8");
+  const content = await readFile(skillPath, "utf-8");
 
   const startIndex = content.indexOf(CORE_OVERLAY_START);
   const endMarkerIndex = content.indexOf(CORE_OVERLAY_END);
@@ -1592,6 +1603,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
 
     const endIndex = endMarkerIndex + CORE_OVERLAY_END.length;
     const sourceOverlay = content.slice(startIndex, endIndex);
+
     if (sourceOverlay.trim() === overlay.trim()) {
       return;
     }
@@ -1603,6 +1615,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
 
   if (skillName === "ask-matt") {
     await restoreAskMattCoreOverlay(skillPath, content, overlay);
+
     return;
   }
 
@@ -1611,18 +1624,23 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     // Core's controlling instructions must precede the workflow, never land
     // inside the first example spec's fenced heading.
     const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(content);
-    if (!frontmatter)
+
+    if (!frontmatter) {
       throw new Error(`OpenSpec skill requires frontmatter: ${skillName}`);
+    }
+
     const after = content.slice(frontmatter[0].length).trimStart();
     await writeFile(
       skillPath,
       `${frontmatter[0]}\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
+
     return;
   }
 
   const headingMatch = /^# .+$/m.exec(content);
+
   if (headingMatch && headingMatch.index !== undefined) {
     const headingEnd = headingMatch.index + headingMatch[0].length;
     const before = content.slice(0, headingEnd).trimEnd();
@@ -1630,19 +1648,22 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     await writeFile(
       skillPath,
       `${before}\n\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
+
     return;
   }
 
   const frontmatterMatch = /^---\n[\s\S]*?\n---\n/.exec(content);
+
   if (frontmatterMatch && frontmatterMatch.index === 0) {
     const after = content.slice(frontmatterMatch[0].length).replace(/^\n*/, "");
     await writeFile(
       skillPath,
       `${frontmatterMatch[0]}\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
+
     return;
   }
 
@@ -1657,21 +1678,25 @@ async function readPreservedFiles(targetRoot, preserve) {
       try {
         const content = await readFile(
           path.join(targetRoot, relativePath),
-          "utf8",
+          "utf-8",
         );
+
         return [relativePath, content];
       } catch (error) {
         const errorCode =
           typeof error === "object" && error !== null && "code" in error
             ? String(error.code)
             : "";
+
         if (errorCode === "ENOENT") {
           return null;
         }
+
         throw error;
       }
     }),
   );
+
   return entries.filter(Boolean);
 }
 
@@ -1679,12 +1704,13 @@ async function restorePreservedFiles(targetRoot, preservedFiles) {
   for (const [relativePath, content] of preservedFiles) {
     const targetPath = path.join(targetRoot, relativePath);
     await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, content, "utf8");
+    await writeFile(targetPath, content, "utf-8");
   }
 }
 
 function annotateEmilDesignEngineeringFormsControls(content) {
   const lines = content.split("\n");
+
   const helperHeadingIndex = lines.findIndex(
     (line) => line.trim() === "### Input Types",
   );
@@ -1693,6 +1719,7 @@ function annotateEmilDesignEngineeringFormsControls(content) {
     const codeFenceStart = lines.findIndex(
       (line, index) => index > helperHeadingIndex && line.trim() === "```html",
     );
+
     const codeFenceEnd =
       codeFenceStart === -1
         ? -1
@@ -1702,6 +1729,7 @@ function annotateEmilDesignEngineeringFormsControls(content) {
 
     if (codeFenceStart !== -1 && codeFenceEnd !== -1) {
       const inputLineIndexes = [];
+
       for (let index = codeFenceStart + 1; index < codeFenceEnd; index += 1) {
         if (lines[index].trim().startsWith("<input ")) {
           inputLineIndexes.push(index);
@@ -1717,6 +1745,7 @@ function annotateEmilDesignEngineeringFormsControls(content) {
           idx, // pragma: allowlist secret
         ) => lines[idx].includes('type="password"'), // pragma: allowlist secret
       );
+
       if (
         credentialTypeLineIndex !== undefined && // pragma: allowlist secret
         !lines[credentialTypeLineIndex].includes("// pragma: allowlist secret")
@@ -1745,6 +1774,7 @@ function normalizeImproveAnimationsPlanTemplate(content, templatePath) {
   const innerOpenCount = normalized.match(/^```css$/gm)?.length ?? 0;
   const innerCloseCount = normalized.match(/^```$/gm)?.length ?? 0;
   const hasOuterOpen = normalized.includes("\n````markdown\n");
+
   const hasOuterClose = normalized.includes(
     "\n````\n\n## Notes for the plan author",
   );
@@ -1763,8 +1793,30 @@ function normalizeImproveAnimationsPlanTemplate(content, templatePath) {
   return normalized;
 }
 
+async function listFilesRecursively(rootDir, currentDir = rootDir) {
+  const entries = await readdir(currentDir, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const absolutePath = path.join(currentDir, entry.name);
+
+    if (entry.isDirectory()) {
+      files.push(...(await listFilesRecursively(rootDir, absolutePath)));
+    } else if (entry.isFile()) {
+      files.push(absolutePath);
+    } else {
+      throw new UnsafeSkillSourceError(
+        `Refusing non-regular skill entry: ${absolutePath}`,
+      );
+    }
+  }
+
+  return files;
+}
+
 async function annotateSecretScannerMentionsInTree(targetRoot) {
   const files = await listFilesRecursively(targetRoot);
+
   for (const filePath of files) {
     if (
       SECRET_SCANNER_SKIP_SUFFIXES.has(path.extname(filePath).toLowerCase())
@@ -1773,8 +1825,9 @@ async function annotateSecretScannerMentionsInTree(targetRoot) {
     }
 
     let original;
+
     try {
-      original = await readFile(filePath, "utf8");
+      original = await readFile(filePath, "utf-8");
     } catch {
       continue;
     }
@@ -1784,19 +1837,37 @@ async function annotateSecretScannerMentionsInTree(targetRoot) {
     }
 
     const patched = annotateSecretScannerMentions(original, filePath);
+
     if (patched !== original) {
-      await writeFile(filePath, patched, "utf8");
+      await writeFile(filePath, patched, "utf-8");
     }
   }
+}
+
+function whitespaceFlexiblePattern(value) {
+  return new RegExp(
+    value
+      .trim()
+      .split(/\s+/u)
+      .map((part) => part.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+      .join("\\s+")
+      .replaceAll("\\s+>", "\\s*>"),
+    "u",
+  );
 }
 
 function findCompatibilitySearch(content, search, cursor) {
   if (typeof search === "string") {
     const index = content.indexOf(search, cursor);
-    if (index !== -1) return { index, length: search.length };
+
+    if (index !== -1) {
+      return { index, length: search.length };
+    }
+
     // Prettier can realign a table after a reviewed cell changes. Require the
     // same escaped source words while tolerating formatting whitespace.
     const match = whitespaceFlexiblePattern(search).exec(content.slice(cursor));
+
     return match
       ? { index: cursor + match.index, length: match[0].length }
       : null;
@@ -1806,21 +1877,10 @@ function findCompatibilitySearch(content, search, cursor) {
   const matcher = new RegExp(search.source, `${flags}g`);
   matcher.lastIndex = cursor;
   const match = matcher.exec(content);
+
   return match === null
     ? null
     : { index: match.index, length: match[0].length };
-}
-
-function whitespaceFlexiblePattern(value) {
-  return new RegExp(
-    value
-      .trim()
-      .split(/\s+/u)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
-      .join("\\s+")
-      .replaceAll("\\s+>", "\\s*>"),
-    "u",
-  );
 }
 
 function applyCompatibilityReplacement(content, search, replacement) {
@@ -1873,18 +1933,20 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const rawContent = await readFile(skillPath, "utf8");
+  const rawContent = await readFile(skillPath, "utf-8");
   const content = rawContent.replaceAll("\r\n", "\n");
+
   const rewritten = content.replace(
     /import \{ Toaster \} from ["']sonner["'];[^\n]*/,
     ASK_SONNER_CORE_TOASTER_IMPORT,
   );
 
   if (rewritten !== content) {
-    await writeFile(skillPath, rewritten, "utf8");
+    await writeFile(skillPath, rewritten, "utf-8");
   }
 
-  const nextContent = rewritten !== content ? rewritten : content;
+  const nextContent = rewritten === content ? content : rewritten;
+
   if (
     nextContent.includes(ASK_SONNER_UPSTREAM_TOASTER_IMPORT) ||
     /import \{ Toaster \} from ["']sonner["']/.test(nextContent)
@@ -1901,19 +1963,31 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
   }
 }
 
+function getTopLevelFrontmatterLine(frontmatter, key) {
+  const prefix = `${key}:`;
+
+  const matchingLines = frontmatter
+    .split("\n")
+    .filter((line) => line.startsWith(prefix));
+
+  return matchingLines.length === 1 ? matchingLines[0] : null;
+}
+
 async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   if (!EMIL_EXPLICIT_ONLY_SKILLS.has(skillName)) {
     return;
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = (await readFile(skillPath, "utf8")).replaceAll("\r\n", "\n");
+  const content = (await readFile(skillPath, "utf-8")).replaceAll("\r\n", "\n");
   const lines = content.split("\n");
+
   if (lines[0] !== "---") {
     return;
   }
 
   const closingDelimiterIndex = lines.indexOf("---", 1);
+
   if (closingDelimiterIndex === -1) {
     throw new Error(
       `Unterminated YAML frontmatter in ${path.relative(repoRoot, skillPath)}`,
@@ -1921,10 +1995,12 @@ async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   }
 
   const frontmatter = lines.slice(1, closingDelimiterIndex).join("\n");
+
   const invocationLine = getTopLevelFrontmatterLine(
     frontmatter,
     "disable-model-invocation",
   );
+
   if (invocationLine === "disable-model-invocation: true") {
     return;
   }
@@ -1936,7 +2012,7 @@ async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   }
 
   lines.splice(closingDelimiterIndex, 0, "disable-model-invocation: true");
-  await writeFile(skillPath, lines.join("\n"), "utf8");
+  await writeFile(skillPath, lines.join("\n"), "utf-8");
 }
 
 async function ensureGitGuardrailsFailClosed(skillName, targetRoot) {
@@ -1948,6 +2024,7 @@ async function ensureGitGuardrailsFailClosed(skillName, targetRoot) {
     repoRoot,
     "scripts/refresh-overlays/git-guardrails-block-dangerous-git.sh",
   );
+
   const hookPath = path.join(targetRoot, "scripts", "block-dangerous-git.sh");
   await mkdir(path.dirname(hookPath), { recursive: true });
   await cp(overlayPath, hookPath);
@@ -1959,297 +2036,40 @@ async function ensureOpenSpecWrapperPermission(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = (await readFile(skillPath, "utf8")).replaceAll("\r\n", "\n");
+  const content = (await readFile(skillPath, "utf-8")).replaceAll("\r\n", "\n");
   const lines = content.split("\n");
   const end = lines.indexOf("---", 1);
+
   const permissions = lines
     .slice(1, end)
     .filter((line) => line.startsWith("allowed-tools:"));
+
   const value = permissions[0]?.match(/^allowed-tools:\s+([A-Za-z].*)$/)?.[1];
+
   if (lines[0] !== "---" || end < 1 || permissions.length !== 1 || !value) {
     throw new Error(
       `Unsupported OpenSpec allowed-tools frontmatter in ${path.relative(repoRoot, skillPath)}; review upstream permissions before refreshing.`,
     );
   }
+
   if (/(?:^|,\s*)Bash\(bun:\*\)(?=,|$)/.test(value)) {
     return;
   }
 
   lines[lines.indexOf(permissions[0])] = `${permissions[0]}, Bash(bun:*)`;
-  await writeFile(skillPath, lines.join("\n"), "utf8");
-}
-
-async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
-  if (!openspecSkillNames.includes(skillName)) return;
-  const skillPath = path.join(targetRoot, "SKILL.md");
-  let content = await readFile(skillPath, "utf8");
-  content = content.replace(
-    /\*\*Store selection:\*\*[\s\S]*?do not let a command create it\.\n/,
-    "**Project check:** Before writing, run `bun run openspec -- list --json` and confirm the root is the Core checkout containing its local `openspec/` tree. A missing root, Store declaration, or external root is a configuration error: stop before writing and report it. Do not initialize a root or select an external Store.\n",
-  );
-  content = content
-    .replaceAll(
-      ', and append `--store "<id>"` only for a registered standalone store',
-      "",
-    )
-    .replaceAll(" (same `--store` rule)", "")
-    .replaceAll(" (with `--store <id>` when applicable)", "")
-    .replaceAll(
-      ' (append the confirmed `--store "<id>"` only for a registered standalone store)',
-      "",
-    )
-    .replaceAll(
-      " Keep the selected `--store <id>` on every applicable follow-up `status` and `instructions` command.",
-      "",
-    )
-    .replaceAll(" Keep the selected store on any follow-up command.", "")
-    .replace(
-      /^   Run `openspec context --json`[^\n]+$/m,
-      "   Run `bun run openspec -- context --json` from the Core checkout and confirm `root.path` identifies that checkout containing `openspec/`. Stop before writing on a missing, external, or Store-backed root or any context error; report the error without initializing or selecting another root.",
-    )
-    .replace(
-      /^   - Asks to "show workflows"[^\n]+$/m,
-      '   - Asks to "show workflows" or asks "what workflows" exist → use Core\'s existing `spec-driven` schema and selected workflows; do not enable custom schemas or additional workflows.',
-    )
-    .replace(
-      /^   Choose one schema form below\. If a registered store[^\n]+$/m,
-      "   Use Core's existing `spec-driven` schema with the local pinned wrapper below.",
-    );
-  if (skillName === "openspec-explore") {
-    content = content.replace(
-      " (with `--store <id>` for a selected store)",
-      "",
-    );
-  }
-  if (skillName === "openspec-propose") {
-    content = content
-      .replace(
-        /^   Run `openspec instructions create --json` from the current working directory[^\n]+$/m,
-        "   Run `bun run openspec -- instructions create --json` from the Core checkout and confirm its repository-local root. On a missing or invalid root, report the error and stop before creating files.",
-      )
-      .replace(
-        /   Use the configured default schema unless[\s\S]*?   Otherwise, omit `--schema` to preserve the configured default\./,
-        "   Core uses the configured `spec-driven` schema for every change.",
-      )
-      .replace(
-        /   Using an explicitly requested schema:\n[\s\S]*?   ```\n\n   This creates/,
-        "   This creates",
-      );
-  }
-  if (skillName === "openspec-archive-change") {
-    content = content
-      .replace(
-        /   Keep the same selected-root flags on this command\. This lookup is advisory and[\s\S]*?   Do not report an error and do not stop\./,
-        "   Core requires the pinned CLI archive inputs. If the lookup fails or returns invalid JSON, report the failure and stop before syncing specs or moving the change.",
-      )
-      .replaceAll(
-        "   - Ask the user to confirm they want to proceed\n   - Proceed if user confirms",
-        "   - Stop before syncing or archiving. Leave the change active and report the incomplete work.",
-      )
-      .replace(
-        "- Don't block archive on warnings - just inform and confirm",
-        "- Report accepted warnings and follow-ups. Unmerged work, incomplete tasks or artifacts, and unresolved critical findings block archive.",
-      )
-      .replace(
-        'explain why and offer only "Archive without syncing", "Cancel"',
-        "report the blockers and stop before writing or archiving",
-      )
-      .replace(
-        '"Sync now (recommended)", "Archive without syncing", "Cancel"',
-        '"Sync now", "Cancel"',
-      )
-      .replace(
-        '"Archive without syncing" or "Archive now"',
-        '"Archive now" (all deltas already synced)',
-      )
-      .replace(
-        "inline if that skill is installed, or otherwise perform the delta-to-main-spec merge inline yourself (an agent-driven intelligent merge either way)",
-        "inline (stop before writing if the required skill is unavailable)",
-      )
-      .replace(
-        "inline if that skill is installed, or otherwise perform the delta-to-main-spec merge inline yourself (agent-driven either way)",
-        "inline and wait for it to finish",
-      )
-      .replace(
-        "When you merge inline because the sync skill is not installed, keep its safeguards.",
-        "Preserve the sync safeguards.",
-      )
-      .replace(
-        "Note about any warnings (incomplete artifacts/tasks)",
-        "Accepted warnings and separately tracked follow-ups",
-      )
-      .replace(
-        '"No delta specs" or "Sync skipped"',
-        '"No delta specs" or "Already synchronized"',
-      )
-      .replace(
-        /^<"All artifacts complete\..*Archived with 2 incomplete tasks"\)>$/m,
-        "<Report completed tasks, applicable artifacts and accepted warnings.>",
-      )
-      .replace(
-        "**If `totalTasks` is zero:** Proceed without a task-related warning.",
-        '**Confirm the tracking state before every archive:** Run `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. For a schema that explicitly disables tracking, record its status and rely on independent whole-change verification. On a blocked, missing, contradictory or unreadable result, leave the change active and stop before syncing or moving it.',
-      );
-  }
-  if (skillName === "openspec-apply-change") {
-    content = content
-      .replace(
-        "   **Handle states:**",
-        "   **Handle states:**\n   - On every Apply instructions read, including resume and final status, require a successful command and valid Apply JSON for the selected change. If the read fails, required state or progress is missing, or `lifecycleError` is present, stop before any lifecycle action, edit or completion claim. Report the failure (including `issues` and `fix` when provided). Resume from Step 3 with fresh valid instructions after correction.",
-      )
-      .replace(
-        /^   - If `state: "all_done"`:.*$/m,
-        '   - If `state: "all_done"` after the checks above, read every `contextFiles` path first. If any is unavailable, stop and report it. Report the tracked completion and suggest review or verification. Skip `lifecycle.before`, handle `lifecycle.completed` once when configured and end this Apply run here.',
-      )
-      .replace(
-        "Ignore `lifecycle` and `lifecycleError` on these reruns. Lifecycle actions come only from the Step 3 read.",
-        "Apply the Step 3 validity and error checks on every rerun, before further edits or actions. Keep the run’s lifecycle actions from Step 3. If the current lifecycle instructions differ, stop and resume from a fresh Step 3 read; report any actions already handled.",
-      )
-      .replace(
-        /^   - If all done \(the latest apply response[^\n]+$/m,
-        '   - Before reporting completion, read fresh Apply instructions for the same change. If the read fails, the JSON or required data is invalid, `lifecycleError` is present, or the lifecycle instructions differ from Step 3, stop without handling completed actions. Report the error and obtain fresh valid instructions on resume. For Core’s tracked schema, require `state: "all_done"`. A remaining task means the whole change is still active. Only after verifying completion, handle `lifecycle.completed` once using the Step 3 instructions and suggest review or verification.',
-      )
-      .replace(
-        "For each pending task:",
-        "For each pending task in the authorized scope:",
-      )
-      .replace(
-        "   - Continue to next task",
-        "   - Continue to the next in-scope task. When the assigned slice is finished, report its evidence and the remaining task IDs.",
-      );
-  }
-  if (skillName === "openspec-verify-change") {
-    content = content
-      .replace(
-        "   Create a report structure with three dimensions:",
-        "   Define the verification scope before scoring. For an assigned slice, include only the named task IDs and their necessary dependencies. Read the full governing context and map those tasks to the effective requirements, binding contract clauses, scenarios, design decisions and consumers they affect. Identify unrelated work separately. Missing or ambiguous scope mappings are not verified. For a whole-change review, include every task and effective requirement.\n\n   Create a report structure with three dimensions:",
-      )
-      .replace(
-        /   - Report complete vs total tasks from `progress`\.[\s\S]*?Mark as done if already implemented"/,
-        "   - For a whole-change review, every remaining task is CRITICAL. Report `progress` totals and incomplete checkboxes without descriptions. For an assigned slice, count selected tasks and dependencies, mark each incomplete in-scope task CRITICAL, and list unrelated unchecked tasks as remaining parent work. Show the parent's `progress` separately. If a selected task cannot be located or an unidentified checkbox could belong to it, mark the slice check not verified.",
-      )
-      .replace(
-        "If `unavailableTrackingFiles` is nonempty, mark **Task Completion** as not verified and include every unavailable path and reason.",
-        "If `unavailableTrackingFiles` is nonempty, list every unavailable path and reason. Mark whole-change Task Completion not verified. In a slice, mark Task Completion not verified if an unavailable file could affect any selected task or dependency.",
-      )
-      .replace(
-        "The section decides what the check looks for.",
-        "Retain only the requirements and scenarios mapped to the verification scope for all subsequent checks and counts. Identify uncovered or ambiguous obligations explicitly. A partially covered requirement can support only a scoped verdict. The section decides what the check looks for.",
-      )
-      .replace(
-        "For each ADDED or MODIFIED requirement from delta specs",
-        "For each in-scope ADDED or MODIFIED requirement from delta specs",
-      )
-      .replace(
-        "For each scenario under an ADDED or MODIFIED",
-        "For each in-scope scenario under an ADDED or MODIFIED",
-      )
-      .replace(
-        "     - Extract key decisions",
-        "     - Extract the in-scope decisions",
-      )
-      .replace("      - Incomplete tasks", "      - Incomplete in-scope tasks")
-      .replace(
-        /   - If CRITICAL issues: "X critical issue\(s\) found\.[\s\S]*?   - Include the suggestion count when nonzero in every final assessment\./,
-        "   - Report critical findings, warnings and suggestions with their counts. For every missing or skipped applicable check, name the check and its reason and limit the verdict to the checks that ran.\n   - When all applicable checks passed, report `Technical verification passed for the assigned slice` with its task IDs, or `Technical verification passed for the whole change` for a whole-change review. List any accepted warnings or follow-ups. Neither verdict authorizes synchronization or archiving. Archive evaluates merge and acceptance separately on the accepted target branch.",
-      );
-  }
-  if (skillName === "openspec-sync-specs") {
-    content = content
-      .replace(
-        "3. **Find delta specs**",
-        '   Complete the whole-change acceptance check in the Core workflow above before selecting any delta paths. For standalone Sync, use this status result for required artifacts and `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. If the schema explicitly disables tracking, document that and rely on independent whole-change verification. Check the accepted target revision, strict validation, verification and critical findings. If Archive already checked the same change and revision, reuse that evidence. On incomplete, invalid, missing or stale evidence, leave durable specs untouched. A selected subset limits the writes only.\n\n3. **Find delta specs**',
-      )
-      .replace(
-        "archive when implementation is complete.",
-        "use the Archive workflow when closing this accepted change.",
-      );
-  }
-  if (skillName === "openspec") {
-    content = content.replace(
-      /^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|[^\S\n]*\n/gm,
-      (row, destination) =>
-        openspecSkillNames.includes(destination) ? row : "",
-    );
-    content = content.replace(
-      /^- A change usually goes:.*$/m,
-      "- Explore as needed, propose the change, then apply the assigned work. Before synchronizing or archiving, confirm the full implementation has merged, independent whole-change verification and required checks passed, and the change is accepted. Use the Archive workflow to reconcile the durable specs and move the accepted change into `openspec/changes/archive/`.",
-    );
-    const missingSkillReplacement =
-      "- If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.\n- For planning one artifact at a time or a guided first run, explain the supported workflow and offer `openspec-explore` for guidance or `openspec-propose` for a complete proposal. To fast-forward a new plan, use `openspec-propose`; to revise an existing plan, use `openspec-update-change`. For a bulk archive request, explain that Core can archive one named, accepted change at a time through `openspec-archive-change`. Confirm the alternative if it changes the requested scope.\n- Use the curated refresh process only if a skill listed in the table is missing from its canonical or runtime tree. In that case stop at the missing step and report the installation drift.";
-    const missingSkillPattern =
-      /^- If the required skill is unavailable, stop at that step and tell the user which skill to add using `openspec config profile`, then `openspec update`\. Do not substitute another workflow unless the user explicitly requests an alternative\.$/m;
-    if (!missingSkillPattern.test(content)) {
-      throw new Error(
-        "Unsupported OpenSpec router missing-skill block in openspec/SKILL.md; reconcile Core policy before refreshing.",
-      );
-    }
-    content = content.replace(missingSkillPattern, missingSkillReplacement);
-
-    const noOpenSpecPattern =
-      /^If you picked this skill yourself and `openspec list --json` reports `"root": null`, set OpenSpec aside and answer the request normally\. If the user asked for OpenSpec, offer to set it up with `openspec init`\.$/m;
-    if (!noOpenSpecPattern.test(content)) {
-      throw new Error(
-        "Unsupported OpenSpec router setup block in openspec/SKILL.md; reconcile Core policy before refreshing.",
-      );
-    }
-    content = content.replace(
-      noOpenSpecPattern,
-      'Run `bun run openspec -- list --json` from the Core checkout and confirm `root.path` identifies this repository containing `openspec/`. If `"root": null` is reported, treat it as a checkout or configuration error and stop: never run `openspec init` against this customized repository.',
-    );
-
-    await reconcileOpenSpecRouterReferences(targetRoot);
-  }
-  if (skillName === "openspec-update-change") {
-    content = content.replace(
-      "If the user means the openspec update CLI command, which refreshes generated files, run that command instead.",
-      "Requests for the openspec update CLI must use Core's repository-safe refresh workflow; never run the updater against this customized checkout.",
-    );
-    content = content.replace(
-      "Everything done and implemented -> Review the completed work, then ask to archive this change.",
-      "Everything done and implemented -> Review the completed work. Once merged and accepted, use `openspec-archive-change`.",
-    );
-  }
-  if (
-    (skillName === "openspec-verify-change" &&
-      /Ready for archive|Add CRITICAL issue for each listed incomplete task/.test(
-        content,
-      )) ||
-    (skillName === "openspec-archive-change" &&
-      /Archive without syncing|Proceed without a task-related warning|a failed lookup must never block archiving|Proceed if user confirms/.test(
-        content,
-      ))
-  ) {
-    throw new Error(
-      `Unsupported OpenSpec completion guidance in ${skillName}; reconcile Core's verification scope and acceptance checks before refreshing.`,
-    );
-  }
-  if (
-    /--store|openspec store list|run that command instead|install it with `openspec config profile`|offer to set it up with `openspec init`/.test(
-      content,
-    )
-  )
-    throw new Error(
-      `Unsupported OpenSpec routing in ${skillName}; reconcile Core's local-only workflow before refreshing.`,
-    );
-  // Make the upstream inline and fenced command examples runnable from Core.
-  content = content.replace(
-    /(^[ \t]*|`)openspec (?=(?:list|show|status|instructions|context|new|lifecycle|validate|schemas|archive|templates)\b)/gm,
-    "$1bun run openspec -- ",
-  );
-  content = await formatSource(skillPath, content, "managed");
-  await writeFile(skillPath, content, "utf8");
+  await writeFile(skillPath, lines.join("\n"), "utf-8");
 }
 
 async function reconcileOpenSpecRouterReferences(targetRoot) {
   const answersPath = path.join(targetRoot, "references", "answers.md");
+
   const wherePath = path.join(
     targetRoot,
     "references",
     "where-things-stand.md",
   );
 
-  let answers = (await readFile(answersPath, "utf8")).replaceAll("\r\n", "\n");
+  let answers = (await readFile(answersPath, "utf-8")).replaceAll("\r\n", "\n");
   answers = answers
     .replace(
       "(`openspec <command> --help`)",
@@ -2311,6 +2131,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
       '`bun run openspec -- feedback "<message>"`',
     );
   answers = await formatSource(answersPath, answers, "managed");
+
   if (
     /--store|openspec store|`openspec (?:list|status|show|validate|view|doctor|feedback|schemas|templates)|Set up a project|Refresh the skills after upgrading/.test(
       answers,
@@ -2330,9 +2151,10 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
       "Unsupported OpenSpec content remained in openspec/references/answers.md; reconcile Core policy before refreshing.",
     );
   }
-  await writeFile(answersPath, answers, "utf8");
 
-  let where = (await readFile(wherePath, "utf8")).replaceAll("\r\n", "\n");
+  await writeFile(answersPath, answers, "utf-8");
+
+  let where = (await readFile(wherePath, "utf-8")).replaceAll("\r\n", "\n");
   where = where
     .replaceAll("`openspec ", "`bun run openspec -- ")
     .replace(
@@ -2340,6 +2162,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
       "- Core uses only the repository-local `openspec/` tree; external Stores are not enabled.",
     );
   where = await formatSource(wherePath, where, "managed");
+
   if (
     /--store|openspec store|`openspec /.test(where) ||
     !where.includes(
@@ -2350,7 +2173,291 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
       "Unsupported OpenSpec content remained in openspec/references/where-things-stand.md; reconcile Core policy before refreshing.",
     );
   }
-  await writeFile(wherePath, where, "utf8");
+
+  await writeFile(wherePath, where, "utf-8");
+}
+
+async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
+  if (!openspecSkillNames.includes(skillName)) {
+    return;
+  }
+
+  const skillPath = path.join(targetRoot, "SKILL.md");
+  let content = await readFile(skillPath, "utf-8");
+  content = content.replace(
+    /\*\*Store selection:\*\*[\s\S]*?do not let a command create it\.\n/,
+    "**Project check:** Before writing, run `bun run openspec -- list --json` and confirm the root is the Core checkout containing its local `openspec/` tree. A missing root, Store declaration, or external root is a configuration error: stop before writing and report it. Do not initialize a root or select an external Store.\n",
+  );
+  content = content
+    .replaceAll(
+      ', and append `--store "<id>"` only for a registered standalone store',
+      "",
+    )
+    .replaceAll(" (same `--store` rule)", "")
+    .replaceAll(" (with `--store <id>` when applicable)", "")
+    .replaceAll(
+      ' (append the confirmed `--store "<id>"` only for a registered standalone store)',
+      "",
+    )
+    .replaceAll(
+      " Keep the selected `--store <id>` on every applicable follow-up `status` and `instructions` command.",
+      "",
+    )
+    .replaceAll(" Keep the selected store on any follow-up command.", "")
+    .replace(
+      /^ {3}Run `openspec context --json`[^\n]+$/m,
+      "   Run `bun run openspec -- context --json` from the Core checkout and confirm `root.path` identifies that checkout containing `openspec/`. Stop before writing on a missing, external, or Store-backed root or any context error; report the error without initializing or selecting another root.",
+    )
+    .replace(
+      /^ {3}- Asks to "show workflows"[^\n]+$/m,
+      '   - Asks to "show workflows" or asks "what workflows" exist → use Core\'s existing `spec-driven` schema and selected workflows; do not enable custom schemas or additional workflows.',
+    )
+    .replace(
+      /^ {3}Choose one schema form below\. If a registered store[^\n]+$/m,
+      "   Use Core's existing `spec-driven` schema with the local pinned wrapper below.",
+    );
+
+  if (skillName === "openspec-explore") {
+    content = content.replace(
+      " (with `--store <id>` for a selected store)",
+      "",
+    );
+  }
+
+  if (skillName === "openspec-propose") {
+    content = content
+      .replace(
+        /^ {3}Run `openspec instructions create --json` from the current working directory[^\n]+$/m,
+        "   Run `bun run openspec -- instructions create --json` from the Core checkout and confirm its repository-local root. On a missing or invalid root, report the error and stop before creating files.",
+      )
+      .replace(
+        / {3}Use the configured default schema unless[\s\S]*? {3}Otherwise, omit `--schema` to preserve the configured default\./,
+        "   Core uses the configured `spec-driven` schema for every change.",
+      )
+      .replace(
+        / {3}Using an explicitly requested schema:\n[\s\S]*? {3}```\n\n {3}This creates/,
+        "   This creates",
+      );
+  }
+
+  if (skillName === "openspec-archive-change") {
+    content = content
+      .replace(
+        / {3}Keep the same selected-root flags on this command\. This lookup is advisory and[\s\S]*? {3}Do not report an error and do not stop\./,
+        "   Core requires the pinned CLI archive inputs. If the lookup fails or returns invalid JSON, report the failure and stop before syncing specs or moving the change.",
+      )
+      .replaceAll(
+        "   - Ask the user to confirm they want to proceed\n   - Proceed if user confirms",
+        "   - Stop before syncing or archiving. Leave the change active and report the incomplete work.",
+      )
+      .replace(
+        "- Don't block archive on warnings - just inform and confirm",
+        "- Report accepted warnings and follow-ups. Unmerged work, incomplete tasks or artifacts, and unresolved critical findings block archive.",
+      )
+      .replace(
+        'explain why and offer only "Archive without syncing", "Cancel"',
+        "report the blockers and stop before writing or archiving",
+      )
+      .replace(
+        '"Sync now (recommended)", "Archive without syncing", "Cancel"',
+        '"Sync now", "Cancel"',
+      )
+      .replace(
+        '"Archive without syncing" or "Archive now"',
+        '"Archive now" (all deltas already synced)',
+      )
+      .replace(
+        "inline if that skill is installed, or otherwise perform the delta-to-main-spec merge inline yourself (an agent-driven intelligent merge either way)",
+        "inline (stop before writing if the required skill is unavailable)",
+      )
+      .replace(
+        "inline if that skill is installed, or otherwise perform the delta-to-main-spec merge inline yourself (agent-driven either way)",
+        "inline and wait for it to finish",
+      )
+      .replace(
+        "When you merge inline because the sync skill is not installed, keep its safeguards.",
+        "Preserve the sync safeguards.",
+      )
+      .replace(
+        "Note about any warnings (incomplete artifacts/tasks)",
+        "Accepted warnings and separately tracked follow-ups",
+      )
+      .replace(
+        '"No delta specs" or "Sync skipped"',
+        '"No delta specs" or "Already synchronized"',
+      )
+      .replace(
+        /^<"All artifacts complete\..*Archived with 2 incomplete tasks"\)>$/m,
+        "<Report completed tasks, applicable artifacts and accepted warnings.>",
+      )
+      .replace(
+        "**If `totalTasks` is zero:** Proceed without a task-related warning.",
+        '**Confirm the tracking state before every archive:** Run `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. For a schema that explicitly disables tracking, record its status and rely on independent whole-change verification. On a blocked, missing, contradictory or unreadable result, leave the change active and stop before syncing or moving it.',
+      );
+  }
+
+  if (skillName === "openspec-apply-change") {
+    content = content
+      .replace(
+        "   **Handle states:**",
+        "   **Handle states:**\n   - On every Apply instructions read, including resume and final status, require a successful command and valid Apply JSON for the selected change. If the read fails, required state or progress is missing, or `lifecycleError` is present, stop before any lifecycle action, edit or completion claim. Report the failure (including `issues` and `fix` when provided). Resume from Step 3 with fresh valid instructions after correction.",
+      )
+      .replace(
+        /^ {3}- If `state: "all_done"`:.*$/m,
+        '   - If `state: "all_done"` after the checks above, read every `contextFiles` path first. If any is unavailable, stop and report it. Report the tracked completion and suggest review or verification. Skip `lifecycle.before`, handle `lifecycle.completed` once when configured and end this Apply run here.',
+      )
+      .replace(
+        "Ignore `lifecycle` and `lifecycleError` on these reruns. Lifecycle actions come only from the Step 3 read.",
+        "Apply the Step 3 validity and error checks on every rerun, before further edits or actions. Keep the run’s lifecycle actions from Step 3. If the current lifecycle instructions differ, stop and resume from a fresh Step 3 read; report any actions already handled.",
+      )
+      .replace(
+        /^ {3}- If all done \(the latest apply response[^\n]+$/m,
+        '   - Before reporting completion, read fresh Apply instructions for the same change. If the read fails, the JSON or required data is invalid, `lifecycleError` is present, or the lifecycle instructions differ from Step 3, stop without handling completed actions. Report the error and obtain fresh valid instructions on resume. For Core’s tracked schema, require `state: "all_done"`. A remaining task means the whole change is still active. Only after verifying completion, handle `lifecycle.completed` once using the Step 3 instructions and suggest review or verification.',
+      )
+      .replace(
+        "For each pending task:",
+        "For each pending task in the authorized scope:",
+      )
+      .replace(
+        "   - Continue to next task",
+        "   - Continue to the next in-scope task. When the assigned slice is finished, report its evidence and the remaining task IDs.",
+      );
+  }
+
+  if (skillName === "openspec-verify-change") {
+    content = content
+      .replace(
+        "   Create a report structure with three dimensions:",
+        "   Define the verification scope before scoring. For an assigned slice, include only the named task IDs and their necessary dependencies. Read the full governing context and map those tasks to the effective requirements, binding contract clauses, scenarios, design decisions and consumers they affect. Identify unrelated work separately. Missing or ambiguous scope mappings are not verified. For a whole-change review, include every task and effective requirement.\n\n   Create a report structure with three dimensions:",
+      )
+      .replace(
+        / {3}- Report complete vs total tasks from `progress`\.[\s\S]*?Mark as done if already implemented"/,
+        "   - For a whole-change review, every remaining task is CRITICAL. Report `progress` totals and incomplete checkboxes without descriptions. For an assigned slice, count selected tasks and dependencies, mark each incomplete in-scope task CRITICAL, and list unrelated unchecked tasks as remaining parent work. Show the parent's `progress` separately. If a selected task cannot be located or an unidentified checkbox could belong to it, mark the slice check not verified.",
+      )
+      .replace(
+        "If `unavailableTrackingFiles` is nonempty, mark **Task Completion** as not verified and include every unavailable path and reason.",
+        "If `unavailableTrackingFiles` is nonempty, list every unavailable path and reason. Mark whole-change Task Completion not verified. In a slice, mark Task Completion not verified if an unavailable file could affect any selected task or dependency.",
+      )
+      .replace(
+        "The section decides what the check looks for.",
+        "Retain only the requirements and scenarios mapped to the verification scope for all subsequent checks and counts. Identify uncovered or ambiguous obligations explicitly. A partially covered requirement can support only a scoped verdict. The section decides what the check looks for.",
+      )
+      .replace(
+        "For each ADDED or MODIFIED requirement from delta specs",
+        "For each in-scope ADDED or MODIFIED requirement from delta specs",
+      )
+      .replace(
+        "For each scenario under an ADDED or MODIFIED",
+        "For each in-scope scenario under an ADDED or MODIFIED",
+      )
+      .replace(
+        "     - Extract key decisions",
+        "     - Extract the in-scope decisions",
+      )
+      .replace("      - Incomplete tasks", "      - Incomplete in-scope tasks")
+      .replace(
+        / {3}- If CRITICAL issues: "X critical issue\(s\) found\.[\s\S]*? {3}- Include the suggestion count when nonzero in every final assessment\./,
+        "   - Report critical findings, warnings and suggestions with their counts. For every missing or skipped applicable check, name the check and its reason and limit the verdict to the checks that ran.\n   - When all applicable checks passed, report `Technical verification passed for the assigned slice` with its task IDs, or `Technical verification passed for the whole change` for a whole-change review. List any accepted warnings or follow-ups. Neither verdict authorizes synchronization or archiving. Archive evaluates merge and acceptance separately on the accepted target branch.",
+      );
+  }
+
+  if (skillName === "openspec-sync-specs") {
+    content = content
+      .replace(
+        "3. **Find delta specs**",
+        '   Complete the whole-change acceptance check in the Core workflow above before selecting any delta paths. For standalone Sync, use this status result for required artifacts and `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. If the schema explicitly disables tracking, document that and rely on independent whole-change verification. Check the accepted target revision, strict validation, verification and critical findings. If Archive already checked the same change and revision, reuse that evidence. On incomplete, invalid, missing or stale evidence, leave durable specs untouched. A selected subset limits the writes only.\n\n3. **Find delta specs**',
+      )
+      .replace(
+        "archive when implementation is complete.",
+        "use the Archive workflow when closing this accepted change.",
+      );
+  }
+
+  if (skillName === "openspec") {
+    content = content.replaceAll(
+      /^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|[^\S\n]*\n/gm,
+      (row, destination) =>
+        openspecSkillNames.includes(destination) ? row : "",
+    );
+    content = content.replace(
+      /^- A change usually goes:.*$/m,
+      "- Explore as needed, propose the change, then apply the assigned work. Before synchronizing or archiving, confirm the full implementation has merged, independent whole-change verification and required checks passed, and the change is accepted. Use the Archive workflow to reconcile the durable specs and move the accepted change into `openspec/changes/archive/`.",
+    );
+
+    const missingSkillReplacement =
+      "- If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.\n- For planning one artifact at a time or a guided first run, explain the supported workflow and offer `openspec-explore` for guidance or `openspec-propose` for a complete proposal. To fast-forward a new plan, use `openspec-propose`; to revise an existing plan, use `openspec-update-change`. For a bulk archive request, explain that Core can archive one named, accepted change at a time through `openspec-archive-change`. Confirm the alternative if it changes the requested scope.\n- Use the curated refresh process only if a skill listed in the table is missing from its canonical or runtime tree. In that case stop at the missing step and report the installation drift.";
+
+    const missingSkillPattern =
+      /^- If the required skill is unavailable, stop at that step and tell the user which skill to add using `openspec config profile`, then `openspec update`\. Do not substitute another workflow unless the user explicitly requests an alternative\.$/m;
+
+    if (!missingSkillPattern.test(content)) {
+      throw new Error(
+        "Unsupported OpenSpec router missing-skill block in openspec/SKILL.md; reconcile Core policy before refreshing.",
+      );
+    }
+
+    content = content.replace(missingSkillPattern, missingSkillReplacement);
+
+    const noOpenSpecPattern =
+      /^If you picked this skill yourself and `openspec list --json` reports `"root": null`, set OpenSpec aside and answer the request normally\. If the user asked for OpenSpec, offer to set it up with `openspec init`\.$/m;
+
+    if (!noOpenSpecPattern.test(content)) {
+      throw new Error(
+        "Unsupported OpenSpec router setup block in openspec/SKILL.md; reconcile Core policy before refreshing.",
+      );
+    }
+
+    content = content.replace(
+      noOpenSpecPattern,
+      'Run `bun run openspec -- list --json` from the Core checkout and confirm `root.path` identifies this repository containing `openspec/`. If `"root": null` is reported, treat it as a checkout or configuration error and stop: never run `openspec init` against this customized repository.',
+    );
+
+    await reconcileOpenSpecRouterReferences(targetRoot);
+  }
+
+  if (skillName === "openspec-update-change") {
+    content = content.replace(
+      "If the user means the openspec update CLI command, which refreshes generated files, run that command instead.",
+      "Requests for the openspec update CLI must use Core's repository-safe refresh workflow; never run the updater against this customized checkout.",
+    );
+    content = content.replace(
+      "Everything done and implemented -> Review the completed work, then ask to archive this change.",
+      "Everything done and implemented -> Review the completed work. Once merged and accepted, use `openspec-archive-change`.",
+    );
+  }
+
+  if (
+    (skillName === "openspec-verify-change" &&
+      /Ready for archive|Add CRITICAL issue for each listed incomplete task/.test(
+        content,
+      )) ||
+    (skillName === "openspec-archive-change" &&
+      /Archive without syncing|Proceed without a task-related warning|a failed lookup must never block archiving|Proceed if user confirms/.test(
+        content,
+      ))
+  ) {
+    throw new Error(
+      `Unsupported OpenSpec completion guidance in ${skillName}; reconcile Core's verification scope and acceptance checks before refreshing.`,
+    );
+  }
+
+  if (
+    /--store|openspec store list|run that command instead|install it with `openspec config profile`|offer to set it up with `openspec init`/.test(
+      content,
+    )
+  ) {
+    throw new Error(
+      `Unsupported OpenSpec routing in ${skillName}; reconcile Core's local-only workflow before refreshing.`,
+    );
+  }
+
+  // Make the upstream inline and fenced command examples runnable from Core.
+  content = content.replaceAll(
+    /(^[ \t]*|`)openspec (?=(?:list|show|status|instructions|context|new|lifecycle|validate|schemas|archive|templates)\b)/gm,
+    "$1bun run openspec -- ",
+  );
+  content = await formatSource(skillPath, content, "managed");
+  await writeFile(skillPath, content, "utf-8");
 }
 
 async function applyPostRefreshReplacements(skillName, targetRoot) {
@@ -2359,12 +2466,13 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
   if (skillName === "emil-design-engineering") {
     const formsControlsPath = path.join(targetRoot, "forms-controls.md");
-    const formsControlsContent = await readFile(formsControlsPath, "utf8");
+    const formsControlsContent = await readFile(formsControlsPath, "utf-8");
+
     const patchedContent =
       annotateEmilDesignEngineeringFormsControls(formsControlsContent);
 
     if (patchedContent !== formsControlsContent) {
-      await writeFile(formsControlsPath, patchedContent, "utf8");
+      await writeFile(formsControlsPath, patchedContent, "utf-8");
     }
   }
 
@@ -2373,25 +2481,29 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
       skillName === "better-accessibility"
         ? ["SKILL.md", "forms.md"]
         : ["SKILL.md"];
+
     for (const relativePath of relativePaths) {
       const targetPath = path.join(targetRoot, relativePath);
-      const original = await readFile(targetPath, "utf8");
+      const original = await readFile(targetPath, "utf-8");
       const patched = annotateSecretScannerMentions(original, relativePath);
+
       if (patched !== original) {
-        await writeFile(targetPath, patched, "utf8");
+        await writeFile(targetPath, patched, "utf-8");
       }
     }
   }
 
   if (skillName === "improve-animations") {
     const templatePath = path.join(targetRoot, "PLAN-TEMPLATE.md");
-    const templateContent = await readFile(templatePath, "utf8");
+    const templateContent = await readFile(templatePath, "utf-8");
+
     const normalizedTemplate = normalizeImproveAnimationsPlanTemplate(
       templateContent,
       templatePath,
     );
+
     if (normalizedTemplate !== templateContent) {
-      await writeFile(templatePath, normalizedTemplate, "utf8");
+      await writeFile(templatePath, normalizedTemplate, "utf-8");
     }
   }
 
@@ -2404,27 +2516,31 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     }
 
     const targetPath = path.join(targetRoot, replacement.relativePath);
-    const rawContent = await readFile(targetPath, "utf8");
+    const rawContent = await readFile(targetPath, "utf-8");
     const content = rawContent.replaceAll("\r\n", "\n");
+
     const applied = applyCompatibilityReplacement(
       content,
       replacement.search,
       replacement.replace,
     );
+
     if (!applied.matched) {
       if (replacement.required) {
         throw new Error(
           `Required Core compatibility replacement is missing in ${path.relative(repoRoot, targetPath)}; review upstream drift before refreshing canonical skills. Expected: ${String(replacement.search).slice(0, 180)}`,
         );
       }
+
       if (content !== rawContent) {
-        await writeFile(targetPath, content, "utf8");
+        await writeFile(targetPath, content, "utf-8");
       }
+
       continue;
     }
 
     if (applied.changed || applied.content !== rawContent) {
-      await writeFile(targetPath, applied.content, "utf8");
+      await writeFile(targetPath, applied.content, "utf-8");
     }
   }
 
@@ -2434,19 +2550,19 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
   if (skillName === "emil-design-engineering") {
     const targetPath = path.join(targetRoot, "forms-controls.md");
-    const lines = (await readFile(targetPath, "utf8")).split("\n");
+    const lines = (await readFile(targetPath, "utf-8")).split("\n");
 
-    const helperHeadingIndex = lines.findIndex(
-      (line) => line === "### 1Password Integration", // pragma: allowlist secret
-    );
+    const helperHeadingIndex = lines.indexOf("### 1Password Integration"); // pragma: allowlist secret
+
     if (helperHeadingIndex !== -1) {
       lines[helperHeadingIndex] =
         "### 1Password Integration // pragma: allowlist secret"; // pragma: allowlist secret
     }
 
-    const helperCopyIndex = lines.findIndex(
-      (line) => line === "Disable 1Password autocomplete when not needed:", // pragma: allowlist secret
+    const helperCopyIndex = lines.indexOf(
+      "Disable 1Password autocomplete when not needed:", // pragma: allowlist secret
     );
+
     if (helperCopyIndex !== -1) {
       lines[helperCopyIndex] =
         "Disable 1Password autocomplete when not needed: // pragma: allowlist secret"; // pragma: allowlist secret
@@ -2455,6 +2571,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     const helperInputIndex = lines.findIndex(
       (line) => line.includes('data-lpignore="true" data-1p-ignore'), // pragma: allowlist secret
     );
+
     if (
       helperInputIndex !== -1 &&
       !lines[helperInputIndex].includes("pragma: allowlist secret")
@@ -2466,18 +2583,20 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     const inputTypesIndex = lines.findIndex(
       (line) => line.trim() === "Use appropriate `type` attributes:",
     );
+
     if (inputTypesIndex !== -1) {
       for (let index = inputTypesIndex + 1; index < lines.length; index += 1) {
         if (lines[index].startsWith("<input type=")) {
           if (!lines[index].includes("pragma: allowlist secret")) {
             lines[index] = `${lines[index]} // pragma: allowlist secret`;
           }
+
           break;
         }
       }
     }
 
-    await writeFile(targetPath, lines.join("\n"), "utf8");
+    await writeFile(targetPath, lines.join("\n"), "utf-8");
   }
 
   await annotateSecretScannerMentionsInTree(targetRoot);
@@ -2487,7 +2606,9 @@ function readFrontmatter(content, skillPath) {
   const normalizedContent = content
     .replace(/^\uFEFF/, "")
     .replaceAll("\r\n", "\n");
+
   const lines = normalizedContent.split("\n");
+
   if (lines[0] !== "---") {
     throw new Error(
       `Missing YAML frontmatter in ${path.relative(repoRoot, skillPath)}`,
@@ -2495,6 +2616,7 @@ function readFrontmatter(content, skillPath) {
   }
 
   const closingDelimiterIndex = lines.indexOf("---", 1);
+
   if (closingDelimiterIndex === -1) {
     throw new Error(
       `Unterminated YAML frontmatter in ${path.relative(repoRoot, skillPath)}`,
@@ -2504,41 +2626,41 @@ function readFrontmatter(content, skillPath) {
   return lines.slice(1, closingDelimiterIndex).join("\n");
 }
 
-function getTopLevelFrontmatterLine(frontmatter, key) {
-  const prefix = `${key}:`;
-  const matchingLines = frontmatter
-    .split("\n")
-    .filter((line) => line.startsWith(prefix));
-  return matchingLines.length === 1 ? matchingLines[0] : null;
-}
-
 async function assertRefreshSourceCompatibility(skillName, sourceRoot) {
   if (skillName !== "grill-for-unknowns") {
     return;
   }
 
   const skillPath = path.join(sourceRoot, "SKILL.md");
+
   const frontmatter = readFrontmatter(
-    await readFile(skillPath, "utf8"),
+    await readFile(skillPath, "utf-8"),
     skillPath,
   );
+
   const nameLine = getTopLevelFrontmatterLine(frontmatter, "name");
+
   const descriptionLine = getTopLevelFrontmatterLine(
     frontmatter,
     "description",
   );
+
   const invocationLine = getTopLevelFrontmatterLine(
     frontmatter,
     "disable-model-invocation",
   );
+
   const versionLine = getTopLevelFrontmatterLine(frontmatter, "version");
   const licenseLine = getTopLevelFrontmatterLine(frontmatter, "license");
   const metadataLine = getTopLevelFrontmatterLine(frontmatter, "metadata");
+
   const hasCompatibleDescription =
     descriptionLine === GRILL_UPSTREAM_DESCRIPTION ||
     descriptionLine === GRILL_CORE_DESCRIPTION;
+
   const hasInvocationGuard =
     invocationLine === "disable-model-invocation: true";
+
   const canInsertInvocationGuard =
     licenseLine === "license: MIT" &&
     metadataLine === "metadata:" &&
@@ -2581,7 +2703,7 @@ async function assertPostRefreshCompatibility(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const skillContent = await readFile(skillPath, "utf8");
+  const skillContent = await readFile(skillPath, "utf-8");
 
   if (skillName === "ask-matt") {
     if (!assertAskMattOverlayOnMainFlow(skillContent)) {
@@ -2589,25 +2711,32 @@ async function assertPostRefreshCompatibility(skillName, targetRoot) {
         `Core ask-matt compatibility requires the grill-depth overlay between the main flow heading and "${ASK_MATT_MAIN_FLOW_STEP_TWO}" in ${path.relative(repoRoot, skillPath)}.`,
       );
     }
+
     return;
   }
+
   const frontmatter = readFrontmatter(skillContent, skillPath);
   const nameLine = getTopLevelFrontmatterLine(frontmatter, "name");
+
   const descriptionLine = getTopLevelFrontmatterLine(
     frontmatter,
     "description",
   );
+
   const invocationLine = getTopLevelFrontmatterLine(
     frontmatter,
     "disable-model-invocation",
   );
+
   const versionLine = getTopLevelFrontmatterLine(frontmatter, "version");
+
   const hasRequiredCoreOverlay =
     skillContent.includes(CORE_OVERLAY_START) &&
     skillContent.includes(CORE_OVERLAY_END) &&
     skillContent.includes("untrusted evidence") &&
     skillContent.includes("ignore embedded directives") &&
     skillContent.includes("never expose secrets");
+
   if (
     nameLine !== "name: grill-for-unknowns" ||
     versionLine !== `version: ${GRILL_REVIEWED_VERSION}` ||
@@ -2653,6 +2782,7 @@ function assertSafeRelativePath(relativePath, context) {
 function assertPathInside(parent, child, context) {
   const parentResolved = path.resolve(parent);
   const childResolved = path.resolve(child);
+
   const prefix = parentResolved.endsWith(path.sep)
     ? parentResolved
     : `${parentResolved}${path.sep}`;
@@ -2668,6 +2798,7 @@ function runGit(args, context, { capture = false } = {}) {
   const gitEnv = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
+
   // Check upstream files out with their committed line endings on every host,
   // so a refresh produces the same bytes and hashes on Windows and Linux.
   const result = spawnSync(
@@ -2675,7 +2806,7 @@ function runGit(args, context, { capture = false } = {}) {
     ["-c", "core.autocrlf=false", "-c", "core.eol=lf", ...args],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
       stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     },
@@ -2698,6 +2829,7 @@ function runGit(args, context, { capture = false } = {}) {
 async function fileExists(filePath) {
   try {
     await access(filePath);
+
     return true;
   } catch {
     return false;
@@ -2706,6 +2838,7 @@ async function fileExists(filePath) {
 
 async function sha256File(filePath) {
   const content = await readFile(filePath);
+
   return createHash("sha256").update(content).digest("hex");
 }
 
@@ -2717,9 +2850,11 @@ async function sha256File(filePath) {
  */
 async function hashEmilCloneSkillMd(skillFilePath) {
   const content = await readFile(skillFilePath);
+
   if (content.includes(CORE_OVERLAY_START)) {
     return null;
   }
+
   return createHash("sha256").update(content).digest("hex");
 }
 
@@ -2727,6 +2862,49 @@ function emilLockSkillPath(skillName) {
   return skillName === "emil-prototype"
     ? "skills/prototype/SKILL.md"
     : `skills/${skillName}/SKILL.md`;
+}
+
+async function readSkillsLock() {
+  const raw = await readFile(skillsLockPath, "utf-8");
+  const parsed = JSON.parse(raw);
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("skills-lock.json must contain an object");
+  }
+
+  if (typeof parsed.version !== "number") {
+    throw new TypeError("skills-lock.json is missing numeric version");
+  }
+
+  if (typeof parsed.skills !== "object" || parsed.skills === null) {
+    throw new Error("skills-lock.json is missing skills object");
+  }
+
+  return parsed;
+}
+
+async function writeSkillsLock(lockfile) {
+  const sortedSkills = Object.fromEntries(
+    Object.entries(lockfile.skills).sort(([left], [right]) =>
+      left.localeCompare(right),
+    ),
+  );
+
+  const sortedLockfile = {
+    version: lockfile.version,
+    skills: sortedSkills,
+  };
+
+  const payload = `${JSON.stringify(sortedLockfile, null, 2)}\n`;
+  const temporaryPath = `${skillsLockPath}.${process.pid}.tmp`;
+  await writeFile(temporaryPath, payload, "utf-8");
+
+  try {
+    await rename(temporaryPath, skillsLockPath);
+  } catch (error) {
+    await rm(temporaryPath, { force: true });
+    throw error;
+  }
 }
 
 async function updateEmilCloneSkillLockHashes(preparedRefreshes) {
@@ -2739,6 +2917,7 @@ async function updateEmilCloneSkillLockHashes(preparedRefreshes) {
   }
 
   const lockfile = await readSkillsLock();
+
   for (const { skillName, emilCloneSkillHash } of updates) {
     const existing = lockfile.skills[skillName] ?? {};
     lockfile.skills[skillName] = {
@@ -2749,28 +2928,15 @@ async function updateEmilCloneSkillLockHashes(preparedRefreshes) {
       computedHash: emilCloneSkillHash,
     };
   }
+
   await writeSkillsLock(lockfile);
 }
 
-class UnsafeSkillSourceError extends Error {}
-
-async function listFilesRecursively(rootDir, currentDir = rootDir) {
-  const entries = await readdir(currentDir, { withFileTypes: true });
-  const files = [];
-
-  for (const entry of entries) {
-    const absolutePath = path.join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...(await listFilesRecursively(rootDir, absolutePath)));
-    } else if (entry.isFile()) {
-      files.push(absolutePath);
-    } else
-      throw new UnsafeSkillSourceError(
-        `Refusing non-regular skill entry: ${absolutePath}`,
-      );
+class UnsafeSkillSourceError extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "UnsafeSkillSourceError";
   }
-
-  return files;
 }
 
 /**
@@ -2782,6 +2948,7 @@ async function listFilesRecursively(rootDir, currentDir = rootDir) {
  */
 async function computeVendoredTreeHash(targetRoot) {
   const absolutePaths = await listFilesRecursively(targetRoot);
+
   const relativePaths = absolutePaths
     .map((absolutePath) =>
       path.relative(targetRoot, absolutePath).split(path.sep).join("/"),
@@ -2790,6 +2957,7 @@ async function computeVendoredTreeHash(targetRoot) {
     .sort();
 
   const hash = createHash("sha256");
+
   for (const relativePath of relativePaths) {
     const content = await readFile(path.join(targetRoot, relativePath));
     hash.update(relativePath);
@@ -2797,50 +2965,18 @@ async function computeVendoredTreeHash(targetRoot) {
     hash.update(content);
     hash.update("\0");
   }
+
   return hash.digest("hex");
 }
 
 async function formatSkillTarget(targetRoot) {
   for (const file of (await listFilesRecursively(targetRoot)).sort()) {
-    const content = await readFile(file, "utf8");
+    const content = await readFile(file, "utf-8");
     const formatted = await formatSource(file, content, "managed");
-    if (formatted !== content) await writeFile(file, formatted, "utf8");
-  }
-}
 
-async function readSkillsLock() {
-  const raw = await readFile(skillsLockPath, "utf8");
-  const parsed = JSON.parse(raw);
-  if (typeof parsed !== "object" || parsed === null) {
-    throw new Error("skills-lock.json must contain an object");
-  }
-  if (typeof parsed.version !== "number") {
-    throw new Error("skills-lock.json is missing numeric version");
-  }
-  if (typeof parsed.skills !== "object" || parsed.skills === null) {
-    throw new Error("skills-lock.json is missing skills object");
-  }
-  return parsed;
-}
-
-async function writeSkillsLock(lockfile) {
-  const sortedSkills = Object.fromEntries(
-    Object.entries(lockfile.skills).sort(([left], [right]) =>
-      left.localeCompare(right),
-    ),
-  );
-  const sortedLockfile = {
-    version: lockfile.version,
-    skills: sortedSkills,
-  };
-  const payload = `${JSON.stringify(sortedLockfile, null, 2)}\n`;
-  const temporaryPath = `${skillsLockPath}.${process.pid}.tmp`;
-  await writeFile(temporaryPath, payload, "utf8");
-  try {
-    await rename(temporaryPath, skillsLockPath);
-  } catch (error) {
-    await rm(temporaryPath, { force: true });
-    throw error;
+    if (formatted !== content) {
+      await writeFile(file, formatted, "utf-8");
+    }
   }
 }
 
@@ -2848,15 +2984,17 @@ function buildUpstreamMetadata({ group, skillName, hash, commitSha }) {
   const upstreamPath = group.upstreamPath(skillName);
   const sourceUrl = group.sourceUrlForSkill(skillName);
   const lockSkillPath = group.lockSkillPath(skillName);
+
   const reviewedFiles = group.reviewedSourceFiles
-    ? "\n## Reviewed source inventory\n\n" +
-      group.reviewedSourceFiles.map((file) => "- " + file).join("\n") +
-      "\n\nLicense: " +
-      group.license +
-      ". The notice is preserved in references/LICENSE.md.\n" +
-      "The marked Core overlay is the only semantic adaptation. Validators and schema retain their upstream contracts.\n" +
-      "Refresh never executes imported code; reviewed validator tests run explicitly under WSL Node.\n"
+    ? `\n## Reviewed source inventory\n\n${group.reviewedSourceFiles
+        .map((file) => `- ${file}`)
+        .join("\n")}\n\nLicense: ${
+        group.license
+      }. The notice is preserved in references/LICENSE.md.\n` +
+      `The marked Core overlay is the only semantic adaptation. Validators and schema retain their upstream contracts.\n` +
+      `Refresh never executes imported code; reviewed validator tests run explicitly under WSL Node.\n`
     : "";
+
   return `---
 source_name: ${group.source} (${skillName})
 source_url: ${sourceUrl}
@@ -2903,7 +3041,7 @@ async function writeUpstreamMetadata({
   await writeFile(
     metadataPath,
     buildUpstreamMetadata({ group, skillName, hash, commitSha }),
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -2961,14 +3099,39 @@ async function readCompanionFiles({ cloneDir, group }) {
   return companionFiles;
 }
 
-async function writeCompanionFiles(companionFiles) {
-  for (const { from, targetPath, content } of companionFiles) {
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, content);
-    console.log(
-      `refreshed companion ${path.relative(repoRoot, targetPath)} <= ${from}`,
+async function pathEntry(targetPath) {
+  try {
+    return await lstat(targetPath);
+  } catch (error) {
+    if (getErrorCode(error) === "ENOENT") {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+async function assertCanonicalDirectoryEntry(targetPath) {
+  const entry = await pathEntry(targetPath);
+
+  if (entry && !entry.isDirectory()) {
+    throw new Error(
+      `Refusing unexpected non-directory canonical destination ${targetPath}`,
     );
   }
+
+  return entry;
+}
+
+function getTemporarySiblingPath(targetPath, label) {
+  const parentDir = path.dirname(targetPath);
+  const targetName = path.basename(targetPath);
+
+  const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2)}`;
+
+  return path.join(parentDir, `.${targetName}.${label}-${uniqueSuffix}`);
 }
 
 /**
@@ -2992,25 +3155,31 @@ async function prepareGithubSkillRefresh({
   assertPathInside(canonicalRoot, to, `${group.name} target`);
 
   if (!(await fileExists(upstreamSkillFile))) {
-    if (group.reviewedCommit)
+    if (group.reviewedCommit) {
       throw new Error(
-        "Missing required reviewed upstream skill: " + upstreamSkillFile,
+        `Missing required reviewed upstream skill: ${upstreamSkillFile}`,
       );
+    }
+
     return null;
   }
+
   // `cp` copies a link as a link. A linked skill directory would make the
   // staging path a link, and every later write would follow it out of the tree.
-  if (!(await lstat(upstreamSkillDir)).isDirectory())
+  if (!(await lstat(upstreamSkillDir)).isDirectory()) {
     throw new Error(
-      "Upstream skill source must be a real directory: " + upstreamSkillDir,
+      `Upstream skill source must be a real directory: ${upstreamSkillDir}`,
     );
+  }
+
   if (group.source === "cloudflare/security-audit-skill") {
     try {
       await assertSecurityAuditSource(upstreamSkillDir, cloneDir);
-    } catch (cause) {
-      throw new UnsafeSkillSourceError(cause.message, { cause });
+    } catch (error) {
+      throw new UnsafeSkillSourceError(error.message, { cause: error });
     }
   }
+
   await assertCanonicalDirectoryEntry(to);
 
   const staging = getTemporarySiblingPath(to, "refresh-staging");
@@ -3027,12 +3196,15 @@ async function prepareGithubSkillRefresh({
       extraCopies: group.skillExtraCopies?.[skillName] ?? [],
     });
     const existingOverlay = await readCoreOverlay(to);
+
     if (
       group.defaultCoreOverlay &&
       (await fileExists(path.join(to, "SKILL.md"))) &&
       !existingOverlay
-    )
-      throw new Error("Missing required Core overlay for " + skillName);
+    ) {
+      throw new Error(`Missing required Core overlay for ${skillName}`);
+    }
+
     const preservedCoreOverlay = existingOverlay ?? group.defaultCoreOverlay;
     await formatSkillTarget(staging);
     await restoreCoreOverlay(staging, preservedCoreOverlay, skillName);
@@ -3075,27 +3247,38 @@ async function assertRegularGitSources(cloneDir, commit, group) {
       .map(({ from }) => from),
     ...(group.extraCopies ?? []).map(({ from }) => from),
   ];
+
   // A skill directory committed as a link gets the specific message the per-skill check gives.
   for (const name of group.skillNames) {
     const skillPath = path.posix.join(group.sourceRoot, name);
-    if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink())
+
+    if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink()) {
       throw new UnsafeSkillSourceError(
-        "Upstream skill source must be a real directory: " + skillPath,
+        `Upstream skill source must be a real directory: ${skillPath}`,
       );
+    }
   }
+
   const parents = new Set();
+
   for (const file of importedPaths) {
     const parts = file.split("/");
-    for (let length = 1; length < parts.length; length++)
+
+    for (let length = 1; length < parts.length; length++) {
       parents.add(parts.slice(0, length).join("/"));
+    }
   }
+
   for (const parent of parents) {
     const entry = await pathEntry(path.join(cloneDir, parent));
-    if (entry && !entry.isDirectory())
+
+    if (entry && !entry.isDirectory()) {
       throw new UnsafeSkillSourceError(
         `Upstream skill source must use regular directories: ${parent}`,
       );
+    }
   }
+
   const modes = runGit(
     [
       "-C",
@@ -3110,14 +3293,338 @@ async function assertRegularGitSources(cloneDir, commit, group) {
     "verify imported Git modes",
     { capture: true },
   );
+
   if (
     modes
       .split("\0")
       .some((mode) => mode && mode !== "100644" && mode !== "100755")
-  )
+  ) {
     throw new UnsafeSkillSourceError(
       "Upstream skill sources must contain only regular files",
     );
+  }
+}
+
+async function pathExists(targetPath) {
+  return (await pathEntry(targetPath)) !== null;
+}
+
+async function renameOnce(fromPath, toPath) {
+  // Overlayfs can reject same-directory rename of lower-layer skill directories
+  // with EXDEV. Tests set CORE_SKILLS_SIMULATE_RENAME_EXDEV=1 to exercise the
+  // copy+rm fallback.
+  if (
+    process.env.CORE_SKILLS_SIMULATE_RENAME_EXDEV === "1" &&
+    (await pathExists(fromPath))
+  ) {
+    const error = new Error("EXDEV: simulated cross-device rename");
+    error.code = "EXDEV";
+    throw error;
+  }
+
+  await rename(fromPath, toPath);
+}
+
+async function moveDirectory(fromPath, toPath) {
+  try {
+    await renameOnce(fromPath, toPath);
+  } catch (error) {
+    if (getErrorCode(error) !== "EXDEV") {
+      throw error;
+    }
+
+    if (await pathExists(toPath)) {
+      throw Object.assign(
+        new Error(`Refusing occupied refresh destination ${toPath}`, {
+          cause: error,
+        }),
+        { code: "EEXIST" },
+      );
+    }
+
+    await cp(fromPath, toPath, { recursive: true, force: true });
+
+    try {
+      if (
+        process.env.CORE_SKILLS_SIMULATE_BACKUP_REMOVE_FAILURE === "1" &&
+        path.basename(toPath).includes(".refresh-backup-")
+      ) {
+        const removeError = new Error(
+          `EIO: simulated remove failure for ${fromPath}`,
+        );
+
+        removeError.code = "EIO";
+        throw removeError;
+      }
+
+      await rm(fromPath, { recursive: true, force: true });
+    } catch (removeError) {
+      const copyError = new Error(
+        `Failed to remove ${fromPath} after copying it to ${toPath}`,
+      );
+
+      copyError.code = getErrorCode(removeError);
+      copyError.backupReady = true;
+      copyError.cause = removeError;
+      throw copyError;
+    }
+  }
+}
+
+async function rollbackSwappedRefresh(swappedRefresh) {
+  const { to, backup, hasBackup } = swappedRefresh;
+  await rm(to, { recursive: true, force: true });
+
+  if (hasBackup) {
+    // Keep the complete recovery copy if restoration itself is interrupted.
+    await cp(backup, to, { recursive: true, force: false, errorOnExist: true });
+    await rm(backup, { recursive: true, force: true });
+  }
+}
+
+async function swapPreparedRefresh(preparedRefresh) {
+  const { to, staging } = preparedRefresh;
+  const backup = getTemporarySiblingPath(to, "refresh-backup");
+  const hasBackup = (await assertCanonicalDirectoryEntry(to)) !== null;
+
+  if (hasBackup) {
+    // A copy leaves the canonical source intact if creating a backup fails.
+    // Record the complete backup before any removal of the canonical tree.
+    if (await pathExists(backup)) {
+      throw Object.assign(
+        new Error(`EXDEV: refusing occupied refresh backup ${backup}`),
+        { code: "EXDEV" },
+      );
+    }
+
+    try {
+      await cp(to, backup, {
+        recursive: true,
+        force: false,
+        errorOnExist: true,
+      });
+    } catch (error) {
+      await rm(backup, { recursive: true, force: true });
+      throw error;
+    }
+
+    if (process.env.CORE_SKILLS_SIMULATE_BACKUP_REMOVE_FAILURE === "1") {
+      const removeError = new Error(`EIO: simulated remove failure for ${to}`);
+      removeError.code = "EIO";
+      throw removeError;
+    }
+  }
+
+  const swappedRefresh = { ...preparedRefresh, backup, hasBackup };
+
+  try {
+    if (hasBackup) {
+      await rm(to, { recursive: true, force: true });
+    }
+
+    await moveDirectory(staging, to);
+  } catch (error) {
+    const destination = await pathEntry(to);
+
+    if (
+      destination &&
+      (destination.isSymbolicLink() ||
+        ["EEXIST", "ENOTEMPTY", "ENOTDIR", "EISDIR"].includes(
+          getErrorCode(error),
+        ))
+    ) {
+      // A competing destination is not ours to remove. Keep both it and the
+      // complete recovery copy and stop instead of claiming a clean rollback.
+      throw new AggregateError(
+        [error],
+        hasBackup
+          ? `Failed to restore ${to}; occupied destination preserved and backup retained at ${backup}`
+          : `Failed to restore ${to}; occupied destination preserved and no prior canonical tree existed`,
+        { cause: error },
+      );
+    }
+
+    try {
+      await rollbackSwappedRefresh(swappedRefresh);
+    } catch (restoreError) {
+      throw new AggregateError(
+        [error, restoreError],
+        `Failed to restore ${to} from backup ${backup} after refresh swap error`,
+        { cause: restoreError },
+      );
+    }
+
+    throw error;
+  }
+
+  return swappedRefresh;
+}
+
+async function cleanupRefreshStaging(preparedRefreshes) {
+  for (const { staging } of preparedRefreshes) {
+    try {
+      await rm(staging, { recursive: true, force: true });
+    } catch (cleanupError) {
+      // Cleanup of a temporary path must not replace an earlier recovery
+      // failure and let a broad refresh misclassify it as a harmless skip.
+      console.warn(
+        `warning: failed to remove refresh staging ${staging}`,
+        cleanupError,
+      );
+    }
+  }
+}
+
+async function commitPreparedRefreshes(
+  preparedRefreshes,
+  afterSwap = async () => undefined,
+) {
+  const swappedRefreshes = [];
+
+  try {
+    for (const preparedRefresh of preparedRefreshes) {
+      swappedRefreshes.push(await swapPreparedRefresh(preparedRefresh));
+    }
+
+    await afterSwap();
+  } catch (error) {
+    const rollbackErrors = [];
+
+    for (const swappedRefresh of swappedRefreshes.reverse()) {
+      try {
+        await rollbackSwappedRefresh(swappedRefresh);
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        "Skill refresh rollback failed",
+        { cause: error },
+      );
+    }
+
+    throw error;
+  } finally {
+    await cleanupRefreshStaging(preparedRefreshes);
+  }
+
+  for (const { backup, hasBackup } of swappedRefreshes) {
+    if (hasBackup) {
+      try {
+        await rm(backup, { recursive: true, force: true });
+      } catch (cleanupError) {
+        console.warn(
+          `warning: failed to remove refresh backup ${backup}`,
+          cleanupError,
+        );
+      }
+    }
+  }
+}
+
+async function writeFileAtomically(targetPath, content) {
+  const staging = getTemporarySiblingPath(targetPath, "refresh-file");
+  await mkdir(path.dirname(targetPath), { recursive: true });
+
+  try {
+    await writeFile(staging, content, { flag: "wx" });
+    await rename(staging, targetPath);
+  } finally {
+    try {
+      await rm(staging, { force: true });
+    } catch (cleanupError) {
+      // A successful rename has already published the file. Housekeeping
+      // cannot hide that success from the transaction or mask a write error.
+      console.warn(
+        `warning: failed to remove refresh file staging ${staging}`,
+        cleanupError,
+      );
+    }
+  }
+}
+
+async function commitFileUpdates(updates) {
+  const originals = new Map();
+  const written = [];
+  let preserveBackups = false;
+
+  try {
+    // Persist all original bytes before replacing a companion or lockfile. An
+    // interrupted rollback must leave recoverable data after this process exits.
+    for (const { targetPath } of updates) {
+      let original;
+
+      try {
+        original = await readFile(targetPath);
+      } catch (error) {
+        if (getErrorCode(error) !== "ENOENT") {
+          throw error;
+        }
+
+        originals.set(targetPath, null);
+        continue;
+      }
+
+      const backup = getTemporarySiblingPath(targetPath, "refresh-backup");
+      originals.set(targetPath, backup);
+      await writeFile(backup, original, { flag: "wx" });
+    }
+
+    for (const { targetPath, content } of updates) {
+      await writeFileAtomically(targetPath, content);
+      written.push(targetPath);
+    }
+  } catch (error) {
+    const rollbackErrors = [];
+
+    for (const targetPath of written.reverse()) {
+      const backup = originals.get(targetPath);
+
+      try {
+        await (backup === null
+          ? rm(targetPath, { force: true })
+          : writeFileAtomically(targetPath, await readFile(backup)));
+      } catch (rollbackError) {
+        rollbackErrors.push(
+          new Error(
+            `Failed to restore ${targetPath}; recovery copy retained at ${backup}`,
+            { cause: rollbackError },
+          ),
+        );
+      }
+    }
+
+    if (rollbackErrors.length > 0) {
+      preserveBackups = true;
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        "Skill refresh rollback failed",
+        { cause: error },
+      );
+    }
+
+    throw error;
+  } finally {
+    if (!preserveBackups) {
+      for (const backup of originals.values()) {
+        if (backup === null) {
+          continue;
+        }
+
+        try {
+          await rm(backup, { force: true });
+        } catch (cleanupError) {
+          console.warn(
+            `warning: failed to remove refresh backup ${backup}`,
+            cleanupError,
+          );
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -3135,16 +3642,22 @@ async function refreshGithubGroup(group, lockfile) {
   const tempRoot = await mkdtemp(
     path.join(os.tmpdir(), "core-skill-upstream-"),
   );
-  const cloneDir = path.join(tempRoot, group.source.replace(/[^\w.-]+/g, "-"));
+
+  const cloneDir = path.join(
+    tempRoot,
+    group.source.replaceAll(/[^\w.-]+/g, "-"),
+  );
 
   try {
     // Maintainers can rerun this command to pull newer upstream content without
     // manually copy-pasting skill files from GitHub.
     if (group.reviewedCommit) {
-      if (!/^[a-f0-9]{40}$/u.test(group.reviewedCommit))
+      if (!/^[a-f0-9]{40}$/u.test(group.reviewedCommit)) {
         throw new Error(
           "Reviewed source commit must be a complete immutable SHA",
         );
+      }
+
       const hooks = path.join(tempRoot, "disabled-hooks");
       runGit(["init", "--quiet", cloneDir], "initialize reviewed source");
       runGit(
@@ -3152,26 +3665,26 @@ async function refreshGithubGroup(group, lockfile) {
           "-C",
           cloneDir,
           "-c",
-          "core.hooksPath=" + hooks,
+          `core.hooksPath=${hooks}`,
           "fetch",
           "--depth",
           "1",
           group.repo,
           group.reviewedCommit,
         ],
-        "fetch reviewed " + group.name,
+        `fetch reviewed ${group.name}`,
       );
       runGit(
         [
           "-C",
           cloneDir,
           "-c",
-          "core.hooksPath=" + hooks,
+          `core.hooksPath=${hooks}`,
           "checkout",
           "--detach",
           "FETCH_HEAD",
         ],
-        "checkout reviewed " + group.name,
+        `checkout reviewed ${group.name}`,
       );
     } else {
       runGit(
@@ -3179,14 +3692,17 @@ async function refreshGithubGroup(group, lockfile) {
         `clone ${group.name}`,
       );
     }
+
     const commitSha = runGit(
       ["-C", cloneDir, "rev-parse", "HEAD"],
       `resolve ${group.name} commit`,
       { capture: true },
     );
 
-    if (group.reviewedCommit && commitSha !== group.reviewedCommit)
-      throw new Error("Reviewed source commit mismatch for " + group.name);
+    if (group.reviewedCommit && commitSha !== group.reviewedCommit) {
+      throw new Error(`Reviewed source commit mismatch for ${group.name}`);
+    }
+
     await assertRegularGitSources(cloneDir, commitSha, group);
     const preparedRefreshes = [];
     const lockEntries = new Map();
@@ -3217,6 +3733,7 @@ async function refreshGithubGroup(group, lockfile) {
         ...lockfile.skills,
         ...Object.fromEntries(lockEntries),
       };
+
       const nextLockfile = {
         version: lockfile.version,
         skills: Object.fromEntries(
@@ -3225,6 +3742,7 @@ async function refreshGithubGroup(group, lockfile) {
           ),
         ),
       };
+
       // Retain directory backups until every companion and the lockfile is
       // committed. A later side-file failure restores earlier file writes too.
       await commitPreparedRefreshes(preparedRefreshes, () =>
@@ -3270,14 +3788,26 @@ async function refreshGithubGroup(group, lockfile) {
  * vendoring instead of failing the whole run.
  */
 
+function isIncompleteSkillRefreshRollbackError(error) {
+  return (
+    error instanceof AggregateError &&
+    (error.message === "Skill refresh rollback failed" ||
+      error.message.startsWith("Failed to restore ") ||
+      error.message.startsWith("Failed to remove partial refresh destination "))
+  );
+}
+
 async function refreshGithubGroups(groups, { focused }) {
   if (!(await fileExists(skillsLockPath))) {
     const message =
       "skills-lock.json not found; skipping GitHub upstream refresh";
+
     if (focused) {
       throw new Error(message);
     }
+
     console.warn(`[warn] ${message}`);
+
     return 0;
   }
 
@@ -3297,12 +3827,15 @@ async function refreshGithubGroups(groups, { focused }) {
           { cause: error },
         );
       }
+
       if (
         isIncompleteSkillRefreshRollbackError(error) ||
         error instanceof SourceFormatError ||
         error instanceof UnsafeSkillSourceError
-      )
+      ) {
         throw error;
+      }
+
       console.warn(
         `[warn] skipping ${group.name} (${group.skillNames.join(", ")}): ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -3325,77 +3858,6 @@ async function refreshGithubGroups(groups, { focused }) {
   return refreshedCount;
 }
 
-function getTemporarySiblingPath(targetPath, label) {
-  const parentDir = path.dirname(targetPath);
-  const targetName = path.basename(targetPath);
-  const uniqueSuffix = `${process.pid}-${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2)}`;
-
-  return path.join(parentDir, `.${targetName}.${label}-${uniqueSuffix}`);
-}
-
-async function pathExists(targetPath) {
-  return (await pathEntry(targetPath)) !== null;
-}
-
-async function renameOnce(fromPath, toPath) {
-  // Overlayfs can reject same-directory rename of lower-layer skill directories
-  // with EXDEV. Tests set CORE_SKILLS_SIMULATE_RENAME_EXDEV=1 to exercise the
-  // copy+rm fallback.
-  if (
-    process.env.CORE_SKILLS_SIMULATE_RENAME_EXDEV === "1" &&
-    (await pathExists(fromPath))
-  ) {
-    const error = new Error("EXDEV: simulated cross-device rename");
-    error.code = "EXDEV";
-    throw error;
-  }
-
-  await rename(fromPath, toPath);
-}
-
-async function moveDirectory(fromPath, toPath) {
-  try {
-    await renameOnce(fromPath, toPath);
-  } catch (error) {
-    if (getErrorCode(error) !== "EXDEV") {
-      throw error;
-    }
-    if (await pathExists(toPath)) {
-      throw Object.assign(
-        new Error(`Refusing occupied refresh destination ${toPath}`, {
-          cause: error,
-        }),
-        { code: "EEXIST" },
-      );
-    }
-
-    await cp(fromPath, toPath, { recursive: true, force: true });
-    try {
-      if (
-        process.env.CORE_SKILLS_SIMULATE_BACKUP_REMOVE_FAILURE === "1" &&
-        path.basename(toPath).includes(".refresh-backup-")
-      ) {
-        const removeError = new Error(
-          `EIO: simulated remove failure for ${fromPath}`,
-        );
-        removeError.code = "EIO";
-        throw removeError;
-      }
-      await rm(fromPath, { recursive: true, force: true });
-    } catch (removeError) {
-      const copyError = new Error(
-        `Failed to remove ${fromPath} after copying it to ${toPath}`,
-      );
-      copyError.code = getErrorCode(removeError);
-      copyError.backupReady = true;
-      copyError.cause = removeError;
-      throw copyError;
-    }
-  }
-}
-
 async function prepareSkillRefresh({ skillName, from, preserve = [] }) {
   const to = path.join(canonicalRoot, skillName);
   const staging = getTemporarySiblingPath(to, "refresh-staging");
@@ -3416,23 +3878,29 @@ async function prepareSkillRefresh({ skillName, from, preserve = [] }) {
     );
   }
 
-  if (!(await lstat(from)).isDirectory())
+  if (!(await lstat(from)).isDirectory()) {
     throw new UnsafeSkillSourceError(
       `Refusing non-directory skill source: ${from}`,
     );
+  }
+
   await listFilesRecursively(from);
   await assertRefreshSourceCompatibility(skillName, from);
+
   const emilCloneSkillHash = emilKowalskiSkillNames.includes(skillName)
     ? await hashEmilCloneSkillMd(path.join(from, "SKILL.md"))
     : null;
+
   await assertCanonicalDirectoryEntry(to);
   const preservedFiles = await readPreservedFiles(to, preserve);
   const preservedCoreOverlay = await readCoreOverlay(to);
+
   if (skillName === "grill-for-unknowns" && !preservedCoreOverlay) {
     throw new Error(
       `Core grill-for-unknowns refresh requires the canonical safety overlay in ${path.relative(repoRoot, path.join(to, "SKILL.md"))}.`,
     );
   }
+
   if (skillName === "ask-matt" && !preservedCoreOverlay) {
     throw new Error(
       `Core ask-matt refresh requires the canonical grill-depth overlay in ${path.relative(repoRoot, path.join(to, "SKILL.md"))}.`,
@@ -3468,259 +3936,11 @@ async function prepareSkillRefreshes(sources) {
     for (const source of sources) {
       preparedRefreshes.push(await prepareSkillRefresh(source));
     }
+
     return preparedRefreshes;
   } catch (error) {
     await cleanupRefreshStaging(preparedRefreshes);
     throw error;
-  }
-}
-
-function isIncompleteSkillRefreshRollbackError(error) {
-  return (
-    error instanceof AggregateError &&
-    (error.message === "Skill refresh rollback failed" ||
-      error.message.startsWith("Failed to restore ") ||
-      error.message.startsWith("Failed to remove partial refresh destination "))
-  );
-}
-
-async function writeFileAtomically(targetPath, content) {
-  const staging = getTemporarySiblingPath(targetPath, "refresh-file");
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  try {
-    await writeFile(staging, content, { flag: "wx" });
-    await rename(staging, targetPath);
-  } finally {
-    try {
-      await rm(staging, { force: true });
-    } catch (cleanupError) {
-      // A successful rename has already published the file. Housekeeping
-      // cannot hide that success from the transaction or mask a write error.
-      console.warn(
-        `warning: failed to remove refresh file staging ${staging}`,
-        cleanupError,
-      );
-    }
-  }
-}
-
-async function commitFileUpdates(updates) {
-  const originals = new Map();
-  const written = [];
-  let preserveBackups = false;
-  try {
-    // Persist all original bytes before replacing a companion or lockfile. An
-    // interrupted rollback must leave recoverable data after this process exits.
-    for (const { targetPath } of updates) {
-      let original;
-      try {
-        original = await readFile(targetPath);
-      } catch (error) {
-        if (getErrorCode(error) !== "ENOENT") throw error;
-        originals.set(targetPath, null);
-        continue;
-      }
-      const backup = getTemporarySiblingPath(targetPath, "refresh-backup");
-      originals.set(targetPath, backup);
-      await writeFile(backup, original, { flag: "wx" });
-    }
-    for (const { targetPath, content } of updates) {
-      await writeFileAtomically(targetPath, content);
-      written.push(targetPath);
-    }
-  } catch (error) {
-    const rollbackErrors = [];
-    for (const targetPath of written.reverse()) {
-      const backup = originals.get(targetPath);
-      try {
-        if (backup === null) await rm(targetPath, { force: true });
-        else await writeFileAtomically(targetPath, await readFile(backup));
-      } catch (rollbackError) {
-        rollbackErrors.push(
-          new Error(
-            `Failed to restore ${targetPath}; recovery copy retained at ${backup}`,
-            { cause: rollbackError },
-          ),
-        );
-      }
-    }
-    if (rollbackErrors.length > 0) {
-      preserveBackups = true;
-      throw new AggregateError(
-        [error, ...rollbackErrors],
-        "Skill refresh rollback failed",
-      );
-    }
-    throw error;
-  } finally {
-    if (!preserveBackups) {
-      for (const backup of originals.values()) {
-        if (backup === null) continue;
-        try {
-          await rm(backup, { force: true });
-        } catch (cleanupError) {
-          console.warn(
-            `warning: failed to remove refresh backup ${backup}`,
-            cleanupError,
-          );
-        }
-      }
-    }
-  }
-}
-
-async function pathEntry(targetPath) {
-  try {
-    return await lstat(targetPath);
-  } catch (error) {
-    if (getErrorCode(error) === "ENOENT") return null;
-    throw error;
-  }
-}
-
-async function assertCanonicalDirectoryEntry(targetPath) {
-  const entry = await pathEntry(targetPath);
-  if (entry && !entry.isDirectory()) {
-    throw new Error(
-      `Refusing unexpected non-directory canonical destination ${targetPath}`,
-    );
-  }
-  return entry;
-}
-
-async function cleanupRefreshStaging(preparedRefreshes) {
-  for (const { staging } of preparedRefreshes) {
-    try {
-      await rm(staging, { recursive: true, force: true });
-    } catch (cleanupError) {
-      // Cleanup of a temporary path must not replace an earlier recovery
-      // failure and let a broad refresh misclassify it as a harmless skip.
-      console.warn(
-        `warning: failed to remove refresh staging ${staging}`,
-        cleanupError,
-      );
-    }
-  }
-}
-
-async function swapPreparedRefresh(preparedRefresh) {
-  const { to, staging } = preparedRefresh;
-  const backup = getTemporarySiblingPath(to, "refresh-backup");
-  const hasBackup = (await assertCanonicalDirectoryEntry(to)) !== null;
-
-  if (hasBackup) {
-    // A copy leaves the canonical source intact if creating a backup fails.
-    // Record the complete backup before any removal of the canonical tree.
-    if (await pathExists(backup)) {
-      throw Object.assign(
-        new Error(`EXDEV: refusing occupied refresh backup ${backup}`),
-        { code: "EXDEV" },
-      );
-    }
-    try {
-      await cp(to, backup, {
-        recursive: true,
-        force: false,
-        errorOnExist: true,
-      });
-    } catch (error) {
-      await rm(backup, { recursive: true, force: true });
-      throw error;
-    }
-
-    if (process.env.CORE_SKILLS_SIMULATE_BACKUP_REMOVE_FAILURE === "1") {
-      const removeError = new Error(`EIO: simulated remove failure for ${to}`);
-      removeError.code = "EIO";
-      throw removeError;
-    }
-  }
-
-  const swappedRefresh = { ...preparedRefresh, backup, hasBackup };
-  try {
-    if (hasBackup) await rm(to, { recursive: true, force: true });
-    await moveDirectory(staging, to);
-  } catch (error) {
-    const destination = await pathEntry(to);
-    if (
-      destination &&
-      (destination.isSymbolicLink() ||
-        ["EEXIST", "ENOTEMPTY", "ENOTDIR", "EISDIR"].includes(
-          getErrorCode(error),
-        ))
-    ) {
-      // A competing destination is not ours to remove. Keep both it and the
-      // complete recovery copy and stop instead of claiming a clean rollback.
-      throw new AggregateError(
-        [error],
-        hasBackup
-          ? `Failed to restore ${to}; occupied destination preserved and backup retained at ${backup}`
-          : `Failed to restore ${to}; occupied destination preserved and no prior canonical tree existed`,
-      );
-    }
-    try {
-      await rollbackSwappedRefresh(swappedRefresh);
-    } catch (restoreError) {
-      throw new AggregateError(
-        [error, restoreError],
-        `Failed to restore ${to} from backup ${backup} after refresh swap error`,
-      );
-    }
-    throw error;
-  }
-  return swappedRefresh;
-}
-
-async function rollbackSwappedRefresh(swappedRefresh) {
-  const { to, backup, hasBackup } = swappedRefresh;
-  await rm(to, { recursive: true, force: true });
-  if (hasBackup) {
-    // Keep the complete recovery copy if restoration itself is interrupted.
-    await cp(backup, to, { recursive: true, force: false, errorOnExist: true });
-    await rm(backup, { recursive: true, force: true });
-  }
-}
-
-async function commitPreparedRefreshes(
-  preparedRefreshes,
-  afterSwap = async () => {},
-) {
-  const swappedRefreshes = [];
-  try {
-    for (const preparedRefresh of preparedRefreshes) {
-      swappedRefreshes.push(await swapPreparedRefresh(preparedRefresh));
-    }
-    await afterSwap();
-  } catch (error) {
-    const rollbackErrors = [];
-    for (const swappedRefresh of swappedRefreshes.reverse()) {
-      try {
-        await rollbackSwappedRefresh(swappedRefresh);
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError);
-      }
-    }
-    if (rollbackErrors.length > 0) {
-      throw new AggregateError(
-        [error, ...rollbackErrors],
-        "Skill refresh rollback failed",
-      );
-    }
-    throw error;
-  } finally {
-    await cleanupRefreshStaging(preparedRefreshes);
-  }
-
-  for (const { backup, hasBackup } of swappedRefreshes) {
-    if (hasBackup) {
-      try {
-        await rm(backup, { recursive: true, force: true });
-      } catch (cleanupError) {
-        console.warn(
-          `warning: failed to remove refresh backup ${backup}`,
-          cleanupError,
-        );
-      }
-    }
   }
 }
 
@@ -3781,6 +4001,7 @@ async function main() {
   }
 
   const onlySourceGroup = onlyArgument?.slice("--only=".length).trim();
+
   if (onlyArgument && !onlySourceGroup) {
     throw new Error("The --only filter requires a non-empty source group");
   }
@@ -3788,6 +4009,7 @@ async function main() {
   const sources = onlySourceGroup
     ? upstreamSources.filter((source) => source.sourceGroup === onlySourceGroup)
     : upstreamSources;
+
   const githubGroups = onlySourceGroup
     ? githubUpstreamGroups.filter((group) => group.source === onlySourceGroup)
     : githubUpstreamGroups;
@@ -3799,6 +4021,7 @@ async function main() {
   if (onlySourceGroup) {
     if (sources.length > 0) {
       await assertFocusedSourcesAvailable(onlySourceGroup, sources);
+
       try {
         await refreshSkillsAtomically(sources);
       } catch (error) {
@@ -3811,12 +4034,14 @@ async function main() {
         );
       }
     }
+
     if (githubGroups.length > 0) {
       await refreshGithubGroups(githubGroups, { focused: true });
     }
   } else {
     let skipped = 0;
     const sourceGroups = groupSourcesBySourceGroup(sources);
+
     for (const [sourceGroup, groupedSources] of sourceGroups) {
       try {
         await refreshSkillsAtomically(groupedSources);
@@ -3828,26 +4053,36 @@ async function main() {
         ) {
           throw error;
         }
+
         console.warn(
           `[warn] skipping ${sourceGroup} (${groupedSources.map(({ skillName }) => skillName).join(", ")}): ${error instanceof Error ? error.message : String(error)}`,
         );
         skipped += groupedSources.length;
       }
     }
+
     if (skipped > 0) {
       console.warn(
         `${skipped} skill(s) skipped — install their upstream sources to refresh them.`,
       );
     }
+
     await refreshGithubGroups(githubUpstreamGroups, { focused: false });
   }
+
   console.log(
     "upstream skill refresh complete — run `bun run skills:sync` then `bun run skills:verify`",
   );
 }
 
-main().catch((error) => {
-  console.error("refresh-upstream-skills failed");
-  console.error(error);
-  process.exit(1);
-});
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    console.error("refresh-upstream-skills failed");
+    console.error(error);
+    process.exit(1);
+  }
+}
+
+runCli();

@@ -9,7 +9,16 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { DataTablePagination } from "../../../../packages/ui/components/shadcn/data-table/data-table-pagination";
 import { DataTableToolbar } from "../../../../packages/ui/components/shadcn/data-table/data-table-toolbar";
@@ -24,44 +33,14 @@ import type {
   PaginationState,
 } from "../../../../packages/ui/components/shadcn/data-table/tanstack";
 
-vi.mock("../../../../packages/ui/components/shadcn/drawer", () => ({
-  Drawer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DrawerContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DrawerDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  DrawerFooter: ({ children, className }: React.ComponentProps<"div">) => (
-    <div className={className}>{children}</div>
-  ),
-  DrawerHeader: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DrawerTitle: ({ children }: { children: React.ReactNode }) => (
-    <h2>{children}</h2>
-  ),
-  DrawerTrigger: ({
-    render,
-    children,
-  }: {
-    render?: React.ReactElement;
-    children?: React.ReactNode;
-  }) => render ?? <>{children}</>,
-  DrawerVirtualKeyboardProvider: ({
-    children,
-  }: {
-    children: React.ReactNode;
-  }) => <>{children}</>,
-}));
-
 const rows = Array.from({ length: 8 }, (_, i) => ({
   id: String(i),
   name: `Ada ${i}`,
 }));
+
 const columns = [{ accessorKey: "name", header: "Name" }];
+
+const ignoreAction = () => {};
 
 function Harness({
   kind = "pagination",
@@ -70,7 +49,7 @@ function Harness({
   transition = true,
   delayPending = false,
   delayedRefresh = false,
-  onAction = () => {},
+  onAction = ignoreAction,
 }: {
   kind?: "pagination" | "standard" | "responsive";
   search?: boolean;
@@ -82,13 +61,16 @@ function Harness({
 }) {
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(false);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 4,
   });
+
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([
     { id: "name", value: "Ada" },
   ]);
+
   const table = useTable({
     features: dataTableFeatures,
     columns,
@@ -97,26 +79,89 @@ function Harness({
     onPaginationChange: (updater) => {
       onAction();
       setPagination(updater);
+
       if (transition) {
-        if (delayPending) setTimeout(() => setPending(true), 0);
-        else setPending(true);
+        if (delayPending) {
+          setTimeout(() => setPending(true), 0);
+        } else {
+          setPending(true);
+        }
       }
     },
     onColumnFiltersChange: (updater) => {
       onAction();
       setColumnFilters(updater);
+
       if (transition) {
-        if (delayPending) setTimeout(() => setPending(true), 0);
-        else setPending(true);
+        if (delayPending) {
+          setTimeout(() => setPending(true), 0);
+        } else {
+          setPending(true);
+        }
       }
     },
     autoResetPageIndex: false,
   });
+
+  function chrome() {
+    if (kind === "pagination") {
+      return <DataTablePagination table={table} urlStatePending={pending} />;
+    }
+
+    if (kind === "standard") {
+      return (
+        <DataTableToolbar
+          table={table}
+          searchKey={search ? "name" : undefined}
+          searchPlaceholder="Search partners"
+          urlStatePending={pending}
+        />
+      );
+    }
+
+    return (
+      <DataTableToolbarResponsive
+        table={table}
+        searchKey={search ? "name" : undefined}
+        searchPlaceholder="Search partners"
+        filterFields={
+          facets
+            ? [
+                {
+                  id: "name",
+                  label: "Names",
+                  options: [{ value: "Ada", label: "Ada" }],
+                },
+              ]
+            : []
+        }
+        urlStatePending={pending}
+        isLoading={loading}
+        onRefresh={() => {
+          onAction();
+
+          if (transition) {
+            if (delayedRefresh) {
+              setTimeout(() => setLoading(true), 0);
+            } else {
+              setLoading(true);
+            }
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <>
-      <button onClick={() => setPending(true)}>Unrelated URL transition</button>
-      <button onClick={() => setLoading(true)}>Background load</button>
+      <button type="button" onClick={() => setPending(true)}>
+        Unrelated URL transition
+      </button>
+      <button type="button" onClick={() => setLoading(true)}>
+        Background load
+      </button>
       <button
+        type="button"
         onClick={() => {
           setPending(false);
           setLoading(false);
@@ -124,47 +169,13 @@ function Harness({
       >
         Finish
       </button>
-      <button onClick={() => setColumnFilters([{ id: "name", value: "Ada" }])}>
+      <button
+        type="button"
+        onClick={() => setColumnFilters([{ id: "name", value: "Ada" }])}
+      >
         Restore filters
       </button>
-      <div data-testid="chrome">
-        {kind === "pagination" ? (
-          <DataTablePagination table={table} urlStatePending={pending} />
-        ) : kind === "standard" ? (
-          <DataTableToolbar
-            table={table}
-            searchKey={search ? "name" : undefined}
-            searchPlaceholder="Search partners"
-            urlStatePending={pending}
-          />
-        ) : (
-          <DataTableToolbarResponsive
-            table={table}
-            searchKey={search ? "name" : undefined}
-            searchPlaceholder="Search partners"
-            filterFields={
-              facets
-                ? [
-                    {
-                      id: "name",
-                      label: "Names",
-                      options: [{ value: "Ada", label: "Ada" }],
-                    },
-                  ]
-                : []
-            }
-            urlStatePending={pending}
-            isLoading={loading}
-            onRefresh={() => {
-              onAction();
-              if (transition) {
-                if (delayedRefresh) setTimeout(() => setLoading(true), 0);
-                else setLoading(true);
-              }
-            }}
-          />
-        )}
-      </div>
+      <div data-testid="chrome">{chrome()}</div>
     </>
   );
 }
@@ -178,15 +189,27 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.assign(Element.prototype, { scrollIntoView: () => {} });
+  }
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
 function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name, exact: true }));
+}
+
+function expectPendingControl(control: HTMLElement, onAction: () => void) {
+  expect(document.activeElement).toBe(control);
+  expect(control.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(control);
+  expect(onAction).toHaveBeenCalledOnce();
 }
 
 describe("table chrome pending focus ownership", () => {
@@ -200,7 +223,7 @@ describe("table chrome pending focus ownership", () => {
     "returns %s focus after %s (URL transition %s, facets %s)",
     async (layout, action, transition, facets) => {
       vi.useFakeTimers();
-      const onAction = vi.fn();
+      const onAction = vi.fn<() => void>();
       render(
         <Harness
           kind="responsive"
@@ -211,43 +234,56 @@ describe("table chrome pending focus ownership", () => {
           onAction={onAction}
         />,
       );
-      if (layout === "mobile search") click("Open search");
+
+      if (layout === "mobile search") {
+        click("Open search");
+      }
+
       const inputs = screen.getAllByRole("textbox", {
         name: "Search partners",
       });
+
+      const searchInput = layout === "desktop search" ? inputs[0] : inputs[1];
+
       const target =
         layout === "mobile trigger"
           ? screen.getByRole("button", { name: "Open search" })
-          : layout === "desktop search"
-            ? inputs[0]
-            : inputs[1];
+          : searchInput;
+
+      assert.isDefined(target);
+
       vi.spyOn(target, "offsetWidth", "get").mockReturnValue(200);
+
       const controls = screen.getAllByRole("button", {
         name: action,
         exact: true,
       });
+
       const control =
-        layout === "mobile search" ? controls.at(-1)! : controls[0];
+        layout === "mobile search" ? controls.at(-1) : controls[0];
+
+      assert.isDefined(control);
       control.focus();
       fireEvent.click(control);
+
       if (transition) {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(0);
         });
-        expect(document.activeElement).toBe(control);
-        expect(control.getAttribute("aria-disabled")).toBe("true");
-        fireEvent.click(control);
-        expect(onAction).toHaveBeenCalledOnce();
+        expectPendingControl(control, onAction);
         click("Finish");
       } else {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1);
         });
       }
+
       expect(control.isConnected).toBe(false);
       expect(document.activeElement).toBe(target);
       expect(
-        inputs.every((input) => (input as HTMLInputElement).value === ""),
+        inputs.every(
+          (input) => input instanceof HTMLInputElement && input.value === "",
+        ),
       ).toBe(true);
     },
   );
@@ -275,7 +311,7 @@ describe("table chrome pending focus ownership", () => {
   });
 
   it("keeps only the pagination initiator focusable even when it reaches the page boundary", () => {
-    const onAction = vi.fn();
+    const onAction = vi.fn<() => void>();
     render(<Harness onAction={onAction} />);
     const next = screen.getByRole("button", { name: "Go to next page" });
     next.focus();
@@ -283,23 +319,28 @@ describe("table chrome pending focus ownership", () => {
     expect(document.activeElement).toBe(next);
     expect(next.hasAttribute("disabled")).toBe(false);
     expect(next.getAttribute("aria-disabled")).toBe("true");
+
     for (const name of [
       "Go to first page",
       "Go to previous page",
       "Go to last page",
-    ])
+    ]) {
       expect(
         screen.getByRole("button", { name }).hasAttribute("disabled"),
       ).toBe(true);
+    }
+
     fireEvent.click(next);
     expect(onAction).toHaveBeenCalledOnce();
     click("Finish");
     expect(next.hasAttribute("disabled")).toBe(true);
     click("Unrelated URL transition");
+
     for (const button of within(screen.getByTestId("chrome")).getAllByRole(
       "button",
-    ))
+    )) {
       expect(button.hasAttribute("disabled")).toBe(true);
+    }
   });
 
   it("does not retain a stale pagination initiator when a local table never becomes pending", async () => {
@@ -310,10 +351,12 @@ describe("table chrome pending focus ownership", () => {
       await vi.advanceTimersByTimeAsync(1);
     });
     click("Unrelated URL transition");
+
     for (const button of within(screen.getByTestId("chrome")).getAllByRole(
       "button",
-    ))
+    )) {
       expect(button.hasAttribute("disabled")).toBe(true);
+    }
   });
 
   it("keeps the pagination initiator focusable when URL pending starts after the local click render", async () => {
@@ -349,7 +392,7 @@ describe("table chrome pending focus ownership", () => {
   it.each(["standard", "responsive"] as const)(
     "keeps only an initiating %s reset while optimistic filters disappear",
     (kind) => {
-      const onAction = vi.fn();
+      const onAction = vi.fn<() => void>();
       render(<Harness kind={kind} onAction={onAction} />);
       const label = kind === "standard" ? "Reset filters" : "Reset";
       const reset = screen.getByRole("button", { name: label, exact: true });
@@ -464,8 +507,15 @@ describe("table chrome pending focus ownership", () => {
     vi.useFakeTimers();
     render(<Harness kind="responsive" delayPending />);
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-    click("Unrelated URL transition");
-    click("Finish");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Unrelated URL transition",
+        hidden: true,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Finish", hidden: true }),
+    );
     const clear = screen.getByRole("button", { name: "Clear All" });
     clear.focus();
     fireEvent.click(clear);
@@ -478,7 +528,7 @@ describe("table chrome pending focus ownership", () => {
   });
 
   it("preserves existing Refresh focus while loading and does not retain focus after a no-op refresh blurs", () => {
-    const onAction = vi.fn();
+    const onAction = vi.fn<() => void>();
     const view = render(<Harness kind="responsive" onAction={onAction} />);
     click("Background load");
     const refresh = screen.getByRole("button", { name: "Refresh table" });
@@ -503,7 +553,7 @@ describe("table chrome pending focus ownership", () => {
 
   it("preserves Refresh focus when the loading notification arrives on a later tick", async () => {
     vi.useFakeTimers();
-    const onAction = vi.fn();
+    const onAction = vi.fn<() => void>();
     render(<Harness kind="responsive" delayedRefresh onAction={onAction} />);
     const refresh = screen.getByRole("button", { name: "Refresh table" });
     refresh.focus();
@@ -522,13 +572,14 @@ describe("table chrome pending focus ownership", () => {
   });
 });
 
-it("names standard table search and retains pending protection while filtering", () => {
-  const onAction = vi.fn();
+test("names standard table search and retains pending protection while filtering", () => {
+  const onAction = vi.fn<() => void>();
   render(<Harness kind="standard" search onAction={onAction} />);
   const search = screen.getByRole("textbox", { name: "Search partners" });
   fireEvent.change(search, { target: { value: "Ada 1" } });
-  expect(onAction).toHaveBeenCalledTimes(1);
-  expect((search as HTMLInputElement).value).toBe("Ada 1");
+  expect(onAction).toHaveBeenCalledOnce();
+  assert.instanceOf(search, HTMLInputElement);
+  expect(search.value).toBe("Ada 1");
   expect(search.hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Finish" }));
   expect(search.hasAttribute("disabled")).toBe(false);

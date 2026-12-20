@@ -2,10 +2,11 @@
 
 import { createCollection } from "@tanstack/db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
-import { type z } from "zod";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorBody } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 import {
   supportHubCollectionQueryKey,
@@ -38,25 +39,7 @@ const SUPPORT_HUB_FETCH_INIT = {
   headers: { Accept: "application/json" },
 } as const;
 
-async function parseJsonResponse(
-  response: Response,
-): Promise<Record<string, unknown>> {
-  const payload = (await response.json().catch(() => null)) as
-    | (Record<string, unknown> & { error?: string })
-    | null;
-
-  if (!response.ok) {
-    throw new Error(
-      payload?.error || `Request failed with status ${response.status}`,
-    );
-  }
-
-  if (!payload) {
-    throw new Error("Request returned an empty response.");
-  }
-
-  return payload;
-}
+const rowIdSchema = z.object({ id: z.string() });
 
 async function fetchSupportHubRows<T>(
   path: string,
@@ -67,33 +50,58 @@ async function fetchSupportHubRows<T>(
     ...SUPPORT_HUB_FETCH_INIT,
     signal: AbortSignal.timeout(SUPPORT_HUB_REQUEST_TIMEOUT_MS),
   });
-  const payload = await parseJsonResponse(response);
-  const rows = payload[key];
 
-  if (!Array.isArray(rows)) {
+  if (!response.ok) {
+    const { error } = await readErrorBody(response);
+
+    throw new Error(
+      error === undefined || error === ""
+        ? `Request failed with status ${response.status}`
+        : error,
+    );
+  }
+
+  const payload: unknown = await response.json().catch(() => null);
+
+  if (
+    payload === null ||
+    payload === false ||
+    payload === 0 ||
+    payload === ""
+  ) {
+    throw new Error("Request returned an empty response.");
+  }
+
+  const envelope = z.object({ [key]: z.array(z.unknown()) }).safeParse(payload);
+  const rows = envelope.success ? envelope.data[key] : undefined;
+
+  if (rows === undefined) {
     throw new Error(`Support Hub response was missing ${key}`);
   }
 
   const kept: T[] = [];
-  const invalidRows: Array<{
+
+  const invalidRows: {
     rowId: string | null;
     issues: z.ZodError["issues"];
-  }> = [];
+  }[] = [];
+
   for (const row of rows) {
     const parsed = schema.safeParse(row);
+
     if (parsed.success) {
       kept.push(parsed.data);
       continue;
     }
-    const rowId =
-      typeof row === "object" &&
-      row !== null &&
-      "id" in row &&
-      typeof row.id === "string"
-        ? row.id
-        : null;
-    invalidRows.push({ rowId, issues: parsed.error.issues });
+
+    const identified = rowIdSchema.safeParse(row);
+
+    invalidRows.push({
+      rowId: identified.success ? identified.data.id : null,
+      issues: parsed.error.issues,
+    });
   }
+
   if (invalidRows.length > 0) {
     console.warn("Support Hub dropped invalid collection rows", {
       path,
@@ -102,11 +110,12 @@ async function fetchSupportHubRows<T>(
       invalidRows,
     });
   }
+
   return kept;
 }
 
 export async function fetchSupportConversations() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/conversations",
     "conversations",
     supportConversationSchema,
@@ -114,7 +123,7 @@ export async function fetchSupportConversations() {
 }
 
 export async function fetchSupportLabels() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/labels",
     "labels",
     supportLabelSchema,
@@ -122,7 +131,7 @@ export async function fetchSupportLabels() {
 }
 
 export async function fetchSupportMacros() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/macros",
     "macros",
     supportMacroSchema,
@@ -130,7 +139,7 @@ export async function fetchSupportMacros() {
 }
 
 export async function fetchSupportCannedResponses() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/canned-responses",
     "cannedResponses",
     supportCannedResponseSchema,
@@ -138,7 +147,7 @@ export async function fetchSupportCannedResponses() {
 }
 
 export async function fetchSupportSavedViews() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/saved-views",
     "savedViews",
     supportSavedViewSchema,
@@ -146,7 +155,7 @@ export async function fetchSupportSavedViews() {
 }
 
 export async function fetchSupportInboxes() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/inboxes",
     "inboxes",
     supportInboxSchema,
@@ -154,7 +163,7 @@ export async function fetchSupportInboxes() {
 }
 
 export async function fetchSupportInboxSettings() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/inbox-settings?list=true",
     "settings",
     supportInboxSettingsSchema,
@@ -162,7 +171,7 @@ export async function fetchSupportInboxSettings() {
 }
 
 export async function fetchSupportTeams() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/teams",
     "teams",
     supportTeamSchema,
@@ -170,7 +179,7 @@ export async function fetchSupportTeams() {
 }
 
 export async function fetchSupportAgents() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/agents",
     "agents",
     supportAssigneeSchema,
@@ -178,7 +187,7 @@ export async function fetchSupportAgents() {
 }
 
 export async function fetchSupportBusinessHours() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/business-hours",
     "businessHours",
     supportBusinessHoursSchema,
@@ -186,7 +195,7 @@ export async function fetchSupportBusinessHours() {
 }
 
 export async function fetchSupportSlaPolicies() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/sla-policies",
     "slaPolicies",
     supportSlaPolicySchema,
@@ -194,7 +203,7 @@ export async function fetchSupportSlaPolicies() {
 }
 
 export async function fetchSupportSignatures() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/signatures",
     "signatures",
     supportSignatureSchema,
@@ -202,7 +211,7 @@ export async function fetchSupportSignatures() {
 }
 
 export async function fetchSupportAutomationRules() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/automation-rules",
     "automationRules",
     supportAutomationRuleSchema,
@@ -210,7 +219,7 @@ export async function fetchSupportAutomationRules() {
 }
 
 export async function fetchSupportNotificationPreferences() {
-  return fetchSupportHubRows(
+  return await fetchSupportHubRows(
     "/api/admin/support/notification-preferences",
     "preferences",
     supportNotificationPreferencesSchema,

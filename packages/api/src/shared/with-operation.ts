@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getBearerToken } from "@asym/auth/bearer";
 import {
   getAuthContext,
@@ -6,15 +7,17 @@ import {
   requireCapability,
   requireRoleClass,
   requireTenantAdministrator,
-  type AuthenticatedContext,
-  type Capability,
-  type RoleClass,
+} from "@asym/auth/context";
+import type {
+  AuthenticatedContext,
+  Capability,
+  RoleClass,
 } from "@asym/auth/context";
 import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { createAuditLogger } from "@asym/lib/audit/logger";
+import { getAdminClient as defaultAdminClient } from "@asym/database/supabase/admin";
+import { createAuditLogger as defaultAuditLogger } from "@asym/lib/audit/logger";
 import { NextResponse } from "next/server";
 
 import {
@@ -24,15 +27,45 @@ import {
   toApiHttpError,
   toErrorResponse,
 } from "./http-errors";
+import { isText } from "./json-coerce";
+import { isNextPrerenderControlFlowError } from "./prerender-control-flow";
 import { confirmPlatformOperator } from "./platform-operator";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "./request-session-client";
+import type { RequestSessionClient } from "./request-session-client";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
+
+interface OperationResources {
+  readonly createAuditLogger: typeof defaultAuditLogger;
+  readonly getAdminClient: typeof defaultAdminClient;
+}
+
+function operationResources(defaults: OperationResources) {
+  const scope = new AsyncLocalStorage<OperationResources>();
+  const current = () => scope.getStore() ?? defaults;
+
+  return {
+    runWithOperationResources: <T>(
+      resources: OperationResources,
+      run: () => T,
+    ) => scope.run(resources, run),
+    createAuditLogger: (...args: Parameters<typeof defaultAuditLogger>) =>
+      current().createAuditLogger(...args),
+    getAdminClient: () => current().getAdminClient(),
+  };
+}
+
+const { createAuditLogger, getAdminClient, runWithOperationResources } =
+  operationResources({
+    createAuditLogger: defaultAuditLogger,
+    getAdminClient: defaultAdminClient,
+  });
+
+export { runWithOperationResources };
 
 type AdminSupabaseClient = Exclude<
   ReturnType<typeof getAdminClient>["client"],
@@ -87,32 +120,9 @@ export interface OperationOptions {
 const NOT_AN_OPERATOR =
   "Forbidden: requires a platform operator whose session passed a second factor";
 
-/**
- * Next.js Cache Components may prerender GET Route Handlers. Control-flow errors
- * (bail out / resume at request time) must propagate — never map them to JSON 500s.
- */
-function isNextPrerenderControlFlowError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const digest =
-    "digest" in error ? (error as { digest?: unknown }).digest : undefined;
-  if (
-    digest === "NEXT_PRERENDER_INTERRUPTED" ||
-    digest === "HANGING_PROMISE_REJECTION"
-  ) {
-    return true;
-  }
-
-  return (
-    error instanceof Error && error.message.includes("bail out of prerendering")
-  );
-}
-
 function isJsonErrorBody(
   body: unknown,
-): body is Record<string, unknown> & { error: string } {
+): body is { error: string; requestId?: unknown } {
   return (
     typeof body === "object" &&
     body !== null &&
@@ -135,13 +145,15 @@ async function normalizeHandlerErrorResponse(
   }
 
   const contentType = response.headers.get("content-type");
+
   if (!contentType?.includes("application/json")) {
     return response;
   }
 
   try {
-    const body = await response.clone().json();
-    if (!isJsonErrorBody(body) || typeof body.requestId === "string") {
+    const body: unknown = await response.clone().json();
+
+    if (!isJsonErrorBody(body) || isText(body.requestId)) {
       return response;
     }
 
@@ -162,28 +174,39 @@ async function normalizeHandlerErrorResponse(
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 const MUTATION_MEDIA_TYPES = new Set([
   "application/json",
   "multipart/form-data",
 ]);
+
 const MUTATION_TYPE_REFUSAL = "Check the form and try again.";
 const MUTATION_TYPE_REFUSAL_CODE = "INVALID_INPUT";
 const MUTATION_TYPE_REFUSAL_HEADERS = { "Cache-Control": "no-store" };
 
 function carriesBody(request: NextRequest): boolean {
-  if (request.headers.has("transfer-encoding")) return true;
+  if (request.headers.has("transfer-encoding")) {
+    return true;
+  }
+
   const length = request.headers.get("content-length");
+
   return length !== null && length !== "0";
 }
 
 function requireMutationAdmission(request: NextRequest): void {
-  if (SAFE_METHODS.has(request.method)) return;
+  if (SAFE_METHODS.has(request.method)) {
+    return;
+  }
+
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
+
   const nonBrowser =
     origin === null &&
     !request.headers.has("cookie") &&
     getBearerToken(request) !== null;
+
   if (
     (site !== null &&
       site !== "same-origin" &&
@@ -192,7 +215,9 @@ function requireMutationAdmission(request: NextRequest): void {
   ) {
     throw new ApiHttpError(403, "Mutation origin not accepted.");
   }
+
   const type = mutationMediaType(request);
+
   if (
     type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)
   ) {
@@ -205,6 +230,13 @@ function requireMutationAdmission(request: NextRequest): void {
   }
 }
 
+interface OperationPorts {
+  readonly readAuth: typeof getAuthContext;
+  readonly captureError?: typeof import("@asym/lib/monitoring/sentry").captureError;
+}
+
+const defaultOperationPorts: OperationPorts = { readAuth: getAuthContext };
+
 function authenticatedOperation<
   RouteContext extends OperationRouteContext = OperationRouteContext,
 >(
@@ -213,6 +245,7 @@ function authenticatedOperation<
     routeContext?: RouteContext,
   ) => Promise<NextResponse>,
   options?: OperationOptions,
+  ports: OperationPorts = defaultOperationPorts,
 ): (
   request: NextRequest,
   routeContext?: RouteContext,
@@ -230,26 +263,32 @@ function authenticatedOperation<
       // + Cache Components docs: request headers/url stop prerendering).
       void request.headers.get("cookie");
 
-      const authContext = await getAuthContext(request);
+      const { readAuth } = ports;
+      const authContext = await readAuth(request);
       requireAuth(authContext);
       requireMutationAdmission(request);
+
       if (options?.roleClasses) {
         requireRoleClass(authContext, options.roleClasses);
       }
+
       if (options?.capability) {
         requireCapability(authContext, options.capability);
       }
+
       if (options?.tenantAdministrator) {
         requireTenantAdministrator(authContext);
       }
 
       let operatorCheck: Promise<boolean> | null = null;
+
       const isPlatformOperator = () =>
         (operatorCheck ??= confirmPlatformOperator({
           request,
           userId: authContext.userId,
           scope: requestScopeOf(authContext),
         }));
+
       if (options?.platformOperator && !(await isPlatformOperator())) {
         throw new Error(NOT_AN_OPERATOR);
       }
@@ -273,19 +312,26 @@ function authenticatedOperation<
         await normalizeHandlerErrorResponse(response, requestId),
       );
     } catch (error) {
+      /**
+       * Next.js Cache Components may prerender GET Route Handlers. Control-flow errors
+       * (bail out / resume at request time) must propagate — never map them to JSON 500s.
+       */
       if (isNextPrerenderControlFlowError(error)) {
         throw error;
       }
 
       const normalized = toApiHttpError(error, "Internal error");
+
       if (normalized.status >= 500) {
         await reportOperationFailure(
           "withOperation",
           error,
           requestId,
           normalized.status,
+          ports.captureError,
         );
       }
+
       return markRouteRefusal(
         toErrorResponse(error, "Internal error", requestId),
       );
@@ -303,35 +349,52 @@ export function withOperation<
 >(
   handler: OperationHandler<OperationContext, RouteContext>,
   options?: OperationOptions,
+  ports?: OperationPorts,
 ) {
-  return authenticatedOperation<RouteContext>(async (context, routeContext) => {
-    const scope = requestScopeOf(context.auth);
-    // Defense in depth: requireAuth above already requires the active assignment.
-    if (!scope)
-      return NextResponse.json(
-        { error: "Active assignment required" },
-        { status: 403, headers: SESSION_CACHE_HEADERS },
-      );
-    if (!requestCarriesSupabaseSession(context.request)) {
-      return NextResponse.json(
-        { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
-        { status: 401, headers: SESSION_CACHE_HEADERS },
-      );
-    }
-    const sessionClient = await createRequestSessionClient(
-      context.request,
-      scope,
-    );
-    if (options?.freshProof) {
-      const refusal = await requireFreshProof(
+  return authenticatedOperation<RouteContext>(
+    async (context, routeContext) => {
+      const scope = requestScopeOf(context.auth);
+
+      // Defense in depth: requireAuth above already requires the active assignment.
+      if (!scope) {
+        return NextResponse.json(
+          { error: "Active assignment required" },
+          { status: 403, headers: SESSION_CACHE_HEADERS },
+        );
+      }
+
+      if (!requestCarriesSupabaseSession(context.request)) {
+        return NextResponse.json(
+          {
+            error: "A Supabase session is required.",
+            code: "SESSION_REQUIRED",
+          },
+          { status: 401, headers: SESSION_CACHE_HEADERS },
+        );
+      }
+
+      const sessionClient = await createRequestSessionClient(
         context.request,
-        context.auth,
-        sessionClient,
+        scope,
       );
-      if (refusal) return refusal;
-    }
-    return handler({ ...context, sessionClient }, routeContext);
-  }, options);
+
+      if (options?.freshProof) {
+        const refusal = await requireFreshProof(
+          context.request,
+          context.auth,
+          sessionClient,
+        );
+
+        if (refusal) {
+          return refusal;
+        }
+      }
+
+      return await handler({ ...context, sessionClient }, routeContext);
+    },
+    options,
+    ports,
+  );
 }
 
 export function withPlatformOperation<
@@ -339,10 +402,19 @@ export function withPlatformOperation<
 >(
   handler: OperationHandler<PlatformOperationContext, RouteContext>,
   options?: OperationOptions,
+  ports?: OperationPorts,
 ) {
-  return authenticatedOperation<RouteContext>(async (context, routeContext) => {
-    const { client: supabaseAdmin, error } = getAdminClient();
-    if (!supabaseAdmin) return NextResponse.json({ error }, { status: 503 });
-    return handler({ ...context, supabaseAdmin }, routeContext);
-  }, options);
+  return authenticatedOperation<RouteContext>(
+    async (context, routeContext) => {
+      const { client: supabaseAdmin, error } = getAdminClient();
+
+      if (!supabaseAdmin) {
+        return NextResponse.json({ error }, { status: 503 });
+      }
+
+      return await handler({ ...context, supabaseAdmin }, routeContext);
+    },
+    options,
+    ports,
+  );
 }

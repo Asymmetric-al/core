@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 import {
@@ -23,6 +24,7 @@ import {
 } from "../../../scripts/verify/wp5-column-references.mjs";
 
 type Finding = { kind: string; line: number; table: string };
+
 type Site = { constant: boolean; line: number };
 
 const RETIRED_COLUMNS = [
@@ -146,7 +148,10 @@ const body = (statement: string) =>
     "",
   ].join("\n");
 
-const findings = (text: string, columns: object | null = CATALOG) =>
+const findings = (
+  text: string,
+  columns: Record<string, string[]> | null = CATALOG,
+) =>
   scanText("function.sql", text, { columns }).map(
     (finding: Finding) => `${finding.kind}@${finding.line} ${finding.table}`,
   );
@@ -189,7 +194,8 @@ const E_FORMS: Escape[] = [
     form: "\\c taken literally",
     prefix: "E",
     encode: (code) => {
-      const char = String.fromCharCode(code);
+      const char = String.fromCodePoint(code);
+
       return /[bfnrtuUx0-7]/.test(char) ? null : `\\${char}`;
     },
   },
@@ -222,13 +228,18 @@ const literal = (escape: Escape, content: string) =>
 const identifier = (escape: Escape, content: string) =>
   `U&"${content}"${escape.uescape ? ` UESCAPE '${escape.uescape}'` : ""}`;
 
+function codeUnitAt(text: string, index: number) {
+  return text.charAt(index).codePointAt(0) ?? Number.NaN;
+}
+
 const spelled = (
   name: string,
   position: number,
   escape: Escape,
   shift: number,
 ) => {
-  const encoded = escape.encode(name.charCodeAt(position) + shift);
+  const encoded = escape.encode(codeUnitAt(name, position) + shift);
+
   return encoded === null
     ? null
     : `${name.slice(0, position)}${encoded}${name.slice(position + 1)}`;
@@ -239,11 +250,16 @@ type Variant = { label: string; text: string; table: string };
 function escapedColumnReads(shift: number) {
   const execute: Variant[] = [];
   const statics: Variant[] = [];
+
   for (const { column, table } of RETIRED_COLUMNS) {
     for (let position = 0; position < column.length; position += 1) {
       for (const escape of [...E_FORMS, ...U_FORMS]) {
         const name = spelled(column, position, escape, shift);
-        if (name === null) continue;
+
+        if (name === null) {
+          continue;
+        }
+
         const label = `${table}.${column}, ${escape.form} at ${position}`;
         execute.push(
           {
@@ -268,6 +284,7 @@ function escapedColumnReads(shift: number) {
             ),
           },
         );
+
         if (escape.prefix === "U&") {
           statics.push(
             {
@@ -288,12 +305,20 @@ function escapedColumnReads(shift: number) {
         }
       }
     }
+
     for (const first of E_FORMS) {
       for (const last of E_FORMS) {
-        if (first === last) continue;
-        const head = first.encode(column.charCodeAt(0) + shift);
-        const tail = last.encode(column.charCodeAt(column.length - 1) + shift);
-        if (head === null || tail === null) continue;
+        if (first === last) {
+          continue;
+        }
+
+        const head = first.encode(codeUnitAt(column, 0) + shift);
+        const tail = last.encode(codeUnitAt(column, column.length - 1) + shift);
+
+        if (head === null || tail === null) {
+          continue;
+        }
+
         const name = `${head}${column.slice(1, -1)}${tail}`;
         execute.push({
           label: `${table}.${column}, ${first.form} first and ${last.form} last`,
@@ -302,9 +327,14 @@ function escapedColumnReads(shift: number) {
         });
       }
     }
+
     for (let split = 1; split < column.length; split += 1) {
-      const rest = `${E_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
-      const unicodeRest = `${U_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const e_form = E_FORMS[0];
+      assert.isDefined(e_form);
+      const rest = `${e_form.encode(codeUnitAt(column, split) + shift)}${column.slice(split + 1)}`;
+      const u_form = U_FORMS[0];
+      assert.isDefined(u_form);
+      const unicodeRest = `${u_form.encode(codeUnitAt(column, split) + shift)}${column.slice(split + 1)}`;
       execute.push(
         {
           label: `${table}.${column}, E'' continued after ${split} characters, octal in the continuation`,
@@ -323,6 +353,7 @@ function escapedColumnReads(shift: number) {
       );
     }
   }
+
   return { execute, statics };
 }
 
@@ -342,6 +373,7 @@ const SEPARATORS = [
 
 function separatedReads() {
   const variants: Variant[] = [];
+
   for (const { column, table } of RETIRED_COLUMNS) {
     for (const separator of SEPARATORS) {
       variants.push({
@@ -352,6 +384,7 @@ function separatedReads() {
         ),
       });
     }
+
     variants.push({
       label: `${table}.${column}, octal \\o inside a string the statement compares`,
       table,
@@ -360,6 +393,7 @@ function separatedReads() {
       ),
     });
   }
+
   return variants;
 }
 
@@ -375,6 +409,7 @@ const UNSUPPORTED = [
 
 function unsupportedReads() {
   const variants: Variant[] = [];
+
   for (const { column, table } of RETIRED_COLUMNS) {
     for (const escape of UNSUPPORTED) {
       variants.push(
@@ -394,6 +429,7 @@ function unsupportedReads() {
         },
       );
     }
+
     variants.push(
       {
         label: `${table}.${column}, U& with an escape that is not hexadecimal`,
@@ -411,8 +447,10 @@ function unsupportedReads() {
         label: `${table}.${column}, a plain literal with a backslash under standard_conforming_strings off`,
         table,
         text: fn(
-          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${column
-            .charCodeAt(column.length - 1)
+          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${codeUnitAt(
+            column,
+            column.length - 1,
+          )
             .toString(8)
             .padStart(3, "0")} FROM public.${table}';`,
           " SET standard_conforming_strings TO 'off'",
@@ -427,6 +465,7 @@ function unsupportedReads() {
       },
     );
   }
+
   return variants;
 }
 
@@ -436,16 +475,23 @@ function escapedCalls(shift: number) {
     text: string;
     target: (typeof RETIRED_SIGNATURES)[number];
   }[] = [];
+
   for (const target of RETIRED_SIGNATURES) {
     const params = Array.from(
       { length: target.nargs },
       (_, index) => `$${index + 1}`,
     ).join(", ");
+
     const using = Array.from({ length: target.nargs }, () => "p").join(", ");
+
     for (let position = 0; position < target.name.length; position += 1) {
       for (const escape of [...E_FORMS, ...U_FORMS]) {
         const name = spelled(target.name, position, escape, shift);
-        if (name === null) continue;
+
+        if (name === null) {
+          continue;
+        }
+
         const label = `${target.schema}.${target.name}, ${escape.form} at ${position}`;
         variants.push({
           label: `${label}, in EXECUTE text`,
@@ -454,6 +500,7 @@ function escapedCalls(shift: number) {
             `EXECUTE ${literal(escape, `SELECT ${target.schema}.${name}(${params})`)} USING ${using};`,
           ),
         });
+
         if (escape.prefix === "U&") {
           variants.push({
             label: `${label}, a U&"" name in a direct call`,
@@ -466,6 +513,7 @@ function escapedCalls(shift: number) {
       }
     }
   }
+
   return variants;
 }
 
@@ -510,6 +558,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
     const text = fn(
       "EXECUTE format('SELECT %I FROM %I', E'profile\\137id', 'donors');",
     );
+
     expect(findings(text)).toEqual([`dynamic-sql@${STATEMENT_LINE} donors`]);
     expect(findings(text, null)).toEqual([
       `dynamic-sql@${STATEMENT_LINE} donors`,
@@ -522,8 +571,9 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
       (variant) =>
         !findings(variant.text).includes(
           `dynamic-sql@${STATEMENT_LINE} ${variant.table}`,
-        ) || siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+        ) || siteClass(variant.text).join(",") !== `${STATEMENT_LINE} constant`,
     );
+
     expect(missed.map((variant) => variant.label)).toEqual([]);
   });
 
@@ -534,6 +584,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
           `sql-column@${STATEMENT_LINE} ${variant.table}`,
         ),
     );
+
     expect(missed.map((variant) => variant.label)).toEqual([]);
   });
 
@@ -542,17 +593,19 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
       (variant) =>
         !findings(variant.text).includes(
           `dynamic-sql@${STATEMENT_LINE} ${variant.table}`,
-        ) || siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+        ) || siteClass(variant.text).join(",") !== `${STATEMENT_LINE} constant`,
     );
+
     expect(missed.map((variant) => variant.label)).toEqual([]);
   });
 
   it("calls a site built from values when a literal holds an escape it does not decode exactly, so the site needs a pin", () => {
     const passed = unsupported.filter(
       (variant) =>
-        siteClass(variant.text).join() !==
+        siteClass(variant.text).join(",") !==
         `${STATEMENT_LINE} built from values`,
     );
+
     expect(passed.map((variant) => variant.label)).toEqual([]);
   });
 
@@ -560,29 +613,35 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
     const wrong = others.execute.filter(
       (variant) =>
         findings(variant.text).length > 0 ||
-        siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+        siteClass(variant.text).join(",") !== `${STATEMENT_LINE} constant`,
     );
+
     expect(wrong.map((variant) => variant.label)).toEqual([]);
+
     const statics = others.statics.filter(
       (variant) => findings(variant.text).length > 0,
     );
+
     expect(statics.map((variant) => variant.label)).toEqual([]);
   });
 
   it("leaves a plain literal's backslash alone under the server's standard_conforming_strings, and an E'' or U&'' continuation decodes only in its own mode", () => {
     for (const { column, table } of RETIRED_COLUMNS) {
-      const octal = `\\${column
-        .charCodeAt(column.length - 1)
+      const octal = `\\${codeUnitAt(column, column.length - 1)
         .toString(8)
         .padStart(3, "0")}`;
+
       const plain = fn(
         `EXECUTE 'SELECT ${column.slice(0, -1)}${octal} FROM public.${table}';`,
       );
+
       expect(findings(plain), column).toEqual([]);
       expect(siteClass(plain), column).toEqual([`${STATEMENT_LINE} constant`]);
+
       const continued = fn(
         `EXECUTE 'SELECT ${column.slice(0, -1)}'\n      '${octal} FROM public.${table}';`,
       );
+
       expect(findings(continued), column).toEqual([]);
       expect(siteClass(continued), column).toEqual([
         `${STATEMENT_LINE} constant`,
@@ -599,6 +658,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
           variant.target.name,
         ).includes(variant.target.nargs),
     );
+
     expect(missed.map((variant) => variant.label)).toEqual([]);
   });
 
@@ -608,6 +668,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
         callArities(variant.text, variant.target.schema, variant.target.name)
           .length > 0,
     );
+
     expect(wrong.map((variant) => variant.label)).toEqual([]);
   });
 });
@@ -647,6 +708,7 @@ function argumentList(target: Signature, position: number, value: string) {
   const parts = Array.from({ length: target.nargs }, (_, index) =>
     index === position ? value : "p",
   );
+
   return parts
     .map((part, index) =>
       index === 0 ? part : ` ${COMMENTS[index % COMMENTS.length]} ${part}`,
@@ -657,6 +719,7 @@ function argumentList(target: Signature, position: number, value: string) {
 function argumentVariants() {
   const readers: { label: string; text: string; target: Signature }[] = [];
   const twins: { label: string; text: string; target: Signature }[] = [];
+
   for (const target of RETIRED_SIGNATURES) {
     for (let position = 0; position < target.nargs; position += 1) {
       for (const form of STRING_FORMS) {
@@ -678,6 +741,7 @@ function argumentVariants() {
       }
     }
   }
+
   return { readers, twins };
 }
 
@@ -685,8 +749,8 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
   const { readers, twins } = argumentVariants();
 
   it("generates 708 readers and 708 twins: each string form at each argument position of each retired signature, with comments between the arguments", () => {
-    expect(readers.length).toBe(708);
-    expect(twins.length).toBe(708);
+    expect(readers).toHaveLength(708);
+    expect(twins).toHaveLength(708);
   });
 
   it("counts the review's exact call as seven arguments, a caller of the retired signature", () => {
@@ -697,6 +761,7 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
       "public",
       "missionary_workspace_activity_create",
     );
+
     expect(arities).toEqual([7]);
   });
 
@@ -707,8 +772,9 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
           variant.text,
           variant.target.schema,
           variant.target.name,
-        ).join() !== String(variant.target.nargs),
+        ).join(",") !== String(variant.target.nargs),
     );
+
     expect(miscounted.map((variant) => variant.label)).toEqual([]);
   });
 
@@ -719,11 +785,13 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
         variant.target.schema,
         variant.target.name,
       );
+
       return (
-        arities.join() !== String(variant.target.nargs + 1) ||
+        arities.join(",") !== String(variant.target.nargs + 1) ||
         arities.some((arity: number | null) => accepts(variant.target, arity))
       );
     });
+
     expect(wrong.map((variant) => variant.label)).toEqual([]);
   });
 
@@ -735,6 +803,7 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
           target.schema,
           target.name,
         );
+
         expect(arities, `${target.name}(${tail}`).toEqual([null]);
         expect(
           arities.some((arity: number | null) => accepts(target, arity)),
@@ -744,7 +813,8 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
   });
 
   it("does not count a call written inside a comment, and counts one inside a string literal by that literal's own text", () => {
-    const target = RETIRED_SIGNATURES[3]!;
+    const target = RETIRED_SIGNATURES[3];
+    assert.isDefined(target);
     expect(
       callArities(
         "-- PERFORM public.missionary_directory(p, p, p);\n/* public.missionary_directory(p, p, p) */",
@@ -777,16 +847,19 @@ const CORRELATIONS = [
 function derivedVariants() {
   const readers: Variant[] = [];
   const keepers: Variant[] = [];
+
   for (const { column: c, table } of RETIRED_COLUMNS) {
     for (const { label: correlation, where } of CORRELATIONS) {
       const exists = (inner: string) =>
         `PERFORM 1 FROM public.${table} d WHERE EXISTS (${inner});`;
-      const add = (list: Variant[], shape: string, text: string) =>
+
+      const add = (list: Variant[], form: string, text: string) =>
         list.push({
-          label: `${table}.${c}, ${shape}, ${correlation}`,
+          label: `${table}.${c}, ${form}, ${correlation}`,
           table,
           text: fn(text),
         });
+
       add(
         readers,
         "the review's x(kept_id) hides it",
@@ -868,10 +941,11 @@ function derivedVariants() {
         "a LATERAL body's y(kept_id) hides it, so the read is the outer table's",
         `PERFORM 1 FROM public.${table} AS d, LATERAL (SELECT ${c} FROM (SELECT 1 AS ${c}) AS y(kept_id)${where}) AS x;`,
       );
+      const precedingColumns = table === "profiles" ? 10 : 2;
       add(
         readers,
         "the retired table itself takes a column alias list",
-        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : table === "profiles" ? 10 : 2 }, (_, i) => "a" + i).join(", ")}, renamed)${where});`,
+        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : precedingColumns }, (_, i) => `a${i}`).join(", ")}, renamed)${where});`,
       );
       add(
         keepers,
@@ -944,6 +1018,7 @@ function derivedVariants() {
       );
     }
   }
+
   return { keepers, readers };
 }
 
@@ -951,14 +1026,15 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
   const { keepers, readers } = derivedVariants();
 
   it("generates 112 readers and 88 relations that really own the name, each read with the catalog and without", () => {
-    expect(readers.length).toBe(112);
-    expect(keepers.length).toBe(88);
+    expect(readers).toHaveLength(112);
+    expect(keepers).toHaveLength(88);
   });
 
   it("reports the review's exact statement, with the catalog and without", () => {
     const text = fn(
       "PERFORM 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM (SELECT 1 AS profile_id) x(kept_id));",
     );
+
     expect(findings(text)).toEqual([`sql-column@${STATEMENT_LINE} donors`]);
     expect(findings(text, null)).toEqual([
       `sql-column@${STATEMENT_LINE} donors`,
@@ -973,6 +1049,7 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
             `sql-column@${STATEMENT_LINE} ${variant.table}`,
           ),
       );
+
       expect(
         missed.map((variant) => variant.label),
         columns ? "with the catalog" : "without",
@@ -985,6 +1062,7 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
       const wrong = keepers.filter(
         (variant) => findings(variant.text, columns).length > 0,
       );
+
       expect(
         wrong.map((variant) => variant.label),
         columns ? "with the catalog" : "without",
@@ -994,17 +1072,21 @@ describe("WP5 scanner, fail closed: a derived table or CTE owns the names its co
 });
 
 describe("WP5 scanner decisions that require a complete expression or relation", () => {
-  for (const { column, table } of RETIRED_COLUMNS) {
-    it(`uses the first UNION branch's output names for ${table}.${column}`, () => {
+  it.each(RETIRED_COLUMNS)(
+    "uses the first UNION branch's output names for $table.$column",
+    ({ column, table }) => {
       const text = fn(
         `PERFORM 1 FROM public.${table} d WHERE EXISTS (SELECT ${column} FROM (SELECT 1 AS kept UNION ALL SELECT 2 AS ${column}) x);`,
       );
+
       expect(findings(text)).toEqual([`sql-column@${STATEMENT_LINE} ${table}`]);
-    });
-  }
-  for (const target of RETIRED_SIGNATURES) {
-    it(`reads the reconstructed constant call to ${target.name} and refuses mismatched brackets`, () => {
-      const args = Array(target.nargs).fill("p").join(", ");
+    },
+  );
+
+  it.each(RETIRED_SIGNATURES)(
+    "reads the reconstructed constant call to $name and refuses mismatched brackets",
+    (target) => {
+      const args = Array.from({ length: target.nargs }, () => "p").join(", ");
       const sql = `EXECUTE format('SELECT ${target.schema}.%I(${args})', '${target.name}');`;
       expect(callArities(sql, target.schema, target.name)).toContain(
         target.nargs,
@@ -1016,19 +1098,22 @@ describe("WP5 scanner decisions that require a complete expression or relation",
           target.name,
         ),
       ).toEqual([null]);
-    });
-  }
+    },
+  );
+
   it("follows a retired star through a column list even when only the new name is read", () => {
     for (const q of [
       "SELECT x.link FROM (SELECT * FROM public.donors) x(id, tenant, link);",
       "WITH x(id, tenant, link) AS (SELECT d.* FROM public.donors d) SELECT link FROM x;",
-    ])
+    ]) {
       expect(findings(fn(q))).toContain(`sql-column@${STATEMENT_LINE} donors`);
+    }
   });
 
   it("continues correlated lookup past a kept table whose column list renames its original columns", () => {
     const q =
       "SELECT 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM kept AS k(kept_id));";
+
     expect(findings(fn(q), { ...CATALOG, kept: ["profile_id"] })).toEqual([
       `sql-column@${STATEMENT_LINE} donors`,
     ]);
@@ -1037,6 +1122,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
   it("does not borrow an alias from a subquery to dismiss a PL/pgSQL row field", () => {
     const sql =
       "DECLARE r public.donors%ROWTYPE; BEGIN PERFORM r.profile_id WHERE EXISTS (SELECT 1 FROM public.parties AS r); END";
+
     expect(findings(sql)).toContain("row-variable@1 donors");
   });
 
@@ -1045,6 +1131,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
       "EXECUTE U&'SELECT profile!005fid FROM public.donors' /* gap */ UESCAPE /* gap */ '!';",
       " SET standard_conforming_strings TO 'on'",
     );
+
     expect(findings(sql)).toContain(`dynamic-sql@${STATEMENT_LINE} donors`);
     expect(siteClass(sql)).toEqual([`${STATEMENT_LINE} constant`]);
   });
@@ -1056,6 +1143,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
 
   it("uses a qualified catalog relation instead of pooling column names across schemas", () => {
     const columns = { ...CATALOG, "a.kept": ["id"], "b.kept": ["profile_id"] };
+
     for (const [schema, reads] of [
       ["a", true],
       ["b", false],
@@ -1063,6 +1151,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
       const sql = fn(
         `PERFORM 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM ${schema}.kept);`,
       );
+
       expect(findings(sql, columns)).toEqual(
         reads ? [`sql-column@${STATEMENT_LINE} donors`] : [],
       );
@@ -1078,6 +1167,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
     const sql = fn(
       "SELECT 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM (SELECT ARRAY[1,2]) x(profile_id));",
     );
+
     expect(findings(sql)).toEqual([]);
   });
 
@@ -1085,6 +1175,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
     const sql = fn(
       "PERFORM 1 FROM donors d WHERE EXISTS (SELECT profile_id FROM (SELECT * FROM public.parties WHERE EXISTS (SELECT 1 FROM public.kept)) x);",
     );
+
     expect(findings(sql, { ...CATALOG, kept: ["profile_id"] })).toEqual([
       `sql-column@${STATEMENT_LINE} donors`,
     ]);
@@ -1101,11 +1192,11 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
   it("reads a dollar quote whose tag holds a non-ASCII letter, which Postgres allows, up to the top of the Basic Multilingual Plane and beyond it, so a narrower range fails, and keeps its own source ASCII so no re-encoding can change a character class (review thread 4883899923)", () => {
     for (const tag of [
       "q",
-      "\u00e9",
-      "\u6f22",
-      "a\u6f22",
-      "\uffdc",
-      "\ud835\udc00",
+      "\u00E9",
+      "\u6F22",
+      "a\u6F22",
+      "\uFFDC",
+      "\uD835\uDC00",
     ]) {
       const quoted = (content: string) => `$${tag}$${content}$${tag}$`;
       expect(
@@ -1124,6 +1215,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         ),
       ).toContain(`dynamic-sql@${STATEMENT_LINE} donors`);
     }
+
     const source = readFileSync(
       fileURLToPath(
         new URL(
@@ -1131,8 +1223,9 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           import.meta.url,
         ),
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(source.match(/[^\t\n\r -~]/g) ?? []).toEqual([]);
   });
 
@@ -1147,6 +1240,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           `sql-column@${STATEMENT_LINE} donors`,
         ]);
       }
+
       expect(
         findings(
           fn(
@@ -1169,6 +1263,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           `sql-column@${STATEMENT_LINE} donors`,
         ]);
       }
+
       for (const q of [
         "WITH a AS (SELECT pt.id AS profile_id FROM public.parties pt), donors AS (SELECT * FROM a) SELECT d.profile_id FROM donors d;",
         "WITH RECURSIVE donors AS (SELECT pt.id AS profile_id FROM public.parties pt UNION ALL SELECT d.profile_id FROM donors d) SELECT d.profile_id FROM donors d;",
@@ -1176,6 +1271,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         expect(findings(fn(q), columns)).toEqual([]);
       }
     }
+
     expect(
       scanText(
         "packages/api/src/q.ts",
@@ -1186,15 +1282,26 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
   it("reports a read in a SET value on its own, so it cannot ride the pin of the write beside it, while the seed's pinned upserts still match their pins (review thread 4883899958)", () => {
     const seedPath = "supabase/seed.sql";
+
     const seed = readFileSync(
       fileURLToPath(new URL(`../../../${seedPath}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
+
     const entry = RELEASE_12_RETIREMENT_LIST.filter(
       (item: { path: string }) => item.path === seedPath,
     );
+
     const judged = (text: string) => {
-      const { stale, unallowed } = evaluate(scanText(seedPath, text), entry);
+      const { stale, unallowed } = z
+        .object({
+          stale: z.array(z.unknown()),
+          unallowed: z.array(
+            z.object({ line: z.number(), kind: z.string(), table: z.string() }),
+          ),
+        })
+        .parse(evaluate(scanText(seedPath, text), entry));
+
       return {
         stale: stale.length,
         unallowed: unallowed.map(
@@ -1203,6 +1310,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         ),
       };
     };
+
     expect(judged(seed)).toEqual({ stale: 0, unallowed: [] });
     const value = "  email = EXCLUDED.email,\n  first_name";
     const at = seed.indexOf(value);
@@ -1215,6 +1323,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     });
     const write = `sql-write@${STATEMENT_LINE} profiles`;
     const column = `sql-column@${STATEMENT_LINE} profiles`;
+
     for (const [q, expected] of [
       [
         "INSERT INTO public.profiles (id, role) VALUES (p, 'x') ON CONFLICT (id) DO UPDATE SET email = (SELECT role FROM public.profiles LIMIT 1);",
@@ -1245,12 +1354,14 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
               THEN s.email ELSE t.display_name END,
             tenant_id = t.tenant_id
         FROM public.profiles AS s WHERE s.id = t.id;`;
+
       const retired = `UPDATE public.profiles AS u
         SET email = CASE WHEN u.email ${comparison} q.display_name
               THEN q.display_name ELSE u.email END,
             role = DEFAULT
         FROM (SELECT a.id, a.display_name, a.tenant_id FROM public.parties AS a) AS q
         WHERE u.id = q.id;`;
+
       for (const columns of [CATALOG, null]) {
         expect(scanText("update.sql", kept, { columns })).toEqual([]);
         expect(scanText("update.sql", retired, { columns })).toMatchObject([
@@ -1271,28 +1382,33 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     ]) {
       const head =
         "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET ";
+
       const changed = `profiles.email ${comparison} EXCLUDED.email`;
       const set = `updated_at = CASE WHEN ${changed} THEN EXCLUDED.updated_at ELSE profiles.updated_at END`;
+
       for (const columns of [CATALOG, null]) {
         for (const [tail, use] of [
           [`${set} WHERE EXCLUDED . role IS NOT NULL`, "excluded:role->where"],
           [`${set}, email = EXCLUDED.role::text`, "excluded:role->email"],
         ]) {
           const sql = `${head}${tail} RETURNING id;`;
+
           for (const [file, source] of [
             ["upsert.sql", sql],
             ["routine.sql", fn(sql)],
-            ["upsert.ts", "const q = `" + sql + "`;"],
+            ["upsert.ts", `const q = \`${sql}\`;`],
           ]) {
-            expect(scanText(file, source, { columns }), source).toContainEqual(
-              expect.objectContaining({
-                table: "profiles",
-                kind: "sql-write",
-                uses: expect.arrayContaining([use]),
-              }),
+            const uses = scanText(file, source, { columns }).flatMap(
+              (finding: Finding & { uses?: string[] }) =>
+                finding.table === "profiles" && finding.kind === "sql-write"
+                  ? [finding.uses]
+                  : [],
             );
+
+            expect(uses, source).toContainEqual(expect.arrayContaining([use]));
           }
         }
+
         expect(
           scanText(
             "upsert.sql",
@@ -1306,24 +1422,32 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
   it("pins each EXCLUDED read to its assignment, including repeats and the conflict predicate, independently of the insert column list", () => {
     const file = "supabase/seed.sql";
+
     const seed = readFileSync(
       fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
+
     const entries = RELEASE_12_RETIREMENT_LIST.filter(
       (entry: { path: string }) => entry.path === file,
     );
+
     const judge = (source: string) => evaluate(scanText(file, source), entries);
     expect(judge(seed)).toEqual({ stale: [], unallowed: [] });
     const donor = seed.indexOf("INSERT INTO public.donors (id,");
     const donorEnd = seed.indexOf(";", donor);
     expect(donor).toBeGreaterThanOrEqual(0);
     expect(donorEnd).toBeGreaterThan(donor);
+
     const withDonorProfileRead = judge(
-      seed.slice(0, donorEnd) +
-        " ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.profile_id::text" +
-        seed.slice(donorEnd),
+      `${seed.slice(
+        0,
+        donorEnd,
+      )} ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.profile_id::text${seed.slice(
+        donorEnd,
+      )}`,
     );
+
     expect(withDonorProfileRead.unallowed).toMatchObject([
       { table: "donors", uses: ["profile_id", "excluded:profile_id->name"] },
     ]);
@@ -1332,6 +1456,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     const end = seed.indexOf(";", start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
+
     for (const [original, replacement] of [
       ["first_name = EXCLUDED.first_name", "first_name = EXCLUDED.role::text"],
       ["role = EXCLUDED.role", "role = coalesce(EXCLUDED.role, EXCLUDED.role)"],
@@ -1349,12 +1474,15 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         seed.slice(0, start) +
         seed.slice(start, end + 1).replace(original, replacement) +
         seed.slice(end + 1);
-      expect(changed !== seed, original).toBe(true);
+
+      expect(changed, original).not.toBe(seed);
       expect(judge(changed).unallowed, replacement).toHaveLength(1);
       expect(judge(changed).stale, replacement).toHaveLength(1);
     }
+
     const upsert = (table: string) =>
       `INSERT INTO public.${table} (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET id = EXCLUDED /* row */ . profile_id;`;
+
     expect(scanText(file, upsert("notification_queue"))).toEqual([]);
     expect(scanText(file, upsert("donors"))).toMatchObject([
       {
@@ -1367,6 +1495,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
   it('reads a tracked non-SQL file whose only spelling of a retired column is a U&"" identifier, through the repository scan as through scanText (review thread 4883899968)', () => {
     const root = mkdtempSync(path.join(tmpdir(), "core-wp5-prefilter-"));
+
     try {
       const git = (...args: string[]) =>
         execFileSync("git", args, {
@@ -1374,9 +1503,11 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           env: repositoryGitEnvironment(),
           stdio: "ignore",
         });
+
       git("init", "--quiet");
       mkdirSync(path.join(root, "scripts"));
-      const files: Record<string, string> = {
+
+      const files = {
         "scripts/clean.mjs":
           "export const q = `SELECT d.id FROM public.donors d`;\n",
         "scripts/escaped.mjs":
@@ -1384,12 +1515,16 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
         "scripts/plain.mjs":
           "export const q = `SELECT d.profile_id FROM public.donors d`;\n",
       };
+
       for (const [file, text] of Object.entries(files)) {
         writeFileSync(path.join(root, file), text);
       }
+
       git("add", ".");
-      const described = (found: Array<Finding & { path: string }>) =>
+
+      const described = (found: (Finding & { path: string })[]) =>
         found.map((finding) => `${finding.path} ${finding.kind}`);
+
       expect(
         described(
           scanText("scripts/escaped.mjs", files["scripts/escaped.mjs"]),
@@ -1418,6 +1553,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           `sql-column@${STATEMENT_LINE} donors`,
         ]);
       }
+
       expect(
         findings(
           fn(
@@ -1434,6 +1570,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       `sql-column@${STATEMENT_LINE} donors`,
       `sql-column@${STATEMENT_LINE} missionaries`,
     ];
+
     for (const columns of [CATALOG, null]) {
       for (const [q, expected] of [
         [
@@ -1478,6 +1615,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           `sql-column@${STATEMENT_LINE} donors`,
         ]);
       }
+
       for (const q of [
         "PERFORM x.display_name FROM public.parties pa CROSS JOIN LATERAL (SELECT pa.*) x;",
         "PERFORM x.profile_id FROM public.parties pa CROSS JOIN LATERAL (SELECT pa.*) x;",
@@ -1503,6 +1641,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           `sql-column@${STATEMENT_LINE} donors`,
         ]);
       }
+
       for (const q of [
         "PERFORM x.display_name FROM ((SELECT * FROM public.parties) UNION ALL (SELECT * FROM public.parties)) x;",
         "PERFORM x.id FROM ((SELECT d.id FROM public.donors d) UNION ALL (SELECT pa.id FROM public.parties pa)) x;",
@@ -1515,129 +1654,131 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
 describe("WP5 scanner, sixth piece: no shape that reported before the fifth piece is silent after it", () => {
   it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept); and a CTE whose body is a data-modifying statement with RETURNING or a TABLE command, whose select list the scanner does not read, answers as its target, so a retired target carries its retired columns while a kept target read by a retired column's name stays clean (H37, H38, K1, K3 to K7); and a LATERAL star of an outer name bound to a CTE answers through that CTE's projection (H28)", () => {
-    const shapes: ReadonlyArray<readonly [string, string, readonly string[]]> =
+    const cases: readonly (readonly [string, string, readonly string[]])[] = [
       [
-        [
-          "H12",
-          "PERFORM profile_id FROM ((SELECT 1 AS k) s JOIN public.donors d ON true);",
-          ["donors"],
-        ],
-        [
-          "H14",
-          "PERFORM x.profile_id FROM (SELECT * FROM ((SELECT 1 AS k) s JOIN public.donors d ON true)) x;",
-          ["donors"],
-        ],
-        [
-          "H15",
-          "PERFORM 1 FROM ((SELECT 1 AS k) s JOIN public.donors d ON d.id = p) WHERE profile_id IS NOT NULL;",
-          ["donors"],
-        ],
-        [
-          "K8",
-          "PERFORM 1 FROM public.parties pa JOIN ((SELECT 1 AS k) s JOIN public.donors d ON true) ON true WHERE profile_id = p;",
-          ["donors"],
-        ],
-        [
-          "K9",
-          "PERFORM profile_id FROM ((SELECT id FROM public.parties WHERE id = p) pa JOIN public.donors d ON d.party_id = pa.id);",
-          ["donors"],
-        ],
-        [
-          "K10",
-          "PERFORM profile_id FROM ((SELECT id FROM public.parties) pa JOIN public.donors d ON d.party_id = pa.id);",
-          ["donors"],
-        ],
-        [
-          "P1",
-          "PERFORM x.profile_id FROM ((SELECT * FROM public.donors) UNION ALL (SELECT * FROM public.donors)) x;",
-          ["donors"],
-        ],
-        [
-          "S3",
-          "PERFORM x.profile_id FROM (SELECT * FROM public.parties pa JOIN (public.donors d JOIN public.missionaries m ON m.id = d.missionary_id) ON pa.id = d.party_id) x;",
-          ["donors", "missionaries"],
-        ],
-        [
-          "H09",
-          "PERFORM d.profile_id FROM (((public.donors d JOIN public.parties pa ON pa.id = d.party_id) JOIN public.parties pb ON true) JOIN public.parties pc ON true);",
-          ["donors"],
-        ],
-        [
-          "H10",
-          "PERFORM profile_id FROM (((public.donors d JOIN public.parties pa ON pa.id = d.party_id) JOIN public.parties pb ON true) JOIN public.parties pc ON true);",
-          ["donors"],
-        ],
-        [
-          "H11",
-          "PERFORM x.profile_id FROM (SELECT d.* FROM (((public.donors d JOIN public.parties pa ON true) JOIN public.parties pb ON true) JOIN public.parties pc ON true)) x;",
-          ["donors"],
-        ],
-        [
-          "H37",
-          "WITH m AS (TABLE public.donors) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
-          ["donors"],
-        ],
-        [
-          "H38",
-          "WITH m AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
-          ["donors"],
-        ],
-        [
-          "K1",
-          "WITH m AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT m.profile_id INTO v FROM m;",
-          ["donors"],
-        ],
-        [
-          "K3",
-          "WITH m AS (TABLE public.donors) SELECT m.profile_id INTO v FROM m;",
-          ["donors"],
-        ],
-        [
-          "K4",
-          "WITH moved AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT (SELECT count(*) FROM public.donors d WHERE d.id = p), (SELECT d.profile_id FROM moved d LIMIT 1) INTO v;",
-          ["donors"],
-        ],
-        [
-          "K5",
-          "WITH m AS (UPDATE public.donors SET status = 'x' WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
-          ["donors"],
-        ],
-        [
-          "K6",
-          "WITH m AS (INSERT INTO public.donors (id) VALUES (p) RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
-          ["donors"],
-        ],
-        [
-          "K7",
-          "WITH d AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d2 WHERE EXISTS (SELECT 1 FROM d WHERE d.profile_id = p);",
-          ["donors"],
-        ],
-        [
-          "a kept target read by a retired column's name",
-          "WITH m AS (DELETE FROM public.notification_queue WHERE id = p RETURNING *) SELECT m.profile_id INTO v FROM m;",
-          [],
-        ],
-        [
-          "H28",
-          "WITH c AS (SELECT * FROM public.donors) SELECT x.profile_id INTO v FROM c CROSS JOIN LATERAL (SELECT c.*) x;",
-          ["donors"],
-        ],
-        [
-          "H28 aliased",
-          "WITH c AS (SELECT * FROM public.donors) SELECT x.profile_id INTO v FROM c AS y CROSS JOIN LATERAL (SELECT y.*) x;",
-          ["donors"],
-        ],
-        [
-          "H28 live value",
-          "WITH c AS (SELECT pa.id AS profile_id FROM public.parties pa) SELECT x.profile_id INTO v FROM c CROSS JOIN LATERAL (SELECT c.*) x;",
-          [],
-        ],
-      ];
+        "H12",
+        "PERFORM profile_id FROM ((SELECT 1 AS k) s JOIN public.donors d ON true);",
+        ["donors"],
+      ],
+      [
+        "H14",
+        "PERFORM x.profile_id FROM (SELECT * FROM ((SELECT 1 AS k) s JOIN public.donors d ON true)) x;",
+        ["donors"],
+      ],
+      [
+        "H15",
+        "PERFORM 1 FROM ((SELECT 1 AS k) s JOIN public.donors d ON d.id = p) WHERE profile_id IS NOT NULL;",
+        ["donors"],
+      ],
+      [
+        "K8",
+        "PERFORM 1 FROM public.parties pa JOIN ((SELECT 1 AS k) s JOIN public.donors d ON true) ON true WHERE profile_id = p;",
+        ["donors"],
+      ],
+      [
+        "K9",
+        "PERFORM profile_id FROM ((SELECT id FROM public.parties WHERE id = p) pa JOIN public.donors d ON d.party_id = pa.id);",
+        ["donors"],
+      ],
+      [
+        "K10",
+        "PERFORM profile_id FROM ((SELECT id FROM public.parties) pa JOIN public.donors d ON d.party_id = pa.id);",
+        ["donors"],
+      ],
+      [
+        "P1",
+        "PERFORM x.profile_id FROM ((SELECT * FROM public.donors) UNION ALL (SELECT * FROM public.donors)) x;",
+        ["donors"],
+      ],
+      [
+        "S3",
+        "PERFORM x.profile_id FROM (SELECT * FROM public.parties pa JOIN (public.donors d JOIN public.missionaries m ON m.id = d.missionary_id) ON pa.id = d.party_id) x;",
+        ["donors", "missionaries"],
+      ],
+      [
+        "H09",
+        "PERFORM d.profile_id FROM (((public.donors d JOIN public.parties pa ON pa.id = d.party_id) JOIN public.parties pb ON true) JOIN public.parties pc ON true);",
+        ["donors"],
+      ],
+      [
+        "H10",
+        "PERFORM profile_id FROM (((public.donors d JOIN public.parties pa ON pa.id = d.party_id) JOIN public.parties pb ON true) JOIN public.parties pc ON true);",
+        ["donors"],
+      ],
+      [
+        "H11",
+        "PERFORM x.profile_id FROM (SELECT d.* FROM (((public.donors d JOIN public.parties pa ON true) JOIN public.parties pb ON true) JOIN public.parties pc ON true)) x;",
+        ["donors"],
+      ],
+      [
+        "H37",
+        "WITH m AS (TABLE public.donors) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+        ["donors"],
+      ],
+      [
+        "H38",
+        "WITH m AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+        ["donors"],
+      ],
+      [
+        "K1",
+        "WITH m AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT m.profile_id INTO v FROM m;",
+        ["donors"],
+      ],
+      [
+        "K3",
+        "WITH m AS (TABLE public.donors) SELECT m.profile_id INTO v FROM m;",
+        ["donors"],
+      ],
+      [
+        "K4",
+        "WITH moved AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT (SELECT count(*) FROM public.donors d WHERE d.id = p), (SELECT d.profile_id FROM moved d LIMIT 1) INTO v;",
+        ["donors"],
+      ],
+      [
+        "K5",
+        "WITH m AS (UPDATE public.donors SET status = 'x' WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+        ["donors"],
+      ],
+      [
+        "K6",
+        "WITH m AS (INSERT INTO public.donors (id) VALUES (p) RETURNING *) SELECT 1 INTO v FROM public.donors d WHERE EXISTS (SELECT 1 FROM m d WHERE d.profile_id = p);",
+        ["donors"],
+      ],
+      [
+        "K7",
+        "WITH d AS (DELETE FROM public.donors WHERE id = p RETURNING *) SELECT 1 INTO v FROM public.donors d2 WHERE EXISTS (SELECT 1 FROM d WHERE d.profile_id = p);",
+        ["donors"],
+      ],
+      [
+        "a kept target read by a retired column's name",
+        "WITH m AS (DELETE FROM public.notification_queue WHERE id = p RETURNING *) SELECT m.profile_id INTO v FROM m;",
+        [],
+      ],
+      [
+        "H28",
+        "WITH c AS (SELECT * FROM public.donors) SELECT x.profile_id INTO v FROM c CROSS JOIN LATERAL (SELECT c.*) x;",
+        ["donors"],
+      ],
+      [
+        "H28 aliased",
+        "WITH c AS (SELECT * FROM public.donors) SELECT x.profile_id INTO v FROM c AS y CROSS JOIN LATERAL (SELECT y.*) x;",
+        ["donors"],
+      ],
+      [
+        "H28 live value",
+        "WITH c AS (SELECT pa.id AS profile_id FROM public.parties pa) SELECT x.profile_id INTO v FROM c CROSS JOIN LATERAL (SELECT c.*) x;",
+        [],
+      ],
+    ];
+
     const wrong: string[] = [];
-    for (const [label, statement, tables] of shapes) {
+
+    for (const [label, statement, tables] of cases) {
       const plain = statement
         .replace(/^PERFORM /, "SELECT ")
         .replace(/ INTO v\b/, "");
+
       const modes = [
         ["function", "function.sql", fn(statement), STATEMENT_LINE],
         ["statement", "statement.sql", `${plain}\n`, 1],
@@ -1648,17 +1789,21 @@ describe("WP5 scanner, sixth piece: no shape that reported before the fifth piec
           1,
         ],
       ] as const;
+
       for (const [mode, file, text, line] of modes) {
         for (const columns of [CATALOG, null]) {
           const found = scanText(file, text, { columns }).map(
             (finding: Finding) =>
               `${finding.kind}@${finding.line} ${finding.table}`,
           );
+
           const wanted = tables.map((table) => `sql-column@${line} ${table}`);
+
           const right =
             tables.length === 0
               ? found.length === 0
               : wanted.every((each) => found.includes(each));
+
           if (!right) {
             wrong.push(
               `${label} ${mode} ${columns ? "catalog" : "no catalog"}: ${found.join(", ") || "none"}`,
@@ -1667,6 +1812,7 @@ describe("WP5 scanner, sixth piece: no shape that reported before the fifth piec
         }
       }
     }
+
     expect(wrong).toEqual([]);
   });
 });

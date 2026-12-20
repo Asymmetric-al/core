@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   CMS_FIXTURE_CONTRACT,
@@ -6,17 +6,25 @@ import {
   requireSetupUnder,
 } from "../../e2e/helpers/fixture-contract";
 
-class Skipped extends Error {}
+class SkippedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SkippedError";
+  }
+}
 
 function fakeTest() {
   return {
     skip: vi.fn((condition: boolean, description: string) => {
-      if (condition) throw new Skipped(description);
+      if (condition) {
+        throw new SkippedError(description);
+      }
     }),
   };
 }
 
 const SESSION_FAILED = "Demo donor session install failed (503)";
+
 const PAYLOAD_DOWN =
   "Payload cannot reach Postgres. Use a Supavisor session pooler URL in PAYLOAD_DATABASE_URI.";
 
@@ -25,6 +33,7 @@ describe("requireSetupUnder: a setup failure fails only where the job promises t
     "with CI=%s the demo auth contract fails the test, naming the reason, the flag and the promised fixture",
     (ci) => {
       const test = fakeTest();
+
       const requireDemoSetup = requireSetupUnder(DEMO_AUTH_CONTRACT, test, {
         CI: ci,
       });
@@ -45,36 +54,40 @@ describe("requireSetupUnder: a setup failure fails only where the job promises t
       const test = fakeTest();
       const requireDemoSetup = requireSetupUnder(DEMO_AUTH_CONTRACT, test, env);
 
-      expect(() => requireDemoSetup(SESSION_FAILED)).toThrow(Skipped);
+      expect(() => requireDemoSetup(SESSION_FAILED)).toThrow(SkippedError);
       expect(test.skip).toHaveBeenCalledExactlyOnceWith(true, SESSION_FAILED);
     },
   );
 
   it("CI alone does not promise the CMS fixtures: a generic CI runner keeps the CMS skip", () => {
     const test = fakeTest();
+
     const requireCmsSetup = requireSetupUnder(CMS_FIXTURE_CONTRACT, test, {
       CI: "1",
     });
 
-    expect(() => requireCmsSetup(PAYLOAD_DOWN)).toThrow(Skipped);
+    expect(() => requireCmsSetup(PAYLOAD_DOWN)).toThrow(SkippedError);
     expect(test.skip).toHaveBeenCalledExactlyOnceWith(true, PAYLOAD_DOWN);
   });
 
   it("the CMS fixture flag fails the test, naming the flag and the Payload fixtures it promises", () => {
     const test = fakeTest();
+
     const requireCmsSetup = requireSetupUnder(CMS_FIXTURE_CONTRACT, test, {
       ASYM_E2E_REQUIRE_CMS_FIXTURES: "1",
     });
 
     let failure: unknown;
+
     try {
       requireCmsSetup(PAYLOAD_DOWN);
     } catch (error) {
       failure = error;
     }
-    expect(failure).toBeInstanceOf(Error);
-    expect(failure).not.toBeInstanceOf(Skipped);
-    const message = (failure as Error).message;
+
+    assert.instanceOf(failure, Error);
+    expect(failure).not.toBeInstanceOf(SkippedError);
+    const { message } = failure;
     expect(message).toMatch(/^Required E2E setup unavailable: Payload cannot/);
     expect(message).toContain("ASYM_E2E_REQUIRE_CMS_FIXTURES");
     expect(message).toContain("migrated Payload database");

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { commandClient } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 
@@ -6,6 +8,19 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const OWNERSHIP_DENIED_MESSAGE = "Eve session ownership could not be verified.";
+
+const sessionOwnershipRowSchema = z.object({
+  actor_role: z.string().nullable(),
+  identity_mode: z.enum(["admin", "service"]),
+  initiator_id: z.string(),
+  initiator_type: z.string(),
+  owner_actor_id: z.string(),
+  owner_profile_id: z.string().nullable(),
+  session_id: z.string(),
+  tenant_id: z.string(),
+});
+
+type SessionOwnershipRow = z.output<typeof sessionOwnershipRowSchema>;
 
 function ownershipFields(identity: EveSessionIdentity) {
   return {
@@ -37,16 +52,7 @@ function recordMatchesIdentity(
   );
 }
 
-function toRecord(row: {
-  actor_role: string | null;
-  identity_mode: "admin" | "service";
-  initiator_id: string;
-  initiator_type: string;
-  owner_actor_id: string;
-  owner_profile_id: string | null;
-  session_id: string;
-  tenant_id: string;
-}): EveSessionOwnershipRecord {
+function toRecord(row: SessionOwnershipRow): EveSessionOwnershipRecord {
   return {
     actorId: row.owner_actor_id,
     actorProfileId: row.owner_profile_id ?? undefined,
@@ -65,9 +71,11 @@ export async function loadEveSessionOwnership(input: {
   supabaseAdmin?: AdminSupabaseClient;
 }): Promise<EveSessionOwnershipRecord | null> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve session ownership store client is unavailable.");
   }
+
   const { data, error } = await client
     .from("eve_session_ownership")
     .select(
@@ -80,7 +88,7 @@ export async function loadEveSessionOwnership(input: {
     throw new Error(error.message);
   }
 
-  return data ? toRecord(data as Parameters<typeof toRecord>[0]) : null;
+  return data ? toRecord(sessionOwnershipRowSchema.parse(data)) : null;
 }
 
 export async function claimEveSessionOwnership(input: {
@@ -90,6 +98,7 @@ export async function claimEveSessionOwnership(input: {
   supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   const sessionId = input.sessionId.trim();
+
   if (!sessionId || sessionId.length > 200) {
     throw new ApiHttpError(400, "Invalid Eve session identifier.");
   }
@@ -103,13 +112,19 @@ export async function claimEveSessionOwnership(input: {
         p_initiator_type: input.identity.initiatorType,
       },
     );
-    if (!error) return;
+
+    if (!error) {
+      return;
+    }
+
     if (error.code === "42501") {
       throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
     }
+
     if (error.code === "22023") {
       throw new ApiHttpError(400, "Invalid Eve session identifier.");
     }
+
     throw new Error(error.message);
   }
 
@@ -136,6 +151,7 @@ export async function claimEveSessionOwnership(input: {
     sessionId,
     supabaseAdmin: input.supabaseAdmin,
   });
+
   if (!existing || !recordMatchesIdentity(existing, input.identity)) {
     throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
   }
@@ -155,16 +171,23 @@ export async function assertEveSessionOwnership(input: {
         p_session_id: input.sessionId,
       },
     );
-    if (!error) return;
+
+    if (!error) {
+      return;
+    }
+
     if (error.code === "42501") {
       throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
     }
+
     throw new Error(error.message);
   }
+
   const existing = await loadEveSessionOwnership({
     sessionId: input.sessionId,
     supabaseAdmin: input.supabaseAdmin,
   });
+
   if (!existing || !recordMatchesIdentity(existing, input.identity)) {
     throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
   }

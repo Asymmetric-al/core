@@ -36,11 +36,13 @@ import type { SupportSignature } from "../../../types";
 export function SignatureList() {
   const query = useSupportSignatures();
   const signatures = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: signatures.length,
   };
+
   const { data: agents } = useSupportAgents();
   const deleteSig = useDeleteSupportSignature();
   const setDefault = useSetDefaultSupportSignature();
@@ -49,11 +51,15 @@ export function SignatureList() {
   const rowActionsRefs = React.useRef(new Map<string, HTMLDivElement>());
 
   const ownerName = (ownerAgentId: string | null): string => {
-    if (!ownerAgentId) return "Workspace";
+    if (!ownerAgentId) {
+      return "Workspace";
+    }
+
     return agents.find((agent) => agent.id === ownerAgentId)?.name ?? "Unknown";
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportSignature) => {
     await confirm({
       title: `Delete the ${row.name} signature?`,
@@ -78,8 +84,11 @@ export function SignatureList() {
     // Make default is disabled while this saves and leaves the row once it
     // works, so focus moves to the row's Edit button, its first action.
     const actions = rowActionsRefs.current.get(row.id);
-    if (actions?.contains(document.activeElement))
+
+    if (actions?.contains(document.activeElement)) {
       actions.querySelector("button")?.focus();
+    }
+
     try {
       await setDefault.mutateAsync({ id: row.id });
       toast.success(
@@ -151,8 +160,11 @@ export function SignatureList() {
                   </ItemContent>
                   <ItemActions
                     ref={(element) => {
-                      if (element) rowActionsRefs.current.set(row.id, element);
-                      else rowActionsRefs.current.delete(row.id);
+                      if (element) {
+                        rowActionsRefs.current.set(row.id, element);
+                      } else {
+                        rowActionsRefs.current.delete(row.id);
+                      }
                     }}
                   >
                     <SettingsIconButton
@@ -162,20 +174,24 @@ export function SignatureList() {
                     >
                       <Pencil aria-hidden="true" />
                     </SettingsIconButton>
-                    {!row.isDefault ? (
+                    {row.isDefault ? null : (
                       <SettingsIconButton
                         label={`Make ${row.name} default`}
                         tooltip="Make default"
                         disabled={setDefault.isPending}
-                        onClick={() => void handleMakeDefault(row)}
+                        onClick={() => {
+                          handleMakeDefault(row).catch(globalThis.reportError);
+                        }}
                       >
                         <Star aria-hidden="true" />
                       </SettingsIconButton>
-                    ) : null}
+                    )}
                     <SettingsIconButton
                       label={`Delete ${row.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

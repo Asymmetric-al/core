@@ -1,27 +1,25 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  fetch: vi.fn(),
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
-  clipboardWrite: vi.fn(),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: h.toastSuccess, error: h.toastError },
-}));
-
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const h = {
+  fetch: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
+  clipboardWrite: vi.fn(),
+};
 
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
 const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";
@@ -31,26 +29,49 @@ function futureIso(daysFromNow: number): string {
 }
 
 function jsonResponse(body: unknown, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
+  return Response.json(body, { status });
 }
+
+beforeEach(() => {
+  h.fetch.mockReset();
+
+  const request: typeof fetch = (input, init) => {
+    const path = z.string().parse(input);
+
+    if (
+      !/^\/api\/admin\/domains(?:\/check)?$/.test(path) ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected domain request");
+    }
+
+    return h.fetch(path, init);
+  };
+
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("N5 PR 1 Sites domain onboarding UI", () => {
   let client: QueryClient;
 
   beforeEach(() => {
-    h.fetch.mockReset();
-    h.toastSuccess.mockReset();
-    h.toastError.mockReset();
     h.clipboardWrite.mockReset().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: h.clipboardWrite },
     });
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    return () => {
+      if (clipboard) {
+        Object.defineProperty(navigator, "clipboard", clipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    };
   });
 
   afterEach(() => {
@@ -69,6 +90,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
               is_default: true,
               status: "active",
               primary_domain: null,
+              footer_credit: false,
             },
           ]}
           onSettled={async () => {}}
@@ -142,6 +164,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           ],
         });
       }
+
       if (init?.method === "POST" && url === "/api/admin/domains/check") {
         return jsonResponse({
           ok: false,
@@ -154,6 +177,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -170,7 +194,9 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.queryByRole("link")).toBeNull();
 
     const checkButtons = view.getAllByRole("button", { name: /check again/i });
-    fireEvent.click(checkButtons[checkButtons.length - 1]!);
+    const checkButton = checkButtons.at(-1);
+    assert.isDefined(checkButton);
+    fireEvent.click(checkButton);
 
     await waitFor(() => {
       expect(view.getByText("Verify with the hosting provider")).toBeTruthy();
@@ -188,6 +214,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           domains: [],
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -222,12 +249,14 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           domains: [],
         });
       }
+
       if (init?.method === "POST" && url === "/api/admin/domains") {
         return jsonResponse(
           { resumed: false, attempt: { id: ATTEMPT_ID } },
           201,
         );
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -267,11 +296,14 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           omitted_rows: { domains: 0, attempts: 1 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
     const view = show();
-    expect(await view.findByText(/could not be displayed/i)).toBeTruthy();
+    await expect(
+      view.findByText(/could not be displayed/i),
+    ).resolves.toBeTruthy();
   });
 
   it("B7: each proof badge conveys whether the proof is recorded to screen readers as well as visually", async () => {
@@ -303,6 +335,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           ],
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -364,6 +397,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 

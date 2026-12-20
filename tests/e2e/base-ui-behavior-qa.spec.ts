@@ -1,8 +1,15 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
 
 /**
  * Behavior QA for Base UI primitives where they are composed for real in the
@@ -17,8 +24,14 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+
+  const parsedAvailability = demoAvailabilitySchema.parse(
+    await availability.json(),
+  );
+
+  const roles = getDemoRoleMap(parsedAvailability) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -26,6 +39,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }

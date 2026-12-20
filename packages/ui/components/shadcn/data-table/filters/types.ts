@@ -1,3 +1,10 @@
+import {
+  isNumeric,
+  isObjectValue,
+  isText,
+  isTruthValue,
+} from "../../../../lib/guards";
+
 export type FilterOperator =
   | "equals"
   | "not_equals"
@@ -63,6 +70,16 @@ export interface FilterCondition {
   value: FilterValue;
 }
 
+export interface FilterDateRange {
+  from: Date | null;
+  to: Date | null;
+}
+
+export interface FilterNumberRange {
+  min: number | null;
+  max: number | null;
+}
+
 export type FilterValue =
   | string
   | number
@@ -70,9 +87,21 @@ export type FilterValue =
   | Date
   | string[]
   | number[]
-  | { from: Date | null; to: Date | null }
-  | { min: number | null; max: number | null }
+  | FilterDateRange
+  | FilterNumberRange
   | null;
+
+export function isFilterNumberRange(
+  value: FilterValue,
+): value is FilterNumberRange {
+  return isObjectValue(value) && "min" in value && "max" in value;
+}
+
+export function isFilterDateRange(
+  value: FilterValue,
+): value is FilterDateRange {
+  return isObjectValue(value) && "from" in value && "to" in value;
+}
 
 export interface FilterGroup {
   id: string;
@@ -93,8 +122,8 @@ export interface SavedFilter {
   description?: string;
   filter: AdvancedFilterState;
   isDefault?: boolean;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Date | string;
+  updatedAt: Date | string;
 }
 
 export interface DateRangePreset {
@@ -196,22 +225,76 @@ export const VALUE_LESS_OPERATORS: FilterOperator[] = [
 
 export function getDefaultOperator(type: FilterFieldType): FilterOperator {
   switch (type) {
-    case "text":
+    case "text": {
       return "contains";
+    }
+
     case "number":
-    case "currency":
+    case "currency": {
       return "equals";
+    }
+
     case "date":
-    case "datetime":
+    case "datetime": {
       return "after";
-    case "select":
+    }
+
+    case "select": {
       return "equals";
-    case "multi-select":
+    }
+
+    case "multi-select": {
       return "in";
-    case "boolean":
+    }
+
+    case "boolean": {
       return "is_true";
-    default:
+    }
+
+    default: {
       return "equals";
+    }
+  }
+}
+
+export function getDefaultValue(
+  type: FilterFieldType,
+  operator?: FilterOperator,
+): FilterValue {
+  if (operator && VALUE_LESS_OPERATORS.includes(operator)) {
+    return null;
+  }
+
+  switch (type) {
+    case "text": {
+      return "";
+    }
+
+    case "number":
+    case "currency": {
+      return null;
+    }
+
+    case "date":
+    case "datetime": {
+      return null;
+    }
+
+    case "select": {
+      return "";
+    }
+
+    case "multi-select": {
+      return [];
+    }
+
+    case "boolean": {
+      return true;
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 
@@ -227,34 +310,6 @@ export function createFilterCondition(
       operator ?? field.defaultOperator ?? getDefaultOperator(field.type),
     value: value ?? getDefaultValue(field.type, operator),
   };
-}
-
-export function getDefaultValue(
-  type: FilterFieldType,
-  operator?: FilterOperator,
-): FilterValue {
-  if (operator && VALUE_LESS_OPERATORS.includes(operator)) {
-    return null;
-  }
-
-  switch (type) {
-    case "text":
-      return "";
-    case "number":
-    case "currency":
-      return null;
-    case "date":
-    case "datetime":
-      return null;
-    case "select":
-      return "";
-    case "multi-select":
-      return [];
-    case "boolean":
-      return true;
-    default:
-      return null;
-  }
 }
 
 export function createEmptyFilterState(): AdvancedFilterState {
@@ -297,12 +352,21 @@ export function filterGroupsOf(
     id: `group-${condition.id}`,
     conditions: [condition],
   });
+
   if (filter.groups.length === 0) {
     const [first] = filter.conditions;
-    if (!first) return [];
-    if (filter.logic === "or") return filter.conditions.map(single);
+
+    if (!first) {
+      return [];
+    }
+
+    if (filter.logic === "or") {
+      return filter.conditions.map(single);
+    }
+
     return [{ id: `group-${first.id}`, conditions: filter.conditions }];
   }
+
   return [
     ...filter.conditions.map(single),
     ...filter.groups.map((group) => ({
@@ -323,10 +387,15 @@ export function filterStateOfGroups(
 ): AdvancedFilterState {
   const filled = groups.filter((group) => group.conditions.length > 0);
   const [first] = filled;
-  if (!first) return createEmptyFilterState();
+
+  if (!first) {
+    return createEmptyFilterState();
+  }
+
   if (filled.length === 1) {
     return { logic: "and", conditions: first.conditions, groups: [] };
   }
+
   if (filled.every((group) => group.conditions.length === 1)) {
     return {
       logic: "or",
@@ -334,6 +403,7 @@ export function filterStateOfGroups(
       groups: [],
     };
   }
+
   return {
     logic: "or",
     conditions: [],
@@ -346,45 +416,222 @@ export function filterStateOfGroups(
 }
 
 export function serializeFilter(filter: AdvancedFilterState): string {
-  return JSON.stringify(filter, (_key, value) => {
+  return JSON.stringify(filter, (_key, raw) => {
+    const value: unknown = raw;
+
     if (value instanceof Date) {
       return { __type: "Date", value: value.toISOString() };
     }
+
     return value;
   });
 }
 
+interface SerializedDate {
+  __type: "Date";
+  value: string;
+}
+
+function isSerializedDate(value: unknown): value is SerializedDate {
+  return (
+    isObjectValue(value) &&
+    "__type" in value &&
+    value.__type === "Date" &&
+    "value" in value &&
+    isText(value.value)
+  );
+}
+
+function isNullableDate(value: unknown): value is Date | null {
+  return value === null || value instanceof Date;
+}
+
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || isNumeric(value);
+}
+
+function isParsedFilterValue(value: unknown): value is FilterValue {
+  if (
+    value === null ||
+    isText(value) ||
+    isNumeric(value) ||
+    isTruthValue(value) ||
+    value instanceof Date
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isText) || value.every(isNumeric);
+  }
+
+  if (!isObjectValue(value)) {
+    return false;
+  }
+
+  if ("from" in value && "to" in value) {
+    return isNullableDate(value.from) && isNullableDate(value.to);
+  }
+
+  return (
+    "min" in value &&
+    "max" in value &&
+    isNullableNumber(value.min) &&
+    isNullableNumber(value.max)
+  );
+}
+
+function isFilterOperator(value: unknown): value is FilterOperator {
+  return isText(value) && Object.hasOwn(OPERATOR_LABELS, value);
+}
+
+function isFilterLogic(value: unknown): value is FilterLogicOperator {
+  return value === "and" || value === "or";
+}
+
+function isParsedCondition(value: unknown): value is FilterCondition {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "field" in value &&
+    isText(value.field) &&
+    "operator" in value &&
+    isFilterOperator(value.operator) &&
+    "value" in value &&
+    isParsedFilterValue(value.value)
+  );
+}
+
+function isParsedGroup(value: unknown): value is FilterGroup {
+  if (
+    !isObjectValue(value) ||
+    !("id" in value && isText(value.id)) ||
+    !("logic" in value && isFilterLogic(value.logic)) ||
+    !("conditions" in value && Array.isArray(value.conditions)) ||
+    !value.conditions.every(isParsedCondition)
+  ) {
+    return false;
+  }
+
+  if (!("groups" in value) || value.groups === undefined) {
+    return true;
+  }
+
+  return Array.isArray(value.groups) && value.groups.every(isParsedGroup);
+}
+
+function isParsedFilterState(value: unknown): value is AdvancedFilterState {
+  return (
+    isObjectValue(value) &&
+    "logic" in value &&
+    isFilterLogic(value.logic) &&
+    "conditions" in value &&
+    Array.isArray(value.conditions) &&
+    value.conditions.every(isParsedCondition) &&
+    "groups" in value &&
+    Array.isArray(value.groups) &&
+    value.groups.every(isParsedGroup)
+  );
+}
+
+function isStoredDateRange(
+  value: unknown,
+): value is { from: string | null; to: string | null } {
+  return (
+    isObjectValue(value) &&
+    "from" in value &&
+    (value.from === null || isText(value.from)) &&
+    "to" in value &&
+    (value.to === null || isText(value.to))
+  );
+}
+
+function storedDate(value: string | null): Date | null {
+  return value === null ? null : new Date(value);
+}
+
+const reviveFilterJson: NonNullable<Parameters<typeof JSON.parse>[1]> = (
+  _key,
+  raw,
+) => {
+  const value: unknown = raw;
+
+  if (isSerializedDate(value)) {
+    return new Date(value.value);
+  }
+
+  return isStoredDateRange(value)
+    ? { from: storedDate(value.from), to: storedDate(value.to) }
+    : value;
+};
+
 export function deserializeFilter(str: string): AdvancedFilterState | null {
   try {
-    return JSON.parse(str, (_key, value) => {
-      if (value && typeof value === "object" && value.__type === "Date") {
-        return new Date(value.value);
-      }
-      return value;
-    });
+    const parsed: unknown = JSON.parse(str, reviveFilterJson);
+
+    return isParsedFilterState(parsed) ? parsed : null;
   } catch {
     return null;
   }
+}
+
+function isOptionalText(value: unknown): value is string | undefined {
+  return value === undefined || isText(value);
+}
+
+function isSavedTimestamp(value: unknown): value is Date | string {
+  return isText(value) || value instanceof Date;
+}
+
+function isParsedSavedFilter(value: unknown): value is SavedFilter {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "name" in value &&
+    isText(value.name) &&
+    isOptionalText("description" in value ? value.description : undefined) &&
+    "filter" in value &&
+    isParsedFilterState(value.filter) &&
+    (!("isDefault" in value) ||
+      value.isDefault === undefined ||
+      isTruthValue(value.isDefault)) &&
+    "createdAt" in value &&
+    isSavedTimestamp(value.createdAt) &&
+    "updatedAt" in value &&
+    isSavedTimestamp(value.updatedAt)
+  );
+}
+
+export function parseSavedFilters(stored: string): SavedFilter[] {
+  const parsed: unknown = JSON.parse(stored, reviveFilterJson);
+
+  return Array.isArray(parsed) ? parsed.filter(isParsedSavedFilter) : [];
 }
 
 export function isFilterActive(filter: AdvancedFilterState): boolean {
   return filter.conditions.length > 0 || filter.groups.length > 0;
 }
 
-export function countActiveFilters(filter: AdvancedFilterState): number {
-  let count = filter.conditions.length;
-  for (const group of filter.groups) {
-    count += countActiveFiltersInGroup(group);
-  }
-  return count;
-}
-
 function countActiveFiltersInGroup(group: FilterGroup): number {
   let count = group.conditions.length;
+
   if (group.groups) {
     for (const g of group.groups) {
       count += countActiveFiltersInGroup(g);
     }
   }
+
+  return count;
+}
+
+export function countActiveFilters(filter: AdvancedFilterState): number {
+  let count = filter.conditions.length;
+
+  for (const group of filter.groups) {
+    count += countActiveFiltersInGroup(group);
+  }
+
   return count;
 }

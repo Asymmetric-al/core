@@ -110,7 +110,10 @@ export const STATUS_CONFIG: Record<
 };
 
 export function getDueDateStatus(dueDate: string | null | undefined) {
-  if (!dueDate) return null;
+  if (!dueDate) {
+    return null;
+  }
+
   const date = new Date(dueDate);
   const now = new Date();
   now.setHours(0, 0, 0, 0);
@@ -121,24 +124,28 @@ export function getDueDateStatus(dueDate: string | null | undefined) {
       color: "bg-rose-50 text-rose-700 border-rose-200",
     };
   }
+
   if (isToday(date)) {
     return {
       label: "Due Today",
       color: "bg-amber-50 text-amber-700 border-amber-200",
     };
   }
+
   if (isTomorrow(date)) {
     return {
       label: "Tomorrow",
       color: "bg-sky-50 text-sky-700 border-sky-200",
     };
   }
+
   if (isThisWeek(date)) {
     return {
       label: format(date, "EEEE"),
       color: "bg-zinc-100 text-zinc-700 border-zinc-200",
     };
   }
+
   return {
     label: format(date, "MMM d"),
     color: "bg-zinc-100 text-zinc-700 border-zinc-200",

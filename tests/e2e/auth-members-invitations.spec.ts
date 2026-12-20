@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import {
   deleteUser,
@@ -10,8 +11,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailEnv,
 } from "./helpers/auth-mail";
+import type { AuthMailEnv } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
 import {
   dispatchedLink,
@@ -26,7 +27,57 @@ const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 const MISSIONARY_PORT = Number(process.env.AUTH_MAIL_MISSIONARY_PORT || 4100);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const MISSIONARY_ORIGIN = `http://localhost:${MISSIONARY_PORT}`;
+
+const ENROLLMENT_ORIGINS = {
+  staff: ADMIN_ORIGIN,
+  missionary: MISSIONARY_ORIGIN,
+};
+
 test.use({ trace: "off", screenshot: "off", video: "off" });
+
+const createdUserSchema = z.object({ id: z.string() });
+
+const queuedInviteSchema = z.looseObject({
+  delivery: z.string(),
+  invitation: z.object({ invitation_id: z.string() }),
+});
+
+const mailpitMessagesSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        To: z.array(z.object({ Address: z.string().optional() })).optional(),
+      }),
+    )
+    .optional(),
+});
+
+const errorCodeSchema = z.object({ code: z.string() });
+
+const sessionUserSchema = z.object({
+  user: z.object({ email: z.string().nullable() }).nullable(),
+});
+
+const handoffInviteSchema = z.object({
+  delivery: z.string(),
+  handoffUrl: z.string(),
+  invitation: z.object({ invitation_id: z.string() }),
+});
+
+function execBun(
+  args: string[],
+  envOverrides: NodeJS.ProcessEnv,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("bun", args, { env: envOverrides }, (failure, stdout) => {
+      if (failure) {
+        reject(failure instanceof Error ? failure : new Error(failure.message));
+      } else {
+        resolve(stdout.trim());
+      }
+    });
+  });
+}
 
 type ProofPerson = {
   userId: string;
@@ -36,6 +87,8 @@ type ProofPerson = {
   membershipId?: string;
 };
 
+type MemberProofPerson = ProofPerson & { membershipId: string };
+
 async function createConfirmedLogin(
   stack: AuthMailEnv,
   label: string,
@@ -43,6 +96,7 @@ async function createConfirmedLogin(
   const email = uniqueTestEmail(`wp3c-${label}`);
   const password = `${label}-${randomUUID().slice(0, 8)}`;
   const last = `${label} ${randomUUID().slice(0, 4)}`;
+
   const res = await fetch(`${stack.supabaseUrl}/auth/v1/admin/users`, {
     method: "POST",
     headers: {
@@ -57,8 +111,10 @@ async function createConfirmedLogin(
       user_metadata: { first_name: "Invite", last_name: last },
     }),
   });
+
   expect(res.status, await res.clone().text()).toBe(200);
-  const { id: userId } = (await res.json()) as { id: string };
+  const { id: userId } = createdUserSchema.parse(await res.json());
+
   return { userId, email, password, name: `Invite ${last}` };
 }
 
@@ -72,7 +128,9 @@ async function signInOnOrigin(
   const loginUrl = nextPath
     ? `${origin}/login?next=${encodeURIComponent(nextPath)}`
     : `${origin}/login`;
+
   const away = (url: URL) => !url.pathname.startsWith("/login");
+
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
       await page.goto(loginUrl);
@@ -85,11 +143,15 @@ async function signInOnOrigin(
         .getByRole("button", { name: "Sign in" })
         .click({ timeout: 60_000 });
       await page.waitForURL(away, { timeout: 60_000 });
+
       return;
     } catch {
-      if (away(new URL(page.url()))) return;
+      if (away(new URL(page.url()))) {
+        return;
+      }
     }
   }
+
   await expect(page).toHaveURL(away);
 }
 
@@ -105,11 +167,14 @@ async function createInviteFromMembersScreen(
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("Email address").fill(input.email);
+
   if (input.role === "missionary") {
     await dialog.getByLabel("Membership class").click();
     await page.getByRole("option", { name: "Missionary" }).click();
   }
+
   await dialog.getByLabel("Reason").fill(input.reason);
+
   const [inviteResponse] = await Promise.all([
     page.waitForResponse(
       (res) =>
@@ -119,6 +184,7 @@ async function createInviteFromMembersScreen(
     ),
     dialog.getByRole("button", { name: "Create invitation" }).click(),
   ]);
+
   expect(inviteResponse.status()).toBe(201);
   const cacheControl = inviteResponse.headers()["cache-control"] ?? "";
   expect(cacheControl).toContain("private");
@@ -126,7 +192,7 @@ async function createInviteFromMembersScreen(
   expect(inviteResponse.headers()["cdn-cache-control"]).toBe("no-store");
   expect(inviteResponse.headers()["vercel-cdn-cache-control"]).toBe("no-store");
   expect(inviteResponse.headers()["referrer-policy"]).toBe("no-referrer");
-  const body = (await inviteResponse.json()) as Record<string, unknown>;
+  const body = queuedInviteSchema.parse(await inviteResponse.json());
   expect(body.delivery).toBe("queued");
   expect(body).not.toHaveProperty("invitePath");
 
@@ -139,48 +205,173 @@ async function createInviteFromMembersScreen(
   expect(shown).not.toContain("/invite/");
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
-  return (body.invitation as { invitation_id: string }).invitation_id;
+
+  return body.invitation.invitation_id;
 }
 
 async function linkStatus(stack: AuthMailEnv, path: string) {
   const selector = path.slice(path.lastIndexOf("/") + 1);
-  return withOwner(stack, async (db) => {
+
+  return await withOwner(stack, async (db) => {
     const { rows } = await db.query<{ status: string }>(
       "select status from public.protected_action_links where selector = $1",
       [selector],
     );
+
     return rows[0]?.status ?? null;
   });
+}
+
+async function verifyAcceptedLanding(
+  stack: AuthMailEnv,
+  acceptPage: Page,
+  tenantId: string,
+  originalTenant: string,
+  person: ProofPerson,
+  isStaffInvitee: boolean,
+) {
+  if (!isStaffInvitee) {
+    await expect(acceptPage).toHaveURL(new RegExp(`/${tenantId}`));
+
+    return;
+  }
+
+  await expect
+    .poll(() =>
+      withOwner(
+        stack,
+        async (db) =>
+          (
+            await db.query(
+              "select id from authz.memberships where tenant_id=$1 and user_id=$2 and role='staff' and is_active and revoked_at is null",
+              [tenantId, person.userId],
+            )
+          ).rowCount,
+      ),
+    )
+    .toBe(1);
+  await withOwner(stack, async (db) =>
+    expect(
+      (
+        await db.query(
+          "select is_tenant_admin from authz.memberships where tenant_id=$1 and user_id=$2 and is_active",
+          [originalTenant, person.userId],
+        )
+      ).rows,
+    ).toEqual([{ is_tenant_admin: true }]),
+  );
+
+  const session = await fetch(
+    `${stack.supabaseUrl}/auth/v1/token?grant_type=password`,
+    {
+      method: "POST",
+      headers: {
+        apikey: stack.anonKey,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        email: person.email,
+        password: person.password,
+      }),
+    },
+  );
+
+  expect(session.status).toBe(200);
+}
+
+async function enrolledLoginId(stack: AuthMailEnv, email: string) {
+  return await withOwner(stack, async (db) => {
+    const { rows } = await db.query(
+      "select id from auth.users where email=$1",
+      [email],
+    );
+
+    return z.array(createdUserSchema).parse(rows)[0]?.id;
+  });
+}
+
+async function advanceRevokedInvitationUntilRefused(revokedPage: Page) {
+  for (const step of ["Continue", "Accept invitation"]) {
+    const button = revokedPage.getByRole("button", { name: step });
+
+    const refused = revokedPage.getByRole("heading", {
+      name: /can’t be (used|accepted)/,
+    });
+
+    await expect(button.or(refused).first()).toBeVisible();
+
+    if (await refused.isVisible()) {
+      break;
+    }
+
+    await button.click();
+  }
 }
 
 test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role changes", () => {
   const tenantId = randomUUID();
   const originalTenant = randomUUID();
-  const newLogins: string[] = [];
-  let enrollmentAdmin: ProofPerson;
-  let adminUser: ProofPerson | null = null;
-  let regularStaff: ProofPerson | null = null;
-  let staffInvitee: ProofPerson | null = null;
-  let missionaryInvitee: ProofPerson | null = null;
-  let revokedInvitee: ProofPerson | null = null;
-  let wrongTarget: ProofPerson | null = null;
-  let reasonAdmin: ProofPerson | null = null;
-  let recorder: Awaited<ReturnType<typeof invitationRecorder>> | undefined;
+  const enrollmentEmails: string[] = [];
+
+  type SuiteState = {
+    stack: AuthMailEnv;
+    recorder: Awaited<ReturnType<typeof invitationRecorder>>;
+    adminUser: MemberProofPerson;
+    regularStaff: MemberProofPerson;
+    staffInvitee: ProofPerson;
+    missionaryInvitee: ProofPerson;
+    revokedInvitee: ProofPerson;
+    wrongTarget: ProofPerson;
+    reasonAdmin: ProofPerson;
+    enrollmentAdmin: ProofPerson;
+  };
+
+  let state: SuiteState | null = null;
+  let partialPeople: ProofPerson[] = [];
+
+  function requireState(): SuiteState {
+    if (!state) {
+      throw new Error(
+        "Members invitation suite fixtures were not initialized.",
+      );
+    }
+
+    return state;
+  }
 
   test.beforeAll(async () => {
-    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
+    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") {
+      return;
+    }
 
-    adminUser = await createConfirmedLogin(env, "admin");
-    regularStaff = await createConfirmedLogin(env, "staff");
-    staffInvitee = await createConfirmedLogin(env, "staff-invitee");
-    missionaryInvitee = await createConfirmedLogin(env, "missionary-invitee");
-    revokedInvitee = await createConfirmedLogin(env, "revoked-invitee");
-    wrongTarget = await createConfirmedLogin(env, "wrong-target");
-    reasonAdmin = await createConfirmedLogin(env, "reason-admin");
-    enrollmentAdmin = await createConfirmedLogin(env, "enrollment-admin");
+    const createdAdmin = await createConfirmedLogin(env, "admin");
+    const createdStaff = await createConfirmedLogin(env, "staff");
+    const staffInvitee = await createConfirmedLogin(env, "staff-invitee");
 
-    await withOwner(env, async (db) => {
+    const missionaryInvitee = await createConfirmedLogin(
+      env,
+      "missionary-invitee",
+    );
+
+    const revokedInvitee = await createConfirmedLogin(env, "revoked-invitee");
+    const wrongTarget = await createConfirmedLogin(env, "wrong-target");
+    const reasonAdmin = await createConfirmedLogin(env, "reason-admin");
+    const enrollmentAdmin = await createConfirmedLogin(env, "enrollment-admin");
+
+    partialPeople = [
+      createdAdmin,
+      createdStaff,
+      staffInvitee,
+      missionaryInvitee,
+      revokedInvitee,
+      wrongTarget,
+      reasonAdmin,
+      enrollmentAdmin,
+    ];
+
+    const membershipIds = await withOwner(env, async (db) => {
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c Members E2E Org', $2, 'active')",
@@ -188,30 +379,44 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         );
         await db.query(
           "delete from authz.memberships where user_id = any($1::uuid[])",
-          [[adminUser!.userId, regularStaff!.userId]],
+          [[createdAdmin.userId, createdStaff.userId]],
         );
+
         const insertedAdmin = await db.query<{ id: string }>(
           `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
            values ($1, $2, 'staff', 'development', true) returning id`,
-          [adminUser!.userId, tenantId],
+          [createdAdmin.userId, tenantId],
         );
-        adminUser!.membershipId = insertedAdmin.rows[0]!.id;
+
+        const adminMembershipId = insertedAdmin.rows[0]?.id;
+
+        if (!adminMembershipId) {
+          throw new Error("Expected admin membership insert to return an id.");
+        }
 
         const insertedStaff = await db.query<{ id: string }>(
           `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
            values ($1, $2, 'staff', 'hr', false) returning id`,
-          [regularStaff!.userId, tenantId],
+          [createdStaff.userId, tenantId],
         );
-        regularStaff!.membershipId = insertedStaff.rows[0]!.id;
+
+        const staffMembershipId = insertedStaff.rows[0]?.id;
+
+        if (!staffMembershipId) {
+          throw new Error("Expected staff membership insert to return an id.");
+        }
+
         await db.query(
           "insert into public.tenants(id,name,slug,status) values($1,'Original organization',$2,'active')",
-          [originalTenant, "origin-" + originalTenant],
+          [originalTenant, `origin-${originalTenant}`],
         );
         await db.query(
           "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true)",
-          [staffInvitee!.userId, originalTenant],
+          [staffInvitee.userId, originalTenant],
         );
         await db.query("commit");
+
+        return { adminMembershipId, staffMembershipId };
       } catch (error) {
         await db.query("rollback");
         throw error;
@@ -227,7 +432,25 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       "/login",
       "/auth/link/warmup-selector",
     ]);
-    recorder = await invitationRecorder();
+    const recorder = await invitationRecorder();
+    state = {
+      stack: env,
+      recorder,
+      adminUser: {
+        ...createdAdmin,
+        membershipId: membershipIds.adminMembershipId,
+      },
+      regularStaff: {
+        ...createdStaff,
+        membershipId: membershipIds.staffMembershipId,
+      },
+      staffInvitee,
+      missionaryInvitee,
+      revokedInvitee,
+      wrongTarget,
+      reasonAdmin,
+      enrollmentAdmin,
+    };
   });
 
   const mail = coreMailFor(env, () =>
@@ -237,8 +460,14 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   );
 
   async function deliverQueued(id: string, uncertain = false) {
-    await expect.poll(() => recorder?.events.has(id)).toBe(true);
-    const event = recorder!.events.get(id)!;
+    const { recorder } = requireState();
+    await expect.poll(() => recorder.events.has(id)).toBe(true);
+    const event = recorder.events.get(id);
+
+    if (!event) {
+      throw new Error(`Missing queued invitation event for ${id}.`);
+    }
+
     expect(event.data).toEqual({
       tenantId,
       schemaVersion: 1,
@@ -246,50 +475,43 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       subject: { type: "membership_invitation", id },
       dispatchRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
+
     const run = async () => {
       try {
-        const answer = await promisify(execFile)(
-          "bun",
+        return await execBun(
           [
             "tests/e2e/helpers/consume-member-invitation.ts",
             event.id,
             JSON.stringify(event.data),
           ],
           {
-            env: {
-              ...process.env,
-              SKIP_ENV_VALIDATION: "1",
-              RESEND_BASE_URL: uncertain
-                ? recorder!.origin
-                : `http://localhost:${process.env.AUTH_MAIL_MAIL_PORT || 3199}`,
-              RESEND_ENCRYPTION_KEY:
-                process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
-              CORE_SERVE_UNDER_PATHS: "0",
-            },
+            ...process.env,
+            SKIP_ENV_VALIDATION: "1",
+            RESEND_BASE_URL: uncertain
+              ? recorder.origin
+              : `http://localhost:${process.env.AUTH_MAIL_MAIL_PORT || 3199}`,
+            RESEND_ENCRYPTION_KEY: process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
+            CORE_SERVE_UNDER_PATHS: "0",
           },
         );
-        return answer.stdout.trim();
       } catch {
         throw new Error("Local invitation consumer failed.");
       }
     };
+
     const first = await run();
     expect(await run()).toBe(first);
+
     return first;
   }
 
   async function removeProofRecords() {
-    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
-    const people = [
-      adminUser,
-      regularStaff,
-      staffInvitee,
-      missionaryInvitee,
-      revokedInvitee,
-      wrongTarget,
-      reasonAdmin,
-      enrollmentAdmin,
-    ].filter((p): p is ProofPerson => p !== null);
+    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") {
+      return;
+    }
+
+    const people = partialPeople;
+
     const ids = people.map((p) => p.userId);
     await withOwner(env, async (db) => {
       await db.query(
@@ -304,6 +526,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
         [tenantId, ids],
       );
+
       for (const table of [
         "email_events",
         "email_send_logs",
@@ -315,6 +538,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           tenantId,
         ]);
       }
+
       await db.query("delete from public.audit_logs where tenant_id = $1", [
         tenantId,
       ]);
@@ -334,7 +558,15 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         [tenantId, originalTenant],
       ]);
     });
-    for (const id of newLogins) await deleteUser(env, id);
+
+    for (const email of enrollmentEmails) {
+      const id = await enrolledLoginId(env, email);
+
+      if (id !== undefined) {
+        await deleteUser(env, id);
+      }
+    }
+
     for (const person of people) {
       await deleteUser(env, person.userId);
     }
@@ -342,7 +574,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
   test.afterAll(async () => {
     try {
-      await recorder?.close();
+      await state?.recorder.close();
     } finally {
       await removeProofRecords();
     }
@@ -360,7 +592,16 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       !env?.dbUrl,
       "requires local Supabase stack (bun run test:e2e:auth-mail)",
     );
-    const stack = env!;
+
+    const {
+      stack,
+      adminUser,
+      regularStaff,
+      staffInvitee,
+      missionaryInvitee,
+      revokedInvitee,
+      wrongTarget,
+    } = requireState();
 
     const adminConsoleLogs: string[] = [];
     page.on("console", (msg) => {
@@ -370,15 +611,17 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await signInOnOrigin(
       page,
       ADMIN_ORIGIN,
-      adminUser!.email,
-      adminUser!.password,
+      adminUser.email,
+      adminUser.password,
     );
+
     const oldRouteResponse = await page.request.get(
       `${ADMIN_ORIGIN}/${tenantId}/admin/teams`,
       { maxRedirects: 0 },
     );
+
     expect(oldRouteResponse.status()).toBe(404);
-    expect(oldRouteResponse.headers()["location"]).toBeUndefined();
+    expect(oldRouteResponse.headers().location).toBeUndefined();
     await page.goto(`${ADMIN_ORIGIN}/${tenantId}/admin/teams`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Page not found" }),
@@ -387,47 +630,58 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     const membersResponse = await page.goto(
       `${ADMIN_ORIGIN}/${tenantId}/settings/teams`,
     );
+
     expect(membersResponse?.status()).toBe(200);
     await expect(
       page.getByRole("heading", { level: 1, name: "Members" }),
     ).toBeVisible();
-    await expect(page.getByText(adminUser!.email)).toBeVisible();
-    await expect(page.getByText(regularStaff!.email)).toBeVisible();
+    await expect(page.getByText(adminUser.email)).toBeVisible();
+    await expect(page.getByText(regularStaff.email)).toBeVisible();
 
-    await proveStaffPassword(page, adminUser!.password);
+    await proveStaffPassword(page, adminUser.password);
+
     const invited = [
-      { person: staffInvitee!, role: "staff" as const, origin: ADMIN_ORIGIN },
+      { person: staffInvitee, role: "staff" as const, origin: ADMIN_ORIGIN },
       {
-        person: missionaryInvitee!,
+        person: missionaryInvitee,
         role: "missionary" as const,
         origin: MISSIONARY_ORIGIN,
       },
-      { person: revokedInvitee!, role: "staff" as const, origin: ADMIN_ORIGIN },
-      { person: wrongTarget!, role: "staff" as const, origin: ADMIN_ORIGIN },
-    ];
+      { person: revokedInvitee, role: "staff" as const, origin: ADMIN_ORIGIN },
+      { person: wrongTarget, role: "staff" as const, origin: ADMIN_ORIGIN },
+    ] as const;
+
     for (const { person, role } of invited) {
       const invitationId = await createInviteFromMembersScreen(page, {
         email: person.email,
         role,
         reason: `Browser ${role} invitation proof`,
       });
+
       expect(await deliverQueued(invitationId)).toBe("sent");
     }
+
+    const readLinkFor = async (entry: (typeof invited)[number]) => {
+      const sent = await dispatchedLink(mail, entry.person.email);
+      expect(sent.subject).toMatch(/invit/i);
+      expect(new URL(sent.link).origin, entry.person.email).toBe(entry.origin);
+
+      return sent;
+    };
+
     const [staffLink, missionaryLink, revokedLink, wrongLink] =
-      await Promise.all(
-        invited.map(async ({ person, origin }) => {
-          const sent = await dispatchedLink(mail, person.email);
-          expect(sent.subject).toMatch(/invit/i);
-          expect(new URL(sent.link).origin, person.email).toBe(origin);
-          return sent;
-        }),
-      );
+      await Promise.all([
+        readLinkFor(invited[0]),
+        readLinkFor(invited[1]),
+        readLinkFor(invited[2]),
+        readLinkFor(invited[3]),
+      ]);
 
     const issuedSecrets = [
-      staffLink!,
-      missionaryLink!,
-      revokedLink!,
-      wrongLink!,
+      staffLink,
+      missionaryLink,
+      revokedLink,
+      wrongLink,
     ].flatMap(({ link, path }) => [
       new URL(link).hash.slice("#v1.".length),
       path,
@@ -436,18 +690,21 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     const mailpitRes = await fetch(
       `${stack.mailUrl.replace(/\/$/, "")}/api/v1/messages`,
     );
+
     expect(mailpitRes.status).toBe(200);
-    const mailpitBody = (await mailpitRes.json()) as {
-      messages?: Array<{ To?: Array<{ Address?: string }> }>;
-    };
+
+    const mailpitBody = mailpitMessagesSchema.parse(await mailpitRes.json());
+
     const inviteeEmails = new Set(
       invited.map(({ person }) => person.email.toLowerCase()),
     );
+
     const sentToInvitees = (mailpitBody.messages ?? []).filter((m) =>
       (m.To ?? []).some((to) =>
         inviteeEmails.has((to.Address ?? "").toLowerCase()),
       ),
     );
+
     expect(
       sentToInvitees,
       "the provider's own mail sends nothing",
@@ -458,22 +715,27 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         "select details::text as text from public.audit_logs where tenant_id = $1",
         [tenantId],
       );
+
       const invites = await db.query<{ text: string }>(
         "select to_jsonb(i)::text as text from public.membership_invitations as i where i.tenant_id = $1",
         [tenantId],
       );
+
       const links = await db.query<{ text: string }>(
         "select to_jsonb(l)::text as text from public.protected_action_links as l where l.tenant_id = $1",
         [tenantId],
       );
-      const dispatches = await db.query(
+
+      const dispatches = await db.query<{ text: string }>(
         "select to_jsonb(r)::text as text from public.workflow_dispatch_requests r where r.tenant_id=$1",
         [tenantId],
       );
-      const mailLogs = await db.query(
+
+      const mailLogs = await db.query<{ text: string }>(
         "select to_jsonb(l)::text as text from public.email_send_logs l where l.tenant_id=$1",
         [tenantId],
       );
+
       return {
         dispatches: dispatches.rows.map((r) => r.text).join(""),
         mailLogs: mailLogs.rows.map((r) => r.text).join(""),
@@ -482,6 +744,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         linkBlob: links.rows.map((r) => r.text).join("\n"),
       };
     });
+
     for (const secret of issuedSecrets.filter((_, i) => i % 2 === 0)) {
       expect(
         Object.values(dbChecks).some((text) => text.includes(secret)),
@@ -494,7 +757,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     ).toBeVisible();
     await expect(
       page.getByRole("button", {
-        name: `Revoke invitation for ${revokedInvitee!.email}`,
+        name: `Revoke invitation for ${revokedInvitee.email}`,
       }),
     ).toBeVisible();
     const reloadedHtml = await page.content();
@@ -502,46 +765,56 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     expect(stores.unreadable, "every browser store was read").toEqual([]);
     const clientStorage = JSON.stringify(stores);
     const consoleBlob = adminConsoleLogs.join("\n");
+
     for (const secret of issuedSecrets) {
       expect(reloadedHtml.includes(secret)).toBe(false);
       expect(clientStorage.includes(secret)).toBe(false);
       expect(consoleBlob.includes(secret)).toBe(false);
     }
 
-    for (const sent of [staffLink!, missionaryLink!]) {
+    for (const sent of [staffLink, missionaryLink]) {
       const origin = new URL(sent.link).origin;
+
       for (const method of ["GET", "HEAD"] as const) {
         const res = await fetch(`${origin}${sent.path}`, {
           method,
           redirect: "manual",
         });
+
         expect(res.status, `${method} ${origin}${sent.path}`).toBe(200);
+
         for (const [name, value] of Object.entries({
           "Cache-Control": "private, no-store, no-transform, max-age=0",
           "CDN-Cache-Control": "no-store",
           "Vercel-CDN-Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
-        }))
+        })) {
           expect(res.headers.get(name), `${method} ${name}`).toBe(value);
+        }
       }
+
       expect(
         await linkStatus(stack, sent.path),
         "GET and HEAD change nothing",
       ).toBe("issued");
     }
+
     const statusAfterScan = await withOwner(stack, async (db) => {
       const { rows } = await db.query<{ status: string; accepted_at: unknown }>(
         "select status, accepted_at from public.membership_invitations where tenant_id = $1 and email_normalized = any($2::text[])",
         [
           tenantId,
-          [staffInvitee!.email, missionaryInvitee!.email].map((e) =>
+          [staffInvitee.email, missionaryInvitee.email].map((e) =>
             e.toLowerCase(),
           ),
         ],
       );
+
       return rows;
     });
+
     expect(statusAfterScan).toHaveLength(2);
+
     for (const row of statusAfterScan) {
       expect(row.status).toBe("issued");
       expect(row.accepted_at).toBeNull();
@@ -549,7 +822,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
     await page
       .getByRole("button", {
-        name: `Revoke invitation for ${revokedInvitee!.email}`,
+        name: `Revoke invitation for ${revokedInvitee.email}`,
       })
       .click();
     const revokeInvDialog = page.getByRole("dialog");
@@ -561,18 +834,19 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await expect(revokeInvDialog).toBeHidden();
 
     const wrongAccountCtx = await browser.newContext({ baseURL: ADMIN_ORIGIN });
+
     try {
       const wrongPage = await wrongAccountCtx.newPage();
       await signInOnOrigin(
         wrongPage,
         ADMIN_ORIGIN,
-        regularStaff!.email,
-        regularStaff!.password,
+        regularStaff.email,
+        regularStaff.password,
       );
       await pressCoreLink(
         wrongPage,
-        wrongLink!.link,
-        wrongLink!.path.replace("/invite/", "/auth/link/"),
+        wrongLink.link,
+        wrongLink.path.replace("/invite/", "/auth/link/"),
       );
       await expect(
         wrongPage.getByRole("heading", {
@@ -586,17 +860,46 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       await wrongAccountCtx.close();
     }
 
-    for (const { person, sent, origin } of [
-      { person: staffInvitee!, sent: staffLink!, origin: ADMIN_ORIGIN },
+    for (const { person, sent, origin, isStaffInvitee } of [
       {
-        person: missionaryInvitee!,
-        sent: missionaryLink!,
+        person: staffInvitee,
+        sent: staffLink,
+        origin: ADMIN_ORIGIN,
+        isStaffInvitee: true,
+      },
+      {
+        person: missionaryInvitee,
+        sent: missionaryLink,
         origin: MISSIONARY_ORIGIN,
+        isStaffInvitee: false,
       },
     ]) {
       const acceptCtx = await browser.newContext({ baseURL: origin });
+
       try {
         const acceptPage = await acceptCtx.newPage();
+        expect(
+          await pressCoreLink(
+            acceptPage,
+            sent.link,
+            sent.path.replace("/invite/", "/auth/link/"),
+          ),
+        ).toBe(200);
+        await expect(
+          acceptPage.getByRole("heading", {
+            name: "Sign in to accept your invitation",
+          }),
+        ).toBeVisible();
+        await expect(acceptPage.locator('input[type="password"]')).toHaveCount(
+          0,
+        );
+        await expect(
+          acceptPage.getByRole("button", { name: "Accept invitation" }),
+        ).toHaveCount(0);
+        await acceptPage.getByRole("link", { name: "Sign in" }).click();
+        await expect(acceptPage).toHaveURL(
+          (url) => url.origin === origin && url.pathname === "/login",
+        );
         await signInOnOrigin(acceptPage, origin, person.email, person.password);
         expect(
           await pressCoreLink(
@@ -609,52 +912,22 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         await expect(
           acceptPage.getByRole("heading", { name: "Accept your invitation" }),
         ).toBeVisible();
+        await expect(acceptPage.locator('input[type="password"]')).toHaveCount(
+          0,
+        );
         await acceptPage
           .getByRole("button", { name: "Accept invitation" })
           .click();
-        if (person.userId === staffInvitee!.userId) {
-          await expect
-            .poll(() =>
-              withOwner(
-                stack,
-                async (db) =>
-                  (
-                    await db.query(
-                      "select id from authz.memberships where tenant_id=$1 and user_id=$2 and role='staff' and is_active and revoked_at is null",
-                      [tenantId, person.userId],
-                    )
-                  ).rowCount,
-              ),
-            )
-            .toBe(1);
-          await withOwner(stack, async (db) =>
-            expect(
-              (
-                await db.query(
-                  "select is_tenant_admin from authz.memberships where tenant_id=$1 and user_id=$2 and is_active",
-                  [originalTenant, person.userId],
-                )
-              ).rows,
-            ).toEqual([{ is_tenant_admin: true }]),
-          );
-          const session = await fetch(
-            stack.supabaseUrl + "/auth/v1/token?grant_type=password",
-            {
-              method: "POST",
-              headers: {
-                apikey: stack.anonKey,
-                "content-type": "application/json",
-              },
-              body: JSON.stringify({
-                email: person.email,
-                password: person.password,
-              }),
-            },
-          );
-          expect(session.status).toBe(200);
-        } else {
-          await expect(acceptPage).toHaveURL(new RegExp(`/${tenantId}`));
-        }
+
+        await verifyAcceptedLanding(
+          stack,
+          acceptPage,
+          tenantId,
+          originalTenant,
+          person,
+          isStaffInvitee,
+        );
+
         const replay = await acceptCtx.newPage();
         expect(
           await pressCoreLink(
@@ -669,24 +942,17 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     }
 
     const revokedCtx = await browser.newContext({ baseURL: ADMIN_ORIGIN });
+
     try {
       const revokedPage = await revokedCtx.newPage();
       await signInOnOrigin(
         revokedPage,
         ADMIN_ORIGIN,
-        revokedInvitee!.email,
-        revokedInvitee!.password,
+        revokedInvitee.email,
+        revokedInvitee.password,
       );
-      await revokedPage.goto(revokedLink!.link);
-      for (const step of ["Continue", "Accept invitation"]) {
-        const button = revokedPage.getByRole("button", { name: step });
-        const refused = revokedPage.getByRole("heading", {
-          name: /can’t be (used|accepted)/,
-        });
-        await expect(button.or(refused).first()).toBeVisible();
-        if (await refused.isVisible()) break;
-        await button.click();
-      }
+      await revokedPage.goto(revokedLink.link);
+      await advanceRevokedInvitationUntilRefused(revokedPage);
       await expect(
         revokedPage.getByRole("heading", { name: /can’t be (used|accepted)/ }),
       ).toBeVisible();
@@ -704,24 +970,26 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         [
           tenantId,
           [
-            staffInvitee!.userId,
-            missionaryInvitee!.userId,
-            revokedInvitee!.userId,
-            wrongTarget!.userId,
+            staffInvitee.userId,
+            missionaryInvitee.userId,
+            revokedInvitee.userId,
+            wrongTarget.userId,
           ],
         ],
       );
+
       return rows;
     });
+
     expect(createdMemberships).toEqual(
       expect.arrayContaining([
         {
-          user_id: staffInvitee!.userId,
+          user_id: staffInvitee.userId,
           role: "staff",
           staff_role: "development",
         },
         {
-          user_id: missionaryInvitee!.userId,
+          user_id: missionaryInvitee.userId,
           role: "missionary",
           staff_role: null,
         },
@@ -730,19 +998,20 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     expect(createdMemberships).toHaveLength(2);
 
     const readOnlyCtx = await browser.newContext({ baseURL: ADMIN_ORIGIN });
+
     try {
       const staffPage = await readOnlyCtx.newPage();
       await signInOnOrigin(
         staffPage,
         ADMIN_ORIGIN,
-        regularStaff!.email,
-        regularStaff!.password,
+        regularStaff.email,
+        regularStaff.password,
       );
       await staffPage.goto(`${ADMIN_ORIGIN}/${tenantId}/settings/teams`);
       await expect(
         staffPage.getByRole("heading", { level: 1, name: "Members" }),
       ).toBeVisible();
-      await expect(staffPage.getByText(adminUser!.email)).toBeVisible();
+      await expect(staffPage.getByText(adminUser.email)).toBeVisible();
       await expect(staffPage.getByText("Read-only directory")).toBeVisible();
       await expect(
         staffPage.getByRole("button", { name: "Invite member" }),
@@ -764,6 +1033,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             "x-asym-tenant": tId,
             "x-asym-assignment": aId,
           };
+
           const inviteRes = await fetch("/api/admin/members/invitations", {
             method: "POST",
             credentials: "same-origin",
@@ -776,6 +1046,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
               reason: "Should be 403",
             }),
           });
+
           const roleRes = await fetch("/api/admin/members/role", {
             method: "POST",
             credentials: "same-origin",
@@ -789,6 +1060,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
               expectedUpdatedAt: new Date().toISOString(),
             }),
           });
+
           const revokeRes = await fetch("/api/admin/members/revoke", {
             method: "POST",
             credentials: "same-origin",
@@ -798,14 +1070,16 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
               reason: "Should be 403",
             }),
           });
+
           return [inviteRes.status, roleRes.status, revokeRes.status];
         },
         {
           tId: tenantId,
-          aId: regularStaff!.membershipId!,
-          targetId: adminUser!.membershipId!,
+          aId: regularStaff.membershipId,
+          targetId: adminUser.membershipId,
         },
       );
+
       expect(directStatuses).toEqual([403, 403, 403]);
     } finally {
       await readOnlyCtx.close();
@@ -817,8 +1091,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     ).toBeVisible();
 
     const adminRow = page.getByRole("row", {
-      name: new RegExp(adminUser!.email),
+      name: new RegExp(adminUser.email),
     });
+
     await adminRow.getByRole("button", { name: "Give up admin" }).click();
     const lastAdminDialog = page.getByRole("dialog");
     await expect(lastAdminDialog).toBeVisible();
@@ -831,12 +1106,15 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await expect(lastAdminDialog).toBeHidden();
 
     const regularRow = page.getByRole("row", {
-      name: new RegExp(regularStaff!.email),
+      name: new RegExp(regularStaff.email),
     });
+
     await regularRow.getByRole("button", { name: /change role/i }).click();
+
     const promoteDialog = page
       .getByRole("dialog")
       .filter({ has: page.getByRole("button", { name: "Save role" }) });
+
     await expect(promoteDialog).toBeVisible();
     await promoteDialog
       .getByRole("checkbox", { name: "Organization administrator" })
@@ -845,31 +1123,36 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await withOwner(stack, async (db) => {
       const aged = await db.query(
         "update private.staff_session_proofs p set proved_at=clock_timestamp()-interval '11 minutes' from auth.sessions s where p.session_id=s.id and p.tenant_id=$1 and s.user_id=$2",
-        [tenantId, adminUser!.userId],
+        [tenantId, adminUser.userId],
       );
+
       expect(aged.rowCount).toBeGreaterThan(0);
     });
+
     const denial = page.waitForResponse(
       (r) =>
         r.request().method() === "POST" &&
         new URL(r.url()).pathname.endsWith("/api/admin/members/role"),
     );
+
     await promoteDialog.getByRole("button", { name: "Save role" }).click();
     const denied = await denial;
     expect(denied.status()).toBe(403);
-    expect((await denied.json()).code).toBe("FRESH_PROOF_REQUIRED");
+    expect(errorCodeSchema.parse(await denied.json()).code).toBe(
+      "FRESH_PROOF_REQUIRED",
+    );
     await withOwner(stack, async (db) =>
       expect(
         (
           await db.query(
             "select is_tenant_admin from authz.memberships where id=$1",
-            [regularStaff!.membershipId],
+            [regularStaff.membershipId],
           )
         ).rows,
       ).toEqual([{ is_tenant_admin: false }]),
     );
     const prompt = page.getByRole("dialog", { name: "Confirm your identity" });
-    await prompt.getByLabel("Current password").fill(adminUser!.password);
+    await prompt.getByLabel("Current password").fill(adminUser.password);
     await prompt.getByRole("button", { name: "Confirm identity" }).click();
     await page
       .getByRole("dialog", { name: "Identity confirmed" })
@@ -907,7 +1190,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       !env?.dbUrl,
       "requires local Supabase stack (bun run test:e2e:auth-mail)",
     );
-    const stack = env!;
+    const { stack, recorder, reasonAdmin } = requireState();
     const noContact = uniqueTestEmail("p3b2a-no-contact");
     const bounced = uniqueTestEmail("p3b2a-bounced");
     const spam = uniqueTestEmail("p3b2a-spam");
@@ -918,7 +1201,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       await db.query(
         `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
          values ($1, $2, 'staff', 'development', true)`,
-        [reasonAdmin!.userId, tenantId],
+        [reasonAdmin.userId, tenantId],
       );
       await db.query(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'P3b-2a donor')",
@@ -938,41 +1221,39 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await signInOnOrigin(
       page,
       ADMIN_ORIGIN,
-      reasonAdmin!.email,
-      reasonAdmin!.password,
+      reasonAdmin.email,
+      reasonAdmin.password,
     );
     await page.goto(`${ADMIN_ORIGIN}/${tenantId}/settings/teams`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Members" }),
     ).toBeVisible();
-    await proveStaffPassword(page, reasonAdmin!.password);
+    await proveStaffPassword(page, reasonAdmin.password);
 
-    for (const [email, reason] of [
-      [noContact, "do_not_contact"],
-      [bounced, "suppressed"],
-      [spam, "suppressed"],
-      [uncertain, "uncertain"],
-      [failing, "unavailable"],
+    for (const [email, reason, expectedDelivery] of [
+      [noContact, "do_not_contact", "suppressed"],
+      [bounced, "suppressed", "suppressed"],
+      [spam, "suppressed", "suppressed"],
+      [uncertain, "uncertain", "uncertain"],
+      [failing, "unavailable", "failed"],
     ] as const) {
       const invitationId = await createInviteFromMembersScreen(page, {
         email,
         role: "staff",
         reason: "Invitation with a reason",
       });
+
       expect(await deliverQueued(invitationId, reason === "uncertain")).toBe(
-        reason === "unavailable"
-          ? "failed"
-          : reason === "uncertain"
-            ? "uncertain"
-            : "suppressed",
+        expectedDelivery,
       );
     }
+
     expect(
       mail
         .stub()
         .sent.filter((sent) =>
           [noContact, bounced, spam, uncertain, failing].includes(
-            sent.body.to[0]!,
+            sent.body.to[0] ?? "",
           ),
         ),
     ).toEqual([]);
@@ -986,10 +1267,12 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         recipient_id: string;
       }>(
         "select to_jsonb(l)::text as text, l.status, l.error_code, l.recipient_kind, l.recipient_id from public.email_send_logs as l where l.tenant_id = $1 and l.purpose = 'auth_invitation' and l.recipient_id = (select p.id from public.profiles p where p.user_id=$2) order by l.requested_at",
-        [tenantId, reasonAdmin!.userId],
+        [tenantId, reasonAdmin.userId],
       ),
     );
+
     await page.reload();
+
     for (const [email, description] of [
       [noContact, "asked not to be contacted"],
       [bounced, "This address bounced."],
@@ -999,12 +1282,14 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       const row = page
         .getByRole("listitem")
         .filter({ has: page.getByText(email, { exact: true }) });
+
       await expect(row).toContainText(description);
       await expect(row).toContainText(
         "Revoke this invitation and invite again",
       );
     }
-    expect(recorder!.uncertainKeys).toHaveLength(1);
+
+    expect(recorder.uncertainKeys).toHaveLength(1);
     expect(records.rows.map(({ status }) => status)).toEqual([
       "suppressed",
       "suppressed",
@@ -1015,10 +1300,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     expect(
       records.rows.slice(0, 3).map(({ error_code }) => error_code),
     ).toEqual(["do_not_contact", "suppressed", "suppressed"]);
+
     for (const row of records.rows) {
       expect(row.recipient_kind).toBe("typed");
-      for (const address of [noContact, bounced, spam, uncertain, failing])
+
+      for (const address of [noContact, bounced, spam, uncertain, failing]) {
         expect(row.text).not.toContain(address);
+      }
     }
 
     await withOwner(stack, (db) =>
@@ -1028,11 +1316,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       ),
     );
     const noSender = uniqueTestEmail("disconnected-sender");
+
     const disconnectedInvite = await createInviteFromMembersScreen(page, {
       email: noSender,
       role: "staff",
       reason: "Sender changes after queueing",
     });
+
     try {
       await withOwner(stack, async (db) =>
         expect(
@@ -1069,19 +1359,22 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         ),
       );
     }
-    recorder!.transport.available = false;
+
+    recorder.transport.available = false;
+
     const reissued = await createInviteFromMembersScreen(page, {
       email: noContact,
       role: "staff",
       reason: "Invite again once the request is lifted",
     });
+
     await expect
       .poll(() =>
         withOwner(
           stack,
           async (db) =>
             (
-              await db.query(
+              await db.query<{ status: string }>(
                 "select status from public.workflow_dispatch_requests where tenant_id=$1 and subject_id=$2 and workflow_name='membership/invitation.requested'",
                 [tenantId, reissued],
               )
@@ -1089,7 +1382,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         ),
       )
       .toBe("failed");
-    expect(recorder!.events.has(reissued)).toBe(false);
+    expect(recorder.events.has(reissued)).toBe(false);
     await withOwner(stack, async (db) =>
       expect(
         (
@@ -1100,28 +1393,27 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         ).rowCount,
       ).toBe(1),
     );
-    recorder!.transport.available = true;
+    recorder.transport.available = true;
+
     for (let scan = 0; scan < 2; scan++) {
       try {
-        await promisify(execFile)(
-          "bun",
+        await execBun(
           ["tests/e2e/helpers/consume-member-invitation.ts", "recover"],
           {
-            env: {
-              ...process.env,
-              SKIP_ENV_VALIDATION: "1",
-              INNGEST_BASE_URL: recorder!.origin,
-              INNGEST_EVENT_KEY: "local-invitation-events",
-              INNGEST_DEV: "0",
-              RESEND_BASE_URL: recorder!.origin,
-            },
+            ...process.env,
+            SKIP_ENV_VALIDATION: "1",
+            INNGEST_BASE_URL: recorder.origin,
+            INNGEST_EVENT_KEY: "local-invitation-events",
+            INNGEST_DEV: "0",
+            RESEND_BASE_URL: recorder.origin,
           },
         );
       } catch {
         throw new Error("Local dispatch recovery failed.");
       }
     }
-    expect(recorder!.accepted.filter((id) => id === reissued)).toHaveLength(1);
+
+    expect(recorder.accepted.filter((id) => id === reissued)).toHaveLength(1);
     expect(await deliverQueued(reissued)).toBe("sent");
     await page.reload();
     await expect(
@@ -1135,10 +1427,11 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await withOwner(stack, (db) =>
       db.query(
         "delete from authz.memberships where tenant_id = $1 and user_id = $2",
-        [tenantId, reasonAdmin!.userId],
+        [tenantId, reasonAdmin.userId],
       ),
     );
   });
+
   test("enrolls new staff and missionaries on Core and shows an issuer-only handoff once when the sender is disconnected", async ({
     page,
     browser,
@@ -1147,7 +1440,10 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       test.info().project.name !== "auth-mail-admin" || !env?.dbUrl,
       "requires local auth and mail",
     );
-    const stack = env!;
+
+    const { stack, enrollmentAdmin, revokedInvitee, regularStaff } =
+      requireState();
+
     await withOwner(stack, (db) =>
       db.query(
         "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true)",
@@ -1162,16 +1458,23 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     );
     await page.goto(`${ADMIN_ORIGIN}/${tenantId}/settings/teams`);
     await proveStaffPassword(page, enrollmentAdmin.password);
+
     for (const role of ["staff", "missionary"] as const) {
-      const email = uniqueTestEmail("enroll-" + role);
+      const email = uniqueTestEmail(`enroll-${role}`);
+      enrollmentEmails.push(email);
+
       const invitationId = await createInviteFromMembersScreen(page, {
         role,
         email,
         reason: "New membership",
       });
+
       expect(await deliverQueued(invitationId)).toBe("sent");
       const sent = await dispatchedLink(mail, email);
+      const origin = ENROLLMENT_ORIGINS[role];
+      expect(new URL(sent.link).origin, email).toBe(origin);
       const ctx = await browser.newContext();
+
       try {
         const join = await ctx.newPage();
         expect(
@@ -1181,8 +1484,17 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             sent.path.replace("/invite/", "/auth/link/"),
           ),
         ).toBe(200);
-        await join.getByLabel("Password").fill(randomUUID() + "aA1!");
+        await expect(
+          join.getByRole("heading", { name: "Accept your invitation" }),
+        ).toBeVisible();
+        await join.getByLabel("Password").fill(`${randomUUID()}aA1!`);
         await join.getByRole("button", { name: "Accept invitation" }).click();
+        await expect(join).toHaveURL(`${origin}/${tenantId}`);
+        const session = await ctx.request.get(`${origin}/api/auth/session`);
+        expect(session.status()).toBe(200);
+        expect(sessionUserSchema.parse(await session.json())).toEqual({
+          user: { email },
+        });
         await expect
           .poll(() =>
             withOwner(
@@ -1197,21 +1509,30 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             ),
           )
           .toBe(1);
-        newLogins.push(
-          await withOwner(
-            stack,
-            async (db) =>
-              (
-                await db.query("select id from auth.users where email=$1", [
-                  email,
-                ])
-              ).rows[0].id,
-          ),
-        );
+        expect(await enrolledLoginId(stack, email)).toBeDefined();
       } finally {
         await ctx.close();
       }
+
+      const replaying = await browser.newContext();
+
+      try {
+        const replay = await replaying.newPage();
+        expect(
+          await pressCoreLink(
+            replay,
+            sent.link,
+            sent.path.replace("/invite/", "/auth/link/"),
+          ),
+        ).toBe(409);
+        await expect(
+          replay.getByRole("heading", { name: "This link was already opened" }),
+        ).toBeVisible();
+      } finally {
+        await replaying.close();
+      }
     }
+
     await withOwner(stack, async (db) =>
       expect(
         (
@@ -1222,25 +1543,30 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         ).rowCount,
       ).toBe(1),
     );
-    const person = revokedInvitee!;
+    const person = revokedInvitee;
+
     try {
       await page.getByRole("button", { name: "Invite member" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("Email address").fill(person.email);
       await dialog.getByLabel("Reason").fill("Private handoff");
+
       const receipt = page.waitForResponse(
         (r) =>
           r.request().method() === "POST" &&
           r.url().endsWith("/api/admin/members/invitations"),
       );
+
       await dialog.getByRole("button", { name: "Create invitation" }).click();
       const answer = await receipt;
       expect(answer.headers()["cache-control"]).toContain("no-store");
-      const data = await answer.json();
+      const data = handoffInviteSchema.parse(await answer.json());
       expect(data.delivery).toBe("handoff");
+
       const link = await dialog
         .getByLabel("Private invitation link")
         .inputValue();
+
       expect(new URL(link).origin).toBe(ADMIN_ORIGIN);
       expect(data.handoffUrl === link).toBe(true);
       await dialog.getByRole("button", { name: "Done" }).click();
@@ -1249,15 +1575,17 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       await withOwner(stack, async (db) =>
         expect(
           (
-            await db.query(
+            await db.query<{ n: string }>(
               "select (select count(*) from public.workflow_dispatch_requests where subject_id=$1::text)+(select count(*) from public.email_send_logs where source_id=$1::uuid) as n",
               [data.invitation.invitation_id],
             )
-          ).rows[0].n,
+          ).rows[0]?.n,
         ).toBe("0"),
       );
-      for (const invitee of [regularStaff!, person]) {
+
+      for (const invitee of [regularStaff, person]) {
         const ctx = await browser.newContext();
+
         try {
           const receive = await ctx.newPage();
           await signInOnOrigin(
@@ -1267,11 +1595,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             invitee.password,
           );
           await receive.goto(link);
+
           const accepted = receive.waitForResponse(
             (r) =>
               r.request().method() === "POST" &&
               r.url().endsWith("/api/invitations/accept"),
           );
+
           await receive
             .getByRole("button", { name: "Accept invitation" })
             .click();

@@ -12,10 +12,11 @@
  * in one transaction that is always rolled back, over fixture rows with fresh
  * ids, so it holds no state another run could see.
  */
+import { readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -31,9 +32,9 @@ import {
 
 const FN = "public.current_user_organizations()";
 const CALL = `select tenant_id, name from ${FN}`;
-const NAMES: Record<string, string> = { TA: "acc2675 A", TB: "acc2675 B" };
+const NAMES = { TA: "acc2675 A", TB: "acc2675 B" };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -41,17 +42,20 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 organization names for the chooser (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
+
     const keyOf = (v: unknown) =>
       Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await fn();
@@ -64,6 +68,7 @@ describe.skipIf(!ADMIN_URL)(
     async function names(sub: string | null) {
       const r = await as("authenticated", { sub }, CALL);
       expect(r.code, r.message).toBeNull();
+
       return r.rows
         .map((row) => ({ tenant: keyOf(row.tenant_id), name: row.name }))
         .sort((a, b) => a.tenant.localeCompare(b.tenant));
@@ -83,34 +88,30 @@ describe.skipIf(!ADMIN_URL)(
           where p.oid = $1::regprocedure`,
         [FN],
       );
-      return r.rows[0] as {
-        prosecdef: boolean;
-        provolatile: string;
-        pronargs: number;
-        proconfig: string[] | null;
-        owner: string;
-        grantees: string[];
-      };
+
+      return readRow(r.rows[0]);
     }
 
     describe("who sees which name", () => {
       it("a member sees the name of each organization they hold a live row in, once", () =>
         tx(async () => {
           // Two staff rows in TA give one organization.
-          expect(await names("UFC")).toEqual([
+          await expect(names("UFC")).resolves.toEqual([
             { tenant: "TA", name: NAMES.TA },
           ]);
-          expect(await names("UDON")).toEqual([
+          await expect(names("UDON")).resolves.toEqual([
             { tenant: "TA", name: NAMES.TA },
             { tenant: "TB", name: NAMES.TB },
           ]);
-          expect(await names("UB")).toEqual([{ tenant: "TB", name: NAMES.TB }]);
+          await expect(names("UB")).resolves.toEqual([
+            { tenant: "TB", name: NAMES.TB },
+          ]);
         }));
 
       it("a person whose row in a tenant is revoked sees no name for that tenant", () =>
         tx(async () => {
           // UREV's only row, hr in TA, is revoked.
-          expect(await names("UREV")).toEqual([]);
+          await expect(names("UREV")).resolves.toEqual([]);
 
           // A revoked row beside a live row elsewhere names only the live one.
           await db.query(
@@ -118,14 +119,16 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, $3, 'donor', null, false)`,
             [randomUUID(), id.UB, id.TA],
           );
-          expect(await names("UB")).toEqual([{ tenant: "TB", name: NAMES.TB }]);
+          await expect(names("UB")).resolves.toEqual([
+            { tenant: "TB", name: NAMES.TB },
+          ]);
 
           // Revoking the live row takes its name away too.
           await db.query(
             "update authz.memberships set revoked_at = now() where id = $1",
             [id.mB],
           );
-          expect(await names("UB")).toEqual([]);
+          await expect(names("UB")).resolves.toEqual([]);
         }));
 
       it("no person ever sees the name of a tenant they hold no live row in", () =>
@@ -133,20 +136,23 @@ describe.skipIf(!ADMIN_URL)(
           for (const user of USERS) {
             const own = [
               ...new Set(
-                ROWS.filter(([, u, , , , , live]) => u === user && live).map(
-                  ([, , tenant]) => tenant,
+                ROWS.flatMap((row) =>
+                  row[1] === user && row[6] ? [row[2]] : [],
                 ),
               ),
             ].sort();
-            expect(
-              await names(user),
+
+            await expect(
+              names(user),
               `${user} sees the names of its own live tenants and no others`,
-            ).toEqual(own.map((tenant) => ({ tenant, name: NAMES[tenant] })));
+            ).resolves.toEqual(
+              own.map((tenant) => ({ tenant, name: NAMES[tenant] })),
+            );
           }
         }));
 
       it("a signed-in request with no session caller sees nothing", () =>
-        tx(async () => expect(await names(null)).toEqual([])));
+        tx(async () => await expect(names(null)).resolves.toEqual([])));
 
       it.each([
         ["anon", null],
@@ -186,9 +192,11 @@ describe.skipIf(!ADMIN_URL)(
           expect((await proc()).grantees).toEqual(
             expect.arrayContaining(["PUBLIC", "anon", "service_role"]),
           );
+
           const body = read(migration("current_user_organizations"))
             .replace(/^\s*BEGIN;\s*$/m, "")
             .replace(/^\s*COMMIT;\s*$/m, "");
+
           expect(body).toContain(FN);
           await db.query(body);
           expect((await proc()).grantees).toEqual(["authenticated"]);

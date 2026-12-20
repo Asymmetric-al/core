@@ -5,20 +5,19 @@
 // one for a hosted project.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
+
 export const SEED_PATH = "supabase/seed.sql";
 
 /** Every password literal the seed hashes with crypt(), unescaped. */
 export function publishedLoginPasswords(root = repoRoot) {
-  const seed = readFileSync(path.join(root, SEED_PATH), "utf8");
+  const seed = readFileSync(path.join(root, SEED_PATH), "utf-8");
   const passwords = new Set();
-  for (const [, literal] of seed.matchAll(/\bcrypt\(\s*'((?:[^']|'')*)'/g))
+
+  for (const [, literal] of seed.matchAll(/\bcrypt\(\s*'((?:[^']|'')*)'/g)) {
     passwords.add(literal.replaceAll("''", "'"));
+  }
+
   return [...passwords];
 }

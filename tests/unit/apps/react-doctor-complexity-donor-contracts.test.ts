@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("donor high-complexity extraction contracts", () => {
@@ -20,12 +20,13 @@ describe("donor high-complexity extraction contracts", () => {
     expect(source).toContain("function PhotoCard(");
     expect(source).toContain("function DetailsCard(");
     expect(source).toContain("function ProfileTab() {");
-    expect(source).toContain("void handleSave();");
+    expect(source).toContain("handleSave().catch(() => undefined);");
 
     const profileTab = source.slice(
       source.indexOf("function ProfileTab() {"),
       source.indexOf("function PreferenceSwitch("),
     );
+
     expect(profileTab).toContain("buildProfileFormState({");
     expect(profileTab).toContain("<TabLoading");
     expect(profileTab).toContain("<TabError");

@@ -15,7 +15,8 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { Clock, Globe, TriangleAlert } from "lucide-react";
-import { type ElementType, type ReactNode, type Ref, useRef } from "react";
+import { useRef } from "react";
+import type { ElementType, ReactNode, Ref } from "react";
 
 export function LastSyncedDisplay() {
   const lastSynced = useLastSynced();
@@ -33,7 +34,7 @@ export function LastSyncedDisplay() {
   );
 }
 
-function LoadingState() {
+export function UpdatesLoadingState() {
   return (
     <div
       role="status"
@@ -84,7 +85,12 @@ export function EmptyState({
         </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {action !== undefined &&
+      action !== null &&
+      action !== false &&
+      action !== "" ? (
+        <EmptyContent>{action}</EmptyContent>
+      ) : null}
     </Empty>
   );
 }
@@ -141,6 +147,7 @@ export function PublishedFeedPane({
   onRetry?: () => void;
 }) {
   const loadRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: hasPosts || isLoading ? null : feedError,
@@ -151,7 +158,7 @@ export function PublishedFeedPane({
   });
 
   if (isLoading && !loadRetry.retrying) {
-    return <LoadingState />;
+    return <UpdatesLoadingState />;
   }
 
   if (hasPosts) {

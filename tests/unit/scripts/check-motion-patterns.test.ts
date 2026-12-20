@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   listScanTargets,
@@ -17,6 +18,10 @@ import {
 } from "../../../scripts/check-motion-patterns.mjs";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
+
+const motionViolations = z.array(
+  z.looseObject({ kind: z.string(), hint: z.string() }),
+);
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -31,12 +36,14 @@ describe("shared motion layout scan", () => {
     (hookEnvironment) => {
       const root = mkdtempSync(path.join(tmpdir(), "core-motion-inventory-"));
       const foreign = mkdtempSync(path.join(tmpdir(), "core-motion-foreign-"));
+
       try {
         execFileSync("git", ["init", "--quiet", root], {
           env: repositoryGitEnvironment(),
         });
         const gitConfig = path.join(root, ".git/config");
-        const configBefore = readFileSync(gitConfig, "utf8");
+        const configBefore = readFileSync(gitConfig, "utf-8");
+
         if (hookEnvironment) {
           execFileSync("git", ["init", "--quiet", foreign], {
             env: repositoryGitEnvironment(),
@@ -45,6 +52,7 @@ describe("shared motion layout scan", () => {
           vi.stubEnv("GIT_WORK_TREE", foreign);
           vi.stubEnv("GIT_INDEX_FILE", path.join(foreign, ".git/index"));
         }
+
         mkdirSync(path.join(root, "apps/example"), { recursive: true });
         writeFileSync(path.join(root, ".gitignore"), "ignored.tsx\n");
         writeFileSync(
@@ -64,6 +72,7 @@ describe("shared motion layout scan", () => {
           path.join(root, "apps/example/ignored.tsx"),
           "<motion.div />",
         );
+
         for (const generated of [
           "packages/eve-runtime/skill-catalog/extension/skills/example.tsx",
           "packages/eve-runtime/agent/subagents/ci-triage/.catalog-stage-test/skills/example.tsx",
@@ -74,8 +83,9 @@ describe("shared motion layout scan", () => {
           });
           writeFileSync(path.join(root, generated), "<motion.div />");
         }
+
         expect(listScanTargets(root)).toEqual(["apps/example/new.tsx"]);
-        expect(readFileSync(gitConfig, "utf8")).toBe(configBefore);
+        expect(readFileSync(gitConfig, "utf-8")).toBe(configBefore);
       } finally {
         rmSync(root, { recursive: true, force: true });
         rmSync(foreign, { recursive: true, force: true });
@@ -84,9 +94,11 @@ describe("shared motion layout scan", () => {
   );
 
   it("flags an inline height tween", () => {
-    const violations = scanMotionSource(
-      "apps/example/inline.tsx",
-      `<motion.div initial={{ height: 0 }} animate={{ height: "auto" }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/inline.tsx",
+        `<motion.div initial={{ height: 0 }} animate={{ height: "auto" }} />\n`,
+      ),
     );
 
     expect(violations.map((item) => item.kind)).toContain(
@@ -98,9 +110,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("flags a named motion target that animates height", () => {
-    const violations = scanMotionSource(
-      "apps/example/named.tsx",
-      `const collapse = { height: 0, opacity: 0 };\n<motion.div initial={collapse} animate={{ opacity: 1 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/named.tsx",
+        `const collapse = { height: 0, opacity: 0 };\n<motion.div initial={collapse} animate={{ opacity: 1 }} />\n`,
+      ),
     );
 
     expect(
@@ -109,9 +123,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("flags a ternary motion target that animates height", () => {
-    const violations = scanMotionSource(
-      "apps/example/ternary.tsx",
-      `<motion.div initial={open ? { height: "auto" } : { height: 0 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/ternary.tsx",
+        `<motion.div initial={open ? { height: "auto" } : { height: 0 }} />\n`,
+      ),
     );
 
     expect(
@@ -120,9 +136,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("flags whileDrag layout tweens", () => {
-    const violations = scanMotionSource(
-      "apps/example/drag.tsx",
-      `<motion.div whileDrag={{ width: 320 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/drag.tsx",
+        `<motion.div whileDrag={{ width: 320 }} />\n`,
+      ),
     );
 
     expect(
@@ -131,9 +149,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("does not flag transform-only motion", () => {
-    const violations = scanMotionSource(
-      "apps/example/safe.tsx",
-      `<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/safe.tsx",
+        `<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} />\n`,
+      ),
     );
 
     expect(violations).toEqual([]);

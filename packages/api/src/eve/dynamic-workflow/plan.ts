@@ -5,39 +5,56 @@ import {
   EVE_DELEGATION_CAPS,
   EVE_SPECIALIST_CATALOG,
 } from "../subagent-catalog";
+import { isPlainObject } from "../value-guards";
 import { eveDynamicWorkflowPlanSchema } from "./schema";
-import {
-  EveDynamicWorkflowValidationError,
-  type EveDynamicWorkflowPlan,
-  type EveDynamicWorkflowRuntimeState,
-  type EveDynamicWorkflowStep,
-  type EveValidatedDynamicWorkflowPlan,
+import { EveDynamicWorkflowValidationError } from "./types";
+import type {
+  EveDynamicWorkflowPlan,
+  EveDynamicWorkflowRuntimeState,
+  EveDynamicWorkflowStep,
+  EveValidatedDynamicWorkflowPlan,
 } from "./types";
+import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
-function canonicalize(value: unknown): string {
+export interface EveDynamicWorkflowStepInput {
+  message: string;
+}
+
+export interface EveDynamicWorkflowStepAuthorization {
+  stepId: string;
+}
+
+function canonicalize(value: Json | undefined): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalize).join(",")}]`;
+    return `[${value.map((item) => canonicalize(item)).join(",")}]`;
   }
-  if (value !== null && typeof value === "object") {
+
+  if (isPlainObject(value)) {
     const entries = Object.entries(value).sort(([left], [right]) =>
       left.localeCompare(right),
     );
+
     return `{${entries
       .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalize(entry)}`)
       .join(",")}}`;
   }
+
   return JSON.stringify(value);
 }
 
 function digestPlan(plan: EveDynamicWorkflowPlan): string {
-  return createHash("sha256").update(canonicalize(plan)).digest("hex");
+  return createHash("sha256")
+    .update(canonicalize(toJson(plan)))
+    .digest("hex");
 }
 
 export function createEveDynamicWorkflowStepInput(input: {
   plan: EveDynamicWorkflowPlan;
   step: EveDynamicWorkflowStep;
-}): { message: string } {
+}): EveDynamicWorkflowStepInput {
   const { plan, step } = input;
+
   return {
     message: [
       "EVE_DYNAMIC_WORKFLOW_STEP_V1",
@@ -56,16 +73,22 @@ export function authorizeEveDynamicWorkflowSubagentRequest(input: {
   requestInput: unknown;
   specialistId: string;
   state: EveDynamicWorkflowRuntimeState;
-}): { stepId: string } {
+}): EveDynamicWorkflowStepAuthorization {
   const plan = input.state.plan;
+
   if (!plan || !["prepared", "running"].includes(input.state.status)) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_plan",
       "A current workflow ticket is required before subagent orchestration.",
     );
   }
+
+  const normalizedRequestInput =
+    input.requestInput === undefined ? undefined : toJson(input.requestInput);
+
   const step = plan.steps.find((candidate) => {
     const state = input.state.steps[candidate.id];
+
     if (
       candidate.specialistId !== input.specialistId ||
       state?.status !== "pending" ||
@@ -75,17 +98,22 @@ export function authorizeEveDynamicWorkflowSubagentRequest(input: {
     ) {
       return false;
     }
+
     return (
-      canonicalize(input.requestInput) ===
-      canonicalize(createEveDynamicWorkflowStepInput({ plan, step: candidate }))
+      canonicalize(normalizedRequestInput) ===
+      canonicalize(
+        toJson(createEveDynamicWorkflowStepInput({ plan, step: candidate })),
+      )
     );
   });
+
   if (!step) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_plan",
       "The subagent request is not an exact ready step from the prepared workflow.",
     );
   }
+
   return { stepId: step.id };
 }
 
@@ -102,6 +130,7 @@ function isWithinScope(path: string, scope: readonly string[]): boolean {
 
 function topologicalSort(plan: EveDynamicWorkflowPlan): string[] {
   const identifiers = new Set<string>();
+
   for (const step of plan.steps) {
     if (identifiers.has(step.id)) {
       throw new EveDynamicWorkflowValidationError(
@@ -109,6 +138,7 @@ function topologicalSort(plan: EveDynamicWorkflowPlan): string[] {
         `Workflow step ${step.id} is declared more than once.`,
       );
     }
+
     identifiers.add(step.id);
   }
 
@@ -125,21 +155,25 @@ function topologicalSort(plan: EveDynamicWorkflowPlan): string[] {
 
   const ordered: string[] = [];
   const remaining = new Map(plan.steps.map((step) => [step.id, step]));
+
   while (remaining.size > 0) {
     const ready = [...remaining.values()]
       .filter((step) => step.dependsOn.every((id) => ordered.includes(id)))
       .sort((left, right) => left.id.localeCompare(right.id));
+
     if (ready.length === 0) {
       throw new EveDynamicWorkflowValidationError(
         "cyclic_graph",
         "Workflow dependencies contain a cycle.",
       );
     }
+
     for (const step of ready) {
       ordered.push(step.id);
       remaining.delete(step.id);
     }
   }
+
   return ordered;
 }
 
@@ -148,19 +182,23 @@ export function validateEveDynamicWorkflowPlan(input: {
   rootSessionId: string;
 }): EveValidatedDynamicWorkflowPlan {
   const parsed = eveDynamicWorkflowPlanSchema.safeParse(input.plan);
+
   if (!parsed.success) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_plan",
       parsed.error.issues.map((issue) => issue.message).join("; "),
     );
   }
-  const plan = parsed.data as EveDynamicWorkflowPlan;
+
+  const plan: EveDynamicWorkflowPlan = parsed.data;
+
   if (plan.rootSessionId !== input.rootSessionId) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_root_session",
       "The plan root session does not match the verified runtime session.",
     );
   }
+
   if (plan.scope.repository !== "Asymmetric-al/core") {
     throw new EveDynamicWorkflowValidationError(
       "unsupported_repository",
@@ -174,11 +212,14 @@ export function validateEveDynamicWorkflowPlan(input: {
   // maxSubagentCalls against the full cap would allow cap.maxSubagents children
   // plus the root, one agent over the hard limit.
   const maxDelegatedCalls = Math.max(0, cap.maxSubagents - 1);
+
   const totalAttempts = plan.steps.reduce(
     (total, step) => total + step.maxAttempts,
     0,
   );
+
   const declaredRetries = totalAttempts - plan.steps.length;
+
   if (
     plan.budget.maxSubagentCalls > maxDelegatedCalls ||
     totalAttempts > plan.budget.maxSubagentCalls ||
@@ -192,28 +233,36 @@ export function validateEveDynamicWorkflowPlan(input: {
 
   const normalizedScope = plan.scope.targetPaths.map(normalizePath);
   const protectedPaths = new Set<string>();
+
   for (const path of normalizedScope) {
     const scan = scanEveSandboxPath(path);
+
     if (hasBlockingSandboxFinding(scan)) {
       throw new EveDynamicWorkflowValidationError(
         "invalid_target_path",
         `Workflow scope path ${path} is sensitive or escapes the repository.`,
       );
     }
-    if (scan.requiresApproval) protectedPaths.add(path);
+
+    if (scan.requiresApproval) {
+      protectedPaths.add(path);
+    }
   }
 
   for (const step of plan.steps) {
     const catalogEntry = EVE_SPECIALIST_CATALOG[step.specialistId];
+
     if (!catalogEntry.workflowTypes.includes(plan.workflowType)) {
       throw new EveDynamicWorkflowValidationError(
         "invalid_specialist",
         `Specialist ${step.specialistId} is not eligible for ${plan.workflowType}.`,
       );
     }
+
     for (const rawPath of step.targetPaths) {
       const path = normalizePath(rawPath);
       const scan = scanEveSandboxPath(path);
+
       if (
         hasBlockingSandboxFinding(scan) ||
         !isWithinScope(path, normalizedScope)
@@ -223,7 +272,10 @@ export function validateEveDynamicWorkflowPlan(input: {
           `Step ${step.id} targets a sensitive or out-of-scope path: ${path}.`,
         );
       }
-      if (scan.requiresApproval) protectedPaths.add(path);
+
+      if (scan.requiresApproval) {
+        protectedPaths.add(path);
+      }
     }
   }
 

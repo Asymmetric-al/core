@@ -1,8 +1,6 @@
-import {
-  canDecideCorrectionRequest,
-  resolveCorrectionApprovalPolicy,
-} from "./approval-policy";
+import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import { stripeDashboardUrls } from "./provider-dashboard";
+import { isObjectValue } from "../../shared/json-coerce";
 import {
   buildCorrectionActionAvailability,
   isContributionOperationActionType,
@@ -23,6 +21,7 @@ import type {
   ContributionActionType,
   ContributionProviderOutcome,
 } from "./types";
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
 
 /**
  * Role-gated provider proof (ADR-CD-014 / ADR-CD-015).
@@ -38,7 +37,7 @@ export interface ContributionProviderProof {
   paymentIntentId: string | null;
   chargeId: string | null;
   refundIds: string[];
-  replayContext: Record<string, unknown> | null;
+  replayContext: ContributionDetail["payment"]["stripe"]["replayContext"];
   dashboardUrls: {
     paymentIntent: string | null;
     charge: string | null;
@@ -61,30 +60,11 @@ export interface ContributionReceiptDeliveryView {
   approverChoosesFor?: ContributionActionType[];
 }
 
-export type ViewerProjectedCorrectionRequest =
-  ContributionDetail["correctionRequests"][number] & {
-    /** Whether this viewer may approve/reject the request (ADR-CD-025). */
-    viewerCanDecide: boolean;
-  };
-
-export type ViewerProjectedContributionDetail = Omit<
-  ContributionDetail,
-  "correctionRequests"
-> & {
+export type ViewerProjectedContributionDetail = ContributionDetail & {
   canReviewPostedChanges?: boolean;
   canResolveHolds?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
-  /**
-   * `viewerCanDecide` is attached by the detail GET route via
-   * {@link projectCorrectionRequestsForViewer}; action-result projections
-   * leave it absent.
-   */
-  correctionRequests: Array<
-    ContributionDetail["correctionRequests"][number] & {
-      viewerCanDecide?: boolean;
-    }
-  >;
   /**
    * Attached by the detail GET route when a correction replaces the receipt
    * (sent, pending or failed); `null`/absent otherwise.
@@ -93,6 +73,7 @@ export type ViewerProjectedContributionDetail = Omit<
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
   receiptAttempt?: { id: string; status: string } | null;
+  receiptState?: ReceiptDeliveryState | null;
 };
 
 export interface ContributionViewerProjectionOptions {
@@ -111,30 +92,6 @@ const REDACTED_HISTORICAL_CRM_ERROR =
   "Historical CRM posting failed. Provider details are available to authorized operators.";
 
 /**
- * Pure per-request decision projection (#263). Mirrors the decision
- * endpoint's server-side enforcement so the UI never shows approve/reject
- * affordances the server would refuse.
- */
-export function projectCorrectionRequestsForViewer(
-  requests: ContributionDetail["correctionRequests"],
-  viewer: {
-    policy: CorrectionApprovalPolicy;
-    viewerProfileId: string | null;
-    viewerCapabilities: string[];
-  },
-): ViewerProjectedCorrectionRequest[] {
-  return requests.map((request) => ({
-    ...request,
-    viewerCanDecide: canDecideCorrectionRequest({
-      policy: viewer.policy,
-      request: { requestedByProfileId: request.requestedByProfileId },
-      deciderProfileId: viewer.viewerProfileId,
-      deciderCapabilities: viewer.viewerCapabilities,
-    }),
-  }));
-}
-
-/**
  * Viewer-scoped operation entries appended to the detail contract (#270).
  *
  * Correction requests reuse the exact derivation
@@ -151,6 +108,7 @@ function viewerScopedActionAvailability(input: {
   viewerCapabilities: string[];
 }): ContributionActionAvailability[] {
   const { detail, approvalPolicy, viewerCapabilities } = input;
+
   const baseEntries = detail.actionAvailability.filter(
     (entry) =>
       !isCorrectionRequestActionType(entry.actionType) &&
@@ -183,9 +141,11 @@ export function projectContributionDetailForViewer(
 ): ViewerProjectedContributionDetail {
   const approvalPolicy =
     options.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
+
   const hasProviderAccess = viewerCapabilities.includes(
     "contributions.use_provider_actions",
   );
+
   const actionAvailability = viewerScopedActionAvailability({
     detail,
     approvalPolicy,
@@ -284,31 +244,33 @@ function redactProviderOutcomeForViewer(
  * contributions.use_provider_actions would receive raw Stripe identifiers on
  * result.canonicalContribution and result.providerOutcome.
  */
-export function projectContributionActionResultForViewer<
-  TResult extends ContributionActionResult,
->(
-  result: TResult,
+export function projectContributionActionResultForViewer(
+  result: ContributionActionResult<ContributionDetail | null | undefined>,
   viewerCapabilities: string[],
   options: ContributionViewerProjectionOptions = {},
-): TResult {
+) {
   const hasProviderAccess = viewerCapabilities.includes(
     "contributions.use_provider_actions",
   );
 
   const canonical = result.canonicalContribution;
-  const projected: TResult =
-    canonical && typeof canonical === "object"
-      ? {
-          ...result,
-          canonicalContribution: projectContributionDetailForViewer(
-            canonical as ContributionDetail,
-            viewerCapabilities,
-            options,
-          ),
-        }
-      : result;
 
-  if (hasProviderAccess || result.providerOutcome == null) {
+  const projected = isObjectValue(canonical)
+    ? {
+        ...result,
+        canonicalContribution: projectContributionDetailForViewer(
+          canonical,
+          viewerCapabilities,
+          options,
+        ),
+      }
+    : result;
+
+  if (
+    hasProviderAccess ||
+    result.providerOutcome === null ||
+    result.providerOutcome === undefined
+  ) {
     return projected;
   }
 

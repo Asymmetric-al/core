@@ -1,34 +1,31 @@
+import type { SessionRpc } from "../admin/staff-clients";
+import type { Database } from "@asym/database/types";
+import { createServerClient } from "@supabase/ssr";
 import { requestScopeOf } from "@asym/auth/context";
+import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { adminPOST } from "../../../../../packages/api/src/upload/editor-image";
+import { hasMethod } from "../file-route-fixture";
+import { createRequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import type { ImageUploadDependencies } from "../../../../../packages/api/src/upload/image";
+import { uploadEditorImage } from "../../../../../packages/api/src/upload/editor-image";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
 
-const h = vi.hoisted(() => ({
-  issue: vi.fn(),
-  finalize: vi.fn(),
-  auth: vi.fn(),
-  client: vi.fn(),
-  from: vi.fn(),
-  upload: vi.fn(),
-}));
-vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
-  issueSignedUpload: h.issue,
-  finalizeMediaUpload: h.finalize,
-}));
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: h.client,
-  }),
-);
+const h = {
+  issue: vi.fn<ImageUploadDependencies["issue"]>(),
+  finalize: vi.fn<ImageUploadDependencies["finalize"]>(),
+  auth: vi.fn<ImageUploadDependencies["readAuth"]>(),
+};
+
+const adminPOST = (request: Request) =>
+  uploadEditorImage(request, {
+    readAuth: h.auth,
+    openSession: createRequestSessionClient,
+    issue: h.issue,
+    finalize: h.finalize,
+  });
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -36,7 +33,10 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const ASSET = "33333333-3333-4333-8333-333333333333";
 
-function ctx(role: string, isAuthenticated = true) {
+function ctx(
+  role: "staff" | "missionary" | "donor",
+  isAuthenticated = true,
+): AuthModule.AuthContext {
   const memberships =
     role === "staff"
       ? [
@@ -49,6 +49,7 @@ function ctx(role: string, isAuthenticated = true) {
           },
         ]
       : membershipsForRole(role, TENANT);
+
   return {
     userId: USER,
     tenantId: TENANT,
@@ -57,7 +58,7 @@ function ctx(role: string, isAuthenticated = true) {
     role,
     memberships,
     isAuthenticated,
-  } as unknown as AuthModule.AuthContext;
+  };
 }
 
 function staffRoleCtx(
@@ -66,6 +67,7 @@ function staffRoleCtx(
 ): AuthModule.AuthContext {
   const assignmentId =
     options.assignmentId ?? "55555555-5555-4555-8555-555555555555";
+
   return {
     userId: USER,
     tenantId: TENANT,
@@ -83,6 +85,8 @@ function staffRoleCtx(
     ],
     assignment: {
       assignmentId,
+      userId: USER,
+      revision: "1",
       tenantId: TENANT,
       membershipRole: "staff",
       staffRole,
@@ -118,7 +122,11 @@ function req(
     "file",
     new File([new Uint8Array(PNG)], "x.svg", { type: "image/png" }),
   );
-  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+
+  for (const [k, v] of Object.entries(fields)) {
+    form.set(k, v);
+  }
+
   return new Request("http://localhost/api/upload/editor-image", {
     method: "POST",
     headers: token ? { authorization: `Bearer ${token}` } : {},
@@ -126,19 +134,138 @@ function req(
   });
 }
 
+function observeStorage() {
+  const client = createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+    {
+      cookies: { getAll: () => [] },
+    },
+  );
+
+  const prototype = Reflect.getPrototypeOf(client);
+
+  if (
+    !hasMethod(prototype, client, "from") ||
+    !hasMethod(prototype, client, "rpc")
+  ) {
+    throw new Error("Session methods unavailable");
+  }
+
+  const { storage } = client;
+  const bucket = storage.from("cms-media");
+  const storagePrototype = Reflect.getPrototypeOf(storage);
+  const bucketPrototype = Reflect.getPrototypeOf(bucket);
+
+  if (
+    !hasMethod(storagePrototype, storage, "from") ||
+    !hasMethod(bucketPrototype, bucket, "uploadToSignedUrl")
+  ) {
+    throw new Error("Storage methods unavailable");
+  }
+
+  return {
+    from: vi.spyOn(storagePrototype, "from"),
+    upload: vi.spyOn(bucketPrototype, "uploadToSignedUrl"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
+  };
+}
+
+let observed: ReturnType<typeof observeStorage>;
+const transport = vi.fn<typeof fetch>();
+let start: Response | undefined;
+let staging: string | undefined;
+let assignment: string | null;
+let uploadFails: boolean;
+
 beforeEach(() => {
   vi.resetAllMocks();
+  observed = observeStorage();
   h.auth.mockResolvedValue(ctx("staff"));
-  h.client.mockResolvedValue({ storage: { from: h.from } });
-  h.from.mockReturnValue({
-    upload: h.upload,
-    getPublicUrl: (p: string) => ({ data: { publicUrl: `https://cdn/${p}` } }),
+  start = undefined;
+  staging = undefined;
+  assignment = null;
+  uploadFails = false;
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      request.headers.get("authorization") !== "Bearer tok" ||
+      request.headers.get("apikey") !== "test-anon-key" ||
+      request.headers.get("x-asym-tenant") !==
+        (assignment === null ? null : TENANT) ||
+      request.headers.get("x-asym-assignment") !== assignment
+    ) {
+      throw new Error("Unexpected upload client scope");
+    }
+
+    if (
+      start &&
+      request.method === "POST" &&
+      url.pathname === "/rest/v1/rpc/start_care_media_upload" &&
+      !url.search
+    ) {
+      const response = start;
+      start = undefined;
+
+      return response;
+    }
+
+    if (
+      staging &&
+      request.method === "PUT" &&
+      url.pathname === `/storage/v1/object/upload/sign/cms-media/${staging}` &&
+      url.search === "?token=fixture" &&
+      request.headers.get("x-upsert") === "false"
+    ) {
+      staging = undefined;
+
+      if (uploadFails) {
+        const bucket = observed.from.mock.results[0];
+
+        if (bucket?.type !== "return") {
+          throw new Error("Missing storage bucket");
+        }
+
+        bucket.value.throwOnError();
+
+        return Response.json({ message: "bucket secret" }, { status: 400 });
+      }
+
+      return Response.json({ Key: url.pathname });
+    }
+
+    throw new Error(
+      `Unexpected upload request ${request.method} ${url.pathname}`,
+    );
   });
-  h.upload.mockResolvedValue({ data: {}, error: null });
+  vi.stubGlobal("fetch", transport);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const issued =
+    observed.rpc.mock.calls.length + observed.upload.mock.calls.length;
+
+  const buckets = observed.from.mock.calls.length;
+  const uploads = observed.upload.mock.calls.length;
+  vi.restoreAllMocks();
+
+  if (issued !== transport.mock.calls.length || buckets !== uploads) {
+    throw new Error("Unexpected upload client access");
+  }
+
+  const failed = transport.mock.settledResults.filter(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failed.length > 0) {
+    throw new Error("Unexpected offline request", { cause: failed });
+  }
 });
 
 describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2a", () => {
@@ -150,21 +277,30 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     ],
     [
       "no public config",
-      () => (vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ""), req()),
+      () => {
+        vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+
+        return req();
+      },
       503,
     ],
     [
       "unresolved session",
-      () => (h.auth.mockResolvedValue(ctx("staff", false)), req()),
+      () => {
+        h.auth.mockResolvedValue(ctx("staff", false));
+
+        return req();
+      },
       401,
     ],
     ["unknown purpose", () => req({ purpose: "covers" }), 400],
     [
       "the retired feed purpose, from a missionary",
-      () => (
-        h.auth.mockResolvedValue(ctx("missionary")),
-        req({ purpose: "feed" })
-      ),
+      () => {
+        h.auth.mockResolvedValue(ctx("missionary"));
+
+        return req({ purpose: "feed" });
+      },
       400,
     ],
     [
@@ -174,15 +310,20 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     ],
     [
       "donor care-thread",
-      () => (h.auth.mockResolvedValue(ctx("donor")), req()),
+      () => {
+        h.auth.mockResolvedValue(ctx("donor"));
+
+        return req();
+      },
       403,
     ],
     [
       "missionary care-note",
-      () => (
-        h.auth.mockResolvedValue(ctx("missionary")),
-        req({ purpose: "care-note" })
-      ),
+      () => {
+        h.auth.mockResolvedValue(ctx("missionary"));
+
+        return req({ purpose: "care-note" });
+      },
       403,
     ],
     ["missing file", () => req({ file: "not a file" }), 400],
@@ -195,40 +336,69 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
   ] as const)("%s -> %i with no storage call", async (_label, make, status) => {
     const res = await adminPOST(make());
     expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ error: expect.any(String) });
-    expect(h.from).not.toHaveBeenCalled();
+    const message: unknown = expect.any(String);
+    await expect(res.json()).resolves.toEqual({ error: message });
+    expect(observed.from).not.toHaveBeenCalled();
   });
 
   it.each(["care-thread", "care-note"])(
     "returns a private custody address for %s",
     async (purpose) => {
       const asset = "33333333-3333-4333-8333-333333333333";
-      const rpc = vi.fn().mockResolvedValue({ data: asset, error: null });
-      h.client.mockResolvedValue({ rpc, storage: { from: h.from } });
-      h.from.mockReturnValue({ uploadToSignedUrl: h.upload });
+      start = Response.json(asset);
+      staging = "private-staging";
       h.issue.mockResolvedValue({
-        assetId: asset,
         stagingPath: "private-staging",
         token: "fixture",
       });
-      h.finalize.mockResolvedValue({ id: asset, status: "ready" });
+      h.finalize.mockResolvedValue({ id: asset });
+
       const res = await adminPOST(
         req({ purpose, path: "ignored", bucket: "profiles" }),
       );
+
       expect(res.status).toBe(201);
-      expect(await res.json()).toMatchObject({ url: `/api/media/${asset}` });
-      expect(h.client).toHaveBeenCalledWith(
-        expect.any(Request),
-        requestScopeOf(ctx("staff")),
+      await expect(res.json()).resolves.toMatchObject({
+        url: `/api/media/${asset}`,
+      });
+      const scope = requestScopeHeaders(requestScopeOf(ctx("staff")));
+
+      const requests = transport.mock.calls.map(
+        ([input, init]) => new Request(input, init),
       );
-      expect(rpc).toHaveBeenCalledWith("start_care_media_upload", {
+
+      const client = observed.rpc.mock.contexts[0];
+
+      const clientInfo: unknown = expect.stringMatching(
+        /^supabase-ssr\/[^ ]+ createServerClient$/,
+      );
+
+      expect(client).toHaveProperty("supabaseUrl", "http://127.0.0.1:54321");
+      expect(client).toHaveProperty("supabaseKey", "test-anon-key");
+      expect(client).toHaveProperty("headers", {
+        ...scope,
+        Authorization: "Bearer tok",
+        "X-Client-Info": clientInfo,
+      });
+      expect(requests).toHaveLength(2);
+      expect(requests[0]?.url).toBe(
+        "http://127.0.0.1:54321/rest/v1/rpc/start_care_media_upload",
+      );
+      expect(requests[0]?.headers.get("apikey")).toBe("test-anon-key");
+      expect(requests[0]?.headers.get("authorization")).toBe("Bearer tok");
+      expect(
+        [...new Headers(requests[0]?.headers)].filter(([name]) =>
+          name.startsWith("x-asym-"),
+        ),
+      ).toEqual(Object.entries(scope));
+      expect(observed.rpc).toHaveBeenCalledWith("start_care_media_upload", {
         p_tenant_id: TENANT,
         p_purpose: purpose,
         p_byte_size: PNG.length,
         p_mime_type: "image/png",
       });
-      expect(h.from.mock.calls).toEqual([["cms-media"]]);
-      expect(h.upload).toHaveBeenCalledWith(
+      expect(observed.from.mock.calls).toEqual([["cms-media"]]);
+      expect(observed.upload).toHaveBeenCalledWith(
         "private-staging",
         "fixture",
         expect.any(File),
@@ -242,32 +412,31 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
   );
 
   it("maps a 42501 start_care_media_upload refusal to 403 with no storage call", async () => {
-    h.client.mockResolvedValue({
-      rpc: vi.fn().mockResolvedValue({ data: null, error: { code: "42501" } }),
-      storage: { from: h.from },
-    });
+    start = Response.json({ code: "42501" }, { status: 403 });
     const res = await adminPOST(req());
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: expect.any(String) });
+    const message: unknown = expect.any(String);
+    await expect(res.json()).resolves.toEqual({ error: message });
     expect(h.issue).not.toHaveBeenCalled();
-    expect(h.from).not.toHaveBeenCalled();
+    expect(observed.from).not.toHaveBeenCalled();
   });
 
   it("maps a storage failure to a generic 502", async () => {
-    h.client.mockResolvedValue({
-      rpc: vi.fn().mockResolvedValue({ data: USER, error: null }),
-      storage: { from: h.from },
-    });
+    start = Response.json(USER);
+    staging = "staging";
+    uploadFails = true;
     h.issue.mockResolvedValue({ stagingPath: "staging", token: "fixture" });
-    h.from.mockReturnValue({ uploadToSignedUrl: h.upload });
-    h.upload.mockRejectedValue(new Error("bucket secret"));
     const res = await adminPOST(req());
     expect(res.status).toBe(502);
+    expect(observed.upload.mock.settledResults).toMatchObject([
+      { type: "rejected", value: { message: "bucket secret" } },
+    ]);
     expect(JSON.stringify(await res.json())).not.toContain("bucket secret");
   });
 
   it("refuses an anonymous request with 401 before reading the multipart body", async () => {
     let bodyRead = false;
+
     const stream = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -277,6 +446,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       },
       { highWaterMark: 0 },
     );
+
     const request = new Request("http://localhost/api/upload/editor-image", {
       method: "POST",
       headers: { "content-type": "multipart/form-data; boundary=x" },
@@ -291,12 +461,13 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     expect(request.bodyUsed).toBe(false);
     expect(h.auth).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
-    expect(h.from).not.toHaveBeenCalled();
+    expect(observed.from).not.toHaveBeenCalled();
   });
 
   it("refuses an ambiguous assignment with 401 before reading the multipart body", async () => {
     h.auth.mockResolvedValue(ambiguousCtx());
     let bodyRead = false;
+
     const stream = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -306,6 +477,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       },
       { highWaterMark: 0 },
     );
+
     const request = new Request("http://localhost/api/upload/editor-image", {
       method: "POST",
       headers: {
@@ -323,7 +495,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     expect(bodyRead).toBe(false);
     expect(request.bodyUsed).toBe(false);
     expect(h.issue).not.toHaveBeenCalled();
-    expect(h.from).not.toHaveBeenCalled();
+    expect(observed.from).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -338,8 +510,6 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
   ] as const)(
     "refuses %s staff with 403 after reading the form and before validating the file, calling start_care_media_upload, or touching storage (W4b-R16)",
     async (_label, nonCareCtx) => {
-      const rpc = vi.fn().mockResolvedValue({ data: ASSET, error: null });
-      h.client.mockResolvedValue({ rpc, storage: { from: h.from } });
       h.auth.mockResolvedValue(nonCareCtx);
 
       const res = await adminPOST(
@@ -350,23 +520,19 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       );
 
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({ error: "Forbidden" });
-      expect(rpc).not.toHaveBeenCalled();
+      await expect(res.json()).resolves.toEqual({ error: "Forbidden" });
+      expect(observed.rpc).not.toHaveBeenCalled();
       expect(h.issue).not.toHaveBeenCalled();
-      expect(h.from).not.toHaveBeenCalled();
+      expect(observed.from).not.toHaveBeenCalled();
     },
   );
 
   it("refuses a dual-role person under their non-care assignment and admits the same person under their member_care assignment", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: ASSET, error: null });
-    h.client.mockResolvedValue({ rpc, storage: { from: h.from } });
-    h.from.mockReturnValue({ uploadToSignedUrl: h.upload });
     h.issue.mockResolvedValue({
-      assetId: ASSET,
       stagingPath: "private-staging",
       token: "fixture",
     });
-    h.finalize.mockResolvedValue({ id: ASSET, status: "ready" });
+    h.finalize.mockResolvedValue({ id: ASSET });
 
     h.auth.mockResolvedValueOnce(
       staffRoleCtx("finance", {
@@ -375,10 +541,13 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     );
     const denied = await adminPOST(req({ purpose: "care-thread" }));
     expect(denied.status).toBe(403);
-    expect(rpc).not.toHaveBeenCalled();
+    expect(observed.rpc).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
-    expect(h.from).not.toHaveBeenCalled();
+    expect(observed.from).not.toHaveBeenCalled();
 
+    start = Response.json(ASSET);
+    staging = "private-staging";
+    assignment = "66666666-6666-4666-8666-666666666662";
     h.auth.mockResolvedValueOnce(
       staffRoleCtx("member_care", {
         assignmentId: "66666666-6666-4666-8666-666666666662",
@@ -386,8 +555,8 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     );
     const admitted = await adminPOST(req({ purpose: "care-thread" }));
     expect(admitted.status).toBe(201);
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(h.issue).toHaveBeenCalledTimes(1);
-    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(observed.rpc).toHaveBeenCalledOnce();
+    expect(h.issue).toHaveBeenCalledOnce();
+    expect(observed.upload).toHaveBeenCalledOnce();
   });
 });

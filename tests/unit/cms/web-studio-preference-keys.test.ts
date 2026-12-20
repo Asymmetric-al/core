@@ -1,3 +1,4 @@
+import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,13 +7,17 @@ import {
 } from "../../../apps/admin/src/cms-ui/web-studio/preferences/keys";
 
 function flatten(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (value && typeof value === "object") {
+  if (isString(value)) {
+    return [value];
+  }
+
+  if (isObjectValue(value)) {
     return Object.entries(value).flatMap(([key, inner]) => [
       key,
       ...flatten(inner),
     ]);
   }
+
   return [];
 }
 
@@ -24,6 +29,7 @@ describe("Web Studio preference keys", () => {
         WEB_STUDIO_COLLECTION_PREFERENCE_MAP,
       }).filter((entry) => entry.toLowerCase().includes("recent")),
     ).toEqual([]);
+
     for (const entry of Object.values(WEB_STUDIO_COLLECTION_PREFERENCE_MAP)) {
       expect(Object.keys(entry)).not.toContain("recentDocs");
     }

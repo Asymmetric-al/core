@@ -53,6 +53,7 @@ const DRAG_TRANSITION: SortableTransition = {
   duration: DURATION_STANDARD * 1000,
   easing: `cubic-bezier(${EASE_OUT_SOFT.join(",")})`,
 };
+
 const DRAG_SENSORS = [
   PointerSensor.configure({
     activationConstraints: [
@@ -63,6 +64,7 @@ const DRAG_SENSORS = [
 ];
 
 type Columns = Record<TaskStatus, Task[]>;
+
 type BoardAnnouncements = {
   dragstart: (event: DragStartEvent) => string | undefined;
   dragover: (event: DragOverEvent) => string | undefined;
@@ -77,55 +79,90 @@ const SCREEN_READER_INSTRUCTIONS = {
 // The plugin announces before the board's own dragover handler runs; both
 // apply the same move once, whichever runs first.
 const movedByEvent = new WeakMap<DragOverEvent, Columns>();
+
 function moveOnce(columns: Columns, event: DragOverEvent): Columns {
   let next = movedByEvent.get(event);
+
   if (!next) {
     next = move(columns, event);
     movedByEvent.set(event, next);
   }
+
   return next;
 }
+
+type DragItemId = NonNullable<DragStartEvent["operation"]["source"]>["id"];
+
+function isStringDragId(id: DragItemId | undefined): id is string {
+  return typeof id === "string";
+}
+
+const TASK_STATUSES: readonly TaskStatus[] = [
+  "not_started",
+  "in_progress",
+  "waiting",
+  "completed",
+  "deferred",
+];
 
 function boardAnnouncements(
   view: () => { tasks: Task[]; committed: Columns; draft: Columns | null },
 ): BoardAnnouncements {
-  const titleOf = (id: unknown) =>
+  const titleOf = (id: DragItemId | undefined) =>
     view().tasks.find((task) => task.id === id)?.title;
-  const placeOf = (columns: Columns, id: unknown) => {
+
+  const placeOf = (columns: Columns, id: DragItemId | undefined) => {
     for (const column of COLUMNS) {
       const list = columns[column.id];
       const index = list.findIndex((task) => task.id === id);
+
       if (index !== -1) {
         return `${column.label}, position ${index + 1} of ${list.length}`;
       }
     }
-    return undefined;
+
+    return null;
   };
+
   return {
     dragstart({ operation: { source } }) {
       const { committed, draft } = view();
       const title = titleOf(source?.id);
       const place = placeOf(draft ?? committed, source?.id);
+
       return title && place ? `Picked up ${title}. ${place}.` : undefined;
     },
     dragover(event) {
       const { source, target } = event.operation;
       const { draft } = view();
-      if (!source || !target || source.id === target.id || !draft) return;
-      const title = titleOf(source.id);
-      const place = placeOf(moveOnce(draft, event), source.id);
-      return title && place ? `${title} is in ${place}.` : undefined;
+
+      let announcement: string | undefined;
+
+      if (source && target && source.id !== target.id && draft) {
+        const title = titleOf(source.id);
+        const place = placeOf(moveOnce(draft, event), source.id);
+
+        if (title && place) {
+          announcement = `${title} is in ${place}.`;
+        }
+      }
+
+      return announcement;
     },
     dragend({ operation: { source, target }, canceled }) {
       const { committed, draft } = view();
       const title = titleOf(source?.id);
+
       if (canceled || !target) {
         const place = placeOf(committed, source?.id);
+
         return title && place
           ? `Move cancelled. ${title} returned to ${place}.`
           : undefined;
       }
+
       const place = placeOf(draft ?? committed, source?.id);
+
       return title && place ? `Dropped ${title} in ${place}.` : undefined;
     },
   };
@@ -141,12 +178,14 @@ const boardPlugins =
       if (plugin === Feedback) {
         return Feedback.configure({ keyboardTransition: null });
       }
+
       if (plugin === Accessibility) {
         return Accessibility.configure({
           announcements,
           screenReaderInstructions: SCREEN_READER_INSTRUCTIONS,
         });
       }
+
       return plugin;
     });
 
@@ -179,6 +218,11 @@ const SHORT_DAY = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
 });
 
+export interface TaskDueState {
+  label: string;
+  overdue: boolean;
+}
+
 /**
  * How a task's due date reads on the board. Dates are calendar days, so they
  * compare as YYYY-MM-DD strings in local time. Finished tasks are never late.
@@ -187,16 +231,21 @@ export function taskDueState(
   dueDate: string,
   status: string,
   today: Date = new Date(),
-): { label: string; overdue: boolean } {
+): TaskDueState {
   const day = dueDate.slice(0, 10);
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const [year, month, date] = day.split("-").map(Number);
-  const pretty = SHORT_DAY.format(new Date(year!, (month ?? 1) - 1, date ?? 1));
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const pretty = SHORT_DAY.format(new Date(year, month - 1, date));
   const open = status !== "completed" && status !== "deferred";
+
   if (open && day < todayKey) {
     return { label: `Overdue · ${pretty}`, overdue: true };
   }
-  if (open && day === todayKey) return { label: "Due today", overdue: false };
+
+  if (open && day === todayKey) {
+    return { label: "Due today", overdue: false };
+  }
+
   return { label: `Due ${pretty}`, overdue: false };
 }
 
@@ -232,293 +281,197 @@ const COLUMNS: {
   },
 ];
 
-interface TaskKanbanBoardProps {
-  tasks: Task[];
-  onMoveTask: (
-    taskId: string,
-    newStatus: TaskStatus,
-    newIndex: number,
-  ) => Promise<boolean>;
-  onEditTask: (task: Task) => void;
-  onCompleteTask: (task: Task) => void | Promise<boolean>;
-  onDeleteTask: (task: Task) => void;
-  onCreateTask?: (status: TaskStatus) => void;
+interface KanbanCardProps {
+  task: Task;
+  isOverlay?: boolean;
+  handleRef?: React.Ref<HTMLButtonElement>;
+  completeRef?: React.Ref<HTMLButtonElement>;
+  onEdit?: (task: Task) => void;
+  onComplete?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
 }
 
-export function TaskKanbanBoard({
-  tasks,
-  onMoveTask,
-  onEditTask,
-  onCompleteTask,
-  onDeleteTask,
-  onCreateTask,
-}: TaskKanbanBoardProps) {
-  const reducedMotion = useReducedMotion();
-  const [keyboardInteraction, setKeyboardInteraction] = React.useState(false);
-  const moveErrorToastId = React.useRef<string | number | undefined>(undefined);
-  const [draftTasks, setDraftTasks] = React.useState<Record<
-    TaskStatus,
-    Task[]
-  > | null>(null);
-  const dragHandles = React.useRef(new Map<string, HTMLButtonElement>());
-  const keyboardSourceId = React.useRef<string | null>(null);
-  const restoreFocusId = React.useRef<string | null>(null);
-  const movedFocus = React.useRef<{
-    taskId: string;
-    status: TaskStatus;
-  } | null>(null);
-  const completeButtons = React.useRef(new Map<string, HTMLButtonElement>());
-  const completionFocus = React.useRef<{
-    taskId: string;
-    status: TaskStatus;
-  } | null>(null);
-  const registerHandle = React.useCallback(
-    (taskId: string, element: HTMLButtonElement | null) => {
-      if (element) dragHandles.current.set(taskId, element);
-      else dragHandles.current.delete(taskId);
-    },
-    [],
-  );
-  const registerCompleteButton = React.useCallback(
-    (taskId: string, element: HTMLButtonElement | null) => {
-      if (element) completeButtons.current.set(taskId, element);
-      else completeButtons.current.delete(taskId);
-    },
-    [],
-  );
-  const transition =
-    reducedMotion || keyboardInteraction ? null : DRAG_TRANSITION;
-
-  const tasksByStatus = React.useMemo(() => {
-    const grouped: Record<TaskStatus, Task[]> = {
-      not_started: [],
-      in_progress: [],
-      waiting: [],
-      completed: [],
-      deferred: [],
-    };
-
-    for (const task of tasks) {
-      // An unexpected status has no column; skip it rather than crash the
-      // page (the API normalises known legacy values on read).
-      grouped[task.status]?.push(task);
-    }
-
-    for (const status of Object.keys(grouped) as TaskStatus[]) {
-      grouped[status].sort((a, b) => a.sort_key - b.sort_key);
-    }
-
-    return grouped;
-  }, [tasks]);
-
-  const [drag] = React.useState(() =>
-    createBoardDragSession(tasks, tasksByStatus),
-  );
-
-  React.useLayoutEffect(() => {
-    drag.commit(tasks, tasksByStatus);
-  }, [drag, tasks, tasksByStatus]);
-
-  function showDraft(next: Columns | null) {
-    drag.preview(next);
-    setDraftTasks(next);
-  }
-
-  // Done and reopened cards change column, so React remounts them and the
-  // focused button goes with them; focus the same button on the moved card.
-  React.useLayoutEffect(() => {
-    const pending = completionFocus.current;
-    if (!pending) return;
-    const task = tasks.find((candidate) => candidate.id === pending.taskId);
-    if (task?.status === pending.status) return;
-    completionFocus.current = null;
-    const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
-    (
-      completeButtons.current.get(pending.taskId) ??
-      dragHandles.current.get(pending.taskId)
-    )?.focus();
-  }, [tasks]);
-
-  // dnd-kit runs onDragEnd in a transition, so a saved move can reach `tasks`
-  // after the preview is cleared and remount the card in its new column once
-  // more; focus its handle there if that took focus away.
-  React.useLayoutEffect(() => {
-    const pending = movedFocus.current;
-    if (!pending) return;
-    const task = tasks.find((candidate) => candidate.id === pending.taskId);
-    if (task && task.status !== pending.status) return;
-    movedFocus.current = null;
-    const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
-    dragHandles.current.get(pending.taskId)?.focus();
-  }, [tasks]);
-
-  async function completeTask(task: Task) {
-    completionFocus.current = { taskId: task.id, status: task.status };
-    const forget = () => {
-      if (completionFocus.current?.taskId === task.id) {
-        completionFocus.current = null;
-      }
-    };
-    try {
-      if ((await onCompleteTask(task)) === false) forget();
-    } catch (error) {
-      forget();
-      throw error;
-    }
-  }
-
-  const getTasksForStatus = React.useCallback(
-    (status: TaskStatus) => (draftTasks ?? tasksByStatus)[status] ?? [],
-    [draftTasks, tasksByStatus],
-  );
-
-  React.useLayoutEffect(() => {
-    if (draftTasks !== null || !restoreFocusId.current) return;
-    const id = restoreFocusId.current;
-    restoreFocusId.current = null;
-    const handle = dragHandles.current.get(id);
-    if (
-      document.activeElement === document.body ||
-      document.activeElement === handle
-    )
-      handle?.focus();
-  }, [draftTasks]);
-
-  function resetDraft() {
-    const sourceId = keyboardSourceId.current;
-    const focused = document.activeElement;
-    restoreFocusId.current =
-      sourceId &&
-      (focused === document.body ||
-        focused === dragHandles.current.get(sourceId))
-        ? sourceId
-        : null;
-    keyboardSourceId.current = null;
-    showDraft(null);
-  }
-
-  function handleDragOver(event: DragOverEvent) {
-    const { draft } = drag.read();
-
-    if (!draft || !event.operation.source || !event.operation.target) {
-      return;
-    }
-
-    showDraft(moveOnce(draft, event));
-  }
-
-  function reportMoveError() {
-    moveErrorToastId.current = toast.error(
-      "Task move failed. Please try again.",
-      {
-        id: moveErrorToastId.current,
-      },
-    );
-  }
-
-  async function handleDragEnd(event: DragEndEvent) {
-    const { source, target } = event.operation;
-    if (event.canceled || !source || !target || !isSortable(source)) {
-      resetDraft();
-      return;
-    }
-    const activeId = source.id;
-    const activeTask = tasks.find((task) => task.id === activeId);
-    const { draft } = drag.read();
-    const status = COLUMNS.find((column) =>
-      draft?.[column.id].some((task) => task.id === activeId),
-    )?.id;
-    if (typeof activeId !== "string" || !activeTask || !draft || !status) {
-      resetDraft();
-      return;
-    }
-    const index = draft[status].findIndex((task) => task.id === activeId);
-    const originalIndex = tasksByStatus[activeTask.status].findIndex(
-      (task) => task.id === activeId,
-    );
-    if (status === activeTask.status && index === originalIndex) {
-      resetDraft();
-      return;
-    }
-    const pending = event.suspend();
-    try {
-      if (!(await onMoveTask(activeId, status, index))) reportMoveError();
-      else if (
-        keyboardSourceId.current === activeId &&
-        drag.read().tasks.find((task) => task.id === activeId)?.status !==
-          status
-      )
-        movedFocus.current = { taskId: activeId, status };
-    } catch {
-      reportMoveError();
-    } finally {
-      resetDraft();
-      pending.resume();
-    }
-  }
+function DueBadge({
+  dueDate,
+  status,
+}: {
+  dueDate: string;
+  status: TaskStatus;
+}) {
+  const due = taskDueState(dueDate, status);
 
   return (
-    <DragDropProvider
-      sensors={DRAG_SENSORS}
-      plugins={drag.plugins}
-      onDragStart={(event) => {
-        if (moveErrorToastId.current !== undefined)
-          toast.dismiss(moveErrorToastId.current);
-        const keyboard = event.nativeEvent instanceof KeyboardEvent;
-        movedFocus.current = null;
-        setKeyboardInteraction(keyboard);
-        keyboardSourceId.current =
-          keyboard && typeof event.operation.source?.id === "string"
-            ? event.operation.source.id
-            : null;
-        showDraft(tasksByStatus);
-      }}
-      onDragOver={handleDragOver}
-      onDragEnd={handleDragEnd}
-    >
-      <div className="task-board-height flex min-h-125 items-start gap-4 overflow-x-auto pb-4">
-        {COLUMNS.map((column) => (
-          <KanbanColumn
-            key={column.id}
-            id={column.id}
-            title={column.label}
-            icon={column.icon}
-            color={column.color}
-            tasks={getTasksForStatus(column.id)}
-            transition={transition}
-            registerHandle={registerHandle}
-            registerCompleteButton={registerCompleteButton}
-            onEditTask={onEditTask}
-            onCompleteTask={completeTask}
-            onDeleteTask={onDeleteTask}
-            onCreateTask={onCreateTask}
-          />
-        ))}
-      </div>
+    <Badge variant={due.overdue ? "destructive-subtle" : "outline"}>
+      <Calendar data-icon="inline-start" aria-hidden />
+      {due.label}
+    </Badge>
+  );
+}
 
-      <DragOverlay dropAnimation={transition}>
-        {(source) => {
-          const task = tasks.find((candidate) => candidate.id === source.id);
-          return task ? (
-            <div
-              inert
-              aria-hidden="true"
-              className={cn("w-full", transition && "rotate-2 scale-105")}
+function KanbanCard({
+  task,
+  isOverlay,
+  handleRef,
+  completeRef,
+  onEdit,
+  onComplete,
+}: KanbanCardProps) {
+  return (
+    <div data-drag-overlay={isOverlay}>
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              ref={handleRef}
+              disabled={isOverlay}
+              aria-label={`Move ${task.title}`}
             >
-              <KanbanCard
-                task={task}
-                isOverlay
-                onEdit={() => {}}
-                onComplete={() => {}}
-                onDelete={() => {}}
-              />
+              <GripVertical className="size-4" />
+            </Button>
+            <div className="min-w-0 flex-1">
+              <h4
+                className={cn(
+                  "text-sm font-semibold leading-snug text-pretty",
+                  task.status === "completed" &&
+                    "text-muted-foreground line-through",
+                )}
+              >
+                {task.title}
+              </h4>
             </div>
-          ) : null;
-        }}
-      </DragOverlay>
-    </DragDropProvider>
+            <div className="transition-opacity">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Edit ${task.title}`}
+                onClick={() => onEdit?.(task)}
+              >
+                <MoreHorizontal className="size-4 text-muted-foreground" />
+              </Button>
+            </div>
+          </div>
+
+          {task.description && (
+            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed font-medium">
+              {task.description}
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {task.priority !== "none" && (
+              <Badge
+                variant={task.priority === "high" ? "destructive" : "secondary"}
+              >
+                {task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}
+              </Badge>
+            )}
+            {task.due_date ? (
+              <DueBadge dueDate={task.due_date} status={task.status} />
+            ) : null}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+            {/* Long partner names take up to two lines rather than cutting
+                off after one, and the action keeps its full label beside them. */}
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {task.donor && (
+                <>
+                  <Avatar className="size-5">
+                    <AvatarImage src={task.donor.avatar_url ?? undefined} />
+                    <AvatarFallback>{task.donor.name[0]}</AvatarFallback>
+                  </Avatar>
+                  <span
+                    title={task.donor.name}
+                    className="line-clamp-2 min-w-0 text-xs font-medium text-pretty wrap-break-word text-muted-foreground"
+                  >
+                    {task.donor.name}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Completing a finished task reopens it, so it says so. */}
+            <Button
+              ref={completeRef}
+              variant="ghost"
+              size="xs"
+              onClick={() => onComplete?.(task)}
+              aria-label={
+                task.status === "completed"
+                  ? `Reopen: ${task.title}`
+                  : `Mark done: ${task.title}`
+              }
+            >
+              {task.status === "completed" ? "Reopen" : "Mark done"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function SortableKanbanCard({
+  task,
+  index,
+  group,
+  transition,
+  registerHandle,
+  registerCompleteButton,
+  onEdit,
+  onComplete,
+  onDelete,
+}: KanbanCardProps & {
+  index: number;
+  group: TaskStatus;
+  transition: SortableTransition | null;
+  registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
+  registerCompleteButton: (
+    taskId: string,
+    element: HTMLButtonElement | null,
+  ) => void;
+}) {
+  const { ref, handleRef, isDragging } = useSortable({
+    id: task.id,
+    index,
+    group,
+    type: "task",
+    accept: "task",
+    transition,
+    plugins: controlledSortablePlugins,
+  });
+
+  const setHandle = React.useCallback(
+    (element: HTMLButtonElement | null) => {
+      handleRef(element);
+      registerHandle(task.id, element);
+    },
+    [handleRef, registerHandle, task.id],
+  );
+
+  const setCompleteButton = React.useCallback(
+    (element: HTMLButtonElement | null) =>
+      registerCompleteButton(task.id, element),
+    [registerCompleteButton, task.id],
+  );
+
+  return (
+    <div
+      ref={ref}
+      className={cn("group select-none", isDragging && "opacity-50")}
+    >
+      <KanbanCard
+        task={task}
+        handleRef={setHandle}
+        completeRef={setCompleteButton}
+        onEdit={onEdit}
+        onComplete={onComplete}
+        onDelete={onDelete}
+      />
+    </div>
   );
 }
 
@@ -559,6 +512,7 @@ function KanbanColumn({
     accept: "task",
     collisionPriority: CollisionPriority.Low,
   });
+
   return (
     <section
       aria-label={title}
@@ -619,184 +573,365 @@ function KanbanColumn({
   );
 }
 
-interface KanbanCardProps {
-  task: Task;
-  isOverlay?: boolean;
-  handleRef?: React.Ref<HTMLButtonElement>;
-  completeRef?: React.Ref<HTMLButtonElement>;
-  onEdit: (task: Task) => void;
-  onComplete: (task: Task) => void;
-  onDelete: (task: Task) => void;
-}
-
-function SortableKanbanCard({
-  task,
-  index,
-  group,
-  transition,
-  registerHandle,
-  registerCompleteButton,
-  onEdit,
-  onComplete,
-  onDelete,
-}: KanbanCardProps & {
-  index: number;
-  group: TaskStatus;
-  transition: SortableTransition | null;
-  registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
-  registerCompleteButton: (
+interface TaskKanbanBoardProps {
+  tasks: Task[];
+  onMoveTask: (
     taskId: string,
-    element: HTMLButtonElement | null,
-  ) => void;
-}) {
-  const { ref, handleRef, isDragging } = useSortable({
-    id: task.id,
-    index,
-    group,
-    type: "task",
-    accept: "task",
-    transition,
-    plugins: controlledSortablePlugins,
-  });
-  const setHandle = React.useCallback(
-    (element: HTMLButtonElement | null) => {
-      handleRef(element);
-      registerHandle(task.id, element);
+    newStatus: TaskStatus,
+    newIndex: number,
+  ) => Promise<boolean>;
+  onEditTask: (task: Task) => void;
+  onCompleteTask: ((task: Task) => void) | ((task: Task) => Promise<boolean>);
+  onDeleteTask: (task: Task) => void;
+  onCreateTask?: (status: TaskStatus) => void;
+}
+
+function logTaskMoveError(cause: unknown) {
+  console.error("Failed to move task:", cause);
+}
+
+function logTaskCompleteError(cause: unknown) {
+  console.error("Failed to complete task:", cause);
+}
+
+export function TaskKanbanBoard({
+  tasks,
+  onMoveTask,
+  onEditTask,
+  onCompleteTask,
+  onDeleteTask,
+  onCreateTask,
+}: TaskKanbanBoardProps) {
+  const reducedMotion = useReducedMotion();
+  const [keyboardInteraction, setKeyboardInteraction] = React.useState(false);
+  const moveErrorToastId = React.useRef<string | number | undefined>(undefined);
+
+  const [draftTasks, setDraftTasks] = React.useState<Record<
+    TaskStatus,
+    Task[]
+  > | null>(null);
+
+  const dragHandles = React.useRef(new Map<string, HTMLButtonElement>());
+  const keyboardSourceId = React.useRef<string | null>(null);
+  const restoreFocusId = React.useRef<string | null>(null);
+
+  const movedFocus = React.useRef<{
+    taskId: string;
+    status: TaskStatus;
+  } | null>(null);
+
+  const completeButtons = React.useRef(new Map<string, HTMLButtonElement>());
+
+  const completionFocus = React.useRef<{
+    taskId: string;
+    status: TaskStatus;
+  } | null>(null);
+
+  const registerHandle = React.useCallback(
+    (taskId: string, element: HTMLButtonElement | null) => {
+      if (element) {
+        dragHandles.current.set(taskId, element);
+      } else {
+        dragHandles.current.delete(taskId);
+      }
     },
-    [handleRef, registerHandle, task.id],
+    [],
   );
-  const setCompleteButton = React.useCallback(
-    (element: HTMLButtonElement | null) =>
-      registerCompleteButton(task.id, element),
-    [registerCompleteButton, task.id],
+
+  const registerCompleteButton = React.useCallback(
+    (taskId: string, element: HTMLButtonElement | null) => {
+      if (element) {
+        completeButtons.current.set(taskId, element);
+      } else {
+        completeButtons.current.delete(taskId);
+      }
+    },
+    [],
   );
+
+  const transition =
+    reducedMotion || keyboardInteraction ? null : DRAG_TRANSITION;
+
+  const tasksByStatus = React.useMemo(() => {
+    const grouped: Record<TaskStatus, Task[]> = {
+      not_started: [],
+      in_progress: [],
+      waiting: [],
+      completed: [],
+      deferred: [],
+    };
+
+    for (const task of tasks) {
+      // An unexpected status has no column; skip it rather than crash the
+      // page (the API normalises known legacy values on read).
+      grouped[task.status]?.push(task);
+    }
+
+    for (const status of TASK_STATUSES) {
+      grouped[status].sort((a, b) => a.sort_key - b.sort_key);
+    }
+
+    return grouped;
+  }, [tasks]);
+
+  const [drag] = React.useState(() =>
+    createBoardDragSession(tasks, tasksByStatus),
+  );
+
+  React.useLayoutEffect(() => {
+    drag.commit(tasks, tasksByStatus);
+  }, [drag, tasks, tasksByStatus]);
+
+  function showDraft(next: Columns | null) {
+    drag.preview(next);
+    setDraftTasks(next);
+  }
+
+  // Done and reopened cards change column, so React remounts them and the
+  // focused button goes with them; focus the same button on the moved card.
+  React.useLayoutEffect(() => {
+    const pending = completionFocus.current;
+
+    if (!pending) {
+      return;
+    }
+
+    const task = tasks.find((candidate) => candidate.id === pending.taskId);
+
+    if (task?.status === pending.status) {
+      return;
+    }
+
+    completionFocus.current = null;
+    const active = document.activeElement;
+
+    if (active && active !== document.body && active.isConnected) {
+      return;
+    }
+
+    (
+      completeButtons.current.get(pending.taskId) ??
+      dragHandles.current.get(pending.taskId)
+    )?.focus();
+  }, [tasks]);
+
+  // dnd-kit runs onDragEnd in a transition, so a saved move can reach `tasks`
+  // after the preview is cleared and remount the card in its new column once
+  // more; focus its handle there if that took focus away.
+  React.useLayoutEffect(() => {
+    const pending = movedFocus.current;
+
+    if (!pending) {
+      return;
+    }
+
+    const task = tasks.find((candidate) => candidate.id === pending.taskId);
+
+    if (task && task.status !== pending.status) {
+      return;
+    }
+
+    movedFocus.current = null;
+    const active = document.activeElement;
+
+    if (active && active !== document.body && active.isConnected) {
+      return;
+    }
+
+    dragHandles.current.get(pending.taskId)?.focus();
+  }, [tasks]);
+
+  async function completeTask(task: Task) {
+    completionFocus.current = { taskId: task.id, status: task.status };
+
+    const forget = () => {
+      if (completionFocus.current?.taskId === task.id) {
+        completionFocus.current = null;
+      }
+    };
+
+    try {
+      if ((await onCompleteTask(task)) === false) {
+        forget();
+      }
+    } catch (error) {
+      forget();
+      throw error;
+    }
+  }
+
+  const getTasksForStatus = React.useCallback(
+    (status: TaskStatus) => (draftTasks ?? tasksByStatus)[status] ?? [],
+    [draftTasks, tasksByStatus],
+  );
+
+  React.useLayoutEffect(() => {
+    if (draftTasks !== null || !restoreFocusId.current) {
+      return;
+    }
+
+    const id = restoreFocusId.current;
+    restoreFocusId.current = null;
+    const handle = dragHandles.current.get(id);
+
+    if (
+      document.activeElement === document.body ||
+      document.activeElement === handle
+    ) {
+      handle?.focus();
+    }
+  }, [draftTasks]);
+
+  function resetDraft() {
+    const sourceId = keyboardSourceId.current;
+    const focused = document.activeElement;
+    restoreFocusId.current =
+      sourceId &&
+      (focused === document.body ||
+        focused === dragHandles.current.get(sourceId))
+        ? sourceId
+        : null;
+    keyboardSourceId.current = null;
+    showDraft(null);
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    const { draft } = drag.read();
+
+    if (!draft || !event.operation.source || !event.operation.target) {
+      return;
+    }
+
+    showDraft(moveOnce(draft, event));
+  }
+
+  function reportMoveError() {
+    moveErrorToastId.current = toast.error(
+      "Task move failed. Please try again.",
+      {
+        id: moveErrorToastId.current,
+      },
+    );
+  }
+
+  async function handleDragEnd(event: DragEndEvent) {
+    const { source, target } = event.operation;
+
+    if (event.canceled || !source || !target || !isSortable(source)) {
+      resetDraft();
+
+      return;
+    }
+
+    const activeId = source.id;
+    const activeTask = tasks.find((task) => task.id === activeId);
+    const { draft } = drag.read();
+
+    const status = COLUMNS.find((column) =>
+      draft?.[column.id].some((task) => task.id === activeId),
+    )?.id;
+
+    if (!isStringDragId(activeId) || !activeTask || !draft || !status) {
+      resetDraft();
+
+      return;
+    }
+
+    const index = draft[status].findIndex((task) => task.id === activeId);
+
+    const originalIndex = tasksByStatus[activeTask.status].findIndex(
+      (task) => task.id === activeId,
+    );
+
+    if (status === activeTask.status && index === originalIndex) {
+      resetDraft();
+
+      return;
+    }
+
+    const pending = event.suspend();
+
+    try {
+      if (!(await onMoveTask(activeId, status, index))) {
+        reportMoveError();
+      } else if (
+        keyboardSourceId.current === activeId &&
+        drag.read().tasks.find((task) => task.id === activeId)?.status !==
+          status
+      ) {
+        movedFocus.current = { taskId: activeId, status };
+      }
+    } catch {
+      reportMoveError();
+    } finally {
+      resetDraft();
+      pending.resume();
+    }
+  }
+
+  function onBoardDragEnd(event: DragEndEvent) {
+    handleDragEnd(event).catch(logTaskMoveError);
+  }
+
+  function handleCompleteTask(task: Task) {
+    completeTask(task).catch(logTaskCompleteError);
+  }
+
   return (
-    <div
-      ref={ref}
-      className={cn("group select-none", isDragging && "opacity-50")}
+    <DragDropProvider
+      sensors={DRAG_SENSORS}
+      plugins={drag.plugins}
+      onDragStart={(event) => {
+        if (moveErrorToastId.current !== undefined) {
+          toast.dismiss(moveErrorToastId.current);
+        }
+
+        const keyboard = event.nativeEvent instanceof KeyboardEvent;
+        movedFocus.current = null;
+        setKeyboardInteraction(keyboard);
+        const sourceId = event.operation.source?.id;
+        keyboardSourceId.current =
+          keyboard && isStringDragId(sourceId) ? sourceId : null;
+        showDraft(tasksByStatus);
+      }}
+      onDragOver={handleDragOver}
+      onDragEnd={onBoardDragEnd}
     >
-      <KanbanCard
-        task={task}
-        handleRef={setHandle}
-        completeRef={setCompleteButton}
-        onEdit={onEdit}
-        onComplete={onComplete}
-        onDelete={onDelete}
-      />
-    </div>
-  );
-}
+      <div className="task-board-height flex min-h-125 items-start gap-4 overflow-x-auto pb-4">
+        {COLUMNS.map((column) => (
+          <KanbanColumn
+            key={column.id}
+            id={column.id}
+            title={column.label}
+            icon={column.icon}
+            color={column.color}
+            tasks={getTasksForStatus(column.id)}
+            transition={transition}
+            registerHandle={registerHandle}
+            registerCompleteButton={registerCompleteButton}
+            onEditTask={onEditTask}
+            onCompleteTask={handleCompleteTask}
+            onDeleteTask={onDeleteTask}
+            onCreateTask={onCreateTask}
+          />
+        ))}
+      </div>
 
-function DueBadge({ task }: { task: Task }) {
-  const due = taskDueState(task.due_date!, task.status);
-  return (
-    <Badge variant={due.overdue ? "destructive-subtle" : "outline"}>
-      <Calendar data-icon="inline-start" aria-hidden />
-      {due.label}
-    </Badge>
-  );
-}
+      <DragOverlay dropAnimation={transition}>
+        {(source) => {
+          const task = tasks.find((candidate) => candidate.id === source.id);
 
-function KanbanCard({
-  task,
-  isOverlay,
-  handleRef,
-  completeRef,
-  onEdit,
-  onComplete,
-}: KanbanCardProps) {
-  return (
-    <div data-drag-overlay={isOverlay}>
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-2">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              ref={handleRef}
-              disabled={isOverlay}
-              aria-label={`Move ${task.title}`}
+          return task ? (
+            <div
+              inert
+              aria-hidden="true"
+              className={cn("w-full", transition && "rotate-2 scale-105")}
             >
-              <GripVertical className="size-4" />
-            </Button>
-            <div className="min-w-0 flex-1">
-              <h4
-                className={cn(
-                  "text-sm font-semibold leading-snug text-pretty",
-                  task.status === "completed" &&
-                    "text-muted-foreground line-through",
-                )}
-              >
-                {task.title}
-              </h4>
+              <KanbanCard task={task} isOverlay />
             </div>
-            <div className="transition-opacity">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Edit ${task.title}`}
-                onClick={() => onEdit(task)}
-              >
-                <MoreHorizontal className="size-4 text-muted-foreground" />
-              </Button>
-            </div>
-          </div>
-
-          {task.description && (
-            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed font-medium">
-              {task.description}
-            </p>
-          )}
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            {task.priority !== "none" && (
-              <Badge
-                variant={task.priority === "high" ? "destructive" : "secondary"}
-              >
-                {task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}
-              </Badge>
-            )}
-            {task.due_date ? <DueBadge task={task} /> : null}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
-            {/* Long partner names take up to two lines rather than cutting
-                off after one, and the action keeps its full label beside them. */}
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {task.donor && (
-                <>
-                  <Avatar className="size-5">
-                    <AvatarImage src={task.donor.avatar_url ?? undefined} />
-                    <AvatarFallback>{task.donor.name[0]}</AvatarFallback>
-                  </Avatar>
-                  <span
-                    title={task.donor.name}
-                    className="line-clamp-2 min-w-0 text-xs font-medium text-pretty wrap-break-word text-muted-foreground"
-                  >
-                    {task.donor.name}
-                  </span>
-                </>
-              )}
-            </div>
-
-            {/* Completing a finished task reopens it, so it says so. */}
-            <Button
-              ref={completeRef}
-              variant="ghost"
-              size="xs"
-              onClick={() => onComplete(task)}
-              aria-label={
-                task.status === "completed"
-                  ? `Reopen: ${task.title}`
-                  : `Mark done: ${task.title}`
-              }
-            >
-              {task.status === "completed" ? "Reopen" : "Mark done"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+          ) : null;
+        }}
+      </DragOverlay>
+    </DragDropProvider>
   );
 }

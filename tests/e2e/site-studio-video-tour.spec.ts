@@ -1,8 +1,17 @@
 import { expect, test } from "@playwright/test";
-import type { APIRequestContext, BrowserContext } from "@playwright/test";
+import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
+import { z } from "zod";
 
 const adminBaseURL =
   process.env.PLAYWRIGHT_ADMIN_BASE_URL || "http://localhost:3030";
+
+const demoAvailabilitySchema = z.object({
+  availableRoles: z
+    .object({
+      admin: z.boolean().optional(),
+    })
+    .optional(),
+});
 
 test.use({ video: "on" });
 
@@ -10,13 +19,16 @@ async function isDemoAdminAvailable(
   request: APIRequestContext,
 ): Promise<boolean> {
   const availabilityRes = await request.get("/api/auth/demo-account");
-  if (!availabilityRes.ok()) return false;
 
-  const payload = (await availabilityRes.json().catch(() => ({}))) as {
-    availableRoles?: Partial<Record<"admin", boolean>>;
-  };
+  if (!availabilityRes.ok()) {
+    return false;
+  }
 
-  return Boolean(payload.availableRoles?.admin);
+  const parsed = demoAvailabilitySchema.safeParse(
+    await availabilityRes.json().catch(() => ({})),
+  );
+
+  return Boolean(parsed.success && parsed.data.availableRoles?.admin);
 }
 
 async function authenticateAsDemoAdmin(
@@ -28,14 +40,22 @@ async function authenticateAsDemoAdmin(
     headers: { "Sec-Fetch-Site": "same-origin" },
   });
 
-  if (!signInResponse.ok()) return false;
+  if (!signInResponse.ok()) {
+    return false;
+  }
 
   const setCookieHeader = signInResponse.headers()["set-cookie"];
-  if (!setCookieHeader) return false;
+
+  if (!setCookieHeader) {
+    return false;
+  }
 
   const cookiePair = setCookieHeader.split(";")[0] || "";
   const equalsIndex = cookiePair.indexOf("=");
-  if (equalsIndex <= 0) return false;
+
+  if (equalsIndex <= 0) {
+    return false;
+  }
 
   const name = cookiePair.slice(0, equalsIndex).trim();
   const value = cookiePair.slice(equalsIndex + 1);
@@ -55,6 +75,55 @@ async function authenticateAsDemoAdmin(
   return true;
 }
 
+async function runAuthenticatedSiteStudioTour(page: Page): Promise<void> {
+  const demoAdminAvailable = await isDemoAdminAvailable(page.request);
+
+  if (!demoAdminAvailable) {
+    await page.goto(`${adminBaseURL}/login?next=%2Fweb-studio`);
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page.getByLabel("Password")).toBeVisible();
+    await page.getByLabel("Email").fill("staff@example.com");
+    await page.getByLabel("Password").fill("••••••••");
+    await page.getByRole("button", { name: /sign in/i }).click();
+
+    return;
+  }
+
+  const didAuth = await authenticateAsDemoAdmin(page.request, page.context());
+
+  if (!didAuth) {
+    await page.goto(`${adminBaseURL}/login?next=%2Fweb-studio`);
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(page.getByLabel("Password")).toBeVisible();
+
+    return;
+  }
+
+  await page.goto(`${adminBaseURL}/web-studio`);
+  await expect(page).toHaveURL(/\/web-studio/);
+
+  const candidateLinks = [
+    "Pages",
+    "Navigation",
+    "Missionary Profiles",
+    "Ministry Updates",
+    "Media",
+    "Tenants",
+  ];
+
+  for (const label of candidateLinks) {
+    const link = page.getByRole("link", { name: new RegExp(label, "i") });
+
+    if ((await link.count()) === 0) {
+      continue;
+    }
+
+    await link.first().click();
+    await page.waitForLoadState("domcontentloaded");
+    await expect(page.locator("body")).toBeVisible();
+  }
+}
+
 test.describe("@manual Site Studio CMS video tour", () => {
   test("entrypoint and auth UX flow", async ({ page }) => {
     await page.goto("/web-studio");
@@ -70,52 +139,7 @@ test.describe("@manual Site Studio CMS video tour", () => {
   test("authenticated Site Studio navigation when demo admin is available", async ({
     page,
   }) => {
-    const demoAdminAvailable = await isDemoAdminAvailable(page.request);
-
-    if (!demoAdminAvailable) {
-      await page.goto(`${adminBaseURL}/login?next=%2Fweb-studio`);
-      await expect(page.getByLabel("Email")).toBeVisible();
-      await expect(page.getByLabel("Password")).toBeVisible();
-      await page.getByLabel("Email").fill("staff@example.com");
-      await page.getByLabel("Password").fill("••••••••");
-      await page.getByRole("button", { name: /sign in/i }).click();
-      await expect(page.locator("body")).toBeVisible();
-      return;
-    }
-
-    const didAuth = await authenticateAsDemoAdmin(page.request, page.context());
-    if (!didAuth) {
-      await page.goto(`${adminBaseURL}/login?next=%2Fweb-studio`);
-      await expect(page.getByLabel("Email")).toBeVisible();
-      await expect(page.getByLabel("Password")).toBeVisible();
-      return;
-    }
-
-    await page.goto(`${adminBaseURL}/web-studio`);
-    await expect(page).toHaveURL(/\/web-studio/);
-
-    const candidateLinks = [
-      "Pages",
-      "Navigation",
-      "Missionary Profiles",
-      "Ministry Updates",
-      "Media",
-      "Tenants",
-    ];
-
-    let visitedCollections = 0;
-
-    for (const label of candidateLinks) {
-      const link = page.getByRole("link", { name: new RegExp(label, "i") });
-      if ((await link.count()) === 0) continue;
-      await link.first().click();
-      await page.waitForLoadState("networkidle");
-      visitedCollections += 1;
-    }
-
-    if (visitedCollections === 0) {
-      await expect(page.locator("body")).toBeVisible();
-      return;
-    }
+    await runAuthenticatedSiteStudioTour(page);
+    await expect(page.locator("body")).toBeVisible();
   });
 });

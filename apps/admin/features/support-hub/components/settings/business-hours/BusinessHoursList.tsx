@@ -39,6 +39,7 @@ export function BusinessHoursList() {
   const editingHours = editor.record;
 
   const rows = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
@@ -46,6 +47,7 @@ export function BusinessHoursList() {
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportBusinessHours) => {
     await confirm({
       title: `Delete ${row.name}?`,
@@ -138,7 +140,9 @@ export function BusinessHoursList() {
                     <SettingsIconButton
                       label={`Delete ${row.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(row)}
+                      onClick={() => {
+                        handleDelete(row).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

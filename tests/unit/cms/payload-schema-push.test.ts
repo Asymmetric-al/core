@@ -9,11 +9,13 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { BasePayload } from "../../../apps/admin/node_modules/payload/dist/index.js";
+
 type PayloadConfig = Awaited<
   (typeof import("../../../apps/admin/payload.config"))["default"]
 >;
 
-const NON_LOOPBACK_URLS = [
+const NON_LOOPBACK_URLS: [string, ...string[]] = [
   "postgresql://postgres:test-placeholder@db.abcdefghijklmnopqrst.supabase.co:5432/postgres",
   "postgresql://postgres.abc:test-placeholder@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   "postgresql://postgres:test-placeholder@10.0.0.5:5432/postgres",
@@ -29,7 +31,7 @@ const NON_LOOPBACK_URLS = [
   "postgresql://postgres:postgres@127.0.0.2:54322/postgres",
 ];
 
-const LOOPBACK_URLS = [
+const LOOPBACK_URLS: [string, ...string[]] = [
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
   "postgresql://postgres:postgres@localhost:54322/postgres",
   "postgresql://postgres:postgres@[::1]:54322/postgres",
@@ -46,18 +48,24 @@ async function loadConfig(env: Record<string, string | undefined>) {
   vi.stubEnv("RESEND_API_KEY", undefined);
   vi.stubEnv("SUPABASE_DB_URL", undefined);
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", undefined);
-  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+
+  for (const [key, value] of Object.entries(env)) {
+    vi.stubEnv(key, value);
+  }
+
   const { default: configured } =
     await import("../../../apps/admin/payload.config");
-  return (await configured) as PayloadConfig;
+
+  return await configured;
 }
 
 /** The `push` value of the database adapter the server would connect with. */
 function adapterPush(config: PayloadConfig) {
-  const adapter = config.db.init({
-    payload: { config, logger: console } as never,
-  }) as unknown as { push?: boolean };
-  return adapter.push;
+  const payload = new BasePayload();
+  payload.config = config;
+  const adapter = config.db.init({ payload });
+
+  return "push" in adapter ? adapter.push : undefined;
 }
 
 describe("admin Payload schema push (NA-04, NX-05)", () => {
@@ -68,6 +76,7 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
         NODE_ENV: "development",
         PAYLOAD_DATABASE_URI: url,
       });
+
       expect(adapterPush(config)).toBe(false);
     },
     30_000,
@@ -85,8 +94,10 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
       PAYLOAD_DATABASE_URI: undefined,
       SUPABASE_DB_URL: NON_LOOPBACK_URLS[0],
     });
+
     const { DEFAULT_LOCAL_PAYLOAD_DATABASE_URL, resolvePayloadDatabaseConfig } =
       await import("../../../apps/admin/src/cms/payload-database-config");
+
     const connection = resolvePayloadDatabaseConfig().pool.connectionString;
     expect(connection).toBe(DEFAULT_LOCAL_PAYLOAD_DATABASE_URL);
     expect(connection).not.toBe(NON_LOOPBACK_URLS[0]);
@@ -100,6 +111,7 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
         NODE_ENV: "development",
         PAYLOAD_DATABASE_URI: url,
       });
+
       expect(adapterPush(config)).toBeUndefined();
     },
     30_000,
@@ -111,13 +123,14 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
       PAYLOAD_DATABASE_URI: LOOPBACK_URLS[0],
       PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
     });
+
     expect(adapterPush(config)).toBe(false);
   }, 30_000);
 });
 
 describe("resolvePayloadSchemaPush", () => {
   async function load() {
-    return import("../../../apps/admin/src/cms/payload-schema-push");
+    return await import("../../../apps/admin/src/cms/payload-schema-push");
   }
 
   it.each(NON_LOOPBACK_URLS)("returns false for %s", async (url) => {
@@ -176,8 +189,10 @@ describe("resolvePayloadSchemaPush", () => {
     "postgresql://postgres:postgres@[::1]:54322/postgres?service=hosted",
   ])("decides %s exactly as isLoopbackDatabaseUrl does", async (url) => {
     const { resolvePayloadSchemaPush } = await load();
+
     const { isLoopbackDatabaseUrl } =
       await import("../../../packages/env/src/database-url.mjs");
+
     expect(
       resolvePayloadSchemaPush({ connectionString: url, env: {} }) ===
         undefined,
@@ -190,7 +205,7 @@ describe("resolvePayloadSchemaPush", () => {
       const { resolvePayloadSchemaPush } = await load();
       expect(
         resolvePayloadSchemaPush({
-          connectionString: LOOPBACK_URLS[0]!,
+          connectionString: LOOPBACK_URLS[0],
           env: { PAYLOAD_DISABLE_SCHEMA_PUSH: flag },
         }),
       ).toBe(false);
@@ -203,7 +218,7 @@ describe("resolvePayloadSchemaPush", () => {
       const { resolvePayloadSchemaPush } = await load();
       expect(
         resolvePayloadSchemaPush({
-          connectionString: NON_LOOPBACK_URLS[0]!,
+          connectionString: NON_LOOPBACK_URLS[0],
           env: { PAYLOAD_DISABLE_SCHEMA_PUSH: flag },
         }),
       ).toBe(false);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   addVercelEnv,
@@ -10,6 +11,9 @@ import {
   runVercelCommand,
   withLinkedProject,
 } from "../../../scripts/sync-vercel-production-env.mjs";
+
+const inputs = z.array(z.looseObject({ inputKey: z.string() }));
+const providers = z.array(z.looseObject({ vercelKey: z.string() }));
 
 const validEnv = {
   VERCEL_TOKEN: "vercel-token",
@@ -32,7 +36,9 @@ describe("sync Vercel production env helpers", () => {
   });
 
   it("deduplicates default input requirements; no project syncs a Stripe webhook secret", () => {
-    expect(allInputRequirements().map((entry) => entry.inputKey)).toEqual([
+    expect(
+      inputs.parse(allInputRequirements()).map((entry) => entry.inputKey),
+    ).toEqual([
       "NEXT_PUBLIC_SENTRY_DSN",
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
       "RESEND_API_KEY",
@@ -44,9 +50,9 @@ describe("sync Vercel production env helpers", () => {
 
   it("keeps Resend webhook secret available for targeted sync only", () => {
     expect(
-      allInputRequirements({ includeTargetedOnly: true }).map(
-        (entry) => entry.inputKey,
-      ),
+      inputs
+        .parse(allInputRequirements({ includeTargetedOnly: true }))
+        .map((entry) => entry.inputKey),
     ).toEqual([
       "NEXT_PUBLIC_SENTRY_DSN",
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
@@ -60,13 +66,14 @@ describe("sync Vercel production env helpers", () => {
   });
 
   it("syncs STRIPE_WEBHOOK_SECRET to no project (AL-2681 WP8b: it left the environment schema)", () => {
-    for (const project of ["admin", "donor", "missionary"])
+    for (const project of ["admin", "donor", "missionary"]) {
       expect(
-        providerRequirementsForProject(project).filter((entry) =>
-          entry.vercelKey.includes("STRIPE_WEBHOOK_SECRET"),
-        ),
+        providers
+          .parse(providerRequirementsForProject(project))
+          .filter((entry) => entry.vercelKey.includes("STRIPE_WEBHOOK_SECRET")),
         project,
       ).toEqual([]);
+    }
   });
 
   it("validates required env names and value shapes before syncing", () => {
@@ -105,6 +112,7 @@ describe("sync Vercel production env helpers", () => {
       VERCEL_TOKEN: "vercel-token",
       RESEND_API_KEY: "re_123",
     };
+
     const options = { inputKeys: ["RESEND_API_KEY"] };
 
     expect(validateInputEnv(env, options)).toEqual({
@@ -126,6 +134,7 @@ describe("sync Vercel production env helpers", () => {
       VERCEL_TOKEN: "vercel-token",
       RESEND_WEBHOOK_SECRET: "whsec_resend",
     };
+
     const options = { inputKeys: ["RESEND_WEBHOOK_SECRET"] };
 
     expect(validateInputEnv(env, options)).toEqual({
@@ -147,6 +156,7 @@ describe("sync Vercel production env helpers", () => {
       VERCEL_TOKEN: "vercel-token",
       SENTRY_AUTH_TOKEN: "sntrys_test",
     };
+
     const options = { inputKeys: ["SENTRY_AUTH_TOKEN"] };
 
     expect(validateInputEnv(env, options)).toEqual({
@@ -217,9 +227,11 @@ describe("Vercel CLI credential transport", () => {
       args: string[];
       options: { env?: NodeJS.ProcessEnv; input?: string };
     }[] = [];
+
     const runCommand = (args: string[], options = {}) => {
       calls.push({ args, options });
     };
+
     const project = { key: "admin", project: "admin" };
     const token = "synthetic-vercel-token";
     withLinkedProject(
@@ -252,6 +264,7 @@ describe("Vercel CLI credential transport", () => {
     ]);
     expect(calls[1]?.args).toContain("--sensitive");
     expect(calls[1]?.options.input).toBe("synthetic-provider-value");
+
     for (const call of calls) {
       expect(call.args).not.toContain("--token");
       expect(call.args).not.toContain(token);
@@ -266,6 +279,7 @@ describe("Vercel CLI credential transport", () => {
       stderr: "synthetic-vercel-token",
       stdout: "synthetic-provider-value",
     });
+
     expect(() => runVercelCommand(["env", "add"], {}, execute)).toThrow(
       /^vercel failed with exit code 1\.$/,
     );

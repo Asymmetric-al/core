@@ -135,27 +135,6 @@ bun run dev:donor
 - Confirm collection lists are tenant-filtered for non-super-admin users.
 - Confirm retired `/api/cms/public/*` paths and `/web-studio/api/graphql` return `404` and donor unmatched CMS routes render the not-found page.
 
-## Cloud VM walkthrough capture
-
-If you want a one-command Site Studio walkthrough recording in a cloud VM:
-
-```bash
-bun run site-studio:walkthrough:cloud
-```
-
-Required env vars in the VM session:
-
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `PAYLOAD_SECRET`
-- `PAYLOAD_DATABASE_URI`
-
-Output is written under `site-studio-review/<date>/cloud-agent/`:
-
-- `results/` raw Playwright artifacts
-- `merged/site-studio-full-walkthrough.mp4`
-- `screenshots/site-studio-frame-*.png`
-
 ## API endpoint quick reference
 
 ### Public endpoints (retired in WP6 part 2a)

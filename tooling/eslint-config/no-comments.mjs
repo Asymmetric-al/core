@@ -2,6 +2,9 @@ import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { reuiDataGridFiles } from "./reui-data-grid-exceptions.mjs";
+import { uiWorkspaces } from "./ui-workspaces.mjs";
+
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 export const commentBaselineFile =
@@ -10,6 +13,7 @@ export const commentBaselineFile =
 const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const JAVASCRIPT_FILE = /\.(?:[cm]?js|jsx)$/;
 const BANNED_TREES = /^(?:(?:apps|packages|scripts|tooling|tests)\/|[^/]+$)/;
+
 const GENERATED_OR_DATA = [
   /(?:^|\/)fixtures\//,
   /(?:^|\/)public\//,
@@ -22,8 +26,18 @@ const GENERATED_OR_DATA = [
   /^scripts\/archon-factory\/pack\//,
 ];
 
+export const ESLINT_DIRECTIVE =
+  /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?=\s|$)/;
+
+const ESLINT_LINE_DIRECTIVE = /^\s*eslint-disable(?:-next-line|-line)(?=\s|$)/;
+
+const SHADCN_RULE = /^shadcn\/[\w-]+$/;
+
+const vendoredGrid = new Set(
+  reuiDataGridFiles.map((file) => `packages/ui/${file}`),
+);
+
 const DIRECTIVES = [
-  /^\s*eslint-(?:disable|enable)(?:-next-line|-line)?(?:\s|$)/,
   /^\s*(?:oxlint|react-doctor)-(?:disable|enable)(?:-next-line|-line)?(?:\s|$)/,
   /^\s*@ts-(?:expect-error|ignore|nocheck|check)\b/,
   /^\/\s*<(?:reference|amd-module|amd-dependency)\s/,
@@ -35,6 +49,7 @@ const DIRECTIVES = [
   /^\s*[@#]__(?:PURE|NO_SIDE_EFFECTS)__\s*$/,
   /^\s*\*?\s*@jsx(?:ImportSource|Runtime|Frag)?\s/,
 ];
+
 const BLOCK_DIRECTIVES = [
   /^\s*eslint(?:-env)?\s/,
   /^\s*globals?\s/,
@@ -42,7 +57,9 @@ const BLOCK_DIRECTIVES = [
   /^!/,
   /^\*?[\s*]*@(?:license|preserve)\b/,
 ];
+
 const DEPRECATION = /^\*[^]*@deprecated\b/;
+
 const JSDOC_TYPE =
   /^\*[^]*@(?:type|typedef|import|satisfies|template|callback|overload|param|arg|argument|returns?|this|enum|extends|augments|implements|property|prop)\b\s*\{|^\*[^]*@(?:typedef|import|template|overload|readonly|override)\b/;
 
@@ -55,10 +72,64 @@ export function inCommentBanScope(file) {
   );
 }
 
+export function eslintDirectiveRules(value) {
+  const match = ESLINT_DIRECTIVE.exec(value);
+
+  if (!match) {
+    return [];
+  }
+
+  const [names] = value.slice(match[0].length).split(/\s-{2,}\s|\s-{2,}$/u);
+
+  return names
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
+export function eslintDirectiveIsRead(value, file, type = "Block") {
+  if (!ESLINT_DIRECTIVE.test(value)) {
+    return false;
+  }
+
+  if (type !== "Block" && !ESLINT_LINE_DIRECTIVE.test(value)) {
+    return false;
+  }
+
+  const normalized = file.replaceAll("\\", "/");
+
+  if (vendoredGrid.has(normalized)) {
+    return true;
+  }
+
+  if (
+    !uiWorkspaces.some((workspace) => normalized.startsWith(`${workspace}/`))
+  ) {
+    return false;
+  }
+
+  const rules = eslintDirectiveRules(value);
+
+  return rules.length > 0 && rules.every((rule) => SHADCN_RULE.test(rule));
+}
+
 function isMachineRead(comment, file) {
-  if (comment.type === "Shebang") return true;
-  if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) return true;
-  if (comment.type !== "Block") return false;
+  if (comment.type === "Shebang") {
+    return true;
+  }
+
+  if (ESLINT_DIRECTIVE.test(comment.value)) {
+    return eslintDirectiveIsRead(comment.value, file, comment.type);
+  }
+
+  if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) {
+    return true;
+  }
+
+  if (comment.type !== "Block") {
+    return false;
+  }
+
   return (
     BLOCK_DIRECTIVES.some((pattern) => pattern.test(comment.value)) ||
     DEPRECATION.test(comment.value) ||
@@ -72,7 +143,11 @@ export function bannedComments(comments, file) {
 
 function repositoryFile(root, filename) {
   const relative = path.relative(root, path.resolve(root, filename));
-  if (!relative.startsWith("..")) return relative.replaceAll("\\", "/");
+
+  if (!relative.startsWith("..")) {
+    return relative.replaceAll("\\", "/");
+  }
+
   try {
     return path
       .relative(realpathSync(root), realpathSync(filename))
@@ -83,7 +158,9 @@ function repositoryFile(root, filename) {
 }
 
 export function readCommentBaseline(root = repositoryRoot) {
-  return JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf8"));
+  return JSON.parse(
+    readFileSync(path.join(root, commentBaselineFile), "utf-8"),
+  );
 }
 
 export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
@@ -106,13 +183,22 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
       return {
         Program() {
           const file = repositoryFile(root, context.filename);
-          if (!inCommentBanScope(file)) return;
+
+          if (!inCommentBanScope(file)) {
+            return;
+          }
+
           const comments = bannedComments(
             context.sourceCode.getAllComments(),
             file,
           );
+
           const allowed = allowance(file);
-          if (comments.length <= allowed) return;
+
+          if (comments.length <= allowed) {
+            return;
+          }
+
           for (const comment of comments) {
             context.report({
               loc: comment.loc,
@@ -127,8 +213,10 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
 }
 
 let baseline;
+
 const baselineAllowance = (file) => {
   baseline ??= readCommentBaseline();
+
   return baseline[file] ?? 0;
 };
 
@@ -140,12 +228,3 @@ export const noCommentsPlugin = {
   meta: { name: "core" },
   rules: { "no-comments": noComments },
 };
-
-export const noCommentsConfig = [
-  {
-    name: "core/no-comments",
-    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-    plugins: { core: noCommentsPlugin },
-    rules: { "core/no-comments": "error" },
-  },
-];

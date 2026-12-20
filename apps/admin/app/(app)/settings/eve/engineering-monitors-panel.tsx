@@ -46,6 +46,14 @@ function label(value: string): string {
     .join(" ");
 }
 
+function monitorStatusLabel(enabled: boolean, paused: boolean): string {
+  if (!enabled) {
+    return "Disabled";
+  }
+
+  return paused ? "Paused" : "Enabled";
+}
+
 export function EveEngineeringMonitorsPanel() {
   const query = useQuery({
     queryKey: QUERY_KEY,
@@ -92,6 +100,7 @@ export function EveEngineeringMonitorsPanel() {
               const latest = query.data?.recentRuns.find(
                 (run) => run.monitorId === config.id,
               );
+
               return (
                 <div key={config.id} className="rounded-lg border p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -103,11 +112,7 @@ export function EveEngineeringMonitorsPanel() {
                           : "secondary"
                       }
                     >
-                      {!config.enabled
-                        ? "Disabled"
-                        : config.paused
-                          ? "Paused"
-                          : "Enabled"}
+                      {monitorStatusLabel(config.enabled, config.paused)}
                     </Badge>
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">

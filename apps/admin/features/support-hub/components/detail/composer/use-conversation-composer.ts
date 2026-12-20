@@ -6,10 +6,8 @@ import { toast } from "sonner";
 import { serializeReplyPayload } from "./serialize-payload";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportConversation } from "../../../hooks/use-support-conversation";
-import {
-  useSupportFailureRecovery,
-  type SupportFailureKind,
-} from "../../../hooks/use-support-failure-recovery";
+import { useSupportFailureRecovery } from "../../../hooks/use-support-failure-recovery";
+import type { SupportFailureKind } from "../../../hooks/use-support-failure-recovery";
 import {
   useAddSupportPrivateNote,
   useSendSupportReply,
@@ -89,6 +87,14 @@ const EMPTY_DRAFT: ComposerDraft = {
 const RETRY_WAITS =
   "Another change in this conversation is still being sent. Retry once it finishes.";
 
+function extractErrorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof Error && cause.message) {
+    return cause.message;
+  }
+
+  return fallback;
+}
+
 export function useConversationComposer({
   conversationId,
   agentId,
@@ -98,11 +104,13 @@ export function useConversationComposer({
   const fallbackAgentId = useCurrentSupportAgentId();
   const authorAgentId = agentId ?? fallbackAgentId ?? null;
   const { data: agents } = useSupportAgents();
+
   const resolvedAgent =
     agents.find((candidate) => candidate.id === authorAgentId) ??
     (agent?.id === authorAgentId ? agent : null);
 
   const [modeState, setModeState] = React.useState<ComposerMode>(initialMode);
+
   const [drafts, setDrafts] = React.useState<
     Record<ComposerMode, ComposerDraft>
   >({
@@ -112,6 +120,7 @@ export function useConversationComposer({
 
   const conversationQuery = useSupportConversation(conversationId);
   const conversation = conversationQuery.data ?? null;
+
   const mergeContext = React.useMemo(
     () => buildMergeVariableContext(conversation, resolvedAgent),
     [conversation, resolvedAgent],
@@ -122,14 +131,14 @@ export function useConversationComposer({
   const mutationInFlight = React.useRef(false);
   const failure = useSupportFailureRecovery();
   const isPending = sendReply.isPending || addNote.isPending;
-  const pendingAction: ConversationComposerHandlers["pendingAction"] =
-    addNote.isPending
-      ? "send"
-      : sendReply.isPending
-        ? sendReply.variables?.mode === "draft"
-          ? "draft"
-          : "send"
-        : null;
+
+  let pendingAction: ConversationComposerHandlers["pendingAction"] = null;
+
+  if (addNote.isPending) {
+    pendingAction = "send";
+  } else if (sendReply.isPending) {
+    pendingAction = sendReply.variables?.mode === "draft" ? "draft" : "send";
+  }
 
   // Drafts are scoped to one conversation: <ConversationComposer /> is keyed
   // by conversation id, so this hook remounts (and its state resets) when the
@@ -141,6 +150,7 @@ export function useConversationComposer({
   const updateDraft = (update: (current: ComposerDraft) => ComposerDraft) => {
     setDrafts((current) => {
       const next = update(current[modeState]);
+
       return next === current[modeState]
         ? current
         : { ...current, [modeState]: next };
@@ -188,10 +198,15 @@ export function useConversationComposer({
   const isDirty = isRichTextPayloadDirty(value) || attachments.length > 0;
 
   const runMutation = async (action: () => Promise<void>) => {
-    if (mutationInFlight.current) return false;
+    if (mutationInFlight.current) {
+      return false;
+    }
+
     mutationInFlight.current = true;
+
     try {
       await action();
+
       return true;
     } finally {
       mutationInFlight.current = false;
@@ -205,11 +220,16 @@ export function useConversationComposer({
     retrying = false,
   ): Promise<void> => {
     let ran = false;
+
     try {
       ran = await runMutation(perform);
     } catch (error) {
       const message = extractErrorMessage(error, fallback);
-      if (!retrying) toast.error(message);
+
+      if (!retrying) {
+        toast.error(message);
+      }
+
       failure.report({
         kind,
         message,
@@ -217,9 +237,14 @@ export function useConversationComposer({
         conversationId,
         retry: () => attempt(kind, perform, fallback, true),
       });
-      if (retrying) throw error;
+
+      if (retrying) {
+        throw error;
+      }
+
       return;
     }
+
     if (retrying && !ran) {
       toast.info(RETRY_WAITS);
       throw new Error(RETRY_WAITS);
@@ -227,15 +252,21 @@ export function useConversationComposer({
   };
 
   const send = async () => {
-    if (mutationInFlight.current || isPending) return;
-    if (!authorAgentId) {
-      toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+    if (mutationInFlight.current || isPending) {
       return;
     }
+
+    if (!authorAgentId) {
+      toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
+      return;
+    }
+
     if (!isDirty) {
       toast.info(
         modeState === "reply" ? "Type a reply first." : "Type a note first.",
       );
+
       return;
     }
 
@@ -247,6 +278,7 @@ export function useConversationComposer({
         appendSignature: false,
         mergeContext,
       });
+
       const performAddNote = async () => {
         await addNote.mutateAsync({
           conversationId,
@@ -258,7 +290,9 @@ export function useConversationComposer({
         failure.clear();
         reset();
       };
+
       await attempt("add-note", performAddNote, "Could not save the note.");
+
       return;
     }
 
@@ -269,6 +303,7 @@ export function useConversationComposer({
       appendSignature,
       mergeContext,
     });
+
     const performSend = async () => {
       await sendReply.mutateAsync({
         conversationId,
@@ -280,23 +315,33 @@ export function useConversationComposer({
       failure.clear();
       reset();
     };
+
     await attempt("send-reply", performSend, "Could not send the reply.");
   };
 
   const saveDraft = async () => {
-    if (mutationInFlight.current || isPending) return;
+    if (mutationInFlight.current || isPending) {
+      return;
+    }
+
     if (modeState !== "reply") {
       toast.info("Drafts are only available for donor replies.");
+
       return;
     }
+
     if (!authorAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
       return;
     }
+
     if (!isDirty) {
       toast.info("Type a reply first.");
+
       return;
     }
+
     const payload = serializeReplyPayload({
       rawJson: value,
       attachments,
@@ -304,6 +349,7 @@ export function useConversationComposer({
       appendSignature,
       mergeContext,
     });
+
     const performDraft = async () => {
       await sendReply.mutateAsync({
         conversationId,
@@ -315,6 +361,7 @@ export function useConversationComposer({
       failure.clear();
       reset();
     };
+
     await attempt("save-draft", performDraft, "Could not save the draft.");
   };
 
@@ -337,9 +384,4 @@ export function useConversationComposer({
     agent: resolvedAgent,
     authorAgentId,
   };
-}
-
-function extractErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
 }

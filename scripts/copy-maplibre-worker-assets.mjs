@@ -26,6 +26,7 @@ export const MAPLIBRE_WORKER_FILES = [
  */
 export function resolveMaplibreDistDir(fromFile) {
   const require = createRequire(fromFile);
+
   return path.join(
     path.dirname(require.resolve("maplibre-gl/package.json")),
     "dist",
@@ -33,7 +34,7 @@ export function resolveMaplibreDistDir(fromFile) {
 }
 
 /**
- * @param {{ distDir: string, publicDir: string }} options
+ * @param {{ distDir: string, publicDir: string }} options The maplibre-gl `dist` directory to copy from and the app `public` directory to copy into.
  * @returns {string} Destination `public/maplibre` directory
  */
 export function copyMaplibreWorkerAssets({ distDir, publicDir }) {
@@ -42,11 +43,13 @@ export function copyMaplibreWorkerAssets({ distDir, publicDir }) {
 
   for (const file of MAPLIBRE_WORKER_FILES) {
     const source = path.join(distDir, file);
+
     if (!existsSync(source)) {
       throw new Error(
         `MapLibre worker asset missing: ${source}. Install maplibre-gl 6.x (need ${MAPLIBRE_WORKER_FILES.join(" and ")}).`,
       );
     }
+
     copyFileSync(source, path.join(destDir, file));
   }
 
@@ -58,7 +61,7 @@ export function copyMaplibreWorkerAssets({ distDir, publicDir }) {
  * maplibre-gl install. Call from Next config so `next build` / `next dev`
  * publish the files before collecting `public/`.
  *
- * @param {{ workspaceRoot: string, fromConfigUrl: string | URL }} options
+ * @param {{ workspaceRoot: string, fromConfigUrl: string | URL }} options The repository root and the URL of the calling Next config, whose directory is the app.
  * @returns {string} Destination directory
  */
 export function copyMaplibreWorkerAssetsForApp({
@@ -66,6 +69,7 @@ export function copyMaplibreWorkerAssetsForApp({
   fromConfigUrl,
 }) {
   const appDir = fileURLToPath(new URL(".", fromConfigUrl));
+
   const distDir = resolveMaplibreDistDir(
     path.join(workspaceRoot, "packages/ui/package.json"),
   );

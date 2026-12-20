@@ -10,15 +10,15 @@ import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
  */
 
 export interface DashboardSupportView {
-  goalCents: number | null;
-  goalCurrency: string | null;
-  monthlyCommittedCurrency: string | null;
+  goalCents: number | null | undefined;
+  goalCurrency: string | null | undefined;
+  monthlyCommittedCurrency: string | null | undefined;
   /** Active recurring pledges, normalised to a month. */
-  monthlyCommittedCents: number | null;
+  monthlyCommittedCents: number | null | undefined;
   remainingCents: number | null;
   percentFunded: number | null;
-  giftCount: number;
-  activeDonorCount: number;
+  giftCount: number | undefined;
+  activeDonorCount: number | undefined;
   hasGoal: boolean;
 }
 
@@ -54,15 +54,27 @@ interface MissionaryDashboardView {
 /** A YYYY-MM-DD (or ISO) due date as a local calendar day. */
 function localDay(value: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
 function isOverdue(dueDate: string | null, now: Date): boolean {
-  if (!dueDate) return false;
+  if (!dueDate) {
+    return false;
+  }
+
   const due = localDay(dueDate);
-  if (!due) return false;
+
+  if (!due) {
+    return false;
+  }
+
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
   return due.getTime() < today.getTime();
 }
 
@@ -74,6 +86,7 @@ export function buildMissionaryDashboardView(
   now: Date = new Date(),
 ): MissionaryDashboardView {
   const rawSupport = snapshot?.support ?? null;
+
   const progress = rawSupport
     ? moneyProgress(
         rawSupport.recurringMonthlyCents,
@@ -82,6 +95,7 @@ export function buildMissionaryDashboardView(
         rawSupport.goalCurrency,
       )
     : null;
+
   const support: DashboardSupportView | null = rawSupport
     ? {
         goalCents: rawSupport.goalCents,
@@ -98,7 +112,7 @@ export function buildMissionaryDashboardView(
 
   const updates: DashboardUpdateView[] = (snapshot?.ministryUpdates ?? []).map(
     (update) => ({
-      id: String(update.id),
+      id: update.id,
       title: update.title,
       content: update.excerpt,
       createdAt: update.createdAt,
@@ -111,7 +125,7 @@ export function buildMissionaryDashboardView(
         ? []
         : [
             {
-              id: String(task.id),
+              id: task.id,
               title: task.title,
               priority: task.priority ?? "none",
               dueDate: task.due_date ?? null,
@@ -121,6 +135,7 @@ export function buildMissionaryDashboardView(
   );
 
   const alerts: DashboardAlertView[] = [];
+
   if (pendingTasks.length > 0) {
     const overdue = pendingTasks.filter((task) => task.overdue).length;
     const open = `${pendingTasks.length} open ${pendingTasks.length === 1 ? "task" : "tasks"}`;

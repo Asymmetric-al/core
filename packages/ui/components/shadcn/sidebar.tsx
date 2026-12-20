@@ -2,7 +2,8 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { cva, type VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import { PanelLeftIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
@@ -23,14 +24,19 @@ import {
 import { Skeleton } from "./skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import type { CssVariableStyle } from "../../lib/css-variables";
+import { isCallable, isText } from "../../lib/guards";
 import { useShortcut, useShortcutHint } from "../primitives/shortcut";
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state";
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = "13rem";
 const SIDEBAR_WIDTH_MOBILE = "16rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "mod+b";
+
+const MOBILE_SIDEBAR_STYLE: CssVariableStyle = {
+  "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+};
+
 const mobileSheet = () =>
   document.querySelector('[data-sidebar="sidebar"][data-mobile="true"]');
 
@@ -48,6 +54,7 @@ const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 
 function useSidebar() {
   const context = React.use(SidebarContext);
+
   if (!context) {
     throw new Error("useSidebar must be used within a SidebarProvider.");
   }
@@ -75,25 +82,28 @@ function SidebarProvider({
   // We use openProp and setOpenProp for control from outside the component.
   const [internalOpen, setInternalOpen] = React.useState(defaultOpen);
   const open = openProp ?? internalOpen;
+
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
-      const openState = typeof value === "function" ? value(open) : value;
+      const openState = isCallable(value) ? value(open) : value;
+
       if (setOpenProp) {
         setOpenProp(openState);
       } else {
         setInternalOpen(openState);
       }
-
-      // This sets the cookie to keep the sidebar state.
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
     },
     [setOpenProp, open],
   );
 
   // Helper to toggle the sidebar.
-  const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
-  }, [isMobile, setOpen, setOpenMobile]);
+  const toggleSidebar = React.useCallback(
+    () =>
+      isMobile
+        ? setOpenMobile((wasOpen) => !wasOpen)
+        : setOpen((wasOpen) => !wasOpen),
+    [isMobile, setOpen, setOpenMobile],
+  );
 
   // Typing and open dialogs or menus keep the key (see `useShortcut`).
   // On phones the sidebar is a modal sheet; its own keys close it again.
@@ -180,11 +190,7 @@ function Sidebar({
           data-mobile="true"
           className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0"
           showCloseButton={false}
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
+          style={MOBILE_SIDEBAR_STYLE}
           side={side}
         >
           <SheetHeader className="sr-only">
@@ -492,12 +498,22 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
   );
 }
 
-function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
+function SidebarMenuItem({
+  className,
+  splitAction = false,
+  ...props
+}: React.ComponentProps<"li"> & { splitAction?: boolean }) {
   return (
     <li
       data-slot="sidebar-menu-item"
       data-sidebar="menu-item"
-      className={cn("group/menu-item relative", className)}
+      data-split-action={splitAction || undefined}
+      className={cn(
+        "group/menu-item relative",
+        splitAction &&
+          "pointer-coarse:flex pointer-coarse:flex-wrap pointer-coarse:items-center",
+        className,
+      )}
       {...props}
     />
   );
@@ -551,7 +567,11 @@ function SidebarMenuButton({
     defaultTagName: "button",
     props: mergeProps<"button">(
       {
-        className: cn(sidebarMenuButtonVariants({ variant, size }), className),
+        className: cn(
+          sidebarMenuButtonVariants({ variant, size }),
+          "pointer-coarse:group-data-split-action/menu-item:h-auto pointer-coarse:group-data-split-action/menu-item:min-w-0 pointer-coarse:group-data-split-action/menu-item:flex-1 pointer-coarse:group-data-split-action/menu-item:pr-2 pointer-coarse:group-data-split-action/menu-item:[&>span:last-child]:whitespace-normal",
+          className,
+        ),
       },
       props,
     ),
@@ -564,20 +584,17 @@ function SidebarMenuButton({
     },
   });
 
-  if (!tooltip) {
+  if (tooltip === undefined || tooltip === "") {
     return button;
   }
 
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
-    };
-  }
+  const tooltipProps = isText(tooltip) ? { children: tooltip } : tooltip;
 
   // Only the collapsed desktop rail shows these tooltips. Disabled (not just
   // hidden) otherwise, so a focused menu item's tooltip never opens unseen
   // and swallows the Escape that should close the mobile sidebar sheet.
   const tooltipDisabled = state !== "collapsed" || isMobile;
+
   return (
     <Tooltip disabled={tooltipDisabled}>
       <TooltipTrigger render={button} />
@@ -585,7 +602,7 @@ function SidebarMenuButton({
         side="right"
         align="center"
         hidden={tooltipDisabled}
-        {...tooltip}
+        {...tooltipProps}
       />
     </Tooltip>
   );
@@ -610,6 +627,7 @@ function SidebarMenuAction({
           "peer-data-[size=sm]/menu-button:top-1",
           "peer-data-[size=default]/menu-button:top-1.5",
           "peer-data-[size=lg]/menu-button:top-2.5",
+          "pointer-coarse:group-data-split-action/menu-item:static pointer-coarse:group-data-split-action/menu-item:size-11 pointer-coarse:group-data-split-action/menu-item:after:hidden",
           "group-data-[collapsible=icon]:hidden",
           showOnHover &&
             "peer-data-[active=true]/menu-button:text-sidebar-accent-foreground group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0",
@@ -656,12 +674,16 @@ function SidebarMenuSkeleton({
   showIcon?: boolean;
 }) {
   const id = React.useId();
+
   const width = React.useMemo(() => {
     const hash = id
       .split("")
-      .reduce((acc, char) => acc + char.charCodeAt(0), 0);
+      .reduce((acc, char) => acc + (char.codePointAt(0) ?? 0), 0);
+
     return `${(hash % 40) + 50}%`;
   }, [id]);
+
+  const skeletonStyle: CssVariableStyle = { "--skeleton-width": width };
 
   return (
     <div
@@ -679,11 +701,7 @@ function SidebarMenuSkeleton({
       <Skeleton
         className="h-4 max-w-(--skeleton-width) flex-1"
         data-sidebar="menu-skeleton-text"
-        style={
-          {
-            "--skeleton-width": width,
-          } as React.CSSProperties
-        }
+        style={skeletonStyle}
       />
     </div>
   );

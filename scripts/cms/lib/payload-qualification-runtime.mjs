@@ -10,6 +10,7 @@ import { adminAppDir } from "./paths.mjs";
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
 
 const mode = process.argv[2];
+
 const modes = {
   startup: "runStartupProof",
   start: "runStartAttempt",
@@ -28,6 +29,7 @@ if (!Object.hasOwn(modes, mode)) {
 const adminRequire = createRequire(path.join(adminAppDir, "package.json"));
 const payloadEntry = adminRequire.resolve("payload");
 const payloadRequire = createRequire(payloadEntry);
+
 const { tsImport } = await import(
   pathToFileURL(payloadRequire.resolve("tsx/esm/api")).href
 );
@@ -36,6 +38,9 @@ const body = await tsImport(
   "./payload-qualification-body.mjs",
   import.meta.url,
 );
+
 const result = await body[modes[mode]]();
+
 process.stdout.write(`\n${RESULT_PREFIX}${JSON.stringify(result)}\n`);
+
 process.exit(0);

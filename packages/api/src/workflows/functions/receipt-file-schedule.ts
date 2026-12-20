@@ -1,5 +1,4 @@
 import {
-  receiptFileJobClient,
   resolveProductionReceiptRenderer,
   runReceiptFileJob,
 } from "../../receipt-files/render-job";
@@ -8,16 +7,19 @@ import { inngest } from "../inngest/client";
 
 async function runWithAdminClient() {
   const client = requireWorkflowAdminClient("receipt_file_schedule");
-  return runReceiptFileJob({
-    client: receiptFileJobClient(client),
+
+  return await runReceiptFileJob({
+    client,
     resolveRenderer: () => resolveProductionReceiptRenderer(),
   });
 }
 
+type ReceiptFileScheduleResult = Awaited<ReturnType<typeof runWithAdminClient>>;
+
 export async function receiptFileScheduleHandler(
-  run: () => Promise<unknown> = runWithAdminClient,
-) {
-  return run();
+  run: () => Promise<ReceiptFileScheduleResult> = runWithAdminClient,
+): Promise<ReceiptFileScheduleResult> {
+  return await run();
 }
 
 export const receiptFileSchedule = inngest.createFunction(
@@ -27,5 +29,5 @@ export const receiptFileSchedule = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async () => receiptFileScheduleHandler(),
+  async () => await receiptFileScheduleHandler(),
 );

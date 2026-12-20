@@ -14,10 +14,10 @@ import {
   useEffect,
   useMemo,
   useRef,
-  type ReactNode,
 } from "react";
+import type { ReactNode } from "react";
 
-import { type MCBootstrapState } from "./bootstrap";
+import type { MCBootstrapState } from "./bootstrap";
 import { ROLE_LABELS } from "./roles";
 
 import type { Role, User, Tenant } from "./types";
@@ -79,9 +79,7 @@ function createInitialMCState(initialState?: MCBootstrapState | null): MCState {
     user: initialState.user,
     tenant: initialState.tenant ?? null,
     role: initialState.role,
-    capabilities: initialState.capabilities
-      ? [...initialState.capabilities]
-      : [],
+    capabilities: [...initialState.capabilities],
     canManageMembers:
       initialState.canManageMembers ?? initialState.role === "admin",
     currentMembershipId: initialState.currentMembershipId ?? null,
@@ -92,15 +90,19 @@ function createInitialMCState(initialState?: MCBootstrapState | null): MCState {
 
 function mcReducer(state: MCState, action: MCAction): MCState {
   switch (action.type) {
-    case "setRole":
+    case "setRole": {
       return {
         ...state,
         role: action.role,
         canManageMembers: action.role === "admin",
       };
-    case "setSidebarCollapsed":
+    }
+
+    case "setSidebarCollapsed": {
       return { ...state, sidebarCollapsed: action.collapsed };
-    case "setSignedOut":
+    }
+
+    case "setSignedOut": {
       return {
         ...state,
         user: null,
@@ -114,10 +116,15 @@ function mcReducer(state: MCState, action: MCAction): MCState {
           : state.currentMembershipId,
         loading: false,
       };
-    case "setLoadingComplete":
+    }
+
+    case "setLoadingComplete": {
       return { ...state, loading: false };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 
@@ -133,6 +140,7 @@ export function MCProvider({
     initialState,
     createInitialMCState,
   );
+
   const {
     user,
     tenant,
@@ -143,6 +151,7 @@ export function MCProvider({
     sidebarCollapsed,
     loading,
   } = state;
+
   const isDevMode = runtimeEnvFlags.NODE_ENV === "development";
   const currentUserRef = useRef(user);
   const hadBrowserSessionRef = useRef(false);
@@ -172,33 +181,38 @@ export function MCProvider({
     dispatch({ type: "setLoadingComplete" });
   }, []);
 
-  useEffect(() => {
-    return subscribeToClientAuthState(
-      ({ user: sessionUser }) => {
-        if (!sessionUser) {
-          applySignedOutState(hadBrowserSessionRef.current);
-          return;
-        }
+  useEffect(
+    () =>
+      subscribeToClientAuthState(
+        ({ user: sessionUser }) => {
+          if (!sessionUser) {
+            applySignedOutState(hadBrowserSessionRef.current);
 
-        hadBrowserSessionRef.current = true;
+            return;
+          }
 
-        // Another person's session in this document: never show the first
-        // person as signed in. The document's scope retires and the page
-        // reloads once, where the proxy decides (plan 5.2; AL-2675, JB1).
-        const bootstrapUser = currentUserRef.current;
-        if (bootstrapUser && bootstrapUser.id !== sessionUser.id) {
-          applySignedOutState(true);
-          retireDocumentScope();
-          return;
-        }
+          hadBrowserSessionRef.current = true;
 
-        if (!currentUserRef.current) {
-          markLoadingComplete();
-        }
-      },
-      { includeProfile: false },
-    );
-  }, [applySignedOutState, markLoadingComplete]);
+          // Another person's session in this document: never show the first
+          // person as signed in. The document's scope retires and the page
+          // reloads once, where the proxy decides (plan 5.2; AL-2675, JB1).
+          const bootstrapUser = currentUserRef.current;
+
+          if (bootstrapUser && bootstrapUser.id !== sessionUser.id) {
+            applySignedOutState(true);
+            retireDocumentScope();
+
+            return;
+          }
+
+          if (!currentUserRef.current) {
+            markLoadingComplete();
+          }
+        },
+        { includeProfile: false },
+      ),
+    [applySignedOutState, markLoadingComplete],
+  );
 
   const signOut = useCallback(async () => {
     await signOutClientSession();
@@ -242,11 +256,16 @@ export function MCProvider({
 
 export function useMC() {
   const ctx = use(MCContext);
-  if (!ctx) throw new Error("useMC must be used within MCProvider");
+
+  if (!ctx) {
+    throw new Error("useMC must be used within MCProvider");
+  }
+
   return ctx;
 }
 
 export function useRole() {
   const { role, setRole, isDevMode } = useMC();
+
   return { role, setRole, isDevMode, roleLabel: ROLE_LABELS[role] };
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const APPS = Object.freeze({
   admin: {
@@ -72,6 +71,7 @@ export function isSharedRuntimeInput(file) {
   }
 
   const isRootFile = !normalizedFile.includes("/");
+
   return (
     isRootFile &&
     ROOT_BUILD_CONFIG_PATTERNS.some((pattern) => pattern.test(normalizedFile))
@@ -142,10 +142,13 @@ export function resolveBuildDecision({ app, changedFiles }) {
 
 function listChangedFiles() {
   const previous = process.env.VERCEL_GIT_PREVIOUS_SHA;
-  if (!/^[a-f0-9]{40}$/.test(previous ?? "")) return [];
+
+  if (!/^[a-f0-9]{40}$/.test(previous ?? "")) {
+    return [];
+  }
 
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
@@ -156,11 +159,12 @@ function listChangedFiles() {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+
   const diffOutput = execFileSync(
     "git",
     ["-C", repoRoot, "diff", "--name-only", "-z", previous, "HEAD", "--"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -170,9 +174,13 @@ function listChangedFiles() {
 
 function isRequestedQaPreviewBuild(app) {
   const marker = process.env.CORE_QA_FORCE_BUILD_SHA;
-  if (marker === undefined) return false;
+
+  if (marker === undefined) {
+    return false;
+  }
 
   let matched = false;
+
   if (
     Object.hasOwn(APPS, app) &&
     process.env.VERCEL_ENV === "preview" &&
@@ -181,28 +189,32 @@ function isRequestedQaPreviewBuild(app) {
   ) {
     try {
       const head = execFileSync("git", ["rev-parse", "HEAD"], {
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
       }).trim();
+
       matched = marker === head;
     } catch {
       // Missing Git context retains the ordinary ignored-build decision.
     }
   }
+
   console.log(
     matched
       ? "[vercel-ignore] QA Preview marker matched"
       : "[vercel-ignore] QA Preview marker not matched",
   );
+
   return matched;
 }
 
 function headMatches(marker) {
   try {
     const head = execFileSync("git", ["rev-parse", "HEAD"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
+
     return marker === head;
   } catch {
     // Missing Git context retains the ordinary ignored-build decision.
@@ -217,21 +229,36 @@ function headMatches(marker) {
  */
 function isRequestedReleaseBuild(app) {
   const marker = process.env.CORE_RELEASE_FORCE_BUILD_SHA;
-  if (marker === undefined) return false;
+
+  if (marker === undefined) {
+    return false;
+  }
+
   const matched =
     Object.hasOwn(APPS, app) &&
     process.env.VERCEL_ENV === "production" &&
     /^[a-f0-9]{40}$/.test(marker) &&
     marker === process.env.VERCEL_GIT_COMMIT_SHA &&
     headMatches(marker);
-  if (matched) console.log("[vercel-ignore] release job marker matched");
+
+  if (matched) {
+    console.log("[vercel-ignore] release job marker matched");
+  }
+
   return matched;
 }
 
 function runCli(argv) {
   const [app] = argv;
-  if (isRequestedQaPreviewBuild(app)) return 1;
-  if (isRequestedReleaseBuild(app)) return 1;
+
+  if (isRequestedQaPreviewBuild(app)) {
+    return 1;
+  }
+
+  if (isRequestedReleaseBuild(app)) {
+    return 1;
+  }
+
   let changedFiles;
 
   try {
@@ -240,6 +267,7 @@ function runCli(argv) {
     console.log(
       `[vercel-ignore] building ${app ?? "<missing>"}: previous deployment diff unavailable`,
     );
+
     return 1;
   }
 
@@ -250,8 +278,6 @@ function runCli(argv) {
   return decision.build ? 1 : 0;
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runCli(process.argv.slice(2));
 }

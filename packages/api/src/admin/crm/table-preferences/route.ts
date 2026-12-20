@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -12,8 +13,8 @@ import {
   getCrmTablePreferences,
   saveCrmTenantTableDefault,
   saveCrmUserTablePreference,
-  type CrmViewSettingsPatch,
 } from "./service";
+import type { CrmViewSettingsPatch } from "./service";
 import { resolveCanManageCrmTenantDefaults } from "./view-settings";
 import { requireCrmAccess } from "../../../crm/auth/access";
 import {
@@ -21,16 +22,14 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../../shared/http-errors";
-import {
-  withOperation,
-  type OperationRouteContext,
-} from "../../../shared/with-operation";
+import { withOperation } from "../../../shared/with-operation";
+import type { OperationRouteContext } from "../../../shared/with-operation";
 import { resolveContributionCapabilities } from "../../contribution-operations/permissions";
 
 const KNOWN_TABLE_IDS = [CRM_GIFT_HISTORY_TABLE_ID] as const;
 
 const tableIdSchema = z.enum(KNOWN_TABLE_IDS);
-const profileIdSchema = z.string().uuid();
+const profileIdSchema = z.uuid();
 
 const columnsSchema = z
   .object({
@@ -64,7 +63,7 @@ const savePreferenceSchema = z.object({
   pinnedActionId: z.string().min(1).nullable().optional(),
   columns: columnsSchema.nullable().optional(),
   filtersSort: filtersSortSchema.nullable().optional(),
-  activeViewId: z.string().uuid().nullable().optional(),
+  activeViewId: z.uuid().nullable().optional(),
 });
 
 const tenantDefaultSchema = savePreferenceSchema
@@ -80,18 +79,23 @@ function settingsPatchFromBody(body: {
   activeViewId?: string | null;
 }): CrmViewSettingsPatch {
   const patch: CrmViewSettingsPatch = {};
+
   if (body.columns !== undefined) {
     patch.columns = body.columns;
   }
+
   if (body.filtersSort !== undefined) {
     patch.filtersSort = body.filtersSort;
   }
+
   if (body.delegatedManagerProfileIds !== undefined) {
     patch.delegatedManagerProfileIds = body.delegatedManagerProfileIds;
   }
+
   if (body.activeViewId !== undefined) {
     patch.activeViewId = body.activeViewId;
   }
+
   return patch;
 }
 
@@ -113,7 +117,7 @@ const namedViewUpdateSchema = z.object({
   filtersSort: filtersSortSchema.nullable().optional(),
 });
 
-const optionalViewIdSchema = z.string().uuid().nullable();
+const optionalViewIdSchema = z.uuid().nullable();
 
 async function getViewIdFromRouteContext(
   routeContext: OperationRouteContext | undefined,
@@ -121,6 +125,7 @@ async function getViewIdFromRouteContext(
   const params = await routeContext?.params;
   const viewId = params?.viewId;
   const resolved = Array.isArray(viewId) ? viewId[0] : viewId;
+
   if (!resolved) {
     throw new ApiHttpError(400, "Missing named view id.");
   }
@@ -133,9 +138,11 @@ function namedViewSettingsFromBody(body: {
   filtersSort?: CrmViewSettingsPatch["filtersSort"];
 }): CrmViewSettingsPatch {
   const patch: CrmViewSettingsPatch = {};
+
   if (body.columns !== undefined) {
     patch.columns = body.columns;
   }
+
   if (body.filtersSort !== undefined) {
     patch.filtersSort = body.filtersSort;
   }
@@ -158,7 +165,9 @@ function resolveTableId(request: Request): string {
   const raw =
     new URL(request.url).searchParams.get("tableId") ??
     CRM_GIFT_HISTORY_TABLE_ID;
+
   const parsed = tableIdSchema.safeParse(raw);
+
   if (!parsed.success) {
     throw new ApiHttpError(400, `Unknown table id "${raw}".`);
   }
@@ -175,6 +184,7 @@ export const GET = withOperation(
 
     try {
       const profileId = requireProfileId(actor.profileId);
+
       const preferences = await getCrmTablePreferences({
         sessionClient,
         tenantId: actor.tenantId,
@@ -208,37 +218,43 @@ export const GET = withOperation(
   },
 );
 
-export const PUT = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.table_preferences.write",
-      resourceType: "record",
-    });
-
-    try {
-      const body = savePreferenceSchema.parse(await ensureJsonBody(request));
-      requireProfileId(actor.profileId);
-      const user = await saveCrmUserTablePreference({
-        sessionClient,
-        tenantId: actor.tenantId,
-        tableId: body.tableId,
-        pinnedActionId: body.pinnedActionId,
-        settingsPatch: settingsPatchFromBody(body),
+export function createTablePreferencePut(readAuth: typeof getAuthContext) {
+  return withOperation(
+    async ({ auth, request, requestId, sessionClient }) => {
+      const actor = requireCrmAccess(auth, {
+        action: "crm.table_preferences.write",
+        resourceType: "record",
       });
 
-      return NextResponse.json({ user, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to save table preferences.",
-        requestId,
-      );
-    }
-  },
-  {
-    capability: "admin.crm.manage",
-  },
-);
+      try {
+        const body = savePreferenceSchema.parse(await ensureJsonBody(request));
+        requireProfileId(actor.profileId);
+
+        const user = await saveCrmUserTablePreference({
+          sessionClient,
+          tenantId: actor.tenantId,
+          tableId: body.tableId,
+          pinnedActionId: body.pinnedActionId,
+          settingsPatch: settingsPatchFromBody(body),
+        });
+
+        return NextResponse.json({ user, requestId });
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to save table preferences.",
+          requestId,
+        );
+      }
+    },
+    {
+      capability: "admin.crm.manage",
+    },
+    { readAuth },
+  );
+}
+
+export const PUT = createTablePreferencePut(getAuthContext);
 
 export const PUT_TENANT_DEFAULT = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
@@ -256,15 +272,18 @@ export const PUT_TENANT_DEFAULT = withOperation(
       // delegated default managers are listed on the tenant default record.
       // Neither grants contribution operation permissions.
       const capabilities = resolveContributionCapabilities(auth);
+
       const actorCanManageDefaults = capabilities.includes(
         "crm.gift_history.manage_view_defaults",
       );
+
       const current = await getCrmTablePreferences({
         sessionClient,
         tenantId: actor.tenantId,
         profileId,
         tableId: body.tableId,
       });
+
       if (
         !resolveCanManageCrmTenantDefaults({
           capabilities,
@@ -322,6 +341,7 @@ export const GET_NAMED_VIEWS = withOperation(
 
     try {
       const tableId = resolveTableId(request);
+
       const views = await listCrmNamedViews({
         sessionClient,
         tenantId: actor.tenantId,
@@ -339,39 +359,45 @@ export const GET_NAMED_VIEWS = withOperation(
   },
 );
 
-export const POST_NAMED_VIEW = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.table_preferences.write",
-      resourceType: "record",
-    });
-
-    try {
-      const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
-      requireProfileId(actor.profileId);
-      const view = await createCrmNamedView({
-        sessionClient,
-        tenantId: actor.tenantId,
-        tableId: body.tableId,
-        name: body.name,
-        isDefault: body.isDefault,
-        pinnedActionId: body.pinnedActionId ?? null,
-        settings: namedViewSettingsFromBody(body),
+export function createNamedViewPost(readAuth: typeof getAuthContext) {
+  return withOperation(
+    async ({ auth, request, requestId, sessionClient }) => {
+      const actor = requireCrmAccess(auth, {
+        action: "crm.table_preferences.write",
+        resourceType: "record",
       });
 
-      return NextResponse.json({ view, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to save the named view.",
-        requestId,
-      );
-    }
-  },
-  {
-    capability: "admin.crm.manage",
-  },
-);
+      try {
+        const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
+        requireProfileId(actor.profileId);
+
+        const view = await createCrmNamedView({
+          sessionClient,
+          tenantId: actor.tenantId,
+          tableId: body.tableId,
+          name: body.name,
+          isDefault: body.isDefault,
+          pinnedActionId: body.pinnedActionId ?? null,
+          settings: namedViewSettingsFromBody(body),
+        });
+
+        return NextResponse.json({ view, requestId });
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to save the named view.",
+          requestId,
+        );
+      }
+    },
+    {
+      capability: "admin.crm.manage",
+    },
+    { readAuth },
+  );
+}
+
+export const POST_NAMED_VIEW = createNamedViewPost(getAuthContext);
 
 export const PUT_NAMED_VIEW = withOperation(
   async ({ auth, request, requestId, routeContext, sessionClient }) => {
@@ -384,6 +410,7 @@ export const PUT_NAMED_VIEW = withOperation(
       const viewId = await getViewIdFromRouteContext(routeContext);
       const body = namedViewUpdateSchema.parse(await ensureJsonBody(request));
       requireProfileId(actor.profileId);
+
       const view = await updateCrmNamedView({
         sessionClient,
         tenantId: actor.tenantId,
@@ -422,9 +449,11 @@ export const DELETE_NAMED_VIEW = withOperation(
     try {
       const viewId = await getViewIdFromRouteContext(routeContext);
       const url = new URL(request.url);
+
       const nextDefaultViewId = optionalViewIdSchema.parse(
         url.searchParams.get("nextDefaultViewId"),
       );
+
       requireProfileId(actor.profileId);
       const tableId = resolveTableId(request);
       await deleteCrmNamedView({

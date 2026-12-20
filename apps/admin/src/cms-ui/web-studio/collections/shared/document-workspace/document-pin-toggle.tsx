@@ -33,18 +33,24 @@ export function DocumentPinToggle({
   documentId: string | number;
 }) {
   const queryClient = useQueryClient();
+
   const {
     config: { routes, serverURL },
   } = useConfig();
+
   const url = pinnedDocumentsURL({ apiRoute: routes.api, serverURL });
+
   const pins = useQuery({
     queryKey: [...PINNED_DOCUMENTS_QUERY_KEY, url],
     queryFn: () => readPinnedDocuments(url),
   });
+
   const document = { id: documentId, collectionSlug };
   const key = pinnedDocumentKey(document);
+
   const pinned =
     pins.data?.some((pin) => pinnedDocumentKey(pin) === key) ?? false;
+
   const toggle = useMutation({
     mutationFn: (shouldPin: boolean) =>
       updatePinnedDocument({ document, shouldPin, url }),
@@ -59,11 +65,12 @@ export function DocumentPinToggle({
         }),
       ]),
   });
-  const hint = pins.isError
-    ? "Pins are unavailable right now"
-    : pinned
-      ? "Pinned to your Studio home"
-      : "Pin to your Studio home";
+
+  let hint = pinned ? "Pinned to your Studio home" : "Pin to your Studio home";
+
+  if (pins.isError) {
+    hint = "Pins are unavailable right now";
+  }
 
   return (
     <Tooltip>

@@ -1,16 +1,22 @@
+import {
+  readInteger,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import * as releaseDatabase from "../../../../scripts/release/release-database.mjs";
 import { ROOT, Replay } from "../issue-2674/privileges-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -19,17 +25,21 @@ const MIGRATIONS = path.join(ROOT, "supabase/migrations");
 
 function screeningFiles() {
   const files = readdirSync(MIGRATIONS);
+
   const forward = files.filter(
     (f) => f.startsWith(`${VERSION}_`) && f.endsWith(".sql"),
   );
+
   const down = files.filter(
     (f) => f.startsWith(`rollback_${VERSION}_`) && f.endsWith(".sql"),
   );
+
   expect(forward, `one forward migration ${VERSION}_*.sql`).toHaveLength(1);
   expect(down, `one standalone rollback_${VERSION}_*.sql`).toHaveLength(1);
+
   return {
-    forward: path.join(MIGRATIONS, forward[0]!),
-    down: path.join(MIGRATIONS, down[0]!),
+    forward: path.join(MIGRATIONS, readText(forward[0])),
+    down: path.join(MIGRATIONS, readText(down[0])),
   };
 }
 
@@ -37,9 +47,11 @@ function checkBlockOf(text: string) {
   const lines = text.split("\n");
   const start = lines.indexOf("-- Check begins");
   const end = lines.indexOf("-- Check ends");
-  if (start < 0 || end < start) {
+
+  if (start === -1 || end < start) {
     throw new Error("missing Check block in migration header");
   }
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -155,13 +167,14 @@ async function seed(replay: Replay): Promise<Seeded> {
     path?: string;
     reach: "listed" | "link_only";
     subject?: string | null;
-    body: Record<string, unknown>;
+    body: JsonBodyObject;
     storedPaths?: string[];
     source: boolean;
   }) => {
     const intent = randomUUID();
     const release = randomUUID();
     const doc = randomUUID();
+    const subjectKind = opts.subject ? "missionary" : "standard";
     const page = opts.kind === "page";
     await db.query(
       `insert into public.publish_intents
@@ -185,7 +198,7 @@ async function seed(replay: Replay): Promise<Seeded> {
         page ? randomUUID() : null,
         page ? opts.path : null,
         page ? 0 : null,
-        page ? (opts.subject ? "missionary" : "standard") : null,
+        page ? subjectKind : null,
         page ? (opts.subject ?? null) : null,
         page ? null : doc,
         page ? null : new Date().toISOString(),
@@ -223,26 +236,31 @@ async function seed(replay: Replay): Promise<Seeded> {
         assignment,
       ],
     );
-    const headId = (
-      await db.query<{ id: string }>(
-        `insert into public.site_release_heads (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status)
+
+    const headId = readRequiredRow(
+      (
+        await db.query<{ id: string }>(
+          `insert into public.site_release_heads (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status)
          values ($1, $2, $3, $4, 'en', $5, $6, 'live') returning id`,
-        [
-          opts.tenant,
-          opts.site,
-          opts.kind,
-          doc,
-          page ? opts.path : null,
-          release,
-        ],
-      )
-    ).rows[0]!.id;
+          [
+            opts.tenant,
+            opts.site,
+            opts.kind,
+            doc,
+            page ? opts.path : null,
+            release,
+          ],
+        )
+      ).rows[0],
+    ).id;
+
     if (opts.source) {
       await db.query(
         `insert into cms.${page ? "pages" : "navigation"} (id, tenant, site_id) values ($1, $2, $3)`,
         [doc, opts.tenant, opts.site],
       );
     }
+
     return headId;
   };
 
@@ -368,6 +386,7 @@ async function seed(replay: Replay): Promise<Seeded> {
       source: true,
     }),
   };
+
   return { tenantA, tenantB, heads };
 }
 
@@ -376,13 +395,16 @@ async function statuses(replay: Replay, seeded: Seeded) {
     "select id, status, withdrawal_cause, head_revision::int as rev from public.site_release_heads where id = any($1::uuid[])",
     [Object.values(seeded.heads)],
   );
+
   const byId = new Map(rows.map((r) => [String(r.id), r]));
+
   return Object.fromEntries(
     Object.entries(seeded.heads).map(([key, headId]) => {
-      const r = byId.get(headId)!;
+      const r = readRequiredRow(byId.get(headId));
+
       return [
         key,
-        `${String(r.status)}:${String(r.withdrawal_cause ?? "-")}:${String(r.rev)}`,
+        `${readText(r.status)}:${readText(r.withdrawal_cause ?? "-")}:${readInteger(r.rev)}`,
       ];
     }),
   );
@@ -395,10 +417,10 @@ describe.skipIf(!ADMIN_URL)(
     let baseCatalog: unknown;
 
     beforeAll(async () => {
-      base = new Replay(ADMIN_URL!, false);
+      base = new Replay(ADMIN_URL, false);
       await base.build((file) => file >= VERSION);
       await base.rows(CMS_SOURCES_SQL);
-      baseCatalog = (await base.rows(CATALOG_SQL))[0]!.catalog;
+      baseCatalog = readRequiredRow((await base.rows(CATALOG_SQL))[0]).catalog;
     }, 600_000);
 
     afterAll(async () => {
@@ -407,9 +429,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("withdraws the five seeded heads once each (three 2929 matches, a name written with percent escapes in a link address, and a link whose host cannot be read), keeps every clean control live, writes no name, address or content, and the release job prints 5", async () => {
       const seeded = await base.clone();
+
       try {
         const state = await seed(seeded);
-        expect(await statuses(seeded, state)).toEqual({
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "live:-:1",
           state7: "live:-:1",
           page12: "live:-:1",
@@ -420,14 +443,18 @@ describe.skipIf(!ADMIN_URL)(
           unreadableB: "live:-:1",
         });
         const files = screeningFiles();
-        const sql = readFileSync(files.forward, "utf8");
+        const sql = readFileSync(files.forward, "utf-8");
         const check = checkBlockOf(sql);
-        expect((await seeded.rows(check))[0]!.committed).toBe(false);
+        expect(readRequiredRow((await seeded.rows(check))[0]).committed).toBe(
+          false,
+        );
 
         await (await seeded.db()).query(sql);
 
-        expect((await seeded.rows(check))[0]!.committed).toBe(true);
-        expect(await statuses(seeded, state)).toEqual({
+        expect(readRequiredRow((await seeded.rows(check))[0]).committed).toBe(
+          true,
+        );
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "withdrawn:worker_restriction:2",
           state7: "withdrawn:manual:2",
           page12: "live:-:1",
@@ -441,7 +468,8 @@ describe.skipIf(!ADMIN_URL)(
         const audits = await seeded.rows(
           "select resource_type, resource_id, user_id, details::text as details from public.audit_logs where action = 'site_release.withdrawn_on_rescreen' order by resource_id",
         );
-        expect(audits.map((a) => a.resource_id).sort()).toEqual(
+
+        expect(audits.map((a) => readText(a.resource_id)).sort()).toEqual(
           [
             state.heads.state2,
             state.heads.state7,
@@ -450,6 +478,7 @@ describe.skipIf(!ADMIN_URL)(
             state.heads.unreadableB,
           ].sort(),
         );
+
         for (const audit of audits) {
           expect(audit.resource_type).toBe("site_release_head");
           expect(audit.user_id).toBeNull();
@@ -459,13 +488,15 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const lines: string[] = [];
-        const withdrawn = releaseDatabase.reportRescreenWithdrawals({
+
+        const withdrawn: unknown = releaseDatabase.reportRescreenWithdrawals({
           databaseUrl: seeded.url,
           log: (line: string) => {
             lines.push(line);
             console.log(line);
           },
         });
+
         expect(withdrawn).toBe(5);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toMatch(/\b5 live release\(s\) withdrawn\b/);
@@ -480,15 +511,19 @@ describe.skipIf(!ADMIN_URL)(
         );
         await seeded.disconnect();
         const seededPsql = psqlConnection(seeded.url);
+
         const down = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [seededPsql.connection, "-X", "-f", files.down],
-          { encoding: "utf8", env: seededPsql.env, timeout: 60_000 },
+          { encoding: "utf-8", env: seededPsql.env, timeout: 60_000 },
         );
+
         expect(down.error).toBeUndefined();
         expect(down.status, down.stderr).toBe(0);
-        expect((await seeded.rows(check))[0]!.committed).toBe(false);
-        expect(await statuses(seeded, state)).toEqual({
+        expect(readRequiredRow((await seeded.rows(check))[0]).committed).toBe(
+          false,
+        );
+        await expect(statuses(seeded, state)).resolves.toEqual({
           state2: "withdrawn:worker_restriction:2",
           state7: "withdrawn:manual:2",
           page12: "live:-:1",
@@ -498,12 +533,12 @@ describe.skipIf(!ADMIN_URL)(
           encodedA: "withdrawn:worker_restriction:2",
           unreadableB: "withdrawn:manual:2",
         });
-        expect(
-          await seeded.rows(
+        await expect(
+          seeded.rows(
             "select version from supabase_migrations.schema_migrations where version = $1",
             [VERSION],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
         expect(
           releaseDatabase.reportRescreenWithdrawals({
             databaseUrl: seeded.url,
@@ -517,23 +552,26 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a clean application withdraws nothing and prints 0; it refuses live heads whose sources it cannot read; its Down refuses a later version, restores every 2929 definition and grant exactly, and the migration applies again", async () => {
       const files = screeningFiles();
-      const sql = readFileSync(files.forward, "utf8");
-      const downSql = readFileSync(files.down, "utf8");
+      const sql = readFileSync(files.forward, "utf-8");
+      const downSql = readFileSync(files.down, "utf-8");
       expect(downSql.startsWith("\\set ON_ERROR_STOP on")).toBe(true);
       expect(sql).toContain(`supabase/migrations/${path.basename(files.down)}`);
       expect(sql).not.toContain("-- Down begins");
 
       const clean = await base.clone();
+
       try {
         await (await clean.db()).query(sql);
         const lines: string[] = [];
-        const withdrawn = releaseDatabase.reportRescreenWithdrawals({
+
+        const withdrawn: unknown = releaseDatabase.reportRescreenWithdrawals({
           databaseUrl: clean.url,
           log: (line: string) => {
             lines.push(line);
             console.log(line);
           },
         });
+
         expect(withdrawn).toBe(0);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toMatch(/\b0 live release\(s\) withdrawn\b/);
@@ -546,12 +584,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         await clean.disconnect();
         const cleanPsql = psqlConnection(clean.url);
+
         const runDown = () =>
           spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [cleanPsql.connection, "-X", "-f", files.down],
-            { encoding: "utf8", env: cleanPsql.env, timeout: 60_000 },
+            { encoding: "utf-8", env: cleanPsql.env, timeout: 60_000 },
           );
+
         const refused = runDown();
         expect(refused.status).not.toBe(0);
         expect(refused.stderr).toMatch(/wp7_3b_screening_down_refused/);
@@ -561,36 +601,42 @@ describe.skipIf(!ADMIN_URL)(
         await clean.disconnect();
         const downed = runDown();
         expect(downed.status, downed.stderr).toBe(0);
-        expect((await clean.rows(CATALOG_SQL))[0]!.catalog).toEqual(
-          baseCatalog,
-        );
         expect(
-          await clean.rows(
+          readRequiredRow((await clean.rows(CATALOG_SQL))[0]).catalog,
+        ).toEqual(baseCatalog);
+        await expect(
+          clean.rows(
             "select version from supabase_migrations.schema_migrations where version = $1",
             [VERSION],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         await (await clean.db()).query(sql);
         expect(
-          (
-            await clean.rows(
-              "select to_regprocedure('public.withdraw_site_release(uuid,uuid,text,uuid,text,text,uuid)') is not null as ok",
-            )
-          )[0]!.ok,
+          readRequiredRow(
+            (
+              await clean.rows(
+                "select to_regprocedure('public.withdraw_site_release(uuid,uuid,text,uuid,text,text,uuid)') is not null as ok",
+              )
+            )[0],
+          ).ok,
         ).toBe(true);
       } finally {
         await clean.close();
       }
 
       const unreadable = await base.clone();
+
       try {
         const state = await seed(unreadable);
         const db = await unreadable.db();
         await db.query("DROP TABLE cms.pages");
-        await expect(db.query(sql)).rejects.toMatchObject({
-          message: expect.stringMatching(/wp7_3b_screening_sources_unreadable/),
-        });
+
+        const message: unknown = expect.stringMatching(
+          /wp7_3b_screening_sources_unreadable/,
+        );
+
+        await expect(db.query(sql)).rejects.toMatchObject({ message });
         await db.query("rollback").catch(() => undefined);
         expect((await statuses(unreadable, state)).state7).toBe("live:-:1");
       } finally {

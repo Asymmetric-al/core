@@ -9,6 +9,7 @@ import {
 export function initSentry() {
   if (!clientEnv.NEXT_PUBLIC_SENTRY_DSN) {
     console.warn("Sentry DSN not configured");
+
     return;
   }
 
@@ -16,12 +17,13 @@ export function initSentry() {
     ...getSentryCompatibilityOptions(),
     dsn: clientEnv.NEXT_PUBLIC_SENTRY_DSN,
     environment: runtimeEnvFlags.NODE_ENV,
-    tracesSampleRate: runtimeEnvFlags.NODE_ENV === "production" ? 0.1 : 1.0,
+    tracesSampleRate: runtimeEnvFlags.NODE_ENV === "production" ? 0.1 : 1,
     debug: runtimeEnvFlags.NODE_ENV === "development",
     beforeSend(event, hint) {
       if (event.exception) {
         console.error("Sentry captured exception:", hint.originalException);
       }
+
       return scrubInviteFragmentsDeep(event);
     },
   });
@@ -39,9 +41,18 @@ export function clearUserContext() {
   Sentry.setUser(null);
 }
 
+export type SentryContextValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly SentryContextValue[]
+  | { readonly [key: string]: SentryContextValue };
+
 export function captureError(
   error: Error,
-  context?: Record<string, unknown>,
+  context?: Record<string, SentryContextValue>,
   tags?: Record<string, string>,
 ) {
   Sentry.captureException(error, {

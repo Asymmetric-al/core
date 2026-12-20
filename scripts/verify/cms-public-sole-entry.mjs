@@ -6,8 +6,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
 
 export const PUBLIC_CODE_PATH_PATTERNS = [
@@ -53,16 +54,18 @@ const CMS_ADDRESS_MARKERS = ["CMS_BASE_URL", "/api/cms"];
 const CODE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"];
 
 export function normalizeRepoPath(filePath) {
-  return filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  return filePath.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
 export function isPublicCodePath(relativePath) {
   const normalized = normalizeRepoPath(relativePath);
+
   return PUBLIC_CODE_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 export function isPublicRoutePath(relativePath) {
   const normalized = normalizeRepoPath(relativePath);
+
   return PUBLIC_ROUTE_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
@@ -107,6 +110,7 @@ function isPayloadReceiver(expression) {
   }
 
   const property = accessedProperty(expression);
+
   return property?.name === "payload";
 }
 
@@ -147,6 +151,7 @@ function collectIdentifierInitializers(sourceFile) {
   }
 
   visit(sourceFile);
+
   return initializers;
 }
 
@@ -160,6 +165,7 @@ function isCallbackArgument(argument, identifierInitializers) {
   }
 
   const initializer = identifierInitializers.get(argument.text);
+
   return Boolean(
     initializer &&
     (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)),
@@ -168,6 +174,7 @@ function isCallbackArgument(argument, identifierInitializers) {
 
 function shouldFlagAliasedRead(call, identifierInitializers) {
   const firstArgument = call.arguments[0];
+
   if (!firstArgument) {
     return false;
   }
@@ -185,12 +192,14 @@ function shouldFlagAliasedRead(call, identifierInitializers) {
 
 function collectRawReadViolations(relativePath, source) {
   const normalized = normalizeRepoPath(relativePath);
+
   const sourceFile = ts.createSourceFile(
     normalized,
     source,
     ts.ScriptTarget.Latest,
     true,
   );
+
   const identifierInitializers = collectIdentifierInitializers(sourceFile);
   const violations = [];
   const seen = new Set();
@@ -199,7 +208,9 @@ function collectRawReadViolations(relativePath, source) {
     const line =
       sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
       1;
+
     const key = `${id}:${line}`;
+
     if (seen.has(key)) {
       return;
     }
@@ -211,6 +222,7 @@ function collectRawReadViolations(relativePath, source) {
   function visit(node) {
     if (ts.isCallExpression(node)) {
       const property = accessedProperty(node.expression);
+
       if (property && PAYLOAD_READ_METHODS.has(property.name)) {
         if (isPayloadReceiver(property.receiver)) {
           addViolation(node, "payload-local-api-read");
@@ -224,6 +236,7 @@ function collectRawReadViolations(relativePath, source) {
     }
 
     const property = accessedProperty(node);
+
     if (property?.name === "db" && isPayloadReceiver(property.receiver)) {
       addViolation(node, "payload-local-api-read");
     }
@@ -240,6 +253,7 @@ function collectRawReadViolations(relativePath, source) {
   }
 
   visit(sourceFile);
+
   return violations;
 }
 
@@ -254,11 +268,13 @@ function mentionsCmsAddress(node) {
   ) {
     return true;
   }
+
   return ts.forEachChild(node, mentionsCmsAddress) ?? false;
 }
 
 function isRuntimeEnvMapping(node) {
   const parent = node.parent;
+
   return (
     parent !== undefined &&
     ts.isPropertyAssignment(parent) &&
@@ -271,9 +287,11 @@ function isFetchCall(node) {
   if (!ts.isCallExpression(node)) {
     return false;
   }
+
   if (ts.isIdentifier(node.expression)) {
     return node.expression.text === "fetch";
   }
+
   return accessedProperty(node.expression)?.name === "fetch";
 }
 
@@ -281,8 +299,10 @@ function isCmsSchemaCall(node) {
   if (!ts.isCallExpression(node)) {
     return false;
   }
+
   const property = accessedProperty(node.expression);
   const firstArgument = node.arguments[0];
+
   return (
     property?.name === "schema" &&
     firstArgument !== undefined &&
@@ -293,12 +313,14 @@ function isCmsSchemaCall(node) {
 
 function collectRouteReadViolations(relativePath, source) {
   const normalized = normalizeRepoPath(relativePath);
+
   const sourceFile = ts.createSourceFile(
     normalized,
     source,
     ts.ScriptTarget.Latest,
     true,
   );
+
   const violations = [];
   const seen = new Set();
 
@@ -306,7 +328,9 @@ function collectRouteReadViolations(relativePath, source) {
     const line =
       sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
       1;
+
     const key = `${id}:${line}`;
+
     if (seen.has(key)) {
       return;
     }
@@ -335,6 +359,7 @@ function collectRouteReadViolations(relativePath, source) {
   }
 
   visit(sourceFile);
+
   return violations;
 }
 
@@ -348,6 +373,7 @@ export function collectCmsPublicSoleEntryViolationsFromSource(
   source,
 ) {
   const normalized = normalizeRepoPath(relativePath);
+
   if (!isPublicCodePath(normalized) || isSoleEntryAllowlisted(normalized)) {
     return [];
   }
@@ -393,6 +419,7 @@ function collectModuleSpecifiers(sourceFile) {
   }
 
   visit(sourceFile);
+
   return specifiers;
 }
 
@@ -410,31 +437,38 @@ function appRootForFile(relativePath) {
 
 function sourceRootForFile(relativePath) {
   const appRoot = appRootForFile(relativePath);
+
   if (appRoot) {
     return appRoot;
   }
 
   const packageMatch = relativePath.match(/^(packages\/[^/]+)\//);
+
   return packageMatch?.[1] ?? null;
 }
 
 function resolveCodeFile(unresolvedPath, sourceRoot, availableFiles) {
   const normalized = path.posix.normalize(unresolvedPath);
+
   if (!normalized.startsWith(`${sourceRoot}/`)) {
     return null;
   }
 
   const candidates = [normalized];
   const extension = path.posix.extname(normalized);
+
   if (CODE_EXTENSIONS.includes(extension)) {
     const withoutExtension = normalized.slice(0, -extension.length);
+
     for (const codeExtension of CODE_EXTENSIONS) {
       candidates.push(`${withoutExtension}${codeExtension}`);
     }
   } else {
     for (const codeExtension of CODE_EXTENSIONS) {
-      candidates.push(`${normalized}${codeExtension}`);
-      candidates.push(`${normalized}/index${codeExtension}`);
+      candidates.push(
+        `${normalized}${codeExtension}`,
+        `${normalized}/index${codeExtension}`,
+      );
     }
   }
 
@@ -444,6 +478,7 @@ function resolveCodeFile(unresolvedPath, sourceRoot, availableFiles) {
 function resolveWorkspaceImport(specifier, availableFiles) {
   try {
     const resolvedUrl = import.meta.resolve(specifier);
+
     const resolvedPath = normalizeRepoPath(
       path.relative(repoRoot, fileURLToPath(resolvedUrl)),
     );
@@ -464,11 +499,13 @@ function resolveReachableImport(importer, specifier, availableFiles) {
   }
 
   const sourceRoot = sourceRootForFile(importer);
+
   if (!sourceRoot) {
     return null;
   }
 
   let unresolvedPath;
+
   if (specifier.startsWith("./") || specifier.startsWith("../")) {
     unresolvedPath = path.posix.join(path.posix.dirname(importer), specifier);
   } else if (specifier.startsWith("@/") && appRootForFile(importer)) {
@@ -488,12 +525,14 @@ function reachableSources(entryFiles, normalizedSources) {
 
   while (queue.length > 0) {
     const file = queue.shift();
+
     if (visited.has(file)) {
       continue;
     }
 
     visited.add(file);
     const source = normalizedSources.get(file);
+
     if (source === undefined) {
       continue;
     }
@@ -506,12 +545,14 @@ function reachableSources(entryFiles, normalizedSources) {
       ts.ScriptTarget.Latest,
       true,
     );
+
     for (const specifier of collectModuleSpecifiers(sourceFile)) {
       const importedFile = resolveReachableImport(
         file,
         specifier,
         availableFiles,
       );
+
       if (importedFile && !visited.has(importedFile)) {
         queue.push(importedFile);
       }
@@ -528,6 +569,7 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
   const normalizedSources = new Map(
     [...sources].map(([file, source]) => [normalizeRepoPath(file), source]),
   );
+
   const violations = [];
 
   for (const [file, source] of reachableSources(
@@ -540,6 +582,7 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
   }
 
   const routeEntryFiles = entryFiles.filter(isPublicRoutePath);
+
   for (const [file, source] of reachableSources(
     routeEntryFiles,
     normalizedSources,
@@ -554,7 +597,7 @@ function listReachableSourceFiles() {
   const result = spawnSync(
     "git",
     ["ls-files", "--", "apps/admin", "apps/donor", "packages"],
-    { cwd: repoRoot, encoding: "utf8", stdio: "pipe" },
+    { cwd: repoRoot, encoding: "utf-8", stdio: "pipe" },
   );
 
   if (result.status !== 0) {
@@ -570,13 +613,16 @@ function listReachableSourceFiles() {
 
 function main() {
   const files = listReachableSourceFiles();
+
   const sources = new Map(
     files.map((file) => [
       file,
-      readFileSync(path.join(repoRoot, file), "utf8"),
+      readFileSync(path.join(repoRoot, file), "utf-8"),
     ]),
   );
+
   const publicEntryFiles = files.filter(isPublicCodePath);
+
   const violations = collectCmsPublicSoleEntryViolationsFromSources(
     publicEntryFiles,
     sources,
@@ -595,9 +641,7 @@ function main() {
   );
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   main();

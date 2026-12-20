@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -16,8 +16,9 @@ import {
 import { claimSql } from "../issue-2676/site-fixture";
 
 import type { Ids } from "./harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -33,7 +34,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 clause 1086: an image a republish drops is refused publicly at the next request unless another live page still uses it (real stack: pages published by a publisher through request_site_publish and by service_role through fulfil_site_publish; the media read asked as anon)",
   { timeout: 180_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);
@@ -52,7 +53,8 @@ describe.skipIf(!ADMIN_URL)(
         [site, id.TA],
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
-      for (const asset of Object.values(assets))
+
+      for (const asset of Object.values(assets)) {
         await db.query(
           `insert into public.media_assets
              (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
@@ -62,6 +64,7 @@ describe.skipIf(!ADMIN_URL)(
                    1000, 10, 10, $3)`,
           [asset, id.TA, id.UST],
         );
+      }
     }, 60_000);
 
     afterAll(async () => {
@@ -71,6 +74,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint republish");
+
       try {
         await body();
       } finally {
@@ -84,6 +88,7 @@ describe.skipIf(!ADMIN_URL)(
       media: string[],
     ): Promise<string> => {
       const version = randomUUID();
+
       const request = await writeAs(
         "authenticated",
         publisher,
@@ -92,8 +97,10 @@ describe.skipIf(!ADMIN_URL)(
            ${lit(slug)}, 'standard', null::uuid, null::uuid, '{}'::uuid[], '{}'::uuid[],
            null::uuid, null::timestamptz, 'listed', 'en') as res`,
       );
+
       expect(request.code, request.message).toBeNull();
-      const intent = (request.rows[0]!.res as { intent_id: string }).intent_id;
+      const intent = readText(readColumn(request.rows[0], "res", "intent_id"));
+
       const fulfil = await writeAs(
         "service_role",
         {},
@@ -103,13 +110,14 @@ describe.skipIf(!ADMIN_URL)(
            '{}'::uuid[], '{}'::uuid[], null::uuid, null::timestamptz, null::jsonb,
            ${lit(sha256(`${doc}:${version}`))}) as res`,
       );
+
       expect(fulfil.code, fulfil.message).toBeNull();
-      const out = fulfil.rows[0]!.res as {
-        page_release_id: string;
-        already_fulfilled: boolean;
-      };
-      expect(out.already_fulfilled).toBe(false);
-      return out.page_release_id;
+
+      const out = readColumn(fulfil.rows[0], "res");
+
+      expect(readColumn(out, "already_fulfilled")).toBe(false);
+
+      return readText(readColumn(out, "page_release_id"));
     };
 
     const admitted = async (asset: string) => {
@@ -118,13 +126,15 @@ describe.skipIf(!ADMIN_URL)(
         {},
         `select tenant_id::text from public.admit_public_media(${lit(host)}, ${lit(asset)}::uuid)`,
       );
+
       expect(r.code, r.message).toBeNull();
+
       return r.rows.map((row) => row.tenant_id);
     };
 
     const headOf = async (doc: string) =>
       (
-        await db.query(
+        await db.query<{ status: string; release_id: string | null }>(
           `select status, release_id::text from public.site_release_heads
             where tenant_id = $1 and site_id = $2 and doc_id = $3`,
           [id.TA, site, doc],
@@ -138,29 +148,31 @@ describe.skipIf(!ADMIN_URL)(
             where tenant_id = $1 and asset_id = $2 order by release_id`,
           [id.TA, asset],
         )
-      ).rows.map((row) => row.release_id as string);
+      ).rows.map((row) => readText(readColumn(row, "release_id")));
 
     it("refuses the image a republish of the same page dropped, keeps admitting the image it kept, and keeps the older release and its use", () =>
       inSavepoint(async () => {
         const page = randomUUID();
+
         const first = await publish(page, "republish-one", [
           assets.x,
           assets.y,
         ]);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
-        expect(await admitted(assets.y)).toEqual([id.TA]);
+
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
+        await expect(admitted(assets.y)).resolves.toEqual([id.TA]);
 
         const second = await publish(page, "republish-one", [assets.y]);
         expect(second).not.toBe(first);
-        expect(await headOf(page)).toEqual([
+        await expect(headOf(page)).resolves.toEqual([
           { status: "live", release_id: second },
         ]);
-        expect(await usesOf(assets.x)).toEqual([first]);
-        expect(await admitted(assets.x)).toEqual([]);
-        expect(await admitted(assets.y)).toEqual([id.TA]);
+        await expect(usesOf(assets.x)).resolves.toEqual([first]);
+        await expect(admitted(assets.x)).resolves.toEqual([]);
+        await expect(admitted(assets.y)).resolves.toEqual([id.TA]);
 
         await publish(page, "republish-one", [assets.x]);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
       }));
 
     it("keeps admitting a dropped image while another live page still uses it, and refuses it once that page drops it too", () =>
@@ -169,14 +181,14 @@ describe.skipIf(!ADMIN_URL)(
         const other = randomUUID();
         await publish(page, "republish-two", [assets.x]);
         await publish(other, "republish-other", [assets.x]);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
 
         await publish(page, "republish-two", []);
-        expect(await admitted(assets.x)).toEqual([id.TA]);
+        await expect(admitted(assets.x)).resolves.toEqual([id.TA]);
 
         await publish(other, "republish-other", []);
-        expect(await usesOf(assets.x)).toHaveLength(2);
-        expect(await admitted(assets.x)).toEqual([]);
+        await expect(usesOf(assets.x)).resolves.toHaveLength(2);
+        await expect(admitted(assets.x)).resolves.toEqual([]);
       }));
   },
 );

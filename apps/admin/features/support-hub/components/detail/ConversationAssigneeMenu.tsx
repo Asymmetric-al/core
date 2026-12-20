@@ -50,25 +50,35 @@ export function ConversationAssigneeMenu({
   const currentAgentId = useCurrentSupportAgentId();
   const assign = useAssignSupportConversation();
   const roundRobin = useApplyRoundRobinAssignment();
+
   const handleRoundRobin = async () => {
     try {
       const next = await roundRobin.mutateAsync({
         conversationId: conversation.id,
         authorAgentId: currentAgentId ?? undefined,
       });
-      if (!next) toast.info("No other agent is available.");
+
+      if (!next) {
+        toast.info("No other agent is available.");
+      }
     } catch (error) {
       toastSupportWriteFailure(error, ASSIGN_FAILED);
     }
   };
-  const reportAssignFailure = useEffectEvent((error: Error) =>
-    toastSupportWriteFailure(error, ASSIGN_FAILED),
-  );
+
+  const reportAssignFailure = useEffectEvent((failure: Error) => {
+    toastSupportWriteFailure(failure, ASSIGN_FAILED);
+  });
+
   useEffect(() => {
-    if (assign.error) reportAssignFailure(assign.error);
+    if (assign.error) {
+      reportAssignFailure(assign.error);
+    }
   }, [assign.error]);
+
   const assignTo = (assigneeAgentId: string | null) =>
     assign.mutate({ conversationId: conversation.id, assigneeAgentId });
+
   const held = assign.heldFor({
     conversationId: conversation.id,
     assigneeAgentId: null,
@@ -131,7 +141,9 @@ export function ConversationAssigneeMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={roundRobin.isPending}
-            onClick={() => void handleRoundRobin()}
+            onClick={() => {
+              handleRoundRobin().catch(globalThis.reportError);
+            }}
           >
             <Shuffle className="size-3.5 text-muted-foreground" />
             Round-robin assign

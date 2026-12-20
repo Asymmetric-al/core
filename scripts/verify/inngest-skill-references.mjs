@@ -2,10 +2,10 @@
 
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 const defaultRepoRoot = path.resolve(__dirname, "..", "..");
 
 const LOCAL_MARKDOWN_LINK_RE =
@@ -13,6 +13,7 @@ const LOCAL_MARKDOWN_LINK_RE =
 
 function resolveMarkdownLink(repoRoot, sourcePath, href) {
   const cleanHref = decodeURI(href.split("#")[0]);
+
   if (cleanHref.startsWith("docs/")) {
     return path.join(repoRoot, cleanHref);
   }
@@ -23,6 +24,7 @@ function resolveMarkdownLink(repoRoot, sourcePath, href) {
 async function fileExists(filePath) {
   try {
     await access(filePath);
+
     return true;
   } catch {
     return false;
@@ -42,14 +44,17 @@ export async function findBrokenInngestSkillReferences(
     }
 
     const skillPath = path.join(skillsRoot, entry.name, "SKILL.md");
+
     if (!(await fileExists(skillPath))) {
       continue;
     }
 
-    const content = await readFile(skillPath, "utf8");
+    const content = await readFile(skillPath, "utf-8");
+
     for (const match of content.matchAll(LOCAL_MARKDOWN_LINK_RE)) {
       const href = match[1];
       const targetPath = resolveMarkdownLink(repoRoot, skillPath, href);
+
       if (await fileExists(targetPath)) {
         continue;
       }
@@ -67,11 +72,13 @@ export async function findBrokenInngestSkillReferences(
 
 async function main() {
   const brokenReferences = await findBrokenInngestSkillReferences();
+
   if (brokenReferences.length === 0) {
     return;
   }
 
   console.error("Broken Inngest skill markdown references:");
+
   for (const reference of brokenReferences) {
     console.error(
       `- ${reference.source}: ${reference.href} -> ${reference.target}`,
@@ -81,10 +88,12 @@ async function main() {
   process.exit(1);
 }
 
-if (process.argv[1] === __filename) {
-  main().catch((error) => {
+if (invokedDirectly(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
     console.error("Inngest skill reference verification failed");
     console.error(error);
     process.exit(1);
-  });
+  }
 }

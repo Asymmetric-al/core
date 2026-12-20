@@ -35,16 +35,19 @@ function plural(count: number, noun: string) {
 export function AutomationRuleList() {
   const query = useSupportAutomationRules();
   const rules = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: rules.length,
   };
+
   const deleteRule = useDeleteSupportAutomationRule();
   const editor = useSettingsEditor<SupportAutomationRule>();
   const editingRule = editor.record;
 
   const confirm = useConfirm();
+
   const handleDelete = async (rule: SupportAutomationRule) => {
     await confirm({
       title: `Delete the ${rule.name} rule?`,
@@ -135,7 +138,9 @@ export function AutomationRuleList() {
                     <SettingsIconButton
                       label={`Delete ${rule.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(rule)}
+                      onClick={() => {
+                        handleDelete(rule).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

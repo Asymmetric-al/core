@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -7,12 +7,14 @@ import { describe, expect, it } from "vitest";
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 function sourceFiles(dir: string): string[] {
-  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(
+  return readdirSync(nodePath.join(root, dir), { withFileTypes: true }).flatMap(
     (entry) => {
-      const path = join(dir, entry.name);
+      const path = nodePath.join(dir, entry.name);
+
       if (entry.isDirectory()) {
         return entry.name === "node_modules" ? [] : sourceFiles(path);
       }
+
       return /\.tsx?$/.test(entry.name) ? [path] : [];
     },
   );
@@ -25,17 +27,21 @@ describe("Admin data grids and row paging", () => {
     // or opts out of paging with `manualPagination: true` so every row
     // renders. Otherwise rows after the tenth vanish with no pager.
     const grids = sourceFiles("apps/admin").filter((path) =>
-      readFileSync(join(root, path), "utf8").includes(
+      readFileSync(nodePath.join(root, path), "utf-8").includes(
         "features: dataGridFeatures",
       ),
     );
+
     expect(grids.length).toBeGreaterThan(10);
+
     const unpaged = grids.filter((path) => {
-      const source = readFileSync(join(root, path), "utf8");
+      const source = readFileSync(nodePath.join(root, path), "utf-8");
       const pager = /^\s*pagination=\{/m.test(source);
       const allRows = /manualPagination:\s*true/.test(source);
+
       return !pager && !allRows;
     });
+
     expect(unpaged).toEqual([]);
   });
 });

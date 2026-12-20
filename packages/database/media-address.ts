@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { withAppBasePath } from "./app-base-path";
 
 const CUSTODY_IMAGE =
@@ -6,26 +8,45 @@ const CUSTODY_IMAGE =
 const LEGACY_CARE_STORAGE_PATH =
   /^\/storage\/v1\/object\/public\/document-uploads\/editor\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpe?g|webp|gif)$/i;
 
-export function custodyImagePath(src: unknown): string | null {
-  if (typeof src !== "string") return null;
-  const match = CUSTODY_IMAGE.exec(src);
-  if (!match) return null;
-  const path = `/api/media/${match[1]!.toLowerCase()}`;
-  return match[2] ? `${path}?variant=${match[2].toLowerCase()}` : path;
+function mediaPath(address: string): string | null {
+  const [, assetId, variant] = CUSTODY_IMAGE.exec(address) ?? [];
+
+  if (assetId === undefined) {
+    return null;
+  }
+
+  const path = `/api/media/${assetId.toLowerCase()}`;
+
+  return variant === undefined || variant === ""
+    ? path
+    : `${path}?variant=${variant.toLowerCase()}`;
 }
 
-export function custodyImageSource(src: unknown): string | null {
-  const path = custodyImagePath(src);
+function mediaSource(address: string): string | null {
+  const path = mediaPath(address);
+
   return path ? withAppBasePath(path) : null;
 }
 
-export function legacyCareImageSource(src: unknown): string | null {
-  if (typeof src !== "string") return null;
+const custodyPath = z.string().transform(mediaPath).catch(null);
+
+export const custodyImagePath = custodyPath.parse.bind(custodyPath);
+
+const custodyAddress = z.string().transform(mediaSource).catch(null);
+
+export const custodyImageSource = custodyAddress.parse.bind(custodyAddress);
+
+export function legacyCareImageSource(address: string): string | null {
   const configured = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  if (!configured) return null;
+
+  if (!configured) {
+    return null;
+  }
+
   try {
     const storage = new URL(configured);
-    const parsed = new URL(src);
+    const parsed = new URL(address);
+
     if (
       parsed.origin !== storage.origin ||
       parsed.username ||
@@ -36,12 +57,18 @@ export function legacyCareImageSource(src: unknown): string | null {
     ) {
       return null;
     }
+
     return parsed.href;
   } catch {
     return null;
   }
 }
 
-export function careImageSource(src: unknown): string | null {
-  return custodyImageSource(src) ?? legacyCareImageSource(src);
-}
+const careAddress = z
+  .string()
+  .transform(
+    (address) => mediaSource(address) ?? legacyCareImageSource(address),
+  )
+  .catch(null);
+
+export const careImageSource = careAddress.parse.bind(careAddress);

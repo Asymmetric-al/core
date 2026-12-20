@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import Events from "../../../../../../apps/admin/app/(app)/events/page-client";
+
 afterEach(cleanup);
-it("explains the unavailable event connection without fake metrics or attendees", () => {
+
+test("explains the unavailable event connection without fake metrics or attendees", () => {
   render(<Events />);
   expect(
     screen.getByRole("heading", { name: "Events is not connected yet" }),

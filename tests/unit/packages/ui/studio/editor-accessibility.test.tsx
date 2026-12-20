@@ -1,10 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import {
-  PdfEditor,
-  type PdfEditorRef,
-  ReactEmailStarterKitReference,
-} from "@asym/pdf-editor";
+import { PdfEditor, ReactEmailStarterKitReference } from "@asym/pdf-editor";
+import type { PdfEditorRef } from "@asym/pdf-editor";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -28,7 +25,11 @@ async function renderEditor() {
   );
   await waitFor(() => expect(reference?.editor).toBeDefined());
   const editor = reference?.editor;
-  if (!editor) throw new Error("Public editor did not become ready");
+
+  if (!editor) {
+    throw new Error("Public editor did not become ready");
+  }
+
   return editor;
 }
 
@@ -66,12 +67,14 @@ describe("editor accessibility boundary", () => {
 
   it("retains state-dependent attribute functions and explicitly supplied accessible names", async () => {
     const editor = await renderEditor();
+
     const attributes = vi.fn((state: typeof editor.state) => ({
       "data-content-size": String(state.doc.content.size),
       "aria-labelledby": "reviewed-editor-heading",
       "aria-label": "Explicit editor name",
       "aria-multiline": "false",
     }));
+
     await act(async () => {
       editor.setOptions({ editorProps: { attributes } });
       editor.commands.setContent("<p>More reviewed content</p>");
@@ -87,7 +90,7 @@ describe("editor accessibility boundary", () => {
       String(editor.state.doc.content.size),
     );
     expect(editor.options.editorProps.attributes).toBe(attributes);
-    expect(attributes).toHaveBeenCalled();
+    expect(attributes).toHaveBeenCalledWith(editor.state);
   });
 
   it("tells assistive tech when the editor is read-only", async () => {

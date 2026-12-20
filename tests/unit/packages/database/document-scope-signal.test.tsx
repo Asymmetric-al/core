@@ -1,20 +1,24 @@
 // @vitest-environment jsdom
+import type { JSDOM } from "jsdom";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    reloadDocument,
-    loadDocument: vi.fn(),
-  }),
-);
+declare const jsdom: JSDOM;
+
+const reloadDocument = vi.fn();
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SIGNAL_A = "session-a-signal-000001";
 const SIGNAL_B = "session-b-signal-000002";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TENANT,
@@ -22,13 +26,21 @@ const SCOPE = {
   addressPrefix: `/${TENANT}`,
   sessionSignal: SIGNAL_A,
 };
+
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
-const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
+const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+assert.isDefined(projectUrl);
+
+const SESSION_COOKIE = `sb-${new URL(projectUrl).hostname.split(".")[0]}-auth-token`;
 const SIGNAL = "asym-session";
 
 function signalFor(value: string | null) {
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
-  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
+
+  if (value !== null) {
+    jsdom.cookieJar.setCookieSync(`${SIGNAL}=${value}; path=/`, document.URL);
+  }
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
@@ -42,6 +54,7 @@ async function renderPage() {
     </mod.DocumentScopeProvider>,
   );
   expect(screen.getByText("rows of the first organization")).toBeTruthy();
+
   return mod;
 }
 
@@ -53,6 +66,21 @@ function returnToTab() {
 
 beforeEach(() => {
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   window.sessionStorage.clear();
@@ -62,10 +90,18 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
-    if (name) document.cookie = `${name}=; max-age=0; path=/`;
+
+    if (name) {
+      jsdom.cookieJar.setCookieSync(
+        `${name}=; max-age=0; path=/`,
+        document.URL,
+      );
+    }
   }
+
   window.history.replaceState(null, "", "/");
 });
 
@@ -73,7 +109,10 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
   it("a script-visible session cookie of another person beside the signal retires nothing: the signal alone is read", async () => {
     signalFor(SIGNAL_A);
     const json = JSON.stringify({ access_token: "t", user: { id: PERSON_B } });
-    document.cookie = `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`;
+    jsdom.cookieJar.setCookieSync(
+      `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`,
+      document.URL,
+    );
     await renderPage();
     returnToTab();
     expect(reloadDocument).not.toHaveBeenCalled();
@@ -86,7 +125,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     returnToTab();
     expect(mod.getDocumentScope()).toBeNull();
     expect(screen.queryByText("rows of the first organization")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("another tab's sign-out clears the signal, and the tab gives way on return", async () => {
@@ -94,7 +133,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     await renderPage();
     signalFor(null);
     returnToTab();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -113,7 +152,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
       );
       expect(mod.getDocumentScope()).toBeNull();
       expect(screen.queryByText("rows of the first organization")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -127,6 +166,6 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
       </mod.DocumentScopeProvider>,
     );
     expect(mod.getDocumentScope()).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });

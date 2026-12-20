@@ -7,8 +7,8 @@
     "dev": "next dev --hostname 127.0.0.1 --port 3092",
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1 --port 3092",
-    "typecheck": "next typegen && tsc --noEmit",
-    "lint": "node ../../tooling/quality/lint.mts --typed .",
+    "typecheck": "next typegen && node ../../tooling/quality/typecheck.mts --noEmit",
+    "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
     "test": "vitest run --config vitest.config.ts",
     "test:e2e": "playwright test --config playwright.config.ts",
     "lint:query": "node ../../node_modules/eslint/bin/eslint.js --config ../../tooling/quality/eslint-query.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 \"**/*.{ts,tsx}\""
@@ -23,16 +23,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@asym/eslint-config": "workspace:*",
     "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.64.1",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "eslint": "10.13.0",
     "tailwindcss": "4.3.3",
-    "typescript": "7.1.0-beta",
+    "typescript": "7.1.2",
     "vitest": "5.0.5"
   }
 }

@@ -1,6 +1,7 @@
 /**
  * #2308 spec r1 §4 C13 (signature sniffer) and C14 (key and extension helpers).
  */
+import { isText } from "../../../../../packages/auth/guards";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,29 +10,36 @@ import {
   isProfileImageType,
   matchesImageSignature,
   parseUploadPurpose,
-  type ProfileImageType,
 } from "../../../../../packages/api/src/upload/image";
+import type { ProfileImageType } from "../../../../../packages/api/src/upload/image";
 
-const bytes = (...values: Array<number | string>) =>
+const bytes = (...values: (number | string)[]) =>
   new Uint8Array(
     values.flatMap((value) =>
-      typeof value === "string" ? [...Buffer.from(value, "latin1")] : [value],
+      isText(value) ? [...Buffer.from(value, "latin1")] : [value],
     ),
   );
 
-const VALID: Record<ProfileImageType, Uint8Array[]> = {
+const VALID: Record<ProfileImageType, [Uint8Array, ...Uint8Array[]]> = {
   "image/jpeg": [bytes(0xff, 0xd8, 0xff, 0xe0), bytes(0xff, 0xd8, 0xff, 0xdb)],
-  "image/png": [bytes(0x89, "PNG\r\n\x1a\n", 0, 0, 0, 0x0d)],
+  "image/png": [bytes(0x89, "PNG\r\n\u001A\n", 0, 0, 0, 0x0d)],
   "image/gif": [bytes("GIF87a"), bytes("GIF89a", 1, 0)],
   "image/webp": [bytes("RIFF", 0x24, 0, 0, 0, "WEBPVP8 ")],
 };
+
 const INVALID: Record<ProfileImageType, Uint8Array[]> = {
-  "image/jpeg": [bytes(0xff, 0xd8, 0xfe), bytes(0x89, "PNG\r\n\x1a\n")],
-  "image/png": [bytes(0x89, "PNG\r\n\x1a"), bytes(0x89, "PNX\r\n\x1a\n")],
+  "image/jpeg": [bytes(0xff, 0xd8, 0xfe), bytes(0x89, "PNG\r\n\u001A\n")],
+  "image/png": [bytes(0x89, "PNG\r\n\u001A"), bytes(0x89, "PNX\r\n\u001A\n")],
   "image/gif": [bytes("GIF88a"), bytes("gif89a")],
   "image/webp": [bytes("RIFF", 0, 0, 0, 0, "WAVE"), bytes("RIFX0000WEBP")],
 };
-const TYPES = Object.keys(VALID) as ProfileImageType[];
+
+const TYPES: ProfileImageType[] = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+];
 
 describe("#2308 C13 image signature sniffer (B)", () => {
   it.each(TYPES)("accepts the %s signature", (type) => {
@@ -57,7 +65,7 @@ describe("#2308 C13 image signature sniffer (B)", () => {
   it.each(TYPES)("rejects empty and short buffers for %s", (type) => {
     expect(matchesImageSignature(new Uint8Array(), type)).toBe(false);
     const [sample] = VALID[type];
-    expect(matchesImageSignature(sample!.slice(0, 2), type)).toBe(false);
+    expect(matchesImageSignature(sample.slice(0, 2), type)).toBe(false);
   });
 
   it("needs the WEBP marker at offset 8, not just RIFF", () => {
@@ -88,7 +96,10 @@ describe("#2308 C14 key and extension helpers (B)", () => {
   });
 
   it("accepts only the four image types", () => {
-    for (const type of TYPES) expect(isProfileImageType(type)).toBe(true);
+    for (const type of TYPES) {
+      expect(isProfileImageType(type)).toBe(true);
+    }
+
     for (const type of [
       "",
       "text/plain",
@@ -115,12 +126,14 @@ describe("#2308 C14 key and extension helpers (B)", () => {
     const keys = new Set(
       Array.from({ length: 20 }, () => buildProfileImageKey(input)),
     );
+
     expect(keys.size).toBe(20);
   });
 
   it("only lets the two purposes through, so client path text never reaches the key", () => {
     expect(parseUploadPurpose("avatars")).toBe("avatars");
     expect(parseUploadPurpose("covers")).toBe("covers");
+
     for (const value of [
       null,
       "",

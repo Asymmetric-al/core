@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -7,10 +7,12 @@ test("responsive toolbar keeps column and export names when visible text is hidd
 }) => {
   const scope = page.locator("#toolbar-contracts");
   await page.setViewportSize({ width: 390, height: 844 });
+
   const columns = scope.getByRole("button", {
     name: "Toggle columns",
     exact: true,
   });
+
   await expect(columns).toBeVisible();
   await columns.focus();
   await columns.press("Enter");
@@ -34,21 +36,23 @@ test("responsive toolbar keeps column and export names when visible text is hidd
   await scope.getByRole("button", { name: "Clear search" }).click();
   await expect(search).toHaveValue("");
   await page.setViewportSize({ width: 700, height: 844 });
+
   const exportButton = scope.getByRole("button", {
     name: "Export table",
     exact: true,
   });
+
   await expect(exportButton).toBeVisible();
-  await expect(
-    exportButton.getByText("Export", { exact: true }),
-  ).not.toBeVisible();
+  await expect(exportButton.getByText("Export", { exact: true })).toBeHidden();
   await exportButton.click();
   await expect(scope.getByRole("status", { name: "Table exports" })).toHaveText(
     "1",
   );
+
   const axe = await new AxeBuilder({ page })
     .include("#toolbar-contracts")
     .analyze();
+
   expect(axe.violations).toEqual([]);
 });
 
@@ -64,10 +68,12 @@ test("actual mobile filter drawer keeps nested search, selection and focus usabl
     "Refine your results with filters",
   );
   await drawer.getByRole("combobox", { name: "People", exact: true }).click();
+
   const search = page.getByRole("combobox", {
     name: "Search people",
     exact: true,
   });
+
   await expect(search).toBeFocused();
   await search.fill("Ada");
   const ada = page.getByRole("option", { name: /^Ada/ });
@@ -77,9 +83,11 @@ test("actual mobile filter drawer keeps nested search, selection and focus usabl
   await expect(
     drawer.getByRole("combobox", { name: "People", exact: true }),
   ).toBeFocused();
+
   const axe = await new AxeBuilder({ page })
     .include('[data-slot="drawer-content"]')
     .analyze();
+
   expect(axe.violations).toEqual([]);
   await drawer.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(drawer).toBeHidden();

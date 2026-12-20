@@ -8,9 +8,11 @@ import {
   DataGridToolbarSpacer,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -25,7 +27,8 @@ import {
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { AlertTriangle, Search, Zap } from "lucide-react";
-import { type ReactNode, type Ref, useState } from "react";
+import { useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import {
   automationRecentRuns,
@@ -51,6 +54,7 @@ const STATUS_BADGE_VARIANTS = {
 
 function RuleStatusBadge({ rule }: { rule: MissionControlAutomationRuleDto }) {
   const status = resolveMissionControlAutomationLifecycle(rule).displayStatus;
+
   return (
     <Badge
       className="shrink-0"
@@ -62,18 +66,21 @@ function RuleStatusBadge({ rule }: { rule: MissionControlAutomationRuleDto }) {
 }
 
 /** Sort order for Status: rules needing repair first, then by how live. */
-const STATUS_SORT_RANK: Record<string, number> = {
-  Invalid: 0,
-  Active: 1,
-  Ready: 2,
-  Paused: 3,
-  Draft: 4,
-  Disabled: 5,
-};
+const STATUS_SORT_RANK = new Map<string, number>([
+  ["Invalid", 0],
+  ["Active", 1],
+  ["Ready", 2],
+  ["Paused", 3],
+  ["Draft", 4],
+  ["Disabled", 5],
+]);
+
+const UNKNOWN_STATUS_SORT_RANK = 6;
 
 function statusSortRank(rule: MissionControlAutomationRuleDto): number {
   const status = resolveMissionControlAutomationLifecycle(rule).displayStatus;
-  return STATUS_SORT_RANK[status] ?? STATUS_SORT_RANK.Disabled! + 1;
+
+  return STATUS_SORT_RANK.get(status) ?? UNKNOWN_STATUS_SORT_RANK;
 }
 
 function RuleRecentRuns({
@@ -84,6 +91,7 @@ function RuleRecentRuns({
   className?: string;
 }) {
   const recent = automationRecentRuns(rule);
+
   return (
     <div className={className ?? "flex min-w-0 flex-col gap-0.5"}>
       <span
@@ -107,16 +115,17 @@ function RuleRecentRuns({
 function RuleIdentity({ rule }: { rule: MissionControlAutomationRuleDto }) {
   const title = automationRuleTitle(rule.name);
   const repair = automationRepairNote(rule);
+
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="truncate text-sm font-medium text-foreground">
+      <span className="text-sm font-medium text-foreground wrap-anywhere md:truncate">
         {title}
       </span>
-      {title !== rule.name ? (
-        <span className="truncate font-mono text-xs text-muted-foreground">
+      {title === rule.name ? null : (
+        <span className="font-mono text-xs text-muted-foreground wrap-anywhere md:truncate">
           {rule.name}
         </span>
-      ) : null}
+      )}
       {repair ? (
         <div className="mt-1 flex flex-col gap-0.5 text-xs">
           <p className="text-destructive">{repair.problem}</p>
@@ -214,7 +223,7 @@ const COLUMNS: DataGridColumnDef<MissionControlAutomationRuleDto>[] = [
   },
 ];
 
-const RULE_SORT_LABELS: Record<string, string> = {
+const RULE_SORT_LABELS = {
   "recentRuns:desc": "Most failures first",
   "status:asc": "Status: needs repair first",
   "status:desc": "Status: disabled first",
@@ -222,12 +231,12 @@ const RULE_SORT_LABELS: Record<string, string> = {
   "rule:desc": "Rule: Z–A",
   "runMode:desc": "Runs automatically first",
   "runMode:asc": "Runs after staff review first",
-};
+} satisfies Record<string, string>;
 
 /** Header sorts a wide screen can set, labelled if a phone shows them. */
-const RULE_EXTRA_SORT_LABELS: Record<string, string> = {
+const RULE_EXTRA_SORT_LABELS = {
   "recentRuns:asc": "Fewest failures first",
-};
+} satisfies Record<string, string>;
 
 /** Failing rules first; ties keep the saved order (newest change first). */
 const DEFAULT_RULE_SORT: SortingState = [{ id: "recentRuns", desc: true }];
@@ -305,7 +314,10 @@ function rulesEmptyContent({
   isBlocked: boolean;
   isLoading: boolean;
 }) {
-  if (isLoading) return <RulesLoadingState />;
+  if (isLoading) {
+    return <RulesLoadingState />;
+  }
+
   if (isBlocked) {
     return (
       <RulesEmptyState
@@ -315,6 +327,7 @@ function rulesEmptyContent({
       />
     );
   }
+
   if (allRuleCount === 0) {
     return (
       <RulesEmptyState
@@ -324,6 +337,7 @@ function rulesEmptyContent({
       />
     );
   }
+
   return (
     <RulesEmptyState
       description="No rules match this filter."
@@ -331,6 +345,21 @@ function rulesEmptyContent({
       title="No matching automation rules"
     />
   );
+}
+
+function formatRuleCountLabel(
+  rowCount: number,
+  allRuleCount: number,
+): string | null {
+  if (rowCount === 0) {
+    return null;
+  }
+
+  if (rowCount === allRuleCount) {
+    return `${allRuleCount} ${allRuleCount === 1 ? "rule" : "rules"}`;
+  }
+
+  return `${rowCount} of ${allRuleCount} rules`;
 }
 
 export function AutomationRulesGrid({
@@ -358,6 +387,7 @@ export function AutomationRulesGrid({
 }) {
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_RULE_SORT);
   const rows = isBlocked || isLoading ? [] : filteredRules;
+
   const table = useTable({
     features: dataGridFeatures,
     // No pager: every rule renders (the paginated row model would
@@ -369,12 +399,8 @@ export function AutomationRulesGrid({
     state: { sorting },
     onSortingChange: setSorting,
   });
-  const countLabel =
-    rows.length === 0
-      ? null
-      : rows.length === allRuleCount
-        ? `${allRuleCount} ${allRuleCount === 1 ? "rule" : "rules"}`
-        : `${rows.length} of ${allRuleCount} rules`;
+
+  const countLabel = formatRuleCountLabel(rows.length, allRuleCount);
 
   return (
     <div className="flex flex-col gap-3">
@@ -383,7 +409,7 @@ export function AutomationRulesGrid({
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className="scroll-mt-4 text-lg font-semibold outline-none"
+          className="scroll-mt-16 text-lg font-semibold outline-none"
         >
           Automation rules
         </h2>

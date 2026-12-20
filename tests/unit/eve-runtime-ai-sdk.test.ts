@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const runtimeRoot = path.resolve(
   import.meta.dirname,
@@ -96,13 +97,20 @@ function runOfflineFixture(scenario: string) {
     {
       cwd: runtimeRoot,
       env: { PATH: process.env.PATH },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
     },
   );
-  if (result.error) throw result.error;
+
+  if (result.error) {
+    throw result.error;
+  }
+
   expect(result.status, result.stderr).toBe(0);
-  return JSON.parse(result.stdout);
+
+  return z
+    .looseObject({ text: z.string(), fetchCalls: z.number() })
+    .parse(JSON.parse(result.stdout));
 }
 
 describe("AI SDK compatibility with Eve's offline model", () => {

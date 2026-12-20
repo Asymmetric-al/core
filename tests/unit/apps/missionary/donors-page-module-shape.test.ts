@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 const donorsDir = new URL("apps/missionary/app/donors/", root);
@@ -13,6 +13,7 @@ const donorsDir = new URL("apps/missionary/app/donors/", root);
 describe("missionary Partners page module shape", () => {
   it("keeps the route default export as the public interface without blocking Instant Navigation", () => {
     const page = readRepoFile("apps/missionary/app/donors/page.tsx");
+
     const client = readRepoFile(
       "apps/missionary/app/donors/donors-page-client.tsx",
     );
@@ -46,7 +47,7 @@ describe("missionary Partners page module shape", () => {
     );
 
     for (const name of donorFiles) {
-      const source = readFileSync(new URL(name, donorsDir), "utf8");
+      const source = readFileSync(new URL(name, donorsDir), "utf-8");
       expect(source, name).not.toContain('"use no memo"');
     }
   });
@@ -55,6 +56,7 @@ describe("missionary Partners page module shape", () => {
     const donorFiles = readdirSync(donorsDir).filter((name) =>
       /\.(tsx|ts)$/.test(name),
     );
+
     const adapterFiles = [
       "donors-page-client.tsx",
       "donors-page-content.tsx",
@@ -70,7 +72,7 @@ describe("missionary Partners page module shape", () => {
     ];
 
     for (const name of donorFiles) {
-      const source = readFileSync(new URL(name, donorsDir), "utf8");
+      const source = readFileSync(new URL(name, donorsDir), "utf-8");
       expect(source, name).not.toMatch(/useLiveQuery/);
       expect(source, name).not.toMatch(/getMissionaryScopedDonorCollections/);
       expect(source, name).not.toMatch(/buildMissionaryDonorRows/);
@@ -79,6 +81,7 @@ describe("missionary Partners page module shape", () => {
     const viewHook = readRepoFile(
       "apps/missionary/app/donors/use-donors-page-view.tsx",
     );
+
     expect(viewHook).toMatch(
       /import\s+\{[^}]*useMissionaryDonorRows[^}]*\}\s+from\s+"@asym\/database\/hooks"/,
     );
@@ -130,12 +133,15 @@ describe("missionary Partners page module shape", () => {
     const states = readRepoFile(
       "apps/missionary/app/donors/donors-page-states.tsx",
     );
+
     const roster = readRepoFile(
       "apps/missionary/app/donors/donors-page-roster.tsx",
     );
+
     const stats = readRepoFile(
       "apps/missionary/app/donors/donors-page-stats.tsx",
     );
+
     const dialogs = readRepoFile(
       "apps/missionary/app/donors/donors-page-dialogs.tsx",
     );
@@ -161,12 +167,15 @@ describe("missionary Partners page module shape", () => {
     const detail = readRepoFile(
       "apps/missionary/app/donors/donors-page-detail.tsx",
     );
+
     const overview = readRepoFile(
       "apps/missionary/app/donors/donors-page-detail-overview.tsx",
     );
+
     const contact = readRepoFile(
       "apps/missionary/app/donors/donors-page-detail-contact.tsx",
     );
+
     const recurring = readRepoFile(
       "apps/missionary/app/donors/donors-page-detail-recurring.tsx",
     );

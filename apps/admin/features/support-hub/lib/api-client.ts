@@ -1,4 +1,5 @@
 "use client";
+
 import { ownApiFetch } from "@asym/database/own-api";
 import { toast } from "sonner";
 
@@ -8,50 +9,65 @@ import {
   isUnknownOutcome,
   readRefusalError,
   RefusedWrite,
-  UnknownOutcomeError,
   unreadAnswer,
   writeRoute,
   writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
+import type { RouteBody } from "@/features/mission-control/route-answer";
 
-export class SupportWriteHeld extends UnknownOutcomeError {}
+import { SupportWriteHeldError } from "./support-write-held-error";
 
-export function isSupportWriteHeld(error: unknown): error is SupportWriteHeld {
-  return error instanceof SupportWriteHeld;
+export { SupportWriteHeldError } from "./support-write-held-error";
+
+export function isSupportWriteHeld(
+  error: unknown,
+): error is SupportWriteHeldError {
+  return error instanceof SupportWriteHeldError;
 }
 
 export class SupportApiError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly routeAnswered = false,
-  ) {
+  readonly status: number;
+
+  readonly routeAnswered: boolean;
+
+  constructor(message: string, status: number, routeAnswered = false) {
     super(message);
     this.name = "SupportApiError";
+    this.status = status;
+    this.routeAnswered = routeAnswered;
   }
 }
 
-export function isSupportNotFoundError(error: unknown): boolean {
-  if (error instanceof SupportApiError) {
-    return error.status === 404 && error.routeAnswered;
+export function isSupportNotFoundError(cause: unknown): boolean {
+  if (cause instanceof SupportApiError) {
+    return cause.status === 404 && cause.routeAnswered;
   }
+
   return (
-    error instanceof RefusedWrite &&
-    error.status === 404 &&
-    readRefusalError(error.payload) !== null
+    cause instanceof RefusedWrite &&
+    cause.status === 404 &&
+    readRefusalError(cause.payload) !== null
   );
 }
 
-export function supportWriteFailure(error: unknown, fallback: string): string {
-  return isUnknownOutcome(error) || error instanceof RefusedWrite
-    ? error.message
+export function supportWriteFailure(cause: unknown, fallback: string): string {
+  return isUnknownOutcome(cause) || cause instanceof RefusedWrite
+    ? cause.message
     : fallback;
 }
 
-export function toastSupportWriteFailure(error: unknown, fallback: string) {
-  const message = supportWriteFailure(error, fallback);
-  if (isUnknownOutcome(error)) toast.warning(message);
-  else toast.error(message);
+export function toastSupportWriteFailure(cause: unknown, fallback: string) {
+  const message = supportWriteFailure(cause, fallback);
+
+  if (isUnknownOutcome(cause)) {
+    toast.warning(message);
+  } else {
+    toast.error(message);
+  }
+}
+
+export interface SupportReadOutcome {
+  readonly isError: boolean;
 }
 
 export const supportApiQueryDefaults = {
@@ -72,6 +88,7 @@ export async function supportApiGet<Schema extends z.ZodType>(
   signal?: AbortSignal,
 ): Promise<z.output<Schema>> {
   let response: Response;
+
   try {
     response = await ownApiFetch(path, {
       headers: { accept: "application/json" },
@@ -80,7 +97,9 @@ export async function supportApiGet<Schema extends z.ZodType>(
   } catch {
     throw new SupportApiError(UNREAD, 0);
   }
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const said = readRefusalError(payload);
     throw new SupportApiError(
@@ -89,12 +108,17 @@ export async function supportApiGet<Schema extends z.ZodType>(
       said !== null,
     );
   }
+
   const parsed = schema.safeParse(payload);
-  if (!parsed.success) throw new SupportApiError(UNREAD, response.status);
+
+  if (!parsed.success) {
+    throw new SupportApiError(UNREAD, response.status);
+  }
+
   return parsed.data;
 }
 
-function sendWrite(path: string, method: WriteMethod, body?: unknown) {
+function sendWrite(path: string, method: WriteMethod, body?: RouteBody) {
   return () =>
     ownApiFetch(path, {
       method,
@@ -109,7 +133,7 @@ function sendWrite(path: string, method: WriteMethod, body?: unknown) {
 export function supportApiWrite<Schema extends z.ZodType>(
   path: string,
   method: WriteMethod,
-  body: unknown,
+  body: RouteBody,
   schema: Schema,
 ): Promise<z.output<Schema>> {
   return writeRoute(sendWrite(path, method, body), schema, {
@@ -121,7 +145,7 @@ export function supportApiWrite<Schema extends z.ZodType>(
 export function supportApiWriteNoContent(
   path: string,
   method: WriteMethod,
-  body?: unknown,
+  body?: RouteBody,
 ): Promise<void> {
   return writeRouteNoContent(sendWrite(path, method, body), {
     refused: REFUSED,

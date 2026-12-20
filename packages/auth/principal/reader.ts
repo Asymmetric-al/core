@@ -1,9 +1,14 @@
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { isObjectValue } from "../guards";
+
 import type { AssignmentReader, AssignmentRow } from "./types";
 
 export interface AssignmentRpcClient {
-  rpc(
+  readonly rpc: (
     fn: "current_user_assignments",
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 export class AssignmentReaderError extends Error {
@@ -13,42 +18,99 @@ export class AssignmentReaderError extends Error {
   }
 }
 
+type AssignmentRowCandidate = {
+  readonly id?: unknown;
+  readonly user_id?: unknown;
+  readonly tenant_id?: unknown;
+  readonly role?: unknown;
+  readonly staff_role?: unknown;
+  readonly is_tenant_admin?: unknown;
+  readonly updated_at?: unknown;
+};
+
+function isRowCandidate(value: unknown): value is AssignmentRowCandidate {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isAssignmentRow(value: unknown): value is AssignmentRow {
+  if (!isRowCandidate(value)) {
+    return false;
+  }
+
+  const {
+    id,
+    user_id: userId,
+    tenant_id: tenantId,
+    role: membershipRole,
+    staff_role: staffRole,
+    is_tenant_admin: isTenantAdmin,
+    updated_at: updatedAt,
+  } = value;
+
+  return (
+    typeof id === "string" &&
+    typeof userId === "string" &&
+    typeof tenantId === "string" &&
+    typeof membershipRole === "string" &&
+    (staffRole === null || typeof staffRole === "string") &&
+    typeof isTenantAdmin === "boolean" &&
+    typeof updatedAt === "string"
+  );
+}
+
+function isAssignmentRowArray(value: unknown): value is AssignmentRow[] {
+  return Array.isArray(value) && value.every(isAssignmentRow);
+}
+
 export function createRpcAssignmentReader(
-  client: AssignmentRpcClient,
+  client: SupabaseClient<Database> | AssignmentRpcClient,
 ): AssignmentReader {
   return {
     async listActiveAssignments() {
-      const { data, error } = await client.rpc("current_user_assignments");
-      if (error) {
+      const { data, error } =
+        "from" in client
+          ? await client.rpc("current_user_assignments")
+          : await client.rpc("current_user_assignments");
+
+      const failed = Boolean(error);
+
+      if (failed) {
         throw new AssignmentReaderError("current_user_assignments failed", {
           cause: error,
         });
       }
-      if (!Array.isArray(data)) {
+
+      if (!isAssignmentRowArray(data)) {
         throw new AssignmentReaderError(
           "current_user_assignments returned a non-array result",
         );
       }
-      return data as AssignmentRow[];
+
+      return data;
     },
   };
 }
 
-export function withReadErrorCause(reader: AssignmentReader): {
+export interface ReadErrorCapture {
   readonly reader: AssignmentReader;
-  readonly readError: () => unknown;
-} {
-  let readError: unknown;
+  readonly readError: () => object | undefined;
+}
+
+export function withReadErrorCause(reader: AssignmentReader): ReadErrorCapture {
+  let readError: object | undefined;
+
   return {
     reader: {
       async listActiveAssignments() {
         try {
           return await reader.listActiveAssignments();
         } catch (error) {
-          readError =
+          const cause =
             error instanceof AssignmentReaderError && error.cause !== undefined
               ? error.cause
               : error;
+
+          readError = isObjectValue(cause) ? cause : undefined;
           throw error;
         }
       },

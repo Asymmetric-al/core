@@ -6,19 +6,25 @@ const {
   browserSessionIntegration,
   addIntegration,
   captureRouterTransitionStart,
-  clientEnv,
-  runtimeEnvFlags,
 } = vi.hoisted(() => ({
-  init: vi.fn(),
+  init: vi.fn<
+    (
+      options: ReturnType<
+        typeof import("../../../../packages/lib/monitoring/sentry-policy").getSentryCompatibilityOptions
+      > & {
+        tracesSampleRate?: number;
+        replaysOnErrorSampleRate?: number;
+        replaysSessionSampleRate?: number;
+      },
+    ) => void
+  >(),
   replayIntegration: vi.fn(() => ({ name: "Replay" })),
   browserSessionIntegration: vi.fn(() => ({ name: "BrowserSession" })),
   addIntegration: vi.fn(),
   captureRouterTransitionStart: vi.fn(),
-  clientEnv: { NEXT_PUBLIC_SENTRY_DSN: "https://public@example.invalid/1" },
-  runtimeEnvFlags: { NODE_ENV: "production" },
 }));
 
-vi.mock("@asym/env", () => ({ clientEnv, runtimeEnvFlags }));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Loading each app initializer must expose integration registration and router handoff without starting Replay or sending events under the fixture DSN.
 vi.mock("@sentry/nextjs", () => ({
   init,
   replayIntegration,
@@ -32,7 +38,6 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("SENTRY_DSN", "https://public@example.invalid/1");
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://public@example.invalid/1");
-  clientEnv.NEXT_PUBLIC_SENTRY_DSN = "https://public@example.invalid/1";
   init.mockClear();
   replayIntegration.mockClear();
   browserSessionIntegration.mockClear();
@@ -84,17 +89,46 @@ const appInitializers = [
     load: async () => {
       const { initSentry } =
         await import("../../../../packages/lib/monitoring/sentry");
+
       initSentry();
     },
   },
 ];
+
+type InitOptions = Parameters<typeof init>[0];
+
+function checkDonorPolicy(options: InitOptions | undefined) {
+  expect(replayIntegration).not.toHaveBeenCalled();
+  expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
+  expect(options).not.toHaveProperty("replaysSessionSampleRate");
+}
+
+function checkBrowserPolicy(name: string, options: InitOptions | undefined) {
+  if (!name.endsWith("browser")) {
+    return;
+  }
+
+  expect(browserSessionIntegration).toHaveBeenCalledWith({
+    lifecycle: "route",
+  });
+
+  if (name === "donor browser") {
+    checkDonorPolicy(options);
+
+    return;
+  }
+
+  expect(replayIntegration).toHaveBeenCalledOnce();
+  expect(options?.replaysOnErrorSampleRate).toBe(1);
+  expect(options?.replaysSessionSampleRate).toBe(0.1);
+}
 
 describe("Sentry collection and compatibility policy", () => {
   it.each(appInitializers)(
     "keeps $name from enabling new sensitive collection",
     async ({ name, load }) => {
       await load();
-      expect(init).toHaveBeenCalledTimes(1);
+      expect(init).toHaveBeenCalledOnce();
       const options = init.mock.calls[0]?.[0];
       expect(options?.dataCollection).toMatchObject({
         userInfo: false,
@@ -120,20 +154,9 @@ describe("Sentry collection and compatibility policy", () => {
       expect(options?.profileSessionSampleRate).toBe(0);
       expect(options).not.toHaveProperty("sendDefaultPii");
       expect(options).not.toHaveProperty("profilesSampleRate");
-      if (name.endsWith("browser")) {
-        expect(browserSessionIntegration).toHaveBeenCalledWith({
-          lifecycle: "route",
-        });
-      }
-      if (name === "donor browser") {
-        expect(replayIntegration).not.toHaveBeenCalled();
-        expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
-        expect(options).not.toHaveProperty("replaysSessionSampleRate");
-      } else if (name.endsWith("browser")) {
-        expect(replayIntegration).toHaveBeenCalledTimes(1);
-        expect(options?.replaysOnErrorSampleRate).toBe(1);
-        expect(options?.replaysSessionSampleRate).toBe(0.1);
-      }
+
+      checkBrowserPolicy(name, options);
+
       expect(options?.tracesSampleRate).toBe(0.1);
     },
   );
@@ -141,15 +164,20 @@ describe("Sentry collection and compatibility policy", () => {
   it("does not initialize application telemetry when DSNs are absent", async () => {
     vi.stubEnv("SENTRY_DSN", "");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
     for (const { name, load } of appInitializers) {
-      if (name !== "shared monitoring") await load();
+      if (name !== "shared monitoring") {
+        await load();
+      }
     }
+
     expect(init).not.toHaveBeenCalled();
     expect(replayIntegration).not.toHaveBeenCalled();
   });
 
   it("without a DSN the missionary browser still hands each navigation to Sentry and installs nothing", async () => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
     const client =
       await import("../../../../apps/missionary/instrumentation-client");
 

@@ -43,12 +43,16 @@ describe("shared Base UI Number Field", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(input).toHaveProperty("value", "1.5");
     const form = screen.getByRole("form", { name: "Amount form" });
-    if (!(form instanceof HTMLFormElement)) throw new Error("Expected form");
+
+    if (!(form instanceof HTMLFormElement)) {
+      throw new TypeError("Expected form");
+    }
+
     expect(new FormData(form).get("amount")).toBe("1.5");
   });
 
   it("supports empty values and caller state classes without coercing empty to zero", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <NumberField defaultValue={12} onValueChange={onValueChange}>
         <NumberFieldInput

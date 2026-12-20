@@ -33,33 +33,14 @@ interface SaveViewDialogProps {
   editingView?: SupportSavedView | null;
 }
 
-/**
- * Names the active inbox filter and saves it through
- * `useSaveSupportSavedView` (the saved-views route); the mutation
- * invalidates the support query cache, so the saved-views bar updates on
- * its own.
- */
-export function SaveViewDialog({
-  open,
-  onOpenChange,
-  routeState,
-  editingView,
-}: SaveViewDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        {/* The popup unmounts while closed and the key follows the target
-            view, so the form re-initializes from props on every open without
-            a reset effect. */}
-        <SaveViewForm
-          key={editingView?.id ?? "new"}
-          onOpenChange={onOpenChange}
-          routeState={routeState}
-          editingView={editingView}
-        />
-      </DialogContent>
-    </Dialog>
-  );
+const VIEW_SCOPES = ["personal", "workspace"] as const;
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .slice(0, 60);
 }
 
 function SaveViewForm({
@@ -70,6 +51,7 @@ function SaveViewForm({
   const { access } = useSupportSavedViews();
   const saveSavedView = useSaveSupportSavedView();
   const [name, setName] = React.useState(editingView?.name ?? "");
+
   const [scope, setScope] = React.useState<"personal" | "workspace">(
     editingView?.scope ?? "personal",
   );
@@ -82,9 +64,14 @@ function SaveViewForm({
     if (trimmed.length === 0) {
       setNameError("Enter a view name.");
       nameRef.current?.focus();
+
       return;
     }
-    if (scope === "workspace" && !access.canManageAll) return;
+
+    if (scope === "workspace" && !access.canManageAll) {
+      return;
+    }
+
     try {
       await saveSavedView.mutateAsync({
         id: editingView?.id,
@@ -131,7 +118,10 @@ function SaveViewForm({
         className="contents"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!saveSavedView.isPending) void handleSave();
+
+          if (!saveSavedView.isPending) {
+            handleSave().catch(globalThis.reportError);
+          }
         }}
       >
         <div className="flex flex-col gap-4 py-2">
@@ -158,13 +148,22 @@ function SaveViewForm({
             </FieldError>
           </div>
           <div className="space-y-2">
-            <Label id="support-save-view-scope">Scope</Label>
+            <p
+              id="support-save-view-scope"
+              className="text-sm leading-none font-medium"
+            >
+              Scope
+            </p>
             <RadioGroup
               aria-labelledby="support-save-view-scope"
               value={scope}
-              onValueChange={(next) =>
-                setScope(next as "personal" | "workspace")
-              }
+              onValueChange={(next) => {
+                const nextScope = VIEW_SCOPES.find((option) => option === next);
+
+                if (nextScope) {
+                  setScope(nextScope);
+                }
+              }}
             >
               <div className="flex items-center gap-2">
                 <RadioGroupItem value="personal" id="scope-personal" />
@@ -176,7 +175,7 @@ function SaveViewForm({
                   id="scope-workspace"
                   disabled={!access.canManageAll}
                   aria-describedby={
-                    !access.canManageAll ? "workspace-scope-reason" : undefined
+                    access.canManageAll ? undefined : "workspace-scope-reason"
                   }
                 />
                 <Label htmlFor="scope-workspace">Whole workspace</Label>
@@ -213,10 +212,31 @@ function SaveViewForm({
   );
 }
 
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+/**
+ * Names the active inbox filter and saves it through
+ * `useSaveSupportSavedView` (the saved-views route); the mutation
+ * invalidates the support query cache, so the saved-views bar updates on
+ * its own.
+ */
+export function SaveViewDialog({
+  open,
+  onOpenChange,
+  routeState,
+  editingView,
+}: SaveViewDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {/* The popup unmounts while closed and the key follows the target
+            view, so the form re-initializes from props on every open without
+            a reset effect. */}
+        <SaveViewForm
+          key={editingView?.id ?? "new"}
+          onOpenChange={onOpenChange}
+          routeState={routeState}
+          editingView={editingView}
+        />
+      </DialogContent>
+    </Dialog>
+  );
 }

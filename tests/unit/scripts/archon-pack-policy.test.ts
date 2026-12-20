@@ -18,6 +18,7 @@ const MATERIALS = `/srv/core-factory/runs/${RUN}/materials`;
 const VIEW = `/srv/core-factory/views/${RUN}/micaiah`;
 const CONTROL_FILE = "/srv/core-factory/control/core-factory.json";
 const CHECK_TOOL = "mcp__core-check__run_check";
+
 const REPO_CHECK = {
   workspaceRoot: ISSUE,
   workspaceDirectory: REPO,
@@ -48,21 +49,35 @@ type Links = Record<string, string>;
 /** A realpath over a fixed tree: `links` maps a symlink path to its target. */
 function realpathOver(existing: string[] = EXISTING, links: Links = {}) {
   const present = new Set<string>(["/"]);
+
   for (const entry of existing) {
-    for (let at = entry; at !== "/"; at = posix.dirname(at)) present.add(at);
+    for (let at = entry; at !== "/"; at = posix.dirname(at)) {
+      present.add(at);
+    }
   }
+
   return (target: string): string => {
     let resolved = target;
+
     for (let hops = 0; hops < 40; hops += 1) {
+      const current = resolved;
+
       const link = Object.keys(links).find(
         (candidate) =>
-          resolved === candidate || resolved.startsWith(`${candidate}/`),
+          current === candidate || current.startsWith(`${candidate}/`),
       );
-      if (!link) break;
+
+      if (!link) {
+        break;
+      }
+
       resolved = links[link] + resolved.slice(link.length);
     }
-    if (!present.has(resolved))
+
+    if (!present.has(resolved)) {
       throw Object.assign(new Error(`ENOENT: ${target}`), { code: "ENOENT" });
+    }
+
     return resolved;
   };
 }
@@ -73,12 +88,17 @@ function realpathOver(existing: string[] = EXISTING, links: Links = {}) {
  */
 function lstatOver(existing: string[] = EXISTING, links: Links = {}) {
   const realpath = realpathOver(existing, links);
+
   return (target: string) => {
-    if (Object.hasOwn(links, target))
+    if (Object.hasOwn(links, target)) {
       return { isSymbolicLink: () => true, isDirectory: () => false };
+    }
+
     const real = realpath(target);
+
     const directory =
       real === "/" || existing.some((entry) => entry.startsWith(`${real}/`));
+
     return { isSymbolicLink: () => false, isDirectory: () => directory };
   };
 }
@@ -126,7 +146,7 @@ type Options = {
   cwd?: unknown;
   realpath?: (target: string) => string;
   /** `null` leaves lstat out of the call entirely. */
-  lstat?: ((target: string) => unknown) | null;
+  lstat?: ReturnType<typeof lstatOver> | null;
 };
 
 function decideFor(
@@ -181,7 +201,7 @@ describe("decide: trusted run context", () => {
   });
 
   it("denies a run context that records no version", () => {
-    const context: Record<string, unknown> = runContext();
+    const context: Partial<ReturnType<typeof runContext>> = runContext();
     delete context.v;
     expect(
       decideFor(
@@ -223,11 +243,13 @@ describe("decide: trusted run context", () => {
   });
 
   it("denies a node whose role is not a factory role", () => {
-    const context = runContext();
-    (context.nodes as Record<string, unknown>).rogue = {
-      role: "mallory",
-      read: [REPO],
+    const base = runContext();
+
+    const context = {
+      ...base,
+      nodes: { ...base.nodes, rogue: { role: "mallory", read: [REPO] } },
     };
+
     expect(
       decideFor(
         "rogue",
@@ -275,7 +297,7 @@ describe("decide: StructuredOutput result channel", () => {
 });
 
 describe("decide: role tool lists", () => {
-  const expectedTools: Record<string, string[]> = {
+  const expectedTools = {
     samson: ["Read", "Grep", "Glob", "TodoWrite"],
     ezra: ["Read", "Grep", "Glob", "TodoWrite", "Write", "Edit", CHECK_TOOL],
     bezalel: [
@@ -299,11 +321,13 @@ describe("decide: role tool lists", () => {
       Object.fromEntries(
         Object.entries(table).map(([role, tools]) => [role, [...tools].sort()]),
       );
+
     expect(sorted(ROLE_TOOLS)).toEqual(sorted(expectedTools));
   });
 
   const editable = `${REPO}/apps/admin/page.tsx`;
-  const toolInputs: Record<string, unknown> = {
+
+  const toolInputs = {
     Read: { file_path: editable },
     Grep: { pattern: "donation", path: REPO },
     Glob: { pattern: "**/*.ts", path: REPO },
@@ -337,34 +361,39 @@ describe("decide: role tool lists", () => {
   });
 
   // The reason the policy gives for each tool it grants.
-  const grantReason: Record<string, string> = {
-    Read: "allowed root",
-    Grep: "allowed root",
-    Glob: "allowed root",
-    TodoWrite: "planning",
-    Write: "assigned path",
-    Edit: "assigned path",
-    NotebookEdit: "assigned path",
-    [CHECK_TOOL]: "qualified check executor",
-  };
+  const grantReason = new Map(
+    Object.entries({
+      Read: "allowed root",
+      Grep: "allowed root",
+      Glob: "allowed root",
+      TodoWrite: "planning",
+      Write: "assigned path",
+      Edit: "assigned path",
+      NotebookEdit: "assigned path",
+      [CHECK_TOOL]: "qualified check executor",
+    }),
+  );
 
-  const cases = Object.entries(expectedTools).flatMap(([role, tools]) =>
-    Object.keys(toolInputs).map((tool) => ({
-      role,
-      tool,
-      granted: tools.includes(tool),
-    })),
+  const cases = Object.entries(expectedTools).flatMap(
+    ([role, tools]: [string, string[]]) =>
+      Object.entries(toolInputs).map(([tool, input]) => ({
+        input,
+        role,
+        tool,
+        granted: tools.includes(tool),
+      })),
   );
 
   it.each(cases)(
     "$role using $tool is granted: $granted",
-    ({ role, tool, granted }) => {
-      const result = decideFor("node", tool, toolInputs[tool], {
+    ({ role, tool, granted, input }) => {
+      const result = decideFor("node", tool, input, {
         context: openNode(role),
       });
+
       expect(result).toEqual(
         granted
-          ? { decision: "allow", reason: grantReason[tool] }
+          ? { decision: "allow", reason: grantReason.get(tool) }
           : deny(`${role} may not use ${tool}`),
       );
     },
@@ -388,8 +417,16 @@ describe("decide: check executor tool", () => {
   });
 
   it("denies the check tool to Samson even with a check workspace", () => {
-    const context = runContext();
-    (context.nodes.scope as Record<string, unknown>).check = REPO_CHECK;
+    const base = runContext();
+
+    const context = {
+      ...base,
+      nodes: {
+        ...base.nodes,
+        scope: { ...base.nodes.scope, check: REPO_CHECK },
+      },
+    };
+
     expect(
       decideFor("scope", CHECK_TOOL, { command: ["bun", "test"] }, { context }),
     ).toEqual(deny(`samson may not use ${CHECK_TOOL}`));
@@ -570,6 +607,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/apps/config.json`]: CONTROL_FILE,
     });
+
     expect(
       decideFor(
         "build",
@@ -586,6 +624,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/control`]: "/srv/core-factory/control",
     });
+
     expect(
       decideFor(
         "build",
@@ -600,6 +639,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       "/srv/shortcut": `${REPO}/apps`,
     });
+
     expect(
       decideFor(
         "build",
@@ -616,6 +656,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/packages/api/src/linked.ts`]: `${REPO}/apps/admin/page.tsx`,
     });
+
     expect(
       decideFor(
         "build",
@@ -654,6 +695,7 @@ describe("decide: Git metadata", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/apps/notes.txt`]: `${REPO}/.git/config`,
     });
+
     expect(
       decideFor(
         "build",
@@ -835,8 +877,16 @@ describe("decide: write globs", () => {
   });
 
   it("denies a write for a node with no write roots", () => {
-    const context = runContext();
-    context.nodes.define.write = undefined as never;
+    const base = runContext();
+
+    const context = {
+      ...base,
+      nodes: {
+        ...base.nodes,
+        define: { ...base.nodes.define, write: undefined },
+      },
+    };
+
     expect(
       decideFor(
         "define",
@@ -881,9 +931,11 @@ describe("decide: write globs", () => {
   it("denies creating a new file whose parent symlink escapes the write root", () => {
     const context = runContext();
     context.nodes.build.write = [{ root: REPO, globs: ["**"] }];
+
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/packages/api/out`]: "/srv/core-factory/control",
     });
+
     expect(
       decideFor(
         "build",
@@ -931,6 +983,7 @@ describe("decide: write globs", () => {
     const lstat = () => {
       throw Object.assign(new Error("EACCES"), { code: "EACCES" });
     };
+
     expect(
       decideFor(
         "build",
@@ -980,9 +1033,11 @@ describe("decide: write globs", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/packages/api/src`]: "/srv/core-factory/control",
     });
+
     const lstat = lstatOver(EXISTING, {
       [`${REPO}/packages/api/src`]: "/srv/core-factory/control",
     });
+
     expect(
       decideFor(
         "build",

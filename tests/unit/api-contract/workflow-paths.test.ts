@@ -1,19 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
+import { isObject } from "../helpers/workflow-values";
 import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/api-contract.yml";
 const JOB = "api-contract";
 
 const workflow = loadWorkflowDocument(WORKFLOW);
-const triggers = workflow.on as Record<string, unknown>;
+const triggers = workflow.on;
 
 describe("api-contract, a required check on develop, reports on every pull request and in the merge queue", () => {
   it("runs on every pull request: the pull_request trigger has no filter", () => {
+    assert(isObject(triggers));
     expect(Object.keys(triggers)).toContain("pull_request");
-    const filters = Object.keys(
-      (triggers.pull_request ?? {}) as Record<string, unknown>,
-    );
+
+    assert("pull_request" in triggers);
+    const filters = Object.keys(triggers.pull_request ?? {});
+
     expect(
       filters,
       `${WORKFLOW} on.pull_request filters by ${filters.join(", ")}; GitHub never reports a required check on the pull requests a branch, path or activity-type filter skips, so they wait forever`,
@@ -21,6 +24,7 @@ describe("api-contract, a required check on develop, reports on every pull reque
   });
 
   it("runs in the merge queue", () => {
+    assert(isObject(triggers));
     expect(
       Object.keys(triggers),
       `${WORKFLOW} has no merge_group trigger, so a merge queue entry waits for a required check that never runs`,

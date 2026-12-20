@@ -8,9 +8,11 @@ import {
   DataGridToolbarSpacer,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -85,7 +87,9 @@ export function summarizeWorkflowRuns(
     runs.filter((run) =>
       (STATE_BUCKETS[bucket] as readonly string[]).includes(run.state),
     ).length;
+
   const known = Object.values(STATE_BUCKETS).flat() as readonly string[];
+
   return {
     inProgress: inBucket("inProgress"),
     waitingOnStaff: inBucket("waitingOnStaff"),
@@ -96,6 +100,7 @@ export function summarizeWorkflowRuns(
 }
 
 export type WorkflowStatusFilter = "all" | "urgent" | StateBucket;
+
 type StatusFilter = WorkflowStatusFilter;
 
 const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
@@ -109,6 +114,10 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   failedOrStopped: "Failed or stopped",
 };
 
+function isStatusFilter(value: string): value is WorkflowStatusFilter {
+  return Object.hasOwn(STATUS_FILTER_LABELS, value);
+}
+
 /**
  * A `?status=` value as a filter; anything unknown lists every run. An own
  * key check, not `in`: "constructor" or "__proto__" are keys of every
@@ -117,9 +126,7 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
 export function parseWorkflowStatusFilter(
   value: string | null | undefined,
 ): WorkflowStatusFilter {
-  return value && Object.hasOwn(STATUS_FILTER_LABELS, value)
-    ? (value as WorkflowStatusFilter)
-    : "all";
+  return value && isStatusFilter(value) ? value : "all";
 }
 
 /**
@@ -134,8 +141,14 @@ export function isUrgentWorkflowRun(
 }
 
 function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
-  if (filter === "all") return true;
-  if (filter === "urgent") return isUrgentWorkflowRun(run);
+  if (filter === "all") {
+    return true;
+  }
+
+  if (filter === "urgent") {
+    return isUrgentWorkflowRun(run);
+  }
+
   return (STATE_BUCKETS[filter] as readonly string[]).includes(run.state);
 }
 
@@ -153,21 +166,51 @@ export function workflowRecordHref(
   subjectId: string,
 ): string | null {
   const id = encodeURIComponent(subjectId);
+
   switch (subjectType) {
-    case "donation":
+    case "donation": {
       return `/contributions?gift=${id}`;
-    case "donor":
+    }
+
+    case "donor": {
       return `/crm?donor=${id}`;
-    case "support_conversation_move":
+    }
+
+    case "support_conversation_move": {
       return `/support?id=${id}`;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
+}
+
+/** Staff names for the record types workflows dispatch today. */
+const RECORD_LABELS = new Map([
+  ["email_inbound_message", "Inbound email"],
+  ["support_conversation_move", "Support conversation"],
+  ["support_bulk_move_retry", "Support bulk move"],
+  ["stripe_raw_event", "Stripe event"],
+  ["donation_saga_outbox", "Donation processing"],
+]);
+
+function recordLabel(subjectType: string) {
+  const known = RECORD_LABELS.get(subjectType);
+
+  if (known) {
+    return known;
+  }
+
+  const words = subjectType.replaceAll("_", " ");
+
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function RecordName({ run }: { run: WorkflowSummaryRow }) {
   const href = workflowRecordHref(run.subjectType, run.subjectId);
   const label = recordLabel(run.subjectType);
+
   return href ? (
     <Link
       href={href}
@@ -176,24 +219,8 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
       {label}
     </Link>
   ) : (
-    <>{label}</>
+    label
   );
-}
-
-/** Staff names for the record types workflows dispatch today. */
-const RECORD_LABELS: Record<string, string> = {
-  email_inbound_message: "Inbound email",
-  support_conversation_move: "Support conversation",
-  support_bulk_move_retry: "Support bulk move",
-  stripe_raw_event: "Stripe event",
-  donation_saga_outbox: "Donation processing",
-};
-
-function recordLabel(subjectType: string) {
-  const known = RECORD_LABELS[subjectType];
-  if (known) return known;
-  const words = subjectType.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**
@@ -227,16 +254,22 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   completed: 6,
 };
 
+function isWorkflowRunState(state: string): state is WorkflowRunState {
+  return Object.hasOwn(STATE_RANK, state);
+}
+
 export function workflowStateRank(state: string): number {
-  return Object.hasOwn(STATE_RANK, state)
-    ? STATE_RANK[state as WorkflowRunState]
+  return isWorkflowRunState(state)
+    ? STATE_RANK[state]
     : Object.keys(STATE_RANK).length;
 }
 
 const RECORD_ID_HEAD = 8;
 const RECORD_ID_TAIL = 4;
+
 /** The short form ("donation…4200") is head + ellipsis + tail long. */
 const RECORD_ID_SHORT_LENGTH = RECORD_ID_HEAD + 1 + RECORD_ID_TAIL;
+
 /** Shorten only when it saves at least this many characters. */
 const RECORD_ID_MIN_SAVING = 8;
 
@@ -260,16 +293,21 @@ export function shortWorkflowRecordId(id: string): string {
  */
 function WorkflowRecordId({ id }: { id: string }) {
   const short = shortWorkflowRecordId(id);
-  if (short === id) return <span className="font-mono">{id}</span>;
+
+  if (short === id) {
+    return <span className="font-mono">{id}</span>;
+  }
+
   const copy = () => {
     const written =
       navigator.clipboard?.writeText(id) ??
       Promise.reject(new Error("Clipboard unavailable"));
-    void written.then(
-      () => toast.success("Record ID copied"),
-      () => toast.error("Couldn't copy to the clipboard."),
-    );
+
+    written
+      .then(() => toast.success("Record ID copied"))
+      .catch(() => toast.error("Couldn't copy to the clipboard."));
   };
+
   return (
     <span className="inline-flex items-center gap-0.5 align-middle">
       <span className="font-mono">{short}</span>
@@ -297,52 +335,67 @@ function WorkflowRecordId({ id }: { id: string }) {
 
 /** A state the client does not know yet still renders, as itself. */
 export function workflowStateTone(state: string): StateTone {
-  return Object.hasOwn(STATE_TONES, state)
-    ? STATE_TONES[state as WorkflowRunState]
+  return isWorkflowRunState(state)
+    ? STATE_TONES[state]
     : {
         variant: "secondary",
         label: state.replaceAll("_", " "),
       };
 }
 
-const WORKFLOW_LABELS: Record<string, string> = {
-  "donations/saga.recovery.requested": "Gift recovery",
-  "giving/stripe-event.process.requested": "Payment update",
-  "email/inbound-email.process.requested": "Incoming email",
-  "workflows/smoke.requested": "Workflow connection check",
-};
-const AREA_LABELS: Record<string, string> = {
-  donations: "Contributions",
-  giving: "Giving",
-  email: "Email",
-  support: "Support",
-};
-const ERROR_LABELS: Record<string, string> = {
-  workflow_dispatch_failed: "Could not start the workflow",
-  workflow_execution_failed: "Workflow could not finish",
-};
-function identifierLabel(labels: Record<string, string>, value: string) {
-  return Object.hasOwn(labels, value) ? labels[value] : value;
+const WORKFLOW_LABELS = new Map([
+  ["donations/saga.recovery.requested", "Gift recovery"],
+  ["giving/stripe-event.process.requested", "Payment update"],
+  ["email/inbound-email.process.requested", "Incoming email"],
+  ["workflows/smoke.requested", "Workflow connection check"],
+]);
+
+const AREA_LABELS = new Map([
+  ["donations", "Contributions"],
+  ["giving", "Giving"],
+  ["email", "Email"],
+  ["support", "Support"],
+]);
+
+const ERROR_LABELS = new Map([
+  ["workflow_dispatch_failed", "Could not start the workflow"],
+  ["workflow_execution_failed", "Workflow could not finish"],
+]);
+
+function identifierLabel(labels: ReadonlyMap<string, string>, value: string) {
+  return labels.get(value) ?? value;
 }
+
 function WorkflowName({ name }: { name: string }) {
   const label = identifierLabel(WORKFLOW_LABELS, name);
+
   return (
     <span title={name}>
       {label}
-      {label !== name ? <span className="sr-only"> ({name})</span> : null}
+      {label === name ? null : <span className="sr-only"> ({name})</span>}
     </span>
   );
 }
+
 function WorkflowError({ code }: { code: string }) {
   const label = identifierLabel(ERROR_LABELS, code);
+
   return (
     <span className="flex min-w-0 flex-col">
       <span>{label}</span>
-      {label !== code ? (
+      {label === code ? null : (
         <span className="font-mono text-xs">{code}</span>
-      ) : null}
+      )}
     </span>
   );
+}
+
+function attentionRank(run: WorkflowSummaryRow): number {
+  if (isUrgentWorkflowRun(run)) {
+    return 0;
+  }
+
+  return heldRunNextStep(run) === null ? 2 : 1;
 }
 
 const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
@@ -391,6 +444,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
     ),
     cell: ({ row }) => {
       const tone = workflowStateTone(row.original.state);
+
       return (
         <span className="flex min-w-0 flex-col items-start gap-1">
           <Badge variant={tone.variant}>{tone.label}</Badge>
@@ -439,13 +493,13 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
   {
     id: "attention",
     // Urgent first, then runs waiting on an administrator, then the rest.
-    accessorFn: (row) =>
-      isUrgentWorkflowRun(row) ? 0 : heldRunNextStep(row) ? 1 : 2,
+    accessorFn: attentionRank,
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Attention" />
     ),
     cell: ({ row }) => {
       const nextStep = heldRunNextStep(row.original);
+
       if (isUrgentWorkflowRun(row.original)) {
         return (
           <span className="flex min-w-0 flex-col items-start gap-1">
@@ -456,6 +510,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
           </span>
         );
       }
+
       if (nextStep) {
         return (
           <span className="flex min-w-0 flex-col items-start gap-1">
@@ -466,6 +521,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
           </span>
         );
       }
+
       return <span className="text-sm text-muted-foreground">None</span>;
     },
     size: 220,
@@ -477,6 +533,7 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
   const tone = workflowStateTone(run.state);
   const urgent = isUrgentWorkflowRun(run);
   const nextStep = heldRunNextStep(run);
+
   return (
     <Item variant="outline" size="sm" render={<div />}>
       <ItemContent className="min-w-0 gap-2">
@@ -519,7 +576,7 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
   );
 }
 
-const WORKFLOW_SORT_LABELS: Record<string, string> = {
+const WORKFLOW_SORT_LABELS = {
   "attention:asc": "Urgent first",
   "state:asc": "Status: needs staff first",
   "state:desc": "Status: completed first",
@@ -531,7 +588,7 @@ const WORKFLOW_SORT_LABELS: Record<string, string> = {
   "workflowName:desc": "Workflow: Z–A",
 };
 
-const WORKFLOW_EXTRA_SORT_LABELS: Record<string, string> = {
+const WORKFLOW_EXTRA_SORT_LABELS = {
   "attention:desc": "Urgent last",
   "record:asc": "Record: A–Z",
   "record:desc": "Record: Z–A",
@@ -555,11 +612,13 @@ export function WorkflowSummariesTable({
   const [sorting, setSorting] = useState<SortingState>([
     { id: "attention", desc: false },
   ]);
+
   const [search, setSearch] = useState("");
   const [localStatus, setLocalStatus] = useState<StatusFilter>("all");
   const status = controlledStatus ?? localStatus;
   const setStatus = onStatusChange ?? setLocalStatus;
   const query = search.trim().toLowerCase();
+
   const rows = summaries.filter(
     (run) =>
       matchesStatus(run, status) &&
@@ -568,7 +627,9 @@ export function WorkflowSummariesTable({
           .toLowerCase()
           .includes(query)),
   );
+
   const filtered = query !== "" || status !== "all";
+
   const table = useTable({
     features: dataGridFeatures,
     // No pager: every row renders (the paginated row model would
@@ -618,13 +679,11 @@ export function WorkflowSummariesTable({
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              {(Object.keys(STATUS_FILTER_LABELS) as StatusFilter[]).map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {STATUS_FILTER_LABELS[value]}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(STATUS_FILTER_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </>

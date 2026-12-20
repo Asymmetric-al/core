@@ -6,133 +6,31 @@
  * AL-2677 WP4b PR 9 the GraphQL reads. The other injected error paths live in
  * the Acceptance (P) suite.
  */
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { assert, beforeEach, describe, expect, it } from "vitest";
+import { isRecord } from "../../../packages/api/src/shared/json-coerce";
 import { GET } from "../../../packages/api/src/donations";
+import {
+  callerHeaders,
+  offlineCaller,
+  tenantId as T,
+} from "../../../packages/api/tests/unit/offline-supabase";
 import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../scripts/verify/field-policy-census.mjs";
-import { membershipsForRole } from "../../fixtures/auth-memberships";
-
-import type * as AuthModule from "../../../packages/auth/context";
-import type { AuthContext } from "../../../packages/auth/context";
+import { jsonObjectSchema } from "../../../packages/database/types/json";
+import type { JsonObject } from "../../../packages/database/types/json";
 
 const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
-type Row = Record<string, unknown>;
-const s = vi.hoisted(() => ({
-  auth: null as unknown,
-  tables: new Map<string, Row[]>(),
-  requests: [] as URL[],
-  methods: [] as string[],
-  rpcBodies: [] as Array<{ fn: string; body: Record<string, unknown> }>,
-  /** Makes every donations request fail with develop's real PGRST200 body. */
-  failDonations: false,
-  failLinks: false,
-}));
+const donations: JsonObject[] = [];
+const requests: URL[] = [];
+const rpcBodies: JsonObject[] = [];
+let hasDonor = false;
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-vi.mock("@asym/database/supabase/admin", () => {
-  /** Serves `s.tables` by path; an object Accept header means `.single()`. */
-  const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    s.requests.push(url);
-    s.methods.push(init?.method ?? "GET");
-    if (s.failDonations && url.pathname.endsWith("/donations")) {
-      const message =
-        "Could not find a relationship between 'donations' and 'profiles' in the schema cache";
-      return Response.json(
-        { code: "PGRST200", message, details: null },
-        { status: 400 },
-      );
-    }
-    if (s.failLinks && url.pathname.endsWith("/account_links")) {
-      return Response.json(
-        {
-          code: "57014",
-          message: "canceling statement due to statement timeout",
-          details: null,
-        },
-        { status: 500 },
-      );
-    }
-    const table = url.pathname.split("/").pop()!;
-    if (url.pathname.endsWith("/rpc/donor_own_donations")) {
-      const parsedBody =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as Record<string, unknown>)
-          : {};
-      s.rpcBodies.push({ fn: "donor_own_donations", body: parsedBody });
-      const hasDonor = (s.tables.get("donors") ?? []).length > 0;
-      return Response.json(hasDonor ? (s.tables.get("donations") ?? []) : []);
-    }
-    if (table === "field_policies") {
-      const recordType = url.searchParams
-        .get("record_type")
-        ?.replace(/^eq\./, "");
-      const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
-      const matched = POLICY_ROWS.filter(
-        (r: Record<string, unknown>) =>
-          (!recordType || r.record_type === recordType) &&
-          (!surface || r.surface === surface),
-      );
-      return Response.json(matched);
-    }
-    let rows = s.tables.get(table) ?? [];
-    for (const [param, rawVal] of url.searchParams.entries()) {
-      if (rawVal.startsWith("in.(") && rawVal.endsWith(")")) {
-        const values = rawVal
-          .slice(4, -1)
-          .split(",")
-          .map((v) => v.replace(/^"|"$/g, ""));
-        rows = rows.filter((row) => values.includes(String(row[param] ?? "")));
-      } else if (
-        (table === "account_links" || table === "donors") &&
-        rawVal.startsWith("eq.")
-      ) {
-        const expected = rawVal.slice(3);
-        rows = rows.filter(
-          (row) => !(param in row) || String(row[param] ?? "") === expected,
-        );
-      }
-    }
-    const accept = new Headers(init?.headers).get("accept") ?? "";
-    const one = accept.includes("vnd.pgrst.object");
-    if (one && rows.length !== 1) {
-      return Response.json(
-        { code: "PGRST116", message: "not one row", details: null },
-        { status: 406 },
-      );
-    }
-    return Response.json(one ? rows[0] : rows);
-  };
-  const client = createClient("http://postgrest.test", "service-key", {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: fetchStub },
-  });
-  return { getAdminClient: () => ({ client, error: null }) };
-});
-vi.mock(
-  "../../../packages/api/src/shared/request-session-client",
-  async (orig) => {
-    const actual = await orig<Record<string, unknown>>();
-    const { getAdminClient } = await import("@asym/database/supabase/admin");
-    return {
-      ...actual,
-      createRequestSessionClient: async () => getAdminClient().client,
-    };
-  },
-);
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-
-const T = "tenant-a";
 const date = "2026-10-24T00:00:00.000Z";
+
 const profile = (id: string, role: string) => ({
   id,
   tenant_id: T,
@@ -145,6 +43,7 @@ const profile = (id: string, role: string) => ({
   created_at: date,
   updated_at: date,
 });
+
 const missionary = {
   id: "missionary-1",
   tenant_id: T,
@@ -152,66 +51,83 @@ const missionary = {
   created_at: date,
   updated_at: date,
 };
-const donation = (id: string, donor: Row) => ({
+
+const donation = (id: string, donor: typeof profiled) => ({
   id,
   tenant_id: T,
   donor_id: donor.id,
   missionary_id: missionary.id,
   amount: 2500,
+  refund_amount: 0,
   currency: "usd",
   status: "completed",
   created_at: date,
   donor,
   missionary,
 });
+
 const profiled = { id: "donor-1", profile: profile("profile-d", "donor") };
 
-const as = (profileId: string, role: string): AuthContext => {
-  const memberships = membershipsForRole(role, T);
-  const first = memberships[0]!;
-  return {
-    userId: profileId,
-    email: null,
-    tenantId: T,
-    role: role as AuthContext["role"],
-    memberships,
-    assignment: {
-      assignmentId: `assignment-${profileId}`,
-      userId: profileId,
-      tenantId: T,
-      membershipRole: first.role,
-      staffRole: first.staffRole,
-      isTenantAdmin: first.isTenantAdmin,
-      revision: "rev-1",
-    },
-    profileId,
-    isAuthenticated: true,
-  };
-};
 const rest = (method: "GET") =>
   new NextRequest("http://localhost/api/donations", {
     method,
-    headers: { authorization: "Bearer test-token" },
+    headers: callerHeaders("donor"),
   });
+
 beforeEach(() => {
-  s.tables.clear();
-  s.requests.length = 0;
-  s.methods.length = 0;
-  s.failDonations = false;
-  s.failLinks = false;
+  donations.length = 0;
+  requests.length = 0;
+  rpcBodies.length = 0;
+  hasDonor = false;
+
+  offlineCaller(
+    async (url, request) => {
+      requests.push(url);
+
+      if (url.pathname === "/rest/v1/rpc/donor_own_donations") {
+        assert.equal(request.method, "POST");
+        rpcBodies.push(jsonObjectSchema.parse(await request.json()));
+
+        return Response.json(hasDonor ? donations : []);
+      }
+
+      assert.equal(url.pathname, "/rest/v1/field_policies");
+      assert.equal(request.method, "GET");
+
+      const recordType = url.searchParams
+        .get("record_type")
+        ?.replace(/^eq\./, "");
+
+      assert.include(["donations", "missionaries"], recordType);
+      assert.equal(url.searchParams.get("surface"), "eq.donor");
+
+      return Response.json(
+        POLICY_ROWS.filter(
+          (row: { record_type: string; surface: string }) =>
+            row.record_type === recordType && row.surface === "donor",
+        ),
+      );
+    },
+    { role: "donor" },
+  );
 });
 
 describe("#2269 REST /api/donations (U)", () => {
   it("GET returns the nested donor shape via caller-token donor_own_donations and projects donations.status through field_policies (C7; A10)", async () => {
-    s.auth = as("profile-d", "donor");
-    s.tables.set("account_links", [{ party_id: "party-d" }]);
-    s.tables.set("donors", [{ id: profiled.id }]);
-    s.tables.set("donations", [donation("g1", profiled)]);
+    hasDonor = true;
+    donations.push(donation("g1", profiled));
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      donations: Array<Record<string, unknown>>;
+
+    const body: unknown = await res.json();
+
+    const worker = {
+      id: missionary.id,
+      tenant_id: T,
+      bio: null,
+      profile: { id: missionary.profile.id, avatar_url: null },
     };
+
     expect(body).toEqual({
       donations: [
         expect.objectContaining({
@@ -222,45 +138,50 @@ describe("#2269 REST /api/donations (U)", () => {
           amount: 2500,
           currency: "usd",
           donor: profiled,
-          missionary: expect.objectContaining({
-            id: missionary.id,
-            tenant_id: T,
-            bio: null,
-            profile: { id: missionary.profile.id, avatar_url: null },
-          }),
         }),
       ],
     });
-    expect("status" in body.donations[0]!).toBe(false);
+
+    if (!isRecord(body) || !Array.isArray(body.donations)) {
+      throw new TypeError("Expected donations");
+    }
+
+    const first: unknown = body.donations[0];
+
+    if (!isRecord(first)) {
+      throw new TypeError("Expected a donation");
+    }
+
+    expect(first.missionary).toEqual(expect.objectContaining(worker));
+    expect("status" in first).toBe(false);
     expect(
-      s.requests.some((u) => u.pathname.endsWith("/rpc/donor_own_donations")),
+      requests.some((u) => u.pathname.endsWith("/rpc/donor_own_donations")),
     ).toBe(true);
   });
 
   it("GET preserves limit=0, caps limit at SQL INT max, and rejects out-of-range offset with 400 (B2)", async () => {
-    s.auth = as("profile-d", "donor");
-    s.tables.set("donors", [{ id: profiled.id }]);
-    s.tables.set("donations", []);
-    s.rpcBodies.length = 0;
+    hasDonor = true;
 
     const zeroRes = await GET(
       new NextRequest("http://localhost/api/donations?limit=0&offset=0", {
         method: "GET",
-        headers: { authorization: "Bearer test-token" },
+        headers: callerHeaders("donor"),
       }),
     );
+
     expect(zeroRes.status).toBe(200);
-    expect(s.rpcBodies.at(-1)?.body).toEqual({ p_limit: 0, p_offset: 0 });
+    expect(rpcBodies.at(-1)).toEqual({ p_limit: 0, p_offset: 0 });
 
     const cappedRes = await GET(
       new NextRequest(
         "http://localhost/api/donations?limit=999999999999&offset=5",
-        { method: "GET", headers: { authorization: "Bearer test-token" } },
+        { method: "GET", headers: callerHeaders("donor") },
       ),
     );
+
     expect(cappedRes.status).toBe(200);
-    expect(s.rpcBodies.at(-1)?.body).toEqual({
-      p_limit: 2147483647,
+    expect(rpcBodies.at(-1)).toEqual({
+      p_limit: 2_147_483_647,
       p_offset: 5,
     });
 
@@ -268,17 +189,47 @@ describe("#2269 REST /api/donations (U)", () => {
       const badRes = await GET(
         new NextRequest(
           `http://localhost/api/donations?limit=10&offset=${badOffset}`,
-          { method: "GET", headers: { authorization: "Bearer test-token" } },
+          { method: "GET", headers: callerHeaders("donor") },
         ),
       );
+
       expect(badRes.status, `offset=${badOffset}`).toBe(400);
     }
   });
 
   it("GET returns { donations: [] } when the profile has no donor row", async () => {
-    s.auth = as("profile-d", "donor");
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ donations: [] });
+    await expect(res.json()).resolves.toEqual({ donations: [] });
   });
+
+  it.each([
+    { name: "a gift whose amount is text", change: { amount: "2500" } },
+    {
+      name: "a gift without its refunded amount",
+      change: { refund_amount: undefined },
+    },
+    { name: "a gift without its currency", change: { currency: null } },
+    {
+      name: "a gift that belongs to another organization",
+      change: { tenant_id: "tenant-b" },
+    },
+  ])(
+    "GET answers 500 and returns no gift when the database answers $name",
+    async ({ change }) => {
+      hasDonor = true;
+      donations.push(donation("g1", profiled), {
+        ...donation("g2", profiled),
+        ...change,
+      });
+
+      const res = await GET(rest("GET"));
+
+      const body: unknown = await res.json();
+
+      expect(res.status).toBe(500);
+      expect(body).toMatchObject({ error: "Failed to load donations" });
+      expect(body).not.toHaveProperty("donations");
+    },
+  );
 });

@@ -1,9 +1,9 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -25,11 +25,11 @@ const WRITES = (table: string) => [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: anon reads none of the six content tables, under the role",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let as: ReturnType<typeof asRole>;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       as = asRole(db, {});
@@ -48,6 +48,7 @@ describe.skipIf(!ADMIN_URL)(
           {},
           `select id from public.${table} limit 1`,
         );
+
         expect(read.code, read.message).toBe("42501");
       },
     );
@@ -70,7 +71,9 @@ describe.skipIf(!ADMIN_URL)(
           where grantee = 'anon' and table_schema = 'public' and table_name = any($1)`,
         [CLOSED],
       );
+
       expect(grants.rows).toEqual([]);
+
       const policies = await db.query<{ table: string; policy: string }>(
         `select tablename as table, policyname as policy
            from pg_policies
@@ -78,6 +81,7 @@ describe.skipIf(!ADMIN_URL)(
             and ('anon' = any(roles) or 'public' = any(roles))`,
         [CLOSED],
       );
+
       expect(policies.rows).toEqual([]);
     });
   },

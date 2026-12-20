@@ -1,4 +1,5 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 const SSR_TIME_THRESHOLD_MS = 500;
 
@@ -18,12 +19,13 @@ export function recordSSRTiming(route: string, duration: number) {
     duration,
     timestamp: Date.now(),
     memoryUsage:
-      typeof process !== "undefined"
-        ? process.memoryUsage?.().heapUsed
-        : undefined,
+      typeof process === "undefined"
+        ? undefined
+        : process.memoryUsage?.().heapUsed,
   };
 
   metricsBuffer.push(metric);
+
   if (metricsBuffer.length > MAX_BUFFER_SIZE) {
     metricsBuffer.shift();
   }
@@ -46,7 +48,9 @@ export function getAverageSSRTime(route?: string) {
     ? metricsBuffer.filter((m) => m.route === route)
     : metricsBuffer;
 
-  if (filtered.length === 0) return 0;
+  if (filtered.length === 0) {
+    return 0;
+  }
 
   return filtered.reduce((sum, m) => sum + m.duration, 0) / filtered.length;
 }
@@ -55,7 +59,7 @@ export function getSlowRoutes(threshold = SSR_TIME_THRESHOLD_MS) {
   const routeTimes = new Map<string, number[]>();
 
   for (const metric of metricsBuffer) {
-    const times = routeTimes.get(metric.route) || [];
+    const times = routeTimes.get(metric.route) ?? [];
     times.push(metric.duration);
     routeTimes.set(metric.route, times);
   }
@@ -89,6 +93,7 @@ export function withSSRTiming<T>(
   }
 
   recordSSRTiming(route, performance.now() - start);
+
   return Promise.resolve(result);
 }
 

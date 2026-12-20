@@ -19,11 +19,8 @@ import { toast } from "sonner";
 
 import { LABEL_BADGE_VARIANTS } from "./label-badge-variants";
 import { useSaveSupportLabel } from "../../hooks/use-support-mutations";
-import {
-  SUPPORT_LABEL_TONES,
-  type SupportLabel,
-  type SupportLabelTone,
-} from "../../types/label";
+import { SUPPORT_LABEL_TONES } from "../../types/label";
+import type { SupportLabel, SupportLabelTone } from "../../types/label";
 
 interface LabelFormProps {
   /** When set, the form edits an existing label; otherwise it creates one. */
@@ -41,6 +38,7 @@ const TONE_LABELS: Record<SupportLabelTone, string> = {
   emerald: "Green",
   violet: "Violet",
 };
+
 const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
   zinc: "bg-muted-foreground",
   blue: "bg-info",
@@ -49,6 +47,14 @@ const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
   emerald: "bg-success",
   violet: "bg-chart-3",
 };
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
 
 /**
  * Label form used by `<LabelManagerDialog />` and the Labels settings panel.
@@ -64,18 +70,22 @@ export function LabelForm({
 }: LabelFormProps) {
   const saveLabel = useSaveSupportLabel();
   const [name, setName] = React.useState(label?.name ?? "");
+
   const [description, setDescription] = React.useState(
     label?.description ?? "",
   );
+
   const [tone, setTone] = React.useState<SupportLabelTone>(
     label?.tone ?? "zinc",
   );
 
   const nameRef = React.useRef<HTMLInputElement>(null);
+
   const hasChanges =
     name !== (label?.name ?? "") ||
     description !== (label?.description ?? "") ||
     tone !== (label?.tone ?? "zinc");
+
   React.useEffect(() => {
     onStateChange?.({ hasChanges, isSaving: saveLabel.isPending });
   }, [onStateChange, hasChanges, saveLabel.isPending]);
@@ -90,8 +100,10 @@ export function LabelForm({
     if (trimmedName.length === 0) {
       setNameError("Enter a label name.");
       nameRef.current?.focus();
+
       return;
     }
+
     try {
       await saveLabel.mutateAsync({
         id: label?.id,
@@ -115,7 +127,10 @@ export function LabelForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!saveLabel.isPending) void handleSave();
+
+        if (!saveLabel.isPending) {
+          handleSave().catch(globalThis.reportError);
+        }
       }}
       className="flex flex-col gap-3"
     >
@@ -156,7 +171,10 @@ export function LabelForm({
             const next = SUPPORT_LABEL_TONES.find(
               (option) => option === values[0],
             );
-            if (next) setTone(next);
+
+            if (next) {
+              setTone(next);
+            }
           }}
           spacing={2}
           size="sm"
@@ -165,6 +183,7 @@ export function LabelForm({
         >
           {SUPPORT_LABEL_TONES.map((option) => {
             const isActive = option === tone;
+
             return (
               <ToggleGroupItem
                 key={option}
@@ -213,12 +232,4 @@ export function LabelForm({
       </div>
     </form>
   );
-}
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
 }

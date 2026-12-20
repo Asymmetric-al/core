@@ -12,7 +12,7 @@ export type CrmOwnerRead = {
 const timestamp = z.iso.datetime({ offset: true });
 
 function fraction(value: string) {
-  return value.match(/\.(\d+)/)?.[1]?.replace(/0+$/, "") ?? "";
+  return /\.(\d+)/.exec(value)?.[1]?.replace(/0+$/, "") ?? "";
 }
 
 function isNewer(candidate: string | null, baseline: string | null) {
@@ -24,7 +24,9 @@ function isNewer(candidate: string | null, baseline: string | null) {
   ) {
     return false;
   }
+
   const delta = Date.parse(candidate) - Date.parse(baseline);
+
   return delta === 0 ? fraction(candidate) > fraction(baseline) : delta > 0;
 }
 
@@ -43,9 +45,11 @@ export function resolveCrmOwnerRead(
   previous: CrmOwnerRead | undefined,
 ): CrmOwnerRead | undefined {
   let owner = row ? gridOwnerRead(row) : previous;
+
   if (row && previous && isNewer(previous.updatedAt, row.updatedAt)) {
     owner = previous;
   }
+
   if (
     donor &&
     (!owner ||
@@ -61,5 +65,6 @@ export function resolveCrmOwnerRead(
       assignedMissionaryName: donor.missionaryName ?? null,
     };
   }
+
   return owner;
 }

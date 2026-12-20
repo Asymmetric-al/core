@@ -62,9 +62,18 @@ export function nextPartnerLinkStep(
     isLoadingMore: boolean;
   },
 ): PartnerLinkStep {
-  if (list.isLoading || list.hasError) return "wait";
-  if (loadedIds.includes(partnerId)) return "open";
-  if (list.isLoadingMore) return "wait";
+  if (list.isLoading || list.hasError) {
+    return "wait";
+  }
+
+  if (loadedIds.includes(partnerId)) {
+    return "open";
+  }
+
+  if (list.isLoadingMore) {
+    return "wait";
+  }
+
   return list.hasMore ? "load-more" : "missing";
 }
 
@@ -74,36 +83,46 @@ export function applyDonorsStatFilter(
   const nextFilters = createDefaultDonorsFilters();
 
   switch (filterType) {
-    case "atRisk":
+    case "atRisk": {
       return {
         ...nextFilters,
         statusFilter: "At Risk",
         selectedDonorId: null,
       };
-    case "activePledge":
+    }
+
+    case "activePledge": {
       return {
         ...nextFilters,
         pledgeFilter: "Active",
         selectedDonorId: null,
       };
-    case "lapsed":
+    }
+
+    case "lapsed": {
       return {
         ...nextFilters,
         statusFilter: "Lapsed",
         selectedDonorId: null,
       };
-    case "new":
+    }
+
+    case "new": {
       return {
         ...nextFilters,
         statusFilter: "New",
         selectedDonorId: null,
       };
-    case "needsAttention":
+    }
+
+    case "needsAttention": {
       return {
         ...nextFilters,
         statusFilter: "Needs Attention",
         selectedDonorId: null,
       };
+    }
+
     default: {
       const exhaustive: never = filterType;
       throw new Error(`Unhandled donors stat filter: ${String(exhaustive)}`);
@@ -175,6 +194,7 @@ export function getDonorCallHref(
   }
 
   const number = donor.phone?.trim() || donor.mobile?.trim();
+
   if (!number) {
     return null;
   }
@@ -191,6 +211,7 @@ export function getDonorEmailHref(
   }
 
   const value = email?.trim();
+
   if (!value) {
     return null;
   }
@@ -201,7 +222,10 @@ export function getDonorEmailHref(
 export function getDonorCallUnavailableReason(
   donor: Pick<Donor, "phone" | "mobile" | "is_anonymous">,
 ): string | null {
-  if (donor.is_anonymous) return "Anonymous partners can’t be called";
+  if (donor.is_anonymous) {
+    return "Anonymous partners can’t be called";
+  }
+
   return getDonorCallHref(donor) ? null : "No phone number on file";
 }
 
@@ -209,40 +233,42 @@ export function getDonorEmailUnavailableReason(
   email: string | null | undefined,
   isAnonymous = false,
 ): string | null {
-  if (isAnonymous) return "Anonymous partners can’t be emailed";
+  if (isAnonymous) {
+    return "Anonymous partners can’t be emailed";
+  }
+
   return getDonorEmailHref(email) ? null : "No email address on file";
 }
 
 export function createDonorsPageSummary(donors: Donor[]): DonorsPageSummary {
-  return donors.reduce<DonorsPageSummary>(
-    (summary, donor) => {
-      if (donor.status === "Active") {
-        summary.activeCount += 1;
-      }
+  const summary: DonorsPageSummary = {
+    activeCount: 0,
+    activePledgeCount: 0,
+    atRiskCount: 0,
+    lapsedCount: 0,
+    monthlyPledgeTotal: null,
+    totalGiven: null,
+  };
 
-      if (donor.status === "At Risk") {
-        summary.atRiskCount += 1;
-      }
+  for (const donor of donors) {
+    if (donor.status === "Active") {
+      summary.activeCount += 1;
+    }
 
-      if (donor.status === "Lapsed") {
-        summary.lapsedCount += 1;
-      }
+    if (donor.status === "At Risk") {
+      summary.atRiskCount += 1;
+    }
 
-      if (donor.has_active_pledge) {
-        summary.activePledgeCount += 1;
-      }
+    if (donor.status === "Lapsed") {
+      summary.lapsedCount += 1;
+    }
 
-      return summary;
-    },
-    {
-      activeCount: 0,
-      activePledgeCount: 0,
-      atRiskCount: 0,
-      lapsedCount: 0,
-      monthlyPledgeTotal: null,
-      totalGiven: null,
-    },
-  );
+    if (donor.has_active_pledge) {
+      summary.activePledgeCount += 1;
+    }
+  }
+
+  return summary;
 }
 
 export function formatDonorAddress(address: Address): string[] {

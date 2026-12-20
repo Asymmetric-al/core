@@ -54,9 +54,12 @@ export interface DonorMatchDecision {
 const GUEST_SOURCE_ENTITY_ID = "guest-checkout";
 
 function guestDisplayName(input: GuestDonorInput): string | null {
-  const parts = [input.firstName, input.lastName]
-    .map((p) => p?.trim())
-    .filter((p): p is string => Boolean(p));
+  const parts = [input.firstName, input.lastName].flatMap((part) => {
+    const trimmed = part?.trim();
+
+    return trimmed ? [trimmed] : [];
+  });
+
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -72,6 +75,7 @@ export function resolveGuestDonorMatch(
   const tenantCandidates = candidates.filter(
     (candidate) => candidate.tenantId === input.tenantId,
   );
+
   const source = buildIdentityFingerprint({
     tenantId: input.tenantId,
     entityType: "donor_profile",
@@ -85,11 +89,17 @@ export function resolveGuestDonorMatch(
     candidate: CrmIdentityFingerprint;
     score: DuplicateScore;
   } | null = null;
+
   let topScoreCount = 0; // how many candidates tie at the current best score
   let exactEmailCount = 0; // how many candidates are an exact-email match
+
   for (const candidate of tenantCandidates) {
     const score = scoreDuplicateCandidate(source, candidate);
-    if (score.reasons.includes("email_exact")) exactEmailCount += 1;
+
+    if (score.reasons.includes("email_exact")) {
+      exactEmailCount += 1;
+    }
+
     if (!best || score.score > best.score.score) {
       best = { candidate, score };
       topScoreCount = 1;
@@ -119,9 +129,12 @@ export function resolveGuestDonorMatch(
   // the same exact email, there is no single canonical/surviving record to attach
   // to — route to review rather than silently attaching to an arbitrary one.
   const isExactEmailMatch = best.score.reasons.includes("email_exact");
+
   const isHighConfidence =
     isExactEmailMatch || best.score.recommendation === "link_candidate";
+
   const isAmbiguous = topScoreCount > 1 || exactEmailCount > 1;
+
   const action: GuestDonorMatchAction =
     isHighConfidence && !isAmbiguous ? "attach" : "review";
 

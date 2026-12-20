@@ -30,6 +30,7 @@ const editablePreferenceKeys = [
 type EditablePreferenceKey = (typeof editablePreferenceKeys)[number];
 
 const PANEL_TITLE = "Notification preferences";
+
 const PANEL_DESCRIPTION =
   "Choose what the For you note above the inbox’s conversations counts. Each agent has their own choices.";
 
@@ -57,6 +58,51 @@ function notificationPreferencesChanged(
   return editablePreferenceKeys.some((key) => baseline[key] !== current[key]);
 }
 
+/**
+ * A plain statement of the alerts Support Hub does not send yet. It holds no
+ * controls: a switch for an alert nothing sends would change nothing.
+ */
+function UnavailableAlerts() {
+  return (
+    <SettingsPanel
+      title="Not available yet"
+      description="Support Hub does not send these alerts, so there is nothing to turn on or off."
+    >
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
+        <li>Email when a teammate mentions you in a private note</li>
+        <li>Email when a conversation is assigned to you</li>
+        <li>A daily digest email of donor conversations</li>
+        <li>In-app alerts when a teammate mentions you</li>
+      </ul>
+    </SettingsPanel>
+  );
+}
+
+function PrefRow({
+  label,
+  description,
+  value,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="px-3 py-2">
+      <SettingsRow
+        control
+        orientation="inline"
+        label={label}
+        description={description}
+      >
+        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
+      </SettingsRow>
+    </div>
+  );
+}
+
 export function NotificationPreferencesForm() {
   const agentsQuery = useSupportAgents();
   const agents = agentsQuery.data;
@@ -70,7 +116,9 @@ export function NotificationPreferencesForm() {
   const defaultAgentId = access.canManageAll
     ? (currentAgentId ?? access.agentId ?? agents[0]?.id ?? null)
     : access.agentId;
+
   const [agentId, setAgentId] = React.useState<string | null>(defaultAgentId);
+
   if (agentId === null && defaultAgentId !== null) {
     setAgentId(defaultAgentId);
   }
@@ -79,6 +127,7 @@ export function NotificationPreferencesForm() {
 
   const [draft, setDraft] =
     React.useState<SupportNotificationPreferences | null>(existing ?? null);
+
   const preferencesVersion = JSON.stringify([agentId, existing]);
   const [draftVersion, setDraftVersion] = React.useState(preferencesVersion);
 
@@ -94,10 +143,13 @@ export function NotificationPreferencesForm() {
   const preferencesUnknown =
     preferences.isLoading ||
     (preferences.isError && preferences.data.length === 0);
+
   const agentsUnknown =
     agents.length === 0 && (agentsQuery.isLoading || agentsQuery.isError);
+
   if (preferencesUnknown || agentsUnknown) {
     const isError = preferences.isError || agentsQuery.isError;
+
     return (
       <>
         <SettingsPanel title={PANEL_TITLE} description={PANEL_DESCRIPTION}>
@@ -163,8 +215,10 @@ export function NotificationPreferencesForm() {
   };
 
   const isOwn = agentId === access.agentId;
+
   const agentName =
     agents.find((agent) => agent.id === agentId)?.name ?? "this agent";
+
   const assignee = isOwn ? "you" : agentName;
   const note = isOwn ? "your For you note" : `${agentName}’s For you note`;
 
@@ -185,7 +239,9 @@ export function NotificationPreferencesForm() {
                 }))}
                 value={agentId}
                 onValueChange={(value) => {
-                  if (value !== null) setAgentId(value);
+                  if (value !== null) {
+                    setAgentId(value);
+                  }
                 }}
                 aria-label="Agent"
                 className="w-full"
@@ -216,56 +272,13 @@ export function NotificationPreferencesForm() {
           isDirty={isDirty}
           isSaving={save.isPending}
           savedLabel={existing ? "Saved" : "Using default preferences"}
-          onSave={handleSave}
+          onSave={() => {
+            handleSave().catch(globalThis.reportError);
+          }}
           onCancel={() => setDraft(existing ?? null)}
         />
       </SettingsPanel>
       <UnavailableAlerts />
     </>
-  );
-}
-
-/**
- * A plain statement of the alerts Support Hub does not send yet. It holds no
- * controls: a switch for an alert nothing sends would change nothing.
- */
-function UnavailableAlerts() {
-  return (
-    <SettingsPanel
-      title="Not available yet"
-      description="Support Hub does not send these alerts, so there is nothing to turn on or off."
-    >
-      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-        <li>Email when a teammate mentions you in a private note</li>
-        <li>Email when a conversation is assigned to you</li>
-        <li>A daily digest email of donor conversations</li>
-        <li>In-app alerts when a teammate mentions you</li>
-      </ul>
-    </SettingsPanel>
-  );
-}
-
-function PrefRow({
-  label,
-  description,
-  value,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  value: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <div className="px-3 py-2">
-      <SettingsRow
-        control
-        orientation="inline"
-        label={label}
-        description={description}
-      >
-        <Switch checked={value} onCheckedChange={onChange} aria-label={label} />
-      </SettingsRow>
-    </div>
   );
 }

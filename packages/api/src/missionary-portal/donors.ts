@@ -1,14 +1,13 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import { getAuthContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { knownCurrency } from "./currency";
-import { isAnonymousToRecipient, type GivingPreferences } from "./redaction";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { isAnonymousToRecipient } from "./redaction";
+import type { GivingPreferences } from "./redaction";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { toApiHttpError } from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import {
@@ -19,6 +18,7 @@ import { readAllPages } from "../shared/read-all-pages";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
+import type { Json } from "@asym/database/types";
 
 export interface MissionaryDonorAddress {
   street?: string;
@@ -32,7 +32,7 @@ export interface MissionaryDonorAddress {
 export interface MissionaryDonorActivity {
   id: string;
   type: string;
-  date: string;
+  date: string | null;
   title: string;
   description?: string;
   amount?: number | null;
@@ -48,7 +48,7 @@ export interface MissionaryRecurringDonation {
   currency: string | null;
   frequency: string;
   status: string;
-  start_date: string;
+  start_date: string | null;
   end_date?: string;
   next_payment_date?: string;
   total_paid: number;
@@ -93,7 +93,7 @@ export interface MissionaryDonorRow {
   is_anonymous: boolean;
 }
 
-export interface MissionaryDonorSourceRow {
+export type MissionaryDonorSourceRow = {
   id: string;
   ministry_assignment_id?: string | null;
   name?: string | null;
@@ -104,8 +104,8 @@ export interface MissionaryDonorSourceRow {
   preferred_contact?: string | null;
   avatar_url?: string | null;
   location?: string | null;
-  address?: unknown;
-  work_address?: unknown;
+  address?: Json;
+  work_address?: Json;
   website?: string | null;
   organization?: string | null;
   title?: string | null;
@@ -125,17 +125,17 @@ export interface MissionaryDonorSourceRow {
   tags?: string[] | null;
   score?: number | null;
   has_active_pledge?: boolean | null;
-  giving_preferences?: GivingPreferences | null;
+  giving_preferences?: GivingPreferences | Json | null;
   donor_is_restricted_party?: boolean | null;
   named_to_worker?: boolean | null;
-}
+};
 
 export interface DonorActivitySourceRow {
   id: string;
   donor_id: string | null;
   type?: string | null;
   date?: string | null;
-  created_at: string;
+  created_at: string | null;
   title: string;
   description?: string | null;
   amount?: number | null;
@@ -153,7 +153,7 @@ export interface DonorPledgeSourceRow {
   frequency?: string | null;
   status?: string | null;
   start_date?: string | null;
-  created_at: string;
+  created_at: string | null;
   end_date?: string | null;
   next_payment_date?: string | null;
   total_paid: number;
@@ -247,25 +247,25 @@ function normalizeDonorStatus(
   return "Active";
 }
 
-function normalizeDonorAddress(value: unknown): MissionaryDonorAddress {
-  if (!value || typeof value !== "object") {
+const missionaryDonorAddressSchema = z.object({
+  street: z.string().optional().catch(undefined),
+  street2: z.string().optional().catch(undefined),
+  city: z.string().optional().catch(undefined),
+  state: z.string().optional().catch(undefined),
+  zip: z.string().optional().catch(undefined),
+  country: z.string().optional().catch(undefined),
+});
+
+function normalizeDonorAddress(
+  value: Json | undefined,
+): MissionaryDonorAddress {
+  const parsed = missionaryDonorAddressSchema.safeParse(value);
+
+  if (!parsed.success) {
     return {};
   }
 
-  const record = value as Record<string, unknown>;
-  const readString = (key: keyof MissionaryDonorAddress) => {
-    const field = record[key];
-    return typeof field === "string" ? field : undefined;
-  };
-
-  return {
-    street: readString("street"),
-    street2: readString("street2"),
-    city: readString("city"),
-    state: readString("state"),
-    zip: readString("zip"),
-    country: readString("country"),
-  };
+  return parsed.data;
 }
 
 function normalizePreferredContact(
@@ -284,55 +284,94 @@ function normalizeActivityStatus(
   }
 
   switch (value.toLowerCase()) {
-    case "failed":
+    case "failed": {
       return "Failed";
+    }
+
     case "completed":
-    case "done":
+    case "done": {
       return "Completed";
-    case "pending":
+    }
+
+    case "pending": {
       return "Pending";
-    default:
+    }
+
+    default: {
       return value;
+    }
   }
 }
 
-function normalizeGiftType(value: string | null | undefined) {
-  switch (value?.toLowerCase()) {
-    case "online":
+function normalizeGiftType(
+  value: string | null | undefined,
+): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  switch (value.toLowerCase()) {
+    case "online": {
       return "Online";
-    case "check":
+    }
+
+    case "check": {
       return "Check";
-    case "cash":
+    }
+
+    case "cash": {
       return "Cash";
+    }
+
     case "bank transfer":
-    case "bank_transfer":
+    case "bank_transfer": {
       return "Bank Transfer";
-    case "stock":
+    }
+
+    case "stock": {
       return "Stock";
+    }
+
     case "in-kind":
-    case "in_kind":
+    case "in_kind": {
       return "In-Kind";
-    default:
+    }
+
+    default: {
       return undefined;
+    }
   }
 }
 
 function normalizeFrequency(value: string | null | undefined): string {
-  switch (value?.toLowerCase()) {
-    case "monthly":
+  if (value === null || value === undefined) {
+    return "One-Time";
+  }
+
+  switch (value.toLowerCase()) {
+    case "monthly": {
       return "Monthly";
-    case "quarterly":
+    }
+
+    case "quarterly": {
       return "Quarterly";
+    }
+
     case "annually":
     case "annual":
-    case "yearly":
+    case "yearly": {
       return "Annually";
+    }
+
     case "one-time":
     case "one_time":
-    case "onetime":
+    case "onetime": {
       return "One-Time";
-    default:
-      return value ?? "One-Time";
+    }
+
+    default: {
+      return value;
+    }
   }
 }
 
@@ -356,7 +395,10 @@ function mapActivity(
     date: activity.date ?? activity.created_at,
     title: activity.title,
     description: activity.description ?? undefined,
-    amount: activity.amount == null ? undefined : null,
+    amount:
+      activity.amount === null || activity.amount === undefined
+        ? undefined
+        : null,
     currency: null,
     status: normalizeActivityStatus(activity.status),
     gift_type: normalizeGiftType(activity.gift_type),
@@ -382,16 +424,25 @@ function mapPledge(pledge: DonorPledgeSourceRow): MissionaryRecurringDonation {
   };
 }
 
-function earliestDate(dates: Array<string | null | undefined>) {
+function earliestDate(dates: (string | null | undefined)[]) {
   let earliest = "";
   let earliestTime = Number.POSITIVE_INFINITY;
+
   for (const date of dates) {
-    if (!date) continue;
+    if (!date) {
+      continue;
+    }
+
     const time = Date.parse(date);
-    if (Number.isNaN(time) || time >= earliestTime) continue;
+
+    if (Number.isNaN(time) || time >= earliestTime) {
+      continue;
+    }
+
     earliest = date;
     earliestTime = time;
   }
+
   return earliest;
 }
 
@@ -403,22 +454,34 @@ export function buildMissionaryDonorRows(input: {
   postedGiftDatesByDonor?: ReadonlyMap<string, readonly string[]>;
 }): MissionaryDonorRow[] {
   const activitiesByDonor = new Map<string, MissionaryDonorActivity[]>();
+
   for (const activity of input.activities) {
-    if (!activity.donor_id) continue;
+    if (!activity.donor_id) {
+      continue;
+    }
+
     const list = activitiesByDonor.get(activity.donor_id) ?? [];
     list.push(mapActivity(activity));
     activitiesByDonor.set(activity.donor_id, list);
   }
 
-  const giftDatesByDonor = new Map<string, string[]>();
+  const giftDatesByDonor = new Map<string, (string | null)[]>();
+
   for (const activity of input.activities) {
-    if (!activity.donor_id || !activity.amount || activity.amount <= 0) {
+    if (
+      !activity.donor_id ||
+      activity.amount === null ||
+      activity.amount === undefined ||
+      activity.amount <= 0
+    ) {
       continue;
     }
+
     const list = giftDatesByDonor.get(activity.donor_id) ?? [];
     list.push(activity.date ?? activity.created_at);
     giftDatesByDonor.set(activity.donor_id, list);
   }
+
   if (input.postedGiftDatesByDonor) {
     for (const [donorId, dates] of input.postedGiftDatesByDonor.entries()) {
       const list = giftDatesByDonor.get(donorId) ?? [];
@@ -428,10 +491,12 @@ export function buildMissionaryDonorRows(input: {
   }
 
   const pledgesByDonor = new Map<string, MissionaryRecurringDonation[]>();
+
   for (const pledge of input.pledges) {
     if (!pledge.donor_id) {
       continue;
     }
+
     const list = pledgesByDonor.get(pledge.donor_id) ?? [];
     list.push(mapPledge(pledge));
     pledgesByDonor.set(pledge.donor_id, list);
@@ -448,6 +513,7 @@ export function buildMissionaryDonorRows(input: {
         namedToWorker: donor.named_to_worker,
         restrictedParty: donor.donor_is_restricted_party,
       });
+
       const pledges = pledgesByDonor.get(donor.id) ?? [];
 
       const stats = {
@@ -543,15 +609,19 @@ async function readRelatedRows<T>(
     from: number,
     to: number,
   ) => PromiseLike<{
-    data: unknown;
+    data: T[] | null;
     error: { code?: string; message: string } | null;
   }>,
   fallbackMessage: string,
 ): Promise<T[]> {
-  return readAllPages<T>(async (from, to) => {
+  return await readAllPages<T>(async (from, to) => {
     const { data, error } = await page(from, to);
-    if (error) throw toApiHttpError(error, error.message || fallbackMessage);
-    return { data: Array.isArray(data) ? (data as T[]) : [], error: null };
+
+    if (error) {
+      throw toApiHttpError(error, fallbackMessage);
+    }
+
+    return { data: data ?? [], error: null };
   });
 }
 
@@ -559,27 +629,32 @@ function normalizePaginationInteger(
   value: number | null | undefined,
   fallback: number,
 ): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return fallback;
   }
+
   return Math.trunc(value);
 }
 
 function normalizeLimit(value: number | null | undefined): number {
   const normalized = normalizePaginationInteger(value, DEFAULT_DONOR_PAGE_SIZE);
+
   return Math.min(Math.max(normalized, 1), MAX_DONOR_PAGE_SIZE);
 }
 
 function normalizeOffset(value: number | null | undefined): number {
   const normalized = normalizePaginationInteger(value, 0);
+
   return Math.max(normalized, 0);
 }
 
 function readPaginationNumber(searchParams: URLSearchParams, key: string) {
   const value = searchParams.get(key);
+
   if (value === null || value.trim() === "") {
     return null;
   }
+
   return Number(value);
 }
 
@@ -603,6 +678,7 @@ export async function getMissionaryDonorRows(input: {
   const offset = normalizeOffset(input.offset);
   const donorFetchLimit = limit + 1;
   const workerId = await resolveWorkspaceWorker(input.sessionClient, input);
+
   const effectiveAssignment: PortalAssignment = input.assignment ?? {
     assignmentId: input.assignmentId,
     userId: input.profileId,
@@ -622,14 +698,11 @@ export async function getMissionaryDonorRows(input: {
     .order("id", { ascending: true });
 
   if (donorsRes.error) {
-    throw toApiHttpError(
-      donorsRes.error,
-      donorsRes.error.message || "Unable to load donors",
-    );
+    throw toApiHttpError(donorsRes.error, "Unable to load donors");
   }
 
-  const fetchedDonors = (donorsRes.data ??
-    []) as unknown as MissionaryDonorSourceRow[];
+  const fetchedDonors: MissionaryDonorSourceRow[] = donorsRes.data ?? [];
+
   const pageDonors = fetchedDonors.slice(0, limit);
   const donorIds = pageDonors.map((donor) => donor.id);
   const hasMore = fetchedDonors.length > limit;
@@ -681,12 +754,17 @@ export async function getMissionaryDonorRows(input: {
     string,
     { donorId: string | null; amountCents: number; giftDate: string | null }
   >();
+
   for (const line of postedLines) {
     const lineDonorId = line.is_anonymous ? null : line.donor_id || null;
     const existing = postedGifts.get(line.posted_gift_id);
+
     if (existing) {
       existing.amountCents += Math.max(0, line.effective_amount_cents);
-      if (line.is_anonymous) existing.donorId = null;
+
+      if (line.is_anonymous) {
+        existing.donorId = null;
+      }
     } else {
       postedGifts.set(line.posted_gift_id, {
         donorId: lineDonorId,
@@ -698,12 +776,17 @@ export async function getMissionaryDonorRows(input: {
 
   const postedGiftDatesByDonor = new Map<string, string[]>();
   const latestPostedDateByDonor = new Map<string, string>();
+
   for (const gift of postedGifts.values()) {
-    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) continue;
+    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) {
+      continue;
+    }
+
     const dates = postedGiftDatesByDonor.get(gift.donorId) ?? [];
     dates.push(gift.giftDate);
     postedGiftDatesByDonor.set(gift.donorId, dates);
     const prev = latestPostedDateByDonor.get(gift.donorId);
+
     if (!prev || gift.giftDate.localeCompare(prev) > 0) {
       latestPostedDateByDonor.set(gift.donorId, gift.giftDate);
     }
@@ -711,6 +794,7 @@ export async function getMissionaryDonorRows(input: {
 
   const enrichedDonors = pageDonors.map((donor) => {
     const latestPosted = latestPostedDateByDonor.get(donor.id);
+
     const merged: MissionaryDonorSourceRow = latestPosted
       ? {
           ...donor,
@@ -727,6 +811,7 @@ export async function getMissionaryDonorRows(input: {
       namedToWorker: merged.named_to_worker,
       restrictedParty: merged.donor_is_restricted_party,
     });
+
     const projected = projectPortalRow({
       surface: "missionary",
       recordType: "donors",
@@ -736,43 +821,37 @@ export async function getMissionaryDonorRows(input: {
       readableFields: PROJECTED_PARTNER_FIELDS,
       anonymous,
       identityFields: PARTNER_IDENTITY_FIELDS,
-      row: merged as unknown as Record<string, unknown>,
+      row: merged,
     });
 
     return {
       id: merged.id,
       ministry_assignment_id: workerId,
-      first_gift_date:
-        (projected.first_gift_date as string | null | undefined) ?? null,
-      address: (projected.address as MissionaryDonorSourceRow["address"]) ?? {},
-      title: (projected.title as string | null | undefined) ?? null,
-      notes: (projected.notes as string | null | undefined) ?? null,
-      tags: Array.isArray(projected.tags) ? (projected.tags as string[]) : [],
+      first_gift_date: projected.first_gift_date ?? null,
+      address: projected.address ?? {},
+      title: projected.title ?? null,
+      notes: projected.notes ?? null,
+      tags: Array.isArray(projected.tags) ? projected.tags : [],
       named_to_worker: merged.named_to_worker ?? null,
       donor_is_restricted_party: merged.donor_is_restricted_party,
-      name: (projected.name as string | null | undefined) ?? null,
-      email: (projected.email as string | null | undefined) ?? null,
-      phone: (projected.phone as string | null | undefined) ?? null,
-      mobile: (projected.mobile as string | null | undefined) ?? null,
-      work_phone: (projected.work_phone as string | null | undefined) ?? null,
-      preferred_contact:
-        (projected.preferred_contact as string | null | undefined) ?? null,
-      avatar_url: (projected.avatar_url as string | null | undefined) ?? null,
-      location: (projected.location as string | null | undefined) ?? null,
-      website: (projected.website as string | null | undefined) ?? null,
-      organization:
-        (projected.organization as string | null | undefined) ?? null,
-      birthday: (projected.birthday as string | null | undefined) ?? null,
-      anniversary: (projected.anniversary as string | null | undefined) ?? null,
-      spouse: (projected.spouse as string | null | undefined) ?? null,
-      total_given: (projected.total_given as number | null | undefined) ?? null,
-      last_gift_date:
-        (projected.last_gift_date as string | null | undefined) ?? null,
-      last_gift_amount:
-        (projected.last_gift_amount as number | null | undefined) ?? null,
-      frequency: (projected.frequency as string | null | undefined) ?? null,
-      has_active_pledge:
-        (projected.has_active_pledge as boolean | null | undefined) ?? null,
+      name: projected.name ?? null,
+      email: projected.email ?? null,
+      phone: projected.phone ?? null,
+      mobile: projected.mobile ?? null,
+      work_phone: projected.work_phone ?? null,
+      preferred_contact: projected.preferred_contact ?? null,
+      avatar_url: projected.avatar_url ?? null,
+      location: projected.location ?? null,
+      website: projected.website ?? null,
+      organization: projected.organization ?? null,
+      birthday: projected.birthday ?? null,
+      anniversary: projected.anniversary ?? null,
+      spouse: projected.spouse ?? null,
+      total_given: projected.total_given ?? null,
+      last_gift_date: projected.last_gift_date ?? null,
+      last_gift_amount: projected.last_gift_amount ?? null,
+      frequency: projected.frequency ?? null,
+      has_active_pledge: projected.has_active_pledge ?? null,
     };
   });
 
@@ -791,17 +870,24 @@ export async function getMissionaryDonorRows(input: {
   };
 }
 
-export const GET = withOperation(
-  async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
-    const pagination = readDonorRowsPagination(request.nextUrl.searchParams);
-    const page = await getMissionaryDonorRows({
-      sessionClient,
-      ...missionaryScope(ctx),
-      assignment: ctx.assignment,
-      ...pagination,
-    });
-    return NextResponse.json(page);
-  },
-  { roleClasses: ["missionary"] },
-);
+export function createDonorsGet(readAuth = getAuthContext) {
+  return withOperation(
+    async ({ sessionClient, auth, request }) => {
+      const ctx = auth;
+      const pagination = readDonorRowsPagination(request.nextUrl.searchParams);
+
+      const page = await getMissionaryDonorRows({
+        sessionClient,
+        ...missionaryScope(ctx),
+        assignment: ctx.assignment,
+        ...pagination,
+      });
+
+      return NextResponse.json(page);
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+export const GET = createDonorsGet();

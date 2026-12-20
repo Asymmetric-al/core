@@ -1,109 +1,25 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const store = vi.hoisted(() => ({
-  press: vi.fn(),
-  read: vi.fn(),
-  open: vi.fn(),
-  confirm: vi.fn(),
-  consume: vi.fn(),
-  origin: vi.fn(),
-}));
-
-const probe = vi.hoisted(() => {
-  const tokens = new Map<string, boolean>();
-  return {
-    tokens,
-    redemptions: 0,
-    issue() {
-      const token = `probe_${Math.random().toString(36).slice(2)}${Date.now()}`;
-      tokens.set(token, false);
-      return token;
-    },
-    redeemOnce(token: string): boolean {
-      if (tokens.get(token) !== false) return false;
-      tokens.set(token, true);
-      probe.redemptions += 1;
-      return true;
-    },
-  };
-});
-
-vi.mock(
-  "../../../packages/api/src/auth/doorway-producers",
-  async (importActual) => {
-    const actual = await importActual<{
-      doorwayProducer: (kind: string) => unknown;
-    }>();
-    const page = await import("../../../packages/api/src/auth/doorway-page");
-    const seal = await import("../../../packages/api/src/auth/link-seal");
-    const links =
-      await import("../../../packages/api/src/identity/protected-links");
-    const claimProbe = {
-      kind: "claim_probe",
-      landing: (context: { path: string; csrf: string }) => ({
-        title: "Confirm",
-        message: "Press to confirm.",
-        form: {
-          action: context.path,
-          csrf: context.csrf,
-          step: "claim",
-          button: "Confirm",
-        },
-      }),
-      async act(context: {
-        landingId: string;
-        nameGeneration: number;
-        tenantId: string;
-        surface: "staff" | "missionary" | "donor_account";
-        selector: string;
-        path: string;
-        recoveryPath: string;
-      }) {
-        const key = {
-          selector: context.selector,
-          surface: context.surface,
-          landingDigest: seal.landingDigest(context.landingId),
-          nameGeneration: context.nameGeneration,
-        };
-        const opening = await links.openProtectedLanding(key, "claim_probe");
-        if (opening.status !== "sealed") return page.doorwayRefused(context);
-        const token = seal.openWithLanding(opening.sealed, context.landingId, {
-          tenantId: context.tenantId,
-          nameGeneration: context.nameGeneration,
-          surface: context.surface,
-          kind: "claim_probe",
-          selector: context.selector,
-        });
-        if (!token || !probe.redeemOnce(token))
-          return page.doorwayRefused(context);
-        if (
-          !(await links.confirmProtectedLanding(
-            key,
-            "claim_probe",
-            opening.recipientUserId,
-          ))
-        )
-          return page.doorwayRefused(context);
-        return page.doorwayResponse({ title: "Confirmed", message: "Done." });
-      },
-    };
-    return {
-      doorwayProducer: (kind: string) =>
-        kind === "claim_probe" ? claimProbe : actual.doorwayProducer(kind),
-    };
-  },
-);
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  pressProtectedLink: store.press,
-  readProtectedLanding: store.read,
-  openProtectedLanding: store.open,
-  confirmProtectedLanding: store.confirm,
-  consumeProtectedLanding: store.consume,
-  readProtectedLinkOrigin: store.origin,
-}));
-
-import { GET, HEAD, POST } from "../../../packages/api/src/auth/doorway";
+import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import * as doorwayPage from "../../../packages/api/src/auth/doorway-page";
+import * as links from "../../../packages/api/src/identity/protected-links";
+import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  GET,
+  HEAD,
+  POST,
+  postToDoorway,
+} from "../../../packages/api/src/auth/doorway";
 import {
   landingDigest,
   newLandingId,
@@ -111,15 +27,111 @@ import {
   openWithLanding,
   sealWithVerifier,
   verifierDigest,
-  type LinkContext,
 } from "../../../packages/api/src/auth/link-seal";
+import type { LinkContext } from "../../../packages/api/src/auth/link-seal";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
+const store = vi.hoisted(() => ({
+  press: vi.fn<typeof links.pressProtectedLink>(),
+  read: vi.fn<typeof links.readProtectedLanding>(),
+  open: vi.fn<typeof links.openProtectedLanding>(),
+  confirm: vi.fn(),
+  consume: vi.fn(),
+  origin: vi.fn(),
+}));
+
+const probe = vi.hoisted(() => {
+  const tokens = new Map<string, boolean>();
+
+  return {
+    tokens,
+    redemptions: 0,
+    issue() {
+      const token = `probe_${Math.random().toString(36).slice(2)}${Date.now()}`;
+      tokens.set(token, false);
+
+      return token;
+    },
+    redeemOnce(token: string): boolean {
+      if (tokens.get(token) !== false) {
+        return false;
+      }
+
+      tokens.set(token, true);
+      probe.redemptions += 1;
+
+      return true;
+    },
+  };
+});
+
+const claimProbe: doorwayPage.DoorwayProducer = {
+  kind: "claim_probe",
+  landing: (context) => ({
+    title: "Confirm",
+    message: "Press to confirm.",
+    form: {
+      action: context.path,
+      csrf: context.csrf,
+      step: "claim",
+      button: "Confirm",
+    },
+  }),
+  async act(context) {
+    const key = {
+      selector: context.selector,
+      surface: context.surface,
+      landingDigest: landingDigest(context.landingId),
+      nameGeneration: context.nameGeneration,
+    };
+
+    const opening = await links.openProtectedLanding(key, "claim_probe");
+
+    if (opening.status !== "sealed") {
+      return doorwayPage.doorwayRefused(context);
+    }
+
+    const token = openWithLanding(opening.sealed, context.landingId, {
+      tenantId: context.tenantId,
+      nameGeneration: context.nameGeneration,
+      surface: context.surface,
+      kind: "claim_probe",
+      selector: context.selector,
+    });
+
+    if (!token || !probe.redeemOnce(token)) {
+      return doorwayPage.doorwayRefused(context);
+    }
+
+    if (
+      !(await links.confirmProtectedLanding(
+        key,
+        "claim_probe",
+        opening.recipientUserId,
+      ))
+    ) {
+      return doorwayPage.doorwayRefused(context);
+    }
+
+    return doorwayPage.doorwayResponse({
+      title: "Confirmed",
+      message: "Done.",
+    });
+  },
+};
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const HOST = "app.asymmetric.al";
 const ORIGIN = `https://${HOST}`;
 const serving = { role: "staff", surface: "staff" };
+
 const POLICY =
   /^default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'nonce-([A-Za-z0-9+/]{22}==)'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'; style-src 'nonce-\1'; form-action 'self'$/;
+
 const TOKEN_HASH =
   "pkce_4c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f";
 
@@ -132,7 +144,7 @@ function pressing(
   store.press.mockImplementation(
     async (args: { landingSealed: Buffer | null }) =>
       args.landingSealed === null
-        ? { status: "sealable", ...peek }
+        ? { status: "sealable", recipientUserId: null, ...peek }
         : {
             status: "redeemed",
             kind: peek.kind,
@@ -179,12 +191,22 @@ function setCookies(response: Response): string[] {
 
 function cookieValue(response: Response, name: string): string | null {
   const line = setCookies(response).find((c) => c.startsWith(`${name}=`));
-  return line ? line.slice(name.length + 1).split(";")[0]! : null;
+
+  if (!line) {
+    return null;
+  }
+
+  const [value] = line.slice(name.length + 1).split(";");
+  assert.isDefined(value);
+
+  return value;
 }
 
 async function opened(selector: string) {
   const page = await GET(request(selector), route(selector));
-  const csrf = cookieValue(page, "asym_doorway_csrf")!;
+  const csrf = cookieValue(page, "asym_doorway_csrf");
+  assert.isNotNull(csrf);
+
   return { page, csrf };
 }
 
@@ -193,8 +215,9 @@ function press(
   fields: Record<string, string>,
   cookies: Record<string, string>,
   headers: Record<string, string> = {},
+  handle = POST,
 ) {
-  return POST(
+  return handle(
     request(selector, {
       method: "POST",
       headers: {
@@ -220,14 +243,27 @@ const PROTECTED_HEADERS = {
 };
 
 function expectProtectedHeaders(response: Response) {
-  for (const [name, value] of Object.entries(PROTECTED_HEADERS))
+  for (const [name, value] of Object.entries(PROTECTED_HEADERS)) {
     expect(response.headers.get(name), name).toBe(value);
+  }
 }
 
 beforeEach(() => {
+  stubIdentityRequests({
+    pressProtectedLink: store.press,
+    readProtectedLanding: store.read,
+    openProtectedLanding: store.open,
+    confirmProtectedLanding: store.confirm,
+    consumeProtectedLanding: store.consume,
+    readProtectedLinkOrigin: store.origin,
+  });
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  for (const fn of Object.values(store)) fn.mockReset();
+
+  for (const fn of Object.values(store)) {
+    fn.mockReset();
+  }
+
   serving.role = "staff";
   serving.surface = "staff";
   store.origin.mockImplementation(async () => ({
@@ -236,6 +272,7 @@ beforeEach(() => {
     surface: serving.surface,
   }));
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -247,10 +284,11 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const second = await GET(request(newLinkSecrets().selector), route("x"));
     expect(first.status).toBe(200);
     expectProtectedHeaders(first);
-    const policy = first.headers.get("content-security-policy")!;
+    const policy = first.headers.get("content-security-policy");
+    assert.isNotNull(policy);
     const nonce = POLICY.exec(policy)?.[1];
     expect(nonce).toBeTruthy();
-    expect(policy).not.toContain("${nonce}");
+    expect(policy).not.toContain(`\${nonce}`);
     const html = await first.text();
     expect(html.match(/<script nonce="([^"]+)">/g)).toEqual([
       `<script nonce="${nonce}">`,
@@ -260,9 +298,11 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     ]);
     expect(html).not.toMatch(/\sstyle=|<link|\ssrc=|https?:\/\//);
     expect(html).toContain(`action="/admin/auth/link/${selector}"`);
-    const otherNonce = POLICY.exec(
-      second.headers.get("content-security-policy")!,
-    )?.[1];
+
+    const otherPolicy = second.headers.get("content-security-policy");
+    assert.isNotNull(otherPolicy);
+    const otherNonce = POLICY.exec(otherPolicy)?.[1];
+
     expect(otherNonce).not.toBe(nonce);
     expect(store.press).not.toHaveBeenCalled();
     expect(store.read).not.toHaveBeenCalled();
@@ -271,7 +311,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("keeps its bootstrap to four things: it reads the verifier from the fragment, rejects anything else, removes the fragment from history and puts the verifier in the form; it never submits, fetches or stores", async () => {
     const { selector } = newLinkSecrets();
     const html = await (await GET(request(selector), route(selector))).text();
-    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)![1]!;
+    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)?.[1];
+    assert.isDefined(script);
     expect(script).toContain("location.hash");
     expect(script).toContain("history.replaceState");
     expect(script).toContain('getElementById("verifier")');
@@ -293,13 +334,14 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(csrf).not.toMatch(/Domain=/i);
     const head = await HEAD(request(selector, { method: "HEAD" }));
     expectProtectedHeaders(head);
-    expect(await head.text()).toBe("");
+    await expect(head.text()).resolves.toBe("");
     expect(setCookies(head)).toEqual([]);
     expect(store.press).not.toHaveBeenCalled();
   });
 
   it("is not served on an organization's name in either routing mode, nor without a serving surface (N5 part 2)", async () => {
     const { selector } = newLinkSecrets();
+
     for (const paths of ["", "1"]) {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
       expect(
@@ -311,9 +353,11 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
         ).status,
       ).toBe(404);
     }
+
     const bare = new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
       headers: { host: HOST },
     });
+
     expect((await GET(bare, route(selector))).status).toBe(404);
     expect(store.origin).not.toHaveBeenCalled();
   });
@@ -321,6 +365,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("its direct refusal on an organization's name carries no-store, for GET, HEAD and POST (N5 part 2)", async () => {
     const { selector } = newLinkSecrets();
     const organization = { headers: { host: "www.hope-mission.org" } };
+
     for (const response of [
       await GET(request(selector, organization), route(selector)),
       await HEAD(request(selector, organization)),
@@ -331,8 +376,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     ]) {
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.text()).toBe("");
+      await expect(response.text()).resolves.toBe("");
     }
+
     expect(store.press).not.toHaveBeenCalled();
   });
 
@@ -345,14 +391,17 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       store.origin.mockResolvedValueOnce(stored);
       const { selector, verifier } = newLinkSecrets();
       const { csrf } = await opened(selector);
+
       const response = await press(
         selector,
         { csrf, step: "redeem", verifier },
         { asym_doorway_csrf: csrf },
       );
+
       expect(response.status, JSON.stringify(stored)).toBe(410);
       expect(store.origin).toHaveBeenLastCalledWith(selector);
     }
+
     expect(store.press).not.toHaveBeenCalled();
   });
 
@@ -378,12 +427,14 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     async (_label, fields, headers) => {
       const { selector, verifier } = newLinkSecrets();
       const { csrf } = await opened(selector);
+
       const response = await press(
         selector,
         { csrf, step: "redeem", verifier, ...fields },
         { asym_doorway_csrf: csrf },
         headers,
       );
+
       expect(response.status).toBe(403);
       expectProtectedHeaders(response);
       expect(store.press).not.toHaveBeenCalled();
@@ -394,12 +445,14 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const { selector, verifier } = newLinkSecrets();
     const { csrf } = await opened(selector);
     store.press.mockResolvedValue({ status: "refused" });
+
     const response = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
       { origin: "null", "sec-fetch-site": "same-origin" },
     );
+
     expect(response.status).toBe(410);
     expect(store.press).toHaveBeenCalledOnce();
   });
@@ -407,15 +460,20 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("sends a missing, malformed or modified verifier only to the same generic recovery page, and reads nothing", async () => {
     const { selector } = newLinkSecrets();
     const { csrf } = await opened(selector);
+
     for (const verifier of ["", "short", `${"a".repeat(42)}+`]) {
       const response = await press(
         selector,
         { csrf, step: "redeem", verifier },
         { asym_doorway_csrf: csrf },
       );
+
       expect(response.status).toBe(400);
-      expect(await response.text()).toContain('href="/admin/forgot-password"');
+      await expect(response.text()).resolves.toContain(
+        'href="/admin/forgot-password"',
+      );
     }
+
     expect(store.press).not.toHaveBeenCalled();
   });
 
@@ -430,14 +488,18 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       },
       300,
     );
+
     const response = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(response.status).toBe(200);
     expectProtectedHeaders(response);
-    const call = store.press.mock.calls[0]![0];
+    const firstCall = store.press.mock.calls[0];
+    assert.isDefined(firstCall);
+    const call = firstCall[0];
     expect(call).toMatchObject({
       selector,
       surface: "staff",
@@ -448,7 +510,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       true,
     );
     expect(JSON.stringify(call)).not.toContain(verifier);
-    const landing = cookieValue(response, "asym_landing")!;
+    const landing = cookieValue(response, "asym_landing");
+    assert.isNotNull(landing);
     expect(call.newLandingDigest.equals(landingDigest(landing))).toBe(true);
     expect(
       setCookies(response).find((c) => c.startsWith("asym_landing=")),
@@ -458,7 +521,9 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       ),
     );
     expect(call.landingSealed).toBeNull();
-    const sealing = store.press.mock.calls[1]![0];
+    const secondCall = store.press.mock.calls[1];
+    assert.isDefined(secondCall);
+    const sealing = secondCall[0];
     expect(sealing).toMatchObject({
       selector,
       surface: "staff",
@@ -466,7 +531,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       existingLandingDigest: null,
     });
     expect(sealing.newLandingDigest.equals(landingDigest(landing))).toBe(true);
-    const resealed = sealing.landingSealed as Buffer;
+    const resealed = sealing.landingSealed;
+    assert.isNotNull(resealed);
     expect(store.press).toHaveBeenCalledTimes(2);
     expect(openWithLanding(resealed, landing, linkContext(selector))).toBe(
       TOKEN_HASH,
@@ -482,29 +548,34 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const landing = newLinkSecrets().selector;
     store.press.mockResolvedValueOnce({
       status: "resumed",
+      recipientUserId: null,
       kind: "recovery",
       surface: "staff",
       landingSeconds: 120,
     });
+
     const mine = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf, asym_landing: landing },
     );
+
     expect(mine.status).toBe(200);
-    expect(
-      store.press.mock.calls[0]![0].existingLandingDigest.equals(
-        landingDigest(landing),
-      ),
-    ).toBe(true);
+    const firstCall1 = store.press.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const { existingLandingDigest } = firstCall1[0];
+    assert.isNotNull(existingLandingDigest);
+    expect(existingLandingDigest.equals(landingDigest(landing))).toBe(true);
     expect(cookieValue(mine, "asym_landing")).toBe(landing);
     expect(store.press).toHaveBeenCalledOnce();
     store.press.mockResolvedValueOnce({ status: "replayed" });
+
     const theirs = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(theirs.status).toBe(409);
     expect(
       setCookies(theirs).find((c) => c.startsWith("asym_landing=;")),
@@ -524,23 +595,32 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       },
       300,
     );
+
     const response = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf, asym_landing: planted },
     );
+
     expect(response.status).toBe(200);
-    const call = store.press.mock.calls[0]![0];
+    const firstCall2 = store.press.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const call = firstCall2[0];
+    assert.isNotNull(call.existingLandingDigest);
     expect(call.existingLandingDigest.equals(landingDigest(planted))).toBe(
       true,
     );
     expect(call.newLandingDigest.equals(landingDigest(planted))).toBe(false);
-    const landing = cookieValue(response, "asym_landing")!;
+    const landing = cookieValue(response, "asym_landing");
+    assert.isNotNull(landing);
     expect(landing).not.toBe(planted);
     expect(call.newLandingDigest.equals(landingDigest(landing))).toBe(true);
-    const sealing = store.press.mock.calls[1]![0];
+    const secondCall1 = store.press.mock.calls[1];
+    assert.isDefined(secondCall1);
+    const sealing = secondCall1[0];
     expect(sealing.newLandingDigest.equals(landingDigest(landing))).toBe(true);
-    const resealed = sealing.landingSealed as Buffer;
+    const resealed = sealing.landingSealed;
+    assert.isNotNull(resealed);
     expect(
       openWithLanding(resealed, planted, linkContext(selector)),
     ).toBeNull();
@@ -567,23 +647,29 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
         { csrf, step: "redeem", verifier },
         { asym_doorway_csrf: csrf },
       );
-      expect(store.press.mock.calls[0]![0]).toMatchObject({
+      const firstCall3 = store.press.mock.calls[0];
+      assert.isDefined(firstCall3);
+      expect(firstCall3[0]).toMatchObject({
         selector,
         surface,
       });
       const landing = newLandingId();
       store.read.mockResolvedValue({ status: "refused" });
       const other = newLinkSecrets().selector;
+
       const elsewhere = await press(
         other,
         { csrf, step: "password", password: "a new long phrase" },
         { asym_doorway_csrf: csrf, asym_landing: landing },
       );
+
       expect(elsewhere.status).toBe(410);
       expect(
         setCookies(elsewhere).find((c) => c.startsWith("asym_landing=;")),
       ).toContain("Max-Age=0");
-      const key = store.read.mock.calls[0]![0];
+      const firstCall4 = store.read.mock.calls[0];
+      assert.isDefined(firstCall4);
+      const key = firstCall4[0];
       expect(key).toMatchObject({
         selector: other,
         surface,
@@ -609,11 +695,13 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       },
       300,
     );
+
     const response = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(response.status).toBe(410);
     expect(store.press).toHaveBeenCalledOnce();
   });
@@ -621,32 +709,39 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("spends nothing when the sealing press fails: the link stays pressable and the next press lands (issue 2877 item 21)", async () => {
     const { selector, verifier } = newLinkSecrets();
     const { csrf } = await opened(selector);
+
     const sealed = sealWithVerifier(
       TOKEN_HASH,
       verifier,
       linkContext(selector),
     );
+
     store.press
       .mockResolvedValueOnce({
         status: "sealable",
+        recipientUserId: null,
         kind: "recovery",
         surface: "staff",
         sealed,
       })
-      .mockRejectedValueOnce(new Error("store down"));
+      .mockRejectedValueOnce(new ExpectedOutageError("store down"));
+
     const down = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(down.status).toBe(503);
     expect(cookieValue(down, "asym_landing")).toBeNull();
     pressing({ kind: "recovery", surface: "staff", sealed });
+
     const again = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(again.status).toBe(200);
     expect(cookieValue(again, "asym_landing")).not.toBeNull();
   });
@@ -657,16 +752,19 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     store.press
       .mockResolvedValueOnce({
         status: "sealable",
+        recipientUserId: null,
         kind: "recovery",
         surface: "staff",
         sealed: sealWithVerifier(TOKEN_HASH, verifier, linkContext(selector)),
       })
       .mockResolvedValueOnce({ status: "replayed" });
+
     const lost = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(lost.status).toBe(409);
     expect(
       setCookies(lost).find((c) => c.startsWith("asym_landing=;")),
@@ -677,11 +775,13 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const { selector, verifier } = newLinkSecrets();
     const { csrf } = await opened(selector);
     store.press.mockResolvedValue({ status: "refused" });
+
     const response = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(response.status).toBe(410);
     expectProtectedHeaders(response);
     expect(
@@ -692,18 +792,26 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("answers an unavailable store with a page that says so and never as refused", async () => {
     const { selector, verifier } = newLinkSecrets();
     const { csrf } = await opened(selector);
-    store.press.mockRejectedValue(new Error("down"));
+    store.press.mockRejectedValue(new ExpectedOutageError("down"));
+
     const response = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
     );
+
     expect(response.status).toBe(503);
-    expect(await response.text()).toContain("right now");
+    await expect(response.text()).resolves.toContain("right now");
   });
 
   it("carries a later producer shaped like the claim (a database-issued single-use credential and its own redemption command) through the same doorway, with no route, page or token system of its own, and redeems its credential once", async () => {
     const { selector, verifier } = newLinkSecrets();
+
+    const withProbe: typeof POST = (input, params) =>
+      postToDoorway(input, params, (kind) =>
+        kind === claimProbe.kind ? claimProbe : doorwayProducer(kind),
+      );
+
     const token = probe.issue();
     const { csrf } = await opened(selector);
     pressing(
@@ -718,15 +826,23 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       },
       600,
     );
+
     const landed = await press(
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
+      {},
+      withProbe,
     );
+
     expect(landed.status).toBe(200);
-    expect(await landed.text()).toContain('value="claim"');
-    const landing = cookieValue(landed, "asym_landing")!;
-    const resealed = store.press.mock.calls[1]![0].landingSealed as Buffer;
+    await expect(landed.text()).resolves.toContain('value="claim"');
+    const landing = cookieValue(landed, "asym_landing");
+    assert.isNotNull(landing);
+    const secondCall2 = store.press.mock.calls[1];
+    assert.isDefined(secondCall2);
+    const resealed = secondCall2[0].landingSealed;
+    assert.isNotNull(resealed);
     store.read.mockResolvedValue({
       status: "live",
       state: "redeemed",
@@ -736,23 +852,32 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     store.open
       .mockResolvedValueOnce({
         status: "sealed",
+        awaitsConfirmation: false,
         recipientUserId: "u",
         sealed: resealed,
       })
       .mockResolvedValue({ status: "open", recipientUserId: "u" });
     store.confirm.mockResolvedValue(true);
+
     const confirmed = await press(
       selector,
       { csrf, step: "claim" },
       { asym_doorway_csrf: csrf, asym_landing: landing },
+      {},
+      withProbe,
     );
+
     expect(confirmed.status).toBe(200);
-    expect(await confirmed.text()).toContain("Confirmed");
+    await expect(confirmed.text()).resolves.toContain("Confirmed");
+
     const again = await press(
       selector,
       { csrf, step: "claim" },
       { asym_doorway_csrf: csrf, asym_landing: landing },
+      {},
+      withProbe,
     );
+
     expect(again.status).toBe(410);
     expect(probe.redemptions).toBe(1);
     expect(probe.tokens.get(token)).toBe(true);
@@ -761,18 +886,22 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("refuses a producer step without a live landing session", async () => {
     const { selector } = newLinkSecrets();
     const { csrf } = await opened(selector);
+
     const without = await press(
       selector,
       { csrf, step: "password", password: "a new long phrase" },
       { asym_doorway_csrf: csrf },
     );
+
     expect(without.status).toBe(410);
     store.read.mockResolvedValue({ status: "refused" });
+
     const dead = await press(
       selector,
       { csrf, step: "password", password: "a new long phrase" },
       { asym_doorway_csrf: csrf, asym_landing: newLinkSecrets().selector },
     );
+
     expect(dead.status).toBe(410);
     expect(store.open).not.toHaveBeenCalled();
   });
@@ -782,15 +911,22 @@ describe("AL-2671 N4 2a: a cleared doorway cookie stays cleared through Next's o
   it("still ends the landing cookie after Next re-reads a route's cookies to add the ones the route set through next/headers", async () => {
     const { ResponseCookies } =
       await import("next/dist/server/web/spec-extension/cookies");
+
     const { clearLanding } =
       await import("../../../packages/api/src/auth/doorway-page");
+
     const headers = new Headers();
     headers.append("set-cookie", clearLanding("/admin/auth/link/sss"));
     const merged = new ResponseCookies(headers);
-    for (const cookie of merged.getAll()) merged.set(cookie);
+
+    for (const cookie of merged.getAll()) {
+      merged.set(cookie);
+    }
+
     const line = headers
       .getSetCookie()
       .find((cookie) => cookie.startsWith("asym_landing="));
+
     expect(line).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
     expect(line).toContain("Path=/admin/auth/link/sss");
   });

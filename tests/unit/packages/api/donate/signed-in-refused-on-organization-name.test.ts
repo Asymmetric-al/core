@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -6,7 +7,7 @@ import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate
 const ORGANIZATION = "www.hope-mission.org";
 const CORE_DONOR = "give.asymmetric.al";
 
-function intake(host: string, payload: Record<string, unknown>) {
+function intake(host: string, payload: Record<string, Json>) {
   return new Request(`https://${host}/api/donate`, {
     method: "POST",
     headers: {
@@ -33,15 +34,17 @@ function setup() {
   const rpc = vi.fn(async () => ({ data: null, error: { message: "stop" } }));
   const resolveActor = vi.fn(async () => null);
   const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
+
   const handler = createGuestIntakeHandler({
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge,
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst: vi.fn(),
     clientSecret: vi.fn(),
     resolveActor,
   });
+
   return { handler, rpc, resolveActor, verifyChallenge };
 }
 
@@ -66,7 +69,9 @@ describe("signed-in giving on an organization's name", () => {
   it("guest giving there is unchanged (guard)", async () => {
     const s = setup();
     await s.handler(intake(ORGANIZATION, { mode: "guest" }));
-    expect(s.verifyChallenge).toHaveBeenCalled();
+    expect(s.verifyChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "token-1" }),
+    );
     expect(s.resolveActor).not.toHaveBeenCalled();
   });
 
@@ -75,16 +80,18 @@ describe("signed-in giving on an organization's name", () => {
     await s.handler(
       intake(CORE_DONOR, { mode: "signed_in", surface: "donor_account" }),
     );
-    expect(s.resolveActor).toHaveBeenCalled();
+    expect(s.resolveActor).toHaveBeenCalledWith(expect.any(Request));
   });
 
   it("the config read refuses the donor account surface there and asks nothing", async () => {
     const rpc = vi.fn(async () => ({ data: [], error: null }));
+
     const handler = createGivingConfigHandler({
       enabled: () => true,
       publishableKey: () => "pk_test_51giving",
       rpc: () => rpc,
     });
+
     const response = await handler(
       new Request(`https://${ORGANIZATION}/api/checkout/config`, {
         method: "POST",
@@ -95,6 +102,7 @@ describe("signed-in giving on an organization's name", () => {
         }),
       }),
     );
+
     expect(response.status).toBe(503);
     expect(rpc).not.toHaveBeenCalled();
   });

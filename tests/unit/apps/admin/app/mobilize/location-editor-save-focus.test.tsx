@@ -1,5 +1,10 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
 import {
   act,
   cleanup,
@@ -19,18 +24,16 @@ import { LocationEditor } from "../../../../../../apps/admin/features/mission-co
  * after a failure, and the closing sheet returns it to what opened it.
  */
 
-const upsert = vi.hoisted(() => vi.fn());
-
-vi.mock("@asym/database/hooks", () => ({
-  useLinkedEntities: () => ({ data: { missionaries: [] } }),
-  useUpsertLocation: () => ({ mutateAsync: upsert, isPending: false }),
-}));
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
+const upsert = vi.fn<(input: unknown) => Promise<undefined>>();
+let client: QueryClient;
 
 const LOCATION = {
-  id: "loc-1",
+  id: "4f17e83b-42a8-4418-9ed2-d8a52d34b29c",
+  tenant_id: "0c73f4f4-3391-4759-ba5c-0af112b75097",
+  image_public_id: null,
+  sort_key: null,
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
   title: "Amazon Medical Center",
   summary: "",
   type: "custom",
@@ -40,16 +43,6 @@ const LOCATION = {
   lng: -60.02,
 } as const;
 
-function deferred() {
-  let resolve: () => void = () => undefined;
-  let reject: (error: Error) => void = () => undefined;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function expectFocusKept() {
   const active = document.activeElement;
   expect(active).not.toBe(document.body);
@@ -58,6 +51,7 @@ function expectFocusKept() {
 
 function EditorHost() {
   const [open, setOpen] = useState(false);
+
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
@@ -73,12 +67,18 @@ function EditorHost() {
 }
 
 async function startSave() {
-  const request = deferred();
+  const request = Promise.withResolvers<undefined>();
   upsert.mockReturnValue(request.promise);
-  render(<EditorHost />);
+  render(
+    <QueryClientProvider client={client}>
+      <EditorHost />
+    </QueryClientProvider>,
+  );
+
   const trigger = screen.getByRole("button", {
     name: "Edit Amazon Medical Center",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   const dialog = await screen.findByRole("dialog", { name: "Edit location" });
@@ -88,17 +88,54 @@ async function startSave() {
   );
   const save = screen.getByRole("button", { name: "Save changes" });
   const form = save.closest("form");
-  if (!form) throw new Error("location form not found");
+
+  if (!form) {
+    throw new Error("location form not found");
+  }
+
   save.focus();
   fireEvent.click(save);
-  await waitFor(() => expect(upsert).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: LOCATION.id,
+        lat: LOCATION.lat,
+        lng: LOCATION.lng,
+      }),
+    ),
+  );
   await waitFor(() => expect(save.hasAttribute("disabled")).toBe(true));
+
   return { form, request, save, trigger };
 }
 
 describe("Location editor save focus", () => {
   beforeEach(() => {
     upsert.mockReset();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/locations") {
+        if ((init?.method ?? "GET") === "GET") {
+          return Response.json({
+            locations: [LOCATION],
+            linkedEntities: { missionaries: [], projects: [] },
+          });
+        }
+
+        const payload = z.string().safeParse(init?.body);
+
+        if (init?.method === "POST" && payload.success) {
+          const body: unknown = JSON.parse(payload.data);
+          await upsert(body);
+
+          return Response.json({ location: LOCATION });
+        }
+      }
+
+      unexpected = new Error(`Unexpected request: ${url}`);
+
+      throw unexpected;
+    });
     vi.stubGlobal("matchMedia", (media: string) => ({
       media,
       matches: false,
@@ -115,9 +152,18 @@ describe("Location editor save focus", () => {
     );
   });
 
+  let unexpected: Error | undefined;
+
   afterEach(() => {
     cleanup();
+    client.clear();
     vi.unstubAllGlobals();
+    const failure = unexpected;
+    unexpected = undefined;
+
+    if (failure) {
+      throw failure;
+    }
   });
 
   it("parks focus on the busy form while the location saves", async () => {
@@ -136,7 +182,7 @@ describe("Location editor save focus", () => {
       request.reject(new Error("Save failed"));
     });
 
-    expect(await screen.findByText("Save failed")).toBeTruthy();
+    await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(save));
     expect(save.hasAttribute("disabled")).toBe(false);
     expect(form.getAttribute("aria-busy")).not.toBe("true");
@@ -147,7 +193,7 @@ describe("Location editor save focus", () => {
     expect(document.activeElement).toBe(form);
 
     await act(async () => {
-      request.resolve();
+      request.resolve(undefined);
     });
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

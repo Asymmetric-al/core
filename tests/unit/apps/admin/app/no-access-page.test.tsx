@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -7,33 +7,23 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../../apps/admin/app/(auth)/no-access/page";
 
-import type {
-  SignOutClientSessionOptions,
-  SignOutClientSessionResult,
-} from "@asym/auth/client-session";
-
-const session = vi.hoisted(() => ({
-  signOut:
-    vi.fn<
-      (
-        options?: SignOutClientSessionOptions,
-      ) => Promise<SignOutClientSessionResult>
-    >(),
-}));
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: session.signOut,
-}));
+const signOut = vi.fn<typeof fetch>();
 
 beforeEach(() => {
-  session.signOut.mockReset();
+  signOut.mockReset();
+  vi.stubGlobal("fetch", signOut);
 });
-afterEach(() => cleanup());
 
-it("draws both exits as buttons, not plain text links", () => {
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("draws both exits as buttons, not plain text links", () => {
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
@@ -42,10 +32,10 @@ it("draws both exits as buttons, not plain text links", () => {
   // Button styling comes from the shared button variants.
   expect(home.getAttribute("data-slot")).toBe("button-link");
   expect(screen.getByRole("button", { name: "Switch account" })).toBeTruthy();
-  expect(session.signOut).not.toHaveBeenCalled();
+  expect(signOut).not.toHaveBeenCalled();
 });
 
-it("makes switching account the primary exit, since home rejects the same roles", () => {
+test("makes switching account the primary exit, since home rejects the same roles", () => {
   render(<NoAccessPage />);
 
   // The edge proxy sends a rejected role from "/" straight back here, so
@@ -62,27 +52,25 @@ it("makes switching account the primary exit, since home rejects the same roles"
   expect(screen.getByText(/sign in with a different account/i)).toBeTruthy();
 });
 
-it("signs out to switch account, since /login sends a signed-in user back", async () => {
-  session.signOut.mockResolvedValueOnce({ ok: true, redirected: true });
+test("signs out to switch account, since /login sends a signed-in user back", async () => {
+  signOut.mockResolvedValueOnce(new Response(null, { status: 204 }));
   render(<NoAccessPage />);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
   });
 
-  expect(session.signOut).toHaveBeenCalledTimes(1);
+  expect(signOut).toHaveBeenCalledExactlyOnceWith(
+    "/api/auth/signout",
+    expect.objectContaining({ method: "POST" }),
+  );
   expect(screen.queryByRole("link", { name: "Switch account" })).toBeNull();
 });
 
-it("reports a failed sign-out and lets the person try again", async () => {
-  session.signOut.mockImplementationOnce(async (options) => {
-    options?.notify?.("Could not sign out. Try again.");
-    return {
-      ok: false,
-      message: "Could not sign out. Try again.",
-      redirected: false,
-    };
-  });
+test("reports a failed sign-out and lets the person try again", async () => {
+  signOut.mockResolvedValueOnce(
+    Response.json({ error: "Could not sign out. Try again." }, { status: 500 }),
+  );
   render(<NoAccessPage />);
 
   await act(async () => {

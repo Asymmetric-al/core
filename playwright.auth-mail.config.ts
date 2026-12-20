@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
 
+import { repositoryRoot } from "./playwright.root-dir.cjs";
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { authMailPorts } from "./scripts/e2e/auth-mail-ports.mjs";
 import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
@@ -35,12 +37,14 @@ import {
  */
 
 const SERVER_HOST = "127.0.0.1";
+
 const SERVER_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 600_000,
 );
 
 const ports = authMailPorts();
 const cmsSpec = "**/cms-local-happy-path.spec.ts";
+
 const surfaces = [
   {
     app: "donor",
@@ -60,14 +64,26 @@ const surfaces = [
 ] as const;
 
 const adminSurface = surfaces.find(({ app }) => app === "admin");
-if (adminSurface === undefined)
+
+if (adminSurface === undefined) {
   throw new Error(
     "the auth-mail surfaces list no admin app to take its port from",
   );
+}
+
 const ADMIN_PORT = adminSurface.port;
 const TEE = "node scripts/e2e/tee-dev-server.mjs";
 
-const serverEnv: Record<string, string | undefined> = {
+type PlaywrightWebServerEnv = NonNullable<
+  Extract<PlaywrightTestConfig["webServer"], { command: string }>["env"]
+>;
+
+interface ServerBinding {
+  hostname: string;
+  env: NodeJS.ProcessEnv;
+}
+
+const serverEnv: NodeJS.ProcessEnv = {
   ...process.env,
   // Real sessions only: the e2e cookie bypass would hide auth defects.
   E2E_AUTH_BYPASS: "false",
@@ -75,11 +91,6 @@ const serverEnv: Record<string, string | undefined> = {
   // These journeys never reach the assistant runtime. A set base URL stops
   // Mission Control's dev server from building and starting it (`eve/next`).
   EVE_BASE_URL: process.env.EVE_BASE_URL || "http://127.0.0.1:9",
-  // Web Studio's Payload reads the stack's database. Without this it assumes
-  // the default local port, which a stack started on other ports does not use.
-  ...(!process.env.PAYLOAD_DATABASE_URI && process.env.E2E_AUTH_MAIL_DB_URL
-    ? { PAYLOAD_DATABASE_URI: process.env.E2E_AUTH_MAIL_DB_URL }
-    : {}),
   OPERATIONS_NAMES: undefined,
   INNGEST_BASE_URL: `http://127.0.0.1:${process.env.AUTH_MAIL_INVITATION_PORT || 3198}`,
   INNGEST_EVENT_KEY: "local-invitation-events",
@@ -88,19 +99,27 @@ const serverEnv: Record<string, string | undefined> = {
   RESEND_ENCRYPTION_KEY: process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
 };
 
+// Web Studio's Payload reads the stack's database. Without this it assumes
+// the default local port, which a stack started on other ports does not use.
+if (!process.env.PAYLOAD_DATABASE_URI && process.env.E2E_AUTH_MAIL_DB_URL) {
+  serverEnv.PAYLOAD_DATABASE_URI = process.env.E2E_AUTH_MAIL_DB_URL;
+}
+
 /** The hostname an app's dev server binds, and the environment it starts with. */
-function binding(app: string): {
-  hostname: string;
-  env: Record<string, string | undefined>;
-} {
+function binding(app: string): ServerBinding {
   const inherited = serverEnv.NODE_OPTIONS?.trim();
+
   const env = {
     ...serverEnv,
     NODE_OPTIONS: [inherited, "--dns-result-order=ipv4first"]
       .filter(Boolean)
       .join(" "),
   };
-  if (app !== "admin") return { hostname: "localhost", env };
+
+  if (app !== "admin") {
+    return { hostname: "localhost", env };
+  }
+
   return {
     hostname: "localhost",
     env: {
@@ -113,8 +132,13 @@ function binding(app: string): {
 
 function serverCommand(app: string, port: number): string {
   const command = devServerCommand(app, port, binding(app).hostname);
-  if (app !== "admin") return command;
+
+  if (app !== "admin") {
+    return command;
+  }
+
   const start = `bun run --cwd apps/${app} `;
+
   return command.replace(start, `${TEE} ${start}`);
 }
 
@@ -148,7 +172,7 @@ export default defineConfig({
   expect: { timeout: 120_000 },
   reporter: [
     ["list"],
-    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...failureSummaryReporters(repositoryRoot).map((file): [string] => [file]),
   ],
   use: {
     trace: "retain-on-failure",
@@ -165,7 +189,7 @@ export default defineConfig({
   webServer: surfaces.map(({ app, port, readyPath }) => ({
     command: serverCommand(app, port),
     url: `http://${SERVER_HOST}:${port}${readyPath}`,
-    env: binding(app).env as Record<string, string>,
+    env: binding(app).env as PlaywrightWebServerEnv,
     reuseExistingServer: shouldReuseExistingServer(process.env),
     timeout: SERVER_TIMEOUT_MS,
   })),

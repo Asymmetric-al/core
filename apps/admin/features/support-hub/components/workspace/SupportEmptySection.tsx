@@ -11,10 +11,10 @@ import {
 import * as React from "react";
 
 interface SupportEmptySectionProps {
-  icon?: React.ReactNode;
+  icon?: React.ReactElement;
   title: string;
   description?: string;
-  action?: React.ReactNode;
+  action?: React.ReactElement;
   className?: string;
 }
 

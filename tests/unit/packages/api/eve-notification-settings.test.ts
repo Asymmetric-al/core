@@ -1,5 +1,13 @@
+import { eveCookie, eveRequest, stubEveSession } from "./eve-route-fixture";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
+
+import { eveRpcClient } from "./eve-rpc-client";
+import type { EveRpcReply } from "./eve-rpc-client";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
 
 import { createEngagedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
 import {
@@ -8,98 +16,177 @@ import {
 } from "../../../../packages/api/src/eve/notifications/store";
 import { fakeServiceClient } from "../../../fixtures/fake-service-client";
 
+import type { CommandClient } from "../../../../packages/api/src/posts/command-client";
 import type { AuthContext } from "@asym/auth/context";
-
-const { state } = vi.hoisted(() => ({
-  state: {
-    auth: null as unknown,
-    service: null as unknown,
-    scopes: [] as unknown[],
-    sessionCalls: [] as Array<{
-      name: string;
-      args: Record<string, unknown>;
-    }>,
-    replies: {} as Record<string, { data: unknown; error: unknown }>,
-  },
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: state.service, error: null }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (scope: unknown) => {
-    state.scopes.push(scope);
-    const serviceClient = state.service as ReturnType<typeof serviceKey> | null;
-    return {
-      from: (table: string) => {
-        if (!serviceClient) {
-          throw new Error(`unexpected from(${table})`);
-        }
-        return serviceClient.from(table);
-      },
-      rpc: (name: string, args: Record<string, unknown> = {}) => {
-        state.sessionCalls.push({ name, args });
-        const reply =
-          name in state.replies
-            ? state.replies[name]!
-            : {
-                data: null,
-                error: { message: `unexpected ${name}` },
-              };
-        if (name !== "tenant_member_directory") {
-          return Promise.resolve(reply);
-        }
-        const filters: Array<[string, unknown]> = [];
-        let pageFrom: number | null = null;
-        let pageTo: number | null = null;
-        const execute = async () => {
-          if (reply.error || !Array.isArray(reply.data)) {
-            return reply;
-          }
-          let rows = (reply.data as Array<Record<string, unknown>>).filter(
-            (row) => filters.every(([col, val]) => row[col] === val),
-          );
-          if (pageFrom !== null && pageTo !== null) {
-            rows = rows.slice(pageFrom, pageTo + 1);
-          }
-          return { data: rows, error: null };
-        };
-        const builder = {
-          eq: (column: string, value: unknown) => {
-            filters.push([column, value]);
-            return builder;
-          },
-          order: () => builder,
-          range: (from: number, to: number) => {
-            pageFrom = from;
-            pageTo = to;
-            return builder;
-          },
-          then: (
-            onFulfilled?: (value: unknown) => unknown,
-            onRejected?: (reason: unknown) => unknown,
-          ) => execute().then(onFulfilled, onRejected),
-        };
-        return builder;
-      },
-    };
-  },
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => state.auth,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
-}));
-
 import {
-  GET,
-  PATCH,
+  GET as readSettings,
+  PATCH as saveSettings,
+  createEveNotificationPatch,
 } from "../../../../packages/api/src/eve/notifications/route";
+
+type SessionState = {
+  auth: AuthContext | null;
+  service: ReturnType<typeof serviceKey> | null;
+  scopes: unknown[];
+  sessionCalls: { name: string; args: Parameters<CommandClient["rpc"]>[1] }[];
+  replies: Partial<Record<string, EveRpcReply>>;
+};
+
+function directoryQuery(reply: EveRpcReply) {
+  const filters: [string, unknown][] = [];
+  let pageFrom: number | null = null;
+  let pageTo: number | null = null;
+
+  const execute = async () => {
+    if (reply.error !== null || !Array.isArray(reply.data)) {
+      return reply;
+    }
+
+    let rows = z
+      .array(z.record(z.string(), z.unknown()))
+      .parse(reply.data)
+      .filter((row) => filters.every(([col, val]) => row[col] === val));
+
+    if (pageFrom !== null && pageTo !== null) {
+      rows = rows.slice(pageFrom, pageTo + 1);
+    }
+
+    return { data: rows, error: null };
+  };
+
+  class DirectoryQuery extends SupabaseQuery<EveRpcReply> {
+    protected result() {
+      return execute();
+    }
+
+    eq(column: string, value: unknown) {
+      filters.push([column, value]);
+
+      return this;
+    }
+
+    order() {
+      return this;
+    }
+
+    range(from: number, to: number) {
+      pageFrom = from;
+      pageTo = to;
+
+      return this;
+    }
+  }
+
+  return new DirectoryQuery();
+}
+
+const state = vi.hoisted((): SessionState => ({
+  auth: null,
+  service: null,
+  scopes: [],
+  sessionCalls: [],
+  replies: {},
+}));
+
+function GET(req: NextRequest) {
+  return eveRequest(req, readSettings);
+}
+
+function PATCH(req: NextRequest) {
+  const auth = defined(state.auth);
+
+  return eveRequest(
+    req,
+    auth.assignment
+      ? saveSettings
+      : createEveNotificationPatch(async () => auth),
+  );
+}
+
+async function answer(url: URL, req: Request) {
+  state.scopes.push({
+    tenantId: req.headers.get("x-asym-tenant"),
+    assignmentId: req.headers.get("x-asym-assignment"),
+  });
+  const params = url.searchParams;
+
+  if (req.method === "GET") {
+    const name = url.pathname.slice("/rest/v1/".length);
+
+    if (
+      !url.pathname.startsWith("/rest/v1/") ||
+      ![
+        "eve_notification_channel_configs",
+        "eve_notification_recipient_configs",
+        "eve_notification_records",
+      ].includes(name) ||
+      params.get("tenant_id") !== `eq.${TENANT}`
+    ) {
+      throw new Error(`Unexpected notification table ${name}`);
+    }
+
+    const query = defined(state.service).from(name);
+    query
+      .select(z.string().parse(params.get("select")))
+      .eq("tenant_id", TENANT);
+    const [key, direction] = z.string().parse(params.get("order")).split(".");
+    query.order(defined(key), { ascending: direction !== "desc" });
+
+    if (params.has("offset")) {
+      const offset = Number(params.get("offset"));
+      query.range(offset, offset + Number(params.get("limit")) - 1);
+    } else if (params.has("limit")) {
+      query.limit(Number(params.get("limit")));
+    }
+
+    const { data, error } = await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  }
+
+  const name = url.pathname.slice("/rest/v1/rpc/".length);
+  const args = jsonObjectSchema.parse(await req.json());
+  state.sessionCalls.push({ name, args });
+  const reply = defined(state.replies[name]);
+
+  if (name === "tenant_member_directory") {
+    z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+
+    const offset = z.coerce
+      .number()
+      .int()
+      .nonnegative()
+      .parse(params.get("offset"));
+
+    const limit = z.coerce.number().int().positive().parse(params.get("limit"));
+
+    if (
+      params.get("role") !== "eq.staff" ||
+      params.get("is_tenant_admin") !== "eq.true" ||
+      params.get("order") !== "membership_id.asc"
+    ) {
+      throw new Error("Unexpected directory filters");
+    }
+
+    const { data, error } = await directoryQuery(reply)
+      .eq("role", "staff")
+      .eq("is_tenant_admin", true)
+      .order()
+      .range(offset, offset + limit - 1);
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  }
+
+  if (name === "platform_operator_session") {
+    z.strictObject({}).parse(args);
+  } else if (name === "read_eve_governance_snapshot_for_session") {
+    z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+  }
+
+  return Response.json(reply.error ?? reply.data, {
+    status: reply.error ? 400 : 200,
+  });
+}
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "33333333-3333-4333-8333-333333333333";
@@ -134,7 +221,7 @@ const scopedOperator = {
     staffRole: "finance",
     isTenantAdmin: true,
   },
-} as unknown as AuthContext;
+} satisfies AuthContext;
 
 const storedEmail = {
   tenant_id: TENANT,
@@ -144,7 +231,7 @@ const storedEmail = {
   minimum_severity: "low",
   rich_detail_enabled: false,
   destination_key: "platform-owners",
-  dedupe_window_seconds: 21600,
+  dedupe_window_seconds: 21_600,
   max_attempts: 3,
   retry_base_seconds: 60,
   policy_version: 2,
@@ -171,7 +258,13 @@ const onlyOwnEmail = {
   policyVersion: 2,
 };
 
-function emailRows(body: { channels: Array<Record<string, unknown>> }) {
+const channelResponse = z.looseObject({
+  channels: z.array(z.looseObject({ channel: z.string() })),
+});
+
+const receipt = z.object({ requestId: z.string() });
+
+function emailRows(body: z.infer<typeof channelResponse>) {
   return body.channels.filter((row) => row.channel === "email");
 }
 
@@ -219,13 +312,38 @@ function serviceKey() {
 }
 
 function request(method: "GET" | "PATCH", body?: unknown, cookie = true) {
+  const headers = new Headers({
+    "content-type": "application/json",
+    host: "localhost",
+    "x-forwarded-proto": "http",
+  });
+
+  const auth = defined(state.auth);
+  headers.set("x-asym-role-class", "staff");
+  stubEveSession(
+    {
+      userId: USER,
+      email: scopedOperator.email,
+      profileId: PROFILE,
+      tenantId: TENANT,
+      assignmentId: ASSIGNMENT,
+      role: "staff",
+      staffRole: "finance",
+      revision: "1",
+      isTenantAdmin: auth.assignment?.isTenantAdmin ?? true,
+    },
+    answer,
+    () => Boolean(auth.assignment),
+  );
+
+  if (cookie) {
+    headers.set("cookie", eveCookie(USER, false));
+  }
+
   return new NextRequest("http://localhost/api/admin/eve/notifications", {
     method,
-    headers: {
-      "content-type": "application/json",
-      ...(cookie ? { cookie: "sb-127-auth-token=session" } : {}),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
@@ -288,15 +406,16 @@ beforeEach(() => {
 
 describe("Eve notification settings run as the caller's own command (AL-2681, B)", () => {
   it("the store sends only the change and the request id: no organization, no actor, a null for each setting left out", async () => {
-    const rpc = vi.fn(async () => ({
+    const { client: sessionClient, rpc } = eveRpcClient({
       data: { channel: "discord", updated: true },
       error: null,
-    }));
+    });
+
     await updateEveNotificationChannel({
       channel: "discord",
       paused: false,
       requestId: REQUEST_ID,
-      sessionClient: { rpc } as never,
+      sessionClient,
     });
     expect(rpc).toHaveBeenCalledWith("set_eve_notification_channel", {
       p_channel: "discord",
@@ -307,16 +426,17 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       p_request_id: REQUEST_ID,
     });
 
-    const recipientRpc = vi.fn(async () => ({
+    const { client: recipientClient, rpc: recipientRpc } = eveRpcClient({
       data: { profileId: RECIPIENT, enabled: false, optedOut: true },
       error: null,
-    }));
+    });
+
     await setEveNotificationRecipient({
       profileId: RECIPIENT,
       enabled: false,
       optedOut: true,
       requestId: REQUEST_ID,
-      sessionClient: { rpc: recipientRpc } as never,
+      sessionClient: recipientClient,
     });
     expect(recipientRpc).toHaveBeenCalledWith(
       "set_eve_notification_recipient",
@@ -339,15 +459,19 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     [{ code: "42501", message: "proof", hint: "FRESH_PROOF_REQUIRED" }, 403],
   ])(
     "the store answers the command's refusal %o as %i",
-    async (error, status) => {
-      const rpc = vi.fn(async () => ({ data: null, error }));
+    async (fault, status) => {
+      const { client: sessionClient } = eveRpcClient(
+        { data: null, error: fault },
+        { data: null, error: fault },
+      );
+
       await expect(
         setEveNotificationRecipient({
           profileId: RECIPIENT,
           enabled: true,
           optedOut: false,
           requestId: REQUEST_ID,
-          sessionClient: { rpc } as never,
+          sessionClient,
         }),
       ).rejects.toMatchObject({ status });
       await expect(
@@ -355,36 +479,42 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
           channel: "email",
           enabled: true,
           requestId: REQUEST_ID,
-          sessionClient: { rpc } as never,
+          sessionClient,
         }),
       ).rejects.toMatchObject({ status });
     },
   );
 
   it("asks a fresh proof with its header when the database asks one", async () => {
-    const rpc = vi.fn(async () => ({
+    const { client: sessionClient } = eveRpcClient({
       data: null,
       error: { code: "42501", message: "proof", hint: "FRESH_PROOF_REQUIRED" },
-    }));
+    });
+
+    const proofChallenge: unknown = expect.objectContaining({
+      "x-asym-fresh-proof": "required",
+    });
+
     await expect(
       updateEveNotificationChannel({
         channel: "email",
         enabled: true,
         requestId: REQUEST_ID,
-        sessionClient: { rpc } as never,
+        sessionClient,
       }),
     ).rejects.toMatchObject({
       status: 403,
-      headers: expect.objectContaining({ "x-asym-fresh-proof": "required" }),
+      headers: proofChallenge,
     });
   });
 
   it("the page's read writes nothing, and shows the defaults for a channel with no stored row", async () => {
     const response = await GET(request("GET"));
     expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      channels: Array<Record<string, unknown>>;
-    };
+
+    const raw: unknown = await response.json();
+    const body = channelResponse.parse(raw);
+
     expect(body.channels).toEqual([
       expect.objectContaining({
         channel: "discord",
@@ -405,7 +535,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       }),
     ]);
     expect(emailRows(body)).toEqual([expect.objectContaining(onlyOwnEmail)]);
-    expect(JSON.stringify(body)).not.toContain("other-organization-owners");
+    expect(JSON.stringify(raw)).not.toContain("other-organization-owners");
     expect(commandCalls()).toEqual([]);
   });
 
@@ -413,14 +543,14 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     const channel = await PATCH(
       request("PATCH", { kind: "channel", channel: "email", enabled: false }),
     );
+
     expect(channel.status).toBe(200);
-    const saved = (await channel.json()) as {
-      requestId: string;
-      channels: Array<Record<string, unknown>>;
-    };
-    const { requestId } = saved;
+
+    const raw: unknown = await channel.json();
+    const saved = channelResponse.parse(raw);
+    const { requestId } = receipt.parse(raw);
     expect(emailRows(saved)).toEqual([expect.objectContaining(onlyOwnEmail)]);
-    expect(JSON.stringify(saved)).not.toContain("other-organization-owners");
+    expect(JSON.stringify(raw)).not.toContain("other-organization-owners");
     expect(commandCalls()).toEqual([
       {
         name: "set_eve_notification_channel",
@@ -440,6 +570,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     });
 
     state.sessionCalls.length = 0;
+
     const recipient = await PATCH(
       request("PATCH", {
         kind: "recipient",
@@ -448,6 +579,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         optedOut: false,
       }),
     );
+
     expect(recipient.status).toBe(200);
     expect(commandCalls()).toEqual([
       {
@@ -456,8 +588,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
           p_profile_id: RECIPIENT,
           p_enabled: true,
           p_opted_out: false,
-          p_request_id: ((await recipient.json()) as { requestId: string })
-            .requestId,
+          p_request_id: receipt.parse(await recipient.json()).requestId,
         },
       },
     ]);
@@ -468,6 +599,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       data: null,
       error: { code: "P0002", message: "missing_eve_notification_recipient" },
     };
+
     const response = await PATCH(
       request("PATCH", {
         kind: "recipient",
@@ -476,6 +608,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         optedOut: false,
       }),
     );
+
     expect(response.status).toBe(404);
     expect(commandCalls().map((call) => call.name)).toEqual([
       "set_eve_notification_recipient",
@@ -483,13 +616,16 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
   });
 
   it("refuses a save with no selected assignment, or no session, before any command", async () => {
-    state.auth = { ...scopedOperator, assignment: null } as AuthContext;
+    state.auth = { ...scopedOperator, assignment: null };
+
     const unscoped = await PATCH(
       request("PATCH", { kind: "channel", channel: "email", enabled: true }),
     );
+
     expect(unscoped.status).toBe(403);
 
     state.auth = scopedOperator;
+
     const signedOut = await PATCH(
       request(
         "PATCH",
@@ -497,13 +633,15 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         false,
       ),
     );
+
     expect([401, 403]).toContain(signedOut.status);
     expect(commandCalls()).toEqual([]);
   });
 
   it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
-    const manyAdmins = Array.from({ length: 1_050 }, (_, index) => {
+    const manyAdmins = Array.from({ length: 1050 }, (_, index) => {
       const hex = (index + 1).toString(16).padStart(12, "0");
+
       return {
         membership_id: `00000000-0000-4000-8000-${hex}`,
         profile_id: `10000000-0000-4000-8000-${hex}`,
@@ -516,19 +654,26 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         is_active: true,
       };
     });
+
     state.replies.tenant_member_directory = { data: manyAdmins, error: null };
 
     const response = await GET(request("GET"));
     expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      recipients: Array<{ profileId: string; email: string }>;
-    };
-    expect(body.recipients).toHaveLength(1_050);
-    expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
+
+    const body = z
+      .object({
+        recipients: z.array(
+          z.object({ profileId: z.string(), email: z.string() }),
+        ),
+      })
+      .parse(await response.json());
+
+    expect(body.recipients).toHaveLength(1050);
+    expect(body.recipients[1049]?.email).toBe("admin-1050@example.test");
   });
 });
 
-it.each([true, false])(
+test.each([true, false])(
   "refuses Eve reads and updates when tenant administrator=%s lacks an operator session",
   async (isTenantAdmin) => {
     state.auth = {

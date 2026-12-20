@@ -2,64 +2,106 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
+import { z } from "zod";
 
+import {
+  analysisReportResponse,
+  artifactsResponse,
+  chatViewResponse,
+  controlReceiptResponse,
+  conversationResponse,
+  issueDetailResponse,
+  ledgerPageResponse,
+  performanceResponse,
+  requestIdResponse,
+  runDetailResponse,
+} from "./responses";
 import { isRetryable } from "../lib/factory";
 
-import type { RunDetailView } from "../lib/contracts";
-import type {
-  AnalysisReport,
-  ChatDoc,
-  ChatView,
-  ControlAction,
-  ControlReceipt,
-  IssueDetailView,
-} from "../lib/factory";
-import type { LedgerPage, LedgerQuery } from "../lib/ledger";
-import type { PerformanceView } from "../lib/performance";
+import type { ChatView, ControlAction, ControlReceipt } from "../lib/factory";
+import type { LedgerQuery } from "../lib/ledger";
 
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    public status: number | null,
-  ) {
+  status: number | null;
+
+  constructor(message: string, status: number | null) {
     super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+type RequestValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RequestValue[]
+  | RequestBody;
+
+export type RequestBody = { readonly [key: string]: RequestValue };
+
+const failureSchema = z.object({ error: z.unknown() });
+
+async function readJson(response: Response) {
+  try {
+    const body: unknown = await response.json();
+
+    return body;
+  } catch {
+    return null;
   }
 }
 
 /** Same-origin BFF call. Network loss is reported with status null. */
-export async function api<Value>(path: string, body?: unknown): Promise<Value> {
+export async function api<Schema extends z.ZodType>(
+  path: string,
+  schema: Schema,
+  body?: RequestBody,
+): Promise<z.output<Schema>> {
+  const init: RequestInit = { cache: "no-store" };
+
+  if (body !== undefined) {
+    init.method = "POST";
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+
   let response: Response;
+
   try {
-    response = await fetch(`/api/console/${path}`, {
-      cache: "no-store",
-      ...(body === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }),
-    });
+    response = await fetch(`/api/console/${path}`, init);
   } catch {
     throw new ApiError("The Console could not reach its server.", null);
   }
-  let result: unknown = null;
-  try {
-    result = await response.json();
-  } catch {
-    result = null;
-  }
+
+  const result = await readJson(response);
+
   if (!response.ok) {
-    const message =
-      result && typeof result === "object" && "error" in result
-        ? String((result as { error: unknown }).error)
-        : `Console request failed (HTTP ${response.status})`;
+    const failure = failureSchema.safeParse(result);
+
+    const message = failure.success
+      ? String(failure.data.error)
+      : `Console request failed (HTTP ${response.status})`;
+
     throw new ApiError(message, response.status);
   }
-  return result as Value;
+
+  const parsed = schema.safeParse(result);
+
+  if (!parsed.success) {
+    throw new ApiError(
+      `The Console server sent a response this page cannot read (HTTP ${response.status}). Reload the page; the page and its server may be on different versions.`,
+      response.status,
+    );
+  }
+
+  return parsed.data;
 }
 
 export const STALE_AFTER_MS = 45_000;
+
 export const keys = {
   snapshot: (scope: string, offset: number) =>
     [scope, "snapshot", offset] as const,
@@ -76,20 +118,29 @@ export const keys = {
 };
 
 /** Why a read failed, in words an operator can act on. */
-export function failureText(error: unknown): string {
+export function failureText(error: Error | null): string {
   if (error instanceof ApiError) {
-    if (error.status === 401 || error.status === 403)
+    if (error.status === 401 || error.status === 403) {
       return "Owner authentication is required for this read. Reload the page and sign in as the Console owner.";
-    if (error.status === null)
+    }
+
+    if (error.status === null) {
       return "Disconnected: the Console could not reach its server. Nothing is retried for you except the next scheduled read.";
+    }
   }
+
   return error instanceof Error ? error.message : "The read failed.";
 }
 
 export function ledgerPath(query: LedgerQuery) {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query))
-    if (value !== undefined && value !== "") params.set(key, String(value));
+
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") {
+      params.set(key, String(value));
+    }
+  }
+
   return `ledger?${params.toString()}`;
 }
 
@@ -102,7 +153,8 @@ export function useLedger(
   return useQuery({
     queryKey: keys.ledger(scope, query),
     queryFn: async () => {
-      const page = await api<LedgerPage>(ledgerPath(query));
+      const page = await api(ledgerPath(query), ledgerPageResponse);
+
       return { ...page, receivedAt: Date.now() };
     },
     enabled: active,
@@ -123,10 +175,7 @@ export function usePerformance(
 ) {
   return useQuery({
     queryKey: keys.performance(scope),
-    queryFn: () =>
-      api<PerformanceView & { malformed: { name: string; reason: string }[] }>(
-        "performance",
-      ),
+    queryFn: () => api("performance", performanceResponse),
     enabled: active,
     refetchInterval: paused || !active ? false : PERFORMANCE_REFRESH_MS,
     refetchOnWindowFocus: !paused && active,
@@ -137,7 +186,7 @@ export function usePerformance(
 export function useIssue(scope: string, issue: number | null, paused: boolean) {
   return useQuery({
     queryKey: keys.issue(scope, issue ?? 0),
-    queryFn: () => api<IssueDetailView>(`issues/${issue}`),
+    queryFn: () => api(`issues/${issue}`, issueDetailResponse),
     enabled: issue !== null,
     // Controls in the sheet act on this read, so it is always re-read when the
     // sheet opens (cached data alone never authorizes an action).
@@ -151,7 +200,8 @@ export function useIssue(scope: string, issue: number | null, paused: boolean) {
 export function useRun(scope: string, run: string | null, paused: boolean) {
   return useQuery({
     queryKey: keys.run(scope, run ?? ""),
-    queryFn: () => api<RunDetailView>(`runs/${encodeURIComponent(run ?? "")}`),
+    queryFn: () =>
+      api(`runs/${encodeURIComponent(run ?? "")}`, runDetailResponse),
     enabled: Boolean(run),
     refetchOnMount: "always",
     refetchInterval: paused ? false : 10_000,
@@ -168,9 +218,7 @@ export function useArtifacts(
   return useQuery({
     queryKey: keys.artifacts(scope, run ?? ""),
     queryFn: () =>
-      api<{ files: { path: string; size: number; modifiedAt: string }[] }>(
-        `runs/${encodeURIComponent(run ?? "")}/artifacts`,
-      ),
+      api(`runs/${encodeURIComponent(run ?? "")}/artifacts`, artifactsResponse),
     enabled: Boolean(run) && enabled,
   });
 }
@@ -188,9 +236,14 @@ export function useChat(
 ) {
   return useQuery({
     queryKey: keys.chat(scope),
-    queryFn: () => api<ChatView>("chat"),
-    refetchInterval: (query) =>
-      paused || idle ? false : fast(query.state.data) ? 4_000 : 20_000,
+    queryFn: () => api("chat", chatViewResponse),
+    refetchInterval: (query) => {
+      if (paused || idle) {
+        return false;
+      }
+
+      return fast(query.state.data) ? 4000 : 20_000;
+    },
     refetchOnWindowFocus: !paused && !idle,
     refetchOnReconnect: !paused,
   });
@@ -204,11 +257,9 @@ export function useConversation(
   return useQuery({
     queryKey: keys.conversation(scope, id ?? ""),
     queryFn: () =>
-      api<{ observedAt: string; doc: ChatDoc | null }>(
-        `chat/${encodeURIComponent(id ?? "")}`,
-      ),
+      api(`chat/${encodeURIComponent(id ?? "")}`, conversationResponse),
     enabled: Boolean(id) && poll,
-    refetchInterval: poll ? 3_000 : false,
+    refetchInterval: poll ? 3000 : false,
   });
 }
 
@@ -216,7 +267,7 @@ export function useReport(scope: string, run: string | null) {
   return useQuery({
     queryKey: keys.report(scope, run ?? ""),
     queryFn: () =>
-      api<AnalysisReport>(`analysis/${encodeURIComponent(run ?? "")}`),
+      api(`analysis/${encodeURIComponent(run ?? "")}`, analysisReportResponse),
     enabled: Boolean(run),
   });
 }
@@ -241,16 +292,21 @@ export type ControlState =
 export function useControl(scope: string) {
   const client = useQueryClient();
   const [state, setState] = useState<ControlState>({ phase: "idle" });
+
   const last = useRef<{
     action: ControlAction;
     confirmed: boolean;
     requestId: string | null;
   } | null>(null);
+
   const busy = useRef(false);
 
   const send = useCallback(
     async (action: ControlAction, confirmed: boolean, reuse: string | null) => {
-      if (busy.current) return;
+      if (busy.current) {
+        return;
+      }
+
       busy.current = true;
       let requestId = reuse;
       setState({
@@ -258,9 +314,10 @@ export function useControl(scope: string) {
         requestId,
         startedAt: new Date().toISOString(),
       });
+
       try {
         if (!requestId) {
-          requestId = (await api<{ requestId: string }>("request-ids", {}))
+          requestId = (await api("request-ids", requestIdResponse, {}))
             .requestId;
           last.current = { action, confirmed, requestId };
           setState({
@@ -269,11 +326,13 @@ export function useControl(scope: string) {
             startedAt: new Date().toISOString(),
           });
         }
-        const receipt = await api<ControlReceipt>("controls", {
+
+        const receipt = await api("controls", controlReceiptResponse, {
           requestId,
           action,
           confirmed,
         });
+
         setState({ phase: "done", receipt });
       } catch (error) {
         setState({
@@ -287,7 +346,9 @@ export function useControl(scope: string) {
         });
       } finally {
         busy.current = false;
-        void client.invalidateQueries({ queryKey: [scope] });
+        client
+          .invalidateQueries({ queryKey: [scope] })
+          .catch(globalThis.reportError);
       }
     },
     [client, scope],
@@ -295,25 +356,34 @@ export function useControl(scope: string) {
 
   return {
     state,
-    run(action: ControlAction, { confirmed = false } = {}) {
+    run: (action: ControlAction, { confirmed = false } = {}) => {
       // A click while an attempt is in flight is dropped before it can
       // overwrite the retry record of that attempt.
-      if (busy.current) return Promise.resolve();
+      if (busy.current) {
+        return Promise.resolve();
+      }
+
       last.current = { action, confirmed, requestId: null };
+
       return send(action, confirmed, null);
     },
-    retry() {
+    retry: () => {
       const previous = last.current;
-      if (!previous) return Promise.resolve();
+
+      if (!previous) {
+        return Promise.resolve();
+      }
+
       return send(previous.action, previous.confirmed, previous.requestId);
     },
     canRetry:
       (state.phase === "error" && state.transport) ||
       (state.phase === "done" && isRetryable(state.receipt.outcome)),
-    reset() {
+    reset: () => {
       last.current = null;
       setState({ phase: "idle" });
     },
   };
 }
+
 export type Control = ReturnType<typeof useControl>;

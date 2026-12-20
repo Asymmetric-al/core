@@ -10,7 +10,10 @@ import {
 } from "../eslint-config/oracles.mjs";
 
 const react = next.find((block) => block.plugins?.react)?.plugins.react;
-if (!react) throw new Error("Missing incumbent React lint plugin");
+
+if (!react) {
+  throw new Error("Missing incumbent React lint plugin");
+}
 
 const nestedOracleIgnores = oxlint.ignorePatterns.flatMap((pattern) =>
   pattern.startsWith("**/") && !pattern.endsWith("/**")

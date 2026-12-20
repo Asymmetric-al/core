@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import {
   documentScope,
@@ -12,7 +13,20 @@ import {
 } from "./helpers/n2-on";
 
 test.skip(!proofReady(), "Needs the local path-routing proof stack.");
+
 test.use({ trace: "off" });
+
+const errorPayloadSchema = z.looseObject({
+  code: z.string(),
+});
+
+function requireAssignment(assignment: string | null): string {
+  if (!assignment) {
+    throw new Error("Expected document assignment scope");
+  }
+
+  return assignment;
+}
 
 test("the admitted seed home refuses an unproved export and an expired staff session", async ({
   page,
@@ -23,35 +37,45 @@ test("the admitted seed home refuses an unproved export and an expired staff ses
   const { assignment } = await documentScope(page);
   expect(assignment).toBeTruthy();
   const path = "/admin/api/admin/crm/reports/export?slice=donors";
+
   const headers = {
     "x-asym-tenant": TA,
-    "x-asym-assignment": assignment!,
+    "x-asym-assignment": requireAssignment(assignment),
     "x-asym-scope-generation": String(generation()),
   };
-  const fetchExport = () =>
-    page.evaluate(
-      async ({ path, headers }) => {
-        const response = await fetch(path, {
-          headers,
+
+  const fetchExport = async () => {
+    const result = await page.evaluate(
+      async ({ targetPath, requestHeaders }) => {
+        const response = await fetch(targetPath, {
+          headers: requestHeaders,
           cache: "no-store",
           redirect: "manual",
         });
+
         return {
           status: response.status,
-          code: (await response.json()).code,
+          text: await response.text(),
           cache: response.headers.get("cache-control"),
         };
       },
-      { path, headers },
+      { targetPath: path, requestHeaders: headers },
     );
+
+    return {
+      status: result.status,
+      code: errorPayloadSchema.parse(JSON.parse(result.text)).code,
+      cache: result.cache,
+    };
+  };
 
   const withoutProof = await fetchExport();
   expect(withoutProof.status).toBe(403);
   expect(withoutProof.code).toBe("FRESH_PROOF_REQUIRED");
   expect(withoutProof.cache).toContain("no-store");
   await page.goto("/icon.svg");
+  await page.waitForLoadState("load");
   expect(await page.evaluate(() => document.contentType)).toBe("image/svg+xml");
-  await page.waitForLoadState("networkidle");
   const ownSession = `select id from auth.sessions where user_id = '${P_ID}' and created_at >= '${start}'::timestamptz`;
   expect(sql(`select count(*) from (${ownSession}) as created`)).toBe("1");
   sql(

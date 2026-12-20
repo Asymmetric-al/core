@@ -1,12 +1,9 @@
+import "../helpers/isolated-next-config";
 import { safeNextParam } from "@asym/auth/demo-login";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { legacyRedirects as staffForwards } from "../../../apps/admin/lib/legacy-redirects";
 import { legacyRedirects as workspaceForwards } from "../../../apps/missionary/lib/legacy-redirects";
-
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 type Forward = { source: string; destination: string };
 
@@ -14,16 +11,18 @@ const T = "00000000-0000-0000-0000-000000000001";
 
 const WHOLE_SUBTREE = /^(.*?)\/:\w+[*+]$/;
 
-const REVIEWED_EXACT_ALIASES: Record<string, readonly string[]> = {
-  staff: ["/mc", "/mc/"],
-  workspace: [
-    "/ministry-updates",
-    "/:prefix/ministry-updates",
-    "/email-studio",
-    "/:prefix/email-studio",
-  ],
-  donor: [],
-};
+const REVIEWED_EXACT_ALIASES = new Map(
+  Object.entries({
+    staff: ["/mc", "/mc/"],
+    workspace: [
+      "/ministry-updates",
+      "/:prefix/ministry-updates",
+      "/email-studio",
+      "/:prefix/email-studio",
+    ],
+    donor: [],
+  }),
+);
 
 const REVIEWED_MIDDLEWARE_ALIASES = ["/web-studio/organization/x"];
 
@@ -43,6 +42,7 @@ async function donorForwards(): Promise<Forward[]> {
   vi.stubEnv("VERCEL_ENV", "");
   vi.stubEnv("VERCEL_TARGET_ENV", "");
   const config = (await import("../../../apps/donor/next.config")).default;
+
   return (await config.redirects?.()) ?? [];
 }
 
@@ -58,28 +58,48 @@ function organizationParameter(
   path: string,
 ): { name: string; rest: string } | null {
   const name = /^\/:(\w+)/.exec(path)?.[1];
-  if (!name) return null;
+
+  if (!name) {
+    return null;
+  }
+
   let end = 2 + name.length;
+
   if (path[end] === "(") {
     let depth = 0;
+
     for (; end < path.length; end += 1) {
-      if (path[end] === "(") depth += 1;
-      else if (path[end] === ")" && --depth === 0) break;
+      if (path[end] === "(") {
+        depth += 1;
+      } else if (path[end] === ")" && --depth === 0) {
+        break;
+      }
     }
-    if (depth !== 0) return null;
+
+    if (depth !== 0) {
+      return null;
+    }
+
     end += 1;
   }
+
   const rest = path.slice(end);
+
   return rest === "" || rest.startsWith("/") ? { name, rest } : null;
 }
 
 function withOrganization(path: string, organization: string | null): string {
   const parameter = organizationParameter(path);
+
   const expanded =
     parameter && parameter.name === organization
       ? `/${T}${parameter.rest}`
       : path;
-  if (/:\w/.test(expanded)) throw new Error(`the guard cannot expand ${path}`);
+
+  if (/:\w/.test(expanded)) {
+    throw new Error(`the guard cannot expand ${path}`);
+  }
+
   return expanded;
 }
 
@@ -89,32 +109,43 @@ function landingOf(
   organization: string | null,
 ): string {
   const subtree = WHOLE_SUBTREE.exec(destination)?.[1];
+
   return withOrganization(
     subtree === undefined ? destination : `${subtree}/${page}`,
     organization,
   );
 }
 
-function unseenSubtreeForwards(
-  rows: readonly Forward[],
-  base: string = "",
-): string[] {
+function unseenSubtreeForwards(rows: readonly Forward[], base = ""): string[] {
   const unseen: string[] = [];
+
   for (const row of rows) {
     const prefix = WHOLE_SUBTREE.exec(row.source)?.[1];
-    if (prefix === undefined) continue;
+
+    if (prefix === undefined) {
+      continue;
+    }
+
     const organization = organizationParameter(prefix)?.name ?? null;
     const source = withOrganization(prefix, organization);
+
     for (const page of REFUSED_PAGES) {
       const landed = landingOf(row.destination, page, organization);
-      if (safeNextParam(landed) !== null) continue;
+
+      if (safeNextParam(landed) !== null) {
+        continue;
+      }
+
       for (const spelling of [source, source.toUpperCase()]) {
         const asked = `${base}${spelling}/${page}`;
-        if (safeNextParam(asked) !== null)
+
+        if (safeNextParam(asked) !== null) {
           unseen.push(`${asked} lands on ${landed}`);
+        }
       }
     }
   }
+
   return unseen;
 }
 
@@ -139,8 +170,10 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
         rows.some((row) => WHOLE_SUBTREE.test(row.source)),
       ),
     ).toBe(true);
-    for (const [app, rows] of Object.entries(all))
+
+    for (const [app, rows] of Object.entries(all)) {
       expect(unseenSubtreeForwards(rows), app).toEqual([]);
+    }
   });
 
   it.each([
@@ -165,7 +198,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     ],
   ] as const)(
     "the guard catches a new subtree forward %s, which the return-address check does not see through (N4 1b, issue 2877 item 7)",
-    (_shape, forward) => {
+    (_description, forward) => {
       expect(unseenSubtreeForwards([forward])).not.toEqual([]);
     },
   );
@@ -181,7 +214,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     ],
   ] as const)(
     "the guard fails on %s, which it cannot expand (fix round R8)",
-    (_shape, forward) => {
+    (_description, forward) => {
       expect(() => unseenSubtreeForwards([forward])).toThrow(/cannot expand/);
     },
   );
@@ -205,18 +238,25 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
   );
 
   it("every other forward is an exact alias reviewed by name, and lands on a page next may name", async () => {
-    for (const [app, rows] of Object.entries(await tables()))
+    for (const [app, rows] of Object.entries(await tables())) {
       for (const row of rows) {
-        if (WHOLE_SUBTREE.test(row.source)) continue;
-        expect(REVIEWED_EXACT_ALIASES[app], `${app}: ${row.source}`).toContain(
-          namedSource(row.source),
-        );
+        if (WHOLE_SUBTREE.test(row.source)) {
+          continue;
+        }
+
+        expect(
+          REVIEWED_EXACT_ALIASES.get(app),
+          `${app}: ${row.source}`,
+        ).toContain(namedSource(row.source));
         expect(
           safeNextParam(landing(row.destination)),
           `${app}: ${row.source} -> ${row.destination}`,
         ).not.toBeNull();
       }
-    for (const alias of REVIEWED_MIDDLEWARE_ALIASES)
+    }
+
+    for (const alias of REVIEWED_MIDDLEWARE_ALIASES) {
       expect(safeNextParam(alias)).toBe(alias);
+    }
   });
 });

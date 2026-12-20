@@ -45,9 +45,12 @@ import { fakePg } from "./fake-postgres";
 import { fakeDb } from "./fake-supabase";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missing URL must prevent even constructing a client with the service key. A fetch stub cannot observe client construction.
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Missing credentials must cause zero connection attempts, including PG environment fallback. A real driver would open a socket before that could be observed.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -63,11 +66,13 @@ async function goWithEnv(env: Record<string, string>) {
   const marker = proofRunMarker();
   const before = listProofFiles();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: decisionArgs("go", allowlistedOwner(), markedStatement(marker)),
     env,
     store,
   });
+
   return {
     result,
     output: `${result.stdout}\n${result.stderr}`,
@@ -130,7 +135,7 @@ describe("issue #2067 addendum 4 — criterion 3: DOCUMENT_CUTOVER_DATABASE_URL 
     // key is fake, so nothing real is contacted.
     const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 120_000,
       env: {
         PATH: process.env.PATH,

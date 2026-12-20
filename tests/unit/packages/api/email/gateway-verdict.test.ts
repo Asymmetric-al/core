@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import type { Json } from "@asym/database/types";
+import { describe, expect, it, test, vi } from "vitest";
 
 import { mailRpc } from "./mail-gateway-emulation";
-import {
-  deliverMail,
-  type MailRpcClient,
-  type MailSubmission,
+import { deliverMail } from "../../../../../packages/api/src/email/gateway";
+import type {
+  MailRpcClient,
+  MailSubmission,
 } from "../../../../../packages/api/src/email/gateway";
 
 import type { EmailConsentRecord } from "../../../../../packages/api/src/email/consent";
@@ -47,12 +48,19 @@ const submission: MailSubmission = {
 function deliverWith(
   result: EmailSendResult,
   request = submission,
-  settled?: Record<string, unknown>,
+  settled?: {
+    id: string;
+    status: string;
+    error_code: string | null;
+    error_message: string | null;
+    current_claim: boolean;
+  },
 ) {
-  const logs: Array<Record<string, unknown>> = [];
+  const logs: Record<string, Json>[] = [];
   const world = { logs, gift: () => undefined };
+
   const client: MailRpcClient = {
-    rpc: async (name: string, args: Record<string, unknown>) =>
+    rpc: async (name, args) =>
       name === "mail_delivery_settle_anchored" && settled
         ? { data: settled, error: null }
         : ((await mailRpc(world, name, args)) ?? {
@@ -60,7 +68,9 @@ function deliverWith(
             error: { code: "42883", message: name },
           }),
   };
+
   const sendEmail = vi.fn().mockResolvedValue(result);
+
   return {
     client,
     logs,
@@ -89,7 +99,7 @@ const ended = (providerStatus: number): EmailSendResult => ({
   errors: [{ code: "provider_error", message: "Ended." }],
 });
 
-it.each([
+test.each([
   ["sent", null, null],
   ["failed", "email.failed", "provider_over_quota"],
 ])(
@@ -102,7 +112,8 @@ it.each([
       error_message: errorMessage,
       current_claim: false,
     });
-    expect(await mail.run()).toMatchObject({
+
+    await expect(mail.run()).resolves.toMatchObject({
       status,
       errorCode,
       errorMessage,
@@ -110,12 +121,14 @@ it.each([
     });
   },
 );
-it("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
+
+test("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
   const mail = deliverWith(ended(422), {
     ...submission,
     recipient: { ...submission.recipient, email: "reader@bücher.de" },
   });
-  expect(await mail.run()).toMatchObject({
+
+  await expect(mail.run()).resolves.toMatchObject({
     status: "not_sent",
     errorCode: "recipient_invalid",
     called: false,
@@ -148,6 +161,7 @@ describe("AL-2681 P3b: a provider 408 is a call with no answer, never a refusal"
 
 describe("mail delivery opening", () => {
   const open = "mail_delivery_open_anchored";
+
   const sent: EmailSendResult = {
     success: true,
     messageId: "accepted",
@@ -157,10 +171,12 @@ describe("mail delivery opening", () => {
 
   it("opens the identical submission after a database deadlock and calls the sender once", async () => {
     const mail = deliverWith(sent);
+
     const rpc = vi.spyOn(mail.client, "rpc").mockResolvedValueOnce({
       data: null,
       error: { code: "40P01", message: "opening deadlocked" },
     });
+
     await expect(mail.run()).resolves.toMatchObject({
       status: "sent",
       messageId: "accepted",
@@ -186,12 +202,14 @@ describe("mail delivery opening", () => {
     async (_case, codes) => {
       const mail = deliverWith(sent);
       const rpc = vi.spyOn(mail.client, "rpc");
+
       for (const [index, code] of codes.entries()) {
         rpc.mockResolvedValueOnce({
           data: null,
           error: { code, message: `open ${index + 1} failed` },
         });
       }
+
       await expect(mail.run()).rejects.toMatchObject({
         code: codes.at(-1),
         message: `open ${codes.length} failed`,

@@ -13,27 +13,23 @@ import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recover
 const supabase = vi.hoisted(() => ({
   getUser: vi.fn(),
   createServerClient: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
-  resolveUserRole: vi.fn(),
+  rpc: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Across all three proxies a recovery session must reach reset routes without an ordinary role lookup. The test counts both user and assignment reads.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
-}));
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: supabase.getSupabasePublicConfig,
-}));
-vi.mock("@asym/auth/resolve-user-role", () => ({
-  resolveUserRoleFromDatabase: supabase.resolveUserRole,
 }));
 
 const PROXIES = {
   admin: () => import("../../../apps/admin/proxy"),
   donor: () => import("../../../apps/donor/proxy"),
   missionary: () => import("../../../apps/missionary/proxy"),
-} as const;
+};
 
 type App = keyof typeof PROXIES;
+
+const APPS: App[] = ["admin", "donor", "missionary"];
 
 const RECOVERY_PATHS = Object.values(PASSWORD_RECOVERY_PATHS);
 
@@ -63,26 +59,28 @@ function request(path: string, method: string) {
 
 async function visit(app: App, path: string, method = "GET") {
   const { proxy } = await PROXIES[app]();
-  return proxy(request(path, method));
+
+  return await proxy(request(path, method));
 }
 
 beforeEach(() => {
-  supabase.getSupabasePublicConfig.mockReturnValue({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  });
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   supabase.createServerClient.mockReturnValue({
     auth: { getUser: supabase.getUser },
+    rpc: supabase.rpc,
   });
   supabase.getUser.mockResolvedValue({ data: { user: null } });
-  supabase.resolveUserRole.mockResolvedValue(null);
-});
-afterEach(() => {
-  vi.clearAllMocks();
+  supabase.rpc.mockResolvedValue({ data: [], error: null });
 });
 
-describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe.each(APPS)("the %s proxy", (app) => {
   it.each(RECOVERY_PATHS)("serves %s to a signed-out visitor", async (path) => {
     const response = await visit(app, path);
     expect(response.headers.get("location")).toBeNull();
@@ -97,7 +95,7 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
       supabase.getUser.mockResolvedValue({ data: { user: { id: "user-1" } } });
       const response = await visit(app, path);
       expect(response.headers.get("location")).toBeNull();
-      expect(supabase.resolveUserRole).not.toHaveBeenCalled();
+      expect(supabase.rpc).not.toHaveBeenCalledWith("current_user_assignments");
     },
   );
 
@@ -122,6 +120,7 @@ describe("the donor proxy beside its recovery routes", () => {
         "/donor-dashboard/forgot-password",
         method,
       );
+
       expect(response.headers.get("x-middleware-rewrite")).toBe(
         "https://app.asymmetric.al/help/not-found",
       );
@@ -137,9 +136,10 @@ describe("the donor proxy beside its recovery routes", () => {
       "/donor-dashboard/forgot-password",
       "POST",
     );
+
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.text()).toBe("");
+    await expect(response.text()).resolves.toBe("");
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(supabase.getUser).not.toHaveBeenCalled();
   });

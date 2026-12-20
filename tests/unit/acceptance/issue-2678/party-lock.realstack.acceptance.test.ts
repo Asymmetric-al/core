@@ -1,28 +1,37 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   backendPid,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const token = () => randomBytes(32).toString("base64url");
-const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
+const digest = (t: string) => createHash("sha256").update(t, "utf-8").digest();
 const LOGIN_PARTY = "private.login_party(uuid,uuid)";
 const MERGE_PAIR = "private.record_claim_merge_candidate(uuid,uuid,uuid)";
 
-const opened = new Set<pg.Client & { pid: number }>();
+const opened = new Set<Client & { pid: number }>();
 
 type World = {
-  admin: pg.Client;
+  admin: Client;
   tenant: string;
   login: (
     confirmed?: boolean,
@@ -39,10 +48,11 @@ type World = {
 };
 
 async function inWorld(run: (w: World) => Promise<void>) {
-  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  const admin = new Client({ connectionString: ADMIN_URL });
   const tenant = randomUUID();
   const users: string[] = [];
   await admin.connect();
+
   try {
     await admin.query(
       "insert into public.tenants (id, name, slug) values ($1::uuid, 'wp5rest2 lock', 'wp5rest2-lock-' || $1::text)",
@@ -52,6 +62,7 @@ async function inWorld(run: (w: World) => Promise<void>) {
       "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $1, 'L', 'US', 'usd', 'L')",
       [tenant],
     );
+
     const w: World = {
       admin,
       tenant,
@@ -70,15 +81,18 @@ async function inWorld(run: (w: World) => Promise<void>) {
           user,
         ]);
         users.push(user);
+
         return { user, mail };
       },
       async party(name) {
-        return (
-          await admin.query(
-            "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
-            [tenant, name],
-          )
-        ).rows[0].id as string;
+        return readRowId(
+          (
+            await admin.query(
+              "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
+              [tenant, name],
+            )
+          ).rows[0],
+        );
       },
       async donor(party, columns = {}) {
         const donor = randomUUID();
@@ -96,19 +110,24 @@ async function inWorld(run: (w: World) => Promise<void>) {
           "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2",
           [tenant, donor],
         );
+
         return donor;
       },
       async worker(party, user) {
-        const id = (
-          await admin.query(
-            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
-            [tenant, party],
-          )
-        ).rows[0].id as string;
+        const id = readRowId(
+          (
+            await admin.query(
+              "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+              [tenant, party],
+            )
+          ).rows[0],
+        );
+
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [tenant, user, party],
         );
+
         return id;
       },
       async link(user, party) {
@@ -124,9 +143,11 @@ async function inWorld(run: (w: World) => Promise<void>) {
            values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, (select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2))`,
           [tenant, donor, mail, user, digest(t)],
         );
+
         return t;
       },
     };
+
     await run(w);
   } finally {
     try {
@@ -137,6 +158,7 @@ async function inWorld(run: (w: World) => Promise<void>) {
         await c.end().catch(() => undefined);
         opened.delete(c);
       }
+
       for (const table of [
         "donor_merge_candidates",
         "audit_logs",
@@ -147,10 +169,12 @@ async function inWorld(run: (w: World) => Promise<void>) {
         "missionaries",
         "donors",
         "parties",
-      ])
+      ]) {
         await admin.query(`delete from public.${table} where tenant_id = $1`, [
           tenant,
         ]);
+      }
+
       await admin.query(
         "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
         [tenant, users],
@@ -177,21 +201,25 @@ async function session(
     | "repeatable read"
     | "serializable" = "read committed",
 ) {
-  const c = new pg.Client({ connectionString: ADMIN_URL });
+  const c = new Client({ connectionString: ADMIN_URL });
   await c.connect();
+
   try {
     const pid = await backendPid(c);
     const open = Object.assign(c, { pid });
     opened.add(open);
     await c.query(`begin isolation level ${isolation}`);
     await c.query("set local lock_timeout = '20s'");
-    if (user && tenant)
+
+    if (user && tenant) {
       await c.query(
         `set local role authenticated;
          select set_config('request.jwt.claims', '${JSON.stringify({ sub: user, role: "authenticated" })}', true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
       );
+    }
+
     return open;
   } catch (error) {
     await c.end().catch(() => undefined);
@@ -204,52 +232,34 @@ const LEGACY_WRITERS = [
   "atomic_create_donation_with_audit",
 ] as const;
 
-const legacyGiftCode = (
-  c: pg.Client,
+const legacyGiftCode = async (
+  c: Client,
   tenant: string,
   user: string | null,
   writer: (typeof LEGACY_WRITERS)[number],
-) =>
-  c
-    .query(
+) => {
+  try {
+    await c.query(
       writer === "begin_donation_saga"
         ? "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) r"
         : "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300) r",
       writer === "begin_donation_saga"
         ? [tenant, user, randomUUID()]
         : [tenant, user],
-    )
-    .then(
-      () => "ok",
-      (e: { code?: string }) => e.code ?? "?",
     );
 
-async function droppedFor(w: World, user: string | null) {
-  const before = await state(w, user ?? randomUUID());
-  for (const writer of LEGACY_WRITERS) {
-    const c = await session();
-    try {
-      expect([writer, await legacyGiftCode(c, w.tenant, user, writer)]).toEqual(
-        [writer, "42883"],
-      );
-    } finally {
-      await finish(c);
-    }
+    return "ok";
+  } catch (error) {
+    return readPgFailure(error).code ?? "?";
   }
-  const after = await state(w, user ?? randomUUID());
-  expect([after.parties, after.donors, after.gifts]).toEqual([
-    before.parties,
-    before.donors,
-    before.gifts,
-  ]);
-}
+};
 
-const redeem = (c: pg.Client, tenant: string, t: string) =>
+const redeem = (c: Client, tenant: string, t: string) =>
   c
     .query("select public.redeem_account_claim($1, $2) r", [tenant, t])
-    .then((r) => r.rows[0].r as { status: string });
+    .then((r) => readRow(readColumn(r.rows[0], "r")));
 
-async function finish(...clients: (pg.Client & { pid: number })[]) {
+async function finish(...clients: (Client & { pid: number })[]) {
   for (const c of clients) {
     await c.query("rollback").catch(() => undefined);
     await c.end().catch(() => undefined);
@@ -259,29 +269,53 @@ async function finish(...clients: (pg.Client & { pid: number })[]) {
 
 async function state(w: World, user: string) {
   const q = (sql: string, args: unknown[] = [w.tenant]) =>
-    w.admin.query(sql, args).then((r) => r.rows);
+    w.admin.query(sql, args).then((r) => readRows(r.rows));
+
   return {
-    parties: (await q(
+    parties: await q(
       "select id from public.parties where tenant_id = $1 order by id",
-    )) as { id: string }[],
-    donors: (await q(
+    ),
+    donors: await q(
       "select id, party_id, profile_id from public.donors where tenant_id = $1 order by id",
-    )) as { id: string; party_id: string; profile_id: string | null }[],
-    gifts: (await q(
+    ),
+    gifts: await q(
       "select donor_id from public.donations where tenant_id = $1 order by created_at, id",
-    )) as { donor_id: string }[],
-    links: (await q(
+    ),
+    links: await q(
       "select party_id from public.account_links where tenant_id = $1 and user_id = $2",
       [w.tenant, user],
-    )) as { party_id: string }[],
-    refusals: (await q(
+    ),
+    refusals: await q(
       "select details->>'reason' reason from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_refused' order by created_at",
       [w.tenant, user],
-    )) as { reason: string }[],
-    candidates: (await q(
+    ),
+    candidates: await q(
       "select existing_donor_id, incoming_donor_id, confidence, status from public.donor_merge_candidates where tenant_id = $1",
-    )) as Record<string, string>[],
+    ),
   };
+}
+
+async function droppedFor(w: World, user: string | null) {
+  const before = await state(w, user ?? randomUUID());
+
+  for (const writer of LEGACY_WRITERS) {
+    const c = await session();
+
+    try {
+      expect([writer, await legacyGiftCode(c, w.tenant, user, writer)]).toEqual(
+        [writer, "42883"],
+      );
+    } finally {
+      await finish(c);
+    }
+  }
+
+  const after = await state(w, user ?? randomUUID());
+  expect([after.parties, after.donors, after.gifts]).toEqual([
+    before.parties,
+    before.donors,
+    before.gifts,
+  ]);
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -294,14 +328,16 @@ describe.skipIf(!ADMIN_URL)(
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
         const claim = await session(user, w.tenant);
+
         try {
-          expect(await redeem(claim, w.tenant, t)).toEqual({
+          await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
             status: "linked",
           });
           await claim.query("commit");
         } finally {
           await finish(claim);
         }
+
         await droppedFor(w, user);
         const after = await state(w, user);
         expect(after.parties).toEqual([{ id: claimed }]);
@@ -315,19 +351,24 @@ describe.skipIf(!ADMIN_URL)(
         const claimed = await w.party("Claimable");
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
-        const stored = (
-          await w.admin.query(
-            `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
+
+        const stored = readRow(
+          (
+            await w.admin.query(
+              `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
              values ($1, public.donor_party_for_insert($1, $2, null, null), '{}'::jsonb, 0) returning id, party_id`,
-            [w.tenant, user],
-          )
-        ).rows[0] as { id: string; party_id: string };
+              [w.tenant, user],
+            )
+          ).rows[0],
+        );
+
         const own = stored.id;
         await w.admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [w.tenant, user, stored.party_id],
         );
         const claim = await session(user, w.tenant);
+
         try {
           const answer = await redeem(claim, w.tenant, t);
           await claim.query("commit");
@@ -363,14 +404,16 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           const again = await session(user, w.tenant);
+
           try {
-            expect(await redeem(again, w.tenant, t)).toEqual({
+            await expect(redeem(again, w.tenant, t)).resolves.toEqual({
               status: "refused",
             });
             await again.query("commit");
           } finally {
             await finish(again);
           }
+
           expect((await state(w, user)).candidates).toHaveLength(1);
         } finally {
           await finish(claim);
@@ -386,8 +429,9 @@ describe.skipIf(!ADMIN_URL)(
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
         const claim = await session(user, w.tenant);
+
         try {
-          expect(await redeem(claim, w.tenant, t)).toEqual({
+          await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
             status: "refused",
           });
           await claim.query("commit");
@@ -410,16 +454,21 @@ describe.skipIf(!ADMIN_URL)(
           await w.link(user, linked);
           const claimed = await w.party("Claimable");
           const donor = await w.donor(claimed, { email: mail });
-          if (reverse)
+
+          if (reverse) {
             await w.admin.query(
               "insert into public.donor_merge_candidates (tenant_id,existing_donor_id,incoming_donor_id,confidence) values ($1,$2,$3,'possible')",
               [w.tenant, donor, own],
             );
+          }
+
           const t = await w.claim(user, donor, mail);
+
           for (let attempt = 0; attempt < 2; attempt++) {
             const claim = await session(user, w.tenant);
+
             try {
-              expect(await redeem(claim, w.tenant, t)).toEqual({
+              await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
                 status: "refused",
               });
               await claim.query("commit");
@@ -427,6 +476,7 @@ describe.skipIf(!ADMIN_URL)(
               await finish(claim);
             }
           }
+
           const after = await state(w, user);
           expect(after.links).toEqual([{ party_id: linked }]);
           expect(after.refusals).toEqual([
@@ -452,21 +502,24 @@ describe.skipIf(!ADMIN_URL)(
         await w.link(user, claimed);
         const t = await w.claim(user, donor, mail);
         const claim = await session(user, w.tenant);
+
         try {
-          expect(await redeem(claim, w.tenant, t)).toEqual({
+          await expect(redeem(claim, w.tenant, t)).resolves.toEqual({
             status: "refused",
           });
           await claim.query("commit");
         } finally {
           await finish(claim);
         }
+
         const after = await state(w, user);
         expect(after.links).toEqual([{ party_id: claimed }]);
         expect(after.candidates).toEqual([]);
       }));
 
-    for (const order of ["A then B", "B then A"] as const)
-      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, ${order}, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the Party, so both refusals are audited as caller_already_linked)`, () =>
+    it.each(["A then B", "B then A"] as const)(
+      "(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, %s, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the Party, so both refusals are audited as caller_already_linked)",
+      (order) =>
         inWorld(async (w) => {
           const a = await w.login();
           const b = await w.login(true, a.mail.toUpperCase());
@@ -478,27 +531,32 @@ describe.skipIf(!ADMIN_URL)(
           const donor = await w.donor(claimed, { email: a.mail });
           const tokenA = await w.claim(a.user, donor, a.mail);
           const tokenB = await w.claim(b.user, donor, a.mail);
+
           const [firstUser, firstToken, secondUser, secondToken] =
             order === "A then B"
               ? [a.user, tokenA, b.user, tokenB]
               : [b.user, tokenB, a.user, tokenA];
+
           const first = await session(firstUser, w.tenant);
           let second: Awaited<ReturnType<typeof session>> | undefined;
-          let pending: Promise<{ status: string }> | undefined;
+          let pending: ReturnType<typeof redeem> | undefined;
+
           try {
             second = await session(secondUser, w.tenant);
-            expect(await redeem(first, w.tenant, firstToken)).toEqual({
+            await expect(redeem(first, w.tenant, firstToken)).resolves.toEqual({
               status: "refused",
             });
             pending = redeem(second, w.tenant, secondToken);
+
             const waited = await waitsOrSettles(
               w.admin,
               pending,
               second.pid,
               first.pid,
             );
+
             await first.query("commit");
-            expect(await pending).toEqual({ status: "refused" });
+            await expect(pending).resolves.toEqual({ status: "refused" });
             await second.query("commit");
             expect(
               (await state(w, a.user)).candidates
@@ -521,9 +579,13 @@ describe.skipIf(!ADMIN_URL)(
           } finally {
             await finish(first);
             await pending?.catch(() => undefined);
-            if (second) await finish(second);
+
+            if (second) {
+              await finish(second);
+            }
           }
-        }));
+        }),
+    );
 
     it("(a) a worker with no account link whose Party already carries a donor with no profile gets 42883 from either dropped legacy writer, and that donor stays the Party's only one (D-18, AL-2681 WP8b; at the base both gifts went to that donor) (D-18, AL-2678 WP5-Expand: 'with no account link' named the base's tie through missionaries.profile_id; a worker's login is now its account link, here the one WP8b's catch-up gave it)", () =>
       inWorld(async (w) => {
@@ -553,9 +615,11 @@ describe.skipIf(!ADMIN_URL)(
       inWorld(async (w) => {
         const { user } = await w.login();
         await w.worker(await w.party("Worker"), user);
+
         const elsewhere = await w.donor(await w.party("Elsewhere"), {
           profile: user,
         });
+
         await droppedFor(w, user);
         const after = await state(w, user);
         expect(after.gifts).toEqual([]);
@@ -577,10 +641,11 @@ describe.skipIf(!ADMIN_URL)(
              from pg_proc p where p.oid in ($1::regprocedure, $2::regprocedure) order by 1`,
           [LOGIN_PARTY, MERGE_PAIR],
         );
+
         expect(
-          r.rows.map(({ prosrc, ...rest }) => ({
+          readRows(r.rows).map(({ prosrc, ...rest }) => ({
             ...rest,
-            readsAuth: /\bauth\s*\./i.test(prosrc as string),
+            readsAuth: /\bauth\s*\./i.test(readText(prosrc)),
           })),
         ).toEqual(
           [
@@ -597,8 +662,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const level of ["repeatable read", "serializable"] as const)
-      it(`(issue 2835, 28 November, item 1) the claim's redemption refuses ${level} with 25001 before it reads: no link, no membership, no refusal audited and the claim still pending (red: it links under a snapshot taken before its lock)`, () =>
+    it.each(["repeatable read", "serializable"] as const)(
+      "(issue 2835, 28 November, item 1) the claim's redemption refuses %s with 25001 before it reads: no link, no membership, no refusal audited and the claim still pending (red: it links under a snapshot taken before its lock)",
+      (level) =>
         inWorld(async (w) => {
           const { user, mail } = await w.login();
           const claimed = await w.party("Claimable");
@@ -606,15 +672,16 @@ describe.skipIf(!ADMIN_URL)(
           const t = await w.claim(user, donor, mail);
           const claim = await session(user, w.tenant, level);
           let answer: unknown;
+
           try {
-            answer = await redeem(claim, w.tenant, t).then(
-              (r) => r,
-              (error: { code?: string }) => error.code,
+            answer = await redeem(claim, w.tenant, t).catch(
+              (error: unknown) => readPgFailure(error).code,
             );
             await claim.query("commit").catch(() => undefined);
           } finally {
             await finish(claim);
           }
+
           expect(answer).toBe("25001");
           const after = await state(w, user);
           expect(after.links).toEqual([]);
@@ -628,22 +695,34 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ status: "pending", token_redeemed_at: null }]);
           expect(
-            (
-              await w.admin.query(
-                "select count(*)::int n from authz.memberships where tenant_id = $1 and user_id = $2",
-                [w.tenant, user],
-              )
-            ).rows[0].n,
+            readInteger(
+              readColumn(
+                (
+                  await w.admin.query(
+                    "select count(*)::int n from authz.memberships where tenant_id = $1 and user_id = $2",
+                    [w.tenant, user],
+                  )
+                ).rows[0],
+                "n",
+              ),
+            ),
           ).toBe(0);
-        }));
+        }),
+    );
 
     it("(issue 2835, 28 November, items 1 and 4) the claim's catalog comment gives its true order: READ COMMITTED only, the organization's row share-locked first, then the donor writer's lock before any other row lock, and when a refusal offers a pair to staff (red: the writer's lock before every row lock)", () =>
       inWorld(async (w) => {
-        const comment = (
-          await w.admin.query(
-            "select obj_description('tenant_guard.redeem_account_claim(uuid,text)'::regprocedure, 'pg_proc') c",
-          )
-        ).rows[0].c as string;
+        const comment = readText(
+          readColumn(
+            (
+              await w.admin.query(
+                "select obj_description('tenant_guard.redeem_account_claim(uuid,text)'::regprocedure, 'pg_proc') c",
+              )
+            ).rows[0],
+            "c",
+          ),
+        );
+
         expect(comment).toContain(
           "It runs only at READ COMMITTED (25001 otherwise, before any read).",
         );

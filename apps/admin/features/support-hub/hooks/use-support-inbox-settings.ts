@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type {
@@ -19,14 +20,16 @@ import type {
   SupportSlaPolicy,
 } from "@asym/database/hooks";
 
-export function useSupportInboxes(): {
+interface UseSupportInboxesReturn {
   data: SupportInbox[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
-} {
+  refetch: () => Promise<SupportReadOutcome>;
+}
+
+export function useSupportInboxes(): UseSupportInboxesReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.inboxes,
     queryFn: async () =>
@@ -34,6 +37,7 @@ export function useSupportInboxes(): {
         .inboxes,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,
@@ -50,7 +54,7 @@ interface UseSupportInboxSettingsReturn {
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
 }
 
 export function useSupportInboxSettings(
@@ -74,7 +78,10 @@ export function useSupportInboxSettings(
   );
 
   const data = React.useMemo<SupportInboxSettings | undefined>(() => {
-    if (!inboxId) return all[0];
+    if (!inboxId) {
+      return all[0];
+    }
+
     return all.find((row) => row.inboxId === inboxId);
   }, [all, inboxId]);
 
@@ -88,14 +95,16 @@ export function useSupportInboxSettings(
   };
 }
 
-export function useSupportBusinessHours(): {
+interface UseSupportBusinessHoursReturn {
   data: SupportBusinessHours[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
-} {
+  refetch: () => Promise<SupportReadOutcome>;
+}
+
+export function useSupportBusinessHours(): UseSupportBusinessHoursReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.businessHours,
     queryFn: async () =>
@@ -107,6 +116,7 @@ export function useSupportBusinessHours(): {
       ).businessHours,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,
@@ -116,14 +126,16 @@ export function useSupportBusinessHours(): {
   };
 }
 
-export function useSupportSlaPolicies(): {
+interface UseSupportSlaPoliciesReturn {
   data: SupportSlaPolicy[];
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
   /** Loads the data again, e.g. after a failed load. */
-  refetch: () => Promise<unknown>;
-} {
+  refetch: () => Promise<SupportReadOutcome>;
+}
+
+export function useSupportSlaPolicies(): UseSupportSlaPoliciesReturn {
   const query = useQuery({
     queryKey: supportHubQueryKeys.slaPolicies,
     queryFn: async () =>
@@ -135,6 +147,7 @@ export function useSupportSlaPolicies(): {
       ).slaPolicies,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

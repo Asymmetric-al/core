@@ -20,7 +20,11 @@ export function carriesReleaseProof(
   secret: string | undefined,
 ): boolean {
   const offered = request.headers.get(RELEASE_PROOF_HEADER);
-  if (!secret || !offered) return false;
+
+  if (!secret || !offered) {
+    return false;
+  }
+
   return timingSafeEqual(digest(offered), digest(secret));
 }
 
@@ -30,11 +34,13 @@ export function jobServePath(): string {
 
 function admittedOrigin(value: string): string | null {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     return null;
   }
+
   if (
     url.username ||
     url.password ||
@@ -42,11 +48,18 @@ function admittedOrigin(value: string): string | null {
     url.hash ||
     url.pathname !== "/" ||
     url.hostname.endsWith(".")
-  )
+  ) {
     return null;
-  if (url.protocol === "https:") return url.origin;
-  if (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))
+  }
+
+  if (url.protocol === "https:") {
     return url.origin;
+  }
+
+  if (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname)) {
+    return url.origin;
+  }
+
   return null;
 }
 
@@ -59,13 +72,21 @@ export function jobSyncConfigured(env: SyncEnv): boolean {
 export function jobSyncOrigin(env: SyncEnv): string | null {
   const production = isProductionDeployment(env);
   const configured = env.INNGEST_SERVE_ORIGIN?.trim();
-  const origin = configured
-    ? admittedOrigin(configured)
-    : production
-      ? PRODUCTION_ADMIN_ORIGIN
-      : null;
-  if (!origin) return null;
+
+  let origin: string | null = null;
+
+  if (configured) {
+    origin = admittedOrigin(configured);
+  } else if (production) {
+    origin = PRODUCTION_ADMIN_ORIGIN;
+  }
+
+  if (!origin) {
+    return null;
+  }
+
   const productionHost = new URL(PRODUCTION_ADMIN_ORIGIN).hostname;
+
   return !production && new URL(origin).hostname === productionHost
     ? null
     : origin;

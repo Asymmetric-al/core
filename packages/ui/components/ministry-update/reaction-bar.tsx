@@ -82,7 +82,7 @@ export interface ReactionBarProps {
    * Forwarded to {@link useEngagement}: replaces the default error toast
    * after a failed (and rolled-back) toggle.
    */
-  onError?: (error: unknown, context: EngagementErrorContext) => void;
+  onError?: (error: Error, context: EngagementErrorContext) => void;
   /**
    * Id (or space-separated ids) of the element that identifies the update,
    * such as its title. Every button is described by it, so a screen reader
@@ -170,7 +170,7 @@ function FloatingEmoji({
         x: offsetX,
         rotate: offsetRotate,
       }}
-      transition={{ duration: 1.0, ease: "easeOut", times: [0, 0.2, 0.8, 1] }}
+      transition={{ duration: 1, ease: "easeOut", times: [0, 0.2, 0.8, 1] }}
       className="pointer-events-none absolute z-50 text-2xl drop-shadow-md"
       aria-hidden="true"
     >
@@ -201,6 +201,7 @@ function ChipReactionButton({
 
   React.useEffect(() => {
     const timeouts = timeoutsRef.current;
+
     return () => {
       for (const timeout of timeouts) {
         clearTimeout(timeout);
@@ -210,6 +211,7 @@ function ChipReactionButton({
 
   const handleToggleReaction = () => {
     const activating = !state.mine;
+
     if (activating && !reduceMotion) {
       const burst: Particle[] = Array.from(
         { length: PARTICLE_COUNT },
@@ -219,7 +221,9 @@ function ChipReactionButton({
           offsetRotate: (Math.random() - 0.5) * 90,
         }),
       );
+
       setParticles((previous) => [...previous, ...burst]);
+
       const timeout = setTimeout(() => {
         setParticles((previous) =>
           previous.filter(
@@ -227,8 +231,10 @@ function ChipReactionButton({
           ),
         );
       }, PARTICLE_LIFETIME_MS);
+
       timeoutsRef.current.push(timeout);
     }
+
     onToggle();
   };
 
@@ -346,6 +352,7 @@ function CommentsButton({
       </button>
     );
   }
+
   return (
     <button
       type="button"
@@ -394,6 +401,7 @@ function StaticReactionBar({
       {reactions.map((kind) => {
         const config = REACTION_VISUALS[kind];
         const state = snapshot[kind];
+
         return (
           <span
             key={kind}
@@ -445,6 +453,7 @@ function InteractiveReactionBar({
     onChange,
     onError,
   });
+
   const reduceMotion = useReducedMotion() === true;
   const [commentsOpen, setCommentsOpen] = React.useState(false);
   const [commentsMounted, setCommentsMounted] = React.useState(false);
@@ -453,10 +462,13 @@ function InteractiveReactionBar({
     if (comments === "hidden") {
       return;
     }
-    if (typeof comments === "object") {
+
+    if (comments !== "dialog" && comments !== "read") {
       comments.onOpen(snapshot.updateId);
+
       return;
     }
+
     // Mount the dialog (and its react-query usage) only once the viewer
     // actually opens comments; fetching is lazy behind `enabled: open`.
     setCommentsMounted(true);
@@ -465,6 +477,8 @@ function InteractiveReactionBar({
 
   const ReactionButton =
     appearance === "chip" ? ChipReactionButton : QuietReactionButton;
+
+  const nothingToRead = comments === "read" && snapshot.commentCount === 0;
 
   return (
     <LazyMotion features={domAnimation}>
@@ -486,7 +500,7 @@ function InteractiveReactionBar({
             describedBy={describedBy}
           />
         ))}
-        {comments === "read" && snapshot.commentCount === 0 ? (
+        {nothingToRead ? (
           // Nothing to read and no way to write: a count, not a button.
           <span className="flex items-center gap-2 px-3 py-2 text-muted-foreground">
             <MessageCircle aria-hidden className="size-5" strokeWidth={1.5} />
@@ -495,14 +509,15 @@ function InteractiveReactionBar({
               0
             </span>
           </span>
-        ) : comments !== "hidden" ? (
+        ) : null}
+        {nothingToRead || comments === "hidden" ? null : (
           <CommentsButton
             appearance={appearance}
             count={snapshot.commentCount}
             onOpen={openComments}
             describedBy={describedBy}
           />
-        ) : null}
+        )}
       </div>
       {(comments === "dialog" || comments === "read") && commentsMounted && (
         <CommentsDialog
@@ -550,6 +565,7 @@ export function ReactionBar({
       />
     );
   }
+
   return (
     <InteractiveReactionBar
       update={update}

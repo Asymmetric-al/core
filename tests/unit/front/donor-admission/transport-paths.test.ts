@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   BARE_B,
   D_A,
@@ -36,14 +37,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record even local session reads and control refresh writes while Next transport suffixes are normalized, so a rejected segment cannot silently touch Auth.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -51,7 +45,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -60,32 +54,44 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Malformed transport spellings must fail before a name client exists. Count construction separately from the exact host sequence on admitted paths.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
     }
+
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -93,6 +99,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const donorModule = await import("../../../../apps/donor/proxy");
+
 const {
   NEXT_ROOT_TRANSPORT_PATH,
   NEXT_RSC_SEGMENT_STRIPPED_SUFFIX,
@@ -103,6 +110,7 @@ const {
 } = await import("../../../../apps/donor/lib/route-policy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 
@@ -116,6 +124,7 @@ describe("on: Next.js App Router transport paths", () => {
   const segFullSuffix = nextTransport.constants.RSC_SEGMENT_SUFFIX;
   const segStrippedSuffix = nextTransport.strippedSegmentSuffix;
   const rscSuffix = nextTransport.constants.RSC_SUFFIX;
+
   const segPath = (page: string, segment = "_tree") =>
     `${page}${segDir}/${segment}${segStrippedSuffix}`;
 
@@ -137,7 +146,7 @@ describe("on: Next.js App Router transport paths", () => {
     expect(nextTransport.segmentPrefixRsc).toContain("RSC_SEGMENTS_DIR_SUFFIX");
     expect(nextTransport.segmentPrefixRsc).toContain("RSC_SEGMENT_SUFFIX");
     expect(nextTransport.getPageStaticInfo).toContain(
-      "ROOT_APP_ROUTE_TRANSPORT_MATCHER = `/?index(?:${APP_ROUTE_TRANSPORT_SUFFIX_MATCHER})`",
+      `ROOT_APP_ROUTE_TRANSPORT_MATCHER = \`/?index(?:\${APP_ROUTE_TRANSPORT_SUFFIX_MATCHER})\``,
     );
     expect(nextTransport.buildComplete).toContain(
       "outputs.appRoutes.push(output)",
@@ -155,6 +164,7 @@ describe("on: Next.js App Router transport paths", () => {
     expect(normalizeDonorPath(segPath("/index/about-us"))).toBe(
       "/index/about-us",
     );
+
     for (const path of [
       "/about-us%2ersc",
       "/privacy%2Ersc",
@@ -165,8 +175,9 @@ describe("on: Next.js App Router transport paths", () => {
       "/about-us%2esegments/_tree.segment.rsc",
       "/about-us.segments/_tree%2esegment.rsc",
       "/about-us.segments/_tree.segment%2ersc",
-    ])
+    ]) {
       expect(normalizeDonorPath(path), path).toBeNull();
+    }
   });
 
   it("refuses account segment prefetch paths on site-a, second-a and home-a with 404, zero lookups and zero session reads", async () => {
@@ -178,6 +189,7 @@ describe("on: Next.js App Router transport paths", () => {
       "/donor-dashboard",
       "/api/profile",
     ];
+
     const segmentPaths = [
       ...accountTargets.map((page) => segPath(page)),
       segPath("/login", "!KGF1dGgp/login/__PAGE__"),
@@ -187,6 +199,7 @@ describe("on: Next.js App Router transport paths", () => {
 
     state.userId = USER_D;
     state.rows = [D_A, D_B];
+
     for (const host of [SITE_A, SECOND_A, HOME_A]) {
       for (const p of segmentPaths) {
         state.lookups = [];
@@ -204,6 +217,7 @@ describe("on: Next.js App Router transport paths", () => {
   it("on bare-b refuses root and /about-us segment prefetch paths with no lookup while releases are off, /privacy's after the lookup and /login's before it", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
+
     for (const p of [
       segPath("/index"),
       segPath("/index", "!KHB1YmxpYyk/!KGhlcm8p/__PAGE__"),
@@ -248,6 +262,7 @@ describe("on: Next.js App Router transport paths", () => {
       segPath("/admin"),
       segPath("/missionary"),
     ];
+
     for (const host of [SITE_A, BARE_B, HOME_A]) {
       for (const p of malformed) {
         state.lookups = [];
@@ -271,8 +286,10 @@ describe("on: Next.js App Router transport paths", () => {
       segPath("/api/playwright-ready"),
       `/api/health${rscSuffix}`,
     ];
+
     state.userId = USER_D;
     state.rows = [D_A, D_B];
+
     for (const host of [UNKNOWN, READY_B, SITE_A, SECOND_A]) {
       for (const p of exemptTransports) {
         state.lookups = [];
@@ -293,6 +310,7 @@ describe("on: Next.js App Router transport paths", () => {
       "next-router-prefetch": "1",
       "next-router-segment-prefetch": "/_tree",
     };
+
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     state.lookups = [];
@@ -318,6 +336,7 @@ describe("on: Next.js App Router transport paths", () => {
   it("maps leftover .rsc transport paths to their page class and refuses malformed .rsc forms with zero lookups", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
+
     for (const host of [SITE_A, SECOND_A, HOME_A]) {
       for (const p of [`/login${rscSuffix}`, `/donor-dashboard${rscSuffix}`]) {
         state.lookups = [];
@@ -330,6 +349,7 @@ describe("on: Next.js App Router transport paths", () => {
         expect(state.lookups, `${host} ${p}`).toEqual([]);
       }
     }
+
     state.userId = null;
 
     state.lookups = [];
@@ -344,6 +364,7 @@ describe("on: Next.js App Router transport paths", () => {
     const sitePrivacyRsc = await donorModule.proxy(
       donorRequest(SITE_A, `/privacy${rscSuffix}`),
     );
+
     expect(sitePrivacyRsc.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(sitePrivacyRsc, NAME)).toBe(TA);
 

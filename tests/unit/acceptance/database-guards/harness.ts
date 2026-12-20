@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { readRowId } from "../issue-2681/postgres-result";
 import { role } from "../issue-2681/wp8a-p2r1a-harness";
 
 import type pg from "pg";
@@ -33,34 +34,45 @@ export async function seedTenant(
      VALUES ($1, $2, $3, 'Guard fund')`,
     [fund, tenant, entity],
   );
-  const donor = (
-    await db.query(
-      `INSERT INTO public.donors (tenant_id, party_id, giving_preferences, total_given)
+
+  const donor = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.donors (tenant_id, party_id, giving_preferences, total_given)
        VALUES ($1, public.donor_party_for_insert($1, NULL, NULL, NULL), '{}'::jsonb, 0)
        RETURNING id`,
-      [tenant],
-    )
-  ).rows[0].id as string;
+        [tenant],
+      )
+    ).rows[0],
+  );
+
   return { tenant, entity, fund, donor };
 }
 
 async function feeCoverFund(db: pg.Client, side: Tenant) {
   await role(db, null);
-  const existing = (
+
+  const existing: unknown = (
     await db.query(
       `SELECT id FROM public.funds
         WHERE tenant_id = $1 AND legal_entity_id = $2 AND is_reserved_fee_cover`,
       [side.tenant, side.entity],
     )
-  ).rows[0] as { id: string } | undefined;
-  if (existing) return existing.id;
-  return (
-    await db.query(
-      `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
+  ).rows[0];
+
+  if (existing !== undefined) {
+    return readRowId(existing);
+  }
+
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
        VALUES ($1, $2, 'Fee cover', 'fee_cover') RETURNING id`,
-      [side.tenant, side.entity],
-    )
-  ).rows[0].id as string;
+        [side.tenant, side.entity],
+      )
+    ).rows[0],
+  );
 }
 
 export type GiftLine = { amount: number; feeCover?: boolean };
@@ -99,9 +111,11 @@ export async function insertPostedGift(
       eligibility === "eligible" ? null : eligibility,
     ],
   );
+
   const feeFund = gift.lines.some((l) => l.feeCover)
     ? await feeCoverFund(db, side)
     : null;
+
   for (const [index, line] of gift.lines.entries()) {
     await db.query(
       `INSERT INTO public.posted_gift_lines
@@ -118,5 +132,6 @@ export async function insertPostedGift(
       ],
     );
   }
+
   return id;
 }

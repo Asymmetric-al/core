@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { supportHubReadModel } from "@asym/database/collections/support-workspace";
+import "next/dist/server/node-environment-baseline";
+import { supportSession, supportTenant } from "../../support-session";
 import {
   act,
   cleanup,
@@ -9,20 +10,27 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-const { loadTicketList } = vi.hoisted(() => ({ loadTicketList: vi.fn() }));
-vi.mock("@asym/api/admin/support/loaders", () => ({
-  loadSupportTicketList: loadTicketList,
-}));
 const contacts = [
   { id: "contact-1", name: "Ada Lovelace", email: "ada@example.test" },
 ];
+
 const queues = [
   {
     id: "donor_care" as const,
@@ -30,6 +38,7 @@ const queues = [
     description: "Giving support",
   },
 ];
+
 const defaults = {
   contact: "",
   queueId: "",
@@ -37,7 +46,11 @@ const defaults = {
   subject: "",
   summary: "",
 };
-function ticketBody(id: string, fields: Record<string, unknown> = {}) {
+
+function ticketBody(
+  id: string,
+  fields: { status?: string; subject?: string } = {},
+) {
   return {
     id,
     subject: "Receipt help",
@@ -56,20 +69,20 @@ function ticketBody(id: string, fields: Record<string, unknown> = {}) {
     ...fields,
   };
 }
-function created(id: string, fields: Record<string, unknown> = {}) {
+
+function created(
+  id: string,
+  fields: { status?: string; subject?: string } = {},
+) {
   return Response.json(ticketBody(id, fields), { status: 201 });
 }
+
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-  loadTicketList.mockResolvedValue({
-    ...supportHubReadModel,
-    tickets: [],
-    queues,
-  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -78,60 +91,84 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+  }
 });
+
 afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
+
 function getForm(container: HTMLElement) {
   const form = container.querySelector("form");
-  if (!form) throw new Error("Form was not rendered");
+
+  if (!form) {
+    throw new Error("Form was not rendered");
+  }
+
   return form;
 }
+
 function intake() {
   return getForm(
     render(<NewTicketForm contacts={contacts} queues={queues} />).container,
   );
 }
-it("links each missing intake field to its own error", () => {
+
+test("links each missing intake field to its own error", () => {
   const form = intake();
   fireEvent.submit(form);
+
   for (const [name, message] of [
     ["Contact", "Choose a contact."],
     ["Subject", "Enter a subject."],
     ["Support track", "Choose a support track."],
     ["Summary", "Enter a summary."],
-  ]) {
+  ] satisfies [string, string][]) {
     const control =
       name === "Contact" || name === "Support track"
-        ? screen.getByRole("combobox", { name, exact: true })
+        ? screen.getByRole("combobox", { name })
         : screen.getByLabelText(name);
+
     expect(control.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(control.getAttribute("aria-describedby")!)
-        ?.textContent,
-    ).toBe(message);
+    const description = control.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      message,
+    );
   }
 });
+
 async function choose(name: string, value: string, label: string) {
-  const control = screen.getByRole("combobox", { name, exact: true });
+  const control = screen.getByRole("combobox", { name });
+
   // Native <select> fallback from before these controls moved to Base UI
   // Select; the intake form and ticket filters now take the path below.
   if (control instanceof HTMLSelectElement) {
     fireEvent.change(control, { target: { value } });
+
     return;
   }
+
   fireEvent.mouseDown(control);
+
   const option = await screen.findByRole("option", {
     name: label,
-    exact: true,
   });
+
   fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
   fireEvent.click(option);
 }
+
 async function fillIntake() {
   await choose("Contact", "contact-1", "Ada Lovelace");
   await choose("Support track", "donor_care", "Donor Care");
@@ -143,19 +180,24 @@ async function fillIntake() {
     target: { value: "  Please resend the receipt.  " },
   });
 }
+
 describe("support ticket intake", () => {
   it("offers Someone new alongside saved contacts and never posts its sentinel as a contact id", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(created("ticket-new"));
+
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await choose("Contact", "new-contact", "Someone new");
     fireEvent.submit(form);
     const email = screen.getByLabelText("Contact email");
     expect(email.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(email.getAttribute("aria-describedby")!)
-        ?.textContent,
-    ).toBe("Enter a valid contact email.");
+    const description = email.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      "Enter a valid contact email.",
+    );
     fireEvent.change(screen.getByLabelText("Contact name"), {
       target: { value: "Grace Hopper" },
     });
@@ -170,22 +212,24 @@ describe("support ticket intake", () => {
     });
     fireEvent.submit(form);
     await screen.findByRole("link", { name: "View ticket" });
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).not.toHaveProperty(
-      "contactId",
-    );
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).not.toHaveProperty("contactId");
     expect(screen.queryByLabelText("Contact name")).toBeNull();
     expect(new FormData(form).get("contact")).toBe("");
   });
 
   it("asks for name and email when there are no saved contacts and creates a snapshot-only ticket", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(created("ticket-new"));
+
     vi.stubGlobal("fetch", fetchMock);
+
     const form = getForm(
       render(<NewTicketForm contacts={[]} queues={queues} />).container,
     );
-    expect(
-      screen.queryByRole("combobox", { name: "Contact", exact: true }),
-    ).toBeNull();
+
+    expect(screen.queryByRole("combobox", { name: "Contact" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Contact name"), {
       target: { value: "  Grace Hopper  " },
     });
@@ -200,10 +244,11 @@ describe("support ticket intake", () => {
       target: { value: "Please resend it." },
     });
     fireEvent.submit(form);
-    expect(
-      await screen.findByRole("link", { name: "View ticket" }),
-    ).toHaveProperty("pathname", "/support/tickets/ticket-new");
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
+    await expect(
+      screen.findByRole("link", { name: "View ticket" }),
+    ).resolves.toHaveProperty("pathname", "/support/tickets/ticket-new");
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       contactName: "Grace Hopper",
       contactEmail: "grace@example.test",
       queueId: "donor_care",
@@ -215,18 +260,22 @@ describe("support ticket intake", () => {
 
   it("names shared selectors and serializes required placeholders/default priority", () => {
     const form = intake();
-    for (const name of ["Contact", "Support track", "Priority"])
-      expect(screen.getByRole("combobox", { name, exact: true }).tagName).toBe(
-        "BUTTON",
-      );
+
+    for (const name of ["Contact", "Support track", "Priority"]) {
+      expect(screen.getByRole("combobox", { name }).tagName).toBe("BUTTON");
+    }
+
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);
     expect(form.checkValidity()).toBe(false);
   });
+
   it("submits once while pending and resets all controls after success", async () => {
     let finish!: (response: Response) => void;
+
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
     });
+
     const fetchMock = vi.fn((_url: string, _init?: RequestInit) => pending);
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
@@ -238,10 +287,11 @@ describe("support ticket intake", () => {
       form.requestSubmit();
       form.requestSubmit();
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("/api/admin/support/tickets");
-    expect(JSON.parse(String(init?.body))).toEqual({
+    const body = init?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       contactId: "contact-1",
       contactEmail: "ada@example.test",
       contactName: "Ada Lovelace",
@@ -263,6 +313,7 @@ describe("support ticket intake", () => {
       screen.getByRole("combobox", { name: "Priority" }).textContent,
     ).toContain("Normal");
   });
+
   it("retains selections on failure and permits retry", async () => {
     const fetchMock = vi
       .fn()
@@ -270,38 +321,40 @@ describe("support ticket intake", () => {
         Response.json({ error: "Try again" }, { status: 400 }),
       )
       .mockResolvedValueOnce(created("ticket-2"));
+
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await fillIntake();
     fireEvent.submit(form);
-    expect(await screen.findByText("Try again")).toBeTruthy();
+    await expect(screen.findByText("Try again")).resolves.toBeTruthy();
     expect(new FormData(form).get("contact")).toBe("contact-1");
     expect(new FormData(form).get("priority")).toBe("urgent");
     fireEvent.submit(form);
-    expect(await screen.findByText("Created ticket ticket-2")).toBeTruthy();
+    await expect(
+      screen.findByText("Created ticket ticket-2"),
+    ).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
 describe("The new ticket form reads the create's answer through its route's schema, and an unknown outcome holds Create (rule A)", () => {
   const UNKNOWN_CREATE =
     "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
 
   async function submitAnswered(answer: () => Promise<Response>) {
-    const fetchMock = vi.fn(answer);
+    const fetchMock = vi.fn<typeof fetch>(answer);
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await fillIntake();
     fireEvent.submit(form);
+
     return { fetchMock, form };
   }
 
-  async function expectCreateHeld(
-    fetchMock: ReturnType<typeof vi.fn>,
-    form: HTMLFormElement,
-  ) {
-    expect(
-      await screen.findByText("The ticket may have been created"),
-    ).toBeTruthy();
+  async function expectCreateHeld(form: HTMLFormElement) {
+    await expect(
+      screen.findByText("The ticket may have been created"),
+    ).resolves.toBeTruthy();
     expect(screen.getByText(UNKNOWN_CREATE)).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "View tickets" }).getAttribute("href"),
@@ -315,23 +368,28 @@ describe("The new ticket form reads the create's answer through its route's sche
     ).toBe(true);
     expect(new FormData(form).get("subject")).toBe("  Receipt help  ");
     fireEvent.submit(form);
-    expect(
-      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
-    ).toHaveLength(1);
   }
 
   it("says a ticket may have been created when the answer is of the wrong shape", async () => {
     const { fetchMock, form } = await submitAnswered(async () =>
       Response.json({ id: 7 }, { status: 201 }),
     );
-    await expectCreateHeld(fetchMock, form);
+
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same of a ticket status this screen does not know", async () => {
     const { fetchMock, form } = await submitAnswered(async () =>
       created("ticket-9", { status: "archived" }),
     );
-    await expectCreateHeld(fetchMock, form);
+
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same when the route fails with a 5xx", async () => {
@@ -341,23 +399,32 @@ describe("The new ticket form reads the create's answer through its route's sche
         { status: 500 },
       ),
     );
-    await expectCreateHeld(fetchMock, form);
+
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same when the request threw after it was sent", async () => {
     const { fetchMock, form } = await submitAnswered(async () => {
       throw new TypeError("Failed to fetch");
     });
-    await expectCreateHeld(fetchMock, form);
+
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("shows a refusal in the screen's own words when the route's are not text, and leaves Create available", async () => {
     const { fetchMock, form } = await submitAnswered(async () =>
       Response.json({ error: { code: "invalid" } }, { status: 422 }),
     );
-    expect(
-      await screen.findByText("Unable to create support ticket."),
-    ).toBeTruthy();
+
+    await expect(
+      screen.findByText("Unable to create support ticket."),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("The ticket may have been created")).toBeNull();
     expect(
       screen
@@ -368,14 +435,22 @@ describe("The new ticket form reads the create's answer through its route's sche
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
 describe("an unconfirmed ticket create stays held until a read of the support tickets says what is stored, and never quietly becomes two (note 6)", () => {
-  function serve(reads: Array<() => Promise<Response>>) {
+  function serve(reads: (() => Promise<Response>)[]) {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") throw new TypeError("Failed to fetch");
-      const next = reads.length > 1 ? reads.shift()! : reads[0]!;
-      return next();
+      if (init?.method === "POST") {
+        throw new TypeError("Failed to fetch");
+      }
+
+      const next = reads.length > 1 ? reads.shift() : reads[0];
+      assert.isDefined(next);
+
+      return await next();
     });
+
     vi.stubGlobal("fetch", fetchMock);
+
     return {
       posts: () =>
         fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")
@@ -385,9 +460,11 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
 
   function heldRead() {
     let answer: (response: Response) => void = () => {};
+
     const promise = new Promise<Response>((resolve) => {
       answer = resolve;
     });
+
     return { read: () => promise, answer: (r: Response) => answer(r) };
   }
 
@@ -397,9 +474,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     await fillIntake();
     fireEvent.submit(form);
 
-    expect(
-      await screen.findByText("A stored ticket matches this one: ticket-7."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("A stored ticket matches this one: ticket-7."),
+    ).resolves.toBeTruthy();
     expect(screen.getByRole("link", { name: "View ticket" })).toHaveProperty(
       "pathname",
       "/support/tickets/ticket-7",
@@ -421,9 +498,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     await fillIntake();
     fireEvent.submit(form);
 
-    expect(
-      await screen.findByText("No stored ticket matches this one."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No stored ticket matches this one."),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create ticket" })
@@ -440,7 +517,7 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     const first = render(<NewTicketForm contacts={contacts} queues={queues} />);
     await fillIntake();
     fireEvent.submit(getForm(first.container));
-    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
     first.unmount();
 
     render(<NewTicketForm contacts={contacts} queues={queues} />);
@@ -452,9 +529,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
         .hasAttribute("disabled"),
     ).toBe(true);
     await act(async () => second.answer(Response.json([])));
-    expect(
-      await screen.findByText("No stored ticket matches this one."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("No stored ticket matches this one."),
+    ).resolves.toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create ticket" })
@@ -462,11 +539,44 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     ).toBe(false);
   });
 });
+
+async function ticketsPage(props: Parameters<typeof SupportTicketsPage>[0]) {
+  const session = supportSession((request) => {
+    const url = new URL(request.url);
+    assert.equal(request.method, "GET");
+    assert.equal(url.searchParams.get("tenant_id"), `eq.${supportTenant}`);
+    assert.equal(
+      request.headers.get("x-asym-assignment"),
+      "00000000-0000-4000-8000-000000000001",
+    );
+
+    if (url.pathname === "/rest/v1/support_tickets") {
+      assert.equal(url.searchParams.get("queue_id"), "eq.donor_care");
+      assert.equal(url.searchParams.get("status"), "eq.waiting");
+      assert.include(url.searchParams.get("or"), "receipt");
+    } else {
+      assert.equal(url.pathname, "/rest/v1/support_contacts");
+    }
+
+    return Response.json([]);
+  });
+
+  let page: React.ReactNode;
+  await session.inRequest(session.request("/support/tickets"), async () => {
+    page = await SupportTicketsPage(props);
+
+    return new Response(null);
+  });
+  assert.isDefined(page);
+
+  return await page;
+}
+
 describe("support ticket server GET filters", () => {
   it("preserves names and URL defaults, then serializes explicit All choices", async () => {
     const form = getForm(
       render(
-        await SupportTicketsPage({
+        await ticketsPage({
           searchParams: Promise.resolve({
             queueId: "donor_care",
             status: "waiting",
@@ -475,6 +585,7 @@ describe("support ticket server GET filters", () => {
         }),
       ).container,
     );
+
     expect(form.method).toBe("get");
     expect(Object.fromEntries(new FormData(form))).toEqual({
       queueId: "donor_care",
@@ -492,10 +603,11 @@ describe("support ticket server GET filters", () => {
       search: "receipt",
     });
   });
+
   it("matches the native All fallback for unknown filter defaults", async () => {
     const form = getForm(
       render(
-        await SupportTicketsPage({
+        await ticketsPage({
           searchParams: Promise.resolve({
             queueId: "removed",
             status: "unknown",
@@ -503,6 +615,7 @@ describe("support ticket server GET filters", () => {
         }),
       ).container,
     );
+
     expect(new FormData(form).get("queueId")).toBe("");
     expect(new FormData(form).get("status")).toBe("");
   });

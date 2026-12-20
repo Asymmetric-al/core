@@ -8,13 +8,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, expect, test } from "vitest";
 
-import {
-  createTenantFixture,
-  removeTenantFixture,
-  type TenantFixture,
-} from "./fixtures";
+import { createTenantFixture, removeTenantFixture } from "./fixtures";
+import type { TenantFixture } from "./fixtures";
 import { adminDatabase, describeLive, serviceClient } from "./live-stack";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 
@@ -24,8 +21,9 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 describeLive("the Data API row cap", (stack) => {
   const { maxRows } = readApiSettings(
-    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
   );
+
   let db: pg.Client;
   let b: TenantFixture;
 
@@ -41,18 +39,19 @@ describeLive("the Data API row cap", (stack) => {
   });
 
   afterAll(async () => {
-    if (db) {
-      const problems = b ? await removeTenantFixture(db, b) : [];
+    if (db !== undefined) {
+      const problems = b === undefined ? [] : await removeTenantFixture(db, b);
       await db.end();
-      expect(problems, "fixture cleanup").toEqual([]);
+      assert.deepEqual(problems, [], "fixture cleanup");
     }
   });
 
-  it("returns at most the declared max_rows, as the hosted Data API does", async () => {
+  test("returns at most the declared max_rows, as the hosted Data API does", async () => {
     const { data, count, error } = await serviceClient(stack)
       .from("donors")
       .select("id", { count: "exact" })
       .eq("tenant_id", b.tenantId);
+
     expect(error).toBeNull();
     expect(count, "rows that match").toBe(maxRows + 1);
     expect(

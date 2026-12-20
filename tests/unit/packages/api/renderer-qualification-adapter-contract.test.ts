@@ -7,6 +7,7 @@ import {
   digestQualificationValue,
   digestRendererAdapterContract,
   freezeRendererQualificationCharter,
+  isPhase18RendererAdapterContract,
   loadCandidateWorkPacket,
   validateRendererQualificationCharterInput,
   verifyRendererQualificationCharter,
@@ -42,6 +43,7 @@ function reforgeManifest(charter: FrozenRendererQualificationCharter): void {
     manifest_digest: _oldManifestDigest,
     ...frozenFields
   } = charter;
+
   charter.manifest_digest = digestQualificationValue({
     schema_version,
     serializer_version,
@@ -54,14 +56,17 @@ describe("renderer qualification adapter contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const expectedDigest = digestRendererAdapterContract(
       PHASE_18_RENDERER_ADAPTER_CONTRACT,
     );
+
     const princePacket = loadCandidateWorkPacket(
       charter,
       "P18-R-P",
       "operator-prince",
     );
+
     const typstPacket = loadCandidateWorkPacket(
       charter,
       "P18-R-T",
@@ -169,18 +174,112 @@ describe("renderer qualification adapter contract", () => {
     ).toBe(true);
   });
 
+  it("rejects cyclic protocol values without overflowing during validation", () => {
+    const input = structuredClone(buildFixtureContestInput());
+    Object.assign(input.adapter_contract, { request: input.adapter_contract });
+
+    expect(isPhase18RendererAdapterContract(input.adapter_contract)).toBe(
+      false,
+    );
+    expect(issueCodes(input)).toContain("protocol_fixed_field_changed");
+
+    const cyclicArray: unknown[] = [];
+    cyclicArray.push(cyclicArray);
+    expect(isPhase18RendererAdapterContract(cyclicArray)).toBe(false);
+  });
+
+  it("rejects an inherited request even when the field count matches", () => {
+    const { request, ...rest } = PHASE_18_RENDERER_ADAPTER_CONTRACT;
+    const inherited = { ...rest, extra: request };
+    Object.setPrototypeOf(inherited, { request });
+
+    expect(Object.keys(inherited)).toHaveLength(
+      Object.keys(PHASE_18_RENDERER_ADAPTER_CONTRACT).length,
+    );
+    expect(isPhase18RendererAdapterContract(inherited)).toBe(false);
+  });
+
+  it("compares only own string fields and ordered protocol arrays", () => {
+    const contract = PHASE_18_RENDERER_ADAPTER_CONTRACT;
+    const marker = Symbol("extra");
+    const withMetadata = { ...contract, [marker]: true };
+    expect(isPhase18RendererAdapterContract(withMetadata)).toBe(true);
+
+    const request = contract.request;
+    const limits = request.limits;
+
+    for (const invalid of [
+      null,
+      marker,
+      Object.fromEntries(limits.entries()),
+      [...limits].reverse(),
+    ]) {
+      expect(
+        isPhase18RendererAdapterContract({
+          ...contract,
+          request: { ...request, limits: invalid },
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("hashes the raw adapter contract even when it fails validation", () => {
+    const invalid = {
+      z: 1,
+      a: [Symbol("extra"), undefined, () => 1, new Date(0)],
+    };
+
+    expect(isPhase18RendererAdapterContract(invalid)).toBe(false);
+    expect(digestRendererAdapterContract(invalid)).toBe(
+      "0e0c0007bb1aaed97214c0b4b5ce46dbc452eceaa59ed8a5438c4760addf3585",
+    );
+  });
+
+  it("rejects a deeply cyclic branch outside the fixed protocol", () => {
+    const branch: unknown[] = [];
+    let tail = branch;
+
+    for (let depth = 0; depth < 4096; depth += 1) {
+      const next: unknown[] = [];
+      tail.push(next);
+      tail = next;
+    }
+
+    tail.push(branch);
+
+    const contract = {
+      ...PHASE_18_RENDERER_ADAPTER_CONTRACT,
+      request: branch,
+    };
+
+    expect(isPhase18RendererAdapterContract(contract)).toBe(false);
+  });
+
+  it("rejects undeclared own data fields even when the key is __proto__", () => {
+    const contract = {
+      ...PHASE_18_RENDERER_ADAPTER_CONTRACT,
+      ["__proto__"]: false,
+    };
+
+    expect(isPhase18RendererAdapterContract(contract)).toBe(false);
+  });
+
   it("rejects missing, extra, or rewritten fixed contract fields", () => {
     const missing = buildFixtureContestInput();
     delete (missing as Partial<RendererQualificationCharterInput>)
       .adapter_contract;
-    expect(
-      issueCodes(missing as unknown as RendererQualificationCharterInput),
-    ).toContain("protocol_fixed_field_changed");
+    expect(issueCodes(missing)).toContain("protocol_fixed_field_changed");
 
-    const extra = buildFixtureContestInput();
-    (
-      extra.adapter_contract as unknown as Record<string, unknown>
-    ).selected_renderer = "P18-R-P";
+    const source = buildFixtureContestInput();
+
+    const extra = {
+      ...source,
+      adapter_contract: {
+        ...source.adapter_contract,
+        selected_renderer: "P18-R-P",
+      },
+    };
+
     extra.adapter_contract_digest = digestRendererAdapterContract(
       extra.adapter_contract,
     );
@@ -196,9 +295,8 @@ describe("renderer qualification adapter contract", () => {
     expect(issueCodes(wrongVersion)).toContain("protocol_fixed_field_changed");
 
     const rewritten = buildFixtureContestInput();
-    rewritten.adapter_contract.result.failure.classifications = [
-      ...FAILURE_CLASSIFICATIONS.slice(0, -1),
-    ];
+    rewritten.adapter_contract.result.failure.classifications =
+      FAILURE_CLASSIFICATIONS.slice(0, -1);
     rewritten.adapter_contract_digest = digestRendererAdapterContract(
       rewritten.adapter_contract,
     );
@@ -251,6 +349,7 @@ describe("renderer qualification adapter contract", () => {
     const frozen = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const malformed = structuredClone(frozen);
     delete (malformed as Partial<FrozenRendererQualificationCharter>)
       .adapter_contract;
@@ -262,11 +361,13 @@ describe("renderer qualification adapter contract", () => {
       "P18-R-P",
       "operator-prince",
     );
+
     const typstPacket = loadCandidateWorkPacket(
       frozen,
       "P18-R-T",
       "operator-typst",
     );
+
     (
       princePacket.adapter_contract.request.compiled_source as {
         media_type: string;

@@ -40,6 +40,7 @@ function ControlledFilter({
 }) {
   const [value, setValue] = useState(initialValue);
   const Component = multiple ? FilterMultiSelectInput : FilterSelectInput;
+
   return (
     <>
       <Component
@@ -60,9 +61,11 @@ describe("filter comboboxes", () => {
     render(<ControlledFilter />);
     const trigger = screen.getByRole("combobox", { name: "Status" });
     fireEvent.click(trigger);
+
     const search = await screen.findByRole("combobox", {
       name: "Search Status",
     });
+
     fireEvent.change(search, { target: { value: "Pending" } });
     const option = await screen.findByRole("option", { name: /Pending/ });
     expect(screen.queryByRole("option", { name: /Active/ })).toBeNull();
@@ -88,7 +91,7 @@ describe("filter comboboxes", () => {
       await screen.findByRole("combobox", { name: "Search Status" }),
       { target: { value: "missing" } },
     );
-    expect(await screen.findByText("No options found.")).toBeTruthy();
+    await expect(screen.findByText("No options found.")).resolves.toBeTruthy();
     expect(screen.queryAllByRole("option")).toHaveLength(0);
   });
 
@@ -122,6 +125,7 @@ describe("filter comboboxes", () => {
     const { container, unmount } = render(
       <ControlledFilter multiple initialValue={["p", "a"]} />,
     );
+
     expect(container.querySelector("button button")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove Active" }));
     expect(screen.getByLabelText("Filter value").textContent).toBe('["p"]');
@@ -138,12 +142,15 @@ describe("filter comboboxes", () => {
     expect(screen.getByLabelText("Filter value").textContent).toBe("[]");
     expect(screen.queryByText("3 selected")).toBeNull();
   });
+
   it("keeps focus in the search after the focused Clear all button unmounts", async () => {
     render(<ControlledFilter multiple initialValue={["a"]} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+
     const search = await screen.findByRole("combobox", {
       name: "Search Status",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(search));
     const clear = screen.getByRole("button", { name: "Clear all" });
     clear.focus();

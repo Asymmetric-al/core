@@ -3,10 +3,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const repoRoot = path.resolve(path.dirname(scriptPath), "..", "..");
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const missionControlCloudEnvDefaults = {
   ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -52,23 +51,30 @@ function parseArgs(args) {
 
 function envLineKey(line) {
   const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+
   return match?.[1] ?? null;
 }
 
 function unquoteEnvValue(value) {
   const trimmed = value.trim();
+
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
     (trimmed.startsWith("'") && trimmed.endsWith("'"))
   ) {
     return trimmed.slice(1, -1);
   }
+
   return trimmed;
 }
 
 function envLineValue(line) {
   const index = line.indexOf("=");
-  if (index < 0) return "";
+
+  if (index === -1) {
+    return "";
+  }
+
   return unquoteEnvValue(line.slice(index + 1));
 }
 
@@ -99,8 +105,10 @@ export function applyMissionControlCloudEnvDefaults(
   const seen = new Set();
   const changedKeys = [];
   const preservedKeys = [];
+
   const nextLines = lines.map((line) => {
     const key = envLineKey(line);
+
     if (!key || !(key in defaults)) {
       return line;
     }
@@ -108,21 +116,27 @@ export function applyMissionControlCloudEnvDefaults(
     seen.add(key);
     const defaultValue = defaults[key];
     const currentValue = envLineValue(line);
+
     if (shouldReplaceEnvValue(key, currentValue, options)) {
       changedKeys.push(key);
+
       return formatEnvLine(key, defaultValue);
     }
 
     preservedKeys.push(key);
+
     return line;
   });
 
   const missingKeys = Object.keys(defaults).filter((key) => !seen.has(key));
+
   if (missingKeys.length > 0) {
-    if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== "") {
+    if (nextLines.length > 0 && nextLines.at(-1) !== "") {
       nextLines.push("");
     }
+
     nextLines.push("# Mission Control Cloud Agent defaults");
+
     for (const key of missingKeys) {
       changedKeys.push(key);
       nextLines.push(formatEnvLine(key, defaults[key]));
@@ -138,7 +152,8 @@ export function applyMissionControlCloudEnvDefaults(
 
 async function ensureEnvFile(options) {
   const envPath = path.join(repoRoot, ".env.local");
-  const current = existsSync(envPath) ? await readFile(envPath, "utf8") : "";
+  const current = existsSync(envPath) ? await readFile(envPath, "utf-8") : "";
+
   const result = applyMissionControlCloudEnvDefaults(
     current,
     missionControlCloudEnvDefaults,
@@ -146,7 +161,7 @@ async function ensureEnvFile(options) {
   );
 
   if (result.changedKeys.length > 0) {
-    await writeFile(envPath, result.content, "utf8");
+    await writeFile(envPath, result.content, "utf-8");
     log(`Updated .env.local defaults: ${result.changedKeys.join(", ")}`);
   } else {
     log(".env.local already has Mission Control Cloud Agent defaults");
@@ -205,6 +220,6 @@ export async function main(args = process.argv.slice(2)) {
   console.log("Open: http://localhost:3030");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

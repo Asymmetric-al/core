@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import * as React from "react";
@@ -16,14 +16,15 @@ afterEach(() => {
 
 describe("useNotifyingState", () => {
   it("does not notify the parent on mount", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     renderHook(() => useNotifyingState([{ id: "a", desc: true }], onChange));
 
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it("notifies exactly once per update with the next value, even under StrictMode replay", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
+
     const { result } = renderHook(
       () => useNotifyingState<Record<string, boolean>>({}, onChange),
       { wrapper: StrictModeWrapper },
@@ -34,12 +35,12 @@ describe("useNotifyingState", () => {
     });
 
     expect(result.current[0]).toEqual({ row1: true });
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenLastCalledWith({ row1: true });
   });
 
   it("chains functional updates issued in the same tick", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     const { result } = renderHook(() => useNotifyingState(0, onChange));
 
     act(() => {

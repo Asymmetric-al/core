@@ -2,23 +2,26 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const root = process.cwd();
+
 const globals = readFileSync(
   path.join(root, "packages/ui/styles/globals.css"),
-  "utf8",
+  "utf-8",
 );
+
 const requireFromUi = createRequire(
   path.join(root, "packages/ui/package.json"),
 );
+
 const upstreamTheme = readFileSync(
   requireFromUi.resolve("@react-email/editor/themes/default.css"),
-  "utf8",
+  "utf-8",
 );
 
 function declaredVariables(css: string) {
-  return new Set(css.match(/--re-[a-z-]+(?=\s*:)/g) ?? []);
+  return new Set(css.match(/--re-[a-z-]+(?=\s*:)/g));
 }
 
 describe("React Email editor menus in the Maia theme", () => {
@@ -29,9 +32,11 @@ describe("React Email editor menus in the Maia theme", () => {
     const upstream = [...declaredVariables(upstreamTheme)].filter(
       (name) => name !== "--re-shadow",
     );
+
     expect(upstream.length).toBeGreaterThan(0);
+
     for (const name of upstream) {
-      const value = block.match(new RegExp(`${name}:([^;]+);`))?.[1] ?? "";
+      const value = new RegExp(`${name}:([^;]+);`).exec(block)?.[1] ?? "";
       expect(value, name).toContain("var(--");
       expect(value, name).not.toMatch(/#|rgba?\(/);
     }
@@ -47,19 +52,24 @@ describe("React Email editor menus in the Maia theme", () => {
 
 describe("React Email editor canvas", () => {
   const start = globals.indexOf("/* React Email Editor - full-height");
+
   const section = globals.slice(
     start,
     globals.indexOf("/* React Email editor menus"),
   );
+
   // Flat rules only: this section has no nested blocks or at-rules.
   const rules = [
     ...section
-      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
       .matchAll(/([^{}]+)\{([^}]*)\}/g),
-  ].map(([, selector, body]) => ({
-    selector: selector!.trim().replace(/\s+/g, " "),
-    body: body!,
-  }));
+  ].map(([, selector, body]) => {
+    assert.isDefined(selector);
+    assert.isDefined(body);
+
+    return { selector: selector.trim().replaceAll(/\s+/g, " "), body };
+  });
+
   const rule = (selector: string) =>
     rules.find((entry) => entry.selector === selector)?.body ?? "";
 
@@ -94,7 +104,10 @@ describe("React Email editor canvas", () => {
     // element, and the sent email's <Body> uses the same styles. A canvas
     // rule that beat them would show an email that is not the one sent.
     for (const { selector, body } of rules) {
-      if (!selector.includes(".tiptap")) continue;
+      if (!selector.includes(".tiptap")) {
+        continue;
+      }
+
       expect(body, selector).not.toMatch(
         /(^|[\s;])(background|color|padding)[a-z-]*:/,
       );

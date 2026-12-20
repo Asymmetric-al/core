@@ -1,13 +1,15 @@
+import type { Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
   EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 import {
@@ -19,11 +21,18 @@ import {
   humanContext,
   inTx,
   onOperatorList,
-  type Answer,
-  type Caller,
 } from "../issue-2681/eve-human-commands-harness";
+import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 type Aal = "aal1" | "aal2";
+
 type Target = { stateVersion: number; policyVersion: number };
 
 const EVE_NAME = "(^|_)eve(_|$)";
@@ -33,7 +42,7 @@ const POLICY_HASH = "d".repeat(64);
 const EVAL_REVISION = "c".repeat(64);
 const MIGRATION = "20270122010000_eve_launch_commands";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -41,8 +50,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910: Eve's commands, reads and rows answer only a verified platform operator on an aal2 session (ADR-0241:23-24; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function world() {
@@ -53,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       await onOperatorList(db, opA);
       const opB = await caller(db, B, "admin");
       await onOperatorList(db, opB);
+
       return { A, B, adminA, opA, opB };
     }
 
@@ -63,10 +74,12 @@ describe.skipIf(!ADMIN_URL)(
       params: unknown[] = [],
     ): Promise<Answer> {
       const ctx = await humanContext(db, who);
+
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal,
       });
+
       await db.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -80,6 +93,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
       );
+
       return answer;
     }
 
@@ -89,11 +103,11 @@ describe.skipIf(!ADMIN_URL)(
     ] as const;
 
     async function governance() {
-      return (
-        await db.query(
-          "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
-        )
-      ).rows[0]!.row as Record<string, unknown> & { state_version: number };
+      const result = await db.query<{ row: Tables<"eve_governance_state"> }>(
+        "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
+      );
+
+      return readRequiredRow(result.rows[0]).row;
     }
 
     async function eveState() {
@@ -106,14 +120,19 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY 1`,
         )
       ).rows.map((r) => r.name);
+
       const state: Record<string, string> = {};
+
       for (const table of tables) {
-        state[table] = (
-          await db.query<{ h: string }>(
-            `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public.${table} AS x`,
-          )
-        ).rows[0]!.h;
+        state[table] = readRequiredRow(
+          (
+            await db.query<{ h: string }>(
+              `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public.${table} AS x`,
+            )
+          ).rows[0],
+        ).h;
       }
+
       return state;
     }
 
@@ -154,6 +173,7 @@ describe.skipIf(!ADMIN_URL)(
     function manifestDocument(target: Target) {
       const now = Date.now();
       const launch = launchTarget(target);
+
       const proof = (reference: string) => ({
         digest: "e".repeat(64),
         expiresAt: new Date(now + 3_600_000).toISOString(),
@@ -164,6 +184,7 @@ describe.skipIf(!ADMIN_URL)(
         summary: "Passed on the launch target.",
         target: launch,
       });
+
       return {
         composition: EVE_LAUNCH_COMPOSITION_CHECK_IDS.map((checkId) => ({
           checkId,
@@ -176,17 +197,13 @@ describe.skipIf(!ADMIN_URL)(
           checkId,
           evidence: proof(`reversal/${checkId}`),
         })),
-        runbooks: (
-          Object.keys(EVE_LAUNCH_RUNBOOKS) as Array<
-            keyof typeof EVE_LAUNCH_RUNBOOKS
-          >
-        ).map((runbookId) => ({
+        runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
           evidence: proof(`runbook/${runbookId}`),
           owner: "Eve operations",
           path: EVE_LAUNCH_RUNBOOKS[runbookId],
           runbookId,
         })),
-        schemaVersion: "eve-launch-manifest-v1",
+        schemaVersion: "eve-launch-manifest-v1" as const,
         slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
           acceptanceEvidence: proof(`slice/${sliceId}/acceptance`),
           implementationRevision: REVISION,
@@ -205,7 +222,9 @@ describe.skipIf(!ADMIN_URL)(
         stateVersion: (await governance()).state_version,
         policyVersion: 1,
       });
+
       const id = randomUUID();
+
       return {
         id,
         answer: await as(
@@ -218,7 +237,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const emergencyOff = async (who: Caller, aal: Aal) =>
-      as(
+      await as(
         who,
         aal,
         "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",
@@ -241,9 +260,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function auditRow(tenant: string, profile: string) {
-      return (
-        await db.query(
-          `INSERT INTO public.eve_audit_events (
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.eve_audit_events (
              tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
@@ -252,9 +272,10 @@ describe.skipIf(!ADMIN_URL)(
              'eve-final-launch-v1', 'ready', 'launch.manifest_created', 'launch-target:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture row.', '{}', 'eve-audit-v1')
            RETURNING id`,
-          [tenant, profile],
-        )
-      ).rows[0]!.id as string;
+            [tenant, profile],
+          )
+        ).rows[0],
+      );
     }
 
     const refusedByTheOperatorCheck = (answer: Answer) => {
@@ -266,12 +287,16 @@ describe.skipIf(!ADMIN_URL)(
     it("no live assignment holds eve.manage: the tenant-administration grant no longer carries it (ADR-0241:24)", () =>
       inTx(db, async () => {
         const { adminA } = await world();
-        const held = (
-          await db.query<{ caps: string[] }>(
-            "SELECT authz.assignment_capabilities($1::uuid) AS caps",
-            [adminA.assignment],
-          )
-        ).rows[0]!.caps;
+
+        const held = readRequiredRow(
+          (
+            await db.query<{ caps: string[] }>(
+              "SELECT authz.assignment_capabilities($1::uuid) AS caps",
+              [adminA.assignment],
+            )
+          ).rows[0],
+        ).caps;
+
         expect(held).toContain("people.manage_members");
         expect(held).not.toContain("eve.manage");
       }));
@@ -313,6 +338,7 @@ describe.skipIf(!ADMIN_URL)(
             const before = await eveState();
             const governed = await governance();
             const commands = await eveCommands();
+
             for (const command of commands) {
               const answer = await as(who, aal, command.call, [A]);
               expect(
@@ -320,7 +346,9 @@ describe.skipIf(!ADMIN_URL)(
                   name: command.name,
                   ok: answer.ok,
                   code: answer.code,
-                  operatorCheck: OPERATOR_REFUSAL.test(answer.message ?? ""),
+                  operatorCheck: (answer.message ?? "").startsWith(
+                    "platform: ",
+                  ),
                 },
                 answer.message,
               ).toEqual({
@@ -330,20 +358,22 @@ describe.skipIf(!ADMIN_URL)(
                 operatorCheck: true,
               });
             }
-            expect(await governance()).toEqual(governed);
-            expect(await eveState()).toEqual(before);
+
+            await expect(governance()).resolves.toEqual(governed);
+            await expect(eveState()).resolves.toEqual(before);
           }),
       );
 
       it("admits an aal2 operator to every one: no answer comes from the operator check or a missing grant", () =>
         inTx(db, async () => {
           const { A, opA } = await world();
+
           for (const command of await eveCommands()) {
             const answer = await as(opA, "aal2", command.call, [A]);
             expect(
               {
                 name: command.name,
-                operatorCheck: OPERATOR_REFUSAL.test(answer.message ?? ""),
+                operatorCheck: (answer.message ?? "").startsWith("platform: "),
                 privilege: /permission denied/i.test(answer.message ?? ""),
               },
               answer.message,
@@ -364,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
             const { adminA } = await world();
             const before = await governance();
             refusedByTheOperatorCheck(await emergencyOff(adminA, aal));
-            expect(await governance()).toEqual(before);
+            await expect(governance()).resolves.toEqual(before);
           }),
       );
 
@@ -373,7 +403,7 @@ describe.skipIf(!ADMIN_URL)(
           const { opA } = await world();
           const answer = await emergencyOff(opA, "aal2");
           expect(answer.ok, answer.message).toBe(true);
-          expect(await governance()).toMatchObject({
+          await expect(governance()).resolves.toMatchObject({
             emergency_off: true,
             release_enabled: false,
           });
@@ -387,14 +417,19 @@ describe.skipIf(!ADMIN_URL)(
             const before = await eveState();
             const { answer } = await createManifest(adminA, aal);
             refusedByTheOperatorCheck(answer);
-            expect(await eveState()).toEqual(before);
+            await expect(eveState()).resolves.toEqual(before);
             expect(
-              (
-                await db.query(
-                  "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
-                  [A],
-                )
-              ).rows[0]!.n,
+              readInteger(
+                readColumn(
+                  (
+                    await db.query(
+                      "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
+                      [A],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
             ).toBe(0);
           }),
       );
@@ -424,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
             refusedByTheOperatorCheck(
               await budgetGrant(adminA, aal, randomUUID()),
             );
-            expect(await eveState()).toEqual(before);
+            await expect(eveState()).resolves.toEqual(before);
           }),
       );
 
@@ -456,28 +491,37 @@ describe.skipIf(!ADMIN_URL)(
 
       it.each(NOT_AN_OPERATOR)("refuse %s", (_label, aal) =>
         inTx(db, async () => {
+          expect.hasAssertions();
           const { A, adminA } = await world();
-          for (const sql of READS)
+
+          for (const sql of READS) {
             refusedByTheOperatorCheck(await as(adminA, aal, sql, [A]));
+          }
         }),
       );
 
       it("answer an aal2 operator", () =>
         inTx(db, async () => {
           const { A, opA } = await world();
+
           for (const sql of READS) {
             const answer = await as(opA, "aal2", sql, [A]);
             expect(answer.ok, `${sql}: ${answer.message}`).toBe(true);
-            expect(answer.rows[0]!.r).not.toBeNull();
+            expect(readColumn(answer.rows[0], "r")).not.toBeNull();
           }
-          const snapshot = (
-            await as(
-              opA,
-              "aal2",
-              "SELECT public.read_eve_governance_snapshot_for_session($1::uuid) AS r",
-              [A],
-            )
-          ).rows[0]!.r as Record<string, unknown>;
+
+          const snapshot = readColumn(
+            (
+              await as(
+                opA,
+                "aal2",
+                "SELECT public.read_eve_governance_snapshot_for_session($1::uuid) AS r",
+                [A],
+              )
+            ).rows[0],
+            "r",
+          );
+
           expect(snapshot).toMatchObject({ id: "global" });
         }));
     });
@@ -495,8 +539,10 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
           [tenant],
         );
+
         expect(answer.ok, answer.message).toBe(true);
-        return answer.rows[0]!.n as number;
+
+        return readInteger(readColumn(answer.rows[0], "n"));
       };
 
       it("a tenant administrator who is not an operator reads no Eve row of the organization, at aal1 or aal2; an aal1 operator reads none; an aal2 operator reads them; another organization's operator reads none", () =>
@@ -513,21 +559,31 @@ describe.skipIf(!ADMIN_URL)(
             "eve_policy_decisions",
           ]) {
             expect(
-              (
-                await db.query(
-                  `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
-                  [A],
-                )
-              ).rows[0]!.n,
+              readInteger(
+                readColumn(
+                  (
+                    await db.query(
+                      `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
+                      [A],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
               `${table} fixture`,
             ).toBeGreaterThan(0);
-            expect(await count(adminA, "aal1", table, A), table).toBe(0);
-            expect(await count(adminA, "aal2", table, A), table).toBe(0);
-            expect(await count(opA, "aal1", table, A), table).toBe(0);
-            expect(await count(opA, "aal2", table, A), table).toBeGreaterThan(
+            await expect(count(adminA, "aal1", table, A), table).resolves.toBe(
               0,
             );
-            expect(await count(opB, "aal2", table, A), table).toBe(0);
+            await expect(count(adminA, "aal2", table, A), table).resolves.toBe(
+              0,
+            );
+            await expect(count(opA, "aal1", table, A), table).resolves.toBe(0);
+            await expect(
+              count(opA, "aal2", table, A),
+              table,
+            ).resolves.toBeGreaterThan(0);
+            await expect(count(opB, "aal2", table, A), table).resolves.toBe(0);
           }
         }));
 
@@ -539,9 +595,12 @@ describe.skipIf(!ADMIN_URL)(
                 AND cmd = 'SELECT' AND 'authenticated' = ANY (roles)`,
           )
         ).rows;
+
         expect(policies.length).toBeGreaterThanOrEqual(29);
-        for (const policy of policies)
+
+        for (const policy of policies) {
           expect(policy.qual, policy.tablename).not.toContain("eve.manage");
+        }
       });
     });
   },

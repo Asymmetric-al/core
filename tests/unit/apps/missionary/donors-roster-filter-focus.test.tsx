@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -21,29 +21,30 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
+const fixture = { rows: new Array<Donor>() };
+const unexpected: string[] = [];
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    profile: { id: "roster-filter-missionary" },
-    loading: false,
-  }),
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
+
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "roster-filter-missionary",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
 
 function partner(id: string, name: string, overrides: Partial<Donor>): Donor {
   return {
@@ -68,17 +69,20 @@ function partner(id: string, name: string, overrides: Partial<Donor>): Donor {
     recurring_donations: [],
     has_active_pledge: false,
     ...overrides,
-  } as unknown as Donor;
+  };
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
+    offlineRequest(path, init),
+  );
   fixture.rows = [
     partner("filter-a", "Avery Stone", { has_active_pledge: true }),
     partner("filter-b", "Blake Moore", { status: "Lapsed" }),
   ];
   // Phone width: the roster lists partner cards without a measured scroll box.
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: /max-width/.test(query),
+    matches: query.includes("max-width"),
     media: query,
     onchange: null,
     addEventListener: () => {},
@@ -100,17 +104,34 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
-function renderPartners() {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
+async function renderPartners() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+
+  client.setQueryData(
+    ["donors", "missionary", "roster-filter-missionary", "redacted"],
+    {
+      pages: [{ donors: fixture.rows, hasMore: false, nextOffset: null }],
+      pageParams: [0],
+    },
+  );
+  client.setQueryData(["missionary", "portal"], { support: null });
+  render(
+    <QueryClientProvider client={client}>
       <DonorsPageViewProvider>
         <DonorsPageStats />
         <DonorsPageRoster />
       </DonorsPageViewProvider>
     </QueryClientProvider>,
   );
+  await screen.findByText("Avery Stone");
 }
 
 function shownPartners() {
@@ -123,12 +144,15 @@ function shownPartners() {
 async function applyFilters(choices: { radio?: string[]; tags?: string[] }) {
   fireEvent.click(screen.getByRole("button", { name: "Filter partners" }));
   const menu = await screen.findByRole("menu");
+
   for (const name of choices.radio ?? []) {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name }));
   }
+
   for (const name of choices.tags ?? []) {
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name }));
   }
+
   fireEvent.keyDown(menu, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
@@ -143,7 +167,7 @@ function searchBox() {
 
 describe("roster filter chips", () => {
   it("moves focus to the next chip as each is removed, then to the search box", async () => {
-    renderPartners();
+    await renderPartners();
     await applyFilters({
       radio: ["Lapsed", "Gives monthly"],
       tags: ["Major Donor"],
@@ -167,7 +191,7 @@ describe("roster filter chips", () => {
   });
 
   it("moves focus back to the previous chip when the last chip is removed", async () => {
-    renderPartners();
+    await renderPartners();
     await applyFilters({ radio: ["Lapsed"], tags: ["Major Donor"] });
 
     const tag = chip("Clear Major Donor tag filter");
@@ -180,7 +204,7 @@ describe("roster filter chips", () => {
   });
 
   it("returns focus to the search box after Clear all", async () => {
-    renderPartners();
+    await renderPartners();
     await applyFilters({ radio: ["Lapsed"], tags: ["Major Donor"] });
 
     const clearAll = chip("Clear all");
@@ -192,7 +216,7 @@ describe("roster filter chips", () => {
   });
 
   it("returns focus to the search box after Clear filters in the empty results", async () => {
-    renderPartners();
+    await renderPartners();
     fireEvent.change(searchBox(), { target: { value: "Nobody" } });
     const clear = await screen.findByRole("button", { name: "Clear filters" });
     act(() => clear.focus());
@@ -208,7 +232,7 @@ describe("roster filter chips", () => {
   });
 
   it("moves focus to the search box when only a search is left", async () => {
-    renderPartners();
+    await renderPartners();
     fireEvent.change(searchBox(), { target: { value: "Blake" } });
     await applyFilters({ radio: ["Lapsed"] });
 
@@ -227,7 +251,7 @@ describe("stat tiles that filter the roster", () => {
   }
 
   it("turns the Monthly partners filter off when pressed again", async () => {
-    renderPartners();
+    await renderPartners();
     const monthly = tile("Monthly partners");
     expect(monthly.getAttribute("aria-pressed")).toBe("false");
 
@@ -245,8 +269,8 @@ describe("stat tiles that filter the roster", () => {
     );
   });
 
-  it("turns the Need attention filter off when pressed again", () => {
-    renderPartners();
+  it("turns the Need attention filter off when pressed again", async () => {
+    await renderPartners();
     const attention = tile("Need attention");
 
     fireEvent.click(attention);
@@ -262,8 +286,8 @@ describe("stat tiles that filter the roster", () => {
     ).toBeNull();
   });
 
-  it("clears only its own filter when turned off, keeping a later search", () => {
-    renderPartners();
+  it("clears only its own filter when turned off, keeping a later search", async () => {
+    await renderPartners();
     const monthly = tile("Monthly partners");
     fireEvent.click(monthly);
     fireEvent.change(searchBox(), { target: { value: "Avery" } });
@@ -271,6 +295,6 @@ describe("stat tiles that filter the roster", () => {
     fireEvent.click(monthly);
 
     expect(monthly.getAttribute("aria-pressed")).toBe("false");
-    expect((searchBox() as HTMLInputElement).value).toBe("Avery");
+    expect(searchBox()).toHaveProperty("value", "Avery");
   });
 });

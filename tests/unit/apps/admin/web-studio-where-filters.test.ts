@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   canEditWhere,
@@ -129,6 +129,7 @@ describe("payloadFilterFields", () => {
     const plain = payloadFilterFields([{ name: "title", type: "text" }], {
       hasDrafts: false,
     });
+
     expect(plain.map((field) => field.id)).toEqual(["title"]);
   });
 });
@@ -317,6 +318,7 @@ describe("filterStateToWhere", () => {
 
 describe("whereToFilterState", () => {
   const definitions = payloadFilterFields(FIELDS, { hasDrafts: true });
+
   const strip = (filter: AdvancedFilterState) => ({
     logic: filter.logic,
     conditions: filter.conditions.map(({ field, operator, value }) => ({
@@ -346,6 +348,7 @@ describe("whereToFilterState", () => {
       condition("slug", "is_not_empty", null),
       condition("tags", "in", ["news"]),
     ]);
+
     const where = filterStateToWhere(original, definitions);
     expect(strip(whereToFilterState(where, definitions))).toEqual(
       strip(original),
@@ -355,6 +358,7 @@ describe("whereToFilterState", () => {
       condition("title", "equals", "Home"),
       condition("kind", "not_equals", "legacy"),
     ]);
+
     expect(
       strip(
         whereToFilterState(
@@ -374,6 +378,7 @@ describe("whereToFilterState", () => {
         { and: [{ kind: { equals: "landing" } }] },
       ],
     };
+
     const read = whereToFilterState(where, definitions);
     expect(read.logic).toBe("or");
     expect(read.conditions).toEqual([]);
@@ -397,13 +402,17 @@ describe("whereToFilterState", () => {
 
   it("reads date bounds back as the day they fall on", () => {
     const day = new Date(2026, 10, 7);
+
     const where = filterStateToWhere(
       state("and", [condition("publishedAt", "on_or_after", day)]),
       definitions,
     );
+
     const [read] = whereToFilterState(where, definitions).conditions;
     expect(read?.operator).toBe("on_or_after");
-    expect((read?.value as Date).toDateString()).toBe(day.toDateString());
+    assert.isDefined(read);
+    assert.instanceOf(read.value, Date);
+    expect(read.value.toDateString()).toBe(day.toDateString());
   });
 
   it("reads a plain field query, as a URL may carry", () => {
@@ -521,6 +530,7 @@ describe("canEditWhere", () => {
       { and: [{ title: { like: "Kenya" } }, { slug: { equals: "kenya" } }] },
       { and: [{ title: { like: "Uganda" } }, { slug: { equals: "uganda" } }] },
     ];
+
     expect(
       canEditWhere({ _status: { equals: "draft" }, or: groups }, definitions),
     ).toBe(false);
@@ -577,6 +587,7 @@ describe("relationship filters", () => {
     // Polymorphic relationships have no single option list to offer.
     { name: "related", type: "relationship", relationTo: ["pages", "media"] },
   ];
+
   const options = {
     tenant: [
       { label: "E2E Tenant", value: "1" },
@@ -584,6 +595,7 @@ describe("relationship filters", () => {
     ],
     authors: [{ label: "Avery Lopez", value: "7" }],
   };
+
   const fields = payloadFilterFields(RELATIONSHIP_FIELDS, {
     hasDrafts: false,
     relationshipOptions: options,
@@ -603,12 +615,15 @@ describe("relationship filters", () => {
       state("and", [condition("tenant", "equals", "2")]),
       fields,
     );
+
     expect(where).toEqual({ or: [{ and: [{ tenant: { equals: "2" } }] }] });
+
     // A link or saved preference may carry the id as a number.
     const read = whereToFilterState(
       { or: [{ and: [{ tenant: { equals: 2 } }] }] },
       fields,
     );
+
     expect(read.conditions).toMatchObject([
       { field: "tenant", operator: "equals", value: "2" },
     ]);
@@ -652,6 +667,7 @@ describe("payloadGroupByFields", () => {
       ],
       { hasDrafts: false },
     );
+
     expect(fields.map((field) => field.id)).toEqual(["kind"]);
   });
 
@@ -660,11 +676,14 @@ describe("payloadGroupByFields", () => {
       [{ name: "pageType", type: "select", label: "Page Type", options: [] }],
       { hasDrafts: false },
     );
+
     expect(fields[0]?.label).toBe("Page type");
+
     const filters = payloadFilterFields(
       [{ name: "pageType", type: "select", label: "Page Type", options: [] }],
       { hasDrafts: false },
     );
+
     expect(filters[0]?.label).toBe("Page type");
   });
 });
@@ -689,6 +708,7 @@ describe("Payload 4 admin.disabled", () => {
     const names = payloadFilterFields(fields, { hasDrafts: false }).map(
       (definition) => definition.id,
     );
+
     expect(names).toContain("title");
     expect(names).toContain("featured");
     expect(names).not.toContain("legacyContentFallback");
@@ -699,6 +719,7 @@ describe("Payload 4 admin.disabled", () => {
     const names = payloadGroupByFields(fields, { hasDrafts: false }).map(
       (option) => option.id,
     );
+
     expect(names).toContain("featured");
     expect(names).not.toContain("legacyContentFallback");
     expect(names).not.toContain("archived");

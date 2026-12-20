@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   branchPatternMatches,
@@ -17,6 +18,11 @@ import {
   FORBIDDEN_RUNTIME_ENV_NAMES,
   PROJECTS,
 } from "../../../scripts/verify/vercel-production-readiness.mjs";
+
+const requiredKey = z.union([
+  z.string(),
+  z.object({ key: z.string() }).transform(({ key }) => key),
+]);
 
 const project = {
   key: "donor",
@@ -336,6 +342,7 @@ PAYLOAD_SECRET="[sensitive]"
       commit: "abc123",
       reports: [report],
     });
+
     expect(formatted).toContain("Invalid Production env values: none");
     expect(formatted).toContain("Present but unreadable by Vercel CLI:");
     expect(formatted).toContain("- `STRIPE_SECRET_KEY`");
@@ -519,10 +526,12 @@ PAYLOAD_SECRET="[sensitive]"
       productionBranch: "production",
       productionGitDeployments: false,
     });
+
     const formatted = formatReadinessReport({
       commit: "abc123",
       reports: [report],
     });
+
     expect(report.ready).toBe(false);
     expect(report.forbiddenEnv).toEqual(["POSTGRES_URL", "SUPABASE_DB_URL"]);
     expect(formatted).toContain("`SUPABASE_DB_URL`");
@@ -530,21 +539,26 @@ PAYLOAD_SECRET="[sensitive]"
   });
 
   it("requires no migration connection string and a cms_runtime login for Payload", () => {
-    const admin = PROJECTS.find((item) => item.key === "admin")!;
-    const keys = admin.requiredEnv.map((item) =>
-      typeof item === "string" ? item : item.key,
-    );
+    const admin = PROJECTS.find((item) => item.key === "admin");
+    assert.isDefined(admin);
+
+    const keys = z.array(requiredKey).parse(admin.requiredEnv);
+
     expect(keys).not.toContain("SUPABASE_DB_URL");
+
     for (const item of PROJECTS) {
       for (const name of FORBIDDEN_RUNTIME_ENV_NAMES) {
-        expect(
-          item.requiredEnv.map((r) => (typeof r === "string" ? r : r.key)),
-        ).not.toContain(name);
+        expect(z.array(requiredKey).parse(item.requiredEnv)).not.toContain(
+          name,
+        );
       }
     }
+
     const payload = admin.requiredEnv.find(
-      (item) => typeof item !== "string" && item.key === "PAYLOAD_DATABASE_URI",
-    ) as { validate: (value: string) => boolean };
+      (item) => item.key === "PAYLOAD_DATABASE_URI",
+    );
+
+    assert.isDefined(payload);
     const ref = "abcdefghijklmnopqrst";
     expect(
       payload.validate(
@@ -576,9 +590,8 @@ PAYLOAD_SECRET="[sensitive]"
     ]);
 
     for (const item of PROJECTS) {
-      const keys = item.requiredEnv.map((r) =>
-        typeof r === "string" ? r : r.key,
-      );
+      const keys = z.array(requiredKey).parse(item.requiredEnv);
+
       expect(keys, `${item.key} requires INNGEST_EVENT_KEY`).toContain(
         "INNGEST_EVENT_KEY",
       );
@@ -607,6 +620,7 @@ PAYLOAD_SECRET="[sensitive]"
         productionBranch: "production",
         productionGitDeployments: false,
       });
+
       expect(missingReport.ready).toBe(false);
       expect(missingReport.missingEnv).toEqual(
         expect.arrayContaining(["INNGEST_EVENT_KEY", "INNGEST_SIGNING_KEY"]),
@@ -663,6 +677,7 @@ PAYLOAD_SECRET="[sensitive]"
         productionBranch: "production",
         productionGitDeployments: false,
       });
+
       expect(sensitiveReport.invalidEnv).toEqual([]);
       expect(sensitiveReport.missingEnv).toEqual([]);
       expect(sensitiveReport.unreadableEnv).toEqual(
@@ -674,11 +689,13 @@ PAYLOAD_SECRET="[sensitive]"
   it("rejects literal [sensitive] on every non-sensitive required variable with its own reason", () => {
     const literalPlaceholderReason =
       "holds the Vercel CLI's placeholder text `[SENSITIVE]`: the variable is not of type sensitive, so this is its stored value, or its type could not be confirmed";
-    const missionary = PROJECTS.find((item) => item.key === "missionary")!;
-    const requiredKeys = missionary.requiredEnv.map((r) =>
-      typeof r === "string" ? r : r.key,
-    );
-    const validBaseValues: Record<string, string> = {
+
+    const missionary = PROJECTS.find((item) => item.key === "missionary");
+    assert.isDefined(missionary);
+
+    const requiredKeys = z.array(requiredKey).parse(missionary.requiredEnv);
+
+    const validBaseValues = {
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key",
       SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
@@ -697,6 +714,7 @@ PAYLOAD_SECRET="[sensitive]"
       RESEND_WEBHOOK_SECRET: "whsec_resend_fixture",
       RESEND_ENCRYPTION_KEY: "a".repeat(32),
     };
+
     const readyDeployment = [
       {
         url: "missionary.example.vercel.app",
@@ -719,6 +737,7 @@ PAYLOAD_SECRET="[sensitive]"
       productionBranch: "production",
       productionGitDeployments: false,
     });
+
     expect(encryptedEventKey.ready).toBe(false);
     expect(encryptedEventKey.unreadableEnv).toEqual([]);
     expect(encryptedEventKey.invalidEnv).toEqual([
@@ -739,6 +758,7 @@ PAYLOAD_SECRET="[sensitive]"
       productionBranch: "production",
       productionGitDeployments: false,
     });
+
     expect(sensitiveEventKey.ready).toBe(true);
     expect(sensitiveEventKey.invalidEnv).toEqual([]);
     expect(sensitiveEventKey.unreadableEnv).toEqual(["INNGEST_EVENT_KEY"]);
@@ -757,6 +777,7 @@ PAYLOAD_SECRET="[sensitive]"
       productionBranch: "production",
       productionGitDeployments: false,
     });
+
     expect(encryptedStripeKey.ready).toBe(false);
     expect(encryptedStripeKey.invalidEnv).toEqual([
       { key: "STRIPE_SECRET_KEY", reason: literalPlaceholderReason },
@@ -766,28 +787,32 @@ PAYLOAD_SECRET="[sensitive]"
   it("handles real Vercel CLI 66.6.0 env ls shape and quoted uppercase [SENSITIVE] pull lines", () => {
     const literalPlaceholderReason =
       "holds the Vercel CLI's placeholder text `[SENSITIVE]`: the variable is not of type sensitive, so this is its stored value, or its type could not be confirmed";
-    const admin = PROJECTS.find((item) => item.key === "admin")!;
+
+    const admin = PROJECTS.find((item) => item.key === "admin");
+    assert.isDefined(admin);
+
     const realEntry = (key: string, type: "sensitive" | "encrypted") =>
       type === "sensitive"
         ? {
             configurationId: null,
-            createdAt: 1700000000000,
+            createdAt: 1_700_000_000_000,
             key,
             target: ["production"],
             type,
-            updatedAt: 1700000000000,
+            updatedAt: 1_700_000_000_000,
             visibility: "sensitive",
           }
         : {
             configurationId: null,
-            createdAt: 1700000000000,
+            createdAt: 1_700_000_000_000,
             key,
             target: ["production"],
             type,
-            updatedAt: 1700000000000,
+            updatedAt: 1_700_000_000_000,
             value: `enc_${key.toLowerCase()}`,
             visibility: "public",
           };
+
     const realEnvLsJson = JSON.stringify({
       envs: [
         realEntry("NEXT_PUBLIC_SUPABASE_URL", "encrypted"),
@@ -817,6 +842,7 @@ PAYLOAD_SECRET="[sensitive]"
 
     const { keys: envKeys, types: envTypes } =
       resolveProductionEnv(realEnvLsJson);
+
     const pulled = parseDotEnv(`
 NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"
 NEXT_PUBLIC_SUPABASE_ANON_KEY="anon-key"
@@ -841,6 +867,7 @@ NEXT_PUBLIC_DONOR_URL="https://donor.asymmetric.al"
 DONOR_APP_URL="https://donor.asymmetric.al"
 CMS_BASE_URL="https://admin.asymmetric.al"
 `);
+
     const readyDeployment = [
       {
         url: "admin.example.vercel.app",
@@ -863,6 +890,7 @@ CMS_BASE_URL="https://admin.asymmetric.al"
       productionBranch: "production",
       productionGitDeployments: false,
     });
+
     expect(readyReport.ready).toBe(true);
     expect(readyReport.missingEnv).toEqual([]);
     expect(readyReport.invalidEnv).toEqual([]);
@@ -883,6 +911,7 @@ CMS_BASE_URL="https://admin.asymmetric.al"
       commit: "abc123",
       reports: [readyReport],
     });
+
     expect(readyText).toContain("Invalid Production env values: none");
     expect(readyText).toContain("Present but unreadable by Vercel CLI:");
     expect(readyText).toContain("- `STRIPE_SECRET_KEY`");
@@ -905,6 +934,7 @@ CMS_BASE_URL="https://admin.asymmetric.al"
       productionBranch: "production",
       productionGitDeployments: false,
     });
+
     expect(encryptedLiteralReport.ready).toBe(false);
     expect(encryptedLiteralReport.invalidEnv).toEqual([
       { key: "STRIPE_SECRET_KEY", reason: "must start with sk_" },
@@ -921,10 +951,12 @@ CMS_BASE_URL="https://admin.asymmetric.al"
     expect(encryptedLiteralReport.unreadableEnv).not.toContain(
       "STRIPE_SECRET_KEY",
     );
+
     const blockedText = formatReadinessReport({
       commit: "abc123",
       reports: [encryptedLiteralReport],
     });
+
     expect(blockedText).toContain(
       `- \`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\`: ${literalPlaceholderReason}`,
     );
@@ -964,10 +996,11 @@ describe("AL-2681 WP8c fix round R1: the production readiness check names both T
     ] as const) {
       const report = ready({ [key]: value });
       expect(report.ready).toBe(false);
+      const reason: unknown = expect.stringMatching(/testing/);
       expect(report.invalidEnv).toEqual([
         expect.objectContaining({
           key,
-          reason: expect.stringMatching(/testing/),
+          reason,
         }),
       ]);
       expect(JSON.stringify(report)).not.toContain(value);

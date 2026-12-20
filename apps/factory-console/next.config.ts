@@ -2,6 +2,11 @@ import path from "node:path";
 
 import type { NextConfig } from "next";
 
+type WebpackOptions = {
+  cache?: boolean | object;
+  resolve: { modules?: string[] };
+};
+
 const config: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -9,13 +14,17 @@ const config: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   poweredByHeader: false,
-  webpack(config, { dev }) {
-    if (!dev) config.cache = false;
-    config.resolve.modules = [
+  webpack(webpackConfig: WebpackOptions, { dev }) {
+    if (!dev) {
+      webpackConfig.cache = false;
+    }
+
+    webpackConfig.resolve.modules = [
       path.resolve(import.meta.dirname, "node_modules"),
-      ...(config.resolve.modules ?? []),
+      ...(webpackConfig.resolve.modules ?? []),
     ];
-    return config;
+
+    return webpackConfig;
   },
   async headers() {
     return [

@@ -49,7 +49,13 @@ import {
 
 import type { CarouselApi } from "../../../../packages/ui/components/shadcn/carousel";
 
-vi.mock("@asym/ui/hooks", () => ({ useIsMobile: () => false }));
+function desktopSidebar() {
+  vi.stubGlobal("innerWidth", 1024);
+  vi.stubGlobal("matchMedia", (media: string) =>
+    Object.assign(new EventTarget(), { media, matches: false }),
+  );
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -82,6 +88,39 @@ describe("shared Base UI composition", () => {
     expect(ref.current).toBeNull();
   });
 
+  it("forwards a select trigger callback ref and runs the cleanup it returns", () => {
+    const attached: (HTMLButtonElement | null)[] = [];
+    let cleanups = 0;
+
+    const view = render(
+      <Select>
+        <SelectTrigger
+          ref={(element) => {
+            attached.push(element);
+
+            return () => {
+              cleanups += 1;
+            };
+          }}
+          aria-label="Choose city"
+        >
+          City
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="rome">Rome</SelectItem>
+        </SelectContent>
+      </Select>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Choose city" });
+
+    expect(attached.length).toBeGreaterThan(0);
+    expect(new Set(attached)).toEqual(new Set([trigger]));
+    view.unmount();
+    expect(new Set(attached)).toEqual(new Set([trigger]));
+    expect(cleanups).toBe(attached.length);
+  });
+
   it.each([
     ["Badge", Badge],
     ["BreadcrumbLink", BreadcrumbLink],
@@ -100,19 +139,23 @@ describe("shared Base UI composition", () => {
           ref={ref}
           className="caller"
           style={{ color: "red", marginTop: 2 }}
-          onClick={() => calls.push("caller")}
+          onClick={() => {
+            calls.push("caller");
+          }}
           render={
             <a
               ref={targetRef}
               href="#destination"
               className="target"
               style={{ color: "blue" }}
-              onClick={() => calls.push("target")}
-            />
+              onClick={() => {
+                calls.push("target");
+              }}
+            >
+              Destination
+            </a>
           }
-        >
-          Destination
-        </Component>,
+        />,
       );
       const link = screen.getByRole("link", { name: "Destination" });
       expect(ref.current).toBe(link);
@@ -152,7 +195,8 @@ describe("shared Base UI composition", () => {
   it("honors Base UI handler cancellation before opening a custom upload picker", () => {
     const picker = vi
       .spyOn(HTMLInputElement.prototype, "click")
-      .mockImplementation(() => undefined);
+      .mockReturnValue(undefined);
+
     render(
       <ImageUpload onChange={() => undefined}>
         <Button onClick={(event) => event.preventBaseUIHandler()}>
@@ -167,9 +211,18 @@ describe("shared Base UI composition", () => {
 
   it("preserves sidebar render state and refs through tooltip composition", () => {
     const ref = createRef<HTMLButtonElement>();
-    const renderTarget = vi.fn((props, state) => (
-      <button {...props} data-render-size={state.size} />
+
+    desktopSidebar();
+
+    type SidebarRender = Exclude<
+      NonNullable<React.ComponentProps<typeof SidebarMenuButton>["render"]>,
+      React.ReactElement
+    >;
+
+    const renderTarget = vi.fn<SidebarRender>((props, state) => (
+      <button type="button" {...props} data-render-size={state.size} />
     ));
+
     render(
       <SidebarProvider>
         <SidebarMenuButton
@@ -203,7 +256,12 @@ describe("shared Base UI composition", () => {
   ] as const)(
     "the sidebar %s does not accidentally submit its containing form",
     (_, Component) => {
-      const submit = vi.fn((event) => event.preventDefault());
+      desktopSidebar();
+
+      const submit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
+        event.preventDefault(),
+      );
+
       render(
         <SidebarProvider>
           <form onSubmit={submit}>
@@ -217,7 +275,8 @@ describe("shared Base UI composition", () => {
   );
 
   it("lets callers cancel sidebar toggling through the Base UI event contract", () => {
-    const change = vi.fn();
+    desktopSidebar();
+    const change = vi.fn<() => void>();
     render(
       <SidebarProvider onOpenChange={change}>
         <SidebarTrigger onClick={(event) => event.preventBaseUIHandler()} />
@@ -307,6 +366,7 @@ describe("shared Base UI composition", () => {
   });
 
   it("preserves disabled state classes through sidebar and carousel compositions", () => {
+    desktopSidebar();
     render(
       <>
         <SidebarProvider>

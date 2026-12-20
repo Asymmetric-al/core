@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { WebStudioNotFoundView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/WebStudioNotFoundView";
 
@@ -10,6 +10,8 @@ const fixture = vi.hoisted(() => ({
   user: { id: 1 } as { id: number } | null,
   canAccessAdmin: true,
 }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery view chooses between Payload’s anonymous fallback and the Studio shell using Payload admin access and preference providers.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -17,29 +19,36 @@ vi.mock(
       user: fixture.user,
       permissions: { canAccessAdmin: fixture.canAccessAdmin },
     }),
+    usePreferences: () => ({
+      getPreference: readPreference,
+      setPreference: vi.fn(),
+    }),
+    useServerFunctions: () => ({ serverFunction: recentDocs }),
+    useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        routes: { admin: "/web-studio" },
+      },
+    }),
+    Link: ({ children, ...props }: React.ComponentProps<"a">) => (
+      <a {...props}>{children}</a>
+    ),
     NotFoundClient: () => <p>Payload unavailable page</p>,
   }),
 );
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: (props: React.ComponentProps<"a">) => <a {...props} />,
-}));
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({
-    StudioLayout: ({ children }: { children: React.ReactNode }) => (
-      <main data-testid="studio-shell">{children}</main>
-    ),
-  }),
-);
+
+const readPreference = vi.fn(async () => undefined);
+const recentDocs = vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 }));
+
 afterEach(() => {
   cleanup();
   fixture.user = { id: 1 };
   fixture.canAccessAdmin = true;
 });
 
-it("renders one native Studio shell with both recovery exits", () => {
+test("renders one native Studio shell with both recovery exits", () => {
   render(<WebStudioNotFoundView />);
-  expect(screen.getAllByTestId("studio-shell")).toHaveLength(1);
+  expect(screen.getAllByTestId("web-studio-native-shell")).toHaveLength(1);
   expect(
     screen.getByRole("heading", { level: 1, name: "This page isn’t here" }),
   ).toBeTruthy();
@@ -53,22 +62,28 @@ it("renders one native Studio shell with both recovery exits", () => {
       .getByRole("link", { name: "Back to Mission Control" })
       .getAttribute("href"),
   ).toBe("/");
+
   const route = readFileSync(
     "apps/admin/app/(payload)/web-studio/[[...segments]]/not-found.tsx",
-    "utf8",
+    "utf-8",
   );
+
   expect(route).toContain("<WebStudioNotFoundView />");
   expect(route).toContain("generatePageMetadata");
   expect(route).not.toContain("NotFoundPage(");
 });
 
-it.each(["anonymous", "denied"])(
+test.each(["anonymous", "denied"])(
   "preserves Payload's no-shell fallback for %s access",
   (state) => {
-    if (state === "anonymous") fixture.user = null;
-    else fixture.canAccessAdmin = false;
+    if (state === "anonymous") {
+      fixture.user = null;
+    } else {
+      fixture.canAccessAdmin = false;
+    }
+
     render(<WebStudioNotFoundView />);
     expect(screen.getByText("Payload unavailable page")).toBeTruthy();
-    expect(screen.queryByTestId("studio-shell")).toBeNull();
+    expect(screen.queryByTestId("web-studio-native-shell")).toBeNull();
   },
 );

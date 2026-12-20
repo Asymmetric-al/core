@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+
+import type { JsonObject } from "@asym/database/types";
 
 import { giftWorker } from "./select";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
-import { ApiHttpError } from "../shared/http-errors";
+import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 const SQL_INT_MAX = 2_147_483_647;
@@ -30,46 +33,56 @@ const DONOR_MISSIONARY_FIELDS = [
   "current_funding",
 ] as const;
 
-type DonationRpcRow = Record<string, unknown> & {
-  id: string;
-  tenant_id: string;
-  donor_id?: string | null;
-  missionary_id?: string | null;
-  fund_id?: string | null;
-  status?: string | null;
-  intake_format?: string | null;
-  created_at?: string | null;
-  updated_at?: string | null;
-  donor?: unknown;
-  missionary?: Record<string, unknown> | null;
-};
+const relatedRecord = z.record(z.string(), z.json()).nullish();
 
-type DonorDonationsClient = {
-  rpc(
-    fn: "donor_own_donations",
-    args: { p_limit: number; p_offset: number },
-  ): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
+const donationPageSchema = z.array(
+  z
+    .object({
+      id: z.string().min(1),
+      tenant_id: z.string().min(1),
+      amount: z.int(),
+      refund_amount: z.int().nullable(),
+      currency: z.string(),
+      status: z.string().nullable(),
+      donor_id: z.string().nullish(),
+      missionary_id: z.string().nullish(),
+      fund_id: z.string().nullish(),
+      intake_format: z.string().nullish(),
+      created_at: z.string().nullish(),
+      updated_at: z.string().nullish(),
+      donor: relatedRecord,
+      missionary: relatedRecord,
+    })
+    .catchall(z.json()),
+);
 
 function parseLimit(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
-  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return fallback;
+  }
+
   return Math.min(parsed, SQL_INT_MAX);
 }
 
 function parseOffset(value: string | null): number {
-  if (value === null || value.trim() === "") return 0;
+  if (value === null || value.trim() === "") {
+    return 0;
+  }
+
   const trimmed = value.trim();
+
   if (!/^-?\d+$/.test(trimmed)) {
     throw new ApiHttpError(400, "Invalid offset");
   }
+
   const parsed = Number(trimmed);
+
   if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > SQL_INT_MAX) {
     throw new ApiHttpError(400, "Invalid offset");
   }
+
   return parsed;
 }
 
@@ -79,10 +92,9 @@ export const GET = withOperation(
     const limit = parseLimit(searchParams.get("limit"), 20);
     const offset = parseOffset(searchParams.get("offset"));
 
-    const rpcClient = sessionClient as unknown as DonorDonationsClient;
     const [donationsRes, donationPolicies, missionaryPolicies] =
       await Promise.all([
-        rpcClient.rpc("donor_own_donations", {
+        sessionClient.rpc("donor_own_donations", {
           p_limit: limit,
           p_offset: offset,
         }),
@@ -101,22 +113,36 @@ export const GET = withOperation(
           { status: 409 },
         );
       }
+
       if (donationsRes.error.code === "42501") {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
-      console.error("[donations] Donations query failed", donationsRes.error);
+
+      logApiError("donations.list", donationsRes.error);
+
       return NextResponse.json(
         { error: "Failed to load donations" },
         { status: 500 },
       );
     }
 
-    const rawRows = Array.isArray(donationsRes.data)
-      ? (donationsRes.data as DonationRpcRow[])
-      : [];
+    const page = donationPageSchema.safeParse(donationsRes.data);
 
-    const donations = rawRows.map((donation) => {
-      let projectedDonation: Record<string, unknown> = donation;
+    if (
+      !page.success ||
+      page.data.some((row) => row.tenant_id !== auth.tenantId)
+    ) {
+      logApiError("donations.list", new Error("Invalid donation page"));
+
+      return NextResponse.json(
+        { error: "Failed to load donations" },
+        { status: 500 },
+      );
+    }
+
+    const donations = page.data.map((donation) => {
+      let projectedDonation: JsonObject = donation;
+
       if (auth.assignment && donationPolicies) {
         const allowed = projectPortalRow({
           surface: "donor",
@@ -127,6 +153,7 @@ export const GET = withOperation(
           readableFields: DONOR_DONATION_FIELDS,
           row: donation,
         });
+
         projectedDonation = {
           id: donation.id,
           tenant_id: donation.tenant_id,
@@ -141,9 +168,11 @@ export const GET = withOperation(
         };
       }
 
-      let missionary: Record<string, unknown> | null = null;
+      let missionary: JsonObject | null = null;
+
       if (donation.missionary) {
         const rawWorker = donation.missionary;
+
         if (auth.assignment && missionaryPolicies) {
           const allowedWorker = projectPortalRow({
             surface: "donor",
@@ -154,6 +183,7 @@ export const GET = withOperation(
             readableFields: DONOR_MISSIONARY_FIELDS,
             row: rawWorker,
           });
+
           missionary = giftWorker({
             id: rawWorker.id,
             tenant_id: rawWorker.tenant_id,

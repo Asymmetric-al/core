@@ -2,19 +2,29 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient as createSessionlessClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 
-import {
-  requestScopeHeaders,
-  type RequestScope,
-} from "../request-scope-headers";
+import { requestScopeHeaders } from "../request-scope-headers";
+import type { RequestScope } from "../request-scope-headers";
 import {
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
   sessionSignalOfCookies,
-  type SessionCookiePolicy,
 } from "../session-cookie";
+import type { SessionCookiePolicy } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
+import type { Database } from "../types/supabase.generated";
+import type {
+  SupabaseClient,
+  SupabaseClientOptions,
+} from "@supabase/supabase-js";
+
 export type { RequestScope } from "../request-scope-headers";
+
+export type ServerSupabaseClient = SupabaseClient<Database>;
+
+export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
+  return sessionCookiePolicyForHeaders(await headers());
+}
 
 /**
  * Create a Supabase server client bound to the current request cookie store.
@@ -57,18 +67,20 @@ export async function createClient(
     cookiePolicy === undefined
       ? await requestSessionCookiePolicy()
       : cookiePolicy;
+
   if (!policy) {
     throw new Error(
       "Supabase client misconfigured: NEXT_PUBLIC_SUPABASE_URL names no project.",
     );
   }
+
   const session = sessionCookieClient(policy, {
     getAll: () => cookieStore.getAll(),
     setAll(cookiesToSet) {
       try {
-        cookiesToSet.forEach(({ name, value, options }) =>
-          cookieStore.set(name, value, options),
-        );
+        for (const { name, value, options } of cookiesToSet) {
+          cookieStore.set(name, value, options);
+        }
       } catch {
         // The `setAll` method was called from a Server Component.
         // This can be ignored if proxy/middleware refreshes sessions.
@@ -76,32 +88,46 @@ export async function createClient(
     },
   });
 
-  return createServerClient(url, key, {
-    ...session.options,
-    global: {
-      headers: requestScopeHeaders(scope),
-      ...(transport.fetch ? { fetch: transport.fetch } : {}),
-    },
-  });
-}
+  const global: NonNullable<SupabaseClientOptions<"public">["global"]> = {
+    headers: requestScopeHeaders(scope),
+  };
 
-export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
-  return sessionCookiePolicyForHeaders(await headers());
+  if (transport.fetch !== undefined) {
+    global.fetch = transport.fetch;
+  }
+
+  return createServerClient<Database>(url, key, {
+    ...session.options,
+    global,
+  });
 }
 
 export async function readSessionSignal(): Promise<string | null> {
   const policy = await requestSessionCookiePolicy();
-  if (!policy) return null;
-  return sessionSignalOfCookies(policy, (await cookies()).getAll());
+
+  if (!policy) {
+    return null;
+  }
+
+  return await sessionSignalOfCookies(policy, (await cookies()).getAll());
 }
 
 export function createAnonymousClient(
   transport: { fetch?: typeof fetch } = {},
 ) {
   const { url, key } = getSupabasePublicConfig();
-  if (!url || !key) return null;
-  return createSessionlessClient(url, key, {
+
+  if (!url || !key) {
+    return null;
+  }
+
+  const options: SupabaseClientOptions<"public"> = {
     auth: { autoRefreshToken: false, persistSession: false },
-    ...(transport.fetch ? { global: { fetch: transport.fetch } } : {}),
-  });
+  };
+
+  if (transport.fetch !== undefined) {
+    options.global = { fetch: transport.fetch };
+  }
+
+  return createSessionlessClient<Database>(url, key, options);
 }

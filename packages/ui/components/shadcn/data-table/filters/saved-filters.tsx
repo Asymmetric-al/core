@@ -20,7 +20,11 @@ import {
 
 import { cn } from "@asym/ui/lib/utils";
 
-import { countActiveFilters, createEmptyFilterState } from "./types";
+import {
+  countActiveFilters,
+  createEmptyFilterState,
+  parseSavedFilters,
+} from "./types";
 import { Button } from "../../button";
 import {
   Dialog,
@@ -73,7 +77,10 @@ export function SavedFilters({
   const editNameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!editingFilter) return;
+    if (!editingFilter) {
+      return;
+    }
+
     editNameInputRef.current?.focus();
   }, [editingFilter]);
 
@@ -81,7 +88,10 @@ export function SavedFilters({
   savedFilters.find((f) => f.isDefault);
 
   const handleSave = useCallback(() => {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      return;
+    }
+
     onSaveFilter(name.trim(), description.trim() || undefined);
     setName("");
     setDescription("");
@@ -89,7 +99,10 @@ export function SavedFilters({
   }, [name, description, onSaveFilter]);
 
   const handleUpdate = useCallback(() => {
-    if (!editingFilter || !name.trim()) return;
+    if (!editingFilter || !name.trim()) {
+      return;
+    }
+
     onUpdateFilter(
       editingFilter.id,
       name.trim(),
@@ -327,10 +340,12 @@ interface UseSavedFiltersOptions {
 }
 
 const EMPTY_SAVED_FILTERS: SavedFilter[] = [];
+
 const savedFiltersCache = new Map<
   string,
   { raw: string | null; filters: SavedFilter[] }
 >();
+
 const savedFiltersListeners = new Map<string, Set<() => void>>();
 
 /**
@@ -345,6 +360,7 @@ const pageMemory = new Map<string, string>();
 
 function savedFiltersKey(storageKey: string): string {
   const base = `saved-filters-${storageKey}`;
+
   return documentStorageKey(base) ?? `${PAGE_MEMORY_PREFIX}${base}`;
 }
 
@@ -355,22 +371,34 @@ function readSaved(key: string): string | null {
 }
 
 function writeSaved(key: string, value: string): void {
-  if (key.startsWith(PAGE_MEMORY_PREFIX)) pageMemory.set(key, value);
-  else localStorage.setItem(key, value);
+  if (key.startsWith(PAGE_MEMORY_PREFIX)) {
+    pageMemory.set(key, value);
+  } else {
+    localStorage.setItem(key, value);
+  }
 }
 
 function createLocalStorageSubscribe(key: string) {
-  return (callback: () => void) => {
+  return (onStoreChange: () => void) => {
     const listeners = savedFiltersListeners.get(key) ?? new Set<() => void>();
-    listeners.add(callback);
+    listeners.add(onStoreChange);
     savedFiltersListeners.set(key, listeners);
+
     const handler = (e: StorageEvent) => {
-      if (e.key === key || e.key === null) callback();
+      if (e.key === key || e.key === null) {
+        onStoreChange();
+      }
     };
+
     window.addEventListener("storage", handler);
+
     return () => {
-      listeners.delete(callback);
-      if (listeners.size === 0) savedFiltersListeners.delete(key);
+      listeners.delete(onStoreChange);
+
+      if (listeners.size === 0) {
+        savedFiltersListeners.delete(key);
+      }
+
       window.removeEventListener("storage", handler);
     };
   };
@@ -380,15 +408,23 @@ function getLocalStorageSnapshot(key: string): SavedFilter[] {
   try {
     const stored = readSaved(key);
     const cached = savedFiltersCache.get(key);
-    if (cached?.raw === stored) return cached.filters;
+
+    if (cached?.raw === stored) {
+      return cached.filters;
+    }
+
     let filters = EMPTY_SAVED_FILTERS;
+
     try {
-      const parsed: unknown = stored ? JSON.parse(stored) : null;
-      if (Array.isArray(parsed)) filters = parsed as SavedFilter[];
+      if (stored) {
+        filters = parseSavedFilters(stored);
+      }
     } catch {
       // An unreadable saved view does not prevent using the table.
     }
+
     savedFiltersCache.set(key, { raw: stored, filters });
+
     return filters;
   } catch {
     return EMPTY_SAVED_FILTERS;
@@ -405,8 +441,8 @@ export function useSavedFilters({
 }: UseSavedFiltersOptions) {
   const fullKey = savedFiltersKey(storageKey);
 
-  const subscribe = useCallback(
-    (callback: () => void) => createLocalStorageSubscribe(fullKey)(callback),
+  const subscribe = useMemo(
+    () => createLocalStorageSubscribe(fullKey),
     [fullKey],
   );
 
@@ -425,8 +461,10 @@ export function useSavedFilters({
     (filters: SavedFilter[]) => {
       if (typeof window !== "undefined") {
         writeSaved(fullKey, JSON.stringify(filters));
-        for (const listener of savedFiltersListeners.get(fullKey) ?? [])
+
+        for (const listener of savedFiltersListeners.get(fullKey) ?? []) {
           listener();
+        }
       }
     },
     [fullKey],
@@ -447,6 +485,7 @@ export function useSavedFilters({
         createdAt: new Date(),
         updatedAt: new Date(),
       };
+
       persistFilters([...savedFilters, newFilter]);
     },
     [savedFilters, persistFilters],
@@ -489,9 +528,10 @@ export function useSavedFilters({
     [onApply],
   );
 
-  const defaultFilter = useMemo(() => {
-    return savedFilters.find((f) => f.isDefault)?.filter ?? null;
-  }, [savedFilters]);
+  const defaultFilter = useMemo(
+    () => savedFilters.find((f) => f.isDefault)?.filter ?? null,
+    [savedFilters],
+  );
 
   return {
     savedFilters,

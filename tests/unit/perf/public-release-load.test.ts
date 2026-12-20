@@ -25,15 +25,32 @@ const budgets = { pageMs: 400, imageMs: 300, thumbnails: 24 };
 describe("public release load report", () => {
   it("uses the nearest rank for small samples, ties and an outlier", () => {
     expect(p95([11, 1, 1])).toBe(11);
-    expect(p95([...Array<number>(19).fill(7), 999])).toBe(7);
+    expect(p95([...Array.from({ length: 19 }, () => 7), 999])).toBe(7);
     expect(p95([])).toBeNull();
+  });
+
+  it("fails both latency budgets when the percentile samples are missing", () => {
+    const missing: number[] = [];
+    missing.length = 1;
+
+    const report = makeReport(
+      { ...sample(), pageMs: missing, imageMs: missing },
+      budgets,
+    );
+
+    expect(report.passed).toBe(false);
+    expect(report.breaches).toEqual(["page TTFB", "image TTFB"]);
+    expect(report.page.p95TtfbMs).toBeNull();
+    expect(report.image.p95TtfbMs).toBeNull();
   });
 
   it("counts unexpected statuses, timeout and refusal exactly once each", () => {
     const counts = emptyCounts();
+
     for (const result of [200, 500, 404, "timeout", "network"] as const) {
       countResponse(counts, result, 200);
     }
+
     countResponse(counts, 404, 404);
     countResponse(counts, 200, 404);
     expect(counts).toEqual({
@@ -49,6 +66,7 @@ describe("public release load report", () => {
 
   it("enforces strict latency and inclusive image-count budgets and requires evidence", () => {
     expect(makeReport(sample(), budgets).passed).toBe(true);
+
     for (const delta of [
       { pageMs: [400] },
       { pageMs: [400.1] },
@@ -60,8 +78,10 @@ describe("public release load report", () => {
       { prefetches: 0 },
       { pages: 0 },
       { counts: { ...emptyCounts(), requests: 1, errors: 1 } },
-    ])
+    ]) {
       expect(makeReport({ ...sample(), ...delta }, budgets).passed).toBe(false);
+    }
+
     expect(makeReport({ ...sample(), thumbnails: 23 }, budgets).passed).toBe(
       true,
     );

@@ -25,14 +25,11 @@ export type ConfirmOptions = {
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 
-// Outside the provider (isolated component tests) fall back to the browser
-// prompt so callers keep one code path.
-const ConfirmContext = React.createContext<Confirm>(async (options) => {
-  if (typeof window === "undefined" || !window.confirm(options.title))
-    return false;
-  await options.action?.();
-  return true;
-});
+// Outside the provider (isolated component tests) nothing is confirmed, so
+// a destructive action never runs without the dialog.
+const ConfirmContext = React.createContext<Confirm>(() =>
+  Promise.resolve(false),
+);
 
 /** Asks before a destructive Support Hub action, with an AlertDialog. */
 export function useConfirm(): Confirm {
@@ -76,24 +73,39 @@ function followRemovedOpener({ opener, fallbacks }: FocusReturn) {
     document.removeEventListener("pointerdown", stop, true);
     document.removeEventListener("keydown", stop, true);
   };
+
   const onFocusIn = (event: FocusEvent) => {
-    if (event.target !== opener) stop();
+    if (event.target !== opener) {
+      stop();
+    }
   };
+
   const observer = new MutationObserver(() => {
-    if (opener?.isConnected) return;
+    if (opener?.isConnected) {
+      return;
+    }
+
     stop();
     const active = document.activeElement;
-    if (active && active !== document.body) return;
+
+    if (active && active !== document.body) {
+      return;
+    }
+
     const container = firstConnected(fallbacks);
+
     const target = container?.matches(TABBABLE)
       ? container
       : container?.querySelector<HTMLElement>(TABBABLE);
+
     target?.focus();
   });
+
   observer.observe(document.body, { childList: true, subtree: true });
   document.addEventListener("focusin", onFocusIn);
   document.addEventListener("pointerdown", stop, true);
   document.addEventListener("keydown", stop, true);
+
   return stop;
 }
 
@@ -108,9 +120,14 @@ function findOpener(click: MouseEvent | null): HTMLElement | null {
     const clicked = click.target.closest<HTMLElement>(
       "button, a[href], [tabindex]",
     );
-    if (clicked) return clicked;
+
+    if (clicked) {
+      return clicked;
+    }
   }
+
   const active = document.activeElement;
+
   return active instanceof HTMLElement && active !== document.body
     ? active
     : null;
@@ -122,18 +139,22 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const [failure, setFailure] = React.useState<string | null>(null);
   const busy = React.useRef(false);
   const lastClick = React.useRef<MouseEvent | null>(null);
+
   const focusReturn = React.useRef<FocusReturn>({
     opener: null,
     fallbacks: [],
     confirmed: false,
   });
+
   const stopFollowing = React.useRef<(() => void) | null>(null);
 
   React.useEffect(() => {
     const onClick = (event: MouseEvent) => {
       lastClick.current = event;
     };
+
     document.addEventListener("click", onClick, true);
+
     return () => {
       document.removeEventListener("click", onClick, true);
       stopFollowing.current?.();
@@ -160,36 +181,50 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       }),
     [],
   );
+
   // A confirmed delete usually removes the opener's row before the dialog
   // closes, and Base UI would then fall back to whichever element an earlier
   // popup left behind. Base UI focuses the first tabbable inside the target.
   const finalFocus = React.useCallback((): HTMLElement | true => {
     const plan = focusReturn.current;
+
     if (plan.opener?.isConnected) {
       if (plan.confirmed) {
         stopFollowing.current?.();
         stopFollowing.current = followRemovedOpener(plan);
       }
+
       return plan.opener;
     }
+
     return firstConnected(plan.fallbacks) ?? true;
   }, []);
+
   const settle = (value: boolean) => {
-    if (busy.current) return;
+    if (busy.current) {
+      return;
+    }
+
     focusReturn.current.confirmed = value;
     request?.resolve(value);
     setRequest(null);
   };
 
   const run = async () => {
-    if (busy.current || !request) return;
-    if (!request.action) {
-      settle(true);
+    if (busy.current || !request) {
       return;
     }
+
+    if (!request.action) {
+      settle(true);
+
+      return;
+    }
+
     busy.current = true;
     setPending(true);
     setFailure(null);
+
     try {
       await request.action();
       focusReturn.current.confirmed = true;
@@ -214,7 +249,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       <AlertDialog
         open={request !== null}
         onOpenChange={(open) => {
-          if (!open) settle(false);
+          if (!open) {
+            settle(false);
+          }
         }}
       >
         <AlertDialogContent finalFocus={finalFocus}>
@@ -236,7 +273,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <Button
               variant="destructive"
               disabled={pending}
-              onClick={() => void run()}
+              onClick={() => {
+                run().catch(globalThis.reportError);
+              }}
             >
               {pending ? (
                 <Spinner aria-hidden="true" data-icon="inline-start" />

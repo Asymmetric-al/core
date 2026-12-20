@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 describe("Web Studio single chrome", () => {
   it("orders Payload's layers between Tailwind base and utilities before Tailwind loads", () => {
@@ -15,7 +15,7 @@ describe("Web Studio single chrome", () => {
     expect(globalsImport).toBeGreaterThan(orderImport);
 
     const order = read("apps/admin/app/css-layer-order.css");
-    const statement = order.match(/@layer\s+([^;]+);/)?.[1] ?? "";
+    const statement = /@layer\s+([^;]+);/.exec(order)?.[1] ?? "";
     expect(statement.split(",").map((name) => name.trim())).toEqual([
       "properties",
       "ui-sdk",
@@ -29,7 +29,7 @@ describe("Web Studio single chrome", () => {
     // Nothing but the order statement (and comments) may live here.
     expect(
       order
-        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replaceAll(/\/\*[\s\S]*?\*\//g, "")
         .replace(/@layer\s+[^;]+;/, "")
         .trim(),
     ).toBe("");
@@ -71,6 +71,7 @@ describe("Web Studio single chrome", () => {
     const layout = read(
       "apps/admin/src/cms-ui/web-studio/shell/studio-layout.tsx",
     );
+
     expect(layout).toContain('data-testid="web-studio-native-shell"');
     expect(layout).toContain("data-web-studio-shell");
   });

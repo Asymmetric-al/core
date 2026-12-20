@@ -1,28 +1,49 @@
+import { createClient } from "@supabase/supabase-js";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
+import {
+  readBlockingPids,
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readStrings,
+} from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+} from "vitest";
 
 import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
-  type RequestWorkflowDispatchDeps,
-  type WorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
+import type { FixtureRow } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   removeTwoTenants,
   seedTwoTenants,
-  type Fixture,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
 
 const COMMAND = "record_workflow_dispatch_outcome";
 const TABLE = "public.workflow_dispatch_requests";
 const WRAPPER = `public.${COMMAND}(uuid,boolean,text[],text,text,integer,boolean)`;
 const GUARDED = `tenant_guard.${COMMAND}(uuid,uuid,boolean,text[],text,text,integer,boolean)`;
+
 const CALL = `SELECT public.${COMMAND}(
   p_request_id => $1::uuid,
   p_dispatched => $2::boolean,
@@ -32,6 +53,7 @@ const CALL = `SELECT public.${COMMAND}(
   p_retry_backoff_seconds => $6::integer,
   p_attempt_already_counted => $7::boolean
 ) AS answer`;
+
 const LEDGER_COLUMNS = [
   "dead_letter_at",
   "dispatch_attempts",
@@ -44,13 +66,16 @@ const LEDGER_COLUMNS = [
   "status",
   "updated_at",
 ];
+
 const UNKNOWN_REQUEST = "99999999-9999-4999-8999-999999999999";
+
 const NOT_FOUND = {
   code: "42501",
   message:
     "tenant_guard: workflow dispatch request not found in entered tenant",
 };
-const MIGRATIONS = join(process.cwd(), "supabase", "migrations");
+
+const MIGRATIONS = path.join(process.cwd(), "supabase", "migrations");
 
 type Status =
   | "pending"
@@ -58,6 +83,7 @@ type Status =
   | "dead_letter"
   | "dispatched"
   | "processing";
+
 type Outcome = {
   dispatched: boolean | null;
   eventIds?: (string | null)[] | string[][] | null;
@@ -66,23 +92,58 @@ type Outcome = {
   backoff?: number | null;
   attemptAlreadyCounted?: boolean | null;
 };
-type Stored = WorkflowDispatchRequestRow & {
-  lease_expires_at: string | null;
-  max_attempts: number;
-};
-type Answer = {
-  outcome: "recorded" | "unchanged" | "unknown_anchor";
-  request?: Stored;
-  tenant_id?: string;
-  request_id?: string | null;
-};
+
+const requestSchema = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  schema_version: z.int(),
+  status: z.enum([
+    "pending",
+    "processing",
+    "dispatched",
+    "failed",
+    "dead_letter",
+  ]),
+  dispatch_attempts: z.int(),
+  next_attempt_at: z.string(),
+  last_error_code: z.string().nullable(),
+  last_error_message: z.string().nullable(),
+  event_ids: z.array(z.string()),
+  context: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
+  dispatched_at: z.string().nullable(),
+  dead_letter_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  lease_expires_at: z.string().nullable(),
+  max_attempts: z.int(),
+});
+
+type Stored = z.infer<typeof requestSchema>;
+
+const answerSchema = z.looseObject({
+  outcome: z.enum(["recorded", "unchanged", "unknown_anchor"]),
+  request: requestSchema.optional(),
+  tenant_id: z.string().optional(),
+  request_id: z.string().nullable().optional(),
+});
+
 type Start = { status: Status; attempts: number; eventIds?: string[] };
+
 type Failure = { code?: string; message?: string };
 
 const accepted = (eventIds: string[] | null = ["evt-a", "evt-b"]): Outcome => ({
   dispatched: true,
   eventIds,
 });
+
 const refused = (
   message: string | null = "executor refused",
   backoff: number | null = 60,
@@ -92,6 +153,7 @@ const refused = (
   message,
   backoff,
 });
+
 const argsOf = (id: string | null, outcome: Outcome) => [
   id,
   outcome.dispatched,
@@ -103,12 +165,16 @@ const argsOf = (id: string | null, outcome: Outcome) => [
     ? false
     : outcome.attemptAlreadyCounted,
 ];
+
 const failureOf = (error: unknown): Failure => {
-  const { code, message } = error as Failure;
+  const { code, message } = z
+    .object({ code: z.string().optional(), message: z.string().optional() })
+    .parse(error);
+
   return { code, message };
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -116,15 +182,16 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "the dispatch outcome command counts every outcome once (real stack, #3013)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const opened: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const opened: Client[] = [];
     let fx: Fixture;
     let key = 0;
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       opened.push(client);
+
       return client;
     }
 
@@ -141,16 +208,18 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function asRole<T>(
-      client: pg.Client,
+      client: Client,
       name: string,
       run: () => Promise<T>,
       isolation = "READ COMMITTED",
     ) {
       await client.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+
       try {
         await client.query(`SET LOCAL ROLE ${name}`);
         const value = await run();
         await client.query("COMMIT");
+
         return value;
       } catch (error) {
         await client.query("ROLLBACK");
@@ -159,40 +228,56 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const record = (id: string | null, outcome: Outcome, client = db) =>
-      asRole(
-        client,
-        "service_role",
-        async () =>
-          (await client.query(CALL, argsOf(id, outcome))).rows[0]
-            .answer as Answer,
+      asRole(client, "service_role", async () =>
+        answerSchema.parse(
+          readColumn(
+            (await client.query(CALL, argsOf(id, outcome))).rows[0],
+            "answer",
+          ),
+        ),
       );
 
-    const refusal = (run: () => Promise<unknown>) =>
-      run().then(
-        () => ({ code: "none", message: "the call was accepted" }),
-        failureOf,
-      );
+    const refusal = async <T>(run: () => Promise<T>) => {
+      const pending = run();
+
+      try {
+        await pending;
+
+        return { code: "none", message: "the call was accepted" };
+      } catch (error) {
+        return failureOf(error);
+      }
+    };
 
     async function stored(id: string) {
-      return (
-        await db.query(
-          `SELECT to_jsonb(r) AS row FROM ${TABLE} AS r WHERE id = $1`,
-          [id],
-        )
-      ).rows[0].row as Stored;
+      return requestSchema.parse(
+        readColumn(
+          (
+            await db.query(
+              `SELECT to_jsonb(r) AS row FROM ${TABLE} AS r WHERE id = $1`,
+              [id],
+            )
+          ).rows[0],
+          "row",
+        ),
+      );
     }
 
     async function seedRequest(start: Start, tenant = fx.A.tenant) {
       key += 1;
-      const id = (
-        await db.query(
-          `INSERT INTO ${TABLE}
+
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO ${TABLE}
              (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
            VALUES ($1, 'giving', 'issue-3013/outcome', 'dispatch_outcome_fixture', $2, $3)
            RETURNING id`,
-          [tenant, `subject-${key}`, `issue-3013-${process.pid}-${key}`],
-        )
-      ).rows[0].id as string;
+            [tenant, `subject-${key}`, `issue-3013-${process.pid}-${key}`],
+          )
+        ).rows[0],
+      );
+
       await db.query(
         `UPDATE ${TABLE}
             SET status = $2,
@@ -206,30 +291,53 @@ describe.skipIf(!ADMIN_URL)(
           WHERE id = $1`,
         [id, start.status, start.attempts, start.eventIds ?? []],
       );
+
       return id;
     }
 
     const databaseClock = async () =>
       Date.parse(
-        (
-          await db.query("SELECT clock_timestamp() AS at")
-        ).rows[0].at.toISOString(),
+        z
+          .date()
+          .parse(
+            readColumn(
+              (await db.query("SELECT clock_timestamp() AS at")).rows[0],
+              "at",
+            ),
+          )
+          .toISOString(),
       );
 
-    const pidOf = async (client: pg.Client) =>
-      (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
-        .pid as number;
+    const pidOf = async (client: Client) =>
+      readInteger(
+        readColumn(
+          (await client.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          "pid",
+        ),
+      );
 
-    async function waitsOnALock(client: pg.Client) {
+    async function waitsOnALock(client: Client) {
       const pid = await pidOf(client);
+
       return async () => {
         for (let tries = 0; tries < 200; tries += 1) {
-          const blockers = (
-            await db.query("SELECT pg_blocking_pids($1) AS pids", [pid])
-          ).rows[0].pids as number[];
-          if (blockers.length > 0) return true;
-          await new Promise((resolve) => setTimeout(resolve, 25));
+          const blockers = readBlockingPids(
+            readColumn(
+              (await db.query("SELECT pg_blocking_pids($1) AS pids", [pid]))
+                .rows[0],
+              "pids",
+            ),
+          );
+
+          if (blockers.length > 0) {
+            return true;
+          }
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
+          });
         }
+
         return false;
       };
     }
@@ -249,12 +357,14 @@ describe.skipIf(!ADMIN_URL)(
       const waited = await blocked();
       const releasedAt = await databaseClock();
       await holder.query(ending);
+
       return { waited, releasedAt, answer: await pending };
     }
 
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
+
       try {
         fx = await seedTwoTenants(db);
         await db.query("COMMIT");
@@ -268,7 +378,8 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await closeSessions();
         await db.query("ROLLBACK").catch(() => undefined);
-        if (fx) {
+
+        if (fx !== undefined) {
           await db.query(
             `DELETE FROM ${TABLE} WHERE tenant_id = ANY($1::uuid[])`,
             [[fx.A.tenant, fx.B.tenant]],
@@ -359,6 +470,7 @@ describe.skipIf(!ADMIN_URL)(
           const viaWrapper = await refusal(() =>
             asRole(db, name, () => db.query(CALL, argsOf(id, accepted()))),
           );
+
           const direct = await refusal(() =>
             asRole(db, name, () =>
               db.query(
@@ -370,7 +482,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(viaWrapper.code).toBe("42501");
           expect(direct.code).toBe("42501");
-          expect(await stored(id)).toMatchObject({
+          await expect(stored(id)).resolves.toMatchObject({
             status: "pending",
             dispatch_attempts: 0,
           });
@@ -378,9 +490,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("lets the guard update the ten columns a ledger command writes and no other", async () => {
-        const privileges = (
-          await db.query(
-            `SELECT has_table_privilege('tenant_guard', $1, 'UPDATE') AS whole_table,
+        const privileges = readRow(
+          (
+            await db.query(
+              `SELECT has_table_privilege('tenant_guard', $1, 'UPDATE') AS whole_table,
                     has_table_privilege('tenant_guard', $1, 'SELECT') AS reads,
                     has_table_privilege('tenant_guard', $1, 'INSERT') AS inserts,
                     has_table_privilege('tenant_guard', $1, 'DELETE') AS deletes,
@@ -390,9 +503,10 @@ describe.skipIf(!ADMIN_URL)(
                         AND a.attnum > 0
                         AND NOT a.attisdropped
                         AND has_column_privilege('tenant_guard', $1, a.attname, 'UPDATE')) AS columns`,
-            [TABLE],
-          )
-        ).rows[0];
+              [TABLE],
+            )
+          ).rows[0],
+        );
 
         expect(privileges).toEqual({
           whole_table: false,
@@ -426,7 +540,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(denied.code).toBe("42501");
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
     });
@@ -439,6 +553,7 @@ describe.skipIf(!ADMIN_URL)(
         { status: "dispatched", attempts: 2, eventIds: ["evt-first"] },
         { status: "processing", attempts: 1 },
       ];
+
       const outcomes: [string, Outcome][] = [
         ["an acceptance with two event ids", accepted()],
         ["an acceptance with no event id", accepted([])],
@@ -451,6 +566,7 @@ describe.skipIf(!ADMIN_URL)(
           { ...refused(), eventIds: [] },
         ],
       ];
+
       const cases = starts.flatMap((start) =>
         outcomes.map(
           ([name, outcome]) =>
@@ -463,9 +579,10 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      function modelled(start: Start, outcome: Outcome) {
+      async function modelled(start: Start, outcome: Outcome) {
         const table = new WorkflowLedgerTable();
         table.now = "2026-12-06T00:00:00.000Z";
+
         const seeded = table.seedStored({
           tenantId: fx.A.tenant,
           productArea: "giving",
@@ -474,10 +591,18 @@ describe.skipIf(!ADMIN_URL)(
           idempotencyKey: "issue-3013-model",
           context: {},
         });
-        const row = table.rows[0]!;
+
+        const row = table.rows[0];
+
+        if (row === undefined) {
+          throw new TypeError("Missing row");
+        }
+
         const earlier = "2026-12-05T00:00:00.000Z";
+
         const refusedBefore =
           start.status === "failed" || start.status === "dead_letter";
+
         Object.assign(row, {
           status: start.status,
           dispatch_attempts: start.attempts,
@@ -490,13 +615,8 @@ describe.skipIf(!ADMIN_URL)(
           updated_at: earlier,
         });
         const before = structuredClone(row);
-        const client = table.client() as unknown as {
-          rpc(
-            name: string,
-            args: Record<string, unknown>,
-          ): { data: Answer | null; error: Failure | null };
-        };
-        const answer = client.rpc(COMMAND, {
+
+        const result = await table.client().rpc(COMMAND, {
           p_request_id: seeded.id,
           p_dispatched: outcome.dispatched,
           p_event_ids: outcome.eventIds ?? null,
@@ -508,6 +628,15 @@ describe.skipIf(!ADMIN_URL)(
               ? false
               : outcome.attemptAlreadyCounted,
         });
+
+        const answer = {
+          error: result.error,
+          data: answerSchema
+            .pick({ outcome: true })
+            .nullable()
+            .parse(result.data),
+        };
+
         return { answer, before, after: row, calledAt: Date.parse(table.now) };
       }
 
@@ -518,7 +647,7 @@ describe.skipIf(!ADMIN_URL)(
           dispatched_at: string | null;
           dead_letter_at: string | null;
         },
-        after: Stored | (typeof before & Record<string, unknown>),
+        after: Stored | FixtureRow,
       ) {
         return {
           status: after.status,
@@ -543,29 +672,46 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await record(id, outcome);
           const returnedAt = await databaseClock();
           const after = await stored(id);
-          const model = modelled(start, outcome);
+          const model = await modelled(start, outcome);
 
           expect(model.answer.error).toBeNull();
           expect(answer.outcome).toBe(model.answer.data?.outcome);
           expect(answer.tenant_id).toBe(fx.A.tenant);
           expect(answer.request).toEqual(after);
-          expect(effect(before, after)).toEqual(
-            effect(model.before as never, model.after as never),
+          const expectedEffect = effect(model.before, model.after);
+          expect(effect(before, after)).toEqual(expectedEffect);
+
+          const dispatchTime = (value: string | null) =>
+            value === null ? Number.NEGATIVE_INFINITY : Date.parse(value);
+
+          const stamped = dispatchTime(after.dispatched_at);
+          const previousStamp = dispatchTime(before.dispatched_at);
+
+          expect(stamped).toBeGreaterThanOrEqual(
+            expectedEffect.delivery_stamped ? calledAt : previousStamp,
           );
-          if (answer.outcome === "unchanged") expect(after).toEqual(before);
-          if (after.dispatched_at !== before.dispatched_at) {
-            const stamped = Date.parse(after.dispatched_at ?? "");
-            expect(stamped).toBeGreaterThanOrEqual(calledAt);
-            expect(stamped).toBeLessThanOrEqual(returnedAt);
-          }
-          if (after.next_attempt_at !== before.next_attempt_at) {
-            const expectedBackoffMs =
-              Date.parse(model.after.next_attempt_at) - model.calledAt;
-            const due = Date.parse(after.next_attempt_at);
-            expect(due).toBeGreaterThanOrEqual(calledAt + expectedBackoffMs);
-            expect(due).toBeLessThanOrEqual(returnedAt + expectedBackoffMs);
-          }
-          expect(after).toMatchObject({
+          expect(stamped).toBeLessThanOrEqual(
+            expectedEffect.delivery_stamped ? returnedAt : previousStamp,
+          );
+
+          const expectedBackoffMs =
+            Date.parse(model.after.next_attempt_at) - model.calledAt;
+
+          const due = Date.parse(after.next_attempt_at);
+          const previousDue = Date.parse(before.next_attempt_at);
+
+          expect(due).toBeGreaterThanOrEqual(
+            expectedEffect.backoff_moved
+              ? calledAt + expectedBackoffMs
+              : previousDue,
+          );
+          expect(due).toBeLessThanOrEqual(
+            expectedEffect.backoff_moved
+              ? returnedAt + expectedBackoffMs
+              : previousDue,
+          );
+
+          const unchanged = {
             id: before.id,
             tenant_id: before.tenant_id,
             idempotency_key: before.idempotency_key,
@@ -574,7 +720,22 @@ describe.skipIf(!ADMIN_URL)(
             created_at: before.created_at,
             lease_expires_at: before.lease_expires_at,
             max_attempts: before.max_attempts,
-          });
+          };
+
+          expect(after).toMatchObject(unchanged);
+          expect(after).toEqual(
+            answer.outcome === "unchanged"
+              ? before
+              : {
+                  ...answer.request,
+                  ...unchanged,
+                  status: model.after.status,
+                  dispatch_attempts: model.after.dispatch_attempts,
+                  event_ids: model.after.event_ids,
+                  last_error_code: model.after.last_error_code,
+                  last_error_message: model.after.last_error_message,
+                },
+          );
         },
       );
 
@@ -631,7 +792,11 @@ describe.skipIf(!ADMIN_URL)(
           const before = await stored(id);
 
           const real = await refusal(() => record(id, outcome));
-          const model = modelled({ status: "failed", attempts: 3 }, outcome);
+
+          const model = await modelled(
+            { status: "failed", attempts: 3 },
+            outcome,
+          );
 
           expect(real.code).toBe("22023");
           expect(model.answer.error).toEqual({
@@ -639,37 +804,44 @@ describe.skipIf(!ADMIN_URL)(
             message: real.message,
           });
           expect(model.after).toEqual(model.before);
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
 
       it("answers unknown_anchor for a request that does not exist, before it reads the outcome", async () => {
-        const model = new WorkflowLedgerTable().client() as unknown as {
-          rpc(name: string, args: Record<string, unknown>): { data: Answer };
-        };
+        const model = new WorkflowLedgerTable().client();
 
-        expect(await record(UNKNOWN_REQUEST, accepted())).toEqual({
+        await expect(record(UNKNOWN_REQUEST, accepted())).resolves.toEqual({
           outcome: "unknown_anchor",
           request_id: UNKNOWN_REQUEST,
         });
-        expect(await record(UNKNOWN_REQUEST, { dispatched: null })).toEqual({
+        await expect(
+          record(UNKNOWN_REQUEST, { dispatched: null }),
+        ).resolves.toEqual({
           outcome: "unknown_anchor",
           request_id: UNKNOWN_REQUEST,
         });
-        expect(await record(null, refused())).toEqual({
+        await expect(record(null, refused())).resolves.toEqual({
           outcome: "unknown_anchor",
           request_id: null,
         });
-        expect(
-          model.rpc(COMMAND, {
+
+        const answer = await model.rpc(
+          COMMAND,
+          rpcArgs(COMMAND, {
             p_request_id: UNKNOWN_REQUEST,
             p_dispatched: null,
             p_event_ids: null,
             p_error_code: null,
             p_error_message: null,
             p_retry_backoff_seconds: null,
-          }).data,
-        ).toEqual({ outcome: "unknown_anchor", request_id: UNKNOWN_REQUEST });
+          }),
+        );
+
+        expect(answer.data).toEqual({
+          outcome: "unknown_anchor",
+          request_id: UNKNOWN_REQUEST,
+        });
       });
 
       it.each([
@@ -694,20 +866,25 @@ describe.skipIf(!ADMIN_URL)(
           const stopped = await refusal(() => record(id, outcome));
 
           expect(stopped.code).toBe(code);
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
 
       it("refuses an already-counted outcome when the request has zero recorded attempts, as the table does", async () => {
         const id = await seedRequest({ status: "pending", attempts: 0 });
         const before = await stored(id);
+
         const outcome: Outcome = {
           ...refused(),
           attemptAlreadyCounted: true,
         };
 
         const real = await refusal(() => record(id, outcome));
-        const model = modelled({ status: "pending", attempts: 0 }, outcome);
+
+        const model = await modelled(
+          { status: "pending", attempts: 0 },
+          outcome,
+        );
 
         expect(real).toEqual({
           code: "22023",
@@ -715,11 +892,12 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(model.answer.error).toEqual(real);
         expect(model.after).toEqual(model.before);
-        expect(await stored(id)).toEqual(before);
+        await expect(stored(id)).resolves.toEqual(before);
       });
 
       it("keeps dispatch_attempts exact across ten start-fenced inbound-resume refusals with 60s * n backoff and on acceptance", async () => {
         const refusedId = await seedRequest({ status: "pending", attempts: 0 });
+
         for (let attempt = 1; attempt <= 10; attempt += 1) {
           await db.query(
             `UPDATE ${TABLE}
@@ -728,10 +906,12 @@ describe.skipIf(!ADMIN_URL)(
             [refusedId, attempt - 1],
           );
           const calledAt = await databaseClock();
+
           const answer = await record(refusedId, {
             ...refused(),
             attemptAlreadyCounted: true,
           });
+
           const returnedAt = await databaseClock();
           const row = await stored(refusedId);
 
@@ -751,35 +931,42 @@ describe.skipIf(!ADMIN_URL)(
           status: "pending",
           attempts: 0,
         });
+
         await db.query(
           `UPDATE ${TABLE} SET dispatch_attempts = 1 WHERE id = $1`,
           [acceptedId],
         );
+
         const acceptedAnswer = await record(acceptedId, {
           ...accepted(["evt-resume-1"]),
           attemptAlreadyCounted: true,
         });
+
         expect(acceptedAnswer.outcome).toBe("recorded");
-        expect(await stored(acceptedId)).toMatchObject({
+        await expect(stored(acceptedId)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-resume-1"],
         });
 
         const defaultId = await seedRequest({ status: "pending", attempts: 0 });
-        const sixArgAnswer = await asRole(
-          db,
-          "service_role",
-          async () =>
-            (
-              await db.query(
-                `SELECT public.${COMMAND}($1::uuid, true, ARRAY['evt-six'], NULL, NULL, NULL) AS answer`,
-                [defaultId],
-              )
-            ).rows[0].answer as Answer,
+
+        const sixArgAnswer = await asRole(db, "service_role", async () =>
+          answerSchema.parse(
+            readColumn(
+              (
+                await db.query(
+                  `SELECT public.${COMMAND}($1::uuid, true, ARRAY['evt-six'], NULL, NULL, NULL) AS answer`,
+                  [defaultId],
+                )
+              ).rows[0],
+              "answer",
+            ),
+          ),
         );
+
         expect(sixArgAnswer.outcome).toBe("recorded");
-        expect(await stored(defaultId)).toMatchObject({
+        await expect(stored(defaultId)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-six"],
@@ -801,7 +988,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(crossed).toEqual(NOT_FOUND);
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
           event_ids: [],
@@ -810,6 +997,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("echoes the organization the request belongs to", async () => {
         const a = await seedRequest({ status: "pending", attempts: 0 });
+
         const b = await seedRequest(
           { status: "pending", attempts: 0 },
           fx.B.tenant,
@@ -840,7 +1028,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "25001",
             message: "read_committed_required",
           });
-          expect(await stored(id)).toEqual(before);
+          await expect(stored(id)).resolves.toEqual(before);
         },
       );
 
@@ -857,11 +1045,13 @@ describe.skipIf(!ADMIN_URL)(
             isolation,
           );
 
-        expect(await refusal(() => direct("REPEATABLE READ"))).toEqual({
-          code: "25001",
-          message: "read_committed_required",
-        });
-        expect(await refusal(() => direct("READ COMMITTED"))).toEqual({
+        await expect(refusal(() => direct("REPEATABLE READ"))).resolves.toEqual(
+          {
+            code: "25001",
+            message: "read_committed_required",
+          },
+        );
+        await expect(refusal(() => direct("READ COMMITTED"))).resolves.toEqual({
           code: "22023",
           message: "A dispatch outcome is accepted or refused",
         });
@@ -883,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBe(true);
         expect(answer.outcome).toBe("recorded");
         expect(answer.request?.dispatch_attempts).toBe(5);
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "failed",
           dispatch_attempts: 5,
         });
@@ -915,6 +1105,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await seedRequest({ status: "pending", attempts: 0 });
         const caller = await session();
         const other = await session();
+
         const lockAs = async (strength: string) =>
           (
             await refusal(() =>
@@ -929,8 +1120,8 @@ describe.skipIf(!ADMIN_URL)(
         await caller.query("SET LOCAL ROLE service_role");
         await caller.query(CALL, argsOf(id, refused()));
 
-        expect(await lockAs("KEY SHARE")).toBe("none");
-        expect(await lockAs("NO KEY UPDATE")).toBe("55P03");
+        await expect(lockAs("KEY SHARE")).resolves.toBe("none");
+        await expect(lockAs("NO KEY UPDATE")).resolves.toBe("55P03");
       });
 
       it.each([
@@ -976,6 +1167,7 @@ describe.skipIf(!ADMIN_URL)(
         "%s that waited behind a writer obeys the request it finds %s",
         async (_own, outcome, found, status, expected, attempts, eventIds) => {
           const id = await seedRequest({ status: "pending", attempts: 0 });
+
           const moves = {
             delivered: `UPDATE ${TABLE} SET status = 'dispatched', dispatch_attempts = 1, event_ids = ARRAY['evt-other'], dispatched_at = now() WHERE id = $1`,
             parked: `UPDATE ${TABLE} SET status = 'dead_letter', dispatch_attempts = 1, dead_letter_at = now() WHERE id = $1`,
@@ -991,7 +1183,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(waited).toBe(true);
           expect(answer.outcome).toBe(expected);
           expect(answer.request).toEqual(await stored(id));
-          expect(await stored(id)).toMatchObject({
+          await expect(stored(id)).resolves.toMatchObject({
             status,
             dispatch_attempts: attempts,
             event_ids: eventIds,
@@ -1012,14 +1204,19 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("COMMIT");
 
         expect(waited).toBe(true);
-        expect(await pending).toEqual(NOT_FOUND);
+        await expect(pending).resolves.toEqual(NOT_FOUND);
         expect(
-          (
-            await db.query(
-              `SELECT count(*)::int AS n FROM ${TABLE} WHERE id = $1`,
-              [id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM ${TABLE} WHERE id = $1`,
+                  [id],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
       });
 
@@ -1035,7 +1232,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(waited).toBe(true);
         expect(answer.outcome).toBe("recorded");
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-kept"],
@@ -1044,6 +1241,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("counts twenty refusals sent at once as twenty, each on a different count and each due a backoff or more after the one before", async () => {
         const id = await seedRequest({ status: "pending", attempts: 0 });
+
         const senders = await Promise.all(
           Array.from({ length: 20 }, () => session()),
         );
@@ -1055,9 +1253,11 @@ describe.skipIf(!ADMIN_URL)(
         const counts = answers
           .map((answer) => answer.request?.dispatch_attempts ?? 0)
           .sort((a, b) => a - b);
+
         const last = answers.find(
           (answer) => answer.request?.dispatch_attempts === 20,
         );
+
         const dues = [...answers]
           .sort(
             (a, b) =>
@@ -1065,6 +1265,7 @@ describe.skipIf(!ADMIN_URL)(
               (b.request?.dispatch_attempts ?? 0),
           )
           .map((answer) => Date.parse(answer.request?.next_attempt_at ?? ""));
+
         const final = await stored(id);
         expect(answers.map((answer) => answer.outcome)).toEqual(
           Array.from({ length: 20 }, () => "recorded"),
@@ -1082,6 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("records one delivery among twelve refusals sent at once and counts every outcome it recorded", async () => {
         const id = await seedRequest({ status: "failed", attempts: 2 });
+
         const senders = await Promise.all(
           Array.from({ length: 13 }, () => session()),
         );
@@ -1095,6 +1297,7 @@ describe.skipIf(!ADMIN_URL)(
         const recorded = answers.filter(
           (answer) => answer.outcome === "recorded",
         );
+
         const final = await stored(id);
         expect(answers[6]?.outcome).toBe("recorded");
         expect(answers[6]?.request).toMatchObject({
@@ -1113,13 +1316,15 @@ describe.skipIf(!ADMIN_URL)(
             .map((answer) => answer.request?.dispatch_attempts ?? 0)
             .sort((a, b) => a - b),
         ).toEqual(recorded.map((_, i) => 3 + i));
+
         for (const answer of answers.filter(
           (item) => item.outcome === "unchanged",
-        ))
+        )) {
           expect(answer.request).toMatchObject({
             status: "dispatched",
             event_ids: ["evt-won"],
           });
+        }
       });
 
       it("keeps the first of two deliveries sent at once", async () => {
@@ -1142,14 +1347,19 @@ describe.skipIf(!ADMIN_URL)(
           dispatch_attempts: 1,
         });
         expect(final.event_ids).toEqual(winner?.request?.event_ids);
-        for (const answer of answers) expect(answer.request).toEqual(final);
+
+        for (const answer of answers) {
+          expect(answer.request).toEqual(final);
+        }
       });
 
       it("meets the recovery scan's dead-letter write in either order without a deadlock", async () => {
         const first = await seedRequest({ status: "failed", attempts: 10 });
         const second = await seedRequest({ status: "failed", attempts: 10 });
+
         const scanWrite = `UPDATE ${TABLE} SET status = 'dead_letter', dead_letter_at = now()
                             WHERE id = ANY($1::uuid[]) AND status IN ('pending', 'failed')`;
+
         const scan = await session();
         const sender = await session();
 
@@ -1164,9 +1374,15 @@ describe.skipIf(!ADMIN_URL)(
         const scanWaits = await waitsOnALock(scan);
         await sender.query("BEGIN");
         await sender.query("SET LOCAL ROLE service_role");
-        const early = (
-          await sender.query(CALL, argsOf(second, accepted(["evt-late"])))
-        ).rows[0].answer as Answer;
+
+        const early = answerSchema.parse(
+          readColumn(
+            (await sender.query(CALL, argsOf(second, accepted(["evt-late"]))))
+              .rows[0],
+            "answer",
+          ),
+        );
+
         const third = await seedRequest({ status: "failed", attempts: 10 });
         const parking = scan.query(scanWrite, [[third, second]]);
         const scanWaited = await scanWaits();
@@ -1175,35 +1391,32 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(waited).toBe(true);
         expect(lateAnswer.outcome).toBe("unchanged");
-        expect(await stored(first)).toMatchObject({
+        await expect(stored(first)).resolves.toMatchObject({
           status: "dead_letter",
           dispatch_attempts: 10,
         });
         expect(scanWaited).toBe(true);
         expect(early.outcome).toBe("recorded");
-        expect(await stored(second)).toMatchObject({
+        await expect(stored(second)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 11,
           event_ids: ["evt-late"],
         });
-        expect(await stored(third)).toMatchObject({ status: "dead_letter" });
+        await expect(stored(third)).resolves.toMatchObject({
+          status: "dead_letter",
+        });
       });
     });
 
     describe("the lease commands on the narrowed grant (#2776)", () => {
       const lease = async (sql: string, params: unknown[]) =>
-        asRole(
-          db,
-          "service_role",
-          async () =>
-            (await db.query(sql, params)).rows[0].answer as Record<
-              string,
-              unknown
-            >,
+        await asRole(db, "service_role", async () =>
+          readRow(readColumn((await db.query(sql, params)).rows[0], "answer")),
         );
 
       it("still claims a request, completes it, and records a failure on another", async () => {
         const delivered = await seedRequest({ status: "pending", attempts: 0 });
+
         const refusedOne = await seedRequest({
           status: "pending",
           attempts: 0,
@@ -1213,14 +1426,17 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.claim_workflow_dispatch_request($1::uuid, 300) AS answer",
           [delivered],
         );
+
         const completed = await lease(
           "SELECT public.complete_workflow_dispatch_request($1::uuid, $2::integer, ARRAY['evt-leased']) AS answer",
           [delivered, claimed.attempt],
         );
+
         const claimedToo = await lease(
           "SELECT public.claim_workflow_dispatch_request($1::uuid, 300) AS answer",
           [refusedOne],
         );
+
         const failed = await lease(
           "SELECT public.record_workflow_dispatch_failure($1::uuid, $2::integer, 'workflow_dispatch_failed', 'executor refused', true, 60) AS answer",
           [refusedOne, claimedToo.attempt],
@@ -1228,7 +1444,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed).toMatchObject({ claimed: true, attempt: 1 });
         expect(completed.tenant_id).toBe(fx.A.tenant);
-        expect(await stored(delivered)).toMatchObject({
+        await expect(stored(delivered)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-leased"],
@@ -1236,7 +1452,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(claimedToo).toMatchObject({ claimed: true, attempt: 1 });
         expect(failed.tenant_id).toBe(fx.A.tenant);
-        expect(await stored(refusedOne)).toMatchObject({
+        await expect(stored(refusedOne)).resolves.toMatchObject({
           status: "failed",
           dispatch_attempts: 1,
           last_error_code: "workflow_dispatch_failed",
@@ -1246,10 +1462,12 @@ describe.skipIf(!ADMIN_URL)(
 
       it("leaves a request a lease holds to its holder, who then completes it", async () => {
         const id = await seedRequest({ status: "pending", attempts: 0 });
+
         const claimed = await lease(
           "SELECT public.claim_workflow_dispatch_request($1::uuid, 300) AS answer",
           [id],
         );
+
         const held = await stored(id);
 
         const acceptedAnswer = await record(id, accepted(["evt-unleased"]));
@@ -1258,12 +1476,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(held.status).toBe("processing");
         expect(acceptedAnswer.outcome).toBe("unchanged");
         expect(refusedAnswer.outcome).toBe("unchanged");
-        expect(await stored(id)).toEqual(held);
+        await expect(stored(id)).resolves.toEqual(held);
         await lease(
           "SELECT public.complete_workflow_dispatch_request($1::uuid, $2::integer, ARRAY['evt-leased']) AS answer",
           [id, claimed.attempt],
         );
-        expect(await stored(id)).toMatchObject({
+        await expect(stored(id)).resolves.toMatchObject({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-leased"],
@@ -1276,19 +1494,23 @@ describe.skipIf(!ADMIN_URL)(
         const name = readdirSync(MIGRATIONS).find((file) =>
           file.endsWith("_al2973_dispatch_outcome_command.sql"),
         );
-        const text = readFileSync(join(MIGRATIONS, name ?? ""), "utf8");
+
+        const text = readFileSync(path.join(MIGRATIONS, name ?? ""), "utf-8");
         const lines = text.split("\n");
+
         return { text, lines: lines.slice(0, lines.indexOf("BEGIN;")) };
       };
+
       const written = (lines: string[], after: RegExp) =>
         lines
           .slice(lines.findIndex((line) => after.test(line)) + 1)
-          .filter((line) => line.startsWith("--   "))
-          .map((line) => line.slice(5));
+          .flatMap((line) => (line.startsWith("--   ") ? [line.slice(5)] : []));
+
       const catalog = async () =>
-        (
-          await db.query(
-            `SELECT to_regprocedure($1) IS NOT NULL AS wrapper,
+        readRow(
+          (
+            await db.query(
+              `SELECT to_regprocedure($1) IS NOT NULL AS wrapper,
                     to_regprocedure($2) IS NOT NULL AS guarded,
                     has_table_privilege('tenant_guard', $3, 'UPDATE') AS whole_table,
                     (SELECT count(*)::int
@@ -1299,15 +1521,18 @@ describe.skipIf(!ADMIN_URL)(
                         AND NOT a.attisdropped
                         AND x.grantee = 'tenant_guard'::regrole
                         AND x.privilege_type = 'UPDATE') AS column_grants`,
-            [WRAPPER, GUARDED, TABLE],
-          )
-        ).rows[0];
+              [WRAPPER, GUARDED, TABLE],
+            )
+          ).rows[0],
+        );
+
       const applied = {
         wrapper: true,
         guarded: true,
         whole_table: false,
         column_grants: 10,
       };
+
       const before = {
         wrapper: false,
         guarded: false,
@@ -1319,16 +1544,19 @@ describe.skipIf(!ADMIN_URL)(
         const down = written(header().lines, /^-- Down\b/).filter(
           (line) => !/^(BEGIN|COMMIT);$/.test(line),
         );
+
         const check = written(header().lines, /^-- it has\):$/)[0] ?? "";
 
-        const committed = (await db.query(check)).rows[0];
+        const committed = readRow((await db.query(check)).rows[0]);
+
         let after: Awaited<ReturnType<typeof catalog>>;
-        let undone: Record<string, unknown>;
+        let undone: typeof committed;
         await db.query("BEGIN");
+
         try {
           await db.query(down.join("\n"));
           after = await catalog();
-          undone = (await db.query(check)).rows[0];
+          undone = readRow((await db.query(check)).rows[0]);
         } finally {
           await db.query("ROLLBACK").catch(() => undefined);
         }
@@ -1340,7 +1568,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.values(committed)).toEqual([true]);
         expect(Object.values(undone)).toEqual([false]);
         expect(after).toEqual(before);
-        expect(await catalog()).toEqual(applied);
+        await expect(catalog()).resolves.toEqual(applied);
       });
 
       it("stops a second run at the first function it creates and changes nothing", async () => {
@@ -1351,56 +1579,98 @@ describe.skipIf(!ADMIN_URL)(
           code: "42723",
           message: `function "${COMMAND}" already exists with same argument types`,
         });
-        expect(await catalog()).toEqual(applied);
+        await expect(catalog()).resolves.toEqual(applied);
       });
     });
 
     describe("the TypeScript handoff against the real command", () => {
       function commandClient(isolation = "READ COMMITTED") {
         const named: string[] = [];
-        const client = {
-          rpc: async (name: string, args: Record<string, unknown>) => {
-            const names = Object.keys(args);
-            named.push(...names);
-            try {
-              const data = await asRole(
-                db,
-                "service_role",
-                async () =>
-                  (
-                    await db.query(
-                      `SELECT public.${name}(${names
-                        .map(
-                          (argument, index) => `${argument} => $${index + 1}`,
+
+        const origin = "https://commands.example.test";
+        const unexpected: unknown[] = [];
+        onTestFinished(() => {
+          if (unexpected.length > 0) {
+            throw new AggregateError(
+              unexpected,
+              "Unexpected dispatch command request",
+            );
+          }
+        });
+
+        const client = createClient<Database>(origin, "command-test-key", {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            fetch: async (input, init) => {
+              const request = new Request(input, init);
+              const name = COMMAND;
+
+              if (
+                request.method !== "POST" ||
+                request.url !== `${origin}/rest/v1/rpc/${name}`
+              ) {
+                const error = new Error(
+                  `Unexpected command: ${request.method} ${request.url}`,
+                );
+
+                unexpected.push(error);
+
+                throw error;
+              }
+
+              const args = readRow(await request.json());
+              const names = Object.keys(args);
+              named.push(...names);
+
+              try {
+                const data = await asRole(
+                  db,
+                  "service_role",
+                  async () =>
+                    readColumn(
+                      (
+                        await db.query(
+                          `SELECT public.${name}(${names
+                            .map(
+                              (argument, index) =>
+                                `${argument} => $${index + 1}`,
+                            )
+                            .join(", ")}) AS data`,
+                          names.map((argument) => args[argument]),
                         )
-                        .join(", ")}) AS data`,
-                      names.map((argument) => args[argument]),
-                    )
-                  ).rows[0].data as unknown,
-                isolation,
-              );
-              return { data, error: null };
-            } catch (error) {
-              return { data: null, error: failureOf(error) };
-            }
+                      ).rows[0],
+                      "data",
+                    ),
+                  isolation,
+                );
+
+                return Response.json(data);
+              } catch (error) {
+                return Response.json(failureOf(error), { status: 400 });
+              }
+            },
           },
-        };
-        return {
-          named,
-          client: client as unknown as RequestWorkflowDispatchDeps["client"],
-        };
+        });
+
+        return { named, client };
       }
 
       const requestOf = async (id: string) =>
         mapWorkflowDispatchRequestRow(await stored(id));
 
       it("sends the command the argument names it declares", async () => {
-        const declared = (
-          await db.query(
-            "SELECT proargnames AS names FROM pg_proc WHERE oid = $1::regprocedure",
-            [WRAPPER],
-          )
-        ).rows[0].names as string[];
+        const declared = readStrings(
+          readColumn(
+            (
+              await db.query(
+                "SELECT proargnames AS names FROM pg_proc WHERE oid = $1::regprocedure",
+                [WRAPPER],
+              )
+            ).rows[0],
+            "names",
+          ),
+        );
+
         const id = await seedRequest({ status: "pending", attempts: 0 });
         const { client, named } = commandClient();
 
@@ -1466,6 +1736,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           await requestOf(id),
         );
+
         const returnedAt = await databaseClock();
 
         expect(result.outcome).toBe("failed");
@@ -1485,11 +1756,13 @@ describe.skipIf(!ADMIN_URL)(
       it("throws for a request that is gone and for a command the database refuses", async () => {
         const id = await seedRequest({ status: "pending", attempts: 0 });
         const request = await requestOf(id);
+
         const dispatcher = async () => ({
           dispatched: true,
           eventIds: ["evt-a"],
           error: null,
         });
+
         await db.query(`DELETE FROM ${TABLE} WHERE id = $1`, [id]);
         const kept = await seedRequest({ status: "pending", attempts: 0 });
 
@@ -1511,7 +1784,7 @@ describe.skipIf(!ADMIN_URL)(
             "workflow_dispatch_request_update_failed: read_committed_required",
           ),
         );
-        expect(await stored(kept)).toMatchObject({
+        await expect(stored(kept)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
         });

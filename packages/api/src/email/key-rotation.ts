@@ -10,11 +10,15 @@ export interface StoredTenantEmailKey {
 }
 
 export interface StoredTenantEmailKeys {
-  list(
+  list: (
     afterTenantId: string | null,
     limit: number,
-  ): Promise<StoredTenantEmailKey[]>;
-  replace(tenantId: string, expected: string, next: string): Promise<boolean>;
+  ) => Promise<StoredTenantEmailKey[]>;
+  replace: (
+    tenantId: string,
+    expected: string,
+    next: string,
+  ) => Promise<boolean>;
 }
 
 export interface ReencryptionReport {
@@ -33,42 +37,65 @@ export async function reencryptStoredTenantEmailKeys(
       code: "MISSING_ROTATION_KEY",
     });
   }
-  const store = typeof source === "function" ? await source() : source;
+
+  const store = "list" in source ? source : await source();
   const pageSize = options.pageSize ?? 100;
+
   const report: ReencryptionReport = {
     changed: 0,
     skipped: 0,
     conflicted: 0,
     unreadable: 0,
   };
+
   let after: string | null = null;
+
   for (;;) {
     const page = await store.list(after, pageSize);
+
     for (const row of page) {
       let plain: string;
+
       try {
         plain = decryptResendApiKey(row.encryptedApiKey);
       } catch {
         report.unreadable += 1;
         continue;
       }
+
       if (isUnderCurrentResendKey(row.encryptedApiKey)) {
         report.skipped += 1;
         continue;
       }
+
       if (!options.write) {
         report.changed += 1;
         continue;
       }
+
       const replaced = await store.replace(
         row.tenantId,
         row.encryptedApiKey,
         encryptResendApiKey(plain),
       );
-      if (replaced) report.changed += 1;
-      else report.conflicted += 1;
+
+      if (replaced) {
+        report.changed += 1;
+      } else {
+        report.conflicted += 1;
+      }
     }
-    if (page.length < pageSize) return report;
-    after = page.at(-1)!.tenantId;
+
+    if (page.length < pageSize) {
+      return report;
+    }
+
+    const last = page.at(-1);
+
+    if (!last) {
+      return report;
+    }
+
+    after = last.tenantId;
   }
 }

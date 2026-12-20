@@ -1,0 +1,233 @@
+import { NextResponse } from "next/server";
+
+import { receiptAvailability } from "./action-availability";
+import type { ContributionDetailAnswer } from "./answers";
+import { receiptStatusForAction } from "./catalog";
+import {
+  currentLegacyReceiptEligible,
+  loadCorrectionApprovalPolicy,
+  loadReceiptDeliveryContext,
+} from "./operations";
+import { resolveContributionCapabilities } from "./permissions";
+import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
+import { loadContributionDetailFromSupabase } from "./store";
+import { projectContributionDetailForViewer } from "./viewer-projection";
+import {
+  loadStaffReceiptDeliveryStates,
+  receiptDeliveryStateForViewer,
+} from "../contribution-shared/receipt-delivery-state";
+import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
+import { readStaffGiftReceiptAttempt } from "../../giving/receipt-attempt";
+import { receiptWithheld } from "../../giving/receipt-withheld";
+import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
+import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
+
+const CLOSED_STAGED_GIFT_STATUSES = new Set(["refunded", "voided", "failed"]);
+
+async function contributionIdOf(
+  routeContext: OperationRouteContext | undefined,
+): Promise<string> {
+  const params = await routeContext?.params;
+  const value = params?.contributionId;
+  const resolved = Array.isArray(value) ? value[0] : value;
+
+  if (!resolved) {
+    throw new ApiHttpError(400, "Missing contribution id.");
+  }
+
+  return resolved;
+}
+
+export const GET = withOperation(
+  async ({ sessionClient, auth, requestId, routeContext }) => {
+    try {
+      const contributionId = await contributionIdOf(routeContext);
+
+      const [detail, approvalPolicy] = await Promise.all([
+        loadContributionDetailFromSupabase({
+          sessionClient,
+          tenantId: auth.tenantId,
+          contributionId,
+        }),
+        loadCorrectionApprovalPolicy(sessionClient, auth.tenantId, "crm"),
+      ]);
+
+      const viewerCapabilities = resolveContributionCapabilities(auth);
+
+      const projected = projectContributionDetailForViewer(
+        detail,
+        viewerCapabilities,
+        { approvalPolicy },
+      );
+
+      const receiptContext = await loadReceiptDeliveryContext({
+        sessionClient,
+        tenantId: auth.tenantId,
+        donorId: null,
+      });
+
+      const receiptStates = await loadStaffReceiptDeliveryStates(
+        sessionClient,
+        [detail.id],
+      );
+
+      const pdfVisible = holdsReceiptSnapshotPdfCapability({
+        policy: receiptContext.policy,
+        viewerCapabilities,
+      });
+
+      const manages = viewerCapabilities.includes(
+        "contributions.manage_receipts",
+      );
+
+      const current = receiptStates.get(detail.id);
+
+      const delivery = receiptDeliveryStateForViewer(
+        current?.delivery ?? null,
+        pdfVisible,
+      );
+
+      const attempt =
+        detail.stagedGift && (!delivery || delivery.attemptId) && manages
+          ? await readStaffGiftReceiptAttempt(
+              sessionClient,
+              auth.tenantId,
+              detail.stagedGift.id,
+              delivery?.attemptId,
+            )
+          : null;
+
+      const refusal =
+        attempt?.status === "not_sent" &&
+        attempt.recipient_id === detail.donor?.id &&
+        (attempt.error_code === "corrected_receipt_file_unavailable" ||
+          attempt.error_code === "receipt_delivery_requires_review")
+          ? attempt.error_code
+          : undefined;
+
+      const matchesSuppression =
+        attempt?.status === "suppressed" &&
+        attempt.purpose === "receipt" &&
+        attempt.id === delivery?.attemptId &&
+        attempt.recipient_id === detail.donor?.id;
+
+      const receiptState =
+        delivery?.canRetrySuppressed && !matchesSuppression
+          ? { ...delivery, canRetrySuppressed: undefined }
+          : delivery;
+
+      const shared = current
+        ? projectCurrentReceiptFields(
+            projected.shared,
+            current.receiptStatus,
+            receiptState,
+          )
+        : projected.shared;
+
+      const receiptStatus =
+        receiptState &&
+        (receiptState.factsVersion !== null ||
+          receiptState.state === "withheld")
+          ? receiptStatusForAction(shared, receiptState)
+          : null;
+
+      const actionAvailability = projected.actionAvailability.map((entry) => {
+        if (
+          entry.actionType !== "resend_receipt" ||
+          !detail.stagedGift ||
+          receiptStatus === null
+        ) {
+          return entry;
+        }
+
+        return receiptAvailability(
+          { ...detail.stagedGift, receiptStatus },
+          detail.effective.paymentStatus,
+          detail.isLineBasedGift,
+        );
+      });
+
+      const eligible = delivery
+        ? delivery.state === "unknown"
+        : currentLegacyReceiptEligible(detail);
+
+      const mayReview =
+        attempt?.status === "unknown" &&
+        !!detail.donor &&
+        attempt.recipient_id === detail.donor.id &&
+        manages &&
+        eligible;
+
+      const needsCorrectedFile =
+        (delivery?.factsVersion ?? 0) === 0 &&
+        needsCorrectedReceiptFile(detail.adjustments);
+
+      const postedFileUnlinked =
+        mayReview &&
+        detail.isLineBasedGift &&
+        (attempt.purpose === "updated_receipt" || needsCorrectedFile);
+
+      const reconciliation =
+        mayReview &&
+        !postedFileUnlinked &&
+        attempt.purpose === "receipt" &&
+        !needsCorrectedFile &&
+        detail.stagedGift &&
+        ((delivery?.factsVersion ?? 0) > 0 ||
+          receiptWithheld({
+            intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+            status: detail.stagedGift.status ?? "received",
+            correctedPaymentStatus: detail.effective.paymentStatus,
+          }) === null)
+          ? { kind: "ordinary" as const }
+          : undefined;
+
+      const contribution = {
+        ...projected,
+        shared,
+        receipt: receiptStatus
+          ? { ...projected.receipt, status: receiptStatus }
+          : projected.receipt,
+        actionAvailability,
+        canReviewPostedChanges:
+          detail.isPostedLineBasedGift &&
+          viewerCapabilities.some(
+            (cap) =>
+              cap === "contributions.request_corrections" ||
+              cap === "contributions.approve_corrections",
+          ),
+        canResolveHolds:
+          Boolean(detail.stagedGift) &&
+          !CLOSED_STAGED_GIFT_STATUSES.has(detail.stagedGift?.status ?? "") &&
+          viewerCapabilities.includes("contributions.apply_corrections"),
+        receiptDelivery: null,
+        correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
+        receiptAttempt: attempt
+          ? {
+              id: attempt.id,
+              status: attempt.status,
+              refusal,
+              reconciliation,
+              ...(postedFileUnlinked && { postedFileUnlinked: true }),
+            }
+          : null,
+        receiptFileVisible: pdfVisible,
+        receiptState,
+      };
+
+      return NextResponse.json({
+        contribution,
+        requestId,
+      } satisfies ContributionDetailAnswer);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Failed to load contribution operation detail.",
+        requestId,
+      );
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);

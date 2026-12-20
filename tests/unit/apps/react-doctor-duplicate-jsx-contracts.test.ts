@@ -5,16 +5,19 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("duplicate JSX extraction contracts", () => {
   it("keeps Email Studio and PDF Studio chrome on the shared studio components", () => {
     const email = readRepoFile("apps/admin/app/(app)/email/page-client.tsx");
+
     const emailHeader = readRepoFile(
       "apps/admin/app/(app)/email/email-studio-header.tsx",
     );
+
     const pdf = readRepoFile("apps/admin/app/(app)/pdf/page-client.tsx");
+
     const chrome = readRepoFile(
       "apps/admin/components/studio/studio-chrome.tsx",
     );
@@ -69,6 +72,7 @@ describe("duplicate JSX extraction contracts", () => {
     const missionary = readRepoFile(
       "packages/ui/components/shadcn-studio/blocks/chart-missionary-metrics.tsx",
     );
+
     const parts = readRepoFile(
       "packages/ui/components/shadcn-studio/blocks/metrics-card-parts.tsx",
     );

@@ -1,10 +1,9 @@
 import { coreHostText, isCoreDevelopmentHost } from "@asym/auth/core-names";
+import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
-import {
-  INVITATION_MAIL_REASONS,
-  type InvitationMailReason,
-} from "../../auth/invitation-delivery";
+import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
+import type { InvitationMailReason } from "../../auth/invitation-delivery";
 
 export const membershipInvitationSummarySchema = z.object({
   id: z.string(),
@@ -70,33 +69,46 @@ export type ReadMembershipInvitation = Omit<
 const createdEnvelope = createdMembershipInvitationSchema.omit({
   reason: true,
 });
+
 const createdReason = createdMembershipInvitationSchema.shape.reason;
 
-export function readCreatedMembershipInvitation(
-  payload: unknown,
-): ReadMembershipInvitation | null {
-  const envelope = createdEnvelope.safeParse(payload);
-  if (!envelope.success) return null;
-  const reason = createdReason.safeParse(
-    (payload as { reason?: unknown }).reason,
-  );
-  if (!reason.success) return { ...envelope.data, reason: "unrecognised" };
-  return reason.data === undefined
-    ? envelope.data
-    : { ...envelope.data, reason: reason.data };
-}
-
-const legacyCreatedInvitation = z.unknown().transform((payload, ctx) => {
-  const answer = readCreatedMembershipInvitation(payload);
-  if (answer) return answer;
-  ctx.addIssue({
-    code: "custom",
-    message: "Not a created membership invitation.",
-  });
-  return z.NEVER;
+const rawCreatedEnvelope = createdEnvelope.extend({
+  reason: z.unknown().optional(),
 });
 
+function parseCreatedMembershipInvitation(
+  payload: z.infer<typeof rawCreatedEnvelope>,
+): ReadMembershipInvitation {
+  const base = {
+    invitation: payload.invitation,
+    delivery: payload.delivery,
+  };
+
+  const reason = createdReason.safeParse(payload.reason);
+
+  if (!reason.success) {
+    return { ...base, reason: "unrecognised" };
+  }
+
+  return reason.data === undefined ? base : { ...base, reason: reason.data };
+}
+
+export function readCreatedMembershipInvitation(
+  payload: Json | undefined,
+): ReadMembershipInvitation | null {
+  const envelope = rawCreatedEnvelope.safeParse(payload);
+
+  return envelope.success
+    ? parseCreatedMembershipInvitation(envelope.data)
+    : null;
+}
+
+const legacyCreatedInvitation = rawCreatedEnvelope.transform(
+  parseCreatedMembershipInvitation,
+);
+
 const summary = createdMembershipInvitationSchema.shape.invitation;
+
 export const readableCreatedMembershipInvitationSchema = z.union([
   z.object({
     invitation: summary,
@@ -107,6 +119,7 @@ export const readableCreatedMembershipInvitationSchema = z.union([
     delivery: z.literal("handoff"),
     handoffUrl: z.url().refine((raw) => {
       const url = new URL(raw);
+
       return (
         (url.protocol === "https:" ||
           (url.protocol === "http:" &&

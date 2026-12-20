@@ -1,9 +1,16 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
+import { BaseNextRequest } from "next/dist/server/base-http";
 import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
 import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
 import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { resolveDonorPath } from "../../../../apps/donor/lib/route-policy";
 import {
   donorRequest,
@@ -18,9 +25,9 @@ import type { Answer } from "./fixtures";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type Call = { fn: string; args: { p_host: string; p_path: string | null } };
 
-const state = vi.hoisted(() => ({
+const state = {
   userId: null as string | null,
   rows: [] as unknown[],
   refreshCookie: true,
@@ -33,68 +40,38 @@ const state = vi.hoisted(() => ({
     callIndex: number,
   ) => Answer,
   calls: [] as Call[],
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
-        return { data: { user: null } };
-      },
-    },
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: Record<string, unknown>) => {
-      state.calls.push({ fn, args });
-      return {
-        abortSignal: () =>
-          Promise.resolve({
-            data: [
-              {
-                tenant_id: TA,
-                release_id: R1,
-                listed: true,
-                site_id: "00000000-0000-4000-8000-0000000000b1",
-                generation: 1,
-              },
-            ],
-            error: null,
-          }),
-      };
-    },
-  }),
-}));
+};
 
 const donorModule = await import("../../../../apps/donor/proxy");
+
 const releaseRequest =
   await import("../../../../apps/donor/lib/public-release-request");
 
-type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
+const { getMiddlewareMatchers } = z
+  .object({
+    getMiddlewareMatchers: z.function({
+      input: [
+        z.array(z.union([z.string(), z.looseObject({ source: z.string() })])),
+        z.strictObject({}),
+      ],
+      output: z.array(
+        z.looseObject({ regexp: z.string(), originalSource: z.string() }),
+      ),
+    }),
+  })
+  .parse(pageStaticInfo);
 
-const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
-  getMiddlewareMatchers: (
-    matcher: typeof donorModule.config.matcher,
-    nextConfig: Record<string, unknown>,
-  ) => CompiledMatcher;
-};
+class MatcherRequest extends BaseNextRequest<null> {
+  headers = {};
+  fetchMetrics = undefined;
+}
 
 function proxyRunsOn(pathname: string): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
+
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
-    { headers: {} } as never,
+    new MatcherRequest("GET", pathname, null),
     {},
   );
 }
@@ -103,22 +80,77 @@ const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
 
 function nextParams(rawPathname: string): string[] | undefined {
   const params = catchAll(rawPathname);
-  if (!params) throw new Error(`the catch-all does not match ${rawPathname}`);
-  return params.cmsSlug as string[] | undefined;
+
+  if (params === false) {
+    throw new Error(`the catch-all does not match ${rawPathname}`);
+  }
+
+  const { cmsSlug } = params;
+
+  if (cmsSlug !== undefined && !Array.isArray(cmsSlug)) {
+    throw new TypeError("Expected catch-all segments");
+  }
+
+  return cmsSlug;
 }
 
 function rendererHeaders(request: Request, response: Response): Headers {
   const overridden = response.headers.get("x-middleware-override-headers");
-  if (!overridden) return new Headers(request.headers);
+
+  if (!overridden) {
+    return new Headers(request.headers);
+  }
+
   const headers = new Headers();
+
   for (const name of overridden.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
-    if (value !== null) headers.set(name, value);
+
+    if (value !== null) {
+      headers.set(name, value);
+    }
   }
+
   return headers;
 }
 
+const admitPage = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/admit_public_request_v2"
+    ) {
+      throw new Error(`Unexpected public page read: ${url.pathname}`);
+    }
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({
+        p_host: z.string(),
+        p_path: z.string().nullable(),
+      }),
+    );
+
+    state.calls.push({ fn: "admit_public_request_v2", args });
+
+    return Response.json([
+      {
+        tenant_id: TA,
+        release_id: R1,
+        listed: true,
+        site_id: "00000000-0000-4000-8000-0000000000b1",
+        generation: 1,
+      },
+    ]);
+  },
+);
+
 beforeEach(() => {
+  stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", admitPage);
   resetOnMode(state);
   state.calls = [];
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
@@ -126,6 +158,15 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = admitPage.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Invalid public release admission", { cause: failure });
+  }
 });
 
 describe("the one predicate for a path the proxy never sees", () => {
@@ -204,6 +245,7 @@ describe("the one predicate for a path the proxy never sees", () => {
       expect(releaseRequest.isProxySkippedPath(safePath), safePath).toBe(true);
       expect(proxyRunsOn(safePath), safePath).toBe(false);
     }
+
     for (const unsafePath of [
       "/_next/static/%2e/a.js",
       "/_next/static/%2E/a.js",
@@ -231,6 +273,7 @@ describe("the one predicate for a path the proxy never sees", () => {
   it("leaves the error tunnel's exact address to its own route, and no other spelling (AL-2671 N6 part 3c)", () => {
     expect(releaseRequest.isProxySkippedPath("/api/monitoring")).toBe(true);
     expect(releaseRequest.publicPagePath(["api", "monitoring"])).toBeNull();
+
     for (const path of [
       "/api/monitoring/",
       "/api/monitoringx",
@@ -250,6 +293,7 @@ describe("the index alias with its transport suffix retained or stripped", () =>
         .map((call) => call.args.p_path),
     ).toEqual(["/"]);
   });
+
   it.each(["/%69ndex", "/%69ndex.rsc", "/i%6edex", "/inde%78.rsc"])(
     "refuses %s before admission",
     async (raw) => {
@@ -273,10 +317,13 @@ describe("the one host function", () => {
       const request = donorRequest(SITE_A, "/about-us", {
         headers: { host, ...extra },
       });
+
       const response = await donorModule.proxy(request);
+
       const admitted = state.calls.find(
         (call) => call.fn === "admit_public_request_v2",
       )?.args.p_host;
+
       expect(admitted).toBe(host.trim());
       expect(
         releaseRequest.publicRequestHost(rendererHeaders(request, response)),

@@ -1,9 +1,11 @@
 // Checks & reviews, History & decisions, Performance and durable issue timers
 // against the TEST-ONLY loopback fixtures.
 import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 import {
   FIXTURE,
+  gate,
   noHorizontalOverflow,
   noSeriousAxe,
   panel,
@@ -13,6 +15,17 @@ import {
 test.beforeEach(async ({ request }) => {
   await request.post(`${FIXTURE}/fixture/reset`);
 });
+
+async function wallMinutes(sheet: Locator) {
+  const text = await sheet
+    .getByText(/since admission/)
+    .first()
+    .evaluate((node) => node.parentElement?.textContent ?? "");
+
+  const match = /(\d+)h (\d+)m/.exec(text);
+
+  return match ? Number(match[1]) * 60 + Number(match[2]) : -1;
+}
 
 test("every view says the data is a synthetic fixture", async ({ page }) => {
   await ready(page);
@@ -75,7 +88,7 @@ test("history and decisions are searchable, filterable and paged", async ({
   await view.getByRole("searchbox", { name: "Search history" }).fill("");
   await expect(
     view.getByText("2 matching records.", { exact: true }),
-  ).not.toBeVisible();
+  ).toBeHidden();
   await expect(
     view.getByRole("navigation", { name: "History pages" }),
   ).toBeVisible();
@@ -86,7 +99,7 @@ test("history and decisions are searchable, filterable and paged", async ({
 test("history categories keep their position while a filtered page arrives", async ({
   page,
 }) => {
-  const release = Promise.withResolvers<void>();
+  const release = gate();
   await page.route(
     (url) =>
       url.pathname === "/api/console/ledger" &&
@@ -100,9 +113,11 @@ test("history categories keep their position while a filtered page arrives", asy
   try {
     await ready(page, "/#history");
     const view = panel(page);
+
     const categories = view.getByRole("list", {
       name: "Recorded history by kind",
     });
+
     const categoryTop = () =>
       categories.evaluate(
         (element) => element.getBoundingClientRect().top + window.scrollY,
@@ -142,11 +157,13 @@ test("history paging controls stay in place during and after the next read", asy
   const nav = page.getByRole("navigation", { name: "History pages" });
   const older = nav.getByRole("button", { name: "Older" });
   const newer = nav.getByRole("button", { name: "Newer" });
+
   const positions = () =>
     Promise.all(
       [older, newer].map((button) =>
         button.evaluate((element) => {
           const rect = element.getBoundingClientRect();
+
           return [
             rect.left + window.scrollX,
             rect.top + window.scrollY,
@@ -156,7 +173,8 @@ test("history paging controls stay in place during and after the next read", asy
         }),
       ),
     );
-  const nextPage = Promise.withResolvers<void>();
+
+  const nextPage = gate();
   await page.route(
     (url) =>
       url.pathname.endsWith("/api/console/ledger") &&
@@ -249,15 +267,8 @@ test("an issue's elapsed time comes from durable records and survives a reload",
   ).toBeVisible();
   const role = sheet.getByRole("row", { name: /Bezalel/ });
   await expect(role).toBeVisible();
-  const wall = async () => {
-    const text = await sheet
-      .getByText(/since admission/)
-      .first()
-      .evaluate((node) => node.parentElement?.textContent ?? "");
-    const match = /(\d+)h (\d+)m/.exec(text);
-    return match ? Number(match[1]) * 60 + Number(match[2]) : -1;
-  };
-  const before = await wall();
+
+  const before = await wallMinutes(sheet);
   expect(before).toBeGreaterThanOrEqual(120);
   await page.reload();
   await page
@@ -267,6 +278,6 @@ test("an issue's elapsed time comes from durable records and survives a reload",
   await expect(
     page.getByRole("dialog").getByText("Issue wall time"),
   ).toBeVisible();
-  expect(await wall()).toBeGreaterThanOrEqual(before);
+  expect(await wallMinutes(sheet)).toBeGreaterThanOrEqual(before);
   await noSeriousAxe(page);
 });

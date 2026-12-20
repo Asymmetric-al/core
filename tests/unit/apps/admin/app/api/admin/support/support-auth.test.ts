@@ -1,113 +1,33 @@
-import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../../../../../fixtures/auth-memberships";
-
-const { createRequestSessionClientMock, getAuthContextMock } = vi.hoisted(
-  () => ({
-    createRequestSessionClientMock: vi.fn(),
-    getAuthContextMock: vi.fn(),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: createRequestSessionClientMock,
-  }),
-);
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: vi.fn(),
-    logDonation: vi.fn(),
-    logPost: vi.fn(),
-    logRoleChange: vi.fn(),
-  })),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-  requireAuth: vi.fn((context) => {
-    if (
-      !context?.isAuthenticated ||
-      !context.userId ||
-      !context.tenantId ||
-      !context.role ||
-      !context.profileId
-    ) {
-      throw new Error("Unauthorized");
-    }
-  }),
-  requireRole: vi.fn((context, roles: string[]) => {
-    if (
-      !context?.isAuthenticated ||
-      !context.userId ||
-      !context.tenantId ||
-      !context.role ||
-      !context.profileId
-    ) {
-      throw new Error("Unauthorized");
-    }
-
-    if (!roles.includes(context.role)) {
-      throw new Error(`Forbidden: requires one of ${roles.join(", ")} role`);
-    }
-  }),
-}));
-
+import "next/dist/server/node-environment-baseline";
+import {
+  afterEach,
+  onTestFinished,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { supportSession, supportTenant } from "../../../../support-session";
 import { GET as getSupportSummary } from "../../../../../../../../packages/api/src/admin/support/index";
 import { GET as getSupportTicket } from "../../../../../../../../packages/api/src/admin/support/ticket";
 import { GET as getSupportTickets } from "../../../../../../../../packages/api/src/admin/support/tickets";
 
-const baseAuth = {
-  userId: "user-1",
-  tenantId: "tenant-1",
-  role: "staff",
-  profileId: "profile-1",
-  isAuthenticated: true,
-  assignment: {
-    assignmentId: "00000000-0000-4000-8000-000000000001",
-    tenantId: "tenant-1",
-    userId: "user-1",
-    membershipRole: "staff" as const,
-    staffRole: "operations" as const,
-    isTenantAdmin: false,
-    revision: "1",
-  },
-  // AL-2675: authority is the membership the request acts under.
-  memberships: membershipsForRole("staff", "tenant-1"),
-};
+let session: ReturnType<typeof supportSession>;
 
-function request(path: string) {
-  return new NextRequest(`https://admin.example.test${path}`, {
-    headers: { cookie: "__Host-sb-127-auth-token=session" },
-  });
-}
+function read(
+  path: string,
+  handler: (request: ReturnType<typeof session.request>) => Promise<Response>,
+) {
+  const input = session.request(path);
 
-function queryResult(data: unknown) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
-  } = {
-    eq: vi.fn(() => query),
-    maybeSingle: vi.fn(() => Promise.resolve({ data, error: null })),
-    or: vi.fn(() => query),
-    order: vi.fn(() => query),
-    select: vi.fn(() => query),
-  };
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve({ data, error: null }).then(onFulfilled, onRejected);
-
-  return query;
+  return session.inRequest(input, () => handler(input));
 }
 
 const ticketRow = {
   id: "ticket-db-id",
   public_id: "SUP-1040",
-  tenant_id: "tenant-1",
+  tenant_id: supportTenant,
   subject: "Escalate pledge allocation for partner church",
   summary: "Church pledge was allocated to the general fund.",
   queue_id: "donor_care",
@@ -125,44 +45,78 @@ const ticketRow = {
   updated_at: "2026-05-01T00:00:00.000Z",
 };
 
+const reads: string[] = [];
+const unexpected: string[] = [];
+
 function mockSessionClient() {
-  const ticketsQuery = queryResult([ticketRow]);
-  const contactsQuery = queryResult([]);
-  createRequestSessionClientMock.mockResolvedValue({
-    from: vi.fn((table: string) =>
-      table === "support_contacts" ? contactsQuery : ticketsQuery,
-    ),
+  session = supportSession((req) => {
+    const url = new URL(req.url);
+    const operation = `${req.method} ${url.pathname}?${url.searchParams}`;
+
+    if (
+      url.origin === "http://127.0.0.1:54321" &&
+      req.headers.get("authorization") === "Bearer support-test-access" &&
+      req.headers.get("x-asym-tenant") === supportTenant &&
+      req.headers.get("x-asym-assignment") ===
+        "00000000-0000-4000-8000-000000000001" &&
+      req.method === "GET" &&
+      url.searchParams.get("tenant_id") === `eq.${supportTenant}`
+    ) {
+      if (url.pathname === "/rest/v1/support_contacts") {
+        reads.push(operation);
+
+        return Response.json([]);
+      }
+
+      if (url.pathname === "/rest/v1/support_tickets") {
+        reads.push(operation);
+
+        return Response.json([ticketRow]);
+      }
+    }
+
+    unexpected.push(operation);
+    throw new Error(`Unexpected request: ${operation}`);
   });
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("admin support API auth", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    onTestFinished(() => {
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected network requests: ${unexpected.splice(0).join(", ")}`,
+        );
+      }
+    });
+    reads.length = 0;
     mockSessionClient();
   });
 
   it.each([
-    ["summary", () => getSupportSummary(request("/api/admin/support"))],
-    ["tickets", () => getSupportTickets(request("/api/admin/support/tickets"))],
+    ["summary", () => read("/api/admin/support", getSupportSummary)],
+    ["tickets", () => read("/api/admin/support/tickets", getSupportTickets)],
     [
       "ticket detail",
       () =>
-        getSupportTicket(request("/api/admin/support/tickets/SUP-1042"), {
-          params: Promise.resolve({ id: "SUP-1042" }),
-        }),
+        read("/api/admin/support/tickets/SUP-1042", (request) =>
+          getSupportTicket(request, {
+            params: Promise.resolve({ id: "SUP-1042" }),
+          }),
+        ),
     ],
   ])("returns 401 for unauthenticated %s requests", async (_name, call) => {
-    getAuthContextMock.mockResolvedValue({
-      userId: null,
-      tenantId: null,
-      role: null,
-      profileId: null,
-      isAuthenticated: false,
-      memberships: [],
-    });
+    session.as(null);
 
     const response = await call();
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       error: "Unauthorized",
@@ -170,19 +124,14 @@ describe("admin support API auth", () => {
   });
 
   it("authenticates before validating ticket query filters", async () => {
-    getAuthContextMock.mockResolvedValue({
-      userId: null,
-      tenantId: null,
-      role: null,
-      profileId: null,
-      isAuthenticated: false,
-      memberships: [],
-    });
+    session.as(null);
 
-    const response = await getSupportTickets(
-      request("/api/admin/support/tickets?queueId=invalid"),
+    const response = await read(
+      "/api/admin/support/tickets?queueId=invalid",
+      getSupportTickets,
     );
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       error: "Unauthorized",
@@ -190,24 +139,23 @@ describe("admin support API auth", () => {
   });
 
   it.each([
-    ["summary", () => getSupportSummary(request("/api/admin/support"))],
-    ["tickets", () => getSupportTickets(request("/api/admin/support/tickets"))],
+    ["summary", () => read("/api/admin/support", getSupportSummary)],
+    ["tickets", () => read("/api/admin/support/tickets", getSupportTickets)],
     [
       "ticket detail",
       () =>
-        getSupportTicket(request("/api/admin/support/tickets/SUP-1042"), {
-          params: Promise.resolve({ id: "SUP-1042" }),
-        }),
+        read("/api/admin/support/tickets/SUP-1042", (request) =>
+          getSupportTicket(request, {
+            params: Promise.resolve({ id: "SUP-1042" }),
+          }),
+        ),
     ],
   ])("returns 403 for non-staff %s requests", async (_name, call) => {
-    getAuthContextMock.mockResolvedValue({
-      ...baseAuth,
-      role: "donor",
-      memberships: membershipsForRole("donor", "tenant-1"),
-    });
+    session.as("donor");
 
     const response = await call();
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(403);
     // AL-2675: the support routes ask for the registry capability every
     // staff bundle holds.
@@ -219,30 +167,31 @@ describe("admin support API auth", () => {
   it.each(["staff", "admin", "super_admin"] as const)(
     "allows %s to read support summary",
     async (role) => {
-      getAuthContextMock.mockResolvedValue({
-        ...baseAuth,
-        role,
-        memberships: membershipsForRole(role, "tenant-1"),
-      });
+      session.as(role);
 
-      const response = await getSupportSummary(request("/api/admin/support"));
+      const response = await read("/api/admin/support", getSupportSummary);
 
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        tickets: expect.any(Array),
-        contacts: expect.any(Array),
-        queues: expect.any(Array),
-      });
+      expect(reads.toSorted()).toEqual([
+        `GET /rest/v1/support_contacts?select=*&tenant_id=eq.${supportTenant}&order=last_seen_at.desc`,
+        `GET /rest/v1/support_tickets?select=*&tenant_id=eq.${supportTenant}&order=updated_at.desc`,
+      ]);
+      const summary: unknown = await response.json();
+      expect(summary).toHaveProperty("tickets", expect.any(Array));
+      expect(summary).toHaveProperty("contacts", expect.any(Array));
+      expect(summary).toHaveProperty("queues", expect.any(Array));
     },
   );
 
   it("returns 400 for an invalid ticket queue filter", async () => {
-    getAuthContextMock.mockResolvedValue(baseAuth);
+    session.as("staff");
 
-    const response = await getSupportTickets(
-      request("/api/admin/support/tickets?queueId=invalid"),
+    const response = await read(
+      "/api/admin/support/tickets?queueId=invalid",
+      getSupportTickets,
     );
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       error: "Invalid support ticket query.",
@@ -250,12 +199,14 @@ describe("admin support API auth", () => {
   });
 
   it("returns 400 for an invalid ticket status filter", async () => {
-    getAuthContextMock.mockResolvedValue(baseAuth);
+    session.as("staff");
 
-    const response = await getSupportTickets(
-      request("/api/admin/support/tickets?status=invalid"),
+    const response = await read(
+      "/api/admin/support/tickets?status=invalid",
+      getSupportTickets,
     );
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       error: "Invalid support ticket query.",
@@ -263,13 +214,17 @@ describe("admin support API auth", () => {
   });
 
   it("filters tickets by valid queue and status", async () => {
-    getAuthContextMock.mockResolvedValue(baseAuth);
+    session.as("staff");
 
-    const response = await getSupportTickets(
-      request("/api/admin/support/tickets?queueId=donor_care&status=escalated"),
+    const response = await read(
+      "/api/admin/support/tickets?queueId=donor_care&status=escalated",
+      getSupportTickets,
     );
 
     expect(response.status).toBe(200);
+    expect(reads).toEqual([
+      `GET /rest/v1/support_tickets?select=*&tenant_id=eq.${supportTenant}&queue_id=eq.donor_care&status=eq.escalated&order=updated_at.desc`,
+    ]);
     await expect(response.json()).resolves.toEqual([
       expect.objectContaining({
         id: "SUP-1040",

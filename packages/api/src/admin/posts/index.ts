@@ -1,10 +1,17 @@
 import { custodyImagePath } from "@asym/database/media-address";
-import { type NextRequest, NextResponse } from "next/server";
+import type { Database } from "@asym/database/types";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { withheldImages } from "../../posts/select";
-import { ApiHttpError } from "../../shared/http-errors";
+import {
+  ApiHttpError,
+  logApiError,
+  toErrorResponse,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { REVIEW_STATES } from "../moderation-answers";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { ModerationPostsAnswer } from "../moderation-answers";
@@ -16,23 +23,55 @@ const staffPostAuthorRowSchema = z.object({
 });
 
 const staffPostAuthorRowsSchema = z.array(staffPostAuthorRowSchema);
+const reviewStateSchema = z.enum(REVIEW_STATES);
+const stringSchema = z.string();
 
 type StaffPostAuthor = ModerationPostsAnswer["posts"][number]["author"];
-type ModerationPostRow = Omit<ModerationPostsAnswer["posts"][number], "author">;
 
-export async function withStaffPostAuthors<T extends { id: string }>(
-  sessionClient: Pick<RequestSessionClient, "rpc">,
-  posts: T[],
-): Promise<(T & { author: StaffPostAuthor })[]> {
-  if (posts.length === 0) return [];
+type ModerationPost = ModerationPostsAnswer["posts"][number];
+
+type PostRow = Omit<
+  Database["public"]["Tables"]["posts"]["Row"],
+  "post_author_photo" | "post_author_public_name"
+> & {
+  post_author_photo?: string | null;
+  post_author_public_name?: string | null;
+};
+
+function parseReviewState(
+  value: string | null | undefined,
+): ModerationPost["review_state"] {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const parsed = reviewStateSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
+}
+
+export async function withStaffPostAuthors(
+  sessionClient: RequestSessionClient,
+  posts: readonly PostRow[],
+): Promise<ModerationPost[]> {
+  if (posts.length === 0) {
+    return [];
+  }
+
   const { data, error } = await sessionClient.rpc("staff_post_authors", {
     p_post_ids: posts.map((post) => post.id),
   });
-  if (error) throw error;
+
+  if (error) {
+    throw error;
+  }
+
   const parsed = staffPostAuthorRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid staff post authors response.");
   }
+
   const authors = new Map<string, StaffPostAuthor>(
     parsed.data.map((row) => [
       row.post_id,
@@ -46,10 +85,33 @@ export async function withStaffPostAuthors<T extends { id: string }>(
         : null,
     ]),
   );
-  return posts.map((post) => ({
-    ...(withheldImages(post) as T),
-    author: authors.get(post.id) ?? null,
-  }));
+
+  return posts.map((post) => {
+    const sanitized = withheldImages(post);
+    const sanitizedContent = stringSchema.safeParse(sanitized.content);
+
+    return {
+      ...post,
+      ...sanitized,
+      id: post.id,
+      title: post.title,
+      content: sanitizedContent.success ? sanitizedContent.data : post.content,
+      post_type: post.post_type,
+      status: post.status,
+      review_state: parseReviewState(post.review_state),
+      review_reason: post.review_reason,
+      content_version: post.content_version,
+      worker_withheld: post.worker_withheld,
+      ministry_assignment_id: post.ministry_assignment_id,
+      visibility: post.visibility,
+      created_at: post.created_at,
+      like_count: post.like_count,
+      prayer_count: post.prayer_count,
+      fires_count: post.fires_count,
+      comment_count: post.comment_count,
+      author: authors.get(post.id) ?? null,
+    };
+  });
 }
 
 const listOf = (value: string | null) =>
@@ -61,8 +123,8 @@ const listOf = (value: string | null) =>
 export const GET = withOperation(
   async ({ auth: ctx, request, sessionClient }) => {
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get("limit") || "50");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const limit = Number.parseInt(searchParams.get("limit") || "50", 10);
+    const offset = Number.parseInt(searchParams.get("offset") || "0", 10);
     const statuses = listOf(searchParams.get("status"));
     const reviewStates = listOf(searchParams.get("reviewState"));
     const visibility = searchParams.get("visibility");
@@ -75,27 +137,51 @@ export const GET = withOperation(
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
 
-    if (statuses.length === 1) query = query.eq("status", statuses[0]!);
-    else if (statuses.length > 1) query = query.in("status", statuses);
-    if (reviewStates.length === 1)
-      query = query.eq("review_state", reviewStates[0]!);
-    else if (reviewStates.length > 1)
+    const [singleStatus] = statuses;
+
+    if (statuses.length === 1 && singleStatus !== undefined) {
+      query = query.eq("status", singleStatus);
+    } else if (statuses.length > 1) {
+      query = query.in("status", statuses);
+    }
+
+    const [singleReviewState] = reviewStates;
+
+    if (reviewStates.length === 1 && singleReviewState !== undefined) {
+      query = query.eq("review_state", singleReviewState);
+    } else if (reviewStates.length > 1) {
       query = query.in("review_state", reviewStates);
-    if (visibility) query = query.eq("visibility", visibility);
-    if (postType) query = query.eq("post_type", postType);
+    }
+
+    if (visibility) {
+      query = query.eq("visibility", visibility);
+    }
+
+    if (postType) {
+      query = query.eq("post_type", postType);
+    }
 
     const { data: posts, error, count: filteredCount } = await query;
-    if (error)
-      return NextResponse.json({ error: error.message }, { status: 500 });
 
-    const counted = (column?: string, value?: string) => {
+    if (error) {
+      logApiError("admin.posts.list", error);
+
+      return toErrorResponse(error);
+    }
+
+    const counted = (column?: "status" | "review_state", value?: string) => {
       let count = sessionClient
         .from("posts")
         .select("*", { count: "exact", head: true })
         .eq("tenant_id", ctx.tenantId);
-      if (column && value) count = count.eq(column, value);
+
+      if (column && value) {
+        count = count.eq(column, value);
+      }
+
       return count;
     };
+
     const flagged = await counted("status", "flagged");
     const hidden = await counted("status", "hidden");
     const total = await counted();
@@ -103,8 +189,16 @@ export const GET = withOperation(
 
     const countError =
       flagged.error ?? hidden.error ?? total.error ?? waiting.error;
-    if (countError)
-      return NextResponse.json({ error: countError.message }, { status: 500 });
+
+    if (countError) {
+      logApiError("admin.posts.counts", countError);
+
+      return NextResponse.json(
+        { error: "Post counts unavailable" },
+        { status: 500 },
+      );
+    }
+
     if (
       filteredCount === null ||
       flagged.count === null ||
@@ -117,13 +211,11 @@ export const GET = withOperation(
         { status: 500 },
       );
     }
+
     return NextResponse.json(
       {
         total: filteredCount,
-        posts: await withStaffPostAuthors(
-          sessionClient,
-          (posts ?? []) as unknown as ModerationPostRow[],
-        ),
+        posts: await withStaffPostAuthors(sessionClient, posts ?? []),
         stats: {
           total: total.count,
           flagged: flagged.count,

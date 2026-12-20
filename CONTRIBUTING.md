@@ -31,17 +31,24 @@ without repairing it. Setup does not start an issue trial.
 - **Base branch:** branch from and open normal pull requests to `develop`.
   `production` is updated only through the intentional release workflow, and
   the canonical repository has no `main` branch; do not create or target one.
-- **Package manager:** `bun` pinned via `package.json#packageManager` and `.bun-version` (currently `bun@1.4.3`). `bun run setup` and `scripts/setup/*` call `bun run verify:bun-version` so a mismatched local Bun fails fast with upgrade instructions. Apps still run on Node.js via Next.js; Bun is the package manager and script runner, not a replacement Node runtime. Do not set `bunVersion` in app `vercel.json` files.
-- **TypeScript:** application and shared-package checks use local TypeScript 7.
-  The root TypeScript 6 package intentionally supplies the JavaScript API for
-  ESLint/AST tooling and the legacy editor SDK. Root fixture commands use the
-  explicit native alias. See the [compiler ownership guide](docs/guides/typescript-6-readiness.md)
+- **Package manager:** `bun` pinned via `package.json#packageManager` and `.bun-version` (currently `bun@1.5.0`). After moving an existing checkout to a new Bun, delete `node_modules/.vite`, `node_modules/.vite-temp` and `node_modules/.vitest-cache` (or reinstall into an empty `node_modules`): Bun 1.5 renames the store's peer-variant folders, and Vitest's old caches still point at the 1.4 ones ("Vitest failed to find the runner"). `bun run setup` and `scripts/setup/*` call `bun run verify:bun-version` so a mismatched local Bun fails fast with upgrade instructions. Apps still run on Node.js via Next.js; Bun is the package manager and script runner, not a replacement Node runtime. Do not set `bunVersion` in app `vercel.json` files.
+- **TypeScript:** every type-check gate (the workspaces, the root programs and
+  the Base UI fixture) runs tsrs, the Rust port of the pinned TypeScript 7,
+  through `tooling/quality/typecheck.mts`; Next builds and editors use each
+  workspace's TypeScript 7. The root TypeScript 6 package intentionally
+  supplies the JavaScript API for ESLint/AST tooling and the legacy editor SDK.
+  See the [compiler ownership guide](docs/guides/typescript-6-readiness.md)
   before changing compiler dependencies or editor settings.
 - **Unit coverage:** `bun run test:unit` uses the exact-version supported Vitest V8
   provider. Reports measure imported source under configured filters; zero or
   stale totals are not coverage. Keep ESM configuration in `vitest.config.mts`
   and preserve importer-aware aliases, isolation and fixture behavior. See the
   [tooling qualification record](docs/maintenance/modernization/development-tools.md).
+- **Lint and formatting:** From the root, use `bun run lint:fast -- <paths>`
+  for untyped Oxlint feedback and `bun run format:check <paths>` for Oxfmt.
+  `bun run lint` covers typed Oxlint plus all three ESLint bridges. See the
+  [quality rulebook](docs/ai/rules/code-quality.md) for Core's Ultracite
+  policy, editor setup and fixes that need manual review.
 - **UI lint:** use `bun run lint:ui <repo-relative-path>` during iteration.
   Follow the [canonical workflow](docs/ai/skills/moai-library-shadcn/references/design-system-lint.md)
   for raw findings, shared-consumer checks, exceptions, and legacy debt.
@@ -80,12 +87,12 @@ without repairing it. Setup does not start an issue trial.
   commands are documented in `docs/ci.md`). A push to `production` and the
   factory's publish step run it; it is not required before a pull request.
 - **Push gate:** `git push` runs the fast profile
-  (`bun run ci:preflight -- --fast`): formatting of changed files, affected
-  lint and typecheck, and the verifiers whose inputs changed. The unit,
+  (`bun run ci:preflight -- --fast`): formatting of changed files, repository
+  lint, affected typechecks, and the verifiers whose inputs changed. The unit,
   acceptance and build stages are required CI's.
-- **Agent edit hook:** Claude Code, Codex and Cursor format and lint each file
-  an agent edits through `scripts/agent-hooks/after-edit.mjs`; it reports
-  lint problems instead of fixing them. Codex runs it
+- **Agent edit hook:** Claude Code, Codex and Cursor register
+  `scripts/agent-hooks/after-edit.mjs` for formatting and untyped JS/TS
+  lint feedback on eligible edits. It applies no lint fixes. Codex runs it
   after you trust it once with `/hooks`. Set `ASYM_EDIT_HOOK=format` to skip
   its lint step on a slow machine, or `off` to skip it.
 - **Font asset changes:** run `bun run verify:fonts:offline` in Linux/WSL with

@@ -10,10 +10,12 @@ const load = () => import("./disposable-cluster");
 
 function client() {
   const sent: string[] = [];
+
   return {
     sent,
     query: vi.fn(async (text: string) => {
       sent.push(text);
+
       return { rows: [] };
     }),
     escapeLiteral: (value: string) => `'${value.replaceAll("'", "''")}'`,
@@ -30,7 +32,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
     async (adminUrl) => {
       const { setDisposableRolePassword } = await load();
       const sql = client();
-      const requireDisposable = vi.fn();
+      const requireDisposable = vi.fn<() => void>();
       await expect(
         setDisposableRolePassword({
           adminUrl,
@@ -48,9 +50,11 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
   it("refuses a loopback database without the disposable mark, and sends no ALTER ROLE", async () => {
     const { setDisposableRolePassword } = await load();
     const sql = client();
+
     const requireDisposable = vi.fn(() => {
       throw new Error("refusing to change a role of: no environment marker");
     });
+
     await expect(
       setDisposableRolePassword({
         adminUrl: LOOPBACK,
@@ -69,7 +73,8 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
   it("sets, then clears, the password on a loopback database marked disposable", async () => {
     const { setDisposableRolePassword } = await load();
     const sql = client();
-    const requireDisposable = vi.fn(() => ({ ok: true, kind: "disposable" }));
+    const requireDisposable = vi.fn<() => void>();
+
     for (const password of ["a".repeat(48), null]) {
       await setDisposableRolePassword({
         adminUrl: LOOPBACK,
@@ -79,6 +84,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
         requireDisposable,
       });
     }
+
     expect(sql.sent).toEqual([
       `ALTER ROLE cms_runtime PASSWORD '${"a".repeat(48)}'`,
       "ALTER ROLE cms_runtime PASSWORD NULL",
@@ -95,7 +101,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
         client: sql,
         role: "cms_runtime; DROP ROLE postgres",
         password: null,
-        requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+        requireDisposable: vi.fn<() => void>(),
       }),
     ).rejects.toThrow(/plain role name/);
     expect(sql.sent).toEqual([]);
@@ -104,7 +110,8 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
 
 describe("#2839's last comment, items 1 and 2 (WP6 rest, pull request 2): every suite that sets a CMS role's password does it through the guard, and says it needs a cluster of its own", () => {
   const read = (file: string) =>
-    readFileSync(path.join(process.cwd(), file), "utf8");
+    readFileSync(path.join(process.cwd(), file), "utf-8");
+
   const suites = [
     "tests/unit/cms/cms-database-roles.realstack.test.ts",
     "tests/unit/acceptance/issue-2679/site-presentations.realstack.acceptance.test.ts",

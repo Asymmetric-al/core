@@ -86,21 +86,35 @@ const ADAPTER_LINKS = {
 
 /** The leading text of a string a node always starts with, when it is static. */
 function staticPrefix(node) {
-  if (!node) return null;
+  if (!node) {
+    return null;
+  }
+
   switch (node.type) {
-    case "Literal":
+    case "Literal": {
       return typeof node.value === "string" ? node.value : null;
-    case "TemplateLiteral":
+    }
+
+    case "TemplateLiteral": {
       return node.quasis[0]?.value.cooked ?? null;
-    case "BinaryExpression":
+    }
+
+    case "BinaryExpression": {
       return node.operator === "+" ? staticPrefix(node.left) : null;
-    case "JSXExpressionContainer":
+    }
+
+    case "JSXExpressionContainer": {
       return staticPrefix(node.expression);
+    }
+
     case "TSAsExpression":
-    case "TSSatisfiesExpression":
+    case "TSSatisfiesExpression": {
       return staticPrefix(node.expression);
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -111,6 +125,7 @@ function isInternalAbsolute(prefix) {
 
 function moduleOf(node) {
   const value = staticPrefix(node);
+
   return value === NEXT_LINK || value === NEXT_NAVIGATION ? value : null;
 }
 
@@ -119,49 +134,73 @@ function withoutExtension(file) {
 }
 
 function memberName(node) {
-  if (!node || node.type !== "MemberExpression") return null;
+  if (!node || node.type !== "MemberExpression") {
+    return null;
+  }
+
   if (!node.computed && node.property.type === "Identifier") {
     return node.property.name;
   }
+
   return node.computed && node.property.type === "Literal"
     ? String(node.property.value)
     : null;
 }
 
 function namesOrganization(node) {
-  if (!node) return false;
+  if (!node) {
+    return false;
+  }
+
   switch (node.type) {
-    case "Identifier":
+    case "Identifier": {
       return NAMES_ORGANIZATION.test(node.name);
-    case "MemberExpression":
+    }
+
+    case "MemberExpression": {
       return NAMES_ORGANIZATION.test(memberName(node) ?? "");
+    }
+
     case "TSAsExpression":
     case "TSNonNullExpression":
-    case "TSSatisfiesExpression":
+    case "TSSatisfiesExpression": {
       return namesOrganization(node.expression);
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
 function namesOrganizationId(node) {
-  if (!node) return false;
+  if (!node) {
+    return false;
+  }
+
   switch (node.type) {
-    case "Identifier":
+    case "Identifier": {
       return NAMES_ORGANIZATION_ID.test(node.name);
+    }
+
     case "MemberExpression": {
       const name = memberName(node) ?? "";
+
       return (
         NAMES_ORGANIZATION_ID.test(name) ||
         (/^id$/i.test(name) && namesOrganization(node.object))
       );
     }
+
     case "TSAsExpression":
     case "TSNonNullExpression":
-    case "TSSatisfiesExpression":
+    case "TSSatisfiesExpression": {
       return namesOrganizationId(node.expression);
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -173,9 +212,11 @@ function firstOperand(node) {
 
 function secondOperand(chain) {
   let node = chain;
+
   while (node.left.type === "BinaryExpression" && node.left.operator === "+") {
     node = node.left;
   }
+
   return node.right;
 }
 
@@ -219,21 +260,27 @@ const noPrefixlessNavigation = {
   },
   create(context) {
     const sourceCode = context.sourceCode;
+
     const relativeFile = path
       .relative(repositoryRoot, context.filename)
       .split(path.sep)
       .join("/");
-    const allowedIdFunctions = OFF_MODE_ID_SITES.filter(
-      ([file]) => file === relativeFile,
-    ).map(([, name]) => name);
+
+    const allowedIdFunctions = OFF_MODE_ID_SITES.flatMap(([file, name]) =>
+      file === relativeFile ? [name] : [],
+    );
 
     function isOffModeIdSite(node) {
-      if (allowedIdFunctions.length === 0) return false;
+      if (allowedIdFunctions.length === 0) {
+        return false;
+      }
+
       for (const ancestor of sourceCode.getAncestors(node).reverse()) {
         if (ancestor.type === "FunctionDeclaration" && ancestor.id) {
           return allowedIdFunctions.includes(ancestor.id.name);
         }
       }
+
       return false;
     }
 
@@ -242,31 +289,47 @@ const noPrefixlessNavigation = {
         context.report({ node, messageId: "organizationId" });
       }
     }
+
     // Local names bound to TenantLink, so `import { TenantLink as Link }` is
     // recognized as the helper.
     const tenantLinkNames = new Set(["TenantLink"]);
+
     const adapterLinks = new Set(
       (context.options[0]?.adapterLinks ?? []).map(withoutExtension),
     );
 
     /** Whether `source`, as imported here, is a module whose Link is the helper's. */
     function isAdapterLinkModule(source) {
-      if (adapterLinks.has(source)) return true;
-      if (!source.startsWith(".")) return false;
+      if (adapterLinks.has(source)) {
+        return true;
+      }
+
+      if (!source.startsWith(".")) {
+        return false;
+      }
+
       const resolved = path.resolve(path.dirname(context.filename), source);
+
       return adapterLinks.has(withoutExtension(resolved));
     }
 
     function isGlobalLocation(node) {
       if (node.type === "Identifier" && node.name === "location") {
         let scope = sourceCode.getScope(node);
+
         while (scope) {
           const variable = scope.set.get("location");
-          if (variable && variable.defs.length > 0) return false;
+
+          if (variable && variable.defs.length > 0) {
+            return false;
+          }
+
           scope = scope.upper;
         }
+
         return true;
       }
+
       return (
         node.type === "MemberExpression" &&
         memberName(node) === "location" &&
@@ -281,15 +344,19 @@ const noPrefixlessNavigation = {
     /** The initializers of the local variable an identifier names. */
     function initializersOf(node) {
       let scope = sourceCode.getScope(node);
+
       while (scope) {
         const variable = scope.set.get(node.name);
+
         if (variable) {
           return variable.defs
             .filter((def) => def.node.type === "VariableDeclarator")
             .map((def) => def.node.init);
         }
+
         scope = scope.upper;
       }
+
       return [];
     }
 
@@ -302,66 +369,109 @@ const noPrefixlessNavigation = {
      * an origin read from the location does not carry the path.
      */
     function pathFromLocation(node, depth = 0) {
-      if (!node || depth > 3) return false;
+      if (!node || depth > 3) {
+        return false;
+      }
+
       switch (node.type) {
         case "TSAsExpression":
         case "TSSatisfiesExpression":
-        case "TSNonNullExpression":
+        case "TSNonNullExpression": {
           return pathFromLocation(node.expression, depth);
-        case "TemplateLiteral":
+        }
+
+        case "TemplateLiteral": {
           return (
             node.quasis[0]?.value.cooked === "" &&
             pathFromLocation(node.expressions[0], depth)
           );
-        case "BinaryExpression":
+        }
+
+        case "BinaryExpression": {
           return node.operator === "+" && pathFromLocation(node.left, depth);
-        case "NewExpression":
+        }
+
+        case "NewExpression": {
           return (
             node.callee.type === "Identifier" &&
             node.callee.name === "URL" &&
             pathFromLocation(node.arguments[0], depth)
           );
-        case "CallExpression":
+        }
+
+        case "CallExpression": {
           // `url.toString()`, `String(url)`
           if (memberName(node.callee) === "toString") {
             return pathFromLocation(node.callee.object, depth);
           }
+
           return (
             node.callee.type === "Identifier" &&
             node.callee.name === "String" &&
             pathFromLocation(node.arguments[0], depth)
           );
-        case "MemberExpression":
-          if (isGlobalLocation(node)) return true;
+        }
+
+        case "MemberExpression": {
+          if (isGlobalLocation(node)) {
+            return true;
+          }
+
           return (
             ["href", "pathname"].includes(memberName(node)) &&
             pathFromLocation(node.object, depth)
           );
-        case "Identifier":
-          if (isGlobalLocation(node)) return true;
+        }
+
+        case "Identifier": {
+          if (isGlobalLocation(node)) {
+            return true;
+          }
+
           // One step through a local variable: const url = new URL(location.href)
           return initializersOf(node).some((init) =>
             pathFromLocation(init, depth + 1),
           );
-        default:
+        }
+
+        default: {
           return false;
+        }
       }
     }
 
     /** Whether a history write's address keeps the document's prefix. */
     function keepsAddress(url) {
-      if (!url) return true;
-      if (url.type === "Literal" && url.value == null) return true;
-      if (url.type === "Identifier" && url.name === "undefined") return true;
+      if (!url) {
+        return true;
+      }
+
+      if (
+        url.type === "Literal" &&
+        (url.value === null || url.value === undefined)
+      ) {
+        return true;
+      }
+
+      if (url.type === "Identifier" && url.name === "undefined") {
+        return true;
+      }
+
       // Either address may be written: each must keep the prefix.
       if (url.type === "ConditionalExpression") {
         return keepsAddress(url.consequent) && keepsAddress(url.alternate);
       }
+
       if (url.type === "LogicalExpression") {
         return keepsAddress(url.left) && keepsAddress(url.right);
       }
+
       const prefix = staticPrefix(url);
-      if (typeof prefix === "string" && /^[?#]/.test(prefix)) return true;
+
+      if (typeof prefix === "string" && /^[?#]/.test(prefix)) {
+        return true;
+      }
+
       if (
         url.type === "CallExpression" &&
         url.callee.type === "Identifier" &&
@@ -369,6 +479,7 @@ const noPrefixlessNavigation = {
       ) {
         return true;
       }
+
       return pathFromLocation(url);
     }
 
@@ -376,21 +487,33 @@ const noPrefixlessNavigation = {
       if (node.type === "Identifier") {
         // An alias: const h = window.history
         const inits = initializersOf(node);
+
         if (inits.length > 0) {
           return (
             depth < 2 &&
             inits.some((init) => init && isGlobalHistory(init, depth + 1))
           );
         }
-        if (node.name !== "history") return false;
+
+        if (node.name !== "history") {
+          return false;
+        }
+
         let scope = sourceCode.getScope(node);
+
         while (scope) {
           const variable = scope.set.get("history");
-          if (variable && variable.defs.length > 0) return false;
+
+          if (variable && variable.defs.length > 0) {
+            return false;
+          }
+
           scope = scope.upper;
         }
+
         return true;
       }
+
       return (
         node.type === "MemberExpression" &&
         memberName(node) === "history" &&
@@ -401,7 +524,11 @@ const noPrefixlessNavigation = {
 
     function reportNavigationName(node, name) {
       const banned = BANNED_NAVIGATION[name];
-      if (!banned) return;
+
+      if (!banned) {
+        return;
+      }
+
       context.report({
         node,
         messageId: "navigation",
@@ -419,7 +546,10 @@ const noPrefixlessNavigation = {
         }
       },
       BinaryExpression(node) {
-        if (node.operator !== "+") return;
+        if (node.operator !== "+") {
+          return;
+        }
+
         if (
           node.parent.type === "BinaryExpression" &&
           node.parent.operator === "+" &&
@@ -427,7 +557,9 @@ const noPrefixlessNavigation = {
         ) {
           return;
         }
+
         const first = firstOperand(node);
+
         if (
           first.type === "Literal" &&
           first.value === "/" &&
@@ -438,6 +570,7 @@ const noPrefixlessNavigation = {
       },
       ImportDeclaration(node) {
         const source = node.source.value;
+
         if (source === NAVIGATION_MODULE) {
           for (const specifier of node.specifiers) {
             if (
@@ -447,8 +580,10 @@ const noPrefixlessNavigation = {
               tenantLinkNames.add(specifier.local.name);
             }
           }
+
           return;
         }
+
         if (isAdapterLinkModule(source)) {
           for (const specifier of node.specifiers) {
             if (
@@ -458,22 +593,34 @@ const noPrefixlessNavigation = {
               tenantLinkNames.add(specifier.local.name);
             }
           }
+
           return;
         }
-        if (node.importKind === "type") return;
+
+        if (node.importKind === "type") {
+          return;
+        }
+
         if (source === NEXT_LINK) {
           context.report({ node, messageId: "link" });
+
           return;
         }
+
         if (source === NEXT_FORM) {
           context.report({
             node,
             messageId: "form",
             data: { what: "next/form" },
           });
+
           return;
         }
-        if (source !== NEXT_NAVIGATION) return;
+
+        if (source !== NEXT_NAVIGATION) {
+          return;
+        }
+
         for (const specifier of node.specifiers) {
           if (specifier.type === "ImportNamespaceSpecifier") {
             context.report({
@@ -491,6 +638,7 @@ const noPrefixlessNavigation = {
       },
       ExportAllDeclaration(node) {
         const source = moduleOf(node.source);
+
         if (source && node.exportKind !== "type") {
           context.report({
             node,
@@ -501,21 +649,28 @@ const noPrefixlessNavigation = {
       },
       ExportNamedDeclaration(node) {
         const source = moduleOf(node.source);
-        if (!source || node.exportKind === "type") return;
+
+        if (!source || node.exportKind === "type") {
+          return;
+        }
+
         if (source === NEXT_LINK) {
           context.report({
             node,
             messageId: "reexport",
             data: { module: source },
           });
+
           return;
         }
+
         for (const specifier of node.specifiers) {
           reportNavigationName(specifier, specifier.local.name);
         }
       },
       ImportExpression(node) {
         const source = moduleOf(node.source);
+
         if (source) {
           context.report({
             node,
@@ -530,6 +685,7 @@ const noPrefixlessNavigation = {
           node.callee.name === "require"
         ) {
           const source = moduleOf(node.arguments[0]);
+
           if (source) {
             context.report({
               node,
@@ -537,8 +693,10 @@ const noPrefixlessNavigation = {
               data: { module: source },
             });
           }
+
           return;
         }
+
         // history.pushState(state, "", url), window.history.replaceState(...)
         if (
           node.callee.type === "MemberExpression" &&
@@ -548,8 +706,10 @@ const noPrefixlessNavigation = {
           if (!keepsAddress(node.arguments[2])) {
             context.report({ node, messageId: "history" });
           }
+
           return;
         }
+
         // location.assign("/x"), window.location.replace("/x")
         if (
           node.callee.type === "MemberExpression" &&
@@ -561,11 +721,14 @@ const noPrefixlessNavigation = {
       },
       AssignmentExpression(node) {
         const target = node.left;
+
         // window.location = "/x"
         if (isGlobalLocation(target)) {
           context.report({ node, messageId: "location" });
+
           return;
         }
+
         // window.location.href = "/x", location.pathname = "/x"
         if (
           target.type === "MemberExpression" &&
@@ -595,6 +758,7 @@ const noPrefixlessNavigation = {
               attribute.name.type === "JSXIdentifier" &&
               attribute.name.name === "action",
           );
+
           if (action && isInternalAbsolute(staticPrefix(action.value))) {
             context.report({
               node: action,
@@ -602,21 +766,35 @@ const noPrefixlessNavigation = {
               data: { what: "<form action>" },
             });
           }
+
           return;
         }
+
         const href = node.attributes.find(
           (attribute) =>
             attribute.type === "JSXAttribute" &&
             attribute.name.type === "JSXIdentifier" &&
             attribute.name.name === "href",
         );
-        if (!href || !isInternalAbsolute(staticPrefix(href.value))) return;
+
+        if (!href || !isInternalAbsolute(staticPrefix(href.value))) {
+          return;
+        }
+
         const element = sourceCode.getText(node.name);
+
         // Intrinsic elements other than <a> carry asset hrefs (<link>, <use>).
         const intrinsic =
           node.name.type === "JSXIdentifier" && /^[a-z]/.test(node.name.name);
-        if (intrinsic && node.name.name !== "a") return;
-        if (tenantLinkNames.has(element)) return;
+
+        if (intrinsic && node.name.name !== "a") {
+          return;
+        }
+
+        if (tenantLinkNames.has(element)) {
+          return;
+        }
+
         // `render={<TenantLink … />}`: the helper renders the address.
         const rendersThrough = node.attributes.some(
           (attribute) =>
@@ -624,7 +802,11 @@ const noPrefixlessNavigation = {
             attribute.name.type === "JSXIdentifier" &&
             attribute.name.name === "render",
         );
-        if (rendersThrough) return;
+
+        if (rendersThrough) {
+          return;
+        }
+
         context.report({ node: href, messageId: "href", data: { element } });
       },
     };
@@ -634,21 +816,30 @@ const noPrefixlessNavigation = {
 /** Whether a function parameter names the tenant: `tenantId`, `{ tenantId }`. */
 function paramNamesTenant(param) {
   switch (param.type) {
-    case "Identifier":
+    case "Identifier": {
       return /tenant/i.test(param.name);
-    case "AssignmentPattern":
+    }
+
+    case "AssignmentPattern": {
       return paramNamesTenant(param.left);
-    case "TSParameterProperty":
+    }
+
+    case "TSParameterProperty": {
       return paramNamesTenant(param.parameter);
-    case "ObjectPattern":
+    }
+
+    case "ObjectPattern": {
       return param.properties.some(
         (property) =>
           property.type === "Property" &&
           property.key.type === "Identifier" &&
           /tenant/i.test(property.key.name),
       );
-    default:
+    }
+
+    default: {
       return false;
+    }
   }
 }
 
@@ -689,19 +880,29 @@ const noTenantlessCache = {
   },
   create(context) {
     const readsTakeTenant = context.options[0]?.readsTakeTenant === true;
+
     function checkFunction(node) {
-      if (node.body?.type !== "BlockStatement") return;
+      if (node.body?.type !== "BlockStatement") {
+        return;
+      }
+
       const directive = cacheDirectiveIn(node.body.body);
-      if (!directive) return;
+
+      if (!directive) {
+        return;
+      }
+
       if (!readsTakeTenant) {
         context.report({ node: directive, messageId: "page" });
       } else if (!node.params.some(paramNamesTenant)) {
         context.report({ node: directive, messageId: "noTenant" });
       }
     }
+
     return {
       Program(node) {
         const directive = cacheDirectiveIn(node.body);
+
         if (directive) {
           context.report({
             node: directive,
@@ -727,42 +928,55 @@ export const tenantNavigationPlugin = {
 /**
  * Flat-config entries for one workspace (from its own eslint.config.mjs), or
  * for every covered workspace (from the root config).
+ *
+ * @param {{ workspace?: string, rootDir?: string }} [options] The one workspace
+ *   to configure, and the checkout its adapter links resolve in.
  */
 export function tenantNavigationConfig({
   workspace,
   rootDir = repositoryRoot,
 } = {}) {
   const scopes = workspace ? [workspace] : Object.keys(tenantNavigationScopes);
+
   return scopes.map((scope) => {
     if (!(scope in tenantNavigationScopes)) {
       throw new Error(`tenantNavigationConfig: unknown workspace ${scope}`);
     }
+
     const helpers = tenantNavigationScopes[scope];
+
     const adapterLinks = (ADAPTER_LINKS[scope] ?? []).map((entry) =>
       entry.startsWith("@") ? entry : path.join(rootDir, scope, entry),
     );
-    return {
+
+    const rules = {
+      "tenant-navigation/no-prefixless-navigation": [
+        "error",
+        ...(adapterLinks.length > 0 ? [{ adapterLinks }] : []),
+      ],
+    };
+
+    // The reads in packages/api take the tenant; the apps and the shared
+    // UI cache nothing themselves. Auth and database hold no reads.
+    if (scope !== "packages/auth" && scope !== "packages/database") {
+      rules["tenant-navigation/no-tenantless-cache"] = [
+        "error",
+        { readsTakeTenant: scope === "packages/api" },
+      ];
+    }
+
+    const config = {
       name: `core/tenant-navigation/${scope}`,
       basePath: path.join(rootDir, scope),
       files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-      ...(helpers.length > 0 ? { ignores: helpers } : {}),
       plugins: { "tenant-navigation": tenantNavigationPlugin },
-      rules: {
-        "tenant-navigation/no-prefixless-navigation": [
-          "error",
-          ...(adapterLinks.length > 0 ? [{ adapterLinks }] : []),
-        ],
-        // The reads in packages/api take the tenant; the apps and the shared
-        // UI cache nothing themselves. Auth and database hold no reads.
-        ...(scope === "packages/auth" || scope === "packages/database"
-          ? {}
-          : {
-              "tenant-navigation/no-tenantless-cache": [
-                "error",
-                { readsTakeTenant: scope === "packages/api" },
-              ],
-            }),
-      },
+      rules,
     };
+
+    if (helpers.length > 0) {
+      config.ignores = helpers;
+    }
+
+    return config;
   });
 }

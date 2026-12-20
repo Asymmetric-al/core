@@ -2,25 +2,32 @@ import {
   STAFF_ACTIVITY_HEADER,
   STAFF_ACTIVITY_PATH,
   staffDeadlinesOf,
-  type StaffDeadlines,
 } from "@asym/database/session-activity";
+import type { StaffDeadlines } from "@asym/database/session-activity";
 import {
   isLoopbackHost,
   SESSION_CACHE_HEADERS,
   sessionCookieClears,
-  type SessionCookiePolicy,
 } from "@asym/database/session-cookie";
-import { NextResponse, type NextRequest } from "next/server";
+import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
+import { isObjectValue, isText } from "./guards";
 import { requestOrigin } from "./request-headers";
 
 interface Rpc {
-  rpc(
+  rpc: (
     name: "check_staff_session",
     args: { p_tenant_id: string | null; p_touch?: boolean },
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
+
+type StaffSessionClient = SupabaseClient<Database> | Rpc;
 
 export type ActiveStaffSession = {
   state: "active";
@@ -35,58 +42,88 @@ export type StaffSessionState =
   | ActiveStaffSession;
 
 export function isActivitySignal(request: Request, pathname: string): boolean {
-  if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH)
+  if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH) {
     return false;
+  }
+
   const { headers } = request;
-  if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") return false;
+
+  if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") {
+    return false;
+  }
+
   const expected = requestOrigin(request);
-  if (!expected) return false;
+
+  if (!expected) {
+    return false;
+  }
+
   const origin = headers.get("origin");
   const site = headers.get("sec-fetch-site");
-  if (site !== null)
+
+  if (site !== null) {
     return site === "same-origin" && (origin === null || origin === expected);
+  }
+
   return origin === expected;
 }
 
 export async function readStaffSession(
-  client: Rpc,
+  client: StaffSessionClient,
   tenantId: string | null,
   touch = false,
 ): Promise<StaffSessionState> {
   try {
-    const { data, error } = await client.rpc("check_staff_session", {
-      p_tenant_id: tenantId,
-      p_touch: touch,
-    });
-    if (!error && data && typeof data === "object" && "state" in data) {
-      if (
-        data.state === "expired" ||
-        data.state === "forbidden" ||
-        data.state === "unrestricted"
-      )
-        return { state: data.state };
-      if (
-        data.state === "active" &&
-        "user_id" in data &&
-        typeof data.user_id === "string" &&
-        "session_id" in data &&
-        typeof data.session_id === "string"
-      ) {
-        const proof = "proof" in data ? data.proof : null;
-        return {
-          state: "active",
-          userId: data.user_id,
-          sessionId: data.session_id,
-          proof: typeof proof === "string" ? proof : null,
-          deadlines: staffDeadlinesOf({
-            idleEndsAt: "idle_ends_at" in data ? data.idle_ends_at : null,
-            endsAt: "ends_at" in data ? data.ends_at : null,
-            checkedAt: "checked_at" in data ? data.checked_at : null,
+    const { data, error } = await ("from" in client
+      ? client.rpc(
+          "check_staff_session",
+          rpcArgs("check_staff_session", {
+            p_tenant_id: tenantId,
+            p_touch: touch,
           }),
-        };
-      }
+        )
+      : client.rpc("check_staff_session", {
+          p_tenant_id: tenantId,
+          p_touch: touch,
+        }));
+
+    if (Boolean(error) || !isObjectValue(data) || !("state" in data)) {
+      return { state: "unavailable" };
     }
-  } catch {}
+
+    if (
+      data.state === "expired" ||
+      data.state === "forbidden" ||
+      data.state === "unrestricted"
+    ) {
+      return { state: data.state };
+    }
+
+    if (
+      data.state === "active" &&
+      "user_id" in data &&
+      isText(data.user_id) &&
+      "session_id" in data &&
+      isText(data.session_id)
+    ) {
+      const proof = "proof" in data ? data.proof : null;
+
+      return {
+        state: "active",
+        userId: data.user_id,
+        sessionId: data.session_id,
+        proof: isText(proof) ? proof : null,
+        deadlines: staffDeadlinesOf({
+          idleEndsAt: "idle_ends_at" in data ? data.idle_ends_at : null,
+          endsAt: "ends_at" in data ? data.ends_at : null,
+          checkedAt: "checked_at" in data ? data.checked_at : null,
+        }),
+      };
+    }
+  } catch {
+    return { state: "unavailable" };
+  }
+
   return { state: "unavailable" };
 }
 
@@ -102,13 +139,16 @@ export function isStaffExpiryRedirect(response: Response): boolean {
 
 function loginLocation(request: NextRequest): URL {
   const host = request.headers.get("host") ?? request.nextUrl.host;
+
   if (isCoreSessionHost(host)) {
     const scheme = isLoopbackHost(host) ? request.nextUrl.protocol : "https:";
+
     return new URL(
       `${request.nextUrl.basePath || ""}/login`,
       `${scheme}//${host}`,
     );
   }
+
   return new URL("https://admin.asymmetric.al/login");
 }
 
@@ -119,22 +159,43 @@ export function sessionUnavailable(): NextResponse {
   );
 }
 
+async function endedQuietly(
+  endSession: () => Promise<{ error: unknown }>,
+): Promise<boolean> {
+  try {
+    await endSession();
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function staffSessionRefusal(
   request: NextRequest,
-  client: Rpc,
+  client: StaffSessionClient,
   options: {
     api: boolean;
     policy: SessionCookiePolicy;
     touch: boolean;
-    endSession?: () => Promise<unknown>;
+    endSession?: () => Promise<{ error: unknown }>;
     onActive?: (session: ActiveStaffSession) => void;
   },
 ): Promise<NextResponse | null> {
   const decision = await readStaffSession(client, null, options.touch);
-  if (decision.state === "active") options.onActive?.(decision);
-  if (decision.state === "active" || decision.state === "unrestricted")
+
+  if (decision.state === "active") {
+    options.onActive?.(decision);
+  }
+
+  if (decision.state === "active" || decision.state === "unrestricted") {
     return null;
-  if (decision.state === "unavailable") return sessionUnavailable();
+  }
+
+  if (decision.state === "unavailable") {
+    return sessionUnavailable();
+  }
+
   const response = options.api
     ? NextResponse.json(
         { code: "SESSION_EXPIRED", error: "Sign in again." },
@@ -144,17 +205,23 @@ export async function staffSessionRefusal(
         status: 307,
         headers: SESSION_CACHE_HEADERS,
       });
-  if (!options.api) expiryRedirects.add(response);
+
+  if (!options.api) {
+    expiryRedirects.add(response);
+  }
+
   if (options.endSession) {
     const clears = sessionCookieClears(
       options.policy,
       request.cookies.getAll(),
     );
-    try {
-      await options.endSession();
-    } catch {}
-    for (const clear of clears)
+
+    await endedQuietly(options.endSession);
+
+    for (const clear of clears) {
       response.cookies.set(clear.name, clear.value, clear.options);
+    }
   }
+
   return response;
 }

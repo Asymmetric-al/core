@@ -11,8 +11,10 @@ import {
 import { after } from "next/server";
 import { z } from "zod";
 
-import { generateProviderToken, type ProviderTokenKind } from "./auth-links";
-import { readAuthSender, type AuthMail, type AuthSender } from "./auth-mail";
+import { generateProviderToken } from "./auth-links";
+import type { ProviderTokenKind } from "./auth-links";
+import { readAuthSender } from "./auth-mail";
+import type { AuthMail, AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import {
   CORE_LINK_GENERATION,
@@ -29,7 +31,12 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { readEntrySite } from "./website-hand-off";
+import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
@@ -37,8 +44,8 @@ import {
   releaseLinkIssuanceLease,
   takeLinkIssuance,
   takeLinkIssuanceLease,
-  type ProtectedSurface,
 } from "../identity/protected-links";
+import type { ProtectedSurface } from "../identity/protected-links";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 const SEND_LEASE_SECONDS = 300;
@@ -50,10 +57,13 @@ const LOOPBACK_NAME = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 export function linkOrigin(host: string): string {
   const port = /:(\d{2,5})$/.exec(host);
   const name = port ? host.slice(0, -port[0].length) : host;
+
   if (LOOPBACK_NAME.test(name) || name.endsWith(".localhost")) {
     const local = process.env.CORE_LOCAL_NAME_PORT?.trim() ?? "";
+
     return `http://${host}${!port && /^\d{2,5}$/.test(local) ? `:${local}` : ""}`;
   }
+
   return `https://${host}`;
 }
 
@@ -78,14 +88,30 @@ interface Refusal {
   error: string;
 }
 
+export interface LinkMail {
+  issueProtectedLink?: typeof issueProtectedLink;
+  authMailConsent: (
+    input: Parameters<typeof authMailConsent>[0],
+  ) => Promise<{ allowed: boolean }>;
+  deliverAuthMail: (
+    request: AuthMailRequest,
+    mail: AuthMail,
+    anchor: AuthMailAnchor,
+  ) => Promise<Pick<MailOutcome, "status">>;
+}
+
+function defaultLinkMail(): LinkMail {
+  return { authMailConsent, deliverAuthMail };
+}
+
 export interface MailedLink {
   kind: "recovery" | "registration";
   tokenKind: ProviderTokenKind;
   lifetimeSeconds: number;
   surfaces: readonly ProtectedSurface[];
   needsEntrySite: boolean;
-  admit(request: LinkRequest): Promise<boolean>;
-  mail(organization: string | null, url: string): AuthMail;
+  admit: (request: LinkRequest) => Promise<boolean>;
+  mail: (organization: string | null, url: string) => AuthMail;
   answers: {
     sent: { ok: true; message: string };
     invalid: Refusal;
@@ -96,40 +122,10 @@ export interface MailedLink {
 const purposeOf = (link: MailedLink) =>
   link.kind === "recovery" ? "auth_recovery" : "auth_registration";
 
-export async function issueMailedLink(
-  request: LinkRequest,
-  link: MailedLink,
-): Promise<string> {
-  if (!request.address) return "no-address";
-  if (
-    !(await takeLinkIssuance(signInAccountKey(request.email), request.address))
-  )
-    return "limited";
-  const consent = await authMailConsent({
-    tenantId: request.tenantId,
-    purpose: purposeOf(link),
-    email: request.email,
-  });
-  if (!consent.allowed) return "suppressed";
-  if (!(await link.admit(request))) return "not-admitted";
-  const lease = await takeLinkIssuanceLease(request.email);
-  if (!lease) return "leased";
-  try {
-    return await issueAndSend(request, link, () =>
-      extendLinkIssuanceLease(request.email, lease, SEND_LEASE_SECONDS),
-    );
-  } finally {
-    try {
-      await releaseLinkIssuanceLease(request.email, lease);
-    } catch {
-      console.error(`[auth] ${link.kind}_lease_not_released`);
-    }
-  }
-}
-
 async function issueAndSend(
   request: LinkRequest,
   link: MailedLink,
+  dispatch: LinkMail,
   holdForSend: () => Promise<boolean>,
 ): Promise<string> {
   const token = await generateProviderToken(
@@ -137,14 +133,25 @@ async function issueAndSend(
     request.email,
     request.visitor,
   );
-  if (token === null) return "no-login";
-  if (token === "unavailable") return "unavailable";
+
+  if (token === null) {
+    return "no-login";
+  }
+
+  if (token === "unavailable") {
+    return "unavailable";
+  }
+
   const { selector, verifier } = newLinkSecrets();
+
   const issuedLink = {
     selector,
     verifierDigest: verifierDigest(selector, verifier),
   };
-  const issued = await issueProtectedLink({
+
+  const issueLink = dispatch.issueProtectedLink ?? issueProtectedLink;
+
+  const issued = await issueLink({
     anchor: request.anchor,
     surface: request.surface,
     kind: link.kind,
@@ -161,13 +168,22 @@ async function issueAndSend(
     }),
     lifetimeSeconds: link.lifetimeSeconds,
   });
-  if (!issued) return "not-issued";
+
+  if (!issued) {
+    return "not-issued";
+  }
+
   const url = `${linkOrigin(issued.host)}${request.basePath}/auth/link/${selector}#v1.${verifier}`;
   let asked = false;
+
   try {
-    if (!(await holdForSend())) return "lease-lost";
+    if (!(await holdForSend())) {
+      return "lease-lost";
+    }
+
     asked = true;
-    const mailed = await deliverAuthMail(
+
+    const mailed = await dispatch.deliverAuthMail(
       {
         tenantId: request.tenantId,
         purpose: purposeOf(link),
@@ -177,11 +193,68 @@ async function issueAndSend(
       link.mail(request.sender.fromName, url),
       { selector },
     );
-    if (mailed.status === "sent") return "sent";
-    if (mailNotSent(mailed)) await endUnsentLink(issuedLink, link.kind);
+
+    if (mailed.status === "sent") {
+      return "sent";
+    }
+
+    if (mailNotSent(mailed)) {
+      await endUnsentLink(issuedLink, link.kind);
+    }
+
     return mailed.status === "suppressed" ? "suppressed" : "send-failed";
   } finally {
-    if (!asked) await endUnsentLink(issuedLink, link.kind);
+    if (!asked) {
+      await endUnsentLink(issuedLink, link.kind);
+    }
+  }
+}
+
+export async function issueMailedLink(
+  request: LinkRequest,
+  link: MailedLink,
+  dispatch: LinkMail = defaultLinkMail(),
+): Promise<string> {
+  if (!request.address) {
+    return "no-address";
+  }
+
+  if (
+    !(await takeLinkIssuance(signInAccountKey(request.email), request.address))
+  ) {
+    return "limited";
+  }
+
+  const consent = await dispatch.authMailConsent({
+    tenantId: request.tenantId,
+    purpose: purposeOf(link),
+    email: request.email,
+  });
+
+  if (!consent.allowed) {
+    return "suppressed";
+  }
+
+  if (!(await link.admit(request))) {
+    return "not-admitted";
+  }
+
+  const lease = await takeLinkIssuanceLease(request.email);
+
+  if (!lease) {
+    return "leased";
+  }
+
+  try {
+    return await issueAndSend(request, link, dispatch, () =>
+      extendLinkIssuanceLease(request.email, lease, SEND_LEASE_SECONDS),
+    );
+  } finally {
+    try {
+      await releaseLinkIssuanceLease(request.email, lease);
+    } catch {
+      console.error(`[auth] ${link.kind}_lease_not_released`);
+    }
   }
 }
 
@@ -199,21 +272,40 @@ async function chooseOrganization(
   link: MailedLink,
 ): Promise<{ tenantId: string; anchor: OrganizationAnchor } | null> {
   const entry = await readEntrySite(asked.request);
-  if (entry)
+
+  if (entry) {
     return { tenantId: entry.tenantId, anchor: { site: entry.siteId } };
-  if (link.needsEntrySite) return null;
+  }
+
+  if (link.needsEntrySite) {
+    return null;
+  }
+
   const sole = await readSoleRecoveryAssignment(asked.email);
+
   return sole
     ? { tenantId: sole.tenantId, anchor: { membership: sole.membershipId } }
     : null;
 }
 
-async function issueQuietly(asked: AskedLink, link: MailedLink): Promise<void> {
+async function issueQuietly(
+  asked: AskedLink,
+  link: MailedLink,
+  dispatch: LinkMail,
+): Promise<void> {
   try {
     const chosen = await chooseOrganization(asked, link);
-    if (!chosen) return;
+
+    if (!chosen) {
+      return;
+    }
+
     const sender = await readAuthSender(chosen.tenantId);
-    if (!sender) return;
+
+    if (!sender) {
+      return;
+    }
+
     const outcome = await issueMailedLink(
       {
         email: asked.email,
@@ -226,22 +318,34 @@ async function issueQuietly(asked: AskedLink, link: MailedLink): Promise<void> {
         sender,
       },
       link,
+      dispatch,
     );
-    if (outcome === "unavailable" || outcome === "send-failed")
+
+    if (outcome === "unavailable" || outcome === "send-failed") {
       console.error(`[auth] ${link.kind}_link_${outcome.replace("-", "_")}`);
+    }
   } catch {
     console.error(`[auth] ${link.kind}_link_unavailable`);
   }
 }
 
-export function mailedLinkRoute(link: MailedLink) {
+export function mailedLinkRoute(
+  link: MailedLink,
+  dispatch: LinkMail = defaultLinkMail(),
+) {
   return async function POST(request: Request): Promise<Response> {
-    if (isOrganizationNameRequest(request))
+    if (isOrganizationNameRequest(request)) {
       return organizationNameRefusalResponse();
+    }
+
     const surface = surfaceOfRequest(request);
-    if (!surface || !link.surfaces.includes(surface))
+
+    if (!surface || !link.surfaces.includes(surface)) {
       return new Response(null, { status: 404 });
+    }
+
     let body: unknown;
+
     try {
       body = await ensureJsonBody(request);
     } catch (error) {
@@ -254,11 +358,19 @@ export function mailedLinkRoute(link: MailedLink) {
         400,
       );
     }
+
     const parsed = mailedLinkBody.safeParse(body);
     const email = parsed.success ? readEmail(parsed.data.email) : null;
-    if (!email) return noStoreJson(link.answers.invalid, 400);
+
+    if (!email) {
+      return noStoreJson(link.answers.invalid, 400);
+    }
+
     const address = signInClientAddress(request);
-    if (!address) return noStoreJson(link.answers.unavailable, 503);
+
+    if (!address) {
+      return noStoreJson(link.answers.unavailable, 503);
+    }
 
     const asked: AskedLink = {
       request,
@@ -268,7 +380,9 @@ export function mailedLinkRoute(link: MailedLink) {
       address,
       visitor: visitorAddress(request),
     };
-    after(() => issueQuietly(asked, link));
+
+    after(() => issueQuietly(asked, link, dispatch));
+
     return noStoreJson(link.answers.sent);
   };
 }

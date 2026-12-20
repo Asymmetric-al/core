@@ -8,6 +8,7 @@ import { findBrokenInngestSkillReferences } from "../../../scripts/verify/innges
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const skillsRoot = path.join(repoRoot, "docs", "ai", "skills");
+
 const refreshScriptPath = path.join(
   repoRoot,
   "scripts",
@@ -20,7 +21,7 @@ describe("Inngest skill reference verifier", () => {
   });
 
   it("vendors the current Inngest API skill split and drops the retired friction note", async () => {
-    const refreshScript = await readFile(refreshScriptPath, "utf8");
+    const refreshScript = await readFile(refreshScriptPath, "utf-8");
 
     expect(refreshScript).toContain('"inngest-api-cli"');
     expect(refreshScript).toContain("rest-api-v2.md");
@@ -57,14 +58,14 @@ describe("Inngest skill reference verifier", () => {
   it("points the rest-api-v2 Insights cross-reference at the vendored CLI companion", async () => {
     const restApi = await readFile(
       path.join(skillsRoot, "inngest-api", "references", "rest-api-v2.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(restApi).toContain(
       "../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data",
     );
     expect(restApi).not.toContain("(cli-commands.md");
-    const refreshScript = await readFile(refreshScriptPath, "utf8");
+    const refreshScript = await readFile(refreshScriptPath, "utf-8");
     expect(refreshScript).toContain(
       "Unable to apply Inngest API companion reference overlay",
     );

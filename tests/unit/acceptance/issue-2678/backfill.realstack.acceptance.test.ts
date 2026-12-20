@@ -3,13 +3,20 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MIG,
+  migration,
+  readPgFailure,
+} from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { readRow, readColumn, readRowId } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -18,20 +25,24 @@ const SPINE = migration("_parties_account_links_and_own_rows");
 const SET_ASIDE = "no single organization by membership or missionary evidence";
 
 function body(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
-  if (start < 0 || end < start)
+
+  if (start < 0 || end < start) {
     throw new Error(`${file} has no BEGIN; ... COMMIT; block`);
+  }
+
   return text.slice(start + "BEGIN;".length, end);
 }
 
 function psql(url: string, file: string) {
   const { connection, env } = psqlConnection(url);
+
   return spawnSync(
     "psql",
     ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", connection, "-f", file],
-    { encoding: "utf8", env },
+    { encoding: "utf-8", env },
   );
 }
 
@@ -39,18 +50,21 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 the backfills of 050000 and 050100, run on the chain just before them, each case rolled back (review findings A1 and A4)",
   () => {
     const name = `acc2678_backfill_${randomBytes(4).toString("hex")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client | undefined;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client | undefined;
     const TA = randomUUID();
     const TB = randomUUID();
 
-    beforeAll(async () => {
+    async function prepareBackfillDatabase() {
       await admin.connect();
       await admin.query(`create database ${name}`);
-      const url = Object.assign(new URL(ADMIN_URL!), {
+
+      const url = Object.assign(new URL(ADMIN_URL), {
         pathname: `/${name}`,
       }).toString();
+
       const first = path.basename(KEYS);
+
       const files = [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...readdirSync(MIG)
@@ -58,13 +72,17 @@ describe.skipIf(!ADMIN_URL)(
           .sort()
           .map((f) => `${MIG}/${f}`),
       ];
+
       for (const f of files) {
         const r = psql(url, f);
         expect(r.status, `${f}: ${r.stderr}`).toBe(0);
       }
-      db = new pg.Client({ connectionString: url });
+
+      db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareBackfillDatabase, 900_000);
 
     afterAll(async () => {
       await db?.end();
@@ -72,10 +90,17 @@ describe.skipIf(!ADMIN_URL)(
       await admin.end();
     });
 
-    const q = (sql: string, params: unknown[] = []) => db!.query(sql, params);
+    const q = (sql: string, params: unknown[] = []) => {
+      if (!db) {
+        throw new Error("Backfill database has not been prepared");
+      }
+
+      return db.query(sql, params);
+    };
 
     async function rolledBack(fn: () => Promise<void>) {
       await q("begin");
+
       try {
         await q(
           `insert into public.tenants (id, name, slug) values ($1::uuid, 'backfill A', 'acc2678-bf-' || $1::text), ($2::uuid, 'backfill B', 'acc2678-bf-' || $2::text)`,
@@ -93,13 +118,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function attempt(sql: string) {
       await q("savepoint attempt");
+
       try {
         await q(sql);
         await q("release savepoint attempt");
+
         return null;
-      } catch (e) {
+      } catch (error) {
         await q("rollback to savepoint attempt");
-        return e as { code?: string; message?: string };
+
+        return readPgFailure(error);
       }
     }
 
@@ -109,15 +137,17 @@ describe.skipIf(!ADMIN_URL)(
         [user],
       );
       await q("delete from authz.memberships where user_id = $1", [user]);
+
       return user;
     }
 
     async function member(user: string, ...tenants: string[]) {
-      for (const tenant of tenants)
+      for (const tenant of tenants) {
         await q(
           "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'missionary', true)",
           [user, tenant],
         );
+      }
     }
 
     async function missionaryRow(user: string, tenant: string) {
@@ -133,6 +163,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.missionary_tasks (id, missionary_id, title) values ($1, $2, 'donorless')",
         [task, user],
       );
+
       return task;
     }
 
@@ -141,13 +172,15 @@ describe.skipIf(!ADMIN_URL)(
         "select tenant_id from public.missionary_tasks where id = $1",
         [task],
       );
+
       const aside = await q(
         "select set_aside_reason from private.missionary_tasks_unresolved_tenant where id = $1",
         [task],
       );
+
       return {
-        placed: placed.rows.map((r) => r.tenant_id),
-        aside: aside.rows.map((r) => r.set_aside_reason),
+        placed: placed.rows.map((r) => readColumn(r, "tenant_id")),
+        aside: aside.rows.map((r) => readColumn(r, "set_aside_reason")),
       };
     }
 
@@ -156,7 +189,8 @@ describe.skipIf(!ADMIN_URL)(
         `select to_regclass('private.missionary_tasks_unresolved_tenant') is null no_table,
                 not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name in ('donor_activities', 'follower_requests', 'missionary_tasks') and column_name = 'tenant_id') no_column`,
       );
-      return r.rows[0];
+
+      return readRow(r.rows[0]);
     }
 
     it("F-A1: a donorless task of a profile whose user_id is still NULL, with memberships in two organizations and a missionary row in one, is set aside, not placed", () =>
@@ -167,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
         await missionaryRow(u, TA);
         const task = await donorlessTask(u);
         await q(body(KEYS));
-        expect(await placement(task)).toEqual({
+        await expect(placement(task)).resolves.toEqual({
           placed: [],
           aside: [SET_ASIDE],
         });
@@ -180,7 +214,10 @@ describe.skipIf(!ADMIN_URL)(
         await member(u, TA);
         const task = await donorlessTask(u);
         await q(body(KEYS));
-        expect(await placement(task)).toEqual({ placed: [TA], aside: [] });
+        await expect(placement(task)).resolves.toEqual({
+          placed: [TA],
+          aside: [],
+        });
       }));
 
     it("F-A1: a profile whose user_id names another login is refused by 050000's preflight, with a count only, before anything is written", () =>
@@ -200,7 +237,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(error?.message).toBe(
           "preflight failed: 1 profiles name another login in user_id than their id; nothing was changed",
         );
-        expect(await nothingWrittenBy050000()).toEqual({
+        await expect(nothingWrittenBy050000()).resolves.toEqual({
           no_table: true,
           no_column: true,
         });
@@ -230,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(error?.message).toBe(
           "preflight failed: 0 donor activities, 3 follower requests and 1 tasks name no tenant by evidence; nothing was changed",
         );
-        expect(await nothingWrittenBy050000()).toEqual({
+        await expect(nothingWrittenBy050000()).resolves.toEqual({
           no_table: true,
           no_column: true,
         });
@@ -256,9 +293,15 @@ describe.skipIf(!ADMIN_URL)(
         const single = await donorlessTask(one);
         const ambiguous = await donorlessTask(both);
         await q(body(KEYS));
-        expect(await placement(withDonor)).toEqual({ placed: [TB], aside: [] });
-        expect(await placement(single)).toEqual({ placed: [TA], aside: [] });
-        expect(await placement(ambiguous)).toEqual({
+        await expect(placement(withDonor)).resolves.toEqual({
+          placed: [TB],
+          aside: [],
+        });
+        await expect(placement(single)).resolves.toEqual({
+          placed: [TA],
+          aside: [],
+        });
+        await expect(placement(ambiguous)).resolves.toEqual({
           placed: [],
           aside: [SET_ASIDE],
         });
@@ -292,12 +335,14 @@ describe.skipIf(!ADMIN_URL)(
           [person],
         );
         await missionaryRow(person, TA);
+
         const [dup1, dup2, own, orphan] = [
           randomUUID(),
           randomUUID(),
           randomUUID(),
           randomUUID(),
         ];
+
         await q(
           `insert into public.donors (id, tenant_id, profile_id, name, email) values
              ($1, $5, null, 'Same Name', 'acc2678-bf-dup-1@example.test'),
@@ -308,22 +353,28 @@ describe.skipIf(!ADMIN_URL)(
         );
         await q(body(KEYS));
         await q(body(SPINE));
+
         const donors = await q(
           "select id, party_id from public.donors where id = any($1::uuid[])",
           [[dup1, dup2, own, orphan]],
         );
+
         expect(donors.rows, "all four donor rows remain").toHaveLength(4);
+
         const party = Object.fromEntries(
-          donors.rows.map((r) => [r.id, r.party_id]),
+          donors.rows.map((r) => [readRowId(r), readColumn(r, "party_id")]),
         );
-        expect(typeof party[dup1]).toBe("string");
-        expect(typeof party[dup2]).toBe("string");
+
+        expect(party[dup1]).toBeTypeOf("string");
+        expect(party[dup2]).toBeTypeOf("string");
         expect(party[dup1]).not.toBe(party[dup2]);
         expect(party[orphan]).toBeNull();
+
         const missionary = await q(
           "select party_id from public.missionaries where tenant_id = $1 and profile_id = $2",
           [TA, person],
         );
+
         expect(missionary.rows).toEqual([{ party_id: party[own] }]);
         expect(
           (

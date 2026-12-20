@@ -10,7 +10,7 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import { assertProductionReceiptRenderMode } from "../../../../../packages/api/src/receipt-files/render-job";
 
-const ROOT = path.resolve(__dirname, "../../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
 describe("assertReceiptSnapshotPdfCapability", () => {
   it("enforces the tenant-configured PDF capability", () => {
@@ -42,16 +42,16 @@ describe("assertReceiptSnapshotPdfCapability", () => {
         policy,
         viewerCapabilities: ["contributions.view_detail"],
       }),
-    ).toThrowError(/manage_receipts/);
+    ).toThrow(/manage_receipts/);
   });
 });
 
 describe("assertProductionReceiptRenderMode", () => {
   it("refuses vendor test mode for compliance receipts", () => {
-    expect(() => assertProductionReceiptRenderMode("test")).toThrowError(
+    expect(() => assertProductionReceiptRenderMode("test")).toThrow(
       /production mode/i,
     );
-    expect(() => assertProductionReceiptRenderMode(null)).toThrowError(
+    expect(() => assertProductionReceiptRenderMode(null)).toThrow(
       /production mode/i,
     );
     expect(() => assertProductionReceiptRenderMode("production")).not.toThrow();

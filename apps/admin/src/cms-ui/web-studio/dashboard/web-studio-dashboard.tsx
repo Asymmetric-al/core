@@ -35,11 +35,12 @@ import {
 } from "lucide-react";
 import { useId } from "react";
 
-import { YourDocuments } from "./your-documents";
+import { isNonZeroNumber } from "../../../../lib/value-guards";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { Link } from "../routing";
 import { StudioLayout } from "../shell/studio-layout";
 import { ViewerDate } from "../shell/viewer-date";
+import { YourDocuments } from "./your-documents";
 
 import type { DashboardDocumentPages } from "./dashboard-documents";
 import type {
@@ -95,6 +96,7 @@ function DashboardSection({
   className?: string;
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId} className={className}>
       <Card className="h-full">
@@ -114,6 +116,7 @@ function DashboardSection({
 
 function CreateFlows() {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -161,6 +164,7 @@ function CollectionCount({
       <span className="text-xs text-muted-foreground">Count unavailable</span>
     );
   }
+
   return (
     <span className="flex items-center gap-2">
       {draftsFailed ? (
@@ -168,7 +172,7 @@ function CollectionCount({
           Draft count unavailable
         </span>
       ) : null}
-      {drafts ? (
+      {isNonZeroNumber(drafts) ? (
         <Badge variant="info">
           {numberFormatter.format(drafts)} {drafts === 1 ? "draft" : "drafts"}
         </Badge>
@@ -205,7 +209,13 @@ function DashboardRow({
           <ItemTitle className="w-full">{title}</ItemTitle>
           <ItemDescription className="truncate">{description}</ItemDescription>
         </ItemContent>
-        {trailing ? <ItemActions>{trailing}</ItemActions> : null}
+        {trailing !== undefined &&
+        trailing !== null &&
+        trailing !== false &&
+        trailing !== "" &&
+        trailing !== 0 ? (
+          <ItemActions>{trailing}</ItemActions>
+        ) : null}
       </Item>
     </li>
   );
@@ -219,6 +229,7 @@ function DirectoryGroup({
   children: ReactNode;
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1">
       <h3 id={headingId} className="text-xs font-medium text-muted-foreground">
@@ -268,12 +279,22 @@ function RecentStatusBadge({
 }) {
   // The collection lists' words and colours: "Changed" is live with a
   // newer draft, so it never reads as unpublished.
-  if (status === "published") return <Badge variant="success">Published</Badge>;
-  if (status === "changed") return <Badge variant="warning">Changed</Badge>;
-  if (status === "draft") return <Badge variant="info">Draft</Badge>;
+  if (status === "published") {
+    return <Badge variant="success">Published</Badge>;
+  }
+
+  if (status === "changed") {
+    return <Badge variant="warning">Changed</Badge>;
+  }
+
+  if (status === "draft") {
+    return <Badge variant="info">Draft</Badge>;
+  }
+
   if (status === "unknown") {
     return <Badge variant="outline">Status unavailable</Badge>;
   }
+
   return null;
 }
 
@@ -305,6 +326,7 @@ function RecentDocuments({
       </Empty>
     );
   }
+
   return (
     <>
       {failedCollections > 0 ? (

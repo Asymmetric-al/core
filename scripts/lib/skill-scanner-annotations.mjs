@@ -2,6 +2,7 @@ import path from "node:path";
 
 const SECRET_SCANNER_DEMO_TOKEN = ["pass", "word"].join("");
 const SECRET_SCANNER_PRAGMA_TOKEN = "pragma: allowlist secret";
+
 export const SECRET_SCANNER_SKIP_SUFFIXES = new Set([
   ".png",
   ".jpg",
@@ -21,44 +22,58 @@ export const SECRET_SCANNER_SKIP_SUFFIXES = new Set([
 
 function secretScannerComment(filePath) {
   switch (path.extname(filePath).toLowerCase()) {
-    case ".json":
+    case ".json": {
       return null;
+    }
+
     case ".yaml":
     case ".yml":
     case ".sh":
     case ".bash":
     case ".graphql":
     case ".gql":
-    case ".py":
+    case ".py": {
       return `# ${SECRET_SCANNER_PRAGMA_TOKEN}`;
-    case ".sql":
+    }
+
+    case ".sql": {
       return `-- ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
+
     case ".md":
     case ".mdx":
-    case ".html":
+    case ".html": {
       return `<!-- ${SECRET_SCANNER_PRAGMA_TOKEN} -->`;
-    default:
+    }
+
+    default: {
       return `// ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
   }
 }
 
 function secretScannerCommentForLanguage(language) {
   const normalized = language.trim().toLowerCase();
+
   if (!normalized) {
     return null;
   }
 
   switch (normalized) {
-    case "json":
+    case "json": {
       return null;
+    }
+
     case "md":
     case "mdx":
     case "markdown":
     case "html":
     case "htm":
     case "svg":
-    case "xml":
+    case "xml": {
       return `<!-- ${SECRET_SCANNER_PRAGMA_TOKEN} -->`;
+    }
+
     case "yaml":
     case "yml":
     case "gql":
@@ -68,10 +83,14 @@ function secretScannerCommentForLanguage(language) {
     case "sh":
     case "bash":
     case "zsh":
-    case "shell":
+    case "shell": {
       return `# ${SECRET_SCANNER_PRAGMA_TOKEN}`;
-    case "sql":
+    }
+
+    case "sql": {
       return `-- ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
+
     case "js":
     case "javascript":
     case "ts":
@@ -79,14 +98,19 @@ function secretScannerCommentForLanguage(language) {
     case "tsx":
     case "jsx":
     case "mjs":
-    case "cjs":
+    case "cjs": {
       return `// ${SECRET_SCANNER_PRAGMA_TOKEN}`;
+    }
+
     case "css":
     case "scss":
-    case "sass":
+    case "sass": {
       return `/* ${SECRET_SCANNER_PRAGMA_TOKEN} */`;
-    default:
+    }
+
+    default: {
       return null;
+    }
   }
 }
 
@@ -102,27 +126,36 @@ function annotateSecretScannerLine(
   ) {
     return line;
   }
+
   // A valid marker already in the correct language keeps formatting unchanged.
-  if (comment !== null && line.includes(comment)) return line;
+  if (comment !== null && line.includes(comment)) {
+    return line;
+  }
+
   // Older snapshots used // inside every fence. Repair only a trailing known
   // scanner marker, preserving the example's data and any other comments.
-  line = line.replace(
+  const repaired = line.replace(
     /\s*(?:\/\/|#|--|<!--|\/\*)\s*pragma: allowlist secret(?:\s*(?:-->|\*\/))?\s*(?=\|?\s*$)/u,
     "",
   );
+
   if (comment === null) {
-    return line;
+    return repaired;
   }
+
   const extension = path.extname(filePath).toLowerCase();
+
   if (
     preserveMarkdownTable &&
     (extension === ".md" || extension === ".mdx") &&
-    line.trimEnd().endsWith("|")
+    repaired.trimEnd().endsWith("|")
   ) {
-    const lastPipe = line.lastIndexOf("|");
-    return `${line.slice(0, lastPipe).trimEnd()} ${comment} ${line.slice(lastPipe)}`;
+    const lastPipe = repaired.lastIndexOf("|");
+
+    return `${repaired.slice(0, lastPipe).trimEnd()} ${comment} ${repaired.slice(lastPipe)}`;
   }
-  return `${line} ${comment}`;
+
+  return `${repaired} ${comment}`;
 }
 
 function codeContext(language) {
@@ -136,27 +169,38 @@ function codeContext(language) {
 
 function lineIsProtectedData(line, context) {
   const { language } = context;
+
   const javascript = /^(?:js|javascript|ts|typescript|jsx|tsx|mjs|cjs)$/u.test(
     language,
   );
+
   const shell = /^(?:sh|bash|shell|zsh)$/u.test(language);
   const yaml = /^(?:yaml|yml)$/u.test(language);
-  if (context.preserveRemainder) return true;
+
+  if (context.preserveRemainder) {
+    return true;
+  }
+
   // Nested template interpolation is not a line-local grammar. Once a template
   // occurs, leave the remainder of this code block scanner-visible and intact.
   if (javascript && line.includes("`")) {
     context.preserveRemainder = true;
+
     return true;
   }
+
   const startedInLiteral = context.literal !== null || context.blockComment;
+
   for (let index = 0; index < line.length; index++) {
     if (context.blockComment) {
       if (line.startsWith("*/", index)) {
         context.blockComment = false;
         index++;
       }
+
       continue;
     }
+
     if (context.literal !== null) {
       if (line[index] === "\\" && (!shell || context.literal !== "'")) {
         index++;
@@ -164,15 +208,19 @@ function lineIsProtectedData(line, context) {
         index += context.literal.length - 1;
         context.literal = null;
       }
+
       continue;
     }
+
     if (
       (javascript && line.startsWith("//", index)) ||
       ((shell || yaml || /^(?:py|python|graphql|gql)$/u.test(language)) &&
         line[index] === "#") ||
       (language === "sql" && line.startsWith("--", index))
-    )
+    ) {
       break;
+    }
+
     if (
       line.startsWith("/*", index) &&
       (javascript || /^(?:css|scss|sass)$/u.test(language))
@@ -181,6 +229,7 @@ function lineIsProtectedData(line, context) {
       index++;
       continue;
     }
+
     if (line[index] === "'" || line[index] === '"') {
       const triple = line.slice(index, index + 3);
       context.literal =
@@ -190,6 +239,7 @@ function lineIsProtectedData(line, context) {
       index += context.literal.length - 1;
       continue;
     }
+
     if (
       (shell && line.startsWith("<<", index)) ||
       (yaml && (line[index] === "|" || line[index] === ">"))
@@ -198,37 +248,57 @@ function lineIsProtectedData(line, context) {
       // boundaries depend on sequence, indentation and chomping syntax. Keep
       // the remaining region scanner-visible instead of guessing a terminator.
       context.preserveRemainder = true;
+
       return true;
     }
+
     if (
       language === "sql" &&
       /^\$(?:[A-Za-z_][\w]*)?\$/u.test(line.slice(index))
     ) {
       context.preserveRemainder = true;
+
       return true;
     }
   }
+
   return startedInLiteral || context.literal !== null || context.blockComment;
 }
 
 function annotateCodeLine(line, filePath, context) {
-  if (lineIsProtectedData(line, context)) return line;
+  if (lineIsProtectedData(line, context)) {
+    return line;
+  }
+
   const comment = secretScannerCommentForLanguage(context.language);
   const markup = /^(?:tsx|jsx|html|htm|svg|xml|mdx)$/u.test(context.language);
-  if (!markup && comment !== null && line.trim() === comment) return line;
+
+  if (!markup && comment !== null && line.trim() === comment) {
+    return line;
+  }
+
   // Removing the tool-owned trailing marker is safe outside quoted data. A
   // markup suffix can render as text; keep markup scanner-visible instead of
   // guessing whether this line ends inside a tag, text child or expression.
   const normalized = annotateSecretScannerLine(line, filePath, null, {
     preserveMarkdownTable: false,
   });
-  if (markup) return normalized;
+
+  if (markup) {
+    return normalized;
+  }
+
   if (/\\\s*$/u.test(normalized)) {
     // A continuation can split a shell operator across physical lines.
     context.preserveRemainder = true;
+
     return normalized;
   }
-  if (comment === null) return context.language === "json" ? normalized : line;
+
+  if (comment === null) {
+    return context.language === "json" ? normalized : line;
+  }
+
   return annotateSecretScannerLine(normalized, filePath, comment, {
     preserveMarkdownTable: false,
   });
@@ -238,8 +308,10 @@ export function annotateSecretScannerMentions(content, filePath = "") {
   const extension = path.extname(filePath).toLowerCase();
   const isMarkdown = extension === ".md" || extension === ".mdx";
   const lines = content.split("\n");
+
   if (!isMarkdown) {
     const context = codeContext(extension.slice(1));
+
     return lines
       .map((line) => annotateCodeLine(line, filePath, context))
       .join("\n");
@@ -248,22 +320,32 @@ export function annotateSecretScannerMentions(content, filePath = "") {
   let inFrontmatter = lines[0]?.trimEnd() === "---";
   const frontmatterContext = codeContext("yaml");
   let fence = null;
+
   return lines
     .map((line, index) => {
       if (inFrontmatter) {
-        if (index === 0) return line;
-        if (line.trimEnd() === "---") {
-          inFrontmatter = false;
+        if (index === 0) {
           return line;
         }
+
+        if (line.trimEnd() === "---") {
+          inFrontmatter = false;
+
+          return line;
+        }
+
         return annotateCodeLine(line, filePath, frontmatterContext);
       }
+
       const fenceMatch = /^( {0,3})(`{3,}|~{3,})(.*)$/u.exec(line);
+
       if (fenceMatch) {
         const marker = fenceMatch[2];
         const info = fenceMatch[3];
+
         const rejectedOpener =
           fence === null && marker[0] === "`" && info.includes("`");
+
         if (!rejectedOpener) {
           if (fence === null) {
             fence = {
@@ -275,13 +357,18 @@ export function annotateSecretScannerMentions(content, filePath = "") {
             marker[0] === fence.character &&
             marker.length >= fence.length &&
             info.trim() === ""
-          )
+          ) {
             fence = null;
+          }
+
           return line;
         }
       }
-      if (fence !== null)
+
+      if (fence !== null) {
         return annotateCodeLine(line, filePath, fence.context);
+      }
+
       return annotateSecretScannerLine(line, filePath);
     })
     .join("\n");

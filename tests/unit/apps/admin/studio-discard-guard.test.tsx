@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 describe("studio discard guard", () => {
   it("defers dirty replacements until confirmation and keeps cancellation untouched", () => {
-    const replace = vi.fn();
+    const replace = vi.fn<() => void>();
     const { result } = renderHook(() => useStudioDiscardGuard(true));
     act(() => result.current.requestAction(replace));
     expect(replace).not.toHaveBeenCalled();
@@ -24,11 +24,13 @@ describe("studio discard guard", () => {
   });
 
   it("replaces clean drafts immediately and only warns on unload while dirty", () => {
-    const replace = vi.fn();
+    const replace = vi.fn<() => void>();
+
     const { result, rerender, unmount } = renderHook(
       (dirty) => useStudioDiscardGuard(dirty),
       { initialProps: false },
     );
+
     act(() => result.current.requestAction(replace));
     expect(replace).toHaveBeenCalledOnce();
     const cleanUnload = new Event("beforeunload", { cancelable: true });

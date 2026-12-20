@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { useAdvancedFilter } from "@asym/ui/components/shadcn/data-table";
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -25,7 +25,8 @@ describe("useAdvancedFilter", () => {
     // StrictMode double-invokes state updater functions in development, so a
     // side effect inside the updater fires twice. The parent must only hear
     // about each change once.
-    const onFilterChange = vi.fn();
+    const onFilterChange = vi.fn<() => void>();
+
     const { result } = renderHook(
       () => useAdvancedFilter({ fields, onFilterChange }),
       { wrapper: StrictModeWrapper },
@@ -35,13 +36,16 @@ describe("useAdvancedFilter", () => {
       result.current.addCondition("name");
     });
 
-    expect(onFilterChange).toHaveBeenCalledTimes(1);
+    expect(onFilterChange).toHaveBeenCalledOnce();
     expect(result.current.filter.conditions).toHaveLength(1);
     expect(onFilterChange).toHaveBeenLastCalledWith(result.current.filter);
 
     const [condition] = result.current.filter.conditions;
     expect(condition).toBeDefined();
-    if (!condition) throw new Error("condition missing");
+
+    if (!condition) {
+      throw new Error("condition missing");
+    }
 
     act(() => {
       result.current.updateCondition(condition.id, { value: "Ada" });
@@ -61,7 +65,8 @@ describe("useAdvancedFilter", () => {
   });
 
   it("ignores addCondition for unknown fields without notifying", () => {
-    const onFilterChange = vi.fn();
+    const onFilterChange = vi.fn<() => void>();
+
     const { result } = renderHook(() =>
       useAdvancedFilter({ fields, onFilterChange }),
     );

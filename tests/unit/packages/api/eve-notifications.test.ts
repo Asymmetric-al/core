@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomBytes } from "node:crypto";
 
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
@@ -11,7 +17,7 @@ import {
   resolveEveNotificationAttemptState,
   sendEveNotificationEmail,
 } from "@asym/api/eve/notifications";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
@@ -23,7 +29,58 @@ import {
 } from "./eve-notification-test-fixture";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { MailWorld } from "./email/mail-gateway-emulation";
+import type { sendEmail as sendNotification } from "@asym/email";
+import type { Json } from "@asym/database/types";
+
+function discordClient(
+  recordId: string,
+  tenantId: string,
+  insertAudit: (row: unknown) => Promise<{ error: null }>,
+  rpc: (
+    name: string,
+    args: Record<string, Json>,
+  ) => Promise<{ data: unknown; error: null }>,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const result = await rpc(
+        pathname.slice("/rest/v1/rpc/".length),
+        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+      );
+
+      return Response.json(result.data);
+    }
+
+    if (pathname === "/rest/v1/eve_audit_events" && init?.method === "POST") {
+      await insertAudit(await parsePostgrestJsonBody(init, z.json()));
+
+      return new Response(null, { status: 201 });
+    }
+
+    if (pathname !== "/rest/v1/eve_notification_records") {
+      throw new Error(`Unexpected table: ${pathname}`);
+    }
+
+    const query = storedRecord(recordId, tenantId).select(
+      searchParams.get("select") ?? "",
+    );
+
+    for (const [key, value] of searchParams) {
+      if (key !== "select") {
+        if (!value.startsWith("eq.")) {
+          throw new Error("Unexpected record filter");
+        }
+
+        query.eq(key, value.slice(3));
+      }
+    }
+
+    return Response.json((await query).data);
+  });
+}
 
 describe("Eve operator notifications", () => {
   afterEach(() => {
@@ -35,6 +92,7 @@ describe("Eve operator notifications", () => {
       policyVersion: 7,
       tenantId: TENANT_ID,
     });
+
     expect(configs.map((value) => value.channel)).toEqual(["email", "discord"]);
     expect(
       configs.every(
@@ -58,12 +116,14 @@ describe("Eve operator notifications", () => {
 
   it("uses stable destination- and time-bucket dedupe keys", () => {
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
+
     const input = {
       channel: "discord" as const,
-      dedupeWindowSeconds: 3_600,
+      dedupeWindowSeconds: 3600,
       destinationClass: "discord:ops-primary",
       envelope,
     };
+
     expect(createEveNotificationDedupeKey(input)).toBe(
       createEveNotificationDedupeKey(input),
     );
@@ -76,14 +136,19 @@ describe("Eve operator notifications", () => {
   });
 
   it("fails closed on pause, release, policy version, severity, and expiry", () => {
+    const discordDefaults = createEveNotificationChannelDefaults({
+      policyVersion: 7,
+      tenantId: TENANT_ID,
+    })[1];
+
+    assert.isDefined(discordDefaults);
+
     const config = {
-      ...createEveNotificationChannelDefaults({
-        policyVersion: 7,
-        tenantId: TENANT_ID,
-      })[1]!,
+      ...discordDefaults,
       enabled: true,
       paused: false,
     };
+
     expect(
       evaluateEveNotificationGate({
         config,
@@ -94,6 +159,7 @@ describe("Eve operator notifications", () => {
         expiresAt: "2026-07-18T10:00:00.000Z",
       }),
     ).toEqual({ allowed: true, reason: "allowed" });
+
     for (const candidate of [
       {
         config: { ...config, paused: true },
@@ -121,6 +187,7 @@ describe("Eve operator notifications", () => {
         }).allowed,
       ).toBe(false);
     }
+
     expect(
       evaluateEveNotificationGate({
         config,
@@ -163,7 +230,7 @@ describe("Eve operator notifications", () => {
         attemptCount: 9,
         maxAttempts: 20,
         outcome: { retryable: true, success: false },
-        retryBaseSeconds: 3_600,
+        retryBaseSeconds: 3600,
       }).retryDelaySeconds,
     ).toBe(86_400);
     expect(
@@ -178,18 +245,21 @@ describe("Eve operator notifications", () => {
 
   it("keeps Discord mentions inert and rich details policy-bound", () => {
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
+
     const minimal = renderEveDiscordNotification({
       envelope,
       richDetailEnabled: false,
     }).text;
+
     const rich = renderEveDiscordNotification({
       envelope,
       richDetailEnabled: true,
     }).text;
+
     expect(minimal).not.toContain("checkId");
     expect(rich).toContain("checkId: 42");
     expect(rich).not.toContain("@core");
-    expect(rich.length).toBeLessThanOrEqual(2_000);
+    expect(rich.length).toBeLessThanOrEqual(2000);
   });
 
   it("rejects unsafe summaries before persistence or delivery", () => {
@@ -209,33 +279,36 @@ describe("Eve operator notifications", () => {
     vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
     const other = "88888888-8888-4888-8888-888888888888";
     const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
-    const insertAudit = vi.fn().mockResolvedValue({ error: null });
-    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
+
+    const insertAudit = vi
+      .fn<(row: unknown) => Promise<{ error: null }>>()
+      .mockResolvedValue({ error: null });
+
+    const rpc = vi.fn(async (_name: string, args: Record<string, Json>) => ({
       data: { tenant_id: other, notification_id: args.p_notification_id },
       error: null,
     }));
-    const supabaseAdmin = {
-      from: vi.fn((table: string) => {
-        if (table === "eve_audit_events") return { insert: insertAudit };
-        if (table === "eve_notification_records")
-          return storedRecord(recordId, other);
-        throw new Error(`Unexpected table: ${table}`);
-      }),
-      rpc,
-    } as unknown as AdminSupabaseClient;
+
+    const supabaseAdmin = discordClient(recordId, other, insertAudit, rpc);
+
     const envelope = prepareEveNotificationEnvelope({
       finding: { ...finding, tenantId: other },
       now: NOW,
     });
+
     const fetchDiscord = vi.fn();
     const consultPolicy = vi.fn();
 
+    const otherDefaults = createEveNotificationChannelDefaults({
+      policyVersion: 7,
+      tenantId: other,
+    })[1];
+
+    assert.isDefined(otherDefaults);
+
     await deliverEveNotificationRecord({
       config: {
-        ...createEveNotificationChannelDefaults({
-          policyVersion: 7,
-          tenantId: other,
-        })[1]!,
+        ...otherDefaults,
         enabled: true,
         paused: false,
       },
@@ -267,17 +340,23 @@ describe("Eve operator notifications", () => {
 
     expect(fetchDiscord).not.toHaveBeenCalled();
     expect(consultPolicy).not.toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(rpc.mock.calls[0]![1]).toMatchObject({
+    expect(rpc).toHaveBeenCalledOnce();
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("complete_eve_notification_attempt");
+    const firstCall1 = rpc.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1]).toMatchObject({
       p_notification_id: recordId,
       p_status: "terminal_failed",
       p_error_code: "discord_channel_of_another_organization",
       p_provider_response_class: "configuration_error",
       p_provider_message_id: null,
     });
-    expect(insertAudit).toHaveBeenCalledTimes(1);
-    const [auditRow] = insertAudit.mock.calls[0]!;
+    expect(insertAudit).toHaveBeenCalledOnce();
+    const firstCall2 = insertAudit.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const [auditRow] = firstCall2;
     expect(auditRow).toEqual(
       expect.objectContaining({
         action: "notification.delivery_failed",
@@ -298,29 +377,33 @@ describe("Eve operator notifications", () => {
     );
     vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
+
     const completeAttempt = vi.fn(
-      async (_name: string, args: Record<string, unknown>) => ({
+      async (_name: string, args: Record<string, Json>) => ({
         data: { tenant_id: TENANT_ID, notification_id: args.p_notification_id },
         error: null,
       }),
     );
-    const supabaseAdmin = {
-      from: vi.fn((table: string) => {
-        if (table === "eve_audit_events") return { insert: insertAudit };
-        if (table === "eve_notification_records")
-          return storedRecord(recordId, TENANT_ID);
-        throw new Error(`Unexpected table: ${table}`);
-      }),
-      rpc: completeAttempt,
-    } as unknown as AdminSupabaseClient;
+
+    const supabaseAdmin = discordClient(
+      recordId,
+      TENANT_ID,
+      insertAudit,
+      completeAttempt,
+    );
+
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
+
+    const discordDefaults = createEveNotificationChannelDefaults({
+      policyVersion: 7,
+      tenantId: TENANT_ID,
+    })[1];
+
+    assert.isDefined(discordDefaults);
 
     await deliverEveNotificationRecord({
       config: {
-        ...createEveNotificationChannelDefaults({
-          policyVersion: 7,
-          tenantId: TENANT_ID,
-        })[1]!,
+        ...discordDefaults,
         enabled: true,
         paused: false,
       },
@@ -352,29 +435,28 @@ describe("Eve operator notifications", () => {
         deliveryExpiresAt: envelope.expiresAt,
         leaseToken: "55555555-5555-4555-8555-555555555555",
         deliveryWindow: {
-          secondsLeft: 3_600,
+          secondsLeft: 3600,
           measuredFromMs: performance.now(),
           answeredAtMs: performance.now(),
         },
       },
       supabaseAdmin,
       dependencies: {
-        fetchDiscord: vi.fn().mockResolvedValue(
-          new Response(JSON.stringify({ id: "provider-message" }), {
-            headers: { "content-type": "application/json" },
-            status: 200,
-          }),
-        ),
+        fetchDiscord: vi
+          .fn()
+          .mockResolvedValue(
+            Response.json({ id: "provider-message" }, { status: 200 }),
+          ),
       },
     });
 
     expect(insertAudit).toHaveBeenCalledTimes(2);
+
     for (const [auditRow] of insertAudit.mock.calls) {
-      expect(auditRow).toEqual(
-        expect.objectContaining({
-          run_id: null,
-          target: expect.stringMatching(/^notification:/u),
-        }),
+      expect(auditRow).toEqual(expect.objectContaining({ run_id: null }));
+      expect(auditRow).toHaveProperty(
+        "target",
+        expect.stringMatching(/^notification:/u),
       );
     }
   });
@@ -384,12 +466,14 @@ describe("Eve operator notifications by email go through the mail gateway", () =
   const recordId = "66666666-6666-4666-8666-666666666666";
   const profileId = "77777777-7777-4777-8777-777777777777";
   const key = `eve-notification/${"c".repeat(64)}`;
+
   const sender = {
     apiKey: "re_test_key",
     fromEmail: "ops@example.test",
     fromName: "Operations",
     replyToEmail: null,
   };
+
   const recipient = {
     tenantId: TENANT_ID,
     profileId,
@@ -401,49 +485,50 @@ describe("Eve operator notifications by email go through the mail gateway", () =
   };
 
   function harness(
-    suppressions: Array<{ suppression_type: string }> = [],
+    suppressions: { suppression_type: string }[] = [],
     options: {
-      donor?: Record<string, unknown>;
+      donor?: { do_not_contact: boolean; do_not_email: boolean };
       suppressionsFail?: boolean;
     } = {},
   ) {
-    const logs: Array<Record<string, unknown>> = [];
+    const logs: MailWorld["logs"] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
-    const query = (result: unknown) => {
-      const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.ilike = vi.fn(() => chain);
-      chain.limit = vi.fn(() => {
-        const settled = Promise.resolve(result);
-        return {
-          maybeSingle: vi.fn(() => settled),
-          then: settled.then.bind(settled),
-        };
-      });
-      return chain;
-    };
-    const supabaseAdmin = {
-      from: vi.fn((table: string) => {
-        if (table === "donors")
-          return query({ data: options.donor ?? null, error: null });
-        if (table === "email_suppressions")
-          return query(
-            options.suppressionsFail
-              ? { data: null, error: { message: "read failed" } }
-              : { data: suppressions, error: null },
-          );
-        throw new Error(`Unexpected table: ${table}`);
-      }),
-      rpc: vi.fn(
-        async (name: string, args: Record<string, unknown>) =>
-          (await mailRpc(world, name, args)) ?? {
-            data: null,
-            error: { code: "42883", message: name },
-          },
-      ),
-    } as unknown as AdminSupabaseClient;
+
+    const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
+
+      if (pathname === "/rest/v1/donors") {
+        return Response.json(options.donor ? [options.donor] : []);
+      }
+
+      if (pathname === "/rest/v1/email_suppressions") {
+        return options.suppressionsFail
+          ? Response.json({ message: "read failed" }, { status: 400 })
+          : Response.json(suppressions);
+      }
+
+      if (!pathname.startsWith("/rest/v1/rpc/")) {
+        throw new Error(`Unexpected table: ${pathname}`);
+      }
+
+      const name = pathname.slice("/rest/v1/rpc/".length);
+
+      const answer = await mailRpc(
+        world,
+        name,
+        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+      );
+
+      if (!answer) {
+        return Response.json({ code: "42883", message: name }, { status: 400 });
+      }
+
+      return answer.error
+        ? Response.json(answer.error, { status: 400 })
+        : Response.json(answer.data);
+    });
+
     const record = {
       id: recordId,
       tenantId: TENANT_ID,
@@ -458,16 +543,17 @@ describe("Eve operator notifications by email go through the mail gateway", () =
       deliveryExpiresAt: "2026-07-18T15:30:00.000Z",
       leaseToken: "88888888-8888-4888-8888-888888888888",
     };
+
     return {
       logs,
       advance: (minutes: number) => {
         clock = new Date(clock.getTime() + minutes * 60_000);
       },
-      send: (sendEmail: ReturnType<typeof vi.fn>) =>
+      send: (sendEmail: typeof sendNotification) =>
         sendEveNotificationEmail({
           record,
           recipient,
-          send: sendEmail as never,
+          send: sendEmail,
           sender,
           supabaseAdmin,
           now: () => clock,
@@ -477,10 +563,12 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
   it("opens one delivery record for the notification and its recipient's profile, under the notification's key, before the call", async () => {
     const mail = harness();
+
     const sendEmail = vi.fn(async () => {
       expect(mail.logs).toEqual([
         expect.objectContaining({ status: "submitting" }),
       ]);
+
       return {
         success: true,
         messageId: "msg_notice",
@@ -540,6 +628,7 @@ describe("Eve operator notifications by email go through the mail gateway", () =
     const mail = harness([{ suppression_type: "unsubscribe" }], {
       donor: { do_not_contact: true, do_not_email: true },
     });
+
     const sendEmail = vi.fn(async () => ({
       success: true,
       messageId: "msg_notice",
@@ -549,7 +638,7 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     const outcome = await mail.send(sendEmail);
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     expect(outcome).toMatchObject({ success: true, messageId: "msg_notice" });
     expect(mail.logs).toEqual([
       expect.objectContaining({ status: "sent", error_code: null }),
@@ -591,6 +680,7 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
   it("a call with no answer is retried as the claim's take-up: the retry waits past the claim's ten minutes and calls once more under the same key", async () => {
     const mail = harness();
+
     const sendEmail = vi
       .fn()
       .mockResolvedValueOnce({
@@ -612,12 +702,14 @@ describe("Eve operator notifications by email go through the mail gateway", () =
       retryable: true,
       responseClass: "provider_unanswered",
     });
+
     const attempt = resolveEveNotificationAttemptState({
       attemptCount: 0,
       maxAttempts: 3,
       outcome: first,
       retryBaseSeconds: 60,
     });
+
     expect(attempt.status).toBe("retryable_failed");
     expect(attempt.retryDelaySeconds).toBeGreaterThan(10 * 60);
 
@@ -626,7 +718,9 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     expect(second).toMatchObject({ success: true, messageId: "msg_retry" });
     expect(sendEmail).toHaveBeenCalledTimes(2);
-    expect(sendEmail.mock.calls[1]![1]).toMatchObject({ idempotencyKey: key });
+    const secondCall = sendEmail.mock.calls[1];
+    assert.isDefined(secondCall);
+    expect(secondCall[1]).toMatchObject({ idempotencyKey: key });
     expect(mail.logs).toEqual([
       expect.objectContaining({ status: "sent", retry_count: 1 }),
     ]);
@@ -638,6 +732,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
   const lease = "88888888-8888-4888-8888-888888888888";
   const earlier = "99999999-9999-4999-8999-999999999999";
   const later = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
   const unansweredOnce = () =>
     vi
       .fn()
@@ -661,96 +756,98 @@ describe("Eve operator notifications by email wait out the mail claim's window",
   function sweep() {
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     const sealed = encryptResendApiKey("re_test_key");
-    const logs: Array<Record<string, unknown>> = [];
+    const logs: MailWorld["logs"] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
-    const attempts: Array<[string, Record<string, unknown>]> = [];
-    const answers: Record<
-      string,
-      (calls: Array<[string, unknown[]]>) => unknown
-    > = {
-      profiles: () => [
-        {
-          id: profileId,
-          email: "admin@example.test",
-          display_name: "Administrator",
-          full_name: null,
-        },
-      ],
-      eve_notification_recipient_configs: (calls) =>
-        calls.some(([method, args]) => method === "range" && args[0] === 0)
-          ? [{ profile_id: profileId, enabled: true, opted_out: false }]
-          : [],
-      tenant_email_settings: () => ({
-        is_connected: true,
-        default_from_email: "ops@example.test",
-        default_from_name: "Operations",
-        reply_to_email: null,
-        resend_api_key_encrypted: sealed,
-      }),
-      email_suppressions: () => [],
-    };
-    const supabaseAdmin = {
-      from: vi.fn((table: string) => {
-        const calls: Array<[string, unknown[]]> = [];
-        const answer = () => ({
-          data: answers[table]?.(calls) ?? null,
-          error: null,
-        });
-        const chain: object = new Proxy(
-          {},
+    const attempts: [string, Record<string, Json>][] = [];
+
+    const answers = new Map<string, (params: URLSearchParams) => Json>([
+      [
+        "profiles",
+        () => [
           {
-            get: (_target, name) => {
-              if (name === "then")
-                return (resolve: (value: unknown) => void) => resolve(answer());
-              return (...args: unknown[]) => {
-                calls.push([String(name), args]);
-                return name === "maybeSingle" || name === "single"
-                  ? Promise.resolve(answer())
-                  : chain;
-              };
-            },
+            id: profileId,
+            email: "admin@example.test",
+            display_name: "Administrator",
+            full_name: null,
           },
+        ],
+      ],
+      [
+        "eve_notification_recipient_configs",
+        (params) =>
+          params.get("offset") === "0"
+            ? [{ profile_id: profileId, enabled: true, opted_out: false }]
+            : [],
+      ],
+      [
+        "tenant_email_settings",
+        () => ({
+          is_connected: true,
+          default_from_email: "ops@example.test",
+          default_from_name: "Operations",
+          reply_to_email: null,
+          resend_api_key_encrypted: sealed,
+        }),
+      ],
+      ["email_suppressions", () => []],
+    ]);
+
+    const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (!pathname.startsWith("/rest/v1/rpc/")) {
+        const table = pathname.replace("/rest/v1/", "");
+        const data = answers.get(table)?.(searchParams) ?? null;
+
+        return Response.json(table === "tenant_email_settings" ? [data] : data);
+      }
+
+      const name = pathname.slice("/rest/v1/rpc/".length);
+
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.record(z.string(), z.json()),
+      );
+
+      if (name === "tenant_member_profiles") {
+        return Response.json(
+          args.p_after_membership_id === null
+            ? [
+                {
+                  membership_id: "membership-1",
+                  user_id: "user-1",
+                  profile_id: profileId,
+                  role: "staff",
+                  staff_role: null,
+                  is_tenant_admin: true,
+                  is_live: true,
+                },
+              ]
+            : [],
         );
-        return chain;
-      }),
-      rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
-        if (name === "tenant_member_profiles")
-          return {
-            data:
-              args.p_after_membership_id === null
-                ? [
-                    {
-                      membership_id: "membership-1",
-                      user_id: "user-1",
-                      profile_id: profileId,
-                      role: "staff",
-                      staff_role: null,
-                      is_tenant_admin: true,
-                      is_live: true,
-                    },
-                  ]
-                : [],
-            error: null,
-          };
-        if (name.endsWith("_eve_notification_attempt")) {
-          attempts.push([name, args]);
-          return {
-            data: {
-              tenant_id: TENANT_ID,
-              notification_id: args.p_notification_id,
-            },
-            error: null,
-          };
-        }
-        return (
-          (await mailRpc(world, name, args)) ?? {
-            data: null,
-            error: { code: "42883", message: name },
-          }
-        );
-      }),
-    } as unknown as AdminSupabaseClient;
+      }
+
+      if (name.endsWith("_eve_notification_attempt")) {
+        attempts.push([name, args]);
+
+        return Response.json({
+          tenant_id: TENANT_ID,
+          notification_id: args.p_notification_id,
+        });
+      }
+
+      const answer = await mailRpc(world, name, args);
+
+      if (!answer) {
+        return Response.json({ code: "42883", message: name }, { status: 400 });
+      }
+
+      return answer.error
+        ? Response.json(answer.error, { status: 400 })
+        : Response.json(answer.data);
+    });
+
     const record = (id: string, letter: string, attemptCount = 0) => ({
       id,
       tenantId: TENANT_ID,
@@ -771,20 +868,26 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         answeredAtMs: performance.now(),
       },
     });
+
     const deliver = (
       target: ReturnType<typeof record>,
-      sendEmail: ReturnType<typeof vi.fn>,
+      sendEmail: typeof sendNotification,
     ) => {
       const dependencies = {
-        sendEmail: sendEmail as never,
+        sendEmail,
         now: () => clock,
       };
+
+      const emailDefaults = createEveNotificationChannelDefaults({
+        policyVersion: 7,
+        tenantId: TENANT_ID,
+      })[0];
+
+      assert.isDefined(emailDefaults);
+
       return deliverEveNotificationRecord({
         config: {
-          ...createEveNotificationChannelDefaults({
-            policyVersion: 7,
-            tenantId: TENANT_ID,
-          })[0]!,
+          ...emailDefaults,
           enabled: true,
           paused: false,
           maxAttempts: 2,
@@ -808,6 +911,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         dependencies,
       });
     };
+
     return {
       attempts,
       record,
@@ -824,8 +928,10 @@ describe("Eve operator notifications by email wait out the mail claim's window",
 
   it("a sweep whose earlier sends take two minutes: an unanswered call waits past the claim's ten minutes from when it ended, as a delay the database applies when the attempt completes, so the next sweep calls once more under the same key and delivers on the second of two attempts", async () => {
     const run = sweep();
+
     const slow = vi.fn(async () => {
       run.advance(2);
+
       return {
         success: true,
         messageId: "msg_earlier",
@@ -833,14 +939,19 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         recipientCount: 1,
       };
     });
+
     const unanswered = unansweredOnce();
 
     await run.deliver(run.record(earlier, "d"), slow);
     await run.deliver(run.record(later, "e"), unanswered);
 
-    const first = run.attempts.find(
+    const firstAttempt = run.attempts.find(
       ([, args]) => args.p_notification_id === later,
-    )![1];
+    );
+
+    assert.isDefined(firstAttempt);
+    const first = firstAttempt[1];
+
     expect(first).toMatchObject({
       p_status: "retryable_failed",
       p_provider_response_class: "provider_unanswered",
@@ -852,7 +963,9 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     await run.deliver(run.record(later, "e", 1), unanswered);
 
     expect(unanswered).toHaveBeenCalledTimes(2);
-    expect(unanswered.mock.calls[1]![1]).toMatchObject({
+    const secondCall1 = unanswered.mock.calls[1];
+    assert.isDefined(secondCall1);
+    expect(secondCall1[1]).toMatchObject({
       idempotencyKey: `eve-notification/${"e".repeat(64)}`,
     });
     expect(
@@ -873,21 +986,24 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     run.advance(5);
     await run.deliver(run.record(later, "e", 1), unanswered);
 
-    expect(unanswered).toHaveBeenCalledTimes(1);
+    expect(unanswered).toHaveBeenCalledOnce();
     expect(run.attempts.map(([name, args]) => [name, args.p_status])).toEqual([
       ["complete_eve_notification_attempt", "retryable_failed"],
       ["defer_eve_notification_attempt", undefined],
     ]);
-    const deferred = run.attempts[1]![1];
+    const attempt1 = run.attempts[1];
+    assert.isDefined(attempt1);
+    const deferred = attempt1[1];
+    const delay: unknown = expect.any(Number);
     expect(deferred).toEqual({
       p_notification_id: later,
       p_lease_token: lease,
-      p_delay_seconds: expect.any(Number),
+      p_delay_seconds: delay,
       p_provider_response_class: "provider_call_in_window",
     });
     expect(Number.isInteger(deferred.p_delay_seconds)).toBe(true);
     expect(
-      run.at().getTime() + Number(deferred.p_delay_seconds) * 1_000,
+      run.at().getTime() + Number(deferred.p_delay_seconds) * 1000,
     ).toBeGreaterThan(Date.parse(NOW) + 10 * 60_000);
 
     run.advance(Number(deferred.p_delay_seconds) / 60);

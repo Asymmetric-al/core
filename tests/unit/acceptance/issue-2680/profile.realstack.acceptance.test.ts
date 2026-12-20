@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import pg from "pg";
+import { Client } from "pg";
 import { receiptFileTemplate } from "../../../../packages/api/src/receipt-files/template";
 import {
   afterAll,
@@ -9,8 +9,10 @@ import {
   describe,
   expect,
   it,
+  test,
 } from "vitest";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -20,19 +22,26 @@ import {
   keepAs,
   lit,
   who,
-  type Who,
 } from "./harness";
+import type { Who } from "./harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import {
   asCommentAuthors,
   commentsForReaderSql,
 } from "../shared/comments-for-reader";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
   const author = who(id, "UM", "mM", "TA");
   const other = who(id, "UM2", "mM2", "TA");
@@ -42,6 +51,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   const admin = who(id, "US", "mS", "TA");
   const outsider = who(id, "UBS", "mBS", "TB");
   const revokedDonor = who(id, "UMR", "mMRD", "TA");
+
   const callers = [
     ["author", author],
     ["other", other],
@@ -51,54 +61,71 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     ["outsider", outsider],
     ["revokedDonor", revokedDonor],
   ] as const;
+
   type CallerName = (typeof callers)[number][0];
+
   const read = asRole(db, id);
   const write = keepAs(db, id);
+
   const act = async (caller: Who, sql: string) => {
     const answer = await write("authenticated", caller, sql);
     expect(answer.code, answer.message).toBeNull();
+
     return answer.rows;
   };
+
   const submitSql = (story: string, photo: string | null = null) =>
     `select public.submit_profile_revision(${lit(id.TA)}, ${lit(story)}, 'Serving locally', 'Field name', ${lit(photo)}) as id`;
+
   const submit = async (story: string, photo: string | null = null) =>
-    String((await act(author, submitSql(story, photo)))[0]!.id);
+    String(readColumn((await act(author, submitSql(story, photo)))[0], "id"));
+
   const decision = (
     revision: string,
     outcome: string,
     reason: string | null = null,
   ) =>
     `select public.review_profile_revision(${lit(id.TA)},${lit(revision)},${lit(outcome)},${lit(reason)})`;
+
   const rows = async (caller: Who, revision: string) => {
     const answer = await read(
       "authenticated",
       caller,
       `select story,review_state from public.ministry_profile_revisions where id=${lit(revision)}`,
     );
+
     expect(answer.code, answer.message).toBeNull();
+
     return answer.rows;
   };
+
   const ready = async (caller: Who) => {
     const upload = await act(
       caller,
       `select public.start_own_media_upload(${lit(id.TA)},1000,'image/png') as upload`,
     );
-    const asset = (upload[0]!.upload as { asset_id: string }).asset_id;
+
+    const asset = readText(readColumn(upload[0], "upload", "asset_id"));
     await db.query(
       "update public.media_assets set status='ready', mime_type='image/png', content_hash=encode(sha256(id::text::bytea),'hex'), master_key='test/'||id::text, byte_size=1000,width=10,height=10 where id=$1",
       [asset],
     );
+
     return asset;
   };
+
   const media = async (caller: Who, asset: string) => {
     const answer = await read(
       "authenticated",
       caller,
       `select public.resolve_signed_in_media_access(${lit(asset)}) as allowed`,
     );
+
     expect(answer.code, answer.message).toBeNull();
-    return answer.rows[0]!.allowed;
+
+    return readColumn(answer.rows[0], "allowed");
   };
+
   const expectAnonDenied = async (revision: string | null, asset: string) => {
     if (revision) {
       expect(
@@ -111,6 +138,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         ).code,
       ).toBe("42501");
     }
+
     expect(
       (
         await read(
@@ -121,6 +149,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       ).code,
     ).toBe("42501");
   };
+
   const expectMatrix = async (
     revision: string,
     asset: string,
@@ -132,60 +161,75 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     },
   ) => {
     await expectAnonDenied(revision, asset);
+
     for (const [name, caller] of callers) {
-      expect(
-        await rows(caller, revision),
+      await expect(
+        rows(caller, revision),
         `${expected.state} record ${name}`,
-      ).toEqual(
+      ).resolves.toEqual(
         expected.recordFor.includes(name)
           ? [{ story: expected.story, review_state: expected.state }]
           : [],
       );
-      expect(
-        await media(caller, asset),
+      await expect(
+        media(caller, asset),
         `${expected.state} photo ${name}`,
-      ).toBe(expected.photoFor.includes(name));
+      ).resolves.toBe(expected.photoFor.includes(name));
     }
   };
+
   const commentPhotoOf = async (caller: Who, post: string, userId: string) => {
     const answer = await asCommentAuthors(
       db,
       await read("authenticated", caller, commentsForReaderSql(post)),
       ["user_id", "avatar_url"],
     );
+
     expect(answer.code, answer.message).toBeNull();
+
     return (
       answer.rows.find((row) => row.user_id === userId)?.avatar_url ?? null
     );
   };
+
   const uses = async (revision: string) =>
     (
-      await db.query(
+      await db.query<{ asset_id: string }>(
         "select asset_id from public.media_uses where profile_revision_id=$1 order by asset_id",
         [revision],
       )
     ).rows;
+
   beforeAll(() => db.connect());
-  afterAll(() => db.end());
+
   beforeEach(async () => {
     await db.query("begin");
     await db.query(fixtureSql(id));
   });
   afterEach(() => db.query("rollback"));
 
+  afterAll(() => db.end());
+
   it("projects only an approved name, story and custody address on the worker", async () => {
     const asset = await ready(author);
     const revision = await submit("Public story", asset);
+
     const project = async () =>
-      (
-        await db.query(
-          "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
-          [id.mA],
-        )
-      ).rows[0];
-    expect(await project()).toEqual({ name: "Missionary A", profile: null });
+      readRows(
+        (
+          await db.query(
+            "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
+            [id.mA],
+          )
+        ).rows,
+      )[0];
+
+    await expect(project()).resolves.toEqual({
+      name: "Missionary A",
+      profile: null,
+    });
     await act(reviewer, decision(revision, "approve"));
-    expect(await project()).toEqual({
+    await expect(project()).resolves.toEqual({
       name: "Field name",
       profile: {
         story: "Public story",
@@ -197,7 +241,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       reviewer,
       decision(revision, "withdraw", "Public ministry paused"),
     );
-    expect(await project()).toEqual({ name: "Missionary A", profile: null });
+    await expect(project()).resolves.toEqual({
+      name: "Missionary A",
+      profile: null,
+    });
     await expectMatrix(revision, asset, {
       story: "Public story",
       state: "withdrawn",
@@ -209,30 +256,35 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   it("keeps the waiting story and photo with author and reviewer, then exposes only the approved revision and its live photo across every caller", async () => {
     const firstPhoto = await ready(author);
     await expectAnonDenied(null, firstPhoto);
+
     for (const [name, caller] of callers) {
-      expect(await media(caller, firstPhoto), `unsubmitted photo ${name}`).toBe(
-        name === "author",
-      );
+      await expect(
+        media(caller, firstPhoto),
+        `unsubmitted photo ${name}`,
+      ).resolves.toBe(name === "author");
     }
+
     const first = await submit("First story", firstPhoto);
-    expect(await uses(first)).toEqual([]);
+    await expect(uses(first)).resolves.toEqual([]);
     await expectMatrix(first, firstPhoto, {
       story: "First story",
       state: "submitted",
       recordFor: ["author", "reviewer"],
       photoFor: ["author", "reviewer"],
     });
+
     const ownReview = await write(
       "authenticated",
       who(id, "UM", "mMS", "TA"),
       decision(first, "approve"),
     );
+
     expect(ownReview.code).toBe("42501");
     expect(
       (await write("authenticated", outsider, decision(first, "approve"))).code,
     ).toBe("42501");
     await act(reviewer, decision(first, "approve"));
-    expect(await uses(first)).toEqual([{ asset_id: firstPhoto }]);
+    await expect(uses(first)).resolves.toEqual([{ asset_id: firstPhoto }]);
     await expectMatrix(first, firstPhoto, {
       story: "First story",
       state: "approved",
@@ -246,11 +298,13 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         "revokedDonor",
       ],
     });
+
     const postRow = await db.query<{ id: string }>(
-      "insert into public.posts(tenant_id, ministry_assignment_id, missionary_id, author_user_id, title, content, status, visibility, worker_withheld) values ($1, $2, $3, $3, 'Update', '<p>Hi</p>', 'published', 'public', false) returning id",
+      "insert into public.posts(tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility, worker_withheld) values ($1, $2, $3, 'Update', '<p>Hi</p>', 'published', 'public', false) returning id",
       [id.TA, id.mA, id.UM],
     );
-    const postId = postRow.rows[0]!.id;
+
+    const postId = readRequiredRow(postRow.rows[0]).id;
     await db.query(
       "update public.posts set review_state = 'approved' where id = $1",
       [postId],
@@ -259,7 +313,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       "insert into public.post_comments(tenant_id, post_id, user_id, content) values ($1, $2, $3, 'Thanks for praying')",
       [id.TA, postId, id.UM],
     );
-    expect(await commentPhotoOf(donor, postId, id.UM)).toBe(
+    await expect(commentPhotoOf(donor, postId, id.UM)).resolves.toBe(
       `/api/media/${firstPhoto}`,
     );
     const nextPhoto = await ready(author);
@@ -303,7 +357,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         "revokedDonor",
       ],
     });
-    expect(await uses(first)).toEqual([{ asset_id: firstPhoto }]);
+    await expect(uses(first)).resolves.toEqual([{ asset_id: firstPhoto }]);
     await act(
       author,
       `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(second)})`,
@@ -314,12 +368,13 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       recordFor: ["author", "reviewer"],
       photoFor: ["reviewer"],
     });
-    expect(await uses(second)).toEqual([{ asset_id: nextPhoto }]);
-    expect(await commentPhotoOf(donor, postId, id.UM)).toBeNull();
+    await expect(uses(second)).resolves.toEqual([{ asset_id: nextPhoto }]);
+    await expect(commentPhotoOf(donor, postId, id.UM)).resolves.toBeNull();
   });
 
   it("gates own commands by live placement, checks the upload owner, and keeps rejected and withdrawn revisions private across every caller", async () => {
     const sql = submitSql("Candidate");
+
     for (const caller of [
       donor,
       outsider,
@@ -329,8 +384,11 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     ]) {
       expect((await write("authenticated", caller, sql)).code).toBe("42501");
     }
-    for (const role of ["anon", "service_role"])
+
+    for (const role of ["anon", "service_role"]) {
       expect((await read(role, {}, sql)).code).toBe("42501");
+    }
+
     const foreign = await ready(other);
     expect(
       (await write("authenticated", author, submitSql("Candidate", foreign)))
@@ -349,7 +407,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       recordFor: ["author", "reviewer"],
       photoFor: ["author", "reviewer"],
     });
-    expect(await uses(first)).toEqual([]);
+    await expect(uses(first)).resolves.toEqual([]);
     const withdrawnAsset = await ready(author);
     const second = await submit("Withdrawn story", withdrawnAsset);
     const withdraw = `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(second)})`;
@@ -364,7 +422,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       recordFor: ["author", "reviewer"],
       photoFor: ["reviewer"],
     });
-    expect(await uses(second)).toEqual([]);
+    await expect(uses(second)).resolves.toEqual([]);
     expect(
       (await write("authenticated", reviewer, decision(second, "approve")))
         .code,
@@ -380,14 +438,16 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       const asset = await ready(author);
       const revision = await submit("Approved automatically", asset);
-      expect(await media(donor, asset)).toBe(true);
-      expect(await rows(donor, revision)).toEqual([]);
-      expect(await uses(revision)).toEqual([{ asset_id: asset }]);
+      await expect(media(donor, asset)).resolves.toBe(true);
+      await expect(rows(donor, revision)).resolves.toEqual([]);
+      await expect(uses(revision)).resolves.toEqual([{ asset_id: asset }]);
+
       const restrict = (safety: string, hide: boolean) =>
         `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(safety)},'Cedar',${hide ? "true" : "null"},'Safety review')`;
+
       await act(admin, restrict("standard", false));
       await act(admin, restrict("sensitive", false));
-      expect(await media(donor, asset)).toBe(true);
+      await expect(media(donor, asset)).resolves.toBe(true);
       await act(
         admin,
         restrict(
@@ -415,7 +475,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         recordFor: ["author", "reviewer"],
         photoFor: ["reviewer"],
       });
-      expect(await uses(revision)).toEqual([{ asset_id: asset }]);
+      await expect(uses(revision)).resolves.toEqual([{ asset_id: asset }]);
       const freshAsset = await ready(author);
       const fresh = await submit("Fresh after lift", freshAsset);
       await expectMatrix(fresh, freshAsset, {
@@ -474,10 +534,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},'Returned home again')`,
       );
       const afterSecondLiftAsset = await ready(author);
+
       const afterSecondLift = await submit(
         "Waits again after second lift",
         afterSecondLiftAsset,
       );
+
       await expectMatrix(afterSecondLift, afterSecondLiftAsset, {
         story: "Waits again after second lift",
         state: "submitted",
@@ -494,8 +556,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         admin,
         `select public.set_publication_policy(${lit(id.TA)},${lit(id.mA)},'profile','automatic','Trusted worker')`,
       );
+
       const restrict = () =>
         `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},${lit(level === "do_not_publish" ? "sensitive" : level)},'Cedar',${level === "do_not_publish" ? "true" : "null"},'Safety review')`;
+
       const lift = (reason: string) =>
         `select public.lift_worker_restriction(${lit(id.TA)},${lit(id.pMA)},'standard',${level === "do_not_publish" ? "true" : "false"},${lit(reason)})`;
 
@@ -514,6 +578,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await act(reviewer, decision(first, "reject", "Needs edits"));
       const secondAsset = await ready(author);
       const second = await submit("Second try after lift", secondAsset);
+      expect(second).not.toBe(first);
       await expectMatrix(second, secondAsset, {
         story: "Second try after lift",
         state: "submitted",
@@ -523,10 +588,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
       await act(reviewer, decision(second, "approve"));
       const autoAsset = await ready(author);
+
       const auto = await submit(
         "Automatic resumes after human approval",
         autoAsset,
       );
+
       await expectMatrix(auto, autoAsset, {
         story: "Automatic resumes after human approval",
         state: "approved",
@@ -544,10 +611,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await act(admin, restrict());
       await act(admin, lift("Returned home again"));
       const afterSecondLiftAsset = await ready(author);
+
       const afterSecondLift = await submit(
         "Needs human approval again",
         afterSecondLiftAsset,
       );
+
       await expectMatrix(afterSecondLift, afterSecondLiftAsset, {
         story: "Needs human approval again",
         state: "submitted",
@@ -563,20 +632,26 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       `select public.restrict_worker_publication(${lit(id.TA)},${lit(id.pMA)},'sensitive','Cedar',null,'Sensitive field work')`,
     );
     const asset = await ready(author);
+
     const revision = String(
-      (
-        await act(
-          author,
-          `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
-        )
-      )[0]!.id,
+      readColumn(
+        (
+          await act(
+            author,
+            `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
+          )
+        )[0],
+        "id",
+      ),
     );
+
     await act(reviewer, decision(revision, "approve"));
 
     const projected = await db.query(
       "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
       [id.mA],
     );
+
     expect(projected.rows[0]).toEqual({
       name: "Cedar",
       profile: {
@@ -598,9 +673,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         caller,
         `select display_name, ministry_assignment_id from public.ministry_profile_revisions where review_state='approved' and id=${lit(revision)}`,
       );
+
       expect(direct.code, label).toBeNull();
       expect(direct.rows, label).toEqual([]);
-      expect(await media(caller, asset), `photo for ${label}`).toBe(
+      await expect(media(caller, asset), `photo for ${label}`).resolves.toBe(
         label !== "outsider",
       );
     }
@@ -614,6 +690,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         caller,
         `select display_name, ministry_assignment_id from public.ministry_profile_revisions where id=${lit(revision)}`,
       );
+
       expect(direct.code, label).toBeNull();
       expect(direct.rows, label).toEqual([
         { display_name: "Legal Name", ministry_assignment_id: id.mA },
@@ -635,13 +712,16 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       secondLogin,
       submitSql("Hijacked story"),
     );
+
     expect(secondSubmit.code).toBe("42501");
     expect(secondSubmit.message).toContain("no ministry");
+
     const secondWithdraw = await write(
       "authenticated",
       secondLogin,
       `select public.withdraw_own_profile_revision(${lit(id.TA)},${lit(waiting)})`,
     );
+
     expect(secondWithdraw.code).toBe("42501");
     expect(secondWithdraw.message).toContain("no ministry");
 
@@ -653,11 +733,13 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       "with p as (insert into public.parties (tenant_id, display_name) values ($1, 'Login with no worker') returning id) insert into public.account_links(tenant_id, user_id, party_id, linked_via) select $1, $2, p.id, 'account_claim' from p",
       [id.TA, id.UMN],
     );
+
     const nullProfileSubmit = await write(
       "authenticated",
       noProfileLogin,
       submitSql("Unlinked profile"),
     );
+
     expect(nullProfileSubmit.code).toBe("42501");
     expect(nullProfileSubmit.message).toContain("no ministry");
 
@@ -666,6 +748,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       author,
       submitSql("Ambiguous login"),
     );
+
     expect(twoWorkersSubmit.code).toBe("42501");
     expect(twoWorkersSubmit.message).toContain("no ministry");
 
@@ -673,14 +756,17 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       "delete from public.account_links where tenant_id = $1 and user_id = $2",
       [id.TA, id.UM],
     );
+
     const relinkedSubmit = await write(
       "authenticated",
       secondLogin,
       submitSql("New login replaces old waiting"),
     );
+
     expect(relinkedSubmit.code).toBe("42501");
     await db.query("savepoint a4_hint");
     let relinkedHint: string | undefined;
+
     try {
       await db.query("set local role authenticated");
       await db.query(
@@ -691,39 +777,52 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         ],
       );
       await db.query(submitSql("New login checks hint"));
-    } catch (e) {
-      relinkedHint = (e as { hint?: string }).hint;
+    } catch (error) {
+      relinkedHint = pgError(error).hint;
     } finally {
       await db.query("rollback to savepoint a4_hint");
     }
+
     expect(relinkedHint).toBe("profile_revision_pending_other_author");
-    expect(await rows(reviewer, waiting)).toEqual([
+    await expect(rows(reviewer, waiting)).resolves.toEqual([
       { story: "First login waiting", review_state: "submitted" },
     ]);
   });
 
   it("R13: pins do_not_publish receipt worker labels (alias or em-dash, never legal/approved name) and updated function comments", async () => {
     const rev = String(
-      (
-        await act(
-          author,
-          `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
-        )
-      )[0]!.id,
+      readColumn(
+        (
+          await act(
+            author,
+            `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
+          )
+        )[0],
+        "id",
+      ),
     );
+
     await act(reviewer, decision(rev, "approve"));
     await db.query(
       "update public.parties set display_name = 'Staff Display Name', public_alias = 'Cedar', security_level = 'standard', do_not_publish = true where id = $1",
       [id.pMA],
     );
+
     const withAlias = await db.query<{ name: string | null }>(
       "select public.worker_public_name(m) as name from public.missionaries m where m.id = $1",
       [id.mA],
     );
+
     expect(withAlias.rows[0]?.name).toBe("Cedar");
 
-    const buildHtml = (missionaryName: string | null) =>
-      receiptFileTemplate(1)!({
+    const buildHtml = (missionaryName: string | null) => {
+      const template = receiptFileTemplate(1);
+
+      if (template === null) {
+        throw new TypeError("Missing receipt template version 1");
+      }
+
+      return template({
         facts: {
           receipt_number: 1001,
           facts_version: 2,
@@ -749,6 +848,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
           },
         ],
       }).html;
+    };
 
     const aliasHtml = buildHtml(withAlias.rows[0]?.name ?? null);
     expect(aliasHtml).toContain("<td>Cedar</td>");
@@ -759,10 +859,12 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       "update public.parties set public_alias = null where id = $1",
       [id.pMA],
     );
+
     const withoutAlias = await db.query<{ name: string | null }>(
       "select public.worker_public_name(m) as name from public.missionaries m where m.id = $1",
       [id.mA],
     );
+
     expect(withoutAlias.rows[0]?.name).toBeNull();
     const blankHtml = buildHtml(withoutAlias.rows[0]?.name ?? null);
     expect(blankHtml).toContain("<td>Project</td>");
@@ -777,7 +879,9 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
           and p.proname in ('worker_public_name', 'post_author_public_name')
         order by p.proname`,
     );
+
     expect(comments.rows).toHaveLength(2);
+
     for (const row of comments.rows) {
       expect(row.comment ?? "", row.fn).not.toContain(
         "ignores parties.do_not_publish",
@@ -789,19 +893,29 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   it("A5: executing 20261130010000 Down restores authz.ministry_update_asset_ids with identical grants and catalog entry", async () => {
     const header = readFileSync(
       "supabase/migrations/20261130010000_wp7_profile_update_image_nodes.sql",
-      "utf8",
+      "utf-8",
     );
+
     const downBlock = /-- Down begins([\s\S]*?)-- Down ends/.exec(header)?.[1];
     expect(downBlock).toBeTruthy();
+
     const ref = /lines (\d+)-(\d+) of (20261129070000_wp7_2a_images\.sql)/.exec(
       downBlock ?? "",
     );
+
     expect(ref).toBeTruthy();
-    const startLine = Number(ref![1]);
-    const endLine = Number(ref![2]);
-    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf8")
+
+    if (!ref) {
+      throw new Error("Missing image migration line range");
+    }
+
+    const startLine = Number(ref[1]);
+    const endLine = Number(ref[2]);
+
+    const sourceLines = readFileSync(`supabase/migrations/${ref[3]}`, "utf-8")
       .split(/\r?\n/)
       .slice(startLine - 1, endLine);
+
     const downSql = sourceLines
       .join("\n")
       .replace(/^CREATE FUNCTION\b/m, "CREATE OR REPLACE FUNCTION");
@@ -818,14 +932,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       from pg_catalog.pg_proc p
      where p.oid = 'authz.ministry_update_asset_ids(text,jsonb)'::pg_catalog.regprocedure`;
 
-    const before = (await db.query(catalogSql)).rows[0]!;
+    const before = readRow((await db.query(catalogSql)).rows[0]);
     expect(before.auth_exec).toBe(true);
     expect(before.guard_exec).toBe(true);
     expect(before.def).toContain("WITH RECURSIVE nodes");
 
     await db.query(downSql);
 
-    const after = (await db.query(catalogSql)).rows[0]!;
+    const after = readRow((await db.query(catalogSql)).rows[0]);
     expect(after.def).toContain("jsonb_path_query");
     expect(after.def).not.toContain("WITH RECURSIVE nodes");
     expect(after.owner).toBe(before.owner);

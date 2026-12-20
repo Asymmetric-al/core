@@ -3,24 +3,30 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { z } from "zod";
+import { sql } from "../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/drizzle-proxy/index.js";
+import {
+  pgTable,
+  uuid as pgUuid,
+  varchar as pgVarchar,
+  integer as pgInteger,
+  serial as pgSerial,
+} from "../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/drizzle-proxy/pg-core.js";
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 const PATCH_KEY = "@payloadcms/drizzle@4.0.0-beta.9";
+
 const PATCH_FILE =
   "apps/admin/patches/@payloadcms%2Fdrizzle@4.0.0-beta.9.patch";
 
 const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
 const dbPostgresEntry = adminRequire.resolve("@payloadcms/db-postgres");
 const dbPostgresRequire = createRequire(dbPostgresEntry);
+
 const drizzleDist = path.dirname(
   dbPostgresRequire.resolve("@payloadcms/drizzle"),
 );
-const pgCoreUrl = pathToFileURL(
-  dbPostgresRequire.resolve("@payloadcms/db-postgres/drizzle/pg-core"),
-).href;
-const drizzleOrmUrl = pathToFileURL(
-  dbPostgresRequire.resolve("@payloadcms/db-postgres/drizzle"),
-).href;
 
 const NON_RFC_HEX_UUIDS = [
   "11111111-1111-1111-1111-111111111111",
@@ -28,10 +34,12 @@ const NON_RFC_HEX_UUIDS = [
   "00000000-0000-0000-0000-000000000001",
   "FFBEAFC8-F85F-A2C9-5493-D62F5003E3B8",
 ];
+
 const RFC_UUIDS = [
   "57000000-0000-4000-8000-000000000001",
   "00000000-0000-4000-8000-0000000e2e10",
 ];
+
 const NOT_UUIDS = [
   "not-a-uuid",
   "null",
@@ -39,40 +47,54 @@ const NOT_UUIDS = [
   "11111111-1111-1111-1111-11111111111",
 ];
 
-type Sanitize = (args: Record<string, unknown>) => {
-  operator: string;
-  value: unknown;
-};
-type ColumnLookup = (args: Record<string, unknown>) => {
-  columns?: Array<{ idType: string }>;
-};
+const queryExports = z.object({
+  sanitizeQueryValue: z.function({
+    input: [
+      z.looseObject({
+        isUUID: z.boolean(),
+        operator: z.string(),
+        relationOrPath: z.string(),
+      }),
+    ],
+    output: z.object({
+      operator: z.string(),
+      value: z.json().optional(),
+      columns: z.array(z.object({ value: z.json() })).optional(),
+    }),
+  }),
+});
 
-let sanitizeQueryValue: Sanitize;
-let getTableColumnFromPath: ColumnLookup;
-let sql: { raw: (text: string) => unknown };
-let pgTable: (...args: unknown[]) => unknown;
-let pgUuid: (name: string) => unknown;
-let pgVarchar: (name: string) => unknown;
-let pgInteger: (name: string) => unknown;
-let pgSerial: (name: string) => unknown;
+const lookupExports = z.object({
+  getTableColumnFromPath: z.function({
+    input: [
+      z.looseObject({ collectionPath: z.string(), tableName: z.string() }),
+    ],
+    output: z.object({
+      columns: z.array(z.object({ idType: z.string() })).optional(),
+    }),
+  }),
+});
+
+let sanitizeQueryValue: z.infer<typeof queryExports>["sanitizeQueryValue"];
+
+let getTableColumnFromPath: z.infer<
+  typeof lookupExports
+>["getTableColumnFromPath"];
 
 beforeAll(async () => {
-  ({ sanitizeQueryValue } = (await import(
-    pathToFileURL(path.join(drizzleDist, "queries", "sanitizeQueryValue.js"))
-      .href
-  )) as { sanitizeQueryValue: Sanitize });
-  ({ getTableColumnFromPath } = (await import(
-    pathToFileURL(
-      path.join(drizzleDist, "queries", "getTableColumnFromPath.js"),
-    ).href
-  )) as { getTableColumnFromPath: ColumnLookup });
-  ({ sql } = (await import(drizzleOrmUrl)) as typeof import("drizzle-orm"));
-  const pgCore = (await import(pgCoreUrl)) as Record<string, never>;
-  pgTable = pgCore.pgTable;
-  pgUuid = pgCore.uuid;
-  pgVarchar = pgCore.varchar;
-  pgInteger = pgCore.integer;
-  pgSerial = pgCore.serial;
+  ({ sanitizeQueryValue } = queryExports.parse(
+    await import(
+      pathToFileURL(path.join(drizzleDist, "queries", "sanitizeQueryValue.js"))
+        .href
+    ),
+  ));
+  ({ getTableColumnFromPath } = lookupExports.parse(
+    await import(
+      pathToFileURL(
+        path.join(drizzleDist, "queries", "getTableColumnFromPath.js"),
+      ).href
+    ),
+  ));
 });
 
 const adapter = {
@@ -119,22 +141,19 @@ function sanitizePolymorphic(operator: string, val: unknown[]) {
     operator,
     relationOrPath: "document.value",
     val,
-  }) as unknown as {
-    columns?: Array<{ value: unknown }>;
-  };
+  });
+
   return (result.columns ?? []).map((column) => column.value);
 }
 
 describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQL hex UUID in queries (D-16 ruling, payloadcms/payload#16483)", () => {
   it("registers the patch beside its file (root patchedDependencies)", () => {
-    const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
-      patchedDependencies?: Record<string, string>;
-    };
-    const registered = manifest.patchedDependencies?.[PATCH_KEY];
-    if (registered !== undefined) {
-      expect(registered).toBe(PATCH_FILE);
-      expect(existsSync(PATCH_FILE)).toBe(true);
-    }
+    const manifest = z
+      .object({ patchedDependencies: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(readFileSync("package.json", "utf-8")));
+
+    expect(manifest.patchedDependencies[PATCH_KEY]).toBe(PATCH_FILE);
+    expect(existsSync(PATCH_FILE)).toBe(true);
   });
 
   it.each([...NON_RFC_HEX_UUIDS, ...RFC_UUIDS])(
@@ -157,10 +176,12 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
     (operator) => {
       const values = sanitizePolymorphic(operator, NON_RFC_HEX_UUIDS);
       expect(values).toEqual([NON_RFC_HEX_UUIDS, NON_RFC_HEX_UUIDS]);
+
       const mixed = sanitizePolymorphic(operator, [
-        NON_RFC_HEX_UUIDS[0]!,
+        NON_RFC_HEX_UUIDS[0],
         "not-a-uuid",
       ]);
+
       expect(mixed).toEqual([[NON_RFC_HEX_UUIDS[0]], [NON_RFC_HEX_UUIDS[0]]]);
     },
   );
@@ -174,7 +195,9 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
       mediaID: pgUuid("media_id"),
       notesID: pgVarchar("notes_id"),
     });
+
     const things = pgTable("things", { id: pgUuid("id").primaryKey() });
+
     const lookupAdapter = {
       ...adapter,
       name: "postgres",
@@ -192,6 +215,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
         },
       },
     };
+
     const lookup = (value: unknown) =>
       getTableColumnFromPath({
         adapter: lookupAdapter,
@@ -209,6 +233,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
         tableName: "things",
         value,
       });
+
     for (const id of NON_RFC_HEX_UUIDS) {
       expect(lookup(id).columns?.map((column) => column.idType)).toEqual([
         "uuid",
@@ -219,6 +244,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
         "text",
       ]);
     }
+
     expect(
       lookup("not-a-uuid").columns?.map((column) => column.idType),
     ).toEqual(["text"]);

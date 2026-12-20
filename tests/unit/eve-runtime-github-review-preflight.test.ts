@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { preflightEveGithubReview } from "../../packages/eve-runtime/src/github/review-preflight";
 
 function githubWithFiles(
-  files: Array<{
+  files: {
     filename?: unknown;
     patch?: unknown;
     previous_filename?: unknown;
     status?: unknown;
-  }>,
+  }[],
 ) {
   return {
     request: vi.fn(async () => ({ body: files })),
@@ -136,6 +136,7 @@ describe("Eve GitHub review preflight", () => {
         status: "modified",
       },
     ]);
+
     const missingPatch = githubWithFiles([
       { filename: "packages/ui/large.ts", status: "modified" },
     ]);
@@ -156,5 +157,18 @@ describe("Eve GitHub review preflight", () => {
         repo: "core",
       }),
     ).resolves.toBe(false);
+  });
+
+  it("fails closed when a changed-file page is not a list of file objects", async () => {
+    for (const body of [{ message: "Not Found" }, [null], ["README.md"]]) {
+      await expect(
+        preflightEveGithubReview({
+          github: { request: vi.fn(async () => ({ body })) },
+          owner: "Asymmetric-al",
+          pullRequestNumber: 864,
+          repo: "core",
+        }),
+      ).resolves.toBe(false);
+    }
   });
 });

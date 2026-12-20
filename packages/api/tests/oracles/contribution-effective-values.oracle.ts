@@ -1,21 +1,18 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
-import fc from "fast-check";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
+import * as fc from "fast-check";
+import { z } from "zod";
 
-import {
-  CONTRIBUTION_SOURCE_SURFACES,
-  type ContributionActionType,
-  type ContributionSourceSurface,
+import { CONTRIBUTION_SOURCE_SURFACES } from "../../src/admin/contribution-operations/types";
+import type {
+  ContributionActionType,
+  ContributionSourceSurface,
 } from "../../src/admin/contribution-operations/types";
-import {
-  deriveEffectiveContribution,
-  type ContributionAdjustmentRecord,
-  type OriginalContributionValues,
+import { deriveEffectiveContribution } from "../../src/admin/contribution-shared/effective-values";
+import type {
+  ContributionAdjustmentEffectiveValues,
+  ContributionAdjustmentRecord,
+  OriginalContributionValues,
 } from "../../src/admin/contribution-shared/effective-values";
 
 import type { PaymentStateCorrectionStatus } from "../../src/admin/contribution-operations/payment-status-allowlist";
@@ -43,33 +40,35 @@ type Correction = {
   fundId: string | null | undefined;
   missionaryId: string | null | undefined;
   paymentStatus: string | undefined;
-  lines: Array<Line> | undefined;
+  lines: Line[] | undefined;
 };
 
 type History = {
   original: OriginalContributionValues;
-  corrections: Array<Correction>;
+  corrections: Correction[];
 };
 
 type Entry = Correction & { id: string; index: number };
 
 type Plan = {
   original: OriginalContributionValues;
-  entries: Array<Entry>;
-  readOrder: Array<Entry>;
+  entries: Entry[];
+  readOrder: Entry[];
 };
 
 type Outcome<T> = { value: T } | { refused: string };
 
 const FUNDS = ["fund-general", "fund-relief", "fund-schools"];
 const MISSIONARIES = ["missionary-a", "missionary-b", "missionary-c"];
+
 const ADJUSTMENT_TYPES = [
   "amount_correction",
   "designation_correction",
   "fund_correction",
   "allocation_correction",
   "payment_state_correction",
-] as const satisfies ReadonlyArray<ContributionActionType>;
+] as const satisfies readonly ContributionActionType[];
+
 type AdjustmentType = (typeof ADJUSTMENT_TYPES)[number];
 
 const priorPaymentStatus = {
@@ -81,6 +80,7 @@ const priorPaymentStatus = {
   success: "processing",
   succeeded: "processing",
 } satisfies Record<PaymentStateCorrectionStatus, PaymentStateCorrectionStatus>;
+
 const PAYMENT_STATUSES = Object.keys(priorPaymentStatus);
 const LAST_MILLISECOND = 863_999_999;
 const MICROS_PER_DAY = 86_400_000_000;
@@ -88,12 +88,14 @@ const MICROS_PER_DAY = 86_400_000_000;
 const fundIds = fc.option(fc.oneof(fc.constantFrom(...FUNDS), fc.uuid()), {
   nil: null,
 });
+
 const missionaryIds = fc.option(
   fc.oneof(fc.constantFrom(...MISSIONARIES), fc.uuid()),
   {
     nil: null,
   },
 );
+
 const amounts = fc.maxSafeNat();
 
 const designationLine: fc.Arbitrary<Line> = fc.record({
@@ -116,9 +118,9 @@ const originals: fc.Arbitrary<OriginalContributionValues> = fc.record({
 const untouched = { nil: undefined, freq: 2 } as const;
 
 function correctionsOf(
-  statuses: ReadonlyArray<Status>,
-  lines: fc.Arbitrary<Array<Line> | undefined>,
-): fc.Arbitrary<Array<Correction>> {
+  statuses: readonly Status[],
+  lines: fc.Arbitrary<Line[] | undefined>,
+): fc.Arbitrary<Correction[]> {
   return fc.array(
     fc.record({
       at: fc.oneof(fc.constant(0), fc.nat({ max: LAST_MILLISECOND })),
@@ -174,31 +176,44 @@ function instantText(
   const fraction = pad(inDay % 1_000_000, 6);
   const digits = compact ? fraction.replace(/0+$/, "") : fraction;
   const zone = offsetHours === 0 ? "Z" : `+${pad(offsetHours, 2)}:00`;
+
   return `2026-12-${pad(day + 1, 2)}T${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}${digits && `.${digits}`}${zone}`;
 }
 
 const microsOf = (entry: Entry) => entry.at * 1000 + entry.micro;
+
+function effectiveValuesOf(entry: Entry) {
+  const values: ContributionAdjustmentEffectiveValues = {};
+
+  if (entry.amountCents !== undefined) {
+    values.amountCents = entry.amountCents;
+  }
+
+  if (entry.fundId !== undefined) {
+    values.fundId = entry.fundId;
+  }
+
+  if (entry.missionaryId !== undefined) {
+    values.missionaryId = entry.missionaryId;
+  }
+
+  if (entry.paymentStatus !== undefined) {
+    values.paymentStatus = entry.paymentStatus;
+  }
+
+  if (entry.lines !== undefined) {
+    values.designationLines = entry.lines.map((line) => ({ ...line }));
+  }
+
+  return values;
+}
 
 function adjustmentRecord(entry: Entry): ContributionAdjustmentRecord {
   return {
     id: entry.id,
     adjustmentType: entry.adjustmentType,
     status: entry.status,
-    effectiveValues: {
-      ...(entry.amountCents === undefined
-        ? {}
-        : { amountCents: entry.amountCents }),
-      ...(entry.fundId === undefined ? {} : { fundId: entry.fundId }),
-      ...(entry.missionaryId === undefined
-        ? {}
-        : { missionaryId: entry.missionaryId }),
-      ...(entry.paymentStatus === undefined
-        ? {}
-        : { paymentStatus: entry.paymentStatus }),
-      ...(entry.lines === undefined
-        ? {}
-        : { designationLines: entry.lines.map((line) => ({ ...line })) }),
-    },
+    effectiveValues: effectiveValuesOf(entry),
     reason: "staff correction",
     actorProfileId: "staff-1",
     sourceSurface: entry.sourceSurface,
@@ -216,6 +231,7 @@ function planReads(history: History): Plan {
     id: `adj-${index}`,
     index,
   }));
+
   return {
     original: history.original,
     entries,
@@ -233,17 +249,17 @@ function outcomeOf<T>(run: () => T): Outcome<T> {
   }
 }
 
-const fold = (plan: Plan, order: ReadonlyArray<Entry>) =>
+const fold = (plan: Plan, order: readonly Entry[]) =>
   deriveEffectiveContribution({
     original: { ...plan.original },
     adjustments: order.map(adjustmentRecord),
   });
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -265,19 +281,26 @@ type ScalarField = (typeof SCALAR_FIELDS)[number];
 function latestSuppliers(plan: Plan, field: ScalarField) {
   const suppliers = plan.entries.filter((entry) => entry[field] !== undefined);
   const latest = Math.max(...suppliers.map(microsOf));
+
   return suppliers.filter((entry) => microsOf(entry) === latest);
 }
 
-function owedEffective(plan: Plan): Array<OriginalContributionValues> {
+function owedEffective(plan: Plan): OriginalContributionValues[] {
   let allowed = [plan.original];
+
   for (const field of SCALAR_FIELDS) {
     const suppliers = plan.entries.filter((entry) => touches(entry, field));
-    if (suppliers.length === 0) continue;
+
+    if (suppliers.length === 0) {
+      continue;
+    }
+
     const values = new Set(suppliers.map((entry) => entry[field]));
     allowed = allowed.flatMap((candidate) =>
       [...values].map((value) => ({ ...candidate, [field]: value })),
     );
   }
+
   return allowed;
 }
 
@@ -285,7 +308,7 @@ function checkAllowed(
   checkpoint: string,
   law: string,
   observed: unknown,
-  allowed: ReadonlyArray<unknown>,
+  allowed: readonly unknown[],
 ) {
   return allowed.some(
     (candidate) => !differs(checkpoint, law, observed, candidate),
@@ -344,6 +367,7 @@ const writerHistories = CONTRIBUTION_SOURCE_SURFACES.flatMap(
         missionaryId: "missionary-b",
       },
     ];
+
     return [
       ...cases.map((correction) => ({
         name: `${sourceSurface} ${correction.adjustmentType} ${correction.amountCents ?? "destination"}`,
@@ -375,23 +399,31 @@ const firstAt = (history: History) =>
   Math.min(history.corrections[0]?.at ?? 0, LAST_MILLISECOND - 1);
 
 const NO_CORRECTIONS = "a gift with no corrections";
+
 const LATER_READ_FIRST =
   "a later correction of a field read before an earlier one";
+
 const CLEARED_TO_NULL = "a correction that clears the fund";
 const CORRECTED_TO_ZERO = "a correction to zero cents";
+
 const LEFT_ALONE_BY_LATER =
   "a later correction that leaves an earlier corrected field alone";
 
 const SAME_MILLISECOND = "competing amounts a microsecond apart";
 const SAME_INSTANT = "competing amounts at the same instant";
 const THREE_AT_ONE_INSTANT = "three competing amounts at the same instant";
+
 const THREE_WRITTEN_ALIKE =
   "three competing amounts at one instant, written alike";
 
-function precisionStates(plan: Plan): Array<string> {
+function precisionStates(plan: Plan): string[] {
   const states = new Set<string>();
+
   for (const [index, entry] of plan.entries.entries()) {
-    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    if (entry.status !== "applied" || entry.amountCents === undefined) {
+      continue;
+    }
+
     for (const other of plan.entries.slice(index + 1)) {
       if (
         other.status === "applied" &&
@@ -399,12 +431,17 @@ function precisionStates(plan: Plan): Array<string> {
         other.amountCents !== entry.amountCents &&
         other.at === entry.at
       ) {
-        if (other.micro === entry.micro) states.add(SAME_INSTANT);
-        if (Math.abs(other.micro - entry.micro) === 1)
+        if (other.micro === entry.micro) {
+          states.add(SAME_INSTANT);
+        }
+
+        if (Math.abs(other.micro - entry.micro) === 1) {
           states.add(SAME_MILLISECOND);
+        }
       }
     }
   }
+
   return [...states];
 }
 
@@ -435,23 +472,25 @@ const precisionHistories = [
 
 function foldStates(
   plan: Plan,
-  _trace: ReadonlyArray<Observation>,
-  owed: Array<OriginalContributionValues>,
-): Array<string> {
+  _trace: readonly Observation[],
+  owed: OriginalContributionValues[],
+): string[] {
   const latestAt = Math.max(-1, ...plan.entries.map(microsOf));
+
   const laterReadFirst = SCALAR_FIELDS.some((field) => {
     const read = plan.readOrder.filter((entry) => touches(entry, field));
+
     return read.some((entry, position) =>
       read
         .slice(position + 1)
         .some((after) => microsOf(after) < microsOf(entry)),
     );
   });
-  const leftAlone = SCALAR_FIELDS.some((field) => {
-    return latestSuppliers(plan, field).some(
-      (entry) => microsOf(entry) < latestAt,
-    );
-  });
+
+  const leftAlone = SCALAR_FIELDS.some((field) =>
+    latestSuppliers(plan, field).some((entry) => microsOf(entry) < latestAt),
+  );
+
   return [
     ...(plan.entries.length === 0 ? [NO_CORRECTIONS] : []),
     ...precisionStates(plan),
@@ -479,8 +518,8 @@ const readEffectiveValues = (
 
 const checkEffectiveValues = (
   _plan: Plan,
-  trace: ReadonlyArray<Observation>,
-  owed: Array<OriginalContributionValues>,
+  trace: readonly Observation[],
+  owed: OriginalContributionValues[],
 ) =>
   checkAllowed(
     "effective",
@@ -512,7 +551,7 @@ oracleProperty({
     arbitrary: appliedHistories,
     fixed: writerHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       NO_CORRECTIONS,
       LATER_READ_FIRST,
@@ -623,8 +662,8 @@ oracleProperty({
 type Stored = {
   outcome: "returned" | { refused: string };
   original: OriginalContributionValues;
-  corrections: Array<ContributionAdjustmentRecord>;
-  handed: Array<unknown>;
+  corrections: ContributionAdjustmentRecord[];
+  handed: unknown[];
 };
 
 const AMOUNT_CORRECTED = "an applied correction that changes the amount";
@@ -632,11 +671,19 @@ const LINES_REPLACED = "an applied correction that carries designation lines";
 const REVERSED_CORRECTION = "a reversed correction";
 
 const idOf = (record: unknown) =>
-  typeof record === "object" && record !== null && "id" in record
-    ? String(record.id)
-    : "";
+  record instanceof Object && "id" in record ? String(record.id) : "";
 
-const byId = (records: ReadonlyArray<unknown>): Array<unknown> =>
+const listed = z.array(z.unknown());
+
+const readValue = z.object({ value: z.looseObject({}) });
+
+const listOf = (value: unknown) => {
+  const parsed = listed.safeParse(value);
+
+  return parsed.success ? parsed.data : [];
+};
+
+const byId = (records: readonly unknown[]): unknown[] =>
   [...records].sort((left, right) => idOf(left).localeCompare(idOf(right)));
 
 const owedStoredRecords = (plan: Plan): Stored => ({
@@ -646,8 +693,9 @@ const owedStoredRecords = (plan: Plan): Stored => ({
   handed: byId(plan.entries.map(adjustmentRecord)),
 });
 
-function storedStates(plan: Plan): Array<string> {
+function storedStates(plan: Plan): string[] {
   const applied = plan.entries.filter((entry) => entry.status === "applied");
+
   return [
     ...(applied.some(
       (entry) =>
@@ -671,13 +719,17 @@ function foldThenRereadRecords(
 ) {
   const original = { ...plan.original };
   const records = plan.entries.map(adjustmentRecord);
+
   const handed = plan.readOrder.flatMap((entry) => {
     const record = records[entry.index];
+
     return record === undefined ? [] : [record];
   });
+
   const outcome = outcomeOf(() =>
     deriveEffectiveContribution({ original, adjustments: handed }),
   );
+
   observe("stored", {
     outcome: "value" in outcome ? "returned" : outcome,
     original,
@@ -688,7 +740,7 @@ function foldThenRereadRecords(
 
 const checkStoredRecords = (
   _plan: Plan,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Stored,
 ) => differs("stored", "original kept", seenAt(trace, "stored"), owed) ?? pass;
 
@@ -711,7 +763,7 @@ oracleProperty({
   histories: {
     arbitrary: mixedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [AMOUNT_CORRECTED, LINES_REPLACED, REVERSED_CORRECTION],
     constructed: [
       {
@@ -817,19 +869,25 @@ const TWO_READ_ORDERS = "two or more corrections read in opposite orders";
 const LINES_CORRECTED_TWICE = "two corrections that both carry lines";
 
 function tiedAmounts(plan: Plan, writtenAlike = false): number {
-  const amounts = new Map<string, Set<number>>();
+  const amountsAt = new Map<string, Set<number>>();
+
   for (const entry of plan.entries) {
-    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    if (entry.status !== "applied" || entry.amountCents === undefined) {
+      continue;
+    }
+
     const at = [
       microsOf(entry),
       ...(writtenAlike ? [entry.readKey % 2, entry.readKey % 3 === 0] : []),
     ].join("/");
-    amounts.set(at, (amounts.get(at) ?? new Set()).add(entry.amountCents));
+
+    amountsAt.set(at, (amountsAt.get(at) ?? new Set()).add(entry.amountCents));
   }
-  return Math.max(0, ...[...amounts.values()].map((tied) => tied.size));
+
+  return Math.max(0, ...[...amountsAt.values()].map((tied) => tied.size));
 }
 
-const rotations = (order: ReadonlyArray<Entry>): Array<Array<Entry>> =>
+const rotations = (order: readonly Entry[]): Entry[][] =>
   order.length === 0
     ? [[]]
     : order.map((_entry, start) => [
@@ -837,7 +895,7 @@ const rotations = (order: ReadonlyArray<Entry>): Array<Array<Entry>> =>
         ...order.slice(0, start),
       ]);
 
-const readOrders = (plan: Plan): Array<Array<Entry>> => [
+const readOrders = (plan: Plan): Entry[][] => [
   ...rotations(plan.readOrder),
   ...rotations([...plan.readOrder].reverse()),
 ];
@@ -845,7 +903,7 @@ const readOrders = (plan: Plan): Array<Array<Entry>> => [
 const owedOneTruth = (): "the same result in every read order" =>
   "the same result in every read order";
 
-function readOrderStates(plan: Plan): Array<string> {
+function readOrderStates(plan: Plan): string[] {
   return [
     ...precisionStates(plan),
     ...(plan.entries.length > 1 ? [TWO_READ_ORDERS] : []),
@@ -860,8 +918,9 @@ function readOrderStates(plan: Plan): Array<string> {
   ];
 }
 
-function readOrderResult(plan: Plan, order: Array<Entry>) {
+function readOrderResult(plan: Plan, order: Entry[]) {
   const result = fold(plan, order);
+
   return { ...result, changedFields: [...result.changedFields].sort() };
 }
 
@@ -876,13 +935,14 @@ const readInEveryRotation = (
     ),
   );
 
-function checkOneTruth(_plan: Plan, trace: ReadonlyArray<Observation>) {
+function checkOneTruth(_plan: Plan, trace: readonly Observation[]) {
   const reads = seenAt(trace, "reads");
-  const [first, ...others]: Array<unknown> = Array.isArray(reads) ? reads : [];
-  const returned =
-    typeof first === "object" && first !== null && "value" in first;
+  const [first, ...others] = listOf(reads);
+  const returned = first instanceof Object && "value" in first;
+
   const owed = returned ? first : { value: "a returned result" };
   const compared = others.length === 0 ? [undefined] : others;
+
   return (
     differs("reads", "read order", first, owed) ??
     compared
@@ -912,7 +972,7 @@ oracleProperty({
   histories: {
     arbitrary: mixedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "amount then fund and fund then amount",
@@ -1055,6 +1115,7 @@ oracleProperty({
           "reads",
           readOrders(plan).map((order) => {
             const amountCents = order[1]?.amountCents ?? 0;
+
             return {
               value: {
                 effective: { ...plan.original, amountCents },
@@ -1079,6 +1140,7 @@ oracleProperty({
           "reads",
           readOrders(plan).map((order) => {
             const amountCents = order[1]?.amountCents ?? 0;
+
             return {
               value: {
                 effective: { ...plan.original, amountCents },
@@ -1120,15 +1182,9 @@ oracleProperty({
       history: { constructed: LINES_CORRECTED_TWICE },
       corrupt: (trace, plan) => {
         const reads = seenAt(trace, "reads");
-        const first: unknown = Array.isArray(reads) ? reads[0] : undefined;
-        const result =
-          typeof first === "object" &&
-          first !== null &&
-          "value" in first &&
-          typeof first.value === "object" &&
-          first.value !== null
-            ? first.value
-            : {};
+        const firstRead = readValue.safeParse(listOf(reads)[0]);
+        const result = firstRead.success ? firstRead.data.value : {};
+
         return replaceAt(
           trace,
           "reads",
@@ -1175,6 +1231,7 @@ function splitAndPayment(generated: History): History {
   const moved = 40 + (generated.original.amountCents % 1000);
   const amountCents = moved + 61;
   const at = Math.min(firstAt(generated), LAST_MILLISECOND - 2);
+
   return {
     original: {
       ...generated.original,
@@ -1221,7 +1278,7 @@ function lineKey(line: Line) {
   ]);
 }
 
-const allocationSet = (lines: Array<Line> | null) =>
+const allocationSet = (lines: Line[] | null) =>
   Array.isArray(lines)
     ? [...lines].sort((left, right) =>
         lineKey(left).localeCompare(lineKey(right)),
@@ -1229,14 +1286,20 @@ const allocationSet = (lines: Array<Line> | null) =>
     : lines;
 
 function owedAllocations(plan: Plan) {
-  const allocations: Array<Array<Line> | null> = [];
+  const allocations: (Line[] | null)[] = [];
+
   for (let count = 0; count <= plan.readOrder.length; count++) {
     const sets = plan.readOrder
       .slice(0, count)
       .flatMap((entry) => (entry.lines === undefined ? [] : [entry.lines]));
-    if (sets.length > 1) break;
+
+    if (sets.length > 1) {
+      break;
+    }
+
     allocations.push(allocationSet(sets[0] ?? null));
   }
+
   return allocations;
 }
 
@@ -1262,19 +1325,24 @@ function readAllocations(
 
 function checkAllocations(
   _plan: Plan,
-  trace: ReadonlyArray<Observation>,
-  owed: Array<Array<Line> | null>,
+  trace: readonly Observation[],
+  owed: (Line[] | null)[],
 ) {
   for (const [count, lines] of owed.entries()) {
     const checkpoint = `allocation after ${count}`;
-    const violation = differs(
+
+    const misallocated = differs(
       checkpoint,
       "effective allocation",
       seenAt(trace, checkpoint),
       { value: lines },
     );
-    if (violation) return violation;
+
+    if (misallocated) {
+      return misallocated;
+    }
   }
+
   return pass;
 }
 
@@ -1297,7 +1365,7 @@ oracleProperty({
   histories: {
     arbitrary: appliedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "40 and 61 cents stay allocated after a payment correction",
@@ -1338,7 +1406,7 @@ oracleProperty({
   ],
 });
 
-type Summary = { changed: Array<string>; differs: boolean };
+type Summary = { changed: string[]; differs: boolean };
 
 const RESTATED_VALUE = "a correction that restates the original value";
 const FIELD_CHANGED = "a field whose effective value differs";
@@ -1357,15 +1425,18 @@ function owedSummary(plan: Plan) {
     const changed = changedScalars(plan.original, effective);
     const summary: Summary = { changed, differs: changed.length > 0 };
     const allowed = [summary];
+
     if (carriesLines(plan) && !summary.differs) {
       allowed.push({ changed, differs: true });
     }
+
     return allowed;
   });
 }
 
-function summaryStates(plan: Plan): Array<string> {
+function summaryStates(plan: Plan): string[] {
   const summaries = owedSummary(plan);
+
   return [
     ...(hasSplitAndPayment(plan) ? [SPLIT_AND_PAYMENT] : []),
     ...(plan.entries.length === 0 ? [NO_CORRECTIONS] : []),
@@ -1399,6 +1470,7 @@ const readSummary = (
         "changes in returned scalars",
         changedScalars(plan.original, result.effective),
       );
+
       return {
         changed: (carriesLines(plan)
           ? result.changedFields.filter((name) =>
@@ -1413,7 +1485,7 @@ const readSummary = (
 
 function checkSummary(
   _plan: Plan,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: ReturnType<typeof owedSummary>,
 ) {
   return checkAllowed(
@@ -1460,7 +1532,7 @@ oracleProperty({
       },
     ],
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [NO_CORRECTIONS, RESTATED_VALUE, FIELD_CHANGED, SPLIT_AND_PAYMENT],
     constructed: [
       {
@@ -1545,43 +1617,53 @@ type StagedAllocationSpec = {
 
 type PostedHistory = {
   original: OriginalContributionValues;
-  corrections: Array<Correction>;
-  postedLines: Array<PostedLineSpec>;
-  originalAllocations: Array<StagedAllocationSpec> | undefined;
+  corrections: Correction[];
+  postedLines: PostedLineSpec[];
+  originalAllocations: StagedAllocationSpec[] | undefined;
 };
 
 type PostedPlan = Plan & {
-  postedLines: Array<LineBasedGiftLine>;
-  originalAllocations: Array<DesignationAllocationInput> | undefined;
+  postedLines: LineBasedGiftLine[];
+  originalAllocations: DesignationAllocationInput[] | undefined;
 };
 
 type PostedObservation = {
   effective: OriginalContributionValues;
-  effectiveDesignationLines: Array<Line>;
-  changedFields: Array<string>;
+  effectiveDesignationLines: Line[];
+  changedFields: string[];
   materiallyDiffers: boolean;
 };
 
 const POSTED_DONATION_ID = "donation-posted";
 const POSTED_EMPTY = "a posted gift with no projection lines";
+
 const POSTED_SINGLE_WITH_FEE =
   "a single designated posted line with a fee-cover line";
+
 const POSTED_SPLIT = "a posted split gift with two designated lines";
 const POSTED_FEE_ONLY = "a posted gift with only a fee-cover line";
 const POSTED_NO_STAGED = "a posted gift with no original allocations";
+
 const POSTED_RESOLVED_WORKER =
   "a staged worker fund matched to its resolved missionary";
+
 const POSTED_FUND_TRANSFER = "a posted line transferred to a different fund";
+
 const POSTED_NULL_FUND_WORKER =
   "a staged allocation with null fund and null missionary posted with a missionary";
+
 const POSTED_POSITIONAL_MEMO =
   "original allocations matched positionally with preserved ids and memos";
+
 const POSTED_AMOUNT_SHIFT =
   "a posted split whose line amounts changed while keeping the same total";
+
 const POSTED_LINE_COUNT_CHANGED =
   "a posted gift whose line count differs from staged allocations";
+
 const POSTED_LINE_NUMBER_MISMATCH =
   "a posted line whose line number is absent from staged allocations";
+
 const POSTED_MISSIONARY_CHANGED =
   "a posted line whose missionary changed on the same fund";
 
@@ -1625,35 +1707,47 @@ function planPosted(history: PostedHistory): PostedPlan {
     original: history.original,
     corrections: history.corrections,
   });
+
   const usedPosted = new Set<number>();
-  const postedLines: Array<LineBasedGiftLine> = history.postedLines.map(
-    (line) => {
-      let lineNumber = line.lineNumber;
-      while (usedPosted.has(lineNumber)) lineNumber += 1;
-      usedPosted.add(lineNumber);
-      return {
-        donation_id: POSTED_DONATION_ID,
-        line_number: lineNumber,
-        fund_id: line.fundId,
-        fund_name: null,
-        missionary_id: line.missionaryId,
-        worker_public_name: null,
-        is_fee_cover: line.isFeeCover,
-        amount: line.amount,
-      };
-    },
-  );
-  const originalAllocations: Array<DesignationAllocationInput> | undefined =
-    history.originalAllocations?.map((line, index) => ({
-      id: `${line.id}-${index}`,
-      ...(line.lineNumber === undefined
-        ? {}
-        : { line_number: line.lineNumber }),
-      amount: line.amount,
+
+  const postedLines: LineBasedGiftLine[] = history.postedLines.map((line) => {
+    let lineNumber = line.lineNumber;
+
+    while (usedPosted.has(lineNumber)) {
+      lineNumber += 1;
+    }
+
+    usedPosted.add(lineNumber);
+
+    return {
+      donation_id: POSTED_DONATION_ID,
+      line_number: lineNumber,
       fund_id: line.fundId,
+      fund_name: null,
       missionary_id: line.missionaryId,
-      memo: line.memo,
-    }));
+      worker_public_name: null,
+      is_fee_cover: line.isFeeCover,
+      amount: line.amount,
+    };
+  });
+
+  const originalAllocations: DesignationAllocationInput[] | undefined =
+    history.originalAllocations?.map((line, index) => {
+      const allocation: DesignationAllocationInput = {
+        id: `${line.id}-${index}`,
+        amount: line.amount,
+        fund_id: line.fundId,
+        missionary_id: line.missionaryId,
+        memo: line.memo,
+      };
+
+      if (line.lineNumber !== undefined) {
+        allocation.line_number = line.lineNumber;
+      }
+
+      return allocation;
+    });
+
   return {
     ...base,
     postedLines,
@@ -1668,6 +1762,7 @@ function resolvedStagedWorker(
   if (staged?.missionary_id !== null && staged?.missionary_id !== undefined) {
     return staged.missionary_id;
   }
+
   if (
     staged?.fund_id !== null &&
     staged?.fund_id !== undefined &&
@@ -1676,27 +1771,33 @@ function resolvedStagedWorker(
   ) {
     return posted.missionary_id;
   }
+
   return null;
 }
 
 function stagedByLineNumber(
-  allocations: ReadonlyArray<DesignationAllocationInput> | undefined,
+  allocations: readonly DesignationAllocationInput[] | undefined,
 ) {
   const map = new Map<number, DesignationAllocationInput>();
+
   for (const [index, allocation] of (allocations ?? []).entries()) {
     map.set(allocation.line_number ?? index + 1, allocation);
   }
+
   return map;
 }
 
-function owedPosted(plan: PostedPlan): Array<Outcome<PostedObservation>> {
+function owedPosted(plan: PostedPlan): Outcome<PostedObservation>[] {
   if (plan.postedLines.length === 0) {
     return [{ refused: "Error" }];
   }
+
   let totalAmount = 0;
+
   for (const line of plan.postedLines) {
     totalAmount += line.amount;
   }
+
   const nonFeeLines = plan.postedLines.filter((line) => !line.is_fee_cover);
   const sole = nonFeeLines.length === 1 ? nonFeeLines[0] : undefined;
   const effectiveFundId = sole?.fund_id ?? null;
@@ -1704,17 +1805,21 @@ function owedPosted(plan: PostedPlan): Array<Outcome<PostedObservation>> {
   const stagedMap = stagedByLineNumber(plan.originalAllocations);
   const hasStaged = stagedMap.size > 0;
   const stagedTarget = sole ? stagedMap.get(sole.line_number) : undefined;
+
   const baselineFundId = hasStaged
     ? (stagedTarget?.fund_id ?? null)
     : plan.original.fundId;
+
   const baselineMissionaryId = hasStaged
     ? resolvedStagedWorker(stagedTarget, sole)
     : plan.original.missionaryId;
+
   const designationsChanged =
     hasStaged &&
     (stagedMap.size !== plan.postedLines.length ||
       plan.postedLines.some((line) => {
         const previous = stagedMap.get(line.line_number);
+
         return (
           previous === undefined ||
           previous.amount !== line.amount ||
@@ -1722,21 +1827,23 @@ function owedPosted(plan: PostedPlan): Array<Outcome<PostedObservation>> {
           resolvedStagedWorker(previous, line) !== line.missionary_id
         );
       }));
-  const effectiveDesignationLines: Array<Line> = plan.postedLines.map(
-    (line) => {
-      const previous = stagedMap.get(line.line_number);
-      return {
-        id: previous?.id ?? `${line.donation_id}:${line.line_number}`,
-        amountCents: line.amount,
-        fundId: line.fund_id,
-        missionaryId: line.missionary_id,
-        memo: previous?.memo ?? null,
-      };
-    },
-  );
+
+  const effectiveDesignationLines: Line[] = plan.postedLines.map((line) => {
+    const previous = stagedMap.get(line.line_number);
+
+    return {
+      id: previous?.id ?? `${line.donation_id}:${line.line_number}`,
+      amountCents: line.amount,
+      fundId: line.fund_id,
+      missionaryId: line.missionary_id,
+      memo: previous?.memo ?? null,
+    };
+  });
+
   const paymentStatuses = new Set(
     owedEffective(plan).map((candidate) => candidate.paymentStatus),
   );
+
   return [...paymentStatuses].map((paymentStatus) => {
     const effective: OriginalContributionValues = {
       amountCents: totalAmount,
@@ -1744,19 +1851,21 @@ function owedPosted(plan: PostedPlan): Array<Outcome<PostedObservation>> {
       missionaryId: effectiveMissionaryId,
       paymentStatus,
     };
+
     const changedFields = [
-      ...(effective.amountCents !== plan.original.amountCents
-        ? ["amountCents"]
-        : []),
-      ...(effective.fundId !== baselineFundId ? ["fundId"] : []),
-      ...(effective.missionaryId !== baselineMissionaryId
-        ? ["missionaryId"]
-        : []),
-      ...(effective.paymentStatus !== plan.original.paymentStatus
-        ? ["paymentStatus"]
-        : []),
+      ...(effective.amountCents === plan.original.amountCents
+        ? []
+        : ["amountCents"]),
+      ...(effective.fundId === baselineFundId ? [] : ["fundId"]),
+      ...(effective.missionaryId === baselineMissionaryId
+        ? []
+        : ["missionaryId"]),
+      ...(effective.paymentStatus === plan.original.paymentStatus
+        ? []
+        : ["paymentStatus"]),
       ...(designationsChanged ? ["designationLines"] : []),
     ].sort();
+
     return {
       value: {
         effective,
@@ -1768,31 +1877,40 @@ function owedPosted(plan: PostedPlan): Array<Outcome<PostedObservation>> {
   });
 }
 
-function postedStates(plan: PostedPlan): Array<string> {
+function postedStates(plan: PostedPlan): string[] {
   const states = new Set<string>();
   const lines = plan.postedLines;
+
   if (lines.length === 0) {
     states.add(POSTED_EMPTY);
+
     return [...states];
   }
+
   const nonFee = lines.filter((line) => !line.is_fee_cover);
   const fee = lines.filter((line) => line.is_fee_cover);
   const staged = stagedByLineNumber(plan.originalAllocations);
+
   if (nonFee.length === 1 && fee.length >= 1) {
     states.add(POSTED_SINGLE_WITH_FEE);
   }
+
   if (nonFee.length >= 2) {
     states.add(POSTED_SPLIT);
   }
+
   if (nonFee.length === 0 && fee.length >= 1) {
     states.add(POSTED_FEE_ONLY);
   }
+
   if (staged.size === 0) {
     states.add(POSTED_NO_STAGED);
   }
+
   if (staged.size > 0 && staged.size !== lines.length) {
     states.add(POSTED_LINE_COUNT_CHANGED);
   }
+
   if (
     staged.size > 0 &&
     staged.size === lines.length &&
@@ -1800,6 +1918,7 @@ function postedStates(plan: PostedPlan): Array<string> {
   ) {
     states.add(POSTED_LINE_NUMBER_MISMATCH);
   }
+
   if (
     (plan.originalAllocations ?? []).some(
       (allocation) =>
@@ -1810,9 +1929,14 @@ function postedStates(plan: PostedPlan): Array<string> {
   ) {
     states.add(POSTED_POSITIONAL_MEMO);
   }
+
   for (const line of lines) {
     const previous = staged.get(line.line_number);
-    if (!previous) continue;
+
+    if (!previous) {
+      continue;
+    }
+
     if (
       previous.missionary_id === null &&
       previous.fund_id !== null &&
@@ -1822,6 +1946,7 @@ function postedStates(plan: PostedPlan): Array<string> {
     ) {
       states.add(POSTED_RESOLVED_WORKER);
     }
+
     if (
       previous.missionary_id === null &&
       previous.fund_id !== null &&
@@ -1829,6 +1954,7 @@ function postedStates(plan: PostedPlan): Array<string> {
     ) {
       states.add(POSTED_FUND_TRANSFER);
     }
+
     if (
       previous.missionary_id === null &&
       previous.fund_id === null &&
@@ -1837,6 +1963,7 @@ function postedStates(plan: PostedPlan): Array<string> {
     ) {
       states.add(POSTED_NULL_FUND_WORKER);
     }
+
     if (
       previous.missionary_id !== null &&
       previous.fund_id === line.fund_id &&
@@ -1846,22 +1973,27 @@ function postedStates(plan: PostedPlan): Array<string> {
       states.add(POSTED_MISSIONARY_CHANGED);
     }
   }
+
   const stagedTotal = [...staged.values()].reduce(
     (sum, item) => sum + item.amount,
     0,
   );
+
   const postedTotal = lines.reduce((sum, item) => sum + item.amount, 0);
+
   if (
     staged.size >= 2 &&
     staged.size === lines.length &&
     stagedTotal === postedTotal &&
     lines.some((line) => {
       const previous = staged.get(line.line_number);
+
       return previous !== undefined && previous.amount !== line.amount;
     })
   ) {
     states.add(POSTED_AMOUNT_SHIFT);
   }
+
   return [...states];
 }
 
@@ -1872,18 +2004,20 @@ function readPosted(
   observe(
     "posted",
     outcomeOf(() => {
-      const result = deriveEffectiveContribution({
+      const input: Parameters<typeof deriveEffectiveContribution>[0] = {
         original: { ...plan.original },
         adjustments: plan.readOrder.map(adjustmentRecord),
         postedLines: plan.postedLines.map((line) => ({ ...line })),
-        ...(plan.originalAllocations === undefined
-          ? {}
-          : {
-              originalAllocations: plan.originalAllocations.map((line) => ({
-                ...line,
-              })),
-            }),
-      });
+      };
+
+      if (plan.originalAllocations !== undefined) {
+        input.originalAllocations = plan.originalAllocations.map((line) => ({
+          ...line,
+        }));
+      }
+
+      const result = deriveEffectiveContribution(input);
+
       return {
         effective: result.effective,
         effectiveDesignationLines: result.effectiveDesignationLines,
@@ -1896,8 +2030,8 @@ function readPosted(
 
 function checkPosted(
   _plan: PostedPlan,
-  trace: ReadonlyArray<Observation>,
-  owed: Array<Outcome<PostedObservation>>,
+  trace: readonly Observation[],
+  owed: Outcome<PostedObservation>[],
 ) {
   return checkAllowed(
     "posted",
@@ -1929,7 +2063,7 @@ oracleProperty({
   histories: {
     arbitrary: postedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "posted projection with empty original allocations array uses header baseline",
@@ -2496,7 +2630,11 @@ oracleProperty({
       history: { constructed: POSTED_SINGLE_WITH_FEE },
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
-        if (!expected || !("value" in expected)) return trace;
+
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
+
         return replaceAt(trace, "posted", {
           value: {
             ...expected.value,
@@ -2514,7 +2652,11 @@ oracleProperty({
       history: { constructed: POSTED_SPLIT },
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
-        if (!expected || !("value" in expected)) return trace;
+
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
+
         return replaceAt(trace, "posted", {
           value: {
             ...expected.value,
@@ -2532,7 +2674,11 @@ oracleProperty({
       history: { constructed: POSTED_RESOLVED_WORKER },
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
-        if (!expected || !("value" in expected)) return trace;
+
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
+
         return replaceAt(trace, "posted", {
           value: {
             ...expected.value,
@@ -2548,7 +2694,11 @@ oracleProperty({
       history: { constructed: POSTED_POSITIONAL_MEMO },
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
-        if (!expected || !("value" in expected)) return trace;
+
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
+
         return replaceAt(trace, "posted", {
           value: {
             ...expected.value,

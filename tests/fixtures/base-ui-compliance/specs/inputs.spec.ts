@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -27,10 +27,12 @@ test("modern input, number, OTP and real editor retain native contracts", async 
   ).toBeDisabled();
   await amount.press("ArrowDown");
   await expect(amount).toHaveValue("1.5");
+
   const code = scope.getByRole("textbox", {
     name: "Verification code",
     exact: true,
   });
+
   await expect(code).toHaveAttribute("autocomplete", "one-time-code");
   await expect(
     scope.getByRole("group", { name: "Verification code", exact: true }),
@@ -69,9 +71,11 @@ test("modern input, number, OTP and real editor retain native contracts", async 
     toolbar.getByRole("button", { name: "Undo", exact: true }),
   ).not.toHaveAttribute("aria-pressed");
   await name.focus();
+
   const axe = await new AxeBuilder({ page })
     .include("#input-contracts")
     .analyze();
+
   expect(axe.violations).toEqual([]);
   await page
     .locator("#input-contracts")

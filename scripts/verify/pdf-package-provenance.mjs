@@ -4,9 +4,12 @@ import path from "node:path";
 
 const repository = "https://github.com/Asymmetric-al/react-PDF";
 const recordPath = "docs/maintenance/modernization/pdf-owner-release.json";
+
 const receiptPath =
   "docs/maintenance/modernization/pdf-package-provenance.json";
+
 const vendorPath = "vendor/react-pdf-packages";
+
 const packageNames = [
   "docraptor-client",
   "pdf-template-schema",
@@ -14,15 +17,19 @@ const packageNames = [
   "pdf-editor",
   "pdf-studio-adapter",
 ];
+
 const approvedPackages = new Map(
   packageNames.map((name) => [`@asym/${name}`, `asym-${name}`]),
 );
+
 const commit = /^[a-f0-9]{40}$/;
 const sha256 = /^[a-f0-9]{64}$/;
 const version = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
 
 function requireCondition(condition, message) {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 function safeRelativePath(relative) {
@@ -38,12 +45,14 @@ function safeRelativePath(relative) {
         .every((part) => part && part !== "." && part !== ".."),
     "unsafe relative package path",
   );
+
   return relative;
 }
 
 function safePath(root, relative, kind) {
   const parts = safeRelativePath(relative).split("/");
   let absolute = root;
+
   for (const [index, part] of parts.entries()) {
     absolute = path.join(absolute, part);
     const stat = fs.lstatSync(absolute);
@@ -54,6 +63,7 @@ function safePath(root, relative, kind) {
       `expected regular ${directory ? "directory" : "file"}: ${relative}`,
     );
   }
+
   return absolute;
 }
 
@@ -84,6 +94,7 @@ function verifyBytes(bytes, expected, label) {
 function unique(rows, key, label) {
   requireCondition(Array.isArray(rows), `missing ${label} inventory`);
   const seen = new Set();
+
   for (const row of rows) {
     requireCondition(
       row && typeof row[key] === "string",
@@ -97,17 +108,24 @@ function unique(rows, key, label) {
 
 function inventory(root, relative) {
   const absolute = safePath(root, relative, "directory");
+
   return fs.readdirSync(absolute, { withFileTypes: true }).flatMap((entry) => {
     const child = `${relative}/${entry.name}`;
     requireCondition(!entry.isSymbolicLink(), `symlink forbidden: ${child}`);
+
     return entry.isDirectory() ? inventory(root, child) : [child];
   });
 }
 
 function exportTargets(value) {
-  if (typeof value === "string") return [value];
-  if (value && typeof value === "object")
+  if (typeof value === "string") {
+    return [value];
+  }
+
+  if (value && typeof value === "object") {
     return Object.values(value).flatMap(exportTargets);
+  }
+
   return [];
 }
 
@@ -168,6 +186,7 @@ function verify() {
   const rootEntries = [];
   let fileCount = 0;
   let licenseHash;
+
   for (const pkg of receipt.packages) {
     const directoryName = approvedPackages.get(pkg.name);
     const directory = `${vendorPath}/${directoryName}`;
@@ -186,6 +205,7 @@ function verify() {
     verifyBytes(read(root, archive), owner, archive);
     unique(owner.files, "path", "package file");
     const expectedFiles = new Set();
+
     for (const file of owner.files) {
       requireCondition(
         file.path.startsWith("package/"),
@@ -196,6 +216,7 @@ function verify() {
       verifyBytes(read(root, installed), file, installed);
       expectedFiles.add(installed);
     }
+
     const actualFiles = inventory(root, directory);
     requireCondition(
       actualFiles.length === expectedFiles.size &&
@@ -217,7 +238,7 @@ function verify() {
     requireCondition(
       expectedFiles.has(`${directory}/LICENSE.md`) &&
         license
-          .toString("utf8")
+          .toString("utf-8")
           .includes("Permission is hereby granted, free of charge"),
       `MIT license missing: ${pkg.name}`,
     );
@@ -226,21 +247,25 @@ function verify() {
       digest(license) === licenseHash,
       "package license hashes differ",
     );
+
     for (const [name, selected] of Object.entries(
       manifest.dependencies ?? {},
     )) {
-      if (name.startsWith("@asym/"))
+      if (name.startsWith("@asym/")) {
         requireCondition(
           approvedPackages.has(name) && selected === receipt.version,
           `internal package version mismatch: ${pkg.name} -> ${name}`,
         );
+      }
     }
+
     const targets = exportTargets(manifest.exports);
     requireCondition(
       targets.length > 0,
       `missing package exports: ${pkg.name}`,
     );
-    for (const target of targets)
+
+    for (const target of targets) {
       requireCondition(
         target.startsWith("./") &&
           expectedFiles.has(
@@ -248,9 +273,12 @@ function verify() {
           ),
         `missing package export target: ${pkg.name}`,
       );
+    }
+
     rootEntries.push(directoryName, path.posix.basename(archive));
     fileCount += actualFiles.length;
   }
+
   const actualEntries = fs.readdirSync(safePath(root, vendorPath, "directory"));
   requireCondition(
     actualEntries.length === rootEntries.length &&

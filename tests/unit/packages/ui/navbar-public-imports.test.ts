@@ -11,7 +11,7 @@ const navbarPath = fileURLToPath(
 
 describe("packages/ui public Navbar", () => {
   it("imports site config from the client-safe module (avoids server env in the browser bundle)", () => {
-    const source = readFileSync(navbarPath, "utf8");
+    const source = readFileSync(navbarPath, "utf-8");
     expect(source).toMatch(/from\s+["']@asym\/config\/site-client["']/);
     expect(source).not.toMatch(/@asym\/config\/site["']/);
   });

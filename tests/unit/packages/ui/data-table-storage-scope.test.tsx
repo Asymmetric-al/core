@@ -3,6 +3,8 @@ import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { AdvancedFilterState } from "../../../../packages/ui/components/shadcn/data-table/filters/types";
+
 /**
  * The data table's two storage helpers, saved filters and column sizes, key
  * browser storage by the person and the tenant (plan 5.2, "The browser data
@@ -13,12 +15,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 
 const PERSON = "00000000-0000-4000-8000-0000000000a1";
+
 const A = {
   userId: PERSON,
   tenantId: "00000000-0000-0000-0000-000000000001",
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: "/00000000-0000-0000-0000-000000000001",
 };
+
 const B = {
   ...A,
   tenantId: "00000000-0000-0000-0000-000000000002",
@@ -30,16 +34,23 @@ const B = {
 async function loadDocument(scope: typeof A | null) {
   cleanup();
   vi.resetModules();
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   // A scope is valid only inside its segment (council round 1, A8 and SB2), so
   // the page is at an address in it, as a signed-in page is.
   window.history.replaceState(null, "", scope ? scope.addressPrefix : "/");
-  if (scope) render(createElement(DocumentScopeProvider, { scope }, null));
+
+  if (scope) {
+    render(createElement(DocumentScopeProvider, { scope }, null));
+  }
+
   const [filters, resizing] = await Promise.all([
     import("../../../../packages/ui/components/shadcn/data-table/filters/saved-filters"),
     import("../../../../packages/ui/components/shadcn/data-table/hooks/use-column-resizing"),
   ]);
+
   return {
     useSavedFilters: filters.useSavedFilters,
     useColumnResizing: resizing.useColumnResizing,
@@ -53,7 +64,11 @@ function storedKeys(): string[] {
   ).filter((key): key is string => key !== null);
 }
 
-const EMPTY_FILTER = { conditions: [], logic: "and" } as never;
+const EMPTY_FILTER: AdvancedFilterState = {
+  logic: "and",
+  conditions: [],
+  groups: [],
+};
 
 afterEach(() => {
   cleanup();
@@ -90,9 +105,11 @@ describe("saved filters", () => {
 
   it("stores nothing for a document with no scope, and keeps the view for the page", async () => {
     const outside = await loadDocument(null);
+
     const view = renderHook(() =>
       outside.useSavedFilters({ storageKey: "donors" }),
     );
+
     act(() => view.result.current.saveFilter(EMPTY_FILTER, "Major donors"));
     expect(view.result.current.savedFilters.map((f) => f.name)).toEqual([
       "Major donors",
@@ -118,9 +135,11 @@ describe("column sizes", () => {
 
   it("stores nothing for a document with no scope", async () => {
     const outside = await loadDocument(null);
+
     const view = renderHook(() =>
       outside.useColumnResizing({ persistKey: "grid" }),
     );
+
     act(() => view.result.current.setColumnSizing({ name: 240 }));
     expect(view.result.current.columnSizing).toEqual({ name: 240 });
     expect(storedKeys()).toEqual([]);

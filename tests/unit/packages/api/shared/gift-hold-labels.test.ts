@@ -1,14 +1,17 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { loadGiftHolds } from "../../../../../packages/api/src/shared/line-based-gifts";
 
-function holdsClient(rows: Array<Record<string, unknown>>) {
-  const query = {
-    select: () => query,
-    eq: () => query,
-    order: async () => ({ data: rows, error: null }),
-  };
-  return { from: () => query };
+import type { Database } from "@asym/database/types";
+
+function holdsClient(rows: ReturnType<typeof hold>[]) {
+  return createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: {
+      fetch: async () => Response.json(rows),
+    },
+  });
 }
 
 const hold = (id: string, reason: string) => ({
@@ -47,6 +50,7 @@ describe("AL-2681 WP8b PR 3, P1 (c): a gift hold carries the words staff see", (
       "tenant-a",
       "gift-a",
     );
+
     expect(holds[0]?.label).toBe(
       "Donor legal name is missing. Add the donor's legal name before posting.",
     );

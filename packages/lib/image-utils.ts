@@ -33,10 +33,12 @@ export interface ImageValidationResult {
 }
 
 export function validateImageFile(file: File): ImageValidationResult {
-  const extension = "." + file.name.split(".").pop()?.toLowerCase();
+  const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
+
   const isValidExtension = (ALLOWED_EXTENSIONS as readonly string[]).includes(
     extension,
   );
+
   const isValidMime = (ALLOWED_IMAGE_TYPES as readonly string[]).includes(
     file.type,
   );
@@ -60,11 +62,25 @@ export function validateImageFile(file: File): ImageValidationResult {
   return { valid: true };
 }
 
+function isDataUrlString(
+  result: string | ArrayBuffer | null,
+): result is string {
+  return typeof result === "string";
+}
+
 export function loadImageAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.addEventListener("load", () => {
+      if (isDataUrlString(reader.result)) {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Failed to read file"));
+      }
+    });
+    reader.addEventListener("error", () =>
+      reject(new Error("Failed to read file")),
+    );
     reader.readAsDataURL(file);
   });
 }
@@ -74,6 +90,7 @@ export async function validateImageLoads(
 ): Promise<ImageValidationResult> {
   try {
     await createImage(dataUrl);
+
     return { valid: true };
   } catch {
     return {
@@ -140,6 +157,7 @@ export async function createDownscaledPreview(
     maxDimension / image.width,
     maxDimension / image.height,
   );
+
   const newWidth = Math.round(image.width * scale);
   const newHeight = Math.round(image.height * scale);
 
@@ -148,19 +166,23 @@ export async function createDownscaledPreview(
   canvas.height = newHeight;
 
   const ctx = canvas.getContext("2d");
+
   if (!ctx) {
     return imageSrc;
   }
 
   ctx.drawImage(image, 0, 0, newWidth, newHeight);
+
   return canvas.toDataURL("image/jpeg", 0.92);
 }
+
+const DEFAULT_FLIP = { horizontal: false, vertical: false };
 
 export async function getCroppedImg(
   imageSrc: string,
   pixelCrop: CropArea,
   rotation = 0,
-  flip = { horizontal: false, vertical: false },
+  flip = DEFAULT_FLIP,
   options: Partial<CropOptions> = {},
 ): Promise<Blob | null> {
   const {
@@ -209,13 +231,15 @@ export async function getCroppedImg(
   ctx.putImageData(data, 0, 0);
 
   if (
-    maxOutputDimension &&
+    maxOutputDimension !== undefined &&
+    maxOutputDimension > 0 &&
     (canvas.width > maxOutputDimension || canvas.height > maxOutputDimension)
   ) {
     const scale = Math.min(
       maxOutputDimension / canvas.width,
       maxOutputDimension / canvas.height,
     );
+
     const newWidth = Math.round(canvas.width * scale);
     const newHeight = Math.round(canvas.height * scale);
 
@@ -223,6 +247,7 @@ export async function getCroppedImg(
     tempCanvas.width = newWidth;
     tempCanvas.height = newHeight;
     const tempCtx = tempCanvas.getContext("2d");
+
     if (tempCtx) {
       tempCtx.drawImage(canvas, 0, 0, newWidth, newHeight);
       canvas.width = newWidth;
@@ -233,7 +258,7 @@ export async function getCroppedImg(
 
   const finalFormat = preserveTransparency ? "image/png" : outputFormat;
 
-  return new Promise((resolve) => {
+  return await new Promise((resolve) => {
     canvas.toBlob(
       (blob) => resolve(blob),
       finalFormat,
@@ -244,19 +269,39 @@ export async function getCroppedImg(
 
 export function getErrorMessage(error: ImageValidationError): string {
   switch (error) {
-    case "invalid_type":
+    case "invalid_type": {
       return `Please select a valid image (${ALLOWED_EXTENSIONS.join(", ")})`;
-    case "file_too_large":
+    }
+
+    case "file_too_large": {
       return `Image is extremely large (>${MAX_SAFEGUARD_SIZE_MB}MB). Please use a smaller image.`;
-    case "corrupt_image":
+    }
+
+    case "corrupt_image": {
       return "This image appears to be corrupt or invalid";
-    default:
+    }
+
+    case "unknown": {
       return "An error occurred while processing the image";
+    }
+
+    default: {
+      const exhaustive: never = error;
+      throw new Error(
+        `Unhandled image validation error: ${String(exhaustive)}`,
+      );
+    }
   }
 }
 
 export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

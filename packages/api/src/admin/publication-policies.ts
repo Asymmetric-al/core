@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { PUBLICATION_MODES, PUBLICATION_PATHS } from "./moderation-answers";
+import {
+  PUBLICATION_MODES,
+  PUBLICATION_PATHS,
+  publicationPolicySchema,
+} from "./moderation-answers";
 import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
 import { provesRollback } from "../shared/command-outcome";
@@ -13,17 +17,9 @@ import type {
   PublicationPoliciesAnswer,
 } from "./moderation-answers";
 
-interface PolicyRead {
-  select(columns: string): PolicyRead;
-  eq(column: string, value: string): PolicyRead;
-  order(
-    column: string,
-    options: { ascending: boolean },
-  ): PromiseLike<{
-    data: PublicationPoliciesAnswer["policies"] | null;
-    error: { message?: string } | null;
-  }>;
-}
+const storedPoliciesSchema = z.array(
+  publicationPolicySchema.extend({ set_at: z.string() }),
+);
 
 const policyBodySchema = z.object({
   ministryAssignmentId: z.uuid(),
@@ -34,20 +30,23 @@ const policyBodySchema = z.object({
 
 export const GET = withOperation(
   async ({ auth, sessionClient }) => {
-    const table = (
-      sessionClient as unknown as { from(table: string): PolicyRead }
-    ).from("publication_policies");
-    const { data, error } = await table
+    const { data, error } = await sessionClient
+      .from("publication_policies")
       .select("ministry_assignment_id, path, mode, reason, set_at")
       .eq("tenant_id", auth.tenantId)
       .order("set_at", { ascending: false });
-    if (error)
+
+    const policies = storedPoliciesSchema.safeParse(data ?? []);
+
+    if (error || !policies.success) {
       return NextResponse.json(
         { error: "Couldn’t load the publication policies." },
         { status: 500 },
       );
+    }
+
     return NextResponse.json(
-      { policies: data ?? [] } satisfies PublicationPoliciesAnswer,
+      { policies: policies.data } satisfies PublicationPoliciesAnswer,
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },
@@ -57,11 +56,17 @@ export const GET = withOperation(
 export const PUT = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = policyBodySchema.safeParse(await readJsonBodyOrNull(request));
-    if (!body.success)
+
+    if (!body.success) {
       return NextResponse.json({ error: "Invalid policy" }, { status: 400 });
+    }
+
     const { ministryAssignmentId, path, mode, reason } = body.data;
-    if (normalizesToNothing(reason))
+
+    if (normalizesToNothing(reason)) {
       return NextResponse.json({ error: "Give a reason." }, { status: 400 });
+    }
+
     const { error } = await commandClient(sessionClient).rpc(
       "set_publication_policy",
       {
@@ -72,17 +77,22 @@ export const PUT = withOperation(
         p_reason: reason,
       },
     );
-    if (error?.code === "42501")
+
+    if (error?.code === "42501") {
       return NextResponse.json(
         { error: "You can’t change this missionary’s publication policy." },
         { status: 403 },
       );
-    if (error?.code === "22023")
+    }
+
+    if (error?.code === "22023") {
       return NextResponse.json(
         { error: error.message ?? "Invalid policy" },
         { status: 400 },
       );
-    if (error && !provesRollback(error.code))
+    }
+
+    if (error && !provesRollback(error.code)) {
       return NextResponse.json(
         {
           error:
@@ -91,11 +101,15 @@ export const PUT = withOperation(
         },
         { status: 503 },
       );
-    if (error)
+    }
+
+    if (error) {
       return NextResponse.json(
         { error: "Something went wrong. Nothing was changed." },
         { status: 500 },
       );
+    }
+
     return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },
   { capability: "safety.restrict_publication" },

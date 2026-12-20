@@ -1,4 +1,4 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -19,13 +19,18 @@ interface RouteParams {
 function assertRouteManageError(
   error: { code?: string; message?: string } | null,
 ) {
-  if (!error) return;
+  if (!error) {
+    return;
+  }
+
   if (error.code === "42501") {
     throw new ApiHttpError(403, "Forbidden");
   }
+
   if (error.code === "P0002") {
     throw new ApiHttpError(404, "Inbound route not found.");
   }
+
   throw new ApiHttpError(500, "Inbound route update failed.");
 }
 
@@ -36,10 +41,8 @@ function assertRouteManageError(
  */
 export const PATCH = withOperation<RouteParams>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const ctx = auth as AuthenticatedContext;
-
-    const { routeId } = await (routeContext as RouteParams).params;
-    const routeIdParsed = z.string().uuid().safeParse(routeId);
+    const params = routeContext ? await routeContext.params : null;
+    const routeIdParsed = z.uuid().safeParse(params?.routeId);
     const parsed = updateRouteSchema.safeParse(await ensureJsonBody(request));
 
     if (!routeIdParsed.success || !parsed.success) {
@@ -49,12 +52,16 @@ export const PATCH = withOperation<RouteParams>(
       );
     }
 
-    const { error } = await sessionClient.rpc("support_update_inbound_route", {
-      p_tenant_id: ctx.tenantId,
-      p_route_id: routeIdParsed.data,
-      p_inbox_id: parsed.data.inboxId ?? null,
-      p_is_active: parsed.data.isActive ?? null,
-    });
+    const { error } = await sessionClient.rpc(
+      "support_update_inbound_route",
+      rpcArgs("support_update_inbound_route", {
+        p_tenant_id: auth.tenantId,
+        p_route_id: routeIdParsed.data,
+        p_inbox_id: parsed.data.inboxId ?? null,
+        p_is_active: parsed.data.isActive ?? null,
+      }),
+    );
+
     assertRouteManageError(error);
 
     return NextResponse.json({ updated: true });
@@ -67,18 +74,18 @@ export const PATCH = withOperation<RouteParams>(
  */
 export const DELETE = withOperation<RouteParams>(
   async ({ sessionClient, auth }, routeContext) => {
-    const ctx = auth as AuthenticatedContext;
+    const params = routeContext ? await routeContext.params : null;
+    const routeIdParsed = z.uuid().safeParse(params?.routeId);
 
-    const { routeId } = await (routeContext as RouteParams).params;
-    const routeIdParsed = z.string().uuid().safeParse(routeId);
     if (!routeIdParsed.success) {
       return NextResponse.json({ error: "Invalid route id." }, { status: 400 });
     }
 
     const { error } = await sessionClient.rpc("support_delete_inbound_route", {
-      p_tenant_id: ctx.tenantId,
+      p_tenant_id: auth.tenantId,
       p_route_id: routeIdParsed.data,
     });
+
     assertRouteManageError(error);
 
     return NextResponse.json({ deleted: true });

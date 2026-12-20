@@ -8,6 +8,7 @@ test("missionary login screen renders shared auth UI", async ({ page }) => {
     .getByRole("button", { name: "Sign In" })
     .isVisible()
     .catch(() => false);
+
   const demoVisible = await page
     .getByRole("button", { name: "Demo Access" })
     .isVisible()

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { MotionProvider } from "@asym/lib/motion-provider";
 import {
   act,
@@ -9,38 +9,13 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
-import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
 
-// The portal snapshot and follow-request count load through their real
-// query hooks; only the signed-in user and the giving totals are fixtures.
-vi.mock("@asym/lib/hooks", async () => {
-  const { useLocaleFormat } =
-    await import("../../../../packages/lib/hooks/use-locale-format");
-  const metric = { total: 0, change: null, trend: "neutral", data: [] };
-  return {
-    useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
-    useDonationMetrics: () => ({
-      currency: "USD",
-      thisMonth: metric,
-      lastMonth: metric,
-      yearToDate: metric,
-      monthlyBreakdown: [],
-      gifts: [],
-      isLoading: false,
-      error: null,
-      retry: () => {},
-    }),
-    useLocaleFormat,
-  };
-});
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
+const unexpected: string[] = [];
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -53,24 +28,29 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
   });
 });
 
-/**
- * The device's connection, set on TanStack Query's online manager itself, so
- * it holds even before a mounted provider listens for the browser's events.
- */
 function setOnline(online: boolean) {
   act(() => {
-    onlineManager.setOnline(online);
+    const client = getQueryClient();
+    client.mount();
+
+    try {
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    } finally {
+      client.unmount();
+    }
   });
 }
 
@@ -78,6 +58,11 @@ afterEach(() => {
   cleanup();
   setOnline(true);
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   getQueryClient().clear();
 });
 
@@ -95,14 +80,38 @@ function serve(state: { failing: boolean }) {
   const fetchMock = vi.fn(async (url: string) => {
     if (url.startsWith("/api/missionary/portal")) {
       return state.failing
-        ? new Response(JSON.stringify({ error: "Fixture failure" }), {
-            status: 500,
-          })
-        : new Response(JSON.stringify({ portal: snapshot }), { status: 200 });
+        ? Response.json(
+            { error: "Fixture failure" },
+            {
+              status: 500,
+            },
+          )
+        : Response.json({ portal: snapshot }, { status: 200 });
     }
-    return new Response(JSON.stringify({ requests: [] }), { status: 200 });
+
+    return Response.json({ requests: [] }, { status: 200 });
   });
-  vi.stubGlobal("fetch", fetchMock);
+
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (
+      request === "GET /api/missionaries/explicit-fixture/metrics?months=25"
+    ) {
+      return Response.json({ currency: "USD", donations: [] });
+    }
+
+    if (
+      request === "GET /api/missionary/portal" ||
+      request === "GET /api/follower-requests?status=pending"
+    ) {
+      return await fetchMock(path);
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
+
   return fetchMock;
 }
 
@@ -116,9 +125,14 @@ const home = () => (
 
 /** Long enough for a load that could run to answer. */
 const settle = () =>
-  act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  act(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      }),
+  );
 
-it("shows the loading view, not an empty home, while the first load waits offline", async () => {
+test("shows the loading view, not an empty home, while the first load waits offline", async () => {
   setOnline(false);
   const fetchMock = serve({ failing: false });
   render(home());
@@ -142,7 +156,7 @@ it("shows the loading view, not an empty home, while the first load waits offlin
   expect(screen.queryByLabelText("Loading your home page")).toBeNull();
 });
 
-it("keeps Try again busy while the retry waits offline, then lands on the page heading", async () => {
+test("keeps Try again busy while the retry waits offline, then lands on the page heading", async () => {
   getQueryClient().setQueryDefaults(["missionary", "portal"], { retry: false });
   const state = { failing: true };
   serve(state);

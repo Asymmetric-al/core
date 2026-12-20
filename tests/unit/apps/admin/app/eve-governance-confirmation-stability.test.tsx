@@ -1,13 +1,13 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
-import {
-  createClearedEveKillSwitchState,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import { createClearedEveKillSwitchState } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import type { ComponentType } from "react";
 
@@ -56,21 +56,25 @@ describe("Eve governance confirmation stability", () => {
   beforeAll(async () => {
     const pageClient =
       await import("../../../../../apps/admin/app/(app)/settings/eve/page-client");
+
     EveGovernanceView = pageClient.EveGovernanceView;
   });
 
   afterEach(cleanup);
 
   it("keeps the compatibility callback action stable after a rerender", () => {
-    const onSetKillSwitch = vi.fn();
+    const onSetKillSwitch = vi.fn<() => void>();
+
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
       stateVersion: 1,
     });
+
     const latestData = createGovernanceView({
       allAutomationEnabled: true,
       stateVersion: 2,
     });
+
     const view = render(
       <EveGovernanceView
         data={initialData}
@@ -95,20 +99,25 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onSetKillSwitch).toHaveBeenCalledTimes(1);
-    expect(onSetKillSwitch).toHaveBeenCalledWith("all_automation", true);
+    expect(onSetKillSwitch).toHaveBeenCalledExactlyOnceWith(
+      "all_automation",
+      true,
+    );
   });
 
   it("submits the action and state version captured when the dialog opened", () => {
-    const onConfirmKillSwitch = vi.fn();
+    const onConfirmKillSwitch = vi.fn<() => void>();
+
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
       stateVersion: 1,
     });
+
     const latestData = createGovernanceView({
       allAutomationEnabled: true,
       stateVersion: 2,
     });
+
     const view = render(
       <EveGovernanceView
         data={initialData}
@@ -133,8 +142,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledTimes(1);
-    expect(onConfirmKillSwitch).toHaveBeenCalledWith({
+    expect(onConfirmKillSwitch).toHaveBeenCalledExactlyOnceWith({
       switchKey: "all_automation",
       enabled: true,
       expectedStateVersion: 1,
@@ -142,15 +150,18 @@ describe("Eve governance confirmation stability", () => {
   });
 
   it("captures the latest action and state version after closing and reopening", () => {
-    const onConfirmKillSwitch = vi.fn();
+    const onConfirmKillSwitch = vi.fn<() => void>();
+
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
       stateVersion: 1,
     });
+
     const latestData = createGovernanceView({
       allAutomationEnabled: true,
       stateVersion: 2,
     });
+
     const view = render(
       <EveGovernanceView
         data={initialData}
@@ -182,8 +193,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Clear All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm clear" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledTimes(1);
-    expect(onConfirmKillSwitch).toHaveBeenCalledWith({
+    expect(onConfirmKillSwitch).toHaveBeenCalledExactlyOnceWith({
       switchKey: "all_automation",
       enabled: false,
       expectedStateVersion: 2,

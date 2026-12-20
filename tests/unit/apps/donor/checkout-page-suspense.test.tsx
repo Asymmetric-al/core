@@ -1,10 +1,21 @@
-import { isValidElement, Suspense, type ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { isValidElement, Suspense } from "react";
+import type { ReactElement, SuspenseProps } from "react";
+import type { CheckoutPageClientProps } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client";
+import {
+  beforeEach,
+  afterEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
+
 const request = vi.hoisted(() => ({
   host: "give.example.test",
   order: [] as string[],
@@ -12,34 +23,68 @@ const request = vi.hoisted(() => ({
   session: null as null | { answer?: unknown; throws?: boolean },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The streamed checkout needs a request store absent from Vitest. Counting host reads distinguishes the shell from the suspended body.
 vi.mock("next/headers", () => ({
+  cookies: async () => ({ getAll: () => [] }),
   headers: async () => {
     reads.headers += 1;
+
     return new Headers({ host: request.host });
   },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The prerender check must hold connection() unresolved until the test releases it and verify no earlier user read.
 vi.mock("next/server", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+  ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {
     request.order.push("connection");
     await request.ready;
   },
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createAnonymousClient: () => ({
-    rpc: async () => {
-      reads.host += 1;
-      return { data: answers.rows, error: null };
+const unexpected: string[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rpc = new Request(input, init);
+
+      if (
+        rpc.method === "POST" &&
+        rpc.url === "http://127.0.0.1:54321/rest/v1/rpc/resolve_verified_host"
+      ) {
+        reads.host += 1;
+
+        return Response.json(answers.rows);
+      }
+
+      unexpected.push(`${rpc.method} ${rpc.url}`);
+      throw new Error("Unexpected host lookup");
     },
-  }),
-  createClient: async () => ({
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The checkout must distinguish a missing session from thrown, refused and unavailable getUser results without a running Auth service.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
     auth: {
       getUser: async () => {
         reads.user += 1;
         request.order.push("user");
-        if (request.session?.throws) throw new TypeError("fetch failed");
+
+        if (request.session?.throws) {
+          throw new TypeError("fetch failed");
+        }
+
         return request.session?.answer ?? { data: { user: null } };
       },
     },
@@ -48,23 +93,48 @@ vi.mock("@asym/database/supabase/server", () => ({
 
 const { default: CheckoutPage } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/page");
+
 const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
 
-type Element = ReactElement<{ children?: unknown; fallback?: unknown }>;
+type Element = ReactElement<SuspenseProps>;
 
 function suspenseIn(node: unknown): Element | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = suspenseIn(child);
-      if (found) return found;
+
+      if (found) {
+        return found;
+      }
     }
+
     return null;
   }
-  if (!isValidElement(node)) return null;
-  const element = node as Element;
-  if (element.type === Suspense) return element;
-  return suspenseIn(element.props.children);
+
+  if (!isValidElement<SuspenseProps>(node)) {
+    return null;
+  }
+
+  if (node.type === Suspense) {
+    return node;
+  }
+
+  return suspenseIn(node.props.children);
+}
+
+async function renderCheckout(boundary: Element | null) {
+  assert.isNotNull(boundary);
+  const checkout = await resolveAsyncElement(boundary);
+
+  if (
+    !isValidElement<CheckoutPageClientProps>(checkout) ||
+    checkout.type !== CheckoutPageClient
+  ) {
+    throw new Error("Expected the checkout client inside Suspense");
+  }
+
+  return checkout;
 }
 
 const BOUNDARY_MESSAGE = "CheckoutPage must render its own Suspense boundary";
@@ -76,10 +146,12 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     const page: unknown = CheckoutPage({
       searchParams: Promise.resolve({ fund_id: FUND }),
     });
+
     expect(page).not.toBeInstanceOf(Promise);
     const boundary = suspenseIn(page);
     expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
-    expect(boundary!.props.fallback).toBeTruthy();
+    assert.isNotNull(boundary);
+    expect(boundary.props.fallback).toBeTruthy();
     expect(reads).toEqual({ headers: 0, host: 0, user: 0 });
   });
 
@@ -87,15 +159,14 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     const boundary = suspenseIn(
       CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
     );
+
     expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
-    const rendered = (await resolveAsyncElement(boundary)) as ReactElement<{
-      link: { target: unknown };
-    }>;
+
+    const rendered = await renderCheckout(boundary);
+
     expect(rendered.type).toBe(CheckoutPageClient);
     expect(rendered.props.link.target).toEqual({ kind: "fund", id: FUND });
-    expect(
-      (rendered.props as unknown as { accountLinks: boolean }).accountLinks,
-    ).toBe(false);
+    expect(rendered.props.accountLinks).toBe(false);
     expect(reads.headers).toBe(1);
     expect(reads.host).toBeGreaterThan(0);
   });
@@ -113,18 +184,15 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
       },
     ];
     const before = reads.user;
+
     const boundary = suspenseIn(
       CheckoutPage({
         searchParams: Promise.resolve({ fund_id: FUND, sourceSiteId: SITE }),
       }),
-    )!;
-    const body = boundary.props.children as ReactElement<object>;
-    const render = body.type as (props: object) => Promise<unknown>;
-    const rendered = (await render(body.props)) as ReactElement<{
-      surface: string;
-      siteId: string | null;
-      signedInEmail?: string | null;
-    }>;
+    );
+
+    const rendered = await renderCheckout(boundary);
+
     answers.rows = [];
     expect(rendered.props).not.toHaveProperty("isHome");
     expect(rendered.props.surface).toBe("website");
@@ -142,17 +210,23 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
       request.host = "give.asymmetric.al";
       request.order.length = 0;
       let open = () => {};
+
       request.ready = new Promise<void>((resolve) => {
         open = resolve;
       });
       const before = reads.user;
+
       try {
         const boundary = suspenseIn(
           CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
-        )!;
+        );
+
+        assert.isNotNull(boundary);
         const resolving = resolveAsyncElement(boundary);
         await vi.waitFor(() => expect(request.order).toEqual(["connection"]));
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
         expect(request.order).toEqual(["connection"]);
         expect(reads.user - before).toBe(0);
         open();
@@ -163,6 +237,7 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
         request.host = "give.example.test";
         vi.unstubAllEnvs();
       }
+
       expect(request.order).toEqual(["connection", "user"]);
       expect(reads.user - before).toBe(1);
     },
@@ -170,21 +245,16 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
 });
 
 describe("AL-2671 N5 part 2 PR 3 rule 9 (T-7ARWeh): on Core's donor name a read of the session that fails is not a sign-out", () => {
-  type Rendered = ReactElement<{
-    signedInEmail?: string | null;
-    sessionUnavailable?: boolean;
-  }>;
-
   async function coreCheckout(session: NonNullable<typeof request.session>) {
     request.host = "give.asymmetric.al";
     request.session = session;
+
     try {
       const boundary = suspenseIn(
         CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
-      )!;
-      const body = boundary.props.children as ReactElement<object>;
-      const render = body.type as (props: object) => Promise<unknown>;
-      return (await render(body.props)) as Rendered;
+      );
+
+      return await renderCheckout(boundary);
     } finally {
       request.host = "give.example.test";
       request.session = null;

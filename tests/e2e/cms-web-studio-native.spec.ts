@@ -1,5 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-import pg from "pg";
+import { expect, test } from "@playwright/test";
+import type { ConsoleMessage, Locator, Page } from "@playwright/test";
+import { Client } from "pg";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import {
@@ -7,6 +9,7 @@ import {
   waitForWebStudioShellOrSkip,
 } from "./cms-skip-if-no-payload";
 import {
+  createDraftPage,
   fixturePerson,
   signInAs,
   signsInThroughStub,
@@ -15,11 +18,76 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 
+const payloadIdSchema = z.union([z.string(), z.number()]);
+
+const createdPageSchema = z.object({
+  doc: z.object({ id: payloadIdSchema }),
+});
+
+const draftPageSchema = z.object({
+  content: z.object({ root: z.object({ children: z.array(z.unknown()) }) }),
+  title: z.string().optional(),
+  _status: z.string().optional(),
+});
+
+const docsListSchema = z.object({
+  docs: z.array(z.unknown()),
+});
+
+const consoleType = (message: ConsoleMessage) => message.type();
+
+function attachRenderErrorListeners(page: Page, renderErrors: string[]) {
+  const recordRenderError = (message: string) => {
+    if (
+      /blocking-prerender-current-time|unstable value.*Date\.now\(\)/s.test(
+        message,
+      )
+    ) {
+      renderErrors.push(message);
+    }
+  };
+
+  page.on("console", (message) => {
+    if (consoleType(message) === "error") {
+      recordRenderError(message.text());
+    }
+  });
+  page.on("pageerror", (error) => recordRenderError(error.message));
+}
+
+async function verifyDraftPublicationRow(publicationRow: Locator) {
+  if (signsInThroughStub) {
+    await expect(
+      publicationRow.getByText("Editors only", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      publicationRow.getByText(
+        "The site can't show this until it is published.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    return;
+  }
+
+  await expect(
+    publicationRow.getByText("Publication state unavailable", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    publicationRow.getByRole("button", { name: "Retry" }),
+  ).toBeVisible();
+  await expect(
+    publicationRow.getByText("Editors only", { exact: true }),
+  ).toHaveCount(0);
+}
+
 async function deletePageDirectly(id: string | number) {
-  const client = new pg.Client({
+  const client = new Client({
     connectionString: process.env.DATABASE_URL,
   });
+
   await client.connect();
+
   try {
     await client.query("delete from cms._pages_v where parent_id = $1", [
       String(id),
@@ -30,27 +98,125 @@ async function deletePageDirectly(id: string | number) {
   }
 }
 
+async function deleteNativeDraftIfCreated(
+  page: Page,
+  documentId: string | number | undefined,
+) {
+  if (documentId === undefined) {
+    return;
+  }
+
+  const deleted = await page.request.delete(
+    `${adminBaseURL}/web-studio/api/pages/${documentId}`,
+    { headers: await writeHeaders(page, adminBaseURL) },
+  );
+
+  if (signsInThroughStub) {
+    expect(deleted.ok()).toBe(true);
+  } else {
+    expect(deleted.status()).toBe(403);
+    await deletePageDirectly(documentId);
+  }
+}
+
+async function expandMediaComboboxIfCollapsed(page: Page, combobox: Locator) {
+  if (await combobox.isVisible()) {
+    return;
+  }
+
+  const toggle = page
+    .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
+    .first();
+
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+}
+
+async function verifyBrowserDeleteOutcome(
+  page: Page,
+  documentId: string | number,
+  deleted: { status: number; text: string },
+) {
+  if (signsInThroughStub) {
+    expect(deleted.status).toBe(200);
+  } else {
+    expect(deleted.status).toBe(403);
+    expect(deleted.text).toContain("signed-in session");
+    await deletePageDirectly(documentId);
+  }
+
+  const gone = await page.request.get(
+    `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+  );
+
+  expect(gone.ok()).toBe(false);
+}
+
+async function cleanupPickerDraftIfNeeded(
+  page: Page,
+  documentId: string | number | undefined,
+) {
+  if (documentId === undefined) {
+    return;
+  }
+
+  await (signsInThroughStub
+    ? page.request.delete(
+        `${adminBaseURL}/web-studio/api/pages/${documentId}`,
+        {
+          headers: await writeHeaders(page, adminBaseURL),
+        },
+      )
+    : deletePageDirectly(documentId));
+}
+
+function recordDraftCleanupAnnotation(cleanupErrors: unknown[]) {
+  if (cleanupErrors.length === 0) {
+    return;
+  }
+
+  test.info().annotations.push({
+    type: "cleanup",
+    description: `${cleanupErrors.length} draft cleanup action(s) failed`,
+  });
+}
+
+function throwIfDraftCleanupFailed(cleanupErrors: unknown[]) {
+  if (cleanupErrors.length > 0) {
+    throw new AggregateError(cleanupErrors, "Draft cleanup failed");
+  }
+}
+
 const nativePagesUiDisabled =
   process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "false" ||
   process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "0";
 
 test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio login by its UUID, so the shell signs in a fixture person with a staff row, not Demo access's e2e-admin-user)", () => {
-  test.beforeEach(({}, testInfo) => {
+  test.beforeEach(() => {
     if (nativePagesUiDisabled) {
-      testInfo.skip(
-        true,
-        "CMS_WEB_STUDIO_NATIVE_PAGES disables native Pages UI; shell assertions do not apply. Smoke script sets CMS_WEB_STUDIO_NATIVE_PAGES=true — see docs/guides/development/site-studio-payload.md.",
-      );
+      test
+        .info()
+        .skip(
+          true,
+          "CMS_WEB_STUDIO_NATIVE_PAGES disables native Pages UI; shell assertions do not apply. Smoke script sets CMS_WEB_STUDIO_NATIVE_PAGES=true — see docs/guides/development/site-studio-payload.md.",
+        );
     }
   });
 
   async function signInAsAdmin(page: Page) {
     const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
     await signInAs(page, "admin", "demoAdmin", adminBaseURL);
+    const membership = fixturePerson("demoAdmin").memberships[0];
+
+    if (!membership) {
+      throw new Error("Expected demoAdmin membership.");
+    }
+
     await switchOrganization(
       page,
       adminBaseURL,
-      fixturePerson("demoAdmin").memberships[0]!.tenantId,
+      membership.tenantId,
       "/web-studio/collections/pages",
     );
     await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
@@ -71,20 +237,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     page,
   }) => {
     const renderErrors: string[] = [];
-    const recordRenderError = (message: string) => {
-      if (
-        /blocking-prerender-current-time|unstable value.*Date\.now\(\)/s.test(
-          message,
-        )
-      ) {
-        renderErrors.push(message);
-      }
-    };
-
-    page.on("console", (message) => {
-      if (message.type() === "error") recordRenderError(message.text());
-    });
-    page.on("pageerror", (error) => recordRenderError(error.message));
+    attachRenderErrorListeners(page, renderErrors);
 
     try {
       await signInAsAdmin(page);
@@ -105,11 +258,12 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     let documentId: string | number | undefined;
-    let testBodyFailed = false;
+    const cleanupErrors: unknown[] = [];
 
     try {
       await signInAsAdmin(page);
       const slug = `native-draft-check-${Date.now()}`;
+
       // Payload's REST routes answer under /web-studio/api, and a write
       // carries the document's scope and origin (AL-2675, WP2b slice C).
       const created = await page.request.post(
@@ -135,8 +289,9 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           },
         },
       );
+
       expect(created.status()).toBe(201);
-      documentId = (await created.json()).doc.id;
+      documentId = createdPageSchema.parse(await created.json()).doc.id;
 
       await page.reload();
       await expect(
@@ -147,53 +302,56 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       );
       const title = page.getByRole("textbox", { name: /^Title/ }).first();
       await expect(title).toHaveValue("Native draft check");
+      const body = page.locator('[data-lexical-editor="true"]').first();
+      const message = "Body text entered in a previously empty draft.";
+      await expect(body).toBeVisible();
+
+      const opened = await page.request.get(
+        `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+      );
+
+      expect(opened.ok()).toBe(true);
+      expect(
+        draftPageSchema.parse(await opened.json()).content.root.children,
+      ).toEqual([]);
+      await body.click();
+      await page.keyboard.insertText(message);
+      await expect(body).toContainText(message);
       const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
       await expect(saveDraft).toBeVisible();
       await title.fill("Native draft check saved");
+
       const documentState = page.getByRole("region", {
         name: "Document state",
       });
+
       await expect(
         documentState.getByText("Autosaved draft", { exact: true }),
       ).toBeVisible();
       await expect(saveDraft).toBeDisabled();
+
       // Publication state: an unpublished draft stays with editors and is
       // not readable on the organization's site.
       const publicationRow = documentState.locator("dl > div", {
         has: page.getByRole("term").getByText("Visibility", { exact: true }),
       });
-      if (signsInThroughStub) {
-        await expect(
-          publicationRow.getByText("Editors only", { exact: true }),
-        ).toBeVisible();
-        await expect(
-          publicationRow.getByText(
-            "The site can't show this until it is published.",
-            { exact: true },
-          ),
-        ).toBeVisible();
-      } else {
-        await expect(
-          publicationRow.getByText("Publication state unavailable", {
-            exact: true,
-          }),
-        ).toBeVisible();
-        await expect(
-          publicationRow.getByRole("button", { name: "Retry" }),
-        ).toBeVisible();
-        await expect(
-          publicationRow.getByText("Editors only", { exact: true }),
-        ).toHaveCount(0);
-      }
+
+      await verifyDraftPublicationRow(publicationRow);
+
       await expect
         .poll(
           async () => {
             const response = await page.request.get(
               `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
             );
-            const doc = response.ok() ? await response.json() : null;
+
+            const doc = response.ok()
+              ? draftPageSchema.parse(await response.json())
+              : null;
+
             return (
               doc?.title === "Native draft check saved" &&
+              JSON.stringify(doc.content.root.children).includes(message) &&
               doc?._status === "draft"
             );
           },
@@ -202,47 +360,31 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         .toBe(true);
       await page.reload();
       await expect(title).toHaveValue("Native draft check saved");
+      await expect(body).toContainText(message);
+      await expect(page.getByText(/editor state is empty/i)).toHaveCount(0);
       expect(browserErrors).toEqual([]);
-    } catch (error) {
-      testBodyFailed = true;
-      throw error;
     } finally {
-      const cleanupErrors: unknown[] = [];
       try {
-        if (documentId !== undefined) {
-          const deleted = await page.request.delete(
-            `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-            { headers: await writeHeaders(page, adminBaseURL) },
-          );
-          if (signsInThroughStub) {
-            expect(deleted.ok()).toBe(true);
-          } else {
-            expect(deleted.status()).toBe(403);
-            await deletePageDirectly(documentId);
-          }
-        }
+        await deleteNativeDraftIfCreated(page, documentId);
       } catch (error) {
         cleanupErrors.push(error);
       }
+
       try {
         const signedOut = await page.request.post(
           `${adminBaseURL}/api/auth/signout`,
           { headers: { Origin: new URL(adminBaseURL).origin } },
         );
+
         expect(signedOut.ok()).toBe(true);
       } catch (error) {
         cleanupErrors.push(error);
       }
-      if (cleanupErrors.length) {
-        test.info().annotations.push({
-          type: "cleanup",
-          description: `${cleanupErrors.length} draft cleanup action(s) failed`,
-        });
-        if (!testBodyFailed) {
-          throw new AggregateError(cleanupErrors, "Draft cleanup failed");
-        }
-      }
+
+      recordDraftCleanupAnnotation(cleanupErrors);
     }
+
+    throwIfDraftCleanupFailed(cleanupErrors);
   });
 
   // AL-2677, F1 and F13 (fix check G6): where CI runs this spec, Web
@@ -256,9 +398,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
   }) => {
     test.setTimeout(150_000);
     let documentId: string | number | undefined;
+
     try {
       await signInAsAdmin(page);
       const headers = await writeHeaders(page, adminBaseURL);
+
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/pages?draft=true`,
         {
@@ -283,25 +427,25 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           },
         },
       );
+
       expect(created.status()).toBe(201);
-      documentId = (await created.json()).doc.id;
+      documentId = createdPageSchema.parse(await created.json()).doc.id;
 
       await page.goto(
         `${adminBaseURL}/web-studio/collections/pages/${documentId}`,
       );
+
       for (const [field, collection] of [
         ["#field-layout__0__backgroundImage", "media"],
       ] as const) {
         const combobox = page.locator(field).getByRole("combobox");
-        if (!(await combobox.isVisible())) {
-          const toggle = page
-            .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
-            .first();
-          if (await toggle.isVisible()) await toggle.click();
-        }
+        await expandMediaComboboxIfCollapsed(page, combobox);
+
         await combobox.click();
+
         const lookup = page.waitForResponse((response) => {
           const request = response.request();
+
           return (
             new URL(response.url()).pathname ===
               `/web-studio/api/${collection}` &&
@@ -310,10 +454,13 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             Boolean(request.postData()?.includes("Picker"))
           );
         });
+
         await combobox.fill("Picker");
         const response = await lookup;
         expect(response.status()).toBe(200);
-        expect((await response.json()).docs).toBeInstanceOf(Array);
+        expect(docsListSchema.parse(await response.json()).docs).toBeInstanceOf(
+          Array,
+        );
         await combobox.press("Escape");
       }
 
@@ -323,39 +470,272 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             method: "DELETE",
             headers: scope,
           });
+
           return { status: res.status, text: await res.text() };
         },
         { id: documentId, scope: headers },
       );
-      if (signsInThroughStub) {
-        expect(deleted.status).toBe(200);
-        const gone = await page.request.get(
-          `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
-        );
-        expect(gone.ok()).toBe(false);
-        documentId = undefined;
-      } else {
-        expect(deleted.status).toBe(403);
-        expect(deleted.text).toContain("signed-in session");
-        await deletePageDirectly(documentId!);
-        const gone = await page.request.get(
-          `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
-        );
-        expect(gone.ok()).toBe(false);
-        documentId = undefined;
-      }
+
+      await verifyBrowserDeleteOutcome(page, documentId, deleted);
+      documentId = undefined;
     } finally {
-      if (documentId !== undefined) {
-        if (signsInThroughStub) {
-          await page.request.delete(
-            `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-            { headers: await writeHeaders(page, adminBaseURL) },
-          );
-        } else {
-          await deletePageDirectly(documentId);
-        }
-      }
+      await cleanupPickerDraftIfNeeded(page, documentId);
     }
+  });
+
+  test.describe("phone navigation", () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
+
+    test("renders the page list as cards before scripts arrive and keeps tablet sorting", async ({
+      page,
+    }) => {
+      await signInAsAdmin(page);
+      let releaseScripts: () => void = () => undefined;
+
+      const scripts = new Promise<void>((resolve) => {
+        releaseScripts = resolve;
+      });
+
+      await page.route(
+        (url) => url.pathname.endsWith(".js"),
+        async (route) => {
+          await scripts;
+          await route.continue();
+        },
+      );
+      const cards = page.getByRole("list", { name: "Pages" });
+      const sort = page.getByRole("button", { name: /^Sort/ });
+
+      try {
+        await page.goto(`${adminBaseURL}/web-studio/collections/pages`, {
+          waitUntil: "commit",
+        });
+        await expect(
+          page.getByRole("heading", { name: "Pages", exact: true }),
+        ).toBeVisible();
+        await expect.soft(cards).toBeVisible({ timeout: 5000 });
+        await expect
+          .soft(cards.getByRole("link").first())
+          .toBeVisible({ timeout: 3000 });
+        await expect.soft(sort).toBeVisible({ timeout: 3000 });
+        await expect
+          .soft(page.getByRole("table"))
+          .toHaveCount(0, { timeout: 3000 });
+      } finally {
+        releaseScripts();
+      }
+
+      await page.waitForLoadState("load");
+      await expect(cards).toBeVisible();
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await expect(cards).toBeVisible();
+      await expect(sort).toBeVisible();
+      await sort.tap();
+      await expect(
+        page.getByRole("menuitemradio", { name: "Title" }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(page.getByRole("table")).toBeVisible();
+      await expect(cards).toHaveCount(0);
+      await expect(sort).toHaveCount(0);
+    });
+
+    test("keeps the section and selection controls usable in narrow collections", async ({
+      page,
+    }) => {
+      await signInAsAdmin(page);
+      const title = `Mobile page with a long descriptive address ${Date.now()}`;
+      const slug = title.toLowerCase().replaceAll(" ", "-");
+      const id = await createDraftPage(page, adminBaseURL, title);
+
+      try {
+        await page.reload();
+        const cards = page.getByRole("list", { name: "Pages" });
+        const select = cards.getByRole("checkbox", { name: `Select ${title}` });
+
+        const target = cards.locator("label").filter({
+          has: page.getByRole("checkbox", { name: `Select ${title}` }),
+        });
+
+        await expect(select).toBeVisible();
+        await expect(async () => {
+          const size = await target.boundingBox();
+          expect(size?.width).toBeGreaterThanOrEqual(44);
+          expect(size?.height).toBeGreaterThanOrEqual(44);
+        }).toPass({ timeout: 5000 });
+        await target.tap({ position: { x: 3, y: 3 } });
+        await expect(select).toBeChecked();
+        await select.tap();
+        await expect(select).not.toBeChecked();
+        const address = cards.getByText(slug, { exact: true });
+        await expect(address).toBeVisible();
+        expect(
+          await address.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        ).toBe(true);
+        await cards.getByRole("link", { name: title }).tap();
+        const save = page.getByRole("button", { name: /^Save Draft$/i });
+        await expect(save).toBeVisible();
+
+        const actions = page.locator("header").filter({
+          has: page.getByRole("navigation", { name: "Document views" }),
+        });
+
+        const preview = actions.getByRole("link", { name: /Open preview/ });
+
+        const settings = actions.getByRole("button", {
+          name: "Workspace settings",
+        });
+
+        await expect(preview).toBeVisible();
+
+        const rowTop = (control: Locator) =>
+          control.evaluate((node) => node.getBoundingClientRect().top);
+
+        expect
+          .soft(Math.abs((await rowTop(preview)) - (await rowTop(settings))))
+          .toBeLessThanOrEqual(1);
+        expect
+          .soft((await save.boundingBox())?.height)
+          .toBeGreaterThanOrEqual(44);
+
+        const details = page.getByRole("button", {
+          name: "Details",
+          exact: true,
+        });
+
+        await expect(details).toBeVisible();
+        expect
+          .soft((await details.boundingBox())?.height)
+          .toBeGreaterThanOrEqual(44);
+        const currentSlug = page.getByText(`/${slug}`, { exact: true });
+        await expect(currentSlug).toBeVisible();
+        expect
+          .soft(
+            await currentSlug.evaluate(
+              (el) => el.scrollWidth <= el.clientWidth + 1,
+            ),
+          )
+          .toBe(true);
+        const state = page.locator("[data-web-studio-state-strip] dd:visible");
+        expect
+          .soft(
+            await state.evaluateAll((nodes) =>
+              nodes.every(
+                (node) =>
+                  node.scrollWidth <= node.clientWidth + 1 &&
+                  [...node.children].every(
+                    (child) => child.scrollWidth <= child.clientWidth + 1,
+                  ),
+              ),
+            ),
+          )
+          .toBe(true);
+        await details.tap();
+        await expect(details).toHaveAttribute("aria-expanded", "true");
+
+        for (const width of [640, 768, 1024]) {
+          await page.setViewportSize({ width, height: 800 });
+
+          const back = page
+            .getByRole("banner")
+            .getByRole("link", { name: "Pages", exact: true });
+
+          await expect(back).toBeVisible();
+          expect
+            .soft(
+              await back.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+            )
+            .toBe(true);
+        }
+
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page
+          .getByRole("banner")
+          .getByRole("link", { name: "Pages", exact: true })
+          .tap();
+
+        const tableAddress = page
+          .getByText(slug, { exact: true })
+          .filter({ visible: true })
+          .first();
+
+        await expect(tableAddress).toBeVisible();
+        expect
+          .soft(
+            await tableAddress.evaluate((el) => {
+              const container = el.closest(".truncate");
+
+              return (
+                el.scrollWidth <= el.clientWidth + 1 &&
+                (!container ||
+                  container.scrollWidth <= container.clientWidth + 1)
+              );
+            }),
+          )
+          .toBe(true);
+        await page.setViewportSize({ width: 320, height: 640 });
+      } finally {
+        await deleteNativeDraftIfCreated(page, id);
+      }
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/navigation`);
+
+      const section = page
+        .getByRole("banner")
+        .getByText("Navigation", { exact: true })
+        .filter({ visible: true })
+        .first();
+
+      await expect(section).toBeVisible();
+      expect(
+        await section.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+
+          return (
+            el.clientWidth >= el.scrollWidth &&
+            el.contains(
+              document.elementFromPoint(box.right - 1, box.y + box.height / 2),
+            )
+          );
+        }),
+      ).toBe(true);
+    });
+  });
+
+  test("missing media previews preserve the record and its identifiers", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signInAsAdmin(page);
+    await page.route("**/api/media/**", (route) =>
+      route.fulfill({ status: 404 }),
+    );
+    await page.goto(`${adminBaseURL}/web-studio/collections/media`);
+    const table = page.getByRole("table");
+    const link = table.getByRole("link").first();
+    await expect(link).toBeVisible();
+
+    const name = z
+      .string()
+      .parse(await link.textContent())
+      .trim();
+
+    await expect(link).toHaveAccessibleName(name);
+    await link.click();
+    const inspector = page.getByRole("region", { name: "Details" });
+    await expect(inspector).toBeVisible();
+    await expect
+      .soft(inspector.getByRole("img", { name: "Image unavailable" }))
+      .toBeVisible();
+    await expect(page.getByLabel("Alt text").first()).toBeVisible();
+    expect(
+      await inspector
+        .locator("dd")
+        .evaluateAll((nodes) =>
+          nodes.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        ),
+    ).toBe(true);
   });
 
   test("editorial collection routes use the native shell (D-18: WP6 part 2b leaves navigation and media beside pages)", async ({
@@ -370,7 +750,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
     for (const route of editorialRoutes) {
       await page.goto(`${adminBaseURL}${route.href}`);
-      await page.waitForURL(new RegExp(route.href.replace(/\//g, "\\/")));
+      await page.waitForURL(new RegExp(route.href.replaceAll("/", "\\/")));
       await waitForWebStudioShellOrSkip(page);
       await expect(page.getByTestId("web-studio-native-shell")).toBeVisible();
       await expect(

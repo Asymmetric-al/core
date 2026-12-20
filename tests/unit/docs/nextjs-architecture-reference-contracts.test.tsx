@@ -10,45 +10,81 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createElement, type ComponentType } from "react";
+import { createElement, isValidElement } from "react";
+import type { ComponentType } from "react";
+import { z } from "zod";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = "docs/ai/skills/nextjs-app-architecture/";
-const read = (file: string) => readFileSync(root + file, "utf8");
+const read = (file: string) => readFileSync(root + file, "utf-8");
 const load = createRequire(import.meta.url);
 
+interface RecipeExports {
+  PendingHint?: unknown;
+  OptimisticToggle?: unknown;
+  LikeButton?: unknown;
+}
+
 function recipe<Props extends object>(
-  name: string,
+  name: keyof RecipeExports,
   pending = false,
   options: { source?: string; fetch?: typeof fetch } = {},
-) {
+): ComponentType<Props> {
   const source = read(options.source ?? "references/ux-patterns.md");
+
   const block = [...source.matchAll(/```tsx\n([\s\S]*?)```/g)].find((match) =>
-    match[1].includes(`export function ${name}(`),
+    match[1]?.includes(`export function ${name}(`),
   );
-  if (!block) throw new Error(`Missing executable recipe: ${name}`);
-  const exports: Record<string, unknown> = {};
+
+  if (!block?.[1]) {
+    throw new Error(`Missing executable recipe: ${name}`);
+  }
+
+  const exports: RecipeExports = {};
+
   const compiled = ts.transpileModule(block[1], {
     compilerOptions: {
       jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.CommonJS,
     },
   });
+
   runInNewContext(compiled.outputText, {
     exports,
     fetch: options.fetch,
     require: (module: string) => {
-      if (module === "next/link") return { useLinkStatus: () => ({ pending }) };
-      if (module === "react" || module === "react/jsx-runtime")
-        return load(module);
+      if (module === "next/link") {
+        return { useLinkStatus: () => ({ pending }) };
+      }
+
+      if (module === "react" || module === "react/jsx-runtime") {
+        const dependency: unknown = load(module);
+
+        return dependency;
+      }
+
       throw new Error(`Unexpected recipe import: ${module}`);
     },
   });
-  const component = exports[name];
-  if (typeof component !== "function")
-    throw new Error(`Missing export: ${name}`);
-  return component as ComponentType<Props>;
+
+  const component = z
+    .function({ input: [z.unknown()] })
+    .safeParse(exports[name]);
+
+  if (!component.success) {
+    throw new TypeError(`Missing export: ${name}`);
+  }
+
+  return function Recipe(props: Props) {
+    const element = component.data(props);
+
+    if (!isValidElement(element)) {
+      throw new TypeError(`Invalid recipe result: ${name}`);
+    }
+
+    return element;
+  };
 }
 
 afterEach(cleanup);
@@ -68,6 +104,7 @@ describe("Next.js architecture executable reference contracts", () => {
       initialLiked: boolean;
       save: (next: boolean) => Promise<boolean>;
     }>("OptimisticToggle");
+
     render(
       createElement(Toggle, { initialLiked: false, save: async () => true }),
     );
@@ -84,9 +121,11 @@ describe("Next.js architecture executable reference contracts", () => {
       initialLiked: boolean;
       save: (next: boolean) => Promise<boolean>;
     }>("OptimisticToggle");
+
     const view = render(
       createElement(Toggle, { initialLiked: false, save: async () => false }),
     );
+
     fireEvent.click(screen.getByRole("button", { name: "Like" }));
     await waitFor(() =>
       expect(
@@ -115,13 +154,18 @@ describe("Next.js architecture executable reference contracts", () => {
     "shows accessible feedback when the Core route example fails: %s",
     async (failure) => {
       const fetcher = vi.fn<typeof fetch>(async () => {
-        if (failure === "network") throw new Error("Unavailable");
+        if (failure === "network") {
+          throw new Error("Unavailable");
+        }
+
         return new Response(null, { status: 403 });
       });
+
       const LikeButton = recipe<{ postId: string }>("LikeButton", false, {
         source: "references/queries-actions.md",
         fetch: fetcher,
       });
+
       render(createElement(LikeButton, { postId: "post-one" }));
       fireEvent.click(screen.getByRole("button", { name: "Like" }));
 
@@ -143,13 +187,16 @@ describe("Next.js architecture executable reference contracts", () => {
 
   it("confirms success only after the Core route accepts the write", async () => {
     let accept!: (response: Response) => void;
+
     const response = new Promise<Response>((resolve) => {
       accept = resolve;
     });
+
     const LikeButton = recipe<{ postId: string }>("LikeButton", false, {
       source: "references/queries-actions.md",
       fetch: () => response,
     });
+
     render(createElement(LikeButton, { postId: "post-one" }));
     fireEvent.click(screen.getByRole("button", { name: "Like" }));
     expect(
@@ -165,7 +212,8 @@ describe("Next.js architecture executable reference contracts", () => {
   it("defines catchError in a client module while pages remain server-owned", () => {
     const section = read("references/pages-suspense.md")
       .split("## Error boundaries\n")[1]
-      .split("\n## ")[0];
+      ?.split("\n## ")[0];
+
     expect(section).toContain("in a `use client` module");
     expect(section).toContain("fallback");
     expect(section).toContain("page remains a Server Component");
@@ -177,8 +225,12 @@ describe("Next.js architecture executable reference contracts", () => {
       ...read("references/queries-actions.md").matchAll(
         /```tsx\n([\s\S]*?)```/g,
       ),
-    ].find((match) => match[1].includes("export type ActionResult"));
-    if (!block) throw new Error("Missing ActionResult contract");
+    ].find((match) => match[1]?.includes("export type ActionResult"));
+
+    if (!block?.[1]) {
+      throw new Error("Missing ActionResult contract");
+    }
+
     const source = `${block[1]}
       const empty: ActionResult = { ok: true };
       const payload: ActionResult<{ id: string }> = { ok: true, data: { id: "one" } };
@@ -186,15 +238,18 @@ describe("Next.js architecture executable reference contracts", () => {
       // @ts-expect-error A payload-bearing success cannot silently omit data.
       const missing: ActionResult<{ id: string }> = { ok: true };
     `;
+
     const filename = "/core-reference-action-result.ts";
+
     const options: ts.CompilerOptions = {
       strict: true,
       noEmit: true,
       skipLibCheck: true,
       types: [],
     };
+
     const host = ts.createCompilerHost(options);
-    const original = host.getSourceFile;
+    const original = host.getSourceFile.bind(host);
     host.getSourceFile = (file, version, onError, createNew) =>
       file === filename
         ? ts.createSourceFile(file, source, version)
@@ -233,6 +288,7 @@ describe("Next.js architecture executable reference contracts", () => {
         /https:\/\/preview\.nextjs\.org/,
       );
     }
+
     const cache = read("references/cache-components.md");
     expect(cache).toContain("cacheHandlers");
     expect(cache).toContain("in-memory");

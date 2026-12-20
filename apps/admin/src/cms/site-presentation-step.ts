@@ -1,5 +1,7 @@
+import { isString } from "../../lib/value-guards";
 import { createSitePresentation, serviceFind } from "./ports/service-port";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
 import type { BasePayload } from "payload";
 
 type PayloadStore = Pick<
@@ -24,25 +26,41 @@ const REFUSALS: Record<SitePresentationRefusalReason, string> = {
     "already has a presentation under another organization",
 };
 
-export class SitePresentationRefusal extends Error {
+export type SitePresentationRefusal = Error & {
+  readonly name: "SitePresentationRefusal";
   readonly reason: SitePresentationRefusalReason;
+};
 
-  constructor(siteId: string | null, reason: SitePresentationRefusalReason) {
-    super(
-      `${siteId ? `Site ${siteId}` : "The given ID"} ${REFUSALS[reason]}; no presentation was written.`,
-    );
-    this.name = "SitePresentationRefusal";
-    this.reason = reason;
-  }
+function createSitePresentationRefusal(
+  siteId: string | null,
+  reason: SitePresentationRefusalReason,
+): SitePresentationRefusal {
+  const error = new Error(
+    `${siteId ? `Site ${siteId}` : "The given ID"} ${REFUSALS[reason]}; no presentation was written.`,
+  );
+
+  error.name = "SitePresentationRefusal";
+
+  return Object.assign(error, {
+    name: "SitePresentationRefusal" as const,
+    reason,
+  });
 }
 
 const UUID_TEXT =
   /^(\{)?([0-9a-f]{8})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{12})(\})?$/i;
 
-export function uuidKey(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+export function uuidKey(value: JsonBodyValue): string | null {
+  if (!isString(value)) {
+    return null;
+  }
+
   const match = UUID_TEXT.exec(value);
-  if (!match || Boolean(match[1]) !== Boolean(match[7])) return null;
+
+  if (!match || Boolean(match[1]) !== Boolean(match[7])) {
+    return null;
+  }
+
   return match.slice(2, 7).join("-").toLowerCase();
 }
 
@@ -57,25 +75,43 @@ export async function ensureSitePresentation(
     readSite: CoreSiteReader;
     actingTenantId?: string;
   },
-): Promise<Record<string, unknown> & { id: string }> {
+) {
   const id = uuidKey(siteId);
-  if (id === null) throw new SitePresentationRefusal(null, "not-a-site");
+
+  if (id === null) {
+    throw createSitePresentationRefusal(null, "not-a-site");
+  }
+
   const site = await readSite(id);
+
   const tenant =
     site && uuidKey(site.id) === id ? uuidKey(site.tenantId) : null;
-  if (tenant === null) throw new SitePresentationRefusal(id, "not-a-site");
-  if (actingTenantId !== undefined && uuidKey(actingTenantId) !== tenant) {
-    throw new SitePresentationRefusal(id, "other-organization");
+
+  if (tenant === null) {
+    throw createSitePresentationRefusal(id, "not-a-site");
   }
+
+  if (actingTenantId !== undefined && uuidKey(actingTenantId) !== tenant) {
+    throw createSitePresentationRefusal(id, "other-organization");
+  }
+
   const [existing] = await serviceFind(payload, {
     collection: "site-presentations",
     where: { id: { equals: id } },
   });
+
   if (existing) {
-    if (uuidKey(existing.tenant) !== tenant) {
-      throw new SitePresentationRefusal(id, "presentation-elsewhere");
+    const existingTenant = existing.tenant;
+
+    if (!isString(existingTenant) || uuidKey(existingTenant) !== tenant) {
+      throw createSitePresentationRefusal(id, "presentation-elsewhere");
     }
+
     return existing;
   }
-  return createSitePresentation(payload, { siteId: id, tenantId: tenant });
+
+  return await createSitePresentation(payload, {
+    siteId: id,
+    tenantId: tenant,
+  });
 }

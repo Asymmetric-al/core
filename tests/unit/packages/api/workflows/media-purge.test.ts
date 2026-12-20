@@ -25,15 +25,16 @@ describe("media-purge Inngest function (AL-2679)", () => {
       stagingSwept: 2,
       failedStorageCalls: 0,
     };
+
     const runner = vi.fn().mockResolvedValue(summary);
 
     await expect(mediaPurgeHandler(runner)).resolves.toEqual(summary);
-    expect(runner).toHaveBeenCalledTimes(1);
-    expect(runner).toHaveBeenCalledWith();
+    expect(runner).toHaveBeenCalledExactlyOnceWith();
 
     const failingRunner = vi
       .fn()
       .mockRejectedValue(new Error("media_purge_failed"));
+
     await expect(mediaPurgeHandler(failingRunner)).rejects.toThrow(
       "media_purge_failed",
     );

@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import type {
+  DonorPortalDonation,
+  DonorPortalRecurringGift,
+  DonorPortalSnapshot,
+  DonorWallet,
+} from "@asym/database/hooks";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   giveHref,
@@ -15,10 +22,12 @@ const NOW = new Date(2026, 10, 11, 12);
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 const team = { id: "m-team", name: "Field Team 1", avatarUrl: null };
 
-const donation = (overrides: Record<string, unknown>) => ({
+const donation = (
+  overrides: Partial<DonorPortalDonation>,
+): DonorPortalDonation => ({
   id: "d",
   date: "2026-11-05T15:00:00.000Z",
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "usd",
   status: "Paid",
@@ -36,9 +45,11 @@ const donation = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-const recurring = (overrides: Record<string, unknown>) => ({
+const recurring = (
+  overrides: Partial<DonorPortalRecurringGift>,
+): DonorPortalRecurringGift => ({
   id: "r",
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "usd",
   frequency: "monthly",
@@ -63,64 +74,69 @@ const recurring = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-const snapshot = (overrides: Record<string, unknown> = {}) =>
-  ({
-    summary: { statementYears: [2025, 2026] },
-    donations: [
-      donation({ id: "d3", date: "2026-11-05T15:00:00.000Z" }),
-      donation({
-        id: "d2",
-        date: "2026-10-20T15:00:00.000Z",
-        status: "Failed",
-        missionary: team,
-        designation: {
-          id: "m-team",
-          name: "Field Team 1",
-          type: "missionary",
-          avatarUrl: null,
-        },
-        amount: 30,
-        amountCents: 3_000,
-      }),
-      donation({
-        id: "d1",
-        date: "2026-03-01T15:00:00.000Z",
-        status: "Processing",
-        amount: 20,
-        amountCents: 2_000,
-      }),
-      donation({ id: "d0", date: "2025-12-01T15:00:00.000Z" }),
-    ],
-    recurringGifts: [
-      recurring({ id: "r1" }),
-      recurring({
-        id: "r2",
-        missionary: team,
-        nextChargeAt: "2026-11-20",
-        amount: 30,
-        amountCents: 3_000,
-      }),
-      recurring({ id: "r3", status: "cancelled", nextChargeAt: "2026-11-12" }),
-    ],
-    ...overrides,
-  }) as never;
+const portal = getDemoDonorPortalSnapshot(
+  "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
+);
 
-const wallet = (expMonth: number, expYear: number) =>
-  ({
-    status: "linked",
-    methods: [
-      {
-        id: "pm",
-        kind: "card",
-        brand: "visa",
-        last4: "4242",
-        expMonth,
-        expYear,
-        isDefault: true,
-        recurringGiftIds: ["r1"],
+const snapshot = (
+  overrides: Partial<DonorPortalSnapshot> = {},
+): DonorPortalSnapshot => ({
+  ...portal,
+  summary: { ...portal.summary, statementYears: [2025, 2026] },
+  donations: [
+    donation({ id: "d3", date: "2026-11-05T15:00:00.000Z" }),
+    donation({
+      id: "d2",
+      date: "2026-10-20T15:00:00.000Z",
+      status: "Failed",
+      missionary: team,
+      designation: {
+        id: "m-team",
+        name: "Field Team 1",
+        type: "missionary",
+        avatarUrl: null,
       },
-    ],
-  }) as never;
+      amount: 30,
+      amountCents: 3000,
+    }),
+    donation({
+      id: "d1",
+      date: "2026-03-01T15:00:00.000Z",
+      status: "Processing",
+      amount: 20,
+      amountCents: 2000,
+    }),
+    donation({ id: "d0", date: "2025-12-01T15:00:00.000Z" }),
+  ],
+  recurringGifts: [
+    recurring({ id: "r1" }),
+    recurring({
+      id: "r2",
+      missionary: team,
+      nextChargeAt: "2026-11-20",
+      amount: 30,
+      amountCents: 3000,
+    }),
+    recurring({ id: "r3", status: "cancelled", nextChargeAt: "2026-11-12" }),
+  ],
+  ...overrides,
+});
+
+const wallet = (expMonth: number, expYear: number): DonorWallet => ({
+  status: "linked",
+  methods: [
+    {
+      id: "pm",
+      kind: "card",
+      brand: "visa",
+      last4: "4242",
+      expMonth,
+      expYear,
+      isDefault: true,
+      recurringGiftIds: ["r1"],
+    },
+  ],
+});
 
 describe("donor overview", () => {
   it("raises a failed gift and a card about to expire, with a way to fix each", () => {
@@ -129,6 +145,7 @@ describe("donor overview", () => {
       wallet: wallet(12, 2026),
       now: NOW,
     });
+
     expect(alerts).toEqual([
       {
         id: "failed-d2",
@@ -155,6 +172,7 @@ describe("donor overview", () => {
       wallet: { status: "unavailable", methods: [] },
       now: NOW,
     });
+
     expect(alerts).toEqual([
       {
         id: "failed-d2",
@@ -171,6 +189,7 @@ describe("donor overview", () => {
       wallet: undefined,
       now: NOW,
     });
+
     expect(alerts).toEqual([
       {
         id: "failed-d2",
@@ -189,6 +208,7 @@ describe("donor overview", () => {
         wallet: { status, methods: [] },
         now: NOW,
       });
+
       expect(alerts[0]).toMatchObject({
         href: "/donor-dashboard/wallet",
         action: "Update payment method",
@@ -216,6 +236,7 @@ describe("donor overview", () => {
       wallet: wallet(4, 2029),
       now: NOW,
     });
+
     expect(alerts).toEqual([]);
   });
 
@@ -226,7 +247,8 @@ describe("donor overview", () => {
       status: "Failed",
       missionary: team,
     });
-    const alertsAfter = (later: Record<string, unknown>) =>
+
+    const alertsAfter = (later: Partial<DonorPortalDonation>) =>
       overviewAlerts({
         snapshot: snapshot({
           donations: [
@@ -260,15 +282,27 @@ describe("donor overview", () => {
         date: "2026-10-20T15:00:00.000Z",
         status: "Failed",
         fund: { id: "fund-water", name: "Water" },
-        designation: { id: "fund-water", name: "Water", type: "fund" },
+        designation: {
+          id: "fund-water",
+          name: "Water",
+          type: "fund",
+          avatarUrl: null,
+        },
       });
+
       const later = donation({
         id: "paid-books",
         date: "2026-11-01T15:00:00.000Z",
         fund: { id: paidFundId, name: "Fund" },
-        designation: { id: paidFundId, name: "Fund", type: "fund" },
+        designation: {
+          id: paidFundId,
+          name: "Fund",
+          type: "fund",
+          avatarUrl: null,
+        },
       });
-      const alerts = (paid: Record<string, unknown>) =>
+
+      const alerts = (paid: DonorPortalDonation) =>
         overviewAlerts({
           snapshot: snapshot({ donations: [paid, failed] }),
           wallet: undefined,
@@ -290,6 +324,7 @@ describe("donor overview", () => {
   it("says why there is no next gift without calling active gifts paused", () => {
     const only = (status: string) =>
       snapshot({ recurringGifts: [recurring({ status, nextChargeAt: null })] });
+
     expect(noNextGiftNote(only("active"))).toBe(
       "Your next gift date isn’t set yet.",
     );
@@ -332,17 +367,27 @@ describe("givenThisYear completeness", () => {
   const thisYear = (id: string) =>
     donation({ id, date: "2026-02-01T15:00:00.000Z" });
 
+  it("distinguishes a missing history from a complete empty list", () => {
+    expect(givenThisYear({ donationsComplete: true }, NOW)).toBeNull();
+    expect(givenThisYear({ donations: [] }, NOW)).toEqual({
+      totals: [],
+      paidCount: 0,
+      complete: true,
+    });
+  });
+
   it("is complete when the portal loaded every gift", () => {
-    expect(
-      givenThisYear({ donations: [thisYear("a")] } as never, NOW).complete,
-    ).toBe(true);
+    const year = givenThisYear(snapshot({ donations: [thisYear("a")] }), NOW);
+    assert.isNotNull(year);
+    expect(year.complete).toBe(true);
   });
 
   it("is incomplete when the gift list was capped inside this year", () => {
     const year = givenThisYear(
-      { donationsComplete: false, donations: [thisYear("a")] } as never,
+      snapshot({ donationsComplete: false, donations: [thisYear("a")] }),
       NOW,
     );
+
     expect(year).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
@@ -352,12 +397,13 @@ describe("givenThisYear completeness", () => {
 
   it("is complete when a capped list already reaches last year", () => {
     const year = givenThisYear(
-      {
+      snapshot({
         donationsComplete: false,
         donations: [thisYear("a"), donation({ id: "b", date: "2025-12-31" })],
-      } as never,
+      }),
       NOW,
     );
+
     expect(year).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
@@ -388,6 +434,8 @@ describe("givenThisYear refunds", () => {
       }),
       NOW,
     );
+
+    assert.isNotNull(year);
     expect(year.totals).toEqual([
       { currency: "JPY", paidUnits: 1250, processingUnits: 800 },
       { currency: "USD", paidUnits: 4500, processingUnits: 0 },
@@ -397,7 +445,7 @@ describe("givenThisYear refunds", () => {
 
   it("counts a partly refunded gift at what the donor still gave", () => {
     const year = givenThisYear(
-      {
+      snapshot({
         donations: [
           donation({
             id: "a",
@@ -408,13 +456,14 @@ describe("givenThisYear refunds", () => {
           donation({
             id: "b",
             amount: 30,
-            amountCents: 3_000,
+            amountCents: 3000,
             refundedAmount: 30,
           }),
         ],
-      } as never,
+      }),
       NOW,
     );
+
     expect(year).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 6000 }],
       paidCount: 1,

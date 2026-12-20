@@ -12,7 +12,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "dynamic_workflow",
     budgetScopeId: "specialist-delegation",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
@@ -24,7 +24,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "dynamic_workflow",
     budgetScopeId: "orchestration",
     requestCost: 1,
-    usdMicrosCost: 2_000,
+    usdMicrosCost: 2000,
     inputTokenCost: 200,
     outputTokenCost: 100,
   },
@@ -84,7 +84,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "expensive_feature",
     budgetScopeId: "github-auto-merge",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
@@ -96,7 +96,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "expensive_feature",
     budgetScopeId: "github-operator",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
@@ -108,7 +108,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "expensive_feature",
     budgetScopeId: "policy-tracer",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
@@ -120,7 +120,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "expensive_feature",
     budgetScopeId: "policy-tracer",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
@@ -132,7 +132,7 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "expensive_feature",
     budgetScopeId: "policy-tracer",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
@@ -144,16 +144,18 @@ export const EVE_ACTION_CATALOG: Record<
     budgetScopeType: "expensive_feature",
     budgetScopeId: "policy-tracer",
     requestCost: 1,
-    usdMicrosCost: 1_000,
+    usdMicrosCost: 1000,
     inputTokenCost: 100,
     outputTokenCost: 50,
   },
 };
 
+const EVE_ACTION_CATALOG_BY_ID = new Map<string, EveActionCatalogEntry>(
+  Object.entries(EVE_ACTION_CATALOG),
+);
+
 export function getEveActionCatalogEntry(
   actionId: string,
 ): EveActionCatalogEntry | null {
-  return Object.prototype.hasOwnProperty.call(EVE_ACTION_CATALOG, actionId)
-    ? EVE_ACTION_CATALOG[actionId as EvePolicyActionId]
-    : null;
+  return EVE_ACTION_CATALOG_BY_ID.get(actionId) ?? null;
 }

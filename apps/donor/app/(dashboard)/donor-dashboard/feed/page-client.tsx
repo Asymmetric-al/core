@@ -64,16 +64,16 @@ interface Post {
   workerId: string;
   workerName: string;
   workerAvatar: string;
-  time: string;
+  time?: string;
   readTime?: string;
   /** The author's update type ("Story", "Prayer request"), when set. */
   category?: string;
   title?: string;
-  content: string; // HTML allowed
+  content?: string | null; // HTML allowed
   images?: string[];
-  likes: number;
-  prayers: number;
-  commentCount: number;
+  likes?: number | null;
+  prayers?: number | null;
+  commentCount?: number | null;
   liked?: boolean;
   prayed?: boolean;
 }
@@ -89,6 +89,7 @@ function categoryLabel(category: string) {
 
 function PostPhoto({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false);
+
   return (
     <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-muted">
       {failed ? (
@@ -111,9 +112,18 @@ function PostPhoto({ src, alt }: { src: string; alt: string }) {
 /** Every photo in an update: one stands alone, several become a carousel. */
 function PostPhotos({ post }: { post: Post }) {
   const photos = post.images ?? [];
-  if (photos.length === 0) return null;
+
+  if (photos.length === 0) {
+    return null;
+  }
+
   const alt = post.title?.trim() || "Photo from this update";
-  if (photos.length === 1) return <PostPhoto src={photos[0]!} alt={alt} />;
+  const [singlePhoto] = photos;
+
+  if (photos.length === 1 && singlePhoto !== undefined) {
+    return <PostPhoto src={singlePhoto} alt={alt} />;
+  }
+
   return (
     <Carousel
       aria-label={`Photos from ${post.title?.trim() || post.workerName}`}
@@ -150,6 +160,7 @@ function PostCard({ post }: { post: Post }) {
   const titleId = useId();
   const authorId = useId();
   const metaId = useId();
+
   return (
     <motion.article
       id={updateAnchor(post.id)}
@@ -159,7 +170,7 @@ function PostCard({ post }: { post: Post }) {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-50px" }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="scroll-mt-24 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="scroll-mt-24 rounded-xl wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Card className="overflow-hidden">
         <CardContent>
@@ -202,7 +213,9 @@ function PostCard({ post }: { post: Post }) {
 
             <PostPhotos post={post} />
 
-            <PostContent value={post.content} />
+            {post.content === undefined || post.content === null ? null : (
+              <PostContent value={post.content} />
+            )}
           </div>
 
           <div className="mt-4 flex items-center">
@@ -227,13 +240,16 @@ function PostCard({ post }: { post: Post }) {
   );
 }
 
-function toFeedPost(post: DonorFeedPost): Post {
+export function toFeedPost(post: DonorFeedPost): Post {
   return {
     id: post.id,
     workerId: post.ministry_assignment_id ?? ORGANIZATION,
     workerName: postAuthorName(post),
     workerAvatar: custodyImageSource(post.author?.avatar_url) ?? "",
-    time: formatPostRelativeTime(post.created_at),
+    time:
+      post.created_at === undefined || post.created_at === null
+        ? undefined
+        : formatPostRelativeTime(post.created_at),
     readTime: postReadTime(post),
     category: postCategory(post),
     title: postTitle(post),
@@ -258,13 +274,22 @@ const CHIP_REVEAL_INSET = 24;
  */
 function revealFocusedChip(event: React.FocusEvent<HTMLElement>) {
   const chip = event.target;
+
   const rail = event.currentTarget.querySelector<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
   );
-  if (!rail || !(chip instanceof HTMLElement) || chip === rail) return;
-  if (!chip.matches(":focus-visible")) return;
+
+  if (!rail || !(chip instanceof HTMLElement) || chip === rail) {
+    return;
+  }
+
+  if (!chip.matches(":focus-visible")) {
+    return;
+  }
+
   const railBounds = rail.getBoundingClientRect();
   const chipBounds = chip.getBoundingClientRect();
+
   if (chipBounds.right > railBounds.right - CHIP_REVEAL_INSET) {
     rail.scrollLeft += chipBounds.right - railBounds.right + CHIP_REVEAL_INSET;
   } else if (chipBounds.left < railBounds.left + CHIP_REVEAL_INSET) {
@@ -290,7 +315,10 @@ function FeedFilters({
   author: string;
   onAuthorChange: (value: string) => void;
 }) {
-  if (categories.length < 2 && authors.length < 2) return null;
+  if (categories.length < 2 && authors.length < 2) {
+    return null;
+  }
+
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       {categories.length >= 2 ? (
@@ -310,7 +338,10 @@ function FeedFilters({
             // Pressing the chosen type sends an empty list; one type stays on.
             onValueChange={(next) => {
               const value = next[0];
-              if (value) onCategoryChange(value);
+
+              if (value) {
+                onCategoryChange(value);
+              }
             }}
             className="flex w-max gap-2 p-1"
           >
@@ -337,65 +368,98 @@ function FeedFilters({
         <span />
       )}
       {authors.length >= 2 ? (
-        <Select
-          items={[
-            { value: EVERYONE, label: "Everyone" },
-            ...authors.map((entry) => ({ value: entry.id, label: entry.name })),
-          ]}
-          value={author}
-          onValueChange={(next) => {
-            if (next !== null) onAuthorChange(next);
-          }}
-        >
-          <SelectTrigger aria-label="Missionary">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={EVERYONE}>Everyone</SelectItem>
-            {authors.map((entry) => (
-              <SelectItem key={entry.id} value={entry.id}>
-                {entry.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="min-w-0 max-w-full sm:max-w-1/2">
+          <Select
+            wrapLabels
+            items={[
+              { value: EVERYONE, label: "Everyone" },
+              ...authors.map((entry) => ({
+                value: entry.id,
+                label: entry.name,
+              })),
+            ]}
+            value={author}
+            onValueChange={(next) => {
+              if (next !== null) {
+                onAuthorChange(next);
+              }
+            }}
+          >
+            <SelectTrigger aria-label="Missionary" className="max-w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EVERYONE}>Everyone</SelectItem>
+              {authors.map((entry) => (
+                <SelectItem key={entry.id} value={entry.id}>
+                  {entry.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       ) : null}
     </div>
   );
 }
 
-export default function DonorFeedPage() {
+export function DonorFeedView({
+  feedQuery,
+  posts,
+}: {
+  feedQuery: ReturnType<typeof useDonorFeedPostPages>;
+  posts: Post[];
+}) {
   const [category, setCategory] = useState(ALL);
+
   // The chosen missionary keeps their name, for when a refresh takes their
   // updates out of the loaded pages.
   const [author, setAuthor] = useState<{ id: string; name: string } | null>(
     null,
   );
-  const feedQuery = useDonorFeedPostPages();
 
-  const posts = useMemo<Post[]>(
-    () => (feedQuery.data ?? []).map(toFeedPost),
-    [feedQuery.data],
-  );
   // Filters come from the updates themselves, so only a choice that a
   // refresh has emptied can match nothing.
   // The chosen type stays on offer, so its chip stays pressed after a
   // refresh takes its updates away.
-  const categories = useMemo(
-    () =>
-      [
-        ...new Set([
-          ...posts.map((post) => post.category).filter(Boolean),
-          ...(category === ALL ? [] : [category]),
-        ]),
-      ].sort() as string[],
-    [posts, category],
-  );
+  const categories = useMemo(() => {
+    const unique = new Set<string>();
+
+    for (const post of posts) {
+      if (post.category) {
+        unique.add(post.category);
+      }
+    }
+
+    if (category !== ALL) {
+      unique.add(category);
+    }
+
+    return [...unique].sort((left, right) => {
+      if (left < right) {
+        return -1;
+      }
+
+      if (left > right) {
+        return 1;
+      }
+
+      return 0;
+    });
+  }, [posts, category]);
+
   const authors = useMemo(() => {
     const byId = new Map<string, string>();
-    for (const post of posts) byId.set(post.workerId, post.workerName);
+
+    for (const post of posts) {
+      byId.set(post.workerId, post.workerName);
+    }
+
     // The chosen missionary stays on offer, so the filter still names them.
-    if (author && !byId.has(author.id)) byId.set(author.id, author.name);
+    if (author && !byId.has(author.id)) {
+      byId.set(author.id, author.name);
+    }
+
     return [...byId.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -410,12 +474,14 @@ export default function DonorFeedPage() {
       ),
     [posts, category, author],
   );
+
   const filtered = category !== ALL || author !== null;
   // Where focus lands once Load more, Try again or Show all updates is
   // answered; the recovery hook decides which.
   const pageRef = useRef<HTMLDivElement>(null);
   const loadButtonRef = useRef<HTMLButtonElement>(null);
   const showAllRef = useRef<HTMLButtonElement>(null);
+
   const {
     loading,
     loadFailed,
@@ -434,7 +500,9 @@ export default function DonorFeedPage() {
     { feedQuery, posts, filteredPosts },
     { page: pageRef, loadButton: loadButtonRef, showAll: showAllRef },
   );
+
   const matchCount = filteredPosts.length;
+
   // Naming the filters and the loaded total changes the text whenever either
   // does, so the region speaks for two filters with equal counts and for a
   // loaded page that brought no new match.
@@ -444,10 +512,12 @@ export default function DonorFeedPage() {
   ]
     .filter(Boolean)
     .join(", ");
+
   const matchText =
     matchCount === 0
       ? "No updates match"
       : `${matchCount} ${matchCount === 1 ? "update matches" : "updates match"}`;
+
   const filterAnnouncement =
     !filtered || loading || loadFailed
       ? ""
@@ -456,15 +526,168 @@ export default function DonorFeedPage() {
   // A link to one update ("#update-…") opens the feed on it once it loads.
   const openedLinkedUpdate = useRef(false);
   useEffect(() => {
-    if (openedLinkedUpdate.current || posts.length === 0) return;
+    if (openedLinkedUpdate.current || posts.length === 0) {
+      return;
+    }
+
     const id = window.location.hash.slice(1);
-    if (!id.startsWith(updateAnchor(""))) return;
-    const target = document.getElementById(id);
-    if (!target) return;
+
+    if (!id.startsWith(updateAnchor(""))) {
+      return;
+    }
+
+    const escapedId = id.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+    const target = document.querySelector<HTMLElement>(`[id="${escapedId}"]`);
+
+    if (!target) {
+      return;
+    }
+
     openedLinkedUpdate.current = true;
     target.scrollIntoView({ block: "start" });
     target.focus({ preventScroll: true });
   }, [posts]);
+
+  let footerContent: React.ReactNode = null;
+
+  if (feedQuery.error) {
+    // Transient failures preserve loaded updates; retry the failed operation.
+    footerContent = (
+      <div
+        ref={errorView}
+        className="flex flex-col items-center gap-3 py-6 text-sm text-foreground"
+      >
+        {/* Only the message is re-keyed, so Try again keeps focus. */}
+        <p key={failureCount} role="alert">
+          {feedQuery.isNextPageError
+            ? "Couldn’t load more updates."
+            : "Couldn’t refresh updates."}
+        </p>
+        <Button
+          ref={loadButtonRef}
+          variant="outline"
+          // Another press would restart the fetch.
+          disabled={retryBusy}
+          focusableWhenDisabled
+          onClick={retry}
+        >
+          {pressLabel(retryBusy, "Try again", "Trying again…")}
+        </Button>
+      </div>
+    );
+  } else if (feedQuery.hasMore) {
+    footerContent = (
+      <div className="flex justify-center py-6">
+        <Button
+          ref={loadButtonRef}
+          variant="outline"
+          disabled={loadMoreBusy}
+          focusableWhenDisabled
+          onClick={loadMore}
+        >
+          {pressLabel(loadMoreBusy, "Load more updates", "Loading…")}
+        </Button>
+      </div>
+    );
+  } else if (filteredPosts.length > 0) {
+    footerContent = (
+      <p className="py-8 text-center text-sm text-muted-foreground">
+        You’re all caught up.
+      </p>
+    );
+  }
+
+  let feedContent: React.ReactNode;
+
+  if (loading && !reloading) {
+    feedContent = (
+      <div
+        role="status"
+        aria-label="Loading updates"
+        className="flex flex-col gap-6"
+      >
+        <Skeleton className="h-96 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    );
+  } else if (loadFailed || reloading) {
+    feedContent = (
+      <Empty ref={errorView}>
+        <EmptyHeader key={failureCount} role="alert">
+          <EmptyTitle>
+            <h2>Couldn’t load updates</h2>
+          </EmptyTitle>
+          <EmptyDescription>
+            {accessDenied
+              ? "Your access to these updates could not be confirmed. Sign in again or try again."
+              : "Something went wrong on our side. Please try again."}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button
+            ref={loadButtonRef}
+            variant="outline"
+            disabled={reloading}
+            focusableWhenDisabled
+            onClick={reload}
+          >
+            {pressLabel(reloading, "Try again", "Trying again…")}
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  } else {
+    feedContent = (
+      <>
+        <FeedFilters
+          categories={categories}
+          category={category}
+          onCategoryChange={setCategory}
+          authors={authors}
+          author={author?.id ?? EVERYONE}
+          onAuthorChange={(id) =>
+            setAuthor(authors.find((entry) => entry.id === id) ?? null)
+          }
+        />
+        {filteredPosts.map((post) => (
+          <PostCard key={post.id} post={post} />
+        ))}
+        {filteredPosts.length === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>
+                <h2>{filtered ? "No updates match" : "No updates yet"}</h2>
+              </EmptyTitle>
+              <EmptyDescription>
+                {filtered
+                  ? "Try another type or missionary."
+                  : "When the missionaries you support share news, it will appear here."}
+              </EmptyDescription>
+            </EmptyHeader>
+            {filtered ? (
+              <EmptyContent>
+                <Button
+                  ref={showAllRef}
+                  variant="outline"
+                  onClick={() =>
+                    showAll(() => {
+                      setCategory(ALL);
+                      setAuthor(null);
+                    })
+                  }
+                >
+                  Show all updates
+                </Button>
+              </EmptyContent>
+            ) : null}
+          </Empty>
+        ) : null}
+        {/* Filters apply only to loaded pages, so loading more can turn
+            up matches. */}
+        {footerContent}
+      </>
+    );
+  }
 
   return (
     <div
@@ -480,130 +703,18 @@ export default function DonorFeedPage() {
         {filterAnnouncement}
       </p>
 
-      <div className="flex w-full flex-col gap-6">
-        {loading && !reloading ? (
-          <div
-            role="status"
-            aria-label="Loading updates"
-            className="flex flex-col gap-6"
-          >
-            <Skeleton className="h-96 w-full rounded-xl" />
-            <Skeleton className="h-64 w-full rounded-xl" />
-          </div>
-        ) : loadFailed || reloading ? (
-          <Empty ref={errorView}>
-            <EmptyHeader key={failureCount} role="alert">
-              <EmptyTitle>
-                <h2>Couldn’t load updates</h2>
-              </EmptyTitle>
-              <EmptyDescription>
-                {accessDenied
-                  ? "Your access to these updates could not be confirmed. Sign in again or try again."
-                  : "Something went wrong on our side. Please try again."}
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button
-                ref={loadButtonRef}
-                variant="outline"
-                disabled={reloading}
-                focusableWhenDisabled
-                onClick={reload}
-              >
-                {pressLabel(reloading, "Try again", "Trying again…")}
-              </Button>
-            </EmptyContent>
-          </Empty>
-        ) : (
-          <>
-            <FeedFilters
-              categories={categories}
-              category={category}
-              onCategoryChange={setCategory}
-              authors={authors}
-              author={author?.id ?? EVERYONE}
-              onAuthorChange={(id) =>
-                setAuthor(authors.find((entry) => entry.id === id) ?? null)
-              }
-            />
-            {filteredPosts.map((post) => (
-              <PostCard key={post.id} post={post} />
-            ))}
-            {filteredPosts.length === 0 ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>
-                    <h2>{filtered ? "No updates match" : "No updates yet"}</h2>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {filtered
-                      ? "Try another type or missionary."
-                      : "When the missionaries you support share news, it will appear here."}
-                  </EmptyDescription>
-                </EmptyHeader>
-                {filtered ? (
-                  <EmptyContent>
-                    <Button
-                      ref={showAllRef}
-                      variant="outline"
-                      onClick={() =>
-                        showAll(() => {
-                          setCategory(ALL);
-                          setAuthor(null);
-                        })
-                      }
-                    >
-                      Show all updates
-                    </Button>
-                  </EmptyContent>
-                ) : null}
-              </Empty>
-            ) : null}
-            {/* Filters apply only to loaded pages, so loading more can turn
-                up matches. */}
-            {feedQuery.error ? (
-              // Transient failures preserve loaded updates; retry the failed operation.
-              <div
-                ref={errorView}
-                className="flex flex-col items-center gap-3 py-6 text-sm text-foreground"
-              >
-                {/* Only the message is re-keyed, so Try again keeps focus. */}
-                <p key={failureCount} role="alert">
-                  {feedQuery.isNextPageError
-                    ? "Couldn’t load more updates."
-                    : "Couldn’t refresh updates."}
-                </p>
-                <Button
-                  ref={loadButtonRef}
-                  variant="outline"
-                  // Another press would restart the fetch.
-                  disabled={retryBusy}
-                  focusableWhenDisabled
-                  onClick={retry}
-                >
-                  {pressLabel(retryBusy, "Try again", "Trying again…")}
-                </Button>
-              </div>
-            ) : feedQuery.hasMore ? (
-              <div className="flex justify-center py-6">
-                <Button
-                  ref={loadButtonRef}
-                  variant="outline"
-                  disabled={loadMoreBusy}
-                  focusableWhenDisabled
-                  onClick={loadMore}
-                >
-                  {pressLabel(loadMoreBusy, "Load more updates", "Loading…")}
-                </Button>
-              </div>
-            ) : filteredPosts.length > 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                You’re all caught up.
-              </p>
-            ) : null}
-          </>
-        )}
-      </div>
+      <div className="flex w-full flex-col gap-6">{feedContent}</div>
     </div>
   );
+}
+
+export default function DonorFeedPage() {
+  const feedQuery = useDonorFeedPostPages();
+
+  const posts = useMemo<Post[]>(
+    () => (feedQuery.data ?? []).map(toFeedPost),
+    [feedQuery.data],
+  );
+
+  return <DonorFeedView feedQuery={feedQuery} posts={posts} />;
 }

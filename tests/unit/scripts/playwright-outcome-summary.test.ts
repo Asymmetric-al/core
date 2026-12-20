@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlaywrightFailureSummary from "../../../scripts/ci/playwright-failure-summary.mjs";
 
 type Status = "passed" | "failed" | "timedOut" | "skipped" | "interrupted";
+
 type Attempt = {
   status: Status;
   duration?: number;
@@ -24,13 +25,14 @@ function browserTest(options: {
 }) {
   const file = options.file ?? "tests/e2e/missionary-account-frame.spec.ts";
   const project = options.project ?? "missionary-boneyard";
+
   return {
     title: options.title,
     expectedStatus: options.expectedStatus ?? "passed",
     outcome: () => options.outcome,
     results: options.results.map((attempt, retry) => ({
       retry,
-      duration: 1_000,
+      duration: 1000,
       annotations: [],
       ...attempt,
     })),
@@ -52,11 +54,13 @@ const config = { configFile: path.resolve("playwright.missionary.config.ts") };
 
 let scratch: string;
 let summary: string;
+
 beforeEach(() => {
   scratch = mkdtempSync(path.join(tmpdir(), "playwright-outcome-"));
   summary = path.join(scratch, "summary.md");
   vi.stubEnv("GITHUB_STEP_SUMMARY", summary);
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -70,7 +74,8 @@ function report(
   const reporter = new PlaywrightFailureSummary();
   reporter.onBegin(config, { allTests: () => tests });
   reporter.onEnd({ status });
-  return existsSync(summary) ? readFileSync(summary, "utf8") : "";
+
+  return existsSync(summary) ? readFileSync(summary, "utf-8") : "";
 }
 
 describe("the Playwright step summary", () => {
@@ -79,6 +84,7 @@ describe("the Playwright step summary", () => {
       [passing("one", 10), passing("two", 20), passing("three", 30)],
       "passed",
     );
+
     expect(text).toContain("playwright.missionary.config.ts");
     expect(text).toContain("missionary-boneyard");
     expect(text).toContain("Run complete (passed): 0 flaky, 3 passed.");
@@ -95,12 +101,13 @@ describe("the Playwright step summary", () => {
           results: [
             { status: "timedOut", duration: 30_600 },
             { status: "timedOut", duration: 30_600 },
-            { status: "passed", duration: 6_900 },
+            { status: "passed", duration: 6900 },
           ],
         }),
       ],
       "passed",
     );
+
     expect(text).toContain("Run complete (passed): 1 flaky, 1 passed.");
     expect(text).toContain(
       "tests/e2e/missionary-account-frame.spec.ts:276 [missionary-boneyard] mobile workspace sign-out restores navigation",
@@ -128,6 +135,7 @@ describe("the Playwright step summary", () => {
       ],
       "failed",
     );
+
     expect(text).toContain(
       "Run complete (failed): 1 failed, 0 flaky, 1 passed.",
     );
@@ -157,6 +165,7 @@ describe("the Playwright step summary", () => {
       ],
       "failed",
     );
+
     expect(text).toMatch(
       /Unexpected outcomes:\n {2}tests\/e2e\/missionary-account-frame\.spec\.ts:40 \[missionary-boneyard\] known defect\n {4}attempt 1 passed in 1\.0 s; attempt 2 passed in 1\.0 s/,
     );
@@ -178,6 +187,7 @@ describe("the Playwright step summary", () => {
       ],
       "passed",
     );
+
     expect(text).toContain(
       "Run complete (passed): 0 flaky, 2 passed, 1 skipped.",
     );
@@ -195,7 +205,7 @@ describe("the Playwright step summary", () => {
             title: "stopped mid-run",
             line: 20,
             outcome: "skipped",
-            results: [{ status: "interrupted", duration: 4_000 }],
+            results: [{ status: "interrupted", duration: 4000 }],
           }),
           browserTest({
             title: "never started",
@@ -206,6 +216,7 @@ describe("the Playwright step summary", () => {
         ],
         status,
       );
+
       expect(text).toContain(
         `Run incomplete (${status}): 2 of 3 tests did not finish, so the flaky count is unknown.`,
       );
@@ -246,13 +257,14 @@ describe("the Playwright step summary", () => {
           line: 20,
           outcome: "unexpected",
           results: [
-            { status: "failed", duration: 2_000 },
-            { status: "interrupted", duration: 4_000 },
+            { status: "failed", duration: 2000 },
+            { status: "interrupted", duration: 4000 },
           ],
         }),
       ],
       "interrupted",
     );
+
     expect(text).toContain(
       "Run incomplete (interrupted): 1 of 2 tests did not finish, so the flaky count is unknown. Finished: 1 passed.",
     );
@@ -279,6 +291,7 @@ describe("the Playwright step summary", () => {
       ],
       "failed",
     );
+
     expect(text).toContain(
       "Run incomplete (failed): 1 of 2 tests did not finish",
     );
@@ -295,7 +308,7 @@ describe("the Playwright step summary", () => {
   it("leaves a run that never reported an outcome marked incomplete", () => {
     const reporter = new PlaywrightFailureSummary();
     reporter.onBegin(config, { allTests: () => [passing("one", 10)] });
-    const text = readFileSync(summary, "utf8");
+    const text = readFileSync(summary, "utf-8");
     expect(text).toContain(
       "Started 1 test. Incomplete unless an outcome line follows.",
     );
@@ -324,7 +337,7 @@ describe("the Playwright step summary", () => {
             },
             {
               status: "passed",
-              duration: 5_400,
+              duration: 5400,
               annotations: [
                 { type: "issue", description: "unrelated annotation" },
                 {
@@ -338,6 +351,7 @@ describe("the Playwright step summary", () => {
       ],
       "passed",
     );
+
     expect(text).toContain("Timings (annotation “timing”):");
     expect(text).toContain(
       "attempt 1 timedOut in 30.4 s: sign-in: login page 1.2 s; sign-in: Demo Access click started, not finished",
@@ -360,6 +374,7 @@ describe("the Playwright step summary", () => {
       ],
       "passed",
     );
+
     expect(text).toContain("renders &lt;b&gt;bold&lt;/b&gt; &amp; more");
     expect(text).not.toContain("<b>bold</b>");
   });
@@ -369,6 +384,7 @@ describe("the Playwright step summary", () => {
     const output: string[] = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
       output.push(String(chunk));
+
       return true;
     });
     const reporter = new PlaywrightFailureSummary();

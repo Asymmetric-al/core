@@ -1,14 +1,69 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubIdentityRequests } from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
+import { createAuthRequests } from "./next-auth-request";
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { z } from "zod";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
+import * as doorway from "../../../packages/api/src/auth/doorway";
+import { requestEmailChange } from "../../../packages/api/src/auth/email-change-request";
+import {
+  dispatchInvitationLink,
+  readyToInvite,
+} from "../../../packages/api/src/auth/invitation-link";
+
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import {
+  issueInvitationLink,
+  issueAddressChange,
+} from "../../../packages/api/src/identity/protected-links";
+
+const unexpected: string[] = [];
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
+const { inRequest, settle } = createAuthRequests();
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
-  sender: vi.fn(),
-  deliver: vi.fn(),
-  refuse: vi.fn(),
-  token: vi.fn(),
-  admit: vi.fn(),
-  invite: vi.fn(),
-  change: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: MailRecordStatus; consent: { reason: null } }>
+    >(),
+  refuse:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/auth-mail-store").refuseAuthMail
+    >(),
+  token:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
+    >(),
+  admit:
+    vi.fn<Parameters<typeof dispatchInvitationLink>[1]["admitLinkRecipient"]>(),
+  invite: vi.fn<typeof issueInvitationLink>(),
+  change: vi.fn<typeof issueAddressChange>(),
   epoch: vi.fn(),
   take: vi.fn(),
   consent: vi.fn(),
@@ -18,69 +73,43 @@ const h = vi.hoisted(() => ({
   press: vi.fn(),
   landing: vi.fn(),
   origin: vi.fn(),
-  context: vi.fn(),
-  user: vi.fn(),
-  password: vi.fn(),
+  profile: vi.fn(),
 }));
 
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  readAuthSender: h.sender,
-}));
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.token,
-}));
-vi.mock("../../../packages/api/src/auth/password", () => ({
-  checkCurrentPassword: h.password,
-}));
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  admitLinkRecipient: h.admit,
-  issueInvitationLink: h.invite,
-  issueAddressChange: h.change,
-  readLoginLinkEpoch: h.epoch,
-  takeLinkIssuance: h.take,
-  takeLinkIssuanceLease: h.lease,
-  extendLinkIssuanceLease: h.extend,
-  releaseLinkIssuanceLease: h.release,
-  pressProtectedLink: h.press,
-  readProtectedLanding: h.landing,
-  readProtectedLinkOrigin: h.origin,
-}));
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  authMailConsent: h.consent,
-  refuseAuthMail: h.refuse,
-  deliverAuthMail: h.deliver,
-}));
-vi.mock("@asym/auth/context", () => ({ getAuthContext: h.context }));
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: h.user } }),
-}));
+const submitInvitation = vi.fn(issueInvitationLink);
+const submitChange = vi.fn(issueAddressChange);
 
-import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
-import * as doorway from "../../../packages/api/src/auth/doorway";
-import { POST as changeEmail } from "../../../packages/api/src/auth/email-change-request";
-import {
-  mailInvitationLink,
-  readyToInvite,
-} from "../../../packages/api/src/auth/invitation-link";
+const dispatch = { deliverAuthMail: h.deliver, refuseAuthMail: h.refuse };
+
+const changeEmail = (input: Request) =>
+  requestEmailChange(input, { ...dispatch, issueAddressChange: submitChange });
+
+const token = "fixture-access";
+
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
+
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
 const ASSIGNMENT = "a5a5a5a5-0000-4000-8000-0000000000a5";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Organization A",
   replyTo: null,
 };
+
 const ORG_NAME = "www.hope-mission.org";
 const SELECTOR = Buffer.alloc(32, 1).toString("base64url");
 const VERIFIER = Buffer.alloc(32, 2).toString("base64url");
@@ -98,12 +127,8 @@ function request(
   return new Request(`https://${host}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
-    ...(init.body !== undefined ? { body: init.body } : {}),
+    body: init.body,
   });
-}
-
-async function settle() {
-  while (h.after.length) await h.after.shift()!();
 }
 
 describe.each([
@@ -111,12 +136,196 @@ describe.each([
   ["set", "1"],
 ])("with CORE_SERVE_UNDER_PATHS %s", (_mode, paths) => {
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fixture");
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
+    stubIdentityRequests(
+      {
+        admitLinkRecipient: h.admit,
+        issueInvitationLink: h.invite,
+        issueAddressChange: h.change,
+        readLoginLinkEpoch: h.epoch,
+        takeLinkIssuance: h.take,
+        takeLinkIssuanceLease: h.lease,
+        extendLinkIssuanceLease: h.extend,
+        releaseLinkIssuanceLease: h.release,
+        pressProtectedLink: h.press,
+        readProtectedLanding: h.landing,
+        readProtectedLinkOrigin: h.origin,
+      },
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const providerRequest = new Request(input, init);
+        const { url, method, headers } = providerRequest;
+
+        if (
+          headers.get("authorization") === `Bearer ${token}` &&
+          headers.get("apikey") === "fixture"
+        ) {
+          if (
+            method === "GET" &&
+            url ===
+              `https://issuer.example.test/rest/v1/profiles?select=id&user_id=eq.${USER}`
+          ) {
+            h.profile(providerRequest);
+
+            return Response.json({ id: "profile" });
+          }
+
+          if (
+            method === "POST" &&
+            url ===
+              "https://issuer.example.test/rest/v1/rpc/current_user_assignments"
+          ) {
+            return Response.json([
+              {
+                id: ASSIGNMENT,
+                user_id: USER,
+                tenant_id: TENANT,
+                role: "staff",
+                staff_role: "development",
+                is_tenant_admin: false,
+                updated_at: "r",
+              },
+            ]);
+          }
+        }
+
+        if (
+          method === "POST" &&
+          headers.get("apikey") === "fixture-sender-key"
+        ) {
+          if (
+            url ===
+            "https://sender.example.test/rest/v1/rpc/reserve_sign_in_attempt"
+          ) {
+            return Response.json("fixture-window");
+          }
+
+          if (
+            url ===
+            "https://sender.example.test/rest/v1/rpc/settle_sign_in_attempt"
+          ) {
+            return new Response(null, { status: 204 });
+          }
+        }
+
+        if (
+          method === "POST" &&
+          url ===
+            "https://issuer.example.test/auth/v1/token?grant_type=password" &&
+          headers.get("apikey") === "fixture-provider-key" &&
+          headers.get("authorization") === "Bearer fixture-provider-key" &&
+          headers.get("sb-forwarded-for") === "198.51.100.23"
+        ) {
+          const checked = z
+            .object({
+              email: z.literal("person@example.test"),
+              password: z.literal("a long enough password"),
+            })
+            .safeParse(await providerRequest.json());
+
+          if (checked.success) {
+            return Response.json({
+              access_token: "verification-session",
+              refresh_token: "verify-refresh",
+              expires_in: 3600,
+              token_type: "bearer",
+              user: { id: USER, email: checked.data.email },
+            });
+          }
+        }
+
+        if (
+          method === "POST" &&
+          headers.get("apikey") === "fixture" &&
+          url === "https://issuer.example.test/auth/v1/logout?scope=local" &&
+          headers.get("authorization") === "Bearer verification-session"
+        ) {
+          return new Response(null, { status: 204 });
+        }
+
+        if (
+          providerRequest.method === "GET" &&
+          providerRequest.url === "https://issuer.example.test/auth/v1/user" &&
+          providerRequest.headers.get("apikey") === "fixture" &&
+          providerRequest.headers.get("authorization") === `Bearer ${token}`
+        ) {
+          return Response.json({ id: USER, email: "person@example.test" });
+        }
+
+        if (
+          providerRequest.method === "POST" &&
+          providerRequest.url ===
+            "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+          providerRequest.headers.get("apikey") === "fixture-sender-key"
+        ) {
+          const { p_tenant_id: tenantId } = z
+            .strictObject({ p_tenant_id: z.string() })
+            .parse(await providerRequest.json());
+
+          const sender = await h.sender(tenantId);
+
+          if (!sender) {
+            return Response.json(null);
+          }
+
+          return Response.json({
+            id: "sender",
+            tenant_id: tenantId,
+            is_connected: true,
+            domain_authenticated: true,
+            default_from_email: sender.fromEmail,
+            default_from_name: sender.fromName,
+            reply_to_email: sender.replyTo,
+            resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+          });
+        }
+
+        if (
+          providerRequest.method !== "POST" ||
+          providerRequest.url !==
+            "https://issuer.example.test/auth/v1/admin/generate_link"
+        ) {
+          unexpected.push(providerRequest.url);
+          throw new Error("Unexpected provider request");
+        }
+
+        const body = z
+          .object({ type: z.enum(["signup", "recovery"]), email: z.string() })
+          .parse(await providerRequest.json());
+
+        const result = await h.token(
+          body.type,
+          body.email,
+          providerRequest.headers.get("sb-forwarded-for"),
+        );
+
+        if (result === null) {
+          return Response.json({}, { status: 422 });
+        }
+
+        if (result === "unavailable") {
+          return Response.json({}, { status: 503 });
+        }
+
+        return Response.json({
+          id: result.userId,
+          email: result.email,
+          hashed_token: result.tokenHash,
+        });
+      },
+    );
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
-    h.after.length = 0;
-    for (const fn of Object.values(h))
-      if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
+
+    for (const fn of Object.values(h)) {
+      if (vi.isMockFunction(fn)) {
+        fn.mockReset();
+      }
+    }
+
     h.sender.mockResolvedValue(SENDER);
-    h.deliver.mockResolvedValue({ status: "sent" });
+    h.deliver.mockResolvedValue({ status: "sent", consent: { reason: null } });
     h.refuse.mockResolvedValue(null);
     h.token.mockResolvedValue({
       userId: USER,
@@ -137,27 +346,16 @@ describe.each([
     h.extend.mockResolvedValue(true);
     h.release.mockResolvedValue(undefined);
     h.press.mockResolvedValue({ status: "refused" });
-    h.password.mockResolvedValue(null);
-    h.user.mockResolvedValue({
-      data: { user: { id: USER, email: "person@example.test" } },
-      error: null,
-    });
-    h.context.mockResolvedValue({
-      userId: USER,
-      tenantId: TENANT,
-      isAuthenticated: true,
-      assignment: {
-        assignmentId: ASSIGNMENT,
-        userId: USER,
-        tenantId: TENANT,
-        membershipRole: "staff",
-      },
-    });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
+  afterEach(async () => {
+    try {
+      await settle();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      assert.deepEqual(unexpected.splice(0), []);
+    }
   });
 
   describe("invitations", () => {
@@ -167,6 +365,7 @@ describe.each([
         TENANT,
         "staff",
       );
+
       expect(ready).toMatchObject({ refusal: { status: 404 } });
       expect(h.sender).not.toHaveBeenCalled();
     });
@@ -179,24 +378,33 @@ describe.each([
         TENANT,
         "staff",
       );
+
       expect(ready).toEqual({ sender: SENDER });
       expect(h.sender).toHaveBeenCalledWith(TENANT);
     });
 
     it("anchor the link to the stored invitation and prefix the address only when paths are on", async () => {
-      const outcome = await mailInvitationLink({
-        tenantId: TENANT,
-        email: "person@example.test",
-        role: "staff",
-        invitation: {
-          selector: "invite-selector",
-          verifier: "invite-verifier",
-          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      const outcome = await dispatchInvitationLink(
+        {
+          tenantId: TENANT,
+          email: "person@example.test",
+          role: "staff",
+          invitation: {
+            selector: "invite-selector",
+            verifier: "invite-verifier",
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+          visitor: null,
+          sender: SENDER,
+          inviterId: USER,
         },
-        visitor: null,
-        sender: SENDER,
-        inviterId: USER,
-      });
+        {
+          ...dispatch,
+          admitLinkRecipient: h.admit,
+          issueInvitationLink: submitInvitation,
+        },
+      );
+
       expect(outcome).toBe("sent");
       expect(h.admit).toHaveBeenCalledWith(
         { invitation: "invite-selector" },
@@ -204,13 +412,26 @@ describe.each([
         "invitation",
         "person@example.test",
       );
-      const issued = h.invite.mock.calls[0]![0] as Record<string, unknown>;
+      const firstCall = h.invite.mock.calls[0];
+      assert.isDefined(firstCall);
+      const issued = firstCall[0];
       expect(issued).toMatchObject({
         invitationSelector: "invite-selector",
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
-      const mail = h.deliver.mock.calls[0]![1] as { text: string };
+      const [submission] = submitInvitation.mock.calls;
+      assert.isDefined(submission);
+      expect(submission[0]).not.toHaveProperty("nameGeneration");
+      const firstCall1 = h.deliver.mock.calls[0];
+      assert.isDefined(firstCall1);
+      expect(firstCall1[0]).toMatchObject({
+        tenantId: TENANT,
+        purpose: "auth_invitation",
+        recipient: { kind: "typed", id: USER, email: "person@example.test" },
+      });
+      expect(firstCall1[2]).toEqual({ selector: "invite-selector" });
+      const mail = firstCall1[1];
       expect(mail.text).toContain(
         `https://app.asymmetric.al${paths ? "/admin" : ""}/auth/link/`,
       );
@@ -219,21 +440,28 @@ describe.each([
 
   describe("change of sign-in e-mail", () => {
     function ask(host: string, role = "staff") {
-      return changeEmail(
-        request(host, "/api/auth/email-change", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-asym-role-class": role,
-            "x-asym-front-visitor": "198.51.100.23",
-            "x-forwarded-for": "198.51.100.23",
-          },
-          body: JSON.stringify({
-            currentPassword: "a long enough password",
-            newEmail: "new@example.test",
-          }),
+      const mailRequest = request(host, "/api/auth/email-change", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-asym-role-class": role,
+          "x-asym-front-visitor": "198.51.100.23",
+          "x-forwarded-for": "198.51.100.23",
+        },
+        body: JSON.stringify({
+          currentPassword: "a long enough password",
+          newEmail: "new@example.test",
         }),
-      );
+      });
+
+      if (paths && host === "app.asymmetric.al") {
+        mailRequest.headers.set("x-asym-name-tenant", "core");
+      }
+
+      return inRequest(mailRequest, changeEmail, {
+        host,
+        cookie: `__Host-sb-issuer-auth-token=${cookieFor(USER)}`,
+      });
     }
 
     it("mails nothing on an organization's name", async () => {
@@ -241,7 +469,7 @@ describe.each([
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toBe("no-store");
       await settle();
-      expect(h.context).not.toHaveBeenCalled();
+      expect(h.profile).not.toHaveBeenCalled();
       expect(h.deliver).not.toHaveBeenCalled();
     });
 
@@ -257,12 +485,17 @@ describe.each([
         "person@example.test",
       );
       expect(h.sender).toHaveBeenCalledWith(TENANT);
-      const issued = h.change.mock.calls[0]![0] as Record<string, unknown>;
+      const firstCall2 = h.change.mock.calls[0];
+      assert.isDefined(firstCall2);
+      const issued = firstCall2[0];
       expect(issued).toMatchObject({
         membershipId: ASSIGNMENT,
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
+      const [submission] = submitChange.mock.calls;
+      assert.isDefined(submission);
+      expect(submission[0]).not.toHaveProperty("nameGeneration");
       expect(h.deliver).toHaveBeenCalledTimes(2);
     });
   });
@@ -272,18 +505,22 @@ describe.each([
 
     it("serves its inert page on Core's name and nothing on an organization's name", async () => {
       const route = { params: Promise.resolve({ selector: SELECTOR }) };
+
       const core = await doorway.GET(
         request("app.asymmetric.al", path(""), {
           headers: { "x-asym-role-class": "staff" },
         }),
         route,
       );
+
       expect(core.status).toBe(200);
+
       const head = await doorway.HEAD(
         request("app.asymmetric.al", path(""), {
           headers: { "x-asym-role-class": "staff" },
         }),
       );
+
       expect(head.status).toBe(200);
       const org = await doorway.GET(request(ORG_NAME, path("")), route);
       expect(org.status).toBe(404);
@@ -293,6 +530,7 @@ describe.each([
 
     function press(host: string, role: string, base: string) {
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+
       return doorway.POST(
         request(host, path(base), {
           method: "POST",
@@ -337,11 +575,13 @@ describe.each([
       h.origin.mockResolvedValue(
         stored === null ? null : { tenantId: TENANT, host: stored, surface },
       );
+
       const response = await press(
         "app.asymmetric.al",
         "staff",
         paths ? "/admin" : "",
       );
+
       expect(response.status).toBe(410);
       expect(h.press).not.toHaveBeenCalled();
     });

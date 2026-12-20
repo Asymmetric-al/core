@@ -12,54 +12,16 @@ import type { DonorPortalSnapshot } from "@asym/database/hooks";
 
 import { renderWithDrafts } from "../../fixtures/retained-drafts";
 
-const transport = vi.hoisted(() => ({
-  getStatus: 200,
-  getBody: {} as unknown,
-  getCalls: 0,
-  patchBodies: [] as Array<Record<string, unknown>>,
-  patchResponse: {
-    saved: true,
-    portal: null,
-    refreshError: "Could not refresh",
-  } as unknown,
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (_input: unknown, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-    if (method === "PATCH") {
-      transport.patchBodies.push(
-        JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-      );
-      return new Response(JSON.stringify(transport.patchResponse), {
-        status: 200,
-      });
-    }
-    transport.getCalls += 1;
-    return new Response(JSON.stringify(transport.getBody), {
-      status: transport.getStatus,
-    });
-  },
-}));
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
-}));
-
 const { getQueryClient } =
   await import("../../../../packages/database/providers/query-client");
+
 const { QueryProvider } =
   await import("../../../../packages/database/providers/query-provider");
+
 const { default: DonorSettingsPage } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
 
-function makeSnapshot(): DonorPortalSnapshot {
+function makeSnapshot() {
   return {
     profile: {
       id: "profile-1",
@@ -70,6 +32,7 @@ function makeSnapshot(): DonorPortalSnapshot {
     },
     donor: {
       id: "donor-1",
+      name: null,
       status: "active",
       joinedDate: "2025-01-01",
       preferredContact: "email",
@@ -86,8 +49,11 @@ function makeSnapshot(): DonorPortalSnapshot {
       stripeCustomerConfigured: false,
     },
     summary: {
-      yearToDateCents: 10000,
-      lifetimeGivenCents: 10000,
+      yearToDateCents: 10_000,
+      yearToDateByCurrency: [
+        { currency: "usd", amountCents: 10_000, amount: 100 },
+      ],
+      lifetimeGivenCents: 10_000,
       giftCount: 1,
       activeRecurringGiftCount: 0,
       supportedDesignationCount: 1,
@@ -107,11 +73,59 @@ function makeSnapshot(): DonorPortalSnapshot {
       pushOrgPosts: false,
       pushMissionaryPosts: false,
     },
+  } satisfies DonorPortalSnapshot;
+}
+
+type SettingsResponse = { portal: DonorPortalSnapshot } | { error: string };
+
+type SaveResponse =
+  | { saved: true; portal: DonorPortalSnapshot }
+  | { saved: true; portal: null; refreshError: string };
+
+interface SettingsTransport {
+  getStatus: number;
+  getBody: SettingsResponse;
+  getCalls: number;
+  patchBodies: unknown[];
+  patchResponse: SaveResponse;
+}
+
+function makeTransport(): SettingsTransport {
+  return {
+    getStatus: 200,
+    getBody: { portal: makeSnapshot() },
+    getCalls: 0,
+    patchBodies: [],
+    patchResponse: {
+      saved: true,
+      portal: null,
+      refreshError: "Could not refresh",
+    },
   };
+}
+
+let transport = makeTransport();
+
+async function respond(path: string, init?: RequestInit) {
+  if (path !== "/api/donor/portal") {
+    throw new Error(`Unexpected route ${path}`);
+  }
+
+  if (init?.method === "PATCH") {
+    const body: unknown = await new Response(init.body).json();
+    transport.patchBodies.push(body);
+
+    return Response.json(transport.patchResponse);
+  }
+
+  transport.getCalls += 1;
+
+  return Response.json(transport.getBody, { status: transport.getStatus });
 }
 
 function renderSettings() {
   const queryClient = getQueryClient();
+
   return {
     queryClient,
     ...renderWithDrafts(
@@ -123,15 +137,16 @@ function renderSettings() {
 }
 
 beforeEach(() => {
-  transport.getStatus = 200;
-  transport.getBody = { portal: makeSnapshot() };
-  transport.getCalls = 0;
-  transport.patchBodies = [];
-  transport.patchResponse = {
-    saved: true,
-    portal: null,
-    refreshError: "Could not refresh",
-  };
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+
+  transport = makeTransport();
+  vi.stubGlobal("fetch", respond);
   const queryClient = getQueryClient();
   queryClient.clear();
   queryClient.setDefaultOptions({
@@ -143,8 +158,90 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   getQueryClient().clear();
+});
+
+describe("partial donor settings", () => {
+  it("keeps the loaded profile and retries missing preferences before allowing edits", async () => {
+    const snapshot = makeSnapshot();
+    transport.getBody = { portal: { profile: snapshot.profile } };
+    renderSettings();
+
+    const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "First name",
+    });
+
+    expect(firstName.value).toBe("Jane");
+    fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+    const panel = within(
+      screen.getByRole("tabpanel", { name: "Email & privacy" }),
+    );
+
+    expect(panel.queryAllByRole("switch")).toHaveLength(0);
+    expect(panel.getByRole("alert").textContent).toBe(
+      "We couldn’t load your settings.",
+    );
+
+    transport.getBody = { portal: snapshot };
+    fireEvent.click(panel.getByRole("button", { name: "Try again" }));
+    const news = await panel.findByRole("switch", { name: "News and appeals" });
+    expect(news.getAttribute("aria-checked")).toBe("true");
+    expect(transport.getCalls).toBe(2);
+    expect(transport.patchBodies).toEqual([]);
+  });
+
+  it("submits only the cleared phone from a profile without donor preferences", async () => {
+    const { profile } = makeSnapshot();
+    transport.getBody = {
+      portal: { profile: { ...profile, phone: "555-0123" } },
+    };
+    transport.patchResponse = { saved: true, portal: { profile } };
+    renderSettings();
+
+    const phone = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Phone",
+    });
+
+    expect(phone.value).toBe("555-0123");
+    fireEvent.change(phone, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(transport.patchBodies).toEqual([{ phone: null }]),
+    );
+  });
+
+  it("keeps loaded preferences available when the profile is missing", async () => {
+    const snapshot = makeSnapshot();
+    transport.getBody = { portal: { donor: snapshot.donor } };
+    renderSettings();
+
+    const profile = within(screen.getByRole("tabpanel", { name: "Profile" }));
+    const retry = await profile.findByRole("button", { name: "Try again" });
+    expect(profile.queryByRole("textbox", { name: "First name" })).toBeNull();
+    expect(profile.queryByRole("button", { name: "Save changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+    expect(
+      screen
+        .getByRole("switch", { name: "News and appeals" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+    transport.getBody = { portal: snapshot };
+    fireEvent.click(retry);
+
+    const firstName = await profile.findByRole<HTMLInputElement>("textbox", {
+      name: "First name",
+    });
+
+    expect(firstName.value).toBe("Jane");
+    expect(transport.getCalls).toBe(2);
+    expect(transport.patchBodies).toEqual([]);
+  });
 });
 
 describe("donor settings committed save when portal refresh fails", () => {
@@ -154,9 +251,11 @@ describe("donor settings committed save when portal refresh fails", () => {
     const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
       name: "First name",
     });
+
     const lastName = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Last name",
     });
+
     expect(firstName.value).toBe("Jane");
     expect(lastName.value).toBe("Doe");
 
@@ -201,6 +300,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     const phone = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Phone",
     });
+
     fireEvent.change(phone, { target: { value: "555-0199" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -221,12 +321,15 @@ describe("donor settings committed save when portal refresh fails", () => {
     const panel = await screen.findByRole("tabpanel", {
       name: "Email & privacy",
     });
+
     const news = within(panel).getByRole("switch", {
       name: "News and appeals",
     });
+
     const showName = within(panel).getByRole("switch", {
       name: "Show my name to the missionaries I support",
     });
+
     expect(news.getAttribute("aria-checked")).toBe("true");
     expect(showName.getAttribute("aria-checked")).toBe("false");
 
@@ -289,6 +392,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
       name: "First name",
     });
+
     const lastName = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Last name",
     });
@@ -356,6 +460,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     const panel = await screen.findByRole("tabpanel", {
       name: "Email & privacy",
     });
+
     const news = within(panel).getByRole("switch", {
       name: "News and appeals",
     });

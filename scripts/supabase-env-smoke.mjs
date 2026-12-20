@@ -8,19 +8,24 @@
  *
  * Run from repo root: `node scripts/supabase-env-smoke.mjs`
  */
-import { config } from "dotenv";
-import { createClient } from "@supabase/supabase-js";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { createDatabaseClient } from "./lib/database-client.mts";
 
-config({ path: resolve(process.cwd(), ".env.local") });
+if (existsSync(".env.local")) {
+  process.loadEnvFile(".env.local");
+}
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
+
 const anon =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
 const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
 const smokeEmail =
   process.env.AUTH_SMOKE_EMAIL || process.env.DEMO_ADMIN_EMAIL || "";
+
 const smokePassword =
   process.env.AUTH_SMOKE_PASSWORD || process.env.DEMO_PASSWORD || "";
 
@@ -29,30 +34,46 @@ function fail(msg) {
   process.exit(1);
 }
 
-if (!url) fail("NEXT_PUBLIC_SUPABASE_URL is missing in .env.local");
+function anonCampaignProblem(error, data) {
+  if (error) {
+    return `PostgREST anon query failed: ${error.message}. Set SUPABASE_SERVICE_ROLE_KEY for a definitive DB check; anon should get 42501.`;
+  }
+
+  return data?.length
+    ? `anon can read campaigns: public exposure (${data.length} row(s))`
+    : "anon can query campaigns (0 rows) instead of 42501 permission denied; apply #2312's migration";
+}
+
+if (!url) {
+  fail("NEXT_PUBLIC_SUPABASE_URL is missing in .env.local");
+}
+
 if (!anon) {
   fail(
     "Missing NEXT_PUBLIC_SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) in .env.local",
   );
 }
 
-const anonClient = createClient(url, anon, {
+const anonClient = createDatabaseClient(url, anon, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
 // Database (PostgREST): `campaigns` exists in foundation schema; service role bypasses RLS.
 if (service) {
-  const admin = createClient(url, service, {
+  const admin = createDatabaseClient(url, service, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
   const { error, count } = await admin
     .from("campaigns")
     .select("id", { count: "exact", head: true });
+
   if (error) {
     fail(
       `PostgREST / service role DB check failed: ${error.message} (code ${error.code ?? "n/a"})`,
     );
   }
+
   console.log(
     `OK: database (PostgREST) — campaigns head count=${count ?? "unknown"}`,
   );
@@ -62,17 +83,14 @@ if (service) {
     .from("campaigns")
     .select("id")
     .limit(1);
+
   const denied =
     error?.code === "42501" || /permission denied/i.test(error?.message ?? "");
+
   if (!denied) {
-    fail(
-      error
-        ? `PostgREST anon query failed: ${error.message}. Set SUPABASE_SERVICE_ROLE_KEY for a definitive DB check; anon should get 42501.`
-        : data?.length
-          ? `anon can read campaigns: public exposure (${data.length} row(s))`
-          : "anon can query campaigns (0 rows) instead of 42501 permission denied; apply #2312's migration",
-    );
+    fail(anonCampaignProblem(error, data));
   }
+
   console.log(
     "OK: database (PostgREST) — anon is denied campaigns (expected after #2312)",
   );
@@ -85,11 +103,14 @@ const healthRes = await fetch(`${url}/auth/v1/health`, {
     Authorization: `Bearer ${anon}`,
   },
 });
+
 if (!healthRes.ok) {
   const body = await healthRes.text();
   fail(`Auth health check HTTP ${healthRes.status}: ${body.slice(0, 200)}`);
 }
+
 const healthJson = await healthRes.json().catch(() => ({}));
+
 console.log(
   `OK: Supabase Auth (GoTrue) — health name=${healthJson.name ?? "unknown"} version=${healthJson.version ?? "n/a"}`,
 );
@@ -100,6 +121,7 @@ if (smokeEmail && smokePassword) {
     email: smokeEmail,
     password: smokePassword,
   });
+
   if (error) {
     console.warn(
       `WARN: password sign-in failed for ${smokeEmail}: ${error.message}. ` +

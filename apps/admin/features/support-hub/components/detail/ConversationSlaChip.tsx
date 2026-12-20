@@ -34,10 +34,13 @@ export function ConversationSlaChip({
       ? conversation.firstResponseDueAt
       : conversation.nextResponseDueAt;
 
-  if (!due) return null;
+  if (!due) {
+    return null;
+  }
 
   const overdue = isPastDue(due, nowIso);
   const minutes = minutesBetween(nowIso, due);
+
   const isAtRisk =
     !overdue && minutes !== null && minutes <= riskThresholdMinutes;
 
@@ -49,6 +52,7 @@ export function ConversationSlaChip({
       </Badge>
     );
   }
+
   if (isAtRisk) {
     return (
       <Badge variant="warning">
@@ -57,6 +61,7 @@ export function ConversationSlaChip({
       </Badge>
     );
   }
+
   return (
     <Badge variant="success">
       <ShieldCheck aria-hidden="true" className="size-3" />

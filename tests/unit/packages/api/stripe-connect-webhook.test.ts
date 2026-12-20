@@ -1,8 +1,14 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { proxy as adminProxy } from "../../../../apps/admin/proxy";
 import { createStripeClient } from "../../../../packages/api/src/stripe/client";
@@ -11,6 +17,7 @@ import { createStripeConnectWebhookHandler } from "../../../../packages/api/src/
 const REPO_ROOT = path.resolve(
   new URL("../../../../", import.meta.url).pathname,
 );
+
 const WEBHOOK_SECRET = "whsec_wp8a_connect_test_secret";
 const TENANT_A = "00000000-0000-0000-0000-00000000000a";
 const INTENT_A = "44444444-4444-4444-4444-444444444444";
@@ -26,6 +33,7 @@ function thinEvent(
 ) {
   const account =
     overrides.account === undefined ? "acct_alpha1" : overrides.account;
+
   return {
     id: overrides.id ?? "evt_thin_001",
     object: "v2.core.event",
@@ -44,8 +52,20 @@ function thinEvent(
   };
 }
 
-function signed(payload: Record<string, unknown>, secret = WEBHOOK_SECRET) {
+function signed(
+  payload:
+    | ReturnType<typeof thinEvent>
+    | {
+        id: string;
+        object: string;
+        type: string;
+        account: string;
+        data: { object: { id: string } };
+      },
+  secret = WEBHOOK_SECRET,
+) {
   const rawBody = JSON.stringify(payload);
+
   return {
     rawBody,
     signature: stripeHelper.webhooks.generateTestHeaderString({
@@ -56,10 +76,11 @@ function signed(payload: Record<string, unknown>, secret = WEBHOOK_SECRET) {
 }
 
 function request(rawBody: string, signature?: string) {
-  const headers: Record<string, string> = {
+  const headers = {
     "content-type": "application/json",
+    ...(signature !== undefined && { "stripe-signature": signature }),
   };
-  if (signature !== undefined) headers["stripe-signature"] = signature;
+
   return new NextRequest(
     "https://admin.asymmetric.al/api/webhooks/stripe-connect",
     { method: "POST", headers, body: rawBody },
@@ -83,6 +104,7 @@ function fakeProvider(
 ) {
   const retrieved: string[] = [];
   const order: string[] = [];
+
   const client = {
     v2: {
       core: {
@@ -92,9 +114,17 @@ function fakeProvider(
             async (id: string, params?: { include?: string[] }) => {
               retrieved.push(id);
               order.push(`fetch:${id}:${(params?.include ?? []).join("+")}`);
-              if (options.fail) throw new Error("Stripe unavailable");
+
+              if (options.fail) {
+                throw new Error("Stripe unavailable");
+              }
+
               const account = accounts[id];
-              if (!account) throw new Error("No such account");
+
+              if (!account) {
+                throw new Error("No such account");
+              }
+
               return account;
             },
           ),
@@ -103,137 +133,214 @@ function fakeProvider(
       },
     },
   };
+
   return { client, retrieved, order };
 }
 
+type StoredEvent = {
+  id: string;
+  tenant_id: string | null;
+  stripe_event_id: string;
+  payload_sha256?: string;
+  livemode?: boolean;
+  processing_status: string;
+};
+
+type EventArgs = {
+  p_event_id?: string;
+  p_attempt?: number;
+  p_snapshot?: { id: string; livemode: boolean } | null;
+};
+
 function fakeDatabase(
   options: {
-    mappings?: Array<{
+    mappings?: {
       tenant_id: string;
       provider_account_id: string;
       livemode: boolean;
-    }>;
-    claim?: Record<string, unknown>;
+    }[];
+    claim?: { claimed: boolean; terminal: boolean; outcome: string };
     applyError?: { code?: string; message: string };
     confirmOutcome?: string;
-    seed?: Array<Record<string, unknown>>;
+    seed?: StoredEvent[];
   } = {},
 ) {
   const mappings = [...(options.mappings ?? [])];
-  const stored: Array<Record<string, unknown>> = [...(options.seed ?? [])];
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const stored: StoredEvent[] = [...(options.seed ?? [])];
+  const rpcCalls: { fn: string; args: EventArgs }[] = [];
   const order: string[] = [];
   const tablesTouched: string[] = [];
   let seq = 0;
 
-  const client = {
-    from: (table: string) => {
-      tablesTouched.push(table);
-      if (table === "payment_provider_accounts") {
-        let rows = [...mappings];
-        const q = {
-          select: () => q,
-          eq: (column: string, value: unknown) => {
-            rows = rows.filter(
-              (row) => (row as Record<string, unknown>)[column] === value,
-            );
-            return q;
-          },
-          maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-        };
-        return q;
+  const rpc = async (fn: string, args: EventArgs) => {
+    rpcCalls.push({ fn, args });
+    order.push(fn);
+
+    if (fn === "confirm_payment_account_onboarding") {
+      const outcome = options.confirmOutcome ?? "confirmed";
+      const snapshot = args.p_snapshot;
+
+      if (outcome === "confirmed") {
+        assert.exists(snapshot);
+        mappings.push({
+          tenant_id: TENANT_A,
+          provider_account_id: snapshot.id,
+          livemode: snapshot.livemode,
+        });
       }
-      if (table === "stripe_connect_events") {
-        return {
-          insert: (row: Record<string, unknown>) => ({
-            select: () => ({
-              single: async () => {
-                order.push(`store:${String(row.tenant_id)}`);
-                if (
-                  stored.some((e) => e.stripe_event_id === row.stripe_event_id)
-                )
-                  return {
-                    data: null,
-                    error: { code: "23505", message: "duplicate" },
-                  };
-                seq += 1;
-                const saved = {
-                  id: `00000000-0000-0000-0000-0000000001${String(seq).padStart(2, "0")}`,
-                  ...row,
-                };
-                stored.push(saved);
-                return { data: saved, error: null };
-              },
-            }),
-          }),
-          select: () => {
-            let rows = [...stored];
-            const q = {
-              eq: (column: string, value: unknown) => {
-                rows = rows.filter((row) => row[column] === value);
-                return q;
-              },
-              maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-            };
-            return q;
-          },
-        };
+
+      return { data: { outcome }, error: null };
+    }
+
+    if (fn === "claim_provider_event") {
+      return {
+        data: options.claim ?? {
+          claimed: true,
+          terminal: false,
+          outcome: "claimed",
+          attempt: 1,
+        },
+        error: null,
+      };
+    }
+
+    if (fn === "apply_account_event") {
+      if (options.applyError) {
+        return { data: null, error: options.applyError };
       }
-      throw new Error(`The connected-accounts webhook must not touch ${table}`);
-    },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ fn, args });
-      order.push(fn);
-      if (fn === "confirm_payment_account_onboarding") {
-        const outcome = options.confirmOutcome ?? "confirmed";
-        const snapshot = args.p_snapshot as { id: string; livemode: boolean };
-        if (outcome === "confirmed")
-          mappings.push({
-            tenant_id: TENANT_A,
-            provider_account_id: snapshot.id,
-            livemode: snapshot.livemode,
-          });
-        return { data: { outcome }, error: null };
-      }
-      if (fn === "claim_provider_event")
-        return {
-          data: options.claim ?? {
-            claimed: true,
-            terminal: false,
-            outcome: "claimed",
-            attempt: 1,
-          },
-          error: null,
-        };
-      if (fn === "apply_account_event") {
-        if (options.applyError)
-          return { data: null, error: options.applyError };
-        return { data: { outcome: "applied", status: "active" }, error: null };
-      }
-      if (fn === "record_provider_event_failure")
-        return { data: { outcome: "failed" }, error: null };
-      return { data: null, error: { message: `unexpected ${fn}` } };
-    }),
+
+      return { data: { outcome: "applied", status: "active" }, error: null };
+    }
+
+    if (fn === "record_provider_event_failure") {
+      return { data: { outcome: "failed" }, error: null };
+    }
+
+    return { data: null, error: { message: `unexpected ${fn}` } };
   };
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.replace("/rest/v1/", "");
+
+    if (table.startsWith("rpc/")) {
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.looseObject({
+          p_event_id: z.string().optional(),
+          p_attempt: z.number().optional(),
+          p_snapshot: z
+            .looseObject({ id: z.string(), livemode: z.boolean() })
+            .nullish(),
+        }),
+      );
+
+      const result = await rpc(table.slice(4), args);
+
+      return result.error
+        ? Response.json(result.error, { status: 400 })
+        : Response.json(result.data);
+    }
+
+    tablesTouched.push(table);
+
+    if (table === "payment_provider_accounts") {
+      const filter: Partial<(typeof mappings)[number]> = {};
+
+      for (const [key, value] of searchParams) {
+        if (key === "provider_account_id" && value.startsWith("eq.")) {
+          filter.provider_account_id = value.slice(3);
+        } else if (
+          key === "livemode" &&
+          (value === "eq.false" || value === "eq.true")
+        ) {
+          filter.livemode = value === "eq.true";
+        } else if (key !== "select") {
+          throw new Error(`Unexpected account filter: ${key}`);
+        }
+      }
+
+      return Response.json(
+        mappings
+          .filter(
+            (row) =>
+              (filter.provider_account_id === undefined ||
+                row.provider_account_id === filter.provider_account_id) &&
+              (filter.livemode === undefined ||
+                row.livemode === filter.livemode),
+          )
+          .slice(0, 1),
+      );
+    }
+
+    if (table !== "stripe_connect_events") {
+      throw new Error(`The connected-accounts webhook must not touch ${table}`);
+    }
+
+    if (init?.method === "POST") {
+      const row = await parsePostgrestJsonBody(
+        init,
+        z.looseObject({
+          tenant_id: z.string().nullable(),
+          stripe_event_id: z.string(),
+          payload_sha256: z.string(),
+          livemode: z.boolean(),
+          processing_status: z.string(),
+        }),
+      );
+
+      order.push(`store:${String(row.tenant_id)}`);
+
+      if (stored.some((e) => e.stripe_event_id === row.stripe_event_id)) {
+        return Response.json(
+          { code: "23505", message: "duplicate" },
+          { status: 409 },
+        );
+      }
+
+      seq += 1;
+
+      const saved = {
+        id: `00000000-0000-0000-0000-0000000001${String(seq).padStart(2, "0")}`,
+        ...row,
+      };
+
+      stored.push(saved);
+
+      return Response.json(saved, { status: 201 });
+    }
+
+    const eventId = searchParams.get("stripe_event_id");
+
+    return Response.json(
+      stored
+        .filter((row) => eventId === `eq.${row.stripe_event_id}`)
+        .slice(0, 1),
+    );
+  });
+
   return { client, stored, rpcCalls, order, tablesTouched, mappings };
 }
 
 function handler(
-  db: ReturnType<typeof fakeDatabase> | null,
-  provider: ReturnType<typeof fakeProvider> | null,
+  db: ReturnType<typeof fakeDatabase>,
+  provider: ReturnType<typeof fakeProvider>,
   options: { secret?: string; secretKey?: string } = {},
 ) {
   const adminClientFactory = vi.fn(() => ({
-    client: db?.client,
+    client: db.client,
     error: null,
   }));
-  const createProviderStripe = vi.fn(() => provider?.client);
+
+  const createProviderStripe = vi.fn(() => provider.client);
+
   const POST = createStripeConnectWebhookHandler({
     getWebhookSecret: () => options.secret ?? WEBHOOK_SECRET,
     getSecretKey: () => options.secretKey ?? "sk_test_platform",
-    adminClientFactory: adminClientFactory as never,
-    createProviderStripe: createProviderStripe as never,
+    adminClientFactory,
+    createProviderStripe,
   });
+
   return { POST, adminClientFactory, createProviderStripe };
 }
 
@@ -254,8 +361,12 @@ const accountSnapshot = (
 
 function collectStripeWebhookRoutes(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".next") continue;
+    if (entry.name === "node_modules" || entry.name === ".next") {
+      continue;
+    }
+
     const full = path.join(dir, entry.name);
+
     if (entry.isDirectory()) {
       collectStripeWebhookRoutes(full, acc);
     } else if (
@@ -265,28 +376,40 @@ function collectStripeWebhookRoutes(dir: string, acc: string[] = []): string[] {
       acc.push(path.relative(REPO_ROOT, full).replaceAll("\\", "/"));
     }
   }
+
   return acc.sort();
 }
 
 describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31, R33, R38)", () => {
   it("answers 503 without touching the database while STRIPE_CONNECT_WEBHOOK_SECRET is unset", async () => {
-    const { POST, adminClientFactory } = handler(fakeDatabase(), null, {
-      secret: "",
-    });
+    const { POST, adminClientFactory, createProviderStripe } = handler(
+      fakeDatabase(),
+      fakeProvider({}),
+      {
+        secret: "",
+      },
+    );
+
     const { rawBody, signature } = signed(thinEvent());
     const res = await POST(request(rawBody, signature));
     expect(res.status).toBe(503);
     expect(adminClientFactory).not.toHaveBeenCalled();
+    expect(createProviderStripe).not.toHaveBeenCalled();
   });
 
   it("refuses a missing or wrong signature, and a v1 snapshot payload, before any database access", async () => {
-    const { POST, adminClientFactory } = handler(fakeDatabase(), null);
+    const { POST, adminClientFactory, createProviderStripe } = handler(
+      fakeDatabase(),
+      fakeProvider({}),
+    );
+
     const good = signed(thinEvent());
     expect((await POST(request(good.rawBody))).status).toBe(400);
     const forged = signed(thinEvent(), "whsec_someone_else");
     expect((await POST(request(forged.rawBody, forged.signature))).status).toBe(
       400,
     );
+
     const snapshot = signed({
       id: "evt_v1",
       object: "event",
@@ -294,21 +417,27 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       account: "acct_alpha1",
       data: { object: { id: "acct_alpha1" } },
     });
+
     expect(
       (await POST(request(snapshot.rawBody, snapshot.signature))).status,
     ).toBe(400);
     expect(adminClientFactory).not.toHaveBeenCalled();
+    expect(createProviderStripe).not.toHaveBeenCalled();
   });
 
   it("stores an event for an unknown account without a tenant and claims nothing", async () => {
     const db = fakeDatabase();
+
     const provider = fakeProvider({
       acct_stranger: accountSnapshot("acct_stranger", "active"),
     });
+
     const { POST } = handler(db, provider);
+
     const { rawBody, signature } = signed(
       thinEvent({ account: "acct_stranger" }),
     );
+
     const res = await POST(request(rawBody, signature));
     expect(res.status).toBe(200);
     expect(db.stored).toEqual([
@@ -326,16 +455,20 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
 
   it("confirms the mapping from a signed event when Stripe says the account carries an open intent, then stores, claims, re-reads Stripe and applies", async () => {
     const db = fakeDatabase();
+
     const provider = fakeProvider({
       acct_alpha1: accountSnapshot("acct_alpha1", "active", {
         asym_onboarding_intent: INTENT_A,
         tenant_id: "00000000-0000-0000-0000-00000000000b",
       }),
     });
+
     const { POST } = handler(db, provider);
+
     const { rawBody, signature } = signed(
       thinEvent({ type: "v2.core.account.created" }),
     );
+
     const res = await POST(request(rawBody, signature));
     expect(res.status).toBe(200);
     expect(db.rpcCalls[0]).toEqual({
@@ -375,12 +508,14 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       [{ asym_onboarding_intent: INTENT_A }, "account_already_mapped"],
     ] as const) {
       const db = fakeDatabase({ confirmOutcome: outcome });
+
       const provider = fakeProvider({
         acct_alpha1: accountSnapshot("acct_alpha1", "active", metadata),
       });
-      const res = await handler(db, provider).POST(
-        request(...(Object.values(signed(thinEvent())) as [string, string])),
-      );
+
+      const { rawBody, signature } = signed(thinEvent());
+      const res = await handler(db, provider).POST(request(rawBody, signature));
+
       expect(res.status).toBe(200);
       expect(db.stored[0]).toMatchObject({
         tenant_id: null,
@@ -414,11 +549,12 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         ],
         claim: { claimed: false, terminal: false, outcome },
       });
+
       const provider = fakeProvider({});
       const { rawBody, signature } = signed(thinEvent());
       const res = await handler(db, provider).POST(request(rawBody, signature));
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({ outcome, retry: true });
+      await expect(res.json()).resolves.toMatchObject({ outcome, retry: true });
       expect(provider.retrieved).toEqual([]);
     },
   );
@@ -434,10 +570,13 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       ],
       claim: { claimed: false, terminal: true, outcome: "processed" },
     });
+
     const { rawBody, signature } = signed(thinEvent());
+
     const res = await handler(db, fakeProvider({})).POST(
       request(rawBody, signature),
     );
+
     expect(res.status).toBe(200);
     expect(db.rpcCalls.map((c) => c.fn)).toEqual(["claim_provider_event"]);
   });
@@ -452,20 +591,25 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         },
       ],
     });
+
     const { rawBody, signature } = signed(thinEvent());
+
     const res = await handler(db, fakeProvider({}, { fail: true })).POST(
       request(rawBody, signature),
     );
+
     expect(res.status).toBe(503);
     expect(db.rpcCalls.map((c) => c.fn)).toEqual([
       "claim_provider_event",
       "record_provider_event_failure",
     ]);
+    const stored = db.stored[0];
+    assert.isDefined(stored);
     expect(
       db.rpcCalls.at(-1)?.args,
       "a Stripe Connect event with an account read failure must remain retryable on redelivery",
     ).toMatchObject({
-      p_event_id: db.stored[0]!.id,
+      p_event_id: stored.id,
       p_attempt: 1,
       p_error_code: "account_fetch_failed",
       p_retryable: true,
@@ -483,16 +627,20 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         },
       ],
     });
+
     const { rawBody, signature } = signed(
       thinEvent({ type: "v2.core.account.closed" }),
     );
+
     const res = await handler(db, fakeProvider({}, { fail: true })).POST(
       request(rawBody, signature),
     );
+
     expect(res.status).toBe(200);
+    const eventId: unknown = expect.any(String);
     expect(db.rpcCalls.at(-1)).toEqual({
       fn: "apply_account_event",
-      args: { p_event_id: expect.any(String), p_attempt: 1, p_snapshot: null },
+      args: { p_event_id: eventId, p_attempt: 1, p_snapshot: null },
     });
   });
 
@@ -518,24 +666,31 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         ],
         applyError: { code, message: "apply refused" },
       });
+
       const provider = fakeProvider({
         acct_alpha1: accountSnapshot("acct_alpha1", "active"),
       });
+
       const { rawBody, signature } = signed(thinEvent());
       const res = await handler(db, provider).POST(request(rawBody, signature));
       expect(res.status).toBe(503);
       expect(db.rpcCalls.map((c) => c.fn)).toEqual(expected);
-      if (code === "XX000") {
-        expect(
-          db.rpcCalls.at(-1)?.args,
-          "a Stripe Connect event with a transient apply error must remain retryable on redelivery",
-        ).toMatchObject({
-          p_event_id: db.stored[0]!.id,
-          p_attempt: 1,
-          p_retryable: true,
-          p_retry_delay_seconds: 60,
-        });
-      }
+
+      const stored = db.stored[0];
+      assert.isDefined(stored);
+      expect(
+        db.rpcCalls.at(-1)?.args,
+        "a Stripe Connect event with a transient apply error must remain retryable on redelivery",
+      ).toMatchObject(
+        code === "XX000"
+          ? {
+              p_event_id: stored.id,
+              p_attempt: 1,
+              p_retryable: true,
+              p_retry_delay_seconds: 60,
+            }
+          : { p_event_id: stored.id, p_attempt: 1 },
+      );
     }
   });
 
@@ -549,11 +704,13 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         },
       ],
     });
+
     const provider = fakeProvider({
       acct_alpha1: accountSnapshot("acct_alpha1", "active", {
         tenant_id: "00000000-0000-0000-0000-00000000000b",
       }),
     });
+
     const { POST } = handler(db, provider);
     const { rawBody, signature } = signed(thinEvent());
     expect((await POST(request(rawBody, signature))).status).toBe(200);
@@ -561,11 +718,13 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
     expect(db.stored).toHaveLength(1);
     expect(db.stored[0]).toMatchObject({ tenant_id: TENANT_A });
     expect(db.tablesTouched).not.toContain("stripe_raw_events");
+    const stored = db.stored[0];
+    assert.isDefined(stored);
     expect(
       db.rpcCalls
         .filter((c) => c.fn === "claim_provider_event")
         .map((c) => c.args.p_event_id),
-    ).toEqual([db.stored[0]!.id, db.stored[0]!.id]);
+    ).toEqual([stored.id, stored.id]);
   });
 
   it("a live-mode event for an account mapped only in test mode is not attributed to the tenant", async () => {
@@ -579,6 +738,7 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       ],
       confirmOutcome: "mode_mismatch",
     });
+
     const provider = fakeProvider({
       acct_alpha1: {
         ...accountSnapshot("acct_alpha1", "active", {
@@ -587,6 +747,7 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         livemode: true,
       },
     });
+
     const { rawBody, signature } = signed(thinEvent({ livemode: true }));
     const res = await handler(db, provider).POST(request(rawBody, signature));
     expect(res.status).toBe(200);
@@ -607,6 +768,7 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         },
       ),
     );
+
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
@@ -616,28 +778,34 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       "apps/admin/app/api/webhooks/stripe-connect/route.ts",
       "apps/admin/app/api/webhooks/stripe-payment-events/route.ts",
     ]);
+
     const connectRoute = readFileSync(
       path.join(
         REPO_ROOT,
         "apps/admin/app/api/webhooks/stripe-connect/route.ts",
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(connectRoute).toContain("@asym/api/stripe/connect-webhook");
+
     const connectModule = readFileSync(
       path.join(REPO_ROOT, "packages/api/src/stripe/connect-webhook.ts"),
-      "utf8",
+      "utf-8",
     );
+
     expect(connectModule).toContain("STRIPE_CONNECT_WEBHOOK_SECRET");
     expect(connectModule).toContain("parseEventNotification");
     expect(connectModule).not.toContain("stripe_raw_events");
     expect(connectModule).not.toMatch(/metadata\??\.tenant_id/);
+
     for (const legacy of [
       "apps/admin/app/api/webhooks/stripe/route.ts",
       "apps/donor/app/api/webhooks/stripe/route.ts",
       "apps/missionary/app/api/webhooks/stripe/route.ts",
-    ])
+    ]) {
       expect(existsSync(path.join(REPO_ROOT, legacy))).toBe(false);
+    }
   });
 });
 
@@ -658,14 +826,17 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 29: a Stripe key that can
           },
         ],
       });
+
       const { rawBody, signature } = signed(thinEvent());
+
       const res = await handler(
         db,
         fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
         { secretKey },
       ).POST(request(rawBody, signature));
+
       expect(res.status).toBe(503);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         outcome: "stripe_unavailable",
         retry: true,
       });
@@ -699,6 +870,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
     "stored %s: 200 with a missing key, and no claim",
     async (status) => {
       const event = thinEvent();
+
       const db = fakeDatabase({
         mappings: mapped,
         seed: [
@@ -710,14 +882,17 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
           },
         ],
       });
+
       const { rawBody, signature } = signed(event);
+
       const res = await handler(
         db,
         fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
         { secretKey: "" },
       ).POST(request(rawBody, signature));
+
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
+      await expect(res.json()).resolves.toMatchObject({
         received: true,
         outcome: status,
       });
@@ -729,6 +904,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
 
   it("stored but not final: still 503 before any attempt is spent (item 29 stands)", async () => {
     const event = thinEvent();
+
     const db = fakeDatabase({
       mappings: mapped,
       seed: [
@@ -740,14 +916,17 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
         },
       ],
     });
+
     const { rawBody, signature } = signed(event);
+
     const res = await handler(
       db,
       fakeProvider({ acct_alpha1: accountSnapshot("acct_alpha1", "active") }),
       { secretKey: "" },
     ).POST(request(rawBody, signature));
+
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       outcome: "stripe_unavailable",
       retry: true,
     });
@@ -762,6 +941,7 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
 
   it("issue 2857 item 102: an unmapped account's event already stored as ignored, redelivered while no reader can be built, is answered 200 without asking the provider", async () => {
     const event = thinEvent({ account: "acct_stranger" });
+
     const db = fakeDatabase({
       seed: [
         {
@@ -772,16 +952,19 @@ describe("AL-2681 WP8c addendum A8: a redelivered account event that already rea
         },
       ],
     });
+
     const provider = fakeProvider({
       acct_stranger: accountSnapshot("acct_stranger", "active"),
     });
+
     const { POST, createProviderStripe } = handler(db, provider, {
       secretKey: "",
     });
+
     const { rawBody, signature } = signed(event);
     const res = await POST(request(rawBody, signature));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    await expect(res.json()).resolves.toMatchObject({
       received: true,
       outcome: "ignored_unknown_account",
     });

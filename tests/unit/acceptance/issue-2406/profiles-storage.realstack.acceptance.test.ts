@@ -9,6 +9,11 @@
  * row, M16 c2/c8 privileges, M17 c5 "S2 into demo". Addendum 1 criterion 5:
  * Z (donor, NULL tenant) has no folder at all, not even the demo one.
  */
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+} from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,24 +21,35 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as H from "./harness";
 
 const URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 type Case = [label: string, role: H.Role, actor: string | null, name: string];
+
 const file = (ext = "webp") => `${randomUUID()}.${ext}`;
 
 /** Runs allow/deny cases; returns the labels that did not behave. */
 async function inserts(s: H.Stack, allow: Case[], deny: Case[]) {
   const issues: string[] = [];
+
   for (const [label, role, actor, name] of allow) {
     const r = await s.insert(role, actor, name, label.includes("RETURNING"));
-    if (r.code || r.count !== 1) issues.push(`allow ${label}: ${r.code}`);
+
+    if (r.code || r.count !== 1) {
+      issues.push(`allow ${label}: ${r.code}`);
+    }
   }
+
   for (const [label, role, actor, name] of deny) {
     const before = await s.objects();
     const r = await s.insert(role, actor, name);
-    if (r.code !== "42501" || (await s.objects()) !== before)
+
+    if (r.code !== "42501" || (await s.objects()) !== before) {
       issues.push(`deny ${label}: ${r.code ?? "allowed"}`);
+    }
   }
+
   return issues;
 }
+
 const allow3 = (s: H.Stack): Case[] => [
   [
     "U avatars",
@@ -54,6 +70,7 @@ const allow3 = (s: H.Stack): Case[] => [
     `${s.path("avatars", "T", "U")}/${file("png")}`,
   ],
 ];
+
 const deny4 = (s: H.Stack): Case[] => [
   [
     "uid segment != U",
@@ -98,6 +115,7 @@ const deny4 = (s: H.Stack): Case[] => [
     `${s.path("avatars", "T", "X")}/${file()}`,
   ],
 ];
+
 const allow5 = (s: H.Stack): Case[] => [
   [
     "S into demo",
@@ -112,6 +130,7 @@ const allow5 = (s: H.Stack): Case[] => [
     `${s.path("avatars", "T", "S2")}/${file()}`,
   ],
 ];
+
 const deny5 = (s: H.Stack): Case[] => [
   [
     "S into tenant T",
@@ -126,6 +145,7 @@ const deny5 = (s: H.Stack): Case[] => [
     `${s.path("avatars", H.DEMO, "S2")}/${file()}`,
   ],
 ];
+
 /** Addendum 1 criterion 5: a tenant-less non-super_admin has no folder. */
 const denyZ = (s: H.Stack): Case[] => [
   [
@@ -147,20 +167,27 @@ const denyZ = (s: H.Stack): Case[] => [
     `${s.path("covers", H.DEMO, "Z")}/${file("jpg")}`,
   ],
 ];
+
 /** Addendum 1 criterion 5: Z's owned legacy object cannot move into demo. */
 async function zUpdate(s: H.Stack) {
   const issues: string[] = [];
   const legacy = `avatars/${s.ids.Z}-123.webp`;
   const to = `${s.path("avatars", H.DEMO, "Z")}/moved.webp`;
   const r = await s.update("Z", legacy, { name: to });
-  if (r.code !== "42501")
+
+  if (r.code !== "42501") {
     issues.push(`Z legacy into demo: ${r.code ?? "allowed"}`);
+  }
+
   const [kept] = await s.rows(
     "select count(*)::int as n from storage.objects where bucket_id='profiles' and name=$1 and owner=$2",
     [legacy, s.ids.Z],
   );
-  if (kept!.n !== 1 || (await s.objects()) !== 6)
+
+  if (readInteger(readColumn(kept, "n")) !== 1 || (await s.objects()) !== 6) {
     issues.push("Z legacy changed");
+  }
+
   return issues;
 }
 
@@ -170,22 +197,38 @@ async function updates(s: H.Stack) {
   const seed = `${s.path("avatars", "T", "U")}/seed.webp`;
   const legacy = `avatars/${s.ids.U}-123.webp`;
   const own = await s.update("U", seed, {});
-  if (own.code || own.count !== 1 || own.rows[0]?.name !== seed)
+
+  if (own.code || own.count !== 1 || own.rows[0]?.name !== seed) {
     issues.push(`owner in-folder update: ${own.code ?? own.count}`);
+  }
+
   for (const [label, to] of [
     ["rename outside folder", `${s.path("avatars", "T", "X")}/moved.webp`],
     ["rename to legacy", `avatars/${s.ids.U}-999.webp`],
-  ] as const)
-    if ((await s.update("U", seed, { name: to })).code !== "42501")
+  ] as const) {
+    if ((await s.update("U", seed, { name: to })).code !== "42501") {
       issues.push(label);
+    }
+  }
+
   const other = await s.update("X", seed, {});
-  if (other.code || other.count !== 0) issues.push("non-owner update");
-  if ((await s.update("U", legacy, {})).code !== "42501")
+
+  if (other.code || other.count !== 0) {
+    issues.push("non-owner update");
+  }
+
+  if ((await s.update("U", legacy, {})).code !== "42501") {
     issues.push("legacy in-place update");
+  }
+
   const moved = await s.update("U", legacy, {
     name: `${s.path("avatars", "T", "U")}/moved.webp`,
   });
-  if (moved.code || moved.count !== 1) issues.push("legacy move into folder");
+
+  if (moved.code || moved.count !== 1) {
+    issues.push("legacy move into folder");
+  }
+
   return issues;
 }
 
@@ -193,151 +236,218 @@ async function updates(s: H.Stack) {
 async function reads(s: H.Stack) {
   const issues: string[] = [];
   const anon = await s.list("anon", null);
-  if (anon.code || anon.count !== 0)
+
+  if (anon.code || anon.count !== 0) {
     issues.push(`anon sees ${anon.count} rows`);
+  }
+
   const seed = `${s.path("avatars", "T", "U")}/seed.webp`;
   const legacy = `avatars/${s.ids.U}-123.webp`;
   const mine = await s.list("authenticated", "U");
-  if (mine.rows.some((r) => r.owner !== s.ids.U))
+
+  if (mine.rows.some((r) => r.owner !== s.ids.U)) {
     issues.push("U sees others' rows");
+  }
+
   const names = mine.rows.map((r) => String(r.name)).sort();
-  if (mine.code || names.join() !== [legacy, seed].sort().join())
+
+  if (mine.code || names.join(",") !== [legacy, seed].sort().join(",")) {
     issues.push("U does not see exactly own rows");
+  }
+
   const foreign = await s.remove("X", seed);
-  if (foreign.code || foreign.count !== 0) issues.push("non-owner delete");
+
+  if (foreign.code || foreign.count !== 0) {
+    issues.push("non-owner delete");
+  }
+
   for (const name of [legacy, seed]) {
     const r = await s.remove("U", name);
-    if (r.code || r.count !== 1) issues.push(`owner delete ${name}`);
+
+    if (r.code || r.count !== 1) {
+      issues.push(`owner delete ${name}`);
+    }
   }
+
   return issues;
 }
 
-const profilesPolicy = (p: Record<string, unknown>) =>
-  /'profiles'/.test(`${p.qual} ${p.with_check}`);
+const profilesPolicy = (p: H.Policy) =>
+  `${p.qual} ${p.with_check}`.includes("'profiles'");
 
 function criteria(hosted: boolean) {
   const tag = hosted ? " [c8 hosted grants]" : "";
   const title = `#2406 real-stack${hosted ? " (criterion 8: hosted grants + private default privileges)" : ""}`;
   describe.skipIf(!URL)(title, () => {
     let s: H.Stack;
+    let opened: H.Stack | undefined;
     beforeAll(async () => {
       s = new H.Stack(URL, hosted);
+      opened = s;
       await s.open();
     }, 300_000);
+
     afterAll(async () => {
-      if (s) await s.close();
+      await opened?.close();
     });
-    const check = (name: string, fn: () => Promise<void>) =>
-      it(`#2406 criterion ${name}${tag}`, () => {
-        H.migrated();
-        return s.tx(fn);
-      });
 
-    check(
-      "2: profiles bucket limits, other buckets unchanged, prior limits recorded, backup table unreachable (M6/M15/M16)",
-      async () => {
-        expect(
-          s.priorApplied,
-          "storage.buckets lacks the limit columns (§2.3 bootstrap)",
-        ).toBe(true);
-        const [b] = await s.rows(
-          "select public from storage.buckets where id='profiles'",
-        );
-        expect(b!.public).toBe(true);
-        expect(await s.limits()).toEqual({
-          size: String(H.LIMIT),
-          types: H.TYPES,
-        });
-        const others = (rows: Record<string, unknown>[]) =>
-          rows.filter((r) => r.id !== "profiles");
-        expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
-        expect(
-          await s.rows(
-            `select bucket_id, file_size_limit::text as size, allowed_mime_types as types from ${H.BACKUP}`,
-          ),
-        ).toEqual([{ bucket_id: "profiles", ...H.PRIOR }]);
-        expect(await s.privileges(H.BACKUP)).toEqual([]);
-      },
-    );
-    check(
-      "3: U inserts avatars/T/U/<uuid>.webp and covers/T/U/<uuid>.jpg, also with RETURNING id",
-      async () => {
-        expect(await inserts(s, allow3(s), [])).toEqual([]);
-      },
-    );
-    check(
-      "4: RLS refuses every off-layout or unauthenticated INSERT with 42501 and adds no row (M1-M4)",
-      async () => {
-        expect(await inserts(s, [], deny4(s))).toEqual([]);
-      },
-    );
-    check(
-      "5: super_admin without tenant uses demo only; super_admin with tenant never demo (OQ4, M17)",
-      async () => {
-        expect(await inserts(s, allow5(s), deny5(s))).toEqual([]);
-      },
-    );
-    check(
-      "5 (addendum 1): donor Z with NULL tenant: INSERT into avatars/T/Z, avatars/demo/Z and covers/demo/Z refused 42501, no row; legacy UPDATE into avatars/demo/Z refused, unchanged",
-      async () => {
-        expect(await inserts(s, [], denyZ(s))).toEqual([]);
-        expect(await zUpdate(s)).toEqual([]);
-      },
-    );
-    check(
-      "6: owner UPDATE stays in folder, non-owner 0 rows, legacy can only move in (OQ5, M5)",
-      async () => {
-        expect(await updates(s)).toEqual([]);
-      },
-    );
-    check(
-      "7: anon lists 0 rows, U sees only own rows, owner-only DELETE, delete policy unchanged (M14)",
-      async () => {
-        expect(await reads(s)).toEqual([]);
-        const del = (rows: Record<string, unknown>[]) =>
-          rows.find((p) => p.policyname === H.DELETE_POLICY);
-        expect(del(await s.policies())).toEqual(del(s.pre.policies));
-        expect(del(s.pre.policies)).toBeDefined();
-      },
-    );
-    check(
-      "9: exactly four profiles policies; other buckets' policies unchanged (M14)",
-      async () => {
-        const now = await s.policies();
-        expect(
-          now
-            .filter(profilesPolicy)
-            .map((p) => p.policyname)
-            .sort(),
-        ).toEqual([...H.NEW_POLICIES, H.DELETE_POLICY].sort());
-        expect(now.map((p) => p.policyname)).not.toContain(
-          "Public read profiles",
-        );
-        const shape = Object.fromEntries(
-          now.map((p) => [p.policyname, [p.cmd, p.roles]]),
-        );
-        expect(shape).toMatchObject({
-          "profiles owner folder insert": ["INSERT", ["authenticated"]],
-          "profiles owner folder update": ["UPDATE", ["authenticated"]],
-          "profiles owner select": ["SELECT", ["authenticated"]],
-        });
-        const rest = (rows: Record<string, unknown>[]) =>
-          rows.filter((p) => !profilesPolicy(p));
-        expect(rest(now)).toEqual(rest(s.pre.policies));
-        expect(rest(now).map((p) => p.policyname)).toEqual(
-          expect.arrayContaining([
-            "Public read document-uploads",
-            "Public read email-assets",
-          ]),
-        );
-      },
+    const criterion = (name: string) => `#2406 criterion ${name}${tag}`;
+
+    const check = (fn: () => Promise<void>) => {
+      H.migrated();
+
+      return s.tx(fn);
+    };
+
+    it(
+      criterion(
+        "2: profiles bucket limits, other buckets unchanged, prior limits recorded, backup table unreachable (M6/M15/M16)",
+      ),
+      () =>
+        check(async () => {
+          expect(
+            s.priorApplied,
+            "storage.buckets lacks the limit columns (§2.3 bootstrap)",
+          ).toBe(true);
+
+          const [b] = await s.rows(
+            "select public from storage.buckets where id='profiles'",
+          );
+
+          expect(readBoolean(readColumn(b, "public"))).toBe(true);
+          await expect(s.limits()).resolves.toEqual({
+            size: String(H.LIMIT),
+            types: H.TYPES,
+          });
+
+          const others = (rows: H.Snapshot["buckets"]) =>
+            rows.filter((r) => r.id !== "profiles");
+
+          expect(others(await s.buckets())).toEqual(others(s.pre.buckets));
+          await expect(
+            s.rows(
+              `select bucket_id, file_size_limit::text as size, allowed_mime_types as types from ${H.BACKUP}`,
+            ),
+          ).resolves.toEqual([{ bucket_id: "profiles", ...H.PRIOR }]);
+          await expect(s.privileges(H.BACKUP)).resolves.toEqual([]);
+        }),
     );
 
-    if (hosted) return;
+    it(
+      criterion(
+        "3: U inserts avatars/T/U/<uuid>.webp and covers/T/U/<uuid>.jpg, also with RETURNING id",
+      ),
+      () =>
+        check(async () => {
+          await expect(inserts(s, allow3(s), [])).resolves.toEqual([]);
+        }),
+    );
+
+    it(
+      criterion(
+        "4: RLS refuses every off-layout or unauthenticated INSERT with 42501 and adds no row (M1-M4)",
+      ),
+      () =>
+        check(async () => {
+          await expect(inserts(s, [], deny4(s))).resolves.toEqual([]);
+        }),
+    );
+
+    it(
+      criterion(
+        "5: super_admin without tenant uses demo only; super_admin with tenant never demo (OQ4, M17)",
+      ),
+      () =>
+        check(async () => {
+          await expect(inserts(s, allow5(s), deny5(s))).resolves.toEqual([]);
+        }),
+    );
+
+    it(
+      criterion(
+        "5 (addendum 1): donor Z with NULL tenant: INSERT into avatars/T/Z, avatars/demo/Z and covers/demo/Z refused 42501, no row; legacy UPDATE into avatars/demo/Z refused, unchanged",
+      ),
+      () =>
+        check(async () => {
+          await expect(inserts(s, [], denyZ(s))).resolves.toEqual([]);
+          await expect(zUpdate(s)).resolves.toEqual([]);
+        }),
+    );
+
+    it(
+      criterion(
+        "6: owner UPDATE stays in folder, non-owner 0 rows, legacy can only move in (OQ5, M5)",
+      ),
+      () =>
+        check(async () => {
+          await expect(updates(s)).resolves.toEqual([]);
+        }),
+    );
+
+    it(
+      criterion(
+        "7: anon lists 0 rows, U sees only own rows, owner-only DELETE, delete policy unchanged (M14)",
+      ),
+      () =>
+        check(async () => {
+          await expect(reads(s)).resolves.toEqual([]);
+
+          const del = (rows: H.Policy[]) =>
+            rows.find((p) => p.policyname === H.DELETE_POLICY);
+
+          expect(del(await s.policies())).toEqual(del(s.pre.policies));
+          expect(del(s.pre.policies)).toBeDefined();
+        }),
+    );
+
+    it(
+      criterion(
+        "9: exactly four profiles policies; other buckets' policies unchanged (M14)",
+      ),
+      () =>
+        check(async () => {
+          const now = await s.policies();
+          expect(
+            now
+              .filter(profilesPolicy)
+              .map((p) => p.policyname)
+              .sort(),
+          ).toEqual([...H.NEW_POLICIES, H.DELETE_POLICY].sort());
+          expect(now.map((p) => p.policyname)).not.toContain(
+            "Public read profiles",
+          );
+
+          const policyCommands = Object.fromEntries(
+            now.map((p) => [p.policyname, [p.cmd, p.roles]]),
+          );
+
+          expect(policyCommands).toMatchObject({
+            "profiles owner folder insert": ["INSERT", ["authenticated"]],
+            "profiles owner folder update": ["UPDATE", ["authenticated"]],
+            "profiles owner select": ["SELECT", ["authenticated"]],
+          });
+
+          const rest = (rows: H.Policy[]) =>
+            rows.filter((p) => !profilesPolicy(p));
+
+          expect(rest(now)).toEqual(rest(s.pre.policies));
+          expect(rest(now).map((p) => p.policyname)).toEqual(
+            expect.arrayContaining([
+              "Public read document-uploads",
+              "Public read email-assets",
+            ]),
+          );
+        }),
+    );
+
+    if (hosted) {
+      return;
+    }
 
     // Probes: swap in a known mutant and show the criterion check flags it.
     const tenantOf = `(select coalesce(p.tenant_id::text, case when p.role = 'super_admin' then '${H.DEMO}' end)
       from public.profiles p where p.user_id = (select auth.uid()))`;
+
     const part = {
       bucket: "bucket_id = 'profiles'",
       purpose: "split_part(name,'/',1) in ('avatars','covers')",
@@ -345,6 +455,7 @@ function criteria(hosted: boolean) {
       uid: "split_part(name,'/',3) = (select auth.uid())::text",
       rest: "split_part(name,'/',4) <> ''",
     };
+
     const ref = (drop: keyof typeof part | null, extra = "") =>
       Object.entries(part)
         .filter(([k]) => k !== drop)
@@ -353,8 +464,10 @@ function criteria(hosted: boolean) {
             `(${v}${extra && v === part.tenant ? ` or ${extra}` : ""})`,
         )
         .join(" and ");
+
     const anySuper = `(split_part(name,'/',2) = '${H.DEMO}' and exists (select 1 from public.profiles p
       where p.user_id = (select auth.uid()) and p.role = 'super_admin'))`;
+
     it.each([
       ["reference policy (harness self-check)", ref(null), null],
       [
@@ -384,32 +497,38 @@ function criteria(hosted: boolean) {
       ],
     ])("#2406 mutant probe: INSERT %s", (_label, expr, issue) => {
       H.migrated();
+
       return s.tx(async () => {
         await s.db.query(
           `alter policy "profiles owner folder insert" on storage.objects with check (${expr})`,
         );
+
         const found = await inserts(
           s,
           [...allow3(s), ...allow5(s)],
           [...deny4(s), ...deny5(s)],
         );
-        if (issue) expect(found).toContain(issue);
-        else expect(found).toEqual([]);
+
+        const observed = issue === null ? found : found.includes(issue);
+
+        expect(observed).toEqual(issue === null ? [] : true);
       });
     });
+
     it("#2406 mutant probes: M5 UPDATE WITH CHECK without folder, M14 SELECT without owner / public read kept", () => {
       H.migrated();
+
       return s.tx(async () => {
         await s.db.query("savepoint probe");
         await s.db
           .query(`alter policy "profiles owner folder update" on storage.objects
           with check (bucket_id = 'profiles' and owner = (select auth.uid()))`);
-        expect(await updates(s)).toContain("rename outside folder");
+        await expect(updates(s)).resolves.toContain("rename outside folder");
         await s.db.query("rollback to savepoint probe");
         await s.db.query(
           `alter policy "profiles owner select" on storage.objects using (bucket_id = 'profiles')`,
         );
-        expect(await reads(s)).toContain("U sees others' rows");
+        await expect(reads(s)).resolves.toContain("U sees others' rows");
         await s.db.query("rollback to savepoint probe");
         await s.db.query(
           `create policy "Public read profiles" on storage.objects for select using (bucket_id = 'profiles')`,
@@ -420,20 +539,22 @@ function criteria(hosted: boolean) {
 
     describe("#2406 criterion 10: rollback (runs last; mutates the stack)", () => {
       const run = (path: string) => expect(s.psql(path).status, path).toBe(0);
+
       it("#2406 criterion 10: migrate -> rollback -> migrate; rollback restores the pre-migration catalog and recorded non-NULL limits, drops the backup (M10)", async () => {
         H.migrated();
         expect(s.priorApplied).toBe(true);
         run(H.ROLLBACK);
-        expect(await s.policies()).toEqual(s.pre.policies);
-        expect(await s.limits()).toEqual(H.PRIOR);
-        expect(await s.regclass(H.BACKUP)).toBeNull();
+        await expect(s.policies()).resolves.toEqual(s.pre.policies);
+        await expect(s.limits()).resolves.toEqual(H.PRIOR);
+        await expect(s.regclass(H.BACKUP)).resolves.toBeNull();
         run(H.FORWARD);
-        expect(await s.limits()).toEqual({
+        await expect(s.limits()).resolves.toEqual({
           size: String(H.LIMIT),
           types: H.TYPES,
         });
-        expect((await s.policies()).filter(profilesPolicy).length).toBe(4);
+        expect((await s.policies()).filter(profilesPolicy)).toHaveLength(4);
       });
+
       it("#2406 criterion 10: a run starting from NULL limits round-trips back to NULL", async () => {
         H.migrated();
         run(H.ROLLBACK);
@@ -441,22 +562,25 @@ function criteria(hosted: boolean) {
           "update storage.buckets set file_size_limit=null, allowed_mime_types=null where id='profiles'",
         );
         run(H.FORWARD);
-        expect(await s.limits()).toEqual({
+        await expect(s.limits()).resolves.toEqual({
           size: String(H.LIMIT),
           types: H.TYPES,
         });
         run(H.ROLLBACK);
-        expect(await s.limits()).toEqual({ size: null, types: null });
-        expect(await s.policies()).toEqual(s.pre.policies);
+        await expect(s.limits()).resolves.toEqual({ size: null, types: null });
+        await expect(s.policies()).resolves.toEqual(s.pre.policies);
         run(H.FORWARD);
       });
+
       it("#2406 criterion 10: rollback without the recorded row raises and changes nothing", async () => {
         H.migrated();
         await s.db.query(`delete from ${H.BACKUP}`);
+
         const before = {
           policies: await s.policies(),
           limits: await s.limits(),
         };
+
         expect(s.psql(H.ROLLBACK).status, "rollback must fail").not.toBe(0);
         expect({
           policies: await s.policies(),
@@ -468,4 +592,5 @@ function criteria(hosted: boolean) {
 }
 
 criteria(false);
+
 criteria(true);

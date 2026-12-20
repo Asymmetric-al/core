@@ -1,16 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/session";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://session-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The session endpoint must see both empty and populated incoming cookie jars while the real Auth client verifies the user over the offline transport.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -21,8 +17,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/session";
 
 const SESSION_ROUTE = "http://localhost:3000/api/auth/session";
 
@@ -45,6 +39,7 @@ function withSessionCookie() {
     refresh_token: "fixture-refresh-token",
     user: USER,
   };
+
   fixture.cookies.set(
     "sb-session-fixture-auth-token",
     `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
@@ -54,15 +49,29 @@ function withSessionCookie() {
 function fakeProvider(options: { down?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
-    if (options.down) throw new TypeError("fetch failed");
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+
+    if (options.down) {
+      throw new TypeError("fetch failed");
+    }
+
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
+
     throw new Error(`Unexpected request from Core's session route: ${url}`);
   });
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://session-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   vi.stubGlobal("fetch", fakeProvider());
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -73,7 +82,7 @@ describe("Core's session-state route (AL-2671 N4 PR 1)", () => {
   it("answers a signed-out browser with no user and no provider call, never cached", async () => {
     const response = await GET(new Request(SESSION_ROUTE));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ user: null });
+    await expect(response.json()).resolves.toEqual({ user: null });
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(fetch).not.toHaveBeenCalled();
   });

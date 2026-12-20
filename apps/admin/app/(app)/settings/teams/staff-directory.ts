@@ -1,7 +1,5 @@
-import {
-  membershipInvitationListSchema,
-  type MembershipInvitationSummary,
-} from "@asym/api/admin/members/invitation-answer";
+import { membershipInvitationListSchema } from "@asym/api/admin/members/invitation-answer";
+import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";
 import { directoryUsersAnswerSchema } from "@asym/api/admin/users-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
@@ -40,21 +38,26 @@ export interface RouteRefusal {
   code: string | null;
 }
 
-export function readRouteRefusal(payload: unknown): RouteRefusal {
-  const parsed = routeRefusalSchema.safeParse(payload);
-  if (!parsed.success) return { error: null, code: null };
+export function readRouteRefusal(cause: unknown): RouteRefusal {
+  const parsed = routeRefusalSchema.safeParse(cause);
+
+  if (!parsed.success) {
+    return { error: null, code: null };
+  }
+
   const { error, code } = parsed.data;
+
   return { error: error?.trim() ? error : null, code: code ?? null };
 }
 
-export function routeErrorText(payload: unknown): string | null {
-  return readRouteRefusal(payload).error;
+export function routeErrorText(cause: unknown): string | null {
+  return readRouteRefusal(cause).error;
 }
 
-export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{
+export const STAFF_SUBROLE_OPTIONS: readonly {
   value: StaffSubroleValue;
   label: string;
-}> = [
+}[] = [
   { value: "development", label: "Fundraising" },
   { value: "finance", label: "Finance" },
   { value: "hr", label: "HR" },
@@ -62,7 +65,7 @@ export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{
   { value: "mobilizer", label: "Mobilizers" },
 ];
 
-export const STAFF_ROLE_LABELS: Record<string, string> = {
+export const STAFF_ROLE_LABELS = {
   admin: "Administrator",
   staff: "Staff",
   missionary: "Missionary",
@@ -71,15 +74,19 @@ export const STAFF_ROLE_LABELS: Record<string, string> = {
   member_care: "Member care",
   mobilizers: "Mobilizers",
   hr: "HR",
-};
+} satisfies Record<string, string>;
 
-const STAFF_SUBROLE_DISPLAY: Record<string, string> = {
-  finance: "Finance",
-  development: "Fundraising",
-  member_care: "Member care",
-  mobilizer: "Mobilizers",
-  hr: "HR",
-};
+const STAFF_ROLE_LABELS_MAP = new Map<string, string>(
+  Object.entries(STAFF_ROLE_LABELS),
+);
+
+const STAFF_SUBROLE_DISPLAY = new Map<string, string>([
+  ["finance", "Finance"],
+  ["development", "Fundraising"],
+  ["member_care", "Member care"],
+  ["mobilizer", "Mobilizers"],
+  ["hr", "HR"],
+]);
 
 const DISPLAYED_MEMBER_ROLES = new Set(["admin", "staff", "missionary"]);
 
@@ -88,23 +95,29 @@ export function memberRowKey(account: StaffAccount): string {
 }
 
 export function staffSubroleLabel(subrole: string | null | undefined): string {
-  if (!subrole) return "Staff";
-  return STAFF_SUBROLE_DISPLAY[subrole] ?? subrole;
+  if (!subrole) {
+    return "Staff";
+  }
+
+  return STAFF_SUBROLE_DISPLAY.get(subrole) ?? subrole;
 }
 
 export function staffRoleLabel(account: StaffAccount): string {
   if (account.is_tenant_admin || account.role === "admin") {
     return "Administrator";
   }
+
   if (account.role === "missionary") {
     return "Missionary";
   }
+
   if (account.role !== "staff") {
-    return STAFF_ROLE_LABELS[account.role] ?? account.role;
+    return STAFF_ROLE_LABELS_MAP.get(account.role) ?? account.role;
   }
+
   return (
-    (account.staff_role && STAFF_SUBROLE_DISPLAY[account.staff_role]) ||
-    STAFF_ROLE_LABELS.staff!
+    (account.staff_role && STAFF_SUBROLE_DISPLAY.get(account.staff_role)) ||
+    STAFF_ROLE_LABELS.staff
   );
 }
 
@@ -122,27 +135,41 @@ export async function loadStaffAccounts(
   signal: AbortSignal,
 ): Promise<StaffAccount[]> {
   const accounts: StaffAccount[] = [];
+
   for (let offset = 0; ; offset += 100) {
     const params = new URLSearchParams({
       limit: "100",
       offset: String(offset),
     });
+
     const response = await ownApiFetch(`/api/admin/users?${params}`, {
       signal,
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) throw new Error("Could not load members.");
+
+    if (!response.ok) {
+      throw new Error("Could not load members.");
+    }
+
     const parsed = directoryUsersAnswerSchema.safeParse(
       await response.json().catch(() => null),
     );
-    if (!parsed.success) throw new Error("Could not load members.");
+
+    if (!parsed.success) {
+      throw new Error("Could not load members.");
+    }
+
     const { users } = parsed.data;
     accounts.push(
       ...users.filter((account) => DISPLAYED_MEMBER_ROLES.has(account.role)),
     );
-    if (users.length < 100) break;
+
+    if (users.length < 100) {
+      break;
+    }
   }
+
   return [
     ...new Map(
       accounts.map((account) => [memberRowKey(account), account]),
@@ -158,10 +185,18 @@ export async function loadPendingInvitations(
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
-  if (!response.ok) throw new Error("Could not load invitations.");
+
+  if (!response.ok) {
+    throw new Error("Could not load invitations.");
+  }
+
   const parsed = membershipInvitationListSchema.safeParse(
     await response.json().catch(() => null),
   );
-  if (!parsed.success) throw new Error("Could not load invitations.");
+
+  if (!parsed.success) {
+    throw new Error("Could not load invitations.");
+  }
+
   return parsed.data.invitations;
 }

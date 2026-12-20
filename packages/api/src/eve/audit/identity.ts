@@ -1,3 +1,4 @@
+import { verifiedAuditIdentityBrand } from "./brand";
 import type { EveVerifiedAuditIdentity } from "./types";
 import type { EveSessionIdentity } from "../session-ownership/types";
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -17,7 +18,9 @@ export function createAdminEveAuditIdentity(
   options?: { tenantId?: string; platformOperator?: boolean },
 ): EveVerifiedAuditIdentity {
   const operator = options?.platformOperator === true;
+
   return {
+    [verifiedAuditIdentityBrand]: true,
     actorId: auth.userId,
     actorProfileId: auth.profileId,
     actorRole: operator ? "super_admin" : auth.role,
@@ -25,7 +28,7 @@ export function createAdminEveAuditIdentity(
     initiatorId: auth.userId,
     initiatorType: "authenticated_admin",
     tenantId: operator ? options?.tenantId : auth.tenantId,
-  } as EveVerifiedAuditIdentity;
+  };
 }
 
 export function createServiceEveAuditIdentity(input: {
@@ -35,12 +38,13 @@ export function createServiceEveAuditIdentity(input: {
   tenantId?: string;
 }): EveVerifiedAuditIdentity {
   return {
+    [verifiedAuditIdentityBrand]: true,
     actorId: input.serviceId,
     identityMode: "service",
     initiatorId: input.initiatorId,
     initiatorType: input.initiatorType,
     tenantId: input.tenantId,
-  } as EveVerifiedAuditIdentity;
+  };
 }
 
 export interface EveAuditIdentityRpcParams {
@@ -79,6 +83,7 @@ export function createGithubBotEveAuditIdentity(input: {
   tenantId?: string;
 }): EveVerifiedAuditIdentity {
   return {
+    [verifiedAuditIdentityBrand]: true,
     actorId: input.botId,
     actorProfileId: input.actorProfileId,
     actorRole: input.actorRole,
@@ -86,7 +91,7 @@ export function createGithubBotEveAuditIdentity(input: {
     initiatorId: input.initiatorId,
     initiatorType: input.initiatorType,
     tenantId: input.tenantId,
-  } as EveVerifiedAuditIdentity;
+  };
 }
 
 /**
@@ -98,6 +103,7 @@ export function createSessionEveAuditIdentity(
   identity: EveSessionIdentity,
 ): EveVerifiedAuditIdentity {
   return {
+    [verifiedAuditIdentityBrand]: true,
     actorId: identity.actorId,
     actorProfileId:
       identity.identityMode === "admin" ? identity.actorProfileId : undefined,
@@ -107,5 +113,5 @@ export function createSessionEveAuditIdentity(
     initiatorId: identity.initiatorId,
     initiatorType: identity.initiatorType,
     tenantId: identity.tenantId,
-  } as EveVerifiedAuditIdentity;
+  };
 }

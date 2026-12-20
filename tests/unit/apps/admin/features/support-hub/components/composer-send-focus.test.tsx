@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +24,10 @@ import {
   SUPPORT_WRITE_HELD,
   useAssignSupportConversation,
 } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
@@ -31,39 +35,115 @@ import type { SupportConversation } from "../../../../../../../apps/admin/featur
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import type { ReactNode } from "react";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
-  () => ({ useSupportConversation: () => ({ data: undefined }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "agent-1" }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
-  () => ({ logSupportActivity: vi.fn() }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
-  () => ({ MacroLauncher: () => null }),
-);
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { useSupportConversation as useOpenConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation";
 
-const conversation = {
+const staff = { id: "staff-user", email: "staff@example.test" };
+
+const agent = {
+  id: "agent-1",
+  email: staff.email,
+  name: "Staff",
+  avatarUrl: null,
+  title: null,
+};
+
+const problems: string[] = [];
+
+function composerTransport(
+  send: (path: string, init: RequestInit) => Promise<Response>,
+) {
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    const method = init.method ?? "GET";
+    const base = "/api/admin/support";
+
+    try {
+      if (method === "GET") {
+        switch (path) {
+          case "/api/auth/session": {
+            return Response.json({ user: staff });
+          }
+
+          case `${base}/agents`: {
+            return Response.json({ agents: [agent] });
+          }
+
+          case `${base}/canned-responses`: {
+            return Response.json({ cannedResponses: [] });
+          }
+
+          case `${base}/macros`: {
+            return Response.json({ macros: [] });
+          }
+
+          case `${base}/labels`: {
+            return Response.json({ labels: [] });
+          }
+
+          case `${base}/conversations/conversation-1`: {
+            return Response.json({ conversation });
+          }
+
+          case MESSAGES_PATH: {
+            return await send(path, init);
+          }
+
+          default: {
+            break;
+          }
+        }
+      }
+
+      if (
+        method === "POST" &&
+        (path === `${base}/conversations/conversation-1/replies` ||
+          path === `${base}/conversations/conversation-1/notes`)
+      ) {
+        return await send(path, init);
+      }
+
+      throw new Error("Unexpected request");
+    } catch (error) {
+      problems.push(`${method} ${path}`);
+      throw error;
+    }
+  });
+}
+
+const AT = "2026-01-01T00:00:00.000Z";
+
+const conversation: SupportConversation = {
   id: "conversation-1",
-  externalContactName: "Maria",
+  tenantId: "tenant-1",
+  inboxId: "inbox-1",
+  subject: "",
+  status: "open",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
   externalContactEmail: "maria@example.test",
-} as SupportConversation;
+  externalContactName: "Maria",
+  contact: null,
+  labels: [],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: AT,
+  lastMessageAt: AT,
+  lastCustomerMessageAt: null,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
 
 /**
  * jsdom keeps focus on an element that stops being focusable; a browser
@@ -71,14 +151,23 @@ const conversation = {
  */
 function dropFocusLikeABrowser() {
   const drops: string[] = [];
+
   const observer = new MutationObserver(() => {
     const focused = document.activeElement;
-    if (!(focused instanceof HTMLElement) || focused === document.body) return;
+
+    if (!(focused instanceof HTMLElement) || focused === document.body) {
+      return;
+    }
+
     const unfocusable =
       focused.matches(":disabled") ||
       (focused.getAttribute("contenteditable") === "false" &&
         !focused.hasAttribute("tabindex"));
-    if (!unfocusable) return;
+
+    if (!unfocusable) {
+      return;
+    }
+
     drops.push(
       focused.getAttribute("aria-label") ?? focused.textContent ?? "element",
     );
@@ -86,34 +175,40 @@ function dropFocusLikeABrowser() {
     document.body.focus();
     document.body.removeAttribute("tabindex");
   });
+
   observer.observe(document.body, {
     subtree: true,
     attributes: true,
     attributeFilter: ["disabled", "contenteditable"],
   });
+
   return { drops, stop: () => observer.disconnect() };
 }
 
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const MESSAGES_PATH =
   "/api/admin/support/conversations/conversation-1/messages";
 
 function holdRequests() {
-  const waiting: Array<(response: Response) => void> = [];
+  const waiting: ((response: Response) => void)[] = [];
+
   const fetchMock = vi.fn(
     (_path: string, _init?: RequestInit) =>
       new Promise<Response>((resolve) => {
         waiting.push(resolve);
       }),
   );
-  vi.stubGlobal("fetch", fetchMock);
+
+  composerTransport(fetchMock);
+
   return {
     fetchMock,
     respond: (status: number, body: unknown) =>
       act(async () =>
         waiting.shift()?.(
-          new Response(JSON.stringify(body), {
+          Response.json(body, {
             status,
             headers: { "content-type": "application/json" },
           }),
@@ -125,31 +220,44 @@ function holdRequests() {
 function renderComposer(beside?: ReactNode) {
   return render(
     <QueryProvider>
-      <SupportFailureRecoveryProvider>
-        <SupportFailureBanner />
-        {beside}
-        <ConversationComposer conversation={conversation} />
-        <button type="button">Next conversation</button>
-      </SupportFailureRecoveryProvider>
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: staff.id,
+          email: staff.email,
+          tenantId: "tenant-1",
+          role: "staff",
+        })}
+      >
+        <SupportFailureRecoveryProvider>
+          <SupportFailureBanner />
+          {beside}
+          <ConversationComposer conversation={conversation} />
+          <button type="button">Next conversation</button>
+        </SupportFailureRecoveryProvider>
+      </MCProvider>
     </QueryProvider>,
   );
 }
 
 function ThreadProbe() {
   const thread = useSupportMessages(conversation.id);
+
   return (
     <section aria-label="Thread">
       {thread.data.map((message) => (
         <p key={message.id}>{message.body.text}</p>
       ))}
-      <button type="button" onClick={() => void thread.refetch()}>
+      <button
+        type="button"
+        onClick={() => {
+          thread.refetch().catch(globalThis.reportError);
+        }}
+      >
         Reload thread
       </button>
     </section>
   );
 }
-
-const AT = "2026-01-01T00:00:00.000Z";
 
 function threadMessage(id: string, text: string) {
   return {
@@ -179,7 +287,7 @@ function threadMessage(id: string, text: string) {
 }
 
 function answer(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -188,19 +296,24 @@ function answer(status: number, body: unknown) {
 type Plan = (() => Response) | "wait";
 
 function planRequests(reads: Plan[], sends: Plan[]) {
-  const waiting: Array<(response: Response) => void> = [];
+  const waiting: ((response: Response) => void)[] = [];
+
   const take = (plans: Plan[]) => {
     const plan = plans.shift() ?? "wait";
+
     return plan === "wait"
       ? new Promise<Response>((resolve) => {
           waiting.push(resolve);
         })
       : Promise.resolve(plan());
   };
+
   const fetchMock = vi.fn((_path: string, init?: RequestInit) =>
     take(init?.method === "POST" ? sends : reads),
   );
-  vi.stubGlobal("fetch", fetchMock);
+
+  composerTransport(fetchMock);
+
   return {
     fetchMock,
     sends: () =>
@@ -215,43 +328,56 @@ function planRequests(reads: Plan[], sends: Plan[]) {
 const EARLIER = "Earlier reply.";
 const REPLY = "Thanks for your gift.";
 
-async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
-  const { editor } = await focusedEditorWith(
-    "Reply message",
-    `<p>${REPLY}</p>`,
-  );
-  const send = screen.getByRole("button", {
-    name: "Record reply",
-    exact: true,
-  });
-  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(send);
-  await waitFor(() => expect(requests.sends()).toHaveLength(1));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
-  await waitFor(() => expect(editor.isEditable).toBe(true));
-  return screen.findByRole("button", { name: "Retry" });
-}
-
 /** Tiptap moves focus a frame after it is asked to. */
 const nextFrame = () =>
   act(
     () =>
-      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      }),
   );
 
 /** The editor behind the named textbox, holding text and focused at its end. */
 async function focusedEditorWith(name: string, html: string) {
-  const textbox = await screen.findByRole("textbox", { name });
+  const textbox = await screen.findByRole<HTMLElement & { editor?: Editor }>(
+    "textbox",
+    { name },
+  );
   // Tiptap keeps its editor on the editor element for tests.
-  const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
-  if (!editor) throw new Error(`No editor behind ${name}`);
+
+  const editor = textbox.editor;
+
+  if (!editor) {
+    throw new Error(`No editor behind ${name}`);
+  }
+
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");
   });
   await waitFor(() => expect(document.activeElement).toBe(textbox));
   await nextFrame();
+
   return { textbox, editor };
+}
+
+async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
+  const { editor } = await focusedEditorWith(
+    "Reply message",
+    `<p>${REPLY}</p>`,
+  );
+
+  const send = screen.getByRole("button", {
+    name: "Record reply",
+  });
+
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(send);
+  await waitFor(() => expect(requests.sends()).toHaveLength(1));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
+  await waitFor(() => expect(editor.isEditable).toBe(true));
+
+  return await screen.findByRole("button", { name: "Retry" });
 }
 
 let browserFocus: ReturnType<typeof dropFocusLikeABrowser> | null = null;
@@ -259,9 +385,10 @@ let browserFocus: ReturnType<typeof dropFocusLikeABrowser> | null = null;
 beforeEach(() => {
   setPlatform("other");
   getQueryClient().clear();
-  vi.mocked(toast.success).mockClear();
-  vi.mocked(toast.error).mockClear();
-  vi.mocked(toast.info).mockClear();
+  problems.length = 0;
+  vi.spyOn(toast, "success");
+  vi.spyOn(toast, "error");
+  vi.spyOn(toast, "info");
   Object.defineProperty(Range.prototype, "getBoundingClientRect", {
     configurable: true,
     value: () => new DOMRect(),
@@ -271,6 +398,7 @@ beforeEach(() => {
     value: () => document.createElement("span").getClientRects(),
   });
 });
+
 afterEach(() => {
   browserFocus?.stop();
   browserFocus = null;
@@ -278,6 +406,14 @@ afterEach(() => {
   getQueryClient().clear();
   forgetSupportWrites();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  toast.dismiss();
+  Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  Reflect.deleteProperty(Range.prototype, "getClientRects");
+
+  if (problems.length > 0) {
+    throw new Error(problems.join(", "));
+  }
 });
 
 const modes = [
@@ -296,7 +432,9 @@ const modes = [
     done: "Internal note added.",
   },
 ] as const;
+
 const triggers = ["Ctrl+Enter", "the Send button"] as const;
+
 const cases = modes.flatMap((mode) =>
   triggers.flatMap((trigger) =>
     (["success", "failure"] as const).map((outcome) => ({
@@ -314,16 +452,19 @@ async function startSend(
 ) {
   const requests = holdRequests();
   renderComposer();
+
   if (mode.tab !== "Reply") {
     fireEvent.click(screen.getByRole("tab", { name: mode.tab }), {
       detail: 1,
     });
   }
+
   const { textbox, editor } = await focusedEditorWith(
     mode.textbox,
     "<p>Thanks for your gift.</p>",
   );
-  const send = screen.getByRole("button", { name: mode.send, exact: true });
+
+  const send = screen.getByRole("button", { name: mode.send });
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
   browserFocus = dropFocusLikeABrowser();
 
@@ -340,13 +481,12 @@ async function startSend(
 
   await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledOnce());
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: mode.sending, exact: true }),
-    ).toBe(send),
+    expect(screen.getByRole("button", { name: mode.sending })).toBe(send),
   );
   // The editor is read-only for the whole send.
   await waitFor(() => expect(editor.isEditable).toBe(false));
   await act(async () => undefined);
+
   return { requests, textbox, editor, send, focus: browserFocus };
 }
 
@@ -390,9 +530,11 @@ describe("Support composer focus through a send", () => {
     await waitFor(() =>
       expect(paths().filter((path) => path !== MESSAGES_PATH)).toHaveLength(2),
     );
+
     const sends = requests.fetchMock.mock.calls.filter(
       ([path]) => path !== MESSAGES_PATH,
     );
+
     expect(sends[1]?.[1]?.body).toBe(sends[0]?.[1]?.body);
     await requests.respond(200, {
       message: { id: "message-1", conversationId: conversation.id },
@@ -423,14 +565,17 @@ describe("Support composer focus through a send", () => {
           }),
       ],
     );
+
     renderComposer(<ThreadProbe />);
+
     const thread = within(
       await screen.findByRole("region", { name: "Thread" }),
     );
+
     await thread.findByText(EARLIER);
 
     const retry = await sendReplyFrom(requests);
-    expect(await thread.findByText(REPLY)).toBeTruthy();
+    await expect(thread.findByText(REPLY)).resolves.toBeTruthy();
     fireEvent.click(retry);
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
@@ -446,6 +591,7 @@ describe("Support composer focus through a send", () => {
           }),
       ],
     );
+
     renderComposer();
     const retry = await sendReplyFrom(requests);
     await waitFor(() => expect(requests.reads()).toHaveLength(1));
@@ -487,16 +633,19 @@ describe("Support composer focus through a send", () => {
           }),
       ],
     );
+
     renderComposer(<ThreadProbe />);
+
     const thread = within(
       await screen.findByRole("region", { name: "Thread" }),
     );
+
     await thread.findByText(EARLIER);
     await sendReplyFrom(requests);
     await waitFor(() => expect(requests.reads().length).toBeGreaterThan(1));
 
     fireEvent.click(thread.getByRole("button", { name: "Reload thread" }));
-    expect(await thread.findByText(REPLY)).toBeTruthy();
+    await expect(thread.findByText(REPLY)).resolves.toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
@@ -506,8 +655,8 @@ describe("Support composer focus through a send", () => {
       [],
       [
         () =>
-          new Response(
-            JSON.stringify({ error: "This conversation is closed." }),
+          Response.json(
+            { error: "This conversation is closed." },
             {
               status: 409,
               headers: {
@@ -519,15 +668,17 @@ describe("Support composer focus through a send", () => {
         "wait",
       ],
     );
+
     renderComposer();
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
       detail: 1,
     });
     await focusedEditorWith("Internal note", "<p>Called the donor.</p>");
+
     const send = screen.getByRole("button", {
       name: "Add internal note",
-      exact: true,
     });
+
     await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
     fireEvent.click(send);
     await waitFor(() =>
@@ -572,6 +723,7 @@ describe("Support composer focus through a send", () => {
         testCase,
         testCase.trigger,
       );
+
       const composer = screen.getByRole("group", {
         name: "Conversation composer",
       });
@@ -583,25 +735,25 @@ describe("Support composer focus through a send", () => {
         testCase.trigger === "Ctrl+Enter" ? composer : send,
       );
 
-      if (testCase.outcome === "success") {
-        await requests.respond(200, {
-          message: {
-            id: "message-1",
-            conversationId: conversation.id,
-            deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
-          },
-        });
-        await waitFor(() =>
-          expect(toast.success).toHaveBeenCalledWith(testCase.done),
-        );
-        await waitFor(() => expect(editor.getText()).toBe(""));
-      } else {
-        await requests.respond(502, { error: "Mail server unavailable." });
-        await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE),
-        );
-        expect(editor.getText()).toBe("Thanks for your gift.");
-      }
+      const success = testCase.outcome === "success";
+
+      await (success
+        ? requests.respond(200, {
+            message: {
+              id: "message-1",
+              conversationId: conversation.id,
+              deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
+            },
+          })
+        : requests.respond(502, { error: "Mail server unavailable." }));
+      await waitFor(() =>
+        expect(success ? toast.success : toast.error).toHaveBeenCalledWith(
+          success ? testCase.done : UNKNOWN_CHANGE,
+        ),
+      );
+      await waitFor(() =>
+        expect(editor.getText()).toBe(success ? "" : "Thanks for your gift."),
+      );
 
       // Ready for the next message (or to fix and resend the kept draft).
       await waitFor(() => expect(document.activeElement).toBe(textbox));
@@ -613,10 +765,12 @@ describe("Support composer focus through a send", () => {
   it("returns focus to the editor after a saved draft", async () => {
     const requests = holdRequests();
     renderComposer();
+
     const { textbox, editor } = await focusedEditorWith(
       "Reply message",
       "<p>Half a reply.</p>",
     );
+
     const draft = screen.getByRole("button", { name: "Save draft" });
     browserFocus = dropFocusLikeABrowser();
     draft.focus();
@@ -650,14 +804,16 @@ describe("Support composer focus through a send", () => {
   it("does not take focus for a send started outside the composer", async () => {
     const requests = holdRequests();
     renderComposer();
+
     const { editor } = await focusedEditorWith(
       "Reply message",
       "<p>Thanks for your gift.</p>",
     );
+
     const send = screen.getByRole("button", {
       name: "Record reply",
-      exact: true,
     });
+
     const elsewhere = screen.getByRole("button", { name: "Next conversation" });
     elsewhere.focus();
     // A pointer press that does not move focus (Safari) starts the send.
@@ -678,15 +834,24 @@ const DETAIL = "GET /api/admin/support/conversations/conversation-1";
 const ASSIGN = "PATCH /api/admin/support/conversations/conversation-1/assign";
 
 function holdByRequest() {
-  const waiting = new Map<string, Array<(response: Response) => void>>();
+  const waiting = new Map<string, ((response: Response) => void)[]>();
+
   const fetchMock = vi.fn(
     (path: string, init?: RequestInit) =>
       new Promise<Response>((resolve) => {
         const key = `${init?.method ?? "GET"} ${path}`;
+
+        if (![LIST, DETAIL, ASSIGN].includes(key)) {
+          problems.push(key);
+          throw new Error(`Unexpected request ${key}`);
+        }
+
         waiting.set(key, [...(waiting.get(key) ?? []), resolve]);
       }),
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return {
     count: (key: string) =>
       fetchMock.mock.calls.filter(
@@ -695,54 +860,17 @@ function holdByRequest() {
     answerLatest: (key: string, status: number, body: unknown) =>
       act(async () => waiting.get(key)?.pop()?.(answer(status, body))),
     signalOf: (key: string) =>
-      fetchMock.mock.calls
-        .filter(([path, init]) => `${init?.method ?? "GET"} ${path}` === key)
-        .at(-1)?.[1]?.signal,
+      fetchMock.mock.calls.findLast(
+        ([path, init]) => `${init?.method ?? "GET"} ${path}` === key,
+      )?.[1]?.signal,
   };
 }
-
-const { useSupportConversation: useOpenConversation } = await vi.importActual<{
-  useSupportConversation: (conversationId: string) => unknown;
-}>(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
-);
-
-const storedConversation = {
-  id: conversation.id,
-  tenantId: "tenant-1",
-  inboxId: "inbox-1",
-  subject: "",
-  status: "open",
-  priority: "normal",
-  channel: "email",
-  assignee: null,
-  team: null,
-  externalContactEmail: "maria@example.test",
-  externalContactName: "Maria",
-  contact: null,
-  labels: [],
-  unreadCount: 0,
-  messageCount: 1,
-  firstMessageAt: AT,
-  lastMessageAt: AT,
-  lastCustomerMessageAt: null,
-  lastMessageDirection: "inbound",
-  firstRespondedAt: null,
-  firstResponseDueAt: null,
-  nextResponseDueAt: null,
-  resolvedAt: null,
-  snoozedUntil: null,
-  escalatedAt: null,
-  boardOrder: 0,
-  slaPolicyId: null,
-  createdAt: AT,
-  updatedAt: AT,
-};
 
 function ConversationViews() {
   useSupportConversations();
   useOpenConversation(conversation.id);
   const assign = useAssignSupportConversation();
+
   return (
     <button
       type="button"
@@ -761,12 +889,14 @@ function ConversationViews() {
 
 function OpenConversation() {
   useOpenConversation(conversation.id);
+
   return null;
 }
 
 function ListWithClosableConversation({ open }: { open: boolean }) {
   useSupportConversations();
   const assign = useAssignSupportConversation();
+
   return (
     <>
       {open ? <OpenConversation /> : null}
@@ -792,6 +922,7 @@ function renderClosable(open: boolean) {
       <ListWithClosableConversation open={open} />
     </QueryProvider>,
   );
+
   return {
     view,
     setOpen: (next: boolean) =>
@@ -804,9 +935,41 @@ function renderClosable(open: boolean) {
 }
 
 const settle = () =>
-  act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  act(
+    () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      }),
+  );
 
 describe("Support Hub holds over more than one view", () => {
+  it("watches the replacement query client when the provider changes", () => {
+    function Writer() {
+      useAssignSupportConversation();
+
+      return null;
+    }
+
+    const first = new QueryClient();
+    const next = new QueryClient();
+
+    const { rerender } = render(
+      <QueryClientProvider client={first}>
+        <Writer />
+      </QueryClientProvider>,
+    );
+
+    expect(first.getQueryCache().hasListeners()).toBe(true);
+    expect(next.getQueryCache().hasListeners()).toBe(false);
+
+    rerender(
+      <QueryClientProvider client={next}>
+        <Writer />
+      </QueryClientProvider>,
+    );
+    expect(next.getQueryCache().hasListeners()).toBe(true);
+  });
+
   it("keeps a lost conversation write held until every view of it on screen is read again (red: the list alone released it while the open conversation still showed the old assignee)", async () => {
     const requests = holdByRequest();
     render(
@@ -816,11 +979,12 @@ describe("Support Hub holds over more than one view", () => {
     );
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });
@@ -839,7 +1003,7 @@ describe("Support Hub holds over more than one view", () => {
     await waitFor(() => expect(requests.count(DETAIL)).toBe(3));
 
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
     await settle();
     fireEvent.click(assign);
@@ -851,13 +1015,14 @@ describe("Support Hub holds over more than one view", () => {
     const { setOpen } = renderClosable(true);
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
     setOpen(false);
     await settle();
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });
@@ -883,11 +1048,12 @@ describe("Support Hub holds over more than one view", () => {
     const { setOpen } = renderClosable(true);
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     setOpen(false);
     await settle();
     expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });
@@ -905,7 +1071,7 @@ describe("Support Hub holds over more than one view", () => {
     expect(requests.count(ASSIGN)).toBe(1);
 
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
     await settle();
     fireEvent.click(assign);
@@ -917,11 +1083,12 @@ describe("Support Hub holds over more than one view", () => {
     const { setOpen } = renderClosable(true);
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });

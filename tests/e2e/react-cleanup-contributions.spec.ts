@@ -1,24 +1,183 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { z } from "zod";
 
-import { waitForOverlayOpen } from "./helpers/overlay";
-import AxeBuilder from "@axe-core/playwright";
 import { fullContributionDetail } from "../unit/apps/admin/app/contribution-detail-fixture";
 import { makeDetailPayload } from "./fixtures/react-cleanup-detail-data";
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+import { waitForOverlayOpen } from "./helpers/overlay";
 
 const root = process.cwd();
-const requireRoot = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = requireRoot("@tailwindcss/postcss");
-const postcss = createRequire(requireRoot.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-let temporaryDirectory: string, javascript: string, css: string;
+
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
+
+const actionPostSchema = z.object({
+  sourceSurface: z.string(),
+  expectedRevision: z.string(),
+  payload: z.object({ amount: z.number() }),
+  idempotencyKey: z.string(),
+});
+
+type ActionPost = z.infer<typeof actionPostSchema>;
+
+const postedChangePatchSchema = z.looseObject({
+  requestId: z.string(),
+  decision: z.string(),
+  confirmed: z.boolean(),
+});
+
+const postedChangeCommandSchema = z.looseObject({
+  giftId: z.string(),
+  action: z.string(),
+  proposal: z.object({ amountCents: z.number() }),
+  revision: z.number(),
+  execute: z.boolean(),
+  confirmed: z.boolean(),
+});
+
+type Mode = {
+  width: number;
+  theme: "light" | "dark";
+  motion: "reduce" | "no-preference";
+  scenario: string;
+};
+
+function createDeferred() {
+  let resolveDeferred: () => void = () => undefined;
+
+  const promise = new Promise<void>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
+
+async function runSuccessDialogChecks(
+  page: Page,
+  dialog: Locator,
+  mode: Mode,
+  tag: string,
+  testInfo: TestInfo,
+) {
+  if (mode.scenario !== "success") {
+    return;
+  }
+
+  await waitForOverlayOpen(dialog);
+
+  const axe = await new AxeBuilder({ page })
+    .include('[role="dialog"]')
+    .analyze();
+
+  expect(axe.violations).toEqual([]);
+  await page.screenshot({
+    path: testInfo.outputPath(`${tag}.png`),
+    fullPage: true,
+  });
+}
+
+async function verifyRefundOutcome(
+  page: Page,
+  dialog: Locator,
+  amount: Locator,
+  mode: Mode,
+  posts: readonly ActionPost[],
+  releaseReread: () => void,
+) {
+  if (mode.scenario === "failure") {
+    const retry = dialog.getByRole("button", {
+      name: "Retry",
+      exact: true,
+    });
+
+    await expect(
+      dialog.getByText("Refund may have been sent", { exact: true }),
+    ).toBeVisible();
+    await expect(retry).toBeDisabled();
+    releaseReread();
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1]).toEqual(posts[0]);
+    await expect(
+      dialog.getByText("Synthetic provider failure", { exact: true }),
+    ).toBeVisible();
+    await expect(amount).toHaveValue("50");
+    await expect(
+      dialog.getByRole("button", { name: "Retry", exact: true }),
+    ).toBeEnabled();
+
+    return;
+  }
+
+  if (mode.scenario === "stale") {
+    await expect(
+      dialog.getByRole("button", {
+        name: "Reload latest gift",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(amount).toHaveValue("50");
+    await expect(
+      dialog.getByRole("button", { name: "Refund gift", exact: true }),
+    ).toHaveCount(0);
+
+    return;
+  }
+
+  await expect(dialog.getByTestId("operation-result-panel")).toBeVisible();
+  await expect(
+    dialog.getByText("Operation completed.", { exact: true }),
+  ).toBeVisible();
+
+  if (mode.scenario === "refresh-failure") {
+    await expect(
+      dialog
+        .getByText(/refresh|reload/i)
+        .filter({ hasText: /fail|could not|unavailable/i })
+        .first(),
+    ).toBeVisible();
+  }
+
+  await dialog
+    .getByRole("button", {
+      name: "Close operation result",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByTestId("operation-result-panel")).toHaveCount(0);
+}
+
+async function closeRemainingDialog(page: Page) {
+  if (await page.getByRole("dialog").count()) {
+    await page.keyboard.press("Escape");
+  }
+}
+
+async function verifyReducedMotionTransform(page: Page, mode: Mode) {
+  if (mode.motion !== "reduce") {
+    return;
+  }
+
+  const transform = await page
+    .locator(".payload-admin-wrapper")
+    .first()
+    .evaluate((e) => getComputedStyle(e).transform);
+
+  expect(transform).toBe("none");
+}
+
 test.beforeAll(async () => {
-  temporaryDirectory = mkdtempSync(
+  bundleState.temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-react-cleanup-gifts-"),
   );
   execFileSync(
@@ -26,33 +185,30 @@ test.beforeAll(async () => {
     [
       "--no-env-file",
       "tests/e2e/fixtures/build-react-cleanup.ts",
-      temporaryDirectory,
+      bundleState.temporaryDirectory,
     ],
-    { cwd: root, stdio: "pipe", timeout: 30000 },
+    { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = readFileSync(
-    path.join(temporaryDirectory, "react-cleanup-contributions.js"),
-    "utf8",
+  bundleState.javascript = readFileSync(
+    path.join(bundleState.temporaryDirectory, "react-cleanup-contributions.js"),
+    "utf-8",
   );
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      readFileSync(stylesheet, "utf8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
+
 test.afterAll(() => {
-  if (temporaryDirectory)
-    rmSync(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    rmSync(bundleState.temporaryDirectory, { recursive: true, force: true });
+  }
 });
+
 const id = "00000000-0000-4000-8000-0000000000aa";
-const modes: Array<{
-  width: number;
-  theme: "light" | "dark";
-  motion: "reduce" | "no-preference";
-  scenario: string;
-}> = [
+
+const modes: Mode[] = [
   ...[320, 1280].flatMap((width) =>
     (["light", "dark"] as const).flatMap((theme) =>
       (["reduce", "no-preference"] as const).map((motion) => ({
@@ -70,9 +226,11 @@ const modes: Array<{
     scenario,
   })),
 ];
-for (const surface of ["Hub", "CRM"])
+
+for (const surface of ["Hub", "CRM"]) {
   for (const mode of modes) {
     const tag = `${surface}-${mode.width}-${mode.theme}-${mode.motion}-${mode.scenario}`;
+
     test(`synthetic gift operations preserve financial and focus behavior: ${tag}`, async ({
       page,
     }, testInfo) => {
@@ -81,18 +239,16 @@ for (const surface of ["Hub", "CRM"])
         colorScheme: mode.theme,
         reducedMotion: mode.motion,
       });
-      const errors: string[] = [],
-        blocked: string[] = [];
-      const posts: Array<{
-        sourceSurface: string;
-        expectedRevision: string;
-        payload: { amount: number };
-        idempotencyKey: string;
-      }> = [];
+
+      const errors: string[] = [];
+      const blocked: string[] = [];
+      const posts: ActionPost[] = [];
+
       let actionSent = false;
-      const rereadAfterFailure = Promise.withResolvers<void>();
+      const rereadAfterFailure = createDeferred();
       page.on("pageerror", (error) => errors.push(error.message));
       const detailAnswer = makeDetailPayload(id, "Synthetic Donor");
+
       const detail: typeof detailAnswer.contribution = {
         ...detailAnswer.contribution,
         stagedGift: {
@@ -120,33 +276,46 @@ for (const surface of ["Hub", "CRM"])
           },
         ],
       };
+
       await page.route("**/*", async (route) => {
-        const request = route.request(),
-          url = new URL(request.url());
+        const request = route.request();
+        const url = new URL(request.url());
+
         if (url.hostname !== "localhost") {
           blocked.push(request.url());
-          return route.abort();
+          await route.abort();
+
+          return;
         }
+
         if (url.pathname.endsWith("/actions")) {
-          const body = request.postDataJSON();
+          const body = actionPostSchema.parse(request.postDataJSON());
           posts.push(body);
           actionSent = true;
-          if (mode.scenario === "failure")
-            return route.fulfill({
+
+          if (mode.scenario === "failure") {
+            await route.fulfill({
               status: posts.length === 1 ? 500 : 422,
               json: {
                 error: "Synthetic provider failure",
                 requestId: "req-action-fixture",
               },
             });
+
+            return;
+          }
+
           if (mode.scenario === "stale") {
             detail.revision = "2026-05-26T00:00:00.000Z#1";
-            return route.fulfill({
+            await route.fulfill({
               status: 409,
               json: { error: "Gift changed during editing" },
             });
+
+            return;
           }
-          return route.fulfill({
+
+          await route.fulfill({
             json: {
               requestId: "req-action-fixture",
               result: {
@@ -163,35 +332,54 @@ for (const surface of ["Hub", "CRM"])
               },
             },
           });
+
+          return;
         }
+
         if (url.pathname.startsWith("/api/admin/contribution-operations/")) {
-          if (actionSent && mode.scenario === "failure")
+          if (actionSent && mode.scenario === "failure") {
             await rereadAfterFailure.promise;
-          if (actionSent && mode.scenario === "refresh-failure")
-            return route.fulfill({
+          }
+
+          if (actionSent && mode.scenario === "refresh-failure") {
+            await route.fulfill({
               status: 503,
               json: { error: "Synthetic refresh failure" },
             });
-          return route.fulfill({
+
+            return;
+          }
+
+          await route.fulfill({
             json: { ...detailAnswer, contribution: detail },
           });
+
+          return;
         }
-        if (url.pathname === "/react-cleanup-fixture")
-          return route.fulfill({
+
+        if (url.pathname === "/react-cleanup-fixture") {
+          await route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><html lang="en" class="${mode.theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Core cleanup verification</title></head><body><div id="root"></div></body></html>`,
           });
+
+          return;
+        }
+
         blocked.push(request.url());
-        return route.abort();
+        await route.abort();
       });
+
       try {
         await page.goto("http://localhost:48329/react-cleanup-fixture");
-        await page.addStyleTag({ content: css });
-        await page.addScriptTag({ content: javascript });
+        await page.addStyleTag({ content: bundleState.css });
+        await page.addScriptTag({ content: bundleState.javascript });
+
         const opener = page.getByRole("button", {
           name: `Open ${surface} gift`,
           exact: true,
         });
+
         await expect(opener).toBeVisible();
         await opener.focus();
         await page.keyboard.press("Enter");
@@ -217,17 +405,9 @@ for (const surface of ["Hub", "CRM"])
           .getByLabel("Reason", { exact: true })
           .fill("Synthetic verification refund");
         await dialog.getByRole("checkbox").check();
-        if (mode.scenario === "success") {
-          await waitForOverlayOpen(dialog);
-          const axe = await new AxeBuilder({ page })
-            .include('[role="dialog"]')
-            .analyze();
-          expect(axe.violations).toEqual([]);
-          await page.screenshot({
-            path: testInfo.outputPath(`${tag}.png`),
-            fullPage: true,
-          });
-        }
+
+        await runSuccessDialogChecks(page, dialog, mode, tag, testInfo);
+
         await dialog
           .getByRole("button", { name: "Refund gift", exact: true })
           .click();
@@ -237,80 +417,30 @@ for (const surface of ["Hub", "CRM"])
         );
         expect(posts[0].expectedRevision).toBe("2026-05-26T00:00:00.000Z#0");
         expect(posts[0].payload.amount).toBe(5000);
-        expect(typeof posts[0].idempotencyKey).toBe("string");
-        if (mode.scenario === "failure") {
-          const retry = dialog.getByRole("button", {
-            name: "Retry",
-            exact: true,
-          });
-          await expect(
-            dialog.getByText("Refund may have been sent", { exact: true }),
-          ).toBeVisible();
-          await expect(retry).toBeDisabled();
-          rereadAfterFailure.resolve();
-          await expect(retry).toBeEnabled();
-          await retry.click();
-          await expect.poll(() => posts.length).toBe(2);
-          expect(posts[1]).toEqual(posts[0]);
-          await expect(
-            dialog.getByText("Synthetic provider failure", { exact: true }),
-          ).toBeVisible();
-          await expect(amount).toHaveValue("50");
-          await expect(
-            dialog.getByRole("button", { name: "Retry", exact: true }),
-          ).toBeEnabled();
-        } else if (mode.scenario === "stale") {
-          await expect(
-            dialog.getByRole("button", {
-              name: "Reload latest gift",
-              exact: true,
-            }),
-          ).toBeVisible();
-          await expect(amount).toHaveValue("50");
-          await expect(
-            dialog.getByRole("button", { name: "Refund gift", exact: true }),
-          ).toHaveCount(0);
-        } else {
-          await expect(
-            dialog.getByTestId("operation-result-panel"),
-          ).toBeVisible();
-          await expect(
-            dialog.getByText("Operation completed.", { exact: true }),
-          ).toBeVisible();
-          if (mode.scenario === "refresh-failure")
-            await expect(
-              dialog
-                .getByText(/refresh|reload/i)
-                .filter({ hasText: /fail|could not|unavailable/i })
-                .first(),
-            ).toBeVisible();
-          await dialog
-            .getByRole("button", {
-              name: "Close operation result",
-              exact: true,
-            })
-            .click();
-          await expect(page.getByTestId("operation-result-panel")).toHaveCount(
-            0,
-          );
-        }
+        expect(posts[0].idempotencyKey).toEqual(expect.any(String));
+
+        await verifyRefundOutcome(
+          page,
+          dialog,
+          amount,
+          mode,
+          posts,
+          rereadAfterFailure.resolve,
+        );
+
         await page.keyboard.press("Escape");
-        if (await page.getByRole("dialog").count())
-          await page.keyboard.press("Escape");
+        await closeRemainingDialog(page);
+
         await expect(opener).toBeFocused();
         expect(errors).toEqual([]);
         expect(blocked).toEqual([]);
+
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,
         );
+
         expect(overflow).toBe(false);
-        if (mode.motion === "reduce") {
-          const transform = await page
-            .locator(".payload-admin-wrapper")
-            .first()
-            .evaluate((e) => getComputedStyle(e).transform);
-          expect(transform).toBe("none");
-        }
+        await verifyReducedMotionTransform(page, mode);
       } finally {
         rereadAfterFailure.resolve();
         await testInfo.attach("synthetic-operation-evidence", {
@@ -320,30 +450,39 @@ for (const surface of ["Hub", "CRM"])
       }
     });
   }
+}
 
 test("posted approval shows the stored decision even when another approver won", async ({
   page,
 }) => {
   const requestId = "10000000-0000-4000-8000-000000000099";
   let status = "pending";
+  const patchPayloads: z.infer<typeof postedChangePatchSchema>[] = [];
+
   await page.route("**/*", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname === "/react-cleanup-fixture")
-      return route.fulfill({
+
+    if (pathname === "/react-cleanup-fixture") {
+      await route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
+
+      return;
+    }
+
     if (pathname === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "PATCH") {
-        expect(route.request().postDataJSON()).toMatchObject({
-          requestId,
-          decision: "approve",
-          confirmed: true,
-        });
+        patchPayloads.push(
+          postedChangePatchSchema.parse(route.request().postDataJSON()),
+        );
         status = "refused";
-        return route.fulfill({ json: { id: requestId, status } });
+        await route.fulfill({ json: { id: requestId, status } });
+
+        return;
       }
-      return route.fulfill({
+
+      await route.fulfill({
         json: {
           giftId: id,
           currency: "USD",
@@ -364,9 +503,12 @@ test("posted approval shows the stored decision even when another approver won",
           ],
         },
       });
+
+      return;
     }
-    if (pathname.startsWith("/api/admin/contribution-operations/"))
-      return route.fulfill({
+
+    if (pathname.startsWith("/api/admin/contribution-operations/")) {
+      await route.fulfill({
         json: {
           requestId: "req-posted-detail",
           contribution: {
@@ -376,11 +518,15 @@ test("posted approval shows the stored decision even when another approver won",
           },
         },
       });
-    return route.abort();
+
+      return;
+    }
+
+    await route.abort();
   });
   await page.goto("http://localhost:48329/react-cleanup-fixture");
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: javascript });
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
   await page.getByRole("button", { name: "Open Hub gift" }).click();
   const section = page.getByRole("region", { name: "Posted gift requests" });
   await expect(section.getByText("Awaiting a decision.")).toBeVisible();
@@ -393,24 +539,43 @@ test("posted approval shows the stored decision even when another approver won",
   await expect(
     section.getByText("Request refused. Gift unchanged."),
   ).toBeVisible();
+  expect(patchPayloads).toEqual([
+    expect.objectContaining({
+      requestId,
+      decision: "approve",
+      confirmed: true,
+    }),
+  ]);
 });
+
 test("applies the reviewed posted amount from the contribution detail", async ({
   page,
 }) => {
-  const commands: Array<Record<string, unknown>> = [];
+  const commands: z.infer<typeof postedChangeCommandSchema>[] = [];
+
   await page.route("**/*", async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === "/react-cleanup-fixture")
-      return route.fulfill({
+    const pathname = new URL(route.request().url()).pathname;
+
+    if (pathname === "/react-cleanup-fixture") {
+      await route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
-    if (path === "/api/admin/contribution-operations/posted-changes") {
+
+      return;
+    }
+
+    if (pathname === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "POST") {
-        commands.push(route.request().postDataJSON());
-        return route.fulfill({ json: { id, status: "applied" } });
+        commands.push(
+          postedChangeCommandSchema.parse(route.request().postDataJSON()),
+        );
+        await route.fulfill({ json: { id, status: "applied" } });
+
+        return;
       }
-      return route.fulfill({
+
+      await route.fulfill({
         json: {
           giftId: id,
           currency: "usd",
@@ -424,9 +589,12 @@ test("applies the reviewed posted amount from the contribution detail", async ({
           requests: [],
         },
       });
+
+      return;
     }
-    if (path.startsWith("/api/admin/contribution-operations/"))
-      return route.fulfill({
+
+    if (pathname.startsWith("/api/admin/contribution-operations/")) {
+      await route.fulfill({
         json: {
           requestId: "req-posted-detail",
           contribution: {
@@ -436,11 +604,15 @@ test("applies the reviewed posted amount from the contribution detail", async ({
           },
         },
       });
-    return route.abort();
+
+      return;
+    }
+
+    await route.abort();
   });
   await page.goto("http://localhost:48329/react-cleanup-fixture");
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: javascript });
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
   await page.getByRole("button", { name: "Open Hub gift" }).click();
   const panel = page.getByRole("region", { name: "Posted gift requests" });
   await panel.getByLabel("Amount in cents").fill("1250");

@@ -4,8 +4,8 @@ import {
   buildReceiptIdentitySnapshot,
   isIdentityPrivilegedScope,
   projectGiftForViewer,
-  type RawGiftForView,
 } from "../../src/public-giving";
+import type { RawGiftForView } from "../../src/public-giving";
 
 /**
  * Public-giving WIRING — gift anonymity redaction projection.
@@ -49,73 +49,66 @@ describe("isIdentityPrivilegedScope", () => {
 
 describe("projectGiftForViewer — public / missionary scopes", () => {
   it("redacts an anonymous gift to 'Anonymous' for the public scope, with no PII", () => {
-    const view = projectGiftForViewer(
-      anonymousGift,
-      "public",
-    ) as unknown as Record<string, unknown>;
-    expect(view.donorDisplay).toBe("Anonymous");
-    expect(view.amount).toBe(250);
-    expect(view.designationLabel).toBe("Water Project");
+    const view = projectGiftForViewer(anonymousGift, "public");
+
+    expect(view).toMatchObject({
+      donorDisplay: "Anonymous",
+      amount: 250,
+      designationLabel: "Water Project",
+    });
     // No PII may reach a public viewer.
-    expect(view.donorEmail).toBeUndefined();
-    expect(view.donorFirstName).toBeUndefined();
-    expect(view.donorLastName).toBeUndefined();
+    expect(view).not.toHaveProperty("donorEmail");
+    expect(view).not.toHaveProperty("donorFirstName");
+    expect(view).not.toHaveProperty("donorLastName");
     expect(JSON.stringify(view)).not.toContain("dana@example.com");
     expect(JSON.stringify(view)).not.toContain("Ortiz");
   });
 
   it("redacts an anonymous gift for the missionary scope too", () => {
-    const view = projectGiftForViewer(
-      anonymousGift,
-      "missionary",
-    ) as unknown as Record<string, unknown>;
-    expect(view.donorDisplay).toBe("Anonymous");
-    expect(view.donorEmail).toBeUndefined();
+    const view = projectGiftForViewer(anonymousGift, "missionary");
+
+    expect(view).toMatchObject({ donorDisplay: "Anonymous" });
+    expect(view).not.toHaveProperty("donorEmail");
   });
 
   it("shows a named gift's display name but NEVER the email to public/missionary", () => {
-    const pub = projectGiftForViewer(namedGift, "public") as unknown as Record<
-      string,
-      unknown
-    >;
-    expect(pub.donorDisplay).toBe("Dana Ortiz");
-    expect(pub.donorEmail).toBeUndefined();
+    const pub = projectGiftForViewer(namedGift, "public");
+
+    expect(pub).toMatchObject({ donorDisplay: "Dana Ortiz" });
+    expect(pub).not.toHaveProperty("donorEmail");
     expect(JSON.stringify(pub)).not.toContain("dana@example.com");
   });
 });
 
 describe("projectGiftForViewer — admin / finance scopes", () => {
   it("shows the REAL identity to admin even when the gift is anonymous", () => {
-    const view = projectGiftForViewer(
-      anonymousGift,
-      "admin",
-    ) as unknown as Record<string, unknown>;
-    expect(view.donorEmail).toBe("dana@example.com");
-    expect(view.donorName).toBe("Dana Ortiz");
-    expect(view.isAnonymous).toBe(true);
+    const view = projectGiftForViewer(anonymousGift, "admin");
+
+    expect(view).toMatchObject({
+      donorEmail: "dana@example.com",
+      donorName: "Dana Ortiz",
+      isAnonymous: true,
+    });
   });
 
   it("shows the real identity to finance for reconciliation/audit", () => {
-    const view = projectGiftForViewer(
-      anonymousGift,
-      "finance",
-    ) as unknown as Record<string, unknown>;
-    expect(view.donorEmail).toBe("dana@example.com");
+    const view = projectGiftForViewer(anonymousGift, "finance");
+
+    expect(view).toMatchObject({ donorEmail: "dana@example.com" });
   });
 });
 
 describe("projectGiftForViewer — anonymity fails CLOSED", () => {
   it("redacts to 'Anonymous' when the anonymity flag is missing/null (never leak a name)", () => {
-    // Simulate the unmigrated `is_anonymous` column arriving as null/undefined.
-    const flagless = {
+    const flagless: RawGiftForView = {
       ...namedGift,
-      isAnonymous: null as unknown as boolean,
+      // @ts-expect-error Legacy rows with a null flag must never disclose a donor name.
+      isAnonymous: null,
     };
-    const pub = projectGiftForViewer(flagless, "public") as unknown as Record<
-      string,
-      unknown
-    >;
-    expect(pub.donorDisplay).toBe("Anonymous");
+
+    const pub = projectGiftForViewer(flagless, "public");
+
+    expect(pub).toMatchObject({ donorDisplay: "Anonymous" });
     expect(JSON.stringify(pub)).not.toContain("Ortiz");
   });
 });
@@ -123,23 +116,19 @@ describe("projectGiftForViewer — anonymity fails CLOSED", () => {
 describe("projectGiftForViewer — finance/admin money precision", () => {
   it("gives finance/admin EXACT cents (no floored dollars) for reconciliation", () => {
     const gift: RawGiftForView = { ...namedGift, amountCents: 999 }; // $9.99
-    const view = projectGiftForViewer(gift, "finance") as unknown as Record<
-      string,
-      unknown
-    >;
-    expect(view.amountCents).toBe(999);
+
+    const view = projectGiftForViewer(gift, "finance");
+
+    expect(view).toMatchObject({ amountCents: 999 });
     expect(view.amount).toBeCloseTo(9.99, 2);
   });
 
   it("preserves missing privileged amount data instead of coercing it to zero", () => {
     const gift: RawGiftForView = { ...namedGift, amountCents: null };
-    const view = projectGiftForViewer(gift, "finance") as unknown as Record<
-      string,
-      unknown
-    >;
 
-    expect(view.amountCents).toBeNull();
-    expect(view.amount).toBeNull();
+    const view = projectGiftForViewer(gift, "finance");
+
+    expect(view).toMatchObject({ amountCents: null, amount: null });
   });
 });
 

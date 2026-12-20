@@ -1,25 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react", async (importOriginal) => {
-  const react = await importOriginal<typeof import("react")>();
-  return { ...react, useSyncExternalStore: vi.fn(react.useSyncExternalStore) };
-});
+declare const jsdom: {
+  readonly cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    reloadDocument,
-    loadDocument: vi.fn(),
-  }),
-);
+const reloadDocument = vi.fn();
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SIGNAL_A = "session-a-signal-000001";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TENANT,
@@ -27,19 +19,40 @@ const SCOPE = {
   addressPrefix: `/${TENANT}`,
   sessionSignal: SIGNAL_A,
 };
+
 const SIGNAL = "asym-session";
 
 function signalFor(value: string | null) {
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
-  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
+
+  if (value !== null) {
+    jsdom.cookieJar.setCookieSync(`${SIGNAL}=${value}; path=/`, document.URL);
+  }
 }
 
-const fetchMock = vi.fn(async () => Response.json({}));
+const fetchMock = vi.fn<typeof fetch>(async () => {
+  throw new Error("A retired document must not send a request");
+});
+
 let errors: unknown[][] = [];
 
 beforeEach(() => {
-  vi.mocked(useSyncExternalStore).mockClear();
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   window.sessionStorage.clear();
@@ -56,6 +69,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   signalFor(null);
   window.history.replaceState(null, "", "/");
+
+  if (fetchMock.mock.calls.length > 0) {
+    throw new Error("Unexpected fetch from a retired document");
+  }
 });
 
 describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's scope", () => {
@@ -77,6 +94,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
         rerender = () => setTick((tick) => tick + 1);
         reads.push(mod.getDocumentScope());
         hookReads.push([mod.useDocumentScope(), mod.useFixedDocumentScope()]);
+
         return <p>gifts of the first person</p>;
       }
 
@@ -88,30 +106,33 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect(reads.at(-1)).toEqual(SCOPE);
       expect(screen.getByText("gifts of the first person")).toBeTruthy();
 
-      const [subscribe] = vi.mocked(useSyncExternalStore).mock.calls[0]!;
-      const listener = vi.fn();
-      const unsubscribe = subscribe(listener);
+      const listener = vi.fn<() => void>();
+      const unsubscribe = mod.subscribeRetired(listener);
       signalFor(null);
       act(rerender);
       expect(reads.at(-1)).toBeNull();
       expect.soft(hookReads.at(-1)).toEqual([null, null]);
       expect(listener).not.toHaveBeenCalled();
-      if (restored) signalFor(SIGNAL_A);
+
+      if (restored) {
+        signalFor(SIGNAL_A);
+      }
+
       await act(async () => {
         await Promise.resolve();
       });
-      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledOnce();
       unsubscribe();
 
       expect(
         errors.some((args) =>
-          /Cannot update a component/.test(String(args[0])),
+          String(args[0]).includes("Cannot update a component"),
         ),
       ).toBe(false);
       expect(reads.at(-1)).toBeNull();
       expect(mod.getDocumentScope()).toBeNull();
       expect(screen.queryByText("gifts of the first person")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -119,8 +140,10 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
     signalFor(SIGNAL_A);
     vi.resetModules();
     const mod = await import("../../../../packages/database/document-scope");
+
     const { ownApiFetch } =
       await import("../../../../packages/database/own-api");
+
     render(
       <mod.DocumentScopeProvider scope={SCOPE}>
         gifts
@@ -138,7 +161,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
         "retired",
       );
     });
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a request about to be sent after a sign-out elsewhere is still never sent (JR1)", async () => {

@@ -18,25 +18,30 @@ describe("Eve declared specialist runtime", () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
+
     expect(specialistDirectories).toEqual([...EVE_SPECIALIST_IDS].sort());
 
     for (const specialistId of EVE_SPECIALIST_IDS) {
       const specialistRoot = path.join(agentRoot, "subagents", specialistId);
+
       const agent = await readFile(
         path.join(specialistRoot, "agent.ts"),
-        "utf8",
+        "utf-8",
       );
+
       const instructions = await readFile(
         path.join(specialistRoot, "instructions.md"),
-        "utf8",
+        "utf-8",
       );
+
       const sharedContext = await readFile(
         path.join(specialistRoot, "tools/shared_context.ts"),
-        "utf8",
+        "utf-8",
       );
+
       const budgetHook = await readFile(
         path.join(specialistRoot, "hooks/budget.ts"),
-        "utf8",
+        "utf-8",
       );
 
       expect(agent).toContain(`createEveSpecialistAgent("${specialistId}")`);
@@ -46,19 +51,21 @@ describe("Eve declared specialist runtime", () => {
         `createEveSharedContextTool("${specialistId}")`,
       );
       expect(budgetHook).toContain("specialist-budget-hook");
+
       for (const disabledTool of [
         "bash",
         "write_file",
         "web_fetch",
         "web_search",
       ]) {
-        expect(
-          await readFile(
+        await expect(
+          readFile(
             path.join(specialistRoot, `tools/${disabledTool}.ts`),
-            "utf8",
+            "utf-8",
           ),
-        ).toContain("disableTool");
+        ).resolves.toContain("disableTool");
       }
+
       await expect(
         readdir(path.join(specialistRoot, "subagents")),
       ).rejects.toMatchObject({ code: "ENOENT" });
@@ -67,21 +74,21 @@ describe("Eve declared specialist runtime", () => {
 
   it("records the confirmed design brief and keeps production selection policy-owned", async () => {
     const [brief, factory, resolver, sharedContextTool] = await Promise.all([
-      readFile(path.join(agentRoot, "EVE-BRIEF.md"), "utf8"),
-      readFile(path.join(agentRoot, "lib/specialist-agent.ts"), "utf8"),
+      readFile(path.join(agentRoot, "EVE-BRIEF.md"), "utf-8"),
+      readFile(path.join(agentRoot, "lib/specialist-agent.ts"), "utf-8"),
       readFile(
         path.join(
           root,
           "packages/eve-runtime/src/specialists/runtime-policy.ts",
         ),
-        "utf8",
+        "utf-8",
       ),
       readFile(
         path.join(
           root,
           "packages/eve-runtime/src/specialists/shared-context-tool.ts",
         ),
-        "utf8",
+        "utf-8",
       ),
     ]);
 

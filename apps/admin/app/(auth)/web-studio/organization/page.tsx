@@ -17,6 +17,7 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import type { ComponentProps } from "react";
 
 import {
   chooseWebStudioOrganization,
@@ -30,6 +31,87 @@ export const metadata: Metadata = { title: "Choose an organization" };
 type WebStudioOrganizationPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
+
+function first(value: string | string[] | undefined): string | null {
+  return (Array.isArray(value) ? value[0] : value) ?? null;
+}
+
+async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
+  // Request time first: the session read below must never run while the
+  // static shell is prerendered.
+  await connection();
+  const params = await searchParams;
+  const next = safeWebStudioNext(first(params.next));
+  const choices = await loadWebStudioOrganizationChoices();
+
+  if (choices.kind === "signed_out") {
+    // Back to this choice, and then to the page, once signed in.
+    return await redirectInTenant(
+      `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
+    );
+  }
+
+  if (choices.kind === "unavailable") {
+    return await bindSignedInDocument(
+      <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
+        <div className="w-full max-w-md">
+          <Alert variant="destructive">
+            <AlertTitle>Your organizations didn’t load</AlertTitle>
+            <AlertDescription>
+              Reload the page to try again. Web Studio opens once it knows which
+              organization you work in.
+            </AlertDescription>
+          </Alert>
+        </div>
+      </main>,
+    );
+  }
+
+  if (choices.organizations.length === 0) {
+    return await redirectInTenant("/no-access");
+  }
+
+  // A link from Mission Control named this organization, and Web Studio
+  // works in another or in none yet (JC3): offered first, and said why. Only
+  // one the person holds a staff row in; the link chose nothing.
+  const cameFrom = isServeUnderPathsEnabled()
+    ? undefined
+    : choices.organizations.find(
+        (organization) =>
+          organization.tenantId === first(params[WEB_STUDIO_FROM_PARAM]),
+      );
+
+  const organizations = cameFrom
+    ? [cameFrom, ...choices.organizations.filter((o) => o !== cameFrom)]
+    : choices.organizations;
+
+  // The action refused the last choice (council C11).
+  const refused = first(params[WEB_STUDIO_REFUSED_PARAM]) === "1";
+
+  const choose: NonNullable<
+    ComponentProps<typeof OrganizationChooser>["choose"]
+  > = isServeUnderPathsEnabled()
+    ? {
+        loadAction: chooseWebStudioOrganizationToLoad,
+        next,
+        refused,
+      }
+    : {
+        action: chooseWebStudioOrganization,
+        next,
+        refused,
+      };
+
+  if (cameFrom) {
+    choose.cameFrom = cameFrom.name;
+  }
+
+  // Shown even with one option: a person whose earlier choice no longer
+  // holds confirms the one that is left, so nothing is ever picked for them.
+  return await bindSignedInDocument(
+    <OrganizationChooser organizations={organizations} choose={choose} />,
+  );
+}
 
 /**
  * The organization choice inside Web Studio (plan 5.2, "One stated exception:
@@ -49,68 +131,5 @@ export default function WebStudioOrganizationPage({
     >
       <Choices searchParams={searchParams} />
     </Suspense>
-  );
-}
-
-function first(value: string | string[] | undefined): string | null {
-  return (Array.isArray(value) ? value[0] : value) ?? null;
-}
-
-async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
-  // Request time first: the session read below must never run while the
-  // static shell is prerendered.
-  await connection();
-  const params = await searchParams;
-  const next = safeWebStudioNext(first(params.next));
-  const choices = await loadWebStudioOrganizationChoices();
-  if (choices.kind === "signed_out") {
-    // Back to this choice, and then to the page, once signed in.
-    return redirectInTenant(
-      `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
-    );
-  }
-  if (choices.kind === "unavailable") {
-    return bindSignedInDocument(
-      <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
-        <div className="w-full max-w-md">
-          <Alert variant="destructive">
-            <AlertTitle>Your organizations didn’t load</AlertTitle>
-            <AlertDescription>
-              Reload the page to try again. Web Studio opens once it knows which
-              organization you work in.
-            </AlertDescription>
-          </Alert>
-        </div>
-      </main>,
-    );
-  }
-  if (choices.organizations.length === 0) return redirectInTenant("/no-access");
-  // A link from Mission Control named this organization, and Web Studio
-  // works in another or in none yet (JC3): offered first, and said why. Only
-  // one the person holds a staff row in; the link chose nothing.
-  const cameFrom = isServeUnderPathsEnabled()
-    ? undefined
-    : choices.organizations.find(
-        (organization) =>
-          organization.tenantId === first(params[WEB_STUDIO_FROM_PARAM]),
-      );
-  const organizations = cameFrom
-    ? [cameFrom, ...choices.organizations.filter((o) => o !== cameFrom)]
-    : choices.organizations;
-  // Shown even with one option: a person whose earlier choice no longer
-  // holds confirms the one that is left, so nothing is ever picked for them.
-  return bindSignedInDocument(
-    <OrganizationChooser
-      organizations={organizations}
-      choose={{
-        ...(isServeUnderPathsEnabled()
-          ? { loadAction: chooseWebStudioOrganizationToLoad }
-          : { action: chooseWebStudioOrganization }),
-        next,
-        // The action refused the last choice (council C11).
-        refused: first(params[WEB_STUDIO_REFUSED_PARAM]) === "1",
-        ...(cameFrom ? { cameFrom: cameFrom.name } : {}),
-      }}
-    />,
   );
 }

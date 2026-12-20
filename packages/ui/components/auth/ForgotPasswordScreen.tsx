@@ -6,6 +6,8 @@ import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { KeyRound, Mail } from "lucide-react";
 import * as React from "react";
 
+import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
   AuthCard,
@@ -54,38 +56,48 @@ export function ForgotPasswordScreen({
     } else if (!sentTo && previousReceipt.current) {
       inputRef.current?.focus();
     }
+
     previousReceipt.current = sentTo;
   }, [sentTo]);
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submissionInFlight.current) return;
+
+    if (submissionInFlight.current) {
+      return;
+    }
+
     submissionInFlight.current = true;
+
     if (document.activeElement === submitRef.current) {
       inputRef.current?.focus({ preventScroll: true });
     }
+
     setIsSubmitting(true);
     setError(null);
     setSentTo(null);
 
     try {
       const address = email.trim().toLowerCase();
+
       const response = await ownApiFetch("/api/auth/recovery", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: address }),
       });
+
       if (response.ok) {
         setSentTo(address);
+
         return;
       }
-      const { body } = await readJsonBody<{
-        code?: unknown;
-        error?: unknown;
-      }>(response);
+
+      const { body } = await readJsonBody(response);
+
       setError(
-        body?.code === "RECOVERY_MAIL_UNAVAILABLE" &&
-          typeof body.error === "string"
+        hasCodeText(body) &&
+          body.code === "RECOVERY_MAIL_UNAVAILABLE" &&
+          hasErrorText(body)
           ? body.error
           : REQUEST_FAILED_MESSAGE,
       );
@@ -131,7 +143,12 @@ export function ForgotPasswordScreen({
               </AuthButton>
             </>
           ) : (
-            <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                runDetached(handleSubmit(event));
+              }}
+            >
               <div className="flex flex-col gap-2">
                 <AuthLabel htmlFor={emailId}>Email</AuthLabel>
                 <AuthInput
@@ -163,7 +180,7 @@ export function ForgotPasswordScreen({
           <p className="text-center text-sm text-muted-foreground">
             <Link
               href={loginHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
+              className="inline-flex items-center font-medium text-foreground underline-offset-4 hover:underline"
             >
               Back to sign in
             </Link>

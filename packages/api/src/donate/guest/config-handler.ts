@@ -1,7 +1,9 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
-import { noDonorAccount, type GuestActor } from "./intake-handler";
+import { noDonorAccount } from "./intake-handler";
+import type { GuestActor } from "./intake-handler";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"
@@ -10,7 +12,7 @@ export type GivingConfigCommand =
 
 export type GivingConfigRpc = (
   fn: GivingConfigCommand,
-  args: Record<string, unknown>,
+  args: JsonObject,
   signal?: AbortSignal,
 ) => Promise<{
   data: unknown;
@@ -44,20 +46,28 @@ const bodySchema = z.object({
     .max(99),
   surface: z.enum(["website", "donor_account"]).default("website"),
   sourceSiteId: z.string().max(100).nullish(),
-  key: z.unknown().optional(),
-  returnHost: z.unknown().optional(),
+  key: z.json().optional(),
+  returnHost: z.json().optional(),
 });
 
-const heldKeyOf = (key: unknown) =>
-  typeof key === "string" && key.length >= 1 && key.length <= 200 ? key : null;
+const heldKeySchema = z.string().min(1).max(200);
+
+const heldKeyOf = (key: Json | undefined) => {
+  const parsed = heldKeySchema.safeParse(key);
+
+  return parsed.success ? parsed.data : null;
+};
 
 const HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-const returnHostOf = (host: unknown) =>
-  typeof host === "string" && host.length <= 253 && HOST.test(host)
-    ? host
-    : null;
+const returnHostSchema = z.string().max(253).regex(HOST);
+
+const returnHostOf = (host: Json | undefined) => {
+  const parsed = returnHostSchema.safeParse(host);
+
+  return parsed.success ? parsed.data : null;
+};
 
 const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
@@ -88,7 +98,7 @@ type ConfigRow = z.infer<typeof configRowSchema>;
 
 export type GivingTarget = { fund_id: string } | { missionary_id: string };
 
-export type OpenGiving = { publishableKey: string; rpc: GivingConfigRpc };
+export type OpenGiving = { publishableKey: string; call: GivingConfigRpc };
 
 export type GivingConfig = {
   publishableKey: string;
@@ -109,6 +119,7 @@ export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
   let enabled: boolean;
   let publishableKey: string | undefined;
   let rpc: GivingConfigRpc | null;
+
   try {
     enabled = deps.enabled();
     publishableKey = enabled ? deps.publishableKey()?.trim() : undefined;
@@ -116,11 +127,20 @@ export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
   } catch {
     return null;
   }
-  if (!enabled) return null;
-  if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey))
+
+  if (!enabled) {
     return null;
-  if (!rpc) return null;
-  return { publishableKey, rpc };
+  }
+
+  if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey)) {
+    return null;
+  }
+
+  if (!rpc) {
+    return null;
+  }
+
+  return { publishableKey, call: rpc };
 }
 
 export async function askGivingConfig(
@@ -139,117 +159,188 @@ export async function askGivingConfig(
     p_surface: question.surface,
     p_source_site: question.sourceSiteId,
   };
+
   let answer: Awaited<ReturnType<GivingConfigRpc>>;
+
   try {
     answer = await (question.signal
-      ? open.rpc("checkout_giving_config", args, question.signal)
-      : open.rpc("checkout_giving_config", args));
+      ? open.call("checkout_giving_config", args, question.signal)
+      : open.call("checkout_giving_config", args));
   } catch {
     return null;
   }
-  if (answer.error) return null;
+
+  if (answer.error) {
+    return null;
+  }
+
   const rows = rowsSchema.safeParse(answer.data);
-  if (!rows.success) return null;
+
+  if (!rows.success) {
+    return null;
+  }
+
   return configOf(open.publishableKey, rows.data[0]);
 }
 
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
     const open = openGiving(deps);
-    if (!open) return unavailable();
+
+    if (!open) {
+      return unavailable();
+    }
+
     const host = request.headers.get("host")?.trim();
-    if (!host) return unavailable();
+
+    if (!host) {
+      return unavailable();
+    }
 
     let raw: unknown;
+
     try {
       raw = await request.json();
     } catch {
       return unavailable();
     }
+
     const parsed = bodySchema.safeParse(raw);
-    if (!parsed.success) return unavailable();
+
+    if (!parsed.success) {
+      return unavailable();
+    }
+
     const targets = parsed.data.targets.map((target): GivingTarget =>
       target.fundId
         ? { fund_id: target.fundId }
         : { missionary_id: target.missionaryId ?? "" },
     );
+
     const sourceSite =
       parsed.data.sourceSiteId && UUID.test(parsed.data.sourceSiteId)
         ? parsed.data.sourceSiteId
         : null;
 
+    const configured = (value: GivingConfig) => {
+      const response = Response.json(value);
+
+      response.headers.set(
+        "X-Asym-Monthly-Start",
+        new Date().toISOString().slice(0, 10),
+      );
+
+      return response;
+    };
+
     if (isOrganizationNameRequest(request)) {
-      if (parsed.data.surface === "donor_account") return unavailable();
+      if (parsed.data.surface === "donor_account") {
+        return unavailable();
+      }
+
       const config = await askGivingConfig(open, {
         host,
         targets,
         surface: "website",
         sourceSiteId: sourceSite,
       });
-      return config ? Response.json(config) : unavailable();
+
+      return config ? configured(config) : unavailable();
     }
 
-    if (parsed.data.surface !== "donor_account") return unavailable();
+    if (parsed.data.surface !== "donor_account") {
+      return unavailable();
+    }
 
     let actor: GuestActor | null;
+
     try {
       actor = (await deps.resolveActor?.(request)) ?? null;
     } catch {
       return unavailable();
     }
-    if (!actor)
-      return Response.json({ error: "sign_in_required" }, { status: 401 });
 
-    const first = parsed.data.targets[0]!;
+    if (!actor) {
+      return Response.json({ error: "sign_in_required" }, { status: 401 });
+    }
+
+    const first = parsed.data.targets.at(0);
+
+    if (!first) {
+      return unavailable();
+    }
+
     const wrapper: GivingConfigCommand = first.fundId
       ? "signed_in_gift_for_fund"
       : "signed_in_gift_for_worker";
-    const anchor = first.fundId
+
+    const anchor: JsonObject = first.fundId
       ? { p_fund_id: first.fundId }
-      : { p_missionary_id: first.missionaryId };
+      : { p_missionary_id: first.missionaryId ?? null };
+
     const heldKey = heldKeyOf(parsed.data.key);
     const returnHost = returnHostOf(parsed.data.returnHost);
+
     const step = async (name: string) => {
       try {
-        return await open.rpc(wrapper, {
+        const requestPayload: JsonObject = {
+          host,
+          actor,
+          targets,
+          source_site: sourceSite,
+        };
+
+        if (name === "config" && heldKey) {
+          requestPayload.key = heldKey;
+        }
+
+        if (name === "config" && returnHost) {
+          requestPayload.return_host = returnHost;
+        }
+
+        return await open.call(wrapper, {
           ...anchor,
           p_step: name,
-          p_request: {
-            host,
-            actor,
-            targets,
-            source_site: sourceSite,
-            ...(name === "config" && heldKey ? { key: heldKey } : {}),
-            ...(name === "config" && returnHost
-              ? { return_host: returnHost }
-              : {}),
-          },
+          p_request: requestPayload,
         });
       } catch {
         return { data: null, error: { message: "rpc_failed" } };
       }
     };
+
     const answer = await step("config");
+
     if (
       answer.error?.code === "42501" &&
       answer.error.message === "donor_assignment_required"
-    )
+    ) {
       return noDonorAccount(await step("guest_way"));
-    if (answer.error) return unavailable();
+    }
+
+    if (answer.error) {
+      return unavailable();
+    }
+
     const row = configRowSchema.safeParse(answer.data);
-    return row.success
-      ? Response.json({
-          ...configOf(open.publishableKey, row.data),
-          ...(row.data.verified_held_key
-            ? {
-                verifiedHeldKey: row.data.verified_held_key,
-                actorUserId: actor.user_id,
-              }
-            : {}),
-          ...(row.data.needs_legal_name !== undefined
-            ? { needsLegalName: row.data.needs_legal_name }
-            : {}),
-        })
-      : unavailable();
+
+    if (!row.success) {
+      return unavailable();
+    }
+
+    const responseBody: GivingConfig & {
+      verifiedHeldKey?: string;
+      actorUserId?: string;
+    } = configOf(open.publishableKey, row.data);
+
+    if (row.data.verified_held_key) {
+      responseBody.verifiedHeldKey = row.data.verified_held_key;
+      responseBody.actorUserId = actor.user_id;
+    }
+
+    if (row.data.needs_legal_name !== undefined) {
+      responseBody.needsLegalName = row.data.needs_legal_name;
+    }
+
+    return configured(responseBody);
   };
 }

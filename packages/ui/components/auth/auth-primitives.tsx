@@ -54,6 +54,7 @@ export const AuthButton = React.forwardRef<
     // second call via submissionInFlight; native disabled is the HTML lock.
     const focusableWhenDisabled = loading && type !== "submit";
     const buttonVariant = AUTH_BUTTON_VARIANT[variant ?? "primary"];
+
     return (
       <Button
         ref={ref}
@@ -66,17 +67,23 @@ export const AuthButton = React.forwardRef<
         aria-labelledby={ariaLabelledBy ?? (ariaLabel ? undefined : labelId)}
         {...props}
       >
-        {loading !== undefined ? (
-          <Loader2
-            aria-hidden="true"
-            className={loading ? "animate-spin" : "invisible"}
-          />
-        ) : null}
-        <span id={labelId}>{children}</span>
+        <span
+          id={labelId}
+          className={cn("relative", loading !== undefined && "px-6")}
+        >
+          {loading && (
+            <Loader2
+              aria-hidden="true"
+              className="absolute inset-y-0 start-0 my-auto animate-spin"
+            />
+          )}
+          {children}
+        </span>
       </Button>
     );
   },
 );
+
 AuthButton.displayName = "AuthButton";
 
 /** Full-screen centred frame shared by every sign-in and access screen. */
@@ -84,7 +91,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <main
       data-slot="auth-shell"
-      className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8"
+      className="flex min-h-dvh items-center justify-center bg-muted px-4 py-4 sm:py-8"
     >
       <div className="w-full max-w-md">{children}</div>
     </main>
@@ -98,6 +105,8 @@ export function AuthCard({
   return <Card className={cn("w-full max-w-md", className)} {...props} />;
 }
 
+const DEFAULT_AUTH_MARK_ICON = <LockKeyhole />;
+
 /**
  * The small icon tile above an auth card title. Neutral on purpose: the
  * organization is not known before sign-in, so no initials or logo. Takes an
@@ -105,7 +114,7 @@ export function AuthCard({
  * boundary.
  */
 export function AuthMark({
-  icon = <LockKeyhole />,
+  icon = DEFAULT_AUTH_MARK_ICON,
 }: {
   /** An icon element, e.g. `<KeyRound />`. Sized to 20px. */
   icon?: React.ReactNode;
@@ -137,13 +146,16 @@ export function AuthCardHeader({
 
 export function AuthCardTitle({
   className,
+  children,
   ...props
 }: React.ComponentProps<"h1">) {
   return (
     <h1
       className={cn("text-xl font-semibold tracking-tight", className)}
       {...props}
-    />
+    >
+      {children}
+    </h1>
   );
 }
 
@@ -174,18 +186,33 @@ export function AuthCardContent({
 export const AuthInput = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
->((props, ref) => <Input ref={ref} {...props} />);
+>(({ className, ...props }, ref) => (
+  <Input ref={ref} className={className} {...props} />
+));
+
 AuthInput.displayName = "AuthInput";
 
-export const AuthLabel = React.forwardRef<
-  HTMLLabelElement,
-  React.LabelHTMLAttributes<HTMLLabelElement>
->((props, ref) => <Label ref={ref} {...props} />);
-AuthLabel.displayName = "AuthLabel";
+export function AuthLabel({
+  htmlFor,
+  children,
+  ...props
+}: React.ComponentProps<"label">) {
+  return (
+    <Label htmlFor={htmlFor} {...props}>
+      {children}
+    </Label>
+  );
+}
 
 export function AuthSeparator({ className }: { className?: string }) {
   return <Separator className={className} />;
 }
+
+const AUTH_MESSAGE_VARIANT = {
+  error: "destructive",
+  success: "success",
+  info: "info",
+} as const;
 
 /**
  * An inline result message. Errors interrupt (role="alert"); notices and
@@ -204,13 +231,7 @@ export function AuthMessage({
     <Alert
       id={id}
       role={tone === "error" ? "alert" : "status"}
-      variant={
-        tone === "error"
-          ? "destructive"
-          : tone === "success"
-            ? "success"
-            : "info"
-      }
+      variant={AUTH_MESSAGE_VARIANT[tone]}
     >
       <AlertDescription>{children}</AlertDescription>
     </Alert>
@@ -238,7 +259,7 @@ export function AuthCheckbox({
         id={id}
         checked={checked}
         defaultChecked={defaultChecked}
-        onCheckedChange={(value) => onCheckedChange?.(value === true)}
+        onCheckedChange={(value) => onCheckedChange?.(value)}
         disabled={disabled}
       />
       <Label htmlFor={id}>{label}</Label>

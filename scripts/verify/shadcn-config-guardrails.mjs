@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const SHADCN_RSC_OVERRIDE_ENV = "SHADCN_ALLOW_RSC_DRIFT";
 
@@ -16,10 +13,12 @@ const MISSIONARY_APP_GLOBALS = "apps/missionary/app/globals.css";
 const MISSIONARY_STYLES = "packages/missionary/styles.css";
 const MISSIONARY_PACKAGE = "packages/missionary/package.json";
 const EXPECTED_MISSIONARY_IMPORT = '@import "@asym/missionary/styles.css";';
+
 // Only comments/whitespace may surround the single canonical import. The
 // comment body cannot consume an earlier */ and hide intervening declarations.
 const SHARED_ONLY_FACADE =
   /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*@import "@asym\/ui\/styles\/globals\.css";(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*$/;
+
 const REQUIRED_APP_GLOBALS = [
   "apps/admin/app/globals.css",
   "apps/donor/app/globals.css",
@@ -27,6 +26,7 @@ const REQUIRED_APP_GLOBALS = [
   // Private VM 100 operator Console (App Router under src/app).
   "apps/factory-console/src/app/globals.css",
 ];
+
 const FORBIDDEN_APP_CONFIG_NAMES = [
   "components.json",
   "tailwind.config.ts",
@@ -54,13 +54,17 @@ function toPosix(relativePath) {
 }
 
 function readJsonFile(relativePath) {
-  return JSON.parse(readFileSync(repoPath(relativePath), "utf8"));
+  return JSON.parse(readFileSync(repoPath(relativePath), "utf-8"));
 }
 
 function getPathValue(value, dottedPath) {
-  return dottedPath
-    .split(".")
-    .reduce((current, part) => current?.[part], value);
+  let current = value;
+
+  for (const part of dottedPath.split(".")) {
+    current = current?.[part];
+  }
+
+  return current;
 }
 
 function expectedLabel(value) {
@@ -92,10 +96,12 @@ export function firstNonCommentLine(text) {
     while (line.length > 0) {
       if (inBlockComment) {
         const commentEnd = line.indexOf("*/");
+
         if (commentEnd === -1) {
           line = "";
           break;
         }
+
         line = line.slice(commentEnd + 2).trim();
         inBlockComment = false;
         continue;
@@ -103,11 +109,13 @@ export function firstNonCommentLine(text) {
 
       if (line.startsWith("/*")) {
         const commentEnd = line.indexOf("*/", 2);
+
         if (commentEnd === -1) {
           inBlockComment = true;
           line = "";
           break;
         }
+
         line = line.slice(commentEnd + 2).trim();
         continue;
       }
@@ -126,11 +134,13 @@ export function firstNonCommentLine(text) {
 
 export function findAppConfigFiles(root = REPO_ROOT) {
   const appsRoot = path.join(root, "apps");
+
   if (!existsSync(appsRoot)) {
     return [];
   }
 
   const matches = [];
+
   const appDirs = readdirSync(appsRoot, { withFileTypes: true }).filter(
     (entry) => entry.isDirectory(),
   );
@@ -138,6 +148,7 @@ export function findAppConfigFiles(root = REPO_ROOT) {
   for (const appDir of appDirs) {
     for (const fileName of FORBIDDEN_APP_CONFIG_NAMES) {
       const candidate = path.join(appsRoot, appDir.name, fileName);
+
       if (existsSync(candidate)) {
         matches.push(toPosix(path.relative(root, candidate)));
       }
@@ -151,10 +162,12 @@ export function readAppGlobals(root = REPO_ROOT) {
   return Object.fromEntries(
     REQUIRED_APP_GLOBALS.map((relativePath) => {
       const absolutePath = path.join(root, relativePath);
+
       if (!existsSync(absolutePath)) {
         return [relativePath, undefined];
       }
-      return [relativePath, readFileSync(absolutePath, "utf8")];
+
+      return [relativePath, readFileSync(absolutePath, "utf-8")];
     }),
   );
 }
@@ -171,6 +184,7 @@ export function validateShadcnConfigGuardrails({
 
   for (const [dottedPath, expected] of PINNED_COMPONENTS_JSON_VALUES) {
     const actual = getPathValue(componentsConfig, dottedPath);
+
     if (actual !== expected) {
       failures.push(
         failure(
@@ -183,6 +197,7 @@ export function validateShadcnConfigGuardrails({
   }
 
   const rsc = componentsConfig?.rsc;
+
   if (rsc !== false && !envAllowsRscDrift(env)) {
     failures.push(
       failure(
@@ -200,10 +215,12 @@ export function validateShadcnConfigGuardrails({
   for (const relativePath of REQUIRED_APP_GLOBALS) {
     const text = appGlobals[relativePath];
     const firstLine = typeof text === "string" ? firstNonCommentLine(text) : "";
+
     const expectedImport =
       relativePath === MISSIONARY_APP_GLOBALS
         ? EXPECTED_MISSIONARY_IMPORT
         : EXPECTED_SHARED_GLOBALS_IMPORT;
+
     if (firstLine !== expectedImport) {
       failures.push(failure(relativePath, expectedImport, firstLine));
     }
@@ -223,7 +240,9 @@ export function validateShadcnConfigGuardrails({
       ),
     );
   }
+
   const stylesExport = missionaryPackage?.exports?.["./styles.css"];
+
   if (stylesExport !== "./styles.css") {
     failures.push(
       failure(
@@ -233,6 +252,7 @@ export function validateShadcnConfigGuardrails({
       ),
     );
   }
+
   if (missionaryPackage?.name !== "@asym/missionary") {
     failures.push(
       failure(
@@ -261,7 +281,7 @@ async function main() {
     appConfigFiles: findAppConfigFiles(),
     appGlobals: readAppGlobals(),
     missionaryStyles: existsSync(repoPath(MISSIONARY_STYLES))
-      ? readFileSync(repoPath(MISSIONARY_STYLES), "utf8")
+      ? readFileSync(repoPath(MISSIONARY_STYLES), "utf-8")
       : undefined,
     missionaryPackage: readJsonFile(MISSIONARY_PACKAGE),
     env: process.env,
@@ -270,14 +290,13 @@ async function main() {
   if (failures.length > 0) {
     console.error(formatConfigGuardrailFailures(failures));
     process.exitCode = 1;
+
     return;
   }
 
   console.log("[shadcn-config] OK (shared config guardrails preserved)");
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

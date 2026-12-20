@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 function readSource(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function normalizeRepoPath(relativePath: string) {
@@ -23,6 +23,7 @@ function sourceFilesUnder(relativeDir: string): string[] {
     const relativePath = path
       .join(relativeDir, entry.name)
       .replaceAll("\\", "/");
+
     if (entry.isDirectory()) {
       files.push(...sourceFilesUnder(relativePath));
       continue;
@@ -48,7 +49,10 @@ describe("getAuthContext request propagation", () => {
       if (allowedServerOnlyFiles.has(normalizeRepoPath(filePath))) {
         return false;
       }
-      return /\bgetAuthContext\(\)/.test(readSource(filePath));
+
+      return /\b(?:getAuthContext|readAuth)\(\s*(?:undefined\s*[,)]|\))/.test(
+        readSource(filePath),
+      );
     });
 
     expect(zeroArgumentCallers).toEqual([]);
@@ -60,6 +64,7 @@ describe("getAuthContext request propagation", () => {
     const memberCareCallersWithoutRequest = adminRouteFiles.filter((filePath) =>
       /\brequireMemberCareAccess\(\)/.test(readSource(filePath)),
     );
+
     const supportHubCallersWithoutRequest = adminRouteFiles.filter((filePath) =>
       /\bwithSupportHubAccess\(async\b/.test(readSource(filePath)),
     );

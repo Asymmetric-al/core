@@ -1,24 +1,45 @@
+import { readPgFailure } from "../issue-2678/harness";
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
 import { toWorkerLegacyGift } from "../../../../packages/api/src/shared/effective-legacy-gifts";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
+import {
+  readRequiredRow,
+  readRow,
+  readColumn,
+  readText,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 const MIGRATION_PATH =
   "supabase/migrations/20270141010000_audit_c1_portal_correctness.sql";
+
 const GRANT_DOC_PATH =
   "docs/security/function-execute-grants/al-2677-audit-c1-portals.md";
 
 const readRepoFile = (rel: string) =>
-  readFileSync(path.join(ROOT, rel), "utf8");
+  readFileSync(path.join(ROOT, rel), "utf-8");
 
 function stripSqlComments(sql: string): string {
   return sql
@@ -89,7 +110,7 @@ describe("AL-2677 Audit C1 static migration & grant ledger contract", () => {
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -97,7 +118,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 Audit C1 real-stack PG17 proofs (H-1, H2, M5, M6, H5, M7)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let savepointSeq = 0;
 
     const ids = {
@@ -162,24 +183,28 @@ describe.skipIf(!ADMIN_URL)(
       ids.userDonorNoProfile,
       ids.userDonorB,
     ];
+
     const profiledUsers = allUsers.filter((u) => u !== ids.userDonorNoProfile);
 
-    async function asCaller<T extends pg.QueryResultRow = pg.QueryResultRow>(
+    async function asCaller(
       ctx: { userId: string; tenantId: string; assignmentId: string },
       sql: string,
       params: unknown[] = [],
     ): Promise<
-      | { ok: true; rows: T[] }
+      | { ok: true; rows: ReturnType<typeof readRows> }
       | { ok: false; code?: string; hint?: string; message: string }
     > {
       const sp = `sp_audit_c1_${++savepointSeq}`;
+      let result;
       await db.query(`SAVEPOINT ${sp}`);
+
       try {
         const sessionId = await fixtureSessionId(
           db,
           "authenticated",
           ctx.userId,
         );
+
         await db.query("SET LOCAL ROLE authenticated");
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -196,24 +221,33 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
-        const res = await db.query<T>(sql, params);
+        result = await db.query(sql, params);
         await db.query("RESET ROLE");
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
         );
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = err as { code?: string; hint?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
+
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
+
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(err),
+          message,
         };
       }
+
+      return { ok: true, rows: readRows(result.rows) };
     }
 
     async function markAssetReady(
@@ -223,6 +257,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const gen = randomUUID();
       const masterKey = `${tenantId}/${hashHex}/${gen}`;
+
       const variants = {
         w320: {
           key: `${masterKey}-w320`,
@@ -232,6 +267,7 @@ describe.skipIf(!ADMIN_URL)(
           mime_type: "image/webp",
         },
       };
+
       await db.query("SET LOCAL ROLE service_role");
       await db.query(
         "SELECT public.declare_media_finalize($1::uuid, $2::uuid, $3::text, $4::text, $5::jsonb, 'image/webp', 8192, 512, 512, now())",
@@ -377,20 +413,20 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(
         `INSERT INTO public.donors (
-           id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id,
+           id, tenant_id, profile_id, party_id, ministry_assignment_id,
            name, email, phone, address, has_active_pledge, giving_preferences
          )
          VALUES
-           ($1, $5, $7, $10, $14, $16, 'UK Partner A', 'uka@ac1.test', '555-0100',
+           ($1, $5, $7, $10, $14, 'UK Partner A', 'uka@ac1.test', '555-0100',
             '{"street":"10 Downing St","city":"London","state":"Greater London","zip":"SW1A 2AA","country":"United Kingdom","custom_zone":"W1"}'::jsonb,
             false, '{"defaultAnonymousToRecipient": false}'::jsonb),
-           ($2, $5, $8, $11, $14, $16, 'Inactive Pledge Partner A2', 'a2@ac1.test', '555-0200',
+           ($2, $5, $8, $11, $14, 'Inactive Pledge Partner A2', 'a2@ac1.test', '555-0200',
             '{}'::jsonb,
             true, '{"defaultAnonymousToRecipient": false}'::jsonb),
-           ($3, $5, NULL, $12, $14, $16, 'No Profile Donor', 'noprof@ac1.test', '555-0300',
+           ($3, $5, NULL, $12, $14, 'No Profile Donor', 'noprof@ac1.test', '555-0300',
             '{}'::jsonb,
             false, '{"defaultAnonymousToRecipient": false}'::jsonb),
-           ($4, $6, $9, $13, $15, $17, 'Tenant B Donor', 'b@ac1.test', '555-0400',
+           ($4, $6, $9, $13, $15, 'Tenant B Donor', 'b@ac1.test', '555-0400',
             '{}'::jsonb,
             false, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
@@ -407,8 +443,6 @@ describe.skipIf(!ADMIN_URL)(
           ids.partyDonorA2,
           ids.partyDonorNoProfile,
           ids.partyDonorB,
-          ids.userMissA,
-          ids.userMissB,
           ids.workerA,
           ids.workerB,
         ],
@@ -593,16 +627,19 @@ describe.skipIf(!ADMIN_URL)(
       tenantId: ids.tenantA,
       assignmentId: ids.memMissA,
     };
+
     const missBCtx = {
       userId: ids.userMissB,
       tenantId: ids.tenantB,
       assignmentId: ids.memMissB,
     };
+
     const donorACtx = {
       userId: ids.userDonorA,
       tenantId: ids.tenantA,
       assignmentId: ids.memDonorA,
     };
+
     const donorNoProfileCtx = {
       userId: ids.userDonorNoProfile,
       tenantId: ids.tenantA,
@@ -618,24 +655,29 @@ describe.skipIf(!ADMIN_URL)(
         { doNotPublish: false, level: "restricted", expected: false },
         { doNotPublish: false, level: "high_risk", expected: false },
       ];
+
       for (const c of cases) {
         await db.query("SAVEPOINT sp_audit_c1_publishable");
         let publishable: boolean | undefined;
+
         try {
           await db.query(
             "UPDATE public.parties SET do_not_publish = $2, security_level = $3, public_alias = 'AuditC1 Field Alias' WHERE id = $1",
             [ids.partyMissOtherA, c.doNotPublish, c.level],
           );
           await db.query("SET LOCAL ROLE service_role");
+
           const res = await db.query<{ publishable: boolean }>(
             "SELECT public.worker_is_publishable(m) AS publishable FROM public.missionaries m WHERE m.id = $1",
             [ids.workerOtherA],
           );
+
           publishable = res.rows[0]?.publishable;
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_publishable");
           await db.query("RELEASE SAVEPOINT sp_audit_c1_publishable");
         }
+
         expect(publishable, JSON.stringify(c)).toBe(c.expected);
       }
 
@@ -643,10 +685,9 @@ describe.skipIf(!ADMIN_URL)(
         missACtx,
         "SELECT public.worker_is_publishable(NULL::public.missionaries) AS publishable",
       );
-      expect(signedIn.ok).toBe(false);
-      if (!signedIn.ok) {
-        expect(signedIn.code).toBe("42501");
-      }
+
+      assert.isFalse(signedIn.ok);
+      expect(signedIn.code).toBe("42501");
     });
 
     it("F1: update_missionary_partner writes only the eleven fields the manifest lets a missionary edit and ignores the seven others in the same call", async () => {
@@ -658,6 +699,7 @@ describe.skipIf(!ADMIN_URL)(
         country: "United Kingdom",
         custom_zone: "W1",
       };
+
       await db.query(
         `UPDATE public.donors
             SET type = 'Church',
@@ -671,14 +713,23 @@ describe.skipIf(!ADMIN_URL)(
         [ids.donorA, JSON.stringify(staffAddress)],
       );
 
-      const manifest = JSON.parse(
-        readRepoFile("docs/security/field-policies/manifest.json"),
-      ) as {
-        record_types: {
-          donors: Record<string, { missionary?: string }>;
-        };
-      };
+      const manifest = z
+        .object({
+          record_types: z.object({
+            donors: z.record(
+              z.string(),
+              z.object({ missionary: z.string().optional() }),
+            ),
+          }),
+        })
+        .parse(
+          JSON.parse(
+            readRepoFile("docs/security/field-policies/manifest.json"),
+          ),
+        );
+
       const donorPolicy = manifest.record_types.donors;
+
       const sevenIgnored = [
         "type",
         "status",
@@ -688,6 +739,7 @@ describe.skipIf(!ADMIN_URL)(
         "tags",
         "frequency",
       ];
+
       for (const field of sevenIgnored) {
         expect(donorPolicy[field]?.missionary ?? "", field).toMatch(
           /^[v-][e-][x-]$/,
@@ -713,10 +765,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
-      expect(mixed.ok, !mixed.ok ? mixed.message : "").toBe(true);
-      if (mixed.ok) {
-        expect(mixed.rows[0]?.id).toBe(ids.donorA);
-      }
+
+      assert.isTrue(mixed.ok, mixed.ok ? "" : mixed.message);
+      expect(mixed.rows[0]?.id).toBe(ids.donorA);
 
       const afterMixed = await db.query<{
         phone: string;
@@ -731,6 +782,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT phone, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
+
       expect(afterMixed.rows[0]).toEqual({
         phone: "555-0199",
         type: "Church",
@@ -760,11 +812,26 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
-      expect(clearing.ok, !clearing.ok ? clearing.message : "").toBe(true);
-      const afterClearing = await db.query<Record<string, unknown>>(
+
+      expect(clearing.ok, clearing.ok ? "" : clearing.message).toBe(true);
+
+      const afterClearing = await db.query<
+        Pick<
+          Tables<"donors">,
+          | "mobile"
+          | "type"
+          | "status"
+          | "title"
+          | "notes"
+          | "address"
+          | "tags"
+          | "frequency"
+        >
+      >(
         "SELECT mobile, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
+
       expect(afterClearing.rows[0]).toEqual({
         mobile: "555-0177",
         type: "Church",
@@ -789,21 +856,28 @@ describe.skipIf(!ADMIN_URL)(
         birthday: "1980-02-03",
         anniversary: "2005-06-07",
       };
+
       await db.query("SAVEPOINT sp_audit_c1_eleven");
+
       try {
         const allowed = await asCaller(
           missACtx,
           "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
           [ids.tenantA, ids.donorA, JSON.stringify(eleven)],
         );
-        expect(allowed.ok, !allowed.ok ? allowed.message : "").toBe(true);
-        const afterAllowed = await db.query<Record<string, unknown>>(
+
+        expect(allowed.ok, allowed.ok ? "" : allowed.message).toBe(true);
+
+        const afterAllowed = await db.query<
+          Pick<Tables<"donors">, keyof typeof eleven>
+        >(
           `SELECT name, phone, mobile, work_phone, preferred_contact, location,
                   website, organization, spouse,
                   birthday::text AS birthday, anniversary::text AS anniversary
              FROM public.donors WHERE id = $1`,
           [ids.donorA],
         );
+
         expect(afterAllowed.rows[0]).toEqual(eleven);
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_eleven");
@@ -813,6 +887,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("M5: update_donor_portal_profile commits profile + donor + avatar atomically, rolls back everything on invalid avatar, and fails with P0002 when profile row is missing", async () => {
       const badAvatarId = randomUUID();
+
       const failedAtomic = await asCaller(
         donorACtx,
         "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
@@ -828,11 +903,10 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
-      expect(failedAtomic.ok).toBe(false);
-      if (!failedAtomic.ok) {
-        expect(failedAtomic.code).toBe("22023");
-        expect(failedAtomic.hint).toBe("invalid_avatar_asset");
-      }
+
+      assert.isFalse(failedAtomic.ok);
+      expect(failedAtomic.code).toBe("22023");
+      expect(failedAtomic.hint).toBe("invalid_avatar_asset");
 
       const profileAfterFail = await db.query<{
         first_name: string;
@@ -841,23 +915,32 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT first_name, full_name FROM public.profiles WHERE user_id = $1",
         [ids.userDonorA],
       );
+
       const donorAfterFail = await db.query<{
         phone: string;
         avatar_url: string | null;
       }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
         ids.donorA,
       ]);
+
       expect(profileAfterFail.rows[0]?.first_name).toBe("Initial");
       expect(donorAfterFail.rows[0]?.phone).not.toBe("555-9999");
       expect(donorAfterFail.rows[0]?.avatar_url).toBeNull();
 
-      const started = await asCaller<{ r: { asset_id: string } }>(
+      const started = await asCaller(
         donorACtx,
         "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
         [ids.tenantA],
       );
-      expect(started.ok, !started.ok ? started.message : "").toBe(true);
-      const assetId = started.ok ? started.rows[0]!.r.asset_id : "";
+
+      expect(started.ok, started.ok ? "" : started.message).toBe(true);
+
+      const assetId = started.ok
+        ? readText(
+            readColumn(readRequiredRow(started.rows[0]), "r", "asset_id"),
+          )
+        : "";
+
       await markAssetReady(ids.tenantA, assetId, "c".repeat(64));
 
       const committed = await asCaller(
@@ -875,18 +958,21 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
-      expect(committed.ok, !committed.ok ? committed.message : "").toBe(true);
+
+      expect(committed.ok, committed.ok ? "" : committed.message).toBe(true);
 
       const profileAfterCommit = await db.query<{ first_name: string }>(
         "SELECT first_name FROM public.profiles WHERE user_id = $1",
         [ids.userDonorA],
       );
+
       const donorAfterCommit = await db.query<{
         phone: string;
         avatar_url: string | null;
       }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
         ids.donorA,
       ]);
+
       expect(profileAfterCommit.rows[0]?.first_name).toBe("Atom");
       expect(donorAfterCommit.rows[0]?.phone).toBe("555-0142");
       expect(donorAfterCommit.rows[0]?.avatar_url).toBe(
@@ -902,11 +988,14 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ avatar_asset_id: null }),
         ],
       );
-      expect(cleared.ok, !cleared.ok ? cleared.message : "").toBe(true);
+
+      expect(cleared.ok, cleared.ok ? "" : cleared.message).toBe(true);
+
       const donorAfterClear = await db.query<{ avatar_url: string | null }>(
         "SELECT avatar_url FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
+
       expect(donorAfterClear.rows[0]?.avatar_url).toBeNull();
 
       const missingProfile = await asCaller(
@@ -918,26 +1007,28 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ phone: "555-7777" }),
         ],
       );
-      expect(missingProfile.ok).toBe(false);
-      if (!missingProfile.ok) {
-        expect(
-          [missingProfile.code, missingProfile.hint, missingProfile.message],
-          "AL-2671 lane A4 (audit C1 #8): the donor route answers this typed refusal as its own not-found answer",
-        ).toEqual([
-          "P0002",
-          "profile_not_found",
-          "Profile not found for this account",
-        ]);
-      }
+
+      assert.isFalse(missingProfile.ok);
+      expect(
+        [missingProfile.code, missingProfile.hint, missingProfile.message],
+        "AL-2671 lane A4 (audit C1 #8): the donor route answers this typed refusal as its own not-found answer",
+      ).toEqual([
+        "P0002",
+        "profile_not_found",
+        "Profile not found for this account",
+      ]);
+
       const noProfileDonor = await db.query<{ phone: string }>(
         "SELECT phone FROM public.donors WHERE id = $1",
         [ids.donorNoProfile],
       );
+
       expect(noProfileDonor.rows[0]?.phone).toBe("555-0300");
     });
 
     it("F7: update_donor_portal_profile fails and changes neither field when set_donor_avatar refuses an owned upload that is not ready or is purged", async () => {
       await db.query("SAVEPOINT sp_audit_c1_f7");
+
       try {
         const current = async () => {
           const profile = await db.query<{
@@ -947,22 +1038,31 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT first_name, full_name FROM public.profiles WHERE user_id = $1",
             [ids.userDonorA],
           );
+
           const donor = await db.query<{
             phone: string | null;
             avatar_url: string | null;
           }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
             ids.donorA,
           ]);
+
           return { profile: profile.rows[0], donor: donor.rows[0] };
         };
+
         const startUpload = async () => {
-          const started = await asCaller<{ r: { asset_id: string } }>(
+          const started = await asCaller(
             donorACtx,
             "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
             [ids.tenantA],
           );
-          expect(started.ok, !started.ok ? started.message : "").toBe(true);
-          return started.ok ? started.rows[0]!.r.asset_id : "";
+
+          expect(started.ok, started.ok ? "" : started.message).toBe(true);
+
+          return started.ok
+            ? readText(
+                readColumn(readRequiredRow(started.rows[0]), "r", "asset_id"),
+              )
+            : "";
         };
 
         const notReady = await startUpload();
@@ -977,6 +1077,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE tenant_id = $1 AND id = $2`,
           [ids.tenantA, purged],
         );
+
         const assets = await db.query<{
           id: string;
           status: string;
@@ -993,6 +1094,7 @@ describe.skipIf(!ADMIN_URL)(
               AND a.id = ANY ($4::uuid[])`,
           [ids.tenantA, ids.donorA, ids.userDonorA, [notReady, purged]],
         );
+
         expect(new Map(assets.rows.map((a) => [a.id, a]))).toEqual(
           new Map([
             [notReady, { id: notReady, status: "uploading", purged: false }],
@@ -1004,6 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await current();
           expect(before.profile?.first_name).not.toBe("AfterWrite");
           expect(before.donor?.phone).not.toBe("555-0777");
+
           const refused = await asCaller(
             donorACtx,
             "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
@@ -1016,12 +1119,12 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify({ phone: "555-0777", avatar_asset_id: assetId }),
             ],
           );
-          expect(refused.ok, assetId).toBe(false);
-          if (!refused.ok) {
-            expect(refused.code, assetId).toBe("22023");
-            expect(refused.hint, assetId).toBe("invalid_avatar_asset");
-          }
-          expect(await current(), assetId).toEqual(before);
+
+          assert.isFalse(refused.ok, assetId);
+          expect(refused.code, assetId).toBe("22023");
+          expect(refused.hint, assetId).toBe("invalid_avatar_asset");
+
+          await expect(current(), assetId).resolves.toEqual(before);
         }
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f7");
@@ -1031,13 +1134,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("G4: update_donor_portal_profile fills a name part the patch leaves out from the locked row and builds full_name from the parts", async () => {
       await db.query("SAVEPOINT sp_audit_c1_g4");
+
       try {
-        const cases: Array<{
+        const cases: {
           label: string;
           before: [string | null, string | null, string | null];
-          patch: Record<string, unknown>;
+          patch: JsonObject;
           after: [string | null, string | null, string | null];
-        }> = [
+        }[] = [
           {
             label: "a personal full name only, last name changed",
             before: [null, null, "Mary Ann Lee"],
@@ -1081,17 +1185,21 @@ describe.skipIf(!ADMIN_URL)(
             after: [null, null, "Mary Ann Lee"],
           },
         ];
+
         for (const { label, before, patch, after } of cases) {
           await db.query(
             "UPDATE public.profiles SET first_name = $2, last_name = $3, full_name = $4 WHERE user_id = $1",
             [ids.userDonorA, ...before],
           );
+
           const saved = await asCaller(
             donorACtx,
             "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
             [ids.tenantA, JSON.stringify(patch), JSON.stringify({})],
           );
-          expect(saved.ok, !saved.ok ? saved.message : label).toBe(true);
+
+          expect(saved.ok, saved.ok ? label : saved.message).toBe(true);
+
           const row = await db.query<{
             first_name: string | null;
             last_name: string | null;
@@ -1100,6 +1208,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT first_name, last_name, full_name FROM public.profiles WHERE user_id = $1",
             [ids.userDonorA],
           );
+
           expect(
             [
               row.rows[0]?.first_name ?? null,
@@ -1125,15 +1234,18 @@ describe.skipIf(!ADMIN_URL)(
             'public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)'::regprocedure
           )`,
       );
+
       expect(defs.rows.map((row) => row.name).sort()).toEqual([
         "attach_backfilled_donor_avatar",
         "set_donor_avatar",
         "update_donor_portal_profile",
       ]);
+
       const firstRowLock = (def: string, table: string) =>
         def.search(
           new RegExp(`(FROM|JOIN) public\\.${table} AS \\w+[^;]*?FOR UPDATE`),
         );
+
       for (const { name, def } of defs.rows) {
         const donorLock = firstRowLock(def, "donors");
         const profileLock = firstRowLock(def, "profiles");
@@ -1144,35 +1256,35 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("M6: missionary_own_partners derives has_active_pledge from live worker-scoped donor_pledges instead of stale donors.has_active_pledge", async () => {
-      const allPartners = await asCaller<{
-        id: string;
-        has_active_pledge: boolean;
-      }>(
+      const allPartners = await asCaller(
         missACtx,
         "SELECT id, has_active_pledge FROM public.missionary_own_partners(NULL, 50, 0)",
       );
-      expect(allPartners.ok, !allPartners.ok ? allPartners.message : "").toBe(
-        true,
-      );
-      if (allPartners.ok) {
-        const byId = new Map(allPartners.rows.map((r) => [r.id, r]));
+
+      assert.isTrue(allPartners.ok, allPartners.ok ? "" : allPartners.message);
+
+      {
+        const byId = new Map(allPartners.rows.map((r) => [readRowId(r), r]));
         expect(byId.get(ids.donorA)?.has_active_pledge).toBe(true);
         expect(byId.get(ids.donorA2)?.has_active_pledge).toBe(false);
       }
 
-      const denied = await asCaller<Record<string, unknown>>(
+      const denied = await asCaller(
         missACtx,
         `SELECT name, phone, notes, tags, address, title, type, status, score, joined_date,
                 created_at, updated_at
            FROM public.missionary_own_partners($1::uuid[], NULL, NULL)`,
         [[ids.donorA]],
       );
-      expect(denied.ok, !denied.ok ? denied.message : "").toBe(true);
-      if (denied.ok) {
+
+      assert.isTrue(denied.ok, denied.ok ? "" : denied.message);
+
+      {
         expect(denied.rows).toHaveLength(1);
-        const row = denied.rows[0]!;
+        const row = readRow(denied.rows[0]);
         expect(row.name).toBe("UK Partner A");
         expect(row.phone).not.toBeNull();
+
         for (const column of [
           "notes",
           "tags",
@@ -1186,14 +1298,19 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect(row[column], column).toBeNull();
         }
+
         const storedA = await db.query<{ created_at: Date }>(
           "SELECT created_at FROM public.donors WHERE id = $1",
           [ids.donorA],
         );
-        expect(row.created_at).toEqual(storedA.rows[0]!.created_at);
+
+        expect(row.created_at).toEqual(
+          readRequiredRow(storedA.rows[0]).created_at,
+        );
       }
 
       await db.query("SAVEPOINT sp_audit_c1_f3_order");
+
       try {
         await db.query(
           `UPDATE public.donors AS d
@@ -1204,16 +1321,15 @@ describe.skipIf(!ADMIN_URL)(
             WHERE d.id = v.id`,
           [ids.donorA, ids.donorA2, ids.donorNoProfile],
         );
-        const listed = await asCaller<{
-          id: string;
-          created_at: Date | null;
-          updated_at: Date | null;
-        }>(
+
+        const listed = await asCaller(
           missACtx,
           "SELECT id, created_at, updated_at FROM public.missionary_own_partners(NULL, NULL, 0)",
         );
-        expect(listed.ok, !listed.ok ? listed.message : "").toBe(true);
-        if (listed.ok) {
+
+        assert.isTrue(listed.ok, listed.ok ? "" : listed.message);
+
+        {
           const stored = await db.query<{ id: string; created_at: Date }>(
             `SELECT d.id, d.created_at
                FROM public.donors AS d
@@ -1222,7 +1338,8 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY d.created_at DESC NULLS LAST, d.id ASC`,
             [ids.tenantA, ids.workerA],
           );
-          const listedIds = listed.rows.map((r) => r.id);
+
+          const listedIds = listed.rows.map(readRowId);
           expect(listedIds).toEqual(stored.rows.map((r) => r.id));
           expect(listedIds.indexOf(ids.donorA2)).toBeLessThan(
             listedIds.indexOf(ids.donorNoProfile),
@@ -1230,12 +1347,17 @@ describe.skipIf(!ADMIN_URL)(
           expect(listedIds.indexOf(ids.donorNoProfile)).toBeLessThan(
             listedIds.indexOf(ids.donorA),
           );
+
           const storedCreatedAt = new Map(
             stored.rows.map((r) => [r.id, r.created_at]),
           );
+
           for (const row of listed.rows) {
-            expect(row.created_at, row.id).toEqual(storedCreatedAt.get(row.id));
-            expect(row.updated_at, row.id).toBeNull();
+            const donorId = readRowId(row);
+            expect(row.created_at, donorId).toEqual(
+              storedCreatedAt.get(donorId),
+            );
+            expect(row.updated_at, donorId).toBeNull();
           }
         }
       } finally {
@@ -1243,60 +1365,50 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT sp_audit_c1_f3_order");
       }
 
-      const byIds = await asCaller<{
-        id: string;
-        has_active_pledge: boolean;
-      }>(
+      const byIds = await asCaller(
         missACtx,
         "SELECT id, has_active_pledge FROM public.missionary_own_partners($1::uuid[], NULL, NULL)",
         [[ids.donorA, ids.donorA2]],
       );
-      expect(byIds.ok, !byIds.ok ? byIds.message : "").toBe(true);
-      if (byIds.ok) {
-        const map = new Map(byIds.rows.map((r) => [r.id, r]));
+
+      assert.isTrue(byIds.ok, byIds.ok ? "" : byIds.message);
+
+      {
+        const map = new Map(byIds.rows.map((r) => [readRowId(r), r]));
         expect(map.get(ids.donorA)?.has_active_pledge).toBe(true);
         expect(map.get(ids.donorA2)?.has_active_pledge).toBe(false);
       }
     });
 
     it("H5: missionary_own_legacy_adjustments returns only own applied legacy adjustments with staff memo and metadata stripped, enforcing tenant and role isolation", async () => {
-      const own = await asCaller<{
-        id: string;
-        donation_id: string;
-        status: string;
-        effective_values: {
-          amountCents?: number;
-          paymentStatus?: string;
-          designationLines?: Array<{
-            id?: string;
-            fundId?: string;
-            missionaryId?: string;
-            amountCents?: number;
-            memo?: string;
-          }>;
-        };
-      }>(
+      const own = await asCaller(
         missACtx,
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA, ids.donOtherWorkerA, ids.donTenantB]],
       );
-      expect(own.ok, !own.ok ? own.message : "").toBe(true);
-      if (own.ok) {
+
+      assert.isTrue(own.ok, own.ok ? "" : own.message);
+
+      {
         expect(own.rows).toHaveLength(1);
-        const row = own.rows[0]!;
+        const row = readRequiredRow(own.rows[0]);
         expect(row.id).toBe(ids.adjAppliedA);
         expect(row.donation_id).toBe(ids.donLegacyA);
         expect(row.status).toBe("applied");
-        expect(row.effective_values.amountCents).toBe(6000);
-        expect(row.effective_values.paymentStatus).toBe("completed");
-        expect(row.effective_values.designationLines).toEqual([
-          {
-            id: "line-1",
-            amountCents: 6000,
-            fundId: ids.fundA,
-            missionaryId: ids.workerA,
-          },
-        ]);
+        expect(readColumn(row, "effective_values", "amountCents")).toBe(6000);
+        expect(readColumn(row, "effective_values", "paymentStatus")).toBe(
+          "completed",
+        );
+        expect(readColumn(row, "effective_values", "designationLines")).toEqual(
+          [
+            {
+              id: "line-1",
+              amountCents: 6000,
+              fundId: ids.fundA,
+              missionaryId: ids.workerA,
+            },
+          ],
+        );
         expect("reason" in row).toBe(false);
         expect("actor_profile_id" in row).toBe(false);
         expect("source_surface" in row).toBe(false);
@@ -1309,26 +1421,25 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA]],
       );
-      expect(crossTenant.ok).toBe(true);
-      if (crossTenant.ok) {
-        expect(crossTenant.rows).toEqual([]);
-      }
+
+      assert.isTrue(crossTenant.ok);
+      expect(crossTenant.rows).toEqual([]);
 
       const donorAttempt = await asCaller(
         donorACtx,
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA]],
       );
-      expect(donorAttempt.ok).toBe(false);
-      if (!donorAttempt.ok) {
-        expect(donorAttempt.code).toBe("42501");
-      }
+
+      assert.isFalse(donorAttempt.ok);
+      expect(donorAttempt.code).toBe("42501");
     });
 
     it("F2: missionary_own_legacy_adjustments returns a corrected currency with the corrected amount", async () => {
       const giftId = randomUUID();
       const adjustmentId = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_f2");
+
       try {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
@@ -1344,23 +1455,20 @@ describe.skipIf(!ADMIN_URL)(
                    'Currency entered wrong', 'contribution_hub')`,
           [adjustmentId, ids.tenantA, giftId],
         );
-        const own = await asCaller<{
-          id: string;
-          effective_values: Record<string, unknown>;
-        }>(
+
+        const own = await asCaller(
           missACtx,
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [[giftId]],
         );
-        expect(own.ok, !own.ok ? own.message : "").toBe(true);
-        if (own.ok) {
-          expect(own.rows).toEqual([
-            {
-              id: adjustmentId,
-              effective_values: { amountCents: 8000, currency: "eur" },
-            },
-          ]);
-        }
+
+        assert.isTrue(own.ok, own.ok ? "" : own.message);
+        expect(own.rows).toEqual([
+          {
+            id: adjustmentId,
+            effective_values: { amountCents: 8000, currency: "eur" },
+          },
+        ]);
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f2");
         await db.query("RELEASE SAVEPOINT sp_audit_c1_f2");
@@ -1376,6 +1484,7 @@ describe.skipIf(!ADMIN_URL)(
       const awayAdj = randomUUID();
       const backAdj = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_f4");
+
       try {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
@@ -1428,19 +1537,19 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const gifts = [splitGift, movedGift, returnedGift];
-        const own = await asCaller<{
-          id: string;
-          donation_id: string;
-          status: string;
-          effective_values: Record<string, unknown>;
-          created_at: string;
-        }>(
+
+        const own = await asCaller(
           missACtx,
           "SELECT id, donation_id, status, effective_values, created_at FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [gifts],
         );
-        expect(own.ok, !own.ok ? own.message : "").toBe(true);
-        if (!own.ok) return;
+
+        expect(own.ok, own.ok ? "" : own.message).toBe(true);
+
+        if (!own.ok) {
+          return;
+        }
+
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [
             splitAdj,
@@ -1464,56 +1573,80 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(own.rows)).not.toContain(movedAdj);
         expect(JSON.stringify(own.rows)).not.toContain("STAFF ONLY F4 MEMO");
 
-        const stored = await db.query<Record<string, unknown>>(
+        const stored = await db.query<
+          Pick<
+            Tables<"contribution_adjustments">,
+            "id" | "donation_id" | "status" | "effective_values" | "created_at"
+          >
+        >(
           `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
              FROM public.contribution_adjustments
             WHERE donation_id = ANY ($1::uuid[])`,
           [gifts],
         );
+
         const giftRows = await db.query<{
           id: string;
-          amount: number;
+          amount: string;
           currency: string;
-          status: string;
-          fund_id: string;
-          missionary_id: string;
+          status: string | null;
+          fund_id: string | null;
+          missionary_id: string | null;
         }>(
           `SELECT id, amount, currency, status, fund_id, missionary_id
              FROM public.donations
             WHERE id = ANY ($1::uuid[])`,
           [gifts],
         );
-        const byGift = (rows: Record<string, unknown>[], giftId: string) =>
-          rows
-            .filter((row) => row.donation_id === giftId)
-            .map((row) =>
+
+        const byGift = (
+          rows: ((typeof stored.rows)[number] | (typeof own.rows)[number])[],
+          giftId: string,
+        ) =>
+          rows.flatMap((row) => {
+            if (row.donation_id !== giftId) {
+              return [];
+            }
+
+            return [
               mapContributionAdjustmentRow({
                 ...row,
                 created_at: String(row.created_at),
               }),
-            );
-        const shares = (rows: Record<string, unknown>[]) =>
+            ];
+          });
+
+        const shares = (
+          rows: ((typeof stored.rows)[number] | (typeof own.rows)[number])[],
+        ) =>
           gifts.map((giftId) => {
-            const gift = giftRows.rows.find((row) => row.id === giftId)!;
+            const gift = readRequiredRow(
+              giftRows.rows.find((row) => row.id === giftId),
+            );
+
             return (
               toWorkerLegacyGift(gift, byGift(rows, giftId), ids.workerA)
                 ?.amount ?? null
             );
           });
+
         expect(shares(stored.rows)).toEqual([6000, null, 5000]);
-        const ownGifts = await asCaller<{
-          id: string;
-          amount: string;
-          refund_amount: string;
-        }>(
+
+        const ownGifts = await asCaller(
           missACtx,
           "SELECT id, amount::text AS amount, refund_amount::text AS refund_amount FROM public.missionary_own_legacy_gifts()",
         );
-        expect(ownGifts.ok, !ownGifts.ok ? ownGifts.message : "").toBe(true);
-        if (!ownGifts.ok) return;
+
+        expect(ownGifts.ok, ownGifts.ok ? "" : ownGifts.message).toBe(true);
+
+        if (!ownGifts.ok) {
+          return;
+        }
+
         expect(
           gifts.map((giftId) => {
             const row = ownGifts.rows.find((gift) => gift.id === giftId);
+
             return row ? Number(row.amount) - Number(row.refund_amount) : null;
           }),
         ).toEqual(shares(stored.rows));
@@ -1530,6 +1663,7 @@ describe.skipIf(!ADMIN_URL)(
       const nullAdj = randomUUID();
       const backAdj = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_g5");
+
       try {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
@@ -1569,28 +1703,33 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        const own = await asCaller<{
-          id: string;
-          effective_values: Record<string, unknown>;
-        }>(
+        const own = await asCaller(
           missACtx,
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [[gift]],
         );
-        expect(own.ok, !own.ok ? own.message : "").toBe(true);
-        if (!own.ok) return;
+
+        expect(own.ok, own.ok ? "" : own.message).toBe(true);
+
+        if (!own.ok) {
+          return;
+        }
+
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [objectAdj, { missionaryId: null, amountCents: 9000 }],
           [stringAdj, { amountCents: 8000 }],
           [nullAdj, { currency: "usd" }],
           [backAdj, { missionaryId: ids.workerA }],
         ]);
+
         for (const row of own.rows) {
-          expect(Object.keys(row.effective_values), row.id).not.toContain(
-            "designationLines",
-          );
+          expect(
+            Object.keys(readRow(row.effective_values)),
+            readRowId(row),
+          ).not.toContain("designationLines");
         }
-        expect(own.rows[0]!.effective_values).toHaveProperty(
+
+        expect(readRequiredRow(own.rows[0]).effective_values).toHaveProperty(
           "missionaryId",
           null,
         );
@@ -1603,25 +1742,23 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("M7: donor_own_giving_years returns all settled legacy + non-voided posted giving years for the caller in the active tenant only", async () => {
-      const years = await asCaller<{ giving_year: number }>(
+      const years = await asCaller(
         donorACtx,
         "SELECT giving_year FROM public.donor_own_giving_years()",
       );
-      expect(years.ok, !years.ok ? years.message : "").toBe(true);
-      if (years.ok) {
-        expect(years.rows.map((r) => r.giving_year)).toEqual([
-          2025, 2023, 2022, 2021,
-        ]);
-      }
+
+      assert.isTrue(years.ok, years.ok ? "" : years.message);
+      expect(years.rows.map((r) => r.giving_year)).toEqual([
+        2025, 2023, 2022, 2021,
+      ]);
 
       const missionaryAttempt = await asCaller(
         missACtx,
         "SELECT giving_year FROM public.donor_own_giving_years()",
       );
-      expect(missionaryAttempt.ok).toBe(false);
-      if (!missionaryAttempt.ok) {
-        expect(missionaryAttempt.code).toBe("42501");
-      }
+
+      assert.isFalse(missionaryAttempt.ok);
+      expect(missionaryAttempt.code).toBe("42501");
     });
   },
 );

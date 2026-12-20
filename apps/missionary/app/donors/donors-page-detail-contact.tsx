@@ -51,47 +51,6 @@ const CONTACT_COLOR_CLASSES = {
 
 type ContactColor = keyof typeof CONTACT_COLOR_CLASSES;
 
-export function DonorsPageDetailContact() {
-  const view = useDonorsPageViewFields();
-  const { selected: selectedDonor } = view.donors;
-  const { editDialog } = view;
-  const { copyToClipboard, formatAddress } = view.actions;
-
-  if (!selectedDonor) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      <DonorContactHeader
-        editDialog={editDialog}
-        selectedDonor={selectedDonor}
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <DonorContactChannels
-          selectedDonor={selectedDonor}
-          copyToClipboard={copyToClipboard}
-        />
-
-        <motion.div
-          variants={staggerContainer}
-          initial="initial"
-          animate="animate"
-          className="flex flex-col gap-4"
-        >
-          <DonorMailingAddress
-            selectedDonor={selectedDonor}
-            formatAddress={formatAddress}
-          />
-
-          <DonorPersonalDetails selectedDonor={selectedDonor} />
-        </motion.div>
-      </div>
-    </div>
-  );
-}
-
 function DonorContactHeader({
   editDialog,
   selectedDonor,
@@ -103,6 +62,7 @@ function DonorContactHeader({
 }) {
   const handleEditDialogOpen = editDialog.open;
   const editReasonId = React.useId();
+
   return (
     <motion.div
       initial={fadeInUp.initial}
@@ -186,76 +146,78 @@ function DonorContactChannels({
             preferred: false,
             color: "zinc",
           },
-        ] as const satisfies ReadonlyArray<{
+        ] as const satisfies readonly {
           icon: typeof Mail;
           label: string;
           value: string | undefined;
           preferred?: boolean;
           color: ContactColor;
-        }>
-      ).map((item, i) => (
-        <motion.div
-          key={item.label}
-          variants={fadeInUp}
-          transition={{ delay: i * 0.05 }}
-          whileHover={{ y: -2 }}
-          className="flex items-center justify-between p-4 bg-muted rounded-2xl border border-border group hover:border-border transition-[color,background-color,border-color,box-shadow,transform,opacity]"
-        >
-          <div className="flex items-center gap-3">
-            <div
-              className={cn(
-                "size-10 rounded-xl flex items-center justify-center shrink-0",
-                CONTACT_COLOR_CLASSES[item.color].surface,
-              )}
-            >
-              <item.icon className="size-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                  {item.label}
-                </p>
-                {item.preferred ? (
-                  <Badge
-                    className={cn(
-                      CONTACT_COLOR_CLASSES[item.color].surface,
-                      "border-0 font-semibold uppercase tracking-widest px-1.5 py-0",
-                    )}
-                  >
-                    Preferred
-                  </Badge>
-                ) : null}
-              </div>
-              <p className="text-sm font-medium text-foreground truncate">
-                {item.value || "Not provided"}
-              </p>
-            </div>
-          </div>
-          {item.value ? (
-            <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.97 }}>
-              <Button
-                variant="ghost"
-                size="icon"
+        }[]
+      ).map((item, i) => {
+        const contactValue = item.value;
+
+        return (
+          <motion.div
+            key={item.label}
+            variants={fadeInUp}
+            transition={{ delay: i * 0.05 }}
+            className="flex min-w-0 items-center justify-between gap-2 p-4 bg-muted rounded-2xl border border-border"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div
                 className={cn(
-                  "size-9 rounded-xl shrink-0",
-                  CONTACT_COLOR_CLASSES[item.color].action,
+                  "size-10 rounded-xl flex items-center justify-center shrink-0",
+                  CONTACT_COLOR_CLASSES[item.color].surface,
                 )}
-                aria-label={`Copy ${item.label}`}
-                onClick={() => copyToClipboard(item.value!, item.label)}
               >
-                <Copy data-icon="inline-start" />
-              </Button>
-            </motion.div>
-          ) : null}
-        </motion.div>
-      ))}
+                <item.icon className="size-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+                    {item.label}
+                  </p>
+                  {item.preferred ? (
+                    <Badge
+                      className={cn(
+                        CONTACT_COLOR_CLASSES[item.color].surface,
+                        "border-0 font-semibold uppercase tracking-widest px-1.5 py-0",
+                      )}
+                    >
+                      Preferred
+                    </Badge>
+                  ) : null}
+                </div>
+                <p className="text-sm font-medium wrap-anywhere text-foreground">
+                  {contactValue || "Not provided"}
+                </p>
+              </div>
+            </div>
+            {contactValue ? (
+              <div className="shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "size-9 rounded-xl shrink-0",
+                    CONTACT_COLOR_CLASSES[item.color].action,
+                  )}
+                  aria-label={`Copy ${item.label}`}
+                  onClick={() => copyToClipboard(contactValue, item.label)}
+                >
+                  <Copy data-icon="inline-start" />
+                </Button>
+              </div>
+            ) : null}
+          </motion.div>
+        );
+      })}
       {selectedDonor.website ? (
         <motion.div
           variants={fadeInUp}
-          whileHover={{ y: -2 }}
-          className="flex items-center justify-between p-4 bg-muted rounded-2xl border border-border group hover:border-border transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+          className="flex min-w-0 items-center justify-between gap-2 p-4 bg-muted rounded-2xl border border-border"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <Globe className="size-4" />
             </div>
@@ -263,7 +225,7 @@ function DonorContactChannels({
               <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 Website
               </p>
-              <p className="text-sm font-medium text-foreground truncate">
+              <p className="text-sm font-medium wrap-anywhere text-foreground">
                 {selectedDonor.website}
               </p>
             </div>
@@ -313,7 +275,7 @@ function DonorMailingAddress({
       className="p-4 bg-muted rounded-2xl border border-border"
     >
       <div className="flex items-start justify-between">
-        <div className="flex items-start gap-3">
+        <div className="flex min-w-0 items-start gap-3 wrap-anywhere">
           <div className="size-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center shrink-0">
             <Home className="size-4" />
           </div>
@@ -406,7 +368,7 @@ function DonorPersonalDetails({
         </motion.div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 @md/partner:grid-cols-2">
         {selectedDonor.spouse ? (
           <motion.div
             variants={fadeInUp}
@@ -488,5 +450,46 @@ function DonorPersonalDetails({
         </motion.div>
       ) : null}
     </>
+  );
+}
+
+export function DonorsPageDetailContact() {
+  const view = useDonorsPageViewFields();
+  const { selected: selectedDonor } = view.donors;
+  const { editDialog } = view;
+  const { copyToClipboard, formatAddress } = view.actions;
+
+  if (!selectedDonor) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <DonorContactHeader
+        editDialog={editDialog}
+        selectedDonor={selectedDonor}
+      />
+
+      <div className="grid min-w-0 grid-cols-1 gap-6 wrap-anywhere @3xl/partner:grid-cols-2">
+        <DonorContactChannels
+          selectedDonor={selectedDonor}
+          copyToClipboard={copyToClipboard}
+        />
+
+        <motion.div
+          variants={staggerContainer}
+          initial="initial"
+          animate="animate"
+          className="flex flex-col gap-4"
+        >
+          <DonorMailingAddress
+            selectedDonor={selectedDonor}
+            formatAddress={formatAddress}
+          />
+
+          <DonorPersonalDetails selectedDonor={selectedDonor} />
+        </motion.div>
+      </div>
+    </div>
   );
 }

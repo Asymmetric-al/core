@@ -5,6 +5,7 @@ import { parseReactDoctorReport } from "../../../scripts/react-doctor-report.mjs
 
 describe("React Doctor supported CLI report boundary", () => {
   const root = "/fixture/apps/admin";
+
   const diagnostic = {
     filePath: "component.tsx",
     plugin: "react-doctor",
@@ -14,6 +15,7 @@ describe("React Doctor supported CLI report boundary", () => {
     line: 1,
     column: 1,
   };
+
   const report = {
     schemaVersion: 3,
     version: REACT_DOCTOR_VERSION,
@@ -43,11 +45,13 @@ describe("React Doctor supported CLI report boundary", () => {
       },
     ],
   };
+
   it("keeps every reported warning regardless of its default CI surface", () => {
     expect(
       parseReactDoctorReport(report, "apps/admin", root).diagnostics,
     ).toEqual([diagnostic]);
   });
+
   it("rejects partial projects, missing checks, mismatched counts, scores, and protocol/version drift", () => {
     for (const invalid of [
       { ...report, projects: [{ ...report.projects[0], complete: false }] },
@@ -93,15 +97,17 @@ describe("React Doctor supported CLI report boundary", () => {
           score: null,
         },
       },
-    ])
-      expect(() =>
-        parseReactDoctorReport(invalid, "apps/admin", root),
-      ).toThrow();
+    ]) {
+      expect(() => parseReactDoctorReport(invalid, "apps/admin", root)).toThrow(
+        /^React Doctor /,
+      );
+    }
   });
 });
 
 describe("React Doctor diagnostic identity and severity", () => {
   const root = "/fixture/apps/admin";
+
   const valid = {
     filePath: "component.tsx",
     plugin: "react-doctor",
@@ -111,7 +117,8 @@ describe("React Doctor diagnostic identity and severity", () => {
     line: 1,
     column: 1,
   };
-  function reportWith(diagnostic: Record<string, unknown>) {
+
+  function reportWith(diagnostic: Partial<typeof valid>) {
     return {
       schemaVersion: 3,
       version: REACT_DOCTOR_VERSION,
@@ -178,6 +185,7 @@ describe("React Doctor diagnostic identity and severity", () => {
 
 describe("React Doctor incomplete-scan reasons", () => {
   const root = "/fixture/apps/donor";
+
   const project = {
     directory: root,
     packageRoot: root,
@@ -194,6 +202,7 @@ describe("React Doctor incomplete-scan reasons", () => {
     analyzedFileCount: 1,
     scannedFileCount: 2,
   };
+
   const report = {
     schemaVersion: 3,
     version: REACT_DOCTOR_VERSION,

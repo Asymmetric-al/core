@@ -9,7 +9,9 @@ import {
   withWebStudioEntry,
 } from "../../../../packages/auth/web-studio";
 
-import type { ReactElement } from "react";
+import { isValidElement, Suspense } from "react";
+import type { SuspenseProps } from "react";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -17,18 +19,88 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const SECRET = "unit-test-web-studio-entry-on-name";
 
 const state = vi.hoisted(() => ({
-  signedIn: {} as unknown,
+  signedIn: {
+    kind: "signed_in",
+    userId: "",
+    assignments: new Array<ReturnType<typeof assignment>>(),
+    organizationNames: new Map<string, string>(),
+  },
   cookie: undefined as string | undefined,
   headers: new Headers(),
 }));
 
-vi.mock("server-only", () => ({}));
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+const session = JSON.stringify({
+  access_token: "studio-access",
+  refresh_token: "studio-refresh",
+  expires_at: 4_102_444_800,
+  user: { id: USER, email: "staff@example.org" },
+});
+
+const unexpected: string[] = [];
+
+function provideSession() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      unexpected.push(input instanceof Request ? input.url : input.toString());
+      const request = new Request(input, init);
+      const operation = `${request.method} ${request.url}`;
+
+      if (request.headers.get("authorization") === "Bearer studio-access") {
+        if (operation === "GET https://example.supabase.co/auth/v1/user") {
+          unexpected.pop();
+
+          return Response.json({ id: USER, email: "staff@example.org" });
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            state.signedIn.assignments.map((assignmentRow) => ({
+              id: assignmentRow.assignmentId,
+              user_id: assignmentRow.userId,
+              tenant_id: assignmentRow.tenantId,
+              role: assignmentRow.membershipRole,
+              staff_role: assignmentRow.staffRole,
+              is_tenant_admin: assignmentRow.isTenantAdmin,
+              updated_at: assignmentRow.revision,
+            })),
+          );
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+        ) {
+          unexpected.pop();
+
+          return Response.json(
+            Array.from(
+              state.signedIn.organizationNames,
+              ([tenant_id, name]) => ({ tenant_id, name }),
+            ),
+          );
+        }
+      }
+
+      throw new Error(operation);
+    },
+  );
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The entry page runs outside a Next request. Resolve connection before reading the signed-in assignments for the named address.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the stamped address and Web Studio selection cookie to access checks outside Next request storage.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-example-auth-token", value: session }],
     get: (name: string) =>
       name === WEB_STUDIO_TENANT_COOKIE && state.cookie !== undefined
         ? { name, value: state.cookie }
@@ -37,23 +109,10 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => state.headers,
 }));
-class RedirectError extends Error {
-  constructor(public readonly target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-  }
-}
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  permanentRedirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  unstable_rethrow: () => undefined,
-}));
 
 const { requireWebStudioAccess } =
   await import("../../../../apps/admin/src/cms/web-studio-access");
+
 const { default: WebStudioOrganizationPage } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/page");
 
@@ -73,13 +132,14 @@ function assignment(
     isTenantAdmin: false,
   };
 }
-const P_DEV_A = assignment(0x901, TA);
-const P_FIN_A = assignment(0x902, TA, "staff", "finance");
-const P_DEV_B = assignment(0x903, TB);
-const P = [P_DEV_A, P_FIN_A, P_DEV_B];
-const Q = [assignment(0x911, TA, "staff", "member_care")];
 
-function signedIn(assignments: unknown[]) {
+const P_DEV_A = assignment(0x9_01, TA);
+const P_FIN_A = assignment(0x9_02, TA, "staff", "finance");
+const P_DEV_B = assignment(0x9_03, TB);
+const P = [P_DEV_A, P_FIN_A, P_DEV_B];
+const Q = [assignment(0x9_11, TA, "staff", "member_care")];
+
+function signedIn(assignments: ReturnType<typeof assignment>[]) {
   state.signedIn = {
     kind: "signed_in",
     userId: USER,
@@ -116,6 +176,7 @@ const finance = {
 beforeEach(() => {
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
   signedIn(P);
+  provideSession();
   state.cookie = undefined;
   state.headers = new Headers();
 });
@@ -123,6 +184,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
 });
 
 describe("on: the entry link", () => {
@@ -163,13 +229,26 @@ describe("on: the chooser page reads no from", () => {
   beforeEach(onName);
 
   async function openChooserPage(params: Record<string, string>) {
-    const page = WebStudioOrganizationPage({
+    const page: unknown = WebStudioOrganizationPage({
       searchParams: Promise.resolve(params),
-    }) as ReactElement<{ children: ReactElement }>;
-    const choices = page.props.children as ReactElement<object> & {
-      type: (props: object) => Promise<ReactElement>;
-    };
-    return choices.type(choices.props);
+    });
+
+    if (!isValidElement<SuspenseProps>(page) || page.type !== Suspense) {
+      throw new TypeError("Expected an organization chooser boundary");
+    }
+
+    const choices = page.props.children;
+
+    if (
+      !isValidElement<Parameters<typeof WebStudioOrganizationPage>[0]>(
+        choices,
+      ) ||
+      !isCallable(choices.type)
+    ) {
+      throw new TypeError("Expected the organization choices");
+    }
+
+    return await choices.type(choices.props);
   }
 
   it("shows the same chooser with ?from=<A> as without it (base: a notice naming A)", async () => {
@@ -186,6 +265,7 @@ describe("off: today's entry (guard)", () => {
       assignmentId: P_FIN_A.assignmentId,
       addressPrefix: `/${TA}~finance`,
     };
+
     expect(webStudioEntryQuery(scope)).toEqual({
       organization: TA,
       assignment: P_FIN_A.assignmentId,

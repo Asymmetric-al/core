@@ -1,17 +1,12 @@
 import playwright from "eslint-plugin-playwright";
-import {
-  defineConfig,
-  type DummyRule,
-  type DummyRuleMap,
-  type OxlintOverride,
-} from "oxlint";
+import { defineConfig } from "oxlint";
+import type { DummyRuleMap, OxlintOverride, RuleCategories } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
-import { overlapsParity, readPending } from "./scripts/verify/lint-pending.mts";
 import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
 import { ownApiWorkspaces } from "./tooling/eslint-config/own-api.mjs";
 import {
@@ -22,19 +17,24 @@ import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 const typescript = "**/*.{ts,tsx,mts,cts}";
+
 const apps = ["admin", "donor", "factory-console", "missionary"].map(
   (app) => `apps/${app}`,
 );
+
 const e2e = [
   "tests/e2e",
   "tests/fixtures/base-ui-compliance/specs",
   "apps/factory-console/tests/e2e",
 ].map((dir) => `${dir}/**/*.{spec,test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`);
+
 const tests = ["**/tests/**", "**/__tests__/**", "**/*.{test,spec}.*"];
 const framework = ["apps", "packages", "tests"];
 const configName = (rule: string) => rule.replace(/^eslint\//, "");
+
 const fullName = (rule: string) =>
   rule.includes("/") ? rule : `eslint/${rule}`;
+
 const off = (names: Iterable<string>) =>
   Object.fromEntries(
     Array.from(names, (name): [string, "off"] => [configName(name), "off"]),
@@ -95,6 +95,16 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
       "unicorn/no-useless-undefined": [
         "error",
         { checkArguments: false, checkArrowFunctionBody: false },
+      ],
+    },
+  },
+  {
+    reason:
+      "Decision 6.21: a focusable separator is a window splitter, which WAI-ARIA 1.2 counts as a widget, so it keeps its tab stop beside the rule's default tabpanel, while every other non-interactive tab stop stays an error; Oxlint 1.98.0 counts every separator as non-interactive, as eslint-plugin-jsx-a11y does.",
+    rules: {
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { roles: ["tabpanel", "separator"] },
       ],
     },
   },
@@ -168,7 +178,7 @@ const adaptations: DummyRuleMap = Object.fromEntries(
   adaptationGroups.flatMap((group) => Object.entries(group.rules)),
 );
 
-export const parityOptions: Record<string, DummyRule> = {
+export const parityOptions: DummyRuleMap = {
   "no-unused-vars": [
     "error",
     {
@@ -201,21 +211,28 @@ export const parityOptions: Record<string, DummyRule> = {
     },
   ],
 };
+
 export const parityRules = new Set<string>();
 export const parityPaths = new Map<string, string[]>();
 const parityGroups: OxlintOverride[] = [];
+
 for (const { files, rules } of parity) {
   const settings: DummyRuleMap = {};
+
   for (const name of rules) {
-    if (parityRules.has(name) || files.length === 0)
+    if (parityRules.has(name) || files.length === 0) {
       throw new Error(`Duplicate or unscoped parity rule: ${name}`);
+    }
+
     parityRules.add(name);
     parityPaths.set(name, files);
+
     if (name !== "eslint/no-restricted-imports") {
       const id = configName(name);
       settings[id] = parityOptions[id] ?? "error";
     }
   }
+
   parityGroups.push({
     files,
     excludeFiles: ["**/*.config.mjs"],
@@ -516,6 +533,7 @@ const jsxRule = (name: string) =>
   /^(jsx-a11y\/|react-perf\/|react\/(?:jsx-|button-has-type|checked-requires-onchange-or-readonly|forbid-(?:component-props|dom-props|elements)|iframe-missing-sandbox|no-(?:danger|children-prop|string-refs|unescaped-entities|unknown-property)|self-closing-comp|style-prop-object|void-dom-elements))/.test(
     name,
   );
+
 const queryRules: DummyRuleMap = Object.fromEntries(
   [
     "exhaustive-deps",
@@ -525,6 +543,7 @@ const queryRules: DummyRuleMap = Object.fromEntries(
     "mutation-property-order",
   ].map((rule) => [`query/${rule}`, "error"]),
 );
+
 const playwrightRules: DummyRuleMap = {
   ...Object.fromEntries(
     Object.entries(playwright.configs["flat/recommended"].rules ?? {})
@@ -539,7 +558,29 @@ const playwrightRules: DummyRuleMap = {
   ],
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
 };
-const vitestRules = vitest.overrides[0]?.rules ?? {};
+
+const vitestRules: DummyRuleMap = {
+  ...vitest.overrides[0]?.rules,
+  "vitest/valid-expect": ["error", { maxArgs: 2 }],
+};
+
+const mockEvasionRules: DummyRuleMap = {
+  "vitest/no-restricted-vi-methods": [
+    "error",
+    {
+      mockObject:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      importMock:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      unmock:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      unstable_mockModule:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+    },
+  ],
+  "core-testing/no-mock-evasion": "error",
+};
+
 const profiles: DummyRuleMap[] = [
   { ...core.rules, ...antiSlop.rules },
   {
@@ -549,26 +590,34 @@ const profiles: DummyRuleMap[] = [
   },
   next.rules,
   vitestRules,
+  mockEvasionRules,
   queryRules,
   playwrightRules,
 ];
+
 const enabled = (rules: DummyRuleMap) =>
   Object.entries(rules)
     .filter(
       ([, value]) =>
-        value && (Array.isArray(value) ? value[0] : value) !== "off",
+        value !== undefined &&
+        value !== 0 &&
+        (Array.isArray(value) ? value[0] : value) !== "off",
     )
     .map(([name]) => fullName(name));
+
 const presetOn = new Set(enabled({ ...core.rules, ...antiSlop.rules }));
 const scopedPresetOn = new Set(profiles.slice(1).flatMap(enabled));
+
 export const presetParityRules = new Set(
   [...parityRules].filter((rule) => presetOn.has(rule)),
 );
+
 export const scopedPresetParityRules = new Set(
   [...parityRules].filter(
     (rule) => !presetOn.has(rule) && scopedPresetOn.has(rule),
   ),
 );
+
 const parityOnlyRules = [...parityRules].filter(
   (rule) => !presetOn.has(rule) && !scopedPresetOn.has(rule),
 );
@@ -579,6 +628,7 @@ export const policyRules = new Set([
 ]);
 
 const fixtureDirectory = "tests/fixtures/base-ui-compliance";
+
 const typedRules = [
   "await-thenable",
   "consistent-return",
@@ -658,11 +708,15 @@ const jsSyntaxRules = new Set([
   "typescript/prefer-ts-expect-error",
   "typescript/triple-slash-reference",
 ]);
+
 const jsRules: Record<string, "off"> = {};
+
 for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
-  if (rule.startsWith("typescript/") && !jsSyntaxRules.has(rule))
+  if (rule.startsWith("typescript/") && !jsSyntaxRules.has(rule)) {
     jsRules[rule] = "off";
+  }
 }
+
 for (const rule of [
   "no-chained-type-assertions",
   "no-known-value-widening",
@@ -673,31 +727,12 @@ for (const rule of [
   "no-unknown-type-aliases",
   "no-unsafe-dictionary-type",
   "no-widen-then-assert",
-])
+]) {
   jsRules[`anti-slop/${rule}`] = "off";
-
-const pendingGroups = new Map<string, OxlintOverride>();
-for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
-  ? []
-  : readPending()) {
-  if (
-    !policyRules.has(rule) ||
-    (parityRules.has(rule) &&
-      overlapsParity(workspace, parityPaths.get(rule) ?? []))
-  )
-    throw new Error(
-      `Refusing to disable non-policy rule or parity rule on its parity paths: ${rule}`,
-    );
-  const key = workspace ?? "*";
-  const group = pendingGroups.get(key) ?? {
-    files: [workspace && workspace !== "(root)" ? `${workspace}/**` : source],
-    ...(workspace === "(root)" ? { excludeFiles: ["*/**"] } : {}),
-  };
-  group.rules = { ...group.rules, [configName(rule)]: "off" };
-  pendingGroups.set(key, group);
 }
 
 const { ignorePatterns: presetIgnores, ...corePolicy } = core;
+
 const generatedNames = new Set([
   "**/_generated",
   "**/*.gen.*",
@@ -726,6 +761,11 @@ const ignores: { patterns: string[]; reason: string }[] = [
     patterns: ["packages/database/types/currency-foundation.generated.ts"],
     reason:
       "The currency foundation type generator writes the Supabase schema projection.",
+  },
+  {
+    patterns: ["packages/database/types/supabase.generated.ts"],
+    reason:
+      "The Supabase CLI generates the public database schema types from migrations.",
   },
   {
     patterns: ["apps/admin/payload-types.ts"],
@@ -812,7 +852,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.2: the Vitest preset applies to the Vitest globs and never to browser tests.",
+      "Design 4.2: Vitest accepts a value and an optional failure message, including a computed string. Keep matcher and await checks on Vitest files only.",
     override: {
       files: [
         "tests/unit/**/*.test.{ts,tsx}",
@@ -825,6 +865,30 @@ const scoped: Reasoned[] = [
       ],
       excludeFiles: e2e,
       rules: vitestRules,
+    },
+  },
+  {
+    reason:
+      "Design 4.5: MK-1 mock-evasion checks cover the files verify:module-mocks reads: everything under tests/ and each app's and package's tests/ folder, the auth package's tests and any __mocks__ folder, outside the paths ignorePatterns lists.",
+    override: {
+      files: [
+        `tests/${source}`,
+        `{apps,packages}/*/tests/${source}`,
+        "packages/auth/**/*.test.ts",
+        `**/__mocks__/${source}`,
+      ],
+      rules: mockEvasionRules,
+    },
+  },
+  {
+    reason:
+      "AL-2728: only tests may use the seams that build a stand-in reader or swap a resource for a whole async context, so no first-party file outside the test paths uses one except the file that defines it.",
+    override: {
+      files: ["apps", "packages", "scripts", "tooling"].map(
+        (area) => `${area}/${source}`,
+      ),
+      excludeFiles: tests,
+      rules: { "core-testing/no-test-seam": "error" },
     },
   },
   {
@@ -905,16 +969,23 @@ const scoped: Reasoned[] = [
     "Design L10: keep the tenant navigation helpers, adapter links and cache rules of each workspace.",
     Object.entries(tenantNavigationScopes).map(([area, helpers]) => {
       const [block] = tenantNavigationConfig({ workspace: area });
-      if (block === undefined)
+
+      if (block === undefined) {
         throw new Error(`Missing tenant navigation policy for ${area}`);
+      }
+
       const rules: DummyRuleMap = {};
+
       for (const [name, [severity, ...options]] of Object.entries(
         block.rules,
       )) {
-        if (severity !== "error")
+        if (severity !== "error") {
           throw new Error(`Expected an error for ${name}`);
+        }
+
         rules[name] = ["error", ...options];
       }
+
       return {
         files: [`${area}/${source}`],
         excludeFiles: [
@@ -937,19 +1008,86 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists.",
+      "Design L2: Next.js Turbopack bundles leave import.meta.dirname undefined at runtime, so bundled Next.js app modules derive dirname from import.meta.url.",
+    override: {
+      files: [
+        "apps/admin/payload.config.ts",
+        ...apps.flatMap((dir) => [
+          `${dir}/app/${source}`,
+          `${dir}/src/${source}`,
+          `${dir}/components/${source}`,
+          `${dir}/features/${source}`,
+          `${dir}/lib/${source}`,
+        ]),
+      ],
+      rules: { "unicorn/prefer-import-meta-properties": "off" },
+    },
+  },
+  {
+    reason:
+      "Design L5: ESLint never checked hook dependency lists in the nine vendored ReUI grid files (at 8241b7b8f0 the root config turned react-hooks/exhaustive-deps off there so they re-sync from the registry, and the packages/ui config never enabled it), so the parity floor keeps react/exhaustive-deps off there.",
     override: {
       files: vendoredGrid,
       rules: { "react/exhaustive-deps": "off" },
     },
   },
-  ...each(
-    "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.",
-    pendingGroups.values(),
-  ),
+  {
+    reason:
+      "AL-3309: Playwright declares webServer.env with string values while its runner unsets an inherited variable for a key set to undefined, and these three configs clear inherited variables that way, so the assertion is the only form that keeps what their dev servers receive.",
+    override: {
+      files: [
+        "playwright.auth-mail.config.ts",
+        "playwright.guest-giving.config.ts",
+        "playwright.public-release.config.ts",
+      ],
+      rules: { "typescript/no-unsafe-type-assertion": "off" },
+    },
+  },
 ];
 
+const category = {
+  reason:
+    "Design 4.2: the policy is the rule list of the Ultracite presets and Core's blocks, each in its own scope, and without this setting Oxlint's default correctness category would also run every correctness rule of the root plugins, Vitest, Next and React among them, in every file and outside the scopes the presets give them.",
+  categories: { correctness: "off" },
+} satisfies { reason: string; categories: RuleCategories };
+
+const sources = {
+  "Design 4.1":
+    "Anti-slop rules: each anti-slop rule has a scope and a repair, its scope is a starting proposal rather than an exemption, and a rule stays on in the test and script profiles unless a recorded reason would hold for a new, clean file of that kind (L6).",
+  "Design 4.2":
+    "Adaptations to the Ultracite preset: Core turns a preset rule off or configures it when its repair changes behavior with no defect to show for it, when it contradicts a Core convention or another rule, when it is an arbitrary metric or style, or when it weakens tests, keeps each adaptation in the final override block with its reason as data (L2), and scopes the React, Next, Vitest and Playwright presets to the files they inspect.",
+  "Design 4.3":
+    "Import boundaries: four tiers of bans, composed as the union of the bans that apply to a path because a later no-restricted-imports setting replaces an earlier one: packages never import apps and motion/react is imported only in packages/lib/motion (tier 0), apps import no other app, no raw Twenty client and no direct @tanstack/react-table (tier 1), the UI layer imports no @supabase/* and no admin or server database client (tier 2), and route handlers import no Supabase client except the health route's probe (tier 3). Across tiers 0 and 1, fulfilSitePublish is imported only by the admin publish endpoint and by unit tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers, and every first-party unit test carries tier 1's other bans. Every incumbent ban is ported with its file-specific exceptions (the motion modules, Payload's admin UI, the table boundary and the vendored grid files, the health route, the public-content contract), and the motion modules retain the publish ban while they import motion directly.",
+  "Design 4.4":
+    "TanStack libraries: Query runs five rules in Oxlint and two on the ESLint bridge, the table engine is reached only through its boundary, and a repair in a file that imports a TanStack library runs that library's existing suites, so keys, invalidation, cancellation and the shared table adapter keep working.",
+  "Design 4.5":
+    "Repairs: no finding is repaired with any, a disguised assertion or cast helper, an always-true guard, a boilerplate directive reason, a way around mock detection, a loosened negative test or a removed runtime check, and MK-1 closes the known ways around mock detection with the stock vi method deny list and one small JS-plugin rule before any mock is repaired.",
+  "Design L2":
+    "One lint config: oxlint.config.mts is the only lint policy, every ignore, adaptation and scoped override carries its reason as data the config reads rather than as a source comment, the vendored ReUI grid files get no new-policy rule, and in JavaScript the typed rules, the type-only anti-slop rules and the rules for syntax only TypeScript has are off because they have no types to work with or cannot report.",
+  "Design L5":
+    "Existing violations: at the linter cutover the root policy and the ESLint bridges preserve every incumbent error rule in its scope, the parity blocks are built from tooling/quality/parity-rules.json, and a rule the repository enforces is never pending on the paths where it is enforced.",
+  "Design L10":
+    "Native plugins and ESLint bridges: Oxlint loads Core's own rules, own-api/no-direct-call, the tenant-navigation rules and core/no-comments, keeping their workspace selectors, helper exclusions, adapter links and per-file comment allowances, while the rules Oxlint cannot yet carry stay on three narrow ESLint bridges.",
+  "Decision 6.1":
+    "The owner's decision turns anti-slop/require-safety-comment-for-type-assertion off as a Core adaptation, because it only demands a SAFETY comment that the comment ban forbids, while typescript/no-unsafe-type-assertion, no-chained-type-assertions and no-widen-then-assert still catch unsafe casts and a necessary one carries a disable directive that states its invariant and a tracking reference.",
+  "Decision 6.7":
+    "typescript/no-deprecated, which upstream names as the successor of react/no-deprecated, is cleared in the four app workspaces so that it covers the apps, and react/no-deprecated stays on the ESLint bridge in its app scopes because native lifecycle checks alone miss legacy APIs (design L10).",
+  "Decision 6.8":
+    "react/hook-use-state joins the group that preserves Core's conventions, because Core's useState naming does not follow it, the useSyncExternalStore clock avoids it anyway, and keeping it would mean repairing two accepted sites again.",
+  "Decision 6.13":
+    "The owner decided on 10 December 2026 not to adopt Ultracite's Landmines preset wholesale: each Landmines rule is taken on its own merits by current best practice, adopted only with zero findings or with its repairs in the same change, and a rule that is not adopted is recorded off with a one-line reason.",
+  "Decision 6.14":
+    "A deliberate no-op is an arrow that returns undefined: unicorn/no-useless-undefined is set with checkArrowFunctionBody false and no-empty-function stays on to catch unfinished functions, while a redundant return undefined or = undefined stays an error.",
+  "Decision 6.21":
+    "The owner moved the toolchain to TSRS 7.1.0, TypeScript 7.1.2, Oxlint 1.98.0 and Bun 1.5.0 on 19 December 2026, and since Oxlint 1.98.0 counts every separator as non-interactive while a focusable separator is a window splitter, a widget in WAI-ARIA 1.2, jsx-a11y/no-noninteractive-tabindex counts separator as interactive beside its default tabpanel.",
+  "PL-0":
+    "Task PL-0 lists every rule the incumbent ESLint configs enforced at error, with its scope and its Oxlint equivalent, bridge or stated gap, and sees one seeded violation per rule fail through Oxlint before ESLint is retired (tooling/quality/eslint-parity.json).",
+  "TS-3":
+    "Task TS-3 runs the root, scripts and tooling programs in typecheck and the same-repository CI unit matrix, with the tracked-file inventory, strict central-test lint contexts and typed controls in place (design L9).",
+} satisfies Record<string, string>;
+
 export const reasons = {
+  sources,
   landmines: {
     "landmines-structure/colocated-tests":
       "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
@@ -973,13 +1111,14 @@ export const reasons = {
       "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
   },
   ignores,
+  category,
   adaptations: adaptationGroups,
   overrides: scoped,
 };
 
 export default defineConfig({
   extends: [corePolicy, antiSlop],
-  categories: { correctness: "off" },
+  categories: category.categories,
   plugins: [...core.plugins, ...react.plugins, ...next.plugins, "vitest"],
   jsPlugins: [
     ...antiSlop.jsPlugins,
@@ -989,6 +1128,10 @@ export default defineConfig({
       specifier: "./tooling/quality/tenant-navigation.mjs",
     },
     { name: "core", specifier: "./tooling/quality/no-comments.mjs" },
+    {
+      name: "core-testing",
+      specifier: "./tooling/quality/no-mock-evasion.mjs",
+    },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
     { name: "playwright", specifier: "eslint-plugin-playwright" },
   ],

@@ -1,11 +1,11 @@
 "use client";
 
 import { formatMoney } from "@asym/api/money";
-import {
-  useOrganizationFundGifts,
-  type OrganizationFundGiftsSelection,
-} from "@asym/database/hooks";
+import { useOrganizationFundGifts } from "@asym/database/hooks";
+import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
 import { Button } from "@asym/ui/components/shadcn/button";
+
+import { runDetached } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 import type { OrganizationFundGiftsResponse } from "@asym/database/types";
@@ -17,7 +17,11 @@ export function readContributionFundSelection(
   searchParams: URLSearchParams,
 ): OrganizationFundGiftsSelection | null {
   const fundId = searchParams.get("fundId");
-  if (fundId) return { fundId };
+
+  if (fundId) {
+    return { fundId };
+  }
+
   return searchParams.get("funds") === "organization" ? { fundId: null } : null;
 }
 
@@ -29,14 +33,21 @@ export function contributionFundHref(
   const params = new URLSearchParams(searchParams.toString());
   params.delete("fundId");
   params.delete("funds");
-  if (selection?.fundId) params.set("fundId", selection.fundId);
-  else if (selection) params.set("funds", "organization");
+
+  if (selection?.fundId) {
+    params.set("fundId", selection.fundId);
+  } else if (selection) {
+    params.set("funds", "organization");
+  }
+
   const query = params.toString();
+
   return query ? `${pathname}?${query}` : pathname;
 }
 
 export function useContributionFundScope(searchParams: URLSearchParams) {
   const selection = readContributionFundSelection(searchParams);
+
   return { selection, ...useOrganizationFundGifts(selection) };
 }
 
@@ -46,9 +57,16 @@ export function scopeContributionsToFund(
   rows: Contribution[],
   scope: Pick<ContributionFundScope, "selection" | "gifts">,
 ): Contribution[] {
-  if (!scope.selection) return rows;
-  if (!scope.gifts) return [];
+  if (!scope.selection) {
+    return rows;
+  }
+
+  if (!scope.gifts) {
+    return [];
+  }
+
   const donationIds = new Set(scope.gifts.donationIds);
+
   return rows.filter((row) => donationIds.has(row.id));
 }
 
@@ -68,11 +86,13 @@ function fundFigures(gifts: OrganizationFundGiftsResponse) {
       ) ?? ""
     }`;
   }
+
   const money = formatMoney(
     gifts.netGivingCents,
     (gifts.currencies[0] ?? "usd").toUpperCase(),
     "en-US",
   );
+
   return `${money} net giving in ${giftWord(gifts.giftCount)}, all time, as in Reports.`;
 }
 
@@ -80,8 +100,11 @@ function failureText(status: number | null) {
   if (status === 404) {
     return "This fund isn’t one of your organization’s funds, so no gifts are shown.";
   }
-  if (status === 400)
+
+  if (status === 400) {
     return "That fund link isn’t valid, so no gifts are shown.";
+  }
+
   return "Couldn’t load this fund’s gifts, so none are shown.";
 }
 
@@ -93,6 +116,7 @@ function FundFilterStatus({
   shownCount: number;
 }) {
   const { gifts } = scope;
+
   if (scope.isError) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
@@ -101,7 +125,9 @@ function FundFilterStatus({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void scope.onRefresh()}
+            onClick={() => {
+              runDetached(scope.onRefresh());
+            }}
           >
             Try again
           </Button>
@@ -109,6 +135,7 @@ function FundFilterStatus({
       </div>
     );
   }
+
   if (!gifts) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -116,6 +143,7 @@ function FundFilterStatus({
       </p>
     );
   }
+
   return (
     <div className="flex flex-col gap-1 text-sm text-muted-foreground">
       <p>
@@ -170,12 +198,16 @@ export function ContributionsFundFilterBar({
       </div>
     ) : null;
   }
+
   const fund = scope.gifts?.fund;
-  const title = scope.selection.fundId
-    ? fund
+  let title = "Organization funds";
+
+  if (scope.selection.fundId) {
+    title = fund
       ? `Fund: ${fund.name}${fund.isActive ? "" : " (closed)"}`
-      : "Fund"
-    : "Organization funds";
+      : "Fund";
+  }
+
   return (
     <section
       aria-label="Fund filter"

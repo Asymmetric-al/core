@@ -37,10 +37,13 @@ describe("shared Base UI Input", () => {
       screen.getByRole("button", { name: "Submit name" }).className,
     ).toContain("group-button-disabled");
   });
+
   it("preserves native onChange and controlled Base UI onValueChange", () => {
-    const changed = vi.fn();
+    const changed = vi.fn<() => void>();
+
     function FormInput() {
       const [value, setValue] = useState("");
+
       return (
         <Input
           aria-label="Name"
@@ -50,6 +53,7 @@ describe("shared Base UI Input", () => {
         />
       );
     }
+
     render(<FormInput />);
     const input = screen.getByRole("textbox", { name: "Name" });
     fireEvent.change(input, { target: { value: "Conrad" } });

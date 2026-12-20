@@ -1,6 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
-
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { WorkflowClaimsClient } from "../workflows/ledger-client";
+import type { Database, Json, JsonObject } from "@asym/database/types";
+import { z } from "zod";
 
 /**
  * Tenant guard (#2250): the way no-JWT server code runs tenant-scoped database
@@ -17,10 +18,21 @@ export class TenantGuardError extends Error {
   }
 }
 
+type GuardedRpcName =
+  | "acquire_workflow_work_claim"
+  | "release_workflow_work_claim";
+
 /** RPCs whose SQL function enters the guard and echoes `tenant_id`. */
 const GUARDED_RPCS: ReadonlySet<string> = Object.freeze(
-  new Set(["acquire_workflow_work_claim", "release_workflow_work_claim"]),
+  new Set<GuardedRpcName>([
+    "acquire_workflow_work_claim",
+    "release_workflow_work_claim",
+  ]),
 );
+
+function isGuardedRpcName(name: string): name is GuardedRpcName {
+  return GUARDED_RPCS.has(name);
+}
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,21 +45,117 @@ export interface GuardedClient {
    * outside the allow-list, or a caller-supplied `p_tenant_id` for another
    * tenant.
    */
-  rpc(
-    name: string,
-    args?: Record<string, unknown>,
-  ): Promise<Record<string, unknown>>;
+  rpc: (name: string, args?: JsonObject) => Promise<JsonObject>;
 }
 
-function canonicalTenantId(value: unknown): string {
-  if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+const uuidSchema = z.string().regex(UUID_PATTERN);
+
+const acquireClaimArgsSchema = z
+  .object({
+    p_tenant_id: z.string().optional(),
+    p_subject_type: z.string().min(1),
+    p_subject_id: z.string().min(1),
+    p_claimed_by: z.string().min(1),
+    p_ttl_seconds: z.number().optional(),
+  })
+  .strict();
+
+const releaseClaimArgsSchema = z
+  .object({
+    p_tenant_id: z.string().optional(),
+    p_claim_id: z.string().min(1),
+    p_status: z.string().optional(),
+  })
+  .strict();
+
+type GuardedRpcArgs<Name extends GuardedRpcName> =
+  Database["public"]["Functions"][Name]["Args"];
+
+function isJsonObject(value: Json): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+function canonicalTenantId(value: string): string {
+  const parsed = uuidSchema.safeParse(value);
+
+  if (!parsed.success) {
     throw new TenantGuardError("tenant id must be a canonical UUID");
   }
-  return value.toLowerCase();
+
+  return parsed.data.toLowerCase();
 }
 
-function sameTenant(value: unknown, tenantId: string): boolean {
-  return typeof value === "string" && value.toLowerCase() === tenantId;
+function requireAdminClient() {
+  const admin = getAdminClient();
+
+  if (!admin.client) {
+    throw new TenantGuardError(admin.error);
+  }
+
+  return admin.client;
+}
+
+function invokeGuardedRpc(
+  client: WorkflowClaimsClient | undefined,
+  name: GuardedRpcName,
+  rawArgs: JsonObject,
+  tenant: string,
+) {
+  if (name === "acquire_workflow_work_claim") {
+    const parsed = acquireClaimArgsSchema.safeParse(rawArgs);
+
+    if (!parsed.success) {
+      throw new TenantGuardError(`${name} received invalid arguments`);
+    }
+
+    const args = parsed.data;
+
+    const payload: GuardedRpcArgs<"acquire_workflow_work_claim"> = {
+      p_tenant_id: tenant,
+      p_subject_type: args.p_subject_type,
+      p_subject_id: args.p_subject_id,
+      p_claimed_by: args.p_claimed_by,
+    };
+
+    if (args.p_ttl_seconds !== undefined) {
+      payload.p_ttl_seconds = args.p_ttl_seconds;
+    }
+
+    const claims: WorkflowClaimsClient = client ?? requireAdminClient();
+
+    return claims.rpc("acquire_workflow_work_claim", payload);
+  }
+
+  const parsed = releaseClaimArgsSchema.safeParse(rawArgs);
+
+  if (!parsed.success) {
+    throw new TenantGuardError(`${name} received invalid arguments`);
+  }
+
+  const args = parsed.data;
+
+  const payload: GuardedRpcArgs<"release_workflow_work_claim"> = {
+    p_tenant_id: tenant,
+    p_claim_id: args.p_claim_id,
+  };
+
+  if (args.p_status !== undefined) {
+    payload.p_status = args.p_status;
+  }
+
+  const claims: WorkflowClaimsClient = client ?? requireAdminClient();
+
+  return claims.rpc("release_workflow_work_claim", payload);
+}
+
+const guardedArgsObjectSchema = z.record(z.string(), z.json().optional());
+
+function sameTenant(value: Json | undefined, tenantId: string): boolean {
+  return isString(value) && value.toLowerCase() === tenantId;
 }
 
 /**
@@ -57,43 +165,53 @@ function sameTenant(value: unknown, tenantId: string): boolean {
  * one is passed.
  */
 export async function withTenant<T>(
-  tenantId: unknown,
+  tenantId: string,
   fn: (guarded: GuardedClient) => T | Promise<T>,
-  client?: AdminSupabaseClient,
+  client?: WorkflowClaimsClient,
 ): Promise<T> {
   const tenant = canonicalTenantId(tenantId);
-  const resolveClient = (): AdminSupabaseClient => {
-    if (client) return client;
-    const admin = getAdminClient();
-    if (!admin.client) throw new TenantGuardError(admin.error);
-    return admin.client;
-  };
 
   const guarded: GuardedClient = {
     async rpc(name, args = {}) {
-      if (!GUARDED_RPCS.has(name)) {
+      if (!isGuardedRpcName(name)) {
         throw new TenantGuardError(`${name} is not a guarded RPC`);
       }
+
+      const parsedArgs = guardedArgsObjectSchema.safeParse(args);
+
+      if (!parsedArgs.success) {
+        throw new TenantGuardError(`${name} received invalid arguments`);
+      }
+
+      const safeArgs = parsedArgs.data;
+
       if (
-        args.p_tenant_id !== undefined &&
-        !sameTenant(args.p_tenant_id, tenant)
+        safeArgs.p_tenant_id !== undefined &&
+        !sameTenant(safeArgs.p_tenant_id, tenant)
       ) {
         throw new TenantGuardError(`${name} was given another tenant`);
       }
 
-      const { data, error } = await resolveClient().rpc(name, {
-        ...args,
-        p_tenant_id: tenant,
-      });
-      if (error) throw new Error(error.message);
+      const { data, error } = await invokeGuardedRpc(
+        client,
+        name,
+        safeArgs,
+        tenant,
+      );
 
-      const payload = (data ?? null) as Record<string, unknown> | null;
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const payload = isJsonObject(data) ? data : null;
+
       if (!payload || !sameTenant(payload.tenant_id, tenant)) {
         throw new TenantGuardError(`${name} did not echo the guard tenant`);
       }
+
       return payload;
     },
   };
 
-  return fn(guarded);
+  return await fn(guarded);
 }

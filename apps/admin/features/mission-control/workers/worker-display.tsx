@@ -1,7 +1,8 @@
 import { Badge } from "@asym/ui/components/shadcn/badge";
 
 import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
-import { LEVEL_LABELS, isUnreviewed, type Worker } from "./workers-api";
+import { LEVEL_LABELS, isUnreviewed } from "./workers-api";
+import type { Worker } from "./workers-api";
 
 export const REASON_GUIDANCE =
   "Say why, not who or where. Do not write a name, a place or contact details: reasons are kept in the audit log, which platform administrators can read.";
@@ -33,6 +34,7 @@ export function WorkerBadges({
       </span>
     );
   }
+
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <Badge variant={LEVEL_VARIANTS[worker.securityLevel]}>

@@ -62,16 +62,17 @@ export function getCareFollowUps(
   lastContacts?: MemberCareDerivationInput["lastContacts"],
 ): FollowUp[] {
   const people = new Map(personnel.map((person) => [person.id, person]));
+
   return getPeopleNeedingAttention({
     personnel,
     activities,
     requirements,
     lastContacts,
-  }).map((gap, rank) => ({
-    person: people.get(gap.personnelId)!,
-    reason: gap.reasonLabel,
-    rank,
-  }));
+  }).flatMap((gap, rank) => {
+    const person = people.get(gap.personnelId);
+
+    return person ? [{ person, reason: gap.reasonLabel, rank }] : [];
+  });
 }
 
 function OverviewSection({
@@ -86,6 +87,7 @@ function OverviewSection({
   children: React.ReactNode;
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId} className={className}>
       <Card className="h-full">
@@ -118,6 +120,7 @@ function FollowUpList({ followUps }: { followUps: FollowUp[] }) {
       </Empty>
     );
   }
+
   return (
     <ul className="flex flex-col gap-2">
       {followUps.map(({ person, reason }) => (
@@ -161,9 +164,11 @@ function FollowUpList({ followUps }: { followUps: FollowUp[] }) {
 function nextBirthday(birthDate: string, now = new Date()) {
   const parsed = parseISO(birthDate);
   const next = new Date(now.getFullYear(), parsed.getMonth(), parsed.getDate());
+
   if (next < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
     next.setFullYear(now.getFullYear() + 1);
   }
+
   return next;
 }
 
@@ -175,11 +180,13 @@ function BirthdayList({ people }: { people: CarePersonnel[] }) {
       </p>
     );
   }
+
   return (
     <ul className="flex flex-col gap-1">
       {people.map((person) => {
         const birthDate = person.birthDate;
         const date = birthDate ? nextBirthday(birthDate) : null;
+
         return (
           <li key={person.id}>
             <Item size="sm" render={<Link href={careProfileHref(person.id)} />}>
@@ -221,13 +228,16 @@ function RecentActivity({
       </p>
     );
   }
+
   return (
     <ol className="flex flex-col gap-1">
       {activities.map((activity) => {
         const person = people.get(activity.personnelId);
+
         const when = formatDistanceToNowStrict(parseISO(activity.date), {
           addSuffix: true,
         });
+
         const content = (
           <>
             <ItemMedia variant="icon">
@@ -246,6 +256,7 @@ function RecentActivity({
             </ItemContent>
           </>
         );
+
         return (
           <li key={activity.id}>
             {person ? (
@@ -267,11 +278,13 @@ function RecentActivity({
   );
 }
 
+const NO_REQUIREMENTS: CareRequirement[] = [];
+
 export function CareOverview({
   personnel,
   activities,
   personnelTotal = personnel.length,
-  requirements = [],
+  requirements = NO_REQUIREMENTS,
   lastContacts,
 }: {
   personnel: CarePersonnel[];
@@ -284,15 +297,19 @@ export function CareOverview({
     () => new Map(personnel.map((person) => [person.id, person])),
     [personnel],
   );
+
   const followUps = useMemo(
     () => getCareFollowUps(personnel, activities, requirements, lastContacts),
     [personnel, activities, requirements, lastContacts],
   );
+
   const birthdays = useMemo(() => getUpcomingBirthdays(personnel), [personnel]);
+
   const recentCheckIns = useMemo(
     () => getRecentCheckInCount(activities),
     [activities],
   );
+
   const recent = useMemo(
     () =>
       [...activities]
@@ -302,9 +319,11 @@ export function CareOverview({
         .slice(0, 6),
     [activities],
   );
+
   const healthy = personnel.filter(
     (person) => person.status === "Healthy",
   ).length;
+
   const urgent = personnel.filter(
     (person) => person.status === "Crisis" || person.status === "At Risk",
   ).length;

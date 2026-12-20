@@ -9,27 +9,29 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
-
+import { z } from "zod";
 import {
   ALLOWLIST,
   FACTORY,
   GATE,
   KEY_RE,
   KINDS,
-  type Entry,
   gate,
   names,
   read,
   removeTempDirs,
 } from "./harness";
+import type { Entry } from "./harness";
 import { CEILING } from "../../../../scripts/verify/service-role-client-gate.mjs";
 
 afterAll(removeTempDirs);
 
 const K = "SUPABASE_SERVICE_ROLE_KEY";
 const OP = 'import { withPlatformOperation } from "../shared/with-operation";';
+
 const call = (n: number, fn = "getAdminClient") =>
   `import { ${fn} } from "${FACTORY}";\n${`${fn}();\n`.repeat(n)}`;
+
 /** Each fixture is an unlisted file; [file, kind, text, site lines, non-site lines]. */
 const SITES: [string, string, string, number[], number[]][] = [
   ["apps/web/lib/direct.ts", "admin_client", call(1), [2], []],
@@ -142,16 +144,16 @@ const SITES: [string, string, string, number[], number[]][] = [
 ];
 
 /** Files that are never sites (exempt paths, tests, build output), plus listed shrinks. */
-const CLEAN: Record<string, string> = {
+const CLEAN = {
   "packages/database/supabase/admin.ts": `export function getAdminClient() { return process.env.${K}; }`,
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
   "packages/api/src/health/db.ts": call(1),
-  "packages/api/src/admin/contribution-batches/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);\nexport const b = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
+  "packages/database/scripts/seed-demo-users.ts": `process.env.${K};\nprocess.env.${K};`,
   "scripts/verify-money-units.ts": `process.env.${K};`,
   "packages/api/src/workflows/functions/inbound-email-processing.ts":
     'import { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");',
-  "packages/api/src/admin/contribution-operations/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
+  "packages/api/src/eve/launch-readiness/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
   "packages/api/src/admin/fx-neg.ts": `${OP.replaceAll("withPlatformOperation", "withOperation")}\nexport const g = withOperation(async ({ auth, request }) => auth);\nfunction getAdminClient() {}\ngetAdminClient();\nimport type { AdminSupabaseClient } from "${FACTORY}";`,
   ...Object.fromEntries(
     [
@@ -165,27 +167,16 @@ const CLEAN: Record<string, string> = {
       "packages/fx/node_modules/g.ts",
     ].map((f) => [f, `${call(1)}process.env.${K};`]),
   ),
-};
-const e = (
-  file: string,
-  kind: string,
-  count: number,
-  reason?: string,
-): Entry => ({
-  file,
-  kind,
-  count,
-  ...(reason === undefined ? {} : { reason }),
-});
+} satisfies Record<string, string>;
+
+const e = (file: string, kind: string, count: number, reason?: string): Entry =>
+  reason === undefined ? { file, kind, count } : { file, kind, count, reason };
+
 const CLEAN_LIST: Entry[] = [
   e("packages/api/src/workflows/admin-client.ts", "admin_client", 1),
   e("packages/api/src/shared/with-operation.ts", "admin_client", 1),
   e("packages/api/src/health/db.ts", "admin_client", 1),
-  e(
-    "packages/api/src/admin/contribution-batches/route.ts",
-    "operation_admin_context",
-    2,
-  ),
+  e("packages/database/scripts/seed-demo-users.ts", "service_role_key", 2),
   e("scripts/verify-money-units.ts", "service_role_key", 1),
   e(
     "packages/api/src/workflows/functions/inbound-email-processing.ts",
@@ -193,12 +184,14 @@ const CLEAN_LIST: Entry[] = [
     1,
   ),
   e(
-    "packages/api/src/admin/contribution-operations/route.ts",
+    "packages/api/src/eve/launch-readiness/route.ts",
     "operation_admin_context",
     1,
   ),
 ];
+
 const POSTS = "packages/api/src/health/db.ts";
+
 const posts = (calls: number, entries: Entry[]) =>
   gate({ ...CLEAN, [POSTS]: calls ? call(calls) : "export {};" }, [
     ...CLEAN_LIST.filter((x) => x.file !== POSTS),
@@ -206,7 +199,7 @@ const posts = (calls: number, entries: Entry[]) =>
   ]);
 
 describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
-  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one) (D-18, AL-2910 ruling D-16: the identity directory is no longer exempt, so its fixture moved to the sites of 8, 10) (D-18, AL-2677 WP4b PR 9: the GraphQL handler left the ceiling with the endpoint, so the file holding two sites at its ceiling of two is the contribution-batches route)", () => {
+  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one) (D-18, AL-2910 ruling D-16: the identity directory is no longer exempt, so its fixture moved to the sites of 8, 10) (D-18, AL-2677 WP4b PR 9: the GraphQL handler left the ceiling with the endpoint, so the file holding two sites at its ceiling of two is the contribution-batches route) (D-18, AL-2681: the contribution operations route left the ceiling when its single actions moved to the caller's session, so the one-site operation entry is the launch-readiness route) (AL-2681: the contribution-batches route moved to the caller's session and left the ceiling, and the receipt-files staff route came down to one site, so the file holding two sites at its ceiling of two is the demo-user seed script)", () => {
     const r = gate(CLEAN, CLEAN_LIST);
     expect(r.status, r.out).toBe(0);
   });
@@ -216,19 +209,25 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
       { ...CLEAN, ...Object.fromEntries(SITES.map(([f, , t]) => [f, t])) },
       CLEAN_LIST,
     );
+
     expect(r.status).not.toBe(0);
+
     for (const [file, kind, , lines, not] of SITES) {
-      for (const n of lines)
+      for (const n of lines) {
         expect(
           names(r.out, file, kind, [n]),
           `${file}:${n} ${kind}\n${r.out}`,
         ).toBe(true);
-      for (const n of not)
+      }
+
+      for (const n of not) {
         expect(
           names(r.out, file, kind, [n]),
           `${file}:${n} is not a site`,
         ).toBe(false);
+      }
     }
+
     expect(r.out).not.toMatch(
       /fx-neg|a\.test|b\.spec|__tests__|e2e\/d|types\.d|dist\/e|\.next\/f|node_modules\/g/,
     );
@@ -252,16 +251,20 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
         `export { withPlatformOperation as w } from "../shared/with-operation";\n${OP}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
       ],
     ];
+
     const r = gate(
       { ...CLEAN, ...Object.fromEntries(fx.map(([f, , t]) => [f, t])) },
       [...CLEAN_LIST, ...fx.map(([f, k]) => e(f, k, 1))],
     );
+
     expect(r.status).not.toBe(0);
-    for (const [file] of fx)
+
+    for (const [file] of fx) {
       expect(
         r.out.split("\n").some((l) => l.includes(file) && /:1(?!\d)/.test(l)),
         `${file}:1 re-export\n${r.out}`,
       ).toBe(true);
+    }
   });
 
   it.each<[string, number, Entry[], number[]]>([
@@ -293,11 +296,13 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
 
   it("8: the gate never counts itself, by an exact exemption only: unlisted sites beside it, under a gate-prefixed name or in a nested copy of its name still fail", () => {
     const dir = GATE.slice(0, GATE.lastIndexOf("/"));
+
     const fx = [
       `${dir}/acc2253-sibling.mjs`,
       GATE.replace(/\.mjs$/, "-helper.mjs"),
       `${dir}/nested/${GATE.slice(dir.length + 1)}`,
     ];
+
     const r = gate(
       {
         ...CLEAN,
@@ -305,11 +310,14 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
       },
       CLEAN_LIST,
     );
+
     expect(r.status, r.out).not.toBe(0);
-    for (const f of fx)
+
+    for (const f of fx) {
       expect(names(r.out, f, "service_role_key", [1]), `${f}:1\n${r.out}`).toBe(
         true,
       );
+    }
   });
 
   it("8 (F2): a nested tests/ directory or a .test. directory name is not exempt: unlisted admin clients there fail", () => {
@@ -317,44 +325,59 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
       "apps/admin/app/api/tests/route.ts",
       "apps/admin/app/api/example.test.com/route.ts",
     ];
+
     const r = gate(
       { ...CLEAN, ...Object.fromEntries(fx.map((f) => [f, call(1)])) },
       CLEAN_LIST,
     );
+
     expect(r.status, r.out).not.toBe(0);
-    for (const f of fx)
+
+    for (const f of fx) {
       expect(names(r.out, f, "admin_client", [2]), `${f}:2\n${r.out}`).toBe(
         true,
       );
+    }
   });
 
   it("9: an allowlist entry that is not in the frozen ceiling fails (growth)", () => {
     const f = "packages/fx/new-site.ts";
+
     const r = gate({ ...CLEAN, [f]: call(1) }, [
       ...CLEAN_LIST,
       e(f, "admin_client", 1),
     ]);
+
     expect(r.status, r.out).not.toBe(0);
     expect(names(r.out, f, "admin_client"), r.out).toBe(true);
   });
 });
 
-type Allow = {
-  version: number;
-  ruling: string;
-  frozen_at: string;
-  entries: (Entry & {
-    lines: unknown;
-    path_ref: unknown;
-    follow_up: unknown;
-  })[];
-};
-const doc = () => JSON.parse(read(ALLOWLIST) || "null") as Allow | null;
+const allowSchema = z.looseObject({
+  version: z.number(),
+  ruling: z.string(),
+  frozen_at: z.string(),
+  entries: z.array(
+    z.looseObject({
+      file: z.string(),
+      kind: z.string(),
+      count: z.number(),
+      reason: z.string().optional(),
+    }),
+  ),
+});
+
+type Allow = z.infer<typeof allowSchema>;
+
+const doc = () =>
+  allowSchema.nullable().parse(JSON.parse(read(ALLOWLIST) || "null"));
+
 const CEILING_TOTALS = [
   [...CEILING.values()].reduce((a, n) => a + n, 0),
   CEILING.size,
   new Set([...CEILING.keys()].map((key) => key.split(" ")[0])).size,
 ] as const;
+
 const live = (d: Allow) => [
   d.entries.reduce((a, x) => a + x.count, 0),
   d.entries.length,
@@ -366,7 +389,7 @@ const scannedTree = () =>
     "git",
     ["ls-files", "-z", "apps", "packages", "scripts", "tooling"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   )
     .stdout.split("\0")
@@ -377,23 +400,29 @@ const scannedTree = () =>
         !/^tests\/|(^|\/)(__tests__|e2e|node_modules|\.next|dist)\//.test(f),
     )
     .filter((f) => f !== GATE && f !== "packages/database/supabase/admin.ts");
+
 const SOURCE_SPECS = ["apps", "packages", "scripts", "tooling"].flatMap((dir) =>
   ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].map(
     (ext) => `${dir}/*.${ext}`,
   ),
 );
+
 const listedBy = (pattern: RegExp, scanned: string[]) => {
   const r = spawnSync(
     "git",
     ["grep", "-l", "-z", "-P", "-e", pattern.source, "--", ...SOURCE_SPECS],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
+
   expect(r.status, `git grep: ${r.stderr}`).toBe(0);
   const keep = new Set(scanned);
+
   return r.stdout.split("\0").filter((f) => keep.has(f));
 };
+
 const FORWARD_RE = /(?<![A-Za-z0-9_$.])visitorForwardingFetch\s*\(/g;
 const FORWARD_NAME = /(?<![A-Za-z0-9_$.])visitorForwardingFetch/;
+
 const listedOf = (kind: string) =>
   Object.fromEntries(
     (doc()?.entries ?? [])
@@ -405,41 +434,68 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
   it("9: the allowlist is the frozen v1 list, at or under the reviewed ceiling (removals pass) (D-18: AL-2671 ruling-pin-tax Q1: limits read from the gate's ceiling)", () => {
     const d = doc();
     expect(d, `${ALLOWLIST} exists and is JSON`).not.toBeNull();
-    expect([d!.version, d!.ruling, d!.frozen_at]).toEqual([
+
+    if (!d) {
+      throw new Error(`Missing ${ALLOWLIST}`);
+    }
+
+    expect([d.version, d.ruling, d.frozen_at]).toEqual([
       1,
       "Samson Q4, Oct 24, 2026",
       "c541b84b",
     ]);
-    const keys = d!.entries.map((x) => `${x.file}\0${x.kind}`);
+    const keys = d.entries.map((x) => `${x.file}\0${x.kind}`);
     expect(keys).toEqual([...new Set(keys)].sort());
-    for (const x of d!.entries) {
+
+    for (const x of d.entries) {
       expect(KINDS, x.file).toContain(x.kind);
       expect(Number.isInteger(x.count) && x.count > 0, x.file).toBe(true);
-      expect(String(x.reason ?? "").trim(), `${x.file} reason`).not.toBe("");
-      for (const k of ["lines", "path_ref", "follow_up"] as const)
+      expect((x.reason ?? "").trim(), `${x.file} reason`).not.toBe("");
+
+      for (const k of ["lines", "path_ref", "follow_up"] as const) {
         expect(x, x.file).toHaveProperty(k);
+      }
     }
+
     for (const k of KINDS) {
-      const xs = d!.entries.filter((x) => x.kind === k);
+      const xs = d.entries.filter((x) => x.kind === k);
       const got = [xs.reduce((n, x) => n + x.count, 0), xs.length];
       const rows = [...CEILING].filter(([key]) => key.split(" ")[1] === k);
       const limit = [rows.reduce((a, [, n]) => a + n, 0), rows.length];
-      const ok = got.every((n, i) => n <= limit[i]!);
+
+      const ok = got.every((n, i) => {
+        const max = limit[i];
+
+        return max !== undefined && n <= max;
+      });
+
       expect(ok, `${k} ${got.join("/")} <= ${limit.join("/")}`).toBe(true);
     }
-    const got = live(d!);
-    const ok = got.every((n, i) => n <= CEILING_TOTALS[i]!);
+
+    const got = live(d);
+
+    const ok = got.every((n, i) => {
+      const max = CEILING_TOTALS[i];
+
+      return max !== undefined && n <= max;
+    });
+
     expect(ok, `${got.join("/")} <= ${CEILING_TOTALS.join("/")}`).toBe(true);
   });
 
   it("9 (non-vacuous): service_role_key entries equal an independent key-name count over the scanned tree, the gate itself excluded (D-18, AL-2910 ruling D-16: the identity module is counted, as the gate now scans it)", () => {
     const files = scannedTree();
     expect(files.length).toBeGreaterThan(1000);
+
     const counted = Object.fromEntries(
       listedBy(KEY_RE, files)
-        .map((f) => [f, readFileSync(f, "utf8").match(KEY_RE)?.length ?? 0])
-        .filter(([, n]) => n),
+        .map(
+          (f) =>
+            [f, readFileSync(f, "utf-8").match(KEY_RE)?.length ?? 0] as const,
+        )
+        .filter(([, n]) => n > 0),
     );
+
     expect(listedOf("service_role_key")).toEqual(counted);
   });
 
@@ -447,29 +503,51 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     const files = scannedTree().filter(
       (f) => f !== "packages/api/src/auth/auth-links.ts",
     );
+
     expect(files.length).toBeGreaterThan(1000);
+
     const counted = Object.fromEntries(
       listedBy(FORWARD_NAME, files)
-        .map((f) => [f, readFileSync(f, "utf8").match(FORWARD_RE)?.length ?? 0])
-        .filter(([, n]) => n),
+        .map(
+          (f) =>
+            [
+              f,
+              readFileSync(f, "utf-8").match(FORWARD_RE)?.length ?? 0,
+            ] as const,
+        )
+        .filter(([, n]) => n > 0),
     );
+
     expect(Object.keys(counted).length).toBeGreaterThan(0);
     expect(listedOf("visitor_forwarding_fetch")).toEqual(counted);
   });
 
   it("11: the gate passes on this checkout without counting itself, and its scan equals the allowlist exactly (sites, files, per kind)", () => {
-    const r = spawnSync(process.execPath, [GATE], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, [GATE], { encoding: "utf-8" });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    const d = doc()!;
+    const d = doc();
+
+    if (!d) {
+      throw new Error(`Missing ${ALLOWLIST}`);
+    }
+
     const per = KINDS.map((k) => {
       const n = d.entries.filter((x) => x.kind === k);
+
       return `${n.reduce((a, x) => a + x.count, 0)} ${k}`;
     });
+
     const [sites, , files] = live(d);
     const scan = `${sites} sites in ${files} files (${per.join(", ")})`;
     expect(r.stdout, "the gate's scan equals the allowlist").toContain(scan);
     expect(
-      JSON.parse(read("package.json")).scripts["verify:service-role-clients"],
+      z
+        .looseObject({
+          scripts: z.looseObject({ "verify:service-role-clients": z.string() }),
+        })
+        .parse(JSON.parse(read("package.json"))).scripts[
+        "verify:service-role-clients"
+      ],
     ).toContain(GATE);
   });
 });

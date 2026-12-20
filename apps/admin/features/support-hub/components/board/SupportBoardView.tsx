@@ -24,6 +24,7 @@ import {
   snoozeUntilFromNow,
 } from "../../lib/snooze";
 import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
+import type { SetConversationStatusInput } from "../../stores/support-store";
 
 import type {
   SupportConversation,
@@ -58,9 +59,10 @@ function moveFocusTarget(
   lane: HTMLElement | undefined,
   { conversationId, failed }: SettledMove,
 ) {
-  const card = Array.from(
-    board?.querySelectorAll<HTMLElement>("[data-conversation-id]") ?? [],
-  ).find((node) => node.dataset.conversationId === conversationId);
+  const card = [
+    ...(board?.querySelectorAll<HTMLElement>("[data-conversation-id]") ?? []),
+  ].find((node) => node.dataset.conversationId === conversationId);
+
   // Back to the menu that started a failed move, ready to retry.
   if (failed) {
     return (
@@ -68,6 +70,7 @@ function moveFocusTarget(
       undefined
     );
   }
+
   // A filter or the lane's card cap can keep the moved card off the board.
   return card?.querySelector<HTMLElement>(":scope > button") ?? lane;
 }
@@ -124,24 +127,33 @@ export function SupportBoardView({
   const setStatus = useSetSupportConversationStatus();
   const [snoozeId, setSnoozeId] = React.useState<string | null>(null);
   const boardRef = React.useRef<HTMLDivElement>(null);
+
   const [settledMove, setSettledMove] = React.useState<SettledMove | null>(
     null,
   );
+
   const focusedMove = React.useRef<SettledMove | null>(null);
   const snoozedMove = React.useRef<SettledMove | null>(null);
+
   const saveStatus = async (
     conversationId: string,
     status: SupportConversationStatus,
     snoozedUntil?: string,
   ) => {
+    const input: SetConversationStatusInput = { conversationId, status };
+
+    if (snoozedUntil) {
+      input.snoozedUntil = snoozedUntil;
+    }
+
     try {
-      await setStatus.mutateAsync({
-        conversationId,
-        status,
-        ...(snoozedUntil ? { snoozedUntil } : {}),
-      });
+      await setStatus.mutateAsync(input);
       const settled = { conversationId, status, failed: false };
-      if (snoozedUntil) snoozedMove.current = settled;
+
+      if (snoozedUntil) {
+        snoozedMove.current = settled;
+      }
+
       setSettledMove(settled);
       setSnoozeId(null);
     } catch (error) {
@@ -149,23 +161,30 @@ export function SupportBoardView({
         error,
         "Couldn’t move the conversation. Try again.",
       );
+
       // A failed snooze keeps its dialog open, and focus, for another try.
-      if (!snoozedUntil)
+      if (!snoozedUntil) {
         setSettledMove({ conversationId, status, failed: true });
+      }
     }
   };
+
   const moveConversation = (
     conversationId: string,
     status: SupportConversationStatus,
   ) => {
     onMoveStart?.();
+
     if (status === "snoozed") {
       snoozedMove.current = null;
       setSnoozeId(conversationId);
+
       return;
     }
-    void saveStatus(conversationId, status);
+
+    saveStatus(conversationId, status).catch(globalThis.reportError);
   };
+
   const laneRefs = React.useRef(
     new Map<SupportConversationStatus, HTMLElement>(),
   );
@@ -173,31 +192,47 @@ export function SupportBoardView({
   // A moved card remounts in its new lane, taking the focused menu trigger
   // with it; focus follows the card so the keyboard user is not left on body.
   React.useEffect(() => {
-    if (!settledMove || focusedMove.current === settledMove) return;
+    if (!settledMove || focusedMove.current === settledMove) {
+      return;
+    }
+
     const { conversationId, status, failed } = settledMove;
     const current = conversations.find((row) => row.id === conversationId);
+
     // The saved status arrives with the refetch; wait for the card to land.
-    if (!failed && current && current.status !== status) return;
+    if (!failed && current && current.status !== status) {
+      return;
+    }
+
     focusedMove.current = settledMove;
+
     const target = moveFocusTarget(
       boardRef.current,
       laneRefs.current.get(status),
       settledMove,
     );
+
     const active = document.activeElement;
+
     // Recover only the focus the move dropped, not focus the user moved since.
     if (
       active &&
       active !== document.body &&
       !target?.closest("[data-conversation-id]")?.contains(active)
-    )
+    ) {
       return;
+    }
+
     target?.focus();
   }, [conversations, settledMove]);
 
   const jumpToLane = (status: SupportConversationStatus) => {
     const lane = laneRefs.current.get(status);
-    if (!lane) return;
+
+    if (!lane) {
+      return;
+    }
+
     const offset = laneScrollOffset?.() ?? DEFAULT_LANE_SCROLL_OFFSET;
     window.scrollTo({
       top: lane.getBoundingClientRect().top + window.scrollY - offset,
@@ -207,24 +242,32 @@ export function SupportBoardView({
 
   const groupedByStatus = React.useMemo(() => {
     const result = new Map<SupportConversationStatus, SupportConversation[]>();
+
     for (const status of SUPPORT_CONVERSATION_STATUSES) {
       result.set(status, []);
     }
-    const sorted = Array.from(conversations).sort((left, right) => {
+
+    const sorted = [...conversations].sort((left, right) => {
       if (left.boardOrder === right.boardOrder) {
         return left.id.localeCompare(right.id);
       }
+
       return left.boardOrder - right.boardOrder;
     });
+
     for (const row of sorted) {
       result.get(row.status)?.push(row);
     }
+
     return result;
   }, [conversations]);
 
   const dnd = useBoardDnd({
     onDrop: ({ conversationId, fromStatus }, toStatus) => {
-      if (fromStatus === toStatus) return;
+      if (fromStatus === toStatus) {
+        return;
+      }
+
       moveConversation(conversationId, toStatus);
     },
   });
@@ -247,7 +290,9 @@ export function SupportBoardView({
       <Dialog
         open={snoozeId !== null}
         onOpenChange={(open) => {
-          if (!open) setSnoozeId(null);
+          if (!open) {
+            setSnoozeId(null);
+          }
         }}
       >
         <DialogContent
@@ -255,7 +300,11 @@ export function SupportBoardView({
           // this dialog, so focus follows the card instead of that menu.
           finalFocus={() => {
             const snoozed = snoozedMove.current;
-            if (!snoozed) return true;
+
+            if (!snoozed) {
+              return true;
+            }
+
             return (
               moveFocusTarget(
                 boardRef.current,
@@ -279,12 +328,13 @@ export function SupportBoardView({
                 variant="outline"
                 disabled={setStatus.isPending}
                 onClick={() => {
-                  if (snoozeId)
-                    void saveStatus(
+                  if (snoozeId) {
+                    saveStatus(
                       snoozeId,
                       "snoozed",
                       snoozeUntilFromNow(option.key, nowIso),
-                    );
+                    ).catch(globalThis.reportError);
+                  }
                 }}
               >
                 <span>{option.label}</span>
@@ -333,6 +383,7 @@ export function SupportBoardView({
           const dropProps = dnd.getColumnDropProps(column.status);
           const visibleRows = rows.slice(0, BOARD_CARD_PAGE_SIZE);
           const overflow = Math.max(0, rows.length - BOARD_CARD_PAGE_SIZE);
+
           return (
             <BoardColumn
               key={column.status}
@@ -344,8 +395,11 @@ export function SupportBoardView({
               isDragging={dnd.isDragging}
               dropProps={dropProps}
               laneRef={(node) => {
-                if (node) laneRefs.current.set(column.status, node);
-                else laneRefs.current.delete(column.status);
+                if (node) {
+                  laneRefs.current.set(column.status, node);
+                } else {
+                  laneRefs.current.delete(column.status);
+                }
               }}
               ariaLabel={`${column.label} conversations, ${rows.length} item${rows.length === 1 ? "" : "s"}`}
             >

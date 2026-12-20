@@ -19,13 +19,18 @@ const cache = "tenant-navigation(no-tenantless-cache)";
 const comments = "core(no-comments)";
 const imports = "eslint(no-restricted-imports)";
 const original = "export const value = 1;";
+
 const idPath =
   'export const address = (organizationId: string) => "/" + organizationId + "/donors";';
+
 const uncached =
   "export async function read(tenantId:string){return tenantId;}";
+
 const cached =
-  'export async function read(tenantId:string){"use cache";return tenantId;}';
+  'export async function read(tenantId:string){\n  "use cache";\n\n  return tenantId;\n}';
+
 const targets = Object.keys(tenantNavigationScopes);
+
 const namedScopes = new Set([
   ...ownApiWorkspaces.linted,
   ...targets,
@@ -39,13 +44,16 @@ const namedScopes = new Set([
   "tooling/eslint-config",
   "tests/unit",
 ]);
+
 const allowed = [
   ["packages/auth/tenant-address.ts", "buildTenantPrefix"],
   ["packages/api/src/invitations/accept.ts", "redirectPathFor"],
   ["packages/ui/components/auth/InvitationDoorway.tsx", "InvitationDoorway"],
 ] as const;
+
 const publish =
   'export {fulfilSitePublish} from "@asym/api/cms/publish/fulfil";';
+
 const cases = [
   ...ownApiWorkspaces.linted.flatMap((area) =>
     ["/api", "/admin/api", "/missionary/api"].map(
@@ -144,7 +152,9 @@ const cases = [
     original,
   ],
 ] as const;
+
 const exemptPath = `export const address = (organizationId:string) => \`/\${organizationId}/donors\`;`;
+
 const exceptions = [
   ["apps/admin/src/cms/publish-endpoints.ts", publish],
   ["packages/auth/tenant-navigation.tsx", exemptPath],
@@ -152,7 +162,7 @@ const exceptions = [
   ["packages/database/document-reload.ts", exemptPath],
   [
     "apps/admin/src/cms-ui/web-studio/view.tsx",
-    'import {Link} from "./routing"; export const Page=()=> <Link href="/donors" />;',
+    'import {Link} from "./routing";\n\nexport const Page=()=> <Link href="/donors" />;',
   ],
   ["apps/donor/probe.ts", exemptPath],
   [
@@ -160,6 +170,7 @@ const exceptions = [
     'export const read = () => fetch("/api/data");',
   ],
 ] as const;
+
 let directory: string;
 let violations: ReturnType<typeof lintSamples>;
 let clean: ReturnType<typeof lintSamples>;
@@ -172,10 +183,12 @@ beforeAll(() => {
   );
   const bad = new Map<string, string>(exceptions);
   const good = new Map<string, string>(exceptions);
+
   for (const [file, , violation, twin] of cases) {
     bad.set(file, violation);
     good.set(file, twin);
   }
+
   violations = lintSamples(directory, bad, 1);
   clean = lintSamples(directory, good, 0);
 }, 2 * timeout);
@@ -186,11 +199,14 @@ test.each(cases)("%s enforces %s", (file, code) => {
   const hits = violations.filter(
     (row) => row.filename === file && row.code === code,
   );
+
   expect(hits.length).toBeGreaterThan(0);
 });
+
 test("accepts all twins, per-function allowances, excluded helpers and scoped publish exceptions", () => {
   expect(clean).toEqual([]);
 });
+
 test("charges both comments against the per-file allowance and both imports against the public contract", () => {
   expect(
     violations.filter(
@@ -198,11 +214,13 @@ test("charges both comments against the per-file allowance and both imports agai
         row.code === comments && row.message.includes("baseline allows 1"),
     ),
   ).toHaveLength(2);
+
   const boundary = violations
     .filter(
       (row) => row.filename.endsWith("boundary.mjs") && row.code === imports,
     )
     .map((row) => [row.message, row.help].join(" "));
+
   expect(boundary).toEqual(
     expect.arrayContaining([
       expect.stringContaining("public-content contract"),

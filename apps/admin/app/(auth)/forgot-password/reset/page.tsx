@@ -11,5 +11,6 @@ export const metadata: Metadata = {
 // Streams behind `loading.tsx`: the recovery session is read per request.
 export default async function ResetPasswordPage() {
   const recovery = await readPasswordRecovery();
+
   return <ResetPasswordScreen appId="admin" recovery={recovery} />;
 }

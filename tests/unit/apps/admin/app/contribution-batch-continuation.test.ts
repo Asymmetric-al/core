@@ -1,32 +1,27 @@
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
-import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   BULK_RECEIPT_CREATE_UNKNOWN,
-  BULK_RECEIPT_PROCESS_UNKNOWN,
-  continueContributionBatch,
   createContributionBatch,
   readContributionBatchResponse,
 } from "../../../../../apps/admin/app/(app)/contributions/batch-continuation";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
-import { withPlatformOperation } from "../../../../../packages/api/src/shared/with-operation";
-
-import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 
-const auth = vi.hoisted(() => ({ context: vi.fn() }));
+let unexpected: Error | undefined;
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: auth.context,
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: {}, error: null })),
-}));
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
+});
 
 function response(body: unknown, ok = true) {
   return {
@@ -92,178 +87,117 @@ const runningBatch = {
   },
 };
 
-const processAction = {
-  method: "POST" as const,
-  href: "/api/admin/contribution-batches/batch_1/process",
-};
-
-describe("contribution batch continuation", () => {
-  it("continues a running batch through multiple bounded process requests", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValueOnce(
-        response({
-          batch: {
-            ...runningBatch,
-            summary: { ...runningBatch.summary, processed: 25, succeeded: 25 },
-          },
-        }),
-      )
-      .mockResolvedValueOnce(
-        response({
-          batch: {
-            ...runningBatch,
-            status: "complete",
-            summary: { ...runningBatch.summary, processed: 40, succeeded: 40 },
-          },
-        }),
-      );
-    const onProgress = vi.fn();
-
-    const result = await continueContributionBatch({
-      fetcher,
-      initialResponse: {
-        batch: runningBatch,
-        nextAction: processAction,
-      },
-      maxProcessRequests: 3,
-      onProgress,
-    });
-
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher).toHaveBeenNthCalledWith(1, processAction.href, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
-    expect(fetcher).toHaveBeenNthCalledWith(2, processAction.href, {
-      method: "POST",
-      signal: expect.any(AbortSignal),
-    });
-    expect(onProgress).toHaveBeenLastCalledWith(result.batch);
-    expect(result.batch.status).toBe("complete");
-    expect(result.batch.summary.processed).toBe(40);
-  });
-
+describe("contribution batch request", () => {
   it.each(["complete", "complete_with_issues", "failed", "cancelled"] as const)(
     "stops without another request when the batch is %s",
     async (status) => {
-      const fetcher = vi.fn();
-      const initialResponse = {
-        batch: { ...runningBatch, status },
-        nextAction: processAction,
-      };
+      const terminal = { batch: { ...runningBatch, status } };
+      const send = vi.fn(async () => response(terminal));
 
-      const result = await continueContributionBatch({
-        fetcher,
-        initialResponse,
-      });
-
-      expect(result).toBe(initialResponse);
-      expect(fetcher).not.toHaveBeenCalled();
+      await expect(createContributionBatch(send)).resolves.toEqual(terminal);
+      expect(send).toHaveBeenCalledOnce();
     },
   );
 
-  it("fails safely when a running batch has no process action", async () => {
+  it("takes a running batch, which this route no longer answers, as an unknown outcome, so the token is kept and a retry continues the same batch", async () => {
     await expect(
-      continueContributionBatch({
-        fetcher: vi.fn(),
-        initialResponse: { batch: runningBatch },
-      }),
-    ).rejects.toThrow("did not provide a continuation action");
+      createContributionBatch(() =>
+        Promise.resolve(response({ batch: runningBatch })),
+      ),
+    ).rejects.toMatchObject({
+      name: "UnknownOutcomeError",
+      message: BULK_RECEIPT_CREATE_UNKNOWN,
+    });
   });
 
-  it("rejects an unsafe process action instead of fetching an arbitrary URL", async () => {
-    const fetcher = vi.fn();
-
-    await expect(
-      continueContributionBatch({
-        fetcher,
-        initialResponse: {
-          batch: runningBatch,
-          nextAction: {
-            method: "POST",
-            href: "https://example.com/collect",
-          },
-        },
-      }),
-    ).rejects.toThrow("invalid continuation action");
-    expect(fetcher).not.toHaveBeenCalled();
-  });
-
-  it("stops at the explicit request bound while preserving the resume action", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(response({ batch: runningBatch }));
-    const onContinuationAction = vi.fn();
-
-    await expect(
-      continueContributionBatch({
-        fetcher,
-        initialResponse: {
-          batch: runningBatch,
-          nextAction: processAction,
-        },
-        maxProcessRequests: 2,
-        onContinuationAction,
-      }),
-    ).rejects.toThrow("paused after 2 process requests");
-
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(onContinuationAction).toHaveBeenLastCalledWith(processAction);
-  });
-
-  it("surfaces an API error message from a failed process request", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(
-        response({ error: "Batch processing is unavailable." }, false),
-      );
-
-    await expect(
-      continueContributionBatch({
-        fetcher,
-        initialResponse: {
-          batch: runningBatch,
-          nextAction: processAction,
-        },
-      }),
-    ).rejects.toThrow("Batch processing is unavailable.");
-  });
-
-  it("takes a gateway's JSON 4xx, which the route never marked, as an unknown outcome for the first request and for a step, so the token and the step are kept (red: taken as a refusal, and the token dropped)", async () => {
+  it("takes a gateway's JSON 4xx, which the route never marked, as an unknown outcome, so the token is kept (red: taken as a refusal, and the token dropped)", async () => {
     await expect(
       createContributionBatch(() => Promise.resolve(gatewayAnswer())),
     ).rejects.toMatchObject({
       name: "UnknownOutcomeError",
       message: BULK_RECEIPT_CREATE_UNKNOWN,
     });
-
-    const onContinuationAction = vi.fn();
-    await expect(
-      continueContributionBatch({
-        fetcher: vi.fn().mockResolvedValue(gatewayAnswer()),
-        initialResponse: { batch: runningBatch, nextAction: processAction },
-        onContinuationAction,
-      }),
-    ).rejects.toMatchObject({
-      name: "UnknownOutcomeError",
-      message: BULK_RECEIPT_PROCESS_UNKNOWN,
-    });
-    expect(onContinuationAction).toHaveBeenLastCalledWith(processAction);
   });
 
   it("takes a refusal the batch route answers through its operation wrapper as a refusal in its words, and marks no success or failure of the server", async () => {
-    auth.context.mockResolvedValue(staff());
+    const expected = staff();
+    const { assignment } = expected;
+    assert.isOk(assignment);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-test-only");
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { method, url } = new Request(input, init);
+        const project = "http://127.0.0.1:54321";
+
+        if (method === "GET" && url === `${project}/auth/v1/user`) {
+          return Response.json({ id: expected.userId, email: expected.email });
+        }
+
+        if (
+          method === "GET" &&
+          url ===
+            `${project}/rest/v1/profiles?select=id&user_id=eq.${assignment.userId}`
+        ) {
+          return Response.json({ id: expected.profileId });
+        }
+
+        if (
+          method === "POST" &&
+          url === `${project}/rest/v1/rpc/current_user_assignments`
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+        throw unexpected;
+      },
+    );
+
+    const { withPlatformOperation } =
+      await import("../../../../../packages/api/src/shared/with-operation");
+
+    const session = Buffer.from(
+      JSON.stringify({
+        access_token: "test-session",
+        refresh_token: "offline-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    ).toString("base64url");
+
+    const admissions = vi.fn();
+
     const request = () =>
       new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
         {
           method: "POST",
-          headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+          headers: {
+            cookie: `__Host-sb-127-auth-token=base64-${session}`,
+            "x-asym-role-class": "staff",
+            "x-asym-tenant": TENANT,
+            "x-asym-assignment": assignment.assignmentId,
+          },
         },
       );
-    const route = (answer: () => never | Response) =>
-      withPlatformOperation(async () => answer() as never)(request());
+
+    const route = (answer: () => NextResponse) =>
+      withPlatformOperation(async ({ auth }) => {
+        admissions(auth);
+
+        return answer();
+      })(request());
 
     const refused = await route(() => {
       throw new ApiHttpError(
@@ -271,30 +205,39 @@ describe("contribution batch continuation", () => {
         "This confirmation was already used. Close the dialog and start again.",
       );
     });
+
     expect(refused.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
+
     const read = await readContributionBatchResponse(
       refused,
       BULK_RECEIPT_CREATE_UNKNOWN,
-    ).catch((caught: unknown) => caught);
-    expect(read).toBeInstanceOf(Error);
-    expect((read as Error).name).toBe("Error");
-    expect((read as Error).message).toBe(
+    ).catch((error: unknown) => error);
+
+    assert.instanceOf(read, Error);
+    expect(read.name).toBe("Error");
+    expect(read.message).toBe(
       "This confirmation was already used. Close the dialog and start again.",
     );
 
     const failed = await route(() => {
       throw new Error("database down");
     });
+
     expect(failed.status).toBe(500);
     expect(failed.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+
     const done = await route(() =>
-      Response.json({ batch: { ...runningBatch, status: "complete" } }),
+      NextResponse.json({ batch: { ...runningBatch, status: "complete" } }),
     );
+
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+    expect(admissions).toHaveBeenCalledTimes(3);
+    expect(admissions).toHaveBeenCalledWith(expect.objectContaining(expected));
   });
 
-  it("gives the first request and each step a deadline that covers reading the answer, so an answer whose body never arrives is an unknown outcome, the request is aborted, and the step is kept (red: it waited for ever)", async () => {
+  it("gives the request a deadline that covers reading the answer, so an answer whose body never arrives is an unknown outcome and the request is aborted (red: it waited for ever)", async () => {
     vi.useFakeTimers();
+
     try {
       const stalled = () => ({
         ok: true,
@@ -302,50 +245,28 @@ describe("contribution batch continuation", () => {
         headers: new Headers(),
         json: () => new Promise<never>(() => {}),
       });
-      const signals: Array<AbortSignal | undefined> = [];
-      let created: unknown = "still waiting";
-      void createContributionBatch(async (signal?: AbortSignal) => {
-        signals.push(signal);
-        return stalled();
-      }).then(
-        () => {
-          created = "answered";
+
+      const signals: (AbortSignal | undefined)[] = [];
+      const created = vi.fn<(error: unknown) => void>();
+
+      const createdResult = createContributionBatch(
+        async (signal?: AbortSignal) => {
+          signals.push(signal);
+
+          return stalled();
         },
-        (caught: unknown) => {
-          created = caught;
-        },
-      );
+      ).catch(created);
+
       await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(created).toMatchObject({
+      expect(created).toHaveBeenCalledOnce();
+      await createdResult;
+      expect(created.mock.calls[0]?.[0]).toMatchObject({
         name: "UnknownOutcomeError",
         message: BULK_RECEIPT_CREATE_UNKNOWN,
       });
 
-      const onContinuationAction = vi.fn();
-      let continued: unknown = "still waiting";
-      void continueContributionBatch({
-        fetcher: (_path: string, init?: RequestInit) => {
-          signals.push(init?.signal ?? undefined);
-          return Promise.resolve(stalled());
-        },
-        initialResponse: { batch: runningBatch, nextAction: processAction },
-        onContinuationAction,
-      }).then(
-        () => {
-          continued = "answered";
-        },
-        (caught: unknown) => {
-          continued = caught;
-        },
-      );
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(continued).toMatchObject({
-        name: "UnknownOutcomeError",
-        message: BULK_RECEIPT_PROCESS_UNKNOWN,
-      });
-      expect(onContinuationAction).toHaveBeenLastCalledWith(processAction);
-      expect(signals).toHaveLength(2);
-      expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+      expect(signals).toHaveLength(1);
+      expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
     } finally {
       vi.useRealTimers();
     }

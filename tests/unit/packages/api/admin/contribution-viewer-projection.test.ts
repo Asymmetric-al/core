@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { LEGACY_CORRECTION_RETIRED_REASON } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import { isContributionOperationActionType } from "../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
+
+import type { ContributionDetailDonationInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 
 const REQUEST_CAPABLE_STAFF = [
   "contributions.view_detail",
@@ -15,7 +19,9 @@ const NO_APPROVAL_POLICY = resolveCorrectionApprovalPolicy({
   stronger_approval_categories: [],
 });
 
-function makeDetail(donationOverrides: Record<string, unknown> = {}) {
+function makeDetail(
+  donationOverrides: Partial<ContributionDetailDonationInput> = {},
+) {
   const detail = buildContributionDetail({
     donation: {
       id: "donation_1",
@@ -131,11 +137,12 @@ describe("admin/contribution-operations/viewer-projection", () => {
         ),
       ).toMatchObject({
         actionType,
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
         riskLevel: "high",
       });
     }
+
     // Provider-touching approval requests retain their direct capability
     // requirement, so request-only staff cannot see refund.
     expect(
@@ -152,6 +159,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
 
   it("hides every entry from viewers without any operation capability", () => {
     const detail = makeDetail();
+
     const projected = projectContributionDetailForViewer(detail, [
       "contributions.view_detail",
     ]);
@@ -164,20 +172,22 @@ describe("admin/contribution-operations/viewer-projection", () => {
 
   it("keeps base workflow entries for viewers holding their capabilities", () => {
     const detail = makeDetail();
+
     const projected = projectContributionDetailForViewer(detail, [
       "contributions.view_detail",
       "contributions.request_corrections",
       "contributions.apply_corrections",
-      "contributions.retry_crm_post",
       "contributions.manage_receipts",
       "contributions.run_refunds",
     ]);
 
     const baseEntries = detail.actionAvailability.filter(
       (entry) =>
+        isContributionOperationActionType(entry.actionType) &&
         entry.actionType !== "amount_correction" &&
         entry.actionType !== "fund_correction",
     );
+
     for (const entry of baseEntries) {
       expect(projected.actionAvailability).toContainEqual(entry);
     }
@@ -205,6 +215,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       ["contributions.use_provider_actions"],
       { approvalPolicy: NO_APPROVAL_POLICY },
     );
+
     expect(
       operatorProjected.actionAvailability.some(
         (entry) =>
@@ -221,6 +232,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       detail,
       REQUEST_CAPABLE_STAFF,
     );
+
     const operatorProjected = projectContributionDetailForViewer(
       detail,
       ["contributions.use_provider_actions"],
@@ -269,14 +281,16 @@ describe("admin/contribution-operations/viewer-projection", () => {
     "uses the frozen account and gift mode (live %s)",
     (livemode) => {
       const detail = makeDetail({ livemode });
+
       const projected = projectContributionDetailForViewer(detail, [
         "contributions.use_provider_actions",
       ]);
-      const base =
-        "https://dashboard.stripe.com/acct_Finance" + (livemode ? "" : "/test");
+
+      const base = `https://dashboard.stripe.com/acct_Finance${livemode ? "" : "/test"}`;
+
       expect(projected.providerProof?.dashboardUrls).toEqual({
-        paymentIntent: base + "/payments/pi_proof",
-        charge: base + "/charges/ch_proof",
+        paymentIntent: `${base}/payments/pi_proof`,
+        charge: `${base}/charges/ch_proof`,
       });
     },
   );
@@ -287,6 +301,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       const projected = projectContributionDetailForViewer(makeDetail(change), [
         "contributions.use_provider_actions",
       ]);
+
       expect(projected.providerProof?.paymentIntentId).toBe("pi_proof");
       expect(projected.providerProof?.dashboardUrls).toEqual({
         paymentIntent: null,

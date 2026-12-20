@@ -1,6 +1,15 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   DonorPolicyBoundary,
@@ -9,58 +18,56 @@ import {
 
 import type { ReactNode } from "react";
 
+import type {
+  PublicWorkerFrame,
+  PublicProjectFrame,
+} from "../../../../packages/api/src/cms/public/frames";
+
 const HOST = "site-a.example.org";
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const WORKER = "00000000-0000-4000-8000-0000000000b1";
 const FUND = "00000000-0000-4000-8000-0000000000c1";
 
-const state = vi.hoisted(() => ({
-  worker: null as unknown,
-  project: null as unknown,
+interface FrameState {
+  worker: PublicWorkerFrame | null;
+  project: PublicProjectFrame | null;
+  accepted: Set<string>;
+  reads: unknown[][];
+  asked: unknown[][];
+}
+
+const state: FrameState = {
+  worker: null,
+  project: null,
   accepted: new Set<string>(),
-  reads: [] as unknown[][],
-  asked: [] as unknown[][],
-}));
+  reads: [],
+  asked: [],
+};
 
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/api/cms/public", () => ({
+const readers = {
   readPublicWorkerFrame: async (...args: unknown[]) => {
     state.reads.push(["worker", ...args]);
+
     return state.worker;
   },
   readPublicProjectFrame: async (...args: unknown[]) => {
     state.reads.push(["project", ...args]);
+
     return state.project;
   },
-}));
 
-vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   acceptedGivingTargets: async (...args: unknown[]) => {
     state.asked.push(args);
+
     return state.accepted;
   },
-}));
+};
 
 const { WorkerFrame, ProjectFrame } =
   await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/release-frames");
 
 const PROPS = {
+  readers,
   host: HOST,
   path: "/w-ok",
   releaseId: R1,
@@ -69,6 +76,7 @@ const PROPS = {
 
 const FRAME = {
   workerId: WORKER,
+  photoAssetId: null,
   name: "Alias ok",
   tagline: "Water for every village",
   story: ["We dig wells.", "We train local teams."],
@@ -100,52 +108,64 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 async function show(node: Promise<ReactNode>) {
   const rendered = await node;
-  if (rendered === null) return null;
-  return render(<>{rendered}</>, { wrapper: DonorPolicyBoundary });
+
+  if (rendered === null) {
+    return null;
+  }
+
+  return render(rendered, { wrapper: DonorPolicyBoundary });
 }
 
 describe("AL-2680 WP7 4e: the worker frame", () => {
   it("reads the frame by host, path and release ID and shows the name, tagline, story and updates, with no heading of the first rank", async () => {
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(state.reads).toEqual([["worker", HOST, "/w-ok", R1]]);
     const frame = screen.getByRole("region", { name: "Alias ok" });
     expect(
       within(frame).getByRole("heading", { level: 2, name: "Alias ok" }),
     ).toBeTruthy();
+
     for (const words of [
       "Water for every village",
       "We dig wells.",
       "We train local teams.",
       "The well is finished.",
       "Thank you.",
-    ])
+    ]) {
       expect(within(frame).getByText(words)).toBeTruthy();
+    }
+
     expect(
       within(frame).getByRole("heading", { name: "A new well" }),
     ).toBeTruthy();
     expect(
       frame.querySelector('time[datetime="2026-12-01T10:00:00+00:00"]'),
     ).not.toBeNull();
-    expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
+    expect(view.container.querySelectorAll("h1")).toHaveLength(0);
   });
 
   it("draws the approved photo and update images directly from the media route", async () => {
+    const [update] = FRAME.updates;
+    assert.isDefined(update);
     state.worker = {
       ...FRAME,
       photoAssetId: R1,
       updates: [
         {
-          ...FRAME.updates[0],
+          ...update,
           images: [{ assetId: FUND, alt: "The new well" }],
         },
       ],
     };
     const view = await show(WorkerFrame(PROPS));
-    const images = [...view!.container.querySelectorAll("img")];
+    assert.isNotNull(view);
+    const images = [...view.container.querySelectorAll("img")];
     expect(
       images.map((image) => [
         image.getAttribute("src"),
@@ -160,13 +180,14 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
 
   it("shows an update's text as text: the only link is Give, and no image or embed is drawn", async () => {
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(screen.getByText("Visit our site <a href=x>here</a>")).toBeTruthy();
-    const links = view!.container.querySelectorAll("a");
+    const links = view.container.querySelectorAll("a");
     expect([...links].map((link) => link.getAttribute("href"))).toEqual([
       `/checkout?missionary_id=${WORKER}`,
     ]);
     expect(
-      view!.container.querySelector("img, iframe, video, embed, object"),
+      view.container.querySelector("img, iframe, video, embed, object"),
     ).toBeNull();
   });
 
@@ -184,19 +205,22 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
   it("offers no Give when checkout would not take the gift now, and keeps the rest", async () => {
     state.accepted = new Set();
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(screen.getByText("We dig wells.")).toBeTruthy();
-    expect(view!.container.querySelectorAll("a")).toHaveLength(0);
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
   });
 
   it("names nobody when the frame has no name: a plain heading, and Give named for the page", async () => {
     state.worker = {
       workerId: WORKER,
+      photoAssetId: null,
       name: null,
       tagline: null,
       story: [],
       updates: [],
     };
     const view = await show(WorkerFrame(PROPS));
+    assert.isNotNull(view);
     expect(
       screen.getByRole("heading", { level: 2, name: "Support this work" }),
     ).toBeTruthy();
@@ -205,7 +229,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
         .getByRole("link", { name: "Give to Serving in the hills" })
         .getAttribute("href"),
     ).toBe(`/checkout?missionary_id=${WORKER}`);
-    expect(view!.container.textContent).not.toContain("Alias");
+    expect(view.container.textContent).not.toContain("Alias");
   });
 
   it("draws two updates of the same time as two, each by its own position, and an undated one without a date", async () => {
@@ -237,14 +261,18 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       ],
     };
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const view = await show(WorkerFrame(PROPS));
-      const items = view!.container.querySelectorAll("ol > li");
+      assert.isNotNull(view);
+      const items = view.container.querySelectorAll("ol > li");
       expect(
         [...items].map((item) => item.querySelector("h4")?.textContent),
       ).toEqual(["First", "Second", "Undated"]);
-      expect(items[2]!.querySelector("time")).toBeNull();
-      expect(view!.container.querySelectorAll("time")).toHaveLength(2);
+      const undated = items[2];
+      assert.isDefined(undated);
+      expect(undated.querySelector("time")).toBeNull();
+      expect(view.container.querySelectorAll("time")).toHaveLength(2);
       expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
     } finally {
       errors.mockRestore();
@@ -253,7 +281,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
     state.worker = null;
-    expect(await WorkerFrame(PROPS)).toBeNull();
+    await expect(WorkerFrame(PROPS)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
 });
@@ -282,13 +310,38 @@ describe("AL-2680 WP7 4e: the project frame", () => {
   it("offers no Give when checkout would not take the gift now", async () => {
     state.accepted = new Set();
     const view = await show(ProjectFrame(PROJECT));
+    assert.isNotNull(view);
     expect(screen.getByText("Clean water")).toBeTruthy();
-    expect(view!.container.querySelectorAll("a")).toHaveLength(0);
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
   });
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
     state.project = null;
-    expect(await ProjectFrame(PROJECT)).toBeNull();
+    await expect(ProjectFrame(PROJECT)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
+});
+
+test("the default frame reader asks for this host and release and renders nothing on refusal", async () => {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      calls.push(`${request.method} ${request.url} ${await request.text()}`);
+
+      return Response.json([]);
+    },
+  );
+  await expect(
+    WorkerFrame({
+      host: HOST,
+      path: PROPS.path,
+      releaseId: R1,
+      pageTitle: PROPS.pageTitle,
+    }),
+  ).resolves.toBeNull();
+  expect(calls).toEqual([
+    `POST http://127.0.0.1:54321/rest/v1/rpc/read_public_worker_frame ${JSON.stringify({ p_host: HOST, p_path: PROPS.path, p_release_id: R1 })}`,
+  ]);
 });

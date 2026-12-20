@@ -1,9 +1,4 @@
-import {
-  POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
-  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
-  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-} from "./action-availability";
+import { legacyCorrectionAvailability } from "./action-availability";
 import {
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
@@ -11,7 +6,6 @@ import {
   requiredCapabilitiesForContributionAction,
 } from "./action-capabilities";
 import { correctionRequiresApproval } from "./approval-policy";
-import { getContributionActionRiskLevel } from "./policy";
 
 import type { ContributionCapability } from "./action-capabilities";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
@@ -35,12 +29,18 @@ export const CRM_INLINE_CONTRIBUTION_ACTION_TYPES = [
 ] as const satisfies readonly CrmGiftInlineActionType[];
 
 /** Direct capability required when the operation does not create a request. */
-export const CONTRIBUTION_OPERATION_CAPABILITY = Object.fromEntries(
-  CRM_INLINE_CONTRIBUTION_ACTION_TYPES.map((actionType) => [
-    actionType,
-    directContributionCapabilityForAction(actionType),
-  ]),
-) as Record<CrmGiftInlineActionType, ContributionCapability>;
+export const CONTRIBUTION_OPERATION_CAPABILITY: Record<
+  CrmGiftInlineActionType,
+  ContributionCapability
+> = {
+  amount_correction: directContributionCapabilityForAction("amount_correction"),
+  fund_correction: directContributionCapabilityForAction("fund_correction"),
+  resend_receipt: directContributionCapabilityForAction("resend_receipt"),
+  approve_staged_gift: directContributionCapabilityForAction(
+    "approve_staged_gift",
+  ),
+  refund: directContributionCapabilityForAction("refund"),
+};
 
 const CORRECTION_REQUEST_ACTION_TYPES = [
   "amount_correction",
@@ -53,48 +53,15 @@ type CorrectionRequestActionType =
 export function isCorrectionRequestActionType(
   actionType: string,
 ): actionType is CorrectionRequestActionType {
-  return (CORRECTION_REQUEST_ACTION_TYPES as readonly string[]).includes(
-    actionType,
-  );
+  return CORRECTION_REQUEST_ACTION_TYPES.some((type) => type === actionType);
 }
 
 export function isContributionOperationActionType(
   actionType: string,
 ): actionType is CrmGiftInlineActionType {
-  return (CRM_INLINE_CONTRIBUTION_ACTION_TYPES as readonly string[]).includes(
-    actionType,
+  return CRM_INLINE_CONTRIBUTION_ACTION_TYPES.some(
+    (type) => type === actionType,
   );
-}
-
-function correctionAvailabilityEntry(
-  actionType: CorrectionRequestActionType,
-  options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
-): CrmGiftInlineActionEntry {
-  if (options?.isPostedLineBasedGift === true) {
-    return {
-      actionType,
-      available: false,
-      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
-      riskLevel: getContributionActionRiskLevel(actionType),
-    };
-  }
-  if (options?.isLineBasedGift === true) {
-    return {
-      actionType,
-      available: false,
-      blockedReason: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-      nextStep: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
-      riskLevel: getContributionActionRiskLevel(actionType),
-    };
-  }
-  return {
-    actionType,
-    available: true,
-    blockedReason: null,
-    nextStep: null,
-    riskLevel: getContributionActionRiskLevel(actionType),
-  };
 }
 
 /**
@@ -107,7 +74,7 @@ export function buildCorrectionActionAvailability(options?: {
   isPostedLineBasedGift?: boolean;
 }): CrmGiftInlineActionEntry[] {
   return CORRECTION_REQUEST_ACTION_TYPES.map((actionType) =>
-    correctionAvailabilityEntry(actionType, options),
+    legacyCorrectionAvailability(actionType, options),
   );
 }
 
@@ -116,9 +83,11 @@ export function buildCorrectionRequestAvailability(
   approvalPolicy: CorrectionApprovalPolicy,
   options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry[] {
-  return CORRECTION_REQUEST_ACTION_TYPES.filter((actionType) =>
-    correctionRequiresApproval({ actionType, policy: approvalPolicy }),
-  ).map((actionType) => correctionAvailabilityEntry(actionType, options));
+  return CORRECTION_REQUEST_ACTION_TYPES.flatMap((actionType) =>
+    correctionRequiresApproval({ actionType, policy: approvalPolicy })
+      ? [legacyCorrectionAvailability(actionType, options)]
+      : [],
+  );
 }
 
 export function requiredCapabilitiesForContributionOperation(
@@ -144,10 +113,12 @@ export function viewerCanUseContributionOperation(input: {
     input.actionType,
     input.approvalPolicy,
   );
+
   const approvalRequired = correctionRequiresApproval({
     actionType: input.actionType,
     policy: input.approvalPolicy,
   });
+
   const executesAsApprovalRequest =
     approvalRequired &&
     requiredCapabilities.includes(REQUEST_CORRECTION_CAPABILITY);

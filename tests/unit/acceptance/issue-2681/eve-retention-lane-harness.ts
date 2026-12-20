@@ -2,7 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
-import { laneOrg, type LaneOrg } from "./notification-lane-harness";
+import { laneOrg } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
+import { readRow, readRows } from "./postgres-result";
 
 export {
   ADMIN_URL,
@@ -32,6 +34,7 @@ export async function retentionOrg(
      ON CONFLICT DO NOTHING`,
     [org.profile, org.tenant],
   );
+
   return org;
 }
 
@@ -55,6 +58,7 @@ export async function auditEvent(
         now() + make_interval(secs => $4::double precision))`,
     [id, tenant, options.createdIn ?? -200 * DAY, options.expiresIn ?? -DAY],
   );
+
   return id;
 }
 
@@ -74,6 +78,7 @@ export async function runSummary(
         now() + make_interval(secs => $4::double precision))`,
     [id, initiator, options.createdIn ?? -200 * DAY, options.expiresIn ?? -DAY],
   );
+
   return id;
 }
 
@@ -110,6 +115,7 @@ export async function replayArtifact(
       `${org.tenant}/${org.profile}/${id}.json`,
     ],
   );
+
   return id;
 }
 
@@ -126,28 +132,35 @@ export async function hold(
      VALUES ($1, $2, 'legal', $3, $4, 'Kept for review', 'active', $5)`,
     [id, org.tenant, scope, target, org.profile],
   );
+
   return id;
 }
 
 export async function rowOf(db: pg.Client, table: string, id: string) {
-  return (
-    await db.query(
-      `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.id = $1`,
-      [id],
-    )
-  ).rows[0]?.row as Record<string, unknown> | undefined;
+  const row = readRows(
+    (
+      await db.query(
+        `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.id = $1`,
+        [id],
+      )
+    ).rows,
+  )[0];
+
+  return row === undefined ? undefined : readRow(row.row);
 }
 
 export async function lifecycleOf(db: pg.Client, targets: string[]) {
-  return (
-    await db.query(
-      `SELECT tenant_id, actor_profile_id, action, target_type, target_id, detail
+  return readRows(
+    (
+      await db.query(
+        `SELECT tenant_id, actor_profile_id, action, target_type, target_id, detail
          FROM public.eve_retention_lifecycle_events
         WHERE target_id = ANY($1::text[])
         ORDER BY target_id, created_at, action`,
-      [targets],
-    )
-  ).rows as Array<Record<string, unknown>>;
+        [targets],
+      )
+    ).rows,
+  );
 }
 
 export async function lifecycleEvent(
@@ -164,16 +177,19 @@ export async function lifecycleEvent(
         now() + make_interval(secs => $4::double precision))`,
     [id, tenant, action, createdIn, id],
   );
+
   return id;
 }
 
 export async function unownedLifecycleCount(db: pg.Client): Promise<number> {
   return Number(
-    (
-      await db.query(
-        "SELECT count(*) AS n FROM public.eve_retention_lifecycle_events WHERE tenant_id IS NULL",
-      )
-    ).rows[0].n,
+    readRow(
+      (
+        await db.query(
+          "SELECT count(*) AS n FROM public.eve_retention_lifecycle_events WHERE tenant_id IS NULL",
+        )
+      ).rows[0],
+    ).n,
   );
 }
 
@@ -205,6 +221,7 @@ export async function launchManifestCiting(
       org.profile,
     ],
   );
+
   return id;
 }
 
@@ -255,6 +272,7 @@ export async function finding(
       createHash("sha256").update(id).digest("hex"),
     ],
   );
+
   return { finding: id, monitor, run };
 }
 
@@ -263,6 +281,7 @@ export async function recipient(
   org: { tenant: string; profile: string },
 ): Promise<void> {
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
@@ -280,6 +299,7 @@ export async function recipient(
 
 export function envelopeFor(findingId: string) {
   const at = new Date().toISOString();
+
   return {
     version: "eve-notification-v1",
     eventId: findingId,
@@ -303,7 +323,7 @@ export function dedupeFor(seed: string) {
 
 export async function removeRetentionOrgs(
   db: pg.Client,
-  orgs: Array<{ tenant: string; profile: string; users?: string[] }>,
+  orgs: { tenant: string; profile: string; users?: string[] }[],
   extra: {
     auditEvents?: string[];
     runSummaries?: string[];
@@ -313,6 +333,7 @@ export async function removeRetentionOrgs(
   const tenants = orgs.map((org) => org.tenant);
   const profiles = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
@@ -327,6 +348,7 @@ export async function removeRetentionOrgs(
       "DELETE FROM public.eve_retention_lifecycle_events WHERE id = ANY($1::uuid[])",
       [extra.lifecycleEvents ?? []],
     );
+
     for (const table of [
       "eve_launch_records",
       "eve_launch_reviews",
@@ -349,6 +371,7 @@ export async function removeRetentionOrgs(
         [tenants],
       );
     }
+
     await db.query(
       "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
       [profiles],

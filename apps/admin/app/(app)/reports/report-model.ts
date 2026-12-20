@@ -7,14 +7,26 @@ import { format, parseISO } from "date-fns";
 import { TrendingUp, DollarSign, Users, Receipt } from "lucide-react";
 
 import type { DonorsByFundPoint, GivingByFundPoint } from "./reports-charts";
-import type { AdminCrmReportResponse } from "@asym/database/types";
+import type {
+  AdminCrmReportCompleteness,
+  AdminCrmReportResponse,
+  CrmReportRow,
+} from "@asym/database/types";
 import type React from "react";
 
 import { mixedCurrencyNotice } from "@/features/mission-control/components/giving-trend-card";
 import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
 
+import { isString } from "../_lib/route-guards";
+
 /** Cap chart series so long fund lists stay legible; the endpoint already sorts by amount desc. */
 export const TOP_FUNDS = 8;
+
+export type LoadedReport = Omit<
+  AdminCrmReportResponse,
+  "audit" | "completeness"
+> &
+  Partial<Pick<AdminCrmReportResponse, "audit" | "completeness">>;
 
 export interface ReportKpi {
   label: string;
@@ -24,23 +36,81 @@ export interface ReportKpi {
   unavailableReason?: string;
 }
 
-function inspectRowCurrency(
-  metadata: Record<string, unknown> | undefined,
-  giftCount: number,
-) {
+export const FUND_GROUP_LABELS = {
+  singular: "fund",
+  plural: "funds",
+  title: "Funds",
+};
+
+export function readReportCompleteness(
+  report: { completeness?: AdminCrmReportCompleteness } | null,
+): AdminCrmReportCompleteness | undefined {
+  return report?.completeness;
+}
+
+export function reportGroupLabels(report: LoadedReport | null) {
+  switch (report?.slice) {
+    case "missionaries": {
+      return {
+        singular: "missionary",
+        plural: "missionaries",
+        title: "Missionaries",
+      };
+    }
+
+    case "donors": {
+      return { singular: "donor", plural: "donors", title: "Donors" };
+    }
+
+    case "funds":
+    case "sync-failures":
+    case undefined: {
+      return { singular: "fund", plural: "funds", title: "Funds" };
+    }
+
+    default: {
+      return { singular: "fund", plural: "funds", title: "Funds" };
+    }
+  }
+}
+
+function resolveSingleCurrency(
+  currencies: readonly string[],
+  hasUnknownCurrency: boolean,
+  hasMixedCurrencies: boolean,
+): string | null {
+  if (hasUnknownCurrency || hasMixedCurrencies) {
+    return null;
+  }
+
+  if (currencies.length === 1) {
+    return currencies[0] ?? "USD";
+  }
+
+  return "USD";
+}
+
+function inspectRowCurrency(row: CrmReportRow) {
+  const metadata = row.metadata;
   const known = new Set<string>();
   let hasUnknownCurrency = metadata?.hasUnknownCurrency === true;
+
   const rawList = Array.isArray(metadata?.currencies)
     ? metadata.currencies
     : null;
 
   if (rawList !== null) {
-    if (rawList.length === 0 && giftCount > 0) {
+    if (rawList.length === 0 && row.giftCount > 0) {
       hasUnknownCurrency = true;
     }
+
     for (const entry of rawList) {
-      if (typeof entry !== "string") continue;
+      if (!isString(entry)) {
+        continue;
+      }
+
       const trimmed = entry.trim();
+
       if (!trimmed || trimmed.toLowerCase() === "unknown") {
         hasUnknownCurrency = true;
       } else if (isSupportedCurrency(trimmed)) {
@@ -49,8 +119,9 @@ function inspectRowCurrency(
         hasUnknownCurrency = true;
       }
     }
-  } else if (typeof metadata?.currency === "string") {
+  } else if (isString(metadata?.currency)) {
     const trimmed = metadata.currency.trim();
+
     if (isSupportedCurrency(trimmed)) {
       known.add(trimmed.toUpperCase());
     } else if (trimmed) {
@@ -59,14 +130,15 @@ function inspectRowCurrency(
   }
 
   const currencies = [...known].sort();
+
   const hasMixedCurrencies =
     currencies.length > 1 || metadata?.hasMixedCurrencies === true;
-  const currency =
-    hasUnknownCurrency || hasMixedCurrencies
-      ? null
-      : currencies.length === 1
-        ? currencies[0]!
-        : "USD";
+
+  const currency = resolveSingleCurrency(
+    currencies,
+    hasUnknownCurrency,
+    hasMixedCurrencies,
+  );
 
   return {
     currencies,
@@ -76,7 +148,7 @@ function inspectRowCurrency(
   };
 }
 
-function inspectReportCurrency(report: AdminCrmReportResponse | null) {
+function inspectReportCurrency(report: LoadedReport | null) {
   if (!report || report.rows.length === 0) {
     return {
       currency: null,
@@ -92,6 +164,7 @@ function inspectReportCurrency(report: AdminCrmReportResponse | null) {
   if (Array.isArray(report.totals.currencies)) {
     for (const entry of report.totals.currencies) {
       const trimmed = entry.trim();
+
       if (!trimmed || trimmed.toLowerCase() === "unknown") {
         hasUnknownCurrency = true;
       } else if (isSupportedCurrency(trimmed)) {
@@ -103,10 +176,12 @@ function inspectReportCurrency(report: AdminCrmReportResponse | null) {
   }
 
   for (const row of report.rows) {
-    const rowState = inspectRowCurrency(row.metadata, row.giftCount);
+    const rowState = inspectRowCurrency(row);
+
     for (const code of rowState.currencies) {
       known.add(code);
     }
+
     if (rowState.hasUnknownCurrency) {
       hasUnknownCurrency = true;
     }
@@ -115,24 +190,26 @@ function inspectReportCurrency(report: AdminCrmReportResponse | null) {
   if (
     known.size === 0 &&
     !hasUnknownCurrency &&
-    typeof report.totals.currency === "string" &&
+    isString(report.totals.currency) &&
     isSupportedCurrency(report.totals.currency)
   ) {
     known.add(report.totals.currency.toUpperCase());
   }
 
   const knownCodes = [...known].sort();
+
   const hasMixedCurrencies =
     knownCodes.length > 1 || report.totals.hasMixedCurrencies === true;
+
   const currencies = hasUnknownCurrency
     ? [...knownCodes, "unknown"]
     : knownCodes;
-  const currency =
-    hasUnknownCurrency || hasMixedCurrencies
-      ? null
-      : knownCodes.length === 1
-        ? knownCodes[0]!
-        : "USD";
+
+  const currency = resolveSingleCurrency(
+    knownCodes,
+    hasUnknownCurrency,
+    hasMixedCurrencies,
+  );
 
   return {
     currency,
@@ -142,20 +219,19 @@ function inspectReportCurrency(report: AdminCrmReportResponse | null) {
   };
 }
 
-export function reportCurrency(
-  report: AdminCrmReportResponse | null,
-): string | null {
+export function reportCurrency(report: LoadedReport | null): string | null {
   return inspectReportCurrency(report).currency;
 }
 
-export function reportCurrencies(
-  report: AdminCrmReportResponse | null,
-): string[] {
+export function reportCurrencies(report: LoadedReport | null): string[] {
   return inspectReportCurrency(report).currencies;
 }
 
 export function describeCurrencies(codes: readonly string[]): string {
-  if (codes.length <= 2) return codes.join(" and ");
+  if (codes.length <= 2) {
+    return codes.join(" and ");
+  }
+
   return `${codes.slice(0, -1).join(", ")} and ${codes.at(-1)}`;
 }
 
@@ -165,16 +241,19 @@ function toMajorUnits(minorUnits: number, currency: string): number {
 
 const NO_AVERAGE_ACROSS_CURRENCIES =
   "Gifts in different currencies can't be averaged.";
+
 const NO_AVERAGE_UNKNOWN_CURRENCY =
   "Some gifts in this period have no currency recorded, so average gift can't be calculated.";
 
 export function reportCurrencyNotice(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): string | null {
   const state = inspectReportCurrency(report);
+
   if (!state.hasMixedCurrencies && !state.hasUnknownCurrency) {
     return null;
   }
+
   return mixedCurrencyNotice(
     { currency: null, currencies: state.currencies },
     "net giving",
@@ -182,18 +261,26 @@ export function reportCurrencyNotice(
 }
 
 /** All KPI figures come from the report totals — no fabricated benchmarks. */
-export function deriveReportKpis(
-  report: AdminCrmReportResponse | null,
-): ReportKpi[] {
+export function deriveReportKpis(report: LoadedReport | null): ReportKpi[] {
   const totals = report?.totals;
   const state = inspectReportCurrency(report);
   const amountMinorUnits = totals?.amountCents ?? 0;
   const gifts = totals?.giftCount ?? 0;
   const donors = totals?.donorCount ?? 0;
+
   const averageMinorUnits =
     gifts > 0 ? Math.round(amountMinorUnits / gifts) : 0;
+
   const notice = reportCurrencyNotice(report);
   const displayCurrency = state.currency ?? "USD";
+
+  let averageUnavailableReason: string | undefined;
+
+  if (notice) {
+    averageUnavailableReason = state.hasUnknownCurrency
+      ? NO_AVERAGE_UNKNOWN_CURRENCY
+      : NO_AVERAGE_ACROSS_CURRENCIES;
+  }
 
   return [
     {
@@ -218,11 +305,7 @@ export function deriveReportKpis(
       value: notice
         ? "—"
         : formatMoney(averageMinorUnits, displayCurrency, "en-US"),
-      unavailableReason: notice
-        ? state.hasUnknownCurrency
-          ? NO_AVERAGE_UNKNOWN_CURRENCY
-          : NO_AVERAGE_ACROSS_CURRENCIES
-        : undefined,
+      unavailableReason: averageUnavailableReason,
     },
     {
       context: "Different people who gave",
@@ -234,12 +317,14 @@ export function deriveReportKpis(
 }
 
 export function deriveGivingByFund(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): GivingByFundPoint[] {
   if (!report || reportCurrencyNotice(report) !== null) {
     return [];
   }
+
   const currency = reportCurrency(report) ?? "USD";
+
   return report.rows.slice(0, TOP_FUNDS).map((row) => ({
     amount: toMajorUnits(row.amountCents, currency),
     label: row.label,
@@ -247,7 +332,7 @@ export function deriveGivingByFund(
 }
 
 export function deriveDonorsByFund(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): DonorsByFundPoint[] {
   return (report?.rows ?? []).slice(0, TOP_FUNDS).map((row) => ({
     donors: row.donorCount,
@@ -260,26 +345,34 @@ function formatDay(value: string) {
 }
 
 /** The period the report covers, from its date filters. */
-export function describeReportPeriod(
-  report: AdminCrmReportResponse | null,
-): string {
+export function describeReportPeriod(report: LoadedReport | null): string {
   const from = report?.filters.dateFrom ?? null;
   const to = report?.filters.dateTo ?? null;
-  if (from && to) return `${formatDay(from)} – ${formatDay(to)}`;
-  if (from) return `Since ${formatDay(from)}`;
-  if (to) return `Through ${formatDay(to)}`;
+
+  if (from && to) {
+    return `${formatDay(from)} – ${formatDay(to)}`;
+  }
+
+  if (from) {
+    return `Since ${formatDay(from)}`;
+  }
+
+  if (to) {
+    return `Through ${formatDay(to)}`;
+  }
+
   return "All time";
 }
 
 /** Says which funds the charts show, so a capped chart never hides that. */
-export function describeChartCoverage(
-  report: AdminCrmReportResponse | null,
-): string {
+export function describeChartCoverage(report: LoadedReport | null): string {
   const { singular, plural } = reportGroupLabels(report);
   const funds = report?.rows.length ?? 0;
+
   if (funds > TOP_FUNDS) {
     return `Top ${TOP_FUNDS} of ${funds} ${plural} by net giving; every ${singular} is listed below.`;
   }
+
   return funds === 1
     ? `The one ${singular} with giving.`
     : `All ${funds} ${plural}.`;
@@ -300,24 +393,32 @@ export interface FundRow {
   hasUnknownCurrency: boolean;
 }
 
-function restrictionClassLabel(metadata: Record<string, unknown>) {
-  if (metadata.fundKind !== "organization") return null;
+function restrictionClassLabel(row: CrmReportRow) {
+  const metadata = row.metadata;
+
+  if (metadata?.fundKind !== "organization") {
+    return null;
+  }
+
   const value = metadata.restrictionClass;
+
   return value === "unrestricted" || value === "purpose_restricted"
     ? RESTRICTION_CLASS_LABELS[value]
     : null;
 }
 
 /** Every fund in the report, with its share of total giving. */
-export function deriveFundRows(
-  report: AdminCrmReportResponse | null,
-): FundRow[] {
+export function deriveFundRows(report: LoadedReport | null): FundRow[] {
   const total = report?.totals.amountCents ?? 0;
+
   const shareOf = (amountCents: number) =>
     total > 0 ? amountCents / total : 0;
+
   const unqualifiedReport = reportCurrencyNotice(report) !== null;
+
   return (report?.rows ?? []).map((row) => {
-    const currencyState = inspectRowCurrency(row.metadata, row.giftCount);
+    const currencyState = inspectRowCurrency(row);
+
     return {
       id: row.id,
       label: row.label,
@@ -329,7 +430,7 @@ export function deriveFundRows(
           ? null
           : shareOf(row.amountCents),
       lastGiftAt: row.lastGiftAt,
-      restrictionClass: restrictionClassLabel(row.metadata ?? {}),
+      restrictionClass: restrictionClassLabel(row),
       currencies: currencyState.currencies,
       currency: currencyState.currency,
       hasUnknownCurrency: currencyState.hasUnknownCurrency,
@@ -345,23 +446,29 @@ export function deriveFundRows(
  * Null when nothing was given, so no empty summary is offered.
  */
 export function buildGivingSummaryText(
-  report: AdminCrmReportResponse | null,
+  report: LoadedReport | null,
 ): string | null {
   const totals = report?.totals;
+
   if (!report || !totals || totals.rowCount === 0 || totals.amountCents === 0) {
     return null;
   }
+
   const period = describeReportPeriod(report);
+
   const periodLead = /^(All|Since|Through)\b/.test(period)
     ? period.charAt(0).toLowerCase() + period.slice(1)
     : period;
+
   const gifts = totals.giftCount;
   const counts = `${gifts.toLocaleString("en-US")} ${gifts === 1 ? "gift" : "gifts"} by ${totals.donorCount.toLocaleString("en-US")} ${totals.donorCount === 1 ? "donor" : "donors"}`;
   const state = inspectReportCurrency(report);
   const notice = reportCurrencyNotice(report);
   const displayCurrency = state.currency ?? "USD";
+
   const averageMinorUnits =
     gifts > 0 ? Math.round(totals.amountCents / gifts) : 0;
+
   const lines = notice
     ? [
         `Giving summary, ${periodLead}`,
@@ -376,8 +483,11 @@ export function buildGivingSummaryText(
         `Net giving (after refunds): ${formatMoney(totals.amountCents, displayCurrency, "en-US")} from ${counts}.`,
         `Average gift: ${formatMoney(averageMinorUnits, displayCurrency, "en-US")}.`,
       ];
-  if (report.completeness?.complete === false) {
-    const limit = report.completeness.donationLimit;
+
+  const completeness = readReportCompleteness(report);
+
+  if (completeness?.complete === false) {
+    const limit = completeness.donationLimit;
     lines.splice(
       1,
       0,
@@ -385,37 +495,28 @@ export function buildGivingSummaryText(
         ? "Incomplete report: these totals may omit gifts from this period."
         : `Incomplete report: totals cover only the most recent ${limit.toLocaleString("en-US")} gifts in this period.`,
     );
-  } else if (report.completeness?.complete !== true) {
+  } else if (completeness?.complete !== true) {
     lines.splice(
       1,
       0,
       "Couldn’t confirm that these totals include every gift in this period.",
     );
   }
-  const top = report.rows.reduce<(typeof report.rows)[number] | null>(
-    (best, row) => (!best || row.amountCents > best.amountCents ? row : best),
-    null,
-  );
+
+  let top: (typeof report.rows)[number] | null = null;
+
+  for (const row of report.rows) {
+    if (!top || row.amountCents > top.amountCents) {
+      top = row;
+    }
+  }
+
   if (!notice && top && top.amountCents > 0) {
     const share = (top.amountCents / totals.amountCents) * 100;
     lines.push(
       `Top ${reportGroupLabels(report).singular}: ${top.label}, ${formatMoney(top.amountCents, displayCurrency, "en-US")} (${share.toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}% of giving).`,
     );
   }
-  return lines.join("\n");
-}
 
-export function reportGroupLabels(report: AdminCrmReportResponse | null) {
-  switch (report?.slice) {
-    case "missionaries":
-      return {
-        singular: "missionary",
-        plural: "missionaries",
-        title: "Missionaries",
-      };
-    case "donors":
-      return { singular: "donor", plural: "donors", title: "Donors" };
-    default:
-      return { singular: "fund", plural: "funds", title: "Funds" };
-  }
+  return lines.join("\n");
 }

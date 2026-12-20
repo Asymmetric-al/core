@@ -104,26 +104,26 @@ export interface EveSharedContextResolution {
 
 export interface EveSharedContextSnapshot {
   claims: EveSharedContextClaim[];
-  conflicts: Array<
-    EveSharedContextConflict & { resolution?: EveSharedContextResolution }
-  >;
+  conflicts: (EveSharedContextConflict & {
+    resolution?: EveSharedContextResolution;
+  })[];
   rootSessionId: string;
 }
 
 export interface EveSharedContextStore {
-  appendClaim(input: {
+  appendClaim: (input: {
     claim: EveSharedContextClaim;
     conflict?: EveSharedContextConflict;
-  }): Promise<void>;
-  appendResolution(resolution: EveSharedContextResolution): Promise<void>;
-  loadConflict(input: { conflictId: string; tenantId: string }): Promise<
+  }) => Promise<void>;
+  appendResolution: (resolution: EveSharedContextResolution) => Promise<void>;
+  loadConflict: (input: { conflictId: string; tenantId: string }) => Promise<
     | (EveSharedContextConflict & {
         resolution?: EveSharedContextResolution;
       })
     | null
   >;
-  loadSnapshot(input: {
+  loadSnapshot: (input: {
     rootSessionId: string;
     tenantId: string;
-  }): Promise<EveSharedContextSnapshot>;
+  }) => Promise<EveSharedContextSnapshot>;
 }

@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
-import pg from "pg";
+import * as pg from "pg";
 import { expect } from "vitest";
+import { z } from "zod";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
@@ -15,13 +16,19 @@ export const NAME = "20261026105000_missionaries_server_only_reads.sql";
 export const FORWARD = `${MIG}/${NAME}`;
 export const OWN = "missionaries own row key read";
 export const KEYS = ["id", "profile_id"];
+
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
+
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+
 export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
+
 export function git(...args: string[]) {
-  const r = spawnSync("git", args, { encoding: "utf8" });
+  const r = spawnSync("git", args, { encoding: "utf-8" });
   expect(r.status, `git ${args[0]}`).toBe(0);
+
   return r.stdout.trim();
 }
 
@@ -43,10 +50,14 @@ export class Stack {
     this.db = new pg.Client({ connectionString: this.url.toString() });
   }
   q(k: string) {
-    return literal(this.id[k]!);
+    return literal(z.string().parse(this.id[k]));
   }
   async rows(sql: string, params: unknown[] = []) {
-    return (await this.db.query(sql, params)).rows as Record<string, unknown>[];
+    const result = await this.db.query(sql, params);
+
+    return z
+      .array(z.looseObject({ id: z.string().optional() }))
+      .parse(result.rows);
   }
   async open() {
     await this.admin.connect();
@@ -55,6 +66,7 @@ export class Stack {
     );
     this.created = true;
     const { connection, env } = psqlConnection(this.url.toString());
+
     // Stop at the real predecessor, rather than simulating old grants on a
     // post-state database. Both sides of each comparison use these same rows.
     for (const file of [
@@ -78,14 +90,16 @@ export class Stack {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
+
       // Never echo stderr or the URI: connection errors can contain secrets.
       expect(
         r.status,
         `bootstrap/migration ${file} (${r.error?.name ?? "psql"})`,
       ).toBe(0);
     }
+
     await this.db.connect();
     await this.db.query(
       "insert into public.tenants(id,name,slug) values ('00000000-0000-0000-0000-000000000001','Fixture signup','fixture-signup') on conflict (id) do nothing",
@@ -100,8 +114,9 @@ export class Stack {
       await this.db.end();
     } finally {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(`drop database ${this.database} with (force)`);
+        }
       } finally {
         await this.admin.end();
       }
@@ -119,34 +134,37 @@ export class Stack {
       insert into auth.users(id) values ${users.map((k) => `(${q(k)})`).join(",")};
       delete from public.profiles where id in (${users.map(q).join(",")});
       delete from authz.memberships where user_id in (${users.map(q).join(",")});`);
+
     for (const [p, user, tenant] of [
       ["pD", "donor", "A"],
       ["pM", "missionary", "A"],
       ["pO", "other", "A"],
       ["pS", "staff", "A"],
       ["pB", "foreign", "B"],
-    ])
+    ] as const) {
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,'donor')",
-        [this.id[p!], this.id[user!], this.id[tenant!]],
+        [this.id[p], this.id[user], this.id[tenant]],
       );
+    }
+
     await this.db
       .query(`insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values
       (${q("staff")},${q("A")},'staff','finance',true),(${q("missionary")},${q("A")},'missionary',null,true);`);
-    const spine = (
-      await this.db.query(
-        "select to_regclass('public.parties') is not null as present",
-      )
-    ).rows[0].present as boolean;
-    if (!spine)
-      await this.db
-        .query(`insert into public.donors(id,tenant_id,profile_id) values
-      (${q("dD")},${q("A")},${q("pD")}),(${q("dO")},${q("A")},${q("pO")}),(${q("dB")},${q("B")},${q("pB")});
-      insert into public.missionaries(id,tenant_id,profile_id) values
-      (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`);
-    else
-      await this.db
-        .query(`insert into public.parties(id,tenant_id,display_name) values
+
+    const spine = z
+      .object({ present: z.boolean() })
+      .parse(
+        (
+          await this.db.query(
+            "select to_regclass('public.parties') is not null as present",
+          )
+        ).rows[0],
+      ).present;
+
+    await this.db.query(
+      spine
+        ? `insert into public.parties(id,tenant_id,display_name) values
       (${q("mA")},${q("A")},'Fixture'),(${q("mOther")},${q("A")},'Fixture'),(${q("mB")},${q("B")},'Fixture');
       insert into public.missionaries(id,tenant_id,profile_id,party_id) values
       (${q("mA")},${q("A")},${q("pM")},${q("mA")}),(${q("mOther")},${q("A")},${q("pO")},${q("mOther")}),(${q("mB")},${q("B")},${q("pB")},${q("mB")});
@@ -155,26 +173,30 @@ export class Stack {
       insert into public.account_links(tenant_id,user_id,party_id,linked_via)
       select distinct tenant_id, profile_id, party_id, 'profile_backfill' from (
         select tenant_id, profile_id, party_id from public.donors where id in (${q("dD")},${q("dO")},${q("dB")})
-        union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`);
-    for (const table of ["donations", "donor_pledges"])
+        union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`
+        : `insert into public.donors(id,tenant_id,profile_id) values
+      (${q("dD")},${q("A")},${q("pD")}),(${q("dO")},${q("A")},${q("pO")}),(${q("dB")},${q("B")},${q("pB")});
+      insert into public.missionaries(id,tenant_id,profile_id) values
+      (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`,
+    );
+
+    for (const table of ["donations", "donor_pledges"]) {
       for (const [gift, donor, missionary, tenant] of [
         ["giftD", "dD", "mOther", "A"],
         ["giftM", "dO", "mA", "A"],
         ["giftOther", "dO", "mOther", "A"],
         ["giftB", "dB", "mB", "B"],
-      ])
+      ] as const) {
         await this.db.query(
           `insert into public.${table}(id,donor_id,missionary_id,tenant_id,amount) values($1,$2,$3,$4,10000)`,
-          [
-            this.id[gift!],
-            this.id[donor!],
-            this.id[missionary!],
-            this.id[tenant!],
-          ],
+          [this.id[gift], this.id[donor], this.id[missionary], this.id[tenant]],
         );
+      }
+    }
   }
   async tx(fn: () => Promise<void>) {
     await this.db.query("begin");
+
     try {
       await this.fixture();
       await fn();
@@ -186,7 +208,7 @@ export class Stack {
     expect(read(FORWARD), `missing #2364 migration: ${FORWARD}`).not.toBe("");
     // Keep the harness transaction; execute the actual body (including asserts).
     await this.db.query(
-      read(FORWARD).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, ""),
+      read(FORWARD).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, ""),
     );
   }
   async as(
@@ -195,6 +217,7 @@ export class Stack {
     sql: string,
   ) {
     await this.db.query("savepoint actor");
+
     try {
       await this.db.query(`set local role ${role}`);
       const sub = actor ? this.id[actor] : "";
@@ -214,11 +237,18 @@ export class Stack {
           tenant,
         ],
       );
+
       return { rows: await this.rows(sql), code: null };
-    } catch (e) {
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       return {
         rows: [],
-        code: (e as { code?: string }).code ?? "unexpected error",
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? "unexpected error",
       };
     } finally {
       await this.db.query(
@@ -253,7 +283,9 @@ export class Stack {
       actor,
       `select * from public.${table} where id in (${["giftD", "giftM", "giftOther", "giftB"].map((k) => this.q(k)).join(",")}) order by id`,
     );
+
     expect(r.code, `${actor} SELECT * ${table}`).toBeNull();
+
     return r.rows;
   }
 }

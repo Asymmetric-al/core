@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -23,27 +24,17 @@ const state = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The dashboard handoff must bypass the host RPC even with an injected lookup failure. Record the host before answering so swallowed failures still count.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
+
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host);
+
       return { abortSignal: () => Promise.resolve(answer) };
     },
   }),
@@ -55,7 +46,11 @@ const adminModule = await import("../../../apps/admin/proxy");
 const ADMIN_INTERNAL = "http://localhost:25071";
 const MISSIONARY_INTERNAL = "http://localhost:25072";
 
-function row(overrides: Record<string, unknown>): Answer {
+function row(overrides: {
+  is_home?: boolean;
+  state?: string;
+  surfaces?: string[];
+}): Answer {
   return {
     data: [
       {
@@ -76,20 +71,28 @@ function folded(host: string): string {
   return host.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
 }
 
-const NAMES: Record<string, Answer> = {
-  "a.test": row({}),
-  "r.test": row({ state: "ready" }),
-  "w.test": row({ is_home: false, surfaces: ["website"] }),
-};
+const NAMES = new Map(
+  Object.entries({
+    "a.test": row({}),
+    "r.test": row({ state: "ready" }),
+    "w.test": row({ is_home: false, surfaces: ["website"] }),
+  } satisfies Record<string, Answer>),
+);
 
 function lookupAnswer(host: string): Answer {
-  return NAMES[folded(host)] ?? { data: [], error: null };
+  return NAMES.get(folded(host)) ?? { data: [], error: null };
 }
 
 let adminKey: string;
 let missionaryKey: string;
 
+const unexpectedRequest = vi.fn<typeof fetch>(async () => {
+  throw new Error("Dashboard admission must not contact the session provider");
+});
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", unexpectedRequest);
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   adminKey = randomBytes(32).toString("hex").slice(0, 32);
   missionaryKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -106,6 +109,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpectedRequest.mock.calls.length > 0) {
+    throw new Error("Dashboard routing attempted to use the network");
+  }
 });
 
 function atFront(
@@ -142,14 +150,14 @@ describe("on: the front admits a dashboard on Core's name only, with no lookup",
     expect(rewrite(response)).toBe(`${ADMIN_INTERNAL}/admin/login`);
     const origin = forwarded(response, FRONT_ORIGIN_HEADER);
     expect(origin).toBe(`http://${CORE}`);
-    expect(
-      await verifyFrontStamp(
+    await expect(
+      verifyFrontStamp(
         origin,
         "/admin",
         forwarded(response, FRONT_STAMP_HEADER),
         { key: adminKey },
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
     expect(state.lookups).toEqual([]);
   });
 
@@ -191,6 +199,7 @@ describe("on: the front admits a dashboard on Core's name only, with no lookup",
   it("drops a client x-asym-name-generation on a dashboard's exempt API path (base: present at the handler)", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     vi.stubEnv("FRONT_STAMP_KEY", adminKey);
+
     const response = await adminModule.proxy(
       new NextRequest(
         `${ADMIN_INTERNAL}/admin/api/webhooks/stripe-payment-events`,
@@ -201,6 +210,7 @@ describe("on: the front admits a dashboard on Core's name only, with no lookup",
         },
       ),
     );
+
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(response, GENERATION)).toBeNull();
   });

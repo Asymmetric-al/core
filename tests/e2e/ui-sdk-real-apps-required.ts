@@ -11,11 +11,15 @@ export const REAL_APP_SERVERS_REQUIRED =
   Boolean(process.env.CI) || process.env.UI_SDK_REAL_APPS_REQUIRED === "1";
 
 export function skipUnlessRequired(condition: boolean, reason: string) {
-  if (!condition) return;
+  if (!condition) {
+    return;
+  }
+
   if (REAL_APP_SERVERS_REQUIRED) {
     throw new Error(
       `${reason} The UI SDK real-app specs require their servers here (CI or UI_SDK_REAL_APPS_REQUIRED=1).`,
     );
   }
+
   test.skip(true, reason);
 }

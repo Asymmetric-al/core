@@ -1,9 +1,11 @@
+import { isObjectValue, isText, isTruthValue } from "../guards";
 import { STAFF_SUBROLES } from "../staff-subroles";
 
 import type {
   ActiveAssignment,
   AssignmentDenyReason,
   AssignmentReader,
+  AssignmentRow,
   HumanPrincipal,
   ResolveAssignmentInput,
   ResolveAssignmentResult,
@@ -21,26 +23,30 @@ const STAFF_ROLE_REQUIRED: Readonly<Record<MembershipRole, boolean>> = {
   staff: true,
 };
 
-function isCanonicalUuid(value: unknown): value is string {
-  return typeof value === "string" && CANONICAL_UUID.test(value);
+function isCanonicalUuid<T>(value: T): value is T & string {
+  return isText(value) && CANONICAL_UUID.test(value);
 }
 
-function isMembershipRole(value: unknown): value is MembershipRole {
-  return typeof value === "string" && Object.hasOwn(STAFF_ROLE_REQUIRED, value);
+function isMembershipRole<T>(value: T): value is T & MembershipRole {
+  return isText(value) && Object.hasOwn(STAFF_ROLE_REQUIRED, value);
 }
 
-function isStaffSubrole(value: unknown): value is StaffSubrole {
-  return (
-    typeof value === "string" &&
-    (STAFF_SUBROLES as readonly string[]).includes(value)
-  );
+function isStaffSubrole<T>(value: T): value is T & StaffSubrole {
+  return isText(value) && STAFF_SUBROLES.some((listed) => listed === value);
+}
+
+function isRowList(rows: readonly AssignmentRow[]): boolean {
+  return Array.isArray(rows);
 }
 
 function toActiveAssignment(
-  raw: unknown,
+  raw: AssignmentRow,
   userId: string,
 ): ActiveAssignment | null {
-  if (raw === null || typeof raw !== "object") return null;
+  if (!isObjectValue(raw)) {
+    return null;
+  }
+
   const {
     id,
     user_id: rowUserId,
@@ -49,21 +55,42 @@ function toActiveAssignment(
     staff_role: staffValue,
     is_tenant_admin: isTenantAdmin,
     updated_at: revision,
-  } = raw as Record<string, unknown>;
-  if (!isCanonicalUuid(id) || !isCanonicalUuid(tenantId)) return null;
-  if (rowUserId !== userId) return null;
-  if (!isMembershipRole(membershipRole)) return null;
-  const staffRole =
-    staffValue === null
-      ? null
-      : isStaffSubrole(staffValue)
-        ? staffValue
-        : undefined;
-  if (staffRole === undefined) return null;
-  if (STAFF_ROLE_REQUIRED[membershipRole] !== (staffRole !== null)) return null;
-  if (typeof isTenantAdmin !== "boolean") return null;
-  if (isTenantAdmin && staffRole === null) return null;
-  if (typeof revision !== "string" || revision.length === 0) return null;
+  } = raw;
+
+  if (!isCanonicalUuid(id) || !isCanonicalUuid(tenantId)) {
+    return null;
+  }
+
+  if (rowUserId !== userId) {
+    return null;
+  }
+
+  if (!isMembershipRole(membershipRole)) {
+    return null;
+  }
+
+  if (staffValue !== null && !isStaffSubrole(staffValue)) {
+    return null;
+  }
+
+  const staffRole = staffValue;
+
+  if (STAFF_ROLE_REQUIRED[membershipRole] !== (staffRole !== null)) {
+    return null;
+  }
+
+  if (!isTruthValue(isTenantAdmin)) {
+    return null;
+  }
+
+  if (isTenantAdmin && staffRole === null) {
+    return null;
+  }
+
+  if (!isText(revision) || revision.length === 0) {
+    return null;
+  }
+
   return Object.freeze({
     assignmentId: id,
     userId,
@@ -76,19 +103,29 @@ function toActiveAssignment(
 }
 
 function toActiveAssignments(
-  rows: unknown,
+  rows: readonly AssignmentRow[],
   userId: string,
 ): ActiveAssignment[] | null {
-  if (!Array.isArray(rows)) return null;
+  if (!isRowList(rows)) {
+    return null;
+  }
+
   const parsed: ActiveAssignment[] = [];
+
   for (const raw of rows) {
     const assignment = toActiveAssignment(raw, userId);
-    if (!assignment) return null;
+
+    if (!assignment) {
+      return null;
+    }
+
     if (parsed.some((p) => p.assignmentId === assignment.assignmentId)) {
       return null;
     }
+
     parsed.push(assignment);
   }
+
   return parsed;
 }
 
@@ -104,14 +141,20 @@ export async function readActiveAssignments(
   userId: string,
   reader: AssignmentReader,
 ): Promise<ReadAssignmentsResult> {
-  if (!isCanonicalUuid(userId)) return { ok: false, reason: "reader_error" };
-  let rows: unknown;
+  if (!isCanonicalUuid(userId)) {
+    return { ok: false, reason: "reader_error" };
+  }
+
+  let rows: readonly AssignmentRow[];
+
   try {
     rows = await reader.listActiveAssignments();
   } catch {
     return { ok: false, reason: "reader_error" };
   }
+
   const assignments = toActiveAssignments(rows, userId);
+
   return assignments
     ? { ok: true, assignments }
     : { ok: false, reason: "reader_error" };
@@ -123,11 +166,21 @@ export function selectAssignment(
 ): ResolveAssignmentResult {
   const { roleClass, proposedAssignmentId, expectedTenantId, nameTenantId } =
     input;
-  if (!isMembershipRole(roleClass)) return deny("no_assignment");
+
+  if (!isMembershipRole(roleClass)) {
+    return deny("no_assignment");
+  }
+
   if (roleClass === "donor") {
     if (nameTenantId !== undefined) {
-      if (!isCanonicalUuid(nameTenantId)) return deny("no_assignment");
-      if (expectedTenantId !== nameTenantId) return deny("tenant_mismatch");
+      if (!isCanonicalUuid(nameTenantId)) {
+        return deny("no_assignment");
+      }
+
+      if (expectedTenantId !== nameTenantId) {
+        return deny("tenant_mismatch");
+      }
+
       if (
         assignments.filter(
           (a) => a.membershipRole === "donor" && a.tenantId === nameTenantId,
@@ -141,23 +194,31 @@ export function selectAssignment(
       return deny("ambiguous");
     }
   }
+
   if (proposedAssignmentId !== undefined) {
     if (!isCanonicalUuid(proposedAssignmentId)) {
       return deny("not_owned_or_inactive");
     }
+
     const proposed = assignments.find(
       (a) => a.assignmentId === proposedAssignmentId,
     );
-    if (!proposed) return deny("not_owned_or_inactive");
+
+    if (!proposed) {
+      return deny("not_owned_or_inactive");
+    }
+
     if (proposed.membershipRole !== roleClass) {
       return deny("role_class_mismatch");
     }
+
     if (
       expectedTenantId !== undefined &&
       proposed.tenantId !== expectedTenantId
     ) {
       return deny("tenant_mismatch");
     }
+
     return { ok: true, assignment: proposed, selection: "proposed" };
   }
 
@@ -166,9 +227,18 @@ export function selectAssignment(
       a.membershipRole === roleClass &&
       (expectedTenantId === undefined || a.tenantId === expectedTenantId),
   );
-  if (candidates.length === 0) return deny("no_assignment");
-  if (candidates.length > 1) return deny("ambiguous");
-  return { ok: true, assignment: candidates[0]!, selection: "sole" };
+
+  const [sole, ...others] = candidates;
+
+  if (sole === undefined) {
+    return deny("no_assignment");
+  }
+
+  if (others.length > 0) {
+    return deny("ambiguous");
+  }
+
+  return { ok: true, assignment: sole, selection: "sole" };
 }
 
 export async function resolveActiveAssignment(
@@ -176,8 +246,15 @@ export async function resolveActiveAssignment(
   reader: AssignmentReader,
 ): Promise<ResolveAssignmentResult> {
   const { userId, roleClass, proposedAssignmentId } = input;
-  if (!isCanonicalUuid(userId)) return deny("reader_error");
-  if (!isMembershipRole(roleClass)) return deny("no_assignment");
+
+  if (!isCanonicalUuid(userId)) {
+    return deny("reader_error");
+  }
+
+  if (!isMembershipRole(roleClass)) {
+    return deny("no_assignment");
+  }
+
   if (
     proposedAssignmentId !== undefined &&
     !isCanonicalUuid(proposedAssignmentId)
@@ -186,7 +263,11 @@ export async function resolveActiveAssignment(
   }
 
   const read = await readActiveAssignments(userId, reader);
-  if (!read.ok) return deny(read.reason);
+
+  if (!read.ok) {
+    return deny(read.reason);
+  }
+
   return selectAssignment(read.assignments, input);
 }
 
@@ -212,7 +293,11 @@ export async function resolveActivePrincipal(
       : { userId: session.userId, roleClass, proposedAssignmentId },
     reader,
   );
-  if (!result.ok) throw new PrincipalDeniedError(result.reason);
+
+  if (!result.ok) {
+    throw new PrincipalDeniedError(result.reason);
+  }
+
   return Object.freeze({
     kind: "human",
     userId: result.assignment.userId,

@@ -12,11 +12,13 @@ import {
   DataGridToolbarSpacer,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridPanelError,
-  type DataGridRow,
-  type PaginationState,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridPanelError,
+  DataGridRow,
+  PaginationState,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -85,6 +87,10 @@ function PersonStatus({ person }: { person: DirectoryPerson }) {
 }
 
 type StatusFilter = CarePriority | "all";
+
+const NO_ACTIVITIES: ActivityLogEntry[] = [];
+
+const NO_REQUIREMENTS: CareRequirement[] = [];
 
 const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   all: "All statuses",
@@ -184,6 +190,7 @@ const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
     ),
     cell: ({ row }) => {
       const gaps = row.original.careGaps;
+
       return gaps.length === 0 ? (
         <span className="text-sm text-muted-foreground">None</span>
       ) : (
@@ -239,8 +246,8 @@ function PersonnelMobileRow({ person }: { person: DirectoryPerson }) {
 
 export function CarePersonnelGrid({
   personnel,
-  activities = [],
-  requirements = [],
+  activities = NO_ACTIVITIES,
+  requirements = NO_REQUIREMENTS,
   lastContacts,
   isLoading = false,
   error,
@@ -258,9 +265,11 @@ export function CarePersonnelGrid({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [region, setRegion] = useState("all");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "status", desc: false },
   ]);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize,
@@ -281,6 +290,7 @@ export function CarePersonnelGrid({
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
+
     const due = new Set(
       getPeopleNeedingAttention({
         personnel,
@@ -289,6 +299,7 @@ export function CarePersonnelGrid({
         lastContacts,
       }).map((gap) => gap.personnelId),
     );
+
     return personnel
       .map((person) => ({
         ...person,
@@ -323,6 +334,7 @@ export function CarePersonnelGrid({
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
   });
+
   const filtering =
     search.trim() !== "" || status !== "all" || region !== "all";
 
@@ -421,13 +433,11 @@ export function CarePersonnelGrid({
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              {(Object.keys(STATUS_FILTER_LABELS) as StatusFilter[]).map(
-                (value) => (
-                  <SelectItem key={value} value={value}>
-                    {STATUS_FILTER_LABELS[value]}
-                  </SelectItem>
-                ),
-              )}
+              {Object.entries(STATUS_FILTER_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </>

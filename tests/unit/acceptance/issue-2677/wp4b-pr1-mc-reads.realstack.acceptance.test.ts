@@ -1,8 +1,18 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -15,6 +25,15 @@ import {
   evaluateTenantRlsCatalog,
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const STAFF_SUB_ROLES = [
   "finance",
@@ -24,10 +43,19 @@ const STAFF_SUB_ROLES = [
   "member_care",
 ] as const;
 
-const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
-const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+function errorCode(error: unknown) {
+  return isRecord(error) ? readText(error.code ?? "?") : "?";
+}
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+const jsonFile = (p: string) => readRow(JSON.parse(readFileSync(p, "utf-8")));
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -35,7 +63,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b PR 1: Mission Control reads, member care join, CRM notes (#2768) and #2864 item 1 (real stack)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenantA = randomUUID();
     const tenantB = randomUUID();
     const users: string[] = [];
@@ -44,15 +72,25 @@ describe.skipIf(!ADMIN_URL)(
       string,
       { userId: string; assignmentId: string }
     >();
+
+    function staffActor(role: (typeof STAFF_SUB_ROLES)[number]) {
+      const actor = staffByRole.get(role);
+      assert.isDefined(actor);
+
+      return actor;
+    }
+
     let adminUserA = { userId: "", assignmentId: "" };
     let secondStaffA = { userId: "", assignmentId: "" };
     let donorA = { userId: "", assignmentId: "" };
     let missionaryUserA = { userId: "", assignmentId: "" };
+
     let dualRoleA = {
       userId: "",
       staffAssignmentId: "",
       donorAssignmentId: "",
     };
+
     let ambiguousA = { userId: "" };
     let revokedA = { userId: "", assignmentId: "" };
     let staffB = { userId: "", assignmentId: "" };
@@ -100,6 +138,7 @@ describe.skipIf(!ADMIN_URL)(
       await admin.query("delete from authz.memberships where user_id = $1", [
         userId,
       ]);
+
       return userId;
     }
 
@@ -126,7 +165,8 @@ describe.skipIf(!ADMIN_URL)(
           params.revokedAt ?? null,
         ],
       );
-      return rows[0].id as string;
+
+      return readRowId(rows[0]);
     }
 
     async function asCaller<T>(
@@ -136,29 +176,35 @@ describe.skipIf(!ADMIN_URL)(
         tenantHeader?: string | null;
         assignmentHeader?: string | null;
       },
-      fn: (c: pg.Client) => Promise<T>,
+      fn: (c: Client) => Promise<T>,
     ): Promise<{ ok: true; value: T } | { ok: false; code: string }> {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
+
       try {
         await c.query("begin");
         const dbRole = opts.role ?? "authenticated";
+
         const sessionId = await fixtureSessionId(
           c,
           dbRole,
           opts.userId ?? null,
         );
+
         await c.query(`set local role ${dbRole}`);
         const headers: Record<string, string> = {};
+
         if (opts.tenantHeader !== null && opts.tenantHeader !== undefined) {
           headers["x-asym-tenant"] = opts.tenantHeader;
         }
+
         if (
           opts.assignmentHeader !== null &&
           opts.assignmentHeader !== undefined
         ) {
           headers["x-asym-assignment"] = opts.assignmentHeader;
         }
+
         const claims = opts.userId
           ? JSON.stringify({
               session_id: sessionId,
@@ -166,34 +212,45 @@ describe.skipIf(!ADMIN_URL)(
               role: dbRole,
             })
           : "";
+
         await c.query(
           "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
           [claims, JSON.stringify(headers)],
         );
         const value = await fn(c);
         await c.query("rollback");
+
         return { ok: true, value };
-      } catch (err) {
+      } catch (error) {
         await c.query("rollback").catch(() => undefined);
-        return { ok: false, code: (err as { code?: string }).code ?? "?" };
+
+        return { ok: false, code: errorCode(error) };
       } finally {
         await c.end();
       }
     }
 
     async function runCatalogWithPlanted(sql: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
+
       try {
         await c.query("begin");
         await c.query(sql);
-        const res = await queryTenantRlsCatalog(c, { rowMode: "array" });
-        const snap =
-          typeof res.rows[0][0] === "string"
-            ? JSON.parse(res.rows[0][0])
-            : res.rows[0][0];
+
+        const res: unknown = await queryTenantRlsCatalog(c, {
+          rowMode: "array",
+        });
+
+        const {
+          rows: [[value]],
+        } = z.object({ rows: z.tuple([z.tuple([z.unknown()])]) }).parse(res);
+
+        const snap: unknown = isText(value) ? JSON.parse(value) : value;
+
         await c.query("rollback");
-        return evaluateTenantRlsCatalog(
+
+        const catalog = evaluateTenantRlsCatalog(
           snap,
           jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
           jsonFile(ANON_DEFINER_ALLOWLIST_PATH),
@@ -205,6 +262,8 @@ describe.skipIf(!ADMIN_URL)(
           jsonFile(SESSION_CLAIM_REVIEW_PATH),
           AUTHENTICATED_DEFINERS,
         );
+
+        return { ...catalog, failures: readRows(catalog.failures) };
       } finally {
         await c.query("rollback").catch(() => undefined);
         await c.end();
@@ -227,12 +286,14 @@ describe.skipIf(!ADMIN_URL)(
           full_name: `Alpha ${subRole}`,
           display_name: `Alpha ${subRole}`,
         });
+
         const assignmentId = await addMembership({
           userId,
           tenantId: tenantA,
           role: "staff",
           staffRole: subRole,
         });
+
         staffByRole.set(subRole, { userId, assignmentId });
       }
 
@@ -240,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
         full_name: "Alpha Admin",
         display_name: "Alpha Admin",
       });
+
       adminUserA = {
         userId: adminUid,
         assignmentId: await addMembership({
@@ -255,6 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         full_name: "Alpha Second",
         display_name: "Alpha Second",
       });
+
       secondStaffA = {
         userId: secondUid,
         assignmentId: await addMembership({
@@ -333,6 +396,7 @@ describe.skipIf(!ADMIN_URL)(
         full_name: "Beta Staff",
         display_name: "Beta Staff",
       });
+
       staffB = {
         userId: bUid,
         assignmentId: await addMembership({
@@ -349,22 +413,28 @@ describe.skipIf(!ADMIN_URL)(
         first_name: "Grace",
         last_name: "Labeled",
       });
-      const labeledParty = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, 'Party Grace') returning id",
-          [tenantA],
-        )
-      ).rows[0].id as string;
+
+      const labeledParty = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, 'Party Grace') returning id",
+            [tenantA],
+          )
+        ).rows[0],
+      );
+
       await admin.query(
         "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
         [tenantA, labeledUid, labeledParty],
       );
-      labeledWorkerA = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, $3, $1, 'Nairobi', 'East Africa', '2026-01-05T00:00:00Z') returning id",
-          [tenantA, labeledParty, labeledUid],
-        )
-      ).rows[0].id as string;
+      labeledWorkerA = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, $3, $1, 'Nairobi', 'East Africa', '2026-01-05T00:00:00Z') returning id",
+            [tenantA, labeledParty, labeledUid],
+          )
+        ).rows[0],
+      );
 
       const linkOnlyUid = await createUser("w-link-only", {
         full_name: "Link Only Full",
@@ -372,67 +442,88 @@ describe.skipIf(!ADMIN_URL)(
         first_name: "Link",
         last_name: "Only",
       });
-      const linkOnlyParty = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, 'Party Link Only') returning id",
-          [tenantA],
-        )
-      ).rows[0].id as string;
+
+      const linkOnlyParty = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, 'Party Link Only') returning id",
+            [tenantA],
+          )
+        ).rows[0],
+      );
+
       await admin.query(
         "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
         [tenantA, linkOnlyUid, linkOnlyParty],
       );
-      linkOnlyWorkerA = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Accra', 'West Africa', '2026-01-04T00:00:00Z') returning id",
-          [tenantA, linkOnlyParty],
-        )
-      ).rows[0].id as string;
+      linkOnlyWorkerA = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Accra', 'West Africa', '2026-01-04T00:00:00Z') returning id",
+            [tenantA, linkOnlyParty],
+          )
+        ).rows[0],
+      );
 
       const nullLabelUid = await createUser("w-null-label", {
         full_name: null,
         display_name: null,
       });
-      const nullLabelParty = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, 'Party Blank') returning id",
-          [tenantA],
-        )
-      ).rows[0].id as string;
+
+      const nullLabelParty = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, 'Party Blank') returning id",
+            [tenantA],
+          )
+        ).rows[0],
+      );
+
       await admin.query(
         "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
         [tenantA, nullLabelUid, nullLabelParty],
       );
-      nullLabelWorkerA = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Lima', 'Andes', '2026-01-03T00:00:00Z') returning id",
-          [tenantA, nullLabelParty],
-        )
-      ).rows[0].id as string;
+      nullLabelWorkerA = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Lima', 'Andes', '2026-01-03T00:00:00Z') returning id",
+            [tenantA, nullLabelParty],
+          )
+        ).rows[0],
+      );
 
-      const unlinkedParty = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, 'Party Unlinked Heron') returning id",
-          [tenantA],
-        )
-      ).rows[0].id as string;
-      unlinkedWorkerA = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Bangkok', 'Southeast Asia', '2026-01-02T00:00:00Z') returning id",
-          [tenantA, unlinkedParty],
-        )
-      ).rows[0].id as string;
+      const unlinkedParty = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, 'Party Unlinked Heron') returning id",
+            [tenantA],
+          )
+        ).rows[0],
+      );
+
+      unlinkedWorkerA = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, null, $1, 'Bangkok', 'Southeast Asia', '2026-01-02T00:00:00Z') returning id",
+            [tenantA, unlinkedParty],
+          )
+        ).rows[0],
+      );
 
       const restrictedUid = await createUser("w-restricted", {
         full_name: "Legal Secret Cedar",
         display_name: "Legal Secret Cedar",
       });
-      const restrictedParty = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name, security_level, public_alias) values ($1, 'Legal Secret Cedar', 'restricted', 'Alias Cedar') returning id",
-          [tenantA],
-        )
-      ).rows[0].id as string;
+
+      const restrictedParty = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name, security_level, public_alias) values ($1, 'Legal Secret Cedar', 'restricted', 'Alias Cedar') returning id",
+            [tenantA],
+          )
+        ).rows[0],
+      );
+
       await admin.query(
         "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, 'Legal Secret Cedar')",
         [restrictedParty, tenantA],
@@ -441,34 +532,43 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
         [tenantA, restrictedUid, restrictedParty],
       );
-      restrictedWorkerA = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, $3, $1, 'Undisclosed', 'Central Asia', '2026-01-01T00:00:00Z') returning id",
-          [tenantA, restrictedParty, restrictedUid],
-        )
-      ).rows[0].id as string;
+      restrictedWorkerA = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field, created_at) values ($1, $2, $3, $1, 'Undisclosed', 'Central Asia', '2026-01-01T00:00:00Z') returning id",
+            [tenantA, restrictedParty, restrictedUid],
+          )
+        ).rows[0],
+      );
 
-      const partyB = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, 'Beta Worker') returning id",
-          [tenantB],
-        )
-      ).rows[0].id as string;
-      workerB = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field) values ($1, $2, null, $1, 'Berlin', 'Europe') returning id",
-          [tenantB, partyB],
-        )
-      ).rows[0].id as string;
+      const partyB = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, 'Beta Worker') returning id",
+            [tenantB],
+          )
+        ).rows[0],
+      );
 
-      photoAssetA = (
-        await admin.query(
-          `insert into public.media_assets (tenant_id, status, declared_byte_size, declared_mime_type, mime_type, content_hash, master_key, byte_size, width, height)
+      workerB = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id, location, mission_field) values ($1, $2, null, $1, 'Berlin', 'Europe') returning id",
+            [tenantB, partyB],
+          )
+        ).rows[0],
+      );
+
+      photoAssetA = readRowId(
+        (
+          await admin.query(
+            `insert into public.media_assets (tenant_id, status, declared_byte_size, declared_mime_type, mime_type, content_hash, master_key, byte_size, width, height)
            values ($1, 'ready', 1024, 'image/png', 'image/png', repeat('a', 64), 'test/a.png', 1024, 120, 120)
            returning id`,
-          [tenantA],
-        )
-      ).rows[0].id as string;
+            [tenantA],
+          )
+        ).rows[0],
+      );
 
       await admin.query(
         `insert into public.ministry_profile_revisions (tenant_id, ministry_assignment_id, author_user_id, review_state, display_name, photo_asset_id)
@@ -476,50 +576,60 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, labeledWorkerA, labeledUid, photoAssetA],
       );
 
-      publishablePostA = (
-        await admin.query(
-          `insert into public.posts (tenant_id, ministry_assignment_id, missionary_id, content, status, review_state)
-           values ($1, $2, $3, 'Alpha update', 'published', 'approved')
+      publishablePostA = readRowId(
+        (
+          await admin.query(
+            `insert into public.posts (tenant_id, ministry_assignment_id, content, status, review_state)
+           values ($1, $2, 'Alpha update', 'published', 'approved')
            returning id`,
-          [tenantA, labeledWorkerA, labeledUid],
-        )
-      ).rows[0].id as string;
+            [tenantA, labeledWorkerA],
+          )
+        ).rows[0],
+      );
 
-      restrictedPostA = (
-        await admin.query(
-          `insert into public.posts (tenant_id, ministry_assignment_id, missionary_id, content, status, review_state)
-           values ($1, $2, $3, 'Restricted update', 'published', 'approved')
+      restrictedPostA = readRowId(
+        (
+          await admin.query(
+            `insert into public.posts (tenant_id, ministry_assignment_id, content, status, review_state)
+           values ($1, $2, 'Restricted update', 'published', 'approved')
            returning id`,
-          [tenantA, restrictedWorkerA, restrictedUid],
-        )
-      ).rows[0].id as string;
+            [tenantA, restrictedWorkerA],
+          )
+        ).rows[0],
+      );
 
-      postB = (
-        await admin.query(
-          `insert into public.posts (tenant_id, ministry_assignment_id, missionary_id, content, status, review_state)
-           values ($1, $2, $3, 'Beta update', 'published', 'approved')
+      postB = readRowId(
+        (
+          await admin.query(
+            `insert into public.posts (tenant_id, ministry_assignment_id, content, status, review_state)
+           values ($1, $2, 'Beta update', 'published', 'approved')
            returning id`,
-          [tenantB, workerB, staffB.userId],
-        )
-      ).rows[0].id as string;
+            [tenantB, workerB],
+          )
+        ).rows[0],
+      );
 
-      attentionItemA = (
-        await admin.query(
-          `insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary)
+      attentionItemA = readRowId(
+        (
+          await admin.query(
+            `insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary)
            values ($1, 'wp4b-pr1-attn-a', 'payment_mismatch', 'Alpha attention item')
            returning id`,
-          [tenantA],
-        )
-      ).rows[0].id as string;
+            [tenantA],
+          )
+        ).rows[0],
+      );
 
-      attentionItemB = (
-        await admin.query(
-          `insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary)
+      attentionItemB = readRowId(
+        (
+          await admin.query(
+            `insert into public.mission_control_attention_items (tenant_id, dedupe_key, issue_type, summary)
            values ($1, 'wp4b-pr1-attn-b', 'payment_mismatch', 'Beta attention item')
            returning id`,
-          [tenantB],
-        )
-      ).rows[0].id as string;
+            [tenantB],
+          )
+        ).rows[0],
+      );
     });
 
     afterAll(async () => {
@@ -528,6 +638,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.tenants set status = 'active' where id in ($1, $2)",
           [tenantA, tenantB],
         );
+
         for (const table of [
           "crm_command_logs",
           "crm_notes",
@@ -543,16 +654,19 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA, tenantB],
           );
         }
+
         await admin.query(
           "delete from private.party_restricted where tenant_id in ($1, $2)",
           [tenantA, tenantB],
         );
+
         for (const table of ["parties", "legal_entities"]) {
           await admin.query(
             `delete from public.${table} where tenant_id in ($1, $2)`,
             [tenantA, tenantB],
           );
         }
+
         await admin.query(
           "delete from authz.memberships where tenant_id in ($1, $2) or user_id = any($3::uuid[])",
           [tenantA, tenantB, users],
@@ -581,21 +695,23 @@ describe.skipIf(!ADMIN_URL)(
          where n.nspname = 'public' and p.proname = 'current_tenant_shell'
          group by p.oid
       `);
+
       expect(meta.rows).toHaveLength(1);
-      expect(meta.rows[0].owner).toBe("postgres");
-      expect(meta.rows[0].definer).toBe(true);
-      expect(meta.rows[0].config).toContain('search_path=""');
-      expect(meta.rows[0].grantees).toEqual(["authenticated", "postgres"]);
+      expect(readColumn(meta.rows[0], "owner")).toBe("postgres");
+      expect(readColumn(meta.rows[0], "definer")).toBe(true);
+      expect(readColumn(meta.rows[0], "config")).toContain('search_path=""');
+      expect(readColumn(meta.rows[0], "grantees")).toEqual([
+        "authenticated",
+        "postgres",
+      ]);
 
       const directGrant = await admin.query(
         "select has_table_privilege('authenticated', 'public.tenants', 'SELECT') as can_select",
       );
-      expect(directGrant.rows[0].can_select).toBe(false);
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      expect(readColumn(directGrant.rows[0], "can_select")).toBe(false);
+
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -606,14 +722,18 @@ describe.skipIf(!ADMIN_URL)(
             rows: (await c.query("select * from public.current_tenant_shell()"))
               .rows,
             count: Number(
-              (
-                await c.query(
-                  "select count(*)::int as n from public.current_tenant_shell()",
-                )
-              ).rows[0].n,
+              readColumn(
+                (
+                  await c.query(
+                    "select count(*)::int as n from public.current_tenant_shell()",
+                  )
+                ).rows[0],
+                "n",
+              ),
             ),
           }),
         );
+
         expect(res).toEqual({
           ok: true,
           value: {
@@ -676,18 +796,23 @@ describe.skipIf(!ADMIN_URL)(
           assignmentHeader: revokedA.assignmentId,
         },
       ];
+
       for (const c of refusedCases) {
         const res = await asCaller(c, async (db) => ({
           rows: (await db.query("select * from public.current_tenant_shell()"))
             .rows,
           count: Number(
-            (
-              await db.query(
-                "select count(*)::int as n from public.current_tenant_shell()",
-              )
-            ).rows[0].n,
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int as n from public.current_tenant_shell()",
+                )
+              ).rows[0],
+              "n",
+            ),
           ),
         }));
+
         expect(res).toEqual({ ok: true, value: { rows: [], count: 0 } });
       }
 
@@ -695,6 +820,7 @@ describe.skipIf(!ADMIN_URL)(
         const denied = await asCaller({ role: dbRole }, (db) =>
           db.query("select * from public.current_tenant_shell()"),
         );
+
         expect(denied).toEqual({ ok: false, code: "42501" });
       }
     });
@@ -712,17 +838,20 @@ describe.skipIf(!ADMIN_URL)(
          where n.nspname = 'public' and p.proname = 'admin_missionary_directory_rows'
          group by p.oid
       `);
-      expect(def.rows).toHaveLength(1);
-      expect(def.rows[0].owner).toBe("postgres");
-      expect(def.rows[0].definer).toBe(true);
-      expect(def.rows[0].config).toContain('search_path=""');
-      expect(def.rows[0].grantees).toEqual(["authenticated", "postgres"]);
-      expect(String(def.rows[0].def)).not.toMatch(/\bprofile_id\b/i);
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      expect(def.rows).toHaveLength(1);
+      expect(readColumn(def.rows[0], "owner")).toBe("postgres");
+      expect(readColumn(def.rows[0], "definer")).toBe(true);
+      expect(readColumn(def.rows[0], "config")).toContain('search_path=""');
+      expect(readColumn(def.rows[0], "grantees")).toEqual([
+        "authenticated",
+        "postgres",
+      ]);
+      expect(String(readColumn(def.rows[0], "def"))).not.toMatch(
+        /\bprofile_id\b/i,
+      );
+
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -732,8 +861,13 @@ describe.skipIf(!ADMIN_URL)(
           (db) =>
             db.query("select * from public.admin_missionary_directory_rows()"),
         );
+
         expect(res.ok).toBe(true);
-        if (!res.ok) continue;
+
+        if (!res.ok) {
+          continue;
+        }
+
         expect(res.value.fields.map((f) => f.name)).toEqual([
           "id",
           "tenant_id",
@@ -803,13 +937,12 @@ describe.skipIf(!ADMIN_URL)(
             "select id from public.admin_missionary_directory_rows(2, 1)",
           ),
       );
-      expect(paged.ok).toBe(true);
-      if (paged.ok) {
-        expect(paged.value.rows.map((r) => r.id)).toEqual([
-          linkOnlyWorkerA,
-          nullLabelWorkerA,
-        ]);
-      }
+
+      assert.isTrue(paged.ok);
+      expect(paged.value.rows.map(readRowId)).toEqual([
+        linkOnlyWorkerA,
+        nullLabelWorkerA,
+      ]);
 
       for (const refused of [
         {
@@ -841,16 +974,17 @@ describe.skipIf(!ADMIN_URL)(
         const res = await asCaller(refused, (db) =>
           db.query("select * from public.admin_missionary_directory_rows()"),
         );
-        expect(res.ok).toBe(true);
-        if (res.ok) expect(res.value.rows).toEqual([]);
+
+        assert.isTrue(res.ok);
+        expect(res.value.rows).toEqual([]);
       }
 
       for (const dbRole of ["anon", "service_role"] as const) {
-        expect(
-          await asCaller({ role: dbRole }, (db) =>
+        await expect(
+          asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.admin_missionary_directory_rows()"),
           ),
-        ).toEqual({ ok: false, code: "42501" });
+        ).resolves.toEqual({ ok: false, code: "42501" });
       }
     });
 
@@ -867,17 +1001,23 @@ describe.skipIf(!ADMIN_URL)(
          where n.nspname = 'public' and p.proname = 'staff_post_authors'
          group by p.oid
       `);
-      expect(def.rows).toHaveLength(1);
-      expect(def.rows[0].owner).toBe("postgres");
-      expect(def.rows[0].definer).toBe(true);
-      expect(def.rows[0].config).toContain('search_path=""');
-      expect(def.rows[0].grantees).toEqual(["authenticated", "postgres"]);
-      expect(String(def.rows[0].def)).not.toMatch(/\bprofiles\b/i);
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      expect(def.rows).toHaveLength(1);
+      expect(readColumn(def.rows[0], "owner")).toBe("postgres");
+      expect(readColumn(def.rows[0], "definer")).toBe(true);
+      expect(readColumn(def.rows[0], "config")).toContain('search_path=""');
+      expect(readColumn(def.rows[0], "grantees")).toEqual([
+        "authenticated",
+        "postgres",
+      ]);
+      expect(String(readColumn(def.rows[0], "def"))).not.toMatch(
+        /\bprofiles\b/i,
+      );
+
+      const primaryPost = publishablePostA;
+      const posts = [primaryPost, restrictedPostA, postB];
+
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -885,13 +1025,22 @@ describe.skipIf(!ADMIN_URL)(
             assignmentHeader: actor.assignmentId,
           },
           (db) =>
-            db.query(
+            db.query<{
+              post_id: string;
+              author_public_name: string | null;
+              author_photo: string | null;
+            }>(
               "select post_id, author_public_name, author_photo from public.staff_post_authors($1::uuid[]) order by post_id",
-              [[publishablePostA, restrictedPostA, postB]],
+              [posts],
             ),
         );
+
         expect(res.ok).toBe(true);
-        if (!res.ok) continue;
+
+        if (!res.ok) {
+          continue;
+        }
+
         const byId = new Map(res.value.rows.map((r) => [r.post_id, r]));
         expect(byId.size).toBe(2);
         expect(byId.get(publishablePostA)).toEqual({
@@ -915,20 +1064,21 @@ describe.skipIf(!ADMIN_URL)(
         },
         (db) =>
           db.query("select * from public.staff_post_authors($1::uuid[])", [
-            [publishablePostA],
+            [primaryPost],
           ]),
       );
-      expect(donorRes.ok).toBe(true);
-      if (donorRes.ok) expect(donorRes.value.rows).toEqual([]);
+
+      assert.isTrue(donorRes.ok);
+      expect(donorRes.value.rows).toEqual([]);
 
       for (const dbRole of ["anon", "service_role"] as const) {
-        expect(
-          await asCaller({ role: dbRole }, (db) =>
+        await expect(
+          asCaller({ role: dbRole }, (db) =>
             db.query("select * from public.staff_post_authors($1::uuid[])", [
-              [publishablePostA],
+              [primaryPost],
             ]),
           ),
-        ).toEqual({ ok: false, code: "42501" });
+        ).resolves.toEqual({ ok: false, code: "42501" });
       }
     });
 
@@ -939,6 +1089,7 @@ describe.skipIf(!ADMIN_URL)(
                has_table_privilege('authenticated', 'public.mission_control_attention_items', 'UPDATE') as upd,
                has_table_privilege('authenticated', 'public.mission_control_attention_items', 'DELETE') as del
       `);
+
       expect(privs.rows[0]).toEqual({
         sel: true,
         ins: false,
@@ -946,10 +1097,7 @@ describe.skipIf(!ADMIN_URL)(
         del: false,
       });
 
-      for (const actor of [
-        adminUserA,
-        ...STAFF_SUB_ROLES.map((r) => staffByRole.get(r)!),
-      ]) {
+      for (const actor of [adminUserA, ...STAFF_SUB_ROLES.map(staffActor)]) {
         const res = await asCaller(
           {
             userId: actor.userId,
@@ -961,12 +1109,11 @@ describe.skipIf(!ADMIN_URL)(
               "select id, tenant_id from public.mission_control_attention_items",
             ),
         );
-        expect(res.ok).toBe(true);
-        if (res.ok) {
-          expect(res.value.rows).toEqual([
-            { id: attentionItemA, tenant_id: tenantA },
-          ]);
-        }
+
+        assert.isTrue(res.ok);
+        expect(res.value.rows).toEqual([
+          { id: attentionItemA, tenant_id: tenantA },
+        ]);
       }
 
       const betaRead = await asCaller(
@@ -978,10 +1125,9 @@ describe.skipIf(!ADMIN_URL)(
         (db) =>
           db.query("select id from public.mission_control_attention_items"),
       );
-      expect(betaRead.ok).toBe(true);
-      if (betaRead.ok) {
-        expect(betaRead.value.rows).toEqual([{ id: attentionItemB }]);
-      }
+
+      assert.isTrue(betaRead.ok);
+      expect(betaRead.value.rows).toEqual([{ id: attentionItemB }]);
 
       const donorRead = await asCaller(
         {
@@ -992,8 +1138,9 @@ describe.skipIf(!ADMIN_URL)(
         (db) =>
           db.query("select id from public.mission_control_attention_items"),
       );
-      expect(donorRead.ok).toBe(true);
-      if (donorRead.ok) expect(donorRead.value.rows).toEqual([]);
+
+      assert.isTrue(donorRead.ok);
+      expect(donorRead.value.rows).toEqual([]);
 
       const writeDenied = await asCaller(
         {
@@ -1007,6 +1154,7 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA],
           ),
       );
+
       expect(writeDenied).toEqual({ ok: false, code: "42501" });
     });
 
@@ -1014,9 +1162,13 @@ describe.skipIf(!ADMIN_URL)(
       const def = await admin.query(
         "select pg_get_functiondef(p.oid) as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'member_care_directory_rows'",
       );
-      expect(String(def.rows[0].def)).not.toMatch(/\bprofile_id\b/i);
 
-      const careActor = staffByRole.get("member_care")!;
+      expect(String(readColumn(def.rows[0], "def"))).not.toMatch(
+        /\bprofile_id\b/i,
+      );
+
+      const careActor = staffActor("member_care");
+
       const res = await asCaller(
         {
           userId: careActor.userId,
@@ -1024,13 +1176,24 @@ describe.skipIf(!ADMIN_URL)(
           assignmentHeader: careActor.assignmentId,
         },
         (db) =>
-          db.query(
+          db.query<{
+            id: string;
+            full_name: string | null;
+            display_name: string | null;
+            first_name: string | null;
+            last_name: string | null;
+          }>(
             "select id, full_name, display_name, first_name, last_name from public.member_care_directory_rows($1, null, 250)",
             [tenantA],
           ),
       );
+
       expect(res.ok).toBe(true);
-      if (!res.ok) return;
+
+      if (!res.ok) {
+        return;
+      }
+
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({
         id: linkOnlyWorkerA,
@@ -1047,7 +1210,8 @@ describe.skipIf(!ADMIN_URL)(
         last_name: null,
       });
 
-      const financeActor = staffByRole.get("finance")!;
+      const financeActor = staffActor("finance");
+
       const financeRes = await asCaller(
         {
           userId: financeActor.userId,
@@ -1060,8 +1224,9 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA],
           ),
       );
-      expect(financeRes.ok).toBe(true);
-      if (financeRes.ok) expect(financeRes.value.rows).toEqual([]);
+
+      assert.isTrue(financeRes.ok);
+      expect(financeRes.value.rows).toEqual([]);
     });
 
     it("suspending Org A in another committed session makes every moved read return 0 rows", async () => {
@@ -1069,6 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
         "update public.tenants set status = 'suspended' where id = $1",
         [tenantA],
       );
+
       try {
         const res = await asCaller(
           {
@@ -1099,6 +1265,7 @@ describe.skipIf(!ADMIN_URL)(
             posts: (await db.query("select id from public.posts")).rows,
           }),
         );
+
         expect(res).toEqual({
           ok: true,
           value: {
@@ -1121,11 +1288,13 @@ describe.skipIf(!ADMIN_URL)(
       const insertGrant = await admin.query(
         "select has_table_privilege('authenticated', 'public.crm_notes', 'INSERT') as ins",
       );
-      expect(insertGrant.rows[0].ins).toBe(false);
+
+      expect(readColumn(insertGrant.rows[0], "ins")).toBe(false);
 
       const insertPol = await admin.query(
         "select policyname from pg_policies where schemaname = 'public' and tablename = 'crm_notes' and policyname = 'crm_notes_tenant_insert'",
       );
+
       expect(insertPol.rows).toEqual([]);
 
       const directInsert = await asCaller(
@@ -1140,18 +1309,22 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA],
           ),
       );
+
       expect(directInsert).toEqual({ ok: false, code: "42501" });
 
       const sharedKey = randomUUID();
-      const firstCommitClient = new pg.Client({ connectionString: ADMIN_URL });
+      const firstCommitClient = new Client({ connectionString: ADMIN_URL });
       await firstCommitClient.connect();
+
       try {
         await firstCommitClient.query("begin");
+
         const sid = await fixtureSessionId(
           firstCommitClient,
           "authenticated",
           adminUserA.userId,
         );
+
         await firstCommitClient.query("set local role authenticated");
         await firstCommitClient.query(
           "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
@@ -1167,12 +1340,14 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         const created = await firstCommitClient.query(
           "select public.create_crm_note($1, $2, 'Title', 'Body', 'standard', null, null, null, $3) as r",
           [tenantA, sharedKey, randomUUID()],
         );
+
         await firstCommitClient.query("commit");
-        expect(created.rows[0].r.duplicate).toBe(false);
+        expect(readColumn(created.rows[0], "r", "duplicate")).toBe(false);
       } finally {
         await firstCommitClient.end();
       }
@@ -1189,16 +1364,21 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA, sharedKey, randomUUID()],
           ),
       );
+
       expect(otherLoginReplay).toEqual({ ok: false, code: "23505" });
 
       const actorMismatchKey = randomUUID();
-      const mismatchNoteId = (
-        await admin.query(
-          `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
+
+      const mismatchNoteId = readRowId(
+        (
+          await admin.query(
+            `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
            values ($1, 'Same Title', 'Same Body', 'standard', $2, $3) returning id`,
-          [tenantA, adminUserA.userId, actorMismatchKey],
-        )
-      ).rows[0].id as string;
+            [tenantA, adminUserA.userId, actorMismatchKey],
+          )
+        ).rows[0],
+      );
+
       await admin.query(
         `insert into public.crm_command_logs (tenant_id, actor_user_id, actor_profile_id, request_id, action, resource_type, resource_id, idempotency_key, status)
          values ($1, $2, $3, $4, 'crm.note.create', 'note', $5, $6, 'succeeded')`,
@@ -1211,6 +1391,7 @@ describe.skipIf(!ADMIN_URL)(
           actorMismatchKey,
         ],
       );
+
       const actorMismatchReplay = await asCaller(
         {
           userId: adminUserA.userId,
@@ -1223,22 +1404,26 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA, actorMismatchKey, randomUUID()],
           ),
       );
+
       expect(actorMismatchReplay).toEqual({ ok: false, code: "23505" });
 
       const tempUser = await createUser("a-revoke-race", {
         full_name: "Race User",
         display_name: "Race User",
       });
+
       const tempAssign = await addMembership({
         userId: tempUser,
         tenantId: tenantA,
         role: "staff",
         staffRole: "finance",
       });
+
       await admin.query(
         "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
         [tempAssign],
       );
+
       const afterRevoke = await asCaller(
         {
           userId: tempUser,
@@ -1251,22 +1436,31 @@ describe.skipIf(!ADMIN_URL)(
             [tenantA, randomUUID(), randomUUID()],
           ),
       );
+
       expect(afterRevoke).toEqual({ ok: false, code: "42501" });
 
-      const suspender = new pg.Client({ connectionString: ADMIN_URL });
-      const writer = new pg.Client({ connectionString: ADMIN_URL });
+      const suspender = new Client({ connectionString: ADMIN_URL });
+      const writer = new Client({ connectionString: ADMIN_URL });
       await suspender.connect();
       await writer.connect();
       const raceKey = randomUUID();
+
       try {
-        const suspenderPid = (
-          await suspender.query<{ pid: number }>(
-            "select pg_backend_pid() as pid",
-          )
-        ).rows[0]!.pid;
-        const writerPid = (
-          await writer.query<{ pid: number }>("select pg_backend_pid() as pid")
-        ).rows[0]!.pid;
+        const suspenderPid = readRequiredRow(
+          (
+            await suspender.query<{ pid: number }>(
+              "select pg_backend_pid() as pid",
+            )
+          ).rows[0],
+        ).pid;
+
+        const writerPid = readRequiredRow(
+          (
+            await writer.query<{ pid: number }>(
+              "select pg_backend_pid() as pid",
+            )
+          ).rows[0],
+        ).pid;
 
         await suspender.query("begin");
         await suspender.query(
@@ -1275,11 +1469,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await writer.query("begin");
+
         const sid = await fixtureSessionId(
           writer,
           "authenticated",
           adminUserA.userId,
         );
+
         await writer.query("set local role authenticated");
         await writer.query(
           "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
@@ -1295,28 +1491,33 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         const pendingWrite = writer
           .query(
             "select public.create_crm_note($1, $2, 'Suspend Race', 'Body', 'standard', null, null, null, $3)",
             [tenantA, raceKey, randomUUID()],
           )
-          .then(
-            () => null,
-            (e: { code?: string }) => e.code ?? "?",
-          );
+          .then(() => null)
+          .catch(errorCode);
 
         let waiting = false;
+
         for (let i = 0; i < 40; i++) {
           const lockCheck = await admin.query<{ blocked: boolean }>(
             "select $2::int = any(pg_blocking_pids($1::int)) as blocked",
             [writerPid, suspenderPid],
           );
+
           if (lockCheck.rows[0]?.blocked === true) {
             waiting = true;
             break;
           }
-          await new Promise((r) => setTimeout(r, 25));
+
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
+          });
         }
+
         expect(waiting).toBe(true);
 
         await suspender.query("commit");
@@ -1328,7 +1529,8 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::int as n from public.crm_notes where idempotency_key = $1",
           [raceKey],
         );
-        expect(written.rows[0].n).toBe(0);
+
+        expect(readInteger(readColumn(written.rows[0], "n"))).toBe(0);
       } finally {
         await suspender.query("rollback").catch(() => undefined);
         await writer.query("rollback").catch(() => undefined);
@@ -1355,8 +1557,11 @@ describe.skipIf(!ADMIN_URL)(
         create policy acc2677_sp on public.donors for select to authenticated
           using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_via_sp()));
       `);
+
       expect(
-        viaSearchPath.failures.map((f) => `${f.code} ${f.table ?? f.function}`),
+        viaSearchPath.failures.map(
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
+        ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
 
       const viaPublicSearchPath = await runCatalogWithPlanted(`
@@ -1369,6 +1574,7 @@ describe.skipIf(!ADMIN_URL)(
         create policy acc2677_public_safe_sp on public.donors for select to authenticated
           using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_via_public_safe_sp()));
       `);
+
       expect(viaPublicSearchPath.failures).toEqual([]);
 
       const viaPublicSuperSearchPath = await runCatalogWithPlanted(`
@@ -1381,9 +1587,10 @@ describe.skipIf(!ADMIN_URL)(
         create policy acc2677_public_super_sp on public.donors for select to authenticated
           using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_via_public_super_sp()));
       `);
+
       expect(
         viaPublicSuperSearchPath.failures.map(
-          (f) => `${f.code} ${f.table ?? f.function}`,
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_SUPER_ADMIN_BRANCH donors");
 
@@ -1397,9 +1604,10 @@ describe.skipIf(!ADMIN_URL)(
         create policy acc2677_unset on public.donors for select to authenticated
           using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_unset_sp()));
       `);
+
       expect(
         unsetSearchPath.failures.map(
-          (f) => `${f.code} ${f.table ?? f.function}`,
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
         ),
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
 
@@ -1413,8 +1621,11 @@ describe.skipIf(!ADMIN_URL)(
         create policy acc2677_user on public.donors for select to authenticated
           using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_user_sp()));
       `);
+
       expect(
-        dollarUserSp.failures.map((f) => `${f.code} ${f.table ?? f.function}`),
+        dollarUserSp.failures.map(
+          (f) => `${readText(f.code)} ${readText(f.table ?? f.function)}`,
+        ),
       ).toContain("POLICY_FUNCTION_UNRESOLVED_CALL donors");
     });
   },

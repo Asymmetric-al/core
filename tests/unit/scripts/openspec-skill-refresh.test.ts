@@ -3,10 +3,12 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const roots: string[] = [];
+
 const names = [
   "openspec",
   "openspec-explore",
@@ -21,12 +23,14 @@ const names = [
 function git(cwd: string, args: string[]) {
   const result = spawnSync("git", args, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
     ),
   });
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.trim();
 }
 
@@ -44,11 +48,16 @@ async function fixture(unreconciledVerify = false) {
   await cp(path.join(repoRoot, "scripts/lib"), path.join(root, "scripts/lib"), {
     recursive: true,
   });
-  const manifest = JSON.parse(
-    await readFile(path.join(repoRoot, "package.json"), "utf8"),
-  );
+
+  const manifest = z
+    .object({ devDependencies: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf-8")),
+    );
+
   const version = manifest.devDependencies["@fission-ai/openspec"];
-  const entries: Record<string, object> = {};
+  const entries: Record<string, { source: string; computedHash: string }> = {};
+
   for (const name of names) {
     const source = path.join(upstream, "skills", name);
     const canonical = path.join(root, "docs/ai/skills", name);
@@ -108,6 +117,7 @@ ${name === "openspec-apply-change" ? "- If `missingArtifacts` is non-empty: show
 \`\`\`
 `,
     );
+
     if (name === "openspec") {
       await mkdir(path.join(source, "references"), { recursive: true });
       await writeFile(
@@ -159,6 +169,7 @@ Say where things stand in a sentence or two, name the next step and the skill th
         "old fallback",
       );
     }
+
     await writeFile(
       path.join(canonical, "SKILL.md"),
       `---
@@ -177,6 +188,7 @@ Use the repository's bun run openspec wrapper.
     );
     entries[name] = { source: "Fission-AI/OpenSpec", computedHash: "old" };
   }
+
   await writeFile(path.join(upstream, "LICENSE"), "MIT fixture license\n");
   git(upstream, ["init", "-b", "main"]);
   git(upstream, ["add", "."]);
@@ -194,7 +206,7 @@ Use the repository's bun run openspec wrapper.
   git(upstream, ["tag", `@fission-ai/openspec@${version}`]);
   const fixtureCommit = git(upstream, ["rev-parse", "HEAD"]);
   const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
-  const script = await readFile(scriptPath, "utf8");
+  const script = await readFile(scriptPath, "utf-8");
   const sourceRepo = 'repo: "https://github.com/Fission-AI/OpenSpec.git"';
   expect(script).toContain(sourceRepo);
   await writeFile(
@@ -210,6 +222,7 @@ Use the repository's bun run openspec wrapper.
     path.join(root, "skills-lock.json"),
     JSON.stringify({ version: 1, skills: entries }),
   );
+
   return root;
 }
 
@@ -219,14 +232,16 @@ function refresh(root: string, expectedStatus = 0) {
     ["scripts/refresh-upstream-skills.mjs", "--only=Fission-AI/OpenSpec"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
       env: Object.fromEntries(
         Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
       ),
     },
   );
+
   expect(result.status, result.stdout + result.stderr).toBe(expectedStatus);
+
   return result;
 }
 
@@ -240,28 +255,39 @@ describe("OpenSpec skill refresh", () => {
   it("rejects an upstream archive verdict that bypasses Core's verification scope", async () => {
     const root = await fixture(true);
     const lock = path.join(root, "skills-lock.json");
-    const before = await readFile(lock, "utf8");
+    const before = await readFile(lock, "utf-8");
     const result = refresh(root, 1);
     expect(result.stderr).toContain(
       "Unsupported OpenSpec completion guidance in openspec-verify-change",
     );
-    expect(await readFile(lock, "utf8")).toBe(before);
+    await expect(readFile(lock, "utf-8")).resolves.toBe(before);
   });
 
   it("retains Core wrapper permission, upstream permissions, overlays and final-byte hashes on repeated refresh", async () => {
     const root = await fixture();
     refresh(root);
     const first: string[] = [];
-    const lock = JSON.parse(
-      await readFile(path.join(root, "skills-lock.json"), "utf8"),
-    );
+    const contents = new Map<string, string>();
+
+    const lock = z
+      .object({
+        skills: z.record(z.string(), z.object({ computedHash: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          await readFile(path.join(root, "skills-lock.json"), "utf-8"),
+        ),
+      );
+
     for (const name of names) {
       const content = await readFile(
         path.join(root, "docs/ai/skills", name, "SKILL.md"),
-        "utf8",
+        "utf-8",
       );
+
       first.push(content);
-      const allowed = content.match(/^allowed-tools:\s*(.+)$/m)?.[1];
+      contents.set(name, content);
+      const allowed = /^allowed-tools:\s*(.+)$/m.exec(content)?.[1];
       expect(allowed).toContain("Bash(bun:*)");
       expect(allowed).toContain("Bash(openspec:*)");
       expect(allowed).toContain("Bash(other:*)");
@@ -271,65 +297,7 @@ describe("OpenSpec skill refresh", () => {
       expect(content).toContain("Keep the upstream workflow body.");
       expect(content).not.toContain("--store");
       expect(content).not.toContain("openspec store list");
-      if (name === "openspec") {
-        expect(content).toContain("resume or update it rather than recreating");
-        expect(content).toMatch(/^\| Plan a change\s*\| `openspec-propose`/m);
-        expect(content).not.toMatch(
-          /^\|.*`openspec-(?:new-change|bulk-archive-change)`/m,
-        );
-        expect(content).toContain(
-          "only if a skill listed in the table is missing",
-        );
-        expect(content).not.toContain(
-          "install it with `openspec config profile`",
-        );
-        expect(content).not.toContain(
-          "offer to set it up with `openspec init`",
-        );
-        for (const refName of ["answers.md", "where-things-stand.md"]) {
-          const refContent = await readFile(
-            path.join(root, "docs/ai/skills/openspec/references", refName),
-            "utf8",
-          );
-          expect(refContent, refName).toContain("bun run openspec --");
-          expect(refContent, refName).not.toContain("--store");
-          expect(refContent, refName).not.toContain("openspec store list");
-        }
-        await expect(
-          readFile(
-            path.join(
-              root,
-              "docs/ai/skills/openspec/references/without-skills.md",
-            ),
-          ),
-        ).rejects.toMatchObject({ code: "ENOENT" });
-      } else {
-        expect(content).toContain("Core checkout containing its local");
-      }
-      if (name === "openspec-update-change") {
-        const description = content.match(/^description: (.+)$/m)?.[1];
-        expect(description).not.toContain("run that command instead");
-        expect(description).toContain("repository-safe");
-        expect(content).toContain(
-          'bun run openspec -- status --change "<name>" --json',
-        );
-        expect(content).toContain(
-          'recommend `bun run openspec -- new change "<new-change-name>"`',
-        );
-        // Core archives only merged, accepted work, through its workflow.
-        expect(content).toContain(
-          "Once merged and accepted, use `openspec-archive-change`",
-        );
-        expect(content).not.toContain(
-          "suggest archiving with `openspec archive",
-        );
-      }
-      if (name === "openspec-apply-change") {
-        expect(content).toContain(
-          "show the missing artifacts and the recovery step from the CLI’s `instruction` field.",
-        );
-        expect(content).not.toContain("selected store");
-      }
+
       expect(content).not.toMatch(/\/openspec-(?:continue|new)-change/);
       const endOfFrontmatter = content.indexOf("\n---\n", 4) + 5;
       expect(content.indexOf("<!-- CORE-OVERLAY-START -->")).toBeLessThan(
@@ -341,16 +309,90 @@ describe("OpenSpec skill refresh", () => {
           .trimStart()
           .startsWith("<!-- CORE-OVERLAY-START -->"),
       ).toBe(true);
-      expect(lock.skills[name].computedHash).toBe(
+      expect(lock.skills[name]?.computedHash).toBe(
         createHash("sha256").update(content).digest("hex"),
       );
     }
+
+    {
+      const content = contents.get("openspec");
+      assert.isDefined(content);
+      expect(content).toContain("resume or update it rather than recreating");
+      expect(content).toMatch(/^\| Plan a change\s*\| `openspec-propose`/m);
+      expect(content).not.toMatch(
+        /^\|.*`openspec-(?:new-change|bulk-archive-change)`/m,
+      );
+      expect(content).toContain(
+        "only if a skill listed in the table is missing",
+      );
+      expect(content).not.toContain(
+        "install it with `openspec config profile`",
+      );
+      expect(content).not.toContain("offer to set it up with `openspec init`");
+
+      for (const refName of ["answers.md", "where-things-stand.md"]) {
+        const refContent = await readFile(
+          path.join(root, "docs/ai/skills/openspec/references", refName),
+          "utf-8",
+        );
+
+        expect(refContent, refName).toContain("bun run openspec --");
+        expect(refContent, refName).not.toContain("--store");
+        expect(refContent, refName).not.toContain("openspec store list");
+      }
+
+      await expect(
+        readFile(
+          path.join(
+            root,
+            "docs/ai/skills/openspec/references/without-skills.md",
+          ),
+        ),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+    }
+
+    for (const name of names.filter((skill) => skill !== "openspec")) {
+      expect(contents.get(name)).toContain(
+        "Core checkout containing its local",
+      );
+    }
+
+    {
+      const content = contents.get("openspec-update-change");
+      assert.isDefined(content);
+      const description = /^description: (.+)$/m.exec(content)?.[1];
+      expect(description).not.toContain("run that command instead");
+      expect(description).toContain("repository-safe");
+      expect(content).toContain(
+        'bun run openspec -- status --change "<name>" --json',
+      );
+      expect(content).toContain(
+        'recommend `bun run openspec -- new change "<new-change-name>"`',
+      );
+      // Core archives only merged, accepted work, through its workflow.
+      expect(content).toContain(
+        "Once merged and accepted, use `openspec-archive-change`",
+      );
+      expect(content).not.toContain("suggest archiving with `openspec archive");
+    }
+
+    {
+      const content = contents.get("openspec-apply-change");
+      assert.isDefined(content);
+      expect(content).toContain(
+        "show the missing artifacts and the recovery step from the CLI’s `instruction` field.",
+      );
+      expect(content).not.toContain("selected store");
+    }
+
     refresh(root);
+
     const second = await Promise.all(
       names.map((name) =>
-        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
+        readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf-8"),
       ),
     );
+
     expect(second).toEqual(first);
   }, 90_000);
 });

@@ -37,7 +37,7 @@ const menus = [
     Content: DropdownMenuContent,
     Group: DropdownMenuGroup,
     Item: DropdownMenuItem,
-    Label: DropdownMenuLabel,
+    GroupLabel: DropdownMenuLabel,
   },
   {
     name: "context menu",
@@ -45,7 +45,7 @@ const menus = [
     Content: ContextMenuContent,
     Group: ContextMenuGroup,
     Item: ContextMenuItem,
-    Label: ContextMenuLabel,
+    GroupLabel: ContextMenuLabel,
   },
   {
     name: "menubar",
@@ -53,30 +53,32 @@ const menus = [
     Content: MenubarContent,
     Group: MenubarGroup,
     Item: MenubarItem,
-    Label: MenubarLabel,
+    GroupLabel: MenubarLabel,
   },
 ];
 
 describe.each(menus)(
   "$name label ownership",
-  ({ name, Root, Content, Group, Item, Label }) => {
+  ({ name, Root, Content, Group, Item, GroupLabel }) => {
     function menu(grouped: boolean) {
       const section = (
         <>
-          <Label>Actions</Label>
+          <GroupLabel>Actions</GroupLabel>
           <Item>Edit</Item>
         </>
       );
+
       const content = (
         <Root defaultOpen>
           <Content>{grouped ? <Group>{section}</Group> : section}</Content>
         </Root>
       );
+
       return name === "menubar" ? <Menubar>{content}</Menubar> : content;
     }
 
     it("rejects a label without the required public group", () => {
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
       expect(() => render(menu(false))).toThrow(/MenuGroupContext is missing/u);
     });
 

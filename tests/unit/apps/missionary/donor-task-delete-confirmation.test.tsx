@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -9,34 +9,49 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { ReactNode } from "react";
+import { useTasks } from "@asym/lib/hooks";
+import { serveWorkspace } from "./layout-shell";
+import {
+  DonorTasks as ConnectedTasks,
+  DonorTasksView,
+} from "../../../../apps/missionary/app/donors/donor-tasks";
+import type { Task } from "@asym/lib/hooks/use-tasks";
 
-const tasks = vi.hoisted(() => ({
-  deleteTask: vi.fn(),
-  data: [] as unknown[],
+const tasks = {
+  deleteTask: vi.fn<ReturnType<typeof useTasks>["deleteTask"]>(),
+  data: new Array<Task>(),
   loading: false,
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useTasks: () => ({
-    filteredTasks: tasks.data,
-    loading: tasks.loading,
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: tasks.deleteTask,
-    refresh: vi.fn(),
-  }),
-}));
-// Editing is a separate service-backed flow; retain its actual trigger.
-vi.mock("@asym/missionary/components/task-dialog", () => ({
-  TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
-}));
+};
 
-const { DonorTasks } =
-  await import("../../../../apps/missionary/app/donors/donor-tasks");
+function DonorTasks(props: { donorId: string; donorName: string }) {
+  const source = useTasks({ donorId: props.donorId });
+
+  return (
+    <DonorTasksView
+      {...props}
+      source={{
+        ...source,
+        filteredTasks: tasks.data,
+        loading: tasks.loading,
+        deleteTask: tasks.deleteTask,
+      }}
+    />
+  );
+}
 
 beforeEach(() => {
+  serveWorkspace("missionary-fixture", (path, init) => {
+    if (
+      init.method === "GET" &&
+      path === "/api/missionary/tasks?donorId=donor-anna"
+    ) {
+      return Response.json({ tasks: tasks.data });
+    }
+
+    throw new Error(`Unexpected donor task request ${path}`);
+  });
   tasks.loading = false;
   tasks.deleteTask.mockReset().mockResolvedValue(true);
   tasks.data = [
@@ -45,15 +60,26 @@ beforeEach(() => {
       title: "Call Anna",
       status: "completed",
       task_type: "to_do",
+      donor_id: "donor-anna",
+      priority: "none",
+      sort_key: 1,
+      is_auto_generated: false,
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-03T00:00:00.000Z",
       completed_at: "2026-10-03T00:00:00.000Z",
     },
   ];
 });
+
 afterEach(cleanup);
 
-it("keeps Add Task disabled until the initial list finishes loading", () => {
+test("keeps Add Task disabled until the initial list finishes loading", async () => {
   tasks.loading = true;
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   const add = screen.getByRole("button", { name: "Add task" });
   expect(add.getAttribute("aria-disabled")).toBe("true");
   tasks.loading = false;
@@ -61,12 +87,17 @@ it("keeps Add Task disabled until the initial list finishes loading", () => {
   expect(add.getAttribute("aria-disabled")).not.toBe("true");
 });
 
-it("keeps confirmation and keyboard focus through a task refresh", async () => {
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+test("keeps confirmation and keyboard focus through a task refresh", async () => {
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   const cancel = within(dialog).getByRole("button", { name: "Cancel" });
   await waitFor(() => expect(document.activeElement).toBe(cancel));
 
@@ -84,19 +115,26 @@ it("keeps confirmation and keyboard focus through a task refresh", async () => {
   );
 });
 
-it("retains pending deletion, error and retry through task refreshes", async () => {
+test("retains pending deletion, error and retry through task refreshes", async () => {
   let finish = (_success: boolean) => {};
+
   tasks.deleteTask.mockImplementationOnce(
     () =>
       new Promise<boolean>((resolve) => {
         finish = resolve;
       }),
   );
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   confirm.focus();
   fireEvent.click(confirm);
@@ -110,7 +148,7 @@ it("retains pending deletion, error and retry through task refreshes", async () 
   );
   fireEvent.click(confirm);
   fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
-  expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+  expect(tasks.deleteTask).toHaveBeenCalledOnce();
   expect(screen.getByRole("alertdialog")).toBe(dialog);
 
   await act(async () => finish(false));
@@ -131,16 +169,20 @@ it("retains pending deletion, error and retry through task refreshes", async () 
   expect(tasks.deleteTask.mock.calls).toEqual([["task-anna"], ["task-anna"]]);
 });
 
-it("requires confirmation for the exact task and Cancel preserves it", async () => {
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+test("requires confirmation for the exact task and Cancel preserves it", async () => {
+  await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
   const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
   trigger.focus();
   fireEvent.click(trigger);
 
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   expect(dialog.textContent).toContain("Call Anna");
   const cancel = screen.getByRole("button", { name: "Cancel" });
   await waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -150,16 +192,24 @@ it("requires confirmation for the exact task and Cancel preserves it", async () 
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("confirms menu deletion and restores focus to the still-mounted actions trigger", async () => {
+test("confirms menu deletion and restores focus to the still-mounted actions trigger", async () => {
   tasks.data = [
     {
       id: "task-anna",
       title: "Call Anna",
       status: "not_started",
       task_type: "to_do",
+      donor_id: "donor-anna",
+      priority: "none",
+      sort_key: 1,
+      is_auto_generated: false,
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-03T00:00:00.000Z",
     },
   ];
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
   const trigger = screen.getByRole("button", { name: "Actions for Call Anna" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -171,20 +221,27 @@ it("confirms menu deletion and restores focus to the still-mounted actions trigg
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("performs one explicit deletion, keeps pending feedback and recovers focus after removal", async () => {
+test("performs one explicit deletion, keeps pending feedback and recovers focus after removal", async () => {
   let finish = (_success: boolean) => {};
+
   tasks.deleteTask.mockImplementation(
     () =>
       new Promise<boolean>((resolve) => {
         finish = resolve;
       }),
   );
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   confirm.focus();
   act(() => {
@@ -192,8 +249,7 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
     fireEvent.click(confirm);
   });
 
-  expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
-  expect(tasks.deleteTask).toHaveBeenCalledWith("task-anna");
+  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith("task-anna");
   await waitFor(() =>
     expect(confirm.getAttribute("aria-disabled")).toBe("true"),
   );
@@ -218,24 +274,32 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
   );
 });
 
-it.each(["false", "throw"])(
+test.each(["false", "throw"])(
   "keeps the exact task open with an error when deletion returns %s",
   async (result) => {
-    if (result === "false") tasks.deleteTask.mockResolvedValue(false);
-    else tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
-    render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+    if (result === "false") {
+      tasks.deleteTask.mockResolvedValue(false);
+    } else {
+      tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
+    }
+
+    await act(async () =>
+      render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
     expect(tasks.deleteTask).not.toHaveBeenCalled();
+
     const dialog = await screen.findByRole("alertdialog", {
       name: "Delete Call Anna?",
     });
+
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete task" }),
     );
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
       "Could not delete this task",
     );
-    expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+    expect(tasks.deleteTask).toHaveBeenCalledOnce();
     expect(
       within(dialog)
         .getByRole("button", { name: "Delete task" })
@@ -246,17 +310,31 @@ it.each(["false", "throw"])(
   },
 );
 
-it("Escape cancels an idle confirmation without deletion and restores focus", async () => {
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+test("Escape cancels an idle confirmation without deletion and restores focus", async () => {
+  await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
   const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
   trigger.focus();
   fireEvent.click(trigger);
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(tasks.deleteTask).not.toHaveBeenCalled();
   await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+test("the partner task list loads this donor's tasks and enables Add after the response", async () => {
+  render(<ConnectedTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("button", { name: "Delete Call Anna" });
+  expect(
+    screen
+      .getByRole("button", { name: "Add task" })
+      .getAttribute("aria-disabled"),
+  ).not.toBe("true");
 });

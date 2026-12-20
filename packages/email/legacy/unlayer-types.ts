@@ -1,3 +1,5 @@
+import type { EmailJsonObject } from "../types";
+
 export interface UnlayerDesignTag {
   id: number;
   name: string;
@@ -28,7 +30,7 @@ export interface UnlayerDesignJSON {
     rows: unknown[];
     headers?: unknown[];
     footers?: unknown[];
-    values: Record<string, unknown>;
+    values: EmailJsonObject;
   };
   schemaVersion?: number;
 }
@@ -160,10 +162,10 @@ export interface UnlayerWhiteLabelConfig {
     secondary?: string;
     accent?: string;
   };
-  customFonts?: Array<{
+  customFonts?: {
     name: string;
     url: string;
-  }>;
+  }[];
   hideUnlayerBranding: boolean;
 }
 

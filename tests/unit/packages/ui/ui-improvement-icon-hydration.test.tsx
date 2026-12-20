@@ -3,17 +3,17 @@
 import { execFileSync } from "node:child_process";
 
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppIcon } from "../../../../packages/ui/components/shadcn/icons/AppIcon";
 import { Activity } from "../../../../packages/ui/node_modules/lucide-react";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let root: Root | undefined;
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -41,7 +41,7 @@ describe("active navigation icon hydration", () => {
       })));
     `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     ).trim();
     const serverElement = container.firstElementChild;
     const recoverableErrors: unknown[] = [];
@@ -55,7 +55,9 @@ describe("active navigation icon hydration", () => {
     }));
     await act(async () => {
       root = hydrateRoot(container, icon, {
-        onRecoverableError: (error) => recoverableErrors.push(error),
+        onRecoverableError: (error) => {
+          recoverableErrors.push(error);
+        },
       });
     });
     expect(recoverableErrors).toEqual([]);

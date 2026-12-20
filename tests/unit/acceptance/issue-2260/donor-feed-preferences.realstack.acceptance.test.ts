@@ -15,12 +15,14 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import { strictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { MIGRATION, POLICIES, migrationBatch } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -28,6 +30,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const T = "public.donor_feed_preferences";
+
 const PRIVS = [
   "SELECT",
   "INSERT",
@@ -37,6 +40,7 @@ const PRIVS = [
   "REFERENCES",
   "TRIGGER",
 ];
+
 /** Criterion 12: the exact ACL after the migration (service_role is compared before/after instead). */
 const ACL = {
   anon: [],
@@ -44,7 +48,7 @@ const ACL = {
   PUBLIC: [],
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -60,8 +64,13 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   const u = () => randomUUID();
   /** Tenants A/B; U1, U2 donors in A; U3 donor in B; S staff in A (no donor); one row per donor. */
   const id: Record<string, string> = {};
-  for (const k of "A B U1 U2 U3 S D1 D2 D3 P1 P2 P3".split(" ")) id[k] = u();
+
+  for (const k of "A B U1 U2 U3 S D1 D2 D3 P1 P2 P3".split(" ")) {
+    id[k] = u();
+  }
+
   const q = (s: string) => `'${id[s]}'`;
+
   const FIXTURE =
     `insert into public.tenants (id, name, slug) values (:A, 'acc2260 A', 'acc2260-' || :A), (:B, 'acc2260 B', 'acc2260-' || :B);
     insert into auth.users (id) values (:U1), (:U2), (:U3), (:S);
@@ -72,7 +81,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     -- D-18, AL-2678 WP5 rest 2a. each fixture donor names its Party through the Party writer, as every donor writer must before party_id becomes NOT NULL (r5b).
     insert into public.donors (id, tenant_id, party_id, profile_id) values (:D1, :A, public.donor_party_for_insert(:A, :U1, null, null), :U1), (:D2, :A, public.donor_party_for_insert(:A, :U2, null, null), :U2), (:D3, :B, public.donor_party_for_insert(:B, :U3, null, null), :U3);
     insert into public.account_links (tenant_id, user_id, party_id, linked_via) select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id in (:D1, :D2, :D3);
-    insert into ${T} (id, donor_id, tenant_id) values (:P1, :D1, :A), (:P2, :D2, :A), (:P3, :D3, :B);`.replace(
+    insert into ${T} (id, donor_id, tenant_id) values (:P1, :D1, :A), (:P2, :D2, :A), (:P3, :D3, :B);`.replaceAll(
       /:([A-Z]\d?)\b/g,
       (_m, k: string) => q(k),
     );
@@ -83,6 +92,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     // its other sessions disconnected. Build the same schema from template0.
     await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
     created = true;
+
     const files = [
       "scripts/sql/supabase-compat-bootstrap.sql",
       ...readdirSync("supabase/migrations")
@@ -91,7 +101,9 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         .map((f) => `supabase/migrations/${f}`),
       "supabase/seed.sql",
     ];
+
     const { connection, env } = psqlConnection(url.toString());
+
     for (const file of files) {
       // Same foundation transaction boundary as CI's supabase-migrations.mjs.
       const r = spawnSync(
@@ -108,23 +120,28 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
+
       // Do not echo stderr: connection failures may contain credentials.
-      expect(
+      strictEqual(
         r.status,
+        0,
         `migration/bootstrap failed: ${file} (${r.error?.name ?? "psql"})`,
-      ).toBe(0);
+      );
     }
+
     await db.connect();
   });
+
   afterAll(async () => {
     try {
       await db.end();
     } finally {
       try {
-        if (created)
+        if (created) {
           await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
       } finally {
         await admin.end();
       }
@@ -133,6 +150,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
   async function tx(fn: () => Promise<void>) {
     await db.query("begin");
+
     try {
       await db.query(FIXTURE);
       await fn();
@@ -140,6 +158,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query("rollback");
     }
   }
+
   /** JWT claims for `user` with app_metadata.tenant_id = `tenant` (undefined: no tenant_id key). */
   const claims = (user: string, tenant?: string) =>
     JSON.stringify({
@@ -148,8 +167,11 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       app_metadata:
         tenant === undefined ? {} : { tenant_id: id[tenant] ?? tenant },
     });
+
   type Who = { role: string; user?: string; tenant?: string };
+
   const U1A: Who = { role: "authenticated", user: "U1", tenant: "A" };
+
   /**
    * One statement as `who`; rolled back unless `keep`. Returns rows, rowCount, SQLSTATE.
    * Amended by AL-2675 (WP2b, second release; record D-18): the tenant a
@@ -161,6 +183,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
    */
   async function as(who: Who, sql: string, keep = false) {
     await db.query("savepoint q");
+
     try {
       await db.query(`set local role ${who.role}`);
       await db.query(
@@ -182,44 +205,67 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         "reset role; select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true)",
       );
       await db.query(keep ? "release savepoint q" : "rollback to savepoint q");
+
       return {
-        rows: r.rows as Record<string, unknown>[],
+        rows: z
+          .array(z.looseObject({ id: z.string().optional() }))
+          .parse(r.rows),
         n: r.rowCount,
         code: null,
       };
-    } catch (e) {
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       await db.query("rollback to savepoint q");
+
       return {
         rows: [],
         n: null,
-        code: (e as { code?: string }).code ?? String(e),
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? String(error),
       };
     }
   }
+
   const ids = async (who: Who, where = "true") =>
     (await as(who, `select id from ${T} where ${where} order by id`)).rows.map(
       (r) => r.id,
     );
+
   const ins = (donor: string, tenant: string) =>
     `insert into ${T} (donor_id, tenant_id) values (${q(donor)}, ${q(tenant)})`;
+
   const upd = (set: string, row: string) =>
     `update ${T} set ${set} where id = ${q(row)}`;
+
   /** Admin delete, so a later INSERT can only fail on RLS (never 23505). */
   const drop = (row: string) =>
     db.query(`delete from ${T} where id = ${q(row)}`);
+
   /** Re-run the migration file inside the current transaction; returns the error, if any. */
   async function rerun() {
     expect(existsSync(MIGRATION), `${MIGRATION} must exist (In 1)`).toBe(true);
     await db.query("savepoint m");
+
     try {
       await db.query(migrationBatch());
       await db.query("release savepoint m");
+
       return null;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint m");
-      return (e as Error).message;
+
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      return error.message;
     }
   }
+
   /** role -> sorted privileges on the table (PUBLIC from the ACL itself). */
   async function acl() {
     const { rows } = await db.query(
@@ -229,22 +275,28 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
          from pg_class c, aclexplode(c.relacl) a where c.oid = '${T}'::regclass and a.grantee = 0), '{}')`,
       [PRIVS],
     );
-    return Object.fromEntries(rows.map((x) => [x.r, x.ps])) as Record<
-      string,
-      string[]
-    >;
+
+    const entries = z
+      .array(z.object({ r: z.string(), ps: z.array(z.string()) }))
+      .parse(rows);
+
+    return Object.fromEntries(entries.map((x) => [x.r, x.ps]));
   }
+
   async function exactAcl(serviceRole: string[]) {
     const got = await acl();
     expect(got).toEqual({ ...ACL, service_role: serviceRole });
+
     const cols = await db.query(
       `select attname, attacl::text from pg_attribute where attrelid = '${T}'::regclass and attacl is not null
        union all select column_name, grantee from information_schema.column_privileges where table_schema = 'public' and table_name = 'donor_feed_preferences' and grantee = 'anon'`,
     );
+
     expect(cols.rows, "no column-level grant to anon or authenticated").toEqual(
       [],
     );
   }
+
   /**
    * Amended by AL-2675 (record D-18): the policies of this chain are the
    * second release of WP2b's, which keep the tenant condition and bind the
@@ -252,69 +304,104 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
    * reads auth.uid(). `ownFile` checks the shape this suite's own migration
    * writes, when a case has re-applied it.
    */
-  async function policyShape(ownFile = false) {
+  async function expectPolicies(ownFile = false) {
     const { rows } = await db.query(
       `select policyname, roles::text, cmd, qual, with_check from pg_policies where schemaname = 'public' and tablename = 'donor_feed_preferences' order by policyname`,
     );
-    expect(rows.map((r) => [r.policyname, r.roles, r.cmd])).toEqual(
+
+    const policies = z
+      .array(
+        z.object({
+          policyname: z.string(),
+          roles: z.string(),
+          cmd: z.string(),
+          qual: z.string().nullable(),
+          with_check: z.string().nullable(),
+        }),
+      )
+      .parse(rows);
+
+    expect(policies.map((r) => [r.policyname, r.roles, r.cmd])).toEqual(
       Object.entries(POLICIES).map(([n, c]) => [n, "{authenticated}", c]),
     );
-    for (const r of rows)
+
+    const required = ownFile
+      ? ["auth.uid()"]
+      : [
+          "account_links",
+          "authz.assignment_is('donor'::authz.membership_role)",
+        ];
+
+    const forbidden = ownFile ? [] : ["profile_id"];
+
+    for (const r of policies) {
       for (const e of [r.qual, r.with_check].filter(Boolean)) {
         expect(e, r.policyname).toContain("authz.current_tenant_id()");
-        if (ownFile) expect(e, r.policyname).toContain("auth.uid()");
-        else {
-          expect(e, r.policyname).toContain("account_links");
-          expect(e, r.policyname).not.toContain("profile_id");
-          expect(e, r.policyname).toContain(
-            "authz.assignment_is('donor'::authz.membership_role)",
-          );
+
+        for (const term of required) {
+          expect(e, r.policyname).toContain(term);
+        }
+
+        for (const term of forbidden) {
+          expect(e, r.policyname).not.toContain(term);
         }
       }
+    }
+
     expect(
-      rows.find((r) => r.cmd === "UPDATE")?.with_check,
+      policies.find((r) => r.cmd === "UPDATE")?.with_check,
       "UPDATE has WITH CHECK",
     ).toBeTruthy();
+
     const c = await db.query(
       `select relrowsecurity, relforcerowsecurity from pg_class where oid = '${T}'::regclass`,
     );
+
     expect(c.rows[0]).toEqual({
       relrowsecurity: true,
       relforcerowsecurity: true,
     });
   }
+
   async function crossUserDenied() {
-    expect(await ids(U1A, `id = ${q("P2")}`)).toEqual([]);
+    await expect(ids(U1A, `id = ${q("P2")}`)).resolves.toEqual([]);
     expect((await as(U1A, upd("show_org_posts = false", "P2"))).n).toBe(0);
     await drop("P2");
     expect((await as(U1A, ins("D2", "A"))).code).toBe("42501");
   }
+
   async function anonDenied() {
     const anon = { role: "anon" };
+
     for (const sql of [
       `select * from ${T}`,
       ins("D1", "A"),
       upd("show_org_posts = false", "P1"),
       `delete from ${T} where id = ${q("P1")}`,
-    ])
+    ]) {
       expect((await as(anon, sql)).code, sql).toBe("42501");
+    }
   }
 
   it("1: U1 in tenant A reads exactly U1's row (D-18, AL-2678: the own row is the caller's account link to the donor's Party, so each fixture donor is linked as the migration backfills a donor that names a profile)", () =>
-    tx(async () => expect(await ids(U1A)).toEqual([id.P1])));
+    tx(async () => await expect(ids(U1A)).resolves.toEqual([id.P1])));
 
   it("2: U1 upserts its own row; a second upsert updates the same row", () =>
     tx(async () => {
       await drop("P1");
+
       const up = `insert into ${T} (donor_id, tenant_id, show_org_posts) values (${q("D1")}, ${q("A")}, false)
         on conflict (donor_id, tenant_id) do update set show_org_posts = excluded.show_org_posts returning id`;
+
       const [a, b] = [await as(U1A, up, true), await as(U1A, up, true)];
       expect([a.code, b.code, b.n]).toEqual([null, null, 1]);
       expect(b.rows[0]?.id).toBe(a.rows[0]?.id);
+
       const n = await db.query(
         `select count(*)::int n from ${T} where donor_id = ${q("D1")} and tenant_id = ${q("A")}`,
       );
-      expect(n.rows[0].n).toBe(1);
+
+      expect(z.object({ n: z.number() }).parse(n.rows[0]).n).toBe(1);
     }));
 
   it("3: U1 updates its own row (1 row)", () =>
@@ -336,21 +423,18 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     (_n, tenant, refusal) =>
       tx(async () => {
         const who = { role: "authenticated", user: "U1", tenant };
-        if (refusal === null) {
-          expect(await ids(who)).toEqual([]);
-          expect((await as(who, upd("show_org_posts = false", "P1"))).n).toBe(
-            0,
-          );
-          await drop("P1");
-          expect((await as(who, ins("D1", "A"))).code).toBe("42501");
-        } else {
-          expect((await as(who, `select id from ${T}`)).code).toBe(refusal);
-          expect(
-            (await as(who, upd("show_org_posts = false", "P1"))).code,
-          ).toBe(refusal);
-          await drop("P1");
-          expect((await as(who, ins("D1", "A"))).code).toBe(refusal);
-        }
+
+        const read =
+          refusal === null
+            ? await ids(who)
+            : (await as(who, `select id from ${T}`)).code;
+
+        expect(read).toEqual(refusal ?? []);
+
+        const update = await as(who, upd("show_org_posts = false", "P1"));
+        expect(refusal === null ? update.n : update.code).toBe(refusal ?? 0);
+        await drop("P1");
+        expect((await as(who, ins("D1", "A"))).code).toBe(refusal ?? "42501");
       }),
   );
 
@@ -359,8 +443,8 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
   it("6: U1 cannot see U3's tenant-B row, even filtering on tenant B", () =>
     tx(async () => {
-      expect(await ids(U1A, `tenant_id = ${q("B")}`)).toEqual([]);
-      expect(await ids(U1A, `id = ${q("P3")}`)).toEqual([]);
+      await expect(ids(U1A, `tenant_id = ${q("B")}`)).resolves.toEqual([]);
+      await expect(ids(U1A, `id = ${q("P3")}`)).resolves.toEqual([]);
     }));
 
   it("7: U1 cannot write across tenants or donors (42501)", () =>
@@ -384,17 +468,18 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   it("8: U1 with a JWT tenant B (no donor there) reads 0 rows and cannot insert", () =>
     tx(async () => {
       const who = { role: "authenticated", user: "U1", tenant: "B" };
-      expect(await ids(who)).toEqual([]);
+      await expect(ids(who)).resolves.toEqual([]);
       await drop("P1");
       expect((await as(who, ins("D1", "B"))).code).toBe("42501");
       expect((await as(who, ins("D1", "A"))).code).toBe("42501");
     }));
 
   it("9: staff S in tenant A reads 0 rows", () =>
-    tx(async () =>
-      expect(
-        await ids({ role: "authenticated", user: "S", tenant: "A" }),
-      ).toEqual([]),
+    tx(
+      async () =>
+        await expect(
+          ids({ role: "authenticated", user: "S", tenant: "A" }),
+        ).resolves.toEqual([]),
     ));
 
   it("10: anon SELECT, INSERT, UPDATE and DELETE raise 42501", () =>
@@ -410,9 +495,9 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
   it("12: exact ACL; service_role keeps the privileges it had before the migration", () =>
     tx(async () => {
-      const before = (await acl()).service_role!;
+      const before = z.array(z.string()).parse((await acl()).service_role);
       await exactAcl(before);
-      expect(await rerun()).toBeNull();
+      await expect(rerun()).resolves.toBeNull();
       await exactAcl(before);
     }));
 
@@ -421,32 +506,31 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query(
         `grant all on ${T} to PUBLIC, anon, authenticated, service_role; grant select (show_org_posts) on ${T} to anon`,
       );
-      expect(await rerun()).toBeNull();
-      await exactAcl(PRIVS.slice().sort());
+      await expect(rerun()).resolves.toBeNull();
+      await exactAcl([...PRIVS].sort());
       await crossUserDenied();
       await anonDenied();
     }));
 
-  it("14: policy shape and RLS flags", () => tx(policyShape));
+  it("14: policy shape and RLS flags", () => tx(expectPolicies));
 
   it("15: the migration applies a second time; 12 and 14 still hold", () =>
     tx(async () => {
-      const before = (await acl()).service_role!;
-      expect(await rerun()).toBeNull();
-      expect(await rerun()).toBeNull();
+      const before = z.array(z.string()).parse((await acl()).service_role);
+      await expect(rerun()).resolves.toBeNull();
+      await expect(rerun()).resolves.toBeNull();
       await exactAcl(before);
-      await policyShape(true);
+      await expectPolicies(true);
     }));
 
   it("16: service_role sees every row in tenants A and B", () =>
     tx(async () => {
       // Hosted default privileges give service_role table access; CI's plain DB may not.
       await db.query(`grant select on ${T} to service_role`);
-      expect(
-        await ids(
-          { role: "service_role" },
-          `tenant_id in (${q("A")}, ${q("B")})`,
-        ),
-      ).toEqual([id.P1, id.P2, id.P3].sort());
+      await expect(
+        ids({ role: "service_role" }, `tenant_id in (${q("A")}, ${q("B")})`),
+      ).resolves.toEqual(
+        [id.P1, id.P2, id.P3].map((value) => z.string().parse(value)).sort(),
+      );
     }));
 });

@@ -1,19 +1,26 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   SupportSettingsSideNav,
   SupportSubNav,
 } from "../../../../../../../apps/admin/features/support-hub/components/workspace/SupportSubNav";
 
-const route = vi.hoisted(() => ({ pathname: "/support/settings/inbox" }));
+const route = { pathname: "/support/settings/inbox" };
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => route.pathname,
-  useRouter: () => ({ push: vi.fn() }),
-}));
+function renderNav(nav: React.ReactElement) {
+  return render(
+    <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+      <PathnameContext value={route.pathname}>{nav}</PathnameContext>
+    </AppRouterContext>,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -23,15 +30,16 @@ afterEach(() => {
 describe("Support settings navigation", () => {
   it("names inbox rules without changing the automations URL", () => {
     route.pathname = "/support/settings/automations";
-    render(<SupportSettingsSideNav />);
+    renderNav(<SupportSettingsSideNav />);
     const rules = screen.getByRole("link", { name: "Inbox rules" });
     expect(rules.getAttribute("href")).toBe("/support/settings/automations");
     expect(rules.getAttribute("aria-current")).toBe("page");
     expect(screen.queryByRole("link", { name: "Automations" })).toBeNull();
   });
+
   it("links tickets and keeps nested tickets active without selecting Inbox", () => {
     route.pathname = "/support/tickets/new";
-    render(<SupportSubNav section="tickets" />);
+    renderNav(<SupportSubNav section="tickets" />);
     const tickets = screen.getByRole("link", { name: "Tickets" });
     expect(tickets.getAttribute("href")).toBe("/support/tickets");
     expect(tickets.getAttribute("aria-current")).toBe("page");
@@ -39,20 +47,22 @@ describe("Support settings navigation", () => {
       screen.getByRole("link", { name: "Inbox" }).getAttribute("aria-current"),
     ).toBeNull();
   });
+
   it("keeps Reports active on every report and names Assignment rules", () => {
     route.pathname = "/support/reports/agents";
-    render(<SupportSubNav section="reports" />);
+    renderNav(<SupportSubNav section="reports" />);
     expect(
       screen
         .getByRole("link", { name: "Reports" })
         .getAttribute("aria-current"),
     ).toBe("page");
     cleanup();
-    render(<SupportSettingsSideNav />);
+    renderNav(<SupportSettingsSideNav />);
     expect(screen.getByRole("link", { name: "Assignment rules" })).toBeTruthy();
   });
+
   it("names each page once: the inbox page by its title, under Routing", () => {
-    render(<SupportSettingsSideNav />);
+    renderNav(<SupportSettingsSideNav />);
     // "Inbox" stays the name of the top tab only.
     expect(screen.queryByText("Inbox", { exact: true })).toBeNull();
     expect(screen.getByText("Routing")).toBeTruthy();
@@ -62,7 +72,7 @@ describe("Support settings navigation", () => {
   });
 
   it("names the SLA page as its page heading and card name it: SLA policies", () => {
-    render(<SupportSettingsSideNav />);
+    renderNav(<SupportSettingsSideNav />);
     expect(
       screen.getByRole("link", { name: "SLA policies" }).getAttribute("href"),
     ).toBe("/support/settings/sla");
@@ -70,7 +80,7 @@ describe("Support settings navigation", () => {
   });
 
   it("names the message report by what it shows, not after the Inbox tab", () => {
-    render(<SupportSubNav section="reports" />);
+    renderNav(<SupportSubNav section="reports" />);
     // "Inbox" is the top tab only, not also a report.
     expect(screen.getAllByText("Inbox", { exact: true })).toHaveLength(1);
     expect(
@@ -80,7 +90,7 @@ describe("Support settings navigation", () => {
 
   it("draws the report tabs lighter than the section strip: muted until current", () => {
     route.pathname = "/support/reports/overview";
-    render(<SupportSubNav section="reports" />);
+    renderNav(<SupportSubNav section="reports" />);
     const reports = screen.getByRole("navigation", { name: "Reports" });
     const overview = within(reports).getByRole("link", { name: "Overview" });
     const agents = within(reports).getByRole("link", { name: "Agents" });
@@ -95,7 +105,7 @@ describe("Support settings navigation", () => {
   });
 
   it("draws the section strip as the shared line tabs, current section marked", () => {
-    render(<SupportSubNav section="settings" />);
+    renderNav(<SupportSubNav section="settings" />);
     const nav = screen.getByRole("navigation", { name: "Support Hub section" });
     expect(nav.getAttribute("data-slot")).toBe("nav-tabs");
     const settings = within(nav).getByRole("link", { name: "Settings" });

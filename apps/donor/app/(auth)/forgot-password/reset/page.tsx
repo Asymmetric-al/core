@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { hostLeafMetadata } from "@/lib/core-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return hostLeafMetadata({
+  return await hostLeafMetadata({
     title: "Choose a new password",
     description: "Finish resetting your donor portal password.",
   });
@@ -15,5 +15,6 @@ export async function generateMetadata(): Promise<Metadata> {
 // Streams behind `loading.tsx`: the recovery session is read per request.
 export default async function ResetPasswordPage() {
   const recovery = await readPasswordRecovery();
+
   return <ResetPasswordScreen appId="donor" recovery={recovery} />;
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   createResendValidationSnapshot,
@@ -57,7 +57,7 @@ describe("@asym/email Resend validation snapshot contract", () => {
 
     const parsed = parseResendValidationSnapshot(snapshot);
 
-    expect(parsed).not.toBeNull();
+    assert.isNotNull(parsed);
     expect(parsed).toEqual(
       expect.objectContaining({
         validatedAt: FIXED_RESEND_VALIDATED_AT,
@@ -115,13 +115,14 @@ describe("@asym/email Resend validation snapshot contract", () => {
       }),
       FIXED_RESEND_VALIDATED_AT,
     );
+
     const parsed = parseResendValidationSnapshot(snapshot);
 
     expect(snapshot.domainAuthenticated).toBe(false);
     expect(isResendValidationSendReady(snapshot)).toBe(true);
-    expect(parsed).not.toBeNull();
-    expect(parsed?.domainAuthenticated).toBe(false);
-    expect(isResendValidationSendReady(parsed!)).toBe(true);
+    assert.isNotNull(parsed);
+    expect(parsed.domainAuthenticated).toBe(false);
+    expect(isResendValidationSendReady(parsed)).toBe(true);
   });
 
   it("blocks send when an incomplete domain list did not prove the from-domain", () => {
@@ -143,11 +144,12 @@ describe("@asym/email Resend validation snapshot contract", () => {
       }),
       FIXED_RESEND_VALIDATED_AT,
     );
+
     const parsed = parseResendValidationSnapshot(snapshot);
 
     expect(snapshot.domainAuthenticated).toBe(true);
     expect(isResendValidationSendReady(snapshot)).toBe(false);
-    expect(parsed).not.toBeNull();
-    expect(isResendValidationSendReady(parsed!)).toBe(false);
+    assert.isNotNull(parsed);
+    expect(isResendValidationSendReady(parsed)).toBe(false);
   });
 });

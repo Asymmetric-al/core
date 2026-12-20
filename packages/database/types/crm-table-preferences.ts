@@ -64,7 +64,7 @@ export function applyCrmViewSettingsPatch(
   existing: CrmViewSettingsLayer | null,
   patch: CrmViewSettingsPatch,
 ): CrmViewSettingsLayer {
-  const next: CrmViewSettingsLayer = { ...(existing ?? {}) };
+  const next: CrmViewSettingsLayer = { ...existing };
 
   if (patch.columns !== undefined) {
     if (patch.columns === null) {
@@ -156,11 +156,11 @@ export function applyCrmTablePreferencePatch(
   return {
     ...response,
     user: {
-      ...(response.user ?? {}),
+      ...response.user,
       actionId:
-        patch.pinnedActionId !== undefined
-          ? patch.pinnedActionId
-          : (response.user?.actionId ?? null),
+        patch.pinnedActionId === undefined
+          ? (response.user?.actionId ?? null)
+          : patch.pinnedActionId,
       schemaVersion: response.user?.schemaVersion ?? response.schemaVersion,
       settings: applyCrmViewSettingsPatch(
         response.user?.settings ?? null,
@@ -177,7 +177,7 @@ export function applyCrmRowActionPin(
   return {
     ...response,
     user: {
-      ...(response.user ?? {}),
+      ...response.user,
       actionId,
       schemaVersion: response.user?.schemaVersion ?? response.schemaVersion,
     },

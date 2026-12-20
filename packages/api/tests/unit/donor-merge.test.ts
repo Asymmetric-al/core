@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { entryAt } from "../fixtures/defined";
 import {
   buildMergeCandidate,
   planDonorMerge,
   deriveReceiptCorrectionsForMerge,
-  type ReceiptSnapshotRef,
 } from "../../src/donate/guest/donor-merge";
+import type { ReceiptSnapshotRef } from "../../src/donate/guest/donor-merge";
 
 /**
  * TDD — merge candidate + auditable merge workflow (Conrad §2.5–§2.6).
@@ -25,6 +26,7 @@ describe("buildMergeCandidate — opens a reviewable candidate, never an auto-me
       signals: ["name_exact", "address_similar"],
       createdAt: "2026-07-04T00:00:00Z",
     });
+
     expect(mc.status).toBe("open");
     expect(mc.confidence).toBe("possible");
     expect(mc.signals).toContain("name_exact");
@@ -46,19 +48,20 @@ describe("buildMergeCandidate — opens a reviewable candidate, never an auto-me
   });
 
   it("rejects confidence values that are not reviewable merge-candidate levels", () => {
-    expect(() =>
-      buildMergeCandidate({
-        id: "mc-1",
-        tenantId: "tenant-a",
-        existingDonorId: "donor-1",
-        incomingDonorId: "donor-2",
-        confidence: "exact" as Parameters<
-          typeof buildMergeCandidate
-        >[0]["confidence"],
-        signals: ["normalized_email_exact"],
-        createdAt: "2026-07-04T00:00:00Z",
-      }),
-    ).toThrow("merge candidate confidence must be possible or low");
+    const candidateInput: Parameters<typeof buildMergeCandidate>[0] = {
+      id: "mc-1",
+      tenantId: "tenant-a",
+      existingDonorId: "donor-1",
+      incomingDonorId: "donor-2",
+      // @ts-expect-error An exact match is not a reviewable merge candidate.
+      confidence: "exact",
+      signals: ["normalized_email_exact"],
+      createdAt: "2026-07-04T00:00:00Z",
+    };
+
+    expect(() => buildMergeCandidate(candidateInput)).toThrow(
+      "merge candidate confidence must be possible or low",
+    );
   });
 });
 
@@ -80,6 +83,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
       ...base,
       confidenceSignals: [...base.confidenceSignals],
     });
+
     expect(plan.audit.survivingDonorId).toBe("donor-1"); // canonical / surviving
     expect(plan.audit.mergedDonorId).toBe("donor-2"); // duplicate / secondary
     expect(plan.audit.actorId).toBe("user-9");
@@ -96,6 +100,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
       ...base,
       confidenceSignals: [...base.confidenceSignals],
     });
+
     expect(plan.redirectRecord.tenantId).toBe("tenant-a");
     expect(plan.redirectRecord.mergedDonorId).toBe("donor-2");
     expect(plan.redirectRecord.survivingDonorId).toBe("donor-1");
@@ -111,7 +116,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
         mergedDonorId: "donor-1",
         confidenceSignals: [...base.confidenceSignals],
       }),
-    ).toThrow();
+    ).toThrow("cannot merge a donor record into itself");
   });
 
   it("rejects a merge with no reason (auditability requires a why)", () => {
@@ -121,7 +126,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
         reason: "  ",
         confidenceSignals: [...base.confidenceSignals],
       }),
-    ).toThrow();
+    ).toThrow("merge requires a reason for the audit record");
   });
 
   it("rejects a merge with no tenant id because audit attribution must be tenant-scoped", () => {
@@ -156,11 +161,12 @@ describe("deriveReceiptCorrectionsForMerge — receipt truth preserved, not sile
       mergedDonorReceipts: receipts,
       decidedAt: "2026-07-04T12:00:00Z",
     });
+
     // snapshots unchanged
     expect(out.preservedReceipts).toEqual(receipts);
     // a correction per receipt, pointing to the canonical donor, WITHOUT mutating the snapshot
     expect(out.corrections).toHaveLength(2);
-    const c0 = out.corrections[0]!;
+    const c0 = entryAt(out.corrections, 0);
     expect(c0.donationId).toBe("don-1");
     expect(c0.originalReceiptName).toBe("Ada Lovelace");
     expect(c0.originalReceiptEmail).toBe("ada@example.com");

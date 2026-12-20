@@ -13,35 +13,52 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
-  () => ({
-    useSupportConversation: (id: string | null) => ({
-      data: id ? { id, subject: `Conversation ${id}`, assignee: null } : null,
-      isLoading: false,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader",
-  () => ({
-    ConversationHeader: ({ onClose }: { onClose: () => void }) => (
-      <button type="button" onClick={onClose}>
-        Close conversation
-      </button>
-    ),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline",
-  () => ({ ConversationTimeline: () => <p>Thread messages</p> }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer",
-  () => ({ ConversationComposer: () => null }),
-);
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { supportQueries } from "../support-fixture";
+import { supportConversation } from "../support-conversation";
 
-afterEach(cleanup);
+function renderInbox(inbox: React.ReactElement) {
+  const { client, fetchSupport, staffWrapper } = supportQueries();
+
+  for (const id of IDS) {
+    client.setQueryData(keys.conversation(id), {
+      ...supportConversation,
+      id,
+      subject: `Conversation ${id}`,
+    });
+    client.setQueryData(keys.messages(id), []);
+  }
+
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.inboxSettings, []);
+  client.setQueryData(
+    keys.conversations,
+    IDS.map((id) => ({
+      ...supportConversation,
+      id,
+      subject: `Conversation ${id}`,
+    })),
+  );
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.teams, []);
+  client.setQueryData(keys.notificationPreferences, {
+    preferences: [],
+    access: { agentId: null, canManageAll: false },
+  });
+  requests = fetchSupport;
+
+  return render(inbox, { wrapper: staffWrapper });
+}
+
+let requests: ReturnType<typeof supportQueries>["fetchSupport"];
+
+afterEach(() => {
+  cleanup();
+
+  if (requests.mock.calls.length > 0) {
+    throw new Error(requests.mock.calls.map(([path]) => path).join(", "));
+  }
+});
 
 const IDS = ["one", "two", "three"];
 
@@ -59,29 +76,38 @@ function Inbox({
   const cards = React.useRef(new Map<string, HTMLButtonElement>());
 
   React.useLayoutEffect(() => {
-    if (!selected || stepFocus.current !== selected) return;
+    if (!selected || stepFocus.current !== selected) {
+      return;
+    }
+
     stepFocus.current = null;
     cards.current.get(selected)?.focus();
   }, [selected]);
 
   return (
     <>
-      <ul
-        onKeyDown={(event) => {
-          if (event.key !== "j" || !selected) return;
-          const next = IDS[Math.min(IDS.indexOf(selected) + 1, IDS.length - 1)];
-          stepFocus.current = next ?? null;
-          setSelected(next ?? null);
-        }}
-      >
+      <ul>
         {IDS.map((id) => (
           <li key={id}>
             <button
               type="button"
               ref={(node) => {
-                if (node) cards.current.set(id, node);
+                if (node) {
+                  cards.current.set(id, node);
+                }
               }}
               onClick={() => setSelected(id)}
+              onKeyDown={(event) => {
+                if (event.key !== "j" || !selected) {
+                  return;
+                }
+
+                const next =
+                  IDS[Math.min(IDS.indexOf(selected) + 1, IDS.length - 1)];
+
+                stepFocus.current = next ?? null;
+                setSelected(next ?? null);
+              }}
             >
               Card {id}
             </button>
@@ -97,20 +123,22 @@ function Inbox({
             (returnTo ? cards.current.get(returnTo) : null) ?? null
           }
         />
-      ) : selected ? (
-        <ConversationDetail
-          conversationId={selected}
-          onClose={() => setSelected(null)}
-          layout="inline"
-        />
-      ) : null}
+      ) : (
+        selected !== null && (
+          <ConversationDetail
+            conversationId={selected}
+            onClose={() => setSelected(null)}
+            layout="inline"
+          />
+        )
+      )}
     </>
   );
 }
 
 describe("ConversationDetail focus return", () => {
   it("returns focus to the card of the conversation being closed after j steps", async () => {
-    render(<Inbox />);
+    renderInbox(<Inbox />);
     const first = screen.getByRole("button", { name: "Card one" });
     first.focus();
     fireEvent.click(first);
@@ -120,7 +148,10 @@ describe("ConversationDetail focus return", () => {
     const third = screen.getByRole("button", { name: "Card three" });
     expect(document.activeElement).toBe(third);
 
-    const close = screen.getByRole("button", { name: "Close conversation" });
+    const close = screen.getByRole("button", {
+      name: "Close conversation detail",
+    });
+
     close.focus();
     await act(async () => {
       fireEvent.click(close);
@@ -131,12 +162,15 @@ describe("ConversationDetail focus return", () => {
   });
 
   it("returns focus to the opening card when the pane closes without a step", async () => {
-    render(<Inbox />);
+    renderInbox(<Inbox />);
     const second = screen.getByRole("button", { name: "Card two" });
     second.focus();
     fireEvent.click(second);
 
-    const close = screen.getByRole("button", { name: "Close conversation" });
+    const close = screen.getByRole("button", {
+      name: "Close conversation detail",
+    });
+
     close.focus();
     await act(async () => {
       fireEvent.click(close);
@@ -146,7 +180,7 @@ describe("ConversationDetail focus return", () => {
   });
 
   it("returns the sheet's focus straight to the card its finalFocus names", async () => {
-    render(<Inbox layout="sheet" returnTo="three" />);
+    renderInbox(<Inbox layout="sheet" returnTo="three" />);
     const first = screen.getByRole("button", { name: "Card one" });
     const third = screen.getByRole("button", { name: "Card three" });
     first.focus();
@@ -157,7 +191,7 @@ describe("ConversationDetail focus return", () => {
     await waitFor(() =>
       expect(sheet.contains(document.activeElement)).toBe(true),
     );
-    const firstFocused = vi.fn();
+    const firstFocused = vi.fn<(event: FocusEvent) => void>();
     first.addEventListener("focus", firstFocused);
 
     await act(async () => {

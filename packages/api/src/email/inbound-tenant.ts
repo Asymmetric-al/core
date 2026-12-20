@@ -1,7 +1,7 @@
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { WorkflowReader } from "../workflows/ledger-client";
 
 export async function isInboundTenantActive(
-  client: AdminSupabaseClient,
+  client: WorkflowReader<"tenants">,
   tenantId: string,
 ): Promise<boolean> {
   const { data, error } = await client
@@ -9,6 +9,10 @@ export async function isInboundTenantActive(
     .select("status")
     .eq("id", tenantId)
     .maybeSingle();
-  if (error) throw new Error("inbound_tenant_status_failed: " + error.message);
-  return (data as { status?: string } | null)?.status === "active";
+
+  if (error) {
+    throw new Error(`inbound_tenant_status_failed: ${error.message}`);
+  }
+
+  return data?.status === "active";
 }

@@ -1,13 +1,17 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
+import { z } from "zod";
+
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
-  type E2EAuthAppSurface,
-  type E2EAuthMembership,
-  type E2EAuthSession,
+} from "../../../packages/auth/e2e-auth";
+import type {
+  E2EAuthAppSurface,
+  E2EAuthMembership,
+  E2EAuthSession,
 } from "../../../packages/auth/e2e-auth";
 import {
   stripTenantAddress,
@@ -23,6 +27,40 @@ import type { BrowserContext, Page } from "@playwright/test";
  * addresses and read them back through these helpers.
  */
 
+const TENANT_NAMES: ReadonlyMap<string, string> = new Map(
+  Object.entries(fixtures.tenantNames),
+);
+
+const fixtureMembershipSchema = z.object({
+  id: z.string(),
+  tenantId: z.string(),
+  role: z.enum(["donor", "missionary", "staff"]),
+  staffRole: z
+    .enum(["finance", "mobilizer", "development", "hr", "member_care"])
+    .nullable(),
+  isTenantAdmin: z.boolean(),
+});
+
+const fixturePersonSchema = z.object({
+  userId: z.string(),
+  role: z.enum(["donor", "missionary", "admin", "staff", "super_admin"]),
+  memberships: z.array(fixtureMembershipSchema),
+});
+
+interface StubControlBody {
+  membershipId?: string;
+}
+
+declare global {
+  interface Window {
+    next?: {
+      router?: {
+        push: (href: string) => void;
+      };
+    };
+  }
+}
+
 export const TENANTS = fixtures.tenants;
 
 /**
@@ -32,10 +70,19 @@ export const TENANTS = fixtures.tenants;
  * which has no rows behind it to name.
  */
 export function organizationLabel(tenantId: string): string {
-  return signsInThroughStub
-    ? (fixtures.tenantNames as Record<string, string>)[tenantId]!
-    : `Organization ${tenantId.slice(0, 8)}…${tenantId.slice(-4)}`;
+  if (!signsInThroughStub) {
+    return `Organization ${tenantId.slice(0, 8)}…${tenantId.slice(-4)}`;
+  }
+
+  const name = TENANT_NAMES.get(tenantId);
+
+  if (!name) {
+    throw new Error(`Unknown fixture tenant id: ${tenantId}`);
+  }
+
+  return name;
 }
+
 export const DEMO_TENANT_PREFIX = `/${DEMO_TENANT_ID}`;
 
 /** A signed-in page address in the demo organization, as the app's links build it. */
@@ -62,12 +109,12 @@ export function routePathname(url: string | URL): string {
 
 export type FixturePerson = keyof typeof fixtures.people;
 
-export function fixturePerson(name: FixturePerson) {
-  return fixtures.people[name] as {
-    userId: string;
-    role: E2EAuthSession["role"];
-    memberships: E2EAuthMembership[];
-  };
+export function fixturePerson(name: FixturePerson): {
+  userId: string;
+  role: E2EAuthSession["role"];
+  memberships: E2EAuthMembership[];
+} {
+  return fixturePersonSchema.parse(fixtures.people[name]);
 }
 
 /**
@@ -79,26 +126,51 @@ const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 
 export const signsInThroughStub = STUB_URL !== null;
 
+function requireStubUrl(): string {
+  if (!STUB_URL) {
+    throw new Error("E2E_SUPABASE_STUB_URL is required for stub sessions.");
+  }
+
+  return STUB_URL;
+}
+
+async function stubControl(
+  route: "reset" | "revoke",
+  body: StubControlBody = {},
+) {
+  const response = await fetch(new URL(`/__stub/${route}`, requireStubUrl()), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
+}
+
 /** A Supabase session cookie the stub accepts; the token is not signed. */
 async function addStubSession(
-  context: BrowserContext,
+  context: Pick<BrowserContext, "addCookies">,
   baseURL: string,
   userId: string,
 ) {
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
+
   const accessToken = [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-      session_id: randomUUID(),
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+    ...[
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: userId,
+        exp: expiresAt,
+        aud: "authenticated",
+        role: "authenticated",
+        session_id: randomUUID(),
+      },
+    ].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")),
+    "stub-not-a-real-signature",
+  ].join(".");
+
   const session = {
     access_token: accessToken,
     refresh_token: "stub-refresh-token",
@@ -115,7 +187,8 @@ async function addStubSession(
       created_at: "2026-11-17T00:00:00.000Z",
     },
   };
-  const ref = new URL(STUB_URL!).hostname.split(".")[0];
+
+  const ref = new URL(requireStubUrl()).hostname.split(".")[0];
   await context.addCookies([
     {
       name: `sb-${ref}-auth-token`,
@@ -128,7 +201,7 @@ async function addStubSession(
 
 /** Signs a fixture person in to one app, replacing any earlier session. */
 export async function signInAs(
-  page: Page,
+  page: { context: () => Pick<BrowserContext, "addCookies" | "clearCookies"> },
   surface: E2EAuthAppSurface,
   name: FixturePerson,
   baseURL: string,
@@ -136,16 +209,26 @@ export async function signInAs(
   const person = fixturePerson(name);
   const context = page.context();
   await context.clearCookies();
+
   if (signsInThroughStub) {
     await addStubSession(context, baseURL, person.userId);
+
     return;
   }
+
+  const primaryMembership = person.memberships[0];
+
+  if (!primaryMembership) {
+    throw new Error(`Fixture person ${name} has no memberships.`);
+  }
+
   const value = await createE2EAuthCookieValue({
     userId: person.userId,
     role: person.role,
-    tenantId: person.memberships[0]!.tenantId,
+    tenantId: primaryMembership.tenantId,
     memberships: person.memberships,
   });
+
   await context.addCookies([
     {
       name: E2E_AUTH_COOKIE_NAMES[surface],
@@ -172,30 +255,34 @@ export async function revokeMembership(
 ) {
   if (signsInThroughStub) {
     await stubControl("revoke", { membershipId });
+
     return;
   }
+
   const person = fixturePerson(name);
+
   const memberships = person.memberships.filter(
     (membership) => membership.id !== membershipId,
   );
+
+  const primaryMembership = memberships[0];
+
   // The bypass identity names its first row as its tenant, so one must be
   // left, and the one named must go (JR13); revoking a person's only row is
   // the stub's case alone.
-  if (
-    memberships.length === 0 ||
-    memberships.length === person.memberships.length
-  ) {
+  if (!primaryMembership || memberships.length === person.memberships.length) {
     throw new Error(
       `revokeMembership: ${name} must keep a row and lose ${membershipId}; on the development bypass a person's only row cannot be revoked`,
     );
   }
+
   await page.context().addCookies([
     {
       name: E2E_AUTH_COOKIE_NAMES[surface],
       value: await createE2EAuthCookieValue({
         userId: person.userId,
         role: person.role,
-        tenantId: memberships[0]!.tenantId,
+        tenantId: primaryMembership.tenantId,
         memberships,
       }),
       url: baseURL,
@@ -207,21 +294,15 @@ export async function revokeMembership(
 
 /** Gives the Supabase stub its fixture rows back (production builds only). */
 export async function restoreRevokedMemberships() {
-  if (signsInThroughStub) await stubControl("reset");
-}
-
-async function stubControl(route: "reset" | "revoke", body: object = {}) {
-  const response = await fetch(new URL(`/__stub/${route}`, STUB_URL!), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+  if (signsInThroughStub) {
+    await stubControl("reset");
+  }
 }
 
 /** The scope the page's `TenantDocument` was rendered with. */
 export async function documentScope(page: Page) {
   const marker = page.locator("[data-tenant-scope]");
+
   return {
     prefix: await marker.getAttribute("data-tenant-scope"),
     assignment: await marker.getAttribute("data-tenant-assignment"),
@@ -239,16 +320,19 @@ export function trackDocumentLoads(page: Page): string[] {
       documents.push(new URL(request.url()).pathname);
     }
   });
+
   return documents;
 }
 
 /** Pushes a soft navigation through the app's client router. */
 export async function softNavigate(page: Page, href: string) {
   await page.evaluate((target) => {
-    const next = (
-      window as unknown as { next?: { router?: { push(href: string): void } } }
-    ).next;
-    if (!next?.router) throw new Error("The client router is not exposed.");
+    const next = window.next;
+
+    if (!next?.router) {
+      throw new Error("The client router is not exposed.");
+    }
+
     next.router.push(target);
   }, href);
 }
@@ -280,9 +364,12 @@ export async function withServerBoundToLoopbackLiteral(
     ],
     { detached: true, env: process.env, stdio: "ignore" },
   );
+
   const baseURL = `http://127.0.0.1:${port}`;
+
   try {
     const deadline = Date.now() + 90_000;
+
     for (;;) {
       try {
         await fetch(`${baseURL}/login`, { redirect: "manual" });
@@ -291,13 +378,19 @@ export async function withServerBoundToLoopbackLiteral(
         if (Date.now() > deadline) {
           throw new Error(`No production server answered on ${baseURL}.`);
         }
-        await new Promise((resolve) => setTimeout(resolve, 500));
+
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 500);
+        });
       }
     }
+
     await run(baseURL);
   } finally {
     try {
-      process.kill(-server.pid!, "SIGTERM");
+      if (server.pid !== undefined) {
+        process.kill(-server.pid, "SIGTERM");
+      }
     } catch {
       // Already stopped.
     }
@@ -313,12 +406,22 @@ export async function withServerBoundToLoopbackLiteral(
  */
 export function tenantFreeShellProblems(shell: string): string[] {
   const problems: string[] = [];
+
   for (const tenantId of Object.values(fixtures.tenants)) {
-    if (shell.includes(tenantId)) problems.push(`tenant id ${tenantId}`);
+    if (shell.includes(tenantId)) {
+      problems.push(`tenant id ${tenantId}`);
+    }
   }
+
   for (const name of Object.values(fixtures.tenantNames)) {
-    if (shell.includes(name)) problems.push(`organization name ${name}`);
+    if (shell.includes(name)) {
+      problems.push(`organization name ${name}`);
+    }
   }
-  if (shell.includes("data-tenant-scope")) problems.push("a document scope");
+
+  if (shell.includes("data-tenant-scope")) {
+    problems.push("a document scope");
+  }
+
   return problems;
 }

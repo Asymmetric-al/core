@@ -1,7 +1,13 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { fixture, policies } from "./fixtures";
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
@@ -21,15 +27,19 @@ afterAll(() => {
 
 describe("WP8b PR 2a receipt facts and posted tables field-policy admission", () => {
   it("classifies posted_gifts, posted_gift_lines, posted_gift_entries and gift_receipt_facts in manifest.json while keeping reserved receipt names refused", () => {
-    const manifest = JSON.parse(
-      readFileSync(
-        path.join(REPO_ROOT, "docs/security/field-policies/manifest.json"),
-        "utf8",
-      ),
-    ) as {
-      record_types: Record<string, Record<string, unknown>>;
-      reserved_record_types: Record<string, unknown>;
-    };
+    const manifest = z
+      .object({
+        record_types: z.record(z.string(), z.looseObject({})),
+        reserved_record_types: z.record(z.string(), z.looseObject({})),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(REPO_ROOT, "docs/security/field-policies/manifest.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     for (const table of [
       "posted_gifts",
@@ -106,41 +116,34 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
       },
     ];
 
-    const fakeSession = {
-      from: () => {
-        const filters: Array<(row: (typeof fakeRows)[number]) => boolean> = [];
-        const query = {
-          select: () => query,
-          eq: (key: keyof (typeof fakeRows)[number], value: unknown) => {
-            filters.push((row) => row[key] === value);
-            return query;
-          },
-          is: (key: keyof (typeof fakeRows)[number], value: null) => {
-            filters.push((row) => row[key] === value);
-            return query;
-          },
-          then: (
-            resolve: (result: {
-              data: typeof fakeRows;
-              error: null;
-            }) => unknown,
-          ) =>
-            Promise.resolve(
-              resolve({
-                data: fakeRows.filter((row) => filters.every((f) => f(row))),
-                error: null,
-              }),
-            ),
-        };
-        return query;
-      },
-    } as unknown as Parameters<typeof loadFieldPolicies>[0]["sessionClient"];
+    const fakeSession = createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = pathname.slice("/rest/v1/".length);
+      const query = strictTableClient({ field_policies: fakeRows }).from(table);
+
+      for (const [column, term] of searchParams) {
+        if (column === "select") {
+          query.select(term);
+        } else if (term.startsWith("eq.")) {
+          query.eq(column, term.slice(3));
+        } else if (term === "is.null") {
+          query.is(column, null);
+        } else {
+          throw new Error(`Unsupported receipt policy filter ${column}`);
+        }
+      }
+
+      const { data } = await query;
+
+      return Response.json(data);
+    });
 
     const loadedFacts = await loadFieldPolicies({
       sessionClient: fakeSession,
       surface: "donor",
       recordType: "gift_receipt_facts",
     });
+
     expect(loadedFacts.get("receipt_number")).toMatchObject({
       recordType: "gift_receipt_facts",
       visible: true,
@@ -153,6 +156,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
     });
 
     const base = fixture("donor", "gift_receipt_facts");
+
     const projectedFacts = resolveProjection({
       ...base,
       row: {
@@ -184,6 +188,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
         },
       ]),
     });
+
     expect(projectedFacts).toEqual({
       kind: "allowed",
       projection: {
@@ -202,6 +207,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
         surface: "donor",
         recordType: reserved,
       });
+
       expect(loadedReserved.get("receipt_number")).toBeUndefined();
 
       const reservedInput = fixture("donor", reserved);

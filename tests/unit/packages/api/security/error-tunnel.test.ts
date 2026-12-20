@@ -1,7 +1,16 @@
+import type { MockInstance } from "vitest";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import * as adminRoute from "../../../../../apps/admin/app/api/monitoring/route";
 import * as donorRoute from "../../../../../apps/donor/app/api/monitoring/route";
@@ -16,15 +25,25 @@ import {
   resetFrontConfigLogForTests,
   signFrontStamp,
 } from "../../../../../packages/auth/front";
+import { stubSupabasePublicEnv } from "../../../helpers/supabase-public-env";
 
 const KEY = "0123456789abcdef0123456789abcdef";
 const DSN = `https://${KEY}@o4500000000000000.ingest.us.sentry.io/4500000000000001`;
 const ENDPOINT = `https://o4500000000000000.ingest.us.sentry.io/api/4500000000000001/envelope/?sentry_version=7&sentry_key=${KEY}`;
 const SITE = "https://give.example.org";
-const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
+
+const METHODS = [
+  "DELETE",
+  "GET",
+  "HEAD",
+  "OPTIONS",
+  "PATCH",
+  "POST",
+  "PUT",
+] satisfies (keyof ReturnType<typeof createErrorTunnel>)[];
 
 const upstream = vi.hoisted(() => ({
-  calls: [] as Array<{ url: string; init: RequestInit }>,
+  calls: [] as { url: string; init: RequestInit }[],
   answer: (() => new Response('{"id":"x"}', { status: 200 })) as () =>
     | Response
     | Promise<Response>,
@@ -34,17 +53,10 @@ type NameState = "admitted" | "ready" | "gone" | "unavailable";
 
 const names = vi.hoisted(() => ({
   state: {} as Record<string, NameState>,
-  asked: [] as Array<{ fn: string; host: string; path?: string | null }>,
+  asked: [] as { fn: string; host: string; path?: string | null }[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Tunnel tests must record name and public-path admission separately from the outbound envelope, whose exact destination and request count are asserted.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string; p_path?: string | null }) => ({
@@ -55,10 +67,15 @@ vi.mock("@supabase/supabase-js", () => ({
             : { fn, host: args.p_host },
         );
         const state = names.state[args.p_host] ?? "gone";
+
         if (state === "unavailable") {
           return { data: null, error: { message: "lookup failed" } };
         }
-        if (state === "gone") return { data: [], error: null };
+
+        if (state === "gone") {
+          return { data: [], error: null };
+        }
+
         if (fn === "admit_public_request_v2") {
           return state === "admitted"
             ? {
@@ -73,6 +90,7 @@ vi.mock("@supabase/supabase-js", () => ({
               }
             : { data: [], error: null };
         }
+
         return {
           data: [
             {
@@ -91,11 +109,13 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-let log: ReturnType<typeof vi.spyOn>;
-let warn: ReturnType<typeof vi.spyOn>;
-let error: ReturnType<typeof vi.spyOn>;
+let log: MockInstance<typeof console.log>;
+let warn: MockInstance<typeof console.warn>;
+let error: MockInstance<typeof console.error>;
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   names.state = { "give.example.org": "admitted" };
   names.asked.length = 0;
   upstream.calls.length = 0;
@@ -104,33 +124,40 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: unknown, init: RequestInit = {}) => {
       upstream.calls.push({ url: String(input), init });
-      return upstream.answer();
+
+      return await upstream.answer();
     }),
   );
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "");
-  log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  log = vi.spyOn(console, "log").mockReturnValue(undefined);
+  warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+  error = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
-  expect(log).not.toHaveBeenCalled();
-  expect(warn).not.toHaveBeenCalled();
-  expect(error).not.toHaveBeenCalled();
+  assert.isEmpty(log.mock.calls);
+  assert.isEmpty(warn.mock.calls);
+  assert.isEmpty(error.mock.calls);
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-function envelope(header: Record<string, unknown> = { dsn: DSN }): string {
+function envelope(header?: {
+  dsn?: unknown;
+  tunnel?: string;
+  event_id?: string;
+}): string {
   return [
     JSON.stringify({
       event_id: "9ec79c33ec9942ab8353589fcb2e04dc",
       sent_at: "2026-12-06T00:00:00.000Z",
-      ...header,
+      ...(header ?? { dsn: DSN }),
     }),
     JSON.stringify({ type: "event" }),
     JSON.stringify({ message: "content policy proof" }),
@@ -139,22 +166,22 @@ function envelope(header: Record<string, unknown> = { dsn: DSN }): string {
 
 function post(
   body: BodyInit | null,
-  headers: Record<string, string> = { origin: SITE },
+  headers?: Record<string, string>,
   url = `${SITE}/api/monitoring`,
   basePath = "",
 ) {
   return new NextRequest(url, {
     method: "POST",
-    headers,
+    headers: headers ?? { origin: SITE },
     body,
-    ...(basePath ? { nextConfig: { basePath } } : {}),
+    ...(basePath !== "" && { nextConfig: { basePath } }),
   });
 }
 
 async function expectEmpty(response: Response, status: number) {
   expect(response.status).toBe(status);
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
 }
 
 const tunnel = createErrorTunnel("donor");
@@ -162,6 +189,7 @@ const tunnel = createErrorTunnel("donor");
 describe("the error tunnel forwards only to the configured project", () => {
   it("forwards the envelope unchanged to the configured key's project, with no header of the visitor's", async () => {
     const body = envelope();
+
     const response = await tunnel.POST(
       post(body, {
         origin: SITE,
@@ -172,16 +200,20 @@ describe("the error tunnel forwards only to the configured project", () => {
         "content-type": "text/plain;charset=UTF-8",
       }),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls).toHaveLength(1);
-    const [{ url, init }] = upstream.calls;
+    const [call] = upstream.calls;
+    assert.isDefined(call);
+    const { url, init } = call;
     expect(url).toBe(ENDPOINT);
     expect(init.method).toBe("POST");
     expect(init.redirect).toBe("error");
     expect(init.headers).toEqual({
       "content-type": "application/x-sentry-envelope",
     });
-    expect(new TextDecoder().decode(init.body as Uint8Array)).toBe(body);
+    assert.instanceOf(init.body, Uint8Array);
+    expect(new TextDecoder().decode(init.body)).toBe(body);
   });
 
   it("takes no destination from the request: not its query, its host or its headers", async () => {
@@ -196,6 +228,7 @@ describe("the error tunnel forwards only to the configured project", () => {
         `${SITE}/api/monitoring?o=1&p=2&r=eu&dsn=${encodeURIComponent("https://k@elsewhere.example.test/3")}`,
       ),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls.map((call) => call.url)).toEqual([ENDPOINT]);
   });
@@ -241,6 +274,7 @@ describe("the error tunnel bounds the body", () => {
       origin: SITE,
       "content-length": String(ERROR_TUNNEL_MAX_BYTES + 1),
     });
+
     await expectEmpty(await tunnel.POST(request), 413);
     expect(upstream.calls).toEqual([]);
   });
@@ -248,22 +282,27 @@ describe("the error tunnel bounds the body", () => {
   it("refuses a streamed body that grows past the bound", async () => {
     const chunk = new Uint8Array(64 * 1024).fill(120);
     let sent = 0;
+
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (sent > ERROR_TUNNEL_MAX_BYTES) {
           controller.close();
+
           return;
         }
+
         sent += chunk.byteLength;
         controller.enqueue(chunk);
       },
     });
+
     const request = new NextRequest(`${SITE}/api/monitoring`, {
       method: "POST",
       headers: { origin: SITE },
       body: stream,
       duplex: "half",
-    } as RequestInit & { duplex: "half" });
+    });
+
     await expectEmpty(await tunnel.POST(request), 413);
     expect(upstream.calls).toEqual([]);
   });
@@ -280,13 +319,15 @@ describe("the error tunnel admits its one method with evidence of the page's own
   it.each(METHODS.filter((method) => method !== "POST"))(
     "answers %s with 405, Allow: POST and no body",
     async (method) => {
-      const handler = tunnel[method as keyof typeof tunnel];
+      const handler = tunnel[method];
+
       const response = await handler(
         new NextRequest(`${SITE}/api/monitoring`, {
           method,
           headers: { origin: SITE },
         }),
       );
+
       await expectEmpty(response, 405);
       expect(response.headers.get("allow")).toBe("POST");
       expect(upstream.calls).toEqual([]);
@@ -358,6 +399,7 @@ describe("what the error tunnel answers from the project", () => {
   ])("answers %s with 502 and no body", async (_label, answer) => {
     upstream.answer = answer;
     await expectEmpty(await tunnel.POST(post(envelope())), 502);
+    expect(upstream.calls).toHaveLength(1);
   });
 });
 
@@ -375,6 +417,7 @@ describe.each([
     const response = await tunnel.POST(
       post(envelope(), { origin: CORE_DONOR }, `${CORE_DONOR}/api/monitoring`),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls).toHaveLength(1);
     expect(names.asked).toEqual([]);
@@ -451,6 +494,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
 
   it("admits the front's own origin when the front stamped the request", async () => {
     const stamp = await signFrontStamp(FRONT, "/admin", key);
+
     const response = await admin().POST(
       fromFront({
         origin: FRONT,
@@ -458,6 +502,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
         [FRONT_STAMP_HEADER]: stamp,
       }),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls.map((call) => call.url)).toEqual([ENDPOINT]);
   });
@@ -465,6 +510,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
   it("refuses the front's origin without a stamp, with a forged or another prefix's stamp, and another origin with a good stamp", async () => {
     const good = await signFrontStamp(FRONT, "/admin", key);
     const otherPrefix = await signFrontStamp(FRONT, "/missionary", key);
+
     for (const headers of [
       { origin: FRONT },
       {
@@ -490,16 +536,19 @@ describe("the error tunnel of a dashboard with routing on", () => {
     ]) {
       await expectEmpty(await admin().POST(fromFront(headers)), 403);
     }
+
     expect(upstream.calls).toEqual([]);
   });
 
   it("admits the front's origin when the front speaks HTTPS and the dashboard is reached over HTTP", async () => {
     const stamp = await signFrontStamp(FRONT, "/admin", key);
+
     const headers = {
       origin: FRONT,
       [FRONT_ORIGIN_HEADER]: FRONT,
       [FRONT_STAMP_HEADER]: stamp,
     };
+
     const overHttp = "http://admin-internal.asymmetric.al/admin/api/monitoring";
     await expectEmpty(
       await admin().POST(post(envelope(), headers, overHttp, "/admin")),
@@ -526,6 +575,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
     "refuses an unstamped request on the %s dashboard's own name with 403 and nothing forwarded",
     async (app, host, base) => {
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+
       const response = await createErrorTunnel(app).POST(
         post(
           envelope(),
@@ -534,18 +584,16 @@ describe("the error tunnel of a dashboard with routing on", () => {
           base,
         ),
       );
+
       await expectEmpty(response, 403);
       expect(upstream.calls).toEqual([]);
     },
   );
 
-  function onOperationsName(
-    base: string,
-    headers: Record<string, string> = { origin: OPERATIONS },
-  ) {
+  function onOperationsName(base: string, headers?: Record<string, string>) {
     return post(
       envelope(),
-      { host: "ops.asymmetric.al", ...headers },
+      { host: "ops.asymmetric.al", ...(headers ?? { origin: OPERATIONS }) },
       `${OPERATIONS}${base}/api/monitoring`,
       base,
     );
@@ -580,6 +628,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
     ]) {
       await expectEmpty(await admin().POST(request), 403);
     }
+
     expect(upstream.calls).toEqual([]);
   });
 });

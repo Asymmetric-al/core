@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { runEveBuild } from "../../../packages/eve-runtime/scripts/build.mjs";
 
@@ -23,7 +24,7 @@ describe("Eve build dispatch", () => {
   ])(
     "keeps service qualification full outside hosted preview when governance does not confirm release_disabled (%j)",
     (env) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 1 }));
       runEveBuild({
         environment: { ...env, CORE_EVE_BUILD_MODE: "artifacts" },
@@ -46,8 +47,9 @@ describe("Eve build dispatch", () => {
   ])(
     "compiles hosted production service artifacts without sandbox prewarming only when persisted governance confirms release_disabled (%j)",
     (signals) => {
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 0 }));
+
       const resolveProductionGovernance = vi.fn(() => ({
         allowed: false,
         reason: "release_disabled",
@@ -64,7 +66,7 @@ describe("Eve build dispatch", () => {
           resolveProductionGovernance,
         }),
       ).toBe(0);
-      expect(resolveProductionGovernance).toHaveBeenCalledTimes(1);
+      expect(resolveProductionGovernance).toHaveBeenCalledOnce();
       expect(spawn).toHaveBeenCalledWith(
         process.execPath,
         [expect.any(String), "build", "--skip-sandbox-prewarm"],
@@ -87,7 +89,7 @@ describe("Eve build dispatch", () => {
   ])(
     "keeps hosted production service builds on the full prewarm path when governance returns %j",
     (decision) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 1 }));
       const resolveProductionGovernance = vi.fn(() => decision);
 
@@ -103,7 +105,7 @@ describe("Eve build dispatch", () => {
           resolveProductionGovernance,
         }),
       ).toBe(1);
-      expect(resolveProductionGovernance).toHaveBeenCalledTimes(1);
+      expect(resolveProductionGovernance).toHaveBeenCalledOnce();
       expect(spawn).toHaveBeenCalledWith(
         process.execPath,
         [expect.any(String), "build"],
@@ -113,8 +115,9 @@ describe("Eve build dispatch", () => {
   );
 
   it("fails closed to full prewarming when the production governance lookup throws", () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "log").mockReturnValue(undefined);
     const spawn = vi.fn(() => ({ status: 1 }));
+
     const resolveProductionGovernance = vi.fn(() => {
       throw new Error("database unreachable");
     });
@@ -140,6 +143,7 @@ describe("Eve build dispatch", () => {
 
   it("never skips prewarm via governance on explicit full builds or non-Vercel production environments", () => {
     const spawn = vi.fn(() => ({ status: 1 }));
+
     const resolveProductionGovernance = vi.fn(() => ({
       allowed: false,
       reason: "release_disabled",
@@ -170,6 +174,7 @@ describe("Eve build dispatch", () => {
 
     expect(resolveProductionGovernance).not.toHaveBeenCalled();
     expect(spawn).toHaveBeenCalledTimes(3);
+
     for (const call of spawn.mock.calls) {
       expect(call[1]).toEqual([expect.any(String), "build"]);
     }
@@ -194,7 +199,7 @@ describe("Eve build dispatch", () => {
   );
 
   it("selects the supported skip option only for explicit artifacts", () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "log").mockReturnValue(undefined);
     const spawn = vi.fn(() => ({ status: 0 }));
 
     expect(
@@ -226,7 +231,7 @@ describe("Eve build dispatch", () => {
   ])(
     "compiles a hosted preview service without sandbox prewarming (%j)",
     (signals) => {
-      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "log").mockReturnValue(undefined);
       const spawn = vi.fn(() => ({ status: 0 }));
       runEveBuild({
         environment: {
@@ -283,13 +288,26 @@ describe("Eve build dispatch", () => {
   });
 
   it("keeps full qualification explicit and distinct from cached artifacts", () => {
-    const packageJson = JSON.parse(
-      readFileSync("packages/eve-runtime/package.json", "utf8"),
-    );
-    const turbo = JSON.parse(readFileSync("turbo.json", "utf8"));
-    const eveTurbo = JSON.parse(
-      readFileSync("packages/eve-runtime/turbo.json", "utf8"),
-    );
+    const packageJson = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(readFileSync("packages/eve-runtime/package.json", "utf-8")),
+      );
+
+    const turbo = z
+      .object({
+        tasks: z.object({ build: z.object({ env: z.array(z.string()) }) }),
+      })
+      .parse(JSON.parse(readFileSync("turbo.json", "utf-8")));
+
+    const eveTurbo = z
+      .object({
+        extends: z.array(z.string()),
+        tasks: z.object({ build: z.object({ cache: z.boolean() }) }),
+      })
+      .parse(
+        JSON.parse(readFileSync("packages/eve-runtime/turbo.json", "utf-8")),
+      );
 
     expect(packageJson.scripts["build:full"]).toBe(
       "node scripts/build.mjs --full",

@@ -1,63 +1,97 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  readPgFailure,
+} from "./harness";
+import {
+  readColumn,
+  readRowId,
+  readRows,
+  readRequiredRow,
+  readRow,
+  readText,
+  readInteger,
+  readBoolean,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
+
 const LEGAL = "Legal Name Of The Invited Worker";
 
 async function blockedOrSettled(
-  observer: pg.Client,
+  observer: Client,
   call: Promise<unknown>,
   waiter: number,
   holder: number,
   ms = 10_000,
 ) {
   let settled = false;
-  call.then(
-    () => (settled = true),
-    () => (settled = true),
-  );
+  void call
+    .finally(() => {
+      settled = true;
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
+
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
-    if (r.rows[0].blocked) return true;
-    if (Date.now() > end)
+
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
+      return true;
+    }
+
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} neither finished nor waited`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 }
 
 type Outcome =
-  | { ok: true; r: Record<string, unknown> }
+  | { ok: true; r: ReturnType<typeof readRow> }
   | { ok: false; code?: string; message?: string };
 
-const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
-  call.then(
-    (r) => ({ ok: true as const, r: r.rows[0].r as Record<string, unknown> }),
-    (e: { code?: string; message?: string }) => ({
-      ok: false as const,
-      code: e.code,
-      message: e.message,
-    }),
-  );
+async function outcome(call: Promise<QueryResult>): Promise<Outcome> {
+  let result;
+
+  try {
+    result = await call;
+  } catch (error) {
+    const failure = readPgFailure(error);
+
+    return { ok: false as const, code: failure.code, message: failure.message };
+  }
+
+  return { ok: true as const, r: readRow(readColumn(result.rows[0], "r")) };
+}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, invariant 11): staff holding people.manage_members and safety.restrict_publication invite a worker, new or existing; the invited person's acceptance writes the membership, an account link ('invitation') and the worker's login in one transaction under the donor writer's lock, and refuses, writing nothing, another address, a worker that has a login, a person tied to another Party there, and the second of two at once",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const users: string[] = [];
-    const opened = new Set<pg.Client & { pid: number }>();
+    const opened = new Set<Client & { pid: number }>();
 
     async function login(confirmed = true) {
       const user = randomUUID();
@@ -74,6 +108,7 @@ describe.skipIf(!ADMIN_URL)(
         user,
       ]);
       users.push(user);
+
       return { user, mail };
     }
 
@@ -83,31 +118,40 @@ describe.skipIf(!ADMIN_URL)(
         "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'development', $3)",
         [user, tenant, admin_],
       );
+
       return user;
     }
 
     async function party(name = "Worker Heron") {
-      return (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
-          [tenant, name],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
+            [tenant, name],
+          )
+        ).rows[0],
+      );
     }
 
     async function worker(profile: string | null = null) {
       const p = await party();
-      const id = (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
-          [tenant, p],
-        )
-      ).rows[0].id as string;
-      if (profile)
+
+      const id = readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+            [tenant, p],
+          )
+        ).rows[0],
+      );
+
+      if (profile) {
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [tenant, profile, p],
         );
+      }
+
       return { party: p, worker: id };
     }
 
@@ -115,25 +159,29 @@ describe.skipIf(!ADMIN_URL)(
       user: string,
       isolation: "read committed" | "repeatable read" = "read committed",
     ) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
+
       try {
         const open = Object.assign(c, { pid: await backendPid(c) });
         opened.add(open);
         await c.query(`begin isolation level ${isolation}`);
         await c.query("set local lock_timeout = '20s'");
+
         const sessionId = await fixtureSessionId(
           c,
           "authenticated",
           user,
           tenant,
         );
+
         await c.query(
           `set local role authenticated;
            select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
+
         return open;
       } catch (error) {
         await c.end().catch(() => undefined);
@@ -141,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function finish(c: pg.Client & { pid: number }) {
+    async function finish(c: Client & { pid: number }) {
       await c.query("rollback").catch(() => undefined);
       await c.end().catch(() => undefined);
       opened.delete(c);
@@ -149,12 +197,17 @@ describe.skipIf(!ADMIN_URL)(
 
     async function committed(
       user: string,
-      run: (c: pg.Client) => Promise<Outcome>,
+      run: (c: Client) => Promise<Outcome>,
     ) {
       const c = await session(user);
+
       try {
         const answer = await run(c);
-        if (answer.ok) await c.query("commit");
+
+        if (answer.ok) {
+          await c.query("commit");
+        }
+
         return answer;
       } finally {
         await finish(c);
@@ -162,7 +215,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const inviteNew = (
-      c: pg.Client,
+      c: Client,
       email: string,
       names: { display?: string; legal?: string; reason?: string } = {},
     ) =>
@@ -180,7 +233,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const inviteExisting = (
-      c: pg.Client,
+      c: Client,
       email: string,
       partyId: string,
       legal: string | null = null,
@@ -192,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-    const accept = (c: pg.Client, link: Record<string, unknown>) =>
+    const accept = (c: Client, link: ReturnType<typeof readRow>) =>
       outcome(
         c.query("select public.accept_membership_invitation($1, $2) as r", [
           link.selector,
@@ -202,15 +255,18 @@ describe.skipIf(!ADMIN_URL)(
 
     async function issued(email: string, partyId: string) {
       const by = await staff();
+
       const answer = await committed(by, (c) =>
         inviteExisting(c, email, partyId),
       );
+
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      return (answer as { r: Record<string, unknown> }).r;
+
+      return readRow(readColumn(answer, "r"));
     }
 
     const q = async (sql: string, args: unknown[] = [tenant]) =>
-      (await admin.query(sql, args)).rows;
+      readRows((await admin.query(sql, args)).rows);
 
     async function written(user: string) {
       return {
@@ -232,15 +288,17 @@ describe.skipIf(!ADMIN_URL)(
     const nothing = { memberships: [], links: [], workers: [] };
 
     async function counts() {
-      return (
-        await q(
-          `select (select count(*)::int from public.parties where tenant_id = $1) parties,
+      return readRequiredRow(
+        (
+          await q(
+            `select (select count(*)::int from public.parties where tenant_id = $1) parties,
                   (select count(*)::int from public.missionaries where tenant_id = $1) workers,
                   (select count(*)::int from public.membership_invitations where tenant_id = $1) invitations,
                   (select count(*)::int from public.account_links where tenant_id = $1) links,
                   (select count(*)::int from public.audit_logs where tenant_id = $1) audits`,
-        )
-      )[0];
+          )
+        )[0],
+      );
     }
 
     const statusOf = async (invitation: unknown) =>
@@ -271,10 +329,12 @@ describe.skipIf(!ADMIN_URL)(
             .catch(() => undefined);
           await c.end().catch(() => undefined);
         }
+
         await admin.query(
           "delete from private.party_restricted where tenant_id = $1",
           [tenant],
         );
+
         for (const table of [
           "audit_logs",
           "posts",
@@ -286,11 +346,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
@@ -314,31 +376,35 @@ describe.skipIf(!ADMIN_URL)(
       const before = await counts();
       const answer = await committed(by, (c) => inviteNew(c, mail));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      const r = (answer as { r: Record<string, unknown> }).r;
+      const r = readRow(readColumn(answer, "r"));
       expect(JSON.stringify(r)).not.toContain(LEGAL);
       expect(r).toMatchObject({
         role: "missionary",
         staff_role: null,
         is_tenant_admin: false,
       });
-      expect(typeof r.selector).toBe("string");
-      expect(typeof r.verifier).toBe("string");
+      expect(r.selector).toBeTypeOf("string");
+      expect(r.verifier).toBeTypeOf("string");
+
       const [made] = await q(
         "select p.id, p.security_level, p.security_level_source, m.id worker, m.profile_id from public.parties p join public.missionaries m on m.party_id = p.id and m.tenant_id = p.tenant_id where p.tenant_id = $1 and p.id = $2",
         [tenant, r.party_id],
       );
+
       expect(made).toMatchObject({
         security_level: "standard",
         security_level_source: "unreviewed_default",
         worker: r.assignment_id,
         profile_id: null,
       });
-      expect(
-        await q(
+      await expect(
+        q(
           "select party_id, role::text, email from public.membership_invitations where tenant_id = $1 and id = $2",
           [tenant, r.invitation_id],
         ),
-      ).toEqual([{ party_id: r.party_id, role: "missionary", email: mail }]);
+      ).resolves.toEqual([
+        { party_id: r.party_id, role: "missionary", email: mail },
+      ]);
       expect(
         (
           await q(
@@ -346,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
             [tenant, by],
           )
         )
-          .map((row) => row.action)
+          .map((row) => readText(row.action))
           .sort(),
       ).toEqual(
         [
@@ -355,12 +421,12 @@ describe.skipIf(!ADMIN_URL)(
           "membership_invitation_issued",
         ].sort(),
       );
-      expect(await counts()).toEqual({
+      await expect(counts()).resolves.toEqual({
         ...before,
-        parties: before.parties + 1,
-        workers: before.workers + 1,
-        invitations: before.invitations + 1,
-        audits: before.audits + 3,
+        parties: readInteger(before.parties) + 1,
+        workers: readInteger(before.workers) + 1,
+        invitations: readInteger(before.invitations) + 1,
+        audits: readInteger(before.audits) + 3,
       });
     });
 
@@ -378,7 +444,8 @@ describe.skipIf(!ADMIN_URL)(
       const bare = await party("Not a worker");
       const plainWorker = await worker();
       const before = await counts();
-      const cases: [string, string, (c: pg.Client) => Promise<Outcome>][] = [
+
+      const cases: [string, string, (c: Client) => Promise<Outcome>][] = [
         ["no capability", "42501", (c) => inviteNew(c, mail)],
         ["blank display", "22023", (c) => inviteNew(c, mail, { display: " " })],
         ["blank legal", "22023", (c) => inviteNew(c, mail, { legal: " " })],
@@ -396,14 +463,17 @@ describe.skipIf(!ADMIN_URL)(
         ["linked login", "55006", (c) => inviteExisting(c, mail, linked.party)],
         ["no worker", "P0002", (c) => inviteExisting(c, mail, bare)],
       ];
+
       for (const [name, code, run] of cases) {
         const answer = await committed(
           name === "no capability" ? plain : by,
           run,
         );
+
         expect([name, answer.ok ? "ok" : answer.code]).toEqual([name, code]);
       }
-      expect(await counts()).toEqual(before);
+
+      await expect(counts()).resolves.toEqual(before);
     });
 
     it("the invited person accepts: a missionary membership, an account link ('invitation') to the worker's Party and the worker's login, one transaction; the invitation is accepted, the answer names the Party and the worker, and the login's sole assignment is that worker, so their workspace opens with no claim step (red: no link and no login) (D-18, AL-2678 WP5-Expand: the worker's login is that account link; missionaries.profile_id is no longer written)", async () => {
@@ -412,19 +482,20 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issued(mail, w.party);
       const answer = await committed(user, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect((answer as { r: Record<string, unknown> }).r).toMatchObject({
+      expect(readRow(readColumn(answer, "r"))).toMatchObject({
         role: "missionary",
         user_id: user,
         party_id: w.party,
         assignment_id: w.worker,
       });
-      expect(await written(user)).toEqual({
+      await expect(written(user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
-      expect(await statusOf(link.invitation_id)).toBe("accepted");
+      await expect(statusOf(link.invitation_id)).resolves.toBe("accepted");
       await admin.query("begin");
+
       try {
         await admin.query(
           "select set_config('app.current_tenant_id', $1, true)",
@@ -504,6 +575,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       ];
+
       for (const [name, code, arrange, otherAddress] of cases) {
         const invited = await login();
         const caller = otherAddress ? await login() : invited;
@@ -524,21 +596,26 @@ describe.skipIf(!ADMIN_URL)(
     it("two people invited to one worker accept at once: the second waits for the first, then is refused 55006 and writes nothing; the first holds the one membership, link and login (red: both are let in) (D-18, AL-2678 WP5-Expand: the login is that account link)", async () => {
       const w = await worker();
       const [one, two] = [await login(), await login()];
+
       const [linkOne, linkTwo] = [
         await issued(one.mail, w.party),
         await issued(two.mail, w.party),
       ];
+
       const first = await session(one.user);
       const second = await session(two.user);
+
       try {
         expect((await accept(first, linkOne)).ok).toBe(true);
         const pending = accept(second, linkTwo);
+
         const waited = await blockedOrSettled(
           admin,
           pending,
           second.pid,
           first.pid,
         );
+
         await first.query("commit");
         const late = await pending;
         await second.query("rollback");
@@ -548,13 +625,14 @@ describe.skipIf(!ADMIN_URL)(
         await finish(first);
         await finish(second);
       }
-      expect(await written(one.user)).toEqual({
+
+      await expect(written(one.user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
-      expect(await written(two.user)).toEqual(nothing);
-      expect(await statusOf(linkTwo.invitation_id)).toBe("issued");
+      await expect(written(two.user)).resolves.toEqual(nothing);
+      await expect(statusOf(linkTwo.invitation_id)).resolves.toBe("issued");
     });
 
     it("an invitation that names a Party is accepted only at READ COMMITTED: under REPEATABLE READ it is refused 25001 and nothing is written (red: accepted)", async () => {
@@ -563,14 +641,19 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issued(mail, w.party);
       const c = await session(user, "repeatable read");
       let answer: Outcome;
+
       try {
         answer = await accept(c, link);
-        if (answer.ok) await c.query("commit");
+
+        if (answer.ok) {
+          await c.query("commit");
+        }
       } finally {
         await finish(c);
       }
+
       expect(answer).toMatchObject({ ok: false, code: "25001" });
-      expect(await written(user)).toEqual(nothing);
+      await expect(written(user)).resolves.toEqual(nothing);
     });
 
     it("the acceptance takes the donor writer's lock: a donor insert for the accepting login through the Party writer, sent while the acceptance holds, waits for it, then names the worker's Party, and no other Party is made (red: the gift does not wait and makes a Party of its own) (D-18, AL-2681 WP8b: begin_donation_saga, the gift this case sent at the base, is dropped; the insert is the Party writer's that it made)", async () => {
@@ -578,26 +661,30 @@ describe.skipIf(!ADMIN_URL)(
       const w = await worker();
       const link = await issued(mail, w.party);
       const accepting = await session(user);
-      const giver = new pg.Client({ connectionString: ADMIN_URL });
+      const giver = new Client({ connectionString: ADMIN_URL });
       await giver.connect();
       const giverPid = await backendPid(giver);
       const parties = (await counts()).parties;
+
       try {
         expect((await accept(accepting, link)).ok).toBe(true);
         await giver.query("begin");
         await giver.query("set local lock_timeout = '20s'");
+
         const gift = giver.query(
           `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
            values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0)
            returning id as donor_id`,
           [tenant, user],
         );
+
         const waited = await blockedOrSettled(
           admin,
           gift,
           giverPid,
           accepting.pid,
         );
+
         const locks = await admin.query(
           `select waiting.classid, waiting.objid
              from pg_catalog.pg_locks as waiting
@@ -613,15 +700,16 @@ describe.skipIf(!ADMIN_URL)(
               and not waiting.granted`,
           [giverPid, accepting.pid],
         );
+
         expect(locks.rows).toHaveLength(1);
         await accepting.query("commit");
-        const made = (await gift).rows[0] as { donor_id: string };
+        const made = readRow((await gift).rows[0]);
         await giver.query("commit");
-        expect(
-          await q("select party_id from public.donors where id = $1", [
+        await expect(
+          q("select party_id from public.donors where id = $1", [
             made.donor_id,
           ]),
-        ).toEqual([{ party_id: w.party }]);
+        ).resolves.toEqual([{ party_id: w.party }]);
         expect((await counts()).parties).toBe(parties);
         expect(waited).toBe(true);
       } finally {
@@ -634,6 +722,7 @@ describe.skipIf(!ADMIN_URL)(
     it("an invitation that names no Party is accepted as before: a missionary membership, no link and no worker's login (guard)", async () => {
       const by = await staff();
       const { user, mail } = await login();
+
       const issuedPlain = await committed(by, (c) =>
         outcome(
           c.query(
@@ -642,12 +731,15 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+
       expect(issuedPlain.ok, JSON.stringify(issuedPlain)).toBe(true);
+
       const answer = await committed(user, (c) =>
-        accept(c, (issuedPlain as { r: Record<string, unknown> }).r),
+        accept(c, readRow(readColumn(issuedPlain, "r"))),
       );
+
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect(Object.keys((answer as { r: object }).r).sort()).toEqual(
+      expect(Object.keys(readRow(readColumn(answer, "r"))).sort()).toEqual(
         [
           "accepted_at",
           "invitation_id",
@@ -660,7 +752,7 @@ describe.skipIf(!ADMIN_URL)(
           "user_id",
         ].sort(),
       );
-      expect(await written(user)).toEqual({
+      await expect(written(user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [],
         workers: [],
@@ -679,6 +771,7 @@ describe.skipIf(!ADMIN_URL)(
           order by 1`,
         [],
       );
+
       expect(rows).toEqual([
         {
           fn: "private.accept_worker_invitation(uuid,uuid,uuid)",
@@ -698,26 +791,30 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
     });
+
     it("W5 (fix round of 2869): an assignment crafted to hold Manage members without Restrict publication (no role grants that today; the capability function is replaced inside a transaction that is rolled back) passes invite_worker's preamble and is refused 42501 by its second check, writing nothing (guard: it shows the SQL check the route's sentence stands on)", async () => {
       const by = await staff();
       const { mail } = await login();
       const w = await worker();
       const before = await counts();
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
       let answer: Outcome;
       let where = "";
+
       try {
         await c.query("begin");
         await c.query(
           "create or replace function authz.assignment_capabilities(p_assignment_id uuid) returns text[] language sql stable set search_path = '' as $$ select array['people.manage_members']::text[] $$",
         );
+
         const sessionId = await fixtureSessionId(
           c,
           "authenticated",
           by,
           tenant,
         );
+
         await c.query(
           `set local role authenticated;
            select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: by, role: "authenticated" })}', true),
@@ -730,55 +827,66 @@ describe.skipIf(!ADMIN_URL)(
             "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as r",
             [tenant, mail, w.party],
           )
-          .then(
-            () => "answered",
-            (error: { where?: string }) => error.where ?? "",
-          );
+          .then(() => "answered")
+          .catch((error: unknown) => readPgFailure(error).where ?? "");
         await c.query("rollback to savepoint w5");
         answer = await inviteExisting(c, mail, w.party);
       } finally {
         await c.query("rollback").catch(() => undefined);
         await c.end();
       }
+
       expect(answer).toMatchObject({ ok: false, code: "42501" });
       expect(where.split("\n")[0]).toMatch(
         /^PL\/pgSQL function tenant_guard\.invite_worker\(/,
       );
       expect(where).not.toContain("begin_human_command");
       expect(
-        (
-          await admin.query(
-            "select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) like '%tenant_administration%' as restored",
-          )
-        ).rows[0].restored,
+        readColumn(
+          (
+            await admin.query(
+              "select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) like '%tenant_administration%' as restored",
+            )
+          ).rows[0],
+          "restored",
+        ),
       ).toBe(true);
-      expect(await counts()).toEqual(before);
+      await expect(counts()).resolves.toEqual(before);
     });
-    it("after the merge of #2863: a login that already has a post accepts an invitation to a restricted worker; the acceptance commits, the post takes the worker's key and leaves the feed (worker_withheld), and its approved review and content are kept, the review trigger firing inside the acceptance's lock on the Party (guard) (D-18, AL-2678 WP5-Expand: the worker's login is the account link the acceptance writes, and the account-link trigger re-keys the post)", async () => {
+
+    it("after the merge of #2863: a login that already has an unkeyed post accepts an invitation to a restricted worker; the acceptance commits and leaves the unkeyed post untouched, and keying that post to the restricted worker withholds it while keeping its approved review and content (D-18, AL-2678 worker-keys expand: derivation ended so accepting an account link no longer re-keys posts; updating ministry_assignment_id fires posts_review_on_write)", async () => {
       const { user, mail } = await login();
       const w = await worker();
       await admin.query(
         "update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = 'Alder' where id = $1",
         [w.party],
       );
-      const post = (
-        await admin.query(
-          "insert into public.posts (tenant_id, missionary_id, content, visibility, status) values ($1, $2, 'wp5rest2b written before', 'public', 'published') returning id",
-          [tenant, user],
-        )
-      ).rows[0].id as string;
+
+      const post = readRowId(
+        (
+          await admin.query(
+            "insert into public.posts (tenant_id, missionary_id, content, visibility, status) values ($1, $2, 'wp5rest2b written before', 'public', 'published') returning id",
+            [tenant, user],
+          )
+        ).rows[0],
+      );
+
       await admin.query(
         "update public.posts set review_state = 'approved' where id = $1",
         [post],
       );
+
       const read = async () =>
-        (
-          await admin.query(
-            "select ministry_assignment_id key, worker_withheld, review_state, content, content_version from public.posts where id = $1",
-            [post],
-          )
-        ).rows[0];
-      expect(await read()).toEqual({
+        readRows(
+          (
+            await admin.query(
+              "select ministry_assignment_id key, worker_withheld, review_state, content, content_version from public.posts where id = $1",
+              [post],
+            )
+          ).rows,
+        )[0];
+
+      await expect(read()).resolves.toEqual({
         key: null,
         worker_withheld: false,
         review_state: "approved",
@@ -788,12 +896,23 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issued(mail, w.party);
       const answer = await committed(user, (c) => accept(c, link));
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      expect(await written(user)).toEqual({
+      await expect(written(user)).resolves.toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
-      expect(await read()).toEqual({
+      await expect(read()).resolves.toEqual({
+        key: null,
+        worker_withheld: false,
+        review_state: "approved",
+        content: "wp5rest2b written before",
+        content_version: 1,
+      });
+      await admin.query(
+        "update public.posts set ministry_assignment_id = $2 where id = $1",
+        [post, w.worker],
+      );
+      await expect(read()).resolves.toEqual({
         key: w.worker,
         worker_withheld: true,
         review_state: "approved",

@@ -3,51 +3,13 @@ import { randomBytes } from "node:crypto";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
-
-const network = vi.hoisted(() => {
-  const reached: string[] = [];
-  const fetchSpy = vi.fn(async (input: unknown) => {
-    reached.push(String(input));
-    throw new Error("a test reached the network");
-  });
-  vi.stubGlobal("fetch", fetchSpy);
-  return { reached, fetchSpy };
-});
-
-const sessionOwnership = vi.hoisted(() => {
-  class EveRouteAuthError extends Error {
-    constructor(
-      readonly reason: string,
-      readonly status: 401 | 403 | 503,
-    ) {
-      super(reason);
-    }
-  }
-
-  const authorizeEveAdminRouteRequest = vi.fn();
-
-  return {
-    authorizeEveAdminRouteRequest,
-    authorizeEveAdminRouteRequestWithSession: async (request: Request) => ({
-      identity: await authorizeEveAdminRouteRequest(request),
-      sessionClient: undefined,
-    }),
-    claimEveSessionFromAuthSnapshot: vi.fn(),
-    EveRouteAuthError,
-    getEveSessionIdFromRoute: vi.fn(() => null),
-    identityFromEveSessionAuthSnapshot: vi.fn(() => null),
-    toEveSessionAuthSnapshot: vi.fn(),
-  };
-});
-
-vi.mock("@asym/api/eve/session-ownership", () => sessionOwnership);
-
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -57,7 +19,37 @@ import {
   requestOrigin,
   trustedMutationSource,
 } from "../../packages/auth/request-headers";
-import { adminEveRouteAuth } from "../../packages/eve-runtime/src/admin-session-auth";
+import { EveRouteAuthError } from "@asym/api/eve/session-ownership";
+import {
+  adminEveRouteAuth as productionAuth,
+  authenticateAdminEveRoute,
+} from "../../packages/eve-runtime/src/admin-session-auth";
+
+const network = vi.hoisted(() => {
+  const reached: string[] = [];
+
+  const fetchSpy = vi.fn(async (input: unknown) => {
+    reached.push(String(input));
+    throw new Error("a test reached the network");
+  });
+
+  vi.stubGlobal("fetch", fetchSpy);
+
+  return { reached, fetchSpy };
+});
+
+const snapshot = {
+  attributes: { role: "admin" },
+  authenticator: "asym-supabase-admin",
+  principalId: "operator",
+  principalType: "user",
+};
+
+const authorize = vi.fn<Parameters<typeof authenticateAdminEveRoute>[1]>();
+
+function adminEveRouteAuth(request: Request) {
+  return authenticateAdminEveRoute(request, authorize);
+}
 
 const FRONT = "https://front.test";
 const STAFF_SESSION_URL = "https://staff.example.test/eve/v1/session";
@@ -78,6 +70,7 @@ async function frontWrite(options: {
   headers?: Record<string, string>;
 }) {
   const stampOrigin = options.stampOrigin ?? FRONT;
+
   const stamp =
     options.stamp === undefined
       ? await signFrontStamp(
@@ -87,6 +80,13 @@ async function frontWrite(options: {
           options.issuedAt ?? Date.now(),
         )
       : options.stamp;
+
+  const stampHeaders: Record<string, string> = {};
+
+  if (stamp !== null) {
+    stampHeaders[FRONT_STAMP_HEADER] = stamp;
+  }
+
   return new Request(STAFF_SESSION_URL, {
     method: options.method ?? "POST",
     headers: {
@@ -95,7 +95,7 @@ async function frontWrite(options: {
       "content-type": "application/json",
       origin: options.origin ?? FRONT,
       [FRONT_ORIGIN_HEADER]: stampOrigin,
-      ...(stamp === null ? {} : { [FRONT_STAMP_HEADER]: stamp }),
+      ...stampHeaders,
       ...options.headers,
     },
     body: WRITE_BODY,
@@ -111,9 +111,10 @@ beforeEach(() => {
 
 afterEach(() => {
   process.argv = originalArgv;
+  authorize.mockReset();
   vi.clearAllMocks();
   vi.unstubAllEnvs();
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
@@ -121,7 +122,18 @@ afterAll(() => {
 });
 
 describe("Eve runtime admin session auth", () => {
-  it.each([
+  it("rejects an unsigned caller on the real operations route without consulting a provider", async () => {
+    const request = new Request("https://admin.example.test/eve/v1/session", {
+      headers: { host: "admin.example.test" },
+    });
+
+    await expect(productionAuth(request)).rejects.toMatchObject({
+      name: "UnauthenticatedError",
+    });
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it.each<Record<string, string>>([
     { origin: "https://admin.example.test", "content-type": "text/plain" },
     { "content-type": "application/json" },
   ])("checks cookie writes before session ownership: %j", async (headers) => {
@@ -131,14 +143,13 @@ describe("Eve runtime admin session auth", () => {
         host: "admin.example.test",
         ...headers,
         cookie: "session=fixture",
-      } as Record<string, string>,
+      },
     });
+
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   // Fix check M3: every write method, not only POST.
@@ -163,13 +174,13 @@ describe("Eve runtime admin session auth", () => {
             },
           },
         );
+
         await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
           name: "ForbiddenError",
         });
       }
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest,
-      ).not.toHaveBeenCalled();
+
+      expect(authorize).not.toHaveBeenCalled();
     },
   );
 
@@ -181,25 +192,25 @@ describe("Eve runtime admin session auth", () => {
         cookie: "session=fixture",
         "sec-fetch-site": "same-origin",
       });
-      if (method === "POST")
+
+      if (method === "POST") {
         headers.set("content-type", "application/json; charset=utf-8");
+      }
+
       const request = new Request("https://admin.example.test/eve/v1/session", {
         method,
         headers,
       });
-      sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
+
+      authorize.mockResolvedValue(snapshot);
       await adminEveRouteAuth(request);
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest,
-      ).toHaveBeenCalledWith(request);
+      expect(authorize).toHaveBeenCalledWith(request);
     },
   );
 
   it("does not trust a spoofed loopback Host outside the local eval process", async () => {
     process.argv = ["node", "eve", "dev"];
-    sessionOwnership.authorizeEveAdminRouteRequest.mockRejectedValue(
-      new sessionOwnership.EveRouteAuthError("unauthenticated", 401),
-    );
+    authorize.mockRejectedValue(new EveRouteAuthError("unauthenticated", 401));
 
     const request = new Request("https://localhost/eve/v1/session", {
       method: "POST",
@@ -207,11 +218,9 @@ describe("Eve runtime admin session auth", () => {
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
-      response: expect.objectContaining({ status: 403 }),
+      response: { status: 403 },
     });
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it("keeps the deterministic local eval path isolated to loopback", async () => {
@@ -224,9 +233,7 @@ describe("Eve runtime admin session auth", () => {
         }),
       ),
     ).resolves.toBeNull();
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it("ignores a forged x-asym-front-origin header when the switch is OFF and refuses foreign Origin writes", async () => {
@@ -248,16 +255,12 @@ describe("Eve runtime admin session auth", () => {
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it("still requires app auth for non-loopback requests during an eval", async () => {
     process.argv = ["node", "eve", "eval"];
-    sessionOwnership.authorizeEveAdminRouteRequest.mockRejectedValue(
-      new sessionOwnership.EveRouteAuthError("unauthenticated", 401),
-    );
+    authorize.mockRejectedValue(new EveRouteAuthError("unauthenticated", 401));
 
     await expect(
       adminEveRouteAuth(
@@ -283,10 +286,8 @@ describe("Eve session writes through the front's /admin stamp", () => {
       await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
         name: "ForbiddenError",
       });
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest,
-      ).not.toHaveBeenCalled();
-      expect(await request.text()).toBe(WRITE_BODY);
+      expect(authorize).not.toHaveBeenCalled();
+      await expect(request.text()).resolves.toBe(WRITE_BODY);
     },
   );
 
@@ -356,15 +357,13 @@ describe("Eve session writes through the front's /admin stamp", () => {
     const key = stampKey();
     vi.stubEnv("FRONT_STAMP_KEY", key);
     vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", undefined);
-    sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
+    authorize.mockResolvedValue(snapshot);
     const request = await build(key);
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -377,15 +376,13 @@ describe("Eve session writes through the front's /admin stamp", () => {
       const key = stampKey();
       vi.stubEnv("FRONT_STAMP_KEY", primary);
       vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", key);
-      sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
+      authorize.mockResolvedValue(snapshot);
       const request = await frontWrite({ key });
 
       await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
         name: "ForbiddenError",
       });
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest,
-      ).not.toHaveBeenCalled();
+      expect(authorize).not.toHaveBeenCalled();
     },
   );
 });
@@ -397,23 +394,26 @@ describe("Human Eve sessions require the direct operations host and retain only 
       const key = stampKey();
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("FRONT_STAMP_KEY", key);
-      const request = new Request(STAFF_SESSION_URL, {
-        method,
-        headers: {
-          host: "staff.example.test",
-          cookie: "session=fixture",
-          origin: "https://staff.example.test",
-          ...(method === "POST" ? { "content-type": "application/json" } : {}),
-        },
-        ...(method === "POST" ? { body: WRITE_BODY } : {}),
+
+      const headers = new Headers({
+        host: "staff.example.test",
+        cookie: "session=fixture",
+        origin: "https://staff.example.test",
       });
+
+      const init: RequestInit = { method, headers };
+
+      if (method === "POST") {
+        headers.set("content-type", "application/json");
+        init.body = WRITE_BODY;
+      }
+
+      const request = new Request(STAFF_SESSION_URL, init);
 
       await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
         name: "ForbiddenError",
       });
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest,
-      ).not.toHaveBeenCalled();
+      expect(authorize).not.toHaveBeenCalled();
     },
   );
 
@@ -421,6 +421,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
     const key = stampKey();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("FRONT_STAMP_KEY", key);
+
     const request = await frontWrite({
       key,
       stampOrigin: "https://charity.org",
@@ -430,33 +431,30 @@ describe("Human Eve sessions require the direct operations host and retain only 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it("refuses a valid Core staff stamp before reading the operator session", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     const key = stampKey();
     vi.stubEnv("FRONT_STAMP_KEY", key);
+
     const request = await frontWrite({
       key,
       stampOrigin: "https://app.asymmetric.al",
       origin: "https://app.asymmetric.al",
     });
+
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   it("strips untrusted x-asym-* headers and preserves scope claims on the direct operations host (D-209)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    const snapshot = { kind: "operator-snapshot" };
-    sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
-    sessionOwnership.toEveSessionAuthSnapshot.mockReturnValue(snapshot);
+    authorize.mockResolvedValue(snapshot);
+
     const request = new Request("https://admin.example.test/eve/v1/session", {
       method: "POST",
       body: WRITE_BODY,
@@ -474,11 +472,14 @@ describe("Human Eve sessions require the direct operations host and retain only 
     });
 
     await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
-    expect(
-      sessionOwnership.authorizeEveAdminRouteRequest,
-    ).toHaveBeenCalledTimes(1);
-    const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
-      .calls[0]![0] as Request;
+    expect(authorize).toHaveBeenCalledOnce();
+
+    const call = authorize.mock.calls[0];
+
+    assert.isDefined(call);
+
+    const [forwarded] = call;
+
     expect(forwarded.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
     expect(forwarded.headers.has(FRONT_STAMP_HEADER)).toBe(false);
     expect(forwarded.headers.has("x-asym-role-class")).toBe(false);
@@ -494,6 +495,6 @@ describe("Human Eve sessions require the direct operations host and retain only 
     expect(forwarded.headers.get("x-asym-scope-generation")).toBe("3");
     expect(forwarded.headers.has("x-asym-background")).toBe(false);
     expect(request.bodyUsed).toBe(false);
-    expect(await request.text()).toBe(WRITE_BODY);
+    await expect(request.text()).resolves.toBe(WRITE_BODY);
   });
 });

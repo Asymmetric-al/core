@@ -13,26 +13,35 @@ const TEXT_ENTRY =
 // first and last control; focusing one moves Base UI's tab stop with it.
 // React bubbles keys from portaled content too, which is not the toolbar's.
 function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
-  const target = event.target as Element;
+  const { target } = event;
+
   if (
     (event.key !== "Home" && event.key !== "End") ||
+    !(target instanceof Element) ||
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
     event.shiftKey ||
     !event.currentTarget.contains(target) ||
     target.closest(TEXT_ENTRY)
-  )
+  ) {
     return;
-  const controls = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>("[tabindex]"),
-  ).filter(
+  }
+
+  const controls = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>("[tabindex]"),
+  ].filter(
     (control) =>
       !control.matches(":disabled, [data-base-ui-focus-guard]") &&
       !control.closest('[aria-hidden="true"]'),
   );
+
   const edge = event.key === "Home" ? controls[0] : controls.at(-1);
-  if (!edge) return;
+
+  if (!edge) {
+    return;
+  }
+
   event.preventDefault();
   edge.focus();
 }
@@ -51,7 +60,10 @@ function Toolbar({
       )}
       onKeyDown={(event) => {
         onKeyDown?.(event);
-        if (!event.defaultPrevented) focusToolbarEdge(event);
+
+        if (!event.defaultPrevented) {
+          focusToolbarEdge(event);
+        }
       }}
       {...props}
     />

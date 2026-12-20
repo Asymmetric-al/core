@@ -13,10 +13,8 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
-import {
-  flexRender,
-  type Row,
-} from "@asym/ui/components/shadcn/data-table/tanstack";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
+import type { Row } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -108,9 +106,10 @@ const DETAIL_TABS = [
 function revealTabInRail(rail: HTMLElement, tab: HTMLElement) {
   const railBounds = rail.getBoundingClientRect();
   const tabBounds = tab.getBoundingClientRect();
-  if (tabBounds.right > railBounds.right) {
+
+  if (tabBounds.right > railBounds.right - TAB_REVEAL_INSET) {
     rail.scrollLeft += tabBounds.right - railBounds.right + TAB_REVEAL_INSET;
-  } else if (tabBounds.left < railBounds.left) {
+  } else if (tabBounds.left < railBounds.left + TAB_REVEAL_INSET) {
     rail.scrollLeft = Math.max(
       0,
       rail.scrollLeft - (railBounds.left - tabBounds.left) - TAB_REVEAL_INSET,
@@ -118,13 +117,13 @@ function revealTabInRail(rail: HTMLElement, tab: HTMLElement) {
   }
 }
 
-const GIVING_HISTORY_LABELS: Record<string, string> = {
-  date: "Date",
-  title: "Type",
-  gift_type: "Method",
-  amount: "Amount",
-  status: "Status",
-};
+const GIVING_HISTORY_LABELS = new Map<string, string>([
+  ["date", "Date"],
+  ["title", "Type"],
+  ["gift_type", "Method"],
+  ["amount", "Amount"],
+  ["status", "Status"],
+]);
 
 function GivingHistoryCard({ row }: { row: Row<Activity> }) {
   return (
@@ -135,7 +134,7 @@ function GivingHistoryCard({ row }: { row: Row<Activity> }) {
             {row.getAllCells().map((cell) => (
               <div key={cell.id} className="grid grid-cols-3 gap-3">
                 <dt className="text-sm text-muted-foreground">
-                  {GIVING_HISTORY_LABELS[cell.column.id]}
+                  {GIVING_HISTORY_LABELS.get(cell.column.id)}
                 </dt>
                 <dd className="col-span-2 min-w-0 text-sm whitespace-normal wrap-break-word">
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -146,192 +145,6 @@ function GivingHistoryCard({ row }: { row: Row<Activity> }) {
         </CardContent>
       </Card>
     </article>
-  );
-}
-
-export function DonorsPageDetail() {
-  const view = useDonorsPageViewFields();
-  const { profile } = view;
-  const { selected: selectedDonor, clearSelection } = view.donors;
-  const { activeTab, setActiveTab } = view.tabs;
-  const { noteComposer, editDialog } = view;
-  const { refreshDonors } = view.actions;
-  const givingHistoryColumns = React.useMemo(
-    () => createGivingHistoryColumns(),
-    [],
-  );
-  const givingHistoryRows = React.useMemo(
-    () => getGivingHistoryRows(selectedDonor),
-    [selectedDonor],
-  );
-  const callHref = selectedDonor ? getDonorCallHref(selectedDonor) : null;
-  const isStacked = useMediaQuery("(max-width: 1023px)");
-  const detailRef = React.useRef<HTMLDivElement | null>(null);
-  const selectedDonorId = selectedDonor?.id ?? null;
-  // Below lg the roster steps aside for the open partner, hiding the row that
-  // had focus. Bring the detail's top into view and move focus to its "Back to
-  // partner list" control so keyboard and screen-reader users follow along.
-  // AnimatePresence (mode="wait") can mount the partner after this effect, so
-  // focus is applied by whichever comes last: the effect or the button's ref.
-  const backButtonNodeRef = React.useRef<HTMLButtonElement | null>(null);
-  const pendingBackFocusRef = React.useRef(false);
-  const backButtonRef = React.useCallback((node: HTMLButtonElement | null) => {
-    backButtonNodeRef.current = node;
-    if (node && pendingBackFocusRef.current) {
-      pendingBackFocusRef.current = false;
-      node.focus({ preventScroll: true });
-    }
-  }, []);
-  React.useEffect(() => {
-    if (!isStacked || !selectedDonorId) return;
-    detailRef.current?.scrollIntoView({ block: "start" });
-    const backButton = backButtonNodeRef.current;
-    if (backButton) backButton.focus({ preventScroll: true });
-    else pendingBackFocusRef.current = true;
-  }, [isStacked, selectedDonorId]);
-  const emailHref = selectedDonor
-    ? getDonorEmailHref(selectedDonor.email, selectedDonor.is_anonymous)
-    : null;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ ...smoothTransition, delay: 0.3 }}
-      ref={detailRef}
-      // On phones the "select a partner" placeholder would trail the whole
-      // list, so it only shows beside the roster.
-      className={cn(
-        "lg:col-span-7 xl:col-span-8 min-h-0 scroll-mt-16",
-        !selectedDonor && "max-lg:hidden",
-      )}
-    >
-      <AnimatePresence mode="wait">
-        {selectedDonor ? (
-          <motion.div
-            key={selectedDonor.id}
-            initial={slideInRight.initial}
-            animate={slideInRight.animate}
-            exit={slideInRight.exit}
-            transition={smoothTransition}
-            className="h-full"
-          >
-            <Card className="overflow-hidden h-full flex flex-col">
-              <div className="p-4 sm:p-6 border-b border-border bg-card shrink-0">
-                <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
-                  <DonorDetailIdentity
-                    backButtonRef={backButtonRef}
-                    clearSelection={clearSelection}
-                    selectedDonor={selectedDonor}
-                  />
-                  <DonorDetailActions
-                    callHref={callHref}
-                    emailHref={emailHref}
-                    noteComposer={noteComposer}
-                    editDialog={editDialog}
-                    selectedDonor={selectedDonor}
-                  />
-                </div>
-
-                <DonorDetailStats selectedDonor={selectedDonor} />
-
-                <DonorDetailTags selectedDonor={selectedDonor} />
-              </div>
-
-              <Tabs
-                value={activeTab}
-                onValueChange={setActiveTab}
-                className="flex-1 flex flex-col min-h-0"
-              >
-                <DonorDetailTabRail
-                  activeTab={activeTab}
-                  label={`${selectedDonor.name} details`}
-                />
-
-                <ScrollArea className="flex-1 min-h-0">
-                  <div className="p-4 sm:p-6">
-                    <TabsContent
-                      value="overview"
-                      className="mt-0 flex flex-col gap-6"
-                    >
-                      <DonorsPageDetailOverview />
-                    </TabsContent>
-
-                    <TabsContent
-                      value="tasks"
-                      className="mt-0 flex flex-col gap-6"
-                    >
-                      <DonorTasks
-                        donorId={selectedDonor.id}
-                        donorName={selectedDonor.name}
-                        onNotSetUp={view.status.refusedNotSetUp}
-                        paused={view.status.notSetUp}
-                      />
-                    </TabsContent>
-
-                    <TabsContent
-                      value="contact"
-                      className="mt-0 flex flex-col gap-6"
-                    >
-                      <DonorsPageDetailContact />
-                    </TabsContent>
-
-                    <TabsContent
-                      value="recurring"
-                      className="mt-0 flex flex-col gap-6"
-                    >
-                      <DonorsPageDetailRecurring />
-                    </TabsContent>
-
-                    <TabsContent value="giving" className="mt-0">
-                      <p className="mb-3 text-sm text-muted-foreground">
-                        Checks and bank transfers received after the latest
-                        import appear here once your organization records or
-                        imports them.
-                      </p>
-                      <DataTableResponsive
-                        label="Giving history"
-                        columns={givingHistoryColumns}
-                        data={givingHistoryRows}
-                        mobileCardConfig={{
-                          renderCard: (row) => <GivingHistoryCard row={row} />,
-                        }}
-                        config={{
-                          enableRowSelection: false,
-                          enableColumnVisibility: false,
-                          enablePagination: true,
-                          enableFilters: false,
-                          enableSorting: true,
-                        }}
-                        emptyState={
-                          <Empty className="py-12">
-                            <EmptyHeader>
-                              <EmptyTitle>
-                                No giving history available
-                              </EmptyTitle>
-                              <EmptyDescription>
-                                Gift activity will appear here once donations
-                                are recorded.
-                              </EmptyDescription>
-                            </EmptyHeader>
-                          </Empty>
-                        }
-                      />
-                    </TabsContent>
-                  </div>
-                </ScrollArea>
-              </Tabs>
-            </Card>
-          </motion.div>
-        ) : (
-          <DonorDetailEmpty
-            profile={profile}
-            refreshDonors={refreshDonors}
-            onNotSetUp={view.status.refusedNotSetUp}
-          />
-        )}
-      </AnimatePresence>
-    </motion.div>
   );
 }
 
@@ -350,14 +163,23 @@ function DonorDetailTabRail({
 }) {
   const frameRef = React.useRef<HTMLDivElement | null>(null);
   React.useLayoutEffect(() => {
+    if (!activeTab) {
+      return;
+    }
+
     const frame = frameRef.current;
+
     const rail = frame?.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
     );
+
     const tab = frame?.querySelector<HTMLElement>(
       '[role="tab"][aria-selected="true"]',
     );
-    if (rail && tab) revealTabInRail(rail, tab);
+
+    if (rail && tab) {
+      revealTabInRail(rail, tab);
+    }
   }, [activeTab]);
 
   return (
@@ -369,9 +191,11 @@ function DonorDetailTabRail({
         edgeFade="x"
         onFocusCapture={(event) => {
           const tab = event.target;
+
           const rail = event.currentTarget.querySelector<HTMLElement>(
             '[data-slot="scroll-area-viewport"]',
           );
+
           // Base UI preserves page scroll during keyboard focus; reveal the
           // focused tab within this horizontal rail only.
           if (
@@ -387,7 +211,11 @@ function DonorDetailTabRail({
             the list) so the rail has no 1px vertical overflow and no
             vertical scrollbar. */}
         <div className="min-w-full w-max overflow-y-clip">
-          <TabsList aria-label={label} className="w-full">
+          <TabsList
+            aria-label={label}
+            className="w-full"
+            touchSize="comfortable"
+          >
             {DETAIL_TABS.map((tab) => (
               <TabsTrigger key={tab.value} value={tab.value}>
                 {tab.label}
@@ -420,6 +248,18 @@ function DonorDetailTabRail({
   );
 }
 
+function DonorTypeIcon({ type }: { type: string }) {
+  if (type === "Church") {
+    return <Church className="size-3" />;
+  }
+
+  if (type === "Organization") {
+    return <Building2 className="size-3" />;
+  }
+
+  return <User className="size-3" />;
+}
+
 function DonorDetailIdentity({
   backButtonRef,
   clearSelection,
@@ -434,7 +274,7 @@ function DonorDetailIdentity({
   >;
 }) {
   return (
-    <div className="flex w-full min-w-0 items-start gap-4 sm:flex-1">
+    <div className="flex w-full min-w-0 items-start gap-3 @sm/partner:gap-4 @2xl/partner:flex-1">
       <Button
         ref={backButtonRef}
         variant="ghost"
@@ -445,30 +285,24 @@ function DonorDetailIdentity({
       >
         <ArrowLeft data-icon="inline-start" />
       </Button>
-      <Avatar className="size-12 sm:size-16">
+      <Avatar className="size-12 @sm/partner:size-16">
         <AvatarImage src={selectedDonor.avatar_url} />
         <AvatarFallback>{selectedDonor.initials}</AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl tracking-tight text-foreground truncate">
+          <h2 className="text-xl tracking-tight wrap-anywhere text-foreground">
             {selectedDonor.name}
           </h2>
           {getStatusBadge(selectedDonor.status)}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <MapPin className="size-3" />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm wrap-anywhere text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1">
+            <MapPin className="size-3 shrink-0" />
             {selectedDonor.location || "Unknown"}
           </span>
           <span className="flex items-center gap-1">
-            {selectedDonor.type === "Church" ? (
-              <Church className="size-3" />
-            ) : selectedDonor.type === "Organization" ? (
-              <Building2 className="size-3" />
-            ) : (
-              <User className="size-3" />
-            )}
+            <DonorTypeIcon type={selectedDonor.type} />
             {selectedDonor.type}
           </span>
         </div>
@@ -497,17 +331,18 @@ function DonorDetailActions({
   const callReasonId = React.useId();
   const emailReasonId = React.useId();
   const noteReason = selectedDonor.is_anonymous ? noteReasonId : undefined;
+
   return (
     <motion.div
       variants={staggerContainer}
       initial="initial"
       animate="animate"
-      className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto"
+      className="flex w-full shrink-0 flex-wrap items-center gap-2 @max-sm/partner:[&_svg[data-icon]]:hidden @2xl/partner:w-auto"
     >
       <motion.div
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="flex-1 sm:flex-none"
+        className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         <Button
           variant="outline"
@@ -529,7 +364,7 @@ function DonorDetailActions({
       <motion.div
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="flex-1 sm:flex-none"
+        className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         {callHref ? (
           <a
@@ -562,7 +397,7 @@ function DonorDetailActions({
       <motion.div
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="flex-1 sm:flex-none"
+        className="min-w-0 flex-1 @2xl/partner:flex-none"
       >
         {emailHref ? (
           <a
@@ -652,7 +487,7 @@ function DonorDetailStats({
       variants={staggerContainer}
       initial="initial"
       animate="animate"
-      className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 sm:mt-6"
+      className="grid grid-cols-2 gap-3 mt-4 @2xl/partner:grid-cols-4 @sm/partner:mt-6"
     >
       {[
         {
@@ -690,10 +525,10 @@ function DonorDetailStats({
             ...smoothTransition,
             delay: 0.2 + i * 0.05,
           }}
-          className="flex flex-col gap-1 rounded-2xl border border-border bg-muted p-3 sm:p-4"
+          className="@container/stat flex flex-col gap-1 rounded-2xl border border-border bg-muted p-3 @sm/partner:p-4"
         >
           <p className="text-sm text-muted-foreground">{stat.label}</p>
-          <p className="text-lg font-semibold tabular-nums text-foreground">
+          <p className="text-lg font-semibold tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-base">
             {stat.value}
           </p>
           {stat.extra ? (
@@ -712,7 +547,10 @@ function DonorDetailTags({
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
 }) {
-  if (!selectedDonor.tags?.length) return null;
+  if (!selectedDonor.tags?.length) {
+    return null;
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -721,7 +559,7 @@ function DonorDetailTags({
       className="flex flex-wrap items-center gap-1.5 mt-4"
     >
       <AnimatePresence mode="popLayout">
-        {(selectedDonor.tags || []).map((tag, i) => (
+        {selectedDonor.tags.map((tag, i) => (
           <motion.div
             key={tag}
             layout
@@ -754,11 +592,13 @@ function DonorDetailEmpty({
 }) {
   const [addOpen, setAddOpen] = React.useState(false);
   const paused = useDonorsPageViewFields().status.notSetUp;
+
   const addPartnerTrigger = (
     <Button disabled={!profile?.id}>
       <Plus data-icon="inline-start" /> Add partner
     </Button>
   );
+
   return (
     <motion.div
       key="empty"
@@ -783,7 +623,9 @@ function DonorDetailEmpty({
             <EmptyContent>
               {profile?.id ? (
                 <AddPartnerDialog
-                  onSuccess={refreshDonors}
+                  onSuccess={() => {
+                    refreshDonors().catch(() => undefined);
+                  }}
                   onNotSetUp={onNotSetUp}
                   open={addOpen && !paused}
                   onOpenChange={setAddOpen}
@@ -799,5 +641,203 @@ function DonorDetailEmpty({
         </CardContent>
       </Card>
     </motion.div>
+  );
+}
+
+export function DonorsPageDetail() {
+  const view = useDonorsPageViewFields();
+  const { profile } = view;
+  const { selected: selectedDonor, clearSelection } = view.donors;
+  const { activeTab, setActiveTab } = view.tabs;
+  const { noteComposer, editDialog } = view;
+  const { refreshDonors } = view.actions;
+
+  const givingHistoryColumns = React.useMemo(
+    () => createGivingHistoryColumns(),
+    [],
+  );
+
+  const givingHistoryRows = React.useMemo(
+    () => getGivingHistoryRows(selectedDonor),
+    [selectedDonor],
+  );
+
+  const callHref = selectedDonor ? getDonorCallHref(selectedDonor) : null;
+  const isStacked = useMediaQuery("(max-width: 1023px)");
+  const detailRef = React.useRef<HTMLDivElement | null>(null);
+  const selectedDonorId = selectedDonor?.id ?? null;
+  // Below lg the roster steps aside for the open partner, hiding the row that
+  // had focus. Bring the detail's top into view and move focus to its "Back to
+  // partner list" control so keyboard and screen-reader users follow along.
+  // AnimatePresence (mode="wait") can mount the partner after this effect, so
+  // focus is applied by whichever comes last: the effect or the button's ref.
+  const backButtonNodeRef = React.useRef<HTMLButtonElement | null>(null);
+  const pendingBackFocusRef = React.useRef(false);
+
+  const backButtonRef = React.useCallback((node: HTMLButtonElement | null) => {
+    backButtonNodeRef.current = node;
+
+    if (node && pendingBackFocusRef.current) {
+      pendingBackFocusRef.current = false;
+      node.focus({ preventScroll: true });
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!isStacked || !selectedDonorId) {
+      return;
+    }
+
+    detailRef.current?.scrollIntoView({ block: "start" });
+    const backButton = backButtonNodeRef.current;
+
+    if (backButton) {
+      backButton.focus({ preventScroll: true });
+    } else {
+      pendingBackFocusRef.current = true;
+    }
+  }, [isStacked, selectedDonorId]);
+
+  const emailHref = selectedDonor
+    ? getDonorEmailHref(selectedDonor.email, selectedDonor.is_anonymous)
+    : null;
+
+  return (
+    <div
+      ref={detailRef}
+      // On phones the "select a partner" placeholder would trail the whole
+      // list, so it only shows beside the roster.
+      className={cn(
+        "lg:col-span-7 xl:col-span-8 min-w-0 min-h-0 scroll-mt-16",
+        !selectedDonor && "max-lg:hidden",
+      )}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        {selectedDonor ? (
+          <motion.div
+            key={selectedDonor.id}
+            initial={slideInRight.initial}
+            animate={slideInRight.animate}
+            exit={slideInRight.exit}
+            transition={smoothTransition}
+            className="@container/partner h-full"
+          >
+            <Card className="overflow-hidden h-full flex flex-col">
+              <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
+                <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
+                  <DonorDetailIdentity
+                    backButtonRef={backButtonRef}
+                    clearSelection={clearSelection}
+                    selectedDonor={selectedDonor}
+                  />
+                  <DonorDetailActions
+                    callHref={callHref}
+                    emailHref={emailHref}
+                    noteComposer={noteComposer}
+                    editDialog={editDialog}
+                    selectedDonor={selectedDonor}
+                  />
+                </div>
+
+                <DonorDetailStats selectedDonor={selectedDonor} />
+
+                <DonorDetailTags selectedDonor={selectedDonor} />
+              </div>
+
+              <Tabs
+                value={activeTab}
+                onValueChange={setActiveTab}
+                className="flex-1 flex flex-col min-h-0"
+              >
+                <DonorDetailTabRail
+                  activeTab={activeTab}
+                  label={`${selectedDonor.name} details`}
+                />
+
+                <ScrollArea className="flex-1 min-h-0">
+                  <div className="p-4 @sm/partner:p-6">
+                    <TabsContent
+                      value="overview"
+                      className="mt-0 flex flex-col gap-6"
+                    >
+                      <DonorsPageDetailOverview />
+                    </TabsContent>
+
+                    <TabsContent
+                      value="tasks"
+                      className="mt-0 flex flex-col gap-6"
+                    >
+                      <DonorTasks
+                        donorId={selectedDonor.id}
+                        donorName={selectedDonor.name}
+                        onNotSetUp={view.status.refusedNotSetUp}
+                        paused={view.status.notSetUp}
+                      />
+                    </TabsContent>
+
+                    <TabsContent
+                      value="contact"
+                      className="mt-0 flex flex-col gap-6"
+                    >
+                      <DonorsPageDetailContact />
+                    </TabsContent>
+
+                    <TabsContent
+                      value="recurring"
+                      className="mt-0 flex flex-col gap-6"
+                    >
+                      <DonorsPageDetailRecurring />
+                    </TabsContent>
+
+                    <TabsContent value="giving" className="mt-0">
+                      <p className="mb-3 text-sm text-muted-foreground">
+                        Checks and bank transfers received after the latest
+                        import appear here once your organization records or
+                        imports them.
+                      </p>
+                      <DataTableResponsive
+                        label="Giving history"
+                        columns={givingHistoryColumns}
+                        data={givingHistoryRows}
+                        mobileCardConfig={{
+                          renderCard: (row) => <GivingHistoryCard row={row} />,
+                        }}
+                        config={{
+                          mobileBreakpoint: 1280,
+                          enableRowSelection: false,
+                          enableColumnVisibility: false,
+                          enablePagination: true,
+                          enableFilters: false,
+                          enableSorting: true,
+                        }}
+                        emptyState={
+                          <Empty className="py-12">
+                            <EmptyHeader>
+                              <EmptyTitle>
+                                No giving history available
+                              </EmptyTitle>
+                              <EmptyDescription>
+                                Gift activity will appear here once donations
+                                are recorded.
+                              </EmptyDescription>
+                            </EmptyHeader>
+                          </Empty>
+                        }
+                      />
+                    </TabsContent>
+                  </div>
+                </ScrollArea>
+              </Tabs>
+            </Card>
+          </motion.div>
+        ) : (
+          <DonorDetailEmpty
+            profile={profile}
+            refreshDonors={refreshDonors}
+            onNotSetUp={view.status.refusedNotSetUp}
+          />
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

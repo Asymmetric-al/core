@@ -7,6 +7,7 @@ export function resolveMissionControlHref(href: string): string {
 
   if (href.startsWith(`${LEGACY_MISSION_CONTROL_PREFIX}/`)) {
     const normalizedHref = href.slice(LEGACY_MISSION_CONTROL_PREFIX.length);
+
     return normalizedHref || "/";
   }
 

@@ -25,9 +25,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
-  type RefObject,
 } from "react";
+import type { ReactNode, RefObject } from "react";
+
+import { isNumber, isPlainObject } from "@/lib/value-guards";
 
 interface ShellNavigation {
   requestAction: (action: () => void) => void;
@@ -35,15 +36,28 @@ interface ShellNavigation {
   setFullscreen: (element: HTMLElement | null) => void;
   fullscreen: boolean;
 }
+
 const ShellNavigationContext = createContext<ShellNavigation | null>(null);
 const runAction = (action: () => void) => action();
-const noop = () => {};
+const noop = () => undefined;
+
+function hasCoreShellIndex(
+  state: unknown,
+): state is { coreShellIndex: number } {
+  return (
+    isPlainObject(state) &&
+    "coreShellIndex" in state &&
+    isNumber(state.coreShellIndex)
+  );
+}
+
 const unguarded: ShellNavigation = {
   requestAction: runAction,
   registerDirty: noop,
   setFullscreen: noop,
   fullscreen: false,
 };
+
 export function useShellNavigation() {
   return useContext(ShellNavigationContext) ?? unguarded;
 }
@@ -54,6 +68,7 @@ export function useStudioDirtyState(dirty: boolean) {
   const { registerDirty } = useShellNavigation();
   useEffect(() => {
     registerDirty(id, dirty);
+
     return () => registerDirty(id, false);
   }, [dirty, id, registerDirty]);
 }
@@ -65,19 +80,29 @@ export function useStudioFullscreen(
 ) {
   const { setFullscreen } = useShellNavigation();
   useEffect(() => {
-    if (!fullscreen || !rootRef.current) return;
+    if (!fullscreen || !rootRef.current) {
+      return () => undefined;
+    }
+
     const previous = document.activeElement;
     const editor = rootRef.current;
     const previousTabIndex = editor.getAttribute("tabindex");
     editor.tabIndex = -1;
     setFullscreen(editor);
     editor.focus();
+
     return () => {
       setFullscreen(null);
-      if (previousTabIndex === null) editor.removeAttribute("tabindex");
-      else editor.setAttribute("tabindex", previousTabIndex);
-      if (previous instanceof HTMLElement && previous.isConnected)
+
+      if (previousTabIndex === null) {
+        editor.removeAttribute("tabindex");
+      } else {
+        editor.setAttribute("tabindex", previousTabIndex);
+      }
+
+      if (previous instanceof HTMLElement && previous.isConnected) {
         previous.focus();
+      }
     };
   }, [fullscreen, rootRef, setFullscreen]);
 }
@@ -87,13 +112,21 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
   const dirtyEditors = useRef(new Set<string>());
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [fullscreenElement, setFullscreen] = useState<HTMLElement | null>(null);
+
   const registerDirty = useCallback((id: string, dirty: boolean) => {
-    if (dirty) dirtyEditors.current.add(id);
-    else dirtyEditors.current.delete(id);
+    if (dirty) {
+      dirtyEditors.current.add(id);
+    } else {
+      dirtyEditors.current.delete(id);
+    }
   }, []);
+
   const requestAction = useCallback((action: () => void) => {
-    if (dirtyEditors.current.size) setPending(() => action);
-    else action();
+    if (dirtyEditors.current.size) {
+      setPending(() => action);
+    } else {
+      action();
+    }
   }, []);
 
   useEffect(() => {
@@ -106,103 +139,154 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         event.ctrlKey ||
         event.shiftKey ||
         event.altKey
-      )
+      ) {
         return;
+      }
+
       const anchor =
         event.target instanceof Element
           ? event.target.closest("a[href]")
           : null;
+
       if (
         !(anchor instanceof HTMLAnchorElement) ||
         anchor.hasAttribute("download") ||
         (anchor.target && anchor.target !== "_self")
-      )
+      ) {
         return;
+      }
+
       const destination = new URL(anchor.href);
+
       if (
         destination.origin !== location.origin ||
         (destination.pathname === location.pathname &&
           destination.search === location.search)
-      )
+      ) {
         return;
+      }
+
       event.preventDefault();
       event.stopPropagation();
       requestAction(() => {
         const base = appBasePath();
+
         const sameApp =
           !base ||
           destination.pathname === base ||
           destination.pathname.startsWith(`${base}/`);
+
         if (sameApp) {
           router.push(
             appPathname(destination.pathname) +
               destination.search +
               destination.hash,
           );
+
           return;
         }
+
         loadDocument(
           destination.pathname + destination.search + destination.hash,
         );
       });
     };
+
     // Capture covers shell links rendered into sheets, flyouts and profile portals.
     document.addEventListener("click", onClick, true);
+
     return () => document.removeEventListener("click", onClick, true);
   }, [requestAction, router]);
 
   useEffect(() => {
-    const originalPush = history.pushState;
-    const originalReplace = history.replaceState;
-    let currentIndex =
-      typeof history.state?.coreShellIndex === "number"
-        ? history.state.coreShellIndex
-        : 0;
+    const originalPush = history.pushState.bind(history);
+    const originalReplace = history.replaceState.bind(history);
+    const initialHistoryState: unknown = history.state;
+
+    let currentIndex = hasCoreShellIndex(initialHistoryState)
+      ? initialHistoryState.coreShellIndex
+      : 0;
+
     let active = true;
     let restoring = false;
     let approved = false;
     let afterRestore: (() => void) | null = null;
-    originalReplace.call(
-      history,
-      { ...history.state, coreShellIndex: currentIndex },
+    originalReplace(
+      isPlainObject(initialHistoryState)
+        ? { ...initialHistoryState, coreShellIndex: currentIndex }
+        : { coreShellIndex: currentIndex },
       "",
     );
-    const pushState: History["pushState"] = function (data, unused, url) {
-      if (!active) return originalPush.call(history, data, unused, url);
-      originalPush.call(
-        history,
-        { ...data, coreShellIndex: ++currentIndex },
+
+    const pushState: History["pushState"] = (data, unused, url) => {
+      if (!active) {
+        originalPush(data, unused, url);
+
+        return;
+      }
+
+      const rawData: unknown = data;
+      const nextIndex = ++currentIndex;
+
+      originalPush(
+        isPlainObject(rawData)
+          ? { ...rawData, coreShellIndex: nextIndex }
+          : { coreShellIndex: nextIndex },
         unused,
         url,
       );
     };
-    const replaceState: History["replaceState"] = function (data, unused, url) {
-      if (!active) return originalReplace.call(history, data, unused, url);
-      originalReplace.call(
-        history,
-        { ...data, coreShellIndex: currentIndex },
+
+    const replaceState: History["replaceState"] = (data, unused, url) => {
+      if (!active) {
+        originalReplace(data, unused, url);
+
+        return;
+      }
+
+      const rawData: unknown = data;
+
+      originalReplace(
+        isPlainObject(rawData)
+          ? { ...rawData, coreShellIndex: currentIndex }
+          : { coreShellIndex: currentIndex },
         unused,
         url,
       );
     };
+
     history.pushState = pushState;
     history.replaceState = replaceState;
+
     const onPopState = (event: PopStateEvent) => {
-      const nextIndex: unknown = event.state?.coreShellIndex;
+      const eventState: unknown = event.state;
+
+      const nextIndex = hasCoreShellIndex(eventState)
+        ? eventState.coreShellIndex
+        : null;
+
       if (restoring) {
         restoring = false;
         event.stopImmediatePropagation();
         afterRestore?.();
         afterRestore = null;
+
         return;
       }
-      if (typeof nextIndex !== "number") return;
+
+      if (nextIndex === null) {
+        return;
+      }
+
       const delta = nextIndex - currentIndex;
+
       if (approved || !dirtyEditors.current.size || delta === 0) {
         approved = false;
         currentIndex = nextIndex;
+
         return;
       }
+
       event.stopImmediatePropagation();
       restoring = true;
       afterRestore = () =>
@@ -212,13 +296,21 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         });
       history.go(-delta);
     };
+
     window.addEventListener("popstate", onPopState, true);
+
     return () => {
       // Next may wrap these methods after this child effect has mounted.
       active = false;
-      if (history.pushState === pushState) history.pushState = originalPush;
-      if (history.replaceState === replaceState)
+
+      if (history.pushState === pushState) {
+        history.pushState = originalPush;
+      }
+
+      if (history.replaceState === replaceState) {
         history.replaceState = originalReplace;
+      }
+
       window.removeEventListener("popstate", onPopState, true);
     };
   }, [requestAction]);
@@ -232,13 +324,16 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
     }),
     [requestAction, registerDirty, fullscreenElement],
   );
+
   return (
     <ShellNavigationContext.Provider value={context}>
       {children}
       <AlertDialog
         open={pending !== null}
         onOpenChange={(open) => {
-          if (!open) setPending(null);
+          if (!open) {
+            setPending(null);
+          }
         }}
       >
         <AlertDialogContent>

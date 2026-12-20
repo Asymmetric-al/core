@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createRef, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   DropdownMenu,
@@ -54,6 +54,7 @@ describe("shared Base UI menu filtering", () => {
     const input = await screen.findByRole("searchbox", {
       name: "Filter actions",
     });
+
     expect(screen.queryByText("Clear")).toBeNull();
     expect(screen.queryByText("No actions found.")).toBeNull();
 
@@ -85,7 +86,7 @@ describe("shared Base UI menu filtering", () => {
     const renderedInputRef = createRef<HTMLInputElement>();
     const listRef = createRef<HTMLDivElement>();
     const renderedListRef = createRef<HTMLDivElement>();
-    const selected = vi.fn();
+    const selected = vi.fn<() => void>();
     render(
       <DropdownMenuFilterProvider>
         <DropdownMenu defaultOpen>
@@ -127,6 +128,7 @@ describe("shared Base UI menu filtering", () => {
     const input = await screen.findByRole("searchbox", {
       name: "Filter actions",
     });
+
     const list = screen.getByRole("menu");
     const action = screen.getByRole("menuitem", { name: "Export report" });
     expect(inputRef.current).toBe(input);
@@ -177,10 +179,16 @@ describe("shared Base UI menu filtering", () => {
                 state.disabled ? "clear-disabled" : "clear-enabled"
               }
               style={(state) => ({ opacity: state.disabled ? 0.5 : 1 })}
-              render={<button ref={renderedClearRef} data-composed="clear" />}
-            >
-              Clear
-            </DropdownMenuClear>
+              render={
+                <button
+                  type="button"
+                  ref={renderedClearRef}
+                  data-composed="clear"
+                >
+                  Clear
+                </button>
+              }
+            />
             <DropdownMenuEmpty
               ref={emptyRef}
               className={() => "caller-empty"}
@@ -202,7 +210,9 @@ describe("shared Base UI menu filtering", () => {
     const input = await screen.findByRole("searchbox", {
       name: "Filter actions",
     });
-    const clear = screen.getByText("Clear") as HTMLButtonElement;
+
+    const clear = screen.getByText("Clear");
+    assert.instanceOf(clear, HTMLButtonElement);
     const empty = await screen.findByRole("status");
     expect(clearRef.current).toBe(clear);
     expect(renderedClearRef.current).toBe(clear);
@@ -225,18 +235,23 @@ describe("shared Base UI menu filtering", () => {
     "supports controlled external filtering and canceling a close reset: %s",
     async (preserveQuery) => {
       const changed = vi.fn();
+
       function ControlledMenu() {
         const [query, setQuery] = useState("");
+
         return (
           <DropdownMenuFilterProvider
             filter={null}
             value={query}
             onValueChange={(value, details) => {
               changed(value, details);
+
               if (preserveQuery && details.reason === "popup-close") {
                 details.cancel();
+
                 return;
               }
+
               setQuery(value);
             }}
           >
@@ -254,12 +269,15 @@ describe("shared Base UI menu filtering", () => {
           </DropdownMenuFilterProvider>
         );
       }
+
       render(<ControlledMenu />);
       const trigger = screen.getByRole("button", { name: "Actions" });
       fireEvent.click(trigger);
+
       const input = await screen.findByRole("searchbox", {
         name: "Filter actions",
       });
+
       fireEvent.change(input, { target: { value: "unmatched query" } });
       expect(input).toHaveProperty("value", "unmatched query");
       expect(
@@ -280,9 +298,12 @@ describe("shared Base UI menu filtering", () => {
         }),
       );
       fireEvent.click(trigger);
-      expect(
-        await screen.findByRole("searchbox", { name: "Filter actions" }),
-      ).toHaveProperty("value", preserveQuery ? "unmatched query" : "");
+      await expect(
+        screen.findByRole("searchbox", { name: "Filter actions" }),
+      ).resolves.toHaveProperty(
+        "value",
+        preserveQuery ? "unmatched query" : "",
+      );
     },
   );
 });

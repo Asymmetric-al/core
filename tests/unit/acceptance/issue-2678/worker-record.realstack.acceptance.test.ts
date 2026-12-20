@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
 import {
@@ -17,20 +17,30 @@ import {
   fixtureSql,
   keepAs,
   migration,
-  type Caller,
+  readPgFailure,
 } from "./harness";
+import type { Caller } from "./harness";
 import { normalizesToNothing } from "../../../../packages/api/src/admin/workers/safety-text";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  readBoolean,
+  readColumn,
+  readRows,
+  readRequiredRow,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const SUFFIX = "_wp5_2r2b1_worker_record";
+
 const COLUMNS = [
   "assignment_id",
   "created_at",
@@ -43,6 +53,7 @@ const COLUMNS = [
   "security_level",
   "security_level_source",
 ];
+
 const FORBIDDEN = [
   "Legal Kestrel",
   "Country Kestrel",
@@ -54,6 +65,7 @@ const FORBIDDEN = [
   "Country Zed",
   "Place Zed",
 ];
+
 const IDENTITY_KEYS = [
   "legal_name",
   "legalName",
@@ -62,13 +74,16 @@ const IDENTITY_KEYS = [
   "precise_location",
   "preciseLocation",
 ];
+
 const COMMITTED = `select to_regprocedure('public.worker_records(uuid)') is not null
    and to_regprocedure('tenant_guard.reveal_worker_identity(uuid,uuid,text)') is not null
    and to_regprocedure('public.reveal_worker_identity(uuid,uuid,text)') is not null
    and coalesce(not has_function_privilege('authenticated', to_regprocedure('public.read_party_restricted(uuid)'), 'EXECUTE'), false)
    and coalesce(not has_column_privilege('service_role', to_regclass('public.parties'), 'security_level', 'UPDATE'), false) as committed`;
+
 const RESTRICT = "tenant_guard.restrict_worker_publication";
 const PART_ONE = "20261125050400_worker_safety_room.sql";
+
 const ALIAS_EDITS = [
   ["  v_after RECORD;\nBEGIN\n", "  v_after RECORD;\n  v_alias TEXT;\nBEGIN\n"],
   [
@@ -84,17 +99,22 @@ const ALIAS_EDITS = [
     "COALESCE(v_alias, p.public_alias)",
   ],
 ] as const;
+
 const NO_CAPABILITY =
   "tenant_guard: the selected assignment does not hold the capability this command requires";
 
 function absent(value: unknown) {
   const text = JSON.stringify(value).toLowerCase();
-  for (const word of FORBIDDEN)
+
+  for (const word of FORBIDDEN) {
     expect(text, `holds ${word}`).not.toContain(word.toLowerCase());
-  for (const key of IDENTITY_KEYS)
+  }
+
+  for (const key of IDENTITY_KEYS) {
     expect(text, `holds the key ${key}`).not.toContain(
       `"${key.toLowerCase()}"`,
     );
+  }
 }
 
 function functionText(text: string, from: number) {
@@ -102,69 +122,58 @@ function functionText(text: string, from: number) {
 }
 
 function downSql(file: string) {
-  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  const lines = readFileSync(file, "utf-8").split(/\r?\n/);
   const start = lines.findIndex((line) => line.startsWith("-- Down "));
-  if (start < 0) throw new Error(`${file} has no Down`);
-  const body: string[] = [];
-  for (const line of lines.slice(start + 1)) {
-    if (line.startsWith("--   ")) body.push(line.slice("--   ".length));
-    else if (line === "--" && body.length) body.push("");
-    else if (body.length) break;
+
+  if (start === -1) {
+    throw new Error(`${file} has no Down`);
   }
+
+  const body: string[] = [];
+
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith("--   ")) {
+      body.push(line.slice("--   ".length));
+    } else if (line === "--" && body.length) {
+      body.push("");
+    } else if (body.length) {
+      break;
+    }
+  }
+
   return body.join("\n");
 }
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2b1: the worker's record, the audited reveal and the narrowed grants (plan lines 984, 1004, 1006; R2B-Q1, R-P7, Q6)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+
     const id = {
       ...fixtureIds(),
-      ...(Object.fromEntries(
-        [
-          "UP",
-          "mP",
-          "UDS",
-          "mDSA",
-          "mDSB",
-          "UOP",
-          "UN",
-          "pU",
-          "wU",
-          "pK",
-          "wK",
-          "pV",
-          "wV",
-          "pZ",
-          "wZ",
-          "pS",
-          "pX",
-          "pY",
-        ].map((k) => [k, randomUUID()]),
-      ) as Record<
-        | "UP"
-        | "mP"
-        | "UDS"
-        | "mDSA"
-        | "mDSB"
-        | "UOP"
-        | "UN"
-        | "pU"
-        | "wU"
-        | "pK"
-        | "wK"
-        | "pV"
-        | "wV"
-        | "pZ"
-        | "wZ"
-        | "pS"
-        | "pX"
-        | "pY",
-        string
-      >),
+      UP: randomUUID(),
+      mP: randomUUID(),
+      UDS: randomUUID(),
+      mDSA: randomUUID(),
+      mDSB: randomUUID(),
+      UOP: randomUUID(),
+      UN: randomUUID(),
+      pU: randomUUID(),
+      wU: randomUUID(),
+      pK: randomUUID(),
+      wK: randomUUID(),
+      pV: randomUUID(),
+      wV: randomUUID(),
+      pZ: randomUUID(),
+      wZ: randomUUID(),
+      pS: randomUUID(),
+      pX: randomUUID(),
+      pY: randomUUID(),
     };
+
     const run = asRole(db, id);
     const keep = keepAs(db, id);
+
     const callerOf = (
       user: keyof typeof id,
       membership: keyof typeof id,
@@ -176,38 +185,45 @@ describe.skipIf(!ADMIN_URL)(
         "x-asym-assignment": id[membership],
       },
     });
+
     const admin = caller(id, "US", "mS", "TA");
     const plain = callerOf("UP", "mP", "TA");
     const adminB = caller(id, "UBS", "mBS", "TB");
+
     const adminBforgedA = {
       sub: "UBS",
       headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mBS },
     };
+
     const dualA = callerOf("UDS", "mDSA", "TA");
     const dualB = callerOf("UDS", "mDSB", "TB");
     const donor = caller(id, "UDA", "mDA", "TA");
     const missionary = caller(id, "UM", "mM", "TA");
     const nobody = { sub: "UN", headers: { "x-asym-tenant": id.TA } };
+
     const operator = {
       sub: "UOP",
       aal: "aal2",
       headers: { "x-asym-tenant": id.TA },
     };
+
     const records = (who: Caller, arg = "") =>
       run("authenticated", who, `select * from public.worker_records(${arg})`);
+
     const reveal = (who: Caller, party: string, reason: string) =>
       keep(
         "authenticated",
         who,
         `select public.reveal_worker_identity('${id.TA}', '${party}', '${reason.replaceAll("'", "''")}') as r`,
       );
+
     const audits = async (party: string) =>
       (
-        await db.query(
+        await db.query<{ action: string; details: unknown }>(
           "select action, details from public.audit_logs where resource_type = 'party' and resource_id = $1 order by created_at, id",
           [party],
         )
-      ).rows as { action: string; details: Record<string, unknown> }[];
+      ).rows;
 
     beforeAll(async () => {
       await db.connect();
@@ -269,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.pK, id.pV, id.pZ, id.TA, id.TB],
       );
     });
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -277,14 +294,19 @@ describe.skipIf(!ADMIN_URL)(
     it("worker_records gives an administrator the organization's workers with exactly the ten columns, whether a legal identity is recorded, and no legal name; with no argument as with NULL, and one worker by assignment (red: 42883)", async () => {
       const all = await records(admin);
       expect(all.code, all.message).toBeNull();
+
       const byAssignment = Object.fromEntries(
-        all.rows.map((row) => [row.assignment_id as string, row]),
+        all.rows.map((row) => [readText(row.assignment_id), row]),
       );
+
       expect(Object.keys(byAssignment).sort()).toEqual(
         [id.mA, id.m2, id.wU, id.wK, id.wV].sort(),
       );
-      for (const row of all.rows)
+
+      for (const row of all.rows) {
         expect(Object.keys(row).sort()).toEqual(COLUMNS);
+      }
+
       expect(byAssignment[id.wK]).toMatchObject({
         party_id: id.pK,
         display_name: "Worker Kestrel",
@@ -315,29 +337,42 @@ describe.skipIf(!ADMIN_URL)(
     it("plain staff read the same workers with has_legal_identity NULL on every row, recorded identity included (R-P7)", async () => {
       const all = await records(plain);
       expect(all.code, all.message).toBeNull();
-      expect(all.rows.map((row) => row.assignment_id).sort()).toEqual(
+      expect(all.rows.map((row) => readText(row.assignment_id)).sort()).toEqual(
         [id.mA, id.m2, id.wU, id.wK, id.wV].sort(),
       );
-      for (const row of all.rows) expect(row.has_legal_identity).toBeNull();
+
+      for (const row of all.rows) {
+        expect(row.has_legal_identity).toBeNull();
+      }
+
       absent(all.rows);
     });
 
     it("another organization's administrator, with its own header or a forged one, gets none of the organization's workers; a person with staff rows in both gets each organization's under its own header, never both", async () => {
       const b = await records(adminB);
       expect(b.code, b.message).toBeNull();
-      expect(b.rows.map((row) => row.assignment_id).sort()).toEqual(
+      expect(b.rows.map((row) => readText(row.assignment_id)).sort()).toEqual(
         [id.mB, id.wZ].sort(),
       );
       expect(b.rows.find((row) => row.assignment_id === id.wZ)).toMatchObject({
         has_legal_identity: true,
       });
       expect((await records(adminBforgedA)).rows).toEqual([]);
-      const inA = (await records(dualA)).rows.map((r) => r.assignment_id);
-      const inB = (await records(dualB)).rows.map((r) => r.assignment_id);
+
+      const inA = (await records(dualA)).rows.map((r) =>
+        readText(r.assignment_id),
+      );
+
+      const inB = (await records(dualB)).rows.map((r) =>
+        readText(r.assignment_id),
+      );
+
       expect(inA.sort()).toEqual([id.mA, id.m2, id.wU, id.wK, id.wV].sort());
       expect(inB.sort()).toEqual([id.mB, id.wZ].sort());
-      for (const row of [...(await records(dualA)).rows])
+
+      for (const row of (await records(dualA)).rows) {
         expect(row.has_legal_identity).toBeNull();
+      }
     });
 
     it("a donor, a missionary, a person with no membership, a platform operator and the staff of a suspended organization get no worker; anon and service_role may not execute it", async () => {
@@ -346,7 +381,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(result.code, result.message).toBeNull();
         expect(result.rows).toEqual([]);
       }
+
       await db.query("savepoint suspended");
+
       try {
         await db.query(
           "update public.tenants set status = 'suspended' where id = $1",
@@ -357,6 +394,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("rollback to savepoint suspended");
       }
+
       for (const fn of [
         "public.worker_records(uuid)",
         "public.reveal_worker_identity(uuid,uuid,text)",
@@ -366,6 +404,7 @@ describe.skipIf(!ADMIN_URL)(
           "select has_function_privilege('anon', $1::regprocedure, 'EXECUTE') as anon, has_function_privilege('service_role', $1::regprocedure, 'EXECUTE') as service, has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') as signed_in",
           [fn],
         );
+
         expect(grants.rows[0], fn).toEqual({
           anon: false,
           service: false,
@@ -376,11 +415,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the reveal gives an administrator K's legal name, country and location and writes exactly one worker_identity_revealed row whose details hold the reason and the assignment and no identity value (R2B-Q1)", async () => {
       await db.query("savepoint s");
+
       try {
         const before = await audits(id.pK);
-        const result = await reveal(admin, id.pK, "  Field visit\u00a0check ");
+        const result = await reveal(admin, id.pK, "  Field visit\u00A0check ");
         expect(result.code, result.message).toBeNull();
-        expect(result.rows[0]!.r).toEqual({
+        expect(readColumn(result.rows[0], "r")).toEqual({
           party_id: id.pK,
           legal_name: "Legal Kestrel",
           real_country: "Country Kestrel",
@@ -388,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const after = await audits(id.pK);
         expect(after.length - before.length).toBe(1);
-        const row = after.at(-1)!;
+        const row = readRequiredRow(after.at(-1));
         expect(row.action).toBe("worker_identity_revealed");
         expect(row.details).toEqual({
           reason: "Field visit check",
@@ -402,16 +442,21 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the reveal refuses plain staff, a missing or another organization's header, a blank or invisible reason, another organization's worker, a worker with no identity, a suspended organization and a revoked administrator, each with no audit row", async () => {
       await db.query("savepoint s");
+
       try {
         const count = async () =>
           Number(
-            (
-              await db.query(
-                "select count(*) as n from public.audit_logs where action = 'worker_identity_revealed' and tenant_id = any($1::uuid[])",
-                [[id.TA, id.TB]],
-              )
-            ).rows[0].n,
+            readColumn(
+              (
+                await db.query(
+                  "select count(*) as n from public.audit_logs where action = 'worker_identity_revealed' and tenant_id = any($1::uuid[])",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
           );
+
         const start = await count();
         const plainRefusal = await reveal(plain, id.pK, "check");
         expect(plainRefusal).toMatchObject({
@@ -439,16 +484,19 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).code,
         ).toBe("42501");
-        for (const reason of ["", "   ", "\u200b ", "\u00a0\u2003"])
-          expect(await reveal(admin, id.pK, reason)).toMatchObject({
+
+        for (const reason of ["", "   ", "\u200B ", "\u00A0\u2003"]) {
+          await expect(reveal(admin, id.pK, reason)).resolves.toMatchObject({
             code: "22023",
             message: "A reason is required",
           });
-        expect(await reveal(admin, id.pZ, "check")).toMatchObject({
+        }
+
+        await expect(reveal(admin, id.pZ, "check")).resolves.toMatchObject({
           code: "P0002",
           message: "No Party with that id in this organization",
         });
-        expect(await reveal(admin, id.pU, "check")).toMatchObject({
+        await expect(reveal(admin, id.pU, "check")).resolves.toMatchObject({
           code: "P0002",
           message: "No private identity for that worker",
         });
@@ -464,7 +512,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.mS],
         );
         expect((await reveal(admin, id.pK, "check")).code).toBe("42501");
-        expect(await count()).toBe(start);
+        await expect(count()).resolves.toBe(start);
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -472,18 +520,23 @@ describe.skipIf(!ADMIN_URL)(
 
     it("read_party_restricted has no signed-in grantee: every caller, the administrator included, is refused (R2B-Q1)", async () => {
       expect(
-        (
-          await db.query(
-            "select has_function_privilege('authenticated', 'public.read_party_restricted(uuid)', 'EXECUTE') as x",
-          )
-        ).rows[0].x,
+        readColumn(
+          (
+            await db.query(
+              "select has_function_privilege('authenticated', 'public.read_party_restricted(uuid)', 'EXECUTE') as x",
+            )
+          ).rows[0],
+          "x",
+        ),
       ).toBe(false);
+
       for (const who of [admin, plain, adminB, donor]) {
         const result = await run(
           "authenticated",
           who,
           `select * from public.read_party_restricted('${id.pK}')`,
         );
+
         expect(result).toMatchObject({
           code: "42501",
           message: "permission denied for function read_party_restricted",
@@ -494,12 +547,15 @@ describe.skipIf(!ADMIN_URL)(
     it("Q6 (D-18, AL-2678 r5b: the fill trigger is dropped and party_id is NOT NULL; service_role names party_id through public.donor_party_for_insert, a postgres-owned definer): the service key may not write a Party's level, its source, the alias or do-not-publish, by INSERT or UPDATE; it inserts the other columns and updates the display name; a donor row inserted under the service key still gets its Party through the Party writer", async () => {
       const asService = async (sql: string, params: unknown[] = []) => {
         await db.query("savepoint q6");
+
         try {
           await db.query("set local role service_role");
           const r = await db.query(sql, params);
+
           return { code: null as string | null, message: "", rows: r.rows };
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = readPgFailure(error);
+
           return {
             code: err.code ?? "?",
             message: err.message ?? "",
@@ -509,39 +565,41 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("rollback to savepoint q6");
         }
       };
+
       for (const [column, value] of [
         ["security_level", "'sensitive'"],
         ["security_level_source", "'manual'"],
         ["public_alias", "'Other'"],
         ["do_not_publish", "true"],
       ] as const) {
-        expect(
-          await asService(
+        await expect(
+          asService(
             `update public.parties set ${column} = ${value} where id = $1`,
             [id.pK],
           ),
           `UPDATE ${column}`,
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table parties",
         });
-        expect(
-          await asService(
+        await expect(
+          asService(
             `insert into public.parties (tenant_id, display_name, ${column}) values ($1, 'Q6', ${value})`,
             [id.TA],
           ),
           `INSERT ${column}`,
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table parties",
         });
       }
-      expect(
-        await asService(
+
+      await expect(
+        asService(
           "insert into public.parties (id, tenant_id, display_name, import_batch_id, created_at, updated_at) values ($1, $2, 'Q6', null, now(), now()) returning security_level, security_level_source",
           [randomUUID(), id.TA],
         ),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         code: null,
         rows: [
           {
@@ -550,14 +608,15 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
-      expect(
-        await asService(
+      await expect(
+        asService(
           "update public.parties set display_name = 'Worker Kestrel Renamed', updated_at = now() where id = $1",
           [id.pK],
         ),
-      ).toMatchObject({ code: null });
+      ).resolves.toMatchObject({ code: null });
       const donorId = randomUUID();
       await db.query("savepoint q6donor");
+
       try {
         await db.query("grant insert on table public.donors to service_role");
         await db.query("set local role service_role");
@@ -577,12 +636,16 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("rollback to savepoint q6donor");
       }
+
       expect(
-        (
-          await db.query(
-            "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
-          )
-        ).rows[0].oid,
+        readColumn(
+          (
+            await db.query(
+              "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+            )
+          ).rows[0],
+          "oid",
+        ),
       ).toBeNull();
       expect(
         (
@@ -595,6 +658,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const sqlText = (value: string | null) =>
       value === null ? "null" : `'${value.replaceAll("'", "''")}'`;
+
     const restrictDirect = (
       party: string,
       level: string | null,
@@ -607,21 +671,27 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select tenant_guard.restrict_worker_publication('${id.TA}', '${party}', ${sqlText(level)}, ${sqlText(alias)}, ${doNotPublish === null ? "null" : String(doNotPublish)}, ${sqlText(reason)}) as r`,
       );
+
     const liftDirect = (party: string, level: string | null, clear: boolean) =>
       keep(
         "authenticated",
         admin,
         `select tenant_guard.lift_worker_restriction('${id.TA}', '${party}', ${sqlText(level)}, ${String(clear)}, 'reset') as r`,
       );
+
     const partyRow = async (party: string) =>
-      (
-        await db.query(
-          "select security_level, public_alias, do_not_publish from public.parties where id = $1",
-          [party],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await db.query(
+            "select security_level, public_alias, do_not_publish from public.parties where id = $1",
+            [party],
+          )
+        ).rows,
+      )[0];
+
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint s");
+
       try {
         await body();
       } finally {
@@ -633,12 +703,15 @@ describe.skipIf(!ADMIN_URL)(
       for (const alias of BLANK_ALIASES) {
         expect(normalizesToNothing(alias), codePoints(alias)).toBe(true);
         expect(
-          (
-            await db.query(
-              "select private.normalize_safety_text($1) is null as blank",
-              [alias],
-            )
-          ).rows[0].blank,
+          readColumn(
+            (
+              await db.query(
+                "select private.normalize_safety_text($1) is null as blank",
+                [alias],
+              )
+            ).rows[0],
+            "blank",
+          ),
           codePoints(alias),
         ).toBe(true);
       }
@@ -650,7 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           const label = codePoints(alias);
           const raised = await restrictDirect(id.pS, "sensitive", alias, null);
           expect(raised.code, `${label}: ${raised.message}`).toBeNull();
-          expect(await partyRow(id.pS), label).toEqual({
+          await expect(partyRow(id.pS), label).resolves.toEqual({
             security_level: "sensitive",
             public_alias: "Ash",
             do_not_publish: false,
@@ -669,7 +742,7 @@ describe.skipIf(!ADMIN_URL)(
             { code: nothing.code, message: nothing.message },
             label,
           ).toEqual({ code: "22023", message: "Nothing to change" });
-          expect(await partyRow(id.pS), label).toEqual({
+          await expect(partyRow(id.pS), label).resolves.toEqual({
             security_level: "standard",
             public_alias: "Ash",
             do_not_publish: false,
@@ -683,7 +756,7 @@ describe.skipIf(!ADMIN_URL)(
           const label = codePoints(alias);
           const kept = await restrictDirect(id.pX, null, alias, true);
           expect(kept.code, `${label}: ${kept.message}`).toBeNull();
-          expect(await partyRow(id.pX), label).toEqual({
+          await expect(partyRow(id.pX), label).resolves.toEqual({
             security_level: "restricted",
             public_alias: "Elm",
             do_not_publish: true,
@@ -697,7 +770,7 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const real = await restrictDirect(id.pY, null, REAL_ALIAS, null);
         expect(real.code, real.message).toBeNull();
-        expect(await partyRow(id.pY)).toEqual({
+        await expect(partyRow(id.pY)).resolves.toEqual({
           security_level: "standard",
           public_alias: "Oak Two",
           do_not_publish: false,
@@ -714,17 +787,19 @@ describe.skipIf(!ADMIN_URL)(
             null,
             "audit (e)",
           );
+
           expect(raised.code, raised.message).toBeNull();
           const lowered = await liftDirect(id.pS, "standard", false);
           expect(lowered.code, lowered.message).toBeNull();
         }
+
         expect(
           (
             await db.query(
               "select details->'alias_changed' as changed from public.audit_logs where resource_id = $1 and action = 'worker_publication_restricted' and details->>'reason' = 'audit (e)' order by created_at, id",
               [id.pS],
             )
-          ).rows.map((r) => r.changed as boolean),
+          ).rows.map((r) => readBoolean(readColumn(r, "changed"))),
         ).toEqual(BLANK_ALIASES.map(() => false));
       }));
   },
@@ -734,13 +809,15 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2b1, the migration on a scratch database: the committed check, a second run and the Down",
   () => {
     const name = `acc2678r2b1_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let file = "";
+
     const psql = (target: string) => {
       const { connection, env } = psqlConnection(url);
+
       return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
@@ -755,13 +832,14 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", env, timeout: 120_000 },
+        { encoding: "utf-8", env, timeout: 120_000 },
       );
     };
-    const committed = async () =>
-      (await db.query(COMMITTED)).rows[0].committed as boolean;
 
-    beforeAll(async () => {
+    const committed = async () =>
+      readBoolean(readColumn((await db.query(COMMITTED)).rows[0], "committed"));
+
+    async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
       const version = path.basename(file).slice(0, 14);
       const target = new URL(ADMIN_URL);
@@ -770,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
       await admin.connect();
       await admin.query(`create database ${name} template template0`);
       created = true;
+
       for (const step of [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...readdirSync(MIG)
@@ -783,16 +862,21 @@ describe.skipIf(!ADMIN_URL)(
           `replay stopped at ${step}: ${result.stderr}`,
         ).toBe(0);
       }
-      db = new pg.Client({ connectionString: url });
+
+      db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
         await db?.end();
       } finally {
         try {
-          if (created) await admin.query(`drop database ${name} with (force)`);
+          if (created) {
+            await admin.query(`drop database ${name} with (force)`);
+          }
         } finally {
           await admin.end();
         }
@@ -801,18 +885,19 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the committed check is false before the file and true after; a second run stops at its first CREATE FUNCTION (42723) and changes nothing; the Down, as the header writes it, returns the catalog to the chain without the file, column privileges included", async () => {
       const base = captureFingerprint({ databaseUrl: url });
-      expect(await committed(), "before the file").toBe(false);
+      await expect(committed(), "before the file").resolves.toBe(false);
 
       const first = psql(file);
       expect(first.status, first.stderr).toBe(0);
-      expect(await committed(), "after the file").toBe(true);
+      await expect(committed(), "after the file").resolves.toBe(true);
       const applied = captureFingerprint({ databaseUrl: url });
       expect(diffFingerprints(base, applied)).toMatchObject({ equal: false });
 
-      const again = await db.query(readFileSync(file, "utf8")).then(
-        () => null,
-        (e: { code?: string; message?: string }) => e,
-      );
+      const again = await db
+        .query(readFileSync(file, "utf-8"))
+        .then(() => null)
+        .catch((error: unknown) => error);
+
       await db.query("rollback");
       expect(again).toMatchObject({
         code: "42723",
@@ -824,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ equal: true });
 
       await db.query(downSql(file));
-      expect(await committed(), "after the Down").toBe(false);
+      await expect(committed(), "after the Down").resolves.toBe(false);
       expect(
         diffFingerprints(base, captureFingerprint({ databaseUrl: url })),
       ).toMatchObject({
@@ -836,20 +921,25 @@ describe.skipIf(!ADMIN_URL)(
     }, 300_000);
 
     it("A1 (r2b1 last round): the file replaces tenant_guard.restrict_worker_publication with part 1's text and exactly the alias edits, restating part 1's grants; owner, security, search_path, comment and grants stay; tenant_guard is left with CREATE on no schema; the Down, as the header writes it, restores part 1's definition byte for byte", async () => {
-      const partOne = readFileSync(`${MIG}/${PART_ONE}`, "utf8");
+      const partOne = readFileSync(`${MIG}/${PART_ONE}`, "utf-8");
+
       const written = functionText(
         partOne,
         partOne.indexOf(`CREATE FUNCTION ${RESTRICT}(`),
       ).replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+
       let expected = written;
+
       for (const [from, to] of ALIAS_EDITS) {
         expect(expected.split(from).length - 1, from).toBe(1);
         expected = expected.replace(from, to);
       }
-      const text = readFileSync(file, "utf8");
+
+      const text = readFileSync(file, "utf-8");
       const at = text.indexOf(`\nCREATE OR REPLACE FUNCTION ${RESTRICT}(`);
       expect(at, "the file replaces the function").toBeGreaterThan(-1);
       expect(functionText(text, at + 1)).toBe(expected);
+
       for (const line of [
         `REVOKE ALL ON FUNCTION ${RESTRICT}(UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT) FROM PUBLIC, anon, authenticated, service_role;`,
         `GRANT EXECUTE ON FUNCTION ${RESTRICT}(UUID, UUID, TEXT, TEXT, BOOLEAN, TEXT) TO authenticated;`,
@@ -857,26 +947,31 @@ describe.skipIf(!ADMIN_URL)(
         expect(partOne).toContain(line);
         expect(text.slice(text.indexOf("\nBEGIN;"))).toContain(line);
       }
+
       const down = downSql(file);
       const downAt = down.indexOf(`CREATE OR REPLACE FUNCTION ${RESTRICT}(`);
       expect(downAt, "the Down restores the function").toBeGreaterThan(-1);
       expect(functionText(down, downAt)).toBe(written);
 
       const catalog = async () =>
-        (
-          await db.query(
-            `select pg_get_functiondef(p.oid) as def, pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.proconfig,
+        readRow(
+          (
+            await db.query(
+              `select pg_get_functiondef(p.oid) as def, pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.proconfig,
                     p.proacl::text[] as acl, obj_description(p.oid, 'pg_proc') as comment
                from pg_proc as p where p.oid = '${RESTRICT}(uuid,uuid,text,text,boolean,text)'::regprocedure`,
-          )
-        ).rows[0] as Record<string, unknown>;
+            )
+          ).rows[0],
+        );
+
       const schemasWithCreate = async () =>
         (
-          await db.query(
+          await db.query<{ nspname: string }>(
             "select n.nspname from pg_namespace as n where has_schema_privilege('tenant_guard', n.oid, 'CREATE') order by 1",
           )
         ).rows;
-      expect(await committed(), "before the file").toBe(false);
+
+      await expect(committed(), "before the file").resolves.toBe(false);
       const base = await catalog();
       expect(base.owner).toBe("tenant_guard");
       const createBase = await schemasWithCreate();
@@ -890,12 +985,12 @@ describe.skipIf(!ADMIN_URL)(
         "v_alias := private.normalize_safety_text(p_public_alias);",
       );
       expect({ ...after, def: null }).toEqual({ ...base, def: null });
-      expect(await schemasWithCreate()).toEqual(createBase);
+      await expect(schemasWithCreate()).resolves.toEqual(createBase);
 
       await db.query(down);
-      expect(await committed(), "after the Down").toBe(false);
-      expect(await catalog()).toEqual(base);
-      expect(await schemasWithCreate()).toEqual(createBase);
+      await expect(committed(), "after the Down").resolves.toBe(false);
+      await expect(catalog()).resolves.toEqual(base);
+      await expect(schemasWithCreate()).resolves.toEqual(createBase);
     }, 300_000);
   },
 );

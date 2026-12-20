@@ -13,6 +13,7 @@ import {
   loadEveLaunchManifest,
 } from "./store";
 import { commandClient } from "../../posts/command-client";
+import { isString } from "../value-guards";
 
 import type {
   EveLaunchCanaryId,
@@ -24,18 +25,24 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
+import type {
+  Database,
+  RpcClient,
+  RpcFunctionName,
+} from "@asym/database/types";
 
 const reviewResultSchema = z.object({
   createdAt: z.string(),
   decision: z.enum(["approved", "rejected"]),
-  manifestId: z.string().uuid(),
-  reviewerProfileId: z.string().uuid(),
+  manifestId: z.uuid(),
+  reviewerProfileId: z.uuid(),
   reviewerRole: z.enum(["release", "security"]),
   summary: z.string(),
 });
 
 const activationResultSchema = z.object({
-  launchId: z.string().uuid(),
+  launchId: z.uuid(),
   stateVersion: z.number().int().positive(),
 });
 
@@ -43,13 +50,18 @@ const stateVersionResultSchema = z.object({
   stateVersion: z.number().int().positive(),
 });
 
-async function command(
+async function command<FnName extends RpcFunctionName>(
   sessionClient: RequestSessionClient,
-  fn: string,
-  args: Record<string, unknown>,
-): Promise<unknown> {
-  const { data, error } = await commandClient(sessionClient).rpc(fn, args);
-  if (error) launchRefusal(error);
+  fn: FnName,
+  args: Database["public"]["Functions"][FnName]["Args"],
+): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
+  const functions: RpcClient = commandClient(sessionClient);
+  const { data, error } = await functions.rpc(fn, args);
+
+  if (error) {
+    launchRefusal(error);
+  }
+
   return data;
 }
 
@@ -58,7 +70,8 @@ export async function createEveLaunchManifest(input: {
   sessionClient: RequestSessionClient;
 }): Promise<EveLaunchManifestRecord> {
   const normalized = normalizeEveLaunchManifest(input.document);
-  return createEveLaunchManifestRecord({
+
+  return await createEveLaunchManifestRecord({
     contentHash: hashEveLaunchManifest(normalized),
     document: normalized,
     sessionClient: input.sessionClient,
@@ -81,6 +94,7 @@ export async function grantEveLaunchPermission(input: {
       "Only a platform owner may grant Eve launch permissions.",
     );
   }
+
   await command(input.sessionClient, "grant_eve_launch_permission", {
     p_profile_id: input.profileId,
     p_permission: input.permission,
@@ -107,6 +121,7 @@ export async function reviewEveLaunchManifest(input: {
       p_summary: input.summary,
     },
   );
+
   return reviewResultSchema.parse(data);
 }
 
@@ -122,35 +137,45 @@ export async function activateEveLaunchManifest(input: {
     sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
+
   if (!governance || governance.stateVersion !== input.expectedStateVersion) {
     throw new ApiHttpError(
       409,
       "Eve governance state changed. Refresh before activation.",
     );
   }
+
   const activeModelPolicy = await loadActiveEveModelPolicyBinding({
     sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
+
   const runtimeTarget = resolveEveLaunchRuntimeTarget({
     activeModelPolicy,
     governanceStateVersion: governance.stateVersion,
   });
+
   if (!runtimeTarget) {
     throw new ApiHttpError(
       503,
       "The deployed Eve launch target is not completely configured.",
     );
   }
+
   const manifest = await loadEveLaunchManifest({
     manifestId: input.manifestId,
     sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
-  if (!manifest) throw new ApiHttpError(404, "Launch manifest was not found.");
+
+  if (!manifest) {
+    throw new ApiHttpError(404, "Launch manifest was not found.");
+  }
+
   const evaluation = evaluateEveLaunchReadiness({
     document: manifest.document,
   });
+
   if (
     !evaluation.ready ||
     manifest.status !== "ready" ||
@@ -162,21 +187,29 @@ export async function activateEveLaunchManifest(input: {
       "The exact deployed Eve target does not have current passing readiness.",
     );
   }
+
   const attestation = await input.attestationClient.rpc(
     "attest_eve_launch_runtime",
     {
       p_tenant_id: input.auth.tenantId,
       p_manifest_id: input.manifestId,
       p_operator_id: input.auth.userId,
-      p_target: runtimeTarget,
+      p_target: toJsonObject(runtimeTarget),
     },
   );
-  if (attestation.error || typeof attestation.data !== "string") {
-    if (attestation.error && "code" in attestation.error) {
+
+  if (attestation.error) {
+    if ("code" in attestation.error) {
       launchRefusal(attestation.error);
     }
+
     throw new Error("eve_launch_runtime_attestation_failed");
   }
+
+  if (!isString(attestation.data)) {
+    throw new Error("eve_launch_runtime_attestation_failed");
+  }
+
   const data = await command(
     input.sessionClient,
     "activate_eve_launch_manifest",
@@ -188,6 +221,7 @@ export async function activateEveLaunchManifest(input: {
       p_justification: input.justification,
     },
   );
+
   return activationResultSchema.parse(data);
 }
 
@@ -200,6 +234,7 @@ export async function engageEveEmergencyOff(input: {
     p_expected_state_version: input.expectedStateVersion,
     p_reason: input.reason,
   });
+
   return stateVersionResultSchema.parse(data);
 }
 
@@ -214,6 +249,7 @@ export async function setEveReleaseControl(input: {
     p_expected_state_version: input.expectedStateVersion,
     p_reason: input.reason,
   });
+
   return stateVersionResultSchema.parse(data);
 }
 

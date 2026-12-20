@@ -12,8 +12,8 @@ import {
   getSupportTicket,
   listSupportTickets,
   listSupportContacts,
-  type SupportSupabaseClient,
 } from "./service";
+import type { SupportSupabaseClient } from "./service";
 
 import type {
   SupportContact,
@@ -38,65 +38,97 @@ export interface SupportTicketDetailReadModel {
   ticket: SupportTicket | null;
 }
 
-async function getSupportLoaderContext(): Promise<SupportLoaderContext> {
-  const auth = await getAuthContext();
-  requireCapability(auth, "admin.dashboard.access");
-  const supabase = await createClient(requestScopeOf(auth));
+const supportServices = {
+  getAuthContext,
+  createClient,
+  getSupportSummary,
+  getSupportMetadata,
+  getSupportTicket,
+  listSupportContacts,
+  listSupportTickets,
+};
+
+export function createSupportLoaders(services = supportServices) {
+  async function getSupportLoaderContext(): Promise<SupportLoaderContext> {
+    const auth = await services.getAuthContext();
+    requireCapability(auth, "admin.dashboard.access");
+    const supabase = await services.createClient(requestScopeOf(auth));
+
+    return {
+      supabase,
+      tenantId: auth.tenantId,
+    };
+  }
+
+  async function loadSupportHubReadModel(): Promise<SupportHubReadModel> {
+    const { supabase, tenantId } = await getSupportLoaderContext();
+
+    return await services.getSupportSummary(supabase, tenantId);
+  }
+
+  async function loadSupportTicketList(
+    searchParams: URLSearchParams,
+  ): Promise<SupportHubReadModel> {
+    const { supabase, tenantId } = await getSupportLoaderContext();
+    const params = parseSupportTicketListParams(searchParams);
+
+    const [model, tickets] = await Promise.all([
+      services.getSupportMetadata(supabase, tenantId),
+      services.listSupportTickets(supabase, tenantId, params),
+    ]);
+
+    return {
+      ...model,
+      tickets,
+    };
+  }
+
+  async function loadSupportTicketDetail(
+    id: string,
+  ): Promise<SupportTicketDetailReadModel> {
+    const { supabase, tenantId } = await getSupportLoaderContext();
+
+    const [model, ticket] = await Promise.all([
+      services.getSupportMetadata(supabase, tenantId),
+      services.getSupportTicket(supabase, tenantId, id),
+    ]);
+
+    return {
+      contacts: model.contacts,
+      generatedAt: model.generatedAt,
+      knowledge: model.knowledge,
+      macros: model.macros,
+      queues: model.queues,
+      ticket,
+    };
+  }
+
+  async function loadSupportContacts(): Promise<SupportContact[]> {
+    const { supabase, tenantId } = await getSupportLoaderContext();
+
+    return await services.listSupportContacts(supabase, tenantId);
+  }
+
+  async function loadSupportTicketIntake() {
+    const { supabase, tenantId } = await getSupportLoaderContext();
+    const model = await services.getSupportMetadata(supabase, tenantId);
+
+    return { contacts: model.contacts, queues: model.queues };
+  }
 
   return {
-    supabase,
-    tenantId: auth.tenantId,
+    loadSupportHubReadModel,
+    loadSupportTicketList,
+    loadSupportTicketDetail,
+    loadSupportContacts,
+    loadSupportTicketIntake,
   };
 }
 
-export async function loadSupportHubReadModel(): Promise<SupportHubReadModel> {
-  const { supabase, tenantId } = await getSupportLoaderContext();
-
-  return getSupportSummary(supabase, tenantId);
-}
-
-export async function loadSupportTicketList(
-  searchParams: URLSearchParams,
-): Promise<SupportHubReadModel> {
-  const { supabase, tenantId } = await getSupportLoaderContext();
-  const params = parseSupportTicketListParams(searchParams);
-  const [model, tickets] = await Promise.all([
-    getSupportMetadata(supabase, tenantId),
-    listSupportTickets(supabase, tenantId, params),
-  ]);
-
-  return {
-    ...model,
-    tickets,
-  };
-}
-
-export async function loadSupportTicketDetail(
-  id: string,
-): Promise<SupportTicketDetailReadModel> {
-  const { supabase, tenantId } = await getSupportLoaderContext();
-  const [model, ticket] = await Promise.all([
-    getSupportMetadata(supabase, tenantId),
-    getSupportTicket(supabase, tenantId, id),
-  ]);
-
-  return {
-    contacts: model.contacts,
-    generatedAt: model.generatedAt,
-    knowledge: model.knowledge,
-    macros: model.macros,
-    queues: model.queues,
-    ticket,
-  };
-}
-
-export async function loadSupportContacts(): Promise<SupportContact[]> {
-  const { supabase, tenantId } = await getSupportLoaderContext();
-  return listSupportContacts(supabase, tenantId);
-}
-
-export async function loadSupportTicketIntake() {
-  const { supabase, tenantId } = await getSupportLoaderContext();
-  const model = await getSupportMetadata(supabase, tenantId);
-  return { contacts: model.contacts, queues: model.queues };
-}
+export const {
+  loadSupportHubReadModel,
+  loadSupportTicketList,
+  loadSupportTicketDetail,
+  loadSupportContacts,
+  loadSupportTicketIntake,
+} = createSupportLoaders();

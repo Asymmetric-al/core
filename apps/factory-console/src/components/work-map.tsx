@@ -51,12 +51,16 @@ const STATE_WORD: Record<StepState, string> = {
 
 function laneTitle(lane: Lane) {
   const route = lane.issue.run?.route ?? lane.issue.route;
+
   return `#${lane.issue.issue} · round ${lane.issue.round} · ${route ?? "no"} route`;
 }
 
 /** Why a lane with a run has no node states, or null when it has them. */
 function missingDetail(lane: Lane, engineReason: string | null) {
-  if (!lane.runId || lane.detail) return null;
+  if (!lane.runId || lane.detail) {
+    return null;
+  }
+
   return (
     lane.detailError ??
     engineReason ??
@@ -66,7 +70,11 @@ function missingDetail(lane: Lane, engineReason: string | null) {
 
 function modelText(role: StepRole) {
   const model = role.timing?.model;
-  if (!model) return "model not reported";
+
+  if (!model) {
+    return "model not reported";
+  }
+
   return role.timing?.effort
     ? `model ${model} · effort ${role.timing.effort}`
     : `model ${model}`;
@@ -77,75 +85,26 @@ function ReadAgain() {
   const { scope } = useConsole();
   const client = useQueryClient();
   const fetching = useIsFetching({ queryKey: [scope, "snapshot"] }) > 0;
+
   return (
     <div>
       <Button
         size="sm"
         variant="outline"
         disabled={fetching}
-        onClick={() =>
-          void client.refetchQueries({
-            queryKey: [scope, "snapshot"],
-            type: "active",
-          })
-        }
+        onClick={() => {
+          client
+            .refetchQueries({
+              queryKey: [scope, "snapshot"],
+              type: "active",
+            })
+            .catch(globalThis.reportError);
+        }}
       >
         <RefreshCw aria-hidden="true" />
         Read the factory again
       </Button>
     </div>
-  );
-}
-
-export function WorkMap({ loading }: { loading: boolean }) {
-  const { snapshot } = useConsole();
-  const [view, setView] = useState<View>("lanes");
-  return (
-    <Panel
-      title="Live work map"
-      description="Issues with a live or pending round, one lane each. Step states come only from the engine's node states for the issue's live round run; nothing is inferred from the work item."
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ToggleGroup
-          aria-label="Work map view"
-          variant="outline"
-          size="sm"
-          value={[view]}
-          onValueChange={(next) => {
-            const chosen = next[0];
-            if (chosen === "lanes" || chosen === "list") setView(chosen);
-          }}
-        >
-          <ToggleGroupItem value="lanes">
-            <LayoutGrid aria-hidden="true" />
-            Lanes
-          </ToggleGroupItem>
-          <ToggleGroupItem value="list">
-            <List aria-hidden="true" />
-            List
-          </ToggleGroupItem>
-        </ToggleGroup>
-        {snapshot ? (
-          <Observations factory={snapshot.factory} engine={snapshot.engine} />
-        ) : null}
-      </div>
-      <Section
-        value={snapshot?.factory}
-        loading={loading}
-        label="factory state"
-      >
-        {(factory) => (
-          <MapBody
-            issues={factory.issues}
-            engine={snapshot?.engine ?? null}
-            view={view}
-          />
-        )}
-      </Section>
-      {snapshot && snapshot.factory.state === "unavailable" ? (
-        <ReadAgain />
-      ) : null}
-    </Panel>
   );
 }
 
@@ -178,139 +137,10 @@ function Observations({
   );
 }
 
-function MapBody({
-  issues,
-  engine,
-  view,
-}: {
-  issues: IssueSummary[];
-  engine: Availability<EngineState> | null;
-  view: View;
-}) {
-  const data = engine?.state === "available" ? engine.data : null;
-  const engineReason =
-    engine?.state === "unavailable"
-      ? engine.reason
-      : engine
-        ? null
-        : "The engine has not been read yet.";
-  const [everyLane, setEveryLane] = useState(false);
-  // Live rounds first; the map stays focused on active work and shows at
-  // most LANE_LIMIT lanes until the operator asks for the rest.
-  const { shown, total } = focusLanes(
-    deriveLanes(issues, data?.details ?? {}, data?.detailErrors ?? {}),
-    LANE_LIMIT,
-    everyLane,
-  );
-  if (!total)
-    return (
-      <EmptyNote>
-        No issue has a live or pending round. Admitted issues appear here when
-        their round is claimed or queued.
-      </EmptyNote>
-    );
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {shown.map((lane) => (
-        <LaneSection
-          key={lane.issue.issue}
-          lane={lane}
-          engineReason={engineReason}
-          view={view}
-        />
-      ))}
-      {total > LANE_LIMIT ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <p>
-            Showing {shown.length} of {total} lanes with live or pending rounds.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setEveryLane(!everyLane)}
-          >
-            {everyLane
-              ? `Show the first ${LANE_LIMIT} lanes`
-              : `Show all ${total} lanes`}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-const LANE_LIMIT = 24;
-
-function LaneSection({
-  lane,
-  engineReason,
-  view,
-}: {
-  lane: Lane;
-  engineReason: string | null;
-  view: View;
-}) {
-  const headingId = useId();
-  const missing = missingDetail(lane, engineReason);
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="flex min-w-0 flex-col gap-4 rounded-xl border p-4"
-    >
-      <LaneHeader lane={lane} headingId={headingId} />
-      {lane.returnedFrom ? <Returned value={lane.returnedFrom} /> : null}
-      {lane.waiting ? (
-        <p className="flex items-start gap-2 text-sm">
-          <Hourglass
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          />
-          <span className="min-w-0 break-words">{lane.waiting}</span>
-        </p>
-      ) : null}
-      {missing ? (
-        <Unavailable title={`Node states unavailable: ${missing}`}>
-          Steps show as not observed. The Console does not guess progress from
-          the work item.
-        </Unavailable>
-      ) : null}
-      {lane.steps.length === 0 ? (
-        <EmptyNote>
-          No round run is live for this issue, so there are no steps to show
-          yet.
-        </EmptyNote>
-      ) : view === "lanes" ? (
-        <ol
-          aria-label={`Round steps for #${lane.issue.issue}`}
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
-        >
-          {lane.steps.map((step) => (
-            <StepCard key={step.id} step={step} />
-          ))}
-        </ol>
-      ) : (
-        <ol
-          aria-label={`Round steps for #${lane.issue.issue}`}
-          className="flex list-decimal flex-col gap-2 pl-5 text-sm"
-        >
-          {lane.steps.map((step) => (
-            <li
-              key={step.id}
-              aria-current={step.state === "running" ? "step" : undefined}
-              className={`break-words ${step.planned ? "" : "text-muted-foreground"}`}
-            >
-              <StepSentence step={step} />
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
 function LaneHeader({ lane, headingId }: { lane: Lane; headingId: string }) {
   const { openIssue } = useConsole();
   const { issue, detail } = lane;
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col items-start gap-3 sm:flex-row">
@@ -391,11 +221,86 @@ function Returned({ value }: { value: NonNullable<Lane["returnedFrom"]> }) {
   );
 }
 
+const LANE_LIMIT = 24;
+
 function stepTone(step: RoundStep) {
-  if (step.state === "running") return "border-info";
-  if (step.state === "failed") return "border-destructive";
-  if (!step.planned) return "border-dashed text-muted-foreground";
+  if (step.state === "running") {
+    return "border-info";
+  }
+
+  if (step.state === "failed") {
+    return "border-destructive";
+  }
+
+  if (!step.planned) {
+    return "border-dashed text-muted-foreground";
+  }
+
   return "";
+}
+
+function StepTimes({ step }: { step: RoundStep }) {
+  if (!step.startedAt && !step.endedAt) {
+    return null;
+  }
+
+  return (
+    <p className="text-xs text-muted-foreground">
+      {step.startedAt ? (
+        <>
+          Started <When value={step.startedAt} />
+        </>
+      ) : null}
+      {step.startedAt && step.endedAt ? " · " : null}
+      {step.endedAt ? (
+        <>
+          Ended <When value={step.endedAt} />
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+function RoleLine({ role }: { role: StepRole }) {
+  const { now } = useConsole();
+  const timing = role.timing;
+
+  const running =
+    role.state === "running" && timing?.startedAt && now
+      ? elapsed(timing.startedAt, null, now)
+      : null;
+
+  return (
+    <li className="flex min-w-0 flex-col gap-1 rounded-md border p-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="break-words font-medium">{role.name}</span>
+        <StatusBadge value={role.state} />
+      </div>
+      <p className="break-words text-xs text-muted-foreground">
+        node <Mono>{role.node}</Mono>
+      </p>
+      <p className="break-words text-xs">{modelText(role)}</p>
+      {timing?.startedAt ? (
+        <p className="break-words text-xs text-muted-foreground">
+          Started <When value={timing.startedAt} />
+          {running === null ? "" : ` · running for ${duration(running)}`}
+        </p>
+      ) : null}
+      {timing?.endedAt ? (
+        <p className="break-words text-xs text-muted-foreground">
+          Ended <When value={timing.endedAt} />
+        </p>
+      ) : null}
+      {timing && timing.attempts > 1 ? (
+        <p className="text-xs">Attempt {timing.attempts}</p>
+      ) : null}
+      {role.error ? (
+        <p className="break-words text-xs text-destructive">
+          Error: {role.error}
+        </p>
+      ) : null}
+    </li>
+  );
 }
 
 function StepCard({ step }: { step: RoundStep }) {
@@ -456,62 +361,33 @@ function StepCard({ step }: { step: RoundStep }) {
   );
 }
 
-function StepTimes({ step }: { step: RoundStep }) {
-  if (!step.startedAt && !step.endedAt) return null;
-  return (
-    <p className="text-xs text-muted-foreground">
-      {step.startedAt ? (
-        <>
-          Started <When value={step.startedAt} />
-        </>
-      ) : null}
-      {step.startedAt && step.endedAt ? " · " : null}
-      {step.endedAt ? (
-        <>
-          Ended <When value={step.endedAt} />
-        </>
-      ) : null}
-    </p>
-  );
-}
-
-function RoleLine({ role }: { role: StepRole }) {
-  const { now } = useConsole();
+function RoleSentence({
+  role,
+  stepState,
+}: {
+  role: StepRole;
+  stepState: StepState;
+}) {
   const timing = role.timing;
-  const running =
-    role.state === "running" && timing?.startedAt && now
-      ? elapsed(timing.startedAt, null, now)
-      : null;
+
   return (
-    <li className="flex min-w-0 flex-col gap-1 rounded-md border p-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="break-words font-medium">{role.name}</span>
-        <StatusBadge value={role.state} />
-      </div>
-      <p className="break-words text-xs text-muted-foreground">
-        node <Mono>{role.node}</Mono>
-      </p>
-      <p className="break-words text-xs">{modelText(role)}</p>
+    <>
+      {` ${role.name}, node ${role.node}`}
+      {role.state === stepState ? "" : `, ${STATE_WORD[role.state]}`}
+      {`, ${modelText(role)}`}
       {timing?.startedAt ? (
-        <p className="break-words text-xs text-muted-foreground">
-          Started <When value={timing.startedAt} />
-          {running !== null ? ` · running for ${duration(running)}` : ""}
-        </p>
+        <>
+          , started <When value={timing.startedAt} />
+        </>
       ) : null}
       {timing?.endedAt ? (
-        <p className="break-words text-xs text-muted-foreground">
-          Ended <When value={timing.endedAt} />
-        </p>
+        <>
+          , ended <When value={timing.endedAt} />
+        </>
       ) : null}
-      {timing && timing.attempts > 1 ? (
-        <p className="text-xs">Attempt {timing.attempts}</p>
-      ) : null}
-      {role.error ? (
-        <p className="break-words text-xs text-destructive">
-          Error: {role.error}
-        </p>
-      ) : null}
-    </li>
+      {timing && timing.attempts > 1 ? `, attempt ${timing.attempts}` : ""}
+      {role.error ? `, error: ${role.error}` : ""}.
+    </>
   );
 }
 
@@ -521,6 +397,7 @@ function StepSentence({ step }: { step: RoundStep }) {
     step.parallel ? "in parallel" : null,
     step.conditional ? "only on genuine disputes" : null,
   ].filter(Boolean);
+
   return (
     <>
       <span className="font-medium">
@@ -554,31 +431,207 @@ function StepSentence({ step }: { step: RoundStep }) {
   );
 }
 
-function RoleSentence({
-  role,
-  stepState,
-}: {
-  role: StepRole;
-  stepState: StepState;
-}) {
-  const timing = role.timing;
+function LaneSteps({ lane, view }: { lane: Lane; view: View }) {
+  if (lane.steps.length === 0) {
+    return (
+      <EmptyNote>
+        No round run is live for this issue, so there are no steps to show yet.
+      </EmptyNote>
+    );
+  }
+
+  if (view === "lanes") {
+    return (
+      <ol
+        aria-label={`Round steps for #${lane.issue.issue}`}
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {lane.steps.map((step) => (
+          <StepCard key={step.id} step={step} />
+        ))}
+      </ol>
+    );
+  }
+
   return (
-    <>
-      {` ${role.name}, node ${role.node}`}
-      {role.state !== stepState ? `, ${STATE_WORD[role.state]}` : ""}
-      {`, ${modelText(role)}`}
-      {timing?.startedAt ? (
-        <>
-          , started <When value={timing.startedAt} />
-        </>
+    <ol
+      aria-label={`Round steps for #${lane.issue.issue}`}
+      className="flex list-decimal flex-col gap-2 pl-5 text-sm"
+    >
+      {lane.steps.map((step) => (
+        <li
+          key={step.id}
+          aria-current={step.state === "running" ? "step" : undefined}
+          className={`break-words ${step.planned ? "" : "text-muted-foreground"}`}
+        >
+          <StepSentence step={step} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function LaneSection({
+  lane,
+  engineReason,
+  view,
+}: {
+  lane: Lane;
+  engineReason: string | null;
+  view: View;
+}) {
+  const headingId = useId();
+  const missing = missingDetail(lane, engineReason);
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex min-w-0 flex-col gap-4 rounded-xl border p-4"
+    >
+      <LaneHeader lane={lane} headingId={headingId} />
+      {lane.returnedFrom ? <Returned value={lane.returnedFrom} /> : null}
+      {lane.waiting ? (
+        <p className="flex items-start gap-2 text-sm">
+          <Hourglass
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          />
+          <span className="min-w-0 break-words">{lane.waiting}</span>
+        </p>
       ) : null}
-      {timing?.endedAt ? (
-        <>
-          , ended <When value={timing.endedAt} />
-        </>
+      {missing ? (
+        <Unavailable title={`Node states unavailable: ${missing}`}>
+          Steps show as not observed. The Console does not guess progress from
+          the work item.
+        </Unavailable>
       ) : null}
-      {timing && timing.attempts > 1 ? `, attempt ${timing.attempts}` : ""}
-      {role.error ? `, error: ${role.error}` : ""}.
-    </>
+      <LaneSteps lane={lane} view={view} />
+    </section>
+  );
+}
+
+function engineReasonOf(engine: Availability<EngineState> | null) {
+  if (engine?.state === "unavailable") {
+    return engine.reason;
+  }
+
+  return engine ? null : "The engine has not been read yet.";
+}
+
+function MapBody({
+  issues,
+  engine,
+  view,
+}: {
+  issues: IssueSummary[];
+  engine: Availability<EngineState> | null;
+  view: View;
+}) {
+  const data = engine?.state === "available" ? engine.data : null;
+
+  const engineReason = engineReasonOf(engine);
+
+  const [everyLane, setEveryLane] = useState(false);
+
+  // Live rounds first; the map stays focused on active work and shows at
+  // most LANE_LIMIT lanes until the operator asks for the rest.
+  const { shown, total } = focusLanes(
+    deriveLanes(issues, data?.details ?? {}, data?.detailErrors ?? {}),
+    LANE_LIMIT,
+    everyLane,
+  );
+
+  if (!total) {
+    return (
+      <EmptyNote>
+        No issue has a live or pending round. Admitted issues appear here when
+        their round is claimed or queued.
+      </EmptyNote>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {shown.map((lane) => (
+        <LaneSection
+          key={lane.issue.issue}
+          lane={lane}
+          engineReason={engineReason}
+          view={view}
+        />
+      ))}
+      {total > LANE_LIMIT ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p>
+            Showing {shown.length} of {total} lanes with live or pending rounds.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setEveryLane(!everyLane)}
+          >
+            {everyLane
+              ? `Show the first ${LANE_LIMIT} lanes`
+              : `Show all ${total} lanes`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function WorkMap({ loading }: { loading: boolean }) {
+  const { snapshot } = useConsole();
+  const [view, setView] = useState<View>("lanes");
+
+  return (
+    <Panel
+      title="Live work map"
+      description="Issues with a live or pending round, one lane each. Step states come only from the engine's node states for the issue's live round run; nothing is inferred from the work item."
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <ToggleGroup
+          aria-label="Work map view"
+          variant="outline"
+          size="sm"
+          value={[view]}
+          onValueChange={(next) => {
+            const chosen = next[0];
+
+            if (chosen === "lanes" || chosen === "list") {
+              setView(chosen);
+            }
+          }}
+        >
+          <ToggleGroupItem value="lanes">
+            <LayoutGrid aria-hidden="true" />
+            Lanes
+          </ToggleGroupItem>
+          <ToggleGroupItem value="list">
+            <List aria-hidden="true" />
+            List
+          </ToggleGroupItem>
+        </ToggleGroup>
+        {snapshot ? (
+          <Observations factory={snapshot.factory} engine={snapshot.engine} />
+        ) : null}
+      </div>
+      <Section
+        value={snapshot?.factory}
+        loading={loading}
+        label="factory state"
+      >
+        {(factory) => (
+          <MapBody
+            issues={factory.issues}
+            engine={snapshot?.engine ?? null}
+            view={view}
+          />
+        )}
+      </Section>
+      {snapshot && snapshot.factory.state === "unavailable" ? (
+        <ReadAgain />
+      ) : null}
+    </Panel>
   );
 }

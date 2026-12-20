@@ -16,6 +16,7 @@ import {
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "fingerprint-unit-"));
+
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const one = buildFingerprint([["schema public", '{"owner":"postgres"}']]);
@@ -52,8 +53,11 @@ describe("schema fingerprint comparison", () => {
 describe("the default privileges the fingerprint leaves out", () => {
   it("names supabase_admin only, with its reason", () => {
     expect(Object.keys(EXCLUDED_DEFAULT_ACL_ROLES)).toEqual(["supabase_admin"]);
-    for (const reason of Object.values(EXCLUDED_DEFAULT_ACL_ROLES))
+
+    for (const reason of Object.values(EXCLUDED_DEFAULT_ACL_ROLES)) {
       expect(reason.length).toBeGreaterThan(40);
+    }
+
     expect(FINGERPRINT_SQL).toContain("'supabase_admin'");
     expect(FINGERPRINT_SQL).not.toContain("defaclrole = 'postgres'::regrole");
   });

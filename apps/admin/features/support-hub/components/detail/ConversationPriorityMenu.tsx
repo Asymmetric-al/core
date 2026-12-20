@@ -14,10 +14,10 @@ import {
 import { Flag } from "lucide-react";
 
 import { useSetSupportConversationPriority } from "../../hooks/use-support-mutations";
-import {
-  SUPPORT_PRIORITIES,
-  type SupportConversation,
-  type SupportPriority,
+import { SUPPORT_PRIORITIES } from "../../types/conversation";
+import type {
+  SupportConversation,
+  SupportPriority,
 } from "../../types/conversation";
 
 interface ConversationPriorityMenuProps {

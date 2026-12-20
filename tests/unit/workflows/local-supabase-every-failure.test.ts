@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
 
 import {
   BROWSER_INSTALL,
@@ -13,32 +14,75 @@ import {
   stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
-import { loadWorkflowJobs, type WorkflowStep } from "../helpers/workflow-yaml";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import mailConfig from "../../../playwright.auth-mail.config";
 
 const coreJourneys = BROWSER_JOURNEYS.filter(
   (n) => n !== "Run the auth email round trips",
 );
+
 const steps = localSupabaseSteps();
+
 const names = (list: readonly WorkflowStep[]) =>
   list.map((step) => step.name ?? step.uses ?? step.run);
-const named = (name: string) => steps.find((step) => step.name === name)!;
-const stack = steps.find((step) => step.id === "stack")!;
-const client = steps.find((step) => step.id === "psql")!;
-const browser = steps.find((step) => step.id === "chromium")!;
+
+const requireStepByName = (list: readonly WorkflowStep[], name: string) => {
+  const found = list.find((step) => step.name === name);
+
+  if (!found) {
+    throw new Error(`Missing step "${name}"`);
+  }
+
+  return found;
+};
+
+const requireStepById = (list: readonly WorkflowStep[], id: string) => {
+  const found = list.find((step) => step.id === id);
+
+  if (!found) {
+    throw new Error(`Missing step id "${id}"`);
+  }
+
+  return found;
+};
+
+const compareByDefaultStringOrder = (
+  left: string | undefined,
+  right: string | undefined,
+) => {
+  const leftText = String(left);
+  const rightText = String(right);
+
+  if (leftText < rightText) {
+    return -1;
+  }
+
+  return leftText > rightText ? 1 : 0;
+};
+
+const named = (name: string) => requireStepByName(steps, name);
+const stack = requireStepById(steps, "stack");
+const client = requireStepById(steps, "psql");
+const browser = requireStepById(steps, "chromium");
 const after = stepsAfterTheStack(steps);
+
 const listed = [
   ...RUNS_ONLY_WHEN_NOTHING_FAILED,
   ...RUNS_ONLY_AFTER_A_FAILURE,
   BROWSER_INSTALL,
 ];
+
 const tests = after.filter((step) => !listed.includes(String(step.name)));
+
 const journeys = tests.filter((step) =>
   coreJourneys.includes(String(step.name)),
 );
+
 const proofs = tests.filter((step) => !journeys.includes(step));
 const comparison = named("The replay fingerprints exactly as the stack does");
 const failureOnly = RUNS_ONLY_AFTER_A_FAILURE.map(named);
+
 const skippedIn = (
   run: ReturnType<typeof runJobSteps>,
   list: readonly WorkflowStep[],
@@ -49,12 +93,17 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     expect(stack.name).toBe("Start the local Supabase stack");
     expect(client.name).toBe("Install PostgreSQL client");
     expect(browser.name).toBe(BROWSER_INSTALL);
+
     for (const name of [...listed, ...coreJourneys]) {
       expect(names(after), name).toContain(name);
     }
+
     expect(proofs.length).toBeGreaterThan(0);
     expect(journeys).toHaveLength(coreJourneys.length);
-    expect(steps.indexOf(client)).toBeLessThan(steps.indexOf(tests[0]!));
+    const [firstTest] = tests;
+    assert.isDefined(firstTest);
+    expect(steps.indexOf(client)).toBeLessThan(steps.indexOf(firstTest));
+
     for (const step of journeys) {
       expect(steps.indexOf(step), String(step.name)).toBeGreaterThan(
         steps.indexOf(browser),
@@ -100,7 +149,9 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   );
 
   it("lets no step and not the job turn a failure green", () => {
-    expect(localSupabaseJob()["continue-on-error"]).toBeUndefined();
+    const job = localSupabaseJob();
+    assert.isDefined(job);
+    expect(job["continue-on-error"]).toBeUndefined();
     expect(
       names(steps.filter((step) => step["continue-on-error"] !== undefined)),
     ).toEqual([]);
@@ -116,7 +167,9 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   it("passes when every step passes, skipping only the failure-only steps", () => {
     const run = runJobSteps(steps);
     expect(run.result).toBe("success");
-    expect(names(stepsWithOutcome(run, "skipped")).sort()).toEqual(
+    expect(
+      names(stepsWithOutcome(run, "skipped")).sort(compareByDefaultStringOrder),
+    ).toEqual(
       ["Reject fork pull requests", ...RUNS_ONLY_AFTER_A_FAILURE].sort(),
     );
   });
@@ -179,18 +232,28 @@ const mailJobs = ["local-supabase-auth-mail-a", "local-supabase-auth-mail-b"];
 const jobs = loadWorkflowJobs(".github/workflows/local-supabase.yml");
 const mailStep = "Run the auth email round trips";
 
-it("runs the seeded CMS journey once on the existing three app servers", async () => {
+test("runs the seeded CMS journey once on the existing three app servers", async () => {
   const spec = "tests/e2e/cms-local-happy-path.spec.ts";
-  const owners = mailJobs.flatMap((id) =>
-    jobs[id]!.steps!.filter((step) => step.run?.split(/\s+/).includes(spec)),
-  );
+
+  const owners = mailJobs.flatMap((id) => {
+    const job = jobs[id];
+    assert.isDefined(job, id);
+
+    return (job.steps ?? []).filter((step) =>
+      step.run?.split(/\s+/).includes(spec),
+    );
+  });
+
   expect(owners).toHaveLength(1);
   expect(owners[0]?.env?.CMS_LOCAL_STRICT).toBe("1");
   vi.stubEnv("CMS_LOCAL_STRICT", "1");
+
   try {
     vi.resetModules();
+
     const { default: config } =
       await import("../../../playwright.auth-mail.config");
+
     const pattern = "**/cms-local-happy-path.spec.ts";
     expect(config.testMatch).toContain(pattern);
     expect(
@@ -205,46 +268,55 @@ it("runs the seeded CMS journey once on the existing three app servers", async (
   }
 });
 
-it("assigns every configured mail spec once to two independent jobs", () => {
+test("assigns every configured mail spec once to two independent jobs", () => {
   expect(steps.some((s) => s.name === mailStep)).toBe(false);
+
   const all = mailJobs.flatMap((id) => {
-    const job = jobs[id]!;
+    const job = jobs[id];
     expect(job, id).toBeDefined();
+    assert.isDefined(job, id);
     expect(job.needs).toBeUndefined();
     expect(job.if).toBeUndefined();
-    const command = job
-      .steps!.find((s) => s.name === mailStep)!
-      .run!.trim()
-      .split(/\s+/);
+
+    const step = requireStepByName(job.steps ?? [], mailStep);
+    assert.isDefined(step.run, mailStep);
+    const command = step.run.trim().split(/\s+/);
+
     expect(command.slice(0, 3)).toEqual(["bun", "run", "test:e2e:auth-mail"]);
     expect(command.slice(3).length).toBeGreaterThan(0);
+
     return command.slice(3);
   });
-  const configured = (mailConfig.testMatch as string[]).map((p) =>
-    p.replace("**/", "tests/e2e/"),
-  );
+
+  const configured = z
+    .array(z.string())
+    .parse(mailConfig.testMatch)
+    .map((p) => p.replace("**/", "tests/e2e/"));
+
   expect(all.sort()).toEqual(configured.sort());
   expect(mailConfig.workers).toBe(1);
   expect(mailConfig.retries).toBe(0);
 });
 
-it.each(mailJobs)(
+test.each(mailJobs)(
   "%s reports failed setup, browser or journeys and respects cancellation",
   (id) => {
-    const job = jobs[id]!;
+    const job = jobs[id];
     expect(job, id).toBeDefined();
-    const mailSteps = job.steps!;
-    const mail = mailSteps.find((s) => s.name === mailStep)!;
-    const install = mailSteps.find((s) => s.id === "chromium")!;
+    assert.isDefined(job, id);
+    assert.isDefined(job.steps, id);
+    const mailSteps = job.steps;
+    const mail = requireStepByName(mailSteps, mailStep);
+    const install = requireStepById(mailSteps, "chromium");
     const stackIndex = mailSteps.findIndex((s) => s.id === "stack");
     expect(mailSteps.slice(0, stackIndex + 1)).toEqual(
       steps.slice(0, steps.indexOf(stack) + 1),
     );
     expect(mailSteps.find((s) => s.id === "psql")).toEqual(client);
     expect(install).toEqual(browser);
-    const artifact = mailSteps.find(
-      (s) => s.name === "Upload artifact on failure",
-    )!;
+
+    const artifact = requireStepByName(mailSteps, "Upload artifact on failure");
+
     expect(artifact.with?.name).toBe(`${id}-results`);
     expect(artifact.with?.path).toBe("test-results/auth-mail/");
     expect(mail.if).toBe(SETUP_AND_BROWSER_READY);
@@ -255,17 +327,21 @@ it.each(mailJobs)(
     );
     const healthy = runJobSteps(mailSteps);
     expect(healthy.outcomes.get(mail)).toBe("success");
+
     for (const failed of mailSteps.slice(1, mailSteps.indexOf(mail) + 1)) {
       const run = runJobSteps(mailSteps, { failing: [failed] });
       expect(run.result).toBe("failure");
       expect(run.outcomes.get(mail)).toBe(
         failed === mail ? "failure" : "skipped",
       );
-      for (const n of RUNS_ONLY_AFTER_A_FAILURE)
-        expect(run.outcomes.get(mailSteps.find((s) => s.name === n)!)).toBe(
+
+      for (const n of RUNS_ONLY_AFTER_A_FAILURE) {
+        expect(run.outcomes.get(requireStepByName(mailSteps, n))).toBe(
           "success",
         );
+      }
     }
+
     expect(runJobSteps(mailSteps, { cancelled: true }).outcomes.get(mail)).toBe(
       "skipped",
     );

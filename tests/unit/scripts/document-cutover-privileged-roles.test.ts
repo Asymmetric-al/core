@@ -19,17 +19,22 @@ const fakePg = vi.hoisted(() => ({
   queries: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reader gate must detect both direct and inherited roles. A scripted pg catalog answers only the roles the gate queries without granting real database privileges.
 vi.mock("pg", () => {
   /** Every role `role` belongs to, directly or through inheritance. */
   const closure = (role: string): Set<string> => {
     const seen = new Set<string>();
     const stack = [...(fakePg.memberOf.get(role) ?? [])];
-    while (stack.length > 0) {
-      const next = stack.pop() as string;
-      if (seen.has(next)) continue;
+
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+      if (seen.has(next)) {
+        continue;
+      }
+
       seen.add(next);
       stack.push(...(fakePg.memberOf.get(next) ?? []));
     }
+
     return seen;
   };
 
@@ -40,6 +45,7 @@ vi.mock("pg", () => {
     async connect() {}
     async query(text: string) {
       fakePg.queries.push(text);
+
       if (/\bsession_user\b/.test(text) && /\brolsuper\b/.test(text)) {
         return {
           rows: [
@@ -52,22 +58,27 @@ vi.mock("pg", () => {
           ],
         };
       }
+
       if (/\bpg_has_role\b/.test(text)) {
         const asked = [
           ...(/rolname in \(([^)]*)\)/.exec(text)?.[1] ?? "").matchAll(
             /'([^']+)'/g,
           ),
-        ].map((match) => match[1] as string);
+        ].map((match) => match[0].slice(1, -1));
+
         const held = closure(READER);
+
         return {
-          rows: asked
-            .filter((role) => held.has(role))
-            .map((rolname) => ({ rolname })),
+          rows: asked.flatMap((rolname) =>
+            held.has(rolname) ? [{ rolname }] : [],
+          ),
         };
       }
-      if (/^set default_transaction_read_only/.test(text)) {
+
+      if (text.startsWith("set default_transaction_read_only")) {
         return { rows: [] };
       }
+
       // Past the identity check: no further reads are served in this test.
       throw Object.assign(new Error("no target data in this test"), {
         code: "42501",
@@ -75,7 +86,9 @@ vi.mock("pg", () => {
     }
     async end() {}
   }
+
   const api = { Client };
+
   return { ...api, default: api };
 });
 
@@ -88,9 +101,11 @@ beforeEach(() => {
   fakePg.memberOf = new Map();
   fakePg.queries = [];
   output = [];
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
 });
@@ -101,6 +116,7 @@ afterEach(() => {
 
 async function assessAsReader(): Promise<{ exitCode: number; text: string }> {
   output = [];
+
   const exitCode = await runDocumentCutoverCommand({
     argv: [],
     env: {
@@ -108,6 +124,7 @@ async function assessAsReader(): Promise<{ exitCode: number; text: string }> {
       DOCUMENT_CUTOVER_DATABASE_URL: `postgresql://${READER}:${PASSWORD}@127.0.0.1:54322/postgres`,
     },
   });
+
   return { exitCode, text: output.join("\n") };
 }
 

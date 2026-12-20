@@ -3,7 +3,9 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import tailwindPostcss from "@tailwindcss/postcss";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { firstNonCommentLine } from "../../../../scripts/verify/shadcn-config-guardrails.mjs";
 
@@ -18,8 +20,20 @@ const uiRequire = createRequire(uiManifestPath);
 const dashboards = ["apps/admin", "apps/donor", "apps/missionary"] as const;
 const sdkPackages = ["@ui-sdk/core", "@ui-sdk/react"] as const;
 
+const dependencies = z.record(z.string(), z.string());
+
+const workspaceManifest = z.object({
+  dependencies: dependencies.optional(),
+  devDependencies: dependencies.optional(),
+  peerDependencies: dependencies.optional(),
+  optionalDependencies: dependencies.optional(),
+});
+
 const readJson = (file: string) =>
-  JSON.parse(readFileSync(path.join(repoRoot, file), "utf8"));
+  z
+    .json()
+    .parse(JSON.parse(readFileSync(path.resolve(repoRoot, file), "utf-8")));
+
 // Tracked plus untracked, not ignored: a new file is checked before staging.
 const trackedFiles = (...pathspecs: string[]) =>
   execFileSync(
@@ -33,10 +47,11 @@ const trackedFiles = (...pathspecs: string[]) =>
       "--",
       ...pathspecs,
     ],
-    { cwd: repoRoot, encoding: "utf8" },
+    { cwd: repoRoot, encoding: "utf-8" },
   )
     .split("\0")
-    .filter((file) => file && existsSync(path.join(repoRoot, file)));
+    .filter((file) => file !== "" && existsSync(path.join(repoRoot, file)));
+
 const importsSdk = (source: string) =>
   /from\s+["']@ui-sdk\/|import\s*\(\s*["']@ui-sdk\/|require\(\s*["']@ui-sdk\//.test(
     source,
@@ -44,15 +59,19 @@ const importsSdk = (source: string) =>
 
 describe("UI SDK integration in @asym/ui", () => {
   it("is declared only by packages/ui, exactly pinned to one installed release", () => {
-    const manifest = readJson("packages/ui/package.json");
+    const manifest = workspaceManifest
+      .required({ dependencies: true, peerDependencies: true })
+      .parse(readJson("packages/ui/package.json"));
+
     const pins = sdkPackages.map((name) => manifest.dependencies[name]);
     expect(pins[0]).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/);
     expect(pins[1]).toBe(pins[0]);
+
     for (const name of sdkPackages) {
       expect(
-        JSON.parse(
-          readFileSync(uiRequire.resolve(`${name}/package.json`), "utf8"),
-        ).version,
+        z
+          .object({ version: z.string() })
+          .parse(readJson(uiRequire.resolve(`${name}/package.json`))).version,
       ).toBe(pins[0]);
     }
 
@@ -62,16 +81,20 @@ describe("UI SDK integration in @asym/ui", () => {
       "packages/*/package.json",
       "tooling/*/package.json",
     ).filter((file) => {
-      const workspace = readJson(file);
+      const workspace = workspaceManifest.parse(readJson(file));
+
+      const fields: (keyof typeof workspace)[] = [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+      ];
+
       return sdkPackages.some((name) =>
-        [
-          "dependencies",
-          "devDependencies",
-          "peerDependencies",
-          "optionalDependencies",
-        ].some((field) => workspace[field]?.[name] !== undefined),
+        fields.some((field) => workspace[field]?.[name] !== undefined),
       );
     });
+
     expect(declaringWorkspaces).toEqual(["packages/ui/package.json"]);
 
     // UI SDK requires React 19; the shared package must not advertise 18.
@@ -81,21 +104,26 @@ describe("UI SDK integration in @asym/ui", () => {
 
   it("shares one physical SDK core and one React with every dashboard", () => {
     const reactAdapter = uiRequire.resolve("@ui-sdk/react/package.json");
+
     const coreFromUi = realpathSync(
       uiRequire.resolve("@ui-sdk/core/package.json"),
     );
+
     const coreFromAdapter = realpathSync(
       createRequire(reactAdapter).resolve("@ui-sdk/core/package.json"),
     );
+
     expect(coreFromAdapter).toBe(coreFromUi);
 
     const reactFromAdapter = realpathSync(
       createRequire(reactAdapter).resolve("react/package.json"),
     );
+
     for (const app of dashboards) {
       const appRequire = createRequire(
         path.join(repoRoot, app, "package.json"),
       );
+
       expect(realpathSync(appRequire.resolve("react/package.json")), app).toBe(
         reactFromAdapter,
       );
@@ -103,34 +131,39 @@ describe("UI SDK integration in @asym/ui", () => {
   });
 
   it("reaches every dashboard through the narrow @asym/ui primitive export", () => {
-    const wrapper = realpathSync(
+    const ratingWrapper = realpathSync(
       path.join(repoRoot, "packages/ui/components/primitives/rating.tsx"),
     );
+
     for (const app of dashboards) {
       const appRequire = createRequire(
         path.join(repoRoot, app, "package.json"),
       );
+
       expect(
         realpathSync(
           appRequire.resolve("@asym/ui/components/primitives/rating"),
         ),
         app,
-      ).toBe(wrapper);
+      ).toBe(ratingWrapper);
     }
 
     // Every SDK wrapper is a primitive with its own export, never re-exported
     // by a barrel, so `optimizePackageImports` barrel imports stay SDK-free.
     const wrappers = trackedFiles("packages/ui")
       .filter((file) =>
-        importsSdk(readFileSync(path.join(repoRoot, file), "utf8")),
+        importsSdk(readFileSync(path.join(repoRoot, file), "utf-8")),
       )
       .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
+
     expect(wrappers).toContain("packages/ui/components/primitives/rating.tsx");
+
     for (const wrapper of wrappers) {
       expect(wrapper).toMatch(
         /^packages\/ui\/components\/primitives\/[^/]+\.tsx$/,
       );
     }
+
     for (const barrel of [
       "packages/ui/index.ts",
       "packages/ui/components/primitives/index.ts",
@@ -138,8 +171,9 @@ describe("UI SDK integration in @asym/ui", () => {
       "packages/ui/hooks/index.ts",
       "packages/ui/lib/index.ts",
     ]) {
-      const source = readFileSync(path.join(repoRoot, barrel), "utf8");
+      const source = readFileSync(path.join(repoRoot, barrel), "utf-8");
       expect(importsSdk(source), barrel).toBe(false);
+
       for (const wrapper of wrappers) {
         const name = path.basename(wrapper, ".tsx");
         expect(source, `${barrel} re-exports ${name}`).not.toMatch(
@@ -152,14 +186,16 @@ describe("UI SDK integration in @asym/ui", () => {
   it("loads the agent bridge's SDK entry only on demand, and mounts it once per Mission Control document", () => {
     const bridge = readFileSync(
       path.join(repoRoot, "packages/ui/components/primitives/agent-bridge.tsx"),
-      "utf8",
+      "utf-8",
     );
+
     // A static value import would put the agent entry in every shell bundle.
     const staticImports = [
       ...bridge.matchAll(
         /^import\s+(?!type\b)[^;]*?from\s+["'](@ui-sdk\/[^"']+)["']/gms,
       ),
     ].map((match) => match[1]);
+
     expect(staticImports).toEqual([]);
     expect(bridge).toMatch(/import\(\s*["']@ui-sdk\/react\/agent["']\s*\)/);
 
@@ -170,22 +206,26 @@ describe("UI SDK integration in @asym/ui", () => {
     const mounts = trackedFiles("apps")
       .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file))
       .filter((file) =>
-        /<AgentBridge\b/.test(readFileSync(path.join(repoRoot, file), "utf8")),
+        /<AgentBridge\b/.test(readFileSync(path.join(repoRoot, file), "utf-8")),
       );
+
     expect(mounts).toEqual([
       "apps/admin/app/(payload)/layout.tsx",
       "apps/admin/app/mc-shell.tsx",
     ]);
+
     // Web Studio's bridge sits in the layout every Web Studio page renders,
     // not in a branch that depends on its database.
     const payloadLayout = readFileSync(
       path.join(repoRoot, "apps/admin/app/(payload)/layout.tsx"),
-      "utf8",
+      "utf-8",
     );
+
     const layoutBody = payloadLayout.slice(
       payloadLayout.indexOf("export default async function PayloadLayout"),
       payloadLayout.indexOf("async function PayloadEmbeddedLayout"),
     );
+
     expect(layoutBody).toContain(
       "<AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />",
     );
@@ -199,15 +239,17 @@ describe("UI SDK integration in @asym/ui", () => {
     const appImports = sourceFiles.filter(
       (file) =>
         file.startsWith("apps/") &&
-        importsSdk(readFileSync(path.join(repoRoot, file), "utf8")),
+        importsSdk(readFileSync(path.join(repoRoot, file), "utf-8")),
     );
+
     expect(appImports).toEqual([]);
 
     const optionalStylesheet = sourceFiles.filter((file) =>
       /@ui-sdk\/core\/(?:dist\/)?web\.css/.test(
-        readFileSync(path.join(repoRoot, file), "utf8"),
+        readFileSync(path.join(repoRoot, file), "utf-8"),
       ),
     );
+
     expect(optionalStylesheet).toEqual([]);
   });
 });
@@ -216,14 +258,21 @@ describe("UI SDK cascade layer", () => {
   it("is named before Tailwind in the shared global stylesheet", () => {
     const globals = readFileSync(
       path.join(repoRoot, "packages/ui/styles/globals.css"),
-      "utf8",
+      "utf-8",
     );
-    expect(firstNonCommentLine(globals)).toBe("@layer ui-sdk;");
+
+    const firstLine = z
+      .function({ input: [z.string()], output: z.string() })
+      .parse(firstNonCommentLine);
+
+    expect(firstLine(globals)).toBe("@layer ui-sdk;");
+
     const statements = globals
-      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
+
     expect(statements.slice(0, 2)).toEqual([
       "@layer ui-sdk;",
       '@import "tailwindcss";',
@@ -233,13 +282,16 @@ describe("UI SDK cascade layer", () => {
   it("ranks below Tailwind's layers in admin's explicit layer order", () => {
     const order = readFileSync(
       path.join(repoRoot, "apps/admin/app/css-layer-order.css"),
-      "utf8",
+      "utf-8",
     );
-    const names = (order.match(/@layer\s+([^;]+);/)?.[1] ?? "")
+
+    const names = (/@layer\s+([^;]+);/.exec(order)?.[1] ?? "")
       .split(",")
       .map((name) => name.trim());
+
     const rank = (name: string) => names.indexOf(name);
     expect(rank("ui-sdk")).toBeGreaterThan(-1);
+
     for (const later of ["theme", "base", "components", "utilities"]) {
       expect(rank("ui-sdk"), later).toBeLessThan(rank(later));
     }
@@ -247,23 +299,51 @@ describe("UI SDK cascade layer", () => {
 
   it("compiles to the lowest styled layer of the shared stylesheet", async () => {
     const rootRequire = createRequire(path.join(repoRoot, "package.json"));
-    const tailwindPostcss = rootRequire("@tailwindcss/postcss");
-    const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-      "postcss",
-    );
-    const stylesheet = path.join(repoRoot, "packages/ui/styles/globals.css");
-    const { css } = await postcss([
-      tailwindPostcss({ base: repoRoot, optimize: false }),
-    ]).process(readFileSync(stylesheet, "utf8"), { from: stylesheet });
 
+    const loadPostcss = createRequire(
+      rootRequire.resolve("@tailwindcss/postcss"),
+    );
+
+    const postcss = z
+      .function({ input: [z.array(z.unknown())] })
+      .parse(loadPostcss("postcss"));
+
+    const stylesheet = path.join(repoRoot, "packages/ui/styles/globals.css");
+
+    const processor = postcss([
+      tailwindPostcss({ base: repoRoot, optimize: false }),
+    ]);
+
+    const { process: processCss } = z
+      .object({
+        process: z.function({
+          input: [z.string(), z.strictObject({ from: z.string() })],
+        }),
+      })
+      .parse(processor);
+
+    const result: unknown = await processCss.call(
+      processor,
+      readFileSync(stylesheet, "utf-8"),
+      { from: stylesheet },
+    );
+
+    const { css } = z.object({ css: z.string() }).parse(result);
     const declaredOrder: string[] = [];
-    for (const match of (css as string).matchAll(
+
+    for (const match of css.matchAll(
       /@layer\s+([\w-]+(?:\s*,\s*[\w-]+)*)\s*;/g,
     )) {
-      for (const name of match[1]!.split(",").map((part) => part.trim())) {
-        if (!declaredOrder.includes(name)) declaredOrder.push(name);
+      const layers = match[1];
+      assert.isDefined(layers);
+
+      for (const name of layers.split(",").map((part) => part.trim())) {
+        if (!declaredOrder.includes(name)) {
+          declaredOrder.push(name);
+        }
       }
     }
+
     // Tailwind hoists only its `properties` fallback layer (custom-property
     // initial values) above the first statement.
     expect(declaredOrder.slice(0, 6)).toEqual([

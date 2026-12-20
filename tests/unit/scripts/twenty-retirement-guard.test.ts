@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectTypeScriptFiles,
@@ -79,6 +80,7 @@ describe("Twenty CRM retirement guard", () => {
 
   it("only skips Eve generated directories while walking source trees", () => {
     const root = mkdtempSync(path.join(tmpdir(), "twenty-scoped-output-"));
+
     const paths = [
       "packages/eve-runtime/.output/runtime.ts",
       "packages/eve-runtime/.nitro/runtime.ts",
@@ -86,17 +88,26 @@ describe("Twenty CRM retirement guard", () => {
       "apps/example/.nitro/runtime.ts",
       "packages/example/src/runtime.ts",
     ];
+
     try {
       for (const file of paths) {
         const target = path.join(root, file);
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, "TWENTY_API_KEY\n");
       }
-      const files = collectTypeScriptFiles(root, root)
-        .map((file: string) =>
-          path.relative(root, file).split(path.sep).join("/"),
-        )
-        .sort();
+
+      const files = z
+        .array(z.string())
+        .parse(collectTypeScriptFiles(root, root))
+        .map((file) => path.relative(root, file).split(path.sep).join("/"))
+        .sort((a, b) => {
+          if (a === b) {
+            return 0;
+          }
+
+          return a < b ? -1 : 1;
+        });
+
       expect(files).toEqual([
         "apps/example/.nitro/runtime.ts",
         "packages/example/.output/runtime.ts",
@@ -106,7 +117,7 @@ describe("Twenty CRM retirement guard", () => {
         files.flatMap((file: string) =>
           collectRetiredTwentyRuntimeViolationsFromSource(
             file,
-            readFileSync(path.join(root, file), "utf8"),
+            readFileSync(path.join(root, file), "utf-8"),
           ),
         ),
       ).toHaveLength(3);

@@ -30,23 +30,32 @@
  * skips, except in the CI `migrate` job, where it fails. Every check runs in
  * its own transaction, rolled back.
  */
+import { z } from "zod";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const TA = randomUUID();
   const TB = randomUUID();
+
   /** Profile ids equal login ids: the sign-up trigger creates them that way. */
   const people = {
     superAdminFlagged: randomUUID(),
@@ -58,7 +67,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     platformOwner: randomUUID(),
     platformOwnerNoTenant: randomUUID(),
   };
+
   type Person = keyof typeof people;
+
   /**
    * [profile role, profile tenant column, staff row: tenant, flagged, live].
    * A non-null profile tenant also names the explicitly seeded donor membership.
@@ -78,10 +89,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
   };
 
   beforeAll(() => db.connect());
+
   afterAll(() => db.end());
 
   async function tx(fn: () => Promise<void>) {
     await db.query("begin");
+
     try {
       // Hosted Supabase's default privileges give service_role write access
       // to public tables; the compat bootstrap mirrors only SELECT.
@@ -92,8 +105,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         "insert into public.tenants (id, name, slug) values ($1::uuid, 'r1 A', 'r1-' || $1::text), ($2::uuid, 'r1 B', 'r1-' || $2::text)",
         [TA, TB],
       );
+
       for (const [key, [role, tenant, staff]] of Object.entries(fixture)) {
-        const id = people[key as Person];
+        const id = readText(readRow(people)[key]);
         await db.query(
           "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
           [id, `${key}-${id}@example.invalid`, tenant ?? TA],
@@ -102,24 +116,30 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update public.profiles set role = $2, tenant_id = $3 where id = $1",
           [id, role, tenant],
         );
-        if (tenant !== null)
+
+        if (tenant !== null) {
           await db.query(
             "insert into authz.memberships (user_id, tenant_id, role) values ($1, $2, 'donor')",
             [id, tenant],
           );
+        }
+
         if (staff) {
           const [staffTenant, flagged, live] = staff;
           await db.query(
             "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', $3, true)",
             [id, staffTenant, flagged],
           );
-          if (!live)
+
+          if (!live) {
             await db.query(
               "update authz.memberships set is_active = false where user_id = $1 and role = 'staff'",
               [id],
             );
+          }
         }
       }
+
       await fn();
     } finally {
       await db.query("rollback");
@@ -129,6 +149,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
   /** Runs `sql` as the service role, as the application does; returns the error, if any. */
   async function asService(sql: string, params: unknown[]) {
     await db.query("savepoint call");
+
     try {
       await db.query("set local role service_role");
       await db.query(
@@ -138,11 +159,13 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       await db.query(sql, params);
       await db.query("reset role");
       await db.query("release savepoint call");
+
       return null;
     } catch (error) {
       await db.query("rollback to savepoint call");
       await db.query("reset role");
-      return (error as { message?: string }).message ?? String(error);
+
+      return readText(readRow(error).message ?? String(error));
     }
   }
 
@@ -155,13 +178,14 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     const state = await db.query(
       "select state_version from public.eve_governance_state where id = 'global'",
     );
-    return asService(
+
+    return await asService(
       `select public.set_eve_release_safety_control($1::uuid, $6::text, $2::bigint,
          'incident drill', gen_random_uuid(), $3::text, $4::uuid, $5::text,
          'authenticated_admin', $3::text)`,
       [
         tenant,
-        state.rows[0]!.state_version,
+        readRow(state.rows[0]).state_version,
         people[person],
         people[person],
         role,
@@ -169,25 +193,41 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       ],
     );
   }
+
   const emergencyOff = (person: Person, tenant: string, role = "admin") =>
     safetyControl(person, tenant, role, "emergency_off");
+
   const emergencyIsOff = async () =>
-    (
-      await db.query(
-        "select emergency_off from public.eve_governance_state where id = 'global'",
-      )
-    ).rows[0]!.emergency_off as boolean;
+    readBoolean(
+      readRow(
+        (
+          await db.query(
+            "select emergency_off from public.eve_governance_state where id = 'global'",
+          )
+        ).rows[0],
+      ).emergency_off,
+    );
 
   async function hold(person: Person, tenant: string) {
     const user = people[person];
-    const staffRow = (
-      await db.query(
-        "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
-        [user, tenant],
-      )
-    ).rows[0]?.id as string | undefined;
+
+    const staffRow = z
+      .string()
+      .optional()
+      .parse(
+        readRows(
+          (
+            await db.query(
+              "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
+              [user, tenant],
+            )
+          ).rows,
+        )[0]?.id,
+      );
+
     const session = await fixtureSessionId(db, "authenticated", user, tenant);
     await db.query("savepoint call");
+
     try {
       await db.query(
         `select set_config('request.jwt.claims', $1, true),
@@ -202,7 +242,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           }),
           JSON.stringify({
             "x-asym-tenant": tenant,
-            ...(staffRow ? { "x-asym-assignment": staffRow } : {}),
+            "x-asym-assignment": staffRow || undefined,
           }),
         ],
       );
@@ -212,26 +252,34 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       );
       await db.query("reset role");
       await db.query("release savepoint call");
+
       return null;
     } catch (error) {
       await db.query("rollback to savepoint call");
       await db.query("reset role");
-      return (error as { code?: string }).code ?? String(error);
+
+      return readText(readRow(error).code ?? String(error));
     }
   }
+
   /** Puts a person on the platform operator list (WP2c), as the operator script would. */
   const onList = (person: Person) =>
     db.query(
       "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'acceptance', 'R1 fixture')",
       [people[person]],
     );
+
   const holds = async (person: Person) =>
-    (
-      await db.query(
-        "select count(*)::int as n from public.eve_retention_holds where set_by_profile_id = $1",
-        [people[person]],
-      )
-    ).rows[0]!.n as number;
+    readInteger(
+      readRow(
+        (
+          await db.query(
+            "select count(*)::int as n from public.eve_retention_holds where set_by_profile_id = $1",
+            [people[person]],
+          )
+        ).rows[0],
+      ).n,
+    );
 
   describe("emergency off (set_eve_release_safety_control)", () => {
     it.each([
@@ -245,11 +293,11 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "refuses release 10’s admin service call by %s despite the live flagged row",
       (_who, person) =>
         tx(async () => {
-          expect(await emergencyIsOff()).toBe(false);
-          expect(await emergencyOff(person, TA)).toMatch(
+          await expect(emergencyIsOff()).resolves.toBe(false);
+          await expect(emergencyOff(person, TA)).resolves.toMatch(
             /eve_launch_safety_permission_required/,
           );
-          expect(await emergencyIsOff()).toBe(false);
+          await expect(emergencyIsOff()).resolves.toBe(false);
         }),
     );
 
@@ -261,23 +309,27 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "is refused to %s, and nothing changes",
       (_who, person, tenant) =>
         tx(async () => {
-          expect(await emergencyOff(person, tenant)).toMatch(
+          await expect(emergencyOff(person, tenant)).resolves.toMatch(
             /eve_launch_profile_tenant_mismatch/,
           );
-          expect(await emergencyIsOff()).toBe(false);
+          await expect(emergencyIsOff()).resolves.toBe(false);
         }),
     );
 
     it("requires a second-factor operator for disable, independent of profile role, and since AL-2681 C refuses clear to everyone on this path", () =>
       tx(async () => {
         const state = async () =>
-          (
-            await db.query(
-              "select state_version::int as version, release_enabled, emergency_off from public.eve_governance_state where id = 'global'",
-            )
-          ).rows[0]!;
+          readRow(
+            (
+              await db.query(
+                "select state_version::int as version, release_enabled, emergency_off from public.eve_governance_state where id = 'global'",
+              )
+            ).rows[0],
+          );
+
         const session = async (person: Person, aal: string) => {
           await db.query("savepoint operator_session");
+
           try {
             await db.query("set local role authenticated");
             await db.query(
@@ -290,66 +342,86 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
                 }),
               ],
             );
-            return (
-              await db.query(
-                "select public.platform_operator_session() as session",
-              )
-            ).rows[0]!.session;
+
+            return readRow(
+              (
+                await db.query(
+                  "select public.platform_operator_session() as session",
+                )
+              ).rows[0],
+            ).session;
           } finally {
             await db.query("rollback to savepoint operator_session");
             await db.query("release savepoint operator_session");
           }
         };
+
         await onList("staffProfileFlagged");
-        expect(await emergencyOff("superAdminFlagged", TA)).toMatch(
+        await expect(emergencyOff("superAdminFlagged", TA)).resolves.toMatch(
           /eve_launch_safety_permission_required/,
         );
-        expect(
-          await emergencyOff("staffProfileFlagged", TA, "super_admin"),
-        ).toBeNull();
+        await expect(
+          emergencyOff("staffProfileFlagged", TA, "super_admin"),
+        ).resolves.toBeNull();
+
         for (const mode of ["disable"] as const) {
           const before = await state();
+
+          const operatorMessage: unknown = expect.stringContaining(
+            "not a platform operator",
+          );
+
           await expect(
             session("superAdminFlagged", "aal2"),
           ).rejects.toMatchObject({
             code: "42501",
-            message: expect.stringContaining("not a platform operator"),
+            message: operatorMessage,
           });
-          expect(
-            await safetyControl("superAdminFlagged", TA, "super_admin", mode),
-          ).toMatch(/eve_launch_profile_tenant_mismatch/);
+          await expect(
+            safetyControl("superAdminFlagged", TA, "super_admin", mode),
+          ).resolves.toMatch(/eve_launch_profile_tenant_mismatch/);
+
+          const factorMessage: unknown =
+            expect.stringContaining("second factor");
+
           await expect(
             session("staffProfileFlagged", "aal1"),
           ).rejects.toMatchObject({
             code: "42501",
-            message: expect.stringContaining("second factor"),
+            message: factorMessage,
           });
-          expect(
-            await safetyControl("staffProfileFlagged", TA, "admin", mode),
-          ).toMatch(/eve_launch_safety_permission_required/);
-          expect(await state()).toEqual(before);
-          expect(await session("staffProfileFlagged", "aal2")).toEqual({
-            operator_id: people.staffProfileFlagged,
-          });
-          expect(
-            await safetyControl("staffProfileFlagged", TA, "super_admin", mode),
-          ).toBeNull();
-          expect(await state()).toEqual({
-            version: before.version + 1,
+          await expect(
+            safetyControl("staffProfileFlagged", TA, "admin", mode),
+          ).resolves.toMatch(/eve_launch_safety_permission_required/);
+          await expect(state()).resolves.toEqual(before);
+          await expect(session("staffProfileFlagged", "aal2")).resolves.toEqual(
+            {
+              operator_id: people.staffProfileFlagged,
+            },
+          );
+          await expect(
+            safetyControl("staffProfileFlagged", TA, "super_admin", mode),
+          ).resolves.toBeNull();
+          await expect(state()).resolves.toEqual({
+            version: readInteger(before.version) + 1,
             release_enabled: false,
             emergency_off: mode === "disable",
           });
         }
+
         const disabled = await state();
+
         for (const [person, role] of [
           ["superAdminFlagged", "super_admin"],
           ["staffProfileFlagged", "admin"],
           ["staffProfileFlagged", "super_admin"],
-        ] as const)
-          expect(
-            await safetyControl(person, TA, role, "clear_emergency"),
-          ).toMatch(/invalid_eve_release_safety_control/);
-        expect(await state()).toEqual(disabled);
+        ] as const) {
+          await expect(
+            safetyControl(person, TA, role, "clear_emergency"),
+          ).resolves.toMatch(/invalid_eve_release_safety_control/);
+        }
+
+        await expect(state()).resolves.toEqual(disabled);
       }));
 
     // Rewritten by AL-2675 (WP2c, part 1; record section 9 and D-18): the
@@ -359,21 +431,21 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("judges the super_admin actor role by the operator list and a live row in the tenant (WP2c)", () =>
       tx(async () => {
         // A super_admin profile that is not on the list is refused.
-        expect(await emergencyOff("platformOwner", TA, "super_admin")).toMatch(
-          /eve_launch_profile_tenant_mismatch/,
-        );
+        await expect(
+          emergencyOff("platformOwner", TA, "super_admin"),
+        ).resolves.toMatch(/eve_launch_profile_tenant_mismatch/);
         // On the list, with no live row in the tenant: refused.
         await onList("platformOwnerNoTenant");
-        expect(
-          await emergencyOff("platformOwnerNoTenant", TA, "super_admin"),
-        ).toMatch(/eve_launch_profile_tenant_mismatch/);
-        expect(await emergencyIsOff()).toBe(false);
+        await expect(
+          emergencyOff("platformOwnerNoTenant", TA, "super_admin"),
+        ).resolves.toMatch(/eve_launch_profile_tenant_mismatch/);
+        await expect(emergencyIsOff()).resolves.toBe(false);
         // On the list with a live row there, whatever the profile says.
         await onList("staffProfileFlagged");
-        expect(
-          await emergencyOff("staffProfileFlagged", TA, "super_admin"),
-        ).toBeNull();
-        expect(await emergencyIsOff()).toBe(true);
+        await expect(
+          emergencyOff("staffProfileFlagged", TA, "super_admin"),
+        ).resolves.toBeNull();
+        await expect(emergencyIsOff()).resolves.toBe(true);
       }));
   });
 
@@ -390,8 +462,8 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       (_who, person) =>
         tx(async () => {
           await onList(person);
-          expect(await hold(person, TA)).toBeNull();
-          expect(await holds(person)).toBe(1);
+          await expect(hold(person, TA)).resolves.toBeNull();
+          await expect(holds(person)).resolves.toBe(1);
         }),
     );
 
@@ -402,20 +474,20 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     ] as const)("is refused to %s, and nothing changes", (_who, person) =>
       tx(async () => {
         await onList(person);
-        expect(await hold(person, TA)).toBe("42501");
-        expect(await holds(person)).toBe(0);
+        await expect(hold(person, TA)).resolves.toBe("42501");
+        await expect(holds(person)).resolves.toBe(0);
       }),
     );
 
     it("refuses a platform operator with no flagged staff row in the tenant, on the list or not", () =>
       tx(async () => {
-        expect(await hold("platformOwner", TA)).toBe("42501");
+        await expect(hold("platformOwner", TA)).resolves.toBe("42501");
         await onList("platformOwner");
         await onList("platformOwnerNoTenant");
-        expect(await hold("platformOwner", TA)).toBe("42501");
-        expect(await hold("platformOwnerNoTenant", TA)).toBe("42501");
-        expect(await holds("platformOwner")).toBe(0);
-        expect(await holds("platformOwnerNoTenant")).toBe(0);
+        await expect(hold("platformOwner", TA)).resolves.toBe("42501");
+        await expect(hold("platformOwnerNoTenant", TA)).resolves.toBe("42501");
+        await expect(holds("platformOwner")).resolves.toBe(0);
+        await expect(holds("platformOwnerNoTenant")).resolves.toBe(0);
       }));
   });
 
@@ -423,22 +495,27 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("requires a listed login for platform budget authority", () =>
       tx(async () => {
         const allowed = async (role: string | null) =>
-          (
-            await db.query(
-              "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
-              [TA, people.platformOwner, role],
-            )
-          ).rows[0].allowed;
-        expect(await allowed("super_admin")).toBe(false);
-        expect(await allowed(null)).toBe(false);
+          readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
+                  [TA, people.platformOwner, role],
+                )
+              ).rows[0],
+            ).allowed,
+          );
+
+        await expect(allowed("super_admin")).resolves.toBe(false);
+        await expect(allowed(null)).resolves.toBe(false);
         await onList("platformOwner");
-        expect(await allowed("admin")).toBe(false);
-        expect(await allowed("super_admin")).toBe(true);
+        await expect(allowed("admin")).resolves.toBe(false);
+        await expect(allowed("super_admin")).resolves.toBe(true);
         await db.query(
           "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
           [TA, people.platformOwner, people.staffProfileFlagged],
         );
-        expect(await allowed("admin")).toBe(true);
+        await expect(allowed("admin")).resolves.toBe(true);
       }));
 
     // Both are executable by their owner only: the commands that reach them
@@ -446,16 +523,19 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     // are definers owned by postgres. Call them as the owner.
     async function check(fn: string, person: Person, tenant: string) {
       await db.query("savepoint own");
+
       try {
         await db.query(`select public.${fn}($1::uuid, $2::uuid)`, [
           tenant,
           people[person],
         ]);
         await db.query("release savepoint own");
+
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint own");
-        return (e as { message?: string }).message ?? String(e);
+
+        return readText(readRow(error).message ?? String(error));
       }
     }
 
@@ -466,14 +546,16 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "%s admits a live member whose profile names another tenant, and refuses a revoked row and a stranger",
       (fn) =>
         tx(async () => {
-          expect(await check(fn, "otherTenantProfileFlagged", TA)).toBeNull();
-          expect(await check(fn, "unflagged", TA)).toBeNull();
-          expect(await check(fn, "adminOfB", TA)).toMatch(/_mismatch/);
+          await expect(
+            check(fn, "otherTenantProfileFlagged", TA),
+          ).resolves.toBeNull();
+          await expect(check(fn, "unflagged", TA)).resolves.toBeNull();
+          await expect(check(fn, "adminOfB", TA)).resolves.toMatch(/_mismatch/);
           await db.query(
             "update authz.memberships set is_active = false where user_id = $1",
             [people.revoked],
           );
-          expect(await check(fn, "revoked", TA)).toMatch(/_mismatch/);
+          await expect(check(fn, "revoked", TA)).resolves.toMatch(/_mismatch/);
         }),
     );
 
@@ -486,26 +568,26 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("no longer admits a platform owner with no row in the tenant as the policy actor, on the operator list or not (WP2c)", () =>
       tx(async () => {
         for (const listed of [false, true]) {
-          if (listed) await onList("platformOwnerNoTenant");
-          expect(
-            await check(
+          if (listed) {
+            await onList("platformOwnerNoTenant");
+          }
+
+          await expect(
+            check(
               "assert_eve_policy_actor_tenant",
               "platformOwnerNoTenant",
               TA,
             ),
-          ).toMatch(/eve_policy_actor_tenant_mismatch/);
-          expect(
-            await check(
-              "assert_eve_admin_memory_owner",
-              "platformOwnerNoTenant",
-              TA,
-            ),
-          ).toMatch(/eve_admin_memory_owner_tenant_mismatch/);
+          ).resolves.toMatch(/eve_policy_actor_tenant_mismatch/);
+          await expect(
+            check("assert_eve_admin_memory_owner", "platformOwnerNoTenant", TA),
+          ).resolves.toMatch(/eve_admin_memory_owner_tenant_mismatch/);
         }
+
         // A super_admin profile with a live row in the tenant passes by the row.
-        expect(
-          await check("assert_eve_policy_actor_tenant", "platformOwner", TA),
-        ).toBeNull();
+        await expect(
+          check("assert_eve_policy_actor_tenant", "platformOwner", TA),
+        ).resolves.toBeNull();
       }));
   });
 
@@ -517,25 +599,31 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
   describe("the notification recipient and the two grant tables (WP2c)", () => {
     async function write(sql: string, params: unknown[]) {
       await db.query("savepoint w");
+
       try {
         await db.query(sql, params);
         await db.query("release savepoint w");
+
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint w");
-        return (e as { message?: string }).message ?? String(e);
+
+        return readText(readRow(error).message ?? String(error));
       }
     }
+
     const recipient = (person: Person, tenant = TA) =>
       write(
         "insert into public.eve_notification_recipient_configs (tenant_id, profile_id) values ($1, $2)",
         [tenant, people[person]],
       );
+
     const aiGrant = (person: Person, tenant = TA) =>
       write(
         "insert into public.eve_ai_settings_grants (tenant_id, profile_id) values ($1, $2)",
         [tenant, people[person]],
       );
+
     const policyGrant = (person: Person, granter: Person, tenant = TA) =>
       write(
         "insert into public.eve_policy_permission_grants (tenant_id, profile_id, permission, granted_by_profile_id) values ($1, $2, 'approval.policy.manage', $3)",
@@ -548,8 +636,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "staffProfileFlagged",
           "otherTenantProfileFlagged",
           "superAdminFlagged",
-        ] as const)
+        ] as const) {
           expect([person, await recipient(person)]).toEqual([person, null]);
+        }
       }));
 
     it("refuses as a notification recipient a super_admin profile, an operator, a member without the flag, a revoked row, another tenant's administrator, and one with no email", () =>
@@ -559,17 +648,19 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update public.profiles set email = null where id = $1",
           [people.staffProfileFlagged],
         );
+
         for (const person of [
           "platformOwner",
           "unflagged",
           "revoked",
           "adminOfB",
           "staffProfileFlagged",
-        ] as const)
+        ] as const) {
           expect([person, await recipient(person)]).toEqual([
             person,
             expect.stringMatching(/eve_notification_platform_owner_required/),
           ]);
+        }
       }));
 
     async function triggerFixture(table: string, validate: string) {
@@ -597,9 +688,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             "update authz.memberships set is_tenant_admin = false where user_id = $1",
             [people.staffProfileFlagged],
           );
-          expect(await write(`update checked_row set ${change}`, [])).toMatch(
-            /eve_notification_platform_owner_required/,
-          );
+          await expect(
+            write(`update checked_row set ${change}`, []),
+          ).resolves.toMatch(/eve_notification_platform_owner_required/);
         }),
     );
 
@@ -609,7 +700,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update public.profiles set email = '   ' where id = $1",
           [people.staffProfileFlagged],
         );
-        expect(await recipient("staffProfileFlagged")).toMatch(
+        await expect(recipient("staffProfileFlagged")).resolves.toMatch(
           /eve_notification_platform_owner_required/,
         );
       }));
@@ -628,9 +719,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update authz.memberships set is_active = false where user_id = $1",
           [people.unflagged],
         );
-        expect(
-          await write("update checked_row set is_active = true", []),
-        ).toMatch(/eve_ai_settings_grant_profile_tenant_mismatch/);
+        await expect(
+          write("update checked_row set is_active = true", []),
+        ).resolves.toMatch(/eve_ai_settings_grant_profile_tenant_mismatch/);
       }));
 
     it.each(["unflagged", "staffProfileFlagged"] as const)(
@@ -649,13 +740,14 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             "update authz.memberships set is_active = false where user_id = $1",
             [people[person]],
           );
+
           for (const change of [
             "is_active = true",
             "permission = 'budget.emergency_override'",
           ]) {
-            expect(await write(`update checked_row set ${change}`, [])).toMatch(
-              /eve_policy_permission_profile_tenant_mismatch/,
-            );
+            await expect(
+              write(`update checked_row set ${change}`, []),
+            ).resolves.toMatch(/eve_policy_permission_profile_tenant_mismatch/);
           }
         }),
     );
@@ -670,19 +762,21 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("admits an AI-settings grant for a live member of the tenant, and refuses one for a person with no live row there", () =>
       tx(async () => {
         await revokeAll();
-        expect(await aiGrant("otherTenantProfileFlagged")).toBeNull();
-        expect(await aiGrant("unflagged")).toBeNull();
+        await expect(aiGrant("otherTenantProfileFlagged")).resolves.toBeNull();
+        await expect(aiGrant("unflagged")).resolves.toBeNull();
+
         for (const person of [
           "adminOfB",
           "revoked",
           "platformOwnerNoTenant",
-        ] as const)
+        ] as const) {
           expect([person, await aiGrant(person)]).toEqual([
             person,
             expect.stringMatching(
               /eve_ai_settings_grant_profile_tenant_mismatch/,
             ),
           ]);
+        }
       }));
 
     // As WP2a's contribution triggers do (NR-49): a reference an update leaves
@@ -690,45 +784,46 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     // grant, which must stay possible to switch off.
     it("lets a grant of a person revoked since be switched off, and judges a changed grantee again", () =>
       tx(async () => {
-        expect(await aiGrant("unflagged")).toBeNull();
-        expect(
-          await policyGrant("unflagged", "staffProfileFlagged"),
-        ).toBeNull();
+        await expect(aiGrant("unflagged")).resolves.toBeNull();
+        await expect(
+          policyGrant("unflagged", "staffProfileFlagged"),
+        ).resolves.toBeNull();
         await db.query(
           "update authz.memberships set is_active = false where user_id = $1",
           [people.unflagged],
         );
-        expect(
-          await write(
+        await expect(
+          write(
             "update public.eve_ai_settings_grants set is_active = false where profile_id = $1",
             [people.unflagged],
           ),
-        ).toBeNull();
-        expect(
-          await write(
+        ).resolves.toBeNull();
+        await expect(
+          write(
             "update public.eve_policy_permission_grants set is_active = false where profile_id = $1",
             [people.unflagged],
           ),
-        ).toBeNull();
-        expect(
-          await write(
+        ).resolves.toBeNull();
+        await expect(
+          write(
             "update public.eve_ai_settings_grants set profile_id = $2 where profile_id = $1",
             [people.unflagged, people.adminOfB],
           ),
-        ).toMatch(/eve_ai_settings_grant_profile_tenant_mismatch/);
+        ).resolves.toMatch(/eve_ai_settings_grant_profile_tenant_mismatch/);
       }));
 
     it("admits a policy-permission grant when the grantee and the granter are live members of the tenant, and refuses it otherwise", () =>
       tx(async () => {
         await revokeAll();
-        expect(
-          await policyGrant("otherTenantProfileFlagged", "staffProfileFlagged"),
-        ).toBeNull();
+        await expect(
+          policyGrant("otherTenantProfileFlagged", "staffProfileFlagged"),
+        ).resolves.toBeNull();
+
         for (const [grantee, granter] of [
           ["adminOfB", "staffProfileFlagged"],
           ["unflagged", "adminOfB"],
           ["revoked", "staffProfileFlagged"],
-        ] as const)
+        ] as const) {
           expect([
             grantee,
             granter,
@@ -740,6 +835,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
               /eve_policy_permission_profile_tenant_mismatch/,
             ),
           ]);
+        }
       }));
   });
 
@@ -750,23 +846,36 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
            '{"first_name": "Edited"}'::jsonb)`,
         [people[person], tenant],
       );
+
     const firstName = async (person: Person) =>
-      (
-        await db.query("select first_name from public.profiles where id = $1", [
-          people[person],
-        ])
-      ).rows[0]!.first_name as string | null;
+      z
+        .string()
+        .nullable()
+        .parse(
+          readRow(
+            (
+              await db.query(
+                "select first_name from public.profiles where id = $1",
+                [people[person]],
+              )
+            ).rows[0],
+          ).first_name,
+        );
 
     it("edits the profile of a live member whose profile names another tenant", () =>
       tx(async () => {
-        expect(await edit("otherTenantProfileFlagged", TA)).toBeNull();
-        expect(await firstName("otherTenantProfileFlagged")).toBe("Edited");
+        await expect(edit("otherTenantProfileFlagged", TA)).resolves.toBeNull();
+        await expect(firstName("otherTenantProfileFlagged")).resolves.toBe(
+          "Edited",
+        );
       }));
 
     it("reports the profile of someone with no live row in the tenant as not found", () =>
       tx(async () => {
-        expect(await edit("adminOfB", TA)).toMatch(/Profile not found/);
-        expect(await firstName("adminOfB")).not.toBe("Edited");
+        await expect(edit("adminOfB", TA)).resolves.toMatch(
+          /Profile not found/,
+        );
+        await expect(firstName("adminOfB")).resolves.not.toBe("Edited");
       }));
 
     // Council round 2 on WP2a, R8c: the profile still names the tenant, so
@@ -777,8 +886,8 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update authz.memberships set is_active = false where user_id = $1",
           [people.revoked],
         );
-        expect(await edit("revoked", TA)).toMatch(/Profile not found/);
-        expect(await firstName("revoked")).not.toBe("Edited");
+        await expect(edit("revoked", TA)).resolves.toMatch(/Profile not found/);
+        await expect(firstName("revoked")).resolves.not.toBe("Edited");
       }));
   });
 
@@ -789,73 +898,99 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       run: () => Promise<T>,
     ) {
       await db.query("savepoint signed_in");
+
       try {
-        if (person)
+        if (person) {
           await db.query("select set_config('request.jwt.claims', $1, true)", [
             JSON.stringify({ role: "authenticated", sub: people[person], aal }),
           ]);
+        }
+
         return await run();
       } finally {
         await db.query("rollback to savepoint signed_in");
         await db.query("release savepoint signed_in");
       }
     }
+
     const permitted = async (profile: Person, role: string) =>
-      (
-        await db.query(
-          "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
-          [TA, people[profile], role],
-        )
-      ).rows[0].allowed as boolean;
+      readBoolean(
+        readRow(
+          (
+            await db.query(
+              "select public.has_eve_policy_permission($1, $2, $3, 'budget.emergency_override') as allowed",
+              [TA, people[profile], role],
+            )
+          ).rows[0],
+        ).allowed,
+      );
+
     async function launchProfile(profile: Person) {
       await db.query("savepoint launch_profile");
+
       try {
         await db.query(
           "select public.assert_eve_launch_profile($1, $2, 'super_admin')",
           [TA, people[profile]],
         );
         await db.query("release savepoint launch_profile");
+
         return null;
       } catch (error) {
         await db.query("rollback to savepoint launch_profile");
-        return (error as { message?: string }).message ?? String(error);
+
+        return readText(readRow(error).message ?? String(error));
       }
     }
 
     it("grants platform budget authority to a listed operator only on that operator's own aal2 session, and keeps the service key's call", () =>
       tx(async () => {
         await onList("platformOwner");
+
         const ask = (who: Person | null, aal: string, role: string) =>
           within(who, aal, () => permitted("platformOwner", role));
-        expect(await ask(null, "", "super_admin")).toBe(true);
-        expect(await ask("staffProfileFlagged", "aal2", "super_admin")).toBe(
+
+        await expect(ask(null, "", "super_admin")).resolves.toBe(true);
+        await expect(
+          ask("staffProfileFlagged", "aal2", "super_admin"),
+        ).resolves.toBe(false);
+        await expect(ask("platformOwner", "aal1", "super_admin")).resolves.toBe(
           false,
         );
-        expect(await ask("platformOwner", "aal1", "super_admin")).toBe(false);
-        expect(await ask("platformOwner", "aal2", "admin")).toBe(false);
-        expect(await ask("platformOwner", "aal2", "super_admin")).toBe(true);
-        expect(
-          await within("superAdminFlagged", "aal2", () =>
+        await expect(ask("platformOwner", "aal2", "admin")).resolves.toBe(
+          false,
+        );
+        await expect(ask("platformOwner", "aal2", "super_admin")).resolves.toBe(
+          true,
+        );
+        await expect(
+          within("superAdminFlagged", "aal2", () =>
             permitted("superAdminFlagged", "super_admin"),
           ),
-        ).toBe(false);
+        ).resolves.toBe(false);
       }));
 
     it("accepts a listed operator with a live row as the super_admin launch profile only on that operator's own aal2 session, and keeps the service key's call", () =>
       tx(async () => {
         await onList("staffProfileFlagged");
+
         const ask = (who: Person | null, aal: string) =>
           within(who, aal, () => launchProfile("staffProfileFlagged"));
+
         const refused = /eve_launch_profile_tenant_mismatch/;
-        expect(await ask(null, "")).toBeNull();
-        expect(await ask("superAdminFlagged", "aal2")).toMatch(refused);
-        expect(await ask("staffProfileFlagged", "aal1")).toMatch(refused);
-        expect(await ask("staffProfileFlagged", "aal2")).toBeNull();
-        expect(
-          await within("superAdminFlagged", "aal2", () =>
+        await expect(ask(null, "")).resolves.toBeNull();
+        await expect(ask("superAdminFlagged", "aal2")).resolves.toMatch(
+          refused,
+        );
+        await expect(ask("staffProfileFlagged", "aal1")).resolves.toMatch(
+          refused,
+        );
+        await expect(ask("staffProfileFlagged", "aal2")).resolves.toBeNull();
+        await expect(
+          within("superAdminFlagged", "aal2", () =>
             launchProfile("superAdminFlagged"),
           ),
-        ).toMatch(refused);
+        ).resolves.toMatch(refused);
       }));
 
     it("runs every definer of the application schemas on an empty search path, and leaves no CREATE on schema public to PUBLIC, anon or authenticated", async () => {
@@ -877,7 +1012,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           ],
         ],
       );
-      expect(definers.rows.map((r) => r.fn)).toEqual([]);
+
+      expect(readRows(definers.rows).map((r) => r.fn)).toEqual([]);
+
       const creators = await db.query(
         `select r.grantee
            from (values ('anon'), ('authenticated')) as r (grantee)
@@ -887,6 +1024,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
            from pg_namespace n, aclexplode(n.nspacl) a
           where n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'CREATE'`,
       );
+
       expect(creators.rows).toEqual([]);
     });
   });

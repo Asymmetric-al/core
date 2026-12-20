@@ -16,6 +16,49 @@ type ChooseOrganizationPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
+function first(value: string | string[] | undefined): string | null {
+  return (Array.isArray(value) ? value[0] : value) ?? null;
+}
+
+async function Choices({ searchParams }: ChooseOrganizationPageProps) {
+  const params = await searchParams;
+
+  const choices = await loadOrganizationChoices({
+    roleClass: "staff",
+    tenantId: first(params.tenant),
+    next: first(params.next),
+  });
+
+  if (choices.kind === "signed_out") {
+    return await redirectInTenant("/login");
+  }
+
+  // A failed read is an alert with a way to try again, not the error page
+  // (council round 1, A9).
+  if (choices.kind === "unavailable") {
+    return await bindSignedInDocument(
+      <OrganizationChooserUnavailable retryHref={choices.retryHref} />,
+    );
+  }
+
+  const options = choices.organizations.flatMap((o) => o.options);
+
+  if (options.length === 0) {
+    return await redirectInTenant("/no-access");
+  }
+
+  const [onlyOption] = options;
+
+  // Nothing to choose: go straight there, where the proxy decides again.
+  if (options.length === 1 && onlyOption) {
+    return await redirectInTenant(onlyOption.href);
+  }
+
+  return await bindSignedInDocument(
+    <OrganizationChooser organizations={choices.organizations} />,
+  );
+}
+
 /**
  * The organization and assignment chooser, outside the tenant segment (plan
  * 5.2). The proxy sends a person here when an address leaves a choice open:
@@ -31,33 +74,5 @@ export default function ChooseOrganizationPage({
     >
       <Choices searchParams={searchParams} />
     </Suspense>
-  );
-}
-
-function first(value: string | string[] | undefined): string | null {
-  return (Array.isArray(value) ? value[0] : value) ?? null;
-}
-
-async function Choices({ searchParams }: ChooseOrganizationPageProps) {
-  const params = await searchParams;
-  const choices = await loadOrganizationChoices({
-    roleClass: "staff",
-    tenantId: first(params.tenant),
-    next: first(params.next),
-  });
-  if (choices.kind === "signed_out") return redirectInTenant("/login");
-  // A failed read is an alert with a way to try again, not the error page
-  // (council round 1, A9).
-  if (choices.kind === "unavailable") {
-    return bindSignedInDocument(
-      <OrganizationChooserUnavailable retryHref={choices.retryHref} />,
-    );
-  }
-  const options = choices.organizations.flatMap((o) => o.options);
-  if (options.length === 0) return redirectInTenant("/no-access");
-  // Nothing to choose: go straight there, where the proxy decides again.
-  if (options.length === 1) return redirectInTenant(options[0]!.href);
-  return bindSignedInDocument(
-    <OrganizationChooser organizations={choices.organizations} />,
   );
 }

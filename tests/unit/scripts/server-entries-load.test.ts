@@ -10,6 +10,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { isObject, isNumber, isBoolean } from "../helpers/workflow-values";
 
 import {
   hostingLayout,
@@ -17,10 +19,11 @@ import {
   serverEntries,
 } from "../../../scripts/verify/server-entries-load.mjs";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 const GATE = path.join(ROOT, "scripts/verify/server-entries-load.mjs");
 
 type Failure = { name: string; code: string | number | null; message: string };
+
 type Outcome = {
   built: boolean;
   loaded: string[];
@@ -32,8 +35,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 
 function isFailure(value: unknown): value is Failure {
   return (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     "name" in value &&
     "code" in value &&
     "message" in value &&
@@ -47,12 +49,11 @@ function isFailure(value: unknown): value is Failure {
 
 function outcomeOf(value: unknown): Outcome {
   if (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     "built" in value &&
     "loaded" in value &&
     "failures" in value &&
-    typeof value.built === "boolean" &&
+    isBoolean(value.built) &&
     Array.isArray(value.loaded) &&
     value.loaded.every(isText) &&
     Array.isArray(value.failures) &&
@@ -60,6 +61,7 @@ function outcomeOf(value: unknown): Outcome {
   ) {
     const wrote =
       "wrote" in value && Array.isArray(value.wrote) ? value.wrote : [];
+
     return {
       built: value.built,
       loaded: value.loaded,
@@ -67,49 +69,61 @@ function outcomeOf(value: unknown): Outcome {
       wrote: wrote.filter(isText),
     };
   }
+
   throw new Error(
     `the gate answered in an unexpected shape: ${JSON.stringify(value).slice(0, 300)}`,
   );
 }
 
-function lastJsonLine(stdout: string, stderr: string): unknown {
+function lastJsonLine(stdout: string, stderr: string): z.core.util.JSONType {
   const line = stdout.trim().split("\n").at(-1) ?? "";
   expect(line, stderr).toMatch(/^[[{]/);
-  return JSON.parse(line);
+
+  return z.json().parse(JSON.parse(line));
 }
 
 function loadUnderTheFlag(): Outcome {
   const run = spawnSync("bun", ["scripts/verify/server-entries-load.mjs"], {
     cwd: ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, NODE_BINARY: process.execPath },
   });
+
   return outcomeOf(lastJsonLine(run.stdout, run.stderr));
 }
 
-function inBun(script: string, env: Record<string, string> = {}): unknown {
+function inBun(
+  script: string,
+  env: Record<string, string> = {},
+): z.core.util.JSONType {
   const run = spawnSync("bun", ["-e", script], {
     cwd: ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, GATE, NODE_BINARY: process.execPath, ...env },
   });
+
   return lastJsonLine(run.stdout, run.stderr);
 }
 
 const fixtures: string[] = [];
+
 afterAll(() => {
-  for (const root of fixtures) rmSync(root, { recursive: true, force: true });
+  for (const root of fixtures) {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture(files: Record<string, string>): string {
   const root = mkdtempSync(path.join(os.tmpdir(), "server-entries-fixture-"));
   fixtures.push(root);
+
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
+
   return root;
 }
 
@@ -126,7 +140,7 @@ process.stdout.write(JSON.stringify(outcome));
 
 function loadFixture(
   root: string,
-  entries: Array<{ name: string; file: string }>,
+  entries: { name: string; file: string }[],
   externals: string[],
 ): Outcome {
   return outcomeOf(
@@ -184,12 +198,15 @@ describe("AL-2671 hotfix: every server entry loads on a Node that cannot require
     const outcome = loadUnderTheFlag();
     expect(outcome.built).toBe(true);
     expect(outcome.failures).toEqual([]);
+
     for (const name of [
       ...POSTS_ENTRIES,
       ...SUPPORT_HUB_WILDCARDS,
       ...APP_ROUTES,
-    ])
+    ]) {
       expect(outcome.loaded, name).toContain(name);
+    }
+
     expect(outcome.loaded.length).toBeGreaterThan(400);
   }, 300_000);
 });
@@ -204,6 +221,7 @@ process.stdout.write(JSON.stringify([...(await hostingExternals(root, apps))].so
 describe("AL-2671 issue 2874 item 32, point 1: the gate keeps external exactly what the hosting build keeps external", () => {
   it("adds to Next's own list what withSentryConfig (all three apps) and withPayload (admin) add", () => {
     const externals = inBun(EXTERNALS);
+
     for (const name of [
       "next",
       "react",
@@ -217,8 +235,9 @@ describe("AL-2671 issue 2874 item 32, point 1: the gate keeps external exactly w
       "file-type",
       "drizzle-kit",
       "json-schema-to-typescript",
-    ])
+    ]) {
       expect(externals, name).toContain(name);
+    }
   }, 120_000);
 });
 
@@ -227,6 +246,7 @@ describe("AL-2671 issue 2874 item 32 fix round R4: the external list is the prod
     const lists = ["development", "test", "production"].map((mode) =>
       inBun(EXTERNALS, { NODE_ENV: mode }),
     );
+
     expect(lists[0]).toEqual(lists[2]);
     expect(lists[1]).toEqual(lists[2]);
   }, 180_000);
@@ -237,10 +257,12 @@ describe("AL-2671 issue 2874 item 32 fix round R4: the external list is the prod
       "apps/fixture/next.config.ts":
         'const nextConfig = {\n  serverExternalPackages: ["direct-external", "@scope/direct-other"],\n};\n\nexport default nextConfig;\n',
     });
+
     const externals = inBun(EXTERNALS, {
       FIXTURE: root,
       APPS: JSON.stringify(["fixture"]),
     });
+
     expect(externals).toContain("direct-external");
     expect(externals).toContain("@scope/direct-other");
   }, 120_000);
@@ -263,11 +285,13 @@ describe("AL-2671 issue 2874 item 32, point 2: the gate loads an external by req
       "entry.ts": 'import dual from "dual-fixture";\nexport default dual;\n',
       ...DUAL_REQUIRES_ESM,
     });
+
     const outcome = loadFixture(
       root,
       [{ name: "fixture", file: path.join(root, "entry.ts") }],
       ["dual-fixture"],
     );
+
     expect(outcome.loaded).toEqual([]);
     expect(outcome.failures).toEqual([
       expect.objectContaining({ name: "fixture", code: "ERR_REQUIRE_ESM" }),
@@ -298,11 +322,13 @@ describe("AL-2671 issue 2874 item 32 fix round R1: an external is the file the l
         'module.exports = require("esm-only-fixture");\n',
       ...ESM_ONLY,
     });
+
     const outcome = loadFixture(
       root,
       [{ name: "conditions", file: path.join(root, "entry.ts") }],
       ["conditions-fixture"],
     );
+
     expect(outcome.loaded).toEqual([]);
     expect(outcome.failures).toEqual([
       expect.objectContaining({ name: "conditions", code: "ERR_REQUIRE_ESM" }),
@@ -314,8 +340,7 @@ describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an
   it("loads a named export a CommonJS module sets at run time and a default written the Babel way, in a type: module package, and still fails the dual package", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "pool.ts":
-        'import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(`Pool is ${typeof Pool}`);\nexport const pool = Pool;\n',
+      "pool.ts": `import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(\`Pool is \${typeof Pool}\`);\nexport const pool = Pool;\n`,
       "make.ts":
         'import Make, { helper } from "babel-fixture";\nif (Make() !== 1) throw new Error("Make is not the default");\nif (helper !== 2) throw new Error("helper is not named");\nexport const made = Make();\n',
       "dual.ts": 'import dual from "dual-fixture";\nexport default dual;\n',
@@ -335,6 +360,7 @@ describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an
         'Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = function Make() {\n  return 1;\n};\nexports.helper = 2;\n',
       ...DUAL_REQUIRES_ESM,
     });
+
     const outcome = loadFixture(
       root,
       [
@@ -344,6 +370,7 @@ describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an
       ],
       ["pg-fixture", "babel-fixture", "dual-fixture"],
     );
+
     expect(outcome.loaded).toEqual(["pool", "make"]);
     expect(outcome.failures).toEqual([
       expect.objectContaining({ name: "dual", code: "ERR_REQUIRE_ESM" }),
@@ -363,6 +390,7 @@ describe("AL-2671 issue 2874 item 32 addendum A1: an external that failed stays 
         'import dual from "dual-fixture";\nexport const imported = dual;\n',
       ...DUAL_REQUIRES_ESM,
     });
+
     const caught = loadFixture(
       root,
       [
@@ -371,10 +399,12 @@ describe("AL-2671 issue 2874 item 32 addendum A1: an external that failed stays 
       ],
       ["dual-fixture"],
     );
+
     expect(caught.loaded).toEqual(["caught"]);
     expect(caught.failures).toEqual([
       expect.objectContaining({ name: "imported", code: "ERR_REQUIRE_ESM" }),
     ]);
+
     const uncaught = loadFixture(
       root,
       [
@@ -383,6 +413,7 @@ describe("AL-2671 issue 2874 item 32 addendum A1: an external that failed stays 
       ],
       ["dual-fixture"],
     );
+
     expect(uncaught.loaded).toEqual([]);
     expect(uncaught.failures.map((failure) => failure.name)).toEqual([
       "uncaught",
@@ -413,8 +444,8 @@ describe("AL-2671 issue 2874 item 32 addendum A2: an entry receives the external
         'check(JSON.stringify({ ...plain }) === \'{"a":1,"b":2}\', "a spread lost its keys");',
         'check(Make.tag === "fn", "the default\'s own tag was shadowed");',
         'check(data.answer === 42, "the JSON import did not load");',
-        'check(Object.keys(ns).sort().join() === "default,tag", `the namespace has ${Object.keys(ns).sort().join()}`);',
-        'check(Object.keys(plainNs).sort().join() === "a,b,default", `the plain namespace has ${Object.keys(plainNs).sort().join()}`);',
+        `check(Object.keys(ns).sort().join() === "default,tag", \`the namespace has \${Object.keys(ns).sort().join()}\`);`,
+        `check(Object.keys(plainNs).sort().join() === "a,b,default", \`the plain namespace has \${Object.keys(plainNs).sort().join()}\`);`,
         "export const checked = true;",
         "",
       ].join("\n"),
@@ -456,6 +487,7 @@ describe("AL-2671 issue 2874 item 32 addendum A2: an entry receives the external
       "node_modules/ns-fixture/index.js":
         'export default function Fn() {}\nexport const tag = "tag";\n',
     });
+
     const outcome = loadFixture(
       root,
       [{ name: "values", file: path.join(root, "values.ts") }],
@@ -468,6 +500,7 @@ describe("AL-2671 issue 2874 item 32 addendum A2: an entry receives the external
         "ns-fixture",
       ],
     );
+
     expect(outcome.failures).toEqual([]);
     expect(outcome.loaded).toEqual(["values"]);
   }, 120_000);
@@ -484,6 +517,7 @@ describe("AL-2671 issue 2874 item 32 addendum A3: a bundled require() of an exte
         'import esm from "esm-only-fixture";\nexport const imported = esm;\n',
       ...ESM_ONLY,
     });
+
     const outcome = loadFixture(
       root,
       [
@@ -492,6 +526,7 @@ describe("AL-2671 issue 2874 item 32 addendum A3: a bundled require() of an exte
       ],
       ["esm-only-fixture"],
     );
+
     expect(outcome.loaded).toEqual(["imported"]);
     expect(outcome.failures).toEqual([
       expect.objectContaining({ name: "required", code: "ERR_REQUIRE_ESM" }),
@@ -516,16 +551,18 @@ describe("AL-2671 issue 2874 item 32 addendum A4: an app's own external list is 
       "apps/spread/next.config.ts":
         'const extra = ["hidden-external"];\nconst nextConfig = {\n  serverExternalPackages: [...extra],\n};\n\nexport default nextConfig;\n',
     });
-    expect(
-      inBun(EXTERNALS_OR_ERROR, {
-        FIXTURE: root,
-        APPS: JSON.stringify(["spread"]),
-      }),
-    ).toEqual({
-      error: expect.stringMatching(
+
+    const result = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["spread"]),
+    });
+
+    const { error } = z.strictObject({ error: z.string() }).parse(result);
+    expect(error).toEqual(
+      expect.stringMatching(
         /apps\/spread\/next\.config\.ts.*serverExternalPackages.*plain list of string literals/,
       ),
-    });
+    );
   }, 120_000);
 
   it("ignores the word in a comment and reads the list", () => {
@@ -534,6 +571,7 @@ describe("AL-2671 issue 2874 item 32 addendum A4: an app's own external list is 
       "apps/commented/next.config.ts":
         '// serverExternalPackages are listed below\nconst nextConfig = {\n  /* serverExternalPackages: [...nothing] */\n  serverExternalPackages: ["listed-external"],\n};\n\nexport default nextConfig;\n',
     });
+
     expect(
       inBun(EXTERNALS_OR_ERROR, {
         FIXTURE: root,
@@ -549,8 +587,7 @@ describe("AL-2671 issue 2874 item 32 final list F1: a dynamic import() of an ext
   it("reads a named export of an ES-module-only external and of a CommonJS one through a dynamic import at load", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "dynamic.ts":
-        'const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(`hello is ${esm.hello}`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(`foo is ${cjs.foo}`);\nexport const read = true;\n',
+      "dynamic.ts": `const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(\`hello is \${esm.hello}\`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(\`foo is \${cjs.foo}\`);\nexport const read = true;\n`,
       "node_modules/esm-hello/package.json": JSON.stringify({
         name: "esm-hello",
         type: "module",
@@ -563,11 +600,13 @@ describe("AL-2671 issue 2874 item 32 final list F1: a dynamic import() of an ext
       }),
       "node_modules/cjs-named/index.js": "exports.foo = 1;\n",
     });
+
     const outcome = loadFixture(
       root,
       [{ name: "dynamic", file: path.join(root, "dynamic.ts") }],
       ["esm-hello", "cjs-named"],
     );
+
     expect(outcome.failures).toEqual([]);
     expect(outcome.loaded).toEqual(["dynamic"]);
   }, 120_000);
@@ -577,8 +616,7 @@ describe("AL-2671 issue 2874 item 32 final list F2: a namespace import has the n
   it("leaves out __esModule of a Babel-style module and length, name and prototype of a class", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "names.ts":
-        'import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(`babel namespace has ${babel}`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(`class namespace has ${klass}`);\nexport const named = true;\n',
+      "names.ts": `import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(\`babel namespace has \${babel}\`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(\`class namespace has \${klass}\`);\nexport const named = true;\n`,
       "node_modules/babel-ns/package.json": JSON.stringify({
         name: "babel-ns",
         main: "./index.js",
@@ -592,11 +630,13 @@ describe("AL-2671 issue 2874 item 32 final list F2: a namespace import has the n
       "node_modules/class-ns/index.js":
         "class Foo {\n  method() {\n    return 1;\n  }\n}\nmodule.exports = Foo;\n",
     });
+
     const outcome = loadFixture(
       root,
       [{ name: "names", file: path.join(root, "names.ts") }],
       ["babel-ns", "class-ns"],
     );
+
     expect(outcome.failures).toEqual([]);
     expect(outcome.loaded).toEqual(["names"]);
   }, 120_000);
@@ -609,16 +649,18 @@ describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's conf
       "apps/concat/next.config.ts":
         'const nextConfig = {\n  serverExternalPackages: ["one"].concat(["two"]),\n};\n\nexport default nextConfig;\n',
     });
-    expect(
-      inBun(EXTERNALS_OR_ERROR, {
-        FIXTURE: root,
-        APPS: JSON.stringify(["concat"]),
-      }),
-    ).toEqual({
-      error: expect.stringMatching(
+
+    const result = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["concat"]),
+    });
+
+    const { error } = z.strictObject({ error: z.string() }).parse(result);
+    expect(error).toEqual(
+      expect.stringMatching(
         /apps\/concat\/next\.config\.ts.*plain list of string literals/,
       ),
-    });
+    );
   }, 120_000);
 
   it("is not thrown by a quote in a regular expression before a comment", () => {
@@ -627,6 +669,7 @@ describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's conf
       "apps/regex/next.config.ts":
         'const re = /\'/; // serverExternalPackages\nconst nextConfig = {\n  serverExternalPackages: ["listed-external"],\n  pattern: re,\n};\n\nexport default nextConfig;\n',
     });
+
     expect(
       inBun(EXTERNALS_OR_ERROR, {
         FIXTURE: root,
@@ -649,10 +692,12 @@ describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's conf
       "apps/quoted/next.config.ts":
         "import { withSentryConfig } from '@sentry/nextjs/config';\n// import { withPayload } from \"@payloadcms/next/withPayload\";\n\nexport default withSentryConfig({});\n",
     });
+
     const answer = inBun(EXTERNALS_OR_ERROR, {
       FIXTURE: root,
       APPS: JSON.stringify(["quoted"]),
     });
+
     expect(answer).toEqual({
       externals: ["next", "quoted-external", "react", "react-dom"],
     });
@@ -669,6 +714,7 @@ describe("AL-2671 issue 2874 item 32 final list F4: a wildcard export reaches ne
       "packages/api/src/reads/top.ts": "export const top = 1;\n",
       "packages/api/src/reads/region/list.ts": "export const list = 1;\n",
     });
+
     expect(
       serverEntries(root, { apps: [] })
         .filter((entry: { name: string }) =>
@@ -678,7 +724,16 @@ describe("AL-2671 issue 2874 item 32 final list F4: a wildcard export reaches ne
           entry.name,
           entry.problem,
         ])
-        .sort(),
+        .sort((left, right) => {
+          const a = String(left);
+          const b = String(right);
+
+          if (a === b) {
+            return 0;
+          }
+
+          return a < b ? -1 : 1;
+        }),
     ).toEqual([
       ["@asym/api/reads/region/list", null],
       ["@asym/api/reads/top", null],
@@ -691,6 +746,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
     const root = fixture({
       "broken.ts": 'import gone from "./not-there";\nexport default gone;\n',
     });
+
     const outcome = outcomeOf(
       inBun(LOAD_FIXTURE, {
         FIXTURE: root,
@@ -705,6 +761,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
         EXTERNALS: JSON.stringify([]),
       }),
     );
+
     expect(outcome.built).toBe(false);
     expect(outcome.failures).toEqual(
       expect.arrayContaining([
@@ -723,6 +780,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
       "scribbling.ts":
         'import { appendFileSync } from "node:fs";\nappendFileSync(process.env.SERVER_PROGRESS ?? "", "not json\\n");\nawait new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n',
     });
+
     const outcome = outcomeOf(
       inBun(LOAD_WITH_LIMIT, {
         FIXTURE: root,
@@ -741,6 +799,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
         LIMIT: "5000",
       }),
     );
+
     expect(outcome.loaded).toEqual(["printing"]);
     expect(outcome.wrote).toEqual(["printing"]);
     expect(outcome.failures).toEqual([
@@ -757,6 +816,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
         path.join(root, "spawning.ts"),
         `import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });\nwriteFileSync(${JSON.stringify(pidFile)}, String(child.pid));\nawait new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n`,
       );
+
       const outcome = outcomeOf(
         inBun(LOAD_WITH_LIMIT, {
           FIXTURE: root,
@@ -770,12 +830,13 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
           LIMIT: "5000",
         }),
       );
+
       expect(outcome.failures).toEqual([
         expect.objectContaining({ name: "spawning", code: "LOAD_TIMEOUT" }),
       ]);
-      const grandchild = Number(readFileSync(pidFile, "utf8"));
+      const grandchild = Number(readFileSync(pidFile, "utf-8"));
       expect(grandchild).toBeGreaterThan(0);
-      const reapTimeoutMs = 2_000;
+      const reapTimeoutMs = 2000;
       await vi.waitFor(
         () => {
           expect(() => process.kill(grandchild, 0)).toThrow(
@@ -792,8 +853,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
 describe("AL-2671 issue 2874 item 32 final list F6: require.resolve of an external is answered by the loader's own Node", () => {
   it("answers from the importing package's directory, a nested node_modules included", () => {
     const root = fixture({
-      "entry.ts":
-        'import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(`resolved ${where}`);\nexport const resolved = where;\n',
+      "entry.ts": `import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(\`resolved \${where}\`);\nexport const resolved = where;\n`,
       "node_modules/outer/package.json": JSON.stringify({
         name: "outer",
         main: "./index.js",
@@ -806,11 +866,13 @@ describe("AL-2671 issue 2874 item 32 final list F6: require.resolve of an extern
       }),
       "node_modules/outer/node_modules/inner/index.js": "module.exports = 1;\n",
     });
+
     const outcome = loadFixture(
       root,
       [{ name: "resolving", file: path.join(root, "entry.ts") }],
       ["inner"],
     );
+
     expect(outcome.failures).toEqual([]);
     expect(outcome.loaded).toEqual(["resolving"]);
   }, 120_000);
@@ -836,6 +898,7 @@ describe("AL-2671 issue 2874 item 32 addendum A6: the loader has a time limit", 
       "slow.ts":
         "await new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n",
     });
+
     const answer = inBun(LOAD_WITH_LIMIT, {
       FIXTURE: root,
       ENTRIES: JSON.stringify([
@@ -844,20 +907,19 @@ describe("AL-2671 issue 2874 item 32 addendum A6: the loader has a time limit", 
       ]),
       LIMIT: "5000",
     });
+
     const outcome = outcomeOf(answer);
     expect(outcome.loaded).toEqual(["quick"]);
     expect(outcome.failures).toEqual([
-      expect.objectContaining({
-        name: "slow",
-        code: "LOAD_TIMEOUT",
-        message: expect.stringContaining("slow"),
-      }),
+      expect.objectContaining({ name: "slow", code: "LOAD_TIMEOUT" }),
     ]);
+    expect(outcome.failures[0]?.message).toEqual(
+      expect.stringContaining("slow"),
+    );
     expect(
-      typeof answer === "object" &&
-        answer !== null &&
+      isObject(answer) &&
         "seconds" in answer &&
-        typeof answer.seconds === "number" &&
+        isNumber(answer.seconds) &&
         answer.seconds < 25,
     ).toBe(true);
   }, 120_000);
@@ -871,6 +933,7 @@ describe("AL-2671 issue 2874 item 32 fix round R3: the loader runs as production
       "secret.ts":
         'if (!process.env.PAYLOAD_SECRET) throw new Error("no placeholder");\nexport const ready = true;\n',
     });
+
     const outcome = loadFixture(
       root,
       [
@@ -879,21 +942,24 @@ describe("AL-2671 issue 2874 item 32 fix round R3: the loader runs as production
       ],
       [],
     );
+
     expect(outcome.loaded).toEqual(["secret"]);
     expect(outcome.failures).toEqual([
-      expect.objectContaining({
-        name: "production",
-        message: expect.stringContaining("only in production"),
-      }),
+      expect.objectContaining({ name: "production" }),
     ]);
+    expect(outcome.failures[0]?.message).toEqual(
+      expect.stringContaining("only in production"),
+    );
   }, 120_000);
 });
 
 describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, and an export it cannot load fails", () => {
   it("lists each module a wildcard export of packages/api reaches, and every route file of the three apps", () => {
     const names = serverEntries().map((entry: { name: string }) => entry.name);
-    for (const name of [...SUPPORT_HUB_WILDCARDS, ...APP_ROUTES])
+
+    for (const name of [...SUPPORT_HUB_WILDCARDS, ...APP_ROUTES]) {
       expect(names, name).toContain(name);
+    }
   });
 
   it("fails an export whose file is missing, instead of dropping it", () => {
@@ -904,9 +970,11 @@ describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, a
       }),
       "packages/api/src/here.ts": "export const here = 1;\n",
     });
+
     const listed = serverEntries(root, { apps: [] }).filter(
       (entry: { name: string }) => entry.name.startsWith("@asym/api/"),
     );
+
     expect(listed).toEqual([
       {
         name: "@asym/api/gone",
@@ -919,6 +987,7 @@ describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, a
         problem: null,
       },
     ]);
+
     const outcome = outcomeOf(
       inBun(LOAD_FIXTURE, {
         FIXTURE: root,
@@ -926,6 +995,7 @@ describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, a
         EXTERNALS: JSON.stringify([]),
       }),
     );
+
     expect(outcome.loaded).toEqual(["@asym/api/here"]);
     expect(outcome.failures).toEqual([
       expect.objectContaining({ name: "@asym/api/gone", code: "MISSING_FILE" }),
@@ -948,9 +1018,11 @@ describe("AL-2671 issue 2874 item 32 fix round R7: nothing is dropped or lost wi
       "packages/api/src/empty/readme.md": "no module here\n",
       "packages/api/src/here.ts": "export const here = 1;\n",
     });
+
     const listed = serverEntries(root, { apps: [] }).filter(
       (entry: { name: string }) => entry.name.startsWith("@asym/api/"),
     );
+
     expect(
       listed.map((entry: { name: string; problem: string | null }) => [
         entry.name,
@@ -970,6 +1042,7 @@ describe("AL-2671 issue 2874 item 32 fix round R7: nothing is dropped or lost wi
         'console.log("{ not the result");\nprocess.stdout.write("stray\\n");\nexport const printed = true;\n',
       "quiet.ts": "export const quiet = true;\n",
     });
+
     const outcome = loadFixture(
       root,
       [
@@ -978,6 +1051,7 @@ describe("AL-2671 issue 2874 item 32 fix round R7: nothing is dropped or lost wi
       ],
       [],
     );
+
     expect(outcome.loaded).toEqual(["printing", "quiet"]);
     expect(outcome.failures).toEqual([]);
     expect(outcome.wrote).toEqual(["printing"]);
@@ -987,7 +1061,9 @@ describe("AL-2671 issue 2874 item 32 fix round R7: nothing is dropped or lost wi
 type Resolved =
   | { path: string; external?: boolean; namespace?: string }
   | undefined;
+
 type ResolveArgs = { path: string; resolveDir: string; kind?: string };
+
 type Loaded = { contents: string; loader: string } | undefined;
 
 type Load = (args: { path: string }) => Loaded;
@@ -996,25 +1072,38 @@ function layoutOf(externals: Set<string>) {
   let resolve: ((args: ResolveArgs) => Resolved) | undefined;
   const loaders = new Map<string, Load>();
   hostingLayout(externals).setup({
-    onResolve: (_options: unknown, callback: typeof resolve) => {
-      resolve = callback;
+    onResolve: (_options: unknown, resolver: typeof resolve) => {
+      resolve = resolver;
     },
-    onLoad: (options: { namespace: string }, callback: Load) => {
-      loaders.set(options.namespace, callback);
+    onLoad: (options: { namespace: string }, loader: Load) => {
+      loaders.set(options.namespace, loader);
     },
   });
-  if (!resolve) throw new Error("the layout registered no resolver");
+
+  if (!resolve) {
+    throw new Error("the layout registered no resolver");
+  }
+
   const resolveWith = resolve;
+
   const load = (resolved: Resolved, resolveDir: string): string => {
     const loader = resolved?.namespace && loaders.get(resolved.namespace);
-    if (!resolved || !loader)
+
+    if (!resolved || loader === undefined || loader === "") {
       throw new Error(`no shim for ${JSON.stringify(resolved)}`);
+    }
+
     const contents = loader({ path: resolved.path })?.contents ?? "";
     const next = /from ("(?:[^"\\\n]|\\.)*")/.exec(contents)?.[1];
+
     return next === undefined
       ? contents
-      : load(resolveWith({ path: JSON.parse(next), resolveDir }), resolveDir);
+      : load(
+          resolveWith({ path: z.string().parse(JSON.parse(next)), resolveDir }),
+          resolveDir,
+        );
   };
+
   return { resolve: resolveWith, load };
 }
 
@@ -1041,6 +1130,8 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     }
   });
 
+  const loaderVariables = z.record(z.string(), z.string());
+
   it("starts the loader on Windows with the system variables a process needs there, and hands it no secret of its environment", () => {
     const secrets = {
       SUPABASE_SECRET_KEY: "sb_secret_fixture",
@@ -1051,6 +1142,7 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
       DATABASE_URL: "postgresql://user:pass@db.example.test/core",
       PAYLOAD_SECRET: "payload-secret-fixture",
     };
+
     const system = {
       Path: String.raw`C:\Windows\system32;C:\Program Files\nodejs`,
       SystemRoot: String.raw`C:\Windows`,
@@ -1059,14 +1151,15 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
       USERPROFILE: String.raw`C:\Users\x`,
       ComSpec: String.raw`C:\Windows\system32\cmd.exe`,
     };
-    const env = loaderEnvironment(
-      "entries.json",
-      { ...system, ...secrets },
-      "win32",
+
+    const env = loaderVariables.parse(
+      loaderEnvironment("entries.json", { ...system, ...secrets }, "win32"),
     );
+
     const upper = new Map(
       Object.entries(env).map(([key, value]) => [key.toUpperCase(), value]),
     );
+
     expect(upper.get("PATH")).toBe(system.Path);
     expect(upper.get("SYSTEMROOT")).toBe(system.SystemRoot);
     expect(upper.get("TEMP")).toBe(system.TEMP);
@@ -1075,8 +1168,11 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     expect(upper.get("COMSPEC")).toBe(system.ComSpec);
     expect(upper.get("SERVER_ENTRIES")).toBe("entries.json");
     expect(upper.get("NODE_ENV")).toBe("production");
-    for (const [name, value] of Object.entries(secrets))
+
+    for (const [name, value] of Object.entries(secrets)) {
       expect(Object.values(env), name).not.toContain(value);
+    }
+
     expect(
       Object.keys(env).filter((key) =>
         /secret|token|service_role|api_key|password|database_url/i.test(key),
@@ -1084,20 +1180,24 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     ).toEqual(["PAYLOAD_SECRET"]);
     expect(upper.get("PAYLOAD_SECRET")).toMatch(/^[0-9a-f]{64}$/);
     expect(
-      loaderEnvironment("entries.json", system, "win32").PAYLOAD_SECRET,
+      loaderVariables.parse(loaderEnvironment("entries.json", system, "win32"))
+        .PAYLOAD_SECRET,
     ).not.toBe(upper.get("PAYLOAD_SECRET"));
   });
 
   it("starts the loader on Linux with its path and home, as production, and hands it no secret of its environment", () => {
-    const env = loaderEnvironment(
-      "entries.json",
-      {
-        PATH: "/usr/bin",
-        HOME: "/home/x",
-        SUPABASE_SECRET_KEY: "sb_secret_fixture",
-      },
-      "linux",
+    const env = loaderVariables.parse(
+      loaderEnvironment(
+        "entries.json",
+        {
+          PATH: "/usr/bin",
+          HOME: "/home/x",
+          SUPABASE_SECRET_KEY: "sb_secret_fixture",
+        },
+        "linux",
+      ),
     );
+
     expect(env).toMatchObject({
       PATH: "/usr/bin",
       HOME: "/home/x",

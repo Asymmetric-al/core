@@ -6,38 +6,6 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 
-function ScrollArea({
-  className,
-  children,
-  edgeFade,
-  ...props
-}: ScrollAreaPrimitive.Root.Props & {
-  /** Fade the horizontal edges that have hidden, scrollable content. */
-  edgeFade?: "x";
-}) {
-  return (
-    <ScrollAreaPrimitive.Root
-      data-slot="scroll-area"
-      className={mergeBaseUIClassName("relative", className)}
-      {...props}
-    >
-      <ScrollAreaPrimitive.Viewport
-        data-slot="scroll-area-viewport"
-        className={cn(
-          "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
-          edgeFade === "x" && "scroll-fade-x",
-        )}
-      >
-        <ScrollAreaPrimitive.Content data-slot="scroll-area-content">
-          {children}
-        </ScrollAreaPrimitive.Content>
-      </ScrollAreaPrimitive.Viewport>
-      <ScrollBar />
-      <ScrollAreaPrimitive.Corner />
-    </ScrollAreaPrimitive.Root>
-  );
-}
-
 function ScrollBar({
   className,
   orientation = "vertical",
@@ -64,6 +32,52 @@ function ScrollBar({
         className="relative flex-1 rounded-full bg-border"
       />
     </ScrollAreaPrimitive.Scrollbar>
+  );
+}
+
+function ScrollArea({
+  className,
+  children,
+  edgeFade,
+  viewportProps,
+  contentClassName,
+  scrollbars = "vertical",
+  ...props
+}: ScrollAreaPrimitive.Root.Props & {
+  /** Fade the horizontal edges that have hidden, scrollable content. */
+  edgeFade?: "x";
+  viewportProps?: ScrollAreaPrimitive.Viewport.Props;
+  contentClassName?: string;
+  scrollbars?: "vertical" | "horizontal" | "both";
+}) {
+  return (
+    <ScrollAreaPrimitive.Root
+      data-slot="scroll-area"
+      className={mergeBaseUIClassName("relative", className)}
+      {...props}
+    >
+      <ScrollAreaPrimitive.Viewport
+        {...viewportProps}
+        data-slot="scroll-area-viewport"
+        className={mergeBaseUIClassName(
+          cn(
+            "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+            edgeFade === "x" && "scroll-fade-x",
+          ),
+          viewportProps?.className,
+        )}
+      >
+        <ScrollAreaPrimitive.Content
+          data-slot="scroll-area-content"
+          className={contentClassName}
+        >
+          {children}
+        </ScrollAreaPrimitive.Content>
+      </ScrollAreaPrimitive.Viewport>
+      {scrollbars !== "horizontal" && <ScrollBar />}
+      {scrollbars !== "vertical" && <ScrollBar orientation="horizontal" />}
+      <ScrollAreaPrimitive.Corner />
+    </ScrollAreaPrimitive.Root>
   );
 }
 

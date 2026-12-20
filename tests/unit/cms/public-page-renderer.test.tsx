@@ -1,11 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 
 import { serializePageForPublish } from "../../../apps/admin/src/cms/publish-serializer";
 
-function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
+function renderLinkMarkup(
+  url: unknown,
+  fields?: { linkType: "custom"; url: string; newTab?: boolean },
+) {
   const content = {
     root: {
       children: [
@@ -30,6 +33,7 @@ function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
 
 describe("renderPublicCmsPageContent", () => {
   const assetId = "00000000-0000-4000-8000-0000000000af";
+
   function upload(mediaId: unknown, alt?: unknown, relationTo = "media") {
     return renderToStaticMarkup(
       <>
@@ -50,9 +54,10 @@ describe("renderPublicCmsPageContent", () => {
       </>,
     );
   }
+
   it("renders the published upload as a lazy same-origin image with text alternatives", () => {
     const markup = upload(assetId, "<a>Landscape</a>");
-    expect(markup).toContain("<figure><img");
+    expect(markup).toMatch(/<figure>.*<img\b.*<\/figure>/);
     expect(markup).toContain(`src="/api/media/${assetId}?variant=w960"`);
     expect(markup).toContain('alt="&lt;a&gt;Landscape&lt;/a&gt;"');
     expect(markup).toContain('loading="lazy"');
@@ -60,6 +65,7 @@ describe("renderPublicCmsPageContent", () => {
     expect(upload(assetId)).toContain('alt=""');
     expect(upload(assetId, null, "documents")).toBe("<p>Next paragraph</p>");
   });
+
   it.each([
     null,
     "",
@@ -108,6 +114,7 @@ describe("renderPublicCmsPageContent", () => {
   });
 
   it.each([
+    // oxlint-disable-next-line no-script-url -- AL-2728: A script URL in rich text must render the words without an anchor.
     "javascript:alert(1)",
     "data:text/html,<script>alert(1)</script>",
     "relative-page",
@@ -149,6 +156,24 @@ describe("renderPublicCmsPageContent", () => {
     ).toBe('<p><a href="/team">link</a></p>');
   });
 
+  it("falls back to the node URL only when the field URL is nullish", () => {
+    const children = [{ type: "text", text: "Visit" }];
+    const link = { type: "link", url: "/fallback", children };
+
+    const content = {
+      root: {
+        children: [
+          { ...link, fields: { url: false } },
+          { ...link, fields: { url: null } },
+        ],
+      },
+    };
+
+    expect(
+      renderToStaticMarkup(<>{renderPublicCmsPageContent(content, "links")}</>),
+    ).toBe('Visit<a href="/fallback">Visit</a>');
+  });
+
   it("returns null for malformed or empty content", () => {
     expect(renderPublicCmsPageContent(null, "page_3")).toBeNull();
     expect(renderPublicCmsPageContent({ root: {} }, "page_3")).toBeNull();
@@ -166,19 +191,22 @@ describe("renderPublicCmsPageContent", () => {
         ],
       },
     };
+
     const markup = renderToStaticMarkup(
       <>{renderPublicCmsPageContent(content, "page_h1")}</>,
     );
+
     expect(markup).toBe("<h2>Authored headline</h2>");
   });
 });
 
-it("preserves published list structure, check states, tabs and separators", () => {
+test("preserves published list structure, check states, tabs and separators", () => {
   const item = (label: string, checked?: boolean) => ({
     type: "listitem",
     checked,
     children: [{ type: "text", text: label }],
   });
+
   const children = [
     {
       type: "list",
@@ -197,6 +225,7 @@ it("preserves published list structure, check states, tabs and separators", () =
     { type: "horizontalrule" },
     { type: "tab" },
   ];
+
   const { body } = serializePageForPublish(
     {
       slug: "notes",
@@ -206,9 +235,11 @@ it("preserves published list structure, check states, tabs and separators", () =
     },
     { sitePagePaths: new Map(), mediaAltById: new Map() },
   );
+
   const html = renderToStaticMarkup(
     <>{renderPublicCmsPageContent(body.content, "notes")}</>,
   );
+
   expect(html).toContain('<ol start="4"><li>Fourth</li></ol>');
   expect(html).toContain("<ul><li>Bullet</li></ul>");
   expect(html.match(/type="checkbox"/g)).toHaveLength(2);

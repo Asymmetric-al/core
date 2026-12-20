@@ -3,7 +3,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import lock from "../../../skills-lock.json" with { type: "json" };
+
 const repoRoot = process.cwd();
+
 const runtimeRoots = [
   "docs/ai/skills",
   ".agents/skills",
@@ -110,8 +113,10 @@ const explicitOnlySkills = [
 
 function listFiles(root: string, relativeRoot = ""): string[] {
   const directory = path.join(root, relativeRoot);
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relativePath = path.join(relativeRoot, entry.name);
+
     return entry.isDirectory()
       ? listFiles(root, relativePath)
       : [relativePath.replaceAll("\\", "/")];
@@ -119,7 +124,7 @@ function listFiles(root: string, relativeRoot = ""): string[] {
 }
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function readSkillFile(
@@ -168,6 +173,8 @@ function expectCanonicalOverlayAndMirrors(
 
 describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
   it("vendors each requested design skill with Core overlays and identical mirrors", () => {
+    expect.hasAssertions();
+
     for (const [skillName, requiredFiles] of Object.entries(
       jakubKrehelSkills,
     )) {
@@ -180,18 +187,14 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
   });
 
   it("keeps lock provenance, explicit-only discovery, and routing collisions intact", () => {
-    const lock = JSON.parse(readRepoFile("skills-lock.json")) as {
-      skills: Record<
-        string,
-        { source?: string; sourceType?: string; skillPath?: string }
-      >;
-    };
+    const skills = new Map(Object.entries(lock.skills));
+
     const skillRouting = readRepoFile("docs/ai/rules/agent-skill-routing.md");
     const findSkills = readRepoFile("docs/ai/skills/find-skills/SKILL.md");
     const refreshScript = readRepoFile("scripts/refresh-upstream-skills.mjs");
 
     for (const skillName of Object.keys(jakubKrehelSkills)) {
-      expect(lock.skills[skillName]).toMatchObject({
+      expect(skills.get(skillName)).toMatchObject({
         source: "jakubkrehel/skills",
         sourceType: "github",
         skillPath: `skills/${skillName}/SKILL.md`,
@@ -201,7 +204,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     }
 
     for (const [skillName, meta] of Object.entries(otherDesignSkills)) {
-      expect(lock.skills[skillName]).toMatchObject({
+      expect(skills.get(skillName)).toMatchObject({
         source: meta.source,
         sourceType: "github",
         skillPath: meta.skillPath,
@@ -225,6 +228,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     expect(
       readSkillFile("docs/ai/skills", "better-writing", "SKILL.md"),
     ).toContain("pragma: allowlist secret");
+
     const betterWritingRow = readSkillFile(
       "docs/ai/skills",
       "better-writing",
@@ -232,7 +236,9 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     )
       .split("\n")
       .find((line) => line.includes("too short"));
+
     expect(betterWritingRow?.match(/\|/g)?.length).toBe(3);
+
     const accessibilityLoginRow = readSkillFile(
       "docs/ai/skills",
       "better-accessibility",
@@ -240,6 +246,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     )
       .split("\n")
       .find((line) => line.includes("username"));
+
     expect(accessibilityLoginRow?.match(/\|/g)?.length).toBe(3);
     expect(
       readSkillFile(

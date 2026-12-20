@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,7 +8,7 @@ function createSingleChainMock(result: {
   data: { id: string } | null;
   error: { message: string } | null;
 }) {
-  const supabase = createClient("https://example.test", "unit-test", {
+  const supabase = createClient<Database>("https://example.test", "unit-test", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       fetch: async () =>
@@ -16,10 +17,14 @@ function createSingleChainMock(result: {
         }),
     },
   });
+
   const table = supabase.from("missionaries");
   const query = table.select("id");
+
+  type Reads = { from: (relation: "missionaries") => typeof table };
+
   const projection: { select: (columns: "id") => typeof query } = table;
-  const from = vi.spyOn(supabase, "from").mockReturnValue(table);
+  const from = vi.spyOn<Reads, "from">(supabase, "from").mockReturnValue(table);
   const select = vi.spyOn(projection, "select").mockReturnValue(query);
   const eq = vi.spyOn(query, "eq");
   const single = vi.spyOn(query, "single");

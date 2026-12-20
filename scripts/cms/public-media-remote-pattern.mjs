@@ -42,8 +42,8 @@ const CMS_MEDIA_FILE_PATHNAMES = ["/web-studio/api/media/file/**"];
  */
 
 /**
- * @param {string | null | undefined} cmsBaseUrl
- * @returns {CmsImageRemotePattern[]}
+ * @param {string | null | undefined} cmsBaseUrl The configured CMS origin; blank falls back to the local dev CMS.
+ * @returns {CmsImageRemotePattern[]} The CMS media-file patterns for that origin, then the public Vercel Blob pattern.
  */
 export function buildPublicCmsImageRemotePatterns(cmsBaseUrl) {
   /** @type {CmsImageRemotePattern[]} */
@@ -52,6 +52,7 @@ export function buildPublicCmsImageRemotePatterns(cmsBaseUrl) {
   const base = cmsBaseUrl?.trim() || LOCAL_DEV_CMS_BASE_URL;
 
   let parsed;
+
   try {
     parsed = new URL(base);
   } catch {

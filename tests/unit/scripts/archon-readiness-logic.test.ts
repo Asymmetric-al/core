@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import { FACTORY_MARKER } from "../../../scripts/archon-factory/pack/.shared/readiness.mjs";
@@ -44,6 +45,7 @@ const thread = {
   replyTo: 101,
   comments: "alice: tenant check is missing",
 };
+
 const comment = {
   id: "comment-5",
   kind: "comment",
@@ -51,6 +53,7 @@ const comment = {
   updatedAt: "2026-11-10T10:00:00Z",
   body: "Please split this PR",
 };
+
 const check = {
   id: "check-503",
   kind: "failed-check",
@@ -92,18 +95,30 @@ describe("Samson's disposition choices", () => {
       "decline-nit",
       "rerun-flake",
       "adjudicate",
-    ])
+    ]) {
       expect(DISPOSITION_CHOICES).toContain(`- ${action}:`);
+    }
   });
 
   it("is what feedback-facts.ts gives Samson", () => {
     const source = readFileSync(
       new URL(
+        "../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts-operation.ts",
+        import.meta.url,
+      ),
+      "utf-8",
+    );
+
+    const entry = readFileSync(
+      new URL(
         "../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
+
+    expect(entry).toContain('from "./feedback-facts-operation.ts"');
+    expect(entry).toContain("await runFeedbackFacts(openRound())");
     expect(source).toContain('["Your decision", DISPOSITION_CHOICES]');
   });
 });
@@ -127,12 +142,14 @@ describe("planDispositions: adjudicate and unhandled actions block (publication-
       ]),
       head: HEAD,
     });
+
     expect(plan).toEqual({
       blocked: {
         code: "feedback-dispute",
         detail: `adjudicate: [review-thread ${thread.url}] Disputed tenant claim`,
         items: ["PRRT_1"],
-        recovery: expect.stringMatching(/operator|Agabus/),
+        recovery:
+          "An operator settles the disputed feedback on the PR (no Agabus feedback stage exists yet), then retries the issue so Samson dispositions it again; nothing was resolved or recorded",
       },
     });
   });
@@ -201,6 +218,7 @@ describe("planDispositions: handled actions", () => {
       head: HEAD,
       acceptanceRevision: "acceptance-3",
     });
+
     expect(plan.implementation).toEqual([
       `[review-thread ${thread.url}] Real tenant bug\nalice: tenant check is missing`,
     ]);
@@ -251,6 +269,7 @@ describe("planDispositions: handled actions", () => {
       ]),
       head: HEAD,
     });
+
     expect(plan.actions).toEqual([
       {
         id: "PRRT_1",
@@ -284,6 +303,7 @@ describe("planDispositions: handled actions", () => {
       feedbackRounds: 1,
       maxFeedbackRounds: 12,
     });
+
     expect(plan.actions).toEqual([
       expect.objectContaining({
         id: "check-503",
@@ -305,12 +325,16 @@ describe("planDispositions: handled actions", () => {
       feedbackRounds: 13,
       maxFeedbackRounds: 12,
     });
+
     expect(plan.implementation).toEqual([
       "Check smoke keeps failing: flaky\nflaky network",
     ]);
-    expect(plan.actions.map((action: { type: string }) => action.type)).toEqual(
-      ["record"],
-    );
+    expect(
+      z
+        .array(z.object({ type: z.string() }))
+        .parse(plan.actions)
+        .map((action) => action.type),
+    ).toEqual(["record"]);
   });
 
   it("never resolves a dismissed review thread without posting an explanation", () => {
@@ -326,11 +350,13 @@ describe("planDispositions: handled actions", () => {
       ]),
       head: HEAD,
     });
-    expect(explained.actions[0]).toMatchObject({
+
+    expect(z.array(z.unknown()).parse(explained.actions)[0]).toMatchObject({
       type: "reply",
       resolve: true,
       body: `Style preference; the repository formatter owns this\n\n${FACTORY_MARKER}`,
     });
+
     const silent = planDispositions({
       items: [thread],
       dispose: dispose([
@@ -338,11 +364,15 @@ describe("planDispositions: handled actions", () => {
       ]),
       head: HEAD,
     });
+
     expect(silent.actions).toBeUndefined();
     expect(silent.blocked).toMatchObject({
       code: "dispose-incomplete",
-      detail: expect.stringContaining("PRRT_1"),
     });
+    expect(silent).toHaveProperty(
+      "blocked.detail",
+      expect.stringContaining("PRRT_1"),
+    );
   });
 
   it("still lets an automated top-level comment be dismissed without a reply", () => {
@@ -353,7 +383,11 @@ describe("planDispositions: handled actions", () => {
       ]),
       head: HEAD,
     });
-    expect(plan.actions[0]).toMatchObject({ body: null, resolve: false });
+
+    expect(z.array(z.unknown()).parse(plan.actions)[0]).toMatchObject({
+      body: null,
+      resolve: false,
+    });
   });
 
   it("neutralizes @mentions so a reply never summons a bot or pings a person", () => {
@@ -401,8 +435,8 @@ describe("threadsToResolve (publication-merge#8)", () => {
   });
 
   it("does not reply twice when the fix reply is already on the thread", () => {
-    const thread = live();
-    thread.comments.nodes.push({
+    const resolvedThread = live();
+    resolvedThread.comments.nodes.push({
       id: "C3",
       databaseId: 103,
       url: "u3",
@@ -410,7 +444,7 @@ describe("threadsToResolve (publication-merge#8)", () => {
     });
     expect(
       threadsToResolve({
-        threads: [thread],
+        threads: [resolvedThread],
         dispositions: {
           PRRT_1: {
             action: "fix-implementation",
@@ -465,7 +499,20 @@ describe("threadsToResolve (publication-merge#8)", () => {
 });
 
 describe("reconcileHead (boundary-shell-secrets#6)", () => {
-  const value = (overrides: Record<string, unknown> = {}) => ({
+  const value = (
+    overrides: {
+      pr?: {
+        number: number;
+        head: string;
+        pending?: {
+          head: string;
+          base: string;
+          from: string;
+          carried: boolean;
+        };
+      };
+    } = {},
+  ) => ({
     head: HEAD,
     pr: { number: 7, head: HEAD },
     ...overrides,
@@ -565,6 +612,7 @@ describe("base integration outcomes (publication-merge#7, wiring-bugs#5)", () =>
       target: "develop",
       branch: "factory/12",
     });
+
     expect(outcome).toMatchObject({
       verdict: "BLOCKED",
       ledger: {
@@ -574,10 +622,12 @@ describe("base integration outcomes (publication-merge#7, wiring-bugs#5)", () =>
             "apps/admin/page.tsx",
             "bun.lock deleted in HEAD and modified in origin/develop.",
           ],
-          recovery: expect.stringContaining("retry"),
         },
       },
     });
+    expect(outcome.ledger.blocked.recovery).toEqual(
+      expect.stringContaining("retry"),
+    );
     expect(outcome.ledger).not.toHaveProperty("repair");
   });
 
@@ -595,7 +645,8 @@ describe("base integration outcomes (publication-merge#7, wiring-bugs#5)", () =>
     expect(reviewAgain({ before: HEAD, after: MERGE_SHA, base: BASE })).toEqual(
       {
         verdict: "REPAIR",
-        reason: expect.stringContaining("reviews"),
+        reason:
+          "Base integration changed the candidate's own diff; reviews and final acceptance must be redone on the integrated head",
         ledger: {
           repair: {
             acceptance: [],
@@ -639,7 +690,8 @@ describe("base integration outcomes (publication-merge#7, wiring-bugs#5)", () =>
 describe("withMergeLane (lease-control#11, publication-merge#11, wiring-bugs#11)", () => {
   function fakeArchon({ conflict = false } = {}) {
     let revision = 4;
-    const puts: { value: unknown; options: unknown }[] = [];
+    const puts: { value: unknown; options: { lease?: string } }[] = [];
+
     const archon = {
       get: vi.fn(async () => ({
         name: "core/merge-lane",
@@ -648,26 +700,30 @@ describe("withMergeLane (lease-control#11, publication-merge#11, wiring-bugs#11)
       })),
       put: vi.fn(
         async (_name: string, value: unknown, options: { lease?: string }) => {
-          if (conflict && options.lease === "take")
+          if (conflict && options.lease === "take") {
             throw new StateConflict("held", null);
+          }
+
           puts.push({ value, options });
           revision += 1;
+
           return { revision };
         },
       ),
     };
+
     return { archon, puts };
   }
 
   it("releases the lane before returning the merge outcome", async () => {
     const { archon, puts } = fakeArchon();
-    const outcome = await withMergeLane(
+
+    const outcome: unknown = await withMergeLane(
       archon,
       { issue: 12, pr: 7, now: "t" },
       async () => {
-        expect(
-          puts.map((put) => (put.options as { lease: string }).lease),
-        ).toEqual(["take"]);
+        expect(puts.map((put) => put.options.lease)).toEqual(["take"]);
+
         return {
           verdict: "MERGED",
           reason: "merged",
@@ -675,9 +731,8 @@ describe("withMergeLane (lease-control#11, publication-merge#11, wiring-bugs#11)
         };
       },
     );
-    expect(puts.map((put) => (put.options as { lease: string }).lease)).toEqual(
-      ["take", "release"],
-    );
+
+    expect(puts.map((put) => put.options.lease)).toEqual(["take", "release"]);
     expect(puts[1].value).toEqual({ v: 1, issue: null, pr: null, at: "t" });
     expect(outcome).toEqual({
       verdict: "MERGED",
@@ -693,9 +748,7 @@ describe("withMergeLane (lease-control#11, publication-merge#11, wiring-bugs#11)
         throw new Error("GitHub down");
       }),
     ).rejects.toThrow("GitHub down");
-    expect(puts.map((put) => (put.options as { lease: string }).lease)).toEqual(
-      ["take", "release"],
-    );
+    expect(puts.map((put) => put.options.lease)).toEqual(["take", "release"]);
   });
 
   it("waits without running the merge when another merge holds the lane", async () => {
@@ -757,36 +810,40 @@ describe("closeout evidence (publication-merge#9) and merged_by (I3)", () => {
       shouldClose: true,
       ledger: { closeout: { issueClosed: false, onTarget: true } },
     });
-    expect(
-      closeoutDecision({
-        pr: merged,
-        issue: { state: "open" },
-        compare: { status: "diverged" },
-        targetBranch: "develop",
-        issueNumber: 12,
-        mergedBy: "factory",
-      }),
-    ).toMatchObject({
+
+    const decision = closeoutDecision({
+      pr: merged,
+      issue: { state: "open" },
+      compare: { status: "diverged" },
+      targetBranch: "develop",
+      issueNumber: 12,
+      mergedBy: "factory",
+    });
+
+    expect(decision).toMatchObject({
       verdict: "WAIT",
       shouldClose: false,
-      ledger: { closeout: { onTarget: false, recovery: expect.any(String) } },
+      ledger: { closeout: { onTarget: false } },
     });
+    expect(decision.ledger.closeout?.recovery).toBeTypeOf("string");
   });
 
   it("waits with a closeout recovery when the issue stays open", () => {
-    expect(
-      closeoutDecision({
-        pr: merged,
-        issue: { state: "open" },
-        compare: { status: "ahead" },
-        targetBranch: "develop",
-        issueNumber: 12,
-        mergedBy: "external",
-      }),
-    ).toMatchObject({
-      verdict: "WAIT",
-      ledger: { closeout: { recovery: expect.stringContaining("#12") } },
+    const decision = closeoutDecision({
+      pr: merged,
+      issue: { state: "open" },
+      compare: { status: "ahead" },
+      targetBranch: "develop",
+      issueNumber: 12,
+      mergedBy: "external",
     });
+
+    expect(decision).toMatchObject({
+      verdict: "WAIT",
+    });
+    expect(decision.ledger.closeout?.recovery).toEqual(
+      expect.stringContaining("#12"),
+    );
   });
 
   it("blocks a PR that was merged into another branch", () => {
@@ -925,7 +982,8 @@ describe("resolutionWait", () => {
   it("waits a round after resolving threads", () => {
     expect(resolutionWait(["PRRT_1", "PRRT_2"])).toEqual({
       verdict: "WAIT",
-      reason: expect.stringContaining("Resolved 2 review thread(s)"),
+      reason:
+        "Resolved 2 review thread(s); deciding next round on fresh mergeability",
       ledger: { resolved: ["PRRT_1", "PRRT_2"] },
     });
   });
@@ -991,6 +1049,7 @@ describe("a carried base integration is not a fix (publication-merge#8)", () => 
       MERGE_SHA,
       HEAD,
     );
+
     expect(carryForward(once, BASE, MERGE_SHA)).toEqual({
       reviews: {
         micaiah: { decision: "CLEAR", candidate: BASE, carriedFrom: HEAD },
@@ -1006,13 +1065,15 @@ describe("a carried base integration is not a fix (publication-merge#8)", () => 
 describe("operator conflict resolution (publication-merge#7)", () => {
   const output =
     "CONFLICT (content): Merge conflict in apps/admin/page.tsx\nAutomatic merge failed";
+
   const conflict = {
     head: HEAD,
     base: BASE,
     files: ["apps/admin/page.tsx"],
     at: "t0",
   };
-  const value = (pr: Record<string, unknown> = {}) => ({
+
+  const value = (pr: { conflict?: typeof conflict; pending?: null } = {}) => ({
     head: HEAD,
     branch: "factory/12-x",
     pr: { number: 7, head: HEAD, ...pr },
@@ -1026,6 +1087,7 @@ describe("operator conflict resolution (publication-merge#7)", () => {
       head: HEAD,
       base: BASE,
     });
+
     expect(outcome.conflict).toEqual({
       head: HEAD,
       base: BASE,
@@ -1111,11 +1173,14 @@ describe("operator conflict resolution (publication-merge#7)", () => {
       head: HEAD,
       published: OLD,
     });
+
     expect(outcome.reason).toContain(MERGE_SHA.slice(0, 12));
     expect(outcome.ledger.blocked).toMatchObject({
       code: "outside-head",
-      detail: expect.stringContaining(MERGE_SHA),
     });
+    expect(outcome.ledger.blocked.detail).toEqual(
+      expect.stringContaining(MERGE_SHA),
+    );
     expect(outcome.ledger.blocked.recovery).toContain(
       `--force-with-lease=factory/12-x:${MERGE_SHA} origin ${OLD}:refs/heads/factory/12-x`,
     );
@@ -1160,15 +1225,22 @@ describe("operator conflict resolution (publication-merge#7)", () => {
       head: HEAD,
       published: HEAD,
     };
+
     const stale = outsideHeadDecision({ ...args, refreshed: false });
     const fresh = outsideHeadDecision({ ...args, refreshed: true });
+    expect(stale.reason).toMatch(/could not be refreshed.*next round/s);
     expect({
       stale: [stale.verdict, Object.keys(stale.ledger)],
-      staleReason: stale.reason,
-      fresh: [fresh.verdict, fresh.ledger.blocked.code],
+
+      fresh: [
+        fresh.verdict,
+        z
+          .object({ blocked: z.object({ code: z.string() }) })
+          .parse(fresh.ledger).blocked.code,
+      ],
     }).toEqual({
       stale: ["WAIT", []],
-      staleReason: expect.stringMatching(/could not be refreshed.*next round/s),
+
       fresh: ["BLOCKED", "outside-head"],
     });
   });
@@ -1192,9 +1264,7 @@ describe("operator conflict resolution (publication-merge#7)", () => {
       },
       outcome: {
         verdict: "REPAIR",
-        reason: expect.stringMatching(
-          /develop.*outside the factory.*reviewed again/s,
-        ),
+        reason: `Adopted ${MERGE_SHA.slice(0, 12)}: develop was merged into the branch outside the factory, on top of ${HEAD.slice(0, 12)}; it is reviewed again before anything else`,
         ledger: {
           repair: { reviewOnly: true, source: "readiness" },
           fingerprint: `outside-base-update:${MERGE_SHA}`,
@@ -1228,7 +1298,7 @@ describe("operator conflict resolution (publication-merge#7)", () => {
       },
       outcome: {
         verdict: "REPAIR",
-        reason: expect.stringContaining("reviewed again"),
+        reason: `Adopted the conflict resolution ${MERGE_SHA.slice(0, 12)} pushed on top of ${HEAD.slice(0, 12)}; it is reviewed again before anything else`,
         ledger: {
           repair: {
             acceptance: [],
@@ -1282,6 +1352,7 @@ describe("operator conflict resolution: waiting and fail-closed edges (publicati
       target: "develop",
       branch: "factory/12-x",
     });
+
     expect(outcome).not.toHaveProperty("conflict");
     expect(outcome.ledger.blocked.code).toBe("base-conflict");
   });

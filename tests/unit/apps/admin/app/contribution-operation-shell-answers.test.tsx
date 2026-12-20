@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
@@ -28,28 +28,17 @@ import {
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000f1";
+
 const UNKNOWN =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const NO_CONNECTED_ACCOUNT =
   "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.";
 
 function refundableDetailAnswer() {
   const base = fullContributionDetail(DONATION_ID);
+
   return {
     requestId: "req-shell",
     contribution: {
@@ -57,7 +46,7 @@ function refundableDetailAnswer() {
       shared: {
         ...base.shared,
         refundState: "partial_refund" as const,
-        refundedAmountCents: 5_000,
+        refundedAmountCents: 5000,
       },
       actionAvailability: [
         {
@@ -74,9 +63,11 @@ function refundableDetailAnswer() {
 
 function gate() {
   let open: () => void = () => {};
+
   const opened = new Promise<void>((resolve) => {
     open = resolve;
   });
+
   return { open, opened };
 }
 
@@ -86,12 +77,24 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes("/actions")) return answerAction();
+      if (
+        (input instanceof Request ? input.url : String(input)).includes(
+          "/actions",
+        )
+      ) {
+        return await answerAction();
+      }
+
       detailReads += 1;
-      if (detailReads > 1) await reread.opened;
+
+      if (detailReads > 1) {
+        await reread.opened;
+      }
+
       return Response.json(refundableDetailAnswer());
     }),
   );
+
   return { reread, detailReads: () => detailReads };
 }
 
@@ -100,8 +103,8 @@ function shell(open: boolean, donationId = DONATION_ID) {
     <QueryProvider>
       <ContributionOperationShell
         open={open}
-        onClose={vi.fn()}
-        operation={OPERATION_DEFINITIONS.refund!}
+        onClose={vi.fn<() => void>()}
+        operation={OPERATION_DEFINITIONS.refund}
         donationId={donationId}
         sourceSurface="contribution_hub"
       />
@@ -113,15 +116,17 @@ async function submitRefund() {
   const view = render(shell(true));
   await view.findByText("Refunded so far");
   await waitFor(() =>
-    expect(
-      (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
-    ).toBe("200.00"),
+    expect(view.getByLabelText("Amount (USD)")).toHaveProperty(
+      "value",
+      "200.00",
+    ),
   );
   fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Donor requested a refund" },
   });
   fireEvent.click(view.getByRole("checkbox"));
   fireEvent.click(view.getByRole("button", { name: "Refund gift" }));
+
   return view;
 }
 
@@ -144,15 +149,13 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     [
       "a 2xx whose provider the screen does not know",
       async () =>
-        Response.json(
-          actionAnswer({
-            approvalStatus: "applied",
-            providerOutcome: {
-              provider: "paypal" as never,
-              status: "succeeded",
-            },
-          }),
-        ),
+        Response.json({
+          ...actionAnswer(),
+          result: {
+            ...actionAnswer({ approvalStatus: "applied" }).result,
+            providerOutcome: { provider: "paypal", status: "succeeded" },
+          },
+        }),
     ],
     [
       "a 5xx",
@@ -174,7 +177,9 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       const routes = stubRoutes(answerAction);
       const view = await submitRefund();
 
-      expect(await view.findByText("Refund may have been sent")).toBeTruthy();
+      await expect(
+        view.findByText("Refund may have been sent"),
+      ).resolves.toBeTruthy();
       expect(view.getByText(UNKNOWN)).toBeTruthy();
       expect(view.queryByTestId("operation-result-panel")).toBeNull();
       await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
@@ -200,25 +205,33 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/actions")) {
+        if (
+          (input instanceof Request ? input.url : String(input)).includes(
+            "/actions",
+          )
+        ) {
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
           );
         }
+
         detailReads += 1;
+
         return detailReads > 1 && readsFail
           ? Response.json({ error: "Unavailable" }, { status: 503 })
           : Response.json(refundableDetailAnswer());
       }),
     );
     const view = await submitRefund();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    await expect(view.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
 
     view.rerender(shell(false));
     view.rerender(shell(true));
 
-    expect(await view.findByText("Refund may have been sent")).toBeTruthy();
+    await expect(
+      view.findByText("Refund may have been sent"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(UNKNOWN)).toBeTruthy();
     expect(view.getByText(READ_FAILED_TOO)).toBeTruthy();
 
@@ -239,24 +252,33 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+        const url = input instanceof Request ? input.url : String(input);
+
         if (url.includes("/actions")) {
           await action.opened;
+
           return Response.json(
             { error: "Internal error", requestId: "req-late" },
             { status: 500 },
           );
         }
+
         if (url.includes(OTHER_ID)) {
           reads.other += 1;
           const other = refundableDetailAnswer();
+
           return Response.json({
             ...other,
             contribution: { ...other.contribution, id: OTHER_ID },
           });
         }
+
         reads.own += 1;
-        if (reads.own > 1) await heldRead.opened;
+
+        if (reads.own > 1) {
+          await heldRead.opened;
+        }
+
         return Response.json(refundableDetailAnswer());
       }),
     );
@@ -272,7 +294,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
 
     view.rerender(shell(true, DONATION_ID));
 
-    expect(await view.findByText(UNKNOWN)).toBeTruthy();
+    await expect(view.findByText(UNKNOWN)).resolves.toBeTruthy();
     heldRead.open();
     await waitFor(() => expect(view.queryByText(UNKNOWN)).toBeNull());
   }, 15_000);
@@ -284,8 +306,10 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         { status: 500 },
       ),
     );
+
     const view = await submitRefund();
     await view.findByText(UNKNOWN);
+
     const figure = (label: string) =>
       view.getByText(label).nextElementSibling?.textContent;
 
@@ -301,11 +325,13 @@ describe("A refund reads its route's answer (rule A, money)", () => {
 
   it("a refund stays available while another act on the gift is unconfirmed, and the shell speaks only of its own (note 4)", async () => {
     stubRoutes(async () => Response.json(actionAnswer()));
+
     function HeldElsewhere() {
       const reread = useRereadAfterUnknown(
         contributionDetailQueryKey(DONATION_ID),
         { refetch: () => new Promise<never>(() => {}) },
       );
+
       return (
         <button
           type="button"
@@ -320,6 +346,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         </button>
       );
     }
+
     const view = render(
       <>
         {shell(true)}
@@ -328,6 +355,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         </QueryProvider>
       </>,
     );
+
     await view.findByText("Refunded so far");
     fireEvent.click(view.getByText("Hold the receipt"));
     fireEvent.change(view.getByLabelText("Reason"), {
@@ -349,12 +377,17 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/actions")) {
+        if (
+          (input instanceof Request ? input.url : String(input)).includes(
+            "/actions",
+          )
+        ) {
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
           );
         }
+
         return Response.json(
           readsFail ? { unexpected: true } : refundableDetailAnswer(),
         );
@@ -379,11 +412,12 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     readsFail = false;
     fireEvent.click(view.getByRole("button", { name: "Reload latest gift" }));
 
-    expect(
-      await view.findByRole("button", { name: "Refund gift" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: "Refund gift" }),
+    ).resolves.toBeTruthy();
     expect(view.getByText("Current amount")).toBeTruthy();
-    expect((view.getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
+    expect(view.getByLabelText("Reason")).toHaveProperty(
+      "value",
       "Donor requested a refund",
     );
   }, 15_000);
@@ -397,7 +431,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     );
     const view = await submitRefund();
 
-    expect(await view.findByText(NO_CONNECTED_ACCOUNT)).toBeTruthy();
+    await expect(view.findByText(NO_CONNECTED_ACCOUNT)).resolves.toBeTruthy();
     expect(view.queryByText("Refund may have been sent")).toBeNull();
     expect(view.getByRole("button", { name: "Retry" })).toHaveProperty(
       "disabled",
@@ -418,9 +452,12 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         }),
       ),
     );
+
     routes.reread.open();
     const view = await submitRefund();
 
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
   }, 15_000);
 });

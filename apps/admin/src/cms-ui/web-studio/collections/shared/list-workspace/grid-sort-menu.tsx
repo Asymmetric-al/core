@@ -1,6 +1,8 @@
 "use client";
 
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
+import { useDataGridPanelShowsCards } from "@asym/ui/components/data-grid-panel";
 import { getColumnHeaderLabel } from "@asym/ui/components/reui/data-grid/data-grid";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -55,26 +57,41 @@ export function GridSortMenu<TData extends object>({
   sortLabel?: (columnId: string) => string | undefined;
 }) {
   const isMobile = useIsMobile();
-  if (!isMobile) return null;
+  const hydrated = useIsHydrated();
+  const cards = useDataGridPanelShowsCards();
+
+  if (hydrated && !isMobile && !cards) {
+    return null;
+  }
 
   const columns = table
     .getAllLeafColumns()
     .filter((column) => column.getCanSort() && column.getIsVisible());
-  if (columns.length === 0) return null;
+
+  if (columns.length === 0) {
+    return null;
+  }
 
   const currentColumn = defaultSort?.active
     ? undefined
-    : columns.find((column) => column.getIsSorted());
-  const order = currentColumn
-    ? currentColumn.getIsSorted() === "desc"
-      ? ORDER_DESCENDING
-      : ORDER_ASCENDING
-    : "";
-  const sortValue = currentColumn
-    ? currentColumn.id
-    : defaultSort?.active
-      ? DEFAULT_VALUE
-      : "";
+    : columns.find((column) => column.getIsSorted() !== false);
+
+  let order = "";
+
+  if (currentColumn) {
+    order =
+      currentColumn.getIsSorted() === "desc"
+        ? ORDER_DESCENDING
+        : ORDER_ASCENDING;
+  }
+
+  let sortValue = "";
+
+  if (currentColumn) {
+    sortValue = currentColumn.id;
+  } else if (defaultSort?.active) {
+    sortValue = DEFAULT_VALUE;
+  }
 
   const labelOf = (column: (typeof columns)[number]) =>
     sortLabel?.(column.id) ?? getColumnHeaderLabel(column);
@@ -83,19 +100,24 @@ export function GridSortMenu<TData extends object>({
     table.setSorting([{ id, desc }]);
   };
 
-  const currentSummary = currentColumn
-    ? `, by ${labelOf(currentColumn)} ${
-        order === ORDER_DESCENDING ? "descending" : "ascending"
-      }`
-    : defaultSort?.active
-      ? `, ${defaultSort.label.toLowerCase()}`
-      : "";
+  let currentSummary = "";
+
+  if (currentColumn) {
+    const direction = order === ORDER_DESCENDING ? "descending" : "ascending";
+    currentSummary = `, by ${labelOf(currentColumn)} ${direction}`;
+  } else if (defaultSort?.active) {
+    currentSummary = `, ${defaultSort.label.toLowerCase()}`;
+  }
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            className={hydrated ? undefined : "md:hidden"}
+          >
             <ArrowUpDown aria-hidden="true" />
             Sort
             {currentSummary ? (
@@ -112,8 +134,10 @@ export function GridSortMenu<TData extends object>({
             onValueChange={(id: string) => {
               if (id === DEFAULT_VALUE) {
                 table.setSorting([]);
+
                 return;
               }
+
               sortBy(id, order === ORDER_DESCENDING);
             }}
           >
@@ -137,7 +161,10 @@ export function GridSortMenu<TData extends object>({
           <DropdownMenuRadioGroup
             value={order}
             onValueChange={(value: string) => {
-              if (!currentColumn) return;
+              if (!currentColumn) {
+                return;
+              }
+
               sortBy(currentColumn.id, value === ORDER_DESCENDING);
             }}
           >

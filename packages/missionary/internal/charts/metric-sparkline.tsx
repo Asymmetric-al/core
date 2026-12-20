@@ -1,18 +1,19 @@
 "use client";
+
 import { useReducedMotion } from "@asym/lib/motion";
-import {
-  ChartContainer,
-  type ChartConfig,
-} from "@asym/ui/components/shadcn/chart";
+import { ChartContainer } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Area, AreaChart } from "recharts";
 
 import type { ChartDataPoint } from "@asym/lib/hooks";
+
 const chartConfig = {
   value: {
     label: "Amount",
     color: "var(--primary)",
   },
 } satisfies ChartConfig;
+
 export default function MetricSparkline({
   chartData,
   color,
@@ -23,6 +24,7 @@ export default function MetricSparkline({
   gradientId: string;
 }) {
   const reduceMotion = useReducedMotion();
+
   return (
     <ChartContainer config={chartConfig} className="w-full self-stretch">
       <AreaChart

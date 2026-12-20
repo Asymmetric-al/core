@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -21,34 +21,43 @@ import {
 
 import type { LegacyUnlayerDocumentEditorProps } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
 
-vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", async () => {
-  const { forwardRef, useEffect, useImperativeHandle } = await import("react");
-  const { getPDFStudioConfig } = await import("@asym/config/pdf-studio");
-  return {
-    LegacyUnlayerDocumentEditor: forwardRef<
-      { exportHtml: () => Promise<{ html: string }> },
-      LegacyUnlayerDocumentEditorProps
-    >(function MockDocumentEditor({ onReady }, ref) {
-      useImperativeHandle(
-        ref,
-        () => ({
-          exportHtml: async () => ({ html: "<main>Document source</main>" }),
-        }),
-        [],
-      );
-      useEffect(() => {
-        onReady?.(getPDFStudioConfig());
-      }, [onReady]);
-      return null;
+import { useEffect, useImperativeHandle } from "react";
+import { getPDFStudioConfig } from "@asym/config/pdf-studio";
+
+function unexpectedEditorAction(): never {
+  throw new Error("Unexpected PDF editor action");
+}
+
+function DocumentEditor({ onReady, ref }: LegacyUnlayerDocumentEditorProps) {
+  useImperativeHandle(
+    ref,
+    () => ({
+      exportHtml: async () => ({
+        html: "<main>Document source</main>",
+        design: { body: { rows: [] } },
+      }),
+      exportPdf: unexpectedEditorAction,
+      exportDesign: unexpectedEditorAction,
+      saveDesign: unexpectedEditorAction,
+      loadDesign: unexpectedEditorAction,
+      setMergeTags: unexpectedEditorAction,
+      showPreview: unexpectedEditorAction,
+      undo: unexpectedEditorAction,
+      redo: unexpectedEditorAction,
+      getConfig: getPDFStudioConfig,
     }),
-  };
-});
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
+    [],
+  );
+  useEffect(() => {
+    onReady?.(getPDFStudioConfig());
+  }, [onReady]);
+
+  return null;
+}
 
 const loadStudio = () =>
   import("../../../../../../apps/admin/app/(app)/pdf/page-client");
+
 let studio: Awaited<ReturnType<typeof loadStudio>>;
 
 beforeAll(async () => {
@@ -56,12 +65,18 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  vi.spyOn(toast, "success");
+  vi.spyOn(toast, "error");
   vi.useFakeTimers();
 });
 
 afterEach(() => {
   cleanup();
-  if (vi.isFakeTimers()) vi.clearAllTimers();
+
+  if (vi.isFakeTimers()) {
+    vi.clearAllTimers();
+  }
+
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -84,6 +99,7 @@ function renderClipboardController(
           : '{"type":"document"}',
     });
   });
+
   return view;
 }
 
@@ -95,12 +111,14 @@ describe("PDF Studio clipboard feedback", () => {
     "waits for the clipboard write before reporting %s copied",
     async (engine, format, source) => {
       let finishWrite!: () => void;
+
       const writeText = vi.fn(
         () =>
           new Promise<void>((resolve) => {
             finishWrite = resolve;
           }),
       );
+
       vi.stubGlobal("navigator", { clipboard: { writeText } });
       const { result } = renderClipboardController(engine);
       let copyResult: void | Promise<void>;
@@ -115,7 +133,7 @@ describe("PDF Studio clipboard feedback", () => {
       expect(toast.success).not.toHaveBeenCalled();
       expect(toast.error).not.toHaveBeenCalled();
 
-      act(() => vi.advanceTimersByTime(3000));
+      await act(() => vi.advanceTimersByTime(3000));
       expect(toast.success).not.toHaveBeenCalled();
 
       await act(async () => {
@@ -130,9 +148,9 @@ describe("PDF Studio clipboard feedback", () => {
       );
       expect(toast.error).not.toHaveBeenCalled();
 
-      act(() => vi.advanceTimersByTime(1999));
+      await act(() => vi.advanceTimersByTime(1999));
       expect(result.current.copiedHtml).toBe(true);
-      act(() => vi.advanceTimersByTime(1));
+      await act(() => vi.advanceTimersByTime(1));
       expect(result.current.copiedHtml).toBe(false);
     },
   );
@@ -149,6 +167,7 @@ describe("PDF Studio clipboard feedback", () => {
           new DOMException("Permission denied", "NotAllowedError"),
         )
         .mockResolvedValueOnce(undefined);
+
       vi.stubGlobal("navigator", { clipboard: { writeText } });
       const { result } = renderClipboardController(engine);
 
@@ -200,6 +219,7 @@ describe("PDF Studio clipboard feedback", () => {
     const writeText = vi.fn(() => {
       throw new Error("Clipboard access denied");
     });
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { result } = renderClipboardController();
 
@@ -215,19 +235,22 @@ describe("PDF Studio clipboard feedback", () => {
 
   it("keeps one clipboard write in flight across both copy controls", async () => {
     let finishWrite!: () => void;
+
     const writeText = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           finishWrite = resolve;
         }),
     );
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { result } = renderClipboardController();
     let copyResult: Promise<void>;
 
+    let repeated: Promise<void>;
     act(() => {
       copyResult = result.current.handleCopyHtml();
-      void result.current.handleCopyHtml();
+      repeated = result.current.handleCopyHtml();
     });
 
     expect(result.current.isCopyingHtml).toBe(true);
@@ -237,7 +260,7 @@ describe("PDF Studio clipboard feedback", () => {
 
     await act(async () => {
       finishWrite();
-      await copyResult;
+      await Promise.all([copyResult, repeated]);
     });
 
     expect(result.current.isCopyingHtml).toBe(false);
@@ -247,6 +270,7 @@ describe("PDF Studio clipboard feedback", () => {
 
   it("clears an earlier copied state while a new attempt is pending", async () => {
     let finishWrite!: () => void;
+
     const writeText = vi
       .fn()
       .mockResolvedValueOnce(undefined)
@@ -256,11 +280,12 @@ describe("PDF Studio clipboard feedback", () => {
             finishWrite = resolve;
           }),
       );
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { result } = renderClipboardController();
     await act(() => result.current.handleCopyHtml());
     expect(result.current.copiedHtml).toBe(true);
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
     let copyResult: Promise<void>;
 
     act(() => {
@@ -274,9 +299,9 @@ describe("PDF Studio clipboard feedback", () => {
       finishWrite();
       await copyResult;
     });
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
     expect(result.current.copiedHtml).toBe(true);
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
     expect(result.current.copiedHtml).toBe(false);
   });
 
@@ -286,14 +311,14 @@ describe("PDF Studio clipboard feedback", () => {
     });
     const { result } = renderClipboardController();
     await act(() => result.current.handleCopyHtml());
-    act(() => vi.advanceTimersByTime(1000));
+    await act(() => vi.advanceTimersByTime(1000));
 
     await act(() => result.current.handleCopyHtml());
 
     expect(toast.success).toHaveBeenCalledTimes(2);
-    act(() => vi.advanceTimersByTime(1999));
+    await act(() => vi.advanceTimersByTime(1999));
     expect(result.current.copiedHtml).toBe(true);
-    act(() => vi.advanceTimersByTime(1));
+    await act(() => vi.advanceTimersByTime(1));
     expect(result.current.copiedHtml).toBe(false);
   });
 
@@ -316,24 +341,28 @@ describe("PDF Studio clipboard feedback", () => {
     async (outcome) => {
       vi.useRealTimers();
       let finishWrite!: () => void;
+
       const writeText = vi.fn(
         () =>
           new Promise<void>((resolve, reject) => {
             finishWrite = () => {
-              if (outcome === "success") resolve();
-              else
+              if (outcome === "success") {
+                resolve();
+              } else {
                 reject(
                   new DOMException("Permission denied", "NotAllowedError"),
                 );
+              }
             };
           }),
       );
+
       vi.stubGlobal("navigator", {
         userAgent: navigator.userAgent,
         platform: navigator.platform,
         clipboard: { writeText },
       });
-      render(<studio.default />);
+      render(<studio.PDFWorkspace DocumentEditor={DocumentEditor} />);
       fireEvent.click(screen.getByRole("button", { name: "Export" }));
       fireEvent.click(
         await screen.findByRole("menuitem", { name: /Export as HTML/ }),
@@ -364,27 +393,27 @@ describe("PDF Studio clipboard feedback", () => {
         "false",
       );
       expect(screen.queryByRole("button", { name: "Copying…" })).toBeNull();
-      if (outcome === "success") {
-        expect(screen.getAllByRole("button", { name: "Copied!" })).toHaveLength(
-          2,
-        );
-        expect(toast.success).toHaveBeenCalledExactlyOnceWith(
-          "HTML copied to clipboard",
-        );
-        expect(toast.error).not.toHaveBeenCalled();
-      } else {
-        expect(
-          screen
-            .getByRole("button", { name: "Copy HTML" })
-            .hasAttribute("disabled"),
-        ).toBe(false);
-        expect(screen.queryByRole("button", { name: "Copied!" })).toBeNull();
-        expect(toast.success).not.toHaveBeenCalled();
-        expect(toast.error).toHaveBeenCalledWith(
-          "Copy failed",
-          expect.any(Object),
-        );
-      }
+
+      const copied = outcome === "success";
+      expect(screen.queryAllByRole("button", { name: "Copied!" })).toHaveLength(
+        copied ? 2 : 0,
+      );
+      expect(vi.mocked(toast.success).mock.calls).toEqual(
+        copied ? [["HTML copied to clipboard"]] : [],
+      );
+
+      const copyError: unknown = expect.arrayContaining([
+        ["Copy failed", expect.any(Object)],
+      ]);
+
+      expect(vi.mocked(toast.error).mock.calls).toEqual(
+        copied ? [] : copyError,
+      );
+      expect(
+        screen
+          .queryByRole("button", { name: "Copy HTML" })
+          ?.hasAttribute("disabled") === false,
+      ).toBe(!copied);
     },
   );
 });

@@ -44,187 +44,22 @@ import {
   PartnerCard,
   RosterOpenPartnerContext,
 } from "./donors-page-columns";
-import {
-  scaleIn,
-  smoothTransition,
-  springTransition,
-} from "./donors-page-motion";
+import { scaleIn, springTransition } from "./donors-page-motion";
 import { DonorListSkeleton, ErrorState } from "./donors-page-states";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 import type { SortOption } from "./donors-list-model";
 import type { RowSelectionState } from "@asym/ui/components/shadcn/data-table/tanstack";
 
-export function DonorsPageRoster() {
-  const view = useDonorsPageViewFields();
-  const { isLoading, error } = view.status;
-  const {
-    all: allDonors,
-    filtered: filteredDonors,
-    selected: selectedDonor,
-    selectById,
-    hasMore: hasMoreDonors,
-    isLoadingMore: isLoadingMoreDonors,
-    loadMore: loadMoreDonors,
-  } = view.donors;
-  const {
-    searchTerm,
-    statusFilter,
-    tagFilter,
-    pledgeFilter,
-    hasActiveFilters,
-    setSearchTerm,
-    setStatusFilter,
-    setPledgeFilter,
-    toggleTag: toggleFilterTag,
-    removeTag: removeFilterTag,
-    clearAll: clearAllFilters,
-  } = view.filters;
-  const { sortBy, sortAsc, setSortBy, toggleSortAsc } = view.sorting;
-  const { refreshDonors } = view.actions;
-  // Below lg the list is hidden (not unmounted) while a partner is open. On
-  // "Back", return focus to the row that opened the partner so keyboard users
-  // keep their place in the list.
-  const isStacked = useMediaQuery("(max-width: 1023px)");
-  const selectedId = selectedDonor?.id ?? null;
-  const openedFromRef = React.useRef<HTMLElement | null>(null);
-  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
-  const previousSelectedIdRef = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    const previous = previousSelectedIdRef.current;
-    previousSelectedIdRef.current = selectedId;
-    if (!isStacked || selectedId || !previous) return;
-    const origin = openedFromRef.current;
-    if (origin?.isConnected) origin.focus();
-  }, [isStacked, selectedId]);
-  const selectFromRow = React.useCallback(
-    (id: string) => {
-      openedFromRef.current =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-      selectById(id);
-    },
-    [selectById],
-  );
-  const rosterOpenPartner = React.useMemo(
-    () => ({ openId: selectedId, open: selectFromRow }),
-    [selectedId, selectFromRow],
-  );
-  const tableState = React.useMemo(
-    (): { rowSelection: RowSelectionState } => ({
-      rowSelection: selectedId ? { [selectedId]: true } : {},
-    }),
-    [selectedId],
-  );
-  const rosterRef = React.useRef<HTMLDivElement>(null);
-  const loadMoreRef = React.useRef<HTMLButtonElement>(null);
-  // The error view's Try again: its own retry and a failed Load more both
-  // hand focus to it.
-  const loadRetryRef = React.useRef<HTMLButtonElement>(null);
-  const loadMore = useLoadMoreFocus({
-    allDonors,
-    filteredDonors,
-    isLoadingMoreDonors,
-    loadMoreDonors,
-    error,
-    rosterRef,
-    loadMoreRef,
-    loadRetryRef,
-  });
-  return (
-    <motion.div
-      ref={rosterRef}
-      initial={{ opacity: 0, x: -20 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ ...smoothTransition, delay: 0.2 }}
-      // Phones swap list and detail (the detail has a "Back to partner list"
-      // control), so the roster steps aside while a partner is open.
-      className={cn(
-        "lg:col-span-5 xl:col-span-4",
-        selectedDonor && "max-lg:hidden",
-      )}
-    >
-      <Card className="overflow-hidden h-full flex flex-col">
-        <CardHeader className="flex flex-col gap-4 shrink-0">
-          <div className="flex w-full items-center justify-between gap-2">
-            <CardTitle role="heading" aria-level={2}>
-              All partners{" "}
-              <span
-                aria-hidden={!hasActiveFilters}
-                className={cn(
-                  "text-primary tabular-nums",
-                  !hasActiveFilters && "invisible",
-                )}
-              >
-                ({filteredDonors.length})
-              </span>
-            </CardTitle>
-            <div className="flex shrink-0 gap-1">
-              <DonorRosterSorting
-                sortBy={sortBy}
-                setSortBy={setSortBy}
-                sortAsc={sortAsc}
-                toggleSortAsc={toggleSortAsc}
-              />
-              <DonorRosterFilterMenu
-                hasActiveFilters={hasActiveFilters}
-                statusFilter={statusFilter}
-                setStatusFilter={setStatusFilter}
-                pledgeFilter={pledgeFilter}
-                setPledgeFilter={setPledgeFilter}
-                tagFilter={tagFilter}
-                toggleFilterTag={toggleFilterTag}
-                clearAllFilters={clearAllFilters}
-              />
-            </div>
-          </div>
-          <DonorRosterSearch
-            searchTerm={searchTerm}
-            setSearchTerm={setSearchTerm}
-            inputRef={searchInputRef}
-          />
-          <div className="relative min-h-8 w-full pointer-coarse:min-h-11">
-            <DonorRosterActiveFilters
-              searchInputRef={searchInputRef}
-              hasActiveFilters={hasActiveFilters}
-              statusFilter={statusFilter}
-              setStatusFilter={setStatusFilter}
-              pledgeFilter={pledgeFilter}
-              setPledgeFilter={setPledgeFilter}
-              tagFilter={tagFilter}
-              removeFilterTag={removeFilterTag}
-              clearAllFilters={clearAllFilters}
-            />
-          </div>
-        </CardHeader>
-
-        <RosterOpenPartnerContext.Provider value={rosterOpenPartner}>
-          <DonorRosterResults
-            error={error}
-            refreshDonors={refreshDonors}
-            isLoading={isLoading}
-            filteredDonors={filteredDonors}
-            hasActiveFilters={hasActiveFilters}
-            clearAllFilters={clearAllFilters}
-            searchInputRef={searchInputRef}
-            tableState={tableState}
-            selectById={selectFromRow}
-            retryRef={loadRetryRef}
-          />
-        </RosterOpenPartnerContext.Provider>
-        <DonorRosterLoadMore
-          hasMoreDonors={hasMoreDonors}
-          error={error}
-          isLoading={isLoading}
-          loadMoreDonors={loadMore}
-          isLoadingMoreDonors={isLoadingMoreDonors}
-          buttonRef={loadMoreRef}
-        />
-      </Card>
-    </motion.div>
-  );
+interface DonorTableState {
+  rowSelection: RowSelectionState;
 }
+
+const PLEDGE_FILTER_OPTIONS = [
+  { value: "All", label: "All" },
+  { value: "Active", label: "Gives monthly" },
+  { value: "Inactive", label: "Doesn’t give monthly" },
+] as const;
 
 function DonorRosterSorting({
   sortBy,
@@ -356,13 +191,9 @@ function DonorRosterFilterMenu({
             value={pledgeFilter}
             onValueChange={(value: string) => setPledgeFilter(value)}
           >
-            {["All", "Active", "Inactive"].map((p) => (
-              <DropdownMenuRadioItem key={p} value={p}>
-                {p === "Active"
-                  ? "Gives monthly"
-                  : p === "Inactive"
-                    ? "Doesn’t give monthly"
-                    : "All"}
+            {PLEDGE_FILTER_OPTIONS.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value}>
+                {option.label}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -467,32 +298,48 @@ function DonorRosterActiveFilters({
 }) {
   const chipKeys = React.useMemo(
     () => [
-      ...(statusFilter !== "All" ? ["status"] : []),
-      ...(pledgeFilter !== "All" ? ["pledge"] : []),
+      ...(statusFilter === "All" ? [] : ["status"]),
+      ...(pledgeFilter === "All" ? [] : ["pledge"]),
       ...tagFilter.map((tag) => `tag:${tag}`),
     ],
     [statusFilter, pledgeFilter, tagFilter],
   );
+
   const removeButtonRefs = React.useRef(new Map<string, HTMLElement>());
+
   const registerRemoveButton = (key: string, element: HTMLElement | null) => {
-    if (element) removeButtonRefs.current.set(key, element);
-    else removeButtonRefs.current.delete(key);
+    if (element) {
+      removeButtonRefs.current.set(key, element);
+    } else {
+      removeButtonRefs.current.delete(key);
+    }
   };
+
   // Removing a chip (or Clear all) unmounts the focused button. As in the
   // shared FilterBar, focus the chip now in its place, else the search box.
   const pendingFocusIndex = React.useRef<number | null>(null);
   React.useEffect(() => {
     const index = pendingFocusIndex.current;
-    if (index === null) return;
+
+    if (index === null) {
+      return;
+    }
+
     pendingFocusIndex.current = null;
-    const key = chipKeys[Math.min(index, chipKeys.length - 1)];
+
+    const key = hasActiveFilters
+      ? chipKeys[Math.min(index, chipKeys.length - 1)]
+      : undefined;
+
     const next = key ? removeButtonRefs.current.get(key) : undefined;
     (next ?? searchInputRef.current)?.focus();
   }, [chipKeys, hasActiveFilters, searchInputRef]);
+
   const removeChip = (key: string, remove: () => void) => {
     pendingFocusIndex.current = chipKeys.indexOf(key);
     remove();
   };
+
   return (
     <AnimatePresence mode="popLayout">
       {hasActiveFilters && (
@@ -629,7 +476,7 @@ function DonorRosterResults({
     typeof useDonorsPageViewFields
   >["filters"]["clearAll"];
   searchInputRef: React.RefObject<HTMLInputElement | null>;
-  tableState: { rowSelection: RowSelectionState };
+  tableState: DonorTableState;
   selectById: ReturnType<
     typeof useDonorsPageViewFields
   >["donors"]["selectById"];
@@ -646,93 +493,100 @@ function DonorRosterResults({
         ?.closest('[data-slot="card"]')
         ?.querySelector<HTMLElement>('[role="heading"]'),
   });
-  return (
-    <div className="flex-1 min-h-0">
-      {loadRetry.error ? (
-        <ErrorState
-          ref={failureView}
-          message={loadRetry.error}
-          onRetry={loadRetry.retry}
-          retrying={loadRetry.retrying}
-          retryRef={retryRef}
-          failedRetries={loadRetry.failedRetries}
-        />
-      ) : isLoading ? (
-        <DonorListSkeleton />
-      ) : filteredDonors.length === 0 ? (
-        <Empty className="h-64">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Search />
-            </EmptyMedia>
-            <EmptyTitle className="text-sm">No partners found</EmptyTitle>
-            <EmptyDescription>
-              {hasActiveFilters
-                ? "Try adjusting your filters"
-                : "Add your first partner to get started"}
-            </EmptyDescription>
-          </EmptyHeader>
-          {hasActiveFilters ? (
-            <EmptyContent>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  // This button leaves with the empty state; keep focus on the
-                  // search box it cleared.
-                  searchInputRef.current?.focus();
-                  clearAllFilters();
-                }}
-              >
-                Clear filters
-              </Button>
-            </EmptyContent>
-          ) : null}
-        </Empty>
-      ) : (
-        <DataTableResponsive
-          columns={DONOR_COLUMNS}
-          data={filteredDonors}
-          // The open partner's row is the selected row: a muted fill, with a
-          // primary edge on its photo.
-          state={tableState}
-          // The Partner cell already carries lifetime giving; the narrow list
-          // keeps Partner + Status so neither is clipped.
-          initialState={{
-            columnVisibility: { total_given: false, frequency: false },
-          }}
-          config={{
-            enableRowSelection: false,
-            enableColumnVisibility: true,
-            enablePagination: false,
-            manualPagination: true,
-            enableFilters: false,
-            enableSorting: false,
-            // Each partner is a button (Tab, Enter, Space). The shared row
-            // navigation would add a second model that no Tab reaches, and
-            // its ring stays on the last row clicked, reading as a heavy
-            // selected border.
-            enableKeyboardNavigation: false,
-            virtualization: {
-              enabled: true,
-              estimateSize: 88,
-              overscan: 10,
-              containerHeight: 640,
-            },
-          }}
-          mobileCardConfig={{
-            renderCard: (row) => (
-              <PartnerCard
-                donor={row.original}
-                onOpen={() => selectById(row.original.id)}
-              />
-            ),
-          }}
-          onRowClick={(row) => selectById(row.original.id)}
-        />
-      )}
-    </div>
-  );
+
+  let resultsContent: React.ReactNode;
+
+  if (loadRetry.error) {
+    resultsContent = (
+      <ErrorState
+        ref={failureView}
+        message={loadRetry.error}
+        onRetry={loadRetry.retry}
+        retrying={loadRetry.retrying}
+        retryRef={retryRef}
+        failedRetries={loadRetry.failedRetries}
+      />
+    );
+  } else if (isLoading) {
+    resultsContent = <DonorListSkeleton />;
+  } else if (filteredDonors.length === 0) {
+    resultsContent = (
+      <Empty className="h-64">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Search />
+          </EmptyMedia>
+          <EmptyTitle className="text-sm">No partners found</EmptyTitle>
+          <EmptyDescription>
+            {hasActiveFilters
+              ? "Try adjusting your filters"
+              : "Add your first partner to get started"}
+          </EmptyDescription>
+        </EmptyHeader>
+        {hasActiveFilters ? (
+          <EmptyContent>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                // This button leaves with the empty state; keep focus on the
+                // search box it cleared.
+                searchInputRef.current?.focus();
+                clearAllFilters();
+              }}
+            >
+              Clear filters
+            </Button>
+          </EmptyContent>
+        ) : null}
+      </Empty>
+    );
+  } else {
+    resultsContent = (
+      <DataTableResponsive
+        columns={DONOR_COLUMNS}
+        data={filteredDonors}
+        // The open partner's row is the selected row: a muted fill, with a
+        // primary edge on its photo.
+        state={tableState}
+        // The Partner cell already carries lifetime giving; the narrow list
+        // keeps Partner + Status so neither is clipped.
+        initialState={{
+          columnVisibility: { total_given: false, frequency: false },
+        }}
+        config={{
+          enableRowSelection: false,
+          enableColumnVisibility: true,
+          enablePagination: false,
+          manualPagination: true,
+          enableFilters: false,
+          enableSorting: false,
+          // Each partner is a button (Tab, Enter, Space). The shared row
+          // navigation would add a second model that no Tab reaches, and
+          // its ring stays on the last row clicked, reading as a heavy
+          // selected border.
+          enableKeyboardNavigation: false,
+          virtualization: {
+            enabled: true,
+            estimateSize: 88,
+            overscan: 10,
+            containerHeight: 640,
+          },
+        }}
+        mobileCardConfig={{
+          renderCard: (row) => (
+            <PartnerCard
+              donor={row.original}
+              onOpen={() => selectById(row.original.id)}
+            />
+          ),
+        }}
+        onRowClick={(row) => selectById(row.original.id)}
+      />
+    );
+  }
+
+  return <div className="flex-1 min-h-0">{resultsContent}</div>;
 }
 
 /**
@@ -759,7 +613,9 @@ function useLoadMoreFocus({
     typeof useDonorsPageViewFields
   >["donors"]["filtered"];
   isLoadingMoreDonors: boolean;
-  loadMoreDonors: () => unknown;
+  loadMoreDonors: ReturnType<
+    typeof useDonorsPageViewFields
+  >["donors"]["loadMore"];
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
   /** The roster card's container: holds the partners and the list heading. */
   rosterRef: React.RefObject<HTMLElement | null>;
@@ -773,29 +629,47 @@ function useLoadMoreFocus({
     loaded: ReadonlySet<string>;
     started: boolean;
   } | null>(null);
+
   const loadMore = React.useCallback(() => {
     pending.current = {
       loaded: new Set(allDonors.map((donor) => donor.id)),
       started: false,
     };
-    void loadMoreDonors();
+    loadMoreDonors().catch(() => undefined);
   }, [allDonors, loadMoreDonors]);
+
   React.useEffect(() => {
     const load = pending.current;
-    if (!load) return;
+
+    if (!load) {
+      return;
+    }
+
     if (isLoadingMoreDonors) {
       load.started = true;
+
       return;
     }
-    if (!load.started) return;
+
+    if (!load.started) {
+      return;
+    }
+
     pending.current = null;
     const lost = focusIsLost();
-    if (!lost && document.activeElement !== loadMoreRef.current) return;
-    const retry = error ? loadRetryRef.current : null;
-    if (retry?.isConnected) {
-      retry.focus();
+
+    if (!lost && document.activeElement !== loadMoreRef.current) {
       return;
     }
+
+    const retry = error ? loadRetryRef.current : null;
+
+    if (retry?.isConnected) {
+      retry.focus();
+
+      return;
+    }
+
     // The virtualized table renders only rows near the scroll position, so
     // take the first new partner that is in the DOM.
     const rendered = new Map<string, HTMLElement>();
@@ -803,21 +677,41 @@ function useLoadMoreFocus({
       ?.querySelectorAll<HTMLElement>("[data-partner-id]")
       .forEach((element) => {
         const id = element.dataset.partnerId;
-        if (id && !rendered.has(id)) rendered.set(id, element);
+
+        if (id && !rendered.has(id)) {
+          rendered.set(id, element);
+        }
       });
+
     for (const donor of filteredDonors) {
-      if (load.loaded.has(donor.id)) continue;
+      if (load.loaded.has(donor.id)) {
+        continue;
+      }
+
       const target = rendered.get(donor.id);
+
       if (target) {
         target.focus();
+
         return;
       }
     }
-    if (!lost) return;
+
+    if (!lost) {
+      return;
+    }
+
     const heading =
       rosterRef.current?.querySelector<HTMLElement>('[role="heading"]');
-    if (!heading) return;
-    if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+
+    if (!heading) {
+      return;
+    }
+
+    if (!heading.hasAttribute("tabindex")) {
+      heading.tabIndex = -1;
+    }
+
     heading.focus();
   }, [
     error,
@@ -827,6 +721,7 @@ function useLoadMoreFocus({
     loadRetryRef,
     rosterRef,
   ]);
+
   return loadMore;
 }
 
@@ -874,5 +769,189 @@ function DonorRosterLoadMore({
         </Button>
       </div>
     )
+  );
+}
+
+export function DonorsPageRoster() {
+  const view = useDonorsPageViewFields();
+  const { isLoading, error } = view.status;
+
+  const {
+    all: allDonors,
+    filtered: filteredDonors,
+    selected: selectedDonor,
+    selectById,
+    hasMore: hasMoreDonors,
+    isLoadingMore: isLoadingMoreDonors,
+    loadMore: loadMoreDonors,
+  } = view.donors;
+
+  const {
+    searchTerm,
+    statusFilter,
+    tagFilter,
+    pledgeFilter,
+    hasActiveFilters,
+    setSearchTerm,
+    setStatusFilter,
+    setPledgeFilter,
+    toggleTag: toggleFilterTag,
+    removeTag: removeFilterTag,
+    clearAll: clearAllFilters,
+  } = view.filters;
+
+  const { sortBy, sortAsc, setSortBy, toggleSortAsc } = view.sorting;
+  const { refreshDonors } = view.actions;
+  // Below lg the list is hidden (not unmounted) while a partner is open. On
+  // "Back", return focus to the row that opened the partner so keyboard users
+  // keep their place in the list.
+  const isStacked = useMediaQuery("(max-width: 1023px)");
+  const selectedId = selectedDonor?.id ?? null;
+  const openedFromRef = React.useRef<HTMLElement | null>(null);
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+  const previousSelectedIdRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const previous = previousSelectedIdRef.current;
+    previousSelectedIdRef.current = selectedId;
+
+    if (!isStacked || selectedId || !previous) {
+      return;
+    }
+
+    const origin = openedFromRef.current;
+
+    if (origin?.isConnected) {
+      origin.focus();
+    }
+  }, [isStacked, selectedId]);
+
+  const selectFromRow = React.useCallback(
+    (id: string) => {
+      openedFromRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      selectById(id);
+    },
+    [selectById],
+  );
+
+  const rosterOpenPartner = React.useMemo(
+    () => ({ openId: selectedId, open: selectFromRow }),
+    [selectedId, selectFromRow],
+  );
+
+  const tableState = React.useMemo(
+    (): DonorTableState => ({
+      rowSelection: selectedId ? { [selectedId]: true } : {},
+    }),
+    [selectedId],
+  );
+
+  const rosterRef = React.useRef<HTMLDivElement>(null);
+  const loadMoreRef = React.useRef<HTMLButtonElement>(null);
+  // The error view's Try again: its own retry and a failed Load more both
+  // hand focus to it.
+  const loadRetryRef = React.useRef<HTMLButtonElement>(null);
+
+  const loadMore = useLoadMoreFocus({
+    allDonors,
+    filteredDonors,
+    isLoadingMoreDonors,
+    loadMoreDonors,
+    error,
+    rosterRef,
+    loadMoreRef,
+    loadRetryRef,
+  });
+
+  return (
+    <div
+      ref={rosterRef}
+      // Phones swap list and detail (the detail has a "Back to partner list"
+      // control), so the roster steps aside while a partner is open.
+      className={cn(
+        "min-w-0 lg:col-span-5 xl:col-span-4",
+        selectedDonor && "max-lg:hidden",
+      )}
+    >
+      <Card className="overflow-hidden h-full flex flex-col">
+        <CardHeader className="flex flex-col gap-4 shrink-0">
+          <div className="flex w-full items-center justify-between gap-2">
+            <CardTitle role="heading" aria-level={2}>
+              All partners{" "}
+              <span
+                aria-hidden={!hasActiveFilters}
+                className={cn(
+                  "text-primary tabular-nums",
+                  !hasActiveFilters && "invisible",
+                )}
+              >
+                ({filteredDonors.length})
+              </span>
+            </CardTitle>
+            <div className="flex shrink-0 gap-1">
+              <DonorRosterSorting
+                sortBy={sortBy}
+                setSortBy={setSortBy}
+                sortAsc={sortAsc}
+                toggleSortAsc={toggleSortAsc}
+              />
+              <DonorRosterFilterMenu
+                hasActiveFilters={hasActiveFilters}
+                statusFilter={statusFilter}
+                setStatusFilter={setStatusFilter}
+                pledgeFilter={pledgeFilter}
+                setPledgeFilter={setPledgeFilter}
+                tagFilter={tagFilter}
+                toggleFilterTag={toggleFilterTag}
+                clearAllFilters={clearAllFilters}
+              />
+            </div>
+          </div>
+          <DonorRosterSearch
+            searchTerm={searchTerm}
+            setSearchTerm={setSearchTerm}
+            inputRef={searchInputRef}
+          />
+          <div className="relative min-h-8 w-full pointer-coarse:min-h-11">
+            <DonorRosterActiveFilters
+              searchInputRef={searchInputRef}
+              hasActiveFilters={hasActiveFilters}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              pledgeFilter={pledgeFilter}
+              setPledgeFilter={setPledgeFilter}
+              tagFilter={tagFilter}
+              removeFilterTag={removeFilterTag}
+              clearAllFilters={clearAllFilters}
+            />
+          </div>
+        </CardHeader>
+
+        <RosterOpenPartnerContext.Provider value={rosterOpenPartner}>
+          <DonorRosterResults
+            error={error}
+            refreshDonors={refreshDonors}
+            isLoading={isLoading}
+            filteredDonors={filteredDonors}
+            hasActiveFilters={hasActiveFilters}
+            clearAllFilters={clearAllFilters}
+            searchInputRef={searchInputRef}
+            tableState={tableState}
+            selectById={selectFromRow}
+            retryRef={loadRetryRef}
+          />
+        </RosterOpenPartnerContext.Provider>
+        <DonorRosterLoadMore
+          hasMoreDonors={hasMoreDonors}
+          error={error}
+          isLoading={isLoading}
+          loadMoreDonors={loadMore}
+          isLoadingMoreDonors={isLoadingMoreDonors}
+          buttonRef={loadMoreRef}
+        />
+      </Card>
+    </div>
   );
 }

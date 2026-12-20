@@ -14,6 +14,7 @@ beforeAll(async () => {
 afterAll(() => {
   if (previousSkipEnvValidation === undefined) {
     delete process.env.SKIP_ENV_VALIDATION;
+
     return;
   }
 
@@ -35,8 +36,6 @@ describe("posts POST", () => {
     const response = await POST(request);
 
     expect([401, 403]).toContain(response.status);
-    await expect(response.json()).resolves.not.toEqual({
-      post: expect.anything(),
-    });
+    await expect(response.json()).resolves.not.toHaveProperty("post");
   });
 });

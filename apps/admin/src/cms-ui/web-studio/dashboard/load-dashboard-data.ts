@@ -1,10 +1,34 @@
+import { z } from "zod";
+
+import { isPlainObject, isString } from "../../../../lib/value-guards";
+import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
+import { idOf } from "../../../cms/tenancy/reference-id";
 import {
   getEnabledWebStudioCollections,
   getGroupedWebStudioCollections,
 } from "../collections/config";
 
+import type { JsonBodyObject } from "../../../../lib/value-guards";
 import type { WebStudioCollectionSlug } from "../collections/config";
 import type { Payload, PayloadRequest, SanitizedPermissions } from "payload";
+
+type DashboardDoc = JsonBodyObject & { id: string | number };
+
+const dashboardDocSchema: z.ZodType<DashboardDoc> = z
+  .object({
+    id: z.union([z.string(), z.number()]),
+  })
+  .catchall(payloadFieldValueSchema);
+
+const versionParentSchema = z.object({
+  parent: z
+    .union([
+      z.string(),
+      z.number(),
+      z.object({ id: z.union([z.string(), z.number()]) }),
+    ])
+    .nullish(),
+});
 
 export type WebStudioDashboardCollection = {
   slug: WebStudioCollectionSlug;
@@ -36,11 +60,11 @@ export type WebStudioDashboardRecent = {
 };
 
 export type WebStudioDashboardData = {
-  groups: Array<{
+  groups: {
     id: string;
     label: string;
     collections: WebStudioDashboardCollection[];
-  }>;
+  }[];
   recent: WebStudioDashboardRecent[];
   recentFailedCollections: number;
 };
@@ -61,16 +85,17 @@ function hasDrafts(
   slug: WebStudioCollectionSlug,
 ): boolean {
   const versions = payload.collections[slug]?.config?.versions;
-  return Boolean(versions && typeof versions === "object" && versions.drafts);
+
+  return isPlainObject(versions) && Boolean(versions.drafts);
 }
 
 function reportFailure(
   payload: LoadArgs["payload"],
   read: string,
-  error: unknown,
+  cause: unknown,
 ): void {
   payload.logger.error(
-    { err: error },
+    { err: cause },
     `Web Studio dashboard: the ${read} failed`,
   );
 }
@@ -84,6 +109,7 @@ async function countOrNull(
     return (await run()).totalDocs;
   } catch (error) {
     reportFailure(payload, read, error);
+
     return null;
   }
 }
@@ -100,9 +126,12 @@ async function publishedParentIds({
   draftIds,
 }: Pick<LoadArgs, "payload" | "req"> & {
   slug: WebStudioCollectionSlug;
-  draftIds: Array<string | number>;
+  draftIds: (string | number)[];
 }): Promise<Set<string> | null> {
-  if (draftIds.length === 0) return new Set();
+  if (draftIds.length === 0) {
+    return new Set();
+  }
+
   try {
     const versions = await payload.findVersions({
       collection: slug,
@@ -119,38 +148,44 @@ async function publishedParentIds({
         ],
       },
     });
+
     return new Set(
       versions.docs.flatMap((version) => {
-        const parent = (version as { parent?: unknown }).parent;
-        if (typeof parent === "string" || typeof parent === "number") {
-          return [String(parent)];
-        }
-        if (parent && typeof parent === "object" && "id" in parent) {
-          return [String((parent as { id: unknown }).id)];
-        }
-        return [];
+        const parsed = versionParentSchema.safeParse(version);
+        const parentId = parsed.success ? idOf(parsed.data.parent) : null;
+
+        return parentId === null ? [] : [parentId];
       }),
     );
   } catch (error) {
     reportFailure(payload, `${slug} version-status read`, error);
+
     return null;
   }
 }
 
 function documentStatus(
-  doc: Record<string, unknown>,
+  doc: DashboardDoc,
   changedIds: Set<string> | null,
 ): WebStudioDocumentStatus | null {
   if (doc._status === "draft") {
-    if (changedIds === null) return "unknown";
+    if (changedIds === null) {
+      return "unknown";
+    }
+
     return changedIds.has(String(doc.id)) ? "changed" : "draft";
   }
+
   return doc._status === "published" ? "published" : null;
 }
 
-function documentTitle(doc: Record<string, unknown>, field: string): string {
+function documentTitle(doc: DashboardDoc, field: string): string {
   const value = doc[field];
-  if (typeof value === "string" && value.trim().length > 0) return value;
+
+  if (isString(value) && value.trim().length > 0) {
+    return value;
+  }
+
   return `Untitled (${String(doc.id)})`;
 }
 
@@ -163,11 +198,12 @@ async function loadRecent({
 }> {
   const perCollection = await Promise.all(
     getEnabledWebStudioCollections().map(async (collection) => {
-      const titleField = String(
-        payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id",
-      );
+      const titleField =
+        payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id";
+
       try {
         const drafted = hasDrafts(payload, collection.slug);
+
         const result = await payload.find({
           collection: collection.slug,
           depth: 0,
@@ -178,20 +214,27 @@ async function loadRecent({
           req,
           sort: "-updatedAt",
         });
-        const docs = result.docs as unknown as Array<Record<string, unknown>>;
+
+        const docs = result.docs.map((doc) => dashboardDocSchema.parse(doc));
+
         const changedIds = drafted
           ? await publishedParentIds({
               payload,
               req,
               slug: collection.slug,
-              draftIds: docs
-                .filter((doc) => doc._status === "draft")
-                .map((doc) => doc.id as string | number),
+              draftIds: docs.flatMap((doc) =>
+                doc._status === "draft" ? [doc.id] : [],
+              ),
             })
           : new Set<string>();
+
         return docs.flatMap((doc) => {
-          if (typeof doc.updatedAt !== "string") return [];
+          if (!isString(doc.updatedAt)) {
+            return [];
+          }
+
           const id = String(doc.id);
+
           return [
             {
               id,
@@ -206,6 +249,7 @@ async function loadRecent({
         });
       } catch (error) {
         reportFailure(payload, `${collection.slug} recent read`, error);
+
         return null;
       }
     }),
@@ -237,6 +281,7 @@ export async function loadWebStudioDashboardData({
         collections: await Promise.all(
           group.collections.map(async (collection) => {
             const drafted = hasDrafts(payload, collection.slug);
+
             const [total, drafts] = await Promise.all([
               countOrNull(payload, `${collection.slug} count`, () =>
                 payload.count({
@@ -256,6 +301,7 @@ export async function loadWebStudioDashboardData({
                   )
                 : Promise.resolve(null),
             ]);
+
             return {
               slug: collection.slug,
               title: collection.titlePlural,

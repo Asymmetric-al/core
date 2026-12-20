@@ -22,6 +22,7 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
+import { z } from "zod";
 
 import type { AppSurface } from "@asym/database/app-base-path";
 import type { NextRequest } from "next/server";
@@ -41,6 +42,7 @@ type Dsn = {
 };
 
 type Handler = (request: NextRequest) => Promise<Response>;
+
 type Bytes = Uint8Array<ArrayBuffer>;
 
 function answer(status: number, headers: Record<string, string> = {}) {
@@ -50,19 +52,40 @@ function answer(status: number, headers: Record<string, string> = {}) {
   });
 }
 
-function parseDsn(value: unknown): Dsn | null {
-  if (typeof value !== "string") return null;
+const envelopeHeaderSchema = z.record(z.string(), z.json());
+
+interface EnvelopeHeader {
+  dsn?: string;
+}
+
+function parseDsn(value: string | undefined): Dsn | null {
+  if (value === undefined) {
+    return null;
+  }
+
   let url: URL;
+
   try {
     url = new URL(value.trim());
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  if (!url.username || url.search || url.hash) return null;
+
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return null;
+  }
+
+  if (!url.username || url.search || url.hash) {
+    return null;
+  }
+
   const segments = url.pathname.split("/").slice(1);
   const projectId = segments.pop() ?? "";
-  if (!/^\d+$/.test(projectId) || segments.includes("")) return null;
+
+  if (!/^\d+$/.test(projectId) || segments.includes("")) {
+    return null;
+  }
+
   return {
     protocol: url.protocol,
     publicKey: url.username,
@@ -88,44 +111,65 @@ function envelopeEndpoint(dsn: Dsn): string {
 
 async function readBounded(request: Request): Promise<Bytes | null> {
   const declared = request.headers.get("content-length");
+
   if (declared !== null && !(Number(declared) <= ERROR_TUNNEL_MAX_BYTES)) {
     return null;
   }
-  if (!request.body) return new Uint8Array(0);
+
+  if (!request.body) {
+    return new Uint8Array(0);
+  }
+
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
+
+    if (done) {
+      break;
+    }
+
     size += value.byteLength;
+
     if (size > ERROR_TUNNEL_MAX_BYTES) {
       await reader.cancel().catch(() => undefined);
+
       return null;
     }
+
     chunks.push(value);
   }
+
   const bytes = new Uint8Array(size);
   let offset = 0;
+
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+
   return bytes;
 }
 
-function envelopeHeader(body: Uint8Array): Record<string, unknown> | null {
+function envelopeHeader(body: Uint8Array): EnvelopeHeader | null {
   const end = body.indexOf(NEWLINE);
+
   const line = new TextDecoder().decode(
     end === -1 ? body : body.subarray(0, end),
   );
+
   try {
-    const header: unknown = JSON.parse(line);
-    return typeof header === "object" &&
-      header !== null &&
-      !Array.isArray(header)
-      ? (header as Record<string, unknown>)
-      : null;
+    const parsed = envelopeHeaderSchema.safeParse(JSON.parse(line));
+
+    if (!parsed.success) {
+      return null;
+    }
+
+    const dsn = z.string().safeParse(parsed.data.dsn);
+
+    return dsn.success ? { dsn: dsn.data } : {};
   } catch {
     return null;
   }
@@ -133,15 +177,21 @@ function envelopeHeader(body: Uint8Array): Record<string, unknown> | null {
 
 async function websiteNameAdmitted(request: NextRequest): Promise<boolean> {
   const host = requestHost(request);
-  if (!host) return false;
+
+  if (!host) {
+    return false;
+  }
+
   if (isPublicReleaseAdmissionOn()) {
     return (await admitPublicRequest(host, null)).kind === "admitted";
   }
+
   return (await lookUpVerifiedName(host, "website")).kind === "admitted";
 }
 
 function onOrigin(request: Request, origin: string): Request {
   const { pathname, search } = new URL(request.url);
+
   return new Request(new URL(`${pathname}${search}`, origin), {
     method: request.method,
     headers: request.headers,
@@ -159,7 +209,11 @@ async function fromOwnPage(
         (await websiteNameAdmitted(request)))
     );
   }
-  if (!isServeUnderPathsEnabled()) return sameOriginReport(request);
+
+  if (!isServeUnderPathsEnabled()) {
+    return sameOriginReport(request);
+  }
+
   if (!carriesFrontStamp(request)) {
     return (
       app === "admin" &&
@@ -170,12 +224,14 @@ async function fromOwnPage(
       sameOriginReport(request)
     );
   }
+
   const admission = await admitFromFront(request, {
     prefix: APP_BASE_PATHS[app],
     key: process.env.FRONT_STAMP_KEY,
     previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
     exempt: [],
   });
+
   return (
     admission.kind === "stamped" &&
     isCoreFrontOrigin(admission.origin, process.env) &&
@@ -188,17 +244,23 @@ async function fromOwnPage(
   );
 }
 
-function passedOn(upstream: Response): Record<string, string> {
+function passedOn(upstream: Response) {
   const headers: Record<string, string> = {};
+
   for (const name of PASSED_ON_HEADERS) {
     const value = upstream.headers.get(name);
-    if (value !== null) headers[name] = value;
+
+    if (value !== null) {
+      headers[name] = value;
+    }
   }
+
   return headers;
 }
 
 async function forward(dsn: Dsn, body: Bytes): Promise<Response> {
   let upstream: Response;
+
   try {
     upstream = await fetch(envelopeEndpoint(dsn), {
       method: "POST",
@@ -211,31 +273,63 @@ async function forward(dsn: Dsn, body: Bytes): Promise<Response> {
   } catch {
     return answer(502);
   }
+
   await upstream.body?.cancel().catch(() => undefined);
-  if (upstream.ok) return answer(200, passedOn(upstream));
-  if (upstream.status === 429) return answer(429, passedOn(upstream));
+
+  if (upstream.ok) {
+    return answer(200, passedOn(upstream));
+  }
+
+  if (upstream.status === 429) {
+    return answer(429, passedOn(upstream));
+  }
+
   return answer(502);
 }
 
 export function createErrorTunnel(app: AppSurface) {
   const handle: Handler = async (request) => {
-    if (request.method !== "POST") return answer(405, { allow: "POST" });
+    if (request.method !== "POST") {
+      return answer(405, { allow: "POST" });
+    }
+
     const configured = parseDsn(process.env.NEXT_PUBLIC_SENTRY_DSN);
-    if (!configured) return answer(404);
-    if (!(await fromOwnPage(request, app))) return answer(403);
+
+    if (!configured) {
+      return answer(404);
+    }
+
+    if (!(await fromOwnPage(request, app))) {
+      return answer(403);
+    }
+
     let body: Bytes | null;
+
     try {
       body = await readBounded(request);
     } catch {
       return answer(400);
     }
-    if (body === null) return answer(413);
+
+    if (body === null) {
+      return answer(413);
+    }
+
     const header = envelopeHeader(body);
-    if (header === null) return answer(400);
+
+    if (header === null) {
+      return answer(400);
+    }
+
     const dsn = parseDsn(header.dsn);
-    if (!dsn || !sameDsn(dsn, configured)) return answer(403);
-    return forward(configured, body);
+
+    if (!dsn || !sameDsn(dsn, configured)) {
+      return answer(403);
+    }
+
+    return await forward(configured, body);
   };
+
   return {
     DELETE: handle,
     GET: handle,

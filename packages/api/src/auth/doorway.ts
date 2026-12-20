@@ -21,9 +21,8 @@ import {
   refusedView,
   replayedView,
   surfaceOfRequest,
-  type DoorwayContext,
-  type DoorwaySurface,
 } from "./doorway-page";
+import type { DoorwayContext, DoorwaySurface } from "./doorway-page";
 import { doorwayProducer } from "./doorway-producers";
 import {
   CORE_LINK_GENERATION,
@@ -46,22 +45,27 @@ const MAX_BODY_BYTES = 4096;
 function readCookie(request: Request, name: string): string | null {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [key, ...rest] = part.trim().split("=");
+
     if (key === name) {
       const value = rest.join("=");
+
       return isLinkSecret(value) ? value : null;
     }
   }
+
   return null;
 }
 
 function sameText(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
+
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
 function paths(selector: string) {
   const base = isServeUnderPathsEnabled() ? appBasePath() : "";
+
   return {
     path: `${base}/auth/link/${selector}`,
     recoveryPath: `${base}/forgot-password`,
@@ -69,7 +73,10 @@ function paths(selector: string) {
 }
 
 function served(request: Request): DoorwaySurface | null {
-  if (isOrganizationNameRequest(request)) return null;
+  if (isOrganizationNameRequest(request)) {
+    return null;
+  }
+
   return surfaceOfRequest(request);
 }
 
@@ -77,9 +84,14 @@ type Selector = { params: Promise<{ selector: string }> };
 
 export async function GET(request: Request, route: Selector) {
   const { selector } = await route.params;
-  if (served(request) === null) return organizationNameRefusalResponse();
+
+  if (served(request) === null) {
+    return organizationNameRefusalResponse();
+  }
+
   const { path } = paths(isLinkSecret(selector) ? selector : "invalid");
   const csrf = randomBytes(32).toString("base64url");
+
   return doorwayResponse(
     {
       title: "Continue",
@@ -99,7 +111,10 @@ export async function GET(request: Request, route: Selector) {
 }
 
 export async function HEAD(request: Request) {
-  if (served(request) === null) return organizationNameRefusalResponse();
+  if (served(request) === null) {
+    return organizationNameRefusalResponse();
+  }
+
   return doorwayResponse(null);
 }
 
@@ -109,54 +124,92 @@ async function readForm(request: Request): Promise<URLSearchParams | null> {
     ?.split(";", 1)[0]
     ?.trim()
     .toLowerCase();
-  if (type !== "application/x-www-form-urlencoded") return null;
+
+  if (type !== "application/x-www-form-urlencoded") {
+    return null;
+  }
+
   const body = await request.text();
-  if (Buffer.byteLength(body) > MAX_BODY_BYTES) return null;
+
+  if (Buffer.byteLength(body) > MAX_BODY_BYTES) {
+    return null;
+  }
+
   return new URLSearchParams(body);
 }
 
 function trustedPost(request: Request, form: URLSearchParams): boolean {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin") return false;
+
+  if (site !== null && site !== "same-origin") {
+    return false;
+  }
+
   const sameOrigin =
     (!!origin && origin === requestOrigin(request)) ||
     (origin === "null" && site === "same-origin");
-  if (!sameOrigin) return false;
+
+  if (!sameOrigin) {
+    return false;
+  }
+
   const sent = form.get("csrf");
   const kept = readCookie(request, CSRF_COOKIE);
+
   return !!sent && !!kept && sameText(sent, kept);
 }
 
-export async function POST(request: Request, route: Selector) {
+export async function postToDoorway(
+  request: Request,
+  route: Selector,
+  producerFor: typeof doorwayProducer,
+) {
   const { selector } = await route.params;
   const surface = served(request);
-  if (surface === null) return organizationNameRefusalResponse();
+
+  if (surface === null) {
+    return organizationNameRefusalResponse();
+  }
+
   const { path, recoveryPath } = paths(selector);
   const form = await readForm(request);
-  if (!form || !isLinkSecret(selector) || !trustedPost(request, form))
-    return doorwayResponse(refusedView(recoveryPath), { status: 403 });
 
-  const csrf = form.get("csrf")!;
+  if (!form || !isLinkSecret(selector) || !trustedPost(request, form)) {
+    return doorwayResponse(refusedView(recoveryPath), { status: 403 });
+  }
+
+  const csrf = form.get("csrf");
+
+  if (!csrf) {
+    return doorwayResponse(refusedView(recoveryPath), { status: 403 });
+  }
+
   const kept = readCookie(request, LANDING_COOKIE);
   const step = form.get("step");
+
   const refused = () =>
     doorwayResponse(refusedView(recoveryPath), {
       status: 410,
       cookies: [clearLanding(path)],
     });
+
   try {
     const origin = await readProtectedLinkOrigin(selector);
+
     if (
       !origin ||
       origin.host !== requestHost(request).toLowerCase() ||
       origin.surface !== surface
-    )
+    ) {
       return refused();
+    }
+
     const name = {
       tenantId: origin.tenantId,
       nameGeneration: CORE_LINK_GENERATION,
     };
+
     const contextFor = (landingId: string): DoorwayContext => ({
       request,
       selector,
@@ -171,9 +224,13 @@ export async function POST(request: Request, route: Selector) {
 
     if (step === "redeem") {
       const verifier = form.get("verifier") ?? "";
-      if (!isLinkSecret(verifier))
+
+      if (!isLinkSecret(verifier)) {
         return doorwayResponse(refusedView(recoveryPath), { status: 400 });
+      }
+
       const fresh = newLandingId();
+
       const pressKey = {
         selector,
         surface,
@@ -182,25 +239,41 @@ export async function POST(request: Request, route: Selector) {
         existingLandingDigest: kept ? landingDigest(kept) : null,
         newLandingDigest: landingDigest(fresh),
       };
+
       let answer = await pressProtectedLink({
         ...pressKey,
         landingSealed: null,
       });
+
       if (answer.status === "resumed") {
-        if (answer.surface !== surface) return refused();
-        const stop = await doorwayProducer(answer.kind)?.admit?.(
+        if (answer.surface !== surface) {
+          return refused();
+        }
+
+        const stop = await producerFor(answer.kind)?.admit?.(
           answer.recipientUserId,
           recoveryPath,
         );
-        if (stop) return stop;
+
+        if (stop) {
+          return stop;
+        }
       }
+
       if (answer.status === "sealable") {
-        if (answer.surface !== surface) return refused();
-        const stop = await doorwayProducer(answer.kind)?.admit?.(
+        if (answer.surface !== surface) {
+          return refused();
+        }
+
+        const stop = await producerFor(answer.kind)?.admit?.(
           answer.recipientUserId,
           recoveryPath,
         );
-        if (stop) return stop;
+
+        if (stop) {
+          return stop;
+        }
+
         const link = {
           tenantId: name.tenantId,
           nameGeneration: name.nameGeneration,
@@ -208,28 +281,46 @@ export async function POST(request: Request, route: Selector) {
           kind: answer.kind,
           selector,
         };
+
         const credential = openWithVerifier(answer.sealed, verifier, link);
-        if (credential === null) return refused();
+
+        if (credential === null) {
+          return refused();
+        }
+
         answer = await pressProtectedLink({
           ...pressKey,
           landingSealed: sealWithLanding(credential, fresh, link),
         });
       }
-      if (answer.status === "replayed")
+
+      if (answer.status === "replayed") {
         return doorwayResponse(replayedView(recoveryPath), {
           status: 409,
           cookies: [clearLanding(path)],
         });
+      }
+
       if (
         answer.status === "refused" ||
         answer.status === "sealable" ||
         answer.surface !== surface
-      )
+      ) {
         return refused();
-      const producer = doorwayProducer(answer.kind);
-      if (!producer) return refused();
+      }
+
+      const producer = producerFor(answer.kind);
+
+      if (!producer) {
+        return refused();
+      }
+
       const landingId = answer.status === "redeemed" ? fresh : kept;
-      if (!landingId) return refused();
+
+      if (!landingId) {
+        return refused();
+      }
+
       return doorwayResponse(await producer.landing(contextFor(landingId)), {
         cookies: [
           doorwayCookie(
@@ -243,21 +334,34 @@ export async function POST(request: Request, route: Selector) {
       });
     }
 
-    if (!kept) return refused();
+    if (!kept) {
+      return refused();
+    }
+
     const landing = await readProtectedLanding({
       selector,
       surface,
       landingDigest: landingDigest(kept),
       nameGeneration: name.nameGeneration,
     });
+
     const producer =
       landing.status === "live" && landing.surface === surface
-        ? doorwayProducer(landing.kind)
+        ? producerFor(landing.kind)
         : undefined;
-    if (!producer) return refused();
+
+    if (!producer) {
+      return refused();
+    }
+
     return await producer.act(contextFor(kept), form);
   } catch {
     console.error("[auth] protected_link_unavailable");
+
     return doorwayUnavailable(recoveryPath);
   }
+}
+
+export async function POST(request: Request, route: Selector) {
+  return await postToDoorway(request, route, doorwayProducer);
 }

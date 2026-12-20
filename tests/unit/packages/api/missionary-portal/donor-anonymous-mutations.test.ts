@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import {
   recordMissionaryDonorActivity,
@@ -29,42 +33,51 @@ const profilePatch = {
   zip: "",
 };
 
-function entry(answer: unknown) {
-  const activity = {
-    select: () => activity,
-    single: async () =>
-      answer === null
-        ? {
-            data: null,
-            error: { code: "PGRST116", message: "No rows" },
-          }
-        : { data: answer, error: null },
-  };
-  return {
-    rpc: vi.fn((name: string) =>
-      name === "record_missionary_partner_activity"
-        ? activity
-        : Promise.resolve({ data: answer, error: null }),
-    ),
-    from: vi.fn(() => {
+type Answer = string | { id: string } | null;
+
+function entry(answer: Answer) {
+  const client = createFakeSupabaseClient(async (input) => {
+    const path = postgrestRequestUrl(input).pathname;
+
+    if (path === "/rest/v1/rpc/record_missionary_partner_activity") {
+      return answer === null
+        ? Response.json(
+            { code: "PGRST116", message: "No rows" },
+            { status: 406 },
+          )
+        : Response.json(answer);
+    }
+
+    if (path !== "/rest/v1/rpc/update_missionary_partner") {
       throw new Error("the route reads no donor itself");
-    }),
+    }
+
+    return Response.json(answer);
+  });
+
+  client.from = () => {
+    throw new Error("the route reads no donor itself");
   };
+
+  return client;
 }
 
-function save(kind: "tags" | "profile" | "activity", answer: unknown) {
+function save(kind: "tags" | "profile" | "activity", answer: Answer) {
   const input = {
-    sessionClient: entry(answer) as never,
+    sessionClient: entry(answer),
     tenantId: "tenant-1",
     assignmentId: "assignment-1",
     donorId: "donor-1",
   };
-  if (kind === "activity")
+
+  if (kind === "activity") {
     return recordMissionaryDonorActivity({
       ...input,
       activityType: "note",
       note: "A note",
     });
+  }
+
   return kind === "tags"
     ? updateMissionaryDonor({ ...input, patch: { tags: [] } })
     : updateMissionaryDonor({ ...input, patch: profilePatch });

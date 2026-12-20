@@ -1,14 +1,12 @@
 import {
   Extension,
   Suggestion,
-  type SuggestionOptions,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { SuggestionOptions } from "@asym/ui/components/shadcn/rich-text-editor";
 
 import { buildSuggestionRenderer } from "./use-suggestion-renderer";
-import {
-  applyMergeVariables,
-  type MergeVariableContext,
-} from "../../../../lib/merge-variables";
+import { applyMergeVariables } from "../../../../lib/merge-variables";
+import type { MergeVariableContext } from "../../../../lib/merge-variables";
 
 import type { SuggestionItem } from "./SuggestionList";
 import type { SupportCannedResponse } from "../../../../types";
@@ -30,6 +28,26 @@ interface CannedSuggestionItem extends SuggestionItem {
   isHtml: boolean;
 }
 
+function matchesCanned(row: SupportCannedResponse, query: string): boolean {
+  if (!query) {
+    return true;
+  }
+
+  const haystack = `${row.title} ${row.shortCode}`.toLowerCase();
+
+  return haystack.includes(query.toLowerCase());
+}
+
+function previewBody(text: string | null | undefined): string {
+  if (!text) {
+    return "";
+  }
+
+  const collapsed = text.replaceAll(/\s+/g, " ").trim();
+
+  return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;
+}
+
 /**
  * Tiptap extension that opens a canned-response picker when the agent types
  * `/`. Inserting a canned response replaces the trigger range with the body
@@ -48,7 +66,10 @@ export const CannedResponseSuggestionExtension =
       };
     },
     addProseMirrorPlugins() {
-      const suggestion: SuggestionOptions<CannedSuggestionItem> = {
+      const suggestion: SuggestionOptions<
+        CannedSuggestionItem,
+        CannedSuggestionItem
+      > = {
         editor: this.editor,
         char: "/",
         startOfLine: false,
@@ -75,12 +96,14 @@ export const CannedResponseSuggestionExtension =
             this.options.getContext?.().mergeContext ??
               this.options.mergeContext,
           );
+
           const content = props.isHtml
             ? body
             : body.split("\n").map((line) => ({
                 type: "paragraph",
                 content: line ? [{ type: "text", text: line }] : [],
               }));
+
           editor
             .chain()
             .focus()
@@ -97,15 +120,3 @@ export const CannedResponseSuggestionExtension =
       return [Suggestion(suggestion)];
     },
   });
-
-function matchesCanned(row: SupportCannedResponse, query: string): boolean {
-  if (!query) return true;
-  const haystack = `${row.title} ${row.shortCode}`.toLowerCase();
-  return haystack.includes(query.toLowerCase());
-}
-
-function previewBody(text: string | null | undefined): string {
-  if (!text) return "";
-  const collapsed = text.replace(/\s+/g, " ").trim();
-  return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;
-}

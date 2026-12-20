@@ -1,4 +1,5 @@
-import { CURRENCY_METADATA, type CurrencyMetadata } from "./metadata";
+import { CURRENCY_METADATA } from "./metadata";
+import type { CurrencyMetadata } from "./metadata";
 
 export { CURRENCY_METADATA, type CurrencyMetadata } from "./metadata";
 
@@ -11,7 +12,11 @@ export class MoneyError extends Error {
 
 function metadata(code: string): CurrencyMetadata {
   const value = CURRENCY_METADATA[code.trim().toUpperCase()];
-  if (!value) throw new MoneyError(`Unknown monetary currency: ${code}`);
+
+  if (!value) {
+    throw new MoneyError(`Unknown monetary currency: ${code}`);
+  }
+
   return value;
 }
 
@@ -29,27 +34,47 @@ function checkedInteger(value: number): void {
   }
 }
 
+function isNumericInput(value: string | number): value is number {
+  return typeof value === "number";
+}
+
+function isStringNumericLiteral(
+  value: string,
+): value is Intl.StringNumericLiteral {
+  return /^[+-]?\d+(?:\.\d+)?$/.test(value);
+}
+
 /** Plain decimal major units only: no binary multiplication or silent rounding. */
 export function parseMoneyToMinorUnits(
   input: string | number,
   code: string,
 ): number {
   const exponent = minorUnitExponent(code);
-  if (typeof input === "number" && !Number.isFinite(input)) {
+
+  if (isNumericInput(input) && !Number.isFinite(input)) {
     throw new MoneyError("Money must be finite.");
   }
+
   const decimal = String(input).trim();
-  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal);
-  if (!match) throw new MoneyError("Money must be a plain decimal amount.");
-  const [, sign, whole, fraction = ""] = match;
-  if (fraction.slice(exponent).replace(/0/g, "").length > 0) {
+
+  const [, sign, whole, fraction = ""] =
+    /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal) ?? [];
+
+  if (whole === undefined) {
+    throw new MoneyError("Money must be a plain decimal amount.");
+  }
+
+  if (fraction.slice(exponent).replaceAll("0", "").length > 0) {
     throw new MoneyError(`Amount exceeds ${code} minor-unit precision.`);
   }
+
   const magnitude = BigInt(
-    whole! + fraction.slice(0, exponent).padEnd(exponent, "0"),
+    whole + fraction.slice(0, exponent).padEnd(exponent, "0"),
   );
+
   const units = Number(sign === "-" ? -magnitude : magnitude);
   checkedInteger(units);
+
   return units;
 }
 
@@ -61,25 +86,34 @@ export function formatMoney(
 ): string {
   checkedInteger(minorUnits);
   const { code: currency, exponent } = metadata(code);
-  if (!locale?.trim())
+
+  if (!locale?.trim()) {
     throw new MoneyError("Money formatting requires an explicit locale.");
+  }
+
   const digits = BigInt(minorUnits < 0 ? -minorUnits : minorUnits)
     .toString()
     .padStart(exponent + 1, "0");
+
   const major =
     exponent === 0
       ? digits
       : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+
   const decimal = `${minorUnits < 0 ? "-" : ""}${major}`;
+
   const formatter = new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     minimumFractionDigits: exponent,
     maximumFractionDigits: exponent,
   });
-  // ECMA-402 accepts exact decimal strings (ToIntlMathematicalValue). TypeScript's
-  // lib still declares number|bigint; this assertion does not coerce the string.
-  return formatter.format(decimal as unknown as number);
+
+  if (!isStringNumericLiteral(decimal)) {
+    throw new MoneyError("Money decimal representation is invalid.");
+  }
+
+  return formatter.format(decimal);
 }
 
 export function assertTransactable(
@@ -88,6 +122,7 @@ export function assertTransactable(
 ): void {
   const currency = metadata(code).code;
   const settlement = metadata(tenantSettlementCurrency).code;
+
   if (currency !== settlement) {
     throw new MoneyError(
       "Currency must match the independently resolved settlement currency.",
@@ -99,8 +134,11 @@ export type StripeMoneyOperation = "charge" | "payout";
 
 function providerRules(code: string, operation: StripeMoneyOperation) {
   const value = metadata(code);
-  if (operation !== "charge" && operation !== "payout")
+
+  if (operation !== "charge" && operation !== "payout") {
     throw new MoneyError("Unknown provider money operation.");
+  }
+
   return {
     exponent:
       operation === "charge"
@@ -122,13 +160,17 @@ function convertUnits(
   checkedInteger(units);
   const factor = 10n ** BigInt(Math.abs(toExponent - fromExponent));
   const integer = BigInt(units);
+
   if (fromExponent > toExponent && integer % factor !== 0n) {
     throw new MoneyError("Provider representation would lose minor units.");
   }
+
   const converted = Number(
     fromExponent > toExponent ? integer / factor : integer * factor,
   );
+
   checkedInteger(converted);
+
   return converted;
 }
 
@@ -139,13 +181,17 @@ export function toStripeMinorUnits(
   operation: StripeMoneyOperation,
 ): number {
   const rules = providerRules(code, operation);
+
   const providerUnits = convertUnits(
     units,
     rules.canonicalExponent,
     rules.exponent,
   );
-  if (providerUnits % rules.multiple !== 0)
+
+  if (providerUnits % rules.multiple !== 0) {
     throw new MoneyError("Amount violates provider minor-unit constraints.");
+  }
+
   return providerUnits;
 }
 
@@ -156,7 +202,10 @@ export function fromStripeMinorUnits(
 ): number {
   const rules = providerRules(code, operation);
   checkedInteger(units);
-  if (units % rules.multiple !== 0)
+
+  if (units % rules.multiple !== 0) {
     throw new MoneyError("Amount violates provider minor-unit constraints.");
+  }
+
   return convertUnits(units, rules.exponent, rules.canonicalExponent);
 }

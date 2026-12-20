@@ -38,6 +38,8 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { isObject } from "../../helpers/workflow-values";
+
 import { REPO_ROOT } from "./command-harness";
 import {
   DOCUMENT_CUTOVER_FUNCTIONS,
@@ -51,20 +53,26 @@ import {
  */
 const PROD_CONTRACT_MODULE =
   "packages/api/src/document-cutover/database-contract.ts";
+
 /** The package entry that must re-export the same objects. */
 const PROD_CONTRACT_INDEX = "packages/api/src/document-cutover/index.ts";
+
 /** The export holding the function list. */
 const PROD_CONTRACT_EXPORT = "DOCUMENT_CUTOVER_FUNCTIONS";
+
 /** Production names for the schema and reader-role constants (ours: DOCUMENT_CUTOVER_SCHEMA, READER_ROLE). */
 const PROD_SCHEMA_EXPORT = "DOCUMENT_CUTOVER_SCHEMA";
 const PROD_READER_ROLE_EXPORT = "DOCUMENT_CUTOVER_READER_ROLE";
+
 /** The gate entry point; (c) also covers it. */
 const GATE_ENTRY = "scripts/document-cutover/assess-document-cutover.ts";
+
 /** Production roots scanned by (b). */
 const PRODUCTION_ROOTS = ["scripts", "packages"];
 
 const TESTS_DIR = path.join(REPO_ROOT, "tests");
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
+
 const RESOLVE_EXTS = [
   "",
   ".ts",
@@ -81,45 +89,56 @@ const RESOLVE_EXTS = [
 
 interface NormalizedFunction {
   name: string;
-  args: Array<{ name: string; type: string }>;
-  columns: Array<{ name: string; type: string }>;
+  args: { name: string; type: string }[];
+  columns: { name: string; type: string }[];
 }
 
-const TYPE_ALIASES: Record<string, string> = {
-  int8: "bigint",
-  int4: "integer",
-  int: "integer",
-  int2: "smallint",
+const TYPE_ALIASES = new Map([
+  ["int8", "bigint"],
+  ["int4", "integer"],
+  ["int", "integer"],
+  ["int2", "smallint"],
+]);
+
+const ident = (value: unknown) => {
+  const text = String(value);
+
+  return value === null || value === undefined
+    ? ""
+    : text.trim().replaceAll(/\s+/g, " ").toLowerCase();
 };
 
-const ident = (value: unknown) =>
-  String(value ?? "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
 const typeName = (value: unknown) => {
   const type = ident(value);
-  return TYPE_ALIASES[type] ?? type;
+
+  return TYPE_ALIASES.get(type) ?? type;
 };
 
 function normalize(raw: unknown): NormalizedFunction[] {
-  const entries: Array<[string | undefined, unknown]> = Array.isArray(raw)
-    ? raw.map((fn) => [undefined, fn])
-    : raw && typeof raw === "object"
-      ? Object.entries(raw as Record<string, unknown>)
-      : [];
+  const entries: [string | undefined, unknown][] = [];
+
+  if (Array.isArray(raw)) {
+    for (const fn of raw) {
+      entries.push([undefined, fn]);
+    }
+  } else if (isObject(raw)) {
+    entries.push(...Object.entries(raw));
+  }
+
+  const list = (value: unknown) =>
+    (Array.isArray(value) ? value : []).map((item: unknown) => ({
+      name: ident(isObject(item) && "name" in item ? item.name : undefined),
+      type: typeName(isObject(item) && "type" in item ? item.type : undefined),
+    }));
+
   return entries
     .map(([key, fn]) => {
-      const record = (fn ?? {}) as Record<string, unknown>;
-      const list = (value: unknown) =>
-        (Array.isArray(value) ? value : []).map((item) => {
-          const entry = (item ?? {}) as Record<string, unknown>;
-          return { name: ident(entry.name), type: typeName(entry.type) };
-        });
+      const name = isObject(fn) && "name" in fn ? fn.name : undefined;
+
       return {
-        name: ident(record.name ?? key),
-        args: list(record.args),
-        columns: list(record.columns),
+        name: ident(name ?? key),
+        args: list(isObject(fn) && "args" in fn ? fn.args : undefined),
+        columns: list(isObject(fn) && "columns" in fn ? fn.columns : undefined),
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -133,15 +152,22 @@ function normalize(raw: unknown): NormalizedFunction[] {
  */
 function specifiers(source: string): string[] {
   const out: string[] = [];
+
   const patterns = [
     /\b(?:import|export)(?=[\s{*])\s*(?:type\s+)?(?:[^'"`;]*?\bfrom\s*)?["']([^"']+)["']/g,
     /\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g,
     /\brequire\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g,
     /\bvi\.mock\s*\(\s*["']([^"']+)["']/g,
   ];
+
   for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) out.push(match[1] as string);
+    for (const match of source.matchAll(pattern)) {
+      if (match[1] !== undefined) {
+        out.push(match[1]);
+      }
+    }
   }
+
   return out;
 }
 
@@ -150,9 +176,13 @@ function resolveLocal(fromFile: string, specifier: string): string | undefined {
   if (specifier.startsWith(".")) {
     return path.resolve(path.dirname(fromFile), specifier);
   }
+
   // Root-anchored forms (`tests/...`, `/tests/...`, `@/tests/...`, `~/tests/...`).
   const rooted = /^(?:@\/|~\/|\/)?(tests\/.*)$/.exec(specifier);
-  return rooted ? path.join(REPO_ROOT, rooted[1] as string) : undefined;
+
+  return rooted?.[1] === undefined
+    ? undefined
+    : path.join(REPO_ROOT, rooted[1]);
 }
 
 const intoTests = (target: string) =>
@@ -182,14 +212,14 @@ function productionSources(): string[] {
     ],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 64 * 1024 * 1024,
     },
   )
     .split("\0")
     .filter(
       (file) =>
-        file &&
+        file.length > 0 &&
         SOURCE_EXT.test(file) &&
         !isTestSource(file) &&
         existsSync(path.join(REPO_ROOT, file)),
@@ -198,9 +228,11 @@ function productionSources(): string[] {
 
 function importsIntoTests(relative: string): string[] {
   const file = path.join(REPO_ROOT, relative);
-  return specifiers(readFileSync(file, "utf8"))
+
+  return specifiers(readFileSync(file, "utf-8"))
     .filter((specifier) => {
       const target = resolveLocal(file, specifier);
+
       return target !== undefined && intoTests(target);
     })
     .map((specifier) => `${relative} -> ${specifier}`);
@@ -209,10 +241,15 @@ function importsIntoTests(relative: string): string[] {
 function resolveFile(target: string): string | undefined {
   for (const ext of RESOLVE_EXTS) {
     const candidate = `${target}${ext}`;
-    if (existsSync(candidate) && SOURCE_EXT.test(candidate)) return candidate;
+
+    if (existsSync(candidate) && SOURCE_EXT.test(candidate)) {
+      return candidate;
+    }
   }
+
   // `./x.js` written for a `./x.ts` source.
   const swapped = target.replace(/\.[cm]?js$/, ".ts");
+
   return swapped !== target && existsSync(swapped) ? swapped : undefined;
 }
 
@@ -221,18 +258,34 @@ function transitiveTestImports(entry: string): string[] {
   const seen = new Set<string>();
   const hits: string[] = [];
   const queue = [path.join(REPO_ROOT, entry)];
+
   while (queue.length > 0) {
-    const file = queue.shift() as string;
-    if (seen.has(file)) continue;
+    const file = queue.shift();
+
+    if (file === undefined) {
+      break;
+    }
+
+    if (seen.has(file)) {
+      continue;
+    }
+
     seen.add(file);
-    for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+
+    for (const specifier of specifiers(readFileSync(file, "utf-8"))) {
       const target = resolveLocal(file, specifier);
-      if (target === undefined) continue;
+
+      if (target === undefined) {
+        continue;
+      }
+
       if (intoTests(target)) {
         hits.push(`${path.relative(REPO_ROOT, file)} -> ${specifier}`);
         continue;
       }
+
       const resolved = resolveFile(target);
+
       if (
         resolved &&
         !resolved.includes(`${path.sep}node_modules${path.sep}`)
@@ -241,6 +294,7 @@ function transitiveTestImports(entry: string): string[] {
       }
     }
   }
+
   return hits;
 }
 
@@ -251,30 +305,57 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
       existsSync(modulePath),
       `production contract module ${PROD_CONTRACT_MODULE} is missing`,
     ).toBe(true);
-    const module = (await import(
+
+    const module: unknown = await import(
       /* @vite-ignore */ pathToFileURL(modulePath).href
-    )) as Record<string, unknown>;
+    );
+
+    const functions =
+      isObject(module) && PROD_CONTRACT_EXPORT in module
+        ? module[PROD_CONTRACT_EXPORT]
+        : undefined;
+
     expect(
-      module[PROD_CONTRACT_EXPORT],
+      functions,
       `${PROD_CONTRACT_MODULE} does not export ${PROD_CONTRACT_EXPORT}`,
     ).toBeDefined();
-    expect(normalize(module[PROD_CONTRACT_EXPORT])).toEqual(
-      normalize(DOCUMENT_CUTOVER_FUNCTIONS),
-    );
+    expect(normalize(functions)).toEqual(normalize(DOCUMENT_CUTOVER_FUNCTIONS));
   });
 
   it(`(a) ${PROD_CONTRACT_INDEX} re-exports the same ${PROD_CONTRACT_EXPORT}, ${PROD_SCHEMA_EXPORT} and ${PROD_READER_ROLE_EXPORT} objects, with the Acceptance schema and reader-role values`, async () => {
-    const load = async (relative: string) =>
-      (await import(
+    const load = async (relative: string) => {
+      const source: unknown = await import(
         /* @vite-ignore */ pathToFileURL(path.join(REPO_ROOT, relative)).href
-      )) as Record<string, unknown>;
+      );
+
+      if (!isObject(source)) {
+        throw new TypeError(`Invalid module ${relative}`);
+      }
+
+      return {
+        [PROD_CONTRACT_EXPORT]:
+          PROD_CONTRACT_EXPORT in source
+            ? source[PROD_CONTRACT_EXPORT]
+            : undefined,
+        [PROD_SCHEMA_EXPORT]:
+          PROD_SCHEMA_EXPORT in source ? source[PROD_SCHEMA_EXPORT] : undefined,
+        [PROD_READER_ROLE_EXPORT]:
+          PROD_READER_ROLE_EXPORT in source
+            ? source[PROD_READER_ROLE_EXPORT]
+            : undefined,
+      };
+    };
+
     const module = await load(PROD_CONTRACT_MODULE);
     const index = await load(PROD_CONTRACT_INDEX);
-    for (const name of [
+
+    const names: (keyof typeof module)[] = [
       PROD_CONTRACT_EXPORT,
       PROD_SCHEMA_EXPORT,
       PROD_READER_ROLE_EXPORT,
-    ]) {
+    ];
+
+    for (const name of names) {
       expect(
         module[name],
         `${PROD_CONTRACT_MODULE} exports ${name}`,
@@ -283,6 +364,7 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
         module[name],
       );
     }
+
     expect(module[PROD_SCHEMA_EXPORT]).toBe(DOCUMENT_CUTOVER_SCHEMA);
     expect(module[PROD_READER_ROLE_EXPORT]).toBe(READER_ROLE);
   });
@@ -306,6 +388,7 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
 
   it("self-check: the scanner sees a relative import into tests/ and ignores packages and in-package test files", () => {
     const fake = path.join(REPO_ROOT, "scripts", "x", "y.ts");
+
     const source = [
       'import { a } from "../../tests/unit/acceptance/issue-2067/document-cutover-contract";',
       'import type { B } from "pg";',
@@ -313,10 +396,13 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
       'const c = await import("../../tests/z");',
       'const d = require("tests/w");',
     ].join("\n");
+
     const hits = specifiers(source).filter((specifier) => {
       const target = resolveLocal(fake, specifier);
+
       return target !== undefined && intoTests(target);
     });
+
     expect(hits).toEqual([
       "../../tests/unit/acceptance/issue-2067/document-cutover-contract",
       "../../tests/z",
@@ -329,11 +415,14 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
 
   it("self-check: the scanner sees import / re-export specifiers written without whitespace, and ignores non-imports that contain `from`", () => {
     const fake = path.join(REPO_ROOT, "scripts", "x", "y.ts");
+
     const intoTestsHits = (source: string) =>
       specifiers(source).filter((specifier) => {
         const target = resolveLocal(fake, specifier);
+
         return target !== undefined && intoTests(target);
       });
+
     const forms = [
       'import{a}from"../../tests/a";',
       'import a from"../../tests/b";',
@@ -347,9 +436,11 @@ describe("issue #2067 addendum 4 — production contract parity", () => {
       "const k = await import(`../../tests/k`);",
       "const l = require(`tests/l`);",
     ];
+
     for (const form of forms) {
       expect(intoTestsHits(form), form).toHaveLength(1);
     }
+
     expect(
       intoTestsHits(
         [

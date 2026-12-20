@@ -12,8 +12,6 @@
 // Steps: plan, preflight, deploy, check (the preview workflow's), probe, register-jobs.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { CMS_POOL_VERDICTS } from "../../packages/api/src/health/release-contract.mjs";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
@@ -30,21 +28,25 @@ import {
   deploymentPathPrefix,
   resolveServeUnderPaths,
 } from "./serve-under-paths.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const TEAM = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 export const REPOSITORY_ID = "1132484374";
 export const REPOSITORY = "Asymmetric-al/core";
 export const PRODUCTION_BRANCH = "production";
+
 export const PRODUCTION_HOSTS = Object.freeze({
   admin: "admin.asymmetric.al",
   donor: "donor.asymmetric.al",
   missionary: "missionary.asymmetric.al",
 });
+
 export const BYPASS_SECRETS = Object.freeze({
   admin: "VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET",
   donor: "VERCEL_DONOR_AUTOMATION_BYPASS_SECRET",
   missionary: "VERCEL_MISSIONARY_AUTOMATION_BYPASS_SECRET",
 });
+
 export const MIGRATION_HEALTH_PATH = "/api/health/migrations";
 
 const STATES = new Set([
@@ -55,27 +57,32 @@ const STATES = new Set([
   "ERROR",
   "CANCELED",
 ]);
+
 const TERMINAL = new Set(["READY", "ERROR", "CANCELED"]);
 const SHA = /^[a-f0-9]{40}$/;
 const PROJECT_REF = /^[a-z0-9]{20}$/;
 
-export class ReleaseStop extends Error {
+export class ReleaseStopError extends Error {
   constructor(message, options) {
     super(message);
+    this.name = "ReleaseStopError";
     this.fatal = options?.fatal ?? false;
     this.seenId = options?.seenId ?? null;
     this.providerRejected = options?.providerRejected ?? false;
   }
 }
+
 const stop = (message, options) => {
-  throw new ReleaseStop(message, options);
+  throw new ReleaseStopError(message, options);
 };
 
 export function projectFor(app) {
   const project = EXPECTED_PROJECTS.find((item) => item.key === app);
+
   if (!project || !Object.hasOwn(PRODUCTION_HOSTS, app)) {
     stop(`Unknown app ${app}.`);
   }
+
   return project;
 }
 
@@ -83,6 +90,7 @@ function productionPathPrefixes(apps, env) {
   return Object.fromEntries(
     apps.map((app) => {
       projectFor(app);
+
       return [
         app,
         deploymentPathPrefix(app, { ...env, VERCEL_TARGET_ENV: "production" }),
@@ -93,11 +101,15 @@ function productionPathPrefixes(apps, env) {
 
 /** A Vercel API caller that never repeats a provider body or the token. */
 export function createVercelClient({ token, request = fetch }) {
-  if (!token) stop("VERCEL_TOKEN is not set.");
-  return async function call(pathname, method = "GET", body) {
+  if (!token) {
+    stop("VERCEL_TOKEN is not set.");
+  }
+
+  return async function call(pathname, method, body) {
     let response;
+
     try {
-      response = await request(`https://api.vercel.com${pathname}`, {
+      const init = {
         method,
         redirect: "error",
         signal: AbortSignal.timeout(30_000),
@@ -105,22 +117,31 @@ export function createVercelClient({ token, request = fetch }) {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      };
+
+      if (body) {
+        init.body = JSON.stringify(body);
+      }
+
+      response = await request(`https://api.vercel.com${pathname}`, init);
     } catch {
       stop("Vercel API transport failed; provider details withheld.");
     }
+
     if (!response.ok) {
       const status = Number.isInteger(response.status)
         ? response.status
         : "unknown";
+
       stop(
         `Vercel API ${method} failed (HTTP ${status}); provider details withheld.`,
         { providerRejected: true },
       );
     }
+
     try {
       const text = await response.text();
+
       return text ? JSON.parse(text) : {};
     } catch {
       stop("Vercel API returned invalid JSON.");
@@ -135,17 +156,22 @@ export function createVercelClient({ token, request = fetch }) {
  */
 export async function assertStagingEnabled({ call, app }) {
   const project = projectFor(app);
+
   const settings = await call(
     `/v9/projects/${project.projectId}?teamId=${TEAM}`,
+    "GET",
   );
+
   if (settings?.id !== project.projectId) {
     stop(`Vercel returned a different project for ${app}.`);
   }
+
   if (settings?.autoAssignCustomDomains !== false) {
     stop(
       `${app}: production domains are assigned automatically, so a deployment would go live before its health check. Turn off auto-assignment (docs/ops/release-job.md, step 3).`,
     );
   }
+
   if (settings?.link?.productionBranch !== PRODUCTION_BRANCH) {
     stop(`${app}: the Vercel production branch is not ${PRODUCTION_BRANCH}.`);
   }
@@ -153,21 +179,26 @@ export async function assertStagingEnabled({ call, app }) {
 
 const APPS_MODES = new Set(["changed", "all"]);
 
-class AncestryCheckError extends Error {}
-class DiffReadError extends Error {}
+const diffReadFailures = new WeakSet();
 
 function isGitAncestor(live, sha) {
   const result = spawnSync("git", ["merge-base", "--is-ancestor", live, sha], {
     stdio: "ignore",
   });
+
   if (result.error) {
-    throw new AncestryCheckError(
-      `could not determine ancestry: ${result.error.message}`,
-    );
+    throw new Error(`could not determine ancestry: ${result.error.message}`);
   }
-  if (result.status === 0) return true;
-  if (result.status === 1) return false;
-  throw new AncestryCheckError(
+
+  if (result.status === 0) {
+    return true;
+  }
+
+  if (result.status === 1) {
+    return false;
+  }
+
+  throw new Error(
     `could not determine ancestry: ${result.signal ? `signal ${result.signal}` : `exit ${result.status ?? "unknown"}`}`,
   );
 }
@@ -176,15 +207,20 @@ function listGitChangedFiles(live, sha) {
   const result = spawnSync(
     "git",
     ["diff", "--name-only", "-z", "--no-renames", live, sha, "--"],
-    { encoding: "utf8", maxBuffer: Infinity },
+    { encoding: "utf-8", maxBuffer: Infinity },
   );
+
   if (result.error || result.status !== 0) {
     const detail =
       result.error?.message ||
       result.stderr?.trim() ||
       `exit ${result.status ?? "unknown"}`;
-    throw new DiffReadError(`could not read git diff: ${detail}`);
+
+    const failure = new Error(`could not read git diff: ${detail}`);
+    diffReadFailures.add(failure);
+    throw failure;
   }
+
   return (result.stdout ?? "").split("\0").filter(Boolean);
 }
 
@@ -207,45 +243,57 @@ export function selectReleaseApps({
       reason: "release input requested all apps",
     }));
   }
+
   return Object.keys(APPS).map((app) => {
     const live = liveCommits[app];
+
     if (!SHA.test(live ?? "")) {
       return { app, build: true, reason: "live commit unknown" };
     }
+
     if (isAncestor) {
       let ancestor;
+
       try {
         ancestor = Boolean(isAncestor(live));
       } catch {
         return { app, build: true, reason: "could not determine ancestry" };
       }
+
       if (!ancestor) {
         return { app, build: true, reason: "live commit is not an ancestor" };
       }
     }
+
     let changedFiles;
+
     try {
       changedFiles = listChangedFiles(live);
     } catch (error) {
-      if (isAncestor || error instanceof DiffReadError) {
+      if (isAncestor || diffReadFailures.has(error)) {
         return {
           app,
           build: true,
           reason: "could not read git diff from live commit",
         };
       }
+
       return { app, build: true, reason: "live commit is not an ancestor" };
     }
+
     if (changedFiles.length === 0) {
       return { app, build: false, reason: "already serving this commit" };
     }
+
     const decision = resolveBuildDecision({ app, changedFiles });
+
     return { app, build: decision.build, reason: decision.reason };
   });
 }
 
 function assertDeployment(deployment, { id, project, sha, target }) {
   const source = deployment?.gitSource;
+
   if (
     deployment?.id !== id ||
     deployment?.projectId !== project.projectId ||
@@ -267,12 +315,19 @@ export async function stageDeployment({
   call,
   app,
   sha,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   now = Date.now,
   waitMs = 20 * 60 * 1000,
 }) {
   const project = projectFor(app);
-  if (!SHA.test(sha ?? "")) stop("The release SHA is not a full commit SHA.");
+
+  if (!SHA.test(sha ?? "")) {
+    stop("The release SHA is not a full commit SHA.");
+  }
+
   const created = await call(
     `/v13/deployments?teamId=${TEAM}&forceNew=1`,
     "POST",
@@ -295,16 +350,20 @@ export async function stageDeployment({
       },
     },
   );
+
   const id = created?.id;
+
   if (typeof id !== "string" || !/^dpl_[A-Za-z0-9]+$/.test(id)) {
     stop("Vercel returned no valid deployment identity.");
   }
+
   const read = `/v13/deployments/${id}?teamId=${TEAM}&withGitRepoInfo=true`;
   const deadline = now() + waitMs;
   let state = created.readyState;
+
   try {
     while (true) {
-      const deployment = await call(read);
+      const deployment = await call(read, "GET");
       assertDeployment(deployment, {
         id,
         project,
@@ -312,16 +371,23 @@ export async function stageDeployment({
         target: "production",
       });
       state = deployment.readyState;
+
       if (state === "READY") {
         if (!/^[A-Za-z0-9-]+\.vercel\.app$/.test(deployment.url ?? "")) {
           stop("The staged deployment has no plain Vercel URL.");
         }
+
         return { app, id, url: `https://${deployment.url}` };
       }
+
       if (TERMINAL.has(state)) {
         stop(`${app}: the staged build ended ${state}; nothing was promoted.`);
       }
-      if (now() >= deadline) stop(`${app}: the staged build timed out.`);
+
+      if (now() >= deadline) {
+        stop(`${app}: the staged build timed out.`);
+      }
+
       await sleep(10_000);
     }
   } finally {
@@ -357,13 +423,17 @@ export async function checkDeploymentHealth({
   serveUnderPaths = false,
   requireCmsPool = false,
   request = fetch,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   attempts = 6,
 }) {
   const isLive = phase === "live";
   const suffix = isLive ? "." : "; not promoted.";
   const base = new URL(url);
   const target = new URL(`${base.origin}${pathPrefix}${MIGRATION_HEALTH_PATH}`);
+
   if (
     bypassSecret &&
     (base.protocol !== "https:" || target.origin !== base.origin)
@@ -372,11 +442,14 @@ export async function checkDeploymentHealth({
       `The protection value is sent only over https to the deployment's own origin; ${base.origin} is not${suffix}`,
     );
   }
+
   let last = "no response";
   let lastSeenId = null;
+
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let response;
     let body;
+
     try {
       response = await request(target, {
         redirect: "error",
@@ -389,12 +462,20 @@ export async function checkDeploymentHealth({
       body = await response.json();
     } catch {
       last = "the health route could not be reached";
-      if (attempt < attempts) await sleep(5_000);
+
+      if (attempt < attempts) {
+        await sleep(5000);
+      }
+
       continue;
     }
+
     const status = body?.status;
     const seenId = body?.release?.deploymentId ?? null;
-    if (seenId) lastSeenId = seenId;
+
+    if (seenId) {
+      lastSeenId = seenId;
+    }
 
     // On a production domain after promotion, an answer that does not identify
     // itself (e.g. an older deployment rejecting a rotated bypass secret and
@@ -403,17 +484,30 @@ export async function checkDeploymentHealth({
     if (deploymentId && isLive) {
       if (!body?.release || !seenId) {
         last = `expected deployment ${deploymentId}, saw none identified (HTTP ${response.status}, status ${status ?? "unknown"})`;
-        if (attempt < attempts) await sleep(5_000);
+
+        if (attempt < attempts) {
+          await sleep(5000);
+        }
+
         continue;
       }
+
       if (seenId !== deploymentId) {
         last = `expected deployment ${deploymentId}, saw ${seenId}`;
-        if (attempt < attempts) await sleep(5_000);
+
+        if (attempt < attempts) {
+          await sleep(5000);
+        }
+
         continue;
       }
     } else if (deploymentId && body?.release && seenId !== deploymentId) {
       last = `expected deployment ${deploymentId}, saw ${seenId ?? "unknown"}`;
-      if (attempt < attempts) await sleep(5_000);
+
+      if (attempt < attempts) {
+        await sleep(5000);
+      }
+
       continue;
     }
 
@@ -421,6 +515,7 @@ export async function checkDeploymentHealth({
     // is confirmed (whatever its HTTP status); answers without a ref keep
     // retrying.
     const reportedRef = body?.database?.supabaseProjectRef;
+
     if (projectRef && reportedRef && reportedRef !== projectRef) {
       stop(
         `The deployment reads Supabase project ${reportedRef}, not ${projectRef}${suffix}`,
@@ -434,6 +529,7 @@ export async function checkDeploymentHealth({
         { fatal: true, seenId },
       );
     }
+
     if (response.status === 200 && status === "ok") {
       // The route gives its detail only to the bypass header (A6f).
       if (!body?.release) {
@@ -442,53 +538,71 @@ export async function checkDeploymentHealth({
           { fatal: true },
         );
       }
+
       if (sha && body?.release?.commit !== sha) {
         stop(`The deployment reports a different commit${suffix}`, {
           fatal: true,
           seenId,
         });
       }
+
       if (projectRef && reportedRef !== projectRef) {
         stop(
           `The deployment reads Supabase project ${reportedRef ?? "unknown"}, not ${projectRef}${suffix}`,
           { fatal: true, seenId },
         );
       }
+
       if (body.release.serveUnderPaths !== serveUnderPaths) {
         stop(
           `The deployment did not report the release's serveUnderPaths=${serveUnderPaths}${suffix}`,
           { fatal: true, seenId },
         );
       }
+
       if (requireCmsPool && body.cmsPool !== "runtime") {
         const verdict = body.cmsPool;
+
         if (verdict === undefined || verdict === null) {
           stop(
             `The staged deployment's health answer carries no verdict on Payload's database pool, so this release holds no evidence that a live connection of that pool runs as cms_runtime${suffix}`,
             { fatal: true, seenId },
           );
         }
+
         if (!CMS_POOL_VERDICTS.includes(verdict)) {
           stop(
             `The staged deployment's health answer carries an unknown verdict on Payload's database pool${suffix}`,
             { fatal: true, seenId },
           );
         }
+
         if (verdict === "refused") {
           stop(
             `The staged deployment's Payload pool refused its database session: a live connection ran the role check and did not run as cms_runtime. Set PAYLOAD_DATABASE_URI to the cms_runtime Supavisor session pooler URL${suffix}`,
             { fatal: true, seenId },
           );
         }
+
         last = `Payload's pool answered ${verdict} (${CMS_POOL_NOT_READY[verdict]})`;
-        if (attempt < attempts) await sleep(5_000);
+
+        if (attempt < attempts) {
+          await sleep(5000);
+        }
+
         continue;
       }
+
       return body;
     }
+
     last = `HTTP ${response.status}, status ${status ?? "unknown"}${body?.error?.code ? ` (${body.error.code})` : ""}`;
-    if (attempt < attempts) await sleep(5_000);
+
+    if (attempt < attempts) {
+      await sleep(5000);
+    }
   }
+
   stop(
     isLive
       ? `${last}.`
@@ -502,6 +616,7 @@ const PROBE_STOPPED =
 
 function routesOrStop(app, routes, ending) {
   let list;
+
   try {
     list = routes(app);
   } catch (error) {
@@ -509,19 +624,24 @@ function routesOrStop(app, routes, ending) {
       `${app}: ${String(error?.message ?? error).replace(/\.$/, "")}${ending}`,
     );
   }
-  if (list.length === 0)
+
+  if (list.length === 0) {
     stop(
       `${app}: the route probe found no route handlers to ask, so it proved nothing${ending}`,
     );
+  }
+
   return list;
 }
 
 /** Points production traffic at a staged deployment. Vercel does not rebuild. */
 export async function promoteDeployment({ call, app, deploymentId }) {
   const project = projectFor(app);
+
   if (!/^dpl_[A-Za-z0-9]+$/.test(deploymentId ?? "")) {
     stop("The deployment to promote has no valid identity.");
   }
+
   await call(
     `/v10/projects/${project.projectId}/promote/${deploymentId}?teamId=${TEAM}`,
     "POST",
@@ -543,8 +663,10 @@ export async function readLiveCommit({
         signal: AbortSignal.timeout(15_000),
       },
     );
+
     const body = await response.json();
     const commit = body?.observability?.release?.commit;
+
     return SHA.test(commit ?? "") ? commit : null;
   } catch {
     return null;
@@ -555,7 +677,7 @@ export async function readLiveRelease({
   app,
   request = fetch,
   pathPrefix = "",
-  bypassSecret = undefined,
+  bypassSecret,
 }) {
   try {
     const response = await request(
@@ -569,17 +691,27 @@ export async function readLiveRelease({
           : {},
       },
     );
-    if (response.status !== 200) return null;
+
+    if (response.status !== 200) {
+      return null;
+    }
+
     const body = await response.json();
+
     if (
       body?.status !== "ok" ||
       !body.release ||
       typeof body.release !== "object"
-    )
+    ) {
       return null;
+    }
+
     const { commit, deploymentId, serveUnderPaths } = body.release;
-    if (serveUnderPaths !== undefined && typeof serveUnderPaths !== "boolean")
+
+    if (serveUnderPaths !== undefined && typeof serveUnderPaths !== "boolean") {
       return null;
+    }
+
     return {
       commit: SHA.test(commit ?? "") ? commit : null,
       deploymentId: /^dpl_[A-Za-z0-9]+$/.test(deploymentId ?? "")
@@ -606,15 +738,20 @@ export async function verifyLive({
   pathPrefix = "",
   serveUnderPaths = false,
   request = fetch,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   attempts = 18,
 }) {
   if (!/^dpl_[A-Za-z0-9]+$/.test(deploymentId ?? "")) {
     stop("The deployment to verify has no valid identity.");
   }
+
   const domain = PRODUCTION_HOSTS[app];
   let lastSeenId = null;
   let sawAnyIdentified = false;
+
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       return await checkDeploymentHealth({
@@ -631,21 +768,26 @@ export async function verifyLive({
         attempts: 1,
       });
     } catch (error) {
-      if (error instanceof ReleaseStop && error.seenId) {
+      if (error instanceof ReleaseStopError && error.seenId) {
         lastSeenId = error.seenId;
         sawAnyIdentified = true;
       }
-      const fatal = error instanceof ReleaseStop && error.fatal;
+
+      const fatal = error instanceof ReleaseStopError && error.fatal;
+
       if (fatal || attempt === attempts) {
         const seen = lastSeenId ?? "none identified";
+
         const detail = sawAnyIdentified
           ? error.message
           : `never saw an identified answer (${error.message.replace(/\.$/, "")}).`;
+
         stop(
           `${app} (${domain}): promotion of ${deploymentId} was requested and could not be verified (expected ${deploymentId}, last seen ${seen}): ${detail} Check what ${domain} serves before dispatching again or rolling back.`,
           { fatal: true, seenId: lastSeenId },
         );
       }
+
       await sleep(10_000);
     }
   }
@@ -674,20 +816,26 @@ export async function deployRelease({
     apps.length > 0 ? apps : Object.keys(APPS),
     env,
   );
+
   if (!PROJECT_REF.test(projectRef ?? "")) {
     stop("RELEASE_SUPABASE_PROJECT_REF is not a valid Supabase project ref.");
   }
+
   const serveUnderPaths = resolveServeUnderPaths(env);
   let probeLeft = PROBE_BUDGET_MS;
+
   const asking = Object.fromEntries(
     apps.map((app) => [app, routesOrStop(app, routes, PROBE_STOPPED)]),
   );
+
   const staged = [];
+
   for (const app of apps) {
     await assertStagingEnabled({ call, app });
     staged.push(await stageDeployment({ call, app, sha, sleep }));
     log(`${app}: staged ${staged.at(-1).id}.`);
   }
+
   for (const deployment of staged) {
     await checkDeploymentHealth({
       url: deployment.url,
@@ -702,12 +850,15 @@ export async function deployRelease({
       sleep,
     });
     log(`${deployment.app}: migration health check passed.`);
+
     if (deployment.app === "admin") {
       log(
         "admin: Payload's pool ran its role check on a live connection, as cms_runtime.",
       );
     }
+
     const started = Date.now();
+
     const probed = await probeRoutes({
       url: deployment.url,
       routes: asking[deployment.app],
@@ -716,24 +867,30 @@ export async function deployRelease({
       request,
       deadline: started + probeLeft,
     });
+
     probeLeft -= Date.now() - started;
+
     if (probed.failures.length > 0) {
       stop(
         `${deployment.app}: the route probe stopped the promotion: ${describeFailures(probed.failures)}${PROBE_STOPPED}`,
       );
     }
+
     log(
       serveUnderPaths
         ? `${deployment.app}: the route probe asked ${probed.asked} routes; ${SWITCH_ON_SENTENCE}`
         : `${deployment.app}: route probe passed (${probed.asked} routes).`,
     );
   }
+
   const order = serveUnderPaths
     ? ["donor", "admin", "missionary"]
     : ["admin", "missionary", "donor"];
+
   const promotions = order.flatMap((app) =>
     staged.filter((deployment) => deployment.app === app),
   );
+
   const stopPartWay = (index, outcome) => {
     const report = [
       ...promotions
@@ -742,10 +899,12 @@ export async function deployRelease({
       `${promotions[index].app}: ${outcome}`,
       ...promotions.slice(index + 1).map(({ app }) => `${app}: not attempted`),
     ];
+
     stop(
       `promotion stopped part way: ${report.join("; ")}. Dispatch Release anew from production, operation release, the same apps value; plan builds all three if their switch states differ. Do not roll back. See docs/ops/release-job.md, If a promotion fails part way.`,
     );
   };
+
   for (const [index, deployment] of promotions.entries()) {
     try {
       await promoteDeployment({
@@ -756,12 +915,14 @@ export async function deployRelease({
     } catch (error) {
       stopPartWay(
         index,
-        error instanceof ReleaseStop && error.providerRejected
+        error instanceof ReleaseStopError && error.providerRejected
           ? "not promoted"
           : "outcome unknown",
       );
     }
+
     log(`${deployment.app}: promoted ${deployment.id} without a rebuild.`);
+
     try {
       await verifyLive({
         app: deployment.app,
@@ -776,18 +937,21 @@ export async function deployRelease({
       });
     } catch (error) {
       const seen =
-        error instanceof ReleaseStop && error.seenId
+        error instanceof ReleaseStopError && error.seenId
           ? error.seenId
           : "none identified";
+
       stopPartWay(
         index,
         `promoted ${deployment.id}, not seen live (last seen ${seen})`,
       );
     }
+
     log(
       `${deployment.app}: the production domain serves ${deployment.id} for this release.`,
     );
   }
+
   return staged;
 }
 
@@ -806,7 +970,9 @@ export async function registerJobFunctions({
       `The job-function registration needs ${BYPASS_SECRETS.admin}; nothing was sent.`,
     );
   }
+
   let response;
+
   try {
     response = await request(
       `https://${PRODUCTION_HOSTS.admin}${pathPrefix}/api/inngest`,
@@ -820,6 +986,7 @@ export async function registerJobFunctions({
   } catch {
     stop("The job-function registration could not reach the admin app.");
   }
+
   if (!response.ok) {
     stop(`The job-function registration failed (HTTP ${response.status}).`);
   }
@@ -827,11 +994,15 @@ export async function registerJobFunctions({
 
 function option(argv, name) {
   const index = argv.indexOf(name);
+
   return index === -1 ? undefined : argv[index + 1];
 }
 
 function output(env, values) {
-  if (!env.GITHUB_OUTPUT) return;
+  if (!env.GITHUB_OUTPUT) {
+    return;
+  }
+
   appendFileSync(
     env.GITHUB_OUTPUT,
     Object.entries(values)
@@ -842,26 +1013,37 @@ function output(env, values) {
 
 function releaseSha(env) {
   const sha = env.RELEASE_SHA?.trim();
-  if (!SHA.test(sha ?? "")) stop("RELEASE_SHA is not a full commit SHA.");
+
+  if (!SHA.test(sha ?? "")) {
+    stop("RELEASE_SHA is not a full commit SHA.");
+  }
+
   return sha;
 }
 
 function releaseProjectRef(env) {
   const ref = env.RELEASE_SUPABASE_PROJECT_REF?.trim();
+
   if (!PROJECT_REF.test(ref ?? "")) {
     stop("RELEASE_SUPABASE_PROJECT_REF is not a valid Supabase project ref.");
   }
+
   return ref;
 }
 
 function readAppsMode(env) {
-  if (env.RELEASE_APPS_MODE === undefined) return "changed";
+  if (env.RELEASE_APPS_MODE === undefined) {
+    return "changed";
+  }
+
   const mode = env.RELEASE_APPS_MODE;
+
   if (!APPS_MODES.has(mode)) {
     stop(
       `RELEASE_APPS_MODE must be "changed" or "all" (got ${JSON.stringify(mode)}).`,
     );
   }
+
   return mode;
 }
 
@@ -888,9 +1070,13 @@ export async function runCli(
   } = {},
 ) {
   const [step, ...rest] = argv;
-  if (!STEPS.includes(step))
+
+  if (!STEPS.includes(step)) {
     stop(`Usage: vercel-release.mjs ${STEPS.join("|")}`);
+  }
+
   const app = option(rest, "--app");
+
   if (step === "plan") {
     const mode = readAppsMode(env);
     const sha = releaseSha(env);
@@ -899,29 +1085,40 @@ export async function runCli(
     const liveStates = {};
     const liveCommits = {};
     const credentialed = Object.values(BYPASS_SECRETS).some((key) => env[key]);
-    for (const app of Object.keys(APPS)) {
-      const options = { app, request, pathPrefix: pathPrefixes[app] };
+
+    for (const appKey of Object.keys(APPS)) {
+      const options = {
+        app: appKey,
+        request,
+        pathPrefix: pathPrefixes[appKey],
+      };
+
       if (credentialed) {
-        const bypassSecret = env[BYPASS_SECRETS[app]];
+        const bypassSecret = env[BYPASS_SECRETS[appKey]];
+
         const live = bypassSecret
           ? await readLiveRelease({ ...options, bypassSecret })
           : null;
-        liveStates[app] = live;
-        liveCommits[app] = live?.commit;
+
+        liveStates[appKey] = live;
+        liveCommits[appKey] = live?.commit;
       } else if (!serveUnderPaths && mode !== "all") {
-        liveCommits[app] = await readLiveCommit(options);
+        liveCommits[appKey] = await readLiveCommit(options);
       }
     }
+
     const reconcile = serveUnderPaths
       ? Object.keys(APPS).some(
-          (app) =>
-            liveStates[app]?.serveUnderPaths !== true ||
-            !liveStates[app]?.commit,
+          (appKey) =>
+            liveStates[appKey]?.serveUnderPaths !== true ||
+            !liveStates[appKey]?.commit,
         )
       : Object.values(liveStates).some(
           (live) => live?.serveUnderPaths === true,
         );
+
     const useDefaultGit = !listChangedFiles;
+
     const plan = selectReleaseApps({
       liveCommits,
       buildAll: mode === "all" || reconcile,
@@ -931,25 +1128,32 @@ export async function runCli(
       listChangedFiles:
         listChangedFiles ?? ((live) => listGitChangedFiles(live, sha)),
     });
+
     for (const item of plan) {
       const live = liveStates[item.app];
       const state = live ? (live.serveUnderPaths ?? "absent") : "unreadable";
+
       const reason = reconcile
         ? "reconcile the three apps to the release switch state"
         : item.reason;
+
       const detail = credentialed
         ? ` [deploymentId=${live?.deploymentId ?? "unreported"} serveUnderPaths=${state}]`
         : "";
+
       log(`${item.app}: ${item.build ? "build" : "skip"} - ${reason}${detail}`);
     }
+
     output(env, {
       apps: plan
         .filter((item) => item.build)
         .map((item) => item.app)
         .join(","),
     });
+
     return;
   }
+
   if (step === "register-jobs") {
     const { admin: pathPrefix } = productionPathPrefixes(["admin"], env);
     await registerJobFunctions({
@@ -958,13 +1162,20 @@ export async function runCli(
       bypassSecret: env[BYPASS_SECRETS.admin],
     });
     log("Job functions registered with the admin app's serve route.");
+
     return;
   }
+
   if (step === "check") {
     const url = option(rest, "--url");
-    if (!url || !app) stop("check needs --app and --url.");
+
+    if (!url || !app) {
+      stop("check needs --app and --url.");
+    }
+
     projectFor(app);
     const pathPrefix = deploymentPathPrefix(app, env);
+
     const body = await checkDeploymentHealth({
       url,
       bypassSecret: env[BYPASS_SECRETS[app]],
@@ -975,29 +1186,40 @@ export async function runCli(
       request,
       sleep,
     });
+
     log(
       `${app}: migration health ok on ${body.database.supabaseProjectRef} (${body.database.environment}).`,
     );
+
     return;
   }
+
   if (step === "probe") {
     const url = option(rest, "--url");
-    if (!url || !app) stop("probe needs --app and --url.");
+
+    if (!url || !app) {
+      stop("probe needs --app and --url.");
+    }
+
     projectFor(app);
     const bypassSecret = env[BYPASS_SECRETS[app]];
     const pathPrefix = deploymentPathPrefix(app, env);
     const serveUnderPaths = resolveServeUnderPaths(env);
+
     if (bypassSecret && new URL(url).protocol !== "https:") {
       stop(
         `The protection value is sent only over https; ${new URL(url).origin} is not. Nothing was asked.`,
       );
     }
+
     const asking = routesOrStop(
       app,
       routes ?? releaseRoutes,
       ". Nothing was asked.",
     );
+
     let reached;
+
     try {
       reached = await checkDeploymentHealth({
         url,
@@ -1013,13 +1235,16 @@ export async function runCli(
         `${app}: the probe could not prove it reached the app (${String(error?.message ?? error).replace(/; not promoted\.$|\.$/, "")}). Nothing was asked.`,
       );
     }
+
     const served = reached?.release?.commit ?? null;
     const checkout = (checkoutCommit ?? headOfCheckout)();
+
     if (!served || served !== checkout) {
       stop(
         `${app}: the deployment serves ${served ?? "an unknown commit"}, but this checkout is at ${checkout ?? "an unknown commit"}; run the probe from a checkout at the deployment's commit. Nothing was asked.`,
       );
     }
+
     const probed = await probeRoutes({
       url,
       routes: asking,
@@ -1027,41 +1252,57 @@ export async function runCli(
       bypassSecret,
       request,
     });
+
     if (probed.failures.length > 0) {
       stop(
         `${app}: the route probe found ${probed.failures.length} of ${asking.length} routes failing: ${describeFailures(probed.failures)}.`,
       );
     }
+
     log(
       serveUnderPaths
         ? `${app}: the route probe asked ${probed.asked} routes; ${SWITCH_ON_SENTENCE}`
         : `${app}: route probe passed (${probed.asked} routes).`,
     );
+
     return;
   }
+
   productionPathPrefixes(Object.keys(APPS), env);
   const call = createVercelClient({ token: env.VERCEL_TOKEN, request });
+
   if (env.VERCEL_ORG_ID && env.VERCEL_ORG_ID !== TEAM) {
     stop("VERCEL_ORG_ID is not the Core team.");
   }
+
   if (step === "preflight") {
     for (const name of Object.keys(APPS)) {
       await assertStagingEnabled({ call, app: name });
     }
+
     log("Every project stages production deployments until promotion.");
+
     return;
   }
+
   if (step === "deploy") {
     const projectRef = releaseProjectRef(env);
+
     const apps = (env.RELEASE_APPS ?? "")
       .split(",")
       .map((name) => name.trim())
       .filter(Boolean);
-    for (const name of apps) projectFor(name);
+
+    for (const name of apps) {
+      projectFor(name);
+    }
+
     if (apps.length === 0) {
       log("No app changed since the commit it serves; nothing to deploy.");
+
       return;
     }
+
     await deployRelease({
       apps,
       sha: releaseSha(env),
@@ -1075,12 +1316,11 @@ export async function runCli(
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
-  runCli(process.argv.slice(2)).catch((error) => {
+if (invokedDirectly(import.meta.url)) {
+  try {
+    await runCli(process.argv.slice(2));
+  } catch (error) {
     console.error(`vercel-release: ${error.message}`);
     process.exitCode = 1;
-  });
+  }
 }

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   aptFixture,
@@ -9,7 +9,7 @@ import {
 } from "./support/github-apt-fixture";
 
 describeLinux("github apt preserves bounded update behavior", () => {
-  it("succeeds on the first update without another attempt or delay", () => {
+  test("succeeds on the first update without another attempt or delay", () => {
     const result = aptFixture().run();
 
     expect({ status: result.status, calls: result.calls }).toEqual({
@@ -18,7 +18,7 @@ describeLinux("github apt preserves bounded update behavior", () => {
     });
   });
 
-  it.each([100, 124, 137])(
+  test.each([100, 124, 137])(
     "recovers after update failure %i with exactly one bounded retry",
     (firstFailure) => {
       const result = aptFixture().run({ updateStatuses: [firstFailure, 0] });
@@ -30,7 +30,7 @@ describeLinux("github apt preserves bounded update behavior", () => {
     },
   );
 
-  it.each([100, 124, 137])(
+  test.each([100, 124, 137])(
     "propagates the final update failure %i without a third attempt",
     (finalFailure) => {
       const result = aptFixture().run({ updateStatuses: [100, finalFailure] });
@@ -42,7 +42,7 @@ describeLinux("github apt preserves bounded update behavior", () => {
     },
   );
 
-  it("uses a configured positive update timeout with the existing kill grace", () => {
+  test("uses a configured positive update timeout with the existing kill grace", () => {
     const result = aptFixture().run({ env: { APT_GET_TIMEOUT_SECONDS: "21" } });
 
     expect({ status: result.status, calls: result.calls }).toEqual({
@@ -60,7 +60,7 @@ describeLinux.each(installCases)(
       `apt-get install -y ${packages}`,
     ];
 
-    it("installs the exact existing packages once with the bounded default install timeout", () => {
+    test("installs the exact existing packages once with the bounded default install timeout", () => {
       const result = aptFixture().run({ script });
 
       expect({ status: result.status, calls: result.calls }).toEqual({
@@ -69,7 +69,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("recovers from an install timeout by repairing dpkg state and refreshing the index before one bounded retry", () => {
+    test("recovers from an install timeout by repairing dpkg state and refreshing the index before one bounded retry", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -97,7 +97,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("ends, by its id, the package process its first try left holding the lock, before the repair and the second try start (PR 3028 review C2)", () => {
+    test("ends, by its id, the package process its first try left holding the lock, before the repair and the second try start (PR 3028 review C2)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -123,7 +123,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("leaves alone a package process it did not start, though it holds the lock (PR 3028 review C2)", () => {
+    test("leaves alone a package process it did not start, though it holds the lock (PR 3028 review C2)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -136,7 +136,7 @@ describeLinux.each(installCases)(
       }).toEqual({ failed: true, holderRunning: true });
     });
 
-    it("attempts apt-get install -f after refresh even when dpkg --configure -a exits non-zero on a half-unpacked dependency chain", () => {
+    test("attempts apt-get install -f after refresh even when dpkg --configure -a exits non-zero on a half-unpacked dependency chain", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -159,7 +159,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("reports both repairs when dpkg --configure -a and apt-get install -f both fail, still makes the second install as Chromium does, and exits with its status (PR 3028 review, note 12)", () => {
+    test("reports both repairs when dpkg --configure -a and apt-get install -f both fail, still makes the second install as Chromium does, and exits with its status (PR 3028 review, note 12)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -184,7 +184,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("after an install fails on the official archive, refreshes on the runner image mirror the repository already trusts, and installs from it (PR 3028 review, note 12)", () => {
+    test("after an install fails on the official archive, refreshes on the runner image mirror the repository already trusts, and installs from it (PR 3028 review, note 12)", () => {
       const result = aptFixture(runnerImageAptFiles).run({
         script,
         unreachableHosts: [],
@@ -203,7 +203,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("propagates a second install failure without a third attempt and names the install and source", () => {
+    test("propagates a second install failure without a third attempt and names the install and source", () => {
       const result = aptFixture().run({ script, installStatuses: [100, 100] });
 
       expect({
@@ -227,7 +227,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("repairs interrupted package state after a non-timeout unpack failure before retrying", () => {
+    test("repairs interrupted package state after a non-timeout unpack failure before retrying", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [100, 0],
@@ -248,7 +248,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("names apt-get install -f when broken-package repair fails, and still makes the second install as Chromium does (PR 3028 review, note 12)", () => {
+    test("names apt-get install -f when broken-package repair fails, and still makes the second install as Chromium does (PR 3028 review, note 12)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -269,7 +269,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("reports a failed pre-retry index refresh and still makes its one bounded retry on the current index", () => {
+    test("reports a failed pre-retry index refresh and still makes its one bounded retry on the current index", () => {
       const result = aptFixture().run({
         script,
         updateStatuses: [0, 100, 100],
@@ -297,7 +297,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the retry", () => {
+    test("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the retry", () => {
       const result = aptFixture().run({
         script,
         updateStatuses: [0, 100, 100],
@@ -325,7 +325,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the package repair", () => {
+    test("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the package repair", () => {
       const result = aptFixture().run({
         script,
         updateStatuses: [0, 100, 100],
@@ -357,7 +357,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("does not install packages after metadata preparation fails twice", () => {
+    test("does not install packages after metadata preparation fails twice", () => {
       const result = aptFixture().run({ script, updateStatuses: [124, 124] });
 
       expect({ status: result.status, calls: result.calls }).toEqual({
@@ -366,7 +366,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("accepts a configured positive install timeout with the existing kill grace", () => {
+    test("accepts a configured positive install timeout with the existing kill grace", () => {
       const result = aptFixture().run({
         script,
         env: { APT_GET_INSTALL_TIMEOUT_SECONDS: "241" },
@@ -382,11 +382,12 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("clamps per-attempt timeouts to APT_STEP_TIMEOUT_SECONDS minus kill grace", () => {
+    test("clamps per-attempt timeouts to APT_STEP_TIMEOUT_SECONDS minus kill grace", () => {
       const result = aptFixture().run({
         script,
         env: { APT_STEP_TIMEOUT_SECONDS: "45" },
       });
+
       const timeoutMatches = result.calls
         .map((call) => /^timeout --kill-after=10s (\d+)s /.exec(call))
         .filter((match): match is RegExpExecArray => match !== null)
@@ -394,13 +395,14 @@ describeLinux.each(installCases)(
 
       expect(result.status).toBe(0);
       expect(timeoutMatches).toHaveLength(2);
+
       for (const seconds of timeoutMatches) {
         expect(seconds).toBeGreaterThan(0);
         expect(seconds).toBeLessThanOrEqual(35);
       }
     });
 
-    it("stops with exit 124 before invoking apt-get when step budget leaves no room for kill grace", () => {
+    test("stops with exit 124 before invoking apt-get when step budget leaves no room for kill grace", () => {
       const result = aptFixture().run({
         script,
         env: { APT_STEP_TIMEOUT_SECONDS: "10" },
@@ -417,15 +419,18 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("tracks the step budget on a monotonic clock with kill grace so a 180s wall-clock rollback cannot extend it", () => {
+    test("tracks the step budget on a monotonic clock with kill grace so a 180s wall-clock rollback cannot extend it", () => {
       const fixture = aptFixture(runnerImageAptFiles);
+
       const result = fixture.run({
         script,
         updateStatuses: [137, 0],
         installStatuses: [137, 0],
         timeoutAdvances: ["auto-grace", 180, 95],
         sleepAdvancesClock: true,
-        dateEpochs: [1700001000, 1700000820, 1700000820, 1700000820],
+        dateEpochs: [
+          1_700_001_000, 1_700_000_820, 1_700_000_820, 1_700_000_820,
+        ],
       });
 
       expect({
@@ -449,8 +454,9 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("stays on the fallback mirror during the pre-retry refresh instead of re-hanging on the official archive", () => {
+    test("stays on the fallback mirror during the pre-retry refresh instead of re-hanging on the official archive", () => {
       const fixture = aptFixture(runnerImageAptFiles);
+
       const result = fixture.run({
         script,
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -478,7 +484,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("reserves enough remaining budget for the fallback source at the exact 28s full-grace boundary and stops below 28s", () => {
+    test("reserves enough remaining budget for the fallback source at the exact 28s full-grace boundary and stops below 28s", () => {
       const tight80 = aptFixture(runnerImageAptFiles).run({
         script,
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -487,6 +493,7 @@ describeLinux.each(installCases)(
         sleepAdvancesClock: true,
         env: { APT_STEP_TIMEOUT_SECONDS: "80" },
       });
+
       expect({
         status: tight80.status,
         firstUpdateCall: tight80.calls[0],
@@ -511,6 +518,7 @@ describeLinux.each(installCases)(
           APT_STEP_TIMEOUT_SECONDS: "28",
         },
       });
+
       expect({
         status: boundary28.status,
         firstUpdateCall: boundary28.calls[0],
@@ -535,6 +543,7 @@ describeLinux.each(installCases)(
             APT_STEP_TIMEOUT_SECONDS: String(remaining),
           },
         });
+
         expect(
           {
             status: tooTight.status,
@@ -552,11 +561,12 @@ describeLinux.each(installCases)(
       }
     });
 
-    it("stops immediately with exit 1 and starts no refresh, install, or repair if the monotonic clock becomes unreadable after the deadline is set", () => {
+    test("stops immediately with exit 1 and starts no refresh, install, or repair if the monotonic clock becomes unreadable after the deadline is set", () => {
       const beforeInstall = aptFixture(runnerImageAptFiles).run({
         script,
         breakClockOnTimeoutCall: 1,
       });
+
       expect({
         status: beforeInstall.status,
         installCalls: beforeInstall.calls.filter((call) =>
@@ -575,6 +585,7 @@ describeLinux.each(installCases)(
         interruptDpkgOnFirstInstall: true,
         breakClockOnTimeoutCall: 2,
       });
+
       expect({
         status: beforeRepair.status,
         dpkgCalls: beforeRepair.calls.filter((call) => call.includes("dpkg")),
@@ -593,7 +604,7 @@ describeLinux.each(installCases)(
 );
 
 describeLinux("prepare-apt.sh monotonic clock failure guards", () => {
-  it("stops immediately with exit 1 if monotonic clock fails before attempt 1 or before fallback decision", () => {
+  test("stops immediately with exit 1 if monotonic clock fails before attempt 1 or before fallback decision", () => {
     const beforeFirst = aptFixture(runnerImageAptFiles).run({
       script: "prepare-apt.sh",
       removeClockBeforeRun: true,
@@ -602,6 +613,7 @@ describeLinux("prepare-apt.sh monotonic clock failure guards", () => {
         APT_STEP_TIMEOUT_SECONDS: "480",
       },
     });
+
     expect({
       status: beforeFirst.status,
       calls: beforeFirst.calls,
@@ -621,6 +633,7 @@ describeLinux("prepare-apt.sh monotonic clock failure guards", () => {
         APT_STEP_TIMEOUT_SECONDS: "480",
       },
     });
+
     expect({
       status: beforeFallback.status,
       updateCount: beforeFallback.updateUris.length,

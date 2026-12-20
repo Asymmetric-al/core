@@ -6,11 +6,11 @@ import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 
 import { formatSource } from "../lib/format-source.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
-const record =
-  "openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json";
+const record = "tooling/quality/supabase-client-inventory.json";
 
 type Database = "generated" | "untyped" | "other" | "structural";
 
@@ -52,6 +52,7 @@ function programFor(root: string, files: string[]) {
     strict: true,
     types: [],
     paths: {
+      vitest: [path.join(repo, "node_modules/vitest")],
       "@supabase/ssr": [
         path.join(repo, "packages/auth/node_modules/@supabase/ssr"),
       ],
@@ -130,7 +131,7 @@ function programFor(root: string, files: string[]) {
   host.getSourceFile = (file, ...args) => {
     const external =
       file.includes("/node_modules/") &&
-      !/\/(?:@supabase|@supabase-labs\/tanstack-db|typescript\/lib)\//.test(
+      !/\/(?:@supabase|@supabase-labs\/tanstack-db|typescript\/lib|vitest|@vitest\/mocker)\//.test(
         file,
       );
 
@@ -777,7 +778,7 @@ export function checkInventory(sites: Site[], recorded: string) {
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const mode = process.argv[2] ?? "--check";
 
   if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {
@@ -787,7 +788,7 @@ if (import.meta.main) {
   const files = execFileSync(
     "git",
     ["ls-files", "-c", "-z", "--", "packages", "apps", "scripts", "tests"],
-    { cwd: repo, encoding: "utf-8" },
+    { cwd: repo, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter((file) => /\.[cm]?[jt]sx?$/.test(file))

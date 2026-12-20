@@ -6,8 +6,9 @@ import {
   isWorkerRecordNotSetUpError,
 } from "@asym/database/worker-record-state";
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
-import { useRetainedDraft } from "@asym/ui/hooks";
+import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryObserverResult } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -26,6 +27,7 @@ import {
   BIO_MAX_WORDS,
   countWords,
   initialProfile,
+  isProfileJsonValue,
   mapApiProfileToProfileData,
   TAGLINE_MAX_LENGTH,
 } from "./profile-model";
@@ -33,6 +35,7 @@ import {
 import type {
   PreviewMode,
   ProfileData,
+  ProfileJsonObject,
   ValidationErrors,
 } from "./profile-model";
 import type * as React from "react";
@@ -60,33 +63,89 @@ type ProfilePageUiAction =
     }
   | { type: "REJECT_SAVE" };
 
+function isPreviewModeUpdater(
+  payload: PreviewMode | ((prev: PreviewMode) => PreviewMode),
+): payload is (prev: PreviewMode) => PreviewMode {
+  return typeof payload === "function";
+}
+
+function isValidationErrorsUpdater(
+  payload: ValidationErrors | ((prev: ValidationErrors) => ValidationErrors),
+): payload is (prev: ValidationErrors) => ValidationErrors {
+  return typeof payload === "function";
+}
+
+function isValidationErrorField(
+  field: keyof ProfileData,
+): field is keyof ValidationErrors {
+  switch (field) {
+    case "firstName":
+    case "lastName":
+    case "phone":
+    case "website":
+    case "ministryFocus":
+    case "bio": {
+      return true;
+    }
+
+    case "avatarUrl":
+    case "coverUrl":
+    case "displayName":
+    case "email":
+    case "facebook":
+    case "instagram":
+    case "location":
+    case "reviewState":
+    case "revisionId":
+    case "twitter":
+    case "youtube": {
+      return false;
+    }
+
+    default: {
+      const exhaustive: never = field;
+
+      return exhaustive;
+    }
+  }
+}
+
 function profilePageUiReducer(
   state: ProfilePageUiState,
   action: ProfilePageUiAction,
 ): ProfilePageUiState {
   switch (action.type) {
-    case "SET_IS_SAVING":
+    case "SET_IS_SAVING": {
       return { ...state, isSaving: action.payload };
+    }
+
     case "SET_PREVIEW_MODE": {
-      const next =
-        typeof action.payload === "function"
-          ? action.payload(state.previewMode)
-          : action.payload;
+      const next = isPreviewModeUpdater(action.payload)
+        ? action.payload(state.previewMode)
+        : action.payload;
+
       return { ...state, previewMode: next };
     }
-    case "SET_SAVE_SUCCESS":
+
+    case "SET_SAVE_SUCCESS": {
       return { ...state, saveSuccess: action.payload };
+    }
+
     case "SET_VALIDATION_ERRORS": {
-      const next =
-        typeof action.payload === "function"
-          ? action.payload(state.validationErrors)
-          : action.payload;
+      const next = isValidationErrorsUpdater(action.payload)
+        ? action.payload(state.validationErrors)
+        : action.payload;
+
       return { ...state, validationErrors: next };
     }
-    case "REJECT_SAVE":
+
+    case "REJECT_SAVE": {
       return { ...state, rejectedSaveCount: state.rejectedSaveCount + 1 };
-    default:
+    }
+
+    default: {
       return state;
+    }
   }
 }
 
@@ -124,15 +183,19 @@ function publicSubmitBlockReason(
   if (!canWrite) {
     return "Your giving page is read-only. Changes cannot be submitted.";
   }
+
   if (!loaded) {
     return "Wait for your profile to finish loading before submitting.";
   }
+
   if (baseline.reviewState === "submitted") {
     return "Your public profile is already waiting for review.";
   }
+
   if (baseline.reviewState === "approved") {
     return "Your public profile is already approved.";
   }
+
   if (
     !snapshot.displayName.trim() &&
     !snapshot.ministryFocus.trim() &&
@@ -141,6 +204,7 @@ function publicSubmitBlockReason(
   ) {
     return "Add a public display name, tagline, story, or photo before submitting for review.";
   }
+
   return null;
 }
 
@@ -155,7 +219,7 @@ type ProfilePageViewModel = {
   /** A refetch failed over a loaded profile, which stays editable. */
   refreshError: string | null;
   /** Requests the saved profile again after a failed load or refetch. */
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<QueryObserverResult<ProfileData | null>>;
   profile: ProfileData;
   validationErrors: ValidationErrors;
   rejectedSaveCount: number;
@@ -181,8 +245,14 @@ type ProfilePageViewModel = {
   handleDiscard: () => void;
 };
 
+const profileDraft =
+  createDraftResource<Partial<Omit<ProfileData, "email">>>(
+    "missionary-profile",
+  );
+
 export function useProfilePageView(): ProfilePageViewModel {
   const [uiState, dispatch] = useReducer(profilePageUiReducer, initialUiState);
+
   const {
     isSaving,
     previewMode,
@@ -194,15 +264,18 @@ export function useProfilePageView(): ProfilePageViewModel {
   const setIsSaving = useCallback((value: boolean) => {
     dispatch({ type: "SET_IS_SAVING", payload: value });
   }, []);
+
   const setPreviewMode = useCallback(
     (value: React.SetStateAction<PreviewMode>) => {
       dispatch({ type: "SET_PREVIEW_MODE", payload: value });
     },
     [],
   );
+
   const setSaveSuccess = useCallback((value: boolean) => {
     dispatch({ type: "SET_SAVE_SUCCESS", payload: value });
   }, []);
+
   const setValidationErrors = useCallback(
     (value: React.SetStateAction<ValidationErrors>) => {
       dispatch({ type: "SET_VALIDATION_ERRORS", payload: value });
@@ -211,6 +284,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   );
 
   const queryClient = useQueryClient();
+
   const {
     value: draft,
     read: readDraft,
@@ -225,26 +299,34 @@ export function useProfilePageView(): ProfilePageViewModel {
     isSaving: retainedSaving,
     revokeRead,
     revokeWrite,
-  } = useRetainedDraft<Partial<Omit<ProfileData, "email">>>(
-    "missionary-profile",
-  );
+  } = useRetainedDraft(profileDraft);
+
   const profileQuery = useQuery<ProfileData | null>({
     queryKey: ["profile"],
     enabled: canRead,
     queryFn: async () => {
       const res = await ownApiFetch("/api/profile");
-      let data: unknown = null;
+      let payload: ProfileJsonObject | null = null;
+
       try {
-        data = await res.json();
+        const raw: unknown = await res.json();
+
+        if (isProfileJsonValue(raw)) {
+          payload = asObject(raw);
+        }
       } catch {
         // Leave as null; we'll surface a generic error.
       }
 
-      const payload = asObject(data);
-      if (!isCurrent()) return null;
+      if (!isCurrent()) {
+        return null;
+      }
 
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) revokeRead();
+        if (res.status === 401 || res.status === 403) {
+          revokeRead();
+        }
+
         const message = asString(payload?.error);
         throw Object.assign(new Error(message || "Failed to load profile"), {
           status: res.status,
@@ -259,12 +341,14 @@ export function useProfilePageView(): ProfilePageViewModel {
     retry: false,
     refetchOnWindowFocus: false,
   });
+
   const { refetch: refetchProfile } = profileQuery;
 
   // The query cache is the saved baseline; `draft` holds only the user's
   // unsaved edits, so nothing has to be copied into state when data arrives.
   const originalProfile =
     (canRead ? profileQuery.data : null) ?? initialProfile;
+
   const profile = useMemo(
     () => ({ ...originalProfile, ...draft }),
     [originalProfile, draft],
@@ -272,24 +356,33 @@ export function useProfilePageView(): ProfilePageViewModel {
 
   const initials =
     (profile.firstName?.[0] || "") + (profile.lastName?.[0] || "");
+
   const bioWordCount = countWords(profile.bio);
   const hasChanges = hasProfileChanges(profile, originalProfile);
 
   // The page shows this inline as an alert, its one announcement: a toast
   // would read the same message out again on every failed load.
-  const loadError = profileQuery.error
-    ? profileQuery.error instanceof Error
-      ? profileQuery.error.message
-      : "Failed to load profile"
-    : null;
+  let loadError: string | null = null;
+
+  if (profileQuery.error) {
+    loadError =
+      profileQuery.error instanceof Error
+        ? profileQuery.error.message
+        : "Failed to load profile";
+  }
+
   // A failed refetch keeps the loaded data, so the editor can stay.
   const loaded = profileQuery.data !== undefined;
   const fetchError = loaded ? null : loadError;
   const refreshError = loaded ? loadError : null;
 
   useEffect(() => {
-    if (!saveSuccess) return;
+    if (!saveSuccess) {
+      return () => undefined;
+    }
+
     const timeout = setTimeout(() => setSaveSuccess(false), 2000);
+
     return () => clearTimeout(timeout);
   }, [saveSuccess, setSaveSuccess]);
 
@@ -307,16 +400,18 @@ export function useProfilePageView(): ProfilePageViewModel {
   const saveCancelledRef = useRef(false);
   const queuedSubmitPublicRef = useRef(false);
   const [notSetUpBySave, setNotSetUpBySave] = useState(false);
+
   const [publicProfileNotice, setPublicProfileNotice] = useState<string | null>(
     null,
   );
+
   const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const withdrawInFlightRef = useRef(false);
   useLayoutEffect(() => {
     originalProfileRef.current = originalProfile;
     profileRef.current = profile;
-  }, [draft, originalProfile, profile]);
+  }, [originalProfile, profile]);
 
   const validateProfile = useCallback(
     (data: ProfileData): boolean => {
@@ -343,21 +438,23 @@ export function useProfilePageView(): ProfilePageViewModel {
 
       if (data.bio) {
         const wordCount = countWords(data.bio);
+
         if (wordCount > BIO_MAX_WORDS) {
           errors.bio = `Please keep under ${BIO_MAX_WORDS} words (currently ${wordCount})`;
         }
       }
 
-      if (data.website && data.website.length > 0) {
-        if (
-          !data.website.startsWith("http://") &&
-          !data.website.startsWith("https://")
-        ) {
-          errors.website = "Website should start with http:// or https://";
-        }
+      if (
+        data.website &&
+        data.website.length > 0 &&
+        !data.website.startsWith("http://") &&
+        !data.website.startsWith("https://")
+      ) {
+        errors.website = "Website should start with http:// or https://";
       }
 
       setValidationErrors(errors);
+
       return Object.keys(errors).length === 0;
     },
     [setValidationErrors],
@@ -365,7 +462,10 @@ export function useProfilePageView(): ProfilePageViewModel {
 
   const updateProfile = useCallback(
     (field: keyof ProfileData, value: string) => {
-      if (field === "email" || !canWrite) return;
+      if (field === "email" || !canWrite) {
+        return;
+      }
+
       const next = { ...readDraft(), [field]: value };
       profileRef.current = { ...originalProfileRef.current, ...next };
       retainDraft(next, {
@@ -375,7 +475,8 @@ export function useProfilePageView(): ProfilePageViewModel {
         ),
       });
       setSaveSuccess(false);
-      if (validationErrors[field as keyof ValidationErrors]) {
+
+      if (isValidationErrorField(field) && validationErrors[field]) {
         setValidationErrors((prev) => ({ ...prev, [field]: undefined }));
       }
     },
@@ -398,32 +499,43 @@ export function useProfilePageView(): ProfilePageViewModel {
           canWrite,
           loaded,
         );
+
         if (blockReason) {
           setPublicProfileNotice(blockReason);
           toast.error(blockReason);
+
           return;
         }
       }
+
       if (
         !canWrite ||
         !isCurrent() ||
         (retainedSaving && !saveInFlightRef.current)
-      )
+      ) {
         return;
+      }
+
       // Photo widgets call handleSave on upload without checking isSaving, so a
       // second save can start while the first PATCH is still in flight. The API
       // applies every truthy avatar/cover URL, so the slower first request can
       // write the previous photo after the UI has already toasted success.
       if (saveInFlightRef.current) {
         saveQueuedRef.current = true;
-        if (submitPublic) queuedSubmitPublicRef.current = true;
+
+        if (submitPublic) {
+          queuedSubmitPublicRef.current = true;
+        }
+
         return;
       }
 
       const initialSnapshot = profileRef.current;
+
       if (!validateProfile(initialSnapshot)) {
         dispatch({ type: "REJECT_SAVE" });
         toast.error("Please fix the errors before saving");
+
         return;
       }
 
@@ -441,17 +553,27 @@ export function useProfilePageView(): ProfilePageViewModel {
       while (true) {
         const submitPublicProfile =
           pendingSubmitPublic || queuedSubmitPublicRef.current;
+
         pendingSubmitPublic = false;
         queuedSubmitPublicRef.current = false;
         saveQueuedRef.current = false;
-        if (!isCurrent()) break;
+
+        if (!isCurrent()) {
+          break;
+        }
+
         const save = beginSave();
-        if (!save && !submitPublicProfile) break;
+
+        if (!save && !submitPublicProfile) {
+          break;
+        }
+
         // The provider revision survives route eviction; the old mount's ref
         // can lag behind edits made by the remounted editor.
         const snapshot = save
           ? { ...profileRef.current, ...save.value }
           : profileRef.current;
+
         if (submitPublicProfile) {
           const blockReason = publicSubmitBlockReason(
             snapshot,
@@ -459,18 +581,27 @@ export function useProfilePageView(): ProfilePageViewModel {
             canWrite,
             loaded,
           );
+
           if (blockReason) {
-            if (save) finishSave(save, false);
+            if (save) {
+              finishSave(save, false);
+            }
+
             setPublicProfileNotice(blockReason);
             toast.error(blockReason);
             saveFailed = true;
             break;
           }
         }
+
         if (!validateProfile(snapshot)) {
           dispatch({ type: "REJECT_SAVE" });
           toast.error("Please fix the errors before saving");
-          if (save) finishSave(save, false);
+
+          if (save) {
+            finishSave(save, false);
+          }
+
           saveFailed = true;
           break;
         }
@@ -478,11 +609,30 @@ export function useProfilePageView(): ProfilePageViewModel {
         const controller = new AbortController();
         saveAbortRef.current = controller;
         const requestId = ++saveRequestIdRef.current;
+
         const publicOnlySubmit =
           submitPublicProfile &&
           (!save ||
             !hasPersonalFieldChanges(snapshot, originalProfileRef.current));
-        const requestBody = publicOnlySubmit
+
+        const requestBody: {
+          displayName: string;
+          firstName?: string;
+          lastName?: string;
+          bio: string;
+          tagline: string;
+          location?: string;
+          phone?: string;
+          avatarUrl: string | null;
+          socialLinks?: {
+            facebook: string;
+            instagram: string;
+            twitter: string;
+            youtube: string;
+            website: string;
+          };
+          submitPublicProfile?: true;
+        } = publicOnlySubmit
           ? {
               displayName: snapshot.displayName,
               bio: snapshot.bio,
@@ -506,8 +656,12 @@ export function useProfilePageView(): ProfilePageViewModel {
                 youtube: snapshot.youtube,
                 website: snapshot.website,
               },
-              ...(submitPublicProfile ? { submitPublicProfile: true } : {}),
             };
+
+        if (!publicOnlySubmit && submitPublicProfile) {
+          requestBody.submitPublicProfile = true;
+        }
+
         // fetchResult never throws, so no try/finally is needed here (the React
         // Compiler cannot lower those yet); HTTP error payloads arrive as data.
         const result = await fetchResult("/api/profile", {
@@ -523,27 +677,39 @@ export function useProfilePageView(): ProfilePageViewModel {
           requestId !== saveRequestIdRef.current ||
           !(save ? save.isCurrent() : isCurrent())
         ) {
-          if (save) finishSave(save, false);
+          if (save) {
+            finishSave(save, false);
+          }
+
           break;
         }
 
         if (!result.ok) {
-          if (save) finishSave(save, false);
-          if (result.error.kind === "http" && result.error.status === 401)
+          if (save) {
+            finishSave(save, false);
+          }
+
+          if (result.error.kind === "http" && result.error.status === 401) {
             revokeRead();
+          }
+
           const errorCode =
             result.error.kind === "http"
               ? answeredCode(result.error.payload)
               : null;
+
           const isPublicProfileBlock =
             errorCode === "PROFILE_RESTRICTED" ||
             errorCode === "PROFILE_REVISION_PENDING_OTHER_AUTHOR";
+
           if (
             result.error.kind === "http" &&
             result.error.status === 403 &&
             !isPublicProfileBlock
-          )
+          ) {
             revokeWrite();
+          }
+
           if (
             result.error.kind === "network" &&
             result.error.cause instanceof Error &&
@@ -551,6 +717,7 @@ export function useProfilePageView(): ProfilePageViewModel {
           ) {
             break;
           }
+
           // Photo auto-save queues a follow-up instead of overlapping PATCHes.
           // If this attempt failed, still flush the latest snapshot so a later
           // cover/avatar upload is not dropped with the failed request.
@@ -559,36 +726,59 @@ export function useProfilePageView(): ProfilePageViewModel {
             saveFailed = true;
             break;
           }
+
           if (saveQueuedRef.current) {
             continue;
           }
+
           const errorMessage =
             (result.error.kind === "http" &&
               readErrorMessage(result.error.payload)) ||
             "Failed to save profile";
+
           if (isPublicProfileBlock || submitPublicProfile) {
             setPublicProfileNotice(errorMessage);
           }
+
           console.error("Failed to save profile:", result.error);
           toast.error(errorMessage);
           saveFailed = true;
           break;
         }
 
-        const body = asObject(await result.response.json().catch(() => null));
+        const rawBody: unknown = await result.response.json().catch(() => null);
+
+        const body = isProfileJsonValue(rawBody) ? asObject(rawBody) : null;
+
         if (
           !(save ? save.isCurrent() : isCurrent()) ||
           requestId !== saveRequestIdRef.current
         ) {
-          if (save) finishSave(save, false);
+          if (save) {
+            finishSave(save, false);
+          }
+
           break;
         }
-        const saved = body?.profile
-          ? mapApiProfileToProfileData(body.profile)
-          : snapshot;
+
+        const saved =
+          body !== null &&
+          body.profile !== undefined &&
+          body.profile !== null &&
+          body.profile !== false &&
+          body.profile !== "" &&
+          body.profile !== 0
+            ? mapApiProfileToProfileData(body.profile)
+            : snapshot;
+
         const notice = asString(body?.public_profile_notice);
-        if (notice) restrictedNotice = notice;
-        else if (submitPublicProfile) submittedState = saved.reviewState;
+
+        if (notice) {
+          restrictedNotice = notice;
+        } else if (submitPublicProfile) {
+          submittedState = saved.reviewState;
+        }
+
         queryClient.setQueryData<ProfileData | null>(["profile"], saved);
         originalProfileRef.current = saved;
         savedLatestRevision = save ? finishSave(save, true) : true;
@@ -599,8 +789,10 @@ export function useProfilePageView(): ProfilePageViewModel {
       }
 
       const restartQueued = saveCancelledRef.current && saveQueuedRef.current;
+
       const restartSubmitPublic =
         restartQueued && queuedSubmitPublicRef.current;
+
       queuedSubmitPublicRef.current = false;
       saveInFlightRef.current = false;
       saveAbortRef.current = null;
@@ -615,6 +807,7 @@ export function useProfilePageView(): ProfilePageViewModel {
         !saveCancelledRef.current
       ) {
         setSaveSuccess(true);
+
         if (submittedState === "approved") {
           toast.success("Public profile published");
         } else if (submittedState) {
@@ -626,7 +819,7 @@ export function useProfilePageView(): ProfilePageViewModel {
 
       if (restartQueued) {
         saveCancelledRef.current = false;
-        void runPersistProfile(restartSubmitPublic);
+        runPersistProfile(restartSubmitPublic).catch(() => undefined);
       }
     },
     [
@@ -653,38 +846,56 @@ export function useProfilePageView(): ProfilePageViewModel {
   );
 
   const handleWithdraw = useCallback(async () => {
-    if (!canWrite || !isCurrent() || withdrawInFlightRef.current) return;
+    if (!canWrite || !isCurrent() || withdrawInFlightRef.current) {
+      return;
+    }
+
     const current = originalProfileRef.current;
+
     if (
       !current.revisionId ||
       (current.reviewState !== "submitted" &&
         current.reviewState !== "approved")
-    )
+    ) {
       return;
+    }
+
     withdrawInFlightRef.current = true;
     setIsWithdrawing(true);
     setWithdrawNotice(null);
+
     const result = await fetchResult("/api/profile/withdraw", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ revisionId: current.revisionId }),
     });
+
     withdrawInFlightRef.current = false;
     setIsWithdrawing(false);
-    if (!isCurrent()) return;
+
+    if (!isCurrent()) {
+      return;
+    }
+
     if (!result.ok) {
       if (result.error.kind === "http" && result.error.status === 401) {
         revokeRead();
+
         return;
       }
+
       if (result.error.kind === "http" && result.error.status === 403) {
         revokeWrite();
+
         return;
       }
+
       if (isWorkerRecordNotSetUpError(result.error)) {
         setNotSetUpBySave(true);
+
         return;
       }
+
       const unconfirmed =
         result.error.kind === "network" ||
         (result.error.kind === "http" &&
@@ -694,28 +905,35 @@ export function useProfilePageView(): ProfilePageViewModel {
             result.error.status === 504 ||
             (result.error.status >= 500 &&
               !readErrorMessage(result.error.payload))));
+
       if (unconfirmed) {
         setWithdrawNotice(
           "Couldn’t confirm whether your profile revision was withdrawn. Check your profile before trying again.",
         );
+
         return;
       }
+
       const errorMessage =
         (result.error.kind === "http" &&
           readErrorMessage(result.error.payload)) ||
         "Couldn’t withdraw your profile revision.";
+
       toast.error(errorMessage);
+
       return;
     }
+
     const withdrawn: ProfileData = {
       ...current,
       reviewState: "withdrawn",
       avatarUrl: "",
     };
+
     queryClient.setQueryData<ProfileData | null>(["profile"], withdrawn);
     originalProfileRef.current = withdrawn;
     toast.success("Profile revision withdrawn");
-    void refetchProfile();
+    refetchProfile().catch(() => undefined);
   }, [
     canWrite,
     isCurrent,
@@ -727,7 +945,11 @@ export function useProfilePageView(): ProfilePageViewModel {
 
   const checkWithdrawStatus = useCallback(async () => {
     const refreshed = await refetchProfile();
-    if (!isCurrent()) return;
+
+    if (!isCurrent()) {
+      return;
+    }
+
     if (!refreshed.error) {
       setWithdrawNotice(null);
     }

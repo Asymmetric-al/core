@@ -4,15 +4,17 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { DOC } from "./guard-harness";
 
 const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
+
 const runbook = () => {
   const text = read(DOC);
   expect(text, `${DOC} must exist (spec §1.3, I4)`).not.toBe("");
+
   return text;
 };
 
@@ -31,6 +33,7 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
     expect(text).toMatch(/do not delete[^\n]*variable/i);
     expect(text).toMatch(/rollback[\s\S]*github-hosted/i);
     expect(text).not.toMatch(/gh variable delete CI_RUNNER_FALLBACK/);
+
     for (const job of [
       "build",
       "test-unit",
@@ -43,27 +46,43 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       expect(text).toContain(`\`${job}\``);
     }
   });
+
   it("threat table T1-T11 with control, owner and repo-vs-settings columns", () => {
     const lines = runbook().split("\n");
+
     for (let n = 1; n <= 11; n++) {
       const row = lines.find((l) => new RegExp(`^\\|\\s*\\**T${n}\\b`).test(l));
       expect(row, `table row for T${n}`).toBeDefined();
+      assert.isDefined(row);
       expect(
-        row!.split("|").filter((c) => c.trim()).length,
+        row.split("|").filter((c) => c.trim()).length,
       ).toBeGreaterThanOrEqual(4);
-      let i = lines.indexOf(row!);
-      while (i > 0 && lines[i - 1]!.startsWith("|")) i--;
-      const header = lines[i]!;
+      let i = lines.indexOf(row);
+
+      while (i > 0) {
+        const previous = lines[i - 1];
+        assert.isDefined(previous);
+
+        if (!previous.startsWith("|")) {
+          break;
+        }
+
+        i--;
+      }
+
+      const header = lines[i];
       expect(header, `T${n} table header`).toMatch(/control/i);
       expect(header, `T${n} table header`).toMatch(/owner/i);
       expect(header, `T${n} table header`).toMatch(/repo|setting/i);
     }
   });
+
   it("maintainer rule: never Approve and run; push reviewed code to a same-repo branch", () => {
     const text = runbook();
     expect(text).toMatch(/never\b[^\n]{0,40}["“]?Approve and run["”]?/i);
     expect(text).toMatch(/same-repo(?:sitory)? branch/i);
   });
+
   it("D-2 decision record with the 2026-10-23 readback and a #1906 link", () => {
     const text = runbook();
     expect(text, "a D-2 heading or item").toMatch(LEAD("D-2"));
@@ -74,21 +93,28 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
     expect(text).toContain("pull_request_creation_policy");
     expect(text).toContain("collaborators_only");
   });
+
   it("admin checklist A1-A7 with read-only readback commands", () => {
     const text = runbook();
-    for (let n = 1; n <= 7; n++)
+
+    for (let n = 1; n <= 7; n++) {
       expect(text, `an A${n} checklist item`).toMatch(LEAD(`A${n}`));
+    }
+
     expect(text).toMatch(/`gh api [^`]+`|```(?:bash|sh)?\n[^`]*gh api /);
     expect(text).toMatch(/gh api [^\n`]*interaction-limits/);
     expect(text).not.toMatch(
       /gh api[^\n`]*(?:-X|--method)\s*(?:PUT|POST|PATCH|DELETE)/i,
     );
   });
+
   it("D-1 follow-up", () => {
     expect(runbook(), "a D-1 heading or item").toMatch(LEAD("D-1"));
   });
+
   it("contains no secret values", () => {
     const text = runbook();
+
     const SECRET = [
       /\bgh[pousr]_[A-Za-z0-9]{20,}/,
       /\bgithub_pat_[A-Za-z0-9_]{20,}/,
@@ -98,11 +124,15 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       /\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/,
       /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./,
     ];
-    for (const re of SECRET) expect(text).not.toMatch(re);
+
+    for (const re of SECRET) {
+      expect(text).not.toMatch(re);
+    }
   });
 });
 
 const ACCESS = "docs/ops/github-access.md";
+
 describe("#2180 criterion 9: docs/ops/github-access.md native restrictions section", () => {
   const section = () => {
     const text = read(ACCESS);
@@ -110,18 +140,22 @@ describe("#2180 criterion 9: docs/ops/github-access.md native restrictions secti
     const end = text.indexOf("GitHub's documented interaction limit covers");
     expect(start, "section heading").toBeGreaterThan(0);
     expect(end, "unchanged tail paragraph").toBeGreaterThan(start);
+
     return text.slice(start, end);
   };
+
   it("states the permanent pull_request_creation_policy", () => {
     const s = section();
     expect(s).toContain("pull_request_creation_policy");
     expect(s).toMatch(/permanent|does not expire|non-expiring|never expires/i);
   });
+
   it("says runner safety does not depend on the interaction limit", () => {
-    expect(section().replace(/\s+/g, " ")).toMatch(
+    expect(section().replaceAll(/\s+/g, " ")).toMatch(
       /runner safety does not depend on the interaction limit|interaction limit (?:is not|isn't) a (?:self-hosted )?runner control/i,
     );
   });
+
   it("keeps #1906 and links the new runbook", () => {
     const s = section();
     expect(s).toContain("#1906");
@@ -130,6 +164,7 @@ describe("#2180 criterion 9: docs/ops/github-access.md native restrictions secti
 });
 
 const HEADING = /^#{2,3} Self-hosted runner security\s*$/m;
+
 describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
   /**
    * The 'Self-hosted runner security' section, to the next heading of the
@@ -143,24 +178,36 @@ describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
       "docs/ci.md has a 'Self-hosted runner security' section",
     ).toBeGreaterThanOrEqual(0);
     const body = text.slice(at).split("\n");
-    const level = body[0]!.indexOf(" ");
+    const first = body[0];
+    assert.isDefined(first);
+    const level = first.indexOf(" ");
     let inFence = false;
     let end = -1;
+
     for (let i = 1; i < body.length; i += 1) {
-      const line = body[i]!;
+      const line = body[i];
+      assert.isDefined(line);
+
       if (/^\s*(?:```|~~~)/.test(line)) {
         inFence = !inFence;
         continue;
       }
-      if (inFence) continue;
+
+      if (inFence) {
+        continue;
+      }
+
       const headingMatch = /^(#{1,6}) /.exec(line);
-      if (headingMatch && headingMatch[1]!.length <= level) {
+
+      if (headingMatch && headingMatch[0].length - 1 <= level) {
         end = i;
         break;
       }
     }
+
     return body.slice(0, end < 0 ? undefined : end).join("\n");
   };
+
   it("is one 'Self-hosted runner security' section of <= 8 lines", () => {
     const added = appended();
     expect(added).toMatch(/^#{2,3} Self-hosted runner security\s*\n/);
@@ -168,6 +215,7 @@ describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
     expect(added.trim().split("\n").length).toBeLessThanOrEqual(8);
     expect(read("docs/ci.md").match(new RegExp(HEADING, "gm"))).toHaveLength(1);
   });
+
   it("points to the runbook and to R1-R3", () => {
     const added = appended();
     expect(added).toMatch(HEADING);

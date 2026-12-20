@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
+import {
+  buildContributionActionAvailability,
+  LEGACY_CORRECTION_RETIRED_NEXT_STEP,
+  LEGACY_CORRECTION_RETIRED_REASON,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
   buildInlineContributionActions,
+  isInlineContributionActionType,
   pickNextBestInlineContributionAction,
 } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -18,7 +23,6 @@ const ALL_CAPABILITIES = [
   "contributions.approve_corrections",
   "contributions.manage_receipts",
   "contributions.run_refunds",
-  "contributions.retry_crm_post",
   "contributions.use_provider_actions",
 ];
 
@@ -32,7 +36,6 @@ const FINANCE_STAFF_CAPABILITIES = [
   ...DONOR_CARE_CAPABILITIES,
   "contributions.apply_corrections",
   "contributions.manage_receipts",
-  "contributions.retry_crm_post",
 ];
 
 const APPLY_ONLY_CAPABILITIES = ["contributions.apply_corrections"];
@@ -111,13 +114,16 @@ function detailForProjection(input: {
       twentyRecordId: null,
     },
   });
+
   detail.actionAvailability = availabilityFor();
+
   return detail;
 }
 
 describe("admin/contribution-operations/inline-actions", () => {
   it("reuses the exact detail availability entries for workflow actions", () => {
     const availability = availabilityFor();
+
     const inline = buildInlineContributionActions({
       availability,
       providerPaymentIntentId: "pi_1",
@@ -126,10 +132,13 @@ describe("admin/contribution-operations/inline-actions", () => {
 
     // Blocked reasons, next steps, and risk levels match contribution detail
     // because the entries ARE the shared derivation output (issue #270).
-    for (const detailEntry of availability) {
+    for (const detailEntry of availability.filter((candidate) =>
+      isInlineContributionActionType(candidate.actionType),
+    )) {
       const inlineEntry = inline.entries.find(
         (entry) => entry.actionType === detailEntry.actionType,
       );
+
       expect(inlineEntry).toEqual(detailEntry);
     }
   });
@@ -201,6 +210,7 @@ describe("admin/contribution-operations/inline-actions", () => {
         [...viewerCapabilities],
         { approvalPolicy },
       );
+
       const inline = buildInlineContributionActions({
         availability: availabilityFor(),
         providerPaymentIntentId: "pi_1",
@@ -214,6 +224,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       expect(
         projected.actionAvailability.map((entry) => entry.actionType).sort(),
       ).toEqual([...expectedActionTypes].sort());
+
       for (const inlineEntry of inline.entries) {
         expect(
           projected.actionAvailability.find(
@@ -232,6 +243,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       nextStep: "Reload contribution detail",
       riskLevel: "high",
     } satisfies ReturnType<typeof availabilityFor>[number];
+
     const staleFundCorrection = {
       actionType: "fund_correction",
       available: false,
@@ -259,18 +271,20 @@ describe("admin/contribution-operations/inline-actions", () => {
     expect(correctionEntries).toEqual([
       expect.objectContaining({
         actionType: "amount_correction",
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+        nextStep: LEGACY_CORRECTION_RETIRED_NEXT_STEP,
       }),
       expect.objectContaining({
         actionType: "fund_correction",
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+        nextStep: LEGACY_CORRECTION_RETIRED_NEXT_STEP,
       }),
     ]);
   });
 
-  it("includes high-risk correction operations as request entries", () => {
+  it("marks high-risk legacy correction operations unavailable with retired guidance", () => {
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
       providerPaymentIntentId: "pi_1",
@@ -281,10 +295,12 @@ describe("admin/contribution-operations/inline-actions", () => {
       const entry = inline.entries.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry).toMatchObject({
         actionType,
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+        nextStep: LEGACY_CORRECTION_RETIRED_NEXT_STEP,
         riskLevel: "high",
       });
     }
@@ -364,10 +380,10 @@ describe("admin/contribution-operations/inline-actions", () => {
     const approveEntry = inline.entries.find(
       (entry) => entry.actionType === "approve_staged_gift",
     );
-    expect(approveEntry).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/not awaiting finance review/i),
-    });
+
+    assert.isDefined(approveEntry);
+    expect(approveEntry.available).toBe(false);
+    expect(approveEntry.blockedReason).toMatch(/not awaiting finance review/i);
   });
 
   it("promotes approve_staged_gift when awaiting review", () => {
@@ -378,6 +394,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
+
     expect(needsReview.nextBestActionType).toBe("approve_staged_gift");
     expect(
       needsReview.entries.find(
@@ -400,21 +417,36 @@ describe("admin/contribution-operations/inline-actions", () => {
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
-    expect(failedPost.nextBestActionType).toBe("resend_receipt");
+
+    expect(failedPost.nextBestActionType).toBeNull();
     expect(
-      failedPost.entries.find(
-        (entry) => entry.actionType === "approve_staged_gift",
-      ),
+      failedPost.entries.find((entry) => entry.actionType === "resend_receipt"),
     ).toMatchObject({
       available: false,
-      blockedReason: expect.stringMatching(/not awaiting finance review/i),
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
     });
 
+    const failedApprove = failedPost.entries.find(
+      (entry) => entry.actionType === "approve_staged_gift",
+    );
+
+    assert.isDefined(failedApprove);
+    expect(failedApprove.available).toBe(false);
+    expect(failedApprove.blockedReason).toMatch(/not awaiting finance review/i);
+
     const settled = buildInlineContributionActions({
-      availability: availabilityFor(),
+      availability: buildContributionActionAvailability({
+        stagedGift: postedStagedGift,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: true,
+      }),
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
+
     expect(settled.nextBestActionType).toBe("resend_receipt");
   });
 
@@ -433,8 +465,32 @@ describe("admin/contribution-operations/inline-actions", () => {
     const correctionEntry = inline.entries.find(
       (entry) => entry.actionType === "amount_correction",
     );
-    expect(correctionEntry?.available).toBe(true);
+
+    expect(correctionEntry).toMatchObject({
+      actionType: "amount_correction",
+      available: false,
+      blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+      riskLevel: "high",
+    });
     expect(inline.nextBestActionType).toBeNull();
+    expect(
+      pickNextBestInlineContributionAction([
+        {
+          actionType: "amount_correction",
+          available: true,
+          blockedReason: null,
+          nextStep: null,
+          riskLevel: "high",
+        },
+        {
+          actionType: "refund",
+          available: true,
+          blockedReason: null,
+          nextStep: null,
+          riskLevel: "high",
+        },
+      ]),
+    ).toBeNull();
   });
 
   it("respects capability when picking the next-best action", () => {

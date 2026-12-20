@@ -5,7 +5,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 
 // Printable ASCII only, so SASLprep is the identity and the server derives the
 // same key the client does.
-const PASSWORD = /^[\x21-\x7e]{32,256}$/;
+const PASSWORD = /^[\u0021-\u007E]{32,256}$/;
 
 export function assertRolePassword(password, name) {
   if (typeof password !== "string" || !PASSWORD.test(password)) {
@@ -24,5 +24,6 @@ export function scramSha256Verifier(
   const clientKey = createHmac("sha256", salted).update("Client Key").digest();
   const storedKey = createHash("sha256").update(clientKey).digest();
   const serverKey = createHmac("sha256", salted).update("Server Key").digest();
+
   return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
 }

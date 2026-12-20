@@ -56,7 +56,18 @@ function makeConversation(
     createdAt: "2026-04-15T08:00:00.000Z",
     updatedAt: "2026-04-15T08:00:00.000Z",
   };
+
   return { ...base, ...overrides };
+}
+
+function makeAssignee() {
+  return {
+    id: AGENT_ID,
+    name: "Emily Thompson",
+    email: "admin@givehope.org",
+    avatarUrl: null,
+    title: "Director of Operations",
+  };
 }
 
 describe("support-hub selectors", () => {
@@ -196,6 +207,7 @@ describe("support-hub selectors", () => {
         firstRespondedAt: null,
       }),
     ];
+
     expect(computeAverageFirstResponseMinutes(rows)).toBe(
       Math.round((30 + 120) / 2),
     );
@@ -224,6 +236,7 @@ describe("support-hub selectors", () => {
         resolvedAt: null,
       }),
     ];
+
     expect(countResolvedSince(rows, "2026-04-16T00:00:00.000Z")).toBe(1);
     expect(countResolvedSince(rows, "2026-04-15T00:00:00.000Z")).toBe(2);
   });
@@ -251,7 +264,9 @@ describe("support-hub selectors", () => {
         firstRespondedAt: "2026-04-15T09:00:00.000Z",
       }),
     ];
+
     const stats = computeInboxStats(rows, NOW);
+
     const bucketByStatus = (status: SupportConversationStatus) =>
       stats.buckets.find((bucket) => bucket.status === status)?.count ?? 0;
 
@@ -267,13 +282,3 @@ describe("support-hub selectors", () => {
     expect(stats.averageFirstResponseMinutes).toBeGreaterThan(0);
   });
 });
-
-function makeAssignee() {
-  return {
-    id: AGENT_ID,
-    name: "Emily Thompson",
-    email: "admin@givehope.org",
-    avatarUrl: null,
-    title: "Director of Operations",
-  };
-}

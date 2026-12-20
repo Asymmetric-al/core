@@ -1,33 +1,24 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const defaultRepoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
-const scriptPath = fileURLToPath(import.meta.url);
+const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
+
 const STABLE_BUN_VERSION = /^\d+\.\d+\.\d+$/;
 const ENGINES_NODE_RANGE = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/;
 const RELEASED_NODE_VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/;
 
-function resolveExistingPath(filePath) {
-  try {
-    return realpathSync(filePath);
-  } catch {
-    return path.resolve(filePath);
-  }
-}
-
 function candidateBunPaths() {
   const candidates = process.env.BUN_BINARY ? [process.env.BUN_BINARY] : [];
   candidates.push("bun");
+
   const executableNames =
     process.platform === "win32" ? ["bun.exe", "bun.cmd", "bun"] : ["bun"];
+
   const candidateDirs = [
     process.env.BUN_INSTALL ? path.join(process.env.BUN_INSTALL, "bin") : null,
     path.join(homedir(), ".bun", "bin"),
@@ -50,7 +41,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
     throw new Error(`missing root package.json at ${packageJsonPath}`);
   }
 
-  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
   const packageManager = packageJson.packageManager;
 
   if (!packageManager || typeof packageManager !== "string") {
@@ -79,7 +70,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
     throw new Error("missing .bun-version; it must match packageManager");
   }
 
-  const bunVersionFile = readFileSync(bunVersionPath, "utf8")
+  const bunVersionFile = readFileSync(bunVersionPath, "utf-8")
     .trim()
     .replace(/^v/i, "");
 
@@ -94,8 +85,9 @@ export function readExpectedVersion(root = defaultRepoRoot) {
 
 export function readEnginesNode(root = defaultRepoRoot) {
   const packageJson = JSON.parse(
-    readFileSync(path.join(root, "package.json"), "utf8"),
+    readFileSync(path.join(root, "package.json"), "utf-8"),
   );
+
   const range = packageJson.engines?.node;
 
   if (typeof range !== "string" || !ENGINES_NODE_RANGE.test(range)) {
@@ -116,6 +108,7 @@ function nodeSatisfiesRange(version, range) {
   }
 
   const [major, minor, patch] = found.slice(1).map(Number);
+
   const [floorMajor, floorMinor, floorPatch, ceiling] = bounds
     .slice(1)
     .map(Number);
@@ -123,12 +116,15 @@ function nodeSatisfiesRange(version, range) {
   if (major >= ceiling) {
     return false;
   }
+
   if (major !== floorMajor) {
     return major > floorMajor;
   }
+
   if (minor !== floorMinor) {
     return minor > floorMinor;
   }
+
   return patch >= floorPatch;
 }
 
@@ -152,22 +148,32 @@ export function isGitHubWorkflowFile(name) {
 function parseWorkflowYaml(source) {
   for (const candidate of candidateBunPaths()) {
     const useShell = process.platform === "win32" && candidate.endsWith(".cmd");
+
     const expression =
       "process.stdout.write(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))";
+
     const result = spawnSync(
       candidate,
       ["--eval", useShell ? `"${expression}"` : expression],
       {
         input: source,
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: useShell,
         stdio: ["pipe", "pipe", "ignore"],
       },
     );
-    if (result.error) continue;
-    if (result.status !== 0) continue;
+
+    if (result.error) {
+      continue;
+    }
+
+    if (result.status !== 0) {
+      continue;
+    }
+
     return JSON.parse(result.stdout);
   }
+
   throw new Error("Unable to parse workflow YAML");
 }
 
@@ -176,36 +182,48 @@ function isMapping(value) {
 }
 
 function readWorkflowEnv(env, label, expected, errors) {
-  if (env == null) return {};
-  if (!isMapping(env)) {
-    errors.push(`${label} env must be a static mapping`);
+  if (env === undefined || env === null) {
     return {};
   }
+
+  if (!isMapping(env)) {
+    errors.push(`${label} env must be a static mapping`);
+
+    return {};
+  }
+
   if (Object.hasOwn(env, "BUN_VERSION") && env.BUN_VERSION !== expected) {
     errors.push(
       `${label} BUN_VERSION is ${String(env.BUN_VERSION)}, expected ${expected}`,
     );
   }
+
   return env;
 }
 
 export function collectGitHubWorkflowBunPinDrift(root, expected) {
   const workflowDir = path.join(root, ".github", "workflows");
-  if (!existsSync(workflowDir)) return [];
+
+  if (!existsSync(workflowDir)) {
+    return [];
+  }
 
   const errors = [];
+
   for (const fileName of readdirSync(workflowDir).filter(
     isGitHubWorkflowFile,
   )) {
     let workflow;
+
     try {
       workflow = parseWorkflowYaml(
-        readFileSync(path.join(workflowDir, fileName), "utf8"),
+        readFileSync(path.join(workflowDir, fileName), "utf-8"),
       );
     } catch {
       errors.push(`${fileName} is not valid workflow YAML`);
       continue;
     }
+
     if (!isMapping(workflow) || !isMapping(workflow.jobs)) {
       errors.push(`${fileName} must define a jobs mapping`);
       continue;
@@ -217,14 +235,21 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
       expected,
       errors,
     );
+
     for (const [jobId, job] of Object.entries(workflow.jobs)) {
       const jobLabel = `${fileName} job ${jobId}`;
+
       if (!isMapping(job)) {
         errors.push(`${jobLabel} must be a mapping`);
         continue;
       }
+
       const jobEnv = readWorkflowEnv(job.env, jobLabel, expected, errors);
-      if (job.steps == null) continue;
+
+      if (job.steps === undefined || job.steps === null) {
+        continue;
+      }
+
       if (!Array.isArray(job.steps)) {
         errors.push(`${jobLabel} steps must be an array`);
         continue;
@@ -232,18 +257,23 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
       for (const [index, step] of job.steps.entries()) {
         const stepLabel = `${jobLabel} step ${index + 1}`;
+
         if (!isMapping(step)) {
           errors.push(`${stepLabel} must be a mapping`);
           continue;
         }
+
         const stepEnv = readWorkflowEnv(step.env, stepLabel, expected, errors);
+
         if (
           typeof step.uses !== "string" ||
           !/^oven-sh\/setup-bun@/i.test(step.uses)
-        )
+        ) {
           continue;
+        }
 
         const version = step.with?.["bun-version"];
+
         if (
           typeof version !== "string" ||
           !/^\$\{\{\s*env\.BUN_VERSION\s*\}\}$/.test(version)
@@ -252,7 +282,9 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
             `${stepLabel} must set its own with.bun-version to \${{ env.BUN_VERSION }}`,
           );
         }
+
         const effectiveEnv = { ...workflowEnv, ...jobEnv, ...stepEnv };
+
         if (!Object.hasOwn(effectiveEnv, "BUN_VERSION")) {
           errors.push(
             `${stepLabel} uses oven-sh/setup-bun but has no BUN_VERSION env pin in scope`,
@@ -261,13 +293,14 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
       }
     }
   }
+
   return errors;
 }
 
 function readInstalledVersion() {
   for (const candidate of candidateBunPaths()) {
     const result = spawnSync(candidate, ["--version"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: process.platform === "win32" && candidate.endsWith(".cmd"),
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -282,7 +315,7 @@ function readInstalledVersion() {
 
 function readPathVersion(command) {
   const result = spawnSync(command, ["--version"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "ignore"],
   });
 
@@ -352,18 +385,18 @@ export function main(root = defaultRepoRoot) {
     console.error(
       "error: GitHub Actions Bun pin does not match packageManager.",
     );
+
     for (const line of workflowDrift) {
       console.error(`  ${line}`);
     }
+
     process.exit(2);
   }
 
   console.log(`Bun version OK: bun@${installed}`);
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) &&
-  resolveExistingPath(process.argv[1]) === resolveExistingPath(scriptPath);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   if (process.argv.slice(2).includes("--runtime")) {

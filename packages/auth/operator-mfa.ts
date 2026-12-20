@@ -1,3 +1,7 @@
+import type { Database, Json, JsonObject } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { isNumeric, isObjectValue, isText } from "./guards";
 import { providerDidNotAnswer } from "./provider-answer";
 
 export interface OperatorMfaError {
@@ -18,37 +22,39 @@ type Answer<T> = { data: T | null; error: OperatorMfaError | null };
 
 export interface OperatorMfaClient {
   auth: {
-    getUser(): Promise<{
+    getUser: () => Promise<{
       data: { user: { id: string } | null };
       error: OperatorMfaError | null;
     }>;
-    refreshSession(): Promise<{ error: OperatorMfaError | null }>;
+    refreshSession: () => Promise<{ error: OperatorMfaError | null }>;
     mfa: {
-      listFactors(): Promise<Answer<{ all: FactorRecord[] }>>;
-      getAuthenticatorAssuranceLevel(): Promise<
+      listFactors: () => Promise<Answer<{ all: FactorRecord[] }>>;
+      getAuthenticatorAssuranceLevel: () => Promise<
         Answer<{ currentLevel: string | null }>
       >;
-      enroll(params: {
+      enroll: (params: {
         factorType: "totp";
         friendlyName: string;
         issuer: string;
-      }): Promise<
+      }) => Promise<
         Answer<{ id: string; totp: { qr_code: string; secret: string } }>
       >;
-      challengeAndVerify(params: {
+      challengeAndVerify: (params: {
         factorId: string;
         code: string;
-      }): Promise<{ error: OperatorMfaError | null }>;
-      unenroll(params: {
+      }) => Promise<{ error: OperatorMfaError | null }>;
+      unenroll: (params: {
         factorId: string;
-      }): Promise<{ error: OperatorMfaError | null }>;
+      }) => Promise<{ error: OperatorMfaError | null }>;
     };
   };
-  rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
-  rpc(
-    fn: "platform_eve_history",
-    args: { p_limit: number },
-  ): PromiseLike<Answer<unknown>>;
+  rpc: {
+    (fn: "platform_operator_session"): PromiseLike<Answer<Json>>;
+    (
+      fn: "platform_eve_history",
+      args: { p_limit: number },
+    ): PromiseLike<Answer<Json>>;
+  };
 }
 
 export const OPERATOR_MFA_MESSAGES = {
@@ -117,7 +123,9 @@ export function operatorMfaFailure(
   if (error?.code === "insufficient_aal") {
     return { ok: false, message: "", reread: true, mismatch: false };
   }
+
   const key = error?.code ? MESSAGE_FOR_CODE.get(error.code) : undefined;
+
   if (key) {
     return {
       ok: false,
@@ -126,6 +134,7 @@ export function operatorMfaFailure(
       mismatch: key === "mismatch",
     };
   }
+
   if (error?.status === 429) {
     return {
       ok: false,
@@ -134,6 +143,7 @@ export function operatorMfaFailure(
       mismatch: false,
     };
   }
+
   return {
     ok: false,
     message: OPERATOR_MFA_MESSAGES.generic,
@@ -155,9 +165,17 @@ type Snapshot =
 
 async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
   const listed = await client.auth.mfa.listFactors();
-  if (listed.error || !listed.data) return { error: listed.error };
+
+  if (listed.error || !listed.data) {
+    return { error: listed.error };
+  }
+
   const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (level.error || !level.data) return { error: level.error };
+
+  if (level.error || !level.data) {
+    return { error: level.error };
+  }
+
   const verified = listed.data.all
     .filter(
       (factor) => factor.factor_type === "totp" && factor.status === "verified",
@@ -168,37 +186,71 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
       friendlyName: factor.friendly_name ?? "Authenticator",
       createdAt: factor.created_at,
     }));
+
   return { verified, level: level.data.currentLevel };
 }
 
 export interface OperatorSessionClient {
   auth: Pick<OperatorMfaClient["auth"], "getUser">;
-  rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
+  rpc: (fn: "platform_operator_session") => PromiseLike<Answer<Json>>;
+}
+
+function isJsonObject(value: Json): value is JsonObject {
+  return isObjectValue(value) && !Array.isArray(value);
+}
+
+export function parseOperatorSessionResponse(
+  value: Json,
+): { operatorId: string } | null {
+  if (!isJsonObject(value)) {
+    return null;
+  }
+
+  const operatorId = value.operator_id;
+
+  return isText(operatorId) ? { operatorId } : null;
 }
 
 export async function confirmOperatorSession(
-  client: OperatorSessionClient,
+  client: SupabaseClient<Database> | OperatorSessionClient,
 ): Promise<boolean> {
   const {
     data: { user },
     error: userError,
   } = await client.auth.getUser();
+
   if (userError) {
-    if (!providerDidNotAnswer(userError)) return false;
+    if (!providerDidNotAnswer(userError)) {
+      return false;
+    }
+
     throw new Error(
       `The signed-in user could not be read (status ${userError.status ?? "none"}, code ${userError.code ?? "none"}).`,
     );
   }
-  if (!user) return false;
-  const { data, error } = await client.rpc("platform_operator_session");
+
+  if (!user) {
+    return false;
+  }
+
+  const { data, error } =
+    "from" in client
+      ? await client.rpc("platform_operator_session")
+      : await client.rpc("platform_operator_session");
+
   if (error) {
-    if (error.code === "42501") return false;
+    if (error.code === "42501") {
+      return false;
+    }
+
     throw new Error(
       `The platform operator check failed: ${error.message ?? error.code ?? "no detail"}`,
     );
   }
-  if (data === null || typeof data !== "object") return false;
-  return (data as { operator_id?: unknown }).operator_id === user.id;
+
+  const parsed = parseOperatorSessionResponse(data);
+
+  return parsed?.operatorId === user.id;
 }
 
 export interface PlatformHistoryRow {
@@ -230,46 +282,107 @@ export const PLATFORM_HISTORY_COLUMNS = {
   decisionSummary: "decision_summary",
 } as const satisfies Record<keyof PlatformHistoryRow, string>;
 
-type HistoryField = keyof typeof PLATFORM_HISTORY_COLUMNS;
+function readStringField(value: JsonObject, key: string): string | null {
+  if (!(key in value)) {
+    return null;
+  }
 
-const HISTORY_FIELDS = Object.keys(PLATFORM_HISTORY_COLUMNS) as HistoryField[];
+  const candidate = value[key];
 
-function isWholeRow(
-  row: Partial<Record<HistoryField, string>>,
-): row is PlatformHistoryRow {
-  return HISTORY_FIELDS.every((field) => typeof row[field] === "string");
+  return isText(candidate) ? candidate : null;
 }
 
-function historyRow(value: unknown): PlatformHistoryRow | null {
-  if (value === null || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  if (record.tenant_id !== null) return null;
-  const row: Partial<Record<HistoryField, string>> = {};
-  for (const field of HISTORY_FIELDS) {
-    const text = record[PLATFORM_HISTORY_COLUMNS[field]];
-    if (typeof text === "string") row[field] = text;
+export function parsePlatformHistoryRow(
+  value: Json,
+): PlatformHistoryRow | null {
+  if (!isJsonObject(value)) {
+    return null;
   }
-  return isWholeRow(row) ? row : null;
+
+  if (!("tenant_id" in value) || value.tenant_id !== null) {
+    return null;
+  }
+
+  const id = readStringField(value, PLATFORM_HISTORY_COLUMNS.id);
+  const createdAt = readStringField(value, PLATFORM_HISTORY_COLUMNS.createdAt);
+  const action = readStringField(value, PLATFORM_HISTORY_COLUMNS.action);
+  const result = readStringField(value, PLATFORM_HISTORY_COLUMNS.result);
+
+  const identityMode = readStringField(
+    value,
+    PLATFORM_HISTORY_COLUMNS.identityMode,
+  );
+
+  const actorId = readStringField(value, PLATFORM_HISTORY_COLUMNS.actorId);
+  const policyId = readStringField(value, PLATFORM_HISTORY_COLUMNS.policyId);
+
+  const changeSummary = readStringField(
+    value,
+    PLATFORM_HISTORY_COLUMNS.changeSummary,
+  );
+
+  const decisionSummary = readStringField(
+    value,
+    PLATFORM_HISTORY_COLUMNS.decisionSummary,
+  );
+
+  if (
+    id === null ||
+    createdAt === null ||
+    action === null ||
+    result === null ||
+    identityMode === null ||
+    actorId === null ||
+    policyId === null ||
+    changeSummary === null ||
+    decisionSummary === null
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    createdAt,
+    action,
+    result,
+    identityMode,
+    actorId,
+    policyId,
+    changeSummary,
+    decisionSummary,
+  };
 }
 
 export async function readPlatformHistory(
-  client: Pick<OperatorMfaClient, "rpc">,
+  client: SupabaseClient<Database> | Pick<OperatorMfaClient, "rpc">,
   limit = 50,
 ): Promise<PlatformHistory> {
   try {
-    const { data, error } = await client.rpc("platform_eve_history", {
-      p_limit: limit,
-    });
+    const { data, error } =
+      "from" in client
+        ? await client.rpc("platform_eve_history", { p_limit: limit })
+        : await client.rpc("platform_eve_history", { p_limit: limit });
+
     if (error) {
       return error.code === "42501" ? { kind: "refused" } : { kind: "failed" };
     }
-    if (!Array.isArray(data)) return { kind: "failed" };
+
+    if (!Array.isArray(data)) {
+      return { kind: "failed" };
+    }
+
     const rows: PlatformHistoryRow[] = [];
+
     for (const value of data) {
-      const row = historyRow(value);
-      if (!row) return { kind: "failed" };
+      const row = parsePlatformHistoryRow(value);
+
+      if (!row) {
+        return { kind: "failed" };
+      }
+
       rows.push(row);
     }
+
     return { kind: "rows", rows };
   } catch {
     return { kind: "failed" };
@@ -281,20 +394,36 @@ export async function readFactorState(
 ): Promise<FactorState> {
   try {
     let current = await readSnapshot(client);
-    if ("error" in current) return failedState(current.error);
+
+    if ("error" in current) {
+      return failedState(current.error);
+    }
+
     if (current.verified.length === 0 && current.level === "aal2") {
       const refreshed = await client.auth.refreshSession();
-      if (refreshed.error) return failedState(refreshed.error);
+
+      if (refreshed.error) {
+        return failedState(refreshed.error);
+      }
+
       current = await readSnapshot(client);
-      if ("error" in current) return failedState(current.error);
+
+      if ("error" in current) {
+        return failedState(current.error);
+      }
     }
-    if (current.verified.length === 0) return { kind: "enrol" };
+
+    if (current.verified.length === 0) {
+      return { kind: "enrol" };
+    }
+
     if (current.level !== "aal2") {
       return {
         kind: "challenge",
         factorIds: current.verified.map((factor) => factor.id),
       };
     }
+
     return (await confirmOperatorSession(client))
       ? { kind: "area", factors: current.verified }
       : { kind: "refused" };
@@ -305,6 +434,7 @@ export async function readFactorState(
 
 function utcStamp(now: Date): string {
   const iso = now.toISOString();
+
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
 }
 
@@ -323,12 +453,15 @@ export async function enrolFactor(
   try {
     const friendlyName = `Authenticator ${utcStamp(now)} UTC`;
     let enrolled = await enrol(client, friendlyName);
+
     if (enrolled.error?.code === "mfa_factor_name_conflict") {
       enrolled = await enrol(client, `${friendlyName} (2)`);
     }
+
     if (enrolled.error || !enrolled.data) {
       return operatorMfaFailure(enrolled.error);
     }
+
     return {
       ok: true,
       factorId: enrolled.data.id,
@@ -338,14 +471,6 @@ export async function enrolFactor(
   } catch {
     return operatorMfaFailure(null);
   }
-}
-
-export async function verifyCode(
-  factorId: string,
-  code: string,
-  client: OperatorMfaClient,
-): Promise<{ ok: true } | OperatorMfaFailure> {
-  return (await judgeCode(factorId, code, client)).outcome;
 }
 
 export interface JudgedCode {
@@ -363,14 +488,27 @@ export async function judgeCode(
       factorId,
       code,
     });
-    if (!error) return { outcome: { ok: true }, judged: true };
+
+    if (!error) {
+      return { outcome: { ok: true }, judged: true };
+    }
+
     const status = error.status;
-    const unjudged =
-      typeof status === "number" && (status === 0 || status >= 500);
+
+    const unjudged = isNumeric(status) && (status === 0 || status >= 500);
+
     return { outcome: operatorMfaFailure(error), judged: !unjudged };
   } catch {
     return { outcome: operatorMfaFailure(null), judged: false };
   }
+}
+
+export async function verifyCode(
+  factorId: string,
+  code: string,
+  client: OperatorMfaClient,
+): Promise<{ ok: true } | OperatorMfaFailure> {
+  return (await judgeCode(factorId, code, client)).outcome;
 }
 
 const REMOVED_BUT_NOT_REFRESHED: OperatorMfaFailure = {
@@ -385,12 +523,21 @@ export async function removeFactor(
   client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
   let deleted = false;
+
   try {
     const removed = await client.auth.mfa.unenroll({ factorId });
-    if (removed.error) return operatorMfaFailure(removed.error);
+
+    if (removed.error) {
+      return operatorMfaFailure(removed.error);
+    }
+
     deleted = true;
     const refreshed = await client.auth.refreshSession();
-    if (refreshed.error) return { ...REMOVED_BUT_NOT_REFRESHED };
+
+    if (refreshed.error) {
+      return { ...REMOVED_BUT_NOT_REFRESHED };
+    }
+
     return { ok: true };
   } catch {
     return deleted

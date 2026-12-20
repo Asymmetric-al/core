@@ -1,10 +1,20 @@
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import path from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   BARE_B,
   D_A,
@@ -19,7 +29,6 @@ import {
   resetOnMode,
   SITE_A,
   TA,
-  TB,
   UNKNOWN,
   USER_D,
 } from "./fixtures";
@@ -40,14 +49,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Malformed paths must be rejected before getUser even when a session read would write a refresh cookie. Count the attempted reads independently of the response.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -55,7 +57,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -64,32 +66,44 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Encoded slashes must fail before even constructing a lookup client. The controls also distinguish refusal after looking up a valid public path.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
     }
+
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -97,10 +111,12 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const donorModule = await import("../../../../apps/donor/proxy");
+
 const { classifyDonorPath, isDonorExemptPath, normalizeDonorPath } =
   await import("../../../../apps/donor/lib/route-policy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 
@@ -116,6 +132,7 @@ describe("on: hostile paths", () => {
     "/%E0%A4%A",
     "/%61dmin/x",
   ];
+
   const PRE_LOOKUP_RAW_DOTS = [
     "/a/../login",
     "/a/./login",
@@ -135,6 +152,7 @@ describe("on: hostile paths", () => {
     ]) {
       expect(normalizeDonorPath(bad), bad).toBeNull();
     }
+
     expect(normalizeDonorPath("/")).toBe("/");
     expect(normalizeDonorPath("/login/")).toBe("/login");
     expect(normalizeDonorPath("/%6c%6f%67%69%6e")).toBe("/login");
@@ -166,6 +184,7 @@ describe("on: hostile paths", () => {
     async (host) => {
       state.userId = USER_D;
       state.rows = [D_A, D_B];
+
       for (const path of PRE_LOOKUP_NEXT_REQUEST) {
         state.lookups = [];
         state.lookupClients = 0;
@@ -178,6 +197,7 @@ describe("on: hostile paths", () => {
         expect(state.lookupClients, path).toBe(0);
         expect(state.sessionReads, path).toBe(0);
       }
+
       for (const rawPath of PRE_LOOKUP_RAW_DOTS) {
         state.lookups = [];
         state.lookupClients = 0;
@@ -196,6 +216,7 @@ describe("on: hostile paths", () => {
   it("refuses percent-encoded, trailing-slash and other-case account paths such as /LOGIN on site-a before the lookup, and /loginx, a website path no route serves, with no lookup while releases are off", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
+
     for (const path of [
       "/%6c%6f%67%69%6e",
       "/LOGIN",
@@ -215,6 +236,7 @@ describe("on: hostile paths", () => {
     }
 
     state.userId = null;
+
     for (const path of ["/loginx"]) {
       state.lookups = [];
       await expectRefused(
@@ -261,6 +283,7 @@ describe("on: hostile paths", () => {
   it("refuses any encoded slash (%2F or %2f) anywhere in the raw path with 404 and zero lookups", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
+
     for (const host of [UNKNOWN, READY_B]) {
       for (const encoded of [
         "/api/health%2F",
@@ -306,23 +329,38 @@ describe("on: hostile paths", () => {
     const donorDir = fileURLToPath(
       new URL("../../../../apps/donor", import.meta.url),
     );
+
     const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
     const req = createRequire(import.meta.url);
-    const nextDir = path.dirname(
+
+    const nextDir = nodePath.dirname(
       req.resolve("next/package.json", { paths: [donorDir, repoRoot] }),
     );
-    const { getRouteRegex } = req(
-      path.join(nextDir, "dist/shared/lib/router/utils/route-regex.js"),
-    ) as { getRouteRegex: (route: string) => { re: RegExp } };
-    const filesystemSource = readFileSync(
-      path.join(nextDir, "dist/server/lib/router-utils/filesystem.js"),
-      "utf8",
+
+    const router: unknown = req(
+      nodePath.join(nextDir, "dist/shared/lib/router/utils/route-regex.js"),
     );
+
+    const { getRouteRegex } = z
+      .object({
+        getRouteRegex: z.function({
+          input: [z.string()],
+          output: z.object({ re: z.instanceof(RegExp) }),
+        }),
+      })
+      .parse(router);
+
+    const filesystemSource = readFileSync(
+      nodePath.join(nextDir, "dist/server/lib/router-utils/filesystem.js"),
+      "utf-8",
+    );
+
     expect(filesystemSource).toContain("items.has(curItemPath)");
     expect(filesystemSource).toContain("items.has(curDecodedItemPath)");
 
     const loginRegex = getRouteRegex("/login").re;
     expect(loginRegex.test("/login")).toBe(true);
+
     for (const candidate of [
       "/login;x",
       "/login%00",
@@ -330,16 +368,16 @@ describe("on: hostile paths", () => {
       "/login%0a",
       "/login\n",
       "/login%1f",
-      "/login\u001f",
+      "/login\u001F",
     ]) {
       expect(loginRegex.test(candidate), candidate).toBe(false);
     }
 
-    const hostileTable: ReadonlyArray<{
+    const hostileTable: readonly {
       path: string;
       expectedClass: "account" | "website";
       reason: string;
-    }> = [
+    }[] = [
       {
         path: "/login;x",
         expectedClass: "website",
@@ -397,36 +435,30 @@ describe("on: hostile paths", () => {
 
     for (const { path: hostilePath, expectedClass, reason } of hostileTable) {
       const normalized = normalizeDonorPath(hostilePath);
-      expect(normalized, reason).not.toBeNull();
-      expect(classifyDonorPath(normalized!), reason).toBe(expectedClass);
+      assert.isNotNull(normalized, reason);
+      expect(classifyDonorPath(normalized), reason).toBe(expectedClass);
 
-      state.userId = null;
-      if (expectedClass === "website") {
-        for (const host of [SITE_A, BARE_B]) {
-          state.lookups = [];
-          state.sessionReads = 0;
-          await expectRefused(
-            await donorModule.proxy(donorRequest(host, hostilePath)),
-            `${host} ${hostilePath}: ${reason}, only the catch-all answers it`,
-          );
-          expect(state.lookups, hostilePath).toEqual([]);
-          expect(state.sessionReads, hostilePath).toBe(0);
-        }
-      } else {
-        state.userId = USER_D;
+      const website = expectedClass === "website";
+      state.userId = website ? null : USER_D;
+
+      if (!website) {
         state.rows = [D_A, D_B];
-        for (const host of [SITE_A, BARE_B]) {
-          state.lookups = [];
-          state.sessionReads = 0;
-          await expectRefused(
-            await donorModule.proxy(
-              donorRequest(host, hostilePath, { headers: { [NAME]: TA } }),
-            ),
-            `${host} ${hostilePath}: ${reason}`,
-          );
-          expect(state.lookups, hostilePath).toEqual([]);
-          expect(state.sessionReads, hostilePath).toBe(0);
-        }
+      }
+
+      for (const host of [SITE_A, BARE_B]) {
+        state.lookups = [];
+        state.sessionReads = 0;
+
+        const request = website
+          ? donorRequest(host, hostilePath)
+          : donorRequest(host, hostilePath, { headers: { [NAME]: TA } });
+
+        await expectRefused(
+          await donorModule.proxy(request),
+          `${host} ${hostilePath}: ${reason}${website ? ", only the catch-all answers it" : ""}`,
+        );
+        expect(state.lookups, hostilePath).toEqual([]);
+        expect(state.sessionReads, hostilePath).toBe(0);
       }
     }
   });

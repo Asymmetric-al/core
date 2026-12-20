@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   donorRequest,
   forwarded,
@@ -27,19 +28,15 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Policy reports must avoid session reads while adjacent staff requests can check assignments and expiry. Those calls must be observable without an Auth service.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
       signOut: async () => ({ error: null }),
@@ -48,22 +45,30 @@ vi.mock("@supabase/ssr", () => ({
       if (fn === "current_user_assignments") {
         return { data: state.rows, error: null };
       }
+
       if (fn === "check_staff_session") {
         return { data: { state: "unrestricted" }, error: null };
       }
+
       throw new Error(fn);
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Report admission counts lookup clients as well as host RPCs to distinguish early origin and media refusals from a name-service decision.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -73,6 +78,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const donor = await import("../../../apps/donor/proxy");
 const admin = await import("../../../apps/admin/proxy");
 const missionary = await import("../../../apps/missionary/proxy");
+
 const routes = {
   donor: await import("../../../apps/donor/app/api/csp-report/route"),
   admin: await import("../../../apps/admin/app/api/csp-report/route"),
@@ -86,6 +92,7 @@ const ACTIVE = "active.hope-mission.org";
 const UNKNOWN = "www.hope-mission.org";
 const OPERATIONS = "ops.example.test";
 const SIGNED_IN = "44444444-4444-4444-4444-444444444444";
+
 const COOKIES =
   "sb-example-auth-token.0=live; __Host-asym-session=live; consent=yes";
 
@@ -98,6 +105,7 @@ const LEGACY = {
     },
   }),
 };
+
 const BATCH = {
   type: "application/reports+json",
   body: JSON.stringify([
@@ -116,7 +124,7 @@ function reportInit(
   return {
     method: "POST",
     headers: {
-      ...(origin ? { origin } : {}),
+      ...(origin ? { origin } : undefined),
       "content-type": kind.type,
       cookie: COOKIES,
       ...extra,
@@ -132,6 +140,7 @@ function reset(mode: "off" | "on") {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     state.rows = [];
   }
+
   state.userId = SIGNED_IN;
   state.answer = (host) =>
     host === ACTIVE ? hostRow(TA) : { data: [], error: null };
@@ -157,6 +166,7 @@ async function stampedReport(
 ) {
   const origin = `http://${FRONT}`;
   const stamp = await signFrontStamp(origin, prefix, key, Date.now(), "");
+
   return donorRequest(
     host,
     "/api/csp-report",
@@ -178,7 +188,7 @@ type Entry = {
   label: string;
   app: keyof typeof routes;
   own: string;
-  send(path: string, init: Init): Promise<Response>;
+  send: (path: string, init: Init) => Promise<Response>;
 };
 
 async function stamped(
@@ -189,6 +199,7 @@ async function stamped(
 ) {
   const origin = `http://${FRONT}`;
   const stamp = await signFrontStamp(origin, prefix, STAMP_KEY, Date.now(), "");
+
   return donorRequest(host, path, {
     ...init,
     headers: {
@@ -215,6 +226,7 @@ function entries(mode: "off" | "on"): Entry[] {
       send: (path, init) => donor.proxy(donorRequest(ACTIVE, path, init)),
     },
   ];
+
   if (mode === "off") {
     return [
       ...shared,
@@ -233,6 +245,7 @@ function entries(mode: "off" | "on"): Entry[] {
       },
     ];
   }
+
   return [
     ...shared,
     {
@@ -240,14 +253,16 @@ function entries(mode: "off" | "on"): Entry[] {
       app: "admin",
       own: `http://${FRONT}`,
       send: async (path, init) =>
-        admin.proxy(await stamped(ADMIN, "/admin", path, init)),
+        await admin.proxy(await stamped(ADMIN, "/admin", path, init)),
     },
     {
       label: "missionary behind the front",
       app: "missionary",
       own: `http://${FRONT}`,
       send: async (path, init) =>
-        missionary.proxy(await stamped(MISSIONARY, "/missionary", path, init)),
+        await missionary.proxy(
+          await stamped(MISSIONARY, "/missionary", path, init),
+        ),
     },
     {
       label: "the operations address",
@@ -266,7 +281,7 @@ function report(
   return {
     method,
     headers: { "content-type": LEGACY.type, ...headers },
-    ...(method === "GET" || method === "HEAD" ? {} : { body }),
+    body: method === "GET" || method === "HEAD" ? undefined : body,
   };
 }
 
@@ -278,18 +293,23 @@ async function expectEmptyRefusal(
   expect(response.status, label).toBe(status);
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("cache-control"), label).toBe("no-store");
-  expect(await response.text(), label).toBe("");
+  await expect(response.text(), label).resolves.toBe("");
   expect(state.sessionReads, `${label}: a session was read`).toBe(0);
 }
 
 function forwardedHeaders(response: Response): Headers {
   const headers = new Headers();
+
   for (const name of (
     response.headers.get("x-middleware-override-headers") ?? ""
   ).split(",")) {
     const value = forwarded(response, name);
-    if (name && value !== null) headers.set(name, value);
+
+    if (name && value !== null) {
+      headers.set(name, value);
+    }
   }
+
   return headers;
 }
 
@@ -309,7 +329,11 @@ describe.each(["off", "on"] as const)(
   (mode) => {
     beforeEach(() => {
       reset(mode);
-      if (mode === "off") return;
+
+      if (mode === "off") {
+        return;
+      }
+
       vi.stubEnv("FRONT_STAMP_KEY", STAMP_KEY);
       vi.stubEnv("OPERATIONS_NAMES", OPERATIONS);
     });
@@ -324,10 +348,12 @@ describe.each(["off", "on"] as const)(
         ] as Record<string, string>[]) {
           state.sessionReads = 0;
           const label = `${mode} ${entry.label} ${JSON.stringify(headers)}`;
+
           const response = await entry.send(
             POLICY_REPORT_PATH,
             report(headers),
           );
+
           expect(response.headers.get("x-middleware-next"), label).toBe("1");
           expect(forwarded(response, "cookie"), label).toBe("consent=yes");
           expect(state.sessionReads, label).toBe(0);
@@ -347,11 +373,18 @@ describe.each(["off", "on"] as const)(
           { referer: "https://elsewhere.example.test/x", cookie: COOKIES },
         ] as Record<string, string>[]) {
           state.sessionReads = 0;
+
+          const response = await entry.send(
+            POLICY_REPORT_PATH,
+            report(headers),
+          );
+
           await expectEmptyRefusal(
-            await entry.send(POLICY_REPORT_PATH, report(headers)),
+            response,
             403,
             `${mode} ${entry.label} ${JSON.stringify(headers)}`,
           );
+          expect(response.headers.get("location"), entry.label).toBeNull();
         }
       }
     });
@@ -361,10 +394,12 @@ describe.each(["off", "on"] as const)(
         for (const method of ["GET", "HEAD", "PUT", "DELETE"]) {
           state.sessionReads = 0;
           const label = `${mode} ${entry.label} ${method}`;
+
           const response = await entry.send(
             POLICY_REPORT_PATH,
             report({ origin: entry.own, cookie: COOKIES }, method),
           );
+
           await expectEmptyRefusal(response, 405, label);
           expect(response.headers.get("allow"), label).toBe("POST");
         }
@@ -379,18 +414,22 @@ describe.each(["off", "on"] as const)(
           "multipart/form-data; boundary=x",
         ]) {
           state.sessionReads = 0;
+
+          const response = await entry.send(
+            POLICY_REPORT_PATH,
+            report({
+              origin: entry.own,
+              cookie: COOKIES,
+              "content-type": type,
+            }),
+          );
+
           await expectEmptyRefusal(
-            await entry.send(
-              POLICY_REPORT_PATH,
-              report({
-                origin: entry.own,
-                cookie: COOKIES,
-                "content-type": type,
-              }),
-            ),
+            response,
             415,
             `${mode} ${entry.label} ${type}`,
           );
+          expect(response.headers.get("location"), entry.label).toBeNull();
         }
       }
     });
@@ -404,6 +443,7 @@ describe.each(["off", "on"] as const)(
           "/api/CSP-report",
         ]) {
           const label = `${mode} ${host} ${path}`;
+
           const response = await donor.proxy(
             donorRequest(
               host,
@@ -411,6 +451,7 @@ describe.each(["off", "on"] as const)(
               report({ origin: `http://${host}`, cookie: COOKIES }),
             ),
           );
+
           expect(response.headers.get("x-middleware-next"), label).toBeNull();
           expect(response.status, label).toBeGreaterThanOrEqual(400);
         }
@@ -424,14 +465,17 @@ describe.each(["off", "on"] as const)(
           [400, failingBody],
         ] as const) {
           const label = `${mode} ${entry.label} ${status}`;
+
           const passed = await entry.send(
             POLICY_REPORT_PATH,
             report({ origin: entry.own, cookie: COOKIES }, "POST", body()),
           );
+
           expectPassedOnAnonymously(passed, label);
           const handed = forwardedHeaders(passed);
           expect(handed.get("content-type"), label).toBe(LEGACY.type);
           expect(handed.get("cookie"), label).toBe("consent=yes");
+
           const answered = await routes[entry.app].POST(
             new Request(`${entry.own}${POLICY_REPORT_PATH}`, {
               method: "POST",
@@ -440,9 +484,10 @@ describe.each(["off", "on"] as const)(
               duplex: "half",
             } as RequestInit),
           );
+
           expect(answered.status, label).toBe(status);
           expect(answered.headers.get("cache-control"), label).toBe("no-store");
-          expect(await answered.text(), label).toBe("");
+          await expect(answered.text(), label).resolves.toBe("");
         }
       }
     });
@@ -461,20 +506,25 @@ describe.each(["off", "on"] as const)(
     ] as const)(
       "%s passes a same-origin report of either kind on, signed in, with its session cookies dropped",
       async (app, host) => {
-        if (mode === "on" && app !== "donor") return;
+        if (mode === "on" && app !== "donor") {
+          return;
+        }
+
         const proxy = { donor, admin, missionary }[app].proxy;
+
         for (const kind of [LEGACY, BATCH]) {
           state.sessionReads = 0;
-          expectPassedOnAnonymously(
-            await proxy(
-              donorRequest(
-                host,
-                "/api/csp-report",
-                reportInit(`http://${host}`, kind),
-              ),
+
+          const response = await proxy(
+            donorRequest(
+              host,
+              "/api/csp-report",
+              reportInit(`http://${host}`, kind),
             ),
-            `${mode} ${app} ${kind.type}`,
           );
+
+          expectPassedOnAnonymously(response, `${mode} ${app} ${kind.type}`);
+          expect(response.headers.get("x-middleware-rewrite"), app).toBeNull();
         }
       },
     );
@@ -488,6 +538,7 @@ describe.each(["off", "on"] as const)(
         const response = await donor.proxy(
           donorRequest(FRONT, "/api/csp-report", init),
         );
+
         expect(response.status, JSON.stringify(init.headers)).toBe(403);
         expect(state.sessionReads).toBe(0);
       }
@@ -503,6 +554,7 @@ describe.each(["off", "on"] as const)(
           const response = await donor.proxy(
             donorRequest(FRONT, path, reportInit(`http://${FRONT}`, kind)),
           );
+
           expect(response.status, `${path} ${kind.type}`).toBe(415);
         }
       }
@@ -512,6 +564,7 @@ describe.each(["off", "on"] as const)(
       for (const kind of [LEGACY, BATCH]) {
         state.lookups = [];
         state.sessionReads = 0;
+
         const response = await donor.proxy(
           donorRequest(
             ACTIVE,
@@ -519,10 +572,13 @@ describe.each(["off", "on"] as const)(
             reportInit(`http://${ACTIVE}`, kind),
           ),
         );
+
         expectPassedOnAnonymously(response, `${mode} ${ACTIVE} ${kind.type}`);
         expect(state.lookups).toEqual([ACTIVE]);
       }
+
       state.lookups = [];
+
       const refused = await donor.proxy(
         donorRequest(
           UNKNOWN,
@@ -530,13 +586,17 @@ describe.each(["off", "on"] as const)(
           reportInit(`http://${UNKNOWN}`, LEGACY),
         ),
       );
+
       expect(refused.status).toBe(404);
       expect(refused.headers.get("x-middleware-next")).toBeNull();
       expect(state.sessionReads).toBe(0);
     });
 
     it("Mission Control keeps a report behind a tenant address to the address rules", async () => {
-      if (mode === "on") return;
+      if (mode === "on") {
+        return;
+      }
+
       const response = await admin.proxy(
         donorRequest(
           ADMIN,
@@ -544,6 +604,7 @@ describe.each(["off", "on"] as const)(
           reportInit(`http://${ADMIN}`, LEGACY),
         ),
       );
+
       expect(response.status).toBe(404);
       expect(response.headers.get("x-middleware-next")).toBeNull();
       expect(state.sessionReads).toBe(0);
@@ -563,6 +624,7 @@ describe("routing on: the dashboards behind the front", () => {
       const key = "k".repeat(32);
       vi.stubEnv("FRONT_STAMP_KEY", key);
       const proxy = { admin, missionary }[app].proxy;
+
       for (const kind of [LEGACY, BATCH]) {
         state.sessionReads = 0;
         expectPassedOnAnonymously(
@@ -570,6 +632,7 @@ describe("routing on: the dashboards behind the front", () => {
           `${app} ${kind.type}`,
         );
       }
+
       const unstamped = await proxy(
         donorRequest(
           host,
@@ -577,6 +640,7 @@ describe("routing on: the dashboards behind the front", () => {
           reportInit(`http://${host}`, LEGACY),
         ),
       );
+
       expect(unstamped.headers.get("x-middleware-next")).toBeNull();
       expect(unstamped.status).toBeGreaterThanOrEqual(400);
       expect(state.sessionReads).toBe(0);
@@ -586,8 +650,10 @@ describe("routing on: the dashboards behind the front", () => {
   it("the operations address passes the operator pages' own reports on, from its own origin only", async () => {
     vi.stubEnv("FRONT_STAMP_KEY", "k".repeat(32));
     vi.stubEnv("OPERATIONS_NAMES", OPERATIONS);
+
     for (const kind of [LEGACY, BATCH]) {
       state.sessionReads = 0;
+
       const response = await admin.proxy(
         donorRequest(
           OPERATIONS,
@@ -595,10 +661,12 @@ describe("routing on: the dashboards behind the front", () => {
           reportInit(`http://${OPERATIONS}`, kind),
         ),
       );
+
       expect(response.headers.get("x-middleware-next"), kind.type).toBe("1");
       expect(forwarded(response, "cookie"), kind.type).toBe("consent=yes");
       expect(state.sessionReads, kind.type).toBe(0);
     }
+
     const foreign = await admin.proxy(
       donorRequest(
         OPERATIONS,
@@ -606,7 +674,9 @@ describe("routing on: the dashboards behind the front", () => {
         reportInit("https://elsewhere.example.test", LEGACY),
       ),
     );
+
     expect(foreign.status).toBe(403);
+
     const otherPath = await admin.proxy(
       donorRequest(
         OPERATIONS,
@@ -614,6 +684,7 @@ describe("routing on: the dashboards behind the front", () => {
         reportInit(`http://${OPERATIONS}`, LEGACY),
       ),
     );
+
     expect(otherPath.headers.get("x-middleware-next")).toBeNull();
   });
 });

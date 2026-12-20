@@ -1,4 +1,8 @@
-import { applyCrmViewSettingsPatch } from "@asym/database/types";
+import {
+  applyCrmViewSettingsPatch,
+  rpcArgs,
+  toJson,
+} from "@asym/database/types";
 import { z } from "zod";
 
 import {
@@ -8,13 +12,13 @@ import {
 } from "./row-action";
 import { crmViewSettingsLayerSchema } from "./settings-schema";
 import { ApiHttpError } from "../../../shared/http-errors";
-import { isRecord } from "../../../shared/json-coerce";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   CrmNamedView,
   CrmViewSettingsLayer,
   CrmViewSettingsPatch,
+  Json,
 } from "@asym/database/types";
 
 /**
@@ -60,37 +64,49 @@ const deleteRpcResultSchema = z.object({
 const VIEW_COLUMNS =
   "id, name, is_default, schema_version, pinned_action_id, settings";
 
-function firstRpcValue(data: unknown): unknown {
-  return Array.isArray(data) ? data[0] : data;
+interface RawNamedViewRow {
+  id: string;
+  name: string;
+  is_default: boolean;
+  schema_version: number | null;
+  pinned_action_id: string | null;
+  settings: Json;
 }
 
 function parseNamedViewRpcRow(
-  data: unknown,
+  data: RawNamedViewRow | RawNamedViewRow[] | null,
   message: string,
 ): NamedViewRow | null {
-  const row = firstRpcValue(data);
+  const row = Array.isArray(data) ? data[0] : data;
+
   if (row === null || row === undefined) {
     return null;
   }
+
   const parsed = namedViewRowSchema.safeParse(row);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
   }
+
   return parsed.data;
 }
 
-function isUniqueViolationError(error: unknown): boolean {
-  return isRecord(error) && error.code === "23505";
+function isUniqueViolationError(error: { code?: string } | null): boolean {
+  return error?.code === "23505";
 }
 
-function readDeleteRpcResult(data: unknown): {
+function readDeleteRpcResult(data: Json): {
   deleted: boolean;
   reason: string | null;
 } {
-  const parsed = deleteRpcResultSchema.safeParse(firstRpcValue(data));
+  const candidate = Array.isArray(data) ? data[0] : data;
+  const parsed = deleteRpcResultSchema.safeParse(candidate);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM named view delete result.");
   }
+
   return parsed.data;
 }
 
@@ -139,6 +155,7 @@ export async function listCrmNamedViews(
   }
 
   const parsed = namedViewRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM named view row.");
   }
@@ -155,6 +172,7 @@ export async function createCrmNamedView(
   },
 ): Promise<CrmNamedView> {
   const name = input.name.trim();
+
   if (!name) {
     throw new ApiHttpError(400, "A view name is required.");
   }
@@ -163,19 +181,22 @@ export async function createCrmNamedView(
     input.pinnedActionId === undefined
       ? null
       : normalizeCrmPinnedActionId(input.pinnedActionId);
+
   const settings = applyCrmViewSettingsPatch(null, input.settings ?? {});
+
   const { data, error } = await input.sessionClient.rpc(
     "create_crm_table_named_view",
-    {
+    rpcArgs("create_crm_table_named_view", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_name: name,
       p_is_default: input.isDefault ?? false,
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
       p_pinned_action_id: pinnedActionId,
-      p_settings: settings,
-    },
+      p_settings: toJson(settings),
+    }),
   );
+
   if (isUniqueViolationError(error)) {
     throw new ApiHttpError(409, "A named view with this name already exists.");
   }
@@ -185,6 +206,7 @@ export async function createCrmNamedView(
   }
 
   const row = parseNamedViewRpcRow(data, "Failed to save the named view.");
+
   if (!row) {
     throw new ApiHttpError(500, "Failed to save the named view.");
   }
@@ -203,8 +225,10 @@ export async function updateCrmNamedView(
 ): Promise<CrmNamedView> {
   const nameIsSet = input.name !== undefined;
   let name: string | null = null;
+
   if (input.name !== undefined) {
     name = input.name.trim();
+
     if (!name) {
       throw new ApiHttpError(400, "A view name is required.");
     }
@@ -212,6 +236,7 @@ export async function updateCrmNamedView(
 
   const pinnedActionIdIsSet = input.pinnedActionId !== undefined;
   let pinnedActionId: string | null = null;
+
   if (input.pinnedActionId !== undefined) {
     pinnedActionId = normalizeCrmPinnedActionId(input.pinnedActionId);
   }
@@ -221,7 +246,7 @@ export async function updateCrmNamedView(
 
   const { data, error } = await input.sessionClient.rpc(
     "update_crm_table_named_view",
-    {
+    rpcArgs("update_crm_table_named_view", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_view_id: input.viewId,
@@ -232,9 +257,9 @@ export async function updateCrmNamedView(
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
       p_pinned_action_id: pinnedActionId,
       p_pinned_action_id_is_set: pinnedActionIdIsSet,
-      p_settings: settings,
+      p_settings: settings === null ? null : toJson(settings),
       p_settings_is_set: settingsIsSet,
-    },
+    }),
   );
 
   if (isUniqueViolationError(error)) {
@@ -246,6 +271,7 @@ export async function updateCrmNamedView(
   }
 
   const row = parseNamedViewRpcRow(data, "Invalid CRM named view row.");
+
   if (!row) {
     throw new ApiHttpError(404, "Named view not found.");
   }
@@ -266,12 +292,12 @@ export async function deleteCrmNamedView(
 ): Promise<void> {
   const { data, error } = await input.sessionClient.rpc(
     "delete_crm_table_named_view",
-    {
+    rpcArgs("delete_crm_table_named_view", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_view_id: input.viewId,
       p_next_default_view_id: input.nextDefaultViewId ?? null,
-    },
+    }),
   );
 
   if (error) {
@@ -279,11 +305,13 @@ export async function deleteCrmNamedView(
   }
 
   const result = readDeleteRpcResult(data);
+
   if (!result.deleted) {
     const message =
       result.reason === "next_default_not_found"
         ? "Replacement default view not found."
         : "Named view not found.";
+
     throw new ApiHttpError(404, message);
   }
 }

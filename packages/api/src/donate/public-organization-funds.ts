@@ -27,25 +27,63 @@ export type PublicOrganizationFundsRpc = (
   error: { code?: string; message: string } | null;
 }>;
 
+function exceedsCodePointLength(value: string, maxLength: number): boolean {
+  let count = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const codePoint = value.codePointAt(index);
+
+    if (codePoint !== undefined && codePoint > 0xff_ff) {
+      index += 1;
+    }
+
+    count += 1;
+
+    if (count > maxLength) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function safeText(
   value: string | null | undefined,
   maxLength: number,
 ): string | null {
-  if (!value) return null;
-  if ([...value].length > maxLength) return null;
-  if (value.trim() === "") return null;
-  if (UNSHOWABLE.test(value)) return null;
+  if (!value) {
+    return null;
+  }
+
+  if (exceedsCodePointLength(value, maxLength)) {
+    return null;
+  }
+
+  if (value.trim() === "") {
+    return null;
+  }
+
+  if (UNSHOWABLE.test(value)) {
+    return null;
+  }
+
   return value;
 }
 
 function defaultRpc(): PublicOrganizationFundsRpc | null {
   const client = createAnonymousClient();
-  if (!client) return null;
+
+  if (!client) {
+    return null;
+  }
+
   return async (fn, args, signal) => {
     const request = client.rpc(fn, args);
+
     const { data, error } = await (signal
       ? request.abortSignal(signal)
       : request);
+
     return { data, error };
   };
 }
@@ -56,18 +94,26 @@ export async function listPublicOrganizationFundsForHost(
   signal?: AbortSignal,
 ): Promise<PublicOrganizationFund[]> {
   const trimmedHost = host.trim();
-  if (!trimmedHost) return [];
+
+  if (!trimmedHost) {
+    return [];
+  }
 
   let rpc: PublicOrganizationFundsRpc | null;
+
   try {
     rpc = getRpc();
   } catch {
     return [];
   }
-  if (!rpc) return [];
+
+  if (!rpc) {
+    return [];
+  }
 
   let answer: Awaited<ReturnType<PublicOrganizationFundsRpc>>;
   const args = { p_host: trimmedHost };
+
   try {
     answer = await (signal
       ? rpc("list_public_organization_funds", args, signal)
@@ -81,11 +127,20 @@ export async function listPublicOrganizationFundsForHost(
   }
 
   const results: PublicOrganizationFund[] = [];
+
   for (const item of answer.data) {
     const parsed = rowSchema.safeParse(item);
-    if (!parsed.success) continue;
+
+    if (!parsed.success) {
+      continue;
+    }
+
     const name = safeText(parsed.data.name, 160);
-    if (!name) continue;
+
+    if (!name) {
+      continue;
+    }
+
     const publicNote = safeText(parsed.data.public_note, 500);
     results.push({
       id: parsed.data.id,

@@ -3,7 +3,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   findRuntimeConnectionStrings,
@@ -47,7 +48,11 @@ const listing = {
 
 describe("runtime connection-string check (WP1 exit)", () => {
   it("names every forbidden variable with the environments that hold it, never a value", () => {
-    const found = findRuntimeConnectionStrings({ project: "admin", listing });
+    const found: unknown = findRuntimeConnectionStrings({
+      project: "admin",
+      listing,
+    });
+
     expect(found).toEqual([
       { project: "admin", key: "POSTGRES_URL", environments: ["development"] },
       {
@@ -68,11 +73,11 @@ describe("runtime connection-string check (WP1 exit)", () => {
   });
 
   it("does not flag PAYLOAD_DATABASE_URI, which holds the cms_runtime login", () => {
-    expect(
-      findRuntimeConnectionStrings({ project: "admin", listing }).map(
-        (row) => row.key,
-      ),
-    ).not.toContain("PAYLOAD_DATABASE_URI");
+    const found = z
+      .array(z.object({ key: z.string() }))
+      .parse(findRuntimeConnectionStrings({ project: "admin", listing }));
+
+    expect(found.map((row) => row.key)).not.toContain("PAYLOAD_DATABASE_URI");
   });
 
   it("reads each project's and the team's shared variables through the Vercel API, names only", () => {
@@ -84,10 +89,12 @@ describe("runtime connection-string check (WP1 exit)", () => {
           })
         : JSON.stringify({ envs: [] }),
     );
+
     const result = readRuntimeConnectionStrings({
       scope: "asymmetric-al",
       run,
     });
+
     expect(result).toEqual([]);
     expect(run.mock.calls).toEqual([
       [
@@ -117,6 +124,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
     const [adminId, donorId, missionaryId] = EXPECTED_PROJECTS.map(
       (project) => project.projectId,
     );
+
     const run = vi.fn((_command: string, args: string[]) => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
@@ -161,6 +169,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
           pagination: { count: 5, next: null, prev: null },
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
@@ -201,16 +210,21 @@ describe("runtime connection-string check (WP1 exit)", () => {
   });
 
   it("paginates team shared variables and fails closed on unreadable shared listings", () => {
-    const missionaryId = EXPECTED_PROJECTS.find(
+    const missionary = EXPECTED_PROJECTS.find(
       (project) => project.key === "missionary",
-    )!.projectId;
+    );
+
+    assert.isDefined(missionary);
+    const missionaryId = missionary.projectId;
+
     const run = vi.fn((_command: string, args: string[]) => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
+
       if (args[1] === "/v1/env?until=1700000000000") {
         return JSON.stringify({
           data: [
@@ -222,9 +236,10 @@ describe("runtime connection-string check (WP1 exit)", () => {
               type: "sensitive",
             },
           ],
-          pagination: { count: 1, next: null, prev: 1700000000000 },
+          pagination: { count: 1, next: null, prev: 1_700_000_000_000 },
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
@@ -232,6 +247,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       scope: "asymmetric-al",
       run,
     });
+
     expect(found).toEqual([
       {
         scope: "team-shared",
@@ -247,12 +263,13 @@ describe("runtime connection-string check (WP1 exit)", () => {
         ? JSON.stringify({ error: { code: "forbidden" } })
         : JSON.stringify({ envs: [] }),
     );
-    expect(() =>
+
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: badSharedRun,
-      }),
-    ).toThrow(/shared variable list/);
+      });
+    }).toThrow(/shared variable list/);
   });
 
   it("fails closed when shared variable pagination repeats a cursor or exceeds the page bound", () => {
@@ -260,80 +277,90 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1]?.startsWith("/v1/env")) {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: repeatedCursorRun,
-      }),
-    ).toThrow(/repeated cursor|did not advance/i);
+      });
+    }).toThrow(/repeated cursor|did not advance/i);
 
     const cyclicCursorRun = vi.fn((_command: string, args: string[]) => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
+
       if (args[1] === "/v1/env?until=1700000000000") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1699999990000, prev: null },
+          pagination: { count: 20, next: 1_699_999_990_000, prev: null },
         });
       }
+
       if (args[1] === "/v1/env?until=1699999990000") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: cyclicCursorRun,
-      }),
-    ).toThrow(/repeated cursor|did not advance/i);
+      });
+    }).toThrow(/repeated cursor|did not advance/i);
 
-    let counter = 1700000000000;
+    let counter = 1_700_000_000_000;
     let sharedCalls = 0;
+
     const unboundedRun = vi.fn((_command: string, args: string[]) => {
       if (args[1]?.startsWith("/v1/env")) {
         sharedCalls += 1;
+
         if (sharedCalls > 100) {
           throw Object.assign(new Error("fixture shared request 101 guard"), {
             code: "FIXTURE_SHARED_PAGE_101",
           });
         }
+
         counter -= 1;
+
         return JSON.stringify({
           data: [],
           pagination: { count: 20, next: counter, prev: null },
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
-    expect(() =>
+    expect(() => {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
         run: unboundedRun,
-      }),
-    ).toThrow(/exceeded 100 pages/i);
+      });
+    }).toThrow(/exceeded 100 pages/i);
     expect(sharedCalls).toBe(100);
   });
 
   it("drops value and decrypted fields from parsed pages and withholds CLI stdout/stderr on failure", () => {
-    const adminId = EXPECTED_PROJECTS.find(
-      (project) => project.key === "admin",
-    )!.projectId;
+    const admin = EXPECTED_PROJECTS.find((project) => project.key === "admin");
+    assert.isDefined(admin);
+    const adminId = admin.projectId;
+
     const rawValueMarker = "SECRET_RAW_VALUE_9f8e7d";
     const decryptedMarker = "SECRET_DECRYPTED_VALUE_6c5b4a";
 
@@ -348,6 +375,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       decrypted: decryptedMarker,
       comment: "extra-field",
     });
+
     expect(projected).toEqual({
       id: "env_shared_1",
       key: "SUPABASE_DB_URL",
@@ -388,6 +416,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
           pagination: { count: 2, next: null, prev: null },
         });
       }
+
       return JSON.stringify({
         envs: [
           {
@@ -407,6 +436,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       scope: "asymmetric-al",
       run: runWithSecrets,
     });
+
     const serialized = JSON.stringify(found);
     const report = formatRuntimeConnectionStrings(found);
     expect(serialized).not.toContain(rawValueMarker);
@@ -428,16 +458,19 @@ describe("runtime connection-string check (WP1 exit)", () => {
               decrypted: decryptedMarker,
             },
           ],
-          pagination: { count: 1, next: 1700000000000, prev: null },
+          pagination: { count: 1, next: 1_700_000_000_000, prev: null },
         });
       }
+
       if (args[1] === "/v1/env?until=1700000000000") {
         return "not-json";
       }
+
       return JSON.stringify({ envs: [] });
     });
 
     let pageError: unknown;
+
     try {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
@@ -446,16 +479,19 @@ describe("runtime connection-string check (WP1 exit)", () => {
     } catch (error) {
       pageError = error;
     }
+
     expect(pageError).toBeInstanceOf(Error);
     expect(String(pageError)).not.toContain(rawValueMarker);
     expect(String(pageError)).not.toContain(decryptedMarker);
 
     const stderrMarker = "STDERR_SECRET_TOKEN_MARKER_123";
     const stdoutMarker = "STDOUT_SECRET_BODY_MARKER_456";
+
     const failingRun = vi.fn(() => {
       const error = new Error(
         `Command failed: vercel api /v10/projects/admin/env\n${stderrMarker}`,
       ) as Error & { status?: number; stderr?: string; stdout?: string };
+
       error.status = 2;
       error.stderr = stderrMarker;
       error.stdout = stdoutMarker;
@@ -463,6 +499,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
     });
 
     let cliError: unknown;
+
     try {
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
@@ -471,8 +508,9 @@ describe("runtime connection-string check (WP1 exit)", () => {
     } catch (error) {
       cliError = error;
     }
-    expect(cliError).toBeInstanceOf(Error);
-    const cliErrorMessage = (cliError as Error).message;
+
+    assert.instanceOf(cliError, Error);
+    const cliErrorMessage = cliError.message;
     expect(cliErrorMessage).toContain("exit code 2");
     expect(cliErrorMessage).not.toContain(stderrMarker);
     expect(cliErrorMessage).not.toContain(stdoutMarker);
@@ -480,6 +518,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
     expect(JSON.stringify(cliError)).not.toContain(stdoutMarker);
 
     const dir = mkdtempSync(path.join(os.tmpdir(), "runtime-conn-cli-"));
+
     try {
       const fakeVercelScript = path.join(dir, "fake-vercel.mjs");
       writeFileSync(
@@ -488,20 +527,21 @@ describe("runtime connection-string check (WP1 exit)", () => {
 process.stderr.write(${JSON.stringify(stderrMarker)} + "\\n");
 process.exit(7);
 `,
-        "utf8",
+        "utf-8",
       );
+
       if (process.platform === "win32") {
         writeFileSync(
           path.join(dir, "vercel.cmd"),
           `@echo off\r\n"${process.execPath}" "${fakeVercelScript}" %*\r\n`,
-          "utf8",
+          "utf-8",
         );
       } else {
         const fakeVercel = path.join(dir, "vercel");
         writeFileSync(
           fakeVercel,
           `#!/usr/bin/env sh\nexec "${process.execPath}" "${fakeVercelScript}" "$@"\n`,
-          "utf8",
+          "utf-8",
         );
         chmodSync(fakeVercel, 0o755);
       }
@@ -510,13 +550,14 @@ process.exit(7);
         process.execPath,
         [path.resolve("scripts/verify/runtime-connection-strings.mjs")],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             ...process.env,
             PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
           },
         },
       );
+
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("exit code 7");
       expect(result.stderr).not.toContain(stderrMarker);
@@ -529,11 +570,11 @@ process.exit(7);
   });
 
   it("requires explicit pagination.next === null to finish shared-variable scan and prints a BLOCKED verdict on refusal", () => {
-    const adminId = EXPECTED_PROJECTS.find(
-      (project) => project.key === "admin",
-    )!.projectId;
+    const admin = EXPECTED_PROJECTS.find((project) => project.key === "admin");
+    assert.isDefined(admin);
+    const adminId = admin.projectId;
 
-    const badBodies: Array<[string, unknown]> = [
+    const badBodies: [string, unknown][] = [
       ["missing pagination", { data: [] }],
       ["pagination without next", { data: [], pagination: { count: 0 } }],
       ["empty string next", { data: [], pagination: { count: 0, next: "" } }],
@@ -547,14 +588,13 @@ process.exit(7);
           ? JSON.stringify(body)
           : JSON.stringify({ envs: [] }),
       );
-      expect(
-        () =>
-          readRuntimeConnectionStrings({
-            scope: "asymmetric-al",
-            run,
-          }),
-        label,
-      ).toThrow(/pagination|shared variable list/i);
+
+      expect(() => {
+        readRuntimeConnectionStrings({
+          scope: "asymmetric-al",
+          run,
+        });
+      }, label).toThrow(/pagination|shared variable list/i);
     }
 
     expect(
@@ -590,15 +630,21 @@ process.exit(7);
               projectId: [adminId],
             },
           ],
-          pagination: { count: 1, prev: 1700000000000, next: 1700000000000 },
+          pagination: {
+            count: 1,
+            prev: 1_700_000_000_000,
+            next: 1_700_000_000_000,
+          },
         });
       }
+
       if (args[1] === "/v1/env?until=1700000000000") {
         return JSON.stringify({
           data: [],
           pagination: { count: 0, prev: null, next: null },
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
@@ -620,6 +666,7 @@ process.exit(7);
     const secretStderr = "SECRET_CLI_STDERR_MARKER_R1";
     const logs: string[] = [];
     const errors: string[] = [];
+
     const exitCode = main({
       scope: "asymmetric-al",
       run: () => {
@@ -627,21 +674,31 @@ process.exit(7);
           status?: number;
           stderr?: string;
         };
+
         error.status = 3;
         error.stderr = secretStderr;
         throw error;
       },
-      log: (line: string) => logs.push(line),
-      logError: (line: string) => errors.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
+      logError: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(exitCode).toBe(1);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/^runtime-connection-strings: /);
-    const sanitizedMessage = errors[0]!.replace(
+
+    const error1 = errors[0];
+    assert.isDefined(error1);
+
+    const sanitizedMessage = error1.replace(
       /^runtime-connection-strings: /,
       "",
     );
+
     expect(sanitizedMessage).toContain("exit code 3");
     expect(sanitizedMessage).not.toContain(secretStderr);
     expect(logs.at(-1)).toBe(
@@ -652,7 +709,8 @@ process.exit(7);
 
   it("fails closed when a shared or project variable entry has no non-empty string key", () => {
     const secretMarker = "SECRET_UNREADABLE_ENTRY_VALUE_F1";
-    const badEntries: Array<[string, unknown]> = [
+
+    const badEntries: [string, unknown][] = [
       ["null entry", null],
       ["missing key", { id: "env_missing_key", value: secretMarker }],
       ["empty key", { id: "env_empty_key", key: "", value: secretMarker }],
@@ -668,7 +726,9 @@ process.exit(7);
             })
           : JSON.stringify({ envs: [] }),
       );
+
       let sharedErr: unknown;
+
       try {
         readRuntimeConnectionStrings({
           scope: "asymmetric-al",
@@ -677,8 +737,9 @@ process.exit(7);
       } catch (error) {
         sharedErr = error;
       }
-      expect(sharedErr, `shared: ${label}`).toBeInstanceOf(Error);
-      expect((sharedErr as Error).message, `shared: ${label}`).toMatch(
+
+      assert.instanceOf(sharedErr, Error, `shared: ${label}`);
+      expect(sharedErr.message, `shared: ${label}`).toMatch(
         /unreadable variable entry/i,
       );
       expect(String(sharedErr), `shared: ${label}`).not.toContain(secretMarker);
@@ -691,7 +752,9 @@ process.exit(7);
             })
           : JSON.stringify({ envs: [badEntry] }),
       );
+
       let projectErr: unknown;
+
       try {
         readRuntimeConnectionStrings({
           scope: "asymmetric-al",
@@ -700,8 +763,9 @@ process.exit(7);
       } catch (error) {
         projectErr = error;
       }
-      expect(projectErr, `project: ${label}`).toBeInstanceOf(Error);
-      expect((projectErr as Error).message, `project: ${label}`).toMatch(
+
+      assert.instanceOf(projectErr, Error, `project: ${label}`);
+      expect(projectErr.message, `project: ${label}`).toMatch(
         /unreadable variable entry/i,
       );
       expect(String(projectErr), `project: ${label}`).not.toContain(
@@ -717,6 +781,7 @@ process.exit(7);
           })
         : JSON.stringify({ envs: [] }),
     );
+
     expect(
       readRuntimeConnectionStrings({
         scope: "asymmetric-al",
@@ -731,7 +796,7 @@ process.exit(7);
       pagination: { count: 0, prev: null, next: null },
     });
 
-    const failingProjectBodies: Array<[string, unknown, RegExp]> = [
+    const failingProjectBodies: [string, unknown, RegExp][] = [
       [
         "hiddenProductionEnvCount > 0",
         { envs: [], hiddenProductionEnvCount: 2 },
@@ -746,7 +811,7 @@ process.exit(7);
         "non-null pagination.next",
         {
           envs: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         },
         /truncated project variables for admin.*pagination\.next/i,
       ],
@@ -813,19 +878,18 @@ process.exit(7);
       const run = vi.fn((_command: string, args: string[]) =>
         args[1]?.startsWith("/v1/env") ? cleanShared : JSON.stringify(body),
       );
+
       expect
-        .soft(
-          () =>
-            readRuntimeConnectionStrings({
-              scope: "asymmetric-al",
-              run,
-            }),
-          label,
-        )
+        .soft(() => {
+          readRuntimeConnectionStrings({
+            scope: "asymmetric-al",
+            run,
+          });
+        }, label)
         .toThrow(expectedPattern);
     }
 
-    const completeProjectBodies: Array<[string, unknown]> = [
+    const completeProjectBodies: [string, unknown][] = [
       [
         "live shape with entries, hiddenProductionEnvCount 0, no pagination",
         {
@@ -862,7 +926,7 @@ process.exit(7);
               target: ["production"],
             },
           ],
-          pagination: { count: 1, next: null, prev: 1700000000000 },
+          pagination: { count: 1, next: null, prev: 1_700_000_000_000 },
         },
       ],
     ];
@@ -871,6 +935,7 @@ process.exit(7);
       const run = vi.fn((_command: string, args: string[]) =>
         args[1]?.startsWith("/v1/env") ? cleanShared : JSON.stringify(body),
       );
+
       expect(
         readRuntimeConnectionStrings({
           scope: "asymmetric-al",
@@ -885,6 +950,7 @@ process.exit(7);
     const [adminId, donorId, missionaryId] = EXPECTED_PROJECTS.map(
       (project) => project.projectId,
     );
+
     const run = vi.fn((_command: string, args: string[]) => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
@@ -907,6 +973,7 @@ process.exit(7);
           pagination: { count: 2, next: null, prev: null },
         });
       }
+
       if (args[1] === "/v10/projects/admin/env") {
         return JSON.stringify({
           envs: [
@@ -918,6 +985,7 @@ process.exit(7);
           ],
         });
       }
+
       return JSON.stringify({ envs: [] });
     });
 
@@ -925,12 +993,14 @@ process.exit(7);
       scope: "asymmetric-al",
       run,
     });
+
     const report = formatRuntimeConnectionStrings(found);
     const lines = report.split("\n");
 
     const sharedDonorLine = lines.find((line) =>
       line.includes("`POSTGRES_URL`"),
     );
+
     expect(sharedDonorLine).toBe(
       "- team asymmetric-al (shared; projects: donor): `POSTGRES_URL` in preview, development (unlink it from donor; only the release job migrates)",
     );
@@ -939,6 +1009,7 @@ process.exit(7);
     const sharedAllLine = lines.find((line) =>
       line.includes("`SUPABASE_DB_URL`"),
     );
+
     expect(sharedAllLine).toBe(
       "- team asymmetric-al (shared; projects: admin, donor, missionary): `SUPABASE_DB_URL` in production (unlink it from admin, donor, missionary; only the release job migrates)",
     );

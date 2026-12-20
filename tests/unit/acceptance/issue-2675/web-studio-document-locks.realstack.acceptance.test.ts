@@ -26,74 +26,82 @@
  * job carries Payload's migrations: skips without it, except in that job,
  * where it fails. Its documents have fresh slugs and are deleted afterwards.
  */
+import { z } from "zod";
+import { isObjectValue } from "../../../../packages/auth/guards";
+import type {
+  ServiceWrite,
+  PrincipalLinkRow,
+} from "../../../../apps/admin/src/cms/ports/service-port";
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readRow, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { OVERRIDE_LOCK_WRITE_MESSAGE } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 type Doc = { id: string };
-type LockRow = Doc & {
-  user?: { value?: Doc | string | number };
-  document?: { relationTo?: string; value?: Doc | string | number };
+
+type PayloadModule =
+  typeof import("../../../../apps/admin/node_modules/payload/dist/index.js");
+
+type Editor = Pick<PrincipalLinkRow, "id"> & {
+  collection: "principal-links";
+  tenantId: string;
+  assignmentId: string;
+  staffRole: "development";
+  isTenantAdmin: boolean;
 };
-type PayloadLike = {
-  create(options: Record<string, unknown>): Promise<Doc>;
-  delete(options: Record<string, unknown>): Promise<unknown>;
-  find(options: Record<string, unknown>): Promise<{ docs: LockRow[] }>;
-  update(options: Record<string, unknown>): Promise<unknown>;
-  collections: Record<string, unknown>;
-  destroy(): Promise<void>;
-};
-type RouteHandler = (request: Request, args: unknown) => Promise<Response>;
+
+type FormStateHandler =
+  (typeof import("../../../../apps/admin/src/cms/web-studio-server-functions").webStudioServerFunctions)["form-state"];
+
+type RouteHandler = (
+  request: Request,
+  args: { params: Promise<{ slug: string[] }> },
+) => Promise<Response>;
 
 const LOCKS = "payload-locked-documents";
 const ORIGIN = "https://admin.example.org";
 
 const idOf = (value: unknown) =>
-  value && typeof value === "object" && "id" in value
-    ? String((value as Doc).id)
-    : String(value);
+  isObjectValue(value) && "id" in value ? String(value.id) : String(value);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 document locks stay inside the organization (real stack; D-18: WP6 part 2b signs Web Studio in as principal-links, keys tenants by UUID and puts every menu on a Site presentation)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const stamp = randomUUID().slice(0, 8);
-    let payload: PayloadLike;
-    let webStudioFormState: (args: Record<string, unknown>) => Promise<unknown>;
-    let createPayloadRequest: (
-      options: Record<string, unknown>,
-    ) => Promise<unknown>;
-    const created: Array<[string, Doc]> = [];
-    let user: Record<string, unknown>;
+    let payload: Awaited<ReturnType<PayloadModule["getPayload"]>>;
+    let webStudioFormState: FormStateHandler;
+    let createPayloadRequest: PayloadModule["createPayloadRequest"];
+
+    const created: [ServiceWrite["collection"], Doc][] = [];
+    let user: Editor;
     let documentOfB: Doc;
     // Round 2: two editors of A, an editor of B, and a document of A.
-    let editorA1: Record<string, unknown>;
-    let editorA2: Record<string, unknown>;
-    let editorB: Record<string, unknown>;
+    let editorA1: Editor;
+    let editorA2: Editor;
+    let editorB: Editor;
     // Round 3 (CR6): an administrator whose selected organization is A.
-    let adminOfA: Record<string, unknown>;
+    let adminOfA: Editor;
     let documentOfA: Doc;
-    let rest: Record<string, RouteHandler>;
-    let createE2EAuthCookieValue: (session: unknown) => Promise<string>;
+    let rest: Record<"GET" | "POST" | "PATCH" | "DELETE", RouteHandler>;
+    let createE2EAuthCookieValue: typeof import("../../../../packages/auth/e2e-auth").createE2EAuthCookieValue;
     let e2eCookieName: string;
+
     let webStudioTenantCookie: (selection: {
       tenantId: string;
       assignmentId: string;
     }) => Promise<{ name: string; value: string }>;
+
     let service: typeof import("../../../../apps/admin/src/cms/ports/service-port");
     const HOME = { label: "Home", href: "https://example.org/" };
 
@@ -112,49 +120,56 @@ describe.skipIf(!ADMIN_URL)(
         process.env.PAYLOAD_SECRET || "realstack-payload-secret",
       );
       await db.connect();
+
       const payloadModule =
-        (await import("../../../../apps/admin/node_modules/payload/dist/index.js")) as unknown as {
-          getPayload: (options: {
-            config: unknown;
-            importMap: unknown;
-          }) => Promise<PayloadLike>;
-          createPayloadRequest: typeof createPayloadRequest;
-        };
+        await import("../../../../apps/admin/node_modules/payload/dist/index.js");
+
       ({ createPayloadRequest } = payloadModule);
+
       // The form-state function the Payload layout dispatches.
       const { webStudioServerFunctions } =
         await import("../../../../apps/admin/src/cms/web-studio-server-functions");
-      webStudioFormState = webStudioServerFunctions["form-state"] as never;
+
+      webStudioFormState = webStudioServerFunctions["form-state"];
+
       const { default: config } =
         await import("../../../../apps/admin/payload.config");
+
       // The navigation form renders no custom component, so an empty import
       // map serves; the full one pulls Payload's stylesheets into Node.
       payload = await payloadModule.getPayload({ config, importMap: {} });
 
       service =
         await import("../../../../apps/admin/src/cms/ports/service-port");
-      const store = payload as never;
+
       const make = async (
-        collection: string,
-        data: Record<string, unknown>,
+        collection: ServiceWrite["collection"],
+        data: ServiceWrite["data"],
       ) => {
-        const doc = (await service.serviceCreate(store, {
-          collection: collection as never,
+        const doc = await service.serviceCreate(payload, {
+          collection,
           data,
-        })) as unknown as Doc;
+        });
+
         created.push([collection, doc]);
+
         return doc;
       };
+
       const tenantA = randomUUID();
       const tenantB = randomUUID();
+
       const presentation = async (tenantId: string) => {
-        const doc = (await service.createSitePresentation(store, {
+        const doc = await service.createSitePresentation(payload, {
           siteId: randomUUID(),
           tenantId,
-        })) as unknown as Doc;
+        });
+
         created.push(["site-presentations", doc]);
+
         return doc;
       };
+
       const siteA = await presentation(tenantA);
       const siteB = await presentation(tenantB);
       documentOfB = await make("navigation", {
@@ -163,16 +178,19 @@ describe.skipIf(!ADMIN_URL)(
         label: `Locks ${stamp}`,
         items: [HOME],
       });
+
       const signedIn = async (
         key: string,
         tenantId: string,
         isTenantAdmin = false,
-      ) => {
-        const row = (await service.ensurePrincipalLink(store, {
+      ): Promise<Editor> => {
+        const row = await service.ensurePrincipalLink(payload, {
           userId: randomUUID(),
           email: `locks-${key}-${stamp}@example.org`,
-        })) as unknown as Doc;
+        });
+
         created.push(["principal-links", row]);
+
         return {
           ...row,
           collection: "principal-links",
@@ -182,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
           isTenantAdmin,
         };
       };
+
       user = await signedIn("first", tenantA);
 
       documentOfA = await make("navigation", {
@@ -196,10 +215,10 @@ describe.skipIf(!ADMIN_URL)(
       adminOfA = await signedIn("admin", tenantA, true);
 
       rest =
-        (await import("../../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route")) as never;
+        await import("../../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
       const e2e = await import("../../../../packages/auth/e2e-auth");
-      createE2EAuthCookieValue = e2e.createE2EAuthCookieValue as never;
-      e2eCookieName = e2e.E2E_AUTH_COOKIE_NAME;
+      createE2EAuthCookieValue = e2e.createE2EAuthCookieValue;
+      e2eCookieName = readText(e2e.e2eAuthCookieNamesToRead(null)[0]);
       ({ webStudioTenantCookie } =
         await import("../../../../apps/admin/src/cms/web-studio-tenant-cookie"));
     }, 120_000);
@@ -211,14 +230,16 @@ describe.skipIf(!ADMIN_URL)(
           [[documentOfB?.id ?? randomUUID(), documentOfA?.id ?? randomUUID()]],
         )
         .catch(() => undefined);
+
       for (const [collection, doc] of created.reverse()) {
         await service
-          ?.serviceDelete(payload as never, {
-            collection: collection as never,
+          ?.serviceDelete(payload, {
+            collection,
             id: doc.id,
           })
           .catch(() => undefined);
       }
+
       await payload?.destroy().catch(() => undefined);
       await db.end();
       vi.unstubAllEnvs();
@@ -226,12 +247,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const locksOnDocumentOfB = async () =>
       Number(
-        (
-          await db.query(
-            "select count(*) from cms.payload_locked_documents_rels where navigation_id = $1",
-            [documentOfB.id],
-          )
-        ).rows[0].count,
+        readRow(
+          (
+            await db.query(
+              "select count(*) from cms.payload_locked_documents_rels where navigation_id = $1",
+              [documentOfB.id],
+            )
+          ).rows[0],
+        ).count,
       );
 
     it("the form-state server function writes no lock row for the other organization's document", async () => {
@@ -239,9 +262,14 @@ describe.skipIf(!ADMIN_URL)(
         payload,
         req: { headers: new Headers(), user },
       });
+
       await webStudioFormState({
         req,
         user,
+        importMap: {},
+        cookies: new Map(),
+        permissions: {},
+        docPermissions: undefined,
         collectionSlug: "navigation",
         id: documentOfB.id,
         schemaPath: "navigation",
@@ -251,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
         returnLockStatus: true,
         updateLastEdited: true,
       });
-      expect(await locksOnDocumentOfB()).toBe(0);
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
     });
 
     it("the lock collection refuses a create through the API, as REST and GraphQL make it", async () => {
@@ -259,6 +287,7 @@ describe.skipIf(!ADMIN_URL)(
         payload,
         req: { headers: new Headers(), user },
       });
+
       const attempt = await payload
         .create({
           collection: "payload-locked-documents",
@@ -270,11 +299,10 @@ describe.skipIf(!ADMIN_URL)(
           req,
           user,
         })
-        .then(
-          () => "created",
-          () => "refused",
-        );
-      expect(await locksOnDocumentOfB()).toBe(0);
+        .then(() => "created")
+        .catch(() => "refused");
+
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
       expect(attempt).toBe("refused");
       // The schema keeps the collection: removing it needs a Payload migration.
       expect(payload.collections["payload-locked-documents"]).toBeDefined();
@@ -285,19 +313,23 @@ describe.skipIf(!ADMIN_URL)(
 
     const locksOn = async (doc: Doc) =>
       (
-        await db.query(
+        await db.query<{ id: string; user_id: string | null }>(
           "select l.id, r.principal_links_id as user_id from cms.payload_locked_documents l join cms.payload_locked_documents_rels d on d.parent_id = l.id and d.navigation_id = $1 left join cms.payload_locked_documents_rels r on r.parent_id = l.id and r.path = 'user' order by l.id",
           [doc.id],
         )
-      ).rows as Array<{ id: string; user_id: string | null }>;
+      ).rows;
 
-    const formStateAs = async (person: Record<string, unknown>, doc: Doc) =>
-      (await webStudioFormState({
+    const formStateAs = async (person: Editor, doc: Doc) =>
+      await webStudioFormState({
         req: await createPayloadRequest({
           payload,
           req: { headers: new Headers(), user: person },
         }),
         user: person,
+        importMap: {},
+        cookies: new Map(),
+        permissions: {},
+        docPermissions: undefined,
         collectionSlug: "navigation",
         id: doc.id,
         schemaPath: "navigation",
@@ -306,10 +338,10 @@ describe.skipIf(!ADMIN_URL)(
         docPreferences: { fields: {} },
         returnLockStatus: true,
         updateLastEdited: true,
-      })) as { lockedState?: { isLocked?: boolean; user?: unknown } };
+      });
 
     /** The lock rows a person finds, as Payload's edit view asks for them. */
-    const locksSeenBy = async (person: Record<string, unknown>, doc: Doc) =>
+    const locksSeenBy = async (person: Editor, doc: Doc) =>
       (
         await payload.find({
           collection: LOCKS,
@@ -323,25 +355,31 @@ describe.skipIf(!ADMIN_URL)(
         })
       ).docs;
 
-    const settled = (attempt: Promise<unknown>) =>
-      attempt.then(
-        () => "done",
-        (error: { name?: string }) => error?.name ?? "refused",
-      );
+    async function settled(attempt: Promise<unknown>) {
+      try {
+        await attempt;
+
+        return "done";
+      } catch (error) {
+        return isObjectValue(error) && "name" in error
+          ? readText(error.name ?? "refused")
+          : "refused";
+      }
+    }
 
     it("an editor's form-state locks a document of their own organization", async () => {
       await formStateAs(editorA1, documentOfA);
       const rows = await locksOn(documentOfA);
       expect(rows).toHaveLength(1);
-      expect(String(rows[0]!.user_id)).toBe(idOf(editorA1.id));
+      expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA1.id));
     });
 
     it("a second editor of the organization sees who holds the lock, and no second lock is written", async () => {
       const result = await formStateAs(editorA2, documentOfA);
       expect(result.lockedState?.isLocked).toBe(true);
       expect(idOf(result.lockedState?.user)).toBe(idOf(editorA1.id));
-      expect(await locksOn(documentOfA)).toHaveLength(1);
-      expect(await locksSeenBy(editorA2, documentOfA)).toHaveLength(1);
+      await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
+      await expect(locksSeenBy(editorA2, documentOfA)).resolves.toHaveLength(1);
     });
 
     it("a save against another person's live lock is refused, as Payload's REST save makes it", async () => {
@@ -355,23 +393,28 @@ describe.skipIf(!ADMIN_URL)(
           user: editorA2,
         }),
       );
+
       expect(outcome).toBe("Locked");
-      const label = (
-        await db.query("select label from cms.navigation where id = $1", [
-          documentOfA.id,
-        ])
-      ).rows[0].label;
+
+      const label = readRow(
+        (
+          await db.query("select label from cms.navigation where id = $1", [
+            documentOfA.id,
+          ])
+        ).rows[0],
+      ).label;
+
       expect(label).toBe(`Locks A ${stamp}`);
     });
 
     it("another organization neither sees, takes over nor releases the lock", async () => {
       const [lock] = await locksOn(documentOfA);
-      expect(await locksSeenBy(editorB, documentOfA)).toEqual([]);
-      expect(
-        await settled(
+      await expect(locksSeenBy(editorB, documentOfA)).resolves.toEqual([]);
+      await expect(
+        settled(
           payload.update({
             collection: LOCKS,
-            id: lock!.id,
+            id: readRequiredRow(lock).id,
             data: {
               user: { relationTo: "principal-links", value: editorB.id },
             },
@@ -379,20 +422,20 @@ describe.skipIf(!ADMIN_URL)(
             user: editorB,
           }),
         ),
-      ).not.toBe("done");
-      expect(
-        await settled(
+      ).resolves.not.toBe("done");
+      await expect(
+        settled(
           payload.delete({
             collection: LOCKS,
-            id: lock!.id,
+            id: readRequiredRow(lock).id,
             overrideAccess: false,
             user: editorB,
           }),
         ),
-      ).not.toBe("done");
+      ).resolves.not.toBe("done");
       const rows = await locksOn(documentOfA);
       expect(rows).toHaveLength(1);
-      expect(String(rows[0]!.user_id)).toBe(idOf(editorA1.id));
+      expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA1.id));
     });
 
     it("a take-over inside the organization hands the lock to the person taking over, and never moves it to another document", async () => {
@@ -401,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
       // names someone else and another organization's document.
       await payload.update({
         collection: LOCKS,
-        id: lock!.id,
+        id: readRequiredRow(lock).id,
         data: {
           user: { relationTo: "principal-links", value: editorB.id },
           document: { relationTo: "navigation", value: documentOfB.id },
@@ -411,19 +454,19 @@ describe.skipIf(!ADMIN_URL)(
       });
       const rows = await locksOn(documentOfA);
       expect(rows).toHaveLength(1);
-      expect(String(rows[0]!.user_id)).toBe(idOf(editorA2.id));
-      expect(await locksOnDocumentOfB()).toBe(0);
+      expect(String(readRequiredRow(rows[0]).user_id)).toBe(idOf(editorA2.id));
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
     });
 
     it("leaving the document releases the lock, as Payload's edit view does on unmount", async () => {
       const [lock] = await locksSeenBy(editorA2, documentOfA);
       await payload.delete({
         collection: LOCKS,
-        id: lock!.id,
+        id: readRequiredRow(lock).id,
         overrideAccess: false,
         user: editorA2,
       });
-      expect(await locksOn(documentOfA)).toEqual([]);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
     });
 
     // Round 3 (CR6): an administrator of A. Reads and the lock stay in the
@@ -432,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
     it("an administrator of A writes no lock on a document of B (D-18: WP6 part 2b reads only in the selected organization, so the super administrator's case is the organization administrator's)", async () => {
       try {
         await formStateAs(adminOfA, documentOfB);
-        expect(await locksOnDocumentOfB()).toBe(0);
+        await expect(locksOnDocumentOfB()).resolves.toBe(0);
       } finally {
         // The next case starts from no lock, whatever happened here.
         await db.query(
@@ -446,42 +489,45 @@ describe.skipIf(!ADMIN_URL)(
       await formStateAs(editorB, documentOfB);
       const held = await locksOn(documentOfB);
       expect(held).toHaveLength(1);
-      expect(String(held[0]!.user_id)).toBe(idOf(editorB.id));
+      expect(String(readRequiredRow(held[0]).user_id)).toBe(idOf(editorB.id));
 
       const seen = await locksSeenBy(adminOfA, documentOfB);
+
       const takeOver = await settled(
         payload.update({
           collection: LOCKS,
-          id: held[0]!.id,
+          id: readRequiredRow(held[0]).id,
           data: { user: { relationTo: "principal-links", value: adminOfA.id } },
           overrideAccess: false,
           user: adminOfA,
         }),
       );
+
       const release = await settled(
         payload.delete({
           collection: LOCKS,
-          id: held[0]!.id,
+          id: readRequiredRow(held[0]).id,
           overrideAccess: false,
           user: adminOfA,
         }),
       );
-      const refused = expect.not.stringMatching(/^done$/);
+
+      const refused: unknown = expect.not.stringMatching(/^done$/);
       expect({ seen, takeOver, release }).toEqual({
         seen: [],
         takeOver: refused,
         release: refused,
       });
-      expect(await locksOn(documentOfB)).toEqual(held);
+      await expect(locksOn(documentOfB)).resolves.toEqual(held);
 
       // B's editor still releases their own lock.
       await payload.delete({
         collection: LOCKS,
-        id: held[0]!.id,
+        id: readRequiredRow(held[0]).id,
         overrideAccess: false,
         user: editorB,
       });
-      expect(await locksOnDocumentOfB()).toBe(0);
+      await expect(locksOnDocumentOfB()).resolves.toBe(0);
     });
 
     describe("through the real routes, as a person of another organization", () => {
@@ -509,11 +555,13 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         });
+
         const selection = await webStudioTenantCookie({
           tenantId: tenant,
           assignmentId: assignment,
         });
-        return new Request(`${ORIGIN}${path}`, {
+
+        const init = {
           method,
           headers: {
             origin: ORIGIN,
@@ -523,31 +571,36 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": assignment,
             "content-type": "application/json",
           },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        });
+        };
+
+        return new Request(
+          `${ORIGIN}${path}`,
+          body === undefined ? init : { ...init, body: JSON.stringify(body) },
+        );
       }
 
       afterAll(async () => {
         await service
-          ?.serviceDelete(payload as never, {
-            collection: "principal-links" as never,
+          ?.serviceDelete(payload, {
+            collection: "principal-links",
             id: person,
           })
           .catch(() => undefined);
       });
 
       it("the REST route signs the person in, in their own organization", async () => {
-        const me = await rest.GET!(
+        const me = await rest.GET(
           await fromOtherOrganization(
             "GET",
             "/web-studio/api/principal-links/me",
           ),
           { params: Promise.resolve({ slug: ["principal-links", "me"] }) },
         );
+
         expect(me.status).toBe(200);
-        expect(
-          ((await me.json()) as { user?: { email?: string } }).user?.email,
-        ).toBe(`${person}@e2e.asym.local`);
+        expect(readRow(readRow(await me.json()).user).email).toBe(
+          `${person}@e2e.asym.local`,
+        );
       });
 
       it("the REST route refuses a lock on organization A's document", async () => {
@@ -555,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await locksOn(documentOfA);
         expect(before).toHaveLength(1);
 
-        const created = await rest.POST!(
+        const createResponse = await rest.POST(
           await fromOtherOrganization(
             "POST",
             "/web-studio/api/payload-locked-documents",
@@ -566,38 +619,45 @@ describe.skipIf(!ADMIN_URL)(
           ),
           { params: Promise.resolve({ slug: [LOCKS] }) },
         );
-        expect(created.status).toBe(403);
 
-        const listed = await rest.GET!(
+        expect(createResponse.status).toBe(403);
+
+        const listed = await rest.GET(
           await fromOtherOrganization(
             "GET",
             `/web-studio/api/payload-locked-documents?where[document.value][equals]=${documentOfA.id}`,
           ),
           { params: Promise.resolve({ slug: [LOCKS] }) },
         );
-        expect(((await listed.json()) as { docs: unknown[] }).docs).toEqual([]);
+
+        expect(readRow(await listed.json()).docs).toEqual([]);
 
         for (const method of ["PATCH", "DELETE"] as const) {
-          const response = await rest[method]!(
+          const response = await rest[method](
             await fromOtherOrganization(
               method,
-              `/web-studio/api/payload-locked-documents/${before[0]!.id}`,
+              `/web-studio/api/payload-locked-documents/${readRequiredRow(before[0]).id}`,
               method === "PATCH"
                 ? { user: { relationTo: "principal-links", value: editorB.id } }
                 : undefined,
             ),
             {
-              params: Promise.resolve({ slug: [LOCKS, String(before[0]!.id)] }),
+              params: Promise.resolve({
+                slug: [LOCKS, readRequiredRow(before[0]).id],
+              }),
             },
           );
+
           expect(response.status, method).toBeGreaterThanOrEqual(400);
         }
-        expect(await locksOn(documentOfA)).toEqual(before);
+
+        await expect(locksOn(documentOfA)).resolves.toEqual(before);
       });
 
       it("POST and GET to /web-studio/api/graphql through the REST catch-all answer 404 Route not found and touch no lock after WP6 part 2a retires GraphQL", async () => {
         const before = await locksOn(documentOfA);
-        const postResponse = await rest.POST!(
+
+        const postResponse = await rest.POST(
           await fromOtherOrganization("POST", "/web-studio/api/graphql", {
             query:
               "mutation ($user: PayloadLockedDocument_UserRelationshipInput!, $document: PayloadLockedDocument_DocumentRelationshipInput) { createPayloadLockedDocument(data: { user: $user, document: $document }) { id } }",
@@ -608,20 +668,22 @@ describe.skipIf(!ADMIN_URL)(
           }),
           { params: Promise.resolve({ slug: ["graphql"] }) },
         );
+
         expect(postResponse.status).toBe(404);
-        expect(await postResponse.json()).toEqual({
+        await expect(postResponse.json()).resolves.toEqual({
           message: 'Route not found "/web-studio/api/graphql"',
         });
 
-        const getResponse = await rest.GET!(
+        const getResponse = await rest.GET(
           await fromOtherOrganization("GET", "/web-studio/api/graphql"),
           { params: Promise.resolve({ slug: ["graphql"] }) },
         );
+
         expect(getResponse.status).toBe(404);
-        expect(await getResponse.json()).toEqual({
+        await expect(getResponse.json()).resolves.toEqual({
           message: 'Route not found "/web-studio/api/graphql"',
         });
-        expect(await locksOn(documentOfA)).toEqual(before);
+        await expect(locksOn(documentOfA)).resolves.toEqual(before);
       });
 
       it("a second editor's same-origin PATCH and DELETE with ?overrideLock=true or ?[overrideLock]=true on a locked document get 403 and leave the stored row and lock unchanged", async () => {
@@ -653,11 +715,13 @@ describe.skipIf(!ADMIN_URL)(
               },
             ],
           });
+
           const selection = await webStudioTenantCookie({
             tenantId: sharedOrg,
             assignmentId,
           });
-          return new Request(`${ORIGIN}${path}`, {
+
+          const init = {
             method,
             headers: {
               origin: ORIGIN,
@@ -667,17 +731,23 @@ describe.skipIf(!ADMIN_URL)(
               "x-asym-assignment": assignmentId,
               "content-type": "application/json",
             },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          });
+          };
+
+          return new Request(
+            `${ORIGIN}${path}`,
+            body === undefined ? init : { ...init, body: JSON.stringify(body) },
+          );
         }
 
         let lockedDocId: string | null = null;
-        const sharedSite = (await service.createSitePresentation(
-          payload as never,
-          { siteId: randomUUID(), tenantId: sharedOrg },
-        )) as unknown as Doc;
+
+        const sharedSite = await service.createSitePresentation(payload, {
+          siteId: randomUUID(),
+          tenantId: sharedOrg,
+        });
+
         try {
-          const meOne = await rest.GET!(
+          const meOne = await rest.GET(
             await asSharedEditor(
               firstPerson,
               firstAssignment,
@@ -686,15 +756,16 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ slug: ["principal-links", "me"] }) },
           );
+
           expect(meOne.status).toBe(200);
-          const userOne = (
-            (await meOne.json()) as {
-              user: Record<string, unknown>;
-            }
-          ).user;
+
+          const userOne = z
+            .looseObject({ id: z.string() })
+            .parse(readRow(await meOne.json()).user);
+
           expect(userOne?.id).toBeTruthy();
 
-          const meTwo = await rest.GET!(
+          const meTwo = await rest.GET(
             await asSharedEditor(
               secondPerson,
               secondAssignment,
@@ -703,9 +774,10 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ slug: ["principal-links", "me"] }) },
           );
+
           expect(meTwo.status).toBe(200);
 
-          const createdNav = await rest.POST!(
+          const createdNav = await rest.POST(
             await asSharedEditor(
               firstPerson,
               firstAssignment,
@@ -719,8 +791,13 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ slug: ["navigation"] }) },
           );
+
           expect(createdNav.status).toBe(201);
-          const lockedDoc = ((await createdNav.json()) as { doc: Doc }).doc;
+
+          const lockedDoc = z
+            .looseObject({ id: z.string() })
+            .parse(readRow(await createdNav.json()).doc);
+
           lockedDocId = lockedDoc.id;
 
           await formStateAs(
@@ -738,7 +815,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(locksBefore).toHaveLength(1);
 
           for (const query of ["?overrideLock=true", "?[overrideLock]=true"]) {
-            const patchRes = await rest.PATCH!(
+            const patchRes = await rest.PATCH(
               await asSharedEditor(
                 secondPerson,
                 secondAssignment,
@@ -748,20 +825,21 @@ describe.skipIf(!ADMIN_URL)(
               ),
               {
                 params: Promise.resolve({
-                  slug: ["navigation", String(lockedDoc.id)],
+                  slug: ["navigation", lockedDoc.id],
                 }),
               },
             );
+
             expect(patchRes.status, `PATCH ${query}`).toBe(403);
             expect(
               patchRes.headers.get("cache-control"),
               `PATCH ${query}`,
             ).toBe("no-store");
-            expect(await patchRes.json(), `PATCH ${query}`).toEqual({
+            await expect(patchRes.json(), `PATCH ${query}`).resolves.toEqual({
               errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
             });
 
-            const deleteRes = await rest.DELETE!(
+            const deleteRes = await rest.DELETE(
               await asSharedEditor(
                 secondPerson,
                 secondAssignment,
@@ -770,30 +848,30 @@ describe.skipIf(!ADMIN_URL)(
               ),
               {
                 params: Promise.resolve({
-                  slug: ["navigation", String(lockedDoc.id)],
+                  slug: ["navigation", lockedDoc.id],
                 }),
               },
             );
+
             expect(deleteRes.status, `DELETE ${query}`).toBe(403);
             expect(
               deleteRes.headers.get("cache-control"),
               `DELETE ${query}`,
             ).toBe("no-store");
-            expect(await deleteRes.json(), `DELETE ${query}`).toEqual({
+            await expect(deleteRes.json(), `DELETE ${query}`).resolves.toEqual({
               errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
             });
           }
 
-          const stored = (await payload.find({
+          const stored = await payload.find({
             collection: "navigation",
             where: { id: { equals: lockedDoc.id } },
             overrideAccess: true,
-          })) as unknown as {
-            docs: Array<{ id: string; label: string }>;
-          };
+          });
+
           expect(stored.docs).toHaveLength(1);
           expect(stored.docs[0]?.label).toBe(originalLabel);
-          expect(await locksOn(lockedDoc)).toEqual(locksBefore);
+          await expect(locksOn(lockedDoc)).resolves.toEqual(locksBefore);
         } finally {
           if (lockedDocId !== null) {
             await db
@@ -810,17 +888,19 @@ describe.skipIf(!ADMIN_URL)(
               })
               .catch(() => undefined);
           }
+
           for (const id of [firstPerson, secondPerson]) {
             await service
-              .serviceDelete(payload as never, {
-                collection: "principal-links" as never,
+              .serviceDelete(payload, {
+                collection: "principal-links",
                 id,
               })
               .catch(() => undefined);
           }
+
           await service
-            .serviceDelete(payload as never, {
-              collection: "site-presentations" as never,
+            .serviceDelete(payload, {
+              collection: "site-presentations",
               id: sharedSite.id,
             })
             .catch(() => undefined);

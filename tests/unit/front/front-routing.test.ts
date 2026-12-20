@@ -1,8 +1,22 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -10,47 +24,11 @@ import {
   verifyFrontStamp,
 } from "../../../packages/auth/front";
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
-      const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(
-        args.p_host,
-      )
-        ? [
-            {
-              tenant_id: "00000000-0000-0000-0000-000000000001",
-              site_id: "00000000-0000-4000-8000-000000000011",
-              generation: 1,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
-              state: "active",
-              is_home: true,
-            },
-          ]
-        : [];
-      return { abortSignal: async () => ({ data, error: null }) };
-    },
-  }),
-}));
-
 const donorModule = await import("../../../apps/donor/proxy");
+
 const adminTunnel =
   await import("../../../apps/admin/app/api/monitoring/route");
+
 const missionaryTunnel =
   await import("../../../apps/missionary/app/api/monitoring/route");
 
@@ -66,7 +44,43 @@ const FRONT_TWO = "https://two.asymmetric.al";
 let adminKey: string;
 let missionaryKey: string;
 
+const readFrontName = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host" ||
+      init?.method !== "POST"
+    ) {
+      throw new Error(`Unexpected front routing request: ${url.pathname}`);
+    }
+
+    const { p_host: host } = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string() }),
+    );
+
+    const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(host)
+      ? [
+          {
+            tenant_id: "00000000-0000-0000-0000-000000000001",
+            site_id: "00000000-0000-4000-8000-000000000011",
+            generation: 1,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            state: "active",
+            is_home: true,
+          },
+        ]
+      : [];
+
+    return Response.json(data);
+  },
+);
+
 beforeEach(() => {
+  stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", readFrontName);
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   missionaryKey = freshKey();
@@ -80,7 +94,18 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+
+  const failure = readFrontName.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Front routing did not complete its lookup", {
+      cause: failure,
+    });
+  }
 });
 
 describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
@@ -99,6 +124,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
         },
       },
     );
+
     const adminRes = await donorModule.proxy(adminReq);
     expect(adminRes.headers.get("x-middleware-rewrite")).toBe(
       `${ADMIN_ORIGIN}/admin/care/directory?tab=open&page=2`,
@@ -115,12 +141,15 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     expect(
       adminRes.headers.get("x-middleware-request-x-vercel-set-bypass-cookie"),
     ).toBeNull();
+
     const stampedOrigin = adminRes.headers.get(
       `x-middleware-request-${FRONT_ORIGIN_HEADER}`,
     );
+
     const stampedHeader = adminRes.headers.get(
       `x-middleware-request-${FRONT_STAMP_HEADER}`,
     );
+
     expect(stampedOrigin).toBe(FRONT_ONE);
     await expect(
       verifyFrontStamp(stampedOrigin, "/admin", stampedHeader, {
@@ -136,16 +165,20 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     const missReq = new NextRequest(`${FRONT_TWO}/missionary`, {
       headers: { host: "two.asymmetric.al" },
     });
+
     const missRes = await donorModule.proxy(missReq);
     expect(missRes.headers.get("x-middleware-rewrite")).toBe(
       `${MISSIONARY_ORIGIN}/missionary`,
     );
+
     const missOrigin = missRes.headers.get(
       `x-middleware-request-${FRONT_ORIGIN_HEADER}`,
     );
+
     const missStamp = missRes.headers.get(
       `x-middleware-request-${FRONT_STAMP_HEADER}`,
     );
+
     expect(missOrigin).toBe(FRONT_TWO);
     await expect(
       verifyFrontStamp(missOrigin, "/missionary", missStamp, {
@@ -169,9 +202,11 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
         },
       }),
     );
+
     const visitor = res.headers.get(
       "x-middleware-request-x-asym-front-visitor",
     );
+
     expect(visitor).toBe("198.51.100.7");
     await expect(
       verifyFrontStamp(
@@ -203,11 +238,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
           },
         }),
       );
+
       expect(res.headers.get("x-middleware-rewrite")).toBe(
         `${FRONT_ONE}/help/not-found`,
       );
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
+
       for (const name of [
         "x-asym-front-origin",
         "x-asym-front-stamp",
@@ -235,6 +272,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
           },
         }),
       );
+
       expect(res.headers.get("x-middleware-rewrite")).toBeNull();
       expect(res.headers.get("x-middleware-next")).toBe("1");
       expect(
@@ -253,12 +291,14 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
   );
 
   it("returns 404 no-store with no rewrite for an unknown host or incomplete configuration (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone: an unknown host is one with no row)", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+
     const unknownHost = await donorModule.proxy(
       new NextRequest("https://unknown.example.test/admin/donors", {
         headers: { host: "unknown.example.test" },
       }),
     );
+
     expect(unknownHost.status).toBe(404);
     expect(unknownHost.headers.get("cache-control")).toBe("no-store");
     expect(unknownHost.headers.get("x-middleware-rewrite")).toBeNull();
@@ -270,11 +310,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       ["FRONT_STAMP_KEY_MISSIONARY", ""],
     ] as const) {
       vi.stubEnv(envVar, value);
+
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin`, {
           headers: { host: "one.asymmetric.al" },
         }),
       );
+
       expect(res.status, envVar).toBe(404);
       expect(res.headers.get("cache-control"), envVar).toBe("no-store");
       expect(res.headers.get("x-middleware-rewrite"), envVar).toBeNull();
@@ -286,7 +328,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
   });
 
   it("refuses plain http upstream origins off loopback while accepting localhost, 127.0.0.1, and [::1]", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
 
     for (const badUpstream of [
       "http://core-admin.vercel.app",
@@ -294,11 +336,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       "http://127.0.0.1.evil.test:25051",
     ]) {
       vi.stubEnv("FRONT_ADMIN_ORIGIN", badUpstream);
+
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin/donors`, {
           headers: { host: "one.asymmetric.al" },
         }),
       );
+
       expect(res.status, badUpstream).toBe(404);
       expect(res.headers.get("cache-control"), badUpstream).toBe("no-store");
       expect(res.headers.get("x-middleware-rewrite"), badUpstream).toBeNull();
@@ -311,11 +355,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       "https://admin.example.test",
     ]) {
       vi.stubEnv("FRONT_ADMIN_ORIGIN", loopbackUpstream);
+
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin/donors`, {
           headers: { host: "one.asymmetric.al" },
         }),
       );
+
       expect(res.headers.get("x-middleware-rewrite"), loopbackUpstream).toBe(
         `${loopbackUpstream}/admin/donors`,
       );
@@ -323,9 +369,8 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
   });
 
   it("logs missing or invalid front config once per process naming the variable and never its value (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone, so no list is named)", async () => {
-    const errorSpy = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
+
     const secretOrigin = `http://bad-${randomBytes(6).toString("hex")}.vercel.app`;
     const secretKey = `short-${randomBytes(6).toString("hex")}`;
 
@@ -353,7 +398,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     const countAfterFirst = errorSpy.mock.calls.length;
     const second = await donorModule.proxy(req());
     expect(second.status).toBe(404);
-    expect(errorSpy.mock.calls.length).toBe(countAfterFirst);
+    expect(errorSpy).toHaveBeenCalledTimes(countAfterFirst);
   });
 });
 
@@ -367,9 +412,11 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
       "x-asym-front-stamp": "v1.1.forged",
       "x-asym-front-custom": "forged",
     };
+
     const adminPathRes = await donorModule.proxy(
       new NextRequest(`${FRONT_ONE}/admin/donors`, { headers: forged }),
     );
+
     expect(adminPathRes.headers.get("x-middleware-rewrite")).toBeNull();
     expect(adminPathRes.status).toBe(404);
     expect(adminPathRes.headers.get("cache-control")).toBe("no-store");
@@ -377,6 +424,7 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
     const publicPathRes = await donorModule.proxy(
       new NextRequest(`${FRONT_ONE}/privacy`, { headers: forged }),
     );
+
     expect(publicPathRes.headers.get("x-middleware-rewrite")).toBeNull();
     expect(publicPathRes.headers.get("x-middleware-next")).toBe("1");
     expect(
@@ -394,13 +442,10 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
 describe("the front hands a dashboard's error tunnel to that dashboard, which forwards it (AL-2671 N6 part 3c)", () => {
   const KEY = "0123456789abcdef0123456789abcdef";
   const DSN = `https://${KEY}@o1.ingest.example.test/2`;
+
   const BODY = `${JSON.stringify({ dsn: DSN })}
 {"type":"event"}
 {"message":"routed proof"}`;
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   it.each([
     ["admin", ADMIN_ORIGIN, () => adminKey, adminTunnel],
@@ -408,15 +453,8 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
   ] as const)(
     "a report from the front's own page to /%s/api/monitoring reaches the error address once",
     async (app, origin, key, route) => {
-      const forwarded: string[] = [];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: unknown) => {
-          forwarded.push(String(input));
-          return new Response("{}", { status: 200 });
-        }),
-      );
       vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
+
       const routed = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/${app}/api/monitoring`, {
           method: "POST",
@@ -428,26 +466,52 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
           body: BODY,
         }),
       );
+
       const target = routed.headers.get("x-middleware-rewrite");
+      assert.isNotNull(target);
       expect(target).toBe(`${origin}/${app}/api/monitoring`);
       const headers = new Headers();
+
       for (const name of (
         routed.headers.get("x-middleware-override-headers") ?? ""
       ).split(",")) {
         const value = routed.headers.get(`x-middleware-request-${name}`);
-        if (name && value !== null) headers.set(name, value);
+
+        if (name && value !== null) {
+          headers.set(name, value);
+        }
       }
-      headers.set("host", new URL(target!).host);
+
+      headers.set("host", new URL(target).host);
       vi.stubEnv("CORE_APP_BASE_PATH", `/${app}`);
       vi.stubEnv("FRONT_STAMP_KEY", key());
+
+      const forwarded: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: unknown) => {
+          forwarded.push(String(input));
+
+          if (
+            String(input) !==
+            `https://o1.ingest.example.test/api/2/envelope/?sentry_version=7&sentry_key=${KEY}`
+          ) {
+            throw new Error("Unexpected tunnel destination");
+          }
+
+          return new Response("{}", { status: 200 });
+        }),
+      );
+
       const response = await route.POST(
-        new NextRequest(target!, {
+        new NextRequest(target, {
           method: "POST",
           headers,
           body: BODY,
           nextConfig: { basePath: `/${app}` },
         }),
       );
+
       expect(response.status).toBe(200);
       expect(forwarded).toEqual([
         `https://o1.ingest.example.test/api/2/envelope/?sentry_version=7&sentry_key=${KEY}`,

@@ -38,17 +38,21 @@ export function DeleteSavedViewConfirm({
   const [error, setError] = React.useState("");
 
   const handleDelete = async () => {
-    if (!view || busyRef.current) return;
+    if (!view || busyRef.current) {
+      return;
+    }
+
     busyRef.current = true;
     setBusy(true);
     setError("");
+
     try {
       await deleteSavedView.mutateAsync({ id: view.id });
       toast.success("View deleted.");
       onClose();
-    } catch (error) {
+    } catch (error_) {
       setError(
-        supportWriteFailure(error, "Could not delete the view. Try again."),
+        supportWriteFailure(error_, "Could not delete the view. Try again."),
       );
     } finally {
       busyRef.current = false;
@@ -60,7 +64,9 @@ export function DeleteSavedViewConfirm({
     <AlertDialog
       open={view !== null}
       onOpenChange={(open) => {
-        if (!open && !busyRef.current) onClose();
+        if (!open && !busyRef.current) {
+          onClose();
+        }
       }}
     >
       <AlertDialogContent>
@@ -83,7 +89,7 @@ export function DeleteSavedViewConfirm({
             disabled={busy}
             onClick={(event) => {
               event.preventDefault();
-              void handleDelete();
+              handleDelete().catch(globalThis.reportError);
             }}
           >
             {busy ? <Spinner aria-hidden="true" /> : null}

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 
@@ -28,10 +28,13 @@ class NoopObserver {
     return [];
   }
 }
+
 vi.stubGlobal("IntersectionObserver", NoopObserver);
+
 if (!("ResizeObserver" in globalThis)) {
   vi.stubGlobal("ResizeObserver", NoopObserver);
 }
+
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: false,
   media: query,
@@ -42,6 +45,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   removeListener() {},
   dispatchEvent: () => false,
 }));
+
 Object.defineProperty(document, "getAnimations", {
   configurable: true,
   value: () => [],
@@ -53,31 +57,49 @@ function layout(element: Element): [number, number, number, number] {
   const overlay =
     element.closest('[data-drag-overlay="true"]') ??
     element.querySelector('[data-drag-overlay="true"]');
+
   if (overlay) {
     const title = overlay.querySelector("h4")?.textContent;
-    const source = Array.from(
-      document.querySelectorAll("section[aria-label] h4"),
-    ).find((heading) => heading.textContent === title);
+
+    const source = [
+      ...document.querySelectorAll("section[aria-label] h4"),
+    ].find((heading) => heading.textContent === title);
+
     const card = source?.closest("section > div:last-child > div");
+
     return card ? layout(card) : [0, 0, 0, 0];
   }
+
   const section = element.closest("section[aria-label]");
-  if (!section) return [0, 0, 1200, 1000];
-  const column = Array.from(
-    document.querySelectorAll("section[aria-label]"),
-  ).indexOf(section);
-  const list = section.querySelector(":scope > div:last-child");
-  if (element === list) return [column * 250, 60, 230, 900];
-  const card = Array.from(list?.children ?? []).find((child) =>
-    child.contains(element),
+
+  if (!section) {
+    return [0, 0, 1200, 1000];
+  }
+
+  const column = [...document.querySelectorAll("section[aria-label]")].indexOf(
+    section,
   );
-  if (!card) return [0, 0, 0, 0];
-  const index = Array.from(list!.children).indexOf(card);
+
+  const list = section.querySelector(":scope > div:last-child");
+
+  if (element === list) {
+    return [column * 250, 60, 230, 900];
+  }
+
+  const children = [...(list?.children ?? [])];
+  const index = children.findIndex((child) => child.contains(element));
+
+  if (index === -1) {
+    return [0, 0, 0, 0];
+  }
+
   return [column * 250 + 10, 70 + index * 110, 210, 100];
 }
+
 vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-  function (this: Element) {
+  function measureElement(this: Element) {
     const [x, y, width, height] = layout(this);
+
     return {
       x,
       y,
@@ -88,7 +110,7 @@ vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       right: x + width,
       bottom: y + height,
       toJSON: () => ({}),
-    } as DOMRect;
+    };
   },
 );
 
@@ -108,7 +130,7 @@ function makeTask(
     is_auto_generated: false,
     created_at: "2026-10-04T00:00:00Z",
     updated_at: "2026-10-04T00:00:00Z",
-  } as Task;
+  };
 }
 
 const initialTasks = [
@@ -147,25 +169,31 @@ function Board({
     <TaskKanbanBoard
       tasks={tasks}
       onMoveTask={onMoveTask}
-      onEditTask={vi.fn()}
+      onEditTask={vi.fn<() => void>()}
       // Like the page: the status flips after the request, then it resolves.
       onCompleteTask={async (task) => {
         await Promise.resolve();
-        if (!saves) return false;
+
+        if (!saves) {
+          return false;
+        }
+
         setStatus(task.id, toggled(task));
+
         return true;
       }}
-      onDeleteTask={vi.fn()}
+      onDeleteTask={vi.fn<() => void>()}
     />
   );
 }
 
 // dnd-kit appends its live region to the body; the newest is this board's.
 function announcement() {
-  const regions = document.querySelectorAll(
-    'body > [role="status"][aria-live="polite"]',
-  );
-  return regions[regions.length - 1]?.textContent ?? "";
+  const regions = [
+    ...document.querySelectorAll('body > [role="status"][aria-live="polite"]'),
+  ];
+
+  return regions.at(-1)?.textContent ?? "";
 }
 
 function press(key: string) {
@@ -196,24 +224,30 @@ async function pickUp(name: string) {
   );
   handle.focus();
   press(" ");
+
   return handle;
 }
 
-it("tells keyboard users that the left and right arrows change column", async () => {
+test("tells keyboard users that the left and right arrows change column", async () => {
   render(<Board />);
   const handle = screen.getByRole("button", { name: "Move Call Anna" });
   await waitFor(() =>
     expect(handle.getAttribute("aria-describedby")).toBeTruthy(),
   );
-  const instructions = document.getElementById(
-    handle.getAttribute("aria-describedby")!,
+
+  const descriptionId = handle.getAttribute("aria-describedby");
+  assert.isNotNull(descriptionId);
+
+  const instructions = document.querySelector(
+    `[id="${descriptionId}"]`,
   )?.textContent;
+
   expect(instructions).toMatch(/left and right arrow keys/i);
   expect(instructions).toMatch(/column/i);
   expect(instructions).toMatch(/escape/i);
 });
 
-it("names the task, its column and its position when a card is picked up", async () => {
+test("names the task, its column and its position when a card is picked up", async () => {
   render(<Board />);
   await pickUp("Move Email Ben");
 
@@ -222,7 +256,7 @@ it("names the task, its column and its position when a card is picked up", async
   );
 });
 
-it("says which column and position a card moves to, then where it was dropped", async () => {
+test("says which column and position a card moves to, then where it was dropped", async () => {
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board onMoveTask={onMoveTask} />);
   await pickUp("Move Call Anna");
@@ -246,7 +280,7 @@ it("says which column and position a card moves to, then where it was dropped", 
   );
 });
 
-it("says where a cancelled card went back to", async () => {
+test("says where a cancelled card went back to", async () => {
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board onMoveTask={onMoveTask} />);
   await pickUp("Move Call Anna");
@@ -264,7 +298,7 @@ it("says where a cancelled card went back to", async () => {
   expect(onMoveTask).not.toHaveBeenCalled();
 });
 
-it.each([
+test.each([
   ["Mark done: Call Anna", "Reopen: Call Anna"],
   ["Reopen: Call Anna", "Mark done: Call Anna"],
 ])(
@@ -272,9 +306,11 @@ it.each([
   async (action, after) => {
     const controls = React.createRef<Controls>();
     render(<Board controls={controls} />);
+
     if (action.startsWith("Reopen")) {
       act(() => controls.current?.setStatus("task-anna", "completed"));
     }
+
     const button = await screen.findByRole("button", { name: action });
     button.focus();
     fireEvent.click(button);
@@ -288,7 +324,7 @@ it.each([
   },
 );
 
-it("leaves focus alone when completing fails and when the card moves later", async () => {
+test("leaves focus alone when completing fails and when the card moves later", async () => {
   const controls = React.createRef<Controls>();
   render(<Board saves={false} controls={controls} />);
   const button = screen.getByRole("button", { name: "Mark done: Call Anna" });
@@ -318,26 +354,36 @@ async function dropCallAnnaInWaiting(drop = press) {
   drop(" ");
 }
 
-it.each([
+test.each([
   ["saved", true],
   ["failed", false],
 ])(
   "keeps focus on the moved card's handle after a %s cross-column keyboard drop",
   async (_outcome, saves) => {
     const controls = React.createRef<Controls>();
+
     // Like the page: the card changes column before the save resolves.
     const onMoveTask = vi.fn(async (id: string, status: TaskStatus) => {
-      if (saves) controls.current?.setStatus(id, status);
+      if (saves) {
+        controls.current?.setStatus(id, status);
+      }
+
       await Promise.resolve();
+
       return saves;
     });
+
     render(<Board controls={controls} onMoveTask={onMoveTask} />);
     await dropCallAnnaInWaiting(pressOutsideAct);
 
-    await waitFor(() => expect(onMoveTask).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(onMoveTask).toHaveBeenCalledWith("task-anna", "waiting", 0),
+    );
+
     const column = screen.getByRole("region", {
       name: saves ? "Waiting" : "To do",
     });
+
     await waitFor(() =>
       expect(document.activeElement).toBe(
         within(column).getByRole("button", { name: "Move Call Anna" }),
@@ -346,7 +392,7 @@ it.each([
   },
 );
 
-it("moves focus to the card's new handle when the saved move reaches the board after the drop", async () => {
+test("moves focus to the card's new handle when the saved move reaches the board after the drop", async () => {
   const controls = React.createRef<Controls>();
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board controls={controls} onMoveTask={onMoveTask} />);
@@ -371,7 +417,7 @@ it("moves focus to the card's new handle when the saved move reaches the board a
   );
 });
 
-it("does not take focus back when the saved move arrives after the user moved on", async () => {
+test("does not take focus back when the saved move arrives after the user moved on", async () => {
   const controls = React.createRef<Controls>();
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board controls={controls} onMoveTask={onMoveTask} />);
@@ -389,7 +435,7 @@ it("does not take focus back when the saved move arrives after the user moved on
   expect(document.activeElement).toBe(elsewhere);
 });
 
-it("keeps focus on the handle after a same-column keyboard drop", async () => {
+test("keeps focus on the handle after a same-column keyboard drop", async () => {
   const onMoveTask = vi.fn().mockResolvedValue(true);
   render(<Board onMoveTask={onMoveTask} />);
   const handle = await pickUp("Move Call Anna");

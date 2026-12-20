@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-import { BackendError, readLimited } from "./archon";
-import { StateUnavailable } from "./state";
+import { readLimited } from "./archon";
+import { BackendError } from "./backend-error";
+import { StateUnavailableError } from "./state";
 import { controlActionSchema, CONVERSATION_PATTERN } from "../lib/factory";
 import {
   EVIDENCE_CATEGORIES,
@@ -64,13 +65,18 @@ const ledgerQuery = z.discriminatedUnion("view", [
     .strict(),
 ]);
 
-const json = (value: unknown, status = 200) =>
-  Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+const noStore = (status = 200): ResponseInit => ({
+  status,
+  headers: { "Cache-Control": "no-store" },
+});
 
 async function body(request: Request) {
-  if (Number(request.headers.get("content-length") ?? 0) > 40_000)
+  if (Number(request.headers.get("content-length") ?? 0) > 40_000) {
     throw new BackendError("Request too large", 413);
+  }
+
   const text = await readLimited(request.body, 40_000);
+
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -87,99 +93,147 @@ export async function dispatch(
   factory: Factory,
 ): Promise<Response> {
   const url = new URL(request.url);
+
   const path = url.pathname
     .slice("/api/console/".length)
     .split("/")
     .filter(Boolean)
     .map((part) => decodeURIComponent(part));
+
   const [head, second, third] = path;
+
   try {
     if (request.method === "GET") {
       if (path.length === 1 && head === "snapshot") {
         const offset = Number(url.searchParams.get("offset") ?? "0");
-        if (!Number.isInteger(offset) || offset < 0 || offset > 100_000)
+
+        if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) {
           throw new BackendError("Invalid page offset", 400);
-        return json(await factory.snapshot(offset));
+        }
+
+        return Response.json(await factory.snapshot(offset), noStore());
       }
+
       if (path.length === 2 && head === "issues") {
         const issue = Number(second);
-        if (!/^[1-9][0-9]{0,7}$/.test(second ?? ""))
+
+        if (!/^[1-9][0-9]{0,7}$/.test(second ?? "")) {
           throw new BackendError("Invalid issue number", 400);
-        return json(await factory.issue(issue));
+        }
+
+        return Response.json(await factory.issue(issue), noStore());
       }
-      if (path.length === 2 && head === "runs")
-        return json(await factory.runDetail(second ?? ""));
-      if (path.length === 3 && head === "runs" && third === "artifacts")
-        return json(await factory.runArtifacts(second ?? ""));
-      if (path.length === 1 && head === "chat")
-        return json(await factory.chat());
-      if (path.length === 2 && head === "chat")
-        return json(await factory.conversation(second));
-      if (path.length === 1 && head === "ledger")
-        return json(
+
+      if (path.length === 2 && head === "runs") {
+        return Response.json(await factory.runDetail(second ?? ""), noStore());
+      }
+
+      if (path.length === 3 && head === "runs" && third === "artifacts") {
+        return Response.json(
+          await factory.runArtifacts(second ?? ""),
+          noStore(),
+        );
+      }
+
+      if (path.length === 1 && head === "chat") {
+        return Response.json(await factory.chat(), noStore());
+      }
+
+      if (path.length === 2 && head === "chat") {
+        return Response.json(await factory.conversation(second), noStore());
+      }
+
+      if (path.length === 1 && head === "ledger") {
+        return Response.json(
           await factory.ledger(
             ledgerQuery.parse(Object.fromEntries(url.searchParams)),
           ),
+          noStore(),
         );
-      if (path.length === 1 && head === "performance")
-        return json(await factory.performance());
-      if (path.length === 2 && head === "analysis")
-        return json(await factory.report(second));
+      }
+
+      if (path.length === 1 && head === "performance") {
+        return Response.json(await factory.performance(), noStore());
+      }
+
+      if (path.length === 2 && head === "analysis") {
+        return Response.json(await factory.report(second), noStore());
+      }
+
       throw new BackendError("Unavailable Console capability", 404);
     }
+
     if (request.method === "POST") {
       if (path.length === 1 && head === "request-ids") {
-        return json({ requestId: factory.mintRequestId() });
+        return Response.json({ requestId: factory.mintRequestId() }, noStore());
       }
+
       const parsed = await body(request);
+
       if (path.length === 1 && head === "controls") {
         const input = bodies.control.parse(parsed);
-        return json(
+
+        return Response.json(
           await factory.execute(input.action, input.requestId, {
             confirmed: input.confirmed === true,
           }),
+          noStore(),
         );
       }
+
       if (path.length === 2 && head === "chat" && second === "ask") {
         const input = bodies.ask.parse(parsed);
-        return json(
+
+        return Response.json(
           await factory.ask(
             input.requestId,
             input.conversation,
             input.question,
           ),
+          noStore(),
         );
       }
+
       if (path.length === 2 && head === "chat" && second === "apply") {
         const input = bodies.apply.parse(parsed);
-        return json(
+
+        return Response.json(
           await factory.apply(
             input.conversation,
             input.message,
             { priority: input.priority, endState: input.endState },
             input.confirmed === true,
           ),
+          noStore(),
         );
       }
+
       throw new BackendError(
         "Unavailable Console operation; no fallback is performed",
         404,
       );
     }
+
     throw new BackendError("Method not allowed", 405);
   } catch (error) {
-    if (error instanceof BackendError)
-      return json({ error: error.message }, error.status);
-    if (error instanceof StateUnavailable)
-      return json({ error: error.message }, 503);
-    if (error instanceof z.ZodError)
-      return json({ error: "Invalid Console request" }, 400);
-    return json(
+    if (error instanceof BackendError) {
+      return Response.json({ error: error.message }, noStore(error.status));
+    }
+
+    if (error instanceof StateUnavailableError) {
+      return Response.json({ error: error.message }, noStore(503));
+    }
+
+    if (error instanceof z.ZodError) {
+      return Response.json({ error: "Invalid Console request" }, noStore(400));
+    }
+
+    return Response.json(
       {
         error:
           "Console unavailable. Reconcile configuration and backend health.",
       },
-      503,
+      noStore(503),
     );
   }
 }

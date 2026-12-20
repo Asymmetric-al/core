@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page } from "@playwright/test";
-import pg from "pg";
+import { expect } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
+import { Client } from "pg";
+import { z } from "zod";
 
 import {
   AUTH_MAIL_SECOND_TENANT_ID,
@@ -9,8 +11,8 @@ import {
   deleteUser,
   uniqueTestEmail,
   waitForHydratedForm,
-  type AuthMailEnv,
 } from "./auth-mail";
+import type { AuthMailEnv } from "./auth-mail";
 
 /**
  * Real people, real rows and the pages' own reads for the request-scope
@@ -23,13 +25,14 @@ export const DEMO = AUTH_MAIL_TENANT_ID;
 export const SECOND = AUTH_MAIL_SECOND_TENANT_ID;
 
 /** The organizations' names, as the choosers and the shell show them (supabase/seed.sql). */
-export const ORGANIZATION_NAME: Record<string, string> = {
+export const ORGANIZATION_NAME = {
   [DEMO]: "GiveHope Demo Organization",
   [SECOND]: "Harbor Light Mission",
-};
+} as const;
 
 /** The seed's people; every seeded login uses the demo password. */
 export const SEEDED_PASSWORD = "demo-password";
+
 export const SEEDED = {
   /** Staff (development, tenant administrator), donor and missionary in the demo organization. */
   owner: {
@@ -52,15 +55,17 @@ export const SEEDED = {
 
 export async function withOwner<T>(
   env: AuthMailEnv,
-  run: (db: pg.Client) => Promise<T>,
+  run: (db: Client) => Promise<T>,
 ): Promise<T> {
   if (!env.dbUrl) {
     throw new Error(
       "The request-scope journeys need the stack's database: run them with `bun run test:e2e:auth-mail`.",
     );
   }
-  const db = new pg.Client({ connectionString: env.dbUrl });
+
+  const db = new Client({ connectionString: env.dbUrl });
   await db.connect();
+
   try {
     return await run(db);
   } finally {
@@ -74,8 +79,13 @@ export async function ownerIds(
   sql: string,
   params: unknown[],
 ): Promise<string[]> {
-  return withOwner(env, async (db) =>
-    (await db.query(sql, params)).rows
+  return await withOwner(env, async (db) =>
+    (
+      await db.query<Record<string, string | number | boolean | null>>(
+        sql,
+        params,
+      )
+    ).rows
       .map((row) => String(Object.values(row)[0]))
       .sort(),
   );
@@ -113,6 +123,7 @@ export async function createPerson(
   const password = `${label} scope phrase`;
   // A name of its own per run, so a page showing it shows this person.
   const last = `${label} ${randomUUID().slice(0, 4)}`;
+
   const response = await fetch(`${env.supabaseUrl}/auth/v1/admin/users`, {
     method: "POST",
     headers: {
@@ -127,13 +138,19 @@ export async function createPerson(
       user_metadata: { first_name: "Scope", last_name: last },
     }),
   });
+
   expect(response.status, await response.clone().text()).toBe(200);
-  const { id: userId } = (await response.json()) as { id: string };
+
+  const { id: userId } = z
+    .object({ id: z.string() })
+    .parse(await response.json());
+
   const ids = await withOwner(env, async (db) => {
     await db.query("delete from authz.memberships where user_id = $1", [
       userId,
     ]);
     const created: Record<string, string> = {};
+
     for (const row of rows) {
       const { rows: inserted } = await db.query<{ id: string }>(
         `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
@@ -146,19 +163,32 @@ export async function createPerson(
           row.role === "staff" ? row.admin : false,
         ],
       );
-      created[`${row.tenantId}:${row.role}`] = inserted[0]!.id;
+
+      const insertedRow = inserted[0];
+
+      if (!insertedRow) {
+        throw new Error("Expected membership insert to return a row id.");
+      }
+
+      created[`${row.tenantId}:${row.role}`] = insertedRow.id;
+
       if (row.role === "staff") {
         created[`${row.tenantId}:${row.role}:${row.staffRole}`] =
-          inserted[0]!.id;
+          insertedRow.id;
       }
     }
+
     return created;
   });
+
   return { userId, email, password, name: `Scope ${last}`, rows: ids };
 }
 
 export async function deletePerson(env: AuthMailEnv, person: Person | null) {
-  if (!person) return;
+  if (!person) {
+    return;
+  }
+
   await withOwner(env, (db) =>
     db.query("delete from authz.memberships where user_id = $1", [
       person.userId,
@@ -172,7 +202,7 @@ export async function seededRows(
   env: AuthMailEnv,
   userId: string,
 ): Promise<Record<string, string>> {
-  return withOwner(env, async (db) => {
+  return await withOwner(env, async (db) => {
     const { rows } = await db.query<{
       id: string;
       tenant_id: string;
@@ -182,6 +212,7 @@ export async function seededRows(
         where user_id = $1 and is_active and revoked_at is null`,
       [userId],
     );
+
     return Object.fromEntries(
       rows.map((row) => [`${row.tenant_id}:${row.role}`, row.id]),
     );
@@ -199,9 +230,9 @@ export interface Fixtures {
   missionaryInDemo: string;
   missionaryInSecond: string;
   partnerInDemo: string;
-  partnersInSecond: string[];
+  partnersInSecond: [string, string];
   secondDonor: string;
-  secondGifts: string[];
+  secondGifts: [string, string];
   secondFund: string;
   secondFeedPreferences: string;
 }
@@ -212,57 +243,68 @@ export async function addFixtures(
 ): Promise<Fixtures> {
   const tag = randomUUID().slice(0, 6);
   const id = () => randomUUID();
+  const partnersInSecond: [string, string] = [id(), id()];
+  const secondGifts: [string, string] = [id(), id()];
+
   const f: Fixtures = {
     tag,
     missionaryInDemo: id(),
     missionaryInSecond: id(),
     partnerInDemo: id(),
-    partnersInSecond: [id(), id()],
+    partnersInSecond,
     secondDonor: id(),
-    secondGifts: [id(), id()],
+    secondGifts,
     secondFund: id(),
     secondFeedPreferences: id(),
   };
+
   const { missionary, donor } = people;
   await withOwner(env, async (db) => {
     await db.query("begin");
+
     for (const [record, tenant, place] of [
       [f.missionaryInDemo, DEMO, `Demo field ${tag}`],
       [f.missionaryInSecond, SECOND, `Harbor field ${tag}`],
-    ] as const)
+    ] as const) {
       await db.query(
         `with party as (insert into public.parties (id, tenant_id, display_name) values ($1, $2, $4) returning id)
          insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, party_id)
          select $1, tenant_id, $3, $4, id, (select id from party) from public.legal_entities where tenant_id=$2`,
         [record, tenant, missionary.userId, place],
       );
+    }
+
     for (const [record, tenant] of [
       [f.missionaryInDemo, DEMO],
       [f.missionaryInSecond, SECOND],
-    ] as const)
+    ] as const) {
       await db.query(
         `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($2, $3, $1, 'profile_backfill')`,
         [record, tenant, missionary.userId],
       );
+    }
+
     for (const [partner, tenant, name] of [
       [f.partnerInDemo, DEMO, `Demo partner ${tag}`],
-      [f.partnersInSecond[0]!, SECOND, `Harbor partner A ${tag}`],
-      [f.partnersInSecond[1]!, SECOND, `Harbor partner B ${tag}`],
+      [f.partnersInSecond[0], SECOND, `Harbor partner A ${tag}`],
+      [f.partnersInSecond[1], SECOND, `Harbor partner B ${tag}`],
     ] as const)
-      // Named to the missionary, so the partners list shows the name rather
-      // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
+    // Named to the missionary, so the partners list shows the name rather
+    // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
+    {
       await db.query(
-        `insert into public.donors (id, tenant_id, party_id, name, email, missionary_id, ministry_assignment_id, giving_preferences)
-         values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, $6, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        `insert into public.donors (id, tenant_id, party_id, name, email, ministry_assignment_id, giving_preferences)
+         values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
           partner,
           tenant,
           name,
           `${partner}@example.test`,
-          missionary.userId,
           tenant === DEMO ? f.missionaryInDemo : f.missionaryInSecond,
         ],
       );
+    }
+
     await db.query(
       `insert into public.funds (id, tenant_id, name, legal_entity_id) select $1, tenant_id, $3, id from public.legal_entities where tenant_id=$2`,
       [f.secondFund, SECOND, `Harbor wells ${tag}`],
@@ -277,15 +319,18 @@ export async function addFixtures(
        select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id = $1`,
       [f.secondDonor],
     );
+
     for (const [gift, amount] of [
-      [f.secondGifts[0]!, 40],
-      [f.secondGifts[1]!, 60],
-    ] as const)
+      [f.secondGifts[0], 40],
+      [f.secondGifts[1], 60],
+    ] as const) {
       await db.query(
         `insert into public.donations (id, tenant_id, donor_id, fund_id, amount)
          values ($1, $2, $3, $4, $5)`,
         [gift, SECOND, f.secondDonor, f.secondFund, amount],
       );
+    }
+
     // Not the defaults, so a read that silently fell back to them shows.
     await db.query(
       `insert into public.donor_feed_preferences
@@ -295,22 +340,29 @@ export async function addFixtures(
     );
     await db.query("commit");
   });
+
   return f;
 }
 
 export async function removeFixtures(env: AuthMailEnv, f: Fixtures | null) {
-  if (!f) return;
+  if (!f) {
+    return;
+  }
+
   await withOwner(env, async (db) => {
     const donorIds = [f.partnerInDemo, ...f.partnersInSecond, f.secondDonor];
+
     const { rows: donorParties } = await db.query<{ party_id: string }>(
       "select party_id from public.donors where id = any($1::uuid[]) and party_id is not null",
       [donorIds],
     );
+
     const partyIds = [
       ...donorParties.map((row) => row.party_id),
       f.missionaryInDemo,
       f.missionaryInSecond,
     ];
+
     await db.query(
       "delete from public.account_links where party_id = any($1::uuid[])",
       [partyIds],
@@ -349,12 +401,14 @@ export async function signIn(page: Page, email: string, password: string) {
   // holds the button still. So each attempt loads the page afresh, fills it
   // and sends it; a refused sign-in stays on /login and fails below.
   const away = (url: URL) => !url.pathname.startsWith("/login");
+
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
       if (attempt > 1) {
         await page.goto("/login");
         await waitForHydratedForm(page);
       }
+
       await page.getByLabel("Email").fill(email, { timeout: 60_000 });
       await page
         .getByLabel("Password", { exact: true })
@@ -364,11 +418,15 @@ export async function signIn(page: Page, email: string, password: string) {
         .click({ timeout: 60_000 });
       // Wait for the landing, so the next navigation does not abort it.
       await page.waitForURL(away, { timeout: 60_000 });
+
       return;
     } catch {
-      if (away(new URL(page.url()))) return;
+      if (away(new URL(page.url()))) {
+        return;
+      }
     }
   }
+
   await expect(page, "signed in and left /login").toHaveURL(away);
 }
 
@@ -381,9 +439,20 @@ export interface PageRead {
   assignment: string | undefined;
 }
 
+export type ObservedResponse = Pick<Response, "url" | "status" | "json"> & {
+  request: () => Pick<Request, "method" | "headers">;
+};
+
+interface ResponseSource {
+  on: (
+    event: "response",
+    listener: (response: ObservedResponse) => Promise<void>,
+  ) => void;
+}
+
 /** Status-only reads are recorded when headers arrive, even if the body never finishes. */
 export function collectReads(
-  page: Page,
+  page: ResponseSource,
   path: RegExp,
   capture: "json" | "status" = "json",
 ): PageRead[] {
@@ -391,10 +460,16 @@ export function collectReads(
   page.on("response", async (response) => {
     const request = response.request();
     const url = new URL(response.url());
-    if (request.method() !== "GET" || !path.test(url.pathname)) return;
+
+    if (request.method() !== "GET" || !path.test(url.pathname)) {
+      return;
+    }
+
     const headers = request.headers();
+
     const json: unknown =
       capture === "json" ? await response.json().catch(() => null) : null;
+
     reads.push({
       path: `${url.pathname}${url.search}`,
       status: response.status(),
@@ -403,6 +478,7 @@ export function collectReads(
       assignment: headers["x-asym-assignment"],
     });
   });
+
   return reads;
 }
 
@@ -411,10 +487,14 @@ export function collectReads(
  * could be read. A read the previous page started is answered after that
  * page is gone, with a body no longer available, so it does not count.
  */
+export interface RequestCounter {
+  count: number;
+}
+
 export async function nextRead(
   page: Page,
   path: RegExp,
-  action: () => Promise<unknown>,
+  action: () => Promise<Response | null> | Promise<void>,
 ): Promise<PageRead> {
   const reads = collectReads(page, path);
   await action();
@@ -424,16 +504,28 @@ export async function nextRead(
       timeout: 120_000,
     })
     .toBe(true);
-  return reads.filter((read) => read.json !== null).at(-1)!;
+
+  for (let index = reads.length - 1; index >= 0; index -= 1) {
+    const candidate = reads[index];
+
+    if (candidate && candidate.json !== null) {
+      return candidate;
+    }
+  }
+
+  throw new Error(`Expected a readable answer to ${path}.`);
 }
 
 /** The tenant and assignment the page was rendered for (its document scope). */
 export async function documentScopeHeaders(page: Page) {
   const marker = page.locator("[data-tenant-scope]").first();
   const prefix = (await marker.getAttribute("data-tenant-scope")) ?? "";
+
   const assignment =
     (await marker.getAttribute("data-tenant-assignment")) ?? "";
+
   const tenant = /^\/([0-9a-f-]{36})/.exec(prefix)?.[1] ?? "";
+
   return { "x-asym-tenant": tenant, "x-asym-assignment": assignment };
 }
 
@@ -441,28 +533,32 @@ export async function documentScopeHeaders(page: Page) {
  * Removes the two scope headers from every request the page makes, as a
  * stale tab would send them. Returns how many requests had one to remove.
  */
-export async function stripScopeHeaders(
-  page: Page,
-): Promise<{ count: number }> {
+export async function stripScopeHeaders(page: Page): Promise<RequestCounter> {
   const stripped = { count: 0 };
   await page.route("**/*", async (route) => {
     const headers = { ...route.request().headers() };
-    if ("x-asym-tenant" in headers || "x-asym-assignment" in headers)
+
+    if ("x-asym-tenant" in headers || "x-asym-assignment" in headers) {
       stripped.count += 1;
+    }
+
     delete headers["x-asym-tenant"];
     delete headers["x-asym-assignment"];
     await route.continue({ headers });
   });
+
   return stripped;
 }
 
 /** Counts the documents the page loads (main-frame navigations that reach the server). */
-export function countDocumentLoads(page: Page): { count: number } {
+export function countDocumentLoads(page: Page): RequestCounter {
   const loads = { count: 0 };
   page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       loads.count += 1;
+    }
   });
+
   return loads;
 }
 

@@ -1,64 +1,46 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import {
-  pressGrant,
-  UnresolvedGrantsGuard,
-  useUnresolvedGrants,
-} from "../../../../../../apps/admin/features/mission-control/grant-identity";
-import {
-  runSessionChangeCleanups,
-  runSessionEndCleanups,
-  signOutClientSession,
-} from "../../../../../../packages/auth/client-session";
+type Grants =
+  typeof import("../../../../../../apps/admin/features/mission-control/grant-identity");
 
-const documentScope = vi.hoisted(() => ({
-  current: null as null | {
-    addressPrefix: string;
-    assignmentId: string;
-    tenantId: string;
-    userId: string;
-  },
-  listeners: new Set<() => void>(),
-}));
+type Session = typeof import("../../../../../../packages/auth/client-session");
 
-vi.mock("@asym/database/document-scope", async (importOriginal) => {
-  const { useSyncExternalStore } = await import("react");
-  const subscribe = (listener: () => void) => {
-    documentScope.listeners.add(listener);
-    return () => {
-      documentScope.listeners.delete(listener);
-    };
-  };
-  return {
-    ...(await importOriginal<Record<string, unknown>>()),
-    getDocumentScope: () => documentScope.current,
-    useDocumentScope: () => documentScope.current,
-    useFixedDocumentScope: () =>
-      useSyncExternalStore(
-        subscribe,
-        () => documentScope.current,
-        () => null,
-      ),
-  };
-});
+let pressGrant: Grants["pressGrant"];
+let UnresolvedGrantsGuard: Grants["UnresolvedGrantsGuard"];
+let useUnresolvedGrants: Grants["useUnresolvedGrants"];
+let runSessionChangeCleanups: Session["runSessionChangeCleanups"];
+let runSessionEndCleanups: Session["runSessionEndCleanups"];
+let signOutClientSession: Session["signOutClientSession"];
+let retireDocumentScope: typeof import("@asym/database/document-scope").retireDocumentScope;
+const originalAddress = window.location.href;
 
-function fixScope(scope: typeof documentScope.current) {
-  documentScope.current = scope;
-  act(() => {
-    for (const listener of documentScope.listeners) listener();
-  });
-}
+async function signIn(userId: string, tenantId: string) {
+  cleanup();
+  vi.resetModules();
 
-function signIn(userId: string, tenantId: string) {
-  fixScope({
+  const scope = {
     addressPrefix: `/${tenantId}`,
     assignmentId: `${userId}-in-${tenantId}`,
     tenantId,
     userId,
-  });
+  };
+
+  window.history.replaceState(null, "", scope.addressPrefix);
+  const documentScope = await import("@asym/database/document-scope");
+  retireDocumentScope = documentScope.retireDocumentScope;
+  const { DocumentScopeProvider } = documentScope;
+  ({ pressGrant, UnresolvedGrantsGuard, useUnresolvedGrants } =
+    await import("../../../../../../apps/admin/features/mission-control/grant-identity"));
+  ({ runSessionChangeCleanups, runSessionEndCleanups, signOutClientSession } =
+    await import("../../../../../../packages/auth/client-session"));
+  render(
+    <DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>,
+  ).unmount();
+  expect(documentScope.getDocumentScope()).toMatchObject(scope);
 }
 
 type Body = {
@@ -89,7 +71,7 @@ function asking(
 }
 
 function shownNow() {
-  return renderHook(() => useUnresolvedGrants<Body>("model")).result.current;
+  return renderHook(() => useUnresolvedGrants("model")).result.current;
 }
 
 function storedGrants() {
@@ -100,21 +82,24 @@ function storedGrants() {
     .filter((key) => key.startsWith("asym.admin.unresolved-grants"))
     .flatMap((key) =>
       Object.values(
-        JSON.parse(window.localStorage.getItem(key) ?? "{}") as Record<
-          string,
-          unknown
-        >,
+        z
+          .record(z.string(), z.unknown())
+          .parse(JSON.parse(window.localStorage.getItem(key) ?? "{}")),
       ),
     );
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   window.localStorage.clear();
-  signIn("user-a", "tenant-a");
+  await signIn("user-a", "tenant-a");
 });
 
 afterEach(() => {
   cleanup();
+
+  vi.restoreAllMocks();
+  window.history.replaceState(null, "", originalAddress);
+  window.localStorage.clear();
 });
 
 describe("an unconfirmed grant kept in the browser belongs to the login and the organization that wrote it", () => {
@@ -127,10 +112,10 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     );
   });
 
-  it("does not exist for the same login in another organization: nothing is shown, and a press sends the form's own contents under a new identity", () => {
+  it("does not exist for the same login in another organization: nothing is shown, and a press sends the form's own contents under a new identity", async () => {
     const first = pressGrant("model", SCOPE, asking("Outage cover", 5));
 
-    signIn("user-a", "tenant-b");
+    await signIn("user-a", "tenant-b");
 
     expect(shownNow()).toEqual([]);
     const second = pressGrant("model", SCOPE, asking("Cover in B", 2));
@@ -141,10 +126,10 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     });
   });
 
-  it("does not exist for another login in the same organization: nothing is shown, and a press sends the form's own contents under a new identity", () => {
+  it("does not exist for another login in the same organization: nothing is shown, and a press sends the form's own contents under a new identity", async () => {
     const first = pressGrant("model", SCOPE, asking("Outage cover", 5));
 
-    signIn("user-b", "tenant-a");
+    await signIn("user-b", "tenant-a");
 
     expect(shownNow()).toEqual([]);
     const second = pressGrant("model", SCOPE, asking("My own cover", 3));
@@ -169,9 +154,9 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     );
 
     expect(storedGrants()).toEqual([]);
-    signIn("user-b", "tenant-a");
+    await signIn("user-b", "tenant-a");
     expect(shownNow()).toEqual([]);
-    signIn("user-a", "tenant-a");
+    await signIn("user-a", "tenant-a");
     expect(shownNow()).toEqual([]);
   });
 
@@ -227,22 +212,27 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     expect(storedGrants()).toEqual([]);
   });
 
-  it("is removed when another tab signs out or another login replaces the session, and an entry the other login wrote stays", () => {
+  it("is removed when another tab signs out or another login replaces the session, and an entry the other login wrote stays", async () => {
     render(<UnresolvedGrantsGuard />);
     pressGrant("model", SCOPE, asking("Outage cover", 5));
+
     const theirs = {
       body: asking("Their own cover", 2)(crypto.randomUUID()),
       retried: false,
     };
+
     window.localStorage.setItem(
       "asym.admin.unresolved-grants::user-b::tenant-a",
       JSON.stringify({ "model:role:agent": theirs }),
     );
 
-    fixScope(null);
+    vi.spyOn(document, "cookie", "get").mockReturnValue(
+      "asym-session=user-b-session",
+    );
+    act(() => retireDocumentScope());
 
     expect(storedGrants()).toEqual([theirs]);
-    signIn("user-a", "tenant-a");
+    await signIn("user-a", "tenant-a");
     expect(shownNow()).toEqual([]);
   });
 
@@ -250,10 +240,37 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     pressGrant(
       "model",
       SCOPE,
-      asking("Outage cover", 5, new Date(Date.now() - 1_000).toISOString()),
+      asking("Outage cover", 5, new Date(Date.now() - 1000).toISOString()),
     );
 
     expect(shownNow()).toEqual([]);
     expect(storedGrants()).toEqual([]);
+  });
+
+  it("clears a store that does not hold grants and shows nothing from it", () => {
+    const key = "asym.admin.unresolved-grants::user-a::tenant-a";
+
+    pressGrant("model", SCOPE, asking("Outage cover", 5));
+    expect(window.localStorage.getItem(key)).not.toBeNull();
+    window.localStorage.setItem(key, "null");
+
+    expect(shownNow()).toEqual([]);
+    expect(window.localStorage.getItem(key)).toBeNull();
+  });
+
+  it("removes a shown entry from the store once it expires", () => {
+    vi.useFakeTimers();
+    pressGrant(
+      "model",
+      SCOPE,
+      asking("Outage cover", 5, new Date(Date.now() + 5000).toISOString()),
+    );
+
+    expect(shownNow()).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(storedGrants()).toEqual([]);
+    vi.useRealTimers();
   });
 });

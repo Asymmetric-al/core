@@ -11,17 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * nowhere else, and crossing the boundary is a document load, in and out.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      reloadDocument,
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 /** A scope whose address names no tenant, as the portal's is. */
 const PORTAL = {
@@ -30,11 +20,13 @@ const PORTAL = {
   assignmentId: "00000000-0000-4000-8000-0000000000d1",
   addressPrefix: "",
 };
+
 const SEGMENT = "/donor-dashboard";
 
 async function load() {
   vi.resetModules();
-  return import("../../../../packages/database/document-scope");
+
+  return await import("../../../../packages/database/document-scope");
 }
 
 /**
@@ -42,16 +34,12 @@ async function load() {
  * and, when given, how it loaded it (the entry's type).
  */
 function documentLoadedAt(pathname: string, how?: NavigationTimingType) {
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation"
-      ? ([
-          {
-            name: `http://localhost:3005${pathname}`,
-            ...(how ? { type: how } : {}),
-          },
-        ] as PerformanceEntryList)
-      : [],
-  );
+  const name = `http://localhost:3005${pathname}`;
+  const entry = how === undefined ? { name } : { name, type: how };
+  vi.stubGlobal("performance", {
+    getEntriesByType: (type: string) => (type === "navigation" ? [entry] : []),
+    now: performance.now.bind(performance),
+  });
 }
 
 function at(pathname: string) {
@@ -61,12 +49,28 @@ function at(pathname: string) {
 beforeEach(() => {
   vi.restoreAllMocks();
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   // The bounded reload's claim lives in session storage: no case inherits
   // another's (check of the fix lists, JR11).
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   at("/");
 });
@@ -119,13 +123,14 @@ describe("DocumentScopeProvider's segment", () => {
     );
 
     expect(screen.queryByText("studio page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("loads a new document when it unmounts at an address outside its segment", async () => {
     const { DocumentScopeProvider } = await load();
     documentLoadedAt(`${SEGMENT}/history`);
     at(`${SEGMENT}/history`);
+
     const view = render(
       <DocumentScopeProvider scope={PORTAL} segment={SEGMENT}>
         <p>portal page</p>
@@ -136,12 +141,13 @@ describe("DocumentScopeProvider's segment", () => {
     window.history.pushState(null, "", "/checkout?amount=50");
     view.unmount();
 
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("renders nothing and loads a new document in a document loaded outside its segment", async () => {
     const { DocumentScopeProvider, getDocumentScope, isDocumentScopeFixed } =
       await load();
+
     // Loaded at the sign-in screen, then entered the segment softly.
     documentLoadedAt("/login");
     at(SEGMENT);
@@ -152,7 +158,7 @@ describe("DocumentScopeProvider's segment", () => {
     );
 
     expect(screen.queryByText("portal page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(isDocumentScopeFixed()).toBe(false);
     expect(getDocumentScope()).toBeNull();
   });
@@ -161,11 +167,13 @@ describe("DocumentScopeProvider's segment", () => {
     const { DocumentScopeProvider } = await load();
     documentLoadedAt(SEGMENT);
     at(SEGMENT);
+
     const view = render(
       <DocumentScopeProvider scope={PORTAL} segment={SEGMENT}>
         <p>portal page</p>
       </DocumentScopeProvider>,
     );
+
     expect(screen.getByText("portal page")).toBeTruthy();
 
     window.history.pushState(null, "", `${SEGMENT}/history`);
@@ -193,6 +201,7 @@ describe("DocumentScopeProvider's segment", () => {
         pathname !== "/web-studio/organization" &&
         !pathname.startsWith("/web-studio/organization/"),
     };
+
     const studioScope = {
       ...PORTAL,
       tenantId: "00000000-0000-0000-0000-000000000002",
@@ -217,6 +226,7 @@ describe("DocumentScopeProvider's segment", () => {
       const { DocumentScopeProvider } = await load();
       documentLoadedAt("/web-studio/collections/pages");
       at("/web-studio/collections/pages");
+
       const view = render(
         <DocumentScopeProvider scope={studioScope} segment={STUDIO}>
           <p>studio page</p>
@@ -231,7 +241,7 @@ describe("DocumentScopeProvider's segment", () => {
       );
       view.unmount();
 
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     });
 
     it("renders nothing and reloads in a document loaded at the chooser", async () => {
@@ -244,7 +254,7 @@ describe("DocumentScopeProvider's segment", () => {
         </DocumentScopeProvider>,
       );
       expect(screen.queryByText("studio page")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       expect(isDocumentScopeFixed()).toBe(false);
     });
 
@@ -263,7 +273,7 @@ describe("DocumentScopeProvider's segment", () => {
           <p>studio page</p>
         </chooser.DocumentScopeProvider>,
       );
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       cleanup();
 
       // The reload loads /web-studio, and the person leaves it before any of
@@ -314,11 +324,13 @@ describe("DocumentScopeProvider's segment", () => {
     // TenantDocument guards the tenant's segment in the address itself.
     documentLoadedAt("/login");
     at(`${tenant.addressPrefix}/care`);
+
     const view = render(
       <DocumentScopeProvider scope={tenant}>
         <p>care page</p>
       </DocumentScopeProvider>,
     );
+
     expect(screen.getByText("care page")).toBeTruthy();
     expect(getDocumentScope()).toEqual(tenant);
 

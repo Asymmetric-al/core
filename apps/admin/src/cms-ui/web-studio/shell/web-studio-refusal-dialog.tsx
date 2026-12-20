@@ -34,45 +34,6 @@ const TITLES: Record<WebStudioRefusal, string> = {
 };
 
 /**
- * Asks the person to reload once a Web Studio REST call is refused (AL-2675,
- * council C2), on any screen, including those where Payload shows no error
- * of its own, such as a bulk action. It opens once per document; "Not now"
- * keeps the page so the person can copy what they typed, and nothing was
- * saved. Reloading takes them to sign-in, the chooser or the organization
- * now chosen, as the proxy decides.
- */
-export function WebStudioRefusalDialog() {
-  const refusal = useWebStudioRefusalNotice();
-  const stale = useWebStudioStaleRefusal();
-  if (stale !== null) return <WebStudioStaleNotice refusal={stale} />;
-  if (refusal === null) return null;
-
-  return (
-    <AlertDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) dismissWebStudioRefusal();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Not now</AlertDialogCancel>
-          <AlertDialogAction onClick={() => reloadDocument()}>
-            Reload
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-/**
  * The one notice that stays once the person chose "Not now" (council r2
  * CR5): the page is still stale and nothing it sends is saved, so it says so
  * until the person reloads, instead of a toast for every refused autosave.
@@ -95,5 +56,52 @@ function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
         </AlertDescription>
       </Alert>
     </div>
+  );
+}
+
+/**
+ * Asks the person to reload once a Web Studio REST call is refused (AL-2675,
+ * council C2), on any screen, including those where Payload shows no error
+ * of its own, such as a bulk action. It opens once per document; "Not now"
+ * keeps the page so the person can copy what they typed, and nothing was
+ * saved. Reloading takes them to sign-in, the chooser or the organization
+ * now chosen, as the proxy decides.
+ */
+export function WebStudioRefusalDialog() {
+  const refusal = useWebStudioRefusalNotice();
+  const stale = useWebStudioStaleRefusal();
+
+  if (stale !== null) {
+    return <WebStudioStaleNotice refusal={stale} />;
+  }
+
+  if (refusal === null) {
+    return null;
+  }
+
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          dismissWebStudioRefusal();
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Not now</AlertDialogCancel>
+          <AlertDialogAction onClick={() => reloadDocument()}>
+            Reload
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

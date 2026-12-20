@@ -1,11 +1,7 @@
 "use client";
 
-import {
-  getNavItemsByRole,
-  type NavItem,
-  type NavSubItem,
-  type Role,
-} from "@asym/config/navigation";
+import { getNavItemsByRole } from "@asym/config/navigation";
+import type { NavItem, NavSubItem, Role } from "@asym/config/navigation";
 import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import {
   useShortcut,
@@ -50,8 +46,8 @@ function OrganizationFundCommand({
       onSelect={() => onSelect(fundsGivingHref(fund.id))}
     >
       <Landmark aria-hidden />
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate">{fund.name}</span>
+      <span className="flex min-w-0 flex-col wrap-anywhere">
+        <span>{fund.name}</span>
         <span className="text-xs text-muted-foreground tabular-nums">
           {RESTRICTION_CLASS_LABELS[fund.restrictionClass]} ·{" "}
           {fundNetGivingText(fund)} all time
@@ -69,10 +65,15 @@ function OrganizationFundCommands({
   onSelect: (href: string) => void;
 }) {
   const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
-  if (!summary) return null;
+
+  if (!summary) {
+    return null;
+  }
+
   const pinned = pinnedOrganizationFunds(summary.funds);
   const pinnedIds = new Set(pinned.map((fund) => fund.id));
   const others = summary.funds.filter((fund) => !pinnedIds.has(fund.id));
+
   return (
     <>
       {pinned.length > 0 ? (
@@ -114,8 +115,10 @@ export function MissionControlNavigationSearch({
   const [query, setQuery] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
   const items: (NavItem & { keywords?: readonly string[] })[] =
     getNavItemsByRole(role, capabilities);
+
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
 
@@ -132,8 +135,10 @@ export function MissionControlNavigationSearch({
     () => {
       if (open) {
         setOpen(false);
+
         return;
       }
+
       openSearch(
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -145,7 +150,7 @@ export function MissionControlNavigationSearch({
 
   return (
     <>
-      <div className="hidden w-60 sm:block">
+      <div className="hidden w-60 @xl/mc-header:block">
         <Button
           variant="outline"
           size="sm"
@@ -161,7 +166,7 @@ export function MissionControlNavigationSearch({
           <Kbd aria-hidden>{shortcut.text}</Kbd>
         </Button>
       </div>
-      <div className="sm:hidden">
+      <div className="@xl/mc-header:hidden">
         <Button
           variant="ghost"
           size="icon-sm"
@@ -179,8 +184,9 @@ export function MissionControlNavigationSearch({
         open={open}
         onOpenChange={setOpen}
         onOpenChangeComplete={(isOpen) => {
-          if (!isOpen && returnFocus.current?.isConnected)
+          if (!isOpen && returnFocus.current?.isConnected) {
             returnFocus.current.focus();
+          }
         }}
       >
         <CommandInput

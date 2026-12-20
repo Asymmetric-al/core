@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Characterization tests for `useDataTableStateCore`.
@@ -82,7 +82,7 @@ describe("useDataTableStateCore initial state", () => {
 
 describe("useDataTableStateCore updaters", () => {
   it("setSorting accepts a direct value and notifies onSortingChange", () => {
-    const onSortingChange = vi.fn();
+    const onSortingChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onSortingChange });
 
     act(() => {
@@ -90,8 +90,9 @@ describe("useDataTableStateCore updaters", () => {
     });
 
     expect(result.current.sorting).toEqual([{ id: "name", desc: false }]);
-    expect(onSortingChange).toHaveBeenCalledTimes(1);
-    expect(onSortingChange).toHaveBeenCalledWith([{ id: "name", desc: false }]);
+    expect(onSortingChange).toHaveBeenCalledExactlyOnceWith([
+      { id: "name", desc: false },
+    ]);
   });
 
   it("setSorting functional updater receives the current sorting and can toggle direction", () => {
@@ -110,7 +111,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("setColumnFilters accepts direct and functional updates and notifies onFiltersChange", () => {
-    const onFiltersChange = vi.fn();
+    const onFiltersChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onFiltersChange });
 
     act(() => {
@@ -138,7 +139,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("pagination updates flow through the handlers object used by the table", () => {
-    const onPaginationChange = vi.fn();
+    const onPaginationChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onPaginationChange });
 
     act(() => {
@@ -178,7 +179,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("setRowSelection updates the selection map and notifies onRowSelectionChange", () => {
-    const onRowSelectionChange = vi.fn();
+    const onRowSelectionChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onRowSelectionChange });
 
     act(() => {
@@ -198,6 +199,7 @@ describe("useDataTableStateCore updaters", () => {
       result.current.setRowSelection((current) => {
         const next = { ...current };
         delete next["row-1"];
+
         return next;
       });
     });
@@ -206,7 +208,7 @@ describe("useDataTableStateCore updaters", () => {
   });
 
   it("setColumnVisibility updates the visibility map and notifies onColumnVisibilityChange", () => {
-    const onColumnVisibilityChange = vi.fn();
+    const onColumnVisibilityChange = vi.fn<() => void>();
     const { result } = renderStateCore({ onColumnVisibilityChange });
 
     act(() => {
@@ -232,12 +234,14 @@ describe("useDataTableStateCore updaters", () => {
 
 describe("useDataTableStateCore controlled state", () => {
   it("a controlled slice takes precedence and setters never write it to internal state", () => {
-    const onSortingChange = vi.fn();
+    const onSortingChange = vi.fn<() => void>();
+
     const initialProps: UseDataTableStateCoreOptions = {
       initialState: { sorting: [{ id: "name", desc: false }] },
       state: { sorting: [{ id: "age", desc: true }] },
       onSortingChange,
     };
+
     const { result, rerender } = renderStateCore(initialProps);
 
     expect(result.current.sorting).toEqual([{ id: "age", desc: true }]);
@@ -261,7 +265,8 @@ describe("useDataTableStateCore controlled state", () => {
   });
 
   it("functional updaters receive the controlled value as current state", () => {
-    const onSortingChange = vi.fn();
+    const onSortingChange = vi.fn<() => void>();
+
     const { result } = renderStateCore({
       state: { sorting: [{ id: "age", desc: true }] },
       onSortingChange,
@@ -290,18 +295,6 @@ describe("useDataTableStateCore controlled state", () => {
     expect(result.current.sorting).toEqual([{ id: "name", desc: true }]);
     expect(result.current.pagination).toEqual({ pageIndex: 1, pageSize: 20 });
   });
-
-  it("the state prop replaces the deprecated controlledState wholesale, not per slice", () => {
-    const { result } = renderStateCore({
-      state: { pagination: { pageIndex: 4, pageSize: 25 } },
-      controlledState: { sorting: [{ id: "name", desc: true }] },
-    });
-
-    // `state` wins as a whole object: controlledState.sorting is ignored
-    // entirely, so sorting falls back to internal (empty) state.
-    expect(result.current.pagination).toEqual({ pageIndex: 4, pageSize: 25 });
-    expect(result.current.sorting).toEqual([]);
-  });
 });
 
 describe("useDataTableStateCore default getRowId", () => {
@@ -327,5 +320,7 @@ describe("useDataTableStateCore default getRowId", () => {
     expect(getRowId({ id: "wins", uuid: "loses" }, 9)).toBe("wins");
     expect(getRowId({ name: "no identifier" }, 9)).toBe("9");
     expect(getRowId("not an object", 3)).toBe("3");
+    expect(getRowId(null, 4)).toBe("4");
+    expect(getRowId(undefined, 5)).toBe("5");
   });
 });

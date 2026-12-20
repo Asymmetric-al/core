@@ -1,88 +1,203 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthClient } from "@supabase/supabase-js";
+import { FetchHttpClient } from "../../../../../packages/api/node_modules/stripe/esm/net/FetchHttpClient";
+import { NodePlatformFunctions } from "../../../../../packages/api/node_modules/stripe/esm/platform/NodePlatformFunctions";
+import { createAuthRequests } from "../../../auth/next-auth-request";
+import { createStripeClient } from "../../../../../packages/api/src/stripe/client";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const env = vi.hoisted(() => ({
-  serverEnv: {
-    GUEST_GIVING_ENABLED: false as boolean,
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" as
-      | string
-      | undefined,
-  },
-}));
+import type { JsonObject } from "@asym/database/types";
+import type { GuestIntakeCommand } from "../../../../../packages/api/src/donate/guest/intake-handler";
 
-const admin = vi.hoisted(() => ({
-  made: 0,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-}));
+const ORIGIN = "https://entry.supabase.co";
+const ADMIN = "offline-intake-service";
+const STRIPE = "sk_test_intake_fixture";
+const INTAKE = "33333333-3333-4333-8333-333333333333";
+const OPERATION = "44444444-4444-4444-8444-444444444444";
+const ACCOUNT = "acct_route1";
+const INTENT = "pi_route1";
+const metadata = { asym_operation: OPERATION, asym_intake: INTAKE };
+const requests = createAuthRequests();
 
-const provider = vi.hoisted(() => ({
-  sendFirstPayment: vi.fn(async () => ({ paymentIntentId: "pi_route1" })),
-  paymentClientSecret: vi.fn(async () => "pi_route1_secret_x"),
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock("@asym/env", () => ({ serverEnv: env.serverEnv, clientEnv: {} }));
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    admin.made += 1;
+const intakeCalls: { fn: string; args: JsonObject }[] = [];
+const claims = vi.fn<(args: JsonObject) => void>();
+const reports = vi.fn<(args: JsonObject) => void>();
+
+const payments =
+  vi.fn<
+    (input: {
+      key: string | null;
+      amount: string | null;
+      operation: string | null;
+      intake: string | null;
+    }) => void
+  >();
+
+const reads =
+  vi.fn<(input: { account: string | null; paymentIntentId: string }) => void>();
+
+function command(fn: string, args: JsonObject) {
+  if (fn === "claim_provider_operation") {
+    claims(args);
+
     return {
-      client: {
-        rpc: async (fn: string, args: Record<string, unknown>) => {
-          admin.calls.push({ fn, args });
-          if (fn === "take_intake_attempt")
-            return {
-              data: { admitted: true, retry_after_seconds: null },
-              error: null,
-            };
-          return {
-            data: {
-              outcome: "created",
-              donation_id: "33333333-3333-4333-8333-333333333333",
-              operation_id: "44444444-4444-4444-8444-444444444444",
-              amount: 6000,
-              provider_account: "acct_route1",
-              payment_intent: null,
-              gift_state: "open",
-            },
-            error: null,
-          };
-        },
-        from: () => {
-          throw new Error("the intake route reads and writes no table");
-        },
+      outcome: "claimed",
+      operation_id: OPERATION,
+      tenant_id: "55555555-5555-4555-8555-555555555555",
+      attempt: 1,
+      lease_expires_at: "2026-07-22T12:02:00Z",
+      send_deadline: "2026-07-22T12:01:00Z",
+      request_kind: "create_payment",
+      idempotency_key: `gift:${INTAKE}:create_payment`,
+      request: {
+        amount: 6000,
+        currency: "usd",
+        metadata: { ...metadata, payment_method: "card" },
+        payment_method_types: ["card"],
       },
-      error: null,
+      request_digest: "route",
+      provider_account: ACCOUNT,
+      livemode: false,
     };
-  },
-}));
+  }
 
-vi.mock("@asym/auth/verified-name", () => ({
-  lookUpVerifiedNameSurfaces: async () => ({
-    kind: "resolved",
-    decisions: {
-      donor_account: { kind: "refused", reason: "not_home" },
-      website: { kind: "admitted", tenantId: "t-1", generation: 1 },
-    },
-  }),
-}));
+  if (fn === "record_provider_operation_result") {
+    reports(args);
 
-const session = vi.hoisted(() => ({
-  error: null as { name: string; status: number } | null,
-}));
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: null }, error: session.error }),
-    },
-  }),
-}));
+    return { outcome: "linked", provider_object_id: INTENT };
+  }
 
-vi.mock(
-  "../../../../../packages/api/src/workflows/functions/money-schedule",
-  () => provider,
-);
+  if (
+    ![
+      "take_intake_attempt",
+      "begin_line_gift",
+      "signed_in_gift_for_fund",
+      "signed_in_gift_for_worker",
+    ].includes(fn)
+  ) {
+    throw new Error(`Unexpected intake command ${fn}`);
+  }
 
-const { POST, sessionGiver } =
-  await import("../../../../../packages/api/src/donate/guest/intake-route");
+  intakeCalls.push({ fn, args });
+
+  if (fn === "take_intake_attempt") {
+    return { admitted: true, retry_after_seconds: null };
+  }
+
+  return {
+    outcome: "created",
+    donation_id: INTAKE,
+    operation_id: OPERATION,
+    amount: 6000,
+    provider_account: ACCOUNT,
+    payment_intent: null,
+    gift_state: "open",
+  };
+}
+
+async function offlineRequest(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const auth = request.headers.get("authorization");
+
+  if (
+    url.href === "https://challenges.cloudflare.com/turnstile/v0/siteverify" &&
+    request.method === "POST"
+  ) {
+    return Response.json({ success: true, hostname: "site.give.example.test" });
+  }
+
+  if (
+    url.href === `${ORIGIN}/auth/v1/user` &&
+    request.method === "GET" &&
+    auth === "Bearer held-session"
+  ) {
+    return Response.json({ message: "Rate limited" }, { status: 429 });
+  }
+
+  if (
+    url.origin === ORIGIN &&
+    !url.search &&
+    request.method === "POST" &&
+    url.pathname.startsWith("/rest/v1/rpc/") &&
+    request.headers.get("apikey") === ADMIN &&
+    auth === `Bearer ${ADMIN}`
+  ) {
+    return Response.json(
+      command(
+        url.pathname.slice("/rest/v1/rpc/".length),
+        jsonObjectSchema.parse(await request.json()),
+      ),
+    );
+  }
+
+  if (
+    url.origin === "https://api.stripe.com" &&
+    !url.search &&
+    auth === `Bearer ${STRIPE}` &&
+    request.headers.get("stripe-account") === ACCOUNT
+  ) {
+    if (request.method === "POST" && url.pathname === "/v1/payment_intents") {
+      const body = new URLSearchParams(await request.text());
+      payments({
+        key: request.headers.get("idempotency-key"),
+        amount: body.get("amount"),
+        operation: body.get("metadata[asym_operation]"),
+        intake: body.get("metadata[asym_intake]"),
+      });
+
+      return Response.json({
+        id: INTENT,
+        object: "payment_intent",
+        livemode: false,
+        amount: 6000,
+        currency: "usd",
+        metadata,
+      });
+    }
+
+    if (
+      request.method === "GET" &&
+      url.pathname === `/v1/payment_intents/${INTENT}`
+    ) {
+      reads({
+        account: request.headers.get("stripe-account"),
+        paymentIntentId: url.pathname.slice("/v1/payment_intents/".length),
+      });
+
+      return Response.json({ id: INTENT, client_secret: "pi_route1_secret_x" });
+    }
+  }
+
+  throw new Error(
+    `Unexpected intake request ${request.method} ${url.pathname}`,
+  );
+}
+
+async function route() {
+  return await import("../../../../../packages/api/src/donate/guest/intake-route");
+}
 
 function giftRequest() {
   return new Request("https://site.give.example.test/api/donate", {
@@ -115,68 +230,171 @@ beforeEach(() => {
   vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
   vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
   vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_test_51abc");
-  session.error = null;
-  admin.made = 0;
-  admin.calls = [];
-  provider.sendFirstPayment.mockClear();
-  provider.paymentClientSecret.mockClear();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            success: true,
-            hostname: "site.give.example.test",
-          }),
-          { status: 200 },
-        ),
-    ),
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", ADMIN);
+  vi.stubEnv("STRIPE_SECRET_KEY", STRIPE);
+  intakeCalls.length = 0;
+  vi.stubGlobal("fetch", vi.fn(checkedFetch(offlineRequest)));
+  const transport = new FetchHttpClient(fetch);
+  vi.spyOn(
+    NodePlatformFunctions.prototype,
+    "createDefaultHttpClient",
+  ).mockReturnValue(transport);
+  assert.strictEqual(
+    createStripeClient(STRIPE).getApiField("httpClient"),
+    transport,
   );
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  env.serverEnv.GUEST_GIVING_ENABLED = false;
+afterEach(async () => {
+  try {
+    await requests.settle();
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's service-key site)", () => {
+  it.each([
+    {
+      fn: "take_intake_attempt",
+      args: {
+        p_address: "198.51.100.4",
+        p_client_key: "gift",
+        p_host: "give.test",
+        p_surface: "website",
+        p_user_id: null,
+      },
+    },
+    {
+      fn: "begin_line_gift",
+      args: {
+        p_actor: null,
+        p_client_key: "gift",
+        p_contact: {},
+        p_entry_surface: "website",
+        p_fee_cover: 0,
+        p_host: "give.test",
+        p_is_anonymous: false,
+        p_lines: [],
+        p_payment_method: "card",
+        p_site_id: null,
+        p_source_code: null,
+      },
+    },
+    {
+      fn: "signed_in_gift_for_fund",
+      args: { p_fund_id: "fund", p_request: {}, p_step: "guest_way" },
+    },
+    {
+      fn: "signed_in_gift_for_worker",
+      args: { p_missionary_id: "worker", p_request: {}, p_step: "guest_way" },
+    },
+  ] satisfies { fn: GuestIntakeCommand; args: JsonObject }[])(
+    "passes every required $fn argument and refuses omissions before dispatch",
+    async ({ fn, args }) => {
+      const { serviceGivingRpc } = await route();
+      const rpc = serviceGivingRpc();
+      assert.isNotNull(rpc);
+      await rpc(fn, args);
+
+      for (const key of Object.keys(args)) {
+        const incomplete = Object.fromEntries(
+          Object.entries(args).filter(([name]) => name !== key),
+        );
+
+        await expect(rpc(fn, incomplete)).rejects.toThrow(key);
+      }
+
+      expect(intakeCalls).toEqual([{ fn, args }]);
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+
   it("a temporary Auth failure keeps the held reference, while a missing session is signed out", async () => {
-    session.error = { name: "AuthApiError", status: 429 };
-    await expect(sessionGiver()).rejects.toThrow("Session unavailable");
-    session.error = { name: "AuthSessionMissingError", status: 400 };
-    expect(await sessionGiver()).toBeNull();
+    const { sessionGiver } = await route();
+
+    const session = Buffer.from(
+      JSON.stringify({
+        access_token: "held-session",
+        refresh_token: "held-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    ).toString("base64url");
+
+    const held = giftRequest();
+    held.headers.set("cookie", `__Host-sb-entry-auth-token=base64-${session}`);
+    await requests.inRequest(held, async () => {
+      await expect(sessionGiver()).rejects.toThrow("Session unavailable");
+
+      return new Response(null);
+    });
+    await requests.inRequest(giftRequest(), async () => {
+      await expect(sessionGiver()).resolves.toBeNull();
+
+      return new Response(null);
+    });
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("with the switch off it answers 503 giving_unavailable before any client is made", async () => {
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+    const { POST } = await route();
     const res = await POST(giftRequest());
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "giving_unavailable" });
-    expect(admin.made).toBe(0);
-    expect(provider.sendFirstPayment).not.toHaveBeenCalled();
+    await expect(res.json()).resolves.toEqual({ error: "giving_unavailable" });
+    expect(registrations).not.toHaveBeenCalled();
+    expect(claims).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("with the switch on, its one service-key client calls exactly the limit and the intake command, and reads no table; the first send and the client secret go through the money schedule's own client", async () => {
-    env.serverEnv.GUEST_GIVING_ENABLED = true;
     vi.stubEnv("GUEST_GIVING_ENABLED", "true");
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+    const { POST } = await route();
     const res = await POST(giftRequest());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       intakeId: "33333333-3333-4333-8333-333333333333",
       clientSecret: "pi_route1_secret_x",
       connectedAccountId: "acct_route1",
       amountCents: 6000,
     });
-    expect(admin.made).toBe(1);
-    expect(admin.calls.map((c) => c.fn)).toEqual([
+    expect(registrations).toHaveBeenCalledOnce();
+    const { getAdminClient } = await import("@asym/database/supabase/admin");
+    const { client } = getAdminClient();
+    assert.isNotNull(client);
+    expect(registrations.mock.contexts[0]).toBe(client.auth);
+    expect(intakeCalls.map((c) => c.fn)).toEqual([
       "take_intake_attempt",
       "begin_line_gift",
     ]);
-    expect(provider.sendFirstPayment).toHaveBeenCalledWith(
-      "44444444-4444-4444-8444-444444444444",
-    );
-    expect(provider.paymentClientSecret).toHaveBeenCalledWith({
+    expect(claims).toHaveBeenCalledExactlyOnceWith({
+      p_operation_id: "44444444-4444-4444-8444-444444444444",
+      p_lease_seconds: 120,
+    });
+    expect(payments).toHaveBeenCalledExactlyOnceWith({
+      key: `gift:${INTAKE}:create_payment`,
+      amount: "6000",
+      operation: OPERATION,
+      intake: INTAKE,
+    });
+    expect(reports).toHaveBeenCalledExactlyOnceWith({
+      p_operation_id: OPERATION,
+      p_attempt: 1,
+      p_result: { result: "succeeded", provider_object_id: INTENT },
+    });
+    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(reads).toHaveBeenCalledExactlyOnceWith({
       account: "acct_route1",
       paymentIntentId: "pi_route1",
     });
@@ -196,15 +414,21 @@ describe("AL-2681 WP8c fix round R1: a protected deployment with Cloudflare's pu
   ])(
     "on %s, with the switch on, the intake answers 503 giving_unavailable and asks no challenge",
     async (_label, target) => {
-      env.serverEnv.GUEST_GIVING_ENABLED = true;
       vi.stubEnv("GUEST_GIVING_ENABLED", "true");
-      for (const [name, value] of Object.entries(target))
+
+      for (const [name, value] of Object.entries(target)) {
         vi.stubEnv(name, value);
+      }
+
+      const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+      const { POST } = await route();
       const res = await POST(giftRequest());
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ error: "giving_unavailable" });
+      await expect(res.json()).resolves.toEqual({
+        error: "giving_unavailable",
+      });
       expect(fetch).not.toHaveBeenCalled();
-      expect(admin.made).toBe(0);
+      expect(registrations).not.toHaveBeenCalled();
     },
   );
 });

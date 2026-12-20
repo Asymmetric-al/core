@@ -1,12 +1,14 @@
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { ESLint } from "eslint";
 
 import { uiWorkspaces } from "./design-system.mjs";
+import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+
 const ruleIds = [
   "shadcn/no-restyle",
   "shadcn/no-raw-colors",
@@ -24,6 +26,7 @@ function setupFailure(workspace, message) {
 
 function severity(rule) {
   const value = Array.isArray(rule) ? rule[0] : rule;
+
   return value === "error" ? 2 : value;
 }
 
@@ -41,17 +44,21 @@ export async function verifyDesignSystemHealth({
   if (workspace && !uiWorkspaces.includes(workspace)) {
     throw new Error(`Unsupported design-system health workspace: ${workspace}`);
   }
+
   const root = path.resolve(rootDir);
   const scopes = workspace ? [workspace] : uiWorkspaces;
   const cwd = root;
+
   const resolvedConfig = configFile
     ? path.resolve(cwd, configFile)
     : path.join(root, "tooling/quality/eslint-ui.config.mjs");
+
   const configured = new ESLint({
     cwd,
     overrideConfigFile: resolvedConfig,
     cache: false,
   });
+
   const probes = new ESLint({
     cwd,
     overrideConfigFile: resolvedConfig,
@@ -65,6 +72,7 @@ export async function verifyDesignSystemHealth({
       },
     ],
   });
+
   const results = [];
 
   for (const scope of scopes) {
@@ -73,37 +81,43 @@ export async function verifyDesignSystemHealth({
       scope,
       "components/core-design-system-health.tsx",
     );
+
     const effective = await configured.calculateConfigForFile(consumerPath);
+
     if (!effective) {
       throw setupFailure(
         scope,
         "the synthetic consumer is ignored or has no config",
       );
     }
+
     for (const ruleId of ruleIds) {
       if (severity(effective.rules?.[ruleId]) !== 2) {
         throw setupFailure(scope, `${ruleId} must be configured as error`);
       }
     }
 
-    async function lintProbe(name, source) {
+    const lintProbe = async (name, source) => {
       const filePath = consumerPath.replace(".tsx", `-${name}.tsx`);
       const [result] = await probes.lintText(source, { filePath });
+
       if (!result || result.fatalErrorCount) {
         throw setupFailure(
           scope,
           `${name} probe could not be parsed: ${result?.messages.map((item) => item.message).join("; ") ?? "no result"}`,
         );
       }
+
       return result.messages.filter((item) =>
         item.ruleId?.startsWith("shadcn/"),
       );
-    }
+    };
 
     const appearance = await lintProbe(
       "component",
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Probe = () => <Button className="p-8">Check</Button>;',
     );
+
     if (
       !appearance.some(
         (item) =>
@@ -122,6 +136,7 @@ export async function verifyDesignSystemHealth({
       "theme",
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Probe = () => <><Button size="icon-xs" aria-label="Check" /><div className="bg-background text-foreground border-border bg-chart-1 press-feedback prose animate-in tiptap node-columns" /></>;',
     );
+
     if (valid.length > 0) {
       throw setupFailure(
         scope,
@@ -133,6 +148,7 @@ export async function verifyDesignSystemHealth({
       "tailwind",
       'export const Probe = () => <div className="hovr:flex bg-core-health-undeclared" />;',
     );
+
     if (
       !invalid.some(
         (item) =>
@@ -145,6 +161,7 @@ export async function verifyDesignSystemHealth({
         "the undeclared semantic theme color was not rejected",
       );
     }
+
     if (
       !invalid.some(
         (item) =>
@@ -169,15 +186,13 @@ export async function verifyDesignSystemHealth({
       ],
     });
   }
+
   return { workspaces: results };
 }
 
 // The normal lint adapter runs health in a short-lived process, so its project
 // and Tailwind caches are released before the type-aware source lint starts.
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const { values } = parseArgs({
       options: {
@@ -186,6 +201,7 @@ if (
         workspace: { type: "string", multiple: true },
       },
     });
+
     for (const workspace of values.workspace ?? [undefined]) {
       await verifyDesignSystemHealth({
         rootDir: values.root,

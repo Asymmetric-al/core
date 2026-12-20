@@ -1,19 +1,15 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const answers = vi.hoisted(() => ({
-  next: null as null | { status: number; body: unknown },
-  paths: [] as string[],
-}));
+const send = vi.fn<typeof fetch>();
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (path: string) => {
-    answers.paths.push(path);
-    const answer = answers.next ?? { status: 500, body: {} };
-    return new Response(JSON.stringify(answer.body), { status: answer.status });
-  },
-}));
+function answer(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: { "content-type": "text/plain;charset=UTF-8" },
+  });
+}
 
 const { fetchDonorWallet, openDonorBillingPortal } =
   await import("../../../../packages/database/hooks/donor-portal");
@@ -25,32 +21,41 @@ const UNAVAILABLE = {
 };
 
 beforeEach(() => {
-  answers.next = null;
-  answers.paths = [];
+  vi.stubGlobal("fetch", send.mockReset());
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("AL-2681 part C-3, ruling 4: the donor billing hooks turn billing_unavailable into a state, never an error", () => {
   it("the wallet read answers { status: 'unavailable' } for 503 billing_unavailable", async () => {
-    answers.next = { status: 503, body: UNAVAILABLE };
+    send.mockResolvedValueOnce(answer(UNAVAILABLE, 503));
 
     await expect(fetchDonorWallet()).resolves.toEqual({
       status: "unavailable",
       methods: [],
     });
-    expect(answers.paths).toEqual(["/api/donor/payment-methods"]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "/api/donor/payment-methods",
+      expect.objectContaining({ method: "GET", cache: "no-store" }),
+    );
   });
 
   it("the billing portal answers { status: 'unavailable' } for 503 billing_unavailable", async () => {
-    answers.next = { status: 503, body: UNAVAILABLE };
+    send.mockResolvedValueOnce(answer(UNAVAILABLE, 503));
 
     await expect(openDonorBillingPortal()).resolves.toEqual({
       status: "unavailable",
     });
-    expect(answers.paths).toEqual(["/api/donor/billing-portal"]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "/api/donor/billing-portal",
+      expect.objectContaining({ method: "POST", cache: "no-store" }),
+    );
   });
 
   it("any other 503 is still an error the page can retry", async () => {
-    answers.next = { status: 503, body: { error: "Service unavailable" } };
+    send.mockImplementation(async () =>
+      answer({ error: "Service unavailable" }, 503),
+    );
 
     await expect(fetchDonorWallet()).rejects.toMatchObject({ status: 503 });
     await expect(openDonorBillingPortal()).rejects.toMatchObject({
@@ -59,16 +64,15 @@ describe("AL-2681 part C-3, ruling 4: the donor billing hooks turn billing_unava
   });
 
   it("a linked wallet and a portal session pass through unchanged", async () => {
-    answers.next = { status: 200, body: { status: "linked", methods: [] } };
+    send.mockResolvedValueOnce(answer({ status: "linked", methods: [] }));
     await expect(fetchDonorWallet()).resolves.toEqual({
       status: "linked",
       methods: [],
     });
 
-    answers.next = {
-      status: 200,
-      body: { url: "https://billing.stripe.com/p/s", stripeManaged: true },
-    };
+    send.mockResolvedValueOnce(
+      answer({ url: "https://billing.stripe.com/p/s", stripeManaged: true }),
+    );
     await expect(openDonorBillingPortal()).resolves.toEqual({
       url: "https://billing.stripe.com/p/s",
       stripeManaged: true,

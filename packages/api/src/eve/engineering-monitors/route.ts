@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { type EveEngineeringMonitorsAnswer } from "./answer";
+import type { EveEngineeringMonitorsAnswer } from "./answer";
 import { loadEveEngineeringMonitorAdminView } from "./store";
 import { toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";

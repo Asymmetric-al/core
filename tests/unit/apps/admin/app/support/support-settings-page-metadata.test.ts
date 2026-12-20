@@ -7,7 +7,7 @@ const settings = new URL(
 );
 
 function read(path: string): string {
-  return readFileSync(new URL(path, settings), "utf8");
+  return readFileSync(new URL(path, settings), "utf-8");
 }
 
 describe("Support settings tab titles", () => {
@@ -28,9 +28,10 @@ describe("Support settings tab titles", () => {
     ["sla", "SLA policies"],
   ])("titles the %s page", (segment, title) => {
     const source = read(`${segment}/page.tsx`);
-    const metadata = source.match(
-      /export const metadata:\s*Metadata\s*=\s*\{([\s\S]*?)\};/,
-    );
+
+    const metadata =
+      /export const metadata:\s*Metadata\s*=\s*\{([\s\S]*?)\};/.exec(source);
+
     expect(metadata?.[1]).toContain(`title: "${title} · Support settings"`);
     // A client page can't export metadata.
     expect(source).not.toMatch(/^"use client"/);

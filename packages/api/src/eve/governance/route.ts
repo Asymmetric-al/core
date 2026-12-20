@@ -1,6 +1,7 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
-import { type EveGovernanceAnswer, type EveKillSwitchAnswer } from "./answer";
+import type { EveGovernanceAnswer, EveKillSwitchAnswer } from "./answer";
 import { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 import {
   loadEveGovernanceAdminView,
@@ -12,34 +13,49 @@ import { traceEveControlDecision } from "../audit/control-decision";
 import { createAdminEveAuditIdentity } from "../audit/identity";
 import { loadRecentEveAuditEvents } from "../audit/store";
 
-export const GET = withOperation(
-  async ({ auth, sessionClient, requestId }) => {
-    try {
-      // The caller's own tenant's history, for a platform operator too: an
-      // operator sees a tenant's data only through an ordinary membership
-      // (AL-2675 WP2c, review WC1). A read across tenants belongs to the
-      // operator area or to support access, not to this route.
-      const [governance, auditHistory] = await Promise.all([
-        loadEveGovernanceAdminView({ sessionClient, tenantId: auth.tenantId }),
-        loadRecentEveAuditEvents({
-          auth,
-          sessionClient,
-          tenantId: auth.tenantId,
-        }),
-      ]);
-      return NextResponse.json({
-        ...governance,
-        auditHistory,
-        requestId,
-      } satisfies EveGovernanceAnswer);
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to load Eve governance state.",
-        requestId,
-      );
-    }
-  },
+export function createEveGovernanceRead(
+  ports: { readAuth: typeof getAuthContext },
+  gate: { tenantAdministrator: true; platformOperator: true },
+) {
+  return withOperation(
+    async ({ auth, sessionClient, requestId }) => {
+      try {
+        // The caller's own tenant's history, for a platform operator too: an
+        // operator sees a tenant's data only through an ordinary membership
+        // (AL-2675 WP2c, review WC1). A read across tenants belongs to the
+        // operator area or to support access, not to this route.
+        const [governance, auditHistory] = await Promise.all([
+          loadEveGovernanceAdminView({
+            sessionClient,
+            tenantId: auth.tenantId,
+          }),
+          loadRecentEveAuditEvents({
+            auth,
+            sessionClient,
+            tenantId: auth.tenantId,
+          }),
+        ]);
+
+        return NextResponse.json({
+          ...governance,
+          auditHistory,
+          requestId,
+        } satisfies EveGovernanceAnswer);
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to load Eve governance state.",
+          requestId,
+        );
+      }
+    },
+    gate,
+    ports,
+  );
+}
+
+export const GET = createEveGovernanceRead(
+  { readAuth: getAuthContext },
   { tenantAdministrator: true, platformOperator: true },
 );
 
@@ -50,6 +66,7 @@ export const POST = withOperation(
         sessionClient,
         tenantId: auth.tenantId,
       });
+
       const auditEvent = await traceEveControlDecision({
         sessionClient,
         identity: createAdminEveAuditIdentity(auth),
@@ -78,6 +95,7 @@ export const POST = withOperation(
           source: "admin_eve_audit_tracer_route",
         },
       });
+
       return NextResponse.json({ auditEvent, requestId }, { status: 201 });
     } catch (error) {
       return toErrorResponse(
@@ -103,6 +121,7 @@ export const PATCH = withOperation(
         }),
         ...eveKillSwitchMutationSchema.parse(await ensureJsonBody(request)),
       });
+
       // The switch is global; the history returned is the caller's own
       // tenant's, as on GET (review WC1).
       const operatorView = await loadEveGovernanceOperatorView({

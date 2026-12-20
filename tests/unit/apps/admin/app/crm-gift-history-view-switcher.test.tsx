@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,13 +34,13 @@ function renderSwitcher(input: {
     <GiftHistoryViewSwitcher
       views={input.views}
       activeViewId={input.activeViewId}
-      onApplyView={vi.fn()}
-      onSaveCurrentAs={vi.fn()}
-      onRename={vi.fn()}
-      onDuplicate={vi.fn()}
-      onSetDefault={vi.fn()}
-      onResetToSaved={vi.fn()}
-      onDelete={vi.fn()}
+      onApplyView={vi.fn<() => void>()}
+      onSaveCurrentAs={vi.fn<() => void>()}
+      onRename={vi.fn<() => void>()}
+      onDuplicate={vi.fn<() => void>()}
+      onSetDefault={vi.fn<() => void>()}
+      onResetToSaved={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
 }
@@ -54,6 +54,10 @@ async function openMenu(view: ReturnType<typeof render>) {
 }
 
 describe("crm gift history view switcher", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("wraps unbroken view names in selection and rename actions", async () => {
     const active = makeView({ name: "Unbroken".repeat(30) });
     const view = renderSwitcher({ views: [active], activeViewId: active.id });
@@ -67,20 +71,19 @@ describe("crm gift history view switcher", () => {
     expect(rename.classList.contains("wrap-anywhere")).toBe(true);
   });
 
-  afterEach(() => {
-    cleanup();
-  });
-
   it("offers management actions for the active view only", async () => {
     const active = makeView();
+
     const other = makeView({
       id: "22222222-2222-4222-8222-222222222222",
       name: "Lapsed donors",
     });
+
     const view = renderSwitcher({
       views: [active, other],
       activeViewId: active.id,
     });
+
     await openMenu(view);
 
     // Management targets the active view by name; the non-active view is
@@ -97,6 +100,7 @@ describe("crm gift history view switcher", () => {
       views: [makeView()],
       activeViewId: null,
     });
+
     await openMenu(view);
 
     expect(view.getByText("Save current as view…")).toBeTruthy();
@@ -121,10 +125,12 @@ describe("crm gift history view switcher", () => {
 
   it("hides Set as default when the active view is already the default", async () => {
     const active = makeView({ isDefault: true });
+
     const view = renderSwitcher({
       views: [active],
       activeViewId: active.id,
     });
+
     await openMenu(view);
 
     expect(view.queryByText("Set as default")).toBeNull();

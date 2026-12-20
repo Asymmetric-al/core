@@ -63,6 +63,7 @@ export function coreLeafMetadata(leaf: {
 export async function hostDefaultMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
+
   return !host || isCoreName(host) ? CORE_DEFAULT_METADATA : {};
 }
 
@@ -72,6 +73,7 @@ export async function hostLeafMetadata(leaf: {
 }): Promise<Metadata> {
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
+
   return !host || isCoreName(host)
     ? coreLeafMetadata(leaf)
     : { title: leaf.title, description: leaf.description };

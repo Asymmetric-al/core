@@ -40,6 +40,7 @@ export const GET = withOperation(
 export const PUT = withOperation(
   async ({ sessionClient, auth, request }) => {
     const parsed = overridesSchema.safeParse(await ensureJsonBody(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid notification policy." },
@@ -58,6 +59,7 @@ export const PUT = withOperation(
         { status: 403 },
       );
     }
+
     if (error) {
       return NextResponse.json(
         { error: "Could not save the notification policy." },

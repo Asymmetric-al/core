@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+import { ApiHttpError } from "../../shared/api-http-error";
+
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
@@ -18,7 +22,9 @@ const SUPPORTED_RECEIPT_STATUSES = [
 ] as const;
 
 export type ContributionSortField = (typeof SUPPORTED_SORT_FIELDS)[number];
+
 export type ContributionSortDirection = "asc" | "desc";
+
 export type ContributionReceiptStatus =
   (typeof SUPPORTED_RECEIPT_STATUSES)[number];
 
@@ -64,19 +70,20 @@ function isReceiptStatus(value: string): value is ContributionReceiptStatus {
 }
 
 function getNormalizedValues(searchParams: URLSearchParams, key: string) {
-  return Array.from(
-    new Set(
+  return [
+    ...new Set(
       searchParams
         .getAll(key)
         .flatMap((value) => value.split(","))
         .map((value) => value.trim())
         .filter(Boolean),
     ),
-  );
+  ];
 }
 
 function parseLimit(value: string | null) {
   const parsed = Number.parseInt(value || "", 10);
+
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_LIMIT;
   }
@@ -90,6 +97,7 @@ function parseNumber(value: string | null) {
   }
 
   const parsed = Number(value);
+
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -115,66 +123,133 @@ function parseSort(
 }
 
 function decodeBase64Url(value: string) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
   );
 
-  return Buffer.from(padded, "base64").toString("utf8");
+  return Buffer.from(padded, "base64").toString("utf-8");
 }
 
 function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf8")
+  return Buffer.from(value, "utf-8")
     .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll(/[=]+$/g, "");
 }
 
 export function encodeContributionCursor(cursor: ContributionCursor) {
   return encodeBase64Url(JSON.stringify(cursor));
 }
 
+const UUID_PATTERN =
+  /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+const BASE64URL_PATTERN = /^[\w-]+$/;
+
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?[+-](?:0\d|1[0-5]):[0-5]\d$/;
+
+const MAX_TEXT_CURSOR_LENGTH = 255;
+
+function isStoredText(value: string) {
+  return value.length <= MAX_TEXT_CURSOR_LENGTH && !value.includes("\u0000");
+}
+
+function isCalendarDay(value: string, pattern: RegExp) {
+  const match = pattern.exec(value);
+
+  if (!match) {
+    return false;
+  }
+
+  const [, year = "", month = "", day = ""] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+
+  return (
+    date.getUTCFullYear() === Number(year) &&
+    date.getUTCMonth() === Number(month) - 1 &&
+    date.getUTCDate() === Number(day)
+  );
+}
+
+const cursorValueSchemaByField: Record<
+  ContributionSortField,
+  z.ZodType<ContributionCursor["value"]>
+> = {
+  amount: z
+    .number()
+    .refine(
+      (value) =>
+        Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0),
+    ),
+  giftDate: z.string().refine((value) => isCalendarDay(value, DATE_PATTERN)),
+  createdAt: z
+    .string()
+    .refine((value) => isCalendarDay(value, TIMESTAMP_PATTERN))
+    .nullable(),
+  status: z.string().refine(isStoredText).nullable(),
+  paymentMethod: z.string().refine(isStoredText).nullable(),
+  source: z.string().refine(isStoredText).nullable(),
+};
+
 export function decodeContributionCursor(
-  value: string | null | undefined,
+  value: string,
+  sort: AdminContributionsParams["sort"],
 ): ContributionCursor | null {
-  if (!value) {
+  if (!BASE64URL_PATTERN.test(value)) {
     return null;
   }
 
+  let parsed: unknown;
+
   try {
-    const parsed = JSON.parse(
-      decodeBase64Url(value),
-    ) as Partial<ContributionCursor>;
-    if (
-      !parsed ||
-      typeof parsed.id !== "string" ||
-      !parsed.id ||
-      typeof parsed.field !== "string" ||
-      !isSortField(parsed.field) ||
-      (parsed.direction !== "asc" && parsed.direction !== "desc")
-    ) {
-      return null;
-    }
-
-    if (
-      parsed.value !== null &&
-      typeof parsed.value !== "string" &&
-      typeof parsed.value !== "number"
-    ) {
-      return null;
-    }
-
-    return {
-      id: parsed.id,
-      field: parsed.field,
-      direction: parsed.direction,
-      value: parsed.value ?? null,
-    };
+    parsed = JSON.parse(decodeBase64Url(value));
   } catch {
     return null;
   }
+
+  const cursorSchema = z.object({
+    id: z.string().regex(UUID_PATTERN),
+    field: z.literal(sort.field),
+    direction: z.literal(sort.direction),
+    value: cursorValueSchemaByField[sort.field],
+  });
+
+  const decoded = cursorSchema.safeParse(parsed);
+
+  if (!decoded.success) {
+    return null;
+  }
+
+  return decoded.data;
+}
+
+function parseCursor(
+  after: string | null,
+  sort: AdminContributionsParams["sort"],
+) {
+  if (!after) {
+    return null;
+  }
+
+  const cursor = decodeContributionCursor(after, sort);
+
+  if (!cursor) {
+    throw new ApiHttpError(
+      400,
+      "The page cursor does not fit this list.",
+      undefined,
+      "INVALID_CURSOR",
+    );
+  }
+
+  return cursor;
 }
 
 export function parseAdminContributionsParams(
@@ -187,7 +262,7 @@ export function parseAdminContributionsParams(
     limit: parseLimit(searchParams.get("limit")),
     search,
     sort,
-    cursor: decodeContributionCursor(searchParams.get("after")),
+    cursor: parseCursor(searchParams.get("after"), sort),
     filters: {
       statuses: getNormalizedValues(searchParams, "status"),
       contributionTypes: getNormalizedValues(searchParams, "type"),

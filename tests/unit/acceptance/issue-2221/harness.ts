@@ -40,12 +40,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
+import { z } from "zod";
+import { isObject, isString } from "../../helpers/workflow-values";
 import * as E from "../../helpers/github-expression";
 import * as W from "../../helpers/workflow-yaml";
 
 export const SPEC_URL =
   "https://github.com/Asymmetric-al/core/issues/2221#issuecomment-6375001482";
+
 export const RULINGS_URL =
   "https://github.com/Asymmetric-al/core/issues/2221#issuecomment-6375027774";
 
@@ -57,26 +59,29 @@ export const MARKER = "<!-- ci-gate-status -->";
 export const BOT = "github-actions[bot]";
 export const REPO = W.REPOSITORY;
 export const SERVER_URL = "https://github.com";
+
 /** Stand-in for `github.token`; never a real credential. */
 export const FAKE_TOKEN = "ghs_FAKE2221acceptanceTOKENnotreal000000";
 
-export const text = (file: string) => readFileSync(file, "utf8");
+export const text = (file: string) => readFileSync(file, "utf-8");
 export const ciDoc = () => W.parseWorkflowSource(text(CI));
 export const ciJobs = () => W.workflowJobs(ciDoc(), CI);
 
 /** The new job; a clear failure (not a crash) while it does not exist. */
 export function commentJob(): W.WorkflowJob {
   const job = ciJobs()[JOB_ID];
-  if (!job || typeof job !== "object") {
+
+  if (!isObject(job)) {
     throw new Error(
       `${CI} has no \`${JOB_ID}\` job (spec §2 I1: append it after ci-gate)`,
     );
   }
+
   return job;
 }
 
 export function runSteps(job: W.WorkflowJob): W.WorkflowStep[] {
-  return W.allSteps(job).filter((step) => typeof step.run === "string");
+  return W.allSteps(job).filter((step) => isString(step.run));
 }
 
 // ---------------------------------------------------------------------------
@@ -99,6 +104,7 @@ export const PR_A: PullRequestValues = {
   runId: "18800123456",
   runAttempt: "1",
 };
+
 export const PR_B: PullRequestValues = {
   number: 7,
   headSha: "a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9",
@@ -106,6 +112,7 @@ export const PR_B: PullRequestValues = {
   runId: "19911223344",
   runAttempt: "3",
 };
+
 /** `github.sha` on a pull_request run is the merge commit, never the head. */
 const MERGE_SHA = "9999999999999999999999999999999999999999";
 export const PR_TITLE = "PR-TITLE-MUST-NOT-LEAK";
@@ -114,7 +121,7 @@ export function sameRepoPrGithub(v: PullRequestValues): E.ExprValue {
   return {
     event_name: "pull_request",
     repository: REPO,
-    repository_owner: REPO.split("/")[0]!,
+    repository_owner: REPO.replace(/\/.*/s, ""),
     server_url: SERVER_URL,
     api_url: "https://api.github.com",
     run_id: v.runId,
@@ -155,11 +162,21 @@ export function ifContext(
   result: string,
   runCancelled: boolean,
 ): E.EvalContext {
-  const g = github as Record<string, E.ExprValue> & { event: object };
-  const event = { pull_request: null, ...(g.event as object) };
+  if (!isObject(github) || Array.isArray(github)) {
+    throw new TypeError("Expected a GitHub context");
+  }
+
+  const g = github;
+
+  if (!isObject(g.event) || Array.isArray(g.event)) {
+    throw new TypeError("Expected an event payload");
+  }
+
+  const event = { pull_request: null, ...g.event };
+
   return {
     contexts: {
-      github: { ...g, event } as E.ExprValue,
+      github: { ...g, event },
       needs: { "ci-gate": { result, outputs: {} } },
       inputs: {},
       vars: {},
@@ -186,10 +203,14 @@ export function jobRuns(
 
 /** Render every `${{ }}` in a step env value against the run context. */
 export function renderEnvValue(value: string, ctx: E.EvalContext): string {
-  return value.replace(/\$\{\{([\s\S]*?)\}\}/g, (_whole, body: string) => {
+  return value.replaceAll(/\$\{\{([\s\S]*?)\}\}/g, (_whole, body: string) => {
     const result = E.evaluateExpression(E.parseExpression(body), ctx);
-    if (result === null) return "";
-    return typeof result === "object" ? JSON.stringify(result) : String(result);
+
+    if (result === null) {
+      return "";
+    }
+
+    return isObject(result) ? JSON.stringify(result) : String(result);
   });
 }
 
@@ -198,6 +219,7 @@ export function renderEnvValue(value: string, ctx: E.EvalContext): string {
 // ---------------------------------------------------------------------------
 
 export type FakeComment = { id: number; login: string; body: string };
+
 export type Fault = {
   method: string;
   /** Regex source matched against the normalized path (no query). */
@@ -205,6 +227,7 @@ export type Fault = {
   status: number;
   message: string;
 };
+
 export type ApiCall = {
   /** GET/POST/PATCH/DELETE/..., or UNSUPPORTED. */
   method: string;
@@ -215,6 +238,7 @@ export type ApiCall = {
   via: string;
   argv: string[];
 };
+
 export type FakeState = {
   repo: string;
   pr: { number: number; headSha: string; headRef: string; title: string };
@@ -223,6 +247,28 @@ export type FakeState = {
   faults: Fault[];
   calls: ApiCall[];
 };
+
+const simulatedRun = z.looseObject({
+  calls: z.array(
+    z.looseObject({
+      method: z.string(),
+      path: z.string(),
+      query: z.record(z.string(), z.string()),
+      body: z.string().optional(),
+      token: z.string(),
+      via: z.string(),
+      argv: z.array(z.string()),
+    }),
+  ),
+  comments: z.array(
+    z.looseObject({
+      id: z.number(),
+      login: z.string(),
+      body: z.string(),
+      patched: z.boolean().optional(),
+    }),
+  ),
+});
 
 const WRITE_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 export const isWrite = (call: ApiCall) => WRITE_METHODS.has(call.method);
@@ -528,8 +574,12 @@ const SANDBOX_TOOLS = [
 function which(tool: string): string | undefined {
   for (const dir of ["/usr/bin", "/bin", "/usr/local/bin"]) {
     const candidate = path.join(dir, tool);
-    if (existsSync(candidate)) return candidate;
+
+    if (existsSync(candidate)) {
+      return candidate;
+    }
   }
+
   return undefined;
 }
 
@@ -575,18 +625,30 @@ export function markerBody(conclusion: string, v: PullRequestValues): string {
 }
 
 /** Shell argv for a `run:` step, as the hosted runner builds it. */
-function shellArgv(step: W.WorkflowStep, job: W.WorkflowJob): string[] {
+function shellArgv(
+  step: W.WorkflowStep,
+  job: W.WorkflowJob,
+): [string, ...string[]] {
   const { shell, workingDirectory } = W.resolveRunSettings(step, job);
+
   if (workingDirectory.value !== undefined) {
     throw new Error(
       `working-directory ${JSON.stringify(workingDirectory.value)} is not modelled for ${JOB_ID}`,
     );
   }
-  if (shell.value === undefined) return ["bash", "-e"];
+
+  if (shell.value === undefined) {
+    return ["bash", "-e"];
+  }
+
   if (shell.value === "bash") {
     return ["bash", "--noprofile", "--norc", "-eo", "pipefail"];
   }
-  if (shell.value === "sh") return ["sh", "-e"];
+
+  if (shell.value === "sh") {
+    return ["sh", "-e"];
+  }
+
   throw new Error(
     `shell ${JSON.stringify(shell.value)} is not modelled for ${JOB_ID} (default, bash or sh only)`,
   );
@@ -597,6 +659,7 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
   const v = input.values ?? PR_A;
   const result = input.result ?? "success";
   const github = sameRepoPrGithub(v);
+
   const state: FakeState = {
     repo: REPO,
     pr: {
@@ -610,6 +673,7 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
     faults: input.faults ?? [],
     calls: [],
   };
+
   const empty = (jobRan: boolean): SimulateOutcome => ({
     jobRan,
     steps: [],
@@ -619,11 +683,13 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
     writes: [],
     comments: state.comments,
   });
+
   if (!jobRuns(job, github, result, input.runCancelled ?? false)) {
     return empty(false);
   }
 
   const root = mkdtempSync(path.join(tmpdir(), "ci-gate-comment-"));
+
   try {
     const statePath = path.join(root, "state.json");
     writeFileSync(statePath, JSON.stringify(state));
@@ -632,22 +698,35 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
     const workDir = path.join(root, "work");
     const home = path.join(root, "home");
     const runnerTemp = path.join(root, "runner-temp");
+
     for (const dir of [ghDir, toolDir, workDir, home, runnerTemp]) {
       mkdirSync(dir);
     }
+
     const jq = which("jq");
-    if (!jq) throw new Error("jq is required on the test host");
+
+    if (!jq) {
+      throw new Error("jq is required on the test host");
+    }
+
     for (const tool of SANDBOX_TOOLS) {
       const found = which(tool);
-      if (found) symlinkSync(found, path.join(toolDir, tool));
+
+      if (found) {
+        symlinkSync(found, path.join(toolDir, tool));
+      }
     }
+
     const gh = path.join(ghDir, "gh");
     writeFileSync(gh, stubSource(statePath, jq));
     chmodSync(gh, 0o755);
     const summary = path.join(runnerTemp, "step_summary");
     const outputFile = path.join(runnerTemp, "output");
     const envFile = path.join(runnerTemp, "env");
-    for (const file of [summary, outputFile, envFile]) writeFileSync(file, "");
+
+    for (const file of [summary, outputFile, envFile]) {
+      writeFileSync(file, "");
+    }
 
     const ctx: E.EvalContext = {
       contexts: {
@@ -659,36 +738,51 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
       },
       status: { success: true, failure: false, cancelled: false },
     };
+
     const steps: StepRun[] = [];
     let failed = false;
+
     for (const step of W.allSteps(job)) {
-      if (typeof step.uses === "string") {
-        throw new Error(
+      if (isString(step.uses)) {
+        throw new TypeError(
           `${JOB_ID} step uses ${step.uses}: actions are not modelled (spec §1: no uses: steps)`,
         );
       }
-      if (typeof step.run !== "string") continue;
+
+      if (!isString(step.run)) {
+        continue;
+      }
+
       if (step.if !== undefined) {
         const stepCtx = {
           ...ctx,
           status: { success: !failed, failure: failed, cancelled: false },
         };
-        if (!W.evaluateIfCondition(step.if, stepCtx)) continue;
-      } else if (failed) continue;
+
+        if (!W.evaluateIfCondition(step.if, stepCtx)) {
+          continue;
+        }
+      } else if (failed) {
+        continue;
+      }
+
       const rawEnv = W.effectiveStepEnv(
         W.workflowEnvOf(job),
         job.env,
         step.env,
       );
+
       const env = Object.fromEntries(
         Object.entries(rawEnv).map(([k, val]) => [k, renderEnvValue(val, ctx)]),
       );
+
       const script = path.join(root, `step-${steps.length}.sh`);
       writeFileSync(script, step.run);
       const [shell, ...flags] = shellArgv(step, job);
-      const proc = spawnSync(path.join(toolDir, shell!), [...flags, script], {
+
+      const proc = spawnSync(path.join(toolDir, shell), [...flags, script], {
         cwd: workDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           // Runner-provided defaults (no GITHUB_TOKEN: the runner never sets it).
@@ -712,17 +806,25 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
           ...env,
         },
       });
+
       const continueOnError = W.evaluateFlag(step["continue-on-error"], ctx);
       const status = proc.status ?? 1;
       steps.push({
         status,
-        stdout: String(proc.stdout ?? ""),
-        stderr: String(proc.stderr ?? ""),
+        stdout: proc.stdout ?? "",
+        stderr: proc.stderr ?? "",
         continueOnError,
       });
-      if (status !== 0 && !continueOnError) failed = true;
+
+      if (status !== 0 && !continueOnError) {
+        failed = true;
+      }
     }
-    const final = JSON.parse(readFileSync(statePath, "utf8")) as FakeState;
+
+    const final = simulatedRun.parse(
+      JSON.parse(readFileSync(statePath, "utf-8")),
+    );
+
     return {
       jobRan: true,
       steps,
@@ -737,25 +839,32 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
   }
 }
 
-/** Bodies of the comments a run created. */
-export const posted = (out: SimulateOutcome) =>
-  out.writes.filter((c) => c.method === "POST").map((c) => postedText(c));
-
 function postedText(call: ApiCall): string {
-  if (call.body === undefined) return "";
+  if (call.body === undefined) {
+    return "";
+  }
+
   try {
-    const parsed = JSON.parse(call.body) as { body?: unknown };
-    return typeof parsed.body === "string" ? parsed.body : call.body;
+    const parsed: unknown = JSON.parse(call.body);
+
+    return isObject(parsed) && "body" in parsed && isString(parsed.body)
+      ? parsed.body
+      : call.body;
   } catch {
     return call.body;
   }
 }
 
+/** Bodies of the comments a run created. */
+export const posted = (out: SimulateOutcome) =>
+  out.writes.filter((c) => c.method === "POST").map((c) => postedText(c));
 /** Marker comments by the bot (starts with the marker), as the job must see them. */
+
 export const botMarkers = (comments: FakeComment[]) =>
   comments.filter((c) => c.login === BOT && c.body.startsWith(MARKER));
 
 export const commentPath = (id: number) =>
   `repos/${REPO}/issues/comments/${id}`;
+
 export const issueCommentsPath = (n: number) =>
   `repos/${REPO}/issues/${n}/comments`;

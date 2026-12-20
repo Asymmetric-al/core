@@ -23,7 +23,7 @@ import { useId, useMemo, useRef } from "react";
 
 export interface TaskPartner {
   avatar_url?: string | null;
-  email?: string;
+  email?: string | null;
   id: string;
   name: string;
 }
@@ -73,9 +73,11 @@ export function TaskPartnerSelect({
   const labelId = useId();
   const hintId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+
   const selectedDonor =
     donors.find((donor) => donor.id === value) ??
     (selectedPartner?.id === value ? selectedPartner : undefined);
+
   const items = useMemo(
     () =>
       createComboboxItems(donors, {
@@ -99,8 +101,10 @@ export function TaskPartnerSelect({
           if (
             nextValue === null ||
             (nextValue === value && details.reason !== "item-press")
-          )
+          ) {
             return;
+          }
+
           onChange(nextValue === value ? "" : nextValue);
           onBlur?.();
         }}

@@ -1,9 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const migrationsDir = join(process.cwd(), "supabase", "migrations");
+const migrationsDir = path.join(process.cwd(), "supabase", "migrations");
 
 function readNativePdfStudioMigration() {
   const migration = readdirSync(migrationsDir).find((file) =>
@@ -14,7 +14,7 @@ function readNativePdfStudioMigration() {
     throw new Error("Native PDF Studio migration not found.");
   }
 
-  return readFileSync(join(migrationsDir, migration), "utf8");
+  return readFileSync(path.join(migrationsDir, migration), "utf-8");
 }
 
 describe("native PDF Studio storage migration", () => {

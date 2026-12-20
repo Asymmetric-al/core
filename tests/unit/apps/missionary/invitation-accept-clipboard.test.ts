@@ -1,22 +1,6 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  hasSession: vi.fn(),
-  createSessionClient: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("service-key client used");
-  },
-}));
-
-vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
-  requestCarriesSupabaseSession: h.hasSession,
-  createRequestSessionClient: h.createSessionClient,
-}));
-
 import { POST } from "../../../../apps/missionary/app/api/invitations/accept/route";
 
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -28,7 +12,11 @@ function accept(headers: Record<string, string> = {}) {
       "http://localhost:25362/missionary/api/invitations/accept",
       {
         method: "POST",
-        headers: { "content-type": "application/json", ...headers },
+        headers: {
+          authorization: "Bearer invitation-fixture",
+          "content-type": "application/json",
+          ...headers,
+        },
         body: JSON.stringify({
           selector: "a".repeat(32),
           verifier: "b".repeat(43),
@@ -38,18 +26,29 @@ function accept(headers: Record<string, string> = {}) {
   );
 }
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
-  h.hasSession.mockReturnValue(true);
-  h.createSessionClient.mockResolvedValue({
-    auth: {
-      getUser: vi
-        .fn()
-        .mockResolvedValue({ data: { user: { id: USER } }, error: null }),
-    },
-    rpc: vi.fn().mockImplementation(() => {
-      const call = Object.assign(
-        Promise.resolve({
-          data: {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const route = `${request.method} ${request.url}`;
+
+      if (
+        request.headers.get("authorization") === "Bearer invitation-fixture" &&
+        request.headers.get("apikey") === "test-anon-key"
+      ) {
+        if (route === "GET http://127.0.0.1:54321/auth/v1/user") {
+          return Response.json({ id: USER });
+        }
+
+        if (
+          route ===
+          "POST http://127.0.0.1:54321/rest/v1/rpc/accept_membership_invitation"
+        ) {
+          return Response.json({
             invitation_id: "00000000-0000-4000-8000-0000000000c3",
             tenant_id: TA,
             membership_id: "00000000-0000-4000-8000-0000000000d3",
@@ -59,21 +58,36 @@ beforeEach(() => {
             is_tenant_admin: false,
             revived: false,
             accepted_at: "2026-11-27T09:00:00.000Z",
-          },
-          error: null,
-        }),
-        { setHeader: () => call },
-      );
-      return call;
-    }),
-  });
+          });
+        }
+      }
+
+      unexpected.push(route);
+      throw new Error("Unexpected invitation request");
+    },
+  );
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 describe("an invitation accepted through the missionary mount", () => {
+  it("the caller session handles acceptance without acquiring a service client", () => {
+    const handler = readFileSync(
+      "packages/api/src/invitations/accept.ts",
+      "utf-8",
+    );
+
+    expect(handler).not.toMatch(/getAdminClient|supabase\/admin/);
+    expect(handler).toContain("createRequestSessionClient(");
+  });
+
   it("on, marks the shared origin's clipboard for the first admin page to empty", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");

@@ -1,50 +1,87 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderScreen,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { Activity } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
-
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+
+const router = {
+  bfcacheId: "auth-screen",
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+function render(screenElement: React.ReactElement) {
+  return renderScreen(screenElement, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
+
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  unexpected.length = 0;
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/password") &&
-        init?.method === "POST"
-      )
-        return passwordRoute(JSON.parse(String(init.body)));
-      if (
-        String(input).endsWith("/api/auth/recovery") &&
-        init?.method === "POST"
-      )
-        return recoveryRoute(JSON.parse(String(init.body)));
-      throw new Error(`Unexpected request from the screen: ${String(input)}`);
-    }),
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (input === "/api/auth/password" && init?.method === "POST") {
+          return await passwordRoute(JSON.parse(String(init.body)));
+        }
+
+        if (input === "/api/auth/recovery" && init?.method === "POST") {
+          return await recoveryRoute(JSON.parse(String(init.body)));
+        }
+
+        unexpected.push(String(input));
+        throw new Error(`Unexpected request from the screen: ${String(input)}`);
+      },
+    ),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected auth requests: ${unexpected.join(", ")}`);
+  }
 });
 
 const type = (label: string, value: string) =>
@@ -67,18 +104,21 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     const heading = await screen.findByRole("heading", {
       name: "Check your email",
     });
+
     expect(document.activeElement).toBe(heading);
     expect(screen.getByRole("status").textContent).toContain("ada@example.com");
     expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: "Request another link" }),
     );
+
     const email = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Email",
     });
+
     expect(document.activeElement).toBe(email);
     expect(email.value).toBe("ada@example.com");
-    expect(recoveryRoute).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledOnce();
     type("Email", "corrected@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     expect((await screen.findByRole("status")).textContent).toContain(
@@ -145,14 +185,20 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     );
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
+
     const form = screen
       .getByRole("button", { name: "Send reset link" })
-      .closest("form") as HTMLFormElement;
+      .closest("form");
+
+    assert.isNotNull(form);
+
     fireEvent.submit(form);
     fireEvent.submit(form);
+
     const pendingButton = screen.getByRole("button", {
       name: "Send reset link",
     });
+
     expect(pendingButton.hasAttribute("disabled")).toBe(true);
     const back = screen.getByRole("link", { name: "Back to sign in" });
     back.focus();
@@ -160,7 +206,7 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     await screen.findByRole("status");
     expect(document.activeElement).toBe(back);
-    expect(recoveryRoute).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledOnce();
   });
 
   it("labels its own field while the sign-in screen stays mounted and hidden", () => {
@@ -173,19 +219,25 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
             title="Sign in"
             email=""
             password=""
-            onEmailChange={vi.fn()}
-            onPasswordChange={vi.fn()}
+            onEmailChange={vi.fn<() => void>()}
+            onPasswordChange={vi.fn<() => void>()}
             onSubmit={vi.fn()}
           />
         </div>
         <ForgotPasswordScreen />
       </>,
     );
+
     const form = screen
       .getByRole("button", { name: "Send reset link" })
-      .closest("form") as HTMLFormElement;
-    const label = form.querySelector("label") as HTMLLabelElement;
-    const input = form.querySelector('input[type="email"]') as HTMLInputElement;
+      .closest("form");
+
+    assert.isNotNull(form);
+
+    const label = form.querySelector("label");
+    assert.isNotNull(label);
+    const input = form.querySelector('input[type="email"]');
+    assert.instanceOf(input, HTMLInputElement);
 
     expect(label.htmlFor).toBe(input.id);
     expect(document.querySelectorAll(`[id="${input.id}"]`)).toHaveLength(1);
@@ -218,9 +270,9 @@ describe("asking for a reset link on the organization's name, with the switch on
     await waitFor(() =>
       expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    expect(
-      await screen.findByText(/If an account uses ada@example.com/),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText(/If an account uses ada@example.com/),
+    ).resolves.toBeTruthy();
   });
 
   it("says the link works in whichever browser opens it, never only in this one, since the doorway carries it", async () => {
@@ -241,6 +293,7 @@ describe("asking for a reset link on the organization's name, with the switch on
   it("says so when the organization cannot send email, in the route's words", async () => {
     const error =
       "This organization can’t send email right now, so we couldn’t send a reset link. Ask the organization for help.";
+
     recoveryRoute.mockResolvedValue(
       Response.json(
         { ok: false, code: "RECOVERY_MAIL_UNAVAILABLE", error },
@@ -250,7 +303,7 @@ describe("asking for a reset link on the organization's name, with the switch on
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(await screen.findByText(error)).toBeTruthy();
+    await expect(screen.findByText(error)).resolves.toBeTruthy();
   });
 
   it("gives the general message for any other failure", async () => {
@@ -263,11 +316,11 @@ describe("asking for a reset link on the organization's name, with the switch on
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    expect(
-      await screen.findByText(
+    await expect(
+      screen.findByText(
         "The reset link couldn’t be sent. Try again in a moment.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("raw")).toBeNull();
   });
 });
@@ -291,12 +344,13 @@ describe("choosing a new password", () => {
     const original = window.location;
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...original, reload },
+      value: Object.assign(new URL(original.href), { reload }),
     });
+
     try {
       render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(reload).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledOnce();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,
@@ -360,7 +414,7 @@ describe("choosing a new password", () => {
     expect(passwordRoute).toHaveBeenCalledWith({
       newPassword: "long enough phrase",
     });
-    expect(router.refresh).toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalledWith();
   });
 
   it("says the save could not be confirmed when the answer is lost, and what to try", async () => {
@@ -386,6 +440,7 @@ describe("choosing a new password", () => {
   describe("the words after a save was sent (N4 closing round, J5)", () => {
     const UNCONFIRMED =
       "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
+
     const NOT_SAVED =
       "Your new password wasn’t saved. Reload the page and try again.";
 
@@ -402,7 +457,8 @@ describe("choosing a new password", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Save new password" }),
       );
-      return screen.findByRole("alert");
+
+      return await screen.findByRole("alert");
     }
 
     it("an answer from in front of Core's route (404) is a known failure, never 'couldn't confirm'", async () => {
@@ -422,6 +478,7 @@ describe("choosing a new password", () => {
           { status: 403 },
         ),
       );
+
       expect(alert.textContent).toContain("This link has expired");
       expect(alert.textContent).not.toContain("current password");
       expect(
@@ -442,6 +499,7 @@ describe("choosing a new password", () => {
           { status: 401 },
         ),
       );
+
       expect(alert.textContent).toContain("This link has expired");
       expect(alert.textContent).not.toContain("Sign in again");
       expect(
@@ -464,6 +522,7 @@ describe("choosing a new password", () => {
           { status: 503 },
         ),
       );
+
       expect(alert.textContent).toBe(
         "Your password can’t be changed right now. Try again in a few minutes.",
       );
@@ -473,6 +532,7 @@ describe("choosing a new password", () => {
       const alert = await saveAnswered(
         new Response("Bad Gateway", { status: 502 }),
       );
+
       expect(alert.textContent).toBe(UNCONFIRMED);
     });
   });
@@ -544,6 +604,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       render(
         <ResetPasswordScreen
@@ -579,6 +640,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       render(
         <ResetPasswordScreen
@@ -592,7 +654,7 @@ describe("choosing a new password", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Save new password" }),
       );
-      await waitFor(() => expect(passwordRoute).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(passwordRoute).toHaveBeenCalledOnce());
     } finally {
       vi.useRealTimers();
     }
@@ -606,6 +668,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       const form = (mode: "visible" | "hidden") => (
         <Activity mode={mode}>
@@ -615,6 +678,7 @@ describe("choosing a new password", () => {
           />
         </Activity>
       );
+
       const { rerender } = render(form("visible"));
       type("New password", "long enough phrase");
       type("Confirm new password", "long enough phrase");
@@ -639,6 +703,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       const form = (secondsLeft: number) => (
         <ResetPasswordScreen
@@ -646,6 +711,7 @@ describe("choosing a new password", () => {
           recovery={{ email: "ada@example.com", secondsLeft }}
         />
       );
+
       const { rerender } = render(form(120));
       type("New password", "long enough phrase");
       type("Confirm new password", "long enough phrase");

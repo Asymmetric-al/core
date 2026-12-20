@@ -1,24 +1,23 @@
-import { acquireWorkClaim, releaseWorkClaim } from "./claims";
-import {
-  dispatchWorkflowEvent,
-  type WorkflowDispatchInput,
-  type WorkflowDispatchResult,
-} from "./dispatch";
-import { envelopeInvalidMessage } from "./envelope-guard";
-import {
-  EMAIL_INBOUND_PROCESS_EVENT,
-  MEMBER_INVITATION_EVENT,
-  workflowEventEnvelopeSchema,
-  type WorkflowEventEnvelope,
-} from "./events";
+import { rpcArgs } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
+import { z } from "zod";
+
 import { isInboundTenantActive } from "../email/inbound-tenant";
 import { isRecord } from "../shared/json-coerce";
 
-import type { getAdminClient } from "@asym/database/supabase/admin";
+import { acquireWorkClaim, releaseWorkClaim } from "./claims";
+import { dispatchWorkflowEvent } from "./dispatch";
+import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
+import { envelopeInvalidMessage } from "./envelope-guard";
+import {
+  CONTRIBUTION_RECEIPT_RESEND_EVENT,
+  EMAIL_INBOUND_PROCESS_EVENT,
+  MEMBER_INVITATION_EVENT,
+  workflowEventEnvelopeSchema,
+} from "./events";
+import type { WorkflowEventEnvelope } from "./events";
 
-type WorkflowLedgerClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowLedgerClient } from "./ledger-client";
 
 const LEDGER_TABLE = "workflow_dispatch_requests";
 
@@ -43,6 +42,42 @@ export type WorkflowDispatchRequestStatus =
   | "failed"
   | "dead_letter";
 
+const workflowDispatchRequestStatusSchema = z.enum([
+  "pending",
+  "processing",
+  "dispatched",
+  "failed",
+  "dead_letter",
+]);
+
+export const workflowDispatchRequestRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  schema_version: z.number(),
+  status: workflowDispatchRequestStatusSchema,
+  dispatch_attempts: z.number(),
+  next_attempt_at: z.string(),
+  last_error_code: z.string().nullable(),
+  last_error_message: z.string().nullable(),
+  event_ids: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+  context: z
+    .record(z.string(), z.json().optional())
+    .nullish()
+    .transform((value): JsonObject => value ?? {}),
+  dispatched_at: z.string().nullable(),
+  dead_letter_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 /** Snake_case row shape stored in public.workflow_dispatch_requests. */
 export interface WorkflowDispatchRequestRow {
   id: string;
@@ -59,7 +94,7 @@ export interface WorkflowDispatchRequestRow {
   last_error_code: string | null;
   last_error_message: string | null;
   event_ids: string[];
-  context: Record<string, string | number | boolean | null>;
+  context: JsonObject;
   dispatched_at: string | null;
   dead_letter_at: string | null;
   created_at: string;
@@ -80,7 +115,7 @@ export interface WorkflowDispatchRequest {
   lastErrorCode: string | null;
   lastErrorMessage: string | null;
   eventIds: string[];
-  context: Record<string, string | number | boolean | null>;
+  context: JsonObject;
   dispatchedAt: string | null;
   deadLetterAt: string | null;
   createdAt: string;
@@ -165,7 +200,7 @@ export async function createOrReuseDispatchRequest(
   if (inserted.data) {
     return {
       request: mapWorkflowDispatchRequestRow(
-        inserted.data as WorkflowDispatchRequestRow,
+        workflowDispatchRequestRowSchema.parse(inserted.data),
       ),
       reused: false,
     };
@@ -178,16 +213,22 @@ export async function createOrReuseDispatchRequest(
     .eq("idempotency_key", input.idempotencyKey)
     .single();
 
-  if (existing.error || !existing.data) {
+  if (existing.error) {
     throw new Error(
-      `workflow_dispatch_request_lookup_failed: ${existing.error?.message ?? "missing row"}`,
+      `workflow_dispatch_request_lookup_failed: ${existing.error.message}`,
     );
   }
 
+  const parsedExisting = workflowDispatchRequestRowSchema.safeParse(
+    existing.data,
+  );
+
+  if (!parsedExisting.success) {
+    throw new Error("workflow_dispatch_request_lookup_failed: missing row");
+  }
+
   return {
-    request: mapWorkflowDispatchRequestRow(
-      existing.data as WorkflowDispatchRequestRow,
-    ),
+    request: mapWorkflowDispatchRequestRow(parsedExisting.data),
     reused: true,
   };
 }
@@ -203,7 +244,7 @@ function outcomeFailure(reason: string): Error {
 }
 
 function readOutcomeAnswer(
-  answer: unknown,
+  answer: Json | undefined,
   request: WorkflowDispatchRequest,
 ): WorkflowDispatchRequest {
   if (!isRecord(answer)) {
@@ -227,24 +268,31 @@ function readOutcomeAnswer(
     throw outcomeFailure("tenant mismatch");
   }
 
-  return mapWorkflowDispatchRequestRow(
-    row as unknown as WorkflowDispatchRequestRow,
-  );
+  const parsedRow = workflowDispatchRequestRowSchema.safeParse(row);
+
+  if (!parsedRow.success) {
+    throw outcomeFailure("unexpected answer");
+  }
+
+  return mapWorkflowDispatchRequestRow(parsedRow.data);
 }
 
 async function recordDispatchOutcome(
   client: WorkflowLedgerClient,
   { request, result, attemptCounted = false }: RecordOutcomeInput,
 ): Promise<WorkflowDispatchRequest> {
-  const recorded = await client.rpc(OUTCOME_COMMAND, {
-    p_request_id: request.id,
-    p_dispatched: result.dispatched,
-    p_event_ids: result.dispatched ? result.eventIds : null,
-    p_error_code: result.dispatched ? null : DISPATCH_FAILED_CODE,
-    p_error_message: result.dispatched ? null : result.error,
-    p_retry_backoff_seconds: result.dispatched ? null : RETRY_BACKOFF_SECONDS,
-    p_attempt_already_counted: attemptCounted,
-  });
+  const recorded = await client.rpc(
+    OUTCOME_COMMAND,
+    rpcArgs(OUTCOME_COMMAND, {
+      p_request_id: request.id,
+      p_dispatched: result.dispatched,
+      p_event_ids: result.dispatched ? result.eventIds : null,
+      p_error_code: result.dispatched ? null : DISPATCH_FAILED_CODE,
+      p_error_message: result.dispatched ? null : result.error,
+      p_retry_backoff_seconds: result.dispatched ? null : RETRY_BACKOFF_SECONDS,
+      p_attempt_already_counted: attemptCounted,
+    }),
+  );
 
   if (recorded.error) {
     throw outcomeFailure(recorded.error.message);
@@ -294,16 +342,20 @@ export async function dispatchLedgerRequest(
 ): Promise<DispatchLedgerRequestResult> {
   const dispatcher = deps.dispatcher ?? dispatchWorkflowEvent;
 
-  const envelopeCandidate: WorkflowEventEnvelope = {
+  const envelopeCandidate: JsonObject = {
     tenantId: request.tenantId,
     workflowName: request.workflowName,
     schemaVersion: 1,
     subject: request.subject,
     dispatchRequestId: request.id,
-    ...(Object.keys(request.context).length > 0
-      ? { context: request.context }
-      : {}),
   };
+
+  if (
+    request.workflowName !== CONTRIBUTION_RECEIPT_RESEND_EVENT &&
+    Object.keys(request.context).length > 0
+  ) {
+    envelopeCandidate.context = request.context;
+  }
 
   const parsedEnvelope =
     workflowEventEnvelopeSchema.safeParse(envelopeCandidate);
@@ -342,7 +394,12 @@ export async function dispatchLedgerRequest(
   };
 }
 
-function isInboundRequest(request: CreateDispatchRequestInput): boolean {
+type DispatchRequestIdentity = Pick<
+  CreateDispatchRequestInput,
+  "productArea" | "workflowName" | "subject" | "idempotencyKey"
+>;
+
+function isInboundRequest(request: DispatchRequestIdentity): boolean {
   return (
     request.productArea === "email" &&
     request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
@@ -356,7 +413,7 @@ export function isInitialInboundKey(rowId: string, key: string): boolean {
   );
 }
 
-function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+function isInitialInbound(request: DispatchRequestIdentity): boolean {
   return (
     isInboundRequest(request) &&
     isInitialInboundKey(request.subject.id, request.idempotencyKey)
@@ -367,7 +424,7 @@ export function isInboundResumeKey(rowId: string, key: string): boolean {
   return key.startsWith(`inbound-email-resume/${rowId}/`);
 }
 
-function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
+function rereadsBeforeDispatch(request: DispatchRequestIdentity): boolean {
   return (
     isInitialInbound(request) ||
     request.workflowName === MEMBER_INVITATION_EVENT ||
@@ -399,22 +456,28 @@ async function ownsInboundHandoff(
       .eq("tenant_id", request.tenantId)
       .is("initial_dispatch_request_id", null)
       .select("id");
-    if (claimed.error)
-      throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
-    if ((claimed.data ?? []).length > 0) return true;
+
+    if (claimed.error) {
+      throw new Error(`inbound_dispatch_link_failed: ${claimed.error.message}`);
+    }
+
+    if ((claimed.data ?? []).length > 0) {
+      return true;
+    }
   }
+
   const current = await client
     .from("email_inbound_messages")
     .select("initial_dispatch_request_id")
     .eq("id", request.subject.id)
     .eq("tenant_id", request.tenantId)
     .maybeSingle();
-  if (current.error)
-    throw new Error("inbound_dispatch_link_failed: " + current.error.message);
-  return (
-    (current.data as { initial_dispatch_request_id?: string | null } | null)
-      ?.initial_dispatch_request_id === request.id
-  );
+
+  if (current.error) {
+    throw new Error(`inbound_dispatch_link_failed: ${current.error.message}`);
+  }
+
+  return current.data?.initial_dispatch_request_id === request.id;
 }
 
 async function retireSupersededInbound(
@@ -436,15 +499,18 @@ async function retireSupersededInbound(
     .in("status", ["pending", "failed"])
     .select()
     .maybeSingle();
-  if (retired.error)
+
+  if (retired.error) {
     throw new Error(
-      "workflow_dispatch_request_update_failed: " + retired.error.message,
+      `workflow_dispatch_request_update_failed: ${retired.error.message}`,
     );
+  }
+
   return {
     outcome: "already_dispatched",
     request: retired.data
       ? mapWorkflowDispatchRequestRow(
-          retired.data as WorkflowDispatchRequestRow,
+          workflowDispatchRequestRowSchema.parse(retired.data),
         )
       : request,
     error: null,
@@ -462,33 +528,52 @@ async function dispatchClaimedRequest(
       .eq("tenant_id", request.tenantId)
       .eq("id", request.id)
       .single();
-    if (error || !data)
+
+    if (error) {
       throw new Error(
-        "workflow_dispatch_request_lookup_failed: " +
-          (error?.message ?? "missing row"),
+        `workflow_dispatch_request_lookup_failed: ${error.message}`,
       );
-    const current = mapWorkflowDispatchRequestRow(
-      data as WorkflowDispatchRequestRow,
-    );
-    if (current.status === "dispatched")
+    }
+
+    const parsedCurrent = workflowDispatchRequestRowSchema.safeParse(data);
+
+    if (!parsedCurrent.success) {
+      throw new Error("workflow_dispatch_request_lookup_failed: missing row");
+    }
+
+    const current = mapWorkflowDispatchRequestRow(parsedCurrent.data);
+
+    if (current.status === "dispatched") {
       return { outcome: "already_dispatched", request: current, error: null };
+    }
+
     if (
       (current.status !== "pending" && current.status !== "failed") ||
       current.dispatchAttempts !== request.dispatchAttempts
-    )
+    ) {
       return {
         outcome: "failed",
         request: current,
         error: current.lastErrorMessage,
       };
+    }
+
     const resume = isInboundResume(current);
-    if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
+
+    if (
+      resume &&
+      !(await isInboundTenantActive(deps.client, current.tenantId))
+    ) {
       return { outcome: "pending", request: current, error: null };
+    }
+
     if (
       isInboundRequest(current) &&
       !(await ownsInboundHandoff(deps.client, current))
-    )
-      return retireSupersededInbound(deps.client, current);
+    ) {
+      return await retireSupersededInbound(deps.client, current);
+    }
+
     if (resume) {
       const started = await deps.client
         .from(LEDGER_TABLE)
@@ -499,30 +584,44 @@ async function dispatchClaimedRequest(
         .eq("dispatch_attempts", current.dispatchAttempts)
         .select("id")
         .maybeSingle();
-      if (started.error)
+
+      if (started.error) {
         throw new Error(
-          "inbound_dispatch_attempt_failed: " + started.error.message,
+          `inbound_dispatch_attempt_failed: ${started.error.message}`,
         );
-      if (!started.data)
+      }
+
+      if (!started.data) {
         return { outcome: "pending", request: current, error: null };
+      }
+
       return await dispatchLedgerRequest(
         deps,
         { ...current, dispatchAttempts: current.dispatchAttempts + 1 },
         { attemptCounted: true },
       );
     }
+
     return await dispatchLedgerRequest(deps, current);
   }
+
   return await dispatchLedgerRequest(deps, request);
 }
 
 export class HandoffAndReleaseError extends Error {
+  readonly requestId: string;
+
+  readonly release: ClaimReleaseFailure;
+
   constructor(
-    readonly requestId: string,
+    requestId: string,
     cause: unknown,
-    readonly release: ClaimReleaseFailure = "refused",
+    release: ClaimReleaseFailure = "refused",
   ) {
     super("workflow_handoff_and_claim_release_failed", { cause });
+    this.name = "HandoffAndReleaseError";
+    this.requestId = requestId;
+    this.release = release;
   }
 }
 
@@ -551,12 +650,16 @@ export async function dispatchWithWorkClaim(
     subject: request.subject,
     claimedBy,
   });
-  if (!claim.acquired || !claim.claimId)
+
+  if (!claim.acquired || !claim.claimId) {
     return { outcome: "pending", request, reused: true, error: null };
+  }
+
   let result: RequestWorkflowDispatchResult | undefined;
   let handoffError: unknown;
   let release: ClaimReleaseFailure | undefined;
   let requestId = request.id;
+
   try {
     const prepared = nextResumeKey
       ? await createOrReuseDispatchRequest(deps.client, {
@@ -567,6 +670,7 @@ export async function dispatchWithWorkClaim(
           idempotencyKey: nextResumeKey,
         })
       : { request, reused: true };
+
     requestId = prepared.request.id;
     result = {
       ...(await dispatchClaimedRequest(deps, prepared.request)),
@@ -580,15 +684,20 @@ export async function dispatchWithWorkClaim(
       request.tenantId,
       claim.claimId,
     );
+
     if (release) {
       console.warn("[workflows] dispatch_claim_release_failed", { requestId });
     }
   }
+
   if (!result) {
-    if (release)
+    if (release) {
       throw new HandoffAndReleaseError(requestId, handoffError, release);
+    }
+
     throw handoffError;
   }
+
   return release ? { ...result, claimReleaseFailed: release } : result;
 }
 
@@ -608,8 +717,12 @@ export async function requestWorkflowDispatch(
     workflowName: input.workflowName,
     schemaVersion: 1,
     subject: input.subject,
-    ...(input.context ? { context: input.context } : {}),
   };
+
+  if (input.context) {
+    candidate.context = input.context;
+  }
+
   const parsedCandidate = workflowEventEnvelopeSchema.safeParse(candidate);
 
   if (!parsedCandidate.success) {

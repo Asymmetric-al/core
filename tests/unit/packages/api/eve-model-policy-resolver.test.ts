@@ -25,8 +25,9 @@ function createPolicy(): EveModelPolicyRecord {
     reasoning: "medium",
     fallbackProviderId: "partner-gpu",
     budget: { maxRequestsPerMinute: 3 },
-    evalGate: { suiteId: "security-agent", minimumScoreBps: 9_500 },
+    evalGate: { suiteId: "security-agent", minimumScoreBps: 9500 },
   };
+
   return {
     id: "00000000-0000-4000-8000-000000000001",
     version: 1,
@@ -68,16 +69,14 @@ describe("Eve model-role resolver", () => {
       now,
     });
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        allowed: true,
-        primary: expect.objectContaining({ route: "vercel_ai_gateway" }),
-        directFallback: expect.objectContaining({
-          route: "direct_provider",
-          providerId: "partner-gpu",
-        }),
-      }),
-    );
+    expect(result).toMatchObject({
+      allowed: true,
+      primary: { route: "vercel_ai_gateway" },
+      directFallback: {
+        route: "direct_provider",
+        providerId: "partner-gpu",
+      },
+    });
   });
 
   it("revokes direct fallbacks immediately from persisted kill-switch state", () => {
@@ -107,16 +106,17 @@ describe("Eve model-role resolver", () => {
       now,
     });
 
-    expect(result).toEqual(
-      expect.objectContaining({
-        allowed: true,
-        role: "agent",
-        reasoning: "medium",
-        budget: expect.objectContaining({ maxRequestsPerMinute: 3 }),
-        evalGate: { suiteId: "security-agent", minimumScoreBps: 9_500 },
-        directFallback: expect.objectContaining({ providerId: "partner-gpu" }),
-      }),
-    );
+    expect(result).toMatchObject({
+      allowed: true,
+      role: "agent",
+      reasoning: "medium",
+      budget: { maxRequestsPerMinute: 3 },
+      directFallback: { providerId: "partner-gpu" },
+    });
+    expect(result).toHaveProperty("evalGate", {
+      suiteId: "security-agent",
+      minimumScoreBps: 9500,
+    });
   });
 
   it("hard-blocks exhausted request and spend limits", () => {
@@ -143,6 +143,7 @@ describe("Eve model-role resolver", () => {
 
   it("applies only matching, unexpired, active-policy budget overrides", () => {
     const policy = createPolicy();
+
     const baseOverride: EveModelBudgetOverride = {
       id: "00000000-0000-4000-8000-000000000010",
       policyId: policy.id,
@@ -156,6 +157,7 @@ describe("Eve model-role resolver", () => {
       expiresAt: "2026-07-17T13:00:00.000Z",
       createdAt: now.toISOString(),
     };
+
     const expired = {
       ...baseOverride,
       id: "00000000-0000-4000-8000-000000000011",

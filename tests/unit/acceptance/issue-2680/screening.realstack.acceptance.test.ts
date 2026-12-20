@@ -1,39 +1,50 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { CORE_LINK_CASES } from "./core-link-cases";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
   fixtureIds,
   fixtureSql,
   who,
-  type Ids,
-  type Who,
 } from "./harness";
+import type { Ids, Who } from "./harness";
 import {
   createProviderSession,
   fixtureSessionId,
 } from "../shared/provider-session";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+
 const FIELD_ALIAS = "Field Partner";
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const sleep = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 type Outcome = {
   ok: boolean;
   code: string | null;
   hint: string | null;
   message: string;
-  row: Record<string, unknown> | undefined;
+  row: { res?: JsonBodyObject | null; hold?: string | null } | undefined;
 };
 
 type PageInput = {
@@ -42,7 +53,7 @@ type PageInput = {
   kind?: "standard" | "missionary" | "project";
   missionary?: string | null;
   fund?: string | null;
-  body?: Record<string, unknown>;
+  body?: JsonBodyObject;
   paths?: string[];
   workers?: string[];
   funds?: string[];
@@ -50,7 +61,7 @@ type PageInput = {
 
 type NavInput = {
   doc?: string;
-  body: Record<string, unknown>;
+  body: JsonBodyObject;
   paths?: string[];
   workers?: string[];
   funds?: string[];
@@ -116,10 +127,7 @@ const FULFIL_SQL = `select public.fulfil_site_publish(
   p_navigation_referenced_page_paths => $15::text[]
 ) as res`;
 
-function pageBody(
-  slug: string,
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
+function pageBody(slug: string, extra: JsonBodyObject = {}) {
   return {
     schemaVersion: 1,
     family: "standard",
@@ -137,14 +145,14 @@ function pageBody(
   };
 }
 
-function navBody(items: Array<{ label: string; href: string }>) {
+function navBody(items: { label: string; href: string }[]) {
   return {
     label: "Main menu",
     items: items.map((item) => ({ ...item, openInNewTab: false })),
   };
 }
 
-function richText(children: Array<Record<string, unknown>>) {
+function richText(children: JsonBodyObject[]) {
   return {
     blockType: "rich-text",
     heading: "Stories",
@@ -162,17 +170,18 @@ const text = (value: string) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 3b: complete name screening of Web Studio publishes (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessA = new pg.Client({ connectionString: ADMIN_URL });
-    const sessB = new pg.Client({ connectionString: ADMIN_URL });
-    const sessC = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessA = new Client({ connectionString: ADMIN_URL });
+    const sessB = new Client({ connectionString: ADMIN_URL });
+    const sessC = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const extraUsers: string[] = [];
     const dev = who(id, "UST", "mST", "TA");
     const admin = who(id, "US", "mS", "TA");
 
     const fail = (error: unknown): Outcome => {
-      const err = error as { code?: string; hint?: string; message?: string };
+      const err = pgError(error);
+
       return {
         ok: false,
         code: err.code ?? null,
@@ -182,19 +191,23 @@ describe.skipIf(!ADMIN_URL)(
       };
     };
 
-    const begin = async (client: pg.Client, person: Who | "service") => {
+    const begin = async (client: Client, person: Who | "service") => {
       if (person === "service") {
         await client.query("begin; set local role service_role;");
+
         return;
       }
+
       await client.query("begin");
-      const user = id[person.sub as keyof Ids];
+      const user = id[person.sub];
+
       const sessionId = await fixtureSessionId(
         client,
         "authenticated",
         user,
         person.headers["x-asym-tenant"],
       );
+
       await client.query("set local role authenticated");
       await client.query(
         `select set_config('request.jwt.claims', $1, true),
@@ -212,26 +225,31 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const attempt = async (
-      client: pg.Client,
+      client: Client,
       sql: string,
       params: unknown[],
     ): Promise<Outcome> => {
       try {
-        const res = await client.query(sql, params);
+        const res = await client.query<{
+          res?: JsonBodyObject | null;
+          hold?: string | null;
+        }>(sql, params);
+
         return {
           ok: true,
           code: null,
           hint: null,
           message: "",
-          row: res.rows[0] as Record<string, unknown> | undefined,
+          row: res.rows[0],
         };
       } catch (error) {
         return fail(error);
       }
     };
 
-    const finish = async (client: pg.Client, outcome: Outcome) => {
+    const finish = async (client: Client, outcome: Outcome) => {
       await client.query(outcome.ok ? "commit" : "rollback");
+
       return outcome;
     };
 
@@ -239,14 +257,14 @@ describe.skipIf(!ADMIN_URL)(
       person: Who | "service",
       sql: string,
       params: unknown[] = [],
-      client: pg.Client = db,
+      client: Client = db,
     ) => {
       await begin(client, person);
-      return finish(client, await attempt(client, sql, params));
+
+      return await finish(client, await attempt(client, sql, params));
     };
 
-    const resOf = (outcome: Outcome) =>
-      (outcome.row?.res ?? {}) as Record<string, unknown>;
+    const resOf = (outcome: Outcome) => outcome.row?.res ?? {};
 
     const request = async (input: PublishInput): Promise<Requested> => {
       const page = input.page;
@@ -256,6 +274,7 @@ describe.skipIf(!ADMIN_URL)(
       const navDoc = nav ? (nav.doc ?? randomUUID()) : null;
       const navUpdatedAt = nav ? new Date().toISOString() : null;
       const body = page ? (page.body ?? pageBody(page.slug)) : null;
+
       const outcome = await runAs(input.person ?? dev, REQUEST_SQL, [
         id.TA,
         input.site,
@@ -277,9 +296,10 @@ describe.skipIf(!ADMIN_URL)(
         body ? JSON.stringify(body) : null,
         nav ? JSON.stringify(nav.body) : null,
       ]);
+
       return {
         outcome,
-        intentId: outcome.ok ? String(resOf(outcome).intent_id) : null,
+        intentId: outcome.ok ? readText(resOf(outcome).intent_id) : null,
         pageDoc,
         pageVersion,
         navDoc,
@@ -292,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
       const page = req.input.page;
       const nav = req.input.nav;
       const body = page ? (page.body ?? pageBody(page.slug)) : null;
+
       return [
         req.intentId,
         req.pageDoc,
@@ -313,29 +334,32 @@ describe.skipIf(!ADMIN_URL)(
 
     const publish = async (input: PublishInput) => {
       const req = await request(input);
+
       if (!req.outcome.ok) {
         return { ...req, stage: "request" as const, result: req.outcome };
       }
+
       const result = await runAs("service", FULFIL_SQL, fulfilParams(req));
+
       return { ...req, stage: "fulfil" as const, result };
     };
+
+    const readReleaseId = (value: unknown) =>
+      value === undefined || value === null ? null : readText(value);
 
     const published = async (input: PublishInput) => {
       const res = await publish(input);
       expect(res.result.ok, `${res.stage}: ${res.result.message}`).toBe(true);
+
       return {
-        pageDoc: res.pageDoc!,
-        navDoc: res.navDoc!,
-        pageReleaseId: (resOf(res.result).page_release_id ?? null) as
-          | string
-          | null,
-        navReleaseId: (resOf(res.result).navigation_release_id ?? null) as
-          | string
-          | null,
+        pageDoc: res.pageDoc,
+        navDoc: res.navDoc,
+        pageReleaseId: readReleaseId(resOf(res.result).page_release_id),
+        navReleaseId: readReleaseId(resOf(res.result).navigation_release_id),
       };
     };
 
-    const headOf = async (docId: string) =>
+    const headOf = async (docId: string | null) =>
       (
         await db.query<{
           status: string;
@@ -349,7 +373,8 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
 
-    const statusOf = async (docId: string) => (await headOf(docId))?.status;
+    const statusOf = async (docId: string | null) =>
+      (await headOf(docId))?.status;
 
     const newSite = async (label: string) => {
       const site = randomUUID();
@@ -357,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, false, 'active')",
         [site, id.TA, `3b ${label}`],
       );
+
       return site;
     };
 
@@ -370,6 +396,7 @@ describe.skipIf(!ADMIN_URL)(
       const party = randomUUID();
       const worker = randomUUID();
       let profileId: string | null = null;
+
       if (opts.profile) {
         profileId = randomUUID();
         extraUsers.push(profileId);
@@ -396,6 +423,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
       }
+
       await db.query(
         `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
          values ($1, $2, $3, $4, $5, 'manual', $6)`,
@@ -414,11 +442,14 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $3, $2)`,
         [worker, id.TA, party],
       );
-      if (profileId)
+
+      if (profileId) {
         await db.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
           [id.TA, profileId, party],
         );
+      }
+
       return { party, worker, profileId };
     };
 
@@ -428,10 +459,13 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, party, FIELD_ALIAS],
       );
 
-    const pidOf = async (client: pg.Client) =>
+    const pidOf = async (client: Client) =>
       Number(
-        (await client.query("select pg_catalog.pg_backend_pid() as pid"))
-          .rows[0].pid,
+        readColumn(
+          (await client.query("select pg_catalog.pg_backend_pid() as pid"))
+            .rows[0],
+          "pid",
+        ),
       );
 
     const blockedOrDone = async (
@@ -440,28 +474,40 @@ describe.skipIf(!ADMIN_URL)(
       ms = 5000,
     ) => {
       const start = Date.now();
+
       while (Date.now() - start < ms) {
-        if (isDone()) return "done";
+        if (isDone()) {
+          return "done";
+        }
+
         const r = await db.query<{ n: number }>(
           "select cardinality(pg_catalog.pg_blocking_pids($1)) as n",
           [pid],
         );
-        if (Number(r.rows[0]?.n ?? 0) > 0) return "blocked";
+
+        if ((r.rows[0]?.n ?? 0) > 0) {
+          return "blocked";
+        }
+
         await sleep(25);
       }
+
       return isDone() ? "done" : "timeout";
     };
 
     const tracked = <T>(promise: Promise<T>) => {
       const state = { done: false };
+
       const wrapped = promise.finally(() => {
         state.done = true;
       });
+
       wrapped.catch(() => undefined);
+
       return { promise: wrapped, isDone: () => state.done };
     };
 
-    const race = async (sessions: pg.Client[], run: () => Promise<void>) => {
+    const race = async (sessions: Client[], run: () => Promise<void>) => {
       try {
         await run();
       } finally {
@@ -473,7 +519,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const word = () =>
       Array.from({ length: 7 }, (_, index) => {
-        const letter = String.fromCharCode(97 + Math.floor(Math.random() * 26));
+        const letter = String.fromCodePoint(
+          97 + Math.floor(Math.random() * 26),
+        );
+
         return index === 0 ? letter.toUpperCase() : letter;
       }).join("");
 
@@ -499,15 +548,21 @@ describe.skipIf(!ADMIN_URL)(
 
     const CREATE_WORKER_SQL =
       "select public.create_worker($1, $2, $3, null, null, $4, $5, $6, $7) as res";
+
     const INVITE_SQL =
       "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as res";
+
     const ACCEPT_SQL =
       "select public.accept_membership_invitation($1, $2) as res";
+
     const REDEEM_SQL = "select public.redeem_account_claim($1, $2) as res";
+
     const RENAME_SQL =
       "update public.profiles set first_name = $2, last_name = $3, full_name = $4, display_name = $4 where id = $1";
+
     const GIFT_SQL =
       "select public.begin_line_gift($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11::uuid) as res";
+
     const WITHDRAW_SQL =
       "select public.withdraw_site_release(p_tenant_id => $1, p_site_id => $2, p_doc_kind => 'page', p_doc_id => $3, p_locale => 'en', p_reason => $4, p_expected_release_id => $5) as res";
 
@@ -534,10 +589,11 @@ describe.skipIf(!ADMIN_URL)(
                display_name = excluded.display_name`,
         [user, email, first, last, `${first} ${last}`],
       );
+
       return { user, email };
     };
 
-    const beginAsLogin = async (client: pg.Client, user: string) => {
+    const beginAsLogin = async (client: Client, user: string) => {
       await client.query("begin");
       const sessionId = await createProviderSession(client, user);
       await client.query("set local role authenticated");
@@ -559,16 +615,25 @@ describe.skipIf(!ADMIN_URL)(
     const invite = async (party: string, email: string) => {
       const out = await runAs(admin, INVITE_SQL, [id.TA, email, party]);
       expect(out.ok, out.message).toBe(true);
-      return resOf(out) as { selector: string; verifier: string };
+
+      const result = resOf(out);
+
+      return {
+        selector: readText(result.selector),
+        verifier: readText(result.verifier),
+      };
     };
 
     beforeAll(async () => {
       await db.connect();
+
       for (const client of [sessA, sessB, sessC]) {
         await client.connect();
         await client.query("set statement_timeout = '120s'");
       }
+
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query("commit");
@@ -583,7 +648,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const client of [sessA, sessB, sessC]) {
           await client.query("rollback").catch(() => undefined);
         }
+
         const tenants = [id.TA, id.TB];
+
         const users = [
           id.UDA,
           id.UDC,
@@ -600,6 +667,7 @@ describe.skipIf(!ADMIN_URL)(
           ...STAFF_ROLES.map((r) => id[`U_${r}`]),
           ...extraUsers,
         ];
+
         for (const sql of [
           "delete from private.staff_session_proofs where tenant_id = any($1::uuid[])",
           "delete from public.audit_logs where tenant_id = any($1::uuid[])",
@@ -634,6 +702,7 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           await db.query(sql, [tenants]);
         }
+
         await db.query(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [users],
@@ -649,6 +718,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const client of [sessA, sessB, sessC]) {
           await client.end().catch(() => undefined);
         }
+
         await db.end().catch(() => undefined);
       }
     }, 60_000);
@@ -664,6 +734,7 @@ describe.skipIf(!ADMIN_URL)(
           const site = await newSite("fold");
           await newWorker({ name: "Wren Calder", level: "restricted" });
           const slug = `fold-${randomUUID().slice(0, 8)}`;
+
           const res = await publish({
             site,
             page: {
@@ -673,11 +744,14 @@ describe.skipIf(!ADMIN_URL)(
               }),
             },
           });
+
           expect(res.result.ok, "the publish must be refused").toBe(false);
           expect(res.result.code).toBe("42501");
           expect(res.result.message).toMatch(/page summary/);
           expect(res.result.message).not.toMatch(/wren|calder/i);
-          if (res.pageDoc) expect(await statusOf(res.pageDoc)).toBeUndefined();
+
+          expect(res.pageDoc).toBeTruthy();
+          await expect(statusOf(res.pageDoc)).resolves.toBeUndefined();
         },
       );
     });
@@ -685,6 +759,7 @@ describe.skipIf(!ADMIN_URL)(
     it("item 1: a nested list ends the runs of the list item that holds it, so neutral runs on either side never make a name, while a name inside the nested list, across formatted runs or across a soft break still counts", async () => {
       const site = await newSite("item 1");
       const ilse = await newWorker({ name: "Ilse Varga" });
+
       const neutral = [
         {
           type: "list",
@@ -714,6 +789,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
+
       const softBreak = [
         {
           type: "paragraph",
@@ -725,6 +801,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
+
       const naming = [
         {
           type: "list",
@@ -753,11 +830,10 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
-      const page = (
-        prefix: string,
-        children: Array<Record<string, unknown>>,
-      ) => {
+
+      const page = (prefix: string, children: JsonBodyObject[]) => {
         const slug = `${prefix}-${randomUUID().slice(0, 8)}`;
+
         return { slug, body: pageBody(slug, { blocks: [richText(children)] }) };
       };
 
@@ -765,21 +841,25 @@ describe.skipIf(!ADMIN_URL)(
         site,
         page: page("i1-neutral", neutral),
       });
+
       const beforeNaming = await published({
         site,
         page: page("i1-naming", naming),
       });
+
       const beforeBreak = await published({
         site,
         page: page("i1-break", softBreak),
       });
+
       await restrict(ilse.party);
-      expect(await statusOf(before.pageDoc)).toBe("live");
-      expect(await statusOf(beforeNaming.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(beforeBreak.pageDoc)).toBe("withdrawn");
+      await expect(statusOf(before.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(beforeNaming.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(beforeBreak.pageDoc)).resolves.toBe("withdrawn");
 
       const after = await publish({ site, page: page("i1-after", neutral) });
       expect(after.result.ok, after.result.message).toBe(true);
+
       for (const [prefix, children] of [
         ["i1-after-naming", naming],
         ["i1-after-break", softBreak],
@@ -793,12 +873,15 @@ describe.skipIf(!ADMIN_URL)(
     describe("item 2: a profile rename and a first publish, each in its own open transaction, never leave the new name live", () => {
       it("the rename commits first: the publish waits for it and is refused, naming the field only (D-18, AL-2678 WP5-Expand: the worker's profile is its login's, reached through the account link, never missionaries.profile_id)", async () => {
         const site = await newSite("item 2 rename first");
+
         const corin = await newWorker({
           name: "Corin Hale",
           level: "restricted",
           profile: { first: "Corin", last: "Hale", full: "Corin Hale" },
         });
+
         const slug = `i2a-${randomUUID().slice(0, 8)}`;
+
         const req = await request({
           site,
           page: {
@@ -806,6 +889,7 @@ describe.skipIf(!ADMIN_URL)(
             body: pageBody(slug, { summary: "Letters from Tamsin Rook" }),
           },
         });
+
         expect(req.outcome.ok, req.outcome.message).toBe(true);
 
         await race([sessB, sessA], async () => {
@@ -827,17 +911,20 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome.message).toMatch(/page summary/);
           expect(outcome.message).not.toMatch(/tamsin|rook|corin|hale/i);
         });
-        expect(await statusOf(req.pageDoc!)).toBeUndefined();
+        await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
       });
 
       it("the publish commits first: the rename waits for it and withdraws the head before it commits (D-18, AL-2678 WP5-Expand: the worker's profile is its login's, reached through the account link, never missionaries.profile_id)", async () => {
         const site = await newSite("item 2 publish first");
+
         const corin = await newWorker({
           name: "Odile Marsh",
           level: "restricted",
           profile: { first: "Odile", last: "Marsh", full: "Odile Marsh" },
         });
+
         const slug = `i2b-${randomUUID().slice(0, 8)}`;
+
         const req = await request({
           site,
           page: {
@@ -845,6 +932,7 @@ describe.skipIf(!ADMIN_URL)(
             body: pageBody(slug, { summary: "Letters from Bram Tollis" }),
           },
         });
+
         expect(req.outcome.ok, req.outcome.message).toBe(true);
 
         await race([sessA, sessB], async () => {
@@ -854,12 +942,14 @@ describe.skipIf(!ADMIN_URL)(
 
           await sessB.query("begin");
           const pidB = await pidOf(sessB);
+
           const rename = tracked(
             sessB.query(
               "update public.profiles set display_name = 'Bram Tollis' where id = $1",
               [corin.profileId],
             ),
           );
+
           const seen = await blockedOrDone(pidB, rename.isDone);
           expect(["blocked", "done"]).toContain(seen);
           await sessA.query("commit");
@@ -867,7 +957,7 @@ describe.skipIf(!ADMIN_URL)(
           await sessB.query("commit");
         });
 
-        const head = await headOf(req.pageDoc!);
+        const head = await headOf(req.pageDoc);
         expect(head?.status).toBe("withdrawn");
         expect(head?.withdrawal_cause).toBe("worker_restriction");
       });
@@ -877,6 +967,7 @@ describe.skipIf(!ADMIN_URL)(
       const site = await newSite("item 5a");
       const jory = await newWorker({ name: "Jory Pell" });
       const joryPath = `field-5a-${randomUUID().slice(0, 8)}`;
+
       const joryPage = await published({
         site,
         page: {
@@ -890,7 +981,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         },
       });
+
       const teamSlug = `team-5a-${randomUUID().slice(0, 8)}`;
+
       const pair = await published({
         site,
         page: {
@@ -910,9 +1003,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await restrict(jory.party);
-      expect(await statusOf(joryPage.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(pair.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(pair.navDoc)).toBe("live");
+      await expect(statusOf(joryPage.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(pair.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(pair.navDoc)).resolves.toBe("live");
     });
 
     it("item 5(b): a linker whose target no longer carries the worker stays live on restriction; a genuine one-hop linker withdraws in either publish order", async () => {
@@ -922,6 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
       const newPath = `field-5b-new-${randomUUID().slice(0, 8)}`;
       const laterPath = `field-5b-later-${randomUUID().slice(0, 8)}`;
       const kellDoc = randomUUID();
+
       const kellPage = (slug: string) => ({
         doc: kellDoc,
         slug,
@@ -933,8 +1027,10 @@ describe.skipIf(!ADMIN_URL)(
           title: "Support the north team",
         }),
       });
-      const linkTo = (prefix: string, target: string) => {
+
+      const linkPage = (prefix: string, target: string) => {
         const slug = `${prefix}-${randomUUID().slice(0, 8)}`;
+
         return {
           slug,
           body: pageBody(slug, {
@@ -951,19 +1047,24 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       await published({ site, page: kellPage(oldPath) });
+
       const stale = await published({
         site,
-        page: linkTo("i5b-stale", oldPath),
+        page: linkPage("i5b-stale", oldPath),
       });
+
       await published({ site, page: kellPage(newPath) });
+
       const before = await published({
         site,
-        page: linkTo("i5b-before", newPath),
+        page: linkPage("i5b-before", newPath),
       });
+
       const later = await published({
         site,
-        page: linkTo("i5b-later", laterPath),
+        page: linkPage("i5b-later", laterPath),
       });
+
       const otherDoc = randomUUID();
       await published({
         site,
@@ -981,20 +1082,22 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await restrict(kell.party);
-      expect(await statusOf(kellDoc)).toBe("withdrawn");
-      expect(await statusOf(otherDoc)).toBe("withdrawn");
-      expect(await statusOf(stale.pageDoc)).toBe("live");
-      expect(await statusOf(before.pageDoc)).toBe("withdrawn");
-      expect(await statusOf(later.pageDoc)).toBe("withdrawn");
+      await expect(statusOf(kellDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(otherDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(stale.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(before.pageDoc)).resolves.toBe("withdrawn");
+      await expect(statusOf(later.pageDoc)).resolves.toBe("withdrawn");
     });
 
     it("item 6: a link-only page that links to a restricted worker's permitted alias page publishes although a listed menu links to it, while a direct listed link to that alias page is still refused", async () => {
       const site = await newSite("item 6");
+
       const ash = await newWorker({
         name: "Rowan Ashby",
         alias: "Cedar Lane",
         level: "restricted",
       });
+
       const aliasSlug = `cedar-lane-${randomUUID().slice(0, 8)}`;
       await published({
         site,
@@ -1015,6 +1118,7 @@ describe.skipIf(!ADMIN_URL)(
         site,
         nav: { body: navBody([{ label: "Team", href: `/${teamSlug}` }]) },
       });
+
       const linking = (slug: string) =>
         pageBody(slug, {
           blocks: [
@@ -1032,16 +1136,19 @@ describe.skipIf(!ADMIN_URL)(
         reach: "link_only",
         page: { slug: teamSlug, body: linking(teamSlug) },
       });
+
       expect(team.result.ok, `${team.stage}: ${team.result.message}`).toBe(
         true,
       );
 
       const directSlug = `direct-6-${randomUUID().slice(0, 8)}`;
+
       const direct = await publish({
         site,
         reach: "listed",
         page: { slug: directSlug, body: linking(directSlug) },
       });
+
       expect(direct.result.ok).toBe(false);
       expect(direct.result.hint).toBe("worker_listed_restricted");
     });
@@ -1051,13 +1158,16 @@ describe.skipIf(!ADMIN_URL)(
       const slug = `i7-${randomUUID().slice(0, 8)}`;
       const req = await request({ site, page: { slug } });
       expect(req.outcome.ok, req.outcome.message).toBe(true);
+
       const holdOf = async () => {
         const out = await runAs(
           dev,
           "select public.web_studio_publish_hold($1, 'page', $2) as hold",
           [id.TA, req.pageDoc],
         );
+
         expect(out.ok, out.message).toBe(true);
+
         return out.row?.hold;
       };
 
@@ -1077,14 +1187,18 @@ describe.skipIf(!ADMIN_URL)(
           [req.intentId],
         );
         const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
-        expect(await blockedOrDone(pidA, fulfil.isDone)).toBe("blocked");
+        await expect(blockedOrDone(pidA, fulfil.isDone)).resolves.toBe(
+          "blocked",
+        );
 
         const deadline = Date.now() + 60_000;
         let hold = await holdOf();
+
         while (hold !== "clear" && Date.now() < deadline) {
           await sleep(250);
           hold = await holdOf();
         }
+
         expect(hold).toBe("clear");
 
         await sessC.query("commit");
@@ -1092,7 +1206,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.ok, "the resumed publish must be refused").toBe(false);
         expect(outcome.hint).toBe("intent_expired");
       });
-      expect(await statusOf(req.pageDoc!)).toBeUndefined();
+      await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
     }, 90_000);
 
     it("item 9: the release text extractor is SECURITY INVOKER and extracts through the publishing role", async () => {
@@ -1101,13 +1215,17 @@ describe.skipIf(!ADMIN_URL)(
           "select prosecdef from pg_catalog.pg_proc where oid = 'private.extract_release_screened_text(text,jsonb)'::regprocedure",
         )
       ).rows[0];
+
       expect(def?.prosecdef).toBe(false);
       await db.query("begin");
+
       try {
         await db.query("set local role tenant_guard");
+
         const res = await db.query<{ t: string }>(
           `select private.extract_release_screened_text('/field', '{"title": "Hello Field"}'::jsonb) as t`,
         );
+
         expect(res.rows[0]?.t).toContain(" hello field ");
       } finally {
         await db.query("rollback");
@@ -1123,6 +1241,7 @@ describe.skipIf(!ADMIN_URL)(
         const doc = randomUUID();
         const slug = `i11-${randomUUID().slice(0, 8)}`;
         const first = await published({ site, page: { doc, slug } });
+
         const second = await published({
           site,
           person: admin,
@@ -1132,17 +1251,21 @@ describe.skipIf(!ADMIN_URL)(
             body: pageBody(slug, { title: "Field notes, revised" }),
           },
         });
+
         expect(first.pageReleaseId).toBeTruthy();
         expect(second.pageReleaseId).not.toBe(first.pageReleaseId);
 
         const auditCount = async () =>
           Number(
-            (
-              await db.query(
-                "select count(*)::int as n from public.audit_logs where tenant_id = $1 and action = 'site_release.withdrawn' and details->>'doc_id' = $2",
-                [id.TA, doc],
-              )
-            ).rows[0].n,
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int as n from public.audit_logs where tenant_id = $1 and action = 'site_release.withdrawn' and details->>'doc_id' = $2",
+                  [id.TA, doc],
+                )
+              ).rows[0],
+              "n",
+            ),
           );
 
         const stale = await runAs(dev, withdrawSql, [
@@ -1152,6 +1275,7 @@ describe.skipIf(!ADMIN_URL)(
           "Taking down the old version",
           first.pageReleaseId,
         ]);
+
         expect(stale.ok, "an old confirmation must be refused").toBe(false);
         expect(stale.code).toBe("40001");
         expect(stale.hint).toBe("release_changed");
@@ -1159,7 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
         const live = await headOf(doc);
         expect(live?.status).toBe("live");
         expect(live?.release_id).toBe(second.pageReleaseId);
-        expect(await auditCount()).toBe(0);
+        await expect(auditCount()).resolves.toBe(0);
 
         const current = await runAs(dev, withdrawSql, [
           id.TA,
@@ -1168,9 +1292,10 @@ describe.skipIf(!ADMIN_URL)(
           "Taking down the current version",
           second.pageReleaseId,
         ]);
+
         expect(current.ok, current.message).toBe(true);
-        expect(await statusOf(doc)).toBe("withdrawn");
-        expect(await auditCount()).toBe(1);
+        await expect(statusOf(doc)).resolves.toBe("withdrawn");
+        await expect(auditCount()).resolves.toBe(1);
 
         const again = await runAs(dev, withdrawSql, [
           id.TA,
@@ -1179,6 +1304,7 @@ describe.skipIf(!ADMIN_URL)(
           "Taking down again",
           second.pageReleaseId,
         ]);
+
         expect(again.ok).toBe(false);
         expect(again.code).toBe("P0002");
       });
@@ -1188,6 +1314,7 @@ describe.skipIf(!ADMIN_URL)(
         const doc = randomUUID();
         const slug = `i11n-${randomUUID().slice(0, 8)}`;
         await published({ site, page: { doc, slug } });
+
         const res = await runAs(dev, withdrawSql, [
           id.TA,
           site,
@@ -1195,9 +1322,11 @@ describe.skipIf(!ADMIN_URL)(
           "No confirmation",
           null,
         ]);
+
         expect(res.ok).toBe(false);
         expect(res.code).toBe("22023");
-        expect(await statusOf(doc)).toBe("live");
+        await expect(statusOf(doc)).resolves.toBe("live");
+
         const signatures = (
           await db.query<{ sig: string }>(
             `select p.oid::regprocedure::text as sig
@@ -1207,6 +1336,7 @@ describe.skipIf(!ADMIN_URL)(
               order by 1`,
           )
         ).rows.map((r) => r.sig);
+
         expect(signatures).toEqual([
           "tenant_guard.withdraw_site_release(uuid,uuid,text,uuid,text,text,uuid)",
           "withdraw_site_release(uuid,uuid,text,uuid,text,text,uuid)",
@@ -1224,12 +1354,15 @@ describe.skipIf(!ADMIN_URL)(
         "a listed menu and a restricted worker's link-only page at %s never both go live (%s)",
         async (path, order) => {
           const site = await newSite(`item 12 ${path} ${order}`);
+
           const juno = await newWorker({
             name: "Juno Laird",
             alias: "Harbor Light",
             level: "restricted",
           });
+
           const slug = path.slice(1);
+
           const page = () =>
             publish({
               site,
@@ -1245,15 +1378,19 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               },
             });
+
           const menu = () =>
             publish({
               site,
               nav: { body: navBody([{ label: "Visit", href: path }]) },
             });
+
           const firstRes = order === "menu first" ? await menu() : await page();
           expect(firstRes.result.ok, firstRes.result.message).toBe(true);
+
           const secondRes =
             order === "menu first" ? await page() : await menu();
+
           expect(
             secondRes.result.ok,
             "the second publish must be refused",
@@ -1273,7 +1410,8 @@ describe.skipIf(!ADMIN_URL)(
             "select worker_ids::text[] as worker_ids, fund_ids::text[] as fund_ids, page_paths, unreadable_links from private.extract_core_links_from_body($1, jsonb_build_object('href', $2::text))",
             [id.TA, c.href],
           );
-          const row = res.rows[0]!;
+
+          const row = readRequiredRow(res.rows[0]);
           expect(
             {
               href: c.href,
@@ -1299,12 +1437,15 @@ describe.skipIf(!ADMIN_URL)(
         "a listed menu and a restricted worker's link-only page at the address it links never both go live (%s)",
         async (order) => {
           const site = await newSite(`item 14 ${order}`);
+
           const vale = await newWorker({
             name: "Sorrel Vane",
             alias: "Quiet Harbor",
             level: "restricted",
           });
+
           const slug = `quiet-${randomUUID().slice(0, 8)}`;
+
           const pageReq = await request({
             site,
             reach: "link_only",
@@ -1319,28 +1460,35 @@ describe.skipIf(!ADMIN_URL)(
               }),
             },
           });
+
           const menuReq = await request({
             site,
             nav: { body: navBody([{ label: "Visit", href: `/${slug}` }]) },
           });
+
           expect(pageReq.outcome.ok, pageReq.outcome.message).toBe(true);
           expect(menuReq.outcome.ok, menuReq.outcome.message).toBe(true);
+
           const [first, second] =
             order === "menu first" ? [menuReq, pageReq] : [pageReq, menuReq];
 
           await race([sessA, sessB], async () => {
             await begin(sessA, "service");
+
             const firstOutcome = await attempt(
               sessA,
               FULFIL_SQL,
               fulfilParams(first),
             );
+
             expect(firstOutcome.ok, firstOutcome.message).toBe(true);
             await begin(sessB, "service");
             const pidB = await pidOf(sessB);
+
             const secondRun = tracked(
               attempt(sessB, FULFIL_SQL, fulfilParams(second)),
             );
+
             expect(["blocked", "done"]).toContain(
               await blockedOrDone(pidB, secondRun.isDone),
             );
@@ -1352,23 +1500,26 @@ describe.skipIf(!ADMIN_URL)(
             );
             expect(secondOutcome.hint).toBe("worker_listed_restricted");
           });
-          const firstDoc = first.pageDoc ?? first.navDoc!;
-          const secondDoc = second.pageDoc ?? second.navDoc!;
-          expect(await statusOf(firstDoc)).toBe("live");
-          expect(await statusOf(secondDoc)).toBeUndefined();
+          const firstDoc = first.pageDoc ?? first.navDoc;
+          const secondDoc = second.pageDoc ?? second.navDoc;
+          await expect(statusOf(firstDoc)).resolves.toBe("live");
+          await expect(statusOf(secondDoc)).resolves.toBeUndefined();
         },
       );
     });
 
     it("item 16: a page and its menu published together are judged against the menu being published, not the menu it replaces", async () => {
       const site = await newSite("item 16");
+
       const moss = await newWorker({
         name: "Ansel Moss",
         alias: "Stone Bridge",
         level: "restricted",
       });
+
       const slug = `stone-${randomUUID().slice(0, 8)}`;
       const menuDoc = randomUUID();
+
       const oldMenu = await published({
         site,
         nav: {
@@ -1379,6 +1530,7 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         },
       });
+
       const pair = await publish({
         site,
         reach: "link_only",
@@ -1397,29 +1549,32 @@ describe.skipIf(!ADMIN_URL)(
           body: navBody([{ label: "About", href: "/about" }]),
         },
       });
+
       expect(pair.result.ok, `${pair.stage}: ${pair.result.message}`).toBe(
         true,
       );
-      expect(await statusOf(pair.pageDoc!)).toBe("live");
+      await expect(statusOf(pair.pageDoc)).resolves.toBe("live");
       const newMenuRelease = resOf(pair.result).navigation_release_id;
       expect(newMenuRelease).toBeTruthy();
       expect(newMenuRelease).not.toBe(oldMenu.navReleaseId);
       const menuHead = await headOf(menuDoc);
       expect(menuHead?.status).toBe("live");
       expect(menuHead?.release_id).toBe(newMenuRelease);
+
       const liveMenu = (
-        await db.query<{ body: { items: Array<{ href: string }> } }>(
+        await db.query<{ body: { items: { href: string }[] } }>(
           "select body from public.site_releases where tenant_id = $1 and id = $2",
           [id.TA, menuHead?.release_id],
         )
       ).rows[0];
+
       expect(liveMenu?.body.items.map((item) => item.href)).toEqual(["/about"]);
 
       const keepsLink = await publish({
         site,
         reach: "link_only",
         page: {
-          doc: pair.pageDoc!,
+          doc: readText(pair.pageDoc),
           slug,
           kind: "missionary",
           missionary: moss.worker,
@@ -1434,6 +1589,7 @@ describe.skipIf(!ADMIN_URL)(
           body: navBody([{ label: "Visit", href: `/${slug}` }]),
         },
       });
+
       expect(keepsLink.result.ok).toBe(false);
       expect(keepsLink.result.hint).toBe("worker_listed_restricted");
     });
@@ -1446,6 +1602,7 @@ describe.skipIf(!ADMIN_URL)(
         `https://user@asymmetric.al/workers/${worker}`,
         `https://asymmetric.al:65536/workers/${worker}`,
       ];
+
       const readableLinks = (worker: string) => [
         `https://ASYMMETRIC.AL/workers/${worker}`,
         `https:\\\\asymmetric.al\\workers\\${worker}`,
@@ -1461,13 +1618,16 @@ describe.skipIf(!ADMIN_URL)(
       it("refuses a page or a menu that carries a link the database cannot read, at the request and at the fulfil, naming the link", async () => {
         const site = await newSite("fix 1 unreadable");
         const worker = await newWorker({ name: `${word()} ${word()}` });
+
         for (const href of unreadableLinks(worker.worker)) {
           const slug = `f1u-${randomUUID().slice(0, 8)}`;
           const carrying = pageBody(slug, { blocks: [cta(href)] });
+
           const pageReq = await request({
             site,
             page: { slug, body: carrying },
           });
+
           expect(pageReq.outcome.ok, href).toBe(false);
           expect(pageReq.outcome.code, href).toBe("22023");
           expect(pageReq.outcome.hint, href).toBe("link_unreadable");
@@ -1477,12 +1637,14 @@ describe.skipIf(!ADMIN_URL)(
             site,
             nav: { body: navBody([{ label: "Visit", href }]) },
           });
+
           expect(menuReq.outcome.ok, href).toBe(false);
           expect(menuReq.outcome.hint, href).toBe("link_unreadable");
           expect(menuReq.outcome.message, href).toContain(href);
 
           const clean = await request({ site, page: { slug } });
           expect(clean.outcome.ok, clean.outcome.message).toBe(true);
+
           const fulfilled = await runAs(
             "service",
             FULFIL_SQL,
@@ -1491,16 +1653,19 @@ describe.skipIf(!ADMIN_URL)(
               input: { ...clean.input, page: { slug, body: carrying } },
             }),
           );
+
           expect(fulfilled.ok, href).toBe(false);
           expect(fulfilled.hint, href).toBe("link_unreadable");
           expect(fulfilled.message, href).toContain(href);
-          expect(await statusOf(clean.pageDoc!)).toBeUndefined();
+          await expect(statusOf(clean.pageDoc)).resolves.toBeUndefined();
 
           const cleanMenu = await request({
             site,
             nav: { body: navBody([{ label: "Visit", href: "/about" }]) },
           });
+
           expect(cleanMenu.outcome.ok, cleanMenu.outcome.message).toBe(true);
+
           const menuFulfilled = await runAs(
             "service",
             FULFIL_SQL,
@@ -1512,36 +1677,45 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           );
+
           expect(menuFulfilled.ok, href).toBe(false);
           expect(menuFulfilled.hint, href).toBe("link_unreadable");
           expect(menuFulfilled.message, href).toContain(href);
-          expect(await statusOf(cleanMenu.navDoc!)).toBeUndefined();
+          await expect(statusOf(cleanMenu.navDoc)).resolves.toBeUndefined();
         }
       });
 
       it("withdraws a listed page and a menu that link to a worker in any form a browser reads, empty segments before .. included, once the worker is restricted", async () => {
         const site = await newSite("fix 1 readable");
         const worker = await newWorker({ name: `${word()} ${word()}` });
-        const docs: Array<[string, string]> = [];
+        const docs: [string, string][] = [];
+
         for (const href of readableLinks(worker.worker)) {
           const slug = `f1r-${randomUUID().slice(0, 8)}`;
+
           const page = await published({
             site,
             reach: "listed",
             page: { slug, body: pageBody(slug, { blocks: [cta(href)] }) },
           });
+
           const menu = await published({
             site: await newSite("fix 1 readable menu"),
             nav: { body: navBody([{ label: "Visit", href }]) },
           });
+
           docs.push(
-            [`page ${href}`, page.pageDoc],
-            [`menu ${href}`, menu.navDoc],
+            [`page ${href}`, readText(page.pageDoc)],
+            [`menu ${href}`, readText(menu.navDoc)],
           );
         }
+
         await restrict(worker.party);
+
         for (const [label, doc] of docs) {
-          expect(await statusOf(doc), JSON.stringify(label)).toBe("withdrawn");
+          await expect(statusOf(doc), JSON.stringify(label)).resolves.toBe(
+            "withdrawn",
+          );
         }
       });
 
@@ -1549,11 +1723,14 @@ describe.skipIf(!ADMIN_URL)(
         const site = await newSite("fix 1 legacy");
         const worker = await newWorker({ name: `${word()} ${word()}` });
         const slug = `f1l-${randomUUID().slice(0, 8)}`;
+
         const page = await published({
           site,
           page: { slug, body: pageBody(slug, { blocks: [cta("/about")] }) },
         });
+
         await db.query("begin");
+
         try {
           await db.query("set local session_replication_role = replica");
           await db.query(
@@ -1569,7 +1746,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("rollback");
           throw error;
         }
-        expect(await statusOf(page.pageDoc)).toBe("live");
+
+        await expect(statusOf(page.pageDoc)).resolves.toBe("live");
         await restrict(worker.party);
         const head = await headOf(page.pageDoc);
         expect(head?.status).toBe("withdrawn");
@@ -1597,6 +1775,7 @@ describe.skipIf(!ADMIN_URL)(
           const site = await newSite(`fix 2 publish first ${level}`);
           const name = `${word()} ${word()}`;
           const slug = `f2a-${randomUUID().slice(0, 8)}`;
+
           const req = await request({
             site,
             reach,
@@ -1605,21 +1784,26 @@ describe.skipIf(!ADMIN_URL)(
               body: pageBody(slug, { summary: `Letters from ${name}` }),
             },
           });
+
           expect(req.outcome.ok, req.outcome.message).toBe(true);
 
           await race([sessA, sessB], async () => {
             await begin(sessA, "service");
+
             const fulfilled = await attempt(
               sessA,
               FULFIL_SQL,
               fulfilParams(req),
             );
+
             expect(fulfilled.ok, fulfilled.message).toBe(true);
             await begin(sessB, admin);
             const pidB = await pidOf(sessB);
+
             const created = tracked(
               attempt(sessB, CREATE_WORKER_SQL, creating(name, level)),
             );
+
             expect(["blocked", "done"]).toContain(
               await blockedOrDone(pidB, created.isDone),
             );
@@ -1628,7 +1812,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(outcome.ok, outcome.message).toBe(true);
           });
 
-          const head = await headOf(req.pageDoc!);
+          const head = await headOf(req.pageDoc);
           expect(head?.status).toBe("withdrawn");
           expect(head?.withdrawal_cause).toBe("worker_restriction");
         },
@@ -1639,6 +1823,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = word();
         const name = `${first} ${word()}`;
         const slug = `f2b-${randomUUID().slice(0, 8)}`;
+
         const req = await request({
           site,
           page: {
@@ -1646,15 +1831,18 @@ describe.skipIf(!ADMIN_URL)(
             body: pageBody(slug, { summary: `Letters from ${name}` }),
           },
         });
+
         expect(req.outcome.ok, req.outcome.message).toBe(true);
 
         await race([sessB, sessA], async () => {
           await begin(sessB, admin);
+
           const created = await attempt(
             sessB,
             CREATE_WORKER_SQL,
             creating(name, "restricted"),
           );
+
           expect(created.ok, created.message).toBe(true);
           await begin(sessA, "service");
           const pidA = await pidOf(sessA);
@@ -1671,21 +1859,24 @@ describe.skipIf(!ADMIN_URL)(
             first.toLowerCase(),
           );
         });
-        expect(await statusOf(req.pageDoc!)).toBeUndefined();
+        await expect(statusOf(req.pageDoc)).resolves.toBeUndefined();
       });
     });
 
     describe("fix round item 3: a login linked to a restricted worker while its profile name changes", () => {
       const setUp = async (label: string) => {
         const site = await newSite(label);
+
         const worker = await newWorker({
           name: `${word()} ${word()}`,
           level: "restricted",
         });
+
         const login = await newLogin();
         const first = word();
         const last = word();
         const slug = `f3-${randomUUID().slice(0, 8)}`;
+
         const page = await published({
           site,
           page: {
@@ -1693,7 +1884,9 @@ describe.skipIf(!ADMIN_URL)(
             body: pageBody(slug, { summary: `Letters from ${first} ${last}` }),
           },
         });
+
         const rename = [login.user, first, last, `${first} ${last}`];
+
         return { worker, login, page, rename };
       };
 
@@ -1711,9 +1904,11 @@ describe.skipIf(!ADMIN_URL)(
           await sessB.query(RENAME_SQL, rename);
           await beginAsLogin(sessA, login.user);
           const pidA = await pidOf(sessA);
+
           const accept = tracked(
             attempt(sessA, ACCEPT_SQL, [link.selector, link.verifier]),
           );
+
           expect(["blocked", "done"]).toContain(
             await blockedOrDone(pidA, accept.isDone),
           );
@@ -1721,7 +1916,7 @@ describe.skipIf(!ADMIN_URL)(
           const accepted = await finish(sessA, await accept.promise);
           expect(accepted.ok, accepted.message).toBe(true);
         });
-        await expectWithdrawn(page.pageDoc);
+        await expectWithdrawn(readText(page.pageDoc));
       });
 
       it("the acceptance commits first: the rename waits for it, finds the new link and withdraws the page", async () => {
@@ -1729,10 +1924,12 @@ describe.skipIf(!ADMIN_URL)(
         const link = await invite(worker.party, login.email);
         await race([sessA, sessB], async () => {
           await beginAsLogin(sessA, login.user);
+
           const accepted = await attempt(sessA, ACCEPT_SQL, [
             link.selector,
             link.verifier,
           ]);
+
           expect(accepted.ok, accepted.message).toBe(true);
           await sessB.query("begin");
           const pidB = await pidOf(sessB);
@@ -1744,7 +1941,7 @@ describe.skipIf(!ADMIN_URL)(
           await renaming.promise;
           await sessB.query("commit");
         });
-        await expectWithdrawn(page.pageDoc);
+        await expectWithdrawn(readText(page.pageDoc));
       });
 
       it("the rename commits first: a claim of the worker's Party waits for it, reads the new name and withdraws the page", async () => {
@@ -1767,7 +1964,7 @@ describe.skipIf(!ADMIN_URL)(
             donor,
             login.email,
             login.user,
-            createHash("sha256").update(token, "utf8").digest(),
+            createHash("sha256").update(token, "utf-8").digest(),
           ],
         );
         await race([sessB, sessA], async () => {
@@ -1784,13 +1981,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(redeemed.ok, redeemed.message).toBe(true);
           expect(resOf(redeemed).status).not.toBe("refused");
         });
-        await expectWithdrawn(page.pageDoc);
+        await expectWithdrawn(readText(page.pageDoc));
       });
     });
 
     describe("fix round item 4: a name written with percent escapes in a link address", () => {
       const escaped = (a: string, b: string, c: string, d: string) => {
         const lower = (value: string) => value.toLowerCase();
+
         return [
           {
             label: "a button to a search",
@@ -1819,18 +2017,21 @@ describe.skipIf(!ADMIN_URL)(
           },
         ];
       };
+
       const publishCase = async (
         site: string,
         item: ReturnType<typeof escaped>[number],
       ) => {
         if (item.menu !== undefined) {
-          return publish({
+          return await publish({
             site: await newSite("fix 4 menu"),
             nav: { body: navBody([{ label: "Visit", href: item.menu }]) },
           });
         }
+
         const slug = `f4-${randomUUID().slice(0, 8)}`;
-        return publish({
+
+        return await publish({
           site,
           page: { slug, body: pageBody(slug, { blocks: item.page }) },
         });
@@ -1842,6 +2043,7 @@ describe.skipIf(!ADMIN_URL)(
         const [c, d] = [`${word()}é`, `${word()}ía`];
         await newWorker({ name: `${a} ${b}`, level: "restricted" });
         await newWorker({ name: `${c} ${d}`, level: "restricted" });
+
         for (const item of escaped(a, b, c, d)) {
           const res = await publishCase(site, item);
           expect(res.result.ok, item.label).toBe(false);
@@ -1877,18 +2079,21 @@ describe.skipIf(!ADMIN_URL)(
         const [c, d] = [`${word()}é`, `${word()}ía`];
         const first = await newWorker({ name: `${a} ${b}` });
         const second = await newWorker({ name: `${c} ${d}` });
-        const docs: Array<[string, string]> = [];
+        const docs: [string, string][] = [];
+
         for (const item of escaped(a, b, c, d)) {
           const res = await publishCase(site, item);
           expect(res.result.ok, `${item.label}: ${res.result.message}`).toBe(
             true,
           );
-          docs.push([item.label, (res.pageDoc ?? res.navDoc)!]);
+          docs.push([item.label, readText(res.pageDoc ?? res.navDoc)]);
         }
+
         await restrict(first.party);
         await restrict(second.party);
+
         for (const [label, doc] of docs) {
-          expect(await statusOf(doc), label).toBe("withdrawn");
+          await expect(statusOf(doc), label).resolves.toBe("withdrawn");
         }
       });
     });
@@ -1918,6 +2123,7 @@ describe.skipIf(!ADMIN_URL)(
           "select pg_catalog.set_config('app.current_tenant_id', '', true)",
         );
         const pidC = await pidOf(sessC);
+
         const gift = tracked(
           attempt(sessC, GIFT_SQL, [
             host,
@@ -1933,23 +2139,28 @@ describe.skipIf(!ADMIN_URL)(
             null,
           ]),
         );
-        expect(await blockedOrDone(pidC, gift.isDone)).toBe("done");
+
+        await expect(blockedOrDone(pidC, gift.isDone)).resolves.toBe("done");
         const gifted = await gift.promise;
         await sessC.query("rollback");
         expect(gifted.message).toMatch(/client_key_invalid/);
 
         await begin(sessB, "service");
         const pidB = await pidOf(sessB);
+
         const second = tracked(
           attempt(sessB, FULFIL_SQL, fulfilParams(secondReq)),
         );
-        expect(await blockedOrDone(pidB, second.isDone)).toBe("blocked");
+
+        await expect(blockedOrDone(pidB, second.isDone)).resolves.toBe(
+          "blocked",
+        );
         await sessA.query("commit");
         const secondOutcome = await finish(sessB, await second.promise);
         expect(secondOutcome.ok, secondOutcome.message).toBe(true);
       });
-      expect(await statusOf(firstReq.pageDoc!)).toBe("live");
-      expect(await statusOf(secondReq.pageDoc!)).toBe("live");
+      await expect(statusOf(firstReq.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(secondReq.pageDoc)).resolves.toBe("live");
     });
 
     it("fix round item 10: a list change that judged a head before a manual withdrawal of it committed leaves that withdrawal as it is", async () => {
@@ -1958,6 +2169,7 @@ describe.skipIf(!ADMIN_URL)(
       const worker = await newWorker({ name });
       const doc = randomUUID();
       const slug = `f10-${randomUUID().slice(0, 8)}`;
+
       const page = await published({
         site,
         page: {
@@ -1966,10 +2178,12 @@ describe.skipIf(!ADMIN_URL)(
           body: pageBody(slug, { summary: `Letters from ${name}` }),
         },
       });
+
       let manualRevision = 0;
 
       await race([sessA, sessB], async () => {
         await begin(sessA, dev);
+
         const withdrawn = await attempt(sessA, WITHDRAW_SQL, [
           id.TA,
           site,
@@ -1977,25 +2191,33 @@ describe.skipIf(!ADMIN_URL)(
           "Taking it down",
           page.pageReleaseId,
         ]);
+
         expect(withdrawn.ok, withdrawn.message).toBe(true);
         manualRevision = Number(
-          (
-            await sessA.query(
-              "select head_revision from public.site_release_heads where tenant_id = $1 and doc_id = $2",
-              [id.TA, doc],
-            )
-          ).rows[0].head_revision,
+          readColumn(
+            (
+              await sessA.query(
+                "select head_revision from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+                [id.TA, doc],
+              )
+            ).rows[0],
+            "head_revision",
+          ),
         );
 
         await sessB.query("begin");
         const pidB = await pidOf(sessB);
+
         const restriction = tracked(
           sessB.query(
             "update public.parties set security_level = 'restricted', public_alias = coalesce(public_alias, $3) where tenant_id = $1 and id = $2",
             [id.TA, worker.party, FIELD_ALIAS],
           ),
         );
-        expect(await blockedOrDone(pidB, restriction.isDone)).toBe("blocked");
+
+        await expect(blockedOrDone(pidB, restriction.isDone)).resolves.toBe(
+          "blocked",
+        );
         await sessA.query("commit");
         await restriction.promise;
         await sessB.query("commit");

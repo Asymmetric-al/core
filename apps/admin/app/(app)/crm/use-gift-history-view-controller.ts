@@ -20,10 +20,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  viewMutationErrorToast,
-  type ViewSettingsPatch,
-} from "./crm-detail-shared";
+import { viewMutationErrorToast } from "./crm-detail-shared";
+import type { ViewSettingsPatch } from "./crm-detail-shared";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
 import type {
@@ -37,49 +35,146 @@ export type ViewNameDialogState =
   | { mode: "rename"; view: CrmNamedView }
   | { mode: "duplicate"; view: CrmNamedView };
 
-export function useGiftHistoryViewController({
-  detail,
-}: {
-  detail: CrmDonorDetailResponse | undefined;
-}) {
+function viewSettingsPatchFromNamedView(view: CrmNamedView): ViewSettingsPatch {
+  return {
+    columns: view.settings?.columns ?? null,
+    filtersSort: view.settings?.filtersSort ?? null,
+    pinnedActionId: view.pinnedActionId,
+    activeViewId: view.id,
+  };
+}
+
+function viewSettingsResetPatch(
+  pendingReset: CrmViewSettingsScope,
+): ViewSettingsPatch {
+  switch (pendingReset) {
+    case "columns": {
+      return { columns: null };
+    }
+
+    case "filtersSort": {
+      return { filtersSort: null };
+    }
+
+    case "pinnedAction": {
+      return { pinnedActionId: null };
+    }
+
+    case "all": {
+      return { columns: null, filtersSort: null, pinnedActionId: null };
+    }
+
+    default: {
+      const exhaustiveScope: never = pendingReset;
+
+      return exhaustiveScope;
+    }
+  }
+}
+
+interface GiftHistorySettings {
+  tablePreferencesQuery: Pick<
+    ReturnType<typeof useCrmTablePreferences>,
+    "data"
+  >;
+  namedViewsQuery: Pick<ReturnType<typeof useCrmNamedViews>, "data">;
+  savePinMutation: Pick<ReturnType<typeof useSaveCrmRowActionPin>, "mutate">;
+  saveViewSettingsMutation: Pick<
+    ReturnType<typeof useSaveCrmViewSettings>,
+    "mutate"
+  >;
+  saveTenantDefaultMutation: Pick<
+    ReturnType<typeof useSaveCrmTenantDefault>,
+    "mutate" | "isPending"
+  >;
+  createViewMutation: Pick<ReturnType<typeof useCreateCrmNamedView>, "mutate">;
+  updateViewMutation: Pick<ReturnType<typeof useUpdateCrmNamedView>, "mutate">;
+  deleteViewMutation: Pick<ReturnType<typeof useDeleteCrmNamedView>, "mutate">;
+}
+
+export function useGiftHistorySettings(): GiftHistorySettings {
   const tablePreferencesQuery = useCrmTablePreferences(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
+
   const savePinMutation = useSaveCrmRowActionPin(CRM_GIFT_HISTORY_TABLE_ID);
+
   const saveViewSettingsMutation = useSaveCrmViewSettings(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
-  const saveViewSettingsMutate = saveViewSettingsMutation.mutate;
+
   const saveTenantDefaultMutation = useSaveCrmTenantDefault(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
+
   const namedViewsQuery = useCrmNamedViews(CRM_GIFT_HISTORY_TABLE_ID);
   const createViewMutation = useCreateCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
   const updateViewMutation = useUpdateCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
   const deleteViewMutation = useDeleteCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
 
+  return {
+    tablePreferencesQuery,
+    savePinMutation,
+    saveViewSettingsMutation,
+    saveTenantDefaultMutation,
+    namedViewsQuery,
+    createViewMutation,
+    updateViewMutation,
+    deleteViewMutation,
+  };
+}
+
+export function useGiftHistoryViewController({
+  detail,
+  settings,
+}: {
+  detail: CrmDonorDetailResponse | undefined;
+  settings: ReturnType<typeof useGiftHistorySettings>;
+}) {
+  const {
+    tablePreferencesQuery,
+    savePinMutation,
+    saveViewSettingsMutation,
+    saveTenantDefaultMutation,
+    namedViewsQuery,
+    createViewMutation,
+    updateViewMutation,
+    deleteViewMutation,
+  } = settings;
+
+  const saveViewSettingsMutate = saveViewSettingsMutation.mutate;
+
   const [inlineOperation, setInlineOperation] = useState<{
     donationId: string;
     operation: OperationDefinition;
   } | null>(null);
+
   const [pendingReset, setPendingReset] = useState<CrmViewSettingsScope | null>(
     null,
   );
+
   const [pendingTenantDefault, setPendingTenantDefault] = useState(false);
+
   const [viewNameDialog, setViewNameDialog] =
     useState<ViewNameDialogState | null>(null);
+
   const [viewNameInput, setViewNameInput] = useState("");
+
   const [deleteViewDialog, setDeleteViewDialog] = useState<CrmNamedView | null>(
     null,
   );
+
   const [nextDefaultChoice, setNextDefaultChoice] = useState("");
 
   const tablePreferences = tablePreferencesQuery.data;
+
   const namedViews = useMemo(
     () => namedViewsQuery.data?.views ?? [],
     [namedViewsQuery.data],
   );
+
   const activeViewId = tablePreferences?.user?.settings?.activeViewId ?? null;
+
   const viewSettings = useMemo(
     () =>
       resolveCrmGiftHistoryViewSettings({
@@ -88,6 +183,7 @@ export function useGiftHistoryViewController({
       }).settings,
     [tablePreferences],
   );
+
   const giftRows = useMemo(
     () =>
       deriveGiftHistoryRows({
@@ -98,10 +194,12 @@ export function useGiftHistoryViewController({
   );
 
   const appliedDefaultViewRef = useRef(false);
+
   const defaultNamedView = useMemo(() => {
     if (!tablePreferencesQuery.data || tablePreferencesQuery.data.user) {
       return null;
     }
+
     return namedViews.find((view) => view.isDefault) ?? null;
   }, [namedViews, tablePreferencesQuery.data]);
 
@@ -122,6 +220,7 @@ export function useGiftHistoryViewController({
   const userPin = migrateCrmRowActionId(
     tablePreferences?.user?.actionId ?? null,
   );
+
   const tenantPin = migrateCrmRowActionId(
     tablePreferences?.tenantDefault?.actionId ?? null,
   );
@@ -164,12 +263,13 @@ export function useGiftHistoryViewController({
     }
 
     const name = viewNameInput.trim();
+
     if (!name) {
       return;
     }
 
     switch (viewNameDialog.mode) {
-      case "create":
+      case "create": {
         createViewMutation.mutate(
           {
             name,
@@ -186,13 +286,17 @@ export function useGiftHistoryViewController({
           },
         );
         break;
-      case "rename":
+      }
+
+      case "rename": {
         updateViewMutation.mutate(
           { viewId: viewNameDialog.view.id, name },
           { onError: viewMutationErrorToast },
         );
         break;
-      case "duplicate":
+      }
+
+      case "duplicate": {
         createViewMutation.mutate(
           {
             name,
@@ -203,9 +307,14 @@ export function useGiftHistoryViewController({
           { onError: viewMutationErrorToast },
         );
         break;
+      }
+
       default: {
         const exhaustiveDialog: never = viewNameDialog;
-        return exhaustiveDialog;
+
+        throw new Error(
+          `Unexpected view dialog state: ${String(exhaustiveDialog)}`,
+        );
       }
     }
 
@@ -347,32 +456,4 @@ export function useGiftHistoryViewController({
     viewNameInput,
     viewSettings,
   };
-}
-
-function viewSettingsPatchFromNamedView(view: CrmNamedView): ViewSettingsPatch {
-  return {
-    columns: view.settings?.columns ?? null,
-    filtersSort: view.settings?.filtersSort ?? null,
-    pinnedActionId: view.pinnedActionId,
-    activeViewId: view.id,
-  };
-}
-
-function viewSettingsResetPatch(
-  pendingReset: CrmViewSettingsScope,
-): ViewSettingsPatch {
-  switch (pendingReset) {
-    case "columns":
-      return { columns: null };
-    case "filtersSort":
-      return { filtersSort: null };
-    case "pinnedAction":
-      return { pinnedActionId: null };
-    case "all":
-      return { columns: null, filtersSort: null, pinnedActionId: null };
-    default: {
-      const exhaustiveScope: never = pendingReset;
-      return exhaustiveScope;
-    }
-  }
 }

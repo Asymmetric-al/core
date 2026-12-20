@@ -2,11 +2,13 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
+import { z } from "zod";
+
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorBody } from "../http/parse-json-response";
 import { custodyImagePath } from "../media-address";
-
-import type { PostWithAuthor } from "../types/database";
 
 /**
  * View shape for the dashboard "Ministry Updates" widget, with `authorAvatar`.
@@ -15,12 +17,68 @@ interface DonorRecentUpdate {
   id: string | number;
   author: string;
   title: string;
-  time: string;
+  time?: string;
   image?: string;
   avatar: string;
   /** The author's photo, for when the update has none. */
   authorAvatar?: string;
 }
+
+export type DonorFeedPostMedia = {
+  type: string;
+  url: string;
+};
+
+export type DonorFeedPost = {
+  id: string;
+  tenant_id?: string | null;
+  ministry_assignment_id?: string | null;
+  title?: string | null;
+  content?: string | null;
+  media?: DonorFeedPostMedia[] | null;
+  post_type?: string | null;
+  like_count?: number | null;
+  prayer_count?: number | null;
+  fires_count?: number | null;
+  comment_count?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  author?: {
+    id: string;
+    avatar_url: string | null;
+  } | null;
+  post_author_public_name?: string | null;
+  user_liked?: boolean;
+  user_prayed?: boolean;
+};
+
+const donorFeedPostSchema: z.ZodType<DonorFeedPost> = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string().nullish(),
+  ministry_assignment_id: z.string().nullish(),
+  title: z.string().nullish(),
+  content: z.string().nullish(),
+  media: z
+    .array(z.looseObject({ type: z.string(), url: z.string() }))
+    .nullish(),
+  post_type: z.string().nullish(),
+  like_count: z.number().nullish(),
+  prayer_count: z.number().nullish(),
+  fires_count: z.number().nullish(),
+  comment_count: z.number().nullish(),
+  created_at: z.string().nullish(),
+  updated_at: z.string().nullish(),
+  author: z
+    .looseObject({ id: z.string(), avatar_url: z.string().nullable() })
+    .nullish(),
+  post_author_public_name: z.string().nullish(),
+  user_liked: z.boolean().optional(),
+  user_prayed: z.boolean().optional(),
+});
+
+const donorFeedPostsResponseSchema = z.looseObject({
+  posts: z.array(donorFeedPostSchema).nullish(),
+});
 
 /**
  * Donor feed posts.
@@ -52,10 +110,12 @@ async function fetchDonorFeedPostsResponse(
 ): Promise<DonorFeedPost[]> {
   const params = new URLSearchParams();
   params.set("status", options.status ?? "published");
-  if (typeof options.limit === "number") {
+
+  if (options.limit !== undefined) {
     params.set("limit", String(options.limit));
   }
-  if (options.offset) {
+
+  if (options.offset !== undefined && options.offset !== 0) {
     params.set("offset", String(options.offset));
   }
 
@@ -64,18 +124,33 @@ async function fetchDonorFeedPostsResponse(
   });
 
   if (!response.ok) {
-    let message = `Failed to load updates (${response.status})`;
-    try {
-      const body = (await response.json()) as { error?: unknown };
-      if (body?.error) message = String(body.error);
-    } catch {
-      // keep the status-based message
-    }
+    const { error } = await readErrorBody(response);
+
+    const message =
+      error === undefined || error === ""
+        ? `Failed to load updates (${response.status})`
+        : error;
+
     throw Object.assign(new Error(message), { status: response.status });
   }
 
-  const body = (await response.json()) as { posts?: DonorFeedPost[] };
-  return body.posts ?? [];
+  const body = donorFeedPostsResponseSchema.safeParse(await response.json());
+
+  if (!body.success) {
+    throw new Error("Request returned an unexpected response.", {
+      cause: body.error,
+    });
+  }
+
+  return body.data.posts ?? [];
+}
+
+function accessDenied(error: Error | null): boolean {
+  return (
+    error !== null &&
+    "status" in error &&
+    (error.status === 401 || error.status === 403)
+  );
 }
 
 /**
@@ -87,16 +162,14 @@ export function fetchDonorFeedPosts(
   return fetchDonorFeedPostsResponse(options);
 }
 
-export function useDonorFeedPosts(options: DonorFeedPostsOptions = {}) {
-  const { enabled = true, ...fetchOptions } = options;
+export function useDonorFeedPosts(
+  options: Omit<DonorFeedPostsOptions, "offset"> = {},
+) {
+  const { enabled = true, status = "published", limit } = options;
 
   const query = useQuery({
-    queryKey: [
-      DONOR_FEED_POSTS_QUERY_KEY,
-      fetchOptions.status ?? "published",
-      fetchOptions.limit ?? null,
-    ],
-    queryFn: () => fetchDonorFeedPostsResponse(fetchOptions),
+    queryKey: [DONOR_FEED_POSTS_QUERY_KEY, status, limit ?? null],
+    queryFn: () => fetchDonorFeedPostsResponse({ status, limit }),
     enabled,
     staleTime: 30_000,
   });
@@ -122,14 +195,6 @@ export function useDonorFeedPosts(options: DonorFeedPostsOptions = {}) {
 /** Updates per page on the donor Updates feed. */
 export const DONOR_FEED_PAGE_SIZE = 20;
 
-function accessDenied(error: Error | null): boolean {
-  return (
-    error !== null &&
-    "status" in error &&
-    (error.status === 401 || error.status === 403)
-  );
-}
-
 /**
  * The loaded pages as one list, each update once. Pages are read by offset
  * from a newest-first feed, so an update published between page loads pushes
@@ -137,9 +202,14 @@ function accessDenied(error: Error | null): boolean {
  */
 function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
   const seen = new Set<DonorFeedPost["id"]>();
+
   return pages.flat().filter((post) => {
-    if (seen.has(post.id)) return false;
+    if (seen.has(post.id)) {
+      return false;
+    }
+
     seen.add(post.id);
+
     return true;
   });
 }
@@ -151,18 +221,18 @@ function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
 export function useDonorFeedPostPages(
   options: Omit<DonorFeedPostsOptions, "limit"> = {},
 ) {
-  const { enabled = true, ...fetchOptions } = options;
+  const { enabled = true, status = "published" } = options;
 
   const query = useInfiniteQuery({
     queryKey: [
       DONOR_FEED_POSTS_QUERY_KEY,
       "pages",
-      fetchOptions.status ?? "published",
+      status,
       DONOR_FEED_PAGE_SIZE,
     ],
     queryFn: ({ pageParam }) =>
       fetchDonorFeedPostsResponse({
-        ...fetchOptions,
+        status,
         limit: DONOR_FEED_PAGE_SIZE,
         offset: pageParam,
       }),
@@ -174,6 +244,7 @@ export function useDonorFeedPostPages(
     enabled,
     staleTime: 30_000,
   });
+
   const denied = accessDenied(query.error);
 
   return {
@@ -204,14 +275,14 @@ export function useDonorFeedPostPages(
     isNextPageError: query.isFetchNextPageError,
     retry: () => {
       if (query.isFetchNextPageError) {
-        void query.fetchNextPage();
+        runDetached(query.fetchNextPage());
       } else {
-        void query.refetch();
+        runDetached(query.refetch());
       }
     },
     loadMore: () => {
       if (query.hasNextPage && !query.isFetchingNextPage) {
-        void query.fetchNextPage();
+        runDetached(query.fetchNextPage());
       }
     },
   };
@@ -232,18 +303,31 @@ export function formatPostRelativeTime(
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
   const diffDays = Math.floor(diffHours / 24);
 
-  if (diffHours < 1) return "Just now";
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays}d ago`;
+  if (diffHours < 1) {
+    return "Just now";
+  }
+
+  if (diffHours < 24) {
+    return `${diffHours}h ago`;
+  }
+
+  if (diffDays === 1) {
+    return "Yesterday";
+  }
+
+  if (diffDays < 7) {
+    return `${diffDays}d ago`;
+  }
+
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 /** Author display name, with a neutral fallback. */
 export function postAuthorName(
-  post: Pick<PostWithAuthor, "post_author_public_name">,
+  post: Pick<DonorFeedPost, "post_author_public_name">,
 ): string {
   const name = post.post_author_public_name?.trim() ?? "";
+
   return name.length > 0 ? name : "Missionary";
 }
 
@@ -253,27 +337,39 @@ export function postInitials(post: DonorFeedPost): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+
   const first = words[0]?.charAt(0) ?? "";
   const last = words.length > 1 ? (words.at(-1)?.charAt(0) ?? "") : "";
+
   return `${first}${last}`.toUpperCase();
 }
-
-export type DonorFeedPost = PostWithAuthor & {
-  title?: string | null;
-  post_type?: string | null;
-};
 
 /** The author's category label (e.g. "Prayer Request"), if any. */
 export function postCategory(post: DonorFeedPost): string | undefined {
   return post.post_type?.trim() || undefined;
 }
 
-type RichTextNode = { type?: string; text?: string; content?: RichTextNode[] };
+const richTextNodeSchema = z.object({
+  type: z.string().nullish(),
+  text: z.string().nullish(),
+  get content() {
+    return z.array(richTextNodeSchema).nullish();
+  },
+});
+
+type RichTextNode = z.output<typeof richTextNodeSchema>;
 
 function nodeText(node: RichTextNode): string {
-  if (node.type === "text") return node.text ?? "";
-  if (node.type === "hardBreak") return " ";
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
+
+  if (node.type === "hardBreak") {
+    return " ";
+  }
+
   const text = (node.content ?? []).map(nodeText).join("");
+
   return node.type && RICH_TEXT_BLOCKS.has(node.type) ? `${text} ` : text;
 }
 
@@ -301,17 +397,19 @@ const RICH_TEXT_BLOCKS = new Set([
 export function postPlainText(content: string): string {
   if (content.trimStart().startsWith("{")) {
     try {
-      const doc = JSON.parse(content) as RichTextNode;
-      if (doc?.type === "doc") {
-        return nodeText(doc).replace(/\s+/g, " ").trim();
+      const doc = richTextNodeSchema.safeParse(JSON.parse(content));
+
+      if (doc.success && doc.data.type === "doc") {
+        return nodeText(doc.data).replaceAll(/\s+/g, " ").trim();
       }
     } catch {
       // Not JSON: read it as HTML below.
     }
   }
+
   return content
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
@@ -321,10 +419,24 @@ export function postPlainText(content: string): string {
  */
 export function postTitle(post: DonorFeedPost, maxLength = 80): string {
   const ownTitle = post.title?.trim();
-  if (ownTitle) return ownTitle;
-  const text = postPlainText(post.content);
-  if (text.length === 0) return "Ministry Update";
-  if (text.length <= maxLength) return text;
+
+  if (ownTitle) {
+    return ownTitle;
+  }
+
+  const text =
+    post.content === undefined || post.content === null
+      ? ""
+      : postPlainText(post.content);
+
+  if (text.length === 0) {
+    return "Ministry Update";
+  }
+
+  if (text.length <= maxLength) {
+    return text;
+  }
+
   return `${text.slice(0, maxLength)}…`;
 }
 
@@ -332,14 +444,20 @@ export function postTitle(post: DonorFeedPost, maxLength = 80): string {
  * Reading-time estimate from the post's body at about 200 words a minute,
  * never less than one minute.
  */
-export function postReadTime(post: DonorFeedPost): string {
+export function postReadTime(post: DonorFeedPost): string | undefined {
+  if (post.content === undefined || post.content === null) {
+    return undefined;
+  }
+
   const words = postPlainText(post.content).split(" ").filter(Boolean).length;
+
   return `${Math.max(1, Math.round(words / 200))} min read`;
 }
 
 export function postImages(post: DonorFeedPost): string[] {
-  return post.media.flatMap((item) => {
+  return (post.media ?? []).flatMap((item) => {
     const path = item.type === "image" ? custodyImagePath(item.url) : null;
+
     return path ? [path] : [];
   });
 }
@@ -353,13 +471,25 @@ export function mapToRecentUpdate(
 ): DonorRecentUpdate {
   const [image] = postImages(post);
   const authorAvatar = custodyImagePath(post.author?.avatar_url);
-  return {
+
+  const update: DonorRecentUpdate = {
     id: post.id,
     author: postAuthorName(post),
     title: postTitle(post),
-    time: formatPostRelativeTime(post.created_at, now),
-    ...(image ? { image } : {}),
+    time:
+      post.created_at === undefined || post.created_at === null
+        ? undefined
+        : formatPostRelativeTime(post.created_at, now),
     avatar: postInitials(post),
-    ...(authorAvatar ? { authorAvatar } : {}),
   };
+
+  if (image !== undefined && image !== "") {
+    update.image = image;
+  }
+
+  if (authorAvatar !== null && authorAvatar !== "") {
+    update.authorAvatar = authorAvatar;
+  }
+
+  return update;
 }

@@ -11,6 +11,32 @@ import { StaffProofPrompt } from "../staff-proof-prompt";
 import { ShellSkeleton } from "@/features/mission-control/components/patterns/skeletons";
 import { getTenantShell } from "@/lib/admin-access";
 
+async function ProtectedShell({ children }: { children: React.ReactNode }) {
+  const incoming = await headers();
+  const pathname = incoming.get("x-asym-pathname") ?? "/";
+  let resolved: Awaited<ReturnType<typeof getTenantShell>>;
+
+  try {
+    resolved = await getTenantShell(pathname);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AdminShellUnavailableError") {
+      return <AdminShellUnavailable message={error.message} />;
+    }
+
+    throw error;
+  }
+
+  const { scope, shellState } = resolved;
+
+  return (
+    <TenantDocument scope={scope}>
+      {isCoreSessionHost(incoming.get("host") ?? "") && <StaffProofPrompt />}
+      <StaffIdleLimitFromRequest appName="Mission Control" />
+      <MCShell initialState={shellState}>{children}</MCShell>
+    </TenantDocument>
+  );
+}
+
 /**
  * Stream: the auth/role gate and the Mission Control bootstrap read are
  * request-time data, so they sit behind this boundary while the skeleton
@@ -32,28 +58,5 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <Suspense fallback={<ShellSkeleton />}>
       <ProtectedShell>{children}</ProtectedShell>
     </Suspense>
-  );
-}
-
-async function ProtectedShell({ children }: { children: React.ReactNode }) {
-  const incoming = await headers();
-  const pathname = incoming.get("x-asym-pathname") ?? "/";
-  let resolved: Awaited<ReturnType<typeof getTenantShell>>;
-  try {
-    resolved = await getTenantShell(pathname);
-  } catch (error) {
-    if (error instanceof Error && error.name === "AdminShellUnavailableError") {
-      return <AdminShellUnavailable message={error.message} />;
-    }
-    throw error;
-  }
-  const { scope, shellState } = resolved;
-
-  return (
-    <TenantDocument scope={scope}>
-      {isCoreSessionHost(incoming.get("host") ?? "") && <StaffProofPrompt />}
-      <StaffIdleLimitFromRequest appName="Mission Control" />
-      <MCShell initialState={shellState}>{children}</MCShell>
-    </TenantDocument>
   );
 }

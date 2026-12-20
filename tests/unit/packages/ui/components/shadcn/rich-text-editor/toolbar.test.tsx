@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -9,36 +9,18 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
+import { z } from "zod";
 import React from "react";
 import { flushSync } from "react-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const { toastError } = vi.hoisted(() => ({
-  toastError: vi.fn(),
-}));
-
-vi.mock("@tiptap/react", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("@tiptap/react")>();
-  return {
-    ...mod,
-    useEditorState: ({
-      editor,
-      selector,
-    }: {
-      editor: unknown;
-      selector: (arg: { editor: unknown }) => unknown;
-    }) => selector({ editor }),
-  };
-});
-
-vi.mock("sonner", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("sonner")>();
-  Object.assign(actual.toast, {
-    error: (...args: unknown[]) => toastError(...args),
-  });
-  return actual;
-});
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   listShortcuts,
   useShortcut,
@@ -46,13 +28,15 @@ import {
 import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
 import { EditorToolbar } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/toolbar";
 
-type ChainMock = {
-  focus: () => ChainMock;
-  [key: string]: unknown;
-};
+import { Editor, Extension } from "@tiptap/react";
+import { toast } from "sonner";
+import { createDefaultExtensions } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/extensions";
 
-function createEditorMock(overrides?: {
-  isActive?: Record<string, boolean>;
+const editors = new Set<Editor>();
+let initialToasts = 0;
+
+function createEditor(overrides?: {
+  isActive?: { bold: boolean };
   canUndo?: boolean;
   canRedo?: boolean;
   href?: string;
@@ -61,68 +45,87 @@ function createEditorMock(overrides?: {
 }) {
   const calls: string[] = [];
 
-  const chainState: Record<string, unknown> = {
-    focus: () => chain,
-    toggleBold: () => (calls.push("toggleBold"), chain),
-    toggleItalic: () => (calls.push("toggleItalic"), chain),
-    toggleUnderline: () => (calls.push("toggleUnderline"), chain),
-    toggleHeading: ({ level }: { level: number }) => (
-      calls.push(`toggleHeading:${level}`),
-      chain
-    ),
-    toggleBlockquote: () => (calls.push("toggleBlockquote"), chain),
-    toggleBulletList: () => (calls.push("toggleBulletList"), chain),
-    toggleOrderedList: () => (calls.push("toggleOrderedList"), chain),
-    extendMarkRange: () => (calls.push("extendMarkRange"), chain),
-    setLink: ({ href }: { href: string }) => (
-      calls.push(`setLink:${href}`),
-      chain
-    ),
-    unsetLink: () => (calls.push("unsetLink"), chain),
-    insertContent: (content: {
-      text: string;
-      marks: { attrs: { href: string } }[];
-    }) => (
-      calls.push(
-        `insertLinkedText:${content.text}->${content.marks[0]?.attrs.href}`,
-      ),
-      chain
-    ),
-    setImage: ({ src }: { src: string }) => (
-      calls.push(`setImage:${src}`),
-      chain
-    ),
-    undo: () => (calls.push("undo"), chain),
-    redo: () => (calls.push("redo"), chain),
-    run: () => (calls.push("run"), true),
-  };
+  function record(command: string) {
+    return () => {
+      calls.push(command);
 
-  const chain = chainState as ChainMock;
+      return true;
+    };
+  }
 
-  const isActive = overrides?.isActive ?? {};
+  const commands = Extension.create({
+    name: "commandRecorder",
+    priority: 1,
+    addCommands() {
+      return {
+        focus: () => () => true,
+        extendMarkRange: () => record("extendMarkRange"),
+        setLink: ({ href }) => record(`setLink:${href}`),
+        unsetLink: () => record("unsetLink"),
+        toggleBold: () => record("toggleBold"),
+        toggleItalic: () => record("toggleItalic"),
+        toggleUnderline: () => record("toggleUnderline"),
+        toggleHeading: ({ level }) => record(`toggleHeading:${level}`),
+        toggleBlockquote: () => record("toggleBlockquote"),
+        toggleBulletList: () => record("toggleBulletList"),
+        toggleOrderedList: () => record("toggleOrderedList"),
+        undo:
+          () =>
+          ({ dispatch }) =>
+            dispatch ? record("undo")() : (overrides?.canUndo ?? true),
+        redo:
+          () =>
+          ({ dispatch }) =>
+            dispatch ? record("redo")() : (overrides?.canRedo ?? true),
+        setImage: ({ src }) => record(`setImage:${src}`),
+        insertContent: (content) => {
+          const linked = z
+            .object({
+              text: z.string(),
+              marks: z.tuple([
+                z.object({
+                  type: z.literal("link"),
+                  attrs: z.object({ href: z.string() }),
+                }),
+              ]),
+            })
+            .parse(content);
 
-  const editor = {
-    chain: () => chain,
-    isActive: (name: string, attrs?: { level?: number }) => {
-      if (name === "heading")
-        return Boolean(isActive[`heading:${attrs?.level}`]);
-      return Boolean(isActive[name]);
+          return record(
+            `insertLinkedText:${linked.text}->${linked.marks[0].attrs.href}`,
+          );
+        },
+      };
     },
-    can: () => ({
-      undo: () => overrides?.canUndo ?? true,
-      redo: () => overrides?.canRedo ?? true,
-    }),
-    getAttributes: (name: string) =>
-      name === "link" ? { href: overrides?.href } : {},
-    isEditable: overrides?.editable ?? true,
-    state: { selection: { empty: overrides?.selectionEmpty ?? false } },
-    view: { dom: document.createElement("div") },
-    isDestroyed: false,
-    on: (_event: string, _fn: () => void) => () => {},
-    off: () => {},
-    registerPlugin: () => {},
-    unregisterPlugin: () => {},
-  };
+  });
+
+  const href = overrides?.href;
+  const links = href ? [{ type: "link", attrs: { href } }] : [];
+  const marks = overrides?.isActive?.bold ? [{ type: "bold" }] : links;
+
+  const editor = new Editor({
+    editorProps: { handleScrollToSelection: () => true },
+    extensions: [...createDefaultExtensions(), commands],
+    editable: overrides?.editable ?? true,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Sam", marks },
+            { type: "text", text: "ple", marks: href ? [] : marks },
+          ],
+        },
+      ],
+    },
+  });
+
+  editors.add(editor);
+  editor.commands.setTextSelection(
+    overrides?.selectionEmpty ? 1 : { from: 1, to: 7 },
+  );
+  initialToasts = toast.getHistory().length;
 
   return { editor, calls };
 }
@@ -133,30 +136,37 @@ afterEach(() => {
   cleanup();
   setPlatform("other");
   document.body.replaceChildren();
-  toastError.mockReset();
+
+  for (const editor of editors) {
+    editor.destroy();
+  }
+
+  editors.clear();
 });
 
 /** Mounts the mock editor's text so a key press reaches the document from it. */
-function focusEditorText(editor: { view: { dom: HTMLElement } }) {
+function focusEditorText(editor: Editor) {
   const dom = editor.view.dom;
   dom.contentEditable = "true";
   dom.tabIndex = 0;
   document.body.append(dom);
   dom.focus();
+
   return dom;
 }
 
 function PageSearchShortcut({ onRun }: { onRun: () => void }) {
   useShortcut("mod+k", onRun, { description: "Search pages" });
+
   return null;
 }
 
 describe("rich-text-editor/toolbar", () => {
   it("provides one named toolbar with arrow navigation across control groups", async () => {
-    const { editor } = createEditorMock();
+    const { editor } = createEditor();
     render(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         tools={["bold", "italic", "link", "image"]}
         onImageClick={() => {}}
       />,
@@ -172,13 +182,17 @@ describe("rich-text-editor/toolbar", () => {
         screen.getByRole("button", { name: "Italic" }),
       ),
     );
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    const italic = document.activeElement;
+    assert.isNotNull(italic);
+    fireEvent.keyDown(italic, { key: "ArrowRight" });
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: "Add link" }),
       ),
     );
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    const link = document.activeElement;
+    assert.isNotNull(link);
+    fireEvent.keyDown(link, { key: "ArrowRight" });
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: "Insert image" }),
@@ -190,10 +204,10 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("wraps its tools onto more lines instead of hiding them off-screen", () => {
-    const { editor } = createEditorMock();
+    const { editor } = createEditor();
     render(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         tools={["bold", "italic", "link", "image", "undo", "redo"]}
         onImageClick={() => {}}
       />,
@@ -208,21 +222,23 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("exposes history commands as actions and blocks disabled activation", () => {
-    const { editor, calls } = createEditorMock({
+    const { editor, calls } = createEditor({
       canUndo: false,
       canRedo: false,
     });
-    render(<EditorToolbar editor={editor as never} tools={["undo", "redo"]} />);
+
+    render(<EditorToolbar editor={editor} tools={["undo", "redo"]} />);
     const undo = screen.getByRole("button", { name: "Undo" });
     expect(undo.hasAttribute("aria-pressed")).toBe(false);
     fireEvent.click(undo);
     expect(calls).not.toContain("undo");
   });
+
   it("names each control plainly and announces its keyboard shortcut", () => {
-    const { editor } = createEditorMock();
+    const { editor } = createEditor();
     render(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         tools={["bold", "heading", "bulletList", "redo"]}
       />,
     );
@@ -250,8 +266,8 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("renders default tools and hides image without image handlers", () => {
-    const { editor } = createEditorMock();
-    render(<EditorToolbar editor={editor as never} />);
+    const { editor } = createEditor();
+    render(<EditorToolbar editor={editor} />);
 
     expect(screen.getByLabelText("Bold")).toBeTruthy();
     expect(screen.queryByLabelText("Insert image")).toBeNull();
@@ -259,14 +275,14 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("respects tools prop and command wiring for text/list/history actions", () => {
-    const { editor, calls } = createEditorMock({
+    const { editor, calls } = createEditor({
       canUndo: false,
       canRedo: false,
     });
 
     render(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         tools={[
           "bold",
           "italic",
@@ -312,9 +328,9 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("supports link add/update/remove and rejects invalid links", async () => {
-    const { editor, calls } = createEditorMock({ href: "https://example.com" });
+    const { editor, calls } = createEditor({ href: "https://example.com" });
 
-    render(<EditorToolbar editor={editor as never} tools={["link"]} />);
+    render(<EditorToolbar editor={editor} tools={["link"]} />);
 
     fireEvent.click(screen.getByLabelText("Add link"));
 
@@ -328,18 +344,19 @@ describe("rich-text-editor/toolbar", () => {
 
     fireEvent.click(screen.getByLabelText("Add link"));
     await waitFor(() => {
-      expect(
-        (screen.getByLabelText("Link URL") as HTMLInputElement).value,
-      ).toBe("https://example.com");
+      const linkInput = screen.getByLabelText("Link URL");
+      assert.instanceOf(linkInput, HTMLInputElement);
+      expect(linkInput.value).toBe("https://example.com");
     });
     flushSync(() => {
       fireEvent.change(screen.getByLabelText("Link URL"), {
+        // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Submitting this script URL must mark the field invalid and never call setLink with it.
         target: { value: "javascript:alert(1)" },
       });
     });
-    fireEvent.submit(
-      screen.getByLabelText("Link URL").closest("form") as HTMLFormElement,
-    );
+    const form = screen.getByLabelText("Link URL").closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
 
     const error = await screen.findByRole("alert");
     expect(error.textContent).toBe(
@@ -355,34 +372,35 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("supports image click and upload flows, with upload errors surfaced", async () => {
-    const { editor, calls } = createEditorMock();
-    const onImageClick = vi.fn();
+    const { editor, calls } = createEditor();
+    const onImageClick = vi.fn<() => void>();
 
     const { rerender, container } = render(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         onImageClick={onImageClick}
         tools={["image"]}
       />,
     );
 
     fireEvent.click(screen.getByLabelText("Insert image"));
-    expect(onImageClick).toHaveBeenCalledTimes(1);
+    expect(onImageClick).toHaveBeenCalledOnce();
 
     const onImageUpload = vi
       .fn()
       .mockResolvedValue("https://cdn.example.com/img.png");
+
     rerender(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         onImageUpload={onImageUpload}
         tools={["image"]}
       />,
     );
 
-    const uploadInput = container.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
+    const uploadInput = container.querySelector('input[type="file"]');
+    assert.instanceOf(uploadInput, HTMLInputElement);
+
     const file = new File(["abc"], "avatar.png", { type: "image/png" });
     fireEvent.change(uploadInput, { target: { files: [file] } });
 
@@ -395,29 +413,30 @@ describe("rich-text-editor/toolbar", () => {
     const failingUpload = vi.fn().mockRejectedValue(new Error("upload failed"));
     rerender(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         onImageUpload={failingUpload}
         tools={["image"]}
       />,
     );
 
     const file2 = new File(["xyz"], "avatar2.png", { type: "image/png" });
-    fireEvent.change(
-      container.querySelector('input[type="file"]') as HTMLInputElement,
-      {
-        target: { files: [file2] },
-      },
-    );
+    const retryInput = container.querySelector('input[type="file"]');
+    assert.instanceOf(retryInput, HTMLInputElement);
+    fireEvent.change(retryInput, {
+      target: { files: [file2] },
+    });
 
     await waitFor(() => {
       expect(failingUpload).toHaveBeenCalledWith(file2);
-      expect(toastError).toHaveBeenCalledWith("upload failed");
+      expect(toast.getHistory().slice(initialToasts)).toContainEqual(
+        expect.objectContaining({ type: "error", title: "upload failed" }),
+      );
     });
   });
 
   it("names each control plainly and exposes its keyboard shortcut", () => {
-    const { editor } = createEditorMock();
-    render(<EditorToolbar editor={editor as never} tools={["bold", "redo"]} />);
+    const { editor } = createEditor();
+    render(<EditorToolbar editor={editor} tools={["bold", "redo"]} />);
 
     expect(
       screen
@@ -432,10 +451,8 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("shows the active format as pressed without a primary fill", () => {
-    const { editor } = createEditorMock({ isActive: { bold: true } });
-    render(
-      <EditorToolbar editor={editor as never} tools={["bold", "italic"]} />,
-    );
+    const { editor } = createEditor({ isActive: { bold: true } });
+    render(<EditorToolbar editor={editor} tools={["bold", "italic"]} />);
 
     const bold = screen.getByRole("button", { name: "Bold" });
     expect(bold.getAttribute("aria-pressed")).toBe("true");
@@ -448,10 +465,10 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("turns every control off while the editor cannot be edited", () => {
-    const { editor, calls } = createEditorMock({ editable: false });
+    const { editor, calls } = createEditor({ editable: false });
     render(
       <EditorToolbar
-        editor={editor as never}
+        editor={editor}
         tools={["bold", "bulletList", "link", "undo"]}
       />,
     );
@@ -461,13 +478,14 @@ describe("rich-text-editor/toolbar", () => {
         screen.getByRole("button", { name }).hasAttribute("data-disabled"),
       ).toBe(true);
     }
+
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
     expect(calls).not.toContain("toggleBold");
   });
 
   it("inserts the address as linked text when nothing is selected", async () => {
-    const { editor, calls } = createEditorMock({ selectionEmpty: true });
-    render(<EditorToolbar editor={editor as never} tools={["link"]} />);
+    const { editor, calls } = createEditor({ selectionEmpty: true });
+    render(<EditorToolbar editor={editor} tools={["link"]} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Add link" }));
     fireEvent.change(await screen.findByLabelText("Link URL"), {
@@ -484,8 +502,8 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("opens the link form with Ctrl+K from the text", async () => {
-    const { editor } = createEditorMock();
-    render(<EditorToolbar editor={editor as never} tools={["link"]} />);
+    const { editor } = createEditor();
+    render(<EditorToolbar editor={editor} tools={["link"]} />);
     const text = focusEditorText(editor);
 
     fireEvent.keyDown(text, { key: "k", metaKey: true });
@@ -493,23 +511,23 @@ describe("rich-text-editor/toolbar", () => {
 
     expect(fireEvent.keyDown(text, { key: "k", ctrlKey: true })).toBe(false);
 
-    expect(await screen.findByLabelText("Link URL")).toBeTruthy();
+    await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
   });
 
   it("registers the link key on the shared owner, outranking the page's mod+K in the text only", async () => {
-    const pageSearch = vi.fn();
-    const { editor } = createEditorMock();
+    const pageSearch = vi.fn<() => void>();
+    const { editor } = createEditor();
     render(
       <>
         <PageSearchShortcut onRun={pageSearch} />
-        <EditorToolbar editor={editor as never} tools={["link"]} />
+        <EditorToolbar editor={editor} tools={["link"]} />
       </>,
     );
     const outside = document.createElement("button");
     document.body.append(outside);
     outside.focus();
     fireEvent.keyDown(outside, { key: "k", ctrlKey: true });
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
     expect(screen.queryByLabelText("Link URL")).toBeNull();
 
     const text = focusEditorText(editor);
@@ -517,24 +535,20 @@ describe("rich-text-editor/toolbar", () => {
       listShortcuts().find(({ keys }) => keys === "mod+k")?.description,
     ).toBe("Add or edit link");
     fireEvent.keyDown(text, { key: "k", ctrlKey: true });
-    expect(await screen.findByLabelText("Link URL")).toBeTruthy();
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
+    expect(pageSearch).toHaveBeenCalledOnce();
   });
 
   it("keeps the page's mod+K working while the editor view is not mounted", () => {
-    const pageSearch = vi.fn();
-    const { editor } = createEditorMock();
+    const pageSearch = vi.fn<() => void>();
+    const { editor } = createEditor();
     // Tiptap's view throws until the editor mounts, and reports destroyed.
-    Object.defineProperty(editor, "view", {
-      get: () => {
-        throw new Error("The editor view is not available.");
-      },
-    });
-    editor.isDestroyed = true;
+    editor.unmount();
+    expect(editor.isDestroyed).toBe(true);
     render(
       <>
         <PageSearchShortcut onRun={pageSearch} />
-        <EditorToolbar editor={editor as never} tools={["link"]} />
+        <EditorToolbar editor={editor} tools={["link"]} />
       </>,
     );
     const outside = document.createElement("button");
@@ -543,12 +557,12 @@ describe("rich-text-editor/toolbar", () => {
 
     fireEvent.keyDown(outside, { key: "k", ctrlKey: true });
 
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
   });
 
   it("leaves Ctrl+K alone while the editor cannot be edited", () => {
-    const { editor } = createEditorMock({ editable: false });
-    render(<EditorToolbar editor={editor as never} tools={["link"]} />);
+    const { editor } = createEditor({ editable: false });
+    render(<EditorToolbar editor={editor} tools={["link"]} />);
     const text = focusEditorText(editor);
 
     expect(fireEvent.keyDown(text, { key: "k", ctrlKey: true })).toBe(true);
@@ -557,8 +571,8 @@ describe("rich-text-editor/toolbar", () => {
 
   it("writes shortcut hints the way the shared owner does on Apple platforms", () => {
     setPlatform("apple");
-    const { editor } = createEditorMock();
-    render(<EditorToolbar editor={editor as never} tools={["bold", "link"]} />);
+    const { editor } = createEditor();
+    render(<EditorToolbar editor={editor} tools={["bold", "link"]} />);
 
     expect(
       screen
@@ -573,52 +587,77 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   it("draws its divider above the content when placed at the bottom", () => {
-    const { editor } = createEditorMock();
+    const { editor } = createEditor();
+
     const { container, rerender } = render(
-      <EditorToolbar editor={editor as never} tools={["bold"]} />,
+      <EditorToolbar editor={editor} tools={["bold"]} />,
     );
-    const bar = () =>
-      container.querySelector('[data-slot="editor-toolbar"]') as HTMLElement;
+
+    const bar = () => {
+      const element = container.querySelector('[data-slot="editor-toolbar"]');
+      assert.isNotNull(element);
+
+      return element;
+    };
+
     expect(bar().className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "border-b"]),
     );
 
     rerender(
-      <EditorToolbar
-        editor={editor as never}
-        tools={["bold"]}
-        position="bottom"
-      />,
+      <EditorToolbar editor={editor} tools={["bold"]} position="bottom" />,
     );
     expect(bar().className.split(" ")).toContain("border-t");
     expect(bar().className.split(" ")).not.toContain("sticky");
   });
 
   describe("read-only", () => {
-    function renderInEditor(
-      editor: unknown,
-      readOnly: boolean,
-      toolbar: React.ReactElement,
-    ) {
+    function InEditor({
+      editor,
+      readOnly,
+      children,
+    }: {
+      editor: Editor;
+      readOnly: boolean;
+      children: React.ReactNode;
+    }) {
+      const value = React.useMemo(
+        () => ({ editor, readOnly: readOnly || undefined }),
+        [editor, readOnly],
+      );
+
       return (
-        <EditorContext.Provider
-          value={{ editor: editor as never, readOnly: readOnly || undefined }}
-        >
-          {toolbar}
+        <EditorContext.Provider value={value}>
+          {children}
         </EditorContext.Provider>
       );
     }
 
+    function renderInEditor(
+      editor: Editor,
+      readOnly: boolean,
+      toolbar: React.ReactElement,
+    ) {
+      return (
+        <InEditor editor={editor} readOnly={readOnly}>
+          {toolbar}
+        </InEditor>
+      );
+    }
+
     it("shows nothing when there are no actions to keep", () => {
-      const { editor } = createEditorMock({ editable: false });
+      const { editor } = createEditor({ editable: false });
+
       const { container } = render(
         renderInEditor(editor, true, <EditorToolbar tools={["bold"]} />),
       );
+
       expect(container.innerHTML).toBe("");
     });
 
     it("keeps the actions row and drops only the formatting controls", () => {
-      const { editor } = createEditorMock({ editable: false });
+      const { editor } = createEditor({ editable: false });
+
       const { container } = render(
         renderInEditor(
           editor,
@@ -635,9 +674,10 @@ describe("rich-text-editor/toolbar", () => {
       expect(screen.queryByRole("button", { name: "Bold" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
       const save = screen.getByRole("button", { name: "Save draft" });
-      const bar = container.querySelector(
-        '[data-slot="editor-toolbar"]',
-      ) as HTMLElement;
+
+      const bar = container.querySelector('[data-slot="editor-toolbar"]');
+      assert.isNotNull(bar);
+
       expect(bar.contains(save)).toBe(true);
       // One divider above the row: the bar's own, not a second one for the actions.
       expect(bar.className.split(" ")).toContain("border-t");
@@ -645,7 +685,7 @@ describe("rich-text-editor/toolbar", () => {
     });
 
     it("leaves the page's mod+K alone, since no link control is shown", () => {
-      const { editor } = createEditorMock({ editable: false });
+      const { editor } = createEditor({ editable: false });
       render(
         renderInEditor(
           editor,
@@ -662,7 +702,8 @@ describe("rich-text-editor/toolbar", () => {
     });
 
     it("keeps the same action, and its focus, when the editor turns read-only", () => {
-      const { editor } = createEditorMock();
+      const { editor } = createEditor();
+
       const toolbar = (
         <EditorToolbar
           tools={["bold"]}
@@ -670,6 +711,7 @@ describe("rich-text-editor/toolbar", () => {
           actions={<button type="button">Save draft</button>}
         />
       );
+
       const { rerender } = render(renderInEditor(editor, false, toolbar));
       expect(
         screen.getByRole("toolbar", { name: "Text formatting" }),

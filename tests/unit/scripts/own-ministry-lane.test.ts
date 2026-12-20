@@ -21,19 +21,25 @@ BEGIN
   RETURN NULL;
 END;
 `;
+
 const NAME = "tenant_guard.submit_example(p_tenant_id uuid, p_title text)";
 const REASON = "fixture: own ministry";
+
 const HELPER =
   "tenant_guard.example_helper(p_ctx tenant_guard.command_context)";
+
 const HELPER_BODY = `
 BEGIN
   RETURN NULL;
 END;
 `;
+
 const digest = (body: string) =>
   createHash("sha256").update(body.trim()).digest("hex");
 
-const row = (over: Record<string, unknown> = {}) => ({
+const row = (
+  over: { schema?: string; body?: string; language?: string } = {},
+) => ({
   function: NAME,
   schema: "tenant_guard",
   owner: "tenant_guard",
@@ -46,7 +52,15 @@ const row = (over: Record<string, unknown> = {}) => ({
   public_execute: false,
   ...over,
 });
-const helperRow = (over: Record<string, unknown> = {}) => ({
+
+const helperRow = (
+  over: {
+    body?: string;
+    definer?: boolean;
+    authenticated?: boolean;
+    owner?: string;
+  } = {},
+) => ({
   function: HELPER,
   schema: "tenant_guard",
   owner: "postgres",
@@ -69,6 +83,7 @@ const snapshot = (commands: object[]) => ({
   policies: [],
   published: [],
 });
+
 const run = (
   commands: object[],
   list: {
@@ -89,6 +104,7 @@ const run = (
   ).failures.map(
     (f: { code: string; function?: string }) => `${f.code} ${f.function}`,
   );
+
 const listFor = (
   body = OWN_BODY,
   entries = [{ function: NAME, reason: REASON }],
@@ -112,20 +128,22 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
       [helperRow({ definer: true })],
       [helperRow({ authenticated: true })],
       [helperRow({ owner: "tenant_guard" })],
-    ])
+    ]) {
       expect(run([row(), ...helper], listFor())).toContain(
         `COMMAND_EXCEPTION_UNREVIEWED ${HELPER}`,
       );
+    }
   });
 
   it("fails a listed command whose reason is blank or differs from the reviewed one", () => {
-    for (const reason of ["  ", "another reason"])
+    for (const reason of ["  ", "another reason"]) {
       expect(
         run([row(), helperRow()], {
           ...listFor(),
           entries: [{ function: NAME, reason }],
         }),
       ).toContain(`COMMAND_EXCEPTION_UNREVIEWED ${NAME}`);
+    }
   });
 
   it("fails a command listed twice", () => {
@@ -146,6 +164,7 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
       "  RETURN NULL;\nEND;",
       "  RETURN NULL;\nEXCEPTION WHEN OTHERS THEN\n  RETURN NULL;\nEND;",
     );
+
     expect(run([row({ body }), helperRow()], listFor(body))).toContain(
       `COMMAND_EXCEPTION_UNREVIEWED ${NAME}`,
     );
@@ -162,10 +181,12 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
       "tenant_guard.lock_live_assignment(p_ctx tenant_guard.command_context, p_capability text)",
       "tenant_guard.own_ministry(p_ctx tenant_guard.command_context)",
     ]);
+
     for (const pin of Object.values(reviewedOwnMinistryHelpers)) {
       expect(pin.reason.trim()).not.toBe("");
       expect(pin.digest).toMatch(/^[0-9a-f]{64}$/);
     }
+
     const shipped = evaluateTenantRlsCatalog(
       snapshot([
         ...preMembershipCommandRows(),
@@ -179,7 +200,9 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
       undefined,
       [],
     ).failures;
+
     expect(shipped).toEqual([]);
+
     const withoutHelpers = evaluateTenantRlsCatalog(
       snapshot([...preMembershipCommandRows(), ...ownMinistryCommandRows()]),
       { entries: [] },
@@ -191,6 +214,7 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
     ).failures.map(
       (f: { code: string; function?: string }) => `${f.code} ${f.function}`,
     );
+
     expect(withoutHelpers.sort()).toEqual(
       Object.keys(reviewedOwnMinistryHelpers)
         .map((fn) => `COMMAND_EXCEPTION_UNREVIEWED ${fn}`)

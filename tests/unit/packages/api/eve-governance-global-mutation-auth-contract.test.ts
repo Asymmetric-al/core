@@ -1,53 +1,103 @@
 import { readFileSync } from "node:fs";
 
 import { NextRequest, NextResponse } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
-  withPlatformOperation,
-  type OperationOptions,
-} from "../../../../packages/api/src/shared/with-operation";
+  afterAll,
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { withPlatformOperation } from "../../../../packages/api/src/shared/with-operation";
+import type { OperationOptions } from "../../../../packages/api/src/shared/with-operation";
 
 import type { AuthContext } from "@asym/auth/context";
 
-const {
-  createAuditLoggerMock,
-  getAdminClientMock,
-  getAuthContextMock,
-  operatorRpcMock,
-} = vi.hoisted(() => ({
-  createAuditLoggerMock: vi.fn(),
-  getAdminClientMock: vi.fn(),
-  getAuthContextMock: vi.fn(),
-  operatorRpcMock: vi.fn(),
-}));
+import { callerFetch } from "./admin/organization-funds-fixture";
 
-// AL-2675 (WP2c): the shared operator check runs in the database on the
-// caller's own session client; its answer is stubbed.
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ rpc: operatorRpcMock }),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "operator-fixture");
+});
 
-// AL-2675: the real gates run; only the verified session is stubbed.
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+const operatorRpcMock = vi.fn<
+  () => Promise<{
+    data: { operator_id: string | null } | null;
+    error: { code: string; message: string } | null;
+  }>
+>();
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: createAuditLoggerMock,
-}));
+const rejected: unknown[] = [];
+const operatorCalls: string[] = [];
+
+function signIn(auth: AuthContext) {
+  const [membership] = auth.memberships;
+  assert.isDefined(membership);
+  assert.isNotNull(auth.userId);
+  assert.isNotNull(auth.tenantId);
+  assert.isNotNull(auth.profileId);
+
+  const send = callerFetch(
+    {
+      userId: auth.userId,
+      tenantId: auth.tenantId,
+      profileId: auth.profileId,
+      assignmentId: "00000000-0000-4000-8000-000000000204",
+      revision: "1",
+      email: auth.email,
+      role: membership.role,
+      isTenantAdmin: membership.isTenantAdmin === true,
+      staffRole: membership.staffRole,
+    },
+    async (url, request) => {
+      if (
+        url.pathname !== "/rest/v1/rpc/platform_operator_session" ||
+        request.method !== "POST"
+      ) {
+        throw new Error(`Unexpected operator check ${url.pathname}`);
+      }
+
+      operatorCalls.push(url.pathname);
+      const { data, error } = await operatorRpcMock();
+
+      return Response.json(error ?? data, { status: error ? 403 : 200 });
+    },
+  );
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await send(input, init);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+});
 
 const routeSource = readFileSync(
   new URL(
     "../../../../packages/api/src/eve/governance/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function readHandlerSource(
@@ -64,16 +114,18 @@ function readHandlerSource(
 
   const end = routeSource.indexOf(`export const ${nextMethod} =`, start);
   expect(end).toBeGreaterThan(start);
+
   return routeSource.slice(start, end);
 }
 
 /** The wrapper's gate option, read from the route source. */
 function readGate(handlerSource: string): OperationOptions {
-  const gate = handlerSource.match(/\n {2}(\{[^\n]*\}),\n\);\s*$/)?.[1];
-  expect(gate).toBeDefined();
-  const admin = /\btenantAdministrator:\s*true\b/.test(gate!);
-  const operator = /\bplatformOperator:\s*true\b/.test(gate!);
+  const gate = /\n {2}(\{[^\n]*\}),\n\);\s*$/.exec(handlerSource)?.[1];
+  assert.isDefined(gate);
+  const admin = /\btenantAdministrator:\s*true\b/.test(gate);
+  const operator = /\bplatformOperator:\s*true\b/.test(gate);
   expect(operator).toBe(true);
+
   return admin
     ? { tenantAdministrator: true, platformOperator: true }
     : { platformOperator: true };
@@ -85,13 +137,13 @@ const patchSource = readHandlerSource("PATCH");
 const patchGate = readGate(patchSource);
 
 const activeTenantStaff: AuthContext = {
-  userId: "staff-user",
+  userId: "00000000-0000-4000-8000-000000000202",
   email: "staff@example.test",
-  tenantId: "tenant-1",
+  tenantId: "00000000-0000-4000-8000-000000000101",
   role: "staff",
   memberships: [
     {
-      tenantId: "tenant-1",
+      tenantId: "00000000-0000-4000-8000-000000000101",
       role: "staff",
       staffRole: "finance",
       isActive: true,
@@ -108,13 +160,13 @@ const activeTenantStaff: AuthContext = {
  * own tenant after the backfill; platform reach waits for WP2c's operator list.
  */
 const tenantAdmin: AuthContext = {
-  userId: "tenant-admin-user",
+  userId: "00000000-0000-4000-8000-000000000203",
   email: "tenant-admin@example.test",
-  tenantId: "tenant-1",
+  tenantId: "00000000-0000-4000-8000-000000000101",
   role: "admin",
   memberships: [
     {
-      tenantId: "tenant-1",
+      tenantId: "00000000-0000-4000-8000-000000000101",
       role: "staff",
       staffRole: "development",
       isActive: true,
@@ -131,7 +183,11 @@ function createRequest(method: "GET" | "POST" | "PATCH"): NextRequest {
     "https://admin.example.test/api/admin/eve/governance",
     {
       method,
-      headers: { cookie: "__Host-sb-127-auth-token=session" },
+      headers: {
+        authorization: "Bearer fixture",
+        "x-asym-role-class": "staff",
+        cookie: "__Host-sb-127-auth-token=session",
+      },
     },
   );
 }
@@ -139,8 +195,8 @@ function createRequest(method: "GET" | "POST" | "PATCH"): NextRequest {
 describe("Eve governance global mutation authorization contract", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({ client: {}, error: null });
-    createAuditLoggerMock.mockReturnValue({});
+    rejected.length = 0;
+    operatorCalls.length = 0;
     operatorRpcMock.mockResolvedValue({
       data: null,
       error: {
@@ -160,10 +216,12 @@ describe("Eve governance global mutation authorization contract", () => {
   });
 
   it("rejects active tenant staff before the global mutation can execute", async () => {
-    getAuthContextMock.mockResolvedValue(activeTenantStaff);
+    signIn(activeTenantStaff);
     const setEveKillSwitch = vi.fn();
+
     const patch = withPlatformOperation(async () => {
       setEveKillSwitch();
+
       return NextResponse.json({ ok: true });
     }, patchGate);
 
@@ -174,13 +232,15 @@ describe("Eve governance global mutation authorization contract", () => {
   });
 
   it("refuses the notification PATCH to a confirmed operator without tenant administration", async () => {
-    getAuthContextMock.mockResolvedValue(activeTenantStaff);
+    signIn(activeTenantStaff);
     operatorRpcMock.mockResolvedValue({
       data: { operator_id: activeTenantStaff.userId },
       error: null,
     });
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/notifications/route");
+
     expect((await PATCH(createRequest("PATCH"))).status).toBe(403);
   });
 
@@ -189,10 +249,12 @@ describe("Eve governance global mutation authorization contract", () => {
   // is a platform operator's, confirmed in the database: a tenant
   // administrator the check refuses is still refused.
   it("refuses the global PATCH to a tenant administrator who is not a confirmed operator", async () => {
-    getAuthContextMock.mockResolvedValue(tenantAdmin);
+    signIn(tenantAdmin);
     const setEveKillSwitch = vi.fn();
+
     const patch = withPlatformOperation(async () => {
       setEveKillSwitch();
+
       return NextResponse.json({ ok: true });
     }, patchGate);
 
@@ -200,26 +262,28 @@ describe("Eve governance global mutation authorization contract", () => {
 
     expect(response.status).toBe(403);
     expect(setEveKillSwitch).not.toHaveBeenCalled();
-    expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
+    expect(operatorCalls).toEqual(["/rest/v1/rpc/platform_operator_session"]);
   });
 
   it("admits the global PATCH for a confirmed platform operator (WP2c)", async () => {
-    getAuthContextMock.mockResolvedValue(tenantAdmin);
+    signIn(tenantAdmin);
     operatorRpcMock.mockResolvedValue({
       data: { operator_id: tenantAdmin.userId },
       error: null,
     });
     const setEveKillSwitch = vi.fn();
+
     // The governance route runs on the platform wrapper (AL-2677).
     const patch = withPlatformOperation(async () => {
       setEveKillSwitch();
+
       return NextResponse.json({ ok: true });
     }, patchGate);
 
     const response = await patch(createRequest("PATCH"));
 
     expect(response.status).toBe(200);
-    expect(setEveKillSwitch).toHaveBeenCalledTimes(1);
+    expect(setEveKillSwitch).toHaveBeenCalledOnce();
   });
 
   it("admits GET and POST for a confirmed platform operator only (ADR-0241)", async () => {
@@ -236,21 +300,25 @@ describe("Eve governance global mutation authorization contract", () => {
     const get = withPlatformOperation(handler, getGate);
     const post = withPlatformOperation(handler, postGate);
 
-    getAuthContextMock.mockResolvedValue(activeTenantStaff);
+    signIn(activeTenantStaff);
+
     const staffResponses = await Promise.all([
       get(createRequest("GET")),
       post(createRequest("POST")),
     ]);
+
     expect(staffResponses.map((response) => response.status)).toEqual([
       403, 403,
     ]);
     expect(handler).not.toHaveBeenCalled();
 
-    getAuthContextMock.mockResolvedValue(tenantAdmin);
+    signIn(tenantAdmin);
+
     const adminResponses = await Promise.all([
       get(createRequest("GET")),
       post(createRequest("POST")),
     ]);
+
     expect(adminResponses.map((response) => response.status)).toEqual([
       403, 403,
     ]);
@@ -260,10 +328,12 @@ describe("Eve governance global mutation authorization contract", () => {
       data: { operator_id: tenantAdmin.userId },
       error: null,
     });
+
     const operatorResponses = await Promise.all([
       get(createRequest("GET")),
       post(createRequest("POST")),
     ]);
+
     expect(operatorResponses.map((response) => response.status)).toEqual([
       200, 200,
     ]);

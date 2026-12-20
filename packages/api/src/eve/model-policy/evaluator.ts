@@ -1,10 +1,13 @@
 import { eveModelPolicyDocumentSchema } from "./schema";
+import { isPlainObject } from "../value-guards";
 
 import type {
   EveModelPolicyDocument,
   EveModelPolicyEvaluation,
   EveModelPolicyEvaluationCheck,
 } from "./types";
+import { toJson } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 function createCheck(
   id: string,
@@ -19,6 +22,7 @@ export function evaluateEveModelPolicy(
   now = new Date(),
 ): EveModelPolicyEvaluation {
   const parsed = eveModelPolicyDocumentSchema.safeParse(policy);
+
   if (!parsed.success) {
     return {
       status: "failed",
@@ -34,21 +38,29 @@ export function evaluateEveModelPolicy(
   }
 
   const roleNames = Object.keys(policy.roles);
+
   const referencedRoles = [
     policy.agentRole,
     policy.reviewRole,
     policy.judgeRole,
   ];
+
   const allReferencedRolesExist = referencedRoles.every((role) =>
     roleNames.includes(role),
   );
+
   const subagentRolesExist = Object.values(policy.subagentOverrides).every(
     (override) => roleNames.includes(override.role),
   );
+
   const subagentFallbacksExist = Object.values(policy.subagentOverrides).every(
     (override) => {
-      if (!override.fallbackProviderId) return true;
+      if (!override.fallbackProviderId) {
+        return true;
+      }
+
       const role = policy.roles[override.role];
+
       return role?.fallbacks.some(
         (fallback) =>
           fallback.providerId === override.fallbackProviderId &&
@@ -56,14 +68,18 @@ export function evaluateEveModelPolicy(
       );
     },
   );
+
   const subagentEvalGatesAreDefined = Object.values(
     policy.subagentOverrides,
   ).every((override) => {
     const evalGate = override.evalGate ?? policy.roles[override.role]?.evalGate;
+
     return Boolean(evalGate?.suiteId);
   });
+
   const directFallbacksAreUnique = Object.values(policy.roles).every((role) => {
     const providerIds = role.fallbacks.map((fallback) => fallback.providerId);
+
     return new Set(providerIds).size === providerIds.length;
   });
 
@@ -115,29 +131,37 @@ export function evaluateEveModelPolicy(
   };
 }
 
-function canonicalize(value: unknown): unknown {
+function canonicalize(value: Json | undefined): Json {
   if (Array.isArray(value)) {
-    return value.map(canonicalize);
+    return value.map((item) => canonicalize(item));
   }
 
-  if (typeof value !== "object" || value === null) {
-    return value;
+  if (!isPlainObject(value)) {
+    return value ?? null;
   }
 
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, child]) => [key, canonicalize(child)]),
-  );
+  const sorted: JsonObject = {};
+
+  for (const [key, child] of Object.entries(value).sort(([left], [right]) =>
+    left.localeCompare(right),
+  )) {
+    if (child !== undefined) {
+      sorted[key] = canonicalize(child);
+    }
+  }
+
+  return sorted;
 }
 
 export async function hashEveModelPolicy(
   policy: EveModelPolicyDocument,
 ): Promise<string> {
   const encoded = new TextEncoder().encode(
-    JSON.stringify(canonicalize(policy)),
+    JSON.stringify(canonicalize(toJson(policy))),
   );
+
   const digest = await crypto.subtle.digest("SHA-256", encoded);
+
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");

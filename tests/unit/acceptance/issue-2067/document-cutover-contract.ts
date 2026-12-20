@@ -32,13 +32,13 @@ export interface DocumentCutoverFunction {
   /** Exact function name in schema `document_cutover`. */
   name: string;
   /** Argument names and Postgres types, in order. */
-  args: ReadonlyArray<{ name: string; type: "text" }>;
+  args: readonly { name: string; type: "text" }[];
   /**
    * Result columns. A single-column function is a scalar `RETURNS bigint`
    * (Postgres names the column after the function); a multi-column one is
    * `RETURNS TABLE (...)` returning exactly one row.
    */
-  columns: ReadonlyArray<{ name: string; type: "bigint" }>;
+  columns: readonly { name: string; type: "bigint" }[];
   route: DocumentCutoverRoute;
   /** What it counts (documentation for Builder and reviewers). */
   reads: string;
@@ -110,7 +110,7 @@ export const DOCUMENT_CUTOVER_FUNCTIONS = [
     route: "integrations",
     reads: "pdf_template_renders rows with renderer = 'docraptor'",
   },
-] as const satisfies ReadonlyArray<DocumentCutoverFunction>;
+] as const satisfies readonly DocumentCutoverFunction[];
 
 export type DocumentCutoverFunctionName =
   (typeof DOCUMENT_CUTOVER_FUNCTIONS)[number]["name"];
@@ -122,7 +122,7 @@ export function contractFunction(
   name: string,
 ): DocumentCutoverFunction | undefined {
   return (
-    DOCUMENT_CUTOVER_FUNCTIONS as ReadonlyArray<DocumentCutoverFunction>
+    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
   ).find((fn) => fn.name === name);
 }
 
@@ -130,9 +130,13 @@ export function functionForRoute(
   route: DocumentCutoverRoute,
 ): DocumentCutoverFunction {
   const fn = (
-    DOCUMENT_CUTOVER_FUNCTIONS as ReadonlyArray<DocumentCutoverFunction>
+    DOCUMENT_CUTOVER_FUNCTIONS as readonly DocumentCutoverFunction[]
   ).find((candidate) => candidate.route === route);
-  if (!fn) throw new Error(`contract has no function for route ${route}`);
+
+  if (!fn) {
+    throw new Error(`contract has no function for route ${route}`);
+  }
+
   return fn;
 }
 

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-import {
-  runEveRetentionSteps,
-  type EveRetentionRemoveStorageObject,
-} from "./expiry";
+import { runEveRetentionSteps } from "./expiry";
+import type { EveRetentionRemoveStorageObject } from "./expiry";
 import { staffRefusalError } from "../../identity/staff-refusal";
-import { commandClient, type CommandRefusal } from "../../posts/command-client";
+import { commandClient } from "../../posts/command-client";
+import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
+  parseBoundedReplayJson,
   redactEveArtifactText,
   redactEveReplayValue,
   summarizeEveAuditValue,
@@ -21,6 +21,7 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 const BUCKET = "eve-replay-artifacts";
 const MAX_ARTIFACT_BYTES = 5_000_000;
@@ -28,28 +29,46 @@ const MAX_ARTIFACT_BYTES = 5_000_000;
 function mapError(error: CommandRefusal | null): never {
   const message = error?.message ?? "eve_retention_mutation_failed";
   const refusal = error ? staffRefusalError(error) : null;
-  if (refusal) throw refusal;
-  if (error?.code === "42501" || error?.code === "22004")
+
+  if (refusal) {
+    throw refusal;
+  }
+
+  if (error?.code === "42501" || error?.code === "22004") {
     throw new ApiHttpError(403, "You cannot manage Eve retention here.");
-  if (message.includes("eve_replay_run_owner_mismatch"))
+  }
+
+  if (message.includes("eve_replay_run_owner_mismatch")) {
     throw new ApiHttpError(403, "Replay run ownership could not be verified.");
-  if (message.includes("missing_eve_replay_artifact"))
+  }
+
+  if (message.includes("missing_eve_replay_artifact")) {
     throw new ApiHttpError(404, "Replay artifact was not found.");
-  if (message.includes("missing_eve_retention_hold"))
+  }
+
+  if (message.includes("missing_eve_retention_hold")) {
     throw new ApiHttpError(404, "Retention hold was not found.");
-  if (error?.code === "23505" || message.includes("duplicate key"))
+  }
+
+  if (error?.code === "23505" || message.includes("duplicate key")) {
     throw new ApiHttpError(409, "An active hold already covers that target.");
-  if (message.includes("eve_replay_artifact_deletion_in_progress"))
+  }
+
+  if (message.includes("eve_replay_artifact_deletion_in_progress")) {
     throw new ApiHttpError(
       409,
       "Replay artifact deletion is already in progress.",
     );
+  }
+
   if (
     error?.code === "22023" ||
     message.includes("invalid_eve") ||
     message.includes("violates check")
-  )
+  ) {
     throw new ApiHttpError(400, "The retention request is invalid.");
+  }
+
   throw new Error(message);
 }
 
@@ -63,11 +82,6 @@ const pendingArtifactAnswer = z.object({
 
 const heldAnswer = z.object({ holdId: answeredText });
 
-function pendingArtifact(data: unknown) {
-  const answer = pendingArtifactAnswer.safeParse(data);
-  return answer.success ? answer.data : null;
-}
-
 function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer), (value) =>
     value.toString(16).padStart(2, "0"),
@@ -75,15 +89,65 @@ function toHex(buffer: ArrayBuffer): string {
 }
 
 function redactArtifactContent(kind: EveArtifactKind, content: string): string {
-  if (kind === "debug") return redactEveArtifactText(content);
+  if (kind === "debug") {
+    return redactEveArtifactText(content);
+  }
+
   try {
-    return JSON.stringify(redactEveReplayValue(JSON.parse(content)));
+    return JSON.stringify(
+      redactEveReplayValue(parseBoundedReplayJson(content)),
+    );
   } catch {
     throw new ApiHttpError(
       400,
       "Replay and gateway artifacts must be valid JSON.",
     );
   }
+}
+
+async function uploadArtifactContent(input: {
+  content: string;
+  contentType: string;
+  storage?: EveReplayArtifactStorageAdapter;
+  storagePath: string;
+  supabaseAdmin?: AdminSupabaseClient;
+}): Promise<{ error: { message: string } | null }> {
+  if (input.storage) {
+    return await input.storage.upload({
+      storagePath: input.storagePath,
+      content: input.content,
+      contentType: input.contentType,
+    });
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.storage
+      .from(BUCKET)
+      .upload(input.storagePath, input.content, {
+        contentType: input.contentType,
+        upsert: false,
+      });
+  }
+
+  return { error: { message: "Replay artifact storage unavailable." } };
+}
+
+async function removeArtifactContent(input: {
+  storage?: EveReplayArtifactStorageAdapter;
+  storagePath: string;
+  supabaseAdmin?: AdminSupabaseClient;
+}): Promise<{ error: { message: string } | null }> {
+  if (input.storage) {
+    return await input.storage.remove({ storagePath: input.storagePath });
+  }
+
+  if (input.supabaseAdmin) {
+    return await input.supabaseAdmin.storage
+      .from(BUCKET)
+      .remove([input.storagePath]);
+  }
+
+  return { error: { message: "Replay artifact storage unavailable." } };
 }
 
 export interface EveReplayArtifactStorageAdapter {
@@ -117,7 +181,9 @@ export async function storeEveReplayArtifact(input: {
     input.artifactKind,
     input.content,
   );
+
   const encoded = new TextEncoder().encode(redactedContent);
+
   if (encoded.byteLength > MAX_ARTIFACT_BYTES) {
     throw new ApiHttpError(
       400,
@@ -126,16 +192,24 @@ export async function storeEveReplayArtifact(input: {
   }
 
   const caller = commandClient(input.sessionClient);
+
   const { data: prepared, error: prepareError } = await caller.rpc(
     "prepare_eve_replay_artifact",
-    {
+    rpcArgs("prepare_eve_replay_artifact", {
       p_run_id: input.runId ?? null,
       p_artifact_kind: input.artifactKind,
       p_redacted_summary: summarizeEveAuditValue(input.redactedSummary),
-    },
+    }),
   );
-  const pending = pendingArtifact(prepared);
-  if (prepareError || !pending) return mapError(prepareError);
+
+  const parsedPending = pendingArtifactAnswer.safeParse(prepared);
+
+  if (prepareError || !parsedPending.success) {
+    return mapError(prepareError);
+  }
+
+  const pending = parsedPending.data;
+
   const abandon = () =>
     caller.rpc("abandon_eve_replay_artifact", {
       p_artifact_id: pending.artifactId,
@@ -143,33 +217,31 @@ export async function storeEveReplayArtifact(input: {
 
   const contentType =
     input.artifactKind === "debug" ? "text/plain" : "application/json";
+
   const sha256 = toHex(await crypto.subtle.digest("SHA-256", encoded));
   let uploadResult: { error: { message: string } | null };
+
   try {
-    uploadResult = input.storage
-      ? await input.storage.upload({
-          storagePath: pending.storagePath,
-          content: redactedContent,
-          contentType,
-        })
-      : input.supabaseAdmin
-        ? await input.supabaseAdmin.storage
-            .from(BUCKET)
-            .upload(pending.storagePath, redactedContent, {
-              contentType,
-              upsert: false,
-            })
-        : { error: { message: "Replay artifact storage unavailable." } };
+    uploadResult = await uploadArtifactContent({
+      storage: input.storage,
+      supabaseAdmin: input.supabaseAdmin,
+      storagePath: pending.storagePath,
+      content: redactedContent,
+      contentType,
+    });
   } catch (error) {
     if (error instanceof ApiHttpError) {
       await abandon();
     }
+
     throw error;
   }
+
   if (uploadResult.error) {
     await abandon();
     throw new Error(uploadResult.error.message);
   }
+
   const { error: completeError } = await caller.rpc(
     "complete_eve_replay_artifact",
     {
@@ -179,14 +251,14 @@ export async function storeEveReplayArtifact(input: {
       p_sha256: sha256,
     },
   );
+
   if (completeError) {
-    const cleanupResult = input.storage
-      ? await input.storage.remove({ storagePath: pending.storagePath })
-      : input.supabaseAdmin
-        ? await input.supabaseAdmin.storage
-            .from(BUCKET)
-            .remove([pending.storagePath])
-        : { error: { message: "Replay artifact storage unavailable." } };
+    const cleanupResult = await removeArtifactContent({
+      storage: input.storage,
+      supabaseAdmin: input.supabaseAdmin,
+      storagePath: pending.storagePath,
+    });
+
     if (cleanupResult.error) {
       throw new Error("eve_replay_artifact_storage_cleanup_failed", {
         cause: cleanupResult.error,
@@ -196,6 +268,7 @@ export async function storeEveReplayArtifact(input: {
     await abandon();
     mapError(completeError);
   }
+
   return {
     artifactId: pending.artifactId,
     expiresAt: pending.expiresAt,
@@ -219,7 +292,11 @@ export async function createEveReplayDownload(input: {
   }>;
 }) {
   const client = input.sessionClient ?? input.supabaseAdmin;
-  if (!client) throw new Error("Eve retention store client is unavailable.");
+
+  if (!client) {
+    throw new Error("Eve retention store client is unavailable.");
+  }
+
   const { data: artifact, error } = await client
     .from("eve_replay_artifacts")
     .select("storage_bucket, storage_path")
@@ -229,29 +306,43 @@ export async function createEveReplayDownload(input: {
     .eq("status", "available")
     .gt("expires_at", new Date().toISOString())
     .maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!artifact) throw new ApiHttpError(404, "Replay artifact was not found.");
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (!artifact) {
+    throw new ApiHttpError(404, "Replay artifact was not found.");
+  }
+
   if (input.createSignedUrl) {
     const signed = await input.createSignedUrl({
       storageBucket: artifact.storage_bucket,
       storagePath: artifact.storage_path,
       expiresInSeconds: 60,
     });
+
     if (signed.error || !signed.signedUrl) {
       throw new Error(
         signed.error?.message ?? "signed_download_creation_failed",
       );
     }
+
     return { downloadUrl: signed.signedUrl, expiresInSeconds: 60 };
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("signed_download_creation_failed");
   }
+
   const { data, error: signedError } = await input.supabaseAdmin.storage
     .from(artifact.storage_bucket)
     .createSignedUrl(artifact.storage_path, 60);
-  if (signedError || !data?.signedUrl)
+
+  if (signedError || !data?.signedUrl) {
     throw new Error(signedError?.message ?? "signed_download_creation_failed");
+  }
+
   return { downloadUrl: data.signedUrl, expiresInSeconds: 60 };
 }
 
@@ -259,7 +350,7 @@ export async function setEveRetentionHold(input: {
   holdType: EveRetentionHoldType;
   reason: string;
   scopeType: EveRetentionScopeType;
-  sessionClient: Pick<RequestSessionClient, "rpc">;
+  sessionClient: RequestSessionClient;
   targetId: string;
 }) {
   const { data, error } = await commandClient(input.sessionClient).rpc(
@@ -271,8 +362,13 @@ export async function setEveRetentionHold(input: {
       p_reason: summarizeEveAuditValue(input.reason),
     },
   );
+
   const answer = heldAnswer.safeParse(data);
-  if (error || !answer.success) return mapError(error);
+
+  if (error || !answer.success) {
+    return mapError(error);
+  }
+
   return answer.data.holdId;
 }
 
@@ -288,7 +384,10 @@ export async function clearEveRetentionHold(input: {
       p_reason: summarizeEveAuditValue(input.reason),
     },
   );
-  if (error) mapError(error);
+
+  if (error) {
+    mapError(error);
+  }
 }
 
 export async function runEveRetentionExpiry(input: {
@@ -308,7 +407,7 @@ export async function runEveRetentionExpiry(input: {
     );
   }
 
-  return runEveRetentionSteps({
+  return await runEveRetentionSteps({
     limit: input.limit,
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,

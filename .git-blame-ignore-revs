@@ -1,2 +1,125 @@
 # AL-2728: apply the repository Oxfmt policy
 7f1439f1e9456e1ab48781c818bf182642b4b5df
+
+# AL-2728: apply M1 readable-spacing fix and oxfmt to fixed point
+2cd47c36fd7be85d1e30658471a0cc3353c6b42f
+
+# AL-2728: M2 safe autofix commits (one rule per commit, compile- and test-gated)
+# AL-2728: M2 autofix eslint/curly (2522 files)
+a105670b99debce2581dd4a8885063b553feace8
+# AL-2728: M2 autofix unicorn/text-encoding-identifier-case (957 files)
+d4bcf0cf214a24274e019433872e1b33007e9b61
+# AL-2728: M2 autofix import/consistent-type-specifier-style (905 files)
+4d84c77057290d320c09f774a2c3da2d33c5ca01
+# AL-2728: M2 autofix vitest/prefer-expect-resolves (695 files)
+235e1518dc138230569472bcaf81acb6ea6d169d
+# AL-2728: M2 autofix typescript/array-type (615 files)
+5cb1adef3fdd20df6e851576fc2a59cea17b82a8
+# AL-2728: M2 autofix unicorn/numeric-separators-style (432 files)
+f63cd8375ec96b2c79d748311b3387f12e4be245
+# AL-2728: M2 autofix unicorn/prefer-string-replace-all (341 files)
+e6c126cc127e6a5e70c41b34d0a20817e44f6797
+# AL-2728: M2 autofix vitest/padding-around-test-blocks (291 files)
+c5094f99321e71f8478e9fb81ac0c6089fb7b739
+# AL-2728: M2 autofix vitest/prefer-called-once (290 files)
+8d2f73b91890f40e5665d93ba92f68ec8a473c2e
+# AL-2728: M2 autofix eslint/prefer-template (278 files)
+2fd0c69280b5d9192227e9abcf2120a73a318e67
+# AL-2728: M2 autofix vitest/padding-around-after-all-blocks (194 files)
+62afae163cccea210d02f49c2425c37c353dd838
+# AL-2728: M2 autofix unicorn/catch-error-name (151 files)
+cb68193f2e8f2f0f7e92347b2731c1ce97ea23d7
+# AL-2728: M2 autofix unicorn/switch-case-braces (146 files)
+5d2676833c8ab1f696c947c9ca0460fb02a830d7
+# AL-2728: M2 autofix unicorn/prefer-import-meta-properties (102 files)
+b2608844d74acf71cfd7224547f663e337aa9c4f
+# AL-2728: M2 autofix unicorn/consistent-existence-index-check (88 files)
+546c26b2c6cbd975fc6f762829214925e5ae99be
+# AL-2728: M2 autofix eslint/one-var (77 files)
+6a814f8e07defadcb09d403dadf0ca45aa48270a
+# AL-2728: M2 autofix unicorn/escape-case (60 files)
+32dc601c848a1c847a6d6048211d7164a85e655d
+# AL-2728: M2 autofix vitest/prefer-expect-type-of (56 files)
+1bb82ae2d33f2cdc5e042e6f776a3c8586584dd9
+# AL-2728: M2 autofix vitest/prefer-to-have-length (57 files)
+d7d5a89a010fa20262971e58f20a340ac890c2ac
+# AL-2728: M2 autofix typescript/prefer-includes (42 files)
+e08d7d3888bc9a4d26b3d06e4d8cf16dc9245706
+# AL-2728: M2 autofix eslint/arrow-body-style (34 files)
+54e91051dfcf89585360d7454de0c11172cfbdb1
+# AL-2728: M2 autofix unicorn/throw-new-error (28 files)
+91a1f55eedbab08e6534bb77212e8ee8fc6dc74b
+# AL-2728: M2 autofix typescript/no-unnecessary-type-arguments (19 files)
+e775910a78e031b69d9ca57c77673c865b466b0d
+# AL-2728: M2 autofix typescript/dot-notation (16 files)
+e8c142e047441eadb26e407406f97d8435dd5530
+# AL-2728: M2 autofix typescript/prefer-readonly (16 files)
+6991fbef2ded1eea30b07ad90ff098c725372129
+# AL-2728: M2 autofix unicorn/no-hex-escape (16 files)
+5c5201ed61379dbad0a5f1b1253f6c58f310906e
+# AL-2728: M2 autofix eslint/prefer-object-has-own (12 files)
+2eb0ea111b448fb9d0a23b8d0f0345ab2479ab61
+# AL-2728: M2 autofix unicorn/require-array-join-separator (12 files)
+758f7541136f6cdc462e231947e640f89175bcd9
+# AL-2728: M2 autofix unicorn/no-zero-fractions (11 files)
+9ae198b0cd33f086671638df9345501a424a40a9
+# AL-2728: M2 autofix vitest/no-alias-methods (6 files)
+4f782ae359ab333af81d895694637e1141bdab41
+# AL-2728: M2 autofix eslint/object-shorthand (6 files)
+29e8842983053024e96972dc2f0801f13f08d119
+# AL-2728: M2 autofix unicorn/prefer-node-protocol (5 files)
+86e234ff8ff69e67eabb6ce95a3c783b2ed073fc
+# AL-2728: M2 autofix vitest/prefer-to-have-been-called-times (14 files)
+b9049448c3f19d681794a30334f2c39ab3d0f438
+# AL-2728: M2 autofix typescript/no-duplicate-type-constituents (2 files)
+7f42aa9df163435c7f8838aec96d9b779e2e8732
+# AL-2728: M2 autofix unicorn/prefer-optional-catch-binding (4 files)
+6c76fbf1ce3ae3c8fd3c13b442d1aa3beae0b117
+# AL-2728: M2 autofix import/no-empty-named-blocks (3 files)
+e49a20739640cc651a8415d3baebd9149b1483ed
+# AL-2728: M2 autofix react/jsx-curly-brace-presence (3 files)
+ceb84b77f62d6e0aaa258d58ec55b14f4fe9f72c
+# AL-2728: M2 autofix typescript/consistent-type-exports (3 files)
+d9a1f2f038d99ce1083b860483761130acddbf11
+# AL-2728: M2 autofix unicorn/consistent-assert (3 files)
+1ff4d46650bdeb6e49ef75907dc08e35e3efe9bb
+# AL-2728: M2 autofix unicorn/explicit-timer-delay (3 files)
+80cfa7fdfc291b3aba92ea1d3dd4a47f97a0f123
+# AL-2728: M2 autofix unicorn/no-typeof-undefined (2 files)
+709943410797ac761417f9f77e48d38d649cbdd6
+# AL-2728: M2 autofix unicorn/no-useless-promise-resolve-reject (2 files)
+118a53111e9c814dc501b3aa3dddb3b66d6e7534
+# AL-2728: M2 autofix eslint/no-else-return (1 files)
+170aca9f9ee2c243d77c66228fe827b003497abc
+# AL-2728: M2 autofix eslint/unicode-bom (1 files)
+ce371a92a895fb6b52e91be09bf09b88852058ce
+# AL-2728: M2 autofix import/newline-after-import (1 files)
+7af08916bb730c225d874dd1777e9b4885bf6669
+# AL-2728: M2 autofix typescript/prefer-function-type (1 files)
+36bdfceaf09555ae191f3e0ad22ed5fc36e83f8a
+# AL-2728: M2 autofix typescript/prefer-reduce-type-parameter (1 files)
+e524d289ab5e7a840613842ae13c7efebaa37bca
+# AL-2728: M2 autofix unicorn/consistent-date-clone (1 files)
+def3affbcd9155a30fe1ccd6126a4f9684997960
+# AL-2728: M2 autofix unicorn/prefer-date-now (1 files)
+2e52de46f7f7bbfc64e8322a309703b14e91d8ec
+# AL-2728: M2 autofix vitest/prefer-mock-promise-shorthand (1 files)
+dab02881418fba4721781d49f59eea686f0e0d8e
+# AL-2728: M2 autofix vitest/prefer-todo (1 files)
+2761d38f7478582ff892b532d8f453cd4740ce14
+# AL-2728: M2 autofix typescript/return-await (508 files)
+48a958d6d8a464d5f811110414858cff124f4d83
+# AL-2728: M2 autofix unicorn/no-negated-condition (177 files)
+d509a9059b6b7f800f9b0634a43ed6a764bef045
+# AL-2728: M2 autofix typescript/prefer-string-starts-ends-with (25 files)
+9f18f9cf7dd6ceb3b8f3823dbf9d2d9155df7424
+# AL-2728: M2 autofix unicorn/prefer-single-call (25 files)
+07c32f799d28c32d841a34513a294830015722f7
+# AL-2728: M2 autofix unicorn/no-useless-fallback-in-spread (19 files)
+81d28bde119c9a9f12b9f93fafc05aff22503964
+# AL-2728: M2 autofix unicorn/prefer-string-starts-ends-with (2 files)
+0db61ccaac25f8252991c46a475617cf97cc662b
+# AL-2728: M2 autofix unicorn/relative-url-style (8 files)
+554001e9754c255d9af37109c110cab61ec307f3
+# AL-2728: M2 autofix vitest/prefer-mock-return-shorthand (66 files)
+4788ffb7efb18f3e74e75af0f1e38c48711648b3

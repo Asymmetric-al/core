@@ -57,10 +57,10 @@ guide.
 - A failed stage prints its name, the exact command that re-runs it alone,
   and the last lines of its output, then stops. A pass names the profile.
 - One shared edit hook (`scripts/agent-hooks/after-edit.mjs`) runs Oxfmt
-  (write) on the files of one agent edit and then ESLint on the source files
+  (write) on the files of one agent edit and then Oxlint on the source files
   among them, one run each, with the root configuration the pre-commit hook
-  uses. It applies no ESLint fixes, because each fix in that configuration
-  can remove, move or rewrite code mid-task; it reports lint errors and
+  uses. It applies no lint fixes, because a fix can remove, move or rewrite
+  code mid-task; it reports lint errors and
   fixable problems in a few lines, stops within a 100 s budget, and acts only
   inside its own checkout. It is wired as one hook per harness: Claude Code
   (`.claude/settings.json`, `PostToolUse`), Codex (`.codex/hooks.json`,

@@ -34,6 +34,7 @@ import {
 import type {
   CheckoutHandoff,
   CheckoutHandoffDraft,
+  CheckoutHandoffTargetDraft,
 } from "../../src/cms/public/checkout-handoff";
 import type { PublicRequestContext } from "../../src/cms/public/context";
 import type {
@@ -53,6 +54,9 @@ import type {
  * pass-through fields, and party_kind (never party_type).
  */
 
+// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The public serializers must accept every unvalidated document, including unknown fields AL-2728
+type SourceDocument = Record<string, unknown>;
+
 const context: PublicRequestContext = {
   operationalTenantId: "tenant-op-1",
   cmsTenantId: 7,
@@ -61,24 +65,54 @@ const context: PublicRequestContext = {
 
 describe("context-required public signatures", () => {
   it("requires the resolved context on serializers, locale tags, and checkout parameters", () => {
-    expectTypeOf(serializePublicPage).toEqualTypeOf<
-      (
-        context: PublicRequestContext,
-        doc: Record<string, unknown>,
-      ) => SerializedPublicPage
-    >();
-    expectTypeOf(serializePublicNavigation).toEqualTypeOf<
-      (
-        context: PublicRequestContext,
-        doc: Record<string, unknown>,
-      ) => SerializedPublicNavigation
-    >();
-    expectTypeOf(serializePublicUpdate).toEqualTypeOf<
-      (
-        context: PublicRequestContext,
-        doc: Record<string, unknown>,
-      ) => SerializedPublicUpdate
-    >();
+    expectTypeOf(serializePublicPage)
+      .parameter(0)
+      .toEqualTypeOf<PublicRequestContext>();
+    expectTypeOf(serializePublicPage)
+      .parameter(1)
+      .toEqualTypeOf<SourceDocument>();
+    expectTypeOf(
+      serializePublicPage,
+    ).returns.toEqualTypeOf<SerializedPublicPage>();
+    expectTypeOf<
+      Parameters<typeof serializePublicPage>["length"]
+    >().toEqualTypeOf<2>();
+    expectTypeOf(serializePublicPage).toBeCallableWith(context, {
+      id: "page-1",
+    });
+
+    expectTypeOf(serializePublicNavigation)
+      .parameter(0)
+      .toEqualTypeOf<PublicRequestContext>();
+    expectTypeOf(serializePublicNavigation)
+      .parameter(1)
+      .toEqualTypeOf<SourceDocument>();
+    expectTypeOf(
+      serializePublicNavigation,
+    ).returns.toEqualTypeOf<SerializedPublicNavigation>();
+    expectTypeOf<
+      Parameters<typeof serializePublicNavigation>["length"]
+    >().toEqualTypeOf<2>();
+    expectTypeOf(serializePublicNavigation).toBeCallableWith(context, {
+      id: "nav-1",
+    });
+
+    expectTypeOf(serializePublicUpdate)
+      .parameter(0)
+      .toEqualTypeOf<PublicRequestContext>();
+    expectTypeOf(serializePublicUpdate)
+      .parameter(1)
+      .toEqualTypeOf<SourceDocument>();
+    expectTypeOf(
+      serializePublicUpdate,
+    ).returns.toEqualTypeOf<SerializedPublicUpdate>();
+    expectTypeOf<
+      Parameters<typeof serializePublicUpdate>["length"]
+    >().toEqualTypeOf<2>();
+    expectTypeOf(serializePublicUpdate).toBeCallableWith(context, {
+      id: "update-1",
+    });
+
     expectTypeOf(publicLocaleCacheTag).toEqualTypeOf<
       (context: PublicRequestContext, locale: string | null) => string | null
     >();
@@ -133,6 +167,7 @@ describe("checkout handoff contract", () => {
 
   it("serializes populated reserved fields under their reserved wire names", () => {
     const siteContext = { ...context, siteId: "site_1" };
+
     const handoff = buildCheckoutHandoff(siteContext, {
       target: { fundId: "fund_1" },
       suggestedAmount: "100",
@@ -193,6 +228,7 @@ describe("checkout handoff contract", () => {
     const handoff = buildCheckoutHandoff(context, {
       target: { missionaryId: "mis_1" },
     });
+
     const params = checkoutHandoffSearchParams(context, handoff);
 
     expect([...params.keys()].sort()).toEqual(
@@ -201,19 +237,27 @@ describe("checkout handoff contract", () => {
   });
 
   it("rejects a draft containing both designation targets", () => {
-    const ambiguousDraft = {
-      target: { missionaryId: "mis_1", fundId: "fund_1" },
-    } as unknown as CheckoutHandoffDraft;
+    // @ts-expect-error A caller outside TypeScript can send both mutually exclusive targets.
+    const target: CheckoutHandoffTargetDraft = {
+      missionaryId: "mis_1",
+      fundId: "fund_1",
+    };
 
-    expect(() => buildCheckoutHandoff(context, ambiguousDraft)).toThrow(
+    expect(() => buildCheckoutHandoff(context, { target })).toThrow(
       "Checkout handoff must have at most one designation target",
     );
   });
 
   it("derives site attribution from the trusted request context", () => {
-    const callerControlledDraft = {
-      attribution: { siteId: "forged-site", sourceCode: "spring-appeal" },
-    } as CheckoutHandoffDraft;
+    const forgedAttribution = {
+      siteId: "forged-site",
+      sourceCode: "spring-appeal",
+    };
+
+    const callerControlledDraft: CheckoutHandoffDraft = {
+      attribution: forgedAttribution,
+    };
+
     const siteContext = { ...context, siteId: "trusted-site" };
 
     const handoff = buildCheckoutHandoff(siteContext, callerControlledDraft);
@@ -264,6 +308,7 @@ describe("cache-tag scheme", () => {
     };
 
     const forgedAttempt = publicTenantCacheTag(forgingContext);
+
     const legitimateCollectionTag = publicCollectionCacheTag(
       { operationalTenantId: "tenant-op-2", cmsTenantId: 7, siteId: null },
       "pages",
@@ -285,18 +330,21 @@ describe("cache-tag scheme", () => {
       context,
       collection: "pages",
     });
+
     expect(withoutReserved).toEqual([
       "public-cms:tenant:7",
       "public-cms:tenant:7:collection:pages",
     ]);
 
     const siteContext: PublicRequestContext = { ...context, siteId: "site1" };
+
     const withReserved = buildPublishedReadCacheTags({
       context: siteContext,
       collection: "pages",
       documentId: 5,
       locale: "en-us",
     });
+
     expect(withReserved).toContain("public-cms:site:site1");
     expect(withReserved).toContain("public-cms:locale:en-us");
 
@@ -324,7 +372,7 @@ describe("reader contract", () => {
   });
 
   it("ships the three page types as configuration over shared primitives", () => {
-    expect(PUBLIC_PAGE_TYPES["page"]?.collection).toBe("pages");
+    expect(PUBLIC_PAGE_TYPES.page?.collection).toBe("pages");
     expect(PUBLIC_PAGE_TYPES["missionary-giving-page"]).toEqual({
       key: "missionary-giving-page",
       collection: "missionary-giving-pages",
@@ -355,6 +403,7 @@ describe("reader contract", () => {
       async getPublishedPage(ctx, query) {
         expect(ctx.siteId).toBeNull();
         expect(query.pageType).toBe("page");
+
         return { status: "not-found" };
       },
       async getNavigation() {
@@ -366,6 +415,7 @@ describe("reader contract", () => {
       },
       async getUpdates(_ctx, query) {
         expect(clampPublishedUpdatesLimit(query?.limit)).toBe(5);
+
         return { status: "found", updates: [], tenant: { slug: "t" } };
       },
     };
@@ -374,6 +424,7 @@ describe("reader contract", () => {
       pageType: "page",
       key: "home",
     });
+
     expect(page.status).toBe("not-found");
 
     const navigation = await reader.getNavigation(context);

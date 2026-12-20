@@ -11,6 +11,7 @@ export const GET = withOperation(
         sessionClient,
         auth.tenantId,
       );
+
       return NextResponse.json(snapshot);
     } catch (error) {
       return toApiErrorResponse(error, "Failed to load member care dashboard.");

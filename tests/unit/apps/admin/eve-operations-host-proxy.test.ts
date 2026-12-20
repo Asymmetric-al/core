@@ -4,92 +4,50 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  config: {
-    url: "https://example.supabase.co" as string | null,
-    key: "anon-key" as string | null,
-  },
   clientsBuilt: 0,
   cookieReads: 0,
   getUserCalls: 0,
   rpcCalls: [] as string[],
   user: null as { id: string } | null,
-  listAnswer: {
-    data: true as unknown,
-    error: null as null | { code: string; message: string },
-  },
-  rpcThrows: false,
-  refresh: false,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: state.config.url,
-    key: state.config.key,
-    keyType: state.config.key ? "anon" : null,
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Eve's page and transport paths must agree on whether an operations request can construct a client or read cookies, even when getUser would return no user.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
     _key: string,
     options: {
       cookies: {
-        getAll(): unknown;
-        setAll(
-          cookies: { name: string; value: string; options?: unknown }[],
-          headers?: Record<string, string>,
-        ): void;
+        getAll: () => { name: string; value: string }[];
       };
     },
   ) => {
     state.clientsBuilt += 1;
+
     return {
       auth: {
         getUser: async () => {
           state.getUserCalls += 1;
           options.cookies.getAll();
-          if (state.refresh) {
-            options.cookies.setAll(
-              [
-                {
-                  name: "sb-test-auth-token",
-                  value: "rotated-session",
-                  options: { path: "/", sameSite: "lax" },
-                },
-              ],
-              {
-                "Cache-Control":
-                  "private, no-cache, no-store, must-revalidate, max-age=0",
-                Expires: "0",
-                Pragma: "no-cache",
-              },
-            );
-          }
+
           return { data: { user: state.user }, error: null };
         },
       },
       rpc: async (fn: string) => {
         state.rpcCalls.push(fn);
+
         if (fn !== "caller_is_platform_operator") {
           return { data: [], error: null };
         }
-        if (state.rpcThrows) throw new Error("network down");
-        return state.listAnswer;
+
+        return { data: true, error: null };
       },
     };
   },
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => ({
-      abortSignal: async () => ({ data: [], error: null }),
-    }),
-  }),
-}));
-
 const { proxy } = await import("../../../../apps/admin/proxy");
+
 const { frontNotFound, signFrontStamp } =
   await import("../../../../packages/auth/front");
 
@@ -99,10 +57,9 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 
 type Mode = { name: "off" | "on"; base: string };
-const MODES: Mode[] = [
-  { name: "off", base: "" },
-  { name: "on", base: "/admin" },
-];
+
+const off: Mode = { name: "off", base: "" };
+const MODES: Mode[] = [off, { name: "on", base: "/admin" }];
 
 let stampKey = "";
 
@@ -116,38 +73,53 @@ function request(
   } = {},
 ) {
   const host = init.host ?? OPS;
+
   const req = new NextRequest(`http://${host}${mode.base}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
-    ...(mode.base ? { nextConfig: { basePath: mode.base } } : {}),
+    ...(mode.base && { nextConfig: { basePath: mode.base } }),
   });
+
   const cookies = req.cookies;
   Object.defineProperty(req, "cookies", {
     configurable: true,
     get() {
       state.cookieReads += 1;
+
       return cookies;
     },
   });
+
   return req;
+}
+
+function compareHeaders(left: [string, string], right: [string, string]) {
+  const a = left.join(",");
+  const b = right.join(",");
+
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
 }
 
 async function expectSameAs(response: Response, expected: Response) {
   expect(response.status).toBe(expected.status);
-  expect([...response.headers.entries()].sort()).toEqual(
-    [...expected.headers.entries()].sort(),
+  expect([...response.headers.entries()].sort(compareHeaders)).toEqual(
+    [...expected.headers.entries()].sort(compareHeaders),
   );
-  expect(await response.text()).toBe("");
+  await expect(response.text()).resolves.toBe("");
 }
 
-function expectNoSessionRead() {
-  expect(state.clientsBuilt).toBe(0);
-  expect(state.cookieReads).toBe(0);
-  expect(state.getUserCalls).toBe(0);
-  expect(state.rpcCalls).toEqual([]);
-}
+const noSessionReads = {
+  clientsBuilt: 0,
+  cookieReads: 0,
+  getUserCalls: 0,
+  rpcCalls: [],
+};
 
-async function shape(response: Response) {
+async function responseDetails(response: Response) {
   return {
     status: response.status,
     location: response.headers.get("location"),
@@ -209,7 +181,9 @@ const EVE_TRANSPORT: [string, string][] = [
   ["/api/admin/eve.rsc", "/api/admin/eve"],
   ["/api/admin/eve.segments/_full.segment.rsc", "/api/admin/eve"],
 ];
+
 const EVE_TRANSPORT_PATHS = EVE_TRANSPORT.map(([path]) => path);
+
 const OFF_OPERATIONS_HOSTS = [
   SHARED_HOST,
   "127.0.0.1:3130",
@@ -217,16 +191,20 @@ const OFF_OPERATIONS_HOSTS = [
   "ops.asymmetric.al:3130",
 ];
 
+const lookup = vi.fn<typeof fetch>(async () => {
+  throw new Error("Eve host admission attempted a remote lookup");
+});
+
 beforeEach(() => {
-  state.config = { url: "https://example.supabase.co", key: "anon-key" };
+  vi.stubGlobal("fetch", lookup);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
   state.clientsBuilt = 0;
   state.cookieReads = 0;
   state.getUserCalls = 0;
   state.rpcCalls = [];
   state.user = null;
-  state.listAnswer = { data: true, error: null };
-  state.rpcThrows = false;
-  state.refresh = false;
   stampKey = randomBytes(32).toString("hex").slice(0, 32);
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", stampKey);
@@ -236,6 +214,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  if (lookup.mock.calls.length > 0) {
+    throw new Error("Eve must decide the operations host locally");
+  }
 });
 
 describe.each(MODES)(
@@ -244,7 +227,7 @@ describe.each(MODES)(
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
     });
 
     it.each([...EVE_API, ...EVE_PAGES, ...EVE_TRANSPORT_PATHS])(
@@ -264,7 +247,7 @@ describe.each(MODES)(
           ),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(noSessionReads);
       },
     );
 
@@ -278,8 +261,12 @@ describe.each(MODES)(
       async (eve, sibling) => {
         for (const user of [null, { id: USER }]) {
           state.user = user;
-          const expected = await shape(await proxy(request(mode, sibling)));
-          const actual = await shape(await proxy(request(mode, eve)));
+
+          const expected = await responseDetails(
+            await proxy(request(mode, sibling)),
+          );
+
+          const actual = await responseDetails(await proxy(request(mode, eve)));
           expect(actual.status).toBe(expected.status);
           expect(actual.body === "").toBe(expected.body === "");
           expect(actual.location === null).toBe(expected.location === null);
@@ -295,12 +282,12 @@ describe.each(MODES)(
             state.user = user;
             const expected = await proxy(request(mode, page, { host }));
             expect(expected.status, host).not.toBe(200);
-            expectNoSessionRead();
+            expect(state).toMatchObject(noSessionReads);
             await expectSameAs(
               await proxy(request(mode, transport, { host })),
               expected,
             );
-            expectNoSessionRead();
+            expect(state).toMatchObject(noSessionReads);
           }
         }
       },
@@ -311,8 +298,15 @@ describe.each(MODES)(
       async (transport, page) => {
         for (const user of [null, { id: USER }]) {
           state.user = user;
-          const expected = await shape(await proxy(request(mode, page)));
-          const actual = await shape(await proxy(request(mode, transport)));
+
+          const expected = await responseDetails(
+            await proxy(request(mode, page)),
+          );
+
+          const actual = await responseDetails(
+            await proxy(request(mode, transport)),
+          );
+
           expect(actual.status).toBe(expected.status);
           expect(actual.location === null).toBe(expected.location === null);
         }
@@ -325,14 +319,14 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
   beforeEach(() => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockReturnValue(undefined);
   });
 
   it("forwards an operations-host Eve API request to its handler", async () => {
     state.user = { id: USER };
-    const response = await proxy(
-      request(MODES[0]!, "/api/admin/eve/governance"),
-    );
+
+    const response = await proxy(request(off, "/api/admin/eve/governance"));
+
     expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
@@ -343,38 +337,41 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
       for (const host of OFF_OPERATIONS_HOSTS) {
         state.user = { id: USER };
         await expectSameAs(
-          await proxy(request(MODES[0]!, path, { host })),
+          await proxy(request(off, path, { host })),
           frontNotFound(),
         );
       }
-      expectNoSessionRead();
+
+      expect(state).toMatchObject(noSessionReads);
     },
   );
 
   it("refuses an operations host whose x-forwarded-host names another host", async () => {
     await expectSameAs(
       await proxy(
-        request(MODES[0]!, "/api/admin/eve/governance", {
+        request(off, "/api/admin/eve/governance", {
           headers: { "x-forwarded-host": SHARED_HOST },
         }),
       ),
       frontNotFound(),
     );
-    expectNoSessionRead();
+    expect(state).toMatchObject(noSessionReads);
   });
 
   it.each([...EVE_API, ...EVE_PAGES, ...EVE_TRANSPORT_PATHS])(
     "refuses %s on every host while OPERATIONS_NAMES is unset, before any session read",
     async (path) => {
       vi.stubEnv("OPERATIONS_NAMES", "");
+
       for (const host of [SHARED_HOST, "127.0.0.1:3130"]) {
         state.user = { id: USER };
         await expectSameAs(
-          await proxy(request(MODES[0]!, path, { host })),
+          await proxy(request(off, path, { host })),
           frontNotFound(),
         );
       }
-      expectNoSessionRead();
+
+      expect(state).toMatchObject(noSessionReads);
     },
   );
 
@@ -392,10 +389,15 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
     ]) {
       for (const user of [null, { id: USER }]) {
         state.user = user;
-        const onOperations = await shape(await proxy(request(MODES[0]!, path)));
-        const onShared = await shape(
-          await proxy(request(MODES[0]!, path, { host: SHARED_HOST })),
+
+        const onOperations = await responseDetails(
+          await proxy(request(off, path)),
         );
+
+        const onShared = await responseDetails(
+          await proxy(request(off, path, { host: SHARED_HOST })),
+        );
+
         expect(onShared.status, path).toBe(onOperations.status);
         expect(onShared.status, path).not.toBe(404);
       }

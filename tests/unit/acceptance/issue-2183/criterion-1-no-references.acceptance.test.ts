@@ -19,44 +19,60 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   ACCEPTANCE_DIR,
   CRITERION_2_TEST_FILE,
   DATE_PATTERN,
-  type GrepHit,
   formatHits,
   grepTracked,
   markdownSections,
   readRepoFile,
 } from "./repo-scan";
+import type { GrepHit } from "./repo-scan";
 
 const ARCHIVE = "openspec/changes/archive/";
 
 /** The hit's enclosing Markdown headings: the nearest one and its parents. */
 function headingChain(hit: GrepHit): string[] {
   const chain: { level: number; heading: string }[] = [];
+
   for (const section of markdownSections(readRepoFile(hit.file))) {
-    if (section.startLine > hit.line) break;
-    const level = (/^#+/.exec(section.heading) as RegExpExecArray)[0].length;
-    while (
-      chain.length > 0 &&
-      (chain.at(-1) as { level: number }).level >= level
-    ) {
-      chain.pop();
+    if (section.startLine > hit.line) {
+      break;
     }
+
+    const prefix = /^#+/.exec(section.heading);
+    assert.isNotNull(prefix);
+    const level = prefix[0].length;
+
+    let parent = chain.at(-1);
+
+    while (parent && parent.level >= level) {
+      chain.pop();
+      parent = chain.at(-1);
+    }
+
     chain.push({ level, heading: section.heading });
   }
+
   return chain.map((entry) => entry.heading);
 }
 
 function isDatedEvidenceLine(hit: GrepHit): boolean {
-  if (!hit.file.endsWith(".md")) return false;
+  if (!hit.file.endsWith(".md")) {
+    return false;
+  }
+
   const evidenceHeadings = headingChain(hit).filter((heading) =>
     /evidence/i.test(heading),
   );
-  if (evidenceHeadings.length === 0) return false;
+
+  if (evidenceHeadings.length === 0) {
+    return false;
+  }
+
   return (
     DATE_PATTERN.test(hit.text) ||
     evidenceHeadings.some((heading) => DATE_PATTERN.test(heading))

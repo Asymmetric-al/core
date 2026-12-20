@@ -10,16 +10,22 @@ describe("Shadscan browser dependency isolation", () => {
     const testRequire = createRequire(require.resolve("@playwright/test"));
     const playwrightRequire = createRequire(testRequire.resolve("playwright"));
     const axeRequire = createRequire(require.resolve("@axe-core/playwright"));
+
     const cliRequire = createRequire(
       require.resolve("@shadscan/cli/package.json"),
     );
+
     const testCore = playwrightRequire.resolve("playwright-core/package.json");
     const axeCore = axeRequire.resolve("playwright-core/package.json");
     const scannerCore = cliRequire.resolve("playwright-core/package.json");
 
     expect(axeCore).toBe(testCore);
-    expect(JSON.parse(readFileSync(testCore, "utf8")).version).toBe("1.64.1");
-    expect(JSON.parse(readFileSync(scannerCore, "utf8")).version).toBe(
+    expect(JSON.parse(readFileSync(testCore, "utf-8"))).toHaveProperty(
+      "version",
+      "1.64.1",
+    );
+    expect(JSON.parse(readFileSync(scannerCore, "utf-8"))).toHaveProperty(
+      "version",
       "1.61.1",
     );
     expect(scannerCore).not.toBe(testCore);

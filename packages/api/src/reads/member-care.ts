@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -6,6 +7,7 @@ type QueryError = { message?: string; code?: string } | null;
 
 export const MEMBER_CARE_THREAD_POST_TITLE = "Care thread update";
 export const MEMBER_CARE_DIRECTORY_LIMIT = 250;
+
 export type MemberCareSignal = number | null;
 
 export type MemberCarePriority =
@@ -139,6 +141,44 @@ const regionSchema = z.enum([
 const PG_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const memberCareSignalSchema = z
+  .number()
+  .nullable()
+  .transform((value) =>
+    value === null ? null : Math.min(100, Math.max(0, Math.round(value))),
+  )
+  .catch(null);
+
+const healthSignalsSchema = z
+  .object({
+    emotional: memberCareSignalSchema,
+    spiritual: memberCareSignalSchema,
+    physical: memberCareSignalSchema,
+    financial: memberCareSignalSchema,
+  })
+  .catch({
+    emotional: null,
+    spiritual: null,
+    physical: null,
+    financial: null,
+  });
+
+const lastContactActivityEntrySchema = z.object({
+  occurred_at: z.string(),
+});
+
+const lastContactRowSchema = z.object({
+  id: z.string(),
+  video_call: z.array(lastContactActivityEntrySchema).optional(),
+  in_person_visit: z.array(lastContactActivityEntrySchema).optional(),
+  check_in: z.array(lastContactActivityEntrySchema).optional(),
+  pastoral_note: z.array(lastContactActivityEntrySchema).optional(),
+  care_plan_update: z.array(lastContactActivityEntrySchema).optional(),
+  crisis_intervention: z.array(lastContactActivityEntrySchema).optional(),
+  birthday: z.array(lastContactActivityEntrySchema).optional(),
+  prayer_request: z.array(lastContactActivityEntrySchema).optional(),
+});
+
 const directoryRpcRowSchema = z.object({
   id: z.string().regex(PG_UUID_REGEX),
   location: z.string().nullable(),
@@ -148,7 +188,7 @@ const directoryRpcRowSchema = z.object({
   manual_attention: z.boolean().nullable(),
   region: regionSchema,
   mission_field: z.string().nullable(),
-  health_signals: z.unknown(),
+  health_signals: healthSignalsSchema,
   birth_date: z.string().nullable(),
   first_name: z.string().nullable(),
   last_name: z.string().nullable(),
@@ -203,27 +243,41 @@ function toQueryError(
   const err = new Error(error?.message || fallback) as Error & {
     code?: string;
   };
-  if (typeof error?.code === "string") {
+
+  if (error?.code !== undefined) {
     err.code = error.code;
   }
+
   return err;
 }
 
 function toPriority(value: string | null | undefined): MemberCarePriority {
+  if (!value) {
+    return "Healthy";
+  }
+
   switch (value) {
-    case "crisis":
+    case "crisis": {
       return "Crisis";
-    case "at_risk":
+    }
+
+    case "at_risk": {
       return "At Risk";
-    case "needs_attention":
+    }
+
+    case "needs_attention": {
       return "Needs Attention";
-    default:
+    }
+
+    default: {
       return "Healthy";
+    }
   }
 }
 
 function initialsFor(name: string): string {
   const parts = name.split(" ").filter(Boolean);
+
   return `${parts[0]?.[0] ?? "?"}${parts[1]?.[0] ?? ""}`.toUpperCase();
 }
 
@@ -242,46 +296,59 @@ function displayNameFor(row: DirectoryRpcRow): string {
     .trim();
 }
 
-function toSignal(value: unknown): MemberCareSignal {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.min(100, Math.max(0, Math.round(value)))
-    : null;
-}
+function toGoalStatus(value: string): GoalRow["status"] {
+  switch (value) {
+    case "active":
+    case "completed":
+    case "pending": {
+      return value;
+    }
 
-function toHealthSignals(input: unknown): MemberCarePersonnel["healthSignals"] {
-  const value =
-    input && typeof input === "object"
-      ? (input as Record<string, unknown>)
-      : {};
-
-  return {
-    emotional: toSignal(value.emotional),
-    spiritual: toSignal(value.spiritual),
-    physical: toSignal(value.physical),
-    financial: toSignal(value.financial),
-  };
+    default: {
+      return "pending";
+    }
+  }
 }
 
 function toActivityType(
   value: string | null | undefined,
 ): MemberCareActivityType {
+  if (!value) {
+    return "Check-in";
+  }
+
   switch (value) {
-    case "video_call":
+    case "video_call": {
       return "Video Call";
-    case "in_person_visit":
+    }
+
+    case "in_person_visit": {
       return "In-Person Visit";
-    case "pastoral_note":
+    }
+
+    case "pastoral_note": {
       return "Pastoral Note";
-    case "care_plan_update":
+    }
+
+    case "care_plan_update": {
       return "Care Plan Update";
-    case "crisis_intervention":
+    }
+
+    case "crisis_intervention": {
       return "Crisis Intervention";
-    case "birthday":
+    }
+
+    case "birthday": {
       return "Birthday";
-    case "prayer_request":
+    }
+
+    case "prayer_request": {
       return "Prayer Request";
-    default:
+    }
+
+    default: {
       return "Check-in";
+    }
   }
 }
 
@@ -300,7 +367,7 @@ function toPersonnel(row: DirectoryRpcRow): MemberCarePersonnel {
     avatarUrl: row.avatar_url ?? undefined,
     role: row.mission_field?.trim() || "Missionary",
     region: row.region,
-    healthSignals: toHealthSignals(row.health_signals),
+    healthSignals: row.health_signals,
     careGaps: [],
     manualAttention: row.manual_attention ?? false,
     birthDate: row.birth_date ?? undefined,
@@ -358,11 +425,11 @@ async function readDirectoryRows(
 ) {
   const { data, error } = await sessionClient.rpc(
     "member_care_directory_rows",
-    {
+    rpcArgs("member_care_directory_rows", {
       p_tenant_id: tenantId,
       p_personnel_id: null,
       p_limit: MEMBER_CARE_DIRECTORY_LIMIT,
-    },
+    }),
   );
 
   if (error) {
@@ -370,8 +437,9 @@ async function readDirectoryRows(
   }
 
   const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
-  const total =
-    rows.length === 0 ? 0 : Math.max(rows[0]!.total_count, rows.length);
+  const firstRow = rows[0];
+  const total = firstRow ? Math.max(firstRow.total_count, rows.length) : 0;
+
   return { rows, total };
 }
 
@@ -394,6 +462,7 @@ async function readDirectoryRowById(
   }
 
   const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
+
   return rows[0] ?? null;
 }
 
@@ -421,7 +490,7 @@ async function readActivityRows(
     throw toQueryError(error, "Failed to read member care activities.");
   }
 
-  return (data ?? []) as ActivityRow[];
+  return data ?? [];
 }
 
 async function readGoalRows(
@@ -446,12 +515,17 @@ async function readGoalRows(
     throw toQueryError(error, "Failed to read member care goals.");
   }
 
-  const rows = (data ?? []) as GoalRow[];
+  const rows: GoalRow[] = (data ?? []).map((row) => ({
+    ...row,
+    status: toGoalStatus(row.status),
+  }));
+
   if (rows.length === 1000) {
     console.warn(
       "member-care: member_care_goals query hit its row limit; results may be truncated.",
     );
   }
+
   return rows;
 }
 
@@ -477,12 +551,14 @@ async function readRequirementRows(
     throw toQueryError(error, "Failed to read member care requirements.");
   }
 
-  const rows = (data ?? []) as RequirementRow[];
+  const rows = data ?? [];
+
   if (rows.length === 1000) {
     console.warn(
       "member-care: member_care_requirements query hit its row limit; results may be truncated.",
     );
   }
+
   return rows;
 }
 
@@ -512,12 +588,14 @@ async function readPrivateNoteRows(
     throw toQueryError(error, "Failed to read member care private notes.");
   }
 
-  const rows = (data ?? []) as PrivateNoteRow[];
+  const rows = data ?? [];
+
   if (rows.length === 500) {
     console.warn(
       "member-care: member_care_private_notes query hit its row limit; results may be truncated.",
     );
   }
+
   return rows;
 }
 
@@ -544,6 +622,7 @@ function applyGoalsAndRequirements(
   return personnel.map((person) => {
     const personGoals = goalMap.get(person.id) ?? [];
     const personRequirements = requirementMap.get(person.id) ?? [];
+
     const derivedGaps = [
       ...personGoals
         .filter((goal) => goal.status !== "completed")
@@ -596,6 +675,7 @@ export async function readMemberCareActivities(
   missionaryId?: string,
 ): Promise<MemberCareActivity[]> {
   const rows = await readActivityRows(sessionClient, tenantId, missionaryId);
+
   return rows.map(toActivity);
 }
 
@@ -609,6 +689,7 @@ async function readLastContacts(
       (type) => `${type}:member_care_activities(occurred_at)`,
     ),
   ].join(", ");
+
   let query = sessionClient
     .from("missionaries")
     .select(select)
@@ -616,6 +697,7 @@ async function readLastContacts(
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(MEMBER_CARE_DIRECTORY_LIMIT);
+
   for (const type of ACTIVITY_DB_TYPES) {
     query = query
       .eq(`${type}.type`, type)
@@ -623,19 +705,27 @@ async function readLastContacts(
       .order("occurred_at", { referencedTable: type, ascending: false })
       .limit(1, { referencedTable: type });
   }
+
   const { data, error } = await query.or(
     `title.is.null,title.neq.${MEMBER_CARE_THREAD_POST_TITLE}`,
     { referencedTable: "pastoral_note" },
   );
+
   if (error) {
     throw toQueryError(error, "Failed to read member care last contacts.");
   }
+
+  const parsedRows: LastContactRow[] = z
+    .array(lastContactRowSchema)
+    .parse(data ?? []);
+
   return Object.fromEntries(
-    ((data ?? []) as unknown as LastContactRow[]).map((row) => [
+    parsedRows.map((row) => [
       row.id,
       Object.fromEntries(
         ACTIVITY_DB_TYPES.flatMap((type) => {
           const latest = row[type]?.[0]?.occurred_at;
+
           return latest ? [[toActivityType(type), latest]] : [];
         }),
       ),
@@ -695,6 +785,7 @@ export async function readMemberCarePersonDetail(
 
   const goals = goalRows.map(toGoal);
   const requirements = requirementRows.map(toRequirement);
+
   const personnel = personnelRow
     ? (applyGoalsAndRequirements(
         [toPersonnel(personnelRow)],

@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   readWebStudioCookie,
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -13,13 +14,15 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 const SECRET = "unit-test-middleware-name-secret";
 
-let nextId = 0x600;
+let nextId = 0x6_00;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -30,6 +33,7 @@ function row(
     updated_at: "2026-11-25T09:00:00.000000+00:00",
   };
 }
+
 const P_DEV_A = row(TA, "staff", "development");
 const P_FIN_A = row(TA, "staff", "finance");
 const P_DEV_B = row(TB, "staff", "development");
@@ -45,14 +49,7 @@ const state = vi.hoisted(() => ({
   sessionReads: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deliver the same refreshed cookie with different assignment sets so verified-name admission can prove which organization's row survived and when the session was never read.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -60,7 +57,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -72,16 +69,21 @@ vi.mock("@supabase/ssr", () => ({
         options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
           "Cache-Control": "private, no-store",
         });
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Verified-name middleware must never construct its own lookup client. Throw at construction because even an unused client violates the proxy's ownership of the lookup.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     throw new Error("the middleware makes no lookup client");
@@ -90,6 +92,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
+
 const { resolveUserRoleFromDatabase } =
   await import("../../../packages/auth/resolve-user-role");
 
@@ -124,8 +127,13 @@ function request(path: string, headers: Record<string, string> = {}) {
 
 function location(response: Response) {
   const value = response.headers.get("location");
-  if (!value) return null;
+
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:3330");
+
   return url.pathname + url.search;
 }
 
@@ -138,9 +146,13 @@ async function studioCookie(tenantId: string, assignmentId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = P;
   state.sessionReads = 0;
+
+  return restorePublicEnv;
 });
 
 describe("on: which organization a page acts in", () => {
@@ -161,6 +173,7 @@ describe("on: which organization a page acts in", () => {
     "answers 404 no-store to another organization's segment on name A, signed in: %s, with no session read",
     async (signedIn) => {
       state.userId = signedIn ? USER : null;
+
       for (const path of [
         `/${TB}/donors`,
         `/${TB}/login`,
@@ -174,6 +187,7 @@ describe("on: which organization a page acts in", () => {
         expect(response.headers.get("set-cookie"), path).toBeNull();
         expect(response.headers.get("location"), path).toBeNull();
       }
+
       expect(state.sessionReads).toBe(0);
     },
   );
@@ -192,6 +206,7 @@ describe("on: which organization a page acts in", () => {
       request("/~finance/donors", { [NAME]: TB, "x-asym-tenant": TB }),
       { nameTenantId: TA },
     );
+
     expect(response.headers.get("x-middleware-rewrite")).toBe(
       "http://localhost:3330/donors",
     );
@@ -206,10 +221,12 @@ describe("on: which organization a page acts in", () => {
       location(await adminProxy(request("/auth/x"), { nameTenantId: TB })),
     ).toBe("/no-access");
     state.rows = R;
+
     for (const tenantId of [TA, TB]) {
       const response = await adminProxy(request("/auth/x"), {
         nameTenantId: tenantId,
       });
+
       expect(response.headers.get("x-middleware-next"), tenantId).toBe("1");
       expect(forwarded(response, NAME), tenantId).toBe(tenantId);
     }
@@ -220,9 +237,11 @@ describe("on: which organization a page acts in", () => {
     expect(location(served)).toBeNull();
     expect(forwarded(served, "x-asym-tenant")).toBe(TA);
     expect(forwarded(served, "x-asym-assignment")).toBe(P_MISS_A.id);
+
     const refused = await missionaryProxy(request(`/${TB}/donors`), {
       nameTenantId: TA,
     });
+
     expect(refused.status).toBe(404);
     expect(refused.headers.get("cache-control")).toBe("no-store");
   });
@@ -230,9 +249,11 @@ describe("on: which organization a page acts in", () => {
   it("sets the name on /api requests and on public pages, overwriting a client's copy", async () => {
     for (const path of ["/api/admin/funds", "/login"]) {
       state.userId = null;
+
       const response = await adminProxy(request(path, { [NAME]: TB }), {
         nameTenantId: TA,
       });
+
       expect(forwarded(response, NAME), path).toBe(TA);
     }
   });
@@ -244,6 +265,7 @@ describe("on: Web Studio's gate takes the name", () => {
       request("/web-studio", { cookie: await studioCookie(TB, P_DEV_B.id) }),
       { nameTenantId: TA },
     );
+
     expect(location(response)).toBe(
       "/web-studio/organization?next=%2Fweb-studio&refused=1",
     );
@@ -251,10 +273,12 @@ describe("on: Web Studio's gate takes the name", () => {
 
   it("sends Q to /no-access on name B, never the chooser", async () => {
     state.rows = Q;
+    const Q1 = Q[0];
+    assert.isDefined(Q1);
     expect(
       location(
         await adminProxy(
-          request("/web-studio", { cookie: await studioCookie(TA, Q[0]!.id) }),
+          request("/web-studio", { cookie: await studioCookie(TA, Q1.id) }),
           { nameTenantId: TB },
         ),
       ),
@@ -263,9 +287,11 @@ describe("on: Web Studio's gate takes the name", () => {
 
   it("lets Q with no cookie in on name A with no choice", async () => {
     state.rows = Q;
+
     const response = await adminProxy(request("/web-studio"), {
       nameTenantId: TA,
     });
+
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
@@ -295,7 +321,10 @@ describe("on: Web Studio's gate takes the name", () => {
       request(`/web-studio?organization=${TB}&assignment=${P_DEV_B.id}`),
       { nameTenantId: TA },
     );
-    const target = new URL(location(response)!, "http://localhost:3330");
+
+    const redirect = location(response);
+    assert.isNotNull(redirect);
+    const target = new URL(redirect, "http://localhost:3330");
     expect(target.pathname).toBe("/web-studio/organization");
     expect(target.searchParams.has("from")).toBe(false);
   });
@@ -385,7 +414,13 @@ describe("off: a client's name header changes no decision and is never forwarded
 
   it("keeps today's entry-link chooser address, with no refused=1, whatever cookie is carried", async () => {
     const cookie = await studioCookie(TB, P_DEV_B.id);
-    for (const headers of [{ cookie }, { cookie, [NAME]: TA }]) {
+
+    const cases: Record<string, string>[] = [
+      { cookie },
+      { cookie, [NAME]: TA },
+    ];
+
+    for (const headers of cases) {
       expect(
         location(
           await adminProxy(
@@ -397,6 +432,7 @@ describe("off: a client's name header changes no decision and is never forwarded
         ),
       ).toBe(`/web-studio/organization?next=%2Fweb-studio&from=${TA}`);
     }
+
     expect(
       location(
         await adminProxy(
@@ -410,24 +446,30 @@ describe("off: a client's name header changes no decision and is never forwarded
 
   it("decides Web Studio as without it, with today's chooser address", async () => {
     const cookie = await studioCookie(TB, P_DEV_B.id);
+
     const withName = await adminProxy(
       request("/web-studio", { cookie, [NAME]: TA }),
     );
+
     expect(withName.headers.get("x-middleware-next")).toBe("1");
+
     const entry = await adminProxy(
       request(`/web-studio?organization=${TB}&assignment=${P_DEV_B.id}`, {
         [NAME]: TA,
       }),
     );
+
     expect(location(entry)).toBe(
       `/web-studio/organization?next=%2Fweb-studio&from=${TB}`,
     );
+
     const unusable = await adminProxy(
       request("/web-studio", {
         cookie: `${WEB_STUDIO_TENANT_COOKIE}=v1.x.y.z`,
         [NAME]: TA,
       }),
     );
+
     expect(location(unusable)).toBe(
       "/web-studio/organization?next=%2Fweb-studio",
     );
@@ -437,8 +479,10 @@ describe("off: a client's name header changes no decision and is never forwarded
     const rewrite = await adminProxy(
       request(`/${TA}~finance/donors`, { [NAME]: TB }),
     );
+
     expect(forwarded(rewrite, "x-asym-tenant")).toBe(TA);
     expect(forwarded(rewrite, NAME)).toBeNull();
+
     for (const path of ["/api/admin/funds", "/web-studio/api/pages"]) {
       const response = await adminProxy(
         request(path, {
@@ -447,10 +491,12 @@ describe("off: a client's name header changes no decision and is never forwarded
           "x-asym-assignment": P_DEV_B.id,
         }),
       );
+
       expect(forwarded(response, NAME), path).toBeNull();
       expect(forwarded(response, "x-asym-tenant"), path).toBe(TB);
       expect(forwarded(response, "x-asym-assignment"), path).toBe(P_DEV_B.id);
     }
+
     state.userId = null;
     const page = await adminProxy(request("/login", { [NAME]: TB }));
     expect(forwarded(page, NAME)).toBeNull();
@@ -464,13 +510,16 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name is stamped as Core'
 
   it("stamps core on /api and a public page of Core's name, overwriting a client's copy", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+
     try {
       for (const path of ["/api/admin/funds", "/login"]) {
         state.userId = path === "/login" ? null : USER;
         state.rows = Q;
+
         const response = await adminProxy(
           onCore(path, "localhost:3330", { [NAME]: TB }),
         );
+
         expect(forwarded(response, NAME), path).toBe("core");
       }
     } finally {
@@ -481,22 +530,28 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name is stamped as Core'
   it("stamps nothing on an organization's name without a verified name, and nothing with the switch off", async () => {
     state.userId = null;
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+
     try {
       const organization = await adminProxy(
         onCore("/login", "give.example.org", { [NAME]: "core" }),
       );
+
       expect(forwarded(organization, NAME)).toBeNull();
+
       const named = await adminProxy(
         onCore("/login", "localhost:3330", { [NAME]: "core" }),
         { nameTenantId: TA },
       );
+
       expect(forwarded(named, NAME)).toBe(TA);
     } finally {
       vi.unstubAllEnvs();
     }
+
     const off = await adminProxy(
       onCore("/login", "localhost:3330", { [NAME]: "core" }),
     );
+
     expect(forwarded(off, NAME)).toBeNull();
   });
 });

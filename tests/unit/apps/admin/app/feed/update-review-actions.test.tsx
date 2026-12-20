@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   identity,
@@ -14,7 +14,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
   it("lists the updates waiting for review and approves one with the version it shows, then reloads the queue (fix round S4)", async () => {
     const { fetcher, sent } = stubServer();
     mount();
-    expect(await screen.findByText("Waiting update")).toBeTruthy();
+    await expect(screen.findByText("Waiting update")).resolves.toBeTruthy();
     expect(
       fetcher.mock.calls.some(([url]) =>
         url.includes("reviewState=submitted&status=published"),
@@ -49,10 +49,15 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     expect(dialog.textContent).toContain(
       "every feed but its author’s and a reviewer’s",
     );
+
     const submit = within(dialog).getByRole("button", {
       name: "Don’t approve",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(submit, HTMLButtonElement);
+
     const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+
     for (const blank of ["", "  ​ "]) {
       fireEvent.change(reason, { target: { value: blank } });
       expect(submit.disabled).toBe(false);
@@ -64,6 +69,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       );
       expect(document.activeElement).toBe(reason);
     }
+
     expect(sent).toEqual([]);
     fireEvent.change(reason, {
       target: { value: "Names a partner church" },
@@ -104,8 +110,15 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
       target: { value: "Names a partner church" },
     });
+
     const versions = () =>
-      sent.map((call) => (call.body as { version?: number }).version);
+      sent.map(({ body }) => {
+        assert(body instanceof Object && !Array.isArray(body));
+        assert("version" in body);
+
+        return body.version;
+      });
+
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
@@ -141,6 +154,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
         within(dialog).getByRole("textbox", { name: "Reason" }),
         { target: { value: "Names a partner church" } },
       );
+
       const authorEdits = async (words: string, version: number) => {
         server.queue.waiting = {
           ...server.queue.waiting,
@@ -150,8 +164,15 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
         await getQueryClient().invalidateQueries({ queryKey: ["moderation"] });
         await screen.findAllByText(words);
       };
+
       const versions = () =>
-        server.sent.map((call) => (call.body as { version?: number }).version);
+        server.sent.map(({ body }) => {
+          assert(body instanceof Object && !Array.isArray(body));
+          assert("version" in body);
+
+          return body.version;
+        });
+
       const send = async (expected: (number | undefined)[]) => {
         fireEvent.click(
           within(dialog).getByRole("button", { name: "Don’t approve" }),
@@ -163,6 +184,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
           ).toHaveProperty("disabled", false),
         );
       };
+
       const sendLast = async (expected: (number | undefined)[]) => {
         fireEvent.click(
           within(dialog).getByRole("button", { name: "Don’t approve" }),
@@ -170,6 +192,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
         await waitFor(() => expect(versions()).toEqual(expected));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       };
+
       return { ...server, dialog, authorEdits, send, sendLast };
     }
 
@@ -188,15 +211,16 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       expect((await within(dialog).findByRole("alert")).textContent).toContain(
         "The update changed since it was read",
       );
-      expect(
-        await within(dialog).findByText("Waiting update, revised again"),
-      ).toBeTruthy();
+      await expect(
+        within(dialog).findByText("Waiting update, revised again"),
+      ).resolves.toBeTruthy();
       await sendLast([2, 3, 4]);
     });
 
     it("keeps the version it opened on after a failure that is not a refusal as changed, even when a refresh then brings newer words: the next click sends that version and is refused", async () => {
       const { dialog, authorEdits, send, sendLast, faults } =
         await openRejection();
+
       faults.push("fail");
       await send([2]);
       expect((await within(dialog).findByRole("alert")).textContent).toContain(
@@ -205,7 +229,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       await authorEdits("Waiting update, revised", 3);
       expect(within(dialog).queryByText(CHANGED)).toBeNull();
       await send([2, 2]);
-      expect(await within(dialog).findByText(CHANGED)).toBeTruthy();
+      await expect(within(dialog).findByText(CHANGED)).resolves.toBeTruthy();
       expect(within(dialog).getByText("Waiting update, revised")).toBeTruthy();
       await sendLast([2, 2, 3]);
     });
@@ -213,6 +237,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     it("keeps 3 after a retry at 3 fails, and sends 3 again", async () => {
       const { dialog, authorEdits, send, sendLast, faults } =
         await openRejection();
+
       await authorEdits("Waiting update, revised", 3);
       await send([2]);
       faults.push("fail");
@@ -265,11 +290,14 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     await screen.findByText("Waiting update");
     fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
     await screen.findByText("Live update");
+
     for (const [open, send] of [
       ["Withdraw Term two begins", "Withdraw update"],
       ["Publication policy for Lee", "Save policy"],
     ] as const) {
-      fireEvent.click(screen.getAllByRole("button", { name: open })[0]!);
+      const entry = screen.getAllByRole("button", { name: open })[0];
+      assert.isDefined(entry);
+      fireEvent.click(entry);
       const dialog = await screen.findByRole("dialog");
       const reason = within(dialog).getByRole("textbox", { name: "Reason" });
       fireEvent.click(within(dialog).getByRole("button", { name: send }));
@@ -282,6 +310,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
+
     expect(sent).toEqual([]);
   });
 
@@ -293,6 +322,7 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
           { status: 409 },
         ),
     });
+
     mount();
     await screen.findByText("Waiting update");
     const before = fetcher.mock.calls.length;
@@ -384,12 +414,15 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     stubServer();
     mount();
     await screen.findByText("Waiting update");
+
     const open = async () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Publication policy for Lee" }),
       );
-      return screen.findByRole("dialog");
+
+      return await screen.findByRole("dialog");
     };
+
     let dialog = await open();
     fireEvent.click(
       within(dialog).getByRole("radio", { name: "Review each update first" }),
@@ -425,9 +458,9 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Save policy" }),
     );
-    expect(
-      await screen.findByText("Lee’s updates wait for review"),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Lee’s updates wait for review"),
+    ).resolves.toBeTruthy();
   });
 
   it("offers no policy control to staff without that permission", async () => {
@@ -440,9 +473,10 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
   });
 });
 
-it("reviews the displayed profile revision and selects its own policy path", async () => {
+test("reviews the displayed profile revision and selects its own policy path", async () => {
   identity.capabilities = ["updates.review", "safety.restrict_publication"];
   const revisionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
   const { sent } = stubServer({
     profiles: () =>
       Response.json({
@@ -468,6 +502,7 @@ it("reviews the displayed profile revision and selects its own policy path", asy
       }),
     profileDecision: () => Response.json({ success: true }),
   });
+
   mount();
   fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
   await screen.findByText("Working with families");
@@ -549,10 +584,12 @@ describe("profile review card worker identity (R3)", () => {
     });
     mount();
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+
     const heading = await screen.findByRole("heading", {
       level: 3,
       name: "Sam Rivera",
     });
+
     expect(heading).toBeTruthy();
     expect(
       screen.queryByRole("heading", { level: 3, name: "Jordan Hale" }),
@@ -563,18 +600,23 @@ describe("profile review card worker identity (R3)", () => {
     expect(screen.getByText("Security level unreviewed")).toBeTruthy();
     expect(screen.getByText("Proposed public name")).toBeTruthy();
     expect(screen.getByText("Jordan Hale")).toBeTruthy();
+
     const approveBtn = screen.getByRole("button", {
       name: "Approve waiting revision for Sam Rivera",
     });
+
     const rejectBtn = screen.getByRole("button", {
       name: "Reject waiting revision for Sam Rivera",
     });
+
     const withdrawBtn = screen.getByRole("button", {
       name: "Withdraw waiting revision for Sam Rivera",
     });
+
     const policyBtn = screen.getByRole("button", {
       name: "Profile publication policy for Sam Rivera",
     });
+
     expect(screen.queryByRole("button", { name: /Jordan Hale/ })).toBeNull();
     expect(
       approveBtn.compareDocumentPosition(rejectBtn) &
@@ -705,6 +747,7 @@ describe("profile review card worker identity (R3)", () => {
     identity.capabilities = ["updates.review", "safety.restrict_publication"];
     const waitingId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
     const approvedId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
+
     const { sent } = stubServer({
       profiles: () =>
         Response.json({
@@ -746,6 +789,7 @@ describe("profile review card worker identity (R3)", () => {
         }),
       profileDecision: () => Response.json({ success: true }),
     });
+
     mount();
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
     await screen.findByText("Approved live story");
@@ -768,6 +812,7 @@ describe("profile review card worker identity (R3)", () => {
         name: "Withdraw waiting revision for Sam Rivera",
       }),
     ).toBeTruthy();
+
     const withdrawApproved = screen.getByRole("button", {
       name: "Withdraw approved revision for Sam Rivera",
     });

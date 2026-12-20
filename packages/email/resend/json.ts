@@ -1,55 +1,119 @@
-export type JsonRecord = Record<string, unknown>;
+import type { EmailJsonObject, EmailJsonValue } from "../types";
+import type {
+  ListApiKeysResponseSuccess,
+  ListDomainsResponseSuccess,
+  Resend,
+} from "resend";
+
+export type JsonRecord = EmailJsonObject;
+
+export type JsonInput = EmailJsonValue | undefined;
+
+type ListReceivingAttachmentsSuccess = NonNullable<
+  Awaited<
+    ReturnType<Resend["emails"]["receiving"]["attachments"]["list"]>
+  >["data"]
+>;
+
+export type RowsInput =
+  | EmailJsonValue
+  | ListAttachmentsInput
+  | ListDomainsResponseSuccess
+  | ListApiKeysResponseSuccess
+  | null
+  | undefined;
+
+type ListAttachmentsInput = ListReceivingAttachmentsSuccess;
+
+function isStringValue(value: JsonInput): value is string {
+  return typeof value === "string";
+}
+
+function isNumberValue(value: JsonInput): value is number {
+  return typeof value === "number";
+}
+
+function isBooleanValue(value: JsonInput): value is boolean {
+  return typeof value === "boolean";
+}
 
 export function isJsonRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function asString(value: unknown): string | null {
-  if (typeof value === "string") {
+function isRowsRecord(value: RowsInput): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function asString(value: JsonInput): string | null {
+  if (isStringValue(value)) {
     return value;
   }
+
   return null;
 }
 
-export function asIdString(value: unknown): string | null {
-  if (typeof value === "string" && value.length > 0) {
+export function asIdString(value: JsonInput): string | null {
+  if (isStringValue(value) && value.length > 0) {
     return value;
   }
-  if (typeof value === "number" && Number.isFinite(value)) {
+
+  if (isNumberValue(value) && Number.isFinite(value)) {
     return String(value);
   }
+
   return null;
 }
 
-export function asNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
+export function asNumber(value: JsonInput): number | null {
+  if (isNumberValue(value) && Number.isFinite(value)) {
     return value;
   }
-  if (typeof value === "string" && value.trim().length > 0) {
+
+  if (isStringValue(value) && value.trim().length > 0) {
     const parsed = Number(value);
+
     if (Number.isFinite(parsed)) {
       return parsed;
     }
   }
+
   return null;
 }
 
-export function asBoolean(value: unknown): boolean | null {
-  return typeof value === "boolean" ? value : null;
+export function asBoolean(value: JsonInput): boolean | null {
+  return isBooleanValue(value) ? value : null;
 }
 
-export function extractRows(value: unknown): JsonRecord[] {
+export function extractRows(value: RowsInput): JsonRecord[] {
   if (Array.isArray(value)) {
-    return value.filter(isJsonRecord);
+    const rows: JsonRecord[] = [];
+
+    for (const entry of value) {
+      if (isJsonRecord(entry)) {
+        rows.push(entry);
+      }
+    }
+
+    return rows;
   }
 
-  if (!isJsonRecord(value)) {
+  if (!isRowsRecord(value)) {
     return [];
   }
 
   const maybeData = value.data;
+
   if (Array.isArray(maybeData)) {
-    return maybeData.filter(isJsonRecord);
+    const rows: JsonRecord[] = [];
+
+    for (const entry of maybeData) {
+      if (isJsonRecord(entry)) {
+        rows.push(entry);
+      }
+    }
+
+    return rows;
   }
 
   return [];

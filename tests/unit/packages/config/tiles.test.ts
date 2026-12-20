@@ -1,13 +1,12 @@
-import {
-  insideForRole,
-  quickActionsForRole,
-  tiles,
-  type Tile,
-} from "@asym/config/tiles";
+import { insideForRole, quickActionsForRole, tiles } from "@asym/config/tiles";
 import { mapRoleToMCRole } from "@asym/lib/mission-control/bootstrap";
 import { describe, expect, it } from "vitest";
 
-const adminTile = tiles.find((tile) => tile.id === "admin") as Tile;
+const adminTile = tiles.find((tile) => tile.id === "admin");
+
+if (!adminTile) {
+  throw new Error("Missing administration tile");
+}
 
 const features = (line: string) => line.split(" · ");
 
@@ -60,9 +59,11 @@ describe("super admins on Home", () => {
   it("offers no Eve shortcut to a super admin through the admin role", () => {
     const role = mapRoleToMCRole("super_admin");
     expect(role).toBe("admin");
+
     const adminHrefs = quickActionsForRole(adminTile, role).map(
       (action) => action.href,
     );
+
     expect(adminHrefs).not.toContain("/settings/eve");
     expect(adminHrefs).not.toContain("/admin/eve");
     expect(features(insideForRole(adminTile, role))).not.toContain("Eve");
@@ -71,9 +72,11 @@ describe("super admins on Home", () => {
   it("points the Administration tile and its quick actions at /settings routes", () => {
     expect(adminTile.route).toBe("/settings");
     expect(adminTile.route).not.toBe("/admin");
+
     const adminActions = quickActionsForRole(adminTile, "admin").map(
       (action) => action.href,
     );
+
     expect(adminActions).toEqual(["/settings", "/settings/teams"]);
     expect(
       adminActions.filter(

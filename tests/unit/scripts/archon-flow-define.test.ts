@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { isRecord } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 
 import {
   acceptanceTestFiles,
@@ -100,7 +101,7 @@ describe("after-define route outputs (I1)", () => {
   });
 
   it("builds and freezes on a delivery round", () => {
-    for (const route of ["initial", "repair", "oracle"])
+    for (const route of ["initial", "repair", "oracle"]) {
       expect(
         afterDefinePlan({
           route,
@@ -109,6 +110,7 @@ describe("after-define route outputs (I1)", () => {
           scopeStopped: false,
         }),
       ).toMatchObject({ build: true, freeze: true });
+    }
   });
 
   it("stays quiet when after-scope already ended the round (parked, blocked or returned)", () => {
@@ -118,6 +120,7 @@ describe("after-define route outputs (I1)", () => {
       hasAcceptance: false,
       scopeStopped: true,
     });
+
     expect(plan).toMatchObject({ build: false, freeze: false });
     expect(plan.blocked).toBeUndefined();
   });
@@ -139,7 +142,14 @@ describe("after-define route outputs (I1)", () => {
 });
 
 describe("criteria-only acceptance correction (S5.16)", () => {
-  const oracle = (overrides: Record<string, unknown> = {}) => ({
+  const oracle = (
+    overrides: {
+      testsChanged?: boolean;
+      implementationRepairs?: number;
+      route?: string;
+      hasHead?: boolean;
+    } = {},
+  ) => ({
     route: "oracle",
     planned: "yes",
     hasAcceptance: true,
@@ -194,7 +204,11 @@ describe("criteria-only acceptance correction (S5.16)", () => {
 
 describe("after-define ledger entry (lifecycle request: record reads these fields)", () => {
   const REVISION = "a".repeat(64);
-  const round = (entry: Record<string, unknown>, nodes: unknown[] = []) =>
+
+  const round = (
+    entry: ReturnType<typeof afterDefineEntry>,
+    nodes: unknown[] = [],
+  ) =>
     decideRound({
       ledger: {
         claim: { proceed: true, route: "oracle" },
@@ -217,6 +231,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
       }),
       { acceptance: REVISION },
     );
+
     expect(entry).toMatchObject({
       build: false,
       freeze: false,
@@ -248,6 +263,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
       }),
       { acceptance: REVISION, repairs: 0 },
     );
+
     expect(built).toMatchObject({
       build: true,
       freeze: true,
@@ -269,6 +285,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
         { acceptance: REVISION },
       ),
     ).toMatchObject({ freeze: true, reviewOnly: true, acceptance: REVISION });
+
     const stopped = afterDefineEntry(
       {
         build: false,
@@ -278,6 +295,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
       },
       { acceptance: REVISION },
     );
+
     expect(stopped).toMatchObject({
       acceptance: REVISION,
       blocked: { code: "acceptance-blocked", detail: "d" },
@@ -313,7 +331,9 @@ describe("repairs after Ezra (I2, independence#2)", () => {
         source: "after-assess",
       }),
     };
-    const next = briefAfterDefine(brief);
+
+    const next: unknown = briefAfterDefine(brief);
+    assert(isRecord(next));
     expect(next.repair).toEqual({
       acceptance: [],
       implementation: [M1],
@@ -331,12 +351,15 @@ describe("repairs after Ezra (I2, independence#2)", () => {
         source: "after-assess",
       },
     };
-    expect(bezalelRepairs(briefAfterDefine(brief).repair)).toEqual([M1]);
+
+    const updated: unknown = briefAfterDefine(brief);
+    assert(isRecord(updated));
+    expect(bezalelRepairs(updated.repair)).toEqual([M1]);
     expect(
       briefAfterDefine({
         summary: "s",
         repair: { kind: "acceptance", items: [CONTEXT_CHANGE] },
-      }).repair,
-    ).toBeNull();
+      }),
+    ).toHaveProperty("repair", null);
   });
 });

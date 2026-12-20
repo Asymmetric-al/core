@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 function Fixture() {
   const [shift, setShift] = useState(false);
   const [date, setDate] = useState<Date | undefined>(new Date(2026, 0, 1));
+
   return (
     <main>
       <Button onClick={() => setShift(true)}>Use viewport shift</Button>
@@ -42,4 +43,11 @@ function Fixture() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<Fixture />);
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(<Fixture />);

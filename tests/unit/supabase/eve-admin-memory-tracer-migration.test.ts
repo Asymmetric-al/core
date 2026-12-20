@@ -7,17 +7,19 @@ const sql = readFileSync(
     "../../../supabase/migrations/20260718013531_eve_admin_memory_tracer.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function getFunctionDefinition(functionName: string): string {
   const functionStart = sql.indexOf(
     `CREATE OR REPLACE FUNCTION public.${functionName}`,
   );
+
   const functionEnd = sql.indexOf("\n$$;", functionStart);
 
   expect(functionStart).toBeGreaterThanOrEqual(0);
   expect(functionEnd).toBeGreaterThan(functionStart);
+
   return sql.slice(functionStart, functionEnd);
 }
 
@@ -28,6 +30,7 @@ function expectExclusionBefore(
   const exclusionIndex = functionDefinition.indexOf(
     "IF public.contains_eve_admin_memory_exclusion",
   );
+
   const mutationIndex = functionDefinition.indexOf(mutationStatement);
 
   expect(exclusionIndex).toBeGreaterThanOrEqual(0);
@@ -36,13 +39,16 @@ function expectExclusionBefore(
 
 function getExclusionBranch(functionName: string): string {
   const functionDefinition = getFunctionDefinition(functionName);
+
   const branchStart = functionDefinition.indexOf(
     "IF public.contains_eve_admin_memory_exclusion",
   );
+
   const branchEnd = functionDefinition.indexOf("END IF;", branchStart);
 
   expect(branchStart).toBeGreaterThanOrEqual(0);
   expect(branchEnd).toBeGreaterThan(branchStart);
+
   return functionDefinition.slice(branchStart, branchEnd);
 }
 
@@ -50,12 +56,15 @@ function getPrivateKeyExclusionPattern(): RegExp {
   const exclusionFunction = getFunctionDefinition(
     "contains_eve_admin_memory_exclusion",
   );
-  const patternMatch = exclusionFunction.match(/~\* '([^']*PRIVATE KEY[^']*)'/);
+
+  const patternMatch = /~\* '([^']*PRIVATE KEY[^']*)'/.exec(exclusionFunction);
 
   expect(patternMatch).not.toBeNull();
-  if (!patternMatch) {
+
+  if (patternMatch?.[1] === undefined) {
     throw new Error("Private-key exclusion pattern is missing");
   }
+
   return new RegExp(patternMatch[1], "i");
 }
 
@@ -63,17 +72,22 @@ function getLabeledPiiExclusionPattern(): RegExp {
   const exclusionFunction = getFunctionDefinition(
     "contains_eve_admin_memory_exclusion",
   );
-  const patternMatch = exclusionFunction.match(
-    /~\* '(\(phone\|mobile\|telephone\|street address\|mailing address\)[^']*)'/,
-  );
+
+  const patternMatch =
+    /~\* '(\(phone\|mobile\|telephone\|street address\|mailing address\)[^']*)'/.exec(
+      exclusionFunction,
+    );
 
   expect(patternMatch).not.toBeNull();
-  if (!patternMatch) {
+
+  if (patternMatch?.[1] === undefined) {
     throw new Error("Labeled PII exclusion pattern is missing");
   }
+
   const javascriptPattern = patternMatch[1]
     .replaceAll("[[:space:]]", "\\s")
     .replaceAll("[[:alpha:]]", "[A-Za-z]");
+
   return new RegExp(javascriptPattern, "i");
 }
 
@@ -91,10 +105,12 @@ describe("Eve admin-memory migration", () => {
     const historyTableStart = sql.indexOf(
       "CREATE TABLE public.eve_admin_memory_history",
     );
+
     const historyTableEnd = sql.indexOf(
       "CREATE INDEX eve_admin_memory_history_owner_idx",
       historyTableStart,
     );
+
     const historyTable = sql.slice(historyTableStart, historyTableEnd);
 
     expect(historyTable).toContain("owner_profile_id UUID NOT NULL");
@@ -118,6 +134,7 @@ describe("Eve admin-memory migration", () => {
     const exclusionFunction = getFunctionDefinition(
       "contains_eve_admin_memory_exclusion",
     );
+
     expect(exclusionFunction).toContain(
       "~* '(^|[^[:alnum:]])[0-9]{3}-[0-9]{2}-[0-9]{4}([^[:alnum:]]|$)'",
     );

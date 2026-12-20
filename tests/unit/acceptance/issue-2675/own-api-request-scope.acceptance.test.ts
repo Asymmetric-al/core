@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
-  type E2EAuthMembership,
+  e2eAuthCookieNamesToRead,
 } from "../../../../packages/auth/e2e-auth";
+import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
 /**
  * WP2b acceptance (plan 12, WP2; AL-2675):
@@ -23,26 +23,15 @@ import {
  * the admin proxy sets on every request.
  */
 
-vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => {
-    throw new Error("an API request carries its own cookies");
-  }),
-  headers: vi.fn(async () => {
-    throw new Error("an API request carries its own headers");
-  }),
-}));
-vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@supabase/ssr")>()),
-  // No Supabase session: the signed fixture identity is the caller.
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null }, error: null }) },
-  }),
-}));
+const unexpectedRequest = vi.fn(async () => {
+  throw new Error("The signed fixture needs only the app's funds endpoint");
+});
 
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const USER = "00000000-0000-4000-8000-0000000e2e30";
+
 const IN_DEMO: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e31",
   tenantId: DEMO,
@@ -50,55 +39,48 @@ const IN_DEMO: E2EAuthMembership = {
   staffRole: "development",
   isTenantAdmin: false,
 };
+
 const IN_SECOND: E2EAuthMembership = {
   ...IN_DEMO,
   id: "00000000-0000-4000-8000-0000000e2e32",
   tenantId: SECOND,
 };
 
-const ENV_KEYS = [
-  "E2E_AUTH_BYPASS",
-  "NODE_ENV",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "E2E_AUTH_SECRET",
-  "E2E_AUTH_ALLOWED_SUPABASE_REFS",
-] as const;
-const savedEnv = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
 let cookie = "";
 
 beforeEach(async () => {
-  Object.assign(process.env, {
-    E2E_AUTH_BYPASS: "true",
-    NODE_ENV: "development",
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    E2E_AUTH_SECRET: "request-scope-acceptance-secret",
-    E2E_AUTH_ALLOWED_SUPABASE_REFS: "example",
-  });
-  cookie = `${E2E_AUTH_COOKIE_NAME}=${await createE2EAuthCookieValue({
-    userId: USER,
-    role: "staff",
-    tenantId: DEMO,
-    memberships: [IN_DEMO, IN_SECOND],
-  })}`;
+  vi.stubGlobal("fetch", unexpectedRequest);
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", "request-scope-acceptance-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
+  cookie = `${e2eAuthCookieNamesToRead(null)[0]}=${await createE2EAuthCookieValue(
+    {
+      userId: USER,
+      role: "staff",
+      tenantId: DEMO,
+      memberships: [IN_DEMO, IN_SECOND],
+    },
+  )}`;
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+
+  vi.unstubAllEnvs();
+
+  if (unexpectedRequest.mock.calls.length > 0) {
+    throw new Error("Non-fixture request while resolving the funds scope");
   }
 });
 
 /** The admin app's API, as the proxy hands it a request: role class set. */
 async function serve(path: string, headers: HeadersInit = {}) {
   const { getAuthContext } = await import("../../../../packages/auth/context");
+
   const request = new Request(`http://localhost:3030${path}`, {
     headers: {
       ...Object.fromEntries(new Headers(headers)),
@@ -106,7 +88,9 @@ async function serve(path: string, headers: HeadersInit = {}) {
       "x-asym-role-class": "staff",
     },
   });
+
   const auth = await getAuthContext(request);
+
   return {
     isAuthenticated: auth.isAuthenticated,
     tenantId: auth.tenantId,
@@ -121,11 +105,17 @@ async function loadDocument(
 ) {
   cleanup();
   vi.resetModules();
-  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) =>
-    Response.json(await serve(path, init.headers)),
-  );
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path !== "/api/admin/funds" || (init.method ?? "GET") !== "GET") {
+      return await unexpectedRequest();
+    }
+
+    return Response.json(await serve(path, init.headers));
+  });
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   // A scope is valid only inside its segment (council round 1, A8 and SB2), so
   // the page is at an address in it, as a signed-in page is.
   window.history.replaceState(
@@ -133,6 +123,7 @@ async function loadDocument(
     "",
     scope ? `/${scope.tenantId}/care/directory` : "/",
   );
+
   if (scope) {
     render(
       createElement(
@@ -148,7 +139,8 @@ async function loadDocument(
       ),
     );
   }
-  return import("../../../../packages/database/own-api");
+
+  return await import("../../../../packages/database/own-api");
 }
 
 describe("a person in two organizations calls the app's own API", () => {
@@ -161,7 +153,9 @@ describe("a person in two organizations calls the app's own API", () => {
       assignmentId: row.id,
     });
 
-    const resolved = await (await ownApiFetch("/api/admin/funds")).json();
+    const resolved: unknown = await (
+      await ownApiFetch("/api/admin/funds")
+    ).json();
 
     expect(resolved).toEqual({
       isAuthenticated: true,
@@ -174,7 +168,9 @@ describe("a person in two organizations calls the app's own API", () => {
   it("is refused from a document with no scope, because the resolver never guesses", async () => {
     const { ownApiFetch } = await loadDocument(null);
 
-    const resolved = await (await ownApiFetch("/api/admin/funds")).json();
+    const resolved: unknown = await (
+      await ownApiFetch("/api/admin/funds")
+    ).json();
 
     expect(resolved).toMatchObject({
       isAuthenticated: false,

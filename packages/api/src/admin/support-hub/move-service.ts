@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import type { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonArray } from "@asym/database/types";
+import type { TablesUpdate } from "@asym/database/types";
+import { z } from "zod";
+
 import { appendSupportAudit } from "./audit";
 import { acquireWorkClaim, releaseWorkClaim } from "../../workflows/claims";
-
-import type { getAdminClient } from "@asym/database/supabase/admin";
 
 type MoveClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -17,20 +20,12 @@ const REASON_MAX = 500;
  */
 export function validateMoveReason(reason: string): string | null {
   const trimmed = reason.trim();
+
   if (trimmed.length < REASON_MIN || trimmed.length > REASON_MAX) {
     return null;
   }
-  return trimmed;
-}
 
-interface ConversationMoveRow {
-  id: string;
-  tenant_id: string;
-  inbox_id: string;
-  status: string;
-  assignee_agent_id: string | null;
-  snoozed_until: string | null;
-  priority: string;
+  return trimmed;
 }
 
 export type MoveFailureCode =
@@ -110,6 +105,7 @@ export async function moveSupportConversation(
   input: MoveConversationInput,
 ): Promise<MoveConversationResult> {
   const reason = validateMoveReason(input.reason);
+
   if (!reason) {
     return failure(input.conversationId, "reason_invalid");
   }
@@ -127,7 +123,7 @@ export async function moveSupportConversation(
     return failure(input.conversationId, "conversation_not_found");
   }
 
-  const conversation = conversationRow as ConversationMoveRow;
+  const conversation = conversationRow;
 
   if (!input.destinationValidated) {
     const { data: destination, error: destinationError } = await client
@@ -156,6 +152,7 @@ export async function moveSupportConversation(
   // the destination queue (active agent in the owning tenant); otherwise the
   // conversation arrives unassigned with no automatic round-robin.
   let assigneeCleared = false;
+
   if (conversation.assignee_agent_id) {
     const { data: agent, error: agentError } = await client
       .from("support_agents")
@@ -164,13 +161,17 @@ export async function moveSupportConversation(
       .eq("id", conversation.assignee_agent_id)
       .maybeSingle();
 
-    if (agentError) return failure(input.conversationId, "move_failed");
-    assigneeCleared = !agent || agent.is_active === false;
+    if (agentError) {
+      return failure(input.conversationId, "move_failed");
+    }
+
+    assigneeCleared = !agent || !agent.is_active;
   }
 
-  const patch: Record<string, unknown> = {
+  const patch: TablesUpdate<"support_conversations"> = {
     inbox_id: input.destinationInboxId,
   };
+
   if (assigneeCleared) {
     patch.assignee_agent_id = null;
   }
@@ -186,6 +187,7 @@ export async function moveSupportConversation(
   }
 
   const movedAt = new Date().toISOString();
+
   const sharedMetadata = {
     movedItemId: input.conversationId,
     sourceInboxId: conversation.inbox_id,
@@ -258,6 +260,22 @@ export interface BulkMoveItemResult {
   message?: string;
 }
 
+const bulkMoveItemResultSchema: z.ZodType<BulkMoveItemResult> = z.object({
+  conversationId: z.string(),
+  status: z.enum(["moved", "failed", "skipped_claimed"]),
+  code: z
+    .enum([
+      "reason_invalid",
+      "conversation_not_found",
+      "destination_not_found",
+      "same_inbox",
+      "resolved_confirmation_required",
+      "move_failed",
+    ])
+    .optional(),
+  message: z.string().optional(),
+});
+
 export interface BulkMoveResult {
   batchOperationId: string;
   status: "completed" | "partial";
@@ -280,6 +298,7 @@ export async function bulkMoveSupportConversations(
   options: { batchOperationId?: string; isRetry?: boolean } = {},
 ): Promise<BulkMoveResult> {
   const reason = validateMoveReason(input.reason);
+
   if (!reason) {
     return {
       batchOperationId: options.batchOperationId ?? randomUUID(),
@@ -305,6 +324,7 @@ export async function bulkMoveSupportConversations(
     .eq("tenant_id", input.tenantId)
     .eq("id", input.destinationInboxId)
     .maybeSingle();
+
   const destinationMissing = Boolean(destinationError) || !destination;
 
   if (destinationMissing) {
@@ -400,7 +420,7 @@ export async function bulkMoveSupportConversations(
           destination_inbox_id: input.destinationInboxId,
           reason,
           created_by_profile_id: input.actorProfileId,
-          items,
+          items: toJsonArray(items),
           status: failed === 0 ? "completed" : "partial",
           retry_of: null,
         },
@@ -456,10 +476,21 @@ export async function retryFailedBulkMove(
     return { status: "nothing_to_retry" };
   }
 
-  const previousItems = (batchRow.items ?? []) as BulkMoveItemResult[];
-  const failedIds = previousItems
-    .filter((item) => item.status !== "moved")
-    .map((item) => item.conversationId);
+  const parsedItems = z
+    .array(bulkMoveItemResultSchema)
+    .safeParse(batchRow.items);
+
+  const previousItems: BulkMoveItemResult[] = parsedItems.success
+    ? parsedItems.data
+    : [];
+
+  const failedIds: string[] = [];
+
+  for (const item of previousItems) {
+    if (item.status !== "moved") {
+      failedIds.push(item.conversationId);
+    }
+  }
 
   if (failedIds.length === 0) {
     return { status: "nothing_to_retry" };
@@ -481,10 +512,10 @@ export async function retryFailedBulkMove(
       {
         tenantId: input.tenantId,
         conversationIds: failedIds,
-        destinationInboxId: String(batchRow.destination_inbox_id),
+        destinationInboxId: batchRow.destination_inbox_id,
         // Bulk Move Retry Reason Reuse: no new reason; the retry audit links
         // back to the original batch via batchOperationId + isRetry.
-        reason: String(batchRow.reason),
+        reason: batchRow.reason,
         actorProfileId: input.actorProfileId,
         confirmResolved: input.confirmResolved ?? false,
       },
@@ -493,18 +524,23 @@ export async function retryFailedBulkMove(
 
     // Merge: items moved earlier stay moved; retried items take new results.
     const mergedItems = previousItems.map((item) => {
-      if (item.status === "moved") return item;
+      if (item.status === "moved") {
+        return item;
+      }
+
       const retried = retryResult.items.find(
         (candidate) => candidate.conversationId === item.conversationId,
       );
+
       return retried ?? item;
     });
+
     const failed = mergedItems.filter((item) => item.status !== "moved").length;
 
     await client
       .from("support_bulk_move_operations")
       .update({
-        items: mergedItems,
+        items: toJsonArray(mergedItems),
         status: failed === 0 ? "completed" : "partial",
       })
       .eq("tenant_id", input.tenantId)

@@ -9,6 +9,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 
 import { useDataGridPanelShowsCards } from "./data-grid-panel-layout";
+import { isText } from "../../lib/guards";
 
 type DataGridSort = { id: string; desc: boolean };
 
@@ -18,6 +19,7 @@ export function dataGridSortValue(
   fallback: string,
 ): string {
   const primary = sorting[0];
+
   return primary ? `${primary.id}:${primary.desc ? "desc" : "asc"}` : fallback;
 }
 
@@ -32,7 +34,7 @@ export function dataGridSortValue(
 export function DataGridSortSelect({
   label,
   options,
-  extraOptions = {},
+  extraOptions,
   fallback,
   sorting,
   onSortingChange,
@@ -47,18 +49,29 @@ export function DataGridSortSelect({
   whenCards?: boolean;
 }) {
   const showsCards = useDataGridPanelShowsCards();
-  if (whenCards && !showsCards) return null;
+
+  if (whenCards && !showsCards) {
+    return null;
+  }
+
   const value = dataGridSortValue(sorting, fallback);
-  const extraLabel = options[value] ? null : extraOptions[value];
+  const extraLabel = options[value] ? null : extraOptions?.[value];
   const items = extraLabel ? { [value]: extraLabel, ...options } : options;
+
   return (
     <Select
       items={items}
       value={value}
       onValueChange={(next) => {
-        if (typeof next !== "string") return;
+        if (!isText(next)) {
+          return;
+        }
+
         const [id, direction] = next.split(":");
-        if (id) onSortingChange([{ id, desc: direction === "desc" }]);
+
+        if (id) {
+          onSortingChange([{ id, desc: direction === "desc" }]);
+        }
       }}
     >
       <SelectTrigger size="sm" aria-label={label}>

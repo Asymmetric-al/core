@@ -1,14 +1,25 @@
 export { DataTable } from "./data-table";
+
 export { DataTableResponsive } from "./data-table-responsive";
+
 export { DataTableColumnHeader } from "./data-table-column-header";
+
 export { DataTablePagination } from "./data-table-pagination";
+
 export { DataTableToolbar } from "./data-table-toolbar";
+
 export { DataTableToolbarResponsive } from "./data-table-toolbar-responsive";
+
 export { DataTableViewOptions } from "./data-table-view-options";
+
 export { DataTableFacetedFilter } from "./data-table-faceted-filter";
+
 export { DataTableActionBar } from "./data-table-action-bar";
+
 export { DataTableFloatingBar } from "./data-table-floating-bar";
+
 export { DataTableCardView, DataTableMobileView } from "./data-table-card-view";
+
 export {
   DataTableSkeleton,
   DataTableLoadingOverlay,
@@ -27,7 +38,6 @@ export {
   resolveVirtualizationConfig,
   getVirtualPadding,
   DEFAULT_VIRTUALIZATION_DEFAULTS,
-  useDataTableState,
   useDataTableStateCore,
   useDataTableStateWithUrl,
   getDefaultDataTableRowId,
@@ -70,7 +80,6 @@ export type {
   DataTableFilterField,
   DataTableAdvancedFilterField,
   DataTableRowMutationAction,
-  DataTableRowAction,
   DataTableInteractiveRowAction,
   VirtualizationConfig,
   DataTableConfig,

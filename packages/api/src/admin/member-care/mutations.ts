@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -81,7 +82,22 @@ export const manualAttentionSchema = z.object({
   manualAttention: z.boolean(),
 });
 
-const MEMBER_CARE_ACTIVITY_TYPE_TO_DB = {
+type MemberCareActivityTypeInput = z.infer<typeof activitySchema>["type"];
+
+type MemberCareDbActivityType =
+  | "video_call"
+  | "in_person_visit"
+  | "check_in"
+  | "pastoral_note"
+  | "care_plan_update"
+  | "crisis_intervention"
+  | "birthday"
+  | "prayer_request";
+
+const MEMBER_CARE_ACTIVITY_TYPE_TO_DB: Record<
+  MemberCareActivityTypeInput,
+  MemberCareDbActivityType
+> = {
   "Video Call": "video_call",
   "In-Person Visit": "in_person_visit",
   "Check-in": "check_in",
@@ -90,19 +106,20 @@ const MEMBER_CARE_ACTIVITY_TYPE_TO_DB = {
   "Crisis Intervention": "crisis_intervention",
   Birthday: "birthday",
   "Prayer Request": "prayer_request",
-} as const;
-
-type MemberCareUiActivityType = keyof typeof MEMBER_CARE_ACTIVITY_TYPE_TO_DB;
-type MemberCareDbActivityType =
-  (typeof MEMBER_CARE_ACTIVITY_TYPE_TO_DB)[MemberCareUiActivityType];
+  video_call: "video_call",
+  in_person_visit: "in_person_visit",
+  check_in: "check_in",
+  pastoral_note: "pastoral_note",
+  care_plan_update: "care_plan_update",
+  crisis_intervention: "crisis_intervention",
+  birthday: "birthday",
+  prayer_request: "prayer_request",
+};
 
 function toDbActivityType(
-  value: z.infer<typeof activitySchema.shape.type>,
+  value: MemberCareActivityTypeInput,
 ): MemberCareDbActivityType {
-  return (
-    MEMBER_CARE_ACTIVITY_TYPE_TO_DB[value as MemberCareUiActivityType] ??
-    (value as MemberCareDbActivityType)
-  );
+  return MEMBER_CARE_ACTIVITY_TYPE_TO_DB[value];
 }
 
 const PG_UUID_REGEX =
@@ -112,8 +129,15 @@ const careCommandResultSchema = z.object({
   id: z.string().regex(PG_UUID_REGEX),
 });
 
-function parseCareCommandResult(data: unknown): { id: string } {
+interface CareCommandRow {
+  id: string;
+}
+
+function parseCareCommandResult(
+  data: CareCommandRow | CareCommandRow[] | null,
+): { id: string } {
   const row = Array.isArray(data) ? data[0] : data;
+
   return careCommandResultSchema.parse(row);
 }
 
@@ -121,20 +145,24 @@ function createCareCommandError(
   error: { code?: string } | null | undefined,
   fallbackMessage: string,
 ): Error & { code?: string } {
-  const err = new Error(fallbackMessage) as Error & { code?: string };
-  if (typeof error?.code === "string") {
+  const err: Error & { code?: string } = new Error(fallbackMessage);
+
+  if (error?.code !== undefined) {
     err.code = error.code;
   }
+
   return err;
 }
 
 export type CreateCareThreadPostInput = z.infer<typeof threadPostSchema>;
+
 export async function createCareThreadPost(
   sessionClient: RequestSessionClient,
   _tenantId: string,
   input: CreateCareThreadPostInput,
 ) {
   const payload = threadPostSchema.parse(input);
+
   const { data, error } = await sessionClient.rpc("create_care_thread_post", {
     p_personnel_id: payload.personnelId,
     p_content: payload.content,
@@ -148,12 +176,14 @@ export async function createCareThreadPost(
 }
 
 export type CreateCarePrivateNoteInput = z.infer<typeof privateNoteSchema>;
+
 export async function createCarePrivateNote(
   sessionClient: RequestSessionClient,
   _tenantId: string,
   input: CreateCarePrivateNoteInput,
 ) {
   const payload = privateNoteSchema.parse(input);
+
   const { data, error } = await sessionClient.rpc("create_care_private_note", {
     p_personnel_id: payload.personnelId,
     p_content: payload.content,
@@ -167,19 +197,24 @@ export async function createCarePrivateNote(
 }
 
 export type UpsertCareGoalInput = z.infer<typeof careGoalSchema>;
+
 export async function upsertCareGoal(
   sessionClient: RequestSessionClient,
   _tenantId: string,
   input: UpsertCareGoalInput,
 ) {
   const payload = careGoalSchema.parse(input);
-  const { data, error } = await sessionClient.rpc("upsert_care_goal", {
-    p_personnel_id: payload.personnelId,
-    p_title: payload.title,
-    p_status: payload.status,
-    p_target_date: payload.targetDate || null,
-    p_goal_id: payload.id ?? null,
-  });
+
+  const { data, error } = await sessionClient.rpc(
+    "upsert_care_goal",
+    rpcArgs("upsert_care_goal", {
+      p_personnel_id: payload.personnelId,
+      p_title: payload.title,
+      p_status: payload.status,
+      p_target_date: payload.targetDate || null,
+      p_goal_id: payload.id ?? null,
+    }),
+  );
 
   if (error) {
     throw createCareCommandError(error, "Failed to upsert care goal.");
@@ -189,12 +224,14 @@ export async function upsertCareGoal(
 }
 
 export type LogCareActivityInput = z.infer<typeof activitySchema>;
+
 export async function logCareActivity(
   sessionClient: RequestSessionClient,
   _tenantId: string,
   input: LogCareActivityInput,
 ) {
   const payload = activitySchema.parse(input);
+
   const { data, error } = await sessionClient.rpc("log_care_activity", {
     p_personnel_id: payload.personnelId,
     p_type: toDbActivityType(payload.type),
@@ -209,19 +246,24 @@ export async function logCareActivity(
 }
 
 export type UpsertCareRequirementInput = z.infer<typeof careRequirementSchema>;
+
 export async function upsertCareRequirement(
   sessionClient: RequestSessionClient,
   _tenantId: string,
   input: UpsertCareRequirementInput,
 ) {
   const payload = careRequirementSchema.parse(input);
-  const { data, error } = await sessionClient.rpc("upsert_care_requirement", {
-    p_personnel_id: payload.personnelId,
-    p_activity_type: toDbActivityType(payload.activityType),
-    p_interval_days: payload.intervalDays,
-    p_notes: payload.notes ?? null,
-    p_requirement_id: payload.id ?? null,
-  });
+
+  const { data, error } = await sessionClient.rpc(
+    "upsert_care_requirement",
+    rpcArgs("upsert_care_requirement", {
+      p_personnel_id: payload.personnelId,
+      p_activity_type: toDbActivityType(payload.activityType),
+      p_interval_days: payload.intervalDays,
+      p_notes: payload.notes ?? null,
+      p_requirement_id: payload.id ?? null,
+    }),
+  );
 
   if (error) {
     throw createCareCommandError(error, "Failed to upsert care requirement.");
@@ -231,12 +273,14 @@ export async function upsertCareRequirement(
 }
 
 export type SetManualAttentionInput = z.infer<typeof manualAttentionSchema>;
+
 export async function setManualAttentionFlag(
   sessionClient: RequestSessionClient,
   _tenantId: string,
   input: SetManualAttentionInput,
 ) {
   const payload = manualAttentionSchema.parse(input);
+
   const { data, error } = await sessionClient.rpc("set_manual_attention_flag", {
     p_personnel_id: payload.personnelId,
     p_manual_attention: payload.manualAttention,

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, test, vi } from "vitest";
 
 import {
   PROJECT_REF as ref,
@@ -12,6 +12,7 @@ import {
   noSleep,
   oneRoute,
   silent,
+  urlOf,
 } from "./support/vercel-release-fixtures";
 import {
   PRODUCTION_HOSTS,
@@ -38,7 +39,12 @@ const COULD_NOT_REACH =
 
 type Answer = { status: number; body: unknown };
 
-const asFetch = (fake: unknown) => fake as typeof fetch;
+const projectIdOf = (app: string) => {
+  const project = EXPECTED_PROJECTS.find((candidate) => candidate.key === app);
+  assert.isDefined(project, app);
+
+  return project.projectId;
+};
 
 const notFoundPage = () =>
   new Response("<!DOCTYPE html><html><body>Not found</body></html>", {
@@ -46,21 +52,26 @@ const notFoundPage = () =>
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 
-const json = ({ status, body }: Answer) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+const json = ({ status, body }: Answer) => Response.json(body, { status });
 
 function answersAt(answers: Record<string, Answer | Answer[]>) {
   const seen = new Map<string, number>();
+
   return vi.fn(async (input: URL | RequestInfo, _init?: RequestInit) => {
-    const url = String(input);
+    const url = urlOf(input);
     const answer = answers[url];
-    if (answer === undefined) return notFoundPage();
-    if (!Array.isArray(answer)) return json(answer);
+
+    if (answer === undefined) {
+      return notFoundPage();
+    }
+
+    if (!Array.isArray(answer)) {
+      return json(answer);
+    }
+
     const index = seen.get(url) ?? 0;
     seen.set(url, index + 1);
+
     return json(answer[Math.min(index, answer.length - 1)]);
   });
 }
@@ -70,16 +81,23 @@ function vercelThen(
   deployments: ReturnType<typeof answersAt>,
 ) {
   return vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
-    const url = new URL(String(input));
-    if (url.host !== "api.vercel.com") return deployments(input, init);
+    const url = new URL(urlOf(input));
+
+    if (url.host !== "api.vercel.com") {
+      return await deployments(input, init);
+    }
+
+    const sent = await new Response(init?.body).text();
+
     const body = await call(
       `${url.pathname}${url.search}`,
       init?.method ?? "GET",
-      init?.body ? JSON.parse(String(init.body)) : undefined,
+      sent === "" ? undefined : JSON.parse(sent),
     );
+
     return body instanceof Response
       ? body
-      : new Response(JSON.stringify(body), { status: 200 });
+      : Response.json(body, { status: 200 });
   });
 }
 
@@ -89,11 +107,12 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       async (_input: URL | RequestInfo, _init?: RequestInit) =>
         new Response(null, { status: 200 }),
     );
+
     await runCli(["register-jobs"], RELEASE_PROOF_ENV, silent, {
-      request: asFetch(request),
+      request,
     });
     expect(
-      request.mock.calls.map(([input, init]) => [String(input), init?.method]),
+      request.mock.calls.map(([input, init]) => [urlOf(input), init?.method]),
     ).toEqual([["https://admin.asymmetric.al/api/inngest", "PUT"]]);
   });
 
@@ -102,11 +121,14 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       async (_input: URL | RequestInfo, _init?: RequestInit) =>
         new Response(null, { status: 200 }),
     );
+
     await runCli(["register-jobs"], RELEASE_PROOF_ENV, silent, {
-      request: asFetch(request),
+      request,
     });
-    const [[input, init]] = request.mock.calls;
-    expect(new URL(String(input)).search).toBe("");
+    const [first] = request.mock.calls;
+    assert.isDefined(first);
+    const [input, init] = first;
+    expect(new URL(urlOf(input)).search).toBe("");
     expect(init?.headers).toEqual({
       "x-vercel-protection-bypass": "made-up-admin-proof",
     });
@@ -115,7 +137,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
   it("register-jobs without the admin bypass secret stops before any request, naming the variable and no value", async () => {
     const request = vi.fn();
     await expect(
-      runCli(["register-jobs"], {}, silent, { request: asFetch(request) }),
+      runCli(["register-jobs"], {}, silent, { request }),
     ).rejects.toThrow(
       "The job-function registration needs VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET; nothing was sent.",
     );
@@ -123,15 +145,17 @@ describe("runCli hands its request and sleep to every step that calls out", () =
   });
 
   it("release.yml gives the register step the admin bypass secret, and no other secret", () => {
-    const workflow = readFileSync(".github/workflows/release.yml", "utf8");
+    const workflow = readFileSync(".github/workflows/release.yml", "utf-8");
+
     const step = workflow.slice(
       workflow.indexOf("- name: Register job functions"),
       workflow.indexOf(
         "run: node scripts/release/vercel-release.mjs register-jobs",
       ),
     );
+
     expect(step).toContain(
-      "VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET }}",
+      `VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: \${{ secrets.VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET }}`,
     );
     expect(step.match(/\$\{\{ secrets\./g)).toHaveLength(1);
   });
@@ -144,22 +168,27 @@ describe("runCli hands its request and sleep to every step that calls out", () =
         ["check", "--app", "donor", "--url", "https://d-1.vercel.app"],
         {},
         silent,
-        { request: asFetch(request), sleep },
+        { request, sleep },
       ),
     ).rejects.toThrow(
       "The migration health check did not pass: the health route could not be reached; not promoted.",
     );
-    expect(request.mock.calls.map(([input]) => String(input))).toEqual(
-      Array(6).fill("https://d-1.vercel.app/api/health/migrations"),
+    expect(request.mock.calls.map(([input]) => urlOf(input))).toEqual(
+      Array.from(
+        { length: 6 },
+        () => "https://d-1.vercel.app/api/health/migrations",
+      ),
     );
     expect(sleep).toHaveBeenCalledTimes(5);
   });
 
   it("deploy calls Vercel and checks the staged and live deployments with the given request and sleep", async () => {
     const { call, calls } = fakeVercel();
+
     const identified = healthy({
       release: { commit: sha, deploymentId: "dpl_1" },
     });
+
     const health = answersAt({
       "https://admin-1.vercel.app/api/health/migrations": [
         { status: 503, body: { status: "error" } },
@@ -167,6 +196,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       ],
       "https://admin.asymmetric.al/api/health/migrations": identified,
     });
+
     const request = vercelThen(call, health);
     const sleep = vi.fn(noSleep);
     await runCli(
@@ -179,16 +209,16 @@ describe("runCli hands its request and sleep to every step that calls out", () =
         VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "bypass",
       },
       silent,
-      { request: asFetch(request), sleep, routes: oneRoute },
+      { request, sleep, routes: oneRoute },
     );
-    expect(health.mock.calls.map(([input]) => String(input))).toEqual([
+    expect(health.mock.calls.map(([input]) => urlOf(input))).toEqual([
       "https://admin-1.vercel.app/api/health/migrations",
       "https://admin-1.vercel.app/api/health/migrations",
       "https://admin-1.vercel.app/api/probe-fixture",
       `https://${PRODUCTION_HOSTS.admin}/api/health/migrations`,
     ]);
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(1);
-    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -205,13 +235,15 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       await runCli(
         ["preflight"],
         { VERCEL_TOKEN: "token-fixture", ...switchEnv },
-        (line: string) => logs.push(line),
-        { request: asFetch(request) },
+        (line: string) => {
+          logs.push(line);
+        },
+        { request },
       );
       expect(
         request.mock.calls.map(([input, init]) => [
           init?.method,
-          String(input),
+          urlOf(input),
           init?.redirect,
           init?.headers,
           init?.body,
@@ -219,9 +251,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       ).toEqual(
         ["admin", "donor", "missionary"].map((app) => [
           "GET",
-          `https://api.vercel.com/v9/projects/${
-            EXPECTED_PROJECTS.find((project) => project.key === app)!.projectId
-          }?teamId=${TEAM}`,
+          `https://api.vercel.com/v9/projects/${projectIdOf(app)}?teamId=${TEAM}`,
           "error",
           {
             Authorization: "Bearer token-fixture",
@@ -239,7 +269,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
 });
 
 const urlsOf = (request: ReturnType<typeof answersAt>) =>
-  request.mock.calls.map(([input]) => String(input));
+  request.mock.calls.map(([input]) => urlOf(input));
 
 const checkArgs = (app: string, url: string) => [
   "check",
@@ -265,17 +295,21 @@ describe("check reads the migration health route under the prefix its environmen
     "with CORE_SERVE_UNDER_PATHS=1, %s requests exactly the prefixed route with its bypass header and passes",
     async (app, secretName, healthUrl) => {
       const origin = new URL(healthUrl).origin;
+
       const request = answersAt({
         [healthUrl]: healthy({
           release: { commit: sha, serveUnderPaths: true },
         }),
       });
+
       const logs: string[] = [];
       await runCli(
         checkArgs(app, origin),
         { CORE_SERVE_UNDER_PATHS: "1", [secretName]: "b" },
-        (line: string) => logs.push(line),
-        { request: asFetch(request), sleep: noSleep },
+        (line: string) => {
+          logs.push(line);
+        },
+        { request, sleep: noSleep },
       );
       expect(urlsOf(request)).toEqual([healthUrl]);
       expect(urlsOf(request)).not.toContain(`${origin}/api/health/migrations`);
@@ -292,9 +326,11 @@ describe("check reads the migration health route under the prefix its environmen
 
   it("with CORE_SERVE_UNDER_PATHS=1, donor still reads the root", async () => {
     const healthUrl = "https://d-1.vercel.app/api/health/migrations";
+
     const request = answersAt({
       [healthUrl]: healthy({ release: { commit: sha, serveUnderPaths: true } }),
     });
+
     await runCli(
       checkArgs("donor", "https://d-1.vercel.app"),
       {
@@ -302,7 +338,7 @@ describe("check reads the migration health route under the prefix its environmen
         VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "b",
       },
       silent,
-      { request: asFetch(request), sleep: noSleep },
+      { request, sleep: noSleep },
     );
     expect(urlsOf(request)).toEqual([healthUrl]);
   });
@@ -321,7 +357,7 @@ describe("check reads the migration health route under the prefix its environmen
           checkArgs(app, `https://${app}-1.vercel.app`),
           { ...switchEnv },
           silent,
-          { request: asFetch(request), sleep: noSleep },
+          { request, sleep: noSleep },
         );
         expect(urlsOf(request), app).toEqual([healthUrl]);
       }
@@ -339,11 +375,12 @@ describe("check reads the migration health route under the prefix its environmen
           release: { commit: sha, serveUnderPaths: value === "1" },
         }),
       });
+
       await runCli(
         checkArgs("admin", "https://a-1.vercel.app/x/y?z=1"),
         { CORE_SERVE_UNDER_PATHS: value },
         silent,
-        { request: asFetch(request), sleep: noSleep },
+        { request, sleep: noSleep },
       );
       expect(urlsOf(request)).toEqual([healthUrl]);
     },
@@ -361,7 +398,7 @@ describe("check reads the migration health route under the prefix its environmen
           checkArgs("admin", "https://a-1.vercel.app"),
           { CORE_SERVE_UNDER_PATHS: value },
           silent,
-          { request: asFetch(request), sleep: noSleep },
+          { request, sleep: noSleep },
         ),
       ).rejects.toThrow(message);
       expect(request).not.toHaveBeenCalled();
@@ -377,20 +414,27 @@ describe("a wrong statement of the mode fails closed for the two dashboards", ()
     "stated on while %s answers only at the root: the check stops and names no success",
     async (app, prefix) => {
       const origin = `https://${app}-1.vercel.app`;
+
       const request = answersAt({
         [`${origin}/api/health/migrations`]: healthy(),
       });
+
       const logs: string[] = [];
       await expect(
         runCli(
           checkArgs(app, origin),
           { CORE_SERVE_UNDER_PATHS: "1" },
-          (line: string) => logs.push(line),
-          { request: asFetch(request), sleep: noSleep },
+          (line: string) => {
+            logs.push(line);
+          },
+          { request, sleep: noSleep },
         ),
       ).rejects.toThrow(COULD_NOT_REACH);
       expect(urlsOf(request)).toEqual(
-        Array(6).fill(`${origin}${prefix}/api/health/migrations`),
+        Array.from(
+          { length: 6 },
+          () => `${origin}${prefix}/api/health/migrations`,
+        ),
       );
       expect(logs).toEqual([]);
     },
@@ -403,18 +447,27 @@ describe("a wrong statement of the mode fails closed for the two dashboards", ()
     "stated off while %s answers only under its prefix: the check stops and names no success",
     async (app, prefix) => {
       const origin = `https://${app}-1.vercel.app`;
+
       const request = answersAt({
         [`${origin}${prefix}/api/health/migrations`]: healthy(),
       });
+
       const logs: string[] = [];
       await expect(
-        runCli(checkArgs(app, origin), {}, (line: string) => logs.push(line), {
-          request: asFetch(request),
-          sleep: noSleep,
-        }),
+        runCli(
+          checkArgs(app, origin),
+          {},
+          (line: string) => {
+            logs.push(line);
+          },
+          {
+            request,
+            sleep: noSleep,
+          },
+        ),
       ).rejects.toThrow(COULD_NOT_REACH);
       expect(urlsOf(request)).toEqual(
-        Array(6).fill(`${origin}/api/health/migrations`),
+        Array.from({ length: 6 }, () => `${origin}/api/health/migrations`),
       );
       expect(logs).toEqual([]);
     },
@@ -431,12 +484,13 @@ describe("production release selection and registration under paths", () => {
           [step],
           { RELEASE_SHA: sha, CORE_SERVE_UNDER_PATHS: "true" },
           silent,
-          { request: asFetch(request) },
+          { request },
         ),
       ).rejects.toThrow("Invalid CORE_SERVE_UNDER_PATHS");
       expect(request).not.toHaveBeenCalled();
     },
   );
+
   it("registers on the admin project under its prefix", async () => {
     const url = "https://admin.asymmetric.al/admin/api/inngest";
     const request = answersAt({ [url]: { status: 200, body: {} } });
@@ -444,25 +498,26 @@ describe("production release selection and registration under paths", () => {
       ["register-jobs"],
       { CORE_SERVE_UNDER_PATHS: "1", ...RELEASE_PROOF_ENV },
       silent,
-      { request: asFetch(request) },
+      { request },
     );
     expect(urlsOf(request)).toEqual([url]);
     expect(request.mock.calls[0][1]?.method).toBe("PUT");
   });
+
   it.each(["preflight", "deploy"])(
     "%s without a token still stops on the token when the switch is unset",
     async (step) => {
       const request = answersAt({});
-      await expect(
-        runCli([step], {}, silent, { request: asFetch(request) }),
-      ).rejects.toThrow("VERCEL_TOKEN is not set.");
+      await expect(runCli([step], {}, silent, { request })).rejects.toThrow(
+        "VERCEL_TOKEN is not set.",
+      );
       expect(request).not.toHaveBeenCalled();
     },
   );
 });
 
 describe("with the switch off the production steps read today's addresses", () => {
-  const OFF: Array<[string, Record<string, string>]> = [
+  const OFF: [string, Record<string, string>][] = [
     ["unset", {}],
     ["empty", { CORE_SERVE_UNDER_PATHS: "" }],
     ["0", { CORE_SERVE_UNDER_PATHS: "0" }],
@@ -473,16 +528,17 @@ describe("with the switch off the production steps read today's addresses", () =
     async (_label, switchEnv) => {
       const request = vi.fn(
         async (_input: URL | RequestInfo, _init?: RequestInit) =>
-          new Response(
-            JSON.stringify({ observability: { release: { commit: sha } } }),
+          Response.json(
+            { observability: { release: { commit: sha } } },
             { status: 200 },
           ),
       );
+
       await runCli(["plan"], { RELEASE_SHA: sha, ...switchEnv }, silent, {
-        request: asFetch(request),
+        request,
         listChangedFiles: () => [],
       });
-      expect(request.mock.calls.map(([input]) => String(input))).toEqual([
+      expect(request.mock.calls.map(([input]) => urlOf(input))).toEqual([
         "https://admin.asymmetric.al/api/health",
         "https://donor.asymmetric.al/api/health",
         "https://missionary.asymmetric.al/api/health",
@@ -494,20 +550,23 @@ describe("with the switch off the production steps read today's addresses", () =
     "deployRelease checks the staged and the live deployment at the root (switch %s)",
     async (_label, switchEnv) => {
       const { call } = fakeVercel();
+
       const identified = healthy({
         release: { commit: sha, deploymentId: "dpl_1" },
       });
+
       const request = answersAt({
         "https://admin-1.vercel.app/api/health/migrations": identified,
         "https://admin.asymmetric.al/api/health/migrations": identified,
       });
+
       await deployRelease({
         apps: ["admin"],
         sha,
         projectRef: ref,
         env: { ...switchEnv },
         call,
-        request: asFetch(request),
+        request,
         sleep: noSleep,
         log: silent,
         routes: oneRoute,
@@ -527,17 +586,15 @@ describe("with the switch off the production steps read today's addresses", () =
         async (_input: URL | RequestInfo, _init?: RequestInit) =>
           new Response(null, { status: 200 }),
       );
+
       await runCli(
         ["register-jobs"],
         { ...switchEnv, ...RELEASE_PROOF_ENV },
         silent,
-        { request: asFetch(request) },
+        { request },
       );
       expect(
-        request.mock.calls.map(([input, init]) => [
-          init?.method,
-          String(input),
-        ]),
+        request.mock.calls.map(([input, init]) => [init?.method, urlOf(input)]),
       ).toEqual([["PUT", "https://admin.asymmetric.al/api/inngest"]]);
     },
   );
@@ -548,10 +605,11 @@ describe("each caller puts the prefix it is given between the host and the path"
     const request = answersAt({
       "https://m-1.vercel.app/missionary/api/health/migrations": healthy(),
     });
+
     await checkDeploymentHealth({
       url: "https://m-1.vercel.app/elsewhere",
       pathPrefix: "/missionary",
-      request: asFetch(request),
+      request,
       sleep: noSleep,
       attempts: 1,
     });
@@ -566,13 +624,14 @@ describe("each caller puts the prefix it is given between the host and the path"
         release: { commit: sha, deploymentId: "dpl_1" },
       }),
     });
+
     await verifyLive({
       app: "admin",
       sha,
       projectRef: ref,
       deploymentId: "dpl_1",
       pathPrefix: "/admin",
-      request: asFetch(request),
+      request,
       sleep: noSleep,
       attempts: 1,
     });
@@ -584,19 +643,20 @@ describe("each caller puts the prefix it is given between the host and the path"
   it("readLiveCommit reads <host><prefix>/api/health, and a miss there is only 'live commit unknown'", async () => {
     const answered = vi.fn(
       async (_input: URL | RequestInfo, _init?: RequestInit) =>
-        new Response(
-          JSON.stringify({ observability: { release: { commit: sha } } }),
+        Response.json(
+          { observability: { release: { commit: sha } } },
           { status: 200 },
         ),
     );
+
     await expect(
       readLiveCommit({
         app: "admin",
         pathPrefix: "/admin",
-        request: asFetch(answered),
+        request: answered,
       }),
     ).resolves.toBe(sha);
-    expect(answered.mock.calls.map(([input]) => String(input))).toEqual([
+    expect(answered.mock.calls.map(([input]) => urlOf(input))).toEqual([
       "https://admin.asymmetric.al/admin/api/health",
     ]);
 
@@ -605,7 +665,7 @@ describe("each caller puts the prefix it is given between the host and the path"
       readLiveCommit({
         app: "missionary",
         pathPrefix: "/missionary",
-        request: asFetch(missed),
+        request: missed,
       }),
     ).resolves.toBeNull();
     expect(urlsOf(missed)).toEqual([
@@ -615,18 +675,20 @@ describe("each caller puts the prefix it is given between the host and the path"
 
   it("reads the protected live commit and state under the dashboard prefix", async () => {
     const url = "https://admin.asymmetric.al/admin/api/health/migrations";
+
     const release = {
       commit: sha,
       deploymentId: "dpl_live",
       serveUnderPaths: true,
     };
+
     const request = answersAt({ [url]: healthy({ release }) });
     await expect(
       readLiveRelease({
         app: "admin",
         pathPrefix: "/admin",
         bypassSecret: "fixture",
-        request: asFetch(request),
+        request,
       }),
     ).resolves.toMatchObject(release);
     expect(urlsOf(request)).toEqual([url]);
@@ -640,15 +702,16 @@ describe("each caller puts the prefix it is given between the host and the path"
       async (_input: URL | RequestInfo, _init?: RequestInit) =>
         new Response(null, { status: 200 }),
     );
+
     await registerJobFunctions({
       pathPrefix: "/admin",
-      request: asFetch(request),
+      request,
       bypassSecret: "made-up-admin-proof",
     });
     expect(
       request.mock.calls.map(([input, init]) => [
         init?.method,
-        String(input),
+        urlOf(input),
         init?.headers,
       ]),
     ).toEqual([
@@ -675,16 +738,21 @@ describe("release state convergence", () => {
     "mode %s and live states %j select %j",
     async (mode, states, builds) => {
       const logs: string[] = [];
-      const env = { RELEASE_SHA: sha, CORE_SERVE_UNDER_PATHS: mode } as Record<
-        string,
-        string
-      >;
+
+      const env: Record<string, string> = {};
+      env.RELEASE_SHA = sha;
+      env.CORE_SERVE_UNDER_PATHS = mode;
+
       const answers: Record<string, Answer> = {};
+
       for (const [index, app] of releaseApps.entries()) {
         env[BYPASS_SECRETS[app]] = app;
         const prefix = mode === "1" && app !== "donor" ? `/${app}` : "";
         const url = `https://${PRODUCTION_HOSTS[app]}${prefix}/api/health/migrations`;
-        if (states[index] !== "unreadable")
+
+        const state = states[index];
+
+        if (state !== "unreadable") {
           answers[url] = healthy({
             release: {
               commit:
@@ -692,17 +760,27 @@ describe("release state convergence", () => {
                   ? "b".repeat(40)
                   : sha,
               deploymentId: `dpl_${app}`,
-              serveUnderPaths: states[index],
+              serveUnderPaths: state,
             },
           });
+        }
       }
+
       const request = answersAt(answers);
-      await runCli(["plan"], env, (line: string) => logs.push(line), {
-        request: asFetch(request),
-        listChangedFiles: (live: string) =>
-          live === sha ? [] : ["apps/donor/app/page.tsx"],
-      });
-      expect(request.mock.calls).toHaveLength(3);
+      await runCli(
+        ["plan"],
+        env,
+        (line: string) => {
+          logs.push(line);
+        },
+        {
+          request,
+          listChangedFiles: (live: string) =>
+            live === sha ? [] : ["apps/donor/app/page.tsx"],
+        },
+      );
+      expect(request).toHaveBeenCalledTimes(3);
+
       for (const [index, app] of releaseApps.entries()) {
         expect(request.mock.calls[index][1]?.headers).toMatchObject({
           "x-vercel-protection-bypass": app,
@@ -713,93 +791,118 @@ describe("release state convergence", () => {
         expect(logs[index]).toContain(
           `serveUnderPaths=${states[index] ?? "absent"}`,
         );
-        if (states[index] !== "unreadable")
-          expect(logs[index]).toContain(`dpl_${app}`);
+      }
+
+      const readableApps = releaseApps.filter(
+        (_app, index) => states[index] !== "unreadable",
+      );
+
+      for (const app of readableApps) {
+        expect(logs[releaseApps.indexOf(app)]).toContain(`dpl_${app}`);
       }
     },
   );
 
-  it.each([
-    ["1", {}, ["dpl_2", "dpl_1", "dpl_3"], null],
-    ["0", { dpl_3: 500 }, ["dpl_1", "dpl_3"], "missionary: not promoted"],
-    ["1", { dpl_1: "transport" }, ["dpl_2", "dpl_1"], "admin: outcome unknown"],
-  ] as const)(
-    "orders promotions and stops on the first failed call, mode %s, %j (each app is seen live before the next is promoted, so the one promoted before the failure is read once on its production host: F4)",
-    async (mode, failures, expected, reason) => {
-      const { call, calls } = fakeVercel({ promoteAnswers: { ...failures } });
-      const answers: Record<string, Answer> = {};
-      releaseApps.forEach((app, i) => {
-        const prefix = mode === "1" && app !== "donor" ? `/${app}` : "";
-        for (const host of [
-          PRODUCTION_HOSTS[app],
-          `${app}-${i + 1}.vercel.app`,
-        ]) {
-          answers[`https://${host}${prefix}/api/health/migrations`] = healthy({
-            release: {
-              commit: sha,
-              deploymentId: `dpl_${i + 1}`,
-              serveUnderPaths: mode === "1",
-            },
-          });
-        }
-      });
-      const health = answersAt(answers);
-      const run = runCli(
-        ["deploy"],
-        {
-          CORE_SERVE_UNDER_PATHS: mode,
-          RELEASE_SHA: sha,
-          RELEASE_SUPABASE_PROJECT_REF: ref,
-          RELEASE_APPS: releaseApps.join(","),
-          VERCEL_TOKEN: "fixture",
-        },
-        silent,
-        {
-          request: asFetch(vercelThen(call, health)),
-          sleep: noSleep,
-          routes: oneRoute,
-        },
-      );
-      if (reason) {
-        const error = await run.then(
-          () => null,
-          (err: Error) => err,
-        );
-        expect(error?.message).toMatch(/^promotion stopped part way:/);
-        expect(error?.message).toContain(reason);
-        expect(error?.message).toContain(
-          mode === "1" ? "donor: promoted dpl_2" : "admin: promoted dpl_1",
-        );
-        expect(error?.message).toContain(
-          mode === "1" ? "missionary: not attempted" : "donor: not attempted",
-        );
-        expect(error?.message).not.toContain("private");
-        const first = mode === "1" ? "donor" : "admin";
-        const productionReads = urlsOf(health).filter((url) =>
-          Object.values(PRODUCTION_HOSTS).includes(
-            new URL(url)
-              .host as (typeof PRODUCTION_HOSTS)[keyof typeof PRODUCTION_HOSTS],
-          ),
-        );
-        expect(productionReads).toEqual([
-          `https://${PRODUCTION_HOSTS[first]}/api/health/migrations`,
-        ]);
-        expect(
-          urlsOf(health).filter((url) => url.endsWith("/api/probe-fixture")),
-          "one probe ask per staged app, before any promotion",
-        ).toHaveLength(3);
-        expect(urlsOf(health)).toHaveLength(7);
-      } else {
-        await run;
+  const ORDERS_PROMOTIONS =
+    "orders promotions and stops on the first failed call, mode %s, %j (each app is seen live before the next is promoted, so the one promoted before the failure is read once on its production host: F4)";
+
+  function deployWithPromoteAnswers(
+    mode: "0" | "1",
+    failures: Record<string, number | "transport">,
+  ) {
+    const { call, calls } = fakeVercel({ promoteAnswers: { ...failures } });
+    const answers: Record<string, Answer> = {};
+    releaseApps.forEach((app, i) => {
+      const prefix = mode === "1" && app !== "donor" ? `/${app}` : "";
+
+      for (const host of [
+        PRODUCTION_HOSTS[app],
+        `${app}-${i + 1}.vercel.app`,
+      ]) {
+        answers[`https://${host}${prefix}/api/health/migrations`] = healthy({
+          release: {
+            commit: sha,
+            deploymentId: `dpl_${i + 1}`,
+            serveUnderPaths: mode === "1",
+          },
+        });
       }
-      expect(
-        calls
-          .filter((c) => c.path.includes("/promote/"))
-          .map((c) => c.path.match(/\/promote\/(dpl_\w+)/)?.[1]),
-      ).toEqual(expected);
+    });
+    const health = answersAt(answers);
+
+    const run = runCli(
+      ["deploy"],
+      {
+        CORE_SERVE_UNDER_PATHS: mode,
+        RELEASE_SHA: sha,
+        RELEASE_SUPABASE_PROJECT_REF: ref,
+        RELEASE_APPS: releaseApps.join(","),
+        VERCEL_TOKEN: "fixture",
+      },
+      silent,
+      {
+        request: vercelThen(call, health),
+        sleep: noSleep,
+        routes: oneRoute,
+      },
+    );
+
+    return { run, calls, health };
+  }
+
+  const promotedIds = (calls: ReturnType<typeof fakeVercel>["calls"]) =>
+    calls
+      .filter((c) => c.path.includes("/promote/"))
+      .map((c) => /\/promote\/(dpl_\w+)/.exec(c.path)?.[1]);
+
+  it.each([["1", {}, ["dpl_2", "dpl_1", "dpl_3"]]] as const)(
+    ORDERS_PROMOTIONS,
+    async (mode, failures, expected) => {
+      const { run, calls } = deployWithPromoteAnswers(mode, { ...failures });
+      await run;
+
+      expect(promotedIds(calls)).toEqual(expected);
       expect(calls.some((c) => /rollback|alias/.test(c.path))).toBe(false);
     },
   );
+
+  it.each([
+    ["0", { dpl_3: 500 }, ["dpl_1", "dpl_3"], "missionary: not promoted"],
+    ["1", { dpl_1: "transport" }, ["dpl_2", "dpl_1"], "admin: outcome unknown"],
+  ] as const)(ORDERS_PROMOTIONS, async (mode, failures, expected, reason) => {
+    const { run, calls, health } = deployWithPromoteAnswers(mode, {
+      ...failures,
+    });
+
+    await expect(run).rejects.toThrow(/^promotion stopped part way:/);
+    await expect(run).rejects.toThrow(reason);
+    await expect(run).rejects.toThrow(
+      mode === "1" ? "donor: promoted dpl_2" : "admin: promoted dpl_1",
+    );
+    await expect(run).rejects.toThrow(
+      mode === "1" ? "missionary: not attempted" : "donor: not attempted",
+    );
+    await expect(run).rejects.not.toThrow("private");
+    const first = mode === "1" ? "donor" : "admin";
+
+    const productionReads = urlsOf(health).filter((url) =>
+      Object.values(PRODUCTION_HOSTS).some(
+        (host) => host === new URL(url).host,
+      ),
+    );
+
+    expect(productionReads).toEqual([
+      `https://${PRODUCTION_HOSTS[first]}/api/health/migrations`,
+    ]);
+    expect(
+      urlsOf(health).filter((url) => url.endsWith("/api/probe-fixture")),
+      "one probe ask per staged app, before any promotion",
+    ).toHaveLength(3);
+    expect(urlsOf(health)).toHaveLength(7);
+
+    expect(promotedIds(calls)).toEqual(expected);
+    expect(calls.some((c) => /rollback|alias/.test(c.path))).toBe(false);
+  });
 
   function promotedThenLive(
     call: ReturnType<typeof fakeVercel>["call"],
@@ -808,44 +911,68 @@ describe("release state convergence", () => {
   ) {
     const events: string[] = [];
     const promoted = new Set<string>();
-    const appOf = (id: string) => releaseApps[Number(id.slice(4)) - 1]!;
+
+    const appOf = (id: string) => {
+      const app = releaseApps[Number(id.slice(4)) - 1];
+      assert.isDefined(app, id);
+
+      return app;
+    };
+
     const answer = (deploymentId: string) =>
       json(
         healthy({
           release: { commit: sha, deploymentId, serveUnderPaths: mode === "1" },
         }),
       );
+
     const request = vi.fn(
       async (input: URL | RequestInfo, init?: RequestInit) => {
-        const url = new URL(String(input));
+        const url = new URL(urlOf(input));
+
         if (url.host === "api.vercel.com") {
+          const sent = await new Response(init?.body).text();
+
           const body = await call(
             `${url.pathname}${url.search}`,
             init?.method ?? "GET",
-            init?.body ? JSON.parse(String(init.body)) : undefined,
+            sent === "" ? undefined : JSON.parse(sent),
           );
+
           const id = /\/promote\/(dpl_\w+)/.exec(url.pathname)?.[1];
+
           if (id) {
             events.push(`promote ${appOf(id)}`);
             promoted.add(appOf(id));
           }
+
           return body instanceof Response
             ? body
-            : new Response(JSON.stringify(body), { status: 200 });
+            : Response.json(body, { status: 200 });
         }
+
         const staged = releaseApps.findIndex(
           (app, i) => url.host === `${app}-${i + 1}.vercel.app`,
         );
-        if (staged >= 0) return answer(`dpl_${staged + 1}`);
-        const app = releaseApps.find((a) => PRODUCTION_HOSTS[a] === url.host)!;
+
+        if (staged !== -1) {
+          return answer(`dpl_${staged + 1}`);
+        }
+
+        const app = releaseApps.find((a) => PRODUCTION_HOSTS[a] === url.host);
+        assert.isDefined(app, url.host);
+
         const live =
           promoted.has(app) && app !== neverLive
             ? `dpl_${releaseApps.indexOf(app) + 1}`
             : "dpl_old";
+
         events.push(`live ${app} ${live}`);
+
         return answer(live);
       },
     );
+
     return { request, events };
   }
 
@@ -866,7 +993,7 @@ describe("release state convergence", () => {
       const { call } = fakeVercel();
       const { request, events } = promotedThenLive(call, mode, null);
       await runCli(["deploy"], deployEnv(mode), silent, {
-        request: asFetch(request),
+        request,
         sleep: noSleep,
       });
       expect(events).toEqual(
@@ -887,21 +1014,20 @@ describe("release state convergence", () => {
       const [first, second, third] = order;
       const { call, calls } = fakeVercel();
       const { request, events } = promotedThenLive(call, mode, first);
-      const error = await runCli(["deploy"], deployEnv(mode), silent, {
-        request: asFetch(request),
+
+      const run = runCli(["deploy"], deployEnv(mode), silent, {
+        request,
         sleep: noSleep,
-      }).then(
-        () => null,
-        (err: Error) => err,
-      );
+      });
+
       const id = `dpl_${releaseApps.indexOf(first) + 1}`;
-      expect(error?.message).toMatch(/^promotion stopped part way:/);
-      expect(error?.message).toContain(
+      await expect(run).rejects.toThrow(/^promotion stopped part way:/);
+      await expect(run).rejects.toThrow(
         `${first}: promoted ${id}, not seen live`,
       );
-      expect(error?.message).toContain(`${second}: not attempted`);
-      expect(error?.message).toContain(`${third}: not attempted`);
-      expect(error?.message).toContain(
+      await expect(run).rejects.toThrow(`${second}: not attempted`);
+      await expect(run).rejects.toThrow(`${third}: not attempted`);
+      await expect(run).rejects.toThrow(
         "Dispatch Release anew from production, operation release, the same apps value; plan builds all three if their switch states differ. Do not roll back.",
       );
       expect(events.filter((e) => e.startsWith("promote"))).toEqual([
@@ -918,6 +1044,7 @@ describe("release state convergence", () => {
     "stops before any promotion when donor has the wrong or missing built state (%s)",
     async (state) => {
       const { call, calls } = fakeVercel();
+
       const health = answersAt({
         "https://admin-1.vercel.app/admin/api/health/migrations": healthy({
           release: {
@@ -934,6 +1061,7 @@ describe("release state convergence", () => {
           },
         }),
       });
+
       await expect(
         deployRelease({
           apps: ["admin", "donor"],
@@ -941,7 +1069,7 @@ describe("release state convergence", () => {
           projectRef: ref,
           env: { CORE_SERVE_UNDER_PATHS: "1" },
           call,
-          request: asFetch(health),
+          request: health,
           sleep: noSleep,
           log: silent,
         }),
@@ -951,25 +1079,31 @@ describe("release state convergence", () => {
   );
 });
 
-it("passes the configured state to deployment steps and each existing bypass to plan", () => {
-  const source = readFileSync(".github/workflows/release.yml", "utf8");
+test("passes the configured state to deployment steps and each existing bypass to plan", () => {
+  const source = readFileSync(".github/workflows/release.yml", "utf-8");
+
   const job = source.slice(
     source.indexOf("    timeout-minutes: 150"),
     source.indexOf("\n  marker:"),
   );
+
   expect(job.split("    steps:")[0]).toContain(
-    "CORE_SERVE_UNDER_PATHS: ${{ vars.CORE_SERVE_UNDER_PATHS }}",
+    `CORE_SERVE_UNDER_PATHS: \${{ vars.CORE_SERVE_UNDER_PATHS }}`,
   );
+
   const plan = job.slice(
     job.indexOf("        id: plan"),
     job.indexOf(" run: node scripts/release/vercel-release.mjs plan"),
   );
-  for (const name of Object.values(BYPASS_SECRETS))
-    expect(plan).toContain(name + ": ${{ secrets." + name + " }}");
+
+  for (const name of Object.values(BYPASS_SECRETS)) {
+    expect(plan).toContain(`${name}: \${{ secrets.${name} }}`);
+  }
 });
 
-it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
-  const project = EXPECTED_PROJECTS.find((p) => p.key === "admin")!.projectId;
+test("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
+  const project = projectIdOf("admin");
+
   const preload = `
     let built;
     globalThis.fetch = async (input, init) => {
@@ -985,16 +1119,17 @@ it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
       throw new Error("unexpected call");
     };
   `;
+
   const result = spawnSync(
     process.execPath,
     [
       "--import",
-      "data:text/javascript," + encodeURIComponent(preload),
+      `data:text/javascript,${encodeURIComponent(preload)}`,
       "scripts/release/vercel-release.mjs",
       "deploy",
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         RELEASE_APPS: "admin",
         RELEASE_SHA: sha,
@@ -1004,6 +1139,7 @@ it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
       },
     },
   );
+
   expect(result.status).toBe(1);
   expect(result.stderr.trim().split("\n").at(-1)).toMatch(
     /^vercel-release: promotion stopped part way:/,

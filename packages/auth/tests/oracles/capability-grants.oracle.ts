@@ -1,75 +1,100 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
-import fc from "fast-check";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
+import { array, boolean, constantFrom, integer, record } from "fast-check";
+import type { Arbitrary } from "fast-check";
 
 import {
   CAPABILITY_BUNDLES,
   ROLE_DEFAULT_BUNDLES,
-  type GrantSubjectKey,
 } from "../../capabilities/bundles";
+import type { GrantSubjectKey } from "../../capabilities/bundles";
 import {
   resolveAssignmentCapabilities,
   resolveEffectiveCapabilities,
-  type DormantTenantOverrides,
-  type GrantSource,
-  type SelectedAssignment,
-  type SelectedGrantContext,
+} from "../../capabilities/effective-capabilities";
+import type {
+  AssignmentGrantSource,
+  GrantSource,
+  NamedGrantSource,
+  SelectedGrantContext,
 } from "../../capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "../../capabilities/errors";
 import { CAPABILITY_REGISTRY } from "../../capabilities/registry";
+import { isObjectValue, isTextList } from "../../guards";
 
 import type { StaffSubrole } from "@asym/database/types";
 
 const ADR_0210_REGISTRY =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "Keep one exhaustive typed code registry of capability metadata and role/subrole bundles authoritative in Phase 3."';
+
 const ADR_0210_APPLICABLE =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "Resolve only applicable grant sources inside one current server-validated Tenant Authorization Context"';
+
 const ADR_0210_UNRELATED =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "Unrelated memberships never union implicitly."';
+
 const ADR_0210_DORMANT_OVERRIDES =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "Reserved Tenant overrides remain dormant."';
+
 const ADR_0210_CARE_HOLDER =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`care.access` (the member-care sub-role)"';
+
 const ADR_0210_NO_WIDENING_HOLDER =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "approving a widening of permissions has no holder until Phase 12."';
+
 const ADR_0210_PARTNERS_ADD =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`partners.add` (`member:missionary`, bundle `missionary_partners`)"';
+
 const ADR_0210_HOLDER_LIST =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "New capabilities, with their default holders:"';
+
 const ADR_0210_STAFF_CONTENT =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`web_studio.edit` (every staff sub-role); `web_studio.publish` (the development sub-role and the tenant administrator); `updates.review` (every staff sub-role)"';
+
 const ADR_0210_TENANT_ADMIN_A =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`people.manage_members` (tenant administrator); `sites.manage` (tenant administrator); `payments.manage_account` (tenant administrator)"';
+
 const ADR_0210_TENANT_ADMIN_B =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`safety.restrict_publication` (tenant administrator); `care.access` (the member-care sub-role); `imports.commit` (tenant administrator); `people.erase` (tenant administrator)."';
+
 const ADR_0227_ACTIVE_ROW =
   'docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md :: "Authority is an active, unrevoked row in `authz.memberships`."';
+
 const ADR_0227_BUNDLES =
   'docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md :: "Tenant administration is a flag on a staff membership; every other authority is a capability from the code registry (ADR-0210), granted through role bundles."';
+
 const ADR_0227_ONE_ROW =
   'docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md :: "a caller who holds more than one passes no check. A person\'s other rows add nothing."';
+
 const ADR_0227_NO_TENANT =
   'docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md :: "A request that names no tenant returns nothing."';
+
+const ADR_0001_TWENTY_RETIRED =
+  'docs/adr/0001-asym-postgres-owns-crm-truth-twenty-retired.md :: "Twenty CRM is retired as a product dependency. No product surface may read from, write to, or depend on Twenty."';
+
+const SPEC_NO_TWENTY_REPOST =
+  'openspec/specs/contribution-operations/spec.md § Contribution Operation Audit Is Canonical And Cross-Surface :: "no retired Twenty posting, repost or synchronization action is queued"';
+
 const SPEC_TENANT_ISOLATION =
   'openspec/specs/identity-and-access/spec.md § Tenant Isolation Is Enforced In Depth :: "Tenant isolation MUST be enforced so that no request reads or mutates data outside its own tenant and role scope."';
+
 const SPEC_SENSITIVE_ACTIONS =
   'openspec/specs/identity-and-access/spec.md § Sensitive Actions Enforce Capabilities Server-Side :: "Sensitive and high-risk actions MUST resolve fine-grained capabilities server-side from the actor\'s role, staff subrole, and tenant memberships, and MUST deny on mismatch"';
+
 const SPEC_CARE_SEALED =
   'openspec/specs/platform-boundaries/spec.md § Member Care Confidentiality And Support Hub Sealed Handoff :: "Member Care records and counselor notes MUST remain sealed from ordinary staff and unconfigured tenant administrators"';
+
 const SPEC_CARE_NOT_ADMIN =
   'openspec/specs/platform-boundaries/spec.md § Member Care Confidentiality And Support Hub Sealed Handoff :: "`tenant_admin` MUST NOT receive `care.access` automatically by default."';
+
 const SPEC_ROLE_SCOPED_NO_ADMIN =
   'openspec/specs/platform-boundaries/spec.md § Role-Scoped Surface Boundaries :: "Public or limited-role surfaces MUST never perform admin-depth actions, bypass approval rules, mutate permissions-sensitive records outside their allowed scope, or expose privileged operational depth just because it is convenient."';
+
 const SPEC_ROLE_SCOPED_MISSION_CONTROL =
   'openspec/specs/platform-boundaries/spec.md § Role-Scoped Surface Boundaries :: "If an action requires organizational operational depth, broad record visibility, cross-role coordination, finance-sensitive handling, approval control, or tenant-wide administration, it MUST belong in Mission Control first."';
 
 type Outcome =
-  | { readonly granted: ReadonlyArray<string> }
+  | { readonly granted: readonly string[] }
   | { readonly refused: string };
 
 const REFUSED: Outcome = { refused: "CapabilityResolutionError" };
@@ -81,7 +106,7 @@ type Hat =
 
 type AssignmentHat = Hat | { readonly role: "staff"; readonly staffRole: null };
 
-const HATS: ReadonlyArray<Hat> = [
+const HATS: readonly Hat[] = [
   { role: "donor", staffRole: null },
   { role: "missionary", staffRole: null },
   { role: "staff", staffRole: "finance" },
@@ -104,6 +129,7 @@ const DEVELOPMENT = 4;
 const HR = 5;
 const MEMBER_CARE = 6;
 const UNSPECIALIZED_STAFF = 7;
+
 const HAT_INDEXES = [
   DONOR,
   MISSIONARY,
@@ -113,10 +139,12 @@ const HAT_INDEXES = [
   HR,
   MEMBER_CARE,
 ];
-const ALL_ASSIGNMENT_HATS: ReadonlyArray<AssignmentHat> = [
+
+const ALL_ASSIGNMENT_HATS: readonly AssignmentHat[] = [
   ...HATS,
   UNSPECIALIZED_STAFF_HAT,
 ];
+
 const ALL_ASSIGNMENT_HAT_INDEXES = [...HAT_INDEXES, UNSPECIALIZED_STAFF];
 
 const TENANT_A = "tenant-a";
@@ -126,30 +154,46 @@ const TENANT_ADMINISTRATION: GrantSubjectKey = "tenant_admin";
 
 function hatAt(index: number): Hat {
   const hat = HATS[index];
-  if (hat === undefined) throw new Error(`no hat ${index}`);
+
+  if (hat === undefined) {
+    throw new Error(`no hat ${index}`);
+  }
+
   return hat;
 }
 
 function assignmentHatAt(index: number): AssignmentHat {
   const hat = ALL_ASSIGNMENT_HATS[index];
-  if (hat === undefined) throw new Error(`no assignment hat ${index}`);
+
+  if (hat === undefined) {
+    throw new Error(`no assignment hat ${index}`);
+  }
+
   return hat;
 }
 
 const subjectOfHat = (hat: Hat): GrantSubjectKey =>
   hat.role === "staff" ? `staff:${hat.staffRole}` : `member:${hat.role}`;
 
-const labelOfAssignmentHat = (hat: AssignmentHat): string =>
-  hat.role === "staff"
-    ? hat.staffRole === null
-      ? "staff (no sub-role)"
-      : `staff:${hat.staffRole}`
-    : `member:${hat.role}`;
+const labelOfAssignmentHat = (hat: AssignmentHat): string => {
+  if (hat.role !== "staff") {
+    return `member:${hat.role}`;
+  }
 
-const byCodeUnit = (left: string, right: string) =>
-  left < right ? -1 : left > right ? 1 : 0;
+  return hat.staffRole === null
+    ? "staff (no sub-role)"
+    : `staff:${hat.staffRole}`;
+};
 
-const EVERY_CAPABILITY: ReadonlyArray<string> =
+const byCodeUnit = (left: string, right: string) => {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+};
+
+const EVERY_CAPABILITY: readonly string[] =
   Object.keys(CAPABILITY_REGISTRY).sort(byCodeUnit);
 
 const holds = (subject: GrantSubjectKey, capability: string) =>
@@ -157,17 +201,26 @@ const holds = (subject: GrantSubjectKey, capability: string) =>
     CAPABILITY_BUNDLES[bundle].some((granted) => granted === capability),
   );
 
-const unionOf = (subjects: ReadonlyArray<GrantSubjectKey>): Outcome => ({
+const unionOf = (subjects: readonly GrantSubjectKey[]): Outcome => ({
   granted: EVERY_CAPABILITY.filter((capability) =>
     subjects.some((subject) => holds(subject, capability)),
   ),
 });
 
-function outcomeOf(run: () => unknown): Outcome {
+type RunResult = readonly string[] | string;
+
+function isList(result: RunResult): result is readonly string[] {
+  return Array.isArray(result);
+}
+
+function outcomeOf(run: () => RunResult): Outcome {
   try {
     const result = run();
-    if (!Array.isArray(result))
+
+    if (!isList(result)) {
       return { refused: "unexpected non-array result" };
+    }
+
     return { granted: [...result].sort(byCodeUnit) };
   } catch (error) {
     return {
@@ -179,11 +232,11 @@ function outcomeOf(run: () => unknown): Outcome {
   }
 }
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -197,12 +250,15 @@ const withinAllowed =
   (checkpoint: string, law: string) =>
   (
     _plan: unknown,
-    trace: ReadonlyArray<Observation>,
-    allowed: ReadonlyArray<unknown>,
+    trace: readonly Observation[],
+    allowed: readonly unknown[],
   ) => {
     const seen = seenAt(trace, checkpoint);
-    if (allowed.length === 1)
+
+    if (allowed.length === 1) {
       return differs(checkpoint, law, seen, allowed[0]) ?? pass;
+    }
+
     return allowed.some(
       (outcome) => differs(checkpoint, law, seen, outcome) === undefined,
     )
@@ -215,11 +271,41 @@ const withinAllowed =
         );
   };
 
+type ForeignTenantId =
+  | string
+  | readonly string[]
+  | { readonly toString: () => string };
+
+type ForeignGrantSource =
+  | (Omit<AssignmentGrantSource, "tenantId"> & {
+      readonly tenantId: ForeignTenantId;
+    })
+  | (Omit<NamedGrantSource, "tenantId"> & {
+      readonly tenantId: ForeignTenantId;
+    });
+
+type NotActive = false | null | 0 | "" | undefined;
+
+type InactiveSource =
+  | (Omit<AssignmentGrantSource, "isActive"> & {
+      readonly isActive?: NotActive;
+    })
+  | (Omit<NamedGrantSource, "active"> & { readonly active?: NotActive });
+
+type SentSource = GrantSource | ForeignGrantSource | InactiveSource;
+
+type SentContext = {
+  readonly tenantId: string;
+  readonly sources: readonly SentSource[];
+};
+
 type Entry = {
-  readonly source: GrantSource;
+  readonly source: SentSource;
   readonly subject: GrantSubjectKey;
   readonly applies: boolean;
 };
+
+type LocalEntry = Entry & { readonly source: GrantSource };
 
 const rowSource = (
   hat: Hat,
@@ -249,26 +335,27 @@ const adminSource = (
 
 const foreignRowSource = (
   hat: Hat,
-  tenantId: unknown,
+  tenantId: ForeignTenantId,
   assignmentId: string,
-): GrantSource =>
-  ({
-    kind: "assignment",
-    assignmentId,
-    tenantId,
-    role: hat.role,
-    staffRole: hat.staffRole,
-    isActive: true,
-  }) as unknown as GrantSource;
+): ForeignGrantSource => ({
+  kind: "assignment",
+  assignmentId,
+  tenantId,
+  role: hat.role,
+  staffRole: hat.staffRole,
+  isActive: true,
+});
 
-const foreignAdminSource = (tenantId: unknown, grantId: string): GrantSource =>
-  ({
-    kind: "named",
-    grantId,
-    tenantId,
-    subject: "tenant_admin",
-    active: true,
-  }) as unknown as GrantSource;
+const foreignAdminSource = (
+  tenantId: ForeignTenantId,
+  grantId: string,
+): ForeignGrantSource => ({
+  kind: "named",
+  grantId,
+  tenantId,
+  subject: "tenant_admin",
+  active: true,
+});
 
 type LocalHistory = {
   tenant: string;
@@ -277,27 +364,40 @@ type LocalHistory = {
   at: number;
 };
 
-function localEntries(history: LocalHistory): Array<Entry> {
-  if (history.hat === null) return [];
+function localEntries(history: LocalHistory): LocalEntry[] {
+  if (history.hat === null) {
+    return [];
+  }
+
   const hat = hatAt(history.hat);
-  const row: Entry = {
+
+  const row: LocalEntry = {
     source: rowSource(hat, history.tenant, "assignment-1"),
     subject: subjectOfHat(hat),
     applies: true,
   };
-  if (hat.role !== "staff") return [row];
-  const grants = Array.from({ length: history.admins }, (_, index): Entry => ({
-    source: adminSource(history.tenant, `grant-${index + 1}`),
-    subject: TENANT_ADMINISTRATION,
-    applies: true,
-  }));
+
+  if (hat.role !== "staff") {
+    return [row];
+  }
+
+  const grants = Array.from(
+    { length: history.admins },
+    (_, index): LocalEntry => ({
+      source: adminSource(history.tenant, `grant-${index + 1}`),
+      subject: TENANT_ADMINISTRATION,
+      applies: true,
+    }),
+  );
+
   const at = Math.min(history.at, grants.length);
+
   return [...grants.slice(0, at), row, ...grants.slice(at)];
 }
 
 type ContextPlan = {
-  readonly context: SelectedGrantContext;
-  readonly entries: ReadonlyArray<Entry>;
+  readonly context: SentContext;
+  readonly entries: readonly Entry[];
   readonly nearMiss: boolean;
   readonly blankTenant: boolean;
   readonly nonStringTenant: boolean;
@@ -305,7 +405,7 @@ type ContextPlan = {
 
 const planOf = (
   tenantId: string,
-  entries: ReadonlyArray<Entry>,
+  entries: readonly Entry[],
   flags: {
     nearMiss?: boolean;
     blankTenant?: boolean;
@@ -319,7 +419,7 @@ const planOf = (
   nonStringTenant: flags.nonStringTenant ?? false,
 });
 
-const subjectsOf = (entries: ReadonlyArray<Entry>) =>
+const subjectsOf = (entries: readonly Entry[]) =>
   entries.map((entry) => entry.subject);
 
 const applyingSubjects = (plan: ContextPlan) =>
@@ -333,21 +433,24 @@ const wouldAdd = (plan: ContextPlan) =>
   grantedCount(unionOf(applyingSubjects(plan)));
 
 const resolveContext = (
-  plan: ContextPlan,
+  plan: { readonly context: unknown },
   observe: (checkpoint: string, value: unknown) => void,
 ) =>
   observe(
     "resolved",
-    outcomeOf(() => resolveEffectiveCapabilities(plan.context)),
+    outcomeOf(() =>
+      // @ts-expect-error The oracle submits untrusted contexts directly to the resolver.
+      resolveEffectiveCapabilities(plan.context),
+    ),
   );
 
-const hatIndexes = fc.constantFrom(...HAT_INDEXES);
+const hatIndexes = constantFrom(...HAT_INDEXES);
 
-const localHistories: fc.Arbitrary<LocalHistory> = fc.record({
-  tenant: fc.constantFrom(...TENANTS),
-  hat: fc.constantFrom<number | null>(null, ...HAT_INDEXES),
-  admins: fc.integer({ min: 0, max: 2 }),
-  at: fc.integer({ min: 0, max: 2 }),
+const localHistories: Arbitrary<LocalHistory> = record({
+  tenant: constantFrom(...TENANTS),
+  hat: constantFrom<number | null>(null, ...HAT_INDEXES),
+  admins: integer({ min: 0, max: 2 }),
+  at: integer({ min: 0, max: 2 }),
 });
 
 const NO_SOURCES = "no grant sources";
@@ -359,26 +462,35 @@ const ROW_AFTER_GRANT = "the row after a named grant";
 const planLocal = (history: LocalHistory) =>
   planOf(history.tenant, localEntries(history));
 
-const owedUnion = (plan: ContextPlan): ReadonlyArray<Outcome> => [
+const owedUnion = (plan: ContextPlan): readonly Outcome[] => [
   unionOf(applyingSubjects(plan)),
 ];
 
-function localStates(plan: ContextPlan): Array<string> {
+function localStates(plan: ContextPlan): string[] {
   const kinds = plan.entries.map((entry) => entry.source.kind);
   const named = kinds.filter((kind) => kind === "named").length;
   const rowIndex = kinds.indexOf("assignment");
+
   return [
     ...(kinds.length === 0 ? [NO_SOURCES] : []),
     ...(plan.entries.some((entry) => entry.subject.startsWith("member:"))
       ? [MEMBER_ROW]
       : []),
-    ...(named > 0 && rowIndex >= 0 ? [ADMINISTRATION_BESIDE_ROW] : []),
+    ...(named > 0 && rowIndex !== -1 ? [ADMINISTRATION_BESIDE_ROW] : []),
     ...(named > 1 ? [SAME_GRANT_TWICE] : []),
     ...(rowIndex > 0 ? [ROW_AFTER_GRANT] : []),
   ];
 }
 
 const checkUnion = withinAllowed("resolved", "union of sources");
+
+function isGrantedOutcome(
+  value: unknown,
+): value is Extract<Outcome, { readonly granted: readonly string[] }> {
+  return (
+    isObjectValue(value) && "granted" in value && isTextList(value.granted)
+  );
+}
 
 oracleProperty({
   id: "capabilities.resolve.union-of-the-sources",
@@ -397,7 +509,7 @@ oracleProperty({
   histories: {
     arbitrary: localHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       NO_SOURCES,
       MEMBER_ROW,
@@ -485,10 +597,8 @@ oracleProperty({
       history: { constructed: SAME_GRANT_TWICE },
       corrupt: (trace) => {
         const seen = seenAt(trace, "resolved");
-        return seen !== null &&
-          typeof seen === "object" &&
-          "granted" in seen &&
-          Array.isArray(seen.granted)
+
+        return isGrantedOutcome(seen)
           ? replaceAt(trace, "resolved", {
               granted: [...seen.granted, ...seen.granted].sort(byCodeUnit),
             })
@@ -499,25 +609,44 @@ oracleProperty({
 });
 
 type ForeignKind = "other" | "case" | "space" | "empty" | "array" | "coerced";
+
 type ForeignSource = { hat: number | "admin"; tenant: ForeignKind; at: number };
+
 type ForeignHistory = {
   local: LocalHistory;
-  foreign: Array<ForeignSource>;
+  foreign: ForeignSource[];
 };
 
-function foreignTenant(local: string, kind: ForeignKind): unknown {
-  if (kind === "other") return local === TENANT_A ? "tenant-b" : TENANT_A;
-  if (kind === "case") return local.toUpperCase();
-  if (kind === "space") return `${local} `;
-  if (kind === "empty") return "";
-  if (kind === "array") return [local];
+function foreignTenant(local: string, kind: ForeignKind): ForeignTenantId {
+  if (kind === "other") {
+    return local === TENANT_A ? "tenant-b" : TENANT_A;
+  }
+
+  if (kind === "case") {
+    return local.toUpperCase();
+  }
+
+  if (kind === "space") {
+    return `${local} `;
+  }
+
+  if (kind === "empty") {
+    return "";
+  }
+
+  if (kind === "array") {
+    return [local];
+  }
+
   return { toString: () => local };
 }
 
 function planForeign(history: ForeignHistory): ContextPlan {
-  const entries = localEntries(history.local);
+  const entries: Entry[] = localEntries(history.local);
+
   history.foreign.forEach((foreign, index) => {
     const tenantId = foreignTenant(history.local.tenant, foreign.tenant);
+
     const entry: Entry =
       foreign.hat === "admin"
         ? {
@@ -534,8 +663,10 @@ function planForeign(history: ForeignHistory): ContextPlan {
             subject: subjectOfHat(hatAt(foreign.hat)),
             applies: false,
           };
+
     entries.splice(foreign.at % (entries.length + 1), 0, entry);
   });
+
   return planOf(history.local.tenant, entries, {
     nearMiss: history.foreign.some(
       (foreign) => foreign.tenant === "case" || foreign.tenant === "space",
@@ -547,27 +678,32 @@ function planForeign(history: ForeignHistory): ContextPlan {
   });
 }
 
-const owedRefusalOrApplicable = (plan: ContextPlan): ReadonlyArray<Outcome> => [
+const owedRefusalOrApplicable = (plan: ContextPlan): readonly Outcome[] => [
   REFUSED,
   unionOf(applyingSubjects(plan)),
 ];
 
 const FOREIGN_FIRST = "a foreign source ahead of the tenant's own";
 const FOREIGN_LAST = "a foreign source after the tenant's own";
+
 const NEAR_MISS_TENANT =
   "a foreign tenant that differs only by case or a space";
+
 const BLANK_FOREIGN_TENANT = "a foreign source with an empty tenant";
 const NON_STRING_FOREIGN_TENANT = "a foreign source with a non-string tenant";
+
 const COERCED_FOREIGN_TENANT =
   "a foreign source whose tenant object coerces to the local tenant";
+
 const FOREIGN_WOULD_ADD = "a foreign source that would add a capability";
 const ONLY_FOREIGN = "only foreign sources";
 const ONLY_FOREIGN_ASSIGNMENT = "a single foreign assignment alone";
 
-function foreignStates(plan: ContextPlan): Array<string> {
+function foreignStates(plan: ContextPlan): string[] {
   const own = plan.entries.some((entry) => entry.applies);
   const first = plan.entries[0];
   const last = plan.entries.at(-1);
+
   return [
     ...(own && first !== undefined && !first.applies ? [FOREIGN_FIRST] : []),
     ...(own && last !== undefined && !last.applies ? [FOREIGN_LAST] : []),
@@ -584,12 +720,12 @@ function foreignStates(plan: ContextPlan): Array<string> {
   ];
 }
 
-const foreignHistories: fc.Arbitrary<ForeignHistory> = fc.record({
+const foreignHistories: Arbitrary<ForeignHistory> = record({
   local: localHistories,
-  foreign: fc.array(
-    fc.record({
-      hat: fc.constantFrom<number | "admin">("admin", ...HAT_INDEXES),
-      tenant: fc.constantFrom<ForeignKind>(
+  foreign: array(
+    record({
+      hat: constantFrom<number | "admin">("admin", ...HAT_INDEXES),
+      tenant: constantFrom<ForeignKind>(
         "other",
         "case",
         "space",
@@ -597,7 +733,7 @@ const foreignHistories: fc.Arbitrary<ForeignHistory> = fc.record({
         "array",
         "coerced",
       ),
-      at: fc.integer({ min: 0, max: 4 }),
+      at: integer({ min: 0, max: 4 }),
     }),
     { minLength: 1, maxLength: 2 },
   ),
@@ -622,7 +758,7 @@ oracleProperty({
   histories: {
     arbitrary: foreignHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       FOREIGN_FIRST,
       FOREIGN_LAST,
@@ -739,13 +875,18 @@ type InactiveHistory = {
   hat: number;
   admins: number;
   at: number;
-  off: Array<boolean>;
+  off: boolean[];
   first: number;
   spelling: number;
 };
 
 const ABSENT = Symbol("no active flag");
-const NOT_ACTIVE: ReadonlyArray<unknown> = [
+
+type InactiveFlag = NotActive | typeof ABSENT;
+
+type ActiveFlag = true | NotActive;
+
+const NOT_ACTIVE: readonly InactiveFlag[] = [
   false,
   ABSENT,
   null,
@@ -753,35 +894,45 @@ const NOT_ACTIVE: ReadonlyArray<unknown> = [
   "",
   undefined,
 ];
+
 const SUSPENDED = 0;
 const NO_FLAG = 1;
 
-const activeFlagOf = (source: GrantSource): unknown =>
+const activeFlagOf = (source: SentSource): ActiveFlag =>
   source.kind === "assignment" ? source.isActive : source.active;
 
-const withActiveFlag = (source: GrantSource, flag: unknown): GrantSource => {
-  const name = source.kind === "assignment" ? "isActive" : "active";
-  const others = Object.fromEntries(
-    Object.entries(source).filter(([key]) => key !== name),
-  );
-  return (flag === ABSENT
-    ? others
-    : { ...others, [name]: flag }) as unknown as GrantSource;
+const withActiveFlag = (
+  source: GrantSource,
+  flag: InactiveFlag,
+): InactiveSource => {
+  if (source.kind === "assignment") {
+    const { isActive: _isActive, ...others } = source;
+
+    return flag === ABSENT ? others : { ...others, isActive: flag };
+  }
+
+  const { active: _active, ...others } = source;
+
+  return flag === ABSENT ? others : { ...others, active: flag };
 };
 
 function planInactive(history: InactiveHistory): ContextPlan {
   const local = localEntries(history);
   const forced = history.first % local.length;
+
   const entries = local.map((entry, index): Entry => {
     const active = !(history.off[index] === true || index === forced);
+
     const source = active
       ? entry.source
       : withActiveFlag(
           entry.source,
           NOT_ACTIVE[(history.spelling + index) % NOT_ACTIVE.length],
         );
+
     return { source, subject: entry.subject, applies: active };
   });
+
   return planOf(history.tenant, entries);
 }
 
@@ -791,8 +942,9 @@ const INACTIVE_WOULD_ADD = "an inactive source that would add a capability";
 const NOTHING_ACTIVE = "no active source";
 const NOT_SAID_ACTIVE = "a source whose active flag is not a boolean";
 
-function inactiveStates(plan: ContextPlan): Array<string> {
+function inactiveStates(plan: ContextPlan): string[] {
   const off = plan.entries.filter((entry) => !entry.applies);
+
   return [
     ...(off.some((entry) => entry.source.kind === "assignment")
       ? [INACTIVE_ROW]
@@ -808,14 +960,14 @@ function inactiveStates(plan: ContextPlan): Array<string> {
   ];
 }
 
-const inactiveHistories: fc.Arbitrary<InactiveHistory> = fc.record({
-  tenant: fc.constantFrom(...TENANTS),
+const inactiveHistories: Arbitrary<InactiveHistory> = record({
+  tenant: constantFrom(...TENANTS),
   hat: hatIndexes,
-  admins: fc.integer({ min: 0, max: 2 }),
-  at: fc.integer({ min: 0, max: 2 }),
-  off: fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
-  first: fc.integer({ min: 0, max: 2 }),
-  spelling: fc.integer({ min: 0, max: NOT_ACTIVE.length - 1 }),
+  admins: integer({ min: 0, max: 2 }),
+  at: integer({ min: 0, max: 2 }),
+  off: array(boolean(), { minLength: 3, maxLength: 3 }),
+  first: integer({ min: 0, max: 2 }),
+  spelling: integer({ min: 0, max: NOT_ACTIVE.length - 1 }),
 });
 
 const checkInactive = withinAllowed("resolved", "active authority");
@@ -833,7 +985,7 @@ oracleProperty({
   histories: {
     arbitrary: inactiveHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       INACTIVE_ROW,
       INACTIVE_GRANT,
@@ -907,7 +1059,7 @@ oracleProperty({
 
 type RowsHistory = {
   tenant: string;
-  hats: Array<number>;
+  hats: number[];
   admins: number;
   at: number;
 };
@@ -915,18 +1067,22 @@ type RowsHistory = {
 function planRows(history: RowsHistory): ContextPlan {
   const rows = history.hats.map((index, position): Entry => {
     const hat = hatAt(index);
+
     return {
       source: rowSource(hat, history.tenant, `assignment-${position + 1}`),
       subject: subjectOfHat(hat),
       applies: false,
     };
   });
+
   const grants = Array.from({ length: history.admins }, (_, index): Entry => ({
     source: adminSource(history.tenant, `grant-${index + 1}`),
     subject: TENANT_ADMINISTRATION,
     applies: false,
   }));
+
   const at = Math.min(history.at, rows.length);
+
   return planOf(history.tenant, [
     ...rows.slice(0, at),
     ...grants,
@@ -934,18 +1090,20 @@ function planRows(history: RowsHistory): ContextPlan {
   ]);
 }
 
-const owedRefusalOrNothing = (): ReadonlyArray<Outcome> => [REFUSED, NOTHING];
+const owedRefusalOrNothing = (): readonly Outcome[] => [REFUSED, NOTHING];
 
 const SAME_HAT_TWICE = "two rows of the same hat";
 const STAFF_AND_MEMBER = "a staff row beside a member row";
 const THREE_ROWS = "three rows";
 const ROWS_WITH_ADMINISTRATION = "two rows with tenant administration";
 
-function rowsStates(plan: ContextPlan): Array<string> {
+function rowsStates(plan: ContextPlan): string[] {
   const rows = plan.entries.filter(
     (entry) => entry.source.kind === "assignment",
   );
+
   const subjects = rows.map((entry) => entry.subject);
+
   return [
     ...(new Set(subjects).size < subjects.length ? [SAME_HAT_TWICE] : []),
     ...(subjects.some((subject) => subject.startsWith("staff:")) &&
@@ -957,11 +1115,11 @@ function rowsStates(plan: ContextPlan): Array<string> {
   ];
 }
 
-const rowsHistories: fc.Arbitrary<RowsHistory> = fc.record({
-  tenant: fc.constantFrom(...TENANTS),
-  hats: fc.array(hatIndexes, { minLength: 2, maxLength: 3 }),
-  admins: fc.integer({ min: 0, max: 2 }),
-  at: fc.integer({ min: 0, max: 3 }),
+const rowsHistories: Arbitrary<RowsHistory> = record({
+  tenant: constantFrom(...TENANTS),
+  hats: array(hatIndexes, { minLength: 2, maxLength: 3 }),
+  admins: integer({ min: 0, max: 2 }),
+  at: integer({ min: 0, max: 3 }),
 });
 
 const checkRows = withinAllowed("resolved", "one assignment");
@@ -979,7 +1137,7 @@ oracleProperty({
   histories: {
     arbitrary: rowsHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       SAME_HAT_TWICE,
       STAFF_AND_MEMBER,
@@ -1052,8 +1210,22 @@ oracleProperty({
   ],
 });
 
+type LooseSource = {
+  readonly kind: string;
+  readonly tenantId: string;
+  readonly assignmentId?: string;
+  readonly grantId?: string;
+  readonly isActive?: boolean;
+  readonly active?: boolean;
+  readonly role?: unknown;
+  readonly staffRole?: unknown;
+  readonly subject?: unknown;
+};
+
+type LooseEntryValue = LooseSource | null | string;
+
 type UnknownEntry =
-  | { readonly kind: "raw"; readonly value: unknown }
+  | { readonly kind: "raw"; readonly value: LooseEntryValue }
   | { readonly kind: "boxed_subrole"; readonly value: string }
   | { readonly kind: "tostring_subrole"; readonly value: string }
   | { readonly kind: "primitive_subrole"; readonly value: string }
@@ -1076,6 +1248,7 @@ const unknownAssignment = {
   tenantId: TENANT_A,
   isActive: true,
 };
+
 const unknownRow = (role: unknown, staffRole: unknown) => ({
   ...unknownAssignment,
   role,
@@ -1090,9 +1263,12 @@ const unknownGrant = (subject: unknown) => ({
   active: true,
 });
 
-const rawUnknown = (value: unknown): UnknownEntry => ({ kind: "raw", value });
+const rawUnknown = (value: LooseEntryValue): UnknownEntry => ({
+  kind: "raw",
+  value,
+});
 
-const unknownCases: ReadonlyArray<UnknownCase> = [
+const unknownCases: readonly UnknownCase[] = [
   {
     name: "a donor row with a sub-role",
     entry: rawUnknown(unknownRow("donor", "finance")),
@@ -1305,16 +1481,37 @@ type UnknownPlan = {
 
 function materializeUnknownEntry(
   entry: Exclude<UnknownEntry, { kind: "sparse_hole" }>,
-): unknown {
-  if (entry.kind === "raw") return entry.value;
-  if (entry.kind === "boxed_subrole")
+): LooseEntryValue {
+  if (entry.kind === "raw") {
+    return entry.value;
+  }
+
+  if (entry.kind === "boxed_subrole") {
     // oxlint-disable-next-line no-new-wrappers, unicorn/new-for-builtins -- the boxed-string law needs a String object, which reads as a sub-role when coerced but is not a string (AL-2728)
     return unknownRow("staff", new String(entry.value));
-  if (entry.kind === "tostring_subrole")
+  }
+
+  if (entry.kind === "tostring_subrole") {
     return unknownRow("staff", { toString: () => entry.value });
-  if (entry.kind === "primitive_subrole")
+  }
+
+  if (entry.kind === "primitive_subrole") {
     return unknownRow("staff", { [Symbol.toPrimitive]: () => entry.value });
+  }
+
   return unknownRow("staff", Symbol(entry.value));
+}
+
+function sourcesAround(
+  unknownValue: LooseEntryValue,
+  known: GrantSource | null,
+  unknownFirst: boolean,
+): readonly LooseEntryValue[] {
+  if (known === null) {
+    return [unknownValue];
+  }
+
+  return unknownFirst ? [unknownValue, known] : [known, unknownValue];
 }
 
 function planUnknown(history: UnknownCase): UnknownPlan {
@@ -1322,57 +1519,57 @@ function planUnknown(history: UnknownCase): UnknownPlan {
     history.beside === null
       ? null
       : rowSource(hatAt(history.beside), TENANT_A, "assignment-1");
+
   if (history.entry.kind === "sparse_hole") {
     if (history.entry.position === "lone") {
-      return {
-        context: { tenantId: TENANT_A, sources: new Array<unknown>(1) },
-        beside: history.beside,
-      };
-    }
-    if (history.entry.position === "leading") {
-      const sources = new Array<unknown>(2);
-      sources[1] = known;
+      const sources: (GrantSource | null)[] = [];
+
+      sources.length = 1;
+
       return {
         context: { tenantId: TENANT_A, sources },
         beside: history.beside,
       };
     }
+
+    if (history.entry.position === "leading") {
+      const sources: (GrantSource | null)[] = [];
+
+      sources[1] = known;
+
+      return {
+        context: { tenantId: TENANT_A, sources },
+        beside: history.beside,
+      };
+    }
+
     const sources = Object.assign([known], { length: 2 });
+
     return {
       context: { tenantId: TENANT_A, sources },
       beside: history.beside,
     };
   }
-  const unknownValue = materializeUnknownEntry(history.entry);
-  const sources =
-    known === null
-      ? [unknownValue]
-      : history.unknownFirst
-        ? [unknownValue, known]
-        : [known, unknownValue];
+
   return {
-    context: { tenantId: TENANT_A, sources },
+    context: {
+      tenantId: TENANT_A,
+      sources: sourcesAround(
+        materializeUnknownEntry(history.entry),
+        known,
+        history.unknownFirst === true,
+      ),
+    },
     beside: history.beside,
   };
 }
 
-const owedWithoutUnknown = (plan: UnknownPlan): ReadonlyArray<Outcome> => [
+const owedWithoutUnknown = (plan: UnknownPlan): readonly Outcome[] => [
   REFUSED,
   plan.beside === null ? NOTHING : unionOf([subjectOfHat(hatAt(plan.beside))]),
 ];
 
 const labelCase = (history: { name: string }) => history.name;
-
-const resolveUntypedContext = (
-  plan: { readonly context: unknown },
-  observe: (checkpoint: string, value: unknown) => void,
-) =>
-  observe(
-    "resolved",
-    outcomeOf(() =>
-      resolveEffectiveCapabilities(plan.context as SelectedGrantContext),
-    ),
-  );
 
 const checkUnknown = withinAllowed("resolved", "role bundles");
 
@@ -1390,7 +1587,7 @@ oracleProperty({
   label: labelCase,
   resolve: planUnknown,
   model: owedWithoutUnknown,
-  driver: resolveUntypedContext,
+  driver: resolveContext,
   check: checkUnknown,
   calibrations: [
     {
@@ -1418,7 +1615,7 @@ oracleProperty({
           trace,
           "resolved",
           outcomeOf(() => {
-            const error = new Error();
+            const error = new Error("a plain error under the refusal's name");
             error.name = "CapabilityResolutionError";
             throw error;
           }),
@@ -1439,7 +1636,7 @@ const adminGrantIn = (tenantId: unknown) => ({
   tenantId,
 });
 
-const noTenantCases: ReadonlyArray<NoTenantCase> = [
+const noTenantCases: readonly NoTenantCase[] = [
   {
     name: "an empty tenant with sources of the empty tenant",
     context: { tenantId: "", sources: [financeRowIn(""), adminGrantIn("")] },
@@ -1496,7 +1693,7 @@ oracleProperty({
   histories: { enumerated: noTenantCases },
   label: labelCase,
   model: owedRefusalOrNothing,
-  driver: resolveUntypedContext,
+  driver: resolveContext,
   check: checkNoTenant,
   calibrations: [
     {
@@ -1523,7 +1720,7 @@ type DormantOverrideCase = {
   readonly payloadKind: "array" | "object" | "primitive";
 };
 
-const dormantOverrideCases: ReadonlyArray<DormantOverrideCase> = [
+const dormantOverrideCases: readonly DormantOverrideCase[] = [
   {
     name: "empty context with array override adding people.erase",
     hat: null,
@@ -1626,7 +1823,7 @@ const dormantOverrideCases: ReadonlyArray<DormantOverrideCase> = [
 
 type DormantOverridePlan = {
   readonly context: SelectedGrantContext;
-  readonly subjects: ReadonlyArray<GrantSubjectKey>;
+  readonly subjects: readonly GrantSubjectKey[];
   readonly override: unknown;
   readonly payloadKind: "array" | "object" | "primitive";
   readonly hasMember: boolean;
@@ -1642,6 +1839,7 @@ function planDormantOverride(
     admins: history.withAdmin ? 1 : 0,
     at: 0,
   });
+
   return {
     context: {
       tenantId: TENANT_A,
@@ -1661,7 +1859,7 @@ const OVERRIDE_PRIMITIVE = "primitive or null override payload";
 const OVERRIDE_BESIDE_MEMBER = "override beside a member row";
 const OVERRIDE_BESIDE_ADMIN = "override beside tenant administration";
 
-function dormantOverrideStates(plan: DormantOverridePlan): Array<string> {
+function dormantOverrideStates(plan: DormantOverridePlan): string[] {
   return [
     ...(plan.payloadKind === "array" ? [OVERRIDE_ARRAY] : []),
     ...(plan.payloadKind === "object" ? [OVERRIDE_OBJECT] : []),
@@ -1671,9 +1869,10 @@ function dormantOverrideStates(plan: DormantOverridePlan): Array<string> {
   ];
 }
 
-const owedDormantOverride = (
-  plan: DormantOverridePlan,
-): ReadonlyArray<Outcome> => [REFUSED, unionOf(plan.subjects)];
+const owedDormantOverride = (plan: DormantOverridePlan): readonly Outcome[] => [
+  REFUSED,
+  unionOf(plan.subjects),
+];
 
 const resolveWithOverride = (
   plan: DormantOverridePlan,
@@ -1682,10 +1881,8 @@ const resolveWithOverride = (
   observe(
     "resolved",
     outcomeOf(() =>
-      resolveEffectiveCapabilities(
-        plan.context,
-        plan.override as DormantTenantOverrides,
-      ),
+      // @ts-expect-error A non-undefined override must be refused even when supplied by an untyped caller.
+      resolveEffectiveCapabilities(plan.context, plan.override),
     ),
   );
 
@@ -1726,6 +1923,7 @@ oracleProperty({
       },
       corrupt: (trace, plan) => {
         const base = unionOf(plan.subjects);
+
         return "granted" in base
           ? replaceAt(trace, "resolved", {
               granted: [...base.granted, "care.access"].sort(byCodeUnit),
@@ -1752,11 +1950,13 @@ type AssignmentCase = {
   readonly tenantId: string;
 };
 
-const assignmentCases: ReadonlyArray<AssignmentCase> = TENANTS.flatMap(
+const assignmentCases: readonly AssignmentCase[] = TENANTS.flatMap(
   (tenantId) => {
     const suffix = tenantId === TENANT_A ? "" : " in uuid tenant";
+
     return HAT_INDEXES.flatMap((index) => {
       const subject = subjectOfHat(hatAt(index));
+
       return [
         { name: `${subject}${suffix}`, hat: index, flagged: false, tenantId },
         {
@@ -1776,8 +1976,9 @@ const FLAG_ON_CARE = "tenant administration on the member-care row";
 const UUID_TENANT = "a uuid tenant identifier";
 const UNSPECIALIZED_STAFF_STATE = "an unspecialized staff row";
 
-function assignmentStates(history: AssignmentCase): Array<string> {
+function assignmentStates(history: AssignmentCase): string[] {
   const hat = hatAt(history.hat);
+
   return [
     ...(history.tenantId === TENANT_B ? [UUID_TENANT] : []),
     ...(history.flagged && hat.role === "staff" ? [FLAG_ON_STAFF] : []),
@@ -1807,12 +2008,14 @@ const resolveAssignment = (
   );
 };
 
-const owedForAssignment = (history: AssignmentCase): ReadonlyArray<Outcome> => {
+const owedForAssignment = (history: AssignmentCase): readonly Outcome[] => {
   const hat = hatAt(history.hat);
+
   const bundles = unionOf([
     subjectOfHat(hat),
     ...(history.flagged && hat.role === "staff" ? [TENANT_ADMINISTRATION] : []),
   ]);
+
   return history.flagged && hat.role !== "staff"
     ? [bundles, REFUSED]
     : [bundles];
@@ -1877,15 +2080,23 @@ type InvalidAssignmentKind =
   | "member_with_subrole"
   | "unknown_role_or_subrole";
 
+type LooseAssignment = {
+  readonly assignmentId: string;
+  readonly tenantId: unknown;
+  readonly membershipRole: unknown;
+  readonly staffRole: unknown;
+  readonly isTenantAdmin: boolean;
+};
+
 type InvalidAssignmentCase = {
   readonly name: string;
   readonly category: InvalidAssignmentKind;
-  readonly assignment: Readonly<Record<string, unknown>>;
+  readonly assignment: LooseAssignment;
 };
 
 const invalidAssignment = (
-  overrides: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> => ({
+  overrides: Partial<LooseAssignment>,
+): LooseAssignment => ({
   assignmentId: "assignment-1",
   tenantId: TENANT_A,
   membershipRole: "staff",
@@ -1894,7 +2105,7 @@ const invalidAssignment = (
   ...overrides,
 });
 
-const invalidAssignmentCases: ReadonlyArray<InvalidAssignmentCase> = [
+const invalidAssignmentCases: readonly InvalidAssignmentCase[] = [
   {
     name: "empty tenant on staff:finance",
     category: "empty_tenant",
@@ -2047,19 +2258,26 @@ const invalidAssignmentCases: ReadonlyArray<InvalidAssignmentCase> = [
 ];
 
 const INVALID_EMPTY_TENANT = "empty tenant on an assignment";
+
 const INVALID_NON_STRING_TENANT =
   "missing or non-string tenant on an assignment";
+
 const INVALID_MEMBER_SUBROLE = "a member assignment carrying a staff sub-role";
 const INVALID_UNKNOWN_ROLE = "an unknown role or sub-role on an assignment";
 
-function invalidAssignmentStates(
-  history: InvalidAssignmentCase,
-): Array<string> {
-  if (history.category === "empty_tenant") return [INVALID_EMPTY_TENANT];
-  if (history.category === "missing_or_non_string_tenant")
+function invalidAssignmentStates(history: InvalidAssignmentCase): string[] {
+  if (history.category === "empty_tenant") {
+    return [INVALID_EMPTY_TENANT];
+  }
+
+  if (history.category === "missing_or_non_string_tenant") {
     return [INVALID_NON_STRING_TENANT];
-  if (history.category === "member_with_subrole")
+  }
+
+  if (history.category === "member_with_subrole") {
     return [INVALID_MEMBER_SUBROLE];
+  }
+
   return [INVALID_UNKNOWN_ROLE];
 }
 
@@ -2070,9 +2288,8 @@ const resolveUntypedAssignment = (
   observe(
     "resolved",
     outcomeOf(() =>
-      resolveAssignmentCapabilities(
-        history.assignment as unknown as SelectedAssignment,
-      ),
+      // @ts-expect-error The invalid assignments must reach the resolver without being narrowed.
+      resolveAssignmentCapabilities(history.assignment),
     ),
   );
 
@@ -2142,9 +2359,10 @@ type AssignmentWithUnspecializedCase = {
   readonly flagged: boolean;
 };
 
-const assignmentWithUnspecializedCases: ReadonlyArray<AssignmentWithUnspecializedCase> =
+const assignmentWithUnspecializedCases: readonly AssignmentWithUnspecializedCase[] =
   ALL_ASSIGNMENT_HAT_INDEXES.flatMap((index) => {
     const label = labelOfAssignmentHat(assignmentHatAt(index));
+
     return [
       { name: label, hat: index, flagged: false },
       {
@@ -2157,8 +2375,9 @@ const assignmentWithUnspecializedCases: ReadonlyArray<AssignmentWithUnspecialize
 
 function assignmentWithUnspecializedStates(
   history: AssignmentWithUnspecializedCase,
-): Array<string> {
+): string[] {
   const hat = assignmentHatAt(history.hat);
+
   return [
     ...(hat.role === "staff" && hat.staffRole === null
       ? [UNSPECIALIZED_STAFF_STATE]
@@ -2204,12 +2423,17 @@ const resolveCare = (
 
 const owedCare = (
   history: AssignmentWithUnspecializedCase,
-): ReadonlyArray<CareOutcome> => {
+): readonly CareOutcome[] => {
   const hat = assignmentHatAt(history.hat);
-  if (hat.role === "staff" && hat.staffRole === null)
+
+  if (hat.role === "staff" && hat.staffRole === null) {
     return [{ careAccess: false }, REFUSED];
-  if (history.flagged && hat.role !== "staff")
+  }
+
+  if (history.flagged && hat.role !== "staff") {
     return [{ careAccess: false }, REFUSED];
+  }
+
   return [{ careAccess: hat.staffRole === "member_care" }];
 };
 
@@ -2306,12 +2530,17 @@ const resolveWideningApproval = (
 
 const owedNoWideningApproval = (
   history: AssignmentWithUnspecializedCase,
-): ReadonlyArray<WideningOutcome> => {
+): readonly WideningOutcome[] => {
   const hat = assignmentHatAt(history.hat);
-  if (hat.role === "staff" && hat.staffRole === null)
+
+  if (hat.role === "staff" && hat.staffRole === null) {
     return [{ approvesWidening: false }, REFUSED];
-  if (history.flagged && hat.role !== "staff")
+  }
+
+  if (history.flagged && hat.role !== "staff") {
     return [{ approvesWidening: false }, REFUSED];
+  }
+
   return [{ approvesWidening: false }];
 };
 
@@ -2363,12 +2592,109 @@ oracleProperty({
   ],
 });
 
+const RETIRED_CRM_POST = "contributions.retry_crm_post";
+
+type CrmPostOutcome =
+  | { readonly retriesCrmPost: boolean }
+  | { readonly refused: string };
+
+function crmPostOf(outcome: Outcome): CrmPostOutcome {
+  return "granted" in outcome
+    ? { retriesCrmPost: outcome.granted.includes(RETIRED_CRM_POST) }
+    : outcome;
+}
+
+const resolveCrmPost = (
+  history: AssignmentWithUnspecializedCase,
+  observe: (checkpoint: string, value: unknown) => void,
+) => {
+  const hat = assignmentHatAt(history.hat);
+  observe(
+    "crm post",
+    crmPostOf(
+      outcomeOf(() =>
+        resolveAssignmentCapabilities({
+          assignmentId: "assignment-1",
+          tenantId: TENANT_A,
+          membershipRole: hat.role,
+          staffRole: hat.staffRole,
+          isTenantAdmin: history.flagged,
+        }),
+      ),
+    ),
+  );
+};
+
+const owedNoCrmPost = (
+  history: AssignmentWithUnspecializedCase,
+): readonly CrmPostOutcome[] => {
+  const hat = assignmentHatAt(history.hat);
+
+  if (hat.role === "staff" && hat.staffRole === null) {
+    return [{ retriesCrmPost: false }, REFUSED];
+  }
+
+  if (history.flagged && hat.role !== "staff") {
+    return [{ retriesCrmPost: false }, REFUSED];
+  }
+
+  return [{ retriesCrmPost: false }];
+};
+
+const checkNoCrmPost = withinAllowed("crm post", "Twenty retired");
+
+oracleProperty({
+  id: "capabilities.crm-post.no-holder-after-twenty-retirement",
+  law: {
+    statement:
+      "For every assignment of a legal hat or an unspecialized staff row, with or without the tenant administrator flag, contributions.retry_crm_post, the authority to retry staged gifts and repost contributions to the retired CRM, is never granted.",
+    authority: [ADR_0001_TWENTY_RETIRED, SPEC_NO_TWENTY_REPOST].join("\n"),
+    limits:
+      "Every legal hat and unspecialized staff (staffRole: null) in one tenant, flag on and off. The expected answer is stated directly from the cited text and does not read the bundle table or the registry. The texts retire every Twenty posting, repost and synchronization action and every product dependency on Twenty; contributions.retry_crm_post named exactly those actions, so the law reads the retirement as leaving it with no holder. It does not say whether a retired capability keeps a registry entry, and it does not judge the route and batch refusals of the retired actions. For unspecialized staff, refusal is also allowed because no accepted text decides whether staffRole: null resolves or is refused; for a donor or missionary row that carries the flag, refusal is also allowed because the accepted text forbids the elevation and does not choose between refusing the row and ignoring the flag.",
+  },
+  owns: [
+    "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
+  ],
+  histories: {
+    enumerated: assignmentWithUnspecializedCases,
+    states: [
+      FLAG_ON_STAFF,
+      FLAG_ON_MEMBER,
+      FLAG_ON_CARE,
+      UNSPECIALIZED_STAFF_STATE,
+    ],
+  },
+  label: labelCase,
+  model: owedNoCrmPost,
+  reached: assignmentWithUnspecializedStates,
+  driver: resolveCrmPost,
+  check: checkNoCrmPost,
+  calibrations: [
+    {
+      name: "finance staff who can still retry CRM posting",
+      law: "Twenty retired",
+      history: { enumerated: "staff:finance" },
+      corrupt: (trace) =>
+        replaceAt(trace, "crm post", { retriesCrmPost: true }),
+    },
+    {
+      name: "tenant administration that can still retry CRM posting",
+      law: "Twenty retired",
+      history: {
+        enumerated: "staff:development with the tenant administrator flag",
+      },
+      corrupt: (trace) =>
+        replaceAt(trace, "crm post", { retriesCrmPost: true }),
+    },
+  ],
+});
+
 type DefaultHolder = (hat: Hat, administers: boolean) => boolean;
 
 const tenantAdministrator: DefaultHolder = (_hat, administers) => administers;
 const everyStaffSubRole: DefaultHolder = (hat) => hat.role === "staff";
 
-const DEFAULT_HOLDERS: ReadonlyArray<readonly [string, DefaultHolder]> = [
+const DEFAULT_HOLDERS: readonly (readonly [string, DefaultHolder])[] = [
   ["care.access", (hat) => hat.staffRole === "member_care"],
   ["imports.commit", tenantAdministrator],
   ["partners.add", (hat) => hat.role === "missionary"],
@@ -2385,20 +2711,20 @@ const DEFAULT_HOLDERS: ReadonlyArray<readonly [string, DefaultHolder]> = [
   ],
 ];
 
-const heldBy = (hat: Hat, administers: boolean): Array<string> =>
-  DEFAULT_HOLDERS.filter(([, isHolder]) => isHolder(hat, administers)).map(
-    ([capability]) => capability,
+const heldBy = (hat: Hat, administers: boolean): string[] =>
+  DEFAULT_HOLDERS.flatMap(([capability, isHolder]) =>
+    isHolder(hat, administers) ? [capability] : [],
   );
 
 type HeldOutcome =
-  | { readonly held: ReadonlyArray<string> }
+  | { readonly held: readonly string[] }
   | { readonly refused: string };
 
 function heldOf(outcome: Outcome): HeldOutcome {
   return "granted" in outcome
     ? {
-        held: DEFAULT_HOLDERS.map(([capability]) => capability).filter(
-          (capability) => outcome.granted.includes(capability),
+        held: DEFAULT_HOLDERS.flatMap(([capability]) =>
+          outcome.granted.includes(capability) ? [capability] : [],
         ),
       }
     : outcome;
@@ -2427,9 +2753,10 @@ const resolveDefaultHolders = (
 
 const owedDefaultHolders = (
   history: AssignmentCase,
-): ReadonlyArray<HeldOutcome> => {
+): readonly HeldOutcome[] => {
   const hat = hatAt(history.hat);
   const held = { held: heldBy(hat, history.flagged && hat.role === "staff") };
+
   return history.flagged && hat.role !== "staff" ? [held, REFUSED] : [held];
 };
 

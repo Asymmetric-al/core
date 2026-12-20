@@ -9,7 +9,8 @@ import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transi
 
 import { AppHeader } from "./app-header";
 import { AppSidebar, isActivePath } from "./app-sidebar";
-import { getNavItems, type UserRole } from "./navigation-items";
+import { getNavItems } from "./navigation-items";
+import type { UserRole } from "./navigation-items";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -29,6 +30,7 @@ export function AppShell({
   navigation,
 }: AppShellProps) {
   const pathname = usePathname();
+
   const sectionLabel = getNavItems(role).find((item) =>
     isActivePath(pathname, item.href),
   )?.title;

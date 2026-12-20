@@ -6,8 +6,8 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import { formatGiftMoney } from "@/lib/gift-status";
@@ -16,13 +16,18 @@ export type MonthlyGivingPoint = { month: string; amount: number };
 
 /** Three even, round steps up to at least the biggest month. */
 export function roundTicks(max: number): number[] {
-  if (max <= 0) return [0];
+  if (max <= 0) {
+    return [0];
+  }
+
   const rough = max / 3;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
+
   const step =
     [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
       .map((n) => n * magnitude)
       .find((n) => n >= rough) ?? 10 * magnitude;
+
   return [0, step, step * 2, step * 3];
 }
 
@@ -34,11 +39,31 @@ export function phoneMonthTicks(
   data: MonthlyGivingPoint[],
   currentMonth: number,
 ) {
-  return data
-    .filter(
-      (_, index) => index <= currentMonth && (currentMonth - index) % 2 === 0,
-    )
-    .map((point) => point.month);
+  const ticks: string[] = [];
+
+  for (const [index, point] of data.entries()) {
+    if (index <= currentMonth && (currentMonth - index) % 2 === 0) {
+      ticks.push(point.month);
+    }
+  }
+
+  return ticks;
+}
+
+function createPaidTooltipFormatter(
+  currency: string,
+): NonNullable<React.ComponentProps<typeof ChartTooltipContent>["formatter"]> {
+  return (value) => (
+    <span className="flex items-center gap-2">
+      <span>Paid</span>
+      <span className="font-semibold tabular-nums">
+        {formatGiftMoney(
+          Math.round(Number(value) * 10 ** minorUnitExponent(currency)),
+          currency,
+        )}
+      </span>
+    </span>
+  );
 }
 
 const chartConfig = {
@@ -58,12 +83,14 @@ export default function MonthlyGivingChart({
 }) {
   const isPhone = useMediaQuery("(max-width: 639px)");
   const ticks = roundTicks(Math.max(0, ...data.map((point) => point.amount)));
+
   const axisMoney = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
     notation: "compact",
     maximumFractionDigits: 1,
   });
+
   return (
     <ChartContainer config={chartConfig} layout="fill" className="w-full">
       {/* The page hides this picture from assistive tech and gives screen
@@ -90,29 +117,17 @@ export default function MonthlyGivingChart({
           tickLine={false}
           width={44}
           ticks={ticks}
-          domain={[0, ticks[ticks.length - 1]!]}
+          domain={[0, ticks.at(-1) ?? 0]}
           fontSize={12}
           stroke="var(--muted-foreground)"
-          tickFormatter={(value) => axisMoney.format(value)}
+          tickFormatter={(value: number) => axisMoney.format(value)}
         />
         <ChartTooltip
           cursor={{ fill: "var(--muted)", opacity: 0.4 }}
           content={
             <ChartTooltipContent
               indicator="dot"
-              formatter={(value) => (
-                <span className="flex items-center gap-2">
-                  <span>Paid</span>
-                  <span className="font-semibold tabular-nums">
-                    {formatGiftMoney(
-                      Math.round(
-                        Number(value) * 10 ** minorUnitExponent(currency),
-                      ),
-                      currency,
-                    )}
-                  </span>
-                </span>
-              )}
+              formatter={createPaidTooltipFormatter(currency)}
             />
           }
         />

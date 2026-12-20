@@ -6,14 +6,16 @@ import { summarizeDeploymentImpact } from "../../../scripts/release/production.m
 import {
   createReleaseSandbox,
   removeReleaseSandboxes,
-  type DuringTheGate,
 } from "../helpers/release-sandbox";
+import type { DuringTheGate } from "../helpers/release-sandbox";
 
 const linux = process.platform !== "win32";
 const DISCIPLINE = ["run", "verify:deployment-discipline"];
 const PROFILE = ["run", "ci:preflight", "--", "--full"];
+
 const pushes = (calls: string[][]) =>
   calls.filter((args) => args.includes("push"));
+
 const impactOf = (commit: string) => [
   "diff",
   "--name-only",
@@ -125,10 +127,11 @@ describe("production release: the push is the commit the gates ran on (AL-2671, 
 
 describe("production release summary", () => {
   it("requests full preflight when releasing from develop", () => {
-    expect(readFileSync("scripts/release/production.mjs", "utf8")).toContain(
+    expect(readFileSync("scripts/release/production.mjs", "utf-8")).toContain(
       '"ci:preflight",\n    "--",\n    "--full"',
     );
   });
+
   it("summarizes app-only and shared deployment impact", () => {
     expect(
       summarizeDeploymentImpact(["apps/admin/app/(app)/page.tsx"]),

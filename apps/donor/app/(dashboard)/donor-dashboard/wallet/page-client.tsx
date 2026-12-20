@@ -5,8 +5,10 @@ import {
   useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,
   useDonorWallet,
-  type DonorPortalRecurringGift,
-  type DonorWalletPaymentMethod,
+} from "@asym/database/hooks";
+import type {
+  DonorPortalRecurringGift,
+  DonorWalletPaymentMethod,
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
@@ -34,8 +36,11 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { MonthlyGifts } from "../pledges/recurring-controls";
+
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
+
 const CANONICAL_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -43,23 +48,26 @@ function organizationGivingHref(
   host: string | null | undefined,
 ): string | null {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
+
   return `https://${normalized}/#support-our-ministry`;
 }
 
-const FREQUENCY_WORDS: Record<string, string> = {
-  weekly: "a week",
-  monthly: "a month",
-  quarterly: "a quarter",
-  annually: "a year",
-  annual: "a year",
-  yearly: "a year",
-};
+const FREQUENCY_WORDS = new Map<string, string>([
+  ["weekly", "a week"],
+  ["monthly", "a month"],
+  ["quarterly", "a quarter"],
+  ["annually", "a year"],
+  ["annual", "a year"],
+  ["yearly", "a year"],
+]);
 
 function giftAmount(gift: DonorPortalRecurringGift) {
   if (
@@ -67,10 +75,13 @@ function giftAmount(gift: DonorPortalRecurringGift) {
     gift.amountCents < 0 ||
     !gift.currency ||
     !isSupportedCurrency(gift.currency)
-  )
+  ) {
     return "Amount unavailable";
-  const every = FREQUENCY_WORDS[gift.frequency.toLowerCase()];
+  }
+
+  const every = FREQUENCY_WORDS.get(gift.frequency.toLowerCase());
   const amount = formatMoney(gift.amountCents, gift.currency, "en-US");
+
   return every ? `${amount} ${every}` : amount;
 }
 
@@ -79,15 +90,26 @@ function expiryState(
   method: DonorWalletPaymentMethod,
   now: Date,
 ): "expired" | "soon" | "ok" {
-  if (!method.expMonth || !method.expYear) return "ok";
+  const expMonth = method.expMonth ?? 0;
+  const expYear = method.expYear ?? 0;
+
+  if (expMonth === 0 || expYear === 0) {
+    return "ok";
+  }
+
   // Cards work through the last day of their expiry month.
-  const lastDay = new Date(method.expYear, method.expMonth, 0, 23, 59, 59);
-  if (lastDay < now) return "expired";
+  const lastDay = new Date(expYear, expMonth, 0, 23, 59, 59);
+
+  if (lastDay < now) {
+    return "expired";
+  }
+
   const twoMonths = new Date(
     now.getFullYear(),
     now.getMonth() + 2,
     now.getDate(),
   );
+
   return lastDay <= twoMonths ? "soon" : "ok";
 }
 
@@ -105,6 +127,53 @@ function PaymentMethodItem({
   const Icon = method.kind === "bank" ? Landmark : CreditCard;
   const name = `${method.brand} ending in ${method.last4}`;
 
+  let expiryBadge: React.ReactNode = null;
+
+  if (expiry === "expired") {
+    expiryBadge = <Badge variant="destructive">Expired</Badge>;
+  } else if (expiry === "soon") {
+    expiryBadge = <Badge variant="warning">Expires soon</Badge>;
+  }
+
+  let recurringSection: React.ReactNode;
+
+  if (gifts.length > 0 && gifts.length === giftCount) {
+    recurringSection = (
+      <>
+        <p className="text-xs font-medium text-muted-foreground">
+          Recorded recurring gifts
+        </p>
+        <ul className="mt-1 space-y-1">
+          {gifts.map((gift) => (
+            <li key={gift.id} className="text-sm">
+              <span className="font-medium text-foreground">
+                {gift.designation.name}
+              </span>
+              <span className="block text-muted-foreground">
+                {giftAmount(gift)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  } else if (giftCount > 0) {
+    // Keep recorded links distinct from current Stripe billing use.
+    recurringSection = (
+      <p className="text-sm text-muted-foreground">
+        {giftCount === 1
+          ? "Recorded for 1 recurring gift"
+          : `Recorded for ${giftCount} recurring gifts`}
+      </p>
+    );
+  } else {
+    recurringSection = (
+      <p className="text-sm text-muted-foreground">
+        Recurring use not confirmed
+      </p>
+    );
+  }
+
   return (
     <li aria-label={name}>
       <Card className="gap-0 py-0">
@@ -119,11 +188,7 @@ function PaymentMethodItem({
                 {method.isDefault ? (
                   <Badge variant="secondary">Default</Badge>
                 ) : null}
-                {expiry === "expired" ? (
-                  <Badge variant="destructive">Expired</Badge>
-                ) : expiry === "soon" ? (
-                  <Badge variant="warning">Expires soon</Badge>
-                ) : null}
+                {expiryBadge}
               </div>
               <p className="text-sm text-muted-foreground">
                 {method.kind === "bank"
@@ -134,36 +199,7 @@ function PaymentMethodItem({
           </div>
 
           <div className="min-w-0 sm:max-w-xs sm:text-right">
-            {gifts.length > 0 && gifts.length === giftCount ? (
-              <>
-                <p className="text-xs font-medium text-muted-foreground">
-                  Recorded recurring gifts
-                </p>
-                <ul className="mt-1 space-y-1">
-                  {gifts.map((gift) => (
-                    <li key={gift.id} className="text-sm">
-                      <span className="font-medium text-foreground">
-                        {gift.designation.name}
-                      </span>
-                      <span className="block text-muted-foreground">
-                        {giftAmount(gift)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : giftCount > 0 ? (
-              // Keep recorded links distinct from current Stripe billing use.
-              <p className="text-sm text-muted-foreground">
-                {giftCount === 1
-                  ? "Recorded for 1 recurring gift"
-                  : `Recorded for ${giftCount} recurring gifts`}
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Recurring use not confirmed
-              </p>
-            )}
+            {recurringSection}
           </div>
         </CardContent>
       </Card>
@@ -183,6 +219,7 @@ export default function WalletPage() {
   const gifts = new Map(
     (snapshot.data?.recurringGifts ?? []).map((gift) => [gift.id, gift]),
   );
+
   const data = wallet.data;
   const linked = data?.status === "linked";
   const unavailable = data?.status === "unavailable";
@@ -191,6 +228,7 @@ export default function WalletPage() {
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not failed.
   const loading = wallet.isLoading || (wallet.isPending && wallet.isPaused);
+
   // Methods that never arrived count as a failure too. However the methods
   // recover, focus on the error view moves to the heading.
   const { failureView, ...walletRetry } = useLoadRetry({
@@ -201,21 +239,173 @@ export default function WalletPage() {
   });
 
   const showLoading = loading && !walletRetry.retrying;
+
   const showError =
     !showLoading && (Boolean(wallet.error) || !data || walletRetry.retrying);
+
   const showUnavailable = !showLoading && !showError && unavailable;
   const showLinked = !showLoading && !showError && linked;
 
   const openPortal = async () => {
     setPortalError(false);
+
     try {
       const session = await portal.mutateAsync();
-      if ("url" in session) window.location.assign(session.url);
-      else void wallet.refetch();
+
+      if ("url" in session) {
+        window.location.assign(session.url);
+      } else {
+        Promise.resolve(wallet.refetch()).catch(() => undefined);
+      }
     } catch {
       setPortalError(true);
     }
   };
+
+  const givingHref = organizationGivingHref(
+    snapshot.data?.organizationWebsiteHost,
+  );
+
+  let emptyAction: React.ReactNode = null;
+
+  if (showLinked) {
+    emptyAction = (
+      <EmptyContent>
+        <Button
+          variant="outline"
+          onClick={() => {
+            openPortal().catch(() => undefined);
+          }}
+          disabled={portal.isPending}
+          focusableWhenDisabled={portal.isPending}
+        >
+          {portal.isPending ? (
+            <Loader2 className="animate-spin" data-icon="inline-start" />
+          ) : null}
+          View payment methods in Stripe
+        </Button>
+      </EmptyContent>
+    );
+  } else if (givingHref) {
+    emptyAction = (
+      <EmptyContent>
+        <a href={givingHref} className={buttonVariants({ variant: "outline" })}>
+          Support our ministry
+        </a>
+      </EmptyContent>
+    );
+  }
+
+  let walletBody: React.ReactNode = null;
+
+  if (showLoading) {
+    walletBody = (
+      <div
+        className="space-y-3"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading payment methods"
+      >
+        {[0, 1].map((key) => (
+          <Skeleton key={key} className="h-24 w-full rounded-xl" />
+        ))}
+      </div>
+    );
+  } else if (showError || !data) {
+    walletBody = (
+      <Card ref={failureView}>
+        <CardContent className="space-y-3 p-6">
+          <p
+            key={walletRetry.failedRetries}
+            role="alert"
+            className="text-sm font-medium text-destructive"
+          >
+            We couldn’t load your payment methods.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={walletRetry.retrying}
+            focusableWhenDisabled
+            onClick={walletRetry.retry}
+          >
+            {walletRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  } else if (showUnavailable) {
+    walletBody = null;
+  } else if (data.methods.length === 0) {
+    walletBody = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <WalletCards aria-hidden />
+          </EmptyMedia>
+          <EmptyTitle>
+            <h2>No payment methods to show here</h2>
+          </EmptyTitle>
+          <EmptyDescription>
+            {showLinked
+              ? "Stripe may have other or older payment details. Open Stripe to view and manage your saved methods."
+              : "When you give, you can save a card for next time."}
+          </EmptyDescription>
+        </EmptyHeader>
+        {emptyAction}
+      </Empty>
+    );
+  } else {
+    walletBody = (
+      <ul className="space-y-3" aria-label="Saved payment methods">
+        {data.methods.map((method) => (
+          <PaymentMethodItem
+            key={method.id}
+            method={method}
+            today={today}
+            gifts={method.recurringGiftIds
+              .map((id) => gifts.get(id))
+              .filter((gift): gift is DonorPortalRecurringGift =>
+                Boolean(gift),
+              )}
+          />
+        ))}
+      </ul>
+    );
+  }
+
+  const previous = (
+    <>
+      <p
+        role="status"
+        aria-atomic="true"
+        className={
+          showUnavailable ? "text-sm text-muted-foreground" : "sr-only"
+        }
+      >
+        {showUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
+
+      {portalError ? (
+        <p role="alert" className="text-sm text-destructive">
+          We couldn’t open Stripe just now. Try again.
+        </p>
+      ) : null}
+
+      {/* With nothing cached, a retry loads afresh; the error view stays so
+          Try again keeps focus. */}
+      {walletBody}
+
+      {showLinked && data !== undefined && data.methods.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Gift links reflect our records. Confirm or change which method will be
+          charged with Manage payment methods.
+        </p>
+      ) : null}
+    </>
+  );
+
+  const donorId = snapshot.data?.donor?.id;
 
   return (
     <div
@@ -236,7 +426,9 @@ export default function WalletPage() {
         {showLinked ? (
           <div className="flex flex-col items-start gap-1.5 sm:items-end">
             <Button
-              onClick={() => void openPortal()}
+              onClick={() => {
+                openPortal().catch(() => undefined);
+              }}
               disabled={portal.isPending}
               focusableWhenDisabled={portal.isPending}
             >
@@ -253,121 +445,17 @@ export default function WalletPage() {
         ) : null}
       </PageHeader>
 
-      <p
-        role="status"
-        aria-atomic="true"
-        className={
-          showUnavailable ? "text-sm text-muted-foreground" : "sr-only"
-        }
-      >
-        {showUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
-      </p>
-
-      {portalError ? (
-        <p role="alert" className="text-sm text-destructive">
-          We couldn’t open Stripe just now. Try again.
-        </p>
-      ) : null}
-
-      {/* With nothing cached, a retry loads afresh; the error view stays so
-          Try again keeps focus. */}
-      {showLoading ? (
-        <div
-          className="space-y-3"
-          role="status"
-          aria-busy="true"
-          aria-label="Loading payment methods"
+      {donorId ? (
+        <MonthlyGifts
+          donorId={donorId}
+          wallet
+          hasLegacy={Boolean(data?.methods.length)}
         >
-          {[0, 1].map((key) => (
-            <Skeleton key={key} className="h-24 w-full rounded-xl" />
-          ))}
-        </div>
-      ) : showError || !data ? (
-        <Card ref={failureView}>
-          <CardContent className="space-y-3 p-6">
-            <p
-              key={walletRetry.failedRetries}
-              role="alert"
-              className="text-sm font-medium text-destructive"
-            >
-              We couldn’t load your payment methods.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={walletRetry.retrying}
-              focusableWhenDisabled
-              onClick={walletRetry.retry}
-            >
-              {walletRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : showUnavailable ? null : data.methods.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <WalletCards aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>
-              <h2>No payment methods to show here</h2>
-            </EmptyTitle>
-            <EmptyDescription>
-              {showLinked
-                ? "Stripe may have other or older payment details. Open Stripe to view and manage your saved methods."
-                : "When you give, you can save a card for next time."}
-            </EmptyDescription>
-          </EmptyHeader>
-          {showLinked ? (
-            <EmptyContent>
-              <Button
-                variant="outline"
-                onClick={() => void openPortal()}
-                disabled={portal.isPending}
-                focusableWhenDisabled={portal.isPending}
-              >
-                {portal.isPending ? (
-                  <Loader2 className="animate-spin" data-icon="inline-start" />
-                ) : null}
-                View payment methods in Stripe
-              </Button>
-            </EmptyContent>
-          ) : organizationGivingHref(snapshot.data?.organizationWebsiteHost) ? (
-            <EmptyContent>
-              <a
-                href={organizationGivingHref(
-                  snapshot.data?.organizationWebsiteHost,
-                )!}
-                className={buttonVariants({ variant: "outline" })}
-              >
-                Support our ministry
-              </a>
-            </EmptyContent>
-          ) : null}
-        </Empty>
+          {previous}
+        </MonthlyGifts>
       ) : (
-        <ul className="space-y-3" aria-label="Saved payment methods">
-          {data.methods.map((method) => (
-            <PaymentMethodItem
-              key={method.id}
-              method={method}
-              today={today}
-              gifts={method.recurringGiftIds
-                .map((id) => gifts.get(id))
-                .filter((gift): gift is DonorPortalRecurringGift =>
-                  Boolean(gift),
-                )}
-            />
-          ))}
-        </ul>
+        previous
       )}
-
-      {showLinked && data && data.methods.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Gift links reflect our records. Confirm or change which method will be
-          charged with Manage payment methods.
-        </p>
-      ) : null}
     </div>
   );
 }

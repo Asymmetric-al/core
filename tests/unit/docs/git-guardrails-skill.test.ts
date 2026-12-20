@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
+
 const hookRelativePaths = [
   ".agents/skills/git-guardrails-claude-code/scripts/block-dangerous-git.sh",
   ".claude/skills/git-guardrails-claude-code/scripts/block-dangerous-git.sh",
@@ -15,7 +16,7 @@ const hookPath = path.join(repoRoot, hookRelativePaths[0]);
 
 function runHook(payload: string) {
   return spawnSync("bash", [hookPath], {
-    encoding: "utf8",
+    encoding: "utf-8",
     input: payload,
     env: process.env,
   });
@@ -24,7 +25,7 @@ function runHook(payload: string) {
 describe("git-guardrails Claude hook", () => {
   it("keeps the three runtime mirrors byte-identical", () => {
     const [canonical, ...mirrors] = hookRelativePaths.map((relativePath) =>
-      readFileSync(path.join(repoRoot, relativePath), "utf8"),
+      readFileSync(path.join(repoRoot, relativePath), "utf-8"),
     );
 
     for (const mirror of mirrors) {
@@ -51,7 +52,7 @@ describe("git-guardrails Claude hook", () => {
       'git restore "."/',
       'git restore ."/"',
       "git restore $'.'",
-      "git checkout${IFS}.",
+      `git checkout\${IFS}.`,
       "git checkout$IFS.",
       "git$IFSpush",
       "git checkout -f .",
@@ -85,6 +86,7 @@ describe("git-guardrails Claude hook", () => {
     const status = runHook(
       JSON.stringify({ tool_input: { command: "git status --short" } }),
     );
+
     expect(status.status, status.stderr).toBe(0);
     expect(status.stderr).toBe("");
 

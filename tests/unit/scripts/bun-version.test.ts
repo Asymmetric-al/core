@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const fixtureRoots = new Set<string>();
 
@@ -17,22 +18,26 @@ afterEach(() => {
   for (const root of fixtureRoots) {
     rmSync(root, { recursive: true, force: true });
   }
+
   fixtureRoots.clear();
 });
 
 function createTempFixture(prefix: string): string {
   const root = mkdtempSync(path.join(tmpdir(), prefix));
   fixtureRoots.add(root);
+
   return root;
 }
 
 const repoRoot = process.cwd();
 const scriptPath = path.join(repoRoot, "scripts", "verify", "bun-version.sh");
-const expectedPackageManager = (
-  JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
-    packageManager: string;
-  }
-).packageManager;
+
+const { packageManager: expectedPackageManager } = z
+  .object({ packageManager: z.string() })
+  .parse(
+    JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8")),
+  );
+
 const bashSystemPath =
   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -51,12 +56,13 @@ function toBashPath(filePath: string): string {
 
 function resolveBunPath(): string {
   const execPathBase = path.basename(process.execPath).toLowerCase();
+
   if (execPathBase === "bun" || execPathBase === "bun.exe") {
     return process.execPath;
   }
 
   const command = process.platform === "win32" ? "where.exe" : "which";
-  const result = spawnSync(command, ["bun"], { encoding: "utf8" });
+  const result = spawnSync(command, ["bun"], { encoding: "utf-8" });
   const firstMatch = result.stdout?.split(/\r?\n/).find(Boolean);
 
   if (!firstMatch) {
@@ -77,7 +83,7 @@ function runGuard(env: NodeJS.ProcessEnv = {}) {
       PATH: `${bashBunDir}:${bashSystemPath}:${process.env.PATH ?? ""}`,
       ...env,
     },
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
@@ -85,6 +91,7 @@ function canRunBunVersionGuard(): boolean {
   try {
     const bunPath = resolveBunPath();
     const bashBunDir = toBashPath(path.dirname(bunPath));
+
     const result = spawnSync(
       "bash",
       ["-c", "command -v bun >/dev/null 2>&1 && bun --version >/dev/null"],
@@ -94,7 +101,7 @@ function canRunBunVersionGuard(): boolean {
           ...process.env,
           PATH: `${bashBunDir}:${bashSystemPath}:${process.env.PATH ?? ""}`,
         },
-        encoding: "utf8",
+        encoding: "utf-8",
       },
     );
 
@@ -104,12 +111,11 @@ function canRunBunVersionGuard(): boolean {
   }
 }
 
-const itIfBashCanRunBun = canRunBunVersionGuard() ? it : it.skip;
-const itIfFakeBunCanShadowPath =
-  process.platform === "win32" ? it.skip : itIfBashCanRunBun;
+const bashCanRunBun = canRunBunVersionGuard();
+const fakeBunCanShadowPath = process.platform !== "win32" && bashCanRunBun;
 
 describe("bun version guard", () => {
-  itIfBashCanRunBun(
+  it.runIf(bashCanRunBun)(
     "accepts the installed Bun when it matches packageManager",
     () => {
       const result = runGuard();
@@ -120,10 +126,10 @@ describe("bun version guard", () => {
       );
       expect(result.stderr).toBe("");
     },
-    30000,
+    30_000,
   );
 
-  itIfFakeBunCanShadowPath(
+  it.runIf(fakeBunCanShadowPath)(
     "fails fast when the Bun binary does not match packageManager",
     () => {
       const fakeBinDir = createTempFixture("fake-bun-");
@@ -135,7 +141,7 @@ describe("bun version guard", () => {
         [
           "#!/usr/bin/env bash",
           "set -euo pipefail",
-          'if [[ "${1:-}" == "--version" ]]; then',
+          `if [[ "\${1:-}" == "--version" ]]; then`,
           '  echo "1.3.4"',
           "  exit 0",
           "fi",
@@ -158,10 +164,10 @@ describe("bun version guard", () => {
         "installed (bun --version):              bun@1.3.4",
       );
     },
-    30000,
+    30_000,
   );
 
-  itIfFakeBunCanShadowPath(
+  it.runIf(fakeBunCanShadowPath)(
     "tries later Bun candidates when the PATH bun shim exits non-zero",
     () => {
       const fakeBinDir = createTempFixture("fake-bun-");
@@ -176,7 +182,7 @@ describe("bun version guard", () => {
         [
           "#!/usr/bin/env bash",
           "set -euo pipefail",
-          'if [[ "${1:-}" == "--version" ]]; then',
+          `if [[ "\${1:-}" == "--version" ]]; then`,
           "  exit 1",
           "fi",
           "exit 42",
@@ -188,7 +194,7 @@ describe("bun version guard", () => {
         [
           "#!/usr/bin/env bash",
           "set -euo pipefail",
-          'if [[ "${1:-}" == "--version" ]]; then',
+          `if [[ "\${1:-}" == "--version" ]]; then`,
           `  echo "${expectedPackageManager.replace(/^bun@/, "")}"`,
           "  exit 0",
           "fi",
@@ -209,7 +215,7 @@ describe("bun version guard", () => {
       );
       expect(result.stderr).toBe("");
     },
-    30000,
+    30_000,
   );
 });
 

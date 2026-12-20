@@ -32,6 +32,7 @@ export {
   normalizeEmailBuilderKind,
   type EmailBuilderKind,
   type EmailDesignEnvelope,
+  type EmailStudioDesignDocument,
   type EmailStudioEditorHandle,
   type EmailStudioExportOptions,
   type EmailStudioExportResult,

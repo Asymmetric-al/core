@@ -26,7 +26,7 @@ function makeContribution(
   return {
     shared: {
       donationId: "00000000-0000-4000-8000-000000000001",
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: "donor_1",
@@ -56,8 +56,8 @@ function makeContribution(
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,
@@ -113,6 +113,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       const definition = SHARED_CONTRIBUTION_FILTERS.find(
         (candidate) => candidate.id === chip.id,
       );
+
       expect(chip.label).toBe(definition?.label);
     }
   });
@@ -122,6 +123,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
     const chip = hubSharedContributionFilterChips.find(
       (candidate) => candidate.id === "crm_post_state",
     );
+
     expect(chip?.label).toBe("Historical CRM posting");
   });
 
@@ -222,6 +224,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       receiptStatus: "sent",
       correctionState: "applied",
     });
+
     expect(
       matchesHubSharedFilterSelection(receiptAffected, "receipt_affected", [
         "receipt_affected",
@@ -257,6 +260,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       receiptStatus: "sent",
       correctionState: "applied",
     });
+
     const clean = makeContribution();
 
     expect(
@@ -272,10 +276,12 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       refundState: "partial_refund",
       refundedAmountCents: 5000,
     });
+
     const refunded = makeContribution({
       refundState: "refunded",
-      refundedAmountCents: 10000,
+      refundedAmountCents: 10_000,
     });
+
     const clean = makeContribution();
 
     expect(
@@ -312,9 +318,11 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
     const providerOnly = makeContribution({
       recurringLinkState: "provider_only",
     });
+
     const agreementLinked = makeContribution({
       recurringLinkState: "agreement_linked",
     });
+
     const oneTime = makeContribution({ recurringLinkState: "none" });
 
     expect(
@@ -347,14 +355,16 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       {
         paymentStatus: "refunded",
         refundState: "refunded",
-        refundedAmountCents: 10000,
+        refundedAmountCents: 10_000,
       },
       { status: "completed" },
     );
+
     const processing = makeContribution(
       { paymentStatus: "pending" },
       { status: "processing" },
     );
+
     const completed = makeContribution();
 
     it("matches Refunded through row.shared.paymentStatus even when the grid status stayed completed", () => {
@@ -429,10 +439,11 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         {
           paymentStatus: "refunded",
           refundState: "refunded",
-          refundedAmountCents: 10000,
+          refundedAmountCents: 10_000,
         },
         { status: "processing" },
       );
+
       const options = [
         "completed",
         "pending",
@@ -440,6 +451,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         "failed",
         "refunded",
       ];
+
       for (const row of [
         refundedButGridCompleted,
         processing,
@@ -449,9 +461,26 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         const matched = options.filter((option) =>
           matchesHubPaymentStatusSelection(row, [option]),
         );
+
         expect(matched).toHaveLength(1);
         expect(getHubPaymentStatusFacetValues(row)).toEqual(matched);
       }
+    });
+
+    it("counts a reversed gift under its shared status even while its grid status is processing", () => {
+      const reversedWhileProcessing = makeContribution(
+        { paymentStatus: "reversed" },
+        { status: "processing" },
+      );
+
+      expect(getHubPaymentStatusFacetValues(reversedWhileProcessing)).toEqual([
+        "reversed",
+      ]);
+      expect(
+        matchesHubPaymentStatusSelection(reversedWhileProcessing, [
+          "processing",
+        ]),
+      ).toBe(false);
     });
   });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { strictTableClient } from "../fixtures/strict-table-client";
+
+const idRowsSchema = z.array(z.object({ id: z.string() }));
 
 const gifts = [
   { id: "g1", tenant_id: "tenant-b", amount: 9, gift_date: null },
@@ -10,6 +13,46 @@ const gifts = [
 ];
 
 describe("strict table fake", () => {
+  it("reads current rows and filters only when the query is awaited", async () => {
+    const rows = [{ id: "other", tenant_id: "tenant-b" }];
+    const query = strictTableClient({ gifts: rows }).from("gifts").select("id");
+
+    await Promise.resolve();
+    rows.push({ id: "mine", tenant_id: "tenant-a" });
+
+    await expect(query.eq("tenant_id", "tenant-a").single()).resolves.toEqual({
+      data: { id: "mine" },
+      error: null,
+    });
+  });
+
+  it("does not treat a caller's exception as a failed query", async () => {
+    const query = strictTableClient({ gifts }).from("gifts");
+
+    // oxlint-disable-next-line promise/prefer-catch -- The second callback must not intercept the first callback's exception AL-2728
+    const result = query.then(
+      () => {
+        throw new Error("consumer failed");
+      },
+      () => "query failed",
+    );
+
+    await expect(result).rejects.toThrow("consumer failed");
+  });
+
+  it("evaluates a reused query with its latest filters", async () => {
+    const query = strictTableClient({ gifts }).from("gifts").select("id");
+
+    await expect(query.eq("tenant_id", "tenant-a")).resolves.toEqual({
+      data: [{ id: "g2" }, { id: "g3" }, { id: "g4" }],
+      error: null,
+    });
+    await expect(query.eq("id", "g3").maybeSingle()).resolves.toEqual({
+      data: { id: "g3" },
+      error: null,
+    });
+  });
+
   it("refuses a table the test did not seed", () => {
     expect(() => strictTableClient({ gifts }).from("donations")).toThrow(
       'strict table fake: unknown table "donations"',
@@ -38,32 +81,32 @@ describe("strict table fake", () => {
   });
 
   it("answers an exact count of the rows its filters keep, before its limit, as PostgREST does", async () => {
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id", { count: "exact" })
         .eq("tenant_id", "tenant-a")
         .order("amount", { ascending: false })
         .limit(1),
-    ).toEqual({ data: [{ id: "g4" }], error: null, count: 3 });
+    ).resolves.toEqual({ data: [{ id: "g4" }], error: null, count: 3 });
   });
 
   it("answers a head-only exact count with null data after applying filters", async () => {
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id", { count: "exact", head: true })
         .eq("tenant_id", "tenant-a")
         .in("amount", [9, 10, 100])
         .limit(1),
-    ).toEqual({ data: null, error: null, count: 3 });
+    ).resolves.toEqual({ data: null, error: null, count: 3 });
 
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id", { head: true, count: "exact" })
         .eq("tenant_id", "tenant-b"),
-    ).toEqual({ data: null, error: null, count: 1 });
+    ).resolves.toEqual({ data: null, error: null, count: 1 });
   });
 
   it("refuses a dotted column, which reaches an embedded resource, or a JSON path in a filter or an order", () => {
@@ -100,19 +143,29 @@ describe("strict table fake", () => {
       .from("gifts")
       .select("id")
       .neq("gift_date", "2026-01-01");
+
     expect(notNewYear.data).toEqual([{ id: "g2" }]);
   });
 
   it("compares numbers and dates with gt, gte, lt and lte, and never matches a NULL cell", async () => {
     const ids = async (query: PromiseLike<{ data: unknown }>) =>
-      ((await query).data as Array<{ id: string }>).map((row) => row.id);
+      idRowsSchema.parse((await query).data).map((row) => row.id);
+
     const from = () => strictTableClient({ gifts }).from("gifts").select("id");
-    expect(await ids(from().gte("amount", 10))).toEqual(["g2", "g4"]);
-    expect(await ids(from().gt("amount", 10))).toEqual(["g4"]);
-    expect(await ids(from().lt("amount", 10))).toEqual(["g1", "g3"]);
-    expect(await ids(from().lte("amount", 10))).toEqual(["g1", "g2", "g3"]);
-    expect(await ids(from().gte("gift_date", "2026-01-02"))).toEqual(["g2"]);
-    expect(await ids(from().lt("gift_date", "2026-01-02"))).toEqual(["g4"]);
+    await expect(ids(from().gte("amount", 10))).resolves.toEqual(["g2", "g4"]);
+    await expect(ids(from().gt("amount", 10))).resolves.toEqual(["g4"]);
+    await expect(ids(from().lt("amount", 10))).resolves.toEqual(["g1", "g3"]);
+    await expect(ids(from().lte("amount", 10))).resolves.toEqual([
+      "g1",
+      "g2",
+      "g3",
+    ]);
+    await expect(ids(from().gte("gift_date", "2026-01-02"))).resolves.toEqual([
+      "g2",
+    ]);
+    await expect(ids(from().lt("gift_date", "2026-01-02"))).resolves.toEqual([
+      "g4",
+    ]);
   });
 
   it.each(["2024-02-30", "2026-02-29T23:00:00-07:00"])(
@@ -135,10 +188,12 @@ describe("strict table fake", () => {
       { id: "equal", at: "2026-01-02T00:00:00.000002Z" },
       { id: "after", at: "2026-01-02T00:00:00.000003Z" },
     ];
+
     const result = await strictTableClient({ stamps })
       .from("stamps")
       .select("id")
       .gt("at", "2026-01-02T00:00:00.000002Z");
+
     expect(result.data).toEqual([{ id: "after" }]);
   });
 
@@ -147,6 +202,7 @@ describe("strict table fake", () => {
       .from("gifts")
       .select("id")
       .gt("amount", "9");
+
     expect(result.data).toEqual([{ id: "g2" }, { id: "g4" }]);
   });
 
@@ -155,10 +211,12 @@ describe("strict table fake", () => {
       { id: "s1", at: "2026-01-01T23:30:00-02:00" },
       { id: "s2", at: "2026-01-02T00:00:00.000Z" },
     ];
+
     const later = await strictTableClient({ stamps })
       .from("stamps")
       .select("id")
       .gte("at", "2026-01-02T01:00:00+00:00");
+
     expect(later.data).toEqual([{ id: "s1" }]);
   });
 
@@ -189,6 +247,7 @@ describe("strict table fake", () => {
       .select("id")
       .order("tenant_id")
       .order("amount");
+
     expect(ascending.data).toEqual(
       ["g3", "g2", "g4", "g1"].map((id) => ({ id })),
     );
@@ -198,17 +257,18 @@ describe("strict table fake", () => {
       .select("*")
       .order("gift_date", { ascending: false })
       .order("id");
+
     expect(latestFirst.data).toEqual([gifts[0], gifts[2], gifts[1], gifts[3]]);
   });
 
   it("returns a single row with only its selected columns, an unseeded one as null", async () => {
-    expect(
-      await strictTableClient({ gifts })
+    await expect(
+      strictTableClient({ gifts })
         .from("gifts")
         .select("id, amount, refunded_at")
         .eq("id", "g2")
         .single(),
-    ).toEqual({
+    ).resolves.toEqual({
       data: { id: "g2", amount: 10, refunded_at: null },
       error: null,
     });
@@ -216,22 +276,27 @@ describe("strict table fake", () => {
 
   it("answers single and maybeSingle as PostgREST does, and a seeded failure as an error", async () => {
     const from = () => strictTableClient({ gifts }).from("gifts");
-    expect(await from().select("id").eq("id", "g9").maybeSingle()).toEqual({
+    await expect(
+      from().select("id").eq("id", "g9").maybeSingle(),
+    ).resolves.toEqual({
       data: null,
       error: null,
     });
+
     for (const query of [
       from().select("id").eq("tenant_id", "tenant-a").maybeSingle(),
       from().select("id").eq("id", "g9").single(),
-    ])
-      expect(await query).toMatchObject({
+    ]) {
+      await expect(query).resolves.toMatchObject({
         data: null,
         error: { code: "PGRST116" },
       });
-    expect(
-      await strictTableClient({}, { failures: { gifts: { message: "down" } } })
+    }
+
+    await expect(
+      strictTableClient({}, { failures: { gifts: { message: "down" } } })
         .from("gifts")
         .select("id"),
-    ).toEqual({ data: null, error: { message: "down" } });
+    ).resolves.toEqual({ data: null, error: { message: "down" } });
   });
 });

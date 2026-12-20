@@ -8,7 +8,14 @@ import {
   updateCrmNamedView,
 } from "../../../../../packages/api/src/admin/crm/table-preferences/named-views";
 
-import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import { z } from "zod";
+import type { CrmViewSettingsLayer } from "@asym/database/types";
+import { crmViewSettingsLayerSchema } from "../../../../../packages/api/src/admin/crm/table-preferences/settings-schema";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 interface ViewRow {
   id: string;
@@ -16,265 +23,180 @@ interface ViewRow {
   is_default: boolean;
   schema_version: number;
   pinned_action_id: string | null;
-  settings: Record<string, unknown> | null;
+  settings: CrmViewSettingsLayer | null;
 }
+
+const viewParams = z.strictObject({
+  p_tenant_id: z.string(),
+  p_table_id: z.string(),
+  p_view_id: z.string().optional(),
+  p_name: z.string().nullish(),
+  p_name_is_set: z.boolean().optional(),
+  p_is_default: z.boolean().nullish(),
+  p_is_default_is_set: z.boolean().optional(),
+  p_schema_version: z.number().optional(),
+  p_pinned_action_id: z.string().nullish(),
+  p_pinned_action_id_is_set: z.boolean().optional(),
+  p_settings: crmViewSettingsLayerSchema.nullish(),
+  p_settings_is_set: z.boolean().optional(),
+  p_next_default_view_id: z.string().nullish(),
+});
 
 function createSupabaseStub(initialRows: ViewRow[] = []) {
   const rows = [...initialRows];
-  const updates: Array<{
-    payload: Record<string, unknown>;
-    filters: Record<string, unknown>;
-  }> = [];
-  const deletes: Array<Record<string, unknown>> = [];
-  const rpcCalls: Array<{
+
+  const rpcCalls: {
     name: string;
-    params: Record<string, unknown>;
-  }> = [];
+    params: z.infer<typeof viewParams>;
+  }[] = [];
 
-  function applyFilters(
-    candidates: ViewRow[],
-    filters: Record<string, unknown>,
-  ) {
-    return candidates.filter((row) =>
-      Object.entries(filters).every(([key, value]) =>
-        key === "id" ? row.id === value : true,
-      ),
-    );
-  }
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
 
-  const stub = {
-    async rpc(name: string, params: Record<string, unknown>) {
-      rpcCalls.push({ name, params });
+    if (
+      pathname === "/rest/v1/crm_table_named_views" &&
+      init?.method === "GET"
+    ) {
+      const id = searchParams.get("id");
 
-      if (name === "create_crm_table_named_view") {
-        if (rows.some((row) => row.name === params.p_name)) {
-          return {
-            data: null,
-            error: {
+      return Response.json(
+        rows.filter((row) => id === null || id === `eq.${row.id}`),
+      );
+    }
+
+    if (!pathname.startsWith("/rest/v1/rpc/") || init?.method !== "POST") {
+      throw new Error(`Unexpected view request: ${pathname}`);
+    }
+
+    const name = pathname.slice("/rest/v1/rpc/".length);
+    const params = await parsePostgrestJsonBody(init, viewParams);
+    rpcCalls.push({ name, params });
+
+    if (name === "create_crm_table_named_view") {
+      if (rows.some((row) => row.name === params.p_name)) {
+        return Response.json(
+          {
+            code: "23505",
+            message: "duplicate key value violates unique constraint",
+          },
+          { status: 409 },
+        );
+      }
+
+      if (params.p_is_default === true) {
+        for (const row of rows) {
+          row.is_default = false;
+        }
+      }
+
+      const row: ViewRow = {
+        id: `view-${rows.length + 1}`,
+        name: String(params.p_name),
+        is_default: params.p_is_default === true,
+        schema_version: params.p_schema_version ?? 1,
+        pinned_action_id: params.p_pinned_action_id ?? null,
+        settings: params.p_settings ?? null,
+      };
+
+      rows.push(row);
+
+      return Response.json(row);
+    }
+
+    if (name === "update_crm_table_named_view") {
+      const row = rows.find((candidate) => candidate.id === params.p_view_id);
+
+      if (!row) {
+        return Response.json(null);
+      }
+
+      if (params.p_is_default_is_set === true && params.p_is_default === true) {
+        for (const candidate of rows) {
+          if (candidate.id !== row.id) {
+            candidate.is_default = false;
+          }
+        }
+      }
+
+      if (params.p_name_is_set === true) {
+        if (
+          rows.some(
+            (candidate) =>
+              candidate.id !== row.id && candidate.name === params.p_name,
+          )
+        ) {
+          return Response.json(
+            {
               code: "23505",
               message: "duplicate key value violates unique constraint",
             },
-          };
-        }
-
-        if (params.p_is_default === true) {
-          for (const row of rows) {
-            row.is_default = false;
-          }
-        }
-
-        const row: ViewRow = {
-          id: `view-${rows.length + 1}`,
-          name: String(params.p_name),
-          is_default: params.p_is_default === true,
-          schema_version: Number(params.p_schema_version ?? 1),
-          pinned_action_id:
-            (params.p_pinned_action_id as string | null) ?? null,
-          settings: (params.p_settings as Record<string, unknown>) ?? null,
-        };
-        rows.push(row);
-
-        return { data: row, error: null };
-      }
-
-      if (name === "update_crm_table_named_view") {
-        const row = rows.find((candidate) => candidate.id === params.p_view_id);
-        if (!row) {
-          return { data: null, error: null };
-        }
-
-        if (
-          params.p_is_default_is_set === true &&
-          params.p_is_default === true
-        ) {
-          for (const candidate of rows) {
-            if (candidate.id !== row.id) {
-              candidate.is_default = false;
-            }
-          }
-        }
-
-        if (params.p_name_is_set === true) {
-          if (
-            rows.some(
-              (candidate) =>
-                candidate.id !== row.id && candidate.name === params.p_name,
-            )
-          ) {
-            return {
-              data: null,
-              error: {
-                code: "23505",
-                message: "duplicate key value violates unique constraint",
-              },
-            };
-          }
-
-          row.name = String(params.p_name);
-        }
-        if (params.p_is_default_is_set === true) {
-          row.is_default = params.p_is_default === true;
-        }
-        if (params.p_pinned_action_id_is_set === true) {
-          row.schema_version = Number(params.p_schema_version ?? 1);
-          row.pinned_action_id =
-            (params.p_pinned_action_id as string | null) ?? null;
-        }
-        if (params.p_settings_is_set === true) {
-          row.settings = applyCrmViewSettingsPatch(
-            row.settings,
-            (params.p_settings as Record<string, unknown>) ?? {},
+            { status: 409 },
           );
         }
 
-        return { data: row, error: null };
+        row.name = String(params.p_name);
       }
 
-      if (name === "delete_crm_table_named_view") {
-        const viewId = String(params.p_view_id);
-        const nextDefaultViewId =
-          typeof params.p_next_default_view_id === "string"
-            ? params.p_next_default_view_id
-            : null;
-        const rowIndex = rows.findIndex((row) => row.id === viewId);
-        if (rowIndex < 0) {
-          return {
-            data: { deleted: false, reason: "view_not_found" },
-            error: null,
-          };
-        }
-
-        if (nextDefaultViewId) {
-          const nextDefault = rows.find((row) => row.id === nextDefaultViewId);
-          if (!nextDefault || nextDefault.id === viewId) {
-            return {
-              data: { deleted: false, reason: "next_default_not_found" },
-              error: null,
-            };
-          }
-        }
-
-        const deletedRow = rows[rowIndex];
-        rows.splice(rowIndex, 1);
-        const shouldPromoteDefault =
-          nextDefaultViewId !== null && deletedRow?.is_default === true;
-        if (shouldPromoteDefault) {
-          for (const row of rows) {
-            row.is_default = row.id === nextDefaultViewId;
-          }
-        }
-
-        return {
-          data: { deleted: true, promoted: shouldPromoteDefault },
-          error: null,
-        };
+      if (params.p_is_default_is_set === true) {
+        row.is_default = params.p_is_default === true;
       }
 
-      throw new Error(`Unexpected RPC: ${name}`);
-    },
-    from(_table: string) {
-      const filters: Record<string, unknown> = {};
-      const builder = {
-        select() {
-          return builder;
-        },
-        eq(column: string, value: unknown) {
-          filters[column] = value;
-          return builder;
-        },
-        order() {
-          return builder;
-        },
-        insert(payload: Record<string, unknown>) {
-          const row: ViewRow = {
-            id: `view-${rows.length + 1}`,
-            name: String(payload.name),
-            is_default: Boolean(payload.is_default),
-            schema_version: Number(payload.schema_version),
-            pinned_action_id:
-              (payload.pinned_action_id as string | null) ?? null,
-            settings: (payload.settings as Record<string, unknown>) ?? null,
-          };
-          rows.push(row);
-          return {
-            select() {
-              return {
-                async single() {
-                  return {
-                    data: row,
-                    error: null,
-                  };
-                },
-              };
-            },
-          };
-        },
-        update(payload: Record<string, unknown>) {
-          const updateBuilder = {
-            eq(column: string, value: unknown) {
-              filters[column] = value;
-              return updateBuilder;
-            },
-            then(resolve: (result: { error: null }) => void) {
-              updates.push({ payload, filters: { ...filters } });
-              for (const row of applyFilters(rows, filters)) {
-                if (payload.is_default !== undefined) {
-                  row.is_default = Boolean(payload.is_default);
-                }
-                if (payload.name !== undefined) {
-                  row.name = String(payload.name);
-                }
-                if (payload.pinned_action_id !== undefined) {
-                  row.pinned_action_id = payload.pinned_action_id as
-                    | string
-                    | null;
-                }
-                if (payload.settings !== undefined) {
-                  row.settings = payload.settings as Record<string, unknown>;
-                }
-              }
-              resolve({ error: null });
-            },
-          };
-          return updateBuilder;
-        },
-        delete() {
-          const deleteBuilder = {
-            eq(column: string, value: unknown) {
-              filters[column] = value;
-              return deleteBuilder;
-            },
-            then(resolve: (result: { error: null }) => void) {
-              deletes.push({ ...filters });
-              const remaining = rows.filter(
-                (row) => !(filters.id && row.id === filters.id),
-              );
-              rows.length = 0;
-              rows.push(...remaining);
-              resolve({ error: null });
-            },
-          };
-          return deleteBuilder;
-        },
-        async maybeSingle() {
-          const match = applyFilters(rows, filters)[0] ?? null;
-          return { data: match, error: null };
-        },
-        then(resolve: (result: { data: ViewRow[]; error: null }) => void) {
-          resolve({ data: applyFilters(rows, filters), error: null });
-        },
-      };
-      return builder;
-    },
-  };
+      if (params.p_pinned_action_id_is_set === true) {
+        row.schema_version = params.p_schema_version ?? 1;
+        row.pinned_action_id = params.p_pinned_action_id ?? null;
+      }
 
-  return {
-    sessionClient: stub as unknown as RequestSessionClient,
-    rows,
-    updates,
-    deletes,
-    rpcCalls,
-  };
+      if (params.p_settings_is_set === true) {
+        row.settings = applyCrmViewSettingsPatch(
+          row.settings,
+          params.p_settings ?? {},
+        );
+      }
+
+      return Response.json(row);
+    }
+
+    if (name === "delete_crm_table_named_view") {
+      const viewId = String(params.p_view_id);
+
+      const nextDefaultViewId = params.p_next_default_view_id ?? null;
+
+      const rowIndex = rows.findIndex((row) => row.id === viewId);
+
+      if (rowIndex === -1) {
+        return Response.json({ deleted: false, reason: "view_not_found" });
+      }
+
+      if (nextDefaultViewId) {
+        const nextDefault = rows.find((row) => row.id === nextDefaultViewId);
+
+        if (!nextDefault || nextDefault.id === viewId) {
+          return Response.json({
+            deleted: false,
+            reason: "next_default_not_found",
+          });
+        }
+      }
+
+      const deletedRow = rows[rowIndex];
+      rows.splice(rowIndex, 1);
+
+      const shouldPromoteDefault =
+        nextDefaultViewId !== null && deletedRow?.is_default === true;
+
+      if (shouldPromoteDefault) {
+        for (const row of rows) {
+          row.is_default = row.id === nextDefaultViewId;
+        }
+      }
+
+      return Response.json({ deleted: true, promoted: shouldPromoteDefault });
+    }
+
+    throw new Error(`Unexpected RPC: ${name}`);
+  });
+
+  return { sessionClient, rows, rpcCalls };
 }
 
 const SCOPE = {
@@ -324,6 +246,7 @@ describe("admin/crm/table-preferences/named-views", () => {
       ...WRITE_SCOPE,
       name: "Mine",
     });
+
     await updateCrmNamedView({
       sessionClient,
       ...WRITE_SCOPE,
@@ -341,6 +264,7 @@ describe("admin/crm/table-preferences/named-views", () => {
       "update_crm_table_named_view",
       "delete_crm_table_named_view",
     ]);
+
     for (const { params } of rpcCalls) {
       expect(params).toMatchObject({
         p_tenant_id: "tenant-1",
@@ -550,6 +474,7 @@ describe("admin/crm/table-preferences/named-views", () => {
       columns: { statusLine: false },
       filtersSort: { sortDirection: "asc" },
     };
+
     expect(rows[0]?.settings).toEqual(expectedSettings);
     expect(updated.settings).toEqual(expectedSettings);
   });
@@ -720,59 +645,54 @@ describe("admin/crm/table-preferences/named-views", () => {
   });
 
   it("throws 500 when list, create, update, or delete receives a malformed row (#2763)", async () => {
-    const listBuilder: Record<string, unknown> = {};
-    for (const m of ["select", "eq"]) {
-      listBuilder[m] = () => listBuilder;
-    }
-    listBuilder.order = async () => ({
-      data: [{ id: "v1", name: 42, is_default: "yes" }],
-      error: null,
-    });
+    const invalidView = createFakeSupabaseClient(async () =>
+      Response.json([{ id: "v1", name: 42, is_default: "yes" }]),
+    );
+
     await expect(
       listCrmNamedViews({
-        sessionClient: { from: () => listBuilder } as never,
+        sessionClient: invalidView,
         ...SCOPE,
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Invalid CRM named view row.",
+    });
 
     await expect(
       createCrmNamedView({
-        sessionClient: {
-          rpc: async () => ({
-            data: [{ id: "v1", name: 42, is_default: "yes" }],
-            error: null,
-          }),
-        } as never,
+        sessionClient: invalidView,
         ...WRITE_SCOPE,
         name: "Bad",
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Failed to save the named view.",
+    });
 
     await expect(
       updateCrmNamedView({
-        sessionClient: {
-          rpc: async () => ({
-            data: [{ id: "v1", name: 42, is_default: "yes" }],
-            error: null,
-          }),
-        } as never,
+        sessionClient: invalidView,
         ...WRITE_SCOPE,
         viewId: "v1",
         name: "Bad",
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Invalid CRM named view row.",
+    });
 
     await expect(
       deleteCrmNamedView({
-        sessionClient: {
-          rpc: async () => ({
-            data: [{ deleted: "yes", reason: null }],
-            error: null,
-          }),
-        } as never,
+        sessionClient: createFakeSupabaseClient(async () =>
+          Response.json([{ deleted: "yes", reason: null }]),
+        ),
         ...WRITE_SCOPE,
         viewId: "v1",
       }),
-    ).rejects.toMatchObject({ status: 500 });
+    ).rejects.toMatchObject({
+      status: 500,
+      message: "Invalid CRM named view delete result.",
+    });
   });
 });

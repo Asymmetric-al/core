@@ -7,9 +7,9 @@ import {
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
-import {
-  type Column,
-  type ColumnDef,
+import type {
+  Column,
+  ColumnDef,
 } from "@asym/ui/components/shadcn/data-table/tanstack";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { format } from "date-fns";
@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-import { GIFT_TYPE_LABELS, STATUS_VARIANTS, type Transaction } from "./types";
+import { GIFT_TYPE_LABELS, STATUS_VARIANTS } from "./types";
+import type { Transaction } from "./types";
 
 import { makeDisplayDate } from "@/lib/dates";
 import {
@@ -30,6 +31,7 @@ import {
   historyGiftStatus,
   originalGiftUnits,
   refundedGiftUnits,
+  settledGiftCents,
 } from "@/lib/gift-status";
 
 function initials(name: string) {
@@ -54,13 +56,14 @@ function SortableHeader({
   title,
   align = "start",
 }: {
-  column: Column<Transaction, unknown>;
+  column: Column<Transaction>;
   title: string;
   align?: "start" | "end";
 }) {
   const sorted = column.getIsSorted();
-  const state = sorted ? SORT_STATE[sorted] : null;
+  const state = sorted === false ? null : SORT_STATE[sorted];
   const Icon = state?.icon ?? ChevronsUpDown;
+
   return (
     <Button
       variant="ghost"
@@ -75,9 +78,15 @@ function SortableHeader({
   );
 }
 
+function hasReturnedAmount(tx: Transaction) {
+  return refundedGiftUnits(tx) + (tx.reversedAmountCents ?? 0) > 0;
+}
+
 function receiptLabel(tx: Transaction) {
   const date = format(makeDisplayDate(tx.date), "MMM d, yyyy");
-  return `Download receipt for ${tx.recipient}, ${date}, ${formatGiftMoney(originalGiftUnits(tx), tx.currency)}`;
+  const documentName = hasReturnedAmount(tx) ? "net receipt" : "receipt";
+
+  return `Download ${documentName} for ${tx.recipient}, ${date}, ${formatGiftMoney(settledGiftCents(tx), tx.currency)}`;
 }
 
 /**
@@ -88,36 +97,76 @@ function receiptLabel(tx: Transaction) {
  */
 export function ReceiptLink({ tx }: { tx: Transaction }) {
   const { download, buttonProps } = useOwnApiDownload();
+
+  if (tx.status === "Received") {
+    return (
+      <span className="text-sm text-muted-foreground">
+        Received · awaiting review
+      </span>
+    );
+  }
+
   const storedFile = tx.status === "Paid" ? tx.receiptFile : undefined;
+
   if (storedFile?.state === "reissuing") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
         <Clock aria-hidden className="size-4" />
-        Being reissued
+        Receipt being updated
       </span>
     );
   }
+
   if (storedFile?.state === "pending") {
     return (
+      <span className="text-sm text-muted-foreground">Preparing receipt</span>
+    );
+  }
+
+  if (storedFile?.state === "unavailable") {
+    return (
       <span className="text-sm text-muted-foreground">
-        Receipt not ready yet
+        Receipt unavailable · contact the organization
       </span>
     );
   }
-  const receiptUrl = storedFile?.url ?? null;
-  if (tx.status !== "Paid" || !receiptUrl) {
-    return <span className="sr-only">No receipt</span>;
+
+  if (storedFile?.state === "not_due") {
+    return (
+      <span className="text-sm text-muted-foreground">No receipt due</span>
+    );
   }
+
+  const receiptUrl = storedFile?.url ?? null;
+
+  if (tx.status !== "Paid" || !receiptUrl) {
+    if (
+      tx.status === "Refunded" ||
+      tx.status === "Reversed" ||
+      tx.status === "Voided"
+    ) {
+      return (
+        <span className="text-sm text-muted-foreground">No receipt due</span>
+      );
+    }
+
+    return <span className="sr-only">No receipt due</span>;
+  }
+
+  const label = hasReturnedAmount(tx) ? "Net receipt" : "Receipt";
+
   return (
     <Button
       variant="ghost"
       size="sm"
       aria-label={receiptLabel(tx)}
       {...buttonProps}
-      onClick={() => void download(receiptUrl)}
+      onClick={() => {
+        Promise.resolve(download(receiptUrl)).catch(() => undefined);
+      }}
     >
       <Download data-icon="inline-start" aria-hidden />
-      Receipt
+      {label}
     </Button>
   );
 }
@@ -138,6 +187,7 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Gift to" />,
     cell: ({ row }) => {
       const tx = row.original;
+
       return (
         <div className="flex min-w-0 items-center gap-3">
           <Avatar>
@@ -147,13 +197,13 @@ export const columns: ColumnDef<Transaction>[] = [
             <AvatarFallback>{initials(tx.recipient)}</AvatarFallback>
           </Avatar>
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-foreground">
+            <p className="text-sm font-medium whitespace-normal text-foreground wrap-anywhere xl:max-w-64">
               {tx.recipient}
             </p>
             {tx.type === "Recurring" ? (
               <Link
                 href="/donor-dashboard/pledges"
-                className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                className="inline-flex items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 {GIFT_TYPE_LABELS.Recurring}
               </Link>
@@ -189,6 +239,8 @@ export const columns: ColumnDef<Transaction>[] = [
       const { currency } = row.original;
       const refund = refundedGiftUnits(row.original);
       const reversed = row.original.reversedAmountCents ?? 0;
+      const hasReturn = refund > 0 || reversed > 0;
+
       return (
         <div className="text-right text-sm tabular-nums">
           <p className="font-medium text-foreground">
@@ -202,6 +254,11 @@ export const columns: ColumnDef<Transaction>[] = [
           {refund > 0 && (
             <p className="text-muted-foreground">
               {formatGiftMoney(refund, currency)} refunded
+            </p>
+          )}
+          {hasReturn && (
+            <p className="font-medium text-foreground">
+              {formatGiftMoney(settledGiftCents(row.original), currency)} net
             </p>
           )}
         </div>
@@ -223,7 +280,8 @@ export const columns: ColumnDef<Transaction>[] = [
     accessorKey: "type",
     header: "Type",
     enableHiding: true,
-    filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    filterFn: (row, _id, value: readonly string[]) =>
+      Array.isArray(value) && value.includes(row.original.type),
     meta: { label: "Type" },
   },
   {
@@ -231,13 +289,15 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Status" />,
     cell: ({ row }) => {
       const status = row.original.status;
+
       return (
         <Badge variant={STATUS_VARIANTS[status]}>
           {historyGiftStatus(row.original)}
         </Badge>
       );
     },
-    filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    filterFn: (row, _id, value: readonly string[]) =>
+      Array.isArray(value) && value.includes(row.original.status),
     meta: { label: "Status" },
   },
   {

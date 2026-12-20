@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+
+import { eveRpcClient } from "./eve-rpc-client";
 
 import {
   closeEveLaunchCanary,
@@ -6,7 +8,6 @@ import {
   reviewEveLaunchManifest,
 } from "../../../../packages/api/src/eve/launch-readiness/control";
 
-import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 /**
@@ -19,7 +20,7 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 const TENANT = "43700000-0000-4000-8000-000000000001";
 const PROFILE = "43700000-0000-4000-8000-000000000002";
 
-function auth(role: string): AuthenticatedContext {
+function auth(role: AuthenticatedContext["role"]): AuthenticatedContext {
   return {
     userId: "verified-user-1",
     email: "operator@example.test",
@@ -28,18 +29,18 @@ function auth(role: string): AuthenticatedContext {
     memberships: [],
     profileId: PROFILE,
     isAuthenticated: true,
-  } as AuthenticatedContext;
+  };
 }
 
 const grant = (
-  role: string,
+  role: AuthenticatedContext["role"],
   platformOperator?: boolean,
-  answer: { data: unknown; error: unknown } = {
+) => {
+  const { client: sessionClient, rpc } = eveRpcClient({
     data: { profileId: PROFILE },
     error: null,
-  },
-) => {
-  const rpc = vi.fn().mockResolvedValue(answer);
+  });
+
   return {
     rpc,
     run: grantEveLaunchPermission({
@@ -49,7 +50,7 @@ const grant = (
       platformOperator,
       profileId: "43700000-0000-4000-8000-000000000009",
       reason: "Release reviewer for the canary",
-      sessionClient: { rpc } as unknown as RequestSessionClient,
+      sessionClient,
     }),
   };
 };
@@ -84,7 +85,7 @@ describe("Eve launch steps of the platform (WP2c, then AL-2681 C)", () => {
   });
 
   it("sends a review through the platform command, naming only the review", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client: sessionClient, rpc } = eveRpcClient({
       data: {
         createdAt: "2026-11-19T00:00:00.000Z",
         decision: "approved",
@@ -95,13 +96,14 @@ describe("Eve launch steps of the platform (WP2c, then AL-2681 C)", () => {
       },
       error: null,
     });
+
     await reviewEveLaunchManifest({
       auth: auth("admin"),
       decision: "approved",
       manifestId: "43700000-0000-4000-8000-000000000006",
       reviewerRole: "release",
       summary: "Looks ready.",
-      sessionClient: { rpc } as unknown as RequestSessionClient,
+      sessionClient,
     });
     expect(rpc).toHaveBeenCalledWith("review_eve_launch_manifest", {
       p_manifest_id: "43700000-0000-4000-8000-000000000006",
@@ -151,7 +153,7 @@ describe("Eve launch steps of the platform (WP2c, then AL-2681 C)", () => {
       401,
     ],
   ])("answers %s with %s", async (_label, error, status) => {
-    const rpc = vi.fn().mockResolvedValue({ data: null, error });
+    const { client: sessionClient } = eveRpcClient({ data: null, error });
     await expect(
       closeEveLaunchCanary({
         auth: auth("admin"),
@@ -166,7 +168,7 @@ describe("Eve launch steps of the platform (WP2c, then AL-2681 C)", () => {
           non_destructive_canary: true,
         },
         status: "completed",
-        sessionClient: { rpc } as unknown as RequestSessionClient,
+        sessionClient,
       }),
     ).rejects.toMatchObject({ status });
   });

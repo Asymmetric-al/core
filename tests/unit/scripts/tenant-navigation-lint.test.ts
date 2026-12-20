@@ -32,7 +32,7 @@ const HELPERS = [
   ["packages/database", "document-reload.ts"],
 ] as const;
 
-const OFFENDING: ReadonlyArray<[string, string]> = [
+const OFFENDING: readonly [string, string][] = [
   [
     "next/link",
     'import Link from "next/link";\nexport const A = () => <Link href="/crm">x</Link>;',
@@ -61,7 +61,7 @@ const OFFENDING: ReadonlyArray<[string, string]> = [
   ["<a href>", 'export const A = () => <a href="/crm">x</a>;'],
   [
     "<a href> template",
-    "export const A = ({ id }: { id: string }) => <a href={`/donors/${id}`}>x</a>;",
+    `export const A = ({ id }: { id: string }) => <a href={\`/donors/\${id}\`}>x</a>;`,
   ],
   [
     "ButtonLink without render",
@@ -86,11 +86,11 @@ const OFFENDING: ReadonlyArray<[string, string]> = [
   ],
   [
     "history.pushState with the route path",
-    'export function go(pathname: string, q: string) { history.pushState(null, "", `${pathname}?${q}`); }',
+    `export function go(pathname: string, q: string) { history.pushState(null, "", \`\${pathname}?\${q}\`); }`,
   ],
   [
     "history.replaceState with the route path and the live query",
-    'import { useRoutePathname } from "@asym/auth/tenant-navigation";\nexport function useGo() { const pathname = useRoutePathname(); return () => { const query = new URLSearchParams(window.location.search); window.history.replaceState(null, "", `${pathname}?${query}`); }; }',
+    `import { useRoutePathname } from "@asym/auth/tenant-navigation";\nexport function useGo() { const pathname = useRoutePathname(); return () => { const query = new URLSearchParams(window.location.search); window.history.replaceState(null, "", \`\${pathname}?\${query}\`); }; }`,
   ],
   [
     "history.replaceState with a path followed by the live query",
@@ -111,7 +111,7 @@ const OFFENDING: ReadonlyArray<[string, string]> = [
   ["<form action>", 'export const A = () => <form action="/search">x</form>;'],
 ];
 
-const ALLOWED: ReadonlyArray<[string, string]> = [
+const ALLOWED: readonly [string, string][] = [
   [
     "TenantLink",
     'import { TenantLink } from "@asym/auth/tenant-navigation";\nexport const A = () => <TenantLink href="/crm">x</TenantLink>;',
@@ -151,11 +151,11 @@ const ALLOWED: ReadonlyArray<[string, string]> = [
   ],
   [
     "a history write from the live location",
-    'export function go(q: string) { window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }',
+    `export function go(q: string) { window.history.replaceState(null, "", \`\${window.location.pathname}?\${q}\`); }`,
   ],
   [
     "the CRM list's write: the live path, with or without a query",
-    'export function go(q: string) { const address = window.location.pathname; window.history.replaceState(null, "", q ? `${address}?${q}` : address); }',
+    `export function go(q: string) { const address = window.location.pathname; window.history.replaceState(null, "", q ? \`\${address}?\${q}\` : address); }`,
   ],
   [
     "a history write of a URL from the live location, as text",
@@ -182,6 +182,7 @@ describe("the tenant navigation rule", () => {
   beforeAll(() => {
     directory = policyFixture();
     const samples = new Map<string, string>();
+
     for (const [workspace, dir] of COVERED) {
       OFFENDING.forEach(([, code], index) => {
         samples.set(`${workspace}/${dir}/offending-${index}.tsx`, code);
@@ -190,12 +191,16 @@ describe("the tenant navigation rule", () => {
         samples.set(`${workspace}/${dir}/allowed-${index}.tsx`, code);
       });
     }
+
     const payload =
       'import { Link } from "@payloadcms/ui";\nexport const A = () => <Link href="/web-studio">x</Link>;';
+
     const reExport =
       'import { Link } from "../routing";\nexport const A = () => <Link href="/">x</Link>;';
+
     const elsewhere =
       'import { Link } from "../other";\nexport const A = () => <Link href="/">x</Link>;';
+
     samples.set("apps/admin/src/cms-ui/web-studio/flows/payload.tsx", payload);
     samples.set(
       "apps/admin/src/cms-ui/web-studio/flows/re-export.tsx",
@@ -246,12 +251,14 @@ describe("the tenant navigation rule", () => {
     "leaves the helper module %s/%s, which implements the rule, alone",
     (workspace, file) => {
       const helperDir = policyFixture();
+
       try {
         const tsOnlyOffending = [
           'import { useRouter, redirect, permanentRedirect } from "next/navigation";',
           'import Link from "next/link";',
           'export const go = () => { window.location.assign("/crm"); return [useRouter, redirect, permanentRedirect, Link]; };',
         ].join("\n");
+
         const helperFindings = lintSamples(
           helperDir,
           new Map([
@@ -260,6 +267,7 @@ describe("the tenant navigation rule", () => {
           ]),
           1,
         );
+
         expect(
           helperFindings.filter(
             (row) =>

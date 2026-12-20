@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectBunLockDriftViolations,
@@ -15,7 +16,13 @@ import {
   WORKSPACE_DRIFT_REMEDIATION,
 } from "../../../scripts/verify/bun-lock-drift.mjs";
 
-type Manifest = Record<string, unknown>;
+type Manifest = {
+  name: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+};
 
 function manifestsOf(entries: Record<string, Manifest>) {
   return new Map(
@@ -31,7 +38,7 @@ function manifestsOf(entries: Record<string, Manifest>) {
   );
 }
 
-const ROOT_MANIFEST: Manifest = {
+const ROOT_MANIFEST = {
   name: "give-hope",
   dependencies: {
     "@asym/api": "workspace:*",
@@ -40,7 +47,7 @@ const ROOT_MANIFEST: Manifest = {
   devDependencies: { typescript: "^5.7.3" },
 };
 
-const ADMIN_MANIFEST: Manifest = {
+const ADMIN_MANIFEST = {
   name: "@asym/admin",
   dependencies: { next: "16.2.6" },
 };
@@ -76,7 +83,15 @@ describe("bun.lock trailing-comma parsing", () => {
       "}",
     ].join("\n");
 
-    expect(parseBunLock(lockText).workspaces[""].dependencies).toEqual({
+    const parsed = z
+      .object({
+        workspaces: z.object({
+          "": z.object({ dependencies: z.record(z.string(), z.string()) }),
+        }),
+      })
+      .parse(parseBunLock(lockText));
+
+    expect(parsed.workspaces[""].dependencies).toEqual({
       "@supabase/supabase-js": "^2.89.0",
     });
   });
@@ -193,7 +208,7 @@ describe("bun.lock workspace-manifest drift", () => {
   });
 
   it("covers dev, peer, and optional dependency groups", () => {
-    const manifest: Manifest = {
+    const manifest = {
       name: "@asym/ui",
       devDependencies: { eslint: "^9.39.2" },
       peerDependencies: { react: "^18.0.0 || ^19.0.0" },
@@ -251,6 +266,7 @@ describe("bun.lock lockfileVersion ceiling", () => {
 
   it("findBunLockDrift returns the version ceiling before workspace drift", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "bun-lock-v2-"));
+
     try {
       writeFileSync(
         path.join(dir, "bun.lock"),
@@ -292,9 +308,13 @@ describe("live repository state", () => {
   });
 
   it("keeps the committed bun.lock on lockfileVersion 1", () => {
-    const lock = parseBunLock(
-      readFileSync(path.join(process.cwd(), "bun.lock"), "utf8"),
-    );
+    const lock = z
+      .object({ lockfileVersion: z.number(), configVersion: z.number() })
+      .parse(
+        parseBunLock(
+          readFileSync(path.join(process.cwd(), "bun.lock"), "utf-8"),
+        ),
+      );
 
     expect(lock.lockfileVersion).toBe(1);
     expect(lock.configVersion).toBe(1);

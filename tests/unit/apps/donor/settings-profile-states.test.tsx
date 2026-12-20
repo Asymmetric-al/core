@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { z } from "zod";
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   act,
   cleanup,
@@ -7,10 +10,69 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
-import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  draftTestOwner,
+  renderWithDrafts as render,
+} from "../../fixtures/retained-drafts";
+
+function snapshot() {
+  const portal = getDemoDonorPortalSnapshot(draftTestOwner.tenantId);
+
+  return {
+    ...portal,
+    profile: {
+      ...portal.profile,
+      displayName: "Fixture Donor",
+      firstName: "Fixture",
+      lastName: "Donor",
+      fullName: "Fixture Donor",
+      email: "fixture@example.test",
+      phone: null,
+      avatarUrl: fixture.avatarUrl,
+    },
+    donor: {
+      ...portal.donor,
+      name: null,
+      doNotEmail: false,
+      givingPreferences: {},
+    },
+  } satisfies DonorPortalSnapshot;
+}
+
+const transport = {
+  cache: z.literal("no-store"),
+  credentials: z.literal("same-origin"),
+};
+
+const portalRequest = z.discriminatedUnion("method", [
+  z.strictObject({
+    ...transport,
+    method: z.literal("GET"),
+    headers: z.strictObject({ accept: z.literal("application/json") }),
+    signal: z.instanceof(AbortSignal).refine((signal) => !signal.aborted),
+  }),
+  z.strictObject({
+    ...transport,
+    method: z.literal("PATCH"),
+    headers: z.strictObject({
+      accept: z.literal("application/json"),
+      "content-type": z.literal("application/json"),
+    }),
+    body: z.string(),
+  }),
+]);
+
+const profilePatch = z.strictObject({
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+  avatarUrl: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
+});
 
 const fixture = vi.hoisted(() => ({
   isLoading: false,
@@ -20,51 +82,103 @@ const fixture = vi.hoisted(() => ({
   // Whether the settings stay cached while the error is set.
   cached: false,
   avatarUrl: null as string | null,
-  refetch: vi.fn(),
-  mutateAsync: vi.fn(),
+  refetch: vi.fn<() => Promise<Response>>(),
+  mutateAsync:
+    vi.fn<(patch: z.infer<typeof profilePatch>) => Promise<Response>>(),
 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => {
-    const data =
-      fixture.isLoading ||
-      fixture.isPaused ||
-      (fixture.error && !fixture.cached)
-        ? undefined
-        : {
-            profile: {
-              displayName: "Fixture Donor",
-              email: "fixture@example.test",
-              phone: null,
-              avatarUrl: fixture.avatarUrl,
-            },
-            donor: { doNotEmail: false, givingPreferences: {} },
-          };
-    return {
-      isLoading: fixture.isLoading,
-      // Like TanStack Query: pending while nothing has loaded or failed.
-      isPending: data === undefined && !fixture.error,
-      isPaused: fixture.isPaused,
-      error: fixture.error,
-      refetch: fixture.refetch,
-      data,
-    };
-  },
-  useUpdateDonorPortal: () => ({
-    isPending: false,
-    mutateAsync: fixture.mutateAsync,
-  }),
-}));
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
+const queryKey = ["donor", "portal"];
+const unexpected: string[] = [];
+
+function page() {
+  return (
+    <QueryClientProvider client={getQueryClient()}>
+      <DonorSettingsPage />
+    </QueryClientProvider>
+  );
+}
+
+function renderPage() {
+  const client = getQueryClient();
+  client.setQueryDefaults(queryKey, {
+    retry: false,
+    retryOnMount: false,
+    refetchOnMount: false,
+  });
+
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey }));
+
+  if (fixture.isPaused || fixture.isLoading) {
+    client.setQueryDefaults(queryKey, { enabled: false });
+    query.setState({
+      status: "pending",
+      fetchStatus: fixture.isPaused ? "paused" : "fetching",
+    });
+  } else {
+    const data = fixture.error && !fixture.cached ? undefined : snapshot();
+
+    if (data !== undefined) {
+      client.setQueryData(queryKey, data);
+    }
+
+    if (fixture.error) {
+      query.setState({ status: "error", error: fixture.error });
+    }
+  }
+
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    try {
+      z.literal("/api/donor/portal").parse(path);
+
+      const request = portalRequest.parse({
+        ...init,
+        headers: Object.fromEntries(new Headers(init.headers)),
+      });
+
+      const response =
+        request.method === "GET"
+          ? await fixture.refetch()
+          : await fixture.mutateAsync(
+              profilePatch.parse(JSON.parse(request.body)),
+            );
+
+      if (response instanceof Response) {
+        return response;
+      }
+    } catch (error) {
+      unexpected.push(`${init.method} ${path}: ${String(error)}`);
+      throw error;
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
+
+  return render(page());
+}
+
+beforeEach(() => {
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
+  getQueryClient().setQueryDefaults(queryKey, {});
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   vi.resetAllMocks();
   fixture.isLoading = false;
   fixture.isPaused = false;
@@ -75,6 +189,7 @@ afterEach(() => {
 
 const textbox = (name: string) =>
   screen.getByRole<HTMLInputElement>("textbox", { name });
+
 const emailPanel = () =>
   screen.getByRole("tabpanel", { name: "Email & privacy" });
 
@@ -82,20 +197,20 @@ function describedText(input: HTMLElement) {
   return (input.getAttribute("aria-describedby") ?? "")
     .split(/\s+/)
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
-it("caps the profile fields at the lengths the settings API accepts", () => {
-  render(<DonorSettingsPage />);
+test("caps the profile fields at the lengths the settings API accepts", () => {
+  renderPage();
   // donorPortalPatchSchema: names up to 120 characters, phone up to 80.
   expect(textbox("First name").maxLength).toBe(120);
   expect(textbox("Last name").maxLength).toBe(120);
   expect(textbox("Phone").maxLength).toBe(80);
 });
 
-it("ties a missing-name error to its field and moves focus there", () => {
-  render(<DonorSettingsPage />);
+test("ties a missing-name error to its field and moves focus there", async () => {
+  renderPage();
   const firstName = textbox("First name");
   const lastName = textbox("Last name");
   expect(firstName.required).toBe(true);
@@ -117,29 +232,59 @@ it("ties a missing-name error to its field and moves focus there", () => {
   expect(firstName.getAttribute("aria-invalid")).toBeNull();
   expect(screen.queryByText("First name is required.")).toBeNull();
 
+  const portal = snapshot();
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({
+      saved: true,
+      portal: {
+        ...portal,
+        profile: {
+          ...portal.profile,
+          firstName: "Ava",
+          lastName: null,
+          fullName: "Ava",
+          displayName: "Ava",
+        },
+      },
+    }),
+  );
   fireEvent.change(lastName, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(lastName.getAttribute("aria-invalid")).toBeNull();
-  expect(fixture.mutateAsync).toHaveBeenCalledWith({
-    firstName: "Ava",
-    lastName: "",
-  });
+  await waitFor(() =>
+    expect(fixture.mutateAsync).toHaveBeenCalledWith({
+      firstName: "Ava",
+      lastName: "",
+    }),
+  );
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("status").textContent).toBe(
+      "Saved.",
+    ),
+  );
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
+  expect(textbox("First name").value).toBe("Ava");
+  expect(textbox("Last name").value).toBe("");
 });
 
-it("shows a read-only profile as read-only instead of discarding edits", async () => {
+test("shows a read-only profile as read-only instead of discarding edits", async () => {
   fixture.avatarUrl = "https://example.test/ava.jpg";
-  fixture.mutateAsync.mockRejectedValueOnce(
-    Object.assign(new Error("Forbidden"), { status: 403 }),
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Forbidden" }, { status: 403 }),
   );
-  render(<DonorSettingsPage />);
+  renderPage();
   expect(textbox("First name").readOnly).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(screen.getByText(/Your profile is read-only/)).toBeTruthy(),
   );
 
-  for (const name of ["First name", "Last name", "Phone"])
+  expect(fixture.mutateAsync.mock.calls).toStrictEqual([[{}]]);
+
+  for (const name of ["First name", "Last name", "Phone"]) {
     expect(textbox(name).readOnly).toBe(true);
+  }
+
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Change photo" })
       .disabled,
@@ -149,9 +294,9 @@ it("shows a read-only profile as read-only instead of discarding edits", async (
   ).toBe(true);
 });
 
-it("keeps focus on the photo controls after removing the photo", () => {
+test("keeps focus on the photo controls after removing the photo", () => {
   fixture.avatarUrl = "https://example.test/ava.jpg";
-  render(<DonorSettingsPage />);
+  renderPage();
   const remove = screen.getByRole("button", { name: "Remove" });
   act(() => remove.focus());
   fireEvent.click(remove);
@@ -161,16 +306,16 @@ it("keeps focus on the photo controls after removing the photo", () => {
   );
 });
 
-it("exposes the loading profile as a named status", () => {
+test("exposes the loading profile as a named status", () => {
   fixture.isLoading = true;
-  render(<DonorSettingsPage />);
+  renderPage();
   expect(screen.getByRole("status", { name: "Loading profile" })).toBeTruthy();
 });
 
-it("shows each settings tab loading, not a blank form or a failure, while a first load waits offline", () => {
+test("shows each settings tab loading, not a blank form or a failure, while a first load waits offline", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   fixture.isPaused = true;
-  render(<DonorSettingsPage />);
+  renderPage();
   expect(screen.getByRole("status", { name: "Loading profile" })).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
@@ -186,131 +331,134 @@ it("shows each settings tab loading, not a blank form or a failure, while a firs
 });
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 function failToLoad({ cached = false } = {}) {
   fixture.error = new Error("Offline fixture");
   fixture.cached = cached;
-  const view = render(<DonorSettingsPage />);
+  const view = renderPage();
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
+
   return { view, retry };
 }
 
 const profilePanel = () => screen.getByRole("tabpanel", { name: "Profile" });
 
-it("keeps focus on Try again while it retries, then in the tab once the settings load", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("keeps focus on Try again while it retries, then in the tab once the settings load", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // button stays put instead of giving way to the skeleton.
   fixture.error = null;
   fixture.isLoading = true;
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(page());
   const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retry);
 
   fixture.isLoading = false;
-  await act(async () => pending.resolve({ isError: false }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot() })));
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("shows Try again as busy while it retries over cached settings, and refetches once", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("shows Try again as busy while it retries over cached settings, and refetches once", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
 
   // With settings cached, the error stays set and nothing loads while the
   // retry runs.
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(page());
   const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);
   fireEvent.click(busy);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   fixture.error = null;
-  await act(async () => pending.resolve({ isError: false }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot() })));
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("shows the retry as busy in the other tab too, so switching tabs does not refetch twice", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("shows the retry as busy in the other tab too, so switching tabs does not refetch twice", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(page());
 
   // Both tabs show the same settings, so they share one retry.
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const emailRetry = within(emailPanel()).getByRole("button", {
     name: "Trying again…",
   });
+
   expect(emailRetry.getAttribute("aria-disabled")).toBe("true");
   act(() => emailRetry.focus());
   fireEvent.click(emailRetry);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   fixture.error = null;
-  await act(async () => pending.resolve({ isError: false }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot() })));
   expect(
     within(emailPanel()).queryByRole("button", { name: /Try/ }),
   ).toBeNull();
   expect(document.activeElement).toBe(emailPanel());
 });
 
-it("keeps focus in the email tab while its Try again runs, then in the tab once the settings load", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("keeps focus in the email tab while its Try again runs, then in the tab once the settings load", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view } = failToLoad({ cached: true });
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   const retry = within(emailPanel()).getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(page());
+
   const busy = within(emailPanel()).getByRole("button", {
     name: "Trying again…",
   });
+
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);
 
   fixture.error = null;
-  await act(async () => pending.resolve({ isError: false }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot() })));
   expect(
     within(emailPanel()).getByRole("switch", { name: "News and appeals" }),
   ).toBeTruthy();
   expect(document.activeElement).toBe(emailPanel());
 });
 
-it("returns to Try again and says so again when the retry fails", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("returns to Try again and says so again when the retry fails", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { retry } = failToLoad({ cached: true });
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
   fixture.error = new Error("Still offline");
   await act(async () =>
-    pending.resolve({ isError: true, error: fixture.error }),
+    pending.resolve(
+      Response.json({ error: fixture.error?.message }, { status: 500 }),
+    ),
   );
   const again = screen.getByRole("button", { name: "Try again" });
   expect(again).toBe(retry);
@@ -321,7 +469,7 @@ it("returns to Try again and says so again when the retry fails", async () => {
   expect(secondAlert).not.toBe(firstAlert);
   expect(secondAlert.textContent).toBe("We couldn’t load your settings.");
 
-  fixture.refetch.mockResolvedValue({ isError: false });
+  fixture.refetch.mockResolvedValueOnce(Response.json({ portal: snapshot() }));
   fireEvent.click(again);
   expect(fixture.refetch).toHaveBeenCalledTimes(2);
   fixture.error = null;
@@ -329,39 +477,46 @@ it("returns to Try again and says so again when the retry fails", async () => {
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("moves focus into the tab once a tapped Try again loads the settings", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("moves focus into the tab once a tapped Try again loads the settings", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
-  act(() => (document.activeElement as HTMLElement).blur());
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  act(() => focused.blur());
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
   fixture.error = null;
-  await act(async () => pending.resolve({ isError: false }));
+  await act(async () => pending.resolve(Response.json({ portal: snapshot() })));
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(profilePanel());
 });
 
-it("leaves focus alone when the settings recover on their own after a retry that failed again", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("leaves focus alone when the settings recover on their own after a retry that failed again", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
-  act(() => (document.activeElement as HTMLElement).blur());
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  act(() => focused.blur());
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
   fixture.error = new Error("Still offline");
   await act(async () =>
-    pending.resolve({ isError: true, error: fixture.error }),
+    pending.resolve(
+      Response.json({ error: fixture.error?.message }, { status: 500 }),
+    ),
   );
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 
   // Later the connection returns and the query refetches by itself.
   fixture.error = null;
-  view.rerender(<DonorSettingsPage />);
+  getQueryClient().setQueryData(queryKey, snapshot());
+  view.rerender(page());
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(document.body);
   expect(
@@ -371,21 +526,24 @@ it("leaves focus alone when the settings recover on their own after a retry that
   ).toBe(false);
 });
 
-it("keeps focus in the tab when the settings recover on their own while Try again has focus", async () => {
-  const pending = deferred<unknown>();
-  fixture.refetch.mockReturnValue(pending.promise);
+test("keeps focus in the tab when the settings recover on their own while Try again has focus", async () => {
+  const pending = deferred<Response>();
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
   fixture.error = new Error("Still offline");
   await act(async () =>
-    pending.resolve({ isError: true, error: fixture.error }),
+    pending.resolve(
+      Response.json({ error: fixture.error?.message }, { status: 500 }),
+    ),
   );
   expect(document.activeElement).toBe(retry);
 
   // Later the connection returns and the query refetches by itself, removing
   // the button the keyboard is on.
   fixture.error = null;
-  view.rerender(<DonorSettingsPage />);
+  getQueryClient().setQueryData(queryKey, snapshot());
+  view.rerender(page());
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(profilePanel());
 });

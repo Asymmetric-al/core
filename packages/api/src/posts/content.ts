@@ -1,23 +1,33 @@
 import { custodyImagePath } from "@asym/database/media-address";
+import type { Json, JsonObject } from "@asym/database/types";
 import { legacyPostText } from "@asym/lib/posts/link-policy";
+import { z } from "zod";
 
 export { normalizeStoredPostContent } from "@asym/lib/posts/link-policy";
 
-type RichTextRecord = Record<string, unknown>;
-
-function isRichTextRecord(value: unknown): value is RichTextRecord {
+function isRichTextRecord(value: Json | undefined): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function nodeHasContent(node: unknown): boolean {
-  if (!isRichTextRecord(node)) return false;
-  if (node.type === "image")
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+function nodeHasContent(node: Json | undefined): boolean {
+  if (!isRichTextRecord(node)) {
+    return false;
+  }
+
+  if (node.type === "image") {
     return (
       isRichTextRecord(node.attrs) && custodyImagePath(node.attrs.src) !== null
     );
-  if (typeof node.text === "string" && node.text.trim().length > 0) {
+  }
+
+  if (isString(node.text) && node.text.trim().length > 0) {
     return true;
   }
+
   return Array.isArray(node.content) && node.content.some(nodeHasContent);
 }
 
@@ -27,14 +37,23 @@ function nodeHasContent(node: unknown): boolean {
  * empty update a client let through.
  */
 export function postContentHasSubstance(content: string): boolean {
-  if (!content.trim()) return false;
+  if (!content.trim()) {
+    return false;
+  }
+
   try {
-    const parsed = JSON.parse(content) as unknown;
-    if (isRichTextRecord(parsed) && parsed.type === "doc") {
-      return nodeHasContent(parsed);
+    const parsed = z.json().safeParse(JSON.parse(content));
+
+    if (
+      parsed.success &&
+      isRichTextRecord(parsed.data) &&
+      parsed.data.type === "doc"
+    ) {
+      return nodeHasContent(parsed.data);
     }
   } catch {
     // Legacy HTML or plain text.
   }
+
   return legacyPostText(content).trim() !== "";
 }

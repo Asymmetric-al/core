@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // edited. Without a key tied to that record, React keeps the previous
 // editor's draft state when staff switch from editing one record to another,
 // and saving writes the first record's draft onto the second.
-const SETTINGS_DIR = join(
+const SETTINGS_DIR = path.join(
   process.cwd(),
   "apps/admin/features/support-hub/components/settings",
 );
@@ -27,6 +27,7 @@ function editorOpeningTag(source: string, form: string): string {
   const start = source.indexOf(`<${form}\n`);
   expect(start, `${form} is rendered`).toBeGreaterThanOrEqual(0);
   const end = source.indexOf("/>", start);
+
   return source.slice(start, end);
 }
 
@@ -35,9 +36,10 @@ describe("support settings editors", () => {
     "%s remounts its editor when the edited record changes",
     (file, form) => {
       const tag = editorOpeningTag(
-        readFileSync(join(SETTINGS_DIR, file), "utf8"),
+        readFileSync(path.join(SETTINGS_DIR, file), "utf-8"),
         form,
       );
+
       expect(tag).toMatch(/key=\{[^}]*\.id\s*\?\?\s*"new[^"]*"\}/);
     },
   );

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
 import { formatMoney } from "../money";
 
+import type { Json } from "@asym/database/types";
+
 export const receiptFileLineSchema = z.object({
   line_number: z.number().int(),
   amount_cents: z.number().int(),
@@ -16,7 +18,7 @@ export const receiptFileFactsSchema = z.object({
   facts_version: z.number().int().positive(),
   fact_reason: z.string().min(1),
   donor_legal_name: z.string().min(1),
-  donor_address: z.record(z.string(), z.unknown()).nullable(),
+  donor_address: z.record(z.string(), z.json()).nullable(),
   issuer_legal_name: z.string().min(1),
   issuer_country_code: z.string().min(1),
   issuer_tax_id: z.string().min(1),
@@ -30,11 +32,15 @@ export const receiptFileFactsSchema = z.object({
 export const receiptFileInputSchema = z.object({
   facts: receiptFileFactsSchema,
   lines: z.array(receiptFileLineSchema),
+  replacesPrior: z.boolean().optional(),
 });
 
 export type ReceiptFileLine = z.infer<typeof receiptFileLineSchema>;
+
 export type ReceiptFileLineKind = ReceiptFileLine["kind"];
+
 export type ReceiptFileFacts = z.infer<typeof receiptFileFactsSchema>;
+
 export type ReceiptFileInput = z.infer<typeof receiptFileInputSchema>;
 
 export interface ReceiptFileHtml {
@@ -44,17 +50,57 @@ export interface ReceiptFileHtml {
 
 export type ReceiptFileTemplate = (input: ReceiptFileInput) => ReceiptFileHtml;
 
-export const RESTRICTION_PHRASES: Readonly<Record<string, string>> = {
+export const RESTRICTION_PHRASES = {
   unrestricted: "For the organization's general work",
   purpose_restricted: "Restricted to this purpose",
-};
+} as const;
 
-const REASON_HEADINGS: Readonly<Record<string, string>> = {
-  correction: "Corrected receipt",
-  refund: "Receipt after a refund",
-  dispute: "Receipt after a dispute",
-  void: "Voided receipt",
-};
+function restrictionPhrase(value: string | null): string | undefined {
+  if (value === null) {
+    return undefined;
+  }
+
+  switch (value) {
+    case "unrestricted": {
+      return RESTRICTION_PHRASES.unrestricted;
+    }
+
+    case "purpose_restricted": {
+      return RESTRICTION_PHRASES.purpose_restricted;
+    }
+
+    default: {
+      return undefined;
+    }
+  }
+}
+
+function reasonHeading(reason: string): string {
+  switch (reason) {
+    case "correction": {
+      return "Corrected receipt";
+    }
+
+    case "refund": {
+      return "Receipt after a refund";
+    }
+
+    case "dispute": {
+      return "Receipt after a dispute";
+    }
+
+    case "void": {
+      return "Voided receipt";
+    }
+
+    default: {
+      return "Gift receipt";
+    }
+  }
+}
+
+const REPLACES_PRIOR_SENTENCE =
+  "This receipt replaces any earlier receipt for this gift.";
 
 const ADDRESS_KEYS = [
   ["line1", "address_line1", "street", "street1"],
@@ -65,37 +111,55 @@ const ADDRESS_KEYS = [
   ["country", "country_code"],
 ] as const;
 
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
 function escapeHtml(value: string) {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function formatDate(value: string) {
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
+
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "long",
     timeZone: "UTC",
   }).format(parsed);
 }
 
-function addressText(address: Record<string, unknown> | null): string[] {
-  if (!address) return [];
-  const pick = (keys: ReadonlyArray<string>) => {
+function addressText(address: Record<string, Json> | null): string[] {
+  if (!address) {
+    return [];
+  }
+
+  const pick = (keys: readonly string[]) => {
     for (const key of keys) {
       const value = address[key];
-      if (typeof value === "string" && value.trim()) return value.trim();
+
+      if (isString(value) && value.trim()) {
+        return value.trim();
+      }
     }
+
     return null;
   };
+
   const [line1, line2, city, state, postal, country] = ADDRESS_KEYS.map(pick);
+
   const locality = [city, [state, postal].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(", ");
+
   return [line1, line2, locality, country].filter(
     (part): part is string => typeof part === "string" && part.length > 0,
   );
@@ -103,33 +167,43 @@ function addressText(address: Record<string, unknown> | null): string[] {
 
 export function receiptFileLineName(line: ReceiptFileLine): string {
   const name = line.name?.trim() ? line.name.trim() : null;
-  if (line.kind === "worker") return name ?? HIDDEN_WORKER_FUND_NAME;
-  if (line.kind === "fee") return name ?? "Processing costs";
+
+  if (line.kind === "worker") {
+    return name ?? HIDDEN_WORKER_FUND_NAME;
+  }
+
+  if (line.kind === "fee") {
+    return name ?? "Processing costs";
+  }
+
   return name ?? "General fund";
 }
 
-function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
+function receiptHtml(
+  input: ReceiptFileInput,
+  heading: string,
+  subtitle: string,
+): ReceiptFileHtml {
   const { facts } = input;
-  const heading = REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt";
   const title = `${heading} ${facts.receipt_number}`;
   const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
-  const replaces =
-    facts.facts_version > 1
-      ? `<p class="subtitle">Version ${facts.facts_version}. This receipt replaces any earlier receipt for this gift.</p>`
-      : "";
+
   const address = addressText(facts.donor_address)
     .map((part) => `<br />${escapeHtml(part)}`)
     .join("");
+
   const rows = [...input.lines]
     .sort((a, b) => a.line_number - b.line_number)
     .map((line) => {
       const phrase =
-        line.kind === "organization" && line.restriction_class
-          ? RESTRICTION_PHRASES[line.restriction_class]
+        line.kind === "organization"
+          ? restrictionPhrase(line.restriction_class)
           : undefined;
+
       const note = phrase
         ? `<div class="phrase">${escapeHtml(phrase)}</div>`
         : "";
+
       return `<tr><td>${escapeHtml(receiptFileLineName(line))}${note}</td><td class="amount">${escapeHtml(money(line.amount_cents))}</td></tr>`;
     })
     .join("\n        ");
@@ -156,7 +230,7 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   </head>
   <body>
     <h1>${escapeHtml(heading)}</h1>
-    ${replaces}
+    ${subtitle}
     <dl>
       <dt>Issued by</dt>
       <dd>${escapeHtml(facts.issuer_legal_name)}<br />Tax ID ${escapeHtml(facts.issuer_tax_id)}</dd>
@@ -189,12 +263,47 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   return { html, title };
 }
 
-const TEMPLATES: Readonly<Record<number, ReceiptFileTemplate>> = {
-  1: buildReceiptFileV1,
-};
+function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
+  const { facts } = input;
+
+  return receiptHtml(
+    input,
+    reasonHeading(facts.fact_reason),
+    facts.facts_version > 1
+      ? `<p class="subtitle">Version ${facts.facts_version}. ${REPLACES_PRIOR_SENTENCE}</p>`
+      : "",
+  );
+}
+
+function buildReceiptFileV2(input: ReceiptFileInput): ReceiptFileHtml {
+  const { facts } = input;
+
+  if (facts.fact_reason === "void") {
+    throw new Error("Template 2 never renders a void receipt version.");
+  }
+
+  const number = `<p class="subtitle">Receipt #${escapeHtml(String(facts.receipt_number))} · Version ${escapeHtml(String(facts.facts_version))}</p>`;
+
+  const replaces = input.replacesPrior
+    ? `\n    <p class="subtitle">${REPLACES_PRIOR_SENTENCE}</p>`
+    : "";
+
+  return receiptHtml(
+    input,
+    reasonHeading(facts.fact_reason),
+    `${number}${replaces}`,
+  );
+}
+
+const TEMPLATES: ReadonlyMap<number, ReceiptFileTemplate> = new Map([
+  [1, buildReceiptFileV1],
+  [2, buildReceiptFileV2],
+]);
+
+export const RECEIPT_FILE_HIGHEST_TEMPLATE = Math.max(...TEMPLATES.keys());
 
 export function receiptFileTemplate(
   version: number,
 ): ReceiptFileTemplate | null {
-  return Object.hasOwn(TEMPLATES, version) ? TEMPLATES[version]! : null;
+  return TEMPLATES.get(version) ?? null;
 }

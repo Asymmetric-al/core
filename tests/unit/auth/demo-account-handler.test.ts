@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { DEMO_PROFILE_ID } from "../../../packages/auth/constants";
 import {
@@ -32,57 +33,64 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   process.env = { ...ORIGINAL_ENV };
+  vi.restoreAllMocks();
   global.fetch = ORIGINAL_FETCH;
 });
 
 describe("api/auth/demo-account", () => {
   it("returns role availability on GET", async () => {
     const { GET } = await import("../../../packages/api/src/auth/demo-account");
+
     const response = await GET(
       new Request("http://localhost/api/auth/demo-account"),
     );
+
     expect(response.status).toBe(200);
-    const payload = (await response.json()) as {
-      enabled: boolean;
-      roles: Record<string, boolean>;
-    };
-    expect(payload.enabled).toBe(true);
-    expect(payload.roles.admin).toBe(true);
+
+    await expect(response.json()).resolves.toMatchObject({
+      enabled: true,
+      roles: { admin: true },
+    });
   }, 20_000);
 
   it("returns ok true and sets auth cookie on successful POST", async () => {
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/auth/v1/token")) {
-        return new Response(
-          JSON.stringify({
-            access_token: "access-token",
-            token_type: "bearer",
-            expires_in: 3600,
-            refresh_token: "refresh-token",
-            user: {
-              id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",
-              aud: "authenticated",
-              role: "authenticated",
-              email: "demo-admin@example.com",
-              app_metadata: { provider: "email", providers: ["email"] },
-              user_metadata: {},
-              identities: [],
-              created_at: "2026-02-26T00:00:00Z",
-            },
-          }),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          },
-        );
-      }
 
-      throw new Error(`Unexpected fetch URL: ${url}`);
-    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (url.includes("/auth/v1/token")) {
+          return Response.json(
+            {
+              access_token: "access-token",
+              token_type: "bearer",
+              expires_in: 3600,
+              refresh_token: "refresh-token",
+              user: {
+                id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",
+                aud: "authenticated",
+                role: "authenticated",
+                email: "demo-admin@example.com",
+                app_metadata: { provider: "email", providers: ["email"] },
+                user_metadata: {},
+                identities: [],
+                created_at: "2026-02-26T00:00:00Z",
+              },
+            },
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
+        }
+
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      },
+    );
 
     const request = new Request("http://localhost/api/auth/demo-account", {
       method: "POST",
@@ -92,7 +100,7 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true });
+    await expect(response.json()).resolves.toEqual({ ok: true });
     expect(response.headers.get("set-cookie")).toContain("sb-");
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("expires")).toBe("0");
@@ -105,6 +113,7 @@ describe("api/auth/demo-account", () => {
 
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");
+
     const request = new Request("http://localhost:3000/api/auth/demo-account", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -113,21 +122,24 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: true,
       role: "donor",
       bypass: true,
     });
 
     const setCookie = response.headers.get("set-cookie") ?? "";
-    const match = setCookie.match(
-      new RegExp(`${E2E_AUTH_COOKIE_NAMES.donor}=([^;]+)`),
+
+    const match = new RegExp(`${E2E_AUTH_COOKIE_NAMES.donor}=([^;]+)`).exec(
+      setCookie,
     );
+
     expect(match?.[1]).toBeTruthy();
 
     const session = await parseE2EAuthCookieValue(
       decodeURIComponent(match?.[1] ?? ""),
     );
+
     expect(session).toMatchObject({
       userId: "e2e-donor-user",
       role: "donor",
@@ -142,6 +154,7 @@ describe("api/auth/demo-account", () => {
 
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");
+
     const request = new Request("http://localhost:3000/api/auth/demo-account", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -150,7 +163,7 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       ok: false,
       code: "DEMO_ROLE_UNSUPPORTED_FOR_BYPASS",
     });
@@ -169,18 +182,20 @@ describe("api/auth/demo-account", () => {
     const { GET, POST } =
       await import("../../../packages/api/src/auth/demo-account");
 
-    const availability = (await (
-      await GET(new Request("http://localhost/api/auth/demo-account"))
-    ).json()) as {
-      availableRoles: Record<string, boolean>;
-    };
-    expect(availability.availableRoles.donor).toBe(true);
+    const availability = await GET(
+      new Request("http://localhost/api/auth/demo-account"),
+    );
+
+    await expect(availability.json()).resolves.toMatchObject({
+      availableRoles: { donor: true },
+    });
 
     const request = new Request("http://localhost:3000/api/auth/demo-account", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ role: "donor" }),
     });
+
     const response = await POST(request);
     expect(response.status).toBe(200);
     expect(response.headers.get("set-cookie") ?? "").toContain(
@@ -196,14 +211,20 @@ describe("api/auth/demo-account", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://realproj12345.supabase.co";
 
     const { GET } = await import("../../../packages/api/src/auth/demo-account");
+
     const response = await GET(
       new Request("http://localhost/api/auth/demo-account"),
     );
+
     expect(response.status).toBe(200);
-    const payload = (await response.json()) as {
-      availableRoles: Record<string, boolean>;
-      reason?: string;
-    };
+
+    const payload = z
+      .object({
+        availableRoles: z.record(z.string(), z.boolean()),
+        reason: z.string(),
+      })
+      .parse(await response.json());
+
     expect(payload.availableRoles.admin).toBe(false);
     expect(payload.availableRoles.donor).toBe(false);
     expect(payload.reason).toMatch(/E2E_AUTH_SECRET/);
@@ -217,6 +238,7 @@ describe("api/auth/demo-account", () => {
 
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");
+
     const request = new Request("http://localhost:3000/api/auth/demo-account", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -225,15 +247,17 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(503);
-    const payload = (await response.json()) as { ok: boolean; code?: string };
-    expect(payload.ok).toBe(false);
-    expect(payload.code).toBe("DEMO_E2E_BYPASS_MISCONFIGURED");
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      code: "DEMO_E2E_BYPASS_MISCONFIGURED",
+    });
   });
 
   it("blocks demo login in production unless explicitly enabled", async () => {
     vi.resetModules();
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.ALLOW_DEMO_ACCOUNTS = "false";
+
     const { POST } =
       await import("../../../packages/api/src/auth/demo-account");
 
@@ -245,13 +269,14 @@ describe("api/auth/demo-account", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(403);
-    const payload = (await response.json()) as { ok: boolean; code?: string };
-    expect(payload.ok).toBe(false);
-    expect(payload.code).toBe("DEMO_DISABLED");
+    await expect(response.json()).resolves.toMatchObject({
+      ok: false,
+      code: "DEMO_DISABLED",
+    });
   });
 });
 
-const MISCONFIGURED_TENANTS: Array<[string, string | undefined]> = [
+const MISCONFIGURED_TENANTS: [string, string | undefined][] = [
   ["unset", undefined],
   ["empty", ""],
   ["a leading space", ` ${T}`],
@@ -261,8 +286,11 @@ const MISCONFIGURED_TENANTS: Array<[string, string | undefined]> = [
 ];
 
 function setTenantSetting(value: string | undefined) {
-  if (value === undefined) delete process.env.E2E_AUTH_TENANT_ID;
-  else process.env.E2E_AUTH_TENANT_ID = value;
+  if (value === undefined) {
+    delete process.env.E2E_AUTH_TENANT_ID;
+  } else {
+    process.env.E2E_AUTH_TENANT_ID = value;
+  }
 }
 
 function bypassPost(role: string) {
@@ -287,19 +315,24 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
       for (const role of ["donor", "delivery"]) {
         const response = await POST(bypassPost(role));
         expect(response.status).toBe(503);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           ok: false,
           code: "DEMO_E2E_BYPASS_MISCONFIGURED",
         });
         expect(response.headers.get("set-cookie")).toBeNull();
       }
 
-      const payload = (await (
-        await GET(new Request("http://localhost/api/auth/demo-account"))
-      ).json()) as {
-        availableRoles: Record<string, boolean>;
-        reason?: string;
-      };
+      const availability = await GET(
+        new Request("http://localhost/api/auth/demo-account"),
+      );
+
+      const payload = z
+        .object({
+          availableRoles: z.record(z.string(), z.boolean()),
+          reason: z.string(),
+        })
+        .parse(await availability.json());
+
       expect(payload.availableRoles).toEqual({
         admin: false,
         missionary: false,
@@ -324,17 +357,26 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
 
       const { GET, POST } =
         await import("../../../packages/api/src/auth/demo-account");
+
       const response = await POST(bypassPost("donor"));
       expect(response.status).toBe(503);
-      const body = (await response.json()) as { code: string; detail: string };
+
+      const body = z
+        .object({ code: z.string(), detail: z.string() })
+        .parse(await response.json());
+
       expect(body.code).toBe("DEMO_E2E_BYPASS_MISCONFIGURED");
       expect(body.detail).toMatch(/E2E_AUTH_SECRET/);
       expect(body.detail).not.toMatch(/E2E_AUTH_TENANT_ID/);
-      const reason = (
-        (await (
-          await GET(new Request("http://localhost/api/auth/demo-account"))
-        ).json()) as { reason: string }
-      ).reason;
+
+      const availability = await GET(
+        new Request("http://localhost/api/auth/demo-account"),
+      );
+
+      const { reason } = z
+        .object({ reason: z.string() })
+        .parse(await availability.json());
+
       expect(reason).toMatch(/E2E_AUTH_SECRET/);
       expect(reason).not.toMatch(/E2E_AUTH_TENANT_ID/);
     },
@@ -354,17 +396,26 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
 
       const { GET, POST } =
         await import("../../../packages/api/src/auth/demo-account");
+
       const response = await POST(bypassPost("donor"));
       expect(response.status).toBe(503);
-      const body = (await response.json()) as { code: string; detail: string };
+
+      const body = z
+        .object({ code: z.string(), detail: z.string() })
+        .parse(await response.json());
+
       expect(body.code).toBe("DEMO_E2E_BYPASS_MISCONFIGURED");
       expect(body.detail).toMatch(/E2E_AUTH_ALLOWED_SUPABASE_REFS/);
       expect(body.detail).not.toMatch(/E2E_AUTH_TENANT_ID/);
-      const reason = (
-        (await (
-          await GET(new Request("http://localhost/api/auth/demo-account"))
-        ).json()) as { reason: string }
-      ).reason;
+
+      const availability = await GET(
+        new Request("http://localhost/api/auth/demo-account"),
+      );
+
+      const { reason } = z
+        .object({ reason: z.string() })
+        .parse(await availability.json());
+
       expect(reason).toMatch(/E2E_AUTH_ALLOWED_SUPABASE_REFS/);
       expect(reason).not.toMatch(/E2E_AUTH_TENANT_ID/);
     },

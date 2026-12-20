@@ -53,8 +53,8 @@ export const invalidBareMailboxes = [
   "blocked@example.com\n",
   "a\tb@example.com",
   "a\u0000b@example.com",
-  "a\u007fb@example.com",
-  "a\u00a0b@example.com",
+  "a\u007Fb@example.com",
+  "a\u00A0b@example.com",
   "x@y@example.com",
   "@example.com",
   "blocked@",
@@ -85,6 +85,7 @@ export const nonNormalizedMailboxes = [
 ] as const;
 
 export const nonTextHeaders = [42, null, ["real@example.org"]] as const;
+
 export const inboundMailboxSpellings = [
   ...mailboxHeaders.map(([value]) => value),
   ...invalidMailboxHeaders,

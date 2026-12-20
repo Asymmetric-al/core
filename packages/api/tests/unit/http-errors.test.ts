@@ -8,10 +8,10 @@ describe("session refusal response headers", () => {
     [new Error("Forbidden"), 403, "Forbidden"],
   ] as const)(
     "protects %s while retaining the error and request ID",
-    async (error, status, message) => {
-      const response = toErrorResponse(error, undefined, "request-1");
+    async (failure, status, message) => {
+      const response = toErrorResponse(failure, undefined, "request-1");
       expect(response.status).toBe(status);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         error: message,
         requestId: "request-1",
       });
@@ -20,6 +20,7 @@ describe("session refusal response headers", () => {
       expect(response.headers.get("expires")).toBe("0");
     },
   );
+
   it("retains explicit refusal headers and code alongside the session policy", async () => {
     const response = toErrorResponse(
       new ApiHttpError(
@@ -29,8 +30,9 @@ describe("session refusal response headers", () => {
         "SCOPE_REFUSED",
       ),
     );
+
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "Unauthorized",
       code: "SCOPE_REFUSED",
     });
@@ -39,14 +41,17 @@ describe("session refusal response headers", () => {
     );
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
+
   it("keeps an explicit cache policy from making a refusal storable", () => {
     const response = toErrorResponse(
       new ApiHttpError(403, "Forbidden", {
         "cache-control": "public, max-age=60",
       }),
     );
+
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
+
   it("retains an error's stricter cache policy and cookie", () => {
     const response = toErrorResponse(
       new ApiHttpError(403, "Forbidden", {
@@ -54,6 +59,7 @@ describe("session refusal response headers", () => {
         "set-cookie": "preference=; Max-Age=0; Path=/",
       }),
     );
+
     expect(response.headers.get("cache-control")).toBe(
       "private, no-store, no-transform",
     );
@@ -62,10 +68,12 @@ describe("session refusal response headers", () => {
     );
     expect(response.headers.get("expires")).toBe("0");
   });
+
   it("preserves the supplied headers on other errors", () => {
     const response = toErrorResponse(
       new ApiHttpError(429, "Later", { "Retry-After": "12" }),
     );
+
     expect(response.headers.get("retry-after")).toBe("12");
     expect(response.headers.has("cache-control")).toBe(false);
   });

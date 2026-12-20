@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -8,20 +8,24 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { assert, afterEach, beforeEach, expect, test } from "vitest";
 
 import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitives/unsaved-changes-guard";
 
 // Each click on a link, and whether it was let through to navigate.
-let clicks: Array<{ href: string; allowed: boolean }> = [];
+let clicks: { href: string; allowed: boolean }[] = [];
+
 const record = (event: MouseEvent) => {
-  const link = (event.target as Element).closest("a");
+  assert.instanceOf(event.target, Element);
+  const link = event.target.closest("a");
+
   if (link) {
     clicks.push({
       href: link.getAttribute("href") ?? "",
       allowed: !event.defaultPrevented,
     });
   }
+
   // jsdom can't navigate; stop it from trying once recorded.
   event.preventDefault();
 };
@@ -30,6 +34,7 @@ beforeEach(() => {
   clicks = [];
   document.addEventListener("click", record);
 });
+
 afterEach(() => {
   document.removeEventListener("click", record);
   cleanup();
@@ -45,13 +50,13 @@ function Page({ dirty }: { dirty: boolean }) {
   );
 }
 
-it("holds an in-app link while changes are unsaved and follows it on request", async () => {
+test("holds an in-app link while changes are unsaved and follows it on request", async () => {
   render(<Page dirty />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   expect(clicks).toEqual([{ href: "/tasks", allowed: false }]);
-  expect(
-    await screen.findByRole("alertdialog", { name: "Leave without saving?" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("alertdialog", { name: "Leave without saving?" }),
+  ).resolves.toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Leave" }));
   await waitFor(() =>
@@ -59,7 +64,7 @@ it("holds an in-app link while changes are unsaved and follows it on request", a
   );
 });
 
-it("stays on the page when the writer keeps editing", async () => {
+test("stays on the page when the writer keeps editing", async () => {
   render(<Page dirty />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
@@ -67,7 +72,7 @@ it("stays on the page when the writer keeps editing", async () => {
   expect(clicks).toEqual([{ href: "/tasks", allowed: false }]);
 });
 
-it("lets links through when nothing is unsaved, and never holds other sites", () => {
+test("lets links through when nothing is unsaved, and never holds other sites", () => {
   const view = render(<Page dirty={false} />);
   fireEvent.click(screen.getByRole("link", { name: "Tasks" }));
   view.rerender(<Page dirty />);

@@ -2,15 +2,15 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
+import manifest from "../../../package.json" with { type: "json" };
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import {
   clearBuildOutput,
@@ -23,13 +23,13 @@ import {
 describe("the staff idle limit runner", () => {
   it("builds, serves and tests Mission Control against the stub on ports below 49152", () => {
     const ports = runnerPorts({});
-    expect(ports).toEqual({ stub: 24397, admin: 24452 });
+    expect(ports).toEqual({ stub: 24_397, admin: 24_452 });
     expect(
       runnerPorts({
         STAFF_IDLE_E2E_STUB_PORT: "34400",
         STAFF_IDLE_E2E_ADMIN_PORT: "34410",
       }),
-    ).toEqual({ stub: 34400, admin: 34410 });
+    ).toEqual({ stub: 34_400, admin: 34_410 });
     expect(runnerEnv(ports, {})).toMatchObject({
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:24397",
       E2E_SUPABASE_STUB_URL: "http://127.0.0.1:24397",
@@ -43,6 +43,7 @@ describe("the staff idle limit runner", () => {
       VERCEL_ENV: "preview",
       EXPOSE_TESTING_API: "1",
     });
+
     expect(env).not.toHaveProperty("VERCEL_ENV");
     expect(env).not.toHaveProperty("EXPOSE_TESTING_API");
   });
@@ -60,20 +61,26 @@ describe("the staff idle limit runner", () => {
   });
 
   it("runs in the instant-nav job on its own scope decision, by its package script", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
-    expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
+    expect(manifest.scripts["test:e2e:staff-idle-limit:production"]).toBe(
       "node scripts/e2e/run-staff-idle-limit.mjs",
     );
-    const steps =
-      loadWorkflowJobs(".github/workflows/ci-integration.yml")["instant-nav"]!
-        .steps ?? [];
+
+    const steps = loadWorkflowJobs(".github/workflows/ci-integration.yml")[
+      "instant-nav"
+    ]?.steps;
+
+    assert.isDefined(steps);
+
     const guards = steps.find((s) => s.name === "Instant navigation guards");
+
     const idle = steps.find(
       (s) => s.run === "bun run test:e2e:staff-idle-limit:production",
     );
+
     expect(idle?.if).toContain("steps.scope.outputs.idle != 'false'");
     expect(idle?.if).not.toContain("steps.scope.outputs.run");
-    expect(guards?.if).not.toContain("steps.scope.outputs.idle");
+    assert.isDefined(guards);
+    expect(guards.if).not.toContain("steps.scope.outputs.idle");
   });
 });
 
@@ -92,7 +99,7 @@ describe("stopping the runner's children", () => {
     expect(runSync).toHaveBeenCalledWith(
       "taskkill",
       ["/pid", "4242", "/T", "/F"],
-      expect.objectContaining({ encoding: "utf8" }),
+      expect.objectContaining({ encoding: "utf-8" }),
     );
   });
 
@@ -161,6 +168,7 @@ describe("stopping the runner's children", () => {
 describe("clearing Mission Control's build output", () => {
   it("removes the previous build and keeps a running dev server's .next/dev and its lock", () => {
     const root = mkdtempSync(path.join(tmpdir(), "staff-idle-runner-"));
+
     try {
       const next = path.join(root, ".next");
       mkdirSync(path.join(next, "dev"), { recursive: true });
@@ -179,6 +187,7 @@ describe("clearing Mission Control's build output", () => {
 
   it("does nothing where there is no build output", () => {
     const root = mkdtempSync(path.join(tmpdir(), "staff-idle-runner-"));
+
     try {
       expect(() => clearBuildOutput(path.join(root, ".next"))).not.toThrow();
     } finally {

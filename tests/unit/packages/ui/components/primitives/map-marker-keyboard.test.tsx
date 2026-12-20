@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  Map as MapView,
+  MapMarker,
+  MarkerContent,
+} from "../../../../../../packages/ui/components/primitives/map";
 
 const mapMocks = vi.hoisted(() => {
-  const Map = vi.fn(function MapConstructor() {
+  function MapConstructor() {
     return {
       loaded: () => true,
       on: vi.fn(),
@@ -14,20 +20,26 @@ const mapMocks = vi.hoisted(() => {
       setStyle: vi.fn(),
       flyTo: vi.fn(),
     };
-  });
-  const Marker = vi.fn(function MarkerConstructor(options: {
-    element: HTMLElement;
-  }) {
+  }
+
+  const Map = vi.fn(MapConstructor);
+
+  function MarkerConstructor(options: { element: HTMLElement }) {
     const marker = {
       setLngLat: () => marker,
       addTo: () => {
-        document.body.appendChild(options.element);
+        document.body.append(options.element);
+
         return marker;
       },
       remove: () => options.element.remove(),
     };
+
     return marker;
-  });
+  }
+
+  const Marker = vi.fn(MarkerConstructor);
+
   return {
     Map,
     Marker,
@@ -37,6 +49,7 @@ const mapMocks = vi.hoisted(() => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keyboard tests need MapLibre to attach the supplied marker element to the DOM without a WebGL canvas, workers or remote map tiles.
 vi.mock("maplibre-gl", () => ({
   GPUInitializationError: class extends Error {},
   Map: mapMocks.Map,
@@ -46,34 +59,23 @@ vi.mock("maplibre-gl", () => ({
   setWorkerUrl: mapMocks.setWorkerUrl,
 }));
 
-vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
-
-vi.mock("next-themes", () => ({
-  useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),
-}));
-
-import {
-  Map,
-  MapMarker,
-  MarkerContent,
-} from "../../../../../../packages/ui/components/primitives/map";
-
 afterEach(cleanup);
 
 async function markerElement() {
-  let element: HTMLElement | null = null;
-  await waitFor(() => {
-    element = document.querySelector<HTMLElement>(".map-marker-container");
+  return await waitFor(() => {
+    const element = document.querySelector(".map-marker-container");
     expect(element).not.toBeNull();
+    assert.instanceOf(element, HTMLElement);
+
+    return element;
   });
-  return element as unknown as HTMLElement;
 }
 
 describe("MapMarker keyboard support", () => {
   it("makes a labelled, clickable marker a focusable button that Enter and Space activate", async () => {
-    const onClick = vi.fn();
+    const onClick = vi.fn<() => void>();
     render(
-      <Map>
+      <MapView>
         <MapMarker
           longitude={1}
           latitude={2}
@@ -82,7 +84,7 @@ describe("MapMarker keyboard support", () => {
         >
           <MarkerContent />
         </MapMarker>
-      </Map>,
+      </MapView>,
     );
 
     const marker = await markerElement();
@@ -98,11 +100,11 @@ describe("MapMarker keyboard support", () => {
 
   it("leaves a marker without a click handler out of the tab order", async () => {
     render(
-      <Map>
+      <MapView>
         <MapMarker longitude={1} latitude={2} label="Lima clinic">
           <MarkerContent />
         </MapMarker>
-      </Map>,
+      </MapView>,
     );
 
     const marker = await markerElement();

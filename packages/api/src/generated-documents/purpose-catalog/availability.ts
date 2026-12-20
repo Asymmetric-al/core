@@ -79,6 +79,7 @@ function resolveOfficialQualification(
     case "qualified": {
       const nowMs = now.getTime();
       const checkedAtMs = Date.parse(evidence.checked_at);
+
       if (
         !Number.isFinite(nowMs) ||
         !Number.isFinite(checkedAtMs) ||
@@ -94,6 +95,7 @@ function resolveOfficialQualification(
 
       if (evidence.expires_at !== undefined) {
         const expiresAtMs = Date.parse(evidence.expires_at);
+
         if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) {
           return [
             cause(
@@ -113,30 +115,38 @@ function resolveOfficialQualification(
           ),
         ];
       }
+
       return [];
     }
-    case "expired":
+
+    case "expired": {
       return [
         cause(
           "qualification_expired",
           "The recorded qualification evidence has expired; the purpose stays dark until it is re-proved.",
         ),
       ];
-    case "revoked":
+    }
+
+    case "revoked": {
       return [
         cause(
           "qualification_revoked",
           "Qualification for this purpose was revoked; the purpose stays dark.",
         ),
       ];
-    case "not_ready":
+    }
+
+    case "not_ready": {
       return [
         cause(
           "contract_dark",
           "This purpose launches production-dark and no current qualification evidence exists yet.",
         ),
       ];
-    default:
+    }
+
+    default: {
       // A future adapter returning an unrecognized outcome must fail closed,
       // never crash a caller or accidentally activate a tax purpose.
       return [
@@ -145,6 +155,7 @@ function resolveOfficialQualification(
           "The qualification port returned an unrecognized outcome; unknown evidence keeps the purpose dark.",
         ),
       ];
+    }
   }
 }
 
@@ -165,6 +176,7 @@ function resolveOfficialContext(
       ),
     );
   }
+
   if (
     contract.legal_issuer_requirement ===
       "active_ca_registered_charity_issuer" &&
@@ -190,6 +202,7 @@ function resolveGatedLaunch(
   for (const gate of contract.launch.gates) {
     if (gate === "registered_safe_data_view") {
       const requested = context.requested_data_view;
+
       if (
         !requested ||
         !context.registered_safe_data_views.includes(requested)
@@ -202,6 +215,7 @@ function resolveGatedLaunch(
           ),
         );
       }
+
       continue;
     }
 
@@ -248,20 +262,21 @@ export async function resolvePurposeAvailability(
 
   const contract = DOCUMENT_PURPOSE_CATALOG[purpose_id];
 
-  if (contract.launch.state === "absent_until_activation") {
-    if (context.gate_status.ca_pack_active !== true) {
-      return {
-        purpose_id,
-        state: "absent",
-        causes: [
-          cause(
-            "jurisdiction_not_active",
-            "The Canadian pack has not been deliberately activated, so this purpose is structurally absent.",
-            "ca_pack_active",
-          ),
-        ],
-      };
-    }
+  if (
+    contract.launch.state === "absent_until_activation" &&
+    context.gate_status.ca_pack_active !== true
+  ) {
+    return {
+      purpose_id,
+      state: "absent",
+      causes: [
+        cause(
+          "jurisdiction_not_active",
+          "The Canadian pack has not been deliberately activated, so this purpose is structurally absent.",
+          "ca_pack_active",
+        ),
+      ],
+    };
   }
 
   if (contract.lane === "official_tax") {
@@ -269,11 +284,13 @@ export async function resolvePurposeAvailability(
       ...resolveGatedLaunch(contract, context),
       ...resolveOfficialContext(contract, context),
     ];
+
     if (structuralCauses.length > 0) {
       return { purpose_id, state: "dark", causes: structuralCauses };
     }
 
     let evidence: DocumentQualificationEvidence;
+
     try {
       evidence = await qualificationPort.checkPurposeQualification({
         purpose_id,
@@ -291,11 +308,13 @@ export async function resolvePurposeAvailability(
         ],
       };
     }
+
     const qualificationCauses = resolveOfficialQualification(
       purpose_id,
       evidence,
       (input.now ?? (() => new Date()))(),
     );
+
     if (qualificationCauses.length > 0) {
       return {
         purpose_id,
@@ -314,6 +333,7 @@ export async function resolvePurposeAvailability(
   }
 
   const gateCauses = resolveGatedLaunch(contract, context);
+
   if (gateCauses.length > 0) {
     return { purpose_id, state: "dark", causes: gateCauses };
   }

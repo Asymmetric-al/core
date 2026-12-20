@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   ERROR_TUNNEL_PATH,
@@ -8,17 +16,28 @@ import {
   isSignInScreen,
 } from "../../../../packages/lib/monitoring/sentry-policy";
 
+type InitOptions = {
+  integrations: { name: string }[];
+  tunnel?: string;
+  replaysOnErrorSampleRate?: number;
+};
+
+type ReplayOptions = ReturnType<
+  typeof import("../../../../packages/lib/monitoring/sentry-policy").getInviteSafeReplayOptions
+>;
+
 const sdk = vi.hoisted(() => ({
-  inits: [] as Array<Record<string, unknown>>,
-  replays: [] as Array<{ name: string; options: Record<string, unknown> }>,
+  inits: new Array<InitOptions>(),
+  replays: new Array<{ name: string; options: ReplayOptions }>(),
   installed: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record each app's tunnel and the point Replay is installed without starting a recording or exporting events during sign-in navigation.
 vi.mock("@sentry/nextjs", () => ({
-  init: (options: Record<string, unknown>) => {
+  init: (options: InitOptions) => {
     sdk.inits.push(options);
   },
-  replayIntegration: (options: Record<string, unknown>) => {
+  replayIntegration: (options: ReplayOptions) => {
     const replay = {
       name: "Replay",
       options,
@@ -27,7 +46,9 @@ vi.mock("@sentry/nextjs", () => ({
       startBuffering: () => undefined,
       stop: async () => undefined,
     };
+
     sdk.replays.push(replay);
+
     return replay;
   },
   addIntegration: (integration: { name: string }) => {
@@ -45,8 +66,21 @@ const APPS = {
 };
 
 const originalUrl = window.location.href;
-const originalPushState = window.history.pushState;
-const originalReplaceState = window.history.replaceState;
+
+const originalHistory = ["pushState", "replaceState"].map((method) => ({
+  method,
+  descriptor: Object.getOwnPropertyDescriptor(window.history, method),
+}));
+
+function restoreHistory() {
+  for (const { method, descriptor } of originalHistory) {
+    if (descriptor === undefined) {
+      Reflect.deleteProperty(window.history, method);
+    } else {
+      Object.defineProperty(window.history, method, descriptor);
+    }
+  }
+}
 
 beforeEach(() => {
   sdk.inits.length = 0;
@@ -57,8 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  window.history.pushState = originalPushState;
-  window.history.replaceState = originalReplaceState;
+  restoreHistory();
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -69,13 +102,15 @@ async function initOptions(app: keyof typeof APPS, basePath = "") {
   vi.stubEnv("CORE_APP_BASE_PATH", basePath);
   await APPS[app]();
   expect(sdk.inits).toHaveLength(1);
-  return sdk.inits[0]!;
+
+  const options = sdk.inits[0];
+  assert.isDefined(options);
+
+  return options;
 }
 
-function integrationNames(options: Record<string, unknown>) {
-  return (options.integrations as Array<{ name: string }>).map(
-    (integration) => integration.name,
-  );
+function integrationNames(options: InitOptions) {
+  return options.integrations.map((integration) => integration.name);
 }
 
 describe("each app sends its errors to its own address (AL-2671 N6 part 3c)", () => {
@@ -174,9 +209,9 @@ describe("the server traces no request to the tunnel", () => {
     "POST /missionary/api/monitoring",
     "GET /api/monitoring",
   ])("drops the transaction %s", (transaction) => {
-    const { beforeSendTransaction } = getSentryCompatibilityOptions();
+    const options = getSentryCompatibilityOptions();
     expect(
-      beforeSendTransaction({ type: "transaction", transaction }, {}),
+      options.beforeSendTransaction({ type: "transaction", transaction }),
     ).toBeNull();
   });
 
@@ -186,9 +221,9 @@ describe("the server traces no request to the tunnel", () => {
     "POST /api/csp-report",
     "GET /x/api/monitoring",
   ])("keeps the transaction %s", (transaction) => {
-    const { beforeSendTransaction } = getSentryCompatibilityOptions();
+    const options = getSentryCompatibilityOptions();
     expect(
-      beforeSendTransaction({ type: "transaction", transaction }, {}),
+      options.beforeSendTransaction({ type: "transaction", transaction }),
     ).toEqual({ type: "transaction", transaction });
   });
 
@@ -209,8 +244,10 @@ describe("the server traces no request to the tunnel", () => {
   it.each(["/admin/api/monitoring", "/missionary/api/monitoring"])(
     "drops the front's proxy transaction that hands %s to its dashboard",
     (target) => {
-      const { beforeSendTransaction } = getSentryCompatibilityOptions();
-      expect(beforeSendTransaction(proxyTransaction(target), {})).toBeNull();
+      const options = getSentryCompatibilityOptions();
+      expect(
+        options.beforeSendTransaction(proxyTransaction(target)),
+      ).toBeNull();
     },
   );
 
@@ -221,8 +258,8 @@ describe("the server traces no request to the tunnel", () => {
     "/x/admin/api/monitoring",
     undefined,
   ])("keeps the front's proxy transaction for %s", (target) => {
-    const { beforeSendTransaction } = getSentryCompatibilityOptions();
-    expect(beforeSendTransaction(proxyTransaction(target), {})).toEqual(
+    const options = getSentryCompatibilityOptions();
+    expect(options.beforeSendTransaction(proxyTransaction(target))).toEqual(
       proxyTransaction(target),
     );
   });

@@ -17,7 +17,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import * as hostGit from "../../../scripts/archon-factory/pack/.shared/git.mjs";
 
@@ -33,19 +33,21 @@ const {
   statusPorcelain,
   trustIssueRepo,
   trustOutbox,
-} = hostGit as Record<string, any>;
+} = hostGit;
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const plain = (cwd: string, ...args: string[]) =>
@@ -54,7 +56,7 @@ const plain = (cwd: string, ...args: string[]) =>
     ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
     {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         GIT_AUTHOR_NAME: "Fixture",
@@ -70,7 +72,8 @@ const plain = (cwd: string, ...args: string[]) =>
 function factory() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-git-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
+
   roots.push(root);
   const upstream = `${root}/upstream`;
   mkdirSync(upstream);
@@ -83,11 +86,13 @@ function factory() {
   writeFileSync(`${upstream}/README.md`, "candidate\n");
   plain(upstream, "commit", "--quiet", "-am", "candidate");
   const candidate = plain(upstream, "rev-parse", "HEAD");
+
   const paths = {
     root,
     mirror: `${root}/mirror.git`,
     issues: `${root}/issues`,
   };
+
   plain(root, "init", "--quiet", "--bare", paths.mirror);
   plain(
     root,
@@ -98,7 +103,13 @@ function factory() {
     upstream,
     "+refs/heads/*:refs/remotes/origin/*",
   );
-  const git = createGit({ executable: gitExecutable, issues: paths.issues });
+
+  const git = createGit({
+    executable: gitExecutable,
+    issues: paths.issues,
+    author: undefined,
+  });
+
   return { root, paths, git, base, candidate };
 }
 
@@ -142,7 +153,7 @@ describe("host Git never runs commands from the issue clone's config", () => {
 
     expect({
       ran: existsSync(marker),
-      readme: readFileSync(`${where.repo}/README.md`, "utf8"),
+      readme: readFileSync(`${where.repo}/README.md`, "utf-8"),
     }).toEqual({ ran: false, readme: "base\n" });
   });
 
@@ -164,15 +175,13 @@ describe("host Git never runs commands from the issue clone's config", () => {
     mkdirSync(`${where.repo}/.git/info`, { recursive: true });
     writeFileSync(`${where.repo}/.git/info/attributes`, "* diff=evil\n");
 
-    const diff = await git.ok(
+    const diff: unknown = await git.ok(
       ["diff", "--stat", "--patch", `${base}...${candidate}`],
       { cwd: where.repo },
     );
 
-    expect({ ran: existsSync(marker), diff }).toEqual({
-      ran: false,
-      diff: expect.stringContaining("-base\n+candidate\n"),
-    });
+    expect(existsSync(marker)).toBe(false);
+    expect(diff).toEqual(expect.stringContaining("-base\n+candidate\n"));
   });
 
   it("does not run a planted core.fsmonitor or include during status", async () => {
@@ -215,7 +224,7 @@ describe("host Git never runs commands from the issue clone's config", () => {
 
     await ensureIssueRepo({ git, paths, issue: 7 });
 
-    const config = readFileSync(`${where.repo}/.git/config`, "utf8");
+    const config = readFileSync(`${where.repo}/.git/config`, "utf-8");
     expect({
       ran: existsSync(marker),
       trusted: existsSync(where.trust),
@@ -228,7 +237,7 @@ describe("host Git restores the clone's metadata before every call", () => {
   it("restores config, alternates and hooks and removes attributes, worktree config and commondir", async () => {
     const { paths, git, base } = factory();
     const where = await ensureIssueRepo({ git, paths, issue: 7 });
-    const trusted = readFileSync(`${where.repo}/.git/config`, "utf8");
+    const trusted = readFileSync(`${where.repo}/.git/config`, "utf-8");
     const dotGit = `${where.repo}/.git`;
     appendFileSync(`${dotGit}/config`, "[core]\n\thooksPath = .evil\n");
     writeFileSync(`${dotGit}/config.worktree`, "[core]\n\tfsmonitor = x\n");
@@ -248,12 +257,12 @@ describe("host Git restores the clone's metadata before every call", () => {
     });
 
     expect({
-      config: readFileSync(`${dotGit}/config`, "utf8"),
+      config: readFileSync(`${dotGit}/config`, "utf-8"),
       worktreeConfig: existsSync(`${dotGit}/config.worktree`),
       commondir: existsSync(`${dotGit}/commondir`),
       attributes: existsSync(`${dotGit}/info/attributes`),
       hooks: readdirSync(`${dotGit}/hooks`),
-      alternates: readFileSync(`${dotGit}/objects/info/alternates`, "utf8"),
+      alternates: readFileSync(`${dotGit}/objects/info/alternates`, "utf-8"),
     }).toEqual({
       config: trusted,
       worktreeConfig: false,
@@ -322,14 +331,14 @@ describe("host Git restores the clone's metadata before every call", () => {
         base,
       });
 
-      expect(readFileSync(victim, "utf8")).toBe("keep\n");
+      expect(readFileSync(victim, "utf-8")).toBe("keep\n");
     },
   );
 
   it("restores the outbox's config and empties its hooks", async () => {
     const { paths, git } = factory();
     const where = await ensureIssueRepo({ git, paths, issue: 7 });
-    const trusted = readFileSync(`${where.outbox}/config`, "utf8");
+    const trusted = readFileSync(`${where.outbox}/config`, "utf-8");
     appendFileSync(
       `${where.outbox}/config`,
       "[uploadpack]\n\tpackObjectsHook = x\n",
@@ -339,7 +348,7 @@ describe("host Git restores the clone's metadata before every call", () => {
     trustOutbox(where);
 
     expect({
-      config: readFileSync(`${where.outbox}/config`, "utf8"),
+      config: readFileSync(`${where.outbox}/config`, "utf-8"),
       hooks: readdirSync(`${where.outbox}/hooks`),
     }).toEqual({ config: trusted, hooks: [] });
   });
@@ -395,13 +404,25 @@ describe("hardened host Git arguments", () => {
 
   it("runs every call without system or global config", async () => {
     const calls: { argv: string[]; env: Record<string, string> }[] = [];
+
     const git = createGit({
       executable: "/usr/bin/git",
-      run: async (argv: string[], options: { env: Record<string, string> }) => {
-        calls.push({ argv, env: options.env });
+      author: undefined,
+      issues: undefined,
+      run: async (
+        argv: string[],
+        { env }: { env?: Record<string, string> } = {},
+      ) => {
+        if (env === undefined) {
+          throw new Error("createGit must pass its hardened environment");
+        }
+
+        calls.push({ argv, env });
+
         return { code: 0, stdout: "", stderr: "" };
       },
     });
+
     await git.ok(["diff", "--patch", "a...b"], { cwd: "/tmp" });
     expect({
       nosystem: calls[0].env.GIT_CONFIG_NOSYSTEM,
@@ -429,8 +450,19 @@ describe("hardened host Git arguments", () => {
     mkdirSync(`${repo}/.git/info`, { recursive: true });
     writeFileSync(`${repo}/.git/info/attributes`, "* diff=evil\n");
     writeFileSync(`${repo}/README.md`, "stray\n");
-    const git = createGit({ executable: gitExecutable });
-    const run = (args: string[]) => git.ok(args, { cwd: repo });
+
+    const git = createGit({
+      executable: gitExecutable,
+      author: undefined,
+      issues: undefined,
+    });
+
+    const run = async (args: string[]) => {
+      const output: unknown = await git.ok(args, { cwd: repo });
+      assert.isString(output);
+
+      return output;
+    };
 
     const outputs = {
       readiness: await run(["diff", "--no-color", base, candidate]),
@@ -446,21 +478,23 @@ describe("hardened host Git arguments", () => {
       log: await run(["log", "-p", "--format=", "-1", candidate]),
     };
 
-    expect({ ran: existsSync(marker), outputs }).toEqual({
-      ran: false,
-      outputs: {
-        readiness: expect.stringContaining("-base\n+candidate\n"),
-        strays: expect.stringContaining("-candidate\n+stray\n"),
-        show: expect.stringContaining("-base\n+candidate\n"),
-        log: expect.stringContaining("-base\n+candidate\n"),
-      },
-    });
+    expect(existsSync(marker)).toBe(false);
+    expect(outputs.readiness).toContain("-base\n+candidate\n");
+    expect(outputs.strays).toContain("-candidate\n+stray\n");
+    expect(outputs.show).toContain("-base\n+candidate\n");
+    expect(outputs.log).toContain("-base\n+candidate\n");
   });
 
   it("produces a patch for a real diff (no external diff dies)", async () => {
     const { paths, git, base, candidate } = factory();
     const where = await ensureIssueRepo({ git, paths, issue: 7 });
-    const plainGit = createGit({ executable: gitExecutable });
+
+    const plainGit = createGit({
+      executable: gitExecutable,
+      author: undefined,
+      issues: undefined,
+    });
+
     await expect(
       plainGit.ok(["diff", "--stat", "--patch", `${base}...${candidate}`], {
         cwd: where.repo,
@@ -475,13 +509,16 @@ describe("hardened host Git arguments", () => {
 // so its content goes through the hooks and the checks again.
 describe("a build round's unrecorded commit", () => {
   const BRANCH = "factory/7-x";
+
   const started = async () => {
     const made = factory();
+
     const where = await ensureIssueRepo({
       git: made.git,
       paths: made.paths,
       issue: 7,
     });
+
     await prepareBranch({
       git: made.git,
       repo: where.repo,
@@ -489,20 +526,24 @@ describe("a build round's unrecorded commit", () => {
       head: null,
       base: made.base,
     });
-    return { ...made, repo: where.repo as string };
+
+    return { ...made, repo: where.repo };
   };
+
   const roundCommit = (repo: string) => {
     writeFileSync(`${repo}/README.md`, "implemented\n");
     writeFileSync(`${repo}/new.test.ts`, "acceptance\n");
     plain(repo, "add", "-A");
     plain(repo, "commit", "--quiet", "-m", "feat(#7): factory round 1");
+
     return plain(repo, "rev-parse", "HEAD");
   };
+
   const state = async (git: unknown, repo: string) => ({
     head: plain(repo, "rev-parse", "HEAD"),
     branch: plain(repo, "symbolic-ref", "--short", "HEAD"),
     status: await statusPorcelain({ git }, repo),
-    readme: readFileSync(`${repo}/README.md`, "utf8"),
+    readme: readFileSync(`${repo}/README.md`, "utf-8"),
     test: existsSync(`${repo}/new.test.ts`),
   });
 
@@ -555,11 +596,8 @@ describe("a build round's unrecorded commit", () => {
       keepUnrecorded: true,
     });
 
-    expect({
-      restored: prepared.restored,
-      ...(await state(git, repo)),
-    }).toEqual({
-      restored: unrecorded,
+    expect(prepared.restored).toBe(unrecorded);
+    await expect(state(git, repo)).resolves.toEqual({
       head: base,
       branch: BRANCH,
       status: [
@@ -587,7 +625,7 @@ describe("a build round's unrecorded commit", () => {
       keepUnrecorded: true,
     });
 
-    expect(await state(git, repo)).toEqual({
+    await expect(state(git, repo)).resolves.toEqual({
       head: recorded,
       branch: BRANCH,
       status: [{ code: " M", path: "README.md" }],
@@ -636,7 +674,7 @@ describe("a build round's unrecorded commit", () => {
         keepUnrecorded: true,
       }),
     ).rejects.toMatchObject({ code: "dirty-workspace" });
-    expect(readFileSync(`${repo}/other.txt`, "utf8")).toBe("uncommitted\n");
+    expect(readFileSync(`${repo}/other.txt`, "utf-8")).toBe("uncommitted\n");
   });
 
   it("is not unwound when the clone left the recorded history", async () => {
@@ -654,7 +692,7 @@ describe("a build round's unrecorded commit", () => {
         keepUnrecorded: true,
       }),
     ).rejects.toMatchObject({ code: "dirty-workspace" });
-    expect(readFileSync(`${repo}/README.md`, "utf8")).toBe("uncommitted\n");
+    expect(readFileSync(`${repo}/README.md`, "utf-8")).toBe("uncommitted\n");
   });
 });
 
@@ -664,23 +702,30 @@ describe("a build round's unrecorded commit", () => {
 // mirror is current by then. On 13 November 2026 that cost issue 2370 a round.
 describe("the shared mirror fetch", () => {
   const FETCH = ["fetch", "--prune", "--no-tags", "origin"];
+
   // What Git 2.50 printed on the factory when the race was lost.
   const LOST_RACE = [
     "From github.com:Asymmetric-al/core",
     "   8facb0881..208058f44  t3/archon-factory-vm100-commissioning -> origin/t3/archon-factory-vm100-commissioning",
     "error: fetching ref refs/remotes/origin/develop failed: incorrect old value provided",
   ].join("\n");
+
   const paths = { mirror: "/srv/core-factory/mirror.git" };
+
   const scripted = (...results: { code: number; stderr: string }[]) => {
     const calls: { args: string[]; gitDir?: string }[] = [];
     const pauses: number[] = [];
+
     return {
       calls,
       pauses,
-      pause: async (ms: number) => void pauses.push(ms),
+      pause: async (ms: number) => {
+        pauses.push(ms);
+      },
       git: {
         git: async (args: string[], options: { gitDir?: string } = {}) => {
           calls.push({ args, gitDir: options.gitDir });
+
           return {
             stdout: "",
             ...results[Math.min(calls.length, results.length) - 1],
@@ -689,6 +734,7 @@ describe("the shared mirror fetch", () => {
       },
     };
   };
+
   const done = { code: 0, stderr: "" };
 
   it("runs again when another round's fetch moved the same refs first", async () => {
@@ -767,13 +813,22 @@ describe("the shared mirror fetch", () => {
     );
     const branches = Array.from({ length: 40 }, (_, index) => `lane-${index}`);
     const first = plain(upstream, "rev-parse", "HEAD~1");
-    for (const branch of branches)
+
+    for (const branch of branches) {
       plain(upstream, "update-ref", `refs/heads/${branch}`, first);
+    }
+
     await fetchMirror({ git, paths: real });
     const moved = plain(upstream, "rev-parse", "HEAD");
-    for (const branch of branches)
+
+    for (const branch of branches) {
       plain(upstream, "update-ref", `refs/heads/${branch}`, moved);
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    const pause = () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 25);
+      });
 
     await Promise.all([
       fetchMirror({ git, paths: real, pause }),
@@ -788,6 +843,7 @@ describe("the shared mirror fetch", () => {
       "--format=%(objectname)",
       "refs/remotes/origin/lane-*",
     ).split("\n");
+
     expect({ count: refs.length, heads: [...new Set(refs)] }).toEqual({
       count: branches.length,
       heads: [moved],
@@ -827,6 +883,7 @@ describe("an update from the target branch pushed outside the factory", () => {
     const foreign = plain(repo, "rev-parse", "HEAD");
     plain(repo, "merge", "--quiet", "--no-edit", "origin/develop");
     const foreignUpdated = plain(repo, "rev-parse", "HEAD");
+
     const check = (head: string, from = candidate) =>
       addsOnlyTarget(
         { git, repo },
@@ -868,6 +925,7 @@ describe("an update from the target branch pushed outside the factory", () => {
     plain(repo, "add", "-A");
     plain(repo, "commit", "--quiet", "-m", "feat(#7): factory round 1");
     const candidate = plain(repo, "rev-parse", "HEAD");
+
     const at = (name: string) => {
       plain(repo, "checkout", "--quiet", "-B", name, candidate);
     };
@@ -906,6 +964,7 @@ describe("an update from the target branch pushed outside the factory", () => {
 
     const check = (head: string) =>
       addsOnlyTarget({ git, repo }, { candidate, head, target: "develop" });
+
     expect({
       smuggled: await check(smuggled),
       dropped: await check(dropped),
@@ -936,14 +995,17 @@ describe("refreshing an issue clone in the middle of a round", () => {
     plain(upstream, "add", "-A");
     plain(upstream, "commit", "--quiet", "-m", "later work on develop");
     const pushed = plain(upstream, "rev-parse", "HEAD");
+
     const known = () => {
       try {
         plain(repo, "cat-file", "-e", `${pushed}^{commit}`);
+
         return true;
       } catch {
         return false;
       }
     };
+
     const before = known();
 
     await refreshIssueRefs({ git, paths, issue: 7 });

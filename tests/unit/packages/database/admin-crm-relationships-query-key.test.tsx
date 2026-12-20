@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Behavioral test for `useAdminCrmRelationshipsGrid` query-key stability.
@@ -7,7 +7,7 @@
  * depends on the toggle sequence. The hook must normalize the query key to a
  * sorted serialization so equivalent selections (people+organizations vs
  * organizations+people) share a single cache entry instead of churning the
- * cache, while the fetch itself keeps using the raw toggle order.
+ * cache, and the fetch sends that same sorted set.
  *
  * The test wraps the hook in the repo's own `QueryProvider` (instead of a
  * locally imported `QueryClientProvider`) so the provider and the hook share
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 function createFetchMock() {
-  return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+  return vi.fn(async (_input: string | URL, _init?: RequestInit) => ({
     ok: true,
     json: async () => ({
       configured: true,
@@ -56,12 +56,13 @@ describe("useAdminCrmRelationshipsGrid query key", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const queryClient = getQueryClient();
+
     const { result } = renderHook(() => useAdminCrmRelationshipsGrid(), {
       wrapper: Wrapper,
     });
 
     // Initial query with no domain filters.
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
     // ["people"]
     act(() => result.current.onDomainToggle("people"));
@@ -71,9 +72,9 @@ describe("useAdminCrmRelationshipsGrid query key", () => {
     act(() => result.current.onDomainToggle("organizations"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
 
-    // The fetch keeps the raw toggle order; only the query key is normalized.
+    // The fetch sends the sorted set the query key holds.
     const thirdRequestUrl = String(fetchMock.mock.calls[2]?.[0]);
-    expect(thirdRequestUrl).toContain("domain=people&domain=organizations");
+    expect(thirdRequestUrl).toContain("domain=organizations&domain=people");
 
     // ["organizations"]
     act(() => result.current.onDomainToggle("people"));

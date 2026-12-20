@@ -31,10 +31,16 @@ function distinctShortcuts(
   role: Parameters<typeof quickActionsForRole>[1],
 ) {
   const seen = new Set([resolveMissionControlHref(tile.route)]);
+
   return quickActionsForRole(tile, role).flatMap((action) => {
     const href = resolveMissionControlHref(action.href);
-    if (seen.has(href)) return [];
+
+    if (seen.has(href)) {
+      return [];
+    }
+
     seen.add(href);
+
     return [{ ...action, href }];
   });
 }
@@ -42,6 +48,7 @@ function distinctShortcuts(
 export function TileCard({ tile }: TileCardProps) {
   const { role } = useMC();
   const shortcuts = distinctShortcuts(tile, role);
+
   return (
     // The directory is a grid of ~350px cards, so the shortcuts always take
     // their own row: beside the text they squeezed it to a word per line.
@@ -53,7 +60,7 @@ export function TileCard({ tile }: TileCardProps) {
         <ItemTitle>
           <Link
             href={resolveMissionControlHref(tile.route)}
-            aria-label={"Open " + tile.title}
+            aria-label={`Open ${tile.title}`}
             className="inline-flex items-center gap-1 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {tile.title}

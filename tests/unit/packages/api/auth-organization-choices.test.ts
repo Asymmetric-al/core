@@ -1,4 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createAuthRequests } from "../../auth/next-auth-request";
+import type { StaffSubrole } from "@asym/database/types";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import type { SignedInAssignments } from "../../../../packages/auth/context";
 
 /**
  * The organization chooser's options (plan 5.2; AL-2675): every live row of
@@ -11,33 +23,132 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const TC = "00000000-0000-0000-0000-000000000003";
-const state = vi.hoisted(() => ({
-  signedIn: null as unknown,
+
+type ChoicesState = {
+  signedIn: SignedInAssignments | null;
+  headers: Map<string, string>;
+};
+
+const state = vi.hoisted((): ChoicesState => ({
+  signedIn: null,
   headers: new Map<string, string>(),
 }));
 
-vi.mock("next/headers", () => ({
-  headers: async () => ({
-    get: (name: string) => state.headers.get(name) ?? null,
-  }),
-}));
-
-vi.mock("server-only", () => ({}));
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
-const { loadOrganizationChoices } =
+const { loadOrganizationChoices: load } =
   await import("../../../../packages/api/src/auth/organization-choices");
+
+const requests = createAuthRequests();
+const caller = "00000000-0000-4000-8000-000000000001";
+
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const actor = state.signedIn;
+
+  if (
+    url.origin !== "http://127.0.0.1:54321" ||
+    url.search ||
+    request.headers.get("authorization") !== "Bearer organization-fixture" ||
+    request.headers.has("x-asym-tenant") ||
+    request.headers.has("x-asym-assignment") ||
+    !actor ||
+    actor.kind === "signed_out"
+  ) {
+    throw new Error("Unexpected organization request");
+  }
+
+  if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+    return Response.json({ id: caller });
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/rest/v1/rpc/current_user_assignments"
+  ) {
+    return Response.json(
+      actor.kind === "signed_in"
+        ? actor.assignments.map((row) => ({
+            id: row.assignmentId,
+            user_id: row.userId,
+            tenant_id: row.tenantId,
+            role: row.membershipRole,
+            staff_role: row.staffRole,
+            is_tenant_admin: row.isTenantAdmin,
+            updated_at: row.revision,
+          }))
+        : [],
+    );
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/rest/v1/rpc/current_user_organizations"
+  ) {
+    return actor.kind === "signed_in"
+      ? Response.json(
+          [...actor.organizationNames].map(([tenant_id, name]) => ({
+            tenant_id,
+            name,
+          })),
+        )
+      : Response.json({ message: "Unavailable" }, { status: 400 });
+  }
+
+  throw new Error(`Unexpected organization read ${url}`);
+});
+
+async function loadOrganizationChoices(
+  input: Parameters<typeof load>[0],
+): ReturnType<typeof load> {
+  const headers = new Headers([...state.headers]);
+  headers.set("host", "localhost:3000");
+
+  if (state.signedIn?.kind !== "signed_out") {
+    const value = Buffer.from(
+      JSON.stringify({
+        access_token: "organization-fixture",
+        refresh_token: "refresh",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: caller },
+      }),
+    ).toString("base64url");
+
+    headers.set("cookie", `sb-127-auth-token=base64-${value}`);
+  }
+
+  let choices: Awaited<ReturnType<typeof load>> | undefined;
+  await requests.inRequest(
+    new Request("http://localhost:3000/choose-organization", { headers }),
+    async () => {
+      choices = await load(input);
+
+      return new Response(null);
+    },
+  );
+  assert.isDefined(choices);
+
+  return choices;
+}
+
+function firstOptions(
+  result: Awaited<ReturnType<typeof loadOrganizationChoices>>,
+) {
+  assert(result.kind === "ok", "the choices load");
+  const [first] = result.organizations;
+  assert.isDefined(first, "an organization is offered");
+
+  return first.options;
+}
 
 function assignment(
   tenantId: string,
   membershipRole: "staff" | "missionary" | "donor",
-  staffRole: string | null,
+  staffRole: StaffSubrole | null,
   n: number,
 ) {
   return {
     assignmentId: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
-    userId: "u",
+    userId: caller,
     tenantId,
     revision: "r",
     membershipRole,
@@ -47,10 +158,11 @@ function assignment(
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   state.signedIn = {
     kind: "signed_in",
-    userId: "u",
+    userId: caller,
     assignments: [
       assignment(TA, "staff", "member_care", 1),
       assignment(TA, "staff", "finance", 2),
@@ -64,6 +176,20 @@ beforeEach(() => {
       [TC, "Third Mission"],
     ]),
   };
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  await requests.settle();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected organization request", {
+        cause: result.value,
+      });
+    }
+  }
 });
 
 describe("loadOrganizationChoices", () => {
@@ -108,6 +234,7 @@ describe("loadOrganizationChoices", () => {
       tenantId: TA,
       next: "/",
     });
+
     expect(result.kind === "ok" && result.organizations).toEqual([
       expect.objectContaining({
         tenantId: TA,
@@ -131,7 +258,8 @@ describe("loadOrganizationChoices", () => {
       tenantId: TB,
       next,
     });
-    expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+
+    expect(firstOptions(result)).toEqual([
       { subRole: "development", href: `/${TB}` },
     ]);
   });
@@ -142,7 +270,8 @@ describe("loadOrganizationChoices", () => {
       tenantId: TB,
       next: `/${TA}~finance/contributions`,
     });
-    expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+
+    expect(firstOptions(result)).toEqual([
       { subRole: "development", href: `/${TB}/contributions` },
     ]);
   });
@@ -150,13 +279,15 @@ describe("loadOrganizationChoices", () => {
   it("with the switch on, on Core's name, keeps the page the next address names under each row's address", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     state.headers = new Map([["x-asym-name-tenant", "core"]]);
+
     try {
       const result = await loadOrganizationChoices({
         roleClass: "staff",
         tenantId: TB,
         next: `/${TA}~finance/contributions`,
       });
-      expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+
+      expect(firstOptions(result)).toEqual([
         { subRole: "development", href: `/${TB}/contributions` },
       ]);
     } finally {
@@ -166,8 +297,10 @@ describe("loadOrganizationChoices", () => {
   });
 
   it("names an organization the name list leaves out, such as an E2E bypass identity's, by a short form of its id", async () => {
+    const { signedIn } = state;
+    assert(signedIn?.kind === "signed_in", "the person is signed in");
     state.signedIn = {
-      ...(state.signedIn as object),
+      ...signedIn,
       organizationNames: new Map([[TB, "Second Mission"]]),
     };
     const result = await loadOrganizationChoices({ roleClass: "staff" });
@@ -182,6 +315,7 @@ describe("loadOrganizationChoices", () => {
       // @ts-expect-error -- names come only from the person's own organizations (D-26)
       readOrganizationNames: async () => new Map([[TA, "Injected"]]),
     });
+
     expect(
       result.kind === "ok" && result.organizations.map((o) => o.name),
     ).toEqual(["Demo Mission", "Second Mission"]);

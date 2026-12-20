@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
+  compareText,
+  explainPlan,
   IN_MIGRATE_JOB,
   asCaller,
   existingDonor,
@@ -14,27 +16,38 @@ import {
   person,
   seedTwoTenants,
   staff,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 const fee = "private.refund_fee_balance(uuid,uuid)";
 const search = "public.search_crm_donors(uuid,text)";
 const lookup = "SELECT * FROM public.search_crm_donors($1,$2)";
 
 function previousDefinition(file: string, name: string, delimiter: string) {
-  const sql = readFileSync("supabase/migrations/" + file, "utf8");
-  const start = sql.indexOf("CREATE OR REPLACE FUNCTION " + name + "(");
-  const end = sql.indexOf(delimiter + ";", start);
-  if (start < 0 || end < start)
-    throw Error("Missing prior definition of " + name);
+  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
+  const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  const end = sql.indexOf(`${delimiter};`, start);
+
+  if (start === -1 || end < start) {
+    throw new Error(`Missing prior definition of ${name}`);
+  }
+
   return sql.slice(start, end + delimiter.length + 1);
 }
+
 const priorFee = previousDefinition(
   "20261231030000_wp8c2_refund_events.sql",
   "private.refund_fee_balance",
   "$$",
 );
+
 const priorSearch = previousDefinition(
   "20270143010000_wp5_expand_repoint_legacy_columns.sql",
   "public.search_crm_donors",
@@ -52,25 +65,28 @@ type Plan = {
   Output?: string[];
   Plans?: Plan[];
 };
+
 function nodes(plan: Plan): Plan[] {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 G1 giving and CRM read costs",
-  { timeout: 60000 },
+  { timeout: 60_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function read(who: Staff, sql: string, params: unknown[] = []) {
       const result = await asCaller(db, who, sql, params);
       expect(result.ok, result.message).toBe(true);
+
       return result.rows;
     }
 
@@ -78,20 +94,24 @@ describe.skipIf(!ADMIN_URL)(
       who: Staff,
       sql: string,
       params: unknown[] = [],
+      previousParams: unknown[] = params,
     ) {
       const isSearch = sql === lookup;
+
       const { rows } = await db.query(
         "SELECT pg_get_functiondef($1::regprocedure) AS live",
         [isSearch ? search : fee],
       );
+
       await db.query("SAVEPOINT compare_reads");
       await db.query(isSearch ? priorSearch : priorFee);
       await read(
         who,
         `CREATE TEMP TABLE prior_rows ON COMMIT DROP AS ${sql}`,
-        params,
+        previousParams,
       );
-      await db.query(rows[0].live);
+      await db.query(readText(readRow(rows[0]).live));
+
       const differences = await read(
         who,
         `WITH current_rows AS MATERIALIZED (${sql})
@@ -99,25 +119,44 @@ describe.skipIf(!ADMIN_URL)(
         UNION ALL (TABLE prior_rows EXCEPT ALL TABLE current_rows)`,
         params,
       );
+
       expect(differences).toEqual([]);
       await db.query("ROLLBACK TO compare_reads; RELEASE compare_reads");
-      return read(who, sql, params);
+
+      return await read(who, sql, params);
     }
 
-    async function nestedPlans(run: () => Promise<unknown>) {
+    function expectSearchParity(
+      who: Staff,
+      tenant: string,
+      term: string | null,
+    ) {
+      const previousPattern = term?.replaceAll(/[\\%_]/g, "\\$&") ?? null;
+
+      return expectReaderParity(
+        who,
+        lookup,
+        [tenant, term],
+        [tenant, previousPattern],
+      );
+    }
+
+    async function nestedPlans(run: () => Promise<void>) {
       const logged: Plan[][] = [];
+
       const collect = ({ message }: { message?: string }) => {
-        if (message?.includes('"Query Text"'))
-          logged.push(
-            nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
-          );
+        if (message?.includes('"Query Text"')) {
+          logged.push(nodes(explainPlan(message)));
+        }
       };
+
       await db.query(`LOAD 'auto_explain';
       SET LOCAL auto_explain.log_analyze=on; SET LOCAL auto_explain.log_timing=off;
       SET LOCAL auto_explain.log_verbose=on; SET LOCAL auto_explain.log_nested_statements=on;
       SET LOCAL auto_explain.log_format='json'; SET LOCAL client_min_messages='log';
       SET LOCAL auto_explain.log_min_duration=0`);
       db.on("notice", collect);
+
       try {
         await run();
       } finally {
@@ -126,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
           "SET LOCAL auto_explain.log_min_duration=-1; SET LOCAL client_min_messages='notice'",
         );
       }
+
       return logged;
     }
 
@@ -136,11 +176,13 @@ describe.skipIf(!ADMIN_URL)(
         worker: role === "missionary",
         donorName: "Giver 100%_Test\\A",
       });
+
       const { rows } = await db.query(
         "INSERT INTO authz.memberships(tenant_id,user_id,role) VALUES($1,$2,$3) RETURNING id",
         [side.tenant, actor.user, role],
       );
-      return { ...actor, tenant: side.tenant, assignment: rows[0].id };
+
+      return { ...actor, tenant: side.tenant, assignment: readRowId(rows[0]) };
     }
 
     async function gift(
@@ -151,13 +193,17 @@ describe.skipIf(!ADMIN_URL)(
       anonymous = false,
     ) {
       const id = randomUUID();
-      const fund = (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+
+      const fund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
       VALUES($1,$2,'Worker fund',$3,'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, worker],
-        )
-      ).rows[0].id;
+            [side.tenant, side.entity, worker],
+          )
+        ).rows[0],
+      );
+
       await db.query("SET CONSTRAINTS ALL DEFERRED");
       await db.query(
         `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,
@@ -182,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
       return id;
     }
 
@@ -194,6 +241,7 @@ describe.skipIf(!ADMIN_URL)(
       FROM public.posted_gift_lines WHERE posted_gift_id=$1 AND line_number=$2`,
         [id, line, delta],
       );
+
       expect(result.rowCount).toBe(1);
     }
 
@@ -206,6 +254,7 @@ describe.skipIf(!ADMIN_URL)(
           WHERE pg_proc.oid IN ($1::regprocedure,$2::regprocedure) ORDER BY proname`,
           [fee, search],
         );
+
         const marks = {
           owner: "postgres",
           lanname: "sql",
@@ -214,6 +263,7 @@ describe.skipIf(!ADMIN_URL)(
           prosecdef: false,
           proconfig: ['search_path=""'],
         };
+
         expect(rows).toEqual([
           {
             ...marks,
@@ -233,7 +283,13 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const giver = await member(A, "donor");
         const worker = await member(A, "missionary");
-        const id = await gift(A, giver.donor!, worker.worker!);
+
+        const id = await gift(
+          A,
+          readText(giver.donor),
+          readText(worker.worker),
+        );
+
         await entry(id, 3, -50);
         await entry(id, 1, -100);
         await db.query(
@@ -242,19 +298,28 @@ describe.skipIf(!ADMIN_URL)(
           VALUES ($1,$2,$3,'usd','correction_delta',-10,'no-line')`,
           [A.tenant, id, A.entity],
         );
+
         const measure = async () => {
           const logged = await nestedPlans(async () => {
             const result = await db.query(
               "SELECT private.refund_fee_balance($1,$2) AS cents",
               [A.tenant, id],
             );
+
             expect(result.rows).toEqual([{ cents: "250" }]);
           });
+
           const scans = logged
             .flat()
             .filter((n) => n["Relation Name"] === "posted_gift_entries");
+
           expect(scans).toHaveLength(1);
-          const scan = scans[0]!;
+          const scan = scans[0];
+
+          if (!scan) {
+            throw new TypeError("Expected an entry scan");
+          }
+
           const keys = scan["Index Cond"] ?? scan.Plans?.[0]?.["Index Cond"];
           expect.soft(keys ?? "").toMatch(/\btenant_id\b/);
           expect.soft(keys ?? "").toMatch(/\bposted_gift_id\b/);
@@ -264,6 +329,7 @@ describe.skipIf(!ADMIN_URL)(
             .soft(scan["Rows Removed by Filter"] ?? 0)
             .toBeLessThanOrEqual(2);
         };
+
         await db.query("SET LOCAL enable_seqscan=off");
         await measure();
         await db.query(
@@ -297,23 +363,36 @@ describe.skipIf(!ADMIN_URL)(
       SELECT $1,id,display_name,id||'@example.test','5550100','Mission' FROM parties`,
           [A.tenant],
         );
+
         const logged = await nestedPlans(async () => {
-          expect(
-            await read(finance, lookup, [A.tenant, "GiVeR 501"]),
-          ).toHaveLength(1);
+          await expect(
+            read(finance, lookup, [A.tenant, "GiVeR 501"]),
+          ).resolves.toHaveLength(1);
         });
+
         const matches = logged.filter((plan) =>
           plan.some((n) => n["Relation Name"] === "donors"),
         );
+
         expect(matches).toHaveLength(1);
         const boundTerm = /lower\(\$2\)/;
-        const filters = matches[0]!
+
+        const donorPlan = matches[0];
+
+        if (!donorPlan) {
+          throw new TypeError("Expected a donor plan");
+        }
+
+        const filters = donorPlan
           .flatMap((n) => [n.Filter, n["Join Filter"]])
           .join(" ");
+
         expect.soft(filters).not.toMatch(boundTerm);
-        const producers = matches[0]!.filter((n) =>
-          n.Output?.some((expr) => boundTerm.test(expr)),
+
+        const producers = donorPlan.filter((n) =>
+          n.Output?.some((expr) => expr.includes("lower($2)")),
         );
+
         expect(producers).toHaveLength(1);
         expect(producers[0]).toMatchObject({
           "Actual Loops": 1,
@@ -327,18 +406,27 @@ describe.skipIf(!ADMIN_URL)(
         const giver = await member(A, "donor");
         const worker = await member(A, "missionary");
         const finance = await staff(db, A, "finance");
-        const id = await gift(A, giver.donor!, worker.worker!);
+
+        const id = await gift(
+          A,
+          readText(giver.donor),
+          readText(worker.worker),
+        );
+
         const neighbor = await gift(
           A,
-          (await member(A, "donor")).donor!,
-          (await member(A, "missionary")).worker!,
+          readText((await member(A, "donor")).donor),
+          readText((await member(A, "missionary")).worker),
         );
+
         await entry(neighbor, 3, -150);
+
         const other = await gift(
           B,
-          (await member(B, "donor")).donor!,
-          (await member(B, "missionary")).worker!,
+          readText((await member(B, "donor")).donor),
+          readText((await member(B, "missionary")).worker),
         );
+
         await entry(other, 3, -200);
         expect(
           (
@@ -350,37 +438,49 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ cents: "0" }]);
 
         async function check(designated: number, feeCents: number) {
-          expect(
-            await expectReaderParity(
+          await expect(
+            expectReaderParity(
               giver,
               "SELECT * FROM public.donor_own_lifetime()",
             ),
-          ).toEqual([
+          ).resolves.toEqual([
             {
               given_cents: String(designated + feeCents),
               gift_count: designated + feeCents > 0 ? "1" : "0",
             },
           ]);
+
           const page = await expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_gift_page('',100)",
           );
+
           expect(page).toHaveLength(1);
-          const lines = page[0]!.posted_lines as {
-            effective_amount_cents: number;
-            fee_cover_amount_cents: number;
-          }[];
+
+          const postedLines = readRow(page[0]).posted_lines;
+
+          if (!Array.isArray(postedLines)) {
+            throw new TypeError("Expected posted lines");
+          }
+
+          const lines = readRows(postedLines);
+
           expect(lines.map((l) => l.fee_cover_amount_cents)).toEqual([
             feeCents,
             feeCents,
           ]);
           expect(
-            lines.reduce((sum, l) => sum + l.effective_amount_cents, 0),
+            lines.reduce(
+              (sum, l) => sum + readInteger(l.effective_amount_cents),
+              0,
+            ),
           ).toBe(designated);
+
           const received = await expectReaderParity(
             worker,
             "SELECT * FROM public.missionary_posted_effective_lines()",
           );
+
           expect(received).toHaveLength(2);
           expect(
             received.reduce(
@@ -389,7 +489,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toBe(designated);
         }
-        await check(10000, 300);
+
+        await check(10_000, 300);
         await entry(id, 1, -3000);
         await check(7000, 300);
         await entry(id, 3, -100);
@@ -401,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(id, 1, 6000);
         await entry(id, 2, 4000);
         await entry(id, 3, 300);
-        await check(10000, 300);
+        await check(10_000, 300);
         await db.query(
           `INSERT INTO public.posted_gift_successors(tenant_id,posted_gift_id,revision,command_id,
         command_digest,action,reason,actor_user_id,actor_assignment_id)
@@ -417,45 +518,56 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ cents: "300" }]);
-        const zero = await gift(A, giver.donor!, worker.worker!, 0, true);
-        expect(
-          await expectReaderParity(
+
+        const zero = await gift(
+          A,
+          readText(giver.donor),
+          readText(worker.worker),
+          0,
+          true,
+        );
+
+        await expect(
+          expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_lifetime()",
           ),
-        ).toEqual([{ given_cents: "10000", gift_count: "1" }]);
+        ).resolves.toEqual([{ given_cents: "10000", gift_count: "1" }]);
         await db.query(
           `INSERT INTO public.donations(tenant_id,donor_id,amount,refund_amount,currency,status,gift_date)
            VALUES ($1,$2,500,200,'usd','completed',current_date)`,
           [A.tenant, giver.donor],
         );
-        expect(
-          await expectReaderParity(
+        await expect(
+          expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_lifetime()",
           ),
-        ).toEqual([{ given_cents: "10300", gift_count: "2" }]);
-        expect(
-          await expectReaderParity(
+        ).resolves.toEqual([{ given_cents: "10300", gift_count: "2" }]);
+
+        const donation: unknown = expect.objectContaining({
+          amount: 500,
+          refund_amount: 200,
+        });
+
+        await expect(
+          expectReaderParity(
             giver,
             "SELECT * FROM public.donor_own_gift_page('',100)",
           ),
-        ).toContainEqual(
+        ).resolves.toContainEqual(
           expect.objectContaining({
-            donation: expect.objectContaining({
-              amount: 500,
-              refund_amount: 200,
-            }),
+            donation,
             posted_lines: [],
           }),
         );
-        expect(
-          await expectReaderParity(
+        await expect(
+          expectReaderParity(
             worker,
             "SELECT * FROM public.missionary_posted_effective_lines() WHERE posted_gift_id=$1",
             [zero],
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           expect.objectContaining({
             donor_id: null,
             fee_cover_amount_cents: "0",
@@ -467,48 +579,56 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("preserves escaped and mixed-case matches, staff visibility, anonymous totals and link cardinality", () =>
+    it("escapes LIKE metacharacters in SQL while preserving mixed-case matches, staff visibility, anonymous totals, link cardinality and tenant isolation (D-18: search_crm_donors now escapes \\, % and _ in SQL instead of treating them as LIKE wildcards)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
         const development = await staff(db, A, "development");
         const giver = await member(A, "donor");
         const worker = await member(A, "missionary");
-        await gift(A, giver.donor!, worker.worker!, 300, true);
+        await gift(
+          A,
+          readText(giver.donor),
+          readText(worker.worker),
+          300,
+          true,
+        );
         await existingDonor(db, B, { name: "Giver 100%_Test\\A" });
         const twin = await existingDonor(db, A, { name: "Giver 100%_Test\\A" });
+
         const unrelated = await existingDonor(db, A, {
           name: "Giver 100xxTestA",
           email: "MIXED@example.test",
         });
+
         await db.query(
           "UPDATE public.donors SET organization='West Campus',phone='5551024' WHERE id=$1",
           [unrelated],
         );
-        const twins = [giver.donor!, twin].sort();
+        const twins = [readText(giver.donor), twin].sort();
+
         for (const [term, expected] of [
           ["gIVer 100", [...twins, unrelated].sort()],
-          ["100\\%", twins],
-          ["\\_Test", twins],
-          ["\\\\a", twins],
+          ["100%", twins],
+          ["_Test", twins],
+          ["\\a", twins],
+          ["100\\%", []],
           ["mixed@", [unrelated]],
           ["cAMPus", [unrelated]],
           ["5102", [unrelated]],
           ["missing", []],
           [null, []],
         ] as const) {
-          const rows = await expectReaderParity(finance, lookup, [
-            A.tenant,
-            term,
-          ]);
-          expect(rows.map((r) => r.id).sort(), term ?? "null").toEqual(
-            expected,
-          );
+          const rows = await expectSearchParity(finance, A.tenant, term);
+
+          expect(
+            rows.map((r) => readText(r.id)).sort(compareText),
+            term ?? "null",
+          ).toEqual(expected);
         }
-        const visible = await expectReaderParity(finance, lookup, [
-          A.tenant,
-          "100\\%",
-        ]);
+
+        const visible = await expectSearchParity(finance, A.tenant, "100%");
+
         expect(visible).toContainEqual(
           expect.objectContaining({ id: twin, profile_id: null }),
         );
@@ -519,29 +639,36 @@ describe.skipIf(!ADMIN_URL)(
             total_given: "10000",
           }),
         );
-        expect(
-          await expectReaderParity(development, lookup, [A.tenant, "100\\%"]),
-        ).toContainEqual(
+        await expect(
+          expectSearchParity(development, A.tenant, "100%"),
+        ).resolves.toContainEqual(
           expect.objectContaining({
             id: giver.donor,
             total_given: "0",
             last_gift_date: null,
           }),
         );
-        expect(
-          await expectReaderParity(giver, lookup, [A.tenant, "giver"]),
-        ).toEqual([]);
-        expect(
-          await expectReaderParity(finance, lookup, [B.tenant, "giver"]),
-        ).toEqual([]);
+        await expect(
+          expectSearchParity(giver, A.tenant, "giver"),
+        ).resolves.toEqual([]);
+        await expect(
+          expectSearchParity(finance, B.tenant, "giver"),
+        ).resolves.toEqual([]);
+        await expect(
+          expectSearchParity(finance, A.tenant, "%"),
+        ).resolves.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: twin, tenant_id: A.tenant }),
+          ]),
+        );
         const second = await person(db, A);
         await db.query(
           "INSERT INTO public.account_links(tenant_id,user_id,party_id,linked_via) VALUES($1,$2,$3,'account_claim')",
           [A.tenant, second.user, giver.party],
         );
-        expect(
-          await expectReaderParity(finance, lookup, [A.tenant, "100\\%"]),
-        ).toContainEqual(
+        await expect(
+          expectSearchParity(finance, A.tenant, "100%"),
+        ).resolves.toContainEqual(
           expect.objectContaining({ id: giver.donor, profile_id: null }),
         );
       }));

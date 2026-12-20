@@ -18,15 +18,19 @@ import { useDonorsPageViewFields } from "./use-donors-page-view";
  * once honoured so a refresh doesn't reopen it. Reading the URL suspends, so
  * the page renders this inside its own boundary.
  */
-export function OpenPartnerFromLink() {
+export function PartnerLink({
+  view,
+}: {
+  view: ReturnType<typeof useDonorsPageViewFields>;
+}) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const partnerId = searchParams.get("partner");
-  const view = useDonorsPageViewFields();
   const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
   const { isLoading, error, notSetUp } = view.status;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
+
   const step =
     partnerId && !notSetUp
       ? nextPartnerLinkStep(partnerId, loadedIds, {
@@ -36,6 +40,7 @@ export function OpenPartnerFromLink() {
           isLoadingMore,
         })
       : null;
+
   // One request per page: re-renders before the next page arrives must not
   // ask for it again. Likewise each link is honoured once, even if the page
   // re-renders before the cleared URL lands.
@@ -43,27 +48,42 @@ export function OpenPartnerFromLink() {
   const handledLinkRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (notSetUp) requestedAtCountRef.current = null;
+    if (notSetUp) {
+      requestedAtCountRef.current = null;
+    }
   }, [notSetUp]);
 
   React.useEffect(() => {
     if (!partnerId) {
       handledLinkRef.current = null;
+
       return;
     }
+
     if (!step || step === "wait" || handledLinkRef.current === partnerId) {
       return;
     }
+
     if (step === "load-more") {
-      if (requestedAtCountRef.current === loadedIds.length) return;
+      if (requestedAtCountRef.current === loadedIds.length) {
+        return;
+      }
+
       requestedAtCountRef.current = loadedIds.length;
-      void loadMore();
+      Promise.resolve(loadMore()).catch(() => undefined);
+
       return;
     }
+
     requestedAtCountRef.current = null;
     handledLinkRef.current = partnerId;
-    if (step === "open") selectById(partnerId);
-    else toast.error("That partner isn’t in your list any more.");
+
+    if (step === "open") {
+      selectById(partnerId);
+    } else {
+      toast.error("That partner isn’t in your list any more.");
+    }
+
     const rest = new URLSearchParams(searchParams.toString());
     rest.delete("partner");
     const query = rest.toString();
@@ -82,4 +102,10 @@ export function OpenPartnerFromLink() {
   ]);
 
   return null;
+}
+
+export function OpenPartnerFromLink() {
+  const view = useDonorsPageViewFields();
+
+  return <PartnerLink view={view} />;
 }

@@ -6,13 +6,15 @@ import { describe, expect, it } from "vitest";
 const repoRoot = process.cwd();
 
 async function read(relativePath: string) {
-  return readFile(path.join(repoRoot, relativePath), "utf8");
+  return await readFile(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function extractHandleNewUser(sql: string) {
-  const match = sql.match(
-    /CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)[\s\S]*?\$function\$;/,
-  );
+  const match =
+    /CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)[\s\S]*?\$function\$;/.exec(
+      sql,
+    );
+
   return match?.[0] ?? "";
 }
 
@@ -41,6 +43,7 @@ describe("auth role hardening migration artifacts", () => {
     const initSql = await read(
       path.join("supabase", "migrations", "20250101000000_init_schema.sql"),
     );
+
     const handleNewUser = extractHandleNewUser(initSql);
 
     expect(handleNewUser).toContain("'donor'");

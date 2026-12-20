@@ -1,6 +1,12 @@
 import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_RUNBOOKS,
   EVE_LAUNCH_SLICE_IDS,
   eveLaunchManifestDocumentSchema,
@@ -12,7 +18,8 @@ import {
   loadEveLaunchAdminView,
   resolveEveLaunchRuntimeTarget,
 } from "@asym/api/eve/launch-readiness";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -21,8 +28,6 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "@asym/api/eve/launch-readiness";
-import type { RequestSessionClient } from "@asym/api/shared/request-session-client";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const target: EveLaunchTarget = {
   deploymentId: "dpl_verified",
@@ -66,11 +71,11 @@ function validManifest(): EveLaunchManifestDocument {
       checkId,
       evidence: evidence(`reversal:${checkId}`),
     })),
-    runbooks: Object.entries(EVE_LAUNCH_RUNBOOKS).map(([runbookId, path]) => ({
+    runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
       evidence: evidence(`runbook:${runbookId}`),
       owner: "Eve platform owner",
-      path,
-      runbookId: runbookId as keyof typeof EVE_LAUNCH_RUNBOOKS,
+      path: EVE_LAUNCH_RUNBOOKS[runbookId],
+      runbookId,
     })),
     schemaVersion: "eve-launch-manifest-v1",
     slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
@@ -87,38 +92,93 @@ function validManifest(): EveLaunchManifestDocument {
 }
 
 function launchAdminSupabase(input: {
-  manifestRows: unknown[];
-}): AdminSupabaseClient {
-  const listsByTable: Record<string, unknown[]> = {
-    eve_launch_manifests: input.manifestRows,
+  manifestRows: {
+    id: string;
+    tenant_id: string;
+    document: EveLaunchManifestDocument;
+  }[];
+}) {
+  const tables = strictTableClient({
+    eve_launch_manifests: input.manifestRows.map((row) =>
+      z.record(z.string(), z.json()).parse(row),
+    ),
     eve_launch_permission_grants: [],
     eve_launch_records: [],
     eve_launch_reviews: [],
-  };
+  });
 
-  return {
-    from(table: string) {
-      const query: Record<string, unknown> = {};
-      const chain = () => query;
+  return createFakeSupabaseClient(async (request) => {
+    const { pathname, searchParams } = postgrestRequestUrl(request);
+    const table = pathname.replace("/rest/v1/", "");
+    const select = z.string().parse(searchParams.get("select"));
 
-      query.eq = vi.fn(chain);
-      query.limit = vi.fn(chain);
-      query.order = vi.fn(chain);
-      query.select = vi.fn(chain);
-      query.maybeSingle = vi.fn(() =>
-        Promise.resolve({ data: null, error: null }),
-      );
-      query.then = (
-        resolve: (value: { data: unknown[]; error: null }) => unknown,
-        reject: (reason: unknown) => unknown,
-      ) =>
-        Promise.resolve({ data: listsByTable[table] ?? [], error: null }).then(
-          resolve,
-          reject,
+    const tenant = z
+      .string()
+      .startsWith("eq.")
+      .parse(searchParams.get("tenant_id"))
+      .slice(3);
+
+    const query = tables.from(table).select(select).eq("tenant_id", tenant);
+
+    if (table === "eve_launch_permission_grants") {
+      query
+        .eq(
+          "profile_id",
+          z
+            .string()
+            .startsWith("eq.")
+            .parse(searchParams.get("profile_id"))
+            .slice(3),
+        )
+        .eq(
+          "permission",
+          z
+            .string()
+            .startsWith("eq.")
+            .parse(searchParams.get("permission"))
+            .slice(3),
+        )
+        .eq(
+          "is_active",
+          z
+            .enum(["eq.true", "eq.false"])
+            .parse(searchParams.get("is_active")) === "eq.true",
         );
-      return query;
-    },
-  } as unknown as AdminSupabaseClient;
+    } else {
+      const order = z
+        .string()
+        .endsWith(".desc")
+        .parse(searchParams.get("order"));
+
+      query
+        .order(order.slice(0, -5), { ascending: false })
+        .limit(
+          z.coerce.number().int().positive().parse(searchParams.get("limit")),
+        );
+    }
+
+    return Response.json((await query).data);
+  });
+}
+
+function launchRpcClient(
+  rpc: (name: string, args: unknown) => Promise<{ data: unknown; error: null }>,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const name = postgrestRequestUrl(input).pathname.replace(
+      "/rest/v1/rpc/",
+      "",
+    );
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    const result = await rpc(name, args);
+
+    return Response.json(result.data);
+  });
 }
 
 describe("Eve final launch readiness", () => {
@@ -127,6 +187,7 @@ describe("Eve final launch readiness", () => {
       document: validManifest(),
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result).toMatchObject({
       blockers: [],
       evidenceCount: 72,
@@ -139,57 +200,83 @@ describe("Eve final launch readiness", () => {
     document.slices = document.slices.filter(
       ({ sliceId }) => sliceId !== "436",
     );
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.ready).toBe(false);
     expect(result.blockers).toContain("slice_missing:436");
   });
 
   it("rejects stale evidence and evidence for a different deployment", () => {
     const document = validManifest();
-    document.composition[0]!.evidence.expiresAt = "2026-07-18T10:10:00.000Z";
-    document.reversal[0]!.evidence.target = {
+    const composition1 = document.composition[0];
+    assert.isDefined(composition1);
+    composition1.evidence.expiresAt = "2026-07-18T10:10:00.000Z";
+    const reversal1 = document.reversal[0];
+    assert.isDefined(reversal1);
+    reversal1.evidence.target = {
       ...target,
       deploymentId: "dpl_other",
     };
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.ready).toBe(false);
+    const composition2 = document.composition[0];
+    assert.isDefined(composition2);
     expect(result.blockers).toContain(
-      `composition:${document.composition[0]!.checkId}_stale`,
+      `composition:${composition2.checkId}_stale`,
     );
+    const reversal2 = document.reversal[0];
+    assert.isDefined(reversal2);
     expect(result.blockers).toContain(
-      `reversal:${document.reversal[0]!.checkId}_target_mismatch`,
+      `reversal:${reversal2.checkId}_target_mismatch`,
     );
   });
 
   it("rejects operator-defined evidence freshness that is too permissive", () => {
     const document = validManifest();
-    document.composition[0]!.evidence.observedAt = "2026-07-16T10:00:00.000Z";
+    const composition3 = document.composition[0];
+    assert.isDefined(composition3);
+    composition3.evidence.observedAt = "2026-07-16T10:00:00.000Z";
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
+    const composition4 = document.composition[0];
+    assert.isDefined(composition4);
     expect(result.blockers).toContain(
-      `composition:${document.composition[0]!.checkId}_observation_stale`,
+      `composition:${composition4.checkId}_observation_stale`,
     );
+    const composition5 = document.composition[0];
+    assert.isDefined(composition5);
     expect(result.blockers).toContain(
-      `composition:${document.composition[0]!.checkId}_freshness_window_too_long`,
+      `composition:${composition5.checkId}_freshness_window_too_long`,
     );
   });
 
   it("rejects draft-only work and revision drift", () => {
     const document = validManifest();
-    document.slices[0]!.status = "draft_only";
-    document.slices[1]!.implementationRevision = "c".repeat(40);
+    const slice1 = document.slices[0];
+    assert.isDefined(slice1);
+    slice1.status = "draft_only";
+    const slice2 = document.slices[1];
+    assert.isDefined(slice2);
+    slice2.implementationRevision = "c".repeat(40);
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.blockers).toContain("slice_not_implemented:417");
     expect(result.blockers).toContain("slice_revision_mismatch:418");
   });
@@ -206,11 +293,13 @@ describe("Eve final launch readiness", () => {
 
   it("creates the manifest and audit through one human command on the caller's session, naming no organization or actor", async () => {
     const document = validManifest();
+
     const evaluation = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
-    const rpc = vi.fn().mockResolvedValue({
+
+    const rpc = vi.fn(async (_name: string, _args: unknown) => ({
       data: {
         audit_id: "43700000-0000-4000-8000-000000000010",
         content_hash: "c".repeat(64),
@@ -223,43 +312,56 @@ describe("Eve final launch readiness", () => {
         tenant_id: "43700000-0000-4000-8000-000000000001",
       },
       error: null,
-    });
+    }));
 
     await createEveLaunchManifestRecord({
       contentHash: "c".repeat(64),
       document,
-      sessionClient: { rpc } as unknown as RequestSessionClient,
+      sessionClient: launchRpcClient(rpc),
     });
 
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc.mock.calls[0]![1]).not.toHaveProperty("p_evaluation");
-    expect(rpc).toHaveBeenCalledWith("create_eve_launch_manifest", {
+    const manifestId: unknown = expect.any(String);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_eve_launch_manifest", {
       p_content_hash: "c".repeat(64),
       p_document: document,
-      p_manifest_id: expect.any(String),
+      p_manifest_id: manifestId,
     });
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).not.toHaveProperty("p_evaluation");
   });
 
   it("expires each due canary through the worker command of its own launch, and counts only what the database expired in the listed organization", async () => {
     const A = "43700000-0000-4000-8000-0000000000a1";
     const B = "43700000-0000-4000-8000-0000000000b1";
-    const answers: Record<string, unknown> = {
-      "43700000-0000-4000-8000-00000000000a": {
-        tenant_id: A,
-        launch_id: "43700000-0000-4000-8000-00000000000a",
-        expired: true,
-      },
-      "43700000-0000-4000-8000-00000000000b": {
-        tenant_id: B,
-        launch_id: "43700000-0000-4000-8000-00000000000b",
-        expired: false,
-      },
-      "43700000-0000-4000-8000-00000000000c": {
-        outcome: "unknown_anchor",
-        launch_id: "43700000-0000-4000-8000-00000000000c",
-      },
-    };
-    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) =>
+
+    const answers = new Map([
+      [
+        "43700000-0000-4000-8000-00000000000a",
+        {
+          tenant_id: A,
+          launch_id: "43700000-0000-4000-8000-00000000000a",
+          expired: true,
+        },
+      ],
+      [
+        "43700000-0000-4000-8000-00000000000b",
+        {
+          tenant_id: B,
+          launch_id: "43700000-0000-4000-8000-00000000000b",
+          expired: false,
+        },
+      ],
+      [
+        "43700000-0000-4000-8000-00000000000c",
+        {
+          outcome: "unknown_anchor",
+          launch_id: "43700000-0000-4000-8000-00000000000c",
+        },
+      ],
+    ]);
+
+    const rpc = vi.fn(async (name: string, args: unknown) =>
       name === "due_eve_launch_canaries"
         ? {
             data: [
@@ -269,12 +371,17 @@ describe("Eve final launch readiness", () => {
             ],
             error: null,
           }
-        : { data: answers[args.p_launch_id as string], error: null },
+        : {
+            data: answers.get(
+              z.object({ p_launch_id: z.string() }).parse(args).p_launch_id,
+            ),
+            error: null,
+          },
     );
 
     await expect(
       expireEveLaunchCanaries({
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin: launchRpcClient(rpc),
       }),
     ).resolves.toBe(1);
     expect(rpc.mock.calls.map((call) => call[0])).toEqual([
@@ -310,15 +417,17 @@ describe("Eve final launch readiness", () => {
             error: null,
           },
     );
+
     await expect(
       expireEveLaunchCanaries({
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin: launchRpcClient(rpc),
       }),
     ).rejects.toThrow("another organization");
   });
 
   it("re-evaluates stored manifests so expired evidence never reads as ready", async () => {
     const document = validManifest();
+
     const manifestRow = {
       audit_id: "43700000-0000-4000-8000-000000000010",
       content_hash: hashEveLaunchManifest(document),
@@ -333,6 +442,7 @@ describe("Eve final launch readiness", () => {
       status: "ready",
       tenant_id: "43700000-0000-4000-8000-000000000001",
     };
+
     const loadAdminView = () =>
       loadEveLaunchAdminView({
         profileId: "43700000-0000-4000-8000-000000000002",
@@ -356,9 +466,10 @@ describe("Eve final launch readiness", () => {
   });
 
   it("loads the view when an older stored manifest carries a token in a runbook path, withholding that path", async () => {
-    const token = ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(
+    const token = [`eyJ${"a".repeat(12)}`, "b".repeat(12), "c".repeat(12)].join(
       ".",
     );
+
     const row = (id: string, document: EveLaunchManifestDocument) => ({
       audit_id: "43700000-0000-4000-8000-000000000010",
       content_hash: "f".repeat(64),
@@ -375,14 +486,17 @@ describe("Eve final launch readiness", () => {
       status: "not_ready",
       tenant_id: "43700000-0000-4000-8000-000000000001",
     });
+
     const legacy = validManifest();
-    legacy.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${token}`;
+    const runbook = legacy.runbooks[0];
+    assert.isDefined(runbook);
+    runbook.path = `docs/guides/operations/eve-launch.md?t=${token}`;
     const valid = validManifest();
 
     const view = await loadEveLaunchAdminView({
       profileId: "43700000-0000-4000-8000-000000000002",
-      supabaseAdmin: strictTableClient({
-        eve_launch_manifests: [
+      supabaseAdmin: launchAdminSupabase({
+        manifestRows: [
           {
             ...row("43700000-0000-4000-8000-000000000008", valid),
             tenant_id: "43700000-0000-4000-8000-000000000099",
@@ -390,10 +504,7 @@ describe("Eve final launch readiness", () => {
           row("43700000-0000-4000-8000-000000000006", legacy),
           row("43700000-0000-4000-8000-000000000007", valid),
         ],
-        eve_launch_permission_grants: [],
-        eve_launch_records: [],
-        eve_launch_reviews: [],
-      }) as unknown as AdminSupabaseClient,
+      }),
       tenantId: "43700000-0000-4000-8000-000000000001",
     });
 
@@ -414,33 +525,39 @@ describe("Eve final launch readiness", () => {
 
   it("allows safe control descriptions but rejects embedded credential values", () => {
     const safeDocument = validManifest();
-    safeDocument.composition[0]!.evidence.summary =
+    const composition6 = safeDocument.composition[0];
+    assert.isDefined(composition6);
+    composition6.evidence.summary =
       "Secret scanning passed without retaining any matched value.";
     expect(
       eveLaunchManifestDocumentSchema.safeParse(safeDocument).success,
     ).toBe(true);
 
     const unsafeDocument = validManifest();
-    unsafeDocument.composition[0]!.evidence.summary =
-      "api_key=example-sensitive-value";
+    const composition7 = unsafeDocument.composition[0];
+    assert.isDefined(composition7);
+    composition7.evidence.summary = "api_key=example-sensitive-value";
     expect(
       eveLaunchManifestDocumentSchema.safeParse(unsafeDocument).success,
     ).toBe(false);
   });
 
-  it.each([" ", "\t\n", "\u00a0"])(
+  it.each([" ", "\t\n", "\u00A0"])(
     "rejects a whitespace-only runbook path at submission (%j)",
     (path) => {
       const document = validManifest();
-      document.runbooks[0]!.path = path;
+      const runbook1 = document.runbooks[0];
+      assert.isDefined(runbook1);
+      runbook1.path = path;
       const result = eveLaunchManifestDocumentSchema.safeParse(document);
       expect(result.success).toBe(false);
-      if (!result.success)
-        expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
-          "runbooks",
-          0,
-          "path",
-        ]);
+      assert(!result.success);
+      expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
+        "runbooks",
+        0,
+        "path",
+      ]);
+
       const projected = eveLaunchStoredManifestDocumentSchema.parse(document);
       expect(projected.runbooks[0]?.path).toBe("withheld");
       expect(eveLaunchManifestDocumentSchema.safeParse(projected).success).toBe(
@@ -451,8 +568,10 @@ describe("Eve final launch readiness", () => {
 
   it("rejects a runbook path that carries a compact token", () => {
     const tokenPath = validManifest();
-    tokenPath.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${[
-      "eyJ" + "a".repeat(12),
+    const runbook2 = tokenPath.runbooks[0];
+    assert.isDefined(runbook2);
+    runbook2.path = `docs/guides/operations/eve-launch.md?t=${[
+      `eyJ${"a".repeat(12)}`,
       "b".repeat(12),
       "c".repeat(12),
     ].join(".")}`;

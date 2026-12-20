@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { z } from "zod";
 
 import policy from "../../../oxlint.config.mts";
 import {
   invoke,
+  launcherFiles,
   policyFiles,
   removeFixture,
   root,
@@ -23,6 +24,24 @@ import {
 } from "../../fixtures/quality/launcher.ts";
 
 const cases = [
+  [
+    "tests/unit/expect-arity.test.ts",
+    "vitest(valid-expect)",
+    'import { expect, test } from "vitest";\n\ntest("checks quantity", () => { expect(3, "quantity", "extra").toBe(3); });',
+    'import { expect, test } from "vitest";\n\ntest("checks quantity", () => { const label = "quantity";\n\n  expect(3, label).toBe(3); });',
+  ],
+  [
+    "tests/unit/expect-await.test.ts",
+    "vitest(valid-expect)",
+    'import { expect, test } from "vitest";\n\ntest("checks an answer", () => { expect(Promise.resolve(4)).resolves.toBe(4); });',
+    'import { expect, test } from "vitest";\n\ntest("checks an answer", async () => { await expect(Promise.resolve(4)).resolves.toBe(4); });',
+  ],
+  [
+    "tests/unit/expect-matcher.test.ts",
+    "vitest(valid-expect)",
+    'import { expect, test } from "vitest";\n\ntest("checks a name", () => { expect("Pat"); });',
+    'import { expect, test } from "vitest";\n\ntest("checks a name", () => { expect("Pat").toBe("Pat"); });',
+  ],
   ...["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"].map(
     (file) =>
       [
@@ -42,7 +61,7 @@ const cases = [
     "apps/admin/features/destructure.ts",
     "eslint(prefer-const)",
     "export function first(pair: [number,number]) { let [left,right] = pair; right += 1; return left + right; }",
-    "export function first(pair: [number,number]) { const [left,right] = pair; return left + right + 1; }",
+    "export function first(pair: [number,number]) {\n  const [left,right] = pair;\n\n  return left + right + 1;\n}",
   ],
   [
     "apps/admin/features/expression.ts",
@@ -86,7 +105,7 @@ const cases = [
     "apps/donor/features/check.tsx",
     "jsx-a11y(role-has-required-aria-props)",
     'export const Check = () => <div role="checkbox" />;',
-    'export const Check = () => <div role="checkbox" aria-checked={true} />;',
+    'export const Check = () => <div role="checkbox" aria-checked={true} aria-label="Check" />;',
   ],
   [
     "apps/donor/features/load.ts",
@@ -149,12 +168,15 @@ function lint(mode: "fail" | "clean") {
       `${mode === "fail" ? fail : clean}\n`,
     );
   }
+
   const result = invoke(
     ["--typed", "--format", "json", ...targets],
     directory,
     path.join(directory, "tooling/quality/lint.mts"),
   );
+
   expect(result.status).toBe(mode === "fail" ? 1 : 0);
+
   return z
     .object({
       number_of_files: z.int().nonnegative(),
@@ -167,16 +189,13 @@ function lint(mode: "fail" | "clean") {
 
 let fail: ReturnType<typeof lint>;
 let clean: ReturnType<typeof lint>;
+
 beforeAll(() => {
-  vi.stubEnv("CORE_LINT_AUDIT_PENDING", "0");
-  for (const file of [
-    ...policyFiles,
-    "tooling/quality/lint.mts",
-    "tooling/quality/pending.json",
-  ]) {
+  for (const file of [...policyFiles, ...launcherFiles]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }
+
   symlinkSync(
     path.join(root, "node_modules"),
     path.join(directory, "node_modules"),
@@ -188,7 +207,9 @@ beforeAll(() => {
       compilerOptions: {
         strict: true,
         target: "ES2022",
-        jsx: "preserve",
+        jsx: "react-jsx",
+        moduleResolution: "bundler",
+        skipLibCheck: true,
         types: [],
       },
       files: targets.filter((file) => !file.endsWith(".js")),
@@ -197,15 +218,16 @@ beforeAll(() => {
   fail = lint("fail");
   clean = lint("clean");
 }, 2 * timeout);
+
 afterAll(() => {
-  vi.unstubAllEnvs();
   removeFixture(tmpdir(), directory);
 });
 
-test("lints every named file with the pending policy applied", () => {
+test("lints every named file through the root policy", () => {
   expect(fail.number_of_files).toBe(targets.length);
   expect(clean.number_of_files).toBe(targets.length);
 });
+
 test.each(cases)("%s reports %s only on the violation", (file, rule) => {
   const inFile = (report: ReturnType<typeof lint>) =>
     report.diagnostics
@@ -213,6 +235,7 @@ test.each(cases)("%s reports %s only on the violation", (file, rule) => {
         (diagnostic) => diagnostic.filename.replaceAll("\\", "/") === file,
       )
       .map((diagnostic) => diagnostic.code);
+
   expect(inFile(fail)).toContain(rule);
   expect(inFile(clean)).toEqual([]);
 });
@@ -221,14 +244,17 @@ const unitTests = "tests/unit/**/*.test.{ts,tsx}";
 const apiTests = "packages/api/tests/unit/**/*.test.{ts,tsx}";
 const workspaceTests = "apps/factory-console/tests/**/*.test.ts";
 const oracles = "packages/{api,auth}/tests/oracles/**/*.oracle.ts";
+
 const rootGlobs = [
   unitTests,
   apiTests,
   "packages/auth/**/*.test.ts",
   workspaceTests,
 ];
+
 const contract = "tests/integration/api-contract/**/*.test.ts";
 const locale = "tests/unit/acceptance/issue-2206/probe/*.probe.ts";
+
 const liveConfigs = new Map([
   ["vitest.config.mts", rootGlobs],
   ["tests/integration/api-contract/vitest.config.mts", [contract, unitTests]],
@@ -349,6 +375,7 @@ test("maps every tracked Vitest config to its lint scope", () => {
     .split("\0")
     .filter(Boolean)
     .sort();
+
   expect(tracked).toEqual(
     [...liveConfigs.keys(), ...archivedConfigs.keys()].sort(),
   );
@@ -357,6 +384,7 @@ test("maps every tracked Vitest config to its lint scope", () => {
 const vitestScope = policy.overrides?.find(
   (override) => override.rules?.["vitest/no-focused-tests"] === "error",
 );
+
 const sourceConfig = z.object({
   default: z.object({
     root: z.string().optional(),
@@ -370,43 +398,54 @@ test.each([...liveConfigs])(
     const config = sourceConfig.parse(
       await import(pathToFileURL(path.join(root, file)).href),
     ).default;
+
     const from =
       config.root ??
       (file === "apps/factory-console/vitest.config.ts"
         ? path.join(root, "apps/factory-console")
         : root);
+
     const includes = config.test.include.map((pattern) =>
       path.posix.join(
         path.relative(root, from).split(path.sep).join("/"),
         pattern,
       ),
     );
+
     const covers = (pattern: string, include: string) => {
       const group = /\{([^}]+)\}/.exec(pattern);
+
       const expanded = group?.[1]
         ? group[1]
             .split(",")
             .map((alternative) => pattern.replace(group[0], alternative))
         : [pattern];
+
       return (
         expanded.includes(include) ||
         (pattern === unitTests &&
           include === "tests/unit/api-contract/**/*.test.ts")
       );
     };
+
     expect(vitestScope?.files).toEqual(expect.arrayContaining(globs));
-    for (const include of includes)
+
+    for (const include of includes) {
       expect(globs.some((glob) => covers(glob, include))).toBe(true);
-    for (const glob of globs)
+    }
+
+    for (const glob of globs) {
       expect(includes.some((include) => covers(glob, include))).toBe(true);
+    }
   },
 );
 
 test("keeps the archived Vitest reproducers within their recorded policy scopes", () => {
   for (const scopes of archivedConfigs.values()) {
-    for (const glob of scopes)
+    for (const glob of scopes) {
       expect(
         glob === "docs/**" ? policy.ignorePatterns : vitestScope?.files,
       ).toContain(glob);
+    }
   }
 });

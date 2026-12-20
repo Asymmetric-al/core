@@ -2,17 +2,22 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = path.resolve(import.meta.dirname, "..");
 const shared = path.resolve(root, "../../packages/ui");
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 function sources(directory: string): string[] {
   return readdirSync(path.join(root, directory), {
     withFileTypes: true,
   }).flatMap((entry) => {
     const file = `${directory}/${entry.name}`;
-    if (entry.isDirectory()) return sources(file);
+
+    if (entry.isDirectory()) {
+      return sources(file);
+    }
+
     return /\.tsx?$/.test(entry.name) ? [file] : [];
   });
 }
@@ -20,14 +25,26 @@ function sources(directory: string): string[] {
 const isFile = (file: string) =>
   statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
 
+function sharedBase(from: string, specifier: string): string | null {
+  if (/^@asym\/ui(?:\/|$)/.test(specifier)) {
+    return path.join(shared, specifier.slice("@asym/ui".length));
+  }
+
+  if (specifier.startsWith(".") && from.startsWith(shared)) {
+    return path.resolve(path.dirname(from), specifier);
+  }
+
+  return null;
+}
+
 /** The file a module specifier names, for the shared package and inside it. */
 function sharedFile(from: string, specifier: string): string | null {
-  const base = /^@asym\/ui(?:\/|$)/.test(specifier)
-    ? path.join(shared, specifier.slice("@asym/ui".length))
-    : specifier.startsWith(".") && from.startsWith(shared)
-      ? path.resolve(path.dirname(from), specifier)
-      : null;
-  if (!base) return null;
+  const base = sharedBase(from, specifier);
+
+  if (!base) {
+    return null;
+  }
+
   return (
     [
       base,
@@ -52,20 +69,32 @@ const specifiers = (source: string) =>
 function sharedModules(entries: string[]): string[] {
   const seen = new Set<string>();
   const queue = entries.map((file) => path.join(root, file));
+
   for (let file = queue.pop(); file; file = queue.pop()) {
-    if (!/\.tsx?$/.test(file)) continue;
-    for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+    if (!/\.tsx?$/.test(file)) {
+      continue;
+    }
+
+    for (const specifier of specifiers(readFileSync(file, "utf-8"))) {
       const target = sharedFile(file, specifier);
+
       if (!target) {
-        if (specifier.startsWith("@asym/ui"))
+        if (specifier.startsWith("@asym/ui")) {
           throw new Error(`${specifier} (from ${file}) did not resolve`);
+        }
+
         continue;
       }
-      if (seen.has(target)) continue;
+
+      if (seen.has(target)) {
+        continue;
+      }
+
       seen.add(target);
       queue.push(target);
     }
   }
+
   return [...seen].map((file) =>
     path.relative(shared, file).replaceAll(path.sep, "/"),
   );
@@ -109,10 +138,14 @@ describe("application shell conventions", () => {
  */
 describe("deliberate omissions of the private operator Console", () => {
   const files = sources("src");
-  const manifest = JSON.parse(read("package.json")) as {
-    dependencies: Record<string, string>;
-    devDependencies: Record<string, string>;
-  };
+
+  const manifest = z
+    .object({
+      dependencies: z.record(z.string(), z.string()),
+      devDependencies: z.record(z.string(), z.string()),
+    })
+    .parse(JSON.parse(read("package.json")));
+
   const installed = Object.keys({
     ...manifest.dependencies,
     ...manifest.devDependencies,
@@ -137,8 +170,13 @@ describe("deliberate omissions of the private operator Console", () => {
         ["sonner", "react-hot-toast", "@radix-ui/react-toast"].includes(name),
       ),
     ).toEqual([]);
-    for (const file of files)
-      expect(read(file), file).not.toMatch(/\bToaster\b|\btoast\s*[.(]|sonner/);
+
+    expect(
+      files.filter((file) =>
+        /\bToaster\b|\btoast\s*[.(]|sonner/.test(read(file)),
+      ),
+    ).toEqual([]);
+
     // The inline channel that replaces it: a polite live receipt.
     expect(read("src/components/controls.tsx")).toMatch(
       /export function ReceiptView[\s\S]{0,200}aria-live="polite"/,
@@ -156,22 +194,28 @@ describe("deliberate omissions of the private operator Console", () => {
     expect(
       modules.filter((file) =>
         /["']sonner["']|\btoast\s*[.(]/.test(
-          readFileSync(path.join(shared, file), "utf8"),
+          readFileSync(path.join(shared, file), "utf-8"),
         ),
       ),
     ).toEqual([]);
   });
 
   it("registers no global keyboard shortcut, dark mode included, and mounts no command menu", () => {
-    for (const file of files) {
-      const source = read(file);
-      // Window or document key listeners and hotkey libraries; a key handler
-      // on one focused field would not be a global shortcut.
-      expect(source, file).not.toMatch(
-        /addEventListener\(\s*["']key(?:down|up|press)["']|useHotkeys|hotkeys/i,
-      );
-      expect(source, file).not.toMatch(/\bCommand(?:Dialog|Input|Menu)\b|cmdk/);
-    }
+    // Window or document key listeners and hotkey libraries; a key handler
+    // on one focused field would not be a global shortcut.
+    expect(
+      files.filter((file) =>
+        /addEventListener\(\s*["']key(?:down|up|press)["']|useHotkeys|hotkeys/i.test(
+          read(file),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      files.filter((file) =>
+        /\bCommand(?:Dialog|Input|Menu)\b|cmdk/.test(read(file)),
+      ),
+    ).toEqual([]);
+
     expect(installed.filter((name) => /cmdk|hotkeys/i.test(name))).toEqual([]);
     // Theme and sections are reached through visible, labeled controls.
     const shell = read("src/components/console.tsx");

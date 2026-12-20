@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { readCommentAuthors, type CommentAuthor } from "./authors";
+import { readCommentAuthors } from "./authors";
+import type { CommentAuthor } from "./authors";
+import { logApiError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 import type { ModerationCommentsAnswer } from "../moderation-answers";
@@ -8,8 +10,8 @@ import type { ModerationCommentsAnswer } from "../moderation-answers";
 export const GET = withOperation(
   async ({ auth, sessionClient, request }) => {
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get("limit") || "50");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const limit = Number.parseInt(searchParams.get("limit") || "50", 10);
+    const offset = Number.parseInt(searchParams.get("offset") || "0", 10);
     const postId = searchParams.get("postId");
 
     let query = sessionClient
@@ -40,8 +42,11 @@ export const GET = withOperation(
 
     const { data: comments, error, count } = await query;
 
-    if (error)
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+      logApiError("admin.comments.list", error);
+
+      return toErrorResponse(error);
+    }
 
     const authorIds = [
       ...new Set(
@@ -50,12 +55,16 @@ export const GET = withOperation(
           .filter((id): id is string => !!id),
       ),
     ];
+
     let authors: Map<string, CommentAuthor>;
+
     try {
       authors = await readCommentAuthors(sessionClient, authorIds);
     } catch (authorError) {
+      logApiError("admin.comments.authors", authorError);
+
       return NextResponse.json(
-        { error: (authorError as Error).message },
+        { error: "Failed to load comment authors." },
         { status: 500 },
       );
     }

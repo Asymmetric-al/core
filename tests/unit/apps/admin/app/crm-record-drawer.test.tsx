@@ -1,20 +1,41 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/crm"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/crm"}
 
-import { QueryProvider } from "@asym/database/providers";
+import {
+  CrmRecordsSource,
+  CrmWorkspace,
+} from "../../../../../apps/admin/app/(app)/crm/page-client";
+import type { CrmSelection } from "../../../../../apps/admin/app/(app)/crm/page-client";
+import { RecordDrawer } from "../../../../../apps/admin/app/(app)/crm/detail-drawer";
+import {
+  GiftHistorySource,
+  GiftHistoryView,
+} from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+import type { GiftHistorySectionProps } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { toast } from "sonner";
+import type { CrmRecord } from "../../../../../apps/admin/app/(app)/crm/types";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { checkPattern } from "@ui-sdk/core/testing";
+import { checkPattern } from "../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
+  assert,
   beforeAll,
+  onTestFinished,
   beforeEach,
   describe,
   expect,
@@ -28,11 +49,16 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
+import type {
+  CrmDonorDetailResponse,
+  CrmGiftHistoryRow,
+  CrmGiftHistoryViewSettings,
+  CrmGridRow,
+} from "@asym/database/types";
 import type { ComponentType } from "react";
 
 /** The drawer's record: a grid row plus its (incremental) activity list. */
-type CrmRecord = CrmGridRow & { activities: [] };
+
 type DrawerProps = {
   contact: CrmRecord;
   open?: boolean;
@@ -47,46 +73,136 @@ type DrawerProps = {
  * worked are gone.
  */
 
-const hooks = vi.hoisted(() => ({
-  detail: vi.fn(),
-  grid: vi.fn(),
-  createNote: vi.fn(),
-}));
-const toastSuccess = vi.hoisted(() => vi.fn());
+type WorkspaceInputs = React.ComponentProps<typeof CrmWorkspace>;
 
-function mutation() {
-  return { isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() };
+type DrawerInputs = React.ComponentProps<typeof RecordDrawer>;
+
+const hooks = vi.hoisted(() => ({
+  detail:
+    vi.fn<
+      (id: string | null) => WorkspaceInputs["detail"] & { isLoading: boolean }
+    >(),
+  grid: vi.fn<
+    (
+      options: Parameters<
+        typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
+      >[0],
+    ) => WorkspaceInputs["records"]
+  >(),
+  createNote: vi.fn<(id: string) => DrawerInputs["createNoteMutation"]>(),
+}));
+
+class DrawerResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  useAdminCrmRecordsInfiniteGrid: hooks.grid,
-  useAdminCrmTagOptions: () => ({ data: [] }),
-  useAdminCrmRecordDetail: hooks.detail,
-  useCreateLinkedCrmNote: hooks.createNote,
-  useCrmTablePreferences: () => ({ data: undefined }),
-  useCrmNamedViews: () => ({ data: undefined }),
-  useSaveCrmRowActionPin: mutation,
-  useSaveCrmViewSettings: mutation,
-  useSaveCrmTenantDefault: mutation,
-  useCreateCrmNamedView: mutation,
-  useUpdateCrmNamedView: mutation,
-  useDeleteCrmNamedView: mutation,
-}));
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/crm",
-  useRouter: () => ({ replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams({ donor: contact.id }),
-}));
-vi.mock(
-  "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay",
-  () => ({ ContributionDetailOverlay: () => null }),
-);
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: toastSuccess },
-}));
+function mutation() {
+  return {
+    isPending: false,
+    mutate: vi.fn<() => void>(),
+    mutateAsync: vi.fn(),
+  };
+}
 
-const contact: CrmRecord = {
+function Drawer(
+  props: Omit<
+    React.ComponentProps<typeof RecordDrawer>,
+    "detailQuery" | "createNoteMutation"
+  >,
+) {
+  return (
+    <RecordDrawer
+      {...props}
+      detailQuery={hooks.detail(props.contact.id)}
+      createNoteMutation={hooks.createNote(props.contact.id)}
+    />
+  );
+}
+
+function renderRecords(selection: CrmSelection) {
+  return (
+    <CrmWorkspace
+      selection={selection}
+      records={hooks.grid({
+        initialColumnFilters: selection.initialUrlState.columnFilters,
+        initialSorting: selection.initialUrlState.sorting,
+      })}
+      detail={hooks.detail(selection.selectedDonorId)}
+      Drawer={Drawer}
+    />
+  );
+}
+
+function renderHistory(props: GiftHistorySectionProps) {
+  return (
+    <GiftHistoryView
+      {...props}
+      settings={{
+        tablePreferencesQuery: { data: undefined },
+        savePinMutation: mutation(),
+        saveViewSettingsMutation: mutation(),
+        saveTenantDefaultMutation: mutation(),
+        namedViewsQuery: { data: undefined },
+        createViewMutation: mutation(),
+        updateViewMutation: mutation(),
+        deleteViewMutation: mutation(),
+      }}
+    />
+  );
+}
+
+let unexpectedRequest = false;
+
+const fetchMock = vi.fn(async () => {
+  unexpectedRequest = true;
+  throw new Error("Unexpected CRM drawer request");
+});
+
+beforeEach(() => {
+  unexpectedRequest = false;
+  getQueryClient().setQueryData(["admin-crm-tag-options"], []);
+  vi.stubGlobal("fetch", fetchMock);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    getQueryClient().clear();
+
+    if (unexpectedRequest) {
+      throw new Error("Unexpected CRM drawer request");
+    }
+  });
+});
+
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  bfcacheId: "admin-test",
+};
+
+function render(ui: React.ReactElement) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        <PathnameContext.Provider value="/crm">
+          <SearchParamsContext.Provider value={params}>
+            <CrmRecordsSource value={renderRecords}>
+              <GiftHistorySource value={renderHistory}>
+                {children}
+              </GiftHistorySource>
+            </CrmRecordsSource>
+          </SearchParamsContext.Provider>
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>
+    ),
+  });
+}
+
+const contact = {
   id: "donor-theodore",
   recordType: "individual",
   displayName: "Theodore Lindqvist",
@@ -111,7 +227,53 @@ const contact: CrmRecord = {
   createdAt: "2017-10-29T14:20:00.000Z",
   updatedAt: "2026-10-31T16:07:00.000Z",
   activities: [],
-};
+} satisfies CrmRecord;
+
+const params = new URLSearchParams({ donor: contact.id });
+
+function fullGiftRow(id: string, giftDate: string): CrmGiftHistoryRow {
+  return {
+    id,
+    donationId: id,
+    stagedGiftId: null,
+    amountCents: 50_000,
+    currencyCode: "USD",
+    giftDate,
+    paymentStatus: "completed",
+    receiptStatus: "sent",
+    crmPostStatus: "posted",
+    refundState: "none",
+    correctionState: "none",
+    twentyRecordId: null,
+    fundId: "fund-water",
+    fundName: "Clean Water Initiative",
+    missionaryId: null,
+    missionaryName: null,
+    inlineActions: { nextBestActionType: null, entries: [] },
+    shared: {
+      donationId: id,
+      amountCents: 50_000,
+      currencyCode: "USD",
+      giftDate,
+      donorId: contact.id,
+      donorName: "Theodore Lindqvist",
+      designationSummary: {
+        fundId: "fund-water",
+        fundName: "Clean Water Initiative",
+        missionaryId: null,
+        missionaryName: null,
+        lineCount: 1,
+      },
+      paymentStatus: "completed",
+      receiptStatus: "sent",
+      crmPostStatus: "posted",
+      refundState: "none",
+      refundedAmountCents: 0,
+      correctionState: "none",
+      recurringLinkState: "none",
+    },
+  };
+}
 
 function detailWith(
   overrides: Partial<CrmDonorDetailResponse> = {},
@@ -155,12 +317,15 @@ function detailWith(
     },
     reconciliation: { crmWriteMode: "disabled", platformPaymentTruth: true },
     ...overrides,
-  } as CrmDonorDetailResponse;
+  };
 }
 
 function query(data: CrmDonorDetailResponse | undefined) {
   return {
     data,
+    dataUpdatedAt: 0,
+    error: null,
+    isError: false,
     isLoading: false,
     isFetching: false,
     refetch: vi.fn().mockResolvedValue({ data, isError: false }),
@@ -172,9 +337,14 @@ let DetailDrawer: ComponentType<DrawerProps>;
 function renderDrawer() {
   render(
     <QueryProvider>
-      <DetailDrawer contact={contact} onClose={vi.fn()} onOpenGift={vi.fn()} />
+      <DetailDrawer
+        contact={contact}
+        onClose={vi.fn<() => void>()}
+        onOpenGift={vi.fn<() => void>()}
+      />
     </QueryProvider>,
   );
+
   return screen.getByRole("dialog", {
     name: "Theodore Lindqvist",
   });
@@ -184,8 +354,7 @@ describe("CRM record drawer", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-    ({ DetailDrawer } =
-      await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
+    DetailDrawer = Drawer;
   }, 120_000);
 
   beforeEach(() => {
@@ -194,22 +363,20 @@ describe("CRM record drawer", () => {
       isPending: false,
       mutateAsync: vi.fn().mockResolvedValue({}),
     });
-    window.matchMedia = vi.fn().mockImplementation((media: string) => ({
-      matches: false,
-      media,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-    Element.prototype.getAnimations ??= () => [];
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((media: string) => ({
+        matches: false,
+        media,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    globalThis.ResizeObserver = DrawerResizeObserver;
   });
 
   afterEach(() => {
@@ -243,26 +410,33 @@ describe("CRM record drawer", () => {
 
   it("names the record's section tabs and keeps the tabs pattern", async () => {
     const dialog = renderDrawer();
+
     const list = within(dialog).getByRole("tablist", {
       name: "CRM record sections",
     });
+
     // The sheet lands focus on its close button after it opens; checking
     // before that would race it.
     const close = within(dialog).getByRole("button", {
       name: "Close CRM record details",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(close));
     await act(async () => {
-      await checkPattern(list.closest('[data-slot="tabs"]')!, "tabs");
+      const tabs = list.closest('[data-slot="tabs"]');
+      assert.isNotNull(tabs);
+      await checkPattern(tabs, "tabs");
     });
   });
 
   it("leads Properties support status with commitments, not the repeated total", async () => {
     const dialog = renderDrawer();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
+
     const properties = await within(dialog).findByRole("tabpanel", {
       name: "Properties",
     });
+
     expect(
       within(properties).getByText("1 recurring / 0 at risk"),
     ).toBeTruthy();
@@ -290,7 +464,7 @@ describe("CRM record drawer", () => {
               {
                 missionaryId: "m-1",
                 missionaryName: "Ruth Okafor",
-                amountCents: 5_000,
+                amountCents: 5000,
               },
               {
                 missionaryId: null,
@@ -309,11 +483,14 @@ describe("CRM record drawer", () => {
     );
     const dialog = renderDrawer();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
+
     const properties = await within(dialog).findByRole("tabpanel", {
       name: "Properties",
     });
+
     const term = within(properties).getByText("Supported missionaries");
-    const value = term.nextElementSibling as HTMLElement;
+    const value = term.nextElementSibling;
+    assert.instanceOf(value, HTMLElement);
     // Most support first; the unassigned bucket is not a missionary.
     expect(
       within(value)
@@ -327,9 +504,11 @@ describe("CRM record drawer", () => {
     hooks.detail.mockReturnValue(query(detailWith()));
     const dialog = renderDrawer();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
+
     const properties = await within(dialog).findByRole("tabpanel", {
       name: "Properties",
     });
+
     expect(
       within(properties).getByText("No gifts to a missionary yet"),
     ).toBeTruthy();
@@ -345,7 +524,7 @@ describe("CRM record drawer", () => {
               {
                 missionaryId: "m-1",
                 missionaryName: "Ruth Okafor",
-                amountCents: 5_000,
+                amountCents: 5000,
               },
             ],
           },
@@ -354,36 +533,38 @@ describe("CRM record drawer", () => {
     );
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
-    expect(
-      await within(truncated).findByText("From the most recent 100 gifts"),
-    ).toBeTruthy();
+    await expect(
+      within(truncated).findByText("From the most recent 100 gifts"),
+    ).resolves.toBeTruthy();
   });
 
   it("says how much lifetime giving comes from outside the gift list", () => {
     const listedGift = (
       id: string,
       amountCents: number,
-      paymentStatus: string,
+      paymentStatus: CrmGiftHistoryRow["shared"]["paymentStatus"],
       refundedAmountCents = 0,
-    ) => ({
-      id,
-      donationId: id,
-      amountCents,
-      currencyCode: "USD",
-      giftDate: "2026-10-25T10:31:00.000Z",
-      shared: {
+    ): CrmGiftHistoryRow => {
+      const base = fullGiftRow(id, "2026-10-25T10:31:00.000Z");
+      const refundState = refundedAmountCents > 0 ? "partial_refund" : "none";
+
+      return {
+        ...base,
         amountCents,
-        currencyCode: "USD",
-        giftDate: "2026-10-25T10:31:00.000Z",
-        designationSummary: { fundName: "Clean Water Initiative" },
-        receiptStatus: "sent",
-        crmPostStatus: null,
         paymentStatus,
-        refundState: refundedAmountCents > 0 ? "partial_refund" : "none",
-        refundedAmountCents,
-      },
-      inlineActions: { nextBestActionType: null, entries: [] },
-    });
+        refundState,
+        crmPostStatus: null,
+        shared: {
+          ...base.shared,
+          amountCents,
+          paymentStatus,
+          refundState,
+          refundedAmountCents,
+          crmPostStatus: null,
+        },
+      };
+    };
+
     hooks.detail.mockReturnValue(
       query(
         detailWith({
@@ -393,12 +574,13 @@ describe("CRM record drawer", () => {
             listedGift("g-1", 80_000, "completed"),
             listedGift("g-2", 30_000, "completed", 10_000),
             listedGift("g-3", 50_000, "pending"),
-          ] as never,
+          ],
         }),
       ),
     );
     const dialog = renderDrawer();
-    const stat = within(dialog).getByText("Lifetime giving").parentElement!;
+    const stat = within(dialog).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(stat);
     expect(stat.textContent).toContain(
       "Includes $1,410.00 not in the gift list",
     );
@@ -413,7 +595,8 @@ describe("CRM record drawer", () => {
       ),
     );
     const dialog = renderDrawer();
-    const stat = within(dialog).getByText("Lifetime giving").parentElement!;
+    const stat = within(dialog).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(stat);
     expect(stat.textContent).not.toContain("Includes");
   });
 
@@ -421,13 +604,13 @@ describe("CRM record drawer", () => {
     hooks.detail.mockReturnValue(
       query(
         detailWith({
-          support: { ...detailWith().support, lifetimeGivingCents: 6_500 },
+          support: { ...detailWith().support, lifetimeGivingCents: 6500 },
           giftHistory: [
             {
               id: "posted-1",
               donationId: "posted-1",
               stagedGiftId: "staged-1",
-              amountCents: 6_500,
+              amountCents: 6500,
               currencyCode: "USD",
               giftDate: "2026-10-25T10:31:00.000Z",
               paymentStatus: "completed",
@@ -442,7 +625,7 @@ describe("CRM record drawer", () => {
               missionaryName: null,
               shared: {
                 donationId: "posted-1",
-                amountCents: 6_500,
+                amountCents: 6500,
                 amountNetOfRefunds: true,
                 currencyCode: "USD",
                 giftDate: "2026-10-25T10:31:00.000Z",
@@ -459,7 +642,7 @@ describe("CRM record drawer", () => {
                 crmPostStatus: "posted",
                 paymentStatus: "completed",
                 refundState: "partial_refund",
-                refundedAmountCents: 1_500,
+                refundedAmountCents: 1500,
                 correctionState: "none",
                 recurringLinkState: "none",
               },
@@ -470,7 +653,8 @@ describe("CRM record drawer", () => {
       ),
     );
     const dialog = renderDrawer();
-    const stat = within(dialog).getByText("Lifetime giving").parentElement!;
+    const stat = within(dialog).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(stat);
     expect(stat.textContent).not.toContain("Includes");
   });
 
@@ -479,21 +663,17 @@ describe("CRM record drawer", () => {
       id: string,
       amountCents: number,
       giftDate: string,
-    ) => ({
-      shared: {
-        donationId: id,
+    ): CrmGiftHistoryRow => {
+      const base = fullGiftRow(id, giftDate);
+
+      return {
+        ...base,
         amountCents,
-        currencyCode: "USD",
-        giftDate,
-        designationSummary: { fundName: "Clean Water Initiative" },
-        receiptStatus: "sent",
         crmPostStatus: null,
-        paymentStatus: "completed",
-        refundState: "none",
-        refundedAmountCents: 0,
-      },
-      inlineActions: { nextBestActionType: null, entries: [] },
-    });
+        shared: { ...base.shared, amountCents, crmPostStatus: null },
+      };
+    };
+
     const thisYear = new Date().getFullYear();
 
     it("summarises settled giving per year in a table assistive technology reads", () => {
@@ -503,14 +683,16 @@ describe("CRM record drawer", () => {
             giftHistory: [
               settledGift("g-1", 100_000, `${thisYear}-03-01`),
               settledGift("g-2", 50_000, `${thisYear - 2}-04-09`),
-            ] as never,
+            ],
           }),
         ),
       );
       const dialog = renderDrawer();
+
       const section = within(dialog).getByRole("region", {
         name: "Giving by year",
       });
+
       const table = within(section).getByRole("table");
       const rows = within(table).getAllByRole("row").slice(1);
       expect(rows.map((row) => row.textContent)).toEqual([
@@ -529,7 +711,7 @@ describe("CRM record drawer", () => {
             giftHistory: [
               settledGift("g-1", 100_000, `${thisYear}-03-01`),
               settledGift("g-2", 50_000, `${thisYear - 2}-04-09`),
-            ] as never,
+            ],
             timeline: [
               {
                 id: "t-1",
@@ -540,21 +722,29 @@ describe("CRM record drawer", () => {
                 amountCents: null,
                 currencyCode: null,
                 paymentStatus: null,
+                source: "platform",
+                visibility: "standard",
               },
-            ] as never,
+            ],
           }),
         ),
       );
       const dialog = renderDrawer();
+
       const order = [
         within(dialog).getByRole("region", { name: "Gift history" }),
         within(dialog).getByRole("region", { name: "Giving by year" }),
         within(dialog).getByLabelText("Add a note"),
         within(dialog).getByRole("region", { name: "Timeline" }),
       ];
+
       for (let index = 1; index < order.length; index += 1) {
+        const order1 = order[index - 1];
+        assert.isDefined(order1);
+        const following = order[index];
+        assert.isDefined(following);
         expect(
-          order[index - 1]!.compareDocumentPosition(order[index]!) &
+          order1.compareDocumentPosition(following) &
             Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
       }
@@ -568,13 +758,15 @@ describe("CRM record drawer", () => {
             giftHistory: [
               settledGift("g-1", 100_000, `${thisYear}-03-01`),
               settledGift("g-2", 50_000, `${thisYear - 1}-04-09`),
-            ] as never,
+            ],
           }),
         ),
       );
+
       const section = within(renderDrawer()).getByRole("region", {
         name: "Giving by year",
       });
+
       expect(section.textContent).toContain(
         `Counts the 100 most recent gifts only, so ${thisYear - 1} may be incomplete.`,
       );
@@ -584,9 +776,7 @@ describe("CRM record drawer", () => {
       hooks.detail.mockReturnValue(
         query(
           detailWith({
-            giftHistory: [
-              settledGift("g-1", 100_000, `${thisYear}-03-01`),
-            ] as never,
+            giftHistory: [settledGift("g-1", 100_000, `${thisYear}-03-01`)],
           }),
         ),
       );
@@ -616,11 +806,13 @@ describe("CRM record drawer", () => {
   it("closes through the sheet and reports when it has finished closing", async () => {
     const onClosed = vi.fn();
     const props = { contact, onClose: vi.fn(), onOpenGift: vi.fn(), onClosed };
+
     const { rerender } = render(
       <QueryProvider>
         <DetailDrawer {...props} open />
       </QueryProvider>,
     );
+
     expect(
       screen.getByRole("dialog", { name: "Theodore Lindqvist" }),
     ).toBeTruthy();
@@ -631,7 +823,7 @@ describe("CRM record drawer", () => {
         <DetailDrawer {...props} open={false} />
       </QueryProvider>,
     );
-    await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClosed).toHaveBeenCalledOnce());
   });
 
   it("has exactly one close control", () => {
@@ -652,11 +844,14 @@ describe("CRM record drawer", () => {
     expect(save.hasAttribute("disabled")).toBe(true);
     fireEvent.change(note, { target: { value: "   " } });
     expect(save.hasAttribute("disabled")).toBe(true);
-    fireEvent.submit(note.closest("form")!);
+    const form = note.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   it("drops note tools that never worked and saves notes to the record", async () => {
+    const prior = toast.getHistory().length;
     const mutateAsync = vi.fn().mockResolvedValue({});
     hooks.createNote.mockReturnValue({ isPending: false, mutateAsync });
     const dialog = renderDrawer();
@@ -679,7 +874,13 @@ describe("CRM record drawer", () => {
         visibility: "standard",
       }),
     );
-    expect(toastSuccess).toHaveBeenCalledWith("CRM note saved", {
+    const generatedId: unknown = expect.any(Number);
+
+    expect(toast.getHistory().slice(prior)).toContainEqual({
+      title: "CRM note saved",
+      type: "success",
+      dismissible: true,
+      id: generatedId,
       description: "Everyone with CRM access can read it now.",
     });
   });
@@ -687,14 +888,17 @@ describe("CRM record drawer", () => {
   it("labels the note box visibly and says who can read the note", () => {
     const dialog = renderDrawer();
     const field = within(dialog).getByLabelText("Add a note");
-    const description = document.getElementById(
-      field.getAttribute("aria-describedby") ?? "",
+
+    const description = document.querySelector<HTMLElement>(
+      `[id="${field.getAttribute("aria-describedby") ?? ""}"]`,
     );
+
+    assert.isNotNull(description);
     expect(description?.textContent).toMatch(
       /Staff with CRM access in your organization can read it/,
     );
     expect(
-      within(description!).getByRole("link", { name: "CRM notes" }),
+      within(description).getByRole("link", { name: "CRM notes" }),
     ).toHaveProperty("pathname", "/crm/notes");
     // The label is on screen, not only for screen readers.
     expect(within(dialog).getByText("Add a note").className).not.toMatch(
@@ -735,9 +939,11 @@ describe("CRM record drawer", () => {
       ),
     );
     const dialog = renderDrawer();
+
     const highlights = within(dialog).getByRole("region", {
       name: "Highlights",
     });
+
     expect(highlights.textContent).toContain(
       "Prefers a call after major gifts.",
     );
@@ -771,50 +977,6 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText(/No timeline entries yet/)).toBeNull();
     expect(within(activity).getByText("Loading timeline…")).toBeTruthy();
   });
-
-  function fullGiftRow(id: string, giftDate: string) {
-    return {
-      id,
-      donationId: id,
-      stagedGiftId: null,
-      amountCents: 50_000,
-      currencyCode: "USD",
-      giftDate,
-      paymentStatus: "completed",
-      receiptStatus: "sent",
-      crmPostStatus: "posted",
-      refundState: "none",
-      correctionState: "none",
-      twentyRecordId: null,
-      fundId: "fund-water",
-      fundName: "Clean Water Initiative",
-      missionaryId: null,
-      missionaryName: null,
-      inlineActions: { nextBestActionType: null, entries: [] },
-      shared: {
-        donationId: id,
-        amountCents: 50_000,
-        currencyCode: "USD",
-        giftDate,
-        donorId: contact.id,
-        donorName: "Theodore Lindqvist",
-        designationSummary: {
-          fundId: "fund-water",
-          fundName: "Clean Water Initiative",
-          missionaryId: null,
-          missionaryName: null,
-          lineCount: 1,
-        },
-        paymentStatus: "completed",
-        receiptStatus: "sent",
-        crmPostStatus: "posted",
-        refundState: "none",
-        refundedAmountCents: 0,
-        correctionState: "none",
-        recurringLinkState: "none",
-      },
-    } as unknown as CrmDonorDetailResponse["giftHistory"][number];
-  }
 
   it("states the 100-gift cap once", () => {
     hooks.detail.mockReturnValue(
@@ -888,6 +1050,7 @@ describe("CRM record drawer", () => {
       source: "platform" as const,
       visibility: "standard" as const,
     });
+
     hooks.detail.mockReturnValue(
       query(
         detailWith({
@@ -902,14 +1065,17 @@ describe("CRM record drawer", () => {
     );
     const dialog = renderDrawer();
     const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
+
     const items = within(activity)
       .getAllByRole("listitem")
       .filter((item) => item.textContent?.includes("Gift "));
+
     const text = items.map((item) => item.textContent ?? "");
     expect(text.filter((line) => line.includes("+$1,000.00"))).toHaveLength(1);
     expect(text.find((line) => line.includes("Gift received"))).toContain(
       "+$1,000.00",
     );
+
     for (const title of ["Gift failed", "Gift pending", "Gift refunded"]) {
       const line = text.find((entry) => entry.includes(title));
       expect(line).toContain("$1,000.00");
@@ -934,7 +1100,7 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText(/No timeline entries yet/)).toBeNull();
     expect(within(activity).queryByText("No gifts recorded yet")).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledOnce();
   });
 });
 
@@ -947,8 +1113,7 @@ describe("CRM record owner", () => {
   beforeAll(async () => {
     ({ toCrmRecordFromDetail } =
       await import("../../../../../apps/admin/app/(app)/crm/types"));
-    ({ DetailDrawer } =
-      await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
+    DetailDrawer = Drawer;
   }, 120_000);
 
   beforeEach(() => {
@@ -956,22 +1121,20 @@ describe("CRM record owner", () => {
       isPending: false,
       mutateAsync: vi.fn().mockResolvedValue({}),
     });
-    window.matchMedia = vi.fn().mockImplementation((media: string) => ({
-      matches: false,
-      media,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-    Element.prototype.getAnimations ??= () => [];
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((media: string) => ({
+        matches: false,
+        media,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    globalThis.ResizeObserver = DrawerResizeObserver;
   });
 
   afterEach(() => {
@@ -980,19 +1143,13 @@ describe("CRM record owner", () => {
     vi.unstubAllGlobals();
   });
 
-  /** The drawer names the owner from the detail read; it fetches nothing. */
-  const fetchMock = vi.fn();
-
-  beforeEach(() => {
-    vi.stubGlobal("fetch", fetchMock);
-  });
-
   function detailOwnedBy(
     ownerAssignmentId: string | null,
     byMissionary: CrmDonorDetailResponse["support"]["byMissionary"],
     missionaryName: string | null = null,
   ) {
     const base = detailWith();
+
     return detailWith({
       donor: { ...base.donor, ownerAssignmentId, missionaryName },
       support: { ...base.support, byMissionary },
@@ -1001,31 +1158,41 @@ describe("CRM record owner", () => {
 
   async function ownerProperties(detail: CrmDonorDetailResponse) {
     hooks.detail.mockReturnValue(query(detail));
+
     // A fresh cache per render, so one test's owner lookup never answers
     // another's.
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+
     render(
       <QueryClientProvider client={queryClient}>
         <DetailDrawer
           contact={toCrmRecordFromDetail(detail)}
-          onClose={vi.fn()}
-          onOpenGift={vi.fn()}
+          onClose={vi.fn<() => void>()}
+          onOpenGift={vi.fn<() => void>()}
         />
       </QueryClientProvider>,
     );
+
     const dialog = screen.getByRole("dialog", {
       name: "Theodore Lindqvist",
     });
-    const owner = within(dialog).getByText("Owner").parentElement!;
+
+    const owner = within(dialog).getByText("Owner").parentElement;
+    assert.isNotNull(owner);
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
+
     const properties = await within(dialog).findByRole("tabpanel", {
       name: "Properties",
     });
+
     const assigned = within(properties).getByText(
       "Assigned missionary",
-    ).parentElement!;
+    ).parentElement;
+
+    assert.isNotNull(assigned);
+
     return { owner, assigned };
   }
 
@@ -1044,50 +1211,64 @@ describe("CRM record owner", () => {
   ) {
     const { default: Workspace } =
       await import("../../../../../apps/admin/app/(app)/crm/page-client");
+
     const grid = {
+      hasIncompleteRows: false as const,
+      isError: false,
+      isLoading: false,
+      isFetchingMore: false,
+      hasMore: false,
+      tableError: null,
       columnFilters: [],
       sorting: [],
-      onFiltersChange: vi.fn(),
-      onSortingChange: vi.fn(),
-      onRefresh: vi.fn(),
-      loadMore: vi.fn(),
+      onFiltersChange: vi.fn<() => void>(),
+      onSortingChange: vi.fn<() => void>(),
+      onRefresh: vi.fn<() => Promise<void>>(),
+      loadMore: vi.fn<() => void>(),
     };
+
     hooks.detail.mockReturnValue({
       ...query(detail),
       dataUpdatedAt: detail ? 1000 : 0,
     });
     hooks.grid.mockReturnValue({ ...grid, rows });
+
     const workspace = () => (
       <QueryProvider>
         <Workspace />
       </QueryProvider>
     );
+
     const view = render(workspace());
+
     const dialog = await screen.findByRole("dialog", {
       name: "Theodore Lindqvist",
     });
+
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
     await within(dialog).findByRole("tabpanel", { name: "Properties" });
 
-    function expectOwner(label: string) {
+    const expectOwner = (label: string) => {
       for (const field of ["Owner", "Assigned missionary"]) {
-        const value = within(dialog).getByText(field).parentElement!;
+        const value = within(dialog).getByText(field).parentElement;
+        assert.isNotNull(value);
         expect(within(value).getByText(label)).toBeTruthy();
         expect(value.innerHTML).not.toContain("worker-a");
       }
-    }
+    };
+
     return {
       dialog,
       expectOwner,
-      showRows(next: CrmGridRow[]) {
+      showRows: (next: CrmGridRow[]) => {
         hooks.grid.mockReturnValue({ ...grid, rows: next });
         view.rerender(workspace());
       },
-      showDetail(next: CrmDonorDetailResponse, dataUpdatedAt: number) {
+      showDetail: (next: CrmDonorDetailResponse, dataUpdatedAt: number) => {
         hooks.detail.mockReturnValue({ ...query(next), dataUpdatedAt });
         view.rerender(workspace());
       },
-      failDetail() {
+      failDetail: () => {
         hooks.detail.mockReturnValue({ ...query(undefined), isError: true });
         view.rerender(workspace());
       },
@@ -1099,62 +1280,87 @@ describe("CRM record owner", () => {
       [],
       detailOwnedBy("worker-a", []),
     );
+
     expectOwner("Assigned (name unavailable)");
+
     const row = {
       ...contact,
       displayName: "Theodore from grid",
       ownerAssignmentId: "worker-a",
       assignedMissionaryName: null,
     };
+
     showRows([row]);
     expect(within(dialog).getByText("Theodore from grid")).toBeTruthy();
+
     expectOwner("Assigned (name unavailable)");
 
     showRows([{ ...row, ownerAssignmentId: null }]);
+
     expectOwner("Not set");
+
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("keeps a detail-only deep link responsive when the initial read has no version", async () => {
     const initial = detailOwnedBy("worker-a", [], "Priya Nair");
-    const { expectOwner, showDetail } = await openWorkspace([], {
+
+    const { dialog, expectOwner, showDetail } = await openWorkspace([], {
       ...initial,
       donor: { ...initial.donor, updatedAt: null },
     });
+
     expectOwner("Priya Nair");
+
+    expect(
+      within(dialog).getByRole("tabpanel", { name: "Properties" }),
+    ).toBeTruthy();
     showDetail(detailOwnedBy(null, []), 2000);
+
     expectOwner("Not set");
   });
 
   it("updates the owner pair independently of the grid's cache baseline through filtering and errors", async () => {
     const row = { ...contact, ownerAssignmentId: "worker-a" };
+
     const { dialog, expectOwner, showRows, showDetail, failDetail } =
       await openWorkspace([row], undefined);
+
     expectOwner("Priya Nair");
+
     failDetail();
+
     expectOwner("Priya Nair");
 
     const detail = detailOwnedBy("worker-b", [
       {
         missionaryId: "worker-b",
         missionaryName: "Gift Recipient",
-        amountCents: 14700,
+        amountCents: 14_700,
       },
     ]);
+
     const donor = {
       ...detail.donor,
       name: "New detail name",
       updatedAt: "2026-10-31T18:07:00.000001+02:00",
     };
+
     showDetail({ ...detail, donor }, 1000);
+
     expectOwner("Assigned (name unavailable)");
-    expect(within(dialog).getByText(contact.displayName!)).toBeTruthy();
+
+    expect(within(dialog).getByText(contact.displayName)).toBeTruthy();
     showRows([{ ...row }]);
     showRows([]);
     expect(within(dialog).getByText(donor.name)).toBeTruthy();
+
     expectOwner("Assigned (name unavailable)");
+
     failDetail();
+
     expectOwner("Assigned (name unavailable)");
+
     showRows([row]);
     showDetail(
       {
@@ -1167,7 +1373,9 @@ describe("CRM record owner", () => {
       },
       2000,
     );
+
     expectOwner("Ruth Okafor");
+
     showRows([
       {
         ...row,
@@ -1176,10 +1384,14 @@ describe("CRM record owner", () => {
         assignedMissionaryName: null,
       },
     ]);
+
     expectOwner("Not set");
+
     showRows([]);
     showDetail({ ...detail, donor }, 3000);
+
     expectOwner("Not set");
+
     expect(within(dialog).getByText(donor.name)).toBeTruthy();
   });
 
@@ -1189,10 +1401,17 @@ describe("CRM record owner", () => {
       ownerAssignmentId: "worker-a",
       updatedAt: "2026-10-31T16:07:00.1234Z",
     };
+
     const detail = detailOwnedBy(null, []);
-    const { expectOwner, showDetail, showRows, failDetail } =
+
+    const { dialog, expectOwner, showDetail, showRows, failDetail } =
       await openWorkspace([row], undefined);
-    const next = (updatedAt: string | null, id = row.id) => ({
+
+    expect(
+      within(dialog).getByRole("tabpanel", { name: "Properties" }),
+    ).toBeTruthy();
+
+    const nextDetail = (updatedAt: string | null, id = row.id) => ({
       ...detail,
       donor: {
         ...detail.donor,
@@ -1201,6 +1420,7 @@ describe("CRM record owner", () => {
         createdAt: "2026-12-01T00:00:00Z",
       },
     });
+
     for (const timestamp of [
       null,
       "not a date",
@@ -1209,18 +1429,27 @@ describe("CRM record owner", () => {
       "2026-10-31T17:07:00.123400+01:00",
       "2026-10-31T16:07:00.123399Z",
     ]) {
-      showDetail(next(timestamp), 1000);
+      showDetail(nextDetail(timestamp), 1000);
+
       expectOwner("Priya Nair");
     }
-    showDetail(next("2026-11-01T00:00:00Z", "another-donor"), 2000);
+
+    showDetail(nextDetail("2026-11-01T00:00:00Z", "another-donor"), 2000);
+
     expectOwner("Priya Nair");
+
     showRows([{ ...row, updatedAt: "invalid" }]);
-    showDetail(next("2026-11-01T00:00:00Z"), 3000);
+    showDetail(nextDetail("2026-11-01T00:00:00Z"), 3000);
+
     expectOwner("Priya Nair");
+
     showRows([row]);
+
     expectOwner("Not set");
+
     failDetail();
     showRows([]);
+
     expectOwner("Not set");
   });
 
@@ -1228,6 +1457,7 @@ describe("CRM record owner", () => {
     const { owner, assigned } = await ownerProperties(
       detailOwnedBy("   ", [], "   "),
     );
+
     for (const field of [owner, assigned]) {
       expect(within(field).getByText("Not set")).toBeTruthy();
     }
@@ -1247,11 +1477,13 @@ describe("CRM record owner", () => {
         "Priya Nair",
       ),
     );
+
     for (const field of [owner, assigned]) {
       expect(field.textContent).toContain("Priya Nair");
       expect(field.textContent).not.toContain("Top Recipient");
       expect(field.textContent).not.toContain("name unavailable");
     }
+
     // The owner comes with the record; no search from the browser.
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -1271,6 +1503,7 @@ describe("CRM record owner", () => {
         },
       ]),
     );
+
     for (const field of [owner, assigned]) {
       expect(field.textContent).not.toContain("Unassigned missionary");
       expect(field.textContent).not.toContain("Top Recipient");
@@ -1291,6 +1524,7 @@ describe("CRM record owner", () => {
         },
       ]),
     );
+
     for (const field of [owner, assigned]) {
       expect(field.textContent).not.toContain("Top Recipient");
       expect(field.textContent).toContain("Assigned (name unavailable)");
@@ -1310,7 +1544,8 @@ describe("CRM record owner", () => {
       ),
     );
     const dialog = renderDrawer();
-    const owner = within(dialog).getByText("Owner").parentElement!;
+    const owner = within(dialog).getByText("Owner").parentElement;
+    assert.isNotNull(owner);
     expect(owner.textContent).toContain("Priya Nair");
     expect(owner.textContent).not.toContain("Top Recipient");
   });
@@ -1323,8 +1558,10 @@ describe("CRM record owner", () => {
         amountCents: 90_000,
       },
     ]);
+
     const donor = { ...detail.donor, missionaryId: "login-b" };
     const { owner, assigned } = await ownerProperties({ ...detail, donor });
+
     for (const field of [owner, assigned]) {
       expect(field.textContent).toContain("Not set");
       expect(field.textContent).not.toContain("Top Recipient");
@@ -1333,19 +1570,14 @@ describe("CRM record owner", () => {
 });
 
 describe("CRM gift history rows", () => {
-  // Loose props: the fixtures below carry only the fields these rows read.
-  let GiftHistoryRows: ComponentType<Record<string, unknown>>;
-  let GiftInlineActionControls: ComponentType<Record<string, unknown>>;
+  let GiftHistoryRows: typeof import("../../../../../apps/admin/app/(app)/crm/gift-history-rows").GiftHistoryRows;
+  let GiftInlineActionControls: typeof import("../../../../../apps/admin/app/(app)/crm/gift-inline-action-controls").GiftInlineActionControls;
 
   beforeAll(async () => {
-    GiftHistoryRows = (
-      await import("../../../../../apps/admin/app/(app)/crm/gift-history-rows")
-    ).GiftHistoryRows as unknown as ComponentType<Record<string, unknown>>;
-    GiftInlineActionControls = (
-      await import("../../../../../apps/admin/app/(app)/crm/gift-inline-action-controls")
-    ).GiftInlineActionControls as unknown as ComponentType<
-      Record<string, unknown>
-    >;
+    ({ GiftHistoryRows } =
+      await import("../../../../../apps/admin/app/(app)/crm/gift-history-rows"));
+    ({ GiftInlineActionControls } =
+      await import("../../../../../apps/admin/app/(app)/crm/gift-inline-action-controls"));
   }, 120_000);
 
   afterEach(() => {
@@ -1354,27 +1586,26 @@ describe("CRM gift history rows", () => {
 
   function giftRow(
     id: string,
-    receiptStatus: string,
-    crmPostStatus: string | null,
-  ) {
+    receiptStatus: CrmGiftHistoryRow["shared"]["receiptStatus"],
+    crmPostStatus: CrmGiftHistoryRow["shared"]["crmPostStatus"],
+  ): CrmGiftHistoryRow {
+    const base = fullGiftRow(id, "2026-10-25T10:31:00.000Z");
+
     return {
-      id,
-      donationId: id,
+      ...base,
+      amountCents: 10_000,
+      receiptStatus,
+      crmPostStatus,
       shared: {
+        ...base.shared,
         amountCents: 10_000,
-        currencyCode: "USD",
-        giftDate: "2026-10-25T10:31:00.000Z",
-        designationSummary: { fundName: "Clean Water Initiative" },
         receiptStatus,
         crmPostStatus,
-        paymentStatus: "completed",
-        refundState: "none",
       },
-      inlineActions: { nextBestActionType: null, entries: [] },
     };
   }
 
-  const newestFirst = {
+  const newestFirst: CrmGiftHistoryViewSettings["filtersSort"] = {
     sortField: "giftDate",
     sortDirection: "desc",
     paymentStatus: "all",
@@ -1386,18 +1617,22 @@ describe("CRM gift history rows", () => {
     {
       statusLine = true,
       filtersSort = newestFirst,
-    }: { statusLine?: boolean; filtersSort?: Record<string, string> } = {},
+    }: {
+      statusLine?: boolean;
+      filtersSort?: CrmGiftHistoryViewSettings["filtersSort"];
+    } = {},
   ) {
     return (
       <GiftHistoryRows
-        giftRows={rows as never}
-        onOpenGift={vi.fn()}
-        onPinRowAction={vi.fn()}
-        onRunOperation={vi.fn()}
+        giftRows={rows}
+        onOpenGift={vi.fn<() => void>()}
+        onPinRowAction={vi.fn<() => void>()}
+        onRunOperation={vi.fn<() => void>()}
         tablePreferences={undefined}
-        viewSettings={
-          { columns: { designation: true, statusLine }, filtersSort } as never
-        }
+        viewSettings={{
+          columns: { designation: true, statusLine },
+          filtersSort,
+        }}
       />
     );
   }
@@ -1447,9 +1682,17 @@ describe("CRM gift history rows", () => {
     expect(status.className).not.toContain("sr-only");
   });
 
+  function descriptionOf(element: HTMLElement) {
+    return (element.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .filter(Boolean)
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
+      .join(" ");
+  }
+
   function withShared(
     row: ReturnType<typeof giftRow>,
-    shared: Record<string, unknown>,
+    shared: Partial<CrmGiftHistoryRow["shared"]>,
   ) {
     return { ...row, shared: { ...row.shared, ...shared } };
   }
@@ -1472,15 +1715,22 @@ describe("CRM gift history rows", () => {
       // Payment state stays on screen even when receipt lines are hidden.
       { statusLine: false },
     );
+
     const [ok, failed, pending, refunded] = view.getAllByRole("listitem");
-    expect(ok!.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
-    expect(failed!.textContent).toContain("Failed");
-    expect(pending!.textContent).toContain("Pending");
-    expect(refunded!.textContent).toContain("Refunded");
+    assert.isDefined(ok);
+    assert.isDefined(failed);
+    assert.isDefined(pending);
+    assert.isDefined(refunded);
+    expect(ok.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
+    expect(failed.textContent).toContain("Failed");
+    expect(pending.textContent).toContain("Pending");
+    expect(refunded.textContent).toContain("Refunded");
+
     // The status is part of the gift's accessible description.
-    const open = within(failed!).getByRole("button", {
+    const open = within(failed).getByRole("button", {
       name: /^Open gift detail/,
     });
+
     expect(descriptionOf(open)).toContain("Failed");
   });
 
@@ -1490,14 +1740,16 @@ describe("CRM gift history rows", () => {
         refundState: "partial_refund",
       }),
     ]);
+
     const [row] = view.getAllByRole("listitem");
-    expect(row!.textContent).toContain("Partially refunded");
+    assert.isDefined(row);
+    expect(row.textContent).toContain("Partially refunded");
     // Still a completed gift: no second payment badge.
-    expect(row!.textContent).not.toContain("Completed");
+    expect(row.textContent).not.toContain("Completed");
   });
 
   it("names each gift's actions menu after its gift", () => {
-    const actions = {
+    const actions: CrmGiftHistoryRow["inlineActions"] = {
       nextBestActionType: null,
       entries: [
         {
@@ -1509,6 +1761,7 @@ describe("CRM gift history rows", () => {
         },
       ],
     };
+
     const view = renderRows([
       { ...giftRow("gift-a", "sent", null), inlineActions: actions },
       {
@@ -1518,6 +1771,7 @@ describe("CRM gift history rows", () => {
         inlineActions: actions,
       },
     ]);
+
     expect(
       view.getByRole("button", {
         name: "More actions for $100.00 gift on Oct 25, 2026 to Clean Water Initiative",
@@ -1536,32 +1790,32 @@ describe("CRM gift history rows", () => {
       giftRow("gift-receipt-failed", "failed", "blocked"),
       giftRow("gift-crm-blocked", "sent", "blocked"),
     ]);
-    const [ok, failed, blocked] = view.getAllByRole("listitem");
-    expect(ok!.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
-    expect(ok!.textContent).toContain("Receipt sent");
 
-    const failedBadges = failed!.querySelectorAll('[data-slot="badge"]');
+    const [ok, failed, blocked] = view.getAllByRole("listitem");
+    assert.isDefined(ok);
+    assert.isDefined(failed);
+    assert.isDefined(blocked);
+    expect(ok.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
+    expect(ok.textContent).toContain("Receipt sent");
+
+    const failedBadges = failed.querySelectorAll('[data-slot="badge"]');
     expect(failedBadges).toHaveLength(1);
-    expect(failedBadges[0]!.textContent).toBe("Receipt failed");
+    const failedBadge = failedBadges[0];
+    assert.isDefined(failedBadge);
+    expect(failedBadge.textContent).toBe("Receipt failed");
 
     // CRM posting is retired: a stale post state is history in the gift
     // sheet, never a badge here that staff cannot act on.
-    expect(blocked!.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
-    for (const row of [ok!, failed!, blocked!]) {
+    expect(blocked.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
+
+    for (const row of [ok, failed, blocked]) {
       expect(row.textContent).not.toMatch(/CRM (posted|blocked|not required)/);
     }
   });
 
-  function descriptionOf(element: HTMLElement) {
-    return (element.getAttribute("aria-describedby") ?? "")
-      .split(" ")
-      .filter(Boolean)
-      .map((id) => document.getElementById(id)?.textContent ?? "")
-      .join(" ");
-  }
-
   it("tells same-amount gifts to the same fund apart by date", () => {
     const first = giftRow("gift-a", "sent", "posted");
+
     const second = {
       ...giftRow("gift-b", "sent", "posted"),
       shared: {
@@ -1569,17 +1823,24 @@ describe("CRM gift history rows", () => {
         giftDate: "2026-09-12T10:31:00.000Z",
       },
     };
+
     const view = renderRows([first, second]);
+
     const [a, b] = view.getAllByRole("button", {
       name: "Open gift detail for $100.00 to Clean Water Initiative",
     });
-    expect(descriptionOf(a!)).toContain("Oct 25, 2026");
-    expect(descriptionOf(b!)).toContain("Sep 12, 2026");
+
+    assert.isDefined(a);
+    assert.isDefined(b);
+
+    expect(descriptionOf(a)).toContain("Oct 25, 2026");
+    expect(descriptionOf(b)).toContain("Sep 12, 2026");
   });
 
   it("says once, visibly, which row action is pinned and lets the viewer unpin it", () => {
-    const onPinRowAction = vi.fn();
-    const pinnedRow = {
+    const onPinRowAction = vi.fn<(id: string | null) => void>();
+
+    const pinnedRow: CrmGiftHistoryRow = {
       ...giftRow("gift-pinned", "sent", "posted"),
       inlineActions: {
         nextBestActionType: null,
@@ -1594,48 +1855,51 @@ describe("CRM gift history rows", () => {
         ],
       },
     };
+
     const view = render(
       <GiftHistoryRows
-        giftRows={
-          [
-            pinnedRow,
-            { ...pinnedRow, id: "gift-2", donationId: "gift-2" },
-          ] as never
-        }
-        onOpenGift={vi.fn()}
+        giftRows={[
+          pinnedRow,
+          { ...pinnedRow, id: "gift-2", donationId: "gift-2" },
+        ]}
+        onOpenGift={vi.fn<() => void>()}
         onPinRowAction={onPinRowAction}
-        onRunOperation={vi.fn()}
-        tablePreferences={
-          {
-            tableId: "crm.giftHistory",
-            schemaVersion: 1,
-            user: { actionId: "resend_receipt", schemaVersion: 1 },
-            tenantDefault: null,
-          } as never
-        }
-        viewSettings={
-          {
-            columns: { designation: true, statusLine: true },
-            filtersSort: newestFirst,
-          } as never
-        }
+        onRunOperation={vi.fn<() => void>()}
+        tablePreferences={{
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: { actionId: "resend_receipt", schemaVersion: 1 },
+          tenantDefault: null,
+        }}
+        viewSettings={{
+          columns: { designation: true, statusLine: true },
+          filtersSort: newestFirst,
+        }}
       />,
     );
+
     const notes = view.getAllByText(/is the action on every gift/);
     expect(notes).toHaveLength(1);
     // Rows read "Send receipt" or "Resend receipt" by receipt state, so
     // the note names both rather than contradicting the sent rows.
-    expect(notes[0]!.textContent).toContain("Send or resend receipt");
+    const note1 = notes[0];
+    assert.isDefined(note1);
+    expect(note1.textContent).toContain("Send or resend receipt");
     // A quiet one-line note: no tinted box or second pin glyph (each
     // pinned row action already carries one).
-    const note = notes[0]!.closest("p")!;
+    const note2 = notes[0];
+    assert.isDefined(note2);
+    const note = note2.closest("p");
+    assert.isNotNull(note);
     expect(note.className).not.toContain("bg-muted");
     expect(note.querySelector("svg")).toBeNull();
+
     // The way back reads as a control beside the note (not a link-styled
     // word inside the sentence), and sits on its own when phones wrap it.
     const useSuggested = view.getByRole("button", {
       name: "Use suggested actions",
     });
+
     expect(note.contains(useSuggested)).toBe(false);
     expect(useSuggested.getAttribute("data-variant")).toBe("outline");
     expect(useSuggested.parentElement).toBe(note.parentElement);
@@ -1646,44 +1910,41 @@ describe("CRM gift history rows", () => {
   it("names a pinned row action as pinned", async () => {
     const view = render(
       <GiftInlineActionControls
-        inlineActions={
-          {
-            nextBestActionType: "resend_receipt",
-            entries: [
-              {
-                actionType: "resend_receipt",
-                available: true,
-                blockedReason: null,
-                nextStep: null,
-                riskLevel: "low",
-              },
-            ],
-          } as never
-        }
-        preferences={
-          {
-            tableId: "crm.giftHistory",
-            schemaVersion: 1,
-            user: { actionId: "resend_receipt", schemaVersion: 1 },
-            tenantDefault: null,
-          } as never
-        }
-        onRunOperation={vi.fn()}
-        onPinChange={vi.fn()}
+        inlineActions={{
+          nextBestActionType: "resend_receipt",
+          entries: [
+            {
+              actionType: "resend_receipt",
+              available: true,
+              blockedReason: null,
+              nextStep: null,
+              riskLevel: "low",
+            },
+          ],
+        }}
+        preferences={{
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: { actionId: "resend_receipt", schemaVersion: 1 },
+          tenantDefault: null,
+        }}
+        onRunOperation={vi.fn<() => void>()}
+        onPinChange={vi.fn<() => void>()}
       />,
     );
+
     const button = view.getByRole("button", { name: "Send receipt, pinned" });
     // A shared tooltip, which keyboard users get too, not a native title.
     expect(button.getAttribute("title")).toBeNull();
     fireEvent.pointerEnter(button, { pointerType: "mouse" });
     fireEvent.mouseEnter(button);
     fireEvent.mouseMove(button);
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Pinned row action. Change it in this gift's More actions menu.",
         undefined,
         { timeout: 2000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
   });
 });

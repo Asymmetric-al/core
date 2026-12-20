@@ -1,6 +1,17 @@
+import assert from "node:assert/strict";
 import { expect, test } from "@playwright/test";
 
-import type { Route } from "@playwright/test";
+import type { ConsoleMessage, Route } from "@playwright/test";
+
+const consoleMessageType = (message: ConsoleMessage) => message.type();
+
+function requireHeldRoute(route: Route | undefined): Route {
+  if (!route) {
+    throw new Error("Expected a held local ticket request");
+  }
+
+  return route;
+}
 
 test("support intake validation/reset and server GET FormData", async ({
   page,
@@ -14,25 +25,32 @@ test("support intake validation/reset and server GET FormData", async ({
   let pendingRoute: Route | undefined;
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (consoleMessageType(message) === "error") {
+      errors.push(message.text());
+    }
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
+
     if (
       url.origin === "http://127.0.0.1:5198" &&
       url.pathname === "/api/admin/support/tickets"
     ) {
       requests.push(route.request().postDataJSON());
       pendingRoute = route;
+
       return;
     }
+
     if (
       url.origin === "http://127.0.0.1:5198" &&
       !url.pathname.startsWith("/api/")
     ) {
       await route.continue();
+
       return;
     }
+
     errors.push(`Unexpected request: ${url.origin}${url.pathname}`);
     await route.abort();
   });
@@ -76,8 +94,26 @@ test("support intake validation/reset and server GET FormData", async ({
     subject: "Receipt help",
     summary: "Please resend the receipt.",
   });
-  if (!pendingRoute) throw new Error("Expected a held local ticket request");
-  await pendingRoute.fulfill({ json: { id: "fixture-ticket" } });
+
+  await requireHeldRoute(pendingRoute).fulfill({
+    status: 201,
+    json: {
+      id: "fixture-ticket",
+      subject: "Receipt help",
+      contactId: "contact-1",
+      contactEmail: "ada@example.test",
+      contactEmailSnapshot: "ada@example.test",
+      contactName: "Ada Lovelace",
+      contactNameSnapshot: "Ada Lovelace",
+      queueId: "donor_care",
+      status: "open",
+      priority: "normal",
+      channel: "form",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+      summary: "Please resend the receipt.",
+      tags: [],
+    },
+  });
   await expect(intake.getByText("Created ticket fixture-ticket")).toBeVisible();
   expect(
     await form.evaluate((node: HTMLFormElement) =>
@@ -130,8 +166,9 @@ test.describe("Support controls at narrow widths", () => {
     await expect(menu).toBeVisible();
     const bounds = await menu.boundingBox();
     expect(bounds).not.toBeNull();
-    expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+    assert.ok(bounds);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
     await menu.getByRole("menuitemradio", { name: /Lastname/ }).click();
     await expect(page.locator("#support-layout-result")).toHaveText(
       "Assigned agent-a",
@@ -145,15 +182,24 @@ test.describe("Support controls at narrow widths", () => {
     await page.goto("/support.html?layout=report");
     const agent = page.getByRole("combobox", { name: "Agent", exact: true });
     await expect(agent).toBeVisible();
+
     const fits = await agent.evaluate((control) => {
-      const card = document.querySelector("#report-layout > div")!;
+      const card = document.querySelector("#report-layout > div");
+
+      if (!card) {
+        throw new Error("Missing report card");
+      }
+
       const style = getComputedStyle(card);
+
       const contentRight =
         card.getBoundingClientRect().right -
-        parseFloat(style.paddingRight) -
-        parseFloat(style.borderRightWidth);
+        Number.parseFloat(style.paddingRight) -
+        Number.parseFloat(style.borderRightWidth);
+
       return control.getBoundingClientRect().right <= contentRight + 1;
     });
+
     expect(fits).toBe(true);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -171,17 +217,20 @@ test.describe("Support controls at narrow widths", () => {
   }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile-light");
     await page.goto("/support.html?layout=saved");
+
     const trigger = page.getByRole("button", {
       name: "Saved view actions for Priority escalations",
     });
+
     await expect(trigger).toBeVisible();
     const bounds = await trigger.boundingBox();
     expect(bounds).not.toBeNull();
-    expect(bounds!.width).toBeGreaterThanOrEqual(44);
-    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    assert.ok(bounds);
+    expect(bounds.width).toBeGreaterThanOrEqual(44);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
     await page.touchscreen.tap(
-      bounds!.x + bounds!.width / 2,
-      bounds!.y + bounds!.height - 2,
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height - 2,
     );
     await page
       .getByRole("menuitem", { name: "Rename or change scope", exact: true })
@@ -199,23 +248,33 @@ test.describe("Support controls at narrow widths", () => {
     await page.getByRole("combobox", { name: "Labels", exact: true }).click();
     const list = page.getByRole("listbox");
     await expect(list.getByRole("option")).toHaveCount(3);
+
     for (const name of [/TierAlpha$/, /TierBeta$/, /Zeta$/]) {
       const label = list.getByText(name);
+
       const dimensions = await label.evaluate((node) => {
-        const listbox = node.closest("[role=listbox]")!;
+        const listbox = node.closest("[role=listbox]");
+        const indicator = node.previousElementSibling;
+
+        if (!listbox || !indicator) {
+          throw new Error("Missing listbox or indicator");
+        }
+
         const bounds = listbox.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(node);
+
         return {
-          textFits: Array.from(range.getClientRects()).every(
+          textFits: [...range.getClientRects()].every(
             (rect) => rect.left >= bounds.left && rect.right <= bounds.right,
           ),
-          indicatorWidth:
-            node.previousElementSibling!.getBoundingClientRect().width,
+          indicatorWidth: indicator.getBoundingClientRect().width,
         };
       });
+
       expect(dimensions).toEqual({ textFits: true, indicatorWidth: 16 });
     }
+
     expect(
       await list.evaluate((node) => node.scrollWidth - node.clientWidth),
     ).toBe(0);
@@ -225,10 +284,9 @@ test.describe("Support controls at narrow widths", () => {
     await expect(list.getByRole("option")).toHaveCount(1);
     const beta = list.getByRole("option", { name: /TierBeta$/ });
     await search.press("ArrowDown");
-    await expect(search).toHaveAttribute(
-      "aria-activedescendant",
-      (await beta.getAttribute("id"))!,
-    );
+    const betaId = await beta.getAttribute("id");
+    assert.ok(betaId !== null);
+    await expect(search).toHaveAttribute("aria-activedescendant", betaId);
     await search.press("Enter");
     await expect(page.locator("#support-layout-result")).toHaveText(
       "escalation-beta",
@@ -243,17 +301,25 @@ test.describe("Support controls at narrow widths", () => {
     await page.getByRole("button", { name: "Open macros" }).click();
     const popup = page.locator('[data-slot="popover-content"]');
     await expect(popup.getByRole("option")).toHaveCount(3);
+
     for (const name of [/PendingAlpha$/, /PendingBeta$/, /Omega$/]) {
       const fits = await popup.getByText(name).evaluate((label) => {
-        const bounds = label
-          .closest("[data-slot=command-item]")!
-          .getBoundingClientRect();
+        const item = label.closest("[data-slot=command-item]");
+
+        if (!item) {
+          throw new Error("Missing command item");
+        }
+
+        const bounds = item.getBoundingClientRect();
+
         const text = document.createRange();
         text.selectNodeContents(label);
-        return Array.from(text.getClientRects()).every(
+
+        return [...text.getClientRects()].every(
           (rect) => rect.left >= bounds.left && rect.right <= bounds.right,
         );
       });
+
       expect(fits).toBe(true);
     }
 

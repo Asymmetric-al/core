@@ -33,6 +33,8 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { ShieldAlert, Trash2, Upload } from "lucide-react";
 import { useId, useState } from "react";
 
+import { runDetached } from "../../../../lib/detached";
+import { isString } from "../../../../lib/value-guards";
 import {
   containMediaFile,
   deleteMediaFile,
@@ -41,14 +43,14 @@ import {
   MEDIA_UPLOAD_TYPES,
   registerUploadedMedia,
   uploadMediaFile,
-  type MediaDetails,
-  type MediaUploadOutcome,
 } from "./media-upload";
 
-import type { FormEvent } from "react";
+import type { JsonBodyObject } from "../../../../lib/value-guards";
+import type { MediaDetails, MediaUploadOutcome } from "./media-upload";
+import type { SubmitEvent } from "react";
 
-export function mediaThumbnail(doc: Record<string, unknown>): string | null {
-  return typeof doc.id === "string" ? mediaAddress(doc.id, "w320") : null;
+export function mediaThumbnail(doc: JsonBodyObject): string | null {
+  return isString(doc.id) ? mediaAddress(doc.id, "w320") : null;
 }
 
 type Pending = { assetId: string; details: MediaDetails } | null;
@@ -61,7 +63,8 @@ const NOT_UPLOADED = "The image was not uploaded. Try again.";
 
 const trimmedOrNull = (value: string) => {
   const text = value.trim();
-  return text ? text : null;
+
+  return text || null;
 };
 
 async function settled(
@@ -85,7 +88,11 @@ async function settled(
 
 export function MediaUploadButton({
   onUploaded,
+  upload = uploadMediaFile,
+  register = registerUploadedMedia,
 }: {
+  upload?: typeof uploadMediaFile;
+  register?: typeof registerUploadedMedia;
   onUploaded: (id: string) => void;
 }) {
   const ids = {
@@ -94,17 +101,21 @@ export function MediaUploadButton({
     credit: useId(),
     folder: useId(),
   };
+
   const errorIds = {
     file: useId(),
     alt: useId(),
     credit: useId(),
     folder: useId(),
   };
+
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<Field, string>>
   >({});
+
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -126,12 +137,15 @@ export function MediaUploadButton({
 
   const finish = (outcome: MediaUploadOutcome, details: MediaDetails) => {
     setBusy(false);
+
     if (outcome.ok) {
       reset();
       setOpen(false);
       onUploaded(outcome.id);
+
       return;
     }
+
     setFailure(outcome.message);
     setPending(
       outcome.stage === "register" && outcome.assetId
@@ -140,36 +154,49 @@ export function MediaUploadButton({
     );
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     const details: MediaDetails = {
       alt: alt.trim(),
       credit: trimmedOrNull(credit),
       folder: trimmedOrNull(folder),
     };
+
     const errors: Partial<Record<Field, string>> = {
-      ...(file ? {} : { file: "Choose an image to upload." }),
       ...mediaDetailsErrors(details),
     };
+
+    if (!file) {
+      errors.file = "Choose an image to upload.";
+    }
+
     setFieldErrors(errors);
     setFailure(null);
     const firstInvalid = FIELDS.find((field) => errors[field]);
+
     if (!file || firstInvalid) {
-      if (firstInvalid) document.getElementById(ids[firstInvalid])?.focus();
+      if (firstInvalid) {
+        document
+          .querySelector<HTMLElement>(`[id="${ids[firstInvalid]}"]`)
+          ?.focus();
+      }
+
       return;
     }
+
     setBusy(true);
-    finish(await settled(() => uploadMediaFile(file, details), null), details);
+    finish(await settled(() => upload(file, details), null), details);
   };
 
   const retry = async () => {
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     setBusy(true);
     finish(
-      await settled(
-        () => registerUploadedMedia(pending.assetId, pending.details),
-        pending,
-      ),
+      await settled(() => register(pending.assetId, pending.details), pending),
       pending.details,
     );
   };
@@ -193,8 +220,14 @@ export function MediaUploadButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
-        if (!next) reset();
+        if (busy) {
+          return;
+        }
+
+        if (!next) {
+          reset();
+        }
+
         setOpen(next);
       }}
     >
@@ -207,7 +240,14 @@ export function MediaUploadButton({
         }
       />
       <DialogContent scrollable>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            runDetached(submit(event));
+          }}
+          className="flex flex-col gap-4"
+        >
           <DialogHeader>
             <DialogTitle>Upload image</DialogTitle>
             <DialogDescription>
@@ -273,7 +313,13 @@ export function MediaUploadButton({
               Cancel
             </DialogClose>
             {pending ? (
-              <Button type="button" disabled={busy} onClick={retry}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  runDetached(retry());
+                }}
+              >
                 {busy ? <Spinner aria-hidden="true" /> : null}
                 {busy ? "Adding…" : "Try again"}
               </Button>
@@ -294,7 +340,9 @@ export function MediaDeleteButton({
   id,
   label,
   onDeleted,
+  remove = deleteMediaFile,
 }: {
+  remove?: typeof deleteMediaFile;
   id: string;
   label: string;
   onDeleted: () => void;
@@ -306,16 +354,21 @@ export function MediaDeleteButton({
   const confirm = async () => {
     setBusy(true);
     setFailure(null);
-    const outcome = await deleteMediaFile(id).catch(() => ({
+
+    const outcome = await remove(id).catch(() => ({
       ok: false as const,
       message: "The delete stopped before it could be confirmed. Try again.",
     }));
+
     setBusy(false);
+
     if (outcome.ok) {
       setOpen(false);
       onDeleted();
+
       return;
     }
+
     setFailure(outcome.message);
   };
 
@@ -323,8 +376,14 @@ export function MediaDeleteButton({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
-        if (!next) setFailure(null);
+        if (busy) {
+          return;
+        }
+
+        if (!next) {
+          setFailure(null);
+        }
+
         setOpen(next);
       }}
     >
@@ -352,7 +411,13 @@ export function MediaDeleteButton({
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button variant="destructive" disabled={busy} onClick={confirm}>
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              runDetached(confirm());
+            }}
+          >
             {busy ? <Spinner aria-hidden="true" /> : null}
             {busy ? "Deleting…" : "Delete"}
           </Button>
@@ -385,28 +450,40 @@ export function MediaContainButton({
     setFailure(null);
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
-    const trimmed = reason.trim();
-    if (!trimmed) {
-      setReasonError("Enter a reason for containing this image.");
+
+    if (busy) {
       return;
     }
+
+    const trimmed = reason.trim();
+
+    if (!trimmed) {
+      setReasonError("Enter a reason for containing this image.");
+
+      return;
+    }
+
     setBusy(true);
     setReasonError(null);
     setFailure(null);
+
     const outcome = await containMediaFile(id, trimmed).catch(() => ({
       ok: false as const,
       message: "Containment stopped before it could be confirmed. Try again.",
     }));
+
     setBusy(false);
+
     if (outcome.ok) {
       reset();
       setOpen(false);
       onContained();
+
       return;
     }
+
     setFailure(outcome.message);
   };
 
@@ -414,8 +491,14 @@ export function MediaContainButton({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
-        if (!next) reset();
+        if (busy) {
+          return;
+        }
+
+        if (!next) {
+          reset();
+        }
+
         setOpen(next);
       }}
     >
@@ -428,7 +511,14 @@ export function MediaContainButton({
         }
       />
       <AlertDialogContent>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            runDetached(submit(event));
+          }}
+          className="flex flex-col gap-4"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Contain this image?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -448,7 +538,10 @@ export function MediaContainButton({
               aria-describedby={reasonError ? reasonErrorId : undefined}
               onChange={(event) => {
                 setReason(event.target.value);
-                if (reasonError) setReasonError(null);
+
+                if (reasonError) {
+                  setReasonError(null);
+                }
               }}
             />
             {reasonError ? (

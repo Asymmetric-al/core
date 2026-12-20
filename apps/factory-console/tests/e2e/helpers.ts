@@ -1,7 +1,19 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 export const FIXTURE = "http://127.0.0.1:39994";
+
+export function gate() {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+
+  return {
+    promise,
+    resolve: () => {
+      resolve(undefined);
+    },
+  };
+}
 
 export async function noSeriousAxe(page: Page) {
   const report = await new AxeBuilder({ page }).analyze();

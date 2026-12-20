@@ -1,6 +1,7 @@
 import type { EveSpecialistId, EveWorkflowType } from "../subagent-catalog";
 
 export const EVE_DYNAMIC_WORKFLOW_OPERATIONS = ["delegate_specialist"] as const;
+
 export type EveDynamicWorkflowOperation =
   (typeof EVE_DYNAMIC_WORKFLOW_OPERATIONS)[number];
 
@@ -10,6 +11,7 @@ export const EVE_DYNAMIC_WORKFLOW_RISKS = [
   "high",
   "critical",
 ] as const;
+
 export type EveDynamicWorkflowRisk =
   (typeof EVE_DYNAMIC_WORKFLOW_RISKS)[number];
 
@@ -27,6 +29,7 @@ export const EVE_DYNAMIC_WORKFLOW_FAILURE_SIGNALS = [
   "governance_changed",
   "systemic_failure",
 ] as const;
+
 export type EveDynamicWorkflowFailureSignal =
   (typeof EVE_DYNAMIC_WORKFLOW_FAILURE_SIGNALS)[number];
 
@@ -126,11 +129,11 @@ export type EveDynamicWorkflowValidationCode =
   | "unsupported_repository";
 
 export class EveDynamicWorkflowValidationError extends Error {
-  constructor(
-    public readonly code: EveDynamicWorkflowValidationCode,
-    message: string,
-  ) {
+  readonly code: EveDynamicWorkflowValidationCode;
+
+  constructor(code: EveDynamicWorkflowValidationCode, message: string) {
     super(message);
+    this.code = code;
     this.name = "EveDynamicWorkflowValidationError";
   }
 }

@@ -76,7 +76,8 @@ Use this decision flow when placing code:
 1. Is it deployable app routing/UI/runtime behavior for one surface? -> `apps/*`
 2. Is it shared runtime code used by two or more apps? -> `packages/*`
 3. Is it environment schema/config contract code? -> `packages/env`
-4. Is it build/lint/type/tooling configuration? -> `tooling/*`
+4. Is it shared build or type tooling? -> `tooling/*`. The root
+   `oxlint.config.mts` and `oxfmt.config.mts` own lint and format policy.
 
 Quick rules:
 
@@ -137,14 +138,22 @@ Minimal app `package.json`:
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
+    "typecheck": "next typegen && node ../../tooling/quality/typecheck.mts --noEmit"
   },
   "dependencies": {
     "@asym/ui": "workspace:*"
   }
 }
 ```
+
+An app or package that renders shared UI, like this one, also goes in
+`tooling/eslint-config/ui-workspaces.mjs` and in the `workspaces` list of
+`tests/unit/scripts/design-system-workspace.test.ts`, and its `lint` script
+ends with `&& node ../../tooling/eslint-config/lint.mjs` so workspace lint runs
+the UI bridge; `bun run verify:eslint` checks the `lint` script of every
+workspace that list names. A workspace that renders no shared UI stops after
+the typed launcher.
 
 ### Add a new package
 

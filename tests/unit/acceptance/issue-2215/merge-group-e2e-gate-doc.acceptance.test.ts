@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-
+import { isObject } from "../../helpers/workflow-values";
 import * as W from "../../helpers/workflow-yaml";
 
 const DOC = "docs/ci.md";
@@ -18,20 +18,28 @@ const CII = ".github/workflows/ci-integration.yml";
 
 /** The one docs/ci.md list item starting with `test-e2e`, whitespace-flattened. */
 const bullet = () => {
-  const items = readFileSync(DOC, "utf8").match(
+  const items = readFileSync(DOC, "utf-8").match(
     /^- `test-e2e` [^\n]*\n(?: {2}\S[^\n]*\n)*/gm,
   );
+
   expect(items, "exactly one list item starting with `test-e2e`").toHaveLength(
     1,
   );
-  return items![0]!.replace(/\s+/g, " ");
+
+  if (!items) {
+    throw new Error("Missing test-e2e bullet");
+  }
+
+  return items[0].replaceAll(/\s+/g, " ");
 };
+
 /** Patterns missing from text (short failure output). */
 const missing = (text: string, pats: RegExp[]) =>
-  pats.filter((p) => !p.test(text)).map(String);
+  pats.flatMap((p) => (p.test(text) ? [] : [String(p)]));
+
 /** Patterns present in text. */
 const present = (text: string, pats: RegExp[]) =>
-  pats.filter((p) => p.test(text)).map(String);
+  pats.flatMap((p) => (p.test(text) ? [String(p)] : []));
 
 describe("#2215 docs/ci.md test-e2e bullet", () => {
   it("C1: no longer says test-e2e's skip (therefore) skips e2e-gate", () => {
@@ -44,6 +52,7 @@ describe("#2215 docs/ci.md test-e2e bullet", () => {
       ]),
     ).toEqual([]);
   });
+
   it("C2: names e2e-gate's own event and branch if: predicates as the cause", () => {
     expect(
       missing(bullet(), [
@@ -54,16 +63,19 @@ describe("#2215 docs/ci.md test-e2e bullet", () => {
       ]),
     ).toEqual([]);
   });
+
   it("C3: says e2e-gate's skip does not depend on test-e2e", () => {
     expect(bullet()).toMatch(
       /independent(?:ly)? of `test-e2e`|regardless of `test-e2e`|not because `test-e2e`|`test-e2e` alone|`always\(\)`|\bby itself\b/i,
     );
   });
+
   it("C4: still says test-e2e's own job-level if: skips it in merge_group runs", () => {
     expect(
       missing(bullet(), [/`merge_group`/, /`if:`[^.]{0,40}\bskips\b/i]),
     ).toEqual([]);
   });
+
   it("C5: keeps the develop-push note and the fail-closed required checks", () => {
     expect(
       missing(bullet(), [
@@ -77,15 +89,41 @@ describe("#2215 docs/ci.md test-e2e bullet", () => {
 
 describe("#2215 doc claims hold for ci-integration.yml (cross-check)", () => {
   const jobs = () => W.workflowJobs(W.loadWorkflowDocument(CII), CII);
-  const eventOf = (s: W.EventScenario) =>
-    (s.github as { event_name: string }).event_name;
+
+  const eventOf = (s: W.EventScenario) => {
+    const { github } = s;
+
+    if (!isObject(github) || Array.isArray(github)) {
+      throw new TypeError("Expected a GitHub event context");
+    }
+
+    return github.event_name;
+  };
+
+  const requiredJob = (id: string) => {
+    const job = jobs()[id];
+
+    if (!job) {
+      throw new Error(`Missing workflow job ${id}`);
+    }
+
+    return job;
+  };
+
   const scenario = (event: string, label?: string) => {
     const s = W.EVENT_SCENARIOS.find(
       (x) => eventOf(x) === event && (label === undefined || x.label === label),
     );
+
     expect(s, `${event} ${label ?? ""} scenario`).toBeDefined();
-    return s!;
+
+    if (!s) {
+      throw new Error(`Missing scenario ${event}`);
+    }
+
+    return s;
   };
+
   const runs = (
     job: W.WorkflowJob,
     s: W.EventScenario,
@@ -93,23 +131,29 @@ describe("#2215 doc claims hold for ci-integration.yml (cross-check)", () => {
   ) => W.evaluateIfCondition(W.ifExpression(job), W.scenarioContext(s, needs));
 
   it("C6: test-e2e's if: is false under merge_group even when all its needs succeed", () => {
-    const job = jobs()["test-e2e"]!;
+    const job = requiredJob("test-e2e");
+
     const ok = Object.fromEntries(
       W.needsList(job).map((n) => [n, { result: "success", outputs: {} }]),
     );
+
     expect(runs(job, scenario("merge_group"), ok)).toBe(false);
   });
+
   it("C7: e2e-gate's if: is false under merge_group for every test-e2e/instant-nav result", () => {
-    const job = jobs()["e2e-gate"]!;
+    const job = requiredJob("e2e-gate");
     const mg = scenario("merge_group");
     expect(W.needsScenarios(job).filter((n) => runs(job, mg, n))).toEqual([]);
   });
+
   it("C8: a skipped test-e2e alone does not skip e2e-gate (always()): it runs on a production push", () => {
-    const job = jobs()["e2e-gate"]!;
+    const job = requiredJob("e2e-gate");
+
     const needs = {
       "test-e2e": { result: "skipped", outputs: {} },
       "instant-nav": { result: "success", outputs: {} },
     };
+
     expect(runs(job, scenario("push", "push production"), needs)).toBe(true);
   });
 });

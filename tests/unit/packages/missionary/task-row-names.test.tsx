@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskRow } from "../../../../packages/missionary/components/task-row";
 
@@ -24,7 +24,10 @@ function makeTask(overrides: Partial<Task>): Task {
   };
 }
 
-function renderRows(tasks: Task[], onComplete = vi.fn()) {
+function renderRows(
+  tasks: Task[],
+  onComplete = vi.fn<(id: Task["id"]) => void>(),
+) {
   render(
     <>
       {tasks.map((task, index) => (
@@ -33,16 +36,17 @@ function renderRows(tasks: Task[], onComplete = vi.fn()) {
           task={task}
           index={index}
           onComplete={() => onComplete(task.id)}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
   );
+
   return onComplete;
 }
 
-it("names each row's actions menu for its own task", async () => {
+test("names each row's actions menu for its own task", async () => {
   renderRows([
     makeTask({}),
     makeTask({ id: "task-2", title: "Email Ben", task_type: "email" }),
@@ -54,14 +58,14 @@ it("names each row's actions menu for its own task", async () => {
   expect(screen.queryByRole("button", { name: "Open actions" })).toBeNull();
 
   fireEvent.click(ben);
-  expect(
-    await screen.findByRole("menuitem", { name: "Edit task" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("menuitem", { name: "Edit task" }),
+  ).resolves.toBeTruthy();
 });
 
 // A real checkbox: the name stays put and the checked state says whether the
 // task is complete, so unchecking a finished task is what reopens it.
-it("names the completion checkbox the same way for open and finished tasks", () => {
+test("names the completion checkbox the same way for open and finished tasks", () => {
   const onComplete = renderRows([
     makeTask({}),
     makeTask({ id: "task-2", title: "Thank Cara", status: "completed" }),
@@ -71,6 +75,7 @@ it("names the completion checkbox the same way for open and finished tasks", () 
     name: "Mark Call Anna complete",
     checked: false,
   });
+
   const finished = screen.getByRole("checkbox", {
     name: "Mark Thank Cara complete",
     checked: true,

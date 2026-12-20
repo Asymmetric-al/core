@@ -6,69 +6,70 @@ import {
   AuthUnknownError,
 } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as SupabaseSsr from "@supabase/ssr";
 import type * as SupabaseJs from "@supabase/supabase-js";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
+  inOperatorRequest: false,
   read: vi.fn(),
   signOut: vi.fn(),
   rpc: vi.fn(),
   handler: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-    keyType: "anon",
-  }),
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: "no service key here" }),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The bearer client must surface the specified thrown and returned Auth failures to the route so a provider outage can be distinguished from a refused token.
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseJs>()),
   createClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
 }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Cookie requests must exercise the same outage matrix while recording signOut separately, without refreshing or terminating a real provider session.
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
-  createServerClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
-}));
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
+  createServerClient: () => ({
     auth: { getUser: h.read, signOut: h.signOut },
     rpc: h.rpc,
   }),
 }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Only the operator cases have a request store and operations host. The other cases need Next's outside-request failure while testing the explicit request.
 vi.mock("next/headers", () => ({
   cookies: async () => {
+    if (h.inOperatorRequest) {
+      return { getAll: () => [] };
+    }
+
     throw new Error("outside a request");
   },
   headers: async () => {
+    if (h.inOperatorRequest) {
+      return new Headers({ host: "ops.example.test" });
+    }
+
     throw new Error("outside a request");
   },
 }));
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: vi.fn(),
-  releaseLinkIssuanceLease: vi.fn(),
-}));
-vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: vi.fn(),
-  settleSignInAttempt: vi.fn(),
-}));
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
 
 const { getAuthContext } = await import("../../../packages/auth/context");
+
 const { withOperation } =
   await import("../../../packages/api/src/shared/with-operation");
+
 const { operatorSession } =
   await import("../../../packages/api/src/operator/mfa");
 
-const said = (error: () => unknown) => async () => ({
+const said = (error: () => Error) => async () => ({
   data: { user: null },
   error: error(),
 });
@@ -145,22 +146,31 @@ const credentials = [
 ] as const;
 
 const NO_STORE = "private, no-cache, no-store, must-revalidate, max-age=0";
+
 const route = (headers: Record<string, string>) =>
   new NextRequest("http://localhost:3002/api/missionary/tasks", { headers });
 
-let quiet: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
+  h.inOperatorRequest = false;
   h.read.mockReset();
   h.rpc
     .mockReset()
     .mockResolvedValue({ data: null, error: { message: "not in this test" } });
   h.handler.mockReset().mockResolvedValue(NextResponse.json({ ok: true }));
-  quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  return () => {
+    quiet.mockRestore();
+    restorePublicEnv();
+  };
 });
 
 afterEach(() => {
-  quiet.mockRestore();
   vi.unstubAllEnvs();
 });
 
@@ -220,7 +230,7 @@ describe.each(credentials)(
         h.read.mockImplementation(read);
         const response = await GET(route(headers));
         expect(response.status).toBe(503);
-        expect(await response.json()).toMatchObject({
+        await expect(response.json()).resolves.toMatchObject({
           code: "SESSION_UNAVAILABLE",
           error: "Session verification is unavailable.",
         });
@@ -278,6 +288,7 @@ describe("the operator second-factor routes' session gate", () => {
     );
 
   beforeEach(() => {
+    h.inOperatorRequest = true;
     vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   });
 
@@ -285,7 +296,11 @@ describe("the operator second-factor routes' session gate", () => {
     h.read.mockRejectedValueOnce(new TypeError("fetch failed"));
     const answer = await ask();
     expect(answer).toBeInstanceOf(Response);
-    if (!(answer instanceof Response)) throw new Error("Operator was admitted");
+
+    if (!(answer instanceof Response)) {
+      throw new TypeError("Operator was admitted");
+    }
+
     expect(answer.status).toBe(503);
     expect(answer.headers.get("cache-control")?.split(/\s*,\s*/)).toContain(
       "no-store",
@@ -298,8 +313,8 @@ describe("the operator second-factor routes' session gate", () => {
   it("answers 401 instead of 503 when the provider throws a bad_jwt refusal", async () => {
     h.read.mockRejectedValue(new AuthApiError("bad jwt", 403, "bad_jwt"));
     const answer = await ask();
-    expect(answer).toBeInstanceOf(Response);
-    expect((answer as Response).status).toBe(401);
+    assert(answer instanceof Response);
+    expect(answer.status).toBe(401);
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
@@ -308,8 +323,8 @@ describe("the operator second-factor routes' session gate", () => {
     async (_silence, read) => {
       h.read.mockImplementation(read);
       const answer = await ask();
-      expect(answer).toBeInstanceOf(Response);
-      expect((answer as Response).status).toBe(503);
+      assert(answer instanceof Response);
+      expect(answer.status).toBe(503);
       expect(h.rpc).not.toHaveBeenCalled();
     },
   );
@@ -319,8 +334,8 @@ describe("the operator second-factor routes' session gate", () => {
     async (_answer, error) => {
       h.read.mockResolvedValue({ data: { user: null }, error: error() });
       const answer = await ask();
-      expect(answer).toBeInstanceOf(Response);
-      expect((answer as Response).status).toBe(401);
+      assert(answer instanceof Response);
+      expect(answer.status).toBe(401);
       expect(h.rpc).not.toHaveBeenCalled();
     },
   );

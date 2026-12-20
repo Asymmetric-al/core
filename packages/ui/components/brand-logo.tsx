@@ -1,4 +1,5 @@
 "use client";
+
 "use memo";
 
 import { brandConfig } from "@asym/config/site-client";

@@ -4,9 +4,11 @@ import {
   paymentAccountsAnswerSchema,
   paymentOnboardingReceiptSchema,
   paymentTaxIdAnswerSchema,
-  type PaymentAccountsAnswer,
-  type PaymentBindingStatus,
-  type PaymentLegalEntity,
+} from "@asym/api/admin/payment-accounts/answer";
+import type {
+  PaymentAccountsAnswer,
+  PaymentBindingStatus,
+  PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
 import { loadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -43,14 +45,17 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
 } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
+
+import { runDetached } from "../../_lib/route-guards";
 
 import {
   isUnknownOutcome,
@@ -67,11 +72,14 @@ import {
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type BindingStatus = PaymentBindingStatus;
+
 type LegalEntityPaymentAccount = PaymentLegalEntity;
+
 type PaymentAccountsResponse = PaymentAccountsAnswer;
 
 const ACCOUNTS_KEY = ["admin", "payment-accounts"] as const;
 const UNREAD_ACCOUNTS = unreadAnswer("Payment accounts");
+
 const UNKNOWN_ONBOARDING =
   "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -80,20 +88,27 @@ type HeldAct = "onboarding" | "taxId";
 const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
 
 function without<T>(record: Record<string, T>, ids: Iterable<string>) {
-  const next = { ...record };
-  for (const id of ids) delete next[id];
-  return next;
+  const excluded = new Set(ids);
+
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => !excluded.has(key)),
+  );
 }
 
 function toggled(set: ReadonlySet<string>, id: string, on: boolean) {
   const next = new Set(set);
-  if (on) next.add(id);
-  else next.delete(id);
+
+  if (on) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+
   return next;
 }
 
-function failureText(caught: unknown, fallback: string): string {
-  return caught instanceof Error ? caught.message : fallback;
+function failureText(cause: unknown, fallback: string): string {
+  return cause instanceof Error ? cause.message : fallback;
 }
 
 const STATUS_LABELS: Record<BindingStatus, string> = {
@@ -103,13 +118,15 @@ const STATUS_LABELS: Record<BindingStatus, string> = {
   disconnected: "Disconnected",
 };
 
-function subscribeLocationSearch(callback: () => void): () => void {
-  window.addEventListener("popstate", callback);
-  return () => window.removeEventListener("popstate", callback);
+function subscribeLocationSearch(onStoreChange: () => void): () => void {
+  window.addEventListener("popstate", onStoreChange);
+
+  return () => window.removeEventListener("popstate", onStoreChange);
 }
 
 function getOnboardingNoticeSnapshot(): "return" | "refresh" | null {
   const state = new URLSearchParams(window.location.search).get("onboarding");
+
   return state === "return" || state === "refresh" ? state : null;
 }
 
@@ -132,21 +149,58 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
       paymentAccountsAnswerSchema,
       { refused: "Unable to load payment accounts.", unread: UNREAD_ACCOUNTS },
     );
+
     return { ok: true, data };
-  } catch (caught) {
-    return { ok: false, error: failureText(caught, UNREAD_ACCOUNTS) };
+  } catch (error) {
+    return { ok: false, error: failureText(error, UNREAD_ACCOUNTS) };
   }
 }
 
 function statusBadgeVariant(
   status: BindingStatus | null,
 ): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "active") return "default";
+  if (status === "active") {
+    return "default";
+  }
+
   if (status === "restricted" || status === "disconnected") {
     return "destructive";
   }
-  if (status === "pending") return "secondary";
+
+  if (status === "pending") {
+    return "secondary";
+  }
+
   return "outline";
+}
+
+function onboardingActionLabel(
+  current: LegalEntityPaymentAccount["currentBinding"],
+): string {
+  if (current?.status === "pending") {
+    return "Continue Stripe onboarding";
+  }
+
+  if (current?.status === "disconnected") {
+    return `Onboard version ${current.version + 1}`;
+  }
+
+  return "Start Stripe onboarding";
+}
+
+function bindingBadgeLabel(
+  onboardingHeld: boolean,
+  current: LegalEntityPaymentAccount["currentBinding"],
+): string {
+  if (onboardingHeld) {
+    return NOT_CONFIRMED;
+  }
+
+  if (current) {
+    return `${STATUS_LABELS[current.status]} (v${current.version})`;
+  }
+
+  return "Not connected";
 }
 
 export default function PaymentAccountsPage() {
@@ -156,45 +210,58 @@ export default function PaymentAccountsPage() {
   const [livemode, setLivemode] = useState(false);
   const [entities, setEntities] = useState<LegalEntityPaymentAccount[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
+
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+
   const [taxIds, setTaxIds] = useState<Record<string, string>>({});
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
   const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
+
   const [savingTaxIds, setSavingTaxIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
   const unconfirmedTaxIds = useRef<Record<string, string>>({});
+
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
     getOnboardingNoticeSnapshot,
     getServerOnboardingNoticeSnapshot,
   );
 
-  const applyAccountsResult = (
-    seq: number,
-    result: FetchPaymentAccountsResult,
-  ) => {
-    if (seq < appliedRead.current) return false;
-    appliedRead.current = seq;
-    setLoading(false);
-    if (!result.ok) {
-      setLoadError(result.error);
-      return false;
-    }
-    setConfigured(result.data.configured);
-    setLivemode(result.data.livemode);
-    setEntities(result.data.legalEntities);
-    setLoadError(null);
-    return true;
-  };
+  const applyAccountsResult = useCallback(
+    (seq: number, result: FetchPaymentAccountsResult) => {
+      if (seq < appliedRead.current) {
+        return false;
+      }
+
+      appliedRead.current = seq;
+      setLoading(false);
+
+      if (!result.ok) {
+        setLoadError(result.error);
+
+        return false;
+      }
+
+      setConfigured(result.data.configured);
+      setLivemode(result.data.livemode);
+      setEntities(result.data.legalEntities);
+      setLoadError(null);
+
+      return true;
+    },
+    [],
+  );
 
   const readAccounts = async () => {
     const seq = ++readSeq.current;
     const result = await fetchPaymentAccounts();
+
     return { applied: applyAccountsResult(seq, result) };
   };
 
@@ -221,15 +288,19 @@ export default function PaymentAccountsPage() {
       const released = things
         .filter((thing) => thing.startsWith("taxId:"))
         .map((thing) => thing.slice("taxId:".length));
+
       const sent = { ...unconfirmedTaxIds.current };
       unconfirmedTaxIds.current = without(sent, released);
       dropDrafts(released, sent);
     },
   );
+
   const isHeld = (act: HeldAct, entityId: string) =>
     reread.held(heldKey(act, entityId));
+
   const beginMountRead = useEffectEvent(() => {
     const ticket = reread.readStarted();
+
     return (isSuccess: boolean) => reread.readApplied(ticket, { isSuccess });
   });
 
@@ -237,13 +308,21 @@ export default function PaymentAccountsPage() {
     let active = true;
     const seq = ++readSeq.current;
     const applied = beginMountRead();
-    void fetchPaymentAccounts().then((result) => {
-      if (active) applied(applyAccountsResult(seq, result));
-    });
+
+    const load = async () => {
+      const result = await fetchPaymentAccounts();
+
+      if (active) {
+        applied(applyAccountsResult(seq, result));
+      }
+    };
+
+    runDetached(load());
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyAccountsResult]);
 
   const handleRefresh = () => {
     setLoading(true);
@@ -255,15 +334,18 @@ export default function PaymentAccountsPage() {
 
   const handleStartOnboarding = async (entity: LegalEntityPaymentAccount) => {
     const reason = (reasons[entity.id] ?? "").trim();
+
     if (!reason) {
       toast.error("Reason required", {
         description:
           "Enter a brief audit reason before starting Stripe onboarding.",
       });
+
       return;
     }
 
     setSubmittingIds((prev) => toggled(prev, entity.id, true));
+
     try {
       const answer = await writeRoute(
         () =>
@@ -278,17 +360,20 @@ export default function PaymentAccountsPage() {
         paymentOnboardingReceiptSchema(entity.id),
         { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
       );
+
       loadDocument(answer.onboardingUrl);
-    } catch (caught) {
-      if (isUnknownOutcome(caught)) {
+    } catch (error) {
+      if (isUnknownOutcome(error)) {
         toast.error("Stripe onboarding may have started", {
-          description: caught.message,
+          description: error.message,
         });
-        reread.afterWriteError(caught, heldKey("onboarding", entity.id));
+        reread.afterWriteError(error, heldKey("onboarding", entity.id));
+
         return;
       }
+
       toast.error("Unable to start Stripe onboarding", {
-        description: failureText(caught, "Request failed."),
+        description: failureText(error, "Request failed."),
       });
     } finally {
       setSubmittingIds((prev) => toggled(prev, entity.id, false));
@@ -296,27 +381,32 @@ export default function PaymentAccountsPage() {
   };
 
   const handleSaveTaxId = async (
-    event: FormEvent<HTMLFormElement>,
+    event: SubmitEvent<HTMLFormElement>,
     entity: LegalEntityPaymentAccount,
   ) => {
     event.preventDefault();
     const taxId = (taxIds[entity.id] ?? entity.tax_id ?? "").trim();
     const reason = (taxIdReasons[entity.id] ?? "").trim();
+
     if (!taxId) {
       const message = "Enter a tax identifier before saving.";
       setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
       toast.error("Tax identifier required", { description: message });
+
       return;
     }
+
     if (reason.length < 3 || reason.length > 500) {
       const message = "Enter an audit reason of at least 3 characters.";
       setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
       toast.error("Reason required", { description: message });
+
       return;
     }
 
     setTaxIdErrors((prev) => without(prev, [entity.id]));
     setSavingTaxIds((prev) => toggled(prev, entity.id, true));
+
     try {
       const receipt = await writeRoute(
         () =>
@@ -332,19 +422,29 @@ export default function PaymentAccountsPage() {
         paymentTaxIdAnswerSchema,
         { refused: "Request failed." },
       );
+
       if (receipt.result.legal_entity_id !== entity.id) {
         throw new UnknownOutcomeError(UNKNOWN_CHANGE);
       }
+
       setTaxIdReasons((prev) => ({ ...prev, [entity.id]: "" }));
       toast.success("Tax identifier saved", {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
-      void readAccounts().then(({ applied }) => {
-        if (applied) dropDrafts([entity.id], { [entity.id]: taxId });
-      });
-    } catch (caught) {
-      const message = failureText(caught, "Request failed.");
-      if (isUnknownOutcome(caught)) {
+
+      const refreshAfterSave = async () => {
+        const { applied } = await readAccounts();
+
+        if (applied) {
+          dropDrafts([entity.id], { [entity.id]: taxId });
+        }
+      };
+
+      runDetached(refreshAfterSave());
+    } catch (error) {
+      const message = failureText(error, "Request failed.");
+
+      if (isUnknownOutcome(error)) {
         toast.error("Tax identifier may have been saved", {
           description: message,
         });
@@ -352,9 +452,11 @@ export default function PaymentAccountsPage() {
           ...unconfirmedTaxIds.current,
           [entity.id]: taxId,
         };
-        reread.afterWriteError(caught, heldKey("taxId", entity.id));
+        reread.afterWriteError(error, heldKey("taxId", entity.id));
+
         return;
       }
+
       setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
       toast.error("Unable to save tax identifier", {
         description: message,
@@ -363,6 +465,302 @@ export default function PaymentAccountsPage() {
       setSavingTaxIds((prev) => toggled(prev, entity.id, false));
     }
   };
+
+  let contentSection: ReactNode;
+
+  if (loading) {
+    contentSection = (
+      <div className="flex flex-col gap-4" role="status">
+        <span className="sr-only">Loading payment accounts…</span>
+        <Skeleton className="h-44 rounded-xl" />
+      </div>
+    );
+  } else if (loadError) {
+    contentSection = (
+      <Alert variant="destructive">
+        <AlertTriangle aria-hidden="true" className="size-4" />
+        <AlertTitle>Unable to load payment accounts</AlertTitle>
+        <AlertDescription>
+          <p>{loadError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleRefresh}
+          >
+            <RefreshCw aria-hidden="true" className="size-3.5" />
+            Refresh
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  } else {
+    contentSection = (
+      <>
+        {configured ? null : (
+          <Alert>
+            <AlertTriangle aria-hidden="true" className="size-4" />
+            <AlertTitle>Stripe Connect not configured</AlertTitle>
+            <AlertDescription>
+              Set STRIPE_SECRET_KEY in this environment to start onboarding a
+              connected Stripe account.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <CreditCard aria-hidden="true" className="size-4" />
+            <span>Stripe mode:</span>
+            <Badge variant="outline">
+              {livemode ? "Live mode" : "Test mode"}
+            </Badge>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleRefresh}
+          >
+            <RefreshCw aria-hidden="true" className="size-3.5" />
+            Refresh
+          </Button>
+        </div>
+
+        <p className="text-sm text-muted-foreground">
+          Gifts are direct charges on each connected Stripe account, so that
+          account&apos;s Radar settings decide which payments are screened or
+          blocked.
+        </p>
+
+        {entities.length === 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>No legal entities found</CardTitle>
+              <CardDescription>
+                Add a legal entity before connecting a Stripe payment account.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {entities.map((entity) => {
+              const current = entity.currentBinding;
+
+              const canStartOnboarding =
+                configured &&
+                (!current ||
+                  current.status === "pending" ||
+                  current.status === "disconnected");
+
+              const actionLabel = onboardingActionLabel(current);
+              const inputId = `onboard-reason-${entity.id}`;
+              const taxIdInputId = `tax-id-${entity.id}`;
+              const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
+              const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
+              const taxIdErrorId = `tax-id-error-${entity.id}`;
+              const taxIdError = taxIdErrors[entity.id] ?? null;
+              const savingTaxId = savingTaxIds.has(entity.id);
+              const submitting = submittingIds.has(entity.id);
+              const taxIdHeld = isHeld("taxId", entity.id);
+              const onboardingHeld = isHeld("onboarding", entity.id);
+
+              let bindingDetails: ReactNode;
+
+              if (onboardingHeld) {
+                bindingDetails = (
+                  <p className="text-sm text-muted-foreground">
+                    Whether Stripe onboarding started for this legal entity is
+                    not confirmed until what is stored has been read.
+                  </p>
+                );
+              } else if (current) {
+                bindingDetails = (
+                  <dl className="grid gap-2 text-sm sm:grid-cols-3">
+                    <div>
+                      <dt className="text-muted-foreground">
+                        Connected account
+                      </dt>
+                      <dd className="font-mono text-xs">
+                        {current.provider_account_ref}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Binding version</dt>
+                      <dd>v{current.version}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Status</dt>
+                      <dd>{STATUS_LABELS[current.status]}</dd>
+                    </div>
+                  </dl>
+                );
+              } else {
+                bindingDetails = (
+                  <p className="text-sm text-muted-foreground">
+                    No Stripe connected account is bound to this legal entity
+                    yet.
+                  </p>
+                );
+              }
+
+              return (
+                <Card key={entity.id}>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <CardTitle>{entity.legal_name}</CardTitle>
+                        <CardDescription>
+                          {entity.country_code} ·{" "}
+                          {entity.currency.toUpperCase()}
+                        </CardDescription>
+                      </div>
+                      <Badge
+                        variant={
+                          onboardingHeld
+                            ? "outline"
+                            : statusBadgeVariant(current?.status ?? null)
+                        }
+                      >
+                        {bindingBadgeLabel(onboardingHeld, current)}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="flex flex-col gap-4">
+                    {bindingDetails}
+
+                    <form
+                      onSubmit={(event) =>
+                        runDetached(handleSaveTaxId(event, entity))
+                      }
+                      className="flex flex-col gap-3 border-t border-border pt-4"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field data-invalid={Boolean(taxIdError) || undefined}>
+                          <FieldLabel htmlFor={taxIdInputId}>
+                            Tax identifier
+                          </FieldLabel>
+                          <Input
+                            id={taxIdInputId}
+                            value={taxIds[entity.id] ?? entity.tax_id ?? ""}
+                            maxLength={64}
+                            aria-invalid={Boolean(taxIdError) || undefined}
+                            aria-describedby={
+                              taxIdError
+                                ? `${taxIdDescriptionId} ${taxIdErrorId}`
+                                : taxIdDescriptionId
+                            }
+                            onChange={(event) => {
+                              const nextValue = event.target.value;
+                              setTaxIds((prev) => ({
+                                ...prev,
+                                [entity.id]: nextValue,
+                              }));
+                            }}
+                            placeholder="e.g. 12-3456789"
+                            disabled={savingTaxId}
+                          />
+                          <FieldDescription id={taxIdDescriptionId}>
+                            Printed on donor tax receipts for eligible US
+                            entities.
+                          </FieldDescription>
+                        </Field>
+                        <Field data-invalid={Boolean(taxIdError) || undefined}>
+                          <FieldLabel htmlFor={taxIdReasonInputId}>
+                            Tax ID audit reason
+                          </FieldLabel>
+                          <Input
+                            id={taxIdReasonInputId}
+                            value={taxIdReasons[entity.id] ?? ""}
+                            maxLength={500}
+                            aria-invalid={Boolean(taxIdError) || undefined}
+                            aria-describedby={
+                              taxIdError ? taxIdErrorId : undefined
+                            }
+                            onChange={(event) => {
+                              const nextValue = event.target.value;
+                              setTaxIdReasons((prev) => ({
+                                ...prev,
+                                [entity.id]: nextValue,
+                              }));
+                            }}
+                            placeholder="e.g. Recorded IRS EIN for donation receipts"
+                            disabled={savingTaxId}
+                          />
+                        </Field>
+                      </div>
+
+                      {taxIdError ? (
+                        <FieldError id={taxIdErrorId}>{taxIdError}</FieldError>
+                      ) : null}
+
+                      <div>
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          size="sm"
+                          disabled={savingTaxId || taxIdHeld}
+                        >
+                          {savingTaxId ? (
+                            <Loader2
+                              aria-hidden="true"
+                              className="size-4 animate-spin"
+                            />
+                          ) : null}
+                          Save tax ID
+                        </Button>
+                      </div>
+                    </form>
+
+                    {canStartOnboarding ? (
+                      <Field>
+                        <FieldLabel htmlFor={inputId}>Audit reason</FieldLabel>
+                        <Input
+                          id={inputId}
+                          value={reasons[entity.id] ?? ""}
+                          onChange={(event) =>
+                            setReasons((prev) => ({
+                              ...prev,
+                              [entity.id]: event.target.value,
+                            }))
+                          }
+                          placeholder="e.g. Initial Stripe Connect onboarding for US entity"
+                          disabled={submitting}
+                        />
+                      </Field>
+                    ) : null}
+                  </CardContent>
+
+                  {canStartOnboarding ? (
+                    <CardFooter>
+                      <Button
+                        type="button"
+                        disabled={submitting || onboardingHeld}
+                        onClick={() =>
+                          runDetached(handleStartOnboarding(entity))
+                        }
+                      >
+                        {submitting ? (
+                          <Loader2
+                            aria-hidden="true"
+                            className="size-4 animate-spin"
+                          />
+                        ) : (
+                          <ExternalLink aria-hidden="true" className="size-4" />
+                        )}
+                        {actionLabel}
+                      </Button>
+                    </CardFooter>
+                  ) : null}
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <PageShell
@@ -399,303 +797,7 @@ export default function PaymentAccountsPage() {
           </Alert>
         ) : null}
 
-        {loading ? (
-          <div className="flex flex-col gap-4" role="status">
-            <span className="sr-only">Loading payment accounts…</span>
-            <Skeleton className="h-44 rounded-xl" />
-          </div>
-        ) : loadError ? (
-          <Alert variant="destructive">
-            <AlertTriangle aria-hidden="true" className="size-4" />
-            <AlertTitle>Unable to load payment accounts</AlertTitle>
-            <AlertDescription>
-              <p>{loadError}</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleRefresh}
-              >
-                <RefreshCw aria-hidden="true" className="size-3.5" />
-                Refresh
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <>
-            {!configured ? (
-              <Alert>
-                <AlertTriangle aria-hidden="true" className="size-4" />
-                <AlertTitle>Stripe Connect not configured</AlertTitle>
-                <AlertDescription>
-                  Set STRIPE_SECRET_KEY in this environment to start onboarding
-                  a connected Stripe account.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <CreditCard aria-hidden="true" className="size-4" />
-                <span>Stripe mode:</span>
-                <Badge variant="outline">
-                  {livemode ? "Live mode" : "Test mode"}
-                </Badge>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleRefresh}
-              >
-                <RefreshCw aria-hidden="true" className="size-3.5" />
-                Refresh
-              </Button>
-            </div>
-
-            <p className="text-sm text-muted-foreground">
-              Gifts are direct charges on each connected Stripe account, so that
-              account&apos;s Radar settings decide which payments are screened
-              or blocked.
-            </p>
-
-            {entities.length === 0 ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>No legal entities found</CardTitle>
-                  <CardDescription>
-                    Add a legal entity before connecting a Stripe payment
-                    account.
-                  </CardDescription>
-                </CardHeader>
-              </Card>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {entities.map((entity) => {
-                  const current = entity.currentBinding;
-                  const canStartOnboarding =
-                    configured &&
-                    (!current ||
-                      current.status === "pending" ||
-                      current.status === "disconnected");
-                  const actionLabel =
-                    current?.status === "pending"
-                      ? "Continue Stripe onboarding"
-                      : current?.status === "disconnected"
-                        ? `Onboard version ${current.version + 1}`
-                        : "Start Stripe onboarding";
-                  const inputId = `onboard-reason-${entity.id}`;
-                  const taxIdInputId = `tax-id-${entity.id}`;
-                  const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
-                  const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
-                  const taxIdErrorId = `tax-id-error-${entity.id}`;
-                  const taxIdError = taxIdErrors[entity.id] ?? null;
-                  const savingTaxId = savingTaxIds.has(entity.id);
-                  const submitting = submittingIds.has(entity.id);
-                  const taxIdHeld = isHeld("taxId", entity.id);
-                  const onboardingHeld = isHeld("onboarding", entity.id);
-
-                  return (
-                    <Card key={entity.id}>
-                      <CardHeader>
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <CardTitle>{entity.legal_name}</CardTitle>
-                            <CardDescription>
-                              {entity.country_code} ·{" "}
-                              {entity.currency.toUpperCase()}
-                            </CardDescription>
-                          </div>
-                          <Badge
-                            variant={
-                              onboardingHeld
-                                ? "outline"
-                                : statusBadgeVariant(current?.status ?? null)
-                            }
-                          >
-                            {onboardingHeld
-                              ? NOT_CONFIRMED
-                              : current
-                                ? `${STATUS_LABELS[current.status]} (v${current.version})`
-                                : "Not connected"}
-                          </Badge>
-                        </div>
-                      </CardHeader>
-
-                      <CardContent className="flex flex-col gap-4">
-                        {onboardingHeld ? (
-                          <p className="text-sm text-muted-foreground">
-                            Whether Stripe onboarding started for this legal
-                            entity is not confirmed until what is stored has
-                            been read.
-                          </p>
-                        ) : current ? (
-                          <dl className="grid gap-2 text-sm sm:grid-cols-3">
-                            <div>
-                              <dt className="text-muted-foreground">
-                                Connected account
-                              </dt>
-                              <dd className="font-mono text-xs">
-                                {current.provider_account_ref}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt className="text-muted-foreground">
-                                Binding version
-                              </dt>
-                              <dd>v{current.version}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-muted-foreground">Status</dt>
-                              <dd>{STATUS_LABELS[current.status]}</dd>
-                            </div>
-                          </dl>
-                        ) : (
-                          <p className="text-sm text-muted-foreground">
-                            No Stripe connected account is bound to this legal
-                            entity yet.
-                          </p>
-                        )}
-
-                        <form
-                          onSubmit={(event) =>
-                            void handleSaveTaxId(event, entity)
-                          }
-                          className="flex flex-col gap-3 border-t border-border pt-4"
-                        >
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <Field
-                              data-invalid={Boolean(taxIdError) || undefined}
-                            >
-                              <FieldLabel htmlFor={taxIdInputId}>
-                                Tax identifier
-                              </FieldLabel>
-                              <Input
-                                id={taxIdInputId}
-                                value={taxIds[entity.id] ?? entity.tax_id ?? ""}
-                                maxLength={64}
-                                aria-invalid={Boolean(taxIdError) || undefined}
-                                aria-describedby={
-                                  taxIdError
-                                    ? `${taxIdDescriptionId} ${taxIdErrorId}`
-                                    : taxIdDescriptionId
-                                }
-                                onChange={(event) => {
-                                  const nextValue = event.target.value;
-                                  setTaxIds((prev) => ({
-                                    ...prev,
-                                    [entity.id]: nextValue,
-                                  }));
-                                }}
-                                placeholder="e.g. 12-3456789"
-                                disabled={savingTaxId}
-                              />
-                              <FieldDescription id={taxIdDescriptionId}>
-                                Printed on donor tax receipts for eligible US
-                                entities.
-                              </FieldDescription>
-                            </Field>
-                            <Field
-                              data-invalid={Boolean(taxIdError) || undefined}
-                            >
-                              <FieldLabel htmlFor={taxIdReasonInputId}>
-                                Tax ID audit reason
-                              </FieldLabel>
-                              <Input
-                                id={taxIdReasonInputId}
-                                value={taxIdReasons[entity.id] ?? ""}
-                                maxLength={500}
-                                aria-invalid={Boolean(taxIdError) || undefined}
-                                aria-describedby={
-                                  taxIdError ? taxIdErrorId : undefined
-                                }
-                                onChange={(event) => {
-                                  const nextValue = event.target.value;
-                                  setTaxIdReasons((prev) => ({
-                                    ...prev,
-                                    [entity.id]: nextValue,
-                                  }));
-                                }}
-                                placeholder="e.g. Recorded IRS EIN for donation receipts"
-                                disabled={savingTaxId}
-                              />
-                            </Field>
-                          </div>
-
-                          {taxIdError ? (
-                            <FieldError id={taxIdErrorId}>
-                              {taxIdError}
-                            </FieldError>
-                          ) : null}
-
-                          <div>
-                            <Button
-                              type="submit"
-                              variant="outline"
-                              size="sm"
-                              disabled={savingTaxId || taxIdHeld}
-                            >
-                              {savingTaxId ? (
-                                <Loader2
-                                  aria-hidden="true"
-                                  className="size-4 animate-spin"
-                                />
-                              ) : null}
-                              Save tax ID
-                            </Button>
-                          </div>
-                        </form>
-
-                        {canStartOnboarding ? (
-                          <Field>
-                            <FieldLabel htmlFor={inputId}>
-                              Audit reason
-                            </FieldLabel>
-                            <Input
-                              id={inputId}
-                              value={reasons[entity.id] ?? ""}
-                              onChange={(event) =>
-                                setReasons((prev) => ({
-                                  ...prev,
-                                  [entity.id]: event.target.value,
-                                }))
-                              }
-                              placeholder="e.g. Initial Stripe Connect onboarding for US entity"
-                              disabled={submitting}
-                            />
-                          </Field>
-                        ) : null}
-                      </CardContent>
-
-                      {canStartOnboarding ? (
-                        <CardFooter>
-                          <Button
-                            type="button"
-                            disabled={submitting || onboardingHeld}
-                            onClick={() => void handleStartOnboarding(entity)}
-                          >
-                            {submitting ? (
-                              <Loader2
-                                aria-hidden="true"
-                                className="size-4 animate-spin"
-                              />
-                            ) : (
-                              <ExternalLink
-                                aria-hidden="true"
-                                className="size-4"
-                              />
-                            )}
-                            {actionLabel}
-                          </Button>
-                        </CardFooter>
-                      ) : null}
-                    </Card>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
+        {contentSection}
       </div>
     </PageShell>
   );

@@ -7,6 +7,7 @@ export const CATEGORY_ORDER = [
   "care",
   "security",
 ] as const;
+
 export type SensitivityCategory = (typeof CATEGORY_ORDER)[number];
 
 export const INITIAL_SURFACES = [
@@ -16,14 +17,18 @@ export const INITIAL_SURFACES = [
   "public",
   "export",
 ] as const;
+
 /** Extensible text registry; unknown surfaces are blind until explicitly admitted. */
 export type Surface = string;
+
 export type InitialSurface = (typeof INITIAL_SURFACES)[number];
+
 export type FieldPolicyOperations = Readonly<{
   visible: boolean;
   editable: boolean;
   exportable: boolean;
 }>;
+
 export type CategoryDefaults = Readonly<{
   surfaces: Readonly<Record<InitialSurface, FieldPolicyOperations>>;
   auditRead: boolean;
@@ -37,21 +42,25 @@ const denied: FieldPolicyOperations = Object.freeze({
   editable: false,
   exportable: false,
 });
+
 const readOnly: FieldPolicyOperations = Object.freeze({
   visible: true,
   editable: false,
   exportable: false,
 });
+
 const readExport: FieldPolicyOperations = Object.freeze({
   visible: true,
   editable: false,
   exportable: true,
 });
+
 const manage: FieldPolicyOperations = Object.freeze({
   visible: true,
   editable: true,
   exportable: false,
 });
+
 const manageExport: FieldPolicyOperations = Object.freeze({
   visible: true,
   editable: true,
@@ -71,6 +80,7 @@ function defaults(
     neverNarrow,
   });
 }
+
 const restricted = {
   mission_control: manage,
   donor: denied,
@@ -78,6 +88,7 @@ const restricted = {
   public: denied,
   export: denied,
 };
+
 export const SENSITIVITY_DEFAULTS: Readonly<
   Record<SensitivityCategory, CategoryDefaults>
 > = Object.freeze({
@@ -127,14 +138,16 @@ export function isSensitivityCategory(
 ): value is SensitivityCategory {
   return CATEGORY_ORDER.some((category) => category === value);
 }
+
 export function isInitialSurface(value: string): value is InitialSurface {
   return INITIAL_SURFACES.some((surface) => surface === value);
 }
+
 export function defaultPolicyFor(
   category: SensitivityCategory,
   surface: Surface,
 ): FieldPolicyOperations {
-  return isSensitivityCategory(category) && isInitialSurface(surface)
+  return CATEGORY_ORDER.includes(category) && isInitialSurface(surface)
     ? SENSITIVITY_DEFAULTS[category].surfaces[surface]
     : denied;
 }

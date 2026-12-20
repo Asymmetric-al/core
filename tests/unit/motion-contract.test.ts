@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   listScanTargets,
@@ -20,8 +21,18 @@ import {
  * no-restricted-imports by base.mjs and the root config).
  */
 
-const REPO_ROOT = join(__dirname, "..", "..");
-const BANNED_PATTERNS: Array<{ name: string; regex: RegExp; hint: string }> = [
+const violations = z.array(
+  z.object({
+    file: z.string(),
+    line: z.number(),
+    kind: z.string(),
+    hint: z.string(),
+  }),
+);
+
+const REPO_ROOT = path.join(import.meta.dirname, "..", "..");
+
+const BANNED_PATTERNS: { name: string; regex: RegExp; hint: string }[] = [
   {
     name: "transition-all",
     regex: /transition-all(?![a-zA-Z-])/,
@@ -36,6 +47,7 @@ const BANNED_PATTERNS: Array<{ name: string; regex: RegExp; hint: string }> = [
 
 function isCommentLine(line: string): boolean {
   const trimmed = line.trimStart();
+
   return (
     trimmed.startsWith("//") ||
     trimmed.startsWith("*") ||
@@ -47,23 +59,27 @@ function isCommentLine(line: string): boolean {
 describe("motion contract", () => {
   const files = listScanTargets()
     .filter((file) => file.endsWith(".tsx"))
-    .map((file) => join(REPO_ROOT, file));
+    .map((file) => path.join(REPO_ROOT, file));
 
   it("scans a non-trivial number of component files", () => {
     expect(files.length).toBeGreaterThan(100);
   });
 
-  for (const { name, regex, hint } of BANNED_PATTERNS) {
-    it(`has no ${name} in component class strings`, () => {
+  it.each(BANNED_PATTERNS)(
+    "has no $name in component class strings",
+    ({ name, regex, hint }) => {
       const offenders: string[] = [];
 
       for (const file of files) {
-        const lines = readFileSync(file, "utf8").split("\n");
+        const lines = readFileSync(file, "utf-8").split("\n");
         lines.forEach((line, index) => {
-          if (isCommentLine(line)) return;
+          if (isCommentLine(line)) {
+            return;
+          }
+
           if (regex.test(line)) {
             offenders.push(
-              `${relative(REPO_ROOT, file)}:${index + 1}  ${line.trim().slice(0, 120)}`,
+              `${path.relative(REPO_ROOT, file)}:${index + 1}  ${line.trim().slice(0, 120)}`,
             );
           }
         });
@@ -73,8 +89,8 @@ describe("motion contract", () => {
         offenders,
         `Banned pattern "${name}" found. ${hint}\n${offenders.join("\n")}`,
       ).toEqual([]);
-    });
-  }
+    },
+  );
 
   it("view-transition CSS selectors target classes (leading dot), not names", () => {
     // React applies <ViewTransition enter/exit/share> prop values as the
@@ -82,8 +98,8 @@ describe("motion contract", () => {
     // selector targets a view-transition NAME instead, silently matches
     // nothing, and the animation degrades to the browser default.
     const css = readFileSync(
-      join(REPO_ROOT, "packages", "ui", "styles", "globals.css"),
-      "utf8",
+      path.join(REPO_ROOT, "packages", "ui", "styles", "globals.css"),
+      "utf-8",
     );
 
     const undotted = [
@@ -117,10 +133,17 @@ describe("motion contract", () => {
     const findings: string[] = [];
 
     for (const rel of listScanTargets()) {
-      if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) continue;
-      const raw = readFileSync(join(REPO_ROOT, rel), "utf8");
-      for (const violation of scanMotionSource(rel, raw)) {
-        if (violation.kind !== "motion-layout-property") continue;
+      if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) {
+        continue;
+      }
+
+      const raw = readFileSync(path.join(REPO_ROOT, rel), "utf-8");
+
+      for (const violation of violations.parse(scanMotionSource(rel, raw))) {
+        if (violation.kind !== "motion-layout-property") {
+          continue;
+        }
+
         findings.push(`${violation.file}:${violation.line}  ${violation.hint}`);
       }
     }

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("missionary donor mutation boundary", () => {
@@ -13,6 +13,7 @@ describe("missionary donor mutation boundary", () => {
     const source = readRepoFile(
       "apps/missionary/app/donors/use-donors-page-view.tsx",
     );
+
     const mutationClient = readRepoFile(
       "apps/missionary/app/donors/donor-mutation-client.ts",
     );

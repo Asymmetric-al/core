@@ -39,8 +39,13 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   machines, and the build of the apps the change calls for (every app on a
   pull request into `production`), and `develop` merges only when the
   required checks are green on the exact head. PR readiness is that state,
-  read from GitHub, not a local run. Routine develop merges do not trigger
-  Vercel deployments.
+  read from GitHub, not a local run. A ready pull request goes into the
+  merge queue (**Merge when ready**; from a shell, the `enqueuePullRequest`
+  call in `docs/ci.md`, "Live required checks"):
+  GitHub runs the required checks once more on its merge with `develop` and
+  merges it when they pass, and refuses a direct merge. Do not update a
+  branch only because it is behind `develop`. Routine develop merges do not
+  trigger Vercel deployments.
 - **Local checks before a handback or a push are sized by the change**
   (owner's decision, 2 December 2026). Run all of these, and no whole suite:
   1. the tests you added or changed. Red before green stays the rule
@@ -63,11 +68,10 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   6. `bun run ci:preflight -- --fast`, which `git push` runs too.
 - Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
   or `bun run ci:preflight` without `--fast` on a machine you share with other
-  agents: those are the suites CI runs, they take the machine from the others
-  and they fail falsely under load. Nothing else is loosened: hooks stay on, a
-  failing test is fixed and never skipped or deleted, a test you touched is
-  run, and a check you did not run is not claimed. Say in the handback or the
-  pull request what you ran, and that the whole suites are CI's.
+  agents. These commands can monopolize the machine and fail under load.
+  CI runs the full unit and acceptance suites. Keep hooks enabled, run
+  every test you touched and fix failures without skipping or deleting tests.
+  State which checks you ran and which ran in CI.
 - The full profile, `bun run ci:preflight`, stays the local mirror of CI's
   blocking stages (`-- --full` compiles every app). A push to `production`
   runs it, the Core factory's publish step runs it, and you may run it on a
@@ -76,36 +80,30 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   formatting of the changed files, repository lint (`bun run lint`),
   typecheck of the affected workspaces, and the verifiers whose inputs the
   push changed (it prints a skip line for the others). It runs no unit, acceptance or build stage and
-  neither `skills:verify` nor `verify:eslint`; required CI runs the suites
-  and those two verifiers on every pull request, and the build when the
-  change calls for one. It needs the network only
-  for the shadcn upstream review, which runs for a push that changes one of
-  its inputs, an empty or unreadable branch diff, or a review baseline or
-  tsconfig chain that cannot be read. A release to `production` runs
+  skips `skills:verify`, `verify:eslint` and `verify:supabase-client-inventory`.
+  Required CI runs the suites and those verifiers on every pull request,
+  and the build when the change calls for one. The shadcn upstream review
+  is a separate manual check. A release to `production` runs
   `-- --full`, and so does any other authorized push to it;
   `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for any push.
 - A failed stage prints the command that re-runs it alone; run that, fix,
   then rerun the whole profile.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
-- Run focused commands while iterating. Fix formatting with `bun run format`,
+- Run focused commands while iterating. Fix formatting with `bun run format <paths>`,
   then run the local checks above; required CI proves the whole suites.
 - Documentation-only changes iterate on structural checks:
   `bun run format:check <files>`, plus `bunx vitest run tests/unit/docs` when
   an instruction, rulebook or skill changes. The PR gate is unchanged.
-- Agent harnesses (Claude Code, Codex, Cursor) format and lint each edited file
-  through `scripts/agent-hooks/after-edit.mjs` (Oxfmt plus untyped Oxlint via
-  `tooling/quality/lint.mts --format json`). It applies no lint fixes and
-  pre-commit checks without writing. Use `bun run fix -- <paths>` when ready,
-  then run `bun run typecheck`, review, and stage again. In Claude Code and
-  Codex, lint errors, fixable problems, each file Oxfmt reformatted (re-read
-  it before the next edit) and any tool that did not run come back as hook
-  context; Cursor's edit hook has no channel to the agent, so there they
-  surface at commit. Because the edit hook runs untyped Oxlint only, a clean
-  hook does not mean typed `bun run lint` (or the ESLint bridges) is clean.
-  `ASYM_EDIT_HOOK=format` skips its lint step and `off` skips it. In Codex,
-  review and trust the updated project hook in `/hooks` after the description
-  changes.
+- Claude Code, Codex and Cursor register `scripts/agent-hooks/after-edit.mjs`
+  for Oxfmt and untyped JS/TS lint feedback on eligible edits. The script
+  emits additional context for Claude Code and Codex and writes to stderr
+  for Cursor. In Codex, review and trust the project hook in `/hooks` after its
+  description changes. `ASYM_EDIT_HOOK=format` skips lint and `off` skips the
+  hook. Re-read reformatted files. If feedback is missing in a native or T3
+  session, use the explicit checks in `docs/ai/rules/code-quality.md`.
+  Pre-commit checks without writing. After `bun run fix -- <paths>`, review
+  the diff, run `bun run typecheck` and affected tests, then stage again.
 - In VS Code use the recommended Oxc extension and select the workspace
   TypeScript version. Format on command. The six shadcn rules, two typed
   Query rules, and residual oracle/JS/React-compiler checks still run through
@@ -160,7 +158,7 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
-For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced, so use the class printed on the head that merges after branch protection requires it to catch up. That parent supplies the
+For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed a file the pull request touches (the class reads each changed file whole), the classifier, the protected paths or the scripts it reads. Nothing reads the class again after a pull request joined the queue: when an entry ahead of it changes one of those, take it out of the queue, wait until that entry has merged or left the queue, update the branch and classify it again. That parent supplies the
 classifier, [protected paths and terms](review-risk.json), and workflow and package
 scripts used to identify dependencies. Workflow edits, unknown changes, and other
 base branches receive High. The rule above decides the class and may assign a

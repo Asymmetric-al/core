@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectGitHubWorkflowBunPinDrift,
@@ -29,28 +30,37 @@ afterEach(() => {
   for (const root of fixtureRoots) {
     rmSync(root, { recursive: true, force: true });
   }
+
   fixtureRoots.clear();
 });
 
-const repoRoot = process.cwd();
+const repositoryRoot = process.cwd();
+
 const verifierSourcePath = path.join(
-  repoRoot,
+  repositoryRoot,
   "scripts",
   "verify",
   "bun-version.mjs",
 );
 
-/** Official stable pin verified from Bun v1.4.3 release notes and npm `bun@1.4.3`. */
-const VERIFIED_STABLE_BUN = "1.4.3";
+/** Official stable pin verified from the Bun v1.5.0 release (GitHub `bun-v1.5.0`) and its notes. */
+const VERIFIED_STABLE_BUN = "1.5.0";
 const PINNED_TURBO = "2.11.10";
 
-const WORKFLOW_DIR = path.join(repoRoot, ".github", "workflows");
+const WORKFLOW_DIR = path.join(repositoryRoot, ".github", "workflows");
 
-function readPackageJson(): {
-  packageManager?: string;
-  devDependencies?: Record<string, string>;
-} {
-  return JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+function readPackageJson() {
+  return z
+    .object({
+      packageManager: z.string(),
+      devDependencies: z.record(z.string(), z.string()),
+      engines: z.object({ node: z.string() }),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(path.join(repositoryRoot, "package.json"), "utf-8"),
+      ),
+    );
 }
 
 function countMatches(source: string, pattern: RegExp): number {
@@ -78,12 +88,18 @@ function writePinFixture(options: {
 function writeIsolatedVerifier(options: {
   packageManager: string;
   bunVersion?: string | null;
-}): { repoRoot: string; scriptPath: string } {
+}) {
   const isolatedRoot = writePinFixture(options);
   const scriptDir = path.join(isolatedRoot, "scripts", "verify");
   mkdirSync(scriptDir, { recursive: true });
   const scriptPath = path.join(scriptDir, "bun-version.mjs");
   copyFileSync(verifierSourcePath, scriptPath);
+  mkdirSync(path.join(isolatedRoot, "scripts", "lib"), { recursive: true });
+  copyFileSync(
+    path.join(repositoryRoot, "scripts/lib/invoked-directly.mjs"),
+    path.join(isolatedRoot, "scripts/lib/invoked-directly.mjs"),
+  );
+
   return { repoRoot: isolatedRoot, scriptPath };
 }
 
@@ -107,7 +123,7 @@ function writeIsolatedWorkflow(
       "    steps:",
       "      - uses: oven-sh/setup-bun@v2",
       "        with:",
-      "          bun-version: ${{ env.BUN_VERSION }}",
+      `          bun-version: \${{ env.BUN_VERSION }}`,
       "",
     ].join("\n"),
   );
@@ -115,7 +131,7 @@ function writeIsolatedWorkflow(
 
 function spawnVerifier(scriptPath: string, env?: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, [scriptPath], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: env ? { ...process.env, ...env } : process.env,
   });
 }
@@ -124,18 +140,21 @@ describe("Bun toolchain pin sync", () => {
   const packageJson = readPackageJson();
 
   it("readExpectedVersion returns the verified stable pin", () => {
-    expect(readExpectedVersion(repoRoot)).toBe(VERIFIED_STABLE_BUN);
+    expect(readExpectedVersion(repositoryRoot)).toBe(VERIFIED_STABLE_BUN);
     expect(packageJson.packageManager).toBe(`bun@${VERIFIED_STABLE_BUN}`);
   });
 
   it("keeps every first-party GitHub Actions BUN_VERSION on the same pin", () => {
-    const workflowFiles =
-      readdirSync(WORKFLOW_DIR).filter(isGitHubWorkflowFile);
+    const workflowFiles = readdirSync(WORKFLOW_DIR).filter(
+      (name) => isGitHubWorkflowFile(name) === true,
+    );
+
     const bunPins: string[] = [];
 
     for (const fileName of workflowFiles) {
-      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf8");
+      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf-8");
       const matches = [...workflow.matchAll(/^\s*BUN_VERSION:\s*"([^"]+)"/gm)];
+
       for (const match of matches) {
         bunPins.push(`${fileName}:${match[1]}`);
       }
@@ -143,21 +162,25 @@ describe("Bun toolchain pin sync", () => {
 
     expect(bunPins.length).toBeGreaterThan(0);
     expect(
-      collectGitHubWorkflowBunPinDrift(repoRoot, VERIFIED_STABLE_BUN),
+      collectGitHubWorkflowBunPinDrift(repositoryRoot, VERIFIED_STABLE_BUN),
     ).toEqual([]);
   });
 
   it("pins every oven-sh/setup-bun step to env.BUN_VERSION", () => {
-    const workflowFiles =
-      readdirSync(WORKFLOW_DIR).filter(isGitHubWorkflowFile);
+    const workflowFiles = readdirSync(WORKFLOW_DIR).filter(
+      (name) => isGitHubWorkflowFile(name) === true,
+    );
+
     let scannedWorkflows = 0;
 
     for (const fileName of workflowFiles) {
-      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf8");
+      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf-8");
+
       const setupBunCount = countMatches(
         workflow,
         /uses:\s*oven-sh\/setup-bun@/g,
       );
+
       if (setupBunCount === 0) {
         continue;
       }
@@ -167,7 +190,7 @@ describe("Bun toolchain pin sync", () => {
 
     expect(scannedWorkflows).toBeGreaterThan(0);
     expect(
-      collectGitHubWorkflowBunPinDrift(repoRoot, VERIFIED_STABLE_BUN),
+      collectGitHubWorkflowBunPinDrift(repositoryRoot, VERIFIED_STABLE_BUN),
     ).toEqual([]);
     expect(isGitHubWorkflowFile("ci.yml")).toBe(true);
     expect(isGitHubWorkflowFile("ci.yaml")).toBe(true);
@@ -178,13 +201,20 @@ describe("Bun toolchain pin sync", () => {
     const appRoots = ["admin", "donor", "missionary"] as const;
 
     for (const app of appRoots) {
-      const vercelConfig = JSON.parse(
-        readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf8"),
-      ) as {
-        bunVersion?: string;
-        installCommand?: string | null;
-        buildCommand?: string | null;
-      };
+      const vercelConfig = z
+        .object({
+          bunVersion: z.string().optional(),
+          installCommand: z.string().nullish(),
+          buildCommand: z.string().nullish(),
+        })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              path.join(repositoryRoot, "apps", app, "vercel.json"),
+              "utf-8",
+            ),
+          ),
+        );
 
       const buildCommand = vercelConfig.buildCommand ?? "";
 
@@ -198,20 +228,27 @@ describe("Bun toolchain pin sync", () => {
       expect(vercelConfig.installCommand).not.toContain("--save-text-lockfile");
       expect(buildCommand, `${app} buildCommand`).not.toMatch(/--bun\b/);
 
-      const appPackage = JSON.parse(
-        readFileSync(path.join(repoRoot, "apps", app, "package.json"), "utf8"),
-      ) as { scripts?: Record<string, string> };
+      const appPackage = z
+        .object({ scripts: z.record(z.string(), z.string()) })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              path.join(repositoryRoot, "apps", app, "package.json"),
+              "utf-8",
+            ),
+          ),
+        );
 
       for (const scriptName of ["dev", "build", "start"] as const) {
         const script = appPackage.scripts?.[scriptName] ?? "";
         expect(script, `${app} scripts.${scriptName}`).not.toMatch(/--bun\b/);
-        if (app === "admin" && scriptName === "build") {
-          expect(script, `${app} scripts.${scriptName}`).toMatch(
-            /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /,
-          );
-        } else {
-          expect(script, `${app} scripts.${scriptName}`).toMatch(/^next /);
-        }
+
+        const prefix =
+          app === "admin" && scriptName === "build"
+            ? /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /
+            : /^next /;
+
+        expect(script, `${app} scripts.${scriptName}`).toMatch(prefix);
       }
     }
   });
@@ -292,6 +329,7 @@ describe("bun-version.mjs pin contract", () => {
       packageManager: "bun@1.4.0",
       bunVersion: "1.4.0",
     });
+
     try {
       writeIsolatedWorkflow(root, "9.9.9", "ci.yaml");
 
@@ -308,6 +346,7 @@ describe("bun-version.mjs pin contract", () => {
       packageManager: "bun@1.4.0",
       bunVersion: "1.4.0",
     });
+
     try {
       expect(collectGitHubWorkflowBunPinDrift(root, "1.4.0")).toEqual([]);
     } finally {
@@ -322,9 +361,11 @@ describe("workflow setup-bun step ownership", () => {
       packageManager: "bun@1.4.0",
       bunVersion: "1.4.0",
     });
+
     try {
       mkdirSync(path.join(root, ".github", "workflows"), { recursive: true });
       writeFileSync(path.join(root, ".github", "workflows", "ci.yml"), source);
+
       return collectGitHubWorkflowBunPinDrift(root, "1.4.0");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -333,18 +374,18 @@ describe("workflow setup-bun step ownership", () => {
 
   const prefix =
     'env:\n  BUN_VERSION: "1.4.0"\njobs:\n  check:\n    runs-on: ubuntu-latest\n';
-  const pinnedStep =
-    "      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+
+  const pinnedStep = `      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`;
+
   const badStep =
     '      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: "9.9.9"\n';
 
   it("rejects a wrong setup pin masked by a commented env pin", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          badStep +
-          "# bun-version: ${{ env.BUN_VERSION }}\n",
+        `${prefix}    steps:\n${
+          badStep
+        }# bun-version: \${{ env.BUN_VERSION }}\n`,
       ),
     ).not.toEqual([]);
   });
@@ -352,10 +393,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a wrong setup pin masked by an unrelated action input", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          badStep +
-          "      - uses: example/action@v1\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n",
+        `${prefix}    steps:\n${
+          badStep
+        }      - uses: example/action@v1\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`,
       ),
     ).not.toEqual([]);
   });
@@ -363,8 +403,9 @@ describe("workflow setup-bun step ownership", () => {
   it("does not take another job's BUN_VERSION as the setup job's environment", () => {
     expect(
       drift(
-        'jobs:\n  unrelated:\n    env:\n      BUN_VERSION: "1.4.0"\n    runs-on: ubuntu-latest\n    steps: []\n  check:\n    runs-on: ubuntu-latest\n    steps:\n' +
-          pinnedStep,
+        `jobs:\n  unrelated:\n    env:\n      BUN_VERSION: "1.4.0"\n    runs-on: ubuntu-latest\n    steps: []\n  check:\n    runs-on: ubuntu-latest\n    steps:\n${
+          pinnedStep
+        }`,
       ),
     ).not.toEqual([]);
   });
@@ -372,9 +413,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a shadowing job environment with a different quoted pin", () => {
     expect(
       drift(
-        prefix +
-          "    env:\n      BUN_VERSION: '9.9.9'\n    steps:\n" +
-          pinnedStep,
+        `${prefix}    env:\n      BUN_VERSION: '9.9.9'\n    steps:\n${
+          pinnedStep
+        }`,
       ),
     ).not.toEqual([]);
   });
@@ -382,10 +423,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a shadowing setup-step environment with a different unquoted pin", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          pinnedStep +
-          "        env:\n          BUN_VERSION: 9.9.9\n",
+        `${prefix}    steps:\n${
+          pinnedStep
+        }        env:\n          BUN_VERSION: 9.9.9\n`,
       ),
     ).not.toEqual([]);
   });
@@ -393,9 +433,10 @@ describe("workflow setup-bun step ownership", () => {
   it("checks quoted action references rather than skipping their setup step", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          badStep.replace("oven-sh/setup-bun@v2", '"oven-sh/setup-bun@v2"'),
+        `${prefix}    steps:\n${badStep.replace(
+          "oven-sh/setup-bun@v2",
+          '"oven-sh/setup-bun@v2"',
+        )}`,
       ),
     ).not.toEqual([]);
   });
@@ -403,11 +444,9 @@ describe("workflow setup-bun step ownership", () => {
   it("checks every setup step even when a comment balances the old counts", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          pinnedStep +
-          badStep +
-          "# bun-version: ${{ env.BUN_VERSION }}\n",
+        `${prefix}    steps:\n${pinnedStep}${
+          badStep
+        }# bun-version: \${{ env.BUN_VERSION }}\n`,
       ),
     ).not.toEqual([]);
   });
@@ -415,8 +454,9 @@ describe("workflow setup-bun step ownership", () => {
   it("does not read a run-script string as an environment declaration", () => {
     expect(
       drift(
-        'jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          BUN_VERSION: "1.4.0"\n' +
-          pinnedStep,
+        `jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          BUN_VERSION: "1.4.0"\n${
+          pinnedStep
+        }`,
       ),
     ).not.toEqual([]);
   });
@@ -425,7 +465,7 @@ describe("workflow setup-bun step ownership", () => {
     "accepts a canonical YAML scalar pin %s",
     (value) => {
       expect(
-        drift(prefix.replace('"1.4.0"', value) + "    steps:\n" + pinnedStep),
+        drift(`${prefix.replace('"1.4.0"', value)}    steps:\n${pinnedStep}`),
       ).toEqual([]);
     },
   );
@@ -433,9 +473,9 @@ describe("workflow setup-bun step ownership", () => {
   it("accepts correctly scoped job and step env indirection", () => {
     expect(
       drift(
-        'jobs:\n  check:\n    runs-on: ubuntu-latest\n    env:\n      BUN_VERSION: "1.4.0"\n    steps:\n' +
-          pinnedStep +
-          '        env:\n          BUN_VERSION: "1.4.0"\n',
+        `jobs:\n  check:\n    runs-on: ubuntu-latest\n    env:\n      BUN_VERSION: "1.4.0"\n    steps:\n${
+          pinnedStep
+        }        env:\n          BUN_VERSION: "1.4.0"\n`,
       ),
     ).toEqual([]);
   });
@@ -443,9 +483,10 @@ describe("workflow setup-bun step ownership", () => {
   it("supports YAML aliases for the workflow environment", () => {
     expect(
       drift(
-        prefix.replace("env:", "env: &toolchain") +
-          "    env: *toolchain\n    steps:\n" +
-          pinnedStep,
+        `${prefix.replace(
+          "env:",
+          "env: &toolchain",
+        )}    env: *toolchain\n    steps:\n${pinnedStep}`,
       ),
     ).toEqual([]);
   });
@@ -461,6 +502,7 @@ describe("bun-version.mjs CLI", () => {
       packageManager: `bun@${VERIFIED_STABLE_BUN}`,
       bunVersion: VERIFIED_STABLE_BUN,
     });
+
     try {
       rmSync(path.join(repoRoot, "node_modules"), {
         recursive: true,
@@ -496,6 +538,7 @@ describe("bun-version.mjs CLI", () => {
         tmpdir(),
         `bun-version-link-${Date.now()}.mjs`,
       );
+
       symlinkSync(verifierSourcePath, linkPath);
 
       try {
@@ -541,6 +584,7 @@ describe("bun-version.mjs CLI", () => {
       packageManager: `bun@${VERIFIED_STABLE_BUN}`,
       bunVersion: VERIFIED_STABLE_BUN,
     });
+
     try {
       writeIsolatedWorkflow(repoRoot, "9.9.9");
 
@@ -556,16 +600,14 @@ describe("bun-version.mjs CLI", () => {
 });
 
 describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
-  const nodeRange = (
-    JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
-      engines: { node: string };
-    }
-  ).engines.node;
+  const nodeRange = readPackageJson().engines.node;
+
   const required = `but this repository requires Bun ${VERIFIED_STABLE_BUN} (package.json packageManager) and Node.js ${nodeRange} (package.json engines).`;
 
   function fakeRuntimeDir(versions: Record<string, string>): string {
     const dir = mkdtempSync(path.join(tmpdir(), "fake-runtime-"));
     fixtureRoots.add(dir);
+
     for (const [command, version] of Object.entries(versions)) {
       writeFileSync(
         path.join(dir, command),
@@ -581,12 +623,13 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
         { mode: 0o755 },
       );
     }
+
     return dir;
   }
 
   function spawnRuntimeCheck(scriptPath: string, pathPrefix?: string) {
     return spawnSync(process.execPath, [scriptPath, "--runtime"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: pathPrefix
         ? {
             ...process.env,
@@ -597,7 +640,7 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
   }
 
   it("reads the Node.js range from package.json engines", () => {
-    expect(readEnginesNode(repoRoot)).toBe(nodeRange);
+    expect(readEnginesNode(repositoryRoot)).toBe(nodeRange);
     expect(nodeRange).toMatch(/^>=\d+\.\d+\.\d+ <\d+$/);
   });
 
@@ -608,6 +651,7 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
         packageManager: "bun@1.4.0",
         bunVersion: "1.4.0",
       });
+
       writeFileSync(
         path.join(root, "package.json"),
         `${JSON.stringify({ packageManager: "bun@1.4.0", engines: range === undefined ? undefined : { node: range } })}\n`,

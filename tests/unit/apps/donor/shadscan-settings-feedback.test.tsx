@@ -8,12 +8,161 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, assert, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
-import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
+import Settings from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
-it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
+const fixture = vi.hoisted(() => {
+  type GivingPreferences = {
+    causes: string[];
+    defaultAnonymousToRecipient?: boolean;
+  };
+
+  const givingPreferences = (): GivingPreferences => ({
+    causes: ["water"],
+    defaultAnonymousToRecipient: false,
+  });
+
+  return {
+    mutateAsync: vi.fn(),
+    givingPreferences: givingPreferences(),
+  };
+});
+
+const client = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+});
+
+const key = ["donor", "portal"];
+const unexpected: string[] = [];
+
+function snapshot() {
+  return {
+    profile: {
+      displayName: "Fixture Donor",
+      email: "fixture@example.test",
+      phone: null,
+      avatarUrl: null,
+    },
+    donor: {
+      id: "donor",
+      status: "active",
+      joinedDate: null,
+      preferredContact: "email",
+      receiptEmailFrequency: "immediate",
+      defaultUpdateFrequency: null,
+      preferredLanguage: "en",
+      doNotContact: false,
+      stripeCustomerConfigured: false,
+      doNotEmail: false,
+      givingPreferences: fixture.givingPreferences,
+      address: {
+        street: "12 Elm St",
+        street2: "",
+        city: "Portland",
+        state: "OR",
+        zip: "97201",
+        country: "",
+      },
+    },
+  };
+}
+
+function DonorSettingsPage() {
+  return (
+    <QueryClientProvider client={client}>
+      <Settings />
+    </QueryClientProvider>
+  );
+}
+
+async function saveSettings(path: string, init?: RequestInit) {
+  const body = z.string().safeParse(init?.body);
+
+  if (
+    path === "/api/donor/portal" &&
+    init?.method === "PATCH" &&
+    body.success
+  ) {
+    const patch = z
+      .string()
+      .transform((value, context) => {
+        try {
+          const data: unknown = JSON.parse(value);
+
+          return data;
+        } catch {
+          context.addIssue({
+            code: "custom",
+            message: "Invalid settings payload",
+          });
+
+          return z.NEVER;
+        }
+      })
+      .pipe(z.record(z.string(), z.json()))
+      .safeParse(body.data);
+
+    if (patch.success) {
+      try {
+        await fixture.mutateAsync(patch.data);
+
+        return Response.json({ saved: true, portal: snapshot() });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          ["Older save failed", "Latest save failed", "Forbidden"].includes(
+            error.message,
+          )
+        ) {
+          return Response.json(
+            { error: error.message },
+            { status: error.message === "Forbidden" ? 403 : 500 },
+          );
+        }
+
+        unexpected.push("Unexpected save error");
+        throw error;
+      }
+    }
+  }
+
+  unexpected.push(`${init?.method} ${path}`);
+  throw new Error("Unexpected settings request");
+}
+
+beforeEach(() => {
+  client.setQueryData(key, snapshot());
+  vi.stubGlobal("fetch", saveSettings);
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  cleanup();
+  vi.resetAllMocks();
+  client.clear();
+  assert.deepEqual(unexpected.splice(0), []);
+
+  fixture.givingPreferences = {
+    causes: ["water"],
+    defaultAnonymousToRecipient: false,
+  };
+});
+
+test("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Private edit" },
@@ -21,8 +170,8 @@ it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: 
   await act(async () => {
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      logger: { warn: vi.fn() },
-      redirect: vi.fn(),
+      logger: { warn: vi.fn<() => void>() },
+      redirect: vi.fn<() => void>(),
     });
   });
   expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull();
@@ -31,13 +180,16 @@ it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: 
   expect(screen.getByRole("status").textContent).toMatch(/unavailable/i);
 });
 
-it("retains profile fields after route eviction without retaining credentials", () => {
+test("retains profile fields after route eviction without retaining credentials", () => {
   const view = render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Retained name" },
   });
-  for (let route = 1; route <= 5; route += 1)
+
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("textbox", { name: "First name" })).toHaveProperty(
     "value",
@@ -45,10 +197,11 @@ it("retains profile fields after route eviction without retaining credentials", 
   );
 });
 
-it("stops unload protection when profile edits return to the saved values", () => {
+test("stops unload protection when profile edits return to the saved values", () => {
   render(<DonorSettingsPage />);
   const firstName = screen.getByRole("textbox", { name: "First name" });
-  const originalName = (firstName as HTMLInputElement).value;
+  assert.instanceOf(firstName, HTMLInputElement);
+  const originalName = firstName.value;
   fireEvent.change(firstName, { target: { value: "Unsaved name" } });
   const dirtyUnload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(dirtyUnload);
@@ -60,7 +213,7 @@ it("stops unload protection when profile edits return to the saved values", () =
   expect(cleanUnload.defaultPrevented).toBe(false);
 });
 
-it("keeps profile edits made while an earlier revision saves", async () => {
+test("keeps profile edits made while an earlier revision saves", async () => {
   let finish!: () => void;
   fixture.mutateAsync.mockImplementationOnce(
     () =>
@@ -76,7 +229,9 @@ it("keeps profile edits made while an earlier revision saves", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Newer name" },
   });
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   await act(async () => finish());
+  await waitFor(() => expect(client.isMutating()).toBe(0));
   const unload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(unload);
   expect(unload.defaultPrevented).toBe(true);
@@ -86,71 +241,7 @@ it("keeps profile edits made while an earlier revision saves", async () => {
   );
 });
 
-const fixture = vi.hoisted(() => ({
-  snapshotError: null as Error | null,
-  pending: false,
-  desktop: false,
-  mutateAsync: vi.fn(),
-  givingPreferences: {
-    causes: ["water"],
-    defaultAnonymousToRecipient: false,
-  } as Record<string, unknown>,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: fixture.snapshotError,
-    data: {
-      profile: {
-        displayName: "Fixture Donor",
-        email: "fixture@example.test",
-        phone: null,
-        avatarUrl: null,
-      },
-      donor: {
-        doNotEmail: false,
-        givingPreferences: fixture.givingPreferences,
-        address: {
-          street: "12 Elm St",
-          street2: "",
-          city: "Portland",
-          state: "OR",
-          zip: "97201",
-          country: "",
-        },
-      },
-    },
-  }),
-  useUpdateDonorPortal: () => ({
-    isPending: fixture.pending,
-    mutateAsync: fixture.mutateAsync,
-  }),
-}));
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => fixture.desktop,
-}));
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
-}));
-
-afterEach(() => {
-  cleanup();
-  vi.resetAllMocks();
-  fixture.snapshotError = null;
-  fixture.pending = false;
-  fixture.desktop = false;
-  fixture.givingPreferences = {
-    causes: ["water"],
-    defaultAnonymousToRecipient: false,
-  };
-});
-
-it("announces profile saving and completion while keeping the save action disabled pending", async () => {
+test("announces profile saving and completion while keeping the save action disabled pending", async () => {
   let complete!: () => void;
   fixture.mutateAsync.mockImplementation(
     () =>
@@ -160,18 +251,18 @@ it("announces profile saving and completion while keeping the save action disabl
   );
   const view = render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  fixture.pending = true;
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("status").textContent).toBe("Saving…");
   const save = screen.getByRole("button", { name: "Saving…" });
   // A submit button is natively disabled, so Enter in a field cannot submit.
   expect(save.hasAttribute("disabled")).toBe(true);
   fireEvent.click(save);
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(1);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
   await act(async () => {
     complete();
   });
-  fixture.pending = false;
+  await waitFor(() => expect(client.isMutating()).toBe(0));
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("status").textContent).toBe("Saved.");
 });
@@ -180,35 +271,45 @@ it("announces profile saving and completion while keeping the save action disabl
 // by clicking the form's first submit button unless that button is disabled.
 function pressEnterIn(field: HTMLInputElement) {
   fireEvent.keyDown(field, { key: "Enter" });
-  const defaultButton = Array.from(field.form?.elements ?? []).find(
+
+  const defaultButton = [...(field.form?.elements ?? [])].find(
     (element): element is HTMLButtonElement =>
       element instanceof HTMLButtonElement && element.type === "submit",
   );
-  if (defaultButton && !defaultButton.disabled) defaultButton.click();
+
+  if (defaultButton && !defaultButton.disabled) {
+    defaultButton.click();
+  }
 }
 
-it("saves profile details once when Enter is pressed in a field", async () => {
+test("saves profile details once when Enter is pressed in a field", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
+
   const firstName = screen.getByRole<HTMLInputElement>("textbox", {
     name: "First name",
   });
+
   fireEvent.change(firstName, { target: { value: "Entered name" } });
+
   const save = screen.getByRole<HTMLButtonElement>("button", {
     name: "Save changes",
   });
+
   expect(save.type).toBe("submit");
   expect(firstName.form).not.toBeNull();
   expect(save.form).toBe(firstName.form);
 
   pressEnterIn(firstName);
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
-  expect(fixture.mutateAsync.mock.calls[0]![0]).toMatchObject({
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
+  const firstCall = fixture.mutateAsync.mock.calls[0];
+  assert.isDefined(firstCall);
+  expect(firstCall[0]).toMatchObject({
     firstName: "Entered name",
   });
 });
 
-it("keeps focus with the save action while the profile saves", async () => {
+test("keeps focus with the save action while the profile saves", async () => {
   let complete!: () => void;
   fixture.mutateAsync.mockImplementation(
     () =>
@@ -217,12 +318,14 @@ it("keeps focus with the save action while the profile saves", async () => {
       }),
   );
   const view = render(<DonorSettingsPage />);
+
   const save = screen.getByRole<HTMLButtonElement>("button", {
     name: "Save changes",
   });
+
   save.focus();
   fireEvent.click(save);
-  fixture.pending = true;
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   view.rerender(<DonorSettingsPage />);
   expect(save.disabled).toBe(true);
   // Focus parks on the form, so it needs a name to announce.
@@ -232,28 +335,39 @@ it("keeps focus with the save action while the profile saves", async () => {
   await act(async () => {
     complete();
   });
-  fixture.pending = false;
+  await waitFor(() => expect(client.isMutating()).toBe(0));
   view.rerender(<DonorSettingsPage />);
   expect(save.disabled).toBe(false);
   expect(document.activeElement).toBe(save);
 });
 
-it("does not save from Enter while a profile save is pending", () => {
-  fixture.pending = true;
+test("does not save from Enter while a profile save is pending", async () => {
+  const pending = Promise.withResolvers<undefined>();
+  fixture.mutateAsync.mockReturnValueOnce(pending.promise);
   render(<DonorSettingsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
+  const enterSave = vi.fn();
+  fixture.mutateAsync.mockImplementation(enterSave);
+
   const firstName = screen.getByRole<HTMLInputElement>("textbox", {
     name: "First name",
   });
+
   expect(firstName.form).not.toBeNull();
   pressEnterIn(firstName);
-  fireEvent.submit(firstName.form!);
-  expect(fixture.mutateAsync).not.toHaveBeenCalled();
+  assert.isNotNull(firstName.form);
+  fireEvent.submit(firstName.form);
+  await act(async () => pending.resolve(undefined));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(enterSave).not.toHaveBeenCalled();
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "gives profile, email & privacy and security sections keyboard-operated tabs and named panels (desktop=%s)",
   async (desktop) => {
-    fixture.desktop = desktop;
+    vi.stubGlobal("innerWidth", desktop ? 1280 : 800);
     render(<DonorSettingsPage />);
     const profile = screen.getByRole("tab", { name: "Profile" });
     expect(profile.getAttribute("aria-selected")).toBe("true");
@@ -286,17 +400,21 @@ it.each([false, true])(
 
 // With no choice saved, missionaries see "Anonymous partner" (the server
 // fails closed), so the switch starts off and turning it on names the donor.
-it("starts the name switch off until the donor chooses to be named", async () => {
+test("starts the name switch off until the donor chooses to be named", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   fixture.givingPreferences = { causes: ["water"] };
+  client.setQueryData(key, snapshot());
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
+
   const showName = within(panel).getByRole("switch", {
     name: "Show my name to the missionaries I support",
   });
+
   expect(showName.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(showName);
   await waitFor(() =>
@@ -309,23 +427,29 @@ it("starts the name switch off until the donor chooses to be named", async () =>
   );
 });
 
-it("saves a switch's changes in click order, so a slow save can't win", async () => {
+test("saves a switch's changes in click order, so a slow save can't win", async () => {
   let finishFirst = () => {};
+
   fixture.mutateAsync
     .mockImplementationOnce(
-      () => new Promise<void>((resolve) => (finishFirst = resolve)),
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
     )
     .mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
+
   const news = within(panel).getByRole("switch", { name: "News and appeals" });
 
   fireEvent.click(news);
   fireEvent.click(news);
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   // The second save waits for the first instead of racing it.
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: true });
   expect(news.getAttribute("aria-checked")).toBe("true");
@@ -335,37 +459,49 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: false });
 });
 
-it("ignores an older switch failure while the latest choice is saving", async () => {
-  const reject: Array<(error: Error) => void> = [];
-  fixture.mutateAsync.mockImplementation(
-    () => new Promise<void>((_resolve, fail) => reject.push(fail)),
-  );
+test("ignores an older switch failure while the latest choice is saving", async () => {
+  const failures: ((error: Error) => void)[] = [];
+
+  const rejectLater = () =>
+    new Promise<void>((_resolve, reject) => {
+      failures.push(reject);
+    });
+
+  fixture.mutateAsync.mockImplementation(rejectLater);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
+
   const news = within(panel).getByRole("switch", { name: "News and appeals" });
   fireEvent.click(news);
   fireEvent.click(news);
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
-  await act(async () => reject[0](new Error("Older save failed")));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
+  await act(async () => failures[0](new Error("Older save failed")));
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(within(panel).queryByRole("alert")).toBeNull();
   expect(news.getAttribute("aria-checked")).toBe("true");
-  await act(async () => reject[1](new Error("Latest save failed")));
+  await act(async () => failures[1](new Error("Latest save failed")));
+  await within(panel).findByRole("alert");
   expect(within(panel).getByRole("alert").textContent).toContain(
     "Couldn’t save that change",
   );
 });
 
-it("preserves privacy save order when the donor leaves and reopens the tab", async () => {
-  const finish: Array<() => void> = [];
-  fixture.mutateAsync.mockImplementation(
-    () => new Promise<void>((resolve) => finish.push(resolve)),
-  );
+test("preserves privacy save order when the donor leaves and reopens the tab", async () => {
+  const finish: (() => void)[] = [];
+
+  const finishLater = () =>
+    new Promise<void>((resolve) => {
+      finish.push(resolve);
+    });
+
+  fixture.mutateAsync.mockImplementation(finishLater);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const nameSwitch = () =>
     screen.getByRole("switch", {
       name: "Show my name to the missionaries I support",
@@ -373,16 +509,16 @@ it("preserves privacy save order when the donor leaves and reopens the tab", asy
 
   fireEvent.click(nameSwitch());
   fireEvent.click(nameSwitch());
-  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   fireEvent.click(nameSwitch());
   await act(async () => {});
 
   // The last choice must join the existing queue, even after a tab round trip.
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(1);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
   await act(async () => finish[0]());
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
       causes: ["water"],
@@ -390,7 +526,7 @@ it("preserves privacy save order when the donor leaves and reopens the tab", asy
     },
   });
   await act(async () => finish[1]());
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(3));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
       causes: ["water"],
@@ -400,10 +536,11 @@ it("preserves privacy save order when the donor leaves and reopens the tab", asy
   await act(async () => finish[2]());
 });
 
-it("saves email and privacy choices as soon as they change", async () => {
+test("saves email and privacy choices as soon as they change", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
@@ -434,48 +571,53 @@ it("saves email and privacy choices as soon as they change", async () => {
   ).toBeNull();
 });
 
-it("shows the sign-in email as text the organization manages", () => {
+test("shows the sign-in email as text the organization manages", () => {
   render(<DonorSettingsPage />);
   const email = screen.getByRole("group", { name: "Sign-in email" });
   expect(email.textContent).toContain("fixture@example.test");
   expect(screen.queryByRole("textbox", { name: "Sign-in email" })).toBeNull();
 });
 
-it("keeps unsaved profile edits when the donor checks another tab", async () => {
-  fixture.desktop = true;
+test("keeps unsaved profile edits when the donor checks another tab", async () => {
+  vi.stubGlobal("innerWidth", 1280);
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByLabelText("First name"), {
     target: { value: "Ava" },
   });
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
-  await waitFor(() =>
-    expect(
-      (screen.getByLabelText("First name") as HTMLInputElement).value,
-    ).toBe("Ava"),
-  );
+  await waitFor(() => {
+    const firstName = screen.getByLabelText("First name");
+    assert.instanceOf(firstName, HTMLInputElement);
+    expect(firstName.value).toBe("Ava");
+  });
 });
 
-it("purges private retained fields after a snapshot read denial", async () => {
+test("purges private retained fields after a snapshot read denial", async () => {
   const view = render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Private name" },
   });
-  fixture.snapshotError = Object.assign(new Error("Forbidden"), {
-    status: 403,
-  });
+  const query = client.getQueryCache().find({ queryKey: key });
+  assert.isDefined(query);
+  act(() =>
+    query.setState({
+      status: "error",
+      error: Object.assign(new Error("Forbidden"), { status: 403 }),
+    }),
+  );
   view.rerender(<DonorSettingsPage />);
   await waitFor(() =>
     expect(screen.getByRole("status").textContent).toMatch(/unavailable/i),
   );
-  fixture.snapshotError = null;
+  client.setQueryData(key, snapshot());
   view.rerender(<p>Away</p>);
   view.rerender(<DonorSettingsPage />);
   expect(screen.queryByDisplayValue("Private name")).toBeNull();
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
-it("keeps readable edits but blocks resubmission after a mutation denial", async () => {
+test("keeps readable edits but blocks resubmission after a mutation denial", async () => {
   fixture.mutateAsync.mockRejectedValueOnce(
     Object.assign(new Error("Forbidden"), { status: 403 }),
   );
@@ -489,5 +631,5 @@ it("keeps readable edits but blocks resubmission after a mutation denial", async
   );
   expect(screen.getByDisplayValue("Readable name")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(1);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
 });

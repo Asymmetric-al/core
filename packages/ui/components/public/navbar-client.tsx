@@ -6,9 +6,11 @@ import {
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { Menu } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "../shadcn/button";
+import { cn } from "../../lib/utils";
 import {
   Sheet,
   SheetContent,
@@ -57,7 +59,10 @@ function Brand({
   shortName,
   homeHref,
 }: Pick<NavbarClientProps, "siteName" | "shortName" | "homeHref">) {
-  if (siteName === undefined) return null;
+  if (siteName === undefined) {
+    return null;
+  }
+
   const mark = (
     <>
       {shortName ? (
@@ -73,6 +78,7 @@ function Brand({
       </span>
     </>
   );
+
   return homeHref === undefined ? (
     <div className="relative z-50 flex min-w-0 items-center gap-2">{mark}</div>
   ) : (
@@ -94,6 +100,7 @@ function CurrentPathname({
   useEffect(() => {
     onChange(pathname);
   }, [onChange, pathname]);
+
   return null;
 }
 
@@ -109,24 +116,50 @@ function MenuBar({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const isHydrated = useIsHydrated();
   const [pathname, setPathname] = useState<string | null>(null);
-  const inTheBar = navLinks.length <= MOST_LINKS_IN_THE_BAR;
-  const currentPage = (href: string) =>
-    pathname === null
-      ? undefined
-      : pathname === href
-        ? "page"
-        : pathname.startsWith(`${href}/`)
-          ? "true"
-          : undefined;
+  const canShowLinks = navLinks.length <= MOST_LINKS_IN_THE_BAR;
+  const available = useRef<HTMLDivElement>(null);
+  const links = useRef<HTMLDivElement>(null);
+  const [linksFit, setLinksFit] = useState(true);
 
-  useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 768px)");
-    const closeOnDesktop = () => {
-      if (desktop.matches && inTheBar) setIsMobileMenuOpen(false);
+  const currentPage = (href: string) => {
+    if (pathname === href) {
+      return "page";
+    }
+
+    return pathname?.startsWith(`${href}/`) === true ? "true" : undefined;
+  };
+
+  useLayoutEffect(() => {
+    const space = available.current;
+    const list = links.current;
+
+    if (
+      !canShowLinks ||
+      !space ||
+      !list ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return () => undefined;
+    }
+
+    const measure = () => {
+      const fits =
+        list.offsetWidth > 0 && list.offsetWidth <= space.clientWidth;
+
+      setLinksFit(fits);
+
+      if (fits) {
+        setIsMobileMenuOpen(false);
+      }
     };
-    desktop.addEventListener("change", closeOnDesktop);
-    return () => desktop.removeEventListener("change", closeOnDesktop);
-  }, [inTheBar]);
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(space);
+    observer.observe(list);
+    measure();
+
+    return () => observer.disconnect();
+  }, [canShowLinks]);
 
   return (
     <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
@@ -136,35 +169,46 @@ function MenuBar({
         <nav className={BAR_CLASS} aria-label="Main navigation">
           <div className={BAR_ROW_CLASS}>
             {brand}
-            {inTheBar ? (
-              <div className="ml-auto hidden items-center gap-2 md:flex lg:gap-4">
-                {navLinks.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={currentPage(link.href)}
-                    className="touch-target flex w-24 items-center justify-center text-center text-sm font-semibold tracking-tight text-muted-foreground transition-colors hover:text-foreground lg:w-28"
-                  >
-                    <span className="truncate">{link.label}</span>
-                  </Link>
-                ))}
-              </div>
-            ) : null}
-            <SheetTrigger
-              render={
-                <Button variant="ghost" size="icon-lg">
-                  <Menu aria-hidden="true" />
-                </Button>
-              }
-              className={inTheBar ? "ml-auto md:hidden" : "ml-auto"}
-              aria-label="Open menu"
-            />
+            <div
+              ref={available}
+              className="relative ml-auto flex min-w-11 flex-1 items-center justify-end"
+            >
+              {canShowLinks ? (
+                <div
+                  ref={links}
+                  className={cn(
+                    "hidden w-max shrink-0 items-center gap-2 md:flex lg:gap-4",
+                    !linksFit && "invisible absolute right-0",
+                  )}
+                >
+                  {navLinks.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      aria-current={currentPage(link.href)}
+                      className="flex min-h-11 min-w-28 items-center justify-center text-center text-sm font-semibold tracking-tight whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground lg:min-w-32"
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+              <SheetTrigger
+                render={
+                  <Button variant="ghost" size="icon-touch">
+                    <Menu aria-hidden="true" />
+                  </Button>
+                }
+                className={canShowLinks && linksFit ? "md:hidden" : undefined}
+                aria-label="Open menu"
+              />
+            </div>
           </div>
 
           <SheetContent
             id="mobile-menu"
             side="left"
-            className="w-full sm:max-w-none"
+            className="w-full sm:max-w-none pointer-coarse:[&>button]:min-w-11"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Main navigation</SheetTitle>
@@ -180,7 +224,7 @@ function MenuBar({
                     href={link.href}
                     aria-current={currentPage(link.href)}
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="text-xl font-bold text-foreground py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    className="text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {link.label}
                   </Link>
@@ -194,8 +238,10 @@ function MenuBar({
   );
 }
 
+const NO_NAV_LINKS: readonly NavLink[] = [];
+
 export function NavbarClient({
-  navLinks = [],
+  navLinks = NO_NAV_LINKS,
   homeHref,
   siteName,
   shortName,
@@ -203,10 +249,13 @@ export function NavbarClient({
   const brand = (
     <Brand siteName={siteName} shortName={shortName} homeHref={homeHref} />
   );
+
   if (navLinks.length > 0) {
     return <MenuBar navLinks={navLinks} brand={brand} siteName={siteName} />;
   }
+
   const Bar = homeHref !== undefined && siteName !== undefined ? "nav" : "div";
+
   return (
     <header>
       <SkipLink />

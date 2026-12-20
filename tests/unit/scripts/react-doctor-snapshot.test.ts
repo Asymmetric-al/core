@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   createAuditSnapshot,
@@ -23,6 +24,7 @@ import {
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 
 const roots: string[] = [];
+
 function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), "core-doctor-copy-"));
   roots.push(root);
@@ -38,18 +40,23 @@ function fixture() {
   );
   writeFileSync(path.join(root, ".env.local"), "PRIVATE_CANARY=never-copy\n");
   const snapshot = path.join(root, "output");
+
   const sourcePaths = [
     "package.json",
     "doctor.config.json",
     "apps/admin/component.tsx",
     ".env.local",
   ];
+
   return { root, snapshot, sourcePaths };
 }
+
 afterEach(() => {
   vi.unstubAllEnvs();
-  for (const root of roots.splice(0))
+
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("React Doctor disposable source snapshots", () => {
@@ -61,7 +68,8 @@ describe("React Doctor disposable source snapshots", () => {
         env: repositoryGitEnvironment(),
       });
       const gitConfig = path.join(root, ".git/config");
-      const configBefore = readFileSync(gitConfig, "utf8");
+      const configBefore = readFileSync(gitConfig, "utf-8");
+
       if (hookEnvironment) {
         const foreign = fixture().root;
         execFileSync("git", ["init", "--quiet", foreign], {
@@ -71,6 +79,7 @@ describe("React Doctor disposable source snapshots", () => {
         vi.stubEnv("GIT_WORK_TREE", foreign);
         vi.stubEnv("GIT_INDEX_FILE", path.join(foreign, ".git/index"));
       }
+
       const expected = auditSourceHashes(root);
       writeFileSync(
         path.join(root, "apps/admin/component.tsx"),
@@ -90,7 +99,7 @@ describe("React Doctor disposable source snapshots", () => {
       expect(() => assertAuditSourcesUnchanged({ root, expected })).toThrow(
         /changed/i,
       );
-      expect(readFileSync(gitConfig, "utf8")).toBe(configBefore);
+      expect(readFileSync(gitConfig, "utf-8")).toBe(configBefore);
     },
   );
 
@@ -139,6 +148,7 @@ describe("React Doctor disposable source snapshots", () => {
       }),
     ).toThrow(/changed/i);
   });
+
   it("physically copies source and excludes secret inputs while isolating scanner rewrites", () => {
     const { root, snapshot, sourcePaths } = fixture();
     createAuditSnapshot({
@@ -153,12 +163,13 @@ describe("React Doctor disposable source snapshots", () => {
       "rewritten by scanner",
     );
     expect(
-      readFileSync(path.join(root, "apps/admin/component.tsx"), "utf8"),
+      readFileSync(path.join(root, "apps/admin/component.tsx"), "utf-8"),
     ).toContain("eslint-disable");
     expect(
       realpathSync(path.join(snapshot, "apps/admin/component.tsx")),
     ).not.toBe(realpathSync(path.join(root, "apps/admin/component.tsx")));
   });
+
   it("refuses to reuse an output directory before touching any previous evidence", () => {
     const { root } = fixture();
     const output = path.join(root, "existing-audit");
@@ -167,10 +178,11 @@ describe("React Doctor disposable source snapshots", () => {
     expect(() =>
       runReactDoctorAudit({ root, outputDirectory: output }),
     ).toThrow(/fresh|empty|already/i);
-    expect(readFileSync(path.join(output, "scans.json"), "utf8")).toBe(
+    expect(readFileSync(path.join(output, "scans.json"), "utf-8")).toBe(
       "previous evidence",
     );
   });
+
   it("enables the classic JSX rule only in the raw snapshot, preserving the modern profile in the repository", () => {
     const { root, snapshot, sourcePaths } = fixture();
     createAuditSnapshot({
@@ -180,16 +192,22 @@ describe("React Doctor disposable source snapshots", () => {
       linkDependencies: false,
       raw: true,
     });
-    expect(
-      JSON.parse(
-        readFileSync(path.join(snapshot, "doctor.config.json"), "utf8"),
-      ).rules["react-doctor/react-in-jsx-scope"],
-    ).toBe("warn");
-    expect(
-      JSON.parse(readFileSync(path.join(root, "doctor.config.json"), "utf8"))
-        .rules["react-doctor/react-in-jsx-scope"],
-    ).toBe("off");
+
+    const config = z.looseObject({
+      rules: z.looseObject({ "react-doctor/react-in-jsx-scope": z.string() }),
+    });
+
+    const readRule = (directory: string) =>
+      config.parse(
+        JSON.parse(
+          readFileSync(path.join(directory, "doctor.config.json"), "utf-8"),
+        ),
+      ).rules["react-doctor/react-in-jsx-scope"];
+
+    expect(readRule(snapshot)).toBe("warn");
+    expect(readRule(root)).toBe("off");
   });
+
   it.skipIf(process.platform === "win32")(
     "rejects source symlinks and traversal rather than copying opaque inputs",
     () => {
@@ -198,22 +216,22 @@ describe("React Doctor disposable source snapshots", () => {
         path.join(root, ".env.local"),
         path.join(root, "apps/admin/alias.tsx"),
       );
-      expect(() =>
+      expect(() => {
         createAuditSnapshot({
           root,
           snapshot,
           sourcePaths: [...sourcePaths, "apps/admin/alias.tsx"],
           linkDependencies: false,
-        }),
-      ).toThrow(/symlink/i);
-      expect(() =>
+        });
+      }).toThrow(/symlink/i);
+      expect(() => {
         createAuditSnapshot({
           root,
           snapshot: path.join(root, "output2"),
           sourcePaths: ["../outside.tsx"],
           linkDependencies: false,
-        }),
-      ).toThrow(/path/i);
+        });
+      }).toThrow(/path/i);
     },
   );
 });

@@ -1,4 +1,7 @@
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
+import {
+  isLexicalObject,
+  renderPublicCmsPageContent,
+} from "@asym/lib/cms/public-page-renderer";
 
 import type {
   CallToActionBlockData,
@@ -67,7 +70,11 @@ export function RichTextSection({
   data,
   blockKey,
 }: PublicBlockSectionProps<RichTextBlockData>) {
-  const body = renderPublicCmsPageContent(data.body, blockKey);
+  const content = data.body;
+
+  const body = isLexicalObject(content)
+    ? renderPublicCmsPageContent(content, blockKey)
+    : null;
 
   return (
     <section className="rounded-lg border border-border bg-card p-6">
@@ -91,6 +98,8 @@ export function MediaFeatureSection({
     slot: "feature",
   });
 
+  const hasImage = Boolean(image);
+
   return (
     <section className="flex flex-col gap-6 rounded-lg border border-border bg-card p-6 md:flex-row md:items-center">
       <div className="min-w-0 space-y-3 md:flex-1">
@@ -103,7 +112,7 @@ export function MediaFeatureSection({
           <p className="text-muted-foreground">{data.body}</p>
         ) : null}
       </div>
-      {image ? (
+      {hasImage ? (
         <figure className="space-y-2 md:w-96 md:shrink-0">
           {image}
           {data.mediaCaption ? (

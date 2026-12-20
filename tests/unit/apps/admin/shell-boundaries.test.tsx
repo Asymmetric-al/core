@@ -7,7 +7,10 @@ import RouteError from "../../../../apps/admin/app/(app)/error";
 import RouteNotFound from "../../../../apps/admin/app/(app)/not-found";
 
 const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The boundary must report the original exception while hiding its detail in the alert, without initializing a telemetry transport.
 vi.mock("@sentry/nextjs", () => ({ captureException }));
+
 afterEach(cleanup);
 
 describe("in-shell route recovery", () => {
@@ -15,7 +18,8 @@ describe("in-shell route recovery", () => {
     const error = Object.assign(new Error("private database detail"), {
       digest: "ref-123",
     });
-    const retry = vi.fn();
+
+    const retry = vi.fn<() => void>();
     render(<RouteError error={error} retry={retry} />);
     expect(captureException).toHaveBeenCalledWith(error);
     expect(screen.getByRole("alert").textContent).toContain(

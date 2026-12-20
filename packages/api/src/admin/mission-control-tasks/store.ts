@@ -3,7 +3,6 @@ import {
   mapNeedsAttentionRow,
   RETIRED_NEEDS_ATTENTION_ISSUE_TYPES,
   withoutRetiredNeedsAttention,
-  type NeedsAttentionRow,
 } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -15,6 +14,7 @@ import type {
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
@@ -64,7 +64,7 @@ export async function createMissionControlTaskInSupabase(input: {
     name: "Finance Operations",
   });
 
-  return createMissionControlTask({
+  return await createMissionControlTask({
     tenantId: input.tenantId,
     source: "contribution_operations",
     issueType: input.issueType,
@@ -93,13 +93,18 @@ export async function createMissionControlTaskInSupabase(input: {
           })
           .select("id")
           .single();
+
         if (error || !isRecord(data)) {
           throw new Error(error?.message ?? "Failed to create task.");
         }
+
         return asString(data.id) ?? "";
       },
       insertLinks: async (taskId, records) => {
-        if (records.length === 0) return;
+        if (records.length === 0) {
+          return;
+        }
+
         const { error } = await input.supabaseAdmin
           .from("mission_control_task_links")
           .insert(
@@ -109,10 +114,13 @@ export async function createMissionControlTaskInSupabase(input: {
               record_type: record.type,
               record_id: record.id,
               relationship: record.relationship ?? null,
-              metadata: record.metadata ?? {},
+              metadata: toJsonObject(record.metadata ?? {}),
             })),
           );
-        if (error) throw new Error(error.message);
+
+        if (error) {
+          throw new Error(error.message);
+        }
       },
       appendEvent: async (taskId, event) => {
         const { error } = await input.supabaseAdmin
@@ -121,10 +129,13 @@ export async function createMissionControlTaskInSupabase(input: {
             tenant_id: input.tenantId,
             task_id: taskId,
             actor_profile_id: input.actorProfileId,
-            event_type: String(event.type ?? "created"),
-            details: event,
+            event_type: event.type || "created",
+            details: toJsonObject(event),
           });
-        if (error) throw new Error(error.message);
+
+        if (error) {
+          throw new Error(error.message);
+        }
       },
     },
   });
@@ -156,7 +167,7 @@ export async function listContributionNeedsAttention(input: {
   }
 
   const items = withoutRetiredNeedsAttention(
-    ((data ?? []) as NeedsAttentionRow[]).map(mapNeedsAttentionRow),
+    (data ?? []).map(mapNeedsAttentionRow),
   );
 
   return {

@@ -1,6 +1,7 @@
 import { isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -39,6 +40,7 @@ const SETTLED_DONATION_STATUSES = new Set([
   "succeeded",
   "success",
 ]);
+
 const FAILED_DONATION_STATUSES = new Set(["failed", "canceled", "cancelled"]);
 
 /**
@@ -50,10 +52,23 @@ export function deriveGiftReceiptStatus(input: {
   donationStatus: string;
 }): GiftReceiptStatus {
   const status = input.donationStatus.trim().toLowerCase();
-  if (SETTLED_DONATION_STATUSES.has(status)) return "paid";
-  if (status === "refunded") return "refunded";
-  if (FAILED_DONATION_STATUSES.has(status)) return "failed";
-  if (status === "processing") return "processing";
+
+  if (SETTLED_DONATION_STATUSES.has(status)) {
+    return "paid";
+  }
+
+  if (status === "refunded") {
+    return "refunded";
+  }
+
+  if (FAILED_DONATION_STATUSES.has(status)) {
+    return "failed";
+  }
+
+  if (status === "processing") {
+    return "processing";
+  }
+
   // pending, or anything unrecognized → conservative "pending" (never silently paid).
   return "pending";
 }
@@ -61,22 +76,35 @@ export function deriveGiftReceiptStatus(input: {
 /** Honest donor-facing status language. Delayed rails read as provisional. */
 export function receiptStatusLanguage(status: GiftReceiptStatus): string {
   switch (status) {
-    case "paid":
+    case "paid": {
       return "Payment received in full.";
-    case "processing":
+    }
+
+    case "processing": {
       return "Payment processing — for bank-based methods (e.g. ACH) this receipt is provisional until settlement clears.";
-    case "pending":
+    }
+
+    case "pending": {
       return "Payment pending — this receipt is not yet final.";
-    case "failed":
+    }
+
+    case "failed": {
       return "Payment did not complete — no receipt is due for this gift.";
-    case "refunded":
+    }
+
+    case "refunded": {
       return "This gift was refunded.";
+    }
+
+    default: {
+      return status satisfies never;
+    }
   }
 }
 
 function toReceiptDateStamp(giftDate: string): string {
   // Deterministic YYYYMMDD stamp from an ISO date (YYYY-MM-DD...).
-  return giftDate.slice(0, 10).replace(/-/g, "");
+  return giftDate.slice(0, 10).replaceAll("-", "");
 }
 
 /** Deterministic, human-referenceable receipt number, stable per gift. */
@@ -85,7 +113,8 @@ export function buildReceiptNumber(input: {
   donationId: string;
 }): string {
   const stamp = toReceiptDateStamp(input.giftDate);
-  const suffix = input.donationId.replace(/-/g, "").slice(0, 8).toUpperCase();
+  const suffix = input.donationId.replaceAll("-", "").slice(0, 8).toUpperCase();
+
   return `RCPT-${stamp}-${suffix}`;
 }
 
@@ -196,10 +225,31 @@ interface GiftReceiptRow {
   status: GiftReceiptStatus;
 }
 
-// Intentionally different from the shared `asString`: receipt snapshot fields
-// preserve raw values (length check only, no trim-based emptiness rule).
-function asString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+function isGiftReceiptStatus(value: string): value is GiftReceiptStatus {
+  return (
+    value === "paid" ||
+    value === "processing" ||
+    value === "pending" ||
+    value === "failed" ||
+    value === "refunded"
+  );
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isGiftReceiptRow(value: unknown): value is GiftReceiptRow {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  return (
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.receipt_number) &&
+    isNonEmptyString(value.status) &&
+    isGiftReceiptStatus(value.status)
+  );
 }
 
 export interface RecordGiftReceiptInput extends BuildGiftReceiptInput {
@@ -232,7 +282,7 @@ export async function recordGiftReceipt(
       status: snapshot.status,
       payment_method: snapshot.paymentMethod,
       snapshot_version: snapshot.snapshotVersion,
-      snapshot,
+      snapshot: toJsonObject(snapshot),
       is_test: snapshot.isTest,
     })
     .select("id")
@@ -246,17 +296,19 @@ export async function recordGiftReceipt(
         .eq("tenant_id", snapshot.tenantId)
         .eq("donation_id", snapshot.donationId)
         .maybeSingle();
+
       if (existing.error) {
         throw new Error(existing.error.message);
       }
-      const row = isRecord(existing.data)
-        ? (existing.data as unknown as GiftReceiptRow)
-        : null;
+
+      const row = isGiftReceiptRow(existing.data) ? existing.data : null;
+
       if (!row) {
         throw new Error(
           "Duplicate gift receipt reported but existing row not found.",
         );
       }
+
       return {
         id: row.id,
         receiptNumber: row.receipt_number,
@@ -264,10 +316,15 @@ export async function recordGiftReceipt(
         created: false,
       };
     }
+
     throw new Error(insert.error.message);
   }
 
-  const id = isRecord(insert.data) ? asString(insert.data.id) : null;
+  const id =
+    isRecord(insert.data) && isNonEmptyString(insert.data.id)
+      ? insert.data.id
+      : null;
+
   if (!id) {
     throw new Error("Gift receipt insert returned no id.");
   }

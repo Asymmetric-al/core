@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -8,12 +8,25 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
-import LocationsPage from "../../../../../../apps/admin/app/(app)/mobilize/locations/page-client";
-import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
+import { LocationsWorkspace } from "../../../../../../apps/admin/app/(app)/mobilize/locations/page-client";
+import { LocationForm } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
+import type { LocationEditorProps } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
+import type { Location } from "../../../../../../apps/admin/features/mission-control/locations/hooks/use-locations";
 
-const upsert = vi.fn(async (_location: unknown) => ({}));
+const upsert =
+  vi.fn<React.ComponentProps<typeof LocationForm>["upsertLocation"]>();
+
 const { mapPoint, queryState, refetch, remove } = vi.hoisted(() => ({
   mapPoint: { lng: 12.5, lat: 41.9 },
   queryState: { isLoading: false, isError: false, empty: false },
@@ -21,8 +34,16 @@ const { mapPoint, queryState, refetch, remove } = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+const commonLocation = {
+  tenant_id: "tenant",
+  created_at: null,
+  image_public_id: null,
+  sort_key: null,
+};
+
 const LOCATIONS = [
   {
+    ...commonLocation,
     id: "loc-1",
     title: "Amazon Medical Center",
     summary: "",
@@ -34,6 +55,7 @@ const LOCATIONS = [
     updated_at: "2026-10-01T12:00:00.000Z",
   },
   {
+    ...commonLocation,
     id: "loc-2",
     title: "Nairobi team house",
     summary: "",
@@ -44,48 +66,126 @@ const LOCATIONS = [
     lng: 36.82,
     updated_at: "2026-09-15T12:00:00.000Z",
   },
-];
+] satisfies Location[];
 
-vi.mock("@asym/database/hooks", () => ({
-  useLocations: () => ({
-    data: queryState.empty ? [] : LOCATIONS,
-    ...queryState,
-    refetch,
-  }),
-  useLinkedEntities: () => ({ data: { missionaries: [] } }),
-  useUpsertLocation: () => ({ mutateAsync: upsert, isPending: false }),
-  useDeleteLocation: () => ({ mutateAsync: remove, isPending: false }),
-}));
+function LocationEditor(props: LocationEditorProps) {
+  return (
+    <LocationForm
+      {...props}
+      linkedEntities={{ missionaries: [], projects: [] }}
+      upsertLocation={upsert}
+      isSaving={false}
+    />
+  );
+}
 
-// The real map needs WebGL; the page only needs its click and marker seams.
-vi.mock("@asym/ui/components/primitives/map", () => ({
-  Map: ({
-    children,
-    onClick,
-  }: {
-    children?: React.ReactNode;
-    onClick?: (event: { lngLat: { lng: number; lat: number } }) => void;
-  }) => (
-    <div>
-      <button type="button" onClick={() => onClick?.({ lngLat: mapPoint })}>
-        Simulated map click
-      </button>
-      {children}
-    </div>
-  ),
-  MapControls: () => null,
-  MapMarker: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  MarkerContent: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
+function LocationsPage() {
+  return (
+    <LocationsWorkspace
+      list={{
+        data: queryState.empty ? [] : LOCATIONS,
+        isLoading: queryState.isLoading,
+        isError: queryState.isError,
+        refetch,
+      }}
+      removal={{ mutateAsync: remove, isPending: false }}
+      Editor={LocationEditor}
+    />
+  );
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom has no WebGL2 renderer or worker canvas. Deliver map clicks and mount marker elements through the real Core map.
+vi.mock("maplibre-gl", () => {
+  class MapSurface {
+    readonly container: HTMLElement;
+    readonly control = document.createElement("button");
+    readonly clicks = new Set<(event: { lngLat: typeof mapPoint }) => void>();
+
+    constructor({ container }: { container: HTMLElement }) {
+      this.container = container;
+      this.control.type = "button";
+      this.control.textContent = "Simulated map click";
+      this.control.addEventListener("click", () => {
+        for (const click of this.clicks) {
+          click({ lngLat: mapPoint });
+        }
+      });
+
+      container.append(this.control);
+    }
+
+    loaded() {
+      return true;
+    }
+    getStyle() {
+      return { name: "light" };
+    }
+    getCenter() {
+      return { lng: 0 };
+    }
+    project([lng, lat]: [number, number]) {
+      return { x: lng * 4, y: lat * 4 };
+    }
+    getContainer() {
+      return this.container;
+    }
+    fitBounds = vi.fn();
+    flyTo = vi.fn();
+    on(type: string, handler: (event: { lngLat: typeof mapPoint }) => void) {
+      if (type === "click") {
+        this.clicks.add(handler);
+      }
+    }
+
+    off(type: string, handler: (event: { lngLat: typeof mapPoint }) => void) {
+      if (type === "click") {
+        this.clicks.delete(handler);
+      }
+    }
+
+    remove() {
+      this.control.remove();
+    }
+  }
+
+  function Marker({ element }: { element: HTMLElement }) {
+    return {
+      setLngLat(point: [number, number]) {
+        element.dataset.point = point.join(",");
+
+        return this;
+      },
+      addTo(map: MapSurface) {
+        map.getContainer().append(element);
+
+        return this;
+      },
+      remove() {
+        element.remove();
+      },
+    };
+  }
+
+  return { Map: MapSurface, Marker, getWorkerUrl: () => "offline" };
+});
+
+function ResizeObserverFixture() {
+  return { observe() {}, unobserve() {}, disconnect() {} };
+}
 
 beforeEach(() => {
   Object.assign(mapPoint, { lng: 12.5, lat: 41.9 });
   upsert.mockReset();
-  upsert.mockResolvedValue({});
+  upsert.mockImplementation(async (input) => ({
+    location: {
+      ...commonLocation,
+      ...input,
+      id: input.id ?? "00000000-0000-4000-8000-000000000003",
+      summary: input.summary ?? null,
+      linked_id: input.linked_id ?? null,
+      updated_at: "2026-10-01T12:00:00.000Z",
+    },
+  }));
   remove.mockReset();
   remove.mockResolvedValue(undefined);
   Object.assign(queryState, { isLoading: false, isError: false, empty: false });
@@ -95,14 +195,7 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal("ResizeObserver", ResizeObserverFixture);
 });
 
 afterEach(() => {
@@ -110,7 +203,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("explains unavailable project links and preserves an existing relationship on save", async () => {
+test("explains unavailable project links and preserves an existing relationship on save", async () => {
   render(
     <LocationEditor
       isOpen
@@ -119,7 +212,7 @@ it("explains unavailable project links and preserves an existing relationship on
         type: "project",
         linked_id: "existing-project",
       }}
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   expect(screen.getByText("Project links aren’t available yet")).toBeTruthy();
@@ -137,7 +230,7 @@ it("explains unavailable project links and preserves an existing relationship on
   );
 });
 
-it("offers partner markers and clears an incompatible relationship when changing type", async () => {
+test("offers partner markers and clears an incompatible relationship when changing type", async () => {
   render(
     <LocationEditor
       isOpen
@@ -146,7 +239,7 @@ it("offers partner markers and clears an incompatible relationship when changing
         type: "missionary",
         linked_id: "existing-member",
       }}
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   fireEvent.click(screen.getByRole("combobox", { name: "Marker type" }));
@@ -182,13 +275,14 @@ describe("Locations page", () => {
       screen.getByRole("button", { name: "Simulated map click" }),
     );
     const editor = await screen.findByRole("dialog", { name: "Add location" });
-    expect(
-      (within(editor).getByLabelText("Latitude") as HTMLInputElement).value,
-    ).toBe("10.123457");
-    expect(
-      (within(editor).getByLabelText("Longitude") as HTMLInputElement).value,
-    ).toBe("-169.876543");
+    const lat = within(editor).getByLabelText("Latitude");
+    assert.instanceOf(lat, HTMLInputElement);
+    expect(lat.value).toBe("10.123457");
+    const lng = within(editor).getByLabelText("Longitude");
+    assert.instanceOf(lng, HTMLInputElement);
+    expect(lng.value).toBe("-169.876543");
   });
+
   it("opens the editor straight from Add location, with empty coordinate fields, so no map click is needed", async () => {
     render(<LocationsPage />);
 
@@ -197,8 +291,10 @@ describe("Locations page", () => {
     const editor = await screen.findByRole("dialog", { name: "Add location" });
     const latitude = within(editor).getByLabelText("Latitude");
     const longitude = within(editor).getByLabelText("Longitude");
-    expect((latitude as HTMLInputElement).value).toBe("");
-    expect((longitude as HTMLInputElement).value).toBe("");
+    assert.instanceOf(latitude, HTMLInputElement);
+    expect(latitude.value).toBe("");
+    assert.instanceOf(longitude, HTMLInputElement);
+    expect(longitude.value).toBe("");
   });
 
   it("saves a location typed in by keyboard", async () => {
@@ -221,7 +317,7 @@ describe("Locations page", () => {
       within(editor).getByRole("button", { name: "Save location" }),
     );
 
-    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(upsert).toHaveBeenCalledOnce());
     expect(upsert.mock.calls[0]?.[0]).toMatchObject({
       title: "Lima clinic",
       lat: -12.05,
@@ -243,7 +339,9 @@ describe("Locations page", () => {
       within(editor).getByRole("button", { name: "Save location" }),
     );
 
-    expect(await within(editor).findByText("Enter a latitude.")).toBeTruthy();
+    await expect(
+      within(editor).findByText("Enter a latitude."),
+    ).resolves.toBeTruthy();
     expect(upsert).not.toHaveBeenCalled();
   });
 
@@ -260,12 +358,12 @@ describe("Locations page", () => {
     );
 
     const editor = await screen.findByRole("dialog", { name: "Add location" });
-    expect(
-      (within(editor).getByLabelText("Latitude") as HTMLInputElement).value,
-    ).toBe("41.9");
-    expect(
-      (within(editor).getByLabelText("Longitude") as HTMLInputElement).value,
-    ).toBe("12.5");
+    const lat = within(editor).getByLabelText("Latitude");
+    assert.instanceOf(lat, HTMLInputElement);
+    expect(lat.value).toBe("41.9");
+    const lng = within(editor).getByLabelText("Longitude");
+    assert.instanceOf(lng, HTMLInputElement);
+    expect(lng.value).toBe("12.5");
   });
 
   it("cancels pin placement with Escape", () => {
@@ -311,13 +409,14 @@ describe("Locations list tab", () => {
     const confirm = await screen.findByRole("alertdialog", {
       name: "Delete Nairobi team house?",
     });
+
     expect(
       within(confirm).getByRole("button", { name: "Delete location" }),
     ).toBeTruthy();
   });
 });
 
-it("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
+test("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
   render(<LocationsPage />);
   const list = screen.getByRole("tab", { name: "List" });
   fireEvent.mouseDown(list);
@@ -336,7 +435,7 @@ it("switches from List to Map to place a pin and clears pick mode on List or the
   expect(place.getAttribute("aria-pressed")).toBe("false");
 });
 
-it("shows map loading, a retryable failure and the first-location action", async () => {
+test("shows map loading, a retryable failure and the first-location action", async () => {
   queryState.isLoading = true;
   const { rerender } = render(<LocationsPage />);
   expect(screen.getByRole("status").textContent).toBe("Loading locations…");
@@ -347,20 +446,22 @@ it("shows map loading, a retryable failure and the first-location action", async
     "Locations could not load",
   );
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(refetch).toHaveBeenCalled();
+  expect(refetch).toHaveBeenCalledWith();
   queryState.isError = false;
   queryState.empty = true;
   rerender(<LocationsPage />);
   expect(screen.getByText("No locations yet")).toBeTruthy();
-  fireEvent.click(screen.getAllByRole("button", { name: "Add location" })[1]!);
-  expect(
-    await screen.findByRole("dialog", { name: "Add location" }),
-  ).toBeTruthy();
+  const entry = screen.getAllByRole("button", { name: "Add location" })[1];
+  assert.isDefined(entry);
+  fireEvent.click(entry);
+  await expect(
+    screen.findByRole("dialog", { name: "Add location" }),
+  ).resolves.toBeTruthy();
 });
 
-it("preserves a failed save and lets the same draft retry", async () => {
+test("preserves a failed save and lets the same draft retry", async () => {
   upsert.mockRejectedValueOnce(new Error("Save failed"));
-  const close = vi.fn();
+  const close = vi.fn<() => void>();
   render(
     <LocationEditor
       isOpen
@@ -369,16 +470,16 @@ it("preserves a failed save and lets the same draft retry", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(await screen.findByText("Save failed")).toBeTruthy();
+  await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
   expect(close).not.toHaveBeenCalled();
-  expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
-    "Amazon Medical Center",
-  );
+  const title = screen.getByLabelText("Title");
+  assert.instanceOf(title, HTMLInputElement);
+  expect(title.value).toBe("Amazon Medical Center");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
 });
 
-it("keeps a failed delete confirmation open for retry", async () => {
+test("keeps a failed delete confirmation open for retry", async () => {
   remove.mockRejectedValueOnce(new Error("Delete failed"));
   render(<LocationsPage />);
   fireEvent.mouseDown(screen.getByRole("tab", { name: "List" }));
@@ -393,7 +494,9 @@ it("keeps a failed delete confirmation open for retry", async () => {
   fireEvent.click(
     within(confirm).getByRole("button", { name: "Delete location" }),
   );
-  expect(await within(confirm).findByText("Delete failed")).toBeTruthy();
+  await expect(
+    within(confirm).findByText("Delete failed"),
+  ).resolves.toBeTruthy();
   fireEvent.click(
     within(confirm).getByRole("button", { name: "Delete location" }),
   );

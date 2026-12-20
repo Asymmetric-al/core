@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskRow } from "../../../../packages/missionary/components/tasks/task-row";
 import { TaskTable } from "../../../../packages/missionary/components/tasks/task-table";
@@ -26,6 +26,7 @@ function makeTask(overrides: Partial<Task>): Task {
 }
 
 const anna = makeTask({});
+
 const ben = makeTask({
   id: "task-2",
   title: "Email Ben",
@@ -33,7 +34,7 @@ const ben = makeTask({
   status: "completed",
 });
 
-it("names each task card's actions menu for its own task", async () => {
+test("names each task card's actions menu for its own task", async () => {
   render(
     <>
       {[anna, ben].map((task, index) => (
@@ -41,9 +42,9 @@ it("names each task card's actions menu for its own task", async () => {
           key={task.id}
           task={task}
           index={index}
-          onComplete={vi.fn()}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onComplete={vi.fn<() => void>()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
@@ -52,20 +53,22 @@ it("names each task card's actions menu for its own task", async () => {
   const annaActions = screen.getByRole("button", {
     name: "Actions for Call Anna",
   });
+
   const benActions = screen.getByRole("button", {
     name: "Actions for Email Ben",
   });
+
   expect(annaActions).not.toBe(benActions);
   expect(screen.queryByRole("button", { name: "Task actions" })).toBeNull();
 
   fireEvent.click(benActions);
-  expect(
-    await screen.findByRole("menuitem", { name: "Reopen Task" }),
-  ).toBeTruthy();
+  await expect(
+    screen.findByRole("menuitem", { name: "Reopen Task" }),
+  ).resolves.toBeTruthy();
 });
 
-it("gives a task card's completion checkbox one name in both states", () => {
-  const onComplete = vi.fn();
+test("gives a task card's completion checkbox one name in both states", () => {
+  const onComplete = vi.fn<(id: Task["id"]) => void>();
   render(
     <>
       {[anna, ben].map((task, index) => (
@@ -74,8 +77,8 @@ it("gives a task card's completion checkbox one name in both states", () => {
           task={task}
           index={index}
           onComplete={() => onComplete(task.id)}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
@@ -84,9 +87,11 @@ it("gives a task card's completion checkbox one name in both states", () => {
   const open = screen.getByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   const done = screen.getByRole("checkbox", {
     name: "Mark Email Ben complete",
   });
+
   expect(open.getAttribute("aria-checked")).toBe("false");
   expect(done.getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByRole("checkbox", { name: /^Complete / })).toBeNull();
@@ -95,27 +100,29 @@ it("gives a task card's completion checkbox one name in both states", () => {
   expect(onComplete).toHaveBeenCalledWith("task-2");
 });
 
-it("names each table row's actions menu for its own task", async () => {
-  const onEdit = vi.fn();
+test("names each table row's actions menu for its own task", async () => {
+  const onEdit = vi.fn<() => void>();
   render(
     <TaskTable
       tasks={[anna, ben]}
       selectedTaskIds={[]}
-      onToggleSelection={vi.fn()}
-      onSelectAll={vi.fn()}
-      onTaskClick={vi.fn()}
-      onStatusChange={vi.fn()}
+      onToggleSelection={vi.fn<() => void>()}
+      onSelectAll={vi.fn<() => void>()}
+      onTaskClick={vi.fn<() => void>()}
+      onStatusChange={vi.fn<() => void>()}
       onEdit={onEdit}
-      onDelete={vi.fn()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
 
   const annaActions = screen.getByRole("button", {
     name: "Actions for Call Anna",
   });
+
   const benActions = screen.getByRole("button", {
     name: "Actions for Email Ben",
   });
+
   expect(annaActions).not.toBe(benActions);
   expect(screen.queryByRole("button", { name: "Open actions" })).toBeNull();
 

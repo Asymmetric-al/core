@@ -1,18 +1,18 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  resetFrontConfigLogForTests,
-  signFrontStamp,
-} from "../../../packages/auth/front";
-import {
-  signWebStudioSelection,
-  WEB_STUDIO_TENANT_COOKIE,
-} from "../../../packages/auth/web-studio";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -20,13 +20,15 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 const PAYLOAD_SECRET = "unit-test-name-admission-secret";
 
-let nextId = 0x500;
+let nextId = 0x5_00;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -37,6 +39,7 @@ function row(
     updated_at: "2026-11-25T09:00:00.000000+00:00",
   };
 }
+
 const P_DEV_A = row(TA, "staff", "development");
 const P_FIN_A = row(TA, "staff", "finance");
 const P_DEV_B = row(TB, "staff", "development");
@@ -60,14 +63,7 @@ const state = vi.hoisted(() => ({
   ) => { data: unknown; error: unknown },
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off control compares refreshed cookies with and without a supplied name header for both staff and missionary requests.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -75,7 +71,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -84,31 +80,44 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Switch-off behavior forbids constructing the name lookup client at all, including a client that never sends an RPC.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
-    if (state.offMode)
+    if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
+    }
+
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -117,12 +126,8 @@ vi.mock("@supabase/supabase-js", () => ({
 
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
-const donorModule = await import("../../../apps/donor/proxy");
 
-function home(
-  tenantId: string,
-  overrides: Record<string, unknown> = {},
-): Answer {
+function home(tenantId: string): Answer {
   return {
     data: [
       {
@@ -132,81 +137,29 @@ function home(
         surfaces: ["website", "donor_account", "staff", "missionary"],
         state: "active",
         is_home: true,
-        ...overrides,
       },
     ],
     error: null,
   };
 }
 
-const NAME_ORIGIN = "http://name-a.localhost:25060";
-const NAME_HOST = "name-a.localhost:25060";
 const ADMIN_INTERNAL = "http://localhost:25061";
 const MISSIONARY_INTERNAL = "http://localhost:25062";
 
 let adminKey: string;
-let missionaryKey: string;
 
 function freshKey() {
   return randomBytes(32).toString("hex").slice(0, 32);
-}
-
-type Init = {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-};
-
-async function stamped(
-  app: "admin" | "missionary",
-  path: string,
-  init: Init = {},
-) {
-  const key = app === "admin" ? adminKey : missionaryKey;
-  const stamp = await signFrontStamp(NAME_ORIGIN, `/${app}`, key);
-  const internal = app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
-  const request = new NextRequest(`${internal}/${app}${path}`, {
-    ...init,
-    headers: {
-      host: internal.slice("http://".length),
-      [FRONT_ORIGIN_HEADER]: NAME_ORIGIN,
-      [FRONT_STAMP_HEADER]: stamp,
-      ...init.headers,
-    },
-    nextConfig: { basePath: `/${app}` },
-  });
-  return app === "admin"
-    ? adminModule.proxy(request)
-    : missionaryModule.proxy(request);
-}
-
-function unstamped(app: "admin" | "missionary", path: string, init: Init = {}) {
-  const internal = app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
-  const request = new NextRequest(`${internal}/${app}${path}`, {
-    ...init,
-    nextConfig: { basePath: `/${app}` },
-  });
-  return app === "admin"
-    ? adminModule.proxy(request)
-    : missionaryModule.proxy(request);
 }
 
 function forwarded(response: Response, name: string) {
   return response.headers.get(`x-middleware-request-${name}`);
 }
 
-function expectRefused(response: Response, label: string, status = 404) {
-  expect(response.status, label).toBe(status);
-  expect(response.headers.get("cache-control"), label).toBe("no-store");
-  expect(response.headers.get("set-cookie"), label).toBeNull();
-  expect(response.headers.get("x-middleware-next"), label).toBeNull();
-  expect(response.headers.get("x-middleware-rewrite"), label).toBeNull();
-}
-
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   adminKey = freshKey();
-  missionaryKey = freshKey();
   state.userId = USER;
   state.rows = P;
   state.refreshCookie = true;
@@ -226,90 +179,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function useMissionary() {
-  vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
-  vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
-}
-
-const ADMIN_PATHS: Array<[string, string, Init]> = [
-  ["a page", "/donors", {}],
-  ["an RSC request", "/donors", { headers: { rsc: "1" } }],
-  [
-    "a prefetch",
-    "/donors",
-    { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
-  ],
-  ["an API GET", "/api/admin/funds", {}],
-  [
-    "an API POST",
-    "/api/admin/funds",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: NAME_ORIGIN },
-      body: "{}",
-    },
-  ],
-  [
-    "a server action",
-    "/donors",
-    {
-      method: "POST",
-      headers: { "next-action": "abc123", origin: NAME_ORIGIN },
-    },
-  ],
-  ["/web-studio", "/web-studio", {}],
-  ["/web-studio/api", "/web-studio/api/pages", {}],
-  ["/login", "/login", {}],
-  ["/invite/x", "/invite/x", {}],
-];
-
-const MISSIONARY_PATHS: Array<[string, string, Init]> = [
-  ["a page", "/donors", {}],
-  ["an RSC request", "/donors", { headers: { rsc: "1" } }],
-  [
-    "a prefetch",
-    "/donors",
-    { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
-  ],
-  ["an API GET", "/api/missionary/profile", {}],
-  [
-    "an API POST",
-    "/api/missionary/profile",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: NAME_ORIGIN },
-      body: "{}",
-    },
-  ],
-  [
-    "a server action",
-    "/donors",
-    {
-      method: "POST",
-      headers: { "next-action": "abc123", origin: NAME_ORIGIN },
-    },
-  ],
-  ["/login", "/login", {}],
-  ["/invite/x", "/invite/x", {}],
-];
-
-const REFUSED_NAMES: Array<[string, () => Answer]> = [
-  ["an unknown name", () => ({ data: [], error: null })],
-  ["a name that is not home", () => home(TA, { is_home: false })],
-  [
-    "a home without the surface",
-    () => home(TA, { surfaces: ["website", "donor_account"] }),
-  ],
-];
-
 describe.each([
   ["unset", undefined],
   ["0", "0"],
 ] as const)("off (switch %s): today's behavior, no lookup", (_label, value) => {
   beforeEach(() => {
     state.offMode = true;
-    if (value === undefined) vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
-    else vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
+    if (value === undefined) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+    } else {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    }
+
     vi.stubEnv("CORE_APP_BASE_PATH", "");
   });
 
@@ -342,10 +224,12 @@ describe.each([
         "x-asym-tenant": TA,
         "x-asym-assignment": P_DEV_A.id,
       });
+
       expect(forwarded(response, NAME), path).toBeNull();
       expect(forwarded(response, "x-asym-tenant"), path).toBe(TA);
       expect(forwarded(response, "x-asym-assignment"), path).toBe(P_DEV_A.id);
     }
+
     expect(state.lookupClients).toBe(0);
   });
 
@@ -353,9 +237,11 @@ describe.each([
     const without = await missionaryModule.proxy(
       new NextRequest(`${MISSIONARY_INTERNAL}/`),
     );
+
     const response = await missionaryModule.proxy(
       new NextRequest(`${MISSIONARY_INTERNAL}/`, { headers: { [NAME]: TB } }),
     );
+
     expect(response.headers.get("location")).toBe(
       without.headers.get("location"),
     );
@@ -364,9 +250,9 @@ describe.each([
       without.headers.get("set-cookie"),
     );
     expect(response.status).toBe(307);
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/choose-organization",
-    );
+    const redirect = response.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe("/choose-organization");
     expect(state.lookupClients).toBe(0);
   });
 });

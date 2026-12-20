@@ -1,9 +1,28 @@
 /** #492 done criteria 6, 7, 8, 11: one selected context, threat model, non-disclosure, determinism (spec r1). Owned by Acceptance. */
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 
 const EFF = "effective-capabilities";
+
+function hasArity(value: unknown): value is { length: number } {
+  return typeof value === "function" && Number.isInteger(value.length);
+}
+
+async function loadResolver() {
+  const resolve: unknown = (await H.load(EFF)).resolveEffectiveCapabilities;
+
+  if (!hasArity(resolve)) {
+    throw new TypeError("Missing capability resolver");
+  }
+
+  return {
+    resolve: z.function({ input: z.array(z.unknown()) }).parse(resolve),
+    arity: resolve.length,
+  };
+}
+
 const financeHat = H.assignment("staff", "finance");
 
 describe("#492 criterion 6: multi-hat resolves only the selected context", () => {
@@ -13,20 +32,24 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
   ])(
     "criterion 6: a selected %s assignment resolves to its own %j, nothing of the finance staff the person also holds (D-18, AL-2678 WP5 rest: a missionary holds partners.add)",
     async (role, own) => {
-      const { resolveEffectiveCapabilities: resolve } = await H.load(EFF);
+      const { resolve, arity } = await loadResolver();
       const selected = H.assignment(role, null);
       expect(resolve(H.ctx(selected))).toEqual(own);
       // Smuggled hats (memberships, profileRole, a third argument) never elevate.
       const hats = { memberships: [financeHat], profileRole: "super_admin" };
       const args = [{ ...H.ctx(selected), ...hats }, undefined, hats];
       let out: unknown = own;
+      let refusal: string | undefined;
+
       try {
-        out = Reflect.apply(resolve, undefined, args);
-      } catch (e) {
-        expect(H.CODES).toContain((e as { code?: string }).code);
+        out = resolve(...args);
+      } catch (error) {
+        refusal = z.object({ code: z.string() }).parse(error).code;
       }
+
+      expect([undefined, ...H.CODES]).toContain(refusal);
       expect(out).toEqual(own);
-      expect(resolve.length).toBeLessThanOrEqual(2);
+      expect(arity).toBeLessThanOrEqual(2);
     },
   );
 
@@ -35,39 +58,48 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
     expect((await H.thrown(two)).code).toBe("multiple_assignments");
   });
 
-  it("criterion 6: tsc rejects AuthenticatedContext, a memberships array or profileRole", () => {
-    const head = [
-      'import { resolveEffectiveCapabilities as r } from "./effective-capabilities";',
-      'import type { AuthenticatedContext } from "../context";',
-      "declare const auth: AuthenticatedContext;",
-    ];
-    const cases = {
-      "acc492-auth.ts": "export const a = r(auth);",
-      "acc492-mem.ts":
-        'export const a = r({ tenantId: "t", sources: [], memberships: auth.memberships });',
-      "acc492-role.ts":
-        'export const a = r({ tenantId: "t", sources: [], profileRole: "admin" });',
-      "acc492-ok.ts": 'export const a = r({ tenantId: "t", sources: [] });',
-    };
-    const diags = H.typecheck(
-      Object.fromEntries(
-        Object.entries(cases).map(([f, l]) => [f, [...head, l].join("\n")]),
-      ),
-    );
-    const lines = (f: string) =>
-      diags.filter((d) => d.file.endsWith(f)).map((d) => d.line);
-    for (const f of Object.keys(cases))
-      expect(lines(f), f).toEqual(f.endsWith("ok.ts") ? [] : [4]);
-    expect(
-      diags.filter(H.inCapDir).filter((d) => !d.file.includes("acc492-")),
-    ).toEqual([]);
+  describe.each(H.COMPILERS)("under %s", (_compiler, typecheck) => {
+    it("criterion 6: tsc rejects AuthenticatedContext, a memberships array or profileRole", () => {
+      const head = [
+        'import { resolveEffectiveCapabilities as r } from "./effective-capabilities";',
+        'import type { AuthenticatedContext } from "../context";',
+        "declare const auth: AuthenticatedContext;",
+      ];
+
+      const cases = {
+        "acc492-auth.ts": "export const a = r(auth);",
+        "acc492-mem.ts":
+          'export const a = r({ tenantId: "t", sources: [], memberships: auth.memberships });',
+        "acc492-role.ts":
+          'export const a = r({ tenantId: "t", sources: [], profileRole: "admin" });',
+        "acc492-ok.ts": 'export const a = r({ tenantId: "t", sources: [] });',
+      };
+
+      const diags = typecheck(
+        Object.fromEntries(
+          Object.entries(cases).map(([f, l]) => [f, [...head, l].join("\n")]),
+        ),
+      );
+
+      const lines = (f: string) =>
+        diags.filter((d) => d.file.endsWith(f)).map((d) => d.line);
+
+      for (const f of Object.keys(cases)) {
+        expect(lines(f), f).toEqual(f.endsWith("ok.ts") ? [] : [4]);
+      }
+
+      expect(
+        diags.filter(H.inCapDir).filter((d) => !d.file.includes("acc492-")),
+      ).toEqual([]);
+    });
   });
 });
 
 const [A, N, F] = [H.assignment, H.named, { tenantId: H.T2 }];
 const [off, gone, fin] = [{ isActive: false }, { active: false }, financeHat];
+
 /** code -> label -> context, for forged, foreign, revoked and empty inputs. */
-const BAD: Record<string, Record<string, unknown>> = {
+const BAD = {
   foreign_tenant: {
     "foreign assignment": H.ctx(A("staff", "finance", F)),
     "foreign named grant": H.ctx(N("tenant_admin", F)),
@@ -91,7 +123,7 @@ const BAD: Record<string, Record<string, unknown>> = {
     // Pin (review F1, 6389255491): a non-string staffRole fails closed.
     "array staffRole": H.ctx(A("staff", null, { staffRole: ["finance"] })),
     "boxed staffRole": H.ctx(
-      A("staff", null, { staffRole: Object("finance") }),
+      A("staff", null, { staffRole: new Object("finance") }),
     ),
     "symbol staffRole": H.ctx(
       A("staff", null, { staffRole: Symbol("finance") }),
@@ -107,6 +139,7 @@ const BAD: Record<string, Record<string, unknown>> = {
     "unknown source kind": H.ctx({ ...fin, kind: "hat" }),
   },
 };
+
 const CASES = Object.entries(BAD).flatMap(([code, cases]) =>
   Object.entries(cases).map(([label, c]) => [label, c, code] as const),
 );
@@ -122,19 +155,27 @@ describe("#492 criterion 8: errors disclose only the code", () => {
   SECRETS.push(
     ...H.words("asg- grt- ceo-x9 super_admin finance donor missionary"),
   );
+
   it.each(CASES)("criterion 8: %s", async (_label, c, code) => {
     const err = await H.thrown(c);
     expect(err.message).toBe(code);
     const own = Object.values(err).map(String);
-    for (const v of own) expect([code, err.name]).toContain(v);
-    const surface = `${err.message} ${String(err)} ${JSON.stringify(err)} ${own}`;
-    for (const s of SECRETS) expect(surface, `leaks ${s}`).not.toContain(s);
+
+    for (const v of own) {
+      expect([code, err.name]).toContain(v);
+    }
+
+    const surface = `${err.message} ${String(err)} ${JSON.stringify(err)} ${own.join(",")}`;
+
+    for (const s of SECRETS) {
+      expect(surface, `leaks ${s}`).not.toContain(s);
+    }
   });
 });
 
 describe("#492 criterion 11: determinism", () => {
   it("criterion 11: sorted, de-duplicated, frozen, order-independent and repeatable", async () => {
-    const { resolveEffectiveCapabilities: resolve } = await H.load(EFF);
+    const { resolve } = await loadResolver();
     const subjects = ["staff:finance", "tenant_admin"];
     const sources = subjects.map(H.sourceFor);
     const out = resolve(H.ctx(...sources));
@@ -143,6 +184,11 @@ describe("#492 criterion 11: determinism", () => {
     expect(resolve(H.ctx(...[...sources].reverse()))).toEqual(out);
     expect(resolve(H.ctx(...sources))).toEqual(out);
     expect(Object.isFrozen(out)).toBe(true);
+
+    if (!Array.isArray(out)) {
+      throw new TypeError("Expected a capabilities array");
+    }
+
     expect(() => out.push("admin.crm.manage")).toThrow(TypeError);
   });
 });

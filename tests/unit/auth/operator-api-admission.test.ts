@@ -1,19 +1,22 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { admitOperatorArea } from "../../../packages/auth/operator-area";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   operator: true,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The operator API must distinguish absent identity from a signed-in nonoperator, using controlled caller_is_platform_operator answers without a live role lookup.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -25,8 +28,6 @@ vi.mock("@supabase/ssr", () => ({
         : { data: null, error: { code: "42883", message: "unknown" } },
   }),
 }));
-
-import { admitOperatorArea } from "../../../packages/auth/operator-area";
 
 const OPS = "ops.example.test";
 const ENV = { OPERATIONS_NAMES: OPS };
@@ -40,6 +41,7 @@ function request(
   } = {},
 ) {
   const host = init.host ?? OPS;
+
   return new NextRequest(`https://${host}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
@@ -47,9 +49,13 @@ function request(
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.user = { id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d" };
   state.operator = true;
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -77,13 +83,16 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
         }),
         ENV,
       );
-      expect(response).not.toBeNull();
-      expect(response!.headers.get("x-middleware-next")).toBe("1");
-      expect(response!.headers.get("cache-control")).toContain("no-store");
-      expect(response!.headers.get("referrer-policy")).toBe("no-referrer");
-      const forwarded = [...response!.headers.keys()].filter((name) =>
+
+      assert.isNotNull(response);
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+
+      const forwarded = [...response.headers.keys()].filter((name) =>
         name.startsWith("x-middleware-request-x-asym-"),
       );
+
       expect(forwarded).toEqual([]);
     },
   );
@@ -95,6 +104,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       }),
       ENV,
     );
+
     expect(response?.status).toBe(404);
   });
 
@@ -103,6 +113,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       request("/api/operator/mfa", { host: "admin.ministry.org" }),
       ENV,
     );
+
     expect(response?.status).toBe(404);
   });
 
@@ -111,6 +122,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       request("/11111111-1111-4111-8111-111111111111/api/operator/mfa"),
       ENV,
     );
+
     expect(response?.status).toBe(404);
   });
 
@@ -139,6 +151,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       }),
       ENV,
     );
+
     expect(response?.status).toBe(403);
   });
 
@@ -151,16 +164,17 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
         }),
         ENV,
       );
+
       expect(response?.status, method).toBe(404);
     }
   });
 
   it("leaves every other API path to the rest of the proxy", async () => {
-    expect(
-      await admitOperatorArea(request("/api/operatorx/mfa"), ENV),
-    ).toBeNull();
-    expect(
-      await admitOperatorArea(request("/api/auth/session"), ENV),
-    ).toBeNull();
+    await expect(
+      admitOperatorArea(request("/api/operatorx/mfa"), ENV),
+    ).resolves.toBeNull();
+    await expect(
+      admitOperatorArea(request("/api/auth/session"), ENV),
+    ).resolves.toBeNull();
   });
 });

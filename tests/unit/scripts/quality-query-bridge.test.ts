@@ -6,19 +6,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   invoke,
+  launcherFiles,
   policyFiles,
   removeFixture,
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
 
-const fixtures = join(root, "tests/fixtures/quality/query");
+const fixtures = path.join(root, "tests/fixtures/quality/query");
+
 const oxlintRules = [
   "exhaustive-deps",
   "no-unstable-deps",
@@ -26,6 +29,7 @@ const oxlintRules = [
   "infinite-query-property-order",
   "mutation-property-order",
 ];
+
 const bridgeCases = [
   { file: "imported-void.ts", rule: "no-void-query-fn" },
   { file: "inline-void.ts", rule: "no-void-query-fn" },
@@ -36,19 +40,22 @@ const bridgeCases = [
 ];
 
 let directory: string;
+
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "quality-query-"));
+  directory = mkdtempSync(path.join(tmpdir(), "quality-query-"));
   symlinkSync(
-    join(root, "node_modules"),
-    join(directory, "node_modules"),
+    path.join(root, "node_modules"),
+    path.join(directory, "node_modules"),
     "junction",
   );
+
   // Exercise the public launcher with the full policy, including rules that still have pending repairs.
-  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    copyFileSync(join(root, file), join(directory, file));
+  for (const file of [...policyFiles, ...launcherFiles]) {
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(directory, file));
   }
 });
+
 afterAll(() => removeFixture(tmpdir(), directory));
 
 describe.each(["fail", "clean"])("%s Query controls", (tree) => {
@@ -56,41 +63,51 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
     "exercises the five JS plugin rules through the launcher",
     { timeout },
     () => {
-      const scope = "oxlint-" + tree;
-      mkdirSync(join(directory, scope));
+      const scope = `oxlint-${tree}`;
+      mkdirSync(path.join(directory, scope));
+
       for (const rule of oxlintRules) {
         copyFileSync(
-          join(fixtures, tree, rule + ".ts.txt"),
-          join(directory, scope, rule + ".ts"),
+          path.join(fixtures, tree, `${rule}.ts.txt`),
+          path.join(directory, scope, `${rule}.ts`),
         );
       }
+
       const result = invoke(
         ["--format", "json", scope],
         directory,
-        join(directory, "tooling/quality/lint.mts"),
+        path.join(directory, "tooling/quality/lint.mts"),
       );
+
       expect(result.status, result.output).toBe(tree === "fail" ? 1 : 0);
-      const report: unknown = JSON.parse(result.stdout);
-      const diagnostics =
-        tree === "fail"
-          ? oxlintRules.map((rule) =>
-              expect.objectContaining({
-                filename: expect.stringMatching(
-                  new RegExp(`[/\\\\]${rule}\\.ts$`),
-                ),
-                code: `query(${rule})`,
-                severity: "error",
-              }),
-            )
-          : [];
-      expect(report).toMatchObject({
-        number_of_files: oxlintRules.length,
-        diagnostics: expect.arrayContaining(diagnostics),
-      });
-      expect(report, result.stdout).toHaveProperty(
-        "diagnostics.length",
-        diagnostics.length,
-      );
+
+      const report = z
+        .looseObject({
+          number_of_files: z.number(),
+          diagnostics: z.array(
+            z.looseObject({
+              filename: z.string(),
+              code: z.string(),
+              severity: z.string(),
+            }),
+          ),
+        })
+        .parse(JSON.parse(result.stdout));
+
+      const rules = tree === "fail" ? oxlintRules : [];
+      expect(report.number_of_files).toBe(oxlintRules.length);
+      expect(report.diagnostics, result.stdout).toHaveLength(rules.length);
+
+      for (const rule of rules) {
+        const diagnostic = report.diagnostics.find(
+          (item) => item.code === `query(${rule})`,
+        );
+
+        expect(diagnostic?.severity).toBe("error");
+        expect(diagnostic?.filename).toMatch(
+          new RegExp(`[/\\\\]${rule}\\.ts$`),
+        );
+      }
     },
   );
 
@@ -98,15 +115,15 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
     "exercises the two typed rules from a Query workspace",
     { timeout },
     () => {
-      const workspace = join(directory, "packages", tree);
+      const workspace = path.join(directory, "packages", tree);
       mkdirSync(workspace, { recursive: true });
       symlinkSync(
-        join(root, "packages/database/node_modules"),
-        join(workspace, "node_modules"),
+        path.join(root, "packages/database/node_modules"),
+        path.join(workspace, "node_modules"),
         "junction",
       );
       writeFileSync(
-        join(workspace, "tsconfig.json"),
+        path.join(workspace, "tsconfig.json"),
         JSON.stringify({
           compilerOptions: {
             module: "esnext",
@@ -118,19 +135,21 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
         }),
       );
       copyFileSync(
-        join(fixtures, "loaders.ts.txt"),
-        join(workspace, "loaders.ts"),
+        path.join(fixtures, "loaders.ts.txt"),
+        path.join(workspace, "loaders.ts"),
       );
+
       for (const { file } of bridgeCases) {
         copyFileSync(
-          join(fixtures, tree, file + ".txt"),
-          join(workspace, file),
+          path.join(fixtures, tree, `${file}.txt`),
+          path.join(workspace, file),
         );
       }
+
       const result = invoke(
         [
           "--config",
-          join(root, "tooling/quality/eslint-query.config.mjs"),
+          path.join(root, "tooling/quality/eslint-query.config.mjs"),
           "--no-inline-config",
           "--exit-on-fatal-error",
           "--max-warnings",
@@ -140,32 +159,43 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
           "**/*.{ts,tsx}",
         ],
         workspace,
-        join(root, "node_modules/eslint/bin/eslint.js"),
+        path.join(root, "node_modules/eslint/bin/eslint.js"),
       );
+
       expect(result.status, result.output).toBe(tree === "fail" ? 1 : 0);
-      const report: unknown = JSON.parse(result.stdout);
-      const expected = bridgeCases.map(({ file, rule }) =>
-        expect.objectContaining({
-          filePath: join(workspace, file),
-          messages:
-            tree === "fail"
-              ? [
-                  expect.objectContaining({
-                    ruleId: "@tanstack/query/" + rule,
-                    severity: 2,
-                  }),
-                ]
-              : [],
-        }),
-      );
-      expected.push(
-        expect.objectContaining({
-          filePath: join(workspace, "loaders.ts"),
-          messages: [],
-        }),
-      );
-      expect(report).toHaveLength(expected.length);
-      expect(report).toEqual(expect.arrayContaining(expected));
+
+      const report = z
+        .array(
+          z.looseObject({
+            filePath: z.string(),
+            messages: z.array(
+              z.looseObject({ ruleId: z.string(), severity: z.number() }),
+            ),
+          }),
+        )
+        .parse(JSON.parse(result.stdout));
+
+      expect(report).toHaveLength(bridgeCases.length + 1);
+
+      for (const { file, rule } of bridgeCases) {
+        const entry = report.find(
+          (item) => item.filePath === path.join(workspace, file),
+        );
+
+        const expected =
+          tree === "fail"
+            ? [{ ruleId: `@tanstack/query/${rule}`, severity: 2 }]
+            : [];
+
+        expect(entry?.messages).toHaveLength(expected.length);
+        expect(entry?.messages).toMatchObject(expected);
+      }
+
+      expect(
+        report.find(
+          (item) => item.filePath === path.join(workspace, "loaders.ts"),
+        )?.messages,
+      ).toEqual([]);
     },
   );
 });

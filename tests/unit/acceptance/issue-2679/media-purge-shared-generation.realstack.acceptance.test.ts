@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => {
     expect(ADMIN_URL).not.toBe("");
@@ -38,14 +43,16 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2679 clause 1099: the delayed purge keeps a storage generation another asset of the organization still holds under the same hash, and claims it once every holder is deleted and due (real stack, the purge commands called as service_role)",
   { timeout: 120_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const inTransaction = async (body: (tenant: string) => Promise<void>) => {
       const tenant = randomUUID();
       await db.query("begin");
+
       try {
         await db.query(
           `insert into public.tenants (id, name, slug, status)
@@ -64,12 +71,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const asService = async <T>(sql: string, params: unknown[] = []) => {
       await db.query("savepoint service");
+
       try {
         await db.query("set local role service_role");
-        const { rows } = await db.query(sql, params);
+        const { rows } = await db.query<{ res: T }>(sql, params);
         await db.query("reset role");
         await db.query("release savepoint service");
-        return rows[0]!.res as T;
+
+        return readRequiredRow(rows[0]).res;
       } catch (error) {
         await db.query("rollback to savepoint service");
         throw error;
@@ -116,6 +125,7 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ w320: { key: `${stored.masterKey}-w320` } }),
         ],
       );
+
       return id;
     };
 
@@ -131,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const stored = (tenant: string, hash = randomHash()): Stored => {
       const generation = randomUUID();
+
       return {
         hash,
         generation,
@@ -145,11 +156,11 @@ describe.skipIf(!ADMIN_URL)(
             where tenant_id = $1 and content_hash = $2 and generation = $3`,
           [tenant, of.hash, of.generation],
         )
-      ).rows.map((row) => row.state as string);
+      ).rows.map((row) => readText(readColumn(row, "state")));
 
     const claimRowsFor = async (tenant: string, of: Stored) =>
       (
-        await db.query(
+        await db.query<{ storage_keys: string[] }>(
           `select c.storage_keys from public.media_purge_claims as c
              join public.media_storage_generations as g on g.id = c.generation_id
             where c.tenant_id = $1 and g.content_hash = $2 and g.generation = $3`,
@@ -189,8 +200,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(first.claims.map((c) => c.storage_keys)).toEqual([
             [otherGeneration.masterKey, `${otherGeneration.masterKey}-w320`],
           ]);
-          expect(await generationState(tenant, shared)).toEqual(["active"]);
-          expect(await claimRowsFor(tenant, shared)).toEqual([]);
+          await expect(generationState(tenant, shared)).resolves.toEqual([
+            "active",
+          ]);
+          await expect(claimRowsFor(tenant, shared)).resolves.toEqual([]);
 
           await deleteAndMakeDue(holder);
           const second = await claim(token, tenant);
@@ -201,8 +214,10 @@ describe.skipIf(!ADMIN_URL)(
             deleted_count: 2,
             declared_failed_count: 0,
           });
-          expect(await generationState(tenant, shared)).toEqual(["claimed"]);
-          expect(await claimRowsFor(tenant, shared)).toHaveLength(1);
+          await expect(generationState(tenant, shared)).resolves.toEqual([
+            "claimed",
+          ]);
+          await expect(claimRowsFor(tenant, shared)).resolves.toHaveLength(1);
         }),
     );
   },

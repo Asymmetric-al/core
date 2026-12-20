@@ -6,43 +6,32 @@ import {
 } from "@asym/api/eve/sandbox";
 import { defineTool } from "eve/tools";
 import { writeFile } from "eve/tools/defaults";
+import { z } from "zod";
 
 import { resolveSandboxClientContext } from "../../src/session-client-registry";
 
-interface WriteFileInput {
-  content: string;
-  filePath: string;
-}
-
-function parseWriteFileInput(input: unknown): WriteFileInput | null {
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    "content" in input &&
-    typeof input.content === "string" &&
-    "filePath" in input &&
-    typeof input.filePath === "string"
-  ) {
-    return { content: input.content, filePath: input.filePath };
-  }
-  return null;
-}
+const writeFileInput = z.object({ content: z.string(), filePath: z.string() });
 
 export function createEveWriteFileTool(
-  executeWriteFile: typeof writeFile.execute = writeFile.execute,
+  executeWriteFile: typeof writeFile.execute = (toolInput, ctx) =>
+    writeFile.execute(toolInput, ctx),
 ) {
   return defineTool({
     ...writeFile,
     approval({ toolInput }) {
-      const input = parseWriteFileInput(toolInput);
-      if (!input) {
+      const parsed = writeFileInput.safeParse(toolInput);
+
+      if (!parsed.success) {
         return { type: "denied", reason: "Invalid sandbox file input." };
       }
+
+      const input = parsed.data;
 
       const scan = scanEveSandboxWrite({
         content: input.content,
         path: input.filePath,
       });
+
       if (hasBlockingSandboxFinding(scan)) {
         return {
           type: "denied",
@@ -50,18 +39,23 @@ export function createEveWriteFileTool(
             "Secrets, environment files, keys, and production dumps may not enter the sandbox.",
         };
       }
+
       return scan.requiresApproval ? "user-approval" : "not-applicable";
     },
     async execute(rawInput, ctx) {
-      const input = parseWriteFileInput(rawInput);
-      if (!input) {
+      const parsed = writeFileInput.safeParse(rawInput);
+
+      if (!parsed.success) {
         throw new Error("Invalid sandbox file input.");
       }
+
+      const input = parsed.data;
 
       const scan = scanEveSandboxWrite({
         content: input.content,
         path: input.filePath,
       });
+
       if (hasBlockingSandboxFinding(scan)) {
         throw new Error(
           "Sandbox paused: forbidden sensitive material detected.",
@@ -73,17 +67,21 @@ export function createEveWriteFileTool(
         rootSessionId: ctx.session.parent?.rootSessionId,
         sessionId: ctx.session.id,
       });
+
       // Writes are authorized by the write decision, not the egress decision: a
       // file write touches only /workspace and cannot exfiltrate on its own.
       const decision = await resolveEveSandboxWriteDecision(clientCtx);
+
       if (!decision.allowed) {
         throw new Error(`Sandbox paused: ${decision.reason}.`);
       }
 
       const runId = crypto.randomUUID();
+
       const findings = scan.findings.map(
         (finding) => `${finding.kind}:${finding.rule}`,
       );
+
       const auditStarted = await recordEveSandboxAction({
         ...clientCtx,
         action: "write_file",
@@ -94,6 +92,7 @@ export function createEveWriteFileTool(
         sessionId: ctx.session.id,
         target: input.filePath,
       });
+
       if (!auditStarted) {
         throw new Error("Sandbox paused: file audit is unavailable.");
       }
@@ -110,6 +109,7 @@ export function createEveWriteFileTool(
           sessionId: ctx.session.id,
           target: input.filePath,
         });
+
         return output;
       } catch (error) {
         await recordEveSandboxAction({

@@ -2,22 +2,24 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { z } from "zod";
+
 import { describe, expect, it } from "vitest";
 
-interface LocaleFormatProbeTexts {
-  dateOnly: string;
-  hydrated: string;
-  instantDate: string;
-  instantDateTime: string;
-  timeAgo: string;
-  timeAgoDateOnly: string;
-}
+const probeTexts = z.looseObject({
+  dateOnly: z.string(),
+  hydrated: z.string(),
+  instantDate: z.string(),
+  instantDateTime: z.string(),
+  timeAgo: z.string(),
+  timeAgoDateOnly: z.string(),
+});
 
 const workerPath = fileURLToPath(
-  new URL("./locale-format-cross-tz-worker.ts", import.meta.url),
+  new URL("locale-format-cross-tz-worker.ts", import.meta.url),
 );
 
-const UTC_SSR_TEXTS: LocaleFormatProbeTexts = {
+const UTC_SSR_TEXTS: z.infer<typeof probeTexts> = {
   dateOnly: "1/5/2026",
   hydrated: "false",
   instantDate: "1/6/2026",
@@ -26,7 +28,7 @@ const UTC_SSR_TEXTS: LocaleFormatProbeTexts = {
   timeAgoDateOnly: "Jan 5",
 };
 
-const LA_AFTER_HYDRATE: LocaleFormatProbeTexts = {
+const LA_AFTER_HYDRATE: z.infer<typeof probeTexts> = {
   dateOnly: "1/5/2026",
   hydrated: "true",
   instantDate: "1/5/2026",
@@ -35,33 +37,39 @@ const LA_AFTER_HYDRATE: LocaleFormatProbeTexts = {
   timeAgoDateOnly: "Jan 5",
 };
 
-interface SsrReport {
-  html: string;
-  resolvedTimeZone: string;
-  texts: LocaleFormatProbeTexts;
-  tz: string;
-}
+const ssrReport = z.object({
+  html: z.string(),
+  resolvedTimeZone: z.string(),
+  texts: probeTexts,
+  tz: z.string(),
+});
 
-interface HydrateReport {
-  afterTexts: LocaleFormatProbeTexts;
-  initialTexts: LocaleFormatProbeTexts;
-  recoverableErrors: string[];
-  resolvedTimeZone: string;
-  tz: string;
-}
+const hydrateReport = z.object({
+  afterTexts: probeTexts,
+  initialTexts: probeTexts,
+  recoverableErrors: z.array(z.string()),
+  resolvedTimeZone: z.string(),
+  tz: z.string(),
+});
 
-function parseJsonLine<T>(stdout: string, stderr: string, label: string): T {
+function parseJsonLine<T>(
+  schema: z.ZodType<T>,
+  stdout: string,
+  stderr: string,
+  label: string,
+): T {
   const line = stdout
     .trim()
     .split("\n")
-    .filter((entry) => entry.startsWith("{"))
-    .at(-1);
+    .findLast((entry) => entry.startsWith("{"));
+
   if (!line) {
     throw new Error(
       `${label} produced no JSON\nstdout:\n${stdout}\nstderr:\n${stderr}`,
     );
   }
-  return JSON.parse(line) as T;
+
+  return schema.parse(JSON.parse(line));
 }
 
 const repoRoot = path.join(
@@ -72,11 +80,11 @@ const repoRoot = path.join(
 function runWorker(
   tz: string,
   args: string[],
-  extraEnv: NodeJS.ProcessEnv = {},
+  extraEnv: Partial<NodeJS.ProcessEnv> = {},
 ) {
   const result = spawnSync("bun", [workerPath, ...args], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: {
       ...process.env,
       ...extraEnv,
@@ -94,19 +102,21 @@ function runWorker(
   return result;
 }
 
-interface VisitorReport {
-  dateOnly: string;
-  dateOnlyExplicitLa: string;
-  instantDate: string;
-  instantDateTime: string;
-  instantTime: string;
-  resolvedTimeZone: string;
-}
+const visitorReport = z.object({
+  dateOnly: z.string(),
+  dateOnlyExplicitLa: z.string(),
+  instantDate: z.string(),
+  instantDateTime: z.string(),
+  instantTime: z.string(),
+  resolvedTimeZone: z.string(),
+});
 
 describe("date-only and visitor-instant formatters", () => {
   it("keeps YYYY-MM-DD on the calendar day while instants follow America/Los_Angeles", () => {
     const result = runWorker("UTC", ["--mode=visitor"]);
-    const report = parseJsonLine<VisitorReport>(
+
+    const report = parseJsonLine(
+      visitorReport,
       result.stdout,
       result.stderr,
       "visitor formatters",
@@ -123,7 +133,9 @@ describe("date-only and visitor-instant formatters", () => {
 describe("UTC SSR / America/Los_Angeles hydrate", () => {
   it("renders a UTC-stable snapshot even when the SSR host is Pacific", () => {
     const result = runWorker("America/Los_Angeles", ["--mode=ssr"]);
-    const report = parseJsonLine<SsrReport>(
+
+    const report = parseJsonLine(
+      ssrReport,
       result.stdout,
       result.stderr,
       "LA SSR",
@@ -135,7 +147,9 @@ describe("UTC SSR / America/Los_Angeles hydrate", () => {
 
   it("hydrates UTC markup in America/Los_Angeles without mismatch, then uses visitor instants", () => {
     const ssrResult = runWorker("UTC", ["--mode=ssr"]);
-    const ssr = parseJsonLine<SsrReport>(
+
+    const ssr = parseJsonLine(
+      ssrReport,
       ssrResult.stdout,
       ssrResult.stderr,
       "UTC SSR",
@@ -147,7 +161,9 @@ describe("UTC SSR / America/Los_Angeles hydrate", () => {
     const hydrateResult = runWorker("America/Los_Angeles", ["--mode=hydrate"], {
       LOCALE_FORMAT_SSR_HTML: ssr.html,
     });
-    const hydrate = parseJsonLine<HydrateReport>(
+
+    const hydrate = parseJsonLine(
+      hydrateReport,
       hydrateResult.stdout,
       hydrateResult.stderr,
       "LA hydrate",

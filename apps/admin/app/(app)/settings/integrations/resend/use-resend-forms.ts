@@ -3,8 +3,10 @@ import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import {
   connectResendSchema,
   testResendEmailSchema,
-  type ResendConnectFormValues,
-  type ResendTestEmailValues,
+} from "./resend-form-schema";
+import type {
+  ResendConnectFormValues,
+  ResendTestEmailValues,
 } from "./resend-form-schema";
 
 interface UseResendConnectFormOptions {
@@ -49,4 +51,5 @@ export function useResendTestForm({ onSubmit }: UseResendTestFormOptions) {
 }
 
 export type ResendConnectFormApi = ReturnType<typeof useResendConnectForm>;
+
 export type ResendTestFormApi = ReturnType<typeof useResendTestForm>;

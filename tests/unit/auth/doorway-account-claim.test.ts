@@ -1,76 +1,63 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
-  open: vi.fn(),
-  confirm: vi.fn(),
-  consume: vi.fn(),
-  advance: vi.fn(),
-  answer: vi.fn(),
-  user: { current: null as { id: string; email: string } | null },
-  order: [] as string[],
-  calls: [] as Array<{
-    name: string;
-    args: Record<string, unknown>;
-    headers: Record<string, string>;
-  }>,
-}));
-
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string) => {
-      h.jar.set(name, value);
-    },
-  }),
-}));
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: h.user.current }, error: null }),
-    },
-    rpc: (name: string, args: Record<string, unknown>) => {
-      const call = { name, args, headers: {} as Record<string, string> };
-      h.calls.push(call);
-      return {
-        setHeader(header: string, value: string) {
-          call.headers[header] = value;
-          h.order.push(name);
-          return Promise.resolve(h.answer(name, args));
-        },
-        then(
-          resolve: (value: unknown) => unknown,
-          reject: (reason: unknown) => unknown,
-        ) {
-          h.order.push(name);
-          return Promise.resolve(h.answer(name, args)).then(resolve, reject);
-        },
-      };
-    },
-  }),
-}));
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  openProtectedLanding: h.open,
-  confirmProtectedLanding: h.confirm,
-  consumeProtectedLanding: h.consume,
-  advanceLoginLinkEpoch: h.advance,
-}));
-
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import {
+  assert,
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import {
+  landingDigest,
   newLandingId,
   sealWithLanding,
 } from "../../../packages/api/src/auth/link-seal";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-links-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://links.example.test");
+});
+
+const h = {
+  open: vi.fn<() => Promise<ReturnType<typeof opening> | { status: string }>>(),
+  confirm:
+    vi.fn<(key: unknown, kind: string, userId: string) => Promise<boolean>>(),
+  consume:
+    vi.fn<(key: unknown, kind: string, userId: string) => Promise<boolean>>(),
+  advance: vi.fn(),
+  answer:
+    vi.fn<(name: string, args: unknown) => { data: unknown; error: unknown }>(),
+  user: { current: null as { id: string; email: string } | null },
+  order: [] as string[],
+  calls: [] as {
+    name: string;
+    args: unknown;
+    headers: Record<string, string>;
+  }[],
+};
+
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+
 const USER = {
   id: "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
   email: "giver@example.test",
 };
+
 const SOMEONE = {
   id: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
   email: "else@example.test",
 };
+
 const TOKEN = "t".repeat(43);
 const SELECTOR = "s".repeat(43);
 const LANDING = newLandingId();
@@ -106,37 +93,218 @@ const opening = (awaitsConfirmation = false) => ({
 });
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields);
-const producer = () => doorwayProducer("account_claim")!;
+
+function producer() {
+  const result = doorwayProducer("account_claim");
+  assert.isDefined(result);
+
+  return result;
+}
+
 const clearsLanding = (response: Response) =>
   response.headers
     .getSetCookie()
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
+  }),
+).toString("base64url");
+
+aroundEach(async (runTest) => {
+  const request = new NextRequest("https://donor.example.test/", {
+    headers: {
+      host: "donor.example.test",
+      cookie: `__Host-sb-example-auth-token=base64-${session}`,
+    },
+  });
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: "/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: () => {},
+      onAfterTaskError: undefined,
+    },
+  });
+
+  await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, runTest),
+  );
+});
+
+const unexpected: string[] = [];
+
+const landing = z.strictObject({
+  p_selector: z.literal(SELECTOR),
+  p_surface: z.literal("donor_account"),
+  p_landing_digest: z.literal(`\\x${landingDigest(LANDING).toString("hex")}`),
+  p_name_generation: z.literal(0),
+  p_kind: z.literal("account_claim"),
+});
+
+const recipient = landing.extend({ p_recipient_user_id: z.literal(USER.id) });
+const epoch = z.strictObject({ p_user_id: z.literal(USER.id) });
+const RPC = "POST https://links.example.test/rest/v1/rpc/";
+
+async function linkResponse(endpoint: string, args: unknown) {
+  if (
+    endpoint === `${RPC}open_protected_landing` &&
+    landing.safeParse(args).success
+  ) {
+    const opened = await h.open();
+
+    return "sealed" in opened
+      ? Response.json({
+          status: opened.status,
+          recipient_user_id: opened.recipientUserId,
+          sealed_credential: opened.sealed.toString("base64"),
+          awaits_confirmation: opened.awaitsConfirmation,
+        })
+      : Response.json(opened);
+  }
+
+  const advanced = epoch.safeParse(args);
+
+  if (endpoint === `${RPC}advance_login_link_epoch` && advanced.success) {
+    await h.advance(advanced.data.p_user_id);
+
+    return Response.json(true);
+  }
+
+  const parsed = recipient.safeParse(args);
+
+  if (parsed.success) {
+    const { p_kind: kind, p_recipient_user_id: userId, ...key } = parsed.data;
+
+    if (endpoint === `${RPC}confirm_protected_landing`) {
+      try {
+        const confirmed = await h.confirm(key, kind, userId);
+
+        return Response.json({ status: confirmed ? "opened" : "refused" });
+      } catch {
+        return Response.json({ message: "Unavailable" }, { status: 500 });
+      }
+    }
+
+    if (endpoint === `${RPC}consume_protected_landing`) {
+      const used = await h.consume(key, kind, userId);
+
+      return Response.json({ status: used ? "landed" : "refused" });
+    }
+  }
+
+  unexpected.push(endpoint);
+  throw new Error("Unexpected landing request");
+}
+
+async function send(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const endpoint = `${request.method} ${request.url}`;
+
+  if (
+    request.headers.get("apikey") === "fixture-links-key" &&
+    request.headers.get("authorization") === "Bearer fixture-links-key" &&
+    endpoint.startsWith(RPC)
+  ) {
+    return await linkResponse(endpoint, await request.json());
+  }
+
+  if (
+    request.headers.get("apikey") === "anon-key" &&
+    request.headers.get("authorization") === "Bearer unit-session"
+  ) {
+    if (endpoint === "GET https://example.supabase.co/auth/v1/user") {
+      return h.user.current
+        ? Response.json(h.user.current)
+        : Response.json({ message: "Signed out" }, { status: 403 });
+    }
+
+    if (
+      endpoint ===
+      "POST https://example.supabase.co/rest/v1/rpc/redeem_account_claim"
+    ) {
+      const name = "redeem_account_claim";
+      const args: unknown = await request.json();
+
+      const headers = Object.fromEntries(
+        [...request.headers].filter(([key]) => key.startsWith("x-asym-")),
+      );
+
+      h.calls.push({ name, args, headers });
+      h.order.push(name);
+      const { data, error } = h.answer(name, args);
+
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 500 });
+    }
+  }
+
+  unexpected.push(endpoint);
+  throw new Error(`Unexpected provider request: ${endpoint}`);
+}
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", send);
+  stubSupabasePublicEnv();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
-  h.jar.clear();
   h.calls.length = 0;
   h.order.length = 0;
-  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.answer])
+
+  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.answer]) {
     fn.mockReset();
+  }
+
   h.user.current = USER;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
     h.order.push("confirm");
+
     return true;
   });
   h.consume.mockImplementation(async () => {
     h.order.push("use");
+
     return true;
   });
   h.advance.mockResolvedValue(true);
-  h.answer.mockImplementation(() => ({
+  h.answer.mockReturnValue({
     data: { status: "linked" },
     error: null,
-  }));
+  });
 });
+
 afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
   vi.unstubAllEnvs();
 });
 
@@ -154,12 +322,14 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
       button: "Add your giving history",
     });
     expect(view.form?.password).toBeUndefined();
+
     for (const someone of [null, SOMEONE]) {
       h.user.current = someone;
       const signIn = await producer().landing(context());
       expect(signIn.form).toBeUndefined();
       expect(signIn.link).toEqual({ href: "/login", label: "Sign in" });
     }
+
     expect(h.calls).toEqual([]);
   });
 
@@ -173,6 +343,7 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
         (await producer().act(context(), form({ step: "claim" }))).status,
       ).toBe(410);
     }
+
     expect(h.calls).toEqual([]);
   });
 
@@ -204,8 +375,12 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   it.each(["expired", "unavailable"])(
     "keeps a committed redemption successful when landing confirmation is %s",
     async (failure) => {
-      if (failure === "expired") h.confirm.mockResolvedValue(false);
-      else h.confirm.mockRejectedValue(new Error("unavailable"));
+      if (failure === "expired") {
+        h.confirm.mockResolvedValue(false);
+      } else {
+        h.confirm.mockRejectedValue(new Error("unavailable"));
+      }
+
       h.consume.mockResolvedValue(false);
       const response = await producer().act(context(), form({ step: "claim" }));
       expect(response.status).toBe(303);
@@ -219,10 +394,10 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   );
 
   it("answers a refused redemption with the neutral refusal, linking nothing and keeping no way home", async () => {
-    h.answer.mockImplementation(() => ({
+    h.answer.mockReturnValue({
       data: { status: "refused" },
       error: null,
-    }));
+    });
     const response = await producer().act(context(), form({ step: "claim" }));
     expect(response.status).toBe(410);
     expect(response.headers.get("location")).toBeNull();
@@ -231,10 +406,10 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   });
 
   it("answers an outage as unavailable and keeps the landing for a retry", async () => {
-    h.answer.mockImplementation(() => ({
+    h.answer.mockReturnValue({
       data: null,
       error: { code: "57014", message: "canceling statement" },
-    }));
+    });
     const response = await producer().act(context(), form({ step: "claim" }));
     expect(response.status).toBe(503);
     expect(clearsLanding(response)).toBe(false);
@@ -248,6 +423,7 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
       expect(response.status).toBe(401);
       expect(clearsLanding(response)).toBe(false);
     }
+
     h.user.current = USER;
     expect(
       (await producer().act(context(), form({ step: "password" }))).status,

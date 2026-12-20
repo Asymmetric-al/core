@@ -11,6 +11,46 @@ import * as React from "react";
 
 import { useSupportFailureRecovery } from "../hooks/use-support-failure-recovery";
 
+function labelForKind(kind: string): string {
+  switch (kind) {
+    case "send-reply": {
+      return "Reply";
+    }
+
+    case "save-draft": {
+      return "Draft save";
+    }
+
+    case "add-note": {
+      return "Internal note";
+    }
+
+    case "assign": {
+      return "Assignment";
+    }
+
+    case "set-status": {
+      return "Status change";
+    }
+
+    case "toggle-label": {
+      return "Label change";
+    }
+
+    case "snooze": {
+      return "Snooze";
+    }
+
+    case "run-macro": {
+      return "Macro";
+    }
+
+    default: {
+      return "Action";
+    }
+  }
+}
+
 /**
  * Inline failure banner above the inbox body for the last failure reported
  * through `useSupportFailureRecovery`, with a retry that calls the record's
@@ -27,12 +67,15 @@ export function SupportFailureBanner({
   const [retrying, setRetrying] = React.useState(false);
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
 
-  if (!failure) return null;
+  if (!failure) {
+    return null;
+  }
 
   // Hand focus on before the banner unmounts, or it drops to the page body.
   // Focus the agent moved elsewhere during a retry stays where it is.
   const close = () => {
     const active = document.activeElement;
+
     if (
       !active ||
       active === document.body ||
@@ -40,19 +83,23 @@ export function SupportFailureBanner({
     ) {
       returnFocus?.();
     }
+
     clear();
   };
 
   const handleRetry = async () => {
     setRetrying(true);
+
     try {
       await failure.retry();
-      close();
     } catch {
-      return;
-    } finally {
       setRetrying(false);
+
+      return;
     }
+
+    setRetrying(false);
+    close();
   };
 
   return (
@@ -69,7 +116,9 @@ export function SupportFailureBanner({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => void handleRetry()}
+            onClick={() => {
+              handleRetry().catch(globalThis.reportError);
+            }}
             disabled={retrying}
             focusableWhenDisabled={retrying}
           >
@@ -91,27 +140,4 @@ export function SupportFailureBanner({
       </AlertDescription>
     </Alert>
   );
-}
-
-function labelForKind(kind: string): string {
-  switch (kind) {
-    case "send-reply":
-      return "Reply";
-    case "save-draft":
-      return "Draft save";
-    case "add-note":
-      return "Internal note";
-    case "assign":
-      return "Assignment";
-    case "set-status":
-      return "Status change";
-    case "toggle-label":
-      return "Label change";
-    case "snooze":
-      return "Snooze";
-    case "run-macro":
-      return "Macro";
-    default:
-      return "Action";
-  }
 }

@@ -3,8 +3,10 @@ import {
   claimEveSessionOwnership,
   createServiceEveSessionIdentity,
   identityFromEveSessionAuthSnapshot,
-  type EveSessionAuthSnapshot,
-  type EveSessionIdentity,
+} from "@asym/api/eve/session-ownership";
+import type {
+  EveSessionAuthSnapshot,
+  EveSessionIdentity,
 } from "@asym/api/eve/session-ownership";
 
 import type { RequestSessionClient } from "@asym/api/shared/request-session-client";
@@ -17,13 +19,18 @@ export function resolveEveSpecialistIdentity(
   snapshot: EveSessionAuthSnapshot | null,
 ): EveSessionIdentity {
   const adminIdentity = identityFromEveSessionAuthSnapshot(snapshot);
-  if (adminIdentity) return adminIdentity;
+
+  if (adminIdentity) {
+    return adminIdentity;
+  }
 
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
+
   const serviceId =
     process.env.EVE_GITHUB_APP_SLUG?.trim() ||
     process.env.GITHUB_APP_SLUG?.trim() ||
     "eve-asymmetric[bot]";
+
   if (
     snapshot?.authenticator !== "github-webhook" ||
     !tenantId ||
@@ -31,6 +38,7 @@ export function resolveEveSpecialistIdentity(
   ) {
     throw new Error("Eve specialist identity could not be verified.");
   }
+
   return createServiceEveSessionIdentity({
     initiatorId: snapshot.principalId,
     initiatorType: "system",

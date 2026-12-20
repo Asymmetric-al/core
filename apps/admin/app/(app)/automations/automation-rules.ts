@@ -2,6 +2,28 @@ import { resolveMissionControlAutomationLifecycle } from "@asym/database/mission
 
 import type { MissionControlAutomationRuleDto } from "@asym/database/hooks";
 
+import { isNumber } from "../_lib/route-guards";
+
+export type AutomationRecentRunsSummary = {
+  summary: string;
+  lastFailure: string | null;
+  failing: boolean;
+};
+
+export type AutomationFailureAttribution = {
+  failingRules: MissionControlAutomationRuleDto[];
+  note: string | null;
+};
+
+const RULE_ACRONYMS = new Map<string, string>([
+  ["api", "API"],
+  ["crm", "CRM"],
+  ["id", "ID"],
+  ["pdf", "PDF"],
+  ["sms", "SMS"],
+  ["url", "URL"],
+]);
+
 export function formatTriggerKind(kind: string): string {
   return kind
     .split("_")
@@ -26,42 +48,21 @@ export function automationRepairNote(
   ) {
     return null;
   }
+
   const where =
     "Rules can't be edited in Mission Control; they are saved through the automations API.";
+
   if (rule.actions.length === 0) {
     return {
       problem: "Marked active but switched off, and it has no actions to run.",
       nextStep: `${where} Whoever set this rule up there needs to add an action to it.`,
     };
   }
+
   return {
     problem: "Marked active but switched off, so it does not run.",
     nextStep: `${where} Whoever set this rule up there needs to save it as paused.`,
   };
-}
-
-export function filterAutomationRules(
-  automationRules: MissionControlAutomationRuleDto[],
-  search: string,
-): MissionControlAutomationRuleDto[] {
-  const normalizedSearch = search.trim().toLowerCase();
-  if (!normalizedSearch) {
-    return automationRules;
-  }
-
-  return automationRules.filter((rule) => {
-    const trigger = formatTriggerKind(rule.trigger.kind).toLowerCase();
-    const displayStatus =
-      resolveMissionControlAutomationLifecycle(rule).displayStatus;
-    const status =
-      `${displayStatus} ${automationStatusLabel(displayStatus)}`.toLowerCase();
-    return (
-      rule.name.toLowerCase().includes(normalizedSearch) ||
-      automationRuleTitle(rule.name).toLowerCase().includes(normalizedSearch) ||
-      trigger.includes(normalizedSearch) ||
-      status.includes(normalizedSearch)
-    );
-  });
 }
 
 /**
@@ -72,26 +73,49 @@ export function automationRuleTitle(name: string): string {
   if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)+$/.test(name) || !name.includes(".")) {
     return name;
   }
-  const [area, ...rest] = name.split(".");
+
+  const [area = "", ...rest] = name.split(".");
+
   const words = (part: string) =>
     part
       .split(/[-_]+/)
       .filter(Boolean)
-      .map((word) => RULE_ACRONYMS[word] ?? word)
+      .map((word) => RULE_ACRONYMS.get(word) ?? word)
       .join(" ");
-  const head = words(area!);
+
+  const head = words(area);
   const tail = rest.map(words).join(" ");
+
   return `${head.charAt(0).toUpperCase()}${head.slice(1)}: ${tail}`;
 }
 
-const RULE_ACRONYMS: Record<string, string> = {
-  api: "API",
-  crm: "CRM",
-  id: "ID",
-  pdf: "PDF",
-  sms: "SMS",
-  url: "URL",
-};
+export function filterAutomationRules(
+  automationRules: MissionControlAutomationRuleDto[],
+  search: string,
+): MissionControlAutomationRuleDto[] {
+  const normalizedSearch = search.trim().toLowerCase();
+
+  if (!normalizedSearch) {
+    return automationRules;
+  }
+
+  return automationRules.filter((rule) => {
+    const trigger = formatTriggerKind(rule.trigger.kind).toLowerCase();
+
+    const displayStatus =
+      resolveMissionControlAutomationLifecycle(rule).displayStatus;
+
+    const status =
+      `${displayStatus} ${automationStatusLabel(displayStatus)}`.toLowerCase();
+
+    return (
+      rule.name.toLowerCase().includes(normalizedSearch) ||
+      automationRuleTitle(rule.name).toLowerCase().includes(normalizedSearch) ||
+      trigger.includes(normalizedSearch) ||
+      status.includes(normalizedSearch)
+    );
+  });
+}
 
 export function automationRunModeLabel(
   runMode: MissionControlAutomationRuleDto["runMode"],
@@ -105,7 +129,10 @@ function countLabel(
   plural: string,
   none = "No",
 ) {
-  if (count === 0) return `${none} ${plural}`;
+  if (count === 0) {
+    return `${none} ${plural}`;
+  }
+
   return count === 1 ? `1 ${singular}` : `${count} ${plural}`;
 }
 
@@ -117,7 +144,9 @@ export function automationStepsLabel(
     "condition",
     "conditions",
   );
+
   const actions = countLabel(rule.actions.length, "action", "actions", "no");
+
   return `${conditions} · ${actions}`;
 }
 
@@ -135,9 +164,7 @@ const lastFailureFormatter = new Intl.DateTimeFormat("en-US", {
 export function automationRuleActivityReported(
   rule: Pick<MissionControlAutomationRuleDto, "runs24h" | "failedRuns24h">,
 ): boolean {
-  return (
-    typeof rule.runs24h === "number" && typeof rule.failedRuns24h === "number"
-  );
+  return isNumber(rule.runs24h) && isNumber(rule.failedRuns24h);
 }
 
 export function automationRecentRuns(
@@ -145,19 +172,23 @@ export function automationRecentRuns(
     MissionControlAutomationRuleDto,
     "runs24h" | "failedRuns24h" | "lastFailureAt"
   >,
-): { summary: string; lastFailure: string | null; failing: boolean } {
+): AutomationRecentRunsSummary {
   if (!automationRuleActivityReported(rule)) {
     return { summary: "Not reported", lastFailure: null, failing: false };
   }
+
   const failed = rule.failedRuns24h ?? 0;
   // A failed run is a run, so the total never reads below the failures.
   const runs = Math.max(rule.runs24h ?? 0, failed);
+
   const lastFailureTime = rule.lastFailureAt
     ? Date.parse(rule.lastFailureAt)
     : Number.NaN;
+
   const lastFailure = Number.isNaN(lastFailureTime)
     ? null
     : `Last failed ${lastFailureFormatter.format(lastFailureTime)}`;
+
   if (failed > 0) {
     return {
       summary: `${failed} of ${runs} ${runs === 1 ? "run" : "runs"} failed`,
@@ -165,6 +196,7 @@ export function automationRecentRuns(
       failing: true,
     };
   }
+
   if (runs > 0) {
     return {
       summary: `${runs} ${runs === 1 ? "run" : "runs"}, none failed`,
@@ -172,6 +204,7 @@ export function automationRecentRuns(
       failing: false,
     };
   }
+
   return { summary: "No runs", lastFailure: null, failing: false };
 }
 
@@ -195,8 +228,9 @@ function countWithVerb(count: number, singular: string, plural: string) {
 export function automationFailureAttribution(
   automationRules: MissionControlAutomationRuleDto[],
   summary: { failedRuns24h: number; failedRunsWithoutRule24h?: number },
-): { failingRules: MissionControlAutomationRuleDto[]; note: string | null } {
+): AutomationFailureAttribution {
   const failingRules = failingAutomationRules(automationRules);
+
   if (!automationRules.every(automationRuleActivityReported)) {
     return {
       failingRules,
@@ -211,24 +245,29 @@ export function automationFailureAttribution(
     (total, rule) => total + (rule.failedRuns24h ?? 0),
     0,
   );
+
   const remainder = Math.max(summary.failedRuns24h - attributed, 0);
-  const withoutRule =
-    typeof summary.failedRunsWithoutRule24h === "number"
-      ? Math.min(summary.failedRunsWithoutRule24h, remainder)
-      : 0;
+
+  const withoutRule = isNumber(summary.failedRunsWithoutRule24h)
+    ? Math.min(summary.failedRunsWithoutRule24h, remainder)
+    : 0;
+
   const unmatched = remainder - withoutRule;
 
   const sentences: string[] = [];
+
   if (withoutRule > 0) {
     sentences.push(
       `${countWithVerb(withoutRule, "isn't", "aren't")} tied to a rule, usually because the rule was deleted.`,
     );
   }
+
   if (unmatched > 0) {
     sentences.push(
       `${countWithVerb(unmatched, "isn't", "aren't")} matched to a rule listed here.`,
     );
   }
+
   return {
     failingRules,
     note: sentences.length > 0 ? sentences.join(" ") : null,

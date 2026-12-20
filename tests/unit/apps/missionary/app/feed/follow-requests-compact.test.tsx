@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import { FollowerRequestsCard } from "../../../../../../apps/missionary/app/feed/feed-follow-requests";
 
@@ -32,16 +32,27 @@ const request = (id: string, name: string): FollowerRequest => ({
 
 function Harness({ initial }: { initial: FollowerRequest[] }) {
   const [requests, setRequests] = useState(initial);
+
   return (
     <FollowerRequestsCard
       pendingRequests={requests}
       isLoadingRequests={false}
       onResolveRequest={(id) => {
         setRequests((prev) => prev.filter((item) => item.id !== id));
+
         return new Promise(() => {});
       }}
     />
   );
+}
+
+function controlledPanel(toggle: HTMLElement) {
+  const id = toggle.getAttribute("aria-controls");
+  assert.isNotNull(id);
+  const panel = document.querySelector(`[id="${id}"]`);
+  assert.isNotNull(panel);
+
+  return panel;
 }
 
 afterEach(cleanup);
@@ -61,16 +72,20 @@ describe("long names", () => {
     render(<Harness initial={[request("r1", LONG_NAME)]} />);
     const name = screen.getByText(LONG_NAME);
     const accept = screen.getByRole("button", { name: `Accept ${LONG_NAME}` });
+
     const decline = screen.getByRole("button", {
       name: `Decline ${LONG_NAME}`,
     });
-    const actions = accept.parentElement!;
+
+    const actions = accept.parentElement;
+    assert.isNotNull(actions);
     expect(decline.parentElement).toBe(actions);
     // Two equal columns on phones, so the buttons line up under the name
     // however long it is.
     expect(actions.className).toMatch(/\bgrid-cols-2\b/);
     // The name and the buttons share one column beside the avatar.
-    const column = actions.parentElement!;
+    const column = actions.parentElement;
+    assert.isNotNull(column);
     expect(column.contains(name)).toBe(true);
     expect(column.className).toMatch(/\bmin-w-0\b/);
     expect(column.className).toMatch(/\bflex-1\b/);
@@ -90,14 +105,14 @@ describe("compact on phones", () => {
     const toggle = within(region).getByRole("button", {
       name: "Review requests",
     });
+
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     // Only phones collapse: wide screens hide the toggle and always show
     // the list in the side column.
     expect(toggle.className).toMatch(/\blg:hidden\b/);
 
-    const panel = document.getElementById(
-      toggle.getAttribute("aria-controls")!,
-    )!;
+    const panel = controlledPanel(toggle);
+
     expect(panel.contains(screen.getByRole("list"))).toBe(true);
     expect(panel.className).toMatch(/(^|\s)hidden(\s|$)/);
     expect(panel.className).toMatch(/\blg:block\b/);
@@ -118,9 +133,9 @@ describe("compact on phones", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.textContent).toContain("Hide");
-    const panel = document.getElementById(
-      toggle.getAttribute("aria-controls")!,
-    )!;
+
+    const panel = controlledPanel(toggle);
+
     expect(panel.className).not.toMatch(/(^|\s)hidden(\s|$)/);
 
     fireEvent.click(screen.getByRole("button", { name: "Hide requests" }));
@@ -172,8 +187,10 @@ describe("compact on phones", () => {
     ).toBeNull();
     // Loading stays one line on phones; the skeleton rows belong to the side
     // column, so the feed below doesn't jump when requests arrive.
-    const busy = document.querySelector('[aria-busy="true"]')!;
-    const panel = busy.closest("[id]")!;
+    const busy = document.querySelector('[aria-busy="true"]');
+    assert.isNotNull(busy);
+    const panel = busy.closest("[id]");
+    assert.isNotNull(panel);
     expect(panel.className).toMatch(/(^|\s)hidden(\s|$)/);
     expect(panel.className).toMatch(/\blg:block\b/);
     cleanup();

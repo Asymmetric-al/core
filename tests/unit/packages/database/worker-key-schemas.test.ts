@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   followSchema,
@@ -6,15 +6,16 @@ import {
 } from "../../../../packages/database/collections/schemas/content";
 import { donorSchema } from "../../../../packages/database/collections/schemas/people";
 
-it("drops the legacy login from a donor projection", () => {
+test("drops the legacy login from a donor projection", () => {
   const donor = donorSchema.partial().parse({
     id: "partner",
     missionary_id: "login",
   });
+
   expect(donor).toEqual({ id: "partner" });
 });
 
-it.each(["worker", null])(
+test.each(["worker", null])(
   "keeps the assignment %s on posts and follows",
   (key) => {
     const row = {
@@ -23,6 +24,7 @@ it.each(["worker", null])(
       ministry_assignment_id: key,
       created_at: "2026-12-12",
     };
+
     const post = postSchema.parse({
       ...row,
       content: "Update",
@@ -33,6 +35,7 @@ it.each(["worker", null])(
       comment_count: 0,
       updated_at: "2026-12-12",
     });
+
     const follow = followSchema.parse({
       ...row,
       donor_id: "partner",
@@ -42,6 +45,7 @@ it.each(["worker", null])(
       notification_frequency: null,
       muted: false,
     });
+
     expect(post).toMatchObject(row);
     expect(follow).toMatchObject(row);
   },

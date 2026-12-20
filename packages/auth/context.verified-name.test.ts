@@ -1,24 +1,42 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import {
+  sessionCookiePolicyForHeaders,
+  sessionSignalOfCookies,
+} from "@asym/database/session-cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createAuthContextReader } from "./context";
+import type { AuthSession, RequestCookieJar } from "./context";
+import { createE2EAuthCookieValue } from "./e2e-auth";
+import type { E2EAuthMembership } from "./e2e-auth";
+import { createRpcAssignmentReader } from "./principal/reader";
+import { createTenantServerReader } from "./tenant-server";
+import type { TenantRequestHeaders } from "./tenant-server";
+
+import type { ActiveAssignment } from "./principal/types";
+import type { Json, MembershipRole, StaffSubrole } from "@asym/database/types";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
+
 const GEN = {
   "x-asym-name-generation": "7",
   "x-asym-scope-generation": "7",
 } as const;
 
-let next = 0x700;
+let next = 0x7_00;
+
 function row(
   tenant: string,
-  role: "donor" | "missionary" | "staff",
-  staffRole: string | null = null,
+  role: MembershipRole,
+  staffRole: StaffSubrole | null = null,
 ) {
   next += 1;
+
   return {
     id: `00000000-0000-4000-8000-${next.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -29,6 +47,7 @@ function row(
     updated_at: "2026-11-25T09:00:00.000000+00:00",
   };
 }
+
 const P_DEV_A = row(TA, "staff", "development");
 const P_FIN_A = row(TA, "staff", "finance");
 const P_DEV_B = row(TB, "staff", "development");
@@ -39,7 +58,7 @@ const R_A = row(TA, "staff", "development");
 const R_B = row(TB, "staff", "development");
 const R = [R_A, R_B];
 
-function asAssignment(r: ReturnType<typeof row>) {
+function asAssignment(r: ReturnType<typeof row>): ActiveAssignment {
   return {
     assignmentId: r.id,
     userId: USER,
@@ -51,90 +70,79 @@ function asAssignment(r: ReturnType<typeof row>) {
   };
 }
 
-const mocks = vi.hoisted(() => ({
+function asMembership(r: ReturnType<typeof row>): E2EAuthMembership {
+  return {
+    id: r.id,
+    tenantId: r.tenant_id,
+    role: r.role,
+    staffRole: r.staff_role,
+    isTenantAdmin: false,
+  };
+}
+
+const mocks = {
   user: null as { id: string } | null,
-  rows: [] as unknown[],
+  rows: [] as Json[],
   rpcCalls: 0,
   headers: new Map<string, string>(),
   headersCalls: 0,
-  bypass: false,
-  bypassRows: [] as unknown[],
-}));
+};
 
-function client() {
+function requestHeaders(): TenantRequestHeaders {
+  mocks.headersCalls += 1;
+
   return {
-    auth: {
-      getUser: async () => ({ data: { user: mocks.user }, error: null }),
-    },
-    from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
-      return {
-        select: () => ({
-          eq: () => ({
-            single: async () => ({ data: { id: "profile-p" }, error: null }),
-          }),
-        }),
-      };
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
-      mocks.rpcCalls += 1;
-      return { data: mocks.rows, error: null };
+    get: (name) => mocks.headers.get(name) ?? null,
+    has: (name) => mocks.headers.has(name),
+  };
+}
+
+async function sessionSignal(): Promise<string | null> {
+  const policy = sessionCookiePolicyForHeaders(requestHeaders());
+
+  return policy ? await sessionSignalOfCookies(policy, []) : null;
+}
+
+function session(): AuthSession {
+  return {
+    getUser: async () => ({ data: { user: mocks.user }, error: null }),
+    readProfile: async () => ({ data: { id: "profile-p" }, error: null }),
+    assignments: createRpcAssignmentReader({
+      rpc: async () => {
+        mocks.rpcCalls += 1;
+
+        return { data: mocks.rows, error: null };
+      },
+    }),
+    readOrganizationNames: async () => {
+      throw new Error("current_user_organizations");
     },
   };
 }
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
+function emptyCookieJar(): RequestCookieJar {
+  return {
     getAll: () => [],
     get: () => undefined,
-    set: vi.fn(),
-  }),
-  headers: async () => {
-    mocks.headersCalls += 1;
-    return {
-      get: (name: string) => mocks.headers.get(name) ?? null,
-      has: (name: string) => mocks.headers.has(name),
-    };
-  },
-}));
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "unit-test-public-key",
-  }),
-}));
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => client(),
-  parseCookieHeader: (header: string) =>
-    header
-      .split(";")
-      .map((pair) => pair.trim())
-      .filter(Boolean)
-      .map((pair) => {
-        const [name, ...value] = pair.split("=");
-        return { name: name!, value: value.join("=") };
-      }),
-}));
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => client(),
-}));
-vi.mock("./e2e-auth", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
-  isE2EAuthBypassEnabled: () => mocks.bypass,
-  assertSupabaseDatasourceAllowedForE2EBypass: () => undefined,
-  getE2EAuthCookieNameForRequest: () => "asym_e2e_auth",
-  getE2EAuthCookieNameForProxyHost: () => "asym_e2e_auth",
-  parseE2EAuthCookieValue: async (value: string | undefined) =>
-    value === "e2e" ? { userId: USER, role: "staff" } : null,
-}));
-vi.mock("./principal/e2e-assignments", () => ({
-  listE2EAuthAssignments: () => mocks.bypassRows,
-}));
+    set: vi.fn<RequestCookieJar["set"]>(),
+  };
+}
 
-import { getAuthContext } from "./context";
-import { readDocumentScope, readServerNameTenantState } from "./tenant-server";
+const { readDocumentScope, readServerNameTenantState } =
+  createTenantServerReader({
+    headers: async () => requestHeaders(),
+    readSessionSignal: sessionSignal,
+  });
+
+const { getAuthContext } = createAuthContextReader({
+  cookies: async () => emptyCookieJar(),
+  headers: async () => requestHeaders(),
+  connection: async () => {
+    await Promise.resolve();
+  },
+  openSession: session,
+  openBearerSession: session,
+});
 
 function apiRequest(headers: Record<string, string>) {
   return new Request("http://localhost/api/x", {
@@ -153,8 +161,6 @@ beforeEach(() => {
   mocks.rpcCalls = 0;
   mocks.headers.clear();
   mocks.headersCalls = 0;
-  mocks.bypass = false;
-  mocks.bypassRows = [];
   on();
 });
 
@@ -182,6 +188,7 @@ describe("on: a claimed organization other than the name's is refused after sign
         apiRequest({ [NAME]: TA, ...GEN, ...input.headers }),
         options,
       );
+
       expect(context.isAuthenticated).toBe(false);
       expect(context.assignmentDenial).toBe("tenant_mismatch");
       expect(context.scopeRefused).toBe(true);
@@ -191,9 +198,11 @@ describe("on: a claimed organization other than the name's is refused after sign
 
   it("gives an anonymous caller the plain refusal", async () => {
     mocks.user = null;
+
     const context = await getAuthContext(
       apiRequest({ [NAME]: TA, "x-asym-tenant": TB }),
     );
+
     expect(context.isAuthenticated).toBe(false);
     expect(context.scopeRefused).toBeFalsy();
   });
@@ -202,6 +211,7 @@ describe("on: a claimed organization other than the name's is refused after sign
 describe("on: the name alone narrows, and proposes nothing (D-18, N2 part 2a: dashboard fixtures carry the name's generation and the claim)", () => {
   it("resolves R in A on name A and in B on name B", async () => {
     mocks.rows = R;
+
     for (const [name, rowId] of [
       [TA, R_A.id],
       [TB, R_B.id],
@@ -209,6 +219,7 @@ describe("on: the name alone narrows, and proposes nothing (D-18, N2 part 2a: da
       const context = await getAuthContext(
         apiRequest({ [NAME]: name, ...GEN }),
       );
+
       expect(context.tenantId).toBe(name);
       expect(context.assignment?.assignmentId).toBe(rowId);
     }
@@ -221,13 +232,17 @@ describe("on: the name alone narrows, and proposes nothing (D-18, N2 part 2a: da
     const ambiguous = await getAuthContext(apiRequest({ [NAME]: TA, ...GEN }));
     expect(ambiguous.assignmentDenial).toBe("ambiguous");
     expect(ambiguous.scopeRefused).toBeFalsy();
+
     const named = await getAuthContext(
       apiRequest({ [NAME]: TA, ...GEN, "x-asym-assignment": P_FIN_A.id }),
     );
+
     expect(named.assignment?.assignmentId).toBe(P_FIN_A.id);
+
     const foreign = await getAuthContext(
       apiRequest({ [NAME]: TA, ...GEN, "x-asym-assignment": P_DEV_B.id }),
     );
+
     expect(foreign.isAuthenticated).toBe(false);
     expect(foreign.assignmentDenial).toBe("tenant_mismatch");
     expect(foreign.scopeRefused).toBe(true);
@@ -242,11 +257,14 @@ describe("on: the name alone narrows, and proposes nothing (D-18, N2 part 2a: da
         "x-asym-role-class": "missionary",
       }),
     );
+
     expect(claim.assignmentDenial).toBe("tenant_mismatch");
     expect(claim.scopeRefused).toBe(true);
+
     const plain = await getAuthContext(
       apiRequest({ [NAME]: TA, ...GEN, "x-asym-role-class": "missionary" }),
     );
+
     expect(plain.assignment?.assignmentId).toBe(P_MISS_A.id);
   });
 
@@ -274,9 +292,11 @@ describe("on: a name header that cannot be trusted fails closed", () => {
       expect(context.assignmentDenial).toBe("no_assignment");
       expect(context.scopeRefused).toBeFalsy();
       expect(mocks.rpcCalls).toBe(0);
+
       for (const [name, value] of Object.entries(headers)) {
         mocks.headers.set(name, value);
       }
+
       mocks.headers.set("x-asym-address-prefix", `/${TA}`);
       await expect(
         readDocumentScope({
@@ -285,7 +305,7 @@ describe("on: a name header that cannot be trusted fails closed", () => {
           tenantId: TA,
           role: "staff",
           memberships: [],
-          assignment: asAssignment(R_A) as never,
+          assignment: asAssignment(R_A),
           profileId: "profile-p",
           isAuthenticated: true,
         }),
@@ -299,9 +319,11 @@ describe("on: a name header that cannot be trusted fails closed", () => {
     "refuses a %s API call on name B when the person's live rows are all in A (B suspended, or the row in B revoked): no_assignment, no scope refusal (D-18, N2 part 2a: the call carries the name's generation and the claim)",
     async (roleClass) => {
       mocks.rows = [P_DEV_A, P_FIN_A, P_MISS_A];
+
       const context = await getAuthContext(
         apiRequest({ [NAME]: TB, ...GEN, "x-asym-role-class": roleClass }),
       );
+
       expect(context.isAuthenticated).toBe(false);
       expect(context.tenantId).toBeNull();
       expect(context.assignmentDenial).toBe("no_assignment");
@@ -312,9 +334,11 @@ describe("on: a name header that cannot be trusted fails closed", () => {
 
   it("refuses the same call with no role class before any row is read, as today", async () => {
     mocks.rows = [P_DEV_A, P_FIN_A, P_MISS_A];
+
     const context = await getAuthContext(
       new Request("http://localhost/api/x", { headers: { [NAME]: TB } }),
     );
+
     expect(context.isAuthenticated).toBe(false);
     expect(context.assignmentDenial).toBe("no_role_class");
     expect(context.scopeRefused).toBeFalsy();
@@ -340,9 +364,11 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name names no organizati
     expect(sole.assignment?.assignmentId).toBe(R_A.id);
     expect(sole.tenantId).toBe(TA);
     mocks.rows = R;
+
     const claimed = await getAuthContext(
       apiRequest({ [NAME]: "core", "x-asym-tenant": TB }),
     );
+
     expect(claimed.assignment?.assignmentId).toBe(R_B.id);
     expect(claimed.tenantId).toBe(TB);
   });
@@ -356,12 +382,21 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name names no organizati
 
   it("still refuses an absent name, and any other value that is not an organization", async () => {
     mocks.rows = [R_A];
+
     for (const value of [null, "Core", "CORE", "localhost"]) {
       const context = await getAuthContext(
         apiRequest(value === null ? {} : { [NAME]: value }),
       );
-      expect(context.isAuthenticated, String(value)).toBe(false);
-      expect(context.assignmentDenial, String(value)).toBe("no_assignment");
+
+      expect({
+        value,
+        isAuthenticated: context.isAuthenticated,
+        assignmentDenial: context.assignmentDenial,
+      }).toEqual({
+        value,
+        isAuthenticated: false,
+        assignmentDenial: "no_assignment",
+      });
     }
   });
 });
@@ -373,16 +408,20 @@ describe("the assistant's routes never read the name", () => {
       on(basePath);
       mocks.rows = R;
       const options = { roleClass: "staff", nameTenant: "ignore" } as const;
+
       const withName = await getAuthContext(
         new Request("http://localhost/eve/v1/x", { headers: { [NAME]: TA } }),
         options,
       );
+
       expect(withName.assignmentDenial).toBe("ambiguous");
       mocks.rows = [R_A];
+
       const absent = await getAuthContext(
         new Request("http://localhost/eve/v1/x"),
         options,
       );
+
       expect(absent.tenantId).toBe(TA);
     },
   );
@@ -395,8 +434,9 @@ describe("the assistant's routes never read the name", () => {
           import.meta.url,
         ),
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(source).toMatch(
       /const EVE_ADMIN_AUTH_OPTIONS = \{\s*roleClass: "staff",\s*nameTenant: "ignore",?\s*\} as const;/,
     );
@@ -404,23 +444,36 @@ describe("the assistant's routes never read the name", () => {
 });
 
 describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashboard fixtures carry the name's generation and the claim)", () => {
+  let bypassCookie = "";
+
   beforeEach(() => {
     mocks.user = null;
-    mocks.bypass = true;
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
   });
+
+  async function bypassAs(rows: readonly ReturnType<typeof row>[]) {
+    bypassCookie = await createE2EAuthCookieValue({
+      userId: USER,
+      role: "staff",
+      tenantId: null,
+      memberships: rows.map(asMembership),
+    });
+  }
 
   function bypassRequest(headers: Record<string, string>) {
     return new Request("http://localhost/api/x", {
-      headers: { cookie: "asym_e2e_auth=e2e", ...headers },
+      headers: { cookie: `asym_e2e_auth=${bypassCookie}`, ...headers },
     });
   }
 
   it("refuses a claim of B on name A, with or without a role class", async () => {
-    mocks.bypassRows = P.map(asAssignment);
+    await bypassAs(P);
+
     const roleClasses: Record<string, string>[] = [
       { "x-asym-role-class": "staff" },
       {},
     ];
+
     for (const roleClass of roleClasses) {
       const context = await getAuthContext(
         bypassRequest({
@@ -430,6 +483,7 @@ describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashb
           ...roleClass,
         }),
       );
+
       expect(context.isAuthenticated).toBe(false);
       expect(context.assignmentDenial).toBe("tenant_mismatch");
       expect(context.scopeRefused).toBe(true);
@@ -437,7 +491,7 @@ describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashb
   });
 
   it("narrows to the name before its single-row pick when there is no role class", async () => {
-    mocks.bypassRows = R.map(asAssignment);
+    await bypassAs(R);
     expect((await getAuthContext(bypassRequest({}))).isAuthenticated).toBe(
       false,
     );
@@ -446,25 +500,29 @@ describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashb
   });
 
   it("never picks the sole row of another organization", async () => {
-    mocks.bypassRows = [R_A].map(asAssignment);
+    await bypassAs([R_A]);
     expect(
       (await getAuthContext(bypassRequest({ [NAME]: TA, ...GEN }))).tenantId,
     ).toBe(TA);
     const foreign = await getAuthContext(bypassRequest({ [NAME]: TB, ...GEN }));
     expect(foreign.isAuthenticated).toBe(false);
     expect(foreign.tenantId).toBeNull();
+
     const staff = await getAuthContext(
       bypassRequest({ [NAME]: TB, ...GEN, "x-asym-role-class": "staff" }),
     );
+
     expect(staff.isAuthenticated).toBe(false);
     expect(staff.tenantId).toBeNull();
   });
 
   it("gives no bypass identity when the name fails closed", async () => {
-    mocks.bypassRows = [R_A].map(asAssignment);
+    await bypassAs([R_A]);
+
     const context = await getAuthContext(
       bypassRequest({ [NAME]: "not-a-uuid" }),
     );
+
     expect(context.isAuthenticated).toBe(false);
     expect(context.userId).toBeNull();
     expect(context.scopeRefused).toBeFalsy();
@@ -483,7 +541,7 @@ describe("on: readDocumentScope compares the name (D-18, N2 part 2a: the page's 
         tenantId: TB,
         role: "staff",
         memberships: [],
-        assignment: asAssignment(R_B) as never,
+        assignment: asAssignment(R_B),
         profileId: "profile-p",
         isAuthenticated: true,
       }),
@@ -498,7 +556,7 @@ describe("on: readDocumentScope compares the name (D-18, N2 part 2a: the page's 
         tenantId: TB,
         role: "staff",
         memberships: [],
-        assignment: asAssignment(R_B) as never,
+        assignment: asAssignment(R_B),
         profileId: "profile-p",
         isAuthenticated: true,
       }),
@@ -531,16 +589,21 @@ describe.each([
       ["an assignment of B", { "x-asym-assignment": "" }],
     ] as const)(
       "getAuthContext(request), %s, answers as without it",
-      async (_label, headers) => {
+      async (_claim, headers) => {
         for (const rows of [P, R, [R_A]]) {
           mocks.rows = rows;
-          const claims: Record<string, string> = { ...headers };
-          if ("x-asym-assignment" in claims)
-            claims["x-asym-assignment"] = P_DEV_B.id;
+
+          const claims =
+            "x-asym-assignment" in headers
+              ? { ...headers, "x-asym-assignment": P_DEV_B.id }
+              : headers;
+
           const without = await getAuthContext(apiRequest(claims));
+
           const withName = await getAuthContext(
             apiRequest({ ...claims, [NAME]: TB }),
           );
+
           expect(withName).toEqual(without);
         }
       },
@@ -558,7 +621,7 @@ describe.each([
       mocks.headers.set("x-asym-address-prefix", `/${TA}`);
       const scope = await readDocumentScope(withName);
       mocks.headers.delete(NAME);
-      expect(await readDocumentScope(without)).toEqual(scope);
+      await expect(readDocumentScope(without)).resolves.toEqual(scope);
     });
   },
 );

@@ -34,41 +34,6 @@ export const metadata: Metadata = {
 
 const DONOR_ALLOWED_ROLES = ["donor"] as const;
 
-export default function DonorDashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col bg-background">
-      {/*
-       * The header and the pages render inside the portal's document scope
-       * (WP2b, AL-2675), as the workspace's chrome renders inside its
-       * `TenantDocument`: the header reads the donor's own data through the
-       * own-API wrapper, and a call made outside the scope would leave with
-       * no tenant or assignment. Both wait for the request's donor
-       * membership behind a skeleton frame, never `null`, and each route's
-       * own `loading.tsx` still streams inside the scoped document.
-       */}
-      <div className="flex min-h-dvh flex-col">
-        <Suspense fallback={<DonorPortalFrameSkeleton />}>
-          <DonorPortalDocument>
-            <DonorPortalHeader />
-            <div className="flex flex-1 flex-col">
-              <main id="main-content" className="flex-1 pt-8 pb-20">
-                <RouteMainViewTransitionBoundary className="container-responsive">
-                  {children}
-                </RouteMainViewTransitionBoundary>
-              </main>
-            </div>
-          </DonorPortalDocument>
-        </Suspense>
-      </div>
-      <DonorPortalFooter />
-    </div>
-  );
-}
-
 /** A quiet footer for signed-in donors: the legal pages and help. */
 function DonorPortalFooter() {
   const links = [
@@ -76,6 +41,7 @@ function DonorPortalFooter() {
     { label: "Terms", href: "/terms" },
     { label: "Help", href: "/help/about" },
   ];
+
   return (
     <footer className="border-t border-border pb-20 md:pb-0">
       <div className="container-responsive flex flex-col gap-2 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
@@ -83,7 +49,10 @@ function DonorPortalFooter() {
         <ul className="flex gap-4">
           {links.map((link) => (
             <li key={link.href}>
-              <Link href={link.href} className="hover:text-foreground">
+              <Link
+                href={link.href}
+                className="inline-flex items-center justify-center hover:text-foreground pointer-coarse:min-w-11"
+              >
                 {link.label}
               </Link>
             </li>
@@ -113,6 +82,7 @@ async function DonorPortalDocument({
   children: React.ReactNode;
 }) {
   const authContext = await getAuthContext(undefined, { roleClass: "donor" });
+
   const authRedirectPath = getProtectedAppRedirectPath(
     authContext,
     "/login?next=/donor-dashboard",
@@ -126,6 +96,7 @@ async function DonorPortalDocument({
   ) {
     redirect(await unassignedDonorRedirect());
   }
+
   if (authRedirectPath) {
     redirect(authRedirectPath);
   }
@@ -135,17 +106,56 @@ async function DonorPortalDocument({
   }
 
   const scope = await readPortalDocumentScope(authContext);
+
   if (!scope) {
     redirect("/no-access");
   }
 
   const linkRedirect = await donorPortalLinkRedirect(scope);
-  if (linkRedirect) redirect(linkRedirect);
+
+  if (linkRedirect) {
+    redirect(linkRedirect);
+  }
 
   return (
     <PortalDocument scope={scope}>
       <StaffIdleLimitFromRequest appName={siteConfig.name} />
       {children}
     </PortalDocument>
+  );
+}
+
+export default function DonorDashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div data-slot="donor-portal" className="flex flex-col bg-background">
+      {/*
+       * The header and the pages render inside the portal's document scope
+       * (WP2b, AL-2675), as the workspace's chrome renders inside its
+       * `TenantDocument`: the header reads the donor's own data through the
+       * own-API wrapper, and a call made outside the scope would leave with
+       * no tenant or assignment. Both wait for the request's donor
+       * membership behind a skeleton frame, never `null`, and each route's
+       * own `loading.tsx` still streams inside the scoped document.
+       */}
+      <div className="flex min-h-dvh flex-col">
+        <Suspense fallback={<DonorPortalFrameSkeleton />}>
+          <DonorPortalDocument>
+            <DonorPortalHeader />
+            <div className="flex flex-1 flex-col">
+              <main id="main-content" className="flex-1 pt-8 pb-20">
+                <RouteMainViewTransitionBoundary className="container-responsive">
+                  {children}
+                </RouteMainViewTransitionBoundary>
+              </main>
+            </div>
+          </DonorPortalDocument>
+        </Suspense>
+      </div>
+      <DonorPortalFooter />
+    </div>
   );
 }

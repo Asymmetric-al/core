@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { motion, useReducedMotion } from "@asym/lib/motion";
 import { transitionStandard } from "@asym/lib/motion-presets";
 import {
@@ -131,7 +132,10 @@ const STATUS_CONFIG: Record<
 };
 
 function getDueDateStatus(dueDate: string | null | undefined) {
-  if (!dueDate) return null;
+  if (!dueDate) {
+    return null;
+  }
+
   const date = makeDisplayDate(dueDate);
   const now = makeDisplayDate();
   now.setHours(0, 0, 0, 0);
@@ -142,24 +146,28 @@ function getDueDateStatus(dueDate: string | null | undefined) {
       color: "bg-destructive/10 text-destructive border-destructive/20",
     };
   }
+
   if (isToday(date)) {
     return {
       label: "Due Today",
       color: "bg-warning/10 text-warning border-warning/20",
     };
   }
+
   if (isTomorrow(date)) {
     return {
       label: "Tomorrow",
       color: "bg-info/10 text-info border-info/20",
     };
   }
+
   if (isThisWeek(date)) {
     return {
       label: format(date, "EEEE"),
       color: "bg-muted text-foreground border-border",
     };
   }
+
   return {
     label: format(date, "MMM d"),
     color: "bg-muted text-foreground border-border",
@@ -167,8 +175,11 @@ function getDueDateStatus(dueDate: string | null | undefined) {
 }
 
 type TaskTypeVisual = (typeof TASK_TYPE_CONFIG)[TaskType];
+
 type TaskPriorityVisual = (typeof PRIORITY_CONFIG)[TaskPriority];
+
 type TaskStatusVisual = (typeof STATUS_CONFIG)[TaskStatus];
+
 type DueDateStatus = ReturnType<typeof getDueDateStatus>;
 
 function TaskRowTypeIcon({
@@ -185,7 +196,7 @@ function TaskRowTypeIcon({
   return (
     <div
       className={cn(
-        "flex size-10 items-center justify-center rounded-xl shrink-0",
+        "flex size-10 items-center justify-center rounded-xl shrink-0 @max-sm/task:size-6",
         isCompleted ? "opacity-50" : "",
         bgColor,
         color,
@@ -194,6 +205,18 @@ function TaskRowTypeIcon({
       <Icon className="size-4" />
     </div>
   );
+}
+
+function priorityBadgeVariant(priority: Task["priority"]) {
+  if (priority === "high") {
+    return "destructive";
+  }
+
+  if (priority === "medium") {
+    return "warning";
+  }
+
+  return "info";
 }
 
 function TaskRowTitle({
@@ -211,7 +234,7 @@ function TaskRowTitle({
         <div className="flex items-center gap-2 flex-wrap">
           <p
             className={cn(
-              "font-semibold text-sm tracking-tight",
+              "font-semibold text-sm tracking-tight wrap-anywhere",
               isCompleted
                 ? "line-through text-muted-foreground"
                 : "text-foreground",
@@ -220,15 +243,7 @@ function TaskRowTitle({
             {task.title}
           </p>
           {task.priority !== "none" && !isCompleted && (
-            <Badge
-              variant={
-                task.priority === "high"
-                  ? "destructive"
-                  : task.priority === "medium"
-                    ? "warning"
-                    : "info"
-              }
-            >
+            <Badge variant={priorityBadgeVariant(task.priority)}>
               {priorityConfig.label}
             </Badge>
           )}
@@ -265,7 +280,7 @@ function TaskRowMeta({
       {task.donor && (
         <Link
           href={`/donors?selected=${task.donor.id}`}
-          className="min-w-0 max-w-full"
+          className="flex min-w-0 max-w-full items-center"
         >
           <div className="flex min-w-0 max-w-full items-center gap-2 px-2 py-1 rounded-full bg-muted border border-border hover:border-border transition-colors cursor-pointer">
             {/* Decorative: the partner's name follows, so the fallback is an
@@ -276,7 +291,7 @@ function TaskRowMeta({
                 <UserRound className="size-3" />
               </AvatarFallback>
             </Avatar>
-            <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+            <span className="min-w-0 text-xs font-medium wrap-anywhere text-muted-foreground">
               {task.donor.name}
             </span>
           </div>
@@ -370,16 +385,22 @@ export function TaskRow({
   index: number;
 }) {
   const reduceMotion = useReducedMotion();
+  const hydrated = useIsHydrated();
+
   const typeConfig: TaskTypeVisual =
     TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
+
   const priorityConfig: TaskPriorityVisual =
     PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.none;
+
   const statusConfig: TaskStatusVisual =
     STATUS_CONFIG[task.status] ?? STATUS_CONFIG.not_started;
+
   // Deferred work is left out of the overdue and due-today counts, so it does
   // not carry those urgency badges either.
   const dueDateStatus =
     task.status === "deferred" ? null : getDueDateStatus(task.due_date);
+
   const isCompleted = task.status === "completed";
   const Icon = typeConfig.icon;
 
@@ -388,7 +409,7 @@ export function TaskRow({
   // existing CSS hover rules and ran on touch tap).
   return (
     <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+      initial={!hydrated || reduceMotion ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -40 }}
       transition={
@@ -397,18 +418,19 @@ export function TaskRow({
           : { ...transitionStandard, delay: Math.min(index, 6) * 0.03 }
       }
       className={cn(
-        "relative group flex items-start gap-3 rounded-xl border p-4",
+        "@container/task relative group flex items-start gap-3 rounded-xl border p-4",
         "transition-shadow duration-[var(--duration-micro)] ease-[var(--ease-out-soft)]",
         isCompleted
           ? "bg-muted/50 border-border"
           : "bg-card border-border hover-lift hover:border-border [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-md",
       )}
     >
-      <div className="mt-1 relative">
+      <div className="relative mt-1">
         {/* One name in both states: the checked state says it is done, so
             unchecking is what reopens the task. */}
         <Checkbox
           aria-label={`Mark ${task.title} complete`}
+          expandTouchTarget
           checked={isCompleted}
           onCheckedChange={() => onComplete("checkbox")}
         />

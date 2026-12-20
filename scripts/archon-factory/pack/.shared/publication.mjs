@@ -127,7 +127,7 @@ const preflightStages = (output) =>
 export async function publishCandidate(
   round,
   { branch, candidate },
-  { execute } = {},
+  { execute, checkStorage = checkFactoryStorage, run = runInIssueRepo } = {},
 ) {
   if (
     !publicationTarget(branch, {
@@ -144,7 +144,7 @@ export async function publishCandidate(
         recovery: "Inspect the work item's branch, then retry the issue",
       },
     };
-  const storageBeforeChecks = await checkFactoryStorage({
+  const storageBeforeChecks = await checkStorage({
     ...round,
     operation: "publish",
   });
@@ -163,7 +163,7 @@ export async function publishCandidate(
     };
   }
   const runPrePush = () =>
-    runInIssueRepo(
+    run(
       round,
       {
         command: hookedGit(round.where.repo, [
@@ -242,7 +242,7 @@ export async function publishCandidate(
         recovery: "Inspect the pre-push receipt, then retry the issue",
       },
     };
-  const storageBeforePush = await checkFactoryStorage({
+  const storageBeforePush = await checkStorage({
     ...round,
     operation: "publish",
   });

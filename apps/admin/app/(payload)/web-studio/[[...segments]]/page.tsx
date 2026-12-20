@@ -1,5 +1,8 @@
 import config from "@payload-config";
-import { RootPage, generatePageMetadata } from "@payloadcms/next/views";
+import {
+  RootPage as renderRootPage,
+  generatePageMetadata,
+} from "@payloadcms/next/views";
 import { connection } from "next/server";
 
 import { importMap } from "../importMap";
@@ -26,7 +29,8 @@ export const generateMetadata = async ({
   searchParams,
 }: Args): Promise<Metadata> => {
   await connection();
-  return generatePageMetadata({ config, params, searchParams });
+
+  return await generatePageMetadata({ config, params, searchParams });
 };
 
 const Page = async ({ params, searchParams }: Args) => {
@@ -37,12 +41,14 @@ const Page = async ({ params, searchParams }: Args) => {
   const { segments } = await params;
   // Next passes no segments at Web Studio's home.
   const path = Array.isArray(segments) ? segments : [];
+
   const access = await requireWebStudioAccess(
     ["/web-studio", ...path.map(encodeURIComponent)].join("/"),
   );
+
   return (
     <WebStudioPageScope scope={access.scope}>
-      {await RootPage({ config, importMap, params, searchParams })}
+      {await renderRootPage({ config, importMap, params, searchParams })}
     </WebStudioPageScope>
   );
 };

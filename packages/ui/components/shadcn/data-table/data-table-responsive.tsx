@@ -3,10 +3,8 @@
 import * as React from "react";
 
 import { DataTableResponsiveInner } from "./data-table-responsive-inner";
-import {
-  EMPTY_RESPONSIVE_INITIAL_STATE,
-  type DataTableResponsiveProps,
-} from "./data-table-responsive-types";
+import { EMPTY_RESPONSIVE_INITIAL_STATE } from "./data-table-responsive-types";
+import type { DataTableResponsiveProps } from "./data-table-responsive-types";
 import {
   useDataTableStateCore,
   useDataTableStateWithUrl,
@@ -15,17 +13,17 @@ import {
 import type { RowData } from "./tanstack";
 import type { DataTableUrlStateConfig } from "./types";
 
-type DataTableResponsiveBodyProps<TData extends RowData, TValue> = Omit<
-  DataTableResponsiveProps<TData, TValue>,
+type DataTableResponsiveBodyProps<TData extends RowData> = Omit<
+  DataTableResponsiveProps<TData>,
   "urlState"
 >;
 
-function DataTableResponsiveBody<TData extends RowData, TValue>({
+function DataTableResponsiveBody<TData extends RowData>({
   ...props
-}: DataTableResponsiveBodyProps<TData, TValue>) {
+}: DataTableResponsiveBodyProps<TData>) {
   const tableState = useDataTableStateCore({
     initialState: props.initialState,
-    controlledState: props.state,
+    state: props.state,
     onSortingChange: props.onSortingChange,
     onFiltersChange: props.onFiltersChange,
     onColumnVisibilityChange: props.onColumnVisibilityChange,
@@ -36,21 +34,20 @@ function DataTableResponsiveBody<TData extends RowData, TValue>({
   return <DataTableResponsiveInner {...props} tableState={tableState} />;
 }
 
-function DataTableResponsiveWithUrl<TData extends RowData, TValue>({
+function DataTableResponsiveWithUrl<TData extends RowData>({
   urlState,
   ...props
-}: DataTableResponsiveBodyProps<TData, TValue> & {
+}: DataTableResponsiveBodyProps<TData> & {
   urlState: DataTableUrlStateConfig;
 }) {
   const tableState = useDataTableStateWithUrl({
     initialState: props.initialState,
-    controlledState: props.state,
+    state: props.state,
     onSortingChange: props.onSortingChange,
     onFiltersChange: props.onFiltersChange,
     onColumnVisibilityChange: props.onColumnVisibilityChange,
     onRowSelectionChange: props.onRowSelectionChange,
     onPaginationChange: props.onPaginationChange,
-    searchKey: props.searchKey,
     searchColumnId: props.searchColumnId,
     urlState,
   });
@@ -58,33 +55,30 @@ function DataTableResponsiveWithUrl<TData extends RowData, TValue>({
   return <DataTableResponsiveInner {...props} tableState={tableState} />;
 }
 
-export function DataTableResponsive<TData extends RowData, TValue>({
+export function DataTableResponsive<TData extends RowData>({
   urlState,
-  searchKey,
   searchColumnId,
-  initialState = EMPTY_RESPONSIVE_INITIAL_STATE as NonNullable<
-    DataTableResponsiveProps<TData, TValue>["initialState"]
-  >,
+  initialState = EMPTY_RESPONSIVE_INITIAL_STATE,
   ...rest
-}: DataTableResponsiveProps<TData, TValue>) {
+}: DataTableResponsiveProps<TData>) {
   const urlStateConfig = React.useMemo<
     DataTableUrlStateConfig | undefined
   >(() => {
-    if (!urlState || urlState === true) {
+    if (urlState === undefined || urlState === false || urlState === true) {
       return urlState === true
-        ? { searchColumnKey: searchColumnId ?? searchKey }
+        ? { searchColumnKey: searchColumnId }
         : undefined;
     }
+
     return {
       ...urlState,
-      searchColumnKey: urlState.searchColumnKey ?? searchColumnId ?? searchKey,
+      searchColumnKey: urlState.searchColumnKey ?? searchColumnId,
       defaultPageSize:
         urlState.defaultPageSize ?? initialState.pagination?.pageSize ?? 10,
     };
-  }, [initialState.pagination?.pageSize, searchColumnId, searchKey, urlState]);
+  }, [initialState.pagination?.pageSize, searchColumnId, urlState]);
 
   const shared = {
-    searchKey,
     searchColumnId,
     initialState,
     ...rest,

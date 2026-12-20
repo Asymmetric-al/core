@@ -5,41 +5,99 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
-import {
-  factoryEnvironment,
-  type FactoryConfiguration,
-} from "./factory-config";
-import { argvText, runProcess, type ProcessRunner } from "./process";
+import { z } from "zod";
+
+import { factoryEnvironment } from "./factory-config";
+import type { FactoryConfiguration } from "./factory-config";
+import { argvText, runProcess } from "./process";
+import type { ProcessRunner } from "./process";
 import { scrub } from "../lib/contracts";
-import {
-  REFUSAL_MESSAGES,
-  type ControlAction,
-  type ControlOutcome,
-} from "../lib/factory";
+import { REFUSAL_MESSAGES } from "../lib/factory";
+import type { ControlAction, ControlOutcome } from "../lib/factory";
+
+const CONTAINER_ID = /^[a-f0-9]{6,64}$/;
+
+const resultText = z.string().nullish().catch(null);
+
+const containerIds = z
+  .array(z.string().regex(CONTAINER_ID).nullable().catch(null))
+  .nullish()
+  .catch(null);
+
+const containersSchema = z
+  .union([
+    z.object({ removed: containerIds, remaining: containerIds }),
+    z.array(z.unknown()).transform(() => ({ removed: null, remaining: null })),
+  ])
+  .nullish()
+  .catch(null);
+
+const heldSchema = z
+  .object({
+    issue: z.number().int().positive(),
+    ok: z.boolean().nullish().catch(null),
+    code: resultText,
+  })
+  .nullish()
+  .catch(null);
+
+export const controlResultSchema = z.object({
+  ok: z.boolean().nullish().catch(null),
+  noop: z.unknown().transform(Boolean).optional(),
+  code: resultText,
+  message: resultText,
+  revision: z.number().int().nullish().catch(null),
+  runId: resultText,
+  status: z.number().refine(Number.isInteger).nullish().catch(null),
+  observed: resultText,
+  detail: resultText,
+  outcome: resultText,
+  receipt: resultText,
+  containers: containersSchema,
+  held: heldSchema,
+});
+
+export type ControlResult = z.infer<typeof controlResultSchema>;
 
 export type ControlRun = {
   exit: number | null;
   /** False when control.mjs never started, so nothing reached the factory. */
   started?: boolean;
-  json: Record<string, unknown> | null;
+  json: ControlResult | null;
   timedOut: boolean;
   overflow: boolean;
 };
 
 /** The mutation seam: every operator effect is one control.mjs invocation. */
 export interface ControlRunner {
-  run(args: readonly string[]): Promise<ControlRun>;
+  run: (args: readonly string[]) => Promise<ControlRun>;
 }
 
-function lastJsonLine(stdout: string): Record<string, unknown> | null {
-  const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    try {
-      const parsed = JSON.parse(lines[index]) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-        return parsed as Record<string, unknown>;
-    } catch {}
+function resultLine(line: string) {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
   }
+
+  const result = controlResultSchema.safeParse(parsed);
+
+  return result.success ? result.data : null;
+}
+
+function lastJsonLine(stdout: string) {
+  const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
+
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const result = resultLine(lines[index]);
+
+    if (result) {
+      return result;
+    }
+  }
+
   return null;
 }
 
@@ -56,6 +114,7 @@ export function processControlRunner(
         timeoutMs: config.controlTimeoutMs,
         maxOutput: 1_000_000,
       });
+
       return {
         exit: result.code,
         started: !result.spawnFailed,
@@ -80,14 +139,18 @@ export function controlArgs(
   keptEndStates: Readonly<Record<string, string>> = {},
 ): string[] {
   const identity = ["--request", requestId, "--by", argvText(by, 80)];
+
   const reason =
     "reason" in action && action.reason && argvText(action.reason, 600)
       ? ["--reason", argvText(action.reason, 600)]
       : [];
+
   switch (action.kind) {
-    case "factory":
+    case "factory": {
       return ["factory", action.action, ...identity, ...reason];
-    case "issue":
+    }
+
+    case "issue": {
       return [
         "issue",
         String(action.issue),
@@ -95,8 +158,11 @@ export function controlArgs(
         ...identity,
         ...reason,
       ];
+    }
+
     case "scope": {
       const note = action.note ? argvText(action.note, 600) : "";
+
       const kept = Object.entries(keptEndStates)
         .filter(
           ([issue, state]) =>
@@ -106,6 +172,7 @@ export function controlArgs(
         .sort(([left], [right]) => Number(left) - Number(right))
         .map(([issue, state]) => `${issue}=${state}`)
         .join(",");
+
       return [
         "scope",
         "--issues",
@@ -119,16 +186,21 @@ export function controlArgs(
         ...(kept ? ["--end-states", kept] : []),
       ];
     }
-    case "prioritize":
+
+    case "prioritize": {
       return [
         "prioritize",
         String(action.issue),
         String(action.priority),
         ...identity,
       ];
-    case "cancel-run":
+    }
+
+    case "cancel-run": {
       return ["cancel-run", action.runId, ...identity];
-    case "analyze":
+    }
+
+    case "analyze": {
       return [
         "analyze",
         "--scope",
@@ -138,6 +210,13 @@ export function controlArgs(
         "--request",
         requestId,
       ];
+    }
+
+    default: {
+      const unhandled: never = action;
+
+      throw new Error(`Unhandled control action ${String(unhandled)}`);
+    }
   }
 }
 
@@ -168,8 +247,8 @@ export type Interpretation = {
 const UNKNOWN =
   "Its effect is unknown. Re-read the state; retrying reuses the same request id, which the pack treats as idempotent.";
 
-function str(value: unknown, maximum = 600) {
-  return typeof value === "string" ? scrub(value.slice(0, maximum)) : null;
+function str(value: string | null = null, maximum = 600) {
+  return value === null ? null : scrub(value.slice(0, maximum));
 }
 
 // Pack refusal codes are lower-case words joined by hyphens. A refusal is
@@ -181,9 +260,12 @@ const REFUSAL_CODE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 function refusal(
   base: Pick<Interpretation, "code" | "revision" | "runId">,
   code: string | null,
-  json: Record<string, unknown>,
+  json: ControlResult,
 ): Interpretation | null {
-  if (!code || code === "error" || !REFUSAL_CODE.test(code)) return null;
+  if (!code || code === "error" || !REFUSAL_CODE.test(code)) {
+    return null;
+  }
+
   return {
     ...base,
     code,
@@ -195,16 +277,18 @@ function refusal(
 }
 
 const ENDED_RUNS = new Set(["completed", "cancelled"]);
-const CONTAINER_ID = /^[a-f0-9]{6,64}$/;
 
-function containerList(value: unknown) {
-  if (!Array.isArray(value)) return null;
+type ContainerIds = z.infer<typeof containerIds>;
+
+function containerList(value: ContainerIds = null) {
+  if (value === null) {
+    return null;
+  }
+
   return {
     count: value.length,
     shown: value
-      .filter(
-        (id): id is string => typeof id === "string" && CONTAINER_ID.test(id),
-      )
+      .filter((id) => id !== null)
       .slice(0, 20)
       .map((id) => id.slice(0, 12)),
   };
@@ -214,38 +298,50 @@ function containerList(value: unknown) {
  * What cancel-run found of the run's labelled executor containers. The docker
  * error itself is process output and never forwarded.
  */
-function containerFacts(value: unknown) {
-  if (!value || typeof value !== "object")
+function containerFacts(value: ControlResult["containers"] = null) {
+  if (value === null) {
     return { text: null, remaining: undefined };
-  const record = value as Record<string, unknown>;
-  const removed = containerList(record.removed)?.count ?? 0;
-  const remaining = containerList(record.remaining);
+  }
+
+  const removed = containerList(value.removed)?.count ?? 0;
+  const remaining = containerList(value.remaining);
   const parts: string[] = [];
-  if (removed)
+
+  if (removed) {
     parts.push(
       `Removed ${removed} executor container${removed === 1 ? "" : "s"}.`,
     );
-  if (remaining === null)
+  }
+
+  if (remaining === null) {
     parts.push(
       "The run's executor containers could not be listed, so whether any remain is unknown.",
     );
-  else if (remaining.count)
+  } else if (remaining.count) {
     parts.push(
       `${remaining.count} executor container${remaining.count === 1 ? " remains" : "s remain"}${remaining.shown.length ? `: ${remaining.shown.join(", ")}` : ""}.`,
     );
-  else parts.push("No executor containers remain.");
+  } else {
+    parts.push("No executor containers remain.");
+  }
+
   return { text: parts.join(" "), remaining: remaining?.count ?? null };
 }
 
 /** cancel-run holds the run's issue first so the round is not requeued. */
-function heldFact(value: unknown) {
-  if (!value || typeof value !== "object") return null;
-  const { issue, ok, code } = value as Record<string, unknown>;
-  if (typeof issue !== "number" || !Number.isSafeInteger(issue) || issue <= 0)
+function heldFact(value: ControlResult["held"] = null) {
+  if (value === null) {
     return null;
-  if (ok === true)
+  }
+
+  const { issue, ok, code } = value;
+
+  if (ok === true) {
     return `Issue #${issue} is held, so the cancelled round is not started again. Native, identity and cleanup safety holds still apply.`;
+  }
+
   const reason = str(code, 80);
+
   return `Issue #${issue} was not held${reason ? ` (${reason})` : ""}; check its control before another round starts.`;
 }
 
@@ -254,21 +350,24 @@ function heldFact(value: unknown) {
  * executor container remains; anything short of that says what is left.
  */
 function cancelInterpretation(
-  json: Record<string, unknown>,
+  json: ControlResult,
   base: Pick<Interpretation, "code" | "revision" | "runId">,
   code: string | null,
 ): Interpretation {
-  const status = Number.isInteger(json.status) ? (json.status as number) : null;
+  const status = json.status ?? null;
   const observed = str(json.observed, 40);
   const detail = str(json.detail, 300);
   const containers = containerFacts(json.containers);
+
   const facts = [containers.text, heldFact(json.held)]
     .filter(Boolean)
     .join(" ");
+
   const tail = facts ? ` ${facts}` : "";
   const ended = observed !== null && ENDED_RUNS.has(observed);
   const accepted = `The engine accepted cancellation (HTTP ${status ?? "?"}); the run is now ${observed ?? "not yet observed"}.${tail}`;
-  if (json.ok)
+
+  if (json.ok) {
     return ended
       ? {
           ...base,
@@ -276,36 +375,54 @@ function cancelInterpretation(
           message: `The engine reports the run as ${observed}.${tail}`,
         }
       : { ...base, outcome: "requested", message: accepted };
+  }
+
   const refused = refusal(base, code, json);
-  if (refused) return refused;
-  if (status === null)
+
+  if (refused) {
+    return refused;
+  }
+
+  if (status === null) {
     return {
       ...base,
       code,
       outcome: "unknown",
       message: `${str(json.message, 400) ?? "The control failed"}. ${UNKNOWN}`,
     };
-  if (status < 200 || status > 299)
+  }
+
+  if (status < 200 || status > 299) {
     return {
       ...base,
       outcome: "refused",
       message: `The engine refused cancellation (HTTP ${status})${detail ? `: ${detail}` : ""}. The run is ${observed ?? "not observed"}.${tail}`,
     };
-  if (!ended) return { ...base, outcome: "requested", message: accepted };
+  }
+
+  if (!ended) {
+    return { ...base, outcome: "requested", message: accepted };
+  }
+
   const retry =
     " Retry with the same request id to list and remove them again.";
-  if (containers.remaining === null)
+
+  if (containers.remaining === null) {
     return {
       ...base,
       outcome: "unknown",
       message: `The engine reports the run as ${observed}.${tail}${retry}`,
     };
-  if (containers.remaining)
+  }
+
+  if (containers.remaining !== undefined && containers.remaining > 0) {
     return {
       ...base,
       outcome: "incomplete",
       message: `The engine reports the run as ${observed}.${tail}${retry}`,
     };
+  }
+
   return {
     ...base,
     outcome: "unknown",
@@ -319,52 +436,68 @@ export function interpret(
   run: ControlRun,
 ): Interpretation {
   const base = { code: null, revision: null, runId: null };
-  if (run.timedOut)
+
+  if (run.timedOut) {
     return {
       ...base,
       outcome: "unknown",
       message: `The control did not answer in time. ${UNKNOWN}`,
     };
-  if (run.overflow)
+  }
+
+  if (run.overflow) {
     return {
       ...base,
       outcome: "unknown",
       message: `The control output exceeded the Console limit. ${UNKNOWN}`,
     };
-  if (run.started === false)
+  }
+
+  if (run.started === false) {
     return {
       ...base,
       outcome: "failed",
       message:
         "The control runner could not be started. Nothing was sent to the factory.",
     };
+  }
+
   const json = run.json;
-  if (!json || typeof json.ok !== "boolean")
+
+  if (json === null || json.ok === undefined || json.ok === null) {
     return {
       ...base,
       outcome: "unknown",
       message: `The control produced no readable result (exit ${run.exit ?? "none"}). ${UNKNOWN}`,
     };
+  }
+
   const code = str(json.code, 80);
-  const revision = Number.isSafeInteger(json.revision)
-    ? (json.revision as number)
-    : null;
+
+  const revision = json.revision ?? null;
+
   const runId = str(json.runId, 200);
-  if (kind === "cancel-run") return cancelInterpretation(json, base, code);
+
+  if (kind === "cancel-run") {
+    return cancelInterpretation(json, base, code);
+  }
+
   if (kind === "ask" || kind === "analyze") {
     const outcome = str(json.outcome, 40);
     const receipt = str(json.receipt, 200);
-    const status = Number.isInteger(json.status)
-      ? (json.status as number)
-      : null;
-    if (json.ok)
+
+    const status = json.status ?? null;
+
+    if (json.ok) {
       return {
         ...base,
         runId,
         outcome: "started",
         message: `The engine accepted the start${receipt ? ` (receipt ${receipt})` : ""}. The result is recorded when the run finishes.`,
       };
-    if (outcome === "conflict")
+    }
+
+    if (outcome === "conflict") {
       return {
         ...base,
         code: "conflict",
@@ -372,38 +505,56 @@ export function interpret(
         message:
           "This request id was already used with different input. Nothing new was started.",
       };
-    if (outcome === "unknown")
+    }
+
+    if (outcome === "unknown") {
       return {
         ...base,
         outcome: "unknown",
         message: `The engine did not answer the start. ${UNKNOWN}`,
       };
+    }
+
     const refused = refusal(base, code, json);
-    if (refused) return refused;
-    if (outcome === "refused" || status !== null)
+
+    if (refused) {
+      return refused;
+    }
+
+    if (outcome === "refused" || status !== null) {
       return {
         ...base,
         outcome: "refused",
         message: `The engine refused the start (HTTP ${status ?? "?"})${str(json.detail, 300) ? `: ${str(json.detail, 300)}` : ""}.`,
       };
+    }
   }
-  if (json.ok && json.noop)
+
+  if (json.ok && json.noop) {
     return {
       ...base,
       outcome: "already-applied",
       message:
         "Already applied: the target document already records this request id.",
     };
-  if (json.ok)
+  }
+
+  if (json.ok) {
     return {
       ...base,
       revision,
       outcome: "applied",
       message:
-        revision !== null ? `Recorded at revision ${revision}.` : "Recorded.",
+        revision === null ? "Recorded." : `Recorded at revision ${revision}.`,
     };
+  }
+
   const refused = refusal(base, code, json);
-  if (refused) return refused;
+
+  if (refused) {
+    return refused;
+  }
+
   return {
     ...base,
     code,
@@ -422,6 +573,7 @@ export function proposalId(conversation: string, message: string) {
   const digest = createHash("sha256")
     .update(["core-console/proposal/v1", conversation, message].join("\n"))
     .digest("hex");
+
   return `ap-${digest.slice(0, 24)}`;
 }
 
@@ -436,19 +588,30 @@ export function requestIds(secret: string) {
   const key = createHmac("sha256", secret)
     .update("core-console/request-id/v1")
     .digest();
+
   const sign = (body: string) =>
     createHmac("sha256", key).update(body).digest("hex").slice(0, 16);
+
   return {
     mint(now = Date.now()) {
       const body = `cr-${now.toString(36)}-${randomBytes(8).toString("hex")}`;
+
       return `${body}-${sign(body)}`;
     },
     verify(id: unknown): id is string {
-      if (typeof id !== "string") return false;
+      if (typeof id !== "string") {
+        return false;
+      }
+
       const match = MINTED.exec(id);
-      if (!match) return false;
+
+      if (!match) {
+        return false;
+      }
+
       const expected = Buffer.from(sign(match[1]));
       const supplied = Buffer.from(match[2]);
+
       return (
         expected.length === supplied.length &&
         timingSafeEqual(expected, supplied)
@@ -462,4 +625,5 @@ export function requestIds(secret: string) {
     },
   };
 }
+
 export type RequestIds = ReturnType<typeof requestIds>;

@@ -8,38 +8,29 @@
  * such a path (`/api/admin/support/tickets/x.json`), so there the proxy did
  * not run and `getAuthContext` read the class the client sent. Every `/api`
  * path is matched now; asset paths stay skipped, so the proxy serves no
- * static file. Exercised through the real proxies and their real `config`,
- * with only Supabase's client and config doubled.
+ * static file. Exercised through the real proxies and their real `config`.
  */
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ROLE_CLASS_HEADER } from "../../../packages/auth/request-headers";
 
-const supabase = vi.hoisted(() => ({
-  getUser: vi.fn(),
-  createServerClient: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
-  resolveUserRole: vi.fn(),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: supabase.createServerClient,
-}));
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: supabase.getSupabasePublicConfig,
-}));
-vi.mock("@asym/auth/resolve-user-role", () => ({
-  resolveUserRoleFromDatabase: supabase.resolveUserRole,
-}));
+const providerRequest = vi.fn(async () => {
+  throw new Error(
+    "Classifying a request with no session must not contact Auth",
+  );
+});
 
 const PROXIES = {
   admin: () => import("../../../apps/admin/proxy"),
   donor: () => import("../../../apps/donor/proxy"),
   missionary: () => import("../../../apps/missionary/proxy"),
-} as const;
+};
 
 type App = keyof typeof PROXIES;
+
+const APPS: App[] = ["admin", "donor", "missionary"];
 
 /** The class each surface fixes (plan 5.1). */
 const SURFACE_CLASS: Record<App, string> = {
@@ -85,22 +76,22 @@ const ASSET_PATHS: Record<App, string[]> = {
 };
 
 beforeEach(() => {
-  supabase.getSupabasePublicConfig.mockReturnValue({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  });
-  supabase.createServerClient.mockReturnValue({
-    auth: { getUser: supabase.getUser },
-  });
-  supabase.getUser.mockResolvedValue({ data: { user: null } });
-  supabase.resolveUserRole.mockResolvedValue(null);
-});
-afterEach(() => {
-  vi.clearAllMocks();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal("fetch", providerRequest);
 });
 
-describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (providerRequest.mock.calls.length > 0) {
+    throw new Error("Role classification contacted the identity provider");
+  }
+});
+
+describe.each(APPS)("the %s proxy", (app) => {
   it.each(API_PATHS_WITH_EXTENSIONS)("runs on %s", async (url) => {
     const { config } = await PROXIES[app]();
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
@@ -115,15 +106,18 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
     "passes %s on with its own role class, not the one the client sent",
     async (path) => {
       const { proxy } = await PROXIES[app]();
+
       const headers = new Headers({
         [ROLE_CLASS_HEADER]: FOREIGN_CLASS[app],
       });
-      const response = await proxy({
-        method: "GET",
-        headers,
-        nextUrl: new URL(`https://app.asymmetric.al${path}`),
-        cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
-      } as never);
+
+      const response = await proxy(
+        new NextRequest(`https://app.asymmetric.al${path}`, {
+          method: "GET",
+          headers,
+        }),
+      );
+
       // NextResponse.next({ request: { headers } }) hands the request
       // headers on through these response headers.
       expect(

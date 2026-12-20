@@ -4,10 +4,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FilterBuilder } from "../../../../../../packages/ui/components/shadcn/data-table/filters/filter-builder";
-import {
-  createEmptyFilterState,
-  type FilterFieldDefinition,
-} from "../../../../../../packages/ui/components/shadcn/data-table/filters/types";
+import { createEmptyFilterState } from "../../../../../../packages/ui/components/shadcn/data-table/filters/types";
+import type { FilterFieldDefinition } from "../../../../../../packages/ui/components/shadcn/data-table/filters/types";
 
 const fields: FilterFieldDefinition[] = [
   { id: "name", label: "Name", type: "text" },
@@ -23,7 +21,7 @@ describe("FilterBuilder trigger", () => {
       <FilterBuilder
         fields={fields}
         value={createEmptyFilterState()}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         variant="popover"
       />,
     );
@@ -45,7 +43,7 @@ describe("FilterBuilder trigger", () => {
       <FilterBuilder
         fields={fields}
         value={createEmptyFilterState()}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         variant="sheet"
       />,
     );

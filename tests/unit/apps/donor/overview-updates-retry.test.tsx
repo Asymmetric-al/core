@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import {
   act,
   cleanup,
@@ -8,8 +9,17 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  DonorDashboardMainBody as Dashboard,
+  DonorDashboardView,
+} from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+
+import type { DonorFeedPost } from "@asym/database/hooks";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const feed = vi.hoisted(() => ({
   isLoading: false,
@@ -18,7 +28,7 @@ const feed = vi.hoisted(() => ({
   // Offline, a load waits for the connection without fetching.
   isPaused: false,
   error: null as Error | null,
-  data: [] as unknown[],
+  data: new Array<DonorFeedPost>(),
   refetch: vi.fn(),
 }));
 
@@ -31,57 +41,45 @@ const snapshot = {
 
 const update = {
   id: "post-1",
+  post_author_public_name: "Jordan Hale",
   title: "Wells completed in Kajiado",
   content: "Three new boreholes.",
   created_at: "2026-01-29T09:00:00.000Z",
 };
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: snapshot,
-    refetch: vi.fn(),
-  }),
-  useDonorWallet: () => ({ data: { status: "linked", methods: [] } }),
-  useDonorFeedPosts: () => ({ ...feed }),
-  mapToRecentUpdate: (post: typeof update) => ({
-    id: post.id,
-    author: "Jordan Hale",
-    title: post.title,
-    time: "Today",
-    avatar: "JH",
-  }),
-  formatPostRelativeTime: () => "Today",
-  postAuthorName: () => "Jordan Hale",
-  postCategory: () => undefined,
-  postImages: () => [],
-  postPlainText: (content: string) => content,
-  postTitle: (post: typeof update) => post.title,
-}));
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
       {children}
-    </a>
-  ),
-}));
+    </ViewTransitionRouteLayerContext>
+  );
+}
 
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+const client = new QueryClient({
+  defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+});
+
+const unexpected: string[] = [];
+
+beforeEach(() => {
+  client.setQueryData(["donor", "portal"], snapshot);
+  client.setQueryData(["donor", "wallet"], { status: "linked", methods: [] });
+  vi.stubGlobal("fetch", async (path: string) => {
+    unexpected.push(path);
+    throw new Error("Unexpected overview request");
+  });
+});
+
+function DonorDashboardMainBody() {
+  return (
+    <QueryClientProvider client={client}>
+      <DonorDashboardView feedQuery={{ ...feed }} />
+    </QueryClientProvider>
+  );
+}
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
@@ -92,6 +90,9 @@ afterEach(() => {
   feed.error = null;
   feed.data = [];
   feed.refetch.mockReset();
+  client.clear();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 function latest() {
@@ -105,10 +106,11 @@ function more() {
 function failToLoad() {
   feed.error = new Error("Offline fixture");
   feed.data = [];
-  return render(<DonorDashboardMainBody />);
+
+  return render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 }
 
-it("offers Try again where updates couldn’t load, and says so once", () => {
+test("offers Try again where updates couldn’t load, and says so once", () => {
   failToLoad();
   expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(more().getByText("Updates couldn’t load right now.")).toBeTruthy();
@@ -118,14 +120,14 @@ it("offers Try again where updates couldn’t load, and says so once", () => {
   ).toEqual(["Updates couldn't load right now"]);
 });
 
-it("keeps focus on Try again while updates load again, then moves it to the heading", async () => {
+test("keeps focus on Try again while updates load again, then moves it to the heading", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const retry = more().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(feed.refetch).toHaveBeenCalledTimes(1);
+  expect(feed.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // buttons stay put instead of giving way to the skeletons.
@@ -142,10 +144,11 @@ it("keeps focus on Try again while updates load again, then moves it to the head
       .getAttribute("aria-disabled"),
   ).toBe("true");
   fireEvent.click(busy);
-  expect(feed.refetch).toHaveBeenCalledTimes(1);
+  expect(feed.refetch).toHaveBeenCalledOnce();
 
   feed.isLoading = false;
   feed.data = [update, { ...update, id: "post-2", title: "Clinic opened" }];
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: false, data: feed.data }));
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(
@@ -157,7 +160,7 @@ it("keeps focus on Try again while updates load again, then moves it to the head
   );
 });
 
-it("returns to Try again and says so again when updates still don’t load", async () => {
+test("returns to Try again and says so again when updates still don’t load", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -173,6 +176,7 @@ it("returns to Try again and says so again when updates still don’t load", asy
 
   feed.isLoading = false;
   feed.error = new Error("Still offline");
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   const again = latest().getByRole("button", { name: "Try again" });
   expect(again).toBe(retry);
@@ -184,7 +188,7 @@ it("returns to Try again and says so again when updates still don’t load", asy
   expect(secondAlert.textContent).toBe("Updates couldn't load right now");
 });
 
-it("leaves focus alone when updates recover on their own after a retry that failed again", async () => {
+test("leaves focus alone when updates recover on their own after a retry that failed again", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -193,6 +197,7 @@ it("leaves focus alone when updates recover on their own after a retry that fail
   expect(document.activeElement).toBe(document.body);
 
   feed.error = new Error("Still offline");
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
 
@@ -210,11 +215,11 @@ it("leaves focus alone when updates recover on their own after a retry that fail
 
 const heading = () => screen.getByRole("heading", { level: 1 });
 
-it("shows updates loading, not an empty feed, while a first load waits offline for the connection", () => {
+test("shows updates loading, not an empty feed, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   feed.isPending = true;
   feed.isPaused = true;
-  render(<DonorDashboardMainBody />);
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   expect(
     latest().getByRole("status", {
       name: "Loading the latest ministry update",
@@ -234,7 +239,7 @@ it("shows updates loading, not an empty feed, while a first load waits offline f
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
 });
 
-it("moves focus to the heading when updates recover on their own while Try again in the list has focus", async () => {
+test("moves focus to the heading when updates recover on their own while Try again in the list has focus", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
@@ -242,6 +247,7 @@ it("moves focus to the heading when updates recover on their own while Try again
   act(() => retry.focus());
   fireEvent.click(retry);
   feed.error = new Error("Still offline");
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(document.activeElement).toBe(retry);
 
@@ -260,17 +266,18 @@ it("moves focus to the heading when updates recover on their own while Try again
   expect(document.activeElement).toBe(heading());
 });
 
-it("moves focus to the heading when updates recover on their own while the latest update's Try again has focus", async () => {
+test("moves focus to the heading when updates recover on their own while the latest update's Try again has focus", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh failed over a cached update, so the error shows while the
   // update is kept.
   feed.error = new Error("Offline fixture");
   feed.data = [update];
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(document.activeElement).toBe(retry);
 
@@ -284,15 +291,16 @@ it("moves focus to the heading when updates recover on their own while the lates
   expect(document.activeElement).toBe(heading());
 });
 
-it("moves focus to the heading when updates recover on their own to an empty feed while the latest update's Try again has focus", async () => {
+test("moves focus to the heading when updates recover on their own to an empty feed while the latest update's Try again has focus", async () => {
   const pending = deferred<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh of a loaded, empty feed failed.
   feed.error = new Error("Offline fixture");
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(document.activeElement).toBe(retry);
 
@@ -303,9 +311,9 @@ it("moves focus to the heading when updates recover on their own to an empty fee
   expect(document.activeElement).toBe(heading());
 });
 
-it("keeps focus on Go to Updates when a refresh of an empty feed fails on its own", () => {
+test("keeps focus on Go to Updates when a refresh of an empty feed fails on its own", () => {
   // A loaded, empty feed: the latest update offers only Go to Updates.
-  const view = render(<DonorDashboardMainBody />);
+  const view = render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
   const goToUpdates = latest().getByRole("link", { name: "Go to Updates" });
   act(() => goToUpdates.focus());
 
@@ -315,4 +323,28 @@ it("keeps focus on Go to Updates when a refresh of an empty feed fails on its ow
   view.rerender(<DonorDashboardMainBody />);
   expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(document.activeElement).toBe(goToUpdates);
+});
+
+test("the overview requests five updates and renders the returned title", async () => {
+  const read = vi.fn(async (path: string, init?: RequestInit) => {
+    if (
+      path === "/api/posts?status=published&limit=5" &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Response.json({ posts: [update] });
+    }
+
+    unexpected.push(path);
+    throw new Error("Unexpected overview request");
+  });
+
+  vi.stubGlobal("fetch", read);
+  render(
+    <QueryClientProvider client={client}>
+      <Dashboard />
+    </QueryClientProvider>,
+    { wrapper: RouteLayer },
+  );
+  await latest().findByRole("heading", { name: update.title });
+  expect(read).toHaveBeenCalledOnce();
 });

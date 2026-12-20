@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeSitePagePath } from "../../../apps/admin/src/cms/publish-serializer";
 
 const NO_HOSTS: ReadonlySet<string> = new Set();
+
 const pagePathsOf = (name: string) =>
   readCoreLinkTargets(`/${name}`, NO_HOSTS).pagePaths;
 
@@ -24,7 +25,7 @@ describe("a first segment the TypeScript link parser never reads as a Page path 
     (name) => {
       expect(pagePathsOf(name)).not.toContain(`/${name}`);
       expect(isReservedPublicPageSlug(name)).toBe(true);
-      expect(() => normalizeSitePagePath(name)).toThrow();
+      expect(() => normalizeSitePagePath(name)).toThrow(/^Page slug /);
     },
   );
 });

@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import { mailStub, sealSenderKey, type MailStub } from "./n2-on-mail";
+import { mailStub, sealSenderKey } from "./n2-on-mail";
+import type { MailStub } from "./n2-on-mail";
 import { withOwner } from "./request-scope-reads";
 
 import type { AuthMailEnv } from "./auth-mail";
@@ -30,7 +32,11 @@ export async function entrySiteOf(
       [tenantId],
     ),
   );
-  if (!rows[0]) throw new Error("the organization has no website Site");
+
+  if (!rows[0]) {
+    throw new Error("the organization has no website Site");
+  }
+
   return rows[0].id;
 }
 
@@ -41,11 +47,11 @@ interface SavedSender {
 
 export interface CoreMail {
   readonly senderKey: string;
-  stub(): MailStub;
-  link(
+  stub: () => MailStub;
+  link: (
     to: string,
     count?: number,
-  ): Promise<{ link: string; path: string; subject: string }>;
+  ) => Promise<{ link: string; path: string; subject: string }>;
 }
 
 export function coreMailFor(
@@ -58,7 +64,10 @@ export function coreMailFor(
   let savedHosts: string | null = null;
 
   test.beforeAll(async () => {
-    if (!env) return;
+    if (!env) {
+      return;
+    }
+
     const runKey = process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY ?? "";
     expect(runKey, "run through bun run test:e2e:auth-mail").not.toBe("");
     stub = await mailStub(`http://localhost:${authMailMailPort()}`);
@@ -66,19 +75,30 @@ export function coreMailFor(
       const hosts = await db.query<{ rows: string }>(
         "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",
       );
-      savedHosts = hosts.rows[0]!.rows;
+
+      const firstHostRow = hosts.rows[0];
+
+      if (!firstHostRow) {
+        throw new Error("Expected a core_surface_hosts aggregate row.");
+      }
+
+      savedHosts = firstHostRow.rows;
+
       for (const [surface, port] of Object.entries(SURFACE_PORTS)) {
         await db.query(
           "INSERT INTO private.core_surface_hosts (surface, host) VALUES ($1, $2) ON CONFLICT (surface) DO UPDATE SET host = excluded.host",
           [surface, `localhost:${port}`],
         );
       }
+
       savedSenders = [];
+
       for (const tenantId of tenantIds()) {
         const { rows } = await db.query<{ row: string | null }>(
           "SELECT (SELECT row_to_json(s)::text FROM public.tenant_email_settings s WHERE s.tenant_id = $1) AS row",
           [tenantId],
         );
+
         const row = rows[0]?.row ?? null;
         savedSenders.push({ tenantId, row });
         const sealed = sealSenderKey(senderKey, runKey);
@@ -95,7 +115,11 @@ export function coreMailFor(
   test.afterAll(async () => {
     await stub?.close();
     stub = null;
-    if (!env) return;
+
+    if (!env) {
+      return;
+    }
+
     await withOwner(env, async (db) => {
       for (const { tenantId, row } of savedSenders) {
         await db.query(
@@ -105,6 +129,7 @@ export function coreMailFor(
           row ? [tenantId, row] : [tenantId],
         );
       }
+
       if (savedHosts !== null) {
         await db.query("DELETE FROM private.core_surface_hosts");
         await db.query(
@@ -116,7 +141,10 @@ export function coreMailFor(
   });
 
   const current = () => {
-    if (!stub) throw new Error("the organization's mail is not caught yet");
+    if (!stub) {
+      throw new Error("the organization's mail is not caught yet");
+    }
+
     return stub;
   };
 
@@ -126,11 +154,17 @@ export function coreMailFor(
     async link(to, count = 1) {
       const mine = () =>
         current().sent.filter((sent) => sent.body.to[0] === to);
+
       await expect.poll(() => mine().length, { timeout: 120_000 }).toBe(count);
       expect(current().refused, "every mail request was well formed").toEqual(
         [],
       );
-      const sent = mine()[count - 1]!;
+      const sent = mine()[count - 1];
+
+      if (!sent) {
+        throw new Error(`Expected mail #${count} for ${to}.`);
+      }
+
       expect(sent.authorization).toBe(`Bearer ${senderKey}`);
       expect(sent.body.from).toBe(`${CORE_SENDER_NAME} <${CORE_SENDER}>`);
       const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";
@@ -138,6 +172,7 @@ export function coreMailFor(
       const url = new URL(link);
       expect(url.pathname).toMatch(/\/auth\/link\/[A-Za-z0-9_-]{43}$/);
       expect(url.hash).toMatch(/^#v1\.[A-Za-z0-9_-]{43}$/);
+
       return { link, path: url.pathname, subject: sent.body.subject };
     },
   };
@@ -150,11 +185,14 @@ export async function pressCoreLink(
 ): Promise<number> {
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Continue" })).toBeVisible();
+
   const answered = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === path,
   );
+
   await page.getByRole("button", { name: "Continue" }).click();
+
   return (await answered).status();
 }

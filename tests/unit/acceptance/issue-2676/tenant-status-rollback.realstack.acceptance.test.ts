@@ -2,8 +2,11 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
@@ -18,24 +21,27 @@ const FORWARD = `${MIG}/${VERSION}_tenant_status_membership.sql`;
 const ROLLBACK = `${MIG}/rollback_${VERSION}_tenant_status_membership.sql`;
 const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
   const name = `acc2676_rb_${randomUUID().replaceAll("-", "")}`;
-  let admin: pg.Client;
-  let db: pg.Client;
+  let admin: Client;
+  let db: Client;
   let url: string;
   let created = false;
   let before: ReturnType<typeof captureFingerprint>;
-  const file = readFileSync(ROLLBACK, "utf8");
+  const file = readFileSync(ROLLBACK, "utf-8");
+
   const body = file.slice(
     file.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
     file.lastIndexOf("\nCOMMIT;"),
   );
+
   const psql = (path: string) => {
     const { connection, env } = psqlConnection(url);
+
     return spawnSync(
       process.env.PSQL_BIN?.trim() || "psql",
       [
@@ -50,35 +56,47 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
         "-f",
         path,
       ],
-      { encoding: "utf8", env, timeout: 120_000 },
+      { encoding: "utf-8", env, timeout: 120_000 },
     ).status;
   };
+
   const refusal = async (setup: string) => {
     await db.query("begin");
+
     try {
       await db.query(setup);
-      return await db.query(body).then(
-        () => null,
-        (error: Error) => error.message,
-      );
+
+      try {
+        await db.query(body);
+
+        return null;
+      } catch (error) {
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        return readText(error.message);
+      }
     } finally {
       await db.query("rollback");
     }
   };
 
-  beforeAll(async () => {
-    const target = new URL(ADMIN_URL!);
+  async function prepareRollbackDatabase() {
+    const target = new URL(ADMIN_URL);
     target.pathname = `/${name}`;
     url = target.toString();
-    admin = new pg.Client({ connectionString: ADMIN_URL });
-    db = new pg.Client({ connectionString: url });
+    admin = new Client({ connectionString: ADMIN_URL });
+    db = new Client({ connectionString: url });
     await admin.connect();
-    const [self] = (await admin.query("select current_database() as d")).rows;
-    expect(self.d, "the throwaway name differs from the CI database").not.toBe(
-      name,
-    );
+    const { rows } = await admin.query("select current_database() as d");
+    expect(
+      readColumn(rows[0], "d"),
+      "the throwaway name differs from the CI database",
+    ).not.toBe(name);
     await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
     created = true;
+
     const files = [
       BOOTSTRAP,
       ...readdirSync(MIG)
@@ -86,8 +104,11 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
         .sort()
         .map((f) => `${MIG}/${f}`),
     ];
-    for (const path of files)
+
+    for (const path of files) {
       expect(psql(path), `replay stopped at ${path}`).toBe(0);
+    }
+
     await db.connect();
     await db.query("set lock_timeout = '10s'; set statement_timeout = '120s'");
     await db.query(`create schema if not exists supabase_migrations;
@@ -102,14 +123,18 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       "insert into public.tenants (id, name, slug) values ($1, 'Active', $2)",
       [randomUUID(), randomUUID()],
     );
-  }, 600_000);
+  }
+
+  beforeAll(prepareRollbackDatabase, 600_000);
 
   afterAll(async () => {
     try {
       await db?.end();
     } finally {
       try {
-        if (created) await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+        if (created) {
+          await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+        }
       } finally {
         await admin?.end();
       }
@@ -133,6 +158,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       const refused = await refusal(
         `insert into supabase_migrations.schema_migrations (version, name) values ('${later}', 'acc2676')`,
       );
+
       expect(refused).toMatch(
         new RegExp(`newest migration recorded is ${later}`),
       );
@@ -147,6 +173,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       const refused = await refusal(
         `insert into public.tenants (id, name, slug, status) values ('${randomUUID()}', 'Held', '${randomUUID()}', '${status}')`,
       );
+
       expect(refused).toMatch(
         /^rollback_20261120130001: 1 tenant\(s\) are suspended or closed/,
       );
@@ -157,10 +184,12 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
 
   it("with 20261120130001 newest and every tenant active, restores the catalog the migration found", async () => {
     expect(psql(ROLLBACK), ROLLBACK).toBe(0);
+
     const diff = diffFingerprints(
       before,
       captureFingerprint({ databaseUrl: url }),
     );
+
     expect(diff).toMatchObject({
       equal: true,
       missing: [],

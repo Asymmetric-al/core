@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { type EveApprovalBudgetAnswer } from "./answer";
+import type { EveApprovalBudgetAnswer } from "./answer";
 import {
   createEveBudgetEmergencyOverride,
   decideEvePolicyApproval,
@@ -9,8 +9,15 @@ import {
 } from "./control";
 import { mutateEveApprovalBudgetSchema } from "./schema";
 import { loadEveApprovalBudgetAdminView } from "./store";
+import type { EvePolicyConsultResult } from "./types";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+
+type ApprovalBudgetMutationResult =
+  | EvePolicyConsultResult
+  | { approvalId: string }
+  | { decided: true }
+  | { overrideId: string };
 
 export const GET = withOperation(
   async ({ auth, requestId, sessionClient }) => {
@@ -32,20 +39,23 @@ export const GET = withOperation(
   },
   { tenantAdministrator: true, platformOperator: true },
 );
+
 export const POST = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       const mutation = mutateEveApprovalBudgetSchema.parse(
         await ensureJsonBody(request),
       );
-      let result: unknown;
-      if (mutation.action === "execute")
+
+      let result: ApprovalBudgetMutationResult;
+
+      if (mutation.action === "execute") {
         result = await executeEvePolicyTracer({
           auth,
           sessionClient,
           ...mutation,
         });
-      else if (mutation.action === "request_approval")
+      } else if (mutation.action === "request_approval") {
         result = {
           approvalId: await requestEvePolicyApproval({
             auth,
@@ -53,7 +63,7 @@ export const POST = withOperation(
             ...mutation,
           }),
         };
-      else if (mutation.action === "decide_approval") {
+      } else if (mutation.action === "decide_approval") {
         await decideEvePolicyApproval({ auth, sessionClient, ...mutation });
         result = { decided: true };
       } else {
@@ -64,6 +74,7 @@ export const POST = withOperation(
           }),
         };
       }
+
       return NextResponse.json({
         ...(await loadEveApprovalBudgetAdminView({
           tenantId: auth.tenantId,

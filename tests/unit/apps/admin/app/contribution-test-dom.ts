@@ -41,6 +41,7 @@ function setGlobal(key: GlobalKey, value: unknown) {
 
 export function installContributionTestDom(): ContributionTestDom {
   const descriptors = new Map<GlobalKey, PropertyDescriptor | undefined>();
+
   for (const key of GLOBAL_KEYS) {
     descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   }
@@ -51,11 +52,11 @@ export function installContributionTestDom(): ContributionTestDom {
 
   Object.defineProperty(dom.window.HTMLElement.prototype, "attachEvent", {
     configurable: true,
-    value() {},
+    value: () => undefined,
   });
   Object.defineProperty(dom.window.HTMLElement.prototype, "detachEvent", {
     configurable: true,
-    value() {},
+    value: () => undefined,
   });
 
   setGlobal("window", dom.window);
@@ -76,8 +77,8 @@ export function installContributionTestDom(): ContributionTestDom {
   setGlobal("KeyboardEvent", dom.window.KeyboardEvent);
   setGlobal("MutationObserver", dom.window.MutationObserver);
   setGlobal("getComputedStyle", dom.window.getComputedStyle);
-  setGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
-    dom.window.setTimeout(callback, 0),
+  setGlobal("requestAnimationFrame", (frame: FrameRequestCallback) =>
+    dom.window.setTimeout(frame, 0),
   );
   setGlobal("cancelAnimationFrame", (id: number) => {
     dom.window.clearTimeout(id);
@@ -85,9 +86,9 @@ export function installContributionTestDom(): ContributionTestDom {
   setGlobal(
     "ResizeObserver",
     class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
+      observe = () => undefined;
+      unobserve = () => undefined;
+      disconnect = () => undefined;
     },
   );
   setGlobal("navigator", dom.window.navigator);
@@ -98,10 +99,10 @@ export function installContributionTestDom(): ContributionTestDom {
       matches: false,
       media: query,
       onchange: null,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
       dispatchEvent: () => false,
     }),
   });
@@ -120,6 +121,7 @@ export function restoreContributionTestDom(
 
   for (const key of GLOBAL_KEYS) {
     const descriptor = testDom.descriptors.get(key);
+
     if (descriptor) {
       Object.defineProperty(globalThis, key, descriptor);
     } else {

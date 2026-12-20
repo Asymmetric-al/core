@@ -2,7 +2,15 @@
 
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { installDomInfrastructure } from "./data-grid-scroll-area-infrastructure";
 import { useTable } from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
@@ -17,6 +25,7 @@ import type { DataGridColumnDef } from "../../../../packages/ui/components/data-
 import type { DataGridScrollAreaOrientation } from "../../../../packages/ui/components/reui/data-grid/data-grid-scroll-area";
 
 type Person = { id: string; name: string };
+
 const rows: Person[] = [{ id: "one", name: "Actual table engine row" }];
 const columns: DataGridColumnDef<Person>[] = [{ accessorKey: "name" }];
 const tableOptions = { features: dataGridFeatures, data: rows, columns };
@@ -44,6 +53,7 @@ function GridFixture({
   sticky = true,
 }: FixtureProps) {
   const table = useTable(tableOptions);
+
   return (
     <DataGrid
       table={table}
@@ -86,7 +96,10 @@ function requireElement(container: HTMLElement, selector: string) {
     element,
     `Missing public rendered element: ${selector}`,
   ).not.toBeNull();
-  return element!;
+
+  assert.isNotNull(element);
+
+  return element;
 }
 
 function readNodes(container: HTMLElement) {
@@ -113,27 +126,34 @@ beforeEach(() => {
   infrastructure = installDomInfrastructure();
 });
 
+function expectReleasedInfrastructure() {
+  const audit = infrastructure.audit();
+  expect(audit.resizeTargets).toBe(0);
+  expect(audit.mutationTargets).toBe(0);
+  expect(audit.pendingFrames).toBe(0);
+  expect(
+    infrastructure.resizeObservers.every(
+      (observer) => observer.disconnectCount > 0,
+    ),
+  ).toBe(true);
+  expect(
+    infrastructure.mutationObservers.every(
+      (observer) => observer.disconnectCount > 0,
+    ),
+  ).toBe(true);
+}
+
 afterEach(async () => {
   try {
-    for (const witness of testWitnesses.splice(0)) witness.disconnect();
+    for (const witness of testWitnesses.splice(0)) {
+      witness.disconnect();
+    }
+
     cleanup();
     await act(async () => {
       await Promise.resolve();
     });
-    const audit = infrastructure.audit();
-    expect(audit.resizeTargets).toBe(0);
-    expect(audit.mutationTargets).toBe(0);
-    expect(audit.pendingFrames).toBe(0);
-    expect(
-      infrastructure.resizeObservers.every(
-        (observer) => observer.disconnectCount > 0,
-      ),
-    ).toBe(true);
-    expect(
-      infrastructure.mutationObservers.every(
-        (observer) => observer.disconnectCount > 0,
-      ),
-    ).toBe(true);
+    expectReleasedInfrastructure();
   } finally {
     infrastructure.restore();
   }
@@ -143,17 +163,25 @@ function ownerFor(header: HTMLElement) {
   const owners = infrastructure.resizeObservers.filter((observer) =>
     observer.targets.has(header),
   );
+
   expect(owners).toHaveLength(1);
-  return owners[0]!;
+
+  const owner = owners[0];
+  assert.isDefined(owner);
+
+  return owner;
 }
 
 function mutationWitness(container: HTMLElement) {
   const records: MutationRecord[] = [];
-  const observer = new MutationObserver((delivered) =>
-    records.push(...delivered),
-  );
+
+  const observer = new MutationObserver((delivered) => {
+    records.push(...delivered);
+  });
+
   observer.observe(container, { childList: true, subtree: true });
   testWitnesses.push(observer);
+
   return { records, observer };
 }
 
@@ -171,7 +199,51 @@ function assertEnabled(nodes: ReturnType<typeof readNodes>, height: number) {
   expect(owner.targets.has(nodes.table)).toBe(true);
   expect(owner.targets.has(nodes.tableViewport)).toBe(true);
   expect(owner.targets.has(nodes.viewport)).toBe(true);
+
   return owner;
+}
+
+function expectTableReplacement(
+  owner: ReturnType<typeof ownerFor>,
+  initial: ReturnType<typeof readNodes>,
+  next: ReturnType<typeof readNodes>,
+) {
+  expect
+    .soft(
+      owner.targets.has(next.table),
+      "The current table must become a resize target.",
+    )
+    .toBe(true);
+  expect
+    .soft(
+      owner.targets.has(initial.table),
+      "A detached table must stop being retained as a resize target.",
+    )
+    .toBe(false);
+}
+
+function expectViewportReplacement(
+  owner: ReturnType<typeof ownerFor>,
+  initial: ReturnType<typeof readNodes>,
+  next: ReturnType<typeof readNodes>,
+) {
+  expect.soft(owner.targets.has(next.tableViewport)).toBe(true);
+  expect.soft(owner.targets.has(initial.tableViewport)).toBe(false);
+  expect.soft(owner.unobserved).toContain(initial.tableViewport);
+}
+
+function expectStrictModeDisconnect(
+  owner: ReturnType<typeof ownerFor>,
+  header: HTMLElement,
+) {
+  expect(
+    infrastructure.resizeObservers.some(
+      (observer) =>
+        observer !== owner &&
+        observer.observed.includes(header) &&
+        observer.disconnectCount > 0,
+    ),
+  ).toBe(true);
 }
 
 async function checkReplacement(
@@ -182,11 +254,14 @@ async function checkReplacement(
   const view = render(
     <GridFixture {...initialProps} present={!discoverLate} />,
   );
+
   await infrastructure.settle();
+
   if (discoverLate) {
     view.rerender(<GridFixture {...initialProps} />);
     await infrastructure.settle();
   }
+
   const initial = readNodes(view.container);
   const owner = assertEnabled(initial, initialProps.headerHeight ?? 24);
   const witness = mutationWitness(view.container);
@@ -211,7 +286,7 @@ async function checkReplacement(
       (record) => record.type === "childList" && record.removedNodes.length > 0,
     ),
   ).toBe(true);
-  expect(infrastructure.resizeObservers.length).toBe(resizeInstances);
+  expect(infrastructure.resizeObservers).toHaveLength(resizeInstances);
   expect(owner.disconnectCount).toBe(0);
 
   expect
@@ -232,24 +307,13 @@ async function checkReplacement(
       "A detached header must stop being retained as a resize target.",
     )
     .toBe(false);
+
   if (next.table !== initial.table) {
-    expect
-      .soft(
-        owner.targets.has(next.table),
-        "The current table must become a resize target.",
-      )
-      .toBe(true);
-    expect
-      .soft(
-        owner.targets.has(initial.table),
-        "A detached table must stop being retained as a resize target.",
-      )
-      .toBe(false);
+    expectTableReplacement(owner, initial, next);
   }
+
   if (next.tableViewport !== initial.tableViewport) {
-    expect.soft(owner.targets.has(next.tableViewport)).toBe(true);
-    expect.soft(owner.targets.has(initial.tableViewport)).toBe(false);
-    expect.soft(owner.unobserved).toContain(initial.tableViewport);
+    expectViewportReplacement(owner, initial, next);
   }
 
   await act(async () => {
@@ -272,40 +336,49 @@ async function checkReplacement(
     expect(infrastructure.deliverResize(next.header)).toBe(1);
   });
   await infrastructure.settle();
-  assertEnabled(next, 80);
+
+  return { next, owner };
 }
 
 describe("DataGridScrollArea live child rebinding", () => {
   it.each(["both", "vertical"] as const)(
     "keyed table replacement (%s + sticky)",
     async (orientation) => {
-      await checkReplacement(
+      const { next, owner } = await checkReplacement(
         { orientation },
         { orientation, tableKey: "replacement-table", headerHeight: 60 },
       );
+
+      expect(assertEnabled(next, 80)).toBe(owner);
     },
   );
 
   it("keyed header replacement keeps its table and viewport", async () => {
-    await checkReplacement(
+    const { next, owner } = await checkReplacement(
       {},
       { headerKey: "replacement-header", headerHeight: 60 },
     );
+
+    expect(assertEnabled(next, 80)).toBe(owner);
   });
 
   it("keyed table viewport replacement releases every detached resize target", async () => {
-    await checkReplacement(
+    const { next, owner } = await checkReplacement(
       {},
       { tableViewportKey: "replacement-table-viewport", headerHeight: 60 },
     );
+
+    expect(assertEnabled(next, 80)).toBe(owner);
   });
 
   it("first late-node discovery must not strand a later keyed table", async () => {
-    await checkReplacement(
+    const { next, owner } = await checkReplacement(
       {},
       { tableKey: "replacement-after-late-table", headerHeight: 60 },
       true,
     );
+
+    expect(assertEnabled(next, 80)).toBe(owner);
   });
 
   it("table to empty to table rebinds without remounting the scroll area", async () => {
@@ -341,28 +414,32 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     const view = render(<GridFixture />);
     await infrastructure.settle();
     const nodes = readNodes(view.container);
-    const container = nodes.root.parentElement!;
+    const container = nodes.root.parentElement;
+    assert.isNotNull(container);
+
     const observer = infrastructure.mutationObservers.find((candidate) =>
       candidate.targets.has(container),
     );
+
     expect(observer).toBeDefined();
-    expect(observer!.targets.get(container)).toEqual({
+    assert.isDefined(observer);
+    expect(observer.targets.get(container)).toEqual({
       childList: true,
       subtree: true,
     });
     const executedFrames = infrastructure.audit().executedFrames;
     await act(async () => {
-      nodes.table
-        .querySelector("td")!
-        .append(document.createTextNode(" updated"));
+      const cell = nodes.table.querySelector("td");
+      assert.isNotNull(cell);
+      cell.append(document.createTextNode(" updated"));
       view.container.append(document.createElement("aside"));
       await Promise.resolve();
     });
     expect(
-      observer!.delivered.some((record) => record.type === "childList"),
+      observer.delivered.some((record) => record.type === "childList"),
     ).toBe(true);
     expect(
-      observer!.delivered.every((record) => container.contains(record.target)),
+      observer.delivered.every((record) => container.contains(record.target)),
     ).toBe(true);
     expect(infrastructure.frames.size).toBe(0);
     expect(infrastructure.audit().executedFrames).toBe(executedFrames);
@@ -378,14 +455,17 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     async (props) => {
       const view = render(<GridFixture {...props} />);
       await infrastructure.settle();
+
       const root = requireElement(
         view.container,
         '[data-slot="data-grid-scroll-area"]',
       );
+
       const header = requireElement(
         view.container,
         '[data-slot="data-grid-table"] thead',
       );
+
       expect(
         view.container.querySelector(
           '[style*="--data-grid-scrollbar-header-height"]',
@@ -396,9 +476,11 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
           observer.targets.has(header),
         ),
       ).toBe(false);
+      const parent = root.parentElement;
+      assert.isNotNull(parent);
       expect(
         infrastructure.mutationObservers.some((observer) =>
-          observer.targets.has(root.parentElement!),
+          observer.targets.has(parent),
         ),
       ).toBe(false);
     },
@@ -409,21 +491,28 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     await infrastructure.settle();
     const initial = readNodes(view.container);
     const owner = assertEnabled(initial, 24);
+
+    const container = initial.root.parentElement;
+    assert.isNotNull(container);
+
     const mutationOwner = infrastructure.mutationObservers.find((observer) =>
-      observer.targets.has(initial.root.parentElement!),
+      observer.targets.has(container),
     );
+
     expect(mutationOwner).toBeDefined();
+    assert.isDefined(mutationOwner);
     await act(async () => {
       infrastructure.deliverResize(initial.header);
     });
     expect(infrastructure.frames.size).toBe(1);
-    const pendingFrame = [...infrastructure.frames.keys()][0]!;
+    const [pendingFrame] = infrastructure.frames.keys();
+    assert.isDefined(pendingFrame);
     view.rerender(<GridFixture sticky={false} />);
     expect(infrastructure.frames.has(pendingFrame)).toBe(false);
     expect(owner.disconnectCount).toBe(1);
     expect(owner.targets.size).toBe(0);
-    expect(mutationOwner!.disconnectCount).toBe(1);
-    expect(mutationOwner!.targets.size).toBe(0);
+    expect(mutationOwner.disconnectCount).toBe(1);
+    expect(mutationOwner.targets.size).toBe(0);
     await infrastructure.settle();
     expect(
       view.container.querySelector(
@@ -483,19 +572,22 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
   it("late initial table/header discovery uses native child-list records", async () => {
     const view = render(<GridFixture present={false} />);
     await infrastructure.settle();
+
     const discovery = infrastructure.mutationObservers.find((observer) =>
       [...observer.targets.values()].some(
         (options) => options.childList && options.subtree,
       ),
     );
+
     expect(discovery).toBeDefined();
+    assert.isDefined(discovery);
     view.rerender(
       <GridFixture tableKey="first-late-table" headerHeight={60} />,
     );
     await infrastructure.settle();
     assertEnabled(readNodes(view.container), 60);
     expect(
-      discovery!.delivered.some(
+      discovery.delivered.some(
         (record) => record.type === "childList" && record.addedNodes.length > 0,
       ),
     ).toBe(true);
@@ -505,33 +597,33 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     "unmount cancels pending RAF, releases subscriptions and pairs passive listeners (StrictMode=%s)",
     async (strict) => {
       const fixture = <GridFixture />;
+
       const view = render(
         strict ? <StrictMode>{fixture}</StrictMode> : fixture,
       );
+
       await infrastructure.settle();
       const nodes = readNodes(view.container);
       const owner = assertEnabled(nodes, 24);
+
       if (strict) {
-        expect(
-          infrastructure.resizeObservers.some(
-            (observer) =>
-              observer !== owner &&
-              observer.observed.includes(nodes.header) &&
-              observer.disconnectCount > 0,
-          ),
-        ).toBe(true);
+        expectStrictModeDisconnect(owner, nodes.header);
       }
+
       const passiveRegistrations =
         infrastructure.addedListeners.mock.calls.flatMap((args, index) => {
           const [type, handler, options] = args;
+
           return type === "scroll" &&
             infrastructure.addedListeners.mock.contexts[index] ===
               nodes.viewport &&
-            typeof options === "object" &&
-            options?.passive
+            options !== true &&
+            options !== false &&
+            options?.passive === true
             ? [handler]
             : [];
         });
+
       expect(passiveRegistrations.length).toBeGreaterThan(0);
       await act(async () => {
         infrastructure.deliverResize(nodes.header);
@@ -541,18 +633,21 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       view.unmount();
       expect(owner.targets.size).toBe(0);
       expect(infrastructure.frames.size).toBe(0);
+
+      const removedListeners = infrastructure.removedListeners;
+
       for (const handler of passiveRegistrations) {
         expect(
-          infrastructure.removedListeners.mock.calls.some(
+          removedListeners.mock.calls.some(
             ([type, removed, capture], index) =>
               type === "scroll" &&
               removed === handler &&
-              infrastructure.removedListeners.mock.contexts[index] ===
-                nodes.viewport &&
-              !capture,
+              removedListeners.mock.contexts[index] === nodes.viewport &&
+              (capture === undefined || capture === false),
           ),
         ).toBe(true);
       }
+
       await act(async () => {
         expect(infrastructure.deliverResize(nodes.header)).toBe(0);
         nodes.header.dataset.testHeight = "99";
@@ -567,17 +662,20 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
 
   it("unmount before late discovery releases its still-active observer and pending frame", async () => {
     const view = render(<GridFixture present={false} />);
+
     const discovery = infrastructure.mutationObservers.find((observer) =>
       [...observer.targets.values()].some(
         (options) => options.childList && options.subtree,
       ),
     );
+
     expect(discovery).toBeDefined();
-    expect(discovery!.targets.size).toBe(1);
+    assert.isDefined(discovery);
+    expect(discovery.targets.size).toBe(1);
     expect(infrastructure.frames.size).toBeGreaterThan(0);
     view.unmount();
-    expect(discovery!.disconnectCount).toBe(1);
-    expect(discovery!.targets.size).toBe(0);
+    expect(discovery.disconnectCount).toBe(1);
+    expect(discovery.targets.size).toBe(0);
     expect(infrastructure.frames.size).toBe(0);
   });
 });

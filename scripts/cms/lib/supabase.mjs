@@ -34,9 +34,11 @@ function stageFilesForBaseReset(fileNames) {
     ".tmp",
     `cms-local-reset-${Date.now()}`,
   );
+
   fs.mkdirSync(stagingDir, { recursive: true });
 
   const staged = [];
+
   for (const fileName of fileNames) {
     const from = path.join(migrationsDir, fileName);
     const to = path.join(stagingDir, fileName);
@@ -57,6 +59,7 @@ function stageFilesForBaseReset(fileNames) {
           fs.renameSync(item.to, item.from);
         }
       }
+
       fs.rmSync(stagingDir, { recursive: true, force: true });
     },
   };
@@ -159,8 +162,10 @@ export function getSupabaseStatusEnv() {
 
 export function ensureSupabaseRunning() {
   const current = getSupabaseStatusEnv();
+
   if (current) {
     process.stdout.write("[ok] local Supabase already running\n");
+
     return current;
   }
 
@@ -174,6 +179,7 @@ export function ensureSupabaseRunning() {
   );
 
   const started = getSupabaseStatusEnv();
+
   if (!started) {
     throw new Error(
       "Supabase start completed but status could not be read. Run `bun run supabase -- status --debug` for details.",
@@ -181,6 +187,7 @@ export function ensureSupabaseRunning() {
   }
 
   process.stdout.write("[ok] local Supabase running\n");
+
   return started;
 }
 
@@ -191,13 +198,17 @@ export function resetLocalSupabase() {
     getLocalDatabaseUrl(),
     getSupabaseStatusEnv()?.DB_URL,
   ]);
-  for (const databaseUrl of targets)
-    if (databaseUrl)
+
+  for (const databaseUrl of targets) {
+    if (databaseUrl) {
       requireDisposableDatabase({ databaseUrl, action: "reset" });
+    }
+  }
 
   const stagedMigrationFiles = getTimestampedMigrationFiles().filter(
     (fileName) => fileName !== baseMigrationFile,
   );
+
   const staged = stageFilesForBaseReset(stagedMigrationFiles);
 
   try {

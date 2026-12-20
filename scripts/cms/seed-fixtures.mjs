@@ -14,14 +14,17 @@ async function main() {
   process.env.NODE_ENV ||= "development";
   process.env.PAYLOAD_DISABLE_SCHEMA_PUSH ||= "1";
   const databaseUrl = process.env.PAYLOAD_DATABASE_URI?.trim() ?? "";
+
   if (!isLoopbackDatabaseUrl(databaseUrl)) {
     throw new Error(FIXTURE_LOOPBACK_REFUSAL);
   }
+
   requireDisposableDatabase({
     databaseUrl,
     action: "seed CMS fixtures into",
   });
   const sites = queryJson(SEED_SITES_SQL, { databaseUrl });
+
   if (!Array.isArray(sites) || sites.length === 0) {
     throw new Error(
       "No Sites in public.sites: apply the demo seed before the CMS fixtures.",
@@ -30,17 +33,22 @@ async function main() {
 
   const originalCwd = process.cwd();
   process.chdir(adminAppDir);
+
   const requireFromAdmin = createRequire(
     path.join(adminAppDir, "package.json"),
   );
+
   const [{ getPayload }, { default: config }] = await Promise.all([
     import(requireFromAdmin.resolve("payload")),
     import("../../apps/admin/payload.config.ts"),
   ]);
+
   const payload = await getPayload({ config, importMap: {} });
   const { seedCmsFixtures } = await import("./lib/cms-fixtures.mjs");
+
   try {
     const summary = await seedCmsFixtures(payload, sites);
+
     for (const [key, value] of Object.entries(summary)) {
       process.stdout.write(`[ok] ${key}: ${value}\n`);
     }
@@ -50,9 +58,11 @@ async function main() {
   }
 }
 
-main()
-  .then(() => process.exit(0))
-  .catch((error) => {
-    console.error(`error: ${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  });
+try {
+  await main();
+} catch (error) {
+  console.error(`error: ${error instanceof Error ? error.message : error}`);
+  process.exit(1);
+}
+
+process.exit(0);

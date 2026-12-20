@@ -1,20 +1,25 @@
 // Pure Performance rules: what counts as a verified delivery, when waiting
 // time is measurable, and how a sample turns into a range.
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { seedFactory } from "./fixtures/factory-fixture";
-import { workItemSchema, type WorkItem } from "../src/lib/factory";
+import { fixtureDocument } from "./fixtures/state-fixture";
+import { documentList } from "./state-documents";
+import type { FixtureDocument } from "./fixtures/state-fixture";
+import { workItemSchema } from "../src/lib/factory";
 import { delivery, statistic, unverifiedReason } from "../src/lib/performance";
 
 const BASE = Date.parse("2026-11-10T12:00:00Z");
 
-function item(change: (value: Record<string, unknown>) => void = () => {}) {
-  const value = structuredClone(seedFactory(BASE)["core/issues/103"]) as Record<
-    string,
-    unknown
-  >;
+function item(change: (value: FixtureDocument) => void = () => {}) {
+  const value = fixtureDocument.parse(
+    structuredClone(seedFactory(BASE)["core/issues/103"]),
+  );
+
   change(value);
-  return workItemSchema.parse(value) as WorkItem;
+
+  return workItemSchema.parse(value);
 }
 
 describe("verified delivery", () => {
@@ -26,7 +31,10 @@ describe("verified delivery", () => {
     expect(
       unverifiedReason(
         item((value) => {
-          (value.pr as Record<string, unknown>).head = "f".repeat(40);
+          value.pr = {
+            ...fixtureDocument.parse(value.pr),
+            head: "f".repeat(40),
+          };
         }),
       ),
     ).toBe(
@@ -35,20 +43,25 @@ describe("verified delivery", () => {
     expect(
       unverifiedReason(
         item((value) => {
-          const reviews = value.reviews as Record<
-            string,
-            Record<string, unknown>
-          >;
-          reviews.luke.decision = "INCONCLUSIVE";
+          const reviews = fixtureDocument.parse(value.reviews);
+
+          value.reviews = {
+            ...reviews,
+            luke: {
+              ...fixtureDocument.parse(reviews.luke),
+              decision: "INCONCLUSIVE",
+            },
+          };
         }),
       ),
     ).toBe("Luke's review is INCONCLUSIVE, not CLEAR");
     expect(
       unverifiedReason(
         item((value) => {
-          (value.acceptance as Record<string, unknown>).revision = "9".repeat(
-            64,
-          );
+          value.acceptance = {
+            ...fixtureDocument.parse(value.acceptance),
+            revision: "9".repeat(64),
+          };
         }),
       ),
     ).toBe("Final acceptance is for an earlier acceptance revision");
@@ -66,25 +79,26 @@ describe("waiting between rounds", () => {
   it("is not measured when rounds were trimmed from the history", () => {
     const trimmed = item((value) => {
       value.round = 5;
-      value.history = (value.history as Record<string, unknown>[]).map(
-        (entry) => ({
-          ...entry,
-          startedAt: new Date(
-            Date.parse(String(entry.at)) - 600_000,
-          ).toISOString(),
-        }),
-      );
+      value.history = documentList.parse(value.history).map((entry) => ({
+        ...entry,
+        startedAt: new Date(
+          Date.parse(z.string().parse(entry.at)) - 600_000,
+        ).toISOString(),
+      }));
     });
+
     expect(delivery(trimmed, null)?.waitMs).toBeNull();
     expect(delivery(trimmed, null)?.cycleMs).toBe(100 * 60_000);
   });
 
   it("counts repair, acceptance-correction and review-only rounds as rework", () => {
     const reworked = item((value) => {
-      const history = value.history as Record<string, unknown>[];
+      const history = documentList.parse(value.history);
       history[1] = { ...history[1], route: "repair" };
       history[2] = { ...history[2], route: "review" };
+      value.history = history;
     });
+
     expect(delivery(reworked, null)?.repairRounds).toBe(2);
   });
 });

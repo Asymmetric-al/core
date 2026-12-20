@@ -1,24 +1,30 @@
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import {
   createEveEngineeringMonitorDefaults,
   prepareEveEngineeringFinding,
 } from "@asym/api/eve/engineering-monitors";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { collectEveEngineeringMonitorEvidence } from "../../packages/eve-runtime/src/monitors/collect";
 import { auditMonitor } from "../../packages/eve-runtime/src/monitors/sweep";
 
 import type { EveEngineeringMonitorType } from "@asym/api/eve/engineering-monitors";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Database } from "../../packages/database/types/supabase.generated";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-07-18T08:30:00.000Z");
 
 function config(type: EveEngineeringMonitorType) {
-  return createEveEngineeringMonitorDefaults({
+  const match = createEveEngineeringMonitorDefaults({
     now: NOW.toISOString(),
     policyVersion: 7,
     tenantId: TENANT_ID,
-  }).find((candidate) => candidate.type === type)!;
+  }).find((candidate) => candidate.type === type);
+
+  assert.isDefined(match);
+
+  return match;
 }
 
 describe("Eve engineering monitor collectors", () => {
@@ -169,6 +175,7 @@ describe("Eve engineering monitor collectors", () => {
       NOW.toISOString(),
       NOW.toISOString(),
     ]);
+
     for (const evidence of findings) {
       expect(() =>
         prepareEveEngineeringFinding({
@@ -183,27 +190,55 @@ describe("Eve engineering monitor collectors", () => {
 
   it("creates a run summary before inserting a monitor audit event", async () => {
     const writes: string[] = [];
-    let runSummary: Record<string, unknown> | undefined;
-    let auditEvent: Record<string, unknown> | undefined;
-    const insert = async (value: Record<string, unknown>) => {
-      writes.push("audit_event");
-      auditEvent = value;
-      return { error: null };
-    };
-    const client = {
-      from: (table: string) => {
-        if (table === "eve_audit_events") return { insert };
-        throw new Error(`Unexpected table: ${table}`);
+    let runSummary: unknown;
+    let auditEvent: unknown;
+
+    const client = createClient<Database>(
+      "https://example.supabase.co",
+      "fixture",
+      {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          async fetch(input, init) {
+            const request = new Request(input, init);
+            const { pathname } = new URL(request.url);
+
+            if (
+              request.method === "POST" &&
+              pathname ===
+                "/rest/v1/rpc/record_eve_governance_decision_for_worker"
+            ) {
+              writes.push("run_summary");
+              runSummary = z
+                .object({
+                  p_record: z.looseObject({
+                    id: z.string(),
+                    status: z.string(),
+                  }),
+                })
+                .parse(await request.json()).p_record;
+
+              return Response.json(null);
+            }
+
+            if (
+              request.method === "POST" &&
+              pathname === "/rest/v1/eve_audit_events"
+            ) {
+              writes.push("audit_event");
+              auditEvent = await request.json();
+
+              return new Response(null, { status: 201 });
+            }
+
+            throw new Error(
+              `Unexpected request: ${request.method} ${pathname}`,
+            );
+          },
+        },
       },
-      rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === "record_eve_governance_decision_for_worker") {
-          writes.push("run_summary");
-          runSummary = args.p_record as Record<string, unknown>;
-          return { data: null, error: null };
-        }
-        throw new Error(`Unexpected rpc: ${name}`);
-      },
-    } as unknown as AdminSupabaseClient;
+    );
+
     const runId = "22222222-2222-4222-8222-222222222222";
 
     await auditMonitor({
@@ -257,10 +292,10 @@ describe("Eve engineering monitor collectors", () => {
       config: config("budget_rate_limit"),
       github: async () => ({
         resources: {
-          core: { limit: 5_000, remaining: 0, reset: 1_768_736_400 },
+          core: { limit: 5000, remaining: 0, reset: 1_768_736_400 },
           graphql: {
-            limit: 5_000,
-            remaining: 4_000,
+            limit: 5000,
+            remaining: 4000,
             reset: 1_768_736_400,
           },
         },
@@ -273,6 +308,65 @@ describe("Eve engineering monitor collectors", () => {
         scope: "core",
         status: "exhausted",
         type: "budget_rate_limit",
+      }),
+    ]);
+  });
+
+  it("reports every low rate-limit scope GitHub returns and skips empty ones", async () => {
+    const findings = await collectEveEngineeringMonitorEvidence({
+      config: config("budget_rate_limit"),
+      github: async () => ({
+        resources: {
+          code_search: null,
+          core: { limit: 5000, remaining: 4000, reset: 1_768_736_400 },
+          graphql: { limit: 0, remaining: 0, reset: 1_768_736_400 },
+          search: { limit: 30, remaining: 2, reset: 1_768_736_400 },
+        },
+      }),
+      now: NOW,
+    });
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        remaining: 2,
+        scope: "search",
+        status: "near_limit",
+        total: 30,
+        type: "budget_rate_limit",
+      }),
+    ]);
+  });
+
+  it("skips CI runs with missing identity, name, or failed conclusion", async () => {
+    const run = {
+      conclusion: "failure",
+      head_sha: "abc123",
+      html_url: "https://github.com/Asymmetric-al/core/actions/runs/42",
+      id: 42,
+      name: "CI",
+      updated_at: NOW.toISOString(),
+    };
+
+    const findings = await collectEveEngineeringMonitorEvidence({
+      config: config("ci_failure"),
+      github: async () => ({
+        workflow_runs: [
+          { ...run, id: 0 },
+          { ...run, id: null },
+          { ...run, id: 44, name: null },
+          { ...run, conclusion: null, id: 45 },
+          { ...run, conclusion: "neutral", id: 46 },
+          { ...run, conclusion: "timed_out", id: 47 },
+        ],
+      }),
+      now: NOW,
+    });
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        checkId: "47",
+        conclusion: "timed_out",
+        type: "ci_failure",
       }),
     ]);
   });

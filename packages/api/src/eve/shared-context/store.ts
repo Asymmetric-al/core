@@ -4,24 +4,26 @@ import {
   eveSharedContextEvidenceSchema,
   eveSharedContextWriteSchema,
 } from "./schema";
-import {
-  EVE_SHARED_CONTEXT_RISKS,
-  type EveSharedContextClaim,
-  type EveSharedContextConflict,
-  type EveSharedContextResolution,
-  type EveSharedContextSnapshot,
-  type EveSharedContextStore,
+import { EVE_SHARED_CONTEXT_RISKS } from "./types";
+import type {
+  EveSharedContextClaim,
+  EveSharedContextConflict,
+  EveSharedContextResolution,
+  EveSharedContextSnapshot,
+  EveSharedContextStore,
 } from "./types";
 import { EVE_SPECIALIST_IDS } from "../subagent-catalog/types";
 import { commandClient } from "../../posts/command-client";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
 const claimRowSchema = z
   .object({
-    id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
+    id: z.uuid(),
+    tenant_id: z.uuid(),
     root_session_id: z.string(),
     session_id: z.string(),
     accountable_run_id: z.string(),
@@ -42,11 +44,11 @@ const claimRowSchema = z
 
 const conflictRowSchema = z
   .object({
-    id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
+    id: z.uuid(),
+    tenant_id: z.uuid(),
     root_session_id: z.string(),
     field_path: z.string(),
-    claim_ids: z.array(z.string().uuid()),
+    claim_ids: z.array(z.uuid()),
     risk: z.enum(EVE_SHARED_CONTEXT_RISKS),
     created_at: z.string(),
   })
@@ -54,20 +56,25 @@ const conflictRowSchema = z
 
 const resolutionRowSchema = z
   .object({
-    id: z.string().uuid(),
-    tenant_id: z.string().uuid(),
-    conflict_id: z.string().uuid(),
+    id: z.uuid(),
+    tenant_id: z.uuid(),
+    conflict_id: z.uuid(),
     resolver_actor_id: z.string(),
     policy_id: z.string(),
-    selected_claim_ids: z.array(z.string().uuid()),
+    selected_claim_ids: z.array(z.uuid()),
     evidence: z.array(eveSharedContextEvidenceSchema),
     outcome: z.string(),
     created_at: z.string(),
   })
   .strict();
 
-function toClaim(row: unknown): EveSharedContextClaim {
-  const parsed = claimRowSchema.parse(row);
+type ClaimRow = z.output<typeof claimRowSchema>;
+
+type ConflictRow = z.output<typeof conflictRowSchema>;
+
+type ResolutionRow = z.output<typeof resolutionRowSchema>;
+
+function toClaim(parsed: ClaimRow): EveSharedContextClaim {
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -89,8 +96,7 @@ function toClaim(row: unknown): EveSharedContextClaim {
   };
 }
 
-function toConflict(row: unknown): EveSharedContextConflict {
-  const parsed = conflictRowSchema.parse(row);
+function toConflict(parsed: ConflictRow): EveSharedContextConflict {
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -102,8 +108,7 @@ function toConflict(row: unknown): EveSharedContextConflict {
   };
 }
 
-function toResolution(row: unknown): EveSharedContextResolution {
-  const parsed = resolutionRowSchema.parse(row);
+function toResolution(parsed: ResolutionRow): EveSharedContextResolution {
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -117,8 +122,8 @@ function toResolution(row: unknown): EveSharedContextResolution {
   };
 }
 
-function claimRpcPayload(claim: EveSharedContextClaim) {
-  return {
+function claimRpcPayload(claim: EveSharedContextClaim): Json {
+  return toJsonObject({
     id: claim.id,
     tenant_id: claim.tenantId,
     root_session_id: claim.rootSessionId,
@@ -136,12 +141,17 @@ function claimRpcPayload(claim: EveSharedContextClaim) {
     relationship: claim.relationship,
     related_claim_ids: claim.relatedClaimIds,
     created_at: claim.createdAt,
-  };
+  });
 }
 
-function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
-  if (!conflict) return null;
-  return {
+function conflictRpcPayload(
+  conflict: EveSharedContextConflict | undefined,
+): Json {
+  if (!conflict) {
+    return null;
+  }
+
+  return toJsonObject({
     id: conflict.id,
     tenant_id: conflict.tenantId,
     root_session_id: conflict.rootSessionId,
@@ -149,7 +159,7 @@ function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
     claim_ids: conflict.claimIds,
     risk: conflict.risk,
     created_at: conflict.createdAt,
-  };
+  });
 }
 
 async function loadResolutions(input: {
@@ -157,7 +167,10 @@ async function loadResolutions(input: {
   client: AdminSupabaseClient | RequestSessionClient;
   tenantId: string;
 }): Promise<Map<string, EveSharedContextResolution>> {
-  if (input.conflictIds.length === 0) return new Map();
+  if (input.conflictIds.length === 0) {
+    return new Map();
+  }
+
   const { data, error } = await input.client
     .from("eve_shared_context_resolutions")
     .select(
@@ -165,10 +178,15 @@ async function loadResolutions(input: {
     )
     .eq("tenant_id", input.tenantId)
     .in("conflict_id", input.conflictIds);
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return new Map(
     (data ?? []).map((row) => {
-      const resolution = toResolution(row);
+      const resolution = toResolution(resolutionRowSchema.parse(row));
+
       return [resolution.conflictId, resolution];
     }),
   );
@@ -187,14 +205,23 @@ function createSharedContextReader(
         .eq("tenant_id", tenantId)
         .eq("id", conflictId)
         .maybeSingle();
-      if (error) throw new Error(error.message);
-      if (!data) return null;
-      const conflict = toConflict(data);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (!data) {
+        return null;
+      }
+
+      const conflict = toConflict(conflictRowSchema.parse(data));
+
       const resolutions = await loadResolutions({
         conflictIds: [conflict.id],
         client,
         tenantId,
       });
+
       return { ...conflict, resolution: resolutions.get(conflict.id) };
     },
     async loadSnapshot({ rootSessionId, tenantId }) {
@@ -216,17 +243,30 @@ function createSharedContextReader(
           .eq("root_session_id", rootSessionId)
           .order("created_at", { ascending: true }),
       ]);
-      if (claimsResult.error) throw new Error(claimsResult.error.message);
-      if (conflictsResult.error) throw new Error(conflictsResult.error.message);
-      const conflicts = (conflictsResult.data ?? []).map(toConflict);
+
+      if (claimsResult.error) {
+        throw new Error(claimsResult.error.message);
+      }
+
+      if (conflictsResult.error) {
+        throw new Error(conflictsResult.error.message);
+      }
+
+      const conflicts = (conflictsResult.data ?? []).map((row) =>
+        toConflict(conflictRowSchema.parse(row)),
+      );
+
       const resolutions = await loadResolutions({
         conflictIds: conflicts.map((conflict) => conflict.id),
         client,
         tenantId,
       });
+
       return {
         rootSessionId,
-        claims: (claimsResult.data ?? []).map(toClaim),
+        claims: (claimsResult.data ?? []).map((row) =>
+          toClaim(claimRowSchema.parse(row)),
+        ),
         conflicts: conflicts.map((conflict) => ({
           ...conflict,
           resolution: resolutions.get(conflict.id),
@@ -249,13 +289,16 @@ export function createEveSharedContextStore(
           p_conflict: conflictRpcPayload(conflict),
         },
       );
-      if (error) throw new Error(error.message);
+
+      if (error) {
+        throw new Error(error.message);
+      }
     },
     async appendResolution(resolution) {
       const { error } = await supabaseAdmin.rpc(
         "resolve_eve_shared_context_conflict",
         {
-          p_resolution: {
+          p_resolution: toJsonObject({
             id: resolution.id,
             tenant_id: resolution.tenantId,
             conflict_id: resolution.conflictId,
@@ -265,10 +308,13 @@ export function createEveSharedContextStore(
             evidence: resolution.evidence,
             outcome: resolution.outcome,
             created_at: resolution.createdAt,
-          },
+          }),
         },
       );
-      if (error) throw new Error(error.message);
+
+      if (error) {
+        throw new Error(error.message);
+      }
     },
   };
 }
@@ -288,14 +334,17 @@ export function createSessionEveSharedContextStore(
           p_conflict: conflictRpcPayload(conflict),
         },
       );
-      if (error) throw new Error(error.message);
+
+      if (error) {
+        throw new Error(error.message);
+      }
     },
     async appendResolution(resolution) {
       const { error } = await commandClient(sessionClient).rpc(
         "resolve_eve_shared_context_conflict_for_session",
         {
           p_tenant_id: tenantId,
-          p_resolution: {
+          p_resolution: toJsonObject({
             id: resolution.id,
             tenant_id: resolution.tenantId,
             conflict_id: resolution.conflictId,
@@ -305,10 +354,13 @@ export function createSessionEveSharedContextStore(
             evidence: resolution.evidence,
             outcome: resolution.outcome,
             created_at: resolution.createdAt,
-          },
+          }),
         },
       );
-      if (error) throw new Error(error.message);
+
+      if (error) {
+        throw new Error(error.message);
+      }
     },
   };
 }

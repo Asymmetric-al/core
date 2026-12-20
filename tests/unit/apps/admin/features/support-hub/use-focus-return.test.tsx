@@ -13,6 +13,7 @@ afterEach(() => {
 
 function Detail({ active }: { active: boolean }) {
   useFocusReturn(active);
+
   return null;
 }
 
@@ -20,14 +21,14 @@ describe("useFocusReturn", () => {
   it("restores focus to the originating element after unmount", async () => {
     const trigger = document.createElement("button");
     trigger.textContent = "Open";
-    document.body.appendChild(trigger);
+    document.body.append(trigger);
     trigger.focus();
     expect(document.activeElement).toBe(trigger);
 
     const { unmount } = render(<Detail active />);
     // Move focus elsewhere, simulating the detail panel taking focus.
     const decoy = document.createElement("input");
-    document.body.appendChild(decoy);
+    document.body.append(decoy);
     decoy.focus();
     expect(document.activeElement).toBe(decoy);
 
@@ -41,12 +42,12 @@ describe("useFocusReturn", () => {
   it("returns focus when active flips from true to false", async () => {
     const trigger = document.createElement("button");
     trigger.textContent = "Open";
-    document.body.appendChild(trigger);
+    document.body.append(trigger);
     trigger.focus();
 
     const { rerender } = render(<Detail active />);
     const decoy = document.createElement("input");
-    document.body.appendChild(decoy);
+    document.body.append(decoy);
     decoy.focus();
     expect(document.activeElement).toBe(decoy);
 
@@ -61,6 +62,7 @@ describe("useFocusReturn", () => {
 function Pane({ recordKey }: { recordKey: string }) {
   const container = React.useRef<HTMLDivElement | null>(null);
   useFocusReturn(true, { key: recordKey, container });
+
   return (
     <div ref={container}>
       <button type="button">Close</button>
@@ -71,7 +73,8 @@ function Pane({ recordKey }: { recordKey: string }) {
 function button(name: string) {
   const element = document.createElement("button");
   element.textContent = name;
-  document.body.appendChild(element);
+  document.body.append(element);
+
   return element;
 }
 
@@ -84,6 +87,8 @@ describe("useFocusReturn with a record key", () => {
 
     // j from the board focuses the next card, then the pane shows it.
     third.focus();
+    rerender(<Pane recordKey="three" />);
+    first.focus();
     rerender(<Pane recordKey="three" />);
     getByRole("button", { name: "Close" }).focus();
 

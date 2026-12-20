@@ -1,52 +1,106 @@
-/** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { MCProvider } from "@asym/lib/mission-control/context";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care/page-client";
 
-const { dashboard } = vi.hoisted(() => ({ dashboard: vi.fn() }));
-vi.mock("@asym/database/hooks", () => ({
-  useCareDashboard: dashboard,
-}));
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
-}));
-afterEach(cleanup);
+function showDashboard(fetchDashboard: () => Promise<Response>) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
 
-it("offers one retry for the shared overview and chart request", () => {
-  const refetch = vi.fn();
-  dashboard.mockReturnValue({ isLoading: false, isError: true, refetch });
-  render(<MemberCareDashboardPage />);
+  vi.stubGlobal("fetch", (url: string) => {
+    if (url === "/api/auth/session") {
+      return Promise.resolve(Response.json({ user: null }));
+    }
+
+    if (url !== "/api/admin/member-care/dashboard") {
+      throw new Error("Unexpected dashboard request");
+    }
+
+    return fetchDashboard();
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MCProvider
+        initialState={{
+          user: null,
+          tenant: null,
+          role: "staff",
+          capabilities: ["care.access"],
+        }}
+      >
+        <MemberCareDashboardPage />
+      </MCProvider>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("offers one retry for the shared overview and chart request", async () => {
+  const fetchDashboard = vi.fn(async () =>
+    Response.json({ error: "Unavailable" }, { status: 503 }),
+  );
+
+  showDashboard(fetchDashboard);
+  await screen.findByRole("alert");
+  expect(fetchDashboard).toHaveBeenCalledOnce();
+  fetchDashboard.mockClear();
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(refetch).toHaveBeenCalledOnce();
+  await waitFor(() => expect(fetchDashboard).toHaveBeenCalledOnce());
   expect(screen.queryByText(/No contacts logged/)).toBeNull();
 });
 
-it("keeps the chart loading while the overview has no data", () => {
-  dashboard.mockReturnValue({
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  });
-  render(<MemberCareDashboardPage />);
-  expect(screen.getByRole("status").textContent).toContain(
-    "Loading Contacts logged by week",
+test("keeps the chart loading while the overview has no data", () => {
+  const wasOnline = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+
+  try {
+    showDashboard(() => new Promise<Response>(() => {}));
+    expect(screen.getByRole("status").textContent).toContain(
+      "Loading Contacts logged by week",
+    );
+    expect(screen.queryByText(/No contacts logged/)).toBeNull();
+  } finally {
+    cleanup();
+    onlineManager.setOnline(wasOnline);
+  }
+});
+
+test("groups the weekly chart below follow-ups with a consistent card gap", async () => {
+  showDashboard(async () =>
+    Response.json({
+      personnel: [],
+      personnelTotal: 0,
+      goals: [],
+      activities: [],
+      requirements: [],
+      lastContacts: {},
+    }),
   );
-  expect(screen.queryByText(/No contacts logged/)).toBeNull();
-});
 
-it("groups the weekly chart below follow-ups with a consistent card gap", () => {
-  dashboard.mockReturnValue({
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-    data: { personnel: [], activities: [], requirements: [], lastContacts: {} },
-  });
-  render(<MemberCareDashboardPage />);
-  const column = screen.getByRole("region", {
-    name: "Follow-up due",
-  }).parentElement!;
+  const column = (await screen.findByRole("region", { name: "Follow-up due" }))
+    .parentElement;
+
+  assert.isNotNull(column);
+
   expect(
     column.contains(
       screen.getByRole("heading", { name: "Contacts logged by week" }),

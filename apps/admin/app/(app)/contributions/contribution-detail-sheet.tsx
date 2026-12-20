@@ -7,8 +7,13 @@ import {
 } from "@asym/api/admin/contribution-operations/catalog";
 import {
   formatSharedContributionAmount,
+  receiptDeliveryAction,
+  receiptDeliveryCoarseStatus,
+  receiptDeliveryLabel,
+  receiptDeliveryMessage,
   SHARED_CRM_POST_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
+import type { ReceiptDeliveryActionCopy } from "@asym/api/admin/contribution-shared";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { getInitials } from "@asym/lib/utils";
 import {
@@ -67,29 +72,23 @@ import {
   ContributionReceiptStatus,
   ContributionStatusBadge,
 } from "./contribution-status";
-import {
-  CorrectionApprovalPanel,
-  type ContributionCorrectionRequestView,
-  type GiftWriteHold,
-} from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
-import { GiftHoldsPanel, type GiftHoldView } from "./gift-holds-panel";
+import { GiftHoldsPanel } from "./gift-holds-panel";
+import type { GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
+import { PostedGiftApprovalPanel } from "./posted-gift-approval-panel";
 import {
   ReceiptFileField,
   LinkedReceiptResendForm,
 } from "./receipt-file-field";
-import {
-  correctionDecisionThing,
-  heldWriteTitle,
-} from "./unknown-outcome-title";
+import { heldWriteTitle } from "./unknown-outcome-title";
 
-import type { Contribution } from "./types";
+import type { Contribution, GiftWriteHold } from "./types";
 import type {
   ContributionActionAvailability,
   ContributionCrmPostState,
   ContributionProviderProof,
-  ContributionReceiptDeliveryView,
+  ContributionSourceSurface,
 } from "@asym/api/admin/contribution-operations";
 import type {
   ContributionDesignationFundType,
@@ -102,6 +101,7 @@ import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
+import { runDetached } from "@/lib/detached";
 
 /* ------------------------------------------------------------------ */
 /*  CRM post state helpers (ADR-CD-012)                                 */
@@ -125,12 +125,15 @@ function crmPostStatusDotColor(
   if (status === "posted") {
     return "bg-success";
   }
+
   if (isCrmPostFailure(status)) {
     return "bg-destructive";
   }
+
   if (status === "queued") {
     return "bg-warning";
   }
+
   return "bg-muted-foreground/40";
 }
 
@@ -148,12 +151,22 @@ const STAGED_GIFT_STATUS_LABELS: Record<
   posted: "Posted",
   failed: "Failed",
   refunded: "Refunded",
-  voided: "Voided",
+  voided: "Reversed",
 };
 
 function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
-  if (status === "posted") return "bg-success";
-  if (status === "failed") return "bg-destructive";
+  if (status === "posted") {
+    return "bg-success";
+  }
+
+  if (status === "failed") {
+    return "bg-destructive";
+  }
+
+  if (status === "refunded" || status === "voided") {
+    return "bg-muted-foreground";
+  }
+
   return "bg-warning";
 }
 
@@ -162,17 +175,17 @@ function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
  * `determineInitialReview` in packages/api/src/giving/staged-gifts.ts) or as
  * a free-text staff note, which passes through unchanged.
  */
-const REVIEW_REASON_LABELS: Record<string, string> = {
-  donor_match_missing: "No matching donor record",
-  allocation_missing: "No fund or missionary chosen",
-};
+const REVIEW_REASON_LABELS = new Map<string, string>([
+  ["donor_match_missing", "No matching donor record"],
+  ["allocation_missing", "No fund or missionary chosen"],
+]);
 
 function reviewReasonLabel(reason: string): string {
   return reason
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean)
-    .map((part) => REVIEW_REASON_LABELS[part] ?? part)
+    .map((part) => REVIEW_REASON_LABELS.get(part) ?? part)
     .join(", ");
 }
 
@@ -180,26 +193,30 @@ function reviewReasonLabel(reason: string): string {
 /*  Recurring agreement labels                                         */
 /* ------------------------------------------------------------------ */
 
-const AGREEMENT_STATUS_LABELS: Record<string, string> = {
-  active: "Active",
-  pending: "Pending",
-  paused: "Paused",
-  past_due: "Past due",
-  canceled: "Canceled",
-  cancelled: "Canceled",
-  completed: "Completed",
-};
+const AGREEMENT_STATUS_LABELS = new Map<string, string>([
+  ["active", "Active"],
+  ["pending", "Pending"],
+  ["paused", "Paused"],
+  ["past_due", "Past due"],
+  ["canceled", "Canceled"],
+  ["cancelled", "Canceled"],
+  ["completed", "Completed"],
+]);
 
 function agreementStatusLabel(status: string | null): string {
   if (!status) {
     return "Status unknown";
   }
-  const known = AGREEMENT_STATUS_LABELS[status.toLowerCase()];
+
+  const known = AGREEMENT_STATUS_LABELS.get(status.toLowerCase());
+
   if (known) {
     return known;
   }
+
   // Unrecognized stored values still read as words, never snake_case.
-  const words = status.replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = status.replaceAll(/[_-]+/g, " ").trim().toLowerCase();
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -230,6 +247,7 @@ function SheetSection({
   action?: ReactNode;
 }) {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -287,8 +305,13 @@ interface ContributionDetailSheetProps {
   onSendReceipt?: (
     stagedGiftId: string,
     contributionId: string,
-    resendOf?: string,
+    resendOf: string | undefined,
+    requestKey: string,
   ) => void;
+  linkedResend?: {
+    sourceSurface: ContributionSourceSurface;
+    onQueued: (contributionId: string, since: string) => void;
+  };
   hasLegacyCorrectionReceipt?: boolean;
   receiptAttempt?: {
     reconciliation?: { kind: "ordinary" };
@@ -349,21 +372,11 @@ interface ContributionDetailSheetProps {
     } | null;
     providerRecurrenceWithoutAgreement: boolean;
   };
-  /**
-   * Correction requests for this gift (AL-263). Pending requests the viewer
-   * can decide render an inline approval panel.
-   */
   postedChangeIntakeId?: string | null;
-  correctionRequests?: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
-  stagedGiftUpdatedAt?: string | null;
-  /** Updated receipt delivery context for receipt-affecting corrections. */
-  receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
   writeHold?: GiftWriteHold;
-  /** Called after a correction request decision succeeds. */
-  onDecided?: () => void;
   giftHolds?: readonly GiftHoldView[];
   canResolveGiftHolds?: boolean;
 }
@@ -402,8 +415,16 @@ function ContributionDetailSheetFrame({
   // pointer user sees is the gift (not a focus ring) and Tab still reaches
   // every action in order.
   const contentRef = useRef<HTMLDivElement>(null);
+
   return (
-    <Sheet open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          onClose();
+        }
+      }}
+    >
       <SheetContent
         showCloseButton={false}
         initialFocus={contentRef}
@@ -523,234 +544,214 @@ function ContributionDetailStaleNotice({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-export function ContributionDetailSheet({
-  contribution,
-  onClose,
-  isOpen,
-  isLoading = false,
-  errorMessage,
-  onRetry,
-  onApproveStagedGift,
-  onSendReceipt,
-  onRefund,
-  isActionPending = false,
-  pendingAction = null,
-  actionAvailability,
-  designations,
-  providerProof,
-  crmPostState,
-  recurring,
-  postedChangeIntakeId,
-  correctionRequests,
-  detailRevision,
-  stagedGiftUpdatedAt,
-  receiptDelivery,
-  receiptFileVisible = false,
-  correctedReceiptPending = false,
-  receiptAttempt = null,
-  hasLegacyCorrectionReceipt = false,
-  writeHold,
-  onDecided,
-  giftHolds,
-  canResolveGiftHolds = false,
-}: ContributionDetailSheetProps) {
-  const { formatDate, formatDateTime } = useLocaleFormat();
-  const open = isOpen ?? Boolean(contribution);
-  const donorDisplayName = contribution
-    ? contribution.isAnonymous
-      ? "Anonymous"
-      : (contribution.donorName ?? "Unknown")
-    : "selected contribution";
+function resolveDonorDisplayName(contribution: Contribution | null): string {
+  if (!contribution) {
+    return "selected contribution";
+  }
 
-  if (!open && !contribution) {
+  if (contribution.isAnonymous) {
+    return "Anonymous";
+  }
+
+  return contribution.donorName ?? "Unknown";
+}
+
+/**
+ * One disclosure for the sheet, on the shared Base UI Collapsible: a real
+ * button that reports aria-expanded, a chevron that turns when open, and a
+ * panel kept in the page (hidden until found) so find-in-page still reaches
+ * the folded detail.
+ */
+function DetailDisclosure({
+  trigger,
+  framed = false,
+  triggerClassName,
+  children,
+}: {
+  trigger: ReactNode;
+  /** Draws the bordered panel used for standalone disclosures. */
+  framed?: boolean;
+  triggerClassName?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={framed ? "rounded-lg border" : undefined}>
+      <Collapsible>
+        <CollapsibleTrigger
+          render={
+            <button
+              type="button"
+              className={cn(
+                "flex w-full cursor-pointer items-center rounded-lg text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50",
+                triggerClassName,
+              )}
+            >
+              {trigger}
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground transition-transform in-data-panel-open:rotate-90"
+              />
+            </button>
+          }
+        />
+        <CollapsibleContent hiddenUntilFound>{children}</CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+}
+
+function RetiredCrmPostingNote({
+  limitation = null,
+}: {
+  /** A known limit of the historical record (e.g. no per-line records). */
+  limitation?: string | null;
+}) {
+  if (!limitation) {
     return null;
   }
 
-  if (!contribution) {
-    return (
-      <ContributionDetailSheetFrame
-        donorDisplayName={donorDisplayName}
-        onClose={onClose}
-        open={open}
+  return (
+    <div data-slot="crm-history-note">
+      <DetailDisclosure
+        framed
+        triggerClassName="gap-2 px-3 py-2 text-xs text-muted-foreground"
+        trigger={
+          <>
+            <Info aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1">
+              CRM posting is retired; posting state is shown for history only.
+            </span>
+          </>
+        }
       >
-        {isLoading ? (
-          <ContributionDetailLoadingState />
-        ) : errorMessage ? (
-          <ContributionDetailErrorState
-            errorMessage={errorMessage}
-            onRetry={onRetry}
-          />
-        ) : (
-          <div className="p-4 sm:p-6">
-            <p className="text-sm text-muted-foreground">
-              Contribution details are unavailable.
-            </p>
-          </div>
-        )}
-      </ContributionDetailSheetFrame>
-    );
+        <ul className="flex flex-col gap-3 border-t p-3">
+          <li className="flex flex-col gap-1 text-xs">
+            <p className="font-medium text-foreground">About this record</p>
+            <p className="text-muted-foreground">{limitation}</p>
+          </li>
+        </ul>
+      </DetailDisclosure>
+    </div>
+  );
+}
+
+function designationLineHasContext(line: {
+  memo: string | null;
+  restriction: string | null;
+  missionaryName: string | null;
+}) {
+  return Boolean(line.memo || line.restriction || line.missionaryName);
+}
+
+/** Only some lines open, so an arrow on one row and not the next needs a word. */
+function hasMixedLineContext(
+  lines: Parameters<typeof designationLineHasContext>[0][],
+) {
+  const withContext = lines.filter(designationLineHasContext).length;
+
+  return withContext > 0 && withContext < lines.length;
+}
+
+/** A designation's fund name, else its allocation id, for posting history. */
+function crmDesignationRecordLabel(
+  allocationId: string | null,
+  designations: ContributionDetailSheetProps["designations"],
+) {
+  const line = allocationId
+    ? designations?.lines.find((candidate) => candidate.id === allocationId)
+    : undefined;
+
+  return (
+    line?.fundName ??
+    (allocationId ? `Designation ${allocationId}` : "Designation line")
+  );
+}
+
+/**
+ * Retired CRM record IDs are audit detail, not something staff act on: one
+ * folded list (still reachable by find-in-page) with a copy button per ID.
+ */
+function CrmRecordIdsDisclosure({
+  crmPostState,
+  designations,
+}: {
+  crmPostState: NonNullable<ContributionDetailSheetProps["crmPostState"]>;
+  designations: ContributionDetailSheetProps["designations"];
+}) {
+  const records = [
+    {
+      key: "parent",
+      label: "Parent gift record",
+      copyName: "parent gift",
+      recordId: crmPostState.parent.twentyRecordId,
+    },
+    ...crmPostState.designationRecords.map((record, index) => {
+      const label = crmDesignationRecordLabel(
+        record.allocationId,
+        designations,
+      );
+
+      return {
+        key: record.allocationId ?? `designation-record-${index}`,
+        label,
+        copyName: label,
+        recordId: record.twentyRecordId,
+      };
+    }),
+  ].filter(
+    (record): record is typeof record & { recordId: string } =>
+      typeof record.recordId === "string" && record.recordId.length > 0,
+  );
+
+  if (records.length === 0) {
+    return null;
   }
 
-  const { donorName, donorEmail, donorAvatar, isAnonymous } = contribution;
-  const resolvedDonorDisplayName = isAnonymous
-    ? "Anonymous"
-    : (donorName ?? "Unknown");
-  const stagedGiftId = contribution.stagedGiftId;
-
-  const {
-    crmPostStateHasSignal,
-    missingStagedGiftWorkflow,
-    canSendReceipt,
-    receiptActionPending,
-    canApproveGift,
-    approveActionPending,
-    showRefundAction,
-    canRefund,
-    visibleBlockedEntries,
-    showRecurringSection,
-    isOneTimeGiftWithAgreement,
-  } = getContributionDetailWorkflow(contribution, {
-    actionAvailability,
-    crmPostState,
-    onRefund,
-    recurring,
-    pendingAction,
-  });
-
-  // Same fallback as the row menu: a gift without a processor transaction
-  // copies its gift ID, and the button says which one it copies.
-  const handleCopyTxn = async () => {
-    const value = contribution.transactionId ?? contribution.id;
+  const copyRecordId = async (recordId: string) => {
     try {
-      await navigator.clipboard.writeText(value);
-      toast.success(
-        contribution.transactionId ? "Transaction ID copied" : "Gift ID copied",
-      );
+      await navigator.clipboard.writeText(recordId);
+      toast.success("Record ID copied");
     } catch {
       toast.error("Could not copy to clipboard");
     }
   };
 
-  const held = (thing: string) => writeHold?.held(thing) ?? false;
-  const unconfirmed: UnconfirmedFigures = {
-    status: writeHold?.unavailable ?? false,
-    refunded: held("refund"),
-    amount:
-      held("amount_correction") ||
-      (correctionRequests ?? []).some(
-        (request) =>
-          request.actionType === "amount_correction" &&
-          request.status === "pending" &&
-          held(correctionDecisionThing("approve", request.id)),
-      ),
-    receipt: held("resend_receipt"),
-    importReview: held("approve_staged_gift"),
-  };
-
   return (
-    <ContributionDetailSheetFrame
-      donorDisplayName={resolvedDonorDisplayName}
-      onClose={onClose}
-      open={open}
+    <DetailDisclosure
+      framed
+      triggerClassName="gap-2 px-3 py-2 text-xs text-muted-foreground"
+      trigger={<span className="min-w-0 flex-1">Historical record IDs</span>}
     >
-      <div className="flex flex-col gap-6 p-4 sm:p-6">
-        {writeHold?.write ? (
-          <UnconfirmedWriteAlert
-            title={heldWriteTitle(writeHold.write.thing)}
-            write={writeHold.write}
-            readFailed={writeHold.readFailed}
-            onReadAgain={writeHold.readAgain}
-          />
-        ) : null}
-        {errorMessage && <ContributionDetailStaleNotice onRetry={onRetry} />}
-        <ContributionDonorSummary
-          donorAvatar={donorAvatar}
-          resolvedDonorDisplayName={resolvedDonorDisplayName}
-          isAnonymous={isAnonymous}
-          donorEmail={donorEmail}
-          contribution={contribution}
-          unconfirmed={unconfirmed}
-        />
-
-        <ContributionActionsSection
-          missingStagedGiftWorkflow={missingStagedGiftWorkflow}
-          handleCopyTxn={handleCopyTxn}
-          canSendReceipt={canSendReceipt}
-          receiptAttempt={receiptAttempt}
-          correctedReceiptPending={correctedReceiptPending}
-          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
-          receiptRevision={detailRevision}
-          receiptActionPending={receiptActionPending}
-          stagedGiftId={stagedGiftId}
-          isActionPending={isActionPending}
-          held={held}
-          onSendReceipt={onSendReceipt}
-          contribution={contribution}
-          canApproveGift={canApproveGift}
-          approveActionPending={approveActionPending}
-          onApproveStagedGift={onApproveStagedGift}
-          showRefundAction={showRefundAction}
-          canRefund={canRefund}
-          onRefund={onRefund}
-          visibleBlockedEntries={visibleBlockedEntries}
-        />
-
-        <GiftHoldsPanel holds={giftHolds} canResolve={canResolveGiftHolds} />
-
-        {/* ---- Correction approvals (AL-263) ---- */}
-        <ContributionCorrectionSection
-          postedChangeIntakeId={postedChangeIntakeId}
-          correctionRequests={correctionRequests}
-          detailRevision={detailRevision}
-          stagedGiftUpdatedAt={stagedGiftUpdatedAt}
-          receiptDelivery={receiptDelivery}
-          writeHold={writeHold}
-          onDecided={onDecided}
-        />
-
-        <ContributionDetailsGrid
-          formatDate={formatDate}
-          contribution={contribution}
-          designations={designations}
-          crmPostStateHasSignal={crmPostStateHasSignal}
-          receiptFileVisible={receiptFileVisible}
-          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
-          receiptAttempt={receiptAttempt}
-          correctedReceiptPending={correctedReceiptPending}
-          unconfirmed={unconfirmed}
-        />
-
-        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
-        <ContributionDesignationsSection designations={designations} />
-
-        <ContributionNotesSection contribution={contribution} />
-
-        {/* ---- Recurring agreement context (ADR-CD-007) ---- */}
-        <ContributionRecurringSection
-          recurring={recurring}
-          showRecurringSection={showRecurringSection}
-          isOneTimeGiftWithAgreement={isOneTimeGiftWithAgreement}
-          formatDate={formatDate}
-        />
-
-        {/* ---- Historical CRM post state (ADR-CD-012) ---- */}
-        <ContributionCrmPostingSection
-          crmPostState={crmPostState}
-          crmPostStateHasSignal={crmPostStateHasSignal}
-          designations={designations}
-        />
-
-        {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
-        <ContributionProviderSection providerProof={providerProof} />
-
-        {/* ---- Metadata ---- */}
-        <ContributionMetadataSection
-          formatDateTime={formatDateTime}
-          contribution={contribution}
-        />
-      </div>
-    </ContributionDetailSheetFrame>
+      <dl className="flex flex-col gap-2 border-t p-3 text-xs">
+        {records.map((record) => (
+          <div key={record.key} className="flex flex-col gap-0.5">
+            <dt className="text-muted-foreground">{record.label}</dt>
+            <dd className="flex min-w-0 items-center gap-1">
+              <span className="truncate font-mono text-foreground">
+                {record.recordId}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Copy ${record.copyName} record ID`}
+                onClick={() => runDetached(copyRecordId(record.recordId))}
+              >
+                <Copy aria-hidden="true" />
+              </Button>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </DetailDisclosure>
   );
+}
+
+function workflowActionTabIndex(
+  isActionPending: boolean,
+  isInitiator: boolean,
+) {
+  return isActionPending && !isInitiator ? -1 : undefined;
 }
 
 interface UnconfirmedFigures {
@@ -776,6 +777,24 @@ function ContributionDonorSummary({
   contribution: Contribution;
   unconfirmed: UnconfirmedFigures;
 }) {
+  let refundedLine: ReactNode = null;
+
+  if (unconfirmed.refunded) {
+    refundedLine = (
+      <p className="text-sm text-muted-foreground">Refunded: {NOT_CONFIRMED}</p>
+    );
+  } else if (contribution.shared.refundedAmountCents > 0) {
+    refundedLine = (
+      <p className="text-sm text-muted-foreground tabular-nums">
+        Refunded{" "}
+        {formatSharedContributionAmount(
+          contribution.shared.refundedAmountCents,
+          contribution.shared.currencyCode,
+        )}
+      </p>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
@@ -822,36 +841,46 @@ function ContributionDonorSummary({
                 contribution.shared.currencyCode,
               )}
         </p>
-        {unconfirmed.refunded ? (
-          <p className="text-sm text-muted-foreground">
-            Refunded: {NOT_CONFIRMED}
-          </p>
-        ) : contribution.shared.refundedAmountCents > 0 ? (
-          <p className="text-sm text-muted-foreground tabular-nums">
-            Refunded{" "}
-            {formatSharedContributionAmount(
-              contribution.shared.refundedAmountCents,
-              contribution.shared.currencyCode,
-            )}
-          </p>
-        ) : null}
+        {refundedLine}
       </div>
     </div>
   );
 }
 
-const RECEIPT_ATTEMPT_LABELS: Readonly<Record<string, string>> = {
-  sent: "Accepted by the mail provider",
-  bounced: "Bounced",
-  complained: "Reported as spam",
-  unknown:
+const RECEIPT_ATTEMPT_LABELS = new Map<string, string>([
+  ["sent", "Accepted by the mail provider"],
+  ["bounced", "Bounced"],
+  ["complained", "Reported as spam"],
+  [
+    "unknown",
     "Delivery unknown. Resend is unavailable until the mail provider confirms the outcome.",
-  failed: "Delivery failed",
-  not_sent: "Not sent",
-  suppressed: "Blocked by contact preferences or suppression",
-  submitting: "Awaiting a provider answer",
-  pending: "Waiting to be sent",
-};
+  ],
+  ["failed", "Delivery failed"],
+  ["not_sent", "Not sent"],
+  ["suppressed", "Blocked by contact preferences or suppression"],
+  ["submitting", "Awaiting a provider answer"],
+  ["pending", "Waiting to be sent"],
+]);
+
+function ReceiptStatusField({ contribution }: { contribution: Contribution }) {
+  if (!contribution.receiptState) {
+    return (
+      <ContributionReceiptStatus status={contribution.shared.receiptStatus} />
+    );
+  }
+
+  return (
+    <span className="flex flex-col gap-1">
+      <ContributionReceiptStatus
+        status={receiptDeliveryCoarseStatus(contribution.receiptState.state)}
+        label={receiptDeliveryLabel(contribution.receiptState)}
+      />
+      <span className="text-sm text-muted-foreground">
+        {receiptDeliveryMessage(contribution.receiptState)}
+      </span>
+    </span>
+  );
+}
 
 function ContributionDetailsGrid({
   correctedReceiptPending,
@@ -902,9 +931,7 @@ function ContributionDetailsGrid({
           {unconfirmed.receipt ? (
             NOT_CONFIRMED
           ) : (
-            <ContributionReceiptStatus
-              status={contribution.shared.receiptStatus}
-            />
+            <ReceiptStatusField contribution={contribution} />
           )}
         </DetailField>
 
@@ -916,7 +943,7 @@ function ContributionDetailsGrid({
 
         {receiptAttempt && !unconfirmed.receipt && (
           <DetailField label="Email delivery">
-            {RECEIPT_ATTEMPT_LABELS[receiptAttempt.status] ??
+            {RECEIPT_ATTEMPT_LABELS.get(receiptAttempt.status) ??
               "Review this delivery before sending again."}
             {receiptAttempt.refusal && (
               <span role="status" className="flex items-center gap-1">
@@ -999,6 +1026,7 @@ function ContributionDesignationsSection({
         <ul className="flex flex-col divide-y rounded-lg border">
           {designations.lines.map((line) => {
             const hasContext = designationLineHasContext(line);
+
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -1074,22 +1102,6 @@ function ContributionDesignationsSection({
   );
 }
 
-function designationLineHasContext(line: {
-  memo: string | null;
-  restriction: string | null;
-  missionaryName: string | null;
-}) {
-  return Boolean(line.memo || line.restriction || line.missionaryName);
-}
-
-/** Only some lines open, so an arrow on one row and not the next needs a word. */
-function hasMixedLineContext(
-  lines: Parameters<typeof designationLineHasContext>[0][],
-) {
-  const withContext = lines.filter(designationLineHasContext).length;
-  return withContext > 0 && withContext < lines.length;
-}
-
 function ContributionCrmPostingSection({
   crmPostState,
   crmPostStateHasSignal,
@@ -1130,6 +1142,7 @@ function ContributionCrmPostingSection({
           </li>
           {crmPostState.designationRecords.map((record, index) => {
             const allocationId = record.allocationId;
+
             const lineLabel = crmDesignationRecordLabel(
               allocationId,
               designations,
@@ -1169,99 +1182,6 @@ function ContributionCrmPostingSection({
   );
 }
 
-/** A designation's fund name, else its allocation id, for posting history. */
-function crmDesignationRecordLabel(
-  allocationId: string | null,
-  designations: ContributionDetailSheetProps["designations"],
-) {
-  const line = allocationId
-    ? designations?.lines.find((candidate) => candidate.id === allocationId)
-    : undefined;
-  return (
-    line?.fundName ??
-    (allocationId ? `Designation ${allocationId}` : "Designation line")
-  );
-}
-
-/**
- * Retired CRM record IDs are audit detail, not something staff act on: one
- * folded list (still reachable by find-in-page) with a copy button per ID.
- */
-function CrmRecordIdsDisclosure({
-  crmPostState,
-  designations,
-}: {
-  crmPostState: NonNullable<ContributionDetailSheetProps["crmPostState"]>;
-  designations: ContributionDetailSheetProps["designations"];
-}) {
-  const records = [
-    {
-      key: "parent",
-      label: "Parent gift record",
-      copyName: "parent gift",
-      recordId: crmPostState.parent.twentyRecordId,
-    },
-    ...crmPostState.designationRecords.map((record, index) => {
-      const label = crmDesignationRecordLabel(
-        record.allocationId,
-        designations,
-      );
-      return {
-        key: record.allocationId ?? `designation-record-${index}`,
-        label,
-        copyName: label,
-        recordId: record.twentyRecordId,
-      };
-    }),
-  ].filter(
-    (record): record is typeof record & { recordId: string } =>
-      typeof record.recordId === "string" && record.recordId.length > 0,
-  );
-
-  if (records.length === 0) {
-    return null;
-  }
-
-  const copyRecordId = async (recordId: string) => {
-    try {
-      await navigator.clipboard.writeText(recordId);
-      toast.success("Record ID copied");
-    } catch {
-      toast.error("Could not copy to clipboard");
-    }
-  };
-
-  return (
-    <DetailDisclosure
-      framed
-      triggerClassName="gap-2 px-3 py-2 text-xs text-muted-foreground"
-      trigger={<span className="min-w-0 flex-1">Historical record IDs</span>}
-    >
-      <dl className="flex flex-col gap-2 border-t p-3 text-xs">
-        {records.map((record) => (
-          <div key={record.key} className="flex flex-col gap-0.5">
-            <dt className="text-muted-foreground">{record.label}</dt>
-            <dd className="flex min-w-0 items-center gap-1">
-              <span className="truncate font-mono text-foreground">
-                {record.recordId}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Copy ${record.copyName} record ID`}
-                onClick={() => void copyRecordId(record.recordId)}
-              >
-                <Copy aria-hidden="true" />
-              </Button>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </DetailDisclosure>
-  );
-}
-
 function ContributionNotesSection({
   contribution,
 }: {
@@ -1298,100 +1218,103 @@ function ContributionNotesSection({
 function groupBlockedEntries(entries: ContributionActionAvailability[]) {
   const groups = new Map<
     string,
-    { names: string[]; reason: string; nextStep: string | null }
+    {
+      actionTypes: ContributionActionAvailability["actionType"][];
+      names: string[];
+      reason: string;
+      nextStep: string | null;
+    }
   >();
+
   for (const entry of entries) {
     const key = `${entry.blockedReason}\u0000${entry.nextStep ?? ""}`;
     const existing = groups.get(key);
     const name = contributionActionName(entry.actionType);
+
     if (existing) {
+      existing.actionTypes.push(entry.actionType);
       existing.names.push(name);
     } else {
       groups.set(key, {
+        actionTypes: [entry.actionType],
         names: [name],
         reason: entry.blockedReason ?? "",
         nextStep: entry.nextStep ?? null,
       });
     }
   }
+
   return [...groups.entries()].map(([key, group]) => ({ key, ...group }));
 }
 
-/**
- * One disclosure for the sheet, on the shared Base UI Collapsible: a real
- * button that reports aria-expanded, a chevron that turns when open, and a
- * panel kept in the page (hidden until found) so find-in-page still reaches
- * the folded detail.
- */
-function DetailDisclosure({
-  trigger,
-  framed = false,
-  triggerClassName,
-  children,
+function ReceiptAction({
+  alreadySent,
+  copy,
+  disabled,
+  isActionPending,
+  receiptActionPending,
+  onSend,
 }: {
-  trigger: ReactNode;
-  /** Draws the bordered panel used for standalone disclosures. */
-  framed?: boolean;
-  triggerClassName?: string;
-  children: ReactNode;
+  alreadySent: boolean;
+  copy: ReceiptDeliveryActionCopy | null;
+  disabled: boolean;
+  isActionPending: boolean;
+  receiptActionPending: boolean;
+  onSend: (requestKey: string) => void;
 }) {
-  return (
-    <div className={framed ? "rounded-lg border" : undefined}>
-      <Collapsible>
-        <CollapsibleTrigger
-          render={
-            <button
-              type="button"
-              className={cn(
-                "flex w-full cursor-pointer items-center rounded-lg text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50",
-                triggerClassName,
-              )}
-            >
-              {trigger}
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground transition-transform in-data-panel-open:rotate-90"
-              />
-            </button>
-          }
-        />
-        <CollapsibleContent hiddenUntilFound>{children}</CollapsibleContent>
-      </Collapsible>
-    </div>
-  );
-}
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [requestKey, setRequestKey] = useState("");
 
-function RetiredCrmPostingNote({
-  limitation = null,
-}: {
-  /** A known limit of the historical record (e.g. no per-line records). */
-  limitation?: string | null;
-}) {
-  if (!limitation) {
-    return null;
-  }
+  const label =
+    copy?.label ?? (alreadySent ? "Resend receipt" : "Send receipt");
+
+  const confirms = copy ? !copy.blocked : alreadySent;
+
   return (
-    <div data-slot="crm-history-note">
-      <DetailDisclosure
-        framed
-        triggerClassName="gap-2 px-3 py-2 text-xs text-muted-foreground"
-        trigger={
-          <>
-            <Info aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1">
-              CRM posting is retired; posting state is shown for history only.
-            </span>
-          </>
-        }
+    <>
+      <Button
+        focusableWhenDisabled={receiptActionPending}
+        variant="outline"
+        size="sm"
+        disabled={disabled}
+        tabIndex={workflowActionTabIndex(isActionPending, receiptActionPending)}
+        onClick={() => {
+          if (!confirms) {
+            onSend(crypto.randomUUID());
+
+            return;
+          }
+
+          setRequestKey(crypto.randomUUID());
+          setConfirmOpen(true);
+        }}
       >
-        <ul className="flex flex-col gap-3 border-t p-3">
-          <li className="flex flex-col gap-1 text-xs">
-            <p className="font-medium text-foreground">About this record</p>
-            <p className="text-muted-foreground">{limitation}</p>
-          </li>
-        </ul>
-      </DetailDisclosure>
-    </div>
+        <Receipt aria-hidden="true" />
+        {label}
+      </Button>
+      {confirms ? (
+        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{label}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {copy?.description ??
+                  "Send the current receipt to the donor’s current email address?"}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={disabled}
+                onClick={() => onSend(requestKey)}
+              >
+                {label}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
+    </>
   );
 }
 
@@ -1408,6 +1331,7 @@ function ContributionActionsSection({
   isActionPending,
   held,
   onSendReceipt,
+  linkedResend,
   contribution,
   canApproveGift,
   approveActionPending,
@@ -1429,8 +1353,9 @@ function ContributionActionsSection({
   isActionPending: boolean;
   held: (thing: string) => boolean;
   onSendReceipt: ContributionDetailSheetProps["onSendReceipt"];
+  linkedResend: ContributionDetailSheetProps["linkedResend"];
   contribution: Contribution;
-  canApproveGift: boolean | string | null | undefined;
+  canApproveGift: boolean;
   approveActionPending: boolean;
   onApproveStagedGift: ContributionDetailSheetProps["onApproveStagedGift"];
   showRefundAction: boolean;
@@ -1439,14 +1364,35 @@ function ContributionActionsSection({
   visibleBlockedEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
+  const blockedReasonIdBase = useId();
+  const blockedReasonId = (index: number) => `${blockedReasonIdBase}-${index}`;
+
+  const refundReasonIndex = blockedGroups.findIndex((group) =>
+    group.actionTypes.includes("refund"),
+  );
+
+  const refundDescribedBy =
+    !canRefund && refundReasonIndex !== -1
+      ? blockedReasonId(refundReasonIndex)
+      : undefined;
+
   const receiptUnavailable = isActionPending || held("resend_receipt");
+
+  const receiptCopy = contribution.receiptState
+    ? receiptDeliveryAction(contribution.receiptState)
+    : null;
+
   const approveUnavailable = isActionPending || held("approve_staged_gift");
   const refundUnavailable = isActionPending || held("refund");
 
   return (
     <SheetSection title="Actions">
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={handleCopyTxn}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => runDetached(handleCopyTxn())}
+        >
           <Copy aria-hidden="true" />
           {contribution.transactionId ? "Copy transaction ID" : "Copy gift ID"}
         </Button>
@@ -1460,22 +1406,40 @@ function ContributionActionsSection({
             resend is unavailable.
           </span>
         )}
-        {stagedGiftId && receiptAttempt?.reconciliation && (
+        {stagedGiftId && receiptAttempt?.reconciliation && linkedResend && (
           <LinkedReceiptResendForm
-            key={receiptAttempt.id}
+            key={`${receiptAttempt.id}/${contribution.receiptState?.factsVersion}/${contribution.receiptState?.previouslyAccepted}`}
             parentId={receiptAttempt.id}
+            expectedFactsVersion={contribution.receiptState?.factsVersion}
+            previouslyAccepted={contribution.receiptState?.previouslyAccepted}
+            previousVersion={
+              contribution.receiptState?.reason ===
+              "previous_receipt_unresolved"
+            }
             contributionId={contribution.id}
             stagedGiftId={stagedGiftId}
             revision={receiptRevision}
+            sourceSurface={linkedResend.sourceSurface}
+            onQueued={() =>
+              linkedResend.onQueued(contribution.id, receiptAttempt.id)
+            }
             disabled={receiptUnavailable}
           />
         )}
         {canSendReceipt && (
           <ReceiptAction
+            key={`${contribution.id}/${contribution.receiptState?.factsVersion}/${receiptAttempt?.id}/${contribution.receiptState?.state}/${receiptCopy?.sendsCopy}`}
             alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}
+            copy={receiptCopy}
             disabled={
               !stagedGiftId ||
               receiptUnavailable ||
+              Boolean(receiptCopy?.blocked) ||
+              Boolean(
+                contribution.receiptState &&
+                ((contribution.receiptState.factsVersion ?? 0) <= 0 ||
+                  (receiptCopy?.sendsCopy && !receiptAttempt)),
+              ) ||
               correctedReceiptPending ||
               hasLegacyCorrectionReceipt ||
               Boolean(
@@ -1485,16 +1449,16 @@ function ContributionActionsSection({
             }
             isActionPending={receiptUnavailable}
             receiptActionPending={receiptActionPending}
-            onSend={() =>
-              stagedGiftId &&
-              (receiptAttempt
-                ? onSendReceipt?.(
-                    stagedGiftId,
-                    contribution.id,
-                    receiptAttempt.id,
-                  )
-                : onSendReceipt?.(stagedGiftId, contribution.id))
-            }
+            onSend={(requestKey) => {
+              if (stagedGiftId) {
+                onSendReceipt?.(
+                  stagedGiftId,
+                  contribution.id,
+                  receiptAttempt?.id,
+                  requestKey,
+                );
+              }
+            }}
           />
         )}
         {canApproveGift && (
@@ -1506,10 +1470,11 @@ function ContributionActionsSection({
               approveUnavailable,
               approveActionPending,
             )}
-            onClick={() =>
-              stagedGiftId &&
-              onApproveStagedGift?.(stagedGiftId, contribution.id)
-            }
+            onClick={() => {
+              if (stagedGiftId) {
+                onApproveStagedGift?.(stagedGiftId, contribution.id);
+              }
+            }}
           >
             <CheckCircle2 aria-hidden="true" />
             Approve and post
@@ -1519,6 +1484,7 @@ function ContributionActionsSection({
           <Button
             variant="outline"
             disabled={!canRefund || refundUnavailable}
+            aria-describedby={refundDescribedBy}
             tabIndex={refundUnavailable ? -1 : undefined}
             onClick={() => onRefund?.(contribution.id)}
           >
@@ -1552,9 +1518,10 @@ function ContributionActionsSection({
 
       {blockedGroups.length > 0 && (
         <ul className="flex flex-col gap-2">
-          {blockedGroups.map((group) => (
+          {blockedGroups.map((group, index) => (
             <li
               key={group.key}
+              id={blockedReasonId(index)}
               className="flex gap-2 rounded-lg border bg-muted/30 p-3"
             >
               <Info
@@ -1575,94 +1542,6 @@ function ContributionActionsSection({
         </ul>
       )}
     </SheetSection>
-  );
-}
-
-/**
- * The gift's receipt action. A first send goes straight out; once a receipt
- * was sent the action reads "Resend receipt" and asks before sending the
- * donor a second copy, as the Hub's batch send does.
- */
-function ReceiptAction({
-  alreadySent,
-  disabled,
-  isActionPending,
-  receiptActionPending,
-  onSend,
-}: {
-  alreadySent: boolean;
-  disabled: boolean;
-  isActionPending: boolean;
-  receiptActionPending: boolean;
-  onSend: () => void;
-}) {
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const label = alreadySent ? "Resend receipt" : "Send receipt";
-
-  return (
-    <>
-      <Button
-        focusableWhenDisabled={receiptActionPending}
-        variant="outline"
-        size="sm"
-        disabled={disabled}
-        tabIndex={workflowActionTabIndex(isActionPending, receiptActionPending)}
-        onClick={() => (alreadySent ? setConfirmOpen(true) : onSend())}
-      >
-        <Receipt aria-hidden="true" />
-        {label}
-      </Button>
-      {alreadySent ? (
-        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Resend receipt?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Send the current receipt to the donor’s current email address?
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction disabled={disabled} onClick={onSend}>
-                Resend receipt
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : null}
-    </>
-  );
-}
-
-function ContributionCorrectionSection({
-  postedChangeIntakeId,
-  correctionRequests,
-  detailRevision,
-  stagedGiftUpdatedAt,
-  receiptDelivery,
-  writeHold,
-  onDecided,
-}: {
-  postedChangeIntakeId: ContributionDetailSheetProps["postedChangeIntakeId"];
-  correctionRequests: ContributionDetailSheetProps["correctionRequests"];
-  detailRevision: ContributionDetailSheetProps["detailRevision"];
-  stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
-  receiptDelivery: ContributionDetailSheetProps["receiptDelivery"];
-  writeHold: ContributionDetailSheetProps["writeHold"];
-  onDecided: ContributionDetailSheetProps["onDecided"];
-}) {
-  return (
-    (postedChangeIntakeId || Boolean(correctionRequests?.length)) && (
-      <CorrectionApprovalPanel
-        postedChangeIntakeId={postedChangeIntakeId}
-        correctionRequests={correctionRequests ?? []}
-        detailRevision={detailRevision}
-        stagedGiftUpdatedAt={stagedGiftUpdatedAt}
-        receiptDelivery={receiptDelivery}
-        writeHold={writeHold}
-        onDecided={onDecided}
-      />
-    )
   );
 }
 
@@ -1827,6 +1706,7 @@ function ContributionMetadataSection({
           hour: "numeric",
           minute: "2-digit",
         });
+
   return (
     <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
       <p>Created {stamp(contribution.createdAt)}</p>
@@ -1855,14 +1735,18 @@ function getContributionDetailWorkflow(
   >,
 ) {
   const stagedGiftId = contribution.stagedGiftId;
+
   const availabilityByAction = actionAvailability
     ? new Map(actionAvailability.map((entry) => [entry.actionType, entry]))
     : null;
+
   const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
   const refundEntry = availabilityByAction?.get("refund") ?? null;
+
   const missingStagedGiftWorkflow =
     Boolean(availabilityByAction) && !stagedGiftId;
+
   const blockedWorkflowEntries = availabilityByAction
     ? [approveEntry, receiptEntry].filter(
         (entry): entry is ContributionActionAvailability =>
@@ -1875,13 +1759,16 @@ function getContributionDetailWorkflow(
   // gift workflow gating below.
   const showRefundAction = Boolean(onRefund && refundEntry);
   const canRefund = Boolean(refundEntry?.available);
+
   const refundBlockedEntry =
     showRefundAction && refundEntry && !refundEntry.available
       ? refundEntry
       : null;
+
   const shownWorkflowEntries = missingStagedGiftWorkflow
     ? []
     : blockedWorkflowEntries;
+
   const visibleBlockedEntries = [
     ...shownWorkflowEntries,
     ...(refundBlockedEntry?.blockedReason ? [refundBlockedEntry] : []),
@@ -1894,9 +1781,11 @@ function getContributionDetailWorkflow(
         (contribution.stagedGiftStatus === "received" ||
           contribution.stagedGiftStatus === "needs_review"),
       );
+
   const canSendReceipt = availabilityByAction
     ? Boolean(stagedGiftId && receiptEntry?.available)
     : !contribution.receiptSent;
+
   /**
    * Gifts outside the CRM post workflow carry an all-null post state; render
    * the section only when there is something to report, matching the prior
@@ -1910,12 +1799,14 @@ function getContributionDetailWorkflow(
       crmPostState.failedScopes.length > 0 ||
       crmPostState.adapterLimitation),
   );
+
   const pendingActionMatches = (
     actionType: ContributionDetailPendingAction["actionType"],
   ) =>
     pendingAction?.actionType === actionType &&
     pendingAction.contributionId === contribution.id &&
     pendingAction.stagedGiftId === stagedGiftId;
+
   const receiptActionPending = pendingActionMatches("resend_receipt");
   const approveActionPending = pendingActionMatches("approve_staged_gift");
 
@@ -1923,9 +1814,9 @@ function getContributionDetailWorkflow(
   // internal agreement link — a one-time gift inside a recurring series
   // still shows its agreement context (ADR-CD-007).
   const hasAgreementLink = Boolean(recurring?.pledgeId || recurring?.agreement);
-  const showRecurringSection = Boolean(
-    recurring?.isRecurring || hasAgreementLink,
-  );
+
+  const showRecurringSection = recurring?.isRecurring || hasAgreementLink;
+
   const isOneTimeGiftWithAgreement = Boolean(
     recurring && !recurring.isRecurring && hasAgreementLink,
   );
@@ -1945,9 +1836,234 @@ function getContributionDetailWorkflow(
   };
 }
 
-function workflowActionTabIndex(
-  isActionPending: boolean,
-  isInitiator: boolean,
-) {
-  return isActionPending && !isInitiator ? -1 : undefined;
+export function ContributionDetailSheet({
+  contribution,
+  onClose,
+  isOpen,
+  isLoading = false,
+  errorMessage,
+  onRetry,
+  onApproveStagedGift,
+  onSendReceipt,
+  onRefund,
+  isActionPending = false,
+  pendingAction = null,
+  actionAvailability,
+  designations,
+  providerProof,
+  crmPostState,
+  recurring,
+  postedChangeIntakeId,
+  detailRevision,
+  receiptFileVisible = false,
+  correctedReceiptPending = false,
+  receiptAttempt = null,
+  hasLegacyCorrectionReceipt = false,
+  writeHold,
+  giftHolds,
+  canResolveGiftHolds = false,
+  linkedResend,
+}: ContributionDetailSheetProps) {
+  const { formatDate, formatDateTime } = useLocaleFormat();
+  const open = isOpen ?? Boolean(contribution);
+
+  const donorDisplayName = resolveDonorDisplayName(contribution);
+
+  if (!open && !contribution) {
+    return null;
+  }
+
+  if (!contribution) {
+    let emptyContent: ReactNode = (
+      <div className="p-4 sm:p-6">
+        <p className="text-sm text-muted-foreground">
+          Contribution details are unavailable.
+        </p>
+      </div>
+    );
+
+    if (isLoading) {
+      emptyContent = <ContributionDetailLoadingState />;
+    } else if (errorMessage) {
+      emptyContent = (
+        <ContributionDetailErrorState
+          errorMessage={errorMessage}
+          onRetry={onRetry}
+        />
+      );
+    }
+
+    return (
+      <ContributionDetailSheetFrame
+        donorDisplayName={donorDisplayName}
+        onClose={onClose}
+        open={open}
+      >
+        {emptyContent}
+      </ContributionDetailSheetFrame>
+    );
+  }
+
+  const { donorName, donorEmail, donorAvatar, isAnonymous } = contribution;
+
+  const resolvedDonorDisplayName = isAnonymous
+    ? "Anonymous"
+    : (donorName ?? "Unknown");
+
+  const stagedGiftId = contribution.stagedGiftId;
+
+  const {
+    crmPostStateHasSignal,
+    missingStagedGiftWorkflow,
+    canSendReceipt,
+    receiptActionPending,
+    canApproveGift,
+    approveActionPending,
+    showRefundAction,
+    canRefund,
+    visibleBlockedEntries,
+    showRecurringSection,
+    isOneTimeGiftWithAgreement,
+  } = getContributionDetailWorkflow(contribution, {
+    actionAvailability,
+    crmPostState,
+    onRefund,
+    recurring,
+    pendingAction,
+  });
+
+  // Same fallback as the row menu: a gift without a processor transaction
+  // copies its gift ID, and the button says which one it copies.
+  const handleCopyTxn = async () => {
+    const value = contribution.transactionId ?? contribution.id;
+
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(
+        contribution.transactionId ? "Transaction ID copied" : "Gift ID copied",
+      );
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  };
+
+  const held = (thing: string) => writeHold?.held(thing) ?? false;
+
+  const unconfirmed: UnconfirmedFigures = {
+    status: writeHold?.unavailable ?? false,
+    refunded: held("refund"),
+    amount: held("amount_correction"),
+    receipt: held("resend_receipt"),
+    importReview: held("approve_staged_gift"),
+  };
+
+  return (
+    <ContributionDetailSheetFrame
+      donorDisplayName={resolvedDonorDisplayName}
+      onClose={onClose}
+      open={open}
+    >
+      <div className="flex flex-col gap-6 p-4 sm:p-6">
+        {writeHold?.write ? (
+          <UnconfirmedWriteAlert
+            title={heldWriteTitle(writeHold.write.thing)}
+            write={writeHold.write}
+            readFailed={writeHold.readFailed}
+            onReadAgain={writeHold.readAgain}
+          />
+        ) : null}
+        {errorMessage && <ContributionDetailStaleNotice onRetry={onRetry} />}
+        <ContributionDonorSummary
+          donorAvatar={donorAvatar}
+          resolvedDonorDisplayName={resolvedDonorDisplayName}
+          isAnonymous={isAnonymous}
+          donorEmail={donorEmail}
+          contribution={contribution}
+          unconfirmed={unconfirmed}
+        />
+
+        <ContributionActionsSection
+          missingStagedGiftWorkflow={missingStagedGiftWorkflow}
+          handleCopyTxn={handleCopyTxn}
+          canSendReceipt={canSendReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
+          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
+          receiptRevision={detailRevision}
+          receiptActionPending={receiptActionPending}
+          stagedGiftId={stagedGiftId}
+          isActionPending={isActionPending}
+          held={held}
+          onSendReceipt={onSendReceipt}
+          linkedResend={
+            !actionAvailability || canSendReceipt ? linkedResend : undefined
+          }
+          contribution={contribution}
+          canApproveGift={canApproveGift}
+          approveActionPending={approveActionPending}
+          onApproveStagedGift={onApproveStagedGift}
+          showRefundAction={showRefundAction}
+          canRefund={canRefund}
+          onRefund={onRefund}
+          visibleBlockedEntries={visibleBlockedEntries}
+        />
+
+        <GiftHoldsPanel
+          holds={giftHolds}
+          canResolve={canResolveGiftHolds}
+          closed={["refunded", "voided", "failed"].includes(
+            contribution.stagedGiftStatus ?? "",
+          )}
+        />
+
+        {postedChangeIntakeId && (
+          <PostedGiftApprovalPanel
+            key={postedChangeIntakeId}
+            donationId={postedChangeIntakeId}
+          />
+        )}
+
+        <ContributionDetailsGrid
+          formatDate={formatDate}
+          contribution={contribution}
+          designations={designations}
+          crmPostStateHasSignal={crmPostStateHasSignal}
+          receiptFileVisible={receiptFileVisible}
+          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
+          unconfirmed={unconfirmed}
+        />
+
+        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
+        <ContributionDesignationsSection designations={designations} />
+
+        <ContributionNotesSection contribution={contribution} />
+
+        {/* ---- Recurring agreement context (ADR-CD-007) ---- */}
+        <ContributionRecurringSection
+          recurring={recurring}
+          showRecurringSection={showRecurringSection}
+          isOneTimeGiftWithAgreement={isOneTimeGiftWithAgreement}
+          formatDate={formatDate}
+        />
+
+        {/* ---- Historical CRM post state (ADR-CD-012) ---- */}
+        <ContributionCrmPostingSection
+          crmPostState={crmPostState}
+          crmPostStateHasSignal={crmPostStateHasSignal}
+          designations={designations}
+        />
+
+        {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
+        <ContributionProviderSection providerProof={providerProof} />
+
+        {/* ---- Metadata ---- */}
+        <ContributionMetadataSection
+          formatDateTime={formatDateTime}
+          contribution={contribution}
+        />
+      </div>
+    </ContributionDetailSheetFrame>
+  );
 }

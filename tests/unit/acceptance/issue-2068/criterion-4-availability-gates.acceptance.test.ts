@@ -33,9 +33,7 @@ function contextWith(
 ): PurposeAvailabilityContext {
   return {
     tenant_id: "00000000-0000-4000-8000-000000000001",
-    // The new gate names are not in the base type yet; the cast keeps this
-    // file compiling before and after the implementation.
-    gate_status: gateStatus as PurposeAvailabilityContext["gate_status"],
+    gate_status: gateStatus,
     issuer_proof: {
       verified_us_issuer: false,
       active_ca_registered_charity_issuer: false,
@@ -53,6 +51,7 @@ describe("issue #2068 done criterion 4: all six gates met", () => {
       { purpose_id: PURPOSE_ID, context: contextWith(allMet()) },
       createFailClosedQualificationPort(),
     );
+
     expect(result.state).toBe("supported");
     expect(result.causes).toEqual([]);
   });
@@ -63,13 +62,22 @@ describe("issue #2068 done criterion 4: any one gate unmet", () => {
     'criterion 4: "`dark` with cause `launch_gate_unmet`" when only %s is unmet',
     async (gate) => {
       for (const unmet of [false, undefined]) {
-        const status: Record<string, boolean> = allMet();
-        if (unmet === undefined) delete status[gate];
-        else status[gate] = unmet;
+        const status = new Map(Object.entries(allMet()));
+
+        if (unmet === undefined) {
+          status.delete(gate);
+        } else {
+          status.set(gate, unmet);
+        }
+
         const result = await resolvePurposeAvailability(
-          { purpose_id: PURPOSE_ID, context: contextWith(status) },
+          {
+            purpose_id: PURPOSE_ID,
+            context: contextWith(Object.fromEntries(status)),
+          },
           createFailClosedQualificationPort(),
         );
+
         expect(result.state, `${gate} = ${String(unmet)}`).toBe("dark");
         expect(result.causes).toEqual([
           expect.objectContaining({ code: "launch_gate_unmet", gate }),

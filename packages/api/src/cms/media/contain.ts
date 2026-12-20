@@ -6,6 +6,8 @@ import { provesRollback } from "../../shared/command-outcome";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
+import type { Json } from "@asym/database/types";
+
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 const containMediaAssetBodySchema = z
@@ -15,23 +17,26 @@ const containMediaAssetBodySchema = z
   })
   .strict();
 
-function parseContainRpcPayload(data: unknown): {
+const containRpcPayloadSchema = z.object({
+  asset_id: z.string(),
+  contained_at: z.string(),
+});
+
+interface ContainedMediaAsset {
   assetId: string;
   containedAt: string;
-} {
-  if (!data || typeof data !== "object") {
+}
+
+function parseContainRpcPayload(data: Json): ContainedMediaAsset {
+  const parsed = containRpcPayloadSchema.safeParse(data);
+
+  if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to contain media asset");
   }
-  const record = data as Record<string, unknown>;
-  if (
-    typeof record.asset_id !== "string" ||
-    typeof record.contained_at !== "string"
-  ) {
-    throw new ApiHttpError(500, "Failed to contain media asset");
-  }
+
   return {
-    assetId: record.asset_id.toLowerCase(),
-    containedAt: record.contained_at,
+    assetId: parsed.data.asset_id.toLowerCase(),
+    containedAt: parsed.data.contained_at,
   };
 }
 
@@ -39,6 +44,7 @@ export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const rawBody = await ensureJsonBody(request);
     const parsed = containMediaAssetBodySchema.parse(rawBody);
+
     if (normalizesToNothing(parsed.reason)) {
       throw new ApiHttpError(
         400,
@@ -46,17 +52,7 @@ export const POST = withOperation(
       );
     }
 
-    const { data, error } = await (
-      sessionClient as unknown as {
-        rpc: (
-          name: "contain_media_asset",
-          params: Record<string, unknown>,
-        ) => Promise<{
-          data: unknown;
-          error: { code?: string; message?: string } | null;
-        }>;
-      }
-    ).rpc("contain_media_asset", {
+    const { data, error } = await sessionClient.rpc("contain_media_asset", {
       p_tenant_id: auth.tenantId,
       p_asset_id: parsed.assetId,
       p_reason: parsed.reason,
@@ -66,22 +62,27 @@ export const POST = withOperation(
       if (error.code === "P0002") {
         throw new ApiHttpError(404, "Media asset not found");
       }
+
       if (error.code === "22004" || error.code === "22023") {
         throw new ApiHttpError(400, error.message || "Invalid request");
       }
+
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       if (!provesRollback(error.code)) {
         throw new ApiHttpError(
           503,
           "Containment could not be confirmed; retry safely.",
         );
       }
+
       throw new ApiHttpError(500, "Failed to contain media asset");
     }
 
     const contained = parseContainRpcPayload(data);
+
     return NextResponse.json(
       {
         assetId: contained.assetId,

@@ -1,31 +1,45 @@
-import { describe, expect, it, vi } from "vitest";
+import { isString } from "../../../helpers/workflow-values";
+import { assert, describe, expect, it, vi } from "vitest";
 
-import {
-  createGuestIntakeHandler,
-  type GuestIntakeDeps,
+import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestIntakeDeps,
+  GuestIntakeRpc,
 } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json } from "@asym/database/types";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const INTAKE = "33333333-3333-4333-8333-333333333333";
 const OPERATION = "44444444-4444-4444-8444-444444444444";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type RpcArgs = Parameters<GuestIntakeRpc>[1];
+
+type RpcAnswer = Awaited<ReturnType<GuestIntakeRpc>>;
+
+type Call = { fn: string; args: RpcArgs };
 
 const CORE = "give.asymmetric.al";
 
-const STEP_AS: Record<string, string> = {
-  limit: "take_intake_attempt",
-  check: "check_signed_in_repeat_gift",
-  begin: "begin_line_gift",
-  checked_begin: "begin_checked_line_gift",
-  guest_way: "guest_way",
-};
+const STEP_AS = new Map([
+  ["limit", "take_intake_attempt"],
+  ["check", "check_signed_in_repeat_gift"],
+  ["begin", "begin_line_gift"],
+  ["checked_begin", "begin_checked_line_gift"],
+  ["guest_way", "guest_way"],
+]);
 
-function logical(fn: string, args: Record<string, unknown>): string {
-  return fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
-    ? (STEP_AS[args.p_step] ?? fn)
+function logical(fn: string, args: RpcArgs): string {
+  return fn.startsWith("signed_in_gift_for_") && isString(args.p_step)
+    ? (STEP_AS.get(args.p_step) ?? fn)
     : fn;
+}
+
+function callTo(calls: readonly Call[], fn: string): Call {
+  const call = calls.find((c) => c.fn === fn);
+  assert.isDefined(call, `${fn} was called`);
+
+  return call;
 }
 
 const CREATED = {
@@ -33,14 +47,14 @@ const CREATED = {
   donation_id: INTAKE,
   operation_id: OPERATION,
   tenant_id: "55555555-5555-4555-8555-555555555555",
-  amount: 10330,
+  amount: 10_330,
   currency: "usd",
   provider_account: "acct_alpha1",
   payment_intent: null,
   gift_state: "open",
 };
 
-function body(overrides: Record<string, unknown> = {}) {
+function body(overrides: Record<string, Json | undefined> = {}) {
   return {
     key: "browser-key-0001",
     lines: [
@@ -70,7 +84,7 @@ function request(payload: unknown, headers: Record<string, string> = {}) {
       "x-forwarded-for": "198.51.100.4",
       ...headers,
     },
-    body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    body: isString(payload) ? payload : JSON.stringify(payload),
   });
 }
 
@@ -81,12 +95,16 @@ function setup(
   } = {},
 ) {
   const calls: Call[] = [];
-  const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+
+  const rpc = vi.fn(async (asked: string, args: RpcArgs) => {
     const fn = logical(asked, args);
     calls.push({ fn, args });
-    if (fn === "check_signed_in_repeat_gift")
+
+    if (fn === "check_signed_in_repeat_gift") {
       return { data: { state: "clear" }, error: null };
-    if (fn === "take_intake_attempt")
+    }
+
+    if (fn === "take_intake_attempt") {
       return {
         data:
           (over.token ?? true)
@@ -94,6 +112,8 @@ function setup(
             : { admitted: false, retry_after_seconds: 60, bucket: "address" },
         error: null,
       };
+    }
+
     return (
       over.begin ?? {
         data: {
@@ -101,7 +121,7 @@ function setup(
           donation_id: INTAKE,
           operation_id: OPERATION,
           tenant_id: "55555555-5555-4555-8555-555555555555",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: "acct_alpha1",
           payment_intent: null,
@@ -111,26 +131,29 @@ function setup(
       }
     );
   });
+
   const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
   const sendFirst = vi.fn(async () => ({ paymentIntentId: "pi_first1" }));
   const clientSecret = vi.fn(async () => "pi_first1_secret_abc");
+
   const deps: GuestIntakeDeps = {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge,
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst,
     clientSecret,
     resolveActor: async () => null,
     ...over,
   };
+
   return {
     handler: createGuestIntakeHandler(deps),
     calls,
     rpc,
-    verifyChallenge: deps.verifyChallenge as typeof verifyChallenge,
-    sendFirst: deps.sendFirst as typeof sendFirst,
-    clientSecret: deps.clientSecret as typeof clientSecret,
+    verifyChallenge: deps.verifyChallenge,
+    sendFirst: deps.sendFirst,
+    clientSecret: deps.clientSecret,
   };
 }
 
@@ -140,29 +163,36 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       { enabled: () => false },
       { challengeSecret: () => undefined },
       { rpc: () => null },
-    ] as Array<Partial<GuestIntakeDeps>>) {
+    ] as Partial<GuestIntakeDeps>[]) {
       const s = setup(over);
       const res = await s.handler(request(body()));
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ error: "giving_unavailable" });
+      await expect(res.json()).resolves.toEqual({
+        error: "giving_unavailable",
+      });
       expect(s.calls).toEqual([]);
       expect(s.verifyChallenge).not.toHaveBeenCalled();
     }
+
     const noAddress = setup();
+
     const res = await noAddress.handler(
       request(body(), { "x-forwarded-for": "" }),
     );
+
     expect(res.status).toBe(503);
     expect(noAddress.calls).toEqual([]);
   });
 
   it("a missing or failed challenge is refused before any write", async () => {
     const missing = setup();
+
     const res = await missing.handler(
       request(body({ challengeToken: undefined })),
     );
+
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "challenge_required" });
+    await expect(res.json()).resolves.toEqual({ error: "challenge_required" });
     expect(missing.calls).toEqual([]);
 
     const failed = setup({
@@ -171,9 +201,10 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         reason: "invalid" as const,
       })),
     });
+
     const res2 = await failed.handler(request(body()));
     expect(res2.status).toBe(400);
-    expect(await res2.json()).toEqual({ error: "challenge_failed" });
+    await expect(res2.json()).resolves.toEqual({ error: "challenge_failed" });
     expect(failed.calls).toEqual([]);
     expect(failed.verifyChallenge).toHaveBeenCalledWith(
       expect.objectContaining({ token: "token-1", remoteIp: "198.51.100.4" }),
@@ -184,13 +215,15 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const s = setup({ token: false });
     const res = await s.handler(request(body()));
     expect(res.status).toBe(429);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "too_many_requests",
       retryAfterSeconds: 60,
       bucket: "address",
     });
     expect(s.calls.map((c) => c.fn)).toEqual(["take_intake_attempt"]);
-    expect(s.calls[0]!.args).toMatchObject({ p_address: "198.51.100.4" });
+    const call1 = s.calls[0];
+    assert.isDefined(call1);
+    expect(call1.args).toMatchObject({ p_address: "198.51.100.4" });
     expect(s.sendFirst).not.toHaveBeenCalled();
   });
 
@@ -199,11 +232,14 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     await s.handler(
       request(body(), { "x-forwarded-for": "203.0.113.9, 10.0.0.1" }),
     );
-    expect(s.calls[0]!.args).toMatchObject({ p_address: "203.0.113.9" });
+    const call2 = s.calls[0];
+    assert.isDefined(call2);
+    expect(call2.args).toMatchObject({ p_address: "203.0.113.9" });
   });
 
   it("ignores a browser total and a browser fee: the command gets the lines, the fee ADR-0118 states for a $100 card gift (330 cents: $103.30 charged), the host from the request, and no total (D-18, AL-2681 lane T-B2: a fixed figure, no longer read back from the fee policy under test; tests/docs/adr/0010)", async () => {
     const s = setup();
+
     const res = await s.handler(
       request(
         body({
@@ -217,8 +253,9 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         }),
       ),
     );
+
     expect(res.status).toBe(200);
-    const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = callTo(s.calls, "begin_line_gift");
     expect(begin.args).toEqual({
       p_host: "give.example.org",
       p_entry_surface: "website",
@@ -248,9 +285,8 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
   it("without cover the fee line is zero; bank debit and a malformed body are refused before anything is called", async () => {
     const s = setup();
     await s.handler(request(body({ coverFees: false })));
-    expect(
-      s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_fee_cover,
-    ).toBe(0);
+    expect(callTo(s.calls, "begin_line_gift").args.p_fee_cover).toBe(0);
+
     for (const bad of [
       body({ paymentMethod: "ach" }),
       body({ paymentMethod: "wallet" }),
@@ -264,7 +300,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       const t = setup();
       const res = await t.handler(request(bad));
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: "invalid_request" });
+      await expect(res.json()).resolves.toEqual({ error: "invalid_request" });
       expect(t.calls).toEqual([]);
       expect(t.verifyChallenge).not.toHaveBeenCalled();
     }
@@ -274,11 +310,11 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const s = setup();
     const res = await s.handler(request(body()));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       intakeId: INTAKE,
       clientSecret: "pi_first1_secret_abc",
       connectedAccountId: "acct_alpha1",
-      amountCents: 10330,
+      amountCents: 10_330,
     });
     expect(s.sendFirst).toHaveBeenCalledWith(OPERATION);
     expect(s.clientSecret).toHaveBeenCalledWith({
@@ -295,7 +331,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           donation_id: INTAKE,
           operation_id: OPERATION,
           tenant_id: "55555555-5555-4555-8555-555555555555",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: "acct_alpha1",
           payment_intent: "pi_first1",
@@ -304,6 +340,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         error: null,
       },
     });
+
     const res = await s.handler(request(body()));
     expect(res.status).toBe(200);
     expect(s.sendFirst).not.toHaveBeenCalled();
@@ -313,7 +350,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const s = setup({ sendFirst: vi.fn(async () => null) });
     const res = await s.handler(request(body()));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
@@ -321,7 +358,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
   });
 
   it("maps the command's refusals: admission and state to the generic answer, input to its name, a reused key to 409", async () => {
-    const cases: Array<[{ code: string; message: string }, number, unknown]> = [
+    const cases: [{ code: string; message: string }, number, unknown][] = [
       [
         { code: "42501", message: "host_not_admitted" },
         503,
@@ -398,11 +435,12 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         { error: "payment_not_started", retry: true },
       ],
     ];
+
     for (const [error, status, payload] of cases) {
       const s = setup({ begin: { data: null, error } });
       const res = await s.handler(request(body()));
       expect(res.status, error.message).toBe(status);
-      expect(await res.json()).toEqual(payload);
+      await expect(res.json()).resolves.toEqual(payload);
       expect(s.sendFirst).not.toHaveBeenCalled();
     }
   });
@@ -412,13 +450,16 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     email: "sam@example.test",
     email_confirmed: true,
   };
+
   const forgedActor = {
     user_id: "77777777-7777-4777-8777-777777777777",
     email: "forged@example.test",
     email_confirmed: true,
   };
+
   const actorSent = (s: ReturnType<typeof setup>) =>
-    s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_actor;
+    callTo(s.calls, "begin_line_gift").args.p_actor;
+
   const commandCalled = (s: ReturnType<typeof setup>) =>
     s.calls.some((c) => c.fn === "begin_line_gift");
 
@@ -436,7 +477,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const signedIn = setup({ resolveActor });
     const res = await signedIn.handler(request(body({ mode: "signed_in" })));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "invalid_request" });
+    await expect(res.json()).resolves.toEqual({ error: "invalid_request" });
     expect(resolveActor).not.toHaveBeenCalled();
     expect(signedIn.calls).toEqual([]);
 
@@ -449,25 +490,29 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
   it("F3: a live session on the guest path gives a guest gift and is never read (section 5: the choice only removes the actor)", async () => {
     const resolveActor = vi.fn(async () => sessionActor);
     const s = setup({ resolveActor });
+
     const res = await s.handler(
       request(body({ mode: "guest", actor: forgedActor })),
     );
+
     expect(res.status).toBe(200);
     expect(resolveActor).not.toHaveBeenCalled();
     expect(actorSent(s)).toBeNull();
-    expect(
-      s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_entry_surface,
-    ).toBe("website");
+    expect(callTo(s.calls, "begin_line_gift").args.p_entry_surface).toBe(
+      "website",
+    );
   });
 
   it("F3: the guest path cannot ask for the account area: 400 invalid_request, nothing called", async () => {
     for (const mode of ["guest", undefined]) {
       const s = setup({ resolveActor: async () => sessionActor });
+
       const res = await s.handler(
         request(body({ mode, surface: "donor_account" })),
       );
+
       expect(res.status, String(mode)).toBe(400);
-      expect(await res.json()).toEqual({ error: "invalid_request" });
+      await expect(res.json()).resolves.toEqual({ error: "invalid_request" });
       expect(s.calls).toEqual([]);
     }
   });
@@ -484,7 +529,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         { host: CORE },
       ),
     );
-    const begin = signed.calls.find((c) => c.fn === "begin_checked_line_gift")!;
+    const begin = callTo(signed.calls, "begin_checked_line_gift");
     expect(begin.args.p_fund_id).toBe(FUND);
     expect(begin.args.p_request).toMatchObject({
       host: CORE,
@@ -492,13 +537,15 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     });
 
     const none = setup({ resolveActor: async () => null });
+
     const res = await none.handler(
       request(body({ mode: "signed_in", surface: "donor_account" }), {
         host: CORE,
       }),
     );
+
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "sign_in_required" });
+    await expect(res.json()).resolves.toEqual({ error: "sign_in_required" });
     expect(none.calls).toEqual([]);
   });
 
@@ -508,9 +555,10 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         throw new Error("Stripe is unreachable");
       }),
     });
+
     const res = await failedSend.handler(request(body()));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
@@ -521,9 +569,10 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         throw new Error("Stripe is unreachable");
       }),
     });
+
     const res2 = await failedSecret.handler(request(body()));
     expect(res2.status).toBe(503);
-    expect(await res2.json()).toEqual({
+    await expect(res2.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
@@ -545,9 +594,10 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           error: null,
         },
       });
+
       const res = await s.handler(request(body()));
       expect(res.status, state).toBe(409);
-      expect(await res.json(), state).toEqual({ error });
+      await expect(res.json(), state).resolves.toEqual({ error });
       expect(s.sendFirst).not.toHaveBeenCalled();
       expect(s.clientSecret).not.toHaveBeenCalled();
     }
@@ -563,6 +613,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         error: null,
       },
     });
+
     const res2 = await declined.handler(request(body()));
     expect(res2.status).toBe(200);
     expect(declined.sendFirst).not.toHaveBeenCalled();
@@ -580,7 +631,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           donation_id: INTAKE,
           operation_id: OPERATION,
           tenant_id: "55555555-5555-4555-8555-555555555555",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: "acct_alpha1",
           payment_intent: null,
@@ -592,12 +643,16 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         error: null,
       },
     });
+
     const res = await s.handler(request(body()));
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(Object.keys(JSON.parse(text)).sort()).toEqual(
-      ["amountCents", "clientSecret", "connectedAccountId", "intakeId"].sort(),
-    );
+    expect(JSON.parse(text)).toEqual({
+      intakeId: INTAKE,
+      clientSecret: "pi_first1_secret_abc",
+      connectedAccountId: "acct_alpha1",
+      amountCents: 10_330,
+    });
     expect(text).not.toMatch(/8888|9999|matched|party|donor|tenant/i);
   });
 
@@ -615,7 +670,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         },
       ),
     );
-    const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
+    const begin = callTo(s.calls, "begin_line_gift");
     expect(begin.args.p_host).toBe("give.example.org");
     expect(Object.keys(begin.args).sort()).toEqual(
       [
@@ -639,6 +694,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const req = request(body());
     const headers = new Headers(req.headers);
     headers.delete("host");
+
     const res = await s.handler(
       new Request("https://give.example.org/api/donate", {
         method: "POST",
@@ -646,8 +702,9 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         body: JSON.stringify(body()),
       }),
     );
+
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "challenge_failed" });
+    await expect(res.json()).resolves.toEqual({ error: "challenge_failed" });
     expect(s.calls).toEqual([]);
     expect(s.verifyChallenge).not.toHaveBeenCalled();
   });
@@ -659,7 +716,10 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
         error: { code: "55000", message: "binding_unavailable" },
       },
     });
-    expect(await (await unavailable.handler(request(body()))).json()).toEqual({
+
+    await expect(
+      (await unavailable.handler(request(body()))).json(),
+    ).resolves.toEqual({
       error: "giving_unavailable",
     });
     const limiterDown = setup();
@@ -669,19 +729,21 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     }));
     const res = await limiterDown.handler(request(body()));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
+
     const challengeDown = setup({
       verifyChallenge: vi.fn(async () => ({
         ok: false as const,
         reason: "unavailable" as const,
       })),
     });
+
     const res2 = await challengeDown.handler(request(body()));
     expect(res2.status).toBe(503);
-    expect(await res2.json()).toEqual({
+    await expect(res2.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
@@ -694,13 +756,15 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
     for (const host of ["give example.test", "give.example.org:port", ":443"]) {
       const resolveActor = vi.fn(async () => null);
       const s = setup({ resolveActor });
+
       const res = await s.handler(
         request(body({ mode: "signed_in", surface: "donor_account" }), {
           host,
         }),
       );
+
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: "challenge_failed" });
+      await expect(res.json()).resolves.toEqual({ error: "challenge_failed" });
       expect(s.verifyChallenge).not.toHaveBeenCalled();
       expect(resolveActor).not.toHaveBeenCalled();
       expect(s.rpc).not.toHaveBeenCalled();
@@ -723,6 +787,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
     ]);
 
     const resolveActor = vi.fn(async () => null);
+
     const mismatch = setup({
       resolveActor,
       verifyChallenge: vi.fn(async () => ({
@@ -730,13 +795,15 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
         reason: "invalid" as const,
       })),
     });
+
     const res = await mismatch.handler(
       request(body({ mode: "signed_in", surface: "donor_account" }), {
         host: CORE,
       }),
     );
+
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "challenge_failed" });
+    await expect(res.json()).resolves.toEqual({ error: "challenge_failed" });
     expect(resolveActor).not.toHaveBeenCalled();
     expect(mismatch.rpc).not.toHaveBeenCalled();
   });
@@ -744,31 +811,39 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
   it("checks the real verifier end to end: a verdict for another hostname is refused, the request's own host passes; the provider is a fake", async () => {
     const { verifyGuestChallenge } =
       await import("../../../../../packages/api/src/donate/guest/challenge");
+
     const verdictFor = (hostname: string) =>
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({ success: true, "error-codes": [], hostname }),
-            { status: 200 },
-          ),
+      vi.fn(async () =>
+        Response.json(
+          { success: true, "error-codes": [], hostname },
+          { status: 200 },
+        ),
       );
-    for (const [hostname, status] of [
-      ["evil.example", 400],
-      ["give.example.org", 200],
-    ] as const) {
+
+    const answerWithVerdictFor = async (hostname: string) => {
       const fetchImpl = verdictFor(hostname);
+
       const s = setup({
         verifyChallenge: (input) =>
           verifyGuestChallenge({ ...input, fetchImpl }),
       });
+
       const res = await s.handler(request(body()));
-      expect(res.status).toBe(status);
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
-      if (status === 400) {
-        expect(await res.json()).toEqual({ error: "challenge_failed" });
-        expect(s.rpc).not.toHaveBeenCalled();
-      }
-    }
+
+      return { fetchImpl, res, s };
+    };
+
+    const refused = await answerWithVerdictFor("evil.example");
+    expect(refused.res.status).toBe(400);
+    expect(refused.fetchImpl).toHaveBeenCalledOnce();
+    await expect(refused.res.json()).resolves.toEqual({
+      error: "challenge_failed",
+    });
+    expect(refused.s.rpc).not.toHaveBeenCalled();
+
+    const passed = await answerWithVerdictFor("give.example.org");
+    expect(passed.res.status).toBe(200);
+    expect(passed.fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("server-secret failures stay a retryable 503 payment_not_started, not a failed challenge", async () => {
@@ -778,9 +853,10 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
         reason: "unavailable" as const,
       })),
     });
+
     const res = await s.handler(request(body()));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });
@@ -810,27 +886,31 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
   it("give.example.org.. with a verdict naming give.example.org answers 400 challenge_failed before identity, the limiter and the intake", async () => {
     const { verifyGuestChallenge } =
       await import("../../../../../packages/api/src/donate/guest/challenge");
-    const fetchImpl = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            success: true,
-            "error-codes": [],
-            hostname: "give.example.org",
-          }),
-          { status: 200 },
-        ),
+
+    const fetchImpl = vi.fn(async () =>
+      Response.json(
+        {
+          success: true,
+          "error-codes": [],
+          hostname: "give.example.org",
+        },
+        { status: 200 },
+      ),
     );
+
     const resolveActor = vi.fn(async () => null);
+
     const s = setup({
       resolveActor,
       verifyChallenge: (input) => verifyGuestChallenge({ ...input, fetchImpl }),
     });
+
     const res = await s.handler(
       request(body(), { host: "give.example.org.." }),
     );
+
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "challenge_failed" });
+    await expect(res.json()).resolves.toEqual({ error: "challenge_failed" });
     expect(resolveActor).not.toHaveBeenCalled();
     expect(s.rpc).not.toHaveBeenCalled();
   });
@@ -847,9 +927,10 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
         error: null,
       },
     });
+
     const res = await s.handler(request(body()));
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: "payment_unconfirmed" });
+    await expect(res.json()).resolves.toEqual({ error: "payment_unconfirmed" });
     expect(s.sendFirst).not.toHaveBeenCalled();
     expect(s.clientSecret).not.toHaveBeenCalled();
   });
@@ -861,30 +942,43 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     email: "signed@example.test",
     email_confirmed: true,
   };
+
   const PI_OPEN = "pi_openone1";
 
   function repeatSetup(
-    answers: Record<string, Array<{ data: unknown; error: unknown }>>,
+    answers: Record<string, RpcAnswer[]>,
     over: Partial<GuestIntakeDeps> = {},
   ) {
     const queues = Object.fromEntries(
       Object.entries(answers).map(([fn, list]) => [fn, [...list]]),
     );
+
     const calls: Call[] = [];
-    const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+
+    const rpc = vi.fn(async (asked: string, args: RpcArgs) => {
       const fn = logical(asked, args);
       calls.push({ fn, args });
-      if (fn === "take_intake_attempt")
+
+      if (fn === "take_intake_attempt") {
         return {
           data: { admitted: true, retry_after_seconds: null },
           error: null,
         };
+      }
+
       const queued = queues[fn]?.shift();
-      if (queued) return queued;
-      if (fn === "begin_line_gift" || fn === "begin_checked_line_gift")
+
+      if (queued) {
+        return queued;
+      }
+
+      if (fn === "begin_line_gift" || fn === "begin_checked_line_gift") {
         return { data: CREATED, error: null };
+      }
+
       return { data: null, error: { message: "unexpected" } };
     });
+
     const readPayment = vi.fn(async () => ({
       id: PI_OPEN,
       status: "succeeded",
@@ -892,16 +986,18 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       currency: "usd",
       livemode: false,
     }));
+
     const base = setup({
-      rpc: () => rpc as never,
+      rpc: () => rpc,
       resolveActor: async () => ACTOR,
       readPayment,
       ...over,
     });
+
     return { ...base, calls, rpc, readPayment };
   }
 
-  const signedIn = (extra: Record<string, unknown> = {}) =>
+  const signedIn = (extra: Record<string, Json | undefined> = {}) =>
     request(
       body({
         mode: "signed_in",
@@ -911,23 +1007,27 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       }),
       { host: CORE },
     );
-  const sent = (call: Call) => call.args.p_request as Record<string, unknown>;
+
   const fns = (calls: Call[]) =>
-    calls.map((c) => c.fn).filter((fn) => fn !== "take_intake_attempt");
+    calls.flatMap((c) => (c.fn === "take_intake_attempt" ? [] : [c.fn]));
 
   it("the guest path never asks the check, never reads the provider, and answers alike whatever address is typed", async () => {
     const answers: unknown[] = [];
+
     for (const email of ["known@example.test", "unknown@example.test"]) {
       const s = repeatSetup({});
+
       const res = await s.handler(
         request(
           body({ contact: { email }, repeatDecision: "confirmed_repeat" }),
         ),
       );
+
       expect(fns(s.calls)).toEqual(["begin_line_gift"]);
       expect(s.readPayment).not.toHaveBeenCalled();
       answers.push([res.status, await res.json()]);
     }
+
     expect(answers[0]).toEqual(answers[1]);
   });
 
@@ -940,9 +1040,10 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         },
       ],
     });
+
     const res = await s.handler(signedIn());
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "giving_unavailable" });
+    await expect(res.json()).resolves.toEqual({ error: "giving_unavailable" });
     expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
   });
 
@@ -950,22 +1051,23 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     const s = repeatSetup({
       check_signed_in_repeat_gift: [{ data: { state: "clear" }, error: null }],
     });
+
     const res = await s.handler(signedIn());
     expect(res.status).toBe(200);
     expect(fns(s.calls)).toEqual([
       "check_signed_in_repeat_gift",
       "begin_checked_line_gift",
     ]);
-    const check = s.calls.find((c) => c.fn === "check_signed_in_repeat_gift")!;
+    const check = callTo(s.calls, "check_signed_in_repeat_gift");
     expect(check.args.p_fund_id).toBe(FUND);
-    expect(sent(check)).toMatchObject({
+    expect(check.args.p_request).toMatchObject({
       host: CORE,
       key: "browser-key-0001",
       actor: ACTOR,
       provider: {},
     });
     expect(
-      sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+      callTo(s.calls, "begin_checked_line_gift").args.p_request,
     ).toMatchObject({ repeat_check: "clear", actor: ACTOR });
   });
 
@@ -975,6 +1077,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         { data: { state: "existing" }, error: null },
       ],
     });
+
     await s.handler(signedIn());
     expect(fns(s.calls)).toEqual([
       "check_signed_in_repeat_gift",
@@ -999,14 +1102,15 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         },
       ],
     });
+
     const res = await s.handler(signedIn());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       repeatCheck: {
         state: "paid",
         priorAmountCents: 6000,
         minutesAgo: 5,
-        amountCents: 10000,
+        amountCents: 10_000,
       },
     });
     expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
@@ -1027,9 +1131,10 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         },
       ],
     });
+
     const res = await s.handler(signedIn());
-    expect(await res.json()).toEqual({
-      repeatCheck: { state: "unavailable", amountCents: 10000 },
+    await expect(res.json()).resolves.toEqual({
+      repeatCheck: { state: "unavailable", amountCents: 10_000 },
     });
   });
 
@@ -1052,8 +1157,10 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       },
       {
         readPayment: vi.fn(async (input: { paymentIntentId: string }) => {
-          if (input.paymentIntentId === "pi_brokenone")
+          if (input.paymentIntentId === "pi_brokenone") {
             throw new Error("Stripe unavailable");
+          }
+
           return {
             id: PI_OPEN,
             status: "requires_payment_method",
@@ -1064,12 +1171,17 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         }),
       },
     );
+
     await s.handler(signedIn());
+
     const checks = s.calls.filter(
       (c) => c.fn === "check_signed_in_repeat_gift",
     );
+
     expect(checks).toHaveLength(2);
-    expect(sent(checks[1]!).provider).toEqual({
+    const secondCheck = checks[1];
+    assert.isDefined(secondCheck, "the second check was asked");
+    expect(secondCheck.args.p_request).toHaveProperty("provider", {
       [PI_OPEN]: {
         id: PI_OPEN,
         status: "requires_payment_method",
@@ -1088,7 +1200,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       expect(res.status).toBe(200);
       expect(fns(s.calls)).toEqual(["begin_checked_line_gift"]);
       expect(
-        sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+        callTo(s.calls, "begin_checked_line_gift").args.p_request,
       ).toMatchObject({ repeat_check: decision });
     }
   });
@@ -1103,6 +1215,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       },
       error: null,
     };
+
     for (const message of [
       "repeat_check_missing",
       "repeat_check_expired",
@@ -1114,17 +1227,20 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         ],
         check_signed_in_repeat_gift: [paused],
       });
+
       const res = await s.handler(
         signedIn({ repeatDecision: "confirmed_repeat" }),
       );
+
       expect(fns(s.calls)).toEqual([
         "begin_checked_line_gift",
         "check_signed_in_repeat_gift",
       ]);
-      expect(await res.json()).toEqual({
-        repeatCheck: { state: "unavailable", amountCents: 10000 },
+      await expect(res.json()).resolves.toEqual({
+        repeatCheck: { state: "unavailable", amountCents: 10_000 },
       });
     }
+
     const stale = repeatSetup({
       check_signed_in_repeat_gift: [
         { data: { state: "clear" }, error: null },
@@ -1134,13 +1250,16 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         { data: null, error: { code: "22023", message: "repeat_check_stale" } },
       ],
     });
+
     const res = await stale.handler(signedIn());
     expect(fns(stale.calls)).toEqual([
       "check_signed_in_repeat_gift",
       "begin_checked_line_gift",
       "check_signed_in_repeat_gift",
     ]);
-    expect((await res.json()).repeatCheck.state).toBe("unavailable");
+    await expect(res.json()).resolves.toMatchObject({
+      repeatCheck: { state: "unavailable" },
+    });
   });
 
   it("a check the database cannot answer is a retryable 503 payment_not_started, and nothing is begun", async () => {
@@ -1149,9 +1268,10 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         { data: null, error: { message: "database down" } },
       ],
     });
+
     const res = await s.handler(signedIn());
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
+    await expect(res.json()).resolves.toEqual({
       error: "payment_not_started",
       retry: true,
     });

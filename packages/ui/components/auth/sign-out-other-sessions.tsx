@@ -5,7 +5,20 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { CircleCheck } from "lucide-react";
 import * as React from "react";
 
+import { runDetached } from "../../lib/detached";
 import { Button } from "../shadcn/button";
+
+async function endOtherSessions(): Promise<boolean> {
+  try {
+    const response = await ownApiFetch("/api/auth/other-sessions", {
+      method: "POST",
+    });
+
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Ends every other signed-in session for this account (a lost phone, a
@@ -25,15 +38,14 @@ export function SignOutOtherSessions() {
   const handleClick = async () => {
     if (readDocumentScopeForSend().kind === "retired") {
       setState("retired");
+
       return;
     }
+
     setState("working");
-    const ended = await ownApiFetch("/api/auth/other-sessions", {
-      method: "POST",
-    }).then(
-      (response) => response.ok,
-      () => false,
-    );
+
+    const ended = await endOtherSessions();
+
     setState(ended ? "done" : "error");
   };
 
@@ -43,7 +55,9 @@ export function SignOutOtherSessions() {
         <Button
           type="button"
           variant="outline"
-          onClick={handleClick}
+          onClick={() => {
+            runDetached(handleClick());
+          }}
           disabled={state === "working"}
           focusableWhenDisabled
         >

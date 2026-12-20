@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createRef, Suspense } from "react";
@@ -12,8 +12,10 @@ import type { ComponentType } from "react";
 
 // Next's client loader is the only substitution: the native upstream editor,
 // extensions, schema and email serializer all execute in this fixture.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vitest's Next dynamic wrapper exposes a loader ref without getJSON. React.lazy forwards the upstream editor ref so the stored merge tag is serialized by the real editor.
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
+
   return {
     default: (loader: () => Promise<ComponentType>) =>
       React.lazy(async () => ({ default: await loader() })),
@@ -25,7 +27,8 @@ afterEach(() => cleanup());
 describe("native React Email upstream contract", () => {
   it("loads and serializes a stored merge-tag template as HTML, text and JSON", async () => {
     const ref = createRef<EmailStudioEditorHandle>();
-    const onReady = vi.fn();
+    const onReady = vi.fn<() => void>();
+
     const design = {
       type: "doc",
       content: [
@@ -42,12 +45,15 @@ describe("native React Email upstream contract", () => {
         },
       ],
     };
+
     render(
       <Suspense fallback={<span>Loading native editor</span>}>
         <ReactEmailEditor ref={ref} initialDesign={design} onReady={onReady} />
       </Suspense>,
     );
-    await waitFor(() => expect(onReady).toHaveBeenCalled(), { timeout: 10000 });
+    await waitFor(() => expect(onReady).toHaveBeenCalledWith(), {
+      timeout: 10_000,
+    });
 
     expect(
       screen
@@ -58,10 +64,12 @@ describe("native React Email upstream contract", () => {
     const saved = await ref.current?.exportDesign();
     expect(JSON.stringify(saved)).toContain('"type":"mergeTag"');
     expect(JSON.stringify(saved)).toContain('"key":"first_name"');
+
     const exported = await ref.current?.exportEmail({
       subject: "Field update",
       preheader: "Giving news",
     });
+
     expect(exported?.html).toContain("{{first_name}}");
     expect(exported?.text).toContain(
       "Dear {{first_name}}, thank you for giving.",
@@ -72,7 +80,7 @@ describe("native React Email upstream contract", () => {
     );
 
     await act(async () => ref.current?.loadDesign(JSON.stringify(saved)));
-    expect(await ref.current?.exportDesign()).toEqual(saved);
+    await expect(ref.current?.exportDesign()).resolves.toEqual(saved);
     expect((await ref.current?.exportEmail())?.text).toContain(
       "{{first_name}}",
     );

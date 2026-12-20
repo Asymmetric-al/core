@@ -11,6 +11,8 @@ import {
 
 import type { ReactNode } from "react";
 
+import { isEmptyNode } from "../../lib/react-node";
+
 export interface SettingsCardProps {
   title: ReactNode;
   description?: ReactNode;
@@ -30,16 +32,18 @@ export function SettingsCard({
         <CardTitle>
           <h2>{title}</h2>
         </CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
+        {isEmptyNode(description) ? null : (
+          <CardDescription>{description}</CardDescription>
+        )}
       </CardHeader>
       <CardContent>{children}</CardContent>
-      {footer ? (
+      {isEmptyNode(footer) ? null : (
         <CardFooter>
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             {footer}
           </div>
         </CardFooter>
-      ) : null}
+      )}
     </Card>
   );
 }

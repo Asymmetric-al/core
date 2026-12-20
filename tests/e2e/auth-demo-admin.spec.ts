@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
@@ -8,6 +10,11 @@ import {
   demoTenantPath,
   routePathname,
 } from "./helpers/tenant-address";
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
 
 test.setTimeout(180_000);
 
@@ -19,9 +26,13 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
 
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+  const roles =
+    getDemoRoleMap(demoAvailabilitySchema.parse(await availability.json())) ??
+    {};
+
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -29,6 +40,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
@@ -38,12 +50,11 @@ test("admin demo login redirects and persists session", async ({ page }) => {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
 
-  const payload = (await availability.json()) as {
-    roles?: Record<string, boolean>;
-    availableRoles?: Record<string, boolean>;
-  };
+  const payload = demoAvailabilitySchema.parse(await availability.json());
+
   const roles = payload.roles ?? payload.availableRoles ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
@@ -83,6 +94,7 @@ test("admin profile menu exposes distinct real destinations", async ({
   const administration = menu.getByRole("menuitem", {
     name: "Administration",
   });
+
   const manageTeam = menu.getByRole("menuitem", { name: "Members" });
   const about = menu.getByRole("menuitem", { name: "About" });
 
@@ -101,7 +113,7 @@ test("admin profile menu exposes distinct real destinations", async ({
   await expect(menu.getByText("Add team account")).toHaveCount(0);
 
   await administration.click();
-  await expect(page).toHaveURL(new RegExp("/settings$"));
+  await expect(page).toHaveURL(/\/settings$/);
   await expect(
     page.getByRole("heading", { name: "Administration" }),
   ).toBeVisible();

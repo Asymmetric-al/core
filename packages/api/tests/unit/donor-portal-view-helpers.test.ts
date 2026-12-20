@@ -42,6 +42,7 @@ describe("buildDonorSettingsPatch", () => {
       doNotEmail: false,
       doNotContact: false,
     });
+
     expect(patch).toEqual({
       firstName: "Ada",
       lastName: "Lovelace",
@@ -55,12 +56,12 @@ describe("buildDonorSettingsPatch", () => {
   });
 
   it("rejects unsupported runtime keys through the strict schema", () => {
-    expect(() =>
-      buildDonorSettingsPatch({
-        firstName: "Ada",
-        email: "ada@example.com",
-      } as unknown as Parameters<typeof buildDonorSettingsPatch>[0]),
-    ).toThrow();
+    const payload = {
+      firstName: "Ada",
+      email: "ada@example.com",
+    };
+
+    expect(() => buildDonorSettingsPatch(payload)).toThrow(/Unrecognized key/);
   });
 
   it("omits undefined fields (only sends what changed/present)", () => {
@@ -68,6 +69,7 @@ describe("buildDonorSettingsPatch", () => {
       phone: undefined,
       firstName: "Ada",
     });
+
     expect(patch).toEqual({ firstName: "Ada" });
   });
 
@@ -77,6 +79,7 @@ describe("buildDonorSettingsPatch", () => {
       avatarUrl: null,
       firstName: "Ada",
     });
+
     expect(patch).toEqual({ phone: null, avatarUrl: null, firstName: "Ada" });
   });
 });
@@ -181,8 +184,8 @@ describe("mapRecurringGiftToPledgeView", () => {
     nextChargeAt: "2026-08-01",
     stripeSubscriptionId: "sub_1",
     paymentMethodLabel: "Visa ····4242",
-    totalPaidCents: 30000,
-    totalExpectedCents: 60000,
+    totalPaidCents: 30_000,
+    totalExpectedCents: 60_000,
     paymentsCompleted: 6,
     paymentsRemaining: 6,
     designation: {

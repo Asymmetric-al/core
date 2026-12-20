@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,8 +32,9 @@ describe("shared UI readiness", () => {
     expect(item.tagName).toBe("A");
     expect(item.getAttribute("href")).toBe("/profile");
   });
+
   it("names search independently of its placeholder and passes edits to the caller", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <FilterBar
         search={{ value: "", onChange, placeholder: "Find people" }}
@@ -60,12 +61,13 @@ describe("shared UI readiness", () => {
           email=""
           password=""
           error="Unable to sign in"
-          onEmailChange={vi.fn()}
-          onPasswordChange={vi.fn()}
+          onEmailChange={vi.fn<() => void>()}
+          onPasswordChange={vi.fn<() => void>()}
           onSubmit={vi.fn()}
         />,
       );
     }
+
     expect(screen.getByRole("alert").textContent).toBe("Unable to sign in");
   });
 
@@ -75,6 +77,7 @@ describe("shared UI readiness", () => {
         <span>Chart data</span>
       </ChartCard>,
     );
+
     expect(screen.getByRole("status").textContent).toContain(
       "Loading Giving trends",
     );

@@ -5,10 +5,13 @@ import type { RefObject } from "react";
 
 /** The sticky header row. */
 const VIRTUAL_HEADER_HEIGHT = 40;
+
 /** The "loading more / all loaded" status row under the last row. */
 const VIRTUAL_STATUS_ROW_HEIGHT = 48;
+
 /** Room left before the page has been measured (server render, first paint). */
 const FALLBACK_ALLOWANCE = "20rem";
+
 /** The compact PageShell's bottom padding on desktop (lg:p-7). */
 const PAGE_BOTTOM_GAP = 28;
 
@@ -37,16 +40,22 @@ export function getCrmVirtualHeight(
     minViewportShare?: number;
   } = {},
 ) {
-  const room = allowance == null ? FALLBACK_ALLOWANCE : `${allowance}px`;
+  const room = allowance === null ? FALLBACK_ALLOWANCE : `${allowance}px`;
+
   const share =
     minViewportShare > 0 ? ` ${Math.round(minViewportShare * 100)}dvh,` : "";
+
   const viewport = `max(16rem,${share} calc(100dvh - ${room}))`;
-  if (rowCount === null) return viewport;
+
+  if (rowCount === null) {
+    return viewport;
+  }
 
   const contentHeight =
     rowCount * rowHeight +
     VIRTUAL_HEADER_HEIGHT +
     (statusRow ? VIRTUAL_STATUS_ROW_HEIGHT : 0);
+
   return `min(${viewport}, ${contentHeight}px)`;
 }
 
@@ -77,8 +86,12 @@ function scrollOffset(element: HTMLElement) {
     node = node.parentElement
   ) {
     const { overflowY } = getComputedStyle(node);
-    if (overflowY === "auto" || overflowY === "scroll") return node.scrollTop;
+
+    if (overflowY === "auto" || overflowY === "scroll") {
+      return node.scrollTop;
+    }
   }
+
   return window.scrollY;
 }
 
@@ -95,40 +108,55 @@ export function useCrmVirtualAllowance(
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel) return;
-    const measure = () => {
-      const body = panel.querySelector<HTMLElement>(
-        '[data-slot="data-grid-table-viewport"]',
-      );
-      if (!body) {
-        setAllowance(null);
-        return;
+    let cleanup: (() => void) | undefined;
+
+    if (panel) {
+      const measure = () => {
+        const body = panel.querySelector<HTMLElement>(
+          '[data-slot="data-grid-table-viewport"]',
+        );
+
+        if (!body) {
+          setAllowance(null);
+
+          return;
+        }
+
+        const panelRect = panel.getBoundingClientRect();
+        // Offset from the top of the scrolled content, so the result does not
+        // change as the page scrolls.
+        setAllowance(
+          crmVirtualAllowance({
+            panelTop: panelRect.top + scrollOffset(panel),
+            panelHeight: panelRect.height,
+            bodyHeight: body.getBoundingClientRect().height,
+          }),
+        );
+      };
+
+      measure();
+      window.addEventListener("resize", measure);
+
+      if (typeof ResizeObserver === "undefined") {
+        cleanup = () => window.removeEventListener("resize", measure);
+      } else {
+        // The panel resizes as its toolbar wraps and its body mounts; the parent
+        // as content above it (summary cards, alerts) loads.
+        const observer = new ResizeObserver(measure);
+        observer.observe(panel);
+
+        if (panel.parentElement) {
+          observer.observe(panel.parentElement);
+        }
+
+        cleanup = () => {
+          window.removeEventListener("resize", measure);
+          observer.disconnect();
+        };
       }
-      const panelRect = panel.getBoundingClientRect();
-      // Offset from the top of the scrolled content, so the result does not
-      // change as the page scrolls.
-      setAllowance(
-        crmVirtualAllowance({
-          panelTop: panelRect.top + scrollOffset(panel),
-          panelHeight: panelRect.height,
-          bodyHeight: body.getBoundingClientRect().height,
-        }),
-      );
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    if (typeof ResizeObserver === "undefined") {
-      return () => window.removeEventListener("resize", measure);
     }
-    // The panel resizes as its toolbar wraps and its body mounts; the parent
-    // as content above it (summary cards, alerts) loads.
-    const observer = new ResizeObserver(measure);
-    observer.observe(panel);
-    if (panel.parentElement) observer.observe(panel.parentElement);
-    return () => {
-      window.removeEventListener("resize", measure);
-      observer.disconnect();
-    };
+
+    return cleanup;
   }, [panelRef]);
 
   return allowance;
@@ -163,11 +191,15 @@ export function crmVirtualOptions({
   /** See `getCrmVirtualHeight`. */
   minViewportShare?: number;
 }): DataGridPanelVirtualOptions | undefined {
-  if (rowCount === 0) return undefined;
+  if (rowCount === 0) {
+    return undefined;
+  }
+
   const height = getCrmVirtualHeight(rowCount, rowHeight, {
     allowance,
     minViewportShare,
   });
+
   if (rowCount === null) {
     return {
       estimateSize: rowHeight,
@@ -175,6 +207,7 @@ export function crmVirtualOptions({
       fetchingMoreMessage: `Loading ${noun[1]}…`,
     };
   }
+
   return {
     estimateSize: rowHeight,
     height,

@@ -14,6 +14,8 @@ import {
 import { ClipboardList, Copy } from "lucide-react";
 import { useState } from "react";
 
+import { runDetached } from "../_lib/route-guards";
+
 type CopyState = "idle" | "copied" | "failed";
 
 /**
@@ -34,8 +36,22 @@ export function GivingSummaryDialog({ text }: { text: string }) {
     }
   };
 
+  let copyStatusMessage = "";
+
+  if (copyState === "copied") {
+    copyStatusMessage = "Copied";
+  } else if (copyState === "failed") {
+    copyStatusMessage = "Couldn't copy. Select the text above instead.";
+  }
+
   return (
-    <Dialog onOpenChange={(open) => (open ? setCopyState("idle") : null)}>
+    <Dialog
+      onOpenChange={(open) => {
+        if (open) {
+          setCopyState("idle");
+        }
+      }}
+    >
       <DialogTrigger
         render={
           <Button variant="outline" size="sm">
@@ -44,7 +60,7 @@ export function GivingSummaryDialog({ text }: { text: string }) {
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent scrollable>
         <DialogHeader>
           <DialogTitle>Giving summary</DialogTitle>
           <DialogDescription>
@@ -69,14 +85,10 @@ export function GivingSummaryDialog({ text }: { text: string }) {
             role="status"
             className="me-auto self-center text-sm text-muted-foreground"
           >
-            {copyState === "copied"
-              ? "Copied"
-              : copyState === "failed"
-                ? "Couldn't copy. Select the text above instead."
-                : ""}
+            {copyStatusMessage}
           </span>
           <DialogClose render={<Button variant="outline">Close</Button>} />
-          <Button onClick={() => void copy()}>
+          <Button onClick={() => runDetached(copy())}>
             <Copy aria-hidden="true" />
             Copy summary
           </Button>

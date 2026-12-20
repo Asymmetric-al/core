@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 const readRaw = (relativePath: string) =>
   readFileSync(
     fileURLToPath(new URL(`../../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 
 /**
@@ -26,7 +26,9 @@ const readRaw = (relativePath: string) =>
  * match would trip on its own explanation. Assert against code only.
  */
 const stripComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  source
+    .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+    .replaceAll(/(^|[^:])\/\/.*$/gm, "$1");
 
 const read = (relativePath: string) => stripComments(readRaw(relativePath));
 
@@ -49,6 +51,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
         ),
       ),
     ).toBe(false);
+
     for (const file of [
       "apps/donor/app/layout.tsx",
       "apps/donor/app/(public)/layout.tsx",
@@ -137,9 +140,10 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     const publicRoot = fileURLToPath(
       new URL("../../../../apps/donor/app/(public)", import.meta.url),
     );
+
     const pages = readdirSync(publicRoot, {
       recursive: true,
-      encoding: "utf8",
+      encoding: "utf-8",
     })
       // readdirSync returns backslash-separated paths on Windows.
       .map((entry) => entry.replaceAll("\\", "/"))
@@ -148,6 +152,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     // Only (solid) pins a navbar variant. A page added directly under
     // (public) renders with no navbar at all, and nothing else would catch it.
     expect(pages.length).toBeGreaterThan(0);
+
     for (const page of pages) {
       expect(page).toMatch(/^\(solid\)\//);
     }
@@ -178,6 +183,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
 
   it("gives every live Navbar consumer a real main skip target", () => {
     const solid = read("apps/donor/app/(public)/layout.tsx");
+
     const dashboard = read(
       "apps/donor/app/(dashboard)/donor-dashboard/layout.tsx",
     );
@@ -201,7 +207,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
 
     // publicRoutes is checked before authentication and returns early, so an
     // entry here would cancel every check above it.
-    const publicRoutes = source.match(/publicRoutes:\s*\[([\s\S]*?)\]/)?.[1];
+    const publicRoutes = /publicRoutes:\s*\[([\s\S]*?)\]/.exec(source)?.[1];
     expect(publicRoutes).toBeTruthy();
     expect(publicRoutes).not.toMatch(/"\/donor-dashboard"/);
   });

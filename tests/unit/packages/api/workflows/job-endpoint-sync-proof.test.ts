@@ -1,31 +1,41 @@
+import { z } from "zod";
 import { createHmac } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 const SIGNING_KEY = `signkey-test-${"0f".repeat(32)}`;
 const RELEASE_PROOF = "made-up-release-proof-value";
 const PRODUCTION = "https://admin.asymmetric.al";
 
+const registration = z.object({ url: z.string() });
+
 type Sent = { url: string; body: unknown; headers: Headers };
 
 function jobService() {
   const sent: Sent[] = [];
+
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     sent.push({
       url,
-      body: init?.body ? JSON.parse(String(init.body)) : null,
+      body:
+        init?.body === undefined || init.body === null || init.body === ""
+          ? null
+          : await new Response(init.body).json(),
       headers: new Headers(init?.headers),
     });
+
     return Response.json({ ok: true, modified: true });
   });
+
   return { fetch, sent };
 }
 
 async function endpoint(env: Record<string, string | undefined> = {}) {
   vi.resetModules();
-  const values: Record<string, string | undefined> = {
+
+  const values = {
     INNGEST_SIGNING_KEY: SIGNING_KEY,
     INNGEST_SIGNING_KEY_FALLBACK: undefined,
     INNGEST_EVENT_KEY: "made-up-event-key",
@@ -44,11 +54,17 @@ async function endpoint(env: Record<string, string | undefined> = {}) {
     CORE_APP_BASE_PATH: undefined,
     ...env,
   };
-  for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
+
+  for (const [name, value] of Object.entries(values)) {
+    vi.stubEnv(name, value);
+  }
+
   const service = jobService();
   vi.stubGlobal("fetch", service.fetch);
+
   const handlers =
     await import("../../../../../packages/api/src/workflows/serve");
+
   return { ...handlers, sent: service.sent };
 }
 
@@ -68,13 +84,16 @@ function sign(
   const ts = (
     Math.floor(Date.now() / 1000) - (options.ageSeconds ?? 0)
   ).toString();
+
   const key = (options.key ?? SIGNING_KEY).replace(/^signkey-\w+-/, "");
   const s = createHmac("sha256", key).update(body).update(ts).digest("hex");
+
   return `t=${ts}&s=${s}`;
 }
 
 function inBandSync(extra: Record<string, string> = {}, signature?: string) {
   const body = JSON.stringify({ url: `${PRODUCTION}/api/inngest` });
+
   return request(
     "PUT",
     `${PRODUCTION}/api/inngest`,
@@ -161,6 +180,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
     "syncs the release's proven PUT (%s) at the configured origin and path, never the request's host or query",
     async (_label, env, registered) => {
       const { PUT, sent } = await endpoint(env);
+
       const response = await PUT(
         request(
           "PUT",
@@ -171,20 +191,28 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
           },
         ),
       );
+
       expect(response.status).toBe(200);
       expect(sent).toHaveLength(1);
-      const [{ url, body }] = sent;
-      expect(new URL(url).pathname).toBe("/fn/register");
-      const sync = body as {
-        url: string;
-        deployId?: string;
-        functions: Array<{
-          steps: Record<string, { runtime: { url: string } }>;
-        }>;
-      };
+      const [sentRequest] = sent;
+      assert.isDefined(sentRequest);
+      expect(new URL(sentRequest.url).pathname).toBe("/fn/register");
+
+      const sync = registration
+        .extend({
+          deployId: z.string().optional(),
+          functions: z.array(
+            z.object({
+              steps: z.record(z.string(), z.object({ runtime: registration })),
+            }),
+          ),
+        })
+        .parse(sentRequest.body);
+
       expect(sync.url).toBe(registered);
       expect(sync.deployId).toBeUndefined();
-      for (const fn of sync.functions)
+
+      for (const fn of sync.functions) {
         for (const step of Object.values(fn.steps)) {
           const stepUrl = new URL(step.runtime.url);
           expect(`${stepUrl.origin}${stepUrl.pathname}`).toBe(registered);
@@ -193,6 +221,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
             "stepId",
           ]);
         }
+      }
     },
   );
 
@@ -208,12 +237,14 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
     "refuses the release's proven PUT on %s with no origin configured, and never falls back to the request's host",
     async (_label, env) => {
       const { PUT, sent } = await endpoint(env);
+
       const response = await PUT(
         request("PUT", `${PRODUCTION}/api/inngest`, {
           host: "admin.asymmetric.al",
           "x-vercel-protection-bypass": RELEASE_PROOF,
         }),
       );
+
       expect(response.status).toBe(503);
       expect(sent).toEqual([]);
     },
@@ -225,11 +256,13 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       VERCEL_TARGET_ENV: "core-development",
       INNGEST_SERVE_ORIGIN: PRODUCTION,
     });
+
     const response = await PUT(
       request("PUT", `${PRODUCTION}/api/inngest`, {
         "x-vercel-protection-bypass": RELEASE_PROOF,
       }),
     );
+
     expect(response.status).toBe(503);
     expect(sent).toEqual([]);
   });
@@ -245,11 +278,13 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
         VERCEL_ENV: "preview",
         INNGEST_SERVE_ORIGIN: origin,
       });
+
       const response = await PUT(
         request("PUT", `${PRODUCTION}/api/inngest`, {
           "x-vercel-protection-bypass": RELEASE_PROOF,
         }),
       );
+
       expect(response.status).toBe(503);
       expect(sent).toEqual([]);
     },
@@ -258,8 +293,10 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
   it("takes production's origin from the release's own admin host, so the two cannot drift", async () => {
     const { PRODUCTION_ADMIN_ORIGIN } =
       await import("../../../../../packages/api/src/workflows/sync-proof");
+
     const { PRODUCTION_HOSTS } =
       await import("../../../../../scripts/release/vercel-release.mjs");
+
     expect(PRODUCTION_ADMIN_ORIGIN).toBe(`https://${PRODUCTION_HOSTS.admin}`);
   });
 
@@ -268,13 +305,17 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       VERCEL_ENV: "preview",
       INNGEST_SERVE_ORIGIN: "https://admin-preview.example.test",
     });
+
     const response = await PUT(
       request("PUT", `${PRODUCTION}/api/inngest`, {
         "x-vercel-protection-bypass": RELEASE_PROOF,
       }),
     );
+
     expect(response.status).toBe(200);
-    expect((sent[0]!.body as { url: string }).url).toBe(
+    const sent1 = sent[0];
+    assert.isDefined(sent1);
+    expect(registration.parse(sent1.body).url).toBe(
       "https://admin-preview.example.test/api/inngest",
     );
   });
@@ -282,6 +323,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
   it("answers the job service's signed in-band sync, as today (guard)", async () => {
     const { PUT, sent } = await endpoint();
     const body = JSON.stringify({ url: `${PRODUCTION}/api/inngest` });
+
     const response = await PUT(
       request(
         "PUT",
@@ -294,6 +336,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
         body,
       ),
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("x-inngest-sync-kind")).toBe("in_band");
     expect(sent).toEqual([]);
@@ -301,6 +344,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
 
   it("runs a signed execution POST, as today (guard)", async () => {
     const { POST, sent } = await endpoint();
+
     const envelope = {
       dispatchRequestId: "22222222-2222-4222-8222-222222222222",
       schemaVersion: 1,
@@ -308,7 +352,9 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       tenantId: "11111111-1111-4111-8111-111111111111",
       workflowName: "workflows/smoke.requested",
     };
+
     const event = { data: envelope, name: "workflows/smoke.requested" };
+
     const body = JSON.stringify({
       ctx: {
         attempt: 0,
@@ -322,6 +368,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       steps: {},
       version: 1,
     });
+
     const response = await POST(
       request(
         "POST",
@@ -333,13 +380,17 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
         body,
       ),
     );
+
     expect([200, 206]).toContain(response.status);
-    expect(await response.text()).toContain(envelope.dispatchRequestId);
+    await expect(response.text()).resolves.toContain(
+      envelope.dispatchRequestId,
+    );
     expect(sent).toEqual([]);
   });
 
   it("refuses an unsigned POST and an unsigned GET in cloud mode, as today (guard)", async () => {
     const { POST, GET, sent } = await endpoint();
+
     const post = await POST(
       request(
         "POST",
@@ -348,6 +399,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
         JSON.stringify({ event: {}, events: [], steps: {}, ctx: {} }),
       ),
     );
+
     expect(post.status).toBe(401);
     const get = await GET(request("GET", `${PRODUCTION}/api/inngest`));
     expect(get.status).toBe(401);
@@ -360,14 +412,18 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       VERCEL_ENV: undefined,
       VERCEL_AUTOMATION_BYPASS_SECRET: undefined,
     });
+
     const response = await PUT(
       request("PUT", "http://127.0.0.1:3030/api/inngest", {
         host: "127.0.0.1:3030",
       }),
     );
+
     expect(response.status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect(new URL(sent[0]!.url).pathname).toBe("/fn/register");
+    const sent2 = sent[0];
+    assert.isDefined(sent2);
+    expect(new URL(sent2.url).pathname).toBe("/fn/register");
   });
 });
 
@@ -379,9 +435,11 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
     "F1: answers a signed in-band sync that also carries the release's header as an in-band sync, on %s",
     async (_label, env) => {
       const { PUT, sent } = await endpoint(env);
+
       const response = await PUT(
         inBandSync({ "x-vercel-protection-bypass": RELEASE_PROOF }),
       );
+
       expect(response.status).toBe(200);
       expect(response.headers.get("x-inngest-sync-kind")).toBe("in_band");
       expect(sent).toEqual([]);
@@ -390,9 +448,11 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
 
   it("F1: refuses a wrongly signed PUT that carries the release's header, and sends nothing", async () => {
     const { PUT, sent } = await endpoint();
+
     const response = await PUT(
       inBandSync({ "x-vercel-protection-bypass": RELEASE_PROOF }, "t=1&s=00"),
     );
+
     expect(response.status).toBe(401);
     expect(sent).toEqual([]);
   });
@@ -403,7 +463,9 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       const { PUT, sent } = await endpoint({ INNGEST_SERVE_ORIGIN: origin });
       const response = await PUT(releasePut());
       expect(response.status).toBe(200);
-      expect((sent[0]!.body as { url: string }).url).toBe(
+      const sent3 = sent[0];
+      assert.isDefined(sent3);
+      expect(registration.parse(sent3.body).url).toBe(
         `${PRODUCTION}/api/inngest`,
       );
     },
@@ -421,6 +483,7 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
         VERCEL_ENV: "preview",
         INNGEST_SERVE_ORIGIN: origin,
       });
+
       const response = await PUT(releasePut());
       expect(response.status).toBe(503);
       expect(sent).toEqual([]);
@@ -438,6 +501,7 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       VERCEL_ENV: "preview",
       INNGEST_SERVE_ORIGIN: origin,
     });
+
     expect((await PUT(releasePut())).status).toBe(503);
     expect(sent).toEqual([]);
   });
@@ -447,9 +511,12 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       VERCEL_ENV: undefined,
       VERCEL_TARGET_ENV: "production",
     });
+
     const response = await PUT(releasePut());
     expect(response.status).toBe(200);
-    expect((sent[0]!.body as { url: string }).url).toBe(
+    const sent4 = sent[0];
+    assert.isDefined(sent4);
+    expect(registration.parse(sent4.body).url).toBe(
       `${PRODUCTION}/api/inngest`,
     );
   });
@@ -464,7 +531,7 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       const response = await PUT(inBandSync());
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         code: "job_sync_origin_invalid",
       });
       expect(sent).toEqual([]);
@@ -476,6 +543,7 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
     expect(
       (await PUT(request("PUT", `${PRODUCTION}/api/inngest`))).status,
     ).toBe(401);
+
     const post = await POST(
       request(
         "POST",
@@ -484,43 +552,57 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
         JSON.stringify({ event: {}, events: [], steps: {}, ctx: {} }),
       ),
     );
+
     expect(post.status).toBe(401);
     expect(sent).toEqual([]);
   });
 
   it("F5: the proven PUT forwards none of the caller's trace or server-kind values (guard)", async () => {
     const { PUT, sent } = await endpoint();
+
     const caller = {
       traceparent: "00-caller0trace0id00000000000000-caller0span0id-01",
       tracestate: "caller=state",
       "x-inngest-server-kind": "caller-server-kind",
     };
+
     const response = await PUT(releasePut(caller));
     expect(response.status).toBe(200);
     expect(sent).toHaveLength(1);
-    const outbound = JSON.stringify([
-      [...sent[0]!.headers.entries()],
-      sent[0]!.body,
-    ]);
-    for (const value of Object.values(caller))
+
+    const sent5 = sent[0];
+    assert.isDefined(sent5);
+
+    const outbound = JSON.stringify([[...sent5.headers.entries()], sent5.body]);
+
+    for (const value of Object.values(caller)) {
       expect(outbound).not.toContain(value);
+    }
   });
 
   it("F5: carriesReleaseProof is never a proof without a configured secret and the exact header (guard)", async () => {
     const { carriesReleaseProof } =
       await import("../../../../../packages/api/src/workflows/sync-proof");
+
     const withHeader = (...values: string[]) => {
       const headers = new Headers();
-      for (const value of values)
+
+      for (const value of values) {
         headers.append("x-vercel-protection-bypass", value);
+      }
+
       return new Request("https://admin.example.test/api/inngest", {
         method: "PUT",
         headers,
       });
     };
-    for (const secret of [undefined, ""])
-      for (const offered of [withHeader(), withHeader(""), withHeader("x")])
+
+    for (const secret of [undefined, ""]) {
+      for (const offered of [withHeader(), withHeader(""), withHeader("x")]) {
         expect(carriesReleaseProof(offered, secret)).toBe(false);
+      }
+    }
+
     expect(carriesReleaseProof(withHeader(), "s3cr3t")).toBe(false);
     expect(carriesReleaseProof(withHeader(""), "s3cr3t")).toBe(false);
     expect(carriesReleaseProof(withHeader("s3cr3t", "s3cr3t"), "s3cr3t")).toBe(
@@ -548,11 +630,13 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
 
   it("F5: answers a signed GET (guard)", async () => {
     const { GET, sent } = await endpoint();
+
     const response = await GET(
       request("GET", `${PRODUCTION}/api/inngest`, {
         "x-inngest-signature": sign(""),
       }),
     );
+
     expect(response.status).toBe(200);
     expect(sent).toEqual([]);
   });

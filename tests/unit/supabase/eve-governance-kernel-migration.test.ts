@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260717234851_eve_governance_kernel.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const governanceTables = ["eve_governance_state", "eve_run_summaries"] as const;

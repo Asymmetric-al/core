@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,34 +6,61 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TENANTS } from "../../e2e/helpers/tenant-address";
 import { chooseOrganization } from "../../e2e/helpers/web-studio";
 
-import type { Page } from "@playwright/test";
+import type { LandingEvents } from "../../e2e/helpers/web-studio";
 
 const ORIGIN = "http://127.0.0.1:3030";
 const SESSION_READ = "/web-studio/api/principal-links/me";
 
+type LandingListeners = {
+  [K in keyof LandingEvents]: ((event: LandingEvents[K]) => void)[];
+};
+
 function fakeChooserPage() {
-  const events = new EventEmitter();
+  const listeners: LandingListeners = {
+    request: [],
+    response: [],
+    framenavigated: [],
+    load: [],
+    console: [],
+    pageerror: [],
+  };
+
+  function emit<K extends keyof LandingEvents>(
+    name: K,
+    event: LandingEvents[K],
+  ) {
+    const registered = [...listeners[name]];
+
+    for (const listener of registered) {
+      listener(event);
+    }
+  }
+
   let committed = `${ORIGIN}/web-studio/organization`;
   const mainFrame = { url: () => committed };
   const otherFrame = { url: () => `${ORIGIN}/web-studio` };
   const clicks: string[] = [];
   const pending = new Set<Promise<unknown>>();
+
   function tracked<T>(call: Promise<T>) {
     pending.add(call);
-    call.then(
-      () => pending.delete(call),
-      () => pending.delete(call),
-    );
-    return call;
+
+    return call.finally(() => {
+      pending.delete(call);
+    });
   }
+
   let cardShown = false;
   let showCard!: () => void;
+
   const failureCard = new Promise<void>((resolve) => {
     showCard = resolve;
   });
+
   let lookHeld: Promise<void> | undefined;
   let readyStateHeld: Promise<void> | undefined;
-  const readyStateChecks: Array<() => boolean> = [];
+  const readyStateChecks: (() => boolean)[] = [];
+
   const locator = {
     or: () => locator,
     first: () => locator,
@@ -42,46 +68,74 @@ function fakeChooserPage() {
     isVisible: () =>
       tracked((lookHeld ?? Promise.resolve()).then(() => cardShown)),
   };
+
   const page = {
-    on: (name: string, listener: (...args: unknown[]) => void) => {
-      events.on(name, listener);
+    on<K extends keyof LandingEvents>(
+      name: K,
+      listener: (event: LandingEvents[K]) => void,
+    ) {
+      listeners[name].push(listener);
+
       return page;
     },
-    off: (name: string, listener: (...args: unknown[]) => void) => {
-      events.off(name, listener);
+    off<K extends keyof LandingEvents>(
+      name: K,
+      listener: (event: LandingEvents[K]) => void,
+    ) {
+      const registered = listeners[name];
+      const index = registered.lastIndexOf(listener);
+
+      if (index !== -1) {
+        registered.splice(index, 1);
+      }
+
       return page;
     },
     mainFrame: () => mainFrame,
-    getByRole: (role: string, options: { name: unknown }) =>
-      role === "button"
-        ? {
-            click: async () => {
-              clicks.push(String(options.name));
-            },
-          }
-        : locator,
+    getByRole: (
+      role: "button" | "heading",
+      options: { name: string | RegExp },
+    ) => ({
+      ...locator,
+      click: async () => {
+        if (role !== "button") {
+          throw new Error("Only the chooser button can be clicked");
+        }
+
+        clicks.push(String(options.name));
+      },
+    }),
     getByText: () => locator,
     waitForFunction: (predicate: () => boolean) => {
       readyStateChecks.push(predicate);
+
       return tracked(readyStateHeld ?? Promise.resolve());
     },
   };
-  const request = (url: string, navigation: boolean, frame: object) => ({
+
+  const request = (
+    url: string,
+    navigation: boolean,
+    frame: typeof mainFrame,
+  ) => ({
     url: () => url,
     method: () => "GET",
     isNavigationRequest: () => navigation,
     frame: () => frame,
     headers: () => ({ referer: `${ORIGIN}/web-studio` }),
   });
+
   const navigate = (pathname: string) => {
-    events.emit("request", request(`${ORIGIN}${pathname}`, true, mainFrame));
+    emit("request", request(`${ORIGIN}${pathname}`, true, mainFrame));
   };
+
   const commit = (pathname: string) => {
     committed = `${ORIGIN}${pathname}`;
-    events.emit("framenavigated", mainFrame);
+    emit("framenavigated", mainFrame);
   };
+
   return {
-    page: page as unknown as Page,
+    page,
     clicks,
     otherFrame,
     navigate,
@@ -89,9 +143,7 @@ function fakeChooserPage() {
     readyStateChecks,
     pendingCalls: () => pending.size,
     listeners: () =>
-      events
-        .eventNames()
-        .reduce((sum, name) => sum + events.listenerCount(name), 0),
+      Object.values(listeners).reduce((sum, group) => sum + group.length, 0),
     showFailureCard() {
       cardShown = true;
       showCard();
@@ -101,6 +153,7 @@ function fakeChooserPage() {
       lookHeld = new Promise<void>((resolve) => {
         release = resolve;
       });
+
       return () => {
         lookHeld = undefined;
         release();
@@ -111,61 +164,82 @@ function fakeChooserPage() {
       readyStateHeld = new Promise<void>((resolve) => {
         release = resolve;
       });
+
       return release;
     },
     report(text: string) {
-      events.emit("console", { text: () => text });
+      emit("console", { text: () => text });
     },
     throwInPage(message: string) {
-      events.emit("pageerror", new Error(message));
+      emit("pageerror", new Error(message));
     },
     requestDocument(pathname: string) {
       navigate(pathname);
       commit(pathname);
     },
     load() {
-      events.emit("load", page);
+      emit("load", undefined);
     },
-    readSession({
-      status = 200,
-      frame = mainFrame as object,
-      origin = ORIGIN,
-    } = {}) {
+    readSession({ status = 200, frame = mainFrame, origin = ORIGIN } = {}) {
       const read = request(`${origin}${SESSION_READ}`, false, frame);
-      events.emit("request", read);
-      events.emit("response", {
+      emit("request", read);
+
+      const response = {
         url: read.url,
         status: () => status,
         ok: () => status >= 200 && status < 300,
         request: () => read,
-      });
+      };
+
+      emit("response", response);
     },
   };
 }
 
+interface ChoiceState {
+  settled: boolean;
+  error: unknown;
+}
+
+const observations = new Set<Promise<void>>();
+
 function track(promise: Promise<unknown>) {
-  const state = { settled: false, error: null as unknown };
-  promise.then(
-    () => {
-      state.settled = true;
-    },
-    (error: unknown) => {
-      state.settled = true;
+  const state: ChoiceState = {
+    settled: false,
+    error: null,
+  };
+
+  async function observe() {
+    try {
+      await promise;
+    } catch (error) {
       state.error = error;
-    },
-  );
+    } finally {
+      state.settled = true;
+    }
+  }
+
+  observations.add(observe());
+
   return state;
 }
 
 async function flush() {
   for (let turn = 0; turn < 5; turn++) {
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
   }
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  try {
+    await Promise.all(observations);
+  } finally {
+    observations.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("chooseOrganization", () => {
@@ -283,7 +357,7 @@ describe("chooseOrganization", () => {
     expect(choice.settled).toBe(false);
 
     chooser.showFailureCard();
-    vi.advanceTimersByTime(1_000);
+    vi.advanceTimersByTime(1000);
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
     expect(chooser.pendingCalls()).toBe(0);
@@ -372,14 +446,17 @@ describe("chooseOrganization", () => {
   it("does not return while the case's whileChoosing steps are still running", async () => {
     const chooser = fakeChooserPage();
     let release!: () => void;
+
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     const choice = track(
       chooseOrganization(chooser.page, TENANTS.second, {
         whileChoosing: () => held,
       }),
     );
+
     await flush();
     chooser.requestDocument("/web-studio");
     chooser.load();
@@ -396,9 +473,11 @@ describe("chooseOrganization", () => {
     const chooser = fakeChooserPage();
     const steps: string[] = [];
     let release!: () => void;
+
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     const choice = track(
       chooseOrganization(chooser.page, TENANTS.second, {
         whileChoosing: async () => {
@@ -408,6 +487,7 @@ describe("chooseOrganization", () => {
         },
       }),
     );
+
     await flush();
     expect(steps).toEqual(["clicked 1"]);
 
@@ -462,12 +542,13 @@ describe("chooseOrganization", () => {
 
 const CHOICE_HELPER = "tests/e2e/helpers/web-studio.ts";
 const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
+
 const ORGANIZATION_OPTION =
   /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
 
 function e2eSources() {
   return execFileSync("git", ["ls-files", "-z", "--", "tests/e2e/*.ts"], {
-    encoding: "utf8",
+    encoding: "utf-8",
   })
     .split("\0")
     .filter(Boolean);
@@ -479,22 +560,30 @@ function lineOf(source: string, index: number) {
 
 function chooserClicks(source: string) {
   const lines: number[] = [];
+
   for (const match of source.matchAll(
     /getByRole\(\s*"button"\s*,\s*\{\s*name:/g,
   )) {
     const end = source.indexOf(";", match.index);
     const statement = source.slice(match.index, end === -1 ? undefined : end);
-    if (!ORGANIZATION_OPTION.test(statement)) continue;
+
+    if (!ORGANIZATION_OPTION.test(statement)) {
+      continue;
+    }
+
     const kept = /\b(?:const|let)\s+(\w+)\s*=[\w.\s]*$/.exec(
       source.slice(Math.max(0, match.index - 200), match.index),
     )?.[1];
+
     const clickedLater =
       kept !== undefined &&
       new RegExp(`\\b${kept}\\s*\\.click\\(`).test(source.slice(match.index));
+
     if (statement.includes(".click(") || clickedLater) {
       lines.push(lineOf(source, match.index));
     }
   }
+
   return lines;
 }
 
@@ -507,33 +596,43 @@ describe("the Web Studio chooser in browser specs", () => {
       "await option.click();",
       'await expect(page.getByRole("button", { name: /^Open / })).toBeVisible();',
     ].join("\n");
+
     expect(chooserClicks(source)).toEqual([1, 3]);
   });
 
   it("is chosen on only through the helper that waits for the reload, in every tracked spec on either path spelling", () => {
     const offenders: string[] = [];
+
     for (const file of e2eSources()) {
-      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) continue;
-      for (const line of chooserClicks(readFileSync(file, "utf8"))) {
+      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) {
+        continue;
+      }
+
+      for (const line of chooserClicks(readFileSync(file, "utf-8"))) {
         offenders.push(`${file}:${line}`);
       }
     }
+
     expect(offenders).toEqual([]);
   });
 
   it("awaits every choice, so nothing runs between the click and the reload but the case's whileChoosing steps", () => {
     const offenders: string[] = [];
+
     for (const file of e2eSources()) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
+
       for (const match of source.matchAll(
         /\b(?:chooseOrganization|chooseNamedOrganization|switchOrganization)\(/g,
       )) {
         const before = source.slice(0, match.index);
+
         if (!/(?:\bawait|\bfunction)\s*$/.test(before)) {
           offenders.push(`${file}:${lineOf(source, match.index)}`);
         }
       }
     }
+
     expect(offenders).toEqual([]);
   });
 });

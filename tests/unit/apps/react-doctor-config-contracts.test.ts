@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 
 import { globSync } from "glob";
@@ -18,7 +19,7 @@ import type { Node } from "typescript";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 function sourceFiles() {
@@ -54,14 +55,15 @@ function sourceComponentFiles() {
 }
 
 function blankWindowOpenCalls() {
-  const calls: Array<{
+  const calls: {
     features: string | null;
     line: number;
     path: string;
-  }> = [];
+  }[] = [];
 
   for (const path of sourceFiles()) {
     const source = readRepoFile(path);
+
     const sourceFile = createSourceFile(
       path,
       source,
@@ -84,6 +86,7 @@ function blankWindowOpenCalls() {
           const { line } = sourceFile.getLineAndCharacterOfPosition(
             node.getStart(sourceFile),
           );
+
           calls.push({
             features:
               features && isStringLiteralLike(features) ? features.text : null,
@@ -102,14 +105,19 @@ function blankWindowOpenCalls() {
   return calls;
 }
 
+const doctorConfig = z.object({
+  ignore: z.object({ rules: z.array(z.string()).optional() }).optional(),
+});
+
 describe("React Doctor config contracts", () => {
   it("does not keep react/no-danger globally ignored when first-party source has no runtime dangerous HTML assignments", () => {
-    const config = JSON.parse(readRepoFile("doctor.config.json")) as {
-      ignore?: { rules?: string[] };
-    };
+    const config = doctorConfig.parse(
+      JSON.parse(readRepoFile("doctor.config.json")),
+    );
 
     const dangerousHtmlAssignments = sourceFiles().filter((path) => {
       const source = readRepoFile(path);
+
       return /dangerouslySetInnerHTML\s*=/.test(source);
     });
 
@@ -120,6 +128,7 @@ describe("React Doctor config contracts", () => {
   it("keeps the only raw img usage limited to the documented Tiptap NodeView exception", () => {
     const rawImgFiles = sourceComponentFiles().filter((path) => {
       const source = readRepoFile(path);
+
       return /<img\b/.test(source);
     });
 
@@ -127,7 +136,7 @@ describe("React Doctor config contracts", () => {
       "packages/ui/components/shadcn/rich-text-editor/image-node-view.tsx",
     ]);
 
-    const imageViewSource = readRepoFile(rawImgFiles[0]);
+    const imageViewSource = readRepoFile(z.string().parse(rawImgFiles[0]));
     expect(imageViewSource).toContain(
       "Intentional raw img: TipTap needs a DOM ref",
     );
@@ -135,10 +144,12 @@ describe("React Doctor config contracts", () => {
 
   it("protects every first-party _blank window.open from opener access", () => {
     const calls = blankWindowOpenCalls();
+
     const unprotectedCalls = calls.filter(({ features }) => {
       const featureSet = new Set(
         (features ?? "").split(",").map((feature) => feature.trim()),
       );
+
       return !featureSet.has("noopener") || !featureSet.has("noreferrer");
     });
 
@@ -148,9 +159,10 @@ describe("React Doctor config contracts", () => {
 
   it("records the 2026-09-19 configured first-party audit as passing without expanding ignores", () => {
     const docs = readRepoFile("docs/guides/development/react-doctor.md");
-    const config = JSON.parse(readRepoFile("doctor.config.json")) as {
-      ignore?: { rules?: string[] };
-    };
+
+    const config = doctorConfig.parse(
+      JSON.parse(readRepoFile("doctor.config.json")),
+    );
 
     expect(docs).toContain("## 2026-09-19 Cleanup Decisions");
     expect(docs).toContain(
@@ -223,6 +235,7 @@ describe("React Doctor config contracts", () => {
     const cloudinaryServerSource = readRepoFile(
       "packages/lib/cloudinary-server.ts",
     );
+
     expect(cloudinaryServerSource).not.toContain(
       "This helper is currently unused: no production caller imports it",
     );
@@ -254,8 +267,10 @@ describe("React Doctor config contracts", () => {
       if (!path.startsWith("packages/database/")) {
         return false;
       }
+
       return /(?:from|import)\s*\(?\s*["']@asym\/lib/.test(readRepoFile(path));
     });
+
     expect(databaseLibImports).toEqual([]);
   });
 

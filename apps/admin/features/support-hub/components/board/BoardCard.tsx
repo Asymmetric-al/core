@@ -27,6 +27,7 @@ import * as React from "react";
 
 import { labelsWithoutName } from "../../lib/selectors";
 import { CONVERSATION_STATUS_LABELS } from "../../lib/status-labels";
+import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
 import { isPastDue } from "../../lib/time";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 import { RelativeTime } from "../RelativeTime";
@@ -60,14 +61,23 @@ interface BoardCardProps {
 function priorityBadgeLabel(
   priority: SupportConversation["priority"],
 ): "Urgent" | "High" | null {
-  if (priority === "urgent") return "Urgent";
-  if (priority === "high") return "High";
+  if (priority === "urgent") {
+    return "Urgent";
+  }
+
+  if (priority === "high") {
+    return "High";
+  }
+
   return null;
 }
 
 /** "A", "A and B", "A, B and C": keeps the list apart from what follows. */
 function joinWithAnd(items: string[]): string {
-  if (items.length <= 1) return items.join("");
+  if (items.length <= 1) {
+    return items.join("");
+  }
+
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
@@ -88,9 +98,11 @@ function boardCardAriaLabel({
   isEscalated: boolean;
 }) {
   const priority = priorityBadgeLabel(conversation.priority);
+
   const labels = labelsWithoutName(conversation.labels, priority).map(
     (label) => label.name,
   );
+
   return [
     isUnread ? "Unread" : null,
     conversation.subject,
@@ -174,6 +186,18 @@ function BoardCardAssignee({
   );
 }
 
+function LabelChip({ label }: { label: SupportLabel }) {
+  // The wrapper may shrink in a narrow lane; the badge then truncates its
+  // name, and the full name stays in the tooltip.
+  return (
+    <span title={label.name} className="flex min-w-0 shrink">
+      <Badge variant={LABEL_BADGE_VARIANTS[label.tone]} className="max-w-full">
+        <span className="truncate">{label.name}</span>
+      </Badge>
+    </span>
+  );
+}
+
 function BoardCardFooter({
   conversation,
   isFirstReplyPastDue,
@@ -190,8 +214,9 @@ function BoardCardFooter({
   const priorityBadge = priorityBadgeLabel(conversation.priority);
   // A label named like the priority badge ("Urgent") would repeat it.
   const labels = labelsWithoutName(conversation.labels, priorityBadge);
+
   return (
-    <footer className="mt-1 flex items-end justify-between gap-2">
+    <footer className="mt-1 flex flex-wrap items-center justify-between gap-2">
       {/* One line in any lane width: the priority keeps its size and a long
           label truncates, its full name on hover and in the conversation. */}
       <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
@@ -215,7 +240,7 @@ function BoardCardFooter({
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ms-auto flex shrink-0 items-center gap-1.5">
         {isFirstReplyPastDue ? (
           <Clock className="size-3 text-destructive" aria-label="Past due" />
         ) : null}
@@ -326,20 +351,16 @@ export function BoardCard({
                 <DropdownMenuContent align="end">
                   <DropdownMenuGroup>
                     <DropdownMenuLabel>Move to</DropdownMenuLabel>
-                    {(
-                      Object.keys(
-                        CONVERSATION_STATUS_LABELS,
-                      ) as SupportConversation["status"][]
-                    )
-                      .filter((status) => status !== conversation.status)
-                      .map((status) => (
-                        <DropdownMenuItem
-                          key={status}
-                          onClick={() => onMove(conversation.id, status)}
-                        >
-                          {CONVERSATION_STATUS_LABELS[status]}
-                        </DropdownMenuItem>
-                      ))}
+                    {SUPPORT_CONVERSATION_STATUSES.filter(
+                      (status) => status !== conversation.status,
+                    ).map((status) => (
+                      <DropdownMenuItem
+                        key={status}
+                        onClick={() => onMove(conversation.id, status)}
+                      >
+                        {CONVERSATION_STATUS_LABELS[status]}
+                      </DropdownMenuItem>
+                    ))}
                   </DropdownMenuGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -348,17 +369,5 @@ export function BoardCard({
         }
       />
     </article>
-  );
-}
-
-function LabelChip({ label }: { label: SupportLabel }) {
-  // The wrapper may shrink in a narrow lane; the badge then truncates its
-  // name, and the full name stays in the tooltip.
-  return (
-    <span title={label.name} className="flex min-w-0 shrink">
-      <Badge variant={LABEL_BADGE_VARIANTS[label.tone]} className="max-w-full">
-        <span className="truncate">{label.name}</span>
-      </Badge>
-    </span>
   );
 }

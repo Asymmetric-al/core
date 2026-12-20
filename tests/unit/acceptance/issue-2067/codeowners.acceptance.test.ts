@@ -5,8 +5,8 @@
  * Addendum: {@link https://github.com/Asymmetric-al/core/issues/2067#issuecomment-6306190263}
  *
  * `.github/CODEOWNERS` has a path-specific entry for
- * docs/ops/document-cutover/allowlist.json owned by `@II-ricky-bobby-II
- * @cobmojo`, and a path-specific entry for docs/ops/document-cutover/proofs/
+ * docs/ops/document-cutover/allowlist.json owned by
+ * `@II-ricky-bobby-II @cobmojo`, and a path-specific entry for docs/ops/document-cutover/proofs/
  * owned by `@II-ricky-bobby-II`, and those are the effective owners (GitHub
  * semantics: last matching pattern wins).
  *
@@ -28,7 +28,7 @@ import {
 } from "./command-harness";
 
 const CODEOWNERS_PATH = path.join(REPO_ROOT, ".github/CODEOWNERS");
-const rules = () => parseCodeowners(readFileSync(CODEOWNERS_PATH, "utf8"));
+const rules = () => parseCodeowners(readFileSync(CODEOWNERS_PATH, "utf-8"));
 
 const normalize = (pattern: string) => pattern.replace(/^\//, "");
 
@@ -46,12 +46,15 @@ describe("issue #2067 — DC12 .github/CODEOWNERS", () => {
     const entries = rules().filter(
       (rule) => normalize(rule.pattern) === ALLOWLIST_REL,
     );
+
     expect(entries.length).toBeGreaterThan(0);
+
     for (const entry of entries) {
       expect([...entry.owners].sort()).toEqual(
         ["@II-ricky-bobby-II", "@cobmojo"].sort(),
       );
     }
+
     expect([...(effectiveOwners(rules(), ALLOWLIST_REL) ?? [])].sort()).toEqual(
       ["@II-ricky-bobby-II", "@cobmojo"].sort(),
     );
@@ -65,10 +68,13 @@ describe("issue #2067 — DC12 .github/CODEOWNERS", () => {
         `${PROOFS_DIR_REL}/*`,
       ].includes(normalize(rule.pattern)),
     );
+
     expect(entries.length).toBeGreaterThan(0);
+
     for (const entry of entries) {
       expect(entry.owners).toEqual(["@II-ricky-bobby-II"]);
     }
+
     expect(
       effectiveOwners(
         rules(),

@@ -6,8 +6,11 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { isString } from "../helpers/workflow-values";
+
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
+
 const isolatedGitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
@@ -29,6 +32,7 @@ function verifyTempEnv(tmpRoot: string): NodeJS.ProcessEnv {
 async function createIsolatedTmpRoot() {
   const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "skills-verify-tmp-"));
   tempRoots.push(tmpRoot);
+
   return tmpRoot;
 }
 
@@ -37,6 +41,7 @@ async function createTempRepo(prefix: string) {
   await mkdir(testRoot, { recursive: true });
   const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -60,7 +65,7 @@ function runNodeScript(
 ) {
   return execFileSync(process.execPath, [relativePath, ...args], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...isolatedGitEnv, ...extraEnv },
     stdio: "pipe",
   });
@@ -72,9 +77,10 @@ function combinedExecError(error: unknown) {
   }
 
   const stderr =
-    "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+    "stderr" in error && isString(error.stderr) ? error.stderr : "";
+
   const stdout =
-    "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
+    "stdout" in error && isString(error.stdout) ? error.stdout : "";
 
   return `${error.message}\n${stderr}\n${stdout}`;
 }
@@ -82,7 +88,7 @@ function combinedExecError(error: unknown) {
 function gitStatusPorcelain(cwd: string) {
   return execFileSync("git", ["status", "--porcelain"], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: isolatedGitEnv,
     stdio: "pipe",
   }).trim();
@@ -130,6 +136,7 @@ async function createSyncedVerifyRepo() {
   });
 
   expect(gitStatusPorcelain(tempRoot)).toBe("");
+
   return tempRoot;
 }
 
@@ -143,13 +150,17 @@ describe("verify-skills-sync drift reporting", () => {
   it("prints the drifted relative path and kind, then leaves no verify temp dirs", async () => {
     const tempRoot = await createSyncedVerifyRepo();
     const isolatedTmp = await createIsolatedTmpRoot();
+
     const driftedPath = path.join(
       tempRoot,
       ".agents/skills/sample-skill/SKILL.md",
     );
+
     await writeFile(driftedPath, "# Drifted skill\n");
 
     let failed = false;
+    let output = "";
+
     try {
       runNodeScript(
         tempRoot,
@@ -159,14 +170,16 @@ describe("verify-skills-sync drift reporting", () => {
       );
     } catch (error) {
       failed = true;
-      const output = combinedExecError(error);
-      expect(output).toMatch(/Skill mirror drift detected/);
-      expect(output).toMatch(/\.agents\/skills\/sample-skill\/SKILL\.md/);
-      expect(output).toMatch(/changed/);
+      output = combinedExecError(error);
     }
 
     expect(failed).toBe(true);
-    expect(await readFile(driftedPath, "utf8")).toBe("# Drifted skill\n");
+    expect(output).toMatch(/Skill mirror drift detected/);
+    expect(output).toMatch(/\.agents\/skills\/sample-skill\/SKILL\.md/);
+    expect(output).toMatch(/changed/);
+    await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
+      "# Drifted skill\n",
+    );
     expect(listVerifyTempDirs(isolatedTmp)).toEqual([]);
   }, 60_000);
 
@@ -178,6 +191,8 @@ describe("verify-skills-sync drift reporting", () => {
     await writeFile(orphanPath, "# Orphan skill\n");
 
     let failed = false;
+    let output = "";
+
     try {
       runNodeScript(
         tempRoot,
@@ -187,24 +202,28 @@ describe("verify-skills-sync drift reporting", () => {
       );
     } catch (error) {
       failed = true;
-      const output = combinedExecError(error);
-      expect(output).toMatch(/Skill mirror drift detected/);
-      expect(output).toMatch(/\.cursor\/skills\/orphan\/SKILL\.md/);
-      expect(output).toMatch(/extra/);
+      output = combinedExecError(error);
     }
 
     expect(failed).toBe(true);
+    expect(output).toMatch(/Skill mirror drift detected/);
+    expect(output).toMatch(/\.cursor\/skills\/orphan\/SKILL\.md/);
+    expect(output).toMatch(/extra/);
     expect(existsSync(orphanPath)).toBe(true);
-    expect(await readFile(orphanPath, "utf8")).toBe("# Orphan skill\n");
+    await expect(readFile(orphanPath, "utf-8")).resolves.toBe(
+      "# Orphan skill\n",
+    );
     expect(listVerifyTempDirs(isolatedTmp)).toEqual([]);
   }, 60_000);
 
   it("does not treat leftover verify temp dirs outside this test as leftovers", async () => {
     const tempRoot = await createSyncedVerifyRepo();
     const isolatedTmp = await createIsolatedTmpRoot();
+
     const outsider = await mkdtemp(
       path.join(os.tmpdir(), "core-skills-verify-"),
     );
+
     tempRoots.push(outsider);
 
     runNodeScript(

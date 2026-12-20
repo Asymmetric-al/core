@@ -68,7 +68,7 @@ const requireInProtectedDeployments = (variableName: string) =>
     .superRefine((value, ctx) => {
       if (isProtectedRuntimeDeployment && !value) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: `${variableName} is required for protected deployments.`,
         });
       }
@@ -81,9 +81,10 @@ const requireCloudinaryWhenEnabled = (variableName: string) =>
     .superRefine((value, ctx) => {
       const cloudinaryEnabled =
         process.env.NEXT_PUBLIC_CLOUDINARY_ENABLED === "true";
+
       if (isProtectedRuntimeDeployment && cloudinaryEnabled && !value) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: `${variableName} is required when Cloudinary is enabled in protected deployments.`,
         });
       }
@@ -132,12 +133,12 @@ export const env = createEnv({
     SUPABASE_SERVICE_ROLE_KEY: requireInProtectedDeployments(
       "SUPABASE_SERVICE_ROLE_KEY",
     ),
-    DEMO_ADMIN_EMAIL: z.string().email().optional(),
-    DEMO_MISSIONARY_EMAIL: z.string().email().optional(),
-    DEMO_DONOR_EMAIL: z.string().email().optional(),
-    DEMO_DELIVERY_EMAIL: z.string().email().optional(),
-    DEMO_TICKETING_EMAIL: z.string().email().optional(),
-    DEMO_MACHINERY_EMAIL: z.string().email().optional(),
+    DEMO_ADMIN_EMAIL: z.email().optional(),
+    DEMO_MISSIONARY_EMAIL: z.email().optional(),
+    DEMO_DONOR_EMAIL: z.email().optional(),
+    DEMO_DELIVERY_EMAIL: z.email().optional(),
+    DEMO_TICKETING_EMAIL: z.email().optional(),
+    DEMO_MACHINERY_EMAIL: z.email().optional(),
     DEMO_PASSWORD: z.string().optional(),
     DEMO_ONLY_LOGIN: optionalBoolean,
     CRON_SECRET: z.string().optional(),
@@ -182,7 +183,7 @@ export const env = createEnv({
         "INNGEST_SIGNING_KEY_FALLBACK must start with signkey-",
       ),
     INNGEST_DEV: z.enum(["0", "1"]).optional(),
-    INNGEST_BASE_URL: z.string().url().optional(),
+    INNGEST_BASE_URL: z.url().optional(),
     DOCRAPTOR_API_KEY: z.string().optional(),
     PDF_STUDIO_NATIVE_BUILDER_ENABLED: optionalBoolean,
     PDF_STUDIO_NATIVE_BUILDER_ROLLOUT: pdfStudioNativeBuilderRolloutSchema,
@@ -198,26 +199,25 @@ export const env = createEnv({
       .int()
       .positive()
       .optional(),
-    PDF_STUDIO_RENDER_BASE_URL: z.string().url().optional(),
+    PDF_STUDIO_RENDER_BASE_URL: z.url().optional(),
     PDF_STUDIO_RENDER_ASSET_URL_TTL_SECONDS: z.coerce
       .number()
       .int()
       .positive()
       .optional(),
     PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET: z.string().min(1).optional(),
-    PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL: z.string().url().optional(),
+    PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL: z.url().optional(),
     RESEND_API_KEY: resendApiKeySchema,
     RESEND_WEBHOOK_SECRET: resendWebhookSecretSchema,
     RESEND_ENCRYPTION_KEY: resendEncryptionKeySchema,
     RESEND_ENCRYPTION_KEY_PREVIOUS: resendEncryptionKeyPreviousSchema,
     SENTRY_DSN: z
-      .string()
       .url()
       .optional()
       .superRefine((value, ctx) => {
         if (isProtectedRuntimeDeployment && !value) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "SENTRY_DSN is required for protected deployments.",
           });
         }
@@ -239,7 +239,7 @@ export const env = createEnv({
      * cannot grant access against a production project.
      */
     E2E_AUTH_ALLOWED_SUPABASE_REFS: z.string().optional(),
-    PLAYWRIGHT_BASE_URL: z.string().url().optional(),
+    PLAYWRIGHT_BASE_URL: z.url().optional(),
     PLAYWRIGHT_PORT: z.string().optional(),
     VERIFY_E2E_PROJECTS: z.string().optional(),
     GOOGLE_SITE_VERIFICATION: z.string().optional(),
@@ -252,8 +252,8 @@ export const env = createEnv({
       "PAYLOAD_DATABASE_POOL_MAX must be at least 2",
     ),
     /** Server-only donor origin for CMS preview links (fallback after `NEXT_PUBLIC_DONOR_URL`). */
-    DONOR_APP_URL: z.string().url().optional(),
-    CMS_BASE_URL: z.string().url().optional(),
+    DONOR_APP_URL: z.url().optional(),
+    CMS_BASE_URL: z.url().optional(),
     APP_VERSION: z.string().optional(),
     GIT_REF: z.string().optional(),
     GIT_SHA: z.string().optional(),
@@ -298,13 +298,13 @@ export const env = createEnv({
       .optional(),
   },
   client: {
-    NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
+    NEXT_PUBLIC_SUPABASE_URL: z.url(),
     NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
     NEXT_PUBLIC_VERCEL_ENV: vercelEnvSchema,
     NEXT_PUBLIC_VERCEL_TARGET_ENV: z.string().optional(),
-    NEXT_PUBLIC_SITE_URL: z.string().url().optional(),
-    NEXT_PUBLIC_APP_URL: z.string().url().optional(),
+    NEXT_PUBLIC_SITE_URL: z.url().optional(),
+    NEXT_PUBLIC_APP_URL: z.url().optional(),
     NEXT_PUBLIC_MAIN_DOMAIN: z.string().optional(),
     NEXT_PUBLIC_APP_VERSION: z.string().optional(),
     NEXT_PUBLIC_GIT_REF: z.string().optional(),
@@ -334,11 +334,11 @@ export const env = createEnv({
     NEXT_PUBLIC_CLOUDINARY_API_KEY: requireCloudinaryWhenEnabled(
       "NEXT_PUBLIC_CLOUDINARY_API_KEY",
     ),
-    NEXT_PUBLIC_SENTRY_DSN: z.string().url().optional(),
+    NEXT_PUBLIC_SENTRY_DSN: z.url().optional(),
     /** Opt-in React View Transitions (App Router, Next.js 16.3.3+; no config flag). */
     NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: optionalBoolean,
     /** Donor app origin for CMS page preview links from admin Web Studio (default dev: http://127.0.0.1:3000). */
-    NEXT_PUBLIC_DONOR_URL: z.string().url().optional(),
+    NEXT_PUBLIC_DONOR_URL: z.url().optional(),
   },
   runtimeEnv: {
     NODE_ENV: process.env.NODE_ENV,
@@ -501,6 +501,7 @@ if (
 // already blocks it when NODE_ENV === "production", but protected non-production
 // targets report NODE_ENV !== "production", so gate on deployment identity here too.
 const e2eAuthBypassRaw = process.env.E2E_AUTH_BYPASS?.trim().toLowerCase();
+
 if (
   isProtectedRuntimeDeployment &&
   (e2eAuthBypassRaw === "true" || e2eAuthBypassRaw === "1")
@@ -516,6 +517,7 @@ const turnstileKeyProblem = turnstileTestingKeyProblem({
   TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
 });
+
 if (!skipValidation && turnstileKeyProblem) {
   throw new Error(turnstileKeyProblem);
 }

@@ -2,7 +2,7 @@ export interface NativeRenderResponse {
   success?: boolean;
   render?: {
     status?: string;
-    errors?: Array<{ code?: string; message?: string }>;
+    errors?: { code?: string; message?: string }[];
   };
 }
 
@@ -11,6 +11,7 @@ export function nativeRenderFeedback(
   body: NativeRenderResponse | undefined,
 ) {
   const render = body?.render;
+
   if (
     ok &&
     body?.success === true &&
@@ -24,18 +25,26 @@ export function nativeRenderFeedback(
         "Rendered with sample data. No file was saved or downloaded.",
     };
   }
+
   const setup = render?.errors?.some(
     (error) =>
       error.code === "native_render_disabled" ||
       error.code === "docraptor_not_configured",
   );
+
+  let description = "The test render did not finish. Try again.";
+
+  if (setup) {
+    description =
+      "PDF output setup is incomplete. Ask an administrator to check the PDF output settings.";
+  } else if (render?.status === "error") {
+    description =
+      "The document could not be rendered. Check its content and preview diagnostics, then try again.";
+  }
+
   return {
     success: false,
     title: "Test render unavailable",
-    description: setup
-      ? "PDF output setup is incomplete. Ask an administrator to check the PDF output settings."
-      : render?.status === "error"
-        ? "The document could not be rendered. Check its content and preview diagnostics, then try again."
-        : "The test render did not finish. Try again.",
+    description,
   };
 }

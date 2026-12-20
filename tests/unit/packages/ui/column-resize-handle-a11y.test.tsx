@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,18 +11,18 @@ afterEach(() => {
 
 describe("ColumnResizeHandle keyboard access", () => {
   it("is not a tab stop when no keyboard handler is provided", () => {
-    render(<ColumnResizeHandle onResize={vi.fn()} />);
+    render(<ColumnResizeHandle onResize={vi.fn<() => void>()} />);
 
     const handle = screen.getByRole("separator", { name: "Resize column" });
     expect(handle.getAttribute("tabindex")).toBe("-1");
   });
 
   it("is keyboard-focusable and resizes when a handler is provided", () => {
-    const onKeyboardResize = vi.fn();
+    const onKeyboardResize = vi.fn<() => void>();
 
     render(
       <ColumnResizeHandle
-        onResize={vi.fn()}
+        onResize={vi.fn<() => void>()}
         onKeyboardResize={onKeyboardResize}
       />,
     );

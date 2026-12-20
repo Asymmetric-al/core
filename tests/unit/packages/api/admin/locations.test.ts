@@ -1,9 +1,28 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, aroundEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
+import {
+  DELETE,
+  GET,
+  POST,
+} from "../../../../../packages/api/src/admin/locations";
 
-import type * as AuthModule from "@asym/auth/context";
+const locationsAnswer = z.object({
+  locations: z.array(z.looseObject({ id: z.string() })),
+  linkedEntities: z.looseObject({
+    missionaries: z.array(
+      z.looseObject({ id: z.string(), full_name: z.string() }),
+    ),
+  }),
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -12,37 +31,38 @@ const mocks = vi.hoisted(() => ({
   getAdminClient: vi.fn(() => {
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  sessionFrom: vi.fn(),
-  sessionRpc: vi.fn(),
-  eqCalls: [] as Array<[string, unknown]>,
+  sessionFrom: vi.fn<(table: string) => void>(),
+  sessionRpc: vi.fn<
+    (
+      name: string,
+      args: import("@asym/database/types").JsonObject,
+    ) => Promise<{
+      data: object | null;
+      error: { code: string; message: string } | null;
+    }>
+  >(),
+  eqCalls: [] as [string, unknown][],
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-  createAdminClient: mocks.getAdminClient,
-  publicAdminClientFailure: () => "Admin unavailable",
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: mocks.getAdminClient },
+    run,
+  );
+});
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
-
-import {
-  DELETE,
-  GET,
-  POST,
-} from "../../../../../packages/api/src/admin/locations";
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },
@@ -78,36 +98,66 @@ const DIRECTORY_ROWS = [
   },
 ];
 
-function locationsQuery(): unknown {
-  return Object.assign(Promise.resolve({ data: LOCATION_ROWS, error: null }), {
-    select: () => locationsQuery(),
-    order: () => locationsQuery(),
-    eq: (column: string, value: unknown) => {
-      mocks.eqCalls.push([column, value]);
-      return locationsQuery();
-    },
-  });
-}
+const staff = {
+  ...administrator,
+  userId: USER_ID,
+  profileId: USER_ID,
+  tenantId: TENANT_ID,
+  email: "staff@locations.test",
+  assignmentId: "33333333-3333-4333-8333-333333333333",
+  staffRole: "development",
+  isTenantAdmin: false,
+  revision: "rev-1",
+} satisfies typeof administrator;
 
-function makeAuth(role: "staff" | "donor") {
-  return {
-    isAuthenticated: true,
-    userId: USER_ID,
-    profileId: USER_ID,
-    tenantId: TENANT_ID,
-    email: `${role}@locations.test`,
-    role,
-    memberships: membershipsForRole(role, TENANT_ID),
-    assignment: {
-      assignmentId: "33333333-3333-4333-8333-333333333333",
-      userId: USER_ID,
-      tenantId: TENANT_ID,
-      membershipRole: role === "donor" ? "donor" : "staff",
-      staffRole: role === "donor" ? null : "development",
-      isTenantAdmin: false,
-      revision: "rev-1",
-    },
-  };
+function useCaller(actor: typeof administrator) {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        actor,
+        async (url, request) => {
+          const name = z.string().parse(url.pathname.split("/").at(-1));
+
+          if (
+            url.pathname.startsWith("/rest/v1/rpc/") &&
+            request.method === "POST" &&
+            [
+              "admin_missionary_directory_rows",
+              "upsert_admin_location",
+              "delete_admin_location",
+            ].includes(name)
+          ) {
+            const args = z
+              .record(z.string(), z.json())
+              .parse(await request.json());
+
+            const { data, error } = await mocks.sessionRpc(name, args);
+
+            return Response.json(error ?? data, { status: error ? 400 : 200 });
+          }
+
+          mocks.sessionFrom(name);
+
+          for (const [key, value] of url.searchParams) {
+            if (value.startsWith("eq.")) {
+              mocks.eqCalls.push([key, value.slice(3)]);
+            }
+          }
+
+          if (
+            url.pathname !== "/rest/v1/locations" ||
+            request.method !== "GET"
+          ) {
+            throw new Error(`Unexpected table ${name}`);
+          }
+
+          return Response.json(LOCATION_ROWS);
+        },
+        "test-token",
+      ),
+    ),
+  );
 }
 
 function jsonRequest(method: string, body: unknown) {
@@ -115,7 +165,7 @@ function jsonRequest(method: string, body: unknown) {
     method,
     body: JSON.stringify(body),
     headers: {
-      authorization: "Bearer test-token",
+      ...callerHeaders(staff, "test-token"),
       "content-type": "application/json",
     },
   });
@@ -124,32 +174,36 @@ function jsonRequest(method: string, body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.eqCalls.length = 0;
-  mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
-  mocks.sessionFrom.mockImplementation(() => locationsQuery());
-  mocks.sessionRpc.mockImplementation((fn: string) =>
-    Promise.resolve(
-      fn === "admin_missionary_directory_rows"
-        ? { data: DIRECTORY_ROWS, error: null }
-        : { data: { id: "new-location" }, error: null },
-    ),
-  );
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: mocks.sessionFrom,
-    rpc: mocks.sessionRpc,
-  });
+  mocks.sessionRpc.mockImplementation(async (name) => ({
+    data:
+      name === "admin_missionary_directory_rows"
+        ? DIRECTORY_ROWS
+        : { id: "new-location" },
+    error: null,
+  }));
+  useCaller(staff);
 });
 
-it("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+test("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
-      headers: { authorization: "Bearer test-token" },
+      headers: { ...callerHeaders(staff, "test-token") },
     }),
   );
+
   expect(response.status).toBe(200);
-  const json = (await response.json()) as {
-    locations: Array<{ id: string }>;
-    linkedEntities: { missionaries: Array<{ id: string; full_name: string }> };
-  };
+
+  const json = locationsAnswer.parse(await response.json());
+
   expect(json.locations.map((location) => location.id)).toEqual([
     "location-own",
   ]);
@@ -169,19 +223,28 @@ it("GET reads locations on the session inside the caller's tenant and names work
   expect(mocks.getAdminClient).not.toHaveBeenCalled();
 });
 
-it("GET refuses a donor before reading anything", async () => {
-  mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+test("GET refuses a donor before reading anything", async () => {
+  const donor = {
+    ...staff,
+    role: "donor",
+    staffRole: null,
+    email: "donor@locations.test",
+  } satisfies typeof administrator;
+
+  useCaller(donor);
+
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
-      headers: { authorization: "Bearer test-token" },
+      headers: { ...callerHeaders(donor, "test-token") },
     }),
   );
+
   expect(response.status).toBe(403);
   expect(mocks.sessionFrom).not.toHaveBeenCalled();
   expect(mocks.sessionRpc).not.toHaveBeenCalled();
 });
 
-it.each(["partner", "custom"])(
+test.each(["partner", "custom"])(
   "POST sends %s markers to the tenant-bound command, which clears the relationship",
   async (type) => {
     const response = await POST(
@@ -194,6 +257,7 @@ it.each(["partner", "custom"])(
         status: "draft",
       }),
     );
+
     expect(response.status).toBe(200);
     expect(mocks.sessionRpc).toHaveBeenCalledWith(
       "upsert_admin_location",
@@ -207,11 +271,12 @@ it.each(["partner", "custom"])(
   },
 );
 
-it("answers 404 when the command finds no location in the caller's tenant", async () => {
+test("answers 404 when the command finds no location in the caller's tenant", async () => {
   mocks.sessionRpc.mockResolvedValue({
     data: null,
     error: { code: "P0002", message: "Location not found." },
   });
+
   const updated = await POST(
     jsonRequest("POST", {
       id: "66666666-6666-4666-8666-666666666666",
@@ -222,10 +287,69 @@ it("answers 404 when the command finds no location in the caller's tenant", asyn
       status: "draft",
     }),
   );
+
   expect(updated.status).toBe(404);
-  expect(await updated.json()).toMatchObject({ error: "Location not found" });
+  await expect(updated.json()).resolves.toMatchObject({
+    error: "Location not found",
+  });
+
   const deleted = await DELETE(
     jsonRequest("DELETE", { id: "66666666-6666-4666-8666-666666666666" }),
   );
+
   expect(deleted.status).toBe(404);
 });
+
+const seededLocationId = "95000000-0000-0000-0000-000000000001";
+
+function editRequest(id: string) {
+  return jsonRequest("POST", {
+    id,
+    title: "Updated location",
+    type: "custom",
+    lat: 10,
+    lng: 20,
+    status: "draft",
+  });
+}
+
+test("edits a seeded marker in the signed-in staff member's tenant", async () => {
+  const response = await POST(editRequest(seededLocationId));
+
+  expect(response.status).toBe(200);
+  expect(mocks.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+    "upsert_admin_location",
+    expect.objectContaining({
+      p_tenant_id: TENANT_ID,
+      p_location_id: seededLocationId,
+      p_title: "Updated location",
+    }),
+  );
+  expect(mocks.getAdminClient).not.toHaveBeenCalled();
+});
+
+test("deletes a seeded marker in the signed-in staff member's tenant", async () => {
+  const response = await DELETE(
+    jsonRequest("DELETE", { id: seededLocationId }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(mocks.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+    "delete_admin_location",
+    { p_tenant_id: TENANT_ID, p_location_id: seededLocationId },
+  );
+  expect(mocks.getAdminClient).not.toHaveBeenCalled();
+});
+
+test.each(["not-a-uuid", "95000000-0000-0000-0000-00000000000z", ""])(
+  "rejects malformed marker ID %j before editing or deleting",
+  async (id) => {
+    const edited = await POST(editRequest(id));
+    const deleted = await DELETE(jsonRequest("DELETE", { id }));
+
+    expect(edited.status).toBe(400);
+    expect(deleted.status).toBe(400);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+  },
+);

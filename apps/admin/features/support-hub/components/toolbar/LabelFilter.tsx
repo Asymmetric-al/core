@@ -32,6 +32,7 @@ interface LabelFilterProps {
 
 function matchesLabel(label: SupportLabel, query: string) {
   const search = query.trim().toLocaleLowerCase();
+
   return (
     label.name.toLocaleLowerCase().includes(search) ||
     label.slug.toLocaleLowerCase().includes(search)
@@ -48,6 +49,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
   const { data: labels } = useSupportLabels();
   const [open, setOpen] = React.useState(false);
   const [isManagerOpen, setIsManagerOpen] = React.useState(false);
+
   const items = React.useMemo(
     () =>
       createComboboxItems(labels, {
@@ -56,6 +58,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
       }),
     [labels],
   );
+
   const activeCount = value.length;
 
   return (
@@ -69,12 +72,11 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
         onOpenChange={setOpen}
         filter={matchesLabel}
         onInputValueChange={(_query, details) => {
-          if (details.isItemPress) details.cancel();
+          if (details.isItemPress) {
+            details.cancel();
+          }
         }}
       >
-        {/* Same height as the Status and Assignee selects beside it. On
-            phones the tag icon stands for the word (the name stays), so
-            the selects beside it keep room for their values. */}
         <ComboboxTrigger
           aria-label={
             activeCount > 0 ? `Labels, ${activeCount} selected` : "Labels"
@@ -82,7 +84,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
           render={<Button variant="outline" />}
         >
           <Tag aria-hidden="true" className="text-muted-foreground" />
-          <span className="sr-only sm:not-sr-only">Labels</span>
+          <span>Labels</span>
           {activeCount > 0 && <Badge variant="secondary">{activeCount}</Badge>}
         </ComboboxTrigger>
         <ComboboxContent aria-label="Labels" className="w-64 p-0">

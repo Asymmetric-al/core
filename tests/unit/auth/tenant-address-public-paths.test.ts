@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recovery";
 import { SIGN_UP_CONFIRMATION_CALLBACK_PATH } from "../../../packages/auth/sign-up-confirmation";
 import { withTenantAddress } from "../../../packages/auth/tenant-address";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Where WP0b and WP1.4 meet the tenant in the page address (AL-2675): in each
@@ -22,14 +23,7 @@ const state = vi.hoisted(() => ({
   rpcCalls: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Recovery and confirmation URLs must stay public for both guest and signed-in visitors. Supply each app's membership without putting a session cookie on the bare callback requests.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -39,13 +33,18 @@ vi.mock("@supabase/ssr", () => ({
     },
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
-      if (fn !== "current_user_assignments") throw new Error(fn);
+
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -92,15 +91,24 @@ function request(path: string) {
 
 function location(response: Response) {
   const value = response.headers.get("location");
-  if (!value) return null;
+
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:3330");
+
   return url.pathname + url.search;
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = null;
   state.rows = [];
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 describe.each(APPS)("$app: account paths and the tenant address", (surface) => {

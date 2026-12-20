@@ -1,9 +1,11 @@
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { custodyImagePath } from "@asym/database/media-address";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   CALLER_MAIL_HUB_ALLOWED_EXPORTS,
@@ -29,12 +31,22 @@ import {
   humanContext,
   inTx,
   suspend,
-  type Answer,
-  type Caller,
 } from "../issue-2681/eve-human-commands-harness";
+import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const MIGRATION =
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
+
 const HUB = "packages/api/src/email/sender-secrets.ts";
 
 const RETIRED_CALLERS = [
@@ -99,28 +111,37 @@ const SETTINGS_ROW = `SELECT is_connected, connection_verified_at::text AS conne
          deliverability_score, validation_snapshot
     FROM public.tenant_email_settings WHERE tenant_id = $1`;
 
-type AllowlistEntry = {
-  file: string;
-  kind: string;
-  count: number;
-  reason: string;
-};
-
 function readAllowlist() {
-  return JSON.parse(
-    readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
-  ) as { entries: AllowlistEntry[] };
+  return z
+    .object({
+      entries: z.array(
+        z.object({
+          file: z.string(),
+          kind: z.string(),
+          count: z.number(),
+          reason: z.string(),
+        }),
+      ),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          "docs/security/service-role-client-allowlist.json",
+          "utf-8",
+        ),
+      ),
+    );
 }
 
 function outsideFunctionBodies(sql: string) {
   return sql
-    .replace(/\$\$[\s\S]*?\$\$/g, "$$$$")
+    .replaceAll(/\$\$[\s\S]*?\$\$/g, "$$$$")
     .split("\n")
     .filter((line) => !/^\s*--/.test(line))
     .join("\n");
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -129,13 +150,15 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it("retires the twelve settings and ops caller entries (D-18, ADR 0012: the 52-entry, 72-site totals moved to the gate's shrink-only check; AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so packages/graphql/handler.ts, 2 admin_client sites, holds no allowlist entry and no ceiling row)", () => {
     const entries = readAllowlist().entries;
     const files = new Set(entries.map((entry) => entry.file));
+
     for (const file of RETIRED_CALLERS) {
       expect(files.has(file), file).toBe(false);
       expect(CEILING.has(`${file} admin_client`), file).toBe(false);
-      expect(readFileSync(file, "utf8")).not.toMatch(
+      expect(readFileSync(file, "utf-8")).not.toMatch(
         /\b(?:getAdminClient|createAdminClient)\b/,
       );
     }
+
     expect(files.has("packages/graphql/handler.ts")).toBe(false);
     expect(
       [...CEILING.keys()].filter((key) => key.startsWith("packages/graphql/")),
@@ -145,7 +168,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it.each(RETIRED_CALLERS)(
     "%s holds no service-role site of any kind, no allowlist entry and no ceiling row (D-18, ADR 0012)",
     (file) => {
-      expect(scanSource(file, readFileSync(file, "utf8")).sites).toEqual([]);
+      expect(scanSource(file, readFileSync(file, "utf-8")).sites).toEqual([]);
       expect(
         readAllowlist().entries.filter((entry) => entry.file === file),
       ).toEqual([]);
@@ -160,7 +183,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     expect(hub.map((entry) => [entry.kind, entry.count])).toEqual([
       ["admin_client", 1],
     ]);
-    expect(hub[0]!.reason).toMatch(/W4b-R26/);
+    expect(readRequiredRow(hub[0]).reason).toMatch(/W4b-R26/);
     expect(CEILING.get(`${HUB} admin_client`)).toBe(1);
     const gate = runServiceRoleClientGate();
     expect(gate.failures).toEqual([]);
@@ -168,14 +191,16 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   }, 120_000);
 
   it("pins the hub's value surface and the caller exceptions that reach it", () => {
-    const source = readFileSync(HUB, "utf8");
+    const source = readFileSync(HUB, "utf-8");
+
     const exported = [
       ...source.matchAll(
         /^export\s+(?:async\s+)?(?:function|const|let|class)\s+(\w+)/gm,
       ),
     ]
-      .map((match) => match[1])
+      .map((match) => readText(match[1]))
       .sort();
+
     expect(exported).toEqual([
       "deliverAuthorizedTestSend",
       "readSystemTenantSender",
@@ -197,19 +222,23 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it("records each retired table's closure and keeps the deny-by-default list one entry a line (D-18, ADR 0012: the list's own absence check moved to the real-stack gate case)", () => {
     const raw = readFileSync(
       "docs/security/rls-deny-by-default-exceptions.json",
-      "utf8",
+      "utf-8",
     );
+
     for (const line of raw.split("\n").filter((l) => l.includes('"table"'))) {
       expect(line.trim().startsWith('{"table"'), line).toBe(true);
     }
+
     const retired = new Map(
       RETIRED_RLS_EXCEPTIONS.map((entry) => [entry.table, entry]),
     );
+
     for (const table of RETIRED_TABLES) {
       expect(retired.get(table)?.closedByMigration, table).toBe(
         "20270144010000_wp4b_wave3_settings_ops.sql",
       );
     }
+
     expect(AUTHENTICATED_DEFINERS).toEqual(
       expect.arrayContaining([
         "public.admin_comment_authors(p_user_ids uuid[])",
@@ -219,7 +248,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   });
 
   it("keeps the migration expand-only and free of custom app parameters", () => {
-    const sql = readFileSync(MIGRATION, "utf8");
+    const sql = readFileSync(MIGRATION, "utf-8");
     const ddl = outsideFunctionBodies(sql);
     expect(ddl).not.toMatch(
       /\bDROP\s+(?:TABLE|COLUMN|FUNCTION|TYPE|SCHEMA|VIEW|INDEX|TRIGGER)\b/i,
@@ -240,8 +269,9 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it("deletes the dead staff inbound retry dispatcher (M3)", () => {
     const adapter = readFileSync(
       "packages/api/src/workflows/adapters/inbound-email.ts",
-      "utf8",
+      "utf-8",
     );
+
     expect(adapter).not.toMatch(/requestInboundEmailRetryDispatch/);
     expect(adapter).not.toMatch(/InboundRetryKind/);
   });
@@ -250,13 +280,15 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 3: settings and ops commands (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function asService(sql: string, params: unknown[] = []) {
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");
-      return asRoleInTx(db, "service_role", sql, params);
+
+      return await asRoleInTx(db, "service_role", sql, params);
     }
 
     async function detailOf(
@@ -273,11 +305,19 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("SAVEPOINT wave3_detail");
       await db.query("SET LOCAL ROLE authenticated");
+
       try {
         await db.query(sql, params);
+
         return {};
       } catch (error) {
-        const e = error as { code?: string; detail?: string };
+        const e = z
+          .object({
+            code: z.string().optional(),
+            detail: z.string().optional(),
+          })
+          .parse(error);
+
         return { code: e.code, detail: e.detail };
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT wave3_detail");
@@ -305,14 +345,17 @@ describe.skipIf(!ADMIN_URL)(
               AND 'tenant_guard' = ANY (roles)`,
           [table],
         );
+
         expect(isolation.rowCount, table).toBe(1);
       }
+
       const settings = await db.query(
         `SELECT policyname, cmd FROM pg_policies
           WHERE schemaname = 'public' AND tablename = 'tenant_email_settings'
             AND 'tenant_guard' = ANY (roles)
           ORDER BY policyname`,
       );
+
       expect(settings.rows).toEqual([
         { policyname: "tenant_guard_isolation", cmd: "SELECT" },
         { policyname: "tenant_guard_isolation_insert", cmd: "INSERT" },
@@ -334,13 +377,17 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
         [user, tenant],
       );
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, $3::authz.membership_role, $4::authz.staff_role, true, false) RETURNING id`,
-          [user, tenant, role, staffRole],
-        )
-      ).rows[0].id as string;
+            [user, tenant, role, staffRole],
+          )
+        ).rows[0],
+      );
+
       return { user, tenant, assignment };
     }
 
@@ -352,22 +399,28 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               "SELECT unnest(enum_range(NULL::authz.staff_role))::text AS subrole",
             )
-          ).rows.map((row) => row.subrole as string);
+          ).rows.map((row) => readText(readColumn(row, "subrole")));
+
           expect(subroles).toEqual(
             expect.arrayContaining(["development", "finance", "member_care"]),
           );
           const A = await eveOrg(db, `Wave3 ${table} A`);
           const B = await eveOrg(db, `Wave3 ${table} B`);
-          if (table === "locations")
+
+          if (table === "locations") {
             await db.query(
               "INSERT INTO public.locations (tenant_id, title, lat, lng, status) VALUES ($1, 'Base', 1, 2, 'draft')",
               [A],
             );
-          if (table === "workflow_notification_policies")
+          }
+
+          if (table === "workflow_notification_policies") {
             await db.query(
               "INSERT INTO public.workflow_notification_policies (tenant_id) VALUES ($1)",
               [A],
             );
+          }
+
           if (table === "post_comments") {
             const author = await member(A, "staff", "development");
             const post = randomUUID();
@@ -380,57 +433,69 @@ describe.skipIf(!ADMIN_URL)(
               [post, author.user],
             );
           }
+
           const read = `SELECT tenant_id::text AS tenant FROM public.${table}`;
+
           const rowsFor = async (who: Caller) => {
             const answer = await asCaller(db, who, read);
             expect(answer.ok, answer.message ?? "").toBe(true);
+
             return answer.rows;
           };
+
           for (const subrole of subroles) {
-            expect(
-              await rowsFor(await member(A, "staff", subrole)),
+            await expect(
+              rowsFor(await member(A, "staff", subrole)),
               `${subrole} staff of the organization`,
-            ).toEqual([{ tenant: A }]);
-            expect(
-              await rowsFor(await member(B, "staff", subrole)),
+            ).resolves.toEqual([{ tenant: A }]);
+            await expect(
+              rowsFor(await member(B, "staff", subrole)),
               `${subrole} staff of another organization`,
-            ).toEqual([]);
+            ).resolves.toEqual([]);
           }
-          for (const role of ["donor", "missionary"] as const)
+
+          for (const role of ["donor", "missionary"] as const) {
             for (const [tenant, where] of [
               [A, "the organization"],
               [B, "another organization"],
-            ] as const)
-              expect(
-                await rowsFor(await member(tenant, role)),
+            ] as const) {
+              await expect(
+                rowsFor(await member(tenant, role)),
                 `${role} of ${where}`,
-              ).toEqual([]);
+              ).resolves.toEqual([]);
+            }
+          }
         }),
     );
 
     it("passes the seven retired tables on the committed deny-by-default list and fails each one put back on it (D-18, ADR 0012)", async () => {
-      const exceptions = JSON.parse(
-        readFileSync(
-          "docs/security/rls-deny-by-default-exceptions.json",
-          "utf8",
-        ),
-      ) as { entries: Array<{ table: string }> };
-      const catalog = await queryTenantRlsCatalog(db);
-      const snapshot = JSON.parse(
-        Object.values(catalog.rows[0] as object)[0] as string,
-      );
+      const exceptions = z
+        .looseObject({ entries: z.array(z.looseObject({ table: z.string() })) })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              "docs/security/rls-deny-by-default-exceptions.json",
+              "utf-8",
+            ),
+          ),
+        );
+
+      const {
+        rows: [row],
+      } = z
+        .object({ rows: z.tuple([z.looseObject({})]) })
+        .parse(await queryTenantRlsCatalog(db));
+
+      const snapshot: unknown = JSON.parse(readText(Object.values(row)[0]));
+      const retired = new Set<string>(RETIRED_TABLES);
+
       const retiredFailures = (list: typeof exceptions) =>
-        (
-          evaluateTenantRlsCatalog(snapshot, list).failures as Array<{
-            code: string;
-            table?: string;
-          }>
-        )
-          .filter((failure) =>
-            (RETIRED_TABLES as readonly string[]).includes(failure.table ?? ""),
-          )
+        readRows(evaluateTenantRlsCatalog(snapshot, list).failures)
+          .filter((failure) => retired.has(readText(failure.table ?? "")))
           .map((failure) => [failure.table, failure.code]);
+
       expect(retiredFailures(exceptions)).toEqual([]);
+
       for (const table of RETIRED_TABLES) {
         expect(
           retiredFailures({
@@ -447,18 +512,21 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT has_column_privilege('authenticated', 'public.tenant_email_settings', 'resend_api_key_encrypted', 'SELECT') AS key,
                 has_column_privilege('authenticated', 'public.tenant_email_settings', 'default_from_email', 'SELECT') AS sender`,
       );
+
       expect(columns.rows[0]).toEqual({ key: false, sender: true });
 
       await inTx(db, async () => {
         const T = await eveOrg(db, "Wave3 settings");
         const admin = await caller(db, T, "admin");
         const staff = await caller(db, T, "staff");
+
         const saved = await asCaller(
           db,
           admin,
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
           [T, JSON.stringify(SESSION_SETTINGS)],
         );
+
         expect(saved.ok, saved.message ?? "").toBe(true);
         expect(JSON.stringify(saved.rows[0]?.r)).not.toContain("enc:v1");
 
@@ -470,11 +538,13 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "42501",
         );
+
         const adminRead = await asCaller(
           db,
           admin,
           "SELECT default_from_email FROM public.tenant_email_settings",
         );
+
         expect(adminRead.rows).toEqual([
           { default_from_email: "team@example.test" },
         ]);
@@ -494,12 +564,14 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "42501",
         );
+
         const disconnected = await asCaller(
           db,
           admin,
           "SELECT public.disconnect_tenant_email_settings($1::uuid) AS r",
           [T],
         );
+
         expect(disconnected.ok, disconnected.message ?? "").toBe(true);
         expect(
           (
@@ -523,16 +595,20 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, true, $2)`,
           [B, `help@${victim}`],
         );
+
         const upsert =
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r";
+
         const claim = {
           ...SESSION_SETTINGS,
           default_from_email: `x@${victim}`,
         };
+
         const saved = await asCaller(db, adminA, upsert, [
           A,
           JSON.stringify(claim),
         ]);
+
         expect(saved.ok, saved.message ?? "").toBe(true);
         const before = (await db.query(SETTINGS_ROW, [A])).rows;
         expect(before).toEqual([
@@ -552,17 +628,19 @@ describe.skipIf(!ADMIN_URL)(
         const asserted = {
           ...PROVIDER_FACTS,
           inbound_domain_proven: victim,
-        } as Record<string, unknown>;
-        for (const key of Object.keys(asserted)) {
+        };
+
+        for (const [key, value] of Object.entries(asserted)) {
           expectRefused(
             await asCaller(db, adminA, upsert, [
               A,
-              JSON.stringify({ ...claim, [key]: asserted[key] }),
+              JSON.stringify({ ...claim, [key]: value }),
             ]),
             "22023",
           );
           expect((await db.query(SETTINGS_ROW, [A])).rows, key).toEqual(before);
         }
+
         expectRefused(
           await asCaller(db, adminA, upsert, [
             A,
@@ -582,7 +660,8 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         );
-        expect(routed.rows[0].result).toMatchObject({
+
+        expect(readColumn(routed.rows[0], "result")).toMatchObject({
           stored: false,
           held: true,
           cause: "inbound_domain_unproved",
@@ -592,28 +671,39 @@ describe.skipIf(!ADMIN_URL)(
     it("W1 (review B1): only the service command records provider facts, for a live administrator's own organization and the connection it was asked about", async () => {
       const record =
         "SELECT public.record_tenant_email_provider_facts($1::uuid, $2::uuid, $3::timestamptz, $4::jsonb) AS r";
+
       const facts = JSON.stringify(PROVIDER_FACTS);
       await inTx(db, async () => {
         const T = await eveOrg(db, "Wave3 provider facts");
         const U = await eveOrg(db, "Wave3 provider facts other");
         const admin = await caller(db, T, "admin");
         const adminU = await caller(db, U, "admin");
+
         const saved = await asCaller(
           db,
           admin,
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
           [T, JSON.stringify(SESSION_SETTINGS)],
         );
+
         expect(saved.ok, saved.message ?? "").toBe(true);
-        const before = (await db.query(SETTINGS_ROW, [T])).rows[0] as {
-          connection_verified_at: string;
-        };
+
+        const before = readRequiredRow(
+          (
+            await db.query<{ connection_verified_at: string | null }>(
+              SETTINGS_ROW,
+              [T],
+            )
+          ).rows[0],
+        );
+
         const elsewhere = await asService(record, [
           adminU.assignment,
           adminU.user,
           before.connection_verified_at,
           facts,
         ]);
+
         expect(elsewhere.ok, elsewhere.message ?? "").toBe(true);
         expect(elsewhere.rows[0]?.r).toBeNull();
         expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([before]);
@@ -624,16 +714,25 @@ describe.skipIf(!ADMIN_URL)(
         const admin = await caller(db, T, "admin");
         const staff = await caller(db, T, "staff");
         const adminU = await caller(db, U, "admin");
+
         const saved = await asCaller(
           db,
           admin,
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
           [T, JSON.stringify(SESSION_SETTINGS)],
         );
+
         expect(saved.ok, saved.message ?? "").toBe(true);
-        const before = (await db.query(SETTINGS_ROW, [T])).rows[0] as {
-          connection_verified_at: string;
-        };
+
+        const before = readRequiredRow(
+          (
+            await db.query<{ connection_verified_at: string | null }>(
+              SETTINGS_ROW,
+              [T],
+            )
+          ).rows[0],
+        );
+
         const unchanged = async () =>
           expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([before]);
 
@@ -681,6 +780,7 @@ describe.skipIf(!ADMIN_URL)(
           "2001-01-01T00:00:00Z",
           facts,
         ]);
+
         expect(stale.ok, stale.message ?? "").toBe(true);
         expect(stale.rows[0]?.r).toBeNull();
         await unchanged();
@@ -713,6 +813,7 @@ describe.skipIf(!ADMIN_URL)(
           before.connection_verified_at,
           facts,
         ]);
+
         expect(recorded.ok, recorded.message ?? "").toBe(true);
         expect(recorded.rows[0]?.r).toMatchObject({
           tenant_id: T,
@@ -720,12 +821,14 @@ describe.skipIf(!ADMIN_URL)(
           last_error: "inbound_recovery_pending",
           domain_authenticated: true,
         });
+        const provenAt: unknown = expect.any(String);
+
         expect((await db.query(SETTINGS_ROW, [T])).rows).toEqual([
           expect.objectContaining({
             connection_verified_at: before.connection_verified_at,
             last_error: "inbound_recovery_pending",
             inbound_domain_proven: "example.test",
-            inbound_domain_proven_at: expect.any(String),
+            inbound_domain_proven_at: provenAt,
             domain_authenticated: true,
             dkim_verified: true,
             spf_verified: true,
@@ -743,18 +846,20 @@ describe.skipIf(!ADMIN_URL)(
         const staffA = await caller(db, A, "staff");
         const staffB = await caller(db, B, "staff");
         const donorA = await caller(db, A, "donor");
+
         const upsert =
           "SELECT public.upsert_admin_location($1::uuid, $2::uuid, 'Base', 1, 2, 'custom', NULL, NULL, 'draft') AS r";
 
         const created = await asCaller(db, staffA, upsert, [A, null]);
         expect(created.ok, created.message ?? "").toBe(true);
-        const id = String((created.rows[0]?.r as { id: string }).id);
+        const id = readRowId(created.rows[0]?.r);
 
         const ownRead = await asCaller(
           db,
           staffA,
           "SELECT id FROM public.locations",
         );
+
         expect(ownRead.rows).toEqual([{ id }]);
         await readsNothing(
           asCaller(db, staffB, "SELECT id FROM public.locations"),
@@ -782,14 +887,16 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.delete_admin_location($1::uuid, $2::uuid) AS r",
           [A, id],
         );
+
         expect(deleted.ok, deleted.message ?? "").toBe(true);
       }));
 
     it("names the locations picker's workers through the Party's account link, not missionaries.profile_id", async () => {
       const handler = readFileSync(
         "packages/api/src/admin/locations/index.ts",
-        "utf8",
+        "utf-8",
       );
+
       expect(handler).toContain("admin_missionary_directory_rows");
       expect(handler).not.toMatch(
         /profile_id|profiles!|\.from\("missionaries"\)/,
@@ -813,34 +920,42 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.profiles SET full_name = 'Linked Worker Wave3' WHERE user_id = $1",
           [login],
         );
+
         const worker = async (label: string, linkTo: string | null) => {
-          const party = (
-            await db.query(
-              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
-              [A, label],
-            )
-          ).rows[0].id as string;
-          if (linkTo)
+          const party = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
+                [A, label],
+              )
+            ).rows[0],
+          );
+
+          if (linkTo) {
             await db.query(
               "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
               [A, linkTo, party],
             );
-          return (
-            await db.query(
-              "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, NULL, $1) RETURNING id",
-              [A, party],
-            )
-          ).rows[0].id as string;
+          }
+
+          return readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, NULL, $1) RETURNING id",
+                [A, party],
+              )
+            ).rows[0],
+          );
         };
+
         const linked = await worker("Party Linked Wave3", login);
         const unlinked = await worker("Party Unlinked Wave3", null);
 
         const read =
           "SELECT id, full_name FROM public.admin_missionary_directory_rows(200, 0)";
-        const rows = (await asCaller(db, staffA, read)).rows as Array<{
-          id: string;
-          full_name: string | null;
-        }>;
+
+        const rows = (await asCaller(db, staffA, read)).rows;
+
         expect(rows).toEqual(
           expect.arrayContaining([
             { id: linked, full_name: "Linked Worker Wave3" },
@@ -855,6 +970,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.upsert_admin_location($1::uuid, NULL, 'Partner', 1, 2, 'partner', $2, NULL, 'draft') AS r",
           [A, linked],
         );
+
         expect(partner.ok, partner.message ?? "").toBe(true);
         expect(partner.rows[0]?.r).toMatchObject({
           tenant_id: A,
@@ -869,7 +985,8 @@ describe.skipIf(!ADMIN_URL)(
         const T = await eveOrg(db, "Wave3 admin only");
         const admin = await caller(db, T, "admin");
         const staff = await caller(db, T, "staff");
-        const commands: Array<[string, unknown[]]> = [
+
+        const commands: [string, unknown[]][] = [
           [
             "SELECT public.save_mission_control_automation_rule($1::uuid, NULL, 'Rule', 'simple', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, 'review_first', false, 'draft') AS r",
             [T],
@@ -883,11 +1000,13 @@ describe.skipIf(!ADMIN_URL)(
             [T],
           ],
         ];
+
         for (const [sql, params] of commands) {
           expectRefused(await asCaller(db, staff, sql, params), "42501");
           const answer = await asCaller(db, admin, sql, params);
           expect(answer.ok, `${sql}: ${answer.message ?? ""}`).toBe(true);
         }
+
         expect(
           (
             await asCaller(
@@ -911,12 +1030,14 @@ describe.skipIf(!ADMIN_URL)(
         const A = await eveOrg(db, "Wave3 pdf A");
         const B = await eveOrg(db, "Wave3 pdf B");
         const admin = await caller(db, A, "admin");
+
         const [templateA, templateB, versionA, versionB] = [
           randomUUID(),
           randomUUID(),
           randomUUID(),
           randomUUID(),
         ];
+
         await db.query(
           `INSERT INTO public.pdf_templates (id, tenant_id, name, design)
            VALUES ($1, $2, 'A receipt', '{}'::jsonb), ($3, $4, 'B receipt', '{}'::jsonb)`,
@@ -928,20 +1049,23 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, 1, '{}'::jsonb, 'a'), ($4, $5, $6, 1, '{}'::jsonb, 'b')`,
           [versionA, A, templateA, versionB, B, templateB],
         );
-        const create = (payload: Record<string, unknown>) =>
+
+        const create = (payload: JsonObject) =>
           asCaller(
             db,
             admin,
             "SELECT public.create_pdf_template($1::uuid, $2::jsonb) AS r",
             [A, JSON.stringify({ name: "Copy", design: {}, ...payload })],
           );
-        const update = (patch: Record<string, unknown>) =>
+
+        const update = (patch: JsonObject) =>
           asCaller(
             db,
             admin,
             "SELECT public.update_pdf_template($1::uuid, $2::uuid, $3::jsonb) AS r",
             [A, templateA, JSON.stringify(patch)],
           );
+
         const pointers = [
           "native_template_current_draft_version_id",
           "native_template_current_published_version_id",
@@ -949,16 +1073,19 @@ describe.skipIf(!ADMIN_URL)(
 
         expectRefused(await create({ id: templateB }), "22023");
         expectRefused(await create({ id: templateA }), "22023");
+
         for (const pointer of pointers) {
           expectRefused(await create({ [pointer]: versionB }), "22023");
           expectRefused(await update({ [pointer]: versionB }), "22023");
         }
+
         const rows = await db.query(
           `SELECT id, tenant_id, name, native_template_current_draft_version_id AS draft,
                   native_template_current_published_version_id AS published
              FROM public.pdf_templates WHERE tenant_id = ANY ($1::uuid[]) ORDER BY name`,
           [[A, B]],
         );
+
         expect(rows.rows).toEqual([
           {
             id: templateA,
@@ -979,10 +1106,13 @@ describe.skipIf(!ADMIN_URL)(
         const copied = await create({
           native_template_current_published_version_id: versionA,
         });
+
         expect(copied.ok, copied.message ?? "").toBe(true);
+
         const moved = await update({
           native_template_current_draft_version_id: versionA,
         });
+
         expect(moved.ok, moved.message ?? "").toBe(true);
         expect(
           (
@@ -1006,13 +1136,17 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
           [post, A],
         );
-        const parent = (
-          await db.query(
-            `INSERT INTO public.post_comments (post_id, user_id, content)
+
+        const parent = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.post_comments (post_id, user_id, content)
              VALUES ($1, $2, 'parent') RETURNING id`,
-            [post, staffA.user],
-          )
-        ).rows[0].id as string;
+              [post, staffA.user],
+            )
+          ).rows[0],
+        );
+
         await db.query(
           `INSERT INTO public.post_comments (post_id, user_id, parent_id, content)
            VALUES ($1, $2, $3, 'reply')`,
@@ -1025,10 +1159,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_admin_post_comment($1::uuid, $2::uuid, 'edited') AS r",
           [A, parent],
         );
+
         expect(edited.ok, edited.message ?? "").toBe(true);
-        expect((edited.rows[0]?.r as { content: string }).content).toBe(
-          "edited",
-        );
+        expect(readColumn(edited.rows[0], "r", "content")).toBe("edited");
 
         expectRefused(
           await asCaller(
@@ -1055,18 +1188,24 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.delete_admin_post_comment_thread($1::uuid, $2::uuid, '203.0.113.7', 'vitest') AS r",
           [A, parent],
         );
+
         expect(deleted.ok, deleted.message ?? "").toBe(true);
         expect(deleted.rows[0]?.r).toMatchObject({
           deleted: true,
           deleted_count: 2,
         });
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.post_comments WHERE post_id = $1",
-              [post],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.post_comments WHERE post_id = $1",
+                  [post],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
         expect(
           (
@@ -1086,19 +1225,22 @@ describe.skipIf(!ADMIN_URL)(
         const T = await eveOrg(db, "Wave3 templates");
         const admin = await caller(db, T, "admin");
         const staff = await caller(db, T, "staff");
+
         const create =
           "SELECT public.create_email_template($1::uuid, $2::jsonb, NULL) AS r";
+
         const payload = JSON.stringify({
           name: "Welcome",
           builder: "react_email",
           design_json: {},
         });
+
         expectRefused(await asCaller(db, staff, create, [T, payload]), "42501");
         const created = await asCaller(db, admin, create, [T, payload]);
         expect(created.ok, created.message ?? "").toBe(true);
-        const template = (
-          created.rows[0]?.r as { template: { id: string; version: number } }
-        ).template;
+
+        const template = readRow(readColumn(created.rows[0], "r", "template"));
+
         expect(template.version).toBe(1);
 
         expectRefused(
@@ -1110,26 +1252,28 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "40001",
         );
-        expect(
-          await detailOf(
+        await expect(
+          detailOf(
             admin,
             "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 42, 1, NULL, false)",
             [T, template.id],
           ),
-        ).toEqual({ code: "P0002", detail: "version_not_found" });
-        expect(
-          await detailOf(
+        ).resolves.toEqual({ code: "P0002", detail: "version_not_found" });
+        await expect(
+          detailOf(
             admin,
             "SELECT public.update_email_template($1::uuid, $2::uuid, 1, '{}'::jsonb, NULL, false)",
             [T, randomUUID()],
           ),
-        ).toEqual({ code: "P0002", detail: "template_not_found" });
+        ).resolves.toEqual({ code: "P0002", detail: "template_not_found" });
+
         const missing = await asCaller(
           db,
           admin,
           "SELECT public.delete_email_template($1::uuid, $2::uuid) AS r",
           [T, randomUUID()],
         );
+
         expect(missing.rows[0]?.r).toMatchObject({ deleted: false });
       }));
 
@@ -1139,24 +1283,32 @@ describe.skipIf(!ADMIN_URL)(
         const admin = await caller(db, T, "admin");
         const staff = await caller(db, T, "staff");
         const donor = await caller(db, T, "donor");
+
         const settings = await asCaller(
           db,
           admin,
           "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
           [T, JSON.stringify(SESSION_SETTINGS)],
         );
+
         expect(settings.ok, settings.message ?? "").toBe(true);
-        const saved = (
-          await db.query(
-            "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
-            [T],
-          )
-        ).rows[0] as {
-          id: string;
-          connection_verified_at: string;
-          last_error: string | null;
-        };
+
+        const saved = readRequiredRow(
+          (
+            await db.query<
+              Pick<
+                Tables<"tenant_email_settings">,
+                "id" | "connection_verified_at" | "last_error"
+              >
+            >(
+              "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows[0],
+        );
+
         expect(saved.last_error).toBeNull();
+
         const facts = await asService(
           "SELECT public.record_tenant_email_provider_facts($1::uuid, $2::uuid, $3::timestamptz, $4::jsonb) AS r",
           [
@@ -1166,17 +1318,23 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(PROVIDER_FACTS),
           ],
         );
+
         expect(facts.ok, facts.message ?? "").toBe(true);
-        const row = (
-          await db.query(
-            "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
-            [T],
-          )
-        ).rows[0] as {
-          id: string;
-          connection_verified_at: string;
-          last_error: string;
-        };
+
+        const row = readRequiredRow(
+          (
+            await db.query<
+              Pick<
+                Tables<"tenant_email_settings">,
+                "id" | "connection_verified_at" | "last_error"
+              >
+            >(
+              "SELECT id, connection_verified_at::text AS connection_verified_at, last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+              [T],
+            )
+          ).rows[0],
+        );
+
         expect(row.last_error).toBe("inbound_recovery_pending");
 
         for (const [sql, params] of [
@@ -1198,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify(PROVIDER_FACTS),
             ],
           ],
-        ] as Array<[string, unknown[]]>) {
+        ] as [string, unknown[]][]) {
           expectRefused(await asCaller(db, admin, sql, params), "42501");
         }
 
@@ -1206,20 +1364,25 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.mark_tenant_email_settings_inbound_proven($1::uuid, $2::timestamptz, 'recovered') AS r",
           [row.id, row.connection_verified_at],
         );
+
         expect(marked.rows[0]?.r).toBe(true);
         expect(
-          (
-            await db.query(
-              "SELECT last_error FROM public.tenant_email_settings WHERE id = $1",
-              [row.id],
-            )
-          ).rows[0].last_error,
+          readColumn(
+            (
+              await db.query(
+                "SELECT last_error FROM public.tenant_email_settings WHERE id = $1",
+                [row.id],
+              )
+            ).rows[0],
+            "last_error",
+          ),
         ).toBeNull();
 
         const sender = await asService(
           "SELECT public.mail_read_test_sender($1::uuid, $2::uuid) AS r",
           [admin.assignment, admin.user],
         );
+
         expect(sender.rows[0]?.r).toMatchObject({
           default_from_email: "team@example.test",
           resend_api_key_encrypted: "enc:v1:fixture",
@@ -1231,10 +1394,12 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "42501",
         );
+
         const system = await asService(
           "SELECT public.mail_read_tenant_sender($1::uuid) AS r",
           [T],
         );
+
         expect(system.rows[0]?.r).toMatchObject({
           tenant_id: T,
           domain_authenticated: true,
@@ -1242,6 +1407,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const exportAudit =
           "SELECT public.record_export_audit($1::uuid, $2::uuid, $3, 'crm_export', NULL, '{}'::jsonb, NULL, NULL) AS r";
+
         expectRefused(
           await asService(exportAudit, [
             staff.assignment,
@@ -1266,11 +1432,13 @@ describe.skipIf(!ADMIN_URL)(
           ]),
           "42501",
         );
+
         const audited = await asService(exportAudit, [
           staff.assignment,
           staff.user,
           "crm_export_created",
         ]);
+
         expect(audited.ok, audited.message ?? "").toBe(true);
         expect(
           (
@@ -1284,17 +1452,23 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const sends = (
-          await db.query(
+          await db.query<{ id: string; status: string }>(
             `INSERT INTO public.email_send_logs (tenant_id, idempotency_key, correlation_id, status)
              VALUES ($1, $2, $2, 'sent'), ($1, $3, $3, 'suppressed')
              RETURNING id, status`,
             [T, `wave3-${randomUUID()}`, `wave3-${randomUUID()}`],
           )
-        ).rows as Array<{ id: string; status: string }>;
-        const sent = sends.find((s) => s.status === "sent")!.id;
-        const suppressed = sends.find((s) => s.status === "suppressed")!.id;
+        ).rows;
+
+        const sent = readRowId(sends.find((s) => s.status === "sent"));
+
+        const suppressed = readRowId(
+          sends.find((s) => s.status === "suppressed"),
+        );
+
         const suppression =
           "SELECT public.record_mail_suppression_audit($1::uuid, '{}'::jsonb) AS r";
+
         expectRefused(await asService(suppression, [sent]), "P0002");
         expectRefused(await asService(suppression, [randomUUID()]), "P0002");
         expectRefused(
@@ -1308,8 +1482,9 @@ describe.skipIf(!ADMIN_URL)(
     it("W5 (review N7): a send refused after its provider call is audited as suppressed, and no other unknown send is", () =>
       inTx(db, async () => {
         const T = await eveOrg(db, "Wave3 refused after call");
+
         const sends = (
-          await db.query(
+          await db.query<{ id: string; status: string; error_code: string }>(
             `INSERT INTO public.email_send_logs (tenant_id, idempotency_key, correlation_id, status, error_code)
              VALUES ($1, $2, $2, 'unknown', 'refused_after_call'),
                     ($1, $3, $3, 'unknown', 'request_changed'),
@@ -1322,16 +1497,21 @@ describe.skipIf(!ADMIN_URL)(
               `wave3-${randomUUID()}`,
             ],
           )
-        ).rows as Array<{ id: string; status: string; error_code: string }>;
+        ).rows;
+
         const [refused, changed, failed] = sends.map((row) => row.id);
+
         const suppression =
           "SELECT public.record_mail_suppression_audit($1::uuid, $2::jsonb) AS r";
+
         expectRefused(await asService(suppression, [changed, "{}"]), "P0002");
         expectRefused(await asService(suppression, [failed, "{}"]), "P0002");
+
         const recorded = await asService(suppression, [
           refused,
           JSON.stringify({ reason: "do_not_contact" }),
         ]);
+
         expect(recorded.ok, recorded.message ?? "").toBe(true);
         expect(
           (
@@ -1360,6 +1540,7 @@ describe.skipIf(!ADMIN_URL)(
         const staffA = await caller(db, A, "staff");
         const staffB = await caller(db, B, "staff");
         const donorA = await caller(db, A, "donor");
+
         const authors =
           "SELECT user_id FROM public.admin_comment_authors($1::uuid[])";
 
@@ -1385,11 +1566,13 @@ describe.skipIf(!ADMIN_URL)(
                   ($2, 'giving', 'giving/test', 'fixture', 'b', $4)`,
           [A, B, `wave3-${randomUUID()}`, `wave3-${randomUUID()}`],
         );
+
         const summaries = await asCaller(
           db,
           staffA,
           "SELECT subject_id, state FROM public.admin_workflow_run_summaries()",
         );
+
         expect(summaries.rows).toEqual([
           { subject_id: "a", state: "dispatching" },
         ]);
@@ -1408,7 +1591,8 @@ describe.skipIf(!ADMIN_URL)(
         const body = await db.query(
           "SELECT prosrc FROM pg_catalog.pg_proc WHERE oid = 'public.admin_workflow_run_summaries()'::regprocedure",
         );
-        const source = String(body.rows[0]?.prosrc);
+
+        const source = String(readOptionalColumn(body.rows[0], "prosrc"));
         expect(source).toContain(
           "authz.assignment_holds('admin.dashboard.access')",
         );
@@ -1424,12 +1608,16 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'giving', 'giving/test', 'fixture', 'w4', $2)`,
           [A, `wave3-${randomUUID()}`],
         );
+
         const summaries =
           "SELECT subject_id FROM public.admin_workflow_run_summaries()";
-        for (const who of [staff, admin])
+
+        for (const who of [staff, admin]) {
           expect((await asCaller(db, who, summaries)).rows).toEqual([
             { subject_id: "w4" },
           ]);
+        }
+
         expectRefused(await asCaller(db, donor, summaries), "42501");
       }));
 
@@ -1438,6 +1626,7 @@ describe.skipIf(!ADMIN_URL)(
         const A = await eveOrg(db, "Wave3 avatars");
         const reader = await caller(db, A, "staff");
         const media = randomUUID();
+
         const avatars = [
           `/api/media/${media}`,
           `/admin/api/media/${media}?variant=w320`,
@@ -1447,7 +1636,9 @@ describe.skipIf(!ADMIN_URL)(
           `/donor/api/media/${media}`,
           "https://cdn.example.test/avatar.png",
         ];
+
         const authors = [];
+
         for (const avatar of avatars) {
           const who = await caller(db, A, "staff");
           await db.query(
@@ -1456,39 +1647,48 @@ describe.skipIf(!ADMIN_URL)(
           );
           authors.push({ user: who.user, avatar });
         }
+
         const answer = await asCaller(
           db,
           reader,
           "SELECT user_id, avatar_url FROM public.admin_comment_authors($1::uuid[])",
           [authors.map((a) => a.user)],
         );
+
         expect(answer.ok, answer.message ?? "").toBe(true);
+
         const byUser = new Map(
           answer.rows.map((row) => [row.user_id, row.avatar_url]),
         );
-        for (const { user, avatar } of authors)
+
+        for (const { user, avatar } of authors) {
           expect(byUser.get(user), avatar).toBe(
             custodyImagePath(avatar) ? null : avatar,
           );
+        }
+
         expect(
           avatars.filter((avatar) => custodyImagePath(avatar)),
         ).toHaveLength(4);
       }));
 
     it("keeps the dispatch insert allowlist restrictive and admits the inbound retry and resume shapes (L2)", async () => {
-      const policy = await db.query(
+      const policy = await db.query<{
+        permissive: string;
+        cmd: string;
+        roles: string[];
+        with_check: string | null;
+      }>(
         `SELECT permissive, cmd, roles::text[] AS roles, with_check
            FROM pg_policies
           WHERE schemaname = 'public' AND tablename = 'workflow_dispatch_requests'
             AND policyname = 'tenant_guard_dispatch_insert_allowlist'`,
       );
+
       expect(policy.rows).toHaveLength(1);
-      const row = policy.rows[0] as {
-        permissive: string;
-        cmd: string;
-        roles: string[];
-        with_check: string;
-      };
+
+      const row = readRequiredRow(policy.rows[0]);
+
       expect([row.permissive, row.cmd, row.roles]).toEqual([
         "RESTRICTIVE",
         "INSERT",
@@ -1531,26 +1731,35 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "22004",
         );
-        const token = (
-          await db.query(
-            "SELECT updated_at::text AS updated_at FROM authz.memberships WHERE id = $1",
-            [target.assignment],
-          )
-        ).rows[0].updated_at as string;
+
+        const token = readText(
+          readColumn(
+            (
+              await db.query(
+                "SELECT updated_at::text AS updated_at FROM authz.memberships WHERE id = $1",
+                [target.assignment],
+              )
+            ).rows[0],
+            "updated_at",
+          ),
+        );
+
         const changed = await asCaller(
           db,
           admin,
           "SELECT public.change_membership_role($1::uuid, $2::uuid, 'staff', 'hr', false, 'With token', $3::timestamptz)",
           [T, target.assignment, token],
         );
+
         expect(changed.ok, changed.message ?? "").toBe(true);
       }));
+
     describe("plan :970, AL-2677 WP4b PR 9: with the tenant suspended, the reads each moved handler makes return nothing and its commands write nothing, run as the caller on the database (D-18: these cases run the handlers' SQL, not the handlers; wp4b-wave3-suspended-handlers.postgrest runs each handler on a real stack)", () => {
       const ASSIGNMENTS =
         "SELECT tenant_id FROM public.current_user_assignments()";
 
       async function rowsOf(sql: string, params: unknown[]) {
-        return (await db.query(sql, params)).rows;
+        return readRows((await db.query(sql, params)).rows);
       }
 
       it("admin/comments/comment.ts: the comment edit and thread delete refuse, and the comment and its audit trail stay as they were", () =>
@@ -1563,21 +1772,28 @@ describe.skipIf(!ADMIN_URL)(
              VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
             [post, T],
           );
-          const comment = (
-            await db.query(
-              `INSERT INTO public.post_comments (post_id, user_id, content)
+
+          const comment = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.post_comments (post_id, user_id, content)
                VALUES ($1, $2, 'before') RETURNING id`,
-              [post, staff.user],
-            )
-          ).rows[0].id as string;
+                [post, staff.user],
+              )
+            ).rows[0],
+          );
+
           const edit =
             "SELECT public.update_admin_post_comment($1::uuid, $2::uuid, $3) AS r";
+
           const edited = await asCaller(db, staff, edit, [
             T,
             comment,
             "edited",
           ]);
+
           expect(edited.ok, edited.message ?? "").toBe(true);
+
           const state = () =>
             rowsOf(
               `SELECT c.content,
@@ -1585,10 +1801,11 @@ describe.skipIf(!ADMIN_URL)(
                  FROM public.post_comments c WHERE c.post_id = $1`,
               [post, T],
             );
+
           const before = await state();
-          expect(before).toEqual([
-            { content: "edited", audits: expect.any(Number) },
-          ]);
+          const audits: unknown = expect.any(Number);
+
+          expect(before).toEqual([{ content: "edited", audits }]);
 
           await suspend(db, T);
           expectRefused(
@@ -1604,7 +1821,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/comments/index.ts: the comment list returns nothing, and its author reader refuses with 42501", () =>
@@ -1617,16 +1834,22 @@ describe.skipIf(!ADMIN_URL)(
              VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
             [post, T],
           );
-          const comment = (
-            await db.query(
-              `INSERT INTO public.post_comments (post_id, user_id, content)
+
+          const comment = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.post_comments (post_id, user_id, content)
                VALUES ($1, $2, 'listed') RETURNING id`,
-              [post, staff.user],
-            )
-          ).rows[0].id as string;
+                [post, staff.user],
+              )
+            ).rows[0],
+          );
+
           const list = "SELECT id FROM public.post_comments WHERE post_id = $1";
+
           const authors =
             "SELECT user_id FROM public.admin_comment_authors($1::uuid[])";
+
           expect((await asCaller(db, staff, list, [post])).rows).toEqual([
             { id: comment },
           ]);
@@ -1650,35 +1873,47 @@ describe.skipIf(!ADMIN_URL)(
             "INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) VALUES ($1, $1, 'Wave3 LE', 'US', 'usd', 'Wave3 LE')",
             [T],
           );
-          const party = (
-            await db.query(
-              "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Party Suspended Wave3') RETURNING id",
-              [T],
-            )
-          ).rows[0].id as string;
-          const worker = (
-            await db.query(
-              "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, NULL, $1) RETURNING id",
-              [T, party],
-            )
-          ).rows[0].id as string;
+
+          const party = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Party Suspended Wave3') RETURNING id",
+                [T],
+              )
+            ).rows[0],
+          );
+
+          const worker = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) VALUES ($1, $2, NULL, $1) RETURNING id",
+                [T, party],
+              )
+            ).rows[0],
+          );
+
           const upsert =
             "SELECT public.upsert_admin_location($1::uuid, $2::uuid, $3, 1, 2, 'custom', NULL, NULL, 'draft') AS r";
+
           const created = await asCaller(db, staff, upsert, [T, null, "Base"]);
           expect(created.ok, created.message ?? "").toBe(true);
-          const id = String((created.rows[0]?.r as { id: string }).id);
+          const id = readRowId(created.rows[0]?.r);
           const list = "SELECT id FROM public.locations";
+
           const picker =
             "SELECT id FROM public.admin_missionary_directory_rows(200, 0)";
+
           expect((await asCaller(db, staff, list)).rows).toEqual([{ id }]);
           expect((await asCaller(db, staff, picker)).rows).toEqual([
             { id: worker },
           ]);
+
           const state = () =>
             rowsOf(
               "SELECT id, title, status, updated_at::text AS updated_at FROM public.locations WHERE tenant_id = $1",
               [T],
             );
+
           const before = await state();
 
           await suspend(db, T);
@@ -1701,42 +1936,55 @@ describe.skipIf(!ADMIN_URL)(
             ),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/mission-control-automations/route.ts: the rule and activity reads return nothing, and the rule save leaves the rules as they were", () =>
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended automations");
           const admin = await caller(db, T, "admin");
+
           const save =
             "SELECT public.save_mission_control_automation_rule($1::uuid, NULL, $2, 'simple', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, 'review_first', false, 'draft') AS r";
+
           const saved = await asCaller(db, admin, save, [T, "Rule"]);
           expect(saved.ok, saved.message ?? "").toBe(true);
-          const rule = (
-            await db.query(
-              "SELECT id FROM public.mission_control_automation_rules WHERE tenant_id = $1",
-              [T],
-            )
-          ).rows[0].id as string;
-          const log = (
-            await db.query(
-              "INSERT INTO public.mission_control_automation_activity_logs (tenant_id, rule_id) VALUES ($1, $2) RETURNING id",
-              [T, rule],
-            )
-          ).rows[0].id as string;
+
+          const rule = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.mission_control_automation_rules WHERE tenant_id = $1",
+                [T],
+              )
+            ).rows[0],
+          );
+
+          const log = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.mission_control_automation_activity_logs (tenant_id, rule_id) VALUES ($1, $2) RETURNING id",
+                [T, rule],
+              )
+            ).rows[0],
+          );
+
           const rules =
             "SELECT id FROM public.mission_control_automation_rules";
+
           const logs =
             "SELECT id FROM public.mission_control_automation_activity_logs";
+
           expect((await asCaller(db, admin, rules)).rows).toEqual([
             { id: rule },
           ]);
           expect((await asCaller(db, admin, logs)).rows).toEqual([{ id: log }]);
+
           const state = () =>
             rowsOf(
               "SELECT id, name, version FROM public.mission_control_automation_rules WHERE tenant_id = $1",
               [T],
             );
+
           const before = await state();
 
           await suspend(db, T);
@@ -1746,7 +1994,7 @@ describe.skipIf(!ADMIN_URL)(
             await asCaller(db, admin, save, [T, "Second"]),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/workflows/notification-policy.ts: the policy read returns nothing, and the policy upsert leaves the policy as it was", () =>
@@ -1754,28 +2002,38 @@ describe.skipIf(!ADMIN_URL)(
           const T = await eveOrg(db, "Wave3 suspended policy");
           const admin = await caller(db, T, "admin");
           const staff = await caller(db, T, "staff");
+
           const upsert =
             "SELECT public.upsert_workflow_notification_policy($1::uuid, $2::jsonb) AS r";
+
           const saved = await asCaller(db, admin, upsert, [
             T,
             JSON.stringify({ urgentOnRetry: ["giving"] }),
           ]);
+
           expect(saved.ok, saved.message ?? "").toBe(true);
+
           const read =
             "SELECT overrides FROM public.workflow_notification_policies";
+
           expect((await asCaller(db, staff, read)).rows).toEqual([
             { overrides: { urgentOnRetry: ["giving"] } },
           ]);
+
           const state = () =>
             rowsOf(
               "SELECT overrides, updated_at::text AS updated_at FROM public.workflow_notification_policies WHERE tenant_id = $1",
               [T],
             );
+
           const before = await state();
 
           await suspend(db, T);
-          for (const who of [staff, admin])
+
+          for (const who of [staff, admin]) {
             await readsNothing(asCaller(db, who, read));
+          }
+
           expectRefused(
             await asCaller(db, admin, upsert, [
               T,
@@ -1783,7 +2041,7 @@ describe.skipIf(!ADMIN_URL)(
             ]),
             "42501",
           );
-          expect(await state()).toEqual(before);
+          await expect(state()).resolves.toEqual(before);
         }));
 
       it("admin/workflows/summaries.ts: the run summaries refuse with 42501, and the policy they read returns nothing", () =>
@@ -1797,17 +2055,22 @@ describe.skipIf(!ADMIN_URL)(
              VALUES ($1, 'giving', 'giving/test', 'fixture', 'suspended', $2)`,
             [T, `wave3-${randomUUID()}`],
           );
+
           const saved = await asCaller(
             db,
             admin,
             "SELECT public.upsert_workflow_notification_policy($1::uuid, '{}'::jsonb) AS r",
             [T],
           );
+
           expect(saved.ok, saved.message ?? "").toBe(true);
+
           const summaries =
             "SELECT subject_id FROM public.admin_workflow_run_summaries()";
+
           const policy =
             "SELECT tenant_id FROM public.workflow_notification_policies";
+
           expect((await asCaller(db, staff, summaries)).rows).toEqual([
             { subject_id: "suspended" },
           ]);
@@ -1816,6 +2079,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
 
           await suspend(db, T);
+
           for (const who of [staff, admin]) {
             expectRefused(await asCaller(db, who, summaries), "42501");
             await readsNothing(asCaller(db, who, policy));
@@ -1838,15 +2102,20 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended settings");
           const admin = await caller(db, T, "admin");
+
           const upsert =
             "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r";
+
           const saved = await asCaller(db, admin, upsert, [
             T,
             JSON.stringify(SESSION_SETTINGS),
           ]);
+
           expect(saved.ok, saved.message ?? "").toBe(true);
+
           const read =
             "SELECT default_from_email FROM public.tenant_email_settings";
+
           expect((await asCaller(db, admin, read)).rows).toEqual([
             { default_from_email: "team@example.test" },
           ]);
@@ -1873,34 +2142,42 @@ describe.skipIf(!ADMIN_URL)(
             ),
             "42501",
           );
-          expect(await rowsOf(SETTINGS_ROW, [T])).toEqual(before);
+          await expect(rowsOf(SETTINGS_ROW, [T])).resolves.toEqual(before);
         }));
 
       it("email/template-store.ts: the template and version reads return nothing, and create, update, delete, duplicate and restore leave the templates as they were", () =>
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended templates");
           const admin = await caller(db, T, "admin");
+
           const create =
             "SELECT public.create_email_template($1::uuid, $2::jsonb, NULL) AS r";
+
           const payload = JSON.stringify({
             name: "Welcome",
             builder: "react_email",
             design_json: {},
           });
+
           const created = await asCaller(db, admin, create, [T, payload]);
           expect(created.ok, created.message ?? "").toBe(true);
-          const template = (
-            created.rows[0]?.r as { template: { id: string; version: number } }
-          ).template;
+
+          const template = readRow(
+            readColumn(created.rows[0], "r", "template"),
+          );
+
           const templates = "SELECT id FROM public.email_templates";
+
           const versions =
             "SELECT template_id FROM public.email_template_versions";
+
           expect((await asCaller(db, admin, templates)).rows).toEqual([
             { id: template.id },
           ]);
           expect(
             (await asCaller(db, admin, versions)).rows.length,
           ).toBeGreaterThan(0);
+
           const state = () =>
             rowsOf(
               `SELECT t.id, t.name, t.version,
@@ -1908,11 +2185,13 @@ describe.skipIf(!ADMIN_URL)(
                  FROM public.email_templates t WHERE t.tenant_id = $1`,
               [T],
             );
+
           const before = await state();
 
           await suspend(db, T);
           await readsNothing(asCaller(db, admin, templates));
           await readsNothing(asCaller(db, admin, versions));
+
           for (const [sql, params] of [
             [create, [T, payload]],
             [
@@ -1931,32 +2210,37 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 1, $3, NULL, false)",
               [T, template.id, template.version],
             ],
-          ] as Array<[string, unknown[]]>)
+          ] as [string, unknown[]][]) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
-          expect(await state()).toEqual(before);
+          }
+
+          await expect(state()).resolves.toEqual(before);
         }));
 
-      for (const handler of [
-        "email/test-send.ts",
-        "email/template-test-send.ts",
-      ])
-        it(`${handler}: the caller holds no assignment, and the mail hub refuses to read the test sender for the suspended tenant's membership`, () =>
+      it.each(["email/test-send.ts", "email/template-test-send.ts"])(
+        "%s: the caller holds no assignment, and the mail hub refuses to read the test sender for the suspended tenant's membership",
+        (handler) =>
           inTx(db, async () => {
             const T = await eveOrg(db, `Wave3 suspended ${handler}`);
             const admin = await caller(db, T, "admin");
+
             const saved = await asCaller(
               db,
               admin,
               "SELECT public.upsert_tenant_email_settings($1::uuid, $2::jsonb) AS r",
               [T, JSON.stringify(SESSION_SETTINGS)],
             );
+
             expect(saved.ok, saved.message ?? "").toBe(true);
+
             const sender =
               "SELECT public.mail_read_test_sender($1::uuid, $2::uuid) AS r";
+
             const read = await asService(sender, [
               admin.assignment,
               admin.user,
             ]);
+
             expect(read.ok, read.message ?? "").toBe(true);
             expect((await asCaller(db, admin, ASSIGNMENTS)).rows).toEqual([
               { tenant_id: T },
@@ -1968,36 +2252,46 @@ describe.skipIf(!ADMIN_URL)(
               await asService(sender, [admin.assignment, admin.user]),
               "42501",
             );
-          }));
+          }),
+      );
 
       it("pdf-templates/store.ts: the template read returns nothing, and create, update and archive leave the templates as they were", () =>
         inTx(db, async () => {
           const T = await eveOrg(db, "Wave3 suspended pdf");
           const admin = await caller(db, T, "admin");
+
           const create =
             "SELECT public.create_pdf_template($1::uuid, $2::jsonb) AS r";
+
           const payload = JSON.stringify({ name: "Receipt", design: {} });
           const created = await asCaller(db, admin, create, [T, payload]);
           expect(created.ok, created.message ?? "").toBe(true);
-          const template = (
-            await db.query(
-              "SELECT id FROM public.pdf_templates WHERE tenant_id = $1",
-              [T],
-            )
-          ).rows[0].id as string;
+
+          const template = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.pdf_templates WHERE tenant_id = $1",
+                [T],
+              )
+            ).rows[0],
+          );
+
           const read = "SELECT id FROM public.pdf_templates";
           expect((await asCaller(db, admin, read)).rows).toEqual([
             { id: template },
           ]);
+
           const state = () =>
             rowsOf(
               "SELECT id, name, status, updated_at::text AS updated_at FROM public.pdf_templates WHERE tenant_id = $1",
               [T],
             );
+
           const before = await state();
 
           await suspend(db, T);
           await readsNothing(asCaller(db, admin, read));
+
           for (const [sql, params] of [
             [create, [T, payload]],
             [
@@ -2008,9 +2302,11 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.archive_pdf_template($1::uuid, $2::uuid)",
               [T, template],
             ],
-          ] as Array<[string, unknown[]]>)
+          ] as [string, unknown[]][]) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
-          expect(await state()).toEqual(before);
+          }
+
+          await expect(state()).resolves.toEqual(before);
         }));
     });
   },

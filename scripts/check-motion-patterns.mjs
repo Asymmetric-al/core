@@ -34,6 +34,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { repositoryGitEnvironment } from "./git/environment.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
@@ -52,6 +53,7 @@ const IGNORE_PREFIXES = [
 
 const SCAN_EXTS = ["ts", "tsx", "js", "jsx", "mdx", "css"];
 const SCAN_GLOBS = [];
+
 for (const root of ["apps", "packages"]) {
   for (const ext of SCAN_EXTS) {
     SCAN_GLOBS.push(`${root}/**/*.${ext}`);
@@ -60,15 +62,21 @@ for (const root of ["apps", "packages"]) {
 
 const TRANSITION_ALL =
   /(?:^|[^\w-])transition-all\b|(?<![\w-])transition:\s*all\b/g;
+
 const UNGATED_HOVER_SCALE =
   /(?<![\w[(])(?:group-)?hover:scale-(?:\[[^\]]+\]|\d+)/g;
+
 const HOVER_GATE_LITERAL = "hover:hover";
+
 const HOVER_GATE_REGEX =
   /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/;
+
 const MOTION_PROP_ASSIGNMENT =
   /(?<![.\w])(?:initial|animate|exit|whileHover|whileTap|whileFocus|whileInView|whileDrag|variants)=\{/g;
+
 const LAYOUT_PROPERTY =
   /(?:^|[\s,{])(height|width|minHeight|maxHeight|minWidth|maxWidth|margin(?:Top|Bottom|Left|Right)?|padding(?:Top|Bottom|Left|Right)?|top|right|bottom|left|inset)\s*:/;
+
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const JS_LITERALS = new Set(["true", "false", "null", "undefined"]);
 
@@ -94,20 +102,25 @@ export function listScanTargets(root = repoRoot) {
     ],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: repositoryGitEnvironment(),
     },
   );
+
   if (out.status !== 0) {
     throw new Error(out.stderr || "git ls-files failed");
   }
+
   return [...new Set(out.stdout.split("\0").filter(Boolean))]
     .filter(shouldScan)
     .filter((rel) => {
       try {
         return lstatSync(path.join(root, rel)).isFile();
       } catch (error) {
-        if (error.code === "ENOENT") return false;
+        if (error.code === "ENOENT") {
+          return false;
+        }
+
         throw error;
       }
     });
@@ -143,20 +156,28 @@ async function isFile(filepath) {
 function stripComments(text) {
   let out = text;
   // /* ... */ block comments — keep newlines so line numbers match.
-  out = out.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+  out = out.replaceAll(/\/\*[\s\S]*?\*\//g, (m) => m.replaceAll(/[^\n]/g, " "));
   // // ... line comments (JS/TS only — harmless on CSS since `//` isn't valid CSS).
-  out = out.replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+  out = out.replaceAll(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+
   return out;
 }
 
 function extractBalanced(text, openIndex) {
-  if (text[openIndex] !== "{") return null;
+  if (text[openIndex] !== "{") {
+    return null;
+  }
+
   let depth = 0;
+
   for (let index = openIndex; index < text.length; index += 1) {
     const char = text[index];
-    if (char === "{") depth += 1;
-    else if (char === "}") {
+
+    if (char === "{") {
+      depth += 1;
+    } else if (char === "}") {
       depth -= 1;
+
       if (depth === 0) {
         return {
           end: index,
@@ -165,64 +186,106 @@ function extractBalanced(text, openIndex) {
       }
     }
   }
+
   return null;
 }
 
 function findObjectLiteralContents(text) {
   const contents = [];
+
   for (let index = 0; index < text.length; index += 1) {
-    if (text[index] !== "{") continue;
+    if (text[index] !== "{") {
+      continue;
+    }
+
     const extracted = extractBalanced(text, index);
-    if (!extracted) break;
+
+    if (!extracted) {
+      break;
+    }
+
     contents.push(extracted.content);
   }
+
   return contents;
 }
 
 function findNamedBindingContents(text, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
   const binding = new RegExp(
     `(?:(?:const|let|var)\\s+)?\\b${escaped}\\s*=\\s*\\{`,
     "g",
   );
+
   const contents = [];
   let match;
+
   while ((match = binding.exec(text)) !== null) {
     const extracted = extractBalanced(text, match.index + match[0].length - 1);
-    if (extracted) contents.push(extracted.content);
+
+    if (extracted) {
+      contents.push(extracted.content);
+    }
   }
+
   return contents;
 }
 
 function objectsForMotionExpr(text, expr) {
   const trimmed = expr.trim();
-  if (trimmed.startsWith("{")) return [trimmed];
-  if (IDENTIFIER.test(trimmed)) return findNamedBindingContents(text, trimmed);
+
+  if (trimmed.startsWith("{")) {
+    return [trimmed];
+  }
+
+  if (IDENTIFIER.test(trimmed)) {
+    return findNamedBindingContents(text, trimmed);
+  }
 
   const objects = findObjectLiteralContents(trimmed);
+
   for (const ident of trimmed.match(/\b[A-Za-z_$][\w$]*\b/g) ?? []) {
-    if (JS_LITERALS.has(ident)) continue;
+    if (JS_LITERALS.has(ident)) {
+      continue;
+    }
+
     objects.push(...findNamedBindingContents(text, ident));
   }
+
   return objects;
 }
 
 function collectMotionLayoutViolations(rel, text) {
   const violations = [];
-  if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) return violations;
+
+  if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) {
+    return violations;
+  }
 
   MOTION_PROP_ASSIGNMENT.lastIndex = 0;
   let match;
+
   while ((match = MOTION_PROP_ASSIGNMENT.exec(text)) !== null) {
     const extracted = extractBalanced(text, match.index + match[0].length - 1);
-    if (!extracted) continue;
+
+    if (!extracted) {
+      continue;
+    }
 
     let layoutProperty = null;
+
     for (const objectText of objectsForMotionExpr(text, extracted.content)) {
       layoutProperty = objectText.match(LAYOUT_PROPERTY)?.[1] ?? null;
-      if (layoutProperty) break;
+
+      if (layoutProperty) {
+        break;
+      }
     }
-    if (!layoutProperty) continue;
+
+    if (!layoutProperty) {
+      continue;
+    }
 
     violations.push({
       file: rel,
@@ -247,6 +310,7 @@ export function scanMotionSource(rel, raw) {
 
   // 1. transition-all
   let m;
+
   while ((m = TRANSITION_ALL.exec(text)) !== null) {
     violations.push({
       file: rel,
@@ -261,14 +325,22 @@ export function scanMotionSource(rel, raw) {
   // 2. ungated hover:scale
   const fileHasHoverGate =
     HOVER_GATE_REGEX.test(text) || text.includes(HOVER_GATE_LITERAL);
+
   while ((m = UNGATED_HOVER_SCALE.exec(text)) !== null) {
     // Allow a class chain that contains the arbitrary variant gate
     // immediately before the (group-)hover utility, e.g.
     // [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.02]
     const before = text.slice(Math.max(0, m.index - 80), m.index);
-    if (before.includes(HOVER_GATE_LITERAL)) continue;
+
+    if (before.includes(HOVER_GATE_LITERAL)) {
+      continue;
+    }
+
     // Allow the file-level gate (e.g. globals.css utilities)
-    if (fileHasHoverGate) continue;
+    if (fileHasHoverGate) {
+      continue;
+    }
+
     violations.push({
       file: rel,
       line: lineNumberFor(text, m.index),
@@ -288,49 +360,66 @@ export function scanMotionSource(rel, raw) {
 
 async function scanFile(rel) {
   const abs = path.join(repoRoot, rel);
-  if (!(await isFile(abs))) return [];
-  const raw = await readFile(abs, "utf8");
+
+  if (!(await isFile(abs))) {
+    return [];
+  }
+
+  const raw = await readFile(abs, "utf-8");
+
   return scanMotionSource(rel, raw);
 }
 
 async function main() {
   const argv = process.argv.slice(2);
-  let targets;
-  if (argv.length > 0) {
-    targets = argv
-      .map((a) => path.relative(repoRoot, path.resolve(a)))
-      .filter(shouldScan);
-  } else {
-    targets = listMatchingFiles();
-  }
+
+  const targets =
+    argv.length > 0
+      ? argv
+          .map((a) => path.relative(repoRoot, path.resolve(a)))
+          .filter(shouldScan)
+      : listMatchingFiles();
 
   const all = [];
+
   for (const rel of targets) {
     const v = await scanFile(rel);
-    if (v.length) all.push(...v);
+
+    if (v.length) {
+      all.push(...v);
+    }
   }
 
   if (all.length === 0) {
     console.log(`motion guard: clean (${targets.length} files scanned)`);
+
     return;
   }
 
   // Group by file for readable output.
   const byFile = new Map();
+
   for (const v of all) {
-    if (!byFile.has(v.file)) byFile.set(v.file, []);
+    if (!byFile.has(v.file)) {
+      byFile.set(v.file, []);
+    }
+
     byFile.get(v.file).push(v);
   }
 
   console.error("motion guard: violations found\n");
+
   for (const [file, vs] of byFile) {
     console.error(`  ${file}`);
+
     for (const v of vs) {
       console.error(`    line ${v.line}  ${v.kind}`);
       console.error(`      ${v.hint}`);
     }
+
     console.error("");
   }
+
   console.error(
     `motion guard: ${all.length} violation(s) across ${byFile.size} file(s).`,
   );
@@ -340,13 +429,13 @@ async function main() {
   process.exit(1);
 }
 
-const isDirectExecution =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
-  main().catch((err) => {
-    console.error(err);
+  try {
+    await main();
+  } catch (error) {
+    console.error(error);
     process.exit(1);
-  });
+  }
 }

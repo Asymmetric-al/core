@@ -1,5 +1,6 @@
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 
+import { isString } from "../../../lib/value-guards";
 import {
   createLegacyRichTextField,
   createPageLayoutField,
@@ -10,7 +11,10 @@ import {
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
 import { isNativePagesWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
-import { coreRichTextDocumentSchema } from "../rich-text-document-schema";
+import {
+  coreRichTextDocumentSchema,
+  prepareDraftEditor,
+} from "../rich-text-document-schema";
 import {
   coerceRestoreAsDraft,
   pageFamilyRule,
@@ -146,6 +150,7 @@ export const Pages: CollectionConfig = tenantScoped(
         name: "content",
         type: "richText",
         jsonSchema: [coreRichTextDocumentSchema],
+        hooks: { afterRead: [prepareDraftEditor] },
         label: "Body text",
         admin: {
           description:
@@ -165,7 +170,7 @@ export const Pages: CollectionConfig = tenantScoped(
       refusePublishedStatus,
       refuseLiveWrite,
       ({ merged }) =>
-        typeof merged.slug === "string" &&
+        isString(merged.slug) &&
         merged.slug !== "home" &&
         isReservedPublicPageSlug(merged.slug)
           ? [

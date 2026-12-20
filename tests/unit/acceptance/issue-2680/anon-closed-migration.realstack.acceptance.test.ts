@@ -1,22 +1,27 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const FILE = "supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql";
-const text = readFileSync(FILE, "utf8");
+const text = readFileSync(FILE, "utf-8");
 const lines = text.split("\n");
 
 function headerBetween(first: string, last: string) {
   const start = lines.indexOf(first);
   const end = lines.indexOf(last);
-  if (start < 0 || end < start) throw new Error(`no ${first} in ${FILE}`);
+
+  if (start === -1 || end < start) {
+    throw new Error(`no ${first} in ${FILE}`);
+  }
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -26,9 +31,10 @@ function headerBetween(first: string, last: string) {
 const CHECK = headerBetween("-- Check begins", "-- Check ends");
 const DOWN = headerBetween("--   BEGIN;", "--   COMMIT;");
 const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
+
 const WAVE3_LOCATIONS_DOWN = readFileSync(
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
-  "utf8",
+  "utf-8",
 )
   .split("\n")
   .filter((line) =>
@@ -49,10 +55,10 @@ const CLOSED = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: the migration, its check and the Down its header holds",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 
@@ -62,6 +68,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function rolledBackAtHead(work: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await work();
       } finally {
@@ -76,7 +83,8 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     const committed = async () =>
-      (await db.query<{ committed: boolean }>(CHECK)).rows[0]!.committed;
+      readRequiredRow((await db.query<{ committed: boolean }>(CHECK)).rows[0])
+        .committed;
 
     const anonReads = async () =>
       (
@@ -105,11 +113,13 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((row) => row.policy);
 
     const currencyRows = async () =>
-      (
-        await db.query<{ n: number }>(
-          "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
-        )
-      ).rows[0]!.n;
+      readRequiredRow(
+        (
+          await db.query<{ n: number }>(
+            "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
+          )
+        ).rows[0],
+      ).n;
 
     const signedInOnLocations = async () =>
       (
@@ -137,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
                      order by 1
                   ) as policies`,
         )
-      ).rows[0]!;
+      ).rows[0];
 
     it('the check answers false on the migrated database only because Wave 3 reopens locations to staff, and true once Wave 3\'s locations Down runs (D-18, AL-2677 WP4b Wave 3: Override H1.1 grants SELECT on locations to authenticated under "locations staff tenant select", so every other case here first runs that Down inside its rolled-back transaction)', async () => {
       await rolledBackAtHead(async () => {
@@ -147,13 +157,13 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE SELECT ON TABLE public.locations FROM authenticated;",
           "REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE public.locations FROM tenant_guard;",
         ]);
-        expect(await committed()).toBe(false);
-        expect(await anonReads()).toEqual([
+        await expect(committed()).resolves.toBe(false);
+        await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
         ]);
-        expect(await anonPolicies()).toEqual([]);
-        expect(await currencyRows()).toBe(30);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(anonPolicies()).resolves.toEqual([]);
+        await expect(currencyRows()).resolves.toBe(30);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: ["SELECT"],
           columns: true,
           policies: [
@@ -162,8 +172,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
         });
         await db.query(WAVE3_LOCATIONS_DOWN);
-        expect(await committed()).toBe(true);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(committed()).resolves.toBe(true);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: [],
           columns: false,
           policies: [],
@@ -173,19 +183,23 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the Down and the file each run twice, and the check answers false under the Down and true after the file", async () => {
       await rolledBack(async () => {
-        expect(await committed()).toBe(true);
+        await expect(committed()).resolves.toBe(true);
         await db.query(DOWN);
         await db.query(DOWN);
-        expect(await committed()).toBe(false);
-        expect(await anonReads()).toEqual([
+        await expect(committed()).resolves.toBe(false);
+        const anyCount: unknown = expect.any(Number);
+        await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
-          ...CLOSED.filter((table) => table !== "posts").map((relation) => ({
-            relation,
-            columns: expect.any(Number),
-          })),
+          ...Array.from(
+            CLOSED.filter((table) => table !== "posts"),
+            (relation) => ({
+              relation,
+              columns: anyCount,
+            }),
+          ),
           { relation: "posts", columns: 18 },
         ]);
-        expect(await anonPolicies()).toEqual([
+        await expect(anonPolicies()).resolves.toEqual([
           "locations tanstack browser read",
           "post_comments post_comments anonymous read",
           "post_fires post_fires anonymous read",
@@ -193,8 +207,8 @@ describe.skipIf(!ADMIN_URL)(
           "post_prayers post_prayers anonymous read",
           "posts posts anonymous approved read",
         ]);
-        expect(await currencyRows()).toBe(0);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(currencyRows()).resolves.toBe(0);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: ["SELECT"],
           columns: true,
           policies: ["tanstack browser read anon,authenticated"],
@@ -202,13 +216,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(BODY);
         await db.query(BODY);
-        expect(await committed()).toBe(true);
-        expect(await anonReads()).toEqual([
+        await expect(committed()).resolves.toBe(true);
+        await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
         ]);
-        expect(await anonPolicies()).toEqual([]);
-        expect(await currencyRows()).toBe(30);
-        expect(await signedInOnLocations()).toEqual({
+        await expect(anonPolicies()).resolves.toEqual([]);
+        await expect(currencyRows()).resolves.toBe(30);
+        await expect(signedInOnLocations()).resolves.toEqual({
           privileges: [],
           columns: false,
           policies: [],
@@ -221,10 +235,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `create policy "probe" on public.locations for select to authenticated using (false)`,
         );
-        const error = await db.query(BODY).then(
-          () => null,
-          (caught: { code?: string; message?: string }) => caught,
-        );
+
+        const error = await bodyRefusal();
+
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
           /a policy still reaches authenticated: locations "probe"/,
@@ -235,11 +248,11 @@ describe.skipIf(!ADMIN_URL)(
     it("the check answers false while a signed-in reader still reads locations", async () => {
       await rolledBack(async () => {
         await db.query(BODY);
-        expect(await committed()).toBe(true);
+        await expect(committed()).resolves.toBe(true);
         await db.query(
           "grant select on table public.locations to authenticated",
         );
-        expect(await committed()).toBe(false);
+        await expect(committed()).resolves.toBe(false);
       });
     });
 
@@ -248,10 +261,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "update public.field_policies set editable = true where record_type = 'currency_metadata' and field_key = 'code' and surface = 'public' and tenant_id is null",
         );
-        const error = await db.query(BODY).then(
-          () => null,
-          (caught: { code?: string; message?: string }) => caught,
-        );
+
+        const error = await bodyRefusal();
+
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
           /currency_metadata has 30 baseline field_policies rows, 29 of them as classified/,
@@ -264,10 +276,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `create policy "probe" on public.locations for select to anon using (false)`,
         );
-        const error = await db.query(BODY).then(
-          () => null,
-          (caught: { code?: string; message?: string }) => caught,
-        );
+
+        const error = await bodyRefusal();
+
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
           /a policy still reaches anon: locations "probe"/,
@@ -276,10 +287,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const bodyRefusal = async () =>
-      db.query(BODY).then(
-        () => null,
-        (caught: { code?: string; message?: string }) => caught,
-      );
+      await db
+        .query(BODY)
+        .then(() => null)
+        .catch((error: unknown) => pgError(error));
 
     it.each([
       ["TRUNCATE", "posts"],
@@ -330,9 +341,9 @@ describe.skipIf(!ADMIN_URL)(
       async (table) => {
         await rolledBack(async () => {
           await db.query(BODY);
-          expect(await committed()).toBe(true);
+          await expect(committed()).resolves.toBe(true);
           await db.query(`grant select on table public.${table} to anon`);
-          expect(await committed()).toBe(false);
+          await expect(committed()).resolves.toBe(false);
         });
       },
     );

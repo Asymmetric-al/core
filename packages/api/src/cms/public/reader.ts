@@ -40,27 +40,26 @@ export type PublicPageTypeConfig = {
 };
 
 /** The page types shipped today. Later phases extend this record — only. */
-export const PUBLIC_PAGE_TYPES: Readonly<Record<string, PublicPageTypeConfig>> =
-  {
-    page: {
-      key: "page",
-      collection: "pages",
-      lookupField: "slug",
-      operationalReferenceKind: null,
-    },
-    "missionary-giving-page": {
-      key: "missionary-giving-page",
-      collection: "missionary-giving-pages",
-      lookupField: "missionaryId",
-      operationalReferenceKind: "missionary",
-    },
-    "project-page": {
-      key: "project-page",
-      collection: "project-pages",
-      lookupField: "slug",
-      operationalReferenceKind: "fund",
-    },
-  };
+export const PUBLIC_PAGE_TYPES = {
+  page: {
+    key: "page",
+    collection: "pages",
+    lookupField: "slug",
+    operationalReferenceKind: null,
+  },
+  "missionary-giving-page": {
+    key: "missionary-giving-page",
+    collection: "missionary-giving-pages",
+    lookupField: "missionaryId",
+    operationalReferenceKind: "missionary",
+  },
+  "project-page": {
+    key: "project-page",
+    collection: "project-pages",
+    lookupField: "slug",
+    operationalReferenceKind: "fund",
+  },
+} as const satisfies Readonly<Record<string, PublicPageTypeConfig>>;
 
 export type PublishedPageQuery = {
   /** A key of {@link PUBLIC_PAGE_TYPES} (or a later registered config). */
@@ -83,6 +82,7 @@ export function clampPublishedUpdatesLimit(limit: number | undefined): number {
   }
 
   const floored = Math.floor(limit);
+
   return Math.min(Math.max(floored, 1), PUBLISHED_UPDATES_MAX_LIMIT);
 }
 
@@ -130,15 +130,15 @@ export type PublishedUpdatesResult =
  * `relationship` node values to ids/public URLs before serialization.
  */
 export interface PublishedContentReader {
-  getPublishedPage(
+  getPublishedPage: (
     context: PublicRequestContext,
     query: PublishedPageQuery,
-  ): Promise<PublishedPageResult>;
-  getNavigation(
+  ) => Promise<PublishedPageResult>;
+  getNavigation: (
     context: PublicRequestContext,
-  ): Promise<PublishedNavigationResult>;
-  getUpdates(
+  ) => Promise<PublishedNavigationResult>;
+  getUpdates: (
     context: PublicRequestContext,
     query?: PublishedUpdatesQuery,
-  ): Promise<PublishedUpdatesResult>;
+  ) => Promise<PublishedUpdatesResult>;
 }

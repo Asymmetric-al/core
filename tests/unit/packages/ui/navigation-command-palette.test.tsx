@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { NavigationCommandPalette } from "@asym/ui/components/primitives/navigation-command-palette";
 import {
@@ -17,7 +17,7 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { touchTargetSizes } from "../../helpers/coarse-touch-target";
 
@@ -29,6 +29,7 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
 /** A real key press goes to the focused element. */
 function pressOn(target: HTMLElement, init: KeyboardEventInit) {
   target.focus();
+
   return fireEvent.keyDown(target, init);
 }
 
@@ -52,17 +53,21 @@ afterEach(() => {
   cleanup();
   setPlatform("other");
   vi.unstubAllGlobals();
-  if (scrollDescriptor)
+
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
-it("filters supplied workspace destinations and navigates with Enter", async () => {
-  const navigate = vi.fn();
+test("filters supplied workspace destinations and navigates with Enter", async () => {
+  const navigate = vi.fn<() => void>();
+
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
@@ -78,13 +83,16 @@ it("filters supplied workspace destinations and navigates with Enter", async () 
       onNavigate={navigate}
     />,
   );
+
   fireEvent.click(
     view.getByRole("button", { name: "Open workspace navigation search" }),
   );
   await view.findByRole("dialog", { name: "Workspace navigation" });
+
   const search = view.getByRole("combobox", {
     name: "Search workspace navigation",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(search));
   fireEvent.change(search, { target: { value: "preferences" } });
   await view.findByRole("option", { name: "Settings" });
@@ -94,15 +102,16 @@ it("filters supplied workspace destinations and navigates with Enter", async () 
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 });
 
-it("keeps the same visual shortcut slot from the server through hydration", async () => {
+test("keeps the same visual shortcut slot from the server through hydration", async () => {
   const element = (
     <NavigationCommandPalette
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />
   );
+
   const container = document.createElement("div");
   container.innerHTML = renderToString(element);
   const hint = container.querySelector("kbd");
@@ -110,36 +119,41 @@ it("keeps the same visual shortcut slot from the server through hydration", asyn
 
   document.body.append(container);
   let root: ReturnType<typeof hydrateRoot> | undefined;
+
   try {
     await act(async () => {
       root = hydrateRoot(container, element);
     });
     expect(container.querySelector("kbd")).toBe(hint);
     expect(hint?.parentElement?.classList.contains("invisible")).toBe(false);
-    expect(hint?.textContent?.replace(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
+    expect(hint?.textContent?.replaceAll(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
   } finally {
     await act(async () => root?.unmount());
     container.remove();
   }
 });
 
-it("restores the opening control and starts a fresh search after Escape", async () => {
+test("restores the opening control and starts a fresh search after Escape", async () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
+
   const trigger = view.getByRole("button", {
     name: "Open workspace navigation search",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
+
   const search = await view.findByRole("combobox", {
     name: "Search workspace navigation",
   });
+
   fireEvent.change(search, { target: { value: "nothing matches" } });
   expect(
     view.getByText("No matching pages. Try another page name."),
@@ -148,20 +162,24 @@ it("restores the opening control and starts a fresh search after Escape", async 
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   fireEvent.click(trigger);
+
   const reopened = await view.findByRole("combobox", {
     name: "Search workspace navigation",
   });
-  expect((reopened as HTMLInputElement).value).toBe("");
+
+  assert.instanceOf(reopened, HTMLInputElement);
+  expect(reopened.value).toBe("");
   expect(view.getByRole("option", { name: "Overview" })).toBeTruthy();
 });
 
-it.each([
+test.each([
   ["other", "Control"],
   ["apple", "Meta"],
 ] as const)(
   "on an %s platform opens with %s+K and restores the focused workspace control",
   async (platform, modifier) => {
     setPlatform(platform);
+
     const view = render(
       <>
         <button type="button">Workspace action</button>
@@ -169,14 +187,17 @@ it.each([
           title="Workspace navigation"
           triggerLabel="Open workspace navigation search"
           items={[{ label: "Overview", href: "/workspace" }]}
-          onNavigate={vi.fn()}
+          onNavigate={vi.fn<() => void>()}
         />
       </>,
     );
+
     const origin = view.getByRole("button", { name: "Workspace action" });
+
     const trigger = view.getByRole("button", {
       name: "Open workspace navigation search",
     });
+
     // The other platform's modifier is not this platform's shortcut.
     pressOn(origin, {
       key: "k",
@@ -189,9 +210,11 @@ it.each([
       ctrlKey: modifier === "Control",
       metaKey: modifier === "Meta",
     });
+
     const search = await view.findByRole("combobox", {
       name: "Search workspace navigation",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(trigger.getAttribute("aria-keyshortcuts")).toBe(`${modifier}+K`);
     fireEvent.keyDown(search, { key: "Escape" });
@@ -199,7 +222,7 @@ it.each([
   },
 );
 
-it("preserves editing, composition, modifier and locally handled keyboard ownership", () => {
+test("preserves editing, composition, modifier and locally handled keyboard ownership", () => {
   const view = render(
     <>
       <input aria-label="Workspace note" />
@@ -212,10 +235,11 @@ it("preserves editing, composition, modifier and locally handled keyboard owners
         title="Workspace navigation"
         triggerLabel="Open workspace navigation search"
         items={[{ label: "Overview", href: "/workspace" }]}
-        onNavigate={vi.fn()}
+        onNavigate={vi.fn<() => void>()}
       />
     </>,
   );
+
   for (const target of [
     view.getByRole("textbox", { name: "Workspace note" }),
     view.getByRole("textbox", { name: "Workspace details" }),
@@ -224,6 +248,7 @@ it("preserves editing, composition, modifier and locally handled keyboard owners
   ]) {
     pressOn(target, { key: "k", ctrlKey: true });
   }
+
   for (const extra of [
     { isComposing: true },
     { repeat: true },
@@ -234,17 +259,18 @@ it("preserves editing, composition, modifier and locally handled keyboard owners
   ]) {
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true, ...extra });
   }
+
   expect(view.queryByRole("dialog")).toBeNull();
 });
 
-it("leaves another dialog's shortcut and focused control alone", async () => {
+test("leaves another dialog's shortcut and focused control alone", async () => {
   const view = render(
     <>
       <NavigationCommandPalette
         title="Workspace navigation"
         triggerLabel="Open workspace navigation search"
         items={[{ label: "Overview", href: "/workspace" }]}
-        onNavigate={vi.fn()}
+        onNavigate={vi.fn<() => void>()}
       />
       <Dialog open>
         <DialogContent>
@@ -255,6 +281,7 @@ it("leaves another dialog's shortcut and focused control alone", async () => {
       </Dialog>
     </>,
   );
+
   const save = await view.findByRole("button", { name: "Save note" });
   save.focus();
   fireEvent.keyDown(save, { key: "k", ctrlKey: true });
@@ -264,41 +291,47 @@ it("leaves another dialog's shortcut and focused control alone", async () => {
   expect(document.activeElement).toBe(save);
 });
 
-it("removes the global shortcut when its workspace unmounts", () => {
+test("removes the global shortcut when its workspace unmounts", () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
+
   view.unmount();
+
   const event = new KeyboardEvent("keydown", {
     key: "k",
     ctrlKey: true,
     bubbles: true,
     cancelable: true,
   });
+
   document.body.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(false);
 });
 
-it("closes with the same shortcut while focus is in its search box", async () => {
+test("closes with the same shortcut while focus is in its search box", async () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
+
   fireEvent.click(
     view.getByRole("button", { name: "Open workspace navigation search" }),
   );
+
   const search = await view.findByRole("combobox", {
     name: "Search workspace navigation",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(search));
   expect(pressOn(search, { key: "k", ctrlKey: true })).toBe(false);
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
@@ -306,18 +339,20 @@ it("closes with the same shortcut while focus is in its search box", async () =>
 
 // On phones the trigger is icon-only (the word Search is hidden), so its
 // width has to come from the coarse-pointer touch-target rule.
-it("keeps its name and shortcut and gives touch users a 44px target", async () => {
+test("keeps its name and shortcut and gives touch users a 44px target", async () => {
   const view = render(
     <NavigationCommandPalette
       title="Workspace navigation"
       triggerLabel="Open workspace navigation search"
       items={[{ label: "Overview", href: "/workspace" }]}
-      onNavigate={vi.fn()}
+      onNavigate={vi.fn<() => void>()}
     />,
   );
+
   const trigger = view.getByRole("button", {
     name: "Open workspace navigation search",
   });
+
   expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Control+K");
   expect(trigger.getAttribute("data-size")).toBe("sm");
   const sizes = await touchTargetSizes(trigger, view.container);

@@ -11,6 +11,7 @@ function governanceAllows(
   action: EveActionCatalogEntry | null,
 ): boolean {
   const domain = action?.domain ?? "production_writes";
+
   return (
     snapshot.releaseEnabled &&
     !snapshot.emergencyOff &&
@@ -32,25 +33,35 @@ export function evaluateEveApprovalBudgetPolicy(input: {
     trustZone: "product_admin",
     writeClass: "business_data",
   } as const;
+
   const action = input.action ?? fallback;
+
   const identity = {
     actionId: action.actionId,
     trustZone: action.trustZone,
     writeClass: action.writeClass,
   };
-  if (!governanceAllows(input.governance, input.action))
+
+  if (!governanceAllows(input.governance, input.action)) {
     return { ...identity, decision: "deny", reason: "governance_blocked" };
-  if (!input.action)
+  }
+
+  if (!input.action) {
     return { ...identity, decision: "deny", reason: "unknown_action" };
+  }
 
   const strictApproval = input.approvalLevel === "strict";
   const anyApproval = strictApproval || input.approvalLevel === "zone";
+
   if (input.action.writeClass === "business_data" && !strictApproval) {
     return { ...identity, decision: "deny", reason: "approval_required" };
   }
+
   if (input.action.writeClass === "operational") {
-    if (input.operationalMode === "deny" || !input.operationalMode)
+    if (input.operationalMode === "deny" || !input.operationalMode) {
       return { ...identity, decision: "deny", reason: "policy_denied" };
+    }
+
     if (
       (input.operationalMode === "require_approval" ||
         input.governance.killSwitchState.force_approval) &&
@@ -59,10 +70,14 @@ export function evaluateEveApprovalBudgetPolicy(input: {
       return { ...identity, decision: "deny", reason: "approval_required" };
     }
   }
-  if (!input.budget)
+
+  if (!input.budget) {
     return { ...identity, decision: "pause", reason: "budget_exhausted" };
+  }
+
   const costs = input.action;
   const budget = input.budget;
+
   const exceeded =
     budget.usedRequests + costs.requestCost >
       budget.maxRequests + budget.additionalRequests ||
@@ -72,6 +87,7 @@ export function evaluateEveApprovalBudgetPolicy(input: {
       budget.maxInputTokens + budget.additionalInputTokens ||
     budget.usedOutputTokens + costs.outputTokenCost >
       budget.maxOutputTokens + budget.additionalOutputTokens;
+
   return exceeded
     ? { ...identity, decision: "pause", reason: "budget_exhausted" }
     : { ...identity, decision: "allow", reason: "operational_policy_allowed" };

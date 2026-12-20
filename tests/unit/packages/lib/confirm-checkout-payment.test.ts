@@ -29,9 +29,10 @@ describe("confirmCheckoutPayment", () => {
     const transport = vi.fn().mockResolvedValue({
       paymentIntentStatus: "succeeded",
     });
+
     const result = await confirmCheckoutPayment(baseRequest, { transport });
 
-    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledOnce();
     expect(result.ok).toBe(true);
     expect(result.outcome.isSuccess).toBe(true);
     expect(result.outcome.showConfirmation).toBe(true);
@@ -41,6 +42,7 @@ describe("confirmCheckoutPayment", () => {
     const transport = vi
       .fn()
       .mockResolvedValue({ paymentIntentStatus: "processing" });
+
     const result = await confirmCheckoutPayment(
       { ...baseRequest, rail: "ach_debit" },
       { transport },
@@ -56,6 +58,7 @@ describe("confirmCheckoutPayment", () => {
     const transport = vi
       .fn()
       .mockResolvedValue({ paymentIntentStatus: "processing" });
+
     const result = await confirmCheckoutPayment(baseRequest, { transport });
 
     expect(result.ok).toBe(false);
@@ -68,6 +71,7 @@ describe("confirmCheckoutPayment", () => {
     const transport = vi
       .fn()
       .mockResolvedValue({ paymentIntentStatus: "requires_action" });
+
     const result = await confirmCheckoutPayment(baseRequest, { transport });
 
     expect(result.ok).toBe(false);
@@ -79,6 +83,7 @@ describe("confirmCheckoutPayment", () => {
     const transport = vi
       .fn()
       .mockRejectedValue(new Error("guest money endpoint unavailable"));
+
     const result = await confirmCheckoutPayment(baseRequest, { transport });
 
     expect(result.ok).toBe(false);

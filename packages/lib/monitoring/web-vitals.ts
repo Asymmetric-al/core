@@ -1,6 +1,7 @@
 "use client";
 
-import { onCLS, onINP, onLCP, onFCP, onTTFB, type Metric } from "web-vitals";
+import { onCLS, onINP, onLCP, onFCP, onTTFB } from "web-vitals";
+import type { Metric } from "web-vitals";
 
 const LCP_THRESHOLD = 2500;
 const FCP_THRESHOLD = 1800;
@@ -16,19 +17,36 @@ interface WebVitalsOptions {
 
 function getThreshold(name: string): number {
   switch (name) {
-    case "LCP":
+    case "LCP": {
       return LCP_THRESHOLD;
-    case "FCP":
+    }
+
+    case "FCP": {
       return FCP_THRESHOLD;
-    case "CLS":
+    }
+
+    case "CLS": {
       return CLS_THRESHOLD;
-    case "INP":
+    }
+
+    case "INP": {
       return INP_THRESHOLD;
-    case "TTFB":
+    }
+
+    case "TTFB": {
       return TTFB_THRESHOLD;
-    default:
+    }
+
+    default: {
       return Infinity;
+    }
   }
+}
+
+function hasSendBeacon(
+  nav: Navigator,
+): nav is Navigator & { sendBeacon: Navigator["sendBeacon"] } {
+  return typeof nav.sendBeacon === "function";
 }
 
 function sendToAnalytics(metric: Metric, endpoint: string) {
@@ -44,7 +62,7 @@ function sendToAnalytics(metric: Metric, endpoint: string) {
     userAgent: navigator.userAgent,
   });
 
-  if (navigator.sendBeacon) {
+  if (hasSendBeacon(navigator)) {
     navigator.sendBeacon(
       endpoint,
       new Blob([body], { type: "application/json" }),
@@ -55,7 +73,7 @@ function sendToAnalytics(metric: Metric, endpoint: string) {
       body,
       headers: { "Content-Type": "application/json" },
       keepalive: true,
-    });
+    }).catch(() => undefined);
   }
 }
 
@@ -64,6 +82,7 @@ export function initWebVitals(options: WebVitalsOptions = {}) {
 
   const handleMetric = (metric: Metric) => {
     const threshold = getThreshold(metric.name);
+
     const isViolation =
       metric.name === "CLS"
         ? metric.value > threshold

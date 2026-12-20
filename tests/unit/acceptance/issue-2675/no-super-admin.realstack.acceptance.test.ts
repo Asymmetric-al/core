@@ -1,8 +1,17 @@
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -10,7 +19,7 @@ import {
   removeTenants,
 } from "./no-super-admin-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -31,6 +40,7 @@ const USERS = [
   "UZ",
   "UO",
 ] as const;
+
 type User = (typeof USERS)[number];
 
 const ROWS: [string, User, "TA" | "TB", string, string | null, boolean][] = [
@@ -52,8 +62,10 @@ const ROWS: [string, User, "TA" | "TB", string, string | null, boolean][] = [
   ["mZ", "UZ", "TA", "staff", "development", false],
   ["mO", "UO", "TA", "staff", "development", false],
 ];
+
 const PEOPLE_ROWS = ROWS.filter(([m]) => m !== "mZ" && m !== "mO");
-const TA_STAFF = [
+
+const TA_STAFF = new Set([
   "mPA",
   "mSGs",
   "mFin",
@@ -62,10 +74,11 @@ const TA_STAFF = [
   "mDev",
   "mMob",
   "mHr",
-];
-const TB_STAFF = ["mPB", "mB"];
+]);
 
-const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
+const TB_STAFF = new Set(["mPB", "mB"]);
+
+const READ_KEYS = {
   audit_logs: { column: "id", keys: ["aA", "aB"] },
   donors: { column: "id", keys: ["dSG", "dMG", "dDON", "dOther", "dB"] },
   support_tickets: { column: "id", keys: ["tkA", "tkB"] },
@@ -78,14 +91,15 @@ const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
   },
   crm_notes: { column: "id", keys: ["nStd", "nRes", "nB"] },
   donor_feed_preferences: { column: "id", keys: ["pDON", "pSG"] },
-};
+} satisfies Record<string, { column: string; keys: string[] }>;
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest B: no super-admin branch, and no read gained or lost (real stack, two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const reader = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const reader = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
+
     for (const k of [
       "TA",
       "TB",
@@ -94,13 +108,19 @@ describe.skipIf(!ADMIN_URL)(
       ..."dSG dMG dDON dOther dB misMG misMIS misB g1 g2 g3 g4 g5 aA aB tkA tkB fA fAfee fB nStd nRes nB pDON pSG".split(
         " ",
       ),
-    ])
+    ]) {
       id[k] = randomUUID();
-    for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" "))
-      id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
+    }
+
+    for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" ")) {
+      id[k] = `acc2675b-${k}-${readText(id.TA).slice(0, 8)}`;
+    }
+
     const q = (k: string) => `'${id[k]}'`;
+
     const keyOf = (value: unknown) =>
       Object.keys(id).find((k) => id[k] === value) ?? String(value);
+
     const users = USERS.map(q).join(", ");
 
     const insertRow = (table: string, given: Record<string, string>) =>
@@ -108,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function fixture() {
       await db.query("begin");
+
       try {
         await db.query(
           `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2675b A', 'acc2675b-' || ${q("TA")}), (${q("TB")}, 'acc2675b B', 'acc2675b-' || ${q("TB")})`,
@@ -128,29 +149,34 @@ describe.skipIf(!ADMIN_URL)(
           `insert into authz.platform_operators (user_id, added_by, reason) values (${q("UO")}, 'acceptance', 'WP2c rest B fixture')`,
         );
         await db.query("set local session_replication_role = replica");
+
         for (const [d, tenant, profile] of [
           ["dSG", "TA", "USG"],
           ["dMG", "TA", "UMG"],
           ["dDON", "TA", "UDON"],
           ["dOther", "TA", null],
           ["dB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow("donors", {
             id: q(d),
             tenant_id: q(tenant),
             profile_id: profile ? q(profile) : "null",
             email: `'${d.toLowerCase()}-${id[d]}@example.org'`,
           });
+        }
+
         for (const [m, tenant, profile] of [
           ["misMG", "TA", "UMG"],
           ["misMIS", "TA", "UMIS"],
           ["misB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow("missionaries", {
             id: q(m),
             tenant_id: q(tenant),
             profile_id: profile ? q(profile) : "null",
           });
+        }
+
         await db.query(
           `update public.missionaries set party_id = id where id in (${q("misMG")}, ${q("misMIS")}, ${q("misB")});
            update public.donors set party_id = id where id in (${q("dSG")}, ${q("dDON")}, ${q("dOther")}, ${q("dB")});
@@ -163,76 +189,89 @@ describe.skipIf(!ADMIN_URL)(
                select tenant_id, profile_id, party_id from public.donors where id in (${q("dSG")}, ${q("dMG")}, ${q("dDON")})
                union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("misMG")}, ${q("misMIS")})) as linked;`,
         );
+
         for (const [g, tenant, donor, missionary] of [
           ["g1", "TA", "dSG", "misMIS"],
           ["g2", "TA", "dMG", "misMIS"],
           ["g3", "TA", "dOther", "misMG"],
           ["g4", "TA", "dDON", "misMIS"],
           ["g5", "TB", "dB", "misB"],
-        ] as const)
+        ] as const) {
           await insertRow("donations", {
             id: q(g),
             tenant_id: q(tenant),
             donor_id: q(donor),
             missionary_id: q(missionary),
           });
+        }
+
         for (const [k, tenant] of [
           ["aA", "TA"],
           ["aB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow("audit_logs", {
             id: q(k),
             tenant_id: q(tenant),
             action: "'acc2675b.safety'",
             resource_type: "'acc2675b'",
           });
+        }
+
         for (const [k, tenant] of [
           ["tkA", "TA"],
           ["tkB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow("support_tickets", {
             id: q(k),
             tenant_id: q(tenant),
             public_id: `'acc2675b-${id[k]}'`,
           });
+        }
+
         for (const [k, tenant] of [
           ["fpA", "TA"],
           ["fpB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow("field_policies", {
             tenant_id: q(tenant),
             record_type: "'acc2675b'",
             field_key: q(k),
             surface: "'admin'",
           });
+        }
+
         for (const [k, tenant, purpose] of [
           ["fA", "TA", null],
           ["fAfee", "TA", "fee_cover"],
           ["fB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow("funds", {
             id: q(k),
             tenant_id: q(tenant),
             system_purpose: purpose ? `'${purpose}'` : "null",
             fund_kind: purpose ? "'system'" : "'other'",
           });
+        }
+
         for (const [k, user] of [
           ["agAdm", "UADM"],
           ["agDev", "UDEV"],
-        ] as const)
+        ] as const) {
           await insertRow("support_agents", {
             id: q(k),
             tenant_id: q("TA"),
             user_id: q(user),
             email: `'${k.toLowerCase()}@example.org'`,
           });
+        }
+
         for (const [k, tenant, scope, owner] of [
           ["vWork", "TA", "workspace", null],
           ["vAdm", "TA", "personal", "agAdm"],
           ["vDev", "TA", "personal", "agDev"],
           ["vNull", "TA", "personal", null],
           ["vB", "TB", "workspace", null],
-        ] as const)
+        ] as const) {
           await insertRow("support_saved_views", {
             id: q(k),
             tenant_id: q(tenant),
@@ -240,30 +279,37 @@ describe.skipIf(!ADMIN_URL)(
             owner_agent_id: owner ? q(owner) : "null",
             slug: q(k),
           });
+        }
+
         for (const [k, tenant, visibility] of [
           ["nStd", "TA", "standard"],
           ["nRes", "TA", "restricted"],
           ["nB", "TB", "standard"],
-        ] as const)
+        ] as const) {
           await insertRow("crm_notes", {
             id: q(k),
             tenant_id: q(tenant),
             visibility: `'${visibility}'`,
           });
+        }
+
         for (const [k, donor] of [
           ["pDON", "dDON"],
           ["pSG", "dSG"],
-        ] as const)
+        ] as const) {
           await insertRow("donor_feed_preferences", {
             id: q(k),
             tenant_id: q("TA"),
             donor_id: q(donor),
           });
+        }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
         throw error;
       }
+
       await db.query("begin");
       await db.query("set local session_replication_role = replica");
       await db.query(
@@ -277,12 +323,13 @@ describe.skipIf(!ADMIN_URL)(
       await reader.connect();
       await fixture();
     }, 120_000);
+
     afterAll(async () => {
       try {
         await removeTenants(
           db,
-          [id.TA!, id.TB!],
-          USERS.map((u) => id[u]!),
+          [readText(id.TA), readText(id.TB)],
+          USERS.map((u) => readText(id[u])),
         );
       } finally {
         await reader.end();
@@ -291,19 +338,22 @@ describe.skipIf(!ADMIN_URL)(
     }, 120_000);
 
     type Read = { keys: string[]; code: string | null };
+
     async function as(
       who: User,
       headers: Record<string, string>,
       sql: string,
       aal = "aal1",
-    ): Promise<{ rows: Record<string, unknown>[]; code: string | null }> {
+    ) {
       await reader.query("begin");
+
       try {
         const sessionId = await fixtureSessionId(
           reader,
           "authenticated",
           id[who],
         );
+
         await reader.query("set local role authenticated");
         await reader.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -319,38 +369,58 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(headers),
           ],
         );
-        return { rows: (await reader.query(sql)).rows, code: null };
+
+        return { rows: readRows((await reader.query(sql)).rows), code: null };
       } catch (error) {
-        return { rows: [], code: (error as { code?: string }).code ?? "?" };
+        return { rows: [], code: readText(readRow(error).code ?? "?") };
       } finally {
         await reader.query("rollback");
       }
     }
+
     async function reads(
       who: User,
       headers: Record<string, string>,
       table: string,
       aal = "aal1",
     ): Promise<Read> {
-      const { column, keys } = READ_KEYS[table]!;
+      const key = Object.entries(READ_KEYS).find(
+        ([name]) => name === table,
+      )?.[1];
+
+      assert.isDefined(key, table);
+      const { column, keys } = key;
+
       const r = await as(
         who,
         headers,
         `select ${column}::text k from public.${table} where ${column}::text in (${keys.map(q).join(", ")})`,
         aal,
       );
+
       return {
         keys: r.rows.map((row) => keyOf(row.k)).sort(),
         code: r.code,
       };
     }
-    const tenantOf = (m: string) => ROWS.find((r) => r[0] === m)![2];
-    const userOf = (m: string) => ROWS.find((r) => r[0] === m)![1];
+
+    function assignment(m: string) {
+      const row = ROWS.find((r) => r[0] === m);
+      assert.isDefined(row, m);
+
+      return row;
+    }
+
+    const tenantOf = (m: string) => assignment(m)[2];
+    const userOf = (m: string) => assignment(m)[1];
+
     const under = (m: string) => ({
-      "x-asym-tenant": id[tenantOf(m)]!,
-      "x-asym-assignment": id[m]!,
+      "x-asym-tenant": readText(id[tenantOf(m)]),
+      "x-asym-assignment": readText(id[m]),
     });
-    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });
+
+    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": readText(id[t]) });
+
     const read = (keys: string[]): Read => ({
       keys: [...keys].sort(),
       code: null,
@@ -361,8 +431,9 @@ describe.skipIf(!ADMIN_URL)(
       "donors",
       "support_tickets",
       "field_policies",
-    ];
-    const OWN_A: Record<string, string[]> = {
+    ] satisfies (keyof typeof OWN_A)[];
+
+    const OWN_A = {
       audit_logs: ["aA"],
       donors: ["dSG", "dMG", "dDON", "dOther"],
       support_tickets: ["tkA"],
@@ -372,18 +443,24 @@ describe.skipIf(!ADMIN_URL)(
     describe("the branch is gone", () => {
       it("a profile that says super_admin, with a staff row in A only, reads no row without a tenant header, none under B's, and A's rows only under A's (base: both organizations' rows, and B's)", async () => {
         for (const table of BRANCH_TABLES) {
-          expect(await reads("UZ", {}, table), `${table}, no header`).toEqual(
-            read([]),
-          );
-          expect(await reads("UZ", only("TB"), table), `${table}, B`).toEqual(
-            read([]),
-          );
-          expect(await reads("UZ", only("TA"), table), `${table}, A`).toEqual(
-            read(OWN_A[table]!),
-          );
-          expect(await reads("UZ", under("mZ"), table), `${table}, mZ`).toEqual(
-            read(OWN_A[table]!),
-          );
+          const own = OWN_A[table];
+          assert.isDefined(own, table);
+          await expect(
+            reads("UZ", {}, table),
+            `${table}, no header`,
+          ).resolves.toEqual(read([]));
+          await expect(
+            reads("UZ", only("TB"), table),
+            `${table}, B`,
+          ).resolves.toEqual(read([]));
+          await expect(
+            reads("UZ", only("TA"), table),
+            `${table}, A`,
+          ).resolves.toEqual(read(own));
+          await expect(
+            reads("UZ", under("mZ"), table),
+            `${table}, mZ`,
+          ).resolves.toEqual(read(own));
         }
       });
 
@@ -394,7 +471,8 @@ describe.skipIf(!ADMIN_URL)(
             headers,
             "select count(*)::int n from public.field_policies where tenant_id is null",
           );
-        const n = (r: { rows: Record<string, unknown>[] }) => r.rows[0]?.n;
+
+        const n = (r: Awaited<ReturnType<typeof as>>) => r.rows[0]?.n;
         expect(n(await globals("UDON", under("mDon")))).toBeGreaterThan(0);
         expect(n(await globals("UMIS", under("mMis")))).toBeGreaterThan(0);
         expect(n(await globals("UZ", under("mZ")))).toBeGreaterThan(0);
@@ -408,10 +486,10 @@ describe.skipIf(!ADMIN_URL)(
           "support_saved_views",
           "crm_notes",
         ]) {
-          expect(
-            await reads("UO", only("TB"), table, "aal2"),
+          await expect(
+            reads("UO", only("TB"), table, "aal2"),
             `${table}, B`,
-          ).toEqual(read([]));
+          ).resolves.toEqual(read([]));
           const staff = await reads("UDEV", under("mDev"), table);
           const operator = await reads("UO", under("mO"), table, "aal2");
           expect(
@@ -427,47 +505,50 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("no read gained or lost: one policy of each kind, two organizations, every class and staff sub-role (guard: the base gives the same rows)", () => {
-      const expected: Record<string, (m: string) => string[]> = {
-        funds: (m) =>
-          TA_STAFF.includes(m) ? ["fA"] : TB_STAFF.includes(m) ? ["fB"] : [],
-        donations: (m) =>
-          TA_STAFF.includes(m)
-            ? ["g1", "g2", "g3", "g4"]
-            : TB_STAFF.includes(m)
-              ? ["g5"]
-              : ((
-                  {
-                    mSGd: ["g1"],
-                    mMGd: ["g2"],
-                    mMGm: ["g3"],
-                    mDon: ["g4"],
-                    mMis: ["g1", "g2", "g4"],
-                  } as Record<string, string[]>
-                )[m] ?? []),
-        support_saved_views: (m) =>
-          m === "mAdm"
-            ? ["vWork", "vAdm", "vDev", "vNull"]
-            : m === "mDev"
-              ? ["vWork", "vDev", "vNull"]
-              : TA_STAFF.includes(m)
-                ? ["vWork", "vNull"]
-                : TB_STAFF.includes(m)
-                  ? ["vB"]
-                  : [],
+      const staffRows = (m: string, a: string[], b: string[]) => {
+        if (TA_STAFF.has(m)) {
+          return a;
+        }
+
+        return TB_STAFF.has(m) ? b : [];
+      };
+
+      const expected = {
+        funds: (m) => staffRows(m, ["fA"], ["fB"]),
+        donations: (m) => {
+          if (TA_STAFF.has(m) || TB_STAFF.has(m)) {
+            return staffRows(m, ["g1", "g2", "g3", "g4"], ["g5"]);
+          }
+
+          return (
+            {
+              mSGd: ["g1"],
+              mMGd: ["g2"],
+              mMGm: ["g3"],
+              mDon: ["g4"],
+              mMis: ["g1", "g2", "g4"],
+            }[m] ?? []
+          );
+        },
+        support_saved_views: (m) => {
+          if (m === "mAdm") {
+            return ["vWork", "vAdm", "vDev", "vNull"];
+          }
+
+          if (m === "mDev") {
+            return ["vWork", "vDev", "vNull"];
+          }
+
+          return staffRows(m, ["vWork", "vNull"], ["vB"]);
+        },
         crm_notes: (m) =>
-          m === "mAdm"
-            ? ["nStd", "nRes"]
-            : TA_STAFF.includes(m)
-              ? ["nStd"]
-              : TB_STAFF.includes(m)
-                ? ["nB"]
-                : [],
+          m === "mAdm" ? ["nStd", "nRes"] : staffRows(m, ["nStd"], ["nB"]),
         donor_feed_preferences: (m) =>
           ({ mDon: ["pDON"], mSGd: ["pSG"] })[m] ?? [],
         field_policies: (m) => (tenantOf(m) === "TA" ? ["fpA"] : ["fpB"]),
-      };
+      } satisfies Record<string, (m: string) => string[]>;
 
-      const kind: Record<string, string> = {
+      const kind: Record<keyof typeof expected, string> = {
         funds: "a pure staff-wide read moved to the helper",
         donations:
           "a staff-or-own read: staff all, a donor their own gifts, a missionary the gifts to them",
@@ -479,23 +560,43 @@ describe.skipIf(!ADMIN_URL)(
           "field_policies_read: every member with a resolved assignment, donor and missionary rows too",
       };
 
-      for (const table of Object.keys(expected))
-        it(`${table}, ${kind[table]}: each membership row reads exactly its rows; no header reads none`, async () => {
-          for (const [m] of PEOPLE_ROWS)
-            expect(
-              await reads(userOf(m), under(m), table),
+      it.each(
+        Object.keys(expected).map((table) => {
+          const description = Object.entries(kind).find(
+            ([name]) => name === table,
+          )?.[1];
+
+          return [table, description] satisfies [string, string | undefined];
+        }),
+      )(
+        "%s, %s: each membership row reads exactly its rows; no header reads none",
+        async (table) => {
+          const expectedFor = Object.entries(expected).find(
+            ([name]) => name === table,
+          )?.[1];
+
+          assert.isDefined(expectedFor, table);
+
+          for (const [m] of PEOPLE_ROWS) {
+            await expect(
+              reads(userOf(m), under(m), table),
               `${table} under ${m}`,
-            ).toEqual(read(expected[table]!(m)));
-          for (const who of ["UX", "UDON", "UADM"] as const)
-            expect(
-              await reads(who, {}, table),
+            ).resolves.toEqual(read(expectedFor(m)));
+          }
+
+          for (const who of ["UX", "UDON", "UADM"] as const) {
+            await expect(
+              reads(who, {}, table),
               `${table}, ${who} with no header`,
-            ).toEqual(read([]));
-        });
+            ).resolves.toEqual(read([]));
+          }
+        },
+      );
 
       it("a write policy refuses as before: a donor's note, a staff member's feed preference for a donor, a staff member's audit row", async () => {
         const insert = (who: User, m: string, sql: string) =>
           as(who, under(m), sql);
+
         expect(
           (
             await insert(

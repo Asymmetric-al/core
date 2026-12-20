@@ -8,21 +8,18 @@ import { describe, expect, it } from "vitest";
 
 import { inventorySelects } from "../../integration/api-contract/select-inventory";
 
-import {
-  KNOWN_SELECT_DEFECTS,
-  type KnownSelectDefect,
-} from "../../integration/api-contract/known-defects";
+import { KNOWN_SELECT_DEFECTS } from "../../integration/api-contract/known-defects";
+import type { KnownSelectDefect } from "../../integration/api-contract/known-defects";
 import {
   triageFailures,
   verifySessionSelects,
-  type SelectFailure,
 } from "../../integration/api-contract/select-failures";
-import {
-  SESSION_READ_SELECTS,
-  type SessionReadSelect,
-} from "../../integration/api-contract/session-read-selects";
+import type { SelectFailure } from "../../integration/api-contract/select-failures";
+import { SESSION_READ_SELECTS } from "../../integration/api-contract/session-read-selects";
+import type { SessionReadSelect } from "../../integration/api-contract/session-read-selects";
 
 const FILE = "packages/api/src/admin/comments/comment.ts";
+
 const PGRST200_MESSAGE =
   "Could not find a relationship between 'post_comments' and 'profiles' in the schema cache";
 
@@ -51,6 +48,7 @@ const authorEmbed = failure(
   58,
   "*, author:profiles!user_id(id, first_name, last_name, avatar_url, full_name)",
 );
+
 /** The tenant check's select in the same file, on the same table. */
 const tenantCheck = failure(
   29,
@@ -75,6 +73,7 @@ const authorEmbedOtherEmbed = failure(
   "PGRST200",
   "Could not find a relationship between 'post_comments' and 'posts' in the schema cache",
 );
+
 /** The same author-embed select, failing with another code. */
 const authorEmbedMissingColumn = failure(
   58,
@@ -82,6 +81,7 @@ const authorEmbedMissingColumn = failure(
   "42703",
   "column profiles_1.full_name does not exist",
 );
+
 /** A second select in the file with the same broken embed. */
 const sameEmbedElsewhere = failure(70, "id, author:profiles!user_id(id)");
 
@@ -118,6 +118,7 @@ describe("triageFailures", () => {
       match: "between 'post_comments' and 'posts'",
       message: "between 'post_comments' and 'posts'",
     };
+
     const triage = triageFailures([tenantCheck], [byMessage]);
     expect(triage.known.map((k) => k.failure)).toEqual([tenantCheck]);
   });
@@ -146,13 +147,16 @@ describe("triageFailures", () => {
 
 describe("verifySessionSelects", () => {
   const tbl = "ministry_profile_revisions";
+
   const denied = (line: number, select: string): SelectFailure => ({
     ...failure(line, select, "42501", `permission denied for table ${tbl}`),
     sites: [
       { file: FILE, line, schema: null, table: tbl, select, returning: false },
     ],
   });
+
   const rev = denied(44, "id, story, tagline");
+
   const item: SessionReadSelect = {
     file: FILE,
     table: tbl,
@@ -163,7 +167,7 @@ describe("verifySessionSelects", () => {
   it("handles listed 42501, stale passes, unlisted 42501, phantom columns, and broad matches", async () => {
     const ok = async () => null;
     const run = verifySessionSelects;
-    expect(await run([rev], [item], ok)).toEqual({
+    await expect(run([rev], [item], ok)).resolves.toEqual({
       failures: [],
       verified: [rev.sites],
       stale: [],
@@ -171,11 +175,13 @@ describe("verifySessionSelects", () => {
     });
     expect((await run([], [item], ok)).stale).toHaveLength(1);
     expect((await run([rev], [], ok)).failures).toEqual([rev]);
+
     const bad = {
       code: "42703",
       message: "column nope does not exist",
       details: "",
     };
+
     expect((await run([rev], [item], async () => bad)).failures).toEqual([
       { sites: rev.sites, ...bad },
     ]);
@@ -194,12 +200,22 @@ describe("verifySessionSelects", () => {
 
   it("R4: sweeps Web Studio publish head, release, and default-reach selects through packages/api/src and SESSION_READ_SELECTS", () => {
     const repoRoot = path.resolve(import.meta.dirname, "../../..");
+
     const sites = inventorySelects({
       repoRoot,
       roots: ["packages/api/src"],
     }).filter((s) => s.file === "packages/api/src/cms/publish/reads.ts");
 
-    const tables = sites.map((s) => s.table).sort();
+    const tables = sites
+      .map((s) => s.table)
+      .sort((left, right) => {
+        if (String(left) === String(right)) {
+          return 0;
+        }
+
+        return String(left) < String(right) ? -1 : 1;
+      });
+
     expect(tables).toEqual([
       "publication_reach_defaults",
       "site_release_heads",
@@ -207,8 +223,9 @@ describe("verifySessionSelects", () => {
     ]);
 
     const registered = SESSION_READ_SELECTS.filter(
-      (entry) => entry.file === "packages/api/src/cms/publish/reads.ts",
+      (candidate) => candidate.file === "packages/api/src/cms/publish/reads.ts",
     );
+
     expect(registered).toHaveLength(3);
   });
 });

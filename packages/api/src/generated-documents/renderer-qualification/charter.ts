@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST,
   digestRendererAdapterContract,
@@ -7,6 +9,7 @@ import {
   RENDERER_QUALIFICATION_SERIALIZER_VERSION,
   compareQualificationKeys,
   digestQualificationValue,
+  isQualificationRecord,
 } from "./canonical";
 import {
   HELD_BACK_CASE_DEFINITIONS,
@@ -39,7 +42,6 @@ import {
 } from "./types";
 
 import type {
-  AbsoluteBudget,
   CharterApproval,
   CharterValidationIssue,
   FrozenRendererQualificationCharter,
@@ -59,6 +61,7 @@ export class RendererCharterValidationError extends Error {
       .slice(0, 5)
       .map((item) => `${item.path}: ${item.code}`)
       .join("; ");
+
     super(
       `Renderer qualification charter cannot freeze (${issues.length} issues): ${summary}`,
     );
@@ -84,21 +87,28 @@ const GIT_OBJECT_ID_HEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const ARTIFACT_ID = /^[a-z0-9][a-z0-9._/-]*$/;
 const EXACT_SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const EXACT_CHROMIUM_REVISION = /^(?:chromium-)?\d+(?:\.\d+){0,3}(?:-r\d+)?$/;
+
 const FLOATING_PIN_SEGMENT =
   /(?:^|[-_.@/])(latest|current|stable|next|x)(?:$|[-_.@/])/i;
+
 const EXACT_VERSIONED_COMPONENT = /^[A-Za-z0-9][A-Za-z0-9._@/-]*$/;
 const EXACT_COMPONENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
 const EXPLICIT_OFFSET_TIMESTAMP =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/;
+
 const DEFERRED_VALIDATION_PIN =
   /(?:\b(?:current|latest|stable|next|tbd|unknown|placeholder)\b|to[-_ ]be[-_ ]chosen|independently[-_ ]chosen)/i;
+
 const VALIDATION_COMPONENT_FIELDS = ["name", "version", "digest"] as const;
+
 const ASSISTIVE_TECHNOLOGY_STACK_FIELDS = [
   "stack_id",
   "viewer",
   "assistive_technology",
   "task_protocol",
 ] as const;
+
 const VALIDATION_TOOL_FIELDS = [
   "name",
   "version",
@@ -107,6 +117,7 @@ const VALIDATION_TOOL_FIELDS = [
   "executable_digest",
   "configuration_digest",
 ] as const;
+
 const EVIDENCE_RULE_FIELDS = [
   "package_schema_version",
   "decision_record_format",
@@ -115,6 +126,7 @@ const EVIDENCE_RULE_FIELDS = [
   "retention_days",
   "validator_warning_policy",
 ] as const;
+
 const SCORE_DIMENSION_FIELDS = [
   "dimension_id",
   "title",
@@ -122,6 +134,7 @@ const SCORE_DIMENSION_FIELDS = [
   "anchors",
   "evidence_basis",
 ] as const;
+
 const SCORING_RULE_FIELDS = [
   "reviewer_count",
   "reviewer_method",
@@ -137,18 +150,21 @@ const SCORING_RULE_FIELDS = [
   "tie_break_resolution_rule",
   "candidate_preference",
 ] as const;
+
 const VALIDATOR_WARNING_POLICY_FIELDS = [
   "retain_all_warnings",
   "adjudicate_warnings_individually",
   "rule_override_requires_charter_reset_and_rerun",
   "profile_declaration_is_not_a_pass",
 ] as const;
+
 const REMEDIATION_POLICY_FIELDS = [
   "initial_attempts",
   "max_cycles",
   "max_hours_per_cycle",
   "permitted_changes",
 ] as const;
+
 const OPERATIONAL_SUITES_FIELDS = [
   "repeatability",
   "mixed_batch",
@@ -157,11 +173,13 @@ const OPERATIONAL_SUITES_FIELDS = [
   "failure_matrix",
   "outage_recovery",
 ] as const;
+
 const REPEATABILITY_SUITE_FIELDS = [
   "case_ids",
   "cold_runs_per_case",
   "warm_runs_per_case",
 ] as const;
+
 const MIXED_BATCH_SUITE_FIELDS = [
   "total_items",
   "tenants",
@@ -174,6 +192,7 @@ const MIXED_BATCH_SUITE_FIELDS = [
   "retry_eligibility",
   "retry_pin_policy",
 ] as const;
+
 const FAIRNESS_SUITE_FIELDS = [
   "heavy_tenant_items",
   "heavy_item_shape",
@@ -183,18 +202,22 @@ const FAIRNESS_SUITE_FIELDS = [
   "claim_bound_multiplier",
   "permitted_safety_throttle",
 ] as const;
+
 const CONCURRENCY_STAIRCASE_SUITE_FIELDS = [
   "steps",
   "safety_ceiling_concurrent_attempts",
 ] as const;
+
 const FAILURE_MATRIX_SUITE_FIELDS = [
   "injections",
   "durable_boundaries",
 ] as const;
+
 const OUTAGE_RECOVERY_SUITE_FIELDS = [
   "outage_window_minutes",
   "proof",
 ] as const;
+
 const SYNTHETIC_CORPUS_PROOF_FIELDS = [
   "proof_id",
   "schema_version",
@@ -206,29 +229,94 @@ const SYNTHETIC_CORPUS_PROOF_FIELDS = [
   "attested_at",
   "proof_digest",
 ] as const;
+
 const SYNTHETIC_CORPUS_PROCEDURE_FIELDS = ["id", "version", "digest"] as const;
+
 const CHARTER_APPROVAL_FIELDS = [
   "actor",
   "role",
   "approved_at",
   "statement",
 ] as const;
+
 const ABSOLUTE_BUDGET_FIELDS = ["metric", "limit", "unit", "basis"] as const;
+
+const plainObjectSchema = z.object({}).loose();
+
+const OPEN_CASE_DEFINITION_MAP = new Map<
+  string,
+  (typeof OPEN_CASE_DEFINITIONS)[(typeof OPEN_CASE_IDS)[number]]
+>(OPEN_CASE_IDS.map((id) => [id, OPEN_CASE_DEFINITIONS[id]]));
+
+const HELD_BACK_CASE_DEFINITION_MAP = new Map<
+  string,
+  (typeof HELD_BACK_CASE_DEFINITIONS)[(typeof HELD_BACK_CASE_IDS)[number]]
+>(HELD_BACK_CASE_IDS.map((id) => [id, HELD_BACK_CASE_DEFINITIONS[id]]));
+
+const LATENCY_BUDGET_TIERS: readonly (readonly [
+  string,
+  RequiredBudgetMetric,
+  RequiredBudgetMetric,
+  RequiredBudgetMetric,
+])[] = [
+  [
+    "short",
+    "short_item_latency_p50_ms",
+    "short_item_latency_p95_ms",
+    "short_item_latency_p99_ms",
+  ],
+  [
+    "medium",
+    "medium_item_latency_p50_ms",
+    "medium_item_latency_p95_ms",
+    "medium_item_latency_p99_ms",
+  ],
+  [
+    "long",
+    "long_item_latency_p50_ms",
+    "long_item_latency_p95_ms",
+    "long_item_latency_p99_ms",
+  ],
+];
 
 const isSha256Hex = (value: string | undefined): boolean =>
   SHA256_HEX.test(value ?? "");
 
+type CharterFieldSubject =
+  | NonNullable<ValidationTool["assistive_technology_stacks"]>[number]
+  | NonNullable<ValidationTool["assistive_technology_stacks"]>[number]["viewer"]
+  | RendererQualificationCharterInput["evidence_rules"]
+  | RendererQualificationCharterInput["evidence_rules"]["validator_warning_policy"]
+  | RendererQualificationCharterInput["operational_suites"]
+  | RendererQualificationCharterInput["operational_suites"]["concurrency_staircase"]
+  | RendererQualificationCharterInput["operational_suites"]["failure_matrix"]
+  | RendererQualificationCharterInput["operational_suites"]["fairness"]
+  | RendererQualificationCharterInput["operational_suites"]["mixed_batch"]
+  | RendererQualificationCharterInput["operational_suites"]["outage_recovery"]
+  | RendererQualificationCharterInput["operational_suites"]["repeatability"]
+  | Partial<SyntheticCorpusProof>
+  | Partial<SyntheticCorpusProof["procedure"]>
+  | RendererQualificationCharterInput["roles"]["candidate_operators"]
+  | RendererQualificationCharterInput["remediation_policy"]
+  | RendererQualificationCharterInput["score_dimensions"][number]
+  | RendererQualificationCharterInput["scoring_rules"]
+  | ValidationTool
+  | z.infer<typeof plainObjectSchema>
+  | undefined;
+
 function hasExactOwnFields(
-  value: object | undefined,
+  value: CharterFieldSubject,
   expectedFields: readonly string[],
 ): boolean {
-  if (!value || Array.isArray(value)) return false;
+  if (!isQualificationRecord(value)) {
+    return false;
+  }
+
   const fields = Object.keys(value);
+
   return (
     fields.length === expectedFields.length &&
-    expectedFields.every((field) =>
-      Object.prototype.hasOwnProperty.call(value, field),
-    )
+    expectedFields.every((field) => Object.hasOwn(value, field))
   );
 }
 
@@ -238,12 +326,19 @@ interface ParsedExplicitOffsetTimestamp {
 }
 
 function parseExplicitOffsetTimestamp(
-  value: unknown,
+  value: string | undefined,
 ): ParsedExplicitOffsetTimestamp | undefined {
-  if (typeof value !== "string") return undefined;
+  const parsedValue = z.string().safeParse(value);
 
-  const match = EXPLICIT_OFFSET_TIMESTAMP.exec(value);
-  if (!match) return undefined;
+  if (!parsedValue.success) {
+    return undefined;
+  }
+
+  const match = EXPLICIT_OFFSET_TIMESTAMP.exec(parsedValue.data);
+
+  if (!match) {
+    return undefined;
+  }
 
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -258,6 +353,7 @@ function parseExplicitOffsetTimestamp(
   const offsetMinute = zone === "Z" ? 0 : Number(match[11]);
 
   const isLeapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+
   const daysInMonth = [
     31,
     isLeapYear ? 29 : 28,
@@ -272,7 +368,9 @@ function parseExplicitOffsetTimestamp(
     30,
     31,
   ];
+
   const maxDay = daysInMonth[month - 1];
+
   if (
     year === 0 ||
     month < 1 ||
@@ -294,10 +392,15 @@ function parseExplicitOffsetTimestamp(
   localDate.setUTCHours(hour, minute, second, 0);
 
   const direction = offsetSign === "+" ? 1 : -1;
+
   const offsetMilliseconds =
     zone === "Z" ? 0 : direction * (offsetHour * 60 + offsetMinute) * 60_000;
-  const epochSeconds = (localDate.getTime() - offsetMilliseconds) / 1_000;
-  if (!Number.isFinite(epochSeconds)) return undefined;
+
+  const epochSeconds = (localDate.getTime() - offsetMilliseconds) / 1000;
+
+  if (!Number.isFinite(epochSeconds)) {
+    return undefined;
+  }
 
   return {
     epochSeconds,
@@ -309,13 +412,19 @@ function compareParsedTimestamps(
   left: ParsedExplicitOffsetTimestamp,
   right: ParsedExplicitOffsetTimestamp,
 ): number {
-  if (left.epochSeconds < right.epochSeconds) return -1;
-  if (left.epochSeconds > right.epochSeconds) return 1;
+  if (left.epochSeconds < right.epochSeconds) {
+    return -1;
+  }
+
+  if (left.epochSeconds > right.epochSeconds) {
+    return 1;
+  }
 
   const precision = Math.max(
     left.fractionalSecond.length,
     right.fractionalSecond.length,
   );
+
   return compareQualificationKeys(
     left.fractionalSecond.padEnd(precision, "0"),
     right.fractionalSecond.padEnd(precision, "0"),
@@ -326,16 +435,18 @@ function hasRequiredSelfHostedSandbox(
   candidate: RendererCandidateLock | undefined,
 ): boolean {
   const policy = candidate?.sandbox_policy;
+
   return (
     policy?.killable === true &&
     policy.network_access === "denied" &&
     policy.ambient_host_filesystem_access === "denied" &&
-    policy.inputs_pre_vendored === true
+    z.literal(true).safeParse(policy.inputs_pre_vendored).success
   );
 }
 
 function isExactVersionedComponent(value: string | undefined): boolean {
   const trimmed = value?.trim();
+
   return Boolean(
     trimmed &&
     trimmed === value &&
@@ -346,17 +457,25 @@ function isExactVersionedComponent(value: string | undefined): boolean {
 }
 
 function isExactNamedRuntime(value: string | undefined): boolean {
-  if (!value || value !== value.trim()) return false;
+  if (!value || value !== value.trim()) {
+    return false;
+  }
+
   const separator = value.lastIndexOf("@");
-  if (separator <= 0) return false;
+
+  if (separator <= 0) {
+    return false;
+  }
 
   const name = value.slice(0, separator);
   const version = value.slice(separator + 1);
+
   return EXACT_COMPONENT_NAME.test(name) && EXACT_SEMVER.test(version);
 }
 
 function isExactValidationComponentName(value: string | undefined): boolean {
   const trimmed = value?.trim();
+
   return Boolean(
     trimmed && trimmed === value && !DEFERRED_VALIDATION_PIN.test(trimmed),
   );
@@ -409,16 +528,27 @@ function sameValidationComponentIdentity(
 
 function hasValidAssistiveTechnologyStacks(tool: ValidationTool): boolean {
   const stacks = tool.assistive_technology_stacks;
-  if (!stacks || stacks.length !== 2) return false;
+
+  if (!stacks || stacks.length !== 2) {
+    return false;
+  }
 
   const [primary, secondary] = stacks;
-  if (!primary || !secondary) return false;
+
+  if (
+    !plainObjectSchema.safeParse(primary).success ||
+    !plainObjectSchema.safeParse(secondary).success
+  ) {
+    return false;
+  }
+
   if (
     !hasExactOwnFields(primary, ASSISTIVE_TECHNOLOGY_STACK_FIELDS) ||
     !hasExactOwnFields(secondary, ASSISTIVE_TECHNOLOGY_STACK_FIELDS)
   ) {
     return false;
   }
+
   if (primary.stack_id !== "primary" || secondary.stack_id !== "secondary") {
     return false;
   }
@@ -428,12 +558,18 @@ function hasValidAssistiveTechnologyStacks(tool: ValidationTool): boolean {
       isContentAddressedValidationComponent,
     ),
   );
-  if (!everyComponentIsPinned) return false;
+
+  if (!everyComponentIsPinned) {
+    return false;
+  }
 
   const primaryIsProtocolRequiredStack =
     ["Adobe Acrobat", "Adobe Acrobat Reader"].includes(primary.viewer.name) &&
     primary.assistive_technology.name === "NVDA";
-  if (!primaryIsProtocolRequiredStack) return false;
+
+  if (!primaryIsProtocolRequiredStack) {
+    return false;
+  }
 
   const sameStackIdentity =
     sameValidationComponentIdentity(primary.viewer, secondary.viewer) &&
@@ -441,10 +577,12 @@ function hasValidAssistiveTechnologyStacks(tool: ValidationTool): boolean {
       primary.assistive_technology,
       secondary.assistive_technology,
     );
+
   const taskProtocolMatches = sameValidationComponent(
     primary.task_protocol,
     secondary.task_protocol,
   );
+
   return !sameStackIdentity && taskProtocolMatches;
 }
 
@@ -453,14 +591,20 @@ function hasValidPrinceSubstitutionReset(
   candidate: RendererCandidateLock | undefined,
 ): boolean {
   const reset = candidate?.substitution_reset;
-  if (!reset) return false;
+
+  if (!reset) {
+    return false;
+  }
 
   const supersededCharterId = reset.superseded_charter_id;
   const currentCharterId = input.charter_id;
+
   const supersededFrozenAt = parseExplicitOffsetTimestamp(
     reset.superseded_frozen_at,
   );
+
   const currentFrozenAt = parseExplicitOffsetTimestamp(input.frozen_at);
+
   return (
     Boolean(supersededCharterId?.trim()) &&
     supersededCharterId === supersededCharterId.trim() &&
@@ -527,6 +671,7 @@ const PII_PATTERNS = [
   /\b\d{3}-\d{2}-\d{4}\b/,
   /\b(?:\d[ -]?){13,19}\b/,
 ];
+
 const INVISIBLE_ACTOR_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
 
 function issue(
@@ -541,16 +686,23 @@ function validateAdapterContract(
   input: RendererQualificationCharterInput,
   issues: CharterValidationIssue[],
 ): void {
+  const matchesProtocol = isPhase18RendererAdapterContract(
+    input.adapter_contract,
+  );
+
   let actualDigest = "";
+
   try {
-    actualDigest = digestRendererAdapterContract(input.adapter_contract);
+    if (matchesProtocol) {
+      actualDigest = digestRendererAdapterContract(input.adapter_contract);
+    }
   } catch {
     // The exact-value check below reports malformed or cyclic input as one
     // typed charter issue instead of leaking a serializer exception.
   }
 
   if (
-    !isPhase18RendererAdapterContract(input.adapter_contract) ||
+    !matchesProtocol ||
     input.adapter_contract_digest !== actualDigest ||
     input.adapter_contract_digest !== PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST
   ) {
@@ -578,6 +730,7 @@ function scanForRealData(
           "Corpus text matches a real-data pattern; fixtures must be synthetic and PII-free.",
         ),
       );
+
       return;
     }
   }
@@ -588,11 +741,12 @@ function validateSyntheticCorpusProof(
   issues: CharterValidationIssue[],
 ): void {
   const path = "synthetic_corpus_proof";
+
   const proof = input.synthetic_corpus_proof as
     | Partial<SyntheticCorpusProof>
     | undefined;
 
-  if (!proof || typeof proof !== "object" || Array.isArray(proof)) {
+  if (!plainObjectSchema.safeParse(proof).success || !proof) {
     issues.push(
       issue(
         path,
@@ -600,12 +754,14 @@ function validateSyntheticCorpusProof(
         "The corpus requires a custodian-supplied synthetic-generation proof.",
       ),
     );
+
     return;
   }
 
   const procedure = proof.procedure as
     | Partial<SyntheticCorpusProof["procedure"]>
     | undefined;
+
   if (
     !hasExactOwnFields(proof, SYNTHETIC_CORPUS_PROOF_FIELDS) ||
     !hasExactOwnFields(procedure, SYNTHETIC_CORPUS_PROCEDURE_FIELDS)
@@ -657,6 +813,7 @@ function validateSyntheticCorpusProof(
       document_digest: item.fixture.document_digest,
     })),
   );
+
   if (proof.fixture_manifest_digest !== fixtureManifestDigest) {
     issues.push(
       issue(
@@ -667,13 +824,19 @@ function validateSyntheticCorpusProof(
     );
   }
 
-  const attestor = proof.attested_by;
+  const parsedAttestor = z.string().safeParse(proof.attested_by);
+
   const attestorIsCanonical =
-    typeof attestor === "string" &&
-    attestor === attestor.trim() &&
-    attestor.length > 0 &&
-    !INVISIBLE_ACTOR_CHARACTERS.test(attestor);
-  if (!attestorIsCanonical || attestor !== input.roles.corpus_custodian) {
+    parsedAttestor.success &&
+    parsedAttestor.data === parsedAttestor.data.trim() &&
+    parsedAttestor.data.length > 0 &&
+    !INVISIBLE_ACTOR_CHARACTERS.test(parsedAttestor.data);
+
+  if (
+    !attestorIsCanonical ||
+    !parsedAttestor.success ||
+    parsedAttestor.data !== input.roles.corpus_custodian
+  ) {
     issues.push(
       issue(
         `${path}.attested_by`,
@@ -685,6 +848,7 @@ function validateSyntheticCorpusProof(
 
   const attestedAt = parseExplicitOffsetTimestamp(proof.attested_at);
   const frozenAt = parseExplicitOffsetTimestamp(input.frozen_at);
+
   if (
     attestedAt === undefined ||
     (frozenAt !== undefined &&
@@ -699,7 +863,8 @@ function validateSyntheticCorpusProof(
     );
   }
 
-  const proofDigest = digestSyntheticCorpusProof(proof as SyntheticCorpusProof);
+  const proofDigest = digestSyntheticCorpusProof(input.synthetic_corpus_proof);
+
   if (proof.proof_digest !== proofDigest) {
     issues.push(
       issue(
@@ -718,6 +883,7 @@ function validateCandidates(
   const byId = new Map(
     input.candidates.map((candidate) => [candidate.candidate_id, candidate]),
   );
+
   if (
     input.candidates.length !== 3 ||
     !RENDERER_CANDIDATE_IDS.every((id) => byId.has(id))
@@ -729,12 +895,15 @@ function validateCandidates(
         "The contest has exactly the candidates P18-R-P, P18-R-T, and P18-R-C.",
       ),
     );
+
     return;
   }
 
   const prince = byId.get("P18-R-P");
+
   const princeBaseIsValid =
     prince?.eligibility === "finalist" && prince.engine === "prince";
+
   const managedPrinceIsValid =
     princeBaseIsValid &&
     prince.deployment_mode === "managed" &&
@@ -742,6 +911,7 @@ function validateCandidates(
     prince.pipeline === "docraptor-managed@10.1" &&
     Boolean(prince.network_filesystem_policy?.trim()) &&
     prince.substitution_reset === undefined;
+
   const selfHostedPrinceIsValid =
     princeBaseIsValid &&
     prince.deployment_mode === "self_hosted" &&
@@ -756,6 +926,7 @@ function validateCandidates(
     hasValidPrinceSubstitutionReset(input, prince) &&
     prince.network_filesystem_policy === undefined &&
     prince.provider_settings === undefined;
+
   if (!managedPrinceIsValid && !selfHostedPrinceIsValid) {
     issues.push(
       issue(
@@ -765,6 +936,7 @@ function validateCandidates(
       ),
     );
   }
+
   // The managed candidate's runtime is the provider's, so the deployment is
   // only identified by these settings. Protocol, P18-R-P row: "API/client
   // version, endpoint/region, engine/pipeline, options, provider account mode,
@@ -785,6 +957,7 @@ function validateCandidates(
   }
 
   const typst = byId.get("P18-R-T");
+
   // The self-hosted challenger is the one candidate whose runtime we own, so
   // the protocol makes its binary SHA-256, OS/container digest, and libc part
   // of what must be frozen: "Only the exact frozen binary and sandbox qualify."
@@ -814,6 +987,7 @@ function validateCandidates(
   }
 
   const control = byId.get("P18-R-C");
+
   if (
     control?.eligibility !== "comparison_control" ||
     control.deployment_mode !== "self_hosted" ||
@@ -839,7 +1013,8 @@ function validateCandidates(
 
   for (const candidate of input.candidates) {
     const path = `candidates.${candidate.candidate_id}`;
-    const requiredStrings: Array<[string, string]> = [
+
+    const requiredStrings: [string, string][] = [
       ["adapter_commit", candidate.adapter_commit],
       ["adapter_digest", candidate.adapter_digest],
       ["dependency_lock_digest", candidate.dependency_lock_digest],
@@ -850,6 +1025,7 @@ function validateCandidates(
       ["finalizer.name", candidate.finalizer.name],
       ["finalizer.version", candidate.finalizer.version],
     ];
+
     for (const [field, value] of requiredStrings) {
       if (!value?.trim()) {
         issues.push(
@@ -873,7 +1049,7 @@ function validateCandidates(
     }
 
     // Content addresses, unlike the labels above, must actually be digests.
-    const requiredDigests: Array<[string, string]> = [
+    const requiredDigests: [string, string][] = [
       ["adapter_digest", candidate.adapter_digest],
       ["dependency_lock_digest", candidate.dependency_lock_digest],
       ["configuration_digest", candidate.configuration_digest],
@@ -881,6 +1057,7 @@ function validateCandidates(
       ["source_compiler.digest", candidate.source_compiler?.digest],
       ["finalizer.digest", candidate.finalizer.digest],
     ];
+
     for (const [field, value] of requiredDigests) {
       if (!isSha256Hex(value)) {
         issues.push(
@@ -892,6 +1069,7 @@ function validateCandidates(
         );
       }
     }
+
     if (candidate.fonts_assets_packages.length === 0) {
       issues.push(
         issue(
@@ -901,7 +1079,9 @@ function validateCandidates(
         ),
       );
     }
+
     const artifactIds = new Set<string>();
+
     for (const item of candidate.fonts_assets_packages) {
       // Without a name and version the digest cannot be tied back to anything
       // in the inventory, and the issue path below degrades to a bare prefix.
@@ -920,6 +1100,7 @@ function validateCandidates(
           ),
         );
       }
+
       if (item.artifact_id?.trim()) {
         if (artifactIds.has(item.artifact_id)) {
           issues.push(
@@ -930,6 +1111,7 @@ function validateCandidates(
             ),
           );
         }
+
         artifactIds.add(item.artifact_id);
       }
     }
@@ -952,7 +1134,8 @@ function validateCase(
       ),
     );
   }
-  if (manifest.synthetic !== true) {
+
+  if (!z.literal(true).safeParse(manifest.synthetic).success) {
     issues.push(
       issue(
         path,
@@ -961,6 +1144,7 @@ function validateCase(
       ),
     );
   }
+
   if (
     !isSha256Hex(manifest.fixture.facts_digest) ||
     !isSha256Hex(manifest.fixture.document_digest)
@@ -973,6 +1157,7 @@ function validateCase(
       ),
     );
   }
+
   if (!manifest.fixture.bounds.trim()) {
     issues.push(
       issue(path, "corpus_invalid", "Every case documents its schema bounds."),
@@ -983,12 +1168,8 @@ function validateCase(
   scanForRealData(path, manifest.fixture.bounds, issues);
 
   if (kind === "open") {
-    const fixed =
-      manifest.case_id in OPEN_CASE_DEFINITIONS
-        ? OPEN_CASE_DEFINITIONS[
-            manifest.case_id as keyof typeof OPEN_CASE_DEFINITIONS
-          ]
-        : undefined;
+    const fixed = OPEN_CASE_DEFINITION_MAP.get(manifest.case_id);
+
     if (
       fixed &&
       (manifest.title !== fixed.title ||
@@ -1003,15 +1184,8 @@ function validateCase(
         ),
       );
     }
-    if (!manifest.expected) {
-      issues.push(
-        issue(
-          path,
-          "corpus_invalid",
-          "Open cases carry their expected results.",
-        ),
-      );
-    } else {
+
+    if (manifest.expected) {
       if (
         manifest.expected.protected_facts.length === 0 &&
         manifest.expected.layout_assertions.length === 0 &&
@@ -1025,6 +1199,7 @@ function validateCase(
           ),
         );
       }
+
       if (
         fixed &&
         (!sameStringSequence(
@@ -1045,23 +1220,29 @@ function validateCase(
           ),
         );
       }
+
       for (const text of [
         ...manifest.expected.protected_facts,
         ...manifest.expected.layout_assertions,
       ]) {
         scanForRealData(path, text, issues);
       }
+    } else {
+      issues.push(
+        issue(
+          path,
+          "corpus_invalid",
+          "Open cases carry their expected results.",
+        ),
+      );
     }
+
     if (manifest.sealed_expectation_digest) {
       issues.push(issue(path, "corpus_invalid", "Open cases are not sealed."));
     }
   } else {
-    const fixed =
-      manifest.case_id in HELD_BACK_CASE_DEFINITIONS
-        ? HELD_BACK_CASE_DEFINITIONS[
-            manifest.case_id as keyof typeof HELD_BACK_CASE_DEFINITIONS
-          ]
-        : undefined;
+    const fixed = HELD_BACK_CASE_DEFINITION_MAP.get(manifest.case_id);
+
     if (
       fixed &&
       (manifest.title !== fixed.title ||
@@ -1076,6 +1257,7 @@ function validateCase(
         ),
       );
     }
+
     if (manifest.expected) {
       issues.push(
         issue(
@@ -1085,6 +1267,7 @@ function validateCase(
         ),
       );
     }
+
     if (!isSha256Hex(manifest.sealed_expectation_digest)) {
       issues.push(
         issue(
@@ -1102,6 +1285,7 @@ function validateCorpus(
   issues: CharterValidationIssue[],
 ): void {
   const openIds = input.open_corpus.map((item) => item.case_id);
+
   if (
     openIds.length !== OPEN_CASE_IDS.length ||
     !OPEN_CASE_IDS.every((id) => openIds.includes(id))
@@ -1114,7 +1298,9 @@ function validateCorpus(
       ),
     );
   }
+
   const heldIds = input.held_back_corpus.map((item) => item.case_id);
+
   if (
     heldIds.length !== HELD_BACK_CASE_IDS.length ||
     !HELD_BACK_CASE_IDS.every((id) => heldIds.includes(id))
@@ -1128,20 +1314,29 @@ function validateCorpus(
     );
   }
 
-  for (const item of input.open_corpus) validateCase("open", item, issues);
-  for (const item of input.held_back_corpus)
+  for (const item of input.open_corpus) {
+    validateCase("open", item, issues);
+  }
+
+  for (const item of input.held_back_corpus) {
     validateCase("held_back", item, issues);
+  }
 
   validateSyntheticCorpusProof(input, issues);
 
   const caseIdByFixtureIdentity = new Map<string, string>();
+
   for (const item of [...input.open_corpus, ...input.held_back_corpus]) {
     const { facts_digest: factsDigest, document_digest: documentDigest } =
       item.fixture;
-    if (!isSha256Hex(factsDigest) || !isSha256Hex(documentDigest)) continue;
+
+    if (!isSha256Hex(factsDigest) || !isSha256Hex(documentDigest)) {
+      continue;
+    }
 
     const fixtureIdentity = `${factsDigest}:${documentDigest}`;
     const existingCaseId = caseIdByFixtureIdentity.get(fixtureIdentity);
+
     if (existingCaseId) {
       issues.push(
         issue(
@@ -1152,6 +1347,7 @@ function validateCorpus(
       );
       continue;
     }
+
     caseIdByFixtureIdentity.set(fixtureIdentity, item.case_id);
   }
 
@@ -1164,6 +1360,7 @@ function validateCorpus(
       ),
     );
   }
+
   if (!isSha256Hex(input.held_back_seal.sealed_expectations_digest)) {
     issues.push(
       issue(
@@ -1182,15 +1379,18 @@ function validateCorpus(
   const operatorActors = new Set(
     Object.values(input.roles.candidate_operators).map((actor) => actor.trim()),
   );
+
   for (const [index, entry] of input.held_back_seal.access_log.entries()) {
     const entryPath = `held_back_seal.access_log.${index}`;
-    const actor = (entry as { actor?: unknown }).actor;
-    const normalizedActor = typeof actor === "string" ? actor.trim() : "";
+    const parsedActor = z.string().safeParse(entry.actor);
+    const normalizedActor = parsedActor.success ? parsedActor.data.trim() : "";
+
     const actorIsCanonical =
-      typeof actor === "string" &&
-      actor === normalizedActor &&
+      parsedActor.success &&
+      parsedActor.data === normalizedActor &&
       normalizedActor.length > 0 &&
-      !INVISIBLE_ACTOR_CHARACTERS.test(actor);
+      !INVISIBLE_ACTOR_CHARACTERS.test(parsedActor.data);
+
     if (!actorIsCanonical) {
       issues.push(
         issue(
@@ -1200,6 +1400,7 @@ function validateCorpus(
         ),
       );
     }
+
     if (operatorActors.has(normalizedActor)) {
       issues.push(
         issue(
@@ -1209,6 +1410,7 @@ function validateCorpus(
         ),
       );
     }
+
     if (!entry.reason.trim()) {
       issues.push(
         issue(
@@ -1218,7 +1420,9 @@ function validateCorpus(
         ),
       );
     }
+
     const accessedAt = parseExplicitOffsetTimestamp(entry.at);
+
     if (accessedAt === undefined) {
       issues.push(
         issue(
@@ -1229,6 +1433,7 @@ function validateCorpus(
       );
     } else {
       const frozenAt = parseExplicitOffsetTimestamp(input.frozen_at);
+
       if (
         frozenAt !== undefined &&
         compareParsedTimestamps(accessedAt, frozenAt) > 0
@@ -1243,7 +1448,9 @@ function validateCorpus(
       }
     }
   }
+
   const sealedAt = parseExplicitOffsetTimestamp(input.held_back_seal.sealed_at);
+
   if (sealedAt === undefined) {
     issues.push(
       issue(
@@ -1254,6 +1461,7 @@ function validateCorpus(
     );
   } else {
     const frozenAt = parseExplicitOffsetTimestamp(input.frozen_at);
+
     if (
       frozenAt !== undefined &&
       compareParsedTimestamps(sealedAt, frozenAt) > 0
@@ -1274,7 +1482,8 @@ function validateSuites(
   issues: CharterValidationIssue[],
 ): void {
   const suites = input.operational_suites;
-  if (!suites || typeof suites !== "object" || Array.isArray(suites)) {
+
+  if (!plainObjectSchema.safeParse(suites).success) {
     issues.push(
       issue(
         "operational_suites",
@@ -1282,6 +1491,7 @@ function validateSuites(
         "The complete frozen operational-suite contract is required.",
       ),
     );
+
     return;
   }
 
@@ -1307,6 +1517,7 @@ function validateSuites(
   }
 
   const batch = suites.mixed_batch;
+
   if (
     !hasExactOwnFields(batch, MIXED_BATCH_SUITE_FIELDS) ||
     batch.total_items !== PHASE_18_OPERATIONAL_SUITES.mixed_batch.total_items ||
@@ -1341,6 +1552,7 @@ function validateSuites(
   }
 
   const fairness = suites.fairness;
+
   if (
     !hasExactOwnFields(fairness, FAIRNESS_SUITE_FIELDS) ||
     fairness.heavy_tenant_items !==
@@ -1429,6 +1641,7 @@ function validateGatesAndScoring(
   issues: CharterValidationIssue[],
 ): void {
   const gateIds = input.gates.map((gate) => gate.gate_id);
+
   if (
     gateIds.length !== QUALIFICATION_GATE_IDS.length ||
     !QUALIFICATION_GATE_IDS.every((id) => gateIds.includes(id))
@@ -1441,12 +1654,18 @@ function validateGatesAndScoring(
       ),
     );
   }
+
   const fixedGates = new Map(
     PHASE_18_QUALIFICATION_GATES.map((gate) => [gate.gate_id, gate]),
   );
+
   for (const gate of input.gates) {
     const fixed = fixedGates.get(gate.gate_id);
-    if (!fixed) continue;
+
+    if (!fixed) {
+      continue;
+    }
+
     if (gate.pass_rule !== fixed.pass_rule || gate.title !== fixed.title) {
       issues.push(
         issue(
@@ -1459,6 +1678,7 @@ function validateGatesAndScoring(
   }
 
   const dimensionIds = input.score_dimensions.map((item) => item.dimension_id);
+
   if (
     dimensionIds.length !== SCORE_DIMENSION_IDS.length ||
     !SCORE_DIMENSION_IDS.every((id) => dimensionIds.includes(id))
@@ -1471,9 +1691,12 @@ function validateGatesAndScoring(
       ),
     );
   }
+
   let weightTotal = 0;
+
   for (const dimension of input.score_dimensions) {
     weightTotal += dimension.weight;
+
     if (SCORE_DIMENSION_WEIGHTS[dimension.dimension_id] !== dimension.weight) {
       issues.push(
         issue(
@@ -1483,6 +1706,7 @@ function validateGatesAndScoring(
         ),
       );
     }
+
     if (
       dimension.anchors.length !== 6 ||
       dimension.anchors.some((anchor) => !anchor.trim())
@@ -1496,6 +1720,7 @@ function validateGatesAndScoring(
       );
     }
   }
+
   if (weightTotal !== 100) {
     issues.push(
       issue(
@@ -1512,9 +1737,14 @@ function validateGatesAndScoring(
       dimension,
     ]),
   );
+
   for (const dimension of input.score_dimensions) {
     const fixed = fixedDimensions.get(dimension.dimension_id);
-    if (!fixed) continue;
+
+    if (!fixed) {
+      continue;
+    }
+
     if (
       !hasExactOwnFields(dimension, SCORE_DIMENSION_FIELDS) ||
       dimension.title !== fixed.title ||
@@ -1532,10 +1762,12 @@ function validateGatesAndScoring(
   }
 
   const rules = input.scoring_rules;
+
   const tieBreakOrderHasExpectedLength =
     Array.isArray(rules.tie_break_order) &&
     rules.tie_break_order.length ===
       PHASE_18_SCORING_RULES.tie_break_order.length;
+
   if (
     rules.reviewer_count !== PHASE_18_SCORING_RULES.reviewer_count ||
     rules.min_uncertainty_band_points !==
@@ -1552,6 +1784,7 @@ function validateGatesAndScoring(
       ),
     );
   }
+
   if (
     !hasExactOwnFields(rules, SCORING_RULE_FIELDS) ||
     rules.reviewer_method !== PHASE_18_SCORING_RULES.reviewer_method ||
@@ -1582,7 +1815,10 @@ function validateGatesAndScoring(
 }
 
 function isCanonicalVisibleIdentity(value: unknown): value is string {
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string") {
+    return false;
+  }
+
   return (
     value.length > 0 &&
     value === value.trim() &&
@@ -1604,6 +1840,7 @@ function validateApprovals(
   const actorsByRole = new Map<string, Set<string>>();
   const approvalCountByRole = new Map<string, number>();
   const validatedApprovals: ValidatedCharterApproval[] = [];
+
   const rawApprovals: readonly unknown[] = Array.isArray(input.approvals)
     ? input.approvals
     : [];
@@ -1620,11 +1857,8 @@ function validateApprovals(
 
   for (const [index, rawApproval] of rawApprovals.entries()) {
     const path = `approvals.${index}`;
-    if (
-      !rawApproval ||
-      typeof rawApproval !== "object" ||
-      Array.isArray(rawApproval)
-    ) {
+
+    if (!isQualificationRecord(rawApproval)) {
       issues.push(
         issue(
           path,
@@ -1635,8 +1869,9 @@ function validateApprovals(
       continue;
     }
 
-    const approval = rawApproval as Partial<CharterApproval>;
+    const approval = rawApproval;
     let approvalIsValid = true;
+
     if (!hasExactOwnFields(approval, CHARTER_APPROVAL_FIELDS)) {
       issues.push(
         issue(
@@ -1648,8 +1883,19 @@ function validateApprovals(
       approvalIsValid = false;
     }
 
-    const actorIsCanonical = isCanonicalVisibleIdentity(approval.actor);
-    const roleIsCanonical = isCanonicalVisibleIdentity(approval.role);
+    const parsedActor = z.string().safeParse(approval.actor);
+    const parsedRole = z.string().safeParse(approval.role);
+    const parsedStatement = z.string().safeParse(approval.statement);
+    const parsedApprovedAtRaw = z.string().safeParse(approval.approved_at);
+
+    const actorIsCanonical = isCanonicalVisibleIdentity(
+      parsedActor.success ? parsedActor.data : undefined,
+    );
+
+    const roleIsCanonical = isCanonicalVisibleIdentity(
+      parsedRole.success ? parsedRole.data : undefined,
+    );
+
     if (!actorIsCanonical || !roleIsCanonical) {
       issues.push(
         issue(
@@ -1661,14 +1907,14 @@ function validateApprovals(
       approvalIsValid = false;
     }
 
-    if (roleIsCanonical && typeof approval.role === "string") {
+    if (roleIsCanonical && parsedRole.success) {
       approvalCountByRole.set(
-        approval.role,
-        (approvalCountByRole.get(approval.role) ?? 0) + 1,
+        parsedRole.data,
+        (approvalCountByRole.get(parsedRole.data) ?? 0) + 1,
       );
     }
 
-    if (typeof approval.statement !== "string" || !approval.statement.trim()) {
+    if (!parsedStatement.success || !parsedStatement.data.trim()) {
       issues.push(
         issue(
           path,
@@ -1679,7 +1925,10 @@ function validateApprovals(
       approvalIsValid = false;
     }
 
-    const approvedAt = parseExplicitOffsetTimestamp(approval.approved_at);
+    const approvedAt = parseExplicitOffsetTimestamp(
+      parsedApprovedAtRaw.success ? parsedApprovedAtRaw.data : undefined,
+    );
+
     if (
       approvedAt === undefined ||
       (frozenAt !== undefined &&
@@ -1698,12 +1947,13 @@ function validateApprovals(
     if (
       actorIsCanonical &&
       roleIsCanonical &&
-      typeof approval.actor === "string" &&
-      typeof approval.role === "string"
+      parsedActor.success &&
+      parsedRole.success
     ) {
-      const actor = approval.actor;
-      const role = approval.role;
+      const actor = parsedActor.data;
+      const role = parsedRole.data;
       const actors = actorsByRole.get(role) ?? new Set<string>();
+
       if (actors.has(actor)) {
         issues.push(
           issue(
@@ -1724,10 +1974,18 @@ function validateApprovals(
       approvedAt !== undefined &&
       actorIsCanonical &&
       roleIsCanonical &&
-      typeof approval.statement === "string"
+      parsedActor.success &&
+      parsedRole.success &&
+      parsedApprovedAtRaw.success &&
+      parsedStatement.success
     ) {
       validatedApprovals.push({
-        approval: approval as CharterApproval,
+        approval: {
+          actor: parsedActor.data,
+          role: parsedRole.data,
+          approved_at: parsedApprovedAtRaw.data,
+          statement: parsedStatement.data,
+        },
         approvedAt,
         index,
       });
@@ -1739,6 +1997,7 @@ function validateApprovals(
       approval.actor === input.roles.final_approver &&
       approval.role === "final_approver",
   );
+
   if (!finalApproval) {
     issues.push(
       issue(
@@ -1758,6 +2017,7 @@ function validateApprovals(
       ({ approval }) =>
         approval.role === role && approval.actor === expectedActor,
     );
+
     if ((approvalCountByRole.get(role) ?? 0) !== 1 || approvals.length !== 1) {
       issues.push(
         issue(
@@ -1766,8 +2026,10 @@ function validateApprovals(
           `The charter freezes only with exactly one valid ${label} approval from the assigned actor.`,
         ),
       );
+
       return undefined;
     }
+
     return approvals[0];
   };
 
@@ -1776,6 +2038,7 @@ function validateApprovals(
     input.roles.accountable_owner,
     "product budget owner",
   );
+
   const operationsBudgetApproval = requireBudgetApproval(
     "operations_budget_owner",
     input.roles.operations_reviewer,
@@ -1813,6 +2076,7 @@ function validateBudgetsValidatorsRoles(
   const rawBudgets: readonly unknown[] = Array.isArray(input.budgets)
     ? input.budgets
     : [];
+
   if (!Array.isArray(input.budgets)) {
     issues.push(
       issue(
@@ -1823,21 +2087,25 @@ function validateBudgetsValidatorsRoles(
     );
   }
 
-  const fixedBudgetDefinitions = new Map(
+  const fixedBudgetDefinitions = new Map<
+    string,
+    (typeof PHASE_18_BUDGET_DEFINITIONS)[number]
+  >(
     PHASE_18_BUDGET_DEFINITIONS.map((definition) => [
       definition.metric,
       definition,
     ]),
   );
-  const budgetMetrics = new Map<RequiredBudgetMetric, AbsoluteBudget>();
+
+  const budgetMetrics = new Map<
+    RequiredBudgetMetric,
+    { limit: number | undefined }
+  >();
 
   for (const [index, rawBudget] of rawBudgets.entries()) {
     const path = `budgets.${index}`;
-    if (
-      !rawBudget ||
-      typeof rawBudget !== "object" ||
-      Array.isArray(rawBudget)
-    ) {
+
+    if (!isQualificationRecord(rawBudget)) {
       issues.push(
         issue(
           path,
@@ -1848,7 +2116,8 @@ function validateBudgetsValidatorsRoles(
       continue;
     }
 
-    const budget = rawBudget as Partial<AbsoluteBudget>;
+    const budget = rawBudget;
+
     if (!hasExactOwnFields(budget, ABSOLUTE_BUDGET_FIELDS)) {
       issues.push(
         issue(
@@ -1859,10 +2128,13 @@ function validateBudgetsValidatorsRoles(
       );
     }
 
-    if (
-      typeof budget.metric !== "string" ||
-      !fixedBudgetDefinitions.has(budget.metric as RequiredBudgetMetric)
-    ) {
+    const parsedMetric = z.string().safeParse(budget.metric);
+
+    const fixed = parsedMetric.success
+      ? fixedBudgetDefinitions.get(parsedMetric.data)
+      : undefined;
+
+    if (!fixed) {
       issues.push(
         issue(
           path,
@@ -1873,20 +2145,21 @@ function validateBudgetsValidatorsRoles(
       continue;
     }
 
-    const metric = budget.metric as RequiredBudgetMetric;
+    const metric = fixed.metric;
+
     if (budgetMetrics.has(metric)) {
       issues.push(
         issue(path, "budget_unbounded", "Budget metrics must be unique."),
       );
       continue;
     }
-    budgetMetrics.set(metric, budget as AbsoluteBudget);
 
-    if (
-      typeof budget.limit !== "number" ||
-      !Number.isFinite(budget.limit) ||
-      budget.limit <= 0
-    ) {
+    const parsedLimit = z.number().safeParse(budget.limit);
+    const limit = parsedLimit.success ? parsedLimit.data : undefined;
+
+    budgetMetrics.set(metric, { limit });
+
+    if (limit === undefined || !Number.isFinite(limit) || limit <= 0) {
       issues.push(
         issue(
           `budgets.${metric}`,
@@ -1896,8 +2169,7 @@ function validateBudgetsValidatorsRoles(
       );
     }
 
-    const fixed = fixedBudgetDefinitions.get(metric);
-    if (fixed && (budget.unit !== fixed.unit || budget.basis !== fixed.basis)) {
+    if (budget.unit !== fixed.unit || budget.basis !== fixed.basis) {
       issues.push(
         issue(
           `budgets.${metric}`,
@@ -1922,15 +2194,15 @@ function validateBudgetsValidatorsRoles(
 
   const validLimit = (metric: RequiredBudgetMetric): number | undefined => {
     const limit = budgetMetrics.get(metric)?.limit;
-    return typeof limit === "number" && Number.isFinite(limit) && limit > 0
+
+    return limit !== undefined && Number.isFinite(limit) && limit > 0
       ? limit
       : undefined;
   };
+
   const deadline = validLimit("max_attempt_deadline_ms");
-  for (const shape of ["short", "medium", "long"] as const) {
-    const p50Metric = `${shape}_item_latency_p50_ms` as RequiredBudgetMetric;
-    const p95Metric = `${shape}_item_latency_p95_ms` as RequiredBudgetMetric;
-    const p99Metric = `${shape}_item_latency_p99_ms` as RequiredBudgetMetric;
+
+  for (const [tier, p50Metric, p95Metric, p99Metric] of LATENCY_BUDGET_TIERS) {
     const p50 = validLimit(p50Metric);
     const p95 = validLimit(p95Metric);
     const p99 = validLimit(p99Metric);
@@ -1940,25 +2212,27 @@ function validateBudgetsValidatorsRoles(
         issue(
           `budgets.${p50Metric}`,
           "budget_incoherent",
-          `${shape} p50 latency must not exceed its p95 latency budget.`,
+          `${tier} p50 latency must not exceed its p95 latency budget.`,
         ),
       );
     }
+
     if (p95 !== undefined && p99 !== undefined && p95 > p99) {
       issues.push(
         issue(
           `budgets.${p95Metric}`,
           "budget_incoherent",
-          `${shape} p95 latency must not exceed its p99 latency budget.`,
+          `${tier} p95 latency must not exceed its p99 latency budget.`,
         ),
       );
     }
+
     if (p99 !== undefined && deadline !== undefined && p99 > deadline) {
       issues.push(
         issue(
           `budgets.${p99Metric}`,
           "budget_incoherent",
-          `${shape} p99 latency must not exceed the absolute attempt deadline.`,
+          `${tier} p99 latency must not exceed the absolute attempt deadline.`,
         ),
       );
     }
@@ -1970,14 +2244,18 @@ function validateBudgetsValidatorsRoles(
       tool,
     ]),
   );
+
   const validatorKeys = input.validators.map(
     (tool) => `${tool.category}:${tool.name}`,
   );
+
   const validatorKeySet = new Set(validatorKeys);
+
   const validatorsMatch =
     validatorKeys.length === fixedValidators.size &&
     validatorKeySet.size === fixedValidators.size &&
     [...fixedValidators.keys()].every((key) => validatorKeySet.has(key));
+
   if (!validatorsMatch) {
     issues.push(
       issue(
@@ -1989,6 +2267,7 @@ function validateBudgetsValidatorsRoles(
   }
 
   const categories = new Set(input.validators.map((tool) => tool.category));
+
   for (const category of VALIDATOR_CATEGORIES) {
     if (!categories.has(category)) {
       issues.push(
@@ -2000,11 +2279,13 @@ function validateBudgetsValidatorsRoles(
       );
     }
   }
+
   for (const tool of input.validators) {
     const expectedToolFields =
       tool.category === "assistive_technology"
         ? [...VALIDATION_TOOL_FIELDS, "assistive_technology_stacks"]
         : VALIDATION_TOOL_FIELDS;
+
     if (!hasExactOwnFields(tool, expectedToolFields)) {
       issues.push(
         issue(
@@ -2014,6 +2295,7 @@ function validateBudgetsValidatorsRoles(
         ),
       );
     }
+
     if (!tool.version.trim() || !tool.ruleset.trim()) {
       issues.push(
         issue(
@@ -2023,6 +2305,7 @@ function validateBudgetsValidatorsRoles(
         ),
       );
     }
+
     if (
       !isSha256Hex(tool.executable_digest) ||
       !isSha256Hex(tool.configuration_digest)
@@ -2035,6 +2318,7 @@ function validateBudgetsValidatorsRoles(
         ),
       );
     }
+
     if (
       tool.category === "assistive_technology" &&
       !hasValidAssistiveTechnologyStacks(tool)
@@ -2047,6 +2331,7 @@ function validateBudgetsValidatorsRoles(
         ),
       );
     }
+
     if (
       tool.category !== "assistive_technology" &&
       tool.assistive_technology_stacks !== undefined
@@ -2060,8 +2345,10 @@ function validateBudgetsValidatorsRoles(
       );
     }
   }
+
   for (const tool of input.validators) {
     const fixed = fixedValidators.get(`${tool.category}:${tool.name}`);
+
     if (
       !fixed ||
       fixed.version !== tool.version ||
@@ -2078,15 +2365,19 @@ function validateBudgetsValidatorsRoles(
   }
 
   const roles = input.roles;
+
   const operators = RENDERER_CANDIDATE_IDS.map(
     (candidateId) => roles.candidate_operators[candidateId],
   );
+
   const reviewerRoster: readonly unknown[] = Array.isArray(
     roles.independent_reviewers,
   )
     ? roles.independent_reviewers
     : [];
+
   const reviewers = [reviewerRoster[0], reviewerRoster[1]];
+
   if (!hasExactOwnFields(roles.candidate_operators, RENDERER_CANDIDATE_IDS)) {
     issues.push(
       issue(
@@ -2096,6 +2387,7 @@ function validateBudgetsValidatorsRoles(
       ),
     );
   }
+
   if (
     !Array.isArray(roles.independent_reviewers) ||
     roles.independent_reviewers.length !== reviewers.length
@@ -2108,7 +2400,8 @@ function validateBudgetsValidatorsRoles(
       ),
     );
   }
-  const namedRoles: Array<[string, unknown]> = [
+
+  const namedRoles: [string, unknown][] = [
     ["accountable_owner", roles.accountable_owner],
     ["corpus_custodian", roles.corpus_custodian],
     ["independent_reviewers.0", reviewers[0]],
@@ -2118,6 +2411,7 @@ function validateBudgetsValidatorsRoles(
     ["records_legal_evidence_owner", roles.records_legal_evidence_owner],
     ["final_approver", roles.final_approver],
   ];
+
   for (const [rolePath, actor] of namedRoles) {
     if (!isCanonicalVisibleIdentity(actor)) {
       issues.push(
@@ -2154,10 +2448,12 @@ function validateBudgetsValidatorsRoles(
     roles.candidate_operators["P18-R-P"],
     roles.candidate_operators["P18-R-T"],
   ]);
+
   const hasReviewerIndependentOfFinalists = reviewers.some(
     (reviewer) =>
       isCanonicalVisibleIdentity(reviewer) && !finalistOperators.has(reviewer),
   );
+
   if (!hasReviewerIndependentOfFinalists) {
     issues.push(
       issue(
@@ -2169,6 +2465,7 @@ function validateBudgetsValidatorsRoles(
   }
 
   const uniqueOperators = new Set(operators);
+
   if (uniqueOperators.size === 1 && uniqueOperators.has(roles.final_approver)) {
     issues.push(
       issue(
@@ -2190,6 +2487,7 @@ function validateBudgetsValidatorsRoles(
       );
     }
   }
+
   validateApprovals(input, issues);
 }
 
@@ -2201,6 +2499,7 @@ export function validateRendererQualificationCharterInput(
   const unknownFields = Object.keys(input).filter(
     (field) => !CHARTER_INPUT_FIELDS.has(field),
   );
+
   if (unknownFields.length > 0) {
     issues.push(
       issue(
@@ -2231,6 +2530,7 @@ export function validateRendererQualificationCharterInput(
       ),
     );
   }
+
   if (parseExplicitOffsetTimestamp(input.frozen_at) === undefined) {
     issues.push(
       issue(
@@ -2262,6 +2562,7 @@ export function validateRendererQualificationCharterInput(
       ),
     );
   }
+
   if (
     !hasExactOwnFields(input.remediation_policy, REMEDIATION_POLICY_FIELDS) ||
     input.remediation_policy.permitted_changes !==
@@ -2275,11 +2576,17 @@ export function validateRendererQualificationCharterInput(
       ),
     );
   }
+
   const evidenceRules = input.evidence_rules;
+
   const evidenceRuleFieldsMatch = hasExactOwnFields(
     evidenceRules,
     EVIDENCE_RULE_FIELDS,
   );
+
+  const warningPolicy = evidenceRules.validator_warning_policy;
+  const hasWarningPolicy = plainObjectSchema.safeParse(warningPolicy).success;
+
   if (
     evidenceRules.package_schema_version !==
       PHASE_18_EVIDENCE_RULES.package_schema_version ||
@@ -2288,7 +2595,7 @@ export function validateRendererQualificationCharterInput(
     evidenceRules.retention_owner !== PHASE_18_EVIDENCE_RULES.retention_owner ||
     evidenceRules.retention_days !== PHASE_18_EVIDENCE_RULES.retention_days ||
     !Number.isFinite(evidenceRules.retention_days) ||
-    !evidenceRules.validator_warning_policy
+    !hasWarningPolicy
   ) {
     issues.push(
       issue(
@@ -2298,9 +2605,9 @@ export function validateRendererQualificationCharterInput(
       ),
     );
   }
-  const warningPolicy = evidenceRules.validator_warning_policy;
+
   if (
-    warningPolicy &&
+    hasWarningPolicy &&
     (!evidenceRuleFieldsMatch ||
       evidenceRules.decision_record_format !==
         PHASE_18_EVIDENCE_RULES.decision_record_format)
@@ -2313,13 +2620,20 @@ export function validateRendererQualificationCharterInput(
       ),
     );
   }
+
   if (
-    warningPolicy &&
+    hasWarningPolicy &&
     (!hasExactOwnFields(warningPolicy, VALIDATOR_WARNING_POLICY_FIELDS) ||
-      warningPolicy.retain_all_warnings !== true ||
-      warningPolicy.adjudicate_warnings_individually !== true ||
-      warningPolicy.rule_override_requires_charter_reset_and_rerun !== true ||
-      warningPolicy.profile_declaration_is_not_a_pass !== true)
+      !z.literal(true).safeParse(warningPolicy.retain_all_warnings).success ||
+      !z.literal(true).safeParse(warningPolicy.adjudicate_warnings_individually)
+        .success ||
+      !z
+        .literal(true)
+        .safeParse(warningPolicy.rule_override_requires_charter_reset_and_rerun)
+        .success ||
+      !z
+        .literal(true)
+        .safeParse(warningPolicy.profile_declaration_is_not_a_pass).success)
   ) {
     issues.push(
       issue(
@@ -2329,6 +2643,7 @@ export function validateRendererQualificationCharterInput(
       ),
     );
   }
+
   if (input.requalification_triggers.length === 0) {
     issues.push(
       issue(
@@ -2340,6 +2655,7 @@ export function validateRendererQualificationCharterInput(
   } else {
     const fixedTriggers = new Set(PHASE_18_REQUALIFICATION_TRIGGERS);
     const declaredTriggers = new Set(input.requalification_triggers);
+
     // Compare lengths too, not just set contents. A duplicated trigger keeps
     // the sets equal but survives normalization, so it changes manifest_digest
     // while meaning nothing - and submission/remediation meters are scoped to
@@ -2348,6 +2664,7 @@ export function validateRendererQualificationCharterInput(
       fixedTriggers.size === declaredTriggers.size &&
       declaredTriggers.size === input.requalification_triggers.length &&
       [...fixedTriggers].every((trigger) => declaredTriggers.has(trigger));
+
     if (!setsMatch) {
       issues.push(
         issue(
@@ -2358,6 +2675,7 @@ export function validateRendererQualificationCharterInput(
       );
     }
   }
+
   if (input.stop_conditions.length === 0) {
     issues.push(
       issue(
@@ -2369,10 +2687,12 @@ export function validateRendererQualificationCharterInput(
   } else {
     const fixedStops = new Set(PHASE_18_STOP_CONDITIONS);
     const declaredStops = new Set(input.stop_conditions);
+
     const stopsMatch =
       fixedStops.size === declaredStops.size &&
       declaredStops.size === input.stop_conditions.length &&
       [...fixedStops].every((condition) => declaredStops.has(condition));
+
     if (!stopsMatch) {
       issues.push(
         issue(
@@ -2383,6 +2703,7 @@ export function validateRendererQualificationCharterInput(
       );
     }
   }
+
   if (input.unknown_evidence_rule !== "fails_affected_gate") {
     issues.push(
       issue(
@@ -2408,8 +2729,12 @@ function compareApprovals(
 ): number {
   for (const field of ["role", "actor", "approved_at", "statement"] as const) {
     const comparison = compareQualificationKeys(left[field], right[field]);
-    if (comparison !== 0) return comparison;
+
+    if (comparison !== 0) {
+      return comparison;
+    }
   }
+
   return 0;
 }
 
@@ -2423,6 +2748,7 @@ export function normalizeRendererQualificationCharterInput(
   input: RendererQualificationCharterInput,
 ): RendererQualificationCharterInput {
   const clone = structuredClone(input);
+
   const candidates = clone.candidates.map((candidate) => ({
     ...candidate,
     fonts_assets_packages: sortById(
@@ -2430,6 +2756,7 @@ export function normalizeRendererQualificationCharterInput(
       (item) => item.artifact_id,
     ),
   }));
+
   return {
     ...clone,
     candidates: sortById(candidates, (item) => item.candidate_id),
@@ -2452,10 +2779,22 @@ export function normalizeRendererQualificationCharterInput(
 }
 
 function deepFreeze<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
-  for (const child of Object.values(value as Record<string, unknown>)) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      deepFreeze(item);
+    }
+
+    return Object.freeze(value);
+  }
+
+  if (!isQualificationRecord(value)) {
+    return value;
+  }
+
+  for (const child of Object.values(value)) {
     deepFreeze(child);
   }
+
   return Object.freeze(value);
 }
 
@@ -2468,11 +2807,13 @@ export function freezeRendererQualificationCharter(
   input: RendererQualificationCharterInput,
 ): FrozenRendererQualificationCharter {
   const issues = validateRendererQualificationCharterInput(input);
+
   if (issues.length > 0) {
     throw new RendererCharterValidationError(issues);
   }
 
   const normalized = normalizeRendererQualificationCharterInput(input);
+
   const manifest_digest = digestQualificationValue({
     schema_version: RENDERER_QUALIFICATION_SCHEMA_VERSION,
     serializer_version: RENDERER_QUALIFICATION_SERIALIZER_VERSION,
@@ -2494,10 +2835,12 @@ export function digestCandidateLock(
   const lock = charter.candidates.find(
     (candidate) => candidate.candidate_id === candidateId,
   );
+
   if (!lock) {
     throw new Error(
       `Unknown candidate ${candidateId} for charter ${charter.charter_id}.`,
     );
   }
+
   return digestQualificationValue(lock);
 }

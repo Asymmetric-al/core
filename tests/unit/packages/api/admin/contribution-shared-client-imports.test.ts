@@ -1,38 +1,51 @@
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { loadSharedContributionRowInputs } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { ApiHttpError as BrowserSafeApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
+
 const barrelPath = path.join(
   repoRoot,
   "packages/api/src/admin/contribution-shared/index.ts",
 );
+
 const serverOnlySpecifier = /^(?:next\/server|next\/headers|server-only|node:)/;
 
 function workspacePackageDirs(): Map<string, string> {
   const dirs = new Map<string, string>();
   const packagesRoot = path.join(repoRoot, "packages");
+
   for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
     const manifestPath = path.join(packagesRoot, entry.name, "package.json");
-    if (!entry.isDirectory() || !existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-      name?: string;
-    };
-    if (manifest.name) dirs.set(manifest.name, path.dirname(manifestPath));
+
+    if (!entry.isDirectory() || !existsSync(manifestPath)) {
+      continue;
+    }
+
+    const manifest = z
+      .looseObject({ name: z.string().optional() })
+      .parse(JSON.parse(readFileSync(manifestPath, "utf-8")));
+
+    if (manifest.name) {
+      dirs.set(manifest.name, path.dirname(manifestPath));
+    }
   }
+
   return dirs;
 }
 
 function resolveFile(base: string): string | undefined {
   return [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")].find(
-    (candidate) => existsSync(candidate) && candidate.match(/\.tsx?$/),
+    (candidate) => existsSync(candidate) && /\.tsx?$/.test(candidate),
   );
 }
 
@@ -42,14 +55,35 @@ function resolveWorkspaceSpecifier(
 ): string {
   const [scope, name, ...rest] = specifier.split("/");
   const packageDir = packageDirs.get(`${scope}/${name}`);
-  if (!packageDir) throw new Error(`Unknown workspace package: ${specifier}`);
-  const manifest = JSON.parse(
-    readFileSync(path.join(packageDir, "package.json"), "utf8"),
-  ) as { exports?: Record<string, string | { default?: string }> };
-  const target = manifest.exports?.[["."].concat(rest).join("/")];
-  const relative = typeof target === "string" ? target : target?.default;
+
+  if (!packageDir) {
+    throw new Error(`Unknown workspace package: ${specifier}`);
+  }
+
+  const manifest = z
+    .looseObject({ exports: z.record(z.string(), z.unknown()).optional() })
+    .parse(
+      JSON.parse(readFileSync(path.join(packageDir, "package.json"), "utf-8")),
+    );
+
+  const target = manifest.exports?.[[".", ...rest].join("/")];
+
+  const relative = z
+    .union([
+      z.string(),
+      z
+        .looseObject({ default: z.string().optional() })
+        .transform((entry) => entry.default),
+    ])
+    .optional()
+    .parse(target);
+
   const resolved = relative && resolveFile(path.join(packageDir, relative));
-  if (!resolved) throw new Error(`Cannot resolve ${specifier}`);
+
+  if (!resolved) {
+    throw new Error(`Cannot resolve ${specifier}`);
+  }
+
   return resolved;
 }
 
@@ -58,26 +92,31 @@ function resolveWorkspaceSpecifier(
 function runtimeSpecifiers(filePath: string): string[] {
   const source = ts.createSourceFile(
     filePath,
-    readFileSync(filePath, "utf8"),
+    readFileSync(filePath, "utf-8"),
     ts.ScriptTarget.Latest,
   );
+
   const specifiers: string[] = [];
+
   for (const statement of source.statements) {
     if (
       ts.isImportDeclaration(statement) &&
-      !statement.importClause?.isTypeOnly
+      statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
     ) {
       const bindings = statement.importClause?.namedBindings;
+
       const onlyTypes =
         !statement.importClause?.name &&
         bindings !== undefined &&
         ts.isNamedImports(bindings) &&
         bindings.elements.length > 0 &&
         bindings.elements.every((element) => element.isTypeOnly);
+
       if (!onlyTypes && ts.isStringLiteral(statement.moduleSpecifier)) {
         specifiers.push(statement.moduleSpecifier.text);
       }
     }
+
     if (
       ts.isExportDeclaration(statement) &&
       !statement.isTypeOnly &&
@@ -85,14 +124,19 @@ function runtimeSpecifiers(filePath: string): string[] {
       ts.isStringLiteral(statement.moduleSpecifier)
     ) {
       const clause = statement.exportClause;
+
       const onlyTypes =
         clause !== undefined &&
         ts.isNamedExports(clause) &&
         clause.elements.length > 0 &&
         clause.elements.every((element) => element.isTypeOnly);
-      if (!onlyTypes) specifiers.push(statement.moduleSpecifier.text);
+
+      if (!onlyTypes) {
+        specifiers.push(statement.moduleSpecifier.text);
+      }
     }
   }
+
   return specifiers;
 }
 
@@ -101,16 +145,28 @@ function collectRuntimeGraph(entry: string) {
   const modules = new Set<string>();
   const externalSpecifiers = new Set<string>();
   const pending = [entry];
+
   while (pending.length > 0) {
-    const filePath = pending.pop()!;
-    if (modules.has(filePath)) continue;
+    const filePath = pending.pop();
+
+    assert.isDefined(filePath);
+
+    if (modules.has(filePath)) {
+      continue;
+    }
+
     modules.add(filePath);
+
     for (const specifier of runtimeSpecifiers(filePath)) {
       if (specifier.startsWith(".")) {
         const resolved = resolveFile(
           path.resolve(path.dirname(filePath), specifier),
         );
-        if (!resolved) throw new Error(`Cannot resolve ${specifier}`);
+
+        if (!resolved) {
+          throw new Error(`Cannot resolve ${specifier}`);
+        }
+
         pending.push(resolved);
       } else if (specifier.startsWith("@asym/")) {
         pending.push(resolveWorkspaceSpecifier(specifier, packageDirs));
@@ -119,6 +175,7 @@ function collectRuntimeGraph(entry: string) {
       }
     }
   }
+
   return {
     modules: [...modules].map((modulePath) =>
       path.relative(repoRoot, modulePath).split(path.sep).join("/"),
@@ -152,26 +209,9 @@ describe("@asym/api/admin/contribution-shared client import graph", () => {
   it("keeps one ApiHttpError class for server instanceof checks", async () => {
     expect(BrowserSafeApiHttpError).toBe(ApiHttpError);
 
-    interface FailingQuery {
-      select(): FailingQuery;
-      eq(): FailingQuery;
-      in(): FailingQuery;
-      order(): FailingQuery;
-      then(
-        resolve: (value: { data: null; error: { message: string } }) => void,
-      ): void;
-    }
-    const failingQuery: FailingQuery = {
-      select: () => failingQuery,
-      eq: () => failingQuery,
-      in: () => failingQuery,
-      order: () => failingQuery,
-      then: (resolve) =>
-        resolve({ data: null, error: { message: "corrections offline" } }),
-    };
-    const supabaseStub = {
-      from: () => failingQuery,
-    } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0];
+    const supabaseStub = createFakeSupabaseClient(async () =>
+      Response.json({ message: "corrections offline" }, { status: 400 }),
+    );
 
     const failure = await loadSharedContributionRowInputs(supabaseStub, {
       tenantId: "tenant-1",

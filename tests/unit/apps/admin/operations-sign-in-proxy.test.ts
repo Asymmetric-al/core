@@ -1,7 +1,16 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   getUserCalls: 0,
@@ -10,34 +19,20 @@ const state = vi.hoisted(() => ({
   lookups: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count getUser and membership reads separately so operations sign-in can admit a known operator while proving the callback and refused hosts never consult a session.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.getUserCalls += 1;
+
         return { data: { user: state.user }, error: null };
       },
     },
     rpc: async (fn: string) => {
       state.rpcCalls.push(fn);
-      return { data: [], error: null };
-    },
-  }),
-}));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => {
-      state.lookups += 1;
-      return { abortSignal: async () => ({ data: [], error: null }) };
+      return { data: [], error: null };
     },
   }),
 }));
@@ -49,6 +44,7 @@ const OPS = "ops.test";
 const ORIGIN = `http://${OPS}`;
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
+
 const FORGED = {
   "x-asym-tenant": TENANT,
   "x-asym-assignment": "00000000-0000-4000-8000-0000000000b1",
@@ -75,12 +71,18 @@ function onRequest(path: string, init: Init = {}) {
 function forwardedAsym(response: Response): string[] {
   const names: string[] = [];
   response.headers.forEach((_value, name) => {
-    if (name.startsWith("x-middleware-request-x-asym-")) names.push(name);
+    if (name.startsWith("x-middleware-request-x-asym-")) {
+      names.push(name);
+    }
   });
   const overridden = response.headers.get("x-middleware-override-headers");
+
   for (const name of overridden?.split(",") ?? []) {
-    if (name.trim().startsWith("x-asym-")) names.push(name.trim());
+    if (name.trim().startsWith("x-asym-")) {
+      names.push(name.trim());
+    }
   }
+
   return names;
 }
 
@@ -97,19 +99,32 @@ function expectRefused(response: Response, label: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.getUserCalls = 0;
   state.rpcCalls = [];
   state.user = null;
   state.lookups = 0;
+  vi.stubGlobal("fetch", async () => {
+    state.lookups += 1;
+    throw new Error("Operations sign-in must not resolve an organization");
+  });
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", randomBytes(32).toString("hex").slice(0, 32));
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+
+  if (state.lookups !== 0) {
+    throw new Error("Unexpected name lookup during operations sign-in");
+  }
 });
 
 describe("on: an operations address admits sign-in, and nothing else, unstamped", () => {
@@ -146,9 +161,11 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
 
   it("sends a signed-in visit to /admin/login to /admin/operator whatever next says, reading no membership, name or generation (base: 403)", async () => {
     state.user = { id: USER };
+
     const response = await proxy(
       onRequest("/login?next=%2Fdonors", { headers: FORGED }),
     );
+
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(`${ORIGIN}/admin/operator`);
     expect(response.headers.get("cache-control")).toBe(
@@ -168,12 +185,14 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "same-origin sign-out",
     );
+
     const crossOrigin = await proxy(
       onRequest("/api/auth/signout", {
         method: "POST",
         headers: { origin: "https://evil.test" },
       }),
     );
+
     expect(crossOrigin.status).toBe(403);
     expect(crossOrigin.headers.get("x-middleware-next")).toBeNull();
   });
@@ -192,12 +211,14 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "same-origin sign-in",
     );
+
     const crossOrigin = await proxy(
       onRequest("/api/auth/sign-in", {
         method: "POST",
         headers: { origin: "https://evil.test" },
       }),
     );
+
     expect(crossOrigin.status).toBe(403);
     expect(crossOrigin.headers.get("x-middleware-next")).toBeNull();
     expect(state.rpcCalls).toEqual([]);
@@ -224,6 +245,7 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       await proxy(onRequest("/login", { host: " OPS.test\t" })),
       "spelled host",
     );
+    expect(state.lookups).toBe(0);
   });
 
   it.each([
@@ -254,6 +276,7 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       `${method} ${path}`,
     );
+    expect(state.lookups).toBe(0);
   });
 
   it("refuses an x-forwarded-host that names another host, and an unlisted host (guards)", async () => {
@@ -263,9 +286,11 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "forwarded elsewhere",
     );
+
     const unlisted = await proxy(
       onRequest("/login", { host: "unlisted.test" }),
     );
+
     expect(unlisted.status).toBe(404);
     expect(unlisted.headers.get("cache-control")).toBe("no-store");
     expect(state.getUserCalls).toBe(0);
@@ -286,16 +311,21 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
 
   it("refuses a stamp that names an organization's origin, with no lookup (N5 part 2, AL-2671)", async () => {
     const origin = "https://a.test";
+
+    assert.isDefined(process.env.FRONT_STAMP_KEY);
+
     const stamp = await signFrontStamp(
       origin,
       "/admin",
-      process.env.FRONT_STAMP_KEY!,
+      process.env.FRONT_STAMP_KEY,
     );
+
     const response = await proxy(
       onRequest("/login", {
         headers: { "x-asym-front-origin": origin, "x-asym-front-stamp": stamp },
       }),
     );
+
     expect(state.lookups).toBe(0);
     expect(response.status).toBe(404);
   });
@@ -323,9 +353,9 @@ describe.each([
       state.user = { id: USER };
       const response = await proxy(offRequest("/login?next=%2Fdonors"));
       expect(response.status).toBe(307);
-      expect(new URL(response.headers.get("location")!).pathname).toBe(
-        "/donors",
-      );
+      const location = response.headers.get("location");
+      assert.isNotNull(location);
+      expect(new URL(location).pathname).toBe("/donors");
     });
 
     it.each(["/forgot-password", "/register"])(

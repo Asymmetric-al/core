@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  receiptDeliveryLabel,
+} from "@asym/api/admin/contribution-shared";
 import { useCopiedLinkHref } from "@asym/auth/tenant-navigation";
 import { withAppBasePath } from "@asym/database/document-reload";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -39,6 +42,7 @@ import {
   effectiveContributionStatus,
   matchesContributionSearch,
 } from "./hub-model";
+import type { ContributionSearchQuery } from "./hub-model";
 import {
   getHubPaymentStatusFacetValues,
   getHubSharedFilterFacetValue,
@@ -46,6 +50,8 @@ import {
   matchesHubPaymentStatusSelection,
   matchesHubSharedFilterSelection,
 } from "./shared-filters";
+import type { HubFilterSelectionValue } from "./shared-filters";
+import { hasClipboardWriteText, runDetached } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
@@ -102,14 +108,21 @@ const DEFAULT_HIDDEN_COLUMN_IDS: ReadonlySet<string> = new Set(
   CONTRIBUTION_DEFAULT_HIDDEN_COLUMNS,
 );
 
+function sumDefaultContributionColumnsWidth(): number {
+  let total = 0;
+
+  for (const [id, size] of Object.entries(CONTRIBUTION_COLUMN_SIZES)) {
+    if (!DEFAULT_HIDDEN_COLUMN_IDS.has(id)) {
+      total += size;
+    }
+  }
+
+  return total;
+}
+
 /** Width of every column the grid shows by default, Fund included. */
-export const CONTRIBUTION_DEFAULT_COLUMNS_WIDTH = Object.entries(
-  CONTRIBUTION_COLUMN_SIZES,
-).reduce(
-  (total, [id, size]) =>
-    DEFAULT_HIDDEN_COLUMN_IDS.has(id) ? total : total + size,
-  0,
-);
+export const CONTRIBUTION_DEFAULT_COLUMNS_WIDTH =
+  sumDefaultContributionColumnsWidth();
 
 /**
  * Columns that stay in view while the grid scrolls sideways: the row
@@ -130,10 +143,15 @@ const PINNABLE_COLUMN_IDS: ReadonlySet<string> = new Set([
 export function getVisibleContributionColumnsWidth(
   visibility: Readonly<Record<string, boolean>>,
 ): number {
-  return Object.entries(CONTRIBUTION_COLUMN_SIZES).reduce(
-    (total, [id, size]) => (visibility[id] === false ? total : total + size),
-    0,
-  );
+  let total = 0;
+
+  for (const [id, size] of Object.entries(CONTRIBUTION_COLUMN_SIZES)) {
+    if (visibility[id] !== false) {
+      total += size;
+    }
+  }
+
+  return total;
 }
 
 export function ContributionDonorAvatar({
@@ -142,6 +160,7 @@ export function ContributionDonorAvatar({
   contribution: Contribution;
 }) {
   const label = contributionDonorLabel(contribution);
+
   return (
     // Decorative: the donor name sits beside it, so screen readers skip the
     // initials instead of announcing them before the name.
@@ -158,6 +177,7 @@ export function ContributionDonorAvatar({
 
 export function useContributionDateLabel(value: string) {
   const { formatDate } = useLocaleFormat();
+
   return formatDate(value, {
     month: "short",
     day: "numeric",
@@ -167,6 +187,7 @@ export function useContributionDateLabel(value: string) {
 
 function ContributionDateCell({ value }: { value: string }) {
   const label = useContributionDateLabel(value);
+
   return (
     <span className="text-sm whitespace-nowrap text-foreground">{label}</span>
   );
@@ -189,16 +210,27 @@ function SecondaryText({ children }: { children: ReactNode }) {
 }
 
 function copyToClipboard(value: string, copiedMessage: string) {
+  const clipboard =
+    typeof navigator === "undefined" ? undefined : navigator.clipboard;
+
   // Without a clipboard (an insecure page, an old browser) the copy never
   // happens: say so rather than doing nothing.
-  if (!navigator.clipboard) {
+  if (!hasClipboardWriteText(clipboard)) {
     toast.error("Could not copy to clipboard");
+
     return;
   }
-  void navigator.clipboard.writeText(value).then(
-    () => toast.success(copiedMessage),
-    () => toast.error("Could not copy to clipboard"),
-  );
+
+  const copy = async () => {
+    try {
+      await clipboard.writeText(value);
+      toast.success(copiedMessage);
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  };
+
+  runDetached(copy());
 }
 
 export function contributionCopyUrl(
@@ -217,11 +249,14 @@ function ContributionRowActions({
 }) {
   const donorLabel = contributionDonorLabel(contribution);
   const copiedLinkHref = useCopiedLinkHref();
+
   const amountLabel = formatSharedContributionAmount(
     contribution.shared.amountCents,
     contribution.shared.currencyCode,
   );
+
   const dateLabel = useContributionDateLabel(contribution.date);
+
   // Only a processor reference is a transaction ID; a gift without its own
   // is shared through its link, never by printing the internal id.
   const processorId =
@@ -317,6 +352,19 @@ const DEFAULT_DONOR_CELL_LAYOUT: ContributionDonorCellLayout = {
   fundInDonorLine: false,
 };
 
+type SelectedFilterValue = readonly string[] | string | null | undefined;
+
+function matchesSelectedValue(
+  value: string,
+  filterValue: SelectedFilterValue,
+): boolean {
+  if (!Array.isArray(filterValue) || filterValue.length === 0) {
+    return true;
+  }
+
+  return filterValue.includes(value);
+}
+
 export function getContributionColumns({
   onViewContribution,
   donorCellLayout = DEFAULT_DONOR_CELL_LAYOUT,
@@ -344,6 +392,7 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => {
         const contribution = row.original;
+
         return (
           <DataGridRowPrimary
             className="w-full"
@@ -366,7 +415,7 @@ export function getContributionColumns({
           </DataGridRowPrimary>
         );
       },
-      filterFn: (row, _columnId, filterValue) =>
+      filterFn: (row, _columnId, filterValue: ContributionSearchQuery) =>
         matchesContributionSearch(row.original, filterValue),
       enableSorting: false,
       enableHiding: false,
@@ -441,7 +490,7 @@ export function getContributionColumns({
       // Shared-vocabulary selections (completed/pending/failed/refunded) must
       // match the shared evaluator (issue #274); Hub-only "processing" stays a
       // grid-status extension.
-      filterFn: (row, _columnId, filterValue) =>
+      filterFn: (row, _columnId, filterValue: HubFilterSelectionValue) =>
         matchesHubPaymentStatusSelection(row.original, filterValue),
       // Faceting counts by the same values the filter matches (not the grid
       // status accessor), so the chip popover counts agree with the filtered
@@ -458,8 +507,8 @@ export function getContributionColumns({
       cell: ({ row }) => (
         <span className="text-sm text-foreground">{row.original.type}</span>
       ),
-      filterFn: (row, columnId, filterValue) =>
-        matchesSelectedValue(row.getValue(columnId), filterValue),
+      filterFn: (row, _columnId, filterValue: SelectedFilterValue) =>
+        matchesSelectedValue(row.original.type, filterValue),
       enableSorting: false,
       size: CONTRIBUTION_COLUMN_SIZES.type,
       meta: { headerTitle: "Type", skeleton: textSkeleton },
@@ -472,6 +521,7 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => {
         const designation = row.original.shared.designationSummary;
+
         // `fundCode` carries the fund's UUID in live data, so the secondary
         // line names the supported missionary instead of an internal id.
         return (
@@ -515,8 +565,8 @@ export function getContributionColumns({
           {formatPaymentMethod(row.original.paymentMethod)}
         </span>
       ),
-      filterFn: (row, columnId, filterValue) =>
-        matchesSelectedValue(row.getValue(columnId), filterValue),
+      filterFn: (row, _columnId, filterValue: SelectedFilterValue) =>
+        matchesSelectedValue(row.original.paymentMethod, filterValue),
       size: CONTRIBUTION_COLUMN_SIZES.paymentMethod,
       meta: { headerTitle: "Payment method", skeleton: textSkeleton },
     },
@@ -528,8 +578,8 @@ export function getContributionColumns({
       cell: ({ row }) => (
         <span className="text-sm text-foreground">{row.original.source}</span>
       ),
-      filterFn: (row, columnId, filterValue) =>
-        matchesSelectedValue(row.getValue(columnId), filterValue),
+      filterFn: (row, _columnId, filterValue: SelectedFilterValue) =>
+        matchesSelectedValue(row.original.source, filterValue),
       size: CONTRIBUTION_COLUMN_SIZES.source,
       meta: { headerTitle: "Source", skeleton: textSkeleton },
     },
@@ -540,7 +590,14 @@ export function getContributionColumns({
         <DataGridColumnHeader column={column} title="Receipt" />
       ),
       cell: ({ row }) => (
-        <ContributionReceiptStatus status={row.original.shared.receiptStatus} />
+        <ContributionReceiptStatus
+          status={row.original.shared.receiptStatus}
+          label={
+            row.original.receiptState
+              ? receiptDeliveryLabel(row.original.receiptState)
+              : undefined
+          }
+        />
       ),
       enableSorting: false,
       size: CONTRIBUTION_COLUMN_SIZES.receiptStatus,
@@ -571,13 +628,13 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => (
         <div className="text-right text-sm whitespace-nowrap tabular-nums">
-          {row.original.amountNet != null ? (
+          {row.original.amountNet === null ? (
+            <span className="text-muted-foreground">Unavailable</span>
+          ) : (
             formatSharedContributionAmount(
               row.original.amountNet,
               row.original.shared.currencyCode,
             )
-          ) : (
-            <span className="text-muted-foreground">Unavailable</span>
           )}
         </div>
       ),
@@ -650,11 +707,12 @@ export function getContributionColumns({
         header: chip.label,
         enableHiding: false,
         enableSorting: false,
-        filterFn: (row, _columnId, filterValue) =>
+        filterFn: (row, _columnId, filterValue: HubFilterSelectionValue) =>
           matchesHubSharedFilterSelection(row.original, chip.id, filterValue),
       }),
     ),
   ];
+
   // Only the pinned set offers pin controls; every other header keeps its
   // plain sort toggle when the grid scrolls sideways.
   return columns.map((column) =>
@@ -662,11 +720,4 @@ export function getContributionColumns({
       ? column
       : { ...column, enablePinning: false },
   );
-}
-
-function matchesSelectedValue(value: unknown, filterValue: unknown): boolean {
-  if (!Array.isArray(filterValue) || filterValue.length === 0) {
-    return true;
-  }
-  return filterValue.includes(value);
 }

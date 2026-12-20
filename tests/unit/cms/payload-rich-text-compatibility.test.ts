@@ -6,23 +6,33 @@ import {
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { z } from "../../../apps/admin/node_modules/zod/index.js";
 
+import { isString } from "../../../apps/admin/lib/value-guards";
+
+import type { FlattenedBlock } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import type { CmsRichTextDocument } from "../../../apps/admin/src/cms/create-from-template-payload-shapes";
-import type { FlattenedField } from "payload";
 
 type PayloadConfig = Awaited<
   (typeof import("../../../apps/admin/payload.config"))["default"]
 >;
+
 let config: PayloadConfig;
-let entityDefinitions: ReturnType<
-  typeof configToJSONSchema
->["jsonSchema"]["$defs"];
+
+const schemaDefinitions = z.record(
+  z.string(),
+  z.record(z.string(), z.unknown()),
+);
+
+let entityDefinitions: z.infer<typeof schemaDefinitions>;
 
 beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
   config = await (await import("../../../apps/admin/payload.config")).default;
-  entityDefinitions = configToJSONSchema(config).jsonSchema.$defs;
+
+  entityDefinitions = schemaDefinitions.parse(
+    configToJSONSchema(config).jsonSchema.$defs,
+  );
 }, 30_000);
 
 afterAll(() => vi.unstubAllEnvs());
@@ -53,24 +63,40 @@ const sites = [
   { slug: "pages", field: "layout" },
 ];
 
+function richTextBody(blocks: readonly (FlattenedBlock | string)[]) {
+  let richText: FlattenedBlock | undefined;
+
+  for (const block of blocks) {
+    if (!isString(block) && block.slug === "rich-text") {
+      richText = block;
+      break;
+    }
+  }
+
+  return richText?.flattenedFields.find((entry) => entry.name === "body");
+}
+
 function documentSchema(
   slug: string,
   name: string,
   variant: "input" | "output",
 ) {
   const collection = config.collections.find((entry) => entry.slug === slug);
-  let field: FlattenedField | undefined = collection?.flattenedFields.find(
-    (entry) => entry.name === name,
-  );
+
+  let field = collection?.flattenedFields.find((entry) => entry.name === name);
+
   if (field?.type === "blocks") {
-    field = field.blocks
-      .find((block) => block.slug === "rich-text")
-      ?.flattenedFields.find((entry) => entry.name === "body");
+    field = richTextBody(field.blocks);
   }
-  if (!field || field.type !== "richText") {
+
+  if (field?.type !== "richText") {
     throw new Error(`Missing rich-text field: ${slug}.${name}`);
   }
-  const definitions = new Map();
+
+  const definitions: Parameters<
+    typeof fieldsToJSONSchema
+  >[0]["interfaceNameDefinitions"] = new Map();
+
   const { properties } = fieldsToJSONSchema({
     config,
     fields: [field],
@@ -79,6 +105,7 @@ function documentSchema(
     typeStringDefinitions: new Set(),
     variant,
   });
+
   return z.fromJSONSchema({
     ...properties[field.name],
     $defs: { ...entityDefinitions, ...Object.fromEntries(definitions) },

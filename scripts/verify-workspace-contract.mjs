@@ -1,13 +1,14 @@
-import fs from "fs/promises";
+import fs from "node:fs/promises";
 import path from "node:path";
 
 import { globSync } from "glob";
 import ts from "typescript";
 
-const rootPkg = JSON.parse(await fs.readFile("package.json", "utf8"));
+const rootPkg = JSON.parse(await fs.readFile("package.json", "utf-8"));
 const requiredGlobs = ["apps/*", "packages/*", "packages/env", "tooling/*"];
 const globs = Array.isArray(rootPkg.workspaces) ? rootPkg.workspaces : [];
 const violations = [];
+
 const allowedVendoredAsymPackages = new Map([
   ["@asym/docraptor-client", "asym-docraptor-client"],
   ["@asym/pdf-editor", "asym-pdf-editor"],
@@ -40,6 +41,7 @@ function getExportedConstNames(content, filePath) {
     true,
     getScriptKind(filePath),
   );
+
   const exportedConstNames = [];
 
   for (const statement of sourceFile.statements) {
@@ -57,6 +59,7 @@ function getExportedConstNames(content, filePath) {
 
     const isConstDeclaration =
       (statement.declarationList.flags & ts.NodeFlags.Const) !== 0;
+
     if (!isConstDeclaration) {
       continue;
     }
@@ -71,6 +74,33 @@ function getExportedConstNames(content, filePath) {
   return exportedConstNames;
 }
 
+function isAllowedVendoredAsymDependency(name, version, pkgPath) {
+  const expectedPackageDirectory = allowedVendoredAsymPackages.get(name);
+
+  if (!expectedPackageDirectory || typeof version !== "string") {
+    return false;
+  }
+
+  const filePrefix = "file:";
+
+  if (!version.startsWith(filePrefix)) {
+    return false;
+  }
+
+  const filePath = version.slice(filePrefix.length).replaceAll("\\", "/");
+  const archiveName = path.basename(filePath);
+
+  const versionedArchive = new RegExp(
+    `^${expectedPackageDirectory}-\\d+\\.\\d+\\.\\d+\\.tgz$`,
+  );
+
+  return (
+    versionedArchive.test(archiveName) &&
+    path.resolve(path.dirname(pkgPath), filePath) ===
+      path.resolve("vendor/react-pdf-packages", archiveName)
+  );
+}
+
 function verifyAsymDeps(pkg, pkgPath) {
   for (const [depType, deps] of Object.entries({
     dependencies: pkg.dependencies,
@@ -80,6 +110,7 @@ function verifyAsymDeps(pkg, pkgPath) {
     if (!deps) {
       continue;
     }
+
     for (const [name, version] of Object.entries(deps)) {
       if (
         name.startsWith("@asym/") &&
@@ -94,30 +125,6 @@ function verifyAsymDeps(pkg, pkgPath) {
   }
 }
 
-function isAllowedVendoredAsymDependency(name, version, pkgPath) {
-  const expectedPackageDirectory = allowedVendoredAsymPackages.get(name);
-  if (!expectedPackageDirectory || typeof version !== "string") {
-    return false;
-  }
-
-  const filePrefix = "file:";
-  if (!version.startsWith(filePrefix)) {
-    return false;
-  }
-
-  const filePath = version.slice(filePrefix.length).replaceAll("\\", "/");
-  const archiveName = path.basename(filePath);
-  const versionedArchive = new RegExp(
-    `^${expectedPackageDirectory}-\\d+\\.\\d+\\.\\d+\\.tgz$`,
-  );
-
-  return (
-    versionedArchive.test(archiveName) &&
-    path.resolve(path.dirname(pkgPath), filePath) ===
-      path.resolve("vendor/react-pdf-packages", archiveName)
-  );
-}
-
 const missingGlobs = requiredGlobs.filter((g) => !globs.includes(g));
 
 if (!Array.isArray(rootPkg.workspaces)) {
@@ -129,8 +136,6 @@ if (!Array.isArray(rootPkg.workspaces)) {
 if (missingGlobs.length) {
   violations.push(
     `package.json:workspaces must contain required entries: ${JSON.stringify(requiredGlobs)}`,
-  );
-  violations.push(
     `package.json:workspaces missing required globs: ${missingGlobs.join(", ")}`,
   );
 }
@@ -139,6 +144,7 @@ verifyAsymDeps(rootPkg, "package.json");
 
 for (const requiredGlob of requiredGlobs.filter((g) => g.includes("*"))) {
   const pkgPaths = globSync(`${requiredGlob}/package.json`);
+
   if (pkgPaths.length === 0) {
     violations.push(
       `workspace '${requiredGlob}' has no packages; expected at least one package.json matching '${requiredGlob}/package.json'`,
@@ -148,6 +154,7 @@ for (const requiredGlob of requiredGlobs.filter((g) => g.includes("*"))) {
 
 for (const requiredPath of requiredGlobs.filter((g) => !g.includes("*"))) {
   const pkgPath = `${requiredPath}/package.json`;
+
   try {
     await fs.access(pkgPath);
   } catch {
@@ -159,11 +166,14 @@ for (const requiredPath of requiredGlobs.filter((g) => !g.includes("*"))) {
 
 for (const g of globs) {
   const pkgPaths = globSync(`${g}/package.json`);
+
   for (const pkgPath of pkgPaths) {
-    const pkg = JSON.parse(await fs.readFile(pkgPath, "utf8"));
+    const pkg = JSON.parse(await fs.readFile(pkgPath, "utf-8"));
+
     if (!pkg.name?.startsWith("@asym/")) {
       violations.push(`${pkgPath}:1: invalid name '${pkg.name || "missing"}'`);
     }
+
     verifyAsymDeps(pkg, pkgPath);
   }
 }
@@ -177,8 +187,10 @@ const disallowedRouteSegmentConfigKeys = [
   "preferredRegion",
   "maxDuration",
 ];
+
 // App Router roots: `app/` (product apps) or `src/app/` (apps/factory-console).
 const appRouterRoots = "apps/*/{app,src/app}";
+
 const appSegmentConfigFilePaths = [
   ...new Set(
     globSync(
@@ -186,6 +198,7 @@ const appSegmentConfigFilePaths = [
     ),
   ),
 ];
+
 const runtimeMapPath = "docs/guides/architecture/runtime-map.md";
 
 function getRuntimeMapRouteEntries(runtimeMap) {
@@ -205,19 +218,20 @@ function getRuntimeMapRouteEntries(runtimeMap) {
 
 function getCurrentApiRouteEntries() {
   return [...new Set(globSync(`${appRouterRoots}/api/**/route.{ts,tsx}`))]
-    .map((filePath) => filePath.replace(/\\/g, "/"))
+    .map((filePath) => filePath.replaceAll("\\", "/"))
     .sort()
     .map((normalized) => {
       const [, app, route] =
         /^apps\/([^/]+)\/(?:src\/)?app\/(api\/.*)\/route\.tsx?$/.exec(
           normalized,
         );
+
       return `${app}: /${route}`;
     });
 }
 
 for (const filePath of appSegmentConfigFilePaths) {
-  const content = await fs.readFile(filePath, "utf8");
+  const content = await fs.readFile(filePath, "utf-8");
   const exportedConstNames = new Set(getExportedConstNames(content, filePath));
 
   for (const key of disallowedRouteSegmentConfigKeys) {
@@ -230,9 +244,10 @@ for (const filePath of appSegmentConfigFilePaths) {
 }
 
 try {
-  const runtimeMap = await fs.readFile(runtimeMapPath, "utf8");
+  const runtimeMap = await fs.readFile(runtimeMapPath, "utf-8");
   const runtimeMapEntries = getRuntimeMapRouteEntries(runtimeMap);
   const currentApiRoutes = getCurrentApiRouteEntries();
+
   for (const route of currentApiRoutes) {
     if (!runtimeMapEntries.has(route)) {
       violations.push(
@@ -251,7 +266,8 @@ const disallowedPrivateCaptureRoutePaths = [
 ];
 
 for (const filePath of disallowedPrivateCaptureRoutePaths) {
-  const normalized = filePath.replace(/\\/g, "/");
+  const normalized = filePath.replaceAll("\\", "/");
+
   if (normalized.includes("/__boneyard__/")) {
     violations.push(
       `${filePath}: private capture routes are not routable in Next.js App Router; move this page to a public segment like app/boneyard/...`,
@@ -263,4 +279,5 @@ if (violations.length) {
   console.error(violations.join("\n"));
   process.exit(1);
 }
+
 console.log("Workspace contract verified.");

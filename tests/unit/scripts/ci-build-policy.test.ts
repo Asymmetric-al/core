@@ -7,9 +7,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import {
@@ -35,9 +36,8 @@ import {
   needsList,
   renderStepText,
   scenarioContext,
-  type EventScenario,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
 
 describe("development compilation policy", () => {
   const development = { event: "pull_request", baseBranch: "develop" };
@@ -181,13 +181,16 @@ describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)
   // in plain --name-only output; the lists must keep the real names.
   it("returns paths git would quote exactly as they are named", () => {
-    const root = mkdtempSync(join(tmpdir(), "changed-files-"));
+    const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
+
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, stdio: "ignore" });
+
     const write = (file: string, text: string) => {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), text);
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
     };
+
     try {
       git("init", "-q", "-b", "develop");
       git("config", "user.email", "test@example.invalid");
@@ -225,7 +228,8 @@ describe("changed-file reading", () => {
   });
 
   it("reports an unknown change set when the base is missing", () => {
-    const root = mkdtempSync(join(tmpdir(), "changed-files-"));
+    const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
+
     try {
       execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
       expect(readCompilationChanges({ base: "develop", cwd: root })).toBeNull();
@@ -357,21 +361,32 @@ describe("operator Console compilation policy", () => {
       "admin",
       "factory-console",
     ]);
-    for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"])
-      expect(() => parseBuildSelection(invalid)).toThrow(
-        "Invalid compilation app selection",
-      );
+
+    for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"]) {
+      expect(() => {
+        parseBuildSelection(invalid);
+      }).toThrow("Invalid compilation app selection");
+    }
   });
 
   it("gives every compilation target a root build script and a ci-build entry", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const packageJsonSchema = z.object({
+      scripts: z.record(z.string(), z.string()),
+    });
+
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
     expect(NEXT_APPS.map((app: { id: string }) => app.id)).toEqual(
       COMPILATION_APPS,
     );
-    for (const app of COMPILATION_APPS)
+
+    for (const app of COMPILATION_APPS) {
       expect(scripts[`build:${app}`]).toBe(
         `node scripts/verify/ci-build.mjs --app ${app}`,
       );
+    }
   });
 });
 
@@ -410,15 +425,24 @@ describe("required CI gate", () => {
   it.each(["", "invalid", "TRUE", "FALSE"])(
     "the executed gate rejects invalid requested output %j with otherwise successful needs",
     (requested) => {
-      const job = loadWorkflowJobs(".github/workflows/ci.yml")["ci-gate"]!;
+      const job = loadWorkflowJobs(".github/workflows/ci.yml")["ci-gate"];
+      assert.isDefined(job, "missing job ci-gate");
+
+      const nonForkScenario = EVENT_SCENARIOS.find(
+        (scenario) => !scenario.fork,
+      );
+
+      assert.isDefined(nonForkScenario, "missing non-fork event scenario");
+
       const execution = executeGateJob(
         job,
         {
           results: buildNeedResultsForGateJob(job),
           outputs: { "compilation-plan": { requested } },
         },
-        EVENT_SCENARIOS.find((scenario) => !scenario.fork)!,
+        nonForkScenario,
       );
+
       expect(execution.jobRan).toBe(true);
       expect(execution.status).not.toBe(0);
     },
@@ -435,6 +459,7 @@ describe("required CI gate", () => {
         },
       },
     );
+
     expect(execution.status).toBe(1);
   });
 
@@ -540,56 +565,96 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
   });
 });
 
+/**
+ * Model the whole gate job (job if, step if, continue-on-error, real shell)
+ * for each event and return the job's workflow-level status per event.
+ */
+function runGate(
+  job: WorkflowJob,
+  script: string,
+  overrides: Record<string, string>,
+  scenarios: readonly EventScenario[],
+): number[] {
+  const results = buildNeedResultsForGateJob(job, overrides);
+  // Every expression must be rendered, so a bash "bad substitution"
+  // can never masquerade as the gate rejecting a result.
+  expect(renderStepText(script, { results })).not.toContain("${{");
+
+  return scenarios.map((scenario) => {
+    const execution = executeGateJob(job, { results }, scenario);
+    expect(execution.jobRan, `${scenario.label}: gate job ran`).toBe(true);
+
+    return execution.status;
+  });
+}
+
 describe("ci-integration hosted gates require success from each heavy need (#2158 criterion 12)", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
+
   const GATES = {
     "e2e-smoke-gate": SMOKE_GATE_NEEDS,
     "integration-gate": ["migrate", "smoke", "e2e-smoke-gate"],
   } as const;
 
-  for (const [gateId, heavyNeeds] of Object.entries(GATES)) {
-    describe(gateId, () => {
-      const job = jobs[gateId];
-      const script = (): string => {
-        const step = findPrimaryShellGateStep(job);
-        expect(step?.run, `${gateId} gate step`).toBeTruthy();
-        return step!.run!;
-      };
-      const run = (overrides: Record<string, string>) =>
-        runGate(job, script(), overrides, EVENT_SCENARIOS);
+  describe.each(Object.entries(GATES))("%s", (gateId, heavyNeeds) => {
+    const job = jobs[gateId];
 
-      it("runs under if: always() and needs exactly its heavy jobs", () => {
-        expect(job, `missing job ${gateId}`).toBeDefined();
-        expect(isAlwaysExpression(ifExpression(job))).toBe(true);
-        expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
-      });
+    const script = (): string => {
+      assert.isDefined(job, `missing job ${gateId}`);
+      const step = findPrimaryShellGateStep(job);
+      expect(step?.run, `${gateId} gate step`).toBeTruthy();
+      assert.isDefined(step?.run, `${gateId} gate step`);
 
-      it("passes when every need succeeded, for every modeled event", () => {
-        expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
-      });
+      return step.run;
+    };
 
-      for (const need of heavyNeeds) {
-        it.each(NON_SUCCESS_RESULTS)(
-          `rejects ${need} %s for every modeled event`,
-          (result) => {
-            expect(run({ [need]: result })).not.toContain(0);
-          },
-        );
-      }
+    const run = (overrides: Record<string, string>) => {
+      assert.isDefined(job, `missing job ${gateId}`);
 
-      it("rejects when every heavy need was skipped (fork-PR shape)", () => {
-        expect(
-          run(Object.fromEntries(heavyNeeds.map((need) => [need, "skipped"]))),
-        ).not.toContain(0);
-      });
+      return runGate(job, script(), overrides, EVENT_SCENARIOS);
+    };
+
+    it("runs under if: always() and needs exactly its heavy jobs", () => {
+      expect(job, `missing job ${gateId}`).toBeDefined();
+      assert.isDefined(job, `missing job ${gateId}`);
+      expect(isAlwaysExpression(ifExpression(job))).toBe(true);
+      expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
     });
-  }
+
+    it("passes when every need succeeded, for every modeled event", () => {
+      expect(run({})).toEqual(EVENT_SCENARIOS.map(() => 0));
+    });
+
+    describe.each(heavyNeeds)("%s", (need) => {
+      it.each(NON_SUCCESS_RESULTS)(
+        `rejects ${need} %s for every modeled event`,
+        (result) => {
+          expect(run({ [need]: result })).not.toContain(0);
+        },
+      );
+    });
+
+    it("rejects when every heavy need was skipped (fork-PR shape)", () => {
+      expect(
+        run(Object.fromEntries(heavyNeeds.map((need) => [need, "skipped"]))),
+      ).not.toContain(0);
+    });
+  });
 });
 
 describe("ci-integration e2e-gate requires success from test-e2e and instant-nav on production", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
-  const job = jobs["e2e-gate"]!;
+  const e2eGate = jobs["e2e-gate"];
+
+  if (!e2eGate) {
+    throw new Error(
+      "Missing e2e-gate job in .github/workflows/ci-integration.yml",
+    );
+  }
+
+  const job = e2eGate;
   const heavyNeeds = ["test-e2e", "instant-nav"] as const;
+
   const productionEvents = EVENT_SCENARIOS.filter((scenario) =>
     evaluateIfCondition(
       ifExpression(job),
@@ -599,10 +664,13 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
       }),
     ),
   );
+
   const run = (overrides: Record<string, string>) => {
     const step = findPrimaryShellGateStep(job);
     expect(step?.run, "e2e-gate gate step").toBeTruthy();
-    return runGate(job, step!.run!, overrides, productionEvents);
+    assert.isDefined(step?.run, "e2e-gate gate step");
+
+    return runGate(job, step.run, overrides, productionEvents);
   };
 
   it("runs under always() for exactly the production pull_request and push events", () => {
@@ -620,30 +688,9 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
     expect(run({})).toEqual(productionEvents.map(() => 0));
   });
 
-  for (const need of heavyNeeds) {
+  describe.each(heavyNeeds)("%s", (need) => {
     it.each(NON_SUCCESS_RESULTS)(`rejects ${need} %s`, (result) => {
       expect(run({ [need]: result })).not.toContain(0);
     });
-  }
-});
-
-/**
- * Model the whole gate job (job if, step if, continue-on-error, real shell)
- * for each event and return the job's workflow-level status per event.
- */
-function runGate(
-  job: WorkflowJob,
-  script: string,
-  overrides: Record<string, string>,
-  scenarios: readonly EventScenario[],
-): number[] {
-  const results = buildNeedResultsForGateJob(job, overrides);
-  // Every expression must be rendered, so a bash "bad substitution"
-  // can never masquerade as the gate rejecting a result.
-  expect(renderStepText(script, { results })).not.toContain("${{");
-  return scenarios.map((scenario) => {
-    const execution = executeGateJob(job, { results }, scenario);
-    expect(execution.jobRan, `${scenario.label}: gate job ran`).toBe(true);
-    return execution.status;
   });
-}
+});

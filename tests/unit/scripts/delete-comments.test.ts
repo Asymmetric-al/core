@@ -1,9 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,29 +26,38 @@ function repository(files: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), "delete-comments-"));
   repositories.push(root);
   execFileSync("git", ["init", "--quiet"], { cwd: root });
+
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
+
   execFileSync("git", ["-c", "core.autocrlf=false", "add", "--all"], {
     cwd: root,
   });
+
   return root;
 }
 
 async function run(root: string, ...args: string[]) {
   const output: string[] = [];
+
   const status = await runDeleteComments({
     root,
     args,
-    log: (line: string) => output.push(line),
-    error: (line: string) => output.push(line),
+    log: (line: string) => {
+      output.push(line);
+    },
+    error: (line: string) => {
+      output.push(line);
+    },
   });
+
   return { status, output: output.join("\n") };
 }
 
 const read = (root: string, file: string) =>
-  readFileSync(path.join(root, file), "utf8");
+  readFileSync(path.join(root, file), "utf-8");
 
 afterEach(() => {
   for (const root of repositories.splice(0)) {
@@ -78,10 +89,31 @@ describe("stripComments", () => {
 
   it("keeps machine-read comments", () => {
     const text =
-      "// eslint-disable-next-line no-console -- TODO(AL-1): use the logger\nconsole.log(1);\n// prettier-ignore\nexport const m = [1,0];\n";
+      "// oxlint-disable-next-line no-console -- TODO(AL-1): use the logger\nconsole.log(1);\n// prettier-ignore\nexport const m = [1,0];\n";
+
     expect(stripComments(text, "packages/api/src/a.ts")).toEqual({
       removed: 0,
       text,
+    });
+
+    const uiText =
+      "// eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): dynamic layer\nexport const x = 1;\n";
+
+    expect(stripComments(uiText, "apps/admin/src/a.tsx")).toEqual({
+      removed: 0,
+      text: uiText,
+    });
+  });
+
+  it("removes unread ESLint directives outside the UI bridge", () => {
+    expect(
+      stripComments(
+        "// eslint-disable-next-line no-console -- TODO(AL-1): dead directive\nconsole.log(1);\n",
+        "packages/api/src/a.ts",
+      ),
+    ).toEqual({
+      removed: 1,
+      text: "console.log(1);\n",
     });
   });
 
@@ -118,12 +150,14 @@ describe("stripComments", () => {
   it("keeps a JSDoc modifier that TypeScript reads in a JavaScript file", () => {
     const text =
       "export class A {\n  /** @readonly */\n  name = 1;\n  /** @arg {string} value */\n  set(value) {}\n}\n";
+
     expect(stripComments(text, "scripts/a.mjs")).toEqual({ removed: 0, text });
   });
 
   it("leaves text that only looks like a comment", () => {
     const text =
       'export const url = "https://example.org/a"; export const re = /\\/\\*/;\n';
+
     expect(stripComments(text, "packages/api/src/a.ts")).toEqual({
       removed: 0,
       text,
@@ -279,6 +313,7 @@ describe("the delete-comments command", () => {
 
   it("names a file it cannot parse and still strips the others", async () => {
     const broken = "// note\nexport const = ;\n";
+
     const root = repository({
       "packages/api/src/a.ts": broken,
       "packages/api/src/b.ts": "// gone\nexport const b = 2;\n",
@@ -289,6 +324,71 @@ describe("the delete-comments command", () => {
     expect(result.output).toContain("packages/api/src/a.ts");
     expect(read(root, "packages/api/src/a.ts")).toBe(broken);
     expect(read(root, "packages/api/src/b.ts")).toBe("export const b = 2;\n");
+  });
+
+  it("names a file the formatter cannot parse and still strips the files after it, on every run", async () => {
+    const unformattable = "// note\nexport const a: number = 1;\n";
+
+    const root = repository({
+      "scripts/a.mjs": unformattable,
+      "scripts/b.mjs": "// gone\nexport const b = 2;\n",
+    });
+
+    const first = await run(root, "strip", "scripts");
+    expect(first.status).toBe(1);
+    expect(first.output).toContain("removed 1 comments from 1 file(s).");
+    expect(first.output).toContain("scripts/a.mjs");
+    expect(read(root, "scripts/a.mjs")).toBe(unformattable);
+    expect(read(root, "scripts/b.mjs")).toBe("export const b = 2;\n");
+
+    const second = await run(root, "strip", "scripts");
+    expect(second.status).toBe(1);
+    expect(second.output).toContain("removed 0 comments from 0 file(s).");
+    expect(second.output).toContain("scripts/a.mjs");
+  });
+
+  it("stops with exit code 2, and writes nothing, when the formatter cannot run", () => {
+    const source = "// note\nexport const a = 1;\n";
+    const root = repository({ "scripts/probe.mjs": source });
+
+    for (const file of [
+      "scripts/delete-comments.mjs",
+      "scripts/lib/format-source.mts",
+      "scripts/lib/format-options.mts",
+      "scripts/lib/invoked-directly.mjs",
+      "scripts/lib/source-comments.mjs",
+      "tooling/eslint-config/no-comments.mjs",
+      "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+      "tooling/eslint-config/ui-workspaces.mjs",
+    ]) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      copyFileSync(file, path.join(root, file));
+    }
+
+    writeFileSync(
+      path.join(root, "oxfmt.config.mts"),
+      'export default { ignorePatterns: ["vendor/**"] };\n',
+    );
+    mkdirSync(path.join(root, "node_modules/@typescript-eslint"), {
+      recursive: true,
+    });
+    symlinkSync(
+      path.resolve("node_modules/@typescript-eslint/parser"),
+      path.join(root, "node_modules/@typescript-eslint/parser"),
+      "junction",
+    );
+
+    const stopped = spawnSync(
+      process.execPath,
+      ["scripts/delete-comments.mjs", "strip", "scripts/probe.mjs"],
+      { cwd: root, encoding: "utf-8", shell: false },
+    );
+
+    expect(stopped.stderr).toContain(
+      "delete-comments: Oxfmt failed for scripts/probe.mjs",
+    );
+    expect(stopped.status).toBe(2);
+    expect(read(root, "scripts/probe.mjs")).toBe(source);
   });
 
   it("refuses a path that matches no source file", async () => {

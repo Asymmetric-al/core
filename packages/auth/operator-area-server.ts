@@ -20,12 +20,20 @@ const REFUSED: OperatorAdmission = { admitted: false };
 const ADMITTED: OperatorAdmission = { admitted: true };
 
 export async function readOperationsSignIn(): Promise<boolean> {
-  if (!isServeUnderPathsEnabled()) return false;
+  if (!isServeUnderPathsEnabled()) {
+    return false;
+  }
+
   const requestHeaders = await headers();
+
   return (
     !carriesScopeOrFrontHeader(requestHeaders) &&
     isOperationsSignIn(requestHeaders, process.env)
   );
+}
+
+function isStrictlyTrue(value: unknown): value is true {
+  return value === true;
 }
 
 export const readOperatorAdmission = cache(
@@ -33,7 +41,11 @@ export const readOperatorAdmission = cache(
     try {
       await connection();
       const requestHeaders = await headers();
-      if (carriesScopeOrFrontHeader(requestHeaders)) return REFUSED;
+
+      if (carriesScopeOrFrontHeader(requestHeaders)) {
+        return REFUSED;
+      }
+
       if (
         !isOperationsAddress(
           requestHeaders,
@@ -42,15 +54,23 @@ export const readOperatorAdmission = cache(
       ) {
         return REFUSED;
       }
+
       const supabase = await createClient(null);
+
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (!user) return REFUSED;
+
+      if (!user) {
+        return REFUSED;
+      }
+
       const { data, error } = await supabase.rpc("caller_is_platform_operator");
-      return !error && data === true ? ADMITTED : REFUSED;
+
+      return !error && isStrictlyTrue(data) ? ADMITTED : REFUSED;
     } catch (error) {
       unstable_rethrow(error);
+
       return REFUSED;
     }
   },

@@ -1,9 +1,10 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { act, screen, waitFor } from "@testing-library/react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const LOCATION = {
   id: "8a1f0f5e-2a4b-4c7d-9e1f-0a2b3c4d5e6f",
@@ -21,7 +22,7 @@ const LOCATION = {
   updated_at: "2026-09-15T12:00:00.000Z",
 };
 
-const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
+const fetchMock = vi.fn(async (_input: string | URL) => ({
   ok: true,
   status: 200,
   json: async () => ({
@@ -36,15 +37,24 @@ let container: HTMLDivElement | undefined;
 // The collection is process-wide, so each test loads a fresh module graph.
 async function loadLocations() {
   vi.resetModules();
+
   const hooks =
     await import("../../../../packages/database/hooks/admin-locations");
+
   const collections =
     await import("../../../../packages/database/collections/admin-locations");
 
   function LocationsProbe() {
     const { data, isLoading, isError } = hooks.useLocations();
-    if (isLoading) return <p role="status">Loading locations</p>;
-    if (isError) return <p role="alert">Locations could not load</p>;
+
+    if (isLoading) {
+      return <p role="status">Loading locations</p>;
+    }
+
+    if (isError) {
+      return <p role="alert">Locations could not load</p>;
+    }
+
     return (
       <ul>
         {data?.map((location) => (
@@ -61,7 +71,9 @@ async function loadLocations() {
 }
 
 async function flushMicrotasks() {
-  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
 }
 
 beforeEach(() => {
@@ -77,7 +89,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("renders the loading state on the server and starts no request", async () => {
+test("renders the loading state on the server and starts no request", async () => {
   const { LocationsProbe, collection } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);
@@ -90,26 +102,174 @@ it("renders the loading state on the server and starts no request", async () => 
   expect(collection.status).toBe("idle");
 });
 
-it("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
+test("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
   const { LocationsProbe } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);
   // Anything the server render started settles before the browser hydrates.
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  container = document.createElement("div");
-  container.innerHTML = html;
-  document.body.append(container);
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  const host = document.createElement("div");
+  container = host;
+  host.innerHTML = html;
+  document.body.append(host);
 
   const recoverableErrors: unknown[] = [];
   await act(async () => {
-    root = hydrateRoot(container as HTMLDivElement, <LocationsProbe />, {
-      onRecoverableError: (error) => recoverableErrors.push(error),
+    root = hydrateRoot(host, <LocationsProbe />, {
+      onRecoverableError: (error) => {
+        recoverableErrors.push(error);
+      },
     });
   });
 
   expect(recoverableErrors).toEqual([]);
   const item = await screen.findByRole("listitem", {}, { timeout: 2000 });
   expect(item.textContent).toBe("Nairobi team house");
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/admin/locations");
+});
+
+test("preserves the location, linked directory fields and both invalidations on save and delete", async () => {
+  vi.resetModules();
+
+  const { fetchAdminLocationsResponse } =
+    await import("../../../../packages/database/collections/admin-locations");
+
+  const { useUpsertLocation, useDeleteLocation } =
+    await import("../../../../packages/database/hooks/admin-locations");
+
+  const { QueryProvider } =
+    await import("../../../../packages/database/providers/query-provider");
+
+  const { getQueryClient } =
+    await import("../../../../packages/database/providers/query-client");
+
+  const location = { ...LOCATION, extra: true };
+
+  const list = {
+    locations: [location],
+    linkedEntities: {
+      missionaries: [{ id: "worker", full_name: null, active: true }],
+      projects: [{ id: "p" }],
+    },
+    revision: 4,
+  };
+
+  const send = vi.fn(async (_path: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      return Response.json({ location });
+    }
+
+    if (init.method === "DELETE") {
+      return Response.json({ success: true });
+    }
+
+    return Response.json(list);
+  });
+
+  vi.stubGlobal("fetch", send);
+  await expect(fetchAdminLocationsResponse()).resolves.toStrictEqual(list);
+  const client = getQueryClient();
+
+  const { result, unmount } = renderHook(
+    () => ({ save: useUpsertLocation(), remove: useDeleteLocation() }),
+    { wrapper: QueryProvider },
+  );
+
+  const keys = [
+    ["admin", "locations"],
+    ["admin", "locations", "linked-entities"],
+  ];
+
+  for (const key of keys) {
+    client.setQueryData(key, []);
+  }
+
+  await act(async () => {
+    await expect(
+      result.current.save.mutateAsync({
+        title: location.title,
+        lat: location.lat,
+        lng: location.lng,
+        status: "published",
+        type: "missionary",
+      }),
+    ).resolves.toStrictEqual({ location });
+  });
+
+  for (const key of keys) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    client.setQueryData(key, []);
+  }
+
+  await act(async () => {
+    await result.current.remove.mutateAsync(location.id);
+  });
+
+  for (const key of keys) {
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  }
+
+  unmount();
+  client.clear();
+});
+
+test.each([
+  {
+    variant: "seeded",
+    location: { ...LOCATION, id: "95000000-0000-0000-0000-000000000001" },
+  },
+  {
+    variant: "newer",
+    location: { ...LOCATION, type: "future-kind", status: "archived" },
+  },
+  {
+    variant: "legacy",
+    location: {
+      ...LOCATION,
+      type: null,
+      status: null,
+      sort_key: null,
+      created_at: null,
+      updated_at: null,
+    },
+  },
+])(
+  "loads a $variant location and its linked directory without rewriting it",
+  async ({ location }) => {
+    vi.resetModules();
+
+    const { fetchAdminLocationsResponse } =
+      await import("../../../../packages/database/collections/admin-locations");
+
+    const answer = {
+      locations: [location],
+      linkedEntities: {
+        missionaries: [{ id: "worker", full_name: "Wren" }],
+        projects: [],
+      },
+    };
+
+    vi.stubGlobal("fetch", async () => Response.json(answer));
+    await expect(fetchAdminLocationsResponse()).resolves.toStrictEqual(answer);
+  },
+);
+
+test("reports invalid coordinates instead of returning them in the location list", async () => {
+  vi.resetModules();
+
+  const { fetchAdminLocationsResponse } =
+    await import("../../../../packages/database/collections/admin-locations");
+
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      locations: [{ ...LOCATION, lat: "1" }],
+      linkedEntities: { missionaries: [], projects: [] },
+    }),
+  );
+  await expect(fetchAdminLocationsResponse()).rejects.toThrow(
+    "Request returned an unexpected response.",
+  );
 });

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -27,7 +27,8 @@ describe("Mission Control tenant identity", () => {
     const state = createMCBootstrapState({
       ...signedInAdmin,
       tenant: null,
-    } as Parameters<typeof createMCBootstrapState>[0]);
+    });
+
     expect(state.tenant).toEqual({ id: "tenant-9", name: "", slug: "" });
   });
 
@@ -35,6 +36,7 @@ describe("Mission Control tenant identity", () => {
     const wrapper = ({ children }: PropsWithChildren) => (
       <MCProvider initialState={null}>{children}</MCProvider>
     );
+
     const { result } = renderHook(() => useMC(), { wrapper });
     expect(result.current.tenant).toBeNull();
   });
@@ -44,10 +46,12 @@ describe("Mission Control tenant identity", () => {
       ...signedInAdmin,
       tenantId: null,
       tenant: null,
-    } as Parameters<typeof createMCBootstrapState>[0]);
+    });
+
     const wrapper = ({ children }: PropsWithChildren) => (
       <MCProvider initialState={initialState}>{children}</MCProvider>
     );
+
     const { result } = renderHook(() => useMC(), { wrapper });
     expect(result.current.tenant).toBeNull();
   });

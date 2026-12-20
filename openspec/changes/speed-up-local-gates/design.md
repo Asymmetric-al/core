@@ -14,7 +14,7 @@ same hook and accepts the push only when the output contains that line.
 Required CI runs `verify:shadcn-config` in the `lint` job. The live
 `verify:shadcn-diff` registry comparison runs locally. Lint and typecheck on pull requests use
 `turbo --affected` against `origin/develop`. Under AL-2728 the pre-commit hook
-checks staged paths with ESLint and Oxfmt and refuses partial selections.
+checks staged paths with Oxlint and Oxfmt and refuses partial selections.
 
 The owner's ruling and the factory constraint are in proposal.md.
 
@@ -219,8 +219,8 @@ real paths, and the script compares the real path of its own `argv[1]` with
 its module URL before running. Each harness starts the checkout's own copy (Claude Code's
 project directory, the Codex repository top level, Cursor's project root), so
 a session in a worktree runs that worktree's hook and tools; a file in any
-other tree is skipped, even one that holds `tooling/eslint-config/lint.mjs`,
-so the hook never executes another tree's ESLint, Oxfmt or configuration.
+other tree is skipped, even one that holds `tooling/quality/lint.mts`,
+so the hook never executes another tree's Oxlint, Oxfmt or configuration.
 It also skips deleted files, generated, mirrored and vendored trees from
 `docs/ai/protected-paths.md`, `.next`, `.next-docs` and `.agents`, and files
 Oxfmt ignores.
@@ -232,26 +232,26 @@ Node directly (never a `.cmd` shim, so it works on Windows):
    `--no-error-on-unmatched-pattern --disable-nested-config --write` over
    every handled file. The hook compares bytes before and after the run
    and names each changed file so the agent re-reads it before editing again.
-2. then ESLint `--format json` over the source files among them (under
-   `apps/`, `packages/` or `tooling/`, the lint-staged glob), with exactly the
-   arguments `tooling/eslint-config/lint.mjs` builds from the repository root
-   (root `eslint.config.mjs`, the shared suppressions file).
-   A unit test compares the arguments with `lintInvocation`, so they cannot
-   drift. It skips `lint.mjs`'s design-system health probe, which pre-commit
-   and CI still run: on the loaded Windows host the probe added about 6 s to
-   one file.
+2. then Oxlint, untyped, through the repository's launcher
+   (`node tooling/quality/lint.mts --format json`) over the source files
+   among them (JavaScript and TypeScript files at the root or under `apps/`,
+   `packages/`, `tooling/`, `scripts/` or `tests/`), with the root
+   configuration that pre-commit uses. A unit test pins both command lines.
+   The hook runs neither typed lint nor the three ESLint bridges, which
+   `bun run lint` and CI run.
 
-Formatting first means the line numbers ESLint reports match the file the
+Formatting first means the line numbers Oxlint reports match the file the
 agent sees next.
 
-#### No ESLint autofix at edit time
+#### No lint fix at edit time
 
 `eslint --fix` on each edit deleted an import the agent had added one edit
 before using it, and reordered or rewrote imports, so the agent's next edit
-could fail to match or silently lose code (review d2.2). These are the
-autofixable rules the root configuration enables, read from the resolved
-configuration with ESLint's `calculateConfigForFile` for `.ts`, `.tsx` and
-`.mjs` files under `apps/`, `packages/` and `tooling/`:
+could fail to match or silently lose code (review d2.2). These were the
+autofixable rules the root ESLint configuration enabled when this was
+decided, read from the resolved configuration with ESLint's
+`calculateConfigForFile` for `.ts`, `.tsx` and `.mjs` files under `apps/`,
+`packages/` and `tooling/`:
 
 | Rule                                             | What the fix does                             | Kind           |
 | ------------------------------------------------ | --------------------------------------------- | -------------- |
@@ -274,12 +274,19 @@ configuration with ESLint's `calculateConfigForFile` for `.ts`, `.tsx` and
 None changes only layout, which Oxfmt already owns. Several rewrites are
 harmless in finished code, but mid-task each one can break the next edit:
 `prefer-const` turns `let x` into `const x` before the edit that reassigns
-it. So the hook applies no ESLint fix. It reports errors and every fixable
-problem it left in place, warnings included (`[fixable, not fixed]`), and
-the author applies fixes explicitly before staging. A
-test runs the hook in a scratch checkout on a file whose new import is not
-used yet and on one with misordered imports, and checks both files are
-unchanged and both problems are reported.
+it. So the hook applies no lint fix, under ESLint then and under Oxlint
+since AL-2728. For each file where Oxlint finds a problem, the hook reports
+how many it finds, warnings included, and the first eight of them, gives the
+rest as a count, and names the command that applies the safe fixes
+(`bun run fix -- '<file>'`, the path in single quotes, which bash, zsh and
+PowerShell all read as one literal word; a path that starts with a hyphen
+is written with `./` in front so that it is not read as an option; a path
+with a single quote, a typographic single quote or a control character gets
+no command); a clean
+file gets no line. The author applies fixes
+explicitly before staging. A
+test runs the hook on a file whose new import is not used yet, and checks
+that the file is unchanged and the unused import is reported.
 
 #### Time budget
 
@@ -289,13 +296,12 @@ with less than 5 s left, and a tool that runs out is killed. The hook then
 names the files it did not format or lint, says pre-commit and CI still
 check them, and exits 0. A tool that could not start (`ENOENT`, a command
 line too long), overflowed its 16 MB output buffer (`ENOBUFS`) or was
-killed is named the same way. ESLint 10 exits 2 both for a configuration or
-internal failure and, after printing complete results, when an edit leaves a
-suppression count above what it suppresses (review d2b.1, read from
-`lib/cli.js` of the installed 10.13.0). So the hook reports any readable
-results with ESLint's reason on exit 2, and says the files were not linted
-only when no readable result list came back.
-Measured on the loaded Windows host (100% CPU, about 110 node and bun
+killed is named the same way. Oxlint's launcher exits 1 when it has
+findings and 2 when it failed, for example on a configuration it cannot
+load. So on exit 2, or when the output holds no readable result list, the
+hook says the files were not linted, with the first line of Oxlint's error
+on exit 2, and never reports them as clean.
+Measured with ESLint as the linter, on the loaded Windows host (100% CPU, about 110 node and bun
 processes), lint on: one file 10.8-12.3 s, a five-file Codex patch
 10.9-15.1 s; format only: about 1 s either way. The first version, one
 ESLint and one Prettier process per file, took 16.9 s and 52.5 s for the same
@@ -303,15 +309,16 @@ edits.
 
 #### Root configuration, not each workspace's
 
-ESLint 10 can resolve each file's own `eslint.config.mjs` (it looks the
-configuration up from the file's directory when no `--config` is given). The
-workspace configurations add typed rules (`projectService`) and cost far
-more: two files, one in `apps/admin` and one in `packages/api`, took 219 s
-that way against 58 s with the root configuration on the same loaded host,
-with no finding either way. The hook keeps the root configuration that
-pre-commit uses. A clean edit hook therefore does not mean `turbo run lint`
-is clean: workspace-only rules are first checked by the fast profile's lint
-stage and CI.
+When this was decided, ESLint 10 could resolve each file's own
+`eslint.config.mjs` (it looked the configuration up from the file's directory
+when no `--config` was given). The workspace configurations added typed rules
+(`projectService`) and cost far more: two files, one in `apps/admin` and one
+in `packages/api`, took 219 s that way against 58 s with the root
+configuration on the same loaded host, with no finding either way. Since
+AL-2728 one root Oxlint configuration serves every workspace, and the hook
+runs it untyped, as pre-commit does. A clean edit hook therefore does not mean
+`bun run lint` is clean: typed rules and the three ESLint bridges are first
+checked by the fast profile's lint stage and CI.
 
 Lint stays on by default because the owner's ruling asks for format and lint
 on edit; `ASYM_EDIT_HOOK=format` skips the lint step and `ASYM_EDIT_HOOK=off`
@@ -325,8 +332,9 @@ tool result without replacing it (Codex replaces the tool result on exit 2 or
 `decision: "block"`, which would hide the patch result). Cursor's
 `afterFileEdit` documents no output, so there the hook formats the file and
 writes its lint report to stderr, which Cursor does not pass to the agent:
-the Cursor agent meets lint problems at commit. A missing tool or an
-unexpected error exits 0 quietly.
+the Cursor agent meets lint problems at commit. The report names a missing
+tool and the files it did not format or lint, and the hook still exits 0;
+an unexpected error exits 0 quietly.
 
 Configurations (one hook each, as documented on 2026-11-18):
 
@@ -355,7 +363,8 @@ The factory's role sessions load settings only from its trusted control
 folder (`settingSources: ["project"]` in the installed `.archon/config.yaml`),
 and Bash is denied there, so the repository's `.claude/settings.json` hook
 does not run in candidate work. If a harness ever does run it in a candidate
-worktree without `node_modules` or network, the hook finds no tools and exits 0.
+worktree without `node_modules` or network, the hook names the missing tools
+and exits 0.
 
 ## Risks / Trade-offs
 

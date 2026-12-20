@@ -1,12 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import {
   seedDonorPortalFixture,
@@ -21,8 +16,8 @@ import {
   organizationSender,
   quote,
   sessionEmail,
-  type SentMail,
 } from "./helpers/n2-on-mail";
+import type { SentMail } from "./helpers/n2-on-mail";
 
 test.skip(!proofReady(), "run through bun run test:e2e:n2-on");
 
@@ -46,7 +41,11 @@ test.afterAll(() => {
     sql(
       `DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${accountDigest(email)}`,
     );
-    if (!id) continue;
+
+    if (!id) {
+      continue;
+    }
+
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${id}'`);
     sql(`DELETE FROM authz.memberships WHERE user_id = '${id}'`);
     sql(`DELETE FROM public.profiles WHERE id = '${id}'`);
@@ -57,13 +56,29 @@ test.afterAll(() => {
 const mine = (email: string) =>
   mail.stub.sent.filter((sent) => sent.body.to[0] === email);
 
+function requireN2OnDbUrl(): string {
+  const dbUrl = process.env.N2_ON_DB_URL;
+
+  if (!dbUrl) {
+    throw new Error("Missing N2_ON_DB_URL");
+  }
+
+  return dbUrl;
+}
+
 async function mailed(email: string, count = 1): Promise<SentMail> {
   await expect.poll(() => mine(email).length, { timeout: 60_000 }).toBe(count);
   expect(mail.stub.refused, "every mail request was well formed").toEqual([]);
-  const sent = mine(email)[count - 1]!;
+  const sent = mine(email)[count - 1];
+
+  if (!sent) {
+    throw new Error(`Expected mailed message #${count} for ${email}`);
+  }
+
   expect(sent.authorization).toBe(`Bearer ${mail.senderKey}`);
   expect(sent.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
   expect(sent.body.to).toEqual([email]);
+
   return sent;
 }
 
@@ -77,18 +92,22 @@ function linkIn(sent: SentMail, base: string) {
     new RegExp(`^${base}/auth/link/[A-Za-z0-9_-]{43}$`),
   );
   expect(url.hash).toMatch(/^#v1\.[A-Za-z0-9_-]{43}$/);
+
   return { link, path: url.pathname };
 }
 
 async function press(page: Page, link: string, path: string) {
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Continue" })).toBeVisible();
+
   const answered = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === path,
   );
+
   await page.getByRole("button", { name: "Continue" }).click();
+
   return (await answered).status();
 }
 
@@ -105,6 +124,7 @@ async function signInWith(
   await page.locator("#password").fill(password);
   await button.click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"));
+
   return new URL(page.url()).pathname;
 }
 
@@ -112,6 +132,7 @@ function opener(browser: Browser, contexts: BrowserContext[]) {
   return async () => {
     const context = await browser.newContext();
     contexts.push(context);
+
     return context;
   };
 }
@@ -160,6 +181,7 @@ async function register(
 
   const replay = await (await fresh()).newPage();
   expect(await press(replay, link, path)).toBe(409);
+
   return password;
 }
 
@@ -186,6 +208,7 @@ test("registration on the organization's name takes the address alone, mails one
   browser,
 }) => {
   const contexts: BrowserContext[] = [];
+
   try {
     const fresh = opener(browser, contexts);
     const email = `n2on-reg-${tag()}@donors.test`;
@@ -196,7 +219,9 @@ test("registration on the organization's name takes the address alone, mails one
       (address) => address.pathname === "/auth/claim",
     );
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });
 
@@ -205,6 +230,7 @@ test("a new person's invitation is mailed from the organization, never shown to 
   page,
 }) => {
   const contexts: BrowserContext[] = [];
+
   try {
     const fresh = opener(browser, contexts);
     const email = `n2on-new-${tag()}@staff.test`;
@@ -234,7 +260,9 @@ test("a new person's invitation is mailed from the organization, never shown to 
     const replay = await (await fresh()).newPage();
     expect(await press(replay, link, path)).toBe(409);
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });
 
@@ -243,6 +271,7 @@ test("an existing login's invitation asks that login to sign in first in the sam
   page,
 }) => {
   const contexts: BrowserContext[] = [];
+
   try {
     const fresh = opener(browser, contexts);
     const email = `n2on-known-${tag()}@donors.test`;
@@ -279,7 +308,9 @@ test("an existing login's invitation asks that login to sign in first in the sam
       /^\/admin(\/|$)/,
     );
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });
 
@@ -290,24 +321,31 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
   const hosts = new Set<string>();
   const elsewhere = new Set<string>();
   const open = opener(browser, contexts);
+
   const fresh = async () => {
     const context = await open();
     context.on("request", (request) => {
       const url = new URL(request.url());
       hosts.add(url.host);
-      if (url.hostname !== NAME)
+
+      if (url.hostname !== NAME) {
         elsewhere.add(
           `${url.host} ${request.resourceType()} ${request.method()} ${url.pathname} ${request.isNavigationRequest()}`,
         );
+      }
     });
+
     return context;
   };
+
   try {
     const email = `n2on-change-${tag()}@donors.test`;
     const password = await register(fresh, email);
+
     const userId = sql(
       `SELECT id FROM auth.users WHERE email = ${quote(email)}`,
     );
+
     const newEmail = `n2on-changed-${tag()}@donors.test`;
     created.push(newEmail);
 
@@ -318,8 +356,9 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
     await expect(page).toHaveURL(
       (address) => address.pathname === "/auth/claim",
     );
-    const dbUrl = process.env.N2_ON_DB_URL!;
+    const dbUrl = requireN2OnDbUrl();
     await seedDonorPortalFixture(dbUrl, userId, email);
+
     try {
       await page.goto("/donor-dashboard/settings");
       await page.getByRole("tab", { name: /security/i }).click();
@@ -387,6 +426,8 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
       "no page, redirect, mail link or Auth call leaves the organization's name; the only other request is the settings page's profile read through the Data API on the configured Supabase host (ADR 0019 decision 1)",
     ).toEqual([]);
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });

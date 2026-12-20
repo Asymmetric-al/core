@@ -1,10 +1,17 @@
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { assert, afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const url = process.env.WP3_TENANT_IT_URL;
 const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -22,7 +29,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const staffMembershipId = randomUUID();
     const missionaryMembershipId = randomUUID();
 
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     const createdUserIds: string[] = [];
 
     let adminToken = "";
@@ -47,16 +54,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         assignment?: string;
       },
     ) {
-      const headers: Record<string, string> = {
+      const headers = {
         apikey: key,
         Authorization: `Bearer ${bearer}`,
         "Content-Type": "application/json",
+        ...(options?.tenant !== undefined && {
+          "x-asym-tenant": options.tenant,
+        }),
+        ...(options?.assignment !== undefined && {
+          "x-asym-assignment": options.assignment,
+        }),
       };
-      if (options?.tenant !== undefined)
-        headers["x-asym-tenant"] = options.tenant;
-      if (options?.assignment !== undefined)
-        headers["x-asym-assignment"] = options.assignment;
-      return fetch(`${url}/${path}`, {
+
+      return await fetch(`${url}/${path}`, {
         method: options?.method ?? (options?.body ? "POST" : "GET"),
         headers,
         body: options?.body ? JSON.stringify(options.body) : undefined,
@@ -65,24 +75,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     }
 
     async function createUserAndSignIn(label: string) {
+      assert(anon !== undefined);
+      assert(service !== undefined);
       const email = `wp3c-pg-${label}-${randomUUID()}@example.test`;
       const password = `wp3c-${randomUUID()}`;
-      const created = await api("auth/v1/admin/users", service!, service!, {
+
+      const created = await api("auth/v1/admin/users", service, service, {
         body: { email, password, email_confirm: true },
       });
+
       expect(created.ok, `createUser ${label}: ${created.status}`).toBe(true);
-      const id = String(((await created.json()) as { id: string }).id);
+      const id = readText(readColumn(await created.json(), "id"));
       createdUserIds.push(id);
-      const login = await api(
-        "auth/v1/token?grant_type=password",
-        anon!,
-        anon!,
-        { body: { email, password } },
-      );
+
+      const login = await api("auth/v1/token?grant_type=password", anon, anon, {
+        body: { email, password },
+      });
+
       expect(login.ok, `signIn ${label}: ${login.status}`).toBe(true);
-      const token = String(
-        ((await login.json()) as { access_token: string }).access_token,
-      );
+
+      const token = readText(readColumn(await login.json(), "access_token"));
+
       return { id, email, token };
     }
 
@@ -115,10 +128,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       softDeletedEmail = softDeleted.email;
       softDeletedId = softDeleted.id;
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
 
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c PostgREST Fixture', $2, 'active')",
@@ -150,10 +164,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
     });
 
-    afterAll(async () => {
+    async function cleanUpInvitations() {
       try {
         if (db) {
           await db.query("begin");
+
           try {
             await db.query(
               "delete from public.membership_invitations where tenant_id = $1",
@@ -191,52 +206,66 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               service,
               { method: "DELETE" },
             );
+
             expect(res.ok, `cleanup user ${id}: ${res.status}`).toBe(true);
           }
         }
       }
-    });
+    }
+
+    afterAll(cleanUpInvitations);
 
     it("exposes only the anchored service mint and returns a verifier once through PostgREST", async () => {
-      const invitation = randomUUID(),
-        dispatch = randomUUID();
+      assert(anon !== undefined);
+      assert(service !== undefined);
+      assert(db !== undefined);
+      const invitation = randomUUID();
+      const dispatch = randomUUID();
+
       const body = { p_dispatch_id: dispatch, p_attempt: 1 };
       const path = "rest/v1/rpc/mint_member_invitation";
-      const call = (key: string, token: string, args: object = body) =>
-        api(path, key, token, { body: args });
+
+      const call = (
+        key: string,
+        token: string,
+        args: typeof body & { p_tenant_id?: string } = body,
+      ) => api(path, key, token, { body: args });
+
       try {
-        await db!.query("begin");
-        await db!.query(
+        await db.query("begin");
+        await db.query(
           "insert into public.workflow_dispatch_requests(id,tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status,dispatch_attempts,dispatched_at) values($1,$2,'identity','membership/invitation.requested','membership_invitation',$3,$3,'dispatched',1,now())",
           [dispatch, tenantId, invitation],
         );
-        await db!.query(
+        await db.query(
           `insert into public.membership_invitations(id,tenant_id,email,role,staff_role,purpose,delivery_mode,selector,verifier_digest_version,invited_by,reason,expires_at,issuance_key,issuance_host,dispatch_id,recipient_digest)
           values($1,$2,'intake@example.org','staff','finance','member_invite','email',replace($1::uuid::text,'-',''),0,$3,'HTTP fixture',now()+interval '1 day',$1,(select host from private.core_surface_hosts where surface='staff'),$4,sha256(convert_to('intake@example.org','UTF8')))`,
           [invitation, tenantId, adminUserId, dispatch],
         );
-        await db!.query("commit");
-        for (const token of [anon!, staffToken, adminToken]) {
-          expect([401, 403, 404]).toContain((await call(anon!, token)).status);
+        await db.query("commit");
+
+        for (const token of [anon, staffToken, adminToken]) {
+          expect([401, 403, 404]).toContain((await call(anon, token)).status);
         }
+
         expect(
           (
-            await call(service!, service!, {
+            await call(service, service, {
               ...body,
               p_tenant_id: randomUUID(),
             })
           ).status,
         ).toBe(404);
-        const stale = await call(service!, service!, { ...body, p_attempt: 2 });
-        expect((await stale.json()).code).toBe("55000");
-        const minted = await call(service!, service!);
+        const stale = await call(service, service, { ...body, p_attempt: 2 });
+        expect(readColumn(await stale.json(), "code")).toBe("55000");
+        const minted = await call(service, service);
         expect(minted.status).toBe(200);
-        const result = await minted.json();
+        const result = readRow(await minted.json());
         expect(result.invitation_id).toBe(invitation);
-        expect(typeof result.verifier).toBe("string");
-        const again = await call(service!, service!);
+        expect(result.verifier).toBeTypeOf("string");
+        const again = await call(service, service);
         expect(again.status).toBe(200);
-        const replay = await again.json();
+        const replay = readRow(await again.json());
         expect(Object.keys(replay).sort()).toEqual([
           "invitation_id",
           "outcome",
@@ -250,21 +279,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           outcome: "already_minted",
         });
       } finally {
-        await db!.query("rollback");
-        await db!.query(
+        await db.query("rollback");
+        await db.query(
           "delete from public.membership_invitations where id=$1",
           [invitation],
         );
-        await db!.query(
+        await db.query(
           "delete from public.workflow_dispatch_requests where id=$1",
           [dispatch],
         );
       }
     });
+
     it("invites, lists without verifier_hash, revokes, refuses non-admin staff, and refuses revoked acceptance", async () => {
+      assert(anon !== undefined);
+
       const staffDenied = await api(
         "rest/v1/rpc/invite_member",
-        anon!,
+        anon,
         staffToken,
         {
           tenant: tenantId,
@@ -279,38 +311,33 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
-      expect(staffDenied.status).toBe(403);
-      expect((await staffDenied.json()).code).toBe("42501");
 
-      const created = await api(
-        "rest/v1/rpc/invite_member",
-        anon!,
-        adminToken,
-        {
-          tenant: tenantId,
-          assignment: adminMembershipId,
-          body: {
-            p_tenant_id: tenantId,
-            p_email: donorInviteeEmail,
-            p_role: "staff",
-            p_staff_role: "finance",
-            p_is_tenant_admin: false,
-            p_reason: "Invite to be revoked",
-          },
+      expect(staffDenied.status).toBe(403);
+      expect(readColumn(await staffDenied.json(), "code")).toBe("42501");
+
+      const created = await api("rest/v1/rpc/invite_member", anon, adminToken, {
+        tenant: tenantId,
+        assignment: adminMembershipId,
+        body: {
+          p_tenant_id: tenantId,
+          p_email: donorInviteeEmail,
+          p_role: "staff",
+          p_staff_role: "finance",
+          p_is_tenant_admin: false,
+          p_reason: "Invite to be revoked",
         },
-      );
+      });
+
       expect(created.status).toBe(200);
-      const invite = (await created.json()) as {
-        invitation_id: string;
-        selector: string;
-        verifier: string;
-      };
+
+      const invite = readRow(await created.json());
+
       expect(invite.selector).toBeTruthy();
       expect(invite.verifier).toBeTruthy();
 
       const listRes = await api(
         "rest/v1/rpc/tenant_membership_invitations",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -318,15 +345,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(listRes.status).toBe(200);
-      const list = (await listRes.json()) as Array<Record<string, unknown>>;
+      const entries: unknown = await listRes.json();
+      assert(Array.isArray(entries));
+      const list = readRows(entries);
       const listed = list.find((row) => row.id === invite.invitation_id);
       expect(listed).toBeDefined();
       expect(listed).not.toHaveProperty("verifier_hash");
 
       const listDenied = await api(
         "rest/v1/rpc/tenant_membership_invitations",
-        anon!,
+        anon,
         staffToken,
         {
           tenant: tenantId,
@@ -334,11 +364,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(listDenied.status).toBe(403);
 
       const revoked = await api(
         "rest/v1/rpc/revoke_membership_invitation",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -350,12 +381,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(revoked.status).toBe(200);
-      expect((await revoked.json()).status).toBe("revoked");
+      expect(readColumn(await revoked.json(), "status")).toBe("revoked");
 
       const acceptRevoked = await api(
         "rest/v1/rpc/accept_membership_invitation",
-        anon!,
+        anon,
         donorInviteeToken,
         {
           body: {
@@ -364,36 +396,41 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(acceptRevoked.status).toBe(403);
-      expect(await acceptRevoked.json()).toMatchObject({
+      await expect(acceptRevoked.json()).resolves.toMatchObject({
         code: "42501",
         message: GENERIC_REFUSAL,
       });
     });
 
     it("refuses invite_member for a second organization unless x-asym-tenant names that organization", async () => {
+      assert(anon !== undefined);
+      assert(db !== undefined);
       const tenantB = randomUUID();
       const adminBMembershipId = randomUUID();
       const inviteEmail = `cmdorg-pg-${tenantB.slice(0, 8)}@example.test`;
 
-      await db!.query("begin");
+      await db.query("begin");
+
       try {
-        await db!.query(
+        await db.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c PostgREST Org B', $2, 'active')",
           [tenantB, `wp3c-pg-b-${tenantB.slice(0, 8)}`],
         );
-        await db!.query(
+        await db.query(
           "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, 'staff', 'development', true, true)",
           [adminBMembershipId, adminUserId, tenantB],
         );
-        await proveOnlyProviderSession(db!, adminUserId, tenantB);
-        await db!.query("commit");
+        await proveOnlyProviderSession(db, adminUserId, tenantB);
+        await db.query("commit");
       } catch (error) {
-        await db!.query("rollback");
+        await db.query("rollback");
         throw error;
       }
 
-      let testError: unknown;
+      let cleanupFailure: { error: unknown } | undefined;
+
       try {
         const body = {
           p_tenant_id: tenantB,
@@ -406,12 +443,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const wrongTenantNoAssignment = await api(
           "rest/v1/rpc/invite_member",
-          anon!,
+          anon,
           adminToken,
           { tenant: tenantId, body },
         );
+
         expect(wrongTenantNoAssignment.status).toBe(403);
-        expect(await wrongTenantNoAssignment.json()).toMatchObject({
+        await expect(wrongTenantNoAssignment.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -419,12 +457,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const wrongTenantWithBAssignment = await api(
           "rest/v1/rpc/invite_member",
-          anon!,
+          anon,
           adminToken,
           { tenant: tenantId, assignment: adminBMembershipId, body },
         );
+
         expect(wrongTenantWithBAssignment.status).toBe(403);
-        expect(await wrongTenantWithBAssignment.json()).toMatchObject({
+        await expect(wrongTenantWithBAssignment.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -432,12 +471,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const noHeaders = await api(
           "rest/v1/rpc/invite_member",
-          anon!,
+          anon,
           adminToken,
           { body },
         );
+
         expect(noHeaders.status).toBe(403);
-        expect(await noHeaders.json()).toMatchObject({
+        await expect(noHeaders.json()).resolves.toMatchObject({
           code: "42501",
           message:
             "tenant_guard: request tenant scope is required and must match command tenant",
@@ -445,76 +485,78 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const matchingTenant = await api(
           "rest/v1/rpc/invite_member",
-          anon!,
+          anon,
           adminToken,
           { tenant: tenantB, body },
         );
+
         expect(matchingTenant.status).toBe(200);
-        const created = (await matchingTenant.json()) as {
-          invitation_id: string;
-          selector: string;
-          verifier: string;
-        };
+
+        const created = readRow(await matchingTenant.json());
+
         expect(created.invitation_id).toBeTruthy();
         expect(created.selector).toBeTruthy();
         expect(created.verifier).toBeTruthy();
-      } catch (error) {
-        testError = error;
-        throw error;
       } finally {
         try {
-          await db!.query("begin");
-          await db!.query(
+          await db.query("begin");
+          await db.query(
             "delete from public.membership_invitations where tenant_id = $1",
             [tenantB],
           );
-          await db!.query(
-            "delete from authz.memberships where tenant_id = $1",
-            [tenantB],
-          );
-          await db!.query(
-            "delete from public.audit_logs where tenant_id = $1",
-            [tenantB],
-          );
-          await db!.query(
+          await db.query("delete from authz.memberships where tenant_id = $1", [
+            tenantB,
+          ]);
+          await db.query("delete from public.audit_logs where tenant_id = $1", [
+            tenantB,
+          ]);
+          await db.query(
             "delete from private.staff_session_proofs where tenant_id=$1",
             [tenantB],
           );
-          await db!.query("delete from public.tenants where id = $1", [
-            tenantB,
-          ]);
-          await db!.query("commit");
+          await db.query("delete from public.tenants where id = $1", [tenantB]);
+          await db.query("commit");
         } catch (cleanupError) {
-          await db!.query("rollback").catch(() => {});
-          if (!testError) throw cleanupError;
+          await db.query("rollback").catch(() => {});
+
+          cleanupFailure = { error: cleanupError };
         }
+      }
+
+      if (cleanupFailure) {
+        throw cleanupFailure.error;
       }
     });
 
     it("refuses tenant_member_directory, tenant_membership_invitations, and the five CRM table-preference writers for a second organization unless x-asym-tenant names that organization (fetch normalizes spaces-only to empty; raw spaces-only request.headers is proved in the real-stack suite)", async () => {
+      assert(anon !== undefined);
+      assert(db !== undefined);
       const tenantB = randomUUID();
       const adminBMembershipId = randomUUID();
       const plantedViewId = randomUUID();
       let plantedInvitationId = "";
 
-      const profileRes = await db!.query<{ id: string }>(
+      const profileRes = await db.query<{ id: string }>(
         "select id from public.profiles where user_id = $1",
         [adminUserId],
       );
-      expect(profileRes.rows).toHaveLength(1);
-      const adminProfileId = profileRes.rows[0]!.id;
 
-      await db!.query("begin");
+      expect(profileRes.rows).toHaveLength(1);
+      const adminProfileId = readRequiredRow(profileRes.rows[0]).id;
+
+      await db.query("begin");
+
       try {
-        await db!.query(
+        await db.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c CallerOrg B', $2, 'active')",
           [tenantB, `wp3c-callerorg-b-${tenantB.slice(0, 8)}`],
         );
-        await db!.query(
+        await db.query(
           "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, 'staff', 'development', true, true)",
           [adminBMembershipId, adminUserId, tenantB],
         );
-        const issued = await db!.query<{ invitation_id: string }>(
+
+        const issued = await db.query<{ invitation_id: string }>(
           `select invitation_id from tenant_guard.issue_membership_invitation(
              $1::uuid, $2::text, 'missionary'::authz.membership_role,
              null, false, 'member_invite', 'email', $3::uuid, 'CallerOrg PostgREST fixture'
@@ -525,8 +567,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             adminUserId,
           ],
         );
-        plantedInvitationId = issued.rows[0]!.invitation_id;
-        await db!.query(
+
+        plantedInvitationId = readRequiredRow(issued.rows[0]).invitation_id;
+        await db.query(
           `insert into public.crm_table_named_views (
              id, tenant_id, profile_id, table_id, name, is_default,
              schema_version, pinned_action_id, settings
@@ -536,33 +579,59 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
            )`,
           [plantedViewId, tenantB, adminProfileId],
         );
-        await db!.query("commit");
+        await db.query("commit");
       } catch (error) {
-        await db!.query("rollback");
+        await db.query("rollback");
         throw error;
       }
 
       const CRM_MSG =
         "Forbidden: CRM table preferences require a CRM role in this tenant.";
-      const calls: ReadonlyArray<{
+
+      let createdViewId: string | undefined;
+
+      const checkTenant = (payload: unknown) => {
+        expect(payload).toMatchObject({ tenant_id: tenantB });
+      };
+
+      const calls: readonly {
         rpc: string;
         message: string;
-        body: (tag: string, deleteViewId?: string) => Record<string, unknown>;
-      }> = [
+        verify: (payload: unknown) => void;
+        body: (tag: string, deleteViewId?: string) => { p_tenant_id: string };
+      }[] = [
         {
           rpc: "tenant_member_directory",
+          verify: (payload) => {
+            assert(Array.isArray(payload));
+            expect(readRows(payload).map((r) => r.membership_id)).toContain(
+              adminBMembershipId,
+            );
+          },
           message:
             "Forbidden: the member directory requires a live staff membership in this tenant.",
           body: () => ({ p_tenant_id: tenantB }),
         },
         {
           rpc: "tenant_membership_invitations",
+          verify: (payload) => {
+            assert(Array.isArray(payload));
+            expect(readRows(payload).map((r) => r.id)).toContain(
+              plantedInvitationId,
+            );
+          },
           message:
             "Forbidden: listing invitations requires people.manage_members in this tenant.",
           body: () => ({ p_tenant_id: tenantB }),
         },
         {
           rpc: "create_crm_table_named_view",
+          verify: (payload) => {
+            const created = readRow(payload);
+            expect(created).toMatchObject({ tenant_id: tenantB });
+            expect(created.id).toBeTruthy();
+            createdViewId = readText(created.id);
+          },
           message: CRM_MSG,
           body: (tag) => ({
             p_tenant_id: tenantB,
@@ -576,6 +645,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "update_crm_table_named_view",
+          verify: checkTenant,
           message: CRM_MSG,
           body: () => ({
             p_tenant_id: tenantB,
@@ -594,6 +664,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "save_crm_user_table_preference",
+          verify: checkTenant,
           message: CRM_MSG,
           body: () => ({
             p_tenant_id: tenantB,
@@ -606,6 +677,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "save_crm_tenant_table_default",
+          verify: checkTenant,
           message: CRM_MSG,
           body: () => ({
             p_tenant_id: tenantB,
@@ -618,6 +690,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "delete_crm_table_named_view",
+          verify: (payload) => {
+            expect(payload).toMatchObject({ deleted: true });
+          },
           message: CRM_MSG,
           body: (_tag, deleteViewId) => ({
             p_tenant_id: tenantB,
@@ -628,21 +703,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       ];
 
-      let testError: unknown;
-      try {
-        const beforeView = (
-          await db!.query(
-            `select id, name, is_default, pinned_action_id, settings, updated_at
-               from public.crm_table_named_views where id = $1`,
-            [plantedViewId],
-          )
-        ).rows[0];
+      let cleanupFailure: { error: unknown } | undefined;
 
-        const refusalVariants: ReadonlyArray<{
+      try {
+        const beforeView = readRows(
+          (
+            await db.query(
+              `select id, name, is_default, pinned_action_id, settings, updated_at
+               from public.crm_table_named_views where id = $1`,
+              [plantedViewId],
+            )
+          ).rows,
+        )[0];
+
+        const refusalVariants: readonly {
           label: string;
           tenant?: string;
           assignment?: string;
-        }> = [
+        }[] = [
           {
             label: "wrong-tenant-named",
             tenant: tenantId,
@@ -656,56 +734,62 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         for (const call of calls) {
           for (const variant of refusalVariants) {
-            const res = await api(
-              `rest/v1/rpc/${call.rpc}`,
-              anon!,
-              adminToken,
-              {
-                tenant: variant.tenant,
-                assignment: variant.assignment,
-                body: call.body(`${call.rpc}-${variant.label}`),
-              },
-            );
+            const res = await api(`rest/v1/rpc/${call.rpc}`, anon, adminToken, {
+              tenant: variant.tenant,
+              assignment: variant.assignment,
+              body: call.body(`${call.rpc}-${variant.label}`),
+            });
+
             expect(res.status, `${call.rpc} ${variant.label}`).toBe(403);
-            expect(
-              await res.json(),
+            await expect(
+              res.json(),
               `${call.rpc} ${variant.label}`,
-            ).toMatchObject({
+            ).resolves.toMatchObject({
               code: "42501",
               message: call.message,
             });
           }
 
-          const bad = await api(`rest/v1/rpc/${call.rpc}`, anon!, adminToken, {
+          const bad = await api(`rest/v1/rpc/${call.rpc}`, anon, adminToken, {
             tenant: "not-a-uuid",
             body: call.body(`${call.rpc}-malformed`),
           });
+
           expect(bad.status, `${call.rpc} malformed`).toBe(400);
-          expect(await bad.json(), `${call.rpc} malformed`).toMatchObject({
+          await expect(
+            bad.json(),
+            `${call.rpc} malformed`,
+          ).resolves.toMatchObject({
             code: "22P02",
             message: "authz: the tenant header is not a UUID",
           });
         }
 
-        const afterRefusalsView = (
-          await db!.query(
-            `select id, name, is_default, pinned_action_id, settings, updated_at
+        const afterRefusalsView = readRows(
+          (
+            await db.query(
+              `select id, name, is_default, pinned_action_id, settings, updated_at
                from public.crm_table_named_views where id = $1`,
-            [plantedViewId],
-          )
-        ).rows[0];
+              [plantedViewId],
+            )
+          ).rows,
+        )[0];
+
         expect(afterRefusalsView).toEqual(beforeView);
 
-        const afterRefusalsCounts = (
-          await db!.query(
-            `select
+        const afterRefusalsCounts = readRows(
+          (
+            await db.query(
+              `select
                (select count(*)::int from public.crm_table_named_views where tenant_id = $1) as named_views,
                (select count(*)::int from public.crm_table_user_preferences where tenant_id = $1) as user_prefs,
                (select count(*)::int from public.crm_table_tenant_defaults where tenant_id = $1) as tenant_defaults,
                (select count(*)::int from public.crm_table_preference_audit_events where tenant_id = $1) as pref_audit`,
-            [tenantB],
-          )
-        ).rows[0];
+              [tenantB],
+            )
+          ).rows,
+        )[0];
+
         expect(afterRefusalsCounts).toEqual({
           named_views: 1,
           user_prefs: 0,
@@ -713,11 +797,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           pref_audit: 0,
         });
 
-        const servedTwins: ReadonlyArray<{
+        const servedTwins: readonly {
           label: string;
           tenant: string;
           assignment?: string;
-        }> = [
+        }[] = [
           { label: "tenant-only", tenant: tenantB },
           {
             label: "matching-tenant-and-assignment",
@@ -727,88 +811,74 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ];
 
         for (const twin of servedTwins) {
-          let createdViewId: string | undefined;
+          createdViewId = undefined;
+
           for (const call of calls) {
             const deleteTarget =
               twin.label === "tenant-only" ? createdViewId : plantedViewId;
-            const ok = await api(`rest/v1/rpc/${call.rpc}`, anon!, adminToken, {
+
+            const ok = await api(`rest/v1/rpc/${call.rpc}`, anon, adminToken, {
               tenant: twin.tenant,
               assignment: twin.assignment,
               body: call.body(`${call.rpc}-${twin.label}`, deleteTarget),
             });
+
             expect(ok.status, `${call.rpc} ${twin.label}`).toBe(200);
-            const payload = (await ok.json()) as unknown;
-            if (call.rpc === "tenant_member_directory") {
-              expect(
-                (payload as Array<{ membership_id: string }>).map(
-                  (r) => r.membership_id,
-                ),
-              ).toContain(adminBMembershipId);
-            } else if (call.rpc === "tenant_membership_invitations") {
-              expect(
-                (payload as Array<{ id: string }>).map((r) => r.id),
-              ).toContain(plantedInvitationId);
-            } else if (call.rpc === "create_crm_table_named_view") {
-              const created = payload as { id: string; tenant_id: string };
-              expect(created).toMatchObject({ tenant_id: tenantB });
-              expect(created.id).toBeTruthy();
-              createdViewId = created.id;
-            } else if (call.rpc === "delete_crm_table_named_view") {
-              expect(payload).toMatchObject({ deleted: true });
-            } else {
-              expect(payload).toMatchObject({ tenant_id: tenantB });
-            }
+            const payload: unknown = await ok.json();
+
+            call.verify(payload);
           }
         }
-      } catch (error) {
-        testError = error;
-        throw error;
       } finally {
         try {
-          await db!.query("begin");
-          await db!.query(
+          await db.query("begin");
+          await db.query(
             "delete from public.crm_table_preference_audit_events where tenant_id = $1",
             [tenantB],
           );
-          await db!.query(
+          await db.query(
             "delete from public.crm_table_tenant_defaults where tenant_id = $1",
             [tenantB],
           );
-          await db!.query(
+          await db.query(
             "delete from public.crm_table_user_preferences where tenant_id = $1",
             [tenantB],
           );
-          await db!.query(
+          await db.query(
             "delete from public.crm_table_named_views where tenant_id = $1",
             [tenantB],
           );
-          await db!.query(
+          await db.query(
             "delete from public.membership_invitations where tenant_id = $1",
             [tenantB],
           );
-          await db!.query(
-            "delete from authz.memberships where tenant_id = $1",
-            [tenantB],
-          );
-          await db!.query(
-            "delete from public.audit_logs where tenant_id = $1",
-            [tenantB],
-          );
-          await db!.query("delete from public.tenants where id = $1", [
+          await db.query("delete from authz.memberships where tenant_id = $1", [
             tenantB,
           ]);
-          await db!.query("commit");
+          await db.query("delete from public.audit_logs where tenant_id = $1", [
+            tenantB,
+          ]);
+          await db.query("delete from public.tenants where id = $1", [tenantB]);
+          await db.query("commit");
         } catch (cleanupError) {
-          await db!.query("rollback").catch(() => {});
-          if (!testError) throw cleanupError;
+          await db.query("rollback").catch(() => {});
+
+          cleanupFailure = { error: cleanupError };
         }
+      }
+
+      if (cleanupFailure) {
+        throw cleanupFailure.error;
       }
     });
 
     it("refuses soft-deleted GoTrue auth.users on acceptance (F3) and admits existing donor as staff keeping donor row intact (D-80)", async () => {
+      assert(anon !== undefined);
+      assert(db !== undefined);
+
       const softInviteRes = await api(
         "rest/v1/rpc/invite_member",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -823,21 +893,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
-      expect(softInviteRes.status).toBe(200);
-      const softInvite = (await softInviteRes.json()) as {
-        invitation_id: string;
-        selector: string;
-        verifier: string;
-      };
 
-      await db!.query(
-        "update auth.users set deleted_at = now() where id = $1",
-        [softDeletedId],
-      );
+      expect(softInviteRes.status).toBe(200);
+
+      const softInvite = readRow(await softInviteRes.json());
+
+      await db.query("update auth.users set deleted_at = now() where id = $1", [
+        softDeletedId,
+      ]);
 
       const softAccept = await api(
         "rest/v1/rpc/accept_membership_invitation",
-        anon!,
+        anon,
         softDeletedToken,
         {
           body: {
@@ -846,27 +913,30 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(softAccept.status).toBe(403);
-      expect(await softAccept.json()).toMatchObject({
+      await expect(softAccept.json()).resolves.toMatchObject({
         code: "42501",
         message: GENERIC_REFUSAL,
       });
 
-      const invRow = await db!.query<{ status: string }>(
+      const invRow = await db.query<{ status: string }>(
         "select status from public.membership_invitations where id = $1",
         [softInvite.invitation_id],
       );
+
       expect(invRow.rows[0]?.status).toBe("issued");
 
-      const donorBefore = await db!.query<{ id: string }>(
+      const donorBefore = await db.query<{ id: string }>(
         "select id from authz.memberships where user_id = $1 and role = 'donor' and is_active and revoked_at is null",
         [donorInviteeId],
       );
+
       expect(donorBefore.rows.length).toBeGreaterThan(0);
 
       const staffInviteRes = await api(
         "rest/v1/rpc/invite_member",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -881,15 +951,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(staffInviteRes.status).toBe(200);
-      const staffInvite = (await staffInviteRes.json()) as {
-        selector: string;
-        verifier: string;
-      };
+
+      const staffInvite = readRow(await staffInviteRes.json());
 
       const accepted = await api(
         "rest/v1/rpc/accept_membership_invitation",
-        anon!,
+        anon,
         donorInviteeToken,
         {
           body: {
@@ -898,8 +967,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(accepted.status).toBe(200);
-      expect(await accepted.json()).toMatchObject({
+      await expect(accepted.json()).resolves.toMatchObject({
         tenant_id: tenantId,
         user_id: donorInviteeId,
         role: "staff",
@@ -907,19 +977,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         is_tenant_admin: false,
       });
 
-      const donorAfter = await db!.query<{ id: string }>(
+      const donorAfter = await db.query<{ id: string }>(
         "select id from authz.memberships where user_id = $1 and role = 'donor' and is_active and revoked_at is null",
         [donorInviteeId],
       );
+
       expect(donorAfter.rows.map((r) => r.id)).toEqual(
         donorBefore.rows.map((r) => r.id),
       );
     });
 
     it("opens tenant_member_directory to live staff with updated_at, refuses non-staff, and enforces optimistic concurrency and self-demotion on change_membership_role", async () => {
+      assert(anon !== undefined);
+
       const missionaryDenied = await api(
         "rest/v1/rpc/tenant_member_directory",
-        anon!,
+        anon,
         missionaryToken,
         {
           tenant: tenantId,
@@ -927,12 +1000,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(missionaryDenied.status).toBe(403);
-      expect((await missionaryDenied.json()).code).toBe("42501");
+      expect(readColumn(await missionaryDenied.json(), "code")).toBe("42501");
 
       const staffDirRes = await api(
         "rest/v1/rpc/tenant_member_directory",
-        anon!,
+        anon,
         staffToken,
         {
           tenant: tenantId,
@@ -940,23 +1014,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(staffDirRes.status).toBe(200);
-      const directory = (await staffDirRes.json()) as Array<{
-        membership_id: string;
-        updated_at: string;
-      }>;
+
+      const entries: unknown = await staffDirRes.json();
+      assert(Array.isArray(entries));
+      const directory = readRows(entries);
+
       const staffRow = directory.find(
         (row) => row.membership_id === staffMembershipId,
       );
+
       const adminRow = directory.find(
         (row) => row.membership_id === adminMembershipId,
       );
+
       expect(staffRow?.updated_at).toBeTruthy();
       expect(adminRow?.updated_at).toBeTruthy();
 
       const staleAttempt = await api(
         "rest/v1/rpc/change_membership_role",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -972,12 +1050,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(staleAttempt.status).toBe(500);
-      expect((await staleAttempt.json()).code).toBe("40001");
+      expect(readColumn(await staleAttempt.json(), "code")).toBe("40001");
 
       const promote = await api(
         "rest/v1/rpc/change_membership_role",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -989,23 +1068,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             p_staff_role: "hr",
             p_is_tenant_admin: true,
             p_reason: "Promote second admin",
-            p_expected_updated_at: staffRow!.updated_at,
+            p_expected_updated_at: readColumn(staffRow, "updated_at"),
           },
         },
       );
+
       expect(promote.status).toBe(200);
-      const promotedBody = (await promote.json()) as {
-        changed: boolean;
-        is_tenant_admin: boolean;
-        updated_at: string;
-      };
+
+      const promotedBody = readRow(await promote.json());
+
       expect(promotedBody.changed).toBe(true);
       expect(promotedBody.is_tenant_admin).toBe(true);
-      expect(promotedBody.updated_at).not.toBe(staffRow!.updated_at);
+      expect(readText(promotedBody.updated_at)).not.toBe(
+        readColumn(staffRow, "updated_at"),
+      );
 
       const selfDemote = await api(
         "rest/v1/rpc/change_membership_role",
-        anon!,
+        anon,
         adminToken,
         {
           tenant: tenantId,
@@ -1017,12 +1097,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             p_staff_role: "development",
             p_is_tenant_admin: false,
             p_reason: "Step down after promoting successor",
-            p_expected_updated_at: adminRow!.updated_at,
+            p_expected_updated_at: readColumn(adminRow, "updated_at"),
           },
         },
       );
+
       expect(selfDemote.status).toBe(200);
-      expect(await selfDemote.json()).toMatchObject({
+      await expect(selfDemote.json()).resolves.toMatchObject({
         changed: true,
         is_tenant_admin: false,
       });

@@ -1,11 +1,15 @@
+import type { JsonObject } from "@asym/database/types";
+
 export const EVE_ARTIFACT_KINDS = [
   "replay",
   "debug",
   "gateway_telemetry",
 ] as const;
+
 export type EveArtifactKind = (typeof EVE_ARTIFACT_KINDS)[number];
 
 export const EVE_RETENTION_HOLD_TYPES = ["incident", "legal"] as const;
+
 export type EveRetentionHoldType = (typeof EVE_RETENTION_HOLD_TYPES)[number];
 
 export const EVE_RETENTION_SCOPE_TYPES = [
@@ -14,6 +18,7 @@ export const EVE_RETENTION_SCOPE_TYPES = [
   "audit_event",
   "run_summary",
 ] as const;
+
 export type EveRetentionScopeType = (typeof EVE_RETENTION_SCOPE_TYPES)[number];
 
 export interface EveRetentionCategory {
@@ -53,7 +58,7 @@ export interface EveRetentionLifecycleEvent {
   action: string;
   targetType: string;
   targetId: string;
-  detail: Record<string, unknown>;
+  detail: JsonObject;
   createdAt: string;
 }
 

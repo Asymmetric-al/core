@@ -24,9 +24,11 @@ export function DataTableSkeleton<TData extends RowData>({
   showPagination = true,
   className,
 }: DataTableSkeletonProps<TData>) {
-  const columns = table?.getAllColumns().length || columnCount;
+  const tableColumnCount = table?.getAllColumns().length ?? 0;
+  const columns = tableColumnCount > 0 ? tableColumnCount : columnCount;
   // v9 removed `table.getState()`; `table.state` is the render-read surface.
-  const rows = table?.state.pagination.pageSize || rowCount;
+  const tablePageSize = table?.state.pagination.pageSize ?? 0;
+  const rows = tablePageSize > 0 ? tablePageSize : rowCount;
 
   return (
     <div className={cn("w-full space-y-4", className)}>
@@ -40,9 +42,9 @@ export function DataTableSkeleton<TData extends RowData>({
       <div className="rounded-2xl border overflow-hidden">
         <UITable>
           <TableBody>
-            {Array.from({ length: rows }).map((_, rowIndex) => (
+            {Array.from({ length: rows }).map((_row, rowIndex) => (
               <TableRow key={rowIndex} className="hover:bg-transparent">
-                {Array.from({ length: columns }).map((_, colIndex) => (
+                {Array.from({ length: columns }).map((_cell, colIndex) => (
                   <TableCell key={colIndex} className="py-4">
                     <Skeleton
                       className={cn(
@@ -83,7 +85,9 @@ export function DataTableLoadingOverlay({
   isLoading = false,
   className,
 }: DataTableLoadingOverlayProps) {
-  if (!isLoading) return null;
+  if (!isLoading) {
+    return null;
+  }
 
   return (
     <div

@@ -1,15 +1,71 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
+
+import { readErrorText } from "../http/parse-json-response";
+import { jsonObjectSchema } from "../types/json";
 
 import type {
   AdminCrmReportResponse,
   CrmReportFundKind,
   CrmReportSlice,
 } from "@asym/database/types";
+
+const reportSchema = z.looseObject({
+  slice: z.enum(["funds", "missionaries", "donors", "sync-failures"]),
+  filters: z.looseObject({
+    dateFrom: z.string().nullable(),
+    dateTo: z.string().nullable(),
+    search: z.string().nullable(),
+    fundKind: z.literal("organization").nullish(),
+  }),
+  rows: z.array(
+    z.looseObject({
+      id: z.string(),
+      label: z.string(),
+      amountCents: z.number(),
+      giftCount: z.number(),
+      donorCount: z.number(),
+      lastGiftAt: z.string().nullable(),
+      status: z.string().nullable(),
+      metadata: jsonObjectSchema,
+    }),
+  ),
+  completeness: z.looseObject({
+    complete: z.boolean(),
+    includedGiftCount: z.number(),
+    donationLimit: z.number().nullable(),
+  }),
+  totals: z.looseObject({
+    amountCents: z.number(),
+    giftCount: z.number(),
+    donorCount: z.number(),
+    rowCount: z.number(),
+    currency: z.string().nullish(),
+    currencies: z.array(z.string()).optional(),
+    hasMixedCurrencies: z.boolean().optional(),
+    hasUnknownCurrency: z.boolean().optional(),
+  }),
+  audit: z.looseObject({
+    exportRequired: z.literal(true),
+    loggedEvents: z.tuple([
+      z.literal("actor"),
+      z.literal("tenant"),
+      z.literal("filters"),
+      z.literal("rowCount"),
+      z.literal("timestamp"),
+    ]),
+  }),
+}) satisfies z.ZodType<AdminCrmReportResponse>;
+
+const reportReadSchema = reportSchema.partial({
+  audit: true,
+  completeness: true,
+  totals: true,
+});
 
 const CRM_REPORT_QUERY_KEY = ["admin", "crm", "report"] as const;
 
@@ -40,6 +96,7 @@ const ALL_TIME: CrmReportPeriod = { dateFrom: null, dateTo: null };
 function localCalendarDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
+
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
@@ -50,6 +107,7 @@ export function crmReportPeriodRange(
   const year = now.getFullYear();
   const month = now.getMonth();
   const day = now.getDate();
+
   const from = {
     all: null,
     year: new Date(year, 0, 1),
@@ -72,19 +130,24 @@ export function crmReportExportHref(
 ): string {
   const params = new URLSearchParams({ slice: report.slice });
   const { dateFrom, dateTo, search, fundKind } = report.filters;
-  if (dateFrom) params.set("dateFrom", dateFrom);
-  if (dateTo) params.set("dateTo", dateTo);
-  if (search) params.set("q", search);
-  if (fundKind) params.set("fundKind", fundKind);
+
+  if (dateFrom) {
+    params.set("dateFrom", dateFrom);
+  }
+
+  if (dateTo) {
+    params.set("dateTo", dateTo);
+  }
+
+  if (search) {
+    params.set("q", search);
+  }
+
+  if (fundKind) {
+    params.set("fundKind", fundKind);
+  }
+
   return `/api/admin/crm/reports/export?${params}`;
-}
-
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
 }
 
 async function fetchCrmReport({
@@ -97,9 +160,19 @@ async function fetchCrmReport({
   period: CrmReportSelection;
 }) {
   const searchParams = new URLSearchParams({ slice });
-  if (period.dateFrom) searchParams.set("dateFrom", period.dateFrom);
-  if (period.dateTo) searchParams.set("dateTo", period.dateTo);
-  if (period.fundKind) searchParams.set("fundKind", period.fundKind);
+
+  if (period.dateFrom) {
+    searchParams.set("dateFrom", period.dateFrom);
+  }
+
+  if (period.dateTo) {
+    searchParams.set("dateTo", period.dateTo);
+  }
+
+  if (period.fundKind) {
+    searchParams.set("fundKind", period.fundKind);
+  }
+
   const response = await ownApiFetch(`/api/admin/crm/reports?${searchParams}`, {
     credentials: "same-origin",
     headers: {
@@ -110,14 +183,14 @@ async function fetchCrmReport({
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to load CRM report (${response.status})`,
       ),
     );
   }
 
-  return (await response.json()) as AdminCrmReportResponse;
+  return reportReadSchema.parse(await response.json());
 }
 
 export function useAdminCrmReport(
@@ -126,6 +199,7 @@ export function useAdminCrmReport(
 ) {
   const { dateFrom, dateTo } = period;
   const fundKind = period.fundKind ?? null;
+
   const reportQuery = useQuery({
     queryKey: [...CRM_REPORT_QUERY_KEY, { slice, dateFrom, dateTo, fundKind }],
     queryFn: ({ signal }) =>
@@ -136,13 +210,7 @@ export function useAdminCrmReport(
     staleTime: 30_000,
   });
 
-  const error = React.useMemo(() => {
-    if (reportQuery.error instanceof Error) {
-      return reportQuery.error;
-    }
-
-    return reportQuery.error ? new Error(String(reportQuery.error)) : null;
-  }, [reportQuery.error]);
+  const error = reportQuery.error instanceof Error ? reportQuery.error : null;
 
   return {
     error,

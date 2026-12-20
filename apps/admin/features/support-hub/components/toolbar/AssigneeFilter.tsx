@@ -29,10 +29,13 @@ export function AssigneeFilter({ value, onValueChange }: AssigneeFilterProps) {
     if (next === null) {
       return;
     }
+
     if (next === ANY_VALUE) {
       onValueChange("");
+
       return;
     }
+
     onValueChange(next);
   };
 
@@ -41,8 +44,9 @@ export function AssigneeFilter({ value, onValueChange }: AssigneeFilterProps) {
       <SearchableSelect
         renderOption={(option) => {
           const agent = agents.find((entry) => entry.id === option.value);
+
           return agent ? (
-            <span className="flex items-center gap-2">
+            <span className="flex min-w-0 items-center gap-2 whitespace-normal wrap-anywhere">
               <Avatar className="size-5">
                 <AvatarImage src={agent.avatarUrl ?? undefined} alt="" />
                 <AvatarFallback>{agent.name.charAt(0)}</AvatarFallback>
@@ -62,6 +66,7 @@ export function AssigneeFilter({ value, onValueChange }: AssigneeFilterProps) {
         value={selectValue}
         onValueChange={handleChange}
         aria-label="Assignee filter"
+        contentWidth="wide"
         className="w-full"
         placeholder="Any assignee"
       />

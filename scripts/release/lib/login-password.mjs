@@ -10,11 +10,11 @@ import { argon2Sync, randomBytes } from "node:crypto";
 // Printable ASCII without spaces. At most 72 bytes, so that the same password
 // still works if Supabase Auth ever stores it again as bcrypt, which reads only
 // the first 72 bytes.
-const LOGIN_PASSWORD = /^[\x21-\x7e]{32,72}$/;
+const LOGIN_PASSWORD = /^[\u0021-\u007E]{32,72}$/;
 
 /** OWASP's Argon2id parameters: 19 MiB, two passes, one lane. */
 export const ARGON2ID_PARAMETERS = Object.freeze({
-  memory: 19456,
+  memory: 19_456,
   passes: 2,
   parallelism: 1,
   tagLength: 32,
@@ -28,12 +28,13 @@ export function assertLoginPassword(password, name) {
   }
 }
 
-const unpadded = (bytes) => bytes.toString("base64").replace(/=+$/, "");
+const unpadded = (bytes) => bytes.toString("base64").replace(/[=]+$/, "");
 
 /** The Argon2id PHC string Supabase Auth verifies `password` against. */
 export function argon2idVerifier(password, { salt = randomBytes(16) } = {}) {
   assertLoginPassword(password, "The login password");
   const { memory, passes, parallelism, tagLength } = ARGON2ID_PARAMETERS;
+
   const hash = argon2Sync("argon2id", {
     message: password,
     nonce: salt,
@@ -42,5 +43,6 @@ export function argon2idVerifier(password, { salt = randomBytes(16) } = {}) {
     parallelism,
     tagLength,
   });
+
   return `$argon2id$v=19$m=${memory},t=${passes},p=${parallelism}$${unpadded(salt)}$${unpadded(hash)}`;
 }

@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const DEFAULT_APPS = ["admin", "donor", "missionary"];
 
 function isSameHardLink(dest, source) {
   const destStat = fs.statSync(dest);
   const sourceStat = fs.statSync(source);
+
   return (
     destStat.dev === sourceStat.dev &&
     destStat.ino !== 0 &&
@@ -20,6 +22,7 @@ function isLinkedToRootEnv(dest, source, stat = fs.lstatSync(dest)) {
   }
 
   const target = fs.readlinkSync(dest);
+
   return path.resolve(path.dirname(dest), target) === source;
 }
 
@@ -89,6 +92,7 @@ function printResult(result) {
     process.stderr.write(
       `[sync-root-env] No repo-root .env.local found at ${result.source}; create one from your secrets provider.\n`,
     );
+
     return;
   }
 
@@ -96,6 +100,7 @@ function printResult(result) {
     process.stderr.write(
       `[sync-root-env] Refusing to overwrite existing ${result.dest}; rerun with --force to replace it with a link to ${result.source}.\n`,
     );
+
     return;
   }
 
@@ -118,9 +123,6 @@ function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (invokedDirectly(import.meta.url)) {
   main();
 }

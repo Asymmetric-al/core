@@ -1,7 +1,8 @@
+import { readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,7 +16,7 @@ import {
   commentsForReaderSql,
 } from "../shared/comments-for-reader";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -23,16 +24,18 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 the commenters' names on a post, as a member reads them through post_comments_for_reader since AL-2671 (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
     const post = randomUUID();
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         // A published public post in TA, commented on by the administrator
@@ -62,26 +65,30 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     /** What `sub` gets for the post, ordered by commenter. */
-    const SCOPES: Record<string, [keyof typeof id, keyof typeof id]> = {
+    const SCOPES = {
       UDON: ["TA", "mDonA"],
       UB: ["TB", "mB"],
       UREV: ["TA", "mRev"],
-    };
-    const call = async (sub = "UDON") => {
-      const [tenant, assignment] = SCOPES[sub]!;
+    } satisfies Record<string, [keyof typeof id, keyof typeof id]>;
+
+    const call = async (sub: keyof typeof SCOPES = "UDON") => {
+      const [tenant, assignment] = SCOPES[sub];
+
       const r = await as(
         "authenticated",
         {
           sub,
           headers: {
-            "x-asym-tenant": id[tenant]!,
-            "x-asym-assignment": id[assignment]!,
+            "x-asym-tenant": readText(id[tenant]),
+            "x-asym-assignment": readText(id[assignment]),
           },
         },
         commentsForReaderSql(post),
       );
+
       return { ...r, rows: await commentAuthorsOf(db, r.rows ?? []) };
     };
+
     const byUser = (
       rows: {
         user_id: string;
@@ -98,12 +105,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(r.rows).toEqual(
           byUser([
             {
-              user_id: id.UADM!,
+              user_id: readText(id.UADM),
               display_name: "Blair Admin",
               avatar_url: "https://example.org/a.png",
             },
             {
-              user_id: id.UFC!,
+              user_id: readText(id.UFC),
               display_name: "Avery Finance-Care",
               avatar_url: null,
             },
@@ -132,7 +139,7 @@ describe.skipIf(!ADMIN_URL)(
     it("gives a signed-in person outside the post's organization no commenter at all (AL-2680, WP7 pull request 1 fix round S7: it answers only for an approved post of the request's organization)", () =>
       tx(async () => {
         // UB is finance staff in TB only; UREV's row in TA is revoked.
-        for (const sub of ["UB", "UREV"]) {
+        for (const sub of ["UB", "UREV"] satisfies (keyof typeof SCOPES)[]) {
           const r = await call(sub);
           expect(r.code, r.message).toBeNull();
           expect(r.rows, sub).toEqual([]);
@@ -145,38 +152,43 @@ describe.skipIf(!ADMIN_URL)(
         const answer = async () => {
           const r = await call();
           expect(r.code, r.message).toBeNull();
+
           return r.rows;
         };
-        expect(await answer()).toHaveLength(2);
+
+        await expect(answer()).resolves.toHaveLength(2);
         await db.query(
           "update public.posts set visibility = 'followers' where id = $1",
           [post],
         );
-        expect(await answer()).toEqual([]);
+        await expect(answer()).resolves.toEqual([]);
         await db.query(
           "update public.posts set visibility = 'public', status = 'draft' where id = $1",
           [post],
         );
-        expect(await answer()).toEqual([]);
+        await expect(answer()).resolves.toEqual([]);
       }));
 
     it("is refused to anon; since AL-2671 the member read post_comments_for_reader is a definer owned by postgres with an empty search path executable by authenticated only, authz.post_comment_author_names is executable by no API role, and post_comment_authors, which the build before AL-2671 calls, answers no row", () =>
       tx(async () => {
         const anon = await as("anon", {}, commentsForReaderSql(post));
         expect(anon.code).toBe("42501");
+
         const retired = await as(
           "authenticated",
           {
             sub: "UDON",
             headers: {
-              "x-asym-tenant": id.TA!,
-              "x-asym-assignment": id.mDonA!,
+              "x-asym-tenant": readText(id.TA),
+              "x-asym-assignment": readText(id.mDonA),
             },
           },
           `select * from public.post_comment_authors('${post}')`,
         );
+
         expect(retired.code, retired.message).toBeNull();
         expect(retired.rows).toEqual([]);
+
         const { rows } = await db.query(
           `select p.oid::regprocedure::text as fn, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner,
                   array(
@@ -191,6 +203,7 @@ describe.skipIf(!ADMIN_URL)(
                             'authz.post_comment_author_names(uuid)'::regprocedure)
             order by 1`,
         );
+
         expect(rows).toEqual([
           {
             fn: "authz.post_comment_author_names(uuid)",

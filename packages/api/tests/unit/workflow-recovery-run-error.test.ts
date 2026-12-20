@@ -1,5 +1,5 @@
 import { serializeError } from "inngest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import {
   DispatchRecoveryRunError,
@@ -9,6 +9,7 @@ import { WorkflowLedgerTable } from "../oracles/workflow-ledger-table";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const SETTINGS_ID = "ffffffff-ffff-4fff-8fff-000000000001";
+
 const SUMMARY = {
   scanned: 0,
   dispatched: 0,
@@ -17,7 +18,7 @@ const SUMMARY = {
   deadLettered: 0,
 };
 
-it("accepts only the current deferred inbox verification instant, even within a millisecond", async () => {
+test("accepts only the current deferred inbox verification instant, even within a millisecond", async () => {
   const table = new WorkflowLedgerTable();
   table.deferredInboxes.push({
     id: SETTINGS_ID,
@@ -25,6 +26,7 @@ it("accepts only the current deferred inbox verification instant, even within a 
     connection_verified_at: "2026-06-11T00:00:00.123002Z",
     resend_api_key_encrypted: "unreadable-stored-key",
   });
+
   const mark = async (verifiedAt: string) => {
     const { data, error } = await table
       .client()
@@ -33,14 +35,16 @@ it("accepts only the current deferred inbox verification instant, even within a 
         p_connection_verified_at: verifiedAt,
         p_outcome: "recovered",
       });
+
     expect(error).toBeNull();
+
     return data;
   };
 
-  expect(await mark("2026-06-11T00:00:00.123001Z")).toBe(false);
+  await expect(mark("2026-06-11T00:00:00.123001Z")).resolves.toBe(false);
   expect(table.inboxOutcomes).toEqual([]);
-  expect(await mark("2026-06-11T01:00:00.123002+01:00")).toBe(true);
-  expect(await mark("2026-06-11T00:00:00.123002Z")).toBe(false);
+  await expect(mark("2026-06-11T01:00:00.123002+01:00")).resolves.toBe(true);
+  await expect(mark("2026-06-11T00:00:00.123002Z")).resolves.toBe(false);
   expect(table.inboxOutcomes).toEqual([
     { settingsId: SETTINGS_ID, outcome: "recovered" },
   ]);
@@ -57,6 +61,7 @@ describe("a failed recovery run as the workflow SDK serialises it", () => {
       resend_api_key_encrypted: "unreadable-stored-key",
     });
     table.inboxFault = "outcome";
+
     const request = table.seedStored({
       tenantId: TENANT_ID,
       productArea: "donations",
@@ -65,7 +70,9 @@ describe("a failed recovery run as the workflow SDK serialises it", () => {
       idempotencyKey: "donation-saga/outbox-1",
       context: {},
     });
+
     table.claimsTakenOver.add(TENANT_ID);
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["accepted"],
@@ -117,6 +124,21 @@ describe("a failed recovery run as the workflow SDK serialises it", () => {
         ),
     );
     expect(listed[10]).toBe("and 15 more");
+  });
+
+  it("names a step that concerns an inbound message by its message id", () => {
+    const { message } = serializeError(
+      new DispatchRecoveryRunError(SUMMARY, [
+        {
+          operation: "dispatch-message",
+          messageId: "77777777-7777-4777-8777-777777777777",
+        },
+      ]),
+    );
+
+    expect(message).toBe(
+      "workflow_recovery_run_failed: 1 step(s) failed for a cause that is not a row's own: dispatch-message 77777777-7777-4777-8777-777777777777",
+    );
   });
 
   it("names a step that concerns a list by its operation alone", () => {

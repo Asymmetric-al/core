@@ -1,41 +1,62 @@
-import AxeBuilder from "@axe-core/playwright";
+import assert from "node:assert/strict";
+
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
+
+import type { Locator, Page } from "@playwright/test";
+
+async function expectTooltipVisibilityForViewport(
+  page: Page,
+  tooltip: Locator,
+) {
+  await ((page.viewportSize()?.width ?? 1280) < 768
+    ? expect(tooltip).toBeHidden()
+    : expect(tooltip).toBeVisible());
+}
 
 test("CRM view actions stay inside a 320px dialog", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page
     .getByRole("button", { name: "Open tenant default confirmation" })
     .click();
+
   const dialog = page.getByRole("dialog", {
     name: "Set organization default",
     exact: true,
   });
+
   await expect(dialog).toBeVisible();
   const dialogBounds = await dialog.boundingBox();
   expect(dialogBounds).not.toBeNull();
+  assert.ok(dialogBounds);
+
   for (const name of ["Cancel", "Set organization default"]) {
     const action = dialog.getByRole("button", { name, exact: true });
     await expect(action).toBeVisible();
     const actionBounds = await action.boundingBox();
     expect(actionBounds).not.toBeNull();
-    expect(actionBounds!.x).toBeGreaterThanOrEqual(dialogBounds!.x);
-    expect(actionBounds!.x + actionBounds!.width).toBeLessThanOrEqual(
-      dialogBounds!.x + dialogBounds!.width,
+    assert.ok(actionBounds);
+    expect(actionBounds.x).toBeGreaterThanOrEqual(dialogBounds.x);
+    expect(actionBounds.x + actionBounds.width).toBeLessThanOrEqual(
+      dialogBounds.x + dialogBounds.width,
     );
   }
+
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(dialog).not.toBeVisible();
+  await expect(dialog).toBeHidden();
 });
 
 test("CRM view names retain distinct unbroken suffixes", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.getByRole("button", { name: "Gift history views" }).click();
+
   for (const suffix of ["First", "Second"]) {
     const option = page.getByRole("menuitemradio", {
       name: `${"SharedPrefix".repeat(20)}${suffix}`,
       exact: true,
     });
+
     await expect(option).toBeVisible();
     expect(
       await option
@@ -43,18 +64,26 @@ test("CRM view names retain distinct unbroken suffixes", async ({ page }) => {
         .evaluate((element) => element.scrollWidth <= element.clientWidth),
     ).toBe(true);
   }
+
   const rename = page.getByRole("menuitem", {
     name: `Rename “${"SharedPrefix".repeat(20)}First”…`,
     exact: true,
   });
+
   await expect(rename).toBeVisible();
   // The long name wraps inside the item instead of overflowing the menu.
   expect(
     await rename.locator("span").evaluate((element) => {
-      const item = element
-        .closest('[role="menuitem"]')!
-        .getBoundingClientRect();
+      const menuItem = element.closest('[role="menuitem"]');
+
+      if (!menuItem) {
+        throw new Error("Missing menu item");
+      }
+
+      const item = menuItem.getBoundingClientRect();
+
       const text = element.getBoundingClientRect();
+
       return (
         element.scrollWidth <= element.clientWidth &&
         text.left >= item.left &&
@@ -68,9 +97,11 @@ test("pending authentication action stays focused and blocks duplicate activatio
   page,
 }) => {
   const scope = page.locator("#composition-contracts");
+
   const auth = scope.getByRole("button", {
     name: /Sign in fixture|Signing in/,
   });
+
   await auth.click();
   await expect(auth).toBeFocused();
   await expect(auth).toHaveAccessibleName("Signing in");
@@ -93,11 +124,8 @@ test("sidebar composition keeps render state, cancellation and native links", as
   await page.keyboard.press("Shift+Tab");
   await expect(composed).toHaveAttribute("data-render-size", "lg");
   const tooltip = page.getByText("Projects help", { exact: true });
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
-    await expect(tooltip).toBeHidden();
-  } else {
-    await expect(tooltip).toBeVisible();
-  }
+  await expectTooltipVisibilityForViewport(page, tooltip);
+
   await page.keyboard.press("Escape");
   await scope.getByRole("button", { name: "Toggle Sidebar" }).click();
   await expect(
@@ -145,9 +173,11 @@ test("product choice groups support keyboard selection and preserve saved values
       (element) => element.scrollWidth <= element.clientWidth,
     ),
   ).toBe(true);
+
   const axe = await new AxeBuilder({ page })
     .include("#composition-contracts")
     .analyze();
+
   expect(axe.violations).toEqual([]);
   await scope.screenshot({
     path: testInfo.outputPath("composition-contracts.png"),

@@ -2,14 +2,22 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+
+import audit from "../../../docs/ai/skill-source-audit.json" with { type: "json" };
+import manifest from "../../../docs/ai/skills/reui/references/upstream-manifest.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
+import overlays from "../../../scripts/refresh-overlays/ecosystem-core-overlays.json" with { type: "json" };
+import guidance from "../../../scripts/refresh-overlays/ecosystem-core-guidance.json" with { type: "json" };
 
 const repoRoot = process.cwd();
+
 const runtimeRoots = [
   ".agents/skills",
   ".cursor/skills",
   ".claude/skills",
 ] as const;
+
 const retainedSnapshots = new Set([
   "clean-code",
   "remotion-best-practices",
@@ -946,7 +954,7 @@ const pdfBaselineHashes = {
 } as const;
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function digest(relativePath: string) {
@@ -972,6 +980,7 @@ function filesUnder(relativeRoot: string, directory = ""): string[] {
   })
     .flatMap((entry) => {
       const relativePath = path.posix.join(directory, entry.name);
+
       return entry.isDirectory()
         ? filesUnder(relativeRoot, relativePath)
         : [relativePath];
@@ -979,19 +988,7 @@ function filesUnder(relativeRoot: string, directory = ""): string[] {
     .sort();
 }
 
-function readLock() {
-  return JSON.parse(readRepoFile("skills-lock.json")) as {
-    skills: Record<
-      string,
-      {
-        source?: string;
-        sourceType?: string;
-        skillPath?: string;
-        computedHash?: string;
-      }
-    >;
-  };
-}
+const lockEntries = new Map(Object.entries(lock.skills));
 
 // Pinned p3-stack pack (uzairansaruzi/p3-stack); tdd and teach are renamed
 // because Core already owns different skills with those names.
@@ -1111,11 +1108,12 @@ const expectedNames = [
   "hillclimb",
   "single-agent-loop",
   "session-report",
+  "ultracite",
 ].sort();
 
 describe("reviewed installed skill inventory", () => {
   it("accounts for every installed skill without adding unrelated pack skills", () => {
-    const { skills } = readLock();
+    const { skills } = lock;
 
     for (const runtimeRoot of runtimeRoots) {
       expect(installedSkills(runtimeRoot), runtimeRoot).toEqual(expectedNames);
@@ -1125,9 +1123,10 @@ describe("reviewed installed skill inventory", () => {
       const canonical = existsSync(
         path.join(repoRoot, "docs/ai/skills", name, "SKILL.md"),
       );
+
       expect(
         canonical || Object.hasOwn(skills, name) || retainedSnapshots.has(name),
-        "unowned installed skill: " + name,
+        `unowned installed skill: ${name}`,
       ).toBe(true);
     }
   });
@@ -1138,18 +1137,23 @@ describe("reviewed installed skill inventory", () => {
   // dependency; this checks that one rule.
   it("keeps every skill's plain frontmatter values parseable", () => {
     const broken: string[] = [];
+
     for (const root of ["docs/ai/skills", ...runtimeRoots]) {
       for (const name of installedSkills(root)) {
-        const source = readRepoFile(root + "/" + name + "/SKILL.md");
+        const source = readRepoFile(`${root}/${name}/SKILL.md`);
         const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1];
+
         if (header === undefined) {
-          broken.push(root + "/" + name + ": no frontmatter");
+          broken.push(`${root}/${name}: no frontmatter`);
           continue;
         }
+
         let plain = false;
+
         for (const line of header.split(/\r?\n/)) {
           const entry = /^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(line);
           let value: string | undefined;
+
           if (entry) {
             value = entry[2]?.trim();
             plain = !!value && !/^["'>|[{&*!%@`]/.test(value);
@@ -1158,34 +1162,33 @@ describe("reviewed installed skill inventory", () => {
           } else if (plain) {
             value = line.trim();
           }
+
           const content = value?.replace(/\s#.*$/, "");
+
           if (
             plain &&
             content &&
             (/:\s/.test(content) || content.endsWith(":"))
           ) {
-            broken.push(root + "/" + name + ": " + line.slice(0, 80));
+            broken.push(`${root}/${name}: ${line.slice(0, 80)}`);
           }
         }
       }
     }
+
     expect(broken).toEqual([]);
   });
 
   it("keeps retired skills out of every source, mirror, lock and audit", () => {
-    const { skills } = readLock();
-    const audit = JSON.parse(
-      readFileSync(
-        path.join(repoRoot, "docs/ai/skill-source-audit.json"),
-        "utf8",
-      ),
-    ) as { skills: Array<{ name: string }> };
+    const { skills } = lock;
+
     const audited = new Set(audit.skills.map((skill) => skill.name));
 
     for (const name of retiredSkillNames) {
       for (const root of ["docs/ai/skills", ...runtimeRoots]) {
         expect(existsSync(path.join(repoRoot, root, name)), root).toBe(false);
       }
+
       expect(Object.hasOwn(skills, name), name).toBe(false);
       expect(audited.has(name), name).toBe(false);
     }
@@ -1194,44 +1197,39 @@ describe("reviewed installed skill inventory", () => {
   it.each(reviewedEcosystemSkills)(
     "keeps the reviewed source, provenance, license, and Core adapter for $name",
     (skill) => {
-      const { skills } = readLock();
-      const root = ".agents/skills/" + skill.name;
-      const provenance = readRepoFile(root + "/references/upstream.md");
-      const entrypoint = readRepoFile(root + "/SKILL.md");
+      const root = `.agents/skills/${skill.name}`;
+      const provenance = readRepoFile(`${root}/references/upstream.md`);
+      const entrypoint = readRepoFile(`${root}/SKILL.md`);
 
-      expect(skills[skill.name]).toMatchObject({
+      expect(lockEntries.get(skill.name)).toMatchObject({
         source: skill.source,
         sourceType: "github",
         skillPath: skill.skillPath,
         computedHash: skill.computedHash,
       });
-      expect(provenance).toContain("reviewed_commit: " + skill.reviewedCommit);
-      expect(provenance).toContain("skills_lock_hash: " + skill.computedHash);
+      expect(provenance).toContain(`reviewed_commit: ${skill.reviewedCommit}`);
+      expect(provenance).toContain(`skills_lock_hash: ${skill.computedHash}`);
       expect(provenance).toContain("ownership: ecosystem");
-      expect(entrypoint).toContain("\nname: " + skill.name + "\n");
+      expect(entrypoint).toContain(`\nname: ${skill.name}\n`);
       expect(entrypoint).toContain("<!-- CORE-OVERLAY-START -->");
       expect(entrypoint).toContain("<!-- CORE-OVERLAY-END -->");
 
       for (const [licensePath, hash] of Object.entries(skill.licenses)) {
-        expect(digest(root + "/" + licensePath), licensePath).toBe(hash);
+        expect(digest(`${root}/${licensePath}`), licensePath).toBe(hash);
       }
     },
   );
 
   it("keeps all reviewed ecosystem adapters configured for reinstall recovery", () => {
-    const overlays = JSON.parse(
-      readRepoFile("scripts/refresh-overlays/ecosystem-core-overlays.json"),
-    ) as { skills: Array<{ name: string; overlay: string }> };
-    const guidance = JSON.parse(
-      readRepoFile("scripts/refresh-overlays/ecosystem-core-guidance.json"),
-    ) as { replacements: Array<{ path: string }> };
     expect(overlays.skills.map((skill) => skill.name).sort()).toEqual(
       reviewedEcosystemSkills.map((skill) => skill.name).sort(),
     );
+
     for (const skill of overlays.skills) {
       expect(skill.overlay).toContain("<!-- CORE-OVERLAY-START -->");
       expect(skill.overlay).toContain("<!-- CORE-OVERLAY-END -->");
     }
+
     expect(
       guidance.replacements.map((replacement) => replacement.path),
     ).toEqual(
@@ -1248,15 +1246,19 @@ describe("reviewed installed skill inventory", () => {
 
   it("keeps renamed Expo invocation compatible and product-design exploration explicit", () => {
     const expoSkill = readRepoFile(".agents/skills/use-dom/SKILL.md");
+
     const expoMetadata = readRepoFile(
       ".agents/skills/use-dom/agents/openai.yaml",
     );
+
     const interfaceSkill = readRepoFile(
       ".agents/skills/interface-design/SKILL.md",
     );
+
     const interfaceMetadata = readRepoFile(
       ".agents/skills/interface-design/agents/openai.yaml",
     );
+
     expect(expoSkill).toContain("\nname: use-dom\n");
     expect(expoMetadata).toContain("$use-dom");
     expect(expoMetadata).not.toContain("$expo-dom");
@@ -1278,18 +1280,22 @@ describe("reviewed installed skill inventory", () => {
         ".agents/skills/api-design-principles/assets/rest-api-template.py",
       ),
     ).toContain("detail_dict = detail if isinstance(detail, dict) else None");
+
     const table = readRepoFile(
       ".agents/skills/shadcn-ui/examples/data-table.tsx",
     );
+
     expect(table).toContain("render={");
     expect(table).toContain("<DropdownMenuGroup>");
     expect(table).not.toContain("asChild");
     const lint = readRepoFile(".agents/skills/lint-and-validate/SKILL.md");
     expect(lint).not.toContain("npm audit");
     expect(lint).not.toContain("--fix");
+
     const typescript = readRepoFile(
       ".agents/skills/typescript-expert/SKILL.md",
     );
+
     expect(typescript).not.toContain("bundle:");
     expect(typescript).not.toContain("recommend switching and stop");
     expect(typescript).toContain("bun run typecheck");
@@ -1297,50 +1303,43 @@ describe("reviewed installed skill inventory", () => {
 
   it("resolves vendored Markdown file links within the refreshed skill packages", () => {
     for (const skill of reviewedEcosystemSkills) {
-      const root = ".agents/skills/" + skill.name;
+      const root = `.agents/skills/${skill.name}`;
       const absoluteRoot = path.join(repoRoot, root);
+
       for (const file of filesUnder(root).filter((name) =>
         name.endsWith(".md"),
       )) {
-        for (const match of readRepoFile(root + "/" + file).matchAll(
+        for (const match of readRepoFile(`${root}/${file}`).matchAll(
           /\]\(([^)]+)\)/g,
         )) {
-          const target = match[1]!.split("#")[0]!;
-          if (!target || target.includes(":") || !target.endsWith(".md"))
+          const link = match[1];
+          assert.isDefined(link);
+          const [target] = link.split("#");
+
+          if (!target || target.includes(":") || !target.endsWith(".md")) {
             continue;
+          }
+
           const resolved = path.resolve(
             absoluteRoot,
             path.dirname(file),
             target,
           );
+
           const relative = path.relative(absoluteRoot, resolved);
           expect(
             path.isAbsolute(relative) ||
               relative === ".." ||
-              relative.startsWith(".." + path.sep),
-            root + "/" + file + ": package-escaping link " + target,
+              relative.startsWith(`..${path.sep}`),
+            `${root}/${file}: package-escaping link ${target}`,
           ).toBe(false);
-          expect(existsSync(resolved), root + "/" + file + ": " + target).toBe(
-            true,
-          );
+          expect(existsSync(resolved), `${root}/${file}: ${target}`).toBe(true);
         }
       }
     }
   });
 
   it("records every installed skill and its final payload in the source audit", () => {
-    const audit = JSON.parse(
-      readRepoFile("docs/ai/skill-source-audit.json"),
-    ) as {
-      schemaVersion: number;
-      baselineCommit: string;
-      skills: Array<{
-        name: string;
-        status: string;
-        entrypointHash?: string;
-        treeHash: string;
-      }>;
-    };
     expect(audit.schemaVersion).toBe(1);
     expect(audit.baselineCommit).toBe(
       "c4d36cb029121641b8882237632d0d6da434049e",
@@ -1356,19 +1355,23 @@ describe("reviewed installed skill inventory", () => {
     );
 
     for (const skill of audit.skills) {
-      const root = ".agents/skills/" + skill.name;
+      const root = `.agents/skills/${skill.name}`;
       const hash = createHash("sha256");
       let entrypointHash: string | undefined;
+
       for (const file of filesUnder(root)) {
         const contents = readFileSync(path.join(repoRoot, root, file));
+
         if (file === "SKILL.md") {
           entrypointHash = createHash("sha256").update(contents).digest("hex");
         }
+
         hash.update(file);
         hash.update("\0");
         hash.update(contents);
         hash.update("\0");
       }
+
       expect(skill.entrypointHash, skill.name).toBe(entrypointHash);
       expect(skill.treeHash, skill.name).toBe(hash.digest("hex"));
     }
@@ -1378,17 +1381,13 @@ describe("reviewed installed skill inventory", () => {
   // (its hashMeaning: "Existing Skills CLI/tracked import hash"), so the two
   // move together, and a skill with no lock entry records none.
   it("keeps every audit lockHash equal to the skill's lock computedHash", () => {
-    const { skills } = readLock();
-    const audit = JSON.parse(
-      readRepoFile("docs/ai/skill-source-audit.json"),
-    ) as {
-      counts: { lockEntries: number };
-      skills: Array<{ name: string; lockHash: string | null }>;
-    };
+    const { skills } = lock;
+
     const disagreements = audit.skills
       .filter(
         (skill) =>
-          skill.lockHash !== (skills[skill.name]?.computedHash ?? null),
+          skill.lockHash !==
+          (lockEntries.get(skill.name)?.computedHash ?? null),
       )
       .map((skill) => skill.name);
 
@@ -1403,13 +1402,9 @@ describe("reviewed installed skill inventory", () => {
   });
 
   it("distinguishes reviewed ReUI bundle identity from removed-source availability evidence", () => {
-    const audit = JSON.parse(readRepoFile("docs/ai/skill-source-audit.json"));
-    const manifest = JSON.parse(
-      readRepoFile("docs/ai/skills/reui/references/upstream-manifest.json"),
-    );
-    const reui = audit.skills.find(
-      (skill: { name: string }) => skill.name === "reui",
-    );
+    const reui = audit.skills.find((skill) => skill.name === "reui");
+    assert.isDefined(reui);
+
     expect(reui.sourceIdentity).toEqual({
       kind: "hosted-bundle",
       url: manifest.source,
@@ -1419,39 +1414,44 @@ describe("reviewed installed skill inventory", () => {
     expect(reui.sourcePath).toBe("SKILL.md");
     expect(reui.rawSkillHash).toBe(manifest.files["SKILL.md"].sha256);
     expect(reui.rawSkillHash).not.toBe(reui.entrypointHash);
+
     const evidence = reui.reviewEvidence.find(
-      (entry: { kind: string }) => entry.kind === "reviewed-hosted-bundle",
+      (entry) => entry.kind === "reviewed-hosted-bundle",
     );
-    expect(evidence.sourceIdentity).toEqual(reui.sourceIdentity);
-    for (const [file, metadata] of Object.entries(manifest.files) as [
-      string,
-      { sha256: string },
-    ][]) {
-      expect(evidence.sourceFileHashes[file]).toBe(metadata.sha256);
+
+    expect(evidence).toHaveProperty("sourceIdentity", reui.sourceIdentity);
+
+    for (const [file, metadata] of Object.entries(manifest.files)) {
+      expect(evidence).toHaveProperty(
+        ["sourceFileHashes", file],
+        metadata.sha256,
+      );
     }
+
     for (const name of [
       "redesign-existing-projects",
       "resolving-merge-conflicts",
     ]) {
-      const skill = audit.skills.find(
-        (entry: { name: string }) => entry.name === name,
-      );
+      const skill = audit.skills.find((entry) => entry.name === name);
+
+      assert.isDefined(skill);
       expect(skill.status).toBe("retained-snapshot");
-      expect(
-        skill.reviewEvidence.some(
-          (entry: { kind: string }) =>
-            entry.kind === "reviewed-source-import-record",
-        ),
-      ).toBe(false);
-      expect(
-        skill.reviewEvidence.find(
-          (entry: { kind: string }) =>
-            entry.kind === "removed-source-availability-check",
-        ).examinedRef,
-      ).toBe(skill.examinedRef);
-      const provenance = readRepoFile(
-        "docs/ai/skills/" + name + "/references/upstream.md",
+      const entries = [...skill.reviewEvidence];
+
+      expect(entries.map((entry) => entry.kind)).not.toContain(
+        "reviewed-source-import-record",
       );
+
+      const availability = entries.find(
+        (entry) => entry.kind === "removed-source-availability-check",
+      );
+
+      expect(availability).toHaveProperty("examinedRef", skill.examinedRef);
+
+      const provenance = readRepoFile(
+        `docs/ai/skills/${name}/references/upstream.md`,
+      );
+
       expect(provenance).toContain("Do not reinstall");
       expect(provenance).not.toContain("npx skills add");
     }
@@ -1459,11 +1459,13 @@ describe("reviewed installed skill inventory", () => {
 
   it("leaves every excluded PDF payload byte unchanged in all runtime trees", () => {
     const expectedFiles = Object.keys(pdfBaselineHashes).sort();
+
     for (const runtimeRoot of runtimeRoots) {
-      const root = runtimeRoot + "/pdf";
+      const root = `${runtimeRoot}/pdf`;
       expect(filesUnder(root), root).toEqual(expectedFiles);
+
       for (const [file, expectedHash] of Object.entries(pdfBaselineHashes)) {
-        const relativePath = root + "/" + file;
+        const relativePath = `${root}/${file}`;
         expect(lstatSync(path.join(repoRoot, relativePath)).isFile()).toBe(
           true,
         );

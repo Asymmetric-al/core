@@ -11,7 +11,10 @@ export function CareDirectoryLimitNote({
   shown: number;
   total: number;
 }) {
-  if (total <= shown) return null;
+  if (total <= shown) {
+    return null;
+  }
+
   return (
     <Alert role="note" variant="info">
       <AlertTitle>

@@ -60,30 +60,46 @@ function matchesPledge(donor: Donor, pledgeFilter: string): boolean {
   return pledgeFilter === "Inactive" && !donor.has_active_pledge;
 }
 
+function numericTotal(value: number | null | undefined): number {
+  return value !== null && value !== undefined && !Number.isNaN(value)
+    ? value
+    : 0;
+}
+
 function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
   switch (sortBy) {
-    case "name":
+    case "name": {
       return (a.name || "").localeCompare(b.name || "");
+    }
+
     case "last_gift": {
       const dateA = a.last_gift_date
         ? parseDisplayDate(a.last_gift_date).getTime()
         : 0;
+
       const dateB = b.last_gift_date
         ? parseDisplayDate(b.last_gift_date).getTime()
         : 0;
+
       return dateA - dateB;
     }
-    case "total_given":
-      return (a.total_given || 0) - (b.total_given || 0);
+
+    case "total_given": {
+      return numericTotal(a.total_given) - numericTotal(b.total_given);
+    }
+
     case "joined_date": {
       const joinA = a.joined_date
         ? parseDisplayDate(a.joined_date).getTime()
         : 0;
+
       const joinB = b.joined_date
         ? parseDisplayDate(b.joined_date).getTime()
         : 0;
+
       return joinA - joinB;
     }
+
     default: {
       const exhaustive: never = sortBy;
       throw new Error(`Unhandled donor sort: ${String(exhaustive)}`);
@@ -112,6 +128,7 @@ export function filterAndSortDonors(
     })
     .sort((a, b) => {
       const comparison = compareDonors(a, b, filters.sortBy);
+
       return filters.sortAsc ? comparison : -comparison;
     });
 }

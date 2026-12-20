@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -7,41 +7,49 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 
-import type {
-  SignOutClientSessionOptions,
-  SignOutClientSessionResult,
-} from "@asym/auth/client-session";
+import { readFileSync } from "node:fs";
+import { registerClientSessionCleanup } from "@asym/auth/client-session";
+import { observeDocumentLoads } from "../donor/donor-policy-navigation-fixture";
 
-const session = vi.hoisted(() => ({
-  signOut:
-    vi.fn<
-      (
-        options?: SignOutClientSessionOptions,
-      ) => Promise<SignOutClientSessionResult>
-    >(),
-}));
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: session.signOut,
-}));
+const session = { signOut: vi.fn<() => Promise<Response>>() };
+const unexpected: string[] = [];
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 beforeEach(() => {
   session.signOut.mockReset();
-});
-afterEach(() => cleanup());
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/auth/signout" && init?.method === "POST") {
+      try {
+        const answer = await session.signOut();
 
-it("offers explicit account switching without signing out on mount", () => {
+        if (answer instanceof Response) {
+          return answer;
+        }
+      } catch (error) {
+        unexpected.push("Unexpected signout rejection");
+        throw error;
+      }
+    }
+
+    unexpected.push(`${init?.method} ${path}`);
+    throw new Error("Unexpected signout request");
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
+});
+
+test("offers explicit account switching without signing out on mount", () => {
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
@@ -53,9 +61,9 @@ it("offers explicit account switching without signing out on mount", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
-it("keeps the exit pending, reports failure, and allows a retry", async () => {
-  const first = deferred<SignOutClientSessionResult>();
-  const retry = deferred<SignOutClientSessionResult>();
+test("keeps the exit pending, reports failure, and allows a retry", async () => {
+  const first = deferred<Response>();
+  const retry = deferred<Response>();
   session.signOut.mockReturnValueOnce(first.promise);
   session.signOut.mockReturnValueOnce(retry.promise);
   render(<NoAccessPage />);
@@ -69,17 +77,15 @@ it("keeps the exit pending, reports failure, and allows a retry", async () => {
   expect(pending.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(pending);
   fireEvent.click(pending);
-  expect(session.signOut).toHaveBeenCalledTimes(1);
+  expect(session.signOut).toHaveBeenCalledOnce();
 
   await act(async () => {
-    session.signOut.mock.calls[0]![0]!.notify!(
-      "Unable to sign out. Try again.",
+    first.resolve(
+      Response.json(
+        { error: "Unable to sign out. Try again." },
+        { status: 503 },
+      ),
     );
-    first.resolve({
-      ok: false,
-      message: "Unable to sign out. Try again.",
-      redirected: false,
-    });
   });
 
   const alert = screen.getByRole("alert");
@@ -94,29 +100,49 @@ it("keeps the exit pending, reports failure, and allows a retry", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Signing out…" })).toBeTruthy();
   expect(session.signOut).toHaveBeenCalledTimes(2);
+  const { loadDocument } = observeDocumentLoads();
   await act(async () => {
-    retry.resolve({ ok: true, redirected: true });
+    retry.resolve(Response.json({ ok: true }));
+  });
+  expect(loadDocument).toHaveBeenCalledExactlyOnceWith("/login", {
+    replace: false,
   });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("leaves successful redirect and session cleanup with the existing operation", async () => {
-  const success = deferred<SignOutClientSessionResult>();
+test("leaves successful redirect and session cleanup with the existing operation", async () => {
+  const success = deferred<Response>();
   session.signOut.mockReturnValueOnce(success.promise);
+  const cleaned = vi.fn<() => void>();
+  const unregister = registerClientSessionCleanup(() => cleaned);
   render(<NoAccessPage />);
 
   fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
-  const options = session.signOut.mock.calls[0]![0]!;
-  expect(options.notify).toBeTypeOf("function");
-  expect(options.redirect).toBeUndefined();
-  expect(options.redirectTo).toBeUndefined();
-  expect(options.createClient).toBeUndefined();
-  expect(options.signOutOnServer).toBeUndefined();
 
-  await act(async () => {
-    success.resolve({ ok: true, redirected: true });
-  });
-  expect(session.signOut).toHaveBeenCalledTimes(1);
+  const operation = readFileSync(
+    "packages/ui/components/auth/SwitchAccountButton.tsx",
+    "utf-8",
+  );
+
+  expect(operation.match(/\bsignOutClientSession\s*\([^)]*\)/g)).toEqual([
+    "signOutClientSession({ notify: setError })",
+  ]);
+  const { loadDocument } = observeDocumentLoads();
+
+  try {
+    expect(cleaned).not.toHaveBeenCalled();
+    await act(async () => {
+      success.resolve(Response.json({ ok: true }));
+    });
+    expect(cleaned).toHaveBeenCalledOnce();
+    expect(loadDocument).toHaveBeenCalledExactlyOnceWith("/login", {
+      replace: false,
+    });
+  } finally {
+    unregister();
+  }
+
+  expect(session.signOut).toHaveBeenCalledOnce();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Switch account" })).toBeTruthy();
 });

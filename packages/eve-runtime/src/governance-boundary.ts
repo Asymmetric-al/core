@@ -38,6 +38,7 @@ function governanceAllowsRuntime(
   }
 
   const action = getEveActionCatalogEntry(actionId);
+
   if (!action) {
     return false;
   }
@@ -45,6 +46,7 @@ function governanceAllowsRuntime(
   const activeRunsAllowed = evaluateEveGovernance(governance, {
     domain: "active_runs",
   }).allowed;
+
   const actionDomainAllowed = evaluateEveGovernance(governance, {
     domain: action.domain,
   }).allowed;
@@ -87,6 +89,7 @@ export function prepareEveRuntimeActivation(input: {
 
   const { budget, primary, reasoning, role } = input.modelResolution;
   const validModel = primary.modelId.trim().length > 0;
+
   const validBudget =
     budget.maxInputTokens > 0 &&
     budget.maxOutputTokens > 0 &&

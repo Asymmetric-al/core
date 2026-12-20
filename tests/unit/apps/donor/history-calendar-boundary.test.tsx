@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
@@ -47,6 +47,7 @@ class MeasuredResizeObserver implements ResizeObserver {
 
 function answer(input: RequestInfo | URL): Response {
   const url = input instanceof Request ? input.url : String(input);
+
   if (url.endsWith("/api/donor/portal")) {
     return Response.json({
       portal: {
@@ -57,6 +58,7 @@ function answer(input: RequestInfo | URL): Response {
       },
     });
   }
+
   throw new Error(`Unexpected request: ${url}`);
 }
 
@@ -80,6 +82,7 @@ async function mountAt(now: Date) {
       <DonorHistoryPage />
     </QueryProvider>,
   );
+
   for (let step = 0; step < 50 && chartMonthLabels().length === 0; step += 1) {
     await settle(10);
   }
@@ -109,7 +112,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("moves the chart's month in progress from May to June while the history stays open", async () => {
+test("moves the chart's month in progress from May to June while the history stays open", async () => {
   await mountAt(new Date(2024, 4, 31, 23, 59));
   expect(chartMonthLabels()).toEqual(["Jan", "Mar", "May"]);
 
@@ -118,7 +121,7 @@ it("moves the chart's month in progress from May to June while the history stays
   expect(chartMonthLabels()).toEqual(["Feb", "Apr", "Jun"]);
 });
 
-it("treats the open year as past once the history crosses into January", async () => {
+test("treats the open year as past once the history crosses into January", async () => {
   await mountAt(new Date(2024, 11, 31, 23, 59));
   expect(
     screen.getByText(

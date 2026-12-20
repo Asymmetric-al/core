@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   clearPendingInviteFragment,
@@ -8,45 +9,102 @@ import {
   getSentryCompatibilityOptions,
 } from "../../../../packages/lib/monitoring/sentry-policy";
 
-import type * as SentrySdk from "@sentry/nextjs";
+type BrowserSdk = {
+  init: (options?: {
+    dsn?: string;
+    transport?: () => object;
+  }) => object | undefined;
+  close: (timeout: number) => Promise<boolean>;
+  addBreadcrumb: (breadcrumb: {
+    category?: string;
+    message?: string;
+    data?: Record<string, string>;
+  }) => void;
+  captureException: (error: unknown) => string;
+  captureRouterTransitionStart: (href: string, navigationType: string) => void;
+  captureMessage: (message: string) => string;
+  flush: (timeout: number) => Promise<boolean>;
+  getReplay?: () => { flush: () => Promise<void> } | undefined;
+  getCurrentScope: () => { clearBreadcrumbs: () => void };
+  startSpan: (
+    options: {
+      name: string;
+      op: string;
+      forceTransaction: boolean;
+      attributes: Record<string, string>;
+    },
+    run: () => void,
+  ) => void;
+};
 
-const { browserSentry, capturedEnvelopes, spyState } = vi.hoisted(() => {
-  const { readFileSync: readSync } = process.getBuiltinModule(
-    "node:fs",
-  ) as typeof import("node:fs");
-  const { createRequire: makeReq } = process.getBuiltinModule(
-    "node:module",
-  ) as typeof import("node:module");
-  const nodePath = process.getBuiltinModule(
-    "node:path",
-  ) as typeof import("node:path");
-  const req = makeReq(nodePath.resolve("packages/lib/package.json"));
-  const pkgJson = req.resolve("@sentry/nextjs/package.json");
-  const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
-  const entry = nodePath.resolve(
-    nodePath.dirname(pkgJson),
-    exportsMap["."].browser.require,
-  );
-  return {
-    browserSentry: req(entry) as typeof SentrySdk,
-    capturedEnvelopes: [] as unknown[],
-    spyState: { interceptInitWithSpy: false },
-  };
-});
+const { browserSentry, capturedEnvelopes, spyState } = await vi.hoisted(
+  async () => {
+    const { z: schema } = await import("zod");
+    const { readFileSync: readSync } = process.getBuiltinModule("node:fs");
+
+    const { createRequire: makeReq } = process.getBuiltinModule("node:module");
+
+    const nodePath = process.getBuiltinModule("node:path");
+
+    const req = makeReq(nodePath.resolve("packages/lib/package.json"));
+    const pkgJson = req.resolve("@sentry/nextjs/package.json");
+
+    const { exports: exportsMap } = schema
+      .object({
+        exports: schema.object({
+          ".": schema.object({
+            browser: schema.object({ require: schema.string() }),
+          }),
+        }),
+      })
+      .parse(JSON.parse(readSync(pkgJson, "utf-8")));
+
+    const entry = nodePath.resolve(
+      nodePath.dirname(pkgJson),
+      exportsMap["."].browser.require,
+    );
+
+    return {
+      browserSentry: (await vi.importActual<{ default: BrowserSdk }>(entry))
+        .default,
+      capturedEnvelopes: new Array<unknown>(),
+      spyState: {
+        interceptInitWithSpy: false,
+        interceptRouter: false,
+        routerTransitionSpy:
+          vi.fn<(href: string, navigationType: string) => void>(),
+      },
+    };
+  },
+);
 
 // Exercise the installed public browser export used by instrumentation-client,
 // independently of Vitest's default Node export condition.
 const Sentry = browserSentry;
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Route Next instrumentation through the real browser SDK and local envelope transport. Node resolves the server entry and cannot exercise browser URL and breadcrumb filtering by itself.
 vi.mock("@sentry/nextjs", () => ({
   ...browserSentry,
+  captureRouterTransitionStart: (href: string, navigationType: string) => {
+    if (spyState.interceptRouter) {
+      spyState.routerTransitionSpy(href, navigationType);
+
+      return;
+    }
+
+    browserSentry.captureRouterTransitionStart(href, navigationType);
+  },
   init: (options?: Parameters<typeof browserSentry.init>[0]) => {
-    if (!spyState.interceptInitWithSpy) return browserSentry.init(options);
+    if (!spyState.interceptInitWithSpy) {
+      return browserSentry.init(options);
+    }
+
     return browserSentry.init({
       ...options,
       transport: () => ({
         send: async (envelope: unknown) => {
           capturedEnvelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -59,10 +117,12 @@ const originalUrl = window.location.href;
 
 afterEach(async () => {
   spyState.interceptInitWithSpy = false;
+  spyState.interceptRouter = false;
+  spyState.routerTransitionSpy.mockClear();
   capturedEnvelopes.length = 0;
   clearPendingInviteFragment();
   Sentry.getCurrentScope().clearBreadcrumbs();
-  await Sentry.close(1_000);
+  await Sentry.close(1000);
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -88,6 +148,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       transport: () => ({
         send: async (envelope: unknown) => {
           envelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -95,19 +156,38 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     });
 
     Sentry.captureMessage("local browser privacy fixture");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
+
     const events = envelopes.flatMap((envelope) => {
-      const [, items] = envelope as [
-        unknown,
-        [
-          Record<string, string>,
-          { request?: { url?: string; headers?: Record<string, string> } },
-        ][],
-      ];
-      return items
-        .filter(([header]) => header.type === "event")
-        .map(([, payload]) => payload);
+      const [, items] = z
+        .tuple([
+          z.unknown(),
+          z.array(z.tuple([z.object({ type: z.string() }), z.unknown()])),
+        ])
+        .parse(envelope);
+
+      return items.flatMap(([header, payload]) => {
+        if (header.type !== "event") {
+          return [];
+        }
+
+        return [
+          z
+            .looseObject({
+              request: z
+                .looseObject({
+                  url: z.string().optional(),
+                  headers: z.record(z.string(), z.string()).optional(),
+                  query_string: z.unknown().optional(),
+                  data: z.unknown().optional(),
+                })
+                .optional(),
+            })
+            .parse(payload),
+        ];
+      });
     });
+
     expect(events).toHaveLength(1);
     expect(events[0]?.request?.url).toBe(
       `${window.location.origin}/reports?campaign=fall&jwt=[Filtered]&forwarded=[Filtered]`,
@@ -136,6 +216,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       transport: () => ({
         send: async (envelope: unknown) => {
           envelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -153,7 +234,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       message: `GET https://api.stripe.com/v1/payment_intents/pi_3Fix?client_secret=${secret}`,
     });
     Sentry.captureMessage("local client secret fixture");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
     expect(envelopes).not.toEqual([]);
     expect(JSON.stringify(envelopes)).not.toContain(secret);
     expect(fetch).not.toHaveBeenCalled();
@@ -161,18 +242,19 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
 
   it("the donor app's router-transition hook takes a payment's client secret out of the address it reports (AL-2681 closing round Q6(c))", async () => {
     vi.resetModules();
-    const sentry = await import("@sentry/nextjs");
-    const spy = vi
-      .spyOn(sentry, "captureRouterTransitionStart")
-      .mockImplementation(() => undefined);
+    const spy = spyState.routerTransitionSpy;
+    spyState.interceptRouter = true;
+
     const mod = await import("../../../../apps/donor/instrumentation-client");
     const secret = ["pi_3Router", "secret", "Q6c"].join("_");
     mod.onRouterTransitionStart(
       `/checkout?fund_id=f1&payment_intent_client_secret=${secret}`,
       "push",
     );
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(String(spy.mock.calls[0]![0])).not.toContain(secret);
+    expect(spy).toHaveBeenCalledOnce();
+    const firstCall = spy.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).not.toContain(secret);
   });
 
   it.each([
@@ -245,6 +327,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       );
 
       const replayOptions = getInviteSafeReplayOptions();
+
       const scrubbedRecordingEvent = replayOptions.beforeAddRecordingEvent?.({
         type: 5,
         timestamp: Date.now(),
@@ -252,6 +335,8 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
           tag: "breadcrumb",
           payload: {
             category: "navigation",
+            timestamp: Date.now(),
+            type: "default",
             data: {
               from: `${window.location.origin}/invite/selector-r16-test#${replayVerifier}`,
               to: `${window.location.origin}/invite/selector-r16-test#${replayVerifier}`,
@@ -259,15 +344,16 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
           },
         },
       });
+
       expect(JSON.stringify(scrubbedRecordingEvent)).not.toContain(
         replayVerifier,
       );
 
       const replay = Sentry.getReplay?.();
-      if (replay && typeof replay.flush === "function") {
-        await replay.flush();
-      }
-      await Sentry.flush(1_000);
+
+      await replay?.flush();
+
+      await Sentry.flush(1000);
 
       expect(capturedEnvelopes.length).toBeGreaterThan(0);
       const serialized = JSON.stringify(capturedEnvelopes);

@@ -31,10 +31,11 @@ describe("local Supabase SDK qualification target guard", () => {
           PUBLIC_KEY: "fixture-public-placeholder",
           SERVICE_ROLE_KEY: "fixture-service-placeholder",
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
-        timeout: 5_000,
+        timeout: 5000,
       });
+
       expect(result.error).toBeUndefined();
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");

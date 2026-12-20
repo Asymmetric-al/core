@@ -14,13 +14,10 @@ import {
   SUPPORT_INBOX_SECTIONS,
   SUPPORT_INBOX_VIEWS,
 } from "../types/conversation";
-import {
-  DEFAULT_SUPPORT_INBOX_ROUTE_STATE,
-  type SupportInboxRouteState,
-} from "../types/route-state";
+import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../types/route-state";
+import type { SupportInboxRouteState } from "../types/route-state";
 
 import type {
-  SupportConversationStatus,
   SupportInboxLayout,
   SupportInboxSection,
   SupportInboxView,
@@ -99,9 +96,7 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
     () => ({
       view: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.view],
       layout: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout],
-      status: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status] as
-        | SupportConversationStatus
-        | "all",
+      status: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status],
       q: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.q],
       labelSlugs: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.label],
       assignee: params[SUPPORT_INBOX_SEARCH_PARAM_KEYS.assignee],
@@ -115,38 +110,47 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
   const setState = React.useCallback(
     (next: Partial<SupportInboxRouteState>) => {
       const update: Partial<typeof params> = {};
+
       if (next.view !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.view] = next.view;
       }
+
       if (next.layout !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout] = next.layout;
       }
+
       if (next.status !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.status] = next.status;
       }
+
       if (next.q !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.q] = next.q;
       }
+
       if (next.labelSlugs !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.label] = next.labelSlugs;
       }
+
       if (next.assignee !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.assignee] = next.assignee;
       }
+
       if (next.selectedConversationId !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.selectedConversationId] =
           next.selectedConversationId ?? "";
       }
+
       if (next.section !== undefined) {
         update[SUPPORT_INBOX_SEARCH_PARAM_KEYS.section] = next.section;
       }
-      void setParams(update);
+
+      setParams(update).catch(globalThis.reportError);
     },
     [setParams],
   );
 
   const resetState = React.useCallback(() => {
-    void setParams({
+    setParams({
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.view]:
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.view,
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout]:
@@ -161,7 +165,7 @@ export function useSupportInboxState(): SupportInboxRouteStateApi {
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.selectedConversationId]: "",
       [SUPPORT_INBOX_SEARCH_PARAM_KEYS.section]:
         DEFAULT_SUPPORT_INBOX_ROUTE_STATE.section,
-    });
+    }).catch(globalThis.reportError);
   }, [setParams]);
 
   return { state, setState, resetState };
@@ -177,8 +181,12 @@ export function parseSupportInboxRouteState(
 ): SupportInboxRouteState {
   const single = (key: string): string | null => {
     const raw = searchParams[key];
-    if (Array.isArray(raw)) return raw[0] ?? null;
-    return typeof raw === "string" ? raw : null;
+
+    if (Array.isArray(raw)) {
+      return raw[0] ?? null;
+    }
+
+    return raw ?? null;
   };
 
   function pickEnum<TValue extends string>(
@@ -187,7 +195,8 @@ export function parseSupportInboxRouteState(
     fallback: TValue,
   ): TValue {
     const value = single(key);
-    return values.includes(value as TValue) ? (value as TValue) : fallback;
+
+    return values.find((option) => option === value) ?? fallback;
   }
 
   const view = pickEnum<SupportInboxView>(
@@ -195,16 +204,19 @@ export function parseSupportInboxRouteState(
     SUPPORT_INBOX_VIEWS,
     DEFAULT_SUPPORT_INBOX_ROUTE_STATE.view,
   );
+
   const layout = pickEnum<SupportInboxLayout>(
     SUPPORT_INBOX_SEARCH_PARAM_KEYS.layout,
     SUPPORT_INBOX_LAYOUTS,
     DEFAULT_SUPPORT_INBOX_ROUTE_STATE.layout,
   );
+
   const status = pickEnum<StatusParserValue>(
     SUPPORT_INBOX_SEARCH_PARAM_KEYS.status,
     STATUS_PARSER_VALUES,
-    DEFAULT_SUPPORT_INBOX_ROUTE_STATE.status as StatusParserValue,
+    DEFAULT_SUPPORT_INBOX_ROUTE_STATE.status,
   );
+
   const section = pickEnum<SupportInboxSection>(
     SUPPORT_INBOX_SEARCH_PARAM_KEYS.section,
     SUPPORT_INBOX_SECTIONS,
@@ -213,20 +225,24 @@ export function parseSupportInboxRouteState(
 
   const q = single(SUPPORT_INBOX_SEARCH_PARAM_KEYS.q) ?? "";
   const labelRaw = single(SUPPORT_INBOX_SEARCH_PARAM_KEYS.label) ?? "";
+
   const labelSlugs = labelRaw
     .split(",")
     .map((slug) => slug.trim())
     .filter((slug) => slug.length > 0);
+
   const assignee = single(SUPPORT_INBOX_SEARCH_PARAM_KEYS.assignee) ?? "";
+
   const selectedConversationIdRaw =
     single(SUPPORT_INBOX_SEARCH_PARAM_KEYS.selectedConversationId) ?? "";
+
   const selectedConversationId =
     selectedConversationIdRaw.length > 0 ? selectedConversationIdRaw : null;
 
   return {
     view,
     layout,
-    status: status as SupportConversationStatus | "all",
+    status,
     q,
     labelSlugs,
     assignee,

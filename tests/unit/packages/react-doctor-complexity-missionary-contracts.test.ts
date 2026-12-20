@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("missionary package high-complexity extraction contracts", () => {
@@ -19,22 +19,23 @@ describe("missionary package high-complexity extraction contracts", () => {
     expect(source).toContain("function stackedBarIsBottom(");
     expect(source).toContain("function stackedBarIsTop(");
     expect(source).toContain("function roundedStackedBarPath(");
-    expect(source).toContain("function createRoundedBarShape(");
+    expect(source).toContain("function createRoundedBarRenderer(");
     expect(source).toContain("function RoundedBar(");
     expect(source).toContain(
-      'const RecurringBarShape = createRoundedBarShape("recurring");',
+      'const RecurringBar = createRoundedBarRenderer("recurring");',
     );
     expect(source).toContain(
-      'const OneTimeBarShape = createRoundedBarShape("oneTime");',
+      'const OneTimeBar = createRoundedBarRenderer("oneTime");',
     );
     expect(source).toContain(
-      'const OfflineBarShape = createRoundedBarShape("offline");',
+      'const OfflineBar = createRoundedBarRenderer("offline");',
     );
 
     const roundedBar = source.slice(
       source.indexOf("function RoundedBar("),
-      source.indexOf("const RecurringBarShape = createRoundedBarShape"),
+      source.indexOf("const RecurringBar = createRoundedBarRenderer"),
     );
+
     expect(roundedBar).toContain("readRenderableBarGeometry(");
     expect(roundedBar).toContain("roundedStackedBarPath(");
     expect(roundedBar).not.toContain('dataKey === "recurring"');
@@ -82,6 +83,7 @@ describe("missionary package high-complexity extraction contracts", () => {
     const sheet = source.slice(
       source.indexOf("export function TaskDetailsSheet("),
     );
+
     expect(sheet).toContain("<TaskDetailsSheetHeader");
     expect(sheet).toContain("<TaskDetailsMetaGrid");
     expect(sheet).toContain("<TaskDetailsPartnerSection");

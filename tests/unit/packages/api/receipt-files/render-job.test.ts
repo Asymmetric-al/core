@@ -1,27 +1,43 @@
+import { createDocRaptorClient } from "@asym/docraptor-client";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
-
-const sendEmailMock = vi.hoisted(() =>
-  vi.fn(() => {
-    throw new Error("the receipt-file job sends no mail");
-  }),
-);
-
-vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  sendEmail: sendEmailMock,
-}));
-
+import { receiptRequests } from "./receipt-requests";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   RECEIPT_FILE_JOB_BUDGET_MS,
   receiptFileRenderingOn,
   resolveProductionReceiptRenderer,
   runReceiptFileJob,
-  type ReceiptFileJobClient,
-  type ReceiptRenderer,
 } from "../../../../../packages/api/src/receipt-files/render-job";
+import type { ReceiptRenderer } from "../../../../../packages/api/src/receipt-files/render-job";
+
+const transportErrors: unknown[] = [];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected receipt file transport",
+    );
+  }
+});
+
+function unexpectedRequest(path: string): never {
+  const error = new Error(`Unexpected receipt file request: ${path}`);
+  transportErrors.push(error);
+  throw error;
+}
+
+const outgoing = receiptRequests();
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const FILE = "22222222-2222-4222-8222-222222222222";
@@ -35,7 +51,16 @@ const PRODUCTION = { configured: true, mode: "production" };
 const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
-function claimedRow(overrides: Record<string, unknown> = {}) {
+function claimedRow(
+  overrides: {
+    id?: string;
+    storage_key?: string;
+    stored?: boolean;
+    attempt?: number;
+    template_version?: number;
+    replaces_prior?: boolean;
+  } = {},
+) {
   return {
     id: FILE,
     tenant_id: TENANT,
@@ -72,13 +97,24 @@ function claimedRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-type Call = { fn: string; args: Record<string, unknown> };
+type Call = {
+  fn: string;
+  args: {
+    p_file_id?: string;
+    p_reason?: string;
+    p_limit?: number;
+    p_sha256?: string;
+    p_byte_size?: number;
+    p_claim_token?: string;
+  };
+};
 
 const lastWork = (fake: { rpcCalls: Call[] }) =>
-  fake.rpcCalls.filter((c) => c.fn !== "gift_receipt_file_claim").at(-1);
+  fake.rpcCalls.findLast((c) => c.fn !== "gift_receipt_file_claim");
 
 function fileAt(index: number) {
   const id = `22222222-2222-4222-8222-${String(index).padStart(12, "0")}`;
+
   return claimedRow({ id, storage_key: `${TENANT}/${id}.pdf` });
 }
 
@@ -87,87 +123,146 @@ function loggingRenderer(log: string[], advance?: () => void) {
     render: async ({ fileId }) => {
       log.push(`render ${fileId}`);
       advance?.();
+
       return RENDERED;
     },
   };
+
   return renderer;
 }
 
 function fakeClient(options: {
-  rows?: unknown[];
+  rows?: {
+    id: string;
+    lines?: unknown;
+    facts?: unknown;
+    template_version?: number;
+    replaces_prior?: unknown;
+    claim_token?: unknown;
+  }[];
   objects?: Record<string, Uint8Array>;
-  finish?: Record<string, unknown>;
+  finish?: { outcome: string };
   claimError?: { message: string };
 }) {
   const objects = new Map(Object.entries(options.objects ?? {}));
   const queue = [...(options.rows ?? [])];
   const log: string[] = [];
   const rpcCalls: Call[] = [];
-  const storageCalls: Array<{
+
+  const storageCalls: {
     op: string;
     bucket: string;
     key: string;
     options?: unknown;
-  }> = [];
+  }[] = [];
+
   const tables: string[] = [];
+
+  const { storage } = createFakeSupabaseClient(async (input, init) => {
+    const { origin, pathname } = postgrestRequestUrl(input);
+
+    if (
+      origin !== FAKE_SUPABASE_URL ||
+      (init?.method !== "GET" && init?.method !== "POST") ||
+      !/^\/storage\/v1\/object\/(?:authenticated\/)?gift-files\//u.test(
+        pathname,
+      )
+    ) {
+      unexpectedRequest(pathname);
+    }
+
+    const key = pathname.replace(
+      /^\/storage\/v1\/object\/(?:authenticated\/)?[^/]+\//u,
+      "",
+    );
+
+    if (init?.method === "POST") {
+      if (objects.has(key)) {
+        return Response.json(
+          { statusCode: "409", message: "The resource already exists" },
+          { status: 409 },
+        );
+      }
+
+      objects.set(
+        key,
+        new Uint8Array(await new Response(init.body).arrayBuffer()),
+      );
+
+      return Response.json({ Key: key });
+    }
+
+    const found = objects.get(key);
+
+    return found
+      ? new Response(new Uint8Array(found))
+      : Response.json(
+          { statusCode: "404", message: "Object not found" },
+          { status: 404 },
+        );
+  });
+
+  const openBucket = storage.from.bind(storage);
+  storage.from = (bucket) => {
+    const files = openBucket(bucket);
+    const upload = files.upload.bind(files);
+    const download = files.download.bind(files);
+    files.upload = (key, body, opts) => {
+      storageCalls.push({ op: "upload", bucket, key, options: opts });
+
+      return upload(key, body, opts);
+    };
+
+    files.download = (key, ...args) => {
+      storageCalls.push({ op: "download", bucket, key });
+
+      return download(key, ...args);
+    };
+
+    return files;
+  };
+
   const client = {
     from: (table: string) => {
       tables.push(table);
-      throw new Error(`the receipt-file job reads no table (${table})`);
+      unexpectedRequest(table);
     },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
+    rpc: vi.fn(async (fn: string, args: Call["args"] = {}) => {
       rpcCalls.push({ fn, args });
-      if (fn === "gift_receipt_file_hold")
+
+      if (fn === "gift_receipt_file_hold") {
         return { data: { held: 3 }, error: null };
+      }
+
       if (fn === "gift_receipt_file_claim") {
         if (options.claimError) {
           return { data: null, error: options.claimError };
         }
+
         const taken = queue.splice(0, Number(args.p_limit));
-        const ids = taken.map((row) => (row as { id: string }).id);
+        const ids = taken.map((row) => row.id);
         log.push(`claim ${String(args.p_limit)} -> ${ids.join(",") || "none"}`);
+
         return { data: { rows: taken }, error: null };
       }
+
       if (fn === "gift_receipt_file_finish") {
         log.push(`finish ${String(args.p_file_id)}`);
+
         return { data: options.finish ?? { outcome: "ready" }, error: null };
       }
-      if (fn === "gift_receipt_file_fail")
+
+      if (fn === "gift_receipt_file_fail") {
         return { data: { outcome: "pending" }, error: null };
-      return { data: null, error: { message: `unexpected ${fn}` } };
+      }
+
+      return unexpectedRequest(fn);
     }),
-    storage: {
-      from(bucket: string) {
-        return {
-          async upload(key: string, body: Uint8Array, opts: unknown) {
-            storageCalls.push({ op: "upload", bucket, key, options: opts });
-            if (objects.has(key))
-              return {
-                data: null,
-                error: {
-                  statusCode: "409",
-                  message: "The resource already exists",
-                },
-              };
-            objects.set(key, new Uint8Array(body));
-            return { data: { path: key }, error: null };
-          },
-          async download(key: string) {
-            storageCalls.push({ op: "download", bucket, key });
-            const found = objects.get(key);
-            return found
-              ? { data: new Blob([new Uint8Array(found)]), error: null }
-              : {
-                  data: null,
-                  error: { statusCode: "404", message: "Object not found" },
-                };
-          },
-        };
-      },
-    },
+    storage,
   };
+
   return {
-    client: client as unknown as ReceiptFileJobClient,
+    client,
     rpcCalls,
     storageCalls,
     objects,
@@ -178,14 +273,27 @@ function fakeClient(options: {
 }
 
 function countingRenderer(bytes: Uint8Array = RENDERED) {
-  const calls: Array<{ html: string; title: string; fileId: string }> = [];
+  const calls: { html: string; title: string; fileId: string }[] = [];
+
   const renderer: ReceiptRenderer = {
     render: async (input) => {
       calls.push(input);
+
       return bytes;
     },
   };
+
   return { renderer, calls };
+}
+
+function htmlAt(calls: { html: string }[], index: number) {
+  const call = calls.at(index);
+
+  if (!call) {
+    throw new Error(`No render call ${index}`);
+  }
+
+  return call.html;
 }
 
 describe("AL-2681 WP8b P4a: the receipt-file job", () => {
@@ -200,15 +308,18 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       row.facts.total_amount_cents = 6000;
       const fake = fakeClient({ rows: [row] });
       const { renderer, calls } = countingRenderer();
-      expect(
-        await runReceiptFileJob({
+      await expect(
+        runReceiptFileJob({
           client: fake.client,
           resolveRenderer: async () => renderer,
         }),
-      ).toMatchObject({ ready: 1 });
-      expect(calls[0]!.html).toContain(expected);
+      ).resolves.toMatchObject({ ready: 1 });
+      const call1 = calls[0];
+      assert.isDefined(call1);
+      expect(call1.html).toContain(expected);
     },
   );
+
   it("with no production renderer it holds the waiting files and claims nothing", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
 
@@ -222,7 +333,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(fake.storageCalls).toEqual([]);
   });
 
-  it("renders a claimed file once, stores it in gift-files at the row's own key without overwriting, and finishes with the hash and size of the bytes read back from the store", async () => {
+  it("renders a claimed file once, stores it in gift-files at the row's own key without overwriting, and finishes with the hash and size of the bytes read back from the store (D-18 AL-2681: the claim also names the highest template this build renders)", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
     const { renderer, calls } = countingRenderer();
 
@@ -239,12 +350,18 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       skipped: 0,
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.fileId).toBe(FILE);
-    expect(calls[0]!.html).toContain("Project");
+    const call2 = calls[0];
+    assert.isDefined(call2);
+    expect(call2.fileId).toBe(FILE);
+    const call3 = calls[0];
+    assert.isDefined(call3);
+    expect(call3.html).toContain("Project");
     expect(fake.rpcCalls[0]).toEqual({
       fn: "gift_receipt_file_claim",
-      args: { p_limit: 1 },
+      args: { p_limit: 1, p_max_template: 2 },
     });
+    const projectionDigest: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
+
     expect(fake.storageCalls).toEqual([
       {
         op: "upload",
@@ -254,7 +371,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
           contentType: "application/pdf",
           upsert: false,
           metadata: {
-            receiptProjection: expect.stringMatching(/^[a-f0-9]{64}$/),
+            receiptProjection: projectionDigest,
           },
         },
       },
@@ -276,6 +393,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows: [claimedRow({ stored: true, attempt: 4 })],
       objects: { [KEY]: STORED },
     });
+
     const { renderer, calls } = countingRenderer();
 
     const result = await runReceiptFileJob({
@@ -286,7 +404,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(calls).toHaveLength(0);
     expect(result).toMatchObject({ outcome: "ran", ready: 1, failed: 0 });
     expect(fake.storageCalls.map((c) => c.op)).toEqual(["download"]);
-    expect(lastWork(fake)!.args).toMatchObject({
+    expect(lastWork(fake)?.args).toMatchObject({
       p_sha256: sha(STORED),
       p_byte_size: STORED.byteLength,
     });
@@ -297,6 +415,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows: [claimedRow()],
       objects: { [KEY]: STORED },
     });
+
     const { renderer, calls } = countingRenderer();
 
     await runReceiptFileJob({
@@ -306,13 +425,16 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
     expect(calls).toHaveLength(1);
     expect(fake.objects.get(KEY)).toEqual(STORED);
-    expect(lastWork(fake)!.args).toMatchObject({
+    expect(lastWork(fake)?.args).toMatchObject({
       p_sha256: sha(STORED),
     });
   });
 
-  it("(e) a template version this build does not know is refused as template_unknown, never rendered", async () => {
-    const fake = fakeClient({ rows: [claimedRow({ template_version: 2 })] });
+  it("(e) a template version this build does not know is refused as template_unknown, never rendered (D-18 AL-2681: this build knows template 2, so the unknown version is 3)", async () => {
+    const fake = fakeClient({
+      rows: [claimedRow({ template_version: 3, replaces_prior: true })],
+    });
+
     const { renderer, calls } = countingRenderer();
 
     const result = await runReceiptFileJob({
@@ -335,6 +457,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
   it("(bot 4) a claimed row whose facts or lines do not parse is given back as render_failed and never rendered; one with no id or claim token is skipped", async () => {
     const base = claimedRow();
+
     const fake = fakeClient({
       rows: [
         { ...fileAt(1), lines: [{ ...base.lines[0], kind: "missionary" }] },
@@ -343,6 +466,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         { ...fileAt(4), claim_token: 7 },
       ],
     });
+
     const { renderer, calls } = countingRenderer();
 
     const result = await runReceiptFileJob({
@@ -399,12 +523,13 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows: [claimedRow()],
       finish: { outcome: "stale_claim" },
     });
-    expect(
-      await runReceiptFileJob({
+
+    await expect(
+      runReceiptFileJob({
         client: stale.client,
         resolveRenderer: async () => countingRenderer().renderer,
       }),
-    ).toMatchObject({ ready: 0, failed: 0, skipped: 1 });
+    ).resolves.toMatchObject({ ready: 0, failed: 0, skipped: 1 });
     expect(stale.rpcCalls.map((c) => c.fn)).not.toContain(
       "gift_receipt_file_fail",
     );
@@ -412,6 +537,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     const refused = fakeClient({
       claimError: { message: "permission denied" },
     });
+
     await expect(
       runReceiptFileJob({
         client: refused.client,
@@ -420,13 +546,12 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     ).rejects.toThrow("gift_receipt_file_claim: permission denied");
   });
 
-  it("the pin: across a held run, a rendered file, a stored file, an unknown template and a failed render, the service client is reached only through the four receipt-file functions and the gift-files bucket, and no table", async () => {
+  it("the pin: across a held run, a rendered file, a stored file, an unknown template and a failed render, the service client is reached only through the four receipt-file functions and the gift-files bucket, and no table (D-18 AL-2681: the unknown template, sent without replaces_prior, must also be given back as template_unknown, because the template is decided before replaces_prior is required)", async () => {
     const fns = new Set<string>();
     const buckets = new Set<string>();
     const tables: string[] = [];
-    const runs: Array<
-      [Parameters<typeof fakeClient>[0], ReceiptRenderer | null]
-    > = [
+
+    const runs: [Parameters<typeof fakeClient>[0], ReceiptRenderer | null][] = [
       [{ rows: [claimedRow()] }, null],
       [{ rows: [claimedRow()] }, countingRenderer().renderer],
       [
@@ -446,17 +571,30 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         },
       ],
     ];
+
+    const reasons: unknown[] = [];
+
     for (const [options, renderer] of runs) {
       const fake = fakeClient(options);
       await runReceiptFileJob({
         client: fake.client,
         resolveRenderer: async () => renderer,
       });
-      fake.rpcCalls.forEach((c) => fns.add(c.fn));
-      fake.storageCalls.forEach((c) => buckets.add(c.bucket));
+      reasons.push(
+        fake.rpcCalls
+          .filter((c) => c.fn === "gift_receipt_file_fail")
+          .map((c) => c.args.p_reason),
+      );
+      fake.rpcCalls.forEach((c) => {
+        fns.add(c.fn);
+      });
+      fake.storageCalls.forEach((c) => {
+        buckets.add(c.bucket);
+      });
       tables.push(...fake.tables);
-      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(outgoing).not.toHaveBeenCalled();
     }
+
     expect([...fns].sort()).toEqual([
       "gift_receipt_file_claim",
       "gift_receipt_file_fail",
@@ -465,16 +603,24 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     ]);
     expect([...buckets]).toEqual(["gift-files"]);
     expect(tables).toEqual([]);
+    expect(reasons).toEqual([
+      [],
+      [],
+      [],
+      ["template_unknown"],
+      ["render_failed"],
+    ]);
   });
 
   it("sends no mail and names no storage key of its own", () => {
     const source = readFileSync(
       "packages/api/src/receipt-files/render-job.ts",
-      "utf8",
+      "utf-8",
     );
+
     expect(source).not.toMatch(/mail/i);
     expect(source).not.toMatch(/\.pdf["'`]/);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(outgoing).not.toHaveBeenCalled();
   });
 
   it("(note 6) claims one file just before each render, so an attempt is counted only for a file whose render begins; ten files a run at most", async () => {
@@ -533,8 +679,137 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(fake.queue).toEqual(rows.slice(3));
   });
 
+  it("claims with the highest template it can render on every call, and never more", async () => {
+    const fake = fakeClient({ rows: [fileAt(1), fileAt(2)] });
+
+    await runReceiptFileJob({
+      client: fake.client,
+      resolveRenderer: async () => loggingRenderer(fake.log),
+    });
+
+    const claims = fake.rpcCalls.filter(
+      (c) => c.fn === "gift_receipt_file_claim",
+    );
+
+    expect(claims).toHaveLength(3);
+
+    for (const c of claims) {
+      expect(c.args).toEqual({ p_limit: 1, p_max_template: 2 });
+    }
+  });
+
+  it("renders a template-2 file with the replacement sentence only when its frozen delivery proof says so", async () => {
+    const version2 = (id: number, replaces: boolean) => ({
+      ...fileAt(id),
+      template_version: 2,
+      replaces_prior: replaces,
+      facts: {
+        ...claimedRow().facts,
+        facts_version: 2,
+        fact_reason: "refund",
+        total_amount_cents: 1750,
+        tax_deductible_amount_cents: 1750,
+      },
+      lines: [{ ...claimedRow().lines[0], amount_cents: 1750 }],
+    });
+
+    const fake = fakeClient({ rows: [version2(1, true), version2(2, false)] });
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ claimed: 2, ready: 2, failed: 0 });
+
+    expect(calls.map((c) => c.fileId)).toEqual([fileAt(1).id, fileAt(2).id]);
+    expect(htmlAt(calls, 0)).toContain("Receipt #41 · Version 2");
+    expect(htmlAt(calls, 0)).toContain(
+      "This receipt replaces any earlier receipt for this gift.",
+    );
+    expect(htmlAt(calls, 1)).toContain("Receipt #41 · Version 2");
+    expect(htmlAt(calls, 1)).not.toContain("replaces");
+    expect(htmlAt(calls, 1)).toContain("$17.50");
+  });
+
+  it("gives back a template-2 file with no frozen delivery proof, or for a void, as render_failed, and renders or stores nothing", async () => {
+    const base = claimedRow();
+
+    const fake = fakeClient({
+      rows: [
+        { ...fileAt(1), template_version: 2 },
+        { ...fileAt(2), template_version: 2, replaces_prior: "yes" },
+        {
+          ...fileAt(3),
+          template_version: 2,
+          replaces_prior: false,
+          facts: {
+            ...base.facts,
+            facts_version: 3,
+            fact_reason: "void",
+            total_amount_cents: 0,
+            tax_deductible_amount_cents: 0,
+          },
+          lines: [],
+        },
+      ],
+    });
+
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ claimed: 3, ready: 0, failed: 3 });
+
+    expect(calls).toHaveLength(0);
+    expect(fake.storageCalls).toEqual([]);
+    expect(
+      fake.rpcCalls
+        .filter((c) => c.fn === "gift_receipt_file_fail")
+        .map((c) => [c.args.p_file_id, c.args.p_reason]),
+    ).toEqual([1, 2, 3].map((n) => [fileAt(n).id, "render_failed"]));
+  });
+
+  it("finishes a stored template-2 file from its stored bytes with no render", async () => {
+    const fake = fakeClient({
+      rows: [
+        claimedRow({
+          template_version: 2,
+          replaces_prior: false,
+          stored: true,
+          attempt: 2,
+        }),
+      ],
+      objects: { [KEY]: STORED },
+    });
+
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ ready: 1, failed: 0 });
+
+    expect(calls).toHaveLength(0);
+    expect(fake.storageCalls.map((c) => c.op)).toEqual(["download"]);
+    expect(lastWork(fake)?.args).toMatchObject({
+      p_sha256: sha(STORED),
+      p_byte_size: STORED.byteLength,
+    });
+  });
+
   it("(note 6) an empty claim ends the run", async () => {
-    const rows = [fileAt(0), fileAt(1)];
+    const rows: [ReturnType<typeof fileAt>, ReturnType<typeof fileAt>] = [
+      fileAt(0),
+      fileAt(1),
+    ];
+
     const fake = fakeClient({ rows });
 
     const result = await runReceiptFileJob({
@@ -544,22 +819,36 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
     expect(result).toMatchObject({ outcome: "ran", claimed: 2, ready: 2 });
     expect(fake.log.filter((entry) => entry.startsWith("claim"))).toEqual([
-      `claim 1 -> ${rows[0]!.id}`,
-      `claim 1 -> ${rows[1]!.id}`,
+      `claim 1 -> ${rows[0].id}`,
+      `claim 1 -> ${rows[1].id}`,
       "claim 1 -> none",
     ]);
   });
 });
 
-describe("AL-2681 WP8b P4a: the one production renderer", () => {
-  const client = (test: boolean) => ({
-    renderSync: vi.fn(async () => ({
-      kind: "sync",
-      pdf: RENDERED,
-      contentType: "application/pdf",
-      request: { test },
-    })),
+function pdfClient(test: boolean) {
+  const client = createDocRaptorClient({
+    apiKey: "offline-pdf",
+    mode: test ? "test" : "production",
+    fetch: async (input, init) => {
+      if (
+        String(input) !== "https://api.docraptor.com/docs" ||
+        init?.method !== "POST"
+      ) {
+        unexpectedRequest("PDF render");
+      }
+
+      return new Response(new Uint8Array(RENDERED), {
+        headers: { "content-type": "application/pdf" },
+      });
+    },
   });
+
+  return client;
+}
+
+describe("AL-2681 WP8b P4a: the one production renderer", () => {
+  const client = pdfClient;
 
   it("is absent when the PDF provider is not configured or not in production mode, without building a client", async () => {
     for (const runtime of [
@@ -567,34 +856,38 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       { configured: true, mode: "test" },
       { configured: true, mode: null },
     ]) {
-      const getClient = vi.fn(async () => client(false) as never);
-      expect(
-        await resolveProductionReceiptRenderer({
+      const getClient = vi.fn(async () => client(false));
+      await expect(
+        resolveProductionReceiptRenderer({
           runtime,
           getClient,
           env: ON,
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(getClient).not.toHaveBeenCalled();
     }
   });
 
   it("renders through the existing client in production, keyed by the file, and refuses a test-mode document", async () => {
     const good = client(false);
+    const render = vi.spyOn(good, "renderSync");
+
     const renderer = await resolveProductionReceiptRenderer({
       runtime: { configured: true, mode: "production" },
-      getClient: async () => good as never,
+      getClient: async () => good,
       env: ON,
     });
-    expect(
-      await renderer!.render({
+
+    assert.isNotNull(renderer);
+    await expect(
+      renderer.render({
         html: "<p>x</p>",
         title: "Gift receipt 41",
         fileId: FILE,
         tenantId: TENANT,
       }),
-    ).toEqual(RENDERED);
-    expect(good.renderSync).toHaveBeenCalledWith({
+    ).resolves.toEqual(RENDERED);
+    expect(render).toHaveBeenCalledWith({
       html: "<p>x</p>",
       media: "print",
       name: "Gift receipt 41",
@@ -608,11 +901,13 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
 
     const watermarked = await resolveProductionReceiptRenderer({
       runtime: { configured: true, mode: "production" },
-      getClient: async () => client(true) as never,
+      getClient: async () => client(true),
       env: ON,
     });
+
+    assert.isNotNull(watermarked);
     await expect(
-      watermarked!.render({
+      watermarked.render({
         html: "<p>x</p>",
         title: "t",
         fileId: FILE,
@@ -623,14 +918,7 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
 });
 
 describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
-  const provider = () => ({
-    renderSync: vi.fn(async () => ({
-      kind: "sync",
-      pdf: RENDERED,
-      contentType: "application/pdf",
-      request: { test: false },
-    })),
-  });
+  const provider = () => pdfClient(false);
 
   it("is on only when RECEIPT_FILE_RENDERING_ENABLED is exactly true and the PDF provider is configured in production mode", () => {
     for (const env of [
@@ -641,6 +929,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
     ]) {
       expect(receiptFileRenderingOn({ env, runtime: PRODUCTION })).toBe(false);
     }
+
     for (const runtime of [
       { configured: false, mode: "production" },
       { configured: true, mode: "test" },
@@ -648,31 +937,33 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
     ]) {
       expect(receiptFileRenderingOn({ env: ON, runtime })).toBe(false);
     }
+
     expect(receiptFileRenderingOn({ env: ON, runtime: PRODUCTION })).toBe(true);
   });
 
   it("with the switch off or unset, no renderer is built, even where the PDF provider is configured in production", async () => {
     for (const env of [{}, { RECEIPT_FILE_RENDERING_ENABLED: "false" }]) {
-      const getClient = vi.fn(async () => provider() as never);
-      expect(
-        await resolveProductionReceiptRenderer({
+      const getClient = vi.fn(async () => provider());
+      await expect(
+        resolveProductionReceiptRenderer({
           runtime: PRODUCTION,
           getClient,
           env,
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(getClient).not.toHaveBeenCalled();
     }
 
     vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
+
     try {
-      const getClient = vi.fn(async () => provider() as never);
-      expect(
-        await resolveProductionReceiptRenderer({
+      const getClient = vi.fn(async () => provider());
+      await expect(
+        resolveProductionReceiptRenderer({
           runtime: PRODUCTION,
           getClient,
         }),
-      ).toBeNull();
+      ).resolves.toBeNull();
       expect(getClient).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
@@ -681,7 +972,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
 
   it("with the switch off, the job holds the waiting files, claims nothing and calls no provider, exactly as with no renderer", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
-    const getClient = vi.fn(async () => provider() as never);
+    const getClient = vi.fn(async () => provider());
 
     const result = await runReceiptFileJob({
       client: fake.client,
@@ -700,11 +991,13 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
   });
 
   it("is a server-only switch of its own: an optional boolean in the server schema, false in .env.example", () => {
-    const schema = readFileSync("packages/env/src/schema.ts", "utf8");
+    const schema = readFileSync("packages/env/src/schema.ts", "utf-8");
+
     const server = schema.slice(
       schema.indexOf("  server: {"),
       schema.indexOf("  client: {"),
     );
+
     expect(server).toContain(
       "RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,",
     );
@@ -712,7 +1005,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
       "RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,",
     );
     expect(schema).not.toContain("NEXT_PUBLIC_RECEIPT_FILE");
-    expect(readFileSync(".env.example", "utf8")).toMatch(
+    expect(readFileSync(".env.example", "utf-8")).toMatch(
       /^RECEIPT_FILE_RENDERING_ENABLED=false$/m,
     );
   });

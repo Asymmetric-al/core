@@ -7,13 +7,14 @@ import type { EveAuditEventRecord, EveAuditStore } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 const auditRowSchema = z.object({
-  id: z.string().uuid(),
-  run_id: z.string().uuid().nullable(),
-  tenant_id: z.string().uuid().nullable(),
+  id: z.uuid(),
+  run_id: z.uuid().nullable(),
+  tenant_id: z.uuid().nullable(),
   actor_id: z.string(),
-  actor_profile_id: z.string().uuid().nullable(),
+  actor_profile_id: z.uuid().nullable(),
   actor_role: z.string().nullable(),
   identity_mode: z.enum(EVE_AUDIT_IDENTITY_MODES),
   initiator_type: z.string(),
@@ -30,13 +31,14 @@ const auditRowSchema = z.object({
   evidence_summary: z.string(),
   change_summary: z.string(),
   decision_summary: z.string(),
-  debug_metadata: z.record(z.string(), z.unknown()),
+  debug_metadata: z.record(z.string(), z.json()),
   redaction_version: z.literal("eve-audit-v1"),
   created_at: z.string(),
 });
 
-function toAuditEventRecord(row: unknown): EveAuditEventRecord {
-  const parsed = auditRowSchema.parse(row);
+type AuditRow = z.output<typeof auditRowSchema>;
+
+function toAuditEventRecord(parsed: AuditRow): EveAuditEventRecord {
   return {
     id: parsed.id,
     runId: parsed.run_id ?? undefined,
@@ -73,14 +75,16 @@ export async function appendEveAuditEvent(input: {
 }): Promise<void> {
   if (input.sessionClient) {
     const tenantId = input.tenantId ?? input.record.tenantId;
+
     if (!tenantId) {
       throw new Error("Audit tenant scope is required for session writes.");
     }
+
     const { error } = await commandClient(input.sessionClient).rpc(
       "append_eve_audit_event_for_session",
       {
         p_tenant_id: tenantId,
-        p_event: {
+        p_event: toJsonObject({
           id: input.record.id,
           runId: input.record.runId ?? null,
           policyId: input.record.policyId,
@@ -97,12 +101,14 @@ export async function appendEveAuditEvent(input: {
           decisionSummary: input.record.decisionSummary,
           debugMetadata: input.record.debugMetadata,
           redactionVersion: input.record.redactionVersion,
-        },
+        }),
       },
     );
+
     if (error) {
       throw new Error(error.message);
     }
+
     return;
   }
 
@@ -132,7 +138,7 @@ export async function appendEveAuditEvent(input: {
     evidence_summary: input.record.evidenceSummary,
     change_summary: input.record.changeSummary,
     decision_summary: input.record.decisionSummary,
-    debug_metadata: input.record.debugMetadata,
+    debug_metadata: toJsonObject(input.record.debugMetadata),
     redaction_version: input.record.redactionVersion,
     created_at: input.record.createdAt,
   });
@@ -174,6 +180,7 @@ export async function loadRecentEveAuditEvents(input: {
   }
 
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve audit store client is unavailable.");
   }
@@ -194,5 +201,7 @@ export async function loadRecentEveAuditEvents(input: {
     throw new Error(error.message);
   }
 
-  return (data ?? []).map(toAuditEventRecord);
+  return (data ?? []).map((row) =>
+    toAuditEventRecord(auditRowSchema.parse(row)),
+  );
 }

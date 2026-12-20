@@ -18,7 +18,9 @@ export const ISSUE_STATUSES = [
   "BLOCKED",
   "stopped",
 ] as const;
+
 export const TERMINAL_STATUSES = ["PR_READY", "MERGED", "BLOCKED", "stopped"];
+
 export const ROUTES = [
   "initial",
   "repair",
@@ -27,6 +29,7 @@ export const ROUTES = [
   "feedback",
   "deliver",
 ] as const;
+
 export const CONTROLS = ["run", "hold", "stop"] as const;
 export const END_STATES = ["PR_READY", "MERGED"] as const;
 
@@ -39,7 +42,9 @@ const text = (max = 20_000) =>
     .transform((value) =>
       value.length > max ? `${value.slice(0, max)} [clipped]` : value,
     );
+
 const optionalText = (max = 20_000) => text(max).nullish();
+
 /** Keep the first `max` entries (or the last ones for append-only logs). */
 const list = <Item extends z.ZodType>(
   item: Item,
@@ -51,6 +56,7 @@ const list = <Item extends z.ZodType>(
     .transform((items) =>
       keep === "first" ? items.slice(0, max) : items.slice(-max),
     );
+
 const stringList = (max = 200) => list(text(4000), max);
 const count = z.number().int().nonnegative();
 
@@ -98,6 +104,8 @@ export type ProtectedGrant = true | string[];
  * protected globs after-scope lets its scope reach. A malformed entry is
  * dropped, so the Console never shows a wider grant than the pack reads.
  */
+const grantGlobsSchema = z.array(z.string().max(200)).min(1).max(50);
+
 const allowProtectedSchema = z
   .record(z.string(), z.unknown())
   .catch({})
@@ -105,18 +113,17 @@ const allowProtectedSchema = z
     Object.fromEntries(
       Object.entries(entries).flatMap(
         ([issue, grant]): [string, ProtectedGrant][] => {
-          if (!/^[1-9][0-9]{0,7}$/.test(issue)) return [];
-          if (grant === true) return [[issue, true]];
-          if (
-            Array.isArray(grant) &&
-            grant.length > 0 &&
-            grant.length <= 50 &&
-            grant.every(
-              (glob) => typeof glob === "string" && glob.length <= 200,
-            )
-          )
-            return [[issue, grant as string[]]];
-          return [];
+          if (!/^[1-9][0-9]{0,7}$/.test(issue)) {
+            return [];
+          }
+
+          if (grant === true) {
+            return [[issue, true]];
+          }
+
+          const globs = grantGlobsSchema.safeParse(grant);
+
+          return globs.success ? [[issue, globs.data]] : [];
         },
       ),
     ),
@@ -178,11 +185,14 @@ const requestSchema = z
     by: optionalText(80),
     at: text(64),
     policy: rebindSchema,
-    profile: z.unknown().optional(),
+    profile: z
+      .union([z.record(z.string(), z.unknown()), z.array(z.unknown())])
+      .nullish()
+      .catch(null),
   })
   .transform(({ profile, ...request }) => ({
     ...request,
-    profileRebound: profile !== null && typeof profile === "object",
+    profileRebound: profile !== null && profile !== undefined,
   }));
 
 /**
@@ -316,15 +326,20 @@ const prSchema = z.object({
 });
 
 /** Shared areas a parked round waits for, and the issues holding them. */
+const holderSchema = z.number().int().positive();
+
 const parkedSchema = z.object({
   areas: stringList(50),
   holders: z
     .record(z.string(), z.unknown())
     .transform((entries) =>
       Object.fromEntries(
-        Object.entries(entries).filter(
-          (entry): entry is [string, number] =>
-            Number.isSafeInteger(entry[1]) && (entry[1] as number) > 0,
+        Object.entries(entries).flatMap(
+          ([area, holder]): [string, number][] => {
+            const issue = holderSchema.safeParse(holder);
+
+            return issue.success ? [[area, issue.data]] : [];
+          },
         ),
       ),
     )
@@ -363,7 +378,7 @@ const nativeFaultsSchema = z.object({
       failureKind: optionalText(80),
       providerClass: optionalText(80),
       resetAt: optionalText(64),
-      retryAfterMs: z.number().int().nonnegative().safe().nullish(),
+      retryAfterMs: z.number().int().nonnegative().nullish(),
     }),
     40,
   ),
@@ -585,20 +600,31 @@ export const attentionDocSchema = z.object({
 });
 
 export type FactoryDoc = z.infer<typeof factoryDocSchema>;
+
 export type ScopeDoc = z.infer<typeof scopeDocSchema>;
+
 export type WorkItem = z.infer<typeof workItemSchema>;
+
 export type FeedbackDoc = z.infer<typeof feedbackDocSchema>;
+
 export type SelectionDecision = z.infer<
   typeof selectionDocSchema
 >["decisions"][number];
+
 export type ChatDoc = z.infer<typeof chatDocSchema>;
+
 export type ChatMessage = ChatDoc["messages"][number];
+
 export type ProposedOperation = NonNullable<ChatMessage["operation"]>;
+
 export type AnalysisIndexEntry = z.infer<
   typeof analysisIndexSchema
 >["reports"][number];
+
 export type AnalysisReport = z.infer<typeof analysisReportSchema>;
+
 export type AttentionItem = z.infer<typeof attentionDocSchema>["items"][number];
+
 export type Lease = z.infer<typeof leaseSchema>;
 
 // ---------------------------------------------------------------------------
@@ -615,6 +641,7 @@ export const FACTORY_ACTIONS = [
   "hold-merge",
   "release-merge",
 ] as const;
+
 export const ISSUE_ACTIONS = [
   "hold",
   "release",
@@ -676,6 +703,7 @@ export const controlActionSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
+
 export type ControlAction = z.infer<typeof controlActionSchema>;
 
 export const DESTRUCTIVE: ReadonlySet<string> = new Set([
@@ -695,7 +723,7 @@ export function actionKey(action: ControlAction) {
 
 export function describeAction(action: ControlAction): string {
   switch (action.kind) {
-    case "factory":
+    case "factory": {
       return {
         "pause-intake": "Pause intake",
         "resume-intake": "Resume intake",
@@ -705,11 +733,17 @@ export function describeAction(action: ControlAction): string {
         "hold-merge": "Hold merges",
         "release-merge": "Release the merge hold",
       }[action.action];
-    case "issue":
-      if (action.action === "adopt-policy")
+    }
+
+    case "issue": {
+      if (action.action === "adopt-policy") {
         return `Move issue #${action.issue} to the installed release`;
-      if (action.action === "recover-native")
+      }
+
+      if (action.action === "recover-native") {
         return `Clear the provider-fault hold on issue #${action.issue}`;
+      }
+
       return `${
         {
           hold: "Hold",
@@ -720,29 +754,45 @@ export function describeAction(action: ControlAction): string {
           reconcile: "Reconcile",
         }[action.action]
       } issue #${action.issue}`;
-    case "scope":
+    }
+
+    case "scope": {
       return `Assign scope: ${action.issues.map((issue) => `#${issue}`).join(", ")} → ${action.endState} for ${action.owner}`;
-    case "prioritize":
+    }
+
+    case "prioritize": {
       return `Set #${action.issue} priority to ${action.priority}`;
-    case "cancel-run":
+    }
+
+    case "cancel-run": {
       return `Cancel run ${action.runId}`;
-    case "analyze":
+    }
+
+    case "analyze": {
       return action.scope === "factory"
         ? "Analyze the factory now"
         : `Analyze ${action.scope.replace("issue:", "issue #")} now`;
+    }
+
+    default: {
+      return actionKey(action);
+    }
   }
 }
 
-export type ControlOutcome =
-  | "applied"
-  | "already-applied"
-  | "requested"
-  | "started"
-  | "refused"
-  | "failed"
-  | "unknown"
+export const CONTROL_OUTCOMES = [
+  "applied",
+  "already-applied",
+  "requested",
+  "started",
+  "refused",
+  "failed",
+  "unknown",
   /** Took effect but left something behind (a cancelled run's containers). */
-  | "incomplete";
+  "incomplete",
+] as const;
+
+export type ControlOutcome = (typeof CONTROL_OUTCOMES)[number];
 
 /** Outcomes a same-id retry can settle; control.mjs is idempotent per id. */
 export function isRetryable(outcome: ControlOutcome) {
@@ -897,7 +947,11 @@ export type ChatView = {
   malformed: { name: string; reason: string }[];
 };
 
-export const REFUSAL_MESSAGES: Record<string, string> = {
+export interface RefusalMessages {
+  readonly [code: string]: string;
+}
+
+export const REFUSAL_MESSAGES: RefusalMessages = {
   "request-id-required": "The control needs a valid request id.",
   "invalid-issue": "That issue number is not valid.",
   "no-assignment": "This issue has no work item yet; it has not been admitted.",

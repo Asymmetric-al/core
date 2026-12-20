@@ -15,10 +15,11 @@ import {
   eveGithubOperationRunId,
   runEveGithubOperatorTool,
 } from "../../src/github/tool-runtime";
+import { isString } from "../../src/value-guards";
 
 const operatorInput = z
   .object({
-    approvalId: z.string().uuid().optional(),
+    approvalId: z.uuid().optional(),
     baseBranch: z.string().optional(),
     body: z.string().optional(),
     branch: z.string().optional(),
@@ -53,8 +54,12 @@ async function isAuthorizedGithubSender(
   appSlug: string | undefined,
 ): Promise<boolean> {
   const id = /^github:(\d+)$/u.exec(principalId)?.[1];
-  if (!id) return false;
-  return authorizeEveGithubActor({
+
+  if (!id) {
+    return false;
+  }
+
+  return await authorizeEveGithubActor({
     actor: { id: Number(id), login, type: userType },
     appProof:
       appId && appSlug ? { id: Number(appId), slug: appSlug } : undefined,
@@ -63,7 +68,8 @@ async function isAuthorizedGithubSender(
     ),
     onLookupError: () =>
       console.error("[eve/github] authorization service unavailable"),
-    request: (input) => eveGithubRequest({ ...input, installationId }),
+    request: (input) =>
+      eveGithubRequest({ ...input, installationId }, z.unknown()),
   });
 }
 
@@ -79,17 +85,20 @@ export default defineDynamic({
       const appId = auth?.attributes.authorized_app_id;
       const appSlug = auth?.attributes.authorized_app_slug;
       const sessionPurpose = auth?.attributes.session_purpose;
-      const installationId =
-        typeof installation === "string" ? Number(installation) : Number.NaN;
+
+      const installationId = isString(installation)
+        ? Number(installation)
+        : Number.NaN;
+
       if (
         auth?.authenticator !== "github-webhook" ||
         repository !== "Asymmetric-al/core" ||
         !isEveGithubOperatorSessionPurpose(sessionPurpose) ||
-        typeof deliveryId !== "string" ||
+        !isString(deliveryId) ||
         deliveryId.length === 0 ||
-        typeof login !== "string" ||
+        !isString(login) ||
         login.length === 0 ||
-        typeof userType !== "string" ||
+        !isString(userType) ||
         !Number.isSafeInteger(installationId) ||
         installationId <= 0 ||
         !(await isAuthorizedGithubSender(
@@ -97,36 +106,42 @@ export default defineDynamic({
           login,
           auth.principalId,
           userType,
-          typeof appId === "string" ? appId : undefined,
-          typeof appSlug === "string" ? appSlug : undefined,
+          isString(appId) ? appId : undefined,
+          isString(appSlug) ? appSlug : undefined,
         ))
       ) {
         return null;
       }
+
       return defineTool({
         description:
           "Perform one governed, issue-first GitHub operation in Asymmetric-al/core. This tool cannot merge pull requests.",
         inputSchema: operatorInput,
         approval({ toolInput }) {
           const parsed = operatorInput.safeParse(toolInput);
+
           if (!parsed.success) {
             return { type: "denied", reason: "Invalid GitHub operator input." };
           }
+
           const paths = parsed.data.changedPaths ?? [];
           const scans = paths.map((path) => scanEveSandboxPath(path));
+
           if (scans.some(hasBlockingSandboxFinding)) {
             return {
               type: "denied",
               reason: "Sensitive material may not be pushed by Eve.",
             };
           }
+
           return scans.some((scan) => scan.requiresApproval)
             ? "user-approval"
             : "not-applicable";
         },
         async execute(request, toolCtx) {
           const sandbox = await toolCtx.getSandbox();
-          return runEveGithubOperatorTool({
+
+          return await runEveGithubOperatorTool({
             accountablePrincipalId: auth.principalId,
             accountableTrigger: `${auth.principalId}:delivery:${deliveryId}`,
             auth,

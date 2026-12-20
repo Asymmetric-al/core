@@ -22,6 +22,7 @@ const posix = path.posix;
 
 export const ARCHON_VERSION = "0.14.0";
 export const ARCHON_COMMIT = "8def159a6b2c23e832a5283b4131cfffd9af9344";
+
 export const PIN = {
   // Official v0.14.0 release checksums.txt (docs/ops/archon-vm100-commissioning.md).
   archon: "996d9989933bd7214645840723c48a803e781256435a0f0d22eb4fe645985bab",
@@ -50,6 +51,7 @@ export const PIN = {
   node: "a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01",
   nodeVersion: "v24.22.3",
 };
+
 // Plugins installed through the engine's own checksum-verifying installer,
 // then bound to the pinned executable hash through their receipts.
 export const PLUGINS = [
@@ -73,37 +75,52 @@ export const PLUGINS = [
   },
 ];
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const fileSha = (file) => sha(readFileSync(file));
+const sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
+export const fileSha = (file) => sha256Of(readFileSync(file));
 
 // Content digest of a directory tree: relative paths and file hashes.
 export function treeDigest(dir, { include = () => true } = {}) {
   const entries = [];
+
   const walk = (current) => {
     for (const name of readdirSync(current).sort()) {
       const full = posix.join(current, name);
       const relative = posix.relative(dir, full);
-      if (!include(relative)) continue;
-      if (statSync(full).isDirectory()) walk(full);
-      else entries.push([relative, fileSha(full)]);
+
+      if (!include(relative)) {
+        continue;
+      }
+
+      if (statSync(full).isDirectory()) {
+        walk(full);
+      } else {
+        entries.push([relative, fileSha(full)]);
+      }
     }
   };
+
   walk(dir);
-  return sha(JSON.stringify(entries));
+
+  return sha256Of(JSON.stringify(entries));
 }
 
 // Identity of what is being installed: the stage's pack and installer tree,
 // plus the commit the operator staged from when it is recorded.
 export function stageIdentity(stage) {
   const sourceFile = posix.join(stage, "SOURCE_COMMIT");
+
   const sourceCommit = existsSync(sourceFile)
-    ? readFileSync(sourceFile, "utf8").trim()
+    ? readFileSync(sourceFile, "utf-8").trim()
     : null;
-  if (sourceCommit !== null && !/^[a-f0-9]{40}$/.test(sourceCommit))
+
+  if (sourceCommit !== null && !/^[a-f0-9]{40}$/.test(sourceCommit)) {
     throw new Error("SOURCE_COMMIT must hold one full commit id");
+  }
+
   const parts = ["pack", "installation"].filter((part) =>
     existsSync(posix.join(stage, part)),
   );
+
   return {
     sourceCommit,
     stageDigest: treeDigest(stage, {
@@ -121,6 +138,7 @@ export function stageIdentity(stage) {
 // wrapper turns a crash, a missing interpreter and its own shorter deadline
 // into exit 2, which blocks the tool call.
 export const GUARD_TIMEOUT = { hook: 30, guard: 25 };
+
 export function guardHookCommand({
   node,
   guard,
@@ -143,45 +161,43 @@ export function controlFiles({ node, claude, runtime }) {
       '    settingSources: ["project"]',
       "",
     ].join("\n"),
-    ".claude/settings.json":
-      JSON.stringify(
-        {
-          hooks: {
-            PreToolUse: [
-              {
-                matcher: "*",
-                hooks: [
-                  {
-                    type: "command",
-                    command: guardHookCommand({
-                      node,
-                      guard: `${runtime}/guard.mjs`,
-                    }),
-                    timeout: GUARD_TIMEOUT.hook,
-                  },
-                ],
-              },
-            ],
-          },
-          permissions: { deny: ["Bash", "WebFetch", "WebSearch", "Task"] },
+    ".claude/settings.json": `${JSON.stringify(
+      {
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "*",
+              hooks: [
+                {
+                  type: "command",
+                  command: guardHookCommand({
+                    node,
+                    guard: `${runtime}/guard.mjs`,
+                  }),
+                  timeout: GUARD_TIMEOUT.hook,
+                },
+              ],
+            },
+          ],
         },
-        null,
-        2,
-      ) + "\n",
+        permissions: { deny: ["Bash", "WebFetch", "WebSearch", "Task"] },
+      },
+      null,
+      2,
+    )}\n`,
     "CLAUDE.md":
       "This folder is the Core factory's trusted control folder. Work only in the absolute paths your assignment names.\n",
-    "mcp/core-check.json":
-      JSON.stringify(
-        {
-          "core-check": {
-            command: node,
-            args: [`${runtime}/check-mcp.mjs`],
-            env: {},
-          },
+    "mcp/core-check.json": `${JSON.stringify(
+      {
+        "core-check": {
+          command: node,
+          args: [`${runtime}/check-mcp.mjs`],
+          env: {},
         },
-        null,
-        2,
-      ) + "\n",
+      },
+      null,
+      2,
+    )}\n`,
   };
 }
 
@@ -212,10 +228,13 @@ export function nativeClaudeLauncher({ node, identityModule, configFile }) {
       !posix.isAbsolute(value) ||
       posix.normalize(value) !== value ||
       /[\0\r\n]/.test(value)
-    )
+    ) {
       throw new Error("identity-launcher-path-invalid");
-    return "'" + value.replaceAll("'", "'\\''") + "'";
+    }
+
+    return `'${value.replaceAll("'", "'\\''")}'`;
   };
+
   return `#!/bin/sh\nexec ${quote(node)} ${quote(identityModule)} launch --config ${quote(configFile)} -- "$@"\n`;
 }
 
@@ -223,6 +242,7 @@ export function nativeClaudeLauncher({ node, identityModule, configFile }) {
 // review providers, limits) are kept from the existing file. No trigger
 // bindings: every start is a signed Standard Webhooks delivery.
 export const DEFAULT_CHECK_QUEUE_MS = 600_000;
+
 export function buildFactoryConfig({
   existing = {},
   root,
@@ -233,7 +253,7 @@ export function buildFactoryConfig({
   port,
   image,
 }) {
-  return {
+  const config = {
     version: 1,
     installation: "core-dev-vm100",
     root,
@@ -265,7 +285,14 @@ export function buildFactoryConfig({
       profile: "/home/admin/.claude",
       provider: "claude",
     },
-    ...(existing.storage === undefined ? {} : { storage: existing.storage }),
+  };
+
+  if (existing.storage !== undefined) {
+    config.storage = existing.storage;
+  }
+
+  return {
+    ...config,
     defaultEndState: existing.defaultEndState ?? "PR_READY",
     // Automated PR reviewers readiness waits for, e.g.
     // [{ login: "coderabbitai[bot]", required: true, skipMarkers: ["Review skipped"] }].
@@ -279,11 +306,11 @@ export function buildFactoryConfig({
       heavyCheckSlots: 1,
       maxRounds: 8,
       maxFeedbackRounds: 12,
-      checkWaitMs: 600000,
+      checkWaitMs: 600_000,
       checkQueueMs: DEFAULT_CHECK_QUEUE_MS,
-      agingIntervalMs: 86400000,
+      agingIntervalMs: 86_400_000,
       maxAgingBonus: 10,
-      ...(existing.limits ?? {}),
+      ...existing.limits,
     },
   };
 }
@@ -293,28 +320,48 @@ export function buildFactoryConfig({
 // block every check: remove one whose process is gone, report a live one.
 export function legacyCheckSlots(locks, { alive }) {
   const plan = { remove: [], live: [] };
-  if (!existsSync(locks)) return plan;
+
+  if (!existsSync(locks)) {
+    return plan;
+  }
+
   for (const name of readdirSync(locks).sort()) {
-    if (!/^check-slot-\d+$/.test(name)) continue;
+    if (!/^check-slot-\d+$/.test(name)) {
+      continue;
+    }
+
     const dir = posix.join(locks, name);
     let owner;
+
     try {
-      owner = readFileSync(posix.join(dir, "owner"), "utf8").trim();
+      owner = readFileSync(posix.join(dir, "owner"), "utf-8").trim();
     } catch {
       continue;
     }
-    if (!/^\d+$/.test(owner)) continue;
+
+    if (!/^\d+$/.test(owner)) {
+      continue;
+    }
+
     const pid = Number(owner);
-    if (alive(pid)) plan.live.push({ dir, pid });
-    else plan.remove.push(dir);
+
+    if (alive(pid)) {
+      plan.live.push({ dir, pid });
+    } else {
+      plan.remove.push(dir);
+    }
   }
+
   return plan;
 }
 
 // Installed policy is the pack plus the role settings. Switching either
 // under live rounds strands them, so it requires a drained factory.
 export function policySwitch(previous, current) {
-  if (!previous) return false;
+  if (!previous) {
+    return false;
+  }
+
   return (
     previous.policyRevision !== current.policyRevision ||
     previous.settingsDigest !== current.settingsDigest ||
@@ -330,40 +377,64 @@ const parse = (stdout) => {
   try {
     return JSON.parse(stdout);
   } catch {
-    return undefined;
+    return null;
   }
 };
+
 const SETTLED = new Set(["BLOCKED", "PR_READY", "stopped", "MERGED"]);
 
 // Fail closed: the state listing and core/factory must both be read, intake
 // must be paused, and retained execution ownership must be settled.
 export function liveWorkRefusal({ listing, factory }) {
-  if (listing?.status !== 0)
+  if (listing?.status !== 0) {
     return `cannot list work items (archon state list exited ${listing?.status ?? "without a status"})`;
+  }
+
   const documents = parse(listing.stdout)?.documents;
-  if (!Array.isArray(documents))
+
+  if (!Array.isArray(documents)) {
     return "the work-item listing has no documents array";
+  }
+
   const items = documents.filter((doc) =>
     /^core\/issues\/\d+$/.test(doc?.name ?? ""),
   );
-  if (factory?.status !== 0)
+
+  if (factory?.status !== 0) {
     return `cannot read core/factory (archon state get exited ${factory?.status ?? "without a status"})`;
+  }
+
   const parsed = parse(factory.stdout);
-  if (!parsed || typeof parsed !== "object" || !("value" in parsed))
+
+  if (!parsed || typeof parsed !== "object" || !("value" in parsed)) {
     return "core/factory could not be parsed";
+  }
+
   const value = parsed.value;
+
   if (value === null) {
-    if (items.length) return "core/factory is missing while work items exist";
-  } else if (value?.v !== 1 || value.intake !== "paused")
+    if (items.length) {
+      return "core/factory is missing while work items exist";
+    }
+  } else if (value?.v !== 1 || value.intake !== "paused") {
     return `intake is ${value?.intake ?? "unknown"}; pause intake or drain the factory first`;
+  }
+
   for (const doc of items) {
     const issue = doc.name.slice("core/issues/".length);
-    if (hasUnconfirmedCleanup(doc.value))
+
+    if (hasUnconfirmedCleanup(doc.value)) {
       return `work item ${issue}: cleanup-unconfirmed; reconcile exact-run cleanup before switching policy`;
-    if (hasNativeFaultHold(doc.value))
+    }
+
+    if (hasNativeFaultHold(doc.value)) {
       return `work item ${issue}: native-fault-held; preserve ownership before switching policy`;
-    if (doc.lease?.live === true)
+    }
+
+    if (doc.lease?.live === true) {
       return `work item ${issue} has a live execution lease`;
+    }
+
     if (
       doc.lease !== null &&
       (!doc.lease ||
@@ -372,21 +443,32 @@ export function liveWorkRefusal({ listing, factory }) {
         typeof doc.lease.runId !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(doc.lease.runId ?? "") ||
         doc.lease.live !== false)
-    )
+    ) {
       return `work item ${issue}: lease evidence is unavailable or ambiguous; read actual lease ownership before switching policy`;
-    if (!validWorkItem(doc.value))
+    }
+
+    if (!validWorkItem(doc.value)) {
       return `malformed work item ${issue} (${doc.value?.status ?? "unknown"}); cannot prove it is drained`;
-    if (doc.value.run !== null)
+    }
+
+    if (doc.value.run !== null) {
       return `work item ${issue} retains an unreconciled execution run`;
-    if (doc.value.status === "MERGED" && doc.value.route !== null)
+    }
+
+    if (doc.value.status === "MERGED" && doc.value.route !== null) {
       return `work item ${issue} retains an unreconciled execution route`;
+    }
   }
+
   // A settled assignment starts no round by itself, so it may stay: its
   // rounds refuse `policy-changed` until `issue <n> adopt-policy`. Anything
   // that can still start a round must finish or be stopped first.
   const unsettled = items.filter((doc) => !SETTLED.has(doc.value.status));
-  if (unsettled.length)
+
+  if (unsettled.length) {
     return `unsettled assignments: ${unsettled.map((doc) => `${doc.name.slice("core/issues/".length)} (${doc.value.status})`).join(", ")}; let each finish or stop it (issue <n> stop) before changing the release`;
+  }
+
   return null;
 }
 
@@ -395,7 +477,11 @@ export function liveWorkRefusal({ listing, factory }) {
 export function retainedAssignments(listing) {
   const documents =
     listing?.status === 0 ? parse(listing.stdout)?.documents : null;
-  if (!Array.isArray(documents)) return [];
+
+  if (!Array.isArray(documents)) {
+    return [];
+  }
+
   return documents
     .filter(
       (doc) =>
@@ -411,25 +497,35 @@ export function retainedAssignments(listing) {
 // A plugin directory is accepted only when its receipt binds exactly the
 // pinned executable.
 export function pluginReceiptProblem(receipt, { id, executable, sha256 }) {
-  if (!receipt || typeof receipt !== "object")
+  if (!receipt || typeof receipt !== "object") {
     return "receipt is missing or unreadable";
-  if (receipt.id !== id)
+  }
+
+  if (receipt.id !== id) {
     return `receipt names ${receipt.id ?? "no id"}, expected ${id}`;
-  if (receipt.manifest?.executable !== executable)
+  }
+
+  if (receipt.manifest?.executable !== executable) {
     return `receipt executable is ${receipt.manifest?.executable ?? "missing"}`;
+  }
+
   const files = Array.isArray(receipt.files) ? receipt.files : [];
+
   if (
     files.length !== 1 ||
     files[0]?.path !== executable ||
     files[0]?.sha256 !== sha256
-  )
+  ) {
     return `receipt files do not bind ${executable} to the pinned checksum`;
+  }
+
   return "";
 }
 
 // Where a plugin lives in an ARCHON_HOME: its executable and its receipt.
 export function pluginPaths(home, { id, executable }) {
   const receiptDir = posix.join(home, "plugins", "installed", id);
+
   return {
     binary: posix.join(home, "plugins", executable),
     receiptDir,
@@ -437,12 +533,18 @@ export function pluginPaths(home, { id, executable }) {
   };
 }
 
+function readReceipt(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
 export function readPlugin(home, plugin) {
   const paths = pluginPaths(home, plugin);
-  let receipt = null;
-  try {
-    receipt = JSON.parse(readFileSync(paths.receipt, "utf8"));
-  } catch {}
+  const receipt = readReceipt(paths.receipt);
+
   return {
     sha256: existsSync(paths.binary) ? fileSha(paths.binary) : null,
     receipt,
@@ -451,10 +553,16 @@ export function readPlugin(home, plugin) {
 
 // A plugin is accepted only as the pinned executable bound by its receipt.
 export function pluginProblem({ sha256, receipt }, plugin) {
-  if (!sha256) return "the executable is missing";
-  if (sha256 !== plugin.sha256)
+  if (!sha256) {
+    return "the executable is missing";
+  }
+
+  if (sha256 !== plugin.sha256) {
     return `the executable does not match the pinned checksum ${plugin.sha256}`;
+  }
+
   const problem = pluginReceiptProblem(receipt, plugin);
+
   return problem ? `receipt: ${problem}` : "";
 }
 
@@ -463,7 +571,10 @@ export function pluginProblem({ sha256, receipt }, plugin) {
 // install, then the installed copy an update still has). With no match the
 // first candidate is returned, and the caller's own pin check refuses it.
 export function pinnedSource({ given, candidates, pin, sha = fileSha }) {
-  if (given) return given;
+  if (given) {
+    return given;
+  }
+
   const matches = (file) => {
     try {
       return sha(file) === pin;
@@ -471,26 +582,31 @@ export function pinnedSource({ given, candidates, pin, sha = fileSha }) {
       return false;
     }
   };
+
   return candidates.find(matches) ?? candidates[0];
 }
 
 // A binary pinned by constant when known, otherwise by the hash the previous
 // release recorded (the first install records it).
 export function pinnedIdentity({ actual, pin, previous }) {
-  if (pin)
+  if (pin) {
     return actual === pin
       ? { ok: true, source: "pin" }
       : {
           ok: false,
           problem: `sha256 ${actual} does not match the pinned ${pin}`,
         };
-  if (previous)
+  }
+
+  if (previous) {
     return actual === previous
       ? { ok: true, source: "previous-release" }
       : {
           ok: false,
           problem: `sha256 ${actual} differs from the previously installed ${previous}`,
         };
+  }
+
   return { ok: true, source: "recorded" };
 }
 
@@ -498,9 +614,14 @@ export function pinnedIdentity({ actual, pin, previous }) {
 // embedded in the pinned binary. An existing copy must match a fresh verified
 // download; a missing one is installed from it.
 export function enginePieceAction({ verified, installed }) {
-  if (!verified)
+  if (!verified) {
     return { action: "refuse", problem: "the verified download is missing" };
-  if (installed === null) return { action: "install" };
+  }
+
+  if (installed === null) {
+    return { action: "install" };
+  }
+
   return installed === verified
     ? { action: "keep" }
     : {
@@ -573,7 +694,9 @@ export function webhookSources({
       ],
     },
   });
+
   const count = Number.isSafeInteger(lanes) && lanes > 0 ? lanes : 1;
+
   return [
     source("select", "core-select", "core-factory:admission", 1, "skip", []),
     ...Array.from({ length: count }, (_, index) =>
@@ -612,6 +735,7 @@ export function systemdUnits({
   environment,
 }) {
   const env = environment.map((pair) => `Environment=${pair}`).join("\n");
+
   return {
     "core-archon.service": `[Unit]
 Description=Core factory Archon engine (one installation, trigger host ${hostId})

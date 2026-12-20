@@ -9,22 +9,24 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { expect } from "vitest";
+import { assert, expect } from "vitest";
+import { z } from "zod";
 
 import {
   evaluateExpression,
   parseExpression,
-  type EvalContext,
 } from "../../helpers/github-expression";
+import type { EvalContext } from "../../helpers/github-expression";
 import {
   allSteps,
   loadWorkflowDocument,
   workflowJobs,
-  type WorkflowStep,
 } from "../../helpers/workflow-yaml";
+import type { WorkflowStep } from "../../helpers/workflow-yaml";
 
 export const WORKFLOW_PATH = ".github/workflows/qa-smoke-preview-deploy.yml";
 export const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";
+
 export const VERCEL_STEP_PATTERN =
   /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|install-chromium\.sh|playwright\.development-smoke\.config\.ts/;
 
@@ -81,11 +83,16 @@ export const PRE_DB_SETUP_STEPS = [
 ] as const;
 
 export function loadPreviewWorkflow() {
-  const workflowText = readFileSync(WORKFLOW_PATH, "utf8");
+  const workflowText = readFileSync(WORKFLOW_PATH, "utf-8");
   const doc = loadWorkflowDocument(WORKFLOW_PATH);
   const jobs = workflowJobs(doc, WORKFLOW_PATH);
-  const deployJob = jobs.deploy!;
-  const previewJob = jobs["preview-database"]!;
+  const deployJob = jobs.deploy;
+  const previewJob = jobs["preview-database"];
+
+  if (!deployJob || !previewJob) {
+    throw new Error("Missing deploy or preview-database job");
+  }
+
   const deploySteps = allSteps(deployJob);
   const previewSteps = allSteps(previewJob);
 
@@ -116,9 +123,10 @@ export function loadPreviewWorkflow() {
 
 export function requireJqOnHost(searchPath = process.env.PATH ?? ""): void {
   const check = spawnSync("jq", ["--version"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { PATH: searchPath },
   });
+
   if (check.error || check.status !== 0) {
     throw new Error(
       "jq is required on the test host for qa-smoke-preview-deploy shell probes",
@@ -126,37 +134,49 @@ export function requireJqOnHost(searchPath = process.env.PATH ?? ""): void {
   }
 }
 
+const workflowEnvValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+const workflowEnvSchema = z.record(z.string(), workflowEnvValueSchema);
+
+export type GithubStepOutputs = Record<string, string>;
+
 export function evaluateWorkflowEnvString(
-  expr: unknown,
+  expr: string | number | boolean | undefined,
   ctx: EvalContext,
 ): string {
-  const raw = String(expr ?? "");
+  const raw = expr === undefined ? "" : String(expr);
+
   if (!raw.includes("${{")) {
     return raw;
   }
+
   const value = evaluateExpression(parseExpression(raw), ctx);
-  if (value === null || value === undefined) {
+
+  if (value === null) {
     return "";
   }
-  return String(value);
+
+  return String(workflowEnvValueSchema.parse(value));
 }
 
-export function parseGithubOutputs(filePath: string): Record<string, string> {
-  const outputs: Record<string, string> = {};
-  for (const line of readFileSync(filePath, "utf8").split("\n")) {
-    const eq = line.indexOf("=");
-    if (eq > 0) {
-      outputs[line.slice(0, eq)] = line.slice(eq + 1);
-    }
-  }
-  return outputs;
+export function parseGithubOutputs(filePath: string): GithubStepOutputs {
+  return Object.fromEntries(
+    readFileSync(filePath, "utf-8")
+      .split("\n")
+      .flatMap((line) => {
+        const eq = line.indexOf("=");
+
+        return eq > 0 ? [[line.slice(0, eq), line.slice(eq + 1)]] : [];
+      }),
+  );
 }
 
 export function runPreviewComment(env: Record<string, string>) {
   const { previewStepByName } = loadPreviewWorkflow();
+
   const commentStep = previewStepByName(
     "Comment preview database smoke result",
   );
+
   expect(commentStep?.run).toBeTruthy();
   const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-comment-"));
   const captured = path.join(dir, "body.md");
@@ -170,17 +190,20 @@ export function runPreviewComment(env: Record<string, string>) {
       "  exit 0",
       "fi",
       'for arg in "$@"; do',
-      '  if [[ "${arg}" == body=* ]]; then',
-      '    printf "%s" "${arg#body=}" > "${STUB_CAPTURED_FILE}"',
+      `  if [[ "\${arg}" == body=* ]]; then`,
+      `    printf "%s" "\${arg#body=}" > "\${STUB_CAPTURED_FILE}"`,
       "  fi",
       "done",
       "",
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
-    const result = spawnSync("bash", ["-c", String(commentStep!.run)], {
-      encoding: "utf8",
+    assert.isDefined(commentStep?.run);
+
+    const result = spawnSync("bash", ["-c", commentStep.run], {
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         RUNNER_TEMP: dir,
@@ -193,10 +216,11 @@ export function runPreviewComment(env: Record<string, string>) {
         ...env,
       },
     });
+
     return {
       status: result.status,
       stderr: result.stderr,
-      body: result.status === 0 ? readFileSync(captured, "utf8") : "",
+      body: result.status === 0 ? readFileSync(captured, "utf-8") : "",
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -210,7 +234,8 @@ export function runCommitSummary(
   const { previewStepByName } = loadPreviewWorkflow();
   const step = previewStepByName("Comment preview database smoke result");
   expect(step?.run).toBeTruthy();
-  const stepEnv = (step?.env ?? {}) as Record<string, unknown>;
+  const stepEnv = workflowEnvSchema.parse(step?.env ?? {});
+
   const evaluatedEnv = evalContext
     ? {
         REHEARSAL_MODE: evaluateWorkflowEnvString(
@@ -240,9 +265,12 @@ export function runCommitSummary(
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
-    const result = spawnSync("bash", ["-c", String(step!.run)], {
-      encoding: "utf8",
+    assert.isDefined(step?.run);
+
+    const result = spawnSync("bash", ["-c", step.run], {
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         RUNNER_TEMP: dir,
@@ -255,10 +283,11 @@ export function runCommitSummary(
         ...env,
       },
     });
+
     return {
       status: result.status,
       stderr: result.stderr,
-      summary: readFileSync(summaryFile, "utf8"),
+      summary: readFileSync(summaryFile, "utf-8"),
       evaluatedEnv,
     };
   } finally {
@@ -282,7 +311,7 @@ export function runTargetStep(env: Record<string, string>) {
     [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      'printf "%s\\n" "$*" >> "${STUB_GH_LOG}"',
+      `printf "%s\\n" "$*" >> "\${STUB_GH_LOG}"`,
       'if [[ "$1" != "api" ]]; then',
       '  echo "unexpected gh subcommand: $*" >&2',
       "  exit 2",
@@ -299,30 +328,30 @@ export function runTargetStep(env: Record<string, string>) {
       "  fi",
       "done",
       "respond() {",
-      '  if [[ -n "${jq_filter}" ]]; then',
-      '    jq -r "${jq_filter}" <<<"$1"',
+      `  if [[ -n "\${jq_filter}" ]]; then`,
+      `    jq -r "\${jq_filter}" <<<"$1"`,
       "  else",
       '    printf "%s\\n" "$1"',
       "  fi",
       "}",
-      'case "${endpoint}" in',
-      '  "repos/Asymmetric-al/core/commits/${STUB_VALID_SHA}")',
-      '    respond "{\\"sha\\":\\"${STUB_VALID_SHA}\\"}"',
+      `case "\${endpoint}" in`,
+      `  "repos/Asymmetric-al/core/commits/\${STUB_VALID_SHA}")`,
+      `    respond "{\\"sha\\":\\"\${STUB_VALID_SHA}\\"}"`,
       "    exit 0 ;;",
-      '  "repos/Asymmetric-al/core/commits/${STUB_VALID_SHA}/branches-where-head")',
-      '    respond "[{\\"name\\":\\"develop\\",\\"commit\\":{\\"sha\\":\\"${STUB_VALID_SHA}\\"},\\"protected\\":true}]"',
+      `  "repos/Asymmetric-al/core/commits/\${STUB_VALID_SHA}/branches-where-head")`,
+      `    respond "[{\\"name\\":\\"develop\\",\\"commit\\":{\\"sha\\":\\"\${STUB_VALID_SHA}\\"},\\"protected\\":true}]"`,
       "    exit 0 ;;",
-      '  "repos/Asymmetric-al/core/commits/${STUB_FORK_ONLY_SHA}")',
-      '    respond "{\\"sha\\":\\"${STUB_FORK_ONLY_SHA}\\"}"',
+      `  "repos/Asymmetric-al/core/commits/\${STUB_FORK_ONLY_SHA}")`,
+      `    respond "{\\"sha\\":\\"\${STUB_FORK_ONLY_SHA}\\"}"`,
       "    exit 0 ;;",
-      '  "repos/Asymmetric-al/core/commits/${STUB_FORK_ONLY_SHA}/branches-where-head")',
+      `  "repos/Asymmetric-al/core/commits/\${STUB_FORK_ONLY_SHA}/branches-where-head")`,
       "    respond '[]'",
       "    exit 0 ;;",
-      '  "repos/Asymmetric-al/core/commits/${STUB_MISMATCHED_BRANCH_SHA}")',
-      '    respond "{\\"sha\\":\\"${STUB_MISMATCHED_BRANCH_SHA}\\"}"',
+      `  "repos/Asymmetric-al/core/commits/\${STUB_MISMATCHED_BRANCH_SHA}")`,
+      `    respond "{\\"sha\\":\\"\${STUB_MISMATCHED_BRANCH_SHA}\\"}"`,
       "    exit 0 ;;",
-      '  "repos/Asymmetric-al/core/commits/${STUB_MISMATCHED_BRANCH_SHA}/branches-where-head")',
-      '    respond "[{\\"name\\":\\"develop\\",\\"commit\\":{\\"sha\\":\\"${STUB_VALID_SHA}\\"}},{\\"name\\":\\"\\",\\"commit\\":{\\"sha\\":\\"${STUB_MISMATCHED_BRANCH_SHA}\\"}}]"',
+      `  "repos/Asymmetric-al/core/commits/\${STUB_MISMATCHED_BRANCH_SHA}/branches-where-head")`,
+      `    respond "[{\\"name\\":\\"develop\\",\\"commit\\":{\\"sha\\":\\"\${STUB_VALID_SHA}\\"}},{\\"name\\":\\"\\",\\"commit\\":{\\"sha\\":\\"\${STUB_MISMATCHED_BRANCH_SHA}\\"}}]"`,
       "    exit 0 ;;",
       "esac",
       "echo 'HTTP 422: No commit found for SHA' >&2",
@@ -331,9 +360,12 @@ export function runTargetStep(env: Record<string, string>) {
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
-    const result = spawnSync("bash", ["-c", String(step!.run)], {
-      encoding: "utf8",
+    assert.isDefined(step?.run);
+
+    const result = spawnSync("bash", ["-c", step.run], {
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         GITHUB_OUTPUT: outputFile,
@@ -346,12 +378,13 @@ export function runTargetStep(env: Record<string, string>) {
         ...env,
       },
     });
+
     return {
       status: result.status,
       stdout: result.stdout,
       stderr: result.stderr,
       outputs: parseGithubOutputs(outputFile),
-      ghCalls: readFileSync(ghLog, "utf8").trim(),
+      ghCalls: readFileSync(ghLog, "utf-8").trim(),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -369,9 +402,11 @@ export function runGatePrStep(
   const { deployStepByName } = loadPreviewWorkflow();
   const gateStep = deployStepByName("Gate PR");
   expect(gateStep?.run).toBeTruthy();
+
   const dir = mkdtempSync(
     path.join(os.tmpdir(), options.tempPrefix ?? "preview-gate-pr-"),
   );
+
   const outputFile = path.join(dir, "github-output.txt");
   const ghLog = path.join(dir, "gh.log");
   const ghBin = path.join(dir, "gh");
@@ -382,9 +417,9 @@ export function runGatePrStep(
     [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      'printf "%s\\n" "$*" >> "${STUB_GH_LOG}"',
-      'if [[ -n "${STUB_PR_JSON:-}" ]]; then',
-      '  printf "%s\\n" "${STUB_PR_JSON}"',
+      `printf "%s\\n" "$*" >> "\${STUB_GH_LOG}"`,
+      `if [[ -n "\${STUB_PR_JSON:-}" ]]; then`,
+      `  printf "%s\\n" "\${STUB_PR_JSON}"`,
       "  exit 0",
       "fi",
       "exit 99",
@@ -392,9 +427,12 @@ export function runGatePrStep(
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
-    const result = spawnSync("bash", ["-c", String(gateStep!.run)], {
-      encoding: "utf8",
+    assert.isDefined(gateStep?.run);
+
+    const result = spawnSync("bash", ["-c", gateStep.run], {
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         GITHUB_OUTPUT: outputFile,
@@ -410,12 +448,13 @@ export function runGatePrStep(
         ...env,
       },
     });
+
     return {
       status: result.status,
       stdout: result.stdout,
       stderr: result.stderr,
       outputs: parseGithubOutputs(outputFile),
-      ghCalls: readFileSync(ghLog, "utf8").trim(),
+      ghCalls: readFileSync(ghLog, "utf-8").trim(),
       tempDir: dir,
     };
   } finally {
@@ -429,11 +468,14 @@ export function runVerifyCommitStep(options: {
   prHeadRef?: string;
 }) {
   const { previewStepByName } = loadPreviewWorkflow();
+
   const verifyStep = previewStepByName(
     "Verify checked-out commit and bind PR branch",
   );
+
   expect(verifyStep?.run).toBeTruthy();
   const repoDir = mkdtempSync(path.join(os.tmpdir(), "preview-verify-git-"));
+
   const gitEnv = {
     PATH: process.env.PATH ?? "",
     HOME: repoDir,
@@ -444,44 +486,50 @@ export function runVerifyCommitStep(options: {
     GIT_COMMITTER_NAME: "Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
+
   try {
     const init = spawnSync("git", ["init", "-q"], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
     });
+
     expect(init.status, init.stderr).toBe(0);
     writeFileSync(path.join(repoDir, "README.md"), "test\n");
     expect(
       spawnSync("git", ["add", "README.md"], {
         cwd: repoDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: gitEnv,
       }).status,
     ).toBe(0);
     expect(
       spawnSync("git", ["commit", "-q", "-m", "init"], {
         cwd: repoDir,
-        encoding: "utf8",
-        env: gitEnv,
-      }).status,
-    ).toBe(0);
-    const headSha = spawnSync("git", ["rev-parse", "HEAD"], {
-      cwd: repoDir,
-      encoding: "utf8",
-      env: gitEnv,
-    }).stdout.trim();
-    expect(
-      spawnSync("git", ["checkout", "-q", "--detach", headSha], {
-        cwd: repoDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: gitEnv,
       }).status,
     ).toBe(0);
 
-    const result = spawnSync("bash", ["-c", String(verifyStep!.run)], {
+    const headSha = spawnSync("git", ["rev-parse", "HEAD"], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
+      env: gitEnv,
+    }).stdout.trim();
+
+    expect(
+      spawnSync("git", ["checkout", "-q", "--detach", headSha], {
+        cwd: repoDir,
+        encoding: "utf-8",
+        env: gitEnv,
+      }).status,
+    ).toBe(0);
+
+    assert.isDefined(verifyStep?.run);
+
+    const result = spawnSync("bash", ["-c", verifyStep.run], {
+      cwd: repoDir,
+      encoding: "utf-8",
       env: {
         ...gitEnv,
         REHEARSAL_MODE: options.mode,
@@ -489,11 +537,13 @@ export function runVerifyCommitStep(options: {
         PR_HEAD_REF: options.prHeadRef ?? "",
       },
     });
+
     const currentBranch = spawnSync("git", ["branch", "--show-current"], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
     }).stdout.trim();
+
     return {
       status: result.status,
       stdout: result.stdout,
@@ -512,9 +562,11 @@ export function runDeployDatabaseStep(options: {
   failDeployFor?: string;
 }) {
   const { previewStepByName } = loadPreviewWorkflow();
+
   const deployStep = previewStepByName(
     "Deploy previews on the preview database and check each reads it",
   );
+
   expect(deployStep?.run).toBeTruthy();
   const dir = mkdtempSync(path.join(os.tmpdir(), "preview-deploy-db-"));
   const outputFile = path.join(dir, "github-output.txt");
@@ -527,14 +579,14 @@ export function runDeployDatabaseStep(options: {
     [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      'printf "%s\\n" "$*" >> "${STUB_NODE_LOG}"',
+      `printf "%s\\n" "$*" >> "\${STUB_NODE_LOG}"`,
       'if [[ "$1" == "scripts/qa/deploy-hosted-preview.mjs" ]]; then',
       '  app="$2"',
-      '  if [[ "${app}" == "${STUB_FAIL_DEPLOY_FOR:-}" ]]; then',
-      '    echo "deploy failed for ${app}" >&2',
+      `  if [[ "\${app}" == "\${STUB_FAIL_DEPLOY_FOR:-}" ]]; then`,
+      `    echo "deploy failed for \${app}" >&2`,
       "    exit 1",
       "  fi",
-      '  printf "url=https://%s-preview.example.com\\n" "${app}" >> "${GITHUB_OUTPUT}"',
+      `  printf "url=https://%s-preview.example.com\\n" "\${app}" >> "\${GITHUB_OUTPUT}"`,
       "  exit 0",
       "fi",
       'if [[ "$1" == "scripts/release/vercel-release.mjs" && "$2" == "check" ]]; then',
@@ -542,8 +594,8 @@ export function runDeployDatabaseStep(options: {
       '  while [[ "$#" -gt 0 ]]; do',
       '    if [[ "$1" == "--app" ]]; then app="$2"; shift 2; else shift; fi',
       "  done",
-      '  if [[ "${app}" == "${STUB_FAIL_CHECK_FOR:-}" ]]; then',
-      '    echo "health check failed for ${app}" >&2',
+      `  if [[ "\${app}" == "\${STUB_FAIL_CHECK_FOR:-}" ]]; then`,
+      `    echo "health check failed for \${app}" >&2`,
       "    exit 1",
       "  fi",
       "  exit 0",
@@ -554,9 +606,12 @@ export function runDeployDatabaseStep(options: {
     ].join("\n"),
   );
   chmodSync(nodeBin, 0o755);
+
   try {
-    const result = spawnSync("bash", ["-c", String(deployStep!.run)], {
-      encoding: "utf8",
+    assert.isDefined(deployStep?.run);
+
+    const result = spawnSync("bash", ["-c", deployStep.run], {
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         RUNNER_TEMP: dir,
@@ -570,12 +625,13 @@ export function runDeployDatabaseStep(options: {
         VERCEL_MISSIONARY_PROJECT_ID: "prj_missionary",
       },
     });
+
     return {
       status: result.status,
       stdout: result.stdout,
       stderr: result.stderr,
       outputs: parseGithubOutputs(outputFile),
-      calls: readFileSync(callsLog, "utf8").split("\n").filter(Boolean),
+      calls: readFileSync(callsLog, "utf-8").split("\n").filter(Boolean),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

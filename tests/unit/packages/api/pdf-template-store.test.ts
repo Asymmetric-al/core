@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   archivePdfTemplate,
@@ -7,124 +12,67 @@ import {
   readPdfTemplate,
   PdfTemplateStorageUnavailableError,
   updatePdfTemplate,
-  type PdfTemplateRow,
 } from "../../../../packages/api/src/pdf-templates/store";
+import { templateRow } from "./pdf-template-row";
+import type { JsonObject } from "@asym/database/types";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 
 type QueryResponse = {
   data?: unknown;
   error?: { code?: string; message?: string } | null;
 };
 
-type QueryRecord = {
-  table: string;
-  action?: string;
-  payload?: unknown;
-  filters: Array<[string, unknown]>;
-  selected?: string;
-};
-
-class FakeQuery {
-  readonly filters: Array<[string, unknown]> = [];
-  action?: string;
-  payload?: unknown;
-  selected?: string;
-
-  constructor(
-    readonly table: string,
-    private readonly responses: QueryResponse[],
-    private readonly records: QueryRecord[],
-  ) {
-    this.records.push(this);
-  }
-
-  select(columns: string) {
-    this.selected = columns;
-    return this;
-  }
-
-  eq(column: string, value: unknown) {
-    this.filters.push([column, value]);
-    return this;
-  }
-
-  neq(column: string, value: unknown) {
-    this.filters.push([`${column}:neq`, value]);
-    return this;
-  }
-
-  order() {
-    return this.resolve();
-  }
-
-  single() {
-    return this.resolve();
-  }
-
-  maybeSingle() {
-    return this.resolve();
-  }
-
-  private resolve() {
-    const next = this.responses.shift();
-    if (!next) {
-      throw new Error(`No fake Supabase response for ${this.table}`);
-    }
-    return Promise.resolve({
-      data: next.data ?? null,
-      error: next.error ?? null,
-    });
-  }
-}
-
 function createFakeSupabase(
   responses: QueryResponse[],
   commandResponse: QueryResponse = {},
 ) {
-  const records: QueryRecord[] = [];
-  const commands: Array<[string, Record<string, unknown>]> = [];
-  const client = {
-    from(table: string) {
-      return new FakeQuery(table, responses, records);
-    },
-    rpc(name: string, args: Record<string, unknown>) {
-      commands.push([name, args]);
-      return Promise.resolve({
-        data: commandResponse.data ?? null,
-        error: commandResponse.error ?? null,
-      });
-    },
-  };
-  return { client: client as never, records, commands };
-}
+  const records: { table: string; filters: [string, string][] }[] = [];
+  const commands: [string, JsonObject][] = [];
 
-function templateRow(overrides: Partial<PdfTemplateRow> = {}): PdfTemplateRow {
-  return {
-    id: "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d",
-    tenant_id: "tenant_1",
-    name: "Annual Statement",
-    description: null,
-    thumbnail: null,
-    design: { body: { rows: [] } },
-    html: "<p>Hello</p>",
-    category: "annual_statement",
-    page_size: "Letter",
-    orientation: "portrait",
-    margins: { top: 72, right: 72, bottom: 72, left: 72 },
-    tags: [],
-    status: "draft",
-    is_default: false,
-    engine: "unlayer",
-    native_schema_version: null,
-    native_template_current_draft_version_id: null,
-    native_template_current_published_version_id: null,
-    legacy_unlayer_project_id: null,
-    migration_status: "not_started",
-    migration_report: {},
-    created_by: "profile_1",
-    created_at: "2026-05-15T00:00:00.000Z",
-    updated_at: "2026-05-15T00:00:00.000Z",
-    ...overrides,
-  };
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+
+    if (table.startsWith("rpc/")) {
+      commands.push([
+        table.slice(4),
+        await parsePostgrestJsonBody(init, jsonObjectSchema),
+      ]);
+
+      return commandResponse.error
+        ? Response.json(commandResponse.error, { status: 400 })
+        : Response.json(commandResponse.data ?? null);
+    }
+
+    const filters: [string, string][] = [];
+
+    for (const [column, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        filters.push([column, value.slice(3)]);
+      } else if (value.startsWith("neq.")) {
+        filters.push([`${column}:neq`, value.slice(4)]);
+      }
+    }
+
+    records.push({ table, filters });
+    const next = responses.shift();
+
+    if (!next) {
+      throw new Error(`No fake Supabase response for ${table}`);
+    }
+
+    if (next.error) {
+      return Response.json(next.error, { status: 400 });
+    }
+
+    if (next.data === null || next.data === undefined) {
+      return Response.json([]);
+    }
+
+    return Response.json(Array.isArray(next.data) ? next.data : [next.data]);
+  });
+
+  return { client, records, commands };
 }
 
 describe("pdf template store", () => {
@@ -132,17 +80,22 @@ describe("pdf template store", () => {
     "can read and resave a legacy category for %s without inventing a receipt category (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)",
     async (engine) => {
       const legacy = { ...templateRow({ engine }), category: "receipt" };
+
       const { client, commands } = createFakeSupabase([{ data: legacy }], {
         data: templateRow({ engine, category: "custom" }),
       });
+
       const opened = await readPdfTemplate(client, "tenant_1", legacy.id);
       expect(opened?.category).toBe("custom");
+      assert.exists(opened);
+
       const saved = await updatePdfTemplate({
         client,
         tenantId: "tenant_1",
         templateId: legacy.id,
-        patch: { category: opened!.category },
+        patch: { category: opened.category },
       });
+
       expect(saved.category).toBe("custom");
       expect(commands).toEqual([
         [
@@ -167,11 +120,14 @@ describe("pdf template store", () => {
         "briefing",
         "unrecognized",
       ].map((category) => ({ ...templateRow({ engine }), category }));
+
       const valid = templateRow({ engine, category: "tax_receipt" });
+
       const { client } = createFakeSupabase([
         { data: [...legacyRows, valid] },
         ...legacyRows.map((row) => ({ data: row })),
       ]);
+
       const listed = await listPdfTemplates(client, "tenant_1");
       expect(listed.map((row) => row.category)).toEqual([
         "custom",
@@ -180,14 +136,16 @@ describe("pdf template store", () => {
         "custom",
         "tax_receipt",
       ]);
+
       for (const row of legacyRows) {
-        expect(await readPdfTemplate(client, "tenant_1", row.id)).toMatchObject(
-          {
-            category: "custom",
-            engine,
-          },
-        );
+        await expect(
+          readPdfTemplate(client, "tenant_1", row.id),
+        ).resolves.toMatchObject({
+          category: "custom",
+          engine,
+        });
       }
+
       expect(legacyRows[0]?.category).toBe("receipt");
     },
   );
@@ -224,7 +182,9 @@ describe("pdf template store", () => {
 
     expect(result).toEqual(row);
     expect(records).toEqual([]);
-    const [name, args] = commands[0]!;
+    const command = commands[0];
+    assert.isDefined(command);
+    const [name, args] = command;
     expect(name).toBe("create_pdf_template");
     expect(args.p_tenant_id).toBe("tenant_1");
     expect(args.p_payload).toMatchObject({
@@ -249,6 +209,7 @@ describe("pdf template store", () => {
       migration_status: "rebuilt",
       native_schema_version: 1,
     });
+
     const { client, commands } = createFakeSupabase([], { data: row });
 
     const result = await createPdfTemplate({
@@ -283,6 +244,7 @@ describe("pdf template store", () => {
 
   it("updates through update_pdf_template with only the patched fields (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const current = templateRow();
+
     const { client, records, commands } = createFakeSupabase([], {
       data: templateRow({ name: "Updated" }),
     });

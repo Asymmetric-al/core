@@ -1,58 +1,96 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, asRole, compareText } from "./harness";
+import {
+  readRequiredRow,
+  readRow,
+  readRows,
+  readColumn,
+  readText,
+  readInteger,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const NOTES = "public.crm_notes_page(uuid,text,text,boolean,integer,integer)";
+
 const RELATIONSHIPS =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
 
-type Page = {
+function readPage(value: unknown): ReturnType<typeof readRow> & {
+  rows: ReturnType<typeof readRows>;
   totalCount: number;
-  rows: Record<string, unknown>[];
-  report?: Record<string, unknown>;
-};
-type Row = Record<string, unknown>;
+} {
+  const page = readRow(value);
+
+  if (!Array.isArray(page.rows)) {
+    throw new TypeError("Expected CRM rows");
+  }
+
+  const rows = readRows(page.rows);
+  const totalCount = readInteger(page.totalCount);
+
+  return { ...page, rows, totalCount };
+}
+
+type Row = ReturnType<typeof readRow>;
+
 type Key = (row: Row) => string | number;
 
-const RELATIONSHIP_KEYS: Record<string, Key> = {
+const RELATIONSHIP_KEYS = {
   updatedAt: (row) => Date.parse(String(row.updatedAt)),
   lastActivityAt: (row) => Date.parse(String(row.updatedAt)),
   createdAt: (row) => Date.parse(String(row.createdAt)),
   displayName: (row) => String(row.displayName),
   domain: (row) => String(row.domain),
-  status: (row) => String(row.status ?? ""),
+  status: (row) => readText(row.status ?? ""),
   commitmentAmountCents: (row) => Number(row.commitmentAmountCents ?? 0),
-};
-const NOTE_KEYS: Record<string, Key> = {
+} satisfies Record<string, Key>;
+
+const NOTE_KEYS = {
   updatedAt: (row) => Date.parse(String(row.updated_at)),
   createdAt: (row) => Date.parse(String(row.created_at)),
   title: (row) => String(row.title),
-};
+} satisfies Record<string, Key>;
+
+function compareStatus(left: string | null, right: string | null) {
+  return compareText(String(left), String(right));
+}
 
 function ordered(rows: Row[], key: Key, descending: boolean) {
-  const compare = (x: string | number, y: string | number) =>
-    x < y ? -1 : x > y ? 1 : 0;
+  const compare = (x: string | number, y: string | number) => {
+    if (x < y) {
+      return -1;
+    }
+
+    return x > y ? 1 : 0;
+  };
+
   return [...rows]
     .sort((a, b) => {
       const by = compare(key(a), key(b));
-      if (by !== 0) return descending ? -by : by;
+
+      if (by !== 0) {
+        return descending ? -by : by;
+      }
+
       return compare(String(a.id), String(b.id));
     })
-    .map((row) => row.id);
+    .map((row) => readRowId(row));
 }
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest r6 (brief invariants 9 and 10, ruling WP5 part 2 Q11): CRM notes and relationships page in Postgres on the caller's token, keeping what the Node model guaranteed and adding the paging and care-gate rules; each case rolls back",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const id: Record<string, string> = {};
@@ -60,8 +98,14 @@ describe.skipIf(!ADMIN_URL)(
     const PEOPLE = ["staff", "care", "admin", "other"] as const;
 
     async function tx<T>(fn: () => Promise<T>) {
-      for (const k of Object.keys(id)) delete id[k];
+      for (const k of Object.keys(id)) {
+        if (!Reflect.deleteProperty(id, k)) {
+          throw new TypeError(`Cannot remove ${k}`);
+        }
+      }
+
       await db.query("begin");
+
       try {
         const T = key("T");
         const U = key("U");
@@ -73,6 +117,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $1, 'T', 'US', 'usd', 'T'), ($2, $2, 'U', 'US', 'usd', 'U')",
           [T, U],
         );
+
         for (const who of PEOPLE) {
           await db.query(
             "insert into auth.users (id, email, email_confirmed_at) values ($1::uuid, 'r6-' || $1::text || '@example.test', now())",
@@ -89,6 +134,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
         }
+
         return await fn();
       } finally {
         await db.query("rollback");
@@ -96,24 +142,25 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const as = asRole(db, id);
-    async function call<T = Page>(
-      who: (typeof PEOPLE)[number],
-      sql: string,
-    ): Promise<T> {
+
+    async function call(who: (typeof PEOPLE)[number], sql: string) {
       const out = await as(
         "authenticated",
         {
           sub: who,
           headers: {
-            "x-asym-tenant": who === "other" ? id.U! : id.T!,
-            "x-asym-assignment": id[`m:${who}`]!,
+            "x-asym-tenant": readText(who === "other" ? id.U : id.T),
+            "x-asym-assignment": readText(id[`m:${who}`]),
           },
         },
         sql,
       );
+
       expect(out.code, out.message).toBeNull();
-      return out.rows[0]!.page as T;
+
+      return readPage(readColumn(out.rows[0], "page"));
     }
+
     const relationships = (
       who: (typeof PEOPLE)[number],
       options: {
@@ -130,6 +177,7 @@ describe.skipIf(!ADMIN_URL)(
         who,
         `select public.crm_relationships_page('${options.tenant ?? id.T}', ${options.search ? `'${options.search}'` : "null"}, '{${(options.domains ?? []).join(",")}}'::text[], '${options.sort ?? "updatedAt"}', ${options.descending ?? true}, ${options.offset ?? 0}, ${options.limit ?? 100}, '2026-11-26T00:00:00Z') page`,
       );
+
     const notes = (
       who: (typeof PEOPLE)[number],
       options: {
@@ -144,12 +192,21 @@ describe.skipIf(!ADMIN_URL)(
         who,
         `select public.crm_notes_page('${id.T}', ${options.search ? `'${options.search}'` : "null"}, '${options.sort ?? "updatedAt"}', ${options.descending ?? true}, ${options.offset ?? 0}, ${options.limit ?? 100}) page`,
       );
+
     const donor = (
       name: string | null,
-      fields: Record<string, unknown> = {},
-      tenant = id.T!,
+      fields: {
+        type?: string;
+        organization?: string;
+        spouse?: string | null;
+        status?: string | null;
+        location?: string;
+        at?: string;
+      } = {},
+      tenant = id.T,
     ) => {
       const row = randomUUID();
+
       return db
         .query(
           `insert into public.donors (id, tenant_id, party_id, name, type, organization, spouse, status, location, updated_at, created_at)
@@ -168,20 +225,30 @@ describe.skipIf(!ADMIN_URL)(
         )
         .then(() => row);
     };
-    const pledge = (fields: Record<string, unknown>) =>
+
+    const pledge = (fields: {
+      id?: string;
+      donor?: string | null;
+      amount?: number;
+      frequency?: string | null;
+      currency?: string;
+      status?: string | null;
+      start?: string | null;
+    }) =>
       db.query(
         "insert into public.donor_pledges (id, tenant_id, donor_id, amount, frequency, currency, status, start_date, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, '2026-01-01T00:00:00Z')",
         [
           fields.id ?? randomUUID(),
           id.T,
           fields.donor ?? null,
-          fields.amount ?? 12000,
+          fields.amount ?? 12_000,
           "frequency" in fields ? fields.frequency : "monthly",
           fields.currency ?? "usd",
           "status" in fields ? fields.status : "active",
           "start" in fields ? fields.start : "2026-01-01",
         ],
       );
+
     const careWorker = async () => {
       const party = randomUUID();
       await db.query(
@@ -193,6 +260,7 @@ describe.skipIf(!ADMIN_URL)(
         [key("careWorker"), id.T, party],
       );
     };
+
     const care = (type: string, title: string, description = "Detail") =>
       db.query(
         "insert into public.member_care_activities (id, tenant_id, missionary_id, author_user_id, type, title, description, occurred_at) values ($1, $2, $3, $4, $5, $6, $7, '2026-08-02T00:00:00Z')",
@@ -207,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
            from pg_proc p where p.oid in ($1::regprocedure, $2::regprocedure) order by 1`,
         [NOTES, RELATIONSHIPS],
       );
+
       expect(r.rows).toEqual([
         {
           fn: "crm_notes_page(uuid,text,text,boolean,integer,integer)",
@@ -228,20 +297,24 @@ describe.skipIf(!ADMIN_URL)(
     it("lists the tenant's people, households, churches, organizations, workers and pledges in the service's row shape, and never another tenant's (D-18, AL-2678 WP5-Expand: the worker's name comes from its Party's account-linked login; red: 42883)", () =>
       tx(async () => {
         const jordan = await donor("Jordan Lee");
+
         const pat = await donor("Pat Rivera", {
           spouse: "Alex Rivera",
           at: "2026-08-18T11:00:00Z",
         });
+
         const grace = await donor(null, {
           type: "church",
           organization: "Grace Church",
           at: "2026-08-18T10:00:00Z",
         });
+
         const acme = await donor(null, {
           type: "Company",
           organization: "Acme Builders",
           at: "2026-08-18T09:30:00Z",
         });
+
         await donor("Other Tenant Donor", {}, id.U);
         const party = randomUUID();
         await db.query(
@@ -260,12 +333,14 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [id.T, id.staff, party],
         );
-        await pledge({ id: key("pledge"), donor: jordan, amount: 25000 });
+        await pledge({ id: key("pledge"), donor: jordan, amount: 25_000 });
 
         const page = await relationships("staff");
+
         const byId = Object.fromEntries(
-          page.rows.map((row) => [row.id as string, row]),
+          page.rows.map((row) => [readRowId(row), row]),
         );
+
         expect(Object.keys(byId).sort()).toEqual(
           [
             `person:${jordan}`,
@@ -336,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
           displayName: "Jordan Lee pledge",
           domain: "pledges",
           donorId: jordan,
-          commitmentAmountCents: 25000,
+          commitmentAmountCents: 25_000,
           commitmentCurrency: "usd",
           commitmentFrequency: "monthly",
           primaryContactName: "Jordan Lee",
@@ -366,6 +441,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const jordan = await donor("Jordan Lee", { spouse: "Pat Lee" });
         const elsewhere = await donor("Elsewhere", {}, id.U);
+
         for (const [worker, profile] of [
           ["noProfile", null],
           ["former", id.other],
@@ -379,12 +455,15 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
             [key(worker), id.T, party],
           );
-          if (profile)
+
+          if (profile) {
             await db.query(
               "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
               [id.T, profile, party],
             );
+          }
         }
+
         await pledge({ id: key("known"), donor: jordan, amount: 1000 });
         await pledge({ id: key("orphan"), donor: elsewhere, amount: 1000 });
         await db.query(
@@ -393,8 +472,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const page = await relationships("staff");
+
         const row = (rid: string) =>
-          page.rows.find((r) => r.id === rid) as Record<string, unknown>;
+          readRequiredRow(page.rows.find((r) => r.id === rid));
+
         expect(row(`missionary:${id.noProfile}`).displayName).toBe(
           "Missionary",
         );
@@ -412,7 +493,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(page)).not.toMatch(/sub_secret|pm_secret/);
 
         const pledges = await relationships("staff", { domains: ["pledges"] });
-        expect(pledges.rows.map((r) => r.id).sort()).toEqual(
+        expect(pledges.rows.map((r) => readRowId(r)).sort()).toEqual(
           [`commitment:${id.known}`, `commitment:${id.orphan}`].sort(),
         );
         expect(pledges.totalCount).toBe(2);
@@ -423,12 +504,14 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         await donor("Jordan Lee");
         await careWorker();
+
         const before = {
           all: await relationships("staff"),
           activity: await relationships("staff", { domains: ["activity"] }),
           search: await relationships("staff", { search: "check" }),
           admin: await relationships("admin"),
         };
+
         await care("check_in", "Weekly check-in", "Follow-up call");
         await care("pastoral_note", "Pastoral note", "Confidential");
         await care(
@@ -476,25 +559,27 @@ describe.skipIf(!ADMIN_URL)(
     it("counts only active pledges toward commitments whatever the status spelling, states each as a monthly equivalent, counts unknown frequencies and keeps currencies apart, ordered by currency", () =>
       tx(async () => {
         for (const [status, amount, frequency, currency] of [
-          ["active", 10000, "monthly", "usd"],
-          ["Active", 30000, "quarterly", "usd"],
-          [" ACTIVE ", 120000, "Annually", "usd"],
+          ["active", 10_000, "monthly", "usd"],
+          ["Active", 30_000, "quarterly", "usd"],
+          [" ACTIVE ", 120_000, "Annually", "usd"],
           ["active", 1200, "weekly", "usd"],
-          ["active", 50000, "one_time", "usd"],
-          ["active", 50000, null, "usd"],
+          ["active", 50_000, "one_time", "usd"],
+          ["active", 50_000, null, "usd"],
           ["active", 5000, "Semi-Annual", "CAD"],
-          ["paused", 99999, "monthly", "usd"],
-          ["cancelled", 99999, "monthly", "usd"],
-          [null, 99999, "monthly", "usd"],
-        ] as const)
+          ["paused", 99_999, "monthly", "usd"],
+          ["cancelled", 99_999, "monthly", "usd"],
+          [null, 99_999, "monthly", "usd"],
+        ] as const) {
           await pledge({ status, amount, frequency, currency });
+        }
+
         const page = await relationships("staff");
-        expect(page.report!.activeCommitments).toEqual({
+        expect(readColumn(page.report, "activeCommitments")).toEqual({
           monthlyByCurrency: [
             { currency: "CAD", monthlyCents: 833, pledgeCount: 1 },
             {
               currency: "USD",
-              monthlyCents: 10000 + 10000 + 10000 + 5200,
+              monthlyCents: 10_000 + 10_000 + 10_000 + 5200,
               pledgeCount: 4,
             },
           ],
@@ -504,8 +589,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           page.rows
             .filter((row) => row.domain === "pledges")
-            .map((row) => row.status)
-            .sort(),
+            .map((row) => (row.status === null ? null : readText(row.status)))
+            .sort(compareStatus),
         ).toEqual(
           [
             "ACTIVE",
@@ -518,20 +603,20 @@ describe.skipIf(!ADMIN_URL)(
             "cancelled",
             "paused",
             null,
-          ].sort(),
+          ].sort(compareStatus),
         );
       }));
 
     it("states an annual pledge that does not divide by twelve as the removed TypeScript did, to the cent: 12,006 a year is 1,001 a month (fix round F15; red: 1,000, from a truncated one-twelfth)", () =>
       tx(async () => {
         await pledge({
-          amount: 12006,
+          amount: 12_006,
           frequency: "annually",
           status: "active",
         });
         const page = await relationships("staff");
-        expect(Math.round(12006 * (1 / 12))).toBe(1001);
-        expect(page.report!.activeCommitments).toMatchObject({
+        expect(Math.round(12_006 * (1 / 12))).toBe(1001);
+        expect(readColumn(page.report, "activeCommitments")).toMatchObject({
           monthlyByCurrency: [
             { currency: "USD", monthlyCents: 1001, pledgeCount: 1 },
           ],
@@ -546,10 +631,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.T],
         );
         const whole = await relationships("staff");
-        const far = await relationships("staff", { offset: 2147483647 });
+        const far = await relationships("staff", { offset: 2_147_483_647 });
         expect(far.rows).toEqual([]);
         expect(far.totalCount).toBe(whole.totalCount);
-        const farNotes = await notes("staff", { offset: 2147483647 });
+        const farNotes = await notes("staff", { offset: 2_147_483_647 });
         expect(farNotes.rows).toEqual([]);
         expect(farNotes.totalCount).toBe(1);
       }));
@@ -572,16 +657,21 @@ describe.skipIf(!ADMIN_URL)(
 
     it("pages exactly over tied sort keys in either direction and every sort field: disjoint, complete, in the order an independent comparator over the whole set gives, ending on the unique id; totalCount is the filtered set and the report the whole authorized set (fix round F11: compared in the order returned; red on a function that ignores the sort)", () =>
       tx(async () => {
-        for (let i = 0; i < 37; i += 1)
+        for (let i = 0; i < 37; i += 1) {
           await donor(`Tied ${i % 3}`, {
             status: i % 2 ? "active" : null,
             spouse: i % 5 === 0 ? "Spouse" : null,
           });
-        for (let i = 0; i < 11; i += 1)
+        }
+
+        for (let i = 0; i < 11; i += 1) {
           await pledge({ amount: i % 2 ? 500 : 900 });
+        }
+
         const whole = await relationships("staff", { limit: 100 });
-        const everyId = whole.rows.map((row) => row.id).sort();
+        const everyId = whole.rows.map((row) => readRowId(row)).sort();
         expect(whole.totalCount).toBe(everyId.length);
+
         for (const sort of [
           "updatedAt",
           "lastActivityAt",
@@ -590,9 +680,10 @@ describe.skipIf(!ADMIN_URL)(
           "domain",
           "status",
           "commitmentAmountCents",
-        ])
+        ] as const) {
           for (const descending of [false, true]) {
-            const seen: unknown[] = [];
+            const seen: string[] = [];
+
             for (let offset = 0; offset < whole.totalCount; offset += 7) {
               const page = await relationships("staff", {
                 sort,
@@ -600,9 +691,11 @@ describe.skipIf(!ADMIN_URL)(
                 offset,
                 limit: 7,
               });
+
               expect(page.totalCount).toBe(whole.totalCount);
-              seen.push(...page.rows.map((row) => row.id));
+              seen.push(...page.rows.map((row) => readRowId(row)));
             }
+
             expect([sort, descending, seen.length]).toEqual([
               sort,
               descending,
@@ -611,22 +704,26 @@ describe.skipIf(!ADMIN_URL)(
             expect([sort, descending, seen]).toEqual([
               sort,
               descending,
-              ordered(whole.rows, RELATIONSHIP_KEYS[sort]!, descending),
+              ordered(whole.rows, RELATIONSHIP_KEYS[sort], descending),
             ]);
           }
+        }
+
         const people = await relationships("staff", {
           domains: ["people"],
           search: "tied 1",
         });
+
         expect(people.totalCount).toBe(12);
         expect(people.report).toEqual(whole.report);
-        expect(whole.report!.totalRows).toBe(whole.totalCount);
+        expect(readColumn(whole.report, "totalRows")).toBe(whole.totalCount);
       }));
 
     it("notes: restricted notes are in neither the rows nor the total for staff and in both for the administrator; search totals are exact; tied keys page disjoint and complete, in the order an independent comparator gives; another tenant's notes never (red: 42883; fix round F11: compared in the order returned)", () =>
       tx(async () => {
         const at = "2026-08-18T12:00:00Z";
-        for (let i = 0; i < 29; i += 1)
+
+        for (let i = 0; i < 29; i += 1) {
           await db.query(
             "insert into public.crm_notes (tenant_id, title, body, visibility, author_name, linked_record_label, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7)",
             [
@@ -639,6 +736,8 @@ describe.skipIf(!ADMIN_URL)(
               i < 20 ? at : `2026-08-${10 + (i % 5)}T00:00:00Z`,
             ],
           );
+        }
+
         await db.query(
           "insert into public.crm_notes (tenant_id, title, body, visibility) values ($1, 'Other tenant', 'Body', 'standard')",
           [id.U],
@@ -659,16 +758,20 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(1);
         expect((await notes("staff", { search: "lab" })).totalCount).toBe(1);
         expect((await notes("staff", { search: "note 1" })).totalCount).toBe(6);
-        const everyId = staff.rows.map((row) => row.id).sort();
-        for (const sort of ["updatedAt", "createdAt", "title"])
+        const everyId = staff.rows.map((row) => readRowId(row)).sort();
+
+        for (const sort of ["updatedAt", "createdAt", "title"] as const) {
           for (const descending of [false, true]) {
-            const seen: unknown[] = [];
-            for (let offset = 0; offset < staff.totalCount; offset += 5)
+            const seen: string[] = [];
+
+            for (let offset = 0; offset < staff.totalCount; offset += 5) {
               seen.push(
                 ...(
                   await notes("staff", { sort, descending, offset, limit: 5 })
-                ).rows.map((row) => row.id),
+                ).rows.map((row) => readRowId(row)),
               );
+            }
+
             expect([sort, descending, [...seen].sort()]).toEqual([
               sort,
               descending,
@@ -677,9 +780,10 @@ describe.skipIf(!ADMIN_URL)(
             expect([sort, descending, seen]).toEqual([
               sort,
               descending,
-              ordered(staff.rows, NOTE_KEYS[sort]!, descending),
+              ordered(staff.rows, NOTE_KEYS[sort], descending),
             ]);
           }
+        }
       }));
   },
 );

@@ -14,12 +14,20 @@ import { ownApiFetch } from "@asym/database/own-api";
  * `throw`-inside-`try` shapes the React Compiler cannot lower yet.
  */
 
+export type FetchJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly FetchJsonValue[]
+  | { readonly [key: string]: FetchJsonValue };
+
 export type FetchFailure =
   | {
       kind: "http";
       status: number;
       /** Parsed JSON error body, or `null` when the body was not JSON. */
-      payload: unknown;
+      payload: FetchJsonValue;
       message: string;
     }
   | { kind: "network"; cause: unknown; message: string }
@@ -33,18 +41,54 @@ export type FetchJsonResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; error: FetchFailure };
 
+function isFetchJsonValue(value: unknown): value is FetchJsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isFetchJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isFetchJsonValue);
+  }
+
+  return false;
+}
+
+function isErrorPayloadObject(value: FetchJsonValue): value is {
+  readonly error?: FetchJsonValue;
+  readonly message?: FetchJsonValue;
+} {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isStringValue(value: FetchJsonValue | undefined): value is string {
+  return typeof value === "string";
+}
+
 /** Pull a human-readable message out of the API error conventions used here. */
-export function readErrorMessage(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") {
+export function readErrorMessage(payload: FetchJsonValue): string | null {
+  if (!isErrorPayloadObject(payload)) {
     return null;
   }
-  const { error, message } = payload as { error?: unknown; message?: unknown };
-  if (typeof error === "string" && error.trim().length > 0) {
+
+  const { error, message } = payload;
+
+  if (isStringValue(error) && error.trim().length > 0) {
     return error;
   }
-  if (typeof message === "string" && message.trim().length > 0) {
+
+  if (isStringValue(message) && message.trim().length > 0) {
     return message;
   }
+
   return null;
 }
 
@@ -66,15 +110,13 @@ export type JsonBody<T> = {
  * status check before consuming the stream keeps that explicit and audited in
  * one place.
  */
-export async function readJsonBody<T>(
+export async function readJsonBody(
   response: Response,
-): Promise<JsonBody<T>> {
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as T | null;
-    return { ok: false, status: response.status, body };
-  }
-  const body = (await response.json().catch(() => null)) as T | null;
-  return { ok: true, status: response.status, body };
+): Promise<JsonBody<unknown>> {
+  const ok = response.ok;
+  const body: unknown = await response.json().catch(() => null);
+
+  return { ok, status: response.status, body };
 }
 
 /** An own-API call that resolves to a result; the body is untouched on success. */
@@ -84,24 +126,30 @@ export async function fetchResult(
   transport = ownApiFetch,
 ): Promise<FetchResult> {
   let response: Response;
+
   try {
     response = await transport(input, init);
-  } catch (cause) {
+  } catch (error) {
     return {
       ok: false,
       error: {
         kind: "network",
-        cause,
+        cause: error,
         message:
-          cause instanceof Error && cause.message
-            ? cause.message
+          error instanceof Error && error.message
+            ? error.message
             : `Request to ${describeInput(input)} failed`,
       },
     };
   }
 
   if (!response.ok) {
-    const payload: unknown = await response.json().catch(() => null);
+    const rawPayload: unknown = await response.json().catch(() => null);
+
+    const payload: FetchJsonValue = isFetchJsonValue(rawPayload)
+      ? rawPayload
+      : null;
+
     return {
       ok: false,
       error: {
@@ -118,29 +166,68 @@ export async function fetchResult(
   return { ok: true, response };
 }
 
+export type FetchJsonObject = { readonly [key: string]: FetchJsonValue };
+
+export function isJsonObject(
+  value: FetchJsonValue | undefined,
+): value is FetchJsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 /** `fetchResult` plus a JSON body parse on success. */
-export async function fetchJsonResult<T>(
+export async function fetchDecodedJsonResult<T>(
   input: string,
+  decode: (body: FetchJsonValue) => T,
   init?: RequestInit,
   transport = ownApiFetch,
 ): Promise<FetchJsonResult<T>> {
   const result = await fetchResult(input, init, transport);
+
   if (!result.ok) {
     return result;
   }
 
+  let body: unknown;
+
   try {
-    const data = (await result.response.json()) as T;
-    return { ok: true, status: result.response.status, data };
-  } catch (cause) {
+    body = await result.response.json();
+  } catch (error) {
     return {
       ok: false,
       error: {
         kind: "parse",
         status: result.response.status,
-        cause,
+        cause: error,
         message: `Response from ${describeInput(input)} was not valid JSON`,
       },
     };
   }
+
+  try {
+    if (!isFetchJsonValue(body)) {
+      throw new TypeError("Expected a JSON value");
+    }
+
+    const data = decode(body);
+
+    return { ok: true, status: result.response.status, data };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        kind: "parse",
+        status: result.response.status,
+        cause: error,
+        message: `Response from ${describeInput(input)} had an unexpected format`,
+      },
+    };
+  }
+}
+
+export function fetchJsonResult(
+  input: string,
+  init?: RequestInit,
+  transport = ownApiFetch,
+): Promise<FetchJsonResult<FetchJsonValue>> {
+  return fetchDecodedJsonResult(input, (value) => value, init, transport);
 }

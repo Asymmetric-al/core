@@ -1,8 +1,10 @@
+import { readColumn } from "../../../fixtures/pg-results";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf-8");
+
 const runtimeRows = (app: string, path: string) =>
   read("docs/guides/architecture/runtime-map.md")
     .split("\n")
@@ -40,11 +42,10 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     ).toBe(
       'export { finalizePOST as POST } from "@asym/api/media/own-upload";\n',
     );
-    expect(
-      JSON.parse(read("packages/api/package.json")).exports[
-        "./media/own-upload"
-      ],
-    ).toBe("./src/media/own-upload.ts");
+    const manifest: unknown = JSON.parse(read("packages/api/package.json"));
+    expect(readColumn(manifest, "exports", "./media/own-upload")).toBe(
+      "./src/media/own-upload.ts",
+    );
   });
 
   it("the runtime map names only the custody routes for missionary images", () => {
@@ -64,6 +65,7 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     const moderation = read(
       "apps/admin/app/(app)/feed/content-moderation-page-client.tsx",
     );
+
     expect(moderation).toContain("<PostContent value={post.content} />");
     expect(moderation).not.toContain("<RichTextViewer value={post.content}");
     const review = read("apps/admin/app/(app)/feed/update-review-controls.tsx");

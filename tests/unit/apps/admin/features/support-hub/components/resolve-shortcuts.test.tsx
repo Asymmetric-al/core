@@ -1,68 +1,154 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
-  success: vi.fn(),
-  error: vi.fn(),
-}));
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSetSupportConversationStatus: () => ({
-      mutateAsync: mocks.mutateAsync,
-      isPending: false,
-    }),
-  }),
-);
-vi.mock("sonner", () => ({
-  toast: { success: mocks.success, error: mocks.error },
-}));
+import {
+  act,
+  cleanup,
+  renderHook,
+  waitFor,
+  render,
+  fireEvent,
+  screen,
+} from "@testing-library/react";
+import {
+  afterEach,
+  assert,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { useResolveSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-resolve-support-conversation";
+import { supportConversation } from "../support-conversation";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
+
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { toast } from "../../../../../../../packages/ui/node_modules/sonner/dist/index.js";
+import { isObjectValue } from "../../../../../../../packages/auth/guards";
+
+function mountResolve() {
+  const start = toast.getHistory().length;
+  const notices = () => toast.getHistory().slice(start);
+  const { client, wrapper, fetchSupport } = supportQueries();
+  const beforeWrite = vi.fn(async (_variables: unknown) => {});
+  client.setDefaultOptions({ mutations: { onMutate: beforeWrite } });
+  const writes: unknown[] = [];
+  const unexpected: string[] = [];
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (
+      path !== "/api/admin/support/conversations/conv-1/status" ||
+      init.method !== "PATCH" ||
+      writes.length >= 2
+    ) {
+      unexpected.push(path);
+      throw new Error(`Unexpected status request ${path}`);
+    }
+
+    const input = supportWriteBody(init);
+    writes.push(input);
+
+    return Response.json({
+      conversation: { ...supportConversation, ...input },
+    });
+  });
+  onTestFinished(() => expect(unexpected).toEqual([]));
+
+  return {
+    ...renderHook(useResolveSupportConversation, { wrapper }),
+    writes,
+    beforeWrite,
+    notices,
+  };
+}
+
 afterEach(cleanup);
-beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.mutateAsync.mockResolvedValue({});
-});
+
 describe("resolve shortcuts", () => {
   it("resolves with Undo restoring status and snooze, and reports failed Undo", async () => {
-    const conversation = {
+    const conversation: SupportConversation = {
+      ...supportConversation,
       id: "conv-1",
       status: "snoozed",
       snoozedUntil: "2026-11-12T00:00:00Z",
-    } as SupportConversation;
-    const { result } = renderHook(useResolveSupportConversation);
-    await act(async () => result.current(conversation));
-    expect(mocks.mutateAsync).toHaveBeenCalledWith({
-      conversationId: "conv-1",
-      status: "resolved",
+    };
+
+    const { result, writes, beforeWrite, notices } = mountResolve();
+    await act(async () => await result.current(conversation));
+    expect(writes).toEqual([
+      {
+        conversationId: "conv-1",
+        status: "resolved",
+      },
+    ]);
+    const success = notices()[0];
+    assert.isDefined(success);
+    expect(success).toMatchObject({
+      type: "success",
+      title: "Conversation resolved.",
     });
-    const undo = mocks.success.mock.calls[0]?.[1].action.onClick;
-    await act(async () => undo());
-    expect(mocks.mutateAsync).toHaveBeenLastCalledWith({
-      conversationId: "conv-1",
-      status: "snoozed",
-      snoozedUntil: conversation.snoozedUntil,
-    });
-    mocks.mutateAsync.mockRejectedValueOnce(new Error("offline"));
-    await act(async () => undo());
-    expect(mocks.error).toHaveBeenCalledWith(
-      "Couldn’t undo. The conversation is still resolved.",
+
+    if (
+      !("action" in success) ||
+      !isObjectValue(success.action) ||
+      !("onClick" in success.action)
+    ) {
+      throw new Error("Missing Undo action");
+    }
+
+    const { onClick, label } = success.action;
+    render(
+      <button type="button" onClick={onClick}>
+        {label}
+      </button>,
+    );
+    const undo = screen.getByRole("button", { name: "Undo" });
+    fireEvent.click(undo);
+    await waitFor(() =>
+      expect(writes.at(-1)).toEqual({
+        conversationId: "conv-1",
+        status: "snoozed",
+        snoozedUntil: conversation.snoozedUntil,
+      }),
+    );
+    beforeWrite.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(undo);
+    await waitFor(() =>
+      expect(notices()).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Couldn’t undo. The conversation is still resolved.",
+        }),
+      ),
     );
   });
+
   it("does nothing for resolved conversations and reports resolve failure", async () => {
-    const { result } = renderHook(useResolveSupportConversation);
-    await act(async () =>
-      result.current({ id: "conv", status: "resolved" } as SupportConversation),
+    const { result, writes, beforeWrite, notices } = mountResolve();
+    await act(
+      async () =>
+        await result.current({
+          ...supportConversation,
+          id: "conv",
+          status: "resolved",
+        }),
     );
-    expect(mocks.mutateAsync).not.toHaveBeenCalled();
-    mocks.mutateAsync.mockRejectedValueOnce(new Error("offline"));
-    await act(async () =>
-      result.current({ id: "conv", status: "open" } as SupportConversation),
+    expect(beforeWrite).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    beforeWrite.mockRejectedValueOnce(new Error("offline"));
+    await act(
+      async () =>
+        await result.current({
+          ...supportConversation,
+          id: "conv",
+          status: "open",
+        }),
     );
-    expect(mocks.error).toHaveBeenCalledWith(
-      "Couldn’t resolve the conversation. Try again.",
+    await waitFor(() =>
+      expect(notices()).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Couldn’t resolve the conversation. Try again.",
+        }),
+      ),
     );
   });
 });

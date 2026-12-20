@@ -2,11 +2,33 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sendEmail } from "../../../../packages/email/resend";
 
-const mockCreateResendClientInstance = vi.hoisted(() => vi.fn());
+const resend = vi.hoisted(() => vi.fn());
 
-vi.mock("../../../../packages/email/resend/sdk", () => ({
-  createResendClientInstance: mockCreateResendClientInstance,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The first case forces constructor failure before the submission callback. A transport stub would already be past that point and could not model it.
+vi.mock(
+  "../../../../packages/email/node_modules/resend/dist/index.mjs",
+  () => ({
+    Resend: class {
+      readonly key: string;
+
+      constructor(key: string) {
+        this.key = key;
+        Object.assign(this, resend(key));
+      }
+    },
+  }),
+);
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected Resend network access")),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const BASE_SEND = {
   to: { email: "to@example.com" },
@@ -23,7 +45,7 @@ const refusal = (statusCode: number) => ({
 
 describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended without an answer", () => {
   beforeEach(() => {
-    mockCreateResendClientInstance.mockReset();
+    resend.mockReset();
   });
 
   afterEach(() => {
@@ -31,8 +53,8 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
   });
 
   it("marks provider submission only when the prepared message reaches the transport", async () => {
-    const onProviderCall = vi.fn();
-    mockCreateResendClientInstance.mockImplementationOnce(() => {
+    const onProviderCall = vi.fn<() => void>();
+    resend.mockImplementationOnce(() => {
       throw new Error("client unavailable");
     });
     await expect(
@@ -42,17 +64,20 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
 
     const send = vi.fn(async () => {
       expect(onProviderCall).toHaveBeenCalledOnce();
+
       return { data: { id: "fixture-message" }, error: null };
     });
-    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
-    expect(
-      await sendEmail("re_test_key", BASE_SEND, onProviderCall),
-    ).toMatchObject({ success: true });
+
+    resend.mockReturnValue({ emails: { send } });
+    await expect(
+      sendEmail("re_test_key", BASE_SEND, onProviderCall),
+    ).resolves.toMatchObject({ success: true });
     expect(send).toHaveBeenCalledOnce();
   });
 
   it("a timeout, then a 401: the refusal reports the attempt that had no answer", async () => {
     vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort());
+
     const send = vi
       .fn()
       .mockRejectedValueOnce(
@@ -61,7 +86,8 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         }),
       )
       .mockResolvedValueOnce(refusal(401));
-    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    resend.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
 
@@ -92,7 +118,8 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         },
       })
       .mockResolvedValueOnce(refusal(422));
-    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    resend.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
 
@@ -118,7 +145,8 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         },
       })
       .mockResolvedValueOnce(refusal(422));
-    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    resend.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
 
@@ -144,7 +172,8 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         },
       })
       .mockResolvedValueOnce(refusal(422));
-    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    resend.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
 
@@ -159,7 +188,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
 
   it("a 422 on the first attempt reports none", async () => {
     const send = vi.fn().mockResolvedValueOnce(refusal(422));
-    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+    resend.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
 

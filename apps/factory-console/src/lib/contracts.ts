@@ -15,6 +15,7 @@ export const statuses = [
   "failed",
   "cancelled",
 ] as const;
+
 export const nodeStates = [
   "pending",
   "running",
@@ -94,11 +95,13 @@ export const healthSchema = z.object({
 });
 
 export type RunRow = z.infer<typeof runSchema>;
+
 /** A run as sent to the browser: no request text beyond a bounded preview. */
 export type Run = Omit<RunRow, "attention" | "user_message" | "nodes"> & {
   user_message: string;
   needs_attention: boolean;
 };
+
 export type Health = z.infer<typeof healthSchema>;
 
 export type NodeTiming = {
@@ -159,21 +162,41 @@ export function elapsed(
   end: string | null | undefined,
   now: number,
 ) {
-  if (!start) return null;
+  if (!start) {
+    return null;
+  }
+
   const startMs = Date.parse(start);
   const endMs = end ? Date.parse(end) : now;
+
   return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
     ? endMs - startMs
     : null;
 }
 
+export function isNonZero(value: number | null | undefined): value is number {
+  return (
+    value !== null && value !== undefined && value !== 0 && !Number.isNaN(value)
+  );
+}
+
 export function duration(milliseconds: number | null) {
-  if (milliseconds === null) return "Unavailable";
+  if (milliseconds === null) {
+    return "Unavailable";
+  }
+
   const seconds = Math.floor(milliseconds / 1000);
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours) return `${hours}h ${minutes}m`;
-  if (minutes) return `${minutes}m ${seconds % 60}s`;
+
+  if (hours) {
+    return `${hours}h ${minutes}m`;
+  }
+
+  if (minutes) {
+    return `${minutes}m ${seconds % 60}s`;
+  }
+
   return `${seconds}s`;
 }
 
@@ -183,27 +206,97 @@ const PRIVATE_PATH =
 /** Defense-in-depth redaction of credentials and private host paths. */
 export function scrub(text: string): string {
   return text
-    .replace(
+    .replaceAll(
       /\b(?:sk-ant-|sk-|ghp_|gho_|ghs_|ghu_|github_pat_|re_|whsec_)[A-Za-z0-9_+/=-]{8,}/g,
       "[redacted]",
     )
-    .replace(PRIVATE_PATH, "[private path]")
-    .replace(
+    .replaceAll(PRIVATE_PATH, "[private path]")
+    .replaceAll(
       /\b(?:password|api[_-]?key|access[_-]?token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi,
       "[redacted credential]",
     );
 }
 
+type JsonValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | null
+  | undefined
+  | JsonValue[]
+  | JsonRecord;
+
+type JsonRecord = { [key: string]: JsonValue };
+
+const JSON_LEAVES: ReadonlySet<string> = new Set([
+  "string",
+  "number",
+  "bigint",
+  "boolean",
+]);
+
+function isJsonValue(value: unknown): value is JsonValue {
+  if (value === null || value === undefined) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isJsonValue);
+  }
+
+  return JSON_LEAVES.has(typeof value);
+}
+
+function holdsJson(input: {
+  readonly value: unknown;
+}): input is { value: JsonValue } {
+  return isJsonValue(input.value);
+}
+
+function isText(value: JsonValue): value is string {
+  return typeof value === "string";
+}
+
+function isRecordNode(value: JsonValue): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function scrubInPlace(value: JsonValue): JsonValue {
+  if (isText(value)) {
+    return scrub(value);
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      value[index] = scrubInPlace(item);
+    });
+  } else if (isRecordNode(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      value[key] = scrubInPlace(item);
+    }
+  }
+
+  return value;
+}
+
 /** Recursively scrub every string in a JSON-compatible value. */
 export function scrubDeep<Value>(value: Value): Value {
-  if (typeof value === "string") return scrub(value) as Value;
-  if (Array.isArray(value))
-    return value.map((item) => scrubDeep(item)) as Value;
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, scrubDeep(item)]),
-    ) as Value;
-  return value;
+  const input = { value };
+
+  if (!holdsJson(input)) {
+    throw new TypeError("Only JSON-compatible values can be scrubbed.");
+  }
+
+  const copy = structuredClone(input);
+
+  scrubInPlace(copy);
+
+  return copy.value;
 }
 
 /** Only https links to an allowed host become anchors; everything else is text. */
@@ -211,11 +304,21 @@ export function safeHref(
   value: string | null | undefined,
   hosts: readonly string[] = ["github.com"],
 ) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password) return null;
-    if (!hosts.includes(url.hostname)) return null;
+
+    if (url.protocol !== "https:" || url.username || url.password) {
+      return null;
+    }
+
+    if (!hosts.includes(url.hostname)) {
+      return null;
+    }
+
     return url.href;
   } catch {
     return null;

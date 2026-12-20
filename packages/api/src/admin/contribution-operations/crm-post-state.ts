@@ -65,23 +65,36 @@ export function mergeCrmPostLinksByAuthority(input: {
     ...input.designationLinks,
   ];
 
-  return Array.from(new Map(ordered.map((link) => [link.id, link])).values());
+  return [...new Map(ordered.map((link) => [link.id, link])).values()];
 }
 
 function normalizeLinkStatus(
   linkStatus: string | null,
 ): SharedContributionCrmPostStatus | null {
   switch (linkStatus) {
-    case "active":
+    case null: {
+      return null;
+    }
+
+    case "active": {
       return "posted";
-    case "queued":
+    }
+
+    case "queued": {
       return "queued";
-    case "failed":
+    }
+
+    case "failed": {
       return "failed";
-    case "archived":
+    }
+
+    case "archived": {
       return "not_required";
-    default:
+    }
+
+    default: {
       return normalizeSharedCrmPostStatus(linkStatus);
+    }
   }
 }
 
@@ -93,16 +106,20 @@ export function buildContributionCrmPostState(input: {
 }): ContributionCrmPostState {
   const parentLink =
     input.links.find((link) => link.scope === "parent") ?? null;
+
   const childLinks = input.links.filter((link) => link.scope === "designation");
 
   const aggregateParentStatus = normalizeSharedCrmPostStatus(
     input.stagedGiftCrmPostStatus,
   );
+
   const parentLinkStatus = normalizeLinkStatus(parentLink?.linkStatus ?? null);
+
   const parentStatus =
     parentLinkStatus === "failed" || parentLinkStatus === "blocked"
       ? parentLinkStatus
       : (aggregateParentStatus ?? parentLinkStatus);
+
   const parent = {
     status: parentStatus,
     twentyRecordId:
@@ -120,9 +137,11 @@ export function buildContributionCrmPostState(input: {
   );
 
   const failedScopes: CrmPostFailedScope[] = [];
+
   if (parent.status === "failed" || parent.status === "blocked") {
     failedScopes.push({ scope: "parent" });
   }
+
   for (const record of designationRecords) {
     if (record.status === "failed" || record.status === "blocked") {
       failedScopes.push({

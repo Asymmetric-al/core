@@ -5,6 +5,7 @@
  *
  * The spec adds no migration, so no migration-text check exists here.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -27,14 +28,18 @@ export const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 export const DOC = "docs/security/tenant-guard.md";
 export const MARKER = "-- tenant-rls-catalog-gate:v1";
 export const CII = ".github/workflows/ci-integration.yml";
+
 export const REALSTACK =
   "tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";
+
 /** Lead's ruling: #2253's own migrate step, by exact path (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify RLS catalog gate (real stack)",
-  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
 };
+
 export const FACTORY = "@asym/database/supabase/admin";
+
 export const KINDS = [
   "admin_client",
   "service_role_key",
@@ -42,7 +47,9 @@ export const KINDS = [
   "operation_admin_context",
   "visitor_forwarding_fetch",
 ] as const;
+
 export type Kind = (typeof KINDS)[number];
+
 /** Addendum 1 §6 criterion 9: sites (files) per kind at c541b84b. */
 export const TOTALS: Record<Kind, [number, number]> = {
   admin_client: [81, 62],
@@ -51,35 +58,47 @@ export const TOTALS: Record<Kind, [number, number]> = {
   operation_admin_context: [70, 38],
   visitor_forwarding_fetch: [0, 0],
 };
+
 /** Addendum 1 §3 key-name rule, widened by ruling D-266-Q2 to the provider's secret key. */
 export const KEY_RE =
   /(?<![A-Za-z0-9_])(?:(?:SUPABASE_)?SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY)(?![A-Za-z0-9_])/g;
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Every temp dir this suite made, so teardown removes exactly those. */
 const made: string[] = [];
+
 /** A fresh /tmp/acc2253-<prefix>* dir, tracked for {@link removeTempDirs}. */
 export function tempDir(prefix = "") {
   const d = mkdtempSync(path.join(tmpdir(), `acc2253-${prefix}`));
   made.push(d);
+
   return d;
 }
+
 /** Teardown (afterAll): removes only the dirs this suite created. */
 export function removeTempDirs() {
-  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of made.splice(0)) {
+    rmSync(d, { recursive: true, force: true });
+  }
 }
 
 /** Copies a repo module and every relative module it imports into `root`. */
 function copyModule(rel: string, root: string, seen = new Set<string>()) {
-  if (seen.has(rel) || !existsSync(rel)) return;
+  if (seen.has(rel) || !existsSync(rel)) {
+    return;
+  }
+
   seen.add(rel);
   mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
   cpSync(rel, path.join(root, rel));
   const re = /(?:from|import\(|require\()\s*["'](\.{1,2}\/[^"']+)["']/g;
-  for (const m of read(rel).matchAll(re))
-    copyModule(path.posix.join(path.posix.dirname(rel), m[1]!), root, seen);
+
+  for (const m of read(rel).matchAll(re)) {
+    assert.ok(m[1] !== undefined);
+    copyModule(path.posix.join(path.posix.dirname(rel), m[1]), root, seen);
+  }
 }
 
 /**
@@ -89,18 +108,26 @@ function copyModule(rel: string, root: string, seen = new Set<string>()) {
  */
 export function tempRepo(modules: string[], files: Record<string, string>) {
   const root = tempDir();
-  for (const m of modules) copyModule(m, root);
+
+  for (const m of modules) {
+    copyModule(m, root);
+  }
+
   for (const [f, text] of Object.entries(files)) {
     mkdirSync(path.join(root, path.dirname(f)), { recursive: true });
     writeFileSync(path.join(root, f), text);
   }
+
   symlinkSync(path.resolve("node_modules"), path.join(root, "node_modules"));
   writeFileSync(path.join(root, ".gitignore"), "node_modules\n.next\ndist\n");
+
   for (const args of [
     ["init", "-q"],
     ["add", "-A"],
-  ])
+  ]) {
     spawnSync("git", args, { cwd: root });
+  }
+
   return root;
 }
 
@@ -110,6 +137,7 @@ export type Entry = {
   count: number;
   reason?: string;
 };
+
 export const allowlist = (entries: Entry[]) =>
   JSON.stringify({
     version: 1,
@@ -127,10 +155,12 @@ export const allowlist = (entries: Entry[]) =>
 /** Runs the gate CLI from a temp repo with the given allowlist entries. */
 export function gate(files: Record<string, string>, entries: Entry[]) {
   const root = tempRepo([GATE], { ...files, [ALLOWLIST]: allowlist(entries) });
+
   const r = spawnSync(process.execPath, [GATE], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
+
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
 }
 

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   donorRequest,
   expectRefused,
@@ -30,14 +31,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The host refusal cases count getUser calls because an empty real session could conceal an unnecessary read before dashboard handoff.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -45,7 +39,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -54,32 +48,44 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The same host must be looked up afresh on each request, including when the first answer is unavailable. Control the RPC sequence without a name database.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
     }
+
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -89,6 +95,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 
@@ -114,6 +121,7 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
 
   it("returns 503 no-store with empty body on public paths when lookup is unavailable", async () => {
     state.answer = () => ({ data: null, error: { message: "down" } });
+
     for (const path of ["/privacy", "/help/about"]) {
       state.sessionReads = 0;
       await expectRefused(
@@ -127,6 +135,7 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
 
   it("refuses session paths with 404 before the lookup, even while it is unavailable", async () => {
     state.answer = () => ({ data: null, error: { message: "down" } });
+
     for (const path of ["/login", "/donor-dashboard", "/api/profile"]) {
       state.lookups = [];
       state.sessionReads = 0;
@@ -146,6 +155,7 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
         "x-forwarded-host": HOME_B,
       },
     });
+
     const res = await donorModule.proxy(req);
     expect(res.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(res, NAME)).toBe(TA);
@@ -160,9 +170,11 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
     ] as const) {
       state.lookups = [];
       state.lookupClients = 0;
+
       const res = await donorModule.proxy(
         donorRequest("localhost:25160", path),
       );
+
       expect(res.headers.get("x-middleware-rewrite"), path).toBe(upstream);
       expect(state.lookups, path).toEqual([]);
 

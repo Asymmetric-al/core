@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { withWebStudioEntry } from "../../../packages/auth/web-studio";
 import { webStudioEntryRedirect } from "../../../packages/auth/web-studio-proxy";
@@ -29,6 +37,7 @@ function entered(href: string, decision: WebStudioDecision) {
   const request = new NextRequest(`${ORIGIN}/admin${href}`, {
     nextConfig: { basePath: "/admin" },
   });
+
   return webStudioEntryRedirect(request, request.nextUrl.pathname, decision);
 }
 
@@ -49,6 +58,7 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
         assignmentId: ROW_A,
         addressPrefix,
       });
+
       const query = new URL(href, ORIGIN).searchParams;
       expect(query.get("organization")).toBe(TA);
       expect(query.get("assignment")).toBe(ROW_A);
@@ -61,10 +71,11 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
       assignmentId: ROW_A,
       addressPrefix: `/${TA}`,
     });
+
     const target = entered(href, rememberedB);
-    expect(target).not.toBeNull();
-    expect(target!.pathname).not.toBe("/admin/web-studio/collections/pages");
-    expect(target!.searchParams.get("from")).toBe(TA);
+    assert.isNotNull(target);
+    expect(target.pathname).not.toBe("/admin/web-studio/collections/pages");
+    expect(target.searchParams.get("from")).toBe(TA);
   });
 
   it("a link from a sub-role page on an organization's own name still carries the sub-role only (guard)", () => {
@@ -73,6 +84,7 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
       assignmentId: ROW_A,
       addressPrefix: "/~development",
     });
+
     const query = new URL(href, ORIGIN).searchParams;
     expect(query.get("role")).toBe("development");
     expect(query.get("organization")).toBeNull();

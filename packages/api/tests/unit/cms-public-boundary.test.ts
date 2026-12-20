@@ -3,6 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+const packageManifestSchema = z.object({
+  exports: z.record(z.string(), z.string()).optional(),
+  dependencies: z.record(z.string(), z.string()).optional(),
+});
 
 /**
  * Structural boundary guards for the public-content contract package
@@ -23,16 +29,17 @@ const packageDir = path.dirname(
   fileURLToPath(new URL("../../src/cms/public/index.ts", import.meta.url)),
 );
 
-function readPackageSources(): Array<{ file: string; source: string }> {
+function readPackageSources(): { file: string; source: string }[] {
   // Recursive so a future subdirectory (or .tsx/.mts module) cannot slip
   // beneath the guard.
   return readdirSync(packageDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.(ts|tsx|mts|cts)$/.test(entry.name))
     .map((entry) => {
       const absolutePath = path.join(entry.parentPath, entry.name);
+
       return {
         file: path.relative(packageDir, absolutePath),
-        source: readFileSync(absolutePath, "utf8"),
+        source: readFileSync(absolutePath, "utf-8"),
       };
     });
 }
@@ -81,8 +88,8 @@ describe("public-content contract package boundary", () => {
     for (const { file, source } of sources) {
       // Comments may explain the rule; code may not carry the field.
       const codeOnly = source
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/^\s*\/\/.*$/gm, "");
+        .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+        .replaceAll(/^\s*\/\/.*$/gm, "");
 
       expect(
         /party_type|partyType/.test(codeOnly),
@@ -93,10 +100,10 @@ describe("public-content contract package boundary", () => {
 
   it("is exported as @asym/api/cms/public with the server-only dependency", () => {
     const packageJsonPath = path.join(packageDir, "../../../package.json");
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
-      exports?: Record<string, string>;
-      dependencies?: Record<string, string>;
-    };
+
+    const packageJson = packageManifestSchema.parse(
+      JSON.parse(readFileSync(packageJsonPath, "utf-8")),
+    );
 
     expect(packageJson.exports?.["./cms/public"]).toBe(
       "./src/cms/public/index.ts",

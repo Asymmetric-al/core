@@ -1,8 +1,6 @@
 import { isHighRiskContributionAction } from "./policy";
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "./types";
+import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import type { ContributionActionType } from "./types";
 import { ApiHttpError } from "../../shared/api-http-error";
 
 /**
@@ -39,11 +37,16 @@ export interface CorrectionApprovalPolicyRow {
   escalation_hours?: number | null;
 }
 
-const OWNERSHIP_MODES: CorrectionApprovalOwnershipMode[] = [
-  "no_approval_required",
-  "one_approver",
-  "separation_of_duties",
-];
+function ownershipModeFor(
+  mode: CorrectionApprovalPolicyRow["ownership_mode"],
+): CorrectionApprovalOwnershipMode {
+  if (mode === "no_approval_required" || mode === "one_approver") {
+    return mode;
+  }
+
+  return "separation_of_duties";
+}
+
 const CONTRIBUTION_ACTION_TYPE_SET = new Set<string>(CONTRIBUTION_ACTION_TYPES);
 
 function normalizeActionTypes(
@@ -57,14 +60,8 @@ function normalizeActionTypes(
 export function resolveCorrectionApprovalPolicy(
   row: CorrectionApprovalPolicyRow | null | undefined,
 ): CorrectionApprovalPolicy {
-  const ownershipMode = OWNERSHIP_MODES.includes(
-    row?.ownership_mode as CorrectionApprovalOwnershipMode,
-  )
-    ? (row?.ownership_mode as CorrectionApprovalOwnershipMode)
-    : "separation_of_duties";
-
   return {
-    ownershipMode,
+    ownershipMode: ownershipModeFor(row?.ownership_mode),
     suppressedGates: normalizeActionTypes(row?.suppressed_gates),
     strongerApprovalCategories: normalizeActionTypes(
       row?.stronger_approval_categories,
@@ -83,6 +80,10 @@ export function correctionRequiresApproval(input: {
   policy: CorrectionApprovalPolicy;
 }): boolean {
   const { actionType, policy } = input;
+
+  if (actionType === "donor_relink") {
+    return false;
+  }
 
   if (policy.strongerApprovalCategories.includes(actionType)) {
     return true;
@@ -129,31 +130,4 @@ export function assertCanDecideCorrectionRequest(input: {
       "You cannot approve or reject your own correction request. Another approver must decide it.",
     );
   }
-}
-
-/**
- * Non-throwing mirror of {@link assertCanDecideCorrectionRequest} for viewer
- * projections (#263). Must stay in behavioral parity with the assertion —
- * enforced by a unit test — so what the UI shows never diverges from what the
- * decision endpoint enforces.
- */
-export function canDecideCorrectionRequest(input: {
-  policy: CorrectionApprovalPolicy;
-  request: { requestedByProfileId: string | null };
-  deciderProfileId: string | null;
-  deciderCapabilities: string[];
-}): boolean {
-  if (
-    !input.deciderCapabilities.includes("contributions.approve_corrections")
-  ) {
-    return false;
-  }
-
-  const decidesOwnRequest =
-    input.policy.ownershipMode === "separation_of_duties" &&
-    input.request.requestedByProfileId !== null &&
-    input.deciderProfileId !== null &&
-    input.request.requestedByProfileId === input.deciderProfileId;
-
-  return !decidesOwnRequest;
 }

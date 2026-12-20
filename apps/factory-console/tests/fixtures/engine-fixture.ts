@@ -2,17 +2,20 @@
 // run detail (node states + lifecycle events) and cancellation. Usable as a
 // fetch transport in unit tests and behind the loopback e2e fixture server.
 import { RUN } from "./factory-fixture";
+import type { FixtureDocument } from "./state-fixture";
 
 type NodeState = "pending" | "running" | "completed" | "failed" | "skipped";
+
 type EngineEvent = {
   id: string;
   workflow_run_id: string;
   event_type: string;
   step_index: number | null;
   step_name: string | null;
-  data: Record<string, unknown>;
+  data: FixtureDocument;
   created_at: string;
 };
+
 type EngineRun = {
   id: string;
   workflow_name: string;
@@ -29,7 +32,7 @@ type EngineRun = {
   last_activity_at: string | null;
   user_message: string;
   parent_run_id: string | null;
-  metadata: Record<string, unknown>;
+  metadata: FixtureDocument;
   attention: null;
   owner_observation: "reachable" | null;
   nodes: { node_id: string; state: NodeState; error?: string }[];
@@ -45,14 +48,16 @@ export function createEngine({
 } = {}) {
   const at = (minutes: number) =>
     new Date(base - minutes * 60_000).toISOString();
+
   const runs = new Map<string, EngineRun>();
   let sequence = 0;
+
   const event = (
     run: string,
     type: string,
     step: string | null,
     minutes: number,
-    data: Record<string, unknown> = {},
+    data: FixtureDocument = {},
   ): EngineEvent => ({
     id: `event-${(sequence += 1)}`,
     workflow_run_id: run,
@@ -62,6 +67,7 @@ export function createEngine({
     data,
     created_at: at(minutes),
   });
+
   const add = (
     run: Omit<
       EngineRun,
@@ -81,12 +87,13 @@ export function createEngine({
       ...run,
     });
   };
+
   const completedNode = (
     run: string,
     node: string,
     start: number,
     end: number,
-    data: Record<string, unknown> = {},
+    data: FixtureDocument = {},
   ) => [
     event(run, "node_started", node, start, data),
     event(run, "node_completed", node, end, {
@@ -95,6 +102,7 @@ export function createEngine({
       node_output: "SECRET-NODE-OUTPUT must never reach the browser",
     }),
   ];
+
   const model = {
     provider: "claude",
     model: "opus",
@@ -183,12 +191,13 @@ export function createEngine({
       ...completedNode(RUN.review, "luke", 11, 4, { ...model, effort: "high" }),
     ],
   });
+
   for (const [id, minutes] of [
     [RUN.history101, 30],
     [RUN.published103, 90],
     [RUN.blocked104, 95],
     [RUN.merged105, 160],
-  ] as const)
+  ] as const) {
     add({
       id,
       workflow_name: "core-deliver",
@@ -206,6 +215,8 @@ export function createEngine({
         ...completedNode(id, "record", minutes - 4, minutes - 5),
       ],
     });
+  }
+
   add({
     id: RUN.select,
     workflow_name: "core-select",
@@ -234,13 +245,14 @@ export function createEngine({
   });
 
   const json = (value: unknown, status = 200) =>
-    new Response(JSON.stringify(value), {
+    Response.json(value, {
       status,
       headers: { "Content-Type": "application/json" },
     });
 
   const row = (run: EngineRun) => {
     const { events: _events, ...rest } = run;
+
     return {
       ...rest,
       active_nodes: run.nodes
@@ -272,28 +284,34 @@ export function createEngine({
     },
     finish(id: string, status: EngineRun["status"] = "completed") {
       const run = runs.get(id);
-      if (!run) return;
+
+      if (!run) {
+        return;
+      }
+
       run.status = status;
       run.completed_at = new Date().toISOString();
+      const settled = status === "completed" ? "completed" : "failed";
       run.nodes = run.nodes.map((node) => ({
         ...node,
-        state:
-          node.state === "running"
-            ? status === "completed"
-              ? "completed"
-              : "failed"
-            : node.state,
+        state: node.state === "running" ? settled : node.state,
       }));
     },
     cancel(id: string) {
       const run = runs.get(id);
-      if (!run) return { status: 404, observed: null, detail: "Run not found" };
-      if (run.status !== "running" && run.status !== "paused")
+
+      if (!run) {
+        return { status: 404, observed: null, detail: "Run not found" };
+      }
+
+      if (run.status !== "running" && run.status !== "paused") {
         return {
           status: 409,
           observed: run.status,
           detail: `Run is ${run.status}`,
         };
+      }
+
       run.status = "cancelled";
       run.completed_at = new Date().toISOString();
       run.nodes = run.nodes.map((node) =>
@@ -301,6 +319,7 @@ export function createEngine({
           ? { ...node, state: "failed", error: "Cancelled by operator" }
           : node,
       );
+
       return {
         status: 200,
         observed: "cancelled",
@@ -313,8 +332,12 @@ export function createEngine({
     async handle(method: string, url: string): Promise<Response> {
       const parsed = new URL(url, "http://127.0.0.1");
       const path = parsed.pathname;
-      if (!healthy) return json({ error: "Synthetic engine outage" }, 503);
-      if (path === "/api/health")
+
+      if (!healthy) {
+        return json({ error: "Synthetic engine outage" }, 503);
+      }
+
+      if (path === "/api/health") {
         return json({
           status: "ok",
           version: "0.14.0",
@@ -329,13 +352,18 @@ export function createEngine({
             queuedTotal: 0,
           },
         });
+      }
+
       if (path === "/api/dashboard/runs") {
         const all = [...runs.values()].sort((left, right) =>
           right.started_at.localeCompare(left.started_at),
         );
+
         const offset = Number(parsed.searchParams.get("offset") ?? 0);
+
         const count = (status: string) =>
           all.filter((run) => run.status === status).length;
+
         return json({
           runs: all.slice(offset, offset + 50).map(row),
           total: all.length,
@@ -350,15 +378,24 @@ export function createEngine({
           },
         });
       }
+
       const cancel = /^\/api\/workflows\/runs\/([^/]+)\/cancel$/.exec(path);
+
       if (cancel && method === "POST") {
         const result = this.cancel(cancel[1]);
+
         return new Response(result.detail, { status: result.status });
       }
+
       const detail = /^\/api\/workflows\/runs\/([^/]+)$/.exec(path);
+
       if (detail) {
         const run = runs.get(detail[1]);
-        if (!run) return json({ error: "Run not found" }, 404);
+
+        if (!run) {
+          return json({ error: "Run not found" }, 404);
+        }
+
         return json({
           run: {
             ...row(run),
@@ -368,8 +405,10 @@ export function createEngine({
           events: run.events,
         });
       }
+
       const artifacts = /^\/api\/runs\/([^/]+)\/artifacts$/.exec(path);
-      if (artifacts)
+
+      if (artifacts) {
         return json({
           files: [
             {
@@ -379,6 +418,8 @@ export function createEngine({
             },
           ],
         });
+      }
+
       return json({ error: "No synthetic engine endpoint" }, 404);
     },
   };

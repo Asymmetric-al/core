@@ -19,12 +19,12 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { globSync } from "glob";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 const defaultRepoRoot = path.resolve(__dirname, "..", "..");
 
 /** Dependency groups Bun copies verbatim into each `workspaces` entry. */
@@ -107,6 +107,7 @@ export function stripTrailingCommas(jsonText) {
       if (character === '"') {
         insideString = false;
       }
+
       continue;
     }
 
@@ -124,6 +125,7 @@ export function stripTrailingCommas(jsonText) {
     }
 
     const closesContainer = character === "}" || character === "]";
+
     if (closesContainer && lastCommaOutputIndex !== -1) {
       output[lastCommaOutputIndex] = "";
       lastCommaOutputIndex = -1;
@@ -132,9 +134,11 @@ export function stripTrailingCommas(jsonText) {
     }
 
     const isWhitespace = /\s/.test(character);
+
     if (!isWhitespace) {
       lastCommaOutputIndex = -1;
     }
+
     output.push(character);
   }
 
@@ -151,6 +155,7 @@ function describeWorkspace(workspaceKey) {
 
 function getDependencyGroup(container, field) {
   const group = container?.[field];
+
   if (!group || typeof group !== "object") {
     return {};
   }
@@ -182,6 +187,7 @@ function collectWorkspaceFieldViolations({
       }
 
       const lockSpecifier = lockGroup[name];
+
       if (lockSpecifier !== manifestSpecifier) {
         violations.push(
           `${manifestPath}: ${field} "${name}" specifier drift: manifest has "${manifestSpecifier}", ${workspaceLabel} has "${lockSpecifier}"`,
@@ -206,7 +212,7 @@ function collectWorkspaceFieldViolations({
 /**
  * Compares already-loaded inputs so tests can drive fixtures without touching disk.
  *
- * @param {object} input
+ * @param {object} input The lockfile workspace map and the workspace manifests to compare.
  * @param {Record<string, unknown>} input.lockWorkspaces `bun.lock`'s `workspaces` map.
  * @param {Map<string, {manifestPath: string, manifest: object}>} input.manifests
  *   Workspace manifests keyed the way Bun keys them (`""` for the repo root).
@@ -214,6 +220,7 @@ function collectWorkspaceFieldViolations({
  */
 export function collectBunLockDriftViolations({ lockWorkspaces, manifests }) {
   const violations = [];
+
   const workspaceKeys = new Set([
     ...Object.keys(lockWorkspaces),
     ...manifests.keys(),
@@ -251,7 +258,7 @@ export function collectBunLockDriftViolations({ lockWorkspaces, manifests }) {
 }
 
 async function readJsonFile(filePath) {
-  return JSON.parse(await readFile(filePath, "utf8"));
+  return JSON.parse(await readFile(filePath, "utf-8"));
 }
 
 /**
@@ -260,6 +267,7 @@ async function readJsonFile(filePath) {
  */
 export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
   const rootManifest = await readJsonFile(path.join(repoRoot, "package.json"));
+
   const manifests = new Map([
     [
       ROOT_WORKSPACE_KEY,
@@ -270,6 +278,7 @@ export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
   const workspaceGlobs = Array.isArray(rootManifest.workspaces)
     ? rootManifest.workspaces
     : [];
+
   const manifestPaths = new Set();
 
   for (const workspaceGlob of workspaceGlobs) {
@@ -292,8 +301,9 @@ export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
 }
 
 export async function findBunLockDrift(repoRoot = defaultRepoRoot) {
-  const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf8");
+  const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf-8");
   const lock = parseBunLock(lockText);
+
   const versionViolations = collectUnsupportedLockfileVersion(
     lock.lockfileVersion,
   );
@@ -310,8 +320,10 @@ export async function findBunLockDrift(repoRoot = defaultRepoRoot) {
 
 async function main() {
   const violations = await findBunLockDrift();
+
   if (violations.length === 0) {
     console.log("bun.lock workspace manifests verified.");
+
     return;
   }
 
@@ -320,13 +332,12 @@ async function main() {
   process.exit(1);
 }
 
-if (
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === __filename
-) {
-  main().catch((error) => {
+if (invokedDirectly(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
     console.error("bun.lock drift verification failed");
     console.error(error);
     process.exit(1);
-  });
+  }
 }

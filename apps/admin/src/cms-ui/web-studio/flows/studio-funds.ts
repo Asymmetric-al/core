@@ -1,6 +1,7 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
 /**
  * The funds the Project Page flow offers, from Mission Control's own fund
@@ -13,6 +14,17 @@ export type StudioFundRow = {
   name?: string | null;
 };
 
+const studioFundsResponseSchema = z.object({
+  funds: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string().nullish(),
+      }),
+    )
+    .optional(),
+});
+
 export async function fetchStudioFunds(
   signal?: AbortSignal,
 ): Promise<StudioFundRow[]> {
@@ -20,9 +32,12 @@ export async function fetchStudioFunds(
     credentials: "include",
     signal,
   });
+
   if (!res.ok) {
     throw new Error("Failed to load funds");
   }
-  const json = (await res.json()) as { funds?: StudioFundRow[] };
-  return json.funds ?? [];
+
+  const parsed = studioFundsResponseSchema.safeParse(await res.json());
+
+  return parsed.success ? (parsed.data.funds ?? []) : [];
 }

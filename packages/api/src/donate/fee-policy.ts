@@ -1,3 +1,6 @@
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
+
 /**
  * Gift processing-fee policy for Guest Giving.
  *
@@ -76,10 +79,14 @@ function scheduleForPaymentMethod(
 ): FeeSchedule {
   switch (paymentMethod) {
     case "card":
-    case "wallet":
+    case "wallet": {
       return CARD_WALLET_SCHEDULE;
-    case "ach":
+    }
+
+    case "ach": {
       return ACH_SCHEDULE;
+    }
+
     default: {
       const exhaustive: never = paymentMethod;
       throw new GiftProcessingFeePolicyError(
@@ -105,18 +112,23 @@ function assertSafeIntegerCents(value: number, message: string): void {
 
 function grossUpChargedCents(giftCents: number, schedule: FeeSchedule): number {
   switch (schedule.kind) {
-    case "percent_plus_fixed":
+    case "percent_plus_fixed": {
       return Math.round(
         (giftCents + schedule.fixedCents) / (1 - schedule.percent),
       );
+    }
+
     case "percent_capped": {
       const uncappedCharged = Math.round(giftCents / (1 - schedule.percent));
       const uncappedFee = Math.round(uncappedCharged * schedule.percent);
+
       if (uncappedFee <= schedule.capCents) {
         return uncappedCharged;
       }
+
       return giftCents + schedule.capCents;
     }
+
     default: {
       const exhaustive: never = schedule;
       throw new GiftProcessingFeePolicyError(
@@ -131,13 +143,17 @@ function estimateStripeFeeCents(
   schedule: FeeSchedule,
 ): number {
   switch (schedule.kind) {
-    case "percent_plus_fixed":
+    case "percent_plus_fixed": {
       return Math.round(chargedCents * schedule.percent) + schedule.fixedCents;
-    case "percent_capped":
+    }
+
+    case "percent_capped": {
       return Math.min(
         Math.round(chargedCents * schedule.percent),
         schedule.capCents,
       );
+    }
+
     default: {
       const exhaustive: never = schedule;
       throw new GiftProcessingFeePolicyError(
@@ -154,15 +170,18 @@ export function quoteGiftProcessingFee(input: {
 }): GiftProcessingFeeQuote {
   assertPositiveIntegerCents(input.giftAmountCents);
   const schedule = scheduleForPaymentMethod(input.paymentMethod);
+
   const coveredChargedCents = grossUpChargedCents(
     input.giftAmountCents,
     schedule,
   );
+
   assertSafeIntegerCents(
     coveredChargedCents,
     "Covered gift charge overflowed a safe integer.",
   );
   const coverAmountCents = coveredChargedCents - input.giftAmountCents;
+
   const chargedAmountCents = input.coverFees
     ? coveredChargedCents
     : input.giftAmountCents;
@@ -194,87 +213,62 @@ export function toGiftProcessingFeeStripeMetadata(
   };
 }
 
+const centStringSchema = z
+  .string()
+  .regex(/^(0|[1-9]\d*)$/)
+  .refine((value) => {
+    const parsed = Number(value);
+
+    return Number.isSafeInteger(parsed) && parsed >= 0;
+  });
+
+const giftProcessingFeeStripeMetadataSchema = z.object({
+  gift_amount_cents: centStringSchema,
+  cover_fees: z.enum(["true", "false"]),
+  payment_method: z.enum(["card", "ach", "wallet"]),
+  cover_amount_cents: centStringSchema,
+  estimated_fee_cents: centStringSchema,
+});
+
+const plainObjectSchema = z.object({}).loose();
+
 export function parseGiftProcessingFeeStripeMetadata(
-  value: unknown,
+  value: Json | undefined,
 ): GiftProcessingFeeStripeMetadata | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
+  const parsed = giftProcessingFeeStripeMetadataSchema.safeParse(value);
 
-  const record = value as Record<string, unknown>;
-  const paymentMethod = record.payment_method;
-  if (
-    paymentMethod !== "card" &&
-    paymentMethod !== "ach" &&
-    paymentMethod !== "wallet"
-  ) {
-    return undefined;
-  }
-
-  const giftAmountCents = parseStoredFeeExtrasCentString(
-    record.gift_amount_cents,
-  );
-  const coverFees = record.cover_fees;
-  const coverAmountCents = parseStoredFeeExtrasCentString(
-    record.cover_amount_cents,
-  );
-  const estimatedFeeCents = parseStoredFeeExtrasCentString(
-    record.estimated_fee_cents,
-  );
-  if (
-    giftAmountCents == null ||
-    (coverFees !== "true" && coverFees !== "false") ||
-    coverAmountCents == null ||
-    estimatedFeeCents == null
-  ) {
-    return undefined;
-  }
-
-  return {
-    gift_amount_cents: giftAmountCents,
-    cover_fees: coverFees,
-    payment_method: paymentMethod,
-    cover_amount_cents: coverAmountCents,
-    estimated_fee_cents: estimatedFeeCents,
-  };
+  return parsed.success ? parsed.data : undefined;
 }
 
-function parseStoredFeeExtrasCentString(value: unknown): string | undefined {
-  if (typeof value !== "string" || !/^(0|[1-9]\d*)$/.test(value)) {
-    return undefined;
-  }
-
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    return undefined;
-  }
-
-  return value;
-}
-
-function isEmptyStoredFeeExtras(value: unknown): boolean {
-  if (value == null) {
+function isEmptyStoredFeeExtras(value: Json | undefined): boolean {
+  if (value === null || value === undefined) {
     return true;
   }
-  if (typeof value !== "object" || Array.isArray(value)) {
+
+  const parsed = plainObjectSchema.safeParse(value);
+
+  if (!parsed.success) {
     return false;
   }
-  return Object.keys(value as Record<string, unknown>).length === 0;
+
+  return Object.keys(parsed.data).length === 0;
 }
 
 export function readStoredGiftProcessingFeeStripeMetadata(
-  value: unknown,
+  value: Json | undefined,
 ): GiftProcessingFeeStripeMetadata | undefined {
   if (isEmptyStoredFeeExtras(value)) {
     return undefined;
   }
 
   const parsed = parseGiftProcessingFeeStripeMetadata(value);
+
   if (!parsed) {
     throw new GiftProcessingFeePolicyError(
       "Stored donation saga fee extras are malformed.",
     );
   }
+
   return parsed;
 }
 

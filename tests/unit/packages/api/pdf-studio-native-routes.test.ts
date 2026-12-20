@@ -1,56 +1,10 @@
+import { pdfRequests, templateId as TEMPLATE_ID } from "./pdf-route-fixture";
+import { templateRow } from "./pdf-template-row";
+import { assignment, tenant } from "./file-route-fixture";
+import { SupabaseClient } from "@supabase/supabase-js/dist/index.cjs";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
-
+import { describe, expect, it, vi } from "vitest";
 import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
-
-const {
-  getAuthContextMock,
-  readPdfTemplateMock,
-  requireRoleMock,
-  sessionClient,
-} = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
-  readPdfTemplateMock: vi.fn(),
-  requireRoleMock: vi.fn(),
-  sessionClient: { kind: "session" },
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-  requireAuth: () => undefined,
-  requestScopeOf: () => ({
-    tenantId: "tenant_1",
-    assignmentId: "assignment_1",
-  }),
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => sessionClient,
-  }),
-);
-
-vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
-  createPdfTemplate: vi.fn(),
-  readPdfTemplate: readPdfTemplateMock,
-  updatePdfTemplate: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
-  createPdfTemplate: vi.fn(),
-  readPdfTemplate: readPdfTemplateMock,
-  updatePdfTemplate: vi.fn(),
-}));
-
 import {
   nativePreviewAnswerSchema,
   nativeRenderAnswerSchema,
@@ -61,7 +15,7 @@ import {
   POST_NATIVE_RENDER,
 } from "../../../../packages/api/src/pdf-templates/native";
 
-const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
+const { database, reads } = pdfRequests();
 
 function jsonRequest(path: string, body: unknown) {
   return new NextRequest(`https://admin.example.test${path}`, {
@@ -69,28 +23,16 @@ function jsonRequest(path: string, body: unknown) {
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture",
+      "x-asym-role-class": "staff",
     },
     body: JSON.stringify(body),
   });
 }
 
 describe("native PDF Studio routes", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getAuthContextMock.mockResolvedValue({
-      isAuthenticated: true,
-      profileId: "profile_1",
-      role: "admin",
-      tenantId: "tenant_1",
-      userId: "user_1",
-      // AL-2675: the PDF studio is the tenant administrator's.
-      memberships: membershipsForRole("admin", "tenant_1"),
-    });
-    requireRoleMock.mockReturnValue(undefined);
-  });
-
   it("returns browser preview feedback without requiring DocRaptor credentials", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
     const response = await POST_NATIVE_PREVIEW(
       jsonRequest("/api/pdf-templates/native/preview", {
         dataContext: fixture.sampleData,
@@ -98,17 +40,20 @@ describe("native PDF Studio routes", () => {
         template: fixture.template,
       }),
     );
-    const body = await response.json();
+
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.preview.status).toBe("success");
-    expect(body.preview.metadata.finalPdfFidelity).toBe(false);
-    expect(body.preflight.ok).toBe(true);
+    expect(body).toMatchObject({
+      preview: { status: "success", metadata: { finalPdfFidelity: false } },
+      preflight: { ok: true },
+    });
     expect(nativePreviewAnswerSchema.safeParse(body).success).toBe(true);
   });
 
   it("reports official render unavailability without leaking provider secrets", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
     const response = await POST_NATIVE_RENDER(
       jsonRequest("/api/pdf-templates/native/render", {
         dataContext: fixture.sampleData,
@@ -116,24 +61,48 @@ describe("native PDF Studio routes", () => {
         template: fixture.template,
       }),
     );
-    const body = await response.json();
+
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.render.status).toBe("error");
-    expect(body.render.errors[0].code).toBe("native_render_disabled");
+    expect(body).toMatchObject({
+      render: { status: "error", errors: [{ code: "native_render_disabled" }] },
+    });
     expect(nativeRenderAnswerSchema.safeParse(body).success).toBe(true);
     expect(JSON.stringify(body)).not.toContain("DOCRAPTOR_API_KEY");
   });
 
   it("creates unsupported-feature reports for manual Unlayer rebuilds (D-18: AL-2677 WP4b Wave 3: the template is read on the caller's session client)", async () => {
-    readPdfTemplateMock.mockResolvedValueOnce({
-      category: "letter",
-      design: { body: { rows: [] } },
-      engine: "unlayer",
-      html: "<div>Legacy</div>",
-      id: TEMPLATE_ID,
-      name: "Legacy donor letter",
-      tenant_id: "tenant_1",
+    using sessionClients = vi.spyOn(
+      SupabaseClient.prototype,
+      "_listenForAuthEvents",
+    );
+
+    const read = vi.fn<(tenant: string | null, id: string | null) => void>();
+    database.mockImplementationOnce(async (req) => {
+      const url = new URL(req.url);
+
+      if (
+        req.method !== "GET" ||
+        url.origin !== "http://127.0.0.1:54321" ||
+        url.pathname !== "/rest/v1/pdf_templates"
+      ) {
+        throw new Error(`Unexpected PDF read ${url}`);
+      }
+
+      read(url.searchParams.get("tenant_id"), url.searchParams.get("id"));
+
+      return Response.json([
+        templateRow({
+          category: "letter",
+          design: { body: { rows: [] } },
+          engine: "unlayer",
+          html: "<div>Legacy</div>",
+          id: TEMPLATE_ID,
+          name: "Legacy donor letter",
+          tenant_id: tenant,
+        }),
+      ]);
     });
 
     const response = await POST_NATIVE_MIGRATION_REPORT(
@@ -148,16 +117,30 @@ describe("native PDF Studio routes", () => {
         ],
       }),
     );
-    const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.report.strategy).toBe("manual_rebuild_with_report");
-    expect(body.report.status).toBe("needs_manual_rebuild");
-    expect(body.report.legacyTemplate.category).toBe("donor_letter");
-    expect(readPdfTemplateMock).toHaveBeenCalledWith(
-      sessionClient,
-      "tenant_1",
-      TEMPLATE_ID,
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      report: {
+        strategy: "manual_rebuild_with_report",
+        status: "needs_manual_rebuild",
+        legacyTemplate: { category: "donor_letter" },
+      },
+    });
+    expect(reads.mock.calls).toEqual([["pdf_templates"]]);
+    expect(reads.mock.contexts[0]).toMatchObject({
+      headers: {
+        Authorization: "Bearer fixture",
+        "x-asym-tenant": tenant,
+        "x-asym-assignment": assignment,
+      },
+    });
+    expect(reads.mock.contexts[0]).toBe(sessionClients.mock.contexts[0]);
+    expect(sessionClients).toHaveBeenCalledOnce();
+    expect(database).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      `eq.${tenant}`,
+      `eq.${TEMPLATE_ID}`,
     );
   });
 
@@ -181,8 +164,12 @@ describe("native PDF Studio routes", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(readPdfTemplateMock).not.toHaveBeenCalled();
-      expect((await response.json()).error).toEqual(expect.any(String));
+      expect(reads).not.toHaveBeenCalled();
+      expect(database).not.toHaveBeenCalled();
+      await expect(response.json()).resolves.toHaveProperty(
+        "error",
+        expect.any(String),
+      );
     },
   );
 });

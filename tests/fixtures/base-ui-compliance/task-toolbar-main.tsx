@@ -12,6 +12,11 @@ import {
 } from "./task-toolbar-hooks-stub";
 import TasksPage from "../../../apps/missionary/app/tasks/page-client";
 import { DonorTasks } from "../../../apps/missionary/app/donors/donor-tasks";
+import {
+  isString,
+  isBoolean,
+  isObjectValue,
+} from "../../../apps/admin/lib/value-guards";
 import { MotionProvider } from "../../../packages/lib/motion-provider";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 
@@ -29,25 +34,41 @@ function TaskToolbarContracts() {
 
   useEffect(() => {
     const record = (event: Event) => {
-      if (!(event instanceof CustomEvent)) return;
+      if (!(event instanceof CustomEvent)) {
+        return;
+      }
+
       const action: unknown = event.detail;
-      if (typeof action !== "string" || !(action in initialCounts)) return;
+
+      if (!isString(action) || !(action in initialCounts)) {
+        return;
+      }
+
       const key = action as keyof typeof initialCounts;
       setCounts((current) => ({ ...current, [key]: current[key] + 1 }));
     };
+
     document.addEventListener("fixture-task-toolbar-action", record);
+
     return () =>
       document.removeEventListener("fixture-task-toolbar-action", record);
   }, []);
 
   useEffect(() => {
     const control = (event: Event) => {
-      if (!(event instanceof CustomEvent)) return;
-      const detail: unknown = event.detail;
-      if (!detail || typeof detail !== "object" || !("command" in detail))
+      if (!(event instanceof CustomEvent)) {
         return;
+      }
+
+      const detail: unknown = event.detail;
+
+      if (!isObjectValue(detail) || !("command" in detail)) {
+        return;
+      }
+
       if (detail.command === "mode" && "mode" in detail) {
         const mode = detail.mode;
+
         if (
           mode === "success" ||
           mode === "false" ||
@@ -59,7 +80,7 @@ function TaskToolbarContracts() {
       } else if (
         detail.command === "settle" &&
         "success" in detail &&
-        typeof detail.success === "boolean"
+        isBoolean(detail.success)
       ) {
         settleTaskDeleteFixture(detail.success);
       } else if (detail.command === "complete-from-refresh") {
@@ -67,12 +88,14 @@ function TaskToolbarContracts() {
       } else if (
         detail.command === "loading" &&
         "loading" in detail &&
-        typeof detail.loading === "boolean"
+        isBoolean(detail.loading)
       ) {
         setTaskLoadingFixture(detail.loading);
       }
     };
+
     document.addEventListener("fixture-task-delete-control", control);
+
     return () =>
       document.removeEventListener("fixture-task-delete-control", control);
   }, []);
@@ -109,7 +132,13 @@ setTaskLoadingFixture(
   new URLSearchParams(location.search).get("loading") === "true",
 );
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   <ThemeProvider
     attribute="class"
     forcedTheme="light"

@@ -34,6 +34,39 @@ import { useTransition } from "react";
 
 import type { SessionProfile } from "@asym/auth/session-profile";
 
+function displayNameFor(profile: SessionProfile | null, email: string | null) {
+  const display = profile?.display_name?.trim();
+
+  if (display) {
+    return display;
+  }
+
+  const full = [profile?.first_name, profile?.last_name]
+    .flatMap((part) => {
+      const trimmed = part?.trim();
+
+      return trimmed ? [trimmed] : [];
+    })
+    .join(" ");
+
+  if (full) {
+    return full;
+  }
+
+  return email ?? "Your account";
+}
+
+function initialsFor(name: string) {
+  const letters = name
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+
+  return letters || "?";
+}
+
 /** Signed-in identity and account actions for the sidebar footer. */
 export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
   const { profile, user, loading } = useAuth();
@@ -57,8 +90,11 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
 
   const name = displayNameFor(profile, user?.email ?? null);
   const secondary = profile?.email ?? user?.email ?? roleLabel;
+
   const closeOnMobile = () => {
-    if (isMobile) setOpenMobile(false);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   };
 
   return (
@@ -137,25 +173,4 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
       </SidebarMenuItem>
     </SidebarMenu>
   );
-}
-
-function displayNameFor(profile: SessionProfile | null, email: string | null) {
-  const display = profile?.display_name?.trim();
-  if (display) return display;
-  const full = [profile?.first_name, profile?.last_name]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(" ");
-  if (full) return full;
-  return email ?? "Your account";
-}
-
-function initialsFor(name: string) {
-  const letters = name
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
-  return letters || "?";
 }

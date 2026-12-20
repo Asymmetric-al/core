@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as StripeSdk from "@stripe/stripe-js";
+import type * as StripeSdk from "../../../../apps/donor/node_modules/@stripe/stripe-js";
 
 const initialStripe = Object.getOwnPropertyDescriptor(window, "Stripe");
 
@@ -23,8 +23,12 @@ describe("real Stripe.js module loader", () => {
     document
       .querySelectorAll('script[src^="https://js.stripe.com/"]')
       .forEach((script) => script.remove());
-    if (initialStripe) Object.defineProperty(window, "Stripe", initialStripe);
-    else Reflect.deleteProperty(window, "Stripe");
+
+    if (initialStripe) {
+      Object.defineProperty(window, "Stripe", initialStripe);
+    } else {
+      Reflect.deleteProperty(window, "Stripe");
+    }
   });
 
   it.each(["@stripe/stripe-js", "@stripe/stripe-js/pure"])(
@@ -38,13 +42,16 @@ describe("real Stripe.js module loader", () => {
       const scripts = document.querySelectorAll(
         'script[src^="https://js.stripe.com/"]',
       );
+
       expect(scripts).toHaveLength(1);
+
       const factory = Object.assign(
         vi.fn((key: string) => ({ key })),
         {
           version: "endive",
         },
       );
+
       Object.defineProperty(window, "Stripe", {
         configurable: true,
         value: factory,
@@ -54,10 +61,11 @@ describe("real Stripe.js module loader", () => {
       // Race only to make an unresolved SDK promise fail promptly; no network can load a script in this JSDOM harness.
       let timeout: ReturnType<typeof setTimeout> | undefined;
       let outcome;
+
       try {
         outcome = await Promise.race([
           Promise.all([first, second]),
-          new Promise<never>((_, reject) => {
+          new Promise<never>((_resolve, reject) => {
             timeout = setTimeout(
               () =>
                 reject(new Error("Concurrent Stripe loaders did not settle")),
@@ -68,6 +76,7 @@ describe("real Stripe.js module loader", () => {
       } finally {
         clearTimeout(timeout);
       }
+
       expect(outcome).toEqual([
         { key: "pk_test_local_first" },
         { key: "pk_test_local_second" },

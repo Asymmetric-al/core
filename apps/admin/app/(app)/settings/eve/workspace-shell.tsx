@@ -29,22 +29,25 @@ import {
   MessageSquareText,
   PanelsTopLeft,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { ReactNode } from "react";
 
 export type EveTab = "overview" | "approvals" | "policy" | "connections";
 
-export const EVE_TABS: ReadonlyArray<{ value: EveTab; label: string }> = [
+export const EVE_TABS: readonly { value: EveTab; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "approvals", label: "Approvals and budgets" },
   { value: "policy", label: "Policy and memory" },
   { value: "connections", label: "Connections" },
 ];
 
-const EVE_TAB_LABELS = Object.fromEntries(
-  EVE_TABS.map((tab) => [tab.value, tab.label]),
-) as Record<EveTab, string>;
+const EVE_TAB_LABELS: Record<EveTab, string> = {
+  overview: "Overview",
+  approvals: "Approvals and budgets",
+  policy: "Policy and memory",
+  connections: "Connections",
+};
 
 const WORKSPACE_SECTIONS = [
   {
@@ -143,12 +146,12 @@ const WORKSPACE_SECTIONS = [
     label: "Emergency controls",
     description: "Stop Eve at once; every use is recorded",
   },
-] as const satisfies ReadonlyArray<{
+] as const satisfies readonly {
   id: string;
   tab: EveTab;
   label: string;
   description: string;
-}>;
+}[];
 
 /**
  * Records the open tab in `?tab=` (none for Overview). A section chosen from
@@ -161,19 +164,32 @@ function writeTabToUrl(
   mode: "push" | "replace" = "replace",
 ) {
   const url = new URL(window.location.href);
-  if (tab === "overview") url.searchParams.delete("tab");
-  else url.searchParams.set("tab", tab);
+
+  if (tab === "overview") {
+    url.searchParams.delete("tab");
+  } else {
+    url.searchParams.set("tab", tab);
+  }
+
   url.hash = sectionId ?? "";
-  if (url.href === window.location.href) return;
-  if (mode === "push") window.history.pushState(window.history.state, "", url);
-  else window.history.replaceState(window.history.state, "", url);
+
+  if (url.href === window.location.href) {
+    return;
+  }
+
+  if (mode === "push") {
+    window.history.pushState(window.history.state, "", url);
+  } else {
+    window.history.replaceState(window.history.state, "", url);
+  }
 }
 
 function tabFromUrl(): EveTab {
   const fromQuery = new URL(window.location.href).searchParams.get("tab");
-  return EVE_TABS.some((entry) => entry.value === fromQuery)
-    ? (fromQuery as EveTab)
-    : "overview";
+
+  return (
+    EVE_TABS.find((entry) => entry.value === fromQuery)?.value ?? "overview"
+  );
 }
 
 function tabForSection(sectionId: string): EveTab | null {
@@ -213,24 +229,26 @@ export function EveWorkspaceIndex({
                   {tab.label}
                 </p>
                 <ul aria-labelledby={`eve-index-${tab.value}`}>
-                  {WORKSPACE_SECTIONS.filter(
-                    (section) => section.tab === tab.value,
-                  ).map((section) => (
-                    <li key={section.id}>
-                      <a
-                        className="flex flex-col rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-                        href={`#${section.id}`}
-                        onClick={() => onSelectSection?.(section.id)}
-                      >
-                        <span className="text-sm font-medium text-foreground">
-                          {section.label}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {section.description}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
+                  {WORKSPACE_SECTIONS.flatMap((section) =>
+                    section.tab === tab.value
+                      ? [
+                          <li key={section.id}>
+                            <a
+                              className="flex flex-col rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                              href={`#${section.id}`}
+                              onClick={() => onSelectSection?.(section.id)}
+                            >
+                              <span className="text-sm font-medium text-foreground">
+                                {section.label}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                {section.description}
+                              </span>
+                            </a>
+                          </li>,
+                        ]
+                      : [],
+                  )}
                 </ul>
               </div>
             ))}
@@ -249,7 +267,6 @@ export function EveOperationsWorkspace({
   statusRow?: ReactNode;
 }) {
   const [tab, setTabState] = useState<EveTab>("overview");
-  const pendingSection = useRef<string | null>(null);
 
   // The chosen tab lives in the URL (?tab=), so a reload, a shared link or
   // the back button returns to it; a #section still wins on open.
@@ -260,31 +277,43 @@ export function EveOperationsWorkspace({
 
   useEffect(() => {
     const fromQuery = () => {
-      if (!window.location.hash) setTabState(tabFromUrl());
+      if (!window.location.hash) {
+        setTabState(tabFromUrl());
+      }
     };
+
     fromQuery();
     window.addEventListener("popstate", fromQuery);
+
     return () => window.removeEventListener("popstate", fromQuery);
   }, []);
 
-  const [sectionRequest, setSectionRequest] = useState(0);
+  const [sectionRequest, setSectionRequest] = useState<{
+    sectionId: string;
+  } | null>(null);
 
   const scrollToSection = useCallback((sectionId: string) => {
+    const escapedId = sectionId.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
     window.requestAnimationFrame(() => {
-      document.getElementById(sectionId)?.scrollIntoView?.({ block: "start" });
+      document
+        .querySelector(`[id="${escapedId}"]`)
+        ?.scrollIntoView?.({ block: "start" });
     });
   }, []);
 
   const openSection = useCallback(
     (sectionId: string, mode: "push" | "replace" = "replace") => {
       const next = tabForSection(sectionId);
-      if (!next) return;
+
+      if (!next) {
+        return;
+      }
+
       // ?tab= follows the section's tab, so it never names a tab other
       // than the one on screen; the #section stays for the scroll.
       writeTabToUrl(next, sectionId, mode);
-      pendingSection.current = sectionId;
       setTabState(next);
-      setSectionRequest((current) => current + 1);
+      setSectionRequest({ sectionId });
     },
     [],
   );
@@ -294,15 +323,17 @@ export function EveOperationsWorkspace({
     const fromHash = () => openSection(window.location.hash.slice(1));
     fromHash();
     window.addEventListener("hashchange", fromHash);
+
     return () => window.removeEventListener("hashchange", fromHash);
   }, [openSection]);
 
   useEffect(() => {
-    const sectionId = pendingSection.current;
-    if (!sectionId) return;
-    pendingSection.current = null;
-    scrollToSection(sectionId);
-  }, [tab, sectionRequest, scrollToSection]);
+    if (!sectionRequest) {
+      return;
+    }
+
+    scrollToSection(sectionRequest.sectionId);
+  }, [sectionRequest, scrollToSection]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -312,14 +343,24 @@ export function EveOperationsWorkspace({
       {statusRow}
       <Tabs
         value={tab}
-        onValueChange={(next) => setTab(next as EveTab)}
+        onValueChange={(next) => {
+          const matched = EVE_TABS.find((entry) => entry.value === next);
+
+          if (matched) {
+            setTab(matched.value);
+          }
+        }}
         className="flex flex-col gap-6"
       >
         <div className="sm:hidden">
           <Select<EveTab>
             items={EVE_TAB_LABELS}
             value={tab}
-            onValueChange={(next) => next && setTab(next)}
+            onValueChange={(next) => {
+              if (next) {
+                setTab(next);
+              }
+            }}
           >
             <SelectTrigger aria-label="Eve operations section">
               <SelectValue />

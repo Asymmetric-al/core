@@ -2,6 +2,8 @@ import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
 } from "./receipt-attempt";
+import { receiptWithheld } from "./receipt-withheld";
+import type { ReceiptWithheld } from "./receipt-withheld";
 import { loadStagedGiftById } from "./staged-gifts";
 import {
   UNPOSTED_LINE_BASED_RECEIPT_REASON,
@@ -10,23 +12,28 @@ import {
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
+import { isBareMailbox } from "../email/address";
 import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
-  type MailDependencies,
-  type MailOutcome,
-  type MailSubmission,
-  type PostedReceiptFacts,
+} from "../email/gateway";
+import type {
+  MailDependencies,
+  MailOutcome,
+  MailSubmission,
+  PostedReceiptFacts,
 } from "../email/gateway";
 import { formatMoney } from "../money";
 import {
   correctedReceiptFileUnavailable,
   needsCorrectedReceiptFile,
+  pinnedReceiptPayload,
   receiptMailPayload,
 } from "../receipt-files/mail-attachment";
+import type { ReceiptTargetPins } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 import { linkedLoginsByParty } from "../shared/queries";
@@ -37,8 +44,6 @@ import type { getAdminClient } from "@asym/database/supabase/admin";
 type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
-
-type JsonRecord = Record<string, unknown>;
 
 interface DonorReceiptIdentity {
   email: string;
@@ -62,10 +67,10 @@ function formatReceiptDate(value: Date) {
 
 function escapeHtml(value: string) {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 async function loadDonorReceiptIdentity(input: {
@@ -89,10 +94,12 @@ async function loadDonorReceiptIdentity(input: {
   }
 
   const donor = donorResult.data;
-  let email = asString(donor.email);
+  const donorEmail = asString(donor.email);
+  let email = donorEmail && isBareMailbox(donorEmail) ? donorEmail : null;
   let name = asString(donor.name);
 
   const partyId = asString(donor.party_id);
+
   const profileId = partyId
     ? ((
         await linkedLoginsByParty(input.supabaseAdmin, input.tenantId, [
@@ -100,25 +107,29 @@ async function loadDonorReceiptIdentity(input: {
         ])
       ).get(partyId) ?? null)
     : null;
+
   if (profileId && (!email || !name)) {
     const profileResult = await input.supabaseAdmin
       .from("profiles")
       .select("email, display_name, first_name, last_name")
       .eq("id", profileId)
       .maybeSingle();
+
     if (profileResult.error) {
       throw new Error(profileResult.error.message);
     }
-    const profile: JsonRecord = isRecord(profileResult.data)
-      ? profileResult.data
-      : {};
-    email ??= asString(profile.email);
-    name ??=
-      asString(profile.display_name) ??
-      [asString(profile.first_name), asString(profile.last_name)]
-        .filter(Boolean)
-        .join(" ")
-        .trim();
+
+    const profile = profileResult.data;
+
+    if (profile) {
+      email ??= asString(profile.email);
+      name ??=
+        asString(profile.display_name) ??
+        [asString(profile.first_name), asString(profile.last_name)]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+    }
   }
 
   if (!email) {
@@ -173,15 +184,26 @@ export function buildDonationReceiptEmail(input: {
 }
 
 function consentSkipMessage(reason: EmailConsentBlockReason | null): string {
+  if (reason === null) {
+    return "The consent check refused this email.";
+  }
+
   switch (reason) {
-    case "do_not_contact":
+    case "do_not_contact": {
       return "Recipient has opted out of all outbound contact (do_not_contact).";
-    case "do_not_email":
+    }
+
+    case "do_not_email": {
       return "Recipient has opted out of email (do_not_email).";
-    case "suppressed":
+    }
+
+    case "suppressed": {
       return "Recipient address is on the email suppression list.";
-    default:
+    }
+
+    default: {
       return "The consent check refused this email.";
+    }
   }
 }
 
@@ -213,6 +235,7 @@ export function receiptAnswer(
   answer: "attempt" | "row",
 ): ReceiptSendResult {
   const sendLogId = outcome.recordId || null;
+
   if (
     outcome.status === "not_sent" &&
     outcome.errorCode === "receipt_superseded" &&
@@ -220,20 +243,27 @@ export function receiptAnswer(
   ) {
     throw new ApiHttpError(409, RECEIPT_SUPERSEDED_REASON);
   }
+
   switch (outcome.status) {
-    case "sent":
+    case "sent": {
       return {
         sendLogId,
         status: outcome.called || answer === "row" ? "sent" : "already_sent",
       };
+    }
+
     case "bounced":
-    case "complained":
+    case "complained": {
       return { sendLogId, status: "bounced" };
+    }
+
     case "failed":
     case "suppressed":
-    case "unknown":
+    case "unknown": {
       return { sendLogId, status: outcome.status };
-    case "not_sent":
+    }
+
+    case "not_sent": {
       if (outcome.errorCode === "sender_missing") {
         throw new ApiHttpError(
           409,
@@ -242,9 +272,18 @@ export function receiptAnswer(
           "receipt_sender_missing",
         );
       }
+
       return { sendLogId, status: "not_sent" };
-    default:
+    }
+
+    case "pending":
+    case "submitting": {
       return { sendLogId, status: "in_progress" };
+    }
+
+    default: {
+      return outcome.status satisfies never;
+    }
   }
 }
 
@@ -259,12 +298,16 @@ export async function receiptRecipientDonorId(input: {
   tenantId: string;
   stagedGiftId: string | null;
 }): Promise<string | null> {
-  if (!input.stagedGiftId) return null;
+  if (!input.stagedGiftId) {
+    return null;
+  }
+
   const gift = await loadStagedGiftById({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
   });
+
   return gift.donorId;
 }
 
@@ -274,9 +317,10 @@ type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
 };
 
 export function receiptTimestampKey(timestamp: string) {
-  const tail = (timestamp.match(/\.(\d+)/)?.[1] ?? "")
+  const tail = (/\.(\d+)/.exec(timestamp)?.[1] ?? "")
     .padEnd(6, "0")
     .slice(3, 6);
+
   return new Date(timestamp).toISOString().slice(0, -1) + tail;
 }
 
@@ -306,6 +350,7 @@ async function loadReceiptGift(
   cutoff: string | null = null,
 ): Promise<ReceiptGift> {
   const gift = await loadStagedGiftById(input);
+
   const { data, error } = await input.supabaseAdmin
     .from("contribution_adjustments")
     .select("id, status, effective_values, created_at")
@@ -313,12 +358,21 @@ async function loadReceiptGift(
     .eq("donation_id", gift.donationId)
     .eq("status", "applied")
     .order("created_at", { ascending: true });
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const corrections = (Array.isArray(data) ? data : [])
     .filter(isRecord)
     .map(mapContributionAdjustmentRow);
-  if (corrections.length === 0) return gift;
+
+  if (corrections.length === 0) {
+    return gift;
+  }
+
   const corrected = { ...gift, corrections };
+
   return {
     ...corrected,
     correctedPaymentStatus:
@@ -335,6 +389,7 @@ async function receiptRecipient(
     supabaseAdmin,
     donorId: gift.donorId,
   });
+
   return {
     donor,
     recipient: {
@@ -349,6 +404,7 @@ async function receiptRecipient(
 
 function formatPostedGiftDate(value: string) {
   const iso = value.includes("T") ? value : `${value}T00:00:00.000Z`;
+
   return new Date(iso).toLocaleDateString("en-US", {
     day: "numeric",
     month: "long",
@@ -356,6 +412,9 @@ function formatPostedGiftDate(value: string) {
     timeZone: "UTC",
   });
 }
+
+const RECEIPT_REPLACES_PRIOR =
+  "This receipt replaces any earlier receipt for this gift.";
 
 function buildPostedReceiptEmail(input: {
   tenantId: string;
@@ -368,17 +427,22 @@ function buildPostedReceiptEmail(input: {
     input.facts.currency,
     "en-US",
   );
+
   const giftDate = formatPostedGiftDate(input.facts.giftDate);
   const safeName = escapeHtml(input.facts.donorName);
+
   const versionSuffix =
     input.facts.factsVersion > 1 ? ` (v${input.facts.factsVersion})` : "";
+
   const receiptRef = `Receipt #${input.facts.receiptNumber}${versionSuffix}`;
+  const replaces = input.facts.replacesPrior ? [RECEIPT_REPLACES_PRIOR] : [];
 
   return {
     html: [
       `<p>Hello ${safeName},</p>`,
       `<p>Thank you for your gift of <strong>${formattedAmount}</strong> on ${giftDate}.</p>`,
       `<p>${escapeHtml(receiptRef)} · Donation ID: <code>${escapeHtml(input.donationId)}</code></p>`,
+      ...replaces.map((line) => `<p>${line}</p>`),
     ].join("\n"),
     idempotencyKey: ordinaryReceiptKey(
       input.tenantId,
@@ -390,6 +454,7 @@ function buildPostedReceiptEmail(input: {
       `Hello ${input.facts.donorName},`,
       `Thank you for your gift of ${formattedAmount} on ${giftDate}.`,
       `${receiptRef} · Donation ID: ${input.donationId}`,
+      ...replaces,
     ].join("\n\n"),
   };
 }
@@ -414,6 +479,7 @@ function receiptSubmission(
         receiptDate: requestedAt,
       }),
     );
+
   return {
     tenantId: gift.tenantId,
     purpose: "receipt",
@@ -444,35 +510,71 @@ function receiptSubmission(
   };
 }
 
-export type ReceiptWithheld = "gift_refunded" | "gift_not_posted";
-
-export function receiptWithheld(gift: {
-  intakeFormat?: string | null;
-  status: string;
-  correctedPaymentStatus?: string | null;
-}): ReceiptWithheld | null {
-  if (
-    gift.status === "refunded" ||
-    gift.correctedPaymentStatus === "refunded"
-  ) {
-    return "gift_refunded";
-  }
-  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
-    return "gift_not_posted";
-  }
-  return null;
+function isTimestampString(value: string | null | undefined): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
 async function receiptClock(client: SupabaseAdminClient): Promise<string> {
   const clock = await mailClient(client).rpc("mail_receipt_clock", {});
-  if (clock.error) throw new Error(clock.error.message);
-  if (
-    typeof clock.data !== "string" ||
-    !Number.isFinite(Date.parse(clock.data))
-  ) {
+
+  if (clock.error) {
+    throw new Error(clock.error.message);
+  }
+
+  if (!isTimestampString(clock.data)) {
     throw new Error("Receipt request time is unavailable.");
   }
+
   return clock.data;
+}
+
+function assertReviewedReceiptEligible(gift: ReceiptGift) {
+  if (needsCorrectedReceiptFile(gift.corrections)) {
+    throw correctedReceiptFileUnavailable();
+  }
+
+  if (receiptWithheld(gift)) {
+    throw new ApiHttpError(
+      409,
+      "This gift is no longer eligible for this receipt.",
+    );
+  }
+}
+
+async function prepareReceipt(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  reviewedUnknown?: boolean;
+}): Promise<{ gift: ReceiptGift; submission: MailSubmission }> {
+  const requestedAt = await receiptClock(input.supabaseAdmin);
+  const gift = await loadReceiptGift(input, requestedAt);
+
+  if (
+    gift.intakeFormat === "line_based" &&
+    receiptWithheld(gift) === "gift_not_posted"
+  ) {
+    throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
+  }
+
+  if (input.reviewedUnknown) {
+    assertReviewedReceiptEligible(gift);
+  }
+
+  const submission = receiptSubmission(
+    gift,
+    await receiptRecipient(input.supabaseAdmin, gift),
+  );
+
+  return {
+    gift,
+    submission: {
+      ...submission,
+      receiptPayload: (request) =>
+        receiptMailPayload(input.supabaseAdmin, gift, request),
+      requestedAt,
+    },
+  };
 }
 
 export async function prepareStagedGiftReceipt(input: {
@@ -481,30 +583,32 @@ export async function prepareStagedGiftReceipt(input: {
   stagedGiftId: string;
   reviewedUnknown?: boolean;
 }): Promise<MailSubmission> {
-  const requestedAt = await receiptClock(input.supabaseAdmin);
-  const gift = await loadReceiptGift(input, requestedAt);
-  if (
-    gift.intakeFormat === "line_based" &&
-    receiptWithheld(gift) === "gift_not_posted"
-  ) {
-    throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
-  }
-  if (input.reviewedUnknown && needsCorrectedReceiptFile(gift.corrections))
-    throw correctedReceiptFileUnavailable();
-  if (input.reviewedUnknown && receiptWithheld(gift))
-    throw new ApiHttpError(
-      409,
-      "This gift is no longer eligible for this receipt.",
-    );
-  const submission = receiptSubmission(
-    gift,
-    await receiptRecipient(input.supabaseAdmin, gift),
-  );
+  return (await prepareReceipt(input)).submission;
+}
+
+export async function prepareReceiptTarget(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  pins: ReceiptTargetPins;
+}): Promise<MailSubmission> {
+  const { gift, submission } = await prepareReceipt(input);
+
   return {
     ...submission,
-    receiptPayload: (request) =>
-      receiptMailPayload(input.supabaseAdmin, gift, request),
-    requestedAt,
+    submissionKey: `receipt-reissue/${input.pins.factsId}`,
+    followUp: false,
+    metadata: {
+      ...submission.metadata,
+      receipt_target: input.pins.factsId,
+      receipt_facts_id: input.pins.factsId,
+      receipt_facts_version: String(input.pins.factsVersion),
+      receipt_file_id: input.pins.fileId,
+      receipt_template_version: String(input.pins.templateVersion),
+      receipt_sha256: input.pins.sha256,
+    },
+    receiptPayload: () =>
+      pinnedReceiptPayload(input.supabaseAdmin, gift, input.pins),
   };
 }
 
@@ -513,21 +617,28 @@ export interface LinkedReceiptAuthorization {
   authorize: (tenantId: string, parentId: string) => Promise<void>;
   onReplay: () => void;
 }
+
 function existingReceiptStatus(status: string): ReceiptSendStatus {
   switch (status) {
     case "sent":
     case "failed":
     case "not_sent":
     case "suppressed":
-    case "unknown":
+    case "unknown": {
       return status;
+    }
+
     case "bounced":
-    case "complained":
+    case "complained": {
       return "bounced";
-    default:
+    }
+
+    default: {
       return "in_progress";
+    }
   }
 }
+
 export async function reviewReceiptResend(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
@@ -546,6 +657,7 @@ export async function reviewReceiptResend(input: {
           input.stagedGiftId,
         )
       : input.latest;
+
   const parent =
     latest?.id === input.resendOf
       ? latest
@@ -555,23 +667,30 @@ export async function reviewReceiptResend(input: {
           input.stagedGiftId,
           input.resendOf,
         );
-  if (!parent || !input.donorId || parent.recipient_id !== input.donorId)
+
+  if (!parent || !input.donorId || parent.recipient_id !== input.donorId) {
     throw new ApiHttpError(404, "Receipt delivery not found.");
-  if (!latest || (latest.id !== parent.id && latest.resend_of !== parent.id))
+  }
+
+  if (!latest || (latest.id !== parent.id && latest.resend_of !== parent.id)) {
     throw new ApiHttpError(
       409,
       "Reload and review the current receipt delivery before sending another copy.",
     );
+  }
+
   if (input.authorization) {
     if (
       parent.purpose !== input.expectedSource.purpose ||
       parent.source_id !== input.expectedSource.id ||
       !input.expectedSource.id
-    )
+    ) {
       throw new ApiHttpError(
         409,
         "The reviewed delivery does not belong to the current receipt.",
       );
+    }
+
     if (latest.resend_of === parent.id) {
       if (
         !isLinkedReceiptReplay(
@@ -579,12 +698,15 @@ export async function reviewReceiptResend(input: {
           parent.id,
           input.authorization.requestKey,
         )
-      )
+      ) {
         throw new ApiHttpError(
           409,
           "A linked resend already exists. Reload the gift to review its delivery.",
         );
+      }
+
       input.authorization.onReplay();
+
       return {
         parent,
         latest,
@@ -593,14 +715,19 @@ export async function reviewReceiptResend(input: {
         replay: existingReceiptStatus(latest.status),
       };
     }
-    if (parent.status !== "unknown")
+
+    if (parent.status !== "unknown") {
       throw new ApiHttpError(
         409,
         "This delivery is no longer unknown. Reload the gift.",
       );
+    }
+
     await input.authorization.authorize(input.tenantId, parent.id);
   }
+
   let reconciled = false;
+
   if (parent.status === "unknown") {
     const result = await mailClient(input.supabaseAdmin).rpc(
       "receipt_resend_authorized",
@@ -610,27 +737,36 @@ export async function reviewReceiptResend(input: {
         p_gift_id: input.stagedGiftId,
       },
     );
-    if (result.error)
+
+    if (result.error) {
       throw new Error("Could not check receipt reconciliation.");
-    reconciled = result.data === true;
+    }
+
+    reconciled = Object.is(result.data, true);
   }
-  if (!latest || (!reconciled && !receiptDeliveryIsResolved(parent.status)))
+
+  if (!reconciled && !receiptDeliveryIsResolved(parent.status)) {
     throw new ApiHttpError(
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",
     );
+  }
+
   const inProgress =
     latest.resend_of === parent.id &&
     (latest.status === "pending" || latest.status === "submitting");
+
   if (
     !inProgress &&
     !receiptDeliveryIsResolved(latest.status) &&
     !(reconciled && latest.id === parent.id)
-  )
+  ) {
     throw new ApiHttpError(
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",
     );
+  }
+
   return { parent, latest, reconciled, inProgress, replay: null };
 }
 
@@ -638,15 +774,65 @@ export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
+  dispatchDonationId?: string;
   resendOf?: string;
   authorization?: LinkedReceiptAuthorization;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
-  const submission = await prepareStagedGiftReceipt({
+
+  const { gift, submission } = await prepareReceipt({
     ...input,
     reviewedUnknown: !!input.authorization,
   });
+
+  if (input.dispatchDonationId) {
+    if (input.dispatchDonationId !== gift.donationId) {
+      throw new ApiHttpError(
+        409,
+        "The receipt request does not match this gift.",
+      );
+    }
+
+    if (gift.intakeFormat === "line_based") {
+      const posted = await input.supabaseAdmin
+        .from("posted_gifts")
+        .select("id")
+        .eq("tenant_id", input.tenantId)
+        .eq("donation_id", input.dispatchDonationId)
+        .eq("staged_gift_id", input.stagedGiftId)
+        .maybeSingle();
+
+      if (posted.error) {
+        throw new Error("Could not check the receipt request's gift.");
+      }
+
+      if (!posted.data) {
+        throw new ApiHttpError(409, "The posted receipt is unavailable.");
+      }
+
+      const head = await input.supabaseAdmin
+        .from("gift_receipt_facts")
+        .select("facts_version,fact_reason")
+        .eq("tenant_id", input.tenantId)
+        .eq("posted_gift_id", posted.data.id)
+        .order("facts_version", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (head.error) {
+        throw new Error("Could not check the receipt request's version.");
+      }
+
+      if (head.data?.facts_version !== 1 || head.data.fact_reason === "void") {
+        throw new ApiHttpError(
+          409,
+          "The receipt has changed since the request.",
+        );
+      }
+    }
+  }
+
   if (input.resendOf) {
     const { parent, latest, reconciled, inProgress, replay } =
       await reviewReceiptResend({
@@ -655,28 +841,46 @@ export async function sendStagedGiftReceipt(input: {
         donorId: submission.recipient.id,
         expectedSource: { purpose: "receipt", id: input.stagedGiftId },
       });
-    if (replay) return { sendLogId: latest.id, status: replay };
-    if (inProgress) return { sendLogId: latest.id, status: "in_progress" };
-    if (parent.purpose === "updated_receipt")
+
+    if (replay) {
+      return { sendLogId: latest.id, status: replay };
+    }
+
+    if (inProgress) {
+      return { sendLogId: latest.id, status: "in_progress" };
+    }
+
+    if (reconciled && !input.authorization) {
+      assertReviewedReceiptEligible(gift);
+    }
+
+    if (parent.purpose === "updated_receipt") {
       throw correctedReceiptFileUnavailable();
+    }
+
     if (latest.resend_of === parent.id) {
       submission.submissionKey = latest.idempotency_key;
     } else {
       submission.resendOf = parent.id;
       submission.reconciled = reconciled;
-      if (input.authorization)
+
+      if (input.authorization) {
         submission.metadata = {
           ...submission.metadata,
           receipt_resend_request_key: input.authorization.requestKey,
         };
+      }
     }
+
     submission.followUp = false;
   }
+
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     submission,
     deps,
   );
+
   return receiptAnswer(outcome, "attempt");
 }
 
@@ -690,7 +894,11 @@ export async function rebuildStagedGiftReceipt(input: {
 > {
   const gift = await loadReceiptGift(input);
   const withheld = receiptWithheld(gift);
-  if (withheld !== null) return { withheld, submission: null };
+
+  if (withheld !== null) {
+    return { withheld, submission: null };
+  }
+
   return {
     withheld: null,
     submission: {

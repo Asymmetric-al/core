@@ -1,5 +1,5 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -24,12 +24,11 @@ import {
   syncLease,
   tryApply,
   work,
-  type Fixture,
-  type LineIntake,
-  type StoredEvent,
 } from "./wp8a-p2r2a-harness";
+import type { Fixture, LineIntake, StoredEvent } from "./wp8a-p2r2a-harness";
+import { readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -37,14 +36,16 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the apply, order and duplicates (plan :1137; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function paid(fx: Fixture, options = {}) {
       const intake = await lineIntake(db, fx.A, options);
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
+
       return { intake, pi };
     }
 
@@ -64,11 +65,13 @@ describe.skipIf(!ADMIN_URL)(
 
     const intakeStatus = async (donationId: string) => {
       await role(db, null);
+
       return (
-        await db.query("SELECT status FROM public.donations WHERE id = $1", [
-          donationId,
-        ])
-      ).rows[0]?.status as string;
+        await db.query<{ status: string }>(
+          "SELECT status FROM public.donations WHERE id = $1",
+          [donationId],
+        )
+      ).rows[0]?.status;
     };
 
     it("C1 (:1137): the same event twice: the second claim is terminal; the entry called again with the same attempt returns the stored outcome with replayed: true; the money rows' digest is unchanged", () =>
@@ -99,15 +102,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(replay).toEqual({ ...first, replayed: true });
         expect(digest(await moneyRows(db, fx.A.tenant))).toBe(before);
         expect((await eventRow(db, e.id)).processing_status).toBe("processed");
-        expect(await syncLease(db, fx.A)).toBeNull();
+        await expect(syncLease(db, fx.A)).resolves.toBeNull();
       }));
 
     it("C2 (:1137): two events with one success: the second is no_change; one success observation, one staged gift with its lines once, one audit row", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const { intake, pi } = await paid(fx, {
           lines: [{ amount: 6000 }, { amount: 4300 }],
         });
+
         const e1 = await storeEvent(db, fx.A, succeeded(pi, intake.amount));
         const e2 = await storeEvent(db, fx.A, succeeded(pi, intake.amount));
         expect((await work(db, e1.id)).outcome).toBe("applied");
@@ -131,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const a = await paid(fx);
+
         const success = await event(
           fx,
           a.pi,
@@ -138,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
           2000,
           a.intake,
         );
+
         const olderProcessing = await event(
           fx,
           a.pi,
@@ -145,15 +152,19 @@ describe.skipIf(!ADMIN_URL)(
           1000,
           a.intake,
         );
+
         expect((await work(db, success.id)).outcome).toBe("applied");
-        expect(await work(db, olderProcessing.id)).toMatchObject({
+        await expect(work(db, olderProcessing.id)).resolves.toMatchObject({
           outcome: "stale",
           effect: "processing",
           status: "completed",
         });
-        expect(await intakeStatus(a.intake.donationId)).toBe("completed");
+        await expect(intakeStatus(a.intake.donationId)).resolves.toBe(
+          "completed",
+        );
 
         const b = await paid(fx);
+
         const failure = await event(
           fx,
           b.pi,
@@ -161,6 +172,7 @@ describe.skipIf(!ADMIN_URL)(
           2000,
           b.intake,
         );
+
         const older = await event(
           fx,
           b.pi,
@@ -168,18 +180,20 @@ describe.skipIf(!ADMIN_URL)(
           1000,
           b.intake,
         );
-        expect(await work(db, failure.id)).toMatchObject({
+
+        await expect(work(db, failure.id)).resolves.toMatchObject({
           outcome: "applied",
           status: "failed",
         });
-        expect(await work(db, older.id)).toMatchObject({
+        await expect(work(db, older.id)).resolves.toMatchObject({
           outcome: "stale",
           status: "failed",
         });
-        expect(await intakeStatus(b.intake.donationId)).toBe("failed");
+        await expect(intakeStatus(b.intake.donationId)).resolves.toBe("failed");
 
         const c = await paid(fx);
         const steps: string[] = [];
+
         for (const [type, at] of [
           ["payment_intent.processing", 1000],
           ["payment_intent.payment_failed", 1100],
@@ -187,8 +201,9 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const e = await event(fx, c.pi, type, at, c.intake);
           const r = await work(db, e.id);
-          steps.push(`${r.outcome} ${r.status}`);
+          steps.push(`${readText(r.outcome)} ${readText(r.status)}`);
         }
+
         expect(steps).toEqual([
           "applied processing",
           "applied failed",
@@ -205,6 +220,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
+
         const failure = await event(
           fx,
           pi,
@@ -212,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
           5000,
           intake,
         );
+
         const processing = await event(
           fx,
           pi,
@@ -219,8 +236,9 @@ describe.skipIf(!ADMIN_URL)(
           5000,
           intake,
         );
+
         expect((await work(db, failure.id)).status).toBe("failed");
-        expect(await work(db, processing.id)).toMatchObject({
+        await expect(work(db, processing.id)).resolves.toMatchObject({
           outcome: "stale",
           status: "failed",
         });
@@ -236,6 +254,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
+
         const failed = await event(
           fx,
           pi,
@@ -243,7 +262,8 @@ describe.skipIf(!ADMIN_URL)(
           100,
           intake,
         );
-        expect(await work(db, failed.id)).toMatchObject({
+
+        await expect(work(db, failed.id)).resolves.toMatchObject({
           outcome: "applied",
           status: "failed",
         });
@@ -251,13 +271,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.gifts).toEqual([]);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donations WHERE id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donations WHERE id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
+
         const later = await event(
           fx,
           pi,
@@ -265,6 +288,7 @@ describe.skipIf(!ADMIN_URL)(
           200,
           intake,
         );
+
         const done = await work(db, later.id);
         expect(done).toMatchObject({ outcome: "applied", status: "completed" });
         rows = await moneyRows(db, fx.A.tenant);
@@ -278,6 +302,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(done.donor_id).toEqual(expect.any(String));
 
         const second = await paid(fx);
+
         const canceled = await event(
           fx,
           second.pi,
@@ -285,11 +310,13 @@ describe.skipIf(!ADMIN_URL)(
           100,
           second.intake,
         );
-        expect(await work(db, canceled.id)).toMatchObject({
+
+        await expect(work(db, canceled.id)).resolves.toMatchObject({
           outcome: "applied",
           effect: "canceled",
           status: "failed",
         });
+
         const again = await event(
           fx,
           second.pi,
@@ -297,9 +324,11 @@ describe.skipIf(!ADMIN_URL)(
           300,
           second.intake,
         );
-        expect(await work(db, again.id)).toMatchObject({
+
+        await expect(work(db, again.id)).resolves.toMatchObject({
           outcome: "no_change",
         });
+
         const processing = await event(
           fx,
           second.pi,
@@ -307,10 +336,13 @@ describe.skipIf(!ADMIN_URL)(
           400,
           second.intake,
         );
-        expect(await work(db, processing.id)).toMatchObject({
+
+        await expect(work(db, processing.id)).resolves.toMatchObject({
           outcome: "stale",
         });
-        expect(await intakeStatus(second.intake.donationId)).toBe("failed");
+        await expect(intakeStatus(second.intake.donationId)).resolves.toBe(
+          "failed",
+        );
       }));
 
     it("C13: the copy: the allocations equal the intake's lines in number, order, targets, fee flag and amount; the gift carries the intake's tenant, entity, amount, currency, payment and Stripe event, split for more than one line, and no header target (D-18, AL-2681 rest PR 1: the first success now names the giver, so the gift carries the donor the apply wrote, matched and awaiting review)", () =>
@@ -318,6 +350,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
         const worker = await missionary(db, fx.A);
+
         const { intake, pi } = await paid(fx, {
           lines: [
             { amount: 5000 },
@@ -325,6 +358,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: fee, fee: true, amount: 300 },
           ],
         });
+
         const e = await storeEvent(db, fx.A, succeeded(pi, intake.amount));
         const r = await work(db, e.id);
         const rows = await moneyRows(db, fx.A.tenant);
@@ -348,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         await role(db, null);
+
         const lines = (
           await db.query(
             `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount
@@ -355,12 +390,14 @@ describe.skipIf(!ADMIN_URL)(
             [intake.donationId],
           )
         ).rows;
+
         expect(
           rows.allocations.map(({ staged_gift_id, intake_format, ...a }) => {
             expect([staged_gift_id, intake_format]).toEqual([
               r.staged_gift_id,
               "line_based",
             ]);
+
             return a;
           }),
         ).toEqual(lines);
@@ -385,20 +422,24 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         const single = await paid(fx);
+
         const s = await storeEvent(
           db,
           fx.A,
           succeeded(single.pi, single.intake.amount),
         );
+
         await work(db, s.id);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT allocation_status FROM public.staged_gifts WHERE donation_id = $1",
-              [single.intake.donationId],
-            )
-          ).rows[0].allocation_status,
+          readRow(
+            (
+              await db.query(
+                "SELECT allocation_status FROM public.staged_gifts WHERE donation_id = $1",
+                [single.intake.donationId],
+              )
+            ).rows[0],
+          ).allocation_status,
         ).toBe("single_allocation");
       }));
 
@@ -406,6 +447,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
+
         const applied = await event(
           fx,
           pi,
@@ -413,6 +455,7 @@ describe.skipIf(!ADMIN_URL)(
           2000,
           intake,
         );
+
         const stale = await event(
           fx,
           pi,
@@ -420,6 +463,7 @@ describe.skipIf(!ADMIN_URL)(
           1000,
           intake,
         );
+
         const contradicted = await event(
           fx,
           pi,
@@ -427,18 +471,25 @@ describe.skipIf(!ADMIN_URL)(
           3000,
           intake,
         );
-        const outcomes: Record<string, unknown>[] = [];
-        for (const e of [applied, stale, contradicted] as StoredEvent[])
+
+        const outcomes: ReturnType<typeof coreOutcome>[] = [];
+
+        for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           outcomes.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
-        expect(outcomes.map((o) => `${o.outcome} ${o.reason ?? ""}`)).toEqual([
-          "applied ",
-          "stale ",
-          "contradiction cancel_after_success",
-        ]);
+        }
+
+        expect(
+          outcomes.map(
+            (o) => `${readText(o.outcome)} ${readText(o.reason ?? "")}`,
+          ),
+        ).toEqual(["applied ", "stale ", "contradiction cancel_after_success"]);
         const before = digest(await moneyRows(db, fx.A.tenant));
-        const again: Record<string, unknown>[] = [];
-        for (const e of [applied, stale, contradicted] as StoredEvent[])
+        const again: ReturnType<typeof coreOutcome>[] = [];
+
+        for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           again.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
+        }
+
         expect(again).toEqual([
           {
             outcome: "no_change",

@@ -13,13 +13,17 @@ import {
   SidebarTrigger,
 } from "../../../packages/ui/components/shadcn/sidebar";
 import { TooltipProvider } from "../../../packages/ui/components/shadcn/tooltip";
+
 // Load real application compositions only inside this isolated browser fixture.
 const { LayoutToggle } =
   await import("../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle");
+
 const { LabelForm } =
   await import("../../../apps/admin/features/support-hub/components/labels/LabelForm");
+
 const { SetTenantDefaultDialog } =
   await import("../../../apps/admin/app/(app)/crm/gift-history-dialogs");
+
 const { GiftHistoryViewSwitcher } =
   await import("../../../apps/admin/app/(app)/crm/gift-history-view-switcher");
 
@@ -30,6 +34,7 @@ export function CompositionContracts() {
   const [saved, setSaved] = useState("");
   const [changes, setChanges] = useState(0);
   const [tenantDefaultOpen, setTenantDefaultOpen] = useState(false);
+
   const namedViews = ["First", "Second"].map((suffix, index) => ({
     id: `layout-view-${index}`,
     name: `${"SharedPrefix".repeat(20)}${suffix}`,
@@ -38,6 +43,7 @@ export function CompositionContracts() {
     pinnedActionId: null,
     settings: null,
   }));
+
   return (
     <section
       id="composition-contracts"
@@ -65,7 +71,7 @@ export function CompositionContracts() {
             size="lg"
             tooltip="Projects help"
             render={(props, state) => (
-              <button {...props} data-render-size={state.size} />
+              <button type="button" {...props} data-render-size={state.size} />
             )}
           >
             Composed Projects
@@ -74,9 +80,9 @@ export function CompositionContracts() {
         </SidebarProvider>
       </TooltipProvider>
       <output aria-label="Sidebar changes">{changes}</output>
-      <Badge render={<a href="#composition-destination" />}>
-        Badge destination
-      </Badge>
+      <Badge
+        render={<a href="#composition-destination">Badge destination</a>}
+      />
       <a href="#composition-destination" className={buttonVariants()}>
         Styled destination
       </a>

@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import { DataTableColumnHeader } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-column-header";
 import {
@@ -26,13 +26,15 @@ function PinningHarness() {
     data,
     columns,
   });
+
   const column = table.getColumn("name");
+  assert.isDefined(column);
 
   return (
     <>
       <DataTableColumnHeader column={column} title="Name" />
       <output aria-label="Column pinning">
-        {column.getIsPinned() ? "Pinned" : "Unpinned"}
+        {column.getIsPinned() === false ? "Unpinned" : "Pinned"}
       </output>
     </>
   );
@@ -50,6 +52,7 @@ describe("shared table column pinning", () => {
     const trigger = screen.getByRole("button", {
       name: "Name, not sorted, column options",
     });
+
     fireEvent.click(trigger);
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Pin to left" }),

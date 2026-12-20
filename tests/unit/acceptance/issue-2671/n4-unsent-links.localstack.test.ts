@@ -1,7 +1,20 @@
+import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
+import type { Database } from "@asym/database/types";
 import { createClient as createSupabase } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { createAuthRequests } from "../../auth/next-auth-request";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
@@ -16,105 +29,140 @@ const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
 const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
+
 const REQUIRED =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
+
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "the local-supabase job supplies N4_SIGN_IN_IT_* (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 
-const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
-  tasks: [] as Array<() => Promise<void> | void>,
-  sent: [] as Array<{ to: string; text: string }>,
-  withdraw: new Set<string>(),
-  suppress: async (_tenant: string, _email: string): Promise<void> => {},
-  messages: 0,
-}));
-
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    get: (name: string) =>
-      h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
-    set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) h.jar.delete(name);
-      else h.jar.set(name, value);
-    },
-  }),
-}));
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  after: (task: () => Promise<void>) => {
-    h.tasks.push(task);
-  },
-}));
-vi.mock(
-  "../../../../packages/api/src/auth/auth-mail",
-  async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
-    readAuthSender: async () => ({
-      apiKey: "re_never_used",
-      fromEmail: "accounts@unsent.example.test",
-      fromName: "Unsent Organization",
-      replyTo: null,
-    }),
-  }),
-);
-vi.mock("@asym/email", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  sendEmail: async (
-    _apiKey: string,
-    options: { to: { email: string }; text: string },
-  ) => {
-    h.sent.push({ to: options.to.email, text: options.text });
-    h.messages += 1;
-    return {
-      success: true,
-      messageId: `unsent-fixture-${h.messages}`,
-      correlationId: `unsent-fixture-${h.messages}`,
-      recipientCount: 1,
-    };
-  },
-}));
-vi.mock(
-  "../../../../packages/api/src/identity/auth-mail-store",
-  async (importActual) => {
-    const actual = await importActual<{
-      deliverAuthMail: (
-        request: unknown,
-        mail: unknown,
-        anchor: unknown,
-      ) => Promise<unknown>;
-    }>();
-    return {
-      ...actual,
-      deliverAuthMail: async (
-        request: { tenantId: string; recipient: { email: string } },
-        mail: unknown,
-        anchor: unknown,
-      ) => {
-        if (h.withdraw.has(request.recipient.email))
-          await h.suppress(request.tenantId, request.recipient.email);
-        return actual.deliverAuthMail(request, mail, anchor);
-      },
-    };
-  },
-);
+const requests = createAuthRequests();
+const sent: { to: string; text: string }[] = [];
+const expectedMail = new Set<string>();
+const withdraw = new Set<string>();
+const checked = new Set<string>();
+const unexpected: string[] = [];
+const mailEndpoint = "https://resend.invalid";
 
 type Kind = "invitation" | "recovery" | "registration";
 
 const visitor = () => `198.19.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+
 const SENDER = {
   apiKey: "re_never_used",
   fromEmail: "accounts@unsent.example.test",
   fromName: "Unsent Organization",
   replyTo: null,
 };
+
+async function installMailTransport(
+  tenantId: string,
+  suppress: (tenant: string, email: string) => Promise<void>,
+) {
+  const { encryptResendApiKey } =
+    await import("../../../../packages/api/src/email/crypto");
+
+  const transport = globalThis.fetch;
+  const stack = new URL(API).origin;
+
+  const sender = {
+    id: randomUUID(),
+    tenant_id: tenantId,
+    is_connected: true,
+    domain_authenticated: true,
+    default_from_email: SENDER.fromEmail,
+    default_from_name: SENDER.fromName,
+    reply_to_email: SENDER.replyTo,
+    resend_api_key_encrypted: encryptResendApiKey(SENDER.apiKey),
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { origin, pathname } = new URL(request.url);
+
+      try {
+        if (
+          origin === mailEndpoint &&
+          pathname === "/emails" &&
+          request.method === "POST" &&
+          request.headers.get("authorization") === `Bearer ${SENDER.apiKey}`
+        ) {
+          const {
+            to: [to],
+            text,
+          } = z
+            .object({
+              to: z.tuple([z.string()]),
+              text: z.string(),
+            })
+            .parse(await request.json());
+
+          if (!expectedMail.delete(to)) {
+            throw new Error("Unexpected auth mail recipient");
+          }
+
+          sent.push({ to, text });
+
+          return Response.json({ id: `unsent-fixture-${sent.length}` });
+        }
+
+        if (origin !== stack || !/^\/(?:rest|auth)\/v1\//.test(pathname)) {
+          throw new Error("Unexpected N4 destination");
+        }
+
+        if (
+          request.method === "POST" &&
+          pathname === "/rest/v1/rpc/mail_read_tenant_sender"
+        ) {
+          z.object({ p_tenant_id: z.literal(tenantId) }).parse(
+            await request.json(),
+          );
+
+          return Response.json(sender);
+        }
+
+        if (
+          request.method === "POST" &&
+          pathname === "/rest/v1/rpc/mail_suppression_key"
+        ) {
+          const { raw } = z
+            .object({ raw: z.string() })
+            .parse(await request.clone().json());
+
+          if (withdraw.has(raw)) {
+            checked.add(raw);
+          }
+        }
+
+        if (
+          request.method === "POST" &&
+          pathname === "/rest/v1/rpc/mail_link_source_id"
+        ) {
+          for (const email of withdraw) {
+            if (!checked.delete(email)) {
+              throw new Error("Expected a consent check before link delivery");
+            }
+
+            await suppress(tenantId, email);
+            withdraw.delete(email);
+          }
+        }
+
+        return await transport(request);
+      } catch (error) {
+        unexpected.push(`${request.method} ${pathname}`);
+        throw error;
+      }
+    },
+  );
+}
 
 describe.skipIf(!READY)(
   "AL-2671 N4, review of pull request 2993: consent withdrawn between the refusal check and the send leaves no live link record, for each of the three kinds (local stack)",
@@ -123,6 +171,7 @@ describe.skipIf(!READY)(
       DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
       "n4-unsent",
     );
+
     let accountKey: typeof SignInAnswers.signInAccountKey;
     let issueRecovery: typeof RecoveryRequest.issueRecoveryLink;
     let register: typeof RegistrationRequest.POST;
@@ -140,12 +189,15 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       await f.setup();
-      h.suppress = async (tenant, email) => {
+      vi.stubEnv("RESEND_BASE_URL", mailEndpoint);
+      vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
+      await installMailTransport(f.tenantA, async (tenant, email) => {
         await f.admin.query(
           "insert into public.email_suppressions (tenant_id, email, suppression_type, source) values ($1, $2, 'bounce', 'n4-unsent fixture')",
           [tenant, email],
         );
-      };
+      });
+
       ({ signInAccountKey: accountKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ issueRecoveryLink: issueRecovery } =
@@ -160,7 +212,24 @@ describe.skipIf(!READY)(
         await import("@asym/database/supabase/server"));
     });
 
+    afterEach(async () => {
+      await requests.settle();
+
+      const errors = unexpected.splice(0);
+      const withdrawals = checked.size;
+      const deliveries = expectedMail.size;
+      checked.clear();
+      expectedMail.clear();
+
+      if (errors.length || withdrawals || deliveries) {
+        throw new Error(
+          `N4 transport failures: ${errors.join(", ")}; pending withdrawals: ${withdrawals}; pending mail: ${deliveries}`,
+        );
+      }
+    });
+
     afterAll(async () => {
+      vi.unstubAllGlobals();
       await f.admin.query(
         "delete from auth.sessions where user_id = any($1::uuid[])",
         [f.users],
@@ -190,25 +259,38 @@ describe.skipIf(!READY)(
         "select id from auth.users where email = $1",
         [email],
       );
-      const id = rows[0]?.id as string | undefined;
-      if (id && !f.users.includes(id)) f.users.push(id);
+
+      const id = rows[0] === undefined ? undefined : readRowId(rows[0]);
+
+      if (id && !f.users.includes(id)) {
+        f.users.push(id);
+      }
     }
 
     async function staffMember(email: string) {
-      const admin = createSupabase(API, SERVICE, {
+      const admin = createSupabase<Database>(API, SERVICE, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       const password = `unsent ${randomBytes(12).toString("base64url")}`;
+
       const { data, error } = await admin.auth.admin.createUser({
         email,
         email_confirm: true,
         password,
       });
+
       expect(error).toBeNull();
-      f.users.push(data.user!.id);
-      await f.member({ user: data.user!.id, email }, f.tenantA);
+
+      if (!data.user) {
+        throw new TypeError("Missing staff fixture user");
+      }
+
+      f.users.push(data.user.id);
+      await f.member({ user: data.user.id, email }, f.tenantA);
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
+
       return { email, password };
     }
 
@@ -216,15 +298,11 @@ describe.skipIf(!READY)(
       person: { email: string; password: string },
       newEmail: string,
     ) {
-      const jar = new Map<string, string>();
-      h.jar = jar;
-      const client = await serverClient(null);
-      expect((await client.auth.signInWithPassword(person)).error).toBeNull();
-      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       const address = visitor();
       f.trackWindowKey(address);
+
       try {
-        const answer = await askChange(
+        const answer = await requests.inRequest(
           new Request(`http://${f.core.staff}/admin/api/auth/email-change`, {
             method: "POST",
             headers: {
@@ -239,9 +317,21 @@ describe.skipIf(!READY)(
               newEmail,
             }),
           }),
+          async (request) => {
+            const client = await serverClient(null);
+            expect(
+              (await client.auth.signInWithPassword(person)).error,
+            ).toBeNull();
+            vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
+            return await askChange(request);
+          },
+          { host: "localhost:3000" },
         );
+
         expect(answer.status, await answer.clone().text()).toBe(200);
-        while (h.tasks.length) await h.tasks.shift()!();
+
+        await requests.settle();
       } finally {
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
@@ -250,9 +340,14 @@ describe.skipIf(!READY)(
     async function invitationFor(email: string, invitedBy: string) {
       const selector = randomBytes(24).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
+
       const digest = createHash("sha256")
-        .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
+        .update(
+          `asym-membership-invitation:v1:${selector}:${verifier}`,
+          "utf-8",
+        )
         .digest();
+
       const { rows } = await f.admin.query(
         `insert into public.membership_invitations
            (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
@@ -262,47 +357,61 @@ describe.skipIf(!READY)(
          returning expires_at`,
         [f.tenantA, email, selector, digest, invitedBy],
       );
+
       return {
         selector,
         verifier,
-        expiresAt: new Date(rows[0].expires_at).toISOString(),
+        expiresAt: new Date(
+          z
+            .union([z.date(), z.string(), z.number()])
+            .parse(readColumn(rows[0], "expires_at")),
+        ).toISOString(),
       };
     }
 
-    const asks: Record<Kind, (email: string) => Promise<unknown>> = {
-      async invitation(email) {
+    const asks = {
+      async invitation(email: string) {
         f.trackLeaseAccount(email);
         const inviter = await f.staff();
         await f.admin.query(
           "insert into public.profiles(id,email) values ($1,$2) on conflict (id) do nothing",
           [inviter.user, inviter.email],
         );
+
         const profile = await f.admin.query(
           "select id from public.profiles where user_id=$1",
           [inviter.user],
         );
+
         expect(profile.rowCount).toBe(1);
+
         const outcome = await mailInvitation({
           tenantId: f.tenantA,
-          inviterId: profile.rows[0].id,
+          inviterId: readRowId(profile.rows[0]),
           email,
           role: "staff",
           invitation: await invitationFor(email, inviter.user),
           visitor: null,
           sender: SENDER,
         });
+
         await trackLogin(email);
+
         return outcome;
       },
-      async recovery(email) {
+      async recovery(email: string) {
         const site = f.sites[f.tenantA];
-        if (!site)
+
+        if (!site) {
           throw new Error("the fixture holds no Site for organization A");
+        }
+
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
-        return issueRecovery({
+
+        return await issueRecovery({
           email,
           tenantId: f.tenantA,
           anchor: { site },
@@ -313,12 +422,13 @@ describe.skipIf(!READY)(
           sender: SENDER,
         });
       },
-      async registration(email) {
+      async registration(email: string) {
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
-        const response = await register(
+
+        const response = await requests.inRequest(
           new Request(`http://${f.core.donor_account}/api/auth/registration`, {
             method: "POST",
             headers: {
@@ -331,58 +441,80 @@ describe.skipIf(!READY)(
             },
             body: JSON.stringify({ email }),
           }),
+          register,
+          { host: "localhost:3000" },
         );
+
         expect(response.status).toBe(200);
-        const body = await response.json();
-        while (h.tasks.length) await h.tasks.shift()!();
+        const body: unknown = await response.json();
+
+        await requests.settle();
+
         await trackLogin(email);
-        return body;
+
+        return z
+          .looseObject({ ok: z.boolean(), message: z.string() })
+          .parse(body);
       },
     };
 
-    const firstAnswer: Record<Kind, () => unknown> = {
+    const firstAnswer: Record<Kind, () => string | typeof registrationSent> = {
       invitation: () => "suppressed",
       recovery: () => "suppressed",
       registration: () => registrationSent,
     };
-    const secondAnswer: Record<Kind, () => unknown> = {
+
+    const secondAnswer: Record<Kind, () => string | typeof registrationSent> = {
       invitation: () => "sent",
       recovery: () => "sent",
       registration: () => registrationSent,
     };
 
     const records = async (kind: string, email: string) =>
-      (
-        await f.admin.query(
-          `select selector, status, sealed_credential is null as unsealed
+      readRows(
+        (
+          await f.admin.query(
+            `select selector, status, sealed_credential is null as unsealed
              from public.protected_action_links
             where tenant_id = $1 and kind = $2 and recipient_email_normalized = $3
             order by created_at`,
-          [f.tenantA, kind, email],
-        )
-      ).rows as { selector: string; status: string; unsealed: boolean }[];
+            [f.tenantA, kind, email],
+          )
+        ).rows,
+      );
 
     const mailedSelectors = (email: string) =>
-      h.sent
-        .filter((mail) => mail.to === email)
-        .map((mail) =>
-          new URL(/open this link: (\S+)/.exec(mail.text)![1]!).pathname
-            .split("/")
-            .pop()!,
-        );
+      sent.flatMap((mail) => {
+        if (mail.to !== email) {
+          return [];
+        }
+
+        const link = /open this link: (\S+)/.exec(mail.text)?.[1];
+
+        if (link === undefined) {
+          throw new TypeError("Expected an action link in the message");
+        }
+
+        return [new URL(link).pathname.split("/").pop()];
+      });
 
     it.each(["invitation", "recovery", "registration"] as const)(
       "%s: the send finds the address suppressed, nothing is mailed, the person is told what they were told before, and the record is not live; a second request then behaves as a first",
       async (kind) => {
         const email = `n4-unsent-${kind}-${randomUUID()}@example.test`;
-        if (kind === "recovery") await staffMember(email);
 
-        h.withdraw.add(email);
-        try {
-          expect(await asks[kind](email)).toEqual(firstAnswer[kind]());
-        } finally {
-          h.withdraw.delete(email);
+        if (kind === "recovery") {
+          await staffMember(email);
         }
+
+        withdraw.add(email);
+
+        try {
+          await expect(asks[kind](email)).resolves.toEqual(firstAnswer[kind]());
+        } finally {
+          withdraw.delete(email);
+        }
+
         expect(mailedSelectors(email)).toEqual([]);
         const [first, ...none] = await records(kind, email);
         expect(none).toEqual([]);
@@ -392,12 +524,15 @@ describe.skipIf(!READY)(
           "delete from public.email_suppressions where tenant_id = $1 and email = $2",
           [f.tenantA, email],
         );
-        expect(await asks[kind](email)).toEqual(secondAnswer[kind]());
+        expectedMail.add(email);
+        await expect(asks[kind](email)).resolves.toEqual(secondAnswer[kind]());
         const mailed = mailedSelectors(email);
         expect(mailed).toHaveLength(1);
+
         const live = (await records(kind, email)).filter(
           (record) => record.status === "issued",
         );
+
         expect(live.map((record) => record.selector)).toEqual(mailed);
       },
     );
@@ -406,34 +541,44 @@ describe.skipIf(!READY)(
       const first = await staffMember(
         `n4-unsent-change-a-${randomUUID()}@example.test`,
       );
+
       const second = await staffMember(
         `n4-unsent-change-b-${randomUUID()}@example.test`,
       );
+
       const newEmail = `n4-unsent-change-new-${randomUUID()}@example.test`;
 
-      h.withdraw.add(first.email);
+      withdraw.add(first.email);
+
       try {
         await askToChange(first, newEmail);
       } finally {
-        h.withdraw.delete(first.email);
+        withdraw.delete(first.email);
       }
+
       expect(mailedSelectors(first.email)).toEqual([]);
       expect(mailedSelectors(newEmail)).toEqual([]);
+
       for (const [kind, email] of [
         ["address_change_current", first.email],
         ["address_change_new", newEmail],
-      ] as const)
+      ] as const) {
         expect(
           (await records(kind, email)).map((record) => record.status),
           kind,
         ).toEqual(["replaced"]);
+      }
 
+      expectedMail.add(second.email);
+      expectedMail.add(newEmail);
       await askToChange(second, newEmail);
       const mailed = mailedSelectors(newEmail);
       expect(mailed).toHaveLength(1);
+
       const live = (await records("address_change_new", newEmail)).filter(
         (record) => record.status === "issued",
       );
+
       expect(live.map((record) => record.selector)).toEqual(mailed);
     });
   },

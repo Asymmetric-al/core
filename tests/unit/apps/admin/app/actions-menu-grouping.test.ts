@@ -6,12 +6,13 @@ import { describe, expect, it } from "vitest";
 const root = new NodeURL("../../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf8");
+  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf-8");
 }
 
 function actionsGroupSource(source: string) {
   const groupStart = source.indexOf("<DropdownMenuGroup>");
   const groupEnd = source.indexOf("</DropdownMenuGroup>", groupStart);
+
   return source.slice(groupStart, groupEnd);
 }
 

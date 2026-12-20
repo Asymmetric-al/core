@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it.each([
+test.each([
   ["care", "Member Care"],
   ["care/directory", "Care directory"],
   ["care/directory/[id]", "Member profile"],
@@ -17,8 +17,9 @@ it.each([
         `../../../../../../apps/admin/app/(app)/${route}/page.tsx`,
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(source).toContain(`title: "${title}"`);
     expect(source).toContain("export const metadata: Metadata");
     expect(source).toContain("return <PageClient />");

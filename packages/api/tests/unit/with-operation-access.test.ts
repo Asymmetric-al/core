@@ -1,36 +1,21 @@
-/**
- * AL-2675 (WP2a sweep): `withOperation` gates on a registry capability, the
- * tenant-administrator flag or a membership class. The real gate functions
- * run; only the verified session and the admin client are stubbed.
- */
+import { sessionCookie, withRequestStore } from "./next-request-store";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import { offlineFetch } from "./offline-supabase";
 import { withOperation } from "../../src/shared/with-operation";
 
-import type * as AuthModule from "@asym/auth/context";
-import type { AuthContext } from "@asym/auth/context";
+import type { AuthContext, AuthContextReader } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
 
-const h = vi.hoisted(() => ({ auth: vi.fn() }));
+const invalidInputErrorSchema = z.strictObject({
+  error: z.string(),
+  code: z.string(),
+  requestId: z.string(),
+});
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({ client: {}, error: null })),
-}));
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
-vi.mock("../../src/shared/request-session-client", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../src/shared/request-session-client")
-  >()),
-  createRequestSessionClient: vi.fn(async () => ({})),
-}));
+const ports = { readAuth: vi.fn<AuthContextReader["getAuthContext"]>() };
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
@@ -47,6 +32,7 @@ function context(membership: Partial<AuthMembership> | null): AuthContext {
         },
       ]
     : [];
+
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
     email: null,
@@ -74,49 +60,71 @@ function context(membership: Partial<AuthMembership> | null): AuthContext {
 
 const request = () =>
   new NextRequest("https://admin.example.test/api/x", {
-    headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+    headers: { cookie: `__Host-sb-127-auth-token=${sessionCookie()}` },
   });
+
 const ok = vi.fn(async () => NextResponse.json({ ok: true }));
 
 async function status(
   options: Parameters<typeof withOperation>[1],
   auth: AuthContext,
 ) {
-  h.auth.mockResolvedValue(auth);
-  return (await withOperation(ok, options)(request())).status;
+  ports.readAuth.mockResolvedValue(auth);
+
+  const incoming = request();
+
+  const result = await withRequestStore(incoming, () =>
+    withOperation(ok, options, ports)(incoming),
+  );
+
+  return result.status;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  offlineFetch(() => {
+    throw new Error("An access probe must not reach the database");
+  });
+});
 
 describe("withOperation access options (AL-2675)", () => {
   it("does not run the caller handler without a resolved assignment", async () => {
-    expect(await status({}, context(null))).toBe(403);
+    await expect(status({}, context(null))).resolves.toBe(403);
     expect(ok).not.toHaveBeenCalled();
   });
+
   it("capability: admits a holder and refuses a row whose bundle lacks it", async () => {
     const gate = { capability: "contributions.apply_corrections" } as const;
-    expect(await status(gate, context({ staffRole: "finance" }))).toBe(200);
-    expect(await status(gate, context({ staffRole: "mobilizer" }))).toBe(403);
-    expect(
-      await status(gate, context({ role: "donor", staffRole: null })),
-    ).toBe(403);
+    await expect(status(gate, context({ staffRole: "finance" }))).resolves.toBe(
+      200,
+    );
+    await expect(
+      status(gate, context({ staffRole: "mobilizer" })),
+    ).resolves.toBe(403);
+    await expect(
+      status(gate, context({ role: "donor", staffRole: null })),
+    ).resolves.toBe(403);
   });
 
   it("tenantAdministrator: admits only the flagged staff row", async () => {
     const gate = { tenantAdministrator: true } as const;
-    expect(await status(gate, context({ isTenantAdmin: true }))).toBe(200);
-    expect(await status(gate, context({ isTenantAdmin: false }))).toBe(403);
+    await expect(status(gate, context({ isTenantAdmin: true }))).resolves.toBe(
+      200,
+    );
+    await expect(status(gate, context({ isTenantAdmin: false }))).resolves.toBe(
+      403,
+    );
   });
 
   it("roleClasses: admits a live membership of a listed class", async () => {
     const gate = { roleClasses: ["donor", "staff"] } as const;
-    expect(
-      await status(gate, context({ role: "donor", staffRole: null })),
-    ).toBe(200);
-    expect(await status(gate, context({}))).toBe(200);
-    expect(
-      await status(gate, context({ role: "missionary", staffRole: null })),
-    ).toBe(403);
+    await expect(
+      status(gate, context({ role: "donor", staffRole: null })),
+    ).resolves.toBe(200);
+    await expect(status(gate, context({}))).resolves.toBe(200);
+    await expect(
+      status(gate, context({ role: "missionary", staffRole: null })),
+    ).resolves.toBe(403);
   });
 
   it("an unauthenticated caller gets 401 under every option", async () => {
@@ -126,13 +134,15 @@ describe("withOperation access options (AL-2675)", () => {
       userId: null,
       role: null,
     };
+
     for (const gate of [
       { capability: "admin.dashboard.access" as const },
       { tenantAdministrator: true as const },
       { roleClasses: ["staff" as const] },
     ]) {
-      expect(await status(gate, anonymous)).toBe(401);
+      await expect(status(gate, anonymous)).resolves.toBe(401);
     }
+
     expect(ok).not.toHaveBeenCalled();
   });
 });
@@ -141,16 +151,22 @@ describe("authenticated mutation admission", () => {
   it.each(["admin", "donor", "missionary"])(
     "verifies browser writes on %s",
     async (surface) => {
-      h.auth.mockResolvedValue(context({}));
+      ports.readAuth.mockResolvedValue(context({}));
       const origin = `https://${surface}.example.test`;
+
       const submit = (headers: Record<string, string>, body?: string) =>
-        withOperation(ok)(
-          new NextRequest(origin + "/api/example", {
+        withOperation(
+          ok,
+          undefined,
+          ports,
+        )(
+          new NextRequest(`${origin}/api/example`, {
             method: "PATCH",
             headers: { authorization: "Bearer example", ...headers },
             body,
           }),
         );
+
       expect(
         (
           await submit(
@@ -180,14 +196,21 @@ describe("authenticated mutation admission", () => {
       const wrongType = await submit({ "content-type": "text/plain" }, "{}");
       expect(wrongType.status).toBe(415);
       expect(wrongType.headers.get("cache-control")).toBe("no-store");
-      expect(await wrongType.json()).toEqual({
+
+      const wrongTypeBody = invalidInputErrorSchema.parse(
+        await wrongType.json(),
+      );
+
+      expect(wrongTypeBody).toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
-        requestId: expect.any(String),
+        requestId: wrongTypeBody.requestId,
       });
       const untyped = await submit({}, "{}");
       expect(untyped.status).toBe(415);
-      expect(await untyped.json()).toMatchObject({ code: "INVALID_INPUT" });
+      await expect(untyped.json()).resolves.toMatchObject({
+        code: "INVALID_INPUT",
+      });
       expect((await submit({})).status).toBe(200);
     },
   );

@@ -7,7 +7,7 @@ import type { Metadata } from "next";
 import { hostLeafMetadata } from "@/lib/core-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return hostLeafMetadata({
+  return await hostLeafMetadata({
     title: "No access",
     description: "Your account does not have permission to view this page.",
   });
@@ -15,6 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 async function RequestHostMetadataMarker() {
   await connection();
+
   return null;
 }
 

@@ -1,0 +1,1004 @@
+[
+  {
+    "rule": "anti-slop/no-array-filter-map",
+    "file": "tests/quality/anti-slop-no-array-filter-map.ts",
+    "fail": "export function doubles(values: number[]) { return values.filter((n) => n > 0).map((n) => n * 2); }\n",
+    "clean": "export function doubles(values: number[]) { return values.flatMap((n) => n > 0 ? [n * 2] : []); }\n"
+  },
+  {
+    "rule": "anti-slop/no-conditional-empty-object-spread",
+    "file": "tests/quality/anti-slop-no-conditional-empty-object-spread.ts",
+    "fail": "export function options(dense: boolean) { return { size: 1, ...(dense ? { gap: 0 } : {}) }; }\n",
+    "clean": "export function options(dense: boolean) { return dense ? { gap: 0, size: 1 } : { size: 1 }; }\n"
+  },
+  {
+    "rule": "anti-slop/no-known-value-widening",
+    "file": "tests/quality/anti-slop-no-known-value-widening.ts",
+    "fail": "export const reply: unknown = { ok: true };\n",
+    "clean": "export const reply = { ok: true };\n"
+  },
+  {
+    "rule": "anti-slop/no-object-parameters",
+    "file": "tests/quality/anti-slop-no-object-parameters.ts",
+    "fail": "export function keys(value: object) { return Object.keys(value); }\n",
+    "clean": "export function keys(value: Record<string, string>) { return Object.keys(value); }\n"
+  },
+  {
+    "rule": "anti-slop/no-shape-in-symbol-names",
+    "file": "tests/quality/anti-slop-no-shape-in-symbol-names.ts",
+    "fail": "export const receiptShape = 4;\n",
+    "clean": "export const receiptCount = 4;\n"
+  },
+  {
+    "rule": "eslint/default-case",
+    "file": "tests/quality/eslint-default-case.ts",
+    "fail": "export function status(code: number) {\n  switch (code) {\n    case 200: { return \"ok\"; }\n\n    case 404: { return \"missing\"; }\n  }\n\n  return \"unknown\";\n}\n",
+    "clean": "export function status(code: number) {\n  switch (code) {\n    case 200: { return \"ok\"; }\n\n    case 404: { return \"missing\"; }\n\n    default: { return \"unknown\"; }\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/func-names",
+    "file": "tests/quality/eslint-func-names.ts",
+    "fail": "export const double = function (n: number) { return n * 2; };\n",
+    "clean": "export const double = function double(n: number) { return n * 2; };\n"
+  },
+  {
+    "rule": "eslint/no-constant-binary-expression",
+    "file": "tests/quality/eslint-no-constant-binary-expression.ts",
+    "fail": "export const label = \"draft\" ?? \"untitled\";\n",
+    "clean": "export const label = \"draft\";\n"
+  },
+  {
+    "rule": "eslint/no-control-regex",
+    "file": "tests/quality/eslint-no-control-regex.ts",
+    "fail": "export const lineBreak = /\\u000A/;\n",
+    "clean": "export const lineBreak = /\\n/;\n"
+  },
+  {
+    "rule": "eslint/no-div-regex",
+    "file": "tests/quality/eslint-no-div-regex.ts",
+    "fail": "export const assignment = /=/;\n",
+    "clean": "export const assignment = /[=]/;\n"
+  },
+  {
+    "rule": "eslint/no-dupe-keys",
+    "file": "tests/quality/eslint-no-dupe-keys.js",
+    "fail": "export const theme = { shade: \"light\", shade: \"dark\" };\n",
+    "clean": "export const theme = { shade: \"dark\" };\n"
+  },
+  {
+    "rule": "eslint/no-duplicate-imports",
+    "file": "tests/quality/eslint-no-duplicate-imports.ts",
+    "fail": "import { domainToASCII } from \"node:url\";\nimport { domainToUnicode } from \"node:url\";\n\nexport const names = (host: string) => [domainToUnicode(host), domainToASCII(host)];\n",
+    "clean": "import { domainToASCII, domainToUnicode } from \"node:url\";\n\nexport const names = (host: string) => [domainToUnicode(host), domainToASCII(host)];\n"
+  },
+  {
+    "rule": "eslint/no-empty",
+    "file": "tests/quality/eslint-no-empty.ts",
+    "fail": "export function parseLink(text: string) {\n  try {\n    return new URL(text);\n  } catch {}\n}\n",
+    "clean": "export function parseLink(text: string) {\n  try {\n    return new URL(text);\n  } catch {\n    return null;\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-empty-function",
+    "file": "tests/quality/eslint-no-empty-function.ts",
+    "fail": "export const ignore = () => {};\n",
+    "clean": "export const ignore = () => undefined;\n"
+  },
+  {
+    "rule": "eslint/no-eq-null",
+    "file": "tests/quality/eslint-no-eq-null.ts",
+    "fail": "export function missing(value: string | null) { return value == null; }\n",
+    "clean": "export function missing(value: string | null) { return value === null; }\n"
+  },
+  {
+    "rule": "eslint/no-inner-declarations",
+    "file": "tests/quality/eslint-no-inner-declarations.ts",
+    "fail": "export function price(discount: boolean, amount: number) {\n  if (discount) {\n    function halve(value: number) { return value / 2; }\n\n    return halve(amount);\n  }\n\n  return amount;\n}\n",
+    "clean": "function halve(value: number) { return value / 2; }\n\nexport function price(discount: boolean, amount: number) {\n  return discount ? halve(amount) : amount;\n}\n"
+  },
+  {
+    "rule": "eslint/no-loop-func",
+    "file": "tests/quality/eslint-no-loop-func.ts",
+    "fail": "export function register(add: (read: () => number) => void) {\n  let index = 0;\n\n  while (index < 3) {\n    add(() => index);\n    index += 1;\n  }\n}\n",
+    "clean": "export function register(add: (read: () => number) => void) {\n  for (let index = 0; index < 3; index += 1) {\n    add(() => index);\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-multi-assign",
+    "file": "tests/quality/eslint-no-multi-assign.ts",
+    "fail": "export function reset(point: { x: number; y: number }) {\n  point.x = point.y = 0;\n}\n",
+    "clean": "export function reset(point: { x: number; y: number }) {\n  point.x = 0;\n  point.y = 0;\n}\n"
+  },
+  {
+    "rule": "eslint/no-nested-ternary",
+    "file": "tests/quality/eslint-no-nested-ternary.ts",
+    "fail": "export function tier(amount: number) { return amount > 100 ? 'high' : amount > 10 ? 'mid' : 'low'; }\n",
+    "clean": "export function tier(amount: number) {\n  if (amount > 100) {\n    return 'high';\n  }\n\n  return amount > 10 ? 'mid' : 'low';\n}\n"
+  },
+  {
+    "rule": "eslint/no-new-func",
+    "file": "tests/quality/eslint-no-new-func.ts",
+    "fail": "export const double = new Function(\"n\", \"return n * 2\");\n",
+    "clean": "export const double = (n: number) => n * 2;\n"
+  },
+  {
+    "rule": "eslint/no-param-reassign",
+    "file": "tests/quality/eslint-no-param-reassign.ts",
+    "fail": "export function next(value: number) {\n  value += 1;\n\n  return value;\n}\n",
+    "clean": "export function next(value: number) { return value + 1; }\n"
+  },
+  {
+    "rule": "eslint/no-proto",
+    "file": "tests/quality/eslint-no-proto.ts",
+    "fail": "export function parent(value: { id: string }) { return value.__proto__; }\n",
+    "clean": "export function parent(value: { id: string }) { return Object.getPrototypeOf(value); }\n"
+  },
+  {
+    "rule": "eslint/no-regex-spaces",
+    "file": "tests/quality/eslint-no-regex-spaces.ts",
+    "fail": "export const indent = /^    /;\n",
+    "clean": "export const indent = /^ {4}/;\n"
+  },
+  {
+    "rule": "eslint/no-sequences",
+    "file": "tests/quality/eslint-no-sequences.ts",
+    "fail": "export function finish(log: () => void) {\n  return log(), true;\n}\n",
+    "clean": "export function finish(log: () => void) {\n  log();\n\n  return true;\n}\n"
+  },
+  {
+    "rule": "eslint/no-shadow",
+    "file": "tests/quality/eslint-no-shadow.ts",
+    "fail": "export const level = 2;\n\nexport function adjust(level: number) { return level + 1; }\n",
+    "clean": "export const level = 2;\n\nexport function adjust(input: number) { return input + 1; }\n"
+  },
+  {
+    "rule": "eslint/no-throw-literal",
+    "file": "tests/quality/eslint-no-throw-literal.ts",
+    "fail": "export function reject() { throw \"Invalid choice\"; }\n",
+    "clean": "export function reject() { throw new Error(\"Invalid choice\"); }\n"
+  },
+  {
+    "rule": "eslint/no-unmodified-loop-condition",
+    "file": "tests/quality/eslint-no-unmodified-loop-condition.ts",
+    "fail": "export function repeat(count: number, print: () => void) {\n  let remaining = count;\n\n  while (count > 0) {\n    print();\n    remaining -= 1;\n  }\n}\n",
+    "clean": "export function repeat(count: number, print: () => void) {\n  let remaining = count;\n\n  while (remaining > 0) {\n    print();\n    remaining -= 1;\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-unsafe-finally",
+    "file": "tests/quality/eslint-no-unsafe-finally.ts",
+    "fail": "export function read(load: () => string, close: () => void) {\n  try {\n    return load();\n  } finally {\n    close();\n\n    return \"\";\n  }\n}\n",
+    "clean": "export function read(load: () => string, close: () => void) {\n  try {\n    return load();\n  } finally {\n    close();\n  }\n}\n"
+  },
+  {
+    "rule": "eslint/no-unsafe-optional-chaining",
+    "file": "tests/quality/eslint-no-unsafe-optional-chaining.ts",
+    "fail": "export function size(row?: { name: string }) { return (row?.name).length; }\n",
+    "clean": "export function size(row?: { name: string }) { return row?.name.length; }\n"
+  },
+  {
+    "rule": "eslint/no-use-before-define",
+    "file": "tests/quality/eslint-no-use-before-define.ts",
+    "fail": "export const total = base() + 1;\n\nfunction base() { return 1; }\n",
+    "clean": "function base() { return 1; }\n\nexport const total = base() + 1;\n"
+  },
+  {
+    "rule": "eslint/no-useless-concat",
+    "file": "tests/quality/eslint-no-useless-concat.ts",
+    "fail": "export const title = \"New \" + \"entry\";\n",
+    "clean": "export const title = \"New entry\";\n"
+  },
+  {
+    "rule": "eslint/no-useless-escape",
+    "file": "tests/quality/eslint-no-useless-escape.ts",
+    "fail": "export const tag = \"item\\:\";\n",
+    "clean": "export const tag = \"item:\";\n"
+  },
+  {
+    "rule": "eslint/no-useless-return",
+    "file": "tests/quality/eslint-no-useless-return.ts",
+    "fail": "export function save(write: () => void) {\n  write();\n\n  return;\n}\n",
+    "clean": "export function save(write: () => void) { write(); }\n"
+  },
+  {
+    "rule": "eslint/no-void",
+    "file": "tests/quality/eslint-no-void.ts",
+    "fail": "export function start(run: () => number) { return void run(); }\n",
+    "clean": "export function start(run: () => number) { run(); }\n"
+  },
+  {
+    "rule": "eslint/prefer-arrow-callback",
+    "file": "tests/quality/eslint-prefer-arrow-callback.ts",
+    "fail": "export const squares = [1, 2, 3].map(function square(n) { return n * n; });\n",
+    "clean": "export const squares = [1, 2, 3].map((n) => n * n);\n"
+  },
+  {
+    "rule": "eslint/prefer-object-spread",
+    "file": "tests/quality/eslint-prefer-object-spread.ts",
+    "fail": "export function copy(row: { id: string }) { return Object.assign({}, row); }\n",
+    "clean": "export function copy(row: { id: string }) { return { ...row }; }\n"
+  },
+  {
+    "rule": "eslint/radix",
+    "file": "tests/quality/eslint-radix.ts",
+    "fail": "export function decimal(text: string) { return Number.parseInt(text); }\n",
+    "clean": "export function decimal(text: string) { return Number.parseInt(text, 10); }\n"
+  },
+  {
+    "rule": "import/namespace",
+    "file": "tests/quality/import-namespace.ts",
+    "fail": "import * as schema from \"zod\";\n\nexport const title = schema.strng();\n",
+    "clean": "import * as schema from \"zod\";\n\nexport const title = schema.string();\n"
+  },
+  {
+    "rule": "import/no-named-as-default",
+    "file": "tests/quality/import-no-named-as-default.ts",
+    "fail": "import z from \"zod\";\n\nexport const title = z.string();\n",
+    "clean": "import { z } from \"zod\";\n\nexport const title = z.string();\n"
+  },
+  {
+    "rule": "import/no-named-default",
+    "file": "tests/quality/import-no-named-default.ts",
+    "fail": "import { default as schema } from \"zod\";\n\nexport const title = schema.string();\n",
+    "clean": "import schema from \"zod\";\n\nexport const title = schema.string();\n"
+  },
+  {
+    "rule": "jsx-a11y/alt-text",
+    "file": "tests/quality/jsx-a11y-alt-text.tsx",
+    "fail": "export function Logo() {\n  return <img src=\"/logo.png\" />;\n}\n",
+    "clean": "export function Logo() {\n  return <img alt=\"Core\" src=\"/logo.png\" />;\n}\n"
+  },
+  {
+    "rule": "jsx-a11y/click-events-have-key-events",
+    "file": "tests/quality/jsx-a11y-click-events-have-key-events.tsx",
+    "fail": "export function Action({ run }: { run: () => void }) { return <div role=\"button\" tabIndex={0} onClick={run}>Run</div>; }\n",
+    "clean": "export function Action({ run }: { run: () => void }) { return <button type=\"button\" onClick={run}>Run</button>; }\n"
+  },
+  {
+    "rule": "oxc/branches-sharing-code",
+    "file": "tests/quality/oxc-branches-sharing-code.ts",
+    "fail": "export function render(active: boolean, show: (label: string) => void) {\n  if (active) {\n    show(\"header\");\n    show(\"active\");\n  } else {\n    show(\"header\");\n    show(\"inactive\");\n  }\n}\n",
+    "clean": "export function render(active: boolean, show: (label: string) => void) {\n  show(\"header\");\n  show(active ? \"active\" : \"inactive\");\n}\n"
+  },
+  {
+    "rule": "promise/always-return",
+    "file": "tests/quality/promise-always-return.ts",
+    "fail": "export function trimmed(value: Promise<string>) { return value.then((text) => { text.trim(); }); }\n",
+    "clean": "export function trimmed(value: Promise<string>) { return value.then((text) => text.trim()); }\n"
+  },
+  {
+    "rule": "promise/catch-or-return",
+    "file": "tests/quality/promise-catch-or-return.ts",
+    "fail": "export function title(value: Promise<string>) { value.then((text) => text.trim()); }\n",
+    "clean": "export function title(value: Promise<string>) { return value.then((text) => text.trim()); }\n"
+  },
+  {
+    "rule": "promise/param-names",
+    "file": "tests/quality/promise-param-names.ts",
+    "fail": "export function tick() { return new Promise<void>((done) => { queueMicrotask(done); }); }\n",
+    "clean": "export function tick() { return new Promise<void>((resolve) => { queueMicrotask(resolve); }); }\n"
+  },
+  {
+    "rule": "react/hooks",
+    "file": "tests/quality/react-hooks.tsx",
+    "fail": "import { useId } from \"react\";\n\nexport function Label({ visible }: { visible: boolean }) {\n  if (!visible) { return null; }\n\n  const id = useId();\n\n  return <span id={id}>Name</span>;\n}\n",
+    "clean": "import { useId } from \"react\";\n\nexport function Label({ visible }: { visible: boolean }) {\n  const id = useId();\n\n  return visible ? <span id={id}>Name</span> : null;\n}\n"
+  },
+  {
+    "rule": "react/iframe-missing-sandbox",
+    "file": "tests/quality/react-iframe-missing-sandbox.tsx",
+    "fail": "export function MapPanel() { return <iframe title=\"Map\" src=\"/map\" />; }\n",
+    "clean": "export function MapPanel() { return <iframe sandbox=\"\" title=\"Map\" src=\"/map\" />; }\n"
+  },
+  {
+    "rule": "react/no-clone-element",
+    "file": "tests/quality/react-no-clone-element.tsx",
+    "fail": "import { cloneElement } from \"react\";\n\nexport function Notice() { return cloneElement(<span>Saved</span>, { title: \"Status\" }); }\n",
+    "clean": "export function Notice() { return <span title=\"Status\">Saved</span>; }\n"
+  },
+  {
+    "rule": "react/no-danger",
+    "file": "tests/quality/react-no-danger.tsx",
+    "fail": "export function Note({ text }: { text: string }) { return <p dangerouslySetInnerHTML={{ __html: text }} />; }\n",
+    "clean": "export function Note({ text }: { text: string }) { return <p>{text}</p>; }\n"
+  },
+  {
+    "rule": "react/state-in-constructor",
+    "file": "tests/quality/react-state-in-constructor.tsx",
+    "fail": "import { Component } from \"react\";\n\nimport type { ReactNode } from \"react\";\n\ntype Props = { children: ReactNode };\n\nexport class Boundary extends Component<Props, { failed: boolean }> {\n  state = { failed: false };\n\n  static getDerivedStateFromError() { return { failed: true }; }\n\n  render() { return this.state.failed ? null : this.props.children; }\n}\n",
+    "clean": "import { Component } from \"react\";\n\nimport type { ReactNode } from \"react\";\n\ntype Props = { children: ReactNode };\n\nexport class Boundary extends Component<Props, { failed: boolean }> {\n  constructor(props: Props) {\n    super(props);\n    this.state = { failed: false };\n  }\n\n  static getDerivedStateFromError() { return { failed: true }; }\n\n  render() { return this.state.failed ? null : this.props.children; }\n}\n"
+  },
+  {
+    "rule": "typescript/await-thenable",
+    "file": "tests/quality/typescript-await-thenable.ts",
+    "fail": "export async function lengthOf(text: string) {\n  const trimmed = await text.trim();\n\n  return trimmed.length;\n}\n",
+    "clean": "export async function lengthOf(text: string) {\n  const trimmed = text.trim();\n\n  return trimmed.length;\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/consistent-return",
+    "file": "tests/quality/typescript-consistent-return.ts",
+    "fail": "export function initials(text: string) { if (text) { return text[0]; } }\n",
+    "clean": "export function initials(text: string) { return text.at(0); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-confusing-void-expression",
+    "file": "tests/quality/typescript-no-confusing-void-expression.ts",
+    "fail": "export function finish(done: () => void) { return done(); }\n",
+    "clean": "export function finish(done: () => void) { done(); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-dynamic-delete",
+    "file": "tests/quality/typescript-no-dynamic-delete.ts",
+    "fail": "export function evict(cache: Record<string, string>, key: string) { delete cache[key]; }\n",
+    "clean": "export function evict(cache: Map<string, string>, key: string) { cache.delete(key); }\n"
+  },
+  {
+    "rule": "typescript/no-floating-promises",
+    "file": "tests/quality/typescript-no-floating-promises.ts",
+    "fail": "export function start(run: () => Promise<void>) { run(); }\n",
+    "clean": "export async function start(run: () => Promise<void>) { await run(); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-implied-eval",
+    "file": "tests/quality/typescript-no-implied-eval.ts",
+    "fail": "export function schedule(run: () => void) { return setTimeout(run.toString(), 100); }\n",
+    "clean": "export function schedule(run: () => void) { return setTimeout(run, 100); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-inferrable-types",
+    "file": "tests/quality/typescript-no-inferrable-types.ts",
+    "fail": "export function next(page: number = 1) { return page + 1; }\n",
+    "clean": "export function next(page = 1) { return page + 1; }\n"
+  },
+  {
+    "rule": "typescript/no-invalid-void-type",
+    "file": "tests/quality/typescript-no-invalid-void-type.ts",
+    "fail": "export type Result = string | void;\n",
+    "clean": "export type Result = string | undefined;\n"
+  },
+  {
+    "rule": "typescript/no-misused-promises",
+    "file": "tests/quality/typescript-no-misused-promises.ts",
+    "fail": "export function notify(send: () => Promise<void>): () => void { return send; }\n",
+    "clean": "export function notify(send: () => Promise<void>): () => Promise<void> { return send; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-misused-spread",
+    "file": "tests/quality/typescript-no-misused-spread.ts",
+    "fail": "export function entries(items: Map<string, number>) { return { ...items }; }\n",
+    "clean": "export function entries(items: Map<string, number>) { return Object.fromEntries(items); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-redundant-type-constituents",
+    "file": "tests/quality/typescript-no-redundant-type-constituents.ts",
+    "fail": "export type Label = string | \"untitled\";\n",
+    "clean": "export type Label = string;\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-boolean-literal-compare",
+    "file": "tests/quality/typescript-no-unnecessary-boolean-literal-compare.ts",
+    "fail": "export function enabled(active: boolean) { return active === true; }\n",
+    "clean": "export function enabled(active: boolean) { return active; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-template-expression",
+    "file": "tests/quality/typescript-no-unnecessary-template-expression.ts",
+    "fail": "export function label(text: string) { return `${text}`; }\n",
+    "clean": "export function label(text: string) { return text; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-type-assertion",
+    "file": "tests/quality/typescript-no-unnecessary-type-assertion.ts",
+    "fail": "export function count(value: number) { return value as number; }\n",
+    "clean": "export function count(value: number) { return value; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-type-conversion",
+    "file": "tests/quality/typescript-no-unnecessary-type-conversion.ts",
+    "fail": "export function next(count: number) { return Number(count) + 1; }\n",
+    "clean": "export function next(count: number) { return count + 1; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unnecessary-type-parameters",
+    "file": "tests/quality/typescript-no-unnecessary-type-parameters.ts",
+    "fail": "export function lengthOf<T extends string>(text: T) { return text.length; }\n",
+    "clean": "export function lengthOf(text: string) { return text.length; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-argument",
+    "file": "tests/quality/typescript-no-unsafe-argument.ts",
+    "fail": "export function read(text: string) { return Math.round(JSON.parse(text)); }\n",
+    "clean": "export function read(text: string) { return Math.round(Number(text)); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-useless-default-assignment",
+    "file": "tests/quality/typescript-no-useless-default-assignment.ts",
+    "fail": "export function title({ name = 'Guest' }: { name: string }) { return name; }\n",
+    "clean": "export function title({ name }: { name: string }) { return name; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/only-throw-error",
+    "file": "tests/quality/typescript-only-throw-error.ts",
+    "fail": "export function fail(message: string): never { throw message; }\n",
+    "clean": "export function fail(message: string): never { throw new Error(message); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/parameter-properties",
+    "file": "tests/quality/typescript-parameter-properties.ts",
+    "fail": "export class Item { constructor(public readonly name: string) {} }\n",
+    "clean": "export class Item {\n  readonly name: string;\n\n  constructor(name: string) { this.name = name; }\n}\n"
+  },
+  {
+    "rule": "typescript/prefer-find",
+    "file": "tests/quality/typescript-prefer-find.ts",
+    "fail": "export function firstPositive(values: number[]) { return values.filter((value) => value > 0)[0]; }\n",
+    "clean": "export function firstPositive(values: number[]) { return values.find((value) => value > 0); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-includes",
+    "file": "tests/quality/typescript-prefer-includes.ts",
+    "fail": "export function hasTag(text: string) { return /tag/.test(text); }\n",
+    "clean": "export function hasTag(text: string) { return text.includes(\"tag\"); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-nullish-coalescing",
+    "file": "tests/quality/typescript-prefer-nullish-coalescing.ts",
+    "fail": "export function names(values: string[] | null) { return values || []; }\n",
+    "clean": "export function names(values: string[] | null) { return values ?? []; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-promise-reject-errors",
+    "file": "tests/quality/typescript-prefer-promise-reject-errors.ts",
+    "fail": "export function fail(message: string) { return Promise.reject(message); }\n",
+    "clean": "export function fail(message: string) { return Promise.reject(new Error(message)); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-regexp-exec",
+    "file": "tests/quality/typescript-prefer-regexp-exec.ts",
+    "fail": "export function digits(text: string) { return text.match(/[0-9]+/); }\n",
+    "clean": "export function digits(text: string) { return /[0-9]+/.exec(text); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/prefer-string-starts-ends-with",
+    "file": "tests/quality/typescript-prefer-string-starts-ends-with.ts",
+    "fail": "export function isTag(text: string) { return text.slice(0, 1) === '#'; }\n",
+    "clean": "export function isTag(text: string) { return text.startsWith('#'); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/require-array-sort-compare",
+    "file": "tests/quality/typescript-require-array-sort-compare.ts",
+    "fail": "export function sortKeys(keys: number[]) { return keys.sort(); }\n",
+    "clean": "export function sortKeys(keys: number[]) {\n  return keys.sort((a, b) => {\n    const left = String(a);\n    const right = String(b);\n\n    if (left === right) { return 0; }\n\n    return left < right ? -1 : 1;\n  });\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/restrict-plus-operands",
+    "file": "tests/quality/typescript-restrict-plus-operands.ts",
+    "fail": "export function label(prefix: string, date: Date) { return prefix + date; }\n",
+    "clean": "export function label(prefix: string, date: Date) { return `${prefix}${date.toString()}`; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/restrict-template-expressions",
+    "file": "tests/quality/typescript-restrict-template-expressions.ts",
+    "fail": "export function label(names: string[]) { return `Names: ${names}`; }\n",
+    "clean": "export function label(names: string[]) { return `Names: ${names.join(',')}`; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/strict-boolean-expressions",
+    "file": "tests/quality/typescript-strict-boolean-expressions.ts",
+    "fail": "export function supplied(value: number | null) { return value ? 1 : 0; }\n",
+    "clean": "export function supplied(value: number | null) { return value !== null && value !== 0 && !Number.isNaN(value) ? 1 : 0; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/switch-exhaustiveness-check",
+    "file": "tests/quality/typescript-switch-exhaustiveness-check.ts",
+    "fail": "export function label(state: \"new\" | \"done\") {\n  switch (state) {\n    case \"new\": { return \"New\"; }\n\n    default: { throw new Error(\"Unknown state\"); }\n  }\n}\n",
+    "clean": "export function label(state: \"new\" | \"done\") {\n  switch (state) {\n    case \"new\": { return \"New\"; }\n\n    case \"done\": { return \"Done\"; }\n\n    default: { throw new Error(\"Unknown state\"); }\n  }\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/unbound-method",
+    "file": "tests/quality/typescript-unbound-method.ts",
+    "fail": "export function timestamp(date: Date) { return date.getTime; }\n",
+    "clean": "export function timestamp(date: Date) { return () => date.getTime(); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/use-unknown-in-catch-callback-variable",
+    "file": "tests/quality/typescript-use-unknown-in-catch-callback-variable.ts",
+    "fail": "export function report(task: Promise<string>) { return task.catch(({ message }: Error) => message); }\n",
+    "clean": "export async function report(task: Promise<string>) {\n  try {\n    return await task;\n  } catch (error) {\n    return error instanceof Error ? error.message : \"Failed\";\n  }\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "unicorn/import-style",
+    "file": "tests/quality/unicorn-import-style.ts",
+    "fail": "import { basename } from \"node:path\";\n\nexport const filename = basename(import.meta.filename);\n",
+    "clean": "import path from \"node:path\";\n\nexport const filename = path.basename(import.meta.filename);\n"
+  },
+  {
+    "rule": "unicorn/no-array-fill-with-reference-type",
+    "file": "tests/quality/unicorn-no-array-fill-with-reference-type.ts",
+    "fail": "export const rows = Array.from({ length: 3 }).fill({ active: false });\n",
+    "clean": "export const rows = Array.from({ length: 3 }, () => ({ active: false }));\n"
+  },
+  {
+    "rule": "unicorn/no-array-reduce",
+    "file": "tests/quality/unicorn-no-array-reduce.ts",
+    "fail": "export function countLong(words: string[]) {\n  return words.reduce((n, word) => word.length > 5 ? n + 1 : n, 0);\n}\n",
+    "clean": "export function countLong(words: string[]) {\n  return words.filter((word) => word.length > 5).length;\n}\n"
+  },
+  {
+    "rule": "unicorn/no-document-cookie",
+    "file": "tests/quality/unicorn-no-document-cookie.ts",
+    "fail": "export async function saveTheme() {\n  document.cookie = \"theme=dark\";\n}\n",
+    "clean": "export async function saveTheme() {\n  await cookieStore.set(\"theme\", \"dark\");\n}\n"
+  },
+  {
+    "rule": "unicorn/no-lonely-if",
+    "file": "tests/quality/unicorn-no-lonely-if.ts",
+    "fail": "export function refresh(ready: boolean, stale: boolean) {\n  if (ready) {\n    if (stale) {\n      location.reload();\n    }\n  }\n}\n",
+    "clean": "export function refresh(ready: boolean, stale: boolean) {\n  if (ready && stale) {\n    location.reload();\n  }\n}\n"
+  },
+  {
+    "rule": "unicorn/no-negated-condition",
+    "file": "tests/quality/unicorn-no-negated-condition.ts",
+    "fail": "export function label(ready: boolean): string {\n  return !ready ? \"waiting\" : \"ready\";\n}\n",
+    "clean": "export function label(ready: boolean): string {\n  return ready ? \"ready\" : \"waiting\";\n}\n"
+  },
+  {
+    "rule": "unicorn/no-new-array",
+    "file": "tests/quality/unicorn-no-new-array.ts",
+    "fail": "export const slots = new Array<string>(3).fill(\"\");\n",
+    "clean": "export const slots = Array.from({ length: 3 }, () => \"\");\n"
+  },
+  {
+    "rule": "unicorn/no-object-as-default-parameter",
+    "file": "tests/quality/unicorn-no-object-as-default-parameter.ts",
+    "fail": "export function pageSize(options = { limit: 10 }) {\n  return options.limit;\n}\n",
+    "clean": "export function pageSize(options?: { limit: number }) {\n  return options?.limit ?? 10;\n}\n"
+  },
+  {
+    "rule": "unicorn/no-unreadable-array-destructuring",
+    "file": "tests/quality/unicorn-no-unreadable-array-destructuring.ts",
+    "fail": "export function fourth(values: string[]) {\n  const [,,, item] = values;\n\n  return item;\n}\n",
+    "clean": "export function fourth(values: string[]) {\n  return values[3];\n}\n"
+  },
+  {
+    "rule": "unicorn/no-useless-collection-argument",
+    "file": "tests/quality/unicorn-no-useless-collection-argument.ts",
+    "fail": "export const names = new Set<string>([]);\n",
+    "clean": "export const names = new Set<string>();\n"
+  },
+  {
+    "rule": "unicorn/no-useless-spread",
+    "file": "tests/quality/unicorn-no-useless-spread.ts",
+    "fail": "export const names = [...[\"Anne\", \"Lee\"]];\n",
+    "clean": "export const names = [\"Anne\", \"Lee\"];\n"
+  },
+  {
+    "rule": "unicorn/no-useless-undefined",
+    "file": "tests/quality/unicorn-no-useless-undefined.ts",
+    "fail": "export function reset(clear: () => void) {\n  clear();\n\n  return undefined;\n}\n",
+    "clean": "export function reset(clear: () => void) {\n  clear();\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-array-find",
+    "file": "tests/quality/unicorn-prefer-array-find.ts",
+    "fail": "export function firstPositive(values: number[]) {\n  return values.filter((value) => value > 0)[0];\n}\n",
+    "clean": "export function firstPositive(values: number[]) {\n  return values.find((value) => value > 0);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-array-flat-map",
+    "file": "tests/quality/unicorn-prefer-array-flat-map.ts",
+    "fail": "export function words(lines: string[]) {\n  return lines.map((line) => line.split(\" \")).flat();\n}\n",
+    "clean": "export function words(lines: string[]) {\n  return lines.flatMap((line) => line.split(\" \"));\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-array-index-of",
+    "file": "tests/quality/unicorn-prefer-array-index-of.ts",
+    "fail": "export function position(names: string[]) {\n  return names.findIndex((name) => name === \"Lee\");\n}\n",
+    "clean": "export function position(names: string[]) {\n  return names.indexOf(\"Lee\");\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-at",
+    "file": "tests/quality/unicorn-prefer-at.ts",
+    "fail": "export function last(values: string[]) {\n  return values[values.length - 1];\n}\n",
+    "clean": "export function last(values: string[]) {\n  return values.at(-1);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-code-point",
+    "file": "tests/quality/unicorn-prefer-code-point.ts",
+    "fail": "export const letter = String.fromCharCode(65);\n",
+    "clean": "export const letter = String.fromCodePoint(65);\n"
+  },
+  {
+    "rule": "unicorn/prefer-dom-node-append",
+    "file": "tests/quality/unicorn-prefer-dom-node-append.ts",
+    "fail": "export function attach(parent: Element, child: Element) {\n  parent.appendChild(child);\n}\n",
+    "clean": "export function attach(parent: Element, child: Element) {\n  parent.append(child);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-native-coercion-functions",
+    "file": "tests/quality/unicorn-prefer-native-coercion-functions.ts",
+    "fail": "export function labels(values: number[]) {\n  return values.map((value) => String(value));\n}\n",
+    "clean": "export function labels(values: number[]) {\n  return values.map(String);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-number-properties",
+    "file": "tests/quality/unicorn-prefer-number-properties.ts",
+    "fail": "export function radixTen(text: string) {\n  return parseInt(text, 10);\n}\n",
+    "clean": "export function radixTen(text: string) {\n  return Number.parseInt(text, 10);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-query-selector",
+    "file": "tests/quality/unicorn-prefer-query-selector.ts",
+    "fail": "export function find() { return document.getElementById('target'); }\n",
+    "clean": "export function find() { return document.querySelector('#target'); }\n"
+  },
+  {
+    "rule": "unicorn/prefer-regexp-test",
+    "file": "tests/quality/unicorn-prefer-regexp-test.ts",
+    "fail": "export function hasDigits(text: string) {\n  return Boolean(text.match(/[0-9]/));\n}\n",
+    "clean": "export function hasDigits(text: string) {\n  return /[0-9]/.test(text);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-response-static-json",
+    "file": "tests/quality/unicorn-prefer-response-static-json.ts",
+    "fail": "export function ok(): Response {\n  return new Response(JSON.stringify({ ok: true }), {\n    headers: { \"content-type\": \"application/json\" },\n  });\n}\n",
+    "clean": "export function ok(): Response {\n  return Response.json({ ok: true });\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-set-has",
+    "file": "tests/quality/unicorn-prefer-set-has.ts",
+    "fail": "const colors = [\"red\", \"blue\"];\n\nexport function known(color: string) {\n  return colors.includes(color);\n}\n",
+    "clean": "const colors = new Set([\"red\", \"blue\"]);\n\nexport function known(color: string) {\n  return colors.has(color);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-spread",
+    "file": "tests/quality/unicorn-prefer-spread.ts",
+    "fail": "export function names(values: string[]) { return values.concat('last'); }\n",
+    "clean": "export function names(values: string[]) { return [...values, 'last']; }\n"
+  },
+  {
+    "rule": "unicorn/prefer-structured-clone",
+    "file": "tests/quality/unicorn-prefer-structured-clone.ts",
+    "fail": "export function copy(names: string[]) {\n  return JSON.parse(JSON.stringify(names));\n}\n",
+    "clean": "export function copy(names: string[]) {\n  return structuredClone(names);\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-ternary",
+    "file": "tests/quality/unicorn-prefer-ternary.ts",
+    "fail": "export function label(ready: boolean) {\n  let text: string;\n\n  if (ready) {\n    text = \"ready\";\n  } else {\n    text = \"waiting\";\n  }\n\n  return text;\n}\n",
+    "clean": "export function label(ready: boolean) {\n  return ready ? \"ready\" : \"waiting\";\n}\n"
+  },
+  {
+    "rule": "unicorn/prefer-type-error",
+    "file": "tests/quality/unicorn-prefer-type-error.ts",
+    "fail": "export function check(value: string | string[]) {\n  if (!Array.isArray(value)) {\n    throw new Error(\"Expected an array\");\n  }\n}\n",
+    "clean": "export function check(value: string | string[]) {\n  if (!Array.isArray(value)) {\n    throw new TypeError(\"Expected an array\");\n  }\n}\n"
+  },
+  {
+    "rule": "unicorn/relative-url-style",
+    "file": "tests/quality/unicorn-relative-url-style.ts",
+    "fail": "export const icon = new URL(\"./icon.svg\", import.meta.url);\n",
+    "clean": "export const icon = new URL(\"icon.svg\", import.meta.url);\n"
+  },
+  {
+    "rule": "vitest/prefer-called-exactly-once-with",
+    "file": "tests/unit/quality/vitest-prefer-called-exactly-once-with.test.ts",
+    "fail": "import { expect, test, vi } from \"vitest\";\n\ntest(\"saves the first report\", () => {\n  const save = vi.fn();\n\n  [\"report\"].forEach((name) => { save(name); });\n  expect(save).toHaveBeenCalledOnce();\n  expect(save).toHaveBeenCalledWith(\"report\");\n});\n",
+    "clean": "import { expect, test, vi } from \"vitest\";\n\ntest(\"saves the first report\", () => {\n  const save = vi.fn();\n\n  [\"report\"].forEach((name) => { save(name); });\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"report\");\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-called-with",
+    "file": "tests/unit/quality/vitest-prefer-called-with.test.ts",
+    "fail": "import { expect, test, vi } from \"vitest\";\n\ntest(\"saves the first report\", () => {\n  const save = vi.fn();\n\n  [\"report\"].forEach((name) => { save(name); });\n  expect(save).toHaveBeenCalled();\n});\n",
+    "clean": "import { expect, test, vi } from \"vitest\";\n\ntest(\"saves the first report\", () => {\n  const save = vi.fn();\n\n  [\"report\"].forEach((name) => { save(name); });\n  expect(save).toHaveBeenCalledWith(\"report\");\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-comparison-matcher",
+    "file": "tests/unit/quality/vitest-prefer-comparison-matcher.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"keeps a positive magnitude\", () => {\n  expect(Math.abs(-3) > 0).toBe(true);\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"keeps a positive magnitude\", () => {\n  expect(Math.abs(-3)).toBeGreaterThan(0);\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-each",
+    "file": "tests/unit/quality/vitest-prefer-each.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\nfor (const value of [1, 2, 3]) {\n  test(`keeps the magnitude of ${value}`, () => {\n    expect(Math.abs(-value)).toBe(value);\n  });\n}\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest.each([1, 2, 3])(\"keeps the magnitude of %i\", (value) => {\n  expect(Math.abs(-value)).toBe(value);\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-expect-type-of",
+    "file": "tests/unit/quality/vitest-prefer-expect-type-of.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"parses a number\", () => {\n  expect(typeof JSON.parse(\"42\")).toBe(\"number\");\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"parses a number\", () => {\n  expect(JSON.parse(\"42\")).toBeTypeOf(\"number\");\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-hooks-in-order",
+    "file": "tests/unit/quality/vitest-prefer-hooks-in-order.test.ts",
+    "fail": "import { beforeAll, beforeEach, expect, test } from \"vitest\";\n\nconst names: string[] = [];\n\nbeforeEach(() => { names.push(\"second\"); });\n\nbeforeAll(() => { names.push(\"first\"); });\n\ntest(\"preserves setup order\", () => {\n  expect(names).toEqual([\"first\", \"second\"]);\n});\n",
+    "clean": "import { beforeAll, beforeEach, expect, test } from \"vitest\";\n\nconst names: string[] = [];\n\nbeforeAll(() => { names.push(\"first\"); });\n\nbeforeEach(() => { names.push(\"second\"); });\n\ntest(\"preserves setup order\", () => {\n  expect(names).toEqual([\"first\", \"second\"]);\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-spy-on",
+    "file": "tests/unit/quality/vitest-prefer-spy-on.test.ts",
+    "fail": "import { expect, test, vi } from \"vitest\";\n\ntest(\"reads a fixed time\", () => {\n  const clock = { now: () => Date.now() };\n\n  clock.now = vi.fn(() => 42);\n  expect(clock.now()).toBe(42);\n});\n",
+    "clean": "import { expect, test, vi } from \"vitest\";\n\ntest(\"reads a fixed time\", () => {\n  const clock = { now: () => Date.now() };\n\n  vi.spyOn(clock, \"now\").mockReturnValue(42);\n  expect(clock.now()).toBe(42);\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-to-be",
+    "file": "tests/unit/quality/vitest-prefer-to-be.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"rounds down\", () => {\n  expect(Math.round(3.2)).toEqual(3);\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"rounds down\", () => {\n  expect(Math.round(3.2)).toBe(3);\n});\n"
+  },
+  {
+    "rule": "vitest/prefer-to-contain",
+    "file": "tests/unit/quality/vitest-prefer-to-contain.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"finds the suffix\", () => {\n  expect(\"report.csv\".split(\".\").includes(\"csv\")).toBe(true);\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"finds the suffix\", () => {\n  expect(\"report.csv\".split(\".\")).toContain(\"csv\");\n});\n"
+  },
+  {
+    "rule": "vitest/require-to-throw-message",
+    "file": "tests/unit/quality/vitest-require-to-throw-message.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"rejects\", () => { expect(() => JSON.parse(\"{\")).toThrow(); });\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"rejects\", () => { expect(() => JSON.parse(\"{\")).toThrow(SyntaxError); });\n"
+  },
+  {
+    "rule": "anti-slop/no-chained-type-assertions",
+    "file": "tests/quality/anti-slop-no-chained-type-assertions.ts",
+    "fail": "export function label(amount: number) { return amount as unknown as string; }\n",
+    "clean": "export function label(amount: number) { return amount.toString(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-module-mocking",
+    "file": "tests/unit/quality/anti-slop-no-module-mocking.test.ts",
+    "fail": "import { hasMagic } from \"glob\";\nimport { expect, test, vi } from \"vitest\";\n\nvi.mock(\"glob\", () => ({ hasMagic: () => true }));\n\ntest(\"detects a wildcard\", () => {\n  expect(hasMagic(\"reports/*.csv\")).toBe(true);\n});\n",
+    "clean": "import { hasMagic } from \"glob\";\nimport { expect, test } from \"vitest\";\n\ntest(\"detects a wildcard\", () => {\n  expect(hasMagic(\"reports/*.csv\")).toBe(true);\n});\n"
+  },
+  {
+    "rule": "anti-slop/no-reduce-accumulator-copy",
+    "file": "tests/quality/anti-slop-no-reduce-accumulator-copy.ts",
+    "fail": "export function collect(values: string[]) { return values.reduce<string[]>((copy, value) => copy.concat([value]), []); }\n",
+    "clean": "export function collect(values: string[]) { return [...values]; }\n"
+  },
+  {
+    "rule": "anti-slop/no-reflect-apply",
+    "file": "tests/quality/anti-slop-no-reflect-apply.ts",
+    "fail": "export function trim(text: string) { return Reflect.apply(String.prototype.trim, text, []); }\n",
+    "clean": "export function trim(text: string) { return text.trim(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-reflect-get",
+    "file": "tests/quality/anti-slop-no-reflect-get.ts",
+    "fail": "export function title(item: { title: string }) { return Reflect.get(item, \"title\"); }\n",
+    "clean": "export function title(item: { title: string }) { return item.title; }\n"
+  },
+  {
+    "rule": "anti-slop/no-runtime-typeof",
+    "file": "tests/quality/anti-slop-no-runtime-typeof.ts",
+    "fail": "export function label(value: number | string) { return typeof value === \"string\" ? value : value.toString(); }\n",
+    "clean": "export function label(value: number | string) { return value.toString(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-unknown-returns",
+    "file": "tests/quality/anti-slop-no-unknown-returns.ts",
+    "fail": "export function year(date: Date): unknown { return date.getFullYear(); }\n",
+    "clean": "export function year(date: Date): number { return date.getFullYear(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-unknown-type-aliases",
+    "file": "tests/quality/anti-slop-no-unknown-type-aliases.ts",
+    "fail": "export type Payload = unknown;\n",
+    "clean": "export type Payload = string;\n"
+  },
+  {
+    "rule": "anti-slop/no-unsafe-dictionary-type",
+    "file": "tests/quality/anti-slop-no-unsafe-dictionary-type.ts",
+    "fail": "export type Labels = Record<string, unknown>;\n",
+    "clean": "export type Labels = Record<string, string>;\n"
+  },
+  {
+    "rule": "anti-slop/no-widen-then-assert",
+    "file": "tests/quality/anti-slop-no-widen-then-assert.ts",
+    "fail": "const widened: unknown = { size: 2 };\n\nexport const narrowed = widened as { size: number };\n",
+    "clean": "const kept = { size: 2 };\n\nexport const narrowed = kept;\n"
+  },
+  {
+    "rule": "eslint/max-classes-per-file",
+    "file": "tests/quality/eslint-max-classes-per-file.ts",
+    "fail": "export class Draft { published = false; }\n\nexport class Post { published = true; }\n",
+    "clean": "export class Draft { published = false; }\n\nexport const createPost = () => ({ published: true });\n"
+  },
+  {
+    "rule": "eslint/no-new-wrappers",
+    "file": "tests/quality/eslint-no-new-wrappers.ts",
+    "fail": "export function label(value: number) { return new String(value); }\n",
+    "clean": "export function label(value: number) { return value.toString(); }\n"
+  },
+  {
+    "rule": "eslint/no-script-url",
+    "file": "tests/quality/eslint-no-script-url.ts",
+    "fail": "export const home = \"javascript:location.assign('/')\";\n",
+    "clean": "export const home = \"/\";\n"
+  },
+  {
+    "rule": "import/no-mutable-exports",
+    "file": "tests/quality/import-no-mutable-exports.ts",
+    "fail": "export let count = 0;\n\nexport function increment() { count += 1; }\n",
+    "clean": "let count = 0;\n\nexport function increment() { count += 1; }\n\nexport function readCount() { return count; }\n"
+  },
+  {
+    "rule": "node/callback-return",
+    "file": "tests/quality/node-callback-return.ts",
+    "fail": "export function choose(valid: boolean, next: (value: string) => void) {\n  if (!valid) { next(\"invalid\"); }\n\n  next(\"ok\");\n}\n",
+    "clean": "export function choose(valid: boolean, next: (value: string) => void) {\n  next(valid ? \"ok\" : \"invalid\");\n}\n"
+  },
+  {
+    "rule": "playwright/no-networkidle",
+    "file": "tests/e2e/playwright-no-networkidle.spec.ts",
+    "fail": "import { expect, test } from \"@playwright/test\";\n\ntest(\"shows reports\", async ({ page }) => {\n  await page.goto(\"/reports\", { waitUntil: \"networkidle\" });\n  await expect(page.getByRole(\"heading\", { name: \"Reports\" })).toBeVisible();\n});\n",
+    "clean": "import { expect, test } from \"@playwright/test\";\n\ntest(\"shows reports\", async ({ page }) => {\n  await page.goto(\"/reports\");\n  await expect(page.getByRole(\"heading\", { name: \"Reports\" })).toBeVisible();\n});\n"
+  },
+  {
+    "rule": "promise/prefer-await-to-callbacks",
+    "file": "tests/quality/promise-prefer-await-to-callbacks.ts",
+    "fail": "export function pause(callback: () => void) { setTimeout(callback, 10); }\n",
+    "clean": "export function pause() { return new Promise<void>((resolve) => { setTimeout(resolve, 10); }); }\n"
+  },
+  {
+    "rule": "promise/prefer-catch",
+    "file": "tests/quality/promise-prefer-catch.ts",
+    "fail": "export function read(value: Promise<string>) { return value.then((text) => text.trim(), () => \"missing\"); }\n",
+    "clean": "export function read(value: Promise<string>) { return value.then((text) => text.trim()).catch(() => \"missing\"); }\n"
+  },
+  {
+    "rule": "typescript/method-signature-style",
+    "file": "tests/quality/typescript-method-signature-style.ts",
+    "fail": "export interface Store { save(): void; }\n",
+    "clean": "export interface Store { save: () => void; }\n"
+  },
+  {
+    "rule": "typescript/no-base-to-string",
+    "file": "tests/quality/typescript-no-base-to-string.ts",
+    "fail": "export function label(input: { id: number }) { return input.toString(); }\n",
+    "clean": "export function label(input: { id: number }) { return input.id.toFixed(0); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-deprecated",
+    "file": "tests/quality/typescript-no-deprecated.ts",
+    "fail": "export function source(event: Event) { return event.srcElement; }\n",
+    "clean": "export function source(event: Event) { return event.target; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-non-null-assertion",
+    "file": "tests/quality/typescript-no-non-null-assertion.ts",
+    "fail": "export function first(names: readonly string[]) { return names.at(0)!; }\n",
+    "clean": "export function first(names: readonly string[]) { return names.at(0); }\n"
+  },
+  {
+    "rule": "typescript/no-unsafe-assignment",
+    "file": "tests/quality/typescript-no-unsafe-assignment.ts",
+    "fail": "export function lengthOf(event: MessageEvent) {\n  const text: string = event.data;\n\n  return text.length;\n}\n",
+    "clean": "export function lengthOf(event: MessageEvent<string>) {\n  const text: string = event.data;\n\n  return text.length;\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-call",
+    "file": "tests/quality/typescript-no-unsafe-call.ts",
+    "fail": "export function run(event: CustomEvent) { event.detail(); }\n",
+    "clean": "export function run(event: CustomEvent<() => void>) { event.detail(); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-member-access",
+    "file": "tests/quality/typescript-no-unsafe-member-access.ts",
+    "fail": "export function matches(event: MessageEvent, id: string) { return event.data.id === id; }\n",
+    "clean": "export function matches(event: MessageEvent<{ id: string }>, id: string) { return event.data.id === id; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-return",
+    "file": "tests/quality/typescript-no-unsafe-return.ts",
+    "fail": "export function title(event: MessageEvent): string { return event.data; }\n",
+    "clean": "export function title(event: MessageEvent<string>): string { return event.data; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-type-assertion",
+    "file": "tests/quality/typescript-no-unsafe-type-assertion.ts",
+    "fail": "export function title(text: string | null) { return text as string; }\n",
+    "clean": "export function title(text: string | null) { return text; }\n",
+    "typed": true
+  },
+  {
+    "rule": "unicorn/custom-error-definition",
+    "file": "tests/quality/unicorn-custom-error-definition.ts",
+    "fail": "export class LoginError extends Error {\n  name = \"SessionError\";\n}\n",
+    "clean": "export class LoginError extends Error {\n  name = \"LoginError\";\n}\n"
+  },
+  {
+    "rule": "unicorn/error-message",
+    "file": "tests/quality/unicorn-error-message.ts",
+    "fail": "export const failure = new Error();\n",
+    "clean": "export const failure = new Error(\"Missing title\");\n"
+  },
+  {
+    "rule": "unicorn/new-for-builtins",
+    "file": "tests/quality/unicorn-new-for-builtins.ts",
+    "fail": "export function timestamp() { return Date(); }\n",
+    "clean": "export function timestamp() { return new Date().toString(); }\n"
+  },
+  {
+    "rule": "unicorn/no-thenable",
+    "file": "tests/quality/unicorn-no-thenable.ts",
+    "fail": "export const steps = { then: \"review\" };\n",
+    "clean": "export const steps = { next: \"review\" };\n"
+  },
+  {
+    "rule": "unicorn/prefer-event-target",
+    "file": "tests/quality/unicorn-prefer-event-target.ts",
+    "fail": "import { EventEmitter } from \"node:events\";\n\nexport const events = new EventEmitter();\n",
+    "clean": "export const events = new EventTarget();\n"
+  },
+  {
+    "rule": "unicorn/prefer-module",
+    "file": "tests/quality/unicorn-prefer-module.ts",
+    "fail": "module.exports = { total: 3 };\n",
+    "clean": "export const total = 3;\n"
+  },
+  {
+    "rule": "unicorn/require-module-specifiers",
+    "file": "tests/quality/unicorn-require-module-specifiers.ts",
+    "fail": "export {} from \"node:path\";\n",
+    "clean": "export { basename } from \"node:path\";\n"
+  },
+  {
+    "rule": "vitest/expect-expect",
+    "file": "tests/unit/quality/vitest-expect-expect.test.ts",
+    "fail": "import { test } from \"vitest\";\n\ntest(\"rounds to the nearest integer\", () => { Math.round(3.2); });\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"rounds to the nearest integer\", () => { expect(Math.round(3.2)).toBe(3); });\n"
+  },
+  {
+    "rule": "vitest/no-conditional-expect",
+    "file": "tests/unit/quality/vitest-no-conditional-expect.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"extracts the numeric suffix\", () => {\n  const match = /^item-([0-9]+)$/.exec(\"item-42\");\n\n  if (match) {\n    expect(match[1]).toBe(\"42\");\n  }\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"extracts the numeric suffix\", () => {\n  const match = /^item-([0-9]+)$/.exec(\"item-42\");\n\n  expect(match?.[1]).toBe(\"42\");\n});\n"
+  },
+  {
+    "rule": "vitest/no-standalone-expect",
+    "file": "tests/unit/quality/vitest-no-standalone-expect.test.ts",
+    "fail": "import { expect } from \"vitest\";\n\nexpect(Math.abs(-7)).toBe(7);\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"returns the magnitude\", () => {\n  expect(Math.abs(-7)).toBe(7);\n});\n"
+  },
+  {
+    "rule": "vitest/warn-todo",
+    "file": "tests/unit/quality/vitest-warn-todo.test.ts",
+    "fail": "import { test } from \"vitest\";\n\ntest.todo(\"trims the title\");\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"trims the title\", () => {\n  expect(\"  Reports  \".trim()).toBe(\"Reports\");\n});\n"
+  }
+]

@@ -17,12 +17,18 @@ export function clipboardResetCookie() {
 export function markSharedOriginSessionChange<T extends NextResponse>(
   response: T,
 ): T {
-  if (isServeUnderPathsEnabled()) response.cookies.set(clipboardResetCookie());
+  if (isServeUnderPathsEnabled()) {
+    response.cookies.set(clipboardResetCookie());
+  }
+
   return response;
 }
 
 export function markSharedBrowserSessionChange() {
-  if (!isServeUnderPathsEnabled() || typeof document === "undefined") return;
+  if (!isServeUnderPathsEnabled() || typeof document === "undefined") {
+    return;
+  }
+
   const secure = location.protocol === "https:" ? "; Secure" : "";
   // oxlint-disable-next-line unicorn/no-document-cookie -- Next.js supports Safari 16.4 and Firefox 111, which have no Cookie Store API, and the marker must be set before navigation (AL-2728)
   document.cookie = `${CLIPBOARD_RESET_COOKIE}=1; Path=/; SameSite=Lax${secure}`;

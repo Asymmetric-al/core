@@ -1,16 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createGithubBotEveAuditIdentity,
-  type EveAuditEventRecord,
-} from "@asym/api/eve/audit";
+import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
+import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import {
   detectEveGithubProtectedAreas,
   parseEveGithubReviewOutput,
   prepareEveGithubReview,
   publishEveGithubReview,
-  type EveGithubPreparedReview,
 } from "@asym/api/eve/github-review";
+import type { EveGithubPreparedReview } from "@asym/api/eve/github-review";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 
@@ -106,11 +104,11 @@ describe("Eve GitHub review preparation", () => {
     expect(review.body).toContain("identity_data_runtime");
     expect(review.body).toContain("@octocat");
     expect(review.comments[0]).toMatchObject({
-      body: expect.stringContaining("HIGH"),
       path: "packages/auth/context.ts",
       line: 72,
       side: "RIGHT",
     });
+    expect(review.comments[0]?.body).toContain("HIGH");
   });
 
   it("rejects inline findings for files outside the observed PR change", () => {
@@ -128,7 +126,11 @@ describe("Eve GitHub review publication", () => {
   function dependencies(snapshot: EveGovernanceSnapshot) {
     const audit: EveAuditEventRecord[] = [];
     const decisions: unknown[] = [];
-    const postReview = vi.fn(async (_review: EveGithubPreparedReview) => ({}));
+
+    const postReview = vi.fn(
+      async (_review: EveGithubPreparedReview) => undefined,
+    );
+
     return {
       audit,
       decisions,

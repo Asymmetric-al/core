@@ -64,6 +64,7 @@ describe("Sidebar on phones", () => {
       expect(screen.queryByRole("button", { name: "Home" })).toBeNull(),
     );
   });
+
   it("offers a visible close control that closes the sheet", async () => {
     render(
       <SidebarProvider>
@@ -84,7 +85,7 @@ describe("Sidebar on phones", () => {
     const close = await screen.findByRole("button", { name: "Close sidebar" });
     // Visible, outside the panel's free edge, so it never covers the
     // sidebar's own header or links.
-    expect(close.className).not.toMatch(/(hidden|sr-only)/);
+    expect(close.className).not.toMatch(/\b(hidden|sr-only)\b/);
     expect(close.className).toContain("-right-14");
     // After the links, so opening still focuses the first link.
     const home = screen.getByRole("button", { name: "Home" });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   Refusal,
@@ -9,13 +9,14 @@ import {
   planFinish,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
-type Lease = { runId: string; live: boolean } | null;
-type Doc = {
-  name: string;
-  revision: number;
-  value: Record<string, any>;
-  lease: Lease;
-};
+import type {
+  ClaimPlan,
+  ControlPlan,
+  Lease,
+  SettlementPlan,
+  WorkItem,
+  WorkItemDocument as Doc,
+} from "./archon-workitem-fixtures";
 
 const T0 = "2026-11-11T09:00:00.000Z";
 const T1 = "2026-11-11T10:00:00.000Z";
@@ -38,49 +39,69 @@ function assign() {
   });
 }
 
-const observed = (
-  value: Record<string, any>,
-  revision = 1,
-  lease: Lease = null,
-): Doc => ({
+const observed = (value: WorkItem, revision = 1, lease: Lease = null): Doc => ({
   name: "core/issues/12",
   revision,
   value,
   lease,
 });
 
-function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
-  const claim = planClaim(observed(assign()), {
+type ControlOptions = {
+  requestId?: string;
+  installed?: {
+    policyRevision?: string | string[];
+    profileDigest?: string;
+  } | null;
+  identity?: { profileDigest?: string } | null;
+};
+
+function finishedAs(
+  outcome: string,
+  args: {
+    blocker?: { code: string; route?: string };
+    route?: string;
+    fields?: Partial<WorkItem>;
+  } = {},
+): Doc {
+  const claim: ClaimPlan = planClaim(observed(assign()), {
     runId: "run-1",
     assignmentId: ASSIGNMENT,
     policyRevision: OLD,
     now: T1,
   });
+
   const active = observed(claim.value, 2, { runId: "run-1", live: true });
-  const plan = planFinish(active, {
+
+  const plan: SettlementPlan = planFinish(active, {
     runId: "run-1",
     now: T1,
     outcome,
     ...args,
   });
+
   return observed(plan.value, 3, { runId: "run-1", live: false });
 }
 
 const act = (
   document: Doc,
   action: string,
-  extra: Record<string, unknown> = {},
-) =>
+  extra: ControlOptions = {},
+): ControlPlan =>
   planControl(document, {
     action,
     requestId: `req-${action}-0001`,
     by: "ops",
     now: T1,
     installed: { policyRevision: OLD },
+    reason: undefined,
+    runStatus: undefined,
+    limits: undefined,
+    identity: undefined,
+    effects: undefined,
     ...extra,
   });
 
-function claimCode(value: Record<string, any>, policyRevision: string) {
+function claimCode(value: WorkItem, policyRevision: string) {
   try {
     planClaim(observed(value, 9, { runId: "run-1", live: false }), {
       runId: "run-2",
@@ -88,10 +109,16 @@ function claimCode(value: Record<string, any>, policyRevision: string) {
       policyRevision,
       now: T1,
     });
+
     return "claimed";
   } catch (error) {
-    if (error instanceof Refusal)
-      return (error as Refusal & { code: string }).code;
+    if (error instanceof Refusal) {
+      const refusalCode: unknown = error.code;
+      assert.isString(refusalCode);
+
+      return refusalCode;
+    }
+
     throw error;
   }
 }
@@ -105,6 +132,7 @@ describe("retained assignment policy fencing", () => {
       "release",
       () => {
         const waiting = finishedAs("continue", { route: "repair" });
+
         return observed(act(waiting, "hold").value, 4, waiting.lease);
       },
     ],
@@ -128,6 +156,7 @@ describe("retained assignment policy fencing", () => {
     const plan = act(finishedAs("BLOCKED"), "retry", {
       installed: { policyRevision: OLD },
     });
+
     expect(plan.value.requests.at(-1)).toEqual({
       id: "req-retry-0001",
       action: "retry",
@@ -143,6 +172,7 @@ describe("retained assignment policy fencing", () => {
       "release",
       () => {
         const waiting = finishedAs("continue", { route: "repair" });
+
         return observed(act(waiting, "hold").value, 4, waiting.lease);
       },
     ],
@@ -198,20 +228,24 @@ describe("retained assignment policy fencing", () => {
 // reconciled policy transition" that did not exist.
 describe("explicit policy transition (adopt-policy)", () => {
   const HEAD = "f".repeat(40);
+
   const evidence = {
     head: HEAD,
     reviews: { micaiah: { decision: "CLEAR" }, luke: { decision: "CLEAR" } },
     final: { decision: "INCONCLUSIVE" },
   };
-  const blocked = (fields: Record<string, unknown> = evidence) =>
+
+  const blocked = (fields: Partial<typeof evidence> = evidence) =>
     finishedAs("BLOCKED", {
       blocker: { code: "final-inconclusive", route: "oracle" },
       fields,
     });
+
   // The profile digest verified for the installed release, after the
   // retained one was proven against the previous release's record.
   const VERIFIED = "7".repeat(64);
-  const adopt = (document: Doc, extra: Record<string, unknown> = {}) =>
+
+  const adopt = (document: Doc, extra: ControlOptions = {}) =>
     act(document, "adopt-policy", {
       installed: { policyRevision: NEW },
       identity: { profileDigest: VERIFIED },
@@ -254,10 +288,12 @@ describe("explicit policy transition (adopt-policy)", () => {
       profile: { from: "a".repeat(64), to: VERIFIED },
     });
     expect(plan.lease).toBeUndefined();
+
     // Nothing starts by itself: the operator still retries the block.
     const retried = act(observed(plan.value, 4, document.lease), "retry", {
       installed: { policyRevision: NEW },
     });
+
     expect(retried.value).toMatchObject({ status: "pending", route: "review" });
     expect(claimCode(retried.value, NEW)).toBe("claimed");
     expect(claimCode(retried.value, OLD)).toBe("policy-changed");
@@ -274,6 +310,7 @@ describe("explicit policy transition (adopt-policy)", () => {
       route: "feedback",
       fields: { ...evidence, pr: { number: 7 } },
     });
+
     const stopped = observed(act(waiting, "stop").value, 4, waiting.lease);
     expect(stopped.value.status).toBe("stopped");
     const plan = adopt(stopped);
@@ -285,9 +322,11 @@ describe("explicit policy transition (adopt-policy)", () => {
       final: null,
       pr: { number: 7 },
     });
+
     const reopened = act(observed(plan.value, 5, waiting.lease), "reopen", {
       installed: { policyRevision: NEW },
     });
+
     expect(reopened.value).toMatchObject({
       status: "pending",
       control: "run",
@@ -310,12 +349,13 @@ describe("explicit policy transition (adopt-policy)", () => {
   });
 
   it("refuses an assignment a run still owns", () => {
-    const claim = planClaim(observed(assign()), {
+    const claim: ClaimPlan = planClaim(observed(assign()), {
       runId: "run-1",
       assignmentId: ASSIGNMENT,
       policyRevision: OLD,
       now: T1,
     });
+
     expect(() =>
       adopt(observed(claim.value, 2, { runId: "run-1", live: false })),
     ).toThrow(/unreconciled-run/);
@@ -331,30 +371,36 @@ describe("explicit policy transition (adopt-policy)", () => {
     expect(() =>
       adopt(document, { installed: { policyRevision: OLD } }),
     ).toThrow(/policy-current/);
+
     for (const installed of [
       undefined,
       null,
       {},
       { policyRevision: "not-a-digest" },
-    ])
+    ]) {
       expect(() => adopt(document, { installed })).toThrow(
         /policy-unavailable/,
       );
+    }
+
     expect(document).toEqual(before);
   });
 
   it("re-binds the identity digest only to a verified one", () => {
     const document = blocked();
     const before = structuredClone(document);
+
     for (const identity of [
       undefined,
       null,
       {},
       { profileDigest: "not-a-digest" },
-    ])
+    ]) {
       expect(() => adopt(document, { identity })).toThrow(
         /identity-proof-unavailable/,
       );
+    }
+
     expect(document).toEqual(before);
     expect(adopt(document).value.assignment.profileDigest).toBe(VERIFIED);
   });
@@ -378,15 +424,16 @@ describe("explicit policy transition (adopt-policy)", () => {
     const document = blocked();
     const first = observed(adopt(document).value, 4, document.lease);
     const NEWER = "9".repeat(64);
+
     const second = act(first, "adopt-policy", {
       requestId: "req-adopt-policy-0002",
       installed: { policyRevision: NEWER },
       identity: { profileDigest: "8".repeat(64) },
     });
+
+    assert.isDefined(second.value.assignment.transitions);
     expect(
-      second.value.assignment.transitions.map(
-        ({ from, to }: { from: string; to: string }) => [from, to],
-      ),
+      second.value.assignment.transitions.map(({ from, to }) => [from, to]),
     ).toEqual([
       [OLD, NEW],
       [NEW, NEWER],

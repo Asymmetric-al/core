@@ -27,15 +27,20 @@ export function refundedGiftUnits(gift: GiftAmounts) {
 }
 
 export function historyGiftStatus(gift: GiftAmounts) {
-  if (isSettledGift(gift.status) && (gift.reversedAmountCents ?? 0) > 0)
+  if (isSettledGift(gift.status) && (gift.reversedAmountCents ?? 0) > 0) {
     return "Partially reversed";
+  }
+
   return isSettledGift(gift.status) && refundedGiftUnits(gift) > 0
     ? "Partially refunded"
     : gift.status;
 }
 
 export function settledGiftCents(gift: GiftAmounts) {
-  if (!isSettledGift(gift.status)) return 0;
+  if (!isSettledGift(gift.status)) {
+    return 0;
+  }
+
   return Math.max(
     0,
     originalGiftUnits(gift) -
@@ -49,25 +54,34 @@ export function giftCurrencyTotals(gifts: GiftAmounts[]) {
     string,
     { currency: string; paidUnits: number; processingUnits: number }
   >();
+
   for (const gift of gifts) {
     const currency = gift.currency?.trim().toUpperCase() || "USD";
+
     const total = totals.get(currency) ?? {
       currency,
       paidUnits: 0,
       processingUnits: 0,
     };
+
     total.paidUnits += settledGiftCents(gift);
-    if (gift.status === "Processing")
+
+    if (gift.status === "Processing") {
       total.processingUnits += originalGiftUnits(gift);
+    }
+
     totals.set(currency, total);
   }
+
   return [...totals.values()].sort((a, b) =>
     a.currency.localeCompare(b.currency),
   );
 }
 
 export function formatGiftMoney(units: number, currency = "USD") {
-  if (!Number.isSafeInteger(units) || !isSupportedCurrency(currency))
+  if (!Number.isSafeInteger(units) || !isSupportedCurrency(currency)) {
     return "Amount unavailable";
+  }
+
   return formatMoney(units, currency, "en-US");
 }

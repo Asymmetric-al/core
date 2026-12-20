@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   lintSamples,
@@ -14,18 +14,18 @@ import {
 const root = process.cwd();
 const RULE = "tenant-navigation(no-prefixless-navigation)";
 
-const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
+const BUILT_WITH_AN_ID: readonly [string, string][] = [
   [
     "a template starting with the tenant",
-    "export const a = (tenantId: string) => `/${tenantId}/donors`;",
+    `export const a = (tenantId: string) => \`/\${tenantId}/donors\`;`,
   ],
   [
     "a template that is the tenant alone",
-    "export const a = (payload: { tenant_id: string }) => `/${payload.tenant_id}`;",
+    `export const a = (payload: { tenant_id: string }) => \`/\${payload.tenant_id}\`;`,
   ],
   [
     "a template starting with the organization",
-    "export const a = (organizationId: string) => `/${organizationId}~finance`;",
+    `export const a = (organizationId: string) => \`/\${organizationId}~finance\`;`,
   ],
   [
     "a concatenation",
@@ -33,36 +33,39 @@ const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
   ],
   [
     "an organization's id",
-    "export const a = (organization: { id: string }) => `/${organization.id}/donors`;",
+    `export const a = (organization: { id: string }) => \`/\${organization.id}/donors\`;`,
   ],
   [
     "a tenant ID in capitals",
-    "export const a = (tenantID: string) => `/${tenantID}`;",
+    `export const a = (tenantID: string) => \`/\${tenantID}\`;`,
   ],
 ];
 
-const NOT_AN_ID_PATH: ReadonlyArray<[string, string]> = [
+const NOT_AN_ID_PATH: readonly [string, string][] = [
   [
     "an API path naming the tenant later",
-    "export const a = (tenantId: string) => `/api/tenants/${tenantId}`;",
+    `export const a = (tenantId: string) => \`/api/tenants/\${tenantId}\`;`,
   ],
   [
     "a page path naming the tenant later",
-    "export const a = (tenantId: string) => `/donors/${tenantId}`;",
+    `export const a = (tenantId: string) => \`/donors/\${tenantId}\`;`,
   ],
-  ["a slug", "export const a = (slug: string) => `/${slug}`;"],
-  ["a storage key", "export const a = (tenantId: string) => `${tenantId}/x`;"],
+  ["a slug", `export const a = (slug: string) => \`/\${slug}\`;`],
+  [
+    "a storage key",
+    `export const a = (tenantId: string) => \`\${tenantId}/x\`;`,
+  ],
   [
     "an organization slug (base: reported)",
-    "export const a = (organizationSlug: string) => `/${organizationSlug}`;",
+    `export const a = (organizationSlug: string) => \`/\${organizationSlug}\`;`,
   ],
   [
     "a tenant slug (base: reported)",
-    "export const a = (tenantSlug: string) => `/${tenantSlug}/donors`;",
+    `export const a = (tenantSlug: string) => \`/\${tenantSlug}/donors\`;`,
   ],
   [
     "a tenant slug field (base: reported)",
-    "export const a = (payload: { tenant_slug: string }) => `/${payload.tenant_slug}`;",
+    `export const a = (payload: { tenant_slug: string }) => \`/\${payload.tenant_slug}\`;`,
   ],
   [
     "a tenant name (base: reported)",
@@ -90,25 +93,31 @@ describe("an organization ID built into a path", () => {
   beforeAll(() => {
     directory = policyFixture();
     const samples = new Map<string, string>();
+
     for (const [workspace, dir] of ID_TARGETS) {
       BUILT_WITH_AN_ID.forEach(([, code], index) => {
         samples.set(`${workspace}/${dir}/id-${index}.ts`, code);
       });
     }
+
     NOT_AN_ID_PATH.forEach(([, code], index) => {
       samples.set(`apps/admin/features/probe/not-id-${index}.ts`, code);
     });
+
     for (const [workspace, file] of OFF_MODE_SITES) {
       samples.set(
         `${workspace}/${file}`,
-        readFileSync(path.join(root, workspace, file), "utf8"),
+        readFileSync(path.join(root, workspace, file), "utf-8"),
       );
     }
+
     samples.set(
       "packages/auth/tenant-probe.ts",
-      "export const a = (tenantId: string) => `/${tenantId}`;",
+      `export const a = (tenantId: string) => \`/\${tenantId}\`;`,
     );
-    samples.set("apps/donor/components/probe.ts", BUILT_WITH_AN_ID[0]![1]);
+    const built_with_an_id = BUILT_WITH_AN_ID[0];
+    assert.isDefined(built_with_an_id);
+    samples.set("apps/donor/components/probe.ts", built_with_an_id[1]);
     findings = lintSamples(directory, samples, 1);
   }, timeout);
 
@@ -122,8 +131,10 @@ describe("an organization ID built into a path", () => {
     (_label, index) => {
       for (const [workspace, dir] of ID_TARGETS) {
         const messages = messagesFor(`${workspace}/${dir}/id-${index}.ts`);
-        expect(messages.length, `${workspace}/${dir}`).toBe(1);
-        expect(messages[0]!.message).not.toMatch(/<tenant>|<org/);
+        expect(messages).toHaveLength(1);
+        const message1 = messages[0];
+        assert.isDefined(message1);
+        expect(message1.message).not.toMatch(/<tenant>|<org/);
       }
     },
   );
@@ -149,17 +160,19 @@ describe("an organization ID built into a path", () => {
     () => {
       expect(messagesFor("packages/auth/tenant-probe.ts")).toHaveLength(1);
       const otherDir = policyFixture();
+
       try {
         const otherFindings = lintSamples(
           otherDir,
           new Map([
             [
               "packages/auth/tenant-address.ts",
-              "export function other(tenantId: string) { return `/${tenantId}`; }",
+              `export function other(tenantId: string) { return \`/\${tenantId}\`; }`,
             ],
           ]),
           1,
         );
+
         expect(
           otherFindings.filter(
             (row) =>

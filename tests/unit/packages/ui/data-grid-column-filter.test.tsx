@@ -62,6 +62,7 @@ const columns: DataGridColumnDef<Person>[] = [
 
 function Grid() {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+
   const table = useTable({
     features: dataGridFeatures,
     data: PEOPLE,
@@ -70,6 +71,7 @@ function Grid() {
     state: { columnFilters },
     onColumnFiltersChange: setColumnFilters,
   });
+
   return (
     <DataGridPanel
       table={table}
@@ -88,7 +90,8 @@ function Grid() {
 
 async function openFilter() {
   fireEvent.click(screen.getByRole("button", { name: "City" }));
-  return screen.findByRole("dialog", { name: "Filter by City" });
+
+  return await screen.findByRole("dialog", { name: "Filter by City" });
 }
 
 function option(popup: HTMLElement, name: RegExp) {
@@ -96,7 +99,7 @@ function option(popup: HTMLElement, name: RegExp) {
 }
 
 beforeAll(() => {
-  window.matchMedia ??= ((query: string) => ({
+  const matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -105,12 +108,14 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+  });
+
+  window.matchMedia ??= matchMedia;
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  };
 });
 
 afterEach(() => {
@@ -128,6 +133,7 @@ describe("DataGridColumnFilter", () => {
       expect(control.getAttribute("type")).toBe("button");
       expect(control.getAttribute("aria-pressed")).toBe("false");
     }
+
     expect(popup.querySelector('div[role="button"]')).toBeNull();
   });
 

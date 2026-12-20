@@ -11,7 +11,7 @@
 
 import { writeFileSync } from "node:fs";
 
-import { it } from "vitest";
+import { test } from "vitest";
 
 import {
   DOCUMENT_PURPOSE_CATALOG,
@@ -26,11 +26,16 @@ import { canonicalSampleInput } from "../oracle";
 
 import type { LocaleProbeReport } from "../oracle";
 
-it("reports the catalog digest seams under the process locale", async () => {
+// oxlint-disable-next-line vitest/expect-expect -- AL-2728: This child only records locale observations. The #2206 parent verifies ICU adoption and compares the report against independent digest, ordering and version pins.
+test("reports the catalog digest seams under the process locale", async () => {
   const outFile = process.env.ACC_2206_PROBE_OUT;
-  if (!outFile) throw new Error("ACC_2206_PROBE_OUT is not set");
+
+  if (!outFile) {
+    throw new Error("ACC_2206_PROBE_OUT is not set");
+  }
 
   const manifest = buildDocumentPurposeCatalogManifest();
+
   // tribute.notification@1 is a governed-business purpose: with its one
   // launch gate passed it is admitted under the default fail-closed port.
   const admission = await admitDocumentPurpose(
@@ -74,5 +79,6 @@ it("reports the catalog digest seams under the process locale", async () => {
     canonicalSample: canonicalizeDocumentPurposeValue(canonicalSampleInput()),
     admissionDigest: admission.admitted ? admission.catalog_digest : null,
   };
+
   writeFileSync(outFile, JSON.stringify(report));
 });

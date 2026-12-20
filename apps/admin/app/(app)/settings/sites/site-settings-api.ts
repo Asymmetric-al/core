@@ -2,6 +2,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 export const SITE_SETTINGS_QUERY_KEY = ["admin", "site-settings"] as const;
+
 export const PUBLICATION_REACH_DEFAULT_QUERY_KEY = [
   "admin",
   "publication-reach-default",
@@ -63,32 +64,33 @@ export const UNAVAILABLE_TEXT =
   "Sites can't be loaded or changed right now. Try again.";
 
 export class SiteSettingsError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string | null,
-    message: string,
-  ) {
+  readonly status: number;
+  readonly code: string | null;
+
+  constructor(status: number, code: string | null, message: string) {
     super(message);
     this.name = "SiteSettingsError";
+    this.status = status;
+    this.code = code;
   }
 }
 
-export function isNoAccessError(error: unknown): boolean {
-  return error instanceof SiteSettingsError && error.status === 403;
+export function isNoAccessError(cause: unknown): boolean {
+  return cause instanceof SiteSettingsError && cause.status === 403;
 }
 
-export function isInvalidNameError(error: unknown): boolean {
-  return error instanceof SiteSettingsError && error.code === "INVALID_NAME";
+export function isInvalidNameError(cause: unknown): boolean {
+  return cause instanceof SiteSettingsError && cause.code === "INVALID_NAME";
 }
 
-export function errorText(error: unknown): string {
-  return error instanceof SiteSettingsError ? error.message : UNAVAILABLE_TEXT;
+export function errorText(cause: unknown): string {
+  return cause instanceof SiteSettingsError ? cause.message : UNAVAILABLE_TEXT;
 }
 
 const NAME_EDGES = /^[\p{White_Space}\p{Cf}]+|[\p{White_Space}\p{Cf}]+$/gu;
 
 export function stripNameEdges(value: string): string {
-  return value.replace(NAME_EDGES, "");
+  return value.replaceAll(NAME_EDGES, "");
 }
 
 async function send<T>(
@@ -100,23 +102,26 @@ async function send<T>(
     signal?: AbortSignal;
   },
 ): Promise<T> {
+  const headers: HeadersInit =
+    init.body === undefined
+      ? { Accept: "application/json" }
+      : { Accept: "application/json", "Content-Type": "application/json" };
+
   const response = await ownApiFetch(path, {
     method: init.method,
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      ...(init.body === undefined
-        ? {}
-        : { "Content-Type": "application/json" }),
-    },
+    headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init.signal,
   });
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const refusal = z
       .object({ error: z.string(), code: z.string() })
       .safeParse(payload);
+
     throw refusal.success
       ? new SiteSettingsError(
           response.status,
@@ -125,10 +130,13 @@ async function send<T>(
         )
       : new SiteSettingsError(response.status, null, UNAVAILABLE_TEXT);
   }
+
   const parsed = answer.safeParse(payload);
+
   if (!parsed.success) {
     throw new SiteSettingsError(response.status, null, UNAVAILABLE_TEXT);
   }
+
   return parsed.data;
 }
 
@@ -144,6 +152,7 @@ export async function createSite(name: string): Promise<SiteCommandSummary> {
     method: "POST",
     body: { name },
   });
+
   return site;
 }
 
@@ -159,6 +168,7 @@ export async function setSiteStatus(
       body: { siteId, status },
     },
   );
+
   return site;
 }
 
@@ -175,6 +185,7 @@ export async function setSiteIdentity(
     method: "POST",
     body: { siteId, ...patch },
   });
+
   return site;
 }
 
@@ -185,6 +196,7 @@ export async function setDonorAccountName(
     method: "POST",
     body: { displayName },
   });
+
   return brand;
 }
 

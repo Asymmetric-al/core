@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import {
   aptFixture,
@@ -24,13 +24,14 @@ function jobBlock(workflow: string, jobId: string): string {
   expect(jobsStart).toBeGreaterThanOrEqual(0);
 
   const jobsYaml = workflow.slice(jobsStart);
-  const headers = [...jobsYaml.matchAll(/^  ([a-z0-9][a-z0-9-]*):/gm)];
+  const headers = [...jobsYaml.matchAll(/^ {2}([a-z0-9][a-z0-9-]*):/gm)];
   const index = headers.findIndex((match) => match[1] === jobId);
   expect(index).toBeGreaterThanOrEqual(0);
 
-  const blockStart = headers[index].index!;
+  const blockStart = headers[index].index;
+
   const blockEnd =
-    index + 1 < headers.length ? headers[index + 1].index! : jobsYaml.length;
+    index + 1 < headers.length ? headers[index + 1].index : jobsYaml.length;
 
   return jobsYaml.slice(blockStart, blockEnd);
 }
@@ -46,14 +47,15 @@ function expectTimeoutWrappedInstall(script: string) {
     /sudo timeout --kill-after=10s "\$\{attempt_timeout\}s" \\\n\s+apt-get install -y/,
   );
   expect(script).toMatch(
-    /if ! bounded_apt_install; then\n(?:.*\n)*?  bash scripts\/github\/prepare-apt\.sh \|\| refresh_status=\$\?\n(?:.*\n)*?  if ! bounded_apt_install; then/,
+    /if ! bounded_apt_install; then\n(?:.*\n)*? {2}bash scripts\/github\/prepare-apt\.sh \|\| refresh_status=\$\?\n(?:.*\n)*? {2}if ! bounded_apt_install; then/,
   );
 }
 
 function expectPositiveInstallTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
-    'APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"',
+    `APT_GET_INSTALL_TIMEOUT_SECONDS="\${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"`,
   );
+
   const validationIndex = script.indexOf(POSITIVE_INSTALL_TIMEOUT_PATTERN);
   const retryIndex = script.indexOf("if ! bounded_apt_install; then");
 
@@ -65,8 +67,9 @@ function expectPositiveInstallTimeoutValidatedBeforeRetry(script: string) {
 
 function expectPositiveUpdateTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
-    'APT_GET_TIMEOUT_SECONDS="${APT_GET_TIMEOUT_SECONDS:-180}"',
+    `APT_GET_TIMEOUT_SECONDS="\${APT_GET_TIMEOUT_SECONDS:-180}"`,
   );
+
   const validationIndex = script.indexOf(POSITIVE_UPDATE_TIMEOUT_PATTERN);
   const retryIndex = script.indexOf("if ! bounded_apt_get update; then");
 
@@ -108,6 +111,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
   });
 
   it("rejects non-positive update timeouts before retrying apt-get update", () => {
+    expect.assertions(4);
     expectPositiveUpdateTimeoutValidatedBeforeRetry(
       readScript("scripts/github/prepare-apt.sh"),
     );
@@ -117,6 +121,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
     const canvas = readScript("scripts/github/install-canvas-deps.sh");
     const postgres = readScript("scripts/github/install-postgresql-client.sh");
 
+    expect.assertions(8);
     expectPositiveInstallTimeoutValidatedBeforeRetry(canvas);
     expectPositiveInstallTimeoutValidatedBeforeRetry(postgres);
   });
@@ -134,12 +139,14 @@ describe("github apt install scripts bound hung metadata fetches", () => {
       "install-postgresql-client.sh",
     ] as const) {
       const text = readScript(`scripts/github/${scriptName}`);
+
       const match =
         /APT_STEP_TIMEOUT_SECONDS="\$\{APT_STEP_TIMEOUT_SECONDS:-(\d+)\}"/.exec(
           text,
         );
-      expect(match, scriptName).not.toBeNull();
-      expect(Number(match![1])).toBeLessThan(10 * 60);
+
+      assert.isNotNull(match, scriptName);
+      expect(Number(match[1])).toBeLessThan(10 * 60);
     }
   });
 
@@ -156,6 +163,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
 
     for (const scriptName of aptScripts) {
       const text = readScript(`scripts/github/${scriptName}`);
+
       for (const pattern of forbidden) {
         expect(text, `${scriptName} must not match ${pattern}`).not.toMatch(
           pattern,
@@ -166,7 +174,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
 });
 
 describeLinux("github apt timeout variable validation", () => {
-  it.each(malformedTimeouts)(
+  test.each(malformedTimeouts)(
     "rejects malformed update timeout %j with exit 1, no spawn error, and variable name",
     (value) => {
       const result = aptFixture().run({
@@ -189,7 +197,7 @@ describeLinux("github apt timeout variable validation", () => {
     },
   );
 
-  it.each(installCases)(
+  test.each(installCases)(
     "rejects malformed step and install timeouts for %s with exit 1, no spawn error, and variable name",
     (script) => {
       for (const value of malformedTimeouts) {
@@ -197,6 +205,7 @@ describeLinux("github apt timeout variable validation", () => {
           script,
           env: { APT_STEP_TIMEOUT_SECONDS: value },
         });
+
         expect({
           status: stepRes.status,
           spawnError: stepRes.error,
@@ -215,6 +224,7 @@ describeLinux("github apt timeout variable validation", () => {
           script,
           env: { APT_GET_INSTALL_TIMEOUT_SECONDS: value },
         });
+
         expect({
           status: installRes.status,
           spawnError: installRes.error,
@@ -232,20 +242,23 @@ describeLinux("github apt timeout variable validation", () => {
     },
   );
 
-  it.each(["3601", "99999999999999999999"])(
+  test.each(["3601", "99999999999999999999"])(
     "rejects out-of-range timeout %s across update, install, step, and deadline variables with exit 1 and variable name",
     (oversized) => {
       const updateRes = aptFixture().run({
         env: { APT_GET_TIMEOUT_SECONDS: oversized },
       });
+
       const stepRes = aptFixture().run({
         script: "install-canvas-deps.sh",
         env: { APT_STEP_TIMEOUT_SECONDS: oversized },
       });
+
       const installRes = aptFixture().run({
         script: "install-postgresql-client.sh",
         env: { APT_GET_INSTALL_TIMEOUT_SECONDS: oversized },
       });
+
       const deadlineRes = aptFixture().run({
         env: { APT_STEP_DEADLINE_SECONDS: "99999999999" },
       });

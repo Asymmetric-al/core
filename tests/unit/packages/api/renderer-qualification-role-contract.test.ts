@@ -3,10 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildFixtureContestInput } from "./renderer-qualification-test-fixture";
 import { validateRendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
-import type {
-  QualificationRoles,
-  RendererQualificationCharterInput,
-} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 function roleIssueCodes(input: RendererQualificationCharterInput): string[] {
   return validateRendererQualificationCharterInput(input)
@@ -91,12 +88,11 @@ describe("renderer qualification role overlap contract", () => {
     const input = buildFixtureContestInput();
     input.roles = {
       ...input.roles,
-      candidate_operators: Object.fromEntries(
-        Object.keys(input.roles.candidate_operators).map((candidateId) => [
-          candidateId,
-          "operator-only",
-        ]),
-      ) as QualificationRoles["candidate_operators"],
+      candidate_operators: {
+        "P18-R-P": "operator-only",
+        "P18-R-T": "operator-only",
+        "P18-R-C": "operator-only",
+      },
     };
     assignFinalApprover(input, "operator-only");
 
@@ -142,7 +138,7 @@ describe("renderer qualification role overlap contract", () => {
       ...input.roles,
       candidate_operators: {
         "P18-R-P": " approver-emerson ",
-        "P18-R-T": "approver-\u200bemerson",
+        "P18-R-T": "approver-\u200Bemerson",
         "P18-R-C": " approver-emerson ",
       },
     };
@@ -154,16 +150,15 @@ describe("renderer qualification role overlap contract", () => {
     const input = buildFixtureContestInput();
     input.roles = {
       ...input.roles,
-      candidate_operators: Object.fromEntries(
-        Object.keys(input.roles.candidate_operators).map((candidateId) => [
-          candidateId,
-          "operator-only",
-        ]),
-      ) as QualificationRoles["candidate_operators"],
+      candidate_operators: {
+        "P18-R-P": "operator-only",
+        "P18-R-T": "operator-only",
+        "P18-R-C": "operator-only",
+      },
     };
-    (input.roles.candidate_operators as unknown as Record<string, string>)[
-      "P18-R-X"
-    ] = "operator-decoy";
+    Object.assign(input.roles.candidate_operators, {
+      "P18-R-X": "operator-decoy",
+    });
     assignFinalApprover(input, "operator-only");
 
     expect(roleIssueCodes(input)).toContain("role_collision");
@@ -171,26 +166,30 @@ describe("renderer qualification role overlap contract", () => {
 
   it("does not count a third undeclared reviewer as independent", () => {
     const input = buildFixtureContestInput();
-    input.roles = {
-      ...input.roles,
-      independent_reviewers: [
-        "operator-prince",
-        "operator-typst",
-        "reviewer-decoy",
-      ] as unknown as QualificationRoles["independent_reviewers"],
-    };
 
-    expect(roleIssueCodes(input)).toContain("role_collision");
+    const reviewers = [
+      "operator-prince",
+      "operator-typst",
+      "reviewer-decoy",
+    ] as const;
+
+    expect(
+      roleIssueCodes({
+        ...input,
+        // @ts-expect-error A third reviewer cannot supply the independence missing from the two declared slots.
+        roles: { ...input.roles, independent_reviewers: reviewers },
+      }),
+    ).toContain("role_collision");
   });
 
   it("rejects a non-array reviewer tuple", () => {
     const input = buildFixtureContestInput();
-    input.roles = {
-      ...input.roles,
-      independent_reviewers:
-        "ab" as unknown as QualificationRoles["independent_reviewers"],
-    };
-
-    expect(roleIssueCodes(input)).toContain("role_collision");
+    expect(
+      roleIssueCodes({
+        ...input,
+        // @ts-expect-error A two-character string is not a reviewer pair.
+        roles: { ...input.roles, independent_reviewers: "ab" },
+      }),
+    ).toContain("role_collision");
   });
 });

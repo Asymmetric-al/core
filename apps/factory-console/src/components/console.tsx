@@ -37,15 +37,11 @@ import { Issues } from "./issues";
 import { EvidenceView, HistoryView } from "./ledger";
 import { Overview } from "./overview";
 import { Performance } from "./performance";
+import { snapshotResponse } from "./responses";
 import { RunDialog } from "./run-detail";
 import { Runs } from "./runs";
-import {
-  Ago,
-  ConsoleContext,
-  ErrorNote,
-  When,
-  type ConsoleContextValue,
-} from "./shared";
+import { Ago, ConsoleContext, ErrorNote, When } from "./shared";
+import type { ConsoleContextValue } from "./shared";
 import { WorkMap } from "./work-map";
 import { consoleScope } from "../lib/contracts";
 
@@ -60,28 +56,6 @@ type ConsoleProps = {
   fixtureLabel: string | null;
 };
 
-export function Console(props: ConsoleProps) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            retry: false,
-            staleTime: 5_000,
-            gcTime: 300_000,
-            refetchOnWindowFocus: true,
-          },
-          mutations: { retry: false },
-        },
-      }),
-  );
-  return (
-    <QueryClientProvider client={client}>
-      <Workspace {...props} />
-    </QueryClientProvider>
-  );
-}
-
 const TABS = [
   ["overview", "Overview"],
   ["map", "Live work map"],
@@ -93,6 +67,7 @@ const TABS = [
   ["health", "Health & capacity"],
   ["performance", "Performance"],
 ] as const;
+
 type Tab = (typeof TABS)[number][0];
 
 const connectionDescriptions = {
@@ -111,11 +86,13 @@ function useClock() {
     const tick = () => setNow(Date.now());
     const first = setTimeout(tick, 0);
     const clock = setInterval(tick, 1000);
+
     return () => {
       clearTimeout(first);
       clearInterval(clock);
     };
   }, []);
+
   return now;
 }
 
@@ -131,6 +108,7 @@ function ThemeSwitch() {
     () => true,
     () => false,
   );
+
   return mounted ? (
     <ThemeToggle />
   ) : (
@@ -140,7 +118,68 @@ function ThemeSwitch() {
 
 function subscribeHash(update: () => void) {
   window.addEventListener("hashchange", update);
+
   return () => window.removeEventListener("hashchange", update);
+}
+
+function connectionOf({
+  pending,
+  failed,
+  stale,
+  paused,
+}: {
+  pending: boolean;
+  failed: boolean;
+  stale: boolean;
+  paused: boolean;
+}) {
+  if (pending) {
+    return "Connecting";
+  }
+
+  if (failed) {
+    return "Disconnected";
+  }
+
+  if (stale) {
+    return "Stale";
+  }
+
+  return paused ? "Paused" : "Live";
+}
+
+function authorityReasonOf({
+  snapshot,
+  failed,
+  stale,
+}: {
+  snapshot: Observed | null;
+  failed: boolean;
+  stale: boolean;
+}) {
+  if (!snapshot) {
+    return "No current observation has been read yet.";
+  }
+
+  if (failed) {
+    return "The latest read failed; refresh before acting.";
+  }
+
+  if (stale) {
+    return "The observation is stale; refresh before acting.";
+  }
+
+  return snapshot.factory.state === "unavailable"
+    ? "Factory state is unavailable, so no control can be confirmed."
+    : null;
+}
+
+function connectionVariant(connection: ReturnType<typeof connectionOf>) {
+  if (connection === "Live") {
+    return "success";
+  }
+
+  return connection === "Disconnected" ? "destructive-subtle" : "warning";
 }
 
 function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
@@ -149,11 +188,12 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     () => window.location.hash.slice(1),
     () => "",
   );
-  const tab: Tab = TABS.some(([id]) => id === hash)
-    ? (hash as Tab)
-    : "overview";
+
+  const tab: Tab = TABS.find(([id]) => id === hash)?.[0] ?? "overview";
+
   const [paused, setPaused] = useState(false);
   const [offset, setOffset] = useState(0);
+
   // The last successful observation (and the page it was read at), recorded
   // when a read succeeds, so a failed read of a new page shows history instead
   // of blanking the Console. It never authorizes a control.
@@ -161,13 +201,17 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     snapshot: Observed;
     offset: number;
   } | null>(null);
+
   const [issue, setIssue] = useState<number | null>(null);
   const [run, setRun] = useState<string | null>(null);
   const [report, setReport] = useState<string | null>(null);
   const now = useClock();
 
   const selectTab = useCallback((next: string) => {
-    if (!TABS.some(([id]) => id === next)) return;
+    if (!TABS.some(([id]) => id === next)) {
+      return;
+    }
+
     window.history.replaceState(null, "", `#${next}`);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, []);
@@ -175,13 +219,17 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const query = useQuery({
     queryKey: keys.snapshot(scope, offset),
     queryFn: async (): Promise<Observed> => {
-      const current = await api<Snapshot>(`snapshot?offset=${offset}`);
-      if (consoleScope(current.identity) !== scope)
+      const current = await api(`snapshot?offset=${offset}`, snapshotResponse);
+
+      if (consoleScope(current.identity) !== scope) {
         throw new Error(
           "Console identity changed. Reload the page before acting.",
         );
+      }
+
       const observed = { ...current, receivedAt: Date.now() };
       setLastGood({ snapshot: observed, offset });
+
       return observed;
     },
     refetchInterval: paused ? false : 10_000,
@@ -189,6 +237,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     refetchOnReconnect: !paused,
     placeholderData: (previous) => previous,
   });
+
   const fallback = !query.data && query.isError ? lastGood : null;
   const snapshot: Observed | null = query.data ?? fallback?.snapshot ?? null;
   const shownOffset = fallback ? fallback.offset : offset;
@@ -196,24 +245,20 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   // arrived, so clock skew between the browser and the VM cannot matter.
   const age = snapshot && now ? now - snapshot.receivedAt : 0;
   const stale = Boolean(snapshot) && age > STALE_AFTER_MS;
-  const connection = query.isPending
-    ? "Connecting"
-    : query.isError
-      ? "Disconnected"
-      : stale
-        ? "Stale"
-        : paused
-          ? "Paused"
-          : "Live";
-  const authorityReason = !snapshot
-    ? "No current observation has been read yet."
-    : query.isError
-      ? "The latest read failed; refresh before acting."
-      : stale
-        ? "The observation is stale; refresh before acting."
-        : snapshot.factory.state === "unavailable"
-          ? "Factory state is unavailable, so no control can be confirmed."
-          : null;
+
+  const connection = connectionOf({
+    pending: query.isPending,
+    failed: query.isError,
+    stale,
+    paused,
+  });
+
+  const authorityReason = authorityReasonOf({
+    snapshot,
+    failed: query.isError,
+    stale,
+  });
+
   const connectionDescription =
     snapshot?.factory.state === "unavailable" &&
     (connection === "Live" || connection === "Paused")
@@ -301,15 +346,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
                 >
                   <p className="flex items-start gap-2 font-medium">
                     <span className="w-24 shrink-0">
-                      <Badge
-                        variant={
-                          connection === "Live"
-                            ? "success"
-                            : connection === "Disconnected"
-                              ? "destructive-subtle"
-                              : "warning"
-                        }
-                      >
+                      <Badge variant={connectionVariant(connection)}>
                         {connection}
                       </Badge>
                     </span>
@@ -373,7 +410,9 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
                   size="sm"
                   variant="outline"
                   disabled={query.isFetching}
-                  onClick={() => void query.refetch()}
+                  onClick={() => {
+                    query.refetch().catch(globalThis.reportError);
+                  }}
                 >
                   <RefreshCw aria-hidden="true" />
                   Refresh now
@@ -451,5 +490,28 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
         <ReportDialog run={report} close={() => setReport(null)} />
       </div>
     </ConsoleContext.Provider>
+  );
+}
+
+export function Console(props: ConsoleProps) {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            staleTime: 5000,
+            gcTime: 300_000,
+            refetchOnWindowFocus: true,
+          },
+          mutations: { retry: false },
+        },
+      }),
+  );
+
+  return (
+    <QueryClientProvider client={client}>
+      <Workspace {...props} />
+    </QueryClientProvider>
   );
 }

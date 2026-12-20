@@ -32,6 +32,7 @@ describe("WP7 2a: an update image's custody address", () => {
     expect(
       custodyImagePath(`/missionary/api/media/${ID.toUpperCase()}?variant=`),
     ).toBe(`/api/media/${ID}`);
+
     for (const other of [
       "https://images.unsplash.com/photo-1",
       `https://example.test/api/media/${ID}`,
@@ -43,8 +44,9 @@ describe("WP7 2a: an update image's custody address", () => {
       "data:image/png;base64,AAAA",
       7,
       null,
-    ])
+    ]) {
       expect(custodyImagePath(other), String(other)).toBeNull();
+    }
   });
 
   it("is served by each app at its own base path and normalizes empty variant queries", () => {
@@ -79,6 +81,7 @@ describe("WP7 2a: an update image's custody address", () => {
       `https://user:pass@projalpha123.supabase.co/storage/v1/object/public/document-uploads/editor/${TENANT}/${AUTHOR}/${ID}.png`,
       `https://projalpha123.supabase.co/storage/v1/object/public/document-uploads/editor/../../profiles/a.png`,
       "data:image/png;base64,AAAA",
+      // oxlint-disable-next-line no-script-url -- AL-2728: A script URL is never an allowed care image source.
       "javascript:alert(1)",
     ]) {
       expect(careImageSource(blocked), blocked).toBeNull();

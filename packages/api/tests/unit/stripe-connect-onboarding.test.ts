@@ -1,6 +1,14 @@
+import {
+  callerHeaders,
+  offlineCaller,
+  tenantId,
+  userId,
+} from "./offline-supabase";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import { defined } from "../fixtures/defined";
 import { createPaymentAccountsHandlers } from "../../src/admin/payment-accounts/route";
 import {
   CONNECTED_ACCOUNT_INCLUDE,
@@ -17,46 +25,120 @@ import {
   isUnknownProviderOutcome,
   onboardingIntentIdempotencyKey,
   resolveAdminConfiguredOrigin,
-  type StripeConnectClient,
 } from "../../src/stripe/connect";
+import type { StripeConnectClient } from "../../src/stripe/connect";
 
-const authState = vi.hoisted(() => ({
-  tenantId: "00000000-0000-0000-0000-000000000001",
-  userId: "11111111-1111-1111-1111-111111111111",
-  sessionClient: null as unknown,
-}));
+import type Stripe from "stripe";
 
-vi.mock("../../src/shared/with-operation", () => ({
-  withOperation:
-    (
-      handler: (ctx: {
-        auth: { tenantId: string; userId: string };
-        request: NextRequest;
-        requestId: string;
-        sessionClient: unknown;
-      }) => Promise<Response>,
-    ) =>
-    async (request: NextRequest) =>
-      handler({
-        auth: { tenantId: authState.tenantId, userId: authState.userId },
-        request,
-        requestId: "req-connect-test",
-        sessionClient: authState.sessionClient,
-      }),
-}));
+type AccountCreateParams = Stripe.V2.Core.AccountCreateParams;
 
+type AccountLinkCreateParams = Stripe.V2.Core.AccountLinkCreateParams;
+
+type SessionRpcArgs = {
+  p_tenant_id?: string;
+  p_legal_entity_id?: string;
+  p_livemode?: boolean;
+  p_reason?: string;
+};
+
+type SessionRpcResult = {
+  data: unknown;
+  error: { code?: string; hint?: string; message: string } | null;
+};
+
+type FakeSessionClient = {
+  rpc: (fn: string, args: SessionRpcArgs) => Promise<SessionRpcResult>;
+};
+
+type PostBody = {
+  legal_entity_id: string;
+  reason: string;
+  idempotency_key?: string;
+};
+
+const DEFAULT_POST_BODY: PostBody = {
+  legal_entity_id: "22222222-2222-2222-2222-222222222222",
+  reason: "Initial setup",
+};
+
+const onboardingResponseSchema = z.object({
+  providerAccountId: z.string(),
+});
+
+const getPaymentAccountsResponseSchema = z.object({
+  livemode: z.boolean(),
+  configured: z.boolean(),
+  liveModeRefused: z.boolean(),
+  legalEntities: z.array(
+    z.looseObject({
+      id: z.string(),
+      tax_id: z.string().nullable(),
+      currentBinding: z.unknown(),
+      openIntent: z.unknown(),
+    }),
+  ),
+});
+
+const rpcArgsSchema = z.looseObject({
+  p_tenant_id: z.string().optional(),
+  p_legal_entity_id: z.string().optional(),
+  p_livemode: z.boolean().optional(),
+  p_reason: z.string().optional(),
+});
+
+let sessionClient: FakeSessionClient | undefined;
 const ORIGIN = "https://admin.asymmetric.al";
+
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
+  sessionClient = undefined;
+  offlineCaller(
+    async (url, request) => {
+      if (url.pathname === "/rest/v1/rpc/check_staff_session") {
+        z.strictObject({
+          p_tenant_id: z.literal(tenantId),
+          p_touch: z.literal(false),
+        }).parse(await request.json());
+
+        return Response.json({
+          state: "active",
+          user_id: userId,
+          session_id: "staff-session",
+          proof: "password",
+        });
+      }
+
+      if (
+        url.pathname === "/rest/v1/payment_account_bindings" ||
+        url.pathname === "/rest/v1/payment_onboarding_intents"
+      ) {
+        z.literal("eq.false").parse(url.searchParams.get("livemode"));
+
+        return Response.json([]);
+      }
+
+      const answer = await defined(sessionClient).rpc(
+        url.pathname.replace("/rest/v1/rpc/", ""),
+        rpcArgsSchema.parse(await request.json()),
+      );
+
+      return answer.error
+        ? Response.json(answer.error, { status: 400 })
+        : Response.json(answer.data);
+    },
+    { admin: true },
+  );
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 const ENTITY_ID = "22222222-2222-2222-2222-222222222222";
+
 const ENTITY = {
   id: ENTITY_ID,
-  tenant_id: "00000000-0000-0000-0000-000000000001",
+  tenant_id: tenantId,
   name: "GiveHope Organization",
   legal_name: "GiveHope Organization Inc.",
   country_code: "US",
@@ -85,46 +167,66 @@ function createFakeStripe(
 ) {
   const accounts = new Map<string, FakeAccount>();
   const byKey = new Map<string, string>();
+
   const calls = {
-    create: [] as Array<{ params: Record<string, unknown>; key?: string }>,
+    create: [] as { params: AccountCreateParams; key?: string }[],
     retrieve: [] as string[],
-    links: [] as Array<Record<string, unknown>>,
-    v1Create: [] as Array<{ key?: string }>,
+    links: [] as AccountLinkCreateParams[],
+    v1Create: [] as { key?: string }[],
   };
+
   let seq = 0;
   let lost = options.loseResponses ?? 0;
   let failNextLink = false;
 
-  const create = (params: Record<string, unknown>, key?: string) => {
-    if (key && byKey.has(key)) return accounts.get(byKey.get(key)!)!;
+  const create = (params: AccountCreateParams, key?: string) => {
+    if (key && byKey.has(key)) {
+      return defined(accounts.get(defined(byKey.get(key))));
+    }
+
     seq += 1;
+
     const account: FakeAccount = {
       id: `acct_fake${seq}`,
       livemode: false,
       closed: false,
-      dashboard: String(params.dashboard ?? "full"),
-      metadata: { ...((params.metadata as Record<string, string>) ?? {}) },
+      dashboard: params.dashboard ?? "full",
+      metadata: Object.fromEntries(
+        Object.entries(params.metadata ?? {}).flatMap(([entryKey, value]) =>
+          value === null ? [] : [[entryKey, String(value)]],
+        ),
+      ),
       configuration: {
         merchant: { capabilities: { card_payments: { status: "pending" } } },
       },
     };
+
     accounts.set(account.id, account);
-    if (key) byKey.set(key, account.id);
+
+    if (key) {
+      byKey.set(key, account.id);
+    }
+
     return account;
   };
 
-  const client = {
+  const client: StripeConnectClient = {
     v2: {
       core: {
         accounts: {
           create: vi.fn(
             async (
-              params: Record<string, unknown>,
-              opts?: { idempotencyKey?: string },
+              params: AccountCreateParams,
+              opts?: Stripe.RequestOptions,
             ) => {
               calls.create.push({ params, key: opts?.idempotencyKey });
-              if (options.failCreateWith) throw options.failCreateWith;
+
+              if (options.failCreateWith) {
+                throw options.failCreateWith;
+              }
+
               const account = create(params, opts?.idempotencyKey);
+
               if (lost > 0) {
                 lost -= 1;
                 throw stripeError(
@@ -132,60 +234,46 @@ function createFakeStripe(
                   "socket hang up after the account was created",
                 );
               }
+
               return account;
             },
           ),
           retrieve: vi.fn(async (id: string) => {
             calls.retrieve.push(id);
             const account = accounts.get(id);
-            if (!account)
+
+            if (!account) {
               throw stripeError(
                 "StripeInvalidRequestError",
                 "No such account",
                 404,
               );
+            }
+
             return account;
           }),
         },
         accountLinks: {
-          create: vi.fn(async (params: Record<string, unknown>) => {
+          create: vi.fn(async (params: AccountLinkCreateParams) => {
             calls.links.push(params);
+
             if (failNextLink) {
               failNextLink = false;
               throw new Error("process crashed after the account was created");
             }
+
             return {
-              url: `https://connect.stripe.test/onboard/${String(params.account)}`,
+              url: `https://connect.stripe.test/onboard/${params.account}`,
               expires_at: "2026-11-24T00:00:00Z",
             };
           }),
         },
       },
     },
-    accounts: {
-      create: vi.fn(
-        async (
-          params: Record<string, unknown>,
-          opts?: { idempotencyKey?: string },
-        ) => {
-          calls.v1Create.push({ key: opts?.idempotencyKey });
-          return create(params, opts?.idempotencyKey);
-        },
-      ),
-    },
-    accountLinks: {
-      create: vi.fn(async (params: Record<string, unknown>) => {
-        calls.links.push(params);
-        return {
-          url: `https://connect.stripe.test/onboard/${String(params.account)}`,
-          expires_at: 1893456000,
-        };
-      }),
-    },
   };
 
   return {
-    client: client as unknown as StripeConnectClient,
+    client,
     calls,
     accounts,
     crashNextLink: () => {
@@ -221,90 +309,83 @@ function createFakeSession(
   } = {},
 ) {
   let open: Intent | null = null;
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const rpcCalls: { fn: string; args: SessionRpcArgs }[] = [];
   const intentId = "44444444-4444-4444-4444-444444444444";
 
-  const query = (rows: Array<Record<string, unknown>>) => {
-    let filtered = [...rows];
-    const builder = {
-      select: () => builder,
-      eq: (column: string, value: unknown) => {
-        filtered = filtered.filter((row) => row[column] === value);
-        return builder;
-      },
-      order: () => builder,
-      maybeSingle: async () => ({ data: filtered[0] ?? null, error: null }),
-      then: (
-        resolve: (value: { data: unknown[]; error: null }) => unknown,
-        reject?: (reason: unknown) => unknown,
-      ) =>
-        Promise.resolve({ data: filtered, error: null }).then(resolve, reject),
-    };
-    return builder;
-  };
+  const session: FakeSessionClient = {
+    rpc: vi.fn(
+      async (fn: string, args: SessionRpcArgs): Promise<SessionRpcResult> => {
+        rpcCalls.push({ fn, args });
 
-  const session = {
-    from: (table: string) => {
-      if (table === "legal_entities") return query([ENTITY]);
-      if (table === "payment_account_bindings") return query([]);
-      if (table === "payment_onboarding_intents") return query([]);
-      throw new Error(`Unexpected table ${table}`);
-    },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ fn, args });
-      if (options.refuseWith) return { data: null, error: options.refuseWith };
-      if (fn === "list_payment_legal_entities")
-        return { data: [ENTITY], error: null };
-      if (fn !== "begin_payment_account_onboarding")
-        return { data: null, error: { message: `unexpected ${fn}` } };
-      if (options.confirmed) {
-        const intent: Intent = {
+        if (options.refuseWith) {
+          return { data: null, error: options.refuseWith };
+        }
+
+        if (fn === "list_payment_legal_entities") {
+          return { data: [ENTITY], error: null };
+        }
+
+        if (fn !== "begin_payment_account_onboarding") {
+          return { data: null, error: { message: `unexpected ${fn}` } };
+        }
+
+        if (options.confirmed) {
+          const intent: Intent = {
+            intent_id: intentId,
+            tenant_id: String(args.p_tenant_id),
+            legal_entity_id: String(args.p_legal_entity_id),
+            livemode: false,
+            version: 1,
+            status: "confirmed",
+            provider_account_id: options.confirmed.accountId,
+            binding_id: "55555555-5555-5555-5555-555555555555",
+            binding_status: options.confirmed.bindingStatus,
+            created_at: null,
+            replayed: true,
+          };
+
+          return { data: intent, error: null };
+        }
+
+        if (open) {
+          return { data: { ...open, replayed: true }, error: null };
+        }
+
+        open = {
           intent_id: intentId,
           tenant_id: String(args.p_tenant_id),
           legal_entity_id: String(args.p_legal_entity_id),
-          livemode: false,
+          livemode: Boolean(args.p_livemode),
           version: 1,
-          status: "confirmed",
-          provider_account_id: options.confirmed.accountId,
-          binding_id: "55555555-5555-5555-5555-555555555555",
-          binding_status: options.confirmed.bindingStatus,
-          created_at: null,
-          replayed: true,
+          status: "open",
+          provider_account_id: null,
+          binding_id: null,
+          binding_status: null,
+          created_at: options.openedAt ?? new Date().toISOString(),
+          replayed: false,
         };
-        return { data: intent, error: null };
-      }
-      if (open) return { data: { ...open, replayed: true }, error: null };
-      open = {
-        intent_id: intentId,
-        tenant_id: String(args.p_tenant_id),
-        legal_entity_id: String(args.p_legal_entity_id),
-        livemode: Boolean(args.p_livemode),
-        version: 1,
-        status: "open",
-        provider_account_id: null,
-        binding_id: null,
-        binding_status: null,
-        created_at: options.openedAt ?? new Date().toISOString(),
-        replayed: false,
-      };
-      return { data: open, error: null };
-    }),
+
+        return { data: open, error: null };
+      },
+    ),
   };
+
   return { session, rpcCalls, intentId };
 }
 
 const post = (
   handlers: ReturnType<typeof createPaymentAccountsHandlers>,
-  body: Record<string, unknown> = {
-    legal_entity_id: ENTITY_ID,
-    reason: "Initial setup",
-  },
+  body: PostBody = DEFAULT_POST_BODY,
   headers: Record<string, string> = {},
 ) =>
   handlers.POST(
     new NextRequest("https://evil.example/api/admin/payment-accounts", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: {
+        ...callerHeaders(),
+        "content-type": "application/json",
+        ...headers,
+      },
       body: JSON.stringify(body),
     }),
   );
@@ -314,11 +395,13 @@ function handlersWith(
   secretKey = "sk_test_123",
 ) {
   const createStripe = vi.fn(() => fake.client);
+
   const handlers = createPaymentAccountsHandlers({
     getSecretKey: () => secretKey,
     getConfiguredOrigin: () => ORIGIN,
     createStripe,
   });
+
   return { handlers, createStripe };
 }
 
@@ -336,12 +419,14 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
         merchant: { capabilities: { card_payments: { requested: true } } },
       },
     });
+
     const params = buildConnectedAccountCreateParams({
       intentId: "intent-1",
       countryCode: "US",
       currency: "usd",
       legalName: "GiveHope Organization Inc.",
     });
+
     expect(params).toEqual({
       display_name: "GiveHope Organization Inc.",
       dashboard: "full",
@@ -369,7 +454,7 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
 
   it.each([
     "//admin.asymmetric.al",
-    "javascript:alert(1)",
+    ["javascript", "alert(1)"].join(":"),
     "https://donor.asymmetric.al",
     "https://field.asymmetric.al",
     "https://admin.asymmetric.al.example.org",
@@ -388,24 +473,29 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
   ])("refuses an invalid configured staff origin (%s)", (raw) => {
     expect(() =>
       resolveAdminConfiguredOrigin({ NEXT_PUBLIC_APP_URL: raw }),
-    ).toThrow();
-    expect(() => buildConnectOnboardingUrls(raw)).toThrow();
+    ).toThrow("Core admin origin is not configured or is invalid.");
+    expect(() => buildConnectOnboardingUrls(raw)).toThrow(
+      "Connect requires the configured Core admin origin.",
+    );
   });
 
   it("requires a configured admin origin and binds callbacks to that exact deployment", () => {
     expect(() =>
       resolveAdminConfiguredOrigin({ NEXT_PUBLIC_SITE_URL: ORIGIN }),
-    ).toThrow();
+    ).toThrow("Core admin origin is not configured or is invalid.");
     expect(() =>
       buildConnectOnboardingUrls("https://development-admin.asymmetric.al"),
-    ).toThrow();
+    ).toThrow("Connect requires the configured Core admin origin.");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", undefined);
-    expect(() => buildConnectOnboardingUrls(ORIGIN)).toThrow();
+    expect(() => buildConnectOnboardingUrls(ORIGIN)).toThrow(
+      "Core admin origin is not configured or is invalid.",
+    );
   });
 
   it("uses the explicitly configured development and local admin origins", () => {
     vi.stubEnv("VERCEL_ENV", undefined);
     vi.stubEnv("VERCEL_TARGET_ENV", undefined);
+
     for (const origin of [
       "https://development-admin.asymmetric.al",
       "http://localhost:3030",
@@ -413,28 +503,32 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
       vi.stubEnv("VERCEL", undefined);
       expect(buildConnectOnboardingUrls(origin).refreshUrl).toBe(
-        origin + "/settings/payments?onboarding=refresh",
+        `${origin}/settings/payments?onboarding=refresh`,
       );
     }
   });
+
   it("refuses a loopback callback when only a Vercel custom target is set", () => {
     expect(() =>
       resolveAdminConfiguredOrigin({
         NEXT_PUBLIC_APP_URL: "http://localhost:3030",
         VERCEL_TARGET_ENV: "staging",
       }),
-    ).toThrow();
+    ).toThrow("Core admin origin is not configured or is invalid.");
   });
 
   it("admits a preview URL only for the exact deployment of the admin project", () => {
     const address = "https://admin-preview-asymmetric-al.vercel.app";
+
     const env = {
       NEXT_PUBLIC_APP_URL: address,
       VERCEL: "1",
       VERCEL_PROJECT_ID: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
       VERCEL_URL: new URL(address).host,
     };
+
     expect(resolveAdminConfiguredOrigin(env)).toBe(address);
+
     for (const changes of [
       { VERCEL_PROJECT_ID: "wrong-project" },
       { VERCEL_URL: "another.vercel.app" },
@@ -442,14 +536,15 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
     ]) {
       expect(() =>
         resolveAdminConfiguredOrigin({ ...env, ...changes }),
-      ).toThrow();
+      ).toThrow("Core admin origin is not configured or is invalid.");
     }
+
     expect(() =>
       resolveAdminConfiguredOrigin({
         NEXT_PUBLIC_APP_URL: "http://localhost:3030",
         NODE_ENV: "production",
       }),
-    ).toThrow();
+    ).toThrow("Core admin origin is not configured or is invalid.");
   });
 
   it("builds Accounts v2 account links from the configured origin only", () => {
@@ -457,7 +552,7 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       ORIGIN,
     );
     expect(() => resolveAdminConfiguredOrigin({})).toThrow(/not configured/);
-    expect(buildConnectOnboardingUrls(ORIGIN + "/")).toEqual(
+    expect(buildConnectOnboardingUrls(`${ORIGIN}/`)).toEqual(
       buildConnectOnboardingUrls(ORIGIN),
     );
     expect(buildConnectOnboardingUrls(ORIGIN)).toEqual({
@@ -484,14 +579,20 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
   });
 
   it("refuses live keys, requires a connected account on connected-account requests, and classifies provider outcomes", () => {
-    for (const key of ["sk_live_x", "rk_live_x", "pk_live_x"])
+    for (const key of ["sk_live_x", "rk_live_x", "pk_live_x"]) {
       expect(() => assertStripeTestModeKey(key)).toThrow(
         StripeLiveModeRefusedError,
       );
+    }
+
     expect(assertStripeTestModeKey("sk_test_123")).toBe("sk_test_123");
     expect(assertStripeTestModeKey("rk_test_123")).toBe("rk_test_123");
-    expect(() => assertStripeTestModeKey("whsec_x")).toThrow();
-    expect(() => assertConnectedAccountId("cus_123")).toThrow();
+    expect(() => assertStripeTestModeKey("whsec_x")).toThrow(
+      "Expected a Stripe test secret key (sk_test_ or rk_test_).",
+    );
+    expect(() => assertConnectedAccountId("cus_123")).toThrow(
+      "A connected Stripe account id (acct_...) is required.",
+    );
     expect(connectedAccountRequestOptions("acct_1Abc", "idem-1")).toEqual({
       stripeAccount: "acct_1Abc",
       idempotencyKey: "idem-1",
@@ -521,24 +622,27 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       dashboard: "full",
       metadata: { asym_onboarding_intent: "intent-1" },
     };
+
     expect(
       assertAccountBelongsToIntent(account, {
         intentId: "intent-1",
         livemode: false,
       }),
     ).toMatchObject({ id: "acct_1Abc", card_payments_status: null });
+
     for (const [change, intent] of [
       [{ metadata: { asym_onboarding_intent: "intent-2" } }, "intent-1"],
       [{ livemode: true }, "intent-1"],
       [{ closed: true }, "intent-1"],
       [{ dashboard: "express" }, "intent-1"],
-    ] as const)
+    ] as const) {
       expect(() =>
         assertAccountBelongsToIntent(
           { ...account, ...change },
           { intentId: intent, livemode: false },
         ),
       ).toThrow(ConnectedAccountMismatchError);
+    }
   });
 });
 
@@ -546,7 +650,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("refuses a live key before any provider client exists, and names no account to the database", async () => {
     const fake = createFakeStripe();
     const { session, rpcCalls } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers, createStripe } = handlersWith(fake, "sk_live_platform");
     const res = await post(handlers);
     expect(res.status).toBe(503);
@@ -558,20 +662,28 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("records the intent first with no provider account id, and a caller's idempotency key never reaches Stripe", async () => {
     const fake = createFakeStripe();
     const { session, rpcCalls, intentId } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
+
     const first = await post(handlers, {
       legal_entity_id: ENTITY_ID,
       reason: "Initial setup",
       idempotency_key: "client-key-1",
     });
+
     const second = await post(handlers, {
       legal_entity_id: ENTITY_ID,
       reason: "Clicked again",
       idempotency_key: "client-key-2",
     });
+
     expect([first.status, second.status]).toEqual([201, 200]);
-    const bodies = [await first.json(), await second.json()];
+
+    const bodies = [
+      onboardingResponseSchema.parse(await first.json()),
+      onboardingResponseSchema.parse(await second.json()),
+    ];
+
     expect(bodies.map((b) => b.providerAccountId)).toEqual([
       "acct_fake1",
       "acct_fake1",
@@ -581,11 +693,13 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       onboardingIntentIdempotencyKey(intentId),
       onboardingIntentIdempotencyKey(intentId),
     ]);
-    const begin = rpcCalls.filter(
+
+    const begin = rpcCalls.find(
       (c) => c.fn === "begin_payment_account_onboarding",
     );
-    expect(begin[0]?.args).toEqual({
-      p_tenant_id: authState.tenantId,
+
+    expect(begin?.args).toEqual({
+      p_tenant_id: tenantId,
       p_legal_entity_id: ENTITY_ID,
       p_livemode: false,
       p_reason: "Initial setup",
@@ -602,7 +716,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("a crash after Stripe created the account, then a retry, leaves one account", async () => {
     const fake = createFakeStripe();
     const { session } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
     fake.crashNextLink();
     const crashed = await post(handlers);
@@ -610,13 +724,15 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     const retried = await post(handlers);
     expect(retried.status).toBe(200);
     expect(fake.accounts.size).toBe(1);
-    expect((await retried.json()).providerAccountId).toBe("acct_fake1");
+    expect(
+      onboardingResponseSchema.parse(await retried.json()).providerAccountId,
+    ).toBe("acct_fake1");
   });
 
   it("an unknown outcome is reconciled with the same key before anything else is created", async () => {
     const fake = createFakeStripe({ loseResponses: 1 });
     const { session, intentId } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
     const res = await post(handlers);
     expect(res.status).toBe(201);
@@ -635,8 +751,9 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
         400,
       ),
     });
+
     const { session } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers } = handlersWith(fake);
     const res = await post(handlers);
     expect(res.status).toBeGreaterThanOrEqual(400);
@@ -650,9 +767,9 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       const fake = createFakeStripe();
       const { session } = createFakeSession();
       const rpc = session.rpc;
-      authState.sessionClient = {
+      sessionClient = {
         ...session,
-        rpc: async (fn: string, args: Record<string, unknown>) =>
+        rpc: async (fn: string, args: SessionRpcArgs) =>
           fn === "list_payment_legal_entities"
             ? {
                 data: null,
@@ -662,17 +779,23 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
                   message: "Staff verification required.",
                 },
               }
-            : rpc(fn, args),
+            : await rpc(fn, args),
       };
       const { handlers, createStripe } = handlersWith(fake);
+
       const response =
         method === "POST"
           ? await post(handlers)
           : await handlers.GET(
-              new NextRequest(ORIGIN + "/api/admin/payment-accounts"),
+              new NextRequest(`${ORIGIN}/api/admin/payment-accounts`, {
+                headers: callerHeaders(),
+              }),
             );
+
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+      });
       expect(response.headers.get("Cache-Control")).toContain("no-store");
       expect(createStripe).not.toHaveBeenCalled();
     },
@@ -680,10 +803,12 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
 
   it("a database refusal comes before any provider call", async () => {
     const fake = createFakeStripe();
+
     const { session } = createFakeSession({
       refuseWith: { code: "42501", message: "no authority" },
     });
-    authState.sessionClient = session;
+
+    sessionClient = session;
     const { handlers, createStripe } = handlersWith(fake);
     const res = await post(handlers);
     expect(res.status).toBe(403);
@@ -715,7 +840,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       },
     });
 
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       confirmed: { accountId: "acct_mine", bindingStatus: "restricted" },
     }).session;
     const ok = await post(handlersWith(fake).handlers);
@@ -727,15 +852,15 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       use_case: { type: "account_update" },
     });
 
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       confirmed: { accountId: "acct_theirs", bindingStatus: "pending" },
     }).session;
     const linksBefore = fake.calls.links.length;
     const refused = await post(handlersWith(fake).handlers);
     expect(refused.status).toBe(409);
-    expect(fake.calls.links.length).toBe(linksBefore);
+    expect(fake.calls.links).toHaveLength(linksBefore);
 
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       confirmed: { accountId: "acct_mine", bindingStatus: "active" },
     }).session;
     const callsBefore = fake.providerCallCount();
@@ -746,7 +871,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
 
   it("refuses to create for an open intent older than the provider's idempotency window", async () => {
     const fake = createFakeStripe();
-    authState.sessionClient = createFakeSession({
+    sessionClient = createFakeSession({
       openedAt: "2026-09-01T00:00:00Z",
     }).session;
     const res = await post(handlersWith(fake).handlers);
@@ -763,12 +888,14 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     async (origin) => {
       const fake = createFakeStripe();
       const { session, rpcCalls } = createFakeSession();
-      authState.sessionClient = session;
+      sessionClient = session;
+
       const handlers = createPaymentAccountsHandlers({
         getSecretKey: () => "sk_test_123",
         getConfiguredOrigin: () => origin,
         createStripe: () => fake.client,
       });
+
       const res = await post(handlers);
       expect(res.status).toBe(503);
       expect(rpcCalls).toHaveLength(0);
@@ -778,16 +905,19 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
 
   it("ignores forged Host and x-forwarded-host headers and refuses when the configured origin is unset", async () => {
     const fake = createFakeStripe();
-    authState.sessionClient = createFakeSession().session;
+    sessionClient = createFakeSession().session;
+
     const unconfigured = createPaymentAccountsHandlers({
       getSecretKey: () => "sk_test_123",
       getConfiguredOrigin: () => resolveAdminConfiguredOrigin({}),
       createStripe: () => fake.client,
     });
+
     const refused = await post(unconfigured, undefined, {
       host: "evil.example",
       "x-forwarded-host": "evil-forwarded.example",
     });
+
     expect(refused.status).toBe(503);
     expect(fake.providerCallCount()).toBe(0);
 
@@ -795,6 +925,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
       host: "evil.example",
       "x-forwarded-host": "attacker.example",
     });
+
     expect(ok.status).toBe(201);
     expect(fake.calls.links[0]).toMatchObject({
       use_case: {
@@ -809,13 +940,17 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
   it("GET reads entities through the capability-checked read and reports a refused live key as not configured", async () => {
     const fake = createFakeStripe();
     const { session, rpcCalls } = createFakeSession();
-    authState.sessionClient = session;
+    sessionClient = session;
     const { handlers, createStripe } = handlersWith(fake, "sk_live_platform");
+
     const res = await handlers.GET(
-      new NextRequest(`${ORIGIN}/api/admin/payment-accounts`),
+      new NextRequest(`${ORIGIN}/api/admin/payment-accounts`, {
+        headers: callerHeaders(),
+      }),
     );
+
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = getPaymentAccountsResponseSchema.parse(await res.json());
     expect(body).toMatchObject({
       livemode: false,
       configured: false,

@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it.each([
+test.each([
   ["27", "donor-development"],
   ["28", "missionary-workspace-depth"],
 ])(
@@ -11,13 +11,14 @@ it.each([
   (phase, capability) => {
     const projection = `openspec/changes/add-${capability}/specs/${capability}/spec.md`;
     const before = readFileSync(projection);
+
     const result = spawnSync(
       "bun",
       [
         `docs/prds/sitestacker-parity/phase-${phase}-${capability}/tools/render-spec.mjs`,
         "--check",
       ],
-      { encoding: "utf8", timeout: 30_000, windowsHide: true },
+      { encoding: "utf-8", timeout: 30_000, windowsHide: true },
     );
 
     expect(readFileSync(projection)).toEqual(before);

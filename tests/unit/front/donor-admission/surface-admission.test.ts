@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   BARE_B,
   D_A,
@@ -34,14 +43,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Website-only and account paths need distinguishable session reads and cookie refreshes while surface admission varies by name.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -49,7 +51,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -58,31 +60,40 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route matrix compares ready, active, home and secondary names and checks which paths never consult the host resolver.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
     }
+
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
         if (fn === "resolve_home_host") {
           state.homeReads.push(args.p_host);
+
           return {
             abortSignal: () =>
               Promise.resolve({
@@ -91,9 +102,14 @@ vi.mock("@supabase/supabase-js", () => ({
               }),
           };
         }
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -103,6 +119,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
   state.homeReads = [];
 });
@@ -127,6 +144,7 @@ const ACCOUNT_PATHS = [
 async function expectAccountPathsRefused(host: string) {
   state.userId = USER_D;
   state.rows = [D_A, D_B];
+
   for (const path of ACCOUNT_PATHS) {
     state.lookups = [];
     state.homeReads = [];
@@ -139,6 +157,7 @@ async function expectAccountPathsRefused(host: string) {
     expect(state.lookups, path).toEqual([]);
     expect(state.homeReads, path).toEqual([]);
   }
+
   state.userId = null;
 }
 
@@ -156,6 +175,7 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
       expect(state.sessionReads).toBe(0);
       expect(state.lookups).toEqual([BARE_B]);
     }
+
     await expectAccountPathsRefused(BARE_B);
   });
 
@@ -164,9 +184,11 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
       const res = await donorModule.proxy(
         donorRequest(SITE_A, path, { headers: { [NAME]: TB } }),
       );
+
       expect(res.headers.get("x-middleware-next"), path).toBe("1");
       expect(forwarded(res, NAME), path).toBe(TA);
     }
+
     await expectAccountPathsRefused(SITE_A);
   });
 
@@ -179,6 +201,7 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
 
   it("home-a, a home name, refuses every account path before the lookup too", async () => {
     await expectAccountPathsRefused(HOME_A);
+    expect(state.lookupClients).toBe(0);
   });
 });
 
@@ -186,6 +209,7 @@ const GIVING_PATHS = ["/checkout", "/api/checkout/config", "/api/donate"];
 
 async function freshProxy() {
   vi.resetModules();
+
   return (await import("../../../../apps/donor/proxy")).proxy;
 }
 
@@ -200,11 +224,14 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
   it("on, giving open: a website-only Site name forwards the checkout, the config read and the intake with its organization, signed out and never sent to sign-in", async () => {
     openGiving();
     const proxy = await freshProxy();
+
     for (const path of GIVING_PATHS) {
       state.lookups = [];
+
       const res = await proxy(
         donorRequest(SITE_A, path, { headers: { [NAME]: TB } }),
       );
+
       expect(res.headers.get("x-middleware-next"), path).toBe("1");
       expect(forwarded(res, NAME), path).toBe(TA);
       expect(state.lookups, path).toEqual([SITE_A]);
@@ -220,6 +247,7 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
       ),
       "bare-b /checkout",
     );
+    expect(state.lookups).toEqual([BARE_B]);
   });
 
   it.each([
@@ -233,8 +261,11 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
       openGiving();
       vi.stubEnv(name, value);
       const proxy = await freshProxy();
-      for (const path of GIVING_PATHS)
+
+      for (const path of GIVING_PATHS) {
         await expectRefused(await proxy(donorRequest(SITE_A, path)), path);
+        expect(state.sessionReads, path).toBe(0);
+      }
     },
   );
 
@@ -254,11 +285,15 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
       await proxy(donorRequest(SITE_A, "/checkout?fund_id=f-1&amount=25")),
       "site-a /checkout",
     );
+
     const res = await proxy(
       donorRequest("localhost:25160", "/checkout?fund_id=f-1&amount=25"),
     );
+
     expect(res.status).toBe(307);
-    const location = new URL(res.headers.get("location")!);
+    const redirect = res.headers.get("location");
+    assert.isNotNull(redirect);
+    const location = new URL(redirect);
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("next")).toContain("/checkout");
   });
@@ -276,6 +311,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
       ["/api/auth/registration", "POST"],
     ] as const) {
       state.lookups = [];
+
       const res = await donorModule.proxy(
         donorRequest(HOME_A, path, {
           method,
@@ -286,10 +322,11 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
                   origin: `http://${HOME_A}`,
                   "sec-fetch-site": "same-origin",
                 }
-              : {}),
+              : undefined),
           },
         }),
       );
+
       await expectRefused(res, path);
       expect(forwarded(res, GENERATION), path).toBeNull();
       expect(state.lookups, path).toEqual([]);
@@ -299,6 +336,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
   it("refuses a signed-in donor's change of e-mail request there (N4 2c, ruling D3)", async () => {
     state.userId = USER_D;
     state.rows = [D_A];
+
     const res = await donorModule.proxy(
       donorRequest(HOME_A, "/api/auth/email-change", {
         method: "POST",
@@ -309,6 +347,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
         },
       }),
     );
+
     await expectRefused(res, "email-change");
     expect(state.sessionReads).toBe(0);
   });
@@ -316,6 +355,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
   it("guard: every other donor path keeps forwarding the organization alone, whatever the client sends", async () => {
     state.userId = USER_D;
     state.rows = [D_A];
+
     for (const path of [
       "/",
       "/privacy",
@@ -330,6 +370,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
       const res = await donorModule.proxy(
         donorRequest(HOME_A, path, { headers: { [GENERATION]: "3" } }),
       );
+
       expect(forwarded(res, GENERATION), path).toBeNull();
     }
   });

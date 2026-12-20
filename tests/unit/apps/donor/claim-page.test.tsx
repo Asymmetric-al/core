@@ -1,86 +1,74 @@
+import "next/dist/server/node-environment-baseline";
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { renderToReadableStream } from "react-dom/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import AccountClaimPage from "../../../../apps/donor/app/auth/claim/page";
 
-import type { ReactNode } from "react";
+import { portalRequest, USER, TENANT, ROW } from "./portal-request";
 
-const h = vi.hoisted(() => ({
-  state: vi.fn(),
-  auth: vi.fn(),
-  scope: vi.fn(),
-  destination: vi.fn(),
-  redirect: vi.fn((path: string) => {
-    throw new Error(`redirect:${path}`);
-  }),
-}));
-vi.mock("@asym/api/auth/account-claim", () => ({
-  readClaimPageState: h.state,
-}));
-vi.mock("@asym/api/auth/donor-portal-admission", () => ({
-  donorPortalLinkRedirect: h.destination,
-}));
-vi.mock("@asym/auth/context", () => ({ getAuthContext: h.auth }));
-vi.mock("@asym/auth/tenant-server", () => ({
-  readPortalDocumentScope: h.scope,
-}));
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ children, href }: { children: ReactNode; href: string }) => (
-    <a href={`/selected${href}`}>{children}</a>
-  ),
-}));
-vi.mock("@asym/ui/components/auth/SwitchAccountButton", () => ({
-  SwitchAccountButton: () => <button>Switch account</button>,
-}));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("next/server", () => ({ connection: async () => undefined }));
-vi.mock("next/navigation", () => ({ redirect: h.redirect }));
+const scope = { userId: USER, tenantId: TENANT, assignmentId: ROW };
+const portal = portalRequest();
 
-async function renderPage() {
+async function renderClaim() {
   const errors: unknown[] = [];
-  const stream = await renderToReadableStream(<AccountClaimPage />, {
-    onError: (error) => {
-      errors.push(error);
+
+  const stream = await renderToReadableStream(
+    <DocumentScopeProvider scope={{ ...scope, addressPrefix: "/selected" }}>
+      <AccountClaimPage />
+    </DocumentScopeProvider>,
+    {
+      onError: (error) => {
+        errors.push(error);
+      },
     },
-  });
+  );
+
   await stream.allReady;
   const markup = await new Response(stream).text();
+
   return { errors, markup };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  h.state.mockResolvedValue("linked");
-  h.auth.mockResolvedValue({ userId: "giver" });
-  h.scope.mockResolvedValue({ tenantId: "organization" });
-});
+function renderPage() {
+  return portal.inPortal(renderClaim);
+}
 
-it("offers account switching when the entry site is missing", async () => {
-  h.state.mockResolvedValue("no_site");
+beforeEach(portal.begin);
+
+afterEach(portal.end);
+
+test("offers account switching when the entry site is missing", async () => {
+  portal.state.entry = false;
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
   expect(markup).toContain("Switch account");
-  expect(h.destination).not.toHaveBeenCalled();
+  expect(portal.seen.links).not.toHaveBeenCalled();
 });
 
-it("shows the scoped giving link after portal admission", async () => {
-  h.destination.mockResolvedValue(null);
+test("shows the scoped giving link after portal admission", async () => {
+  portal.state.destination = null;
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
-  expect(h.destination).toHaveBeenCalledWith({ tenantId: "organization" });
+  expect(portal.seen.links).toHaveBeenCalledWith(scope);
   expect(markup).toContain('href="/selected/donor-dashboard"');
   expect(markup).toContain("Go to your giving");
-  expect(h.redirect).not.toHaveBeenCalled();
+  expect(errors.some(isRedirectError)).toBe(false);
 });
 
-it.each(["/auth/claim", "/no-access"])(
+test.each(["/auth/claim", "/no-access"])(
   "refuses the linked page when admission returns %s",
   async (path) => {
-    h.destination.mockResolvedValue(path);
+    portal.state.destination = path;
     const { errors, markup } = await renderPage();
-    expect(h.destination).toHaveBeenCalledWith({ tenantId: "organization" });
-    expect(h.redirect).toHaveBeenCalledWith("/no-access");
-    expect(errors).toEqual([new Error("redirect:/no-access")]);
+    expect(portal.seen.links).toHaveBeenCalledWith(scope);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(Error);
+    expect(errors[0]).toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
     expect(markup).not.toContain("Go to your giving");
   },
 );

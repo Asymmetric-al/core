@@ -1,196 +1,261 @@
+import type { Caller } from "../file-route-fixture";
+import type { AuthenticatedContext } from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { patchProfile, PATCH } from "../../../../../packages/api/src/profile";
+import { toErrorResponse } from "../../../../../packages/api/src/shared/http-errors";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  assignment,
+  callerTransport,
+  checkTransport,
+} from "../file-route-fixture";
 
-type Row = Record<string, unknown>;
-const m = vi.hoisted(() => ({
-  ctx: {} as Row,
-  rows: {} as Record<string, Row | null>,
-  writes: [] as { table: string; values: Row }[],
-  sessionRpc: vi.fn(),
-}));
+type Row = Record<string, Json | undefined>;
 
-/** Reads return m.rows[table]; updates are recorded in m.writes. */
-function fakeSession() {
-  return {
-    rpc(name: string, args: Row = {}) {
-      if (name === "missionary_own_workspace_record") {
-        return {
-          select: () => ({
-            maybeSingle: async () => ({
-              data: m.rows.missionaries,
-              error: null,
-            }),
-          }),
-        };
-      }
-      if (name === "donor_own_avatar_state") {
-        return Promise.resolve({
-          data: [{ state: "none", asset_id: null }],
-          error: null,
-        });
-      }
-      if (name === "update_own_profile") {
-        const profilePatch = (args.p_profile_patch ?? {}) as Row;
-        const missionaryPatch = (args.p_missionary_patch ?? {}) as Row;
-        if (Object.keys(profilePatch).length > 0) {
-          m.writes.push({ table: "profiles", values: profilePatch });
-        }
-        if (Object.keys(missionaryPatch).length > 0) {
-          m.writes.push({ table: "missionaries", values: missionaryPatch });
-        }
-        return Promise.resolve({
-          data: {
-            profile: m.rows.profiles,
-            missionary: m.rows.missionaries,
-          },
-          error: null,
-        });
-      }
-      return m.sessionRpc(name, args);
-    },
-    from(table: string) {
-      if (table === "field_policies") {
-        const filters: Record<string, string> = {};
-        const byRecord: Record<string, readonly string[]> = {
-          profiles: ["email", "first_name", "last_name", "avatar_url"],
-          missionaries: [
-            "phone",
-            "location",
-            "tagline",
-            "bio",
-            "cover_url",
-            "social_links",
-          ],
-        };
-        const chain: Row = {
-          select: () => chain,
-          eq: (col: string, val: string) => {
-            filters[col] = val;
-            return chain;
-          },
-          is: async () => ({
-            data: (byRecord[filters.record_type ?? ""] ?? []).map(
-              (field_key) => ({
-                record_type: filters.record_type ?? "",
-                field_key,
-                surface: filters.surface ?? "",
-                tenant_id: null,
-                visible: true,
-                editable: true,
-                exportable: false,
-                sensitivity_category: "contact",
-              }),
-            ),
-            error: null,
-          }),
-        };
-        return chain;
-      }
-      let values: Row | null = null;
-      const result = () => {
-        if (values) m.writes.push({ table, values });
-        return { data: values ? null : (m.rows[table] ?? null), error: null };
-      };
-      const q: Row = {
-        select: () => q,
-        eq: () => q,
-        update: (v: Row) => ((values = v), q),
-        single: async () => result(),
-        maybeSingle: async () => result(),
-        then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve(result()).then(ok),
-      };
-      return q;
-    },
-  };
-}
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => m.ctx,
-  requireAuth: () => undefined,
-}));
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => fakeSession(),
-  }),
-);
-vi.mock(
-  "../../../../../packages/api/src/profile/image-url",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof ImageUrl>();
-    return {
-      ...actual,
-      checkProfileImageUrl: vi.fn(actual.checkProfileImageUrl),
-    };
-  },
-);
-
-import { PATCH } from "../../../../../packages/api/src/profile";
-import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
-
-import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
+type Role = "staff" | "missionary" | "donor";
 
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "cccccccc-0000-4000-8000-00000000000c";
+const OTHER_T = "bbbbbbbb-0000-4000-8000-00000000000b";
+const OTHER_U = "dddddddd-0000-4000-8000-00000000000d";
 const ASSET = "11111111-1111-4111-8111-111111111111";
 const CUSTODY = `/api/media/${ASSET}`;
-const own = (purpose: string) =>
-  `${ORIGIN}/storage/v1/object/public/profiles/${purpose}/${T}/${U}/x.webp`;
+
+const NOT_OWN_AVATAR =
+  "Image URL must be an uploaded avatar in your own profile folder";
+
+const folder = (purpose: string, tenantId: string, userId: string) =>
+  `${ORIGIN}/storage/v1/object/public/profiles/${purpose}/${tenantId}/${userId}/x.webp`;
+
+const own = (purpose: string) => folder(purpose, T, U);
+
 const STORED_AVATAR = "https://images.unsplash.com/photo-1?w=400";
 const STORED_COVER = `${ORIGIN}/storage/v1/object/public/profiles/covers/${U}-1.webp`;
 
-async function patch(body: Row, role = "missionary") {
-  // AL-2675: the class is read from the membership the request acts under.
-  m.ctx = {
+const caller: Caller = {
+  userId: U,
+  profileId: "p-1",
+  role: "missionary",
+  tenantId: T,
+  token: "test-token",
+};
+
+const m = {
+  sessionRpc: vi.fn<(name: string, args: unknown) => void>(),
+  writes: [] as { table: string; values: Row }[],
+};
+
+const profiles = { id: caller.profileId, avatar_url: STORED_AVATAR };
+const missionaries = { profile_id: caller.profileId, cover_url: STORED_COVER };
+
+const fields = new Map<string, readonly string[]>([
+  ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+  [
+    "missionaries",
+    ["phone", "location", "tagline", "bio", "cover_url", "social_links"],
+  ],
+]);
+
+const record = z.record(z.string(), z.json());
+
+const database = vi.fn<typeof fetch>(async (input, init) => {
+  const req = new Request(input, init);
+  const { origin, pathname, searchParams } = new URL(req.url);
+
+  if (origin !== (process.env.NEXT_PUBLIC_SUPABASE_URL ?? FAKE_SUPABASE_URL)) {
+    throw new Error("Unexpected profile destination");
+  }
+
+  if (
+    req.method === "GET" &&
+    pathname === "/rest/v1/profiles" &&
+    searchParams.get("id") === `eq.${caller.profileId}`
+  ) {
+    if (searchParams.get("select") === "avatar_url") {
+      return Response.json([{ avatar_url: profiles.avatar_url }]);
+    }
+
+    if (
+      searchParams.get("select") === "id,email,first_name,last_name,avatar_url"
+    ) {
+      return Response.json(profiles);
+    }
+  }
+
+  if (
+    req.method === "GET" &&
+    pathname === "/rest/v1/field_policies" &&
+    searchParams.get("tenant_id") === "is.null"
+  ) {
+    const recordType = searchParams.get("record_type")?.slice(3) ?? "";
+    const surface = searchParams.get("surface")?.slice(3);
+    const keys = fields.get(recordType);
+
+    if (!keys || !surface) {
+      throw new Error("Invalid policy scope");
+    }
+
+    return Response.json(
+      keys.map((fieldKey) => ({
+        record_type: recordType,
+        field_key: fieldKey,
+        surface,
+        tenant_id: null,
+        visible: true,
+        editable: true,
+        exportable: false,
+        sensitivity_category: "contact",
+      })),
+    );
+  }
+
+  if (req.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
+    const command = pathname.slice("/rest/v1/rpc/".length);
+    const args: unknown = await req.json();
+
+    switch (command) {
+      case "missionary_own_workspace_record": {
+        assert.strictEqual(caller.role, "missionary");
+        assert.strictEqual(
+          searchParams.get("select"),
+          "id,bio,tagline,location,phone,cover_url,social_links",
+        );
+
+        return Response.json([missionaries]);
+      }
+
+      case "donor_own_avatar_state": {
+        assert.strictEqual(caller.role, "donor");
+
+        return Response.json([{ state: "none", asset_id: null }]);
+      }
+
+      case "set_donor_avatar": {
+        assert.strictEqual(caller.role, "donor");
+        m.sessionRpc(command, args);
+
+        return Response.json({ avatar_url: CUSTODY });
+      }
+
+      case "update_own_profile": {
+        const { p_profile_patch: profile, p_missionary_patch: missionary } = z
+          .strictObject({
+            p_tenant_id: z.literal(T),
+            p_profile_patch: record,
+            p_missionary_patch: record,
+          })
+          .parse(args);
+
+        if (Object.keys(profile).length > 0) {
+          m.writes.push({ table: "profiles", values: profile });
+        }
+
+        if (Object.keys(missionary).length > 0) {
+          m.writes.push({ table: "missionaries", values: missionary });
+        }
+
+        return Response.json({ profile: profiles, missionary: missionaries });
+      }
+
+      default: {
+        throw new Error(`Unexpected command ${command}`);
+      }
+    }
+  }
+
+  throw new Error(`Unexpected profile request ${req.method} ${pathname}`);
+});
+
+const transport = callerTransport(caller, database);
+
+async function patch(body: Row, role: Role = "missionary") {
+  caller.role = role;
+
+  const request = new NextRequest("https://app.test/api/profile", {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer test-token",
+      "x-asym-role-class": role,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const res = await PATCH(request);
+  const payload: unknown = await res.json();
+
+  return { status: res.status, body: payload };
+}
+
+async function patchWithExistingSession(body: Row, role: "donor" | "staff") {
+  caller.role = role;
+
+  const auth: AuthenticatedContext = {
     userId: U,
     tenantId: T,
-    profileId: "p-1",
+    profileId: caller.profileId,
+    email: null,
     role,
     assignment: {
-      assignmentId: "assignment-1",
+      assignmentId: assignment,
       membershipRole: role,
       tenantId: T,
       userId: U,
       revision: "1",
+      staffRole: role === "staff" ? "development" : null,
+      isTenantAdmin: false,
     },
     isAuthenticated: true,
     memberships: membershipsForRole(role, T),
   };
-  const res = await PATCH(
-    // Typed as the browser sends it: the shared JSON reader refuses an
-    // untyped or text/plain body (AL-2677, fix check G1).
-    new NextRequest("https://app.test/api/profile", {
-      method: "PATCH",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer test-token",
-      },
-      body: JSON.stringify(body),
-    }),
-  );
-  return { status: res.status, body: (await res.json()) as Row };
+
+  const request = new NextRequest("https://app.test/api/profile", {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer test-token",
+      "x-asym-role-class": role,
+    },
+    body: JSON.stringify(body),
+  });
+
+  return await patchProfile({
+    auth,
+    request,
+    sessionClient: createFakeSupabaseClient(database),
+  }).catch((error: unknown) => toErrorResponse(error));
 }
+
 const written = (table: string) =>
   m.writes.filter((w) => w.table === table).map((w) => w.values);
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
-  vi.mocked(checkProfileImageUrl).mockClear();
-  m.sessionRpc.mockReset();
-  m.sessionRpc.mockResolvedValue({
-    data: { avatar_url: CUSTODY },
-    error: null,
-  });
+  vi.stubGlobal("fetch", transport);
   m.writes = [];
-  m.rows = {
-    profiles: { id: "p-1", avatar_url: STORED_AVATAR },
-    missionaries: { profile_id: "p-1", cover_url: STORED_COVER },
-  };
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  checkTransport(transport);
+  checkTransport(database);
 });
 
 describe("PATCH /api/profile image URLs (#2406)", () => {
@@ -205,15 +270,31 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
 
     const staffRes = await patch({ avatarUrl: own("avatars") }, "staff");
     expect(staffRes.status).toBe(200);
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(own("avatars"), {
-      purpose: "avatars",
-      tenantId: T,
-      userId: U,
-      stored: [STORED_AVATAR],
-    });
     expect(written("profiles")[0]).toMatchObject({
       avatar_url: own("avatars"),
     });
+  });
+
+  it("checks a staff avatar against the caller's own avatar folder and stored photo", async () => {
+    for (const avatarUrl of [
+      own("covers"),
+      folder("avatars", OTHER_T, U),
+      folder("avatars", T, OTHER_U),
+    ]) {
+      const refused = await patch({ firstName: "Changed", avatarUrl }, "staff");
+      expect(refused.status).toBe(400);
+      expect(refused.body).toHaveProperty("error", NOT_OWN_AVATAR);
+      expect(m.writes).toEqual([]);
+    }
+
+    const kept = await patch(
+      { firstName: "Changed", avatarUrl: STORED_AVATAR },
+      "staff",
+    );
+
+    expect(kept.status).toBe(200);
+    expect(written("profiles")).toHaveLength(1);
+    expect(written("profiles")[0]).not.toHaveProperty("avatar_url");
   });
 
   it("refuses a missionary public-bucket photo or cover without writing personal or public fields", async () => {
@@ -235,8 +316,9 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "donor",
     );
+
     expect(donorBad.status).toBe(400);
-    expect(typeof donorBad.body.error).toBe("string");
+    expect(donorBad.body).toHaveProperty("error", expect.any(String));
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect(m.writes).toEqual([]);
 
@@ -248,28 +330,22 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "staff",
     );
+
     expect(staffBad.status).toBe(400);
-    expect(typeof staffBad.body.error).toBe("string");
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(
-      "https://evil.example/x.webp",
-      {
-        purpose: "avatars",
-        tenantId: T,
-        userId: U,
-        stored: [STORED_AVATAR],
-      },
-    );
+    expect(staffBad.body).toHaveProperty("error", NOT_OWN_AVATAR);
     expect(m.writes).toEqual([]);
   });
 
   it("rejects an invalid coverUrl with 400 before the profile write and the role check", async () => {
-    for (const role of ["missionary", "donor"]) {
+    for (const role of ["missionary", "donor"] as const) {
       const r = await patch(
         { firstName: "Changed", coverUrl: own("avatars") },
         role,
       );
+
       expect(r.status).toBe(400);
     }
+
     expect(m.writes).toEqual([]);
   });
 
@@ -281,6 +357,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "donor",
     );
+
     expect(r.status).toBe(200);
     expect(written("profiles")).toHaveLength(1);
     expect(written("profiles")[0]).not.toHaveProperty("avatar_url");
@@ -290,22 +367,29 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
 
   it("returns 503 with no write for a staff public URL when NEXT_PUBLIC_SUPABASE_URL is unset; donor rejects public URL and clears via set_donor_avatar", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    const staffRes = await patch(
+
+    const staffRes = await patchWithExistingSession(
       { firstName: "Changed", avatarUrl: own("avatars") },
       "staff",
     );
+
     expect(staffRes.status).toBe(503);
     expect(m.writes).toEqual([]);
 
-    const donorLegacy = await patch(
+    const donorLegacy = await patchWithExistingSession(
       { firstName: "Changed", avatarUrl: own("avatars") },
       "donor",
     );
+
     expect(donorLegacy.status).toBe(400);
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalled();
 
-    const cleared = await patch({ avatarUrl: null }, "donor");
+    const cleared = await patchWithExistingSession(
+      { avatarUrl: null },
+      "donor",
+    );
+
     expect(cleared.status).toBe(200);
     expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
       p_tenant_id: T,
@@ -318,6 +402,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       { avatarUrl: null, missionField: "Training" },
       "donor",
     );
+
     expect(res.status).toBe(403);
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect(m.writes).toEqual([]);

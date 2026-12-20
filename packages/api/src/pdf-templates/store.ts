@@ -1,14 +1,19 @@
-import {
-  PDF_TEMPLATE_CATEGORIES,
-  type PDF_TEMPLATE_ENGINES,
-  type PDF_TEMPLATE_MIGRATION_STATUSES,
-  type PDF_TEMPLATE_ORIENTATIONS,
-  type PDF_TEMPLATE_PAGE_SIZES,
-  type PDF_TEMPLATE_STATUSES,
-  type PdfTemplateMargins,
-  type PdfTemplateRowAnswer,
+import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
+
+import { PDF_TEMPLATE_CATEGORIES, pdfTemplateRowSchema } from "./answers";
+import type {
+  PDF_TEMPLATE_ENGINES,
+  PDF_TEMPLATE_MIGRATION_STATUSES,
+  PDF_TEMPLATE_ORIENTATIONS,
+  PDF_TEMPLATE_PAGE_SIZES,
+  PDF_TEMPLATE_STATUSES,
+  PdfTemplateMargins,
+  PdfTemplateRowAnswer,
 } from "./answers";
-import { commandHttpError, type CommandRpcError } from "../shared/command-rpc";
+import { commandHttpError } from "../shared/command-rpc";
+import type { CommandRpcError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -46,20 +51,23 @@ type PdfTemplateClient = RequestSessionClient;
 
 export type PdfTemplateCategory = (typeof PDF_TEMPLATE_CATEGORIES)[number];
 
-function normalizeTemplateCategory(row: PdfTemplateRow): PdfTemplateRow {
-  return PDF_TEMPLATE_CATEGORIES.includes(row.category)
-    ? row
-    : { ...row, category: "custom" };
-}
+const storedPdfTemplateRowSchema = pdfTemplateRowSchema.extend({
+  category: z.enum(PDF_TEMPLATE_CATEGORIES).catch("custom"),
+});
 
 export type PdfTemplateStatus = (typeof PDF_TEMPLATE_STATUSES)[number];
+
 export type PdfTemplateEngine = (typeof PDF_TEMPLATE_ENGINES)[number];
+
 export type PdfTemplateMigrationStatus =
   (typeof PDF_TEMPLATE_MIGRATION_STATUSES)[number];
+
 export type PdfTemplatePageSize = (typeof PDF_TEMPLATE_PAGE_SIZES)[number];
+
 export type PdfTemplateOrientation = (typeof PDF_TEMPLATE_ORIENTATIONS)[number];
 
 export type { PdfTemplateMargins } from "./answers";
+
 export type PdfTemplateRow = PdfTemplateRowAnswer;
 
 export interface PdfTemplateMutationInput {
@@ -67,7 +75,7 @@ export interface PdfTemplateMutationInput {
   name: string;
   description?: string | null;
   thumbnail?: string | null;
-  design: Record<string, unknown>;
+  design: JsonObject;
   html?: string | null;
   category?: PdfTemplateCategory;
   page_size?: PdfTemplatePageSize;
@@ -82,12 +90,12 @@ export interface PdfTemplateMutationInput {
   native_template_current_published_version_id?: string | null;
   legacy_unlayer_project_id?: string | null;
   migration_status?: PdfTemplateMigrationStatus;
-  migration_report?: Record<string, unknown>;
+  migration_report?: JsonObject;
 }
 
 export interface PdfTemplatePatchInput extends Partial<PdfTemplateMutationInput> {
   name?: string;
-  design?: Record<string, unknown>;
+  design?: JsonObject;
 }
 
 export interface PdfTemplateListFilters {
@@ -110,6 +118,7 @@ export class PdfTemplateStorageUnavailableError extends ApiHttpError {
 
 function isStorageMissing(error: { code?: string; message?: string }): boolean {
   const message = error.message?.toLowerCase() ?? "";
+
   return (
     message.includes(PDF_TEMPLATES_TABLE) &&
     (error.code === "PGRST205" ||
@@ -124,6 +133,7 @@ function throwSupabaseError(error: { code?: string; message?: string }): never {
   if (isStorageMissing(error)) {
     throw new PdfTemplateStorageUnavailableError();
   }
+
   throw new ApiHttpError(500, error.message ?? "PDF template storage error");
 }
 
@@ -133,17 +143,43 @@ function throwCommandError(error: CommandRpcError): never {
       code: error.code ?? undefined,
       message: error.message ?? undefined,
     })
-  )
+  ) {
     throw new PdfTemplateStorageUnavailableError();
+  }
+
   throw commandHttpError(error, {
     notFound: "PDF template not found",
     fallback: "PDF template storage error",
   });
 }
 
-function toTemplatePayload(input: PdfTemplateMutationInput) {
-  return {
-    ...(input.id ? { id: input.id } : {}),
+type PdfTemplatePayload = {
+  id?: string;
+  name: string;
+  description: string | null;
+  thumbnail: string | null;
+  design: JsonObject;
+  html: string | null;
+  category: PdfTemplateCategory;
+  page_size: PdfTemplatePageSize;
+  orientation: PdfTemplateOrientation;
+  margins: PdfTemplateMargins;
+  tags: string[];
+  status: PdfTemplateStatus;
+  is_default: boolean;
+  engine: PdfTemplateEngine;
+  native_schema_version: number | null;
+  native_template_current_draft_version_id: string | null;
+  native_template_current_published_version_id: string | null;
+  legacy_unlayer_project_id: string | null;
+  migration_status: PdfTemplateMigrationStatus;
+  migration_report: JsonObject;
+};
+
+function toTemplatePayload(
+  input: PdfTemplateMutationInput,
+): PdfTemplatePayload {
+  const payload: PdfTemplatePayload = {
     name: input.name,
     description: input.description ?? null,
     thumbnail: input.thumbnail ?? null,
@@ -167,41 +203,91 @@ function toTemplatePayload(input: PdfTemplateMutationInput) {
     migration_status: input.migration_status ?? "not_started",
     migration_report: input.migration_report ?? {},
   };
+
+  if (input.id) {
+    payload.id = input.id;
+  }
+
+  return payload;
 }
 
-function toPatchPayload(input: PdfTemplatePatchInput) {
-  const payload: Record<string, unknown> = {};
+function toPatchPayload(input: PdfTemplatePatchInput): PdfTemplatePatchInput {
+  const payload: PdfTemplatePatchInput = {};
 
-  if (input.name !== undefined) payload.name = input.name;
-  if (input.description !== undefined) payload.description = input.description;
-  if (input.thumbnail !== undefined) payload.thumbnail = input.thumbnail;
-  if (input.design !== undefined) payload.design = input.design;
-  if (input.html !== undefined) payload.html = input.html;
-  if (input.category !== undefined) payload.category = input.category;
-  if (input.page_size !== undefined) payload.page_size = input.page_size;
-  if (input.orientation !== undefined) payload.orientation = input.orientation;
-  if (input.margins !== undefined) payload.margins = input.margins;
-  if (input.tags !== undefined) payload.tags = input.tags;
-  if (input.status !== undefined) payload.status = input.status;
-  if (input.is_default !== undefined) payload.is_default = input.is_default;
-  if (input.engine !== undefined) payload.engine = input.engine;
+  if (input.name !== undefined) {
+    payload.name = input.name;
+  }
+
+  if (input.description !== undefined) {
+    payload.description = input.description;
+  }
+
+  if (input.thumbnail !== undefined) {
+    payload.thumbnail = input.thumbnail;
+  }
+
+  if (input.design !== undefined) {
+    payload.design = input.design;
+  }
+
+  if (input.html !== undefined) {
+    payload.html = input.html;
+  }
+
+  if (input.category !== undefined) {
+    payload.category = input.category;
+  }
+
+  if (input.page_size !== undefined) {
+    payload.page_size = input.page_size;
+  }
+
+  if (input.orientation !== undefined) {
+    payload.orientation = input.orientation;
+  }
+
+  if (input.margins !== undefined) {
+    payload.margins = input.margins;
+  }
+
+  if (input.tags !== undefined) {
+    payload.tags = input.tags;
+  }
+
+  if (input.status !== undefined) {
+    payload.status = input.status;
+  }
+
+  if (input.is_default !== undefined) {
+    payload.is_default = input.is_default;
+  }
+
+  if (input.engine !== undefined) {
+    payload.engine = input.engine;
+  }
+
   if (input.native_schema_version !== undefined) {
     payload.native_schema_version = input.native_schema_version;
   }
+
   if (input.native_template_current_draft_version_id !== undefined) {
     payload.native_template_current_draft_version_id =
       input.native_template_current_draft_version_id;
   }
+
   if (input.native_template_current_published_version_id !== undefined) {
     payload.native_template_current_published_version_id =
       input.native_template_current_published_version_id;
   }
+
   if (input.legacy_unlayer_project_id !== undefined) {
     payload.legacy_unlayer_project_id = input.legacy_unlayer_project_id;
   }
+
   if (input.migration_status !== undefined) {
     payload.migration_status = input.migration_status;
   }
+
   if (input.migration_report !== undefined) {
     payload.migration_report = input.migration_report;
   }
@@ -233,10 +319,11 @@ export async function listPdfTemplates(
     ascending: false,
   });
 
-  if (error) throwSupabaseError(error);
-  return ((data as unknown as PdfTemplateRow[]) ?? []).map(
-    normalizeTemplateCategory,
-  );
+  if (error) {
+    throwSupabaseError(error);
+  }
+
+  return z.array(storedPdfTemplateRowSchema).parse(data ?? []);
 }
 
 export async function readPdfTemplate(
@@ -251,10 +338,11 @@ export async function readPdfTemplate(
     .eq("id", templateId)
     .maybeSingle();
 
-  if (error) throwSupabaseError(error);
-  return data
-    ? normalizeTemplateCategory(data as unknown as PdfTemplateRow)
-    : null;
+  if (error) {
+    throwSupabaseError(error);
+  }
+
+  return data ? storedPdfTemplateRowSchema.parse(data) : null;
 }
 
 export async function requirePdfTemplate(
@@ -263,9 +351,11 @@ export async function requirePdfTemplate(
   templateId: string,
 ): Promise<PdfTemplateRow> {
   const template = await readPdfTemplate(client, tenantId, templateId);
+
   if (!template || template.status === "archived") {
     throw new ApiHttpError(404, "PDF template not found");
   }
+
   return template;
 }
 
@@ -276,11 +366,14 @@ export async function createPdfTemplate(input: {
 }): Promise<PdfTemplateRow> {
   const { data, error } = await input.client.rpc("create_pdf_template", {
     p_tenant_id: input.tenantId,
-    p_payload: toTemplatePayload(input.template),
+    p_payload: toJsonObject(toTemplatePayload(input.template)),
   });
 
-  if (error) throwCommandError(error);
-  return normalizeTemplateCategory(data as PdfTemplateRow);
+  if (error) {
+    throwCommandError(error);
+  }
+
+  return storedPdfTemplateRowSchema.parse(data);
 }
 
 export async function updatePdfTemplate(input: {
@@ -292,11 +385,14 @@ export async function updatePdfTemplate(input: {
   const { data, error } = await input.client.rpc("update_pdf_template", {
     p_tenant_id: input.tenantId,
     p_template_id: input.templateId,
-    p_patch: toPatchPayload(input.patch),
+    p_patch: toJsonObject(toPatchPayload(input.patch)),
   });
 
-  if (error) throwCommandError(error);
-  return normalizeTemplateCategory(data as PdfTemplateRow);
+  if (error) {
+    throwCommandError(error);
+  }
+
+  return storedPdfTemplateRowSchema.parse(data);
 }
 
 export async function archivePdfTemplate(
@@ -309,5 +405,7 @@ export async function archivePdfTemplate(
     p_template_id: templateId,
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 }

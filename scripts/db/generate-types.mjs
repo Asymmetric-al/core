@@ -10,6 +10,9 @@ import ts from "typescript";
 
 import { POSTGRES_IMAGE } from "../api-contract/stack.mjs";
 import { formatSource } from "../lib/format-source.mts";
+import { sqlArgumentRules } from "./sql-argument-rules.mts";
+import { acceptSqlNullArguments } from "./sql-null-arguments.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const generatedFile = fileURLToPath(
   new URL(
@@ -292,9 +295,17 @@ export async function generateDatabaseTypes({
   output = generatedFile,
   replay = replayPublicSchema,
   check = false,
+  rules = sqlArgumentRules,
 }) {
-  const generated = await replay();
-  const source = await formatSource(output, generated, "trusted");
+  const generated = await formatSource(output, await replay(), "trusted");
+  verifySchema(generated);
+
+  const source = await formatSource(
+    output,
+    acceptSqlNullArguments(generated, rules),
+    "trusted",
+  );
+
   verifySchema(source);
 
   if (check) {
@@ -315,7 +326,7 @@ export async function generateDatabaseTypes({
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
 
   if (args.length > 1 || (args.length && args[0] !== "--check")) {

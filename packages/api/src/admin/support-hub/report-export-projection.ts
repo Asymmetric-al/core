@@ -16,7 +16,19 @@ const purpose = "support.report.export";
 const operation = "bulk_export";
 const notApplicable = { kind: "not_applicable" } as const;
 const allowedFields = ["key", "label", "value", "secondary"] as const;
+
 type AllowedField = (typeof allowedFields)[number];
+
+type ProjectedReportRow = Partial<Record<AllowedField, string | number | null>>;
+
+interface SupportReportJsonEnvelope {
+  slice: ServerSupportReportSeries["slice"];
+  generatedAt: string;
+  unit: ServerSupportReportSeries["unit"];
+  total?: number;
+  columns: AllowedField[];
+  buckets: ProjectedReportRow[];
+}
 
 export interface SerializedSupportReportExport {
   body: string;
@@ -39,6 +51,7 @@ export function serializeSupportReportExport(
     surface,
     recordType: supportReportRecordType,
   } as const;
+
   const ceiling = {
     ...context,
     readableFields: [...allowedFields],
@@ -51,26 +64,32 @@ export function serializeSupportReportExport(
       policies.recordType === supportReportRecordType &&
       admits(policies, field, { binding: context, ceiling }),
   );
+
   if (!admittedKeys.length) {
     throw new Error("Missing exportable support report policy");
   }
 
   const admittedSet = new Set<string>(admittedKeys);
+
   const selectedColumns = requestedColumns
     ? requestedColumns.filter((col): col is AllowedField =>
         admittedSet.has(col),
       )
     : [...admittedKeys];
+
   const columns: AllowedField[] =
     selectedColumns.length > 0 ? selectedColumns : [...admittedKeys];
 
-  const records: Record<string, unknown>[] = [];
+  const records: ProjectedReportRow[] = [];
+
   for (const bucket of report.buckets) {
     const recordId = `${report.slice}:${bucket.key}`;
+
     const current = {
       contextRevision: assignment.revision,
       sourceRevision: bucket.revision,
     };
+
     const binding = {
       ...current,
       contextRef: assignment.assignmentId,
@@ -130,24 +149,30 @@ export function serializeSupportReportExport(
       throw new Error("A support report bucket failed its binding");
     }
 
-    const projected: Record<string, unknown> = {};
+    const projected: ProjectedReportRow = {};
+
     for (const col of columns) {
       if (Object.hasOwn(resolved.projection, col)) {
         projected[col] = resolved.projection[col];
       }
     }
+
     records.push(projected);
   }
 
   if (format === "json") {
-    const envelope: Record<string, unknown> = {
+    const envelope: SupportReportJsonEnvelope = {
       slice: report.slice,
       generatedAt: report.generatedAt,
       unit: report.unit,
-      ...(admittedSet.has("value") ? { total: report.total } : {}),
       columns,
       buckets: records,
     };
+
+    if (admittedSet.has("value")) {
+      envelope.total = report.total;
+    }
+
     return {
       body: JSON.stringify(envelope, null, 2),
       columns,
@@ -157,10 +182,9 @@ export function serializeSupportReportExport(
 
   const lines = [
     columns,
-    ...records.map((record) =>
-      columns.map((col) => (record[col] == null ? "" : record[col])),
-    ),
+    ...records.map((record) => columns.map((col) => record[col] ?? "")),
   ];
+
   return {
     body:
       CSV_UTF8_BOM +

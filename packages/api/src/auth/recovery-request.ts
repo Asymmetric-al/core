@@ -1,10 +1,6 @@
 import { recoveryMail } from "./auth-mail";
-import {
-  issueMailedLink,
-  mailedLinkRoute,
-  type LinkRequest,
-  type MailedLink,
-} from "./link-request";
+import { issueMailedLink, mailedLinkRoute } from "./link-request";
+import type { LinkRequest, MailedLink, LinkMail } from "./link-request";
 import { admitLinkRecipient } from "../identity/protected-links";
 
 export const RECOVERY_LINK_SECONDS = 30 * 60;
@@ -48,4 +44,8 @@ const RECOVERY: MailedLink = {
 export const issueRecoveryLink = (request: LinkRequest) =>
   issueMailedLink(request, RECOVERY);
 
-export const POST = mailedLinkRoute(RECOVERY);
+export function recoveryRoute(dispatch?: LinkMail) {
+  return mailedLinkRoute(RECOVERY, dispatch);
+}
+
+export const POST = recoveryRoute();

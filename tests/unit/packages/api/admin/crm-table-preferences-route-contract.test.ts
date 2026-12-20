@@ -7,7 +7,7 @@ const routeSource = readFileSync(
     "../../../../../packages/api/src/admin/crm/table-preferences/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function sourceSection(
@@ -31,13 +31,14 @@ describe("admin/crm/table-preferences route contract", () => {
       "const tenantDefaultSchema =",
       "function settingsPatchFromBody",
     );
+
     const settingsPatchFromBody = sourceSection(
       routeSource,
       "function settingsPatchFromBody",
       "const namedViewCreateSchema",
     );
 
-    expect(routeSource).toContain("const profileIdSchema = z.string().uuid();");
+    expect(routeSource).toContain("const profileIdSchema = z.uuid();");
     expect(tenantDefaultSchema).toMatch(
       /delegatedManagerProfileIds:\s*z\s*\.\s*array\(profileIdSchema\)\s*\.\s*nullable\(\)\s*\.\s*optional\(\)/,
     );
@@ -52,6 +53,7 @@ describe("admin/crm/table-preferences route contract", () => {
       "export const GET =",
       "export const PUT =",
     );
+
     const putTenantDefault = sourceSection(
       routeSource,
       "export const PUT_TENANT_DEFAULT =",

@@ -1,4 +1,5 @@
 "use client";
+
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -7,16 +8,46 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { z } from "zod";
+
+import { runDetached } from "../_lib/route-guards";
 
 import type { ParkedProviderWorkItem } from "@asym/database/types";
 
+const fundDirectoryResponseSchema = z.object({
+  funds: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullish(),
+    }),
+  ),
+});
+
+const missionaryDirectoryResponseSchema = z.object({
+  missionaries: z.array(
+    z.object({
+      id: z.string(),
+      profile: z
+        .object({
+          full_name: z.string().nullish(),
+          display_name: z.string().nullish(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+
+const eligibleDestinationIdsSchema = z.array(z.string());
+
 type Kind = "fund" | "missionary";
+
 export type AllocationDraft = {
   key: string;
   kind: Kind;
   target: string;
   amount: string;
 };
+
 export const newAllocation = (key: string): AllocationDraft => ({
   key,
   kind: "fund",
@@ -26,28 +57,27 @@ export const newAllocation = (key: string): AllocationDraft => ({
 
 async function directory(kind: Kind, offset: number, signal: AbortSignal) {
   const name = kind === "fund" ? "funds" : "missionaries";
+
   const result = await ownApiFetch(
     `/api/admin/${name}?limit=100&offset=${offset}`,
     { signal },
   );
-  if (!result.ok) throw new Error("Could not load allocation destinations.");
+
+  if (!result.ok) {
+    throw new Error("Could not load allocation destinations.");
+  }
+
   if (kind === "fund") {
-    const data: { funds: { id: string; name: string | null }[] } =
-      await result.json();
+    const data = fundDirectoryResponseSchema.parse(await result.json());
+
     return data.funds.map((row) => ({
       value: row.id,
       label: row.name || row.id,
     }));
   }
-  const data: {
-    missionaries: {
-      id: string;
-      profile?: {
-        full_name?: string | null;
-        display_name?: string | null;
-      } | null;
-    }[];
-  } = await result.json();
+
+  const data = missionaryDirectoryResponseSchema.parse(await result.json());
+
   return data.missionaries.map((row) => ({
     value: row.id,
     label: row.profile?.full_name || row.profile?.display_name || row.id,
@@ -55,14 +85,21 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
 }
 
 async function eligiblePage(
-  decision: ParkedProviderWorkItem,
+  decision: Pick<
+    ParkedProviderWorkItem,
+    "kind" | "id" | "generation" | "evidenceEventId"
+  >,
   kind: Kind,
   offset: number,
   signal: AbortSignal,
 ) {
   const page = await directory(kind, offset, signal);
   const next = page.length === 100 ? offset + 100 : undefined;
-  if (!page.length || !decision.evidenceEventId) return { items: [], next };
+
+  if (!page.length || !decision.evidenceEventId) {
+    return { items: [], next };
+  }
+
   const query = new URLSearchParams({
     kind: decision.kind,
     id: decision.id,
@@ -71,13 +108,19 @@ async function eligiblePage(
     target: kind,
     candidates: page.map((row) => row.value).join(","),
   });
+
   const response = await ownApiFetch(
     `/api/admin/contribution-operations/parked?${query}`,
     { signal },
   );
-  if (!response.ok) throw new Error("Could not load allocation destinations.");
-  const ids: string[] = await response.json();
+
+  if (!response.ok) {
+    throw new Error("Could not load allocation destinations.");
+  }
+
+  const ids = eligibleDestinationIdsSchema.parse(await response.json());
   const allowed = new Set(ids);
+
   return { items: page.filter((row) => allowed.has(row.value)), next };
 }
 
@@ -96,25 +139,39 @@ function AllocationRow({
   currency: string;
   decision: ParkedProviderWorkItem;
 }) {
-  const scope = useDocumentScope(),
-    id = useId();
+  const scope = useDocumentScope();
+  const id = useId();
+
+  const {
+    kind: decisionKind,
+    id: decisionId,
+    generation,
+    evidenceEventId,
+  } = decision;
+
   const options = useInfiniteQuery({
     queryKey: [
       "parked-allocation-destinations",
       scope?.tenantId,
       scope?.userId,
       scope?.assignmentId,
-      decision.kind,
-      decision.id,
-      decision.generation,
-      decision.evidenceEventId,
+      decisionKind,
+      decisionId,
+      generation,
+      evidenceEventId,
       line.kind,
     ],
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) =>
-      eligiblePage(decision, line.kind, pageParam, signal),
+      eligiblePage(
+        { kind: decisionKind, id: decisionId, generation, evidenceEventId },
+        line.kind,
+        pageParam,
+        signal,
+      ),
     getNextPageParam: (last) => last.next,
   });
+
   return (
     <fieldset className="grid gap-2 rounded-md border p-3">
       <legend>Allocation {index + 1}</legend>
@@ -126,8 +183,9 @@ function AllocationRow({
         ]}
         value={line.kind}
         onValueChange={(kind) => {
-          if (kind === "fund" || kind === "missionary")
+          if (kind === "fund" || kind === "missionary") {
             change({ ...line, kind, target: "" });
+          }
         }}
       />
       <SearchableSelect
@@ -143,7 +201,9 @@ function AllocationRow({
           variant="outline"
           size="sm"
           disabled={options.isFetchingNextPage}
-          onClick={() => void options.fetchNextPage()}
+          onClick={() => {
+            runDetached(options.fetchNextPage());
+          }}
         >
           Load more destinations
         </Button>
@@ -155,7 +215,9 @@ function AllocationRow({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void options.refetch()}
+            onClick={() => {
+              runDetached(options.refetch());
+            }}
           >
             Try again
           </Button>

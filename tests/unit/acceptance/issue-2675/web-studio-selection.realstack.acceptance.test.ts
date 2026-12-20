@@ -22,10 +22,24 @@
  * in one transaction that is always rolled back, over fixture rows with fresh
  * ids, so it holds no state another run could see.
  */
+import { isAssignmentRow } from "../../../../packages/auth/principal/reader";
+import { readText, readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "@asym/database/types";
+import { Client } from "pg";
+import { webStudioPrincipalFixture } from "./web-studio-principal-fixture";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -48,7 +62,7 @@ import type { AssignmentReader } from "../../../../packages/auth/principal/types
 
 const SECRET = "realstack-web-studio-cookie-secret";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -56,12 +70,18 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 the Web Studio tenant cookie against live memberships (real stack; D-18: WP6 part 2b's strategy reads no public.tenants and links the login as a principal-links row)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     // UWS: development staff in TA (wsA) and finance staff in TB (wsB), and a
     // donor in TB (wsDon). UB, from the shared fixture, is finance staff in TB.
-    for (const key of ["UWS", "wsA", "wsB", "wsDon"]) id[key] = randomUUID();
+    for (const key of ["UWS", "wsA", "wsB", "wsDon"]) {
+      id[key] = randomUUID();
+    }
+
     const as = asRole(db, id);
+
+    const unexpected: string[] = [];
 
     beforeAll(async () => {
       // The strategy reads a session only where Supabase is configured.
@@ -70,13 +90,24 @@ describe.skipIf(!ADMIN_URL)(
       vi.stubEnv("E2E_AUTH_BYPASS", "");
       await db.connect();
     });
+
+    afterEach(() => {
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected Web Studio requests: ${unexpected.splice(0).join(", ")}`,
+        );
+      }
+    });
+
     afterAll(async () => {
+      vi.restoreAllMocks();
       vi.unstubAllEnvs();
       await db.end();
     });
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         const q = (k: string) => `'${id[k]}'`;
@@ -101,15 +132,25 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UWS" },
           "select a.*, to_json(a.updated_at) #>> '{}' as updated_at from public.current_user_assignments() a",
         );
-        if (r.code) throw new Error(r.message);
-        return r.rows as never;
+
+        if (r.code) {
+          throw new Error(r.message);
+        }
+
+        const assignments: unknown[] = r.rows;
+
+        if (!assignments.every(isAssignmentRow)) {
+          throw new TypeError("Expected active assignment rows");
+        }
+
+        return assignments;
       },
     };
 
     /** A signed Web Studio cookie value naming a fixture tenant and row. */
     function cookie(tenant: string, row: string, secret = SECRET) {
       return signWebStudioSelection(
-        { tenantId: id[tenant]!, assignmentId: id[row]! },
+        { tenantId: readText(id[tenant]), assignmentId: readText(id[row]) },
         secret,
       );
     }
@@ -124,86 +165,82 @@ describe.skipIf(!ADMIN_URL)(
      * `principal-links` row is not under test here.
      */
     const strategy = createSupabaseAuthStrategy({
-      createSupabaseClient: (() => ({
-        auth: {
-          getUser: async () => ({
-            data: { user: { id: id.UWS, email: "uws@example.org" } },
-          }),
-        },
-        rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") throw new Error(fn);
-          try {
-            return { data: await reader.listActiveAssignments(), error: null };
-          } catch (error) {
-            return { data: null, error };
-          }
-        },
-      })) as never,
+      createSupabaseClient: (url, key, options) =>
+        createServerClient<Database>(url, key, {
+          ...options,
+          global: {
+            headers: { Authorization: "Bearer web-studio-session" },
+            async fetch(input, init) {
+              const request = new Request(input, init);
+              const { origin, pathname } = new URL(request.url);
+
+              if (
+                origin === "https://example.supabase.co" &&
+                request.headers.get("authorization") ===
+                  "Bearer web-studio-session"
+              ) {
+                if (request.method === "GET" && pathname === "/auth/v1/user") {
+                  return Response.json({
+                    id: id.UWS,
+                    email: "uws@example.org",
+                  });
+                }
+
+                if (
+                  request.method === "POST" &&
+                  pathname === "/rest/v1/rpc/current_user_assignments"
+                ) {
+                  return Response.json(
+                    await reader
+                      .listActiveAssignments()
+                      .catch((error: unknown) => {
+                        unexpected.push("current_user_assignments rejected");
+                        throw error;
+                      }),
+                  );
+                }
+              }
+
+              unexpected.push(`${request.method} ${pathname}`);
+              throw new Error("Unexpected Web Studio request");
+            },
+          },
+        }),
       readWebStudioCookie: (value: string | null) =>
         readWebStudioCookie(value, SECRET),
     });
 
-    const store = new Map<string, Record<string, unknown>>();
-    const payload = {
-      find: async (options: {
-        collection: string;
-        where?: Record<string, { equals?: unknown }>;
-      }) => {
-        const [[field, condition]] = Object.entries(options.where ?? {}) as [
-          [string, { equals?: unknown }],
-        ];
-        return {
-          docs: [...store.values()].filter(
-            (doc) =>
-              doc.collection === options.collection &&
-              doc[field] === condition?.equals,
-          ),
-        };
-      },
-      create: async (options: { collection: string; data: object }) => {
-        const doc = {
-          id: store.size + 1,
-          collection: options.collection,
-          ...options.data,
-        };
-        store.set(`${options.collection}:${doc.id}`, doc);
-        return doc;
-      },
-      update: async (options: {
-        collection: string;
-        id: unknown;
-        data: object;
-      }) => {
-        const key = `${options.collection}:${options.id}`;
-        const doc = { ...store.get(key), ...options.data };
-        store.set(key, doc);
-        return doc;
-      },
-    };
+    const principalRequest = webStudioPrincipalFixture();
 
     /** Who Payload's strategy signs in for this cookie, or why it refuses. */
     async function signIn(value: string | null) {
-      const req = { method: "GET", context: {} as Record<string, unknown> };
-      const { user } = await strategy.authenticate({
-        headers: new Headers({
+      const input = await principalRequest(
+        new Headers({
           cookie: value ? `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${value}` : "sb=1",
         }),
-        payload,
-        req,
-      } as never);
+      );
+
+      const { req } = input;
+      const { user } = await strategy.authenticate(input);
+
       return user
-        ? keyOf((user as { tenantId?: string }).tenantId)
+        ? keyOf(readRow(user).tenantId)
         : `refused: ${readWebStudioRefusal(req)}`;
     }
 
     /** What the admin proxy and the Web Studio layout decide for this cookie. */
     async function decide(value: string | null) {
-      const read = await readActiveAssignments(id.UWS!, reader);
-      if (!read.ok) throw new Error("rows unreadable");
+      const read = await readActiveAssignments(readText(id.UWS), reader);
+
+      if (!read.ok) {
+        throw new Error("rows unreadable");
+      }
+
       const decision = decideWebStudioAccess({
         assignments: read.assignments,
         cookie: await readWebStudioCookie(value, SECRET),
       });
+
       return decision.kind === "allow"
         ? Object.keys(id).find(
             (k) => id[k] === decision.assignment.assignmentId,
@@ -213,11 +250,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("acts in the tenant the cookie selects, and in neither without a choice", () =>
       tx(async () => {
-        expect(await signIn(await cookie("TA", "wsA"))).toBe("TA");
-        expect(await signIn(await cookie("TB", "wsB"))).toBe("TB");
-        expect(await signIn(null)).toBe("refused: no_selection");
-        expect(await decide(null)).toBe("choose");
-        expect(await decide(await cookie("TB", "wsB"))).toBe("wsB");
+        await expect(signIn(await cookie("TA", "wsA"))).resolves.toBe("TA");
+        await expect(signIn(await cookie("TB", "wsB"))).resolves.toBe("TB");
+        await expect(signIn(null)).resolves.toBe("refused: no_selection");
+        await expect(decide(null)).resolves.toBe("choose");
+        await expect(decide(await cookie("TB", "wsB"))).resolves.toBe("wsB");
       }));
 
     it.each(["suspended", "closed"])(
@@ -225,38 +262,38 @@ describe.skipIf(!ADMIN_URL)(
       (status) =>
         tx(async () => {
           const selected = await cookie("TB", "wsB");
-          expect(await signIn(selected)).toBe("TB");
+          await expect(signIn(selected)).resolves.toBe("TB");
           await db.query("update public.tenants set status=$1 where id=$2", [
             status,
             id.TB,
           ]);
-          expect(await signIn(selected)).toBe("refused: no_selection");
-          expect(await decide(selected)).toBe("choose");
+          await expect(signIn(selected)).resolves.toBe("refused: no_selection");
+          await expect(decide(selected)).resolves.toBe("choose");
         }),
     );
 
     it("denies the revoked row at the next resolution, and falls back to nothing", () =>
       tx(async () => {
         const selected = await cookie("TB", "wsB");
-        expect(await signIn(selected)).toBe("TB");
+        await expect(signIn(selected)).resolves.toBe("TB");
 
         await db.query(
           "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
           [id.wsB],
         );
 
-        expect(await signIn(selected)).toBe("refused: no_selection");
+        await expect(signIn(selected)).resolves.toBe("refused: no_selection");
         // The person still holds wsA; the stale cookie selects nothing, and
         // they choose again.
-        expect(await decide(selected)).toBe("choose");
+        await expect(decide(selected)).resolves.toBe("choose");
 
         await db.query(
           "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
           [id.wsA],
         );
-        expect(await decide(selected)).toBe("refuse");
-        expect(await decide(null)).toBe("refuse");
-        expect(await signIn(null)).toBe("refused: no_selection");
+        await expect(decide(selected)).resolves.toBe("refuse");
+        await expect(decide(null)).resolves.toBe("refuse");
+        await expect(signIn(null)).resolves.toBe("refused: no_selection");
       }));
 
     it("selects nothing with a cookie naming another person's row, the person's donor row, the wrong tenant, or another key", () =>
@@ -268,15 +305,16 @@ describe.skipIf(!ADMIN_URL)(
           await cookie("TB", "wsA"),
           await cookie("TB", "wsB", "another-key"),
         ]) {
-          expect(await signIn(value)).toBe("refused: no_selection");
+          await expect(signIn(value)).resolves.toBe("refused: no_selection");
         }
+
         for (const value of [
           await cookie("TB", "mB"),
           await cookie("TB", "wsDon"),
           await cookie("TB", "wsA"),
           await cookie("TB", "wsB", "another-key"),
         ]) {
-          expect(await decide(value)).toBe("choose");
+          await expect(decide(value)).resolves.toBe("choose");
         }
       }));
   },

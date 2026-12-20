@@ -1,27 +1,37 @@
 export function pascalToKebab(str: string): string {
   return str
-    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-    .replace(/([A-Za-z])([0-9])/g, "$1-$2")
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replaceAll(/([A-Za-z])([0-9])/g, "$1-$2")
     .toLowerCase();
+}
+
+function isImportKey<T extends Record<string, unknown>>(
+  name: string,
+  importKeys: T,
+): name is Extract<keyof T, string> {
+  return name in importKeys;
 }
 
 export function resolveDynamicIconKebabName<T extends Record<string, unknown>>(
   name: string,
   importKeys: T,
 ): Extract<keyof T, string> | null {
-  if (name in importKeys) {
-    return name as Extract<keyof T, string>;
+  if (isImportKey(name, importKeys)) {
+    return name;
   }
 
   const converted = pascalToKebab(name);
-  if (converted in importKeys) {
-    return converted as Extract<keyof T, string>;
+
+  if (isImportKey(converted, importKeys)) {
+    return converted;
   }
+
+  const canonical = "circle-x";
 
   // Lucide's dynamic dictionary uses the canonical name, unlike its legacy
   // static export alias. Preserve existing Mission Control string consumers.
-  if (name === "XCircle" && "circle-x" in importKeys) {
-    return "circle-x" as Extract<keyof T, string>;
+  if (name === "XCircle" && isImportKey(canonical, importKeys)) {
+    return canonical;
   }
 
   return null;

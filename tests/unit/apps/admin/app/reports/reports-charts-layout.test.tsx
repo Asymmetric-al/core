@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ReportsCharts } from "../../../../../../apps/admin/app/(app)/reports/reports-charts";
 
@@ -15,6 +15,7 @@ const GIVING = [
   { label: "General Fund", amount: 48_250 },
   { label: "Clean Water Initiative", amount: 19_600 },
 ];
+
 const DONORS = [
   { label: "General Fund", donors: 141 },
   { label: "Clean Water Initiative", donors: 74 },
@@ -66,19 +67,29 @@ describe("Reports charts layout", () => {
     await renderAt(1440);
     const figures = screen.getAllByRole("figure");
     expect(figures).toHaveLength(2);
-    const summary = document.getElementById(
-      figures[0]!.getAttribute("aria-describedby")!.split(" ")[0]!,
-    );
+
+    const figure = figures[0];
+    assert.isDefined(figure);
+
+    const description = figure.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    const [id] = description.split(" ");
+    assert.isDefined(id);
+    const summary = document.querySelector(`[id="${id}"]`);
+
     expect(summary?.textContent).toContain("General Fund: $48,250.00");
     expect(summary?.textContent).toContain(
       "Clean Water Initiative: $19,600.00",
     );
     expect(summary?.textContent).toContain("Nov 1, 2026 – Nov 11, 2026");
-    expect(figures[1]!.textContent).toContain("General Fund: 141 donors");
+    const figure1 = figures[1];
+    assert.isDefined(figure1);
+    expect(figure1.textContent).toContain("General Fund: 141 donors");
   });
 
   it("uses the shared loading and retry states without showing a chart", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
+
     const view = render(
       <ReportsCharts
         giving={GIVING}
@@ -90,6 +101,7 @@ describe("Reports charts layout", () => {
         onRetry={onRetry}
       />,
     );
+
     expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
     expect(screen.queryByRole("figure")).toBeNull();
     view.rerender(
@@ -104,7 +116,9 @@ describe("Reports charts layout", () => {
       />,
     );
     expect(screen.queryByRole("figure")).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0]!);
+    const entry = screen.getAllByRole("button", { name: "Try again" })[0];
+    assert.isDefined(entry);
+    fireEvent.click(entry);
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

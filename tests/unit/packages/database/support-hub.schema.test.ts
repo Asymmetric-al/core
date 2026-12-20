@@ -23,8 +23,17 @@ const schemaPath = fileURLToPath(
 const ISO = "2026-01-01T00:00:00.000Z";
 
 function conversationFixture(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+  overrides: Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Record<string, string | null>
+    | string[]
+  > = {},
+) {
   return {
     id: "conv_1",
     tenantId: "tenant_1",
@@ -222,21 +231,24 @@ describe("supportInboxSchema email fields", () => {
 
 describe("shared clock schema ownership", () => {
   it("exports a single named clock schema instead of copying the regex", () => {
-    const schemaSource = readFileSync(schemaPath, "utf8");
+    const schemaSource = readFileSync(schemaPath, "utf-8");
+
     const apiSchemasPath = fileURLToPath(
       new URL(
         "../../../../packages/api/src/admin/support-hub/schemas.ts",
         import.meta.url,
       ),
     );
+
     const storePath = fileURLToPath(
       new URL(
         "../../../../apps/admin/features/support-hub/stores/support-store.ts",
         import.meta.url,
       ),
     );
-    const apiSchemas = readFileSync(apiSchemasPath, "utf8");
-    const storeSource = readFileSync(storePath, "utf8");
+
+    const apiSchemas = readFileSync(apiSchemasPath, "utf-8");
+    const storeSource = readFileSync(storePath, "utf-8");
 
     expect(schemaSource).toContain("export const supportClockTimeSchema");
     expect(schemaSource).toContain("export function normalizeSupportClockTime");
@@ -253,21 +265,24 @@ describe("shared clock schema ownership", () => {
 
 describe("shared holiday date schema ownership", () => {
   it("uses the same date validator for collection and save inputs", () => {
-    const schemaSource = readFileSync(schemaPath, "utf8");
+    const schemaSource = readFileSync(schemaPath, "utf-8");
+
     const apiSchemasPath = fileURLToPath(
       new URL(
         "../../../../packages/api/src/admin/support-hub/schemas.ts",
         import.meta.url,
       ),
     );
+
     const storePath = fileURLToPath(
       new URL(
         "../../../../apps/admin/features/support-hub/stores/support-store.ts",
         import.meta.url,
       ),
     );
-    const apiSchemas = readFileSync(apiSchemasPath, "utf8");
-    const storeSource = readFileSync(storePath, "utf8");
+
+    const apiSchemas = readFileSync(apiSchemasPath, "utf-8");
+    const storeSource = readFileSync(storePath, "utf-8");
 
     expect(schemaSource).toContain("export const supportHolidayDateSchema");
     expect(apiSchemas).toContain("supportHolidayDateSchema");
@@ -290,7 +305,10 @@ describe("persisted Support Hub email constraints", () => {
       ).toBe(false);
 
       for (const field of ["inboundAddress", "fromAddress", "replyToAddress"]) {
-        if (field === "replyToAddress" && email === null) continue;
+        if (field === "replyToAddress" && email === null) {
+          continue;
+        }
+
         expect(
           supportInboxSchema.safeParse({
             id: "inbox_1",

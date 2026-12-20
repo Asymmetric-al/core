@@ -52,8 +52,62 @@ function loadNotifications(): Promise<NotificationResponse> {
   );
 }
 
+type NotificationPatchBody =
+  | {
+      kind: "channel";
+      channel: EveNotificationChannel;
+      enabled?: boolean;
+      paused?: boolean;
+    }
+  | {
+      kind: "recipient";
+      profileId: string;
+      enabled: boolean;
+      optedOut: boolean;
+    };
+
+function channelBadgeVariant(
+  unconfirmed: boolean,
+  enabled: boolean,
+  paused: boolean,
+): "outline" | "default" | "secondary" {
+  if (unconfirmed) {
+    return "outline";
+  }
+
+  return enabled && !paused ? "default" : "secondary";
+}
+
+function channelBadgeLabel(
+  unconfirmed: boolean,
+  enabled: boolean,
+  paused: boolean,
+): string {
+  if (unconfirmed) {
+    return NOT_CONFIRMED;
+  }
+
+  if (!enabled) {
+    return "Disabled";
+  }
+
+  return paused ? "Paused" : "Enabled";
+}
+
+function recipientActionVerb(
+  unconfirmed: boolean,
+  enabled: boolean,
+  optedOut: boolean,
+): string {
+  if (unconfirmed) {
+    return NOT_CONFIRMED;
+  }
+
+  return enabled && !optedOut ? "Remove recipient" : "Enable recipient";
+}
+
 function patchNotifications(
-  body: Record<string, unknown>,
+  body: NotificationPatchBody,
 ): Promise<NotificationResponse> {
   return writeRoute(
     () =>
@@ -86,6 +140,7 @@ function updateRecipient(input: {
 
 export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: loadNotifications,
@@ -93,7 +148,9 @@ export function EveNotificationsPanel() {
     refetchInterval: 30_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
+
   const mutation = useMutation({
     mutationFn: (
       input:
@@ -112,6 +169,7 @@ export function EveNotificationsPanel() {
           : `recipient:${input.profileId}`,
       ),
   });
+
   const busy = mutation.isPending || reread.unavailable;
   const refused = reread.settledError(mutation.error);
 
@@ -155,6 +213,7 @@ export function EveNotificationsPanel() {
               const channelLabel = formatStatusLabel(channel.channel);
               const headingId = `eve-notification-channel-${channel.channel}`;
               const unconfirmed = reread.held(`channel:${channel.channel}`);
+
               return (
                 <section
                   key={channel.channel}
@@ -173,21 +232,17 @@ export function EveNotificationsPanel() {
                       </p>
                     </div>
                     <Badge
-                      variant={
-                        unconfirmed
-                          ? "outline"
-                          : channel.enabled && !channel.paused
-                            ? "default"
-                            : "secondary"
-                      }
+                      variant={channelBadgeVariant(
+                        unconfirmed,
+                        channel.enabled,
+                        channel.paused,
+                      )}
                     >
-                      {unconfirmed
-                        ? NOT_CONFIRMED
-                        : !channel.enabled
-                          ? "Disabled"
-                          : channel.paused
-                            ? "Paused"
-                            : "Enabled"}
+                      {channelBadgeLabel(
+                        unconfirmed,
+                        channel.enabled,
+                        channel.paused,
+                      )}
                     </Badge>
                   </div>
                   {unconfirmed ? null : (
@@ -254,11 +309,13 @@ export function EveNotificationsPanel() {
               const unconfirmed = reread.held(
                 `recipient:${recipient.profileId}`,
               );
-              const verb = unconfirmed
-                ? NOT_CONFIRMED
-                : recipient.enabled && !recipient.optedOut
-                  ? "Remove recipient"
-                  : "Enable recipient";
+
+              const verb = recipientActionVerb(
+                unconfirmed,
+                recipient.enabled,
+                recipient.optedOut,
+              );
+
               return (
                 <li
                   key={recipient.profileId}

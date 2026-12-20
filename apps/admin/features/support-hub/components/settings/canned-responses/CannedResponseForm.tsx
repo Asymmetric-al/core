@@ -53,26 +53,36 @@ export function CannedResponseForm({
   const handleSave = async () => {
     if (!title.trim() || !shortCode.trim() || !bodyText.trim()) {
       toast.info("Title, shortcode, and body are required.");
+
       return;
     }
+
     const code = shortCode.trim().replace(/^\//, "");
     const unchanged = response && code === response.shortCode;
-    const issue =
-      !unchanged && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code)
-        ? "Use lowercase letters, numbers and hyphens."
-        : responses.data.some(
-              (other) =>
-                other.id !== response?.id &&
-                other.ownerAgentId === (response?.ownerAgentId ?? null) &&
-                other.shortCode.toLowerCase() === code.toLowerCase(),
-            )
-          ? "This shortcode is already in use."
-          : null;
+
+    let issue: string | null = null;
+
+    if (!unchanged && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code)) {
+      issue = "Use lowercase letters, numbers and hyphens.";
+    } else if (
+      responses.data.some(
+        (other) =>
+          other.id !== response?.id &&
+          other.ownerAgentId === (response?.ownerAgentId ?? null) &&
+          other.shortCode.toLowerCase() === code.toLowerCase(),
+      )
+    ) {
+      issue = "This shortcode is already in use.";
+    }
+
     setCodeError(issue);
+
     if (issue) {
-      document.getElementById("canned-code")?.focus();
+      document.querySelector<HTMLElement>("#canned-code")?.focus();
+
       return;
     }
+
     try {
       await save.mutateAsync({
         id: response?.id,
@@ -92,9 +102,11 @@ export function CannedResponseForm({
         error.message === "This shortcode is already in use."
       ) {
         setCodeError(error.message);
-        document.getElementById("canned-code")?.focus();
+        document.querySelector<HTMLElement>("#canned-code")?.focus();
+
         return;
       }
+
       toast.error(
         error instanceof Error
           ? error.message
@@ -110,7 +122,9 @@ export function CannedResponseForm({
       isNew={!response}
       isSaving={save.isPending}
       noun="response"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <SettingsRow label="Title" htmlFor="canned-title">

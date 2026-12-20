@@ -9,8 +9,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { runDetached } from "../../../../packages/database/detached";
 import {
   QueryClient,
   QueryClientProvider,
@@ -28,30 +37,47 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
-  insertActivity: vi.fn(),
+  transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: [...mocks.rows],
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
-  useMediaQuery: () => false,
-}));
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
-  insertDonorActivity: mocks.insertActivity,
-}));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const unexpected: string[] = [];
+
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
+
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "missionary-1",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (request === "POST /api/missionary/donors/named/activities" && init) {
+    return mocks.transport(path, init);
+  }
+
+  if (
+    request === "GET /api/missionary/donors?limit=50&offset=0" &&
+    mocks.transport.mock.calls.length > 0
+  ) {
+    return Response.json({
+      donors: mocks.rows,
+      hasMore: false,
+      nextOffset: null,
+    });
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
 
 const REASON = /^Activity can’t be logged for anonymous partners$/;
 const INVITATION = "Start by logging your first interaction";
@@ -85,6 +111,7 @@ function donor(id: string, anonymous: boolean): Donor {
 
 function Probe() {
   const view = useDonorsPageViewFields();
+
   return (
     <>
       <button type="button" onClick={() => view.donors.selectById("named")}>
@@ -108,9 +135,17 @@ function Probe() {
       >
         Type note
       </button>
-      <button type="button" onClick={() => void view.noteComposer.save()}>
+      <button
+        type="button"
+        onClick={() => {
+          runDetached(view.noteComposer.save());
+        }}
+      >
         Save note
       </button>
+      <output aria-label="Roster ready">
+        {String(view.profile?.id === "missionary-1")}
+      </output>
       <output aria-label="Composer open">
         {String(view.noteComposer.isOpen)}
       </output>
@@ -123,8 +158,20 @@ function Probe() {
   );
 }
 
-function renderPage(children: React.ReactNode, select: "named" | "anon") {
-  const client = new QueryClient();
+async function renderPage(children: React.ReactNode, select: "named" | "anon") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  function seed(rows: Donor[]) {
+    client.setQueryData(["donors", "missionary", "missionary-1", "redacted"], {
+      pages: [{ donors: rows, hasMore: false, nextOffset: null }],
+      pageParams: [0],
+    });
+  }
+
+  seed(mocks.rows);
+
   const tree = () => (
     <QueryClientProvider client={client}>
       <DonorsPageViewProvider>
@@ -133,15 +180,24 @@ function renderPage(children: React.ReactNode, select: "named" | "anon") {
       </DonorsPageViewProvider>
     </QueryClientProvider>
   );
+
   const { rerender } = render(tree());
+  await screen.findByText("Select named partner");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("status", { name: "Roster ready" }).textContent,
+    ).toBe("true"),
+  );
   fireEvent.click(
     screen.getByRole("button", {
       name:
         select === "anon" ? "Select anonymous partner" : "Select named partner",
     }),
   );
+
   return (rows: Donor[]) => {
     mocks.rows = rows;
+    seed(rows);
     rerender(tree());
   };
 }
@@ -158,7 +214,7 @@ function descriptionOf(element: HTMLElement) {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
@@ -174,8 +230,13 @@ function topBarNoteButton() {
   const buttons = screen
     .getAllByRole("button", { name: "Note" })
     .filter((button) => !button.hasAttribute("aria-pressed"));
+
   expect(buttons).toHaveLength(1);
-  return buttons[0]!;
+
+  const [button] = buttons;
+  assert.isDefined(button);
+
+  return button;
 }
 
 function openPartnerActions() {
@@ -189,8 +250,11 @@ function logItems() {
 }
 
 function composer() {
+  const note = screen.getByLabelText("Activity note");
+  assert.instanceOf(note, HTMLTextAreaElement);
+
   return {
-    note: screen.getByLabelText("Activity note") as HTMLTextAreaElement,
+    note,
     type: screen.getByRole("group", { name: "Activity type" }),
     post: screen.getByRole("button", { name: /Post/ }),
   };
@@ -198,11 +262,16 @@ function composer() {
 
 beforeEach(() => {
   mocks.rows = [donor("named", false), donor("anon", true)];
-  mocks.insertActivity.mockReset();
+  mocks.transport.mockReset();
+  vi.stubGlobal(
+    "fetch",
+    async (path: string, init?: RequestInit) =>
+      await offlineRequest(path, init),
+  );
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: true,
+      matches: false,
       media: query,
       onchange: null,
       addEventListener: vi.fn(),
@@ -213,20 +282,27 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   vi.restoreAllMocks();
 });
 
 describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anonymous partner, whose write answers 404", () => {
-  it("the top bar's Note button is disabled, stays focusable and says why", () => {
-    renderPage(<DonorsPageDetail />, "anon");
+  it("the top bar's Note button is disabled, stays focusable and says why", async () => {
+    await renderPage(<DonorsPageDetail />, "anon");
     expectFocusableWithReason(topBarNoteButton());
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("Log a call, Log a meeting and Log an email are disabled and say why", async () => {
-    renderPage(
+    await renderPage(
       <>
         <DonorsPageDetail />
         <DonorsPageActivityDialogs />
@@ -235,17 +311,19 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     );
     openPartnerActions();
     await screen.findByRole("menuitem", { name: "Log a call" });
+
     for (const item of logItems()) {
       expect(item.getAttribute("aria-disabled")).toBe("true");
       expect(descriptionOf(item)).toMatch(REASON);
       fireEvent.click(item);
     }
+
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
-  it("the Overview's note, activity type and Post are disabled and say why", () => {
-    renderPage(<DonorsPageDetailOverview />, "anon");
+  it("the Overview's note, activity type and Post are disabled and say why", async () => {
+    await renderPage(<DonorsPageDetailOverview />, "anon");
     const { note, type, post } = composer();
     expect(note.disabled).toBe(true);
     expect(descriptionOf(note)).toMatch(REASON);
@@ -256,22 +334,25 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
       "Meeting",
       "Note",
     ]);
-    for (const kind of kinds)
+
+    for (const kind of kinds) {
       expect(
         kind.hasAttribute("disabled") ||
           kind.getAttribute("aria-disabled") === "true",
       ).toBe(true);
+    }
+
     expectFocusableWithReason(post);
   });
 
-  it("the Overview's empty state does not invite logging an interaction", () => {
-    renderPage(<DonorsPageDetailOverview />, "anon");
+  it("the Overview's empty state does not invite logging an interaction", async () => {
+    await renderPage(<DonorsPageDetailOverview />, "anon");
     expect(screen.queryByText(INVITATION)).toBeNull();
     expect(screen.getByText(NO_INVITATION)).toBeTruthy();
   });
 
   it("the view model opens no composer for an anonymous partner, and the refused open leaves nothing that a named partner later shows", async () => {
-    const refresh = renderPage(<DonorsPageActivityDialogs />, "anon");
+    const refresh = await renderPage(<DonorsPageActivityDialogs />, "anon");
     probe("Open call log");
     expect(state("Composer open")).toBe("false");
     expect(state("Composer type")).toBe("note");
@@ -288,17 +369,17 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
   });
 
   it("the view model sends nothing when asked to save on an anonymous partner", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
-    renderPage(<DonorsPageDetailOverview />, "anon");
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
+    await renderPage(<DonorsPageDetailOverview />, "anon");
     fireEvent.click(screen.getByRole("button", { name: "Type note" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     });
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("an open composer closes when the selection moves to an anonymous partner", async () => {
-    renderPage(<DonorsPageActivityDialogs />, "named");
+    await renderPage(<DonorsPageActivityDialogs />, "named");
     fireEvent.click(screen.getByRole("button", { name: "Open call log" }));
     await screen.findByRole("dialog", { name: "Log Call" });
     fireEvent.click(
@@ -314,8 +395,8 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
   });
 
   it("a named partner keeps every activity control (guard)", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
-    renderPage(
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
+    await renderPage(
       <>
         <DonorsPageDetail />
         <DonorsPageActivityDialogs />
@@ -328,28 +409,37 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     expect(note.getAttribute("aria-describedby")).toBeNull();
     openPartnerActions();
     await screen.findByRole("menuitem", { name: "Log a call" });
+
     for (const item of logItems()) {
       expect(item.getAttribute("aria-disabled")).not.toBe("true");
       expect(item.getAttribute("aria-describedby")).toBeNull();
     }
+
     fireEvent.click(screen.getByRole("menuitem", { name: "Log a meeting" }));
     const dialog = await screen.findByRole("dialog", { name: "Log Meeting" });
     fireEvent.change(within(dialog).getByLabelText("Activity note"), {
       target: { value: "Met for coffee" },
     });
     await act(async () => {
-      fireEvent.submit(dialog.querySelector("form")!);
+      const form = dialog.querySelector("form");
+      assert.isNotNull(form);
+      fireEvent.submit(form);
     });
-    expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
-      donorId: "named",
-      activityType: "meeting",
-      note: "Met for coffee",
-    });
+    expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/donors/named/activities",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          activityType: "meeting",
+          note: "Met for coffee",
+        }),
+      }),
+    );
   });
 
   it("a named partner keeps the Overview composer and its invitation (guard)", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
-    renderPage(<DonorsPageDetailOverview />, "named");
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
+    await renderPage(<DonorsPageDetailOverview />, "named");
     const { note, type, post } = composer();
     expect(note.disabled).toBe(false);
     expect(note.getAttribute("aria-describedby")).toBeNull();
@@ -363,11 +453,16 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     await act(async () => {
       fireEvent.click(post);
     });
-    expect(mocks.insertActivity).toHaveBeenCalledExactlyOnceWith({
-      donorId: "named",
-      activityType: "note",
-      note: "Called to say thanks",
-    });
+    expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/donors/named/activities",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          activityType: "note",
+          note: "Called to say thanks",
+        }),
+      }),
+    );
   });
 });
 
@@ -376,13 +471,14 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
 
   async function openNoteOnFirst(refreshRows = two()) {
     mocks.rows = refreshRows;
-    const refresh = renderPage(<DonorsPageActivityDialogs />, "named");
+    const refresh = await renderPage(<DonorsPageActivityDialogs />, "named");
     probe("Open call log");
     const dialog = await screen.findByRole("dialog", { name: "Log Call" });
     fireEvent.change(within(dialog).getByLabelText("Activity note"), {
       target: { value: "Spoke with the first partner" },
     });
     expect(state("Composer draft")).toBe("Spoke with the first partner");
+
     return refresh;
   }
 
@@ -396,18 +492,17 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
   }
 
   it("a note typed on a partner who then turns anonymous is gone, and nothing reopens on the next named partner, whose own note starts empty", async () => {
-    mocks.insertActivity.mockResolvedValue({ ok: true });
+    mocks.transport.mockResolvedValue(Response.json({ ok: true }));
     const refresh = await openNoteOnFirst();
     refresh([donor("named", true), donor("second", false)]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await expectNothingOpenOnSecond();
     probe("Open call log");
     const reopened = await screen.findByRole("dialog", { name: "Log Call" });
-    expect(
-      (within(reopened).getByLabelText("Activity note") as HTMLTextAreaElement)
-        .value,
-    ).toBe("");
-    expect(mocks.insertActivity).not.toHaveBeenCalled();
+    const note = within(reopened).getByLabelText("Activity note");
+    assert.instanceOf(note, HTMLTextAreaElement);
+    expect(note.value).toBe("");
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   it("a note typed before the selection moves to an anonymous partner does not reopen on the next named partner", async () => {
@@ -428,16 +523,16 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("a draft typed in the Overview stays with its partner", () => {
+  it("a draft typed in the Overview stays with its partner", async () => {
     mocks.rows = two();
-    renderPage(<DonorsPageDetailOverview />, "named");
+    await renderPage(<DonorsPageDetailOverview />, "named");
     fireEvent.change(screen.getByLabelText("Activity note"), {
       target: { value: "Draft for the first partner" },
     });
     probe("Select second named partner");
-    expect(
-      (screen.getByLabelText("Activity note") as HTMLTextAreaElement).value,
-    ).toBe("");
+    const note = screen.getByLabelText("Activity note");
+    assert.instanceOf(note, HTMLTextAreaElement);
+    expect(note.value).toBe("");
   });
 
   it("a refresh that still shows the same named partner keeps the open note and its draft (guard)", async () => {
@@ -446,17 +541,16 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
     await act(async () => {});
     expect(state("Composer open")).toBe("true");
     const dialog = screen.getByRole("dialog", { name: "Log Call" });
-    expect(
-      (within(dialog).getByLabelText("Activity note") as HTMLTextAreaElement)
-        .value,
-    ).toBe("Spoke with the first partner");
+    const note = within(dialog).getByLabelText("Activity note");
+    assert.instanceOf(note, HTMLTextAreaElement);
+    expect(note.value).toBe("Spoke with the first partner");
   });
 
   it.each([["Open edit", "Edit open", "Edit partner"]])(
     "the dialog opened by %s on a partner who then turns anonymous does not reopen on the next named partner",
     async (open, flag, title) => {
       mocks.rows = two();
-      const refresh = renderPage(<DonorsPageActivityDialogs />, "named");
+      const refresh = await renderPage(<DonorsPageActivityDialogs />, "named");
       probe(open);
       await screen.findByRole("dialog", { name: title });
       refresh([donor("named", true), donor("second", false)]);

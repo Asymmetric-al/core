@@ -13,8 +13,17 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client, Pool } from "pg";
+import { z } from "zod";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { resolvePayloadDatabaseConfig } from "../../../apps/admin/src/cms/payload-database-config";
 import { readPayloadPoolVerdict } from "../../../apps/admin/src/cms/payload-pool-verdict";
@@ -28,9 +37,11 @@ import { IN_MIGRATE_JOB } from "../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const MIGRATIONS_DIR = path.join(process.cwd(), "supabase", "migrations");
+
 const ROLE_MIGRATION = readdirSync(MIGRATIONS_DIR).find((name) =>
   /^\d{14}_cms_database_roles\.sql$/.test(name),
 );
+
 const PROBE = `cms_role_probe_${randomBytes(4).toString("hex")}`;
 
 const INSUFFICIENT_PRIVILEGE = "42501";
@@ -38,20 +49,30 @@ const TOO_MANY_CONNECTIONS = "53300";
 
 function roleMigrationSql() {
   expect(ROLE_MIGRATION, "the CMS role migration exists").toBeDefined();
-  return readFileSync(path.join(MIGRATIONS_DIR, ROLE_MIGRATION!), "utf8");
+
+  assert.isDefined(ROLE_MIGRATION);
+
+  return readFileSync(path.join(MIGRATIONS_DIR, ROLE_MIGRATION), "utf-8");
 }
 
 function loginUrl(role: string, password: string) {
   const url = new URL(ADMIN_URL);
   url.username = role;
   url.password = password;
+
   return url.toString();
 }
 
 function databaseUrl(database: string, login?: [string, string]) {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${database}`;
-  if (login) [url.username, url.password] = login;
+
+  if (login) {
+    const [username, password] = login;
+    url.username = username;
+    url.password = password;
+  }
+
   return url.toString();
 }
 
@@ -68,22 +89,52 @@ function renamedRoleMigrationSql(prefix: string) {
 
 /** Drops throwaway databases, then throwaway roles, ignoring what is gone. */
 async function dropAll(
-  admin: pg.Client,
+  admin: Client,
   databases: string[],
   roles: string[] = [],
 ) {
-  for (const name of databases)
+  for (const name of databases) {
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-  for (const name of roles) await admin.query(`DROP ROLE IF EXISTS ${name}`);
+  }
+
+  for (const name of roles) {
+    await admin.query(`DROP ROLE IF EXISTS ${name}`);
+  }
 }
 
-async function errorCode(run: () => Promise<unknown>) {
+async function errorCode(
+  run: () =>
+    | Promise<void>
+    | Promise<import("pg").QueryResult>
+    | Promise<Client>,
+) {
   try {
     await run();
   } catch (error) {
-    return (error as { code?: string }).code ?? "no-code";
+    const result = z.object({ code: z.string() }).safeParse(error);
+
+    return result.success ? result.data.code : "no-code";
   }
+
   return "succeeded";
+}
+
+function queryCode(client: Client, statement: string) {
+  return errorCode(() => client.query(statement));
+}
+
+function failureMessages(result: PromiseSettledResult<unknown>): string[] {
+  if (result.status === "fulfilled") {
+    return [];
+  }
+
+  const reason: unknown = result.reason;
+
+  if (reason instanceof Error) {
+    return [reason.message];
+  }
+
+  return [String(reason)];
 }
 
 describe("CMS role migration source", () => {
@@ -99,11 +150,12 @@ describe("CMS role migration source", () => {
       .split("\n")
       .filter((line) => !line.trim().startsWith("--"))
       .join("\n");
+
     expect(code).not.toMatch(/\bPASSWORD\b/i);
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -111,11 +163,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "CMS database roles (real stack; it sets cluster-wide role passwords, so it runs only on a local cluster of its own)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const ownerPassword = randomBytes(24).toString("hex");
     const runtimePassword = randomBytes(24).toString("hex");
-    let owner: pg.Client;
-    let runtime: pg.Client;
+    let owner: Client;
+    let runtime: Client;
 
     beforeAll(async () => {
       requireDisposableAdmin(ADMIN_URL);
@@ -132,10 +184,10 @@ describe.skipIf(!ADMIN_URL)(
         role: "cms_runtime",
         password: runtimePassword,
       });
-      owner = new pg.Client({
+      owner = new Client({
         connectionString: loginUrl("cms_owner", ownerPassword),
       });
-      runtime = new pg.Client({
+      runtime = new Client({
         connectionString: loginUrl("cms_runtime", runtimePassword),
       });
       await owner.connect();
@@ -150,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
       await owner?.query(`DROP TABLE IF EXISTS cms.${PROBE}`).catch(() => {});
       await runtime?.end().catch(() => {});
       await owner?.end().catch(() => {});
+
       for (const role of ["cms_owner", "cms_runtime"]) {
         await setDisposableRolePassword({
           adminUrl: ADMIN_URL,
@@ -158,6 +211,7 @@ describe.skipIf(!ADMIN_URL)(
           password: null,
         }).catch(() => {});
       }
+
       await admin.end();
     });
 
@@ -170,6 +224,7 @@ describe.skipIf(!ADMIN_URL)(
         WHERE rolname IN ('cms_owner', 'cms_runtime')
         ORDER BY rolname`,
       );
+
       expect(rows).toEqual([
         {
           rolname: "cms_owner",
@@ -200,12 +255,15 @@ describe.skipIf(!ADMIN_URL)(
       const { rows } = await admin.query(
         `SELECT pg_get_userbyid(nspowner) AS owner FROM pg_namespace WHERE nspname = 'cms'`,
       );
+
       expect(rows).toEqual([{ owner: "cms_owner" }]);
+
       const strays = await admin.query(
         `SELECT c.relname, pg_get_userbyid(c.relowner) AS owner
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'cms' AND c.relowner <> 'cms_owner'::regrole`,
       );
+
       expect(strays.rows).toEqual([]);
     });
 
@@ -218,6 +276,7 @@ describe.skipIf(!ADMIN_URL)(
         WHERE r.rolname IN ('anon', 'authenticated', 'service_role')
         ORDER BY r.rolname`,
       );
+
       expect(rows).toEqual(
         ["anon", "authenticated", "service_role"].map((rolname) => ({
           rolname,
@@ -250,6 +309,7 @@ describe.skipIf(!ADMIN_URL)(
                OR d.defaclrole = 'cms_owner'::regrole)
           AND a.grantee IN (SELECT grantee FROM api)`,
       );
+
       expect(rows).toEqual([]);
     });
 
@@ -257,6 +317,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const role of ["anon", "authenticated", "service_role"]) {
         const code = await errorCode(async () => {
           await admin.query("BEGIN");
+
           try {
             await admin.query(`SET LOCAL ROLE ${role}`);
             await admin.query(`SELECT 1 FROM cms.${PROBE}`);
@@ -264,6 +325,7 @@ describe.skipIf(!ADMIN_URL)(
             await admin.query("ROLLBACK");
           }
         });
+
         expect(code, role).toBe(INSUFFICIENT_PRIVILEGE);
       }
     });
@@ -272,32 +334,40 @@ describe.skipIf(!ADMIN_URL)(
       const { rows } = await admin.query(
         "SELECT to_regclass('cms.payload_migrations') IS NOT NULL AS present",
       );
+
       // The ledger exists once Payload's own migrations have run.
-      if (!rows[0].present) context.skip();
+      const { present } = z.object({ present: z.boolean() }).parse(rows[0]);
+
+      if (!present) {
+        context.skip();
+      }
+
       const privileges = await admin.query(
         `SELECT p AS privilege,
               has_table_privilege('cms_runtime', 'cms.payload_migrations', p) AS held
          FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p`,
       );
+
       expect(privileges.rows).toEqual([
         { privilege: "SELECT", held: true },
         { privilege: "INSERT", held: false },
         { privilege: "UPDATE", held: false },
         { privilege: "DELETE", held: false },
       ]);
-      expect(
-        await errorCode(() =>
+      await expect(
+        errorCode(() =>
           runtime.query(
             "INSERT INTO cms.payload_migrations (name, batch) VALUES ('forged', 99)",
           ),
         ),
-      ).toBe(INSUFFICIENT_PRIVILEGE);
+      ).resolves.toBe(INSUFFICIENT_PRIVILEGE);
     });
 
     it("connects Payload's runtime as current_user = cms_runtime", async () => {
       const { rows } = await runtime.query(
         "SELECT current_user, session_user, current_setting('is_superuser') AS su",
       );
+
       expect(rows).toEqual([
         { current_user: "cms_runtime", session_user: "cms_runtime", su: "off" },
       ]);
@@ -305,27 +375,44 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the admin app's Payload pool on a protected deployment (832, T-B6)", () => {
       const SWITCH = `${PROBE}_switch`;
+
       const protectedPool = (connectionString: string) =>
-        new pg.Pool(
+        new Pool(
           resolvePayloadDatabaseConfig({
             PAYLOAD_DATABASE_URI: connectionString,
             VERCEL_ENV: "production",
           }).pool,
         );
+
       const withRole = (url: string, role: string) => {
         const target = new URL(url);
         target.searchParams.set("options", `-c role=${role}`);
+
         return target.toString();
       };
+
       async function firstQuery(connectionString: string) {
         const pool = protectedPool(connectionString);
+
         try {
           const { rows } = await pool.query(
             "SELECT current_user, session_user",
           );
-          return rows;
+
+          return z
+            .array(
+              z.looseObject({
+                current_user: z.string(),
+                session_user: z.string(),
+              }),
+            )
+            .parse(rows);
         } catch (error) {
-          return error as Error & { code?: string };
+          if (!(error instanceof Error)) {
+            throw error;
+          }
+
+          return error;
         } finally {
           await pool.end();
         }
@@ -342,9 +429,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("serves a session that logs in and runs as cms_runtime", async () => {
-        expect(
-          await firstQuery(loginUrl("cms_runtime", runtimePassword)),
-        ).toEqual([
+        await expect(
+          firstQuery(loginUrl("cms_runtime", runtimePassword)),
+        ).resolves.toEqual([
           { current_user: "cms_runtime", session_user: "cms_runtime" },
         ]);
       });
@@ -366,20 +453,21 @@ describe.skipIf(!ADMIN_URL)(
         async (_case, uri, role) => {
           const refused = await firstQuery(uri());
           expect(refused).toBeInstanceOf(Error);
-          expect((refused as { code?: string }).code).toBe(
-            "non-runtime-session-role",
-          );
-          const message = (refused as Error).message;
+          assert.instanceOf(refused, Error);
+          expect(refused).toHaveProperty("code", "non-runtime-session-role");
+          const message = refused.message;
           expect(message).toContain(role);
-          expect((refused as Error).cause).toBeUndefined();
+          expect(refused.cause).toBeUndefined();
+
           for (const secret of [
             SWITCH,
             ownerPassword,
             runtimePassword,
             new URL(ADMIN_URL).host,
             new URL(ADMIN_URL).hostname,
-          ])
+          ]) {
             expect(message).not.toContain(secret);
+          }
         },
       );
 
@@ -405,6 +493,7 @@ describe.skipIf(!ADMIN_URL)(
           () => {
             const closed = new URL(loginUrl("cms_runtime", runtimePassword));
             closed.port = "1";
+
             return closed.toString();
           },
         ],
@@ -412,8 +501,9 @@ describe.skipIf(!ADMIN_URL)(
         "gives the verdict %s for %s, from a live connection of the protected pool",
         async (verdict, _case, uri) => {
           const pool = protectedPool(uri());
+
           try {
-            expect(await readPayloadPoolVerdict(pool)).toBe(verdict);
+            await expect(readPayloadPoolVerdict(pool)).resolves.toBe(verdict);
           } finally {
             await pool.end();
           }
@@ -425,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           loginUrl("cms_runtime", runtimePassword),
           SWITCH,
         );
+
         expect(
           resolvePayloadDatabaseConfig({
             PAYLOAD_DATABASE_URI: switched,
@@ -432,8 +523,9 @@ describe.skipIf(!ADMIN_URL)(
           }).loginRole,
         ).toBe("cms_runtime");
         const pool = protectedPool(switched);
+
         try {
-          expect(await readPayloadPoolVerdict(pool)).toBe("refused");
+          await expect(readPayloadPoolVerdict(pool)).resolves.toBe("refused");
         } finally {
           await pool.end();
         }
@@ -443,17 +535,19 @@ describe.skipIf(!ADMIN_URL)(
         const refused = await firstQuery(
           withRole(loginUrl("cms_runtime", runtimePassword), "cms_owner"),
         );
+
         expect(refused).toBeInstanceOf(Error);
-        expect((refused as Error).message).toMatch(
+        assert.instanceOf(refused, Error);
+        expect(refused.message).toMatch(
           /permission denied to set role "cms_owner"/,
         );
       });
     });
 
     it("refuses cms_runtime a select from public.donors", async () => {
-      expect(
-        await errorCode(() => runtime.query("SELECT 1 FROM public.donors")),
-      ).toBe(INSUFFICIENT_PRIVILEGE);
+      await expect(
+        errorCode(() => runtime.query("SELECT 1 FROM public.donors")),
+      ).resolves.toBe(INSUFFICIENT_PRIVILEGE);
     });
 
     it("refuses cms_runtime a new table, in cms or in public, and a new schema", async () => {
@@ -462,7 +556,7 @@ describe.skipIf(!ADMIN_URL)(
         "CREATE TABLE public.cms_runtime_probe (id int)",
         "CREATE SCHEMA cms_runtime_probe",
       ]) {
-        expect(await errorCode(() => runtime.query(statement)), statement).toBe(
+        await expect(queryCode(runtime, statement), statement).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -475,14 +569,16 @@ describe.skipIf(!ADMIN_URL)(
         `TRUNCATE cms.${PROBE}`,
         `CREATE INDEX ON cms.${PROBE} (note)`,
       ]) {
-        expect(await errorCode(() => runtime.query(statement)), statement).toBe(
+        await expect(queryCode(runtime, statement), statement).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
+
       const { rows } = await admin.query(
         `SELECT count(*)::int AS columns FROM pg_attribute
         WHERE attrelid = 'cms.${PROBE}'::regclass AND attname = 'note' AND NOT attisdropped`,
       );
+
       expect(rows).toEqual([{ columns: 1 }]);
     });
 
@@ -495,14 +591,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("keeps cms_owner inside cms: no public.donors, no table in public, no new schema", async () => {
-      expect(
-        await errorCode(() => owner.query("SELECT 1 FROM public.donors")),
-      ).toBe(INSUFFICIENT_PRIVILEGE);
+      await expect(
+        errorCode(() => owner.query("SELECT 1 FROM public.donors")),
+      ).resolves.toBe(INSUFFICIENT_PRIVILEGE);
+
       for (const statement of [
         "CREATE TABLE public.cms_owner_probe (id int)",
         "CREATE SCHEMA cms_owner_probe",
       ]) {
-        expect(await errorCode(() => owner.query(statement)), statement).toBe(
+        await expect(queryCode(owner, statement), statement).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -516,31 +613,32 @@ describe.skipIf(!ADMIN_URL)(
       // applications fail with "tuple concurrently updated".
       const sql = roleMigrationSql();
       const names = Array.from({ length: 4 }, (_, i) => `${PROBE}_conc_${i}`);
-      const clients: pg.Client[] = [];
+      const clients: Client[] = [];
+
       try {
         for (const name of names) {
           await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
           const url = new URL(ADMIN_URL);
           url.pathname = `/${name}`;
-          const client = new pg.Client({ connectionString: url.toString() });
+          const client = new Client({ connectionString: url.toString() });
           await client.connect();
           clients.push(client);
         }
+
         for (let round = 0; round < 3; round += 1) {
           const results = await Promise.allSettled(
             clients.map((client) => client.query(sql)),
           );
-          const failures = results.flatMap((result) =>
-            result.status === "rejected"
-              ? [String((result.reason as Error).message)]
-              : [],
-          );
+
+          const failures = results.flatMap(failureMessages);
+
           expect(failures, `round ${round}`).toEqual([]);
         }
       } finally {
         await Promise.all(
           clients.map((client) => client.end().catch(() => undefined)),
         );
+
         for (const name of names) {
           await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
         }
@@ -553,29 +651,29 @@ describe.skipIf(!ADMIN_URL)(
       const prefix = `${PROBE}_fresh`;
       const sql = renamedRoleMigrationSql(prefix);
       const names = Array.from({ length: 4 }, (_, i) => `${prefix}_db_${i}`);
-      const clients: pg.Client[] = [];
+      const clients: Client[] = [];
+
       try {
         for (const name of names) {
           await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
-          const client = new pg.Client({ connectionString: databaseUrl(name) });
+          const client = new Client({ connectionString: databaseUrl(name) });
           await client.connect();
           clients.push(client);
         }
+
         const results = await Promise.allSettled(
           clients.map((client) => client.query(sql)),
         );
-        expect(
-          results.flatMap((result) =>
-            result.status === "rejected"
-              ? [String((result.reason as Error).message)]
-              : [],
-          ),
-        ).toEqual([]);
+
+        expect(results.flatMap(failureMessages)).toEqual([]);
+
         const { rows } = await admin.query(
           `SELECT rolname FROM pg_roles WHERE rolname LIKE $1 ORDER BY 1`,
           [`${prefix}\\_%`],
         );
-        expect(rows.map((row) => row.rolname)).toEqual([
+
+        const roles = z.array(z.object({ rolname: z.string() })).parse(rows);
+        expect(roles.map((row) => row.rolname)).toEqual([
           `${prefix}_owner`,
           `${prefix}_runtime`,
         ]);
@@ -596,9 +694,11 @@ describe.skipIf(!ADMIN_URL)(
       const runner = `${prefix}_runner`;
       const password = randomBytes(24).toString("hex");
       const database = `${prefix}_db`;
-      const client = new pg.Client({
+
+      const client = new Client({
         connectionString: databaseUrl(database, [runner, password]),
       });
+
       try {
         await admin.query(
           `CREATE ROLE ${runner} LOGIN CREATEROLE NOSUPERUSER PASSWORD ${admin.escapeLiteral(password)}`,
@@ -608,12 +708,16 @@ describe.skipIf(!ADMIN_URL)(
         );
         await client.connect();
         const sql = renamedRoleMigrationSql(prefix);
-        for (const round of ["first", "again"]) {
-          expect(
-            await errorCode(() => client.query(sql)),
-            `${round} application`,
-          ).toBe("succeeded");
-        }
+
+        await expect(
+          errorCode(() => client.query(sql)),
+          "first application",
+        ).resolves.toBe("succeeded");
+        await expect(
+          errorCode(() => client.query(sql)),
+          "again application",
+        ).resolves.toBe("succeeded");
+
         const { rows } = await client.query(
           `SELECT pg_has_role(current_user, $1, 'USAGE') AS usage,
                 pg_has_role(current_user, $1, 'SET') AS set,
@@ -621,6 +725,7 @@ describe.skipIf(!ADMIN_URL)(
                   WHERE nspname = 'cms') AS schema_owner`,
           [`${prefix}_owner`],
         );
+
         expect(rows).toEqual([
           { usage: true, set: true, schema_owner: `${prefix}_owner` },
         ]);
@@ -638,7 +743,8 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses a CMS role that another role is a member of", async () => {
       const prefix = `${PROBE}_member`;
       const database = `${prefix}_db`;
-      const client = new pg.Client({ connectionString: databaseUrl(database) });
+      const client = new Client({ connectionString: databaseUrl(database) });
+
       try {
         await admin.query(`CREATE ROLE ${prefix}_owner LOGIN NOINHERIT`);
         await admin.query(`CREATE ROLE ${prefix}_runtime LOGIN NOINHERIT`);
@@ -669,6 +775,7 @@ describe.skipIf(!ADMIN_URL)(
       // The cause: as cms_owner the marker cannot be read.
       const asOwner = await errorCode(async () => {
         await admin.query("BEGIN");
+
         try {
           await admin.query("SET LOCAL ROLE cms_owner");
           await admin.query("SELECT platform.environment_kind()");
@@ -676,15 +783,22 @@ describe.skipIf(!ADMIN_URL)(
           await admin.query("ROLLBACK");
         }
       });
+
       expect(asOwner).toBe(INSUFFICIENT_PRIVILEGE);
+
       // So the migration URL cannot read it (psql also takes the URL's
       // `-c+role` literally and fails to connect), and the marker URL can.
-      const { databaseUrl, markerUrl } = resolveCmsMigrationDatabaseUrl({
-        PAYLOAD_DATABASE_URI: ADMIN_URL,
-      });
-      expect(databaseUrl).toContain("role%3Dcms_owner");
+      const { databaseUrl: migrationUrl, markerUrl } =
+        resolveCmsMigrationDatabaseUrl({
+          PAYLOAD_DATABASE_URI: ADMIN_URL,
+        });
+
+      expect(migrationUrl).toContain("role%3Dcms_owner");
       expect(() =>
-        requireDisposableDatabase({ databaseUrl, action: "probe" }),
+        requireDisposableDatabase({
+          databaseUrl: migrationUrl,
+          action: "probe",
+        }),
       ).toThrow(/could not read the environment marker/);
       expect(
         requireDisposableDatabase({ databaseUrl: markerUrl, action: "probe" }),
@@ -692,20 +806,24 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("stops the eleventh cms_runtime connection at the role's limit", async () => {
-      const extra: pg.Client[] = [];
+      const extra: Client[] = [];
+
       try {
         // One runtime connection is already open.
         for (let index = 0; index < 9; index += 1) {
-          const client = new pg.Client({
+          const client = new Client({
             connectionString: loginUrl("cms_runtime", runtimePassword),
           });
+
           await client.connect();
           extra.push(client);
         }
-        const eleventh = new pg.Client({
+
+        const eleventh = new Client({
           connectionString: loginUrl("cms_runtime", runtimePassword),
         });
-        expect(await errorCode(() => eleventh.connect())).toBe(
+
+        await expect(errorCode(() => eleventh.connect())).resolves.toBe(
           TOO_MANY_CONNECTIONS,
         );
         await eleventh.end().catch(() => {});

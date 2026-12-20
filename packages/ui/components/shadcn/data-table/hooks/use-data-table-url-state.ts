@@ -1,8 +1,9 @@
 "use client";
 
-import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
+import { parseAsInteger, parseAsString, throttle, useQueryStates } from "nuqs";
 import { useCallback, useEffect, useMemo, useTransition } from "react";
 
+import { runDetached } from "../../../../lib/detached";
 import { parseColumnFiltersFromUrlString } from "../data-table-url-filter-parse";
 
 import type {
@@ -43,24 +44,34 @@ export interface DataTableUrlState {
 }
 
 function sortingToString(sorting: SortingState): string {
-  if (sorting.length === 0) return "";
+  if (sorting.length === 0) {
+    return "";
+  }
+
   return sorting.map((sort) => `${sort.desc ? "-" : ""}${sort.id}`).join(",");
 }
 
 function stringToSorting(str: string | null): SortingState {
-  if (!str) return [];
+  if (!str) {
+    return [];
+  }
+
   return str
     .split(",")
     .filter(Boolean)
     .map((item) => {
       const desc = item.startsWith("-");
       const id = desc ? item.slice(1) : item;
+
       return { id, desc };
     });
 }
 
 function filtersToString(filters: ColumnFiltersState): string {
-  if (filters.length === 0) return "";
+  if (filters.length === 0) {
+    return "";
+  }
+
   return JSON.stringify(filters);
 }
 
@@ -68,16 +79,18 @@ function visibilityToString(visibility: VisibilityState): string {
   const hidden = Object.entries(visibility).flatMap(([key, visible]) =>
     visible ? [] : [key],
   );
+
   return hidden.length > 0 ? hidden.join(",") : "";
 }
 
 function stringToVisibility(str: string | null): VisibilityState {
-  if (!str) return {};
+  if (!str) {
+    return {};
+  }
+
   const hidden = str.split(",").filter(Boolean);
-  return hidden.reduce((acc, key) => {
-    acc[key] = false;
-    return acc;
-  }, {} as VisibilityState);
+
+  return Object.fromEntries(hidden.map((key) => [key, false]));
 }
 
 export function useDataTableUrlState(
@@ -100,22 +113,26 @@ export function useDataTableUrlState(
 
   const searchParamsConfig = useMemo(
     () => ({
-      [pageIndexKey]: parseAsInteger.withDefault(0),
-      [pageSizeKey]: parseAsInteger.withDefault(defaultPageSize),
-      [sortKey]: parseAsString.withDefault(""),
-      [filterKey]: parseAsString.withDefault(""),
-      [searchKey]: parseAsString.withDefault(""),
-      [visibilityKey]: parseAsString.withDefault(""),
+      pageIndex: parseAsInteger.withDefault(0),
+      pageSize: parseAsInteger.withDefault(defaultPageSize),
+      sort: parseAsString.withDefault(""),
+      filter: parseAsString.withDefault(""),
+      search: parseAsString.withDefault(""),
+      visibility: parseAsString.withDefault(""),
     }),
-    [
-      pageIndexKey,
-      pageSizeKey,
-      sortKey,
-      filterKey,
-      searchKey,
-      visibilityKey,
-      defaultPageSize,
-    ],
+    [defaultPageSize],
+  );
+
+  const urlKeys = useMemo(
+    () => ({
+      pageIndex: pageIndexKey,
+      pageSize: pageSizeKey,
+      sort: sortKey,
+      filter: filterKey,
+      search: searchKey,
+      visibility: visibilityKey,
+    }),
+    [pageIndexKey, pageSizeKey, sortKey, filterKey, searchKey, visibilityKey],
   );
 
   const [searchParams, setSearchParams] = useQueryStates(searchParamsConfig, {
@@ -123,132 +140,133 @@ export function useDataTableUrlState(
     scroll,
     history,
     clearOnDefault,
-    throttleMs: debounceMs,
+    limitUrlUpdates: throttle(debounceMs),
+    urlKeys,
   });
 
   const pagination = useMemo<PaginationState>(
     () => ({
-      pageIndex: searchParams[pageIndexKey] as number,
-      pageSize: searchParams[pageSizeKey] as number,
+      pageIndex: searchParams.pageIndex,
+      pageSize: searchParams.pageSize,
     }),
-    [searchParams, pageIndexKey, pageSizeKey],
+    [searchParams.pageIndex, searchParams.pageSize],
   );
 
   const sorting = useMemo<SortingState>(
-    () => stringToSorting(searchParams[sortKey] as string),
-    [searchParams, sortKey],
+    () => stringToSorting(searchParams.sort),
+    [searchParams.sort],
   );
 
-  const rawFilterParam = searchParams[filterKey] as string | null | undefined;
+  const rawFilterParam = searchParams.filter;
+
   const filterParse = useMemo(
     () => parseColumnFiltersFromUrlString(rawFilterParam),
     [rawFilterParam],
   );
+
   const columnFilters = filterParse.filters;
 
   const shouldClearFilterParam =
     !filterParse.ok && filterParse.shouldClearParam;
 
   useEffect(() => {
-    if (!shouldClearFilterParam) return;
+    if (!shouldClearFilterParam) {
+      return;
+    }
+
     startTransition(() => {
-      setSearchParams({ [filterKey]: null });
+      runDetached(setSearchParams({ filter: null }));
     });
-  }, [shouldClearFilterParam, filterKey, setSearchParams]);
+  }, [shouldClearFilterParam, setSearchParams]);
 
   const columnVisibility = useMemo<VisibilityState>(
-    () => stringToVisibility(searchParams[visibilityKey] as string),
-    [searchParams, visibilityKey],
+    () => stringToVisibility(searchParams.visibility),
+    [searchParams.visibility],
   );
 
-  const globalFilter = (searchParams[searchKey] as string) ?? "";
+  const globalFilter = searchParams.search;
 
   const setPagination = useCallback(
     (newPagination: PaginationState) => {
       startTransition(() => {
-        setSearchParams({
-          [pageIndexKey]:
-            newPagination.pageIndex === 0 ? null : newPagination.pageIndex,
-          [pageSizeKey]:
-            newPagination.pageSize === defaultPageSize
-              ? null
-              : newPagination.pageSize,
-        });
+        runDetached(
+          setSearchParams({
+            pageIndex:
+              newPagination.pageIndex === 0 ? null : newPagination.pageIndex,
+            pageSize:
+              newPagination.pageSize === defaultPageSize
+                ? null
+                : newPagination.pageSize,
+          }),
+        );
       });
     },
-    [setSearchParams, pageIndexKey, pageSizeKey, defaultPageSize],
+    [setSearchParams, defaultPageSize],
   );
 
   const setSorting = useCallback(
     (newSorting: SortingState) => {
       startTransition(() => {
         const sortStr = sortingToString(newSorting);
-        setSearchParams({
-          [sortKey]: sortStr || null,
-          [pageIndexKey]: null,
-        });
+        runDetached(
+          setSearchParams({
+            sort: sortStr || null,
+            pageIndex: null,
+          }),
+        );
       });
     },
-    [setSearchParams, sortKey, pageIndexKey],
+    [setSearchParams],
   );
 
   const setColumnFilters = useCallback(
     (newFilters: ColumnFiltersState) => {
       startTransition(() => {
         const filterStr = filtersToString(newFilters);
-        setSearchParams({
-          [filterKey]: filterStr || null,
-          [pageIndexKey]: null,
-        });
+        runDetached(
+          setSearchParams({
+            filter: filterStr || null,
+            pageIndex: null,
+          }),
+        );
       });
     },
-    [setSearchParams, filterKey, pageIndexKey],
+    [setSearchParams],
   );
 
   const setColumnVisibility = useCallback(
     (newVisibility: VisibilityState) => {
       startTransition(() => {
         const visStr = visibilityToString(newVisibility);
-        setSearchParams({
-          [visibilityKey]: visStr || null,
-        });
+        runDetached(
+          setSearchParams({
+            visibility: visStr || null,
+          }),
+        );
       });
     },
-    [setSearchParams, visibilityKey],
+    [setSearchParams],
   );
 
   const setGlobalFilter = useCallback(
     (filter: string) => {
       startTransition(() => {
-        setSearchParams({
-          [searchKey]: filter || null,
-          [pageIndexKey]: null,
-        });
+        runDetached(
+          setSearchParams({
+            search: filter || null,
+            pageIndex: null,
+          }),
+        );
       });
     },
-    [setSearchParams, searchKey, pageIndexKey],
+    [setSearchParams],
   );
 
   const resetUrlState = useCallback(() => {
     startTransition(() => {
-      setSearchParams({
-        [pageIndexKey]: null,
-        [pageSizeKey]: null,
-        [sortKey]: null,
-        [filterKey]: null,
-        [searchKey]: null,
-        [visibilityKey]: null,
-      });
+      runDetached(setSearchParams(null));
     });
-  }, [
-    setSearchParams,
-    pageIndexKey,
-    pageSizeKey,
-    sortKey,
-    filterKey,
-    searchKey,
-    visibilityKey,
-  ]);
+  }, [setSearchParams]);
 
   return {
     pagination,

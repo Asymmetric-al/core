@@ -38,24 +38,34 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
     previewUrlsRef.current.clear();
   }, []);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       revokeAllPreviewUrls();
-    };
-  }, [revokeAllPreviewUrls]);
+    },
+    [revokeAllPreviewUrls],
+  );
 
   const createPost = useMutation({
-    mutationFn: async (data: { content: string; media: MediaItem[] }) => {
+    mutationFn: async (data: {
+      content: string;
+      media: MediaItem[];
+    }): Promise<void> => {
       const res = await ownApiFetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to create post");
-      return res.json();
+
+      if (!res.ok) {
+        throw new Error("Failed to create post");
+      }
+
+      await res.json().catch(() => null);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["posts"] });
+      queryClient
+        .invalidateQueries({ queryKey: ["posts"] })
+        .catch(() => undefined);
       handleClose();
     },
   });
@@ -69,8 +79,11 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+    const files = [...(e.target.files ?? [])];
+
+    if (files.length === 0) {
+      return;
+    }
 
     files.forEach((file) => {
       const isVideo = file.type.startsWith("video/");
@@ -91,16 +104,21 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
 
   const removeMedia = (index: number) => {
     const preview = previews[index];
+
     if (preview) {
       URL.revokeObjectURL(preview);
       previewUrlsRef.current.delete(preview);
     }
+
     setPreviews((prev) => prev.filter((_, i) => i !== index));
     setMedia((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSubmit = () => {
-    if (!content.trim()) return;
+    if (!content.trim()) {
+      return;
+    }
+
     createPost.mutate({ content: content.trim(), media });
   };
 
@@ -130,6 +148,7 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
                   {media[index]?.type === "video" ? (
                     <video
                       src={preview}
+                      muted
                       className="size-full object-cover"
                       aria-label={`Video preview ${index + 1}`}
                     />

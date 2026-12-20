@@ -5,6 +5,8 @@ import { useMemo } from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isCallable } from "../../../../lib/guards";
+
 import type { RowData } from "../tanstack";
 import type { LinkCellProps } from "./types";
 
@@ -18,10 +20,17 @@ export function LinkCell<TData extends RowData>({
   showIcon = false,
 }: LinkCellProps<TData>) {
   const resolvedHref = useMemo(() => {
-    if (!value && !href) return null;
-    if (typeof href === "function") {
+    if (
+      (value === null || value === "") &&
+      (href === undefined || href === "")
+    ) {
+      return null;
+    }
+
+    if (isCallable(href)) {
       return href(value, row.original);
     }
+
     return href ?? value;
   }, [value, href, row.original]);
 

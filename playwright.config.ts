@@ -1,8 +1,10 @@
-import path from "path";
+import path from "node:path";
 
 import { loadEnvConfig } from "@next/env";
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
 
+import { repositoryRoot } from "./playwright.root-dir.cjs";
 import { playwrightSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { nextDevReadyURL } from "./tests/e2e/base-urls";
 import {
@@ -23,7 +25,7 @@ export { shouldReuseExistingServer } from "./tests/e2e/playwright-shared";
 // Skipped under ASYM_USE_CI_ENV_DEFAULTS (hermetic CI simulation) and under
 // Vitest (unit tests import this module and must stay off live secrets).
 if (process.env.ASYM_USE_CI_ENV_DEFAULTS !== "1" && !process.env.VITEST) {
-  loadEnvConfig(__dirname);
+  loadEnvConfig(repositoryRoot);
 }
 
 const DEFAULT_DONOR_PORT = 3005;
@@ -32,9 +34,12 @@ const DEFAULT_LOCAL_HOSTNAME = "localhost";
 const DEFAULT_SUPABASE_URL = "https://example.supabase.co";
 const DEFAULT_SUPABASE_ANON_KEY = "example-anon-key";
 const DEFAULT_E2E_AUTH_TENANT_ID = "00000000-0000-0000-0000-000000000001";
+
 const DEFAULT_PAYLOAD_DATABASE_URI =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
 const DEFAULT_PAYLOAD_SECRET = "playwright-secret";
+
 const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/missionary-account-frame.spec.ts",
   "**/upload-crop.spec.ts",
@@ -44,6 +49,7 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/public-release.spec.ts",
   "**/public-site-frames.spec.ts",
 ]);
+
 const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
   "**/admin-*.spec.ts",
   "**/auth-demo-admin.spec.ts",
@@ -81,6 +87,7 @@ function withPlaywrightEnvDefaults(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     // Must match @asym/env optionalBoolean ("true"|"false"), not "1".
     nextEnv.E2E_AUTH_BYPASS = "true";
   }
+
   if (nextEnv.ASYM_USE_CI_ENV_DEFAULTS === "1" && !nextEnv.E2E_AUTH_TENANT_ID) {
     nextEnv.E2E_AUTH_TENANT_ID = DEFAULT_E2E_AUTH_TENANT_ID;
   }
@@ -104,19 +111,21 @@ export function getDefaultProjectTestIgnore(
   includeAdminOrEnv: boolean | NodeJS.ProcessEnv = process.env,
 ): string[] {
   const includeAdmin =
-    typeof includeAdminOrEnv === "boolean"
-      ? includeAdminOrEnv
-      : includeAdminOrEnv.PLAYWRIGHT_INCLUDE_ADMIN !== "0";
+    includeAdminOrEnv === true ||
+    (includeAdminOrEnv !== false &&
+      includeAdminOrEnv.PLAYWRIGHT_INCLUDE_ADMIN !== "0");
 
   return includeAdmin
     ? [...DEFAULT_PROJECT_TEST_IGNORE]
     : [...DEFAULT_PROJECT_TEST_IGNORE, ...DONOR_ONLY_ADDITIONAL_TEST_IGNORE];
 }
 
-function getLocalBaseUrlAndPort(defaultPort: number): {
+interface LocalBaseUrlAndPort {
   baseURL: string;
   port: number;
-} {
+}
+
+function getLocalBaseUrlAndPort(defaultPort: number): LocalBaseUrlAndPort {
   const envBase = resolveDonorBaseUrlEnv();
   const envPort = Number(process.env.PLAYWRIGHT_PORT || defaultPort);
 
@@ -130,11 +139,8 @@ function getLocalBaseUrlAndPort(defaultPort: number): {
   try {
     const url = new URL(envBase);
     const isLocalHost = isLocalHostname(url.hostname);
-    const portFromUrl = url.port
-      ? Number(url.port)
-      : url.protocol === "https:"
-        ? 443
-        : 80;
+    const defaultProtocolPort = url.protocol === "https:" ? 443 : 80;
+    const portFromUrl = url.port ? Number(url.port) : defaultProtocolPort;
 
     return {
       baseURL: isLocalHost
@@ -151,25 +157,36 @@ function getLocalBaseUrlAndPort(defaultPort: number): {
 }
 
 const { baseURL, port } = getLocalBaseUrlAndPort(DEFAULT_DONOR_PORT);
+
 const adminPort = Number(
   process.env.PLAYWRIGHT_ADMIN_PORT || DEFAULT_ADMIN_PORT,
 );
+
 const adminBaseURL = normalizeLocalBaseUrl(
   resolveAdminBaseUrlEnv() || `http://${DEFAULT_LOCAL_HOSTNAME}:${adminPort}`,
   adminPort,
 );
+
 const resolvedEnv = withPlaywrightEnvDefaults(process.env);
+
 const supabaseURL =
   resolvedEnv.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
+
 const supabaseAnonKey =
   resolvedEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
+
 const reuseExistingServer = shouldReuseExistingServer(process.env);
 
 const isRemoteBaseUrl = (() => {
   const envBase = resolveDonorBaseUrlEnv();
-  if (!envBase) return false;
+
+  if (!envBase) {
+    return false;
+  }
+
   try {
     const url = new URL(envBase);
+
     return !isLocalHostname(url.hostname);
   } catch {
     return false;
@@ -226,6 +243,7 @@ const adminServer = {
 
 const includeAdminServer =
   !isRemoteBaseUrl && process.env.PLAYWRIGHT_INCLUDE_ADMIN !== "0";
+
 const defaultProjectTestIgnore =
   getDefaultProjectTestIgnore(includeAdminServer);
 
@@ -235,6 +253,7 @@ const defaultProjectTestIgnore =
  * whose bodyless-delete case writes there (AL-2677, fix check G6).
  */
 const missionaryBaseURL = process.env.PLAYWRIGHT_MISSIONARY_BASE_URL;
+
 const missionaryServer =
   !isRemoteBaseUrl &&
   process.env.CMS_LOCAL_STRICT === "1" &&
@@ -262,31 +281,40 @@ const missionaryServer =
     : null;
 
 const includeDonorServer = process.env.PLAYWRIGHT_INCLUDE_DONOR !== "0";
+
 const localServers = [
   ...(includeDonorServer ? [donorServer] : []),
   ...(includeAdminServer ? [adminServer] : []),
   ...(missionaryServer ? [missionaryServer] : []),
 ];
 
-const webServer =
-  isRemoteBaseUrl || localServers.length === 0
-    ? undefined
-    : localServers.length === 1 && localServers[0] === donorServer
-      ? donorServer
-      : localServers;
+function resolveWebServer() {
+  if (isRemoteBaseUrl || localServers.length === 0) {
+    return null;
+  }
 
-const donorAuthState = path.join(__dirname, ".auth", "donor.json");
-const adminAuthState = path.join(__dirname, ".auth", "admin.json");
+  if (localServers.length === 1 && localServers[0] === donorServer) {
+    return donorServer;
+  }
+
+  return localServers;
+}
+
+const webServer = resolveWebServer();
+
+const donorAuthState = path.join(repositoryRoot, ".auth", "donor.json");
+const adminAuthState = path.join(repositoryRoot, ".auth", "admin.json");
 
 const reportDirectory =
   process.env.PLAYWRIGHT_REPORT_DIR || "playwright-report";
+
 const runStatusFile = path.join(
   path.dirname(reportDirectory),
-  path.basename(reportDirectory) + "-run-status.json",
+  `${path.basename(reportDirectory)}-run-status.json`,
 );
 
-export default defineConfig({
-  globalSetup: path.join(__dirname, "tests", "e2e", "global-setup.ts"),
+const config: PlaywrightTestConfig = {
+  globalSetup: path.join(repositoryRoot, "tests", "e2e", "global-setup.ts"),
   testDir: "./tests/e2e",
   outputDir: process.env.PLAYWRIGHT_REPORT_DIR
     ? path.join("test-results", path.basename(reportDirectory))
@@ -300,11 +328,13 @@ export default defineConfig({
   reporter: [
     // Record finalization before HTML runs; its cleanup cannot remove this sibling.
     [
-      path.join(__dirname, "tests", "e2e", "run-progress-reporter.ts"),
+      path.join(repositoryRoot, "tests", "e2e", "run-progress-reporter.ts"),
       { outputFile: runStatusFile },
     ],
     ["list"],
-    ...playwrightSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...playwrightSummaryReporters(repositoryRoot).map((file): [string] => [
+      file,
+    ]),
     ["html", { outputFolder: reportDirectory }],
     ["json", { outputFile: path.join(reportDirectory, "results.json") }],
   ],
@@ -345,5 +375,10 @@ export default defineConfig({
       testMatch: ["**/mc-contributions-live-query.spec.ts"],
     },
   ],
-  ...(webServer ? { webServer } : {}),
-});
+};
+
+if (webServer) {
+  config.webServer = webServer;
+}
+
+export default defineConfig(config);

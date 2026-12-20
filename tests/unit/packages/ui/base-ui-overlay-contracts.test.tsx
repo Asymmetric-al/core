@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -122,16 +123,47 @@ describe("Base UI overlay and display contracts", () => {
         <p>Growing conversation</p>
       </ScrollArea>,
     );
+
     const viewport = container.querySelector(
       '[data-slot="scroll-area-viewport"]',
     );
+
     const content = viewport?.querySelector(
       '[data-slot="scroll-area-content"]',
     );
+
     expect(content?.contains(screen.getByText("Growing conversation"))).toBe(
       true,
     );
   });
+
+  it("applies the label, tab stop and focus ref to the scrolling viewport", () => {
+    const ref = createRef<HTMLDivElement>();
+    render(
+      <ScrollArea
+        viewportProps={{
+          ref,
+          role: "region",
+          "aria-label": "Messages",
+          tabIndex: 0,
+        }}
+        contentClassName="flex flex-col"
+      >
+        Thread
+      </ScrollArea>,
+    );
+
+    const viewport = screen.getByRole("region", { name: "Messages" });
+    expect(viewport.dataset.slot).toBe("scroll-area-viewport");
+    expect(viewport.tabIndex).toBe(0);
+    expect(ref.current).toBe(viewport);
+    viewport.focus();
+    expect(document.activeElement).toBe(viewport);
+    expect(screen.getByText("Thread").classList.contains("flex-col")).toBe(
+      true,
+    );
+  });
+
   it("resolves accordion content classes on the padded inner content and preserves custom render", () => {
     render(
       <Accordion defaultValue={["one"]}>
@@ -177,6 +209,7 @@ describe("Base UI overlay and display contracts", () => {
         </Avatar>
       </>,
     );
+
     expect(
       container
         .querySelector('img[src="/decorative.png"]')

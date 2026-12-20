@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   CONSTRAINTS,
@@ -32,12 +33,15 @@ import {
 
 const DIR = path.dirname(MIGRATION);
 const OWN = path.basename(MIGRATION);
+
 const sha256 = (p: string) =>
   createHash("sha256").update(readFileSync(p)).digest("hex");
+
 const lsFiles = (...dirs: string[]) =>
-  execFileSync("git", ["ls-files", "-z", ...dirs], { encoding: "utf8" })
+  execFileSync("git", ["ls-files", "-z", ...dirs], { encoding: "utf-8" })
     .split("\0")
-    .filter((f) => f && !f.includes("node_modules/"));
+    .filter((f) => f.length > 0 && !f.includes("node_modules/"));
+
 const APP_DIRS = ["apps", "packages", "scripts", "tooling"];
 const SRC = /\.(ts|tsx|js|jsx|mjs|cjs|mts)$/;
 const TEST = /(\.test\.|\.spec\.|\/tests?\/|__tests__)/;
@@ -53,7 +57,9 @@ describe("#2256 forward migration text", () => {
     expect(readdirSync(DIR).filter((f) => f.startsWith(`${version}_`))).toEqual(
       [OWN],
     );
-    expect(OWN > path.basename(V2_MIGRATION)).toBe(true);
+    const previous = path.basename(V2_MIGRATION);
+    expect([previous, OWN].sort()).toEqual([previous, OWN]);
+    expect(OWN).not.toBe(previous);
     expect(code(sqlFile(MIGRATION)), "OQ10: statement 2").toMatch(
       /^\s*BEGIN\s*;\s*SET\s+LOCAL\s+lock_timeout\s*(=|TO)\s*'5s'\s*;/i,
     );
@@ -62,19 +68,23 @@ describe("#2256 forward migration text", () => {
   it("§1.1 access contract: REVOKE ALL ... FROM PUBLIC, anon, authenticated before any GRANT; no anon/PUBLIC grant; RLS ENABLE + FORCE; no publication", () => {
     const st = statements(sqlFile(MIGRATION));
     const on = /\bON (TABLE )?(public\.)?"?persons"?\b/i;
+
     const rev = st.findIndex(
       (s) =>
         /^REVOKE ALL( PRIVILEGES)? ON /i.test(s) &&
         on.test(s) &&
         /FROM PUBLIC, anon, authenticated$/i.test(s),
     );
+
     expect(
       rev,
       "REVOKE ALL ON persons FROM PUBLIC, anon, authenticated",
     ).toBeGreaterThan(-1);
+
     const grants = st
       .map((s, i) => [s, i] as const)
       .filter(([s]) => /^GRANT /i.test(s) && on.test(s));
+
     expect(grants.map(([s]) => s.replace(/\s*ON TABLE\s*/i, " ON "))).toEqual(
       expect.arrayContaining([
         expect.stringMatching(
@@ -82,10 +92,12 @@ describe("#2256 forward migration text", () => {
         ),
       ]),
     );
+
     for (const [s, i] of grants) {
       expect(i, s).toBeGreaterThan(rev);
       expect(s).not.toMatch(/\bTO\b.*\b(anon|PUBLIC)\b/i);
     }
+
     const sql = code(sqlFile(MIGRATION));
     expect(sql).toMatch(
       /ALTER TABLE (public\.)?persons ENABLE ROW LEVEL SECURITY/i,
@@ -98,33 +110,41 @@ describe("#2256 forward migration text", () => {
 
   it(`§2 idempotence: CREATE TABLE IF NOT EXISTS; ${POLICY} preceded by DROP POLICY IF EXISTS; ADD COLUMN IF NOT EXISTS; guarded constraints`, () => {
     const st = statements(sqlFile(MIGRATION));
+
     for (const s of st.filter((x) =>
       /^CREATE (UNIQUE )?(TABLE|INDEX)\b/i.test(x),
-    ))
+    )) {
       expect(s).toMatch(/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS /i);
+    }
+
     const c = st.findIndex((s) =>
       new RegExp(
         `^CREATE POLICY "?${POLICY}"? ON (public\\.)?persons`,
         "i",
       ).test(s),
     );
+
     const d = st.findIndex((s) =>
       new RegExp(
         `^DROP POLICY IF EXISTS "?${POLICY}"? ON (public\\.)?persons$`,
         "i",
       ).test(s),
     );
+
     expect(c, `CREATE POLICY ${POLICY}`).toBeGreaterThan(-1);
     expect(d, "DROP POLICY IF EXISTS before it").toBeGreaterThan(-1);
     expect(d).toBeLessThan(c);
     const sql = code(sqlFile(MIGRATION));
-    for (const [t] of SEAMS)
+
+    for (const [t] of SEAMS) {
       expect(sql, t).toMatch(
         new RegExp(
           `ALTER TABLE (ONLY )?(public\\.)?${t}\\s+ADD COLUMN IF NOT EXISTS person_id uuid(\\s+NULL)?\\s*[;,]`,
           "i",
         ),
       );
+    }
+
     for (const n of CONSTRAINTS) {
       expect(sql, `${n} guarded by a pg_constraint lookup`).toMatch(
         new RegExp(`conname\\s*=\\s*'${n}'`),
@@ -149,14 +169,18 @@ describe("#2256 forward migration text", () => {
     expect(sql, "§3: donor_merge_candidates untouched").not.toMatch(
       /\b(crm|donor)_merge_candidates\b/i,
     );
+
     const ins = statements(sqlFile(MIGRATION)).filter((s) =>
       /^INSERT INTO (public\.)?field_policies\b/i.test(s),
     );
+
     expect(ins.length).toBeGreaterThan(0);
-    for (const s of ins)
+
+    for (const s of ins) {
       expect(s, "In 5").toMatch(
         /ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING$/i,
       );
+    }
   });
 
   it("no other forward migration names persons or person_id, except the WP5 drop (D-18, AL-2678: parties replaces the scaffold; the drop names it only to check it is empty and remove it)", () => {
@@ -167,29 +191,46 @@ describe("#2256 forward migration text", () => {
     const POLICY_MIGRATION = /^\d{14}_request_tenant_policies\.sql$/;
     const DROP_MIGRATION = /^\d{14}_drop_persons_scaffold\.sql$/;
     const re = /\b(persons|person_id)\b/i;
+
     const hits = readdirSync(DIR)
       .filter((f) => /^\d{14}_.*\.sql$/.test(f) && f !== OWN)
       .filter((f) => !POLICY_MIGRATION.test(f))
       .filter((f) => !DROP_MIGRATION.test(f))
-      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));
+      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf-8"))));
+
     expect(hits).toEqual([]);
     const dropMigration = readdirSync(DIR).find((f) => DROP_MIGRATION.test(f));
+
+    if (dropMigration === undefined) {
+      throw new TypeError("Missing scaffold drop migration");
+    }
+
     const dropNaming = code(
-      readFileSync(path.join(DIR, dropMigration!), "utf8"),
+      readFileSync(path.join(DIR, dropMigration), "utf-8"),
     )
       .split("\n")
       .filter((line) => re.test(line));
+
     expect(dropNaming.length).toBeGreaterThan(0);
-    for (const line of dropNaming)
+
+    for (const line of dropNaming) {
       expect(line).toMatch(
         /FROM public\.persons;|WHERE person_id IS NOT NULL;|'preflight failed: % persons rows|DROP COLUMN person_id;|AND field_key = 'person_id';|DROP TABLE public\.persons;/,
       );
+    }
+
     const policyMigration = readdirSync(DIR).find((f) =>
       POLICY_MIGRATION.test(f),
     );
-    const naming = code(readFileSync(path.join(DIR, policyMigration!), "utf8"))
+
+    if (policyMigration === undefined) {
+      throw new TypeError("Missing tenant policy migration");
+    }
+
+    const naming = code(readFileSync(path.join(DIR, policyMigration), "utf-8"))
       .split("\n")
       .filter((line) => re.test(line));
+
     expect(naming).toEqual([
       'ALTER POLICY "persons_staff_select" ON public.persons',
     ]);
@@ -201,16 +242,23 @@ describe("#2256 rollback", () => {
     const sql = code(sqlFile(ROLLBACK));
     const at = (re: RegExp) => sql.search(re);
     const del = at(/DELETE FROM (public\.)?field_policies\b[^;]*person_id/i);
+
     const cons = CONSTRAINTS.map((n) =>
       at(new RegExp(`DROP CONSTRAINT (IF EXISTS )?${n}\\b`, "i")),
     );
+
     const dropCol = "\\b[^;]*DROP COLUMN (IF EXISTS )?person_id\\b";
+
     const cols = SEAMS.map(([t]) =>
       at(new RegExp(`ALTER TABLE (ONLY )?(public\\.)?${t}${dropCol}`, "i")),
     );
+
     const drop = at(/DROP TABLE (IF EXISTS )?(public\.)?persons\b/i);
-    for (const i of [del, ...cons, ...cols, drop])
+
+    for (const i of [del, ...cons, ...cols, drop]) {
       expect(i).toBeGreaterThan(-1);
+    }
+
     expect(del).toBeLessThan(Math.min(...cons));
     expect(Math.max(...cons)).toBeLessThan(Math.min(...cols));
     expect(Math.max(...cols)).toBeLessThan(drop);
@@ -222,9 +270,11 @@ describe("#2256 rollback", () => {
 describe("#2256 seams, readers and writers", () => {
   it("6 (S): the app readers of profile.tenant_id equal the §1.3 app rows (see the doc and #2267)", () => {
     const re = /\bprofiles?\??\.tenant_id\b/;
+
     const hits = lsFiles("packages", "apps", "supabase/functions")
       .filter((f) => SRC.test(f) && !TEST.test(f))
-      .filter((f) => re.test(readFileSync(f, "utf8")));
+      .filter((f) => re.test(readFileSync(f, "utf-8")));
+
     expect(hits.sort()).toEqual(READER_APPS);
   });
 
@@ -236,7 +286,8 @@ describe("#2256 seams, readers and writers", () => {
   it("6b (S): no app code filters profiles by tenant or role (the reader manifest's filter half)", () => {
     const hits = lsFiles("packages", "apps", "supabase/functions")
       .filter((f) => SRC.test(f) && !TEST.test(f))
-      .flatMap((f) => profileQueryFilterHits(f, readFileSync(f, "utf8")));
+      .flatMap((f) => profileQueryFilterHits(f, readFileSync(f, "utf-8")));
+
     expect(hits).toEqual([]);
   });
 
@@ -244,7 +295,7 @@ describe("#2256 seams, readers and writers", () => {
     const planted = [
       'await admin.from("profiles").select("id").eq("tenant_id", tenantId);',
       'await admin.from("profiles").select("id").in("role", ["admin", "super_admin"]);',
-      "await admin.from('profiles').select('*').or(`tenant_id.eq.${t},role.eq.staff`);",
+      `await admin.from('profiles').select('*').or(\`tenant_id.eq.\${t},role.eq.staff\`);`,
       'let query = admin.from("profiles").select("*");\nif (role) query = query.eq("role", role);',
       'const rows = await selectTenantRows(supabase, "profiles", tenantId);',
       'await admin.from("profiles").select("id").match({ tenant_id: t });',
@@ -252,11 +303,14 @@ describe("#2256 seams, readers and writers", () => {
       // another table, by dotted column or by the referenced-table option.
       'await admin.from("donors").select("id, profiles!inner(id)").eq("profiles.tenant_id", tenantId);',
       'await admin.from("donors").select("id, profiles(role)").in("profiles.role", ["admin"]);',
-      'await admin.from("donors").select("id, profiles(id)").or(`tenant_id.eq.${t}`, { referencedTable: "profiles" });',
+      `await admin.from("donors").select("id, profiles(id)").or(\`tenant_id.eq.\${t}\`, { referencedTable: "profiles" });`,
       'await admin.from("donors").select("id, profiles(id)").or("role.eq.admin", { foreignTable: "profiles" });',
     ];
-    for (const text of planted)
+
+    for (const text of planted) {
       expect(profileQueryFilterHits("planted.ts", text), text).not.toEqual([]);
+    }
+
     const clean = [
       'await admin.from("profiles").select("id").eq("id", profileId);',
       'await admin.from("profiles").select("id").in("id", memberIds);',
@@ -266,8 +320,10 @@ describe("#2256 seams, readers and writers", () => {
       'await admin.from("donors").select("id, profiles(id)").eq("profiles.id", profileId);',
       'await admin.from("donors").select("id, profiles(id)").order("created_at", { referencedTable: "profiles" });',
     ];
-    for (const text of clean)
+
+    for (const text of clean) {
       expect(profileQueryFilterHits("clean.ts", text), text).toEqual([]);
+    }
   });
 
   it("7: no app/script/tooling code names person_id or persons (D-18: AL-2671 ruling-pin-tax Q2)", () => {
@@ -275,65 +331,104 @@ describe("#2256 seams, readers and writers", () => {
     const PROSE = new Map([["packages/api/src/crm/identity/concepts.ts", 2]]);
     const re = /\b(person_id|persons)\b/;
     const hits: string[] = [];
+
     for (const f of lsFiles(...APP_DIRS, "supabase/functions")) {
-      if (f === "scripts/verify/field-policy-census.mjs") continue;
-      const lines = readFileSync(f, "utf8")
+      if (f === "scripts/verify/field-policy-census.mjs") {
+        continue;
+      }
+
+      const lines = readFileSync(f, "utf-8")
         .split("\n")
         .filter((l) => re.test(l));
+
       if (
         lines.length &&
         !(
           PROSE.get(f) === lines.length &&
           lines.every((l) => !/\bperson_id\b/.test(l))
         )
-      )
+      ) {
         hits.push(`${f} (${lines.length})`);
+      }
     }
+
     expect(hits).toEqual([]);
   });
 
   it("16 (S): the direct and scoped missionary writers never update person_id (see #2268, AL-2675)", () => {
-    const sites: string[] = [];
+    const sites: { file: string; payload: string }[] = [];
+
     for (const f of lsFiles(...APP_DIRS).filter(
       (x) => SRC.test(x) && !TEST.test(x),
     )) {
-      const t = readFileSync(f, "utf8");
+      const t = readFileSync(f, "utf-8");
+
       for (const m of t.matchAll(/\.from\(\s*["'`]missionaries["'`]\s*\)/g)) {
-        const rest = t.slice(m.index! + m[0].length);
+        const rest = t.slice(m.index + m[0].length);
+
         const chain = rest.slice(
           0,
           rest.includes(";") ? rest.indexOf(";") : undefined,
         );
+
         const w = /\.(insert|update|upsert)\(([^)]*)\)/.exec(chain);
+
         if (w) {
-          sites.push(f);
-          expect(w[2], `${f} payload`).not.toMatch(/person_id/);
+          const payload = w[2];
+
+          if (payload === undefined) {
+            throw new TypeError(`Missing ${f} payload`);
+          }
+
+          sites.push({ file: f, payload });
         }
       }
     }
-    expect(sites.sort()).toEqual([]);
-    const profile = readFileSync("packages/api/src/profile/index.ts", "utf8");
+
+    expect(
+      sites.filter(({ payload }) => payload.includes("person_id")),
+    ).toEqual([]);
+    expect(sites.map(({ file }) => file).sort()).toEqual([]);
+    const profile = readFileSync("packages/api/src/profile/index.ts", "utf-8");
+
     const keys = new Set(
-      [...profile.matchAll(/\bmissionaryUpdate\.(\w+)\s*=/g)].map((m) => m[1]),
+      [...profile.matchAll(/\bmissionaryUpdate\.(\w+)\s*=/g)].map((m) => {
+        const key = m[1];
+
+        if (key === undefined) {
+          throw new TypeError("Missing missionary update key");
+        }
+
+        return key;
+      }),
     );
+
     expect([...keys].sort().join(" ")).toBe(
       "bio cover_url location mission_field phone social_links tagline",
     );
     expect(profile).toMatch(
       /\.rpc\("update_own_profile",\s*\{\s*p_tenant_id:\s*ctx\.tenantId,\s*p_profile_patch:\s*profileUpdate,\s*p_missionary_patch:\s*missionaryUpdate,?\s*\}\)/,
     );
+
     const careCommandFiles = readdirSync(DIR).filter((name) =>
       name.endsWith("_member_care_commands.sql"),
     );
+
     expect(careCommandFiles).toHaveLength(1);
-    const careCommands = readFileSync(
-      path.join(DIR, careCommandFiles[0]!),
-      "utf8",
-    );
+
+    const [careCommand] = careCommandFiles;
+
+    if (careCommand === undefined) {
+      throw new TypeError("Missing member care commands migration");
+    }
+
+    const careCommands = readFileSync(path.join(DIR, careCommand), "utf-8");
+
     const attentionWriter =
       /CREATE (?:OR REPLACE )?FUNCTION tenant_guard\.set_manual_attention_flag\([\s\S]*?AS \$\$([\s\S]*?)\$\$;/i.exec(
         careCommands,
       )?.[1];
+
     expect(attentionWriter).toMatch(
       /UPDATE public\.missionaries(?:\s+AS\s+\w+)?\s+SET manual_attention = p_manual_attention/i,
     );
@@ -347,50 +442,85 @@ describe("#2256 seams, readers and writers", () => {
         .filter((f) => f.endsWith(".sql"))
         .map((f) => path.join(DIR, f)),
     ];
+
     const bad: string[] = [];
-    for (const f of files)
-      for (const s of code(readFileSync(f, "utf8")).split(";"))
+
+    for (const f of files) {
+      for (const s of code(readFileSync(f, "utf-8")).split(";")) {
         if (
           /\b(INSERT\s+INTO|UPDATE|COPY)\s+(ONLY\s+)?(public\.)?"?missionaries"?\b/i.test(
             s,
           ) &&
           /\bperson_id\b/i.test(s)
-        )
+        ) {
           bad.push(`${f}: ${s.trim().slice(0, 80)}`);
+        }
+      }
+    }
+
     expect(bad).toEqual([]);
   });
 });
 
 describe("#2256 census artifacts and docs", () => {
-  const json = (p: string) => JSON.parse(sqlFile(p));
+  const censusSchema = z.looseObject({
+    column_count: z.number(),
+    candidate_column_count: z.number(),
+    baseline_row_count: z.number(),
+    repository_supplements: z.array(
+      z.looseObject({
+        artifact: z.string(),
+      }),
+    ),
+  });
+
+  const supplementSchema = z.looseObject({
+    source_path: z.string(),
+    source_sha256: z.string(),
+    columns: z.array(
+      z.looseObject({
+        recordType: z.string(),
+        name: z.string(),
+      }),
+    ),
+  });
 
   it("9: census-v1.json lists v3 last with its SHA-256; counts 176 / 880; v3 binds the forward file by path + SHA-256", () => {
-    const census = json(`${FP}/census-v1.json`);
+    const census = censusSchema.parse(
+      JSON.parse(sqlFile(`${FP}/census-v1.json`)),
+    );
+
     expect([census.column_count, census.candidate_column_count]).toEqual([
       171, 176,
     ]);
     expect(census.baseline_row_count).toBe(880);
-    const refs = census.repository_supplements as {
-      artifact: string;
-      sha256: string;
-    }[];
+
+    const refs = census.repository_supplements;
+
     expect(refs.map((r) => r.artifact)).toEqual([
       "repository-supplement-v1.json",
       "repository-supplement-v2-donor-identity.json",
       V3,
     ]);
-    expect(refs.at(-1)!.sha256).toBe(sha256(`${FP}/${V3}`));
-    const v3 = json(`${FP}/${V3}`);
+    expect(refs.at(-1)?.sha256).toBe(sha256(`${FP}/${V3}`));
+    const v3 = supplementSchema.parse(JSON.parse(sqlFile(`${FP}/${V3}`)));
     expect(v3.source_path).toBe(MIGRATION);
     expect(v3.source_sha256).toBe(sha256(MIGRATION));
-    const cols = (v3.columns as Record<string, unknown>[]).map((c) =>
+
+    const cols = v3.columns.map((c) =>
       [
         `${c.recordType}.${c.name}`,
-        ...[c.type, c.nullable, c.default ?? null, c.generated ?? null],
-        ...[c.category, c.semantic_category, c.processor_identifier],
+        c.type,
+        c.nullable,
+        c.default ?? null,
+        c.generated ?? null,
+        c.category,
+        c.semantic_category,
+        c.processor_identifier,
         JSON.stringify(c.policies).includes("true") ? "some flag true" : "",
       ].join(" "),
     );
+
     expect(cols.sort()).toEqual(
       ["missionaries", "profiles"].map(
         (t) => `${t}.person_id uuid true   security security false `,
@@ -400,31 +530,46 @@ describe("#2256 census artifacts and docs", () => {
 
   it("6/14: the doc covers the seam rules, FK/CHECK form, re-homing, the §1.3 finding, the pair store, S3 and rollback order", () => {
     const doc = sqlFile(DOC);
+
     for (const n of [
       ...CONSTRAINTS,
       ...Object.keys(READER_FUNCTIONS),
       ...READER_APPS,
       // Every policy reader by name, incl. #2406 addendum 1's storage policies.
       ...READER_POLICIES.map((p) => p.replace(/^\S+ /, "")),
-    ])
+    ]) {
       expect(doc, n).toContain(n);
-    const rollback = path.basename(ROLLBACK).replace(/\./g, "\\.");
+    }
+
+    const rollback = path.basename(ROLLBACK).replaceAll(".", "\\.");
+
     for (const re of [
-      ...[/inert/i, /\bpersons\b/, /\(tenant_id, person_id\)/, /re-?hom/i],
+      /inert/i,
+      /\bpersons\b/,
+      /\(tenant_id, person_id\)/,
+      /re-?hom/i,
       /person_id IS NULL OR tenant_id IS NOT NULL/i,
-      ...[/23503/, /donor_merge_candidates/, /\banon\b/, new RegExp(rollback)],
-      ...[/#2254/, /#2267/, /#2268/],
-    ])
+      /23503/,
+      /donor_merge_candidates/,
+      /\banon\b/,
+      new RegExp(rollback),
+      /#2254/,
+      /#2267/,
+      /#2268/,
+    ]) {
       expect(doc).toMatch(re);
+    }
   });
 
   it("14: the field-policies README states 176 / 880 and the v3 supplement", () => {
     const readme = sqlFile(`${FP}/README.md`);
+
     for (const re of [
       /\b176\b/,
       /\b880\b/,
-      new RegExp(V3.replace(/\./g, "\\.")),
-    ])
+      new RegExp(V3.replaceAll(".", "\\.")),
+    ]) {
       expect(readme).toMatch(re);
+    }
   });
 });

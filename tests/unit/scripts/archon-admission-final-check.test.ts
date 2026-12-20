@@ -1,80 +1,75 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  ledger: null as any,
-  fresh: null as any,
-  config: {
-    root: "/factory",
-    repository: { slug: "Asymmetric-al/core" },
-    github: { executable: "gh" },
-    owners: { conrad: { profile: "/home/admin/.claude" } },
-  },
-  observe: vi.fn(),
-  put: vi.fn(),
-  write: vi.fn(),
-  verify: vi.fn(),
-  storage: vi.fn(),
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { bindRunIdentity } from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
+import { setupAdmission } from "./archon-admission-fixture";
+
+import { ProcessError } from "../../../scripts/archon-factory/pack/.shared/proc.mjs";
+import { scopeDigest } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
+
+import type {
+  AdmissionGate,
+  EligibilityInput,
+  WorkItem,
+} from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import type * as ChildProcesses from "node:child_process";
+
+type Ledger = {
+  frontier: string[];
+  scopeRevision: string;
+  scopeDocumentRevision: number;
+  input?: EligibilityInput;
+};
+
+type Fresh = {
+  scopeRevision: string;
+  scopeDocumentRevision: number;
+  capacity: number;
+  input: EligibilityInput | null;
+};
+
+const scope = { v: 1, owner: "conrad", issues: [12], endState: "PR_READY" };
+const revision = scopeDigest(scope);
+
+const observe = vi.fn<(...args: unknown[]) => Promise<Fresh>>();
+
+const runId = "select-final-check";
+let admission: Awaited<ReturnType<typeof setupAdmission>>;
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The admission script runs gh and an Archon state put on import. Capture the revision and payload without signing in or assigning real work.
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof ChildProcesses>()),
+  spawn: (file: string, args: string[], options: ChildProcesses.SpawnOptions) =>
+    admission.spawn(file, args, options),
 }));
-vi.mock("node:fs", async (original) => ({
-  ...(await original<Record<string, any>>()),
-  readFileSync: () => JSON.stringify(state.ledger),
-  writeFileSync: (...args: unknown[]) => state.write(...args),
-}));
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/config.mjs",
-  async (original) => ({
-    ...(await original<Record<string, any>>()),
-    loadConfig: () => state.config,
-  }),
-);
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/identity.mjs",
-  async (original) => ({
-    ...(await original<Record<string, any>>()),
-    readRunIdentity: () => ({ owner: "conrad", profileDigest: "a".repeat(64) }),
-    verifyNativeIdentity: (...args: unknown[]) => state.verify(...args),
-  }),
-);
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (original) => ({
-    ...(await original<Record<string, any>>()),
-    createArchon: () => ({
-      get: async (name: string) => ({
-        value: name === "core/issues/12" ? null : { owner: "conrad" },
-        revision: 1,
-      }),
-      put: state.put,
-    }),
-  }),
-);
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  policyRevision: () => ({ policyRevision: "c".repeat(64) }),
-}));
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  githubToken: async () => "synthetic-fixture",
-  createGitHub: () => ({}),
-}));
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: (...args: unknown[]) => state.storage(...args),
-  }),
-);
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-  () => ({ admissionCheck: () => ({ ok: true, endState: "PR_READY" }) }),
-);
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
-  () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
-);
+
 const stopped = new Error("final admission fixture stopped");
-beforeEach(() => {
+let root: string;
+let runDir: string;
+let ledger: Ledger;
+let fresh: Fresh;
+let freshItems: EligibilityInput["items"];
+let freshCandidate: WorkItem;
+
+beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
-  vi.stubEnv("WORKFLOW_ID", "select-final-check");
-  const candidate = {
+  root = mkdtempSync(path.join(tmpdir(), "archon-admit-"));
+  admission = await setupAdmission(root, runId);
+  bindRunIdentity({
+    config: admission.config,
+    runId,
+    binding: admission.identity.binding,
+  });
+  runDir = path.join(root, "runs", runId);
+  vi.stubGlobal("fetch", async () => {
+    admission.unexpected.push("fetch");
+    throw new Error("Unexpected admission request");
+  });
+
+  const candidate: WorkItem = {
     id: "#12",
     contextRevision: "context-v1",
     eligibleSinceMs: 1,
@@ -88,116 +83,152 @@ beforeEach(() => {
       resources: "clear",
     },
   };
-  const input = {
-    scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
+
+  const input: EligibilityInput = {
+    scope: { revision, approvedIssueIds: ["#12"] },
     items: { "#12": { status: "found", value: candidate } },
   };
-  state.ledger = {
+
+  ledger = {
     frontier: ["#12"],
-    scopeRevision: "b".repeat(64),
+    scopeRevision: revision,
     scopeDocumentRevision: 1,
     input,
   };
-  state.fresh = {
-    scopeRevision: "b".repeat(64),
+  freshCandidate = structuredClone(candidate);
+  freshItems = { "#12": { status: "found", value: freshCandidate } };
+  fresh = {
+    scopeRevision: revision,
     scopeDocumentRevision: 1,
     capacity: 1,
-    input: structuredClone(input),
+    input: { scope: structuredClone(input.scope), items: freshItems },
   };
-  state.observe.mockImplementation(async () => state.fresh);
-  state.verify.mockResolvedValue({ profileDigest: "a".repeat(64) });
-  state.storage.mockResolvedValue({ ok: true, code: "STORAGE_READY" });
-  state.put.mockRejectedValue(stopped);
+  observe.mockImplementation(async () => fresh);
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
-  vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  vi.spyOn(process.stdout, "write").mockReturnValue(true);
 });
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
   vi.restoreAllMocks();
+
+  admission.storage.assertClean();
+
+  if (admission.unexpected.length > 0) {
+    throw new Error(admission.unexpected.join(", "));
+  }
 });
-const run = async () =>
-  expect(
-    import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
-  ).rejects.toThrow(stopped);
+
+async function run(failure = stopped) {
+  writeFileSync(path.join(runDir, "eligibility.json"), JSON.stringify(ledger));
+
+  const { admit } =
+    await import("../../../scripts/archon-factory/pack/select/scripts/admit-operation.mjs");
+
+  await expect(admit(observe)).rejects.toThrow(failure);
+  expect(admission.unexpected).toEqual([]);
+  expect(admission.verify).toHaveBeenCalledOnce();
+  expect(admission.authenticate).toHaveBeenCalledOnce();
+  expect(admission.verify).toHaveBeenCalledBefore(admission.authenticate);
+  expect(admission.observe).not.toHaveBeenCalled();
+  expect(admission.read.mock.calls.flat()).toEqual(
+    failure === stopped
+      ? ["core/scope"]
+      : ["core/scope", "core/factory", "core/scope", "core/issues/12"],
+  );
+}
 
 describe("final admission fresh observation barrier", () => {
-  it.each(["owner", "sharedArea", "resources", "hold"])(
+  it.each<AdmissionGate>(["owner", "sharedArea", "resources", "hold"])(
     "refuses a fresh %s conflict despite the earlier frontier",
     async (gate) => {
-      state.fresh.input.items["#12"].value.admission[gate] = "conflict";
+      freshCandidate.admission[gate] = "conflict";
       await run();
-      expect(state.put).not.toHaveBeenCalled();
-      expect(state.write).toHaveBeenCalledWith(
-        expect.stringContaining("admission.json"),
-        expect.stringContaining("admission-changed"),
-      );
+      expect(admission.put).not.toHaveBeenCalled();
+      expect(
+        readFileSync(path.join(runDir, "admission.json"), "utf-8"),
+      ).toContain("admission-changed");
     },
   );
+
   it("refuses newly unsatisfied integration dependencies", async () => {
-    state.fresh.input.items["#12"].value.dependencies = [
+    freshCandidate.dependencies = [
       { kind: "implementation", targetId: "#50", requires: "integrated" },
     ];
-    state.fresh.input.items["#50"] = { status: "missing" };
+    freshItems["#50"] = { status: "missing" };
     await run();
-    expect(state.put).not.toHaveBeenCalled();
+    expect(admission.put).not.toHaveBeenCalled();
   });
+
   it("refuses material context drift even when the selected issue remains eligible", async () => {
-    state.fresh.input.items["#12"].value.contextRevision = "context-v2";
+    freshCandidate.contextRevision = "context-v2";
     await run();
-    expect(state.put).not.toHaveBeenCalled();
+    expect(admission.put).not.toHaveBeenCalled();
   });
+
   it("refuses a full capacity observation", async () => {
-    state.fresh.capacity = 0;
+    fresh.capacity = 0;
     await run();
-    expect(state.put).not.toHaveBeenCalled();
+    expect(admission.put).not.toHaveBeenCalled();
   });
+
   it("refuses unavailable fresh evidence", async () => {
-    state.observe.mockRejectedValue(new Error("synthetic unavailable"));
+    observe.mockRejectedValue(new Error("synthetic unavailable"));
     await run();
-    expect(state.put).not.toHaveBeenCalled();
+    expect(admission.put).not.toHaveBeenCalled();
   });
+
   it.each(["scopeRevision", "scopeDocumentRevision"])(
     "refuses changed %s",
     async (field) => {
-      state.fresh[field] = field === "scopeRevision" ? "d".repeat(64) : 2;
+      Object.assign(fresh, {
+        [field]: field === "scopeRevision" ? "d".repeat(64) : 2,
+      });
       await run();
-      expect(state.put).not.toHaveBeenCalled();
+      expect(admission.put).not.toHaveBeenCalled();
     },
   );
+
   it("refuses a missing historical context baseline", async () => {
-    delete state.ledger.input;
+    delete ledger.input;
     await run();
-    expect(state.put).not.toHaveBeenCalled();
+    expect(admission.put).not.toHaveBeenCalled();
   });
+
   it("durably refuses malformed fresh input", async () => {
-    state.fresh.input = null;
+    fresh.input = null;
     await run();
-    expect(state.put).not.toHaveBeenCalled();
-    expect(state.write).toHaveBeenCalledWith(
-      expect.stringContaining("admission.json"),
-      expect.stringContaining("admission-observations-unavailable"),
-    );
+    expect(admission.put).not.toHaveBeenCalled();
+    expect(
+      readFileSync(path.join(runDir, "admission.json"), "utf-8"),
+    ).toContain("admission-observations-unavailable");
   });
+
   it("writes an unchanged eligible choice only after the awaited identity and fresh checks", async () => {
-    await run();
-    expect(state.observe).toHaveBeenCalledOnce();
-    expect(state.verify.mock.invocationCallOrder[0]).toBeLessThan(
-      state.observe.mock.invocationCallOrder[0],
+    await run(
+      new ProcessError(
+        "state put core/issues/12 failed (1); reconcile before retry",
+        { code: 1, stderr: "" },
+      ),
     );
-    expect(state.observe.mock.invocationCallOrder[0]).toBeLessThan(
-      state.put.mock.invocationCallOrder[0],
+    expect(observe).toHaveBeenCalledOnce();
+    expect(admission.verify).toHaveBeenCalledBefore(observe);
+    expect(observe).toHaveBeenCalledBefore(admission.put);
+    expect(admission.storage.mounts).toHaveBeenCalledTimes(2);
+    expect(admission.storage.mounts).toHaveBeenCalledBefore(admission.put);
+    expect(admission.storage.probe.mock.calls.flat()).toEqual(
+      admission.targets,
     );
-    expect(state.storage.mock.invocationCallOrder[0]).toBeLessThan(
-      state.put.mock.invocationCallOrder[0],
-    );
-    expect(state.put).toHaveBeenCalledWith(
-      "core/issues/12",
-      expect.objectContaining({
-        assignment: expect.objectContaining({ profileDigest: "a".repeat(64) }),
-      }),
-      { ifRevision: 1 },
-    );
+    expect(admission.put).toHaveBeenCalledOnce();
+    expect(admission.put.mock.calls[0]).toMatchObject([
+      ["state", "put", "core/issues/12", "--if-revision", "1"],
+      {
+        assignment: { profileDigest: admission.identity.binding.profileDigest },
+      },
+    ]);
   });
 });

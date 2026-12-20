@@ -55,6 +55,7 @@ function PanelBody() {
     within: regionRef,
     allowInInput: true,
   });
+
   return (
     <div ref={regionRef} className="flex flex-col gap-2">
       <Input aria-label="Panel message" />
@@ -71,6 +72,7 @@ function TemplateBody() {
     allowInOverlay: true,
     allowInInput: true,
   });
+
   return (
     <div className="flex flex-col gap-2">
       <Input aria-label="Template name" />
@@ -87,6 +89,7 @@ function FiltersBody() {
     description: "Apply filters",
     within: regionRef,
   });
+
   return (
     <div ref={regionRef} className="flex flex-col gap-2">
       <Button type="button" variant="outline">
@@ -183,6 +186,9 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  const root = document.getElementById("root");
-  if (root) hydrateRoot(root, <App />);
+  const root = document.querySelector("#root");
+
+  if (root) {
+    hydrateRoot(root, <App />);
+  }
 }

@@ -1,10 +1,13 @@
 import {
   planContributionAutomationAction,
-  planDonorNotificationAutomationAction,
   planTaskAutomationAction,
 } from "./adapters";
 
-import type { AutomationRecord, AutomationRule } from "./types";
+import type {
+  AutomationRecord,
+  AutomationRule,
+  PlannedAutomationAction,
+} from "./types";
 
 function triggerMatches(
   rule: AutomationRule,
@@ -29,7 +32,7 @@ export function evaluateAutomationRule(input: {
   record: AutomationRecord;
 }) {
   const matches =
-    input.rule.enabled !== false &&
+    input.rule.enabled &&
     triggerMatches(input.rule, input.record) &&
     input.rule.conditions.length > 0 &&
     input.rule.conditions.every((condition) =>
@@ -45,25 +48,28 @@ export function evaluateAutomationRule(input: {
 
   return {
     matches: true,
-    plannedActions: input.rule.actions.map((action) => {
-      if (action.kind === "contribution_action") {
-        return planContributionAutomationAction({
-          actionType: action.actionType,
-          contributionId: input.record.id,
-        });
-      }
+    plannedActions: input.rule.actions.flatMap(
+      (action): PlannedAutomationAction[] => {
+        if (action.kind === "contribution_action") {
+          return [
+            planContributionAutomationAction({
+              actionType: action.actionType,
+              contributionId: input.record.id,
+            }),
+          ];
+        }
 
-      if (action.kind === "send_donor_notification") {
-        return planDonorNotificationAutomationAction({
-          actionType: action.actionType,
-          contributionId: input.record.id,
-        });
-      }
+        if (action.kind === "send_donor_notification") {
+          return [];
+        }
 
-      return planTaskAutomationAction({
-        issueType: action.issueType,
-        contributionId: input.record.id,
-      });
-    }),
+        return [
+          planTaskAutomationAction({
+            issueType: action.issueType,
+            contributionId: input.record.id,
+          }),
+        ];
+      },
+    ),
   };
 }

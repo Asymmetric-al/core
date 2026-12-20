@@ -1,7 +1,10 @@
+import "../helpers/isolated-next-config";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
-import { pathToRegexp } from "next/dist/compiled/path-to-regexp";
+import { z } from "zod";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -12,17 +15,41 @@ import {
   securityHeaderRules,
 } from "../../../scripts/security/headers.mjs";
 
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
+const { pathToRegexp } = z
+  .object({
+    pathToRegexp: z.function({
+      input: [
+        z.string(),
+        z.array(z.unknown()),
+        z.object({
+          strict: z.boolean(),
+          sensitive: z.boolean(),
+          delimiter: z.string(),
+        }),
+      ],
+      output: z.instanceof(RegExp),
+    }),
+  })
+  .parse(createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"));
 
-type Rule = { source: string; headers: Array<{ key: string; value: string }> };
+const headerRules = z.array(
+  z.object({
+    source: z.string(),
+    headers: z.array(z.object({ key: z.string(), value: z.string() })),
+  }),
+);
+
+type Rule = z.infer<typeof headerRules>[number];
+
 type App = "admin" | "donor" | "missionary";
 
 const SUPABASE = "https://abcdefghijklmnop.supabase.co";
+
 const SENTRY_DSN =
   "https://0123456789abcdef@o4500000000000000.ingest.us.sentry.io/4500000000000001";
+
 const TENANT = "00000000-0000-4000-8000-000000000001";
+
 const ENV = {
   NODE_ENV: "production",
   NEXT_PUBLIC_SUPABASE_URL: SUPABASE,
@@ -92,6 +119,7 @@ const EXPECTED: Record<App, Record<string, string>> = {
 
 const DENIED =
   "camera=(), microphone=(), geolocation=(), interest-cohort=(), browsing-topics=()";
+
 const LOCATION_ON_ITS_PAGE =
   "camera=(), microphone=(), geolocation=(self), interest-cohort=(), browsing-topics=()";
 
@@ -103,25 +131,36 @@ const FIXED = {
   "x-dns-prefetch-control": "off",
 };
 
-function headersFor(rules: Rule[], pathname: string): Record<string, string> {
+function headersFor(rules: Rule[], pathname: string) {
   const sent: Record<string, string> = {};
+
   for (const rule of rules) {
     const pattern = pathToRegexp(rule.source, [], {
       strict: true,
       sensitive: false,
       delimiter: "/",
     });
-    if (!pattern.test(pathname)) continue;
-    for (const { key, value } of rule.headers) sent[key.toLowerCase()] = value;
+
+    if (!pattern.test(pathname)) {
+      continue;
+    }
+
+    for (const { key, value } of rule.headers) {
+      sent[key.toLowerCase()] = value;
+    }
   }
+
   return sent;
 }
 
 async function configs() {
   const admin = (await import("../../../apps/admin/next.config")).nextConfig;
+
   const missionary = (await import("../../../apps/missionary/next.config"))
     .default;
+
   const donor = (await import("../../../apps/donor/next.config")).default;
+
   return { admin, donor, missionary };
 }
 
@@ -130,7 +169,10 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   vi.stubEnv("VERCEL_ENV", "");
   vi.stubEnv("VERCEL_TARGET_ENV", "");
-  for (const [name, value] of Object.entries(ENV)) vi.stubEnv(name, value);
+
+  for (const [name, value] of Object.entries(ENV)) {
+    vi.stubEnv(name, value);
+  }
 });
 
 afterEach(() => {
@@ -141,11 +183,13 @@ describe("the one header list", () => {
   it("sends every policy each app has exactly as pinned, so a new host or Storage path fails here", () => {
     for (const app of ["admin", "donor", "missionary"] as const) {
       expect(contentPolicy(app, { env: ENV })).toBe(EXPECTED[app].base);
+
       for (const page of POLICY_PAGES[app]) {
         expect(contentPolicy(app, { env: ENV, page: page.path })).toBe(
           EXPECTED[app][page.path],
         );
       }
+
       expect(Object.keys(EXPECTED[app])).toEqual([
         "base",
         ...POLICY_PAGES[app].map((page) => page.path),
@@ -158,6 +202,7 @@ describe("the one header list", () => {
       images: "/storage/v1/object/public/",
       uploads: "/storage/v1/object/upload/sign/",
     });
+
     const storageSources = (app: App) =>
       [
         contentPolicy(app, { env: ENV }),
@@ -167,11 +212,13 @@ describe("the one header list", () => {
       ].flatMap((policy) =>
         policy.split("; ").flatMap((directive) => {
           const [name, ...sources] = directive.split(" ");
+
           return sources
             .filter((source) => source.includes("supabase"))
             .map((source) => `${name} ${source}`);
         }),
       );
+
     const unique = (app: App) => [...new Set(storageSources(app))];
     expect(unique("admin")).toEqual([
       `img-src ${SUPABASE}/storage/v1/object/public/`,
@@ -184,6 +231,7 @@ describe("the one header list", () => {
     expect(unique("donor")).toEqual([
       `img-src ${SUPABASE}/storage/v1/object/public/`,
     ]);
+
     for (const app of ["admin", "donor", "missionary"] as const) {
       for (const source of storageSources(app)) {
         expect(source).not.toMatch(/\*|\/rest\/|\/auth\/|\/realtime\//);
@@ -195,6 +243,7 @@ describe("the one header list", () => {
     const policy = contentPolicy("admin", {
       env: { NEXT_PUBLIC_SUPABASE_URL: "postgres://x", NODE_ENV: "production" },
     });
+
     expect(policy).toContain("img-src 'self' data: blob:;");
     expect(policy).toContain("connect-src 'self';");
   });
@@ -227,7 +276,8 @@ describe("the one header list", () => {
   });
 
   it("refuses an app it does not know and a page an app does not have", () => {
-    expect(() => securityHeaderRules("front" as App)).toThrow(/Unknown app/);
+    // @ts-expect-error AL-2728: Exercise runtime rejection of an unknown app outside the supported keys.
+    expect(() => securityHeaderRules("front")).toThrow(/Unknown app/);
     expect(() => contentPolicy("missionary", { page: "/pdf" })).toThrow(
       /No policy page/,
     );
@@ -237,8 +287,10 @@ describe("the one header list", () => {
 describe("the three apps' headers, off", () => {
   it("sends the fixed headers and the base policy as report-only on every path of every app, and no header from before", async () => {
     const all = await configs();
+
     for (const app of ["admin", "donor", "missionary"] as const) {
-      const rules = (await all[app].headers?.()) as Rule[];
+      const rules = headerRules.parse(await all[app].headers?.());
+
       for (const pathname of ["/", "/login", "/api/profile", "/x.json"]) {
         const sent = headersFor(rules, pathname);
         expect(sent).toMatchObject(FIXED);
@@ -249,15 +301,17 @@ describe("the three apps' headers, off", () => {
         expect(sent).not.toHaveProperty("content-security-policy");
         expect(sent).not.toHaveProperty("x-xss-protection");
       }
+
       expect(all[app].poweredByHeader).toBe(false);
     }
   });
 
   it("gives a policy page its hosts at every address it has, and no other path", async () => {
     const { admin, donor, missionary } = await configs();
-    const adminRules = (await admin.headers?.()) as Rule[];
-    const donorRules = (await donor.headers?.()) as Rule[];
-    const missionaryRules = (await missionary.headers?.()) as Rule[];
+    const adminRules = headerRules.parse(await admin.headers?.());
+    const donorRules = headerRules.parse(await donor.headers?.());
+    const missionaryRules = headerRules.parse(await missionary.headers?.());
+
     const policy = (rules: Rule[], pathname: string) =>
       headersFor(rules, pathname)["content-security-policy-report-only"];
 
@@ -269,6 +323,7 @@ describe("the three apps' headers, off", () => {
     ]) {
       expect(policy(adminRules, pathname)).toBe(EXPECTED.admin["/pdf"]);
     }
+
     for (const pathname of [
       "/mobilize/locations",
       `/${TENANT}/mobilize/locations`,
@@ -279,6 +334,7 @@ describe("the three apps' headers, off", () => {
         EXPECTED.admin["/mobilize/locations"],
       );
     }
+
     for (const pathname of [
       "/pdfs",
       `/${TENANT}/pdf-templates`,
@@ -288,9 +344,11 @@ describe("the three apps' headers, off", () => {
     ]) {
       expect(policy(adminRules, pathname)).toBe(EXPECTED.admin.base);
     }
+
     for (const pathname of ["/checkout", "/checkout/x"]) {
       expect(policy(donorRules, pathname)).toBe(EXPECTED.donor["/checkout"]);
     }
+
     for (const pathname of [
       "/checkouts",
       "/workers/checkout",
@@ -298,6 +356,7 @@ describe("the three apps' headers, off", () => {
     ]) {
       expect(policy(donorRules, pathname)).toBe(EXPECTED.donor.base);
     }
+
     for (const pathname of ["/pdf", "/checkout", "/mobilize/locations"]) {
       expect(policy(missionaryRules, pathname)).toBe(EXPECTED.missionary.base);
     }
@@ -308,14 +367,21 @@ describe("the three apps' headers, off", () => {
     "/api/admin/workers/assignment-123/invite",
   ])("keeps no-referrer on the invitation API at %s", async (pathname) => {
     const { admin } = await configs();
-    const headers = headersFor((await admin.headers?.()) as Rule[], pathname);
+
+    const headers = headersFor(
+      headerRules.parse(await admin.headers?.()),
+      pathname,
+    );
+
     expect(headers["referrer-policy"]).toBe("no-referrer");
   });
 
   it("keeps the protected links' referrer and cache rules after the list, so they still win there", async () => {
     const all = await configs();
+
     for (const app of ["admin", "missionary"] as const) {
-      const rules = (await all[app].headers?.()) as Rule[];
+      const rules = headerRules.parse(await all[app].headers?.());
+
       for (const pathname of ["/invite", "/invite/abc", "/auth/link/abc"]) {
         const sent = headersFor(rules, pathname);
         expect(sent["referrer-policy"]).toBe("no-referrer");
@@ -325,10 +391,12 @@ describe("the three apps' headers, off", () => {
         expect(sent["x-frame-options"]).toBe("DENY");
       }
     }
+
     const donorSent = headersFor(
-      (await all.donor.headers?.()) as Rule[],
+      headerRules.parse(await all.donor.headers?.()),
       "/auth/link/abc",
     );
+
     expect(donorSent["referrer-policy"]).toBe("no-referrer");
     expect(donorSent["x-frame-options"]).toBe("DENY");
   });
@@ -343,27 +411,31 @@ describe("the three apps' headers, on", () => {
 
   it("names each app's own report route under its base path by report-uri alone, and the front leaves the dashboards' paths to them", async () => {
     const { admin, donor, missionary } = await configs();
+
     for (const [config, prefix] of [
       [admin, "/admin"],
       [missionary, "/missionary"],
     ] as const) {
-      const sent = headersFor((await config.headers?.()) as Rule[], "/");
+      const sent = headersFor(headerRules.parse(await config.headers?.()), "/");
       expect(sent).not.toHaveProperty("reporting-endpoints");
       expect(sent["content-security-policy-report-only"]?.split("; ")).toEqual(
         expect.arrayContaining([`report-uri ${prefix}${POLICY_REPORT_PATH}`]),
       );
     }
-    const donorRules = (await donor.headers?.()) as Rule[];
+
+    const donorRules = headerRules.parse(await donor.headers?.());
     const donorSent = headersFor(donorRules, "/");
     expect(donorSent).not.toHaveProperty("reporting-endpoints");
     expect(
       donorSent["content-security-policy-report-only"]?.split("; "),
     ).toEqual(expect.arrayContaining([`report-uri ${POLICY_REPORT_PATH}`]));
+
     for (const pathname of ["/admin", "/admin/x", "/missionary/feed"]) {
       expect(headersFor(donorRules, pathname)).not.toHaveProperty(
         "content-security-policy-report-only",
       );
     }
+
     expect(
       headersFor(donorRules, "/checkout")[
         "content-security-policy-report-only"
@@ -376,7 +448,10 @@ describe.each(["off", "on"] as const)(
   "the browser's permissions, routing %s (AL-2671 N6 part 3b, fix round)",
   (mode) => {
     beforeEach(() => {
-      if (mode === "off") return;
+      if (mode === "off") {
+        return;
+      }
+
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://admin.example.test");
       vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://missionary.example.test");
@@ -384,8 +459,10 @@ describe.each(["off", "on"] as const)(
 
     it("keeps the donor's opt-out from interest cohorts on all three apps, and denies camera, microphone and location", async () => {
       const all = await configs();
+
       for (const app of ["admin", "donor", "missionary"] as const) {
-        const rules = (await all[app].headers?.()) as Rule[];
+        const rules = headerRules.parse(await all[app].headers?.());
+
         for (const pathname of [
           "/",
           "/checkout",
@@ -404,7 +481,8 @@ describe.each(["off", "on"] as const)(
 
     it("lets the staff Locations map ask for the location on that page only, for its own origin", async () => {
       const { admin, donor, missionary } = await configs();
-      const adminRules = (await admin.headers?.()) as Rule[];
+      const adminRules = headerRules.parse(await admin.headers?.());
+
       for (const pathname of [
         "/mobilize/locations",
         "/mobilize/locations/x",
@@ -417,6 +495,7 @@ describe.each(["off", "on"] as const)(
           pathname,
         ).toBe(LOCATION_ON_ITS_PAGE);
       }
+
       for (const pathname of [
         "/mobilize/locationsx",
         `/${TENANT}/mobilize`,
@@ -428,10 +507,11 @@ describe.each(["off", "on"] as const)(
           pathname,
         ).toBe(DENIED);
       }
+
       for (const config of [donor, missionary]) {
         expect(
           headersFor(
-            (await config.headers?.()) as Rule[],
+            headerRules.parse(await config.headers?.()),
             "/mobilize/locations",
           )["permissions-policy"],
         ).toBe(DENIED);
@@ -439,7 +519,10 @@ describe.each(["off", "on"] as const)(
     });
 
     it("sends the donor app exactly these headers on a page and on checkout, and no X-XSS-Protection", async () => {
-      const rules = (await (await configs()).donor.headers?.()) as Rule[];
+      const rules = headerRules.parse(
+        await (await configs()).donor.headers?.(),
+      );
+
       const page = {
         "content-security-policy-report-only": [
           "default-src 'self'",
@@ -462,6 +545,7 @@ describe.each(["off", "on"] as const)(
         "x-frame-options": "DENY",
         "x-dns-prefetch-control": "off",
       };
+
       expect(headersFor(rules, "/")).toEqual(page);
       expect(headersFor(rules, "/about")).toEqual(page);
       expect(headersFor(rules, "/checkout")).toEqual({
@@ -488,9 +572,16 @@ describe.each(["off", "on"] as const)(
 
 describe("what the list replaced", () => {
   it("rebuilds an app when the list changes", () => {
-    const turbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
-    ) as { tasks: { build: { inputs: string[] } } };
+    const turbo = z
+      .object({
+        tasks: z.object({ build: z.object({ inputs: z.array(z.string()) }) }),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(process.cwd(), "turbo.json"), "utf-8"),
+        ),
+      );
+
     expect(turbo.tasks.build.inputs).toContain(
       "$TURBO_ROOT$/scripts/security/headers.mjs",
     );
@@ -500,8 +591,9 @@ describe("what the list replaced", () => {
     for (const app of ["admin", "donor", "missionary"]) {
       const layout = readFileSync(
         path.join(process.cwd(), `apps/${app}/app/layout.tsx`),
-        "utf8",
+        "utf-8",
       );
+
       expect(layout).not.toMatch(/rel="(?:preconnect|dns-prefetch)"/);
       expect(layout).not.toContain("getSupabasePublicConfig");
     }

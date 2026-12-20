@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildFixtureContestInput,
@@ -11,8 +12,10 @@ import {
   recordRemediationCycle,
   sealCandidateSubmission,
   validateRendererQualificationCharterInput,
-  type FrozenRendererQualificationCharter,
-  type RecordRemediationCycleInput,
+} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type {
+  FrozenRendererQualificationCharter,
+  RecordRemediationCycleInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 type IdempotentRemediationInput = RecordRemediationCycleInput & {
@@ -69,10 +72,16 @@ describe("renderer qualification remediation contract", () => {
       RendererCharterValidationError,
     );
 
-    const exception = structuredClone(buildFixtureContestInput());
-    Object.assign(exception.remediation_policy, {
-      permitted_change_exceptions: ["manual edit for H07"],
-    });
+    const fixture = structuredClone(buildFixtureContestInput());
+
+    const exception = {
+      ...fixture,
+      remediation_policy: {
+        ...fixture.remediation_policy,
+        permitted_change_exceptions: ["manual edit for H07"],
+      },
+    };
+
     expect(
       validateRendererQualificationCharterInput(exception).map(
         (issue) => issue.code,
@@ -85,10 +94,11 @@ describe("renderer qualification remediation contract", () => {
 
   it("rejects blank remediation change descriptions before metering", async () => {
     const charter = frozenCharter();
+
     for (const [index, changes] of [
       ["   "],
       ["real fix", "\t\n"],
-      ["real fix", null as unknown as string],
+      ["real fix", null],
     ].entries()) {
       const store = new InMemoryRendererQualificationStore();
       await sealSubmission(charter, store, 0, "2026-07-22T13:00:00.000Z");
@@ -100,12 +110,13 @@ describe("renderer qualification remediation contract", () => {
           actor: "operator-prince",
           operation_key: `blank-change-cycle-${index}`,
           hours_spent: 1,
+          // @ts-expect-error A null entry is not a remediation description.
           changes,
           affected_case_ids: ["O01"],
           store,
         }),
       ).rejects.toMatchObject({ code: "remediation_incomplete" });
-      expect(await store.listRemediationCycles()).toHaveLength(0);
+      await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
     }
   });
 
@@ -126,6 +137,7 @@ describe("renderer qualification remediation contract", () => {
       generateId: () => "cycle-record-1",
       store,
     };
+
     const first = await recordCycle(request);
     await sealSubmission(charter, store, 1, "2026-07-22T15:00:00.000Z");
 
@@ -136,7 +148,7 @@ describe("renderer qualification remediation contract", () => {
     });
 
     expect(replay).toEqual(first);
-    expect(await store.listRemediationCycles()).toEqual([first]);
+    await expect(store.listRemediationCycles()).resolves.toEqual([first]);
   });
 
   it("rejects reuse of an operation key for different remediation evidence", async () => {
@@ -154,6 +166,7 @@ describe("renderer qualification remediation contract", () => {
       affected_case_ids: ["O16"],
       store,
     } satisfies IdempotentRemediationInput;
+
     await recordCycle(first);
 
     await expect(
@@ -162,7 +175,7 @@ describe("renderer qualification remediation contract", () => {
         changes: ["change bidirectional ordering instead"],
       }),
     ).rejects.toMatchObject({ code: "evidence_append_conflict" });
-    expect(await store.listRemediationCycles()).toHaveLength(1);
+    await expect(store.listRemediationCycles()).resolves.toHaveLength(1);
   });
 
   it("rejects non-string remediation operation keys at the runtime seam", async () => {
@@ -173,7 +186,7 @@ describe("renderer qualification remediation contract", () => {
       null,
       7,
       true,
-      new String("boxed-key"),
+      z.instanceof(String).parse(new Object("boxed-key")),
     ]) {
       const store = new InMemoryRendererQualificationStore();
       await sealSubmission(charter, store, 0, "2026-07-22T13:00:00.000Z");
@@ -183,14 +196,15 @@ describe("renderer qualification remediation contract", () => {
           charter,
           candidate_id: "P18-R-P",
           actor: "operator-prince",
-          operation_key: operationKey as string,
+          // @ts-expect-error Operation keys must be primitive strings, including on retries.
+          operation_key: operationKey,
           hours_spent: 1,
           changes: ["repair pagination"],
           affected_case_ids: ["O04"],
           store,
         }),
       ).rejects.toMatchObject({ code: "remediation_incomplete" });
-      expect(await store.listRemediationCycles()).toHaveLength(0);
+      await expect(store.listRemediationCycles()).resolves.toHaveLength(0);
     }
   });
 
@@ -210,13 +224,14 @@ describe("renderer qualification remediation contract", () => {
       now: () => new Date("2026-07-22T14:00:00.000Z"),
       store,
     } satisfies IdempotentRemediationInput;
+
     const [first, second] = await Promise.all([
       recordCycle({ ...request, generateId: () => "concurrent-cycle-a" }),
       recordCycle({ ...request, generateId: () => "concurrent-cycle-b" }),
     ]);
 
     expect(second).toEqual(first);
-    expect(await store.listRemediationCycles()).toEqual([first]);
+    await expect(store.listRemediationCycles()).resolves.toEqual([first]);
   });
 
   it("orders each cycle after its prerequisite submission and each rerun seal after its cycle", async () => {
@@ -265,6 +280,6 @@ describe("renderer qualification remediation contract", () => {
     await expect(
       sealSubmission(charter, earlySealStore, 1, "2026-07-22T14:00:00.000Z"),
     ).rejects.toMatchObject({ code: "submission_invalid" });
-    expect(await earlySealStore.listSubmissions()).toHaveLength(1);
+    await expect(earlySealStore.listSubmissions()).resolves.toHaveLength(1);
   });
 });

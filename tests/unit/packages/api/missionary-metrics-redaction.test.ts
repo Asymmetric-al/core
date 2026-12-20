@@ -32,6 +32,7 @@ describe("missionary metrics gift redaction", () => {
         },
       ],
     );
+
     expect(rows.map((row) => row.donor_id)).toEqual(["named", null, null]);
   });
 

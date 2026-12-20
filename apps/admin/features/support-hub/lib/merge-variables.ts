@@ -36,6 +36,50 @@ export const SUPPORTED_MERGE_VARIABLES = [
 
 const TOKEN_PATTERN = /\{\{\s*([\w.]+)\s*\}\}/g;
 
+type MergeGroup = Readonly<Record<string, string | null | undefined>>;
+
+function mergeGroup(
+  context: MergeVariableContext,
+  name: string,
+): MergeGroup | null | undefined {
+  switch (name) {
+    case "donor": {
+      return context.donor;
+    }
+
+    case "conversation": {
+      return context.conversation;
+    }
+
+    case "agent": {
+      return context.agent;
+    }
+
+    default: {
+      return undefined;
+    }
+  }
+}
+
+function resolvePath(
+  context: MergeVariableContext,
+  path: string,
+): string | null | undefined {
+  const [group, field, ...rest] = path.split(".");
+  const values = mergeGroup(context, group ?? "");
+
+  if (
+    !values ||
+    field === undefined ||
+    rest.length > 0 ||
+    !Object.hasOwn(values, field)
+  ) {
+    return undefined;
+  }
+
+  return values[field];
+}
+
 /**
  * Replace every `{{path.field}}` token in `template` with the value found at
  * `context[path][field]`. Unknown paths are preserved so the agent can fix
@@ -45,12 +89,22 @@ export function applyMergeVariables(
   template: string,
   context: MergeVariableContext,
 ): string {
-  if (!template || template.length === 0) return template;
-  return template.replace(TOKEN_PATTERN, (match, path: string) => {
+  if (!template || template.length === 0) {
+    return template;
+  }
+
+  return template.replaceAll(TOKEN_PATTERN, (match, path: string) => {
     const value = resolvePath(context, path);
-    if (value === undefined) return match;
-    if (value === null) return "";
-    return String(value);
+
+    if (value === undefined) {
+      return match;
+    }
+
+    if (value === null) {
+      return "";
+    }
+
+    return value;
   });
 }
 
@@ -81,23 +135,4 @@ export function buildMergeVariableContext(
         }
       : null,
   };
-}
-
-function resolvePath(
-  context: MergeVariableContext,
-  path: string,
-): string | null | undefined {
-  const segments = path.split(".");
-  let current: unknown = context;
-  for (const segment of segments) {
-    if (current === null || current === undefined) return undefined;
-    if (typeof current !== "object") return undefined;
-    current = (current as Record<string, unknown>)[segment];
-  }
-  if (current === undefined) return undefined;
-  if (current === null) return null;
-  if (typeof current === "string" || typeof current === "number") {
-    return String(current);
-  }
-  return undefined;
 }

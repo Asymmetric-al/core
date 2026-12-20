@@ -11,6 +11,7 @@ test.describe("Donor giving history (live query)", () => {
     expect(ok, `donor demo session failed with status ${status}`).toBeTruthy();
     const year = new Date().getFullYear();
     const recipient = "พันธกิจน้ำสะอาดเพื่อครอบครัว Community Water";
+
     const gift = {
       id: "long-name",
       date: `${year}-03-02T10:00:00`,
@@ -30,6 +31,7 @@ test.describe("Donor giving history (live query)", () => {
       },
       statementYear: year,
     };
+
     await page.route("**/api/donor/portal", (route) =>
       route.fulfill({
         json: {
@@ -72,10 +74,14 @@ test.describe("Donor giving history (live query)", () => {
     await expect(
       card.getByText("$12.00 refunded", { exact: true }),
     ).toBeVisible();
+    await expect(card.getByText("$68.00 net", { exact: true })).toBeVisible();
+
     const reversed = page.getByRole("article", {
       name: "Gift to Reversed gift",
     });
+
     await expect(reversed.getByText("Reversed", { exact: true })).toBeVisible();
+    await expect(reversed.getByText("No receipt due")).toBeVisible();
     await expect(
       reversed.getByText("$80.00 reversed", { exact: true }),
     ).toBeVisible();
@@ -91,7 +97,11 @@ test.describe("Donor giving history (live query)", () => {
         .getByRole("table", { name: `Paid gifts by month in ${year}` })
         .getByRole("row", { name: "March $68.00" }),
     ).toBeVisible();
-    const receipt = card.getByRole("button", { name: /Download receipt/ });
+
+    const receipt = card.getByRole("button", {
+      name: /^Download net receipt for .*, \$68\.00$/,
+    });
+
     await receipt.focus();
     await expect(receipt).toBeFocused();
     expect(
@@ -114,9 +124,10 @@ test.describe("Donor giving history (live query)", () => {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
     });
-    await page.waitForSelector(
-      '[data-testid="giving-history-live"], [data-testid="giving-history-unlinked"]',
-      { timeout: 90_000 },
-    );
+    await expect(
+      page.locator(
+        '[data-testid="giving-history-live"], [data-testid="giving-history-unlinked"]',
+      ),
+    ).toBeVisible({ timeout: 90_000 });
   });
 });

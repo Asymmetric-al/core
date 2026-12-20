@@ -1,29 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { describe, expect, it } from "vitest";
 
 import { loadEveApprovalBudgetAdminView } from "../../../../packages/api/src/eve/approval-budget/store";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+function budgetClient(rows: Record<string, readonly object[]> = {}) {
+  const queries = new Map<string, URLSearchParams>();
 
-const emptyResult = { data: [], error: null };
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.replace("/rest/v1/", "");
+    queries.set(table, searchParams);
 
-function createQuery(
-  resultValue: { data: unknown[]; error: null } = emptyResult,
-) {
-  const result = Promise.resolve(resultValue);
-  const query = {
-    eq: vi.fn(),
-    gt: vi.fn(),
-    limit: vi.fn(),
-    order: vi.fn(),
-    select: vi.fn(),
-    then: result.then.bind(result),
-  };
-  query.eq.mockReturnValue(query);
-  query.gt.mockReturnValue(query);
-  query.limit.mockReturnValue(query);
-  query.order.mockReturnValue(query);
-  query.select.mockReturnValue(query);
-  return query;
+    return Response.json(rows[table] ?? []);
+  });
+
+  return { client, queries };
 }
 
 describe("Eve approval and budget store", () => {
@@ -45,68 +39,57 @@ describe("Eve approval and budget store", () => {
       ],
       error: null,
     };
-    const supabaseAdmin = {
-      from: vi.fn((table: string) => {
-        if (table === "eve_action_policy_catalog") {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                order: vi.fn().mockResolvedValue(catalogResult),
-              }),
-            }),
-          };
-        }
-        if (
-          table === "eve_approval_policies" ||
-          table === "eve_operational_budgets"
-        ) {
-          return {
-            select: vi.fn().mockReturnValue({
-              order: vi.fn().mockResolvedValue(emptyResult),
-            }),
-          };
-        }
-        if (table === "eve_budget_usage_windows") {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                order: vi.fn().mockResolvedValue(emptyResult),
-              }),
-            }),
-          };
-        }
-        if (table === "eve_budget_emergency_overrides") {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                gt: vi.fn().mockResolvedValue(emptyResult),
-              }),
-            }),
-          };
-        }
-        if (
-          table === "eve_action_approvals" ||
-          table === "eve_policy_decisions"
-        ) {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                order: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockResolvedValue(emptyResult),
-                }),
-              }),
-            }),
-          };
-        }
-        throw new Error(`Unexpected table: ${table}`);
-      }),
-    } as unknown as AdminSupabaseClient;
+
+    const { client: supabaseAdmin, queries } = budgetClient({
+      eve_action_policy_catalog: catalogResult.data,
+    });
 
     const view = await loadEveApprovalBudgetAdminView({
       supabaseAdmin,
       tenantId: "11111111-1111-4111-8111-111111111111",
     });
 
+    expect(
+      [...queries.keys()].sort((left, right) => left.localeCompare(right)),
+    ).toEqual([
+      "eve_action_approvals",
+      "eve_action_policy_catalog",
+      "eve_approval_policies",
+      "eve_budget_emergency_overrides",
+      "eve_budget_usage_windows",
+      "eve_operational_budgets",
+      "eve_policy_decisions",
+    ]);
+
+    for (const query of queries.values()) {
+      expect(query.has("select")).toBe(true);
+    }
+
+    expect(queries.get("eve_action_policy_catalog")?.get("is_active")).toBe(
+      "eq.true",
+    );
+
+    for (const table of [
+      "eve_action_policy_catalog",
+      "eve_approval_policies",
+      "eve_operational_budgets",
+      "eve_budget_usage_windows",
+      "eve_action_approvals",
+      "eve_policy_decisions",
+    ]) {
+      expect(queries.get(table)?.has("order")).toBe(true);
+    }
+
+    for (const table of ["eve_action_approvals", "eve_policy_decisions"]) {
+      expect(queries.get(table)?.get("limit")).toBe("50");
+      expect(queries.get(table)?.get("tenant_id")).toBe(
+        "eq.11111111-1111-4111-8111-111111111111",
+      );
+    }
+
+    expect(
+      queries.get("eve_budget_emergency_overrides")?.get("expires_at"),
+    ).toMatch(/^gt\./);
     expect(view.catalog).toEqual([
       expect.objectContaining({
         actionId: "engineering.monitor.collect",
@@ -116,32 +99,26 @@ describe("Eve approval and budget store", () => {
   });
 
   it("loads tenant-owned budget usage and overrides only", async () => {
-    const queries = new Map<string, ReturnType<typeof createQuery>>();
-    const client = {
-      from: vi.fn((table: string) => {
-        const query = createQuery();
-        queries.set(table, query);
-        return query;
-      }),
-    } as unknown as AdminSupabaseClient;
-
+    const { client, queries } = budgetClient();
     await loadEveApprovalBudgetAdminView({
       supabaseAdmin: client,
       tenantId: "00000000-0000-4000-8000-000000000001",
     });
 
-    expect(queries.get("eve_budget_usage_windows")?.eq).toHaveBeenCalledWith(
-      "tenant_id",
-      "00000000-0000-4000-8000-000000000001",
-    );
-    expect(
-      queries.get("eve_budget_emergency_overrides")?.eq,
-    ).toHaveBeenCalledWith("tenant_id", "00000000-0000-4000-8000-000000000001");
+    for (const table of [
+      "eve_budget_usage_windows",
+      "eve_budget_emergency_overrides",
+    ]) {
+      expect(queries.get(table)?.get("tenant_id")).toBe(
+        "eq.00000000-0000-4000-8000-000000000001",
+      );
+    }
   });
 
   it("names each active emergency override on its budget, so a read can show a grant that was asked for (R1)", async () => {
     const budgetId = "22222222-2222-4222-8222-222222222222";
-    const rows: Record<string, unknown[]> = {
+
+    const rows = {
       eve_operational_budgets: [
         {
           id: budgetId,
@@ -173,11 +150,8 @@ describe("Eve approval and budget store", () => {
         },
       ],
     };
-    const client = {
-      from: vi.fn((table: string) =>
-        createQuery({ data: rows[table] ?? [], error: null }),
-      ),
-    } as unknown as AdminSupabaseClient;
+
+    const { client } = budgetClient(rows);
 
     const view = await loadEveApprovalBudgetAdminView({
       supabaseAdmin: client,
@@ -212,13 +186,10 @@ describe("Eve approval and budget store", () => {
       ],
       error: null,
     };
-    const client = {
-      from: vi.fn((table: string) =>
-        createQuery(
-          table === "eve_policy_decisions" ? decisionResult : emptyResult,
-        ),
-      ),
-    } as unknown as AdminSupabaseClient;
+
+    const { client } = budgetClient({
+      eve_policy_decisions: decisionResult.data,
+    });
 
     const view = await loadEveApprovalBudgetAdminView({
       supabaseAdmin: client,

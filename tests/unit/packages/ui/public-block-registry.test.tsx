@@ -1,15 +1,17 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { isObjectValue } from "../../../../packages/ui/lib/guards";
 
 import {
   PUBLIC_BLOCK_TYPES,
   isPublicBlockType,
   publicBlockRegistry,
   renderPublicBlocks,
-  type PublicBlockSurface,
 } from "../../../../packages/ui/components/public/blocks";
+import type { PublicBlockSurface } from "../../../../packages/ui/components/public/blocks";
 
 afterEach(cleanup);
 
@@ -24,13 +26,15 @@ const surface: PublicBlockSurface = {
       {label}
     </a>
   ),
-  renderMedia: ({ media, slot }) =>
-    media && typeof media === "object" ? (
-      <img
-        alt={String((media as { alt?: unknown }).alt ?? "")}
-        data-slot={slot}
-      />
-    ) : null,
+  renderMedia: ({ media, slot }) => {
+    if (!isObjectValue(media)) {
+      return null;
+    }
+
+    const alt = "alt" in media ? media.alt : undefined;
+
+    return <img alt={z.coerce.string().parse(alt ?? "")} data-slot={slot} />;
+  },
 };
 
 function richText(text: string) {
@@ -111,7 +115,7 @@ describe("public block registry", () => {
     expect(new Set(PUBLIC_BLOCK_TYPES).size).toBe(PUBLIC_BLOCK_TYPES.length);
   });
 
-  it.each(Object.keys(EXAMPLE_BLOCKS) as Array<keyof typeof EXAMPLE_BLOCKS>)(
+  it.each(Object.values(EXAMPLE_BLOCKS).map((block) => block.blockType))(
     "renders a %s block through the registry",
     (type) => {
       render(
@@ -158,6 +162,7 @@ describe("public block registry", () => {
               ...surface,
               renderMedia: ({ releaseImage, slot }) => {
                 slots.push([slot, releaseImage]);
+
                 return null;
               },
             },
@@ -284,15 +289,20 @@ describe("stored links", () => {
       ],
       { keyPrefix: "links", surface },
     );
+
     render(<div>{rendered}</div>);
+
     const links = screen
       .queryAllByRole("link")
       .map((link) => link.getAttribute("href"));
+
     cleanup();
+
     return links;
   }
 
   it.each([
+    // oxlint-disable-next-line no-script-url -- AL-2728: Both public block actions must drop the literal script URL.
     ["a javascript: URL", "javascript:alert(1)"],
     ["a javascript: URL with spacing and case", "  JavaScript:alert(1)"],
     ["a protocol-relative URL", "//evil.example/give"],

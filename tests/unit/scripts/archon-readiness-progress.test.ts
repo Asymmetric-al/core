@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { evaluateReadiness } from "../../../scripts/archon-factory/pack/.shared/readiness.mjs";
 import {
@@ -12,6 +13,7 @@ const OLD = "2".repeat(40);
 const BEFORE = "acceptance-before";
 const AFTER = "acceptance-corrected";
 const POLICY = `sha256:${"c".repeat(64)}`;
+
 const thread = {
   id: "PRRT_1",
   isResolved: false,
@@ -92,7 +94,10 @@ describe("acceptance repair progress is independent of source-head progress (F1)
       },
       head: HEAD,
     });
-    expect(plan.blocked?.code).toBe("acceptance-revision-unavailable");
+
+    expect(plan.blocked).toMatchObject({
+      code: "acceptance-revision-unavailable",
+    });
     expect(plan.actions).toBeUndefined();
   });
 
@@ -120,7 +125,10 @@ describe("acceptance repair progress is independent of source-head progress (F1)
       head: HEAD,
       acceptanceRevision: BEFORE,
     });
-    expect(plan.actions[0].record).toMatchObject({
+
+    expect(
+      z.array(z.object({ record: z.unknown() })).parse(plan.actions)[0]?.record,
+    ).toMatchObject({
       head: HEAD,
       acceptanceRevision: BEFORE,
       status: "fix-pending",
@@ -129,22 +137,38 @@ describe("acceptance repair progress is independent of source-head progress (F1)
 
   it("resolves a corrected acceptance-only thread on the same head after both new reviews and final PASS", () => {
     const input = ready();
+
     const closures = threadsToResolve({
       threads: input.threads,
       dispositions: input.dispositions,
       head: HEAD,
       workItem: input.workItem,
     });
+
     expect(closures).toHaveLength(1);
     expect(closures[0]).toMatchObject({ id: "PRRT_1", fixed: true });
     expect(closures[0].body).toContain(AFTER);
-    const resolved = markResolved(input.dispositions, {
-      resolved: [thread.id],
-      fixed: [thread.id],
-      head: HEAD,
-      acceptanceRevision: AFTER,
-      at: "2026-11-12T10:00:00Z",
-    });
+
+    const resolved = z
+      .looseObject({
+        PRRT_1: z.looseObject({
+          action: z.string(),
+          head: z.string(),
+          acceptanceRevision: z.string(),
+          lastComment: z.string(),
+          status: z.string(),
+        }),
+      })
+      .parse(
+        markResolved(input.dispositions, {
+          resolved: [thread.id],
+          fixed: [thread.id],
+          head: HEAD,
+          acceptanceRevision: AFTER,
+          at: "2026-11-12T10:00:00Z",
+        }),
+      );
+
     expect(resolved.PRRT_1).toMatchObject({
       acceptanceRevision: BEFORE,
       fixedAcceptanceRevision: AFTER,
@@ -184,25 +208,45 @@ describe("acceptance repair progress is independent of source-head progress (F1)
     "pending-correction",
   ])("does not settle acceptance with %s evidence", (scenario) => {
     const input = ready();
-    if (scenario === "same-revision")
+
+    if (scenario === "same-revision") {
       input.dispositions.PRRT_1.acceptanceRevision = AFTER;
-    if (scenario === "missing-original")
+    }
+
+    if (scenario === "missing-original") {
       input.dispositions.PRRT_1.acceptanceRevision = "";
-    if (scenario === "missing-current") input.workItem.acceptance.revision = "";
-    if (scenario === "stale-micaiah")
+    }
+
+    if (scenario === "missing-current") {
+      input.workItem.acceptance.revision = "";
+    }
+
+    if (scenario === "stale-micaiah") {
       input.workItem.reviews.micaiah.acceptance = BEFORE;
-    if (scenario === "stale-luke")
+    }
+
+    if (scenario === "stale-luke") {
       input.workItem.reviews.luke.acceptance = BEFORE;
-    if (scenario === "wrong-review-head")
+    }
+
+    if (scenario === "wrong-review-head") {
       input.workItem.reviews.luke.candidate = OLD;
-    if (scenario === "incomplete-final")
+    }
+
+    if (scenario === "incomplete-final") {
       input.workItem.final.taskStatus = "BLOCKED";
-    if (scenario === "stale-final")
+    }
+
+    if (scenario === "stale-final") {
       input.workItem.final.acceptanceRevision = BEFORE;
-    if (scenario === "pending-correction")
+    }
+
+    if (scenario === "pending-correction") {
       Object.assign(input.workItem.brief, {
         repair: { acceptance: ["still pending"], implementation: [] },
       });
+    }
+
     expect(
       threadsToResolve({
         threads: input.threads,
@@ -235,7 +279,11 @@ describe("acceptance repair progress is independent of source-head progress (F1)
       ).toEqual([]);
       const decision = evaluateReadiness(input);
       expect(decision.verdict).toBe("REPAIR");
-      expect(decision.repair.implementation).toHaveLength(1);
+      expect(
+        z
+          .object({ implementation: z.array(z.unknown()) })
+          .parse(decision.repair).implementation,
+      ).toHaveLength(1);
     },
   );
 });

@@ -1,9 +1,9 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -13,11 +13,11 @@ const CURRENCY_COLUMNS =
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06 controls: what anon keeps, under the role",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let as: ReturnType<typeof asRole>;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       as = asRole(db, {});
@@ -34,6 +34,7 @@ describe.skipIf(!ADMIN_URL)(
         {},
         `select ${CURRENCY_COLUMNS} from public.currency_metadata where code = 'usd'`,
       );
+
       expect(read.code, read.message).toBeNull();
       expect(read.rows).toEqual([
         expect.objectContaining({ code: "usd", exponent: 2 }),

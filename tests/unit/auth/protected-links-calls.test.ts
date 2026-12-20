@@ -1,22 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const admin = vi.hoisted(() => ({
-  calls: [] as Array<[string, Record<string, unknown>]>,
-  answer: null as unknown,
-  error: null as unknown,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: async (name: string, args: Record<string, unknown>) => {
-        admin.calls.push([name, args]);
-        return { data: admin.answer, error: admin.error };
-      },
-    },
-  }),
-}));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   admitLinkRecipient,
   confirmProtectedLanding,
@@ -40,16 +30,85 @@ import {
   takeLinkIssuanceLease,
 } from "../../../packages/api/src/identity/protected-links";
 
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://links.example.test");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "links-fixture");
+});
+
+interface RpcFixture {
+  calls: [string, unknown][];
+  answer: object | string | number | boolean | null;
+  error: { message: string } | null;
+}
+
+const admin: RpcFixture = { calls: [], answer: null, error: null };
+const unexpected: string[] = [];
+
+const procedures = new Set([
+  "redeem_protected_link",
+  "seal_protected_landing",
+  "read_protected_landing",
+  "open_protected_landing",
+  "confirm_protected_landing",
+  "consume_protected_landing",
+  "sole_recovery_membership",
+  "protected_link_origin",
+  "take_link_issuance_lease",
+  "release_link_issuance_lease",
+  "press_protected_link",
+  "stash_protected_landing_session",
+  "admit_membership_link_recipient",
+  "admit_site_link_recipient",
+  "admit_invitation_link_recipient",
+  "extend_link_issuance_lease",
+  "issue_invitation_link",
+  "issue_address_change",
+  "login_link_epoch",
+  "record_address_change",
+  "finish_address_change",
+]);
+
+async function transport(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+  if (
+    request.method !== "POST" ||
+    !procedures.has(name) ||
+    request.url !== `https://links.example.test/rest/v1/rpc/${name}` ||
+    request.headers.get("apikey") !== "links-fixture" ||
+    request.headers.get("authorization") !== "Bearer links-fixture"
+  ) {
+    unexpected.push(`${request.method} ${request.url}`);
+    throw new Error("Unexpected protected link request");
+  }
+
+  const args: unknown = await request.json();
+  admin.calls.push([name, args]);
+
+  return admin.error
+    ? Response.json(admin.error, { status: 400 })
+    : Response.json(admin.answer);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
+});
+
 const SELECTOR = "s".repeat(43);
 const LANDING = Buffer.alloc(32, 7);
 const FRESH = Buffer.alloc(32, 9);
 const hex = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
+
 const KEY = {
   selector: SELECTOR,
   surface: "staff" as const,
   landingDigest: LANDING,
   nameGeneration: 7,
 };
+
 const LANDING_ARGS = {
   p_selector: SELECTOR,
   p_surface: "staff",
@@ -58,6 +117,7 @@ const LANDING_ARGS = {
 };
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
   admin.calls = [];
   admin.answer = null;
   admin.error = null;
@@ -148,7 +208,7 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       sealed.status === "sealed" && sealed.sealed.equals(Buffer.from("sealed")),
     ).toBe(true);
     admin.answer = { status: "open", recipient_user_id: "user-1" };
-    expect(await openProtectedLanding(KEY, "recovery")).toEqual({
+    await expect(openProtectedLanding(KEY, "recovery")).resolves.toEqual({
       status: "open",
       recipientUserId: "user-1",
     });
@@ -157,18 +217,22 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       ProtectedLinksUnavailableError,
     );
     admin.answer = { status: "opened" };
-    expect(await confirmProtectedLanding(KEY, "recovery", "user-1")).toBe(true);
+    await expect(
+      confirmProtectedLanding(KEY, "recovery", "user-1"),
+    ).resolves.toBe(true);
     admin.answer = { status: "refused" };
-    expect(await confirmProtectedLanding(KEY, "recovery", "user-1")).toBe(
-      false,
-    );
+    await expect(
+      confirmProtectedLanding(KEY, "recovery", "user-1"),
+    ).resolves.toBe(false);
   });
 
   it("reads the sole recovery assignment of an address, or none, and fails closed on any other answer", async () => {
     const membership = "b0b0b0b0-0000-4000-8000-0000000000b1";
     const tenant = "00000000-0000-4000-8000-00000000000b";
     admin.answer = [{ membership_id: membership, tenant_id: tenant }];
-    expect(await readSoleRecoveryAssignment("ada@example.test")).toEqual({
+    await expect(
+      readSoleRecoveryAssignment("ada@example.test"),
+    ).resolves.toEqual({
       membershipId: membership,
       tenantId: tenant,
     });
@@ -177,7 +241,10 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       { p_email: "ada@example.test" },
     ]);
     admin.answer = [];
-    expect(await readSoleRecoveryAssignment("ada@example.test")).toBeNull();
+    await expect(
+      readSoleRecoveryAssignment("ada@example.test"),
+    ).resolves.toBeNull();
+
     for (const answer of [
       null,
       [{ membership_id: "x", tenant_id: tenant }],
@@ -198,7 +265,7 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     admin.answer = [
       { tenant_id: tenant, host: "app.asymmetric.al", surface: "staff" },
     ];
-    expect(await readProtectedLinkOrigin(SELECTOR)).toEqual({
+    await expect(readProtectedLinkOrigin(SELECTOR)).resolves.toEqual({
       tenantId: tenant,
       host: "app.asymmetric.al",
       surface: "staff",
@@ -208,7 +275,7 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       { p_selector: SELECTOR },
     ]);
     admin.answer = [];
-    expect(await readProtectedLinkOrigin(SELECTOR)).toBeNull();
+    await expect(readProtectedLinkOrigin(SELECTOR)).resolves.toBeNull();
     admin.answer = [{ tenant_id: tenant, host: "x", surface: "website" }];
     await expect(readProtectedLinkOrigin(SELECTOR)).rejects.toBeInstanceOf(
       ProtectedLinksUnavailableError,
@@ -218,9 +285,11 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
   it("takes a login's issuance lease and releases it with its own token (F6)", async () => {
     const token = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
     admin.answer = token;
-    expect(await takeLinkIssuanceLease("ada@example.test")).toBe(token);
+    await expect(takeLinkIssuanceLease("ada@example.test")).resolves.toBe(
+      token,
+    );
     admin.answer = null;
-    expect(await takeLinkIssuanceLease("ada@example.test")).toBeNull();
+    await expect(takeLinkIssuanceLease("ada@example.test")).resolves.toBeNull();
     admin.answer = "not-a-token";
     await expect(
       takeLinkIssuanceLease("ada@example.test"),
@@ -266,9 +335,9 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
       surface: "staff",
       landing_seconds: 300,
     };
-    expect(
-      await pressProtectedLink({ ...PRESS, landingSealed: Buffer.from("v2") }),
-    ).toEqual({
+    await expect(
+      pressProtectedLink({ ...PRESS, landingSealed: Buffer.from("v2") }),
+    ).resolves.toEqual({
       status: "redeemed",
       kind: "recovery",
       surface: "staff",
@@ -308,24 +377,25 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
     await expect(
       pressProtectedLink({ ...PRESS, landingSealed: null }),
     ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+
     for (const status of ["replayed", "refused"]) {
       admin.answer = { status };
-      expect(
-        await pressProtectedLink({ ...PRESS, landingSealed: null }),
-      ).toEqual({ status });
+      await expect(
+        pressProtectedLink({ ...PRESS, landingSealed: null }),
+      ).resolves.toEqual({ status });
     }
   });
 
   it("stashes a sealed session on the landing and reads it back as a session opening", async () => {
     admin.answer = { status: "stashed" };
-    expect(
-      await stashProtectedLandingSession(
+    await expect(
+      stashProtectedLandingSession(
         KEY,
         "recovery",
         "user-1",
         Buffer.from("session"),
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
     expect(admin.calls[0]).toEqual([
       "stash_protected_landing_session",
       {
@@ -336,14 +406,14 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
       },
     ]);
     admin.answer = { status: "refused" };
-    expect(
-      await stashProtectedLandingSession(
+    await expect(
+      stashProtectedLandingSession(
         KEY,
         "recovery",
         "user-1",
         Buffer.from("session"),
       ),
-    ).toBe(false);
+    ).resolves.toBe(false);
     admin.answer = {
       status: "session",
       recipient_user_id: "user-1",
@@ -362,30 +432,30 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
 
   it("asks whether a link of a kind may go to an address, anchored to a stored row of its organization (N5 part 2)", async () => {
     admin.answer = true;
-    expect(
-      await admitLinkRecipient(
+    await expect(
+      admitLinkRecipient(
         { site: "site-1" },
         "donor_account",
         "registration",
         "a@example.test",
       ),
-    ).toBe(true);
-    expect(
-      await admitLinkRecipient(
+    ).resolves.toBe(true);
+    await expect(
+      admitLinkRecipient(
         { membership: "m-1" },
         "staff",
         "recovery",
         "a@example.test",
       ),
-    ).toBe(true);
-    expect(
-      await admitLinkRecipient(
+    ).resolves.toBe(true);
+    await expect(
+      admitLinkRecipient(
         { invitation: "i-1" },
         "missionary",
         "invitation",
         "a@example.test",
       ),
-    ).toBe(true);
+    ).resolves.toBe(true);
     expect(admin.calls).toEqual([
       [
         "admit_site_link_recipient",
@@ -415,31 +485,33 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
       ],
     ]);
     admin.answer = null;
-    expect(
-      await admitLinkRecipient(
+    await expect(
+      admitLinkRecipient(
         { membership: "m-1" },
         "staff",
         "recovery",
         "a@example.test",
       ),
-    ).toBe(false);
+    ).resolves.toBe(false);
   });
 
   it("extends a held lease by naming the account, its holder and the seconds, and reads anything but true as lost (issue 2877 item 23)", async () => {
     admin.answer = true;
-    expect(
-      await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
-    ).toBe(true);
+    await expect(
+      extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+    ).resolves.toBe(true);
     expect(admin.calls[0]).toEqual([
       "extend_link_issuance_lease",
       { p_account: "a@example.test", p_token: "lease-token", p_seconds: 300 },
     ]);
+
     for (const answer of [false, null, "true", 1]) {
       admin.answer = answer;
-      expect(
-        await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
-      ).toBe(false);
+      await expect(
+        extendLinkIssuanceLease("a@example.test", "lease-token", 300),
+      ).resolves.toBe(false);
     }
+
     admin.error = { message: "down" };
     await expect(
       extendLinkIssuanceLease("a@example.test", "lease-token", 300),
@@ -454,24 +526,32 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
       host: "a.example.test",
       expires_at: "2026-12-01T00:00:00Z",
     };
-    expect(
-      await issueInvitationLink({
-        nameGeneration: 7,
-        surface: "staff",
-        invitationSelector: "i".repeat(43),
-        recipientUserId: null,
-        recipientEmail: "a@example.test",
-        selector: SELECTOR,
-        verifierDigest: FRESH,
-        sealedCredential: Buffer.from("sealed"),
-        lifetimeSeconds: 86400,
-      }),
-    ).toEqual({ host: "a.example.test", expiresAt: "2026-12-01T00:00:00Z" });
-    expect(admin.calls[0]![0]).toBe("issue_invitation_link");
-    expect(admin.calls[0]![1]).toMatchObject({
+
+    const invitation = {
+      nameGeneration: 7,
+      surface: "staff" as const,
+      invitationSelector: "i".repeat(43),
+      recipientUserId: null,
+      recipientEmail: "a@example.test",
+      selector: SELECTOR,
+      verifierDigest: FRESH,
+      sealedCredential: Buffer.from("sealed"),
+      lifetimeSeconds: 86_400,
+    };
+
+    await expect(issueInvitationLink(invitation)).resolves.toEqual({
+      host: "a.example.test",
+      expiresAt: "2026-12-01T00:00:00Z",
+    });
+    const call = admin.calls[0];
+    assert.isDefined(call);
+    expect(call[0]).toBe("issue_invitation_link");
+    const call1 = admin.calls[0];
+    assert.isDefined(call1);
+    expect(call1[1]).toMatchObject({
       p_invitation_selector: "i".repeat(43),
       p_recipient_user_id: null,
-      p_lifetime_seconds: 86400,
+      p_lifetime_seconds: 86_400,
     });
   });
 
@@ -482,7 +562,9 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
       awaits_confirmation: true,
       sealed_credential: Buffer.from("sealed").toString("base64"),
     };
-    expect(await openProtectedLanding(KEY, "invitation")).toMatchObject({
+    await expect(
+      openProtectedLanding(KEY, "invitation"),
+    ).resolves.toMatchObject({
       status: "sealed",
       awaitsConfirmation: true,
     });
@@ -491,7 +573,9 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
       recipient_user_id: "user-1",
       sealed_credential: Buffer.from("sealed").toString("base64"),
     };
-    expect(await openProtectedLanding(KEY, "invitation")).toMatchObject({
+    await expect(
+      openProtectedLanding(KEY, "invitation"),
+    ).resolves.toMatchObject({
       status: "sealed",
       awaitsConfirmation: false,
     });
@@ -500,7 +584,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
 
 describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
   const side = (fill: number) => ({
-    selector: String.fromCharCode(97 + fill).repeat(43),
+    selector: String.fromCodePoint(97 + fill).repeat(43),
     verifierDigest: Buffer.alloc(32, fill),
     sealed: Buffer.from(`sealed-${fill}`),
   });
@@ -526,7 +610,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       expires_at: "2026-12-01T00:00:00Z",
       deliver_new: true,
     };
-    expect(await change(true)).toEqual({
+    await expect(change(true)).resolves.toEqual({
       host: "a.example.test",
       expiresAt: "2026-12-01T00:00:00Z",
       deliverNew: true,
@@ -556,8 +640,10 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       expires_at: "2026-12-01T00:00:00Z",
       deliver_new: false,
     };
-    expect(await change(false)).toMatchObject({ deliverNew: false });
-    expect(admin.calls[1]![1]).toMatchObject({ p_deliver_new: false });
+    await expect(change(false)).resolves.toMatchObject({ deliverNew: false });
+    const call2 = admin.calls[1];
+    assert.isDefined(call2);
+    expect(call2[1]).toMatchObject({ p_deliver_new: false });
     admin.answer = {
       issued: true,
       host: "a.example.test",
@@ -567,16 +653,17 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       ProtectedLinksUnavailableError,
     );
     admin.answer = { issued: false };
-    expect(await change(true)).toBeNull();
+    await expect(change(true)).resolves.toBeNull();
   });
 
   it("reads a login's link epoch by its login, and takes nothing but a whole number for it (T5)", async () => {
     admin.answer = 3;
-    expect(await readLoginLinkEpoch("user-1")).toBe(3);
+    await expect(readLoginLinkEpoch("user-1")).resolves.toBe(3);
     expect(admin.calls[0]).toEqual([
       "login_link_epoch",
       { p_user_id: "user-1" },
     ]);
+
     for (const answer of [null, "3", -1, 1.5, { epoch: 3 }]) {
       admin.answer = answer;
       await expect(
@@ -593,9 +680,9 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       new_email: "new@example.test",
       old_email: "old@example.test",
     };
-    expect(
-      await recordAddressChange(KEY, "address_change_new", "user-1"),
-    ).toEqual({
+    await expect(
+      recordAddressChange(KEY, "address_change_new", "user-1"),
+    ).resolves.toEqual({
       status: "ready",
       requestId: "request-1",
       newEmail: "new@example.test",
@@ -609,12 +696,14 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         p_recipient_user_id: "user-1",
       },
     ]);
+
     for (const status of ["waiting", "declined", "refused"]) {
       admin.answer = { status };
-      expect(
-        await recordAddressChange(KEY, "address_change_current", "user-1"),
-      ).toEqual({ status });
+      await expect(
+        recordAddressChange(KEY, "address_change_current", "user-1"),
+      ).resolves.toEqual({ status });
     }
+
     for (const partial of [
       { request_id: "request-1", old_email: "old@example.test" },
       { request_id: "request-1", new_email: "new@example.test" },
@@ -624,25 +713,27 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         recordAddressChange(KEY, "address_change_new", "user-1"),
       ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
     }
+
     admin.answer = { status: "something" };
-    expect(
-      await recordAddressChange(KEY, "address_change_new", "user-1"),
-    ).toEqual({ status: "refused" });
+    await expect(
+      recordAddressChange(KEY, "address_change_new", "user-1"),
+    ).resolves.toEqual({ status: "refused" });
   });
 
   it("finishes a recorded request as applied or declined", async () => {
     for (const status of ["applied", "declined", "refused"]) {
       admin.answer = { status };
-      expect(
-        await finishAddressChange(
+      await expect(
+        finishAddressChange(
           KEY,
           "address_change_new",
           "user-1",
           "request-1",
           status === "applied",
         ),
-      ).toBe(status);
+      ).resolves.toBe(status);
     }
+
     expect(admin.calls[0]).toEqual([
       "finish_address_change",
       {
@@ -662,7 +753,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       kind: "address_change_new",
       surface: "staff",
     };
-    expect(await readProtectedLanding(KEY)).toEqual({
+    await expect(readProtectedLanding(KEY)).resolves.toEqual({
       status: "live",
       state: "landed",
       kind: "address_change_new",
@@ -678,8 +769,8 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       recipient_user_id: "user-1",
       sealed_credential: Buffer.from("sealed").toString("base64"),
     };
-    expect(
-      await pressProtectedLink({
+    await expect(
+      pressProtectedLink({
         selector: SELECTOR,
         surface: "staff",
         verifierDigest: FRESH,
@@ -688,7 +779,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         newLandingDigest: LANDING,
         landingSealed: null,
       }),
-    ).toMatchObject({ status: "sealable", recipientUserId: "user-1" });
+    ).resolves.toMatchObject({ status: "sealable", recipientUserId: "user-1" });
   });
 
   it("answers the login a resumed link was issued for, so the doorway admits again (R6)", async () => {
@@ -699,8 +790,8 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       recipient_user_id: "user-1",
       landing_seconds: 300,
     };
-    expect(
-      await pressProtectedLink({
+    await expect(
+      pressProtectedLink({
         selector: SELECTOR,
         surface: "staff",
         verifierDigest: FRESH,
@@ -709,7 +800,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         newLandingDigest: FRESH,
         landingSealed: null,
       }),
-    ).toEqual({
+    ).resolves.toEqual({
       status: "resumed",
       kind: "address_change_new",
       surface: "staff",

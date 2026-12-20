@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import {
   Dialog,
@@ -51,8 +51,9 @@ describe("SheetContent nestedDialogScrim", () => {
     await screen.findByText("Resend receipt");
     const layer = scrim();
     expect(layer).not.toBeNull();
-    expect(layer!.getAttribute("aria-hidden")).toBe("true");
-    const classes = layer!.className.split(" ");
+    assert.isNotNull(layer);
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    const classes = layer.className.split(" ");
     // Hidden until Base UI marks the sheet as the parent of an open dialog.
     expect(classes).toEqual(
       expect.arrayContaining([
@@ -61,7 +62,7 @@ describe("SheetContent nestedDialogScrim", () => {
         "-inset-px",
       ]),
     );
-    const sheet = layer!.closest('[data-slot="sheet-content"]');
+    const sheet = layer.closest('[data-slot="sheet-content"]');
     await waitFor(() =>
       expect(sheet?.hasAttribute("data-nested-dialog-open")).toBe(true),
     );

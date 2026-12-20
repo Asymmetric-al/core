@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   publishSummary,
@@ -45,6 +46,7 @@ function report() {
     "apps/factory-console",
     "apps/missionary",
   ];
+
   return {
     engineVersion: "0.17.0",
     rulesetVersion: "2026.08.46",
@@ -120,24 +122,37 @@ function commentRequest(comments: unknown[] = existingComments) {
 
 function runRealPublisher(args: string[], withSummary: boolean) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-shadscan-reporter-"));
+
   try {
-    for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"])
+    for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"]) {
       writeFileSync(
         path.join(root, file),
         readFileSync(path.resolve("scripts", file)),
       );
+    }
+
+    mkdirSync(path.join(root, "lib"));
+    writeFileSync(
+      path.join(root, "lib/invoked-directly.mjs"),
+      readFileSync(path.resolve("scripts/lib/invoked-directly.mjs")),
+    );
+
     const reportRoot = path.join(root, "report");
     mkdirSync(reportRoot);
-    if (withSummary)
+
+    if (withSummary) {
       writeFileSync(
         path.join(reportRoot, "shadscan.summary.json"),
         JSON.stringify(summary()),
       );
+    }
+
     const trigger = context();
     trigger.event.pull_request.head.repo.full_name = "contributor/core";
     const eventPath = path.join(root, "event.json");
     writeFileSync(eventPath, JSON.stringify(trigger.event));
     const stepSummary = path.join(root, "step-summary.md");
+
     const output = execFileSync(
       process.execPath,
       [
@@ -146,7 +161,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           GITHUB_EVENT_PATH: eventPath,
           GITHUB_EVENT_NAME: "pull_request",
@@ -159,7 +174,8 @@ function runRealPublisher(args: string[], withSummary: boolean) {
         },
       },
     );
-    return { output, stepSummary: readFileSync(stepSummary, "utf8") };
+
+    return { output, stepSummary: readFileSync(stepSummary, "utf-8") };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -177,6 +193,7 @@ describe("Shadscan advisory reporting", () => {
       ["--unavailable", "dependency installation failed"],
       false,
     );
+
     expect(output).toContain("Fork pull requests keep job-summary-only");
     expect(stepSummary).toContain("Audit evidence is unavailable");
     expect(stepSummary).toContain(HEAD);
@@ -187,8 +204,10 @@ describe("Shadscan advisory reporting", () => {
   it("publishes each application's overall score, category scores and failing rule IDs", async () => {
     const request = commentRequest([]);
     await publishSummary(summary(), context(), request);
-    expect(request.mock.calls[1]?.[0]).toBe("POST");
-    const body = (request.mock.calls[1]?.[2] as { body: string }).body;
+    const comment = request.mock.calls[1];
+    assert.isDefined(comment);
+    expect(comment[0]).toBe("POST");
+    const { body } = z.object({ body: z.string() }).parse(comment[2]);
     expect(body).toContain("<!-- shadscan-report -->");
     expect(body).toContain(HEAD);
     // Overall, then foundation, interaction, states, accessibility, forms,
@@ -215,11 +234,11 @@ describe("Shadscan advisory reporting", () => {
   it("replaces a comment that showed earlier scores with unavailable evidence naming the head", async () => {
     const request = commentRequest();
     await publishUnavailable(context(), request, "the audit did not finish");
-    expect(request.mock.calls[1]?.[0]).toBe("PATCH");
-    expect(request.mock.calls[1]?.[1]).toBe(
-      "/repos/Asymmetric-al/core/issues/comments/2",
-    );
-    const body = (request.mock.calls[1]?.[2] as { body: string }).body;
+    const comment = request.mock.calls[1];
+    assert.isDefined(comment);
+    expect(comment[0]).toBe("PATCH");
+    expect(comment[1]).toBe("/repos/Asymmetric-al/core/issues/comments/2");
+    const { body } = z.object({ body: z.string() }).parse(comment[2]);
     expect(body).toContain("<!-- shadscan-report -->");
     expect(body).toContain("Audit evidence is unavailable");
     expect(body).toContain(HEAD);
@@ -236,7 +255,7 @@ describe("Shadscan advisory reporting", () => {
     [
       "an out-of-bounds score",
       (value: ReturnType<typeof summary>) => {
-        Object.assign(value.applications[0]!, { score: 101 });
+        Object.assign(value.applications[0], { score: 101 });
       },
     ],
     [
@@ -259,16 +278,14 @@ describe("Shadscan advisory reporting", () => {
     const trigger = context();
     trigger.event.pull_request.head.repo.full_name = "contributor/core";
     const request = commentRequest();
-    expect(await publishSummary(summary(), trigger, request)).toMatchObject({
+    await expect(
+      publishSummary(summary(), trigger, request),
+    ).resolves.toMatchObject({
       published: false,
     });
-    expect(
-      await publishUnavailable(
-        trigger,
-        request,
-        "dependency installation failed",
-      ),
-    ).toMatchObject({ published: false });
+    await expect(
+      publishUnavailable(trigger, request, "dependency installation failed"),
+    ).resolves.toMatchObject({ published: false });
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -283,12 +300,16 @@ describe("Shadscan advisory reporting", () => {
       publishUnavailable(trigger, request, "the audit failed"),
     ).rejects.toThrow(/target/);
     expect(request).not.toHaveBeenCalled();
+
     const feature = {
       ...context(),
       eventName: "push",
       ref: "refs/heads/feature/example",
     };
-    expect(await publishSummary(summary(), feature, request)).toMatchObject({
+
+    await expect(
+      publishSummary(summary(), feature, request),
+    ).resolves.toMatchObject({
       published: false,
     });
     expect(request).not.toHaveBeenCalled();
@@ -314,6 +335,7 @@ describe("Shadscan advisory reporting", () => {
             ]
           : { html_url: "https://github.com/Asymmetric-al/core/issues/1800" },
     );
+
     await publishSummary(
       summary(),
       { ...context(), eventName: "push", ref: "refs/heads/develop" },

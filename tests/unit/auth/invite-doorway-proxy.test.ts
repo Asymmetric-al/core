@@ -1,35 +1,34 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   getUserCalls: 0,
   rpcCalls: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Invite entry promises zero getUser and RPC calls. A real empty cookie jar can answer locally and would hide an unwanted getUser call.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.getUserCalls += 1;
+
         return { data: { user: null } };
       },
     },
     rpc: async () => {
       state.rpcCalls += 1;
+
       return { data: [], error: null };
     },
   }),
 }));
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -52,6 +51,7 @@ describe.each([
         new URL(`/invite/${SELECTOR}`, "http://localhost:3030"),
         { method },
       );
+
       const res = await proxy(req);
       expect(res.status).toBe(200);
       expect(res.headers.get("location")).toBeNull();
@@ -70,11 +70,12 @@ describe.each([
     const req = new NextRequest(
       new URL(`/${TENANT}/invite/${SELECTOR}`, "http://localhost:3030"),
     );
+
     const res = await proxy(req);
     expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location")!).pathname).toBe(
-      `/invite/${SELECTOR}`,
-    );
+    const redirect = res.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe(`/invite/${SELECTOR}`);
   });
 
   it("enforces same-origin JSON admission on POST /api/invitations/accept", async () => {
@@ -89,6 +90,7 @@ describe.each([
         body: JSON.stringify({ selector: SELECTOR, verifier: "v" }),
       },
     );
+
     expect((await proxy(badOrigin)).status).toBe(403);
 
     const okSameOrigin = new NextRequest(
@@ -102,6 +104,7 @@ describe.each([
         body: JSON.stringify({ selector: SELECTOR, verifier: "v" }),
       },
     );
+
     expect((await proxy(okSameOrigin)).status).toBe(200);
   });
 });

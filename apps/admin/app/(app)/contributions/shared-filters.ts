@@ -5,12 +5,24 @@ import {
   SHARED_CRM_POST_STATUS_LABELS,
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_REFUND_STATE_LABELS,
-  type SharedContributionFilter,
-  type SharedContributionFilterDefinition,
-  type SharedContributionFilterId,
+} from "@asym/api/admin/contribution-shared";
+import type {
+  SharedContributionFilter,
+  SharedContributionFilterDefinition,
+  SharedContributionFilterId,
 } from "@asym/api/admin/contribution-shared";
 
+import { isString } from "../_lib/route-guards";
+
 import type { Contribution } from "./types";
+
+export type HubFilterSelectionValue =
+  | readonly (string | number | boolean | null | undefined)[]
+  | string
+  | number
+  | boolean
+  | null
+  | undefined;
 
 /** One selectable value in a hub filter (label shown, value matched). */
 export interface HubFilterOption {
@@ -60,22 +72,38 @@ function isKeyOf<TRecord extends Record<string, string>>(
   return Object.hasOwn(record, value);
 }
 
-function enumValueLabels(
+function enumValueEntries(
   filterId: SharedContributionFilterId,
-): Record<string, string> {
+): [string, string][] {
   switch (filterId) {
-    case "approval_state":
-      return SHARED_CORRECTION_STATE_LABELS;
-    case "refund_state":
-      return SHARED_REFUND_STATE_LABELS;
-    case "crm_post_state":
-      return SHARED_CRM_POST_STATUS_LABELS;
-    case "recurring_link":
-      return HUB_RECURRING_LINK_STATE_LABELS;
-    default:
+    case "approval_state": {
+      return Object.entries(SHARED_CORRECTION_STATE_LABELS);
+    }
+
+    case "refund_state": {
+      return Object.entries(SHARED_REFUND_STATE_LABELS);
+    }
+
+    case "crm_post_state": {
+      return Object.entries(SHARED_CRM_POST_STATUS_LABELS);
+    }
+
+    case "recurring_link": {
+      return Object.entries(HUB_RECURRING_LINK_STATE_LABELS);
+    }
+
+    case "payment_status":
+    case "designation_issue":
+    case "receipt_affected":
+    case "pending_correction": {
       // payment_status renders through the Status chip; flag filters and the
       // deferred designation_issue have no enum values.
-      return {};
+      return [];
+    }
+
+    default: {
+      return [];
+    }
   }
 }
 
@@ -85,9 +113,11 @@ function buildChipOptions(
   if (definition.kind === "flag") {
     return [{ label: definition.label, value: definition.id }];
   }
-  return Object.entries(enumValueLabels(definition.id)).map(
-    ([value, label]) => ({ label, value }),
-  );
+
+  return enumValueEntries(definition.id).map(([value, label]) => ({
+    label,
+    value,
+  }));
 }
 
 interface HubSharedFilterChip {
@@ -100,15 +130,15 @@ interface HubSharedFilterChip {
 /** Chips the Hub renders for the shared filters, in registry order. */
 export const hubSharedContributionFilterChips: HubSharedFilterChip[] =
   SHARED_CONTRIBUTION_FILTERS.flatMap((definition) =>
-    !HUB_SHARED_CHIP_EXCLUDED_IDS.has(definition.id)
-      ? [
+    HUB_SHARED_CHIP_EXCLUDED_IDS.has(definition.id)
+      ? []
+      : [
           {
             id: definition.id,
             label: definition.label,
             options: buildChipOptions(definition),
           },
-        ]
-      : [],
+        ],
   );
 
 /**
@@ -131,35 +161,52 @@ export function getHubSharedFilterFacetValue(
   filterId: SharedContributionFilterId,
 ): string | null {
   const shared = contribution.shared;
+
   switch (filterId) {
     case "receipt_affected":
-    case "pending_correction":
+    case "pending_correction": {
       return matchesSharedContributionFilter({ shared }, { id: filterId })
         ? filterId
         : null;
-    case "approval_state":
+    }
+
+    case "approval_state": {
       return shared.correctionState;
-    case "refund_state":
+    }
+
+    case "refund_state": {
       return shared.refundState;
-    case "crm_post_state":
+    }
+
+    case "crm_post_state": {
       // Mirrors the shared evaluator: null means not_required on both surfaces.
       return shared.crmPostStatus ?? "not_required";
-    case "recurring_link":
+    }
+
+    case "recurring_link": {
       return shared.recurringLinkState;
-    case "payment_status":
+    }
+
+    case "payment_status": {
       return shared.paymentStatus;
-    case "designation_issue":
+    }
+
+    case "designation_issue": {
       return null;
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 
-function toSelectedValues(filterValue: unknown): string[] {
+function toSelectedValues(filterValue: HubFilterSelectionValue): string[] {
   if (Array.isArray(filterValue)) {
-    return filterValue.filter(
-      (value): value is string => typeof value === "string",
-    );
+    return filterValue.filter(isString);
   }
-  return typeof filterValue === "string" ? [filterValue] : [];
+
+  return isString(filterValue) ? [filterValue] : [];
 }
 
 function toSharedContributionFilter(
@@ -167,33 +214,52 @@ function toSharedContributionFilter(
   value: string,
 ): SharedContributionFilter | null {
   switch (filterId) {
-    case "receipt_affected":
+    case "receipt_affected": {
       return { id: "receipt_affected" };
-    case "pending_correction":
+    }
+
+    case "pending_correction": {
       return { id: "pending_correction" };
-    case "approval_state":
+    }
+
+    case "approval_state": {
       return isKeyOf(SHARED_CORRECTION_STATE_LABELS, value)
         ? { id: "approval_state", value }
         : null;
-    case "refund_state":
+    }
+
+    case "refund_state": {
       return isKeyOf(SHARED_REFUND_STATE_LABELS, value)
         ? { id: "refund_state", value }
         : null;
-    case "crm_post_state":
+    }
+
+    case "crm_post_state": {
       return isKeyOf(SHARED_CRM_POST_STATUS_LABELS, value)
         ? { id: "crm_post_state", value }
         : null;
-    case "recurring_link":
+    }
+
+    case "recurring_link": {
       return isKeyOf(HUB_RECURRING_LINK_STATE_LABELS, value)
         ? { id: "recurring_link", value }
         : null;
-    case "payment_status":
+    }
+
+    case "payment_status": {
       return isKeyOf(SHARED_PAYMENT_STATUS_LABELS, value)
         ? { id: "payment_status", value }
         : null;
-    case "designation_issue":
+    }
+
+    case "designation_issue": {
       // Deferred on the Hub: grid rows do not carry designation issues yet.
       return null;
+    }
+
+    default: {
+      return null;
+    }
   }
 }
 
@@ -206,17 +272,21 @@ function toSharedContributionFilter(
 export function matchesHubSharedFilterSelection(
   contribution: Contribution,
   filterId: SharedContributionFilterId,
-  filterValue: unknown,
+  filterValue: HubFilterSelectionValue,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
+
   if (selectedValues.length === 0) {
     return true;
   }
+
   return selectedValues.some((value) => {
     const filter = toSharedContributionFilter(filterId, value);
+
     if (!filter) {
       return false;
     }
+
     return matchesSharedContributionFilter(
       { shared: contribution.shared },
       filter,
@@ -234,10 +304,12 @@ export function matchesHubSharedFilterSelection(
 function hubOnlyGridStatus(contribution: Contribution): string | null {
   if (
     isKeyOf(SHARED_PAYMENT_STATUS_LABELS, contribution.status) ||
-    contribution.shared.paymentStatus === "refunded"
+    contribution.shared.paymentStatus === "refunded" ||
+    contribution.shared.paymentStatus === "reversed"
   ) {
     return null;
   }
+
   return contribution.status;
 }
 
@@ -254,13 +326,16 @@ function hubOnlyGridStatus(contribution: Contribution): string | null {
  */
 export function matchesHubPaymentStatusSelection(
   contribution: Contribution,
-  filterValue: unknown,
+  filterValue: HubFilterSelectionValue,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
+
   if (selectedValues.length === 0) {
     return true;
   }
+
   const hubOnlyStatus = hubOnlyGridStatus(contribution);
+
   return selectedValues.some((value) => {
     if (isKeyOf(SHARED_PAYMENT_STATUS_LABELS, value)) {
       return (
@@ -271,6 +346,7 @@ export function matchesHubPaymentStatusSelection(
         )
       );
     }
+
     return hubOnlyStatus === value;
   });
 }

@@ -9,100 +9,16 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, expect, test, vi } from "vitest";
 
 import type { PostComposerActions as PostComposerActionsComponent } from "../../../../apps/missionary/app/feed/worker-feed-page-client";
 
 let PostComposerActions: typeof PostComposerActionsComponent;
 
-vi.mock("@asym/lib/motion", async () => {
-  const ReactModule = await import("react");
-  const omitMotionProps = (props: Record<string, unknown>) => {
-    const {
-      animate,
-      exit,
-      initial,
-      transition,
-      whileHover,
-      whileTap,
-      ...domProps
-    } = props;
-    return domProps;
-  };
-
-  return {
-    AnimatePresence: ({ children }: { children: React.ReactNode }) => (
-      <>{children}</>
-    ),
-    LayoutGroup: ({ children }: { children: React.ReactNode }) => (
-      <>{children}</>
-    ),
-    motion: {
-      create:
-        (Component: React.ComponentType<React.PropsWithChildren>) =>
-        ({
-          children,
-          ...props
-        }: React.PropsWithChildren<Record<string, unknown>>) =>
-          ReactModule.createElement(
-            Component,
-            omitMotionProps(props),
-            children,
-          ),
-      button: ({
-        children,
-        ...props
-      }: React.PropsWithChildren<Record<string, unknown>>) =>
-        ReactModule.createElement("button", omitMotionProps(props), children),
-      div: ({
-        children,
-        ...props
-      }: React.PropsWithChildren<Record<string, unknown>>) =>
-        ReactModule.createElement("div", omitMotionProps(props), children),
-    },
-  };
-});
-
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
-
-vi.mock("@asym/ui/components/shadcn/dropdown-menu", async () => {
-  const ReactModule = await import("react");
-
-  return {
-    DropdownMenu: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuContent: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuItem: ({
-      children,
-      ...props
-    }: React.PropsWithChildren<React.HTMLAttributes<HTMLDivElement>>) =>
-      ReactModule.createElement("div", props, children),
-    DropdownMenuSeparator: () => ReactModule.createElement("hr"),
-    DropdownMenuGroup: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuLabel: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuRadioGroup: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuRadioItem: ({ children }: React.PropsWithChildren) =>
-      ReactModule.createElement("div", null, children),
-    DropdownMenuTrigger: ({
-      render,
-    }: {
-      render: React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement>>;
-    }) => render,
-  };
-});
-
 beforeAll(async () => {
   const module =
     await import("../../../../apps/missionary/app/feed/worker-feed-page-client");
+
   PostComposerActions = module.PostComposerActions;
 });
 
@@ -118,7 +34,7 @@ const baseProps = {
   setPostPrivacy: vi.fn(),
 };
 
-it.each([
+test.each([
   {
     status: "draft" as const,
     name: "Save draft",
@@ -135,13 +51,17 @@ it.each([
   "keeps only the manual $status initiator focusable and preserves its callback",
   async ({ status, name, pendingName, peerName }) => {
     let finish!: () => void;
+
     const promise = new Promise<void>((resolve) => {
       finish = resolve;
     });
+
     const handlePost = vi.fn(() => promise);
+
     const view = render(
       <PostComposerActions {...baseProps} handlePost={handlePost} />,
     );
+
     const button = screen.getByRole("button", { name, exact: true });
     button.focus();
     fireEvent.click(button);
@@ -153,10 +73,12 @@ it.each([
         handlePost={handlePost}
       />,
     );
+
     const pendingButton = screen.getByRole("button", {
       name: pendingName,
       exact: true,
     });
+
     const peer = screen.getByRole("button", { name: peerName, exact: true });
     expect(document.activeElement).toBe(pendingButton);
     expect(pendingButton.getAttribute("aria-disabled")).toBe("true");
@@ -178,7 +100,7 @@ it.each([
   },
 );
 
-it("keeps both actions natively disabled during background saving without announcing publishing", () => {
+test("keeps both actions natively disabled during background saving without announcing publishing", () => {
   const handlePost = vi.fn();
   render(
     <PostComposerActions
@@ -197,7 +119,7 @@ it("keeps both actions natively disabled during background saving without announ
   expect(handlePost).not.toHaveBeenCalled();
 });
 
-it("keeps prerequisite-disabled actions out of the tab order", () => {
+test("keeps prerequisite-disabled actions out of the tab order", () => {
   render(
     <PostComposerActions
       {...baseProps}
@@ -214,10 +136,15 @@ it("keeps prerequisite-disabled actions out of the tab order", () => {
   ).toHaveProperty("disabled", true);
 });
 
-it("names the attached-media removal action and preserves the remaining order", () => {
+test("names the attached-media removal action and preserves the remaining order", () => {
   const first = { url: "/test-first.png", type: "image" as const };
   const second = { url: "/test-second.png", type: "image" as const };
-  const setSelectedMedia = vi.fn();
+
+  const setSelectedMedia =
+    vi.fn<
+      React.ComponentProps<typeof PostComposerActions>["setSelectedMedia"]
+    >();
+
   render(
     <PostComposerActions
       {...baseProps}
@@ -229,9 +156,13 @@ it("names the attached-media removal action and preserves the remaining order", 
   fireEvent.click(
     screen.getByRole("button", { name: "Remove attached photo 1" }),
   );
-  const update = setSelectedMedia.mock.calls[0]![0] as (
-    items: (typeof first)[],
-  ) => (typeof first)[];
+
+  const firstCall = setSelectedMedia.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  const [update] = firstCall;
+  assert.instanceOf(update, Function);
+
   expect(update([first, second])).toEqual([second]);
 });
 
@@ -239,6 +170,7 @@ type AttachedMedia = { url: string; type: "image" | "video" };
 
 function AttachedMediaComposer({ initial }: { initial: AttachedMedia[] }) {
   const [media, setMedia] = React.useState(initial);
+
   return (
     <PostComposerActions
       {...baseProps}
@@ -249,7 +181,7 @@ function AttachedMediaComposer({ initial }: { initial: AttachedMedia[] }) {
   );
 }
 
-it("names each remove button after its photo", () => {
+test("names each remove button after its photo", () => {
   render(
     <AttachedMediaComposer
       initial={[1, 2, 3].map((n) => ({
@@ -258,6 +190,7 @@ it("names each remove button after its photo", () => {
       }))}
     />,
   );
+
   for (const n of [1, 2, 3]) {
     expect(screen.getByAltText(`Attached photo ${n}`)).toBeTruthy();
     expect(
@@ -266,7 +199,7 @@ it("names each remove button after its photo", () => {
   }
 });
 
-it("keeps focus on a remove button, then the audience control, as photos are removed", async () => {
+test("keeps focus on a remove button, then the audience control, as photos are removed", async () => {
   render(
     <AttachedMediaComposer
       initial={[1, 2, 3].map((n) => ({
@@ -275,6 +208,7 @@ it("keeps focus on a remove button, then the audience control, as photos are rem
       }))}
     />,
   );
+
   const removeButton = (n: number) =>
     screen.getByRole("button", { name: `Remove attached photo ${n}` });
 
@@ -300,8 +234,9 @@ it("keeps focus on a remove button, then the audience control, as photos are rem
   expect(screen.queryByAltText(/Attached photo/)).toBeNull();
 });
 
-it("WP7 2a: shows an attached custody photo at the missionary app's own address", () => {
+test("WP7 2a: shows an attached custody photo at the missionary app's own address", () => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+
   try {
     render(
       <AttachedMediaComposer
@@ -321,7 +256,7 @@ it("WP7 2a: shows an attached custody photo at the missionary app's own address"
   }
 });
 
-it("offers no stand-in media control that attaches stock images", () => {
+test("offers no stand-in media control that attaches stock images", () => {
   // The composer's real image upload lives in the editor toolbar. The old
   // "Add media" action attached a random stock photo and reported a
   // successful upload, so it must not come back.

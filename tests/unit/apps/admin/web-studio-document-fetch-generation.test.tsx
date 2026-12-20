@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000c1";
@@ -11,20 +19,17 @@ const ROW = "00000000-0000-4000-8000-0000000000a1";
 const CLAIM = "x-asym-scope-generation";
 const FUNCTION_CLAIM = "x-asym-web-studio-generation";
 
-const sent: Array<{ url: string; headers: Headers }> = [];
+const sent: { url: string; headers: Headers }[] = [];
 const ORIGINAL_FETCH = window.fetch;
 
 function underlyingFetch() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
+    const url = input instanceof Request ? input.url : input.toString();
+
     sent.push({ url, headers: new Headers(init?.headers) });
+
     return new Response("{}", { status: 200 });
-  }) as typeof fetch;
+  });
 }
 
 function forgetInstall() {
@@ -35,12 +40,16 @@ async function openStudio(generation: number | undefined) {
   vi.resetModules();
   forgetInstall();
   window.fetch = underlyingFetch();
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   const { WEB_STUDIO_SEGMENT } =
     await import("../../../../packages/auth/web-studio");
+
   const { installWebStudioDocumentFetch } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-fetch");
+
   render(
     <DocumentScopeProvider
       scope={{
@@ -48,7 +57,7 @@ async function openStudio(generation: number | undefined) {
         tenantId: TA,
         assignmentId: ROW,
         addressPrefix: "",
-        ...(generation === undefined ? {} : { generation }),
+        ...(generation === undefined ? undefined : { generation }),
       }}
       segment={WEB_STUDIO_SEGMENT}
     >
@@ -87,8 +96,12 @@ describe("on: the Web Studio document sends the name's generation", () => {
     });
     await window.fetch("/admin/web-studio/api/pages/1", { method: "PATCH" });
     expect(sent.map(({ headers }) => headers.get(CLAIM))).toEqual(["7", "7"]);
-    expect(sent[0]!.headers.get("x-asym-tenant")).toBe(TA);
-    expect(sent[0]!.headers.get("x-asym-assignment")).toBe(ROW);
+    const sent1 = sent[0];
+    assert.isDefined(sent1);
+    expect(sent1.headers.get("x-asym-tenant")).toBe(TA);
+    const sent2 = sent[0];
+    assert.isDefined(sent2);
+    expect(sent2.headers.get("x-asym-assignment")).toBe(ROW);
   });
 
   it("sends 7 on a server function under Web Studio's own name, replacing a caller's 6 (base: none sent)", async () => {
@@ -98,8 +111,12 @@ describe("on: the Web Studio document sends the name's generation", () => {
       headers: { "next-action": "act1", [FUNCTION_CLAIM]: "6" },
     });
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.headers.get(FUNCTION_CLAIM)).toBe("7");
-    expect(sent[0]!.headers.get("x-asym-web-studio-tenant")).toBe(TA);
+    const sent3 = sent[0];
+    assert.isDefined(sent3);
+    expect(sent3.headers.get(FUNCTION_CLAIM)).toBe("7");
+    const sent4 = sent[0];
+    assert.isDefined(sent4);
+    expect(sent4.headers.get("x-asym-web-studio-tenant")).toBe(TA);
   });
 });
 
@@ -115,8 +132,12 @@ describe("off: nothing is read or sent (guard)", () => {
       headers: { "next-action": "act1" },
     });
     expect(sent).toHaveLength(2);
-    expect(sent[0]!.headers.has(CLAIM)).toBe(false);
-    expect(sent[1]!.headers.has(FUNCTION_CLAIM)).toBe(false);
+    const sent5 = sent[0];
+    assert.isDefined(sent5);
+    expect(sent5.headers.has(CLAIM)).toBe(false);
+    const sent6 = sent[1];
+    assert.isDefined(sent6);
+    expect(sent6.headers.has(FUNCTION_CLAIM)).toBe(false);
   });
 });
 
@@ -124,8 +145,10 @@ describe("the stock API view's link to the REST address", () => {
   async function marker(generation: number | undefined) {
     vi.resetModules();
     window.fetch = underlyingFetch();
+
     const { WebStudioDocument } =
       await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
     const { container } = render(
       <WebStudioDocument
         scope={{
@@ -133,7 +156,7 @@ describe("the stock API view's link to the REST address", () => {
           tenantId: TA,
           assignmentId: ROW,
           addressPrefix: "",
-          ...(generation === undefined ? {} : { generation }),
+          ...(generation === undefined ? undefined : { generation }),
         }}
         organization={{
           name: "Alpha Mission",
@@ -144,6 +167,7 @@ describe("the stock API view's link to the REST address", () => {
         <p>Studio</p>
       </WebStudioDocument>,
     );
+
     return container.querySelector("[data-web-studio-scope]");
   }
 
@@ -158,13 +182,15 @@ describe("the stock API view's link to the REST address", () => {
     expect((await marker(7))?.getAttribute("data-web-studio-generation")).toBe(
       "7",
     );
+
     const css = readFileSync(
       path.join(
         process.cwd(),
         "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
       ),
-      "utf8",
-    ).replace(/\s+/g, " ");
+      "utf-8",
+    ).replaceAll(/\s+/g, " ");
+
     expect(css).toContain(
       ":root:has([data-web-studio-generation]) .query-inspector__api-url-open-button { display: none; }",
     );

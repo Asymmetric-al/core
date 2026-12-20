@@ -14,10 +14,13 @@ import {
   assessDocumentCutoverEnvironment,
 } from "../../../../packages/api/src/document-cutover";
 
-import type { DocumentCutoverBlockingCode } from "../../../../packages/api/src/document-cutover";
+import type {
+  DocumentCutoverBlockingCode,
+  DocumentCutoverSurfaceInspection,
+} from "../../../../packages/api/src/document-cutover";
 
 function reasonCodes(
-  blockingReasons: Array<{ code: DocumentCutoverBlockingCode }>,
+  blockingReasons: { code: DocumentCutoverBlockingCode }[],
 ): DocumentCutoverBlockingCode[] {
   return blockingReasons.map((reason) => reason.code);
 }
@@ -25,6 +28,7 @@ function reasonCodes(
 describe("assessDocumentCutoverEnvironment", () => {
   it("records complete evidence for a fully known empty pre-production fixture", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture),
     );
@@ -49,6 +53,7 @@ describe("assessDocumentCutoverEnvironment", () => {
     expect(assessment.evidence).toHaveLength(
       PHASE_18_DESTRUCTIVE_CUTOVER_PLAN.surfaces.length,
     );
+
     for (const evidence of assessment.evidence) {
       expect(evidence.detectorId).toBeTruthy();
       expect(evidence.detectorVersion).toBeTruthy();
@@ -113,10 +118,10 @@ describe("assessDocumentCutoverEnvironment", () => {
   });
 
   it("stops the line for storage objects, external URLs, and active jobs", async () => {
-    const cases: Array<{
+    const cases: {
       seed: (fixture: DocumentEnvironmentFixture) => void;
       code: DocumentCutoverBlockingCode;
-    }> = [
+    }[] = [
       {
         seed: (fixture) =>
           fixture.seedStorageObject("tenant-a/artifacts/receipt.pdf"),
@@ -159,6 +164,7 @@ describe("assessDocumentCutoverEnvironment", () => {
       "unknown",
     ] as const) {
       const fixture = new DocumentEnvironmentFixture();
+
       const assessment = await assessDocumentCutoverEnvironment(
         buildAssessmentInput(fixture, {
           resolveEnvironment: async () => ({
@@ -179,6 +185,7 @@ describe("assessDocumentCutoverEnvironment", () => {
 
   it("stops the line when the operator-declared target does not match the resolved environment", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         expectedEnvironment: {
@@ -201,6 +208,7 @@ describe("assessDocumentCutoverEnvironment", () => {
         },
       }),
     );
+
     expect(matching.proposedOutcome).toBe("clean_preproduction_proof");
 
     for (const targetVersion of ["19990101000000", "unreadable"]) {
@@ -225,6 +233,7 @@ describe("assessDocumentCutoverEnvironment", () => {
 
   it("treats environment resolution failure as stop-the-line evidence", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         resolveEnvironment: async () => {
@@ -242,10 +251,12 @@ describe("assessDocumentCutoverEnvironment", () => {
   });
 
   it("maps detector failures, permission errors, unknown schema, and timeouts to stop-the-line", async () => {
-    const failureCases: Array<{
-      override: () => Promise<never> | Promise<unknown>;
+    const failureCases: {
+      override: (
+        surfaceId: string,
+      ) => Promise<DocumentCutoverSurfaceInspection>;
       expected: DocumentCutoverBlockingCode;
-    }> = [
+    }[] = [
       {
         override: async () => {
           throw new Error("connection reset");
@@ -285,10 +296,11 @@ describe("assessDocumentCutoverEnvironment", () => {
 
     for (const { override, expected } of failureCases) {
       const fixture = new DocumentEnvironmentFixture();
+
       const assessment = await assessDocumentCutoverEnvironment(
         buildAssessmentInput(fixture, {
           detectors: buildFixtureDetectors(fixture, {
-            database_table: override as never,
+            database_table: override,
           }),
           detectorTimeoutMs: 50,
         }),
@@ -310,6 +322,7 @@ describe("assessDocumentCutoverEnvironment", () => {
         }),
       }),
     );
+
     expect(missing.proposedOutcome).toBe("stop_the_line");
     expect(reasonCodes(missing.blockingReasons)).toContain("procedure_missing");
     expect(missing.procedures.resetRebuild.present).toBe(false);
@@ -327,6 +340,7 @@ describe("assessDocumentCutoverEnvironment", () => {
         },
       }),
     );
+
     expect(unpinned.proposedOutcome).toBe("stop_the_line");
     expect(reasonCodes(unpinned.blockingReasons)).toContain(
       "procedure_unpinned",
@@ -341,9 +355,11 @@ describe("assessDocumentCutoverEnvironment", () => {
     const withoutStorage = detectors.filter(
       (detector) => detector.surfaceKind !== "storage_location",
     );
+
     const missingDetector = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, { detectors: withoutStorage }),
     );
+
     expect(missingDetector.status).toBe("incomplete");
     expect(missingDetector.proposedOutcome).toBe("stop_the_line");
     expect(reasonCodes(missingDetector.blockingReasons)).toContain(
@@ -369,6 +385,7 @@ describe("assessDocumentCutoverEnvironment", () => {
         ],
       }),
     );
+
     expect(strayDetector.proposedOutcome).toBe("stop_the_line");
     expect(reasonCodes(strayDetector.blockingReasons)).toContain(
       "detector_without_plan_surface",
@@ -400,6 +417,7 @@ describe("assessDocumentCutoverEnvironment", () => {
     const external = assessment.evidence.find(
       (item) => item.surfaceKind === "external_reference",
     );
+
     expect(external?.externalReferenceSummaries).toEqual([
       "https://provider.example.com/…",
     ]);
@@ -418,6 +436,7 @@ describe("assessDocumentCutoverEnvironment", () => {
     const first = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture),
     );
+
     const second = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture),
     );
@@ -438,6 +457,7 @@ describe("procedure digest pinning", () => {
     const clean = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture),
     );
+
     expect(clean.proposedOutcome).toBe("clean_preproduction_proof");
 
     const tampered = await assessDocumentCutoverEnvironment(
@@ -457,6 +477,7 @@ describe("procedure digest pinning", () => {
         }),
       }),
     );
+
     expect(tampered.proposedOutcome).toBe("stop_the_line");
     expect(reasonCodes(tampered.blockingReasons)).toContain(
       "procedure_digest_mismatch",
@@ -465,6 +486,7 @@ describe("procedure digest pinning", () => {
 
   it("stops the line when a trusted procedure digest is omitted", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const missingPin = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         procedures: {
@@ -478,6 +500,7 @@ describe("procedure digest pinning", () => {
         },
       }),
     );
+
     expect(missingPin.proposedOutcome).toBe("stop_the_line");
     expect(reasonCodes(missingPin.blockingReasons)).toContain(
       "procedure_unpinned",

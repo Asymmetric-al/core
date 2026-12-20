@@ -3,6 +3,7 @@
 import * as React from "react";
 import { preload } from "react-dom";
 
+import type { CssVariableStyle } from "../../lib/css-variables";
 import { cn } from "../../lib/utils";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -37,16 +38,23 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
     media: WIDE_STILL_QUERY,
   });
 
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     const layer = layerRef.current;
     const canvas = canvasRef.current;
-    if (!layer || !canvas) return;
+
+    if (!layer || !canvas) {
+      return undefined;
+    }
+
     const motionQuery = window.matchMedia(REDUCED_MOTION_QUERY);
     const ultrawideQuery = window.matchMedia(ULTRAWIDE_QUERY);
     let controller: AbortController | null = null;
 
     function finish(owner: AbortController, next: SignInBackdropPhase) {
-      if (owner !== controller) return;
+      if (owner !== controller) {
+        return;
+      }
+
       doneRef.current = true;
       controller = null;
       owner.abort();
@@ -62,18 +70,24 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
         controller ||
         motionQuery.matches ||
         ultrawideQuery.matches
-      )
+      ) {
         return;
+      }
+
       const owner = new AbortController();
       controller = owner;
       import("./sign-in-shader")
         .then(({ createShader, resolveCssColorHex }) => {
           owner.signal.throwIfAborted();
+
           const background = resolveCssColorHex(
             getComputedStyle(layerElement).backgroundColor,
           );
-          if (!background)
+
+          if (!background) {
             throw new Error("The backdrop colour is unreadable.");
+          }
+
           return createShader(canvasElement, {
             theme: document.documentElement.classList.contains("dark")
               ? "dark"
@@ -90,7 +104,9 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
     function onMotionPreferenceChange() {
       if (!motionQuery.matches) {
-        if (layer && canvas) start(layer, canvas);
+        if (layer && canvas) {
+          start(layer, canvas);
+        }
       } else if (controller) {
         finish(controller, "still");
       }
@@ -98,7 +114,11 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
     function holdStill() {
       const owner = controller;
-      if (!owner) return;
+
+      if (!owner) {
+        return;
+      }
+
       controller = null;
       owner.abort();
       setPhase("still");
@@ -106,15 +126,20 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
     function onUltrawideChange() {
       if (!ultrawideQuery.matches) {
-        if (layer && canvas) start(layer, canvas);
+        if (layer && canvas) {
+          start(layer, canvas);
+        }
+
         return;
       }
+
       holdStill();
     }
 
     start(layer, canvas);
     motionQuery.addEventListener("change", onMotionPreferenceChange);
     ultrawideQuery.addEventListener("change", onUltrawideChange);
+
     return () => {
       motionQuery.removeEventListener("change", onMotionPreferenceChange);
       ultrawideQuery.removeEventListener("change", onUltrawideChange);
@@ -127,6 +152,11 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
   const revealed = phase === "animating";
 
+  const backdropStyle: CssVariableStyle = {
+    "--sign-in-still-narrow": `url("${stills.narrow}")`,
+    "--sign-in-still-wide": `url("${stills.wide}")`,
+  };
+
   return (
     <div className="relative isolate min-h-dvh bg-muted *:data-[slot=auth-shell]:bg-transparent">
       <div
@@ -135,12 +165,7 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
         data-slot="sign-in-backdrop"
         data-state={phase}
         className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-muted bg-(image:--sign-in-still-narrow) bg-cover bg-center bg-no-repeat [@media(min-aspect-ratio:3/4)]:bg-(image:--sign-in-still-wide)"
-        style={
-          {
-            "--sign-in-still-narrow": `url("${stills.narrow}")`,
-            "--sign-in-still-wide": `url("${stills.wide}")`,
-          } as React.CSSProperties
-        }
+        style={backdropStyle}
       >
         <canvas
           ref={canvasRef}

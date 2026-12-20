@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260718003127_eve_kill_switch_control.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const switchKeys = [
@@ -26,6 +26,7 @@ describe("Eve kill-switch control migration", () => {
     expect(migrationSql).toContain(
       "ADD CONSTRAINT eve_governance_state_kill_switch_shape_check",
     );
+
     for (const switchKey of switchKeys) {
       expect(migrationSql).toContain(`'${switchKey}'`);
       expect(migrationSql).toContain(

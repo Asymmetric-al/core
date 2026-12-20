@@ -43,6 +43,7 @@ import {
   When,
   useConsole,
 } from "./shared";
+import { useScrollFocus } from "./scroll-focus";
 
 import type { EngineState, Health as EngineHealth } from "../lib/contracts";
 import type {
@@ -55,28 +56,39 @@ import type {
 } from "../lib/factory";
 
 type FactoryValue = Availability<FactoryState> | undefined;
+
 type EngineValue = Availability<EngineState> | undefined;
 
 const FACTORY_LABEL = "factory state";
+
 const ADVISORY =
   "Analysis is advisory: it is never a delivery gate, and a failed analysis does not mean the factory is healthy or unhealthy.";
+
 const NO_USAGE_SOURCE =
   "Archon 0.14.0 and the installed pack expose no qualified usage source; nothing is estimated or scraped.";
 
 /** Milliseconds for sorting; unparseable or missing stamps sort last. */
 function time(value: string | null | undefined) {
   const parsed = value ? Date.parse(value) : Number.NaN;
+
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function scopeLabel(scope: string) {
-  if (scope === "factory") return "Whole factory";
+  if (scope === "factory") {
+    return "Whole factory";
+  }
+
   const match = /^issue:(\d+)$/.exec(scope);
+
   return match ? `Issue #${match[1]}` : scope;
 }
 
 function Observed({ what, at }: { what: string; at?: string }) {
-  if (at === undefined) return <Skeleton className="h-4 w-56 max-w-full" />;
+  if (at === undefined) {
+    return <Skeleton className="h-4 w-56 max-w-full" />;
+  }
+
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
       {what} observed <When value={at} /> (<Ago value={at} />)
@@ -94,6 +106,7 @@ type Reading = {
 
 function Ratio({ reading }: { reading?: Reading }) {
   const ceiling = Math.max(reading?.max ?? 1, 1);
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {reading ? (
@@ -122,65 +135,9 @@ function Ratio({ reading }: { reading?: Reading }) {
   );
 }
 
-export function Health({ loading }: { loading: boolean }) {
-  const { snapshot } = useConsole();
-  const factory = snapshot?.factory;
-  const engine = snapshot?.engine;
-  return (
-    <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
-      <div className="min-w-0">
-        <EnginePanel engine={engine} loading={loading} />
-      </div>
-      <div className="min-w-0">
-        <CapacityPanel
-          factory={factory}
-          engine={engine}
-          capacity={snapshot?.settings.capacity ?? null}
-          capacityReason={snapshot?.settings.configReason ?? null}
-          loading={loading}
-        />
-      </div>
-      <div className="min-w-0">
-        <AttentionPanel factory={factory} loading={loading} />
-      </div>
-      <div className="min-w-0">
-        <AnalysisPanel factory={factory} engine={engine} loading={loading} />
-      </div>
-      <div className="min-w-0 lg:col-span-2">
-        <UsagePanel />
-      </div>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Engine
 // ---------------------------------------------------------------------------
-
-function EnginePanel({
-  engine,
-  loading,
-}: {
-  engine: EngineValue;
-  loading: boolean;
-}) {
-  return (
-    <Panel
-      title="Engine"
-      description="Archon's own health report and slot use."
-    >
-      {!engine && loading ? (
-        <EngineFacts />
-      ) : (
-        <Section value={engine} loading={loading} label="engine">
-          {(data, observedAt) => (
-            <EngineFacts health={data.health} observedAt={observedAt} />
-          )}
-        </Section>
-      )}
-    </Panel>
-  );
-}
 
 function EngineFacts({
   health,
@@ -190,6 +147,7 @@ function EngineFacts({
   observedAt?: string;
 }) {
   const concurrency = health?.concurrency;
+
   const facts = [
     { term: "Version", value: health ? <Mono>{health.version}</Mono> : null },
     { term: "Store id", value: health ? <Mono>{health.storeId}</Mono> : null },
@@ -210,13 +168,14 @@ function EngineFacts({
       ) : null,
     },
   ];
+
   return (
     <>
-      {!health ? (
+      {health ? null : (
         <span role="status" className="sr-only">
           Loading engine…
         </span>
-      ) : null}
+      )}
       <Facts>
         <Fact term="Status">
           {health ? (
@@ -248,6 +207,65 @@ function EngineFacts({
   );
 }
 
+function EnginePanel({
+  engine,
+  loading,
+}: {
+  engine: EngineValue;
+  loading: boolean;
+}) {
+  return (
+    <Panel
+      title="Engine"
+      description="Archon's own health report and slot use."
+    >
+      {!engine && loading ? (
+        <EngineFacts />
+      ) : (
+        <Section value={engine} loading={loading} label="engine">
+          {(data, observedAt) => (
+            <EngineFacts health={data.health} observedAt={observedAt} />
+          )}
+        </Section>
+      )}
+    </Panel>
+  );
+}
+
+function enginePage(engine: EngineState) {
+  return engine.runs.length
+    ? `Runs ${engine.offset + 1}–${engine.offset + engine.runs.length} of ${engine.total}`
+    : `No runs at offset ${engine.offset} (of ${engine.total})`;
+}
+
+function DeliveryRuns({
+  engine,
+  observedAt,
+}: {
+  engine?: EngineState;
+  observedAt?: string;
+}) {
+  const running = engine?.runs.filter(
+    (run) => run.workflow_name === "core-deliver" && run.status === "running",
+  ).length;
+
+  const page = engine ? enginePage(engine) : null;
+
+  return (
+    <>
+      <Facts>
+        <Fact term="Running core-deliver runs on the current engine page">
+          {running ?? <Skeleton className="h-5 w-8" />}
+        </Fact>
+        <Fact term="Engine page">
+          {page ?? <Skeleton className="h-5 w-24" />}
+        </Fact>
+      </Facts>
+      <Observed what="Engine runs" at={observedAt} />
+    </>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Admission capacity
 // ---------------------------------------------------------------------------
@@ -261,6 +279,104 @@ function countsAgainstCapacity(issue: IssueSummary) {
       issue.status === "waiting") &&
     issue.control === "run"
   );
+}
+
+function CountedIssues({ counted }: { counted: IssueSummary[] }) {
+  const links = useScrollFocus();
+
+  if (!counted.length) {
+    return (
+      <EmptyNote>
+        No admitted issue counts against capacity right now.
+      </EmptyNote>
+    );
+  }
+
+  return (
+    <div
+      ref={links.ref}
+      role="region"
+      aria-label="Capacity issue links"
+      tabIndex={links.tabIndex}
+      className="w-full min-w-0 overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <ul
+        aria-label="Issues counted against capacity"
+        className="flex min-w-0 items-center gap-2"
+      >
+        {counted.map((issue) => (
+          <li key={issue.issue} className="flex shrink-0 items-center gap-1">
+            <IssueButton issue={issue.issue} />
+            <StatusBadge value={issue.status} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Admitted({
+  issues,
+  capacity,
+  observedAt,
+}: {
+  issues?: IssueSummary[];
+  capacity?: number;
+  observedAt?: string;
+}) {
+  const counted = issues?.filter(countsAgainstCapacity);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {counted ? null : (
+        <span role="status" className="sr-only">
+          Loading admission capacity…
+        </span>
+      )}
+      <Ratio
+        reading={
+          counted && capacity !== undefined
+            ? {
+                label: "Admitted issues of capacity",
+                value: counted.length,
+                max: capacity,
+                caption: `Admitted ${counted.length} of ${capacity}`,
+              }
+            : undefined
+        }
+      />
+      <div className="flex min-h-11 min-w-0 items-center">
+        {counted ? (
+          <CountedIssues counted={counted} />
+        ) : (
+          <Skeleton className="h-8 w-44" />
+        )}
+      </div>
+      <Observed what="Work items" at={observedAt} />
+    </div>
+  );
+}
+
+function MissingCapacity({
+  capacityReason,
+  loading,
+}: {
+  capacityReason: string | null;
+  loading: boolean;
+}) {
+  if (capacityReason) {
+    return (
+      <Unavailable title="Admission limit unavailable">
+        {capacityReason}, so the admission limit is not shown.
+      </Unavailable>
+    );
+  }
+
+  if (loading) {
+    return <Admitted />;
+  }
+
+  return <Unavailable>No capacity setting has been read yet.</Unavailable>;
 }
 
 function CapacityPanel({
@@ -283,15 +399,7 @@ function CapacityPanel({
       description="Capacity is the selector's admission limit for this owner lane: Samson admits a new issue only while fewer admitted issues than the limit are pending, active or waiting under run control. Held and stopped issues do not count."
     >
       {capacity === null ? (
-        capacityReason ? (
-          <Unavailable title="Admission limit unavailable">
-            {capacityReason}, so the admission limit is not shown.
-          </Unavailable>
-        ) : loading ? (
-          <Admitted />
-        ) : (
-          <Unavailable>No capacity setting has been read yet.</Unavailable>
-        )
+        <MissingCapacity capacityReason={capacityReason} loading={loading} />
       ) : (
         <Section value={factory} loading={loading} label={FACTORY_LABEL}>
           {(data, observedAt) => (
@@ -321,174 +429,15 @@ function CapacityPanel({
   );
 }
 
-function DeliveryRuns({
-  engine,
-  observedAt,
-}: {
-  engine?: EngineState;
-  observedAt?: string;
-}) {
-  const running = engine?.runs.filter(
-    (run) => run.workflow_name === "core-deliver" && run.status === "running",
-  ).length;
-  const page = engine
-    ? engine.runs.length
-      ? `Runs ${engine.offset + 1}–${engine.offset + engine.runs.length} of ${engine.total}`
-      : `No runs at offset ${engine.offset} (of ${engine.total})`
-    : null;
-
-  return (
-    <>
-      <Facts>
-        <Fact term="Running core-deliver runs on the current engine page">
-          {running ?? <Skeleton className="h-5 w-8" />}
-        </Fact>
-        <Fact term="Engine page">
-          {page ?? <Skeleton className="h-5 w-24" />}
-        </Fact>
-      </Facts>
-      <Observed what="Engine runs" at={observedAt} />
-    </>
-  );
-}
-
-function Admitted({
-  issues,
-  capacity,
-  observedAt,
-}: {
-  issues?: IssueSummary[];
-  capacity?: number;
-  observedAt?: string;
-}) {
-  const counted = issues?.filter(countsAgainstCapacity);
-  return (
-    <div className="flex min-w-0 flex-col gap-3">
-      {!counted ? (
-        <span role="status" className="sr-only">
-          Loading admission capacity…
-        </span>
-      ) : null}
-      <Ratio
-        reading={
-          counted && capacity !== undefined
-            ? {
-                label: "Admitted issues of capacity",
-                value: counted.length,
-                max: capacity,
-                caption: `Admitted ${counted.length} of ${capacity}`,
-              }
-            : undefined
-        }
-      />
-      <div className="flex min-h-11 min-w-0 items-center">
-        {!counted ? (
-          <Skeleton className="h-8 w-44" />
-        ) : counted.length ? (
-          <div
-            role="region"
-            aria-label="Capacity issue links"
-            tabIndex={0}
-            className="w-full min-w-0 overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <ul
-              aria-label="Issues counted against capacity"
-              className="flex min-w-0 items-center gap-2"
-            >
-              {counted.map((issue) => (
-                <li
-                  key={issue.issue}
-                  className="flex shrink-0 items-center gap-1"
-                >
-                  <IssueButton issue={issue.issue} />
-                  <StatusBadge value={issue.status} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <EmptyNote>
-            No admitted issue counts against capacity right now.
-          </EmptyNote>
-        )}
-      </div>
-      <Observed what="Work items" at={observedAt} />
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Attention
 // ---------------------------------------------------------------------------
-
-function AttentionPanel({
-  factory,
-  loading,
-}: {
-  factory: FactoryValue;
-  loading: boolean;
-}) {
-  return (
-    <Panel
-      title="Attention"
-      description="Material findings from analysis that Samson also sees; open items first."
-    >
-      <div
-        role="region"
-        aria-label="Attention observations"
-        tabIndex={0}
-        className="flex h-60 min-w-0 flex-col gap-4 overflow-auto scrollbar-gutter-stable focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:h-40"
-      >
-        {!factory && loading ? (
-          <div role="status" className="flex flex-col gap-4">
-            <span className="sr-only">Loading attention observations…</span>
-            <Skeleton className="h-44 lg:h-29" />
-            <Skeleton className="h-8 w-56 lg:h-4" />
-          </div>
-        ) : (
-          <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-            {(data, observedAt) => (
-              <AttentionList items={data.attention} observedAt={observedAt} />
-            )}
-          </Section>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
-function AttentionList({
-  items,
-  observedAt,
-}: {
-  items: AttentionItem[];
-  observedAt: string;
-}) {
-  const sorted = [...items].sort(
-    (left, right) =>
-      Number(right.status === "open") - Number(left.status === "open") ||
-      time(right.at) - time(left.at),
-  );
-  const open = sorted.some((item) => item.status === "open");
-  return (
-    <>
-      {open ? null : <EmptyNote>No open attention items.</EmptyNote>}
-      {sorted.length ? (
-        <ul className="flex min-w-0 flex-col gap-3">
-          {sorted.map((item) => (
-            <AttentionRow key={item.fingerprint} item={item} />
-          ))}
-        </ul>
-      ) : null}
-      <Observed what="Attention items" at={observedAt} />
-    </>
-  );
-}
 
 function AttentionRow({ item }: { item: AttentionItem }) {
   const { openReport } = useConsole();
   const titleId = useId();
   const report = item.report;
+
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -524,36 +473,89 @@ function AttentionRow({ item }: { item: AttentionItem }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Analysis
-// ---------------------------------------------------------------------------
+function AttentionList({
+  items,
+  observedAt,
+}: {
+  items: AttentionItem[];
+  observedAt: string;
+}) {
+  const sorted = [...items].sort(
+    (left, right) =>
+      Number(right.status === "open") - Number(left.status === "open") ||
+      time(right.at) - time(left.at),
+  );
 
-function AnalysisPanel({
+  const open = sorted.some((item) => item.status === "open");
+
+  return (
+    <>
+      {open ? null : <EmptyNote>No open attention items.</EmptyNote>}
+      {sorted.length ? (
+        <ul className="flex min-w-0 flex-col gap-3">
+          {sorted.map((item) => (
+            <AttentionRow key={item.fingerprint} item={item} />
+          ))}
+        </ul>
+      ) : null}
+      <Observed what="Attention items" at={observedAt} />
+    </>
+  );
+}
+
+function AttentionPanel({
   factory,
-  engine,
   loading,
 }: {
   factory: FactoryValue;
-  engine: EngineValue;
   loading: boolean;
 }) {
+  const observations = useScrollFocus();
+
   return (
-    <Panel title="Analysis" description={ADVISORY}>
-      <AnalyzeNow factory={factory} />
-      <RunningAnalyses engine={engine} loading={loading} />
-      <Reports factory={factory} loading={loading} />
+    <Panel
+      title="Attention"
+      description="Material findings from analysis that Samson also sees; open items first."
+    >
+      <div
+        ref={observations.ref}
+        role="region"
+        aria-label="Attention observations"
+        tabIndex={observations.tabIndex}
+        className="flex h-60 min-w-0 flex-col gap-4 overflow-auto scrollbar-gutter-stable focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:h-40"
+      >
+        {!factory && loading ? (
+          <div role="status" className="flex flex-col gap-4">
+            <span className="sr-only">Loading attention observations…</span>
+            <Skeleton className="h-44 lg:h-29" />
+            <Skeleton className="h-8 w-56 lg:h-4" />
+          </div>
+        ) : (
+          <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+            {(data, observedAt) => (
+              <AttentionList items={data.attention} observedAt={observedAt} />
+            )}
+          </Section>
+        )}
+      </div>
     </Panel>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Analysis
+// ---------------------------------------------------------------------------
 
 function AnalyzeNow({ factory }: { factory: FactoryValue }) {
   const headingId = useId();
   const triggerId = useId();
   const [chosen, setChosen] = useState("factory");
+
   const admitted =
     factory?.state === "available"
       ? factory.data.issues.filter((issue) => issue.admitted)
       : [];
+
   const choices = [
     { value: "factory", label: "Whole factory" },
     ...admitted.map((issue) => ({
@@ -561,10 +563,12 @@ function AnalyzeNow({ factory }: { factory: FactoryValue }) {
       label: `Issue #${issue.issue}`,
     })),
   ];
+
   // A chosen issue that is no longer admitted falls back to the whole factory.
   const scope = choices.some((choice) => choice.value === chosen)
     ? chosen
     : "factory";
+
   return (
     <section
       aria-labelledby={headingId}
@@ -578,7 +582,9 @@ function AnalyzeNow({ factory }: { factory: FactoryValue }) {
           items={choices}
           value={scope}
           onValueChange={(value) => {
-            if (value !== null) setChosen(value);
+            if (value !== null) {
+              setChosen(value);
+            }
           }}
         >
           <SelectControlLabel>Analysis scope</SelectControlLabel>
@@ -607,6 +613,7 @@ function RunningAnalyses({
   loading: boolean;
 }) {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -622,6 +629,7 @@ function RunningAnalyses({
               run.workflow_name === "core-analyze" &&
               (run.status === "running" || run.status === "pending"),
           );
+
           return (
             <>
               {running.length ? (
@@ -654,50 +662,10 @@ function RunningAnalyses({
   );
 }
 
-function Reports({
-  factory,
-  loading,
-}: {
-  factory: FactoryValue;
-  loading: boolean;
-}) {
-  const headingId = useId();
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="flex min-w-0 flex-col gap-2"
-    >
-      <h3 id={headingId} className="text-sm font-medium">
-        Reports
-      </h3>
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => {
-          const reports = [...data.analysis].sort(
-            (left, right) => time(right.at) - time(left.at),
-          );
-          return (
-            <>
-              {reports.length ? (
-                <ul className="flex min-w-0 flex-col gap-3">
-                  {reports.map((report) => (
-                    <ReportRow key={report.run} report={report} />
-                  ))}
-                </ul>
-              ) : (
-                <EmptyNote>No analysis report has been recorded yet.</EmptyNote>
-              )}
-              <Observed what="Analysis index" at={observedAt} />
-            </>
-          );
-        }}
-      </Section>
-    </section>
-  );
-}
-
 function ReportRow({ report }: { report: AnalysisIndexEntry }) {
   const { openReport } = useConsole();
   const summaryId = useId();
+
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -724,16 +692,66 @@ function ReportRow({ report }: { report: AnalysisIndexEntry }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Usage
-// ---------------------------------------------------------------------------
+function Reports({
+  factory,
+  loading,
+}: {
+  factory: FactoryValue;
+  loading: boolean;
+}) {
+  const headingId = useId();
 
-const USAGE_METERS = [
-  "Subscription allowance",
-  "Context occupancy",
-  "Session usage",
-  "API-equivalent cost",
-];
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <h3 id={headingId} className="text-sm font-medium">
+        Reports
+      </h3>
+      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+        {(data, observedAt) => {
+          const reports = [...data.analysis].sort(
+            (left, right) => time(right.at) - time(left.at),
+          );
+
+          return (
+            <>
+              {reports.length ? (
+                <ul className="flex min-w-0 flex-col gap-3">
+                  {reports.map((report) => (
+                    <ReportRow key={report.run} report={report} />
+                  ))}
+                </ul>
+              ) : (
+                <EmptyNote>No analysis report has been recorded yet.</EmptyNote>
+              )}
+              <Observed what="Analysis index" at={observedAt} />
+            </>
+          );
+        }}
+      </Section>
+    </section>
+  );
+}
+
+function AnalysisPanel({
+  factory,
+  engine,
+  loading,
+}: {
+  factory: FactoryValue;
+  engine: EngineValue;
+  loading: boolean;
+}) {
+  return (
+    <Panel title="Analysis" description={ADVISORY}>
+      <AnalyzeNow factory={factory} />
+      <RunningAnalyses engine={engine} loading={loading} />
+      <Reports factory={factory} loading={loading} />
+    </Panel>
+  );
+}
 
 function UsagePanel() {
   return (
@@ -755,121 +773,57 @@ function UsagePanel() {
 }
 
 // ---------------------------------------------------------------------------
-// Analysis report dialog
+// Usage
 // ---------------------------------------------------------------------------
 
-export function ReportDialog({
-  run,
-  close,
-}: {
-  run: string | null;
-  close: () => void;
-}) {
-  const { scope } = useConsole();
-  const query = useReport(scope, run);
-  return (
-    <Dialog
-      open={run !== null}
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogContent scrollable className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Analysis report</DialogTitle>
-          <DialogDescription>{ADVISORY}</DialogDescription>
-        </DialogHeader>
-        {run === null ? null : query.isPending ? (
-          <LoadingRows label="Loading the analysis report…" />
-        ) : query.isError ? (
-          <div className="flex min-w-0 flex-col gap-3">
-            <ErrorNote>
-              {query.error instanceof ApiError && query.error.status === 404
-                ? "No report is recorded for that run."
-                : query.error.message}
-            </ErrorNote>
-            <div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={query.isFetching}
-                onClick={() => void query.refetch()}
-              >
-                <RotateCcw aria-hidden="true" />
-                Retry
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <ReportView report={query.data} readAt={query.dataUpdatedAt} />
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
+const USAGE_METERS = [
+  "Subscription allowance",
+  "Context occupancy",
+  "Session usage",
+  "API-equivalent cost",
+];
 
-function ReportView({
-  report,
-  readAt,
-}: {
-  report: AnalysisReport;
-  readAt: number;
-}) {
-  const read = readAt ? new Date(readAt).toISOString() : null;
+export function Health({ loading }: { loading: boolean }) {
+  const { snapshot } = useConsole();
+  const factory = snapshot?.factory;
+  const engine = snapshot?.engine;
+
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Facts>
-        <Fact term="Status">
-          <StatusBadge value={report.status} />
-        </Fact>
-        <Fact term="Scope">{scopeLabel(report.scope)}</Fact>
-        <Fact term="Trigger">{report.trigger}</Fact>
-        <Fact term="Recorded at">
-          <When value={report.at} /> (<Ago value={report.at} />)
-        </Fact>
-        <Fact term="Run">
-          <Mono>{report.run}</Mono>
-        </Fact>
-        <Fact term="Result">
-          {report.result ? (
-            <StatusBadge value={report.result.result} />
-          ) : (
-            "No result recorded"
-          )}
-        </Fact>
-        <Fact term="Problem">
-          {report.problem ? (
-            <LongText>{report.problem}</LongText>
-          ) : (
-            "None recorded"
-          )}
-        </Fact>
-        <Fact term="Read by the Console">
-          {read ? (
-            <>
-              <When value={read} /> (<Ago value={read} />)
-            </>
-          ) : (
-            "Not recorded"
-          )}
-        </Fact>
-      </Facts>
-      {report.result ? (
-        <ReportResult result={report.result} />
-      ) : (
-        <Unavailable title="No result">
-          The analysis recorded no result. A failed analysis does not mean the
-          factory is healthy or unhealthy.
-        </Unavailable>
-      )}
+    <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="min-w-0">
+        <EnginePanel engine={engine} loading={loading} />
+      </div>
+      <div className="min-w-0">
+        <CapacityPanel
+          factory={factory}
+          engine={engine}
+          capacity={snapshot?.settings.capacity ?? null}
+          capacityReason={snapshot?.settings.configReason ?? null}
+          loading={loading}
+        />
+      </div>
+      <div className="min-w-0">
+        <AttentionPanel factory={factory} loading={loading} />
+      </div>
+      <div className="min-w-0">
+        <AnalysisPanel factory={factory} engine={engine} loading={loading} />
+      </div>
+      <div className="min-w-0 lg:col-span-2">
+        <UsagePanel />
+      </div>
     </div>
   );
 }
 
-type ReportResultValue = NonNullable<AnalysisReport["result"]>;
+// ---------------------------------------------------------------------------
+// Analysis report dialog
+// ---------------------------------------------------------------------------
 
 function Evidence({ ids }: { ids: string[] }) {
-  if (!ids.length) return <>None cited</>;
+  if (!ids.length) {
+    return <>None cited</>;
+  }
+
   return (
     <ul aria-label="Evidence ids" className="flex min-w-0 flex-wrap gap-2">
       {ids.map((id, index) => (
@@ -880,6 +834,42 @@ function Evidence({ ids }: { ids: string[] }) {
     </ul>
   );
 }
+
+function Finding({
+  finding,
+}: {
+  finding: ReportResultValue["findings"][number];
+}) {
+  return (
+    <li className="flex min-w-0 flex-col gap-3 rounded-lg border p-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Badge variant={finding.material ? "warning" : "secondary"}>
+          {finding.material ? "Material" : "Advisory"}
+        </Badge>
+        <h4 className="min-w-0 break-words text-sm font-medium">
+          {finding.title}
+        </h4>
+      </div>
+      <LongText>{finding.explanation}</LongText>
+      <Facts>
+        <Fact term="Alternatives">
+          <TextList items={finding.alternatives} empty="None recorded" />
+        </Fact>
+        <Fact term="Evidence">
+          <Evidence ids={finding.evidence} />
+        </Fact>
+        <Fact term="Next step">
+          <LongText>{finding.next_step}</LongText>
+        </Fact>
+        <Fact term="How to tell">
+          <LongText>{finding.how_to_tell}</LongText>
+        </Fact>
+      </Facts>
+    </li>
+  );
+}
+
+type ReportResultValue = NonNullable<AnalysisReport["result"]>;
 
 function ReportResult({ result }: { result: ReportResultValue }) {
   return (
@@ -931,36 +921,124 @@ function ReportResult({ result }: { result: ReportResultValue }) {
   );
 }
 
-function Finding({
-  finding,
+function ReportView({
+  report,
+  readAt,
 }: {
-  finding: ReportResultValue["findings"][number];
+  report: AnalysisReport;
+  readAt: number;
 }) {
+  const read = readAt ? new Date(readAt).toISOString() : null;
+
   return (
-    <li className="flex min-w-0 flex-col gap-3 rounded-lg border p-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Badge variant={finding.material ? "warning" : "secondary"}>
-          {finding.material ? "Material" : "Advisory"}
-        </Badge>
-        <h4 className="min-w-0 break-words text-sm font-medium">
-          {finding.title}
-        </h4>
-      </div>
-      <LongText>{finding.explanation}</LongText>
+    <div className="flex min-w-0 flex-col gap-6">
       <Facts>
-        <Fact term="Alternatives">
-          <TextList items={finding.alternatives} empty="None recorded" />
+        <Fact term="Status">
+          <StatusBadge value={report.status} />
         </Fact>
-        <Fact term="Evidence">
-          <Evidence ids={finding.evidence} />
+        <Fact term="Scope">{scopeLabel(report.scope)}</Fact>
+        <Fact term="Trigger">{report.trigger}</Fact>
+        <Fact term="Recorded at">
+          <When value={report.at} /> (<Ago value={report.at} />)
         </Fact>
-        <Fact term="Next step">
-          <LongText>{finding.next_step}</LongText>
+        <Fact term="Run">
+          <Mono>{report.run}</Mono>
         </Fact>
-        <Fact term="How to tell">
-          <LongText>{finding.how_to_tell}</LongText>
+        <Fact term="Result">
+          {report.result ? (
+            <StatusBadge value={report.result.result} />
+          ) : (
+            "No result recorded"
+          )}
+        </Fact>
+        <Fact term="Problem">
+          {report.problem ? (
+            <LongText>{report.problem}</LongText>
+          ) : (
+            "None recorded"
+          )}
+        </Fact>
+        <Fact term="Read by the Console">
+          {read ? (
+            <>
+              <When value={read} /> (<Ago value={read} />)
+            </>
+          ) : (
+            "Not recorded"
+          )}
         </Fact>
       </Facts>
-    </li>
+      {report.result ? (
+        <ReportResult result={report.result} />
+      ) : (
+        <Unavailable title="No result">
+          The analysis recorded no result. A failed analysis does not mean the
+          factory is healthy or unhealthy.
+        </Unavailable>
+      )}
+    </div>
+  );
+}
+
+function ReportBody({ query }: { query: ReturnType<typeof useReport> }) {
+  if (query.isPending) {
+    return <LoadingRows label="Loading the analysis report…" />;
+  }
+
+  if (query.isError) {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <ErrorNote>
+          {query.error instanceof ApiError && query.error.status === 404
+            ? "No report is recorded for that run."
+            : query.error.message}
+        </ErrorNote>
+        <div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => {
+              query.refetch().catch(globalThis.reportError);
+            }}
+          >
+            <RotateCcw aria-hidden="true" />
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return <ReportView report={query.data} readAt={query.dataUpdatedAt} />;
+}
+
+export function ReportDialog({
+  run,
+  close,
+}: {
+  run: string | null;
+  close: () => void;
+}) {
+  const { scope } = useConsole();
+  const query = useReport(scope, run);
+
+  return (
+    <Dialog
+      open={run !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          close();
+        }
+      }}
+    >
+      <DialogContent scrollable className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Analysis report</DialogTitle>
+          <DialogDescription>{ADVISORY}</DialogDescription>
+        </DialogHeader>
+        {run === null ? null : <ReportBody query={query} />}
+      </DialogContent>
+    </Dialog>
   );
 }

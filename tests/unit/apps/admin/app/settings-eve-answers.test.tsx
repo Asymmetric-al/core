@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +20,7 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 import type { ComponentType } from "react";
 
 const AT = "2026-12-05T00:00:00.000Z";
+
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -33,12 +34,18 @@ function answering(path: string, load: Answer, change?: Answer) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
-      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+
+      if (!url.endsWith(path)) {
+        return await new Promise<Response>(() => {});
+      }
+
       const method =
         input instanceof Request ? input.method : (init?.method ?? "GET");
+
       const { status = 200, body } =
         method === "GET" || !change ? load : change;
-      return new Response(JSON.stringify(body), {
+
+      return Response.json(body, {
         status,
         headers: { "content-type": "application/json" },
       });
@@ -70,6 +77,7 @@ beforeEach(() => {
     }),
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -170,7 +178,7 @@ const memoryView = {
   requestId: "request-1",
 };
 
-const cases: Array<{
+const cases: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -178,7 +186,7 @@ const cases: Array<{
   refused: string;
   wrong: unknown;
   unknown: { what: string; body: unknown };
-}> = [
+}[] = [
   {
     name: "engineering monitors",
     Screen: EveEngineeringMonitorsPanel,
@@ -342,17 +350,17 @@ describe("Eve settings read each route's answer through the route's schema (revi
       it("says an answer of the wrong shape couldn't be read, never a blank panel or a thrown render", async () => {
         answering(path, { body: wrong });
         show(Screen);
-        expect(
-          await screen.findAllByText(sentence, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(sentence, { exact: false }),
+        ).resolves.not.toHaveLength(0);
       });
 
       it(`says the same of an answer holding ${unknown.what} this screen does not know`, async () => {
         answering(path, { body: unknown.body });
         show(Screen);
-        expect(
-          await screen.findAllByText(sentence, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(sentence, { exact: false }),
+        ).resolves.not.toHaveLength(0);
       });
 
       it("shows the route's refusal in its own words when they are text", async () => {
@@ -361,12 +369,12 @@ describe("Eve settings read each route's answer through the route's schema (revi
           body: { error: "Only tenant administrators can open Eve settings." },
         });
         show(Screen);
-        expect(
-          await screen.findAllByText(
+        await expect(
+          screen.findAllByText(
             "Only tenant administrators can open Eve settings.",
             { exact: false },
           ),
-        ).not.toHaveLength(0);
+        ).resolves.not.toHaveLength(0);
       });
 
       it("shows its own words for a refusal whose error is not text, never [object Object]", async () => {
@@ -375,9 +383,9 @@ describe("Eve settings read each route's answer through the route's schema (revi
           body: { error: { message: "not text" }, requestId: "request-1" },
         });
         show(Screen);
-        expect(
-          await screen.findAllByText(refused, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(refused, { exact: false }),
+        ).resolves.not.toHaveLength(0);
         expect(
           screen.queryAllByText("[object Object]", { exact: false }),
         ).toHaveLength(0);
@@ -389,9 +397,9 @@ describe("Eve settings read each route's answer through the route's schema (revi
           body: { error: "   ", requestId: "request-1" },
         });
         show(Screen);
-        expect(
-          await screen.findAllByText(refused, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(refused, { exact: false }),
+        ).resolves.not.toHaveLength(0);
       });
     },
   );
@@ -406,7 +414,7 @@ async function addMemory() {
   fireEvent.submit(title);
 }
 
-const changes: Array<{
+const changes: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -414,7 +422,7 @@ const changes: Array<{
   wrong: unknown;
   refused: string;
   change: () => Promise<void>;
-}> = [
+}[] = [
   {
     name: "launch readiness",
     Screen: EveLaunchReadinessPanel,
@@ -476,9 +484,9 @@ describe("Eve settings never say a change failed when only its answer couldn't b
         answering(path, { body: view }, { body: wrong });
         show(Screen);
         await change();
-        expect(
-          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+        ).resolves.not.toHaveLength(0);
       });
 
       it("says a change answered by a server failure whose error is not text may have been made, never [object Object]", async () => {
@@ -489,9 +497,9 @@ describe("Eve settings never say a change failed when only its answer couldn't b
         );
         show(Screen);
         await change();
-        expect(
-          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+        ).resolves.not.toHaveLength(0);
         expect(screen.queryAllByText(refused, { exact: false })).toHaveLength(
           0,
         );
@@ -508,9 +516,9 @@ describe("Eve settings never say a change failed when only its answer couldn't b
         );
         show(Screen);
         await change();
-        expect(
-          await screen.findAllByText(refused, { exact: false }),
-        ).not.toHaveLength(0);
+        await expect(
+          screen.findAllByText(refused, { exact: false }),
+        ).resolves.not.toHaveLength(0);
         expect(
           screen.queryAllByText("[object Object]", { exact: false }),
         ).toHaveLength(0);
@@ -536,9 +544,9 @@ describe("private memory reads the route's exclusions through the route's schema
     );
     show(EveAdminMemoryPanel);
     await addMemory();
-    expect(
-      await screen.findByText("Not stored: secret, credential."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Not stored: secret, credential."),
+    ).resolves.toBeTruthy();
   });
 
   it("says plainly the memory was not stored when an exclusion is one the screen does not know", async () => {
@@ -555,9 +563,9 @@ describe("private memory reads the route's exclusions through the route's schema
     );
     show(EveAdminMemoryPanel);
     await addMemory();
-    expect(
-      await screen.findByText("Could not update private Eve memory."),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Could not update private Eve memory."),
+    ).resolves.toBeTruthy();
     expect(screen.queryAllByText("hobby", { exact: false })).toHaveLength(0);
   });
 });

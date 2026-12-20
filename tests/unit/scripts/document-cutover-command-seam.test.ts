@@ -21,11 +21,14 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import { InMemoryDocumentCutoverProofStore } from "../../../packages/api/src/document-cutover";
+import {
+  InMemoryDocumentCutoverProofStore,
+  recordDocumentCutoverApproval,
+} from "../../../packages/api/src/document-cutover";
 import { runDocumentCutoverCommand } from "../../../scripts/document-cutover/assess-document-cutover";
 import {
   DocumentEnvironmentFixture,
@@ -33,33 +36,11 @@ import {
 } from "../packages/api/document-cutover-test-fixture";
 
 const createClientCalls = vi.hoisted(() => ({ count: 0 }));
-const approvalCalls = vi.hoisted(() => ({
-  authorizations: [] as unknown[],
-}));
 
-// Transparent wrapper: records the authorization the command passes to the
-// library approval, then runs the real implementation.
-vi.mock(
-  "../../../packages/api/src/document-cutover",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/api/src/document-cutover")
-      >();
-    return {
-      ...actual,
-      recordDocumentCutoverApproval: (
-        input: Parameters<typeof actual.recordDocumentCutoverApproval>[0],
-      ) => {
-        approvalCalls.authorizations.push(input.authorization);
-        return actual.recordDocumentCutoverApproval(input);
-      },
-    };
-  },
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count and reject Supabase client construction even when injected detectors have a key and no request would follow.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
+
   return {
     ...actual,
     createClient: () => {
@@ -69,16 +50,15 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
 const SCRIPT_PATH = path.join(
   REPO_ROOT,
   "scripts/document-cutover/assess-document-cutover.ts",
 );
 
 const LOOPBACK_URL = "http://127.0.0.1:54321";
+
 /** Obviously fake, built at runtime; never a real credential. */
 const FAKE_DB_PASSWORD = ["seam", "2067", "not", "a", "password"].join("-");
 const HOSTED_URL = "https://seam2066hostedproject.supabase.co";
@@ -90,18 +70,26 @@ beforeEach(() => {
   createClientCalls.count = 0;
   output = [];
   savedEnv = { ...process.env };
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+
+  vi.unstubAllEnvs();
+
   for (const key of Object.keys(process.env)) {
-    if (!(key in savedEnv)) delete process.env[key];
+    if (!(key in savedEnv)) {
+      Reflect.deleteProperty(process.env, key);
+    }
   }
+
   Object.assign(process.env, savedEnv);
 });
 
@@ -111,8 +99,8 @@ function cleanDetectors() {
 
 describe("#2066 command seam — env comes from deps, not the process", () => {
   it("resolves the target from deps.env even when process.env names a different, production target", async () => {
-    process.env.SUPABASE_URL = HOSTED_URL;
-    process.env.VERCEL_ENV = "production";
+    vi.stubEnv("SUPABASE_URL", HOSTED_URL);
+    vi.stubEnv("VERCEL_ENV", "production");
 
     const exitCode = await runDocumentCutoverCommand({
       argv: [],
@@ -129,7 +117,9 @@ describe("#2066 command seam — env comes from deps, not the process", () => {
 
   it("stops the line on a production target named only in deps.env", async () => {
     for (const key of Object.keys(process.env)) {
-      if (key.startsWith("VERCEL_")) delete process.env[key];
+      if (key.startsWith("VERCEL_")) {
+        vi.stubEnv(key, undefined);
+      }
     }
 
     const exitCode = await runDocumentCutoverCommand({
@@ -170,16 +160,83 @@ describe("#2066 command seam — injected detectors", () => {
 });
 
 describe("#2067 approval path — owners from allowlist.json, never allowedOwnerIds", () => {
-  it("passes authorization { owners: [{ id, role }] } from the committed allowlist and no allowedOwnerIds", async () => {
-    const allowlist = JSON.parse(
-      readFileSync(
-        path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
-        "utf8",
-      ),
-    ) as { owners: Array<{ id: string; role: string }> };
+  function listedOwner() {
+    const allowlist = z
+      .object({
+        owners: z.array(z.looseObject({ id: z.string(), role: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
+            "utf-8",
+          ),
+        ),
+      );
+
     const [owner] = allowlist.owners;
-    if (!owner) throw new Error("allowlist.json lists no owner");
-    approvalCalls.authorizations = [];
+
+    if (!owner) {
+      throw new Error("allowlist.json lists no owner");
+    }
+
+    return { allowlist, owner };
+  }
+
+  it("refuses an unlisted role for a real owner before recording a proof", async () => {
+    const { owner } = listedOwner();
+    const store = new InMemoryDocumentCutoverProofStore();
+
+    const status = await runDocumentCutoverCommand({
+      argv: [
+        "--decision",
+        "no_go",
+        "--owner",
+        owner.id,
+        "--owner-role",
+        `${owner.role}-unlisted`,
+        "--statement",
+        "Offline rejected approval.",
+      ],
+      env: { SUPABASE_URL: LOOPBACK_URL },
+      detectors: cleanDetectors(),
+      store,
+    });
+
+    expect(status).toBe(1);
+    expect(output.join("\n")).toContain(
+      "--owner/--owner-role must name an owner listed in docs/ops/document-cutover/allowlist.json; no proof recorded.",
+    );
+    await expect(store.list()).resolves.toEqual([]);
+  });
+
+  it("records a listed owner's no-go through the default approval implementation", async () => {
+    const { owner } = listedOwner();
+    const store = new InMemoryDocumentCutoverProofStore();
+
+    const status = await runDocumentCutoverCommand({
+      argv: [
+        "--decision",
+        "no_go",
+        "--owner",
+        owner.id,
+        "--owner-role",
+        owner.role,
+        "--statement",
+        "Offline default approval.",
+      ],
+      env: { SUPABASE_URL: LOOPBACK_URL },
+      detectors: cleanDetectors(),
+      store,
+    });
+
+    expect(status).toBe(1);
+    await expect(store.list()).resolves.toHaveLength(1);
+  });
+
+  it("passes authorization { owners: [{ id, role }] } from the committed allowlist and no allowedOwnerIds", async () => {
+    const { allowlist, owner } = listedOwner();
+    const recordApproval = vi.fn(recordDocumentCutoverApproval);
     const store = new InMemoryDocumentCutoverProofStore();
 
     const exitCode = await runDocumentCutoverCommand({
@@ -195,17 +252,19 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
       ],
       env: { SUPABASE_URL: LOOPBACK_URL },
       detectors: cleanDetectors(),
+      recordApproval,
       store,
     });
 
     expect(exitCode).not.toBe(0);
-    expect(await store.list()).toHaveLength(1);
-    expect(approvalCalls.authorizations).toEqual([
-      { owners: allowlist.owners },
-    ]);
-    expect(approvalCalls.authorizations[0]).not.toHaveProperty(
-      "allowedOwnerIds",
+    await expect(store.list()).resolves.toHaveLength(1);
+
+    const authorizations = recordApproval.mock.calls.map(
+      ([input]) => input.authorization,
     );
+
+    expect(authorizations).toEqual([{ owners: allowlist.owners }]);
+    expect(authorizations[0]).not.toHaveProperty("allowedOwnerIds");
   });
 });
 
@@ -214,13 +273,16 @@ describe("#2067 --verify on a malformed proof", () => {
     // --verify only reads proofs inside docs/ops/document-cutover/proofs/.
     const dir = path.join(REPO_ROOT, "docs/ops/document-cutover/proofs");
     mkdirSync(dir, { recursive: true });
+
     const file = path.join(
       dir,
       `seam-2067-malformed-${randomBytes(6).toString("hex")}.json`,
     );
+
     writeFileSync(file, JSON.stringify({ proofSchemaVersion: "2" }), {
       flag: "wx",
     });
+
     try {
       const exitCode = await runDocumentCutoverCommand({
         argv: ["--verify", file],
@@ -242,6 +304,7 @@ describe("#2067 --verify on a malformed proof", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "seam-2067-proof-"));
     const file = path.join(dir, "proof.json");
     writeFileSync(file, JSON.stringify({ proofSchemaVersion: "2" }));
+
     try {
       const exitCode = await runDocumentCutoverCommand({
         argv: ["--verify", file],
@@ -260,7 +323,7 @@ describe("#2066 command seam — script entry point", () => {
   it("still runs the command when the script is executed directly (--help exits 0)", () => {
     const result = spawnSync("bun", [SCRIPT_PATH, "--help"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
     });
 

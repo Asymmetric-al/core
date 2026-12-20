@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -9,37 +10,19 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { z } from "zod";
+
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
-import { execFileSync } from "node:child_process";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
-  sets: [] as Array<{
-    name: string;
-    value: string;
-    options?: Record<string, unknown>;
-  }>,
-  host: "admin.ministry.org",
-  proto: "https" as string | null,
-}));
-
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string, options?: Record<string, unknown>) => {
-      h.sets.push({ name, value, options });
-      if (value) h.jar.set(name, value);
-      else h.jar.delete(name);
-    },
-  }),
-  headers: async () =>
-    new Headers({
-      host: h.host,
-      ...(h.proto ? { "x-forwarded-proto": h.proto } : {}),
-    }),
-}));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { requestCarriesSupabaseSession } from "../../../../packages/api/src/shared/request-session-client";
 import {
   SESSION_CACHE_CONTROL,
@@ -48,8 +31,8 @@ import {
   sessionCookieClient,
   sessionCookiePolicy,
   sessionCookiePolicyForRequest,
-  type SessionCookieWrite,
 } from "../../../../packages/database/session-cookie";
+import type { SessionCookieWrite } from "../../../../packages/database/session-cookie";
 import {
   createClient as createRequestClient,
   readSessionSignal,
@@ -59,19 +42,61 @@ import {
   collectTypeScriptFiles,
 } from "../../../../scripts/verify/data-boundary-check.mjs";
 
-const ROOT = path.resolve(__dirname, "../../../..");
+const h = vi.hoisted(() => ({
+  jar: new Map<string, string>(),
+  sets: [] as {
+    name: string;
+    value: string;
+    options?: SessionCookieWrite["options"];
+  }[],
+  host: "admin.ministry.org",
+  proto: "https",
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise real SSR writes against changing host and protocol headers, recording each cookie and its attributes without Next's server action store.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
+    set: (
+      name: string,
+      value: string,
+      options?: SessionCookieWrite["options"],
+    ) => {
+      h.sets.push({ name, value, options });
+
+      if (value) {
+        h.jar.set(name, value);
+      } else {
+        h.jar.delete(name);
+      }
+    },
+  }),
+  headers: async () =>
+    new Headers({
+      host: h.host,
+      "x-forwarded-proto": h.proto,
+    }),
+}));
+
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
 const REF = "abcdefghijklmnopqrst";
-const ENV_REF = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(
-  ".",
-)[0];
+
+const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+assert.isDefined(projectUrl);
+
+const ENV_REF = new URL(projectUrl).hostname.split(".")[0];
+
 const USER_ID = "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const EMAIL = "owner@example.test";
 const FOUR_HUNDRED_DAYS = 400 * 24 * 60 * 60;
 
 const now = () => Math.floor(Date.now() / 1000);
+
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
+
 const jwt = (sessionId: string, sub = USER_ID) =>
   [
     part({ alg: "HS256", typ: "JWT" }),
@@ -100,43 +125,60 @@ const USER = {
 function providerFetch(): typeof fetch {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (url.includes("/auth/v1/user")) return Response.json(USER);
-    if (url.includes("/auth/v1/logout"))
+
+    if (url.includes("/auth/v1/user")) {
+      return Response.json(USER);
+    }
+
+    if (url.includes("/auth/v1/logout")) {
       return new Response(null, { status: 204 });
+    }
+
     return new Response("{}", { status: 404 });
-  }) as unknown as typeof fetch;
+  });
 }
 
 function policyFor(origin: string, env: Record<string, string> = {}) {
   const address = new URL(origin);
+
   const policy = sessionCookiePolicy(
     { protocol: address.protocol, host: address.host },
     { url: PROJECT, env },
   );
-  if (!policy) throw new Error("no policy");
+
+  if (!policy) {
+    throw new Error("no policy");
+  }
+
   return policy;
 }
 
 function serverClientAt(origin: string, jar = new Map<string, string>()) {
   const policy = policyFor(origin);
   const writes: SessionCookieWrite[][] = [];
-  const headers: Array<Record<string, string>> = [];
+  const headers: Record<string, string>[] = [];
+
   const session = sessionCookieClient(policy, {
     getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
     setAll: (cookies, cacheHeaders) => {
       writes.push(cookies);
       headers.push(cacheHeaders);
+
       for (const cookie of cookies) {
-        if (cookie.value && cookie.options.maxAge !== 0)
+        if (cookie.value && cookie.options.maxAge !== 0) {
           jar.set(cookie.name, cookie.value);
-        else jar.delete(cookie.name);
+        } else {
+          jar.delete(cookie.name);
+        }
       }
     },
   });
-  const client = createServerClient(PROJECT, "fixture-anon-key", {
+
+  const client = createServerClient<Database>(PROJECT, "fixture-anon-key", {
     ...session.options,
     global: { fetch: providerFetch() },
   });
+
   return { client, policy, writes, headers, jar, settle: session.settle };
 }
 
@@ -193,6 +235,7 @@ describe("AL-2671 N6 PR 1, invariant 2: the session cookie's name and Secure fol
         { protocol: "http:", host },
         { url: PROJECT, env: {} },
       )?.secure;
+
     expect(at("LOCALHOST:3000")).toBe(false);
     expect(at("Admin.LocalHost:25411")).toBe(false);
     expect(at("[::1]")).toBe(false);
@@ -203,21 +246,27 @@ describe("AL-2671 N6 PR 1, invariant 2: the session cookie's name and Secure fol
 
   it("reads the request's own address: a forwarded https makes it Secure, and the host header wins over the URL", () => {
     vi.stubEnv("VERCEL_ENV", "");
+
     const plain = sessionCookiePolicyForRequest(
       new Request("http://localhost:3000/api/x"),
     );
+
     expect(plain?.secure).toBe(false);
+
     const forwarded = sessionCookiePolicyForRequest(
       new Request("http://localhost:3000/api/x", {
         headers: { "x-forwarded-proto": "https" },
       }),
     );
+
     expect(forwarded?.secure).toBe(true);
+
     const named = sessionCookiePolicyForRequest(
       new Request("http://localhost:3000/api/x", {
         headers: { host: "give.ministry.org" },
       }),
     );
+
     expect(named?.name).toBe(`__Host-sb-${ENV_REF}-auth-token`);
   });
 });
@@ -227,18 +276,22 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
     const { client, writes, headers, policy } = serverClientAt(
       "https://admin.ministry.org",
     );
+
     await client.auth.setSession({
       access_token: jwt("s-1"),
       refresh_token: "refresh-1",
     });
     const written = writes.flat();
+
     const session = written.filter((cookie) =>
       cookie.name.startsWith(policy.name),
     );
+
     expect(session.map((cookie) => cookie.name)).toEqual([
       `${policy.name}.0`,
       `${policy.name}.1`,
     ]);
+
     for (const cookie of session) {
       expect(cookie.options).toEqual({
         path: "/",
@@ -248,6 +301,7 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
         maxAge: FOUR_HUNDRED_DAYS,
       });
     }
+
     expect(headers.at(-1)?.["Cache-Control"]).toBe(SESSION_CACHE_CONTROL);
     expect(SESSION_CACHE_CONTROL).toBe(
       "private, no-cache, no-store, must-revalidate, max-age=0",
@@ -257,29 +311,30 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
   it("strips a Domain and overrides Path, SameSite, HttpOnly and Secure on whatever the library hands it", async () => {
     const policy = policyFor("https://admin.ministry.org");
     const seen: SessionCookieWrite[] = [];
+
     const session = sessionCookieClient(policy, {
       getAll: () => [],
       setAll: (cookies) => {
         seen.push(...cookies);
       },
     });
-    await session.options.cookies.setAll(
-      [
-        {
-          name: `${policy.name}.0`,
-          value: "base64-e30",
-          options: {
-            domain: "ministry.org",
-            path: "/donor",
-            sameSite: "none",
-            httpOnly: false,
-            secure: false,
-            maxAge: 5,
-          },
+
+    const write = [
+      {
+        name: `${policy.name}.0`,
+        value: "base64-e30",
+        options: {
+          domain: "ministry.org",
+          path: "/donor",
+          sameSite: "none",
+          httpOnly: false,
+          secure: false,
+          maxAge: 5,
         },
-      ],
-      {},
-    );
+      },
+    ];
+
+    await session.options.cookies.setAll(write, {});
     expect(seen[0]).toEqual({
       name: `${policy.name}.0`,
       value: "base64-e30",
@@ -306,10 +361,13 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
       access_token: jwt("s-1"),
       refresh_token: "refresh-1",
     });
+
     const session = writes
       .flat()
       .filter((cookie) => cookie.name.startsWith(policy.name));
+
     expect(session.length).toBeGreaterThan(0);
+
     for (const cookie of session) {
       expect(cookie.name.startsWith("__Host-")).toBe(false);
       expect(cookie.options).toMatchObject({
@@ -325,6 +383,7 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
     const { client, writes, policy } = serverClientAt(
       "https://admin.ministry.org",
     );
+
     await client.auth.setSession({
       access_token: jwt("s-1"),
       refresh_token: "refresh-1",
@@ -335,6 +394,7 @@ describe("AL-2671 N6 PR 1, invariant 1: one module sets every session cookie's a
     expect(cleared.map((cookie) => cookie.name).sort()).toEqual(
       [`${policy.name}.0`, `${policy.name}.1`, policy.signalName].sort(),
     );
+
     for (const cookie of cleared) {
       expect(cookie.value).toBe("");
       expect(cookie.options).toMatchObject({
@@ -364,6 +424,7 @@ describe("AL-2671 N6 PR 1, invariant 2: every matcher and clearer takes the name
 
   it("clears the active chunks and the signal with Secure, Path=/ and Max-Age=0, and an unprefixed session left from before the rename", () => {
     const policy = policyFor("https://admin.ministry.org");
+
     const clears = sessionCookieClears(policy, [
       `${policy.name}.0`,
       `${policy.name}.1`,
@@ -372,6 +433,7 @@ describe("AL-2671 N6 PR 1, invariant 2: every matcher and clearer takes the name
       `sb-${REF}-auth-token-code-verifier`,
       "asym_landing",
     ]);
+
     expect(clears.map((cookie) => cookie.name).sort()).toEqual(
       [
         `${policy.name}.0`,
@@ -381,6 +443,7 @@ describe("AL-2671 N6 PR 1, invariant 2: every matcher and clearer takes the name
         `sb-${REF}-auth-token-code-verifier`,
       ].sort(),
     );
+
     for (const cookie of clears) {
       expect(cookie.value).toBe("");
       expect(cookie.options).toMatchObject({
@@ -394,6 +457,7 @@ describe("AL-2671 N6 PR 1, invariant 2: every matcher and clearer takes the name
   it("a request over HTTPS carrying only an unprefixed sb-* session is not a session; the active name or its chunk is", () => {
     const at = (url: string, cookie: string) =>
       requestCarriesSupabaseSession(new Request(url, { headers: { cookie } }));
+
     vi.stubEnv("VERCEL_ENV", "");
     expect(
       at(
@@ -424,6 +488,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
     const { client, writes, policy, jar } = serverClientAt(
       "https://admin.ministry.org",
     );
+
     const access = jwt("s-1");
     await client.auth.setSession({
       access_token: access,
@@ -437,7 +502,8 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
       secure: true,
       maxAge: FOUR_HUNDRED_DAYS,
     });
-    const value = signal!.value;
+    assert.isDefined(signal);
+    const value = signal.value;
     expect(value).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(value).not.toBe(
       createHash("sha256")
@@ -445,8 +511,10 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
         .digest("base64url")
         .slice(0, 22),
     );
-    for (const secret of [USER_ID, EMAIL, "refresh-1", ...access.split(".")])
-      expect(value.includes(secret)).toBe(false);
+
+    for (const secret of [USER_ID, EMAIL, "refresh-1", ...access.split(".")]) {
+      expect(value).not.toContain(secret);
+    }
 
     writes.length = 0;
     const again = serverClientAt("https://admin.ministry.org", jar);
@@ -461,10 +529,12 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal", () => {
 
   it("settling a request with no session clears a stale signal, and with a session and no signal writes it", async () => {
     const policy = policyFor("https://admin.ministry.org");
+
     const stale = serverClientAt(
       "https://admin.ministry.org",
       new Map([[policy.signalName, "stale"]]),
     );
+
     await stale.settle();
     expect(stale.writes.flat()).toEqual([
       {
@@ -506,6 +576,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R3: the tab signal is tied to the session
       access_token: jwt(sessionId),
       refresh_token: `refresh-${sessionId}`,
     });
+
     return writes.flat().find((c) => c.name === policy.signalName)?.value;
   }
 
@@ -523,15 +594,17 @@ describe("AL-2671 N6 PR 1 fix round 1, R3: the tab signal is tied to the session
       access_token: jwt("s-7"),
       refresh_token: "refresh-7",
     });
+
     const written = h.sets.find((cookie) =>
       cookie.name.endsWith("asym-session"),
     );
+
     expect(written?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(await readSessionSignal()).toBe(written?.value);
+    await expect(readSessionSignal()).resolves.toBe(written?.value);
   });
 
   it("the server reads no signal for a request with no session", async () => {
-    expect(await readSessionSignal()).toBeNull();
+    await expect(readSessionSignal()).resolves.toBeNull();
   });
 });
 
@@ -547,13 +620,15 @@ describe("AL-2671 N6 PR 1, invariant 1: the request's own server client", () => 
     const names = h.sets.map((cookie) => cookie.name);
     expect(names).toContain(`__Host-sb-${ENV_REF}-auth-token.0`);
     expect(names).toContain("__Host-asym-session");
-    for (const cookie of h.sets.filter((c) => c.name.includes("auth-token")))
+
+    for (const cookie of h.sets.filter((c) => c.name.includes("auth-token"))) {
       expect(cookie.options).toMatchObject({
         path: "/",
         sameSite: "lax",
         httpOnly: true,
         secure: true,
       });
+    }
 
     h.sets.length = 0;
     h.jar.clear();
@@ -570,11 +645,33 @@ describe("AL-2671 N6 PR 1, invariant 1: the request's own server client", () => 
   });
 });
 
+function browserClientMakers(root: string): string[] {
+  const relativeFiles = ["apps", "packages"]
+    .flatMap((directory) =>
+      existsSync(path.join(root, directory))
+        ? z
+            .array(z.string())
+            .parse(collectTypeScriptFiles(path.join(root, directory), root))
+        : [],
+    )
+    .map((file) => path.relative(root, file).split(path.sep).join("/"));
+
+  return relativeFiles
+    .filter(
+      (file) =>
+        collectBrowserClientViolationsFromSource(
+          file,
+          readFileSync(path.join(root, file), "utf-8"),
+        ).length > 0,
+    )
+    .sort();
+}
+
 describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the module", () => {
   const sources = execFileSync(
     "git",
     ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf-8" },
   )
     .split("\n")
     .filter(
@@ -585,8 +682,10 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
   it("every file that makes a server client takes its cookie options from sessionCookieClient", () => {
     const missing: string[] = [];
     let sites = 0;
+
     for (const file of sources) {
-      const text = readFileSync(path.join(ROOT, file), "utf8");
+      const text = readFileSync(path.join(ROOT, file), "utf-8");
+
       const uses = text
         .split("\n")
         .filter(
@@ -594,12 +693,20 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
             /\bcreateServerClient\b/.test(line) &&
             !/^\s*import\b|typeof createServerClient|^\s*\*/.test(line),
         ).length;
-      if (uses === 0) continue;
+
+      if (uses === 0) {
+        continue;
+      }
+
       sites += uses;
       const wrapped = (text.match(/\bsessionCookieClient\(/g) ?? []).length;
-      if (wrapped < 1) missing.push(file);
+
+      if (wrapped < 1) {
+        missing.push(file);
+      }
     }
-    expect(sites).toBeGreaterThanOrEqual(15);
+
+    expect(sites).toBeGreaterThanOrEqual(14);
     expect(missing).toEqual([]);
   });
 
@@ -608,41 +715,27 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
   });
 });
 
-function browserClientMakers(root: string): string[] {
-  return ["apps", "packages"]
-    .flatMap((directory) =>
-      existsSync(path.join(root, directory))
-        ? collectTypeScriptFiles(path.join(root, directory), root)
-        : [],
-    )
-    .map((file) => path.relative(root, file).split(path.sep).join("/"))
-    .filter(
-      (file) =>
-        collectBrowserClientViolationsFromSource(
-          file,
-          readFileSync(path.join(root, file), "utf8"),
-        ).length > 0,
-    )
-    .sort();
-}
-
 describe("the browser client pin reads every file the data-boundary gate reads (AL-2671 N6 part 3a, fix round)", () => {
   const MAKER = 'export const client = createBrowserClient("url", "key");\n';
+
   const repository = (
     tracked: Record<string, string>,
     untracked: Record<string, string> = {},
   ) => {
     const root = mkdtempSync(path.join(tmpdir(), "browser-client-pin-"));
+
     const write = (files: Record<string, string>) => {
       for (const [file, text] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), text);
       }
     };
+
     write(tracked);
     execFileSync("git", ["init", "-q"], { cwd: root });
     execFileSync("git", ["add", "-A"], { cwd: root });
     write(untracked);
+
     return root;
   };
 

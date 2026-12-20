@@ -18,6 +18,8 @@ import {
 import { RefreshCw, RotateCcw } from "lucide-react";
 import { useId, useState } from "react";
 
+import { admissionSummary, issueControl } from "./console-requests";
+import type { IssueAction } from "./console-requests";
 import { ControlButton, ViewAuthority } from "./controls";
 import { STALE_AFTER_MS, useIssue } from "./data";
 import {
@@ -42,15 +44,9 @@ import { REFUSAL_MESSAGES, RUN_ID_PATTERN } from "../lib/factory";
 import { rebindText } from "../lib/ledger";
 import { parkedText } from "../lib/round";
 
-import type {
-  ControlAction,
-  FeedbackDoc,
-  IssueDetailView,
-  WorkItem,
-} from "../lib/factory";
+import type { FeedbackDoc, IssueDetailView, WorkItem } from "../lib/factory";
 
 type EndState = WorkItem["assignment"]["endState"];
-type IssueAction = Extract<ControlAction, { kind: "issue" }>["action"];
 
 const END_STATE_TEXT: Record<EndState, string> = {
   PR_READY: "PR ready",
@@ -75,179 +71,6 @@ const REVIEWERS: readonly (readonly [string, string])[] = [
   ["luke", "Luke"],
 ];
 
-export function IssueSheet({
-  issue,
-  close,
-}: {
-  issue: number | null;
-  close: () => void;
-}) {
-  // Keep the last issue on screen while the sheet animates closed.
-  const [shown, setShown] = useState<number | null>(issue);
-  if (issue !== null && issue !== shown) setShown(issue);
-  const current = issue ?? shown;
-  return (
-    <Sheet
-      open={issue !== null}
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <SheetContent side="right" className="w-full sm:max-w-2xl">
-        {current === null ? null : (
-          <IssueBody key={current} issue={current} open={issue !== null} />
-        )}
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-function IssueBody({ issue, open }: { issue: number; open: boolean }) {
-  const { scope, paused, now } = useConsole();
-  const query = useIssue(scope, issue, paused || !open);
-  const view = query.data ?? null;
-  // Measured on the browser clock from when this read arrived.
-  const stale = Boolean(
-    view && now && now - query.dataUpdatedAt > STALE_AFTER_MS,
-  );
-  // Controls here act on this read, so its own freshness gates them too.
-  const viewReason = query.isError
-    ? `The latest read of #${issue} failed; refresh before acting.`
-    : stale
-      ? `This observation of #${issue} is stale; refresh before acting.`
-      : !query.isFetchedAfterMount
-        ? `Re-reading #${issue}…`
-        : null;
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto p-6">
-      <SheetHeader className="p-0 pr-8">
-        <SheetTitle className="text-lg">Issue #{issue}</SheetTitle>
-        <div className="min-h-12 sm:min-h-6">
-          <SheetDescription className="tabular-nums">
-            <Summary view={view} pending={query.isPending} />
-          </SheetDescription>
-        </div>
-      </SheetHeader>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCw aria-hidden="true" />
-          Refresh issue #{issue}
-        </Button>
-        <StaleNotice stale={stale}>
-          This observation is stale; refresh before relying on it.
-        </StaleNotice>
-      </div>
-      {query.isError ? (
-        <ErrorNote>
-          <p className="font-medium">Issue #{issue} could not be read</p>
-          <p>{query.error.message}</p>
-          {view ? (
-            <p className="text-xs">
-              Showing the last successful observation, from{" "}
-              <When value={view.observedAt} />.
-            </p>
-          ) : null}
-          <div className="mt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              <RotateCcw aria-hidden="true" />
-              Retry
-            </Button>
-          </div>
-        </ErrorNote>
-      ) : null}
-      {view ? (
-        <ViewAuthority reason={viewReason}>
-          <IssueSections view={view} />
-        </ViewAuthority>
-      ) : query.isPending ? (
-        <LoadingRows label={`Loading issue #${issue}…`} rows={6} />
-      ) : null}
-    </div>
-  );
-}
-
-function Summary({
-  view,
-  pending,
-}: {
-  view: IssueDetailView | null;
-  pending: boolean;
-}) {
-  if (!view)
-    return (
-      <>
-        {pending
-          ? "Reading the work item…"
-          : "No observation of this issue is available."}
-      </>
-    );
-  const { item } = view;
-  return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {item ? (
-        <>
-          <span>Status</span>
-          <StatusBadge value={item.status} />
-          <span>· control</span>
-          <StatusBadge value={item.control} />
-        </>
-      ) : (
-        <StatusBadge value="queued" />
-      )}
-      <span>
-        · observed <When value={view.observedAt} /> (
-        <Ago value={view.observedAt} />)
-      </span>
-    </span>
-  );
-}
-
-function IssueSections({ view }: { view: IssueDetailView }) {
-  const { item } = view;
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <RequestBlock view={view} />
-      <ControlsBlock view={view} />
-      {item ? (
-        <>
-          <CurrentRoundBlock item={item} lease={view.lease} />
-          <Block title="Elapsed time">
-            <IssueTiming view={view} item={item} />
-          </Block>
-          <BlockerBlock item={item} />
-          <BriefBlock item={item} />
-          <AcceptanceBlock item={item} />
-          <CandidateBlock item={item} />
-          <ReviewsBlock item={item} />
-          <FinalBlock item={item} />
-          <PullRequestBlock item={item} />
-          <FeedbackBlock feedback={view.feedback} />
-          <HistoryBlock item={item} />
-          <RequestsBlock item={item} />
-        </>
-      ) : (
-        <Block title="Work item">
-          <EmptyNote>
-            The selector has not admitted #{view.issue} yet, so there is no work
-            item: no round, brief, acceptance, candidate, reviews, pull request
-            or history. It admits from the authorized scope at its next pass.
-          </EmptyNote>
-        </Block>
-      )}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Building blocks
 // ---------------------------------------------------------------------------
@@ -260,6 +83,7 @@ function Block({
   children: React.ReactNode;
 }) {
   const id = useId();
+
   return (
     <section
       aria-labelledby={id}
@@ -286,8 +110,10 @@ function newestFirst<Entry extends { at: string }>(
 ): Entry[] {
   const time = (value: string) => {
     const parsed = Date.parse(value);
+
     return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
   };
+
   return entries
     .map((entry, index) => ({ entry, index, at: time(entry.at) }))
     .sort((left, right) => right.at - left.at || right.index - left.index)
@@ -296,29 +122,53 @@ function newestFirst<Entry extends { at: string }>(
 
 /** The pack records the admission reason as JSON; show its summary when present. */
 function admissionReason(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "summary" in parsed) {
-      const { summary } = parsed as { summary: unknown };
-      if (typeof summary === "string" && summary.trim()) return summary;
-    }
-  } catch {
-    // Plain text reason.
+  if (!raw) {
+    return null;
   }
-  return raw;
+
+  // Plain text reason.
+  return admissionSummary(raw) ?? raw;
 }
 
 // ---------------------------------------------------------------------------
 // Request and controls
 // ---------------------------------------------------------------------------
 
+/** What core/scope.allowProtected lets this issue's scope reach. */
+function ProtectedPaths({
+  grant,
+}: {
+  grant: IssueDetailView["allowProtected"];
+}) {
+  if (grant === null) {
+    return <>Not authorized: its scope may not reach protected paths</>;
+  }
+
+  if (grant === true) {
+    return <>Authorized for every protected path</>;
+  }
+
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span>Authorized for:</span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        {grant.map((glob) => (
+          <Mono key={glob}>{glob}</Mono>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 function RequestBlock({ view }: { view: IssueDetailView }) {
   const { snapshot } = useConsole();
   const { item } = view;
+
   const noRepository =
     snapshot !== null && snapshot.settings.repository === null;
+
   const reason = admissionReason(item?.assignment.reason);
+
   return (
     <Block title="Request">
       {view.requestUrl && !noRepository ? (
@@ -373,51 +223,6 @@ function RequestBlock({ view }: { view: IssueDetailView }) {
   );
 }
 
-/** What core/scope.allowProtected lets this issue's scope reach. */
-function ProtectedPaths({
-  grant,
-}: {
-  grant: IssueDetailView["allowProtected"];
-}) {
-  if (grant === null)
-    return <>Not authorized: its scope may not reach protected paths</>;
-  if (grant === true) return <>Authorized for every protected path</>;
-  return (
-    <span className="flex min-w-0 flex-col gap-1">
-      <span>Authorized for:</span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        {grant.map((glob) => (
-          <Mono key={glob}>{glob}</Mono>
-        ))}
-      </span>
-    </span>
-  );
-}
-
-function ControlsBlock({ view }: { view: IssueDetailView }) {
-  const { item } = view;
-  return (
-    <Block title="Controls">
-      {item ? (
-        <IssueActions issue={view.issue} item={item} lease={view.lease} />
-      ) : (
-        <EmptyNote>
-          The selector has not admitted #{view.issue}, so hold, stop, retry,
-          reopen and reconcile do not apply. Only its priority can be set.
-        </EmptyNote>
-      )}
-      <PriorityControl view={view} />
-      {item?.run ? (
-        <CancelRunControl
-          issue={view.issue}
-          round={item.round}
-          run={item.run}
-        />
-      ) : null}
-    </Block>
-  );
-}
-
 function IssueActions({
   issue,
   item,
@@ -431,14 +236,12 @@ function IssueActions({
   const reasonHelpId = useId();
   const [reason, setReason] = useState("");
   const trimmed = reason.trim();
-  const make = (action: IssueAction): ControlAction => ({
-    kind: "issue",
-    issue,
-    action,
-    ...(trimmed ? { reason: trimmed } : {}),
-  });
+
+  const make = (action: IssueAction) => issueControl(issue, action, trimmed);
+
   const held = item.control === "hold";
   const stopped = item.control === "stop";
+
   // A stop pressed after the round's context check leaves the round running;
   // when it ends, the issue keeps control stop with another status. A second
   // stop (no run attached) settles it as stopped, so it can be reopened.
@@ -448,11 +251,15 @@ function IssueActions({
     stopped &&
     !item.run &&
     ["pending", "active", "waiting"].includes(item.status);
+
   const canRetry = item.status === "BLOCKED" && item.control === "run";
+
   const canAdopt =
     ["BLOCKED", "stopped"].includes(item.status) && !item.run && !lease?.live;
+
   const canReopen =
     (item.status === "PR_READY" || item.status === "stopped") && !held;
+
   // The pack settles only a run whose lease has ended; an idle item's
   // reconcile records the request, which re-arms its next round's start.
   const idle = item.status === "pending" || item.status === "waiting";
@@ -460,11 +267,13 @@ function IssueActions({
   const canReconcile = idle || (item.status === "active" && !lease?.live);
   // A stored report is a hold even when it cannot be read (null).
   const faultHeld = item.nativeFaults !== undefined;
+
   const faultReset = (item.nativeFaults?.faults ?? [])
     .map((fault) => fault.resetAt)
     .filter((at): at is string => Boolean(at))
     .sort()
     .at(-1);
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <SubHeading>Issue controls</SubHeading>
@@ -611,6 +420,14 @@ function IssueActions({
   );
 }
 
+function priorityProblem(view: IssueDetailView, valid: boolean) {
+  if (!view.inScope) {
+    return `#${view.issue} is not in the authorized scope, so its priority cannot be set.`;
+  }
+
+  return valid ? null : "Enter a whole number from 0 to 100.";
+}
+
 function PriorityControl({ view }: { view: IssueDetailView }) {
   const inputId = useId();
   const helpId = useId();
@@ -620,11 +437,9 @@ function PriorityControl({ view }: { view: IssueDetailView }) {
   const parsed = /^\d{1,3}$/.test(text) ? Number(text) : Number.NaN;
   const valid = Number.isInteger(parsed) && parsed >= 0 && parsed <= 100;
   const showError = text !== "" && !valid;
-  const problem = !view.inScope
-    ? `#${view.issue} is not in the authorized scope, so its priority cannot be set.`
-    : !valid
-      ? "Enter a whole number from 0 to 100."
-      : null;
+
+  const problem = priorityProblem(view, valid);
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <SubHeading>Priority</SubHeading>
@@ -708,9 +523,54 @@ function CancelRunControl({
   );
 }
 
+function ControlsBlock({ view }: { view: IssueDetailView }) {
+  const { item } = view;
+
+  return (
+    <Block title="Controls">
+      {item ? (
+        <IssueActions issue={view.issue} item={item} lease={view.lease} />
+      ) : (
+        <EmptyNote>
+          The selector has not admitted #{view.issue}, so hold, stop, retry,
+          reopen and reconcile do not apply. Only its priority can be set.
+        </EmptyNote>
+      )}
+      <PriorityControl view={view} />
+      {item?.run ? (
+        <CancelRunControl
+          issue={view.issue}
+          round={item.round}
+          run={item.run}
+        />
+      ) : null}
+    </Block>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Round, blocker, brief, acceptance, candidate
 // ---------------------------------------------------------------------------
+
+function RefusalFact({ refusal }: { refusal: WorkItem["lastRefusal"] }) {
+  if (!refusal) {
+    return <>None recorded</>;
+  }
+
+  const explanation = REFUSAL_MESSAGES[refusal.code];
+
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      <span>
+        <Mono>{refusal.code}</Mono> · <When value={refusal.at} />
+      </span>
+      {explanation ? (
+        <span className="text-muted-foreground">{explanation}</span>
+      ) : null}
+      {refusal.run ? <RunButton run={refusal.run} /> : null}
+    </span>
+  );
+}
 
 function CurrentRoundBlock({
   item,
@@ -784,24 +644,9 @@ function CurrentRoundBlock({
   );
 }
 
-function RefusalFact({ refusal }: { refusal: WorkItem["lastRefusal"] }) {
-  if (!refusal) return <>None recorded</>;
-  const explanation = REFUSAL_MESSAGES[refusal.code];
-  return (
-    <span className="flex min-w-0 flex-col items-start gap-1">
-      <span>
-        <Mono>{refusal.code}</Mono> · <When value={refusal.at} />
-      </span>
-      {explanation ? (
-        <span className="text-muted-foreground">{explanation}</span>
-      ) : null}
-      {refusal.run ? <RunButton run={refusal.run} /> : null}
-    </span>
-  );
-}
-
 function BlockerBlock({ item }: { item: WorkItem }) {
   const { blocker } = item;
+
   return (
     <Block title="Blocker">
       {blocker ? (
@@ -839,8 +684,19 @@ function BlockerBlock({ item }: { item: WorkItem }) {
   );
 }
 
+function recordedYesNo(value: boolean | undefined) {
+  if (value === undefined) {
+    return "Not recorded";
+  }
+
+  return value ? "Yes" : "No";
+}
+
 function SourceList({ items }: { items: readonly string[] | undefined }) {
-  if (!items?.length) return <EmptyNote>None recorded</EmptyNote>;
+  if (items === undefined || items.length === 0) {
+    return <EmptyNote>None recorded</EmptyNote>;
+  }
+
   return (
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
       {items.map((item, index) => (
@@ -854,7 +710,8 @@ function SourceList({ items }: { items: readonly string[] | undefined }) {
 
 function BriefBlock({ item }: { item: WorkItem }) {
   const { brief } = item;
-  if (!brief)
+
+  if (!brief) {
     return (
       <Block title="Brief">
         <EmptyNote>
@@ -863,6 +720,8 @@ function BriefBlock({ item }: { item: WorkItem }) {
         </EmptyNote>
       </Block>
     );
+  }
+
   return (
     <Block title="Brief">
       {brief.repair ? (
@@ -902,13 +761,7 @@ function BriefBlock({ item }: { item: WorkItem }) {
         <Fact term="Test paths">
           <TextList items={brief.test_paths} />
         </Fact>
-        <Fact term="Docs only">
-          {brief.docs_only === undefined
-            ? "Not recorded"
-            : brief.docs_only
-              ? "Yes"
-              : "No"}
-        </Fact>
+        <Fact term="Docs only">{recordedYesNo(brief.docs_only)}</Fact>
         <Fact term="Shared areas">
           <TextList items={brief.shared_areas} />
         </Fact>
@@ -932,12 +785,15 @@ function BriefBlock({ item }: { item: WorkItem }) {
 
 function AcceptanceBlock({ item }: { item: WorkItem }) {
   const { acceptance } = item;
-  if (!acceptance)
+
+  if (!acceptance) {
     return (
       <Block title="Acceptance">
         <EmptyNote>Ezra has not defined acceptance yet.</EmptyNote>
       </Block>
     );
+  }
+
   return (
     <Block title="Acceptance">
       <Facts>
@@ -1030,16 +886,19 @@ function CandidateBlock({ item }: { item: WorkItem }) {
 
 function reviewerName(key: string) {
   const known = REVIEWERS.find(([id]) => id === key);
+
   return known ? known[1] : `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 }
 
 function ReviewsBlock({ item }: { item: WorkItem }) {
   const reviews = item.reviews ?? {};
   const recorded = Object.keys(reviews);
+
   const keys = [
     ...REVIEWERS.map(([id]) => id),
     ...recorded.filter((key) => !REVIEWERS.some(([id]) => id === key)),
   ];
+
   return (
     <Block title="Reviews">
       <p className="text-sm text-muted-foreground">
@@ -1048,7 +907,8 @@ function ReviewsBlock({ item }: { item: WorkItem }) {
       {recorded.length ? (
         <ul className="flex min-w-0 flex-col gap-3">
           {keys.map((key) => {
-            const review = reviews[key];
+            const review = Object.hasOwn(reviews, key) ? reviews[key] : null;
+
             return (
               <li
                 key={key}
@@ -1103,12 +963,15 @@ function ReviewsBlock({ item }: { item: WorkItem }) {
 
 function FinalBlock({ item }: { item: WorkItem }) {
   const { final } = item;
-  if (!final)
+
+  if (!final) {
     return (
       <Block title="Final acceptance">
         <EmptyNote>Ezra has not run final acceptance yet.</EmptyNote>
       </Block>
     );
+  }
+
   return (
     <Block title="Final acceptance">
       <Facts>
@@ -1165,9 +1028,55 @@ function FinalBlock({ item }: { item: WorkItem }) {
   );
 }
 
+/** Who merged a merged pull request, from the work item's own records. */
+function mergedByText(item: WorkItem) {
+  const by = item.pr?.mergedBy;
+
+  if (by === "factory") {
+    return "The factory";
+  }
+
+  if (by === "external") {
+    return "Outside the factory";
+  }
+
+  if (item.history.some((entry) => entry.external)) {
+    return "Outside the factory";
+  }
+
+  if (item.status === "MERGED" && item.assignment.endState !== "MERGED") {
+    return "Outside the factory (this assignment never authorized a factory merge)";
+  }
+
+  return "Not recorded";
+}
+
+function PendingIntegration({
+  pending,
+}: {
+  pending: NonNullable<NonNullable<WorkItem["pr"]>["pending"]>;
+}) {
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span>
+        Readiness pushed <Hash value={pending.head} />, which merges base{" "}
+        <Hash value={pending.base} /> into <Hash value={pending.from} />, at{" "}
+        <When value={pending.at} />.
+      </span>
+      <span className="text-muted-foreground">
+        The next feedback round adopts it once GitHub shows that head
+        {pending.carried
+          ? "; reviews carry forward because the candidate's own diff did not change."
+          : "."}
+      </span>
+    </span>
+  );
+}
+
 function PullRequestBlock({ item }: { item: WorkItem }) {
   const { pr } = item;
-  const latest = newestFirst(item.history)[0] ?? null;
+  const latest = newestFirst(item.history).at(0) ?? null;
+
   return (
     <Block title="PR and readiness">
       {pr ? (
@@ -1188,13 +1097,7 @@ function PullRequestBlock({ item }: { item: WorkItem }) {
             <Fact term="Merge commit">
               <Hash value={pr.mergeCommit} />
             </Fact>
-            <Fact term="On target">
-              {pr.onTarget === undefined
-                ? "Not recorded"
-                : pr.onTarget
-                  ? "Yes"
-                  : "No"}
-            </Fact>
+            <Fact term="On target">{recordedYesNo(pr.onTarget)}</Fact>
             {item.status === "MERGED" || pr.mergedAt ? (
               <Fact term="Merged by">{mergedByText(item)}</Fact>
             ) : null}
@@ -1243,50 +1146,16 @@ function PullRequestBlock({ item }: { item: WorkItem }) {
   );
 }
 
-/** Who merged a merged pull request, from the work item's own records. */
-function mergedByText(item: WorkItem) {
-  const by = item.pr?.mergedBy;
-  if (by === "factory") return "The factory";
-  if (by === "external") return "Outside the factory";
-  if (item.history.some((entry) => entry.external))
-    return "Outside the factory";
-  if (item.status === "MERGED" && item.assignment.endState !== "MERGED")
-    return "Outside the factory (this assignment never authorized a factory merge)";
-  return "Not recorded";
-}
-
-function PendingIntegration({
-  pending,
-}: {
-  pending: NonNullable<NonNullable<WorkItem["pr"]>["pending"]>;
-}) {
-  return (
-    <span className="flex min-w-0 flex-col gap-1">
-      <span>
-        Readiness pushed <Hash value={pending.head} />, which merges base{" "}
-        <Hash value={pending.base} /> into <Hash value={pending.from} />, at{" "}
-        <When value={pending.at} />.
-      </span>
-      <span className="text-muted-foreground">
-        The next feedback round adopts it once GitHub shows that head
-        {pending.carried
-          ? "; reviews carry forward because the candidate's own diff did not change."
-          : "."}
-      </span>
-    </span>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Feedback, history, operator requests
 // ---------------------------------------------------------------------------
 
-const FEEDBACK_KIND: Record<string, string> = {
-  "review-thread": "Review thread",
-  "review-body": "Review",
-  comment: "PR comment",
-  "failed-check": "Failed check",
-};
+const FEEDBACK_KIND = new Map([
+  ["review-thread", "Review thread"],
+  ["review-body", "Review"],
+  ["comment", "PR comment"],
+  ["failed-check", "Failed check"],
+]);
 
 function FeedbackBlock({ feedback }: { feedback: FeedbackDoc | null }) {
   const entries = newestFirst(
@@ -1295,6 +1164,7 @@ function FeedbackBlock({ feedback }: { feedback: FeedbackDoc | null }) {
       ...disposition,
     })),
   );
+
   return (
     <Block title="Feedback dispositions">
       {entries.length ? (
@@ -1311,13 +1181,14 @@ function FeedbackBlock({ feedback }: { feedback: FeedbackDoc | null }) {
                 <Mono>{entry.id}</Mono>
                 {entry.kind ? (
                   <span className="text-muted-foreground">
-                    {FEEDBACK_KIND[entry.kind] ?? entry.kind}
+                    {FEEDBACK_KIND.get(entry.kind) ?? entry.kind}
                   </span>
                 ) : null}
                 <StatusBadge value={entry.action} />
                 {entry.status === "fix-pending" ? (
                   <StatusBadge value="waiting" label="Fix pending" />
-                ) : entry.status === "fixed" ? (
+                ) : null}
+                {entry.status === "fixed" ? (
                   <StatusBadge value="completed" label="Fixed" />
                 ) : null}
               </p>
@@ -1356,6 +1227,7 @@ function FeedbackBlock({ feedback }: { feedback: FeedbackDoc | null }) {
 
 function HistoryBlock({ item }: { item: WorkItem }) {
   const history = newestFirst(item.history);
+
   return (
     <Block title="History of rounds">
       {history.length ? (
@@ -1399,6 +1271,7 @@ function HistoryBlock({ item }: { item: WorkItem }) {
 
 function RequestsBlock({ item }: { item: WorkItem }) {
   const requests = newestFirst(item.requests);
+
   return (
     <Block title="Operator requests">
       {requests.length ? (
@@ -1427,5 +1300,210 @@ function RequestsBlock({ item }: { item: WorkItem }) {
         </EmptyNote>
       )}
     </Block>
+  );
+}
+
+function Summary({
+  view,
+  pending,
+}: {
+  view: IssueDetailView | null;
+  pending: boolean;
+}) {
+  if (!view) {
+    return pending
+      ? "Reading the work item…"
+      : "No observation of this issue is available.";
+  }
+
+  const { item } = view;
+
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {item ? (
+        <>
+          <span>Status</span>
+          <StatusBadge value={item.status} />
+          <span>· control</span>
+          <StatusBadge value={item.control} />
+        </>
+      ) : (
+        <StatusBadge value="queued" />
+      )}
+      <span>
+        · observed <When value={view.observedAt} /> (
+        <Ago value={view.observedAt} />)
+      </span>
+    </span>
+  );
+}
+
+function IssueSections({ view }: { view: IssueDetailView }) {
+  const { item } = view;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <RequestBlock view={view} />
+      <ControlsBlock view={view} />
+      {item ? (
+        <>
+          <CurrentRoundBlock item={item} lease={view.lease} />
+          <Block title="Elapsed time">
+            <IssueTiming view={view} item={item} />
+          </Block>
+          <BlockerBlock item={item} />
+          <BriefBlock item={item} />
+          <AcceptanceBlock item={item} />
+          <CandidateBlock item={item} />
+          <ReviewsBlock item={item} />
+          <FinalBlock item={item} />
+          <PullRequestBlock item={item} />
+          <FeedbackBlock feedback={view.feedback} />
+          <HistoryBlock item={item} />
+          <RequestsBlock item={item} />
+        </>
+      ) : (
+        <Block title="Work item">
+          <EmptyNote>
+            The selector has not admitted #{view.issue} yet, so there is no work
+            item: no round, brief, acceptance, candidate, reviews, pull request
+            or history. It admits from the authorized scope at its next pass.
+          </EmptyNote>
+        </Block>
+      )}
+    </div>
+  );
+}
+
+function issueViewReason(
+  issue: number,
+  {
+    failed,
+    stale,
+    fetchedAfterMount,
+  }: { failed: boolean; stale: boolean; fetchedAfterMount: boolean },
+) {
+  if (failed) {
+    return `The latest read of #${issue} failed; refresh before acting.`;
+  }
+
+  if (stale) {
+    return `This observation of #${issue} is stale; refresh before acting.`;
+  }
+
+  return fetchedAfterMount ? null : `Re-reading #${issue}…`;
+}
+
+function IssueBody({ issue, open }: { issue: number; open: boolean }) {
+  const { scope, paused, now } = useConsole();
+  const query = useIssue(scope, issue, paused || !open);
+  const view = query.data ?? null;
+
+  // Measured on the browser clock from when this read arrived.
+  const stale = Boolean(
+    view && now && now - query.dataUpdatedAt > STALE_AFTER_MS,
+  );
+
+  // Controls here act on this read, so its own freshness gates them too.
+  const viewReason = issueViewReason(issue, {
+    failed: query.isError,
+    stale,
+    fetchedAfterMount: query.isFetchedAfterMount,
+  });
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto p-6">
+      <SheetHeader className="p-0 pr-8">
+        <SheetTitle className="text-lg">Issue #{issue}</SheetTitle>
+        <div className="min-h-12 sm:min-h-6">
+          <SheetDescription className="tabular-nums">
+            <Summary view={view} pending={query.isPending} />
+          </SheetDescription>
+        </div>
+      </SheetHeader>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={query.isFetching}
+          onClick={() => {
+            query.refetch().catch(globalThis.reportError);
+          }}
+        >
+          <RefreshCw aria-hidden="true" />
+          Refresh issue #{issue}
+        </Button>
+        <StaleNotice stale={stale}>
+          This observation is stale; refresh before relying on it.
+        </StaleNotice>
+      </div>
+      {query.isError ? (
+        <ErrorNote>
+          <p className="font-medium">Issue #{issue} could not be read</p>
+          <p>{query.error.message}</p>
+          {view ? (
+            <p className="text-xs">
+              Showing the last successful observation, from{" "}
+              <When value={view.observedAt} />.
+            </p>
+          ) : null}
+          <div className="mt-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={query.isFetching}
+              onClick={() => {
+                query.refetch().catch(globalThis.reportError);
+              }}
+            >
+              <RotateCcw aria-hidden="true" />
+              Retry
+            </Button>
+          </div>
+        </ErrorNote>
+      ) : null}
+      {view ? (
+        <ViewAuthority reason={viewReason}>
+          <IssueSections view={view} />
+        </ViewAuthority>
+      ) : null}
+      {!view && query.isPending ? (
+        <LoadingRows label={`Loading issue #${issue}…`} rows={6} />
+      ) : null}
+    </div>
+  );
+}
+
+export function IssueSheet({
+  issue,
+  close,
+}: {
+  issue: number | null;
+  close: () => void;
+}) {
+  // Keep the last issue on screen while the sheet animates closed.
+  const [shown, setShown] = useState<number | null>(issue);
+
+  if (issue !== null && issue !== shown) {
+    setShown(issue);
+  }
+
+  const current = issue ?? shown;
+
+  return (
+    <Sheet
+      open={issue !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          close();
+        }
+      }}
+    >
+      <SheetContent side="right" className="w-full sm:max-w-2xl">
+        {current === null ? null : (
+          <IssueBody key={current} issue={current} open={issue !== null} />
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

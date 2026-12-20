@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { type ComponentProps } from "react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -64,7 +64,7 @@ describe("chart tooltip values", () => {
     renderTooltip(-1200);
     expect(screen.getByText("-1,200")).toBeTruthy();
     cleanup();
-    renderTooltip(0, (value) => `Total: ${value}`);
+    renderTooltip(0, (value) => `Total: ${String(value)}`);
     expect(screen.getByText("Total: 0")).toBeTruthy();
   });
 

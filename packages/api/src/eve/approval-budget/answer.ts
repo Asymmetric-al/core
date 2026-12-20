@@ -100,18 +100,33 @@ export type EveApprovalBudgetWrite =
 
 function writeResult(write: EveApprovalBudgetWrite) {
   switch (write.action) {
-    case "execute":
+    case "execute": {
       return z.object({
         actionId: z.literal(write.actionId),
         decision: z.enum(["allow", "deny", "pause"]),
         reason: z.string(),
       });
-    case "request_approval":
+    }
+
+    case "request_approval": {
       return z.object({ approvalId: z.string() });
-    case "decide_approval":
+    }
+
+    case "decide_approval": {
       return z.object({ decided: z.literal(true) });
-    case "override_budget":
+    }
+
+    case "override_budget": {
       return z.object({ overrideId: z.literal(write.overrideId) });
+    }
+
+    default: {
+      const unreachable: never = write;
+
+      throw new Error(
+        `Unsupported approval budget write: ${String(unreachable)}`,
+      );
+    }
   }
 }
 

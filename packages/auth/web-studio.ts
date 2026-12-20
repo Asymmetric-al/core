@@ -101,11 +101,18 @@ export function webStudioEntryQuery(
     addressPrefix: string;
   } | null,
 ): Record<string, string> | null {
-  if (!scope || scope.addressPrefix === "") return null;
+  if (!scope || scope.addressPrefix === "") {
+    return null;
+  }
+
   if (isServeUnderPathsEnabled()) {
     const address = parseSubRoleAddress(scope.addressPrefix);
-    if (address) return { [WEB_STUDIO_ENTRY_ROLE_PARAM]: address.subRole };
+
+    if (address) {
+      return { [WEB_STUDIO_ENTRY_ROLE_PARAM]: address.subRole };
+    }
   }
+
   return {
     [WEB_STUDIO_ENTRY_TENANT_PARAM]: scope.tenantId,
     [WEB_STUDIO_ENTRY_ASSIGNMENT_PARAM]: scope.assignmentId,
@@ -117,25 +124,45 @@ export function withWebStudioEntry(
   scope: Parameters<typeof webStudioEntryQuery>[0],
 ): string {
   const entry = webStudioEntryQuery(scope);
-  if (!entry || !href.startsWith("/") || href.startsWith("//")) return href;
+
+  if (!entry || !href.startsWith("/") || href.startsWith("//")) {
+    return href;
+  }
+
   const hashAt = href.indexOf("#");
   const beforeHash = hashAt === -1 ? href : href.slice(0, hashAt);
   const hash = hashAt === -1 ? "" : href.slice(hashAt);
   const queryAt = beforeHash.indexOf("?");
   const pathname = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
-  if (!isWebStudioPagePath(pathname)) return href;
+
+  if (!isWebStudioPagePath(pathname)) {
+    return href;
+  }
+
   const query = new URLSearchParams(
     queryAt === -1 ? "" : beforeHash.slice(queryAt + 1),
   );
-  for (const [name, value] of Object.entries(entry)) query.set(name, value);
+
+  for (const [name, value] of Object.entries(entry)) {
+    query.set(name, value);
+  }
+
   return `${pathname}?${query.toString()}${hash}`;
 }
 
 export function safeWebStudioNext(next: string | null | undefined): string {
   const safe = safeNextParam(next ?? null);
-  if (!safe) return WEB_STUDIO_PATH;
+
+  if (!safe) {
+    return WEB_STUDIO_PATH;
+  }
+
   const url = new URL(safe, "http://web-studio.invalid");
-  if (!isWebStudioPagePath(url.pathname)) return WEB_STUDIO_PATH;
+
+  if (!isWebStudioPagePath(url.pathname)) {
+    return WEB_STUDIO_PATH;
+  }
+
   return `${url.pathname}${url.search}`;
 }
 
@@ -146,8 +173,15 @@ export function webStudioChooserAddress(
   options: { refused?: boolean; from?: string | null } = {},
 ): string {
   const params = new URLSearchParams({ next: safeWebStudioNext(next) });
-  if (options.refused) params.set(WEB_STUDIO_REFUSED_PARAM, "1");
-  if (options.from) params.set(WEB_STUDIO_FROM_PARAM, options.from);
+
+  if (options.refused) {
+    params.set(WEB_STUDIO_REFUSED_PARAM, "1");
+  }
+
+  if (options.from) {
+    params.set(WEB_STUDIO_FROM_PARAM, options.from);
+  }
+
   return `${WEB_STUDIO_CHOOSER_PATH}?${params.toString()}`;
 }
 
@@ -157,20 +191,35 @@ function utf8(value: string): Uint8Array<ArrayBuffer> {
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
+  }
+
   return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/[=]+$/, "");
 }
 
 function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) {
+    return null;
+  }
+
   try {
-    const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
     const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
     const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+
+    for (let i = 0; i < binary.length; i += 1) {
+      const code = binary.codePointAt(i);
+
+      if (code !== undefined) {
+        bytes[i] = code;
+      }
+    }
+
     return bytes;
   } catch {
     return null;
@@ -181,6 +230,7 @@ async function cookieKey(secret: string): Promise<CryptoKey> {
   if (!secret) {
     throw new Error("The Web Studio cookie needs a signing key.");
   }
+
   const material = await crypto.subtle.importKey(
     "raw",
     utf8(secret),
@@ -188,7 +238,8 @@ async function cookieKey(secret: string): Promise<CryptoKey> {
     false,
     ["deriveKey"],
   );
-  return crypto.subtle.deriveKey(
+
+  return await crypto.subtle.deriveKey(
     {
       name: "HKDF",
       hash: "SHA-256",
@@ -218,12 +269,15 @@ export async function signWebStudioSelection(
       "The Web Studio cookie names a tenant and a membership row by canonical id only.",
     );
   }
+
   const payload = payloadOf(selection);
+
   const signature = await crypto.subtle.sign(
     "HMAC",
     await cookieKey(secret),
     utf8(payload),
   );
+
   return `${payload}.${toBase64Url(new Uint8Array(signature))}`;
 }
 
@@ -234,30 +288,41 @@ export async function readWebStudioCookie(
   if (value === undefined || value === null || value === "") {
     return { kind: "absent" };
   }
+
   const parts = value.split(".");
-  if (parts.length !== 4) return { kind: "unusable" };
-  const [version, tenantId, assignmentId, signature] = parts as [
-    string,
-    string,
-    string,
-    string,
-  ];
+
+  if (parts.length !== 4) {
+    return { kind: "unusable" };
+  }
+
+  const [version, tenantId, assignmentId, signature] = parts;
+
   if (
     version !== VERSION ||
+    tenantId === undefined ||
     !CANONICAL_UUID.test(tenantId) ||
-    !CANONICAL_UUID.test(assignmentId)
+    assignmentId === undefined ||
+    !CANONICAL_UUID.test(assignmentId) ||
+    signature === undefined
   ) {
     return { kind: "unusable" };
   }
+
   const signatureBytes = fromBase64Url(signature);
-  if (!signatureBytes) return { kind: "unusable" };
+
+  if (!signatureBytes) {
+    return { kind: "unusable" };
+  }
+
   const selection = { tenantId, assignmentId };
+
   const valid = await crypto.subtle.verify(
     "HMAC",
     await cookieKey(secret),
     signatureBytes,
     utf8(payloadOf(selection)),
   );
+
   return valid ? { kind: "selected", selection } : { kind: "unusable" };
 }
 
@@ -311,39 +376,6 @@ export function clearedWebStudioCookie({
   return { ...webStudioCookie("", { secure, path }), maxAge: 0 };
 }
 
-export type WebStudioDecision =
-  | { readonly kind: "allow"; readonly assignment: ActiveAssignment }
-  | { readonly kind: "choose"; readonly refused?: true }
-  | { readonly kind: "refuse" };
-
-export function decideWebStudioAccess(input: {
-  assignments: readonly ActiveAssignment[];
-  cookie: WebStudioCookieState;
-  nameTenantId?: string | null;
-}): WebStudioDecision {
-  const nameTenantId = input.nameTenantId ?? null;
-  const staffRows = input.assignments.filter(
-    (a) =>
-      a.membershipRole === WEB_STUDIO_ROLE_CLASS &&
-      (nameTenantId === null || a.tenantId === nameTenantId),
-  );
-  if (staffRows.length === 0) return { kind: "refuse" };
-  if (
-    nameTenantId !== null &&
-    input.cookie.kind === "selected" &&
-    input.cookie.selection.tenantId !== nameTenantId
-  ) {
-    return { kind: "choose", refused: true };
-  }
-  const resolveInput = webStudioResolveInput(input.cookie, nameTenantId);
-  if (!resolveInput.ok) return { kind: "choose" };
-  const { ok: _ok, ...narrowing } = resolveInput;
-  const result = selectAssignment(input.assignments, narrowing);
-  return result.ok
-    ? { kind: "allow", assignment: result.assignment }
-    : { kind: "choose" };
-}
-
 export type WebStudioResolveInput =
   | {
       readonly ok: true;
@@ -357,26 +389,72 @@ export function webStudioResolveInput(
   cookie: WebStudioCookieState,
   nameTenantId: string | null = null,
 ): WebStudioResolveInput {
-  switch (cookie.kind) {
-    case "absent":
-      return nameTenantId === null
-        ? { ok: true, roleClass: WEB_STUDIO_ROLE_CLASS }
-        : {
-            ok: true,
-            roleClass: WEB_STUDIO_ROLE_CLASS,
-            expectedTenantId: nameTenantId,
-          };
-    case "selected":
-      if (nameTenantId !== null && cookie.selection.tenantId !== nameTenantId) {
-        return { ok: false };
-      }
-      return {
-        ok: true,
-        roleClass: WEB_STUDIO_ROLE_CLASS,
-        proposedAssignmentId: cookie.selection.assignmentId,
-        expectedTenantId: cookie.selection.tenantId,
-      };
-    case "unusable":
-      return { ok: false };
+  if (cookie.kind === "absent") {
+    return nameTenantId === null
+      ? { ok: true, roleClass: WEB_STUDIO_ROLE_CLASS }
+      : {
+          ok: true,
+          roleClass: WEB_STUDIO_ROLE_CLASS,
+          expectedTenantId: nameTenantId,
+        };
   }
+
+  if (cookie.kind === "selected") {
+    if (nameTenantId !== null && cookie.selection.tenantId !== nameTenantId) {
+      return { ok: false };
+    }
+
+    return {
+      ok: true,
+      roleClass: WEB_STUDIO_ROLE_CLASS,
+      proposedAssignmentId: cookie.selection.assignmentId,
+      expectedTenantId: cookie.selection.tenantId,
+    };
+  }
+
+  return { ok: false };
+}
+
+export type WebStudioDecision =
+  | { readonly kind: "allow"; readonly assignment: ActiveAssignment }
+  | { readonly kind: "choose"; readonly refused?: true }
+  | { readonly kind: "refuse" };
+
+export function decideWebStudioAccess(input: {
+  assignments: readonly ActiveAssignment[];
+  cookie: WebStudioCookieState;
+  nameTenantId?: string | null;
+}): WebStudioDecision {
+  const nameTenantId = input.nameTenantId ?? null;
+
+  const staffRows = input.assignments.filter(
+    (a) =>
+      a.membershipRole === WEB_STUDIO_ROLE_CLASS &&
+      (nameTenantId === null || a.tenantId === nameTenantId),
+  );
+
+  if (staffRows.length === 0) {
+    return { kind: "refuse" };
+  }
+
+  if (
+    nameTenantId !== null &&
+    input.cookie.kind === "selected" &&
+    input.cookie.selection.tenantId !== nameTenantId
+  ) {
+    return { kind: "choose", refused: true };
+  }
+
+  const resolveInput = webStudioResolveInput(input.cookie, nameTenantId);
+
+  if (!resolveInput.ok) {
+    return { kind: "choose" };
+  }
+
+  const { ok: _ok, ...narrowing } = resolveInput;
+  const result = selectAssignment(input.assignments, narrowing);
+
+  return result.ok
+    ? { kind: "allow", assignment: result.assignment }
+    : { kind: "choose" };
 }

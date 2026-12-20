@@ -1,27 +1,26 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
+
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(
+  bundleState.temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-react-cleanup-grid-"),
   );
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -37,31 +36,30 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
-  const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.css = await compileTailwindCss(
+    path.join(root, "packages/ui/styles/globals.css"),
+  );
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
-for (const width of [320, 1280])
+for (const width of [320, 1280]) {
   for (const theme of ["light", "dark"] as const) {
     test(`editable grid keeps Delete and Ctrl+C with its editor at ${width}px in ${theme}`, async ({
       page,
     }, testInfo) => {
-      const errors: string[] = [],
-        requests: string[] = [];
+      const errors: string[] = [];
+      const requests: string[] = [];
+
       page.on("pageerror", (error) => errors.push(error.message));
       await page.route("**/*", (route) => {
         requests.push(route.request().url());
+
         return route.abort();
       });
       await page.setViewportSize({ width, height: 900 });
@@ -69,8 +67,8 @@ for (const width of [320, 1280])
       await page.setContent(
         `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Grid ownership</title></head><body><div id="root"></div></body></html>`,
       );
-      await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: javascript });
+      await page.addStyleTag({ content: bundleState.css });
+      await page.addScriptTag({ content: bundleState.javascript });
       const grid = page.getByRole("grid", { name: "Data grid" });
       await expect(grid).toBeVisible();
       await grid
@@ -79,10 +77,12 @@ for (const width of [320, 1280])
       const cell = grid.getByRole("gridcell").filter({ hasText: "Alpha" });
       await cell.focus();
       await page.keyboard.press("Enter");
+
       const editor = grid.getByRole("textbox", {
         name: "Name, row 1",
         exact: true,
       });
+
       await expect(editor).toBeFocused();
       await page.keyboard.press("Delete");
       await expect(page.getByTestId("row-deletions")).toHaveText("[]");
@@ -95,6 +95,7 @@ for (const width of [320, 1280])
       await expect(page.getByTestId("grid-copies")).toHaveText("0");
       await expect(page.getByTestId("row-deletions")).toHaveText("[]");
       await expect(editor).toBeFocused();
+
       const axe = await new AxeBuilder({ page })
         .include("main")
         .withRules([
@@ -104,6 +105,7 @@ for (const width of [320, 1280])
           "aria-valid-attr-value",
         ])
         .analyze();
+
       expect(axe.violations).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(editor).toHaveCount(0);
@@ -121,3 +123,4 @@ for (const width of [320, 1280])
       });
     });
   }
+}

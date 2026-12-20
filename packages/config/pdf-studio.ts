@@ -60,23 +60,33 @@ function getEnvironment(): "development" | "production" {
   return resolveStudioEnvironment(clientEnv);
 }
 
+function parseHostname(siteUrl: string): string | null {
+  try {
+    return new URL(siteUrl).hostname;
+  } catch {
+    return null;
+  }
+}
+
 function getAllowedDomains(): string[] {
   const domains: string[] = [];
 
-  domains.push("localhost");
-  domains.push("127.0.0.1");
+  domains.push("localhost", "127.0.0.1");
 
   const customDomains = clientEnv.NEXT_PUBLIC_UNLAYER_ALLOWED_DOMAINS;
+
   if (customDomains) {
     domains.push(...customDomains.split(",").map((d: string) => d.trim()));
   }
 
   const siteUrl = clientEnv.NEXT_PUBLIC_SITE_URL;
+
   if (siteUrl) {
-    try {
-      const url = new URL(siteUrl);
-      domains.push(url.hostname);
-    } catch {}
+    const hostname = parseHostname(siteUrl);
+
+    if (hostname) {
+      domains.push(hostname);
+    }
   }
 
   return [...new Set(domains)];
@@ -84,9 +94,10 @@ function getAllowedDomains(): string[] {
 
 export function getUnlayerAccountConfig(): UnlayerAccountConfig {
   const projectIdStr = clientEnv.NEXT_PUBLIC_UNLAYER_PROJECT_ID;
-  const projectId = projectIdStr ? parseInt(projectIdStr, 10) : null;
+  const projectId = projectIdStr ? Number.parseInt(projectIdStr, 10) : null;
+
   const isValidProjectId =
-    projectId !== null && !isNaN(projectId) && projectId > 0;
+    projectId !== null && !Number.isNaN(projectId) && projectId > 0;
 
   return {
     projectId: isValidProjectId ? projectId : null,
@@ -396,13 +407,15 @@ export function getPDFStudioConfig(): PDFStudioFullConfig {
   };
 }
 
-export function getPDFStudioSetupStatus(): {
+export interface PDFStudioSetupStatus {
   status: "not_configured" | "free_tier" | "configured" | "white_label";
   message: string;
   setupUrl: string;
   features: string[];
   missingFeatures: string[];
-} {
+}
+
+export function getPDFStudioSetupStatus(): PDFStudioSetupStatus {
   const config = getUnlayerAccountConfig();
 
   const freeFeatures = [

@@ -2,14 +2,12 @@
 
 import { formatMoney } from "@asym/api/money";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import {
-  useOrganizationFundsSummary,
-  type CrmReportPeriod,
-} from "@asym/database/hooks";
-import {
-  ORGANIZATION_FUND_SHORTCUT_LIMIT,
-  type OrganizationFundRestrictionClass,
-  type OrganizationFundSummary,
+import { useOrganizationFundsSummary } from "@asym/database/hooks";
+import type { CrmReportPeriod } from "@asym/database/hooks";
+import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
+import type {
+  OrganizationFundRestrictionClass,
+  OrganizationFundSummary,
 } from "@asym/database/types";
 import {
   MetricCard,
@@ -73,7 +71,11 @@ function currencyNotice(currencies: readonly string[]) {
 
 function awaitingReviewText(fund: OrganizationFundSummary) {
   const { giftCount, amountCents, currencies } = fund.awaitingReview;
-  if (giftCount === 0) return null;
+
+  if (giftCount === 0) {
+    return null;
+  }
+
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
     : `Awaiting review: ${money(amountCents, currencies)} in ${giftWord(giftCount)}`;
@@ -82,9 +84,11 @@ function awaitingReviewText(fund: OrganizationFundSummary) {
 function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
   const notice =
     fund.netGivingCents === null ? currencyNotice(fund.currencies) : null;
+
   const awaiting = awaitingReviewText(fund);
+
   const details = (
-    <span className="flex flex-col gap-1">
+    <span className="flex h-full flex-col gap-1">
       {notice ? <span>{notice}</span> : null}
       <span>
         {RESTRICTION_CLASS_LABELS[fund.restrictionClass]} ·{" "}
@@ -95,7 +99,7 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
         render={<Link href={fundsGivingHref(fund.id)} />}
         variant="link"
         size="sm"
-        className="self-start"
+        className="mt-auto self-start"
         aria-label={`View gifts: ${fund.name}`}
       >
         View gifts
@@ -103,8 +107,10 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
       </ButtonLink>
     </span>
   );
+
   return (
     <MetricCard
+      alignRows
       label={fund.name}
       value={
         fund.netGivingCents === null
@@ -127,9 +133,16 @@ export function OrganizationFundShortcutsView({
 }) {
   const headingId = useId();
   const pinned = pinnedOrganizationFunds(funds);
-  if (pinned.length === 0) return null;
+
+  if (pinned.length === 0) {
+    return null;
+  }
+
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={headingId}
+      className="@container/funds flex flex-col gap-3"
+    >
       <div className="flex flex-col gap-1">
         <h2 id={headingId} className="text-lg font-semibold">
           Organization funds
@@ -139,7 +152,11 @@ export function OrganizationFundShortcutsView({
           are not counted yet.
         </p>
       </div>
-      <MetricGrid label="Pinned organization funds">
+      <MetricGrid
+        label="Pinned organization funds"
+        layout="auto-fit"
+        className="gap-4 @md/metric-grid:@max-2xl/metric-grid:[&>:last-child:nth-child(odd)]:col-span-full"
+      >
         {pinned.map((fund) => (
           <FundShortcutCard key={fund.id} fund={fund} />
         ))}
@@ -160,7 +177,11 @@ export function OrganizationFundShortcuts({
   const { summary, isError } = useOrganizationFundsSummary(period, {
     enabled,
   });
-  if (!enabled) return null;
+
+  if (!enabled) {
+    return null;
+  }
+
   if (isError) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -168,6 +189,7 @@ export function OrganizationFundShortcuts({
       </p>
     );
   }
+
   return summary ? (
     <OrganizationFundShortcutsView
       funds={summary.funds}

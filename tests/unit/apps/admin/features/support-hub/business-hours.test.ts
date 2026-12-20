@@ -80,6 +80,7 @@ describe("minutesWithinBusinessHours", () => {
       "2026-04-14T08:00:00.000Z",
       "2026-04-14T11:00:00.000Z",
     );
+
     expect(minutes).toBe(120);
   });
 });

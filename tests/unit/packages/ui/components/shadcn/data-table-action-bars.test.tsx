@@ -1,32 +1,40 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  renderHook,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("motion/react", async () => {
-  const React = await import("react");
-
-  return {
-    AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
-    LazyMotion: ({ children }: { children: React.ReactNode }) => children,
-    domAnimation: {},
-    m: {
-      div: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) =>
-        React.createElement("div", props, children),
-    },
-  };
-});
-
+import {
+  dataTableFeatures,
+  useTable,
+} from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 import { DataTableActionBar } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-action-bar";
 import { DataTableFloatingBar } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-floating-bar";
 
-function createTable<TData>(rows: TData[], clearSelection = vi.fn()) {
-  return {
-    getFilteredSelectedRowModel: () => ({
-      rows: rows.map((original) => ({ original })),
+function createTable(
+  rows: { id: string }[],
+  clearSelection = vi.fn<(selected?: boolean) => void>(),
+) {
+  const { result } = renderHook(() =>
+    useTable({
+      features: dataTableFeatures,
+      data: rows,
+      columns: [{ accessorKey: "id" }],
+      getRowId: (row) => row.id,
+      initialState: {
+        rowSelection: Object.fromEntries(rows.map(({ id }) => [id, true])),
+      },
     }),
-    toggleAllPageRowsSelected: clearSelection,
-  } as never;
+  );
+
+  const table = result.current;
+  table.toggleAllPageRowsSelected = clearSelection;
+
+  return table;
 }
 
 beforeEach(() => {
@@ -47,7 +55,7 @@ afterEach(() => {
 
 describe("data table action bars", () => {
   it("does not render placeholder default actions in the desktop action bar", () => {
-    const clearSelection = vi.fn();
+    const clearSelection = vi.fn<(selected?: boolean) => void>();
     const table = createTable([{ id: "row-1" }], clearSelection);
 
     render(<DataTableActionBar table={table} />);
@@ -63,7 +71,7 @@ describe("data table action bars", () => {
 
   it("passes selected rows to caller-provided desktop actions", () => {
     const selectedRows = [{ id: "row-1" }, { id: "row-2" }];
-    const onArchive = vi.fn();
+    const onArchive = vi.fn<() => void>();
     const table = createTable(selectedRows);
 
     render(
@@ -78,7 +86,7 @@ describe("data table action bars", () => {
   });
 
   it("does not render placeholder default actions in the responsive floating bar", () => {
-    const clearSelection = vi.fn();
+    const clearSelection = vi.fn<(selected?: boolean) => void>();
     const table = createTable([{ id: "row-1" }], clearSelection);
 
     render(<DataTableFloatingBar table={table} />);
@@ -93,7 +101,7 @@ describe("data table action bars", () => {
 
   it("passes selected rows to caller-provided floating bar actions", () => {
     const selectedRows = [{ id: "row-1" }, { id: "row-2" }];
-    const onExport = vi.fn();
+    const onExport = vi.fn<() => void>();
     const table = createTable(selectedRows);
 
     render(
@@ -111,7 +119,7 @@ describe("data table action bars", () => {
     render(
       <DataTableFloatingBar
         table={createTable([{ id: "row-1" }])}
-        actions={[{ label: "Archive selected", onClick: vi.fn() }]}
+        actions={[{ label: "Archive selected", onClick: vi.fn<() => void>() }]}
       />,
     );
     const label = screen.getByText("Archive selected");

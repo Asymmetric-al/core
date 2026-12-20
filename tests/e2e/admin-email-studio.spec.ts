@@ -1,30 +1,75 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
+
+import type {
+  EmailTemplateRowAnswer,
+  EmailTemplateSavedAnswer,
+} from "../../packages/api/src/email/template-answers";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
-import { demoTenantPath } from "./helpers/tenant-address";
+import { demoTenantPath, TENANTS } from "./helpers/tenant-address";
 
-type SavedTemplate = {
-  id: string;
-  name: string;
-  builder: "react_email";
-  builder_version: string;
-  design_json: Record<string, unknown>;
-  html_content: string;
-  text_content: string;
-  default_subject: string | null;
-  default_preheader: string | null;
-  version: number;
-  updated_at: string;
-};
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
+
+const saveTemplatePayloadSchema = z.object({
+  name: z.string(),
+  builder: z.literal("react_email"),
+  builderVersion: z.string(),
+  designJson: z.record(z.string(), jsonValueSchema),
+  htmlContent: z.string(),
+  textContent: z.string(),
+  defaultSubject: z.string().nullable().optional(),
+  defaultPreheader: z.string().nullable().optional(),
+});
+
+type SaveTemplatePayload = z.infer<typeof saveTemplatePayloadSchema>;
+
+const testSendPayloadSchema = z.object({
+  builder: z.string(),
+  html: z.string(),
+  text: z.string(),
+  toEmail: z.string(),
+});
+
+type TestSendPayload = z.infer<typeof testSendPayloadSchema>;
 
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+
+  const parsedAvailability = demoAvailabilitySchema.parse(
+    await availability.json(),
+  );
+
+  const roles = getDemoRoleMap(parsedAvailability) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -32,6 +77,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
@@ -46,10 +92,10 @@ test.describe("Admin Email Studio", () => {
 
   test("saves, exports, reopens, and test-sends a React Email template", async ({
     page,
-  }) => {
-    const saveRequests: unknown[] = [];
-    const testSendRequests: unknown[] = [];
-    let savedTemplate: SavedTemplate | null = null;
+  }, testInfo) => {
+    const saveRequests: SaveTemplatePayload[] = [];
+    const testSendRequests: TestSendPayload[] = [];
+    let savedTemplate: EmailTemplateRowAnswer | null = null;
 
     await page.route("**/api/email/templates", async (route) => {
       const request = route.request();
@@ -63,53 +109,60 @@ test.describe("Admin Email Studio", () => {
             templates: savedTemplate ? [savedTemplate] : [],
           }),
         });
+
         return;
       }
 
       if (request.method() === "POST") {
-        const payload = request.postDataJSON() as {
-          name: string;
-          builder: "react_email";
-          builderVersion: string;
-          designJson: Record<string, unknown>;
-          htmlContent: string;
-          textContent: string;
-          defaultSubject?: string | null;
-          defaultPreheader?: string | null;
-        };
-        saveRequests.push(payload);
-        expect(payload.builder).toBe("react_email");
-        expect(payload.htmlContent.length).toBeGreaterThan(0);
-        expect(payload.textContent).toBeDefined();
+        const payload = saveTemplatePayloadSchema.parse(request.postDataJSON());
 
-        savedTemplate = {
-          id: "template_1",
-          name: payload.name,
-          builder: "react_email",
+        saveRequests.push(payload);
+
+        const savedAt = "2026-05-11T00:00:00.000Z";
+
+        const shared = {
+          tenant_id: TENANTS.demo,
+          builder: payload.builder,
           builder_version: payload.builderVersion,
           design_json: payload.designJson,
           html_content: payload.htmlContent,
           text_content: payload.textContent,
-          default_subject: payload.defaultSubject ?? null,
-          default_preheader: payload.defaultPreheader ?? null,
+          editor_metadata: { source: "admin_email_studio", savedAt },
           version: 1,
-          updated_at: new Date("2026-05-11T00:00:00.000Z").toISOString(),
+          created_at: savedAt,
+          created_by: null,
         };
 
-        await route.fulfill({
-          status: 201,
-          contentType: "application/json",
-          body: JSON.stringify({
-            success: true,
-            template: {
-              id: savedTemplate.id,
-              name: savedTemplate.name,
-              builder: savedTemplate.builder,
-              version: savedTemplate.version,
-            },
-            version: { id: "version_1", version: 1 },
-          }),
-        });
+        savedTemplate = {
+          ...shared,
+          id: "template_1",
+          name: payload.name,
+          description: null,
+          category: "campaign",
+          html_exported_at: savedAt,
+          text_exported_at: savedAt,
+          legacy_unlayer_project_id: null,
+          default_subject: payload.defaultSubject ?? null,
+          default_preheader: payload.defaultPreheader ?? null,
+          is_active: true,
+          is_system: false,
+          updated_at: savedAt,
+        };
+
+        const answer: EmailTemplateSavedAnswer = {
+          success: true,
+          template: savedTemplate,
+          version: {
+            ...shared,
+            id: "version_1",
+            template_id: savedTemplate.id,
+            subject: savedTemplate.default_subject,
+            preheader: savedTemplate.default_preheader,
+          },
+        };
+
+        await route.fulfill({ status: 201, json: answer });
+
         return;
       }
 
@@ -119,17 +172,11 @@ test.describe("Admin Email Studio", () => {
     await page.route(
       "**/api/email/templates/template_1/test-send",
       async (route) => {
-        const payload = route.request().postDataJSON() as {
-          builder: string;
-          html: string;
-          text: string;
-          toEmail: string;
-        };
+        const payload = testSendPayloadSchema.parse(
+          route.request().postDataJSON(),
+        );
+
         testSendRequests.push(payload);
-        expect(payload.builder).toBe("react_email");
-        expect(payload.toEmail).toBe("qa@example.com");
-        expect(payload.html.length).toBeGreaterThan(0);
-        expect(payload.text).toBeDefined();
 
         await route.fulfill({
           status: 200,
@@ -170,9 +217,11 @@ test.describe("Admin Email Studio", () => {
     await page.keyboard.press("Escape");
 
     await saveButton.click();
+
     const saveDialog = page.getByRole("dialog", {
       name: "Save email template",
     });
+
     await expect(saveDialog).toBeVisible();
     await saveDialog
       .getByLabel(/Template name/i)
@@ -188,7 +237,14 @@ test.describe("Admin Email Studio", () => {
     await expect(page.getByText("Template saved")).toBeVisible({
       timeout: 60_000,
     });
+    await testInfo.attach("Saved email template", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
     expect(saveRequests).toHaveLength(1);
+    expect(saveRequests[0]?.builder).toBe("react_email");
+    expect(saveRequests[0]?.htmlContent.length).toBeGreaterThan(0);
+    expect(saveRequests[0]?.textContent).toBeDefined();
 
     await page
       .getByRole("button", { name: "More email template actions" })
@@ -222,5 +278,9 @@ test.describe("Admin Email Studio", () => {
       timeout: 60_000,
     });
     expect(testSendRequests).toHaveLength(1);
+    expect(testSendRequests[0]?.builder).toBe("react_email");
+    expect(testSendRequests[0]?.toEmail).toBe("qa@example.com");
+    expect(testSendRequests[0]?.html.length).toBeGreaterThan(0);
+    expect(testSendRequests[0]?.text).toBeDefined();
   });
 });

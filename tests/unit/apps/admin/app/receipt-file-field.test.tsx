@@ -1,11 +1,20 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import {
@@ -13,39 +22,16 @@ import {
   ReceiptFileField,
 } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
 
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiDownload: ownApiDownloadMock,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const CONTRIBUTION = "00000000-0000-4000-8000-000000000101";
 const STATE_URL = `/api/admin/contributions/${CONTRIBUTION}/receipt-file`;
 const PDF_URL = `${STATE_URL}/pdf`;
 
 function answer(status: number, body: unknown) {
-  return vi.fn(
-    async () =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
-      }),
+  return vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json(body, {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
   );
 }
 
@@ -55,6 +41,7 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
     value: fetchMock,
   });
   getQueryClient().clear();
+
   return render(
     <QueryProvider>
       <ReceiptFileField contributionId={CONTRIBUTION} />
@@ -63,7 +50,7 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
 }
 
 function readRepoFile(relative: string) {
-  return readFileSync(path.resolve(process.cwd(), relative), "utf8");
+  return readFileSync(path.resolve(process.cwd(), relative), "utf-8");
 }
 
 let fetchDescriptor: PropertyDescriptor | undefined;
@@ -76,6 +63,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
@@ -90,29 +78,73 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       receiptNumber: 1042,
       factsVersion: 1,
     });
+
     const view = renderField(fetchMock);
     await view.findByText(
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [call] = fetchMock.mock.calls;
+    assert.isDefined(call);
+    const [url] = call;
     expect(url).toBe(STATE_URL);
   });
 
   it("offers a ready file as an outline Download PDF button that downloads through the own-API wrapper", async () => {
-    const view = renderField(
-      answer(200, {
-        state: "ready",
-        receiptNumber: 1042,
-        factsVersion: 1,
-        byteSize: 2048,
+    const fetchMock = answer(200, {
+      state: "ready",
+      receiptNumber: 1042,
+      factsVersion: 1,
+      byteSize: 2048,
+    });
+
+    const view = renderField(fetchMock);
+    const button = await view.findByRole("button", { name: "Download PDF" });
+
+    const pdf = new Response("receipt", {
+      headers: { "content-type": "application/pdf" },
+    });
+
+    fetchMock.mockResolvedValueOnce(pdf);
+
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    const createObjectURL = vi.fn(() => "blob:receipt");
+    const revokeObjectURL = vi.fn<(url: string) => void>();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL,
+        revokeObjectURL,
       }),
     );
-    const button = await view.findByRole("button", { name: "Download PDF" });
-    fireEvent.click(button);
-    await waitFor(() =>
-      expect(ownApiDownloadMock).toHaveBeenCalledWith(PDF_URL, {}),
-    );
+
+    try {
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(fetchMock).toHaveBeenCalledWith(PDF_URL, {
+        signal: undefined,
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: new Headers(),
+      });
+      expect(createObjectURL).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "application/pdf" }),
+      );
+      expect(click.mock.contexts[0]).toMatchObject({
+        download: "download",
+        href: "blob:receipt",
+      });
+      vi.advanceTimersByTime(60_000);
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:receipt");
+    } finally {
+      vi.useRealTimers();
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([
@@ -144,6 +176,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
           factsVersion: 1,
         }),
       );
+
       await view.findByText(line);
       expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
     },
@@ -161,32 +194,45 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         error: "Forbidden: requires contributions.manage_receipts",
       }),
     );
+
     await view.findByText("You can't download receipt files.");
     expect(view.queryByRole("button")).toBeNull();
   });
 
   it("says when the state cannot be read", async () => {
     const view = renderField(answer(500, { error: "Internal error" }));
-    await view.findByText("Couldn't check the receipt file.");
+    await expect(
+      view.findByText("Couldn't check the receipt file."),
+    ).resolves.toBeTruthy();
   });
 
   it("(bot 6) after a failed read it offers Retry, which asks again", async () => {
     const replies = [
-      new Response(JSON.stringify({ error: "Internal error" }), {
-        status: 500,
-        headers: { "content-type": "application/json" },
-      }),
-      new Response(
-        JSON.stringify({
+      Response.json(
+        { error: "Internal error" },
+        {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+      Response.json(
+        {
           state: "ready",
           receiptNumber: 1042,
           factsVersion: 1,
           byteSize: 2048,
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     ];
-    const fetchMock = vi.fn(async () => replies.shift()!);
+
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
+      const reply = replies.shift();
+      assert.isDefined(reply);
+
+      return reply;
+    });
+
     const view = renderField(fetchMock);
     await view.findByText("Couldn't check the receipt file.");
 
@@ -230,15 +276,20 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         factsVersion: 1,
       }),
     );
+
     await view.findByText(/In the queue/);
-    const [query] = getQueryClient()
+
+    const query = getQueryClient()
       .getQueryCache()
       .getAll()
-      .filter((entry) => entry.queryKey.includes("receipt-file"));
-    expect(query).toBeDefined();
-    expect(query!.options).toMatchObject({ refetchOnWindowFocus: false });
+      .find((entry) => entry.queryKey.includes("receipt-file"));
+
+    assert.isDefined(query);
+    expect(query.options).toMatchObject({ refetchOnWindowFocus: false });
     expect(
-      (query!.options as { refetchInterval?: unknown }).refetchInterval,
+      "refetchInterval" in query.options
+        ? query.options.refetchInterval
+        : undefined,
     ).toBeUndefined();
   });
 
@@ -246,6 +297,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     const source = readRepoFile(
       "apps/admin/app/(app)/contributions/receipt-file-field.tsx",
     );
+
     expect(source).toContain('from "@asym/ui/components/shadcn/button"');
     expect(source).toContain('variant="outline"');
     expect(source).toContain('size="sm"');
@@ -256,17 +308,22 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   it("refreshes gift detail on 409 stale-revision while keeping evidence and idempotencyKey, and renders a scrollable dialog (T2/T3)", async () => {
     const STAGED = "00000000-0000-4000-8000-000000000102";
     const PARENT = "00000000-0000-4000-8000-000000000103";
-    const postedBodies: Array<Record<string, unknown>> = [];
+
+    const postedBodies: {
+      expectedRevision: unknown;
+      idempotencyKey: unknown;
+    }[] = [];
+
     const replies = [
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           error:
             "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the action again.",
-        }),
+        },
         { status: 409, headers: { "content-type": "application/json" } },
       ),
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           requestId: "req-retry",
           result: {
             auditEventId: "audit-1",
@@ -281,14 +338,24 @@ describe("AL-2681 P4a staff receipt-file field", () => {
             },
             taskIds: [],
           },
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     ];
+
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
-      return replies.shift()!;
+      const text = init?.body;
+      const body: unknown = JSON.parse(z.string().parse(text));
+      assert(body instanceof Object && !Array.isArray(body));
+      assert("expectedRevision" in body && "idempotencyKey" in body);
+      postedBodies.push(body);
+
+      const reply = replies.shift();
+      assert.isDefined(reply);
+
+      return reply;
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -308,6 +375,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
           contributionId={CONTRIBUTION}
           stagedGiftId={STAGED}
           parentId={PARENT}
+          sourceSurface="contribution_hub"
           revision="rev-1"
           disabled={false}
         />
@@ -315,9 +383,11 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+
     const dialogContent = document.querySelector(
       "[data-slot='dialog-content']",
     );
+
     expect(dialogContent).not.toBeNull();
     expect(dialogContent?.className).toContain("overflow-y-auto");
 
@@ -334,16 +404,16 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: contributionDetailQueryKey(CONTRIBUTION),
     });
-    expect(
-      (
-        view.getByLabelText(
-          "Provider message ID or submission key",
-        ) as HTMLInputElement
-      ).value,
-    ).toBe("msg-409");
-    expect(
-      (view.getByLabelText("Evidence reference") as HTMLInputElement).value,
-    ).toBe("case-409");
+
+    const message = view.getByLabelText(
+      "Provider message ID or submission key",
+    );
+
+    assert.instanceOf(message, HTMLInputElement);
+    expect(message.value).toBe("msg-409");
+    const evidence = view.getByLabelText("Evidence reference");
+    assert.instanceOf(evidence, HTMLInputElement);
+    expect(evidence.value).toBe("case-409");
 
     view.rerender(
       <QueryProvider>
@@ -351,6 +421,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
           contributionId={CONTRIBUTION}
           stagedGiftId={STAGED}
           parentId={PARENT}
+          sourceSurface="contribution_hub"
           revision="rev-2"
           disabled={false}
         />
@@ -369,5 +440,33 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     expect(postedBodies[1]?.idempotencyKey).toBe(
       postedBodies[0]?.idempotencyKey,
     );
+  });
+
+  it("AL-2681 RC1-7: shows Needs review when receipt facts disagree and hides the download button", async () => {
+    const view = renderField(
+      answer(200, {
+        state: "unavailable",
+        reason: "inconsistent",
+        receiptNumber: 1042,
+        factsVersion: 2,
+      }),
+    );
+
+    await view.findByText("Needs review · receipt facts disagree.");
+    expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+  });
+
+  it("distinguishes an unavailable stored file from a disagreement in the gift facts", async () => {
+    const view = renderField(
+      answer(200, {
+        state: "unavailable",
+        reason: "storage_unavailable",
+        receiptNumber: 1042,
+        factsVersion: 2,
+      }),
+    );
+
+    await view.findByText("Needs review · stored receipt file unavailable.");
+    expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
   });
 });

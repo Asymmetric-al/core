@@ -1,3 +1,6 @@
+import type { AuthContext } from "@asym/auth/context";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -9,54 +12,58 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * the Payload admin at `/web-studio`.
  */
 
-const getAuthContextMock = vi.hoisted(() => vi.fn());
+const getAuthContextMock =
+  vi.fn<typeof import("@asym/auth/context").getAuthContext>();
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-  hasAnyContextRole: (context: { role?: string | null }, roles: string[]) =>
-    roles.includes(context?.role ?? ""),
-}));
-
-class RedirectError extends Error {
-  constructor(public readonly target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-  }
+function setContext(
+  input: Pick<
+    AuthContext,
+    "userId" | "isAuthenticated" | "role" | "tenantId" | "assignmentDenial"
+  >,
+) {
+  const { role } = input;
+  getAuthContextMock.mockResolvedValue({
+    ...input,
+    profileId: null,
+    email: null,
+    memberships:
+      role === null || role === "super_admin"
+        ? []
+        : [
+            {
+              tenantId: "tenant_1",
+              role: role === "admin" ? "staff" : role,
+              isTenantAdmin: role === "admin",
+              isActive: true,
+              staffRole: null,
+            },
+          ],
+  });
 }
-
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-}));
 
 // `redirectInTenant` reads the request's address prefix; these pages and
 // gates have none, so it is the plain redirect (council round 1, A10).
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The role gate reads the address prefix before redirecting. These unprefixed requests have no Next request store in Vitest.
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({}),
-}));
-
-vi.mock("@asym/lib/mission-control/bootstrap", () => ({
-  createMCBootstrapState: (input: unknown) => input,
-}));
-
-const { requireAdminAccess } =
+const { createAdminAccess } =
   await import("../../../../apps/admin/lib/admin-access");
+
+const { requireAdminAccess } = createAdminAccess({
+  getAuthContext: getAuthContextMock,
+});
 
 async function expectRedirect(pathname: string) {
   try {
     await requireAdminAccess(pathname);
   } catch (error) {
-    if (error instanceof RedirectError) {
-      return error.target;
+    if (isRedirectError(error)) {
+      return getURLFromRedirectError(error);
     }
+
     throw error;
   }
+
   throw new Error("expected requireAdminAccess to redirect, but it resolved");
 }
 
@@ -66,14 +73,14 @@ describe("requireAdminAccess", () => {
   });
 
   it("sends an unauthenticated visitor to login, preserving the requested path", async () => {
-    getAuthContextMock.mockResolvedValue({
+    setContext({
       isAuthenticated: false,
       userId: null,
       tenantId: null,
       role: null,
     });
 
-    expect(await expectRedirect("/web-studio")).toBe(
+    await expect(expectRedirect("/web-studio")).resolves.toBe(
       "/login?next=%2Fweb-studio",
     );
   });
@@ -89,10 +96,10 @@ describe("requireAdminAccess", () => {
     ["in two organizations who named none", "ambiguous"],
     ["whose proposed row is not theirs or not live", "not_owned_or_inactive"],
     ["with no live staff row", "no_assignment"],
-  ])(
+  ] satisfies [string, AuthContext["assignmentDenial"]][])(
     "sends a signed-in person %s to /no-access, not back through /login",
     async (_case, assignmentDenial) => {
-      getAuthContextMock.mockResolvedValue({
+      setContext({
         isAuthenticated: false,
         userId: "user_signed_in",
         tenantId: null,
@@ -100,47 +107,47 @@ describe("requireAdminAccess", () => {
         assignmentDenial,
       });
 
-      expect(await expectRedirect("/care")).toBe("/no-access");
+      await expect(expectRedirect("/care")).resolves.toBe("/no-access");
     },
   );
 
   it("sends an authenticated donor to /no-access instead of the admin", async () => {
-    getAuthContextMock.mockResolvedValue({
+    setContext({
       isAuthenticated: true,
       userId: "user_donor",
       tenantId: "tenant_1",
       role: "donor",
     });
 
-    expect(await expectRedirect("/web-studio")).toBe("/no-access");
+    await expect(expectRedirect("/web-studio")).resolves.toBe("/no-access");
   });
 
   it("sends an authenticated missionary to /no-access", async () => {
-    getAuthContextMock.mockResolvedValue({
+    setContext({
       isAuthenticated: true,
       userId: "user_missionary",
       tenantId: "tenant_1",
       role: "missionary",
     });
 
-    expect(await expectRedirect("/crm")).toBe("/no-access");
+    await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
   });
 
   it("sends a staff user with no tenant to /no-access", async () => {
-    getAuthContextMock.mockResolvedValue({
+    setContext({
       isAuthenticated: true,
       userId: "user_staff",
       tenantId: null,
       role: "staff",
     });
 
-    expect(await expectRedirect("/")).toBe("/no-access");
+    await expect(expectRedirect("/")).resolves.toBe("/no-access");
   });
 
-  it.each(["staff", "admin"])(
+  it.each(["staff", "admin"] satisfies AuthContext["role"][])(
     "admits a %s user with a tenant, resolving the staff class",
     async (role) => {
-      getAuthContextMock.mockResolvedValue({
+      setContext({
         isAuthenticated: true,
         userId: "user_1",
         tenantId: "tenant_1",
@@ -159,13 +166,34 @@ describe("requireAdminAccess", () => {
   );
 
   it("refuses a super_admin role name: platform operators are not a membership role (AL-2675)", async () => {
-    getAuthContextMock.mockResolvedValue({
+    setContext({
       isAuthenticated: true,
       userId: "user_1",
       tenantId: "tenant_1",
       role: "super_admin",
     });
 
-    expect(await expectRedirect("/crm")).toBe("/no-access");
+    await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
   });
+
+  it.each([
+    "donor",
+    "missionary",
+    "super_admin",
+  ] satisfies AuthContext["role"][])(
+    "admits only the staff and admin roles: a %s user with a tenant goes to /no-access at the same page",
+    async (role) => {
+      setContext({
+        isAuthenticated: true,
+        userId: "user_1",
+        tenantId: "tenant_1",
+        role,
+      });
+
+      await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
+      expect(getAuthContextMock).toHaveBeenCalledWith(undefined, {
+        roleClass: "staff",
+      });
+    },
+  );
 });

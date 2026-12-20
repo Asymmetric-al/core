@@ -21,6 +21,7 @@ describe("representative TanStack DB live query join", () => {
         }),
       }),
     );
+
     const missionaries = createCollection(
       localOnlyCollectionOptions({
         id: "test_missionaries",

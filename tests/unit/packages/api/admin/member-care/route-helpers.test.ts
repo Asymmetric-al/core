@@ -19,7 +19,11 @@ describe("member care route helpers", () => {
 
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("Expected invalid JSON failure");
+
+    if (result.ok) {
+      throw new Error("Expected invalid JSON failure");
+    }
+
     expect(result.response.status).toBe(400);
   });
 
@@ -34,7 +38,11 @@ describe("member care route helpers", () => {
 
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("Expected object payload failure");
+
+    if (result.ok) {
+      throw new Error("Expected object payload failure");
+    }
+
     expect(result.response.status).toBe(400);
   });
 
@@ -49,7 +57,11 @@ describe("member care route helpers", () => {
 
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("Expected 415 failure");
+
+    if (result.ok) {
+      throw new Error("Expected 415 failure");
+    }
+
     expect(result.response.status).toBe(415);
   });
 
@@ -64,7 +76,11 @@ describe("member care route helpers", () => {
 
     const result = await readJsonBody(request, manualAttentionSchema);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("Expected schema validation failure");
+
+    if (result.ok) {
+      throw new Error("Expected schema validation failure");
+    }
+
     expect(result.response.status).toBe(422);
   });
 
@@ -87,22 +103,27 @@ describe("member care route helpers", () => {
       Object.assign(new Error("SENSITIVE_VALUE invalid"), { code: "22023" }),
       "Fallback",
     );
+
     expect(invalid.status).toBe(422);
-    expect(await invalid.json()).toEqual({ error: "Invalid request payload." });
+    await expect(invalid.json()).resolves.toEqual({
+      error: "Invalid request payload.",
+    });
 
     const forbidden = toMutationErrorResponse(
       Object.assign(new Error("Forbidden"), { code: "42501" }),
       "Fallback",
     );
+
     expect(forbidden.status).toBe(403);
-    expect(await forbidden.json()).toEqual({ error: "Forbidden" });
+    await expect(forbidden.json()).resolves.toEqual({ error: "Forbidden" });
 
     const missing = toMutationErrorResponse(
       Object.assign(new Error("Missionary not found."), { code: "P0002" }),
       "Failed to create thread post.",
     );
+
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({
+    await expect(missing.json()).resolves.toEqual({
       error: "Not found",
     });
 
@@ -110,8 +131,9 @@ describe("member care route helpers", () => {
       Object.assign(new Error("Foreign tenant missionary"), { code: "P0002" }),
       "Internal error",
     );
+
     expect(foreign.status).toBe(404);
-    expect(await foreign.json()).toEqual({
+    await expect(foreign.json()).resolves.toEqual({
       error: "Not found",
     });
   });

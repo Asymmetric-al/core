@@ -12,8 +12,11 @@ import { noDirectOwnApiCall } from "../../../tooling/eslint-config/own-api.mjs";
  */
 
 RuleTester.afterAll = afterAll;
+
 RuleTester.describe = describe;
+
 RuleTester.it = it;
+
 RuleTester.itOnly = it.only;
 
 const ruleTester = new RuleTester({
@@ -36,7 +39,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
     'import { ownApiFetch } from "@asym/database/own-api"; ownApiFetch("/api/admin/funds?limit=200");',
     // Other origins and other paths.
     'fetch("https://api.cloudinary.com/v1_1/demo/image/upload", { method: "POST" });',
-    'import { cmsURL } from "./config"; fetch(`${cmsURL}/api/cms/public/updates`);',
+    `import { cmsURL } from "./config"; fetch(\`\${cmsURL}/api/cms/public/updates\`);`,
     'fetch("/web-studio/api/pages");',
     'fetch("/apiary");',
     'fetch("/_next/data/x.json");',
@@ -64,7 +67,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
     'const link = <Link href={{ pathname: "/donor-dashboard/history", query: { page: 2 } }}>History</Link>;',
     "const { open } = window; open;",
     // An origin before another path, an array push and a key are not calls.
-    "fetch(`${window.location.origin}/web-studio/api/pages`);",
+    `fetch(\`\${window.location.origin}/web-studio/api/pages\`);`,
     'const paths: string[] = []; paths.push("/api/admin/funds");',
     'const queryKey = ["/api/admin/funds"]; export { queryKey };',
     // An object property that is not an own-API address.
@@ -73,7 +76,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
   invalid: [
     { code: 'fetch("/api/admin/funds?limit=200");', errors: call },
     {
-      code: "fetch(`/api/admin/contributions?${params}`, { signal });",
+      code: `fetch(\`/api/admin/contributions?\${params}\`, { signal });`,
       errors: call,
     },
     { code: 'window.fetch("/api/posts");', errors: call },
@@ -86,7 +89,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
       errors: call,
     },
     {
-      code: 'const url = id ? `/api/pdf-templates/${id}` : "/api/pdf-templates"; fetch(url, { method: "PUT" });',
+      code: `const url = id ? \`/api/pdf-templates/\${id}\` : "/api/pdf-templates"; fetch(url, { method: "PUT" });`,
       errors: call,
     },
     {
@@ -132,7 +135,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
     },
     // Navigations carry no header.
     {
-      code: "window.open(`/api/admin/contribution-operations/receipt-snapshots/${id}`);",
+      code: `window.open(\`/api/admin/contribution-operations/receipt-snapshots/\${id}\`);`,
       errors: navigation,
     },
     {
@@ -144,7 +147,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
       errors: navigation,
     },
     {
-      code: "const link = <a href={`/api/donor/statements/${year}`}>Statement</a>;",
+      code: `const link = <a href={\`/api/donor/statements/\${year}\`}>Statement</a>;`,
       errors: navigation,
     },
     {
@@ -203,10 +206,10 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
     { code: "useSomething(globalThis.fetch);", errors: fetchValue },
     // An own-API path after an origin expression.
     {
-      code: "fetch(`${window.location.origin}/api/admin/funds`);",
+      code: `fetch(\`\${window.location.origin}/api/admin/funds\`);`,
       errors: call,
     },
-    { code: "fetch(`${location.origin}/api/posts`);", errors: call },
+    { code: `fetch(\`\${location.origin}/api/posts\`);`, errors: call },
     {
       code: 'const origin = window.location.origin; fetch(origin + "/api/posts");',
       errors: call,
@@ -300,7 +303,7 @@ ruleTester.run("own-api/no-direct-call", noDirectOwnApiCall, {
       errors: call,
     },
     {
-      code: "const statementHref = (year: number) => `/api/donor/statements/${year}`; window.open(statementHref(2026));",
+      code: `const statementHref = (year: number) => \`/api/donor/statements/\${year}\`; window.open(statementHref(2026));`,
       errors: navigation,
     },
     // An object href, as next/link takes one.

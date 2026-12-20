@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { isObject, isString } from "../helpers/workflow-values";
 import { listedPrograms } from "../../../scripts/verify/typescript-programs.mts";
 import {
   invoke,
@@ -34,20 +35,35 @@ const workspaceImport = `import { csvSafeCell } from "@asym/lib/csv";
 
 export const cell: string = csvSafeCell("value");
 `;
+
 const donorAlias = `import { todayDateInputValue } from "@/lib/dates";
 
 export const today: string = todayDateInputValue();
 `;
+
 const payloadAlias = `import configPromise from "@payload-config";
 
 export const pendingConfig: Promise<unknown> = configPromise;
+`;
+
+const testRuntime = `
+export const ready: Promise<number> = Promise.withResolvers<number>().promise;
+
+export const latest = (times: readonly number[]): number | undefined =>
+  times.toSorted((left, right) => left - right).findLast((time) => time < 10);
 `;
 
 const controls: readonly Control[] = [
   {
     program: "tests/tsconfig.json",
     directory: "tests/unit/packages/api",
-    source: workspaceImport,
+    source: `import { parseCookieHeader } from "@supabase/ssr";
+import { isInitialized } from "@sentry/nextjs";
+
+${workspaceImport}
+export const cookies = parseCookieHeader("language=en");
+export const tracking: boolean = isInitialized();
+${testRuntime}`,
   },
   {
     program: "tests/unit/apps/admin/tsconfig.json",
@@ -57,12 +73,12 @@ import { formatAttachmentSize } from "@/features/support-hub/lib/attachment-size
 
 export const pendingConfig: Promise<unknown> = configPromise;
 export const sizeLabel: string = formatAttachmentSize(2048);
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/apps/donor/tsconfig.json",
     directory: "tests/unit/apps/donor",
-    source: donorAlias,
+    source: `${donorAlias}${testRuntime}`,
   },
   {
     program: "tests/unit/apps/missionary/tsconfig.json",
@@ -70,7 +86,7 @@ export const sizeLabel: string = formatAttachmentSize(2048);
     source: `import { isMissionaryWorkspacePath } from "@/lib/route-policy";
 
 export const isWorkspace: boolean = isMissionaryWorkspacePath("/dashboard");
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/acceptance/issue-2364/tsconfig.json",
@@ -81,9 +97,12 @@ export const isWorkspace: boolean = isMissionaryWorkspacePath("/dashboard");
     program: "tests/unit/packages/ui/tsconfig.json",
     directory: "tests/unit/packages/ui",
     source: `import { cn } from "@/lib/utils";
+import { setPlatform } from "@ui-sdk/core/testing";
+
+setPlatform("other");
 
 export const className: string = cn("a", "b");
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/cms/tsconfig.json",
@@ -106,16 +125,19 @@ const passingTail = `
 export const firstValue = (values: readonly string[]): string =>
   values[0] ?? "";
 `;
+
 const failingTail = `
 export const firstValue = (values: readonly string[]): string =>
   values[0] as string;
 `;
+
 // The policy (PL-1) turns non-nullable-type-assertion-style off in favour of no-unsafe-type-assertion,
 // which also reports only under strictNullChecks: without it `values[0]` is `string` and nothing narrows.
 const strictFinding = "typescript(no-unsafe-type-assertion)";
 const nonStrictFinding = "typescript(no-unnecessary-type-assertion)";
 
 type Diagnostic = { code: string; filename: string; message: string };
+
 type Twins = {
   control: Control;
   directory: string;
@@ -128,35 +150,45 @@ const toRepoPath = (file: string) =>
 
 function nearestConfig(directory: string) {
   let current = path.join(root, directory);
+
   while (current.startsWith(root)) {
     const config = path.join(current, "tsconfig.json");
-    if (existsSync(config)) return toRepoPath(config);
+
+    if (existsSync(config)) {
+      return toRepoPath(config);
+    }
+
     current = path.dirname(current);
   }
+
   return null;
 }
 
 function parseDiagnostics(stdout: string): Diagnostic[] {
   const report: unknown = JSON.parse(stdout);
+
   if (
-    typeof report !== "object" ||
-    report === null ||
+    !isObject(report) ||
     !("diagnostics" in report) ||
     !Array.isArray(report.diagnostics)
-  )
+  ) {
     throw new Error(`Unexpected launcher report: ${stdout}`);
+  }
+
   return report.diagnostics.map((item: unknown): Diagnostic => {
     if (
-      typeof item !== "object" ||
-      item === null ||
+      !isObject(item) ||
       !("code" in item) ||
       !("filename" in item) ||
-      typeof item.code !== "string" ||
-      typeof item.filename !== "string"
-    )
+      !isString(item.code) ||
+      !isString(item.filename)
+    ) {
       throw new Error(`Unexpected diagnostic: ${JSON.stringify(item)}`);
+    }
+
     const message =
-      "message" in item && typeof item.message === "string" ? item.message : "";
+      "message" in item && isString(item.message) ? item.message : "";
+
     return { code: item.code, filename: toRepoPath(item.filename), message };
   });
 }
@@ -167,13 +199,16 @@ describe("central-test lint-context programs", () => {
       .filter((program) => program.role === "lint-context")
       .map((program) => program.config)
       .sort();
+
     expect(controls.map((control) => control.program).sort()).toEqual(
       lintContext,
     );
-    for (const control of controls)
+
+    for (const control of controls) {
       expect(nearestConfig(control.directory), control.directory).toBe(
         control.program,
       );
+    }
   });
 
   describe("typed controls", () => {
@@ -188,10 +223,12 @@ describe("central-test lint-context programs", () => {
         const directory = mkdtempSync(
           path.join(root, control.directory, "typed-control-"),
         );
+
         const passing = path.join(directory, "passing.ts");
         const failing = path.join(directory, "failing.ts");
         writeFileSync(passing, control.source + passingTail);
         writeFileSync(failing, control.source + failingTail);
+
         return {
           control,
           directory,
@@ -199,10 +236,6 @@ describe("central-test lint-context programs", () => {
           failing: toRepoPath(failing),
         };
       });
-      // The controls measure program strictness, not repository policy: bypass the pending list's
-      // off-switch (the config reads this variable) so the strict-only rule reports in every test area.
-      const audit = process.env.CORE_LINT_AUDIT_PENDING;
-      process.env.CORE_LINT_AUDIT_PENDING = "1";
 
       const result = invoke([
         "--typed",
@@ -210,16 +243,16 @@ describe("central-test lint-context programs", () => {
         "json",
         ...twins.flatMap(({ passing, failing }) => [passing, failing]),
       ]);
-      if (audit === undefined) delete process.env.CORE_LINT_AUDIT_PENDING;
-      else process.env.CORE_LINT_AUDIT_PENDING = audit;
+
       output = result.output;
       status = result.status;
       diagnostics = parseDiagnostics(result.stdout);
     }, timeout);
 
     afterAll(() => {
-      for (const { control, directory } of twins)
+      for (const { control, directory } of twins) {
         removeFixture(path.join(root, control.directory), directory);
+      }
     });
 
     it("reports findings and no tool failure", () => {
@@ -230,11 +263,16 @@ describe("central-test lint-context programs", () => {
       "%s: the failing twin reports the strict-only finding and its passing twin reports nothing",
       (_program, control) => {
         const pair = twins.find((twin) => twin.control === control);
-        if (!pair) throw new Error(`No twins for ${control.program}`);
+
+        if (!pair) {
+          throw new Error(`No twins for ${control.program}`);
+        }
+
         const of = (file: string) =>
           diagnostics
             .filter((diagnostic) => diagnostic.filename === file)
             .map((diagnostic) => `${diagnostic.code} ${diagnostic.message}`);
+
         expect(of(pair.passing), output).toEqual([]);
         const failing = of(pair.failing);
         expect(

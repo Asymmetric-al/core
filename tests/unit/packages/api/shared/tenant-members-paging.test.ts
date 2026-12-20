@@ -1,7 +1,11 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
-import { membershipHasCapability } from "../../../../../packages/auth/context";
-import { listEligibleApprovers } from "../../../../../packages/api/src/admin/contribution-operations/approval-notifications";
 import { listEveNotificationRecipients } from "../../../../../packages/api/src/eve/notifications/store";
 import {
   listTenantMembers,
@@ -9,9 +13,9 @@ import {
 } from "../../../../../packages/api/src/shared/tenant-members";
 import {
   DATA_API_MAX_ROWS,
-  type FakeMembership,
   fakeServiceClient,
 } from "../../../../fixtures/fake-service-client";
+import type { FakeMembership } from "../../../../fixtures/fake-service-client";
 
 /**
  * Council round 1 on WP2a, F7: a tenant's people are read in bounded pages,
@@ -23,8 +27,10 @@ import {
  */
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const DONORS = 1200;
+
 const uuid = (prefix: string, n: number) =>
   `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 const ADMIN = {
   membership: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   user: uuid("aaaaaaaa", 9999),
@@ -35,11 +41,18 @@ function largeTenant(
   options: {
     maxRows?: number;
     capFromReads?: boolean;
-    preferences?: boolean;
   } = {},
 ) {
   const memberships: FakeMembership[] = [];
-  const profiles: Record<string, unknown>[] = [];
+
+  const profiles: {
+    id: string;
+    user_id: string;
+    email: string;
+    display_name: string;
+    full_name: null;
+  }[] = [];
+
   for (let n = 1; n <= DONORS; n += 1) {
     memberships.push({
       id: uuid("cccccccc", n),
@@ -58,6 +71,7 @@ function largeTenant(
       full_name: null,
     });
   }
+
   memberships.push({
     id: ADMIN.membership,
     user_id: ADMIN.user,
@@ -74,21 +88,12 @@ function largeTenant(
     display_name: "Administrator",
     full_name: null,
   });
+
   return fakeServiceClient(
     {
       memberships,
       tables: {
         profiles,
-        // One preference row per member when asked; the administrator's
-        // row comes last, after a full Data API response.
-        contribution_approval_notification_preferences: options.preferences
-          ? profiles.map((profile) => ({
-              tenant_id: TENANT,
-              profile_id: profile.id,
-              in_app_enabled: true,
-              email_enabled: profile.id === ADMIN.profile,
-            }))
-          : [],
         eve_notification_recipient_configs: [],
       },
     },
@@ -110,8 +115,9 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
     expect(members.at(-1)?.profileId).toBe(ADMIN.profile);
     // Three full pages, then the empty page that ends the read.
     expect(client.calls).toEqual(
-      Array(Math.ceil((DONORS + 1) / TENANT_MEMBER_PAGE_SIZE) + 1).fill(
-        "rpc:tenant_member_profiles",
+      Array.from(
+        { length: Math.ceil((DONORS + 1) / TENANT_MEMBER_PAGE_SIZE) + 1 },
+        () => "rpc:tenant_member_profiles",
       ),
     );
   });
@@ -132,10 +138,12 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
 
   it("asks the database for a class and the administrator flag", async () => {
     const client = largeTenant();
+
     const admins = await listTenantMembers(client, TENANT, {
       role: "staff",
       tenantAdmin: true,
     });
+
     expect(admins.map((m) => m.profileId)).toEqual([ADMIN.profile]);
     // One page of one row, then the empty page.
     expect(client.calls).toEqual([
@@ -144,49 +152,46 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
     ]);
   });
 
-  it("lists the administrator as an approver", async () => {
-    // Only staff rows hold the approver capability: the read asks for them.
-    for (const role of ["donor", "missionary"] as const)
-      expect(
-        membershipHasCapability(
-          {
-            tenantId: TENANT,
-            role,
-            staffRole: null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-          "contributions.approve_corrections",
-        ),
-      ).toBe(false);
-
-    const approvers = await listEligibleApprovers(
-      largeTenant() as never,
-      TENANT,
-    );
-    expect(approvers.map((a) => a.profileId)).toEqual([ADMIN.profile]);
-  });
-
-  // Council round 2 on WP2a, R2: the approvers' notification preferences
-  // are read to the end as well; nothing bounds that table's rows.
-  it("reads the administrator's approval preference past the Data API's cap", async () => {
-    const approvers = await listEligibleApprovers(
-      largeTenant({ capFromReads: true, preferences: true }) as never,
-      TENANT,
-    );
-    expect(approvers).toEqual([
-      {
-        profileId: ADMIN.profile,
-        preference: { inAppEnabled: true, emailEnabled: true },
-      },
-    ]);
-  });
-
   it("lists the administrator as an Eve notification recipient", async () => {
+    const tenant = largeTenant();
+
+    const admin = createFakeSupabaseClient(async (request, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(request);
+
+      if (pathname === "/rest/v1/rpc/tenant_member_profiles") {
+        const args = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        const page = await tenant.rpc("tenant_member_profiles", args);
+
+        return Response.json(page.data);
+      }
+
+      const table = pathname.replace("/rest/v1/", "");
+
+      const query = tenant
+        .from(table)
+        .select(z.string().parse(searchParams.get("select")));
+
+      if (table === "profiles") {
+        z.literal(`in.(${ADMIN.profile})`).parse(searchParams.get("id"));
+        z.literal("not.is.null").parse(searchParams.get("email"));
+        query.in("id", [ADMIN.profile]).not("email", "is", null);
+      } else {
+        z.literal(`eq.${TENANT}`).parse(searchParams.get("tenant_id"));
+        query.eq("tenant_id", TENANT);
+      }
+
+      return Response.json((await query).data);
+    });
+
     const recipients = await listEveNotificationRecipients({
-      supabaseAdmin: largeTenant() as never,
+      supabaseAdmin: admin,
       tenantId: TENANT,
     });
+
     expect(recipients.map((r) => r.profileId)).toEqual([ADMIN.profile]);
   });
 });

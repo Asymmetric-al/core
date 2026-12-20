@@ -40,8 +40,13 @@ import {
   toCrmLabel,
 } from "./crm-display";
 
+import { isString } from "../_lib/route-guards";
+
 import type { CrmGridRow } from "./types";
-import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+} from "@asym/ui/components/data-grid-panel";
 
 // The vocabulary lives in crm-display; re-exported for existing imports.
 export { CRM_RECORD_TYPE_OPTIONS, CRM_STATUS_OPTIONS } from "./crm-display";
@@ -111,31 +116,45 @@ export const CRM_PORTAL_OPTIONS = [
  * Filtering runs on the server (`manualFiltering`); these functions only keep
  * the column definitions valid for TanStack's client filter stage.
  */
+type CrmFilterValue = readonly string[] | string | null | undefined;
+
 function cellIsOneOf(
-  row: { getValue: (columnId: string) => unknown },
+  row: DataGridRow<CrmGridRow>,
   columnId: string,
-  filterValue: unknown,
+  filterValue: CrmFilterValue,
 ) {
   const value = row.getValue(columnId);
-  return Array.isArray(filterValue) && typeof value === "string"
-    ? filterValue.includes(normalizeCrmVocabulary(value))
-    : true;
+
+  if (!Array.isArray(filterValue) || !isString(value)) {
+    return true;
+  }
+
+  const normalized = normalizeCrmVocabulary(value);
+
+  return normalized !== null && filterValue.includes(normalized);
 }
 
 function cellTagsIncludeAny(
-  row: { getValue: (columnId: string) => unknown },
+  row: DataGridRow<CrmGridRow>,
   columnId: string,
-  filterValue: unknown,
+  filterValue: CrmFilterValue,
 ) {
   const tags = row.getValue(columnId);
-  if (!Array.isArray(filterValue) || filterValue.length === 0) return true;
-  return Array.isArray(tags) && tags.some((tag) => filterValue.includes(tag));
+
+  if (!Array.isArray(filterValue) || filterValue.length === 0) {
+    return true;
+  }
+
+  return (
+    Array.isArray(tags) &&
+    tags.some((tag) => isString(tag) && filterValue.includes(tag))
+  );
 }
 
 interface ColumnOptions {
-  onViewRecord: (row: CrmGridRow) => void;
+  onViewRecord?: (row: CrmGridRow) => void;
   /** Retained for callers; tag filter options now live in the toolbar. */
-  tagOptions?: Array<{ label: string; value: string }>;
+  tagOptions?: { label: string; value: string }[];
 }
 
 function TextCell({
@@ -162,6 +181,7 @@ function TextCell({
 
 function DateCell({ value }: { value: string | null | undefined }) {
   const formatted = formatCrmDate(value);
+
   return formatted ? (
     <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
       {formatted}
@@ -191,24 +211,31 @@ function CrmSublineSeparator({ className }: { className?: string }) {
 function CrmRecordSublineMeta({
   recordType,
   owner,
-  stackOwner = false,
+  layout = "table",
 }: {
   recordType: string | null;
   owner: string | null | undefined;
-  stackOwner?: boolean;
+  layout?: "table" | "card" | "stacked";
 }) {
   return (
     <>
       {recordType ? <span className="shrink-0">{recordType}</span> : null}
-      {recordType && owner && !stackOwner ? (
-        <CrmSublineSeparator className="shrink-0" />
+      {recordType && owner && layout !== "stacked" ? (
+        <CrmSublineSeparator
+          className={cn(
+            "shrink-0",
+            layout === "card" && "@max-[13rem]/identity:hidden",
+          )}
+        />
       ) : null}
       {owner ? (
         <span className="flex min-w-0 items-center gap-1">
           <UserRound aria-hidden="true" className="size-3 shrink-0" />
           <span
             className={
-              stackOwner ? "wrap-anywhere whitespace-normal" : "truncate"
+              layout === "table"
+                ? "truncate"
+                : "wrap-anywhere whitespace-normal"
             }
             title={owner}
           >
@@ -245,10 +272,13 @@ export function CrmRecordSubline({
   subline: string | null | undefined;
   stacked?: boolean;
 }) {
-  if (!subline && !recordType && !owner) return null;
+  if (!subline && !recordType && !owner) {
+    return null;
+  }
+
   if (stacked) {
     return (
-      <span className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+      <span className="@container/identity flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
         {recordType || owner ? (
           <span
             data-slot="crm-subline-meta"
@@ -256,13 +286,13 @@ export function CrmRecordSubline({
               "flex min-w-0",
               ownerUnavailable
                 ? "flex-col items-start gap-0.5"
-                : "items-center",
+                : "items-center @max-[13rem]/identity:flex-col @max-[13rem]/identity:items-start @max-[13rem]/identity:gap-0.5",
             )}
           >
             <CrmRecordSublineMeta
               recordType={recordType}
               owner={owner}
-              stackOwner={ownerUnavailable}
+              layout={ownerUnavailable ? "stacked" : "card"}
             />
           </span>
         ) : null}
@@ -274,6 +304,7 @@ export function CrmRecordSubline({
       </span>
     );
   }
+
   return (
     <span className="flex min-w-0 items-center text-xs text-muted-foreground">
       <CrmRecordSublineMeta recordType={recordType} owner={owner} />
@@ -302,21 +333,25 @@ export function CrmRecordIdentity({
   showOwner = false,
 }: {
   record: CrmGridRow;
-  onOpen: (row: CrmGridRow) => void;
+  onOpen?: (row: CrmGridRow) => void;
   showType?: boolean;
   showOwner?: boolean;
 }) {
   const name = record.displayName || "Unnamed record";
+
   // An organization's record is usually named after it; skip the repeat.
   const subline =
     record.primaryOrganization && record.primaryOrganization !== name
       ? record.primaryOrganization
       : record.title;
+
   const recordType =
     showType && record.recordType ? toCrmLabel(record.recordType) : null;
+
   const owner = showOwner ? crmRecordOwner(record).label : null;
+
   return (
-    <DataGridRowPrimary onClick={() => onOpen(record)}>
+    <DataGridRowPrimary onClick={() => onOpen?.(record)}>
       <SharedNamedViewTransition
         name={crmRecordAvatarTransitionName(record.id)}
       >
@@ -350,9 +385,10 @@ export function CrmRecordActions({
   onViewRecord,
 }: {
   record: CrmGridRow;
-  onViewRecord: (row: CrmGridRow) => void;
+  onViewRecord?: (row: CrmGridRow) => void;
 }) {
   const email = record.email;
+
   return (
     <div className="flex justify-end">
       <DropdownMenu>
@@ -375,7 +411,7 @@ export function CrmRecordActions({
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
             <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => onViewRecord(record)}>
+            <DropdownMenuItem onClick={() => onViewRecord?.(record)}>
               Open details
             </DropdownMenuItem>
             {email ? (
@@ -445,6 +481,7 @@ export function getCrmColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => {
         const owner = crmRecordOwner(row.original);
+
         return (
           <TextCell value={owner.label} wrap={owner.status === "unavailable"} />
         );
@@ -533,8 +570,13 @@ export function getCrmColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => {
         const tags = row.original.tags ?? [];
-        if (tags.length === 0) return <CrmEmptyValue />;
+
+        if (tags.length === 0) {
+          return <CrmEmptyValue />;
+        }
+
         const [first, ...rest] = tags;
+
         return (
           <div
             className="flex min-w-0 items-center gap-1"

@@ -5,7 +5,8 @@ import {
   readNameTenantState,
   TENANT_HEADER,
 } from "@asym/auth/request-headers";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
@@ -13,59 +14,82 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const acceptInvitationBodySchema = z.object({
   selector: z.string().trim().min(1).max(256),
   verifier: z.string().trim().min(1).max(256),
 });
 
-type AcceptInvitationRpcPayload = {
-  invitation_id: string;
-  tenant_id: string;
-  membership_id: string;
-  user_id: string;
-  role: "staff" | "missionary";
-  staff_role: string | null;
-  is_tenant_admin: boolean;
-  revived: boolean;
-  accepted_at: string;
-  party_id?: string;
-  assignment_id?: string;
-};
+const acceptInvitationRpcPayloadSchema = z.object({
+  invitation_id: z.string(),
+  tenant_id: z.string(),
+  membership_id: z.string(),
+  user_id: z.string(),
+  role: z.enum(["staff", "missionary"]),
+  staff_role: z.string().nullable(),
+  is_tenant_admin: z.boolean(),
+  revived: z.boolean(),
+  accepted_at: z.string(),
+  party_id: z.string().optional(),
+  assignment_id: z.string().optional(),
+});
+
+type AcceptInvitationRpcPayload = z.infer<
+  typeof acceptInvitationRpcPayloadSchema
+>;
 
 const BUSY_TEXT = "This organization is busy right now. Try again.";
 
-const KNOWN_REFUSALS: Record<
-  string,
-  { status: number; code: string; error: string }
-> = {
-  "55006": {
-    status: 409,
-    code: "WORKER_HAS_LOGIN",
-    error: "This worker already has a login. Ask your organization for help.",
-  },
-  "21000": {
-    status: 409,
-    code: "LOGIN_TIED_ELSEWHERE",
-    error:
-      "This account already belongs to another person in this organization. Ask your organization for help.",
-  },
-  "55P03": {
-    status: 503,
-    code: "RETRY",
-    error: BUSY_TEXT,
-  },
-  "40001": {
-    status: 503,
-    code: "RETRY",
-    error: BUSY_TEXT,
-  },
-  "40P01": {
-    status: 503,
-    code: "RETRY",
-    error: BUSY_TEXT,
-  },
-};
+interface KnownRefusal {
+  status: number;
+  code: string;
+  error: string;
+}
+
+const KNOWN_REFUSALS = new Map<string, KnownRefusal>([
+  [
+    "55006",
+    {
+      status: 409,
+      code: "WORKER_HAS_LOGIN",
+      error: "This worker already has a login. Ask your organization for help.",
+    },
+  ],
+  [
+    "21000",
+    {
+      status: 409,
+      code: "LOGIN_TIED_ELSEWHERE",
+      error:
+        "This account already belongs to another person in this organization. Ask your organization for help.",
+    },
+  ],
+  [
+    "55P03",
+    {
+      status: 503,
+      code: "RETRY",
+      error: BUSY_TEXT,
+    },
+  ],
+  [
+    "40001",
+    {
+      status: 503,
+      code: "RETRY",
+      error: BUSY_TEXT,
+    },
+  ],
+  [
+    "40P01",
+    {
+      status: 503,
+      code: "RETRY",
+      error: BUSY_TEXT,
+    },
+  ],
+]);
 
 type AcceptRpcResult = {
   data: AcceptInvitationRpcPayload | null;
@@ -79,15 +103,6 @@ export interface AcceptRpcClient {
   ) => AcceptRpcCall;
 }
 
-interface AcceptInvitationClient extends AcceptRpcClient {
-  auth: {
-    getUser: () => Promise<{
-      data: { user: { id: string } | null };
-      error: unknown;
-    }>;
-  };
-}
-
 export type AcceptOutcome =
   | { ok: true; data: AcceptInvitationRpcPayload }
   | { ok: false; status: number; code: string; error: string };
@@ -99,23 +114,46 @@ const INVITATION_INVALID = {
   error: "Invitation is invalid or no longer available",
 } as const;
 
+function invokeAcceptInvitationRpc(
+  client: RequestSessionClient | AcceptRpcClient,
+  args: { p_selector: string; p_verifier: string },
+  nameTenantId: string | null,
+) {
+  const call =
+    "from" in client
+      ? client.rpc("accept_membership_invitation", args)
+      : client.rpc("accept_membership_invitation", args);
+
+  return nameTenantId ? call.setHeader(TENANT_HEADER, nameTenantId) : call;
+}
+
 export async function acceptMembershipInvitation(
-  client: AcceptRpcClient,
+  client: RequestSessionClient | AcceptRpcClient,
   selector: string,
   verifier: string,
   nameTenantId: string | null,
 ): Promise<AcceptOutcome> {
-  const call = client.rpc("accept_membership_invitation", {
-    p_selector: selector,
-    p_verifier: verifier,
-  });
-  const { data, error } = await (nameTenantId
-    ? call.setHeader(TENANT_HEADER, nameTenantId)
-    : call);
-  if (!error && data) return { ok: true, data };
+  const { data, error } = await invokeAcceptInvitationRpc(
+    client,
+    { p_selector: selector, p_verifier: verifier },
+    nameTenantId,
+  );
+
+  if (!error && data !== null) {
+    const parsed = acceptInvitationRpcPayloadSchema.safeParse(data);
+
+    if (parsed.success) {
+      return { ok: true, data: parsed.data };
+    }
+  }
+
   const pgCode = error?.code;
-  if (pgCode === "42501") return INVITATION_INVALID;
-  if (pgCode === "55000")
+
+  if (pgCode === "42501") {
+    return INVITATION_INVALID;
+  }
+
+  if (pgCode === "55000") {
     return {
       ok: false,
       status: 409,
@@ -124,7 +162,9 @@ export async function acceptMembershipInvitation(
         error?.message ||
         "This organization is not currently active and cannot accept invitations",
     };
-  if (pgCode === "23505")
+  }
+
+  if (pgCode === "23505") {
     return {
       ok: false,
       status: 409,
@@ -133,8 +173,14 @@ export async function acceptMembershipInvitation(
         error?.message ||
         "You already hold this active membership in this organization",
     };
-  const worker = pgCode ? KNOWN_REFUSALS[pgCode] : undefined;
-  if (worker) return { ok: false, ...worker };
+  }
+
+  const worker = pgCode ? KNOWN_REFUSALS.get(pgCode) : undefined;
+
+  if (worker) {
+    return { ok: false, ...worker };
+  }
+
   return {
     ok: false,
     status: 500,
@@ -161,12 +207,16 @@ function redirectPathFor(
   nameTenantId: string | null,
   off: boolean,
 ): string {
-  if (off) return `/${tenantId}`;
+  if (off) {
+    return `/${tenantId}`;
+  }
+
   return tenantId === nameTenantId ? "/" : "/no-access";
 }
 
 export async function POST(request: NextRequest) {
   let rawBody: unknown;
+
   try {
     rawBody = await ensureJsonBody(request);
   } catch (error) {
@@ -176,6 +226,7 @@ export async function POST(request: NextRequest) {
         { status: error.status, headers: NO_STORE_HEADERS },
       );
     }
+
     return NextResponse.json(
       { error: "Invalid JSON body", code: "INVALID_REQUEST" },
       { status: 400, headers: NO_STORE_HEADERS },
@@ -183,6 +234,7 @@ export async function POST(request: NextRequest) {
   }
 
   const parsed = acceptInvitationBodySchema.safeParse(rawBody);
+
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -203,10 +255,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const sessionClient = (await createRequestSessionClient(
-    request,
-    null,
-  )) as unknown as AcceptInvitationClient;
+  const sessionClient = await createRequestSessionClient(request, null);
 
   const {
     data: { user },
@@ -224,7 +273,11 @@ export async function POST(request: NextRequest) {
   }
 
   const name = readNameTenantState(request.headers);
-  if (isNameTenantRefused(name)) return invitationInvalid();
+
+  if (isNameTenantRefused(name)) {
+    return invitationInvalid();
+  }
+
   const nameTenantId = nameTenantIdOf(name);
 
   const outcome = await acceptMembershipInvitation(
@@ -233,11 +286,14 @@ export async function POST(request: NextRequest) {
     parsed.data.verifier,
     nameTenantId,
   );
-  if (!outcome.ok)
+
+  if (!outcome.ok) {
     return NextResponse.json(
       { error: outcome.error, code: outcome.code },
       { status: outcome.status, headers: NO_STORE_HEADERS },
     );
+  }
+
   const data = outcome.data;
 
   return markSharedOriginSessionChange(

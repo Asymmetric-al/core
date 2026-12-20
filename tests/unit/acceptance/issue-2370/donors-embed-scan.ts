@@ -34,27 +34,35 @@ export const DONORS_EMBED = ["donors", "donor_id"].join("!");
 export const DONORS_EMBED_READ = `donor:${DONORS_EMBED}(`;
 
 /** Files allowed to contain the hint: repo-relative path -> one-line reason. */
-export const DONORS_EMBED_ALLOW_LIST: Readonly<Record<string, string>> = {
+export const DONORS_EMBED_ALLOW_LIST = {
   "tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts":
     "The #2269 acceptance test names the string in its C1 check; it is not a read.",
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts":
     "AL-2671 sends the retired follower-request read, hint included, to a real PostgREST to prove it now answers PGRST200, since follower_requests_donor_id_fkey is composite; it is that old statement under test, not a new read.",
-};
+} as const;
 
 /** The intentional reads. Each must still hit, so the allow-list can't go stale unnoticed. */
 export const DONORS_EMBED_REQUIRED_SITES: readonly string[] = [];
 
 export type Hit = { file: string; line: number; text: string };
+
 export type ScanMode = "git" | "no-index";
 
 /** "git" only when `root` is the top level of its own Git work tree. */
 export function scanMode(root: string): ScanMode {
-  if (!existsSync(root)) throw new Error(`scan root does not exist: ${root}`);
+  if (!existsSync(root)) {
+    throw new Error(`scan root does not exist: ${root}`);
+  }
+
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
-  if (r.error) throw r.error;
+
+  if (r.error) {
+    throw r.error;
+  }
+
   return r.status === 0 && realpathSync(r.stdout.trim()) === realpathSync(root)
     ? "git"
     : "no-index";
@@ -68,17 +76,20 @@ export function scanMode(root: string): ScanMode {
 export function parseGrepRecords(out: string): Hit[] {
   const hits: Hit[] = [];
   let at = 0;
+
   while (at < out.length) {
     const fileEnd = out.indexOf("\0", at);
-    const lineEnd = fileEnd < 0 ? -1 : out.indexOf("\0", fileEnd + 1);
+    const lineEnd = fileEnd === -1 ? -1 : out.indexOf("\0", fileEnd + 1);
     const textEnd = lineEnd < 0 ? -1 : out.indexOf("\n", lineEnd + 1);
     const file = out.slice(at, fileEnd);
     const line = out.slice(fileEnd + 1, lineEnd);
+
     if (textEnd < 0 || file === "" || !/^[1-9]\d*$/.test(line)) {
       throw new Error(
         `unparseable git grep output at offset ${at}: ${JSON.stringify(out.slice(at, at + 200))}`,
       );
     }
+
     hits.push({
       file,
       line: Number(line),
@@ -86,6 +97,7 @@ export function parseGrepRecords(out: string): Hit[] {
     });
     at = textEnd + 1;
   }
+
   return hits;
 }
 
@@ -111,9 +123,13 @@ function runGrep(
       "--",
       ...paths,
     ],
-    { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    { cwd: root, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 },
   );
-  if (r.error) throw r.error;
+
+  if (r.error) {
+    throw r.error;
+  }
+
   // A file git cannot read is reported on stderr and skipped, and the grep can
   // still exit 0 or 1. A clean scan writes nothing to stderr.
   if (r.stderr !== "") {
@@ -121,10 +137,15 @@ function runGrep(
       `git grep reported errors (status ${r.status}): ${r.stderr}`,
     );
   }
-  if (r.status === 1 && r.stdout === "") return [];
+
+  if (r.status === 1 && r.stdout === "") {
+    return [];
+  }
+
   if (r.status !== 0) {
     throw new Error(`git grep failed (status ${r.status})`);
   }
+
   return parseGrepRecords(r.stdout);
 }
 
@@ -136,20 +157,33 @@ export function grepRepo(
 ): Hit[] {
   const mode = opts.mode ?? scanMode(root);
   const paths = opts.paths ?? [];
+
   const found = runGrep(
     root,
     ["--no-index", "--exclude-standard"],
     needle,
     paths,
   );
+
   // Tracked files, ignore rules not applied: covers committed files under
   // .gitignore'd paths, which the --no-index/--exclude-standard pass skips.
-  if (mode === "git") found.push(...runGrep(root, [], needle, paths));
+  if (mode === "git") {
+    found.push(...runGrep(root, [], needle, paths));
+  }
+
   const byKey = new Map<string, Hit>();
-  for (const h of found) byKey.set(`${h.file}\0${h.line}`, h);
-  return [...byKey.values()].sort((a, b) =>
-    a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1,
-  );
+
+  for (const h of found) {
+    byKey.set(`${h.file}\0${h.line}`, h);
+  }
+
+  return [...byKey.values()].sort((a, b) => {
+    if (a.file === b.file) {
+      return a.line - b.line;
+    }
+
+    return a.file < b.file ? -1 : 1;
+  });
 }
 
 /** The #2370 check: repo-wide hits, those outside the allow-list, and stale allow-list sites. */
@@ -159,6 +193,7 @@ export function checkDonorsEmbed(
   required: readonly string[] = DONORS_EMBED_REQUIRED_SITES,
 ) {
   const hits = grepRepo(root, DONORS_EMBED, { mode });
+
   return {
     hits,
     violations: hits.filter(

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as gate from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
 type Mark = { volatility: string; parallel: string };
+
 type Entry = Mark & {
   function: string;
   leaf: boolean;
@@ -11,11 +12,13 @@ type Entry = Mark & {
 
 const LEAF =
   "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+
 const statementTime = {
   function: "pg_catalog.statement_timestamp()",
   volatility: "s",
   parallel: "s",
 };
+
 const clockTime = {
   function: "pg_catalog.clock_timestamp()",
   volatility: "v",
@@ -28,6 +31,7 @@ const leaf = (mark: Mark, calls = [statementTime]): Entry => ({
   ...mark,
   calls,
 });
+
 const caller = (name: string, mark: Mark, callee: Entry): Entry => ({
   function: name,
   leaf: false,
@@ -72,11 +76,13 @@ describe("the staff session leaf's markings (item 6)", () => {
     const a = caller("authz.caller_tenant_ids()", STABLE_SAFE, l);
     const b = caller("crm.write_note(uuid)", VOLATILE_UNSAFE, a);
     const c = caller("crm.read_note(uuid)", STABLE_SAFE, b);
+
     const d = caller(
       "crm.note_page(uuid)",
       { volatility: "i", parallel: "s" },
       c,
     );
+
     expect(problems([l, a, b, c, d])).toEqual([
       "STAFF_SESSION_MARKED_STRICTER crm.read_note(uuid)",
       "STAFF_SESSION_PARALLEL_SAFER crm.read_note(uuid)",
@@ -87,11 +93,13 @@ describe("the staff session leaf's markings (item 6)", () => {
   it("fails any function in the reach marked safer for parallel workers than what it calls", () => {
     const l = leaf(STABLE_SAFE);
     const a = caller("authz.caller_tenant_ids()", STABLE_SAFE, l);
+
     const b = caller(
       "authz.staff_read()",
       { volatility: "s", parallel: "r" },
       a,
     );
+
     const c = caller("crm.note_page(uuid)", STABLE_SAFE, b);
     const d = caller("crm.note_count(uuid)", STABLE_UNSAFE, b);
     expect(problems([l, a, b, c, d])).toEqual([
@@ -117,11 +125,13 @@ describe("the staff session leaf's markings (item 6)", () => {
 
   it("reads auth.uid() as parallel safe, its unsafe mark being only Supabase's default, and no other function", () => {
     const l = leaf(STABLE_SAFE);
+
     const supabase = (name: string) => ({
       function: name,
       volatility: "s",
       parallel: "u",
     });
+
     const reader = (name: string, callee: string): Entry => ({
       function: name,
       leaf: false,
@@ -131,6 +141,7 @@ describe("the staff session leaf's markings (item 6)", () => {
         supabase(callee),
       ],
     });
+
     expect(
       problems([
         l,
@@ -159,6 +170,7 @@ describe("the staff session leaf's markings (item 6)", () => {
 
   it("is part of the catalog gate", () => {
     const l = leaf(VOLATILE_UNSAFE, [clockTime]);
+
     const result = gate.evaluateTenantRlsCatalog(
       {
         tables: [],
@@ -180,6 +192,7 @@ describe("the staff session leaf's markings (item 6)", () => {
       { entries: [] },
       [],
     );
+
     expect(
       result.failures
         .filter((f: { code: string }) => f.code.startsWith("STAFF_SESSION_"))

@@ -13,8 +13,8 @@ import {
   sealWithVerifier,
   verifierDigest,
   VERIFIER_DIGEST_VERSION,
-  type LinkContext,
 } from "../../../packages/api/src/auth/link-seal";
+import type { LinkContext } from "../../../packages/api/src/auth/link-seal";
 
 const TOKEN = "pkce_3f0c0b1e9a2d4c5b8e7f6a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f";
 
@@ -42,14 +42,16 @@ function elsewhere(context: LinkContext): LinkContext[] {
 describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credential", () => {
   it("makes a selector and a verifier of 256 random bits each, in the closed form the doorway accepts", () => {
     const { selector, verifier } = newLinkSecrets();
+
     for (const value of [selector, verifier]) {
       expect(isLinkSecret(value)).toBe(true);
       expect(Buffer.from(value, "base64url")).toHaveLength(32);
     }
+
     expect(selector).not.toBe(verifier);
     expect(isLinkSecret(`${selector}=`)).toBe(false);
     expect(isLinkSecret(selector.slice(1))).toBe(false);
-    expect(isLinkSecret("a".repeat(42) + "+")).toBe(false);
+    expect(isLinkSecret(`${"a".repeat(42)}+`)).toBe(false);
   });
 
   it("stores only a versioned 32-byte digest of the verifier, bound to its selector", () => {
@@ -64,14 +66,14 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
     expect(digest.equals(createHash("sha256").update(verifier).digest())).toBe(
       false,
     );
-    expect(digest.includes(Buffer.from(verifier, "base64url"))).toBe(false);
+    expect(digest.indexOf(Buffer.from(verifier, "base64url"))).toBe(-1);
   });
 
   it("opens the sealed credential with the link's verifier alone, and never with another or after tampering", () => {
     const { selector, verifier } = newLinkSecrets();
     const context = contextFor(selector);
     const sealed = sealWithVerifier(TOKEN, verifier, context);
-    expect(sealed.includes(Buffer.from(TOKEN))).toBe(false);
+    expect(sealed.indexOf(Buffer.from(TOKEN))).toBe(-1);
     expect(openWithVerifier(sealed, verifier, context)).toBe(TOKEN);
     expect(
       openWithVerifier(sealed, newLinkSecrets().verifier, context),
@@ -93,6 +95,7 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
     const byLanding = sealWithLanding(TOKEN, landing, context);
     expect(openWithVerifier(byVerifier, verifier, context)).toBe(TOKEN);
     expect(openWithLanding(byLanding, landing, context)).toBe(TOKEN);
+
     for (const other of elsewhere(context)) {
       const label = JSON.stringify(other);
       expect(openWithVerifier(byVerifier, verifier, other), label).toBeNull();
@@ -124,6 +127,7 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
     const { selector, verifier } = newLinkSecrets();
     const landing = newLandingId();
     const context = contextFor(selector);
+
     const row = {
       selector,
       verifier_digest: verifierDigest(selector, verifier),
@@ -131,6 +135,7 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
       landing_digest: landingDigest(landing),
       landing_sealed: sealWithLanding(TOKEN, landing, context),
     };
+
     const secrets = [
       "fixture-anon-key",
       "sb_secret_fixture-secret-key-for-the-table-alone",
@@ -138,12 +143,14 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
       "front-stamp-key-fixture-thirty-two-bytes!!",
       randomBytes(32).toString("base64url"),
     ];
+
     const candidates = [
       ...secrets,
       row.verifier_digest.toString("base64url"),
       row.landing_digest.toString("base64url"),
       row.selector,
     ];
+
     for (const candidate of candidates) {
       expect(
         openWithVerifier(row.sealed_credential, candidate, context),
@@ -152,15 +159,16 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
         openWithLanding(row.landing_sealed, candidate, context),
       ).toBeNull();
     }
+
     for (const column of [
       row.verifier_digest,
       row.sealed_credential,
       row.landing_digest,
       row.landing_sealed,
     ]) {
-      expect(column.includes(Buffer.from(TOKEN))).toBe(false);
-      expect(column.includes(Buffer.from(verifier, "base64url"))).toBe(false);
-      expect(column.includes(Buffer.from(landing, "base64url"))).toBe(false);
+      expect(column.indexOf(Buffer.from(TOKEN))).toBe(-1);
+      expect(column.indexOf(Buffer.from(verifier, "base64url"))).toBe(-1);
+      expect(column.indexOf(Buffer.from(landing, "base64url"))).toBe(-1);
     }
   });
 });

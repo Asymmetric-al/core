@@ -36,21 +36,29 @@ function associatedData(context: LinkContext): Buffer {
       context.kind,
       context.selector,
     ]),
-    "utf8",
+    "utf-8",
   );
 }
 
-export function isLinkSecret(value: unknown): value is string {
+export interface LinkSecrets {
+  selector: string;
+  verifier: string;
+}
+
+function isValidLinkSecretText(value: string): boolean {
   return (
-    typeof value === "string" &&
     LINK_SECRET.test(value) &&
     Buffer.from(value, "base64url").toString("base64url") === value
   );
 }
 
+export function isLinkSecret(value: unknown): value is string {
+  return typeof value === "string" && isValidLinkSecretText(value);
+}
+
 const newSecret = () => randomBytes(SECRET_BYTES).toString("base64url");
 
-export function newLinkSecrets(): { selector: string; verifier: string } {
+export function newLinkSecrets(): LinkSecrets {
   return { selector: newSecret(), verifier: newSecret() };
 }
 
@@ -77,8 +85,8 @@ function sealKey(secret: string, salt: string, info: string): Buffer {
     hkdfSync(
       "sha256",
       Buffer.from(secret, "base64url"),
-      Buffer.from(salt, "utf8"),
-      Buffer.from(info, "utf8"),
+      Buffer.from(salt, "utf-8"),
+      Buffer.from(info, "utf-8"),
       32,
     ),
   );
@@ -88,7 +96,8 @@ function seal(plain: string, key: Buffer, context: LinkContext): Buffer {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(associatedData(context));
-  const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  const body = Buffer.concat([cipher.update(plain, "utf-8"), cipher.final()]);
+
   return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
 
@@ -97,19 +106,24 @@ function open(
   key: Buffer,
   context: LinkContext,
 ): string | null {
-  if (sealed.length <= IV_BYTES + TAG_BYTES) return null;
+  if (sealed.length <= IV_BYTES + TAG_BYTES) {
+    return null;
+  }
+
   try {
     const decipher = createDecipheriv(
       "aes-256-gcm",
       key,
       sealed.subarray(0, IV_BYTES),
     );
+
     decipher.setAAD(associatedData(context));
     decipher.setAuthTag(sealed.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+
     return Buffer.concat([
       decipher.update(sealed.subarray(IV_BYTES + TAG_BYTES)),
       decipher.final(),
-    ]).toString("utf8");
+    ]).toString("utf-8");
   } catch {
     return null;
   }
@@ -132,7 +146,10 @@ export function openWithVerifier(
   verifier: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(verifier)) return null;
+  if (!isValidLinkSecretText(verifier)) {
+    return null;
+  }
+
   return open(
     sealed,
     sealKey(verifier, context.selector, VERIFIER_SEAL),
@@ -153,6 +170,9 @@ export function openWithLanding(
   landingId: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(landingId)) return null;
+  if (!isValidLinkSecretText(landingId)) {
+    return null;
+  }
+
   return open(sealed, sealKey(landingId, "landing", LANDING_SEAL), context);
 }

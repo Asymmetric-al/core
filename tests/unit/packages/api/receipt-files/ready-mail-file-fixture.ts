@@ -1,11 +1,14 @@
+import type { MailWorld } from "../../../../../tests/unit/packages/api/email/mail-gateway-emulation";
 import { createHash } from "node:crypto";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
 export function readyMailFile(
   gift: { tenantId: string; donationId: string; id: string; donorId: string },
-  logs: Array<Record<string, unknown>> = [],
+  logs: MailWorld["logs"] = [],
 ) {
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
-  const key = gift.tenantId + "/file.pdf";
+  const key = `${gift.tenantId}/file.pdf`;
+
   const tables = strictTableClient({
     email_send_logs: logs,
     posted_gifts: [
@@ -45,6 +48,7 @@ export function readyMailFile(
       },
     ],
   });
+
   const storage = {
     from: (bucket: string) => ({
       info: async (object: string) => ({
@@ -59,5 +63,6 @@ export function readyMailFile(
       }),
     }),
   };
+
   return { tables, storage };
 }

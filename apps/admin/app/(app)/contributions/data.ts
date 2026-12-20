@@ -39,6 +39,7 @@ function boneyardRow(
   const amountGross = row.amountGross ?? row.amount;
   const receiptSent = row.receiptSent;
   const receiptStatus = row.receiptStatus ?? (receiptSent ? "sent" : "pending");
+
   return {
     shared: row.shared ?? {
       donationId: row.id,
@@ -180,13 +181,13 @@ export const contributionTypeOptions = [
  * Payment methods are stored in title case ("Credit Card"), which the API
  * filters on; staff read them in sentence case.
  */
-const PAYMENT_METHOD_LABELS: Readonly<Record<string, string>> = {
-  "Credit Card": "Credit card",
-  "Bank Transfer": "Bank transfer",
-};
+const PAYMENT_METHOD_LABELS = new Map<string, string>([
+  ["Credit Card", "Credit card"],
+  ["Bank Transfer", "Bank transfer"],
+]);
 
 export function formatPaymentMethod(method: string): string {
-  return PAYMENT_METHOD_LABELS[method] ?? method;
+  return PAYMENT_METHOD_LABELS.get(method) ?? method;
 }
 
 export const paymentMethodOptions = [

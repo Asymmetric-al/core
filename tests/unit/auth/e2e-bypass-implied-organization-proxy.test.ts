@@ -5,22 +5,17 @@ import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({ rpcCalls: 0 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The empty-membership and missing-tenant cookies must meet a signed-out provider and perform zero assignment RPCs, including calls whose answer Core ignores.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: null } }) },
     rpc: async () => {
       state.rpcCalls += 1;
+
       return { data: [], error: null };
     },
   }),
@@ -34,16 +29,27 @@ const original = {
 };
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   process.env.E2E_AUTH_BYPASS = "true";
   delete process.env.E2E_AUTH_SECRET;
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
-  if (original.bypass === undefined) delete process.env.E2E_AUTH_BYPASS;
-  else process.env.E2E_AUTH_BYPASS = original.bypass;
-  if (original.secret === undefined) delete process.env.E2E_AUTH_SECRET;
-  else process.env.E2E_AUTH_SECRET = original.secret;
+  if (original.bypass === undefined) {
+    delete process.env.E2E_AUTH_BYPASS;
+  } else {
+    process.env.E2E_AUTH_BYPASS = original.bypass;
+  }
+
+  if (original.secret === undefined) {
+    delete process.env.E2E_AUTH_SECRET;
+  } else {
+    process.env.E2E_AUTH_SECRET = original.secret;
+  }
 });
 
 async function answer(cookieValue: string) {
@@ -55,7 +61,9 @@ async function answer(cookieValue: string) {
       },
     }),
   );
+
   const location = response.headers.get("location");
+
   return {
     status: response.status,
     location: location
@@ -75,6 +83,7 @@ describe("AL-2676: the tenant-addressed missionary proxy lands a bypass cookie n
         memberships: [],
       }),
     );
+
     const noTenant = await answer(
       await createE2EAuthCookieValue({
         userId: "e2e-missionary-user",

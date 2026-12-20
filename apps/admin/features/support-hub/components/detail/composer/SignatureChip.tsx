@@ -24,8 +24,12 @@ export function SignatureChip({
   onChange,
   disabled,
 }: SignatureChipProps) {
-  if (!agent) return null;
+  if (!agent) {
+    return null;
+  }
+
   const id = `support-signature-${agent.id}`;
+
   return (
     <label
       htmlFor={id}

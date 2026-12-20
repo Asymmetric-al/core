@@ -47,13 +47,54 @@ export function EmailStudioTestSendDialog({
   isSending,
   onSend,
 }: EmailStudioTestSendDialogProps) {
+  let errorAlert: React.ReactNode = null;
+
+  if (error && outcomeUnknown) {
+    errorAlert = (
+      <Alert variant="warning">
+        <AlertTitle>The test email may have been sent</AlertTitle>
+        <AlertDescription>
+          <p>{error}</p>
+          {onSendAnother ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onSendAnother}
+            >
+              Send another anyway
+            </Button>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    );
+  } else if (error) {
+    errorAlert = (
+      <Alert variant="destructive">
+        <AlertTitle>The test email could not be queued</AlertTitle>
+        <AlertDescription>
+          <p>{error}</p>
+          <Link
+            href="/settings/integrations/resend"
+            className="underline underline-offset-4"
+          >
+            Check Resend connection
+          </Link>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-105" showCloseButton={!isSending}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!outcomeUnknown) onSend();
+
+            if (!outcomeUnknown) {
+              onSend();
+            }
           }}
         >
           <DialogHeader>
@@ -63,37 +104,7 @@ export function EmailStudioTestSendDialog({
               Resend connection.
             </DialogDescription>
           </DialogHeader>
-          {error && outcomeUnknown ? (
-            <Alert variant="warning">
-              <AlertTitle>The test email may have been sent</AlertTitle>
-              <AlertDescription>
-                <p>{error}</p>
-                {onSendAnother ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onSendAnother}
-                  >
-                    Send another anyway
-                  </Button>
-                ) : null}
-              </AlertDescription>
-            </Alert>
-          ) : error ? (
-            <Alert variant="destructive">
-              <AlertTitle>The test email could not be queued</AlertTitle>
-              <AlertDescription>
-                <p>{error}</p>
-                <Link
-                  href="/settings/integrations/resend"
-                  className="underline underline-offset-4"
-                >
-                  Check Resend connection
-                </Link>
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          {errorAlert}
           <FieldGroup className="py-2">
             <Field>
               <FieldLabel htmlFor="test-to-email">Recipient</FieldLabel>

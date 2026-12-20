@@ -1,4 +1,6 @@
+import type { getAuthContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 import {
   getFirstBlockingDeliverabilityWarning,
   toTestSendBlockingErrorCode,
@@ -8,12 +10,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
-import { type ResendTestSendAnswer } from "./resend-answers";
-import { type TenantEmailSettingsRow } from "./settings-store";
+import type { ResendTestSendAnswer } from "./resend-answers";
+import { parseTenantEmailSettingsRow } from "./settings-store";
+import type { TenantEmailSettingsRow } from "./settings-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { ApiHttpError } from "../shared/http-errors";
 
-import type { MailContent, MailSender, MailSubmission } from "./gateway";
+import type {
+  MailContent,
+  MailDependencies,
+  MailSender,
+  MailSubmission,
+} from "./gateway-core";
 import type { StoredTenantEmailKeys } from "./key-rotation";
 import type { ResendValidationSnapshot } from "@asym/email/types";
 
@@ -21,7 +29,11 @@ type HubClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
 function hubClient(): HubClient {
   const { client, error } = getAdminClient();
-  if (!client) throw new ApiHttpError(503, error || "Admin client unavailable");
+
+  if (!client) {
+    throw new ApiHttpError(503, error || "Admin client unavailable");
+  }
+
   return client;
 }
 
@@ -53,7 +65,11 @@ export async function readSystemTenantSender(
   const { data, error } = await hubClient().rpc("mail_read_tenant_sender", {
     p_tenant_id: tenantId,
   });
-  if (error) throw new ApiHttpError(500, error.message, undefined, error.code);
+
+  if (error) {
+    throw new ApiHttpError(500, error.message, undefined, error.code);
+  }
+
   return data === null ? null : senderRowSchema.parse(data);
 }
 
@@ -63,6 +79,7 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
       .from("tenant_email_settings")
       .select("tenant_id, resend_api_key_encrypted")
       .not("resend_api_key_encrypted", "is", null);
+
     const { data, error } = await (
       afterTenantId === null
         ? holdingKey
@@ -70,18 +87,24 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
     )
       .order("tenant_id", { ascending: true })
       .limit(limit);
-    if (error)
+
+    if (error) {
       throw new ApiHttpError(500, error.message, undefined, error.code);
+    }
+
     const rows: Pick<
       TenantSenderRow,
       "tenant_id" | "resend_api_key_encrypted"
     >[] = data ?? [];
+
     return rows.map((row) => {
-      if (row.resend_api_key_encrypted === null)
+      if (row.resend_api_key_encrypted === null) {
         throw new ApiHttpError(
           500,
           "A tenant email settings row read for its stored key holds none.",
         );
+      }
+
       return {
         tenantId: row.tenant_id,
         encryptedApiKey: row.resend_api_key_encrypted,
@@ -96,8 +119,11 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
       .eq("tenant_id", tenantId)
       .eq("resend_api_key_encrypted", expected)
       .select("tenant_id");
-    if (error)
+
+    if (error) {
       throw new ApiHttpError(500, error.message, undefined, error.code);
+    }
+
     return (data ?? []).length > 0;
   },
 };
@@ -138,11 +164,15 @@ async function readTestSender(
     p_membership_id: membershipId,
     p_actor_user_id: actorUserId,
   });
+
   if (error) {
-    if (error.code === "42501")
+    if (error.code === "42501") {
       throw new ApiHttpError(403, NOT_ADMINISTRATOR, undefined, error.code);
+    }
+
     throw new ApiHttpError(500, error.message, undefined, error.code);
   }
+
   return data === null ? null : testSenderSchema.parse(data);
 }
 
@@ -153,12 +183,26 @@ function refusal(
   return NextResponse.json(body, { status });
 }
 
+export interface TestSendProvider {
+  validateResendApiKey: typeof validateResendApiKey;
+  sendEmail: MailDependencies["sendEmail"];
+}
+
+export interface TestSendPorts {
+  readAuth: typeof getAuthContext;
+  provider: TestSendProvider;
+}
+
 export async function deliverAuthorizedTestSend(
   input: AuthorizedTestSendInput,
+  provider?: TestSendProvider,
 ): Promise<NextResponse> {
-  if (!input.membershipId)
+  if (!input.membershipId) {
     throw new ApiHttpError(403, NOT_ADMINISTRATOR, undefined, "42501");
+  }
+
   const client = hubClient();
+
   const stored = await readTestSender(
     client,
     input.membershipId,
@@ -170,11 +214,23 @@ export async function deliverAuthorizedTestSend(
     (stored?.resend_api_key_encrypted
       ? decryptResendApiKey(stored.resend_api_key_encrypted)
       : null);
-  if (!apiKey) throw new ApiHttpError(400, input.refusals.apiKey);
+
+  if (!apiKey) {
+    throw new ApiHttpError(400, input.refusals.apiKey);
+  }
+
   const fromEmail = input.fromEmail ?? stored?.default_from_email;
-  if (!fromEmail) throw new ApiHttpError(400, input.refusals.fromEmail);
+
+  if (!fromEmail) {
+    throw new ApiHttpError(400, input.refusals.fromEmail);
+  }
+
   const fromName = input.fromName ?? stored?.default_from_name;
-  if (!fromName) throw new ApiHttpError(400, input.refusals.fromName);
+
+  if (!fromName) {
+    throw new ApiHttpError(400, input.refusals.fromName);
+  }
+
   const sender: MailSender = {
     apiKey,
     fromEmail,
@@ -184,10 +240,13 @@ export async function deliverAuthorizedTestSend(
       : null,
   };
 
-  const validation = await validateResendApiKey(apiKey, {
+  const validate = provider?.validateResendApiKey ?? validateResendApiKey;
+
+  const validation = await validate(apiKey, {
     defaultFromEmail: fromEmail,
   });
-  if (!validation.valid)
+
+  if (!validation.valid) {
     return refusal(
       {
         success: false,
@@ -196,10 +255,13 @@ export async function deliverAuthorizedTestSend(
       },
       statusFromErrorCode(validation.errorCode),
     );
+  }
+
   const blockingWarning = getFirstBlockingDeliverabilityWarning(
     validation.warnings,
   );
-  if (blockingWarning)
+
+  if (blockingWarning) {
     return refusal(
       {
         success: false,
@@ -208,9 +270,11 @@ export async function deliverAuthorizedTestSend(
       },
       422,
     );
+  }
 
   const composed = await input.compose(sender);
-  return deliverTestSend({
+
+  return await deliverTestSend({
     supabaseAdmin: client,
     tenantId: input.tenantId,
     askerId: input.askerId,
@@ -223,6 +287,7 @@ export async function deliverAuthorizedTestSend(
     templateVersionId: input.templateVersionId ?? null,
     content: composed.content,
     warnings: input.includeWarnings ? validation.warnings : undefined,
+    sendEmail: provider?.sendEmail,
   });
 }
 
@@ -246,41 +311,54 @@ const NOT_CONNECTION_ADMINISTRATOR =
 export async function recordVerifiedProviderFacts(
   input: VerifiedProviderFactsInput,
 ): Promise<TenantEmailSettingsRow | null> {
-  if (!input.membershipId)
+  if (!input.membershipId) {
     throw new ApiHttpError(
       403,
       NOT_CONNECTION_ADMINISTRATOR,
       undefined,
       "42501",
     );
+  }
+
   const { data, error } = await hubClient().rpc(
     "record_tenant_email_provider_facts",
     {
       p_membership_id: input.membershipId,
       p_actor_user_id: input.actorUserId,
       p_connection_verified_at: input.connectionVerifiedAt,
-      p_facts: {
+      p_facts: toJsonObject({
         domain_authenticated: input.facts.domainAuthenticated,
         dkim_verified: input.facts.dkimVerified,
         spf_verified: input.facts.spfVerified,
         deliverability_score: input.facts.deliverabilityScore,
         validation_snapshot: input.facts.validationSnapshot,
         inbound_domain_proven: input.facts.inboundDomainProven,
-      },
+      }),
     },
   );
+
   if (error) {
-    if (error.code === "42501")
+    if (error.code === "42501") {
       throw new ApiHttpError(
         403,
         NOT_CONNECTION_ADMINISTRATOR,
         undefined,
         error.code,
       );
+    }
+
     throw new ApiHttpError(500, error.message, undefined, error.code);
   }
-  if (data === null) return null;
-  if (typeof data !== "object")
+
+  if (data === null) {
+    return null;
+  }
+
+  const row = parseTenantEmailSettingsRow(data);
+
+  if (!row) {
     throw new ApiHttpError(500, "The provider facts could not be recorded.");
-  return data as TenantEmailSettingsRow;
+  }
+
+  return row;
 }

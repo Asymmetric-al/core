@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { SettingsToolbar } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsToolbar";
 
 afterEach(cleanup);
 
-it("retains the initiating save action as focusable while blocking repeat activation", () => {
-  const onSave = vi.fn();
-  const onCancel = vi.fn();
+test("retains the initiating save action as focusable while blocking repeat activation", () => {
+  const onSave = vi.fn<() => void>();
+  const onCancel = vi.fn<() => void>();
+
   const { rerender } = render(
     <SettingsToolbar
       isDirty
@@ -18,6 +19,7 @@ it("retains the initiating save action as focusable while blocking repeat activa
       onCancel={onCancel}
     />,
   );
+
   const save = screen.getByRole("button", { name: "Save changes" });
   save.focus();
   fireEvent.click(save);
@@ -37,12 +39,14 @@ it("retains the initiating save action as focusable while blocking repeat activa
   ).toBe("true");
 });
 
-it("keeps focus on Save once the save completes and the form is clean", () => {
+test("keeps focus on Save once the save completes and the form is clean", () => {
   const onSave = vi.fn();
   const props = { onSave, onCancel: vi.fn() };
+
   const { rerender } = render(
     <SettingsToolbar isDirty isSaving={false} {...props} />,
   );
+
   const save = screen.getByRole("button", { name: "Save changes" });
   save.focus();
   fireEvent.click(save);
@@ -56,12 +60,14 @@ it("keeps focus on Save once the save completes and the form is clean", () => {
   expect(screen.getByRole("status").textContent).toBe("Saved");
 });
 
-it("keeps focus on Discard after discarding the changes", () => {
+test("keeps focus on Discard after discarding the changes", () => {
   const onCancel = vi.fn();
   const props = { onSave: vi.fn(), onCancel };
+
   const { rerender } = render(
     <SettingsToolbar isDirty isSaving={false} {...props} />,
   );
+
   const discard = screen.getByRole("button", { name: "Discard" });
   discard.focus();
   fireEvent.click(discard);
@@ -74,11 +80,13 @@ it("keeps focus on Discard after discarding the changes", () => {
   expect(onCancel).toHaveBeenCalledOnce();
 });
 
-it("announces the save status: saved, unsaved changes, then saving", () => {
+test("announces the save status: saved, unsaved changes, then saving", () => {
   const props = { onSave: vi.fn(), onCancel: vi.fn() };
+
   const { rerender } = render(
     <SettingsToolbar isDirty={false} isSaving={false} {...props} />,
   );
+
   expect(screen.getByRole("status").textContent).toBe("Saved");
   rerender(<SettingsToolbar isDirty isSaving={false} {...props} />);
   expect(screen.getByRole("status").textContent).toBe(

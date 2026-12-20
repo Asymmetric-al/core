@@ -38,13 +38,15 @@ const catalogSchema = z.object({
   input_token_cost: z.number().int().nonnegative(),
   output_token_cost: z.number().int().nonnegative(),
 });
+
 const policySchema = z.object({
   trust_zone: z.enum(EVE_TRUST_ZONES),
   operational_mode: z.enum(EVE_APPROVAL_MODES),
   updated_at: z.string(),
 });
+
 const budgetSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   scope_type: z.enum(EVE_BUDGET_SCOPE_TYPES),
   scope_id: z.string(),
   max_requests: z.number().int().nonnegative(),
@@ -53,24 +55,27 @@ const budgetSchema = z.object({
   max_output_tokens: z.number().int().nonnegative(),
   window_seconds: z.number().int().positive(),
 });
+
 const usageSchema = z.object({
-  budget_id: z.string().uuid(),
+  budget_id: z.uuid(),
   window_started_at: z.string(),
   used_requests: z.number().int().nonnegative(),
   used_usd_micros: z.number().int().nonnegative(),
   used_input_tokens: z.number().int().nonnegative(),
   used_output_tokens: z.number().int().nonnegative(),
 });
+
 const overrideSchema = z.object({
-  id: z.string().uuid(),
-  budget_id: z.string().uuid(),
+  id: z.uuid(),
+  budget_id: z.uuid(),
   additional_requests: z.number().int().nonnegative(),
   additional_usd_micros: z.number().int().nonnegative(),
   additional_input_tokens: z.number().int().nonnegative(),
   additional_output_tokens: z.number().int().nonnegative(),
 });
+
 const approvalSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   action_id: z.string(),
   target_key: z.string(),
   trust_zone: z.enum(EVE_TRUST_ZONES),
@@ -79,8 +84,9 @@ const approvalSchema = z.object({
   expires_at: z.string(),
   created_at: z.string(),
 });
+
 const decisionSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   action_id: z.string(),
   target_key: z.string(),
   trust_zone: z.enum(EVE_RECORDED_TRUST_ZONES),
@@ -90,8 +96,15 @@ const decisionSchema = z.object({
   created_at: z.string(),
 });
 
-function mapCatalog(value: unknown): EveActionCatalogEntry {
-  const row = catalogSchema.parse(value);
+type CatalogRow = z.output<typeof catalogSchema>;
+
+type PolicyRow = z.output<typeof policySchema>;
+
+type ApprovalRow = z.output<typeof approvalSchema>;
+
+type DecisionRow = z.output<typeof decisionSchema>;
+
+function mapCatalog(row: CatalogRow): EveActionCatalogEntry {
   return {
     actionId: row.action_id,
     trustZone: row.trust_zone,
@@ -105,16 +118,16 @@ function mapCatalog(value: unknown): EveActionCatalogEntry {
     outputTokenCost: row.output_token_cost,
   };
 }
-function mapPolicy(value: unknown): EveApprovalPolicyRecord {
-  const row = policySchema.parse(value);
+
+function mapPolicy(row: PolicyRow): EveApprovalPolicyRecord {
   return {
     trustZone: row.trust_zone,
     operationalMode: row.operational_mode,
     updatedAt: row.updated_at,
   };
 }
-function mapApproval(value: unknown): EveActionApprovalRecord {
-  const row = approvalSchema.parse(value);
+
+function mapApproval(row: ApprovalRow): EveActionApprovalRecord {
   return {
     id: row.id,
     actionId: row.action_id,
@@ -126,8 +139,8 @@ function mapApproval(value: unknown): EveActionApprovalRecord {
     createdAt: row.created_at,
   };
 }
-function mapDecision(value: unknown): EvePolicyDecisionRecord {
-  const row = decisionSchema.parse(value);
+
+function mapDecision(row: DecisionRow): EvePolicyDecisionRecord {
   return {
     id: row.id,
     actionId: row.action_id,
@@ -152,8 +165,10 @@ export async function loadEveApprovalBudgetAdminView(input: {
   tenantId: string;
 }): Promise<EveApprovalBudgetAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
-  if (!client)
+
+  if (!client) {
     throw new Error("Eve approval budget store client is unavailable.");
+  }
 
   let catalogData: unknown[];
   let policyData: unknown[];
@@ -198,34 +213,48 @@ export async function loadEveApprovalBudgetAdminView(input: {
       "read_eve_approval_policy_catalog_for_session",
       { p_tenant_id: input.tenantId },
     );
-    if (error) throw new Error(error.message);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
     const parsedCatalog = sessionApprovalPolicyCatalogSchema.parse(data);
     catalogData = parsedCatalog.action_catalog;
     policyData = parsedCatalog.approval_policies;
     budgetData = parsedCatalog.operational_budgets;
   } else {
+    const admin = input.supabaseAdmin;
+
+    if (!admin) {
+      throw new Error("Eve approval budget store client is unavailable.");
+    }
+
     const [catalogResult, policyResult, budgetResult] = await Promise.all([
-      input
-        .supabaseAdmin!.from("eve_action_policy_catalog")
+      admin
+        .from("eve_action_policy_catalog")
         .select(
           "action_id, trust_zone, write_class, governance_domain, budget_scope_type, budget_scope_id, request_cost, usd_micros_cost, input_token_cost, output_token_cost",
         )
         .eq("is_active", true)
         .order("action_id"),
-      input
-        .supabaseAdmin!.from("eve_approval_policies")
+      admin
+        .from("eve_approval_policies")
         .select("trust_zone, operational_mode, updated_at")
         .order("trust_zone"),
-      input
-        .supabaseAdmin!.from("eve_operational_budgets")
+      admin
+        .from("eve_operational_budgets")
         .select(
           "id, scope_type, scope_id, max_requests, max_usd_micros, max_input_tokens, max_output_tokens, window_seconds",
         )
         .order("scope_type"),
     ]);
+
     for (const result of [catalogResult, policyResult, budgetResult]) {
-      if (result.error) throw new Error(result.error.message);
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
     }
+
     catalogData = catalogResult.data ?? [];
     policyData = policyResult.data ?? [];
     budgetData = budgetResult.data ?? [];
@@ -237,16 +266,24 @@ export async function loadEveApprovalBudgetAdminView(input: {
     approvalResult,
     decisionResult,
   ]) {
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
   }
+
   const catalogResult = { data: catalogData };
   const policyResult = { data: policyData };
   const budgetResult = { data: budgetData };
   const latestUsage = new Map<string, z.infer<typeof usageSchema>>();
+
   for (const value of usageResult.data ?? []) {
     const row = usageSchema.parse(value);
-    if (!latestUsage.has(row.budget_id)) latestUsage.set(row.budget_id, row);
+
+    if (!latestUsage.has(row.budget_id)) {
+      latestUsage.set(row.budget_id, row);
+    }
   }
+
   const additions = new Map<
     string,
     {
@@ -257,8 +294,10 @@ export async function loadEveApprovalBudgetAdminView(input: {
       output: number;
     }
   >();
+
   for (const value of overrideResult.data ?? []) {
     const row = overrideSchema.parse(value);
+
     const current = additions.get(row.budget_id) ?? {
       ids: [],
       requests: 0,
@@ -266,6 +305,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
       input: 0,
       output: 0,
     };
+
     current.ids.push(row.id);
     current.requests += row.additional_requests;
     current.usd += row.additional_usd_micros;
@@ -273,19 +313,23 @@ export async function loadEveApprovalBudgetAdminView(input: {
     current.output += row.additional_output_tokens;
     additions.set(row.budget_id, current);
   }
+
   const budgets: EveBudgetRecord[] = (budgetResult.data ?? []).map((value) => {
     const row = budgetSchema.parse(value);
     const candidateUsage = latestUsage.get(row.id);
+
     const windowEndsAt = candidateUsage
       ? new Date(
           new Date(candidateUsage.window_started_at).getTime() +
             row.window_seconds * 1000,
         )
       : undefined;
+
     const usage =
       windowEndsAt && windowEndsAt.getTime() > Date.now()
         ? candidateUsage
         : undefined;
+
     const extra = additions.get(row.id) ?? {
       ids: [],
       requests: 0,
@@ -293,6 +337,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
       input: 0,
       output: 0,
     };
+
     return {
       id: row.id,
       scopeType: row.scope_type,
@@ -314,11 +359,20 @@ export async function loadEveApprovalBudgetAdminView(input: {
       windowEndsAt: usage ? windowEndsAt?.toISOString() : undefined,
     };
   });
+
   return {
-    catalog: (catalogResult.data ?? []).map(mapCatalog),
-    policies: (policyResult.data ?? []).map(mapPolicy),
+    catalog: (catalogResult.data ?? []).map((row) =>
+      mapCatalog(catalogSchema.parse(row)),
+    ),
+    policies: (policyResult.data ?? []).map((row) =>
+      mapPolicy(policySchema.parse(row)),
+    ),
     budgets,
-    approvals: (approvalResult.data ?? []).map(mapApproval),
-    decisions: (decisionResult.data ?? []).map(mapDecision),
+    approvals: (approvalResult.data ?? []).map((row) =>
+      mapApproval(approvalSchema.parse(row)),
+    ),
+    decisions: (decisionResult.data ?? []).map((row) =>
+      mapDecision(decisionSchema.parse(row)),
+    ),
   };
 }

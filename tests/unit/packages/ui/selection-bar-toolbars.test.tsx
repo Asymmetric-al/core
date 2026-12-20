@@ -11,7 +11,15 @@ import {
 import { checkPattern } from "@ui-sdk/core/testing";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   DataGridPanel,
@@ -64,11 +72,11 @@ const BAR_NAME = "Selected record actions";
 
 /** Every element inside `root` that Tab would stop on. */
 function tabStops(root: HTMLElement) {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
+  return [
+    ...root.querySelectorAll<HTMLElement>(
       "button, a[href], input, select, textarea, [tabindex]",
     ),
-  ).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
+  ].filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
 }
 
 async function expectToolbarPattern(bar: HTMLElement) {
@@ -86,7 +94,9 @@ function focus(element: HTMLElement) {
 /** Base UI moves roving focus in a microtask after the key press. */
 async function press(key: string) {
   await act(async () => {
-    fireEvent.keyDown(document.activeElement!, { key });
+    const focused = document.activeElement;
+    assert.isNotNull(focused);
+    fireEvent.keyDown(focused, { key });
   });
 }
 
@@ -136,6 +146,7 @@ function PortaledDrawer({ onSave }: { onSave: () => void }) {
 function PeopleGrid({ drawer = false }: { drawer?: boolean }) {
   const [people, setPeople] = useState(PEOPLE);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+
   const table = useGridTable({
     features: dataGridFeatures,
     data: people,
@@ -146,6 +157,7 @@ function PeopleGrid({ drawer = false }: { drawer?: boolean }) {
     state: { rowSelection },
     onRowSelectionChange: setRowSelection,
   });
+
   return (
     <DataGridPanel
       table={table}
@@ -189,7 +201,7 @@ function PeopleGrid({ drawer = false }: { drawer?: boolean }) {
 describe("DataGridSelectionBar", () => {
   it("is a named toolbar with one tab stop, arrow keys, Home and End", async () => {
     render(
-      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn()}>
+      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn<() => void>()}>
         <p>1 hidden by filters won&apos;t be included</p>
         <Button size="sm">Send receipts…</Button>
         <Button size="sm" variant="outline">
@@ -206,9 +218,9 @@ describe("DataGridSelectionBar", () => {
   });
 
   it("takes the caller's Button children as toolbar items and leaves other content alone", async () => {
-    const onSend = vi.fn();
+    const onSend = vi.fn<() => void>();
     render(
-      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn()}>
+      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn<() => void>()}>
         <p>1 hidden by filters won&apos;t be included</p>
         <Button size="sm" onClick={onSend}>
           Send receipts…
@@ -252,14 +264,16 @@ describe("DataGridSelectionBar", () => {
     expect(tabStops(bar)).toEqual([send]);
 
     fireEvent.click(send);
-    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledOnce();
   });
 
   it("returns focus to the row control it came from when Clear selection removes the bar", () => {
     render(<PeopleGrid />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     const clear = screen.getByRole("button", { name: "Clear selection" });
@@ -288,9 +302,11 @@ describe("DataGridSelectionBar", () => {
 
   it("falls back to the grid's first row when the row it came from is gone", async () => {
     render(<PeopleGrid />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     const remove = screen.getByRole("button", { name: "Delete" });
@@ -325,7 +341,7 @@ describe("DataGridSelectionBar", () => {
 
   it("keeps a non-Button child's own controls out of the toolbar, so the toolbar claims only its items", async () => {
     render(
-      <DataGridSelectionBar count={1} noun="page" onClear={vi.fn()}>
+      <DataGridSelectionBar count={1} noun="page" onClear={vi.fn<() => void>()}>
         <span>
           <button type="button">Publish</button>
           <button type="button">Delete</button>
@@ -354,6 +370,7 @@ describe("DataGridSelectionBar", () => {
     expect(title.selectionStart).toBe(title.selectionEnd);
 
     focus(save);
+
     for (const key of ["Home", "End", "ArrowRight", "ArrowLeft"]) {
       let notPrevented = false;
       await act(async () => {
@@ -366,9 +383,11 @@ describe("DataGridSelectionBar", () => {
 
   it("returns focus to the grid when the bar goes away while focus is in portaled content", () => {
     render(<PeopleGrid drawer />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     const save = screen.getByRole("button", { name: "Save" });
@@ -382,9 +401,11 @@ describe("DataGridSelectionBar", () => {
 
   it("leaves focus alone when the bar goes away while focus is elsewhere", () => {
     render(<PeopleGrid />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     focus(screen.getByRole("button", { name: "Clear selection" }));
@@ -405,6 +426,7 @@ const RECORDS: RecordRow[] = [
   { id: "one", name: "First record" },
   { id: "two", name: "Second record" },
 ];
+
 const RECORD_COLUMNS = [{ accessorKey: "name", header: "Name" }];
 
 /** A real table with both rows selected; every bulk action clears it. */
@@ -423,7 +445,9 @@ function TableBar({
     initialState: { rowSelection: { one: true, two: true } },
     enableRowSelection: true,
   });
+
   const clear = () => table.toggleAllPageRowsSelected(false);
+
   return (
     <>
       <button type="button">Row control</button>
@@ -444,7 +468,9 @@ describe.each([
 ] as const)("%s", (_name, Bar) => {
   it("is a named toolbar with one tab stop, arrow keys, Home and End", async () => {
     render(<TableBar Bar={Bar} actionLabels={["Archive", "Export"]} />);
-    await expectToolbarPattern(screen.getByRole("toolbar", { name: BAR_NAME }));
+    const bar = screen.getByRole("toolbar", { name: BAR_NAME });
+    expect(bar.getAttribute("role")).toBe("toolbar");
+    await expectToolbarPattern(bar);
   });
 
   it("returns focus to where it came from when Clear selection removes the bar", () => {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { extractEmailAddress } from "../../email/address";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 export type InboundWorkerClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -19,11 +20,17 @@ function getWorkerClientStorage(): AsyncLocalStorage<WorkerClientProvider> {
     symbol,
     AsyncLocalStorage<WorkerClientProvider> | undefined
   >;
-  if (!globalStore[WORKER_CLIENT_STORAGE_KEY]) {
-    globalStore[WORKER_CLIENT_STORAGE_KEY] =
-      new AsyncLocalStorage<WorkerClientProvider>();
+
+  const existing = globalStore[WORKER_CLIENT_STORAGE_KEY];
+
+  if (existing) {
+    return existing;
   }
-  return globalStore[WORKER_CLIENT_STORAGE_KEY]!;
+
+  const created = new AsyncLocalStorage<WorkerClientProvider>();
+  globalStore[WORKER_CLIENT_STORAGE_KEY] = created;
+
+  return created;
 }
 
 export function runWithInboundWorkerClient<T>(
@@ -36,11 +43,16 @@ export function runWithInboundWorkerClient<T>(
 function activeWorkerClient(
   override?: InboundWorkerClient,
 ): InboundWorkerClient {
-  if (override) return override;
+  if (override) {
+    return override;
+  }
+
   const provider = getWorkerClientStorage().getStore();
+
   if (!provider) {
     throw new Error("inbound_worker_client_required");
   }
+
   return provider();
 }
 
@@ -76,6 +88,67 @@ export interface InboundRouterResult {
   reason: string;
 }
 
+const routeReplySchema = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("routed"),
+    conversation_id: z.string().min(1),
+    message_id: z.string().min(1),
+    created: z.boolean(),
+  }),
+  z.object({ outcome: z.literal("tenant_inactive") }),
+]);
+
+function describeReplyIssue(error: z.ZodError): string {
+  const [issue] = error.issues;
+
+  if (!issue) {
+    return "reply: shape mismatch";
+  }
+
+  const path = issue.path.length > 0 ? issue.path.join(".") : "reply";
+
+  return `${path}: ${issue.message}`;
+}
+
+async function resolveInboxId(
+  client: InboundWorkerClient,
+  tenantId: string,
+  envelope: z.infer<typeof inboundEmailEnvelopeSchema>,
+): Promise<string | null> {
+  if (envelope.inboxId) {
+    return envelope.inboxId;
+  }
+
+  const { data, error } = await client
+    .from("support_inboxes")
+    .select("id, inbound_address")
+    .eq("tenant_id", tenantId);
+
+  if (error) {
+    throw new Error(`inbound_inbox_lookup_failed: ${error.message}`);
+  }
+
+  const recipients = new Set<string>();
+
+  for (const address of [
+    ...envelope.toAddresses,
+    ...envelope.ccAddresses,
+    ...envelope.bccAddresses,
+  ]) {
+    const extracted = extractEmailAddress(address);
+
+    if (extracted) {
+      recipients.add(extracted);
+    }
+  }
+
+  const match = (data ?? []).find((inbox) =>
+    recipients.has((inbox.inbound_address ?? "").toLowerCase()),
+  );
+
+  return match?.id ?? null;
+}
+
 /**
  * Routes a verified Resend inbound email into the tenant's Support Hub inbox.
  * Tenant resolution must happen before this function is called; this function
@@ -87,6 +160,7 @@ export async function routeInboundToSupportHub(
   workerClient?: InboundWorkerClient,
 ): Promise<InboundRouterResult> {
   const parsed = inboundEmailEnvelopeSchema.safeParse(envelope);
+
   if (!parsed.success) {
     return {
       status: "skipped",
@@ -116,7 +190,13 @@ export async function routeInboundToSupportHub(
   }
 
   const client = activeWorkerClient(workerClient);
-  const inboxId = await resolveInboxId(client, parsed.data);
+
+  const inboxId = await resolveInboxId(
+    client,
+    parsed.data.tenantId,
+    parsed.data,
+  );
+
   if (!inboxId) {
     return {
       status: "skipped",
@@ -131,18 +211,20 @@ export async function routeInboundToSupportHub(
     .select("status")
     .eq("id", parsed.data.tenantId)
     .maybeSingle();
+
   if (tenantStatus.error) {
     throw new Error(
       `inbound_tenant_status_failed: ${tenantStatus.error.message ?? tenantStatus.error.code ?? "failed"}`,
     );
   }
-  if ((tenantStatus.data as { status?: string } | null)?.status !== "active") {
+
+  if (tenantStatus.data?.status !== "active") {
     throw new Error("inbound_tenant_inactive");
   }
 
   const { data, error } = await client.rpc(
     "inbound_email_route_to_support_hub",
-    {
+    rpcArgs("inbound_email_route_to_support_hub", {
       p_expected_tenant_id: parsed.data.tenantId,
       p_inbound_email_id: parsed.data.inboundEmailRowId,
       p_inbox_id: inboxId,
@@ -158,7 +240,7 @@ export async function routeInboundToSupportHub(
       p_body_text: parsed.data.bodyText,
       p_body_html: parsed.data.bodyHtml,
       p_received_at: parsed.data.receivedAt,
-    },
+    }),
   );
 
   if (error) {
@@ -167,12 +249,15 @@ export async function routeInboundToSupportHub(
     );
   }
 
-  const routed = (data ?? {}) as {
-    outcome?: string;
-    conversation_id?: string | null;
-    message_id?: string | null;
-    created?: boolean;
-  };
+  const reply = routeReplySchema.safeParse(data);
+
+  if (!reply.success) {
+    throw new Error(
+      `inbound_route_reply_invalid: ${describeReplyIssue(reply.error)}`,
+    );
+  }
+
+  const routed = reply.data;
 
   if (routed.outcome === "tenant_inactive") {
     throw new Error("inbound_tenant_inactive");
@@ -180,36 +265,10 @@ export async function routeInboundToSupportHub(
 
   return {
     status: "routed",
-    conversationId: routed.conversation_id ?? null,
-    messageId: routed.message_id ?? null,
+    conversationId: routed.conversation_id,
+    messageId: routed.message_id,
     reason: routed.created
       ? "created a new Support Hub conversation."
       : "threaded inbound email into an existing Support Hub conversation.",
   };
-}
-
-async function resolveInboxId(
-  client: InboundWorkerClient,
-  envelope: z.infer<typeof inboundEmailEnvelopeSchema>,
-): Promise<string | null> {
-  if (envelope.inboxId) {
-    return envelope.inboxId;
-  }
-
-  const { data, error } = await client
-    .from("support_inboxes")
-    .select("id, inbound_address")
-    .eq("tenant_id", envelope.tenantId!);
-  if (error) {
-    throw new Error(`inbound_inbox_lookup_failed: ${error.message}`);
-  }
-  const recipients = new Set(
-    [...envelope.toAddresses, ...envelope.ccAddresses, ...envelope.bccAddresses]
-      .map((address) => extractEmailAddress(address))
-      .filter((address): address is string => Boolean(address)),
-  );
-  const match = (data ?? []).find((inbox) =>
-    recipients.has(String(inbox.inbound_address ?? "").toLowerCase()),
-  );
-  return match?.id ? String(match.id) : null;
 }

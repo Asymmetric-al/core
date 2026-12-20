@@ -27,6 +27,7 @@ describe("buildCrmLinks", () => {
       },
       "anita@example.com",
     );
+
     expect(links.map((link) => link.key)).toEqual([
       "contact-search",
       "donor",
@@ -47,13 +48,22 @@ describe("buildCrmLinks", () => {
       },
       null,
     );
+
     expect(links.find((l) => l.key === "donor")?.href).toContain(
       "/crm?donor=donor-99",
     );
     expect(links.find((link) => link.key === "gift")).toBeUndefined();
     expect(
       buildCrmLinks(
-        { contributionId: "11111111-1111-4111-8111-111111111111" } as never,
+        {
+          contactId: null,
+          donorId: null,
+          contributionId: "11111111-1111-4111-8111-111111111111",
+          missionaryId: null,
+          churchId: null,
+          crmPersonId: null,
+          giftId: null,
+        },
         null,
       )[0]?.href,
     ).toBe("/contributions?gift=11111111-1111-4111-8111-111111111111");

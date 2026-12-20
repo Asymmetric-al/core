@@ -1,28 +1,20 @@
 import { randomUUID } from "node:crypto";
 
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  bootCmsStack,
-  type CmsStack,
-  type Person,
-} from "./cms-harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import type { CmsStack, Person } from "./cms-harness";
+import { readRowId } from "../../../fixtures/pg-results";
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 const ORDINARY = ["about-us", "where-we-work"];
 const FREED = ["donate", "give"];
+
 const PROBED = [
   ...new Set([...NON_PAGE_FIRST_SEGMENTS, ...FREED, ...ORDINARY]),
 ].sort();
@@ -39,6 +31,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       s = await bootCmsStack();
       editor = await s.person(A);
+
       const read = await s.admin.query<{ name: string; page_paths: string[] }>(
         `select probe.name, links.page_paths
            from pg_catalog.unnest($2::text[]) as probe(name)
@@ -48,6 +41,7 @@ describe.skipIf(!ADMIN_URL)(
            ) as links`,
         [A, PROBED],
       );
+
       databaseRefuses = read.rows
         .filter((row) => !row.page_paths.includes(`/${row.name}`))
         .map((row) => row.name)
@@ -58,7 +52,7 @@ describe.skipIf(!ADMIN_URL)(
       await s?.cleanup();
     }, 120_000);
 
-    const asA = (extra: Record<string, unknown> = {}) => ({
+    const asA = <T extends object>(extra: T) => ({
       overrideAccess: false,
       user: editor,
       ...extra,
@@ -67,10 +61,12 @@ describe.skipIf(!ADMIN_URL)(
     const refusedAtTheSlug = async (slug: string) => {
       const site = await s.site(A);
       const page = await s.page(A, site.id);
+
       const version = await s.admin.query(
         "update cms._pages_v set version_slug = $1 where parent_id = $2 returning id",
         [slug, page.id],
       );
+
       const refused = { ok: false, status: 400, paths: ["slug"] };
       expect
         .soft(await s.settle(s.page(A, site.id, { slug })), `create ${slug}`)
@@ -97,7 +93,7 @@ describe.skipIf(!ADMIN_URL)(
               asA({
                 collection: "pages",
                 draft: true,
-                id: version.rows[0].id,
+                id: readRowId(version.rows[0]),
               }),
             ),
           ),
@@ -116,6 +112,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each([...NON_PAGE_FIRST_SEGMENTS].sort())(
       "%s, which the TypeScript parser refuses, is refused on create, update and historical version restore at the slug field",
       async (slug) => {
+        expect.assertions(3);
         await refusedAtTheSlug(slug);
       },
     );
@@ -127,17 +124,22 @@ describe.skipIf(!ADMIN_URL)(
       expect(FREED.filter((name) => NON_PAGE_FIRST_SEGMENTS.has(name))).toEqual(
         [],
       );
+
       for (const slug of FREED) {
         const site = await s.site(A);
-        expect(
-          await s.settle(s.page(A, site.id, { slug })),
+        await expect(
+          s.settle(s.page(A, site.id, { slug })),
           `create ${slug}`,
-        ).toMatchObject({ ok: true });
+        ).resolves.toMatchObject({ ok: true });
       }
     });
 
     it("every name the database parser refuses is refused on create, update and historical version restore at the slug field", async () => {
-      for (const slug of databaseRefuses) await refusedAtTheSlug(slug);
+      expect.hasAssertions();
+
+      for (const slug of databaseRefuses) {
+        await refusedAtTheSlug(slug);
+      }
     }, 600_000);
   },
 );

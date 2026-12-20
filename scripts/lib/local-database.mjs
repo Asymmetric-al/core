@@ -10,41 +10,53 @@
 //     through spawnPsql (the URL is the whole target, every ambient PG*
 //     setting is dropped, the password travels in PGPASSWORD) and exits with
 //     psql's status.
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { isLoopbackDatabaseUrl, spawnPsql } from "./psql.mjs";
+import { invokedDirectly } from "./invoked-directly.mjs";
 
 const COMMANDS = new Set(["admit", "psql"]);
 
 /** The exit status for `argv` (the arguments after the script) and `env`. */
 export function localDatabaseCommand(argv, env = process.env) {
   const [command, variable, ...psqlArgs] = argv;
+
   if (!COMMANDS.has(command) || !/^[A-Z_][A-Z0-9_]*$/.test(variable ?? "")) {
     process.stderr.write(
       "usage: node scripts/lib/local-database.mjs admit|psql <ENV_VARIABLE> [psql arguments]\n",
     );
+
     return 2;
   }
+
   const admitted = isLoopbackDatabaseUrl(env[variable]);
-  if (command === "admit") return admitted ? 0 : 1;
+
+  if (command === "admit") {
+    return admitted ? 0 : 1;
+  }
+
   if (!admitted) {
     process.stderr.write(
       `Refusing to run psql: ${variable} does not name a database on this machine.\n`,
     );
+
     return 1;
   }
+
   const result = spawnPsql({
     databaseUrl: env[variable],
     args: psqlArgs,
     baseEnv: env,
   });
+
   if (result.error) {
     process.stderr.write(`could not run psql: ${result.error.message}\n`);
+
     return 1;
   }
+
   return result.status ?? 1;
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url))
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = localDatabaseCommand(process.argv.slice(2));
+}

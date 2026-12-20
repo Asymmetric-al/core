@@ -1,7 +1,19 @@
 import type { FieldPolicySet } from "../field-policies/reader";
 import type { Surface } from "../field-policies/taxonomy";
 
+export type ProjectionPrimitive = boolean | number | string | null | undefined;
+
+export type ProjectionValue =
+  | ProjectionPrimitive
+  | readonly ProjectionValue[]
+  | { readonly [key: string]: ProjectionValue };
+
+export type ProjectionRecord = {
+  readonly [key: string]: ProjectionValue;
+};
+
 export type ProjectionOperation = "read" | "bulk_export";
+
 /** Qualified producer evidence, never a token, caller approval or live verification. */
 export type ProjectionBinding = Readonly<{
   contextRef: string;
@@ -16,10 +28,12 @@ export type ProjectionBinding = Readonly<{
   sourceRevision: string;
   operation: ProjectionOperation;
 }>;
+
 export type ContextFacts = Readonly<{
   binding: ProjectionBinding;
   current: Readonly<{ contextRevision: string; sourceRevision: string }>;
 }>;
+
 /** A producer's already-resolved capability ceiling for this exact context/purpose. */
 export type ProjectionCeiling = Readonly<{
   contextRef: string;
@@ -36,6 +50,7 @@ export type ProjectionCeiling = Readonly<{
     purpose: string;
   }>;
 }>;
+
 export type HumanProjectionContext = ContextFacts &
   Readonly<{
     kind: "human";
@@ -54,6 +69,7 @@ export type HumanProjectionContext = ContextFacts &
       ids: readonly string[];
     }>;
   }>;
+
 /** Reserved distinct variants. This bounded core refuses them until separately qualified. */
 export type CurrentSourceFact = Readonly<{
   ref: string;
@@ -62,6 +78,7 @@ export type CurrentSourceFact = Readonly<{
   tenantId: string;
   purpose: string;
 }>;
+
 export type PublicProjectionContext = ContextFacts &
   Readonly<{
     kind: "public";
@@ -71,6 +88,7 @@ export type PublicProjectionContext = ContextFacts &
     resource: CurrentSourceFact;
     publicProjection: CurrentSourceFact;
   }>;
+
 export type NhiProjectionContext = ContextFacts &
   Readonly<{
     kind: "nhi";
@@ -83,6 +101,7 @@ export type NhiProjectionContext = ContextFacts &
     ownCeiling: ProjectionCeiling;
     currentOwnerCeiling: ProjectionCeiling;
   }>;
+
 export type OperatorProjectionContext = ContextFacts &
   Readonly<{
     kind: "operator";
@@ -93,26 +112,32 @@ export type OperatorProjectionContext = ContextFacts &
     validFrom: string;
     validUntil: string;
   }>;
+
 export type ProjectionContext =
   | HumanProjectionContext
   | PublicProjectionContext
   | NhiProjectionContext
   | OperatorProjectionContext;
+
 export type NotApplicable = Readonly<{ kind: "not_applicable" }>;
+
 export type FieldRestriction = Readonly<{
   removeFields: readonly string[];
   refuse: boolean;
 }>;
+
 export type PredicateResult =
   | Readonly<{ kind: "retain" }>
   | Readonly<{ kind: "refuse" }>
   | Readonly<{ kind: "remove"; fields: readonly string[] }>;
+
 export type ProjectionPredicate = (
   facts: Readonly<{
-    row: Readonly<Record<string, unknown>>;
+    row: ProjectionRecord;
     binding: ProjectionBinding;
   }>,
 ) => PredicateResult;
+
 /** All six dispositions are required and qualified by the enclosing exact source binding. */
 export type RowScope = Readonly<{
   binding: ProjectionBinding;
@@ -147,10 +172,9 @@ export type RowScope = Readonly<{
         FieldRestriction);
   predicates: readonly ProjectionPredicate[];
 }>;
+
 export type ProjectionInput<
-  Row extends Readonly<Record<string, unknown>> = Readonly<
-    Record<string, unknown>
-  >,
+  Row extends Readonly<Record<string, unknown>> = ProjectionRecord,
 > = Readonly<{
   surface: Surface;
   recordType: string;
@@ -159,10 +183,9 @@ export type ProjectionInput<
   policies: FieldPolicySet;
   scope?: RowScope;
 }>;
+
 export type ProjectionResult<
-  Row extends Readonly<Record<string, unknown>> = Readonly<
-    Record<string, unknown>
-  >,
+  Row extends Readonly<Record<string, unknown>> = ProjectionRecord,
 > =
   | Readonly<{ kind: "refused" }>
   | Readonly<{ kind: "allowed"; projection: Readonly<Partial<Row>> }>;

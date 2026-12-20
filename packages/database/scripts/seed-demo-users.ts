@@ -1,6 +1,9 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 import { LOOPBACK_DATABASE_HOSTS } from "../../env/src/database-url.mjs";
+import type { Database, Json } from "../types";
 
 type DemoRole =
   | "admin"
@@ -46,11 +49,13 @@ const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
  */
 function isLoopbackSupabaseUrl(value: string) {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     return false;
   }
+
   return (
     ["http:", "https:"].includes(url.protocol) &&
     !url.username &&
@@ -63,31 +68,52 @@ function toDisplayName(role: DemoRole) {
   return `Demo ${role.charAt(0).toUpperCase()}${role.slice(1)}`;
 }
 
+const platformHealthSchema = z.object({
+  environment: z.string(),
+});
+
+export function parsePlatformHealthEnvironment(
+  data: Json | null,
+): string | null {
+  const parsed = platformHealthSchema.safeParse(data);
+
+  return parsed.success ? parsed.data.environment : null;
+}
+
+function seedRefusal(databaseState: string): Error {
+  return new Error(
+    `Refusing to seed demo users: the database ${databaseState}. Only a database marked disposable is reseeded (plan 7.5).`,
+  );
+}
+
 /**
  * Plan 7.5: seed only a database whose environment marker is `disposable`.
  * The marker is read through the release health function, which the service
  * key may call; a database without the function or the marker is refused.
  */
-async function requireDisposableEnvironment(adminClient: SupabaseClient) {
+async function requireDisposableEnvironment(
+  adminClient: SupabaseClient<Database>,
+) {
   const { data, error } = await adminClient.rpc("platform_health");
-  const environment =
-    data && typeof data === "object" && "environment" in data
-      ? (data as { environment: unknown }).environment
-      : null;
-  if (error || environment !== "disposable") {
-    throw new Error(
-      `Refusing to seed demo users: the database ${
-        error
-          ? `has no readable environment marker (${error.message})`
-          : environment
-            ? `is marked ${String(environment)}`
-            : "has no environment marker"
-      }. Only a database marked disposable is reseeded (plan 7.5).`,
+
+  const environment = parsePlatformHealthEnvironment(data);
+
+  if (error !== null) {
+    throw seedRefusal(`has no readable environment marker (${error.message})`);
+  }
+
+  if (environment !== "disposable") {
+    throw seedRefusal(
+      environment === null || environment === ""
+        ? "has no environment marker"
+        : `is marked ${environment}`,
     );
   }
 }
 
-async function resolveTenantId(adminClient: SupabaseClient): Promise<string> {
+async function resolveTenantId(
+  adminClient: SupabaseClient<Database>,
+): Promise<string> {
   const { data, error } = await adminClient
     .from("tenants")
     .select("id")
@@ -102,9 +128,10 @@ async function resolveTenantId(adminClient: SupabaseClient): Promise<string> {
 }
 
 async function listUsersByEmail(
-  adminClient: SupabaseClient,
+  adminClient: SupabaseClient<Database>,
 ): Promise<Map<string, string>> {
   const usersByEmail = new Map<string, string>();
+
   const { data, error } = await adminClient.auth.admin.listUsers({
     page: 1,
     perPage: 1000,
@@ -116,6 +143,7 @@ async function listUsersByEmail(
 
   for (const user of data.users) {
     const email = user.email?.toLowerCase();
+
     if (email) {
       usersByEmail.set(email, user.id);
     }
@@ -125,7 +153,7 @@ async function listUsersByEmail(
 }
 
 async function upsertProfile(
-  adminClient: SupabaseClient,
+  adminClient: SupabaseClient<Database>,
   input: {
     userId: string;
     email: string;
@@ -134,6 +162,7 @@ async function upsertProfile(
   },
 ) {
   const displayName = toDisplayName(input.role);
+
   const { error } = await adminClient.from("profiles").upsert(
     {
       id: input.userId,
@@ -177,7 +206,7 @@ async function run() {
     );
   }
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -204,6 +233,7 @@ async function run() {
     }
 
     const existingUserId = usersByEmail.get(email);
+
     if (existingUserId) {
       const { error } = await adminClient.auth.admin.updateUserById(
         existingUserId,
@@ -215,6 +245,7 @@ async function run() {
           },
         },
       );
+
       if (error) {
         throw new Error(`Failed to update user ${email}: ${error.message}`);
       }
@@ -259,8 +290,12 @@ async function run() {
   console.table(summary);
 }
 
-void run().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  console.error(`[seed-demo-users] ${message}`);
-  process.exit(1);
-});
+if (import.meta.main) {
+  try {
+    await run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error(`[seed-demo-users] ${message}`);
+    process.exit(1);
+  }
+}

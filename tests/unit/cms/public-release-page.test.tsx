@@ -1,7 +1,25 @@
-import { signSiteChromeProof } from "@asym/auth/release-admission";
-import { Suspense } from "react";
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { z } from "zod";
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import {
+  signSiteChromeProof,
+  verifySiteChromeProof,
+} from "@asym/auth/release-admission";
+import { Suspense, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ReactElement, ReactNode } from "react";
 
@@ -10,111 +28,225 @@ const S1 = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
+type ReleaseFixture = {
+  headers: Headers;
+  headerReads: number;
+  page: {
+    title: string;
+    blocks: readonly { blockType: string }[];
+    family?: string;
+    description?: string;
+    summary?: string;
+    content: {
+      root: {
+        type: string;
+        children: {
+          type: string;
+          tag?: string;
+          children: { type: string }[];
+        }[];
+      };
+    } | null;
+  } | null;
+  site: import("@asym/api/cms/public").PublicSite | null;
+};
+
+const state = vi.hoisted((): ReleaseFixture => ({
   headers: new Headers(),
   headerReads: 0,
-  page: null as unknown,
-  site: null as unknown,
+  page: null,
+  site: null,
 }));
 
-const readPublicRelease = vi.hoisted(() =>
-  vi.fn(
-    async (..._args: [string, string, string, string, number]) => state.page,
-  ),
+const verifySiteChromeProofSpy = vi.fn(verifySiteChromeProof);
+
+const readPublicRelease = vi.fn(
+  (_host: string, _path: string, _releaseId: string) => {
+    const page = state.page;
+
+    return Response.json(
+      page ? [{ body: { ...page, seoDescription: page.description } }] : [],
+    );
+  },
 );
 
-const readPublicSite = vi.hoisted(() =>
-  vi.fn(async (_host: string) => state.site),
-);
+const readPublicSite = vi.fn((_host: string) => {
+  const site = state.site;
 
-const verifySiteChromeProofSpy = vi.hoisted(() =>
-  vi.fn<
-    (
-      host: string | null | undefined,
-      pathname: string | null | undefined,
-      stamp: string | null | undefined,
-    ) => Promise<boolean>
-  >(),
-);
-
-vi.mock("@asym/auth/release-admission", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/auth/release-admission")>();
-  verifySiteChromeProofSpy.mockImplementation(actual.verifySiteChromeProof);
-  return {
-    ...actual,
-    verifySiteChromeProof: verifySiteChromeProofSpy,
-  };
+  return Response.json(
+    site
+      ? [
+          {
+            name: site.name,
+            navigation: { items: site.menu },
+            footer_credit: site.footerCredit,
+            site_id: site.siteId,
+            generation: site.generation,
+          },
+        ]
+      : [],
+  );
 });
 
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+
+  if (
+    url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    request.method !== "POST" ||
+    url.search
+  ) {
+    throw new Error("Unexpected public release request");
+  }
+
+  const args: unknown = await request.json();
+
+  switch (url.pathname) {
+    case "/rest/v1/rpc/admit_public_request_v2": {
+      z.object({ p_host: z.string().min(1), p_path: z.string().min(1) })
+        .strict()
+        .parse(args);
+
+      return Response.json([
+        {
+          tenant_id: "00000000-0000-4000-8000-0000000000d1",
+          release_id: R1,
+          site_id: S1,
+          generation: GEN,
+          listed: true,
+        },
+      ]);
+    }
+
+    case "/rest/v1/rpc/read_public_release": {
+      const release = z
+        .object({
+          p_host: z.string(),
+          p_path: z.string(),
+          p_release_id: z.string(),
+        })
+        .strict()
+        .parse(args);
+
+      return readPublicRelease(
+        release.p_host,
+        release.p_path,
+        release.p_release_id,
+      );
+    }
+
+    case "/rest/v1/rpc/read_public_site": {
+      const site = z.object({ p_host: z.string() }).strict().parse(args);
+
+      return readPublicSite(site.p_host);
+    }
+
+    default: {
+      throw new Error(`Unexpected public release read: ${url.pathname}`);
+    }
+  }
+});
+
+aroundEach(async (run) => {
+  const close: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  const failures: unknown[] = [];
+
+  const work = createWorkStore({
+    page: "/[[...cmsSlug]]/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      waitUntil(task) {
+        pending.push(task);
+      },
+      onClose(notify) {
+        close.push(notify);
+      },
+      onAfterTaskError(error) {
+        failures.push(error);
+      },
+      cacheLifeProfiles: {
+        default: { stale: 0, revalidate: 0, expire: 60 },
+        max: { stale: 300, revalidate: 2_592_000, expire: 31_536_000 },
+      },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+    },
+  });
+
+  await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(
+      {
+        type: "cache",
+        phase: "render",
+        implicitTags: undefined,
+        draftMode: undefined,
+        consumerWillServerCache: false,
+        revalidate: 0,
+        expire: 0,
+        stale: 0,
+        tags: [],
+        explicitRevalidate: undefined,
+        explicitExpire: undefined,
+        explicitStale: undefined,
+        hmrRefreshHash: undefined,
+        isHmrRefresh: false,
+        serverComponentsHmrCache: undefined,
+        forceRevalidate: false,
+        outerOwnerStack: undefined,
+        pendingNestedCacheMetadata: new Set(),
+        fallbackRootParamsPrerender: null,
+        rootParams: {},
+        readRootParamNames: new Set(),
+        dynamicNestedCacheError: undefined,
+      },
+      run,
+    ),
+  );
+
+  for (const notify of close) {
+    notify();
+  }
+
+  while (pending.length > 0) {
+    await Promise.all(pending.splice(0));
+  }
+
+  if (failures.length > 0) {
+    throw new AggregateError(failures, "Failed public release task");
+  }
+});
+
+function releaseCache() {
+  const unit = workUnitAsyncStorage.getStore();
+
+  if (unit?.type !== "cache") {
+    throw new Error("Missing release cache");
+  }
+
+  return unit;
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Release rendering counts request header reads and varies the admission stamp without a running Next server.
 vi.mock("next/headers", () => ({
   headers: async () => {
     state.headerReads += 1;
+
     return state.headers;
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("NEXT_NOT_FOUND");
-  },
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
-    <a data-policy-aware="" {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/api/cms/public", () => ({
-  readPublicRelease,
-  readPublicSite,
-  readPublicWorkerFrame: async () => null,
-  readPublicProjectFrame: async () => null,
-}));
-
-vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
-  acceptedGivingTargets: async () => new Set(),
-  givableOrganizationFunds: async () => [],
-}));
-
-vi.mock("@asym/api/donate/public-organization-funds", () => ({
-  listPublicOrganizationFundsForHost: async () => [],
-}));
-
-const PAGE_MODULE =
-  "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page";
-
-type PageModule = {
-  default: (props: {
-    params: Promise<{ cmsSlug?: string[] }>;
-  }) => Promise<ReactElement>;
-  generateMetadata: (props: {
-    params: Promise<{ cmsSlug?: string[] }>;
-  }) => Promise<Record<string, unknown>>;
-};
-
-async function loadPage(): Promise<PageModule> {
-  return (await import(PAGE_MODULE)) as PageModule;
+async function loadPage() {
+  return await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page");
 }
 
 const propsFor = (cmsSlug?: string[]) => ({
@@ -157,6 +289,7 @@ const ABOUT = {
                 text(" and "),
                 {
                   type: "link",
+                  // oxlint-disable-next-line no-script-url -- AL-2728: The released rich-text link must lose its literal script URL and retain its text.
                   fields: { linkType: "custom", url: "javascript:alert(1)" },
                   children: [text("a link that must not run")],
                 },
@@ -212,10 +345,12 @@ const SITE = {
 async function liveHeaders(extra: Record<string, string> = {}) {
   const host = extra.host ?? HOST;
   const pathname = extra["x-asym-pathname"] ?? "/about-us";
+
   const stamp =
     extra["x-asym-site-chrome"] ??
     (await signSiteChromeProof(host, pathname)) ??
     "";
+
   return new Headers({
     host,
     "x-asym-release-id": R1,
@@ -228,6 +363,8 @@ async function liveHeaders(extra: Record<string, string> = {}) {
 }
 
 beforeEach(async () => {
+  vi.stubGlobal("fetch", transport);
+  vi.stubEnv("__NEXT_USE_CACHE", "1");
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
   vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
   state.headers = await liveHeaders();
@@ -241,17 +378,27 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (
+    transport.mock.settledResults.some((result) => result.type !== "fulfilled")
+  ) {
+    throw new Error("Unexpected release transport failure");
+  }
 });
 
 describe("the public page refuses before any read", () => {
   it("reads nothing, not even the headers, while the switch is off", async () => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
     expect(state.headerReads).toBe(0);
     expect(readPublicRelease).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    expect(releaseCache().explicitExpire).toBeUndefined();
   });
 
   it.each<[string, string[]]>([
@@ -268,14 +415,17 @@ describe("the public page refuses before any read", () => {
     "%s, with a forged live release ID, renders nothing and reads nothing",
     async (_label, cmsSlug) => {
       const page = await loadPage();
-      await expect(page.default(propsFor(cmsSlug))).rejects.toThrow(
-        "NEXT_NOT_FOUND",
-      );
+      await expect(page.default(propsFor(cmsSlug))).rejects.toMatchObject({
+        message: "NEXT_HTTP_ERROR_FALLBACK;404",
+        digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+      });
       await expect(page.generateMetadata(propsFor(cmsSlug))).resolves.toEqual({
         title: "Page not found",
       });
       expect(state.headerReads).toBe(0);
       expect(readPublicRelease).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+      expect(releaseCache().explicitExpire).toBeUndefined();
     },
   );
 
@@ -351,10 +501,13 @@ describe("the public page refuses before any read", () => {
   ])("%s: not found, with no read", async (_label, values) => {
     state.headers = new Headers(values);
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
     expect(readPublicRelease).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    expect(releaseCache().explicitExpire).toBeUndefined();
   });
 });
 
@@ -368,7 +521,8 @@ describe("the public page reads its release by host, path and release ID", () =>
   ])("%s", async (_label, cmsSlug, path) => {
     const page = await loadPage();
     await page.default(propsFor(cmsSlug));
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1, S1, GEN);
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1);
+    expect(releaseCache().tags).toContain(`public-cms:site:${S1}:gen:${GEN}`);
   });
 
   it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
@@ -378,21 +532,17 @@ describe("the public page reads its release by host, path and release ID", () =>
     });
     const page = await loadPage();
     await page.default(propsFor(["about-us"]));
-    expect(readPublicRelease).toHaveBeenCalledWith(
-      HOST,
-      "/about-us",
-      R1,
-      S1,
-      GEN,
-    );
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(releaseCache().tags).toContain(`public-cms:site:${S1}:gen:${GEN}`);
   });
 
   it("is not found when admission no longer answers that release", async () => {
     state.page = null;
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
   });
 
   it("names the page from the same read, with the served Site's own name and the page's own address, and no other name (AL-2680 4e part 2b)", async () => {
@@ -415,13 +565,8 @@ describe("the public page reads its release by host, path and release ID", () =>
       },
       twitter: { card: "summary", title, description: ABOUT.description },
     });
-    expect(readPublicRelease).toHaveBeenCalledWith(
-      HOST,
-      "/about-us",
-      R1,
-      S1,
-      GEN,
-    );
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(releaseCache().tags).toContain(`public-cms:site:${S1}:gen:${GEN}`);
     expect(readPublicSite).toHaveBeenCalledWith(HOST);
   });
 
@@ -491,27 +636,50 @@ describe("the public page reads its release by host, path and release ID", () =>
     "gates Site chrome so %s does not call readPublicSite or render Site chrome",
     async (_label, values, reachesProofCheck) => {
       state.headers = new Headers(values);
-      const chrome =
-        await import("../../../apps/donor/app/(public)/site-chrome");
+
+      const chrome = (
+        await import("../../../apps/donor/app/(public)/site-chrome")
+      ).createSiteChrome(verifySiteChromeProofSpy);
+
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
       const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
-      if (reachesProofCheck) {
-        expect(verifySiteChromeProofSpy).toHaveBeenCalled();
-        for (const result of verifySiteChromeProofSpy.mock.results) {
-          await expect(result.value).resolves.toBe(false);
-        }
-      } else {
-        expect(verifySiteChromeProofSpy).not.toHaveBeenCalled();
+
+      const proofCalls = verifySiteChromeProofSpy.mock.calls;
+      expect(proofCalls.length > 0).toBe(reachesProofCheck);
+
+      for (const args of proofCalls) {
+        expect(args).toEqual([HOST, "/", values["x-asym-site-chrome"] ?? null]);
       }
+
+      for (const result of verifySiteChromeProofSpy.mock.results) {
+        await expect(result.value).resolves.toBe(false);
+      }
+
       expect(readPublicSite).not.toHaveBeenCalled();
       expect(headerHtml).not.toContain(SITE.name);
       expect(footerHtml).toBe("");
+
+      const production =
+        await import("../../../apps/donor/app/(public)/site-chrome");
+
+      const productionHeaderHtml = renderToStaticMarkup(
+        await production.SiteHeader(),
+      );
+
+      const productionFooterHtml = renderToStaticMarkup(
+        await production.SiteFooterBrand(),
+      );
+
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(productionHeaderHtml).not.toContain(SITE.name);
+      expect(productionFooterHtml).not.toContain(SITE.name);
     },
   );
 
   it("includes x-asym-pathname and x-asym-site-chrome in PAGE_SCOPE_HEADERS so common header stripping removes spoofed headers", async () => {
     const { PAGE_SCOPE_HEADERS, PATHNAME_HEADER, SITE_CHROME_STAMP_HEADER } =
       await import("../../../packages/auth/request-headers");
+
     expect(PAGE_SCOPE_HEADERS).toContain(PATHNAME_HEADER);
     expect(PAGE_SCOPE_HEADERS).toContain(SITE_CHROME_STAMP_HEADER);
   });
@@ -521,14 +689,25 @@ describe("the public page reads its release by host, path and release ID", () =>
       "other.localhost:3168",
       "/about-us",
     );
+
     const otherPathStamp = await signSiteChromeProof(HOST, "/privacy");
     const matchingStamp = await signSiteChromeProof(HOST, "/about-us");
     expect(otherHostStamp).not.toBeNull();
     expect(otherPathStamp).not.toBeNull();
     expect(matchingStamp).not.toBeNull();
-    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+
+    const chrome = (
+      await import("../../../apps/donor/app/(public)/site-chrome")
+    ).createSiteChrome(verifySiteChromeProofSpy);
+
+    const production =
+      await import("../../../apps/donor/app/(public)/site-chrome");
+
     for (const stamp of [otherHostStamp, otherPathStamp]) {
-      if (!stamp) throw new Error("expected non-null proof");
+      if (!stamp) {
+        throw new Error("expected non-null proof");
+      }
+
       verifySiteChromeProofSpy.mockClear();
       readPublicSite.mockClear();
       state.headers = new Headers({
@@ -549,9 +728,24 @@ describe("the public page reads its release by host, path and release ID", () =>
       ).resolves.toBe(false);
       expect(readPublicSite).not.toHaveBeenCalled();
       expect(headerHtml).not.toContain(SITE.name);
+
+      const productionHeaderHtml = renderToStaticMarkup(
+        await production.SiteHeader(),
+      );
+
+      const productionFooterHtml = renderToStaticMarkup(
+        await production.SiteFooterBrand(),
+      );
+
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(productionHeaderHtml).not.toContain(SITE.name);
+      expect(productionFooterHtml).not.toContain(SITE.name);
     }
 
-    if (!matchingStamp) throw new Error("expected non-null proof");
+    if (!matchingStamp) {
+      throw new Error("expected non-null proof");
+    }
+
     verifySiteChromeProofSpy.mockClear();
     readPublicSite.mockClear();
     state.headers = new Headers({
@@ -574,7 +768,7 @@ describe("the public page reads its release by host, path and release ID", () =>
     expect(validHeaderHtml).toContain(SITE.name);
   });
 
-  it.each<[string, unknown]>([
+  it.each<[string, ReleaseFixture["site"]]>([
     [
       "a Site whose name cannot be shown",
       {
@@ -605,6 +799,7 @@ describe("the public page reads its release by host, path and release ID", () =>
 describe("the public page draws the release through the block registry", () => {
   async function markup() {
     const page = await loadPage();
+
     return renderToStaticMarkup(await page.default(propsFor(["about-us"])));
   }
 
@@ -612,6 +807,7 @@ describe("the public page draws the release through the block registry", () => {
     const html = await markup();
     expect(html).toContain(">About our ministry</h1>");
     expect(html).toContain("Who we are and how we serve.");
+
     for (const words of [
       "Who we are",
       "Our story",
@@ -620,8 +816,10 @@ describe("the public page draws the release through the block registry", () => {
       "How are gifts used?",
       "Families sent",
       "A ministry partner",
-    ])
+    ]) {
       expect(html).toContain(words);
+    }
+
     expect(html).not.toContain("<iframe");
   });
 
@@ -646,45 +844,65 @@ describe("the public page draws the release through the block registry", () => {
     const html = await markup();
     expect(html).toContain('href="/team"');
     expect(html).not.toContain("https:team");
-    expect(html).toMatch(
-      /<a(?=[^>]*data-policy-aware)(?=[^>]*href="\/checkout\?fund=general")[^>]*>/,
+    expect(html).toMatch(/<a[^>]*href="\/checkout\?fund=general"[^>]*>/);
+    const page = await loadPage();
+
+    const scope = {
+      userId: "00000000-0000-4000-8000-0000000000c1",
+      tenantId: "00000000-0000-4000-8000-0000000000d1",
+      assignmentId: "00000000-0000-4000-8000-0000000000e1",
+      addressPrefix: "/00000000-0000-4000-8000-0000000000d1",
+    };
+
+    const scoped = renderToStaticMarkup(
+      <DocumentScopeProvider scope={scope}>
+        {await page.default(propsFor(["about-us"]))}
+      </DocumentScopeProvider>,
+    );
+
+    expect(scoped).toContain(
+      'href="/00000000-0000-4000-8000-0000000000d1/checkout?fund=general"',
     );
     expect(html).toMatch(
       /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,
     );
     expect(html).toContain("a link that must not run");
+    // oxlint-disable-next-line no-script-url -- AL-2728: The release markup must contain no script scheme, even in non-link text.
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain('href="#"');
   });
 });
 
 describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund list, each in a boundary of its own", () => {
-  const ROUTE = "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]";
+  type FrameProps = { children?: ReactNode; fallback?: ReactNode; id?: string };
 
-  type Element = { type: unknown; props: Record<string, unknown> };
+  type Element = ReactElement<FrameProps>;
 
   function elements(node: unknown): Element[] {
-    if (Array.isArray(node)) return node.flatMap(elements);
-    if (node === null || typeof node !== "object" || !("props" in node))
+    if (Array.isArray(node)) {
+      return node.flatMap(elements);
+    }
+
+    if (!isValidElement<FrameProps>(node)) {
       return [];
-    const element = node as Element;
-    return [element, ...elements(element.props.children)];
+    }
+
+    return [node, ...elements(node.props.children)];
   }
 
   async function tree(cmsSlug?: string[]) {
     const page = await loadPage();
+
     return elements(await page.default(propsFor(cmsSlug)));
   }
 
   async function parts() {
-    const frames = (await import(`${ROUTE}/release-frames`)) as Record<
-      string,
-      unknown
-    >;
-    const list = (await import(`${ROUTE}/support-our-ministry`)) as Record<
-      string,
-      unknown
-    >;
+    const frames =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/release-frames");
+
+    const list =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
+
     return {
       WorkerFrame: frames.WorkerFrame,
       ProjectFrame: frames.ProjectFrame,
@@ -732,11 +950,9 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     const kinds = await parts();
     expect(
       all.filter((element) =>
-        [
-          kinds.WorkerFrame,
-          kinds.ProjectFrame,
-          kinds.SupportOurMinistry,
-        ].includes(element.type),
+        [kinds.WorkerFrame, kinds.ProjectFrame, kinds.SupportOurMinistry].some(
+          (kind) => kind === element.type,
+        ),
       ),
     ).toEqual([]);
   });
@@ -755,15 +971,21 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
   it("a link to /#support-our-ministry lands at once: the home page draws that anchor around the list's boundary, not inside it, with no placeholder, and no other page draws one", async () => {
     const kinds = await parts();
     const home = await tree(undefined);
+
     const anchors = home.filter(
       (element) => element.props.id === "support-our-ministry",
     );
+
     expect(anchors).toHaveLength(1);
-    const inside = elements(anchors[0]!.props.children);
+    const anchor = anchors[0];
+    assert.isDefined(anchor);
+    const inside = elements(anchor.props.children);
     const boundaries = boundaryOf(home, kinds.SupportOurMinistry);
     expect(boundaries).toHaveLength(1);
     expect(inside).toContain(boundaries[0]);
-    expect(boundaries[0]!.props.fallback).toBeNull();
+    const boundary = boundaries[0];
+    assert.isDefined(boundary);
+    expect(boundary.props.fallback).toBeNull();
     expect(
       (await tree(["about-us"])).some(
         (element) => element.props.id === "support-our-ministry",
@@ -773,23 +995,27 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
 
   it("what streams in late comes after everything the page draws, so its arrival moves nothing above it: a frame is the article's last part, the list the page's last", async () => {
     const page = await loadPage();
-    const parts = (node: unknown): Element[] =>
-      [(node as Element).props.children]
-        .flat()
-        .filter(
-          (child): child is Element =>
-            child !== null && typeof child === "object" && "props" in child,
-        );
+
+    const directChildren = (node: unknown): Element[] => {
+      if (!isValidElement<FrameProps>(node)) {
+        throw new Error("Missing page element");
+      }
+
+      return [node.props.children].flat().filter(isValidElement<FrameProps>);
+    };
+
     state.page = { ...ABOUT, family: "missionary" };
-    const article = parts(await page.default(propsFor(["about-us"]))).find(
-      (element) => element.type === "article",
-    );
-    const lastOfArticle = parts(article).at(-1);
+
+    const article = directChildren(
+      await page.default(propsFor(["about-us"])),
+    ).find((element) => element.type === "article");
+
+    const lastOfArticle = directChildren(article).at(-1);
     expect(lastOfArticle?.type).toBe(Suspense);
     expect(lastOfArticle?.props.fallback).toBeNull();
     state.page = ABOUT;
     expect(
-      parts(await page.default(propsFor(undefined))).at(-1)?.props.id,
+      directChildren(await page.default(propsFor(undefined))).at(-1)?.props.id,
     ).toBe("support-our-ministry");
   });
 
@@ -810,9 +1036,11 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
       },
     };
     const page = await loadPage();
+
     const html = renderToStaticMarkup(
       await page.default(propsFor(["about-us"])),
     );
+
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
     expect(html).toContain("<h2>Authored body heading</h2>");
   });
@@ -863,6 +1091,7 @@ describe("the page draws no link a browser would read as another address than th
   async function markupLinking(href: string) {
     state.page = releaseLinking(href);
     const page = await loadPage();
+
     return renderToStaticMarkup(await page.default(propsFor(["about-us"])));
   }
 
@@ -887,14 +1116,17 @@ describe("the page draws no link a browser would read as another address than th
 describe("footer credit slot obeys default-off on organization hosts and always-on on Core", () => {
   it("hides the credit by default on an organization host and when the Site cannot be read", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
+
     const { SiteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
 
     for (const site of [SITE, null]) {
       state.site = site;
+
       const html = renderToStaticMarkup(
         <Footer credit={await SiteFooterCredit()} />,
       );
+
       expect(html).not.toContain("https://asymmetric.al/");
       expect(html).not.toContain("Asymmetric.al");
     }
@@ -902,27 +1134,35 @@ describe("footer credit slot obeys default-off on organization hosts and always-
 
   it("shows the credit on an organization host only when that Site turns footerCredit on", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
+
     const { SiteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
+
     state.site = { ...SITE, footerCredit: true };
+
     const html = renderToStaticMarkup(
       <Footer credit={await SiteFooterCredit()} />,
     );
+
     expect(html).toContain("https://asymmetric.al/");
     expect(html).toContain("Asymmetric.al");
   });
 
   it("always shows the credit on Core's own host without calling readPublicSite", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
+
     const { SiteFooterCredit } =
       await import("../../../apps/donor/app/(public)/site-chrome");
+
     state.headers = new Headers({
       host: "localhost:3168",
       "x-asym-pathname": "/privacy",
     });
+
     const html = renderToStaticMarkup(
       <Footer credit={await SiteFooterCredit()} />,
     );
+
     expect(readPublicSite).not.toHaveBeenCalled();
     expect(html).toContain("https://asymmetric.al/");
     expect(html).toContain("Asymmetric.al");
@@ -948,17 +1188,21 @@ describe("Y1: chrome belongs to the admitted Site and generation of the request"
         siteId: moved.siteId,
         generation: moved.generation,
       };
+
       const chrome =
         await import("../../../apps/donor/app/(public)/site-chrome");
+
       const layout = await import("../../../apps/donor/app/(public)/layout");
       const { Footer } = await import("@asym/ui/components/public/footer");
       const page = await loadPage();
 
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
       const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+
       const footerHtml = renderToStaticMarkup(
         <Footer credit={await chrome.SiteFooterCredit()} />,
       );
+
       const syncEl = await chrome.SiteChromeSync();
       const pageMeta = await page.generateMetadata(propsFor(["about-us"]));
       const layoutMeta = await layout.generateMetadata();

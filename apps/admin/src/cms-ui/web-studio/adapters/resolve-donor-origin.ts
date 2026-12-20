@@ -4,6 +4,22 @@ function stripTrailingSlash(origin: string) {
   return origin.replace(/\/$/, "");
 }
 
+export function resolveConfiguredDonorOrigin(): string | null {
+  const fromPublic = process.env.NEXT_PUBLIC_DONOR_URL;
+
+  if (fromPublic) {
+    return stripTrailingSlash(fromPublic);
+  }
+
+  const fromServer = process.env.DONOR_APP_URL;
+
+  if (fromServer) {
+    return stripTrailingSlash(fromServer);
+  }
+
+  return null;
+}
+
 /**
  * Donor app origin for Web Studio preview (Payload `GeneratePreviewURL`, native live preview, etc.).
  *
@@ -11,16 +27,4 @@ function stripTrailingSlash(origin: string) {
  */
 export function resolveDonorOrigin(): string {
   return resolveConfiguredDonorOrigin() ?? DEFAULT_DONOR_ORIGIN;
-}
-
-export function resolveConfiguredDonorOrigin(): string | null {
-  const fromPublic = process.env.NEXT_PUBLIC_DONOR_URL;
-  if (fromPublic) {
-    return stripTrailingSlash(fromPublic);
-  }
-  const fromServer = process.env.DONOR_APP_URL;
-  if (fromServer) {
-    return stripTrailingSlash(fromServer);
-  }
-  return null;
 }

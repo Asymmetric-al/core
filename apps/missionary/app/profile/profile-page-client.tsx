@@ -13,7 +13,8 @@ import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { ProfileFormColumn } from "./profile-form-column";
 import {
@@ -35,6 +36,7 @@ const UNAVAILABLE = "Your giving page is unavailable in this account.";
 
 export function ProfilePageClient() {
   const vm = useProfilePageView();
+
   const withStatus = (page: ReactNode) => (
     <>
       <WorkerRecordStatus
@@ -44,6 +46,7 @@ export function ProfilePageClient() {
       {page}
     </>
   );
+
   const headerRef = useRef<HTMLDivElement>(null);
   const formId = useId();
   const readOnlyNoticeId = useId();
@@ -60,8 +63,13 @@ export function ProfilePageClient() {
   useEffect(() => {
     const ended = !wasRevoked.current && vm.readRevoked;
     wasRevoked.current = vm.readRevoked;
-    if (!ended) return;
+
+    if (!ended) {
+      return;
+    }
+
     const active = document.activeElement;
+
     if (!active || active === document.body) {
       unavailableNotice.current?.focus();
     } else if (accessAnnouncer.current) {
@@ -69,6 +77,7 @@ export function ProfilePageClient() {
     }
   }, [vm.readRevoked]);
   const loadRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: vm.fetchError,
@@ -76,9 +85,11 @@ export function ProfilePageClient() {
     onRetry: vm.refetch,
     landing: pageHeading,
   });
+
   // A failed refetch over loaded data keeps the editor; its alert has its
   // own Try again. The raw error goes in, so a retry is held as usual.
   const refreshRetryButton = useRef<HTMLButtonElement>(null);
+
   const refreshRetry = useLoadRetry({
     retryRef: refreshRetryButton,
     error: vm.refreshError,
@@ -86,6 +97,7 @@ export function ProfilePageClient() {
     onRetry: vm.refetch,
     landing: pageHeading,
   });
+
   // Set only when nothing is loaded. A retry then reads as pending again; the
   // error view stays up meanwhile so its focused Try again is not replaced.
   const loadFailed = loadRetry.error !== null;
@@ -113,10 +125,119 @@ export function ProfilePageClient() {
   }
 
   const showsProfile = !loadFailed && !unavailable;
+
   // An old failure stays hidden while a newer refetch runs, unless it is
   // the alert's own retry.
   const refreshFailure =
     refreshRetry.retrying || !vm.isFetching ? refreshRetry.error : null;
+
+  let profileBody: ReactNode;
+
+  if (unavailable) {
+    profileBody = (
+      <p ref={unavailableNotice} tabIndex={-1} className="outline-none">
+        {UNAVAILABLE}
+      </p>
+    );
+  } else if (loadFailed) {
+    profileBody = (
+      <motion.div
+        ref={failureView}
+        className="flex flex-col items-center justify-center py-20 gap-y-4"
+        variants={fadeInUp}
+        transition={gentleTransition}
+      >
+        <motion.div
+          className="size-12 rounded-full bg-destructive/10 flex items-center justify-center"
+          initial={{ scale: 0.95, opacity: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ ...springTransition, delay: 0.1 }}
+        >
+          <AlertCircle aria-hidden className="size-6 text-destructive" />
+        </motion.div>
+        <p
+          key={loadRetry.failedRetries}
+          role="alert"
+          className="text-muted-foreground"
+        >
+          {loadRetry.error}
+        </p>
+        <Button
+          ref={loadRetryButton}
+          variant="outline"
+          disabled={loadRetry.retrying}
+          focusableWhenDisabled
+          onClick={loadRetry.retry}
+        >
+          {loadRetry.retrying ? "Trying again…" : "Try again"}
+        </Button>
+      </motion.div>
+    );
+  } else {
+    profileBody = (
+      <>
+        {refreshFailure === null ? null : (
+          <RefreshFailure
+            error={refreshFailure}
+            failedRetries={refreshRetry.failedRetries}
+            retrying={refreshRetry.retrying}
+            onRetry={refreshRetry.retry}
+            retryRef={refreshRetryButton}
+            returnFocusTo={headerRef}
+          />
+        )}
+        {vm.publicProfileNotice ? (
+          <p role="alert" className="text-sm text-destructive">
+            {vm.publicProfileNotice}
+          </p>
+        ) : null}
+        {vm.withdrawNotice ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+          >
+            <p>{vm.withdrawNotice}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={vm.isFetching}
+              focusableWhenDisabled
+              onClick={() => {
+                vm.checkWithdrawStatus().catch(() => undefined);
+              }}
+            >
+              {vm.isFetching ? "Checking…" : "Check profile"}
+            </Button>
+          </div>
+        ) : null}
+        <div className="grid gap-6 lg:grid-cols-12">
+          <ProfileFormColumn
+            formId={formId}
+            profile={vm.profile}
+            validationErrors={vm.validationErrors}
+            rejectedSaveCount={vm.rejectedSaveCount}
+            readOnlyNoticeId={vm.canWrite ? undefined : readOnlyNoticeId}
+            bioWordCount={vm.bioWordCount}
+            initials={vm.initials}
+            updateProfile={vm.updateProfile}
+            onSave={vm.handleSave}
+            onSubmitPublicProfile={vm.handleSubmitPublicProfile}
+            isSaving={vm.isSaving}
+            onWithdraw={vm.handleWithdraw}
+            isWithdrawing={vm.isWithdrawing}
+          />
+
+          <ProfilePreviewColumn
+            profile={vm.profile}
+            previewMode={vm.previewMode}
+            initials={vm.initials}
+            setPreviewMode={vm.setPreviewMode}
+          />
+        </div>
+      </>
+    );
+  }
 
   // The error view shares the page frame, so the heading a successful retry
   // lands on is the same element that was there when Try again was pressed.
@@ -167,103 +288,7 @@ export function ProfilePageClient() {
           </PageHeader>
         </motion.div>
 
-        {unavailable ? (
-          <p ref={unavailableNotice} tabIndex={-1} className="outline-none">
-            {UNAVAILABLE}
-          </p>
-        ) : loadFailed ? (
-          <motion.div
-            ref={failureView}
-            className="flex flex-col items-center justify-center py-20 gap-y-4"
-            variants={fadeInUp}
-            transition={gentleTransition}
-          >
-            <motion.div
-              className="size-12 rounded-full bg-destructive/10 flex items-center justify-center"
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ ...springTransition, delay: 0.1 }}
-            >
-              <AlertCircle aria-hidden className="size-6 text-destructive" />
-            </motion.div>
-            <p
-              key={loadRetry.failedRetries}
-              role="alert"
-              className="text-muted-foreground"
-            >
-              {loadRetry.error}
-            </p>
-            <Button
-              ref={loadRetryButton}
-              variant="outline"
-              disabled={loadRetry.retrying}
-              focusableWhenDisabled
-              onClick={loadRetry.retry}
-            >
-              {loadRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </motion.div>
-        ) : (
-          <>
-            {refreshFailure !== null ? (
-              <RefreshFailure
-                error={refreshFailure}
-                failedRetries={refreshRetry.failedRetries}
-                retrying={refreshRetry.retrying}
-                onRetry={refreshRetry.retry}
-                retryRef={refreshRetryButton}
-                returnFocusTo={headerRef}
-              />
-            ) : null}
-            {vm.publicProfileNotice ? (
-              <p role="alert" className="text-sm text-destructive">
-                {vm.publicProfileNotice}
-              </p>
-            ) : null}
-            {vm.withdrawNotice ? (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
-              >
-                <p>{vm.withdrawNotice}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={vm.isFetching}
-                  focusableWhenDisabled
-                  onClick={() => void vm.checkWithdrawStatus()}
-                >
-                  {vm.isFetching ? "Checking…" : "Check profile"}
-                </Button>
-              </div>
-            ) : null}
-            <div className="grid gap-6 lg:grid-cols-12">
-              <ProfileFormColumn
-                formId={formId}
-                profile={vm.profile}
-                validationErrors={vm.validationErrors}
-                rejectedSaveCount={vm.rejectedSaveCount}
-                readOnlyNoticeId={vm.canWrite ? undefined : readOnlyNoticeId}
-                bioWordCount={vm.bioWordCount}
-                initials={vm.initials}
-                updateProfile={vm.updateProfile}
-                onSave={vm.handleSave}
-                onSubmitPublicProfile={vm.handleSubmitPublicProfile}
-                isSaving={vm.isSaving}
-                onWithdraw={vm.handleWithdraw}
-                isWithdrawing={vm.isWithdrawing}
-              />
-
-              <ProfilePreviewColumn
-                profile={vm.profile}
-                previewMode={vm.previewMode}
-                initials={vm.initials}
-                setPreviewMode={vm.setPreviewMode}
-              />
-            </div>
-          </>
-        )}
+        {profileBody}
 
         {vm.hasChanges && showsProfile ? (
           <UnsavedChangesBar returnFocusTo={headerRef}>

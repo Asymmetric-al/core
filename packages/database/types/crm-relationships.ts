@@ -111,12 +111,12 @@ export type CrmRelationshipReport = {
 export type CrmRelationshipActiveCommitments = {
   /** Active pledges, including any with an unknown frequency. */
   pledgeCount: number;
-  monthlyByCurrency: Array<{
+  monthlyByCurrency: {
     /** ISO 4217 code, upper case. */
     currency: string;
     monthlyCents: number;
     pledgeCount: number;
-  }>;
+  }[];
   /** Active pledges left out of the monthly figure (one-off or unknown). */
   unknownFrequencyCount: number;
 };

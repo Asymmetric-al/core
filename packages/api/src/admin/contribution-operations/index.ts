@@ -2,34 +2,23 @@ export {
   buildContributionActionAvailability,
   type ContributionActionAvailability,
 } from "./action-availability";
+
 export { executeContributionAction } from "./actions";
+
 export {
   parseContributionCommand,
   serializeContributionCommand,
   type ContributionCommand,
 } from "./command";
+
 export {
   assertCanDecideCorrectionRequest,
-  canDecideCorrectionRequest,
   correctionRequiresApproval,
   resolveCorrectionApprovalPolicy,
   type CorrectionApprovalOwnershipMode,
   type CorrectionApprovalPolicy,
 } from "./approval-policy";
-export {
-  ensureCorrectionApprovalWorkflow,
-  evaluatePendingApprovalSla,
-  planApprovalNotifications,
-  processCorrectionApprovalSla,
-  recordCorrectionApprovalOutcome,
-  resolveApprovalNotificationSettings,
-  resolveApproverNotificationPreference,
-  type ApprovalNotificationSettings,
-  type ApprovalNotificationSettingsRow,
-  type ApproverNotificationPreference,
-  type PendingApprovalSlaState,
-  type PlannedApprovalNotification,
-} from "./approval-notifications";
+
 export {
   buildContributionCrmPostState,
   CRM_CHILD_RECORDS_UNSUPPORTED_MESSAGE,
@@ -38,15 +27,9 @@ export {
   type CrmPostFailedScope,
   type CrmPostLinkInput,
 } from "./crm-post-state";
-export {
-  createContributionCorrectionRequestInSupabase,
-  decideContributionCorrectionRequest,
-  loadContributionCorrectionRequest,
-  loadCorrectionApprovalPolicy,
-  type ContributionCorrectionRequest,
-  type CorrectionRequestStatus,
-} from "./correction-requests";
+
 export { buildContributionDetail } from "./detail-read-model";
+
 export {
   buildInlineContributionActions,
   INLINE_ACTION_CAPABILITY,
@@ -54,45 +37,18 @@ export {
   pickNextBestInlineContributionAction,
   type BuildInlineContributionActionsInput,
 } from "./inline-actions";
+
 export {
-  getContributionNotificationPolicy,
-  isContributionNotificationSuppressionReasonRequired,
-  type ContributionNotificationDecision,
-  type ContributionNotificationMode,
-} from "./notifications/policy";
-export {
-  sendContributionCorrectionNotification,
-  type ContributionCorrectionNotificationEvent,
-  type ContributionCorrectionNotificationInput,
-  type ContributionCorrectionNotificationLogResult,
-  type ContributionCorrectionNotificationSettings,
-  type ContributionCorrectionNotificationTaskInput,
-  type ContributionCorrectionNotificationTemplate,
-} from "./notifications/send";
-export {
-  logContributionNotificationEvent,
-  sendContributionCorrectionNotificationFromSupabase,
-} from "./notifications/store";
-export {
-  isContributionCorrectionTemplateFamily,
-  isContributionCorrectionTemplateVariantForFamily,
-  resolveContributionCorrectionTemplateVariant,
-  validateContributionCorrectionTemplate,
-  type ContributionCorrectionTemplateVariantRef,
-} from "./notifications/templates";
-export {
-  applyContributionCorrection,
+  loadCorrectionApprovalPolicy,
   loadReceiptDeliveryContext,
 } from "./operations";
-export {
-  refundContributionThroughStripe,
-  type RefundContributionThroughStripeInput,
-} from "./refunds";
+
 export {
   assertAllowedPaymentStateCorrectionStatus,
   isAllowedPaymentStateCorrectionStatus,
   type PaymentStateCorrectionStatus,
 } from "./payment-status-allowlist";
+
 export {
   assertContributionActionPermission,
   assertContributionPermission,
@@ -100,6 +56,7 @@ export {
   resolveContributionCapabilities,
   type ContributionCapability,
 } from "./permissions";
+
 export {
   getContributionActionPolicy,
   getContributionActionRiskLevel,
@@ -107,7 +64,9 @@ export {
   isContributionReasonRequired,
   isHighRiskContributionAction,
 } from "./policy";
+
 export { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "./catalog";
+
 export {
   assertReceiptSnapshotPdfCapability,
   computeReceiptAffectedFields,
@@ -123,11 +82,13 @@ export {
   type TenantReceiptDeliveryPolicy,
   type TenantReceiptDeliveryPolicyRow,
 } from "./receipt-delivery";
+
 export {
   stripeDashboardUrls,
   type StripeDashboardUrls,
   type StripeDashboardUrlsInput,
 } from "./provider-dashboard";
+
 export {
   buildCorrectionActionAvailability,
   buildCorrectionRequestAvailability,
@@ -138,16 +99,15 @@ export {
   requiredCapabilitiesForContributionOperation,
   viewerCanUseContributionOperation,
 } from "./viewer-action-availability";
+
 export {
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
-  projectCorrectionRequestsForViewer,
   type ContributionProviderProof,
   type ContributionReceiptDeliveryView,
   type ContributionViewerProjectionOptions,
   type ProjectContributionDetailOptions,
   type ViewerProjectedContributionDetail,
-  type ViewerProjectedCorrectionRequest,
 } from "./viewer-projection";
 
 export type {
@@ -166,11 +126,13 @@ export type {
   ContributionSourceSurface,
   ExecuteContributionActionInput,
 } from "./types";
+
 export {
   CONTRIBUTION_ACTION_TYPES,
   CONTRIBUTION_SOURCE_SURFACES,
   isFailedProviderOutcomeStatus,
 } from "./types";
+
 export type {
   ContributionDetail,
   ContributionDetailDonationInput,

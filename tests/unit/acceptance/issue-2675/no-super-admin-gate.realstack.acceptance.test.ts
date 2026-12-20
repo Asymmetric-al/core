@@ -1,21 +1,25 @@
+import { z } from "zod";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { CATALOG, removeTempDirs, tempDir } from "../issue-2253/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const dir = tempDir("psql-wp2cb-");
+
+afterAll(removeTempDirs);
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const dir = tempDir("psql-wp2cb-");
-afterAll(removeTempDirs);
 let shims = 0;
+
 function shim(sql: string) {
   const f = path.join(dir, `psql-${++shims}`);
   writeFileSync(path.join(dir, `fx-${shims}.sql`), sql);
@@ -24,24 +28,46 @@ function shim(sql: string) {
     `#!/bin/bash\nexec psql -q -v ON_ERROR_STOP=1 -c BEGIN -f "${dir}/fx-${shims}.sql" "$@" -c ROLLBACK\n`,
     { mode: 0o755 },
   );
+
   return f;
 }
-type Failure = { code: string; table?: string; function?: string };
-type Result = { ok?: boolean; failures?: Failure[]; thrown?: string };
+
+const gateResult = z.looseObject({
+  ok: z.boolean().optional(),
+  failures: z
+    .array(
+      z.looseObject({
+        code: z.string(),
+        table: z.string().optional(),
+        function: z.string().optional(),
+      }),
+    )
+    .optional(),
+  thrown: z.string().optional(),
+});
+
+type Result = z.infer<typeof gateResult>;
+
 function gate(sql: string): Result {
   const url = pathToFileURL(path.join(process.cwd(), CATALOG)).href;
+
   const code = `const m = await import(${JSON.stringify(url)});
 try { console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.ACC_PSQL }))); }
 catch (e) { console.log(JSON.stringify({ thrown: String(e?.message ?? e) })); }`;
+
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...process.env, ACC_URL: ADMIN_URL, ACC_PSQL: shim(sql) },
   });
-  return JSON.parse(
-    r.stdout.trim().split("\n").pop() ||
-      `{"thrown":${JSON.stringify(r.stderr)}}`,
-  ) as Result;
+
+  return gateResult.parse(
+    JSON.parse(
+      r.stdout.trim().split("\n").pop() ||
+        `{"thrown":${JSON.stringify(r.stderr)}}`,
+    ),
+  );
 }
+
 const named = (r: Result) =>
   r.thrown
     ? [`thrown: ${r.thrown.slice(0, 300)}`]
@@ -50,11 +76,15 @@ const named = (r: Result) =>
         .sort();
 
 const TENANT = "tenant_id = (select authz.current_tenant_id())";
+
 const ROOT = (body: string) =>
   `create function authz.current_tenant_id(p uuid) returns uuid language sql stable set search_path = '' as $f$ ${body} $f$;`;
+
 const READS_CLAIM_AS = (name: string) =>
   `create function private.${name}() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;`;
+
 const READS_TENANT_CLAIM = READS_CLAIM_AS("acc2675b_token_tenant");
+
 const READS_CLAIM = (signature: string) =>
   `TENANT_HELPER_READS_CLAIM private.${signature}`;
 
@@ -125,6 +155,7 @@ describe.skipIf(!ADMIN_URL)(
         alter table public.acc2675b_r enable row level security, force row level security;
         grant select on public.acc2675b_r to authenticated;
         create policy acc2675b on public.acc2675b_r as restrictive for select to authenticated using (${TENANT});`;
+
       expect(named(gate(planted))).toEqual(["GRANT_WITHOUT_POLICY acc2675b_r"]);
       expect(
         named(
@@ -140,6 +171,7 @@ describe.skipIf(!ADMIN_URL)(
         alter table public.acc2675b_child enable row level security;
         grant select on public.acc2675b_child to authenticated;
         create policy acc2675b on public.acc2675b_child for select to authenticated using (true);`;
+
       expect(named(gate(child))).toEqual([
         "PARENT_SCOPED_POLICY_NOT_PINNED acc2675b_child",
       ]);
@@ -177,13 +209,14 @@ describe.skipIf(!ADMIN_URL)(
         "private /* a /* nested */ comment */ . acc2675b_token_tenant ()",
         "private -- hidden\n.acc2675b_token_tenant()",
         "private.acc2675b_token_tenant/* hidden */()",
-      ])
+      ]) {
         expect(
           named(gate(`${READS_TENANT_CLAIM} ${ROOT(`select ${call}`)}`)),
           call,
         ).toEqual([
           "TENANT_HELPER_READS_CLAIM private.acc2675b_token_tenant()",
         ]);
+      }
     });
 
     it("(h) by call class: follows a helper's call written in upper case to a plain name", () => {
@@ -228,6 +261,7 @@ describe.skipIf(!ADMIN_URL)(
         '"acc2675b$token"',
         '"acc2675b""q"',
       ];
+
       expect(
         named(
           gate(`${names.map((name) => READS_CLAIM_AS(name)).join(" ")}

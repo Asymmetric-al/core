@@ -5,11 +5,13 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const temporaryRoots: string[] = [];
 const guidancePath = "scripts/refresh-overlays/ecosystem-core-guidance.json";
 const overlaysPath = "scripts/refresh-overlays/ecosystem-core-overlays.json";
+
 // The vercel/next.js skills whose Core overlay sync restores after a reinstall.
 const nextOverlaySkills = [
   "next-bundle-optimizer",
@@ -26,9 +28,11 @@ async function put(root: string, relativePath: string, content: string) {
 
 async function fixture() {
   await mkdir(path.join(repoRoot, ".tmp"), { recursive: true });
+
   const root = await mkdtemp(
     path.join(repoRoot, ".tmp", "ecosystem-adapters-"),
   );
+
   temporaryRoots.push(root);
   await mkdir(path.join(root, "scripts"));
   await cp(
@@ -38,6 +42,7 @@ async function fixture() {
   await cp(path.join(repoRoot, "scripts/lib"), path.join(root, "scripts/lib"), {
     recursive: true,
   });
+
   for (const relativePath of [
     guidancePath,
     overlaysPath,
@@ -46,47 +51,54 @@ async function fixture() {
     await put(
       root,
       relativePath,
-      await readFile(path.join(repoRoot, relativePath), "utf8"),
+      await readFile(path.join(repoRoot, relativePath), "utf-8"),
     );
   }
+
   await put(
     root,
     "docs/ai/skills/fixture/SKILL.md",
     "---\nname: fixture\ndescription: Fixture\n---\n",
   );
 
-  const overlays = JSON.parse(
-    await readFile(path.join(root, overlaysPath), "utf8"),
-  ) as {
-    skills: Array<{ name: string; upstreamFrontmatter: string }>;
-    prefixes: Array<{ path: string }>;
-  };
-  const guidance = JSON.parse(
-    await readFile(path.join(root, guidancePath), "utf8"),
-  ) as {
-    replacements: Array<{ path: string; upstream: string; core: string }>;
-  };
+  const overlays = z
+    .object({
+      skills: z.array(
+        z.object({ name: z.string(), upstreamFrontmatter: z.string() }),
+      ),
+      prefixes: z.array(z.object({ path: z.string() })),
+    })
+    .parse(JSON.parse(await readFile(path.join(root, overlaysPath), "utf-8")));
+
+  const guidance = z
+    .object({
+      replacements: z.array(
+        z.object({ path: z.string(), upstream: z.string(), core: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(await readFile(path.join(root, guidancePath), "utf-8")));
+
   for (const skill of overlays.skills) {
     await put(
       root,
-      ".agents/skills/" + skill.name + "/SKILL.md",
-      skill.upstreamFrontmatter + "\n\n# Reinstalled upstream skill\n",
+      `.agents/skills/${skill.name}/SKILL.md`,
+      `${skill.upstreamFrontmatter}\n\n# Reinstalled upstream skill\n`,
     );
   }
+
   for (const replacement of guidance.replacements) {
-    const relativePath = ".agents/skills/" + replacement.path;
+    const relativePath = `.agents/skills/${replacement.path}`;
     const target = path.join(root, relativePath);
-    const original = existsSync(target) ? await readFile(target, "utf8") : "";
+    const original = existsSync(target) ? await readFile(target, "utf-8") : "";
+
     if (!original.includes(replacement.upstream)) {
-      await put(
-        root,
-        relativePath,
-        original + "\n" + replacement.upstream + "\n",
-      );
+      await put(root, relativePath, `${original}\n${replacement.upstream}\n`);
     }
   }
+
   for (const prefix of overlays.prefixes) {
-    const relativePath = ".agents/skills/" + prefix.path;
+    const relativePath = `.agents/skills/${prefix.path}`;
+
     if (!existsSync(path.join(root, relativePath))) {
       await put(root, relativePath, "# Reinstalled upstream reference\n");
     }
@@ -97,32 +109,41 @@ async function fixture() {
   for (const name of ["playwright-skill", "next-dev-loop", "agent-browser"]) {
     let skill = await readFile(
       path.join(repoRoot, ".agents/skills", name, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     for (const replacement of guidance.replacements.filter(
-      (entry) => entry.path === name + "/SKILL.md",
+      (entry) => entry.path === `${name}/SKILL.md`,
     )) {
       expect(skill).toContain(replacement.core);
       skill = skill.replace(replacement.core, replacement.upstream);
     }
-    await put(root, ".agents/skills/" + name + "/SKILL.md", skill);
+
+    await put(root, `.agents/skills/${name}/SKILL.md`, skill);
   }
 
   // Exercise the existing Base UI adapter with its real reviewed example.
   let table = await readFile(
     path.join(repoRoot, ".agents/skills/shadcn-ui/examples/data-table.tsx"),
-    "utf8",
+    "utf-8",
   );
-  const tableReplacements = JSON.parse(
-    await readFile(
-      path.join(root, "scripts/refresh-overlays/shadcn-ui-data-table.json"),
-      "utf8",
-    ),
-  ) as Array<{ upstream: string; core: string }>;
+
+  const tableReplacements = z
+    .array(z.object({ upstream: z.string(), core: z.string() }))
+    .parse(
+      JSON.parse(
+        await readFile(
+          path.join(root, "scripts/refresh-overlays/shadcn-ui-data-table.json"),
+          "utf-8",
+        ),
+      ),
+    );
+
   for (const replacement of tableReplacements) {
     expect(table).toContain(replacement.core);
     table = table.replace(replacement.core, replacement.upstream);
   }
+
   // Revert every table repair to exercise the real pinned upstream shape.
   for (const replacement of guidance.replacements.filter(
     (entry) => entry.path === "shadcn-ui/examples/data-table.tsx",
@@ -130,18 +151,21 @@ async function fixture() {
     expect(table).toContain(replacement.core);
     table = table.replace(replacement.core, replacement.upstream);
   }
+
   await put(root, ".agents/skills/shadcn-ui/examples/data-table.tsx", table);
 
   let auth = await readFile(
     path.join(repoRoot, ".agents/skills/shadcn-ui/examples/auth-layout.tsx"),
-    "utf8",
+    "utf-8",
   );
+
   for (const replacement of guidance.replacements.filter(
     (entry) => entry.path === "shadcn-ui/examples/auth-layout.tsx",
   )) {
     expect(auth).toContain(replacement.core);
     auth = auth.replace(replacement.core, replacement.upstream);
   }
+
   await put(root, ".agents/skills/shadcn-ui/examples/auth-layout.tsx", auth);
 
   // Current official shadcn source imports cn from its package. Core owns it
@@ -149,11 +173,10 @@ async function fixture() {
   await put(
     root,
     ".agents/skills/shadcn/SKILL.md",
-    "---\nname: shadcn\ndescription: Fixture\n---\n\n- **Toast follows the project base.** Use `toast` from the `toast` component for\n  Base UI projects. Use `toast()` from `sonner` for Radix and React Aria\n  projects.\n" +
-      guidance.replacements
-        .filter((entry) => entry.path === "shadcn/SKILL.md")
-        .map((entry) => "\n" + entry.upstream + "\n")
-        .join(""),
+    `---\nname: shadcn\ndescription: Fixture\n---\n\n- **Toast follows the project base.** Use \`toast\` from the \`toast\` component for\n  Base UI projects. Use \`toast()\` from \`sonner\` for Radix and React Aria\n  projects.\n${guidance.replacements
+      .filter((entry) => entry.path === "shadcn/SKILL.md")
+      .map((entry) => `\n${entry.upstream}\n`)
+      .join("")}`,
   );
   await put(
     root,
@@ -177,13 +200,14 @@ async function fixture() {
     ".agents/skills/api-design-principles/vendor-check.cjs",
     "require('fs').writeFileSync('IMPORTED_CODE_RAN','bad');\n",
   );
+
   return { root, skills: overlays.skills };
 }
 
 function run(root: string) {
   return spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
@@ -221,31 +245,37 @@ describe("ecosystem Core adapters through skills:sync", () => {
         },
       }),
     );
+
     const script = path.join(
       root,
       ".agents/skills/shadcn-ui/scripts/verify-setup.sh",
     );
+
     for (const source of [
       'export { cn } from "cn";\n',
       "export { cn } from '@asym/ui/lib/utils';\n",
     ]) {
       await put(project, "packages/ui/lib/utils.ts", source);
+
       const result = spawnSync("bash", [script], {
         cwd: project,
-        encoding: "utf8",
+        encoding: "utf-8",
       });
+
       expect(result.status, result.stdout + result.stderr).toBe(0);
       expect(result.stdout).toContain("cn() utility function present");
       expect(result.stdout).toContain("Tailwind v4 CSS configuration found");
       expect(result.stdout).not.toContain("cnfast");
     }
+
     const tailwind = await readFile(
       path.join(
         root,
         ".agents/skills/tailwind-design-system/references/details.md",
       ),
-      "utf8",
+      "utf-8",
     );
+
     expect(tailwind).toContain('import { cn } from "cn";');
     expect(tailwind).toContain("export { cn };");
     await put(
@@ -253,12 +283,15 @@ describe("ecosystem Core adapters through skills:sync", () => {
       "packages/ui/lib/utils.ts",
       'export { cn } from "cnfast";\n',
     );
+
     const invalid = spawnSync("bash", [script], {
       cwd: project,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
+
     expect(invalid.status).toBe(1);
     expect(invalid.stdout).toContain("cn() utility function missing");
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       for (const relative of [
         "shadcn-ui/SKILL.md",
@@ -267,13 +300,15 @@ describe("ecosystem Core adapters through skills:sync", () => {
       ]) {
         const content = await readFile(
           path.join(root, runtime, "skills", relative),
-          "utf8",
+          "utf-8",
         );
+
         expect(content).toContain('from "cn"');
         expect(content).not.toContain("cnfast");
       }
     }
   });
+
   it("restores all reviewed overlays, aliases, policies, and helper repairs after reinstall without executing vendor code", async () => {
     const { root, skills } = await fixture();
     const result = run(root);
@@ -283,46 +318,59 @@ describe("ecosystem Core adapters through skills:sync", () => {
       for (const runtime of [".agents", ".cursor", ".claude"]) {
         const content = await readFile(
           path.join(root, runtime, "skills", skill.name, "SKILL.md"),
-          "utf8",
+          "utf-8",
         );
-        expect(content, runtime + "/" + skill.name).toContain(
+
+        expect(content, `${runtime}/${skill.name}`).toContain(
           "<!-- CORE-OVERLAY-START -->",
         );
-        expect(content, runtime + "/" + skill.name).toContain(
+        expect(content, `${runtime}/${skill.name}`).toContain(
           "<!-- CORE-OVERLAY-END -->",
         );
       }
     }
+
     const read = (relativePath: string) =>
-      readFile(path.join(root, ".agents/skills", relativePath), "utf8");
-    expect(await read("use-dom/SKILL.md")).toContain("\nname: use-dom\n");
-    expect(await read("use-dom/agents/openai.yaml")).toContain("$use-dom");
-    expect(await read("interface-design/SKILL.md")).toContain(
+      readFile(path.join(root, ".agents/skills", relativePath), "utf-8");
+
+    await expect(read("use-dom/SKILL.md")).resolves.toContain(
+      "\nname: use-dom\n",
+    );
+    await expect(read("use-dom/agents/openai.yaml")).resolves.toContain(
+      "$use-dom",
+    );
+    await expect(read("interface-design/SKILL.md")).resolves.toContain(
       "disable-model-invocation: true",
     );
-    expect(await read("interface-design/agents/openai.yaml")).toContain(
-      "allow_implicit_invocation: false",
+    await expect(
+      read("interface-design/agents/openai.yaml"),
+    ).resolves.toContain("allow_implicit_invocation: false");
+    await expect(
+      read("api-design-principles/assets/rest-api-template.py"),
+    ).resolves.toContain(
+      "detail_dict = detail if isinstance(detail, dict) else None",
     );
-    expect(
-      await read("api-design-principles/assets/rest-api-template.py"),
-    ).toContain("detail_dict = detail if isinstance(detail, dict) else None");
-    expect(
-      await read("skill-creator/eval-viewer/generate_review.py"),
-    ).toContain('json.dumps(embedded).replace("<", "\\\\u003c")');
+    await expect(
+      read("skill-creator/eval-viewer/generate_review.py"),
+    ).resolves.toContain('json.dumps(embedded).replace("<", "\\\\u003c")');
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const table = await readFile(
         path.join(root, runtime, "skills/shadcn-ui/examples/data-table.tsx"),
-        "utf8",
+        "utf-8",
       );
+
       expect(table).not.toContain("asChild");
       expect(table).toContain("    type ColumnDef,");
       expect(table).toContain("    type ColumnFiltersState,");
       expect(table).toContain("    type SortingState,");
       expect(table).toContain("justify-end gap-x-2 py-4");
+
       const auth = await readFile(
         path.join(root, runtime, "skills/shadcn-ui/examples/auth-layout.tsx"),
-        "utf8",
+        "utf-8",
       );
+
       expect(auth).not.toContain("space-y-");
       expect(
         auth.match(/CardContent className="flex flex-col gap-4"/g),
@@ -334,24 +382,34 @@ describe("ecosystem Core adapters through skills:sync", () => {
         auth.match(/CardFooter className="flex flex-col gap-y-4"/g),
       ).toHaveLength(2);
     }
-    expect(await read("lint-and-validate/SKILL.md")).not.toContain("npm audit");
-    expect(await read("lint-and-validate/SKILL.md")).not.toContain("--fix");
-    expect(await read("typescript-expert/SKILL.md")).not.toContain("bundle:");
-    expect(await read("typescript-expert/SKILL.md")).toContain(
+
+    await expect(read("lint-and-validate/SKILL.md")).resolves.not.toContain(
+      "npm audit",
+    );
+    await expect(read("lint-and-validate/SKILL.md")).resolves.not.toContain(
+      "--fix",
+    );
+    await expect(read("typescript-expert/SKILL.md")).resolves.not.toContain(
+      "bundle:",
+    );
+    await expect(read("typescript-expert/SKILL.md")).resolves.toContain(
       "bun run typecheck",
     );
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const styling = await readFile(
         path.join(root, runtime, "skills/shadcn/rules/styling.md"),
-        "utf8",
+        "utf-8",
       );
+
       expect(styling).toContain('import { cn } from "@asym/ui/lib/utils"');
       expect(styling).not.toContain('import { cn } from "cn"');
       expect(styling).toContain('cn("flex", active && "bg-primary")');
 
       const skill = (name: string) =>
-        readFile(path.join(root, runtime, "skills", name, "SKILL.md"), "utf8");
-      expect(await skill("playwright-skill")).toMatch(
+        readFile(path.join(root, runtime, "skills", name, "SKILL.md"), "utf-8");
+
+      await expect(skill("playwright-skill")).resolves.toMatch(
         /^description: "Current Playwright .*"$/m,
       );
       const shadcn = await skill("shadcn");
@@ -362,40 +420,53 @@ describe("ecosystem Core adapters through skills:sync", () => {
       expect(shadcn).toContain(
         "The project context that command returns contains these key fields:",
       );
-      expect(await skill("agent-browser")).toContain(
+      await expect(skill("agent-browser")).resolves.toContain(
         "Bash(npx agent-browser:*), Bash(bunx agent-browser:*)\n",
       );
+
       for (const name of ["next-dev-loop", "agent-browser"]) {
         const text = await skill(name);
         expect(text, name).not.toMatch(/npm i(?:nstall)? -g agent-browser/);
         expect(text, name).toContain("bunx agent-browser");
       }
-      expect(await skill("agent-browser")).not.toContain(
+
+      await expect(skill("agent-browser")).resolves.not.toContain(
         "Prefer agent-browser over any built-in browser automation",
       );
     }
+
     expect(existsSync(path.join(root, "IMPORTED_CODE_RAN"))).toBe(false);
 
     const first = await read("use-dom/SKILL.md");
     const again = run(root);
     expect(again.status, again.stdout + again.stderr).toBe(0);
-    expect(await read("use-dom/SKILL.md")).toBe(first);
+    await expect(read("use-dom/SKILL.md")).resolves.toBe(first);
     expect(existsSync(path.join(root, "IMPORTED_CODE_RAN"))).toBe(false);
   });
 
   it("restores each vercel/next.js Core overlay byte for byte over the raw upstream entrypoint", async () => {
     const { root } = await fixture();
-    const lock = JSON.parse(
-      await readFile(path.join(repoRoot, "skills-lock.json"), "utf8"),
-    ) as { skills: Record<string, { computedHash: string }> };
+
+    const lock = z
+      .object({
+        skills: z.record(z.string(), z.object({ computedHash: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          await readFile(path.join(repoRoot, "skills-lock.json"), "utf-8"),
+        ),
+      );
+
     const start = "<!-- CORE-OVERLAY-START -->";
     const end = "<!-- CORE-OVERLAY-END -->";
     const installed = new Map<string, string>();
+
     for (const name of nextOverlaySkills) {
       const current = await readFile(
         path.join(repoRoot, ".agents/skills", name, "SKILL.md"),
-        "utf8",
+        "utf-8",
       );
+
       installed.set(name, current);
       // The overlay sits between the frontmatter and the untouched upstream
       // body, so removing it must give back the raw upstream the lock records.
@@ -407,20 +478,21 @@ describe("ecosystem Core adapters through skills:sync", () => {
       expect(createHash("sha256").update(upstream).digest("hex"), name).toBe(
         lock.skills[name]?.computedHash,
       );
-      await put(root, ".agents/skills/" + name + "/SKILL.md", upstream);
+      await put(root, `.agents/skills/${name}/SKILL.md`, upstream);
     }
 
     const result = run(root);
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     for (const name of nextOverlaySkills) {
       for (const runtime of [".agents", ".cursor", ".claude"]) {
-        expect(
-          await readFile(
+        await expect(
+          readFile(
             path.join(root, runtime, "skills", name, "SKILL.md"),
-            "utf8",
+            "utf-8",
           ),
-          runtime + "/" + name,
-        ).toBe(installed.get(name));
+          `${runtime}/${name}`,
+        ).resolves.toBe(installed.get(name));
       }
     }
   });
@@ -428,25 +500,31 @@ describe("ecosystem Core adapters through skills:sync", () => {
   it("rejects malformed markers before publishing any planned adapter changes", async () => {
     const { root } = await fixture();
     const skillPath = ".agents/skills/api-design-principles/SKILL.md";
+
     const assetPath =
       ".agents/skills/api-design-principles/assets/rest-api-template.py";
-    const skill = await readFile(path.join(root, skillPath), "utf8");
-    const asset = await readFile(path.join(root, assetPath), "utf8");
-    await put(root, skillPath, skill + "\n<!-- CORE-OVERLAY-START -->\n");
+
+    const skill = await readFile(path.join(root, skillPath), "utf-8");
+    const asset = await readFile(path.join(root, assetPath), "utf-8");
+    await put(root, skillPath, `${skill}\n<!-- CORE-OVERLAY-START -->\n`);
     const result = run(root);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("Malformed Core overlay markers");
-    expect(await readFile(path.join(root, skillPath), "utf8")).toBe(
-      skill + "\n<!-- CORE-OVERLAY-START -->\n",
+    await expect(readFile(path.join(root, skillPath), "utf-8")).resolves.toBe(
+      `${skill}\n<!-- CORE-OVERLAY-START -->\n`,
     );
-    expect(await readFile(path.join(root, assetPath), "utf8")).toBe(asset);
+    await expect(readFile(path.join(root, assetPath), "utf-8")).resolves.toBe(
+      asset,
+    );
   });
 
   it("rejects unknown required source text without partially publishing earlier fixes", async () => {
     const { root } = await fixture();
+
     const assetPath =
       ".agents/skills/api-design-principles/assets/rest-api-template.py";
-    const asset = await readFile(path.join(root, assetPath), "utf8");
+
+    const asset = await readFile(path.join(root, assetPath), "utf-8");
     await put(
       root,
       ".agents/skills/shadcn-ui/README.md",
@@ -457,7 +535,9 @@ describe("ecosystem Core adapters through skills:sync", () => {
     expect(result.stderr).toContain(
       "Core ecosystem adapter no longer matches shadcn-ui/README.md",
     );
-    expect(await readFile(path.join(root, assetPath), "utf8")).toBe(asset);
+    await expect(readFile(path.join(root, assetPath), "utf-8")).resolves.toBe(
+      asset,
+    );
   });
 
   it("keeps minimal sync fixtures compatible when both optional configs are absent", async () => {
@@ -466,11 +546,11 @@ describe("ecosystem Core adapters through skills:sync", () => {
     await rm(path.join(root, overlaysPath));
     const result = run(root);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(
-      await readFile(
+    await expect(
+      readFile(
         path.join(root, ".agents/skills/api-design-principles/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
-    ).not.toContain("<!-- CORE-OVERLAY-START -->");
+    ).resolves.not.toContain("<!-- CORE-OVERLAY-START -->");
   });
 });

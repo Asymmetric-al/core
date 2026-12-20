@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { Profiler, StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { AuthShell } from "../../../../packages/ui/components/auth/auth-primitives";
 import { AuthScreenSkeleton } from "../../../../packages/ui/components/auth/AuthScreenSkeleton";
@@ -15,30 +23,28 @@ import { SignInBackdrop } from "../../../../packages/ui/components/auth/SignInBa
 const STILLS = { narrow: "/still-narrow.webp", wide: "/still-wide.webp" };
 const FRAME_MS = 1000 / 30;
 const MUTED = "rgb(242, 243, 245)";
-const PAINTABLE: Record<string, readonly number[]> = {
-  transparent: [0, 0, 0, 0],
-  [MUTED]: [242, 243, 245, 255],
-};
+
+const PAINTABLE = new Map([
+  ["transparent", [0, 0, 0, 0]],
+  [MUTED, [242, 243, 245, 255]],
+]);
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
+  return Promise.withResolvers<T>();
 }
 
 function createFakeGpu() {
   const lost = deferred<{ reason: string; message: string }>();
   const errorListeners = new Set<(event: unknown) => void>();
   const uniforms: number[][] = [];
+
   const readback = {
     pixel: [244, 236, 250, 255],
     held: null as ReturnType<typeof deferred<undefined>> | null,
   };
+
   let destroyed = false;
+
   const probe = {
     mapAsync: vi.fn(() => {
       if (destroyed) {
@@ -46,23 +52,27 @@ function createFakeGpu() {
           new DOMException("Device destroyed", "AbortError"),
         );
       }
+
       return readback.held?.promise ?? Promise.resolve(undefined);
     }),
     getMappedRange: vi.fn(() => new Uint8Array(readback.pixel).buffer),
     unmap: vi.fn(),
     destroy: vi.fn(),
   };
+
   const pass = {
     setPipeline: vi.fn(),
     setBindGroup: vi.fn(),
     draw: vi.fn(),
     end: vi.fn(),
   };
+
   const encoder = {
     beginRenderPass: vi.fn(() => pass),
     copyTextureToBuffer: vi.fn<GPUCommandEncoder["copyTextureToBuffer"]>(),
     finish: vi.fn(() => ({})),
   };
+
   const device = {
     limits: { maxTextureDimension2D: 8192 },
     lost: lost.promise,
@@ -80,7 +90,7 @@ function createFakeGpu() {
       lost.resolve({ reason: "destroyed", message: "" });
     }),
     createBuffer: vi.fn(({ usage }: { usage: number }) =>
-      usage & 0x0001 ? probe : { destroy: vi.fn() },
+      usage & 0x00_01 ? probe : { destroy: vi.fn() },
     ),
     createShaderModule: vi.fn(() => ({})),
     createRenderPipelineAsync: vi.fn(() =>
@@ -91,23 +101,29 @@ function createFakeGpu() {
     queue: {
       writeBuffer: vi.fn(
         (_buffer: unknown, _offset: number, data: Float32Array) =>
-          uniforms.push(Array.from(data)),
+          uniforms.push([...data]),
       ),
       submit: vi.fn(),
     },
   };
+
   const adapter = { requestDevice: vi.fn(() => Promise.resolve(device)) };
+
   const gpu = {
     requestAdapter: vi.fn((): Promise<typeof adapter | null> =>
       Promise.resolve(adapter),
     ),
     getPreferredCanvasFormat: vi.fn(() => "bgra8unorm"),
   };
+
   const context = {
     configure: vi.fn<GPUCanvasContext["configure"]>(),
-    unconfigure: vi.fn(),
-    getCurrentTexture: vi.fn(() => ({ createView: () => ({}) })),
+    unconfigure: vi.fn<GPUCanvasContext["unconfigure"]>(),
+    getCurrentTexture: vi.fn(() => ({ createView: () => ({ label: "" }) })),
+  } satisfies Pick<GPUCanvasContext, "configure" | "unconfigure"> & {
+    getCurrentTexture: () => Pick<GPUTexture, "createView">;
   };
+
   return {
     gpu,
     adapter,
@@ -122,7 +138,11 @@ function createFakeGpu() {
     loseDevice: () => lost.resolve({ reason: "unknown", message: "gone" }),
     raiseUncapturedError: () => {
       const event = { preventDefault: vi.fn(), error: { message: "bad" } };
-      for (const listener of errorListeners) listener(event);
+
+      for (const listener of errorListeners) {
+        listener(event);
+      }
+
       return event;
     },
   };
@@ -141,51 +161,72 @@ let ultrawide = false;
 let layerBackground = MUTED;
 let fake: FakeGpu;
 
+function backdropLayer(container: HTMLElement) {
+  const layer = container.querySelector<HTMLElement>(
+    '[data-slot="sign-in-backdrop"]',
+  );
+
+  if (!layer) {
+    throw new Error("The backdrop layer is missing.");
+  }
+
+  return layer;
+}
+
 function runFrames(count: number, stepMs = FRAME_MS) {
   for (let index = 0; index < count; index += 1) {
     clock += stepMs;
+    const frameTime = clock;
     const pending = [...frames.values()];
     frames.clear();
     act(() => {
-      for (const callback of pending) callback(clock);
+      for (const onFrame of pending) {
+        onFrame(frameTime);
+      }
     });
   }
 }
 
 function runUntilSettled(container: HTMLElement, stepMs = FRAME_MS) {
   for (let index = 0; index < 1000; index += 1) {
-    if (backdropLayer(container).dataset.state !== "animating") return index;
+    if (backdropLayer(container).dataset.state !== "animating") {
+      return index;
+    }
+
     runFrames(1, stepMs);
   }
+
   throw new Error("The backdrop never settled.");
 }
 
 async function flush() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
 }
 
 function setReducedMotion(next: boolean) {
   prefersReducedMotion = next;
   act(() => {
-    for (const listener of [...motionListeners]) listener();
+    const pending = [...motionListeners];
+
+    for (const listener of pending) {
+      listener();
+    }
   });
 }
 
 function setUltrawide(next: boolean) {
   ultrawide = next;
   act(() => {
-    for (const listener of [...ultrawideListeners]) listener();
-  });
-}
+    const pending = [...ultrawideListeners];
 
-function backdropLayer(container: HTMLElement) {
-  const layer = container.querySelector<HTMLElement>(
-    '[data-slot="sign-in-backdrop"]',
-  );
-  if (!layer) throw new Error("The backdrop layer is missing.");
-  return layer;
+    for (const listener of pending) {
+      listener();
+    }
+  });
 }
 
 function canvasClasses(container: HTMLElement) {
@@ -204,10 +245,18 @@ function renderBackdrop() {
 
 async function renderRevealedBackdrop() {
   const view = renderBackdrop();
-  await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+  await vi.waitFor(() =>
+    expect(fake.context.configure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        device: fake.device,
+        format: "bgra8unorm",
+      }),
+    ),
+  );
   runFrames(1);
   await flush();
   expect(backdropLayer(view.container).dataset.state).toBe("animating");
+
   return view;
 }
 
@@ -226,10 +275,11 @@ beforeEach(() => {
     get: () => fake.gpu,
   });
 
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+  vi.stubGlobal("requestAnimationFrame", (onFrame: FrameRequestCallback) => {
     const id = nextFrameId;
     nextFrameId += 1;
-    frames.set(id, callback);
+    frames.set(id, onFrame);
+
     return id;
   });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => {
@@ -238,28 +288,42 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(private readonly callback: ResizeObserverCallback) {}
-      observe() {
-        this.callback(
-          [{ contentRect: { width: 800, height: 600 } } as ResizeObserverEntry],
-          this as unknown as ResizeObserver,
+      private readonly onResize: ResizeObserverCallback;
+      constructor(onResize: ResizeObserverCallback) {
+        this.onResize = onResize;
+      }
+      observe(target: Element) {
+        const contentRect = new DOMRectReadOnly(0, 0, 800, 600);
+        const size = [{ blockSize: 600, inlineSize: 800 }];
+        this.onResize(
+          [
+            {
+              target,
+              contentRect,
+              borderBoxSize: size,
+              contentBoxSize: size,
+              devicePixelContentBoxSize: size,
+            },
+          ],
+          this,
         );
       }
+      unobserve() {}
       disconnect = resizeDisconnect;
     },
   );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
+
+  function IntersectionObserver() {
+    return { observe() {}, disconnect() {} };
+  }
+
+  vi.stubGlobal("IntersectionObserver", IntersectionObserver);
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => {
       const ultrawideQuery = query.includes("aspect-ratio >");
       const listeners = ultrawideQuery ? ultrawideListeners : motionListeners;
+
       return {
         get matches() {
           return ultrawideQuery ? ultrawide : prefersReducedMotion;
@@ -275,29 +339,41 @@ beforeEach(() => {
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
     element instanceof HTMLElement &&
     element.dataset.slot === "sign-in-backdrop"
-      ? ({ backgroundColor: layerBackground } as CSSStyleDeclaration)
+      ? Object.assign(document.createElement("div").style, {
+          backgroundColor: layerBackground,
+        })
       : computedStyle(element),
   );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((
-    type: string,
-  ) => {
-    if (type === "2d") {
-      let fill = "transparent";
-      return {
-        get fillStyle() {
-          return fill;
-        },
-        set fillStyle(value: string) {
-          if (value in PAINTABLE) fill = value;
-        },
-        fillRect: vi.fn(),
-        getImageData: () => ({
-          data: new Uint8ClampedArray(PAINTABLE[fill] ?? [0, 0, 0, 0]),
-        }),
-      };
-    }
-    return type === "webgpu" ? fake.context : null;
-  }) as unknown as HTMLCanvasElement["getContext"]);
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+
+  vi.mocked(getContext, { partial: true, deep: true }).mockImplementation(
+    (type) => {
+      if (type === "2d") {
+        let fill = "transparent";
+
+        return {
+          get fillStyle() {
+            return fill;
+          },
+          set fillStyle(value: string) {
+            if (PAINTABLE.has(value)) {
+              fill = value;
+            }
+          },
+          fillRect: vi.fn<CanvasRenderingContext2D["fillRect"]>(),
+          getImageData: () => ({
+            data: new Uint8ClampedArray(PAINTABLE.get(fill) ?? [0, 0, 0, 0]),
+          }),
+        } satisfies Pick<CanvasRenderingContext2D, "fillRect" | "fillStyle"> & {
+          getImageData: (
+            ...args: Parameters<CanvasRenderingContext2D["getImageData"]>
+          ) => Pick<ImageData, "data">;
+        };
+      }
+
+      return type === "webgpu" ? fake.context : null;
+    },
+  );
 });
 
 afterEach(() => {
@@ -335,6 +411,7 @@ describe("SignInBackdrop", () => {
     const { container } = render(
       <SignInBackdrop stills={STILLS}>{child}</SignInBackdrop>,
     );
+
     const wrapper = backdropLayer(container).parentElement;
     const shell = container.querySelector('[data-slot="auth-shell"]');
 
@@ -360,8 +437,15 @@ describe("SignInBackdrop", () => {
 
     setReducedMotion(false);
 
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("keeps the still on windows wider than the 4:1 still", async () => {
@@ -380,8 +464,15 @@ describe("SignInBackdrop", () => {
 
     setUltrawide(false);
 
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("returns to the still when the window becomes wider than 4:1 mid-sway", async () => {
@@ -391,7 +482,7 @@ describe("SignInBackdrop", () => {
     await flush();
 
     expect(backdropLayer(container).dataset.state).toBe("still");
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
   });
 
@@ -434,7 +525,7 @@ describe("SignInBackdrop", () => {
     await vi.waitFor(() =>
       expect(backdropLayer(container).dataset.state).toBe("failed"),
     );
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
     expect(fake.context.configure).not.toHaveBeenCalled();
   });
 
@@ -454,6 +545,7 @@ describe("SignInBackdrop", () => {
 
     expect(data[3]).toBe(1);
     const muted = [242, 243, 245].map((channel) => channel / 255);
+
     for (const [index, channel] of muted.entries()) {
       expect(data[4 + index]).toBeCloseTo(channel, 5);
       expect(data[8 + index]).toBeCloseTo(channel, 5);
@@ -471,7 +563,14 @@ describe("SignInBackdrop", () => {
     const readBack = deferred<undefined>();
     fake.readback.held = readBack;
     const { container } = renderBackdrop();
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
 
     runFrames(1);
     await flush();
@@ -483,8 +582,10 @@ describe("SignInBackdrop", () => {
     expect((configuration?.usage ?? 0) & 0x10).toBeTruthy();
     expect((configuration?.usage ?? 0) & 0x01).toBeTruthy();
     expect((destination?.bytesPerRow ?? 0) % 256).toBe(0);
+    const callOrder = fake.probe.mapAsync.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
     expect(fake.device.queue.submit.mock.invocationCallOrder[0]).toBeLessThan(
-      fake.probe.mapAsync.mock.invocationCallOrder[0]!,
+      callOrder,
     );
     expect(fake.times()).toEqual([SIGN_IN_SHADER_STILL_TIME]);
     expect(backdropLayer(container).dataset.state).toBe("still");
@@ -499,14 +600,21 @@ describe("SignInBackdrop", () => {
   it("keeps the still when the first frame comes back blank", async () => {
     fake.readback.pixel = [0, 0, 0, 255];
     const { container } = renderBackdrop();
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
 
     runFrames(1);
     await flush();
 
     expect(backdropLayer(container).dataset.state).toBe("failed");
-    expect(fake.context.unconfigure).toHaveBeenCalled();
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.context.unconfigure).toHaveBeenCalledWith();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
     expect(frames.size).toBe(0);
   });
 
@@ -532,8 +640,8 @@ describe("SignInBackdrop", () => {
     );
     expect(backdropLayer(container).dataset.state).toBe("settled");
     expect(canvasClasses(container)).toContain("opacity-0");
-    expect(fake.context.unconfigure).toHaveBeenCalled();
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.context.unconfigure).toHaveBeenCalledWith();
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
   });
 
@@ -545,7 +653,7 @@ describe("SignInBackdrop", () => {
     setReducedMotion(false);
     await flush();
 
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
     expect(backdropLayer(container).dataset.state).toBe("settled");
   });
 
@@ -580,7 +688,7 @@ describe("SignInBackdrop", () => {
     );
     expect(fake.times().at(-1)).toBe(SIGN_IN_SHADER_STILL_TIME);
     expect(backdropLayer(container).dataset.state).toBe("settled");
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
   });
 
   it("returns to the still for good when the device is lost", async () => {
@@ -595,7 +703,7 @@ describe("SignInBackdrop", () => {
     expect(backdropLayer(container).dataset.state).toBe("failed");
     expect(canvasClasses(container)).toContain("opacity-0");
     expect(frames.size).toBe(0);
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("returns to the still when the GPU reports an error", async () => {
@@ -604,9 +712,9 @@ describe("SignInBackdrop", () => {
     const event = fake.raiseUncapturedError();
     await flush();
 
-    expect(event.preventDefault).toHaveBeenCalled();
+    expect(event.preventDefault).toHaveBeenCalledWith();
     expect(backdropLayer(container).dataset.state).toBe("failed");
-    expect(fake.device.destroy).toHaveBeenCalled();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
   });
 
   it("stops drawing and holds its place while the tab is hidden", async () => {
@@ -642,16 +750,20 @@ describe("SignInBackdrop", () => {
 
     expect(backdropLayer(container).dataset.state).toBe("still");
     expect(canvasClasses(container)).toContain("opacity-0");
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(frames.size).toBe(0);
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
   });
 
   it("asks for no device when unmounted while waiting for an adapter", async () => {
     const adapterRequest = deferred<typeof fake.adapter | null>();
     fake.gpu.requestAdapter.mockReturnValue(adapterRequest.promise);
     const { unmount } = renderBackdrop();
-    await vi.waitFor(() => expect(fake.gpu.requestAdapter).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.gpu.requestAdapter).toHaveBeenCalledWith(
+        expect.objectContaining({ powerPreference: "low-power" }),
+      ),
+    );
 
     unmount();
     adapterRequest.resolve(fake.adapter);
@@ -666,21 +778,24 @@ describe("SignInBackdrop", () => {
     fake.device.createRenderPipelineAsync.mockReturnValue(pipeline.promise);
     const { unmount } = renderBackdrop();
     await vi.waitFor(() =>
-      expect(fake.device.createRenderPipelineAsync).toHaveBeenCalled(),
+      expect(fake.device.createRenderPipelineAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ layout: "auto" }),
+      ),
     );
 
     unmount();
     pipeline.resolve({ getBindGroupLayout: () => ({}) });
     await flush();
 
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
     expect(fake.context.configure).not.toHaveBeenCalled();
     expect(frames.size).toBe(0);
   });
 
   it("reveals nothing when unmounted while the first frame is read back", async () => {
     fake.readback.held = deferred<undefined>();
-    const onRender = vi.fn();
+    const onRender = vi.fn<() => void>();
+
     const { container, unmount } = render(
       <Profiler id="backdrop" onRender={onRender}>
         <SignInBackdrop stills={STILLS}>
@@ -688,7 +803,15 @@ describe("SignInBackdrop", () => {
         </SignInBackdrop>
       </Profiler>,
     );
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     runFrames(1);
     const layer = backdropLayer(container);
 
@@ -696,8 +819,8 @@ describe("SignInBackdrop", () => {
     await flush();
 
     expect(layer.dataset.state).toBe("still");
-    expect(fake.device.destroy).toHaveBeenCalledTimes(1);
-    expect(fake.context.unconfigure).toHaveBeenCalledTimes(1);
+    expect(fake.device.destroy).toHaveBeenCalledOnce();
+    expect(fake.context.unconfigure).toHaveBeenCalledOnce();
   });
 
   it("creates one device and one frame loop under StrictMode", async () => {
@@ -708,19 +831,27 @@ describe("SignInBackdrop", () => {
         </SignInBackdrop>
       </StrictMode>,
     );
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     runFrames(1);
     await flush();
     runFrames(5);
 
     expect(backdropLayer(container).dataset.state).toBe("animating");
-    expect(fake.gpu.requestAdapter).toHaveBeenCalledTimes(1);
-    expect(fake.adapter.requestDevice).toHaveBeenCalledTimes(1);
+    expect(fake.gpu.requestAdapter).toHaveBeenCalledOnce();
+    expect(fake.adapter.requestDevice).toHaveBeenCalledOnce();
     expect(frames.size).toBe(1);
   });
 
   it("does not re-render React on every frame", async () => {
-    const onRender = vi.fn();
+    const onRender = vi.fn<() => void>();
     render(
       <Profiler id="backdrop" onRender={onRender}>
         <SignInBackdrop stills={STILLS}>
@@ -728,7 +859,14 @@ describe("SignInBackdrop", () => {
         </SignInBackdrop>
       </Profiler>,
     );
-    await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(fake.context.configure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device: fake.device,
+          format: "bgra8unorm",
+        }),
+      ),
+    );
     runFrames(1);
     await flush();
     const commits = onRender.mock.calls.length;
@@ -745,9 +883,9 @@ describe("SignInBackdrop", () => {
     unmount();
 
     expect(frames.size).toBe(0);
-    expect(fake.context.unconfigure).toHaveBeenCalled();
-    expect(fake.device.destroy).toHaveBeenCalled();
-    expect(resizeDisconnect).toHaveBeenCalled();
+    expect(fake.context.unconfigure).toHaveBeenCalledWith();
+    expect(fake.device.destroy).toHaveBeenCalledWith();
+    expect(resizeDisconnect).toHaveBeenCalledWith();
     expect(motionListeners.size).toBe(0);
   });
 });

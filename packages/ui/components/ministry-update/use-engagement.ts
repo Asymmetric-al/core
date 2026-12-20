@@ -33,8 +33,12 @@ import {
   engagementEngineReducer,
   nextReactionOp,
 } from "./engagement-engine";
-import { httpEngagementTransport } from "./engagement-transport";
+import {
+  httpEngagementTransport,
+  toEngagementFailure,
+} from "./engagement-transport";
 import { toEngagementSnapshot } from "./normalize";
+import { runDetached } from "../../lib/detached";
 
 import type {
   EngagementEngineEvent,
@@ -71,7 +75,7 @@ export interface UseEngagementOptions {
    * Called when persisting a toggle fails (after the automatic rollback).
    * Replaces the default behavior of showing a single sonner error toast.
    */
-  onError?: (error: unknown, context: EngagementErrorContext) => void;
+  onError?: (error: Error, context: EngagementErrorContext) => void;
 }
 
 /** Result of {@link useEngagement}. */
@@ -83,13 +87,13 @@ export interface UseEngagementResult {
    * Never throws; failures roll back and are reported via `onError` (or a
    * sonner toast by default).
    */
-  toggle(kind: ReactionKind): void;
+  toggle: (kind: ReactionKind) => void;
   /** True while `kind` has an op in flight or an unconfirmed desire. */
-  isPending(kind: ReactionKind): boolean;
+  isPending: (kind: ReactionKind) => boolean;
 }
 
 interface EntryCallbacks {
-  onError?: (error: unknown, context: EngagementErrorContext) => void;
+  onError?: (error: Error, context: EngagementErrorContext) => void;
 }
 
 interface StoreEntry {
@@ -122,6 +126,7 @@ function maybeEvict(updateId: string, entry: StoreEntry): void {
   if (entry.listeners.size > 0 || hasInFlightOp(entry.state)) {
     return;
   }
+
   if (engagementStore.get(updateId) === entry) {
     engagementStore.delete(updateId);
   }
@@ -133,16 +138,22 @@ function dispatchEvent(
   event: EngagementEngineEvent,
 ): void {
   const next = engagementEngineReducer(entry.state, event);
+
   if (next !== entry.state) {
     entry.state = next;
     const view = deriveEngagementView(next, entry.view);
+
     if (view !== entry.view) {
       entry.view = view;
-      for (const listener of [...entry.listeners]) {
+
+      const listeners = [...entry.listeners];
+
+      for (const listener of listeners) {
         listener();
       }
     }
   }
+
   maybeEvict(updateId, entry);
 }
 
@@ -151,6 +162,7 @@ function ensureEntry(
   baseline: EngagementSnapshot,
 ): StoreEntry {
   let entry = engagementStore.get(updateId);
+
   if (!entry) {
     const state = createEngineState(baseline);
     entry = {
@@ -163,19 +175,24 @@ function ensureEntry(
     };
     engagementStore.set(updateId, entry);
   }
+
   return entry;
 }
 
 /** Reconcile a fresh baseline (invariant I6); no-ops on unchanged baselines. */
 function receiveBaseline(updateId: string, baseline: EngagementSnapshot): void {
   const entry = engagementStore.get(updateId);
+
   if (!entry) {
     return;
   }
+
   const fingerprint = fingerprintOf(baseline);
+
   if (entry.baselineFingerprint === fingerprint) {
     return;
   }
+
   entry.baselineFingerprint = fingerprint;
   dispatchEvent(updateId, entry, { type: "baselineReceived", baseline });
 }
@@ -184,11 +201,12 @@ function reportError(
   entry: StoreEntry,
   updateId: string,
   kind: ReactionKind,
-  error: unknown,
+  error: Error,
 ): void {
   // toggle() must never throw (I7), including through callbacks.
   try {
     const { onError } = entry.callbacks;
+
     if (onError) {
       onError(error, { updateId, kind });
     } else {
@@ -199,47 +217,69 @@ function reportError(
   }
 }
 
-function launchIfNeeded(
+function startNextReactionOp(
   updateId: string,
   entry: StoreEntry,
   kind: ReactionKind,
-): void {
+): boolean | null {
   const op = nextReactionOp(entry.state.kinds[kind]);
+
   if (op === null) {
-    return;
+    return null;
   }
+
   dispatchEvent(updateId, entry, {
     type: "operationStarted",
     kind,
     active: op.active,
   });
-  void runReactionOp(updateId, entry, kind, op.active);
+
+  return op.active;
 }
 
-async function runReactionOp(
+async function runReactionOps(
   updateId: string,
   entry: StoreEntry,
   kind: ReactionKind,
-  active: boolean,
+  firstActive: boolean,
 ): Promise<void> {
-  let applied: boolean;
-  try {
-    const result = await entry.transport.setReaction(updateId, kind, active);
-    applied = result.applied;
-  } catch (error) {
-    dispatchEvent(updateId, entry, { type: "operationFailed", kind });
-    reportError(entry, updateId, kind, error);
-    return;
+  let active: boolean | null = firstActive;
+
+  while (active !== null) {
+    let applied: boolean;
+
+    try {
+      const result = await entry.transport.setReaction(updateId, kind, active);
+      applied = result.applied;
+    } catch (error) {
+      dispatchEvent(updateId, entry, { type: "operationFailed", kind });
+      reportError(entry, updateId, kind, toEngagementFailure(error));
+
+      return;
+    }
+
+    dispatchEvent(updateId, entry, {
+      type: "operationSucceeded",
+      kind,
+      active,
+      applied,
+    });
+    // Coalescing (I2): at most ONE follow-up per settle, and only when the
+    // desired state still differs from what the server just confirmed.
+    active = startNextReactionOp(updateId, entry, kind);
   }
-  dispatchEvent(updateId, entry, {
-    type: "operationSucceeded",
-    kind,
-    active,
-    applied,
-  });
-  // Coalescing (I2): at most ONE follow-up per settle, and only when the
-  // desired state still differs from what the server just confirmed.
-  launchIfNeeded(updateId, entry, kind);
+}
+
+function launchIfNeeded(
+  updateId: string,
+  entry: StoreEntry,
+  kind: ReactionKind,
+): void {
+  const active = startNextReactionOp(updateId, entry, kind);
+
+  if (active !== null) {
+    runDetached(runReactionOps(updateId, entry, kind, active));
+  }
 }
 
 /**
@@ -249,9 +289,11 @@ async function runReactionOp(
  */
 export function recordLocalComment(updateId: string): void {
   const entry = engagementStore.get(updateId);
+
   if (!entry) {
     return;
   }
+
   dispatchEvent(updateId, entry, { type: "commentAdded" });
 }
 
@@ -292,6 +334,7 @@ export function useEngagement(
     (notify: () => void) => {
       const entry = ensureEntry(updateId, baselineRef.current);
       entry.listeners.add(notify);
+
       return () => {
         entry.listeners.delete(notify);
         maybeEvict(updateId, entry);
@@ -310,10 +353,12 @@ export function useEngagement(
   // Server rendering never touches the shared store; each render pass gets
   // a stable detached view derived from the baseline props.
   const serverViewRef = useRef<EngagementView | null>(null);
+
   const getServerView = useCallback(() => {
     serverViewRef.current ??= deriveEngagementView(
       createEngineState(baselineRef.current),
     );
+
     return serverViewRef.current;
   }, []);
 

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { applyMissionControlCloudEnvDefaults } from "../../../scripts/dev/setup-mission-control-cloud.mjs";
 import {
@@ -20,6 +21,7 @@ const tempRoots: string[] = [];
 async function createTempDir(prefix: string) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -36,7 +38,7 @@ describe("run-with-ci-env", () => {
         [
           "# comment",
           "PLAIN=value",
-          'DOUBLE_QUOTED=\"quoted value\"',
+          'DOUBLE_QUOTED="quoted value"',
           "SINGLE_QUOTED='single value'",
           "WITH_EQUALS=left=right",
           "INVALID_LINE",
@@ -85,23 +87,26 @@ describe("run-with-ci-env", () => {
       ].join("\n"),
     );
 
-    const env: Record<string, string> = { EXISTING: "already-set" };
+    const env = { EXISTING: "already-set" };
+
     loadLocalEnvFiles({ repoRoot: tempRoot, env, loadEnvFile: undefined });
 
     expect(env.EXISTING).toBe("already-set");
-    expect(env.LOCAL_ONLY).toBe("");
-    expect(env.SHARED).toBe("from-local");
+    expect(env).toHaveProperty("LOCAL_ONLY", "");
+    expect(env).toHaveProperty("SHARED", "from-local");
   });
 
   it("keeps explicit fixture mode independent of local credentials", async () => {
     const tempRoot = await createTempDir("run-with-ci-env-fixture");
+
     for (const file of [".env.local", ".env"]) {
       await writeFile(
         path.join(tempRoot, file),
         "SUPABASE_SERVICE_ROLE_KEY=synthetic-local-secret\nE2E_AUTH_BYPASS=true\n",
       );
     }
-    const env: Record<string, string> = {
+
+    const env = {
       ASYM_USE_CI_ENV_DEFAULTS: "1",
       E2E_AUTH_BYPASS: "false",
     };
@@ -117,15 +122,16 @@ describe("run-with-ci-env", () => {
   it("still loads local inputs when fixture mode is explicitly disabled", async () => {
     const tempRoot = await createTempDir("run-with-ci-env-live");
     await writeFile(path.join(tempRoot, ".env.local"), "LOCAL_INPUT=fixture\n");
-    const env: Record<string, string> = { ASYM_USE_CI_ENV_DEFAULTS: "0" };
+
+    const env = { ASYM_USE_CI_ENV_DEFAULTS: "0" };
 
     loadLocalEnvFiles({ repoRoot: tempRoot, env, loadEnvFile: undefined });
 
-    expect(env.LOCAL_INPUT).toBe("fixture");
+    expect(env).toHaveProperty("LOCAL_INPUT", "fixture");
   });
 
   it("removes inherited NO_COLOR when launching Playwright", () => {
-    const env = normalizeEnvForCommand(
+    const env: unknown = normalizeEnvForCommand(
       {
         FORCE_COLOR: "",
         NO_COLOR: "1",
@@ -181,7 +187,7 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
       ],
       {
         cwd: path.resolve(import.meta.dirname, "../../.."),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH ?? "",
           ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -189,16 +195,42 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
         },
       },
     );
+
     expect(result.status, result.stderr).toBe(0);
-    return JSON.parse(result.stdout) as [string, string];
+
+    return z
+      .tuple([z.string().nullable(), z.string().nullable()])
+      .parse(JSON.parse(result.stdout));
   }
 
-  it("defaults the launched command to the seed's organization", () => {
-    expect(launchedTenant({})).toEqual([
-      "true",
-      "00000000-0000-0000-0000-000000000001",
-    ]);
+  it.each<Record<string, string>>([
+    { VERCEL_ENV: "production" },
+    { VERCEL_TARGET_ENV: "production" },
+    { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "core-development" },
+    { VERCEL_TARGET_ENV: " Staging " },
+  ])("omits both bypass defaults for protected deployments %o", (env) => {
+    expect(launchedTenant(env)).toEqual([null, null]);
   });
+
+  it("passes an explicit bypass through to the production guard", () => {
+    expect(
+      launchedTenant({ VERCEL_ENV: "production", E2E_AUTH_BYPASS: "true" }),
+    ).toEqual(["true", null]);
+  });
+
+  it.each<Record<string, string>>([
+    {},
+    { CI: "true", NODE_ENV: "production" },
+    { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "preview" },
+  ])(
+    "defaults the launched command to the seed's organization for %o",
+    (env) => {
+      expect(launchedTenant(env)).toEqual([
+        "true",
+        "00000000-0000-0000-0000-000000000001",
+      ]);
+    },
+  );
 
   it("keeps an E2E_AUTH_TENANT_ID the caller set", () => {
     expect(
@@ -286,7 +318,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ],
       {
         cwd: repoRoot,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH ?? "",
           ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -300,14 +332,16 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
     const started = spawnSync(
       "bash",
       ["-c", "setsid sleep 300 >/dev/null 2>&1 < /dev/null & echo $!"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
+
     return Number(started.stdout.trim());
   }
 
   function alive(pid: number): boolean {
     try {
       process.kill(pid, 0);
+
       return true;
     } catch {
       return false;
@@ -316,9 +350,11 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
 
   function waitGone(pid: number): boolean {
     const deadline = Date.now() + 10_000;
+
     while (alive(pid) && Date.now() < deadline) {
       spawnSync("sleep", ["0.05"]);
     }
+
     return !alive(pid);
   }
 
@@ -327,6 +363,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
     async () => {
       const runnerTemp = await createTempDir("web-studio-step");
       const pids = { donor: startStandIn(), missionary: startStandIn() };
+
       try {
         for (const [app, pid] of Object.entries(pids)) {
           expect(alive(pid), app).toBe(true);
@@ -346,18 +383,21 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
           result.stdout.indexOf("Stopped the donor dev server"),
         ).toBeLessThan(result.stdout.indexOf("INCLUDE_DONOR=0"));
         expect(result.stdout).toContain("Stopped the missionary dev server");
+
         for (const [app, pid] of Object.entries(pids)) {
           expect(waitGone(pid), app).toBe(true);
           expect(existsSync(path.join(runnerTemp, `${app}-dev.pid`))).toBe(
             false,
           );
           expect(
-            readFileSync(path.join(runnerTemp, `${app}-dev.log`), "utf8"),
+            readFileSync(path.join(runnerTemp, `${app}-dev.log`), "utf-8"),
           ).toBe(`${app}\n`);
         }
       } finally {
         for (const pid of Object.values(pids)) {
-          if (alive(pid)) process.kill(-pid, "SIGKILL");
+          if (alive(pid)) {
+            process.kill(-pid, "SIGKILL");
+          }
         }
       }
     },
@@ -366,11 +406,13 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
 
   it("names a server that was not started and runs the command", async () => {
     const runnerTemp = await createTempDir("web-studio-step-none");
+
     const result = runWrapper(
       ["--stop-e2e-apps=missionary"],
       "process.stdout.write('RAN')",
       { RUNNER_TEMP: runnerTemp },
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("No missionary dev server of this job");
     expect(result.stdout).toContain("RAN");
@@ -381,6 +423,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ["--stop-e2e-apps=donor"],
       "process.stdout.write('INCLUDE_DONOR=' + process.env.PLAYWRIGHT_INCLUDE_DONOR)",
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("RUNNER_TEMP is not set");
     expect(result.stdout).not.toContain("Stopped the donor dev server");
@@ -392,6 +435,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ["--stop-e2e-apps=donor,postgres"],
       "process.stdout.write('RAN')",
     );
+
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('Unknown app "postgres"');
     expect(result.stdout).not.toContain("RAN");
@@ -411,26 +455,32 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
         ["--memory-report"],
         "process.stdout.write('COMMAND RAN\\n'); process.exit(3)",
       );
+
       expect(result.status).toBe(3);
-      const out = result.stdout;
-      const before = out.indexOf("==> Memory before the command");
-      const ran = out.indexOf("COMMAND RAN");
-      const after = out.indexOf("==> Memory after the command");
+      const out = z.string().parse(result.stdout);
+      const before = out.search(/^==> Memory before the command$/mu);
+      const ran = out.search(/^COMMAND RAN$/mu);
+      const after = out.search(/^==> Memory after the command$/mu);
       expect(before).toBeGreaterThanOrEqual(0);
       expect(ran).toBeGreaterThan(before);
       expect(after).toBeGreaterThan(ran);
+
       for (const report of [out.slice(before, ran), out.slice(after)]) {
         expect(report).toMatch(/^Mem:/m);
         const lines = report.split("\n");
         const header = lines.findIndex((line) => /^\s*PID\s+RSS\b/.test(line));
         expect(header, report).toBeGreaterThan(0);
+
         const processes = lines
           .slice(header + 1)
           .filter((line) => /^\s*\d+\s+\d+\s/.test(line));
-        expect(processes.length, report).toBe(5);
+
+        expect(processes).toHaveLength(5);
+
         const rss = processes.map((line) =>
           Number(line.trim().split(/\s+/)[1]),
         );
+
         expect(rss).toEqual([...rss].sort((a, b) => b - a));
       }
     },
@@ -441,6 +491,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       [],
       "process.stdout.write(String(process.env.PLAYWRIGHT_INCLUDE_DONOR))",
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe("undefined");
   });

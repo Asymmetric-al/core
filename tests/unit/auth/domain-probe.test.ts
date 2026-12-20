@@ -1,38 +1,115 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isObjectValue } from "../../../packages/auth/guards";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const state = vi.hoisted(() => ({
-  resolveRows: [] as Record<string, unknown>[],
+type LookupRow = { tenant_id: string; site_id: string; generation: number } & (
+  | { surfaces: readonly string[]; state: "ready" | "active"; is_home: boolean }
+  | { release_id: string; listed: boolean }
+);
+
+interface ProbeFixture {
+  resolveRows: LookupRow[];
+  resolveCalls: number;
+  sessionReads: number;
+}
+
+const state = vi.hoisted((): ProbeFixture => ({
+  resolveRows: [],
   resolveCalls: 0,
   sessionReads: 0,
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => ({
-      abortSignal: async () => {
-        state.resolveCalls += 1;
-        return { data: state.resolveRows, error: null };
-      },
-    }),
-  }),
-}));
+const unexpected: string[] = [];
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => {
+  const restore = stubSupabasePublicEnv();
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
 
+      const lookup =
+        request.url ===
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host";
+
+      const admission =
+        request.url ===
+        "https://example.supabase.co/rest/v1/rpc/admit_public_request_v2";
+
+      if (
+        request.method === "POST" &&
+        (lookup || admission) &&
+        request.headers.get("apikey") === "anon-key"
+      ) {
+        const args: unknown = await request.json();
+
+        if (
+          isObjectValue(args) &&
+          "p_host" in args &&
+          args.p_host === "claimed-org.hope-missions.org" &&
+          ((lookup && Object.keys(args).length === 1) ||
+            (admission &&
+              "p_path" in args &&
+              args.p_path === "/about-us" &&
+              Object.keys(args).length === 2))
+        ) {
+          state.resolveCalls += 1;
+
+          return Response.json(state.resolveRows);
+        }
+      }
+
+      unexpected.push(`${request.method} ${request.url}`);
+      throw new Error("Unexpected name lookup");
+    },
+  );
+
+  return restore;
+});
+
+function retiredAdminProbe(
+  host: string,
+  key: string,
+  generation: number,
+  now: number,
+) {
+  const issuedAt = Math.floor(now / 1000);
+  const nonce = randomBytes(16).toString("hex");
+
+  const payload = [
+    "domain-probe-req:v1",
+    issuedAt,
+    "admin",
+    host,
+    generation,
+    nonce,
+  ].join("\n");
+
+  const signature = createHmac("sha256", key)
+    .update(payload)
+    .digest("base64url");
+
+  return { header: `v1.${issuedAt}.admin.${generation}.${nonce}.${signature}` };
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count getUser calls even for empty or malformed cookies. The real SDK can skip transport on those inputs and mask a forbidden session read.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: null }, error: null };
       },
     },
@@ -47,8 +124,10 @@ const {
   signDomainProbe,
   verifyDomainProbe,
 } = await import("../../../packages/auth/domain-probe");
+
 const { proxy: donorProxy } = await import("../../../apps/donor/proxy");
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -80,10 +159,13 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    assert.deepEqual(unexpected.splice(0), []);
   });
 
   it("answers a valid signed front probe on a claimed host with only the keyed digest and zero cookies or DB lookups", async () => {
     const now = Date.now();
+
     const signed = await signDomainProbe({
       host: HOST,
       target: "front",
@@ -91,6 +173,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       key,
       now,
     });
+
     const req = new NextRequest(`https://${HOST}${DOMAIN_PROBE_PATH}`, {
       method: "GET",
       headers: {
@@ -98,6 +181,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         [DOMAIN_PROBE_HEADER]: signed.header,
       },
     });
+
     const res = await donorProxy(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -105,7 +189,12 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     expect(res.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBe(
       signed.expectedDigest,
     );
-    const body = (await res.json()) as Record<string, unknown>;
+    const body: unknown = await res.json();
+
+    if (!isObjectValue(body)) {
+      throw new Error("Expected a probe response object");
+    }
+
     expect(body).toEqual({ digest: signed.expectedDigest });
     expect(Object.keys(body)).toEqual(["digest"]);
     expect(state.resolveCalls).toBe(0);
@@ -113,6 +202,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
 
   it("refuses expired (>60s), wrong-host, wrong-target, wrong-key, or unsigned probe requests and ordinary claimed-host paths with 404 no-store", async () => {
     const now = Date.now();
+
     const expired = await signDomainProbe({
       host: HOST,
       target: "front",
@@ -120,6 +210,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       key,
       now: now - 61_000,
     });
+
     const wrongHost = await signDomainProbe({
       host: OTHER_HOST,
       target: "front",
@@ -127,13 +218,9 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       key,
       now,
     });
-    const wrongTarget = await signDomainProbe({
-      host: HOST,
-      target: "admin" as unknown as "front",
-      generation: 42,
-      key,
-      now,
-    });
+
+    const wrongTarget = retiredAdminProbe(HOST, key, 42, now);
+
     const wrongKey = await signDomainProbe({
       host: HOST,
       target: "front",
@@ -150,18 +237,23 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       ["wrong-key", wrongKey.header],
       ["malformed", "v1.not-a-probe"],
     ] as const) {
-      const headers: Record<string, string> = { host: HOST };
-      if (header !== null) headers[DOMAIN_PROBE_HEADER] = header;
+      const headers = new Headers({ host: HOST });
+
+      if (header !== null) {
+        headers.set(DOMAIN_PROBE_HEADER, header);
+      }
+
       const res = await donorProxy(
         new NextRequest(`https://${HOST}${DOMAIN_PROBE_PATH}`, {
           method: "GET",
           headers,
         }),
       );
+
       expect(res.status, label).toBe(404);
       expect(res.headers.get("cache-control"), label).toBe("no-store");
       expect(res.headers.get("set-cookie"), label).toBeNull();
-      expect(await res.text(), label).toBe("");
+      await expect(res.text(), label).resolves.toBe("");
     }
 
     const postProbe = await donorProxy(
@@ -181,6 +273,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         },
       }),
     );
+
     expect(postProbe.status).toBe(404);
 
     for (const otherPath of ["/", "/login", "/admin/login"]) {
@@ -190,6 +283,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
           headers: { host: HOST },
         }),
       );
+
       expect(res.status, otherPath).toBe(404);
       expect(res.headers.get("cache-control"), otherPath).toBe("no-store");
     }
@@ -197,13 +291,8 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
 
   it("the admin probe is gone, because a website name is proved by its refusals: its old path is refused on the front and the admin app answers no probe, stamped or not", async () => {
     const now = Date.now();
-    const signed = await signDomainProbe({
-      host: HOST,
-      target: "admin" as unknown as "front",
-      generation: 77,
-      key,
-      now,
-    });
+
+    const signed = retiredAdminProbe(HOST, key, 77, now);
 
     const frontRes = await donorProxy(
       new NextRequest(`https://${HOST}/admin/_asym/domain-probe`, {
@@ -214,6 +303,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         },
       }),
     );
+
     expect(frontRes.status).toBe(404);
     expect(frontRes.headers.get("cache-control")).toBe("no-store");
     expect(frontRes.headers.get("set-cookie")).toBeNull();
@@ -233,6 +323,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         },
       ),
     );
+
     expect(adminRes.status).toBe(404);
     expect(adminRes.headers.get("cache-control")).toBe("no-store");
     expect(adminRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBeNull();
@@ -249,6 +340,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         is_home: true,
       },
     ];
+
     for (const pathname of [
       "/admin",
       "/admin/login",
@@ -266,11 +358,13 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
           headers: { host: HOST },
         }),
       );
+
       expect(res.status, pathname).toBe(404);
       expect(res.headers.get("cache-control"), pathname).toBe("no-store");
       expect(res.headers.get("set-cookie"), pathname).toBeNull();
       expect(res.headers.get("x-middleware-rewrite"), pathname).toBeNull();
     }
+
     expect(state.resolveCalls).toBe(0);
     expect(state.sessionReads).toBe(0);
   });
@@ -289,6 +383,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
           is_home: true,
         },
       ];
+
       for (const pathname of [
         "/Login",
         "/LOGIN",
@@ -303,10 +398,12 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
             headers: { host: HOST },
           }),
         );
+
         expect(res.status, pathname).toBe(404);
         expect(res.headers.get("cache-control"), pathname).toBe("no-store");
         expect(res.headers.get("set-cookie"), pathname).toBeNull();
       }
+
       expect(state.resolveCalls).toBe(0);
       expect(state.sessionReads).toBe(0);
     },
@@ -343,6 +440,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
               is_home: true,
             },
       ];
+
       for (const [method, pathname] of [
         ["GET", "/Login"],
         ["GET", "/login"],
@@ -356,19 +454,23 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
             headers: { host: HOST, cookie: "sb-example-auth-token=x" },
           }),
         );
+
         expect(res.status, `${method} ${pathname}`).toBe(404);
         expect(res.headers.get("cache-control"), pathname).toBe("no-store");
         expect(res.headers.get("set-cookie"), pathname).toBeNull();
       }
+
       expect(state.resolveCalls).toBe(0);
       expect(state.sessionReads).toBe(0);
       const lookedUp = releases === "true" ? "/about-us" : "/cookies";
+
       const page = await donorProxy(
         new NextRequest(`https://${HOST}${lookedUp}`, {
           method: "GET",
           headers: { host: HOST },
         }),
       );
+
       expect(state.resolveCalls, `${lookedUp} is admitted once`).toBe(1);
       expect(page.status).toBe(200);
       expect(page.headers.get("x-middleware-next")).toBe("1");
@@ -389,6 +491,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
 
   it("refuses a generation mismatch when verifying the response digest and supports key rotation via previousKey", async () => {
     const now = Date.now();
+
     const probeA = await signDomainProbe({
       host: HOST,
       target: "front",
@@ -396,6 +499,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       key: previousKey,
       now,
     });
+
     const probeB = await signDomainProbe({
       host: HOST,
       target: "front",
@@ -404,6 +508,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       nonce: probeA.nonce,
       now,
     });
+
     const verified = await verifyDomainProbe({
       host: HOST,
       target: "front",
@@ -411,11 +516,10 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       keys: { key, previousKey },
       now,
     });
-    expect(verified.ok).toBe(true);
-    if (verified.ok) {
-      expect(verified.digest).toBe(probeA.expectedDigest);
-      expect(verified.digest).not.toBe(probeB.expectedDigest);
-    }
+
+    assert.isTrue(verified.ok);
+    expect(verified.digest).toBe(probeA.expectedDigest);
+    expect(verified.digest).not.toBe(probeB.expectedDigest);
   });
 
   it("A4: refuses claimed and ready non-active custom hosts with 404 no-store before auth across all three proxies when CORE_SERVE_UNDER_PATHS is unset or 0, while the donor app alone answers the signed probe now that the admin probe is gone", async () => {
@@ -461,6 +565,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
                 headers: { host: HOST },
               }),
             );
+
             expect(
               res.status,
               `${String(mode)} ${stateLabel} ${appName} ${pathname}`,
@@ -475,9 +580,11 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
             ).toBeNull();
           }
         }
+
         expect(state.sessionReads, `${String(mode)} ${stateLabel}`).toBe(0);
 
         const now = Date.now();
+
         const frontSigned = await signDomainProbe({
           host: HOST,
           target: "front",
@@ -485,6 +592,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
           key,
           now,
         });
+
         const frontProbeRes = await donorProxy(
           new NextRequest(`https://${HOST}${DOMAIN_PROBE_PATH}`, {
             method: "GET",
@@ -494,6 +602,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
             },
           }),
         );
+
         expect(frontProbeRes.status).toBe(200);
         expect(frontProbeRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBe(
           frontSigned.expectedDigest,
@@ -508,6 +617,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
             },
           }),
         );
+
         expect(adminProbeRes.status).toBe(404);
         expect(
           adminProbeRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER),
@@ -515,12 +625,14 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       }
 
       state.resolveCalls = 0;
+
       const legacyLocal = await donorProxy(
         new NextRequest("http://localhost:3000/login", {
           method: "GET",
           headers: { host: "localhost:3000" },
         }),
       );
+
       expect(legacyLocal.status).not.toBe(404);
       expect(state.resolveCalls).toBe(0);
     }

@@ -1,4 +1,5 @@
 import { eveSharedContextWriteSchema } from "./schema";
+import { isPlainObject, isString } from "../value-guards";
 
 import type {
   EveSharedContextClaim,
@@ -6,6 +7,8 @@ import type {
   EveSharedContextRisk,
 } from "./types";
 import type { EveSpecialistId } from "../subagent-catalog/types";
+import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
 // The shared-context contract forbids "secrets, credentials, payment data,
 // donor/customer PII, private keys, one-time codes, sensitive tenant facts, raw
@@ -14,6 +17,7 @@ import type { EveSpecialistId } from "../subagent-catalog/types";
 // three categories need their own patterns; the rest are covered above them.
 const FORBIDDEN_KEY_PATTERN =
   /(?:authorization|cookie|credential|cvv|donor|customer|email|environment|otp|password|payment|private[_ -]?key|production[_ -]?(?:data|record|row)|raw[_ -]?(?:log|record|row)|secret|service[_ -]?role|ssn|tenant|token|unredacted)/iu;
+
 const FORBIDDEN_VALUE_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{12,}\b/u,
@@ -23,28 +27,46 @@ const FORBIDDEN_VALUE_PATTERNS = [
   /\b(?:otp|one[- ]time code)\b\s*[:=]?\s*\d{4,8}\b/iu,
 ] as const;
 
+export interface EvePreparedSharedContextClaim {
+  claim: EveSharedContextClaim;
+  conflict?: EveSharedContextConflict;
+}
+
 export class EveSharedContextValidationError extends Error {
+  readonly code: "forbidden_sensitive_content" | "invalid_context_write";
+
   constructor(
-    readonly code: "forbidden_sensitive_content" | "invalid_context_write",
+    code: "forbidden_sensitive_content" | "invalid_context_write",
     message: string,
   ) {
     super(message);
+    this.code = code;
+    this.name = "EveSharedContextValidationError";
   }
 }
 
-function containsForbiddenContent(value: unknown, key?: string): boolean {
-  if (key && FORBIDDEN_KEY_PATTERN.test(key)) return true;
-  if (typeof value === "string") {
+function containsForbiddenContent(
+  value: Json | undefined,
+  key?: string,
+): boolean {
+  if (key && FORBIDDEN_KEY_PATTERN.test(key)) {
+    return true;
+  }
+
+  if (isString(value)) {
     return FORBIDDEN_VALUE_PATTERNS.some((pattern) => pattern.test(value));
   }
+
   if (Array.isArray(value)) {
     return value.some((entry) => containsForbiddenContent(entry));
   }
-  if (value && typeof value === "object") {
+
+  if (isPlainObject(value)) {
     return Object.entries(value).some(([entryKey, entry]) =>
       containsForbiddenContent(entry, entryKey),
     );
   }
+
   return false;
 }
 
@@ -53,6 +75,7 @@ function highestRisk(
   right: EveSharedContextRisk,
 ): EveSharedContextRisk {
   const order: EveSharedContextRisk[] = ["low", "medium", "high", "protected"];
+
   return order.indexOf(left) >= order.indexOf(right) ? left : right;
 }
 
@@ -65,19 +88,19 @@ export function prepareEveSharedContextClaim(input: {
   tenantId: string;
   write: unknown;
   writerSubagentId: EveSpecialistId;
-}): {
-  claim: EveSharedContextClaim;
-  conflict?: EveSharedContextConflict;
-} {
+}): EvePreparedSharedContextClaim {
   const parsed = eveSharedContextWriteSchema.safeParse(input.write);
+
   if (!parsed.success) {
     throw new EveSharedContextValidationError(
       "invalid_context_write",
       "Shared context requires the complete versioned attribution schema.",
     );
   }
+
   const contentToValidate = { ...parsed.data, relatedClaimIds: [] };
-  if (containsForbiddenContent(contentToValidate)) {
+
+  if (containsForbiddenContent(toJson(contentToValidate))) {
     throw new EveSharedContextValidationError(
       "forbidden_sensitive_content",
       "Sensitive content is forbidden in shared run context.",
@@ -85,6 +108,7 @@ export function prepareEveSharedContextClaim(input: {
   }
 
   const now = (input.now ?? new Date()).toISOString();
+
   const claim: EveSharedContextClaim = {
     ...parsed.data,
     id: crypto.randomUUID(),
@@ -95,31 +119,37 @@ export function prepareEveSharedContextClaim(input: {
     writerSubagentId: input.writerSubagentId,
     createdAt: now,
   };
+
   const related = input.existingClaims.filter((candidate) =>
     claim.relatedClaimIds.includes(candidate.id),
   );
-  if (claim.relationship !== "independent") {
-    if (
-      related.length !== claim.relatedClaimIds.length ||
+
+  if (
+    claim.relationship !== "independent" &&
+    (related.length !== claim.relatedClaimIds.length ||
       related.some(
         (candidate) =>
           candidate.fieldPath !== claim.fieldPath ||
           candidate.rootSessionId !== claim.rootSessionId ||
           candidate.tenantId !== claim.tenantId,
-      )
-    ) {
-      throw new EveSharedContextValidationError(
-        "invalid_context_write",
-        "A relationship may reference only visible claims for the same field and run.",
-      );
-    }
+      ))
+  ) {
+    throw new EveSharedContextValidationError(
+      "invalid_context_write",
+      "A relationship may reference only visible claims for the same field and run.",
+    );
   }
-  if (claim.relationship !== "contradicts") return { claim };
 
-  const risk = related.reduce(
-    (current, candidate) => highestRisk(current, candidate.risk),
-    claim.risk,
-  );
+  if (claim.relationship !== "contradicts") {
+    return { claim };
+  }
+
+  let risk = claim.risk;
+
+  for (const candidate of related) {
+    risk = highestRisk(risk, candidate.risk);
+  }
+
   return {
     claim,
     conflict: {
@@ -135,7 +165,7 @@ export function prepareEveSharedContextClaim(input: {
 }
 
 export function hasBlockingEveSharedContextConflict(input: {
-  conflicts: Array<EveSharedContextConflict & { resolution?: { id: string } }>;
+  conflicts: (EveSharedContextConflict & { resolution?: { id: string } })[];
   fieldPaths: readonly string[];
 }): boolean {
   return input.conflicts.some(

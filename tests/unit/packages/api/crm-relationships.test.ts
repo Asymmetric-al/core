@@ -1,3 +1,10 @@
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+import type { JsonObject } from "../../../../packages/database/types/json";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { decodeCrmRelationshipCursor } from "../../../../packages/api/src/admin/crm/relationships/query";
@@ -5,8 +12,10 @@ import { listMissionControlCrmRelationships } from "../../../../packages/api/src
 import { ApiHttpError } from "../../../../packages/api/src/shared/api-http-error";
 
 import type { ActorContext } from "../../../../packages/api/src/crm/types";
-import type { CrmRelationshipDomain } from "../../../../packages/database/types/crm-relationships";
-
+import type {
+  CrmRelationshipDomain,
+  CrmRelationshipRow,
+} from "../../../../packages/database/types/crm-relationships";
 /**
  * AL-2678 (WP5 rest, r6; ruling WP5 part 2 Q11): the relationships list is
  * one answer of public.crm_relationships_page on the caller's token, which
@@ -17,6 +26,7 @@ import type { CrmRelationshipDomain } from "../../../../packages/database/types/
  * tests/unit/acceptance/issue-2678/crm-pages.realstack.acceptance.test.ts,
  * the routes' paging past 1,000 and the care gate in its PostgREST suite.
  */
+
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "33333333-3333-4333-8333-333333333333";
 
@@ -64,24 +74,63 @@ const REPORT = {
 };
 
 function pageClient(answer: { data: unknown; error: unknown }) {
-  const calls: [string, Record<string, unknown>][] = [];
+  const calls: [string, JsonObject][] = [];
+
+  const supabase = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (!pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error("The list reads no table directly");
+    }
+
+    calls.push([
+      pathname.slice("/rest/v1/rpc/".length),
+      await parsePostgrestJsonBody(init, jsonObjectSchema),
+    ]);
+
+    return answer.error === null
+      ? Response.json(answer.data)
+      : Response.json(answer.error, { status: 400 });
+  });
+
+  return { calls, supabase };
+}
+
+function relationshipRow(
+  overrides: Partial<CrmRelationshipRow> = {},
+): CrmRelationshipRow {
   return {
-    calls,
-    supabase: {
-      rpc: async (fn: string, args: Record<string, unknown>) => {
-        calls.push([fn, args]);
-        return answer;
-      },
-      from: () => {
-        throw new Error("The list reads no table directly");
-      },
-    } as never,
+    authorityLabel: "Asym CRM",
+    authorityScope: "crm_relationship",
+    commitmentAmountCents: null,
+    commitmentCurrency: null,
+    commitmentFrequency: null,
+    createdAt: "2026-11-26T00:00:00.000Z",
+    dedupeKey: "person:jordan-lee",
+    displayName: "Jordan Lee",
+    domain: "people",
+    donorId: "d-1",
+    id: "person:d-1",
+    lastActivityAt: "2026-11-26T00:00:00.000Z",
+    location: null,
+    memberCount: null,
+    primaryContactName: null,
+    recordId: "d-1",
+    recordKind: "person",
+    relationshipKind: "person",
+    secondaryLabel: null,
+    sourceSystem: "Asym CRM",
+    status: "active",
+    tenantId: TENANT_A,
+    updatedAt: "2026-11-26T00:00:00.000Z",
+    ...overrides,
   };
 }
 
 describe("CRM relationships through crm_relationships_page", () => {
   it("passes the actor's tenant, the search, the domains, the sort and the page, and returns the page, its total and the report with the source notes", async () => {
-    const row = { id: "person:d-1", displayName: "Jordan Lee" };
+    const row = relationshipRow();
+
     const { calls, supabase } = pageClient({
       data: { totalCount: 2, rows: [row], report: REPORT },
       error: null,
@@ -135,7 +184,7 @@ describe("CRM relationships through crm_relationships_page", () => {
 
   it("ends the list at the filtered total", async () => {
     const { supabase } = pageClient({
-      data: { totalCount: 1, rows: [{ id: "person:d-1" }], report: REPORT },
+      data: { totalCount: 1, rows: [relationshipRow()], report: REPORT },
       error: null,
     });
 
@@ -166,7 +215,11 @@ describe("CRM relationships through crm_relationships_page", () => {
     for (const answer of [
       { data: null, error: { message: "denied" } },
       { data: { totalCount: "x", rows: null }, error: null },
-    ])
+      {
+        data: { totalCount: 1, rows: [{ id: "person:d-1" }], report: REPORT },
+        error: null,
+      },
+    ]) {
       await expect(
         listMissionControlCrmRelationships({
           actor: actor(),
@@ -174,5 +227,6 @@ describe("CRM relationships through crm_relationships_page", () => {
           params,
         }),
       ).rejects.toMatchObject({ status: 500 });
+    }
   });
 });

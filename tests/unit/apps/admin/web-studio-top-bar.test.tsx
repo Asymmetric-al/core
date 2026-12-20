@@ -8,27 +8,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
+import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
-const session = vi.hoisted(() => ({ signOut: vi.fn() }));
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: session.signOut,
-}));
-
-const organization = vi.hoisted(() => ({
-  current: null as null | {
-    name: string;
-    canSwitch: boolean;
-    missionControlHref: string;
-  },
-}));
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document",
-  () => ({ useWebStudioOrganization: () => organization.current }),
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The account menu reads Payload user and route configuration outside its admin provider while Core handles the actual sign-out.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -36,6 +21,11 @@ vi.mock(
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
     useAuth: () => ({ user: { email: "editor@example.org" } }),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
     useConfig: () => ({
       config: {
         admin: { routes: { account: "/account", logout: "/logout" } },
@@ -44,30 +34,30 @@ vi.mock(
     }),
   }),
 );
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props} />
-  ),
-}));
 
 afterEach(() => {
   cleanup();
-  session.signOut.mockReset();
+
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 
 // The bar renders each width's form; CSS shows one per breakpoint.
 function byClass(container: HTMLElement, selector: string) {
   const element = container.querySelector(selector);
+
   if (!(element instanceof HTMLElement)) {
-    throw new Error(`${selector} missing`);
+    throw new TypeError(`${selector} missing`);
   }
+
   return element;
 }
 
-it("gives phones a back link to the section instead of a back row on the page", () => {
+test("gives phones a back link to the section instead of a back row on the page", () => {
   const { container } = render(
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
+
   const back = byClass(container, "header a.sm\\:hidden");
   expect(back.textContent).toBe("Pages");
   // The document's own heading names it; the phone back link does not
@@ -75,11 +65,12 @@ it("gives phones a back link to the section instead of a back row on the page", 
   expect(back.getAttribute("href")).toBe("/web-studio/collections/pages");
 });
 
-it("gives small tablets a linked section crumb before the current page", () => {
+test("gives small tablets a linked section crumb before the current page", () => {
   const { container } = render(
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
-  const crumb = byClass(container, "header .sm\\:block.md\\:hidden");
+
+  const crumb = byClass(container, "header .sm\\:block.lg\\:hidden");
   const link = crumb.querySelector("a");
   expect(link?.textContent).toBe("Pages");
   expect(link?.getAttribute("href")).toBe("/web-studio/collections/pages");
@@ -88,9 +79,9 @@ it("gives small tablets a linked section crumb before the current page", () => {
   );
 });
 
-it("keeps a section's own page name alone on phones", () => {
+test("keeps a section's own page name alone on phones", () => {
   const { container } = render(<StudioTopBar sectionLabel="Pages" />);
-  const phone = byClass(container, "header .md\\:hidden");
+  const phone = byClass(container, "header .lg\\:hidden");
   expect(phone.querySelector("a")).toBeNull();
   expect(phone.textContent).toBe("Pages");
   expect(container.querySelector("header a.sm\\:hidden")).toBeNull();
@@ -100,13 +91,32 @@ it("keeps a section's own page name alone on phones", () => {
 // Council on the joined release, JC3: a person in two organizations must
 // see which one Web Studio works in without opening the account menu, and
 // the way back leads to that organization's home in Mission Control.
-it("names the organization Web Studio works in in the bar itself, and leads back to its home in Mission Control", () => {
-  organization.current = {
+test("names the organization Web Studio works in in the bar itself, and leads back to its home in Mission Control", () => {
+  const organization = {
     name: "Bravo Mission",
     canSwitch: true,
     missionControlHref: "/00000000-0000-0000-0000-000000000002",
   };
-  render(<StudioTopBar sectionLabel="Pages" />);
+
+  const scope = {
+    userId: "00000000-0000-4000-8000-0000000000c1",
+    tenantId: "00000000-0000-0000-0000-000000000002",
+    assignmentId: "00000000-0000-4000-8000-0000000000b1",
+    addressPrefix: "",
+  };
+
+  const request = vi
+    .fn<typeof fetch>()
+    .mockRejectedValue(new Error("Unexpected Web Studio request"));
+
+  vi.stubGlobal("fetch", request);
+  window.history.replaceState(null, "", "/web-studio/collections/pages");
+  render(
+    <WebStudioDocument organization={organization} scope={scope}>
+      <StudioTopBar sectionLabel="Pages" />
+    </WebStudioDocument>,
+  );
+  expect(request).not.toHaveBeenCalled();
   const bar = screen.getByRole("banner");
   // The account menu is closed: its content is not in the page.
   expect(screen.queryByRole("menu")).toBeNull();
@@ -124,16 +134,38 @@ it("names the organization Web Studio works in in the bar itself, and leads back
 // ruling on the joined release). Web Studio's "Log out" is Mission
 // Control's own sign-out: the server ends the session, and the login page
 // loads as a new document.
-it("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
-  organization.current = null;
+test("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
   render(<StudioTopBar sectionLabel="Pages" />);
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
   const logOut = await screen.findByRole("menuitem", { name: "Log out" });
   expect(logOut.getAttribute("href")).toBeNull();
   expect(logOut.closest("a")).toBeNull();
+  const assign = vi.fn();
+  vi.stubGlobal("location", {
+    protocol: document.location.protocol,
+    host: document.location.host,
+    origin: document.location.origin,
+    href: document.location.href,
+    pathname: document.location.pathname,
+    assign,
+  });
+
+  const request = vi.fn(async (path: string, init: RequestInit) => {
+    if (path !== "/api/auth/signout" || init.method !== "POST") {
+      throw new Error(`Unexpected sign-out request ${path}`);
+    }
+
+    return Response.json({ ok: true });
+  });
+
+  vi.stubGlobal("fetch", request);
   fireEvent.click(logOut);
-  await waitFor(() => expect(session.signOut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith("/login"));
   // Its default: the server's sign-out first, then the login page as a
   // document.
-  expect(session.signOut).toHaveBeenCalledWith();
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "/api/auth/signout",
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(request).toHaveBeenCalledBefore(assign);
 });

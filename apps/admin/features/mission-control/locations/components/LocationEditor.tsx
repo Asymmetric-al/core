@@ -48,9 +48,9 @@ const locationSchema = z.object({
   id: z.string().optional(),
   title: z.string().min(1, "Title is required"),
   summary: z.string().optional(),
-  type: z.enum(["missionary", "project", "custom", "partner"]),
+  type: z.string().pipe(z.enum(["missionary", "project", "custom", "partner"])),
   linked_id: z.string().nullable().optional(),
-  status: z.enum(["draft", "published"]),
+  status: z.string().pipe(z.enum(["draft", "published"])),
   // Empty until typed or placed on the map, so a new location never
   // silently lands at 0, 0.
   lat: z
@@ -67,7 +67,7 @@ const locationSchema = z.object({
     .refine((value) => value !== undefined, "Enter a longitude."),
 });
 
-type LocationFormValues = z.infer<typeof locationSchema>;
+type LocationFormValues = z.input<typeof locationSchema>;
 
 function toLocationFormValues(
   location: Partial<Location> | null,
@@ -84,50 +84,296 @@ function toLocationFormValues(
   };
 }
 
-function toFieldErrors(errors: unknown[], showErrors: boolean) {
+type FieldIssue = { readonly message: string };
+
+function toFieldErrors(
+  issues: readonly (FieldIssue | undefined)[],
+  showErrors: boolean,
+) {
   if (!showErrors) {
     return [];
   }
 
-  return errors.flatMap((error) => {
-    if (!error) {
-      return [];
-    }
-
-    if (typeof error === "string") {
-      return [{ message: error }];
-    }
-
-    if (typeof error === "object" && "message" in error) {
-      const message = error.message;
-      if (typeof message === "string" && message.length > 0) {
-        return [{ message }];
-      }
-    }
-
-    return [{ message: String(error) }];
-  });
+  return issues.flatMap((issue) => (issue ? [{ message: issue.message }] : []));
 }
 
-interface LocationEditorProps {
+export interface LocationEditorProps {
   location: Partial<Location> | null;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete?: (id: string) => void;
 }
 
-export function LocationEditor({
+function SaveLocationButton({
+  children,
+  formRef,
+  pending,
+}: {
+  children: ReactNode;
+  formRef: RefObject<HTMLFormElement | null>;
+  pending: boolean;
+}) {
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const parkedRef = useRef(false);
+  // A disabled submit button drops focus to the page, so focus waits on the
+  // busy form until Save is usable again. Only focus parked here goes back:
+  // Safari also focuses the form when a button in it is clicked.
+  useLayoutEffect(() => {
+    if (pending) {
+      if (document.activeElement === saveRef.current) {
+        formRef.current?.focus({ preventScroll: true });
+        parkedRef.current = true;
+      }
+
+      return;
+    }
+
+    if (parkedRef.current && document.activeElement === formRef.current) {
+      saveRef.current?.focus();
+    }
+
+    parkedRef.current = false;
+  }, [formRef, pending]);
+  // The form renders outside this subscription, so its busy state is set here.
+  useLayoutEffect(() => {
+    formRef.current?.setAttribute("aria-busy", String(pending));
+  }, [formRef, pending]);
+
+  return (
+    <Button
+      ref={saveRef}
+      focusableWhenDisabled={pending}
+      disabled={pending}
+      type="submit"
+    >
+      {pending && <Loader2 aria-hidden="true" className="animate-spin" />}
+      {children}
+    </Button>
+  );
+}
+
+function LocationTypeField({
+  form,
+}: {
+  form: ReturnType<typeof useLocationEditorForm>;
+}) {
+  return (
+    <form.Field name="type">
+      {(field) => {
+        const showErrors =
+          field.state.meta.isTouched || form.state.submissionAttempts > 0;
+
+        const errors = toFieldErrors(field.state.meta.errors, showErrors);
+
+        return (
+          <FieldPrimitive.Root
+            name={field.name}
+            dirty={field.state.meta.isDirty}
+            touched={field.state.meta.isTouched}
+            invalid={errors.length > 0}
+            render={<Field data-invalid={errors.length > 0} />}
+          >
+            <FieldPrimitive.Label nativeLabel={false} render={<FieldTitle />}>
+              Marker type
+            </FieldPrimitive.Label>
+            <FieldContent>
+              <Select<LocationFormValues["type"]>
+                items={LOCATION_TYPE_OPTIONS}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    field.handleBlur();
+                  }
+                }}
+                onValueChange={(value) => {
+                  if (value !== null && value !== field.state.value) {
+                    field.handleChange(value);
+                    form.setFieldValue("linked_id", null);
+                  }
+                }}
+                value={field.state.value}
+              >
+                <SelectTrigger aria-label="Marker type">
+                  <SelectValue placeholder="Select type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {LOCATION_TYPE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldPrimitive.Error
+                match={errors.length > 0}
+                render={<FieldError errors={errors} />}
+              />
+            </FieldContent>
+          </FieldPrimitive.Root>
+        );
+      }}
+    </form.Field>
+  );
+}
+
+function LocationLinkedEntityField({
+  form,
+  linkedEntities,
+}: {
+  form: ReturnType<typeof useLocationEditorForm>;
+  linkedEntities: ReturnType<typeof useLinkedEntities>["data"];
+}) {
+  return (
+    <form.Subscribe selector={(state) => state.values.type}>
+      {(selectedType) => {
+        if (selectedType === "project") {
+          return (
+            <Alert role="note" variant="info">
+              <Info aria-hidden="true" />
+              <AlertTitle>Project links aren’t available yet</AlertTitle>
+              <AlertDescription>
+                Project markers can’t be linked to a project record. Describe
+                the project in the summary instead.
+              </AlertDescription>
+            </Alert>
+          );
+        }
+
+        if (selectedType === "missionary") {
+          return (
+            <form.Field name="linked_id">
+              {(field) => {
+                const showErrors =
+                  field.state.meta.isTouched ||
+                  form.state.submissionAttempts > 0;
+
+                const errors = toFieldErrors(
+                  field.state.meta.errors,
+                  showErrors,
+                );
+
+                return (
+                  <FieldPrimitive.Root
+                    name={field.name}
+                    dirty={field.state.meta.isDirty}
+                    touched={field.state.meta.isTouched}
+                    invalid={errors.length > 0}
+                    render={<Field data-invalid={errors.length > 0} />}
+                  >
+                    <FieldPrimitive.Label
+                      nativeLabel={false}
+                      render={<FieldTitle />}
+                    >
+                      Link to missionary
+                    </FieldPrimitive.Label>
+                    <FieldContent>
+                      <SearchableSelect
+                        items={(linkedEntities?.missionaries ?? []).map(
+                          (missionary) => ({
+                            value: missionary.id,
+                            label:
+                              missionary.full_name?.trim() || missionary.id,
+                          }),
+                        )}
+                        onOpenChange={(open) => {
+                          if (!open) {
+                            field.handleBlur();
+                          }
+                        }}
+                        onValueChange={(value) => {
+                          if (value === null) {
+                            return;
+                          }
+
+                          field.handleChange(value);
+                        }}
+                        value={field.state.value ?? null}
+                        aria-label="Link to missionary"
+                        placeholder="Select a missionary"
+                      />
+                      <FieldPrimitive.Error
+                        match={errors.length > 0}
+                        render={<FieldError errors={errors} />}
+                      />
+                    </FieldContent>
+                  </FieldPrimitive.Root>
+                );
+              }}
+            </form.Field>
+          );
+        }
+
+        return null;
+      }}
+    </form.Subscribe>
+  );
+}
+
+function useLocationEditorForm(
+  location: LocationEditorProps["location"],
+  upsertLocation: SaveLocation,
+  onOpenChange: LocationEditorProps["onOpenChange"],
+  setSubmitError: (message: string | null) => void,
+) {
+  const form = useAsymForm({
+    defaultValues: toLocationFormValues(location),
+    validators: {
+      onChange: locationSchema,
+    },
+    onSubmit: async ({ value }) => {
+      const { lat, lng } = value;
+
+      if (lat === undefined || lng === undefined) {
+        return;
+      }
+
+      setSubmitError(null);
+
+      try {
+        const fields = locationSchema.parse(value);
+
+        await upsertLocation({
+          ...fields,
+          lat,
+          lng,
+          linked_id: ["missionary", "project"].includes(value.type)
+            ? (value.linked_id ?? null)
+            : null,
+        });
+        toast.success("Location saved");
+        onOpenChange(false);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Could not save this location. Try again.";
+
+        setSubmitError(message);
+        toast.error(message);
+      }
+    },
+  });
+
+  return form;
+}
+
+type SaveLocation = ReturnType<typeof useUpsertLocation>["mutateAsync"];
+
+export function LocationForm({
   location,
   isOpen,
   onOpenChange,
   onDelete,
-}: LocationEditorProps) {
+  upsertLocation,
+  isSaving,
+  linkedEntities,
+}: LocationEditorProps & {
+  upsertLocation: SaveLocation;
+  isSaving: boolean;
+  linkedEntities: ReturnType<typeof useLinkedEntities>["data"];
+}) {
   const publishedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const { mutateAsync: upsertLocation, isPending: isSaving } =
-    useUpsertLocation();
-  const { data: linkedEntities } = useLinkedEntities();
 
   const form = useLocationEditorForm(
     location,
@@ -138,11 +384,13 @@ export function LocationEditor({
 
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-md">
+      <SheetContent className="w-full max-w-md sm:max-w-md">
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <SheetHeader className="mb-6">
+          <SheetHeader>
             <SheetTitle>
-              {location?.id ? "Edit location" : "Add location"}
+              <span className="block pr-11">
+                {location?.id ? "Edit location" : "Add location"}
+              </span>
             </SheetTitle>
             <SheetDescription>
               {location?.id
@@ -164,14 +412,14 @@ export function LocationEditor({
             onSubmit={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              form.handleSubmit();
+              form.handleSubmit().catch(globalThis.reportError);
             }}
           >
             <form.AppField name="title">
               {(field) => (
                 <field.TextField
                   label="Title"
-                  placeholder="For example: Amazon Medical Center"
+                  placeholder="Amazon Medical Center"
                 />
               )}
             </form.AppField>
@@ -289,223 +537,16 @@ export function LocationEditor({
   );
 }
 
-function SaveLocationButton({
-  children,
-  formRef,
-  pending,
-}: {
-  children: ReactNode;
-  formRef: RefObject<HTMLFormElement | null>;
-  pending: boolean;
-}) {
-  const saveRef = useRef<HTMLButtonElement>(null);
-  const parkedRef = useRef(false);
-  // A disabled submit button drops focus to the page, so focus waits on the
-  // busy form until Save is usable again. Only focus parked here goes back:
-  // Safari also focuses the form when a button in it is clicked.
-  useLayoutEffect(() => {
-    if (pending) {
-      if (document.activeElement === saveRef.current) {
-        formRef.current?.focus({ preventScroll: true });
-        parkedRef.current = true;
-      }
-      return;
-    }
-    if (parkedRef.current && document.activeElement === formRef.current)
-      saveRef.current?.focus();
-    parkedRef.current = false;
-  }, [formRef, pending]);
-  // The form renders outside this subscription, so its busy state is set here.
-  useLayoutEffect(() => {
-    formRef.current?.setAttribute("aria-busy", String(pending));
-  }, [formRef, pending]);
+export function LocationEditor(props: LocationEditorProps) {
+  const { mutateAsync, isPending } = useUpsertLocation();
+  const { data } = useLinkedEntities();
 
   return (
-    <Button
-      ref={saveRef}
-      focusableWhenDisabled={pending}
-      disabled={pending}
-      type="submit"
-    >
-      {pending && <Loader2 aria-hidden="true" className="animate-spin" />}
-      {children}
-    </Button>
+    <LocationForm
+      {...props}
+      upsertLocation={mutateAsync}
+      isSaving={isPending}
+      linkedEntities={data}
+    />
   );
-}
-
-function LocationTypeField({
-  form,
-}: {
-  form: ReturnType<typeof useLocationEditorForm>;
-}) {
-  return (
-    <form.Field name="type">
-      {(field) => {
-        const showErrors =
-          field.state.meta.isTouched || form.state.submissionAttempts > 0;
-        const errors = toFieldErrors(field.state.meta.errors, showErrors);
-
-        return (
-          <FieldPrimitive.Root
-            name={field.name}
-            dirty={field.state.meta.isDirty}
-            touched={field.state.meta.isTouched}
-            invalid={errors.length > 0}
-            render={<Field data-invalid={errors.length > 0} />}
-          >
-            <FieldPrimitive.Label nativeLabel={false} render={<FieldTitle />}>
-              Marker type
-            </FieldPrimitive.Label>
-            <FieldContent>
-              <Select<LocationFormValues["type"]>
-                items={LOCATION_TYPE_OPTIONS}
-                onOpenChange={(open) => {
-                  if (!open) {
-                    field.handleBlur();
-                  }
-                }}
-                onValueChange={(value) => {
-                  if (value !== null && value !== field.state.value) {
-                    field.handleChange(value);
-                    form.setFieldValue("linked_id", null);
-                  }
-                }}
-                value={field.state.value}
-              >
-                <SelectTrigger aria-label="Marker type">
-                  <SelectValue placeholder="Select type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {LOCATION_TYPE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldPrimitive.Error
-                match={errors.length > 0}
-                render={<FieldError errors={errors} />}
-              />
-            </FieldContent>
-          </FieldPrimitive.Root>
-        );
-      }}
-    </form.Field>
-  );
-}
-
-function LocationLinkedEntityField({
-  form,
-  linkedEntities,
-}: {
-  form: ReturnType<typeof useLocationEditorForm>;
-  linkedEntities: ReturnType<typeof useLinkedEntities>["data"];
-}) {
-  return (
-    <form.Subscribe selector={(state) => state.values.type}>
-      {(selectedType) =>
-        selectedType === "project" ? (
-          <Alert role="note" variant="info">
-            <Info aria-hidden="true" />
-            <AlertTitle>Project links aren’t available yet</AlertTitle>
-            <AlertDescription>
-              Project markers can’t be linked to a project record. Describe the
-              project in the summary instead.
-            </AlertDescription>
-          </Alert>
-        ) : selectedType === "missionary" ? (
-          <form.Field name="linked_id">
-            {(field) => {
-              const showErrors =
-                field.state.meta.isTouched || form.state.submissionAttempts > 0;
-              const errors = toFieldErrors(field.state.meta.errors, showErrors);
-
-              return (
-                <FieldPrimitive.Root
-                  name={field.name}
-                  dirty={field.state.meta.isDirty}
-                  touched={field.state.meta.isTouched}
-                  invalid={errors.length > 0}
-                  render={<Field data-invalid={errors.length > 0} />}
-                >
-                  <FieldPrimitive.Label
-                    nativeLabel={false}
-                    render={<FieldTitle />}
-                  >
-                    Link to missionary
-                  </FieldPrimitive.Label>
-                  <FieldContent>
-                    <SearchableSelect
-                      items={(linkedEntities?.missionaries ?? []).map(
-                        (missionary) => ({
-                          value: missionary.id,
-                          label: missionary.full_name?.trim() || missionary.id,
-                        }),
-                      )}
-                      onOpenChange={(open) => {
-                        if (!open) {
-                          field.handleBlur();
-                        }
-                      }}
-                      onValueChange={(value) => {
-                        if (value === null) return;
-                        field.handleChange(value);
-                      }}
-                      value={field.state.value ?? null}
-                      aria-label="Link to missionary"
-                      placeholder="Select a missionary"
-                    />
-                    <FieldPrimitive.Error
-                      match={errors.length > 0}
-                      render={<FieldError errors={errors} />}
-                    />
-                  </FieldContent>
-                </FieldPrimitive.Root>
-              );
-            }}
-          </form.Field>
-        ) : null
-      }
-    </form.Subscribe>
-  );
-}
-
-function useLocationEditorForm(
-  location: LocationEditorProps["location"],
-  upsertLocation: ReturnType<typeof useUpsertLocation>["mutateAsync"],
-  onOpenChange: LocationEditorProps["onOpenChange"],
-  setSubmitError: (message: string | null) => void,
-) {
-  const form = useAsymForm({
-    defaultValues: toLocationFormValues(location),
-    validators: {
-      onChange: locationSchema,
-    },
-    onSubmit: async ({ value }) => {
-      const { lat, lng } = value;
-      if (lat === undefined || lng === undefined) return;
-      setSubmitError(null);
-      try {
-        await upsertLocation({
-          ...value,
-          lat,
-          lng,
-          linked_id: ["missionary", "project"].includes(value.type)
-            ? (value.linked_id ?? null)
-            : null,
-        });
-        toast.success("Location saved");
-        onOpenChange(false);
-      } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Could not save this location. Try again.";
-        setSubmitError(message);
-        toast.error(message);
-      }
-    },
-  });
-  return form;
 }

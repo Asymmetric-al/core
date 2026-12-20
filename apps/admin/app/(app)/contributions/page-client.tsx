@@ -40,8 +40,10 @@ import {
 } from "./fund-filter";
 import { ContributionsMainBody } from "./main-body";
 import { ParkedProviderWorkPanel } from "./needs-attention-panel";
+import { RecurringCommitmentsPanel } from "./recurring-commitments-panel";
 import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
+import { runDetached } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
@@ -53,6 +55,7 @@ const USE_MOCK_CONTRIBUTIONS_UI =
 /** For a failure whose cause is unknown (a 500, a failed query). */
 const LOAD_ERROR_NEXT_STEP =
   "Something went wrong while loading. Retry, or try again in a few minutes.";
+
 /** Only when the request never reached the server. */
 const NETWORK_ERROR_NEXT_STEP = "Check your connection, then retry.";
 
@@ -63,13 +66,18 @@ const NETWORK_ERROR_NEXT_STEP = "Check your connection, then retry.";
  */
 const GENERIC_LOAD_ERROR =
   /^(could ?n[o']t|failed to|unable to) load (the )?contributions\.?$/i;
+
 /** Messages browsers use when a request never reached the server. */
 const NETWORK_FAILURE =
   /^(failed to fetch|load failed|network ?error( when attempting to fetch resource)?|network request failed)\.?$/i;
 
 function describeLoadError(message: string | null): string {
   const trimmed = message?.trim() ?? "";
-  if (NETWORK_FAILURE.test(trimmed)) return NETWORK_ERROR_NEXT_STEP;
+
+  if (NETWORK_FAILURE.test(trimmed)) {
+    return NETWORK_ERROR_NEXT_STEP;
+  }
+
   return trimmed && !GENERIC_LOAD_ERROR.test(trimmed)
     ? trimmed
     : LOAD_ERROR_NEXT_STEP;
@@ -111,51 +119,76 @@ function ContributionsLoadError({
   );
 }
 
-export default function ContributionsPage({
-  canUseProviderActions = false,
-  canChooseOrganizationFunds = false,
-}: {
+type ContributionAccess = {
   canUseProviderActions?: boolean;
   canChooseOrganizationFunds?: boolean;
+};
+
+export function ContributionsWorkspace({
+  canUseProviderActions = false,
+  canChooseOrganizationFunds = false,
+  contributionsQuery,
+  needsAttentionQuery,
+  MainBody = ContributionsMainBody,
+  Overlay = ContributionDetailOverlay,
+}: ContributionAccess & {
+  contributionsQuery: ReturnType<typeof useAdminContributions>;
+  needsAttentionQuery: Pick<
+    ReturnType<typeof useMissionControlNeedsAttention>,
+    "data" | "isError" | "refetch"
+  >;
+  MainBody?: React.ComponentType<
+    React.ComponentProps<typeof ContributionsMainBody>
+  >;
+  Overlay?: React.ComponentType<
+    React.ComponentProps<typeof ContributionDetailOverlay>
+  >;
 }) {
-  const contributionsQuery = useAdminContributions();
-  const needsAttentionQuery = useMissionControlNeedsAttention();
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const fundScope = useContributionFundScope(searchParams);
   const giftParam = searchParams.get("gift");
   // Home links to one needs-attention kind with ?attention=<group key>.
   const attentionKeys = searchParams.getAll("attention").filter(Boolean);
-  const fundScope = useContributionFundScope(searchParams);
+
   const selectedGiftParam = isContributionGiftParam(giftParam)
     ? giftParam
     : null;
-  const hasInvalidGiftParam = giftParam != null && selectedGiftParam == null;
+
+  const hasInvalidGiftParam = giftParam !== null && selectedGiftParam === null;
+
   const [giftSelection, setGiftSelection] = useState({
     giftParam,
     donationId: selectedGiftParam,
   });
+
   if (giftSelection.giftParam !== giftParam) {
     setGiftSelection({ giftParam, donationId: selectedGiftParam });
   }
+
   const selectedDonationId =
     giftSelection.giftParam === giftParam
       ? giftSelection.donationId
       : selectedGiftParam;
+
   const { markFreshness, showFreshness } = useContributionFreshness();
   const openerElementRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (selectedDonationId || !openerElementRef.current) {
-      return;
+    let cleanup: (() => void) | undefined;
+
+    if (!selectedDonationId && openerElementRef.current) {
+      // Wait for the sheet to close before returning focus, so its
+      // focus-trap cleanup cannot clobber the opener (ADR-CD-023).
+      const opener = openerElementRef.current;
+      openerElementRef.current = null;
+      const timeout = window.setTimeout(() => opener.focus(), 0);
+      cleanup = () => window.clearTimeout(timeout);
     }
-    // Wait for the sheet to close before returning focus, so its
-    // focus-trap cleanup cannot clobber the opener (ADR-CD-023).
-    const opener = openerElementRef.current;
-    openerElementRef.current = null;
-    const timeout = window.setTimeout(() => opener.focus(), 0);
-    return () => window.clearTimeout(timeout);
+
+    return cleanup;
   }, [selectedDonationId]);
 
   /**
@@ -164,7 +197,7 @@ export default function ContributionsPage({
    * indicator single-row actions use.
    */
   const handleBulkReceiptSuccess = useCallback(() => {
-    void invalidateContributionOperationQueries(queryClient);
+    runDetached(invalidateContributionOperationQueries(queryClient));
     markFreshness();
   }, [markFreshness, queryClient]);
 
@@ -229,31 +262,41 @@ export default function ContributionsPage({
 
   const isError = contributionsQuery.isError;
   const isPagePending = contributionsQuery.isPending || fundScope.isLoading;
+
+  let rawContributionRows: Contribution[] = [];
+
+  if (!isError) {
+    rawContributionRows = USE_MOCK_CONTRIBUTIONS_UI
+      ? mockContributions
+      : (contributionsQuery.data ?? []);
+  }
+
   const contributionRows = scopeContributionsToFund(
-    isError
-      ? []
-      : USE_MOCK_CONTRIBUTIONS_UI
-        ? mockContributions
-        : (contributionsQuery.data ?? []),
+    rawContributionRows,
     fundScope,
   );
+
   // The server leaves retired kinds (CRM posting) out of Needs Attention;
   // their old failures stay on each gift as history only.
   const needsAttentionGroups = isError
     ? []
     : (needsAttentionQuery.data?.groups ?? []);
+
   // Read on its own: a failed check must not pass for "nothing needs
   // attention". A failed gifts load already replaces the whole workspace.
   const needsAttentionFailed = !isError && needsAttentionQuery.isError;
 
-  const errorMessage =
-    contributionsQuery.error instanceof Error
-      ? contributionsQuery.error.message
-      : contributionsQuery.error != null
-        ? String(contributionsQuery.error)
-        : null;
+  let errorMessage: string | null = null;
+
+  if (contributionsQuery.error instanceof Error) {
+    errorMessage = contributionsQuery.error.message;
+  } else if (contributionsQuery.error !== null) {
+    errorMessage = String(contributionsQuery.error);
+  }
+
   const isLoadingOlder =
-    !USE_MOCK_CONTRIBUTIONS_UI && Boolean(contributionsQuery.isLoadingOlder);
+    !USE_MOCK_CONTRIBUTIONS_UI && contributionsQuery.isLoadingOlder;
+
   // A failed older page (or refresh) keeps the gifts on screen; only a
   // failed first load replaces the workspace with the error above.
   const loadIssue = USE_MOCK_CONTRIBUTIONS_UI
@@ -268,10 +311,13 @@ export default function ContributionsPage({
     >
       <div data-testid="mc-contributions-live" className="flex flex-col gap-6">
         {canUseProviderActions && <ParkedProviderWorkPanel />}
+        {USE_MOCK_CONTRIBUTIONS_UI ? null : <RecurringCommitmentsPanel />}
         {isError ? (
           <ContributionsLoadError
             message={errorMessage}
-            onRetry={() => void contributionsQuery.refetch()}
+            onRetry={() => {
+              runDetached(contributionsQuery.refetch());
+            }}
           />
         ) : (
           <ContributionsFundFilterBar
@@ -287,10 +333,10 @@ export default function ContributionsPage({
             loading={isPagePending}
             fallback={<ContributionsBoneyardFallback />}
             fixture={
-              <ContributionsMainBody
+              <MainBody
                 data={boneyardContributionsFixture}
                 isLoading={false}
-                onSelectContribution={() => {}}
+                onSelectContribution={handleSelectContribution}
                 needsAttentionGroups={[]}
               />
             }
@@ -299,16 +345,20 @@ export default function ContributionsPage({
               excludeTags: ["footer"],
             }}
           >
-            <ContributionsMainBody
+            <MainBody
               data={contributionRows}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}
               loadIssue={loadIssue}
               needsAttentionGroups={needsAttentionGroups}
               needsAttentionFailed={needsAttentionFailed}
-              onRetryNeedsAttention={() => void needsAttentionQuery.refetch()}
+              onRetryNeedsAttention={() => {
+                runDetached(needsAttentionQuery.refetch());
+              }}
               showFreshness={showFreshness}
-              onRefresh={() => void contributionsQuery.refetch()}
+              onRefresh={() => {
+                runDetached(contributionsQuery.refetch());
+              }}
               onSelectContribution={handleSelectContribution}
               onOpenContributionById={openGift}
               onBulkReceiptSuccess={handleBulkReceiptSuccess}
@@ -317,7 +367,7 @@ export default function ContributionsPage({
           </BoneyardSkeleton>
         )}
 
-        <ContributionDetailOverlay
+        <Overlay
           donationId={selectedDonationId}
           sourceSurface="contribution_hub"
           onClose={closeGift}
@@ -326,4 +376,27 @@ export default function ContributionsPage({
       </div>
     </PageShell>
   );
+}
+
+type ContributionPageProps = ContributionAccess &
+  Pick<
+    React.ComponentProps<typeof ContributionsWorkspace>,
+    "MainBody" | "Overlay"
+  >;
+
+export function ContributionsPageContent(props: ContributionPageProps) {
+  const contributionsQuery = useAdminContributions();
+  const needsAttentionQuery = useMissionControlNeedsAttention();
+
+  return (
+    <ContributionsWorkspace
+      {...props}
+      contributionsQuery={contributionsQuery}
+      needsAttentionQuery={needsAttentionQuery}
+    />
+  );
+}
+
+export default function ContributionsPage(props: ContributionAccess) {
+  return <ContributionsPageContent {...props} />;
 }

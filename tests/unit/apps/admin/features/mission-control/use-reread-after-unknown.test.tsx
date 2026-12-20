@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   IncompleteWriteError,
@@ -25,17 +25,21 @@ const UNKNOWN = new UnknownOutcomeError("The change may have been made.");
 type Read = { isSuccess: boolean; data?: unknown };
 
 function reads() {
-  const answers: Array<(read: Read) => void> = [];
+  const answers: ((read: Read) => void)[] = [];
+
   const refetch = vi.fn(
     () =>
       new Promise<Read>((resolve) => {
         answers.push(resolve);
       }),
   );
+
   return {
     refetch,
     async answer(index: number, isSuccess: boolean, data?: unknown) {
-      await act(async () => answers[index]!({ isSuccess, data }));
+      const answer = answers[index];
+      assert.isDefined(answer);
+      await act(async () => answer({ isSuccess, data }));
     },
   };
 }
@@ -47,6 +51,7 @@ function mount(
 ) {
   const client = new QueryClient();
   const query = { dataUpdatedAt: 0, refetch };
+
   return renderHook(
     () => useRereadAfterUnknown(["rule-a", key], query, onReleased),
     {
@@ -74,7 +79,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     const after = mount("remount", second.refetch);
 
     expect(after.result.current.unavailable).toBe(true);
-    expect(second.refetch).toHaveBeenCalledTimes(1);
+    expect(second.refetch).toHaveBeenCalledOnce();
     await second.answer(0, true);
     expect(after.result.current.unavailable).toBe(false);
   });
@@ -182,7 +187,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
       ),
     );
 
-    await waitFor(() => expect(open.refetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(open.refetch).toHaveBeenCalledOnce());
     expect(closed.refetch).not.toHaveBeenCalled();
     expect(view.result.current.held("gift-a")).toBe(true);
     await open.answer(0, true);
@@ -227,13 +232,19 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
   });
 
   it("a write made while the first read is still loading is released only by a read that began after it", async () => {
-    const answers: Array<(value: unknown) => void> = [];
+    const answers: ((value: unknown) => void)[] = [];
+
     const queryFn = vi.fn(
-      () => new Promise((resolve) => answers.push(resolve)),
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
     );
+
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+
     const { result } = renderHook(
       () =>
         useRereadAfterUnknown(
@@ -246,14 +257,19 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
         ),
       },
     );
-    await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+
+    await waitFor(() => expect(queryFn).toHaveBeenCalledOnce());
 
     act(() => result.current.afterWriteError(UNKNOWN));
-    await act(async () => answers[0]!({ stored: "before the write" }));
+    const answer0 = answers[0];
+    assert.isDefined(answer0);
+    await act(async () => answer0({ stored: "before the write" }));
 
     expect(result.current.unavailable).toBe(true);
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
-    await act(async () => answers[1]!({ stored: "after the write" }));
+    const answer1 = answers[1];
+    assert.isDefined(answer1);
+    await act(async () => answer1({ stored: "after the write" }));
     await waitFor(() => expect(result.current.unavailable).toBe(false));
   });
 
@@ -264,7 +280,8 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
       result.current.afterWriteError(
         UNKNOWN,
         "gift-a",
-        (data) => (data as { id: string }).id === "gift-a",
+        (data) =>
+          data instanceof Object && "id" in data && data.id === "gift-a",
       ),
     );
 
@@ -277,9 +294,41 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     expect(result.current.held("gift-a")).toBe(false);
   });
 
+  it("checks the matching read after remount without releasing another query", async () => {
+    const oldRead = reads();
+    const original = mount("retained", oldRead.refetch);
+    const other = reads();
+    const sibling = mount("sibling", other.refetch);
+
+    act(() => {
+      original.result.current.afterWriteError(
+        UNKNOWN,
+        "gift",
+        (data) => data === "confirmed",
+      );
+      sibling.result.current.afterWriteError(
+        UNKNOWN,
+        "gift",
+        (data) => data === "different",
+      );
+    });
+    original.unmount();
+
+    const fresh = reads();
+    const reopened = mount("retained", fresh.refetch);
+
+    await fresh.answer(0, true, "wrong");
+    expect(reopened.result.current.held("gift")).toBe(true);
+    act(() => reopened.result.current.readAgain());
+    await fresh.answer(1, true, "confirmed");
+    await other.answer(0, true, "confirmed");
+    expect(reopened.result.current.held("gift")).toBe(false);
+    expect(sibling.result.current.held("gift")).toBe(true);
+  });
+
   it("hands the read that released the things to the screen", async () => {
     const read = reads();
-    const released = vi.fn();
+    const released = vi.fn<() => void>();
     const { result } = mount("released", read.refetch, released);
     act(() => result.current.afterWriteError(UNKNOWN, "invite:a@example.test"));
 

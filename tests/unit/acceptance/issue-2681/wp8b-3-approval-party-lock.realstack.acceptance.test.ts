@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -18,13 +18,17 @@ import {
   role,
   seedTwoTenants,
   staff,
-  type Fixture,
-  type Row,
-  type Side,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -39,7 +43,7 @@ type Worker = { party: string; worker: string; gift: string };
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fix F1: approval by hand share-locks the Party of each line's worker before it writes receipt facts, as the worker does, so a restriction cannot commit between approval's read of the worker's name and approval's commit (real stack, two committed sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture | undefined;
     let adminA: Staff;
     let financeA: Staff;
@@ -53,26 +57,35 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
         [party, side.tenant, LEGAL],
       );
-      const worker = (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+
+      const worker = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
              VALUES ($1, $2, $3) RETURNING id`,
-          [side.tenant, side.entity, party],
-        )
-      ).rows[0].id as string;
-      const fund = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+            [side.tenant, side.entity, party],
+          )
+        ).rows[0],
+      );
+
+      const fund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
              VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, FREE_TEXT, worker],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, FREE_TEXT, worker],
+          )
+        ).rows[0],
+      );
+
       const intake = await giftIntake(db, side, {
         lines: [{ fund, amount }],
       });
+
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!.id as string;
+      const gift = readStagedGift(await giftOf(db, intake.donationId)).id;
       await role(db, null);
+
       return { party, worker, gift };
     }
 
@@ -81,7 +94,11 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("Unexpected external fetch in the approval lock test");
       });
       await db.connect();
-      if (!ADMIN_URL) return;
+
+      if (!ADMIN_URL) {
+        return;
+      }
+
       fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -93,25 +110,38 @@ describe.skipIf(!ADMIN_URL)(
       first = await publishableWorker(fx.A, 2500);
       second = await publishableWorker(fx.A, 3500);
       await role(db, null);
-      for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+
+      for (const statement of GUARD_TEST_REVOKES) {
+        await db.query(statement);
+      }
+
       await db.query("COMMIT");
     });
 
     afterAll(async () => {
       vi.unstubAllGlobals();
       await db.query("ROLLBACK").catch(() => undefined);
-      if (fx) await removeTwoTenants(db, fx);
+
+      if (fx) {
+        await removeTwoTenants(db, fx);
+      }
+
       await db.end();
     });
 
-    async function approveIn(client: pg.Client, giftId: string) {
-      const rev = (
-        await client.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0].updated_at as string;
-      return asCaller(
+    async function approveIn(client: Client, giftId: string) {
+      const rev = readText(
+        readRow(
+          (
+            await client.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
+
+      return await asCaller(
         client,
         financeA,
         "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
@@ -119,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    const restrictIn = (client: pg.Client, party: string) =>
+    const restrictIn = (client: Client, party: string) =>
       asCaller(
         client,
         adminA,
@@ -129,28 +159,35 @@ describe.skipIf(!ADMIN_URL)(
 
     async function labelsOf(giftId: string) {
       await role(db, null);
-      const rows = (
-        await db.query(
-          `SELECT f.lines_snapshot
+
+      const rows = readRows(
+        (
+          await db.query(
+            `SELECT f.lines_snapshot
              FROM public.gift_receipt_facts AS f
              JOIN public.posted_gifts AS p ON p.id = f.posted_gift_id
             WHERE p.staged_gift_id = $1`,
-          [giftId],
-        )
-      ).rows as Row[];
-      return rows.flatMap((row) =>
-        (row.lines_snapshot as Array<Record<string, unknown>>).map((line) => ({
+            [giftId],
+          )
+        ).rows,
+      );
+
+      return rows.flatMap(({ lines_snapshot: lines }) => {
+        if (!Array.isArray(lines)) {
+          throw new TypeError("Expected receipt lines");
+        }
+
+        return readRows(lines).map((line) => ({
           missionary_id: line.missionary_id,
           label: line.label,
-        })),
-      );
+        }));
+      });
     }
 
-    async function twoSessions(
-      fn: (a: pg.Client, r: pg.Client) => Promise<void>,
-    ) {
-      const a = new pg.Client({ connectionString: ADMIN_URL });
-      const r = new pg.Client({ connectionString: ADMIN_URL });
+    async function twoSessions(fn: (a: Client, r: Client) => Promise<void>) {
+      const a = new Client({ connectionString: ADMIN_URL });
+      const r = new Client({ connectionString: ADMIN_URL });
+
       try {
         await Promise.all([a.connect(), r.connect()]);
         await fn(a, r);
@@ -170,12 +207,12 @@ describe.skipIf(!ADMIN_URL)(
         const restrictor = await pidOf(r);
         await r.query("BEGIN");
         const restricted = restrictIn(r, first.party);
-        expect(await blockedBy(db, restrictor)).toBe(true);
+        await expect(blockedBy(db, restrictor)).resolves.toBe(true);
         await a.query("COMMIT");
         expect((await restricted).ok).toBe(true);
         await r.query("COMMIT");
 
-        expect(await labelsOf(first.gift)).toEqual([
+        await expect(labelsOf(first.gift)).resolves.toEqual([
           { missionary_id: first.worker, label: LEGAL },
         ]);
       }));
@@ -188,23 +225,27 @@ describe.skipIf(!ADMIN_URL)(
         const approver = await pidOf(a);
         await a.query("BEGIN");
         const approved = approveIn(a, second.gift);
-        expect(await blockedBy(db, approver)).toBe(true);
+        await expect(blockedBy(db, approver)).resolves.toBe(true);
         await r.query("COMMIT");
         const stale = await approved;
         expect(stale).toMatchObject({ ok: false, code: "40001" });
         expect(stale.message).toContain("staged_gift_stale_revision");
         await a.query("ROLLBACK");
-        expect(await labelsOf(second.gift)).toEqual([]);
+        await expect(labelsOf(second.gift)).resolves.toEqual([]);
 
         await role(db, null);
-        const holds = (
-          await db.query(
-            "SELECT id, reason, resolved_at FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND resolved_at IS NULL",
-            [second.gift],
-          )
-        ).rows as Row[];
+
+        const holds = readRows(
+          (
+            await db.query(
+              "SELECT id, reason, resolved_at FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND resolved_at IS NULL",
+              [second.gift],
+            )
+          ).rows,
+        );
+
         expect(holds).toHaveLength(1);
-        expect(holds[0]!.reason).toBe("restricted_worker");
+        expect(readRow(holds[0]).reason).toBe("restricted_worker");
 
         await a.query("BEGIN");
         outcomeOf(
@@ -214,7 +255,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               financeA.tenant,
-              holds[0]!.id,
+              readRow(holds[0]).id,
               "Cleared restricted worker hold after review",
             ],
           ),
@@ -224,48 +265,63 @@ describe.skipIf(!ADMIN_URL)(
         });
         await a.query("COMMIT");
 
-        expect(await labelsOf(second.gift)).toEqual([
+        await expect(labelsOf(second.gift)).resolves.toEqual([
           { missionary_id: second.worker, label: ALIAS },
         ]);
       }));
 
     it("resolving a restricted_worker hold opens a covering hold when another worker on the gift was restricted while the first hold was open, and serializes with concurrent restriction", () =>
       twoSessions(async (a, r) => {
+        if (!fx) {
+          throw new TypeError("Expected the two-tenant fixture");
+        }
+
+        const { A } = fx;
+
         const makeWorker = async (name: string) => {
           const party = randomUUID();
           await db.query(
             `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
                VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
-            [party, fx!.A.tenant, name],
+            [party, A.tenant, name],
           );
-          const workerId = (
-            await db.query(
-              `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+
+          const workerId = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
                  VALUES ($1, $2, $3) RETURNING id`,
-              [fx!.A.tenant, fx!.A.entity, party],
-            )
-          ).rows[0].id as string;
-          const fund = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+                [A.tenant, A.entity, party],
+              )
+            ).rows[0],
+          );
+
+          const fund = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
                  VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-              [fx!.A.tenant, fx!.A.entity, FREE_TEXT, workerId],
-            )
-          ).rows[0].id as string;
+                [A.tenant, A.entity, FREE_TEXT, workerId],
+              )
+            ).rows[0],
+          );
+
           return { party, worker: workerId, fund };
         };
 
         await db.query("BEGIN");
         const w1 = await makeWorker("First legal name");
         const w2 = await makeWorker("Second legal name");
-        const intake = await giftIntake(db, fx!.A, {
+
+        const intake = await giftIntake(db, A, {
           lines: [
             { fund: w1.fund, amount: 1500 },
             { fund: w2.fund, amount: 2000 },
           ],
         });
+
         await pay(db, intake);
-        const giftId = (await giftOf(db, intake.donationId))!.id as string;
+        const giftId = readStagedGift(await giftOf(db, intake.donationId)).id;
         await role(db, null);
         await db.query("COMMIT");
 
@@ -277,16 +333,22 @@ describe.skipIf(!ADMIN_URL)(
         expect((await restrictIn(r, w2.party)).ok).toBe(true);
         await r.query("COMMIT");
 
-        const openBefore = (
-          await db.query(
-            "SELECT id, details FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
-            [giftId],
-          )
-        ).rows as Row[];
+        const openBefore = readRows(
+          (
+            await db.query(
+              "SELECT id, details FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
+              [giftId],
+            )
+          ).rows,
+        );
+
         expect(openBefore).toHaveLength(1);
-        expect(openBefore[0]!.details).toEqual({ missionary_ids: [w1.worker] });
+        expect(readRow(openBefore[0]).details).toEqual({
+          missionary_ids: [w1.worker],
+        });
 
         await a.query("BEGIN");
+
         const firstResolve = outcomeOf(
           await asCaller(
             a,
@@ -294,23 +356,29 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               financeA.tenant,
-              openBefore[0]!.id,
+              readRow(openBefore[0]).id,
               "Reviewed first restricted worker",
             ],
           ),
         );
+
         await a.query("COMMIT");
         expect(firstResolve.open_holds).toBe(1);
 
-        const openAfterFirst = (
-          await db.query(
-            "SELECT id, details FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
-            [giftId],
-          )
-        ).rows as Row[];
+        const openAfterFirst = readRows(
+          (
+            await db.query(
+              "SELECT id, details FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
+              [giftId],
+            )
+          ).rows,
+        );
+
         expect(openAfterFirst).toHaveLength(1);
-        expect(openAfterFirst[0]!.id).not.toBe(openBefore[0]!.id);
-        expect(openAfterFirst[0]!.details).toEqual({
+        expect(readRow(openAfterFirst[0]).id).not.toBe(
+          readRow(openBefore[0]).id,
+        );
+        expect(readRow(openAfterFirst[0]).details).toEqual({
           missionary_ids: [w1.worker, w2.worker].sort(),
         });
 
@@ -321,24 +389,32 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("BEGIN");
         const w3 = await makeWorker("Third legal name");
-        const raceIntake = await giftIntake(db, fx!.A, {
+
+        const raceIntake = await giftIntake(db, A, {
           lines: [
             { fund: w1.fund, amount: 1200 },
             { fund: w3.fund, amount: 1800 },
           ],
         });
+
         await pay(db, raceIntake);
-        const raceGiftId = (await giftOf(db, raceIntake.donationId))!
-          .id as string;
+
+        const raceGiftId = readStagedGift(
+          await giftOf(db, raceIntake.donationId),
+        ).id;
+
         await role(db, null);
         await db.query("COMMIT");
 
-        const raceHold = (
-          await db.query(
-            "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
-            [raceGiftId],
-          )
-        ).rows as Row[];
+        const raceHold = readRows(
+          (
+            await db.query(
+              "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
+              [raceGiftId],
+            )
+          ).rows,
+        );
+
         expect(raceHold).toHaveLength(1);
 
         await a.query("BEGIN");
@@ -348,30 +424,38 @@ describe.skipIf(!ADMIN_URL)(
               a,
               financeA,
               "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
-              [financeA.tenant, raceHold[0]!.id, "Reviewed w1 before w3"],
+              [
+                financeA.tenant,
+                readRow(raceHold[0]).id,
+                "Reviewed w1 before w3",
+              ],
             ),
           ).open_holds,
         ).toBe(0);
         const restrictPid = await pidOf(r);
         await r.query("BEGIN");
         const pendingRestrict = restrictIn(r, w3.party);
-        expect(await blockedBy(db, restrictPid)).toBe(true);
+        await expect(blockedBy(db, restrictPid)).resolves.toBe(true);
         await a.query("COMMIT");
         expect((await pendingRestrict).ok).toBe(true);
         await r.query("COMMIT");
 
-        const postRaceOpen = (
-          await db.query(
-            "SELECT id, details FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
-            [raceGiftId],
-          )
-        ).rows as Row[];
+        const postRaceOpen = readRows(
+          (
+            await db.query(
+              "SELECT id, details FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'restricted_worker' AND resolved_at IS NULL",
+              [raceGiftId],
+            )
+          ).rows,
+        );
+
         expect(postRaceOpen).toHaveLength(1);
-        expect(postRaceOpen[0]!.details).toEqual({
+        expect(readRow(postRaceOpen[0]).details).toEqual({
           missionary_ids: [w1.worker, w3.worker].sort(),
         });
 
         await a.query("BEGIN");
+
         const secondResolve = outcomeOf(
           await asCaller(
             a,
@@ -379,18 +463,19 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               financeA.tenant,
-              openAfterFirst[0]!.id,
+              readRow(openAfterFirst[0]).id,
               "Reviewed both restricted workers",
             ],
           ),
         );
+
         expect(secondResolve.open_holds).toBe(0);
         expect(outcomeOf(await approveIn(a, giftId))).toMatchObject({
           duplicate: false,
         });
         await a.query("COMMIT");
 
-        expect(await labelsOf(giftId)).toEqual([
+        await expect(labelsOf(giftId)).resolves.toEqual([
           { missionary_id: w1.worker, label: ALIAS },
           { missionary_id: w2.worker, label: ALIAS },
         ]);

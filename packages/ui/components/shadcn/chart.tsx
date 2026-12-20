@@ -5,8 +5,16 @@ import * as RechartsPrimitive from "recharts";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import type { CssVariableStyle } from "../../lib/css-variables";
+import { isCallable, isObjectValue, isText } from "../../lib/guards";
+
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: "", dark: ".dark" } as const;
+
+const THEME_NAMES = [
+  "light",
+  "dark",
+] as const satisfies readonly (keyof typeof THEMES)[];
 
 export type ChartConfig = {
   [k in string]: {
@@ -19,6 +27,80 @@ export type ChartConfig = {
 };
 
 const CHART_TOKEN_COUNT = 5;
+
+type ChartKeyPart =
+  | RechartsPrimitive.TooltipPayloadEntry["dataKey"]
+  | RechartsPrimitive.TooltipPayloadEntry["name"];
+
+type ChartTooltipFormatter = (
+  value: RechartsPrimitive.TooltipValueType | undefined,
+  name: RechartsPrimitive.TooltipPayloadEntry["name"],
+  item: RechartsPrimitive.TooltipPayloadEntry,
+  index: number,
+  row: RechartsPrimitive.TooltipPayloadEntry["payload"],
+) => React.ReactNode;
+
+function isFilledKeyPart(part: ChartKeyPart): boolean {
+  if (isCallable(part)) {
+    return true;
+  }
+
+  return part !== undefined && part !== "" && part !== 0 && !Number.isNaN(part);
+}
+
+function chartItemKey(parts: readonly ChartKeyPart[]): string {
+  const part = parts.find(isFilledKeyPart);
+
+  if (part === undefined) {
+    return "value";
+  }
+
+  return isCallable(part) ? part.toString() : String(part);
+}
+
+type ChartPayloadItem =
+  | RechartsPrimitive.TooltipPayloadEntry
+  | RechartsPrimitive.LegendPayload;
+
+function isTextEntry(entry: [string, unknown]): entry is [string, string] {
+  return isText(entry[1]);
+}
+
+function hasFill(row: unknown): row is { fill: string } {
+  return isObjectValue(row) && "fill" in row && isText(row.fill);
+}
+
+function getPayloadConfigFromPayload(
+  config: ChartConfig,
+  item: ChartPayloadItem,
+  key: string,
+) {
+  const row: unknown = item.payload;
+  const itemText = new Map(Object.entries(item).filter(isTextEntry));
+
+  const rowText = isObjectValue(row)
+    ? new Map(Object.entries(row).filter(isTextEntry))
+    : undefined;
+
+  const configLabelKey = itemText.get(key) ?? rowText?.get(key) ?? key;
+
+  return configLabelKey in config ? config[configLabelKey] : config[key];
+}
+
+function tooltipLabelValue(
+  config: ChartConfig,
+  labelText: string | undefined,
+  itemLabel: React.ReactNode,
+): React.ReactNode {
+  if (labelText === undefined) {
+    return itemLabel;
+  }
+
+  const configuredLabel = config[labelText]?.label;
+  const hasConfiguredLabel = Boolean(configuredLabel);
+
+  return hasConfiguredLabel ? configuredLabel : labelText;
+}
 
 /**
  * The semantic chart colour for a series by position: `var(--chart-1)` to
@@ -61,7 +143,7 @@ function ChartContainer({
   >["children"];
 }) {
   const uniqueId = React.useId();
-  const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
+  const chartId = `chart-${id || uniqueId.replaceAll(":", "")}`;
   const contextValue = React.useMemo(() => ({ config }), [config]);
 
   return (
@@ -87,29 +169,28 @@ function ChartContainer({
 
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
   const colorConfig = Object.entries(config).filter(
-    ([, config]) => config.theme || config.color,
+    ([, itemConfig]) =>
+      itemConfig.theme !== undefined ||
+      (itemConfig.color !== undefined && itemConfig.color !== ""),
   );
 
   if (!colorConfig.length) {
     return null;
   }
 
-  const css = Object.entries(THEMES)
-    .map(
-      ([theme, prefix]) => `
-${prefix} [data-chart=${id}] {
+  const css = THEME_NAMES.map(
+    (theme) => `
+${THEMES[theme]} [data-chart=${id}] {
 ${colorConfig
   .map(([key, itemConfig]) => {
-    const color =
-      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
-      itemConfig.color;
+    const color = itemConfig.theme?.[theme] || itemConfig.color;
+
     return color ? `  --color-${key}: ${color};` : null;
   })
   .join("\n")}
 }
 `,
-    )
-    .join("\n");
+  ).join("\n");
 
   // eslint-disable-next-line shadcn/no-inline-styles -- TODO(integrate-design-system-lint): ChartConfig owns per-chart runtime theme variables.
   return <style>{css}</style>;
@@ -131,8 +212,9 @@ function ChartTooltipContent({
   color,
   nameKey,
   labelKey,
-}: Partial<RechartsPrimitive.TooltipContentProps> &
+}: Omit<Partial<RechartsPrimitive.TooltipContentProps>, "formatter"> &
   React.ComponentProps<"div"> & {
+    formatter?: ChartTooltipFormatter;
     hideLabel?: boolean;
     hideIndicator?: boolean;
     indicator?: "line" | "dot" | "dashed";
@@ -141,19 +223,28 @@ function ChartTooltipContent({
   }) {
   const { config } = useChart();
 
-  if (!active || !payload?.length) return null;
+  if (!active || payload === undefined || payload.length === 0) {
+    return null;
+  }
+
   const tooltipLabel = (() => {
     if (hideLabel || !payload?.length) {
       return null;
     }
 
     const [item] = payload;
-    const key = `${labelKey || item?.dataKey || item?.name || "value"}`;
-    const itemConfig = getPayloadConfigFromPayload(config, item, key);
-    const value =
-      !labelKey && typeof label === "string"
-        ? config[label as keyof typeof config]?.label || label
-        : itemConfig?.label;
+    const key = chartItemKey([labelKey, item?.dataKey, item?.name]);
+
+    const itemConfig =
+      item === undefined
+        ? undefined
+        : getPayloadConfigFromPayload(config, item, key);
+
+    const value = tooltipLabelValue(
+      config,
+      !labelKey && isText(label) ? label : undefined,
+      itemConfig?.label,
+    );
 
     if (labelFormatter) {
       return (
@@ -163,7 +254,9 @@ function ChartTooltipContent({
       );
     }
 
-    if (!value) {
+    const hasValue = Boolean(value);
+
+    if (!hasValue) {
       return null;
     }
 
@@ -181,17 +274,27 @@ function ChartTooltipContent({
         className,
       )}
     >
-      {!nestLabel ? tooltipLabel : null}
+      {nestLabel ? null : tooltipLabel}
       <div className="grid gap-1.5">
         {visiblePayload.map((item, index) => {
-          const key = `${nameKey || item.name || item.dataKey || "value"}`;
+          const key = chartItemKey([nameKey, item.name, item.dataKey]);
           const itemConfig = getPayloadConfigFromPayload(config, item, key);
-          const indicatorColor = color || item.payload.fill || item.color;
+          const row: unknown = item.payload;
+          const rowFill = hasFill(row) ? row.fill : undefined;
+          const indicatorColor = color || rowFill || item.color;
+
+          const indicatorStyle: CssVariableStyle = {
+            "--color-bg": indicatorColor,
+            "--color-border": indicatorColor,
+          };
+
+          const configuredSeriesLabel = itemConfig?.label;
+          const hasConfiguredSeriesLabel = Boolean(configuredSeriesLabel);
 
           return (
             <div
               key={
-                typeof item.dataKey === "function"
+                isCallable(item.dataKey)
                   ? (item.name ?? index)
                   : (item.dataKey ?? item.name ?? index)
               }
@@ -200,7 +303,9 @@ function ChartTooltipContent({
                 indicator === "dot" && "items-center",
               )}
             >
-              {formatter && item?.value !== undefined && item.name ? (
+              {formatter &&
+              item.value !== undefined &&
+              isFilledKeyPart(item.name) ? (
                 formatter(item.value, item.name, item, index, item.payload)
               ) : (
                 <>
@@ -219,12 +324,7 @@ function ChartTooltipContent({
                             "my-0.5": nestLabel && indicator === "dashed",
                           },
                         )}
-                        style={
-                          {
-                            "--color-bg": indicatorColor,
-                            "--color-border": indicatorColor,
-                          } as React.CSSProperties
-                        }
+                        style={indicatorStyle}
                       />
                     )
                   )}
@@ -237,7 +337,9 @@ function ChartTooltipContent({
                     <div className="grid gap-1.5">
                       {nestLabel ? tooltipLabel : null}
                       <span className="text-muted-foreground">
-                        {itemConfig?.label || item.name}
+                        {hasConfiguredSeriesLabel
+                          ? configuredSeriesLabel
+                          : item.name}
                       </span>
                     </div>
                     {item.value !== undefined && item.value !== null && (
@@ -271,16 +373,14 @@ function ChartLegendContent({
   verticalAlign = "bottom",
   nameKey,
 }: React.ComponentProps<"div"> &
-  Pick<
-    RechartsPrimitive.DefaultLegendContentProps,
-    "payload" | "verticalAlign"
-  > & {
+  Pick<RechartsPrimitive.DefaultLegendContentProps, "payload"> & {
     hideIcon?: boolean;
     nameKey?: string;
+    verticalAlign?: "top" | "middle" | "bottom";
   }) {
   const { config } = useChart();
 
-  if (!payload?.length) {
+  if (payload === undefined || payload.length === 0) {
     return null;
   }
 
@@ -293,9 +393,13 @@ function ChartLegendContent({
       )}
     >
       {payload.flatMap((item) => {
-        if (!(item.type !== "none")) return [];
-        const key = `${nameKey || item.dataKey || "value"}`;
+        if (!(item.type !== "none")) {
+          return [];
+        }
+
+        const key = chartItemKey([nameKey, item.dataKey]);
         const itemConfig = getPayloadConfigFromPayload(config, item, key);
+        const legendStyle: CssVariableStyle = { "--legend-color": item.color };
 
         return [
           <div
@@ -309,7 +413,7 @@ function ChartLegendContent({
             ) : (
               <div
                 className="size-2 shrink-0 rounded-xs bg-(--legend-color)"
-                style={{ "--legend-color": item.color } as React.CSSProperties}
+                style={legendStyle}
               />
             )}
             {itemConfig?.label}
@@ -318,45 +422,6 @@ function ChartLegendContent({
       })}
     </div>
   );
-}
-
-// Helper to extract item config from a payload.
-function getPayloadConfigFromPayload(
-  config: ChartConfig,
-  payload: unknown,
-  key: string,
-) {
-  if (typeof payload !== "object" || payload === null) {
-    return undefined;
-  }
-
-  const payloadPayload =
-    "payload" in payload &&
-    typeof payload.payload === "object" &&
-    payload.payload !== null
-      ? payload.payload
-      : undefined;
-
-  let configLabelKey: string = key;
-
-  if (
-    key in payload &&
-    typeof payload[key as keyof typeof payload] === "string"
-  ) {
-    configLabelKey = payload[key as keyof typeof payload] as string;
-  } else if (
-    payloadPayload &&
-    key in payloadPayload &&
-    typeof payloadPayload[key as keyof typeof payloadPayload] === "string"
-  ) {
-    configLabelKey = payloadPayload[
-      key as keyof typeof payloadPayload
-    ] as string;
-  }
-
-  return configLabelKey in config
-    ? config[configLabelKey]
-    : config[key as keyof typeof config];
 }
 
 export {

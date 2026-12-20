@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -10,6 +10,8 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import { readPgFailure } from "./harness";
 
 const MIGRATION_PATH =
   "supabase/migrations/20270133010000_media_purge_2b_close_public_buckets.sql";
@@ -30,7 +32,8 @@ const EXPECTED_AUTHENTICATED_POLICIES: [string, string, string[]][] = [
 
 function readMigrationSql(): string {
   expect(existsSync(MIGRATION_PATH), `${MIGRATION_PATH} must exist`).toBe(true);
-  return readFileSync(MIGRATION_PATH, "utf8");
+
+  return readFileSync(MIGRATION_PATH, "utf-8");
 }
 
 function stripOuterTransaction(sql: string): string {
@@ -48,6 +51,7 @@ function extractCommentBlock(
   const end = sql.indexOf(endMarker);
   expect(start, `missing marker ${startMarker}`).toBeGreaterThanOrEqual(0);
   expect(end, `missing marker ${endMarker}`).toBeGreaterThan(start);
+
   return sql
     .slice(start + startMarker.length, end)
     .split(/\r?\n/)
@@ -56,7 +60,7 @@ function extractCommentBlock(
     .trim();
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -64,13 +68,15 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 Media Purge PR 2b: close legacy public buckets (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function withRollback<T>(fn: () => Promise<T>): Promise<T> {
       await db.query("BEGIN");
+
       try {
         return await fn();
       } finally {
@@ -121,9 +127,9 @@ describe.skipIf(!ADMIN_URL)(
         [careNoteId, id.TA, missionaryId, id.UFC],
       );
       await db.query(
-        `INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content)
-         VALUES ($1, $2, $3, $4, '<p>clean post</p>')`,
-        [postId, id.TA, id.UDEV, missionaryId],
+        `INSERT INTO public.posts (id, tenant_id, ministry_assignment_id, content)
+         VALUES ($1, $2, $3, '<p>clean post</p>')`,
+        [postId, id.TA, missionaryId],
       );
       await db.query(
         `INSERT INTO public.post_comments (id, tenant_id, post_id, user_id, content)
@@ -143,9 +149,11 @@ describe.skipIf(!ADMIN_URL)(
 
     async function runMigrationInSavepoint(sql: string) {
       await db.query("SAVEPOINT mp2b_run");
+
       try {
         await db.query(stripOuterTransaction(sql));
         await db.query("RELEASE SAVEPOINT mp2b_run");
+
         return {
           code: null as string | null,
           message: "",
@@ -153,13 +161,10 @@ describe.skipIf(!ADMIN_URL)(
           hint: "",
         };
       } catch (error) {
-        const pgError = error as {
-          code?: string;
-          message?: string;
-          detail?: string;
-          hint?: string;
-        };
+        const pgError = readPgFailure(error);
+
         await db.query("ROLLBACK TO SAVEPOINT mp2b_run");
+
         return {
           code: pgError.code ?? "?",
           message: pgError.message ?? String(error),
@@ -180,32 +185,35 @@ describe.skipIf(!ADMIN_URL)(
            FROM storage.buckets
           ORDER BY id`,
       );
+
       return Object.fromEntries(rows.map((row) => [row.id, row]));
     }
 
     it("closes profiles and document-uploads at chain head while preserving email-assets public flag, bucket limits, storage.objects rows, and authenticated owner policies", async () => {
       const by = await bucketPublicMap();
-      expect(by["profiles"]).toMatchObject({
+      expect(by.profiles).toMatchObject({
         public: false,
         size: IMAGE_LIMIT,
       });
-      expect([...(by["profiles"]!.types ?? [])].sort()).toEqual(IMAGE_TYPES);
+      expect([...(readRequiredRow(by.profiles).types ?? [])].sort()).toEqual(
+        IMAGE_TYPES,
+      );
 
       expect(by["document-uploads"]).toMatchObject({
         public: false,
         size: IMAGE_LIMIT,
       });
-      expect([...(by["document-uploads"]!.types ?? [])].sort()).toEqual(
-        IMAGE_TYPES,
-      );
+      expect(
+        [...(readRequiredRow(by["document-uploads"]).types ?? [])].sort(),
+      ).toEqual(IMAGE_TYPES);
 
       expect(by["email-assets"]).toMatchObject({
         public: true,
         size: IMAGE_LIMIT,
       });
-      expect([...(by["email-assets"]!.types ?? [])].sort()).toEqual(
-        IMAGE_TYPES,
-      );
+      expect(
+        [...(readRequiredRow(by["email-assets"]).types ?? [])].sort(),
+      ).toEqual(IMAGE_TYPES);
 
       expect(by["eve-replay-artifacts"]).toMatchObject({ public: false });
 
@@ -221,6 +229,7 @@ describe.skipIf(!ADMIN_URL)(
             AND tablename = 'objects'
           ORDER BY policyname`,
       );
+
       expect(policies.map((p) => [p.policyname, p.cmd, p.roles])).toEqual(
         EXPECTED_AUTHENTICATED_POLICIES,
       );
@@ -252,9 +261,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.code, outcome.message).toBeNull();
 
         const afterBuckets = await bucketPublicMap();
-        expect(afterBuckets["profiles"]!.public).toBe(false);
-        expect(afterBuckets["document-uploads"]!.public).toBe(false);
-        expect(afterBuckets["email-assets"]!.public).toBe(true);
+        expect(readRequiredRow(afterBuckets.profiles).public).toBe(false);
+        expect(readRequiredRow(afterBuckets["document-uploads"]).public).toBe(
+          false,
+        );
+        expect(readRequiredRow(afterBuckets["email-assets"]).public).toBe(true);
 
         const { rows: kept } = await db.query<{
           bucket_id: string;
@@ -267,6 +278,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY bucket_id`,
           [profileKey, editorKey],
         );
+
         expect(kept).toEqual([
           { bucket_id: "document-uploads", name: editorKey },
           { bucket_id: "profiles", name: profileKey },
@@ -370,8 +382,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome.hint).toContain("render/image/public");
 
           const after = await bucketPublicMap();
-          expect(after["profiles"]!.public).toBe(true);
-          expect(after["document-uploads"]!.public).toBe(true);
+          expect(readRequiredRow(after.profiles).public).toBe(true);
+          expect(readRequiredRow(after["document-uploads"]).public).toBe(true);
         });
       },
     );
@@ -408,8 +420,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(combined).not.toContain("public.donors.avatar_url=");
 
         const after = await bucketPublicMap();
-        expect(after["profiles"]!.public).toBe(true);
-        expect(after["document-uploads"]!.public).toBe(true);
+        expect(readRequiredRow(after.profiles).public).toBe(true);
+        expect(readRequiredRow(after["document-uploads"]).public).toBe(true);
       });
     });
 
@@ -529,8 +541,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(`${outcome.message}\n${outcome.detail}`).toContain(policyName);
 
           const after = await bucketPublicMap();
-          expect(after["profiles"]!.public).toBe(true);
-          expect(after["document-uploads"]!.public).toBe(true);
+          expect(readRequiredRow(after.profiles).public).toBe(true);
+          expect(readRequiredRow(after["document-uploads"]).public).toBe(true);
         });
       },
     );
@@ -549,9 +561,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.code, outcome.message).toBeNull();
 
         const after = await bucketPublicMap();
-        expect(after["profiles"]!.public).toBe(false);
-        expect(after["document-uploads"]!.public).toBe(false);
-        expect(after["email-assets"]!.public).toBe(true);
+        expect(readRequiredRow(after.profiles).public).toBe(false);
+        expect(readRequiredRow(after["document-uploads"]).public).toBe(false);
+        expect(readRequiredRow(after["email-assets"]).public).toBe(true);
       });
     });
 
@@ -563,35 +575,44 @@ describe.skipIf(!ADMIN_URL)(
         "-- Check begins",
         "-- Check ends",
       );
+
       const { rows: checkRows } = await db.query<{ committed: boolean }>(
         checkSql,
       );
+
       expect(checkRows).toEqual([{ committed: true }]);
 
       const downSql = stripOuterTransaction(
         extractCommentBlock(migrationSql, "-- Down begins", "-- Down ends"),
       );
+
       expect(downSql).toContain("UPDATE storage.buckets");
 
       await withRollback(async () => {
         const rerun = await runMigrationInSavepoint(migrationSql);
         expect(rerun.code, rerun.message).toBeNull();
         const afterRerun = await bucketPublicMap();
-        expect(afterRerun["profiles"]!.public).toBe(false);
-        expect(afterRerun["document-uploads"]!.public).toBe(false);
-        expect(afterRerun["email-assets"]!.public).toBe(true);
+        expect(readRequiredRow(afterRerun.profiles).public).toBe(false);
+        expect(readRequiredRow(afterRerun["document-uploads"]).public).toBe(
+          false,
+        );
+        expect(readRequiredRow(afterRerun["email-assets"]).public).toBe(true);
 
         await db.query(downSql);
         const afterDown = await bucketPublicMap();
-        expect(afterDown["profiles"]!.public).toBe(true);
-        expect(afterDown["document-uploads"]!.public).toBe(true);
-        expect(afterDown["email-assets"]!.public).toBe(true);
-        expect(afterDown["eve-replay-artifacts"]!.public).toBe(false);
+        expect(readRequiredRow(afterDown.profiles).public).toBe(true);
+        expect(readRequiredRow(afterDown["document-uploads"]).public).toBe(
+          true,
+        );
+        expect(readRequiredRow(afterDown["email-assets"]).public).toBe(true);
+        expect(readRequiredRow(afterDown["eve-replay-artifacts"]).public).toBe(
+          false,
+        );
       });
 
       const restored = await bucketPublicMap();
-      expect(restored["profiles"]!.public).toBe(false);
-      expect(restored["document-uploads"]!.public).toBe(false);
+      expect(readRequiredRow(restored.profiles).public).toBe(false);
+      expect(readRequiredRow(restored["document-uploads"]).public).toBe(false);
     });
   },
 );

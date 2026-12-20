@@ -29,10 +29,10 @@ export const CRM_GIFT_HISTORY_TABLE_ID = "crm.giftHistory";
 export const CRM_ROW_ACTION_SCHEMA_VERSION = 1;
 
 /** Operation ids renamed in earlier iterations of the operation registry. */
-const RENAMED_ROW_ACTION_IDS: Record<string, CrmGiftInlineActionType> = {
-  approve_gift: "approve_staged_gift",
-  send_receipt: "resend_receipt",
-};
+const RENAMED_ROW_ACTION_IDS = new Map<string, CrmGiftInlineActionType>([
+  ["approve_gift", "approve_staged_gift"],
+  ["send_receipt", "resend_receipt"],
+]);
 
 export function migrateCrmRowActionId(
   storedActionId: string | null,
@@ -45,7 +45,7 @@ export function migrateCrmRowActionId(
     return storedActionId;
   }
 
-  return RENAMED_ROW_ACTION_IDS[storedActionId] ?? null;
+  return RENAMED_ROW_ACTION_IDS.get(storedActionId) ?? null;
 }
 
 /**
@@ -61,9 +61,11 @@ export function normalizeCrmPinnedActionId(
   }
 
   const migrated = migrateCrmRowActionId(actionId);
+
   if (!migrated) {
     throw new ApiHttpError(400, `Unknown operation id "${actionId}".`);
   }
+
   return migrated;
 }
 
@@ -81,7 +83,7 @@ export interface ResolvedCrmRowAction {
 }
 
 function humanizeActionId(actionId: string): string {
-  return actionId.replace(/_/g, " ");
+  return actionId.replaceAll("_", " ");
 }
 
 /**
@@ -99,18 +101,22 @@ function validatePreference(
   }
 
   const migrated = migrateCrmRowActionId(preference.actionId);
+
   if (!migrated) {
     notes.push(
       `${label} "${humanizeActionId(preference.actionId)}" no longer exists, so it was skipped.`,
     );
+
     return null;
   }
 
   const entry = entries.find((candidate) => candidate.actionType === migrated);
+
   if (!entry) {
     notes.push(
       `${label} "${humanizeActionId(migrated)}" isn't available to you on this gift, so it was skipped.`,
     );
+
     return null;
   }
 
@@ -119,6 +125,7 @@ function validatePreference(
     notes.push(
       `${label} "${humanizeActionId(migrated)}" is blocked: ${reason}`,
     );
+
     return null;
   }
 
@@ -138,6 +145,7 @@ export function resolveCrmRowAction(input: {
     input.entries,
     notes,
   );
+
   if (pinnedAction) {
     return { actionType: pinnedAction, source: "user_pin", explanation: null };
   }
@@ -148,6 +156,7 @@ export function resolveCrmRowAction(input: {
     input.entries,
     notes,
   );
+
   if (tenantAction) {
     return {
       actionType: tenantAction,

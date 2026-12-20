@@ -1,8 +1,28 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+const session = vi.hoisted(() => ({
+  rpc: vi.fn<
+    (
+      name: string,
+      args: { p_touch?: boolean; p_tenant_id?: string | null },
+    ) => Promise<{ data: object; error: null }>
+  >(),
+  signOut: vi.fn(),
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The activity tests must distinguish a cookie limit check from a renewal when a bearer is also present, without changing any real staff session.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -12,19 +32,12 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-  }),
-}));
+
 const bearer = vi.hoisted(() => vi.fn());
-vi.mock("../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: bearer,
-}));
 
 const tenant = "00000000-0000-0000-0000-000000000001";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
+
 const gate = createAuthMiddleware({
   roleClass: "staff",
   tenantAddress: true,
@@ -32,7 +45,42 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "http://local-db.example/rest/v1/rpc/check_staff_session"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected staff session request");
+      }
+
+      const accessToken = request.headers
+        .get("authorization")
+        ?.replace(/^Bearer /, "");
+
+      const args = z
+        .object({ p_tenant_id: z.string().nullable(), p_touch: z.boolean() })
+        .parse(await request.json());
+
+      return Response.json(
+        await bearer(accessToken, args.p_tenant_id, args.p_touch),
+      );
+    },
+  );
+
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   session.rpc.mockReset().mockResolvedValue({
     data: {
       state: "active",
@@ -45,12 +93,19 @@ beforeEach(() => {
   session.signOut.mockReset().mockResolvedValue({ error: null });
   bearer.mockReset().mockResolvedValue({
     state: "active",
-    userId: "user",
-    sessionId: "session",
+    user_id: "user",
+    session_id: "session",
     proof: null,
   });
+
+  return restorePublicEnv;
 });
-afterEach(() => vi.unstubAllEnvs());
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 type Kind = {
   path: string;
@@ -60,7 +115,7 @@ type Kind = {
 };
 
 const sameOrigin = (host: string) => ({
-  origin: "http://" + host,
+  origin: `http://${host}`,
   "sec-fetch-site": "same-origin",
   "sec-fetch-mode": "cors",
   "sec-fetch-dest": "empty",
@@ -242,7 +297,7 @@ function kinds(host: string): [string, Kind, boolean][] {
       {
         path: "/api/auth/activity",
         method: "POST",
-        headers: { origin: "http://" + host, "x-asym-activity": "1" },
+        headers: { origin: `http://${host}`, "x-asym-activity": "1" },
       },
       true,
     ],
@@ -256,38 +311,43 @@ const REFUSED_BEFORE_THE_CHECK = new Set([
 ]);
 
 function touches(): boolean[] {
-  return session.rpc.mock.calls
-    .filter(([name]) => name === "check_staff_session")
-    .map(([, args]) => (args as { p_touch?: boolean }).p_touch !== false);
+  return session.rpc.mock.calls.flatMap(([name, args]) =>
+    name === "check_staff_session" ? [args.p_touch !== false] : [],
+  );
 }
 
 describe.each([false, true])(
   "only a person's activity signal renews the idle limit, paths=%s",
   (on) => {
     const host = "admin.localhost";
+
     it.each(kinds(host))("%s", async (label, kind, renews) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
+
       const response = await gate(
-        new NextRequest("http://" + host + kind.path, {
+        new NextRequest(`http://${host}${kind.path}`, {
           method: kind.method ?? "GET",
           headers: { host, cookie, ...kind.headers },
           body: kind.body,
         }),
       );
-      if (REFUSED_BEFORE_THE_CHECK.has(label)) {
-        expect(response.status).toBe(403);
-        expect(touches()).toEqual([]);
-        return;
-      }
-      expect(touches()).toEqual([renews]);
-      if (!renews)
-        expect(
-          session.rpc.mock.calls.filter(
-            ([name]) => name === "check_staff_session",
-          ),
-        ).toEqual([
-          ["check_staff_session", { p_tenant_id: null, p_touch: false }],
-        ]);
+
+      const refused = REFUSED_BEFORE_THE_CHECK.has(label);
+
+      const admittedStatus = kind.path === "/dashboard" ? 307 : 200;
+
+      expect(response.status).toBe(refused ? 403 : admittedStatus);
+
+      expect(touches()).toEqual(refused ? [] : [renews]);
+      expect(
+        session.rpc.mock.calls.filter(
+          ([name]) => name === "check_staff_session",
+        ),
+      ).toEqual(
+        refused
+          ? []
+          : [["check_staff_session", { p_tenant_id: null, p_touch: renews }]],
+      );
     });
   },
 );
@@ -296,7 +356,8 @@ describe("a bearer caller renews only with the activity signal", () => {
   const claims = Buffer.from(
     JSON.stringify({ role: "authenticated" }),
   ).toString("base64url");
-  const authorization = "Bearer fixture." + claims + ".signature";
+
+  const authorization = `Bearer fixture.${claims}.signature`;
   const host = "admin.localhost";
 
   it.each([
@@ -305,14 +366,14 @@ describe("a bearer caller renews only with the activity signal", () => {
       "an Eve request",
       "/eve/v1/session",
       "POST",
-      { origin: "http://" + host, "content-type": "application/json" },
+      { origin: `http://${host}`, "content-type": "application/json" },
       false,
     ],
     [
       "the activity signal without its header",
       "/api/auth/activity",
       "POST",
-      { origin: "http://" + host },
+      { origin: `http://${host}` },
       false,
     ],
     [
@@ -326,12 +387,12 @@ describe("a bearer caller renews only with the activity signal", () => {
       "the activity signal naming this origin",
       "/api/auth/activity",
       "POST",
-      { origin: "http://" + host, "x-asym-activity": "1" },
+      { origin: `http://${host}`, "x-asym-activity": "1" },
       true,
     ],
   ] as const)("%s", async (_label, path, method, headers, renews) => {
     await gate(
-      new NextRequest("http://" + host + path, {
+      new NextRequest(`http://${host}${path}`, {
         method,
         headers: { host, authorization, ...headers },
         body: method === "POST" && path.startsWith("/eve/") ? "{}" : undefined,
@@ -344,7 +405,8 @@ describe("a bearer caller renews only with the activity signal", () => {
 const userClaims = Buffer.from(
   JSON.stringify({ role: "authenticated" }),
 ).toString("base64url");
-const userBearer = "Bearer fixture." + userClaims + ".signature";
+
+const userBearer = `Bearer fixture.${userClaims}.signature`;
 
 describe("a request the activity handler does not answer renews nothing", () => {
   const host = "admin.localhost";
@@ -357,17 +419,18 @@ describe("a request the activity handler does not answer renews nothing", () => 
     "the signal at an organization's address with %s is answered 404 by Proxy",
     async (_label, credentials) => {
       const response = await gate(
-        new NextRequest(
-          "http://" + host + "/" + tenant + "/api/auth/activity",
-          {
-            method: "POST",
-            headers: { host, ...signal(host), ...credentials },
-          },
-        ),
+        new NextRequest(`http://${host}/${tenant}/api/auth/activity`, {
+          method: "POST",
+          headers: { host, ...signal(host), ...credentials },
+        }),
       );
+
       expect(response.status).toBe(404);
       expect(touches()).not.toContain(true);
-      for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
+
+      for (const call of bearer.mock.calls) {
+        expect(call[2]).toBe(false);
+      }
     },
   );
 
@@ -380,32 +443,36 @@ describe("a request the activity handler does not answer renews nothing", () => 
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       const named = "give-hope-demo.localhost";
       await gate(
-        new NextRequest("http://" + named + "/api/auth/activity", {
+        new NextRequest(`http://${named}/api/auth/activity`, {
           method: "POST",
           headers: { host: named, ...signal(named), ...credentials },
         }),
         { nameTenantId: tenant, nameGeneration: 1 },
       );
       expect(touches()).not.toContain(true);
-      for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
+
+      for (const call of bearer.mock.calls) {
+        expect(call[2]).toBe(false);
+      }
     },
   );
 });
 
 describe("Proxy renews only the credential the activity handler reads", () => {
   const host = "admin.localhost";
+
   const anon = Buffer.from(JSON.stringify({ role: "anon" })).toString(
     "base64url",
   );
 
   it.each([
     ["a malformed bearer", "Bearer junk"],
-    ["a bearer of another role", "Bearer fixture." + anon + ".signature"],
+    ["a bearer of another role", `Bearer fixture.${anon}.signature`],
   ])(
     "%s beside a valid cookie: the handler answers on the bearer, so the cookie is not renewed",
     async (_label, authorization) => {
       await gate(
-        new NextRequest("http://" + host + "/api/auth/activity", {
+        new NextRequest(`http://${host}/api/auth/activity`, {
           method: "POST",
           headers: { host, ...signal(host), authorization, cookie },
         }),
@@ -416,7 +483,7 @@ describe("Proxy renews only the credential the activity handler reads", () => {
 
   it("a user's bearer beside a valid cookie: the bearer is renewed and the cookie only checked", async () => {
     await gate(
-      new NextRequest("http://" + host + "/api/auth/activity", {
+      new NextRequest(`http://${host}/api/auth/activity`, {
         method: "POST",
         headers: { host, ...signal(host), authorization: userBearer, cookie },
       }),
@@ -436,11 +503,11 @@ describe("an Eve call with a valid bearer", () => {
     "%s reaches the Eve handler, not a redirect",
     async (_label, credentials) => {
       const response = await gate(
-        new NextRequest("http://" + host + "/eve/v1/session", {
+        new NextRequest(`http://${host}/eve/v1/session`, {
           method: "POST",
           headers: {
             host,
-            origin: "http://" + host,
+            origin: `http://${host}`,
             "content-type": "application/json",
             authorization: userBearer,
             ...credentials,
@@ -448,6 +515,7 @@ describe("an Eve call with a valid bearer", () => {
           body: "{}",
         }),
       );
+
       expect(response.status).toBe(200);
       expect(response.headers.get("x-middleware-next")).toBe("1");
       expect(response.headers.get("location")).toBeNull();

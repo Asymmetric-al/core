@@ -21,7 +21,7 @@ const MENU_ITEM_ONSELECT = new RegExp(
   "s",
 );
 
-const repoRoot = path.resolve(__dirname, "../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 
 describe("Base UI menu item handlers", () => {
   it("no menu item uses the Radix-era onSelect prop (use onClick)", async () => {
@@ -34,14 +34,18 @@ describe("Base UI menu item handlers", () => {
     expect(files.length).toBeGreaterThan(0);
 
     const offenders: string[] = [];
+
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
+
       if (!source.includes("onSelect=")) {
         continue;
       }
+
       // Check each JSX opening tag individually so an onSelect on a sibling
       // element (e.g. cmdk CommandItem) does not false-positive.
       const tags = source.match(/<[A-Z][A-Za-z]*\b[^>]*>/gs) ?? [];
+
       for (const tag of tags) {
         if (MENU_ITEM_ONSELECT.test(tag)) {
           offenders.push(path.relative(repoRoot, file));

@@ -1,27 +1,36 @@
 // @vitest-environment jsdom
+import { z } from "zod";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const toastMocks = vi.hoisted(() => ({
-  error: vi.fn(),
-  success: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({
-  toast: toastMocks,
-}));
-
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
-import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
-import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
+import {
+  OPERATION_DEFINITIONS,
+  RETURNED_GIFT_MESSAGE,
+} from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
+
+import { toast } from "sonner";
+
+const postedAction = z.looseObject({
+  expectedStagedGiftUpdatedAt: z.string(),
+  expectedRevision: z.string().optional(),
+});
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000901";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";
-const REQUEST_ID = "00000000-0000-4000-8000-000000000903";
 const PAGE_UPDATED_AT = "2026-12-01T08:00:00.000000+00:00";
 
 function makeDetailPayload(
@@ -151,31 +160,71 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   let fetchDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.spyOn(toast, "error");
+    vi.spyOn(toast, "success");
     fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
   });
 
   afterEach(() => {
     cleanup();
     getQueryClient().clear();
+    const requests = vi.mocked(fetch).mock;
     vi.restoreAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
       Reflect.deleteProperty(globalThis, "fetch");
     }
+
+    for (const [url, init] of requests.calls) {
+      const method = init?.method ?? "GET";
+
+      if (
+        !(
+          method === "GET" &&
+          url === `/api/admin/contribution-operations/${DONATION_ID}`
+        ) &&
+        !(
+          method === "POST" &&
+          url === "/api/admin/contribution-operations/actions"
+        )
+      ) {
+        throw new Error("Unexpected contribution request");
+      }
+    }
+
+    for (const result of requests.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
+    }
   });
 
   it("sends expectedStagedGiftUpdatedAt on overlay Approve and refetches detail when another person changed the gift", async () => {
+    const firstDetail = makeDetailPayload({ donorName: "Alice Donor" });
+    firstDetail.actionAvailability.push({
+      actionType: "resend_receipt",
+      available: true,
+      blockedReason: null,
+      nextStep: null,
+      riskLevel: "low",
+    });
+    let finish: (() => void) | undefined;
     let detailReads = 0;
-    const actionBodies: Array<Record<string, unknown>> = [];
+    const actionBodies: ReturnType<typeof readActionBody>[] = [];
+
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
-          actionBodies.push(
-            JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-          );
+          const body = readActionBody(init);
+          postedAction.parse(body);
+          actionBodies.push(body);
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+
           return {
             ok: false,
             status: 409,
@@ -185,7 +234,9 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
             }),
           };
         }
+
         detailReads += 1;
+
         return {
           ok: true,
           status: 200,
@@ -193,7 +244,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
             requestId: "req-recovery",
             contribution:
               detailReads === 1
-                ? makeDetailPayload({ donorName: "Alice Donor" })
+                ? firstDetail
                 : makeDetailPayload({
                     revision: "rev-page-2",
                     updatedAt: "2026-12-01T08:05:00.000000+00:00",
@@ -202,6 +253,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           }),
         };
       });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -212,7 +264,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
       </QueryProvider>,
     );
@@ -222,10 +274,18 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       { name: /approve/i },
       { timeout: 10_000 },
     );
+
+    const sendReceipt = view.getByRole("button", { name: /send receipt/i });
     fireEvent.click(approveButton);
+    await waitFor(() => {
+      expect(approveButton.getAttribute("tabindex")).toBeNull();
+      expect(sendReceipt.getAttribute("tabindex")).toBe("-1");
+    });
+    assert.isDefined(finish);
+    finish();
 
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/another person changed this gift/i),
       );
     });
@@ -237,78 +297,18 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     });
   });
 
-  it("sends expectedRevision and expectedStagedGiftUpdatedAt when approving a correction request and invalidates queries on stale refusal", async () => {
-    const decisionBodies: Array<Record<string, unknown>> = [];
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (_url: string, init?: RequestInit) => {
-        decisionBodies.push(
-          JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-        );
-        return new Response(
-          JSON.stringify({
-            error:
-              "Another person changed this gift since you loaded it. Reload the latest detail, review the changes, and try again.",
-          }),
-          { status: 409, headers: { "content-type": "application/json" } },
-        );
-      });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const queryClient = getQueryClient();
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
-
-    const view = render(
-      <QueryProvider>
-        <CorrectionApprovalPanel
-          correctionRequests={[
-            {
-              id: REQUEST_ID,
-              actionType: "donor_relink",
-              status: "pending",
-              reason: "Merged duplicate donor",
-              requestedByProfileId: "profile-requester",
-              requestedByName: "Staff Requester",
-              createdAt: "2026-12-01T07:30:00.000Z",
-              proposedChange: [{ label: "Donor", from: "Alice", to: "Bob" }],
-              viewerCanDecide: true,
-            },
-          ]}
-          detailRevision="rev-page-1"
-          stagedGiftUpdatedAt={PAGE_UPDATED_AT}
-        />
-      </QueryProvider>,
-    );
-
-    const approveButton = view.getByRole("button", { name: "Approve" });
-    fireEvent.click(approveButton);
-
-    await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(
-        expect.stringMatching(/another person changed this gift/i),
-      );
-    });
-    expect(decisionBodies[0]).toMatchObject({
-      decision: "approve",
-      expectedRevision: "rev-page-1",
-      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
-    });
-    expect(invalidateSpy).toHaveBeenCalled();
-  });
-
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {
     const detail = makeDetailPayload();
-    const actionBodies: Array<Record<string, unknown>> = [];
+    const actionBodies: ReturnType<typeof readActionBody>[] = [];
+
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
-          actionBodies.push(
-            JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-          );
+          const body = readActionBody(init);
+          postedAction.parse(body);
+          actionBodies.push(body);
+
           return {
             ok: true,
             status: 200,
@@ -322,6 +322,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
             }),
           };
         }
+
         return {
           ok: true,
           status: 200,
@@ -331,6 +332,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           }),
         };
       });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -340,7 +342,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -353,11 +355,147 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       { name: "Approve and post gift" },
       { timeout: 10_000 },
     );
+
     fireEvent.click(submit);
 
     await waitFor(() => {
       expect(actionBodies).toHaveLength(1);
     });
     expect(actionBodies[0]?.expectedStagedGiftUpdatedAt).toBe(PAGE_UPDATED_AT);
+    const [body] = actionBodies;
+    assert.isDefined(body);
+    expect(Object.keys(body)).toEqual([
+      "actionType",
+      "contributionId",
+      "stagedGiftId",
+      "sourceSurface",
+      "reason",
+      "confirmationToken",
+      "expectedRevision",
+      "expectedStagedGiftUpdatedAt",
+      "idempotencyKey",
+      "payload",
+    ]);
+  });
+
+  it("invalidates the contributions list and needs-attention queries on a stale 409 from ContributionDetailOverlay", async () => {
+    const invalidateSpy = vi.spyOn(getQueryClient(), "invalidateQueries");
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/actions")) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ error: RETURNED_GIFT_MESSAGE }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          requestId: "req-stale-list",
+          contribution: makeDetailPayload(),
+        }),
+      };
+    });
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionDetailOverlay
+          donationId={DONATION_ID}
+          sourceSurface="contribution_hub"
+          onClose={vi.fn<() => void>()}
+        />
+      </QueryProvider>,
+    );
+
+    const approveButton = await view.findByRole(
+      "button",
+      { name: /approve/i },
+      { timeout: 10_000 },
+    );
+
+    fireEvent.click(approveButton);
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
+    });
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map(
+      ([filters]) => filters?.queryKey,
+    );
+
+    expect(invalidatedKeys).toContainEqual(ADMIN_CONTRIBUTIONS_QUERY_KEY);
+    expect(invalidatedKeys).toContainEqual(
+      MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+    );
+  });
+
+  it("invalidates the contributions list and needs-attention queries on a stale 409 from ContributionOperationShell", async () => {
+    const invalidateSpy = vi.spyOn(getQueryClient(), "invalidateQueries");
+    const detail = makeDetailPayload();
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/actions")) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ error: RETURNED_GIFT_MESSAGE }),
+        };
+      }
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          requestId: "req-stale-shell",
+          contribution: detail,
+        }),
+      };
+    });
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.approve_staged_gift}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    const submit = await view.findByRole(
+      "button",
+      { name: "Approve and post gift" },
+      { timeout: 10_000 },
+    );
+
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(view.getByText(RETURNED_GIFT_MESSAGE)).toBeTruthy();
+    });
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map(
+      ([filters]) => filters?.queryKey,
+    );
+
+    expect(invalidatedKeys).toContainEqual(ADMIN_CONTRIBUTIONS_QUERY_KEY);
+    expect(invalidatedKeys).toContainEqual(
+      MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+    );
   });
 });

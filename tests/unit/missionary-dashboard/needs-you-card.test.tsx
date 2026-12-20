@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -56,12 +56,15 @@ describe("Needs you", () => {
         ]}
       />,
     );
+
     const grace = screen.getByRole("link", {
       name: "View partner: Grace Community Church",
     });
+
     const taylor = screen.getByRole("link", {
       name: "View partner: Taylor Nguyen",
     });
+
     expect(grace.textContent).toBe("View partner");
     expect(grace.getAttribute("href")).toBe("/donors?partner=grace");
     expect(taylor.getAttribute("href")).toBe("/donors?partner=taylor");

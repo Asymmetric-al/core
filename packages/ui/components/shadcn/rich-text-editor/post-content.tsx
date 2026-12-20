@@ -25,7 +25,10 @@ export function PostContent({
     () => withholdPostImages(value, withAppBasePath),
     [value],
   );
-  if (!value) return null;
+
+  if (!value) {
+    return null;
+  }
 
   const richTextClasses = richTextClassName ?? htmlClassName;
   const htmlClasses = htmlClassName ?? richTextClassName;

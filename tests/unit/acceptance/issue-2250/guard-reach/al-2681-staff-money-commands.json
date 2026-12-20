@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2681: staff receipt resend commands delegate shared intake/gift locking, receipt chain review, workflow_dispatch_requests queuing, and audit logging to private.queue_receipt_resend."
+  ],
+  "entries": [
+    "private.queue_receipt_resend(tenant_guard.command_context,uuid,uuid,uuid,text,text,jsonb) EXECUTE"
+  ]
+}

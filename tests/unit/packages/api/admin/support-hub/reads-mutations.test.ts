@@ -18,14 +18,17 @@ describe("support-hub adapter — reads", () => {
     const conversations = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
+
     expect(conversations.length).toBeGreaterThan(0);
   });
 
   it("filters conversations by status", async () => {
     const all = await inMemorySupportHubAdapter.conversations.list({});
+
     const open = await inMemorySupportHubAdapter.conversations.list({
       status: "open",
     });
+
     expect(open.every((conversation) => conversation.status === "open")).toBe(
       true,
     );
@@ -36,12 +39,18 @@ describe("support-hub adapter — reads", () => {
     const conversations = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
+
     const target = conversations[0];
     expect(target).toBeDefined();
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     const messages = await inMemorySupportHubAdapter.conversations.listMessages(
       target.id,
     );
+
     expect(messages.every((m) => m.conversationId === target.id)).toBe(true);
   });
 });
@@ -51,16 +60,23 @@ describe("support-hub adapter — mutations", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
-    if (!conversation) throw new Error("seed missing");
+
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
+
     const assigned = await inMemorySupportHubAdapter.conversations.assign({
       conversationId: conversation.id,
       assigneeAgentId: "agent-emily-thompson",
     });
+
     expect(assigned.assignee?.id).toBe("agent-emily-thompson");
+
     const unassigned = await inMemorySupportHubAdapter.conversations.assign({
       conversationId: conversation.id,
       assigneeAgentId: null,
     });
+
     expect(unassigned.assignee).toBeNull();
   });
 
@@ -68,11 +84,16 @@ describe("support-hub adapter — mutations", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
-    if (!conversation) throw new Error("seed missing");
+
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
+
     const resolved = await inMemorySupportHubAdapter.conversations.setStatus({
       conversationId: conversation.id,
       status: "resolved",
     });
+
     expect(resolved.status).toBe("resolved");
     expect(resolved.snoozedUntil).toBeNull();
     expect(resolved.resolvedAt).not.toBeNull();
@@ -82,20 +103,27 @@ describe("support-hub adapter — mutations", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
-    if (!conversation) throw new Error("seed missing");
+
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
+
     const target = await inMemorySupportHubAdapter.conversations.toggleLabel({
       conversationId: conversation.id,
       labelId: "label-finance",
       mode: "add",
     });
+
     expect(target.labels.some((label) => label.id === "label-finance")).toBe(
       true,
     );
+
     const removed = await inMemorySupportHubAdapter.conversations.toggleLabel({
       conversationId: conversation.id,
       labelId: "label-finance",
       mode: "remove",
     });
+
     expect(removed.labels.some((label) => label.id === "label-finance")).toBe(
       false,
     );
@@ -105,12 +133,17 @@ describe("support-hub adapter — mutations", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
-    if (!conversation) throw new Error("seed missing");
+
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
+
     const message = await inMemorySupportHubAdapter.messages.addPrivateNote({
       conversationId: conversation.id,
       authorAgentId: "agent-emily-thompson",
       bodyText: "Looping in finance.",
     });
+
     expect(message.type).toBe("note");
     expect(message.isPrivate).toBe(true);
   });
@@ -119,13 +152,18 @@ describe("support-hub adapter — mutations", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
-    if (!conversation) throw new Error("seed missing");
+
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
+
     const reply = await inMemorySupportHubAdapter.messages.sendReply({
       conversationId: conversation.id,
       authorAgentId: "agent-emily-thompson",
       mode: "send",
       payload: { html: "<p>Hello</p>", text: "Hello" },
     });
+
     expect(reply.deliveryState).toBe("queued");
   });
 
@@ -136,6 +174,7 @@ describe("support-hub adapter — mutations", () => {
       tone: "blue",
       description: null,
     });
+
     expect(label.id).toMatch(/^label-/);
   });
 
@@ -149,6 +188,7 @@ describe("support-hub adapter — mutations", () => {
         { kind: "add_label", labelId: "label-finance" },
       ],
     });
+
     expect(macro.actions).toHaveLength(2);
   });
 });

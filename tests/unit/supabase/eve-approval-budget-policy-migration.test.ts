@@ -7,7 +7,7 @@ const sql = readFileSync(
     "../../../supabase/migrations/20260718015747_eve_approval_budget_policy.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("Eve approval and budget policy migration", () => {

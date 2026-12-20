@@ -4,15 +4,17 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const POSTGRES_IMAGE =
   "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
+
 const DATABASE_NAME = "asym_phase11_restore";
 const CONTAINER_DUMP_PATH = "/tmp/phase11-restore.dump";
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -42,6 +44,7 @@ function waitForPostgres(container) {
         "-d",
         DATABASE_NAME,
       ]);
+
       return;
     } catch {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
@@ -53,6 +56,7 @@ function waitForPostgres(container) {
 
 export function parseRestoreCount(text) {
   const [rowCount, minMarker, maxMarker] = text.trim().split("|");
+
   return {
     rowCount: Number(rowCount),
     minMarker,
@@ -194,6 +198,7 @@ export function runBackupRestoreProof() {
       "-c",
       "select count(*), min(marker), max(marker) from public.phase11_restore_probe;",
     ]);
+
     const counts = parseRestoreCount(countOutput);
 
     return buildBackupRestoreSummary({
@@ -210,11 +215,12 @@ export function runBackupRestoreProof() {
         // Container may already be gone because --rm was used.
       }
     }
+
     rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url)) {
   const summary = runBackupRestoreProof();
   console.log(formatBackupRestoreSummary(summary));
   process.exitCode = summary.status === "passed" ? 0 : 1;

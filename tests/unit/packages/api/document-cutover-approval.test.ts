@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DocumentEnvironmentFixture,
   buildAssessmentInput,
+  buildFixtureDetectors,
 } from "./document-cutover-test-fixture";
 import {
   DOCUMENT_CUTOVER_PROOFS_DIR,
@@ -16,6 +17,7 @@ import {
 import type { DocumentCutoverAssessment } from "../../../../packages/api/src/document-cutover";
 
 const OWNER = { ownerId: "owner-blake", ownerRole: "platform_owner" };
+
 const AUTHORIZATION = {
   owners: [{ id: OWNER.ownerId, role: OWNER.ownerRole }],
 };
@@ -29,7 +31,7 @@ function goApproval() {
 }
 
 async function cleanAssessment(): Promise<DocumentCutoverAssessment> {
-  return assessDocumentCutoverEnvironment(
+  return await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture()),
   );
 }
@@ -37,7 +39,8 @@ async function cleanAssessment(): Promise<DocumentCutoverAssessment> {
 async function stoppedAssessment(): Promise<DocumentCutoverAssessment> {
   const fixture = new DocumentEnvironmentFixture();
   fixture.seedRow("pdf_templates", { id: "t1", tenant_id: "tenant-1" });
-  return assessDocumentCutoverEnvironment(buildAssessmentInput(fixture));
+
+  return await assessDocumentCutoverEnvironment(buildAssessmentInput(fixture));
 }
 
 describe("recordDocumentCutoverApproval", () => {
@@ -62,6 +65,7 @@ describe("recordDocumentCutoverApproval", () => {
     expect(proof.proofPath).toBe(
       `${DOCUMENT_CUTOVER_PROOFS_DIR}/${proof.recordedAt.replaceAll(":", "-")}-${proof.proofId}.json`,
     );
+
     for (const legacy of ["attestation", "attestedBy", "attestationContext"]) {
       expect(proof).not.toHaveProperty(legacy);
     }
@@ -69,7 +73,7 @@ describe("recordDocumentCutoverApproval", () => {
     const verification = await verifyDocumentCutoverEnvironmentProof(proof);
     expect(verification).toEqual({ valid: true, failures: [] });
 
-    expect(await store.getById(proof.proofId)).toEqual(proof);
+    await expect(store.getById(proof.proofId)).resolves.toEqual(proof);
   });
 
   it("rejects go approval of a stopped assessment server-side even if the caller claims authorization", async () => {
@@ -89,11 +93,12 @@ describe("recordDocumentCutoverApproval", () => {
       code: "unsafe_assessment",
     });
 
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("rejects go approval of an incomplete assessment", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         resolveEnvironment: async () => {
@@ -174,6 +179,93 @@ describe("recordDocumentCutoverApproval", () => {
     ).rejects.toMatchObject({ code: "assessment_tampered" });
   });
 
+  it.each([
+    {
+      order: "the table detector's rows then tenants",
+      counts: undefined,
+      codes: ["rows_present", "tenant_data_present"],
+      digest:
+        "95fb97c916744d1f929a7a5bc87a73c316ab3a06477df6f23d5cc1fd70ece4c0",
+    },
+    {
+      order: "tenants then rows",
+      counts: { tenants: 1, rows: 1 },
+      codes: ["tenant_data_present", "rows_present"],
+      digest:
+        "938e8cc8dd70305fba9783a210f1d6428c0decaf3788c08be36b772b990e00d8",
+    },
+    {
+      order: "only an unregistered nonzero count",
+      counts: { rows: 0, futureCount: 2 },
+      codes: [undefined],
+      digest:
+        "9ff186aaa0da3c710b5f0233d164036dd86c63058e9bc0dd8cfdf8a6a39c7a80",
+    },
+    {
+      order: "an unregistered count before tenants and rows",
+      counts: { futureCount: 2, tenants: 1, rows: 1 },
+      codes: [undefined, "tenant_data_present", "rows_present"],
+      digest:
+        "8ceed45c99bff889caf4ca7b0c0243d5d82772585971505539beec37a9288a35",
+    },
+  ])(
+    "preserves the version 1 proof for $order",
+    async ({ counts, codes, digest }) => {
+      const fixture = new DocumentEnvironmentFixture();
+      fixture.seedRow("pdf_templates", { id: "t1", tenant_id: "tenant-1" });
+      const detectors = buildFixtureDetectors(fixture);
+      const now = () => new Date("2026-07-22T12:00:00.000Z");
+
+      const tableDetector = detectors.find(
+        (detector) => detector.surfaceKind === "database_table",
+      );
+
+      if (counts && tableDetector) {
+        const inspect = tableDetector.inspectSurface;
+
+        tableDetector.inspectSurface = async (table) => {
+          const inspection = await inspect(table);
+
+          return table === "pdf_templates"
+            ? { ...inspection, relianceCounts: counts }
+            : inspection;
+        };
+      }
+
+      const assessment = await assessDocumentCutoverEnvironment(
+        buildAssessmentInput(fixture, {
+          detectors,
+          now,
+          generateId: () => "assessment-1",
+        }),
+      );
+
+      expect(assessment.proposedOutcome).toBe("stop_the_line");
+      expect(
+        assessment.blockingReasons.map((reason) => reason.code),
+      ).toStrictEqual(codes);
+      expect(
+        assessment.blockingReasons.every((reason) =>
+          Object.hasOwn(reason, "code"),
+        ),
+      ).toBe(true);
+
+      const proof = await recordDocumentCutoverApproval({
+        assessment,
+        now,
+        generateId: () => "proof-1",
+        store: new InMemoryDocumentCutoverProofStore(),
+        owner: OWNER,
+        approval: {
+          decision: "no_go",
+          approvalStatement: "Stop for reliance.",
+        },
+      });
+
+      expect(proof.digest).toBe(digest);
+    },
+  );
+
   it("always records a no-go decision as an immutable stop-the-line proof", async () => {
     const assessment = await stoppedAssessment();
     const store = new InMemoryDocumentCutoverProofStore();
@@ -206,6 +298,7 @@ describe("recordDocumentCutoverApproval", () => {
       authorization: AUTHORIZATION,
       store,
     });
+
     const second = await recordDocumentCutoverApproval({
       assessment: await cleanAssessment(),
       owner: OWNER,
@@ -215,14 +308,18 @@ describe("recordDocumentCutoverApproval", () => {
     });
 
     expect(second.proofId).not.toBe(first.proofId);
-    expect(await store.list()).toHaveLength(2);
+    await expect(store.list()).resolves.toHaveLength(2);
 
     // Store rejects any overwrite of an existing proof id.
     await expect(store.append(first)).rejects.toThrow(/append-only/);
 
     // Mutating a read copy never affects the stored record.
     const copy = await store.getById(first.proofId);
-    if (copy) copy.outcome = "stop_the_line";
+
+    if (copy) {
+      copy.outcome = "stop_the_line";
+    }
+
     expect((await store.getById(first.proofId))?.outcome).toBe(
       "clean_preproduction_proof",
     );
@@ -230,6 +327,7 @@ describe("recordDocumentCutoverApproval", () => {
 
   it("throws instead of clean-proofing when an operator substitutes tenant or environment identity", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         expectedEnvironment: { databaseProjectId: "different-project" },
@@ -253,9 +351,11 @@ describe("approval re-derives safety from primitive evidence", () => {
   it("rejects a forged assessment that claims clean over a production classification", async () => {
     const assessment = await cleanAssessment();
     const forged = structuredClone(assessment);
+
     if (forged.environment) {
       forged.environment.productionClassification = "production";
     }
+
     // Summary fields still claim clean; evidence digests remain valid.
     expect(forged.proposedOutcome).toBe("clean_preproduction_proof");
     expect(forged.blockingReasons).toEqual([]);
@@ -383,6 +483,7 @@ describe("approval re-derives safety from primitive evidence", () => {
       authorization: AUTHORIZATION,
       store,
     });
+
     expect(proof.outcome).toBe("clean_preproduction_proof");
   });
 
@@ -398,6 +499,7 @@ describe("approval re-derives safety from primitive evidence", () => {
         approval: goApproval(),
         authorization: {
           owners: [{ id: OWNER.ownerId, role: "other_role" }],
+          // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 verifies that legacy #2066 IDs cannot override a role mismatch under #2067.
           allowedOwnerIds: [OWNER.ownerId],
         },
         store,
@@ -410,12 +512,16 @@ describe("approval re-derives safety from primitive evidence", () => {
         assessment,
         owner: OWNER,
         approval: goApproval(),
-        authorization: { owners: [], allowedOwnerIds: [OWNER.ownerId] },
+        authorization: {
+          owners: [],
+          // oxlint-disable-next-line typescript/no-deprecated -- AL-2728 verifies that legacy #2066 IDs cannot override an empty owners list under #2067.
+          allowedOwnerIds: [OWNER.ownerId],
+        },
         store,
       }),
     ).rejects.toMatchObject({ code: "owner_unauthorized" });
 
-    expect(await store.list()).toEqual([]);
+    await expect(store.list()).resolves.toEqual([]);
   });
 
   it("records the caller's non-authorizing provenance and proof directory", async () => {
@@ -459,7 +565,7 @@ describe("approval re-derives safety from primitive evidence", () => {
           store,
         }),
       ).rejects.toThrow(/outside/);
-      expect(await store.list()).toEqual([]);
+      await expect(store.list()).resolves.toEqual([]);
     },
   );
 });

@@ -20,37 +20,43 @@
  * transaction, always rolled back; callers are emulated as PostgREST does it
  * (../issue-2674/harness.ts).
  */
+import { readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
+
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const NO_CALLER = "platform: a platform command needs a signed-in caller";
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c: the operator list and the shared operator check (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    let id: Record<string, string> = {};
-    const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
+    const db = new Client({ connectionString: ADMIN_URL });
+    const id: Partial<Record<"OP" | "PERSON", string>> = {};
+    const as = asRole(db, id);
 
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     /** One check = one transaction: OP is on the list, PERSON is not. */
     async function tx(fn: () => Promise<void>) {
-      id = { OP: randomUUID(), PERSON: randomUUID() };
+      id.OP = randomUUID();
+      id.PERSON = randomUUID();
       await db.query("begin");
+
       try {
         await db.query("insert into auth.users (id) values ($1), ($2)", [
           id.OP,
@@ -67,12 +73,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function one(sql: string, params: unknown[] = []) {
-      return (await db.query(sql, params)).rows[0] as Record<string, unknown>;
+      return readRow((await db.query(sql, params)).rows[0]);
     }
 
     /** Owner, rights, search path and EXECUTE grantees other than the owner. */
-    async function shape(signature: string) {
-      return one(
+    async function functionGrants(signature: string) {
+      return await one(
         `select p.proowner::regrole::text as owner, p.prosecdef as definer, p.proconfig as config,
                 pg_get_function_result(p.oid) as result,
                 array(select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -97,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
                            and a.attacl is not null order by 1) as column_grants
              from pg_class c where c.oid = 'authz.platform_operators'::regclass`,
         );
+
         expect(table).toEqual({
           owner: "postgres",
           rls: true,
@@ -105,7 +112,8 @@ describe.skipIf(!ADMIN_URL)(
           grantees: [],
           column_grants: [],
         });
-        for (const role of ["anon", "authenticated", "service_role"])
+
+        for (const role of ["anon", "authenticated", "service_role"]) {
           for (const sql of [
             "select * from authz.platform_operators",
             "insert into authz.platform_operators (user_id, added_by, reason) select id, 'x', 'x' from auth.users limit 1",
@@ -114,6 +122,7 @@ describe.skipIf(!ADMIN_URL)(
             const out = await as(role, { sub: "OP", aal: "aal2" }, sql);
             expect([role, sql, out.code]).toEqual([role, sql, "42501"]);
           }
+        }
       }));
 
     it("a login on the list cannot be deleted while it is there", () =>
@@ -133,40 +142,49 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "OP", aal },
             "select public.caller_is_platform_operator() as v",
           );
+
           expect([aal, op.code, op.rows]).toEqual([aal, null, [{ v: true }]]);
+
           const person = await as(
             "authenticated",
             { sub: "PERSON", aal },
             "select public.caller_is_platform_operator() as v",
           );
+
           expect([aal, person.code, person.rows]).toEqual([
             aal,
             null,
             [{ v: false }],
           ]);
         }
+
         const noSession = await as(
           "authenticated",
           { sub: null },
           "select public.caller_is_platform_operator() as v",
         );
+
         expect([noSession.code, noSession.rows]).toEqual([
           null,
           [{ v: false }],
         ]);
+
         for (const role of ["anon", "service_role"]) {
           const out = await as(
             role,
             { sub: "OP", aal: "aal2" },
             "select public.caller_is_platform_operator() as v",
           );
+
           expect([role, out.code]).toEqual([role, "42501"]);
         }
       }));
 
     it("the read function is a postgres-owned definer in public with an empty search path, for signed-in users only", () =>
       tx(async () => {
-        expect(await shape("public.caller_is_platform_operator()")).toEqual({
+        await expect(
+          functionGrants("public.caller_is_platform_operator()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: true,
           config: ['search_path=""'],
@@ -180,13 +198,14 @@ describe.skipIf(!ADMIN_URL)(
         for (const fn of [
           "public.platform_operator_session()",
           "platform.operator_session()",
-        ])
+        ]) {
           for (const aal of ["aal1", "aal2"]) {
             const out = await as(
               "authenticated",
               { sub: "PERSON", aal },
               `select ${fn} as r`,
             );
+
             expect([fn, aal, out.code, out.message]).toEqual([
               fn,
               aal,
@@ -194,6 +213,7 @@ describe.skipIf(!ADMIN_URL)(
               NOT_OPERATOR,
             ]);
           }
+        }
       }));
 
     it("the shared check refuses an operator whose session has no second factor", () =>
@@ -204,6 +224,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "OP", ...caller },
             "select public.platform_operator_session() as r",
           );
+
           expect([out.code, out.message]).toEqual(["42501", NO_SECOND_FACTOR]);
         }
       }));
@@ -215,6 +236,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "OP", aal: "aal2" },
           "select public.platform_operator_session() as r",
         );
+
         expect(out.code, out.message).toBeNull();
         expect(out.rows).toEqual([{ r: { operator_id: id.OP } }]);
       }));
@@ -225,17 +247,21 @@ describe.skipIf(!ADMIN_URL)(
           "delete from authz.platform_operators where user_id = $1",
           [id.OP],
         );
+
         const out = await as(
           "authenticated",
           { sub: "OP", aal: "aal2" },
           "select public.platform_operator_session() as r",
         );
+
         expect([out.code, out.message]).toEqual(["42501", NOT_OPERATOR]);
+
         const read = await as(
           "authenticated",
           { sub: "OP", aal: "aal2" },
           "select public.caller_is_platform_operator() as v",
         );
+
         expect(read.rows).toEqual([{ v: false }]);
       }));
 
@@ -246,26 +272,32 @@ describe.skipIf(!ADMIN_URL)(
           { sub: null },
           "select public.platform_operator_session() as r",
         );
+
         expect([out.code, out.message]).toEqual(["42501", NO_CALLER]);
+
         for (const role of ["anon", "service_role"]) {
           const denied = await as(
             role,
             { sub: "OP", aal: "aal2" },
             "select public.platform_operator_session() as r",
           );
+
           expect([role, denied.code]).toEqual([role, "42501"]);
         }
       }));
 
     it("caller_on_operator_list keeps stage 1's signature, owner and grants, and reads the list for the session caller", () =>
       tx(async () => {
-        expect(await shape("platform.caller_on_operator_list()")).toEqual({
+        await expect(
+          functionGrants("platform.caller_on_operator_list()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: false,
           config: ['search_path=""'],
           result: "boolean",
           grantees: [],
         });
+
         // As the owner, which is how a platform command calls it.
         for (const [who, expected] of [
           ["OP", true],
@@ -284,26 +316,32 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the shared check names nothing in auth, and the command and its wrapper follow the platform convention", () =>
       tx(async () => {
-        expect(await shape("platform.operator_session()")).toEqual({
+        await expect(
+          functionGrants("platform.operator_session()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: true,
           config: ['search_path=""'],
           result: "jsonb",
           grantees: ["authenticated"],
         });
-        expect(await shape("public.platform_operator_session()")).toEqual({
+        await expect(
+          functionGrants("public.platform_operator_session()"),
+        ).resolves.toEqual({
           owner: "postgres",
           definer: false,
           config: ['search_path=""'],
           result: "jsonb",
           grantees: ["authenticated"],
         });
+
         const bodies = await one(
           `select string_agg(p.prosrc, ' ') as src from pg_proc p
              where p.oid in ('platform.caller_on_operator_list()'::regprocedure,
                              'platform.require_operator()'::regprocedure,
                              'platform.operator_session()'::regprocedure)`,
         );
+
         expect(String(bodies.src)).not.toMatch(/(?<![\w$."])"?auth"?\s*\./i);
       }));
   },

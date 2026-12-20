@@ -24,13 +24,13 @@ import {
   MODULE_PATH,
   ok,
   passLine,
+  queryResult,
   read,
   REFUSED_LAST_LINE,
   refusedFirstLine,
   THROWS,
   timedOut,
   VERIFY_FAILED_RE,
-  type QueryResult,
 } from "./harness";
 
 const lines = (...items: string[]) => `${items.join("\n")}\n`;
@@ -38,9 +38,13 @@ const lines = (...items: string[]) => `${items.join("\n")}\n`;
 async function query(replies: Parameters<typeof fakeRun>[0]) {
   const mod = await loadModule();
   const fake = fakeRun(replies);
-  const result = (await mod.queryReleaseBlockers({
-    run: fake.run,
-  })) as QueryResult;
+
+  const result = queryResult.parse(
+    await mod.queryReleaseBlockers({
+      run: fake.run,
+    }),
+  );
+
   return { mod, result, calls: fake.calls, run: fake.run };
 }
 
@@ -49,11 +53,14 @@ describe("issue #2277 criterion 1: module exports", () => {
     const mod = await loadModule();
     expect(mod.RELEASE_BLOCKER_LABEL).toBe("release-blocker");
     expect(mod.RELEASE_REPO).toBe("Asymmetric-al/core");
-    const fns = ["query", "evaluate", "assertNo"].map(
-      (p) => `${p}ReleaseBlockers`,
+
+    const fns = (["query", "evaluate", "assertNo"] as const).map(
+      (p) => `${p}ReleaseBlockers` as const,
     );
-    for (const name of fns)
-      expect(typeof mod[name as "queryReleaseBlockers"], name).toBe("function");
+
+    for (const name of fns) {
+      expect(mod[name]).toBeTypeOf("function");
+    }
   });
 });
 
@@ -68,7 +75,9 @@ describe("issue #2277 criterion 2: no blockers", () => {
       const logged: string[] = [];
       await mod.assertNoReleaseBlockers({
         run: fake.run,
-        log: (line) => logged.push(String(line)),
+        log: (line: unknown) => {
+          logged.push(String(line));
+        },
         stage,
       });
       expect(logged).toContain(passLine(stage));
@@ -82,6 +91,7 @@ describe("issue #2277 criterion 3: N blockers", () => {
     item(17, { title: "First one" }),
     item(2273, { title: "Second: data loss" }),
   );
+
   const expectedBlockers = [
     { number: 17, title: "First one" },
     { number: 2273, title: "Second: data loss" },
@@ -90,6 +100,7 @@ describe("issue #2277 criterion 3: N blockers", () => {
     ...b,
     url: `https://github.com/Asymmetric-al/core/issues/${b.number}`,
   }));
+
   const expectedMessage = [
     refusedFirstLine(3),
     ...expectedBlockers.map((b) => `  #${b.number} ${b.title} ${b.url}`),
@@ -109,17 +120,26 @@ describe("issue #2277 criterion 3: N blockers", () => {
     const fake = fakeRun([LABEL_OK, ok(out)]);
     const logged: string[] = [];
     let thrown: unknown;
+
     try {
       await mod.assertNoReleaseBlockers({
         run: fake.run,
-        log: (line) => logged.push(String(line)),
+        log: (line: unknown) => {
+          logged.push(String(line));
+        },
         stage: "pre-flight",
       });
     } catch (error) {
       thrown = error;
     }
+
     expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message.split("\n")).toEqual(expectedMessage);
+
+    if (!(thrown instanceof Error)) {
+      throw new TypeError("Expected release refusal");
+    }
+
+    expect(thrown.message.split("\n")).toEqual(expectedMessage);
     expect(logged).not.toContain(passLine("pre-flight"));
   });
 });
@@ -130,6 +150,7 @@ describe("issue #2277 criterion 4: PRs and closed items are ignored", () => {
       LABEL_OK,
       ok(lines(item(9, { pr: true }), item(5), item(3, { state: "closed" }))),
     ]);
+
     expect(result).toEqual({
       ok: true,
       blockers: [
@@ -150,6 +171,7 @@ describe("issue #2277 criterion 4: PRs and closed items are ignored", () => {
       LABEL_OK,
       ok(lines(item(9, { pr: true }))),
     ]);
+
     expect(result).toEqual({ ok: true, blockers: [] });
     expect(mod.evaluateReleaseBlockers(result).allowed).toBe(true);
   });
@@ -185,27 +207,29 @@ describe("issue #2277 criterion 6: fail closed", () => {
     ],
   };
 
-  for (const [name, replies] of Object.entries(cases)) {
-    it(`${name}: refuses with "could not verify" and never throws`, async () => {
+  it.each(Object.entries(cases))(
+    '%s: refuses with "could not verify" and never throws',
+    async (_name, replies) => {
       const mod = await loadModule();
       const fake = fakeRun(replies);
       let result: unknown;
       expect(() => {
         result = mod.queryReleaseBlockers({ run: fake.run });
       }).not.toThrow();
-      result = await result;
-      expect((result as QueryResult).ok).toBe(false);
-      const verdict = mod.evaluateReleaseBlockers(result);
+      const answer = queryResult.parse(await result);
+      expect(answer.ok).toBe(false);
+      const verdict = mod.evaluateReleaseBlockers(answer);
       expect(verdict.allowed).toBe(false);
       expect(verdict.message).toMatch(VERIFY_FAILED_RE);
-    });
-  }
+    },
+  );
 });
 
 describe("issue #2277 criterion 7: exact commands", () => {
   it("makes exactly the two §2.1 calls, in order", async () => {
     const { calls } = await query([LABEL_OK, ok(lines(item(1)))]);
     expect(calls).toEqual([LABEL_ARGS, LIST_ARGS]);
+
     for (const call of calls) {
       const text = call.join(" ");
       expect(text).not.toMatch(/search\/issues|gh issue list|gh search/u);

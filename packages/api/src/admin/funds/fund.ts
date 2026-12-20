@@ -1,3 +1,5 @@
+import { rpcArgs } from "@asym/database/types";
+
 import {
   ORGANIZATION_FUNDS_CAPABILITY,
   UUID_PATTERN,
@@ -7,7 +9,6 @@ import {
   noStoreJson,
   rpcErrorResponse,
   updateOrganizationFundBodySchema,
-  type OrganizationFundSessionClient,
 } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -16,6 +17,7 @@ export const PATCH = withOperation(
   async ({ auth, request, sessionClient, requestId }, routeContext) => {
     try {
       const fundId = await extractFundId(routeContext);
+
       if (!UUID_PATTERN.test(fundId)) {
         return noStoreJson(
           { error: "Valid fundId is required.", requestId },
@@ -25,6 +27,7 @@ export const PATCH = withOperation(
 
       const rawBody = await ensureJsonBody(request);
       const parsed = updateOrganizationFundBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return noStoreJson(
           {
@@ -37,8 +40,10 @@ export const PATCH = withOperation(
       }
 
       let nextName: string | null = null;
+
       if (parsed.data.name !== undefined) {
         const name = isValidName(parsed.data.name);
+
         if (!name.ok) {
           return noStoreJson(
             {
@@ -49,16 +54,19 @@ export const PATCH = withOperation(
             400,
           );
         }
+
         nextName = name.text;
       }
 
       let nextPublicNote: string | null = null;
       let clearPublicNote = false;
+
       if (parsed.data.publicNote !== undefined) {
         if (parsed.data.publicNote === null) {
           clearPublicNote = true;
         } else {
           const note = isValidOptionalNote(parsed.data.publicNote);
+
           if (!note.ok) {
             return noStoreJson(
               {
@@ -69,6 +77,7 @@ export const PATCH = withOperation(
               400,
             );
           }
+
           if (note.text === null) {
             clearPublicNote = true;
           } else {
@@ -77,15 +86,17 @@ export const PATCH = withOperation(
         }
       }
 
-      const client = sessionClient as unknown as OrganizationFundSessionClient;
-      const { data, error } = await client.rpc("update_organization_fund", {
-        p_tenant_id: auth.tenantId,
-        p_fund_id: fundId,
-        p_name: nextName,
-        p_public_note: nextPublicNote,
-        p_restriction_class: parsed.data.restrictionClass ?? null,
-        p_clear_public_note: clearPublicNote,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "update_organization_fund",
+        rpcArgs("update_organization_fund", {
+          p_tenant_id: auth.tenantId,
+          p_fund_id: fundId,
+          p_name: nextName,
+          p_public_note: nextPublicNote,
+          p_restriction_class: parsed.data.restrictionClass ?? null,
+          p_clear_public_note: clearPublicNote,
+        }),
+      );
 
       if (error) {
         return rpcErrorResponse(

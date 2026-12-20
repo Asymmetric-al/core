@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const section =
-  readFileSync("docs/ops/release-job.md", "utf8")
+  readFileSync("docs/ops/release-job.md", "utf-8")
     .split("### Eve answers only a verified operator")[1]
     ?.split("\n### ")[0] ?? "";
+
 const commands = section.match(/^ *psql .* -f eve-channels\.sql$/gm) ?? [];
 const query = section.split("```sql\n")[1]?.split("```")[0] ?? "";
 const laterOnly = /^ *\\if :release11 *$([\s\S]*?)^ *\\endif *$/gm;
@@ -14,13 +15,16 @@ describe("Eve release evidence", () => {
     expect(commands).toHaveLength(2);
     expect(commands[0]).toContain("-v release11=false");
     expect(commands[1]).toContain("-v release11=true");
-    for (const command of commands)
+
+    for (const command of commands) {
       expect(command).toContain("-v ON_ERROR_STOP=1");
+    }
+
     expect(query).toContain(":'release11'::boolean as release11 \\gset");
   });
 
   it("keeps both snapshots complete without resolving a later function on Release 10", () => {
-    const common = query.replace(laterOnly, "").replace(/\s+/g, " ");
+    const common = query.replaceAll(laterOnly, "").replaceAll(/\s+/g, " ");
     expect(common).not.toMatch(/mail_suppression_key|email_suppressions/i);
     expect(common).toMatch(/rc\.enabled and not rc\.opted_out/);
     expect(common).toContain("p.email is not null");
@@ -42,7 +46,8 @@ describe("Eve release evidence", () => {
     const filter = [...query.matchAll(laterOnly)]
       .map((match) => match[1])
       .join(" ")
-      .replace(/\s+/g, " ");
+      .replaceAll(/\s+/g, " ");
+
     expect(filter).toContain(
       "public.mail_suppression_key(p.email) is not null",
     );
@@ -57,7 +62,7 @@ describe("Eve release evidence", () => {
   });
 
   it("checks each worker's own scope and sender key, and takes the later record before the restore", () => {
-    const text = section.replace(/\s+/g, " ");
+    const text = section.replaceAll(/\s+/g, " ");
     expect(text).toContain("`claim_due_eve_notification_records`");
     expect(text).toMatch(/(?<!claim_)due_eve_notification_records/);
     expect(text).toContain("`discord_channel_of_another_organization`");

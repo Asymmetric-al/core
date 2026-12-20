@@ -26,6 +26,7 @@ function capture(name: string, content: string) {
     cwd: root,
     env: repositoryGitEnvironment(),
   });
+
   return {
     path: file,
     sha256: createHash("sha256").update(content).digest("hex"),
@@ -51,6 +52,7 @@ describe("Phase 28 historical evidence verification", () => {
       "probe.mjs",
       'throw new Error("must not execute");\r\n',
     );
+
     writeFileSync(
       path.join(root, "CONTEXT.md"),
       "A legitimate glossary update\n",
@@ -77,7 +79,7 @@ describe("Phase 28 historical evidence verification", () => {
   it("rejects a missing captured file", () => {
     const record = capture("capture.txt", "original\n");
     unlinkSync(path.join(root, record.path));
-    expect(() => verifyEvidenceFiles(root, [record])).toThrow();
+    expect(() => verifyEvidenceFiles(root, [record])).toThrow("ENOENT");
   });
 
   it("rejects a present file removed from Git tracking", () => {

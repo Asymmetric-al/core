@@ -1,19 +1,37 @@
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "./types";
-import { ApiHttpError } from "../../shared/http-errors";
-import { isRecord } from "../../shared/json-coerce";
+import { z } from "zod";
 
-export type ContributionCommandExtras = Record<string, unknown>;
+import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import type { ContributionActionType } from "./types";
+import { ApiHttpError } from "../../shared/http-errors";
+import { isRecord, isText } from "../../shared/json-coerce";
+
+const receiptId = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
+const receiptVersion = z.int().min(1).max(999_999_999).optional();
+const receiptCopyChoice = z.boolean().optional();
+
+const currentReceiptSelection = z.object({
+  adjustmentId: receiptId,
+  choice: z.enum(["email", "pdf"]),
+});
+
+export const contributionPayloadSchema = z.record(z.string(), z.unknown());
+
+export type ContributionCommandExtras = z.infer<
+  typeof contributionPayloadSchema
+>;
 
 interface ContributionCommandBase {
   extras: ContributionCommandExtras;
 }
 
 export interface ResendReceiptCommand extends ContributionCommandBase {
-  currentReceipt?: { adjustmentId: string; choice: "email" | "pdf" };
+  currentReceipt?: z.infer<typeof currentReceiptSelection>;
   resendOf?: string;
+  expectedFactsVersion?: number;
+  copy?: boolean;
   type: "resend_receipt";
   stagedGiftId?: string;
 }
@@ -36,7 +54,7 @@ export interface DonorRelinkCommand extends ContributionCommandBase {
 export interface AmountCorrectionCommand extends ContributionCommandBase {
   type: "amount_correction";
   amount?: number;
-  receiptDelivery?: Record<string, unknown>;
+  receiptDelivery?: ContributionCommandExtras;
 }
 
 export interface FundOrDesignationCorrectionCommand extends ContributionCommandBase {
@@ -79,61 +97,59 @@ function isContributionActionType(
   return CONTRIBUTION_ACTION_TYPE_SET.has(value);
 }
 
-function optionalStringField(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
+function unsupportedAction(actionType: string) {
+  return new ApiHttpError(
+    400,
+    `Unsupported contribution action: ${actionType}`,
+  );
 }
 
-function optionalNumberField(value: unknown): number | undefined {
-  return typeof value === "number" ? value : undefined;
+function optionalStringField(payload: ContributionCommandExtras, key: string) {
+  const value = payload[key];
+
+  return isText(value) ? value : undefined;
 }
 
-function optionalRecordField(
-  value: unknown,
-): Record<string, unknown> | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  return value as Record<string, unknown>;
+function isNumber(value: unknown): value is number {
+  return typeof value === "number";
 }
 
-function optionalArrayField(value: unknown): unknown[] | undefined {
-  return Array.isArray(value) ? value : undefined;
+function optionalAmount({ amount }: ContributionCommandExtras) {
+  return isNumber(amount) ? amount : undefined;
 }
 
-function createNullPrototypeBag(): ContributionCommandExtras {
-  return Object.create(null) as ContributionCommandExtras;
-}
+function createNullPrototypeBag() {
+  const bag: ContributionCommandExtras = {};
+  Object.setPrototypeOf(bag, null);
 
-function assignOwnProperty(
-  target: ContributionCommandExtras,
-  key: string,
-  value: unknown,
-): void {
-  Object.defineProperty(target, key, {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value,
-  });
+  return bag;
 }
 
 function extrasFromPayload(
-  payload: Record<string, unknown>,
-  representedKeys: ReadonlySet<string>,
+  payload: ContributionCommandExtras,
+  represented: ReadonlySet<string>,
 ): ContributionCommandExtras {
   const extras = createNullPrototypeBag();
+
   for (const [key, value] of Object.entries(payload)) {
-    if (!representedKeys.has(key)) {
-      assignOwnProperty(extras, key, value);
+    if (!represented.has(key)) {
+      extras[key] = value;
     }
   }
+
   return extras;
 }
 
-function representedKeys(entries: Array<[string, unknown]>): Set<string> {
-  return new Set(
-    entries.filter(([, value]) => value !== undefined).map(([key]) => key),
-  );
+function representedKeys(entries: [string, unknown][]): Set<string> {
+  const keys = new Set<string>();
+
+  for (const [key, value] of entries) {
+    if (value !== undefined) {
+      keys.add(key);
+    }
+  }
+
+  return keys;
 }
 
 /**
@@ -143,13 +159,10 @@ function representedKeys(entries: Array<[string, unknown]>): Set<string> {
  */
 export function parseContributionCommand(
   actionType: string,
-  payload?: Record<string, unknown>,
+  payload?: ContributionCommandExtras,
 ): ContributionCommand {
   if (!isContributionActionType(actionType)) {
-    throw new ApiHttpError(
-      400,
-      `Unsupported contribution action: ${actionType}`,
-    );
+    throw unsupportedAction(actionType);
   }
 
   const bag = payload ?? {};
@@ -157,52 +170,74 @@ export function parseContributionCommand(
   switch (actionType) {
     case "resend_receipt": {
       const rawResendOf = bag.resendOf;
+      const version = receiptVersion.safeParse(bag.expectedFactsVersion);
+
+      if (!version.success) {
+        throw new ApiHttpError(400, "Invalid receipt version.");
+      }
+
+      const expectedFactsVersion = version.data;
+
+      let resendOf: string | undefined;
+
+      if (rawResendOf !== undefined) {
+        const parsed = receiptId.safeParse(rawResendOf);
+
+        if (!parsed.success) {
+          throw new ApiHttpError(400, "Invalid receipt delivery id.");
+        }
+
+        resendOf = parsed.data.toLowerCase();
+      }
+
+      const choice = receiptCopyChoice.safeParse(bag.copy);
+
       if (
-        rawResendOf !== undefined &&
-        (typeof rawResendOf !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            rawResendOf,
-          ))
-      )
-        throw new ApiHttpError(400, "Invalid receipt delivery id.");
-      const resendOf =
-        typeof rawResendOf === "string" ? rawResendOf.toLowerCase() : undefined;
+        !choice.success ||
+        (choice.data !== undefined &&
+          (!resendOf || expectedFactsVersion === undefined))
+      ) {
+        throw new ApiHttpError(400, "Invalid receipt copy choice.");
+      }
+
+      const copy = choice.data;
       let currentReceipt: ResendReceiptCommand["currentReceipt"];
+
       if (bag.currentReceipt !== undefined) {
-        const selection = bag.currentReceipt;
-        if (
-          !isRecord(selection) ||
-          typeof selection.adjustmentId !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            selection.adjustmentId,
-          ) ||
-          (selection.choice !== "email" && selection.choice !== "pdf")
-        ) {
+        const parsed = currentReceiptSelection.safeParse(bag.currentReceipt);
+
+        if (!parsed.success) {
           throw new ApiHttpError(400, "Invalid current receipt selection.");
         }
-        currentReceipt = {
-          adjustmentId: selection.adjustmentId,
-          choice: selection.choice,
-        };
+
+        currentReceipt = parsed.data;
       }
-      const stagedGiftId = optionalStringField(bag.stagedGiftId);
+
+      const stagedGiftId = optionalStringField(bag, "stagedGiftId");
+
       return {
         type: actionType,
-        ...(resendOf ? { resendOf } : {}),
-        ...(currentReceipt ? { currentReceipt } : {}),
+        ...(resendOf && { resendOf }),
+        ...(expectedFactsVersion !== undefined && { expectedFactsVersion }),
+        ...(copy !== undefined && { copy }),
+        ...(currentReceipt && { currentReceipt }),
         stagedGiftId,
         extras: extrasFromPayload(
           bag,
           representedKeys([
             ["stagedGiftId", stagedGiftId],
             ["resendOf", resendOf],
+            ["expectedFactsVersion", expectedFactsVersion],
+            ["copy", copy],
             ["currentReceipt", currentReceipt],
           ]),
         ),
       };
     }
+
     case "approve_staged_gift": {
-      const stagedGiftId = optionalStringField(bag.stagedGiftId);
+      const stagedGiftId = optionalStringField(bag, "stagedGiftId");
+
       return {
         type: actionType,
         stagedGiftId,
@@ -212,25 +247,32 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "refund": {
-      const amount = optionalNumberField(bag.amount);
+      const amount = optionalAmount(bag);
+
       return {
         type: actionType,
         amount,
         extras: extrasFromPayload(bag, representedKeys([["amount", amount]])),
       };
     }
+
     case "donor_relink": {
-      const donorId = optionalStringField(bag.donorId);
+      const donorId = optionalStringField(bag, "donorId");
+
       return {
         type: actionType,
         donorId,
         extras: extrasFromPayload(bag, representedKeys([["donorId", donorId]])),
       };
     }
+
     case "amount_correction": {
-      const amount = optionalNumberField(bag.amount);
-      const receiptDelivery = optionalRecordField(bag.receiptDelivery);
+      const amount = optionalAmount(bag);
+      const rawDelivery = bag.receiptDelivery;
+      const receiptDelivery = isRecord(rawDelivery) ? rawDelivery : undefined;
+
       return {
         type: actionType,
         amount,
@@ -244,19 +286,28 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "designation_correction":
     case "fund_correction": {
-      const fundId = optionalStringField(bag.fundId);
+      const fundId = optionalStringField(bag, "fundId");
+
       return {
         type: actionType,
         fundId,
         extras: extrasFromPayload(bag, representedKeys([["fundId", fundId]])),
       };
     }
+
     case "allocation_correction": {
-      const designationLines = optionalArrayField(bag.designationLines);
-      const fundId = optionalStringField(bag.fundId);
-      const missionaryId = optionalStringField(bag.missionaryId);
+      const rawLines = bag.designationLines;
+
+      const designationLines: unknown[] | undefined = Array.isArray(rawLines)
+        ? rawLines
+        : undefined;
+
+      const fundId = optionalStringField(bag, "fundId");
+      const missionaryId = optionalStringField(bag, "missionaryId");
+
       return {
         type: actionType,
         designationLines,
@@ -272,43 +323,47 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "receipt_correction":
-    case "statement_correction":
+    case "statement_correction": {
       return {
         type: actionType,
         extras: extrasFromPayload(bag, new Set()),
       };
+    }
+
     case "payment_state_correction": {
-      const status = optionalStringField(bag.status);
+      const status = optionalStringField(bag, "status");
+
       return {
         type: actionType,
         status,
         extras: extrasFromPayload(bag, representedKeys([["status", status]])),
       };
     }
+
     default: {
-      const exhaustive: never = actionType;
-      throw new ApiHttpError(
-        400,
-        `Unsupported contribution action: ${exhaustive}`,
-      );
+      throw unsupportedAction(actionType satisfies never);
     }
   }
 }
 
 function overlayDefined(
   extras: ContributionCommandExtras,
-  fields: Record<string, unknown>,
-): Record<string, unknown> {
+  fields: ContributionCommandExtras,
+) {
   const payload = createNullPrototypeBag();
+
   for (const [key, value] of Object.entries(extras)) {
-    assignOwnProperty(payload, key, value);
+    payload[key] = value;
   }
+
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
-      assignOwnProperty(payload, key, value);
+      payload[key] = value;
     }
   }
+
   return payload;
 }
 
@@ -316,45 +371,64 @@ function overlayDefined(
  * Serialize a Contribution command back to the JSON bag used by fingerprints,
  * correction-request storage, and operations adapters.
  */
-export function serializeContributionCommand(
-  command: ContributionCommand,
-): Record<string, unknown> {
+export function serializeContributionCommand(command: ContributionCommand) {
   switch (command.type) {
-    case "resend_receipt":
+    case "resend_receipt": {
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
         resendOf: command.resendOf,
+        expectedFactsVersion: command.expectedFactsVersion,
+        copy: command.copy,
         currentReceipt: command.currentReceipt,
       });
-    case "approve_staged_gift":
+    }
+
+    case "approve_staged_gift": {
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
       });
+    }
+
     case "receipt_correction":
-    case "statement_correction":
+    case "statement_correction": {
       return overlayDefined(command.extras, {});
-    case "refund":
+    }
+
+    case "refund": {
       return overlayDefined(command.extras, { amount: command.amount });
-    case "donor_relink":
+    }
+
+    case "donor_relink": {
       return overlayDefined(command.extras, { donorId: command.donorId });
-    case "amount_correction":
+    }
+
+    case "amount_correction": {
       return overlayDefined(command.extras, {
         amount: command.amount,
         receiptDelivery: command.receiptDelivery,
       });
+    }
+
     case "designation_correction":
-    case "fund_correction":
+    case "fund_correction": {
       return overlayDefined(command.extras, { fundId: command.fundId });
-    case "allocation_correction":
+    }
+
+    case "allocation_correction": {
       return overlayDefined(command.extras, {
         designationLines: command.designationLines,
         fundId: command.fundId,
         missionaryId: command.missionaryId,
       });
-    case "payment_state_correction":
+    }
+
+    case "payment_state_correction": {
       return overlayDefined(command.extras, { status: command.status });
+    }
+
     default: {
       const exhaustive: never = command;
+
       return exhaustive;
     }
   }
@@ -362,7 +436,7 @@ export function serializeContributionCommand(
 
 export function withCommandPayload(
   command: ContributionCommand,
-  payload: Record<string, unknown>,
+  payload: ContributionCommandExtras,
 ): ContributionCommand {
   return parseContributionCommand(command.type, payload);
 }

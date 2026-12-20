@@ -46,6 +46,15 @@ const VERCEL_BLOB_PUBLIC_HOST_SUFFIX = ".public.blob.vercel-storage.com";
  * declared here because the workspace dependency direction points the other
  * way (`@asym/api` depends on `@asym/lib`).
  */
+export type PublicCmsMediaInput =
+  | null
+  | undefined
+  | boolean
+  | number
+  | string
+  | readonly PublicCmsMediaInput[]
+  | { readonly [key: string]: PublicCmsMediaInput };
+
 export type PublicCmsMediaLike = {
   alt?: string | null;
   url?: string | null;
@@ -63,138 +72,32 @@ export type RenderablePublicCmsImage = {
   caption: string | null;
 };
 
-/**
- * Public-eligibility seam (Phase 3 [#496] anonymity/restricted-content —
- * reserved). Today every fully serialized public media object is eligible,
- * because eligibility is enforced upstream by the #523 policy chain: the
- * published-content choke-point reads with `overrideAccess: false` under the
- * tenant-constrained public-read access policy, Payload depopulates any
- * media relationship that policy denies (cross-tenant refs arrive as bare
- * ids, which never resolve), and the serializer only emits public fields.
- * When #496 lands, its predicates plug in here — the resolver already
- * consumes this check on every resolution.
- */
-export function isPublicEligibleCmsMedia(media: PublicCmsMediaLike): boolean {
-  return typeof media === "object" && media !== null;
+function isPublicCmsMediaCandidate(value: PublicCmsMediaInput): value is {
+  readonly alt?: PublicCmsMediaInput;
+  readonly url?: PublicCmsMediaInput;
+  readonly width?: PublicCmsMediaInput;
+  readonly height?: PublicCmsMediaInput;
+  readonly caption?: PublicCmsMediaInput;
+} {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/**
- * Resolves a serialized public media URL against allowed public media
- * origins. Site-relative paths join the CMS base (and must stay on that
- * origin's media-file route after resolution); absolute URLs pass only on the
- * CMS origin's media-file route or the Vercel Blob public host; everything
- * else (missing value, protocol-relative, non-http(s) schemes, foreign hosts,
- * backslash host tricks, unparsable base for relative paths) resolves to
- * `null`.
- */
-export function resolvePublicCmsMediaUrl(
-  url: unknown,
-  cmsBaseUrl: string | null | undefined,
-): string | null {
-  if (typeof url !== "string") {
-    return null;
-  }
-
-  const trimmed = url.trim();
-  if (!trimmed || trimmed.startsWith("//") || trimmed.includes("\\")) {
-    return null;
-  }
-
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
-    const absolute = parseSafeHttpUrl(trimmed);
-    if (!absolute) {
-      return null;
-    }
-
-    if (isVercelBlobPublicMediaUrl(absolute)) {
-      return absolute;
-    }
-
-    const base = parseSafeHttpUrl(cmsBaseUrl ?? null);
-    if (!base) {
-      return null;
-    }
-
-    return isCmsMediaFileUrl(absolute, base) ? absolute : null;
-  }
-
-  if (!trimmed.startsWith("/")) {
-    return null;
-  }
-
-  const base = parseSafeHttpUrl(cmsBaseUrl ?? null);
-  if (!base) {
-    return null;
-  }
-
-  try {
-    const resolved = new URL(trimmed, base);
-    if (!SAFE_IMAGE_PROTOCOLS.has(resolved.protocol)) {
-      return null;
-    }
-    // Site-relative inputs must remain on the CMS media route after URL
-    // joining (closes `/\evil.example.org/...` host-escape via backslash
-    // normalization and keeps the resolver aligned with `next/image`).
-    return isCmsMediaFileUrl(resolved.toString(), base)
-      ? resolved.toString()
-      : null;
-  } catch {
-    return null;
-  }
+function isStringValue(value: PublicCmsMediaInput): value is string {
+  return typeof value === "string";
 }
 
-/**
- * Reduces a serialized media value to a renderable image, fail-safe:
- *
- * - a bare id (string/number) is an unpopulated or non-public-eligible
- *   reference — `null`, never a fetch;
- * - an object that is not public-eligible, has no resolvable URL, or lacks
- *   positive intrinsic dimensions is `null` (`next/image` needs all three);
- * - missing alt text renders as decorative (`alt=""`), never a leak.
- */
-export function resolveRenderablePublicCmsImage(
-  value: unknown,
-  cmsBaseUrl: string | null | undefined,
-): RenderablePublicCmsImage | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  const media = value as PublicCmsMediaLike;
-  if (!isPublicEligibleCmsMedia(media)) {
-    return null;
-  }
-
-  const src = resolvePublicCmsMediaUrl(media.url, cmsBaseUrl);
-  if (!src) {
-    return null;
-  }
-
-  const width = readPositiveDimension(media.width);
-  const height = readPositiveDimension(media.height);
-  if (width === null || height === null) {
-    return null;
-  }
-
-  return {
-    src,
-    alt: typeof media.alt === "string" ? media.alt : "",
-    width,
-    height,
-    caption:
-      typeof media.caption === "string" && media.caption.trim()
-        ? media.caption
-        : null,
-  };
+function isNumberValue(value: PublicCmsMediaInput): value is number {
+  return typeof value === "number";
 }
 
 function parseSafeHttpUrl(value: string | null): string | null {
-  if (typeof value !== "string" || !value.trim()) {
+  if (value === null || !value.trim()) {
     return null;
   }
 
   try {
     const parsed = new URL(value);
+
     return SAFE_IMAGE_PROTOCOLS.has(parsed.protocol) ? parsed.toString() : null;
   } catch {
     return null;
@@ -221,11 +124,13 @@ function isCmsMediaFileUrl(url: string, cmsBaseUrl: string): boolean {
 export function isVercelBlobPublicMediaUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
+
     if (parsed.protocol !== "https:") {
       return false;
     }
 
     const hostname = parsed.hostname.toLowerCase();
+
     if (!hostname.endsWith(VERCEL_BLOB_PUBLIC_HOST_SUFFIX)) {
       return false;
     }
@@ -234,17 +139,158 @@ export function isVercelBlobPublicMediaUrl(url: string): boolean {
       0,
       hostname.length - VERCEL_BLOB_PUBLIC_HOST_SUFFIX.length,
     );
+
     return /^[a-z0-9]+$/.test(storeId);
   } catch {
     return false;
   }
 }
 
-function readPositiveDimension(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
+function readPositiveDimension(
+  value: number | null | undefined,
+): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return null;
   }
 
   const rounded = Math.round(value);
+
   return rounded > 0 ? rounded : null;
+}
+
+/**
+ * Public-eligibility seam (Phase 3 [#496] anonymity/restricted-content —
+ * reserved). Today every fully serialized public media object is eligible,
+ * because eligibility is enforced upstream by the #523 policy chain: the
+ * published-content choke-point reads with `overrideAccess: false` under the
+ * tenant-constrained public-read access policy, Payload depopulates any
+ * media relationship that policy denies (cross-tenant refs arrive as bare
+ * ids, which never resolve), and the serializer only emits public fields.
+ * When #496 lands, its predicates plug in here — the resolver already
+ * consumes this check on every resolution.
+ */
+export function isPublicEligibleCmsMedia(_media: PublicCmsMediaLike): boolean {
+  return true;
+}
+
+/**
+ * Resolves a serialized public media URL against allowed public media
+ * origins. Site-relative paths join the CMS base (and must stay on that
+ * origin's media-file route after resolution); absolute URLs pass only on the
+ * CMS origin's media-file route or the Vercel Blob public host; everything
+ * else (missing value, protocol-relative, non-http(s) schemes, foreign hosts,
+ * backslash host tricks, unparsable base for relative paths) resolves to
+ * `null`.
+ */
+export function resolvePublicCmsMediaUrl(
+  url: string | null | undefined,
+  cmsBaseUrl: string | null | undefined,
+): string | null {
+  if (url === null || url === undefined) {
+    return null;
+  }
+
+  const trimmed = url.trim();
+
+  if (!trimmed || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return null;
+  }
+
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    const absolute = parseSafeHttpUrl(trimmed);
+
+    if (!absolute) {
+      return null;
+    }
+
+    if (isVercelBlobPublicMediaUrl(absolute)) {
+      return absolute;
+    }
+
+    const base = parseSafeHttpUrl(cmsBaseUrl ?? null);
+
+    if (!base) {
+      return null;
+    }
+
+    return isCmsMediaFileUrl(absolute, base) ? absolute : null;
+  }
+
+  if (!trimmed.startsWith("/")) {
+    return null;
+  }
+
+  const base = parseSafeHttpUrl(cmsBaseUrl ?? null);
+
+  if (!base) {
+    return null;
+  }
+
+  try {
+    const resolved = new URL(trimmed, base);
+
+    if (!SAFE_IMAGE_PROTOCOLS.has(resolved.protocol)) {
+      return null;
+    }
+
+    // Site-relative inputs must remain on the CMS media route after URL
+    // joining (closes `/\evil.example.org/...` host-escape via backslash
+    // normalization and keeps the resolver aligned with `next/image`).
+    return isCmsMediaFileUrl(resolved.toString(), base)
+      ? resolved.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reduces a serialized media value to a renderable image, fail-safe:
+ *
+ * - a bare id (string/number) is an unpopulated or non-public-eligible
+ *   reference — `null`, never a fetch;
+ * - an object that is not public-eligible, has no resolvable URL, or lacks
+ *   positive intrinsic dimensions is `null` (`next/image` needs all three);
+ * - missing alt text renders as decorative (`alt=""`), never a leak.
+ */
+export function resolveRenderablePublicCmsImage(
+  value: PublicCmsMediaInput,
+  cmsBaseUrl: string | null | undefined,
+): RenderablePublicCmsImage | null {
+  if (!isPublicCmsMediaCandidate(value)) {
+    return null;
+  }
+
+  const media: PublicCmsMediaLike = {
+    alt: isStringValue(value.alt) ? value.alt : null,
+    url: isStringValue(value.url) ? value.url : null,
+    width: isNumberValue(value.width) ? value.width : null,
+    height: isNumberValue(value.height) ? value.height : null,
+    caption: isStringValue(value.caption) ? value.caption : null,
+  };
+
+  if (!isPublicEligibleCmsMedia(media)) {
+    return null;
+  }
+
+  const src = resolvePublicCmsMediaUrl(media.url, cmsBaseUrl);
+
+  if (!src) {
+    return null;
+  }
+
+  const width = readPositiveDimension(media.width);
+  const height = readPositiveDimension(media.height);
+
+  if (width === null || height === null) {
+    return null;
+  }
+
+  return {
+    src,
+    alt: media.alt ?? "",
+    width,
+    height,
+    caption: media.caption?.trim() ? media.caption : null,
+  };
 }

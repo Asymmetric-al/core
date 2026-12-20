@@ -1,9 +1,17 @@
 import { Locked } from "payload";
+import { z } from "zod";
 
+import {
+  isNumber,
+  isObjectValue,
+  isPlainObject,
+  isString,
+} from "../../../lib/value-guards";
+import { isServicePortRequest } from "../ports/service-port";
 import { openCoreSession, readFund, readMissionary } from "./core-session";
 import { CANONICAL_UUID, idOf } from "./reference-guard";
-import { isServicePortRequest } from "../ports/service-port";
 
+import type { JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
 import type { DocumentRule } from "./tenant-scoped";
 import type {
@@ -13,13 +21,62 @@ import type {
 } from "payload";
 
 export const PAGE_FAMILIES = ["standard", "missionary", "project"] as const;
+
 export type PageFamily = (typeof PAGE_FAMILIES)[number];
 
 const NO_SESSION =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
 
-const DRAFT_WRITE = Symbol("asym.cms.page-draft-write");
-const RESTORE_AS_DRAFT = Symbol("asym.cms.page-restore-as-draft");
+const DRAFT_WRITE_KEY = "asym.cms.page-draft-write";
+const RESTORE_AS_DRAFT_KEY = "asym.cms.page-restore-as-draft";
+
+const beforeOperationSchema = z.object({
+  operation: z.string(),
+});
+
+const draftWriteArgsSchema = z.object({
+  draft: z.union([z.boolean(), z.string()]).optional(),
+  unpublishAllLocales: z.union([z.boolean(), z.string()]).optional(),
+});
+
+const restoreVersionArgsSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+});
+
+const referenceValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.object({ id: z.union([z.string(), z.number()]) }),
+]);
+
+const versionParentSchema = z.object({
+  parent: referenceValueSchema.nullish(),
+});
+
+const lockDocumentSchema = z.object({
+  updatedAt: z.union([z.string(), z.number(), z.date()]).optional(),
+  user: z
+    .object({
+      value: referenceValueSchema.nullish(),
+    })
+    .nullish(),
+});
+
+function payloadFlagIsSet(value: boolean | string | undefined): boolean {
+  return isString(value) ? value === "true" : Boolean(value);
+}
+
+function isRestoreAsDraft(req: PayloadRequest): boolean {
+  return req.context[RESTORE_AS_DRAFT_KEY] === true;
+}
+
+function isDraftWrite(req: PayloadRequest): boolean {
+  return req.context[DRAFT_WRITE_KEY] === true;
+}
+
+function isPageFamily(value: JsonBodyValue): value is PageFamily {
+  return PAGE_FAMILIES.some((entry) => entry === value);
+}
 
 export const refusePublishedStatus: DocumentRule = ({ data, req }) =>
   data._status === "published" && !isServicePortRequest(req)
@@ -31,33 +88,32 @@ export const refusePublishedStatus: DocumentRule = ({ data, req }) =>
       ]
     : [];
 
-export const recordPageWriteMode: CollectionBeforeOperationHook = ({
-  args,
-  operation,
-  req,
-}) => {
-  const ctx = req.context as Record<PropertyKey, unknown>;
+export const recordPageWriteMode: CollectionBeforeOperationHook = (hookArg) => {
+  const { args, req } = hookArg;
+  const parsedOp = beforeOperationSchema.safeParse(hookArg);
+  const operation = parsedOp.success ? parsedOp.data.operation : null;
+
   if (operation === "update" || operation === "restoreVersion") {
-    const { draft, unpublishAllLocales } = args as {
-      draft?: unknown;
-      unpublishAllLocales?: unknown;
-    };
+    const parsedArgs = draftWriteArgsSchema.safeParse(args);
+    const draft = parsedArgs.success ? parsedArgs.data.draft : undefined;
+
+    const unpublishAllLocales = parsedArgs.success
+      ? parsedArgs.data.unpublishAllLocales
+      : undefined;
+
     const isDraft =
       (draft === true || draft === "true") &&
       !payloadFlagIsSet(unpublishAllLocales);
-    ctx[DRAFT_WRITE] = isDraft;
-    ctx[RESTORE_AS_DRAFT] = operation === "restoreVersion" && isDraft;
+
+    req.context[DRAFT_WRITE_KEY] = isDraft;
+    req.context[RESTORE_AS_DRAFT_KEY] =
+      operation === "restoreVersion" && isDraft;
   } else if (operation === "create") {
-    ctx[RESTORE_AS_DRAFT] = false;
+    req.context[RESTORE_AS_DRAFT_KEY] = false;
   }
+
   return args;
 };
-
-function isRestoreAsDraft(req: PayloadRequest): boolean {
-  return (
-    (req.context as Record<PropertyKey, unknown>)[RESTORE_AS_DRAFT] === true
-  );
-}
 
 export const coerceRestoreAsDraft: CollectionBeforeValidateHook = ({
   data,
@@ -73,23 +129,24 @@ export const coerceRestoreAsDraft: CollectionBeforeValidateHook = ({
   ) {
     return { ...data, _status: "draft" };
   }
+
   return data;
 };
 
 const LOCK_SECONDS_DEFAULT = 300;
 
 function lockSeconds(req: PayloadRequest): number {
-  const setting = (
-    req.payload.collections as Record<
-      string,
-      { config?: { lockDocuments?: unknown } } | undefined
-    >
-  ).pages?.config?.lockDocuments;
-  const duration =
-    setting && typeof setting === "object"
-      ? (setting as { duration?: unknown }).duration
-      : undefined;
-  return typeof duration === "number" ? duration : LOCK_SECONDS_DEFAULT;
+  const setting = req.payload.collections.pages?.config.lockDocuments;
+
+  if (
+    isPlainObject(setting) &&
+    "duration" in setting &&
+    isNumber(setting.duration)
+  ) {
+    return setting.duration;
+  }
+
+  return LOCK_SECONDS_DEFAULT;
 }
 
 async function versionParent(
@@ -105,25 +162,45 @@ async function versionParent(
       overrideAccess: false,
       req,
     });
-    return idOf((version as { parent?: unknown } | null)?.parent);
+
+    const parsed = versionParentSchema.safeParse(version);
+
+    return parsed.success ? idOf(parsed.data.parent) : null;
   } catch (error) {
-    if ((error as { status?: unknown } | null)?.status === 404) return null;
+    if (isObjectValue(error) && "status" in error && error.status === 404) {
+      return null;
+    }
+
     throw error;
   }
 }
 
-export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
-  args,
-  operation,
-  req,
-}) => {
-  if (operation !== "restoreVersion" || isServicePortRequest(req)) return args;
-  const versionId = (args as { id?: unknown }).id;
-  if (typeof versionId !== "string" && typeof versionId !== "number") {
+export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async (
+  hookArg,
+) => {
+  const { args, req } = hookArg;
+  const parsedOp = beforeOperationSchema.safeParse(hookArg);
+
+  if (
+    !parsedOp.success ||
+    parsedOp.data.operation !== "restoreVersion" ||
+    isServicePortRequest(req)
+  ) {
     return args;
   }
-  const parent = await versionParent(req, versionId);
-  if (!parent) return args;
+
+  const parsedArgs = restoreVersionArgsSchema.safeParse(args);
+
+  if (!parsedArgs.success) {
+    return args;
+  }
+
+  const parent = await versionParent(req, parsedArgs.data.id);
+
+  if (!parent) {
+    return args;
+  }
+
   const { docs } = await req.payload.find({
     collection: "payload-locked-documents",
     context: req.context,
@@ -140,28 +217,42 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
       ],
     },
   });
-  const lock = docs[0] as
-    | { updatedAt?: unknown; user?: { value?: unknown } }
-    | undefined;
-  if (!lock) return args;
-  const updatedAt = new Date(String(lock.updatedAt)).getTime();
-  const fresh = Date.now() - updatedAt <= lockSeconds(req) * 1000;
+
+  const [firstLock] = docs;
+
+  if (!firstLock) {
+    return args;
+  }
+
+  const parsedLock = lockDocumentSchema.safeParse(firstLock);
+
+  if (!parsedLock.success) {
+    throw new Locked(
+      `Document with ID ${parent} is locked by another editor, so none of its versions can be restored until they leave it.`,
+    );
+  }
+
+  const lock = parsedLock.data;
+
+  const updatedAt =
+    lock.updatedAt instanceof Date
+      ? lock.updatedAt.getTime()
+      : new Date(String(lock.updatedAt ?? "")).getTime();
+
+  const fresh =
+    Number.isNaN(updatedAt) ||
+    Date.now() - updatedAt <= lockSeconds(req) * 1000;
+
   const holder = idOf(lock.user?.value);
+
   if (fresh && holder !== idOf(req.user?.id)) {
     throw new Locked(
       `Document with ID ${parent} is locked by another editor, so none of its versions can be restored until they leave it.`,
     );
   }
+
   return args;
 };
-
-function payloadFlagIsSet(value: unknown): boolean {
-  return typeof value === "string" ? value === "true" : Boolean(value);
-}
-
-function isDraftWrite(req: PayloadRequest): boolean {
-  return (req.context as Record<PropertyKey, unknown>)[DRAFT_WRITE] === true;
-}
 
 export const refuseLiveWrite: DocumentRule = ({ operation, req }) =>
   operation === "update" && !isServicePortRequest(req) && !isDraftWrite(req)
@@ -185,7 +276,7 @@ export const pageKeepsSiteRule: DocumentRule = ({
     ? [{ path: "site", message: "A page stays on the Site it was made for." }]
     : [];
 
-const isSet = (value: unknown) => value !== null && value !== undefined;
+const isSet = (value: JsonBodyValue) => value !== null && value !== undefined;
 
 export const pageFamilyRule: DocumentRule = async ({
   merged,
@@ -197,15 +288,19 @@ export const pageFamilyRule: DocumentRule = async ({
   const family = merged.family ?? "standard";
   const missionaryId = merged.missionaryId;
   const fundId = merged.fundId;
-  if (!PAGE_FAMILIES.includes(family as PageFamily)) {
+
+  if (!isPageFamily(family)) {
     return [{ path: "family", message: "Choose a page family." }];
   }
+
   const needs = {
     missionaryId: family === "missionary",
     fundId: family === "project",
   };
+
   for (const [path, required] of Object.entries(needs)) {
     const value = merged[path];
+
     if (required && !isSet(value)) {
       refusals.push({
         path,
@@ -216,28 +311,41 @@ export const pageFamilyRule: DocumentRule = async ({
         path,
         message: "This page family does not take this reference.",
       });
-    } else if (
-      required &&
-      (typeof value !== "string" || !CANONICAL_UUID.test(value))
-    ) {
+    } else if (required && (!isString(value) || !CANONICAL_UUID.test(value))) {
       refusals.push({ path, message: "Must be a valid UUID reference." });
     }
   }
-  if (refusals.length > 0) return refusals;
+
+  if (refusals.length > 0) {
+    return refusals;
+  }
+
   const changed = (path: "missionaryId" | "fundId") =>
     operation === "create" || merged[path] !== originalDoc?.[path];
-  const checks: Array<"missionaryId" | "fundId"> = [];
+
+  const checks: ("missionaryId" | "fundId")[] = [];
+
   if (family === "missionary" && changed("missionaryId")) {
     checks.push("missionaryId");
   }
-  if (family === "project" && changed("fundId")) checks.push("fundId");
-  if (checks.length === 0) return refusals;
+
+  if (family === "project" && changed("fundId")) {
+    checks.push("fundId");
+  }
+
+  if (checks.length === 0) {
+    return refusals;
+  }
+
   const session = await openCoreSession(req);
+
   if (!session) {
     return checks.map((path) => ({ path, message: NO_SESSION }));
   }
-  if (checks.includes("missionaryId")) {
-    const missionary = await readMissionary(session, missionaryId as string);
+
+  if (checks.includes("missionaryId") && isString(missionaryId)) {
+    const missionary = await readMissionary(session, missionaryId);
+
     if (!missionary) {
       refusals.push({
         path: "missionaryId",
@@ -245,8 +353,10 @@ export const pageFamilyRule: DocumentRule = async ({
       });
     }
   }
-  if (checks.includes("fundId")) {
-    const fund = await readFund(session, fundId as string);
+
+  if (checks.includes("fundId") && isString(fundId)) {
+    const fund = await readFund(session, fundId);
+
     if (!fund) {
       refusals.push({
         path: "fundId",
@@ -254,5 +364,6 @@ export const pageFamilyRule: DocumentRule = async ({
       });
     }
   }
+
   return refusals;
 };

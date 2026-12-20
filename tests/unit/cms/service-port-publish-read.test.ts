@@ -35,6 +35,7 @@ function fakePayload({
     update: unread,
     delete: unread,
   };
+
   const pageVersion = {
     id: PAGE_VERSION,
     parent: PAGE,
@@ -43,11 +44,13 @@ function fakePayload({
     updatedAt: UPDATED_AT,
     version: { id: PAGE, slug: "home", ...page },
   };
+
   vi.spyOn(payload, "find").mockImplementation(async ({ collection }) => {
     const docs =
       collection === "navigation"
         ? [{ id: NAVIGATION, updatedAt: UPDATED_AT, ...navigation }]
         : [];
+
     return {
       docs,
       hasNextPage: false,
@@ -68,6 +71,7 @@ function fakePayload({
     totalDocs: 1,
     totalPages: 1,
   });
+
   return payload;
 }
 
@@ -87,6 +91,7 @@ describe("the publish read keeps to the publishing organization's Site", () => {
     const result = await read(
       fakePayload({ page: home, navigation: { tenant: TENANT, site: SITE } }),
     );
+
     expect(result.ok).toBe(true);
   });
 

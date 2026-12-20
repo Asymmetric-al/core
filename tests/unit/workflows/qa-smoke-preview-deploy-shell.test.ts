@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FORK_ONLY_SHA,
@@ -28,6 +28,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
     "reports a clear error when jq is absent from PATH",
     () => {
       const emptyDir = mkdtempSync(path.join(os.tmpdir(), "preview-no-jq-"));
+
       try {
         expect(() => requireJqOnHost(emptyDir)).toThrow(
           /jq is required on the test host/i,
@@ -56,6 +57,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(status, stderr).toBe(0);
       expect(body).toContain("Result: DATABASE REHEARSAL PASS");
       expect(body).toMatch(/Database rehearsal: PASS/);
@@ -79,7 +81,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "replay/migrations",
       ["replay/payload", "fingerprint", "rebuild", "gates", "record-heads"],
-      true,
     ],
     [
       "replay payload failed",
@@ -92,7 +93,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "replay/payload",
       ["fingerprint", "rebuild", "gates", "record-heads"],
-      true,
     ],
     [
       "fingerprint failed",
@@ -104,7 +104,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "fingerprint",
       ["rebuild", "gates", "record-heads"],
-      true,
     ],
     [
       "rebuild failed",
@@ -115,7 +114,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "rebuild",
       ["gates", "record-heads"],
-      true,
     ],
     [
       "gates failed",
@@ -125,7 +123,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "gates",
       ["record-heads"],
-      false,
     ],
     [
       "gates skipped",
@@ -135,7 +132,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "none",
       ["gates", "record-heads"],
-      false,
     ],
     [
       "record-heads failed",
@@ -144,11 +140,10 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "record-heads",
       [],
-      false,
     ],
   ])(
-    "reports FAIL, names the failed step and skipped steps, and never claims rebuilt on pre-rebuild failure when %s",
-    (_label, override, expectedFailed, expectedNotRun, forbidRebuilt) => {
+    "reports FAIL, names the failed step and skipped steps, and never claims a successful rebuild when %s",
+    (_label, override, expectedFailed, expectedNotRun) => {
       const { status, stderr, body } = runPreviewComment({
         JOB_STATUS: "failure",
         VERCEL_ENV_READY: "",
@@ -166,18 +161,19 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         MISSIONARY_URL: "",
         ...override,
       });
+
       expect(status, stderr).toBe(0);
       expect(body).toContain("Result: FAIL");
       expect(body).toMatch(/Database rehearsal: FAIL/);
       expect(body).toContain(`failed: ${expectedFailed}`);
-      if (expectedNotRun.length > 0) {
-        expect(body).toContain(`did not run: ${expectedNotRun.join(", ")}`);
-      } else {
-        expect(body).toContain("did not run: none");
-      }
-      if (forbidRebuilt) {
-        expect(body).not.toMatch(/\brebuilt\b/i);
-      }
+
+      expect(body).toContain(
+        expectedNotRun.length > 0
+          ? `did not run: ${expectedNotRun.join(", ")}`
+          : "did not run: none",
+      );
+      expect(body).not.toMatch(/\brebuilt\b/i);
+
       expect(body).not.toContain("DATABASE REHEARSAL PASS");
       expect(body).not.toMatch(/Database rehearsal: PASS/);
     },
@@ -185,14 +181,15 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
 
   it
     .skipIf(process.platform === "win32")
-    .each(
-      PRE_DB_SETUP_STEPS.map(([, , envKey, label]) => [label, envKey] as const),
-    )(
+    .each(PRE_DB_SETUP_STEPS.map((entry) => [entry[3], entry[2]] as const))(
     "names blocking pre-DB setup step %s as failed and lists all six database steps as not run",
     (label, envKey) => {
       const setupOverrides: Record<string, string> = {};
       let failedReached = false;
-      for (const [, , key] of PRE_DB_SETUP_STEPS) {
+
+      for (const entry of PRE_DB_SETUP_STEPS) {
+        const key = entry[2];
+
         if (key === envKey) {
           setupOverrides[key] = "failure";
           failedReached = true;
@@ -215,6 +212,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_OUTCOME: "skipped",
         SMOKE_OUTCOME: "skipped",
       });
+
       expect(prReport.status, prReport.stderr).toBe(0);
       expect(prReport.body).toContain("Result: FAIL");
       expect(prReport.body).toContain(`failed: ${label}`);
@@ -235,6 +233,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         GATES_OUTCOME: "skipped",
         RECORD_HEADS_OUTCOME: "skipped",
       });
+
       expect(commitReport.status, commitReport.stderr).toBe(0);
       expect(commitReport.summary).toContain("Result: FAIL");
       expect(commitReport.summary).toContain(`failed: ${label}`);
@@ -263,6 +262,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(midDb.status, midDb.stderr).toBe(0);
       expect(midDb.body).toContain("Result: CANCELLED");
       expect(midDb.body).toMatch(/Database rehearsal: CANCELLED/);
@@ -287,6 +287,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(afterHeads.status, afterHeads.stderr).toBe(0);
       expect(afterHeads.body).toContain("Result: CANCELLED");
       expect(afterHeads.body).not.toContain("Result: DATABASE REHEARSAL PASS");
@@ -301,6 +302,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         previewApps: "admin donor missionary",
         failCheckFor: "donor",
       });
+
       expect(deployed.status).not.toBe(0);
       expect(deployed.outputs).toEqual({
         admin_deployed: "https://admin-preview.example.com",
@@ -327,6 +329,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         MISSIONARY_URL: deployed.outputs.missionary ?? "",
         MISSIONARY_DEPLOYED_URL: deployed.outputs.missionary_deployed ?? "",
       });
+
       expect(report.status, report.stderr).toBe(0);
       expect(report.body).toContain("Result: FAIL");
       expect(report.body).toContain(
@@ -354,6 +357,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         GATES_OUTCOME: "success",
         RECORD_HEADS_OUTCOME: "success",
       };
+
       const deployFailed = runPreviewComment({
         ...base,
         DEPLOY_OUTCOME: "failure",
@@ -363,6 +367,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(deployFailed.status, deployFailed.stderr).toBe(0);
       expect(deployFailed.body).toContain("Result: FAIL");
       expect(deployFailed.body).toMatch(/Hosted preview: FAIL/);
@@ -376,6 +381,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(noApps.status, noApps.stderr).toBe(0);
       expect(noApps.body).toContain("Result: DATABASE REHEARSAL PASS");
       expect(noApps.body).toMatch(/Hosted preview: NOT DEPLOYED/);
@@ -393,6 +399,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
           DONOR_URL: "",
           MISSIONARY_URL: "",
         });
+
         expect(passed.status, passed.stderr).toBe(0);
         expect(passed.body).toContain("Result: PASS");
         expect(passed.body).toMatch(/Hosted preview: PASS/);
@@ -407,21 +414,26 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       const smokeStep = previewStepByName(
         "Run headless preview smoke QA on the preview database",
       );
+
       expect(smokeStep?.run).toBeTruthy();
       const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-smoke-"));
       const outputFile = path.join(dir, "github-output.txt");
       writeFileSync(outputFile, "");
+
       try {
-        const result = spawnSync("bash", ["-c", String(smokeStep!.run)], {
-          encoding: "utf8",
+        assert.isDefined(smokeStep?.run);
+
+        const result = spawnSync("bash", ["-c", smokeStep.run], {
+          encoding: "utf-8",
           env: {
             PATH: process.env.PATH ?? "",
             GITHUB_OUTPUT: outputFile,
             PREVIEW_APPS: "   ",
           },
         });
+
         expect(result.status, result.stderr).toBe(0);
-        expect(readFileSync(outputFile, "utf8")).toContain("result=SKIPPED");
+        expect(readFileSync(outputFile, "utf-8")).toContain("result=SKIPPED");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -439,6 +451,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "",
         DEPLOY_PR_NUMBER: "",
       });
+
       expect(okCommit.status, okCommit.stderr).toBe(0);
       expect(okCommit.outputs).toEqual({
         mode: "commit",
@@ -455,6 +468,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "fix/example",
         DEPLOY_PR_NUMBER: "2882",
       });
+
       expect(okPr.status, okPr.stderr).toBe(0);
       expect(okPr.outputs).toEqual({
         mode: "pr",
@@ -472,6 +486,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
           DEPLOY_HEAD_REF: "fix/example",
           DEPLOY_PR_NUMBER: badPr,
         });
+
         expect(res.status, `DEPLOY_PR_NUMBER=${badPr}`).not.toBe(0);
       }
 
@@ -493,6 +508,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
           DEPLOY_HEAD_REF: "",
           DEPLOY_PR_NUMBER: "",
         });
+
         expect(res.status, `badSha=${JSON.stringify(badSha)}`).not.toBe(0);
         expect(res.ghCalls, `badSha=${JSON.stringify(badSha)}`).toBe("");
       }
@@ -505,6 +521,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "",
         DEPLOY_PR_NUMBER: "",
       });
+
       expect(notInRepo.status).not.toBe(0);
 
       const bothInputs = runTargetStep({
@@ -515,6 +532,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "",
         DEPLOY_PR_NUMBER: "",
       });
+
       expect(bothInputs.status).not.toBe(0);
       expect(bothInputs.ghCalls).toBe("");
 
@@ -526,6 +544,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "",
         DEPLOY_PR_NUMBER: "",
       });
+
       expect(missingPrTarget.status).not.toBe(0);
 
       const forkOnly = runTargetStep({
@@ -536,6 +555,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "",
         DEPLOY_PR_NUMBER: "",
       });
+
       expect(forkOnly.status).not.toBe(0);
       expect(forkOnly.outputs.head_sha).toBeUndefined();
       expect(forkOnly.ghCalls).toContain(
@@ -550,6 +570,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DEPLOY_HEAD_REF: "",
         DEPLOY_PR_NUMBER: "",
       });
+
       expect(mismatched.status).not.toBe(0);
       expect(mismatched.outputs.head_sha).toBeUndefined();
     },
@@ -563,6 +584,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
           { INPUT_PR_NUMBER: prInput },
           { tempPrefix: "preview-gate-pr-$scratch-" },
         );
+
         expect(res.status, `prInput=${JSON.stringify(prInput)}`).not.toBe(0);
         expect(res.ghCalls, `prInput=${JSON.stringify(prInput)}`).toBe("");
       }
@@ -578,10 +600,12 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         },
         labels: [{ name: "qa:smoke" }],
       });
+
       const ok = runGatePrStep(
         { INPUT_PR_NUMBER: "2882" },
         { tempPrefix: "preview-gate-pr-$scratch-", prJson: validPrJson },
       );
+
       expect(ok.status, ok.stderr).toBe(0);
       expect(ok.tempDir).toContain("$scratch");
       expect(ok.ghCalls).toBe("api repos/Asymmetric-al/core/pulls/2882");
@@ -604,6 +628,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
           }),
         },
       );
+
       expect(canonicalFromApi.status, canonicalFromApi.stderr).toBe(0);
       expect(canonicalFromApi.outputs.pr_number).toBe("2999");
     },
@@ -620,12 +645,14 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         mode: "commit",
         targetSha: "0".repeat(40),
       });
+
       expect(commitMismatch.status).not.toBe(0);
 
       const prOk = runVerifyCommitStep({
         mode: "pr",
         prHeadRef: "fix/rehearsal-branch",
       });
+
       expect(prOk.status, prOk.stderr).toBe(0);
       expect(prOk.currentBranch).toBe("fix/rehearsal-branch");
 
@@ -633,6 +660,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         mode: "pr",
         prHeadRef: "bad..branch",
       });
+
       expect(prBadBranch.status).not.toBe(0);
     },
   );
@@ -656,6 +684,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(pass.status, pass.stderr).toBe(0);
       expect(pass.summary).toContain("Result: DATABASE REHEARSAL PASS");
       expect(pass.summary).toMatch(/Database rehearsal: PASS/);
@@ -679,6 +708,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(failDb.status, failDb.stderr).toBe(0);
       expect(failDb.summary).toContain("Result: FAIL");
       expect(failDb.summary).toContain("failed: replay/migrations");
@@ -723,6 +753,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
           },
         },
       );
+
       expect(failTarget.evaluatedEnv).toEqual({
         REHEARSAL_MODE: "commit",
         HEAD_SHA: FORK_ONLY_SHA,
@@ -756,6 +787,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         DONOR_URL: "",
         MISSIONARY_URL: "",
       });
+
       expect(cancelled.status, cancelled.stderr).toBe(0);
       expect(cancelled.summary).toContain("Result: CANCELLED");
       expect(cancelled.summary).not.toContain("DATABASE REHEARSAL PASS");

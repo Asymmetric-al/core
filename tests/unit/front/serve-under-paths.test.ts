@@ -1,4 +1,6 @@
+import "../helpers/isolated-next-config";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import { buildCustomRoute } from "next/dist/lib/build-custom-route";
@@ -7,27 +9,14 @@ import { prepareDestination } from "next/dist/shared/lib/router/utils/prepare-de
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
-
-const network = vi.hoisted(() => {
-  const reached: string[] = [];
-  const fetchSpy = vi.fn(async (input: unknown) => {
-    reached.push(String(input));
-    throw new Error("a test reached the network");
-  });
-  vi.stubGlobal("fetch", fetchSpy);
-  return { reached, fetchSpy };
-});
-
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
-
+import { z } from "zod";
 import { APP_BASE_PATHS as PACKAGE_APP_BASE_PATHS } from "../../../packages/database/app-base-path";
 import { APP_BASE_PATHS as REEXPORTED_APP_BASE_PATHS } from "../../../packages/database/document-reload";
 import { canonicalUpstreamOrigin } from "../../../packages/env/src/front-origin";
@@ -45,21 +34,51 @@ import {
 } from "../../../scripts/release/serve-under-paths.mjs";
 import { securityHeaderRules } from "../../../scripts/security/headers.mjs";
 
+const network = vi.hoisted(() => {
+  const reached: string[] = [];
+
+  const fetchSpy = vi.fn(async (input: unknown) => {
+    reached.push(String(input));
+    throw new Error("a test reached the network");
+  });
+
+  vi.stubGlobal("fetch", fetchSpy);
+
+  return { reached, fetchSpy };
+});
+
+const turboConfig = z.object({
+  tasks: z.object({
+    build: z.object({ env: z.array(z.string()), inputs: z.array(z.string()) }),
+  }),
+});
+
+function readTurboConfig(file: string) {
+  return turboConfig.parse(
+    JSON.parse(readFileSync(path.join(process.cwd(), file), "utf-8")),
+  );
+}
+
 const ON = { [CORE_SERVE_UNDER_PATHS_ENV]: "1" };
 const ADMIN_UPSTREAM = "https://a.example.test";
 const MISSIONARY_UPSTREAM = "https://m.example.test";
+
 const ORIGIN_VARIABLES = [
   "FRONT_ADMIN_ORIGIN",
   "FRONT_MISSIONARY_ORIGIN",
 ] as const;
+
 const BOTH_UPSTREAMS = {
   FRONT_ADMIN_ORIGIN: ADMIN_UPSTREAM,
   FRONT_MISSIONARY_ORIGIN: MISSIONARY_UPSTREAM,
 };
+
 const BUILD_NEEDS =
   "CORE_SERVE_UNDER_PATHS=1 needs it when the donor app is built";
+
 const ASSET_SEGMENT =
   "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
+
 const EXPECTED_DONOR_REWRITES = {
   beforeFiles: [
     {
@@ -74,6 +93,7 @@ const EXPECTED_DONOR_REWRITES = {
   afterFiles: [],
   fallback: [],
 };
+
 const INVALID_UPSTREAMS = [
   " https://a.example.test",
   "https://a.example.test/",
@@ -81,8 +101,10 @@ const INVALID_UPSTREAMS = [
   "https://a.example.test/admin",
   "http://a.example.test",
   "https://user@a.example.test",
+  // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Both front upstream origins must refuse this script URL without echoing it.
   "javascript:alert(1)",
 ];
+
 const UPSTREAM_PARITY_VALUES = [
   undefined,
   null,
@@ -120,20 +142,25 @@ const UPSTREAM_PARITY_VALUES = [
 
 function donorRewrites(env: Record<string, string | undefined>) {
   expect(serveUnderPathsDonorRewrites).toBeTypeOf("function");
+
   return serveUnderPathsDonorRewrites(env);
 }
 
 function donorRefusal(env: Record<string, string | undefined>) {
   expect(serveUnderPathsDonorRewrites).toBeTypeOf("function");
+
   try {
     serveUnderPathsDonorRewrites(env);
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+
   return null;
 }
 
-function envThatRefusesOrigins(values: Record<string, string | undefined>) {
+function envThatRefusesOrigins(
+  values: Record<PropertyKey, string | undefined>,
+) {
   return new Proxy(values, {
     get(target, property) {
       if (
@@ -142,7 +169,8 @@ function envThatRefusesOrigins(values: Record<string, string | undefined>) {
       ) {
         throw new Error(`read ${property}`);
       }
-      return Reflect.get(target, property);
+
+      return target[property];
     },
   });
 }
@@ -151,9 +179,14 @@ function upstreamsWith(
   variable: (typeof ORIGIN_VARIABLES)[number],
   value: string | undefined,
 ) {
-  const env: Record<string, string | undefined> = { ...ON, ...BOTH_UPSTREAMS };
-  if (value === undefined) delete env[variable];
-  else env[variable] = value;
+  const env = { ...ON, ...BOTH_UPSTREAMS };
+
+  if (value === undefined) {
+    Reflect.deleteProperty(env, variable);
+  } else {
+    env[variable] = value;
+  }
+
   return env;
 }
 
@@ -164,7 +197,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
@@ -273,9 +306,8 @@ describe("CORE_SERVE_UNDER_PATHS build switch", () => {
   });
 
   it("lists CORE_SERVE_UNDER_PATHS in turbo.json build env and serve-under-paths.mjs in build inputs", () => {
-    const turbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
-    ) as { tasks: { build: { env: string[]; inputs: string[] } } };
+    const turbo = readTurboConfig("turbo.json");
+
     expect(turbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);
     expect(turbo.tasks.build.inputs).toContain(
       "$TURBO_ROOT$/scripts/release/serve-under-paths.mjs",
@@ -325,14 +357,32 @@ describe("donor header rules for serving under paths", () => {
   });
 
   it("skips /admin and /missionary on both security and immutable rules when on", async () => {
-    const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
-    const rules = serveUnderPathsDonorHeaders(sampleRules, {
-      [CORE_SERVE_UNDER_PATHS_ENV]: "1",
-    });
-    const securityRe = pathToRegexp(rules[0]!.source);
-    const cssRe = pathToRegexp(rules[2]!.source);
-    const imgRe = pathToRegexp(rules[1]!.source);
-    const fontRe = pathToRegexp(rules[3]!.source);
+    const { pathToRegexp } = z
+      .object({
+        pathToRegexp: z.function({
+          input: [z.string()],
+          output: z.instanceof(RegExp),
+        }),
+      })
+      .parse(
+        createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"),
+      );
+
+    const rules = z.array(z.object({ source: z.string() })).parse(
+      serveUnderPathsDonorHeaders(sampleRules, {
+        [CORE_SERVE_UNDER_PATHS_ENV]: "1",
+      }),
+    );
+
+    const [security, image, css, font, sitemap] = rules;
+    assert.isDefined(security);
+    assert.isDefined(css);
+    assert.isDefined(image);
+    assert.isDefined(font);
+    const securityRe = pathToRegexp(security.source);
+    const cssRe = pathToRegexp(css.source);
+    const imgRe = pathToRegexp(image.source);
+    const fontRe = pathToRegexp(font.source);
 
     for (const kept of [
       "/",
@@ -344,6 +394,7 @@ describe("donor header rules for serving under paths", () => {
     ]) {
       expect(securityRe.test(kept), `security should match ${kept}`).toBe(true);
     }
+
     for (const skipped of [
       "/admin",
       "/admin/",
@@ -376,7 +427,8 @@ describe("donor header rules for serving under paths", () => {
     expect(fontRe.test("/admin/fonts/inter.woff2")).toBe(false);
     expect(fontRe.test("/missionary/fonts/inter.woff2")).toBe(false);
 
-    expect(rules[4]!.source).toBe("/sitemap.xml");
+    assert.isDefined(sitemap);
+    expect(sitemap.source).toBe("/sitemap.xml");
   });
 });
 
@@ -392,6 +444,7 @@ describe("the donor's rewrites of the dashboards' static files", () => {
   it("sends each dashboard's /_next/ to its own origin when on", () => {
     const rewrites = donorRewrites({ ...ON, ...BOTH_UPSTREAMS });
     expect(rewrites).toStrictEqual(EXPECTED_DONOR_REWRITES);
+
     for (const entry of rewrites?.beforeFiles ?? []) {
       expect(Object.keys(entry)).toEqual(["source", "destination"]);
     }
@@ -459,19 +512,23 @@ describe("the donor's rewrites of the dashboards' static files", () => {
         VERCEL_ENV: "production",
       }),
     ).toEqual(EXPECTED_DONOR_REWRITES);
+
     const badSwitch = donorRefusal(
       envThatRefusesOrigins({ [CORE_SERVE_UNDER_PATHS_ENV]: "2" }),
     );
+
     expect(badSwitch).toMatch(/^Invalid CORE_SERVE_UNDER_PATHS value/);
   });
 
   it("copies the shared upstream-origin rule exactly", () => {
     expect(frontUpstreamOrigin).toBeTypeOf("function");
+
     for (const value of UPSTREAM_PARITY_VALUES) {
       expect(frontUpstreamOrigin(value), String(value)).toBe(
         canonicalUpstreamOrigin(value),
       );
     }
+
     expect(frontUpstreamOrigin("https://admin.example.test")).toBe(
       "https://admin.example.test",
     );
@@ -540,8 +597,9 @@ const NOT_REWRITTEN = [
 
 function enabledRewrites() {
   const rewrites = serveUnderPathsDonorRewrites({ ...ON, ...BOTH_UPSTREAMS });
-  expect(rewrites).toBeDefined();
-  return rewrites!.beforeFiles;
+  assert.isDefined(rewrites);
+
+  return rewrites.beforeFiles;
 }
 
 function serverRewrite(pathname: string) {
@@ -551,8 +609,12 @@ function serverRewrite(pathname: string) {
       removeUnnamedParams: true,
       sensitive: false,
     })(pathname);
-    if (params) return { rule, params };
+
+    if (params !== false) {
+      return { rule, params };
+    }
   }
+
   return null;
 }
 
@@ -578,16 +640,20 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
     (pathname) => {
       const matched = serverRewrite(pathname);
       expect(matched).not.toBeNull();
-      expect(manifestRewrite(pathname)?.source).toBe(matched!.rule.source);
+      assert.isNotNull(matched);
+      expect(manifestRewrite(pathname)?.source).toBe(matched.rule.source);
+
       const { parsedDestination } = prepareDestination({
         appendParamsToQuery: false,
-        destination: matched!.rule.destination,
-        params: matched!.params,
+        destination: matched.rule.destination,
+        params: matched.params,
         query: {},
       });
+
       const origin = pathname.startsWith("/admin/")
         ? ADMIN_UPSTREAM
         : MISSIONARY_UPSTREAM;
+
       expect(
         `${parsedDestination.protocol}//${parsedDestination.hostname}${parsedDestination.pathname}`,
       ).toBe(`${origin}${pathname}`);
@@ -714,7 +780,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/invite/:path*",
       "/auth/link/:path*",
     ]);
-    expect(await adminCfg.redirects?.()).toEqual([]);
+    await expect(adminCfg.redirects?.()).resolves.toEqual([]);
     expect(adminCfg.skipTrailingSlashRedirect).toBe(true);
 
     const missionaryCfg = missionaryMod.default;
@@ -727,7 +793,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/invite/:path*",
       "/auth/link/:path*",
     ]);
-    expect(await missionaryCfg.redirects?.()).toEqual([]);
+    await expect(missionaryCfg.redirects?.()).resolves.toEqual([]);
     expect(missionaryCfg.skipTrailingSlashRedirect).toBe(true);
 
     const donorCfg = donorMod.default;
@@ -738,7 +804,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorHeaders?.[0]?.source).not.toBe("/(.*)");
     expect(donorHeaders?.[2]?.source).not.toBe("/:all*(js|css)");
     expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
-    expect(await donorCfg.rewrites?.()).toStrictEqual(EXPECTED_DONOR_REWRITES);
+    await expect(donorCfg.rewrites?.()).resolves.toStrictEqual(
+      EXPECTED_DONOR_REWRITES,
+    );
   });
 
   it.each(ORIGIN_VARIABLES)(
@@ -764,16 +832,18 @@ describe("the three next.config.ts files in off and on modes", () => {
     vi.stubEnv("FRONT_ADMIN_ORIGIN", ADMIN_UPSTREAM);
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "http://m.example.test");
 
-    const failure = await import("../../../apps/donor/next.config").then(
-      () => null,
-      (error: unknown) => error,
-    );
+    let failure: unknown;
+
+    try {
+      await import("../../../apps/donor/next.config");
+    } catch (error) {
+      failure = error;
+    }
 
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toMatch(
-      /^FRONT_MISSIONARY_ORIGIN is invalid/,
-    );
-    expect((failure as Error).message).not.toContain("m.example.test");
+    assert.instanceOf(failure, Error);
+    expect(failure.message).toMatch(/^FRONT_MISSIONARY_ORIGIN is invalid/);
+    expect(failure.message).not.toContain("m.example.test");
   });
 
   it("loads admin next.config when CORE_SERVE_UNDER_PATHS=1 on production", async () => {
@@ -787,9 +857,8 @@ describe("the three next.config.ts files in off and on modes", () => {
   });
 
   it("hashes both origins in the donor build and leaves the root build env alone", () => {
-    const donorTurbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "apps/donor/turbo.json"), "utf8"),
-    ) as { tasks: { build: { env?: string[]; inputs: string[] } } };
+    const donorTurbo = readTurboConfig("apps/donor/turbo.json");
+
     expect(donorTurbo.tasks.build.env).toEqual([
       "$TURBO_EXTENDS$",
       "FRONT_ADMIN_ORIGIN",
@@ -802,9 +871,8 @@ describe("the three next.config.ts files in off and on modes", () => {
       "$TURBO_ROOT$/scripts/release/migration-heads.mjs",
     ]);
 
-    const rootTurbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
-    ) as { tasks: { build: { env: string[] } } };
+    const rootTurbo = readTurboConfig("turbo.json");
+
     expect(rootTurbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);
     expect(rootTurbo.tasks.build.env).not.toContain("FRONT_ADMIN_ORIGIN");
     expect(rootTurbo.tasks.build.env).not.toContain("FRONT_MISSIONARY_ORIGIN");

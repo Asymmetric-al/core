@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   confirmedCleanup,
   hasUnconfirmedCleanup,
@@ -10,17 +10,20 @@ const labels = {
   "core.archon.run": "run-123",
   "core.archon.issue": "12",
 };
+
 const hash = "a".repeat(64);
+
 const cleanup = {
   runId: "run-123",
   issue: 12,
   receiptReference: {
     path: "/round/cleanup-state.json",
     sha256: hash,
-    bytes: 70000,
+    bytes: 70_000,
     labels,
   },
 };
+
 const evidence = {
   ok: true,
   cleanupConfirmed: true,
@@ -38,6 +41,7 @@ describe("durable cleanup confirmation", () => {
       hasUnconfirmedCleanup({ cleanup, cleanupReconciliation: reconciliation }),
     ).toBe(false);
   });
+
   it.each([
     { ...evidence, receiptSha256: "b".repeat(64) },
     { ...evidence, receiptSha256: undefined },
@@ -55,6 +59,7 @@ describe("durable cleanup confirmation", () => {
       ).toBe(true);
     },
   );
+
   it("does not accept a bare confirmed marker or malformed artifact", () => {
     expect(confirmedCleanup(cleanup, { confirmed: true })).toBe(false);
     expect(
@@ -69,7 +74,7 @@ describe("durable cleanup confirmation", () => {
   });
 });
 
-it.each([
+test.each([
   { ...cleanup.receiptReference, path: "relative/cleanup-state.json" },
   { ...cleanup.receiptReference, bytes: 0 },
   { ...cleanup.receiptReference, bytes: 1.5 },
@@ -87,7 +92,7 @@ it.each([
   },
 );
 
-it("rejects ambiguous receipt sources", () => {
+test("rejects ambiguous receipt sources", () => {
   expect(
     confirmedCleanup(
       { ...cleanup, receipt: { labels } },
@@ -96,16 +101,18 @@ it("rejects ambiguous receipt sources", () => {
   ).toBe(false);
 });
 
-it("retains inline original evidence while permitting fully confirmed cleanup", () => {
+test("retains inline original evidence while permitting fully confirmed cleanup", () => {
   const inline = {
     runId: cleanup.runId,
     issue: cleanup.issue,
     receipt: { labels, stdout: "original output" },
   };
+
   const item = {
     cleanup: inline,
     cleanupReconciliation: { confirmed: true, evidence },
   };
+
   expect(hasUnconfirmedCleanup(item)).toBe(false);
   expect(item.cleanup).toBe(inline);
   expect(

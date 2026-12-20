@@ -6,10 +6,11 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
+import { z } from "zod";
 
 import type { GivingTrend } from "@asym/api/reads/dashboard-stats";
 
@@ -20,15 +21,18 @@ const MONTH_YEAR = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
+
 const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
   month: "short",
   timeZone: "UTC",
 });
+
 const MONTH_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
   timeZone: "UTC",
 });
+
 const FULL_DATE = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
@@ -45,15 +49,22 @@ type TrendPoint = {
   name: string;
   net: number;
   exact: string;
-  soFar: boolean;
+  fillOpacity: number;
 };
+
+const trendPointName = z.object({ name: z.string() });
+
+const trendPointExact = z.object({ exact: z.string() });
 
 function monthDate(month: string): Date {
   return new Date(`${month}-01T00:00:00.000Z`);
 }
 
 function joinNames(names: string[]): string {
-  if (names.length <= 2) return names.join(" and ");
+  if (names.length <= 2) {
+    return names.join(" and ");
+  }
+
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
@@ -63,7 +74,7 @@ function giftWord(count: number): string {
 
 const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
   async () => {
-    const { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } =
+    const { Bar, BarChart, CartesianGrid, XAxis, YAxis } =
       await import("recharts");
 
     function TrendChartInner({
@@ -98,25 +109,17 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
                 cursor={false}
                 content={
                   <ChartTooltipContent
-                    labelFormatter={(_label, payload) => {
-                      const point = payload?.[0]?.payload as
-                        | TrendPoint
-                        | undefined;
-                      return point?.name ?? "";
-                    }}
+                    labelFormatter={(_label, payload) =>
+                      trendPointName.safeParse(payload?.[0]?.payload).data
+                        ?.name ?? ""
+                    }
                     formatter={(_value, _name, item) =>
-                      (item.payload as TrendPoint).exact
+                      trendPointExact.safeParse(item.payload).data?.exact
                     }
                   />
                 }
               />
-              <Bar dataKey="net" fill="var(--color-net)" radius={4}>
-                {data.map((point) => (
-                  // The month in progress is lighter, so it never reads as
-                  // a finished month that fell short.
-                  <Cell key={point.name} fillOpacity={point.soFar ? 0.45 : 1} />
-                ))}
-              </Bar>
+              <Bar dataKey="net" fill="var(--color-net)" radius={4} />
             </BarChart>
           </ChartContainer>
         </div>
@@ -140,7 +143,10 @@ export function mixedCurrencyNotice(
   trend: Pick<GivingTrend, "currency" | "currencies">,
   totals: string,
 ): string | null {
-  if (trend.currency || trend.currencies.length === 0) return null;
+  if (trend.currency || trend.currencies.length === 0) {
+    return null;
+  }
+
   return trend.currencies.includes("unknown")
     ? `Some gifts in this period have no currency recorded, so ${totals} can't be added together.`
     : `Gifts in this period are in more than one currency (${joinNames(trend.currencies)}), so ${totals} can't be added together.`;
@@ -150,9 +156,11 @@ function describeTrend(trend: GivingTrend) {
   const start = MONTH_YEAR.format(new Date(trend.periodStart));
   const asOf = new Date(trend.asOf);
   const current = trend.months.at(-1);
+
   const currentName = current
     ? MONTH_YEAR.format(monthDate(current.month))
     : "";
+
   return {
     period: `${start} to ${FULL_DATE.format(asOf)}`,
     soFarNote: `${currentName} is so far, through ${MONTH_DAY.format(asOf)} (UTC), not a full month.`,
@@ -163,6 +171,7 @@ function describeTrend(trend: GivingTrend) {
  * Both Home and Reports use applied amount/currency corrections, then refunds.
  */
 const NETTING = "Settled gifts, after refunds.";
+
 const CORRECTIONS_NOTE =
   "Applied amount and currency corrections are included.";
 
@@ -194,6 +203,7 @@ export function GivingTrendCard({
     ]
       .filter(Boolean)
       .join(" ");
+
   const shared = {
     role: "region",
     "aria-label": TITLE,
@@ -228,6 +238,7 @@ export function GivingTrendCard({
     const emptyMessage =
       (hasGifts && mixedCurrencyNotice(trend, "monthly totals")) ||
       `No settled gifts from ${period}.`;
+
     return (
       <ChartCard
         {...shared}
@@ -242,28 +253,38 @@ export function GivingTrendCard({
 
   const currency = trend.currency;
   const minorUnitsPerMajor = 10 ** minorUnitExponent(currency);
+
   const compact = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: trend.currency,
     notation: "compact",
     maximumFractionDigits: 1,
   });
-  const data: TrendPoint[] = trend.months.map((month) => {
+
+  const points = trend.months.map((month) => {
     const date = monthDate(month.month);
     const cents = month.netCents ?? 0;
     const name = `${MONTH_YEAR.format(date)}${month.soFar ? " so far" : ""}`;
-    return {
+
+    const point: TrendPoint = {
       label: MONTH_SHORT.format(date),
       name,
       net: cents / minorUnitsPerMajor,
       exact: formatMoney(cents, currency, "en-US"),
-      soFar: month.soFar,
+      // The month in progress is lighter, so it never reads as
+      // a finished month that fell short.
+      fillOpacity: month.soFar ? 0.45 : 1,
     };
+
+    return { month, point };
   });
-  const summary = `Net giving by month, ${period} (UTC). ${trend.months
+
+  const data = points.map(({ point }) => point);
+
+  const summary = `Net giving by month, ${period} (UTC). ${points
     .map(
-      (month, index) =>
-        `${data[index]!.name}: ${data[index]!.exact} from ${giftWord(month.giftCount)}`,
+      ({ month, point }) =>
+        `${point.name}: ${point.exact} from ${giftWord(month.giftCount)}`,
     )
     .join("; ")}.`;
 

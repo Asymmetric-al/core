@@ -9,34 +9,67 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { viewerExtensions } from "./extensions";
 import { parseContent } from "./helpers";
-import { normalizeImageWidth } from "./image-resize";
+import { isImageWidthAttribute, normalizeImageWidth } from "./image-resize";
+import { isText } from "../../../lib/guards";
 
 import type { JSONContent } from "@tiptap/react";
 
 import "./tiptap.css";
 
+type CareImageAttributes = {
+  src: string;
+  alt?: string;
+  title?: string;
+  width?: string;
+};
+
 function filterCareImages(node: JSONContent): JSONContent | null {
   if (node.type === "image") {
     const allowed = careImageSource(node.attrs?.src);
-    if (!allowed) return null;
-    const rawAttrs = node.attrs ?? {};
-    const safeAttrs: Record<string, unknown> = { src: allowed };
-    if (typeof rawAttrs.alt === "string") safeAttrs.alt = rawAttrs.alt;
-    if (typeof rawAttrs.title === "string") safeAttrs.title = rawAttrs.title;
-    if (rawAttrs.width !== undefined) {
-      safeAttrs.width = normalizeImageWidth(rawAttrs.width);
+
+    if (!allowed) {
+      return null;
     }
+
+    const alt: unknown = node.attrs?.alt;
+    const title: unknown = node.attrs?.title;
+    const width: unknown = node.attrs?.width;
+    const safeAttrs: CareImageAttributes = { src: allowed };
+
+    if (isText(alt)) {
+      safeAttrs.alt = alt;
+    }
+
+    if (isText(title)) {
+      safeAttrs.title = title;
+    }
+
+    if (width !== undefined) {
+      safeAttrs.width = normalizeImageWidth(
+        isImageWidthAttribute(width) ? width : null,
+      );
+    }
+
     return {
       ...node,
       attrs: safeAttrs,
     };
   }
-  if (!Array.isArray(node.content)) return node;
+
+  if (!Array.isArray(node.content)) {
+    return node;
+  }
+
   const nextContent: JSONContent[] = [];
+
   for (const child of node.content) {
     const filtered = filterCareImages(child);
-    if (filtered) nextContent.push(filtered);
+
+    if (filtered) {
+      nextContent.push(filtered);
+    }
   }
+
   return { ...node, content: nextContent };
 }
 
@@ -59,13 +92,15 @@ export function RichTextViewer({
   imagePolicy = "default",
 }: RichTextViewerProps) {
   const content = React.useMemo(() => parseContent(value), [value]);
+
   const contentClassName = cn(
     "tiptap prose prose-sm max-w-none dark:prose-invert",
     size === "responsive" && "sm:prose-base",
     className,
   );
+
   const renderedContent = React.useMemo(() => {
-    if (typeof content !== "object") {
+    if (isText(content)) {
       return null;
     }
 
@@ -84,9 +119,11 @@ export function RichTextViewer({
     }
   }, [content, imagePolicy]);
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
-  if (typeof content !== "object") {
+  if (isText(content)) {
     return (
       <SafeHtml
         className={contentClassName}

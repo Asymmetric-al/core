@@ -26,6 +26,7 @@ export function RatingCell<TData extends RowData>({
   allowHalf = false,
 }: RatingCellProps<TData>) {
   const [hoverValue, setHoverValue] = useState<number | null>(null);
+
   const stars = useMemo(
     () =>
       Array.from({ length: max }, (_, index) => ({
@@ -39,7 +40,10 @@ export function RatingCell<TData extends RowData>({
 
   const handleClick = useCallback(
     (index: number) => {
-      if (disabled || !isEditing) return;
+      if (disabled || !isEditing) {
+        return;
+      }
+
       const newValue = index + 1;
       onValueChange?.(newValue === value ? 0 : newValue);
       onEditComplete?.();
@@ -49,7 +53,10 @@ export function RatingCell<TData extends RowData>({
 
   const handleMouseEnter = useCallback(
     (index: number) => {
-      if (disabled || !isEditing) return;
+      if (disabled || !isEditing) {
+        return;
+      }
+
       setHoverValue(() => index + 1);
     },
     [disabled, isEditing],
@@ -70,6 +77,7 @@ export function RatingCell<TData extends RowData>({
     >
       {stars.map((star) => {
         const filled = star.index < displayValue;
+
         const halfFilled =
           allowHalf &&
           star.index === Math.floor(displayValue) &&

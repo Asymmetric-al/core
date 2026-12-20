@@ -1,17 +1,18 @@
-import { custodyImagePath } from "@asym/database/media-address";
-
 import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
   normalizeSharedPaymentStatus,
-  type BuildSharedContributionRowFieldsInput,
-  type SharedContributionCorrectionInput,
-  type SharedContributionCrmPostStatus,
-  type SharedContributionPaymentStatus,
-  type SharedContributionReceiptStatus,
-  type SharedContributionRowFields,
+} from "../contribution-shared/row-contract";
+import type {
+  BuildSharedContributionRowFieldsInput,
+  SharedContributionCorrectionInput,
+  SharedContributionCrmPostStatus,
+  SharedContributionPaymentStatus,
+  SharedContributionReceiptStatus,
+  SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
 import type { ContributionDesignationSet } from "@asym/database/types";
 
 export type ContributionGridStatus =
@@ -91,6 +92,7 @@ export interface ContributionGridRow {
   receiptStatus: ContributionReceiptStatus;
   receiptSent: boolean;
   receiptSentAt: string | null;
+  receiptState?: ReceiptDeliveryState | null;
   stagedGiftId: string | null;
   stagedGiftStatus: StagedGiftGridStatus | null;
   stagedGiftReviewReason: string | null;
@@ -151,10 +153,7 @@ type RawDonor = {
 
 type RawProfile = {
   display_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
   email: string | null;
-  avatar_url: string | null;
 } | null;
 
 type RawFund = {
@@ -172,7 +171,6 @@ type RawStagedGift = {
   status: string | null;
   review_reason: string | null;
   receipt_status: string | null;
-  receipt_send_log_id: string | null;
   crm_post_status: string | null;
 } | null;
 
@@ -188,6 +186,7 @@ export function normalizeContributionGridStatus(
   if (canonicalizeSharedPaymentStatusInput(status) === "processing") {
     return "processing";
   }
+
   return normalizeSharedPaymentStatus(status);
 }
 
@@ -198,63 +197,96 @@ function normalizeType(
   if (isRecurring || donationType === "recurring") {
     return "Recurring";
   }
+
   if (donationType === "pledge_payment" || donationType === "pledge") {
     return "Pledge";
   }
+
   if (donationType === "in_kind") {
     return "In-kind";
   }
+
   return "One-time";
 }
 
 function normalizePaymentMethod(
   paymentMethod: string | null | undefined,
 ): ContributionGridPaymentMethod {
+  if (paymentMethod === null || paymentMethod === undefined) {
+    return "Other";
+  }
+
   switch (paymentMethod) {
     case "card":
     case "credit_card":
-    case "Credit Card":
+    case "Credit Card": {
       return "Credit Card";
+    }
+
     case "bank_transfer":
     case "Bank Transfer":
-    case "ach":
+    case "ach": {
       return "Bank Transfer";
+    }
+
     case "check":
-    case "Check":
+    case "Check": {
       return "Check";
+    }
+
     case "cash":
-    case "Cash":
+    case "Cash": {
       return "Cash";
+    }
+
     case "paypal":
-    case "PayPal":
+    case "PayPal": {
       return "PayPal";
-    default:
+    }
+
+    default: {
       return "Other";
+    }
   }
 }
 
 function normalizeSource(
   source: string | null | undefined,
 ): ContributionGridSource {
+  if (source === null || source === undefined) {
+    return "Online";
+  }
+
   switch (source) {
     case "mobile":
-    case "Mobile":
+    case "Mobile": {
       return "Mobile";
+    }
+
     case "in_person":
     case "In-person":
-    case "in-person":
+    case "in-person": {
       return "In-person";
+    }
+
     case "mail":
-    case "Mail":
+    case "Mail": {
       return "Mail";
+    }
+
     case "phone":
-    case "Phone":
+    case "Phone": {
       return "Phone";
+    }
+
     case "import":
-    case "Import":
+    case "Import": {
       return "Import";
-    default:
+    }
+
+    default: {
       return "Online";
+    }
   }
 }
 
@@ -294,9 +326,11 @@ function normalizeReconciliationStatus(
   if (crmPostStatus === "posted") {
     return "reconciled" as const;
   }
+
   if (crmPostStatus === "failed" || crmPostStatus === "blocked") {
     return "review" as const;
   }
+
   return "unreconciled" as const;
 }
 
@@ -326,7 +360,7 @@ export function buildContributionGridRow({
   const shared = buildSharedContributionRowFields({
     donation,
     donor,
-    profile,
+    profile: profile ? { ...profile, first_name: null, last_name: null } : null,
     fund,
     missionary,
     stagedGift: stagedGift ?? null,
@@ -335,20 +369,18 @@ export function buildContributionGridRow({
     refundBasis,
     amountNetOfRefunds,
   });
+
   const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
   const receiptStatus = shared.receiptStatus;
   const receiptSent = receiptStatus === "sent";
 
-  return {
+  const beforeLineBased = {
     shared,
     id: donation.id,
     donorId: shared.donorId,
     donorName: shared.donorName,
     donorEmail,
-    donorAvatar:
-      profile?.avatar_url && !custodyImagePath(profile.avatar_url)
-        ? profile.avatar_url
-        : null,
+    donorAvatar: null,
     donorType: donor?.type ?? null,
     donorPhone: donor?.phone ?? null,
     donorLocation: donor?.location ?? null,
@@ -384,9 +416,9 @@ export function buildContributionGridRow({
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus: normalizeStagedGiftStatus(stagedGift?.status),
     stagedGiftReviewReason: stagedGift?.review_reason ?? null,
-    ...(donation.intake_format === "line_based"
-      ? { isLineBasedGift: true }
-      : {}),
+  };
+
+  const afterLineBased = {
     crmPostStatus: shared.crmPostStatus,
     annualStatementEligible: true,
     entryMethod: normalizeEntryMethod(donation.source),
@@ -400,5 +432,18 @@ export function buildContributionGridRow({
     notes: donation.notes,
     notesPreview: donation.notes?.trim() || donor?.notes?.trim() || null,
     isAnonymous: !donation.donor_id,
+  };
+
+  if (donation.intake_format === "line_based") {
+    return {
+      ...beforeLineBased,
+      isLineBasedGift: true,
+      ...afterLineBased,
+    };
+  }
+
+  return {
+    ...beforeLineBased,
+    ...afterLineBased,
   };
 }

@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const read = (file: string) =>
-  readFileSync(path.join(process.cwd(), file), "utf8");
+  readFileSync(path.join(process.cwd(), file), "utf-8");
 
 async function parseEnvWith(overrides: Record<string, string>) {
   vi.resetModules();
@@ -17,10 +19,12 @@ async function parseEnvWith(overrides: Record<string, string>) {
   vi.stubEnv("FRONT_ADMIN_ORIGIN", "");
   vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "");
   vi.stubEnv("OPERATIONS_NAMES", "");
+
   for (const [key, value] of Object.entries(overrides)) {
     vi.stubEnv(key, value);
   }
-  return import("../../../../packages/env/src/schema");
+
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", () => {
@@ -43,10 +47,12 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
     expect(source).toMatch(
       /import \{ isValidOperationsNamesEnv \} from "\.\/operations-names";/,
     );
+
     const server = source.slice(
       source.indexOf("server: {"),
       source.indexOf("client: {"),
     );
+
     expect(server).toContain("OPERATIONS_NAMES:");
     expect(server.indexOf("OPERATIONS_NAMES:")).toBeGreaterThan(
       server.indexOf("FRONT_MISSIONARY_ORIGIN:"),
@@ -61,19 +67,22 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
       "apps/missionary/turbo.json",
     ]) {
       let text = "";
+
       try {
         text = read(file);
       } catch {
         continue;
       }
+
       expect(text, file).not.toContain("OPERATIONS_NAMES");
     }
   });
 
   it("exports the one parser from @asym/env", () => {
-    const manifest = JSON.parse(read("packages/env/package.json")) as {
-      exports: Record<string, string>;
-    };
+    const manifest = z
+      .object({ exports: z.object({ "./operations-names": z.string() }) })
+      .parse(JSON.parse(read("packages/env/package.json")));
+
     expect(manifest.exports["./operations-names"]).toBe(
       "./src/operations-names.ts",
     );
@@ -102,7 +111,9 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
     "ops.example.",
     "a.example,",
   ])("refuses %s at start-up", async (value) => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await expect(parseEnvWith({ OPERATIONS_NAMES: value })).rejects.toThrow();
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+    await expect(parseEnvWith({ OPERATIONS_NAMES: value })).rejects.toThrow(
+      /Invalid environment variables/,
+    );
   });
 });

@@ -27,11 +27,16 @@ export async function readCommentAuthors(
   userIds: string[],
 ): Promise<Map<string, CommentAuthor>> {
   const authors = new Map<string, CommentAuthor>();
+
   for (let start = 0; start < userIds.length; start += AUTHOR_BATCH) {
     const { data, error } = await client.rpc("admin_comment_authors", {
       p_user_ids: userIds.slice(start, start + AUTHOR_BATCH),
     });
-    if (error) throw new Error(error.message);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
     for (const row of z.array(authorRowSchema).parse(data ?? [])) {
       authors.set(row.user_id, {
         id: row.profile_id,
@@ -47,5 +52,6 @@ export async function readCommentAuthors(
       });
     }
   }
+
   return authors;
 }

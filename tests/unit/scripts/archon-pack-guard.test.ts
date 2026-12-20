@@ -13,18 +13,29 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { evaluateHook } from "../../../scripts/archon-factory/pack/.shared/guard.mjs";
 
 const RUN = "run-0123456789abcdef";
 const OTHER_RUN = "run-fedcba9876543210";
+
 // The configured factory root is a POSIX path the injected readFile serves, so
 // no test reads /srv on the host.
 const FACTORY_ROOT = "/srv/test-factory";
 const CONTEXT_FILE = `${FACTORY_ROOT}/runs/${RUN}/context.json`;
 const REPO = `${FACTORY_ROOT}/issues/12/repo`;
 const CONTROL = `${FACTORY_ROOT}/control`;
+
 const GUARD = realpathSync(
   fileURLToPath(
     new URL(
@@ -35,11 +46,14 @@ const GUARD = realpathSync(
 );
 
 const roots: string[] = [];
+
 function temporaryDirectory() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-guard-")),
   );
+
   roots.push(root);
+
   return root;
 }
 
@@ -53,8 +67,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
-  for (const root of roots.splice(0))
+
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function runContext(runId = RUN) {
@@ -73,9 +89,14 @@ function runContext(runId = RUN) {
   };
 }
 
+const readInput = { file_path: `${REPO}/src/a.ts` };
+
 function hookInput(
   tool = "Read",
-  toolInput: unknown = { file_path: `${REPO}/src/a.ts` },
+  toolInput:
+    | { file_path: string; content?: string }
+    | { command: string }
+    | { result: object } = readInput,
   cwd = CONTROL,
 ) {
   return JSON.stringify({
@@ -87,9 +108,7 @@ function hookInput(
   });
 }
 
-function nodeEnv(
-  overrides: Record<string, string | undefined> = {},
-): Record<string, string | undefined> {
+function nodeEnv(overrides: NodeJS.ProcessEnv = {}) {
   return {
     WORKFLOW_ID: RUN,
     ARCHON_NODE_EXECUTION: JSON.stringify({
@@ -106,7 +125,7 @@ type HookOptions = {
   env?: Record<string, string | undefined>;
   files?: Record<string, string>;
   realpath?: (file: string) => string;
-  lstat?: (file: string) => unknown;
+  lstat?: (file: string) => { isSymbolicLink: () => boolean };
   withLog?: boolean;
 };
 
@@ -122,10 +141,15 @@ function runHook({
   withLog = true,
 }: HookOptions = {}) {
   const readFile = vi.fn((file: string) => {
-    if (Object.hasOwn(files, file)) return files[file];
+    if (Object.hasOwn(files, file)) {
+      return files[file];
+    }
+
     throw missing(file);
   });
+
   const log = vi.fn();
+
   const result = evaluateHook({
     stdin,
     env,
@@ -134,6 +158,7 @@ function runHook({
     lstat,
     log: withLog ? log : undefined,
   });
+
   return { result, readFile, log };
 }
 
@@ -193,6 +218,7 @@ describe("evaluateHook: run identity", () => {
         path: "build",
       }),
     });
+
     expect(runHook({ env }).result).toEqual(denied);
   });
 
@@ -203,6 +229,7 @@ describe("evaluateHook: run identity", () => {
         path: "build",
       }),
     });
+
     expect(runHook({ env }).readFile).not.toHaveBeenCalled();
   });
 
@@ -215,6 +242,7 @@ describe("evaluateHook: run identity", () => {
     const files = {
       [CONTEXT_FILE]: JSON.stringify({ ...runContext(), v: 2 }),
     };
+
     expect(runHook({ files }).result).toEqual(denied);
   });
 
@@ -232,20 +260,24 @@ describe("evaluateHook: run identity", () => {
     const env = nodeEnv({
       ARCHON_NODE_EXECUTION: JSON.stringify({ path: "build" }),
     });
+
     expect(runHook({ env }).result).toEqual(denied);
   });
 
   it("denies a run id that is not a safe path segment", () => {
     const runId = "../../control";
+
     const env = {
       WORKFLOW_ID: runId,
       ARCHON_NODE_EXECUTION: JSON.stringify({ runId, path: "build" }),
     };
+
     // A permissive context waits where the traversal would land, so only the
     // run id check stands between this call and an allow.
     const files = {
       "/srv/control/context.json": JSON.stringify(runContext(runId)),
     };
+
     expect(runHook({ env, files }).result).toEqual(denied);
   });
 
@@ -257,6 +289,7 @@ describe("evaluateHook: run identity", () => {
         nodeId: "build",
       }),
     });
+
     expect(runHook({ env }).result).toEqual({
       decision: "deny",
       reason: "Node define has no factory role",
@@ -293,12 +326,17 @@ describe("evaluateHook: hook input", () => {
     const child = spawnSync(process.execPath, [GUARD], {
       input: "null",
       env: { ...process.env, WORKFLOW_ID: "", ARCHON_NODE_EXECUTION: "" },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
+
+    const output: unknown = child.stdout
+      ? JSON.parse(child.stdout)
+      : child.stderr;
+
     expect({
       status: child.status,
-      output: child.stdout ? JSON.parse(child.stdout) : child.stderr,
+      output,
     }).toEqual({
       status: 0,
       output: {
@@ -321,8 +359,10 @@ describe("evaluateHook: hook input", () => {
 
   it("decides on the path the injected realpath resolves", () => {
     const outside = `${CONTROL}/core-factory.json`;
+
     const realpath = (file: string) =>
       file === `${REPO}/src/a.ts` ? outside : file;
+
     expect(runHook({ realpath }).result).toEqual({
       decision: "deny",
       reason: `bezalel may not read ${outside}`,
@@ -334,6 +374,7 @@ describe("evaluateHook: hook input", () => {
       file_path: `${REPO}/README.md`,
       content: "x",
     });
+
     expect(runHook({ stdin }).result).toEqual({
       decision: "deny",
       reason: `bezalel may not write ${REPO}/README.md`,
@@ -343,8 +384,12 @@ describe("evaluateHook: hook input", () => {
   describe("a write target that does not resolve", () => {
     const target = `${REPO}/src/new.ts`;
     const stdin = hookInput("Write", { file_path: target, content: "x" });
+
     const realpath = (file: string) => {
-      if (file === target) throw missing(file);
+      if (file === target) {
+        throw missing(file);
+      }
+
       return file;
     };
 
@@ -352,6 +397,7 @@ describe("evaluateHook: hook input", () => {
       const lstat = (file: string) => {
         throw missing(file);
       };
+
       expect(runHook({ stdin, realpath, lstat }).result).toEqual({
         decision: "allow",
         reason: "assigned path",
@@ -376,6 +422,8 @@ describe("evaluateHook: hook input", () => {
 });
 
 describe("evaluateHook: decision log", () => {
+  const at: unknown = expect.any(String);
+
   it("logs a denial with run, node, tool and reason", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-11T12:00:00.000Z"));
@@ -400,7 +448,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: RUN,
           node: "build",
           tool: "Read",
@@ -418,11 +466,12 @@ describe("evaluateHook: decision log", () => {
         path: "build",
       }),
     });
+
     const { log } = runHook({ env });
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: RUN,
           node: "build",
           tool: "Read",
@@ -438,7 +487,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: null,
           node: null,
           tool: "Read",
@@ -467,22 +516,29 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         nodes: { answer: { role: "samson", read: [] } },
       }),
     );
+
     return { root, config, runDirectory };
   }
 
   function runGuard(config: string, env: Record<string, string | undefined>) {
-    const childEnv: Record<string, string | undefined> = { ...process.env };
+    const childEnv = { ...process.env };
     delete childEnv.WORKFLOW_ID;
     delete childEnv.ARCHON_NODE_EXECUTION;
+
     const child = spawnSync(process.execPath, [GUARD], {
       input: hookInput("StructuredOutput", { result: {} }),
       env: { ...childEnv, CORE_FACTORY_CONFIG: config, ...env },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
+
+    const output: unknown = child.stdout
+      ? JSON.parse(child.stdout)
+      : child.stderr;
+
     return {
       status: child.status,
-      output: child.stdout ? JSON.parse(child.stdout) : child.stderr,
+      output,
     };
   }
 
@@ -526,13 +582,16 @@ describe("guard.mjs as the PreToolUse hook command", () => {
       ...identity,
       ARCHON_NODE_EXECUTION: JSON.stringify({ runId: RUN, path: "ghost" }),
     });
-    const lines = readFileSync(path.join(runDirectory, "guard.jsonl"), "utf8")
+
+    const lines = readFileSync(path.join(runDirectory, "guard.jsonl"), "utf-8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => z.looseObject({ at: z.string() }).parse(JSON.parse(line)));
+
+    const at: unknown = expect.any(String);
     expect(lines).toEqual([
       {
-        at: expect.any(String),
+        at,
         run: RUN,
         node: "answer",
         tool: "StructuredOutput",
@@ -540,7 +599,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         reason: "result channel",
       },
       {
-        at: expect.any(String),
+        at,
         run: RUN,
         node: "ghost",
         tool: "StructuredOutput",
@@ -569,29 +628,34 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         },
       }),
     );
-    const childEnv: Record<string, string | undefined> = { ...process.env };
+    const childEnv = { ...process.env };
+
     const child = spawnSync(process.execPath, [GUARD], {
       input: hookInput("Write", { file_path: config, content: "x" }),
       env: { ...childEnv, ...identity, CORE_FACTORY_CONFIG: config },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
+
+    const output: unknown = child.stdout ? JSON.parse(child.stdout) : null;
+    assert.isString(root);
+
+    const permissionDecisionReason: unknown = expect.stringMatching(
+      /^Guard failed; denied: /,
+    );
+
     expect({
       status: child.status,
-      output: child.stdout ? JSON.parse(child.stdout) : null,
-      root: typeof root,
+      output,
     }).toEqual({
       status: 2,
       output: {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
-          permissionDecisionReason: expect.stringMatching(
-            /^Guard failed; denied: /,
-          ),
+          permissionDecisionReason,
         },
       },
-      root: "string",
     });
   });
 
@@ -640,18 +704,29 @@ describe.skipIf(process.platform === "win32")(
           },
         }),
       );
+
       return { root, repo, config };
     }
 
     function decision(config: string, filePath: string) {
-      const childEnv: Record<string, string | undefined> = { ...process.env };
+      const childEnv = { ...process.env };
+
       const child = spawnSync(process.execPath, [GUARD], {
         input: hookInput("Write", { file_path: filePath, content: "x" }),
         env: { ...childEnv, ...nodeEnv(), CORE_FACTORY_CONFIG: config },
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
       });
-      const output = JSON.parse(child.stdout).hookSpecificOutput;
+
+      const { hookSpecificOutput: output } = z
+        .object({
+          hookSpecificOutput: z.object({
+            permissionDecision: z.string(),
+            permissionDecisionReason: z.string(),
+          }),
+        })
+        .parse(JSON.parse(child.stdout));
+
       return [output.permissionDecision, output.permissionDecisionReason];
     }
 

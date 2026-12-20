@@ -2,11 +2,40 @@
 
 import * as React from "react";
 
+type FocusTarget = HTMLElement | SVGElement;
+
 interface FocusReturnOptions {
   /** The open record; when it changes, what has focus then is the new return target. */
   key?: unknown;
   /** The surface itself, whose own controls are never a return target. */
   container?: React.RefObject<Element | null>;
+}
+
+function focusTarget(element: Element | null): FocusTarget | null {
+  return element instanceof HTMLElement || element instanceof SVGElement
+    ? element
+    : null;
+}
+
+function restoreFocus(target: FocusTarget | null) {
+  if (!target) {
+    return;
+  }
+
+  if (!document.body.contains(target)) {
+    return;
+  }
+
+  try {
+    target.focus({ preventScroll: true });
+  } catch {
+    // older browsers may not support preventScroll — fall back silently
+    try {
+      target.focus();
+    } catch {
+      /* swallow */
+    }
+  }
 }
 
 /**
@@ -27,25 +56,19 @@ export function useFocusReturn(
   active: boolean,
   { key, container }: FocusReturnOptions = {},
 ): void {
-  const previouslyFocused = React.useRef<HTMLElement | null>(null);
+  const previouslyFocused = React.useRef<FocusTarget | null>(null);
+  const record = React.useRef({ key, container });
 
   React.useEffect(() => {
-    if (!active) return;
-    if (typeof document === "undefined") return;
-    previouslyFocused.current = document.activeElement as HTMLElement | null;
+    const restores = active && typeof document !== "undefined";
+
+    if (restores) {
+      previouslyFocused.current = focusTarget(document.activeElement);
+    }
+
     return () => {
-      const target = previouslyFocused.current;
-      if (!target) return;
-      if (!document.body.contains(target)) return;
-      try {
-        target.focus({ preventScroll: true });
-      } catch {
-        // older browsers may not support preventScroll — fall back silently
-        try {
-          target.focus();
-        } catch {
-          /* swallow */
-        }
+      if (restores) {
+        restoreFocus(previouslyFocused.current);
       }
     };
   }, [active]);
@@ -53,10 +76,26 @@ export function useFocusReturn(
   // j/k on a list moves focus to the next row before the open pane shows it,
   // so closing returns to the record being closed, not the first one opened.
   React.useEffect(() => {
-    if (!active) return;
+    const previous = record.current;
+    record.current = { key, container };
+
+    if (
+      !active ||
+      (Object.is(previous.key, key) && previous.container === container)
+    ) {
+      return;
+    }
+
     const focused = document.activeElement;
-    if (!(focused instanceof HTMLElement) || focused === document.body) return;
-    if (container?.current?.contains(focused)) return;
+
+    if (!(focused instanceof HTMLElement) || focused === document.body) {
+      return;
+    }
+
+    if (container?.current?.contains(focused)) {
+      return;
+    }
+
     previouslyFocused.current = focused;
   }, [active, key, container]);
 }

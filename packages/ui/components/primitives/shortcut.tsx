@@ -7,11 +7,11 @@ import {
 } from "@ui-sdk/core/shortcuts";
 import {
   shortcuts,
-  useShortcut as useSdkShortcut,
   useShortcutHint as useSdkShortcutHint,
 } from "@ui-sdk/react/shortcuts";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { isCallable } from "../../lib/guards";
 import { Kbd } from "../shadcn/kbd";
 
 import type { ComponentProps, RefObject } from "react";
@@ -48,7 +48,7 @@ export type ShortcutOptions = {
 };
 
 const elementOf = (source: ElementSource | undefined) =>
-  (typeof source === "function" ? source() : source?.current) ?? null;
+  (isCallable(source) ? source() : source?.current) ?? null;
 
 // Text entry only, as UI SDK judges typing: a slider, checkbox, radio, file or
 // button input takes no letters, so it must not block a shortcut.
@@ -65,16 +65,23 @@ const NOT_TEXT_INPUTS = [
 ]
   .map((type) => `:not([type="${type}"])`)
   .join("");
+
 const EDITABLE = `input${NOT_TEXT_INPUTS}, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]`;
+
 const OVERLAY =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
 const OPEN_MODAL =
   '[role="dialog"][data-open], [role="alertdialog"][data-open]';
 
 // UI SDK only pauses page shortcuts for its own popups, so find Base UI's.
 function overlayOwningKeyboard(active: Element | null) {
   const around = active?.closest(OVERLAY);
-  if (around) return around;
+
+  if (around) {
+    return around;
+  }
+
   return !active || active === document.body
     ? document.querySelector(OPEN_MODAL)
     : null;
@@ -87,15 +94,29 @@ function canRun({
   when,
   within,
 }: ShortcutOptions) {
-  if (when && !when()) return false;
+  if (when && !when()) {
+    return false;
+  }
+
   const active = document.activeElement;
   const region = elementOf(within);
-  if (within && !region?.contains(active)) return false;
+
+  if (within && !region?.contains(active)) {
+    return false;
+  }
+
   const owner = allowInOverlay ? null : overlayOwningKeyboard(active);
   const opened = elementOf(overlay);
   const inOpened = Boolean(owner && opened && owner.contains(opened));
-  if (!allowInInput && !inOpened && active?.closest(EDITABLE)) return false;
-  if (!owner) return true;
+
+  if (!allowInInput && !inOpened && active?.closest(EDITABLE)) {
+    return false;
+  }
+
+  if (!owner) {
+    return true;
+  }
+
   return inOpened || Boolean(region && owner.contains(region));
 }
 
@@ -110,11 +131,17 @@ const regionClaims = new Map<string, Set<() => boolean>>();
 function keysId(keys: string) {
   const parts = ariaKeyshortcuts(keys).toLowerCase().split("+");
   const key = parts.pop() ?? "";
+
   return [...parts.sort(), key].join("+");
 }
 
 function claimedByRegion(keys: string) {
-  for (const claim of regionClaims.get(keys) ?? []) if (claim()) return true;
+  for (const claim of regionClaims.get(keys) ?? []) {
+    if (claim()) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -126,26 +153,38 @@ type HeldShortcut = {
   takes: () => boolean;
   repeat: (event: KeyboardEvent) => void;
 };
+
 const held = new Set<HeldShortcut>();
 
 function takeHeldKey(event: KeyboardEvent) {
-  if (!event.repeat || event.defaultPrevented || event.isComposing) return;
+  if (!event.repeat || event.defaultPrevented || event.isComposing) {
+    return;
+  }
+
   // Newest first, as UI SDK picks among same-key shortcuts for the first press.
   for (const shortcut of [...held].reverse()) {
     if (matchesShortcut(event, shortcut.keys) && shortcut.takes()) {
       event.preventDefault();
       shortcut.repeat(event);
+
       return;
     }
   }
 }
 
 function holdKeys(shortcut: HeldShortcut) {
-  if (!held.size) document.addEventListener("keydown", takeHeldKey);
+  if (!held.size) {
+    document.addEventListener("keydown", takeHeldKey);
+  }
+
   held.add(shortcut);
+
   return () => {
     held.delete(shortcut);
-    if (!held.size) document.removeEventListener("keydown", takeHeldKey);
+
+    if (!held.size) {
+      document.removeEventListener("keydown", takeHeldKey);
+    }
   };
 }
 
@@ -163,49 +202,64 @@ export function useShortcut(
   options: ShortcutOptions = {},
 ) {
   const claimKeys = keys && options.within ? keysId(keys) : null;
-  const latest = useRef(options);
+  const latest = useRef({ options, handler });
   useEffect(() => {
-    latest.current = options;
+    latest.current = { options, handler };
   });
-  const takes = () =>
-    canRun(latest.current) &&
-    (Boolean(latest.current.within) || !keys || !claimedByRegion(keysId(keys)));
-  useEffect(() => {
-    if (!claimKeys) return;
-    const claim = () => canRun(latest.current);
+
+  useEffect((): (() => void) | undefined => {
+    if (!claimKeys) {
+      return undefined;
+    }
+
+    const claim = () => canRun(latest.current.options);
     const claims = regionClaims.get(claimKeys) ?? new Set();
     regionClaims.set(claimKeys, claims.add(claim));
+
     return () => {
       claims.delete(claim);
     };
   }, [claimKeys]);
 
-  const latestRun = useRef({ takes, handler });
-  useEffect(() => {
-    latestRun.current = { takes, handler };
-  });
   const { allowInInput, description } = options;
   // Registered again whenever UI SDK registers the shortcut again, so a held
   // key picks among same-key shortcuts in the order the first press did.
-  useEffect(() => {
-    if (!keys) return;
-    return holdKeys({
+  useEffect((): (() => void) | undefined => {
+    if (!keys) {
+      return undefined;
+    }
+
+    const takes = () =>
+      canRun(latest.current.options) &&
+      (Boolean(latest.current.options.within) ||
+        !claimedByRegion(keysId(keys)));
+
+    const run = (event: KeyboardEvent) => latest.current.handler(event);
+
+    const release = holdKeys({
       keys,
-      takes: () => latestRun.current.takes(),
+      takes,
       repeat: (event) => {
-        if (latest.current.repeat) latestRun.current.handler(event);
+        if (latest.current.options.repeat) {
+          run(event);
+        }
       },
     });
-  }, [keys, allowInInput, description]);
 
-  useSdkShortcut(keys, handler, {
-    allowInInput: options.allowInInput,
-    description: options.description,
-    when: takes,
-  });
+    const unregister = shortcuts.register(keys, run, {
+      allowInInput,
+      description,
+      when: takes,
+    });
+
+    return () => {
+      release();
+      unregister();
+    };
+  }, [keys, allowInInput, description]);
 }
 
-const subscribeToNothing = () => () => {};
+const subscribeToNothing = () => () => undefined;
 
 /**
  * The keys as this platform writes them (`⌘K` or `Ctrl+K`) with the matching
@@ -215,11 +269,13 @@ const subscribeToNothing = () => () => {};
  */
 export function useShortcutHint(keys: string) {
   const hint = useSdkShortcutHint(keys);
+
   const platformKnown = useSyncExternalStore(
     subscribeToNothing,
     () => true,
     () => false,
   );
+
   // UI SDK's hint starts on the server's platform and corrects in an effect,
   // which a hint mounted after hydration would paint for one frame.
   return platformKnown
@@ -237,6 +293,7 @@ export function ShortcutHint({
   ...props
 }: { keys: string } & Omit<ComponentProps<typeof Kbd>, "children">) {
   const { text, platformKnown } = useShortcutHint(keys);
+
   return platformKnown ? (
     <Kbd aria-hidden="true" {...props}>
       {text}

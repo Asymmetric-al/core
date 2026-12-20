@@ -71,14 +71,21 @@ import {
   TooltipContent,
 } from "../../../packages/ui/components/shadcn/tooltip";
 import "virtual:base-ui-styles";
+
 function App() {
   const [count, setCount] = useState(1);
   const [insertedTag, setInsertedTag] = useState("");
+
   return (
     <main id="main-content" className="app-root" style={{ padding: 24 }}>
       <div
         data-testid="high-z-app-child"
-        style={{ position: "fixed", zIndex: 999999, inset: 0, display: "none" }}
+        style={{
+          position: "fixed",
+          zIndex: 999_999,
+          inset: 0,
+          display: "none",
+        }}
       />
       <DisplayContracts />
       <SupportSuggestionContracts />
@@ -194,4 +201,11 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(<App />);

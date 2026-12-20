@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 
+import { servePartners } from "./layout-shell";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import nodePath from "node:path";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageActivityDialogs } from "../../../../apps/missionary/app/donors/donors-page-dialogs";
 import {
@@ -24,25 +28,6 @@ const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
   viewKeys: [] as string[],
 }));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: [...mocks.rows],
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-}));
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
-  useMediaQuery: () => false,
-}));
-vi.mock("@asym/database/query-keys", () => ({
-  invalidateSupabaseTableQuery: async () => {},
-}));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function partner(anonymous: boolean): Donor {
   return {
@@ -75,6 +60,7 @@ function Probe() {
   useLayoutEffect(() => {
     mocks.viewKeys = Object.keys(view);
   }, [view]);
+
   return (
     <button type="button" onClick={() => view.donors.selectById("donor-1")}>
       Select partner
@@ -83,15 +69,17 @@ function Probe() {
 }
 
 async function renderSelectedPartner() {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>
-        <Probe />
-        <DonorsPageDetail />
-        <DonorsPageActivityDialogs />
-      </DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider client={servePartners("missionary-1", mocks.rows)}>
+        <DonorsPageViewProvider>
+          <Probe />
+          <DonorsPageDetail />
+          <DonorsPageActivityDialogs />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
   fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Partner actions" }),
@@ -101,8 +89,12 @@ async function renderSelectedPartner() {
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return sourceFiles(path);
+    const path = nodePath.join(dir, name);
+
+    if (statSync(path).isDirectory()) {
+      return sourceFiles(path);
+    }
+
     return /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
 }
@@ -111,7 +103,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: true,
+      matches: false,
       media: query,
       onchange: null,
       addEventListener: vi.fn(),
@@ -122,6 +114,7 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -149,9 +142,12 @@ describe("Audit C1 G2: the missionary partners page offers no tag editor until t
   );
 
   it("shows no success message about tags anywhere in the missionary app", () => {
-    const offending = sourceFiles(join(process.cwd(), "apps/missionary/app"))
-      .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf8")))
+    const offending = sourceFiles(
+      nodePath.join(process.cwd(), "apps/missionary/app"),
+    )
+      .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf-8")))
       .map((path) => path.slice(process.cwd().length + 1));
+
     expect(offending).toEqual([]);
   });
 });

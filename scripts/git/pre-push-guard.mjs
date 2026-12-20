@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const PRODUCTION_BRANCH = "production";
 export const RELEASE_PUSH_ENV = "ASYM_RELEASE_PRODUCTION_PUSH";
@@ -20,6 +20,7 @@ export function parsePrePushUpdates(input) {
     .filter(Boolean)
     .map((line) => {
       const [localRef, localSha, remoteRef, remoteSha] = line.split(/\s+/);
+
       return { localRef, localSha, remoteRef, remoteSha };
     })
     .filter((update) => update.remoteRef);
@@ -50,6 +51,7 @@ export function evaluatePrePushGuard({
   }
 
   const releaseReason = env[RELEASE_REASON_ENV];
+
   const releaseCommandAllowed =
     env[RELEASE_PUSH_ENV] === "1" && isNonEmpty(releaseReason);
 
@@ -80,20 +82,22 @@ export function evaluatePrePushGuard({
 }
 
 function runCli() {
-  const input = readFileSync(0, "utf8");
+  const input = readFileSync(0, "utf-8");
   const updates = parsePrePushUpdates(input);
   const result = evaluatePrePushGuard({ updates });
 
   if (result.allowed) {
     console.log(`[pre-push-guard] allowed: ${result.reason}`);
+
     return 0;
   }
 
   console.error(`[pre-push-guard] blocked: ${result.reason}`);
   console.error(`[pre-push-guard] ${result.remediation}`);
+
   return 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runCli();
 }

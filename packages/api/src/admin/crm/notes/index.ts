@@ -13,18 +13,23 @@ import { ensureJsonBody, toErrorResponse } from "../../../shared/http-errors";
 import { withOperation } from "../../../shared/with-operation";
 
 const SUBMISSION_KEY_HEADER = "idempotency-key";
+
 const SUBMISSION_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readSubmissionKey(request: Request): string {
   const raw = request.headers.get(SUBMISSION_KEY_HEADER);
+
   if (raw === null) {
     return crypto.randomUUID();
   }
+
   const sent = raw.trim();
+
   if (!SUBMISSION_KEY.test(sent)) {
     throw new ApiHttpError(400, "Idempotency-Key must be a UUID.");
   }
+
   return sent.toLowerCase();
 }
 
@@ -46,6 +51,7 @@ export const GET = withOperation(
       action: "crm.note.read",
       resourceType: "note",
     });
+
     const params = parseAdminCrmNotesParams(new URL(request.url).searchParams);
 
     try {
@@ -71,6 +77,7 @@ export const POST = withOperation(
       action: "crm.note.create",
       resourceType: "note",
     });
+
     const input = createNoteSchema.parse(await ensureJsonBody(request));
 
     try {

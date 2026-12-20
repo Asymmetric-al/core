@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   TA,
@@ -27,6 +27,7 @@ const ok = (r: AssignmentRow, selection: string) => ({
   assignment: asAssignment(r),
   selection,
 });
+
 const no = (reason: string) => ({ ok: false, reason });
 
 // Plan 12, WP2, "Interim rules until WP3": on the donor portal a person
@@ -177,7 +178,8 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
       const reader = fakeReader([row(TA, "donor")]);
       await expect(
         resolveActiveAssignment(
-          { userId: U1, roleClass: roleClass as RoleClass },
+          // @ts-expect-error AL-2728: Unknown role classes must be refused before consulting the reader.
+          { userId: U1, roleClass },
           reader,
         ),
       ).resolves.toEqual(no("no_assignment"));
@@ -187,11 +189,11 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
 
   it.each([new Error("rpc down"), "string rejection", null])(
     "a reader rejection (%s) is reader_error, never a throw",
-    async (error) => {
+    async (rejection) => {
       await expect(
         resolveActiveAssignment(
           { userId: U1, roleClass: "staff" },
-          failingReader(error),
+          failingReader(rejection),
         ),
       ).resolves.toEqual(no("reader_error"));
     },
@@ -201,16 +203,19 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
     "a non-array reader result (%j) is reader_error",
     async (result) => {
       const reader = {
-        listActiveAssignments: async () => result as unknown as AssignmentRow[],
+        listActiveAssignments: async () => result,
       };
+
       await expect(
+        // @ts-expect-error AL-2728: A reader violating its array result contract must cause reader_error.
         resolveActiveAssignment({ userId: U1, roleClass: "staff" }, reader),
       ).resolves.toEqual(no("reader_error"));
     },
   );
 
   const valid = row(TA, "staff", "finance");
-  const MALFORMED: [string, unknown][] = [
+
+  const MALFORMED = [
     ["null row", null],
     ["non-UUID id", { ...row(TA, "donor"), id: "x" }],
     ["upper-case id", { ...row(TA, "donor"), id: TB.toUpperCase() }],
@@ -239,7 +244,8 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
     ["empty updated_at", { ...row(TA, "donor"), updated_at: "" }],
     ["numeric updated_at", { ...row(TA, "donor"), updated_at: 1 }],
     ["repeated id", { ...row(TB, "donor"), id: valid.id }],
-  ];
+  ] satisfies [string, unknown][];
+
   it.each(MALFORMED)(
     "a malformed row (%s) beside a valid one is reader_error, with or without a proposal",
     async (_name, bad) => {
@@ -257,7 +263,13 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
           { userId: U1, roleClass: "staff" as const, expectedTenantId: TA },
         ]) {
           await expect(
-            resolveActiveAssignment(input, fakeReader(rows)),
+            resolveActiveAssignment(
+              input,
+              fakeReader(
+                // @ts-expect-error AL-2728: The resolver must reject a sibling row that is null or has missing or mistyped fields.
+                rows,
+              ),
+            ),
           ).resolves.toEqual(no("reader_error"));
         }
       }
@@ -390,6 +402,7 @@ describe("resolveActiveAssignment: no default tenant, no cache", () => {
       { userId: U1, roleClass: "staff" },
       fakeReader([]),
     );
+
     expect(res).toEqual(no("no_assignment"));
     expect(JSON.stringify(res)).not.toMatch(/tenant/i);
   });
@@ -411,8 +424,13 @@ describe("resolveActiveAssignment: no default tenant, no cache", () => {
       { userId: U1, roleClass: "donor" },
       fakeReader([row(TA, "donor")]),
     );
+
     expect(res.ok).toBe(true);
-    if (!res.ok) return;
+
+    if (!res.ok) {
+      return;
+    }
+
     expect(res.assignment.staffRole).toBeNull();
     expect(res.assignment.isTenantAdmin).toBe(false);
     expect(Object.isFrozen(res.assignment)).toBe(true);
@@ -460,9 +478,11 @@ describe("resolveActivePrincipal", () => {
         roleClass,
         proposed,
         fakeReader(rows),
-      ).catch((e: unknown) => e);
+      ).catch((error: unknown) => error);
+
       expect(err).toBeInstanceOf(PrincipalDeniedError);
-      expect((err as PrincipalDeniedError).reason).toBe(reason);
+      assert.instanceOf(err, PrincipalDeniedError);
+      expect(err.reason).toBe(reason);
     },
   );
 });

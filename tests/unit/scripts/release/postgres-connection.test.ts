@@ -15,13 +15,19 @@ describe("the release job's psql connection", () => {
     "refuses a hosted address with sslmode=%j even when the environment verifies TLS",
     (mode) => {
       const address = new URL(hosted);
-      if (mode === null) address.searchParams.delete("sslmode");
-      else address.searchParams.set("sslmode", mode);
+
+      if (mode === null) {
+        address.searchParams.delete("sslmode");
+      } else {
+        address.searchParams.set("sslmode", mode);
+      }
+
       expect(() =>
         connectionEnvironment(address.href, { PGSSLMODE: "verify-full" }),
       ).toThrow(/must set sslmode=verify-full/);
     },
   );
+
   it("honours the query password over the login part", () => {
     expect(
       connectionEnvironment(
@@ -30,6 +36,7 @@ describe("the release job's psql connection", () => {
       ).PGPASSWORD,
     ).toBe("query-fixture");
   });
+
   // Review L1: the builder never decodes the host, so an escaped comma or
   // slash can never become a host list or a socket directory.
   it("never decodes the host: an escaped comma is refused, not turned into a list", () => {
@@ -135,6 +142,7 @@ const HOSTILE_PG_ENV = {
   PGPASSWORD: "ambient-password",
   PGSSLROOTCERT: "/ambient/ca.crt",
 };
+
 const pgOnly = (env: Record<string, string | undefined>) =>
   Object.fromEntries(
     Object.entries(env).filter(([key]) => key.startsWith("PG")),
@@ -146,6 +154,7 @@ describe("the release builder's ambient settings (review M3)", () => {
       "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
       { ...HOSTILE_PG_ENV, DATABASE_URL: "postgresql://evil", KEEP: "1" },
     );
+
     expect(pgOnly(env)).toEqual({
       PGHOST: "aws-0-us-west-2.pooler.supabase.com",
       PGPORT: "5432",
@@ -205,13 +214,13 @@ describe("the release builder on an older psql (review N6)", () => {
   });
 
   it("runs on psql 16, and asks nothing for a loopback address", () => {
-    const hosted = fake("psql (PostgreSQL) 16.4\n");
+    const hostedRun = fake("psql (PostgreSQL) 16.4\n");
     expect(
       runPsql({
         databaseUrl:
           "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
         sql: "select 1",
-        run: hosted,
+        run: hostedRun,
       }),
     ).toBe("1\n");
     const loopback = fake("psql (PostgreSQL) 15.8\n");

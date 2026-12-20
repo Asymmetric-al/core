@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 function sources(): string[] {
   return execFileSync(
@@ -15,7 +15,7 @@ function sources(): string[] {
       "apps",
       "packages",
     ],
-    { encoding: "utf8", maxBuffer: 8_000_000 },
+    { encoding: "utf-8", maxBuffer: 8_000_000 },
   )
     .split("\0")
     .filter(
@@ -28,7 +28,7 @@ function sources(): string[] {
 const namesActivityHeader = (text: string) =>
   /STAFF_ACTIVITY_HEADER|x-asym-activity/i.test(text);
 
-it.each([
+test.each([
   'headers: { "x-asym-activity": "1" }',
   'headers: { "X-Asym-Activity": "1" }',
   'headers.set("X-ASYM-ACTIVITY", "1")',
@@ -37,10 +37,11 @@ it.each([
   expect(namesActivityHeader(text)).toBe(true);
 });
 
-it("only the shared reporter sends the staff activity signal", () => {
+test("only the shared reporter sends the staff activity signal", () => {
   const naming = sources().filter((p) =>
-    namesActivityHeader(readFileSync(p, "utf8")),
+    namesActivityHeader(readFileSync(p, "utf-8")),
   );
+
   expect(naming.sort()).toEqual([
     "packages/auth/staff-session.ts",
     "packages/database/session-activity.ts",

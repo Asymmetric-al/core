@@ -12,9 +12,12 @@ import {
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import type { SubmitEvent } from "react";
 
 import { readRoute } from "@/features/mission-control/route-answer";
+import { runDetached } from "@/lib/detached";
+import { isString } from "@/lib/value-guards";
 
 const PROOF_UNREAD = "Could not verify your password. Try again.";
 
@@ -29,17 +32,26 @@ export function StaffProofPrompt() {
       setError("");
       setOpen(true);
     }
+
     window.addEventListener(STAFF_PROOF_EVENT, show);
+
     return () => window.removeEventListener(STAFF_PROOF_EVENT, show);
   }, []);
-  async function confirm(event: FormEvent<HTMLFormElement>) {
+
+  async function confirm(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+
+    if (busy) {
+      return;
+    }
+
     const form = event.currentTarget;
-    const password = String(new FormData(form).get("password") ?? "");
+    const rawPassword = new FormData(form).get("password");
+    const password = isString(rawPassword) ? rawPassword : "";
     form.reset();
     setBusy(true);
     setError("");
+
     try {
       await readRoute(
         () =>
@@ -52,12 +64,15 @@ export function StaffProofPrompt() {
         { refused: "Identity verification failed.", unread: PROOF_UNREAD },
       );
       setComplete(true);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : PROOF_UNREAD);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error ? caughtError.message : PROOF_UNREAD,
+      );
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent data-sentry-block>
@@ -76,7 +91,9 @@ export function StaffProofPrompt() {
         ) : (
           <form
             method="post"
-            onSubmit={confirm}
+            onSubmit={(event) => {
+              runDetached(confirm(event));
+            }}
             className="flex flex-col gap-4"
           >
             <LabeledField label="Current password">

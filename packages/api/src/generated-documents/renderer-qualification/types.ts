@@ -17,6 +17,7 @@ export const RENDERER_CANDIDATE_IDS = [
   "P18-R-T",
   "P18-R-C",
 ] as const;
+
 export type RendererCandidateId = (typeof RENDERER_CANDIDATE_IDS)[number];
 
 export type RendererCandidateEligibility = "comparison_control" | "finalist";
@@ -120,6 +121,7 @@ export const OPEN_CASE_IDS = [
   "O17",
   "O18",
 ] as const;
+
 export type OpenCaseId = (typeof OPEN_CASE_IDS)[number];
 
 export const HELD_BACK_CASE_IDS = [
@@ -136,6 +138,7 @@ export const HELD_BACK_CASE_IDS = [
   "H11",
   "H12",
 ] as const;
+
 export type HeldBackCaseId = (typeof HELD_BACK_CASE_IDS)[number];
 
 export type QualificationCaseId = HeldBackCaseId | OpenCaseId;
@@ -209,6 +212,7 @@ export const QUALIFICATION_GATE_IDS = [
   "G11",
   "G12",
 ] as const;
+
 export type QualificationGateId = (typeof QUALIFICATION_GATE_IDS)[number];
 
 export interface QualificationGate {
@@ -226,6 +230,7 @@ export const SCORE_DIMENSION_IDS = [
   "total_operational_cost",
   "provider_portability",
 ] as const;
+
 export type ScoreDimensionId = (typeof SCORE_DIMENSION_IDS)[number];
 
 /** The seven weights are frozen by the protocol: 20/20/20/15/10/10/5. */
@@ -296,9 +301,11 @@ export interface OperationalSuites {
   };
   fairness: {
     heavy_tenant_items: number;
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact heavy-item wire key (AL-2728).
     heavy_item_shape: "long_100_plus_pages";
     light_tenants: number;
     light_items_each: number;
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The version 1 charter digest includes this exact light-item wire key (AL-2728).
     light_item_shape: "short_one_page";
     claim_bound_multiplier: number;
     /**
@@ -361,6 +368,7 @@ export const REQUIRED_BUDGET_METRICS = Object.freeze([
   "max_cost_usd_per_thousand_documents",
   "recovery_time_objective_minutes",
 ] as const);
+
 export type RequiredBudgetMetric = (typeof REQUIRED_BUDGET_METRICS)[number];
 
 export interface AbsoluteBudget {
@@ -381,6 +389,7 @@ export const VALIDATOR_CATEGORIES = [
   "visual_diff",
   "assistive_technology",
 ] as const;
+
 export type ValidatorCategory = (typeof VALIDATOR_CATEGORIES)[number];
 
 export interface ValidationToolArtifactPins {

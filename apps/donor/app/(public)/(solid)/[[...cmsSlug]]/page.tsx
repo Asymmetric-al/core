@@ -8,11 +8,13 @@ import {
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
+  isLexicalObject,
   renderPublicCmsPageContent,
   renderReleaseImage,
 } from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
+import { cn } from "@asym/ui/lib/utils";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -36,11 +38,16 @@ type PageProps = {
 
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
 function parsePositiveInteger(value: string | null): number | null {
-  if (value === null || !POSITIVE_INTEGER.test(value)) return null;
+  if (value === null || !POSITIVE_INTEGER.test(value)) {
+    return null;
+  }
+
   const parsed = Number(value);
+
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
@@ -51,12 +58,16 @@ const releaseSurface: PublicBlockSurface = {
     renderReleaseImage(releaseImage, slot),
   renderAction: ({ label, href, emphasis, openInNewTab }) => {
     const ActionLink = href.startsWith("/") ? TenantLink : "a";
+
     return (
       <ActionLink
         href={href}
-        className={buttonVariants({
-          variant: emphasis === "secondary" ? "outline" : "default",
-        })}
+        className={cn(
+          buttonVariants({
+            variant: emphasis === "secondary" ? "outline" : "default",
+          }),
+          "h-auto max-w-full shrink text-center whitespace-normal",
+        )}
         {...(openInNewTab
           ? { target: "_blank", rel: "noopener noreferrer" }
           : {})}
@@ -77,18 +88,30 @@ type RequestedRelease = {
 async function requestedRelease(
   params: PageProps["params"],
 ): Promise<RequestedRelease | null> {
-  if (!isPublicReleaseAdmissionOn()) return null;
+  if (!isPublicReleaseAdmissionOn()) {
+    return null;
+  }
+
   const { cmsSlug } = await params;
   const path = publicPagePath(cmsSlug);
-  if (path === null) return null;
-  if (path !== "/" && isReservedPublicPageSlug(path.slice(1))) return null;
+
+  if (path === null) {
+    return null;
+  }
+
+  if (path !== "/" && isReservedPublicPageSlug(path.slice(1))) {
+    return null;
+  }
+
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
   const releaseId = requestHeaders.get(RELEASE_ID_HEADER);
   const siteId = requestHeaders.get(SITE_ID_HEADER);
+
   const generation = parsePositiveInteger(
     requestHeaders.get(NAME_GENERATION_HEADER),
   );
+
   if (
     !host ||
     !releaseId ||
@@ -99,6 +122,7 @@ async function requestedRelease(
   ) {
     return null;
   }
+
   const page = await readPublicRelease(
     host,
     path,
@@ -106,19 +130,33 @@ async function requestedRelease(
     siteId,
     generation,
   );
+
   return page ? { page, host, path, releaseId } : null;
 }
 
 function normalizedPublicAuthority(rawHost: string): string | null {
   const trimmed = rawHost.trim().toLowerCase();
-  if (!trimmed || trimmed.includes("@") || trimmed.includes("/")) return null;
+
+  if (!trimmed || trimmed.includes("@") || trimmed.includes("/")) {
+    return null;
+  }
+
   const match = /^([a-z0-9.-]+?)\.?(:([0-9]{1,5}))?$/.exec(trimmed);
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   const hostname = match[1];
   const port = match[3];
-  if (!hostname || hostname.endsWith(".")) return null;
+
+  if (!hostname || hostname.endsWith(".")) {
+    return null;
+  }
+
   const isLocalDev =
     hostname === "localhost" || hostname.endsWith(".localhost");
+
   return isLocalDev && port && port !== "443"
     ? `${hostname}:${port}`
     : hostname;
@@ -126,7 +164,11 @@ function normalizedPublicAuthority(rawHost: string): string | null {
 
 function pageAddress(host: string, path: string): string | null {
   const authority = normalizedPublicAuthority(host);
-  if (!authority) return null;
+
+  if (!authority) {
+    return null;
+  }
+
   try {
     return new URL(path, `https://${authority}`).href;
   } catch {
@@ -138,54 +180,89 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const requested = await requestedRelease(params);
-  if (!requested) return { title: "Page not found" };
+
+  if (!requested) {
+    return { title: "Page not found" };
+  }
+
   const { page, host, path } = requested;
   const served = await servedSite();
+
   const siteName =
     served.kind === "organization" ? (served.site?.name ?? null) : null;
+
   const title = siteName ? `${page.title} | ${siteName}` : page.title;
   const description = page.description ?? undefined;
   const url = pageAddress(host, path);
-  return {
-    title: { absolute: title },
-    ...(siteName ? { applicationName: siteName } : {}),
+
+  const openGraph: NonNullable<Metadata["openGraph"]> = {
+    type: "website",
+    title,
     description,
-    ...(url ? { alternates: { canonical: url } } : {}),
-    openGraph: {
-      type: "website",
-      ...(url ? { url } : {}),
-      title,
-      description,
-      ...(siteName ? { siteName } : {}),
-    },
+  };
+
+  if (url) {
+    openGraph.url = url;
+  }
+
+  if (siteName) {
+    openGraph.siteName = siteName;
+  }
+
+  const metadata: Metadata = {
+    title: { absolute: title },
+    description,
+    openGraph,
     twitter: { card: "summary", title, description },
   };
+
+  if (siteName) {
+    metadata.applicationName = siteName;
+  }
+
+  if (url) {
+    metadata.alternates = { canonical: url };
+  }
+
+  return metadata;
 }
 
 export default async function PublicReleasePageView({ params }: PageProps) {
   const requested = await requestedRelease(params);
-  if (!requested) notFound();
+
+  if (!requested) {
+    notFound();
+  }
+
   const { page, host, path, releaseId } = requested;
 
   const blocks = renderPublicBlocks(page.blocks, {
     keyPrefix: "release",
     surface: releaseSurface,
   });
-  const content = renderPublicCmsPageContent(page.content, "release-content");
+
+  const pageContent = page.content;
+
+  const content = isLexicalObject(pageContent)
+    ? renderPublicCmsPageContent(pageContent, "release-content")
+    : null;
+
   const frameProps = { host, path, releaseId, pageTitle: page.title };
-  const Frame =
-    page.family === "missionary"
-      ? WorkerFrame
-      : page.family === "project"
-        ? ProjectFrame
-        : null;
+
+  let Frame: typeof WorkerFrame | typeof ProjectFrame | null = null;
+
+  if (page.family === "missionary") {
+    Frame = WorkerFrame;
+  } else if (page.family === "project") {
+    Frame = ProjectFrame;
+  }
 
   return (
     <>
       <Suspense fallback={null}>
         <SiteChromeSync />
       </Suspense>
-      <article className="mx-auto w-full max-w-5xl px-4 py-16 sm:px-6 lg:px-8">
+      <article className="mx-auto w-full max-w-5xl px-4 pt-24 pb-16 wrap-anywhere sm:px-6 sm:pt-28 lg:px-8">
         <header className="mb-8 space-y-3">
           <h1 className="text-balance text-4xl font-semibold text-foreground sm:text-5xl">
             {page.title}

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createHash } from "node:crypto";
 
 import {
@@ -12,10 +13,7 @@ import {
 
 import type {
   AbsoluteBudget,
-  HeldBackCaseId,
-  OpenCaseId,
   Phase18ContestFreezeInput,
-  QualificationCaseId,
   QualificationRoles,
   RequiredBudgetMetric,
   RendererCandidateLock,
@@ -56,15 +54,15 @@ const SYNTHETIC_TEST_ONLY_BUDGET_LIMITS: Record<RequiredBudgetMetric, number> =
     long_item_latency_p99_ms: 909,
     batch_completion_minutes: 90,
     throughput_items_per_minute: 20,
-    max_attempt_deadline_ms: 1_010,
+    max_attempt_deadline_ms: 1010,
     max_queue_age_seconds: 600,
-    max_resident_memory_mb: 2_048,
-    max_hostile_input_cpu_time_ms: 1_111,
+    max_resident_memory_mb: 2048,
+    max_hostile_input_cpu_time_ms: 1111,
     max_artifact_bytes: 52_428_800,
     min_capacity_headroom_percent: 30,
     max_error_rate_percent: 1,
     max_retry_rate_percent: 5,
-    max_provider_requests_per_hour: 3_000,
+    max_provider_requests_per_hour: 3000,
     short_item_cost_usd_per_thousand_documents: 1,
     medium_item_cost_usd_per_thousand_documents: 2,
     long_item_cost_usd_per_thousand_documents: 3,
@@ -199,16 +197,18 @@ export function fixtureCandidates(): RendererCandidateLock[] {
   ];
 }
 
+const caseIdSchema = z.enum([...OPEN_CASE_IDS, ...HELD_BACK_CASE_IDS]);
+
 export function buildFixtureSyntheticCorpusProof(
   fixtures: Phase18ContestFreezeInput["fixtures"],
 ): SyntheticCorpusProof {
   const fixture_manifest_digest = digestSyntheticCorpusFixtureManifest(
-    (
-      Object.entries(fixtures) as Array<
-        [QualificationCaseId, { facts_digest: string; document_digest: string }]
-      >
-    ).map(([case_id, fixture]) => ({ case_id, ...fixture })),
+    Object.entries(fixtures).map(([key, fixture]) => ({
+      case_id: caseIdSchema.parse(key),
+      ...fixture,
+    })),
   );
+
   const claims: Omit<SyntheticCorpusProof, "proof_digest"> = {
     proof_id: "phase-18-corpus-generation-proof",
     schema_version: "phase-18-synthetic-corpus-proof/v1",
@@ -235,25 +235,33 @@ export function buildFixtureSyntheticCorpusProof(
 export function buildFixtureContestInput(
   overrides: Partial<Phase18ContestFreezeInput> = {},
 ): RendererQualificationCharterInput {
-  const fixtures = Object.fromEntries(
-    [...OPEN_CASE_IDS, ...HELD_BACK_CASE_IDS].map((caseId) => [
-      caseId,
-      {
-        facts_digest: syntheticDigest(`facts-${caseId}`),
-        document_digest: syntheticDigest(`document-${caseId}`),
-      },
-    ]),
-  ) as Record<
-    HeldBackCaseId | OpenCaseId,
-    { facts_digest: string; document_digest: string }
-  >;
+  const fixtures = z
+    .record(
+      caseIdSchema,
+      z.object({ facts_digest: z.string(), document_digest: z.string() }),
+    )
+    .parse(
+      Object.fromEntries(
+        [...OPEN_CASE_IDS, ...HELD_BACK_CASE_IDS].map((caseId) => [
+          caseId,
+          {
+            facts_digest: syntheticDigest(`facts-${caseId}`),
+            document_digest: syntheticDigest(`document-${caseId}`),
+          },
+        ]),
+      ),
+    );
 
-  const sealed_expectations = Object.fromEntries(
-    HELD_BACK_CASE_IDS.map((caseId) => [
-      caseId,
-      syntheticDigest(`sealed-${caseId}`),
-    ]),
-  ) as Record<HeldBackCaseId, string>;
+  const sealed_expectations = z
+    .record(z.enum(HELD_BACK_CASE_IDS), z.string())
+    .parse(
+      Object.fromEntries(
+        HELD_BACK_CASE_IDS.map((caseId) => [
+          caseId,
+          syntheticDigest(`sealed-${caseId}`),
+        ]),
+      ),
+    );
 
   return buildPhase18RendererContestInput({
     charter_id: "p18-renderer-contest",

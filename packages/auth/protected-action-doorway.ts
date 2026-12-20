@@ -18,6 +18,7 @@ export function applyProtectedActionHeaders(
   response.headers.set("CDN-Cache-Control", "no-store");
   response.headers.set("Vercel-CDN-Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
+
   return response;
 }
 
@@ -27,8 +28,16 @@ export function doorwayWithoutEndedSession(
   forward: (request: NextRequest) => NextResponse,
 ): NextResponse {
   const clears = ended.cookies.getAll();
-  for (const { name } of clears) request.cookies.delete(name);
+
+  for (const { name } of clears) {
+    request.cookies.delete(name);
+  }
+
   const response = forward(request);
-  for (const clear of clears) response.cookies.set(clear);
+
+  for (const clear of clears) {
+    response.cookies.set(clear);
+  }
+
   return applyProtectedActionHeaders(response);
 }

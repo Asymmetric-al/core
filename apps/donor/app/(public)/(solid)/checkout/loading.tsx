@@ -15,7 +15,7 @@ export default function CheckoutLoading() {
           <Skeleton className="h-4 w-full" />
           <div className="flex flex-col gap-2">
             <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full pointer-coarse:h-11" />
           </div>
           <Skeleton className="h-4 w-3/4" />
           <div className="grid gap-4 sm:grid-cols-2">

@@ -1,33 +1,19 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { rpc, gate } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  gate: [] as unknown[],
-}));
-
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation(
-    handler: (context: {
-      request: Request;
-      requestId: string;
-      sessionClient: { rpc: typeof rpc };
-    }) => Promise<Response>,
-    options: unknown,
-  ) {
-    gate.push(options);
-    return (request: Request) =>
-      handler({ request, requestId: "review", sessionClient: { rpc } });
-  },
-}));
-
 import { POST } from "../../../../../../packages/api/src/admin/contributions/reconcile";
 
-function run(query = "") {
+import { administrator, callerHeaders } from "../organization-funds-fixture";
+import { stubCommands } from "../contribution-route-fixture";
+
+const finance = { ...administrator, isTenantAdmin: false };
+const requestId = "00000000-0000-4000-8000-000000000009";
+const rpc = vi.fn<Parameters<typeof stubCommands>[2]>();
+
+function run(query = "", caller = finance) {
   return POST(
     new NextRequest(
-      "http://localhost/api/admin/contributions/reconcile" + query,
-      { method: "POST" },
+      `http://localhost/api/admin/contributions/reconcile${query}`,
+      { method: "POST", headers: callerHeaders(caller) },
     ),
   );
 }
@@ -35,26 +21,75 @@ function run(query = "") {
 describe("staff reconciliation POST", () => {
   beforeEach(() => {
     rpc.mockReset();
+    vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+    stubCommands(finance, ["run_local_giving_reconciliation"], rpc);
   });
 
   it("requires gift management and passes only the continuation cursor to the session RPC", async () => {
-    expect(gate).toEqual([{ capability: "admin.gifts.manage" }]);
-    const page = { status: "succeeded", nextCursor: null, findings: [] };
+    const donor = {
+      ...administrator,
+      role: "donor" as const,
+      staffRole: null,
+      isTenantAdmin: false,
+    };
+
+    stubCommands(donor, [], rpc);
+    const denied = await run("", donor);
+    expect(denied.status).toBe(403);
+    await expect(denied.json()).resolves.toMatchObject({
+      error: "Forbidden: requires admin.gifts.manage",
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    stubCommands(finance, ["run_local_giving_reconciliation"], rpc);
+
+    const page = {
+      runId: "20000000-0000-4000-8000-000000000002",
+      status: "succeeded",
+      nextCursor: null,
+      findings: [],
+    };
+
     rpc.mockResolvedValue({ data: page, error: null });
+
     for (const cursor of [null, "10000000-0000-4000-8000-000000000001"]) {
       const response = await run(
-        cursor ? "?after=" + cursor + "&tenantId=ignored" : "",
+        cursor ? `?after=${cursor}&tenantId=ignored` : "",
       );
+
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
+      await expect(response.json()).resolves.toEqual({
         reconciliation: page,
-        requestId: "review",
+        requestId,
       });
       expect(rpc).toHaveBeenLastCalledWith("run_local_giving_reconciliation", {
         p_after: cursor,
       });
     }
   });
+
+  it.each([
+    ["no run id", { status: "succeeded", nextCursor: null, findings: [] }],
+    [
+      "a null run id",
+      { runId: null, status: "succeeded", nextCursor: null, findings: [] },
+    ],
+    [
+      "a malformed run id",
+      { runId: "run-1", status: "succeeded", nextCursor: null, findings: [] },
+    ],
+    ["no page", null],
+  ])(
+    "refuses a reconciliation answer with %s, because every run is recorded",
+    async (_label, data) => {
+      rpc.mockResolvedValue({ data, error: null });
+
+      const response = await run();
+      expect(response.status).toBe(500);
+      const body: unknown = await response.json();
+      expect(body).toMatchObject({ error: "Internal error" });
+      expect(body).not.toHaveProperty("reconciliation");
+    },
+  );
 
   it("asks the caller to sign in again when the session expires before the database check", async () => {
     rpc.mockResolvedValue({
@@ -68,7 +103,8 @@ describe("staff reconciliation POST", () => {
 
     const response = await run();
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
+      requestId,
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });
@@ -102,7 +138,7 @@ describe("staff reconciliation POST", () => {
       });
       const response = await run("?after=bad");
       expect(response.status).toBe(status);
-      const body = await response.json();
+      const body: unknown = await response.json();
       expect(body).toMatchObject({ error: message });
       expect(JSON.stringify(body)).not.toMatch(
         /private database detail|SESSION_EXPIRED/,

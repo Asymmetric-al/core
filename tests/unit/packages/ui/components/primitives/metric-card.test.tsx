@@ -1,14 +1,34 @@
 // @vitest-environment jsdom
 
+import { forwardRef } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import {
   MetricCard,
   MetricGrid,
 } from "../../../../../../packages/ui/components/primitives/metric-card";
 
+import { CardHeader } from "../../../../../../packages/ui/components/shadcn/card";
+
 afterEach(cleanup);
+
+describe("CardHeader row alignment", () => {
+  it("uses its own container by default and follows the parent rows on request", () => {
+    const view = render(<CardHeader>Summary</CardHeader>);
+    const header = screen.getByText("Summary");
+
+    expect(header.classList).toContain("@container/card-header");
+    expect(header.classList).not.toContain("grid-rows-subgrid");
+
+    view.rerender(<CardHeader subgrid>Summary</CardHeader>);
+
+    expect(header.classList).not.toContain("@container/card-header");
+    expect(header.classList).toContain("grid-rows-subgrid");
+    expect(header.classList).toContain("row-span-2");
+    expect(header.hasAttribute("subgrid")).toBe(false);
+  });
+});
 
 describe("MetricCard", () => {
   it("marks a count that needs attention with a tone and a named status", () => {
@@ -18,10 +38,12 @@ describe("MetricCard", () => {
         <MetricCard label="Active rules" value="3" />
       </MetricGrid>,
     );
-    const failed = screen.getByText("2").closest("[data-slot=metric-card]")!;
+    const failed = screen.getByText("2").closest("[data-slot=metric-card]");
+    assert.isNotNull(failed);
     expect(failed.getAttribute("data-tone")).toBe("critical");
     expect(screen.getByText("Needs attention")).toBeTruthy();
-    const active = screen.getByText("3").closest("[data-slot=metric-card]")!;
+    const active = screen.getByText("3").closest("[data-slot=metric-card]");
+    assert.isNotNull(active);
     expect(active.getAttribute("data-tone")).toBe("default");
   });
 });
@@ -53,19 +75,52 @@ describe("MetricGrid", () => {
     expect(grid.className).toContain("xl:grid-cols-4");
     expect(grid.className).not.toContain("sm:grid-cols-3");
   });
+
+  it("uses container breakpoints for auto-fit layouts without arbitrary CSS grid values", () => {
+    render(
+      <MetricGrid label="Pinned funds" layout="auto-fit">
+        <MetricCard label="A" value="$1,234,567.89" alignRows detail="Row A" />
+        <MetricCard label="B" value="$987,654.32" alignRows detail="Row B" />
+        <MetricCard label="C" value="$500.00" alignRows detail="Row C" />
+      </MetricGrid>,
+    );
+    const grid = screen.getByRole("region", { name: "Pinned funds" });
+    expect(grid.className).toContain("@container/metric-grid");
+    const inner = grid.firstElementChild;
+    assert.isNotNull(inner);
+    expect(inner.className).toContain("@md/metric-grid:grid-cols-2");
+    expect(inner.className).toContain("@2xl/metric-grid:grid-cols-3");
+    const card = screen.getByText("Row A").closest("[data-slot=metric-card]");
+    assert.isNotNull(card);
+    expect(card.className).toContain("h-full");
+    expect(card.className).toContain("grid-rows-subgrid");
+    expect(card.className).toContain("row-span-3");
+    const header = card.querySelector("[data-slot=card-header]");
+    expect(header?.className).toContain("row-span-2");
+    expect(header?.className).toContain("grid-rows-subgrid");
+    expect(header?.className).toContain("@container-normal");
+    expect(card.querySelector("[data-slot=card-content]")?.className).toContain(
+      "h-full",
+    );
+  });
 });
 
 describe("MetricCard icon", () => {
   it("keeps the header one column, so a phone value is never squeezed beside the label", () => {
-    const Icon = (props: { className?: string }) => (
-      <svg {...props} data-testid="metric-icon" />
+    const Icon = forwardRef<SVGSVGElement, { className?: string }>(
+      (props, ref) => <svg {...props} ref={ref} data-testid="metric-icon" />,
     );
-    render(
-      <MetricCard label="Commitments" value="$6,320.00" icon={Icon as never} />,
-    );
+
+    Icon.displayName = "MetricIcon";
+
+    render(<MetricCard label="Commitments" value="$6,320.00" icon={Icon} />);
+
     const card = screen
       .getByText("$6,320.00")
-      .closest("[data-slot=metric-card]")!;
+      .closest("[data-slot=metric-card]");
+
+    assert.isNotNull(card);
+
     // A card-action slot switches CardHeader to a two-column grid.
     expect(card.querySelector("[data-slot=card-action]")).toBeNull();
     expect(screen.getByTestId("metric-icon")).toBeTruthy();
@@ -82,9 +137,11 @@ describe("MetricCard compactOnPhone", () => {
         detail="Waiting for a decision"
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     );
+
     expect(card?.dataset.compact).toBe("phone");
     const classes = card?.className.split(" ") ?? [];
     // Smaller phone padding; the sm: layout is the same as the default card.
@@ -98,9 +155,11 @@ describe("MetricCard compactOnPhone", () => {
 
   it("leaves the default card unchanged", () => {
     const { container } = render(<MetricCard label="Rules" value="6" />);
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     );
+
     expect(card?.dataset.compact).toBeUndefined();
     expect(card?.className.split(" ")).toEqual(
       expect.arrayContaining(["py-3", "gap-1", "sm:py-4", "sm:gap-2"]),
@@ -109,10 +168,15 @@ describe("MetricCard compactOnPhone", () => {
 });
 
 describe("MetricCard compactUntil", () => {
+  function compactCard(container: HTMLElement) {
+    const card = container.querySelector('[data-slot="metric-card"]');
+    assert.instanceOf(card, HTMLElement);
+
+    return card;
+  }
+
   const cardClasses = (container: HTMLElement) =>
-    container
-      .querySelector<HTMLElement>('[data-slot="metric-card"]')!
-      .className.split(" ");
+    compactCard(container).className.split(" ");
 
   it("stays compact through tablet widths and opens up at xl", () => {
     const { container } = render(
@@ -123,9 +187,13 @@ describe("MetricCard compactUntil", () => {
         detail="3 completed"
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
+
     expect(card.dataset.compact).toBe("until-xl");
     const classes = cardClasses(container);
     expect(classes).toEqual(
@@ -133,7 +201,8 @@ describe("MetricCard compactUntil", () => {
     );
     // No sm: step, or the card would grow at 640 again.
     expect(classes.some((name) => name.startsWith("sm:"))).toBe(false);
-    const value = screen.getByText("$1,200.00").closest("[data-slot]")!;
+    const value = screen.getByText("$1,200.00").closest("[data-slot]");
+    assert.isNotNull(value);
     expect(value.className).toContain("xl:text-2xl");
     expect(value.className).not.toContain("sm:text-2xl");
     expect(container.textContent).toContain("3 completed");
@@ -148,7 +217,9 @@ describe("MetricCard compactUntil", () => {
         state="loading"
       />,
     );
-    const skeleton = container.querySelector('[data-slot="skeleton"]')!;
+
+    const skeleton = container.querySelector('[data-slot="skeleton"]');
+    assert.isNotNull(skeleton);
     expect(skeleton.classList.contains("h-lh")).toBe(true);
   });
 
@@ -158,10 +229,9 @@ describe("MetricCard compactUntil", () => {
     cleanup();
     const sm = render(<MetricCard compactUntil="sm" label="A" value="1" />);
     expect(cardClasses(sm.container)).toEqual(phoneClasses);
-    expect(
-      sm.container.querySelector<HTMLElement>('[data-slot="metric-card"]')!
-        .dataset.compact,
-    ).toBe("phone");
+    const smCard = sm.container.querySelector('[data-slot="metric-card"]');
+    assert.instanceOf(smCard, HTMLElement);
+    expect(smCard.dataset.compact).toBe("phone");
   });
 });
 
@@ -176,9 +246,13 @@ describe("MetricCard state", () => {
         detail="Past the reply target"
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
+
     expect(card.dataset.state).toBe("loading");
     expect(card.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.getByText("Loading")).toBeTruthy();
@@ -200,9 +274,13 @@ describe("MetricCard state", () => {
         unavailableReason="Couldn't load the inbox totals."
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
+
     expect(card.dataset.state).toBe("unavailable");
     expect(container.textContent).not.toContain("0");
     expect(screen.getByText("—").getAttribute("aria-hidden")).toBe("true");
@@ -222,9 +300,13 @@ describe("MetricCard state", () => {
     const { container } = render(
       <MetricCard label="Failed runs" value="2" tone="critical" />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
-    )!;
+    );
+
+    assert.isNotNull(card);
+
     expect(card.dataset.state).toBe("ready");
     expect(screen.getByText("2")).toBeTruthy();
     expect(screen.getByText("Needs attention")).toBeTruthy();

@@ -26,6 +26,7 @@ function App() {
   const [statusChanges, setStatusChanges] = useState(0);
   const [edits, setEdits] = useState(0);
   const [deletions, setDeletions] = useState(0);
+
   return (
     <main className="p-4">
       <h1>Modernization control contracts</h1>
@@ -66,4 +67,10 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(<App />);

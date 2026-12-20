@@ -30,7 +30,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { z } from "zod";
 
+import { runDetached } from "../../../../lib/detached";
+import { isBoolean, isCallable } from "../../../../lib/value-guards";
 import {
   getEnabledWebStudioCollections,
   getGroupedWebStudioCollections,
@@ -59,46 +62,54 @@ type NavRailLinkProps = {
 type NavRailGroup = {
   id: string;
   label: string | null;
-  links: Array<Omit<NavRailLinkProps, "collapsed" | "onNavigate">>;
+  links: Omit<NavRailLinkProps, "collapsed" | "onNavigate">[];
 };
 
 type RecentDocsCollections = ReturnType<typeof getEnabledWebStudioCollections>;
 
-function toRecentDocLinks(
-  result: unknown,
+const recentDocItemSchema = z.object({
+  collectionSlug: z.string(),
+  id: z.union([z.string(), z.number()]).transform(String),
+  title: z.string().optional(),
+});
+
+const recentDocsResultSchema = z.object({
+  items: z.array(z.unknown()),
+});
+
+function parseRecentDocLinks(
+  rawItems: readonly unknown[],
   enabledCollections: RecentDocsCollections,
 ): RecentDocLink[] {
-  const items =
-    result &&
-    typeof result === "object" &&
-    Array.isArray((result as { items?: unknown }).items)
-      ? (result as { items: unknown[] }).items
-      : [];
   const listPaths = new Map<string, string>(
     enabledCollections.map((collection) => [
       collection.slug,
       collection.listPath,
     ]),
   );
-  return items.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const { collectionSlug, id, title } = item as {
-      collectionSlug?: unknown;
-      id?: unknown;
-      title?: unknown;
-    };
-    const listPath =
-      typeof collectionSlug === "string"
-        ? listPaths.get(collectionSlug)
-        : undefined;
-    if (!listPath || (typeof id !== "string" && typeof id !== "number")) {
+
+  return rawItems.flatMap((item) => {
+    const parsed = recentDocItemSchema.safeParse(item);
+
+    if (!parsed.success) {
       return [];
     }
-    const docId = String(id);
+
+    const listPath = listPaths.get(parsed.data.collectionSlug);
+
+    if (!listPath) {
+      return [];
+    }
+
+    const docId = parsed.data.id;
+
     return [
       {
         id: docId,
-        title: typeof title === "string" && title.length > 0 ? title : docId,
+        title:
+          parsed.data.title && parsed.data.title.length > 0
+            ? parsed.data.title
+            : docId,
         href: `${listPath}/${encodeURIComponent(docId)}`,
       },
     ];
@@ -119,13 +130,18 @@ function useStudioNavRailState() {
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+
+    const loadNavPreference = async () => {
       try {
         const pref = await getPreference<{ collapsed?: boolean }>(
           WEB_STUDIO_PREF_KEYS.navCollapsed,
         );
-        if (cancelled) return;
-        if (pref && typeof pref.collapsed === "boolean") {
+
+        if (cancelled) {
+          return;
+        }
+
+        if (isBoolean(pref?.collapsed)) {
           setCollapsed(pref.collapsed);
         }
       } catch {
@@ -135,7 +151,10 @@ function useStudioNavRailState() {
           setHydrated(true);
         }
       }
-    })();
+    };
+
+    runDetached(loadNavPreference());
+
     return () => {
       cancelled = true;
     };
@@ -143,6 +162,7 @@ function useStudioNavRailState() {
 
   const persistCollapsed = async (next: boolean) => {
     setCollapsed(next);
+
     try {
       await setPreference(WEB_STUDIO_PREF_KEYS.navCollapsed, {
         collapsed: next,
@@ -180,23 +200,25 @@ function useStudioNavRailState() {
     const enabledSlugs = new Set<string>(
       enabledCollections.map((collection) => collection.slug),
     );
+
     return configuredSlugsKey
       .split("\0")
       .filter((slug) => slug.length > 0 && !enabledSlugs.has(slug))
       .join("\0");
   }, [configuredSlugsKey, enabledCollections]);
 
-  const canReadRecentDocs = typeof serverFunction === "function";
+  const canReadRecentDocs = isCallable(serverFunction);
 
   useEffect(() => {
-    if (typeof serverFunction !== "function") {
-      return;
+    if (!isCallable(serverFunction)) {
+      return () => undefined;
     }
+
     let cancelled = false;
 
-    void (async () => {
+    const loadRecentDocs = async () => {
       try {
-        const result = await serverFunction({
+        const result: unknown = await serverFunction({
           name: "get-activity-widget-docs",
           args: {
             type: "recents",
@@ -207,15 +229,24 @@ function useStudioNavRailState() {
               : [],
           },
         });
+
         if (!cancelled) {
-          setRecentDocs(toRecentDocLinks(result, enabledCollections));
+          const parsed = recentDocsResultSchema.safeParse(result);
+
+          setRecentDocs(
+            parsed.success
+              ? parseRecentDocLinks(parsed.data.items, enabledCollections)
+              : [],
+          );
         }
       } catch {
         if (!cancelled) {
           setRecentDocs([]);
         }
       }
-    })();
+    };
+
+    runDetached(loadRecentDocs());
 
     return () => {
       cancelled = true;
@@ -285,12 +316,12 @@ function StudioNavRailHeader({
         collapsed ? "justify-center" : "justify-between",
       )}
     >
-      {!collapsed ? (
+      {collapsed ? (
+        <span className="sr-only">Web Studio navigation</span>
+      ) : (
         <span className="px-2 text-xs font-medium text-muted-foreground">
           Web Studio
         </span>
-      ) : (
-        <span className="sr-only">Web Studio navigation</span>
       )}
       <Tooltip>
         <TooltipTrigger
@@ -299,7 +330,9 @@ function StudioNavRailHeader({
               type="button"
               variant="ghost"
               size="icon-sm"
-              onClick={() => void persistCollapsed(!collapsed)}
+              onClick={() => {
+                runDetached(persistCollapsed(!collapsed));
+              }}
               aria-label={
                 collapsed
                   ? "Expand studio navigation"
@@ -338,6 +371,7 @@ function StudioNavRailRecentDocs({
   onNavigate?: () => void;
 }) {
   const labelId = useId();
+
   return (
     <div className="flex flex-col gap-1">
       <p
@@ -367,9 +401,112 @@ function StudioNavRailRecentDocs({
   );
 }
 
+function NavRailLink({
+  active = false,
+  collapsed,
+  href,
+  icon: Icon,
+  title,
+  onNavigate,
+}: NavRailLinkProps) {
+  if (!collapsed) {
+    return (
+      <Link
+        href={href}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "sm" }),
+          "w-full justify-start",
+          active
+            ? "bg-muted font-medium text-foreground"
+            : "font-normal text-muted-foreground",
+        )}
+      >
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{title}</span>
+      </Link>
+    );
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <ButtonLink
+            variant={active ? "secondary" : "ghost"}
+            size="icon-sm"
+            render={
+              <Link
+                href={href}
+                onClick={onNavigate}
+                aria-label={title}
+                aria-current={active ? "page" : undefined}
+              />
+            }
+          >
+            <Icon aria-hidden="true" />
+          </ButtonLink>
+        }
+      />
+      <TooltipContent side="right">{title}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function StudioNavRailSections({
+  collapsed,
+  groups,
+  onNavigate,
+}: {
+  collapsed: boolean;
+  groups: NavRailGroup[];
+  onNavigate?: () => void;
+}) {
+  const idPrefix = useId();
+
+  return (
+    <nav aria-label="Studio sections" className="flex flex-col gap-4">
+      {groups.map((group) => (
+        <div key={group.id} className="flex flex-col gap-1">
+          {group.label && !collapsed ? (
+            <p
+              id={`${idPrefix}-${group.id}`}
+              className="px-4 text-xs font-medium text-muted-foreground"
+            >
+              {group.label}
+            </p>
+          ) : null}
+          <ul
+            aria-labelledby={
+              group.label && !collapsed ? `${idPrefix}-${group.id}` : undefined
+            }
+            aria-label={collapsed ? (group.label ?? undefined) : undefined}
+            className={cn(
+              "flex flex-col gap-0.5 px-2",
+              collapsed && "items-center",
+            )}
+          >
+            {group.links.map((link) => (
+              <li key={link.href}>
+                <NavRailLink
+                  {...link}
+                  collapsed={collapsed}
+                  onNavigate={onNavigate}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 export function StudioNavRail({ className }: { className?: string }) {
   const pathname = usePathname() ?? "";
   const [mobileOpen, setMobileOpen] = useState(false);
+
   const {
     collapsed,
     groupedCollections,
@@ -377,6 +514,7 @@ export function StudioNavRail({ className }: { className?: string }) {
     persistCollapsed,
     recentDocs,
   } = useStudioNavRailState();
+
   const groups = buildNavRailGroups(groupedCollections, pathname);
 
   return (
@@ -450,106 +588,5 @@ export function StudioNavRail({ className }: { className?: string }) {
         </div>
       </aside>
     </>
-  );
-}
-
-function StudioNavRailSections({
-  collapsed,
-  groups,
-  onNavigate,
-}: {
-  collapsed: boolean;
-  groups: NavRailGroup[];
-  onNavigate?: () => void;
-}) {
-  const idPrefix = useId();
-  return (
-    <nav aria-label="Studio sections" className="flex flex-col gap-4">
-      {groups.map((group) => (
-        <div key={group.id} className="flex flex-col gap-1">
-          {group.label && !collapsed ? (
-            <p
-              id={`${idPrefix}-${group.id}`}
-              className="px-4 text-xs font-medium text-muted-foreground"
-            >
-              {group.label}
-            </p>
-          ) : null}
-          <ul
-            aria-labelledby={
-              group.label && !collapsed ? `${idPrefix}-${group.id}` : undefined
-            }
-            aria-label={collapsed ? (group.label ?? undefined) : undefined}
-            className={cn(
-              "flex flex-col gap-0.5 px-2",
-              collapsed && "items-center",
-            )}
-          >
-            {group.links.map((link) => (
-              <li key={link.href}>
-                <NavRailLink
-                  {...link}
-                  collapsed={collapsed}
-                  onNavigate={onNavigate}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </nav>
-  );
-}
-
-function NavRailLink({
-  active = false,
-  collapsed,
-  href,
-  icon: Icon,
-  title,
-  onNavigate,
-}: NavRailLinkProps) {
-  if (!collapsed) {
-    return (
-      <Link
-        href={href}
-        onClick={onNavigate}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "sm" }),
-          "w-full justify-start",
-          active
-            ? "bg-muted font-medium text-foreground"
-            : "font-normal text-muted-foreground",
-        )}
-      >
-        <Icon className="size-4 shrink-0" aria-hidden="true" />
-        <span className="truncate">{title}</span>
-      </Link>
-    );
-  }
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <ButtonLink
-            variant={active ? "secondary" : "ghost"}
-            size="icon-sm"
-            render={
-              <Link
-                href={href}
-                onClick={onNavigate}
-                aria-label={title}
-                aria-current={active ? "page" : undefined}
-              />
-            }
-          >
-            <Icon aria-hidden="true" />
-          </ButtonLink>
-        }
-      />
-      <TooltipContent side="right">{title}</TooltipContent>
-    </Tooltip>
   );
 }

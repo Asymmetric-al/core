@@ -1,10 +1,10 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import {
-  useMissionControlAutomations,
-  type MissionControlAutomationRuleDto,
-  type MissionControlAutomationSummary,
+import { useMissionControlAutomations } from "@asym/database/hooks";
+import type {
+  MissionControlAutomationRuleDto,
+  MissionControlAutomationSummary,
 } from "@asym/database/hooks";
 import {
   MetricCard,
@@ -20,6 +20,7 @@ import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Activity, AlertTriangle, RotateCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import {
   automationFailureAttribution,
@@ -27,10 +28,22 @@ import {
   filterAutomationRules,
 } from "./automation-rules";
 import { AutomationRulesGrid } from "./rules-grid";
+import {
+  hasNonZeroNumber,
+  isBoolean,
+  isNumber,
+  isString,
+  runDetached,
+} from "../_lib/route-guards";
 
 const numberFormatter = new Intl.NumberFormat("en-US");
 
 const ACTIVITY_LOG_WINDOW = "Last 24 hours, from the automation activity log";
+
+function focusHeading(heading: RefObject<HTMLHeadingElement | null>) {
+  heading.current?.focus({ preventScroll: true });
+  heading.current?.scrollIntoView?.({ block: "start" });
+}
 
 function formatCount(value: number): string {
   return numberFormatter.format(value);
@@ -47,21 +60,30 @@ function FailedRunsDetail({
   onToggleFailingOnly: () => void;
   summary: MissionControlAutomationSummary;
 }) {
-  if (summary.failedRuns24h === 0) return ACTIVITY_LOG_WINDOW;
+  if (summary.failedRuns24h === 0) {
+    return ACTIVITY_LOG_WINDOW;
+  }
+
   const { failingRules, note } = automationFailureAttribution(
     automationRules,
     summary,
   );
+
   const text = note ? `Last 24 hours. ${note}` : "Last 24 hours.";
-  if (failingRules.length === 0) return text;
+
+  if (failingRules.length === 0) {
+    return text;
+  }
+
   const showLabel =
     failingRules.length === 1
       ? "Show the failing rule"
       : `Show the ${formatCount(failingRules.length)} failing rules`;
+
   return (
     <>
       {text}{" "}
-      <Button variant="link" size="xs" onClick={onToggleFailingOnly}>
+      <Button variant="link" size="inline" onClick={onToggleFailingOnly}>
         {failingOnly ? "Show all rules" : showLabel}
       </Button>
     </>
@@ -90,7 +112,10 @@ function AutomationStatsRow({
       </MetricGrid>
     );
   }
-  if (!summary) return null;
+
+  if (!summary) {
+    return null;
+  }
 
   return (
     <MetricGrid label="Automation summary">
@@ -181,18 +206,21 @@ export function AutomationsPageView({
 
   const filteredRules = useMemo(() => {
     const matching = filterAutomationRules(automationRules, search);
+
     return failingOnly ? failingAutomationRules(matching) : matching;
   }, [automationRules, failingOnly, search]);
 
   const focusRulesHeading = () => {
-    rulesHeadingRef.current?.focus({ preventScroll: true });
-    rulesHeadingRef.current?.scrollIntoView?.({ block: "start" });
+    focusHeading(rulesHeadingRef);
   };
 
   const toggleFailingOnly = () => {
     const next = !failingOnly;
     setFailingOnly(next);
-    if (next) focusRulesHeading();
+
+    if (next) {
+      focusRulesHeading();
+    }
   };
 
   const showAllRules = () => {
@@ -203,24 +231,44 @@ export function AutomationsPageView({
   // A successful retry unmounts the alert holding Retry; land on the rules
   // unless the person has already moved focus elsewhere.
   const focusAfterRetry = useRef(false);
+
   const retry = onRetry
     ? () => {
         focusAfterRetry.current = true;
+
         // A failed refetch leaves isError true, so the effect never clears
         // the flag; clear it here or a later background load takes focus.
         const forget = () => {
           focusAfterRetry.current = false;
         };
-        void Promise.resolve(onRetry()).then((result) => {
-          if (result?.isError) forget();
-        }, forget);
+
+        runDetached(
+          (async () => {
+            try {
+              const result = await onRetry();
+
+              if (result?.isError) {
+                forget();
+              }
+            } catch {
+              forget();
+            }
+          })(),
+        );
       }
     : undefined;
+
   useEffect(() => {
-    if (isError || !focusAfterRetry.current) return;
+    if (isError || !focusAfterRetry.current) {
+      return;
+    }
+
     focusAfterRetry.current = false;
     const active = document.activeElement;
-    if (!active || active === document.body) focusRulesHeading();
+
+    if (!active || active === document.body) {
+      focusHeading(rulesHeadingRef);
+    }
   }, [isError]);
 
   return (
@@ -267,7 +315,7 @@ export function AutomationsPageView({
           filteredRules={filteredRules}
           headingId={rulesHeadingId}
           headingRef={rulesHeadingRef}
-          isBlocked={isError || Boolean(missingSummary)}
+          isBlocked={isError || missingSummary}
           isLoading={isLoading}
           onSearchChange={setSearch}
           onShowAllRules={showAllRules}
@@ -278,14 +326,29 @@ export function AutomationsPageView({
   );
 }
 
+function formatQueryErrorMessage(cause: unknown): string | undefined {
+  if (cause instanceof Error) {
+    return cause.message;
+  }
+
+  if (isString(cause)) {
+    return cause || undefined;
+  }
+
+  if (isNumber(cause)) {
+    return hasNonZeroNumber(cause) ? String(cause) : undefined;
+  }
+
+  if (isBoolean(cause)) {
+    return cause ? "true" : undefined;
+  }
+
+  return undefined;
+}
+
 export default function AutomationsPage() {
   const automationsQuery = useMissionControlAutomations();
-  const errorMessage =
-    automationsQuery.error instanceof Error
-      ? automationsQuery.error.message
-      : automationsQuery.error
-        ? String(automationsQuery.error)
-        : undefined;
+  const errorMessage = formatQueryErrorMessage(automationsQuery.error);
 
   return (
     <AutomationsPageView

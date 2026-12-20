@@ -1,11 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
 } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
+
+import type { Database } from "../types/supabase.generated";
 
 /**
  * @deprecated This helper is legacy-only.
@@ -20,6 +23,7 @@ import { getSupabasePublicConfig } from "./config";
 export async function updateSession(request: NextRequest) {
   const { url, key } = getSupabasePublicConfig();
   const policy = sessionCookiePolicyForRequest(request, { url });
+
   if (!url || !key || !policy) {
     return NextResponse.next({ request });
   }
@@ -32,30 +36,30 @@ export async function updateSession(request: NextRequest) {
       return request.cookies.getAll();
     },
     setAll(cookiesToSet, cacheHeaders) {
-      try {
-        cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value);
-        });
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          refreshHeaders.set(name, value);
-        });
-        const previousCookies = supabaseResponse.cookies.getAll();
-        supabaseResponse = NextResponse.next({ request });
-        previousCookies.forEach((cookie) => {
-          supabaseResponse.cookies.set(cookie);
-        });
-        cookiesToSet.forEach(({ name, value, options }) => {
-          supabaseResponse.cookies.set(name, value, options);
-        });
-        refreshHeaders.forEach((value, name) => {
-          supabaseResponse.headers.set(name, value);
-        });
-      } catch {}
+      cookiesToSet.forEach(({ name, value }) => {
+        request.cookies.set(name, value);
+      });
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        refreshHeaders.set(name, value);
+      });
+      const previousCookies = supabaseResponse.cookies.getAll();
+      supabaseResponse = NextResponse.next({ request });
+      previousCookies.forEach((cookie) => {
+        supabaseResponse.cookies.set(cookie);
+      });
+      cookiesToSet.forEach(({ name, value, options }) => {
+        supabaseResponse.cookies.set(name, value, options);
+      });
+      refreshHeaders.forEach((value, name) => {
+        supabaseResponse.headers.set(name, value);
+      });
     },
   });
-  const supabase = createServerClient(url, key, session.options);
+
+  const supabase = createServerClient<Database>(url, key, session.options);
 
   await supabase.auth.getSession();
   await session.settle();
+
   return supabaseResponse;
 }

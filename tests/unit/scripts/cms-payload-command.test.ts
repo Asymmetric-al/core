@@ -11,6 +11,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const temporaryRoots: string[] = [];
 
@@ -21,14 +22,17 @@ afterEach(() => {
     ) {
       throw new Error("Unexpected CLI fixture directory");
     }
+
     rmSync(root, { recursive: true, force: true });
   }
 });
 
 const HOSTED_RUNTIME_URL =
   "postgresql://cms_runtime.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require";
+
 const HOSTED_MIGRATION_URL =
   "postgresql://cms_owner.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full";
+
 /**
  * The project's CA, as the release job hands it to the runner (L6, L7): the
  * release job's certificate fixture. The runner's psql reads it from the file
@@ -36,17 +40,18 @@ const HOSTED_MIGRATION_URL =
  * PAYLOAD_DATABASE_SSL_CA, the same certificate (phase 16, Q1).
  */
 const CA_FILE = path.resolve("tests/unit/scripts/release/fixtures/ca/ca.crt");
+
 const CA_ENV = {
-  PAYLOAD_DATABASE_SSL_CA: readFileSync(CA_FILE, "utf8"),
+  PAYLOAD_DATABASE_SSL_CA: readFileSync(CA_FILE, "utf-8"),
   PGSSLROOTCERT: CA_FILE,
 };
 
-type SpawnRecord = {
-  command: string;
-  args: string[];
-  payloadDatabaseUri: string | null;
-  hasMigrationUri: boolean;
-};
+const spawnRecord = z.looseObject({
+  command: z.string(),
+  args: z.array(z.string()),
+  payloadDatabaseUri: z.string().nullable(),
+  hasMigrationUri: z.boolean(),
+});
 
 function runCommand(args: string[], env: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-payload-command-"));
@@ -87,7 +92,7 @@ syncBuiltinESMExports();
     ],
     {
       cwd: process.cwd(),
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
       env: {
         ...process.env,
@@ -105,13 +110,16 @@ syncBuiltinESMExports();
       },
     },
   );
-  const spawns: SpawnRecord[] = existsSync(marker)
-    ? readFileSync(marker, "utf8")
+
+  const spawns = existsSync(marker)
+    ? readFileSync(marker, "utf-8")
         .trim()
         .split(/\r?\n/)
-        .map((line) => JSON.parse(line) as SpawnRecord)
+        .map((line) => spawnRecord.parse(JSON.parse(line)))
     : [];
+
   const payloadSpawn = spawns.find((spawn) => spawn.args.includes("payload"));
+
   return { ...result, childSpawned: Boolean(payloadSpawn), payloadSpawn };
 }
 
@@ -170,6 +178,7 @@ describe("Payload CLI migration preflight", () => {
       PAYLOAD_MIGRATION_DATABASE_URI: "",
       CMS_HOSTED_MIGRATION_REF: "fixture",
     });
+
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("PAYLOAD_MIGRATION_DATABASE_URI");
     expect(result.childSpawned).toBe(false);
@@ -180,6 +189,7 @@ describe("Payload CLI migration preflight", () => {
       ...CA_ENV,
       CMS_HOSTED_MIGRATION_REF: "fixture",
     });
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.payloadSpawn?.payloadDatabaseUri).toBe(HOSTED_MIGRATION_URL);
     expect(result.payloadSpawn?.hasMigrationUri).toBe(false);
@@ -222,6 +232,7 @@ describe("Payload CLI migration preflight", () => {
         CMS_HOSTED_MIGRATION_REF: "fixture",
         ...env,
       });
+
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(words);
       expect(result.childSpawned).toBe(false);
@@ -293,6 +304,7 @@ describe("Payload CLI migration preflight", () => {
       const result = runCommand([command], {
         PAYLOAD_MIGRATION_DATABASE_URI: "",
       });
+
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(
         "Point PAYLOAD_DATABASE_URI at the local database",
@@ -307,6 +319,7 @@ describe("Payload CLI migration preflight", () => {
       ...CA_ENV,
       CMS_HOSTED_MIGRATION_REF: "fixture",
     });
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.payloadSpawn?.payloadDatabaseUri).toBe(HOSTED_MIGRATION_URL);
   });
@@ -319,6 +332,7 @@ describe("Payload CLI migration preflight", () => {
           "postgresql://postgres:postgres@127.0.0.1:57432/wp12_fixture",
         PAYLOAD_MIGRATION_DATABASE_URI: "",
       });
+
       expect(result.status, result.stderr).toBe(0);
       expect(result.childSpawned).toBe(true);
     },
@@ -330,6 +344,7 @@ describe("Payload CLI migration preflight", () => {
         "postgresql://postgres:postgres@127.0.0.1:57432/wp12_fixture",
       PAYLOAD_MIGRATION_DATABASE_URI: "",
     });
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.payloadSpawn?.payloadDatabaseUri).toContain(
       "options=-c%20role%3Dcms_owner",
@@ -359,8 +374,10 @@ process.stdout.write(sql.includes("to_regprocedure") ? "t\\n" : ${JSON.stringify
 `,
           { mode: 0o755 },
         );
+
         return bin;
       }
+
       const LOOPBACK =
         "postgresql://postgres:postgres@127.0.0.1:5432/payload_fixture";
 
@@ -377,6 +394,7 @@ process.stdout.write(sql.includes("to_regprocedure") ? "t\\n" : ${JSON.stringify
             PAYLOAD_MIGRATION_DATABASE_URI: "",
             PSQL_BIN: fakePsql("disposable"),
           });
+
           expect(result.status, result.stderr).toBe(0);
           expect(result.payloadSpawn?.args).toContain(command);
           expect(result.payloadSpawn?.payloadDatabaseUri).toContain(
@@ -393,6 +411,7 @@ process.stdout.write(sql.includes("to_regprocedure") ? "t\\n" : ${JSON.stringify
             PAYLOAD_MIGRATION_DATABASE_URI: "",
             PSQL_BIN: fakePsql(marker),
           });
+
           expect(result.status).toBe(1);
           expect(result.stderr).toContain(
             `refusing to run payload migrate:down on 127.0.0.1:5432/payload_fixture: it is marked ${marker}`,
@@ -409,6 +428,7 @@ process.stdout.write(sql.includes("to_regprocedure") ? "t\\n" : ${JSON.stringify
       PAYLOAD_MIGRATION_DATABASE_URI: "",
       SUPABASE_DB_URL: HOSTED_MIGRATION_URL.replace("cms_owner.", "postgres."),
     });
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.payloadSpawn?.payloadDatabaseUri).toMatch(
       /^postgresql:\/\/postgres:postgres@127\.0\.0\.1:54322\/postgres\?/,

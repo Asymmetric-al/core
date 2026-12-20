@@ -2,9 +2,10 @@
  * Social brand icons removed from lucide-react v1.
  * Paths match lucide-react@0.575.0 so visuals stay stable across the v1 migration.
  */
-import { createLucideIcon, type IconNode } from "lucide-react";
+import { createLucideIcon } from "lucide-react";
+import type { LucideIconNode } from "lucide-react";
 
-const facebookIconNode: IconNode = [
+const facebookIconNode: LucideIconNode[] = [
   [
     "path",
     {
@@ -14,7 +15,7 @@ const facebookIconNode: IconNode = [
   ],
 ];
 
-const githubIconNode: IconNode = [
+const githubIconNode: LucideIconNode[] = [
   [
     "path",
     {
@@ -25,7 +26,7 @@ const githubIconNode: IconNode = [
   ["path", { d: "M9 18c-4.51 2-5-2-7-2", key: "9comsn" }],
 ];
 
-const instagramIconNode: IconNode = [
+const instagramIconNode: LucideIconNode[] = [
   [
     "rect",
     {
@@ -45,7 +46,7 @@ const instagramIconNode: IconNode = [
   ["line", { x1: "17.5", x2: "17.51", y1: "6.5", y2: "6.5", key: "r4j83e" }],
 ];
 
-const linkedinIconNode: IconNode = [
+const linkedinIconNode: LucideIconNode[] = [
   [
     "path",
     {
@@ -57,7 +58,7 @@ const linkedinIconNode: IconNode = [
   ["circle", { cx: "4", cy: "4", r: "2", key: "bt5ra8" }],
 ];
 
-const twitterIconNode: IconNode = [
+const twitterIconNode: LucideIconNode[] = [
   [
     "path",
     {
@@ -67,7 +68,7 @@ const twitterIconNode: IconNode = [
   ],
 ];
 
-const youtubeIconNode: IconNode = [
+const youtubeIconNode: LucideIconNode[] = [
   [
     "path",
     {

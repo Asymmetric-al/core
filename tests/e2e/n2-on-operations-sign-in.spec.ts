@@ -13,7 +13,9 @@ test("on the operations address only sign-in answers unstamped, and sign-in land
   const context = await browser.newContext({
     baseURL: process.env.N2_ON_OPERATIONS_URL,
   });
+
   const page = await context.newPage();
+
   try {
     for (const path of [
       "/admin/donors",
@@ -46,8 +48,10 @@ test("on the operations address only sign-in answers unstamped, and sign-in land
       const response = await fetch("/admin/api/auth/signout", {
         method: "POST",
       });
+
       return response.status;
     });
+
     expect(signOut).toBe(200);
   } finally {
     await context.close();

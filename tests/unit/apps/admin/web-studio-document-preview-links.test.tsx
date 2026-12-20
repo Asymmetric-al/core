@@ -15,9 +15,11 @@ describe("Web Studio phone preview action", () => {
         publishedURL={null}
       />,
     );
+
     const link = screen.getByRole("link", {
       name: "Open preview (opens in a new tab)",
     });
+
     expect(link.getAttribute("href")).toBe("/web-studio/preview/pages/42");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(screen.queryByRole("button")).toBeNull();
@@ -45,9 +47,9 @@ describe("Web Studio phone preview action", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(
-      await screen.findByRole("menuitem", { name: /Open preview/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitem", { name: /Open preview/ }),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: /Open published page/ }),
     ).toBeTruthy();
@@ -57,6 +59,7 @@ describe("Web Studio phone preview action", () => {
     const { container } = render(
       <DocumentPreviewMenu previewURL={null} publishedURL={null} />,
     );
+
     expect(container.innerHTML).toBe("");
   });
 });

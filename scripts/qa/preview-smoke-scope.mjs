@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SURFACES = Object.freeze(["admin", "donor", "missionary"]);
 
@@ -112,6 +112,7 @@ export function resolvePreviewSmokeScope(inputFiles) {
       for (const surface of SURFACES) {
         result[surface] = true;
       }
+
       result.reasons.push({
         file,
         surface: "all",
@@ -155,7 +156,7 @@ async function readStdin() {
     chunks.push(chunk);
   }
 
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks).toString("utf-8");
 }
 
 function parseInput(text, argv) {
@@ -164,6 +165,7 @@ function parseInput(text, argv) {
   if (trimmed.length > 0) {
     try {
       const parsed = JSON.parse(trimmed);
+
       if (Array.isArray(parsed)) {
         return parsed;
       }
@@ -185,10 +187,12 @@ async function runCli() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  runCli().catch((error) => {
+if (invokedDirectly(import.meta.url)) {
+  try {
+    await runCli();
+  } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(message);
     process.exitCode = 1;
-  });
+  }
 }

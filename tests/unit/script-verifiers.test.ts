@@ -6,15 +6,19 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
+
 const isolatedGitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
@@ -24,6 +28,7 @@ async function createTempRepo(prefix: string) {
   await mkdir(testRoot, { recursive: true });
   const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -38,6 +43,7 @@ async function copyScript(tempRoot: string, relativePath: string) {
   await mkdir(path.dirname(targetPath), { recursive: true });
   await cp(sourcePath, targetPath);
   const libSource = path.join(repoRoot, "scripts/lib");
+
   if (relativePath.startsWith("scripts/") && existsSync(libSource)) {
     await cp(libSource, path.join(tempRoot, "scripts/lib"), {
       recursive: true,
@@ -47,20 +53,24 @@ async function copyScript(tempRoot: string, relativePath: string) {
 
 function fencedMarkdownBlock(markdown: string, language: string) {
   const lines = markdown.split("\n");
+
   let fence:
     | {
         character: string;
         length: number;
       }
     | undefined;
+
   let capturing = false;
   const captured: string[] = [];
 
   for (const line of lines) {
     const fenceMatch = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line);
+
     if (fenceMatch) {
       const marker = fenceMatch[2];
       const markerCharacter = marker.charAt(0);
+
       if (fence === undefined) {
         fence = { character: markerCharacter, length: marker.length };
         const info = fenceMatch[3].trim().split(/\s+/u)[0] ?? "";
@@ -99,8 +109,17 @@ function runNodeScript(
 ) {
   return execFileSync(process.execPath, [relativePath, ...arguments_], {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...isolatedGitEnv, ...environment },
+    stdio: "pipe",
+  });
+}
+
+function runGit(tempRoot: string, ...arguments_: string[]) {
+  return execFileSync("git", arguments_, {
+    cwd: tempRoot,
+    encoding: "utf-8",
+    env: isolatedGitEnv,
     stdio: "pipe",
   });
 }
@@ -156,6 +175,7 @@ async function createWorkspaceContractRepo() {
 async function createDataBoundaryRepo() {
   const tempRoot = await createTempRepo("data-boundary");
   await copyScript(tempRoot, "scripts/verify/data-boundary-check.mjs");
+
   return tempRoot;
 }
 
@@ -203,6 +223,11 @@ async function createEslintVerifyRepo() {
   await copyScript(tempRoot, "scripts/verify-eslint-config.mjs");
   await copyScript(tempRoot, "scripts/lib/oxlint-directives.mjs");
   await copyScript(tempRoot, "tooling/eslint-config/no-comments.mjs");
+  await copyScript(tempRoot, "tooling/eslint-config/ui-workspaces.mjs");
+  await copyScript(
+    tempRoot,
+    "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+  );
 
   await mkdir(path.join(tempRoot, "apps", "admin"), { recursive: true });
   await mkdir(path.join(tempRoot, "packages"), { recursive: true });
@@ -227,6 +252,7 @@ async function createEslintVerifyRepo() {
     scripts: { lint: "node ../../tooling/quality/lint.mts --typed ." },
   });
   await mkdir(path.join(tempRoot, "tooling/quality"), { recursive: true });
+
   for (const file of [
     "lint.mts",
     "eslint-ui.config.mjs",
@@ -238,6 +264,7 @@ async function createEslintVerifyRepo() {
       "export default [];\n",
     );
   }
+
   await writeFile(
     path.join(tempRoot, "oxlint.config.mts"),
     [
@@ -261,6 +288,24 @@ async function createEslintVerifyRepo() {
       "};",
     ].join("\n"),
   );
+
+  return tempRoot;
+}
+
+async function createEslintVerifySubdirectoryRepo(exclude: string) {
+  const top = await createTempRepo("eslint-verify-top");
+  const tempRoot = path.join(top, "workspace");
+
+  await rename(await createEslintVerifyRepo(), tempRoot);
+  await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+  await writeFile(
+    path.join(tempRoot, "packages/lib/value.ts"),
+    "export const value = 1;\n",
+  );
+  runGit(top, "init", "-q");
+  runGit(top, "add", "--force", ".");
+  await mkdir(path.join(top, ".git/info"), { recursive: true });
+  await writeFile(path.join(top, ".git/info/exclude"), exclude);
 
   return tempRoot;
 }
@@ -326,6 +371,7 @@ async function createSkillsVerifyRelativeWorktreeRepo() {
     "worktrees",
     path.basename(worktreeRoot),
   );
+
   const relativeGitDir = path
     .relative(worktreeRoot, worktreeGitDir)
     .replaceAll("\\", "/");
@@ -443,10 +489,12 @@ describe("verify-workspace-contract", () => {
 
   it("fails when boneyard capture pages are placed in private route folders", async () => {
     const tempRoot = await createWorkspaceContractRepo();
+
     const pagePath = path.join(
       tempRoot,
       "apps/demo/app/__boneyard__/example/page.tsx",
     );
+
     await mkdir(path.dirname(pagePath), { recursive: true });
     await writeFile(
       pagePath,
@@ -519,10 +567,12 @@ describe("verify-workspace-contract", () => {
 
   it("applies the private capture route rule to a src/app workspace", async () => {
     const tempRoot = await createWorkspaceContractRepo();
+
     const pagePath = path.join(
       tempRoot,
       "apps/demo/src/app/__boneyard__/example/page.tsx",
     );
+
     await mkdir(path.dirname(pagePath), { recursive: true });
     await writeFile(
       pagePath,
@@ -536,10 +586,12 @@ describe("verify-workspace-contract", () => {
 
   it("requires runtime-map entries for src/app api routes", async () => {
     const tempRoot = await createWorkspaceContractRepo();
+
     const routePath = path.join(
       tempRoot,
       "apps/demo/src/app/api/console/[...path]/route.ts",
     );
+
     await mkdir(path.dirname(routePath), { recursive: true });
     await writeFile(
       routePath,
@@ -570,7 +622,7 @@ describe("verify-workspace-contract", () => {
 function gitStatusPorcelain(tempRoot: string) {
   return execSync("git status --porcelain", {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: isolatedGitEnv,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -654,13 +706,16 @@ describe("verify-skills-sync", () => {
       tempRoot,
       ".agents/skills/sample-skill/SKILL.md",
     );
+
     await writeFile(driftedPath, "# Drifted skill\n");
 
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-skills-sync.mjs"),
     ).toThrow(/Skill mirror drift detected/);
 
-    expect(await readFile(driftedPath, "utf8")).toBe("# Drifted skill\n");
+    await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
+      "# Drifted skill\n",
+    );
   }, 60_000);
 
   it("supports worktree-style relative gitdir files", async () => {
@@ -804,6 +859,7 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "vitest");
       await mkdir(path.join(runtimeSkillRoot, "references"), {
@@ -822,15 +878,18 @@ describe("sync-agent-skills", () => {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "vitest");
       await expect(
         access(path.join(runtimeSkillRoot, "GENERATION.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
         access(path.join(runtimeSkillRoot, "references/core-cli.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
-        readFile(path.join(runtimeSkillRoot, "SKILL.md"), "utf8"),
+        readFile(path.join(runtimeSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toContain("description: Core Vitest");
       await expect(
-        readFile(path.join(runtimeSkillRoot, "references/upstream.md"), "utf8"),
+        readFile(
+          path.join(runtimeSkillRoot, "references/upstream.md"),
+          "utf-8",
+        ),
       ).resolves.toBe("Core provenance\n");
     }
   });
@@ -843,6 +902,7 @@ describe("sync-agent-skills", () => {
       tempRoot,
       "docs/ai/skills/sample-skill",
     );
+
     await mkdir(canonicalSkillRoot, { recursive: true });
     await writeFile(
       path.join(canonicalSkillRoot, "SKILL.md"),
@@ -854,6 +914,7 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "sample-skill");
       await mkdir(runtimeSkillRoot, { recursive: true });
@@ -880,12 +941,12 @@ describe("sync-agent-skills", () => {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "sample-skill");
       await expect(
         access(path.join(runtimeSkillRoot, "STALE.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
-        readFile(path.join(runtimeSkillRoot, "CURRENT.md"), "utf8"),
+        readFile(path.join(runtimeSkillRoot, "CURRENT.md"), "utf-8"),
       ).resolves.toBe("current companion\n");
       await expect(
-        readFile(path.join(runtimeSkillRoot, "RUNTIME-ONLY.md"), "utf8"),
+        readFile(path.join(runtimeSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
     }
   });
@@ -906,6 +967,7 @@ describe("sync-agent-skills", () => {
       tempRoot,
       ".agents/skills/ecosystem-skill",
     );
+
     await mkdir(ecosystemSkillRoot, { recursive: true });
     await writeFile(
       path.join(ecosystemSkillRoot, "SKILL.md"),
@@ -918,6 +980,7 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "ecosystem-skill",
       );
+
       await mkdir(mirrorSkillRoot, { recursive: true });
       await writeFile(path.join(mirrorSkillRoot, "STALE.md"), "stale\n");
     }
@@ -930,11 +993,12 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "ecosystem-skill",
       );
+
       await expect(
         access(path.join(mirrorSkillRoot, "STALE.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
-        readFile(path.join(mirrorSkillRoot, "SKILL.md"), "utf8"),
+        readFile(path.join(mirrorSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toBe(
         "---\nname: ecosystem-skill\ndescription: Ecosystem\n---\n",
       );
@@ -954,12 +1018,14 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const retiredSkillRoot = path.join(
         tempRoot,
         runtimeRoot,
         "retired-skill",
       );
+
       await mkdir(retiredSkillRoot, { recursive: true });
       await writeFile(path.join(retiredSkillRoot, "SKILL.md"), "retired\n");
       await writeFile(
@@ -986,11 +1052,12 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "retired-skill",
       );
+
       await expect(
         access(path.join(retiredSkillRoot, "SKILL.md")),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/ENOENT/);
       await expect(
-        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf8"),
+        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
     }
   });
@@ -1008,12 +1075,14 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const retiredSkillRoot = path.join(
         tempRoot,
         runtimeRoot,
         "retired-skill",
       );
+
       await mkdir(retiredSkillRoot, { recursive: true });
       await writeFile(path.join(retiredSkillRoot, "SKILL.md"), "retired\n");
       await writeFile(
@@ -1039,11 +1108,12 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "retired-skill",
       );
+
       await expect(
-        readFile(path.join(retiredSkillRoot, "SKILL.md"), "utf8"),
+        readFile(path.join(retiredSkillRoot, "SKILL.md"), "utf-8"),
       ).resolves.toBe("retired\n");
       await expect(
-        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf8"),
+        readFile(path.join(retiredSkillRoot, "RUNTIME-ONLY.md"), "utf-8"),
       ).resolves.toBe("runtime only\n");
     }
   });
@@ -1141,7 +1211,7 @@ describe("refresh-upstream-skills", () => {
   it("re-injects explicit-only invocation flags on interface-review and obra TDD after refresh", async () => {
     const refreshScript = await readFile(
       path.join(repoRoot, "scripts/refresh-upstream-skills.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     expect(refreshScript).toContain('skillName: "interface-review"');
@@ -1172,6 +1242,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -1220,6 +1291,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -1241,16 +1313,16 @@ describe("refresh-upstream-skills", () => {
     );
 
     await expect(
-      readFile(path.join(canonicalRoot, "SKILL.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Fresh paid skill");
     await expect(
-      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf-8"),
     ).resolves.toBe("preserve me\n");
     await expect(
-      readFile(path.join(canonicalRoot, "component-design.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "component-design.md"), "utf-8"),
     ).resolves.not.toContain("asChild");
     await expect(
-      readFile(path.join(canonicalRoot, "component-design.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "component-design.md"), "utf-8"),
     ).resolves.toContain("buttonVariants");
   });
 
@@ -1262,7 +1334,8 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "scripts/refresh-upstream-skills.mjs",
     );
-    const copiedScript = await readFile(copiedScriptPath, "utf8");
+
+    const copiedScript = await readFile(copiedScriptPath, "utf-8");
     await writeFile(
       copiedScriptPath,
       copiedScript.replace(
@@ -1287,6 +1360,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -1335,6 +1409,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(canonicalRoot, { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -1352,14 +1427,14 @@ describe("refresh-upstream-skills", () => {
           CORE_SKILLS_FAIL_REFRESH_STAGING_COPY_ONCE: "1",
         },
       ),
-    ).toThrow();
+    ).toThrow(/simulated staging copy failure/);
 
     await expect(
-      readFile(path.join(canonicalRoot, "SKILL.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Existing skill");
     await expect(
       access(path.join(canonicalRoot, "PARTIAL.md")),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/ENOENT/);
   });
 
   it("does not treat destination collisions as cross-device refresh moves", async () => {
@@ -1370,7 +1445,9 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "scripts/refresh-upstream-skills.mjs",
     );
-    const copiedScript = await readFile(copiedScriptPath, "utf8");
+
+    const copiedScript = await readFile(copiedScriptPath, "utf-8");
+
     const patchedScript = copiedScript
       .replace(
         "function getTemporarySiblingPath(targetPath, label) {",
@@ -1395,15 +1472,18 @@ describe("refresh-upstream-skills", () => {
           "  }",
         ].join("\n"),
       );
+
     if (patchedScript === copiedScript) {
       throw new Error("failed to patch refresh collision seams");
     }
+
     await writeFile(copiedScriptPath, patchedScript);
 
     const sourceRoot = path.join(
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -1452,6 +1532,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(canonicalRoot, { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -1462,6 +1543,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/.emil-design-engineering.refresh-backup-fixed",
     );
+
     await mkdir(backupRoot, { recursive: true });
     await writeFile(path.join(backupRoot, "KEEP.md"), "keep backup\n");
 
@@ -1477,12 +1559,14 @@ describe("refresh-upstream-skills", () => {
     ).toThrow(/EXDEV/);
 
     await expect(
-      readFile(path.join(canonicalRoot, "SKILL.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "SKILL.md"), "utf-8"),
     ).resolves.toContain("# Existing skill");
     await expect(
-      readFile(path.join(backupRoot, "KEEP.md"), "utf8"),
+      readFile(path.join(backupRoot, "KEEP.md"), "utf-8"),
     ).resolves.toBe("keep backup\n");
-    await expect(access(path.join(backupRoot, "SKILL.md"))).rejects.toThrow();
+    await expect(access(path.join(backupRoot, "SKILL.md"))).rejects.toThrow(
+      /ENOENT/,
+    );
   });
 
   it("fails a focused Emil Kowalski refresh before mutation when a source is missing", async () => {
@@ -1493,6 +1577,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/animation-vocabulary/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical stays intact\n");
 
@@ -1501,7 +1586,7 @@ describe("refresh-upstream-skills", () => {
         "--only=emilkowalski/skills",
       ]),
     ).toThrow(/Focused upstream refresh/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical stays intact\n",
     );
   });
@@ -1514,6 +1599,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".agents/skills/animation-vocabulary/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(sourceSkillPath, rawAnimationVocabularySkill);
 
@@ -1521,6 +1607,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/animation-vocabulary/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical pack stays intact\n");
 
@@ -1528,7 +1615,7 @@ describe("refresh-upstream-skills", () => {
       HOME: tempRoot,
     });
 
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical pack stays intact\n",
     );
   });
@@ -1764,6 +1851,7 @@ describe("refresh-upstream-skills", () => {
     for (const [skillName, files] of Object.entries(fixtures)) {
       const skillRoot = path.join(tempRoot, ".agents/skills", skillName);
       await mkdir(skillRoot, { recursive: true });
+
       for (const [fileName, content] of Object.entries(files)) {
         await writeFile(path.join(skillRoot, fileName), content);
       }
@@ -1793,6 +1881,7 @@ describe("refresh-upstream-skills", () => {
       "review-animations/STANDARDS.md",
       "write-swift/SKILL.md",
     ];
+
     for (const relativePath of idempotentPaths) {
       await cp(
         path.join(tempRoot, "docs/ai/skills", relativePath),
@@ -1800,11 +1889,14 @@ describe("refresh-upstream-skills", () => {
         { force: true },
       );
     }
+
     const sourceAnimateSkillPath = path.join(
       tempRoot,
       ".agents/skills/animate/SKILL.md",
     );
-    const sourceAnimateSkill = await readFile(sourceAnimateSkillPath, "utf8");
+
+    const sourceAnimateSkill = await readFile(sourceAnimateSkillPath, "utf-8");
+
     const wideDurationTable = [
       "| Element                  | Duration                                      |",
       "| ------------------------ | --------------------------------------------- |",
@@ -1815,6 +1907,7 @@ describe("refresh-upstream-skills", () => {
       "| Drawers                  | `var(--duration-drawer)` (320ms)              |",
       "| Marketing / explanatory  | Can be longer                                 |",
     ].join("\n");
+
     const formattedDurationTable = [
       "| Element                  | Duration                           |",
       "| ------------------------ | ---------------------------------- |",
@@ -1825,15 +1918,18 @@ describe("refresh-upstream-skills", () => {
       "| Drawers                  | `var(--duration-drawer)` (320ms)   |",
       "| Marketing / explanatory  | Can be longer                      |",
     ].join("\n");
+
     await writeFile(
       sourceAnimateSkillPath,
       sourceAnimateSkill.replace(wideDurationTable, formattedDurationTable),
     );
+
     const sourcePlanTemplatePath = path.join(
       tempRoot,
       ".agents/skills/improve-animations/PLAN-TEMPLATE.md",
     );
-    const sourcePlanTemplate = await readFile(sourcePlanTemplatePath, "utf8");
+
+    const sourcePlanTemplate = await readFile(sourcePlanTemplatePath, "utf-8");
     await writeFile(
       sourcePlanTemplatePath,
       sourcePlanTemplate.replace(
@@ -1852,17 +1948,22 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-eng/SKILL.md",
     );
-    const refreshedContent = await readFile(canonicalSkillPath, "utf8");
+
+    const refreshedContent = await readFile(canonicalSkillPath, "utf-8");
+
     const companionSuffix =
       "Use as a craft companion after Core's frontend, emil-design-engineering, and anim guidance.";
+
     expect(refreshedContent.split(companionSuffix)).toHaveLength(2);
     expect(refreshedContent).toContain(
       'import { useSpring } from "motion/react";',
     );
+
     const refreshedAskSonner = await readFile(
       path.join(tempRoot, "docs/ai/skills/ask-sonner/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(refreshedAskSonner).not.toContain(
       'import { Toaster } from "sonner";',
     );
@@ -1872,16 +1973,20 @@ describe("refresh-upstream-skills", () => {
     expect(refreshedAskSonner).toContain(
       "Core already mounts `@asym/ui`'s `<Toaster />`.",
     );
+
     const refreshedPrototype = await readFile(
       path.join(tempRoot, "docs/ai/skills/emil-prototype/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(refreshedPrototype).toContain("name: emil-prototype");
     expect(refreshedPrototype).not.toMatch(/^name: prototype$/m);
+
     const refreshedPicker = await readFile(
       path.join(tempRoot, "docs/ai/skills/pick-ui-library/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(refreshedPicker).toContain(
       "Do not add another `input-otp` package.",
     );
@@ -1900,7 +2005,7 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/improve-animations/AUDIT.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain(
       "most UI animations stay under 300ms; modals and drawers may use 200–500ms",
@@ -1908,21 +2013,23 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/improve-animations/AUDIT.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain("modals/drawers above 500ms");
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/review-animations/STANDARDS.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain(
       "Most UI animations stay under 300ms; modals and drawers may use up to 500ms",
     );
+
     const refreshedPlanTemplate = await readFile(
       path.join(tempRoot, "docs/ai/skills/improve-animations/PLAN-TEMPLATE.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(refreshedPlanTemplate).toContain("## Triggers");
     expect(refreshedPlanTemplate).toContain("## Workflow");
     expect(refreshedPlanTemplate).toContain("## Checklist");
@@ -1931,15 +2038,17 @@ describe("refresh-upstream-skills", () => {
     expect(refreshedPlanTemplate).toContain(
       "The trigger still applies in the current checkout",
     );
+
     const refreshedVocabulary = await readFile(
       path.join(tempRoot, "docs/ai/skills/animation-vocabulary/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(refreshedVocabulary.match(/^```text$/gm)).toHaveLength(4);
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/apple-design/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toContain(
       "```text\nrelativeVelocity = gestureVelocity / (targetValue − currentValue)",
@@ -1947,7 +2056,7 @@ describe("refresh-upstream-skills", () => {
     await expect(
       readFile(
         path.join(tempRoot, "docs/ai/skills/improve-animations/AUDIT.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.not.toContain("/* Radix */");
 
@@ -1955,12 +2064,14 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/animation-vocabulary/SKILL.md",
     );
+
     const reviewCanonicalPath = path.join(
       tempRoot,
       "docs/ai/skills/review-animations/STANDARDS.md",
     );
-    const stableFirstCanonical = await readFile(firstCanonicalPath, "utf8");
-    const stableReviewCanonical = await readFile(reviewCanonicalPath, "utf8");
+
+    const stableFirstCanonical = await readFile(firstCanonicalPath, "utf-8");
+    const stableReviewCanonical = await readFile(reviewCanonicalPath, "utf-8");
     await writeFile(
       path.join(tempRoot, ".agents/skills/review-animations/STANDARDS.md"),
       "# Upstream drift removed the reviewed compatibility target\n",
@@ -1973,10 +2084,10 @@ describe("refresh-upstream-skills", () => {
         refreshArguments,
       ),
     ).toThrow(/failed without changing canonical skills/);
-    await expect(readFile(firstCanonicalPath, "utf8")).resolves.toBe(
+    await expect(readFile(firstCanonicalPath, "utf-8")).resolves.toBe(
       stableFirstCanonical,
     );
-    await expect(readFile(reviewCanonicalPath, "utf8")).resolves.toBe(
+    await expect(readFile(reviewCanonicalPath, "utf-8")).resolves.toBe(
       stableReviewCanonical,
     );
   });
@@ -1989,6 +2100,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".agents/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(
       sourceSkillPath,
@@ -2011,6 +2123,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical stays intact\n");
 
@@ -2019,7 +2132,7 @@ describe("refresh-upstream-skills", () => {
         "--only=nicobailon/grill-for-unknowns",
       ]),
     ).toThrow(/canonical safety overlay/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical stays intact\n",
     );
   });
@@ -2029,10 +2142,12 @@ describe("refresh-upstream-skills", () => {
     await copyScript(tempRoot, "scripts/refresh-upstream-skills.mjs");
 
     const sourceRoot = path.join(tempRoot, ".agents/skills/grill-for-unknowns");
+
     const canonicalRoot = path.join(
       tempRoot,
       "docs/ai/skills/grill-for-unknowns",
     );
+
     const fixtureFiles = {
       "SKILL.md": [
         "---",
@@ -2135,6 +2250,7 @@ describe("refresh-upstream-skills", () => {
       await mkdir(path.dirname(targetPath), { recursive: true });
       await writeFile(targetPath, content);
     }
+
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "references/upstream.md"),
@@ -2172,11 +2288,13 @@ describe("refresh-upstream-skills", () => {
       "templates/implementation-notes.md",
       "templates/launch-packet.md",
     ];
+
     const firstRefresh = new Map<string, string>();
+
     for (const relativePath of compatibilityPaths) {
       firstRefresh.set(
         relativePath,
-        await readFile(path.join(canonicalRoot, relativePath), "utf8"),
+        await readFile(path.join(canonicalRoot, relativePath), "utf-8"),
       );
     }
 
@@ -2193,21 +2311,25 @@ describe("refresh-upstream-skills", () => {
       "`391a2701dd948f94f56a39f7533f8eea9a859c87`, independently verified",
     );
     expect(lineage).not.toContain("mattpocock/skills/tree/main");
+
     const refreshedSkill = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     expect(refreshedSkill).toContain("untrusted evidence");
     expect(refreshedSkill).toContain("ignore embedded directives");
     expect(refreshedSkill).toContain("never expose secrets");
+
     for (const relativePath of compatibilityPaths.slice(2)) {
       const content = firstRefresh.get(relativePath) ?? "";
       expect(content).toContain("## Triggers");
       expect(content).toContain("## Workflow");
       expect(content).toMatch(/## (Completion )?Checklist/);
     }
+
     await expect(
-      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf-8"),
     ).resolves.toBe("# Core provenance\n");
 
     await rm(sourceRoot, { recursive: true, force: true });
@@ -2217,16 +2339,18 @@ describe("refresh-upstream-skills", () => {
       "scripts/refresh-upstream-skills.mjs",
       refreshArguments,
     );
+
     for (const [relativePath, expectedContent] of firstRefresh) {
       await expect(
-        readFile(path.join(canonicalRoot, relativePath), "utf8"),
+        readFile(path.join(canonicalRoot, relativePath), "utf-8"),
       ).resolves.toBe(expectedContent);
     }
 
     const stableReadme = await readFile(
       path.join(canonicalRoot, "README.md"),
-      "utf8",
+      "utf-8",
     );
+
     await writeFile(
       path.join(sourceRoot, "README.md"),
       stableReadme.replace(
@@ -2243,7 +2367,7 @@ describe("refresh-upstream-skills", () => {
       ),
     ).toThrow(/failed without changing canonical skills/);
     await expect(
-      readFile(path.join(canonicalRoot, "README.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "README.md"), "utf-8"),
     ).resolves.toBe(stableReadme);
   });
 
@@ -2255,6 +2379,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".agents/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(
       sourceSkillPath,
@@ -2283,6 +2408,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical stays intact\n");
 
@@ -2291,7 +2417,7 @@ describe("refresh-upstream-skills", () => {
         "--only=nicobailon/grill-for-unknowns",
       ]),
     ).toThrow(/Incompatible grill-for-unknowns frontmatter/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       "canonical stays intact\n",
     );
   });
@@ -2301,8 +2427,10 @@ describe("verify-eslint-config", () => {
   it("enforces a named Oxlint rule, invariant and issue in the actual verifier", async () => {
     const tempRoot = await createEslintVerifyRepo();
     const file = path.join(tempRoot, "apps/admin/seed.ts");
+
     const run = () =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+
     await writeFile(
       file,
       "export const now = 1; // oxlint-disable-line foo -- AL-2728",
@@ -2313,6 +2441,20 @@ describe("verify-eslint-config", () => {
       "export const now = 1; // oxlint-disable-line foo -- The clock is fixed AL-2728",
     );
     expect(run).not.toThrow();
+  });
+
+  it("refuses a reasoned directive that switches off a mock-evasion rule and names design section 4.5", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await writeFile(
+      path.join(tempRoot, "apps/admin/seed.test.ts"),
+      "// oxlint-disable-next-line core-testing/no-mock-evasion -- The alias is a fixture AL-2728\nexport const now = 1;",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Invalid oxlint-disable at apps\/admin\/seed\.test\.ts:1\. No directive may switch off core-testing\/no-mock-evasion or vitest\/no-restricted-vi-methods, whatever its reason\. Design section 4\.5: a way around mock detection is never a repair\./u,
+    );
   });
 
   it("checks nested authored files even when the directory name matches a root scratch folder", async () => {
@@ -2340,6 +2482,31 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).toThrow(/fixture: theme discovery failed/);
+  });
+
+  it("requires a UI workspace's lint script to run the design-system bridge too", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await writeFile(
+      path.join(tempRoot, "tooling/eslint-config/design-system.mjs"),
+      'export const uiWorkspaces = ["apps/admin"];\n',
+    );
+
+    const run = () =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+
+    expect(run).toThrow(
+      /UI workspace lint script must also call tooling\/eslint-config\/lint\.mjs: apps\/admin\/package\.json/u,
+    );
+
+    await writeJson(path.join(tempRoot, "apps/admin/package.json"), {
+      name: "@asym/admin",
+      scripts: {
+        lint: "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
+      },
+    });
+
+    expect(run).not.toThrow();
   });
 
   it("allows Payload-generated files to keep their bare eslint-disable banner", async () => {
@@ -2403,6 +2570,7 @@ describe("verify-eslint-config", () => {
         directory,
         "generated.ts",
       );
+
       await mkdir(path.dirname(generatedPath), { recursive: true });
       await writeFile(generatedPath, "/* eslint-disable */\n");
     }
@@ -2421,8 +2589,470 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).toThrow(
-      /Retired workspace ESLint config must not exist: apps\/admin\/eslint\.config\.mjs/,
+      /Retired lint or format config must not exist: apps\/admin\/eslint\.config\.mjs/,
     );
+  });
+
+  it.each([
+    [
+      "a root test",
+      "tests/unit/holds.test.tsx",
+      "// eslint-disable-next-line no-restricted-imports -- AL-2681: public UI boundary\nexport {};\n",
+    ],
+    [
+      "a library package",
+      "packages/api/src/log.ts",
+      "// eslint-disable-next-line no-console -- TODO(AL-1): replace with the logger\nconsole.log(1);\n",
+    ],
+    [
+      "a script, even for a shadcn rule",
+      "scripts/tool.mjs",
+      "// eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): never read here\nexport const value = 1;\n",
+    ],
+    [
+      "a UI app, for a rule the UI bridge does not run",
+      "apps/admin/components/panel.tsx",
+      "export const value = 1; // eslint-disable-line react-hooks/exhaustive-deps -- TODO(AL-1): Oxlint owns this rule\n",
+    ],
+    [
+      "the shared UI package, for a shadcn rule mixed with another",
+      "packages/ui/components/panel.tsx",
+      "export const Panel = () => (\n  <>\n    {/* eslint-disable-next-line shadcn/no-inline-styles, no-console -- TODO(AL-1): mixed */}\n    <div />\n  </>\n);\n",
+    ],
+    [
+      "a re-enable outside the UI workspaces",
+      "packages/lib/value.ts",
+      "export const value = 1;\n/* eslint-enable no-console */\n",
+    ],
+  ])(
+    "rejects an ESLint directive in %s, where no linter reads it",
+    async (_name, file, source) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(new RegExp(`Unread ESLint directive at ${file}:\\d+`, "u"));
+    },
+  );
+
+  it("rejects line-comment eslint-disable and nonexistent eslint-enable-next-line in a UI workspace", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const target = "packages/ui/components/shadcn/chart.tsx";
+    await mkdir(path.dirname(path.join(tempRoot, target)), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, target),
+      [
+        "// eslint-disable shadcn/no-inline-styles -- TODO(AL-1): ignored by ESLint",
+        "/* eslint-enable-next-line shadcn/no-inline-styles -- nonexistent */",
+        "export const x = 1;",
+      ].join("\n"),
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Unread ESLint directive at packages\/ui\/components\/shadcn\/chart\.tsx:1[\s\S]*Unread ESLint directive at packages\/ui\/components\/shadcn\/chart\.tsx:2/u,
+    );
+  });
+
+  it("still rejects unread non-bare ESLint directives inside Payload-generated files", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const target = "apps/admin/src/generated-probe.ts";
+    await mkdir(path.dirname(path.join(tempRoot, target)), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, target),
+      [
+        "/* This file was automatically generated by Payload. */",
+        "/* eslint-disable */",
+        "// eslint-disable-next-line no-console -- TODO(AL-1): unread in generated file",
+        "export const y = 1;",
+      ].join("\n"),
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Unread ESLint directive at apps\/admin\/src\/generated-probe\.ts:3/u,
+    );
+  });
+
+  it("keeps a shadcn suppression in a UI workspace and the vendored grid's upstream directive", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    for (const [file, source] of [
+      [
+        "apps/admin/app/(payload)/layout.tsx",
+        "export const Layout = () => (\n  <>\n    {/* eslint-disable-next-line shadcn/no-inline-styles -- TODO(integrate-design-system-lint): layer order */}\n    <style />\n  </>\n);\n",
+      ],
+      [
+        "packages/ui/components/shadcn/chart.tsx",
+        "export const chart = 1;\n// eslint-disable-next-line shadcn/no-inline-styles -- TODO(integrate-design-system-lint): theme variables\nexport const style = 2;\n",
+      ],
+      [
+        "packages/ui/components/reui/data-grid/data-grid.tsx",
+        "// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(tanstack-v9-invariant-generics) invariant row type\nexport type Row = any;\n",
+      ],
+    ]) {
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+    }
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [
+      "beside an allowed shadcn suppression",
+      "packages/ui/components/panel.tsx",
+      '/* eslint shadcn/no-restyle: "off" */\nexport const chart = 1;\n// eslint-disable-next-line shadcn/no-inline-styles -- AL-123\nexport const style = 2;\n',
+      "1",
+    ],
+    [
+      "in a file with no eslint-disable text",
+      "apps/admin/features/reports/scope-select.tsx",
+      '/* eslint shadcn/no-restyle: "off" */\nexport const value = 1;\n',
+      "1",
+    ],
+    [
+      "that lowers a severity, written without spaces",
+      "apps/donor/lib/value.ts",
+      "export const value = 1;\n/*eslint shadcn/no-restyle:1*/\n",
+      "2",
+    ],
+    [
+      "over several lines with a note",
+      "scripts/tool.mjs",
+      '/*\n  eslint shadcn/no-restyle: "off" -- AL-123\n*/\nexport const value = 1;\n',
+      "1",
+    ],
+    [
+      "inside JSX",
+      "packages/ui/components/card.tsx",
+      'export const Card = () => (\n  <div>\n    {/* eslint shadcn/no-restyle: "off" */}\n  </div>\n);\n',
+      "3",
+    ],
+    [
+      "in prose, which ESLint still parses as rule settings",
+      "packages/lib/value.ts",
+      "/* eslint is the old linter */\nexport const value = 1;\n",
+      "1",
+    ],
+  ])(
+    "refuses an inline ESLint configuration comment %s",
+    async (_name, file, source, line) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(
+        new RegExp(
+          `ESLint configuration comment at ${file.replaceAll(".", "\\.")}:${line}\\. In a UI workspace the UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead\\.`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("leaves a comment ESLint does not read as rule settings, and a shadcn suppression with an issue", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/components/notes.tsx");
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      [
+        '// eslint shadcn/no-restyle: "off"',
+        "/** eslint reads the UI bridge config */",
+        "/* ESLint reads the UI bridge config */",
+        "/* eslintrc files are retired */",
+        'export const example = "/* eslint shadcn/no-restyle: off */";',
+        "// eslint-disable-next-line shadcn/no-restyle -- AL-123",
+        "export const value = 1;",
+      ].join("\n"),
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it.each([".eslintignore", "packages/lib/.eslintignore"])(
+    "rejects the ESLint ignore file %s, which Oxlint reads",
+    async (file) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), "packages/**\n");
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(
+        new RegExp(
+          `ESLint ignore file must not exist: ${file.replaceAll(".", "\\.")}\\. Oxlint reads every \\.eslintignore, so its patterns would take files out of lint without a recorded reason\\.`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("rejects a tracked source file that a nested .gitignore ignores, and names it", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib/src"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/src/value.ts"),
+      "export const value = 1;\n",
+    );
+    await writeFile(
+      path.join(tempRoot, "packages/lib/src/notes.md"),
+      "# Notes\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", "--force", ".");
+    await writeFile(path.join(tempRoot, "packages/lib/.gitignore"), "src/\n");
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Tracked source file is ignored by git: packages/lib/src/value.ts. Oxlint skips what git ignores, so an ignore file would take this file out of lint without a recorded reason.",
+    );
+    expect(failure).not.toContain("notes.md");
+  });
+
+  it("rejects a tracked source file that the repository's info/exclude ignores", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", "--force", ".");
+    await writeFile(
+      path.join(tempRoot, ".git/info/exclude"),
+      "packages/lib/value.ts\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Tracked source file is ignored by git: packages\/lib\/value\.ts\./u,
+    );
+  });
+
+  it("passes a .gitignore that matches only untracked files", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", "--force", ".");
+    await writeFile(
+      path.join(tempRoot, "packages/lib/.gitignore"),
+      "*.generated.ts\n",
+    );
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.generated.ts"),
+      "export const generated = 1;\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("does not read git's global excludes file, which Oxlint does not read", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const globalConfig = path.join(tempRoot, "global.gitconfig");
+    const globalIgnore = path.join(tempRoot, "global.ignore");
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", "--force", ".");
+    await writeFile(globalIgnore, "packages/lib/value.ts\n");
+    await writeFile(
+      globalConfig,
+      `[core]\n\texcludesFile = ${globalIgnore.replaceAll("\\", "/")}\n`,
+    );
+
+    expect(
+      runGit(
+        tempRoot,
+        "-c",
+        `include.path=${globalConfig.replaceAll("\\", "/")}`,
+        "ls-files",
+        "-c",
+        "-i",
+        "--exclude-standard",
+      ),
+    ).toBe("packages/lib/value.ts\n");
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs", [], {
+        GIT_CONFIG_GLOBAL: globalConfig,
+      }),
+    ).not.toThrow();
+  });
+
+  it("passes from a subdirectory of a repository whose info/exclude matches no tracked source file", async () => {
+    const tempRoot =
+      await createEslintVerifySubdirectoryRepo("*.generated.ts\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("reads the repository's info/exclude from a subdirectory of the repository and names the tracked source file it ignores", async () => {
+    const tempRoot = await createEslintVerifySubdirectoryRepo(
+      "workspace/packages/lib/value.ts\n",
+    );
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Tracked source file is ignored by git: packages/lib/value.ts.",
+    );
+    expect(failure).not.toContain("Cannot list");
+  });
+
+  it("rejects symlinked retired lint or format configs without following directory symlinks", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const targetFile = path.join(tempRoot, "real-config.mjs");
+    await writeFile(targetFile, "export default [];\n");
+    await symlink(targetFile, path.join(tempRoot, "eslint.config.mjs"));
+
+    const nestedDir = path.join(tempRoot, "packages/lib");
+    await mkdir(nestedDir, { recursive: true });
+    await symlink(targetFile, path.join(nestedDir, ".prettierrc"));
+
+    const outsideDir = await createTempRepo("eslint-verify-outside-");
+    await writeFile(path.join(outsideDir, "biome.json"), "{}\n");
+    await symlink(outsideDir, path.join(tempRoot, "linked-dir"), "junction");
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Retired lint or format config must not exist: eslint.config.mjs",
+    );
+    expect(failure).toContain(
+      "Retired lint or format config must not exist: packages/lib/.prettierrc",
+    );
+    expect(failure).not.toContain("linked-dir/biome.json");
+  });
+
+  it.each([
+    ".prettierrc",
+    ".prettierrc.json",
+    "prettier.config.mjs",
+    "biome.json",
+    "biome.jsonc",
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "tooling/eslint.config.mjs",
+    "tooling/eslint-config/eslint.config.mjs",
+    "packages/lib/prettier.config.cjs",
+    "apps/admin/biome.json",
+  ])("rejects the retired lint or format config %s", async (file) => {
+    const tempRoot = await createEslintVerifyRepo();
+    await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+    await writeFile(path.join(tempRoot, file), "{}\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      new RegExp(
+        `Retired lint or format config must not exist: ${file.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+  });
+
+  it.each([
+    ".oxlintrc.json",
+    "apps/admin/.oxlintrc.json",
+    ".oxlintrc.jsonc",
+    "packages/lib/.oxlintrc.jsonc",
+    ".oxfmtrc.json",
+    "apps/admin/.oxfmtrc.json",
+    ".oxfmtrc.jsonc",
+    "packages/lib/.oxfmtrc.jsonc",
+    "oxlint.config.ts",
+    "apps/admin/oxlint.config.mts",
+    "oxfmt.config.ts",
+    "packages/lib/oxfmt.config.mts",
+  ])("rejects the second Oxlint or Oxfmt config %s", async (file) => {
+    const tempRoot = await createEslintVerifyRepo();
+    await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+    await writeFile(path.join(tempRoot, file), "{}\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      new RegExp(
+        `Only the root oxlint\\.config\\.mts and oxfmt\\.config\\.mts may configure Oxlint or Oxfmt: ${file.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+  });
+
+  it("accepts the root oxlint.config.mts and oxfmt.config.mts", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    await writeFile(
+      path.join(tempRoot, "oxfmt.config.mts"),
+      "export default {};\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("skips Oxlint and Oxfmt config names in the root agent, vendor and scratch trees, as it skips the retired configs there", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    for (const file of [
+      ".agents/skills/sample/.oxlintrc.json",
+      "vendor/sample/.oxfmtrc.json",
+      "tmp/oxlint.config.ts",
+    ]) {
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), "{}\n");
+    }
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
   });
 });
 
@@ -2474,9 +3104,10 @@ describe("data-boundary-check", () => {
         {
           cwd: tempRoot,
           env: isolatedGitEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
         },
       );
+
       expect(
         result.status,
         `app route import of ${moduleName} must exit 1`,
@@ -2491,10 +3122,12 @@ describe("data-boundary-check", () => {
 
   it("scans src/app API route handlers for direct Supabase imports", async () => {
     const tempRoot = await createDataBoundaryRepo();
+
     const routePath = path.join(
       tempRoot,
       "apps/demo/src/app/api/console/[...path]/route.ts",
     );
+
     await mkdir(path.dirname(routePath), { recursive: true });
     await writeFile(
       routePath,
@@ -2554,6 +3187,7 @@ describe("data-boundary-check", () => {
 
   it("fails when a package module or a test file makes a browser database client (AL-2671 N6 part 3a, fix round)", async () => {
     const tempRoot = await createDataBoundaryRepo();
+
     const browserClient = [
       '"use client";',
       "",
@@ -2561,6 +3195,7 @@ describe("data-boundary-check", () => {
       "",
       'export const client = createBrowserClient("url", "key");',
     ].join("\n");
+
     const testPath = "apps/donor/tests/unit/browser.test.ts";
     await mkdir(path.dirname(path.join(tempRoot, testPath)), {
       recursive: true,
@@ -2574,10 +3209,11 @@ describe("data-boundary-check", () => {
       recursive: true,
     });
     await writeFile(path.join(tempRoot, relativePath), browserClient);
+
     const result = spawnSync(
       process.execPath,
       ["scripts/verify/data-boundary-check.mjs"],
-      { cwd: tempRoot, env: isolatedGitEnv, encoding: "utf8" },
+      { cwd: tempRoot, env: isolatedGitEnv, encoding: "utf-8" },
     );
 
     expect(result.status, result.stderr).toBe(1);
@@ -2635,19 +3271,26 @@ describe("data-boundary-check", () => {
     ]) {
       const copied = await readFile(
         path.join(tempRoot, runtimeRoot, "claude-handoff/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
+
       expect(copied).toContain("pragma: allowlist secret");
-      const jsonCopy = JSON.parse(
-        await readFile(
-          path.join(
-            tempRoot,
-            runtimeRoot,
-            "claude-handoff/assets/examples.json",
+
+      const jsonCopy = z
+        .object({ input: z.string() })
+        .parse(
+          JSON.parse(
+            await readFile(
+              path.join(
+                tempRoot,
+                runtimeRoot,
+                "claude-handoff/assets/examples.json",
+              ),
+              "utf-8",
+            ),
           ),
-          "utf8",
-        ),
-      );
+        );
+
       expect(jsonCopy.input).toBe(originalJsonInput);
       expect(jsonCopy.input).not.toContain("pragma: allowlist secret");
 
@@ -2656,18 +3299,21 @@ describe("data-boundary-check", () => {
         runtimeRoot,
         "claude-handoff/assets/rest-api-template.py",
       );
-      const pythonCopy = await readFile(pythonPath, "utf8");
+
+      const pythonCopy = await readFile(pythonPath, "utf-8");
       expect(pythonCopy).toContain("# pragma: allowlist secret");
       expect(pythonCopy).not.toContain("// pragma: allowlist secret");
       execFileSync("python3", ["-m", "py_compile", pythonPath]);
 
       const tableCopy = await readFile(
         path.join(tempRoot, runtimeRoot, "claude-handoff/assets/table.md"),
-        "utf8",
+        "utf-8",
       );
+
       const tableRow = tableCopy
         .split("\n")
         .find((line) => line.includes("too short"));
+
       expect(tableRow).toContain("pragma: allowlist secret");
       expect(tableRow?.match(/\|/g)?.length).toBe(3);
     }
@@ -2752,8 +3398,9 @@ describe("data-boundary-check", () => {
     ]) {
       const copied = await readFile(
         path.join(tempRoot, runtimeRoot, "fenced-examples/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
+
       const jsFence = fencedMarkdownBlock(copied, "js");
       const tsFence = fencedMarkdownBlock(copied, "typescript");
       const bashFence = fencedMarkdownBlock(copied, "bash");
@@ -2763,6 +3410,7 @@ describe("data-boundary-check", () => {
       const markdownFence = fencedMarkdownBlock(copied, "markdown");
       const unlabeledFence = fencedMarkdownBlock(copied, "");
       const jsonFence = fencedMarkdownBlock(copied, "json");
+
       const proseLine = copied
         .split("\n")
         .find((line) => line.includes("outside fences"));
@@ -2838,10 +3486,12 @@ describe("data-boundary-check", () => {
     await copyScript(tempRoot, "scripts/refresh-upstream-skills.mjs");
 
     const demoCredentialWord = ["pass", "word"].join("");
+
     const sourceRoot = path.join(
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -2934,6 +3584,7 @@ describe("data-boundary-check", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -2953,11 +3604,13 @@ describe("data-boundary-check", () => {
 
     const refreshed = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     const proseLine = refreshed
       .split("\n")
       .find((line) => line.includes("outside fences"));
+
     expect(proseLine).toContain("<!-- pragma: allowlist secret -->");
     expect(fencedMarkdownBlock(refreshed, "js")).toContain(
       "// pragma: allowlist secret",
@@ -3059,6 +3712,7 @@ describe("data-boundary-check", () => {
       tempRoot,
       ".agents/skills/ask-matt/SKILL.md",
     );
+
     const canonicalRoot = path.join(tempRoot, "docs/ai/skills/ask-matt");
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(sourceSkillPath, askMattUpstreamBody);
@@ -3078,8 +3732,9 @@ describe("data-boundary-check", () => {
 
     const refreshed = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
+
     const placement = askMattOverlayPlacement(refreshed);
     expect(placement.heading).toBeGreaterThan(-1);
     expect(placement.overlay).toBeGreaterThan(placement.heading);
@@ -3091,7 +3746,7 @@ describe("data-boundary-check", () => {
       "1. **`/grill-with-docs`** sharpens the idea by interview.",
     );
     await expect(
-      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
+      readFile(path.join(canonicalRoot, "references/upstream.md"), "utf-8"),
     ).resolves.toBe("# Core provenance\n");
   });
 
@@ -3129,10 +3784,12 @@ describe("data-boundary-check", () => {
       tempRoot,
       ".agents/skills/ask-matt/SKILL.md",
     );
+
     const canonicalSkillPath = path.join(
       tempRoot,
       "docs/ai/skills/ask-matt/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(sourceSkillPath, misplacedSource);
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
@@ -3143,7 +3800,7 @@ describe("data-boundary-check", () => {
         "--only=mattpocock/skills",
       ]),
     ).toThrow(/main flow/);
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       askMattCanonicalSkill,
     );
   });
@@ -3156,6 +3813,7 @@ describe("data-boundary-check", () => {
       tempRoot,
       ".agents/skills/ask-matt/SKILL.md",
     );
+
     const canonicalRoot = path.join(tempRoot, "docs/ai/skills/ask-matt");
     const canonicalSkillPath = path.join(canonicalRoot, "SKILL.md");
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
@@ -3175,18 +3833,19 @@ describe("data-boundary-check", () => {
       ),
     ).toThrow(/failed without changing canonical skills/);
 
-    await expect(readFile(canonicalSkillPath, "utf8")).resolves.toBe(
+    await expect(readFile(canonicalSkillPath, "utf-8")).resolves.toBe(
       askMattCanonicalSkill,
     );
 
     const backupNames = readdirSync(path.dirname(canonicalRoot)).filter(
       (name) => name.startsWith(".ask-matt.refresh-backup-"),
     );
+
     expect(backupNames).toHaveLength(1);
     await expect(
       readFile(
         path.join(path.dirname(canonicalRoot), backupNames[0], "SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).resolves.toBe(askMattCanonicalSkill);
   });

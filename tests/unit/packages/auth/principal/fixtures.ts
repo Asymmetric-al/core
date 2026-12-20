@@ -1,3 +1,4 @@
+import { STAFF_SUBROLES } from "../../../../../packages/auth/staff-subroles";
 import type {
   ActiveAssignment,
   AssignmentReader,
@@ -7,21 +8,24 @@ import type {
 /** Fixed ids so failures read clearly. */
 export const id = (n: number) =>
   `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
 export const TA = id(0xa);
 export const TB = id(0xb);
 export const TC = id(0xc);
 export const U1 = id(0x1);
 export const U2 = id(0x2);
 
-let next = 0x100;
+let next = 0x1_00;
+
 export function row(
   tenant: string,
-  role: "donor" | "missionary" | "staff",
+  role: ActiveAssignment["membershipRole"],
   staff: string | null = null,
   user = U1,
   isTenantAdmin = false,
-): AssignmentRow {
+): AssignmentRow & { role: ActiveAssignment["membershipRole"] } {
   next += 1;
+
   return {
     id: id(next),
     user_id: user,
@@ -34,13 +38,32 @@ export function row(
 }
 
 export function asAssignment(r: AssignmentRow): ActiveAssignment {
+  const membershipRole = r.role;
+
+  if (
+    membershipRole !== "donor" &&
+    membershipRole !== "staff" &&
+    membershipRole !== "missionary"
+  ) {
+    throw new Error("Unknown fixture membership role");
+  }
+
+  const staffRole =
+    r.staff_role === null
+      ? null
+      : STAFF_SUBROLES.find((role) => role === r.staff_role);
+
+  if (staffRole === undefined) {
+    throw new Error("Unknown fixture staff role");
+  }
+
   return {
     assignmentId: r.id,
     userId: r.user_id,
     tenantId: r.tenant_id,
     revision: r.updated_at,
-    membershipRole: r.role as ActiveAssignment["membershipRole"],
-    staffRole: r.staff_role as ActiveAssignment["staffRole"],
+    membershipRole,
+    staffRole,
     isTenantAdmin: r.is_tenant_admin,
   };
 }
@@ -48,15 +71,19 @@ export function asAssignment(r: AssignmentRow): ActiveAssignment {
 /** DI reader returning `pages[i]` on call i (the last page repeats); counts calls. */
 type CountingReader = AssignmentReader & { calls: number };
 
-export function fakeReader(...pages: ReadonlyArray<unknown>[]): CountingReader {
+export function fakeReader(
+  ...pages: (readonly AssignmentRow[])[]
+): CountingReader {
   const reader: CountingReader = {
     calls: 0,
-    async listActiveAssignments() {
+    async listActiveAssignments(): Promise<readonly AssignmentRow[]> {
       const page = pages[Math.min(reader.calls, pages.length - 1)] ?? [];
       reader.calls += 1;
-      return page as AssignmentRow[];
+
+      return page;
     },
   };
+
   return reader;
 }
 
@@ -70,5 +97,6 @@ export function failingReader(
       throw error;
     },
   };
+
   return reader;
 }

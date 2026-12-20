@@ -3,8 +3,8 @@
 import {
   createDataGridSelectionColumn,
   DataGridRowPrimary,
-  type DataGridColumnDef,
 } from "@asym/ui/components/data-grid-panel";
+import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import * as React from "react";
 
@@ -38,6 +38,7 @@ function SubjectPrimary({
   onOpen: (id: string) => void;
 }) {
   const openId = React.use(OpenConversationContext);
+
   return (
     <DataGridRowPrimary
       aria-current={row.id === openId}
@@ -60,7 +61,7 @@ export function createSupportConversationColumns(
     createDataGridSelectionColumn<SupportConversation>({
       getRowLabel: (row) =>
         `${row.subject} from ${row.externalContactName ?? row.externalContactEmail}`,
-    }) as DataGridColumnDef<SupportConversation>,
+    }),
     {
       accessorKey: "subject",
       header: ({ column }) => (

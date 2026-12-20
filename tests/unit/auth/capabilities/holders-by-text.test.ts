@@ -32,6 +32,8 @@ const ADMINISTRATOR_ONLY = {
 const HELD_BY_NO_ONE = {
   "permissions.approve_widening":
     "ADR-0210 (2026-11-17): approving a widening of permissions has no holder until Phase 12",
+  "contributions.retry_crm_post":
+    "ADR-0001 and the contribution-operations spec: Twenty CRM is retired and no Twenty posting or repost is queued, so retrying CRM posting has no holder (AL-2681)",
 } as const;
 
 const MEMBER_ROWS_HOLD_EXACTLY: Record<
@@ -43,9 +45,15 @@ const MEMBER_ROWS_HOLD_EXACTLY: Record<
 };
 
 const memberRows = () =>
-  Object.entries(MEMBER_ROWS_HOLD_EXACTLY) as Array<
-    [keyof typeof MEMBER_ROWS_HOLD_EXACTLY, string[]]
-  >;
+  Object.entries(MEMBER_ROWS_HOLD_EXACTLY).map(
+    ([role, capabilities]): [Exclude<MembershipRole, "staff">, string[]] => {
+      if (role !== "donor" && role !== "missionary") {
+        throw new Error(`Unexpected member role ${role}`);
+      }
+
+      return [role, capabilities];
+    },
+  );
 
 const memberRoles = () => memberRows().map(([role]) => role);
 
@@ -95,8 +103,9 @@ describe("capability holders, derived from the accepted text rather than the bun
       it.each(memberRoles())(
         "a %s row does not hold it, with the flag set or not",
         (role) => {
-          for (const flag of [false, true])
+          for (const flag of [false, true]) {
             expect(held(role, null, flag).has(capability)).toBe(false);
+          }
         },
       );
     },
@@ -106,14 +115,17 @@ describe("capability holders, derived from the accepted text rather than the bun
     "%s has no holder (%s)",
     (capability) => {
       it("no staff row holds it, with the administrator flag set or not", () => {
-        for (const { subrole, flag } of STAFF_ROWS)
+        for (const { subrole, flag } of STAFF_ROWS) {
           expect(held("staff", subrole, flag).has(capability)).toBe(false);
+        }
       });
 
       it("no member row holds it, with the flag set or not", () => {
-        for (const role of memberRoles())
-          for (const flag of [false, true])
+        for (const role of memberRoles()) {
+          for (const flag of [false, true]) {
             expect(held(role, null, flag).has(capability)).toBe(false);
+          }
+        }
       });
     },
   );
@@ -122,8 +134,9 @@ describe("capability holders, derived from the accepted text rather than the bun
     it.each(memberRows())(
       "a %s row holds exactly %j, with the administrator flag set or not, since the flag counts only on a staff row",
       (role, capabilities) => {
-        for (const flag of [false, true])
+        for (const flag of [false, true]) {
           expect([...held(role, null, flag)].sort()).toEqual(capabilities);
+        }
       },
     );
 
@@ -133,6 +146,7 @@ describe("capability holders, derived from the accepted text rather than the bun
           ...held("staff", subrole, flag),
         ]),
       );
+
       const shared = memberRoles().flatMap((role) =>
         [false, true].flatMap((flag) =>
           [...held(role, null, flag)].filter((capability) =>
@@ -140,6 +154,7 @@ describe("capability holders, derived from the accepted text rather than the bun
           ),
         ),
       );
+
       expect(shared).toEqual([]);
     });
   });

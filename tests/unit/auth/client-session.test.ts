@@ -1,29 +1,51 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type { User } from "@supabase/supabase-js";
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
 
 const signalOf = (person: string) => `session-of-${person}`;
 
-const { clearQueryClientMock, getQueryClientMock } = vi.hoisted(() => ({
-  clearQueryClientMock: vi.fn(),
-  getQueryClientMock: vi.fn(),
-}));
+async function observeSessionCache() {
+  const { getQueryClient } = await import("@asym/database/providers");
+  const client = getQueryClient();
+  const key = ["test", "session-cache"];
 
-vi.mock("@asym/database/providers", () => ({
-  getQueryClient: getQueryClientMock,
-}));
+  client.setQueryData(key, "retained");
 
-beforeEach(() => {
+  return {
+    clear: vi.spyOn(client, "clear"),
+    read: () => client.getQueryData(key),
+    dispose() {
+      client.clear();
+    },
+  };
+}
+
+let cache: Awaited<ReturnType<typeof observeSessionCache>>;
+
+beforeEach(async () => {
   vi.resetModules();
-  clearQueryClientMock.mockReset();
-  getQueryClientMock.mockReset();
-  getQueryClientMock.mockReturnValue({ clear: clearQueryClientMock });
+  cache = await observeSessionCache();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  cache.dispose();
   vi.unstubAllGlobals();
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
 });
 
 type Deferred<T> = {
@@ -32,21 +54,31 @@ type Deferred<T> = {
 };
 
 function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((innerResolve) => {
-    resolve = innerResolve;
-  });
+  const { promise, resolve } = Promise.withResolvers<T>();
+
   return { promise, resolve };
 }
 
 async function flushPromises() {
-  for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+  for (let turn = 0; turn < 6; turn += 1) {
+    await Promise.resolve();
+  }
 }
 
 async function setSignal(userId: string | null) {
-  document.cookie = "asym-session=; max-age=0; path=/";
-  if (userId === null) return;
-  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
+
+  if (userId === null) {
+    return;
+  }
+
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(userId)}; path=/`,
+    document.URL,
+  );
 }
 
 function returnToTab() {
@@ -55,9 +87,10 @@ function returnToTab() {
 
 describe("client session auth state", () => {
   it("reads the signed-in user from Core's session route, never from the provider (D-18, AL-2671 N6 PR 1: no browser client is passed or made)", async () => {
-    const user = { id: "user-1", email: "donor@example.com" } as User;
+    const user = { id: "user-1", email: "donor@example.com" };
     const route = vi.fn(async () => Response.json({ user }));
     vi.stubGlobal("fetch", route);
+
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
 
@@ -73,6 +106,7 @@ describe("client session auth state", () => {
   it("reads a refused or unreachable session route as signed out (D-18, AL-2671 N6 PR 1: the loader takes no client)", async () => {
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     for (const answer of [
       async () => Response.json({ user: null }, { status: 503 }),
       async () => {
@@ -88,56 +122,82 @@ describe("client session auth state", () => {
   });
 
   it("publishes another person only when the route answers for them, after another tab rewrote the tab signal; the same person's re-read clears nothing (D-18, AL-2671 N6 PR 1: the tab signal and the route replace the provider's events)", async () => {
-    const firstUser = { id: "first" } as User;
-    const secondUser = { id: "second" } as User;
-    const answers: Array<() => Promise<Response>> = [
+    const firstUser = { id: "first", email: null };
+    const secondUser = { id: "second", email: null };
+
+    const answers: (() => Promise<Response>)[] = [
       async () => Response.json({ user: firstUser, profile: null }),
     ];
+
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => (answers.shift() ?? answers[0]!)()),
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
     );
     await setSignal(firstUser.id);
-    const states = vi.fn();
+    const states = vi.fn<() => void>();
+
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     const stop = subscribeToClientAuthState(states);
-    await vi.waitFor(() =>
-      expect(states).toHaveBeenLastCalledWith({
-        user: firstUser,
-        profile: null,
-        loading: false,
-      }),
-    );
 
-    returnToTab();
-    await flushPromises();
-    expect(states).toHaveBeenCalledTimes(1);
-    expect(clearQueryClientMock).not.toHaveBeenCalled();
+    try {
+      await vi.waitFor(() =>
+        expect(states).toHaveBeenLastCalledWith({
+          user: firstUser,
+          profile: null,
+          loading: false,
+        }),
+      );
 
-    const next = deferred<Response>();
-    answers.push(() => next.promise);
-    await setSignal(secondUser.id);
-    returnToTab();
-    await flushPromises();
-    expect(states).toHaveBeenCalledTimes(1);
-    next.resolve(Response.json({ user: secondUser, profile: null }));
-    await vi.waitFor(() =>
-      expect(states).toHaveBeenLastCalledWith({
-        user: secondUser,
-        profile: null,
-        loading: false,
-      }),
-    );
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
-    stop();
+      returnToTab();
+      await flushPromises();
+      expect(states).toHaveBeenCalledOnce();
+      expect(cache.clear).not.toHaveBeenCalled();
+      expect(cache.read()).toBe("retained");
+
+      const next = deferred<Response>();
+      answers.push(() => next.promise);
+      await setSignal(secondUser.id);
+      returnToTab();
+      await flushPromises();
+      expect(states).toHaveBeenCalledOnce();
+      next.resolve(Response.json({ user: secondUser, profile: null }));
+      await vi.waitFor(() =>
+        expect(states).toHaveBeenLastCalledWith({
+          user: secondUser,
+          profile: null,
+          loading: false,
+        }),
+      );
+      expect(cache.clear).toHaveBeenCalledOnce();
+      expect(cache.read()).toBeUndefined();
+    } finally {
+      stop();
+    }
   });
 
   it("loads the current user and profile through one module interface (D-18, AL-2671 N6 PR 1: from Core's session route)", async () => {
-    const user = { id: "user-1", email: "donor@example.com" } as User;
-    const profile = { id: "profile-1", user_id: "user-1", role: "donor" };
+    const user = { id: "user-1", email: "donor@example.com" };
+
+    const profile = {
+      id: "profile-1",
+      user_id: "user-1",
+      email: "donor@example.com",
+      first_name: null,
+      last_name: null,
+      display_name: null,
+      avatar_url: null,
+    };
+
     const route = vi.fn(async () => Response.json({ user, profile }));
     vi.stubGlobal("fetch", route);
+
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
 
@@ -157,10 +217,11 @@ describe("client session auth state", () => {
         Response.json({ user: null, profile: { id: "stray-profile" } }),
       ),
     );
+
     const { loadClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    expect(await loadClientAuthState()).toEqual({
+    await expect(loadClientAuthState()).resolves.toEqual({
       user: null,
       profile: null,
       loading: false,
@@ -168,24 +229,33 @@ describe("client session auth state", () => {
   });
 
   it("ignores a stale initial load after a later signed-out read (D-18, AL-2671 N6 PR 1: the later read follows the tab signal)", async () => {
-    const user = { id: "old-user" } as User;
+    const user = { id: "old-user", email: null };
     const initial = deferred<Response>();
-    const answers: Array<() => Promise<Response>> = [
+
+    const answers: (() => Promise<Response>)[] = [
       () => initial.promise,
       async () => Response.json({ user: null, profile: null }),
     ];
+
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => answers.shift()!()),
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
     );
     await setSignal(user.id);
     const states: unknown[] = [];
+
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
     const stop = subscribeToClientAuthState((state) => {
       states.push(state);
     });
+
     await setSignal(null);
     returnToTab();
     await flushPromises();
@@ -194,35 +264,63 @@ describe("client session auth state", () => {
     stop();
 
     expect(states).toEqual([{ user: null, profile: null, loading: false }]);
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
+    expect(cache.clear).toHaveBeenCalledOnce();
+    expect(cache.read()).toBeUndefined();
   });
 
   it("stops following the tab signal once unsubscribed", async () => {
     const route = vi.fn(async () =>
-      Response.json({ user: { id: "user-1" }, profile: null }),
+      Response.json({ user: { id: "user-1", email: null }, profile: null }),
     );
+
     vi.stubGlobal("fetch", route);
     await setSignal("user-1");
+
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
-    const stop = subscribeToClientAuthState(vi.fn());
-    await vi.waitFor(() => expect(route).toHaveBeenCalledTimes(1));
+
+    const stop = subscribeToClientAuthState(vi.fn<() => void>());
+    await vi.waitFor(() => expect(route).toHaveBeenCalledOnce());
     stop();
     await setSignal("user-2");
     returnToTab();
     await flushPromises();
-    expect(route).toHaveBeenCalledTimes(1);
+    expect(route).toHaveBeenCalledOnce();
   });
 });
 
 describe("client session sign-out", () => {
+  it("shows the server refusal once when the caller has no notification handler", async () => {
+    const notify = vi.fn<(message: string) => void>();
+    const redirect = vi.fn<() => void>();
+    vi.stubGlobal("alert", notify);
+
+    const { signOutClientSession } =
+      await import("../../../packages/auth/client-session");
+
+    const message = "Sign-out could not be completed.";
+
+    const result = await signOutClientSession({
+      redirect,
+      signOutOnServer: async () => ({ ok: false, message }),
+    });
+
+    expect(result).toEqual({ ok: false, redirected: false, message });
+    expect(notify).toHaveBeenCalledExactlyOnceWith(message);
+    expect(cache.clear).not.toHaveBeenCalled();
+    expect(cache.read()).toBe("retained");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it("does not redirect when server sign-out fails", async () => {
-    const notify = vi.fn();
-    const redirect = vi.fn();
+    const notify = vi.fn<() => void>();
+    const redirect = vi.fn<() => void>();
+
     const signOutOnServer = vi.fn(async () => ({
       ok: false,
       message: "Invalid sign-out request origin.",
     }));
+
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
 
@@ -243,12 +341,14 @@ describe("client session sign-out", () => {
 
   it("fails closed when server sign-out rejects unexpectedly", async () => {
     const logger = { warn: vi.fn() };
-    const notify = vi.fn();
-    const redirect = vi.fn();
+    const notify = vi.fn<() => void>();
+    const redirect = vi.fn<() => void>();
     const error = new Error("network unavailable");
+
     const signOutOnServer = vi.fn(async () => {
       throw error;
     });
+
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
 
@@ -275,15 +375,17 @@ describe("client session sign-out", () => {
   });
 
   it("redirects after server sign-out succeeds, with no browser-side provider call (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie; the browser holds nothing to clear)", async () => {
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
     const signOutOnServer = vi.fn(async () => ({ ok: true }));
+
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
 
     const result = await signOutClientSession({ redirect, signOutOnServer });
 
     expect(result).toEqual({ ok: true, redirected: true });
-    expect(clearQueryClientMock).toHaveBeenCalledOnce();
+    expect(cache.clear).toHaveBeenCalledOnce();
+    expect(cache.read()).toBeUndefined();
     expect(redirect).toHaveBeenCalledWith("/login");
   });
 });
@@ -292,26 +394,32 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
   it("discards a late answer after a second subscription has applied the live login", async () => {
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     const late = deferred<Response>();
-    const personB = { id: "user-b" };
+    const personB = { id: "user-b", email: null };
     const liveState = { user: personB, profile: null, loading: false };
+
     const read = vi
       .fn(async () => Response.json({ user: personB }))
-      .mockImplementationOnce(() => late.promise);
+      .mockReturnValueOnce(late.promise);
+
     vi.stubGlobal("fetch", read);
-    const first = vi.fn();
-    const second = vi.fn();
+    const first = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
+    const second = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
     await setSignal("user-a");
     const stopFirst = subscribeToClientAuthState(first);
     await setSignal(personB.id);
     const stopSecond = subscribeToClientAuthState(second);
+
     const checkout = {
       key: "gift-b",
       mode: "signed_in",
       owner: signalOf(personB.id),
     };
+
     const giftKey = "asym.checkout.gift-key.v3:owner-b";
     const paymentKey = "asym.checkout.gift-payment.v2";
+
     const gift = JSON.stringify({
       ...checkout,
       handedOut: true,
@@ -319,11 +427,13 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       target: "fund:1",
       at: 1,
     });
+
     const payment = JSON.stringify({
       ...checkout,
       account: "account-b",
       target: "fund:1",
     });
+
     const sharedKeys = [
       "_payloadClipboard",
       "asym-staff-activity-sent",
@@ -335,16 +445,23 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       await vi.waitFor(() => expect(second).toHaveBeenCalledWith(liveState));
       window.localStorage.setItem(giftKey, gift);
       window.sessionStorage.setItem(paymentKey, payment);
-      for (const key of sharedKeys) window.localStorage.setItem(key, "b");
 
-      late.resolve(Response.json({ user: { id: "user-a" } }));
-      await vi.waitFor(() => expect(first).toHaveBeenCalled());
+      for (const key of sharedKeys) {
+        window.localStorage.setItem(key, "b");
+      }
+
+      late.resolve(Response.json({ user: { id: "user-a", email: null } }));
+      await vi.waitFor(() => expect(first).toHaveBeenCalledWith(liveState));
 
       expect(window.localStorage.getItem(giftKey)).toBe(gift);
       expect(window.sessionStorage.getItem(paymentKey)).toBe(payment);
-      for (const key of sharedKeys)
+
+      for (const key of sharedKeys) {
         expect(window.localStorage.getItem(key)).toBe("b");
-      expect(clearQueryClientMock).not.toHaveBeenCalled();
+      }
+
+      expect(cache.clear).not.toHaveBeenCalled();
+      expect(cache.read()).toBe("retained");
       expect(first.mock.calls).toEqual([[liveState]]);
       expect(second.mock.calls).toEqual([[liveState]]);
       expect(read).toHaveBeenCalledTimes(3);
@@ -353,19 +470,26 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       stopSecond();
       window.sessionStorage.removeItem(paymentKey);
       window.localStorage.removeItem(giftKey);
-      for (const key of sharedKeys) window.localStorage.removeItem(key);
+
+      for (const key of sharedKeys) {
+        window.localStorage.removeItem(key);
+      }
     }
   });
 
   it("passes the earlier person's session as the owner, so the live person's saved state and gift key stay", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
+
     window.localStorage.clear();
     window.sessionStorage.clear();
-    const personA = { id: "user-a" } as User;
-    const personB = { id: "user-b" } as User;
+    const personA = { id: "user-a", email: null };
+    const personB = { id: "user-b", email: null };
     const answers = [personA, personB];
     vi.stubGlobal(
       "fetch",
@@ -373,6 +497,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         Response.json({ user: answers.shift() ?? null, profile: null }),
       ),
     );
+
     const giftKey = (owner: string) =>
       JSON.stringify({
         key: `gift-${owner}`,
@@ -385,13 +510,20 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       });
 
     try {
-      document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=sig-donor-a; Path=/`,
+        document.URL,
+      );
+
       const { subscribeToClientAuthState } =
         await import("../../../packages/auth/client-session");
-      const first = vi.fn();
+
+      const first = vi.fn<() => void>();
+
       const stopFirst = subscribeToClientAuthState(first, {
         includeProfile: false,
       });
+
       await vi.waitFor(() =>
         expect(first).toHaveBeenLastCalledWith({
           user: personA,
@@ -424,12 +556,17 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
           owner: "sig-donor-a",
         }),
       );
-      document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=sig-donor-b; Path=/`,
+        document.URL,
+      );
 
-      const second = vi.fn();
+      const second = vi.fn<() => void>();
+
       const stopSecond = subscribeToClientAuthState(second, {
         includeProfile: false,
       });
+
       await vi.waitFor(() =>
         expect(second).toHaveBeenLastCalledWith({
           user: personB,
@@ -439,7 +576,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       );
       stopFirst();
       stopSecond();
-      expect(clearQueryClientMock).toHaveBeenCalledOnce();
+      expect(cache.clear).toHaveBeenCalledOnce();
+      expect(cache.read()).toBeUndefined();
       expect(
         window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
       ).toBeNull();
@@ -457,7 +595,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         window.localStorage.getItem("asym.checkout.gift-key.v3:owner-b"),
       ).toBe(giftKey("sig-donor-b"));
     } finally {
-      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=; Path=/; Max-Age=0`,
+        document.URL,
+      );
       vi.unstubAllEnvs();
     }
   });

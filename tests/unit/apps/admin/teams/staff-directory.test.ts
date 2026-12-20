@@ -112,10 +112,11 @@ describe("staff-directory", () => {
         ],
       }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const rows = await loadStaffAccounts(new AbortController().signal);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(rows.map(memberRowKey)).toEqual(["mem-staff", "mem-missionary"]);
     expect(rows.map(staffRoleLabel)).toEqual(["Finance", "Missionary"]);
   });

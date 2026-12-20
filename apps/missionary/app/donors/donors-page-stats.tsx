@@ -41,30 +41,32 @@ function StatCard({
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-1">
-        {loading ? (
-          <>
-            <span className="sr-only">Loading…</span>
-            <Skeleton className="h-7 w-12 sm:h-8" />
-          </>
-        ) : (
-          <p className="text-xl font-semibold tracking-tight tabular-nums text-foreground sm:text-2xl">
-            {value}
-          </p>
-        )}
-        <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
-          {(loading || reservedDetail !== detail) && (
-            <span
-              aria-hidden="true"
-              className={styles.reservedDetail}
-              data-reserved-detail={reservedDetail}
-            />
-          )}
+      <CardContent>
+        <div className="@container/stat flex flex-col gap-1">
           {loading ? (
-            <Skeleton className="h-5 w-28 max-w-full" />
+            <>
+              <span className="sr-only">Loading…</span>
+              <Skeleton className="h-7 w-12 sm:h-8" />
+            </>
           ) : (
-            <p>{detail}</p>
+            <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-lg sm:text-2xl">
+              {value}
+            </p>
           )}
+          <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
+            {(loading || reservedDetail !== detail) && (
+              <span
+                aria-hidden="true"
+                className={styles.reservedDetail}
+                data-reserved-detail={reservedDetail}
+              />
+            )}
+            {loading ? (
+              <Skeleton className="h-5 w-28 max-w-full" />
+            ) : (
+              <p>{detail}</p>
+            )}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -86,23 +88,30 @@ function StatCard({
       </button>
     );
   }
+
   return content;
 }
 
-export function DonorsPageStats() {
-  const view = useDonorsPageViewFields();
+export function PartnerStats({
+  view,
+}: {
+  view: ReturnType<typeof useDonorsPageViewFields>;
+}) {
   const {
     all: donorRows,
     hasMore: hasMoreDonors,
     selected: selectedDonor,
   } = view.donors;
+
   const { statusFilter, pledgeFilter, setStatusFilter, setPledgeFilter } =
     view.filters;
+
   const { applyStatFilter } = view.actions;
   const rosterLoading = view.status.isLoading;
   // Each tile is a toggle: pressing it again clears only its own filter.
   const monthlyActive = pledgeFilter === "Active";
   const attentionActive = statusFilter === "Needs Attention";
+
   const {
     activeCount,
     activePledgeCount,
@@ -110,6 +119,7 @@ export function DonorsPageStats() {
     lapsedCount,
     totalGiven,
   } = view.summary;
+
   // With more pages to load, the roster numbers describe the loaded
   // partners only.
   const loaded = hasMoreDonors ? " (loaded so far)" : "";
@@ -117,15 +127,19 @@ export function DonorsPageStats() {
   // and anonymous partners' gifts are counted.
   const portalQuery = useMissionaryPortalSnapshot();
   const support = portalQuery.data?.support;
+
   // Offline, a load with nothing cached waits for the connection: pending
   // and paused, not `isLoading`. It has not answered, so it still loads.
   const portalLoading =
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
+
   const monthlyPartners = support?.monthlyPartnerCount ?? activePledgeCount;
+
   const committedAmount = formatCurrency(
     support?.recurringMonthlyCents,
     support?.recurringCurrency,
   );
+
   return (
     // Below lg an open partner fills the page: the tiles step aside, like the
     // list does, so the partner starts at the top. "Back" brings both back.
@@ -179,4 +193,10 @@ export function DonorsPageStats() {
       />
     </div>
   );
+}
+
+export function DonorsPageStats() {
+  const view = useDonorsPageViewFields();
+
+  return <PartnerStats view={view} />;
 }

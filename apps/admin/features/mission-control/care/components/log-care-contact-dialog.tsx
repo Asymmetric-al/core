@@ -21,28 +21,54 @@ import { HeartHandshake } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
-import { useLogCareActivity } from "../hooks/use-care";
+import type { useLogCareActivity } from "../hooks/use-care";
 import {
   CONTACT_ACTIVITY_TYPES,
   logCareActivityFormSchema,
-  type LogCareActivityForm,
 } from "../member-care.schemas";
+import type { LogCareActivityForm } from "../member-care.schemas";
 import { ACTIVITY_TYPE_LABELS } from "./care-display";
 
 import type { CarePersonnel } from "../types";
 
 export function LogCareContactDialog({
   personnel,
+  log,
 }: {
   personnel: CarePersonnel;
+  log: Pick<ReturnType<typeof useLogCareActivity>, "mutateAsync" | "isPending">;
 }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<LogCareActivityForm["type"]>("Check-in");
   const [content, setContent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
-  const log = useLogCareActivity();
   const parsed = logCareActivityFormSchema.safeParse({ type, content });
+
+  const logContact = async () => {
+    if (!parsed.success || log.isPending) {
+      return;
+    }
+
+    setError(null);
+
+    try {
+      await log.mutateAsync({
+        personnelId: personnel.id,
+        ...parsed.data,
+      });
+      toast.success(
+        `${ACTIVITY_TYPE_LABELS[type]} logged for ${personnel.nameMissing ? "this member" : personnel.name}`,
+      );
+      setOpen(false);
+      setContent("");
+    } catch {
+      setError(
+        "The contact could not be logged. Your note is kept; try again.",
+      );
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button size="sm" onClick={() => setOpen(true)}>
@@ -61,25 +87,9 @@ export function LogCareContactDialog({
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            if (!parsed.success || log.isPending) return;
-            setError(null);
-            try {
-              await log.mutateAsync({
-                personnelId: personnel.id,
-                ...parsed.data,
-              });
-              toast.success(
-                `${ACTIVITY_TYPE_LABELS[type]} logged for ${personnel.nameMissing ? "this member" : personnel.name}`,
-              );
-              setOpen(false);
-              setContent("");
-            } catch {
-              setError(
-                "The contact could not be logged. Your note is kept; try again.",
-              );
-            }
+            logContact().catch(globalThis.reportError);
           }}
         >
           <div className="flex flex-col gap-1.5">
@@ -88,7 +98,11 @@ export function LogCareContactDialog({
               disabled={log.isPending}
               value={type}
               items={ACTIVITY_TYPE_LABELS}
-              onValueChange={(value) => value && setType(value)}
+              onValueChange={(value) => {
+                if (value) {
+                  setType(value);
+                }
+              }}
             >
               <SelectTrigger id={`${fieldId}-type`} aria-label="Contact type">
                 <SelectValue />

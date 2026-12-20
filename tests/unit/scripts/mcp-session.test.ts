@@ -13,10 +13,11 @@ describe("STDIO MCP discovery", () => {
         supportedVersions: ["2026-07-28"],
         capabilities: { tools: {} },
       }));
+
       await expect(
         createMcpSession({ request, transport: "stdio" }),
       ).rejects.toThrow(/malformed discovery|Unsupported MCP result/);
-      expect(request.mock.calls).toHaveLength(1);
+      expect(request).toHaveBeenCalledOnce();
     },
   );
 });
@@ -24,12 +25,15 @@ describe("STDIO MCP discovery", () => {
 describe("MCP legacy HTTP discovery", () => {
   it("negotiates after a JSON-RPC method rejection with HTTP404", async () => {
     const request = vi.fn(async (method: string) => {
-      if (method === "server/discover")
-        throw new McpRpcError(-32601, undefined, 404);
-      if (method === "initialize")
-        return { protocolVersion: "2025-11-25", capabilities: { tools: {} } };
-      return undefined;
+      if (method === "server/discover") {
+        throw new McpRpcError(-32_601, undefined, 404);
+      }
+
+      return method === "initialize"
+        ? { protocolVersion: "2025-11-25", capabilities: { tools: {} } }
+        : undefined;
     });
+
     await expect(createMcpSession({ request })).resolves.toMatchObject({
       mode: "legacy",
       protocol: "2025-11-25",
@@ -40,12 +44,14 @@ describe("MCP legacy HTTP discovery", () => {
       "notifications/initialized",
     ]);
   });
+
   it("rejects array-valued modern capabilities without downgrading", async () => {
     const request = vi.fn(async () => ({
       resultType: "complete",
       supportedVersions: ["2026-07-28"],
       capabilities: [],
     }));
+
     await expect(createMcpSession({ request })).rejects.toThrow(
       /malformed discovery/,
     );
@@ -66,6 +72,7 @@ describe("modern MCP result contracts", () => {
             }
           : result,
       );
+
       const session = await createMcpSession({ request });
       await expect(session.rpc("tools/list", {})).rejects.toThrow(
         "Unsupported MCP result type",
@@ -87,6 +94,7 @@ describe("modern MCP result contracts", () => {
           }
         : undefined,
     );
+
     const session = await createMcpSession({ request });
     await expect(
       session.rpc("notifications/cancelled", {}, true),

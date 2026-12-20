@@ -40,7 +40,9 @@ export function ForYouNotice({
 
   // Saved choices first: defaults while they load would flash a notice the
   // agent turned off.
-  if (preferences.isLoading) return null;
+  if (preferences.isLoading) {
+    return null;
+  }
 
   const alerts = computeInAppAlerts({
     conversations: conversations.data,
@@ -50,19 +52,27 @@ export function ForYouNotice({
   });
 
   const parts: string[] = [];
-  if (alerts.unreadAssigned) {
+
+  const unreadAssigned = alerts.unreadAssigned ?? 0;
+  const slaAtRisk = alerts.slaAtRisk ?? 0;
+
+  if (unreadAssigned > 0) {
     parts.push(
       `${plural(
-        alerts.unreadAssigned,
+        unreadAssigned,
         "unread conversation",
         "unread conversations",
       )} assigned to you`,
     );
   }
-  if (alerts.slaAtRisk) {
-    parts.push(`${alerts.slaAtRisk} of yours overdue or due within the hour`);
+
+  if (slaAtRisk > 0) {
+    parts.push(`${slaAtRisk} of yours overdue or due within the hour`);
   }
-  if (parts.length === 0) return null;
+
+  if (parts.length === 0) {
+    return null;
+  }
 
   return (
     <div

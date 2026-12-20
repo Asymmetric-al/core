@@ -3,11 +3,13 @@ import path from "node:path";
 
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { oracleWorkspaces } from "../../../scripts/oracles/lib/oracle-source.mjs";
 import { validateSuppressions } from "../../../tooling/eslint-config/lint.mjs";
 
 const root = process.cwd();
+
 const residualConfig = path.join(
   root,
   "tooling/quality/eslint-residual.config.mjs",
@@ -47,6 +49,7 @@ async function oracleRules(file: string, source: string, cwd = root) {
   const [result] = await linter(cwd).lintText(source, {
     filePath: path.join(root, file),
   });
+
   return [
     ...new Set(
       (result?.messages ?? [])
@@ -79,6 +82,7 @@ describe("the oracle lint preset", () => {
       "packages/api/tests/oracles/planted.oracle.ts",
       SILENCED_CAMPAIGN,
     );
+
     expect(rules).toContain("oracle/oracle-property-only");
     expect(rules).toContain("oracle/no-unit-test");
     expect(rules).toContain("oracle/no-oracle-disable");
@@ -92,15 +96,19 @@ describe("the oracle lint preset", () => {
   );
 
   it("finds no oracle-rule violation in any committed oracle file", async () => {
-    const files = oracleWorkspaces(root).flatMap((workspace) =>
-      workspace.oracleFiles.map((file) => path.join(workspace.dir, file)),
+    const files = oracleWorkspaces(root).flatMap(
+      (workspace: { dir: string; oracleFiles: string[] }) =>
+        workspace.oracleFiles.map((file) => path.join(workspace.dir, file)),
     );
+
     expect(files.length).toBeGreaterThan(0);
-    for (const file of files)
+
+    for (const file of files) {
       await expect(
-        oracleRules(file, readFileSync(path.join(root, file), "utf8")),
+        oracleRules(file, readFileSync(path.join(root, file), "utf-8")),
         file,
       ).resolves.toEqual([]);
+    }
   });
 
   it("does not lint the gap check's working copies", async () => {
@@ -124,15 +132,21 @@ describe("the bulk-suppression file", () => {
   });
 
   it("holds none today", () => {
-    const suppressions = JSON.parse(
-      readFileSync(
-        path.join(root, "tooling/eslint-config/suppressions.json"),
-        "utf8",
-      ),
-    ) as Record<string, Record<string, unknown>>;
+    const suppressions = z
+      .record(z.string(), z.record(z.string(), z.unknown()))
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(root, "tooling/eslint-config/suppressions.json"),
+            "utf-8",
+          ),
+        ),
+      );
+
     const oracleEntries = Object.values(suppressions).flatMap((rules) =>
       Object.keys(rules).filter((rule) => rule.startsWith("oracle/")),
     );
+
     expect(oracleEntries).toEqual([]);
   });
 });

@@ -3,15 +3,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCoreName } from "./core-names";
 
 interface HostReader {
-  headers: { get(name: string): string | null };
+  headers: { get: (name: string) => string | null };
   nextUrl?: { host: string };
   url?: string;
 }
 
 export function requestHost(request: HostReader): string {
   const header = request.headers.get("host")?.trim();
-  if (header) return header;
-  if (request.nextUrl?.host) return request.nextUrl.host;
+
+  if (header) {
+    return header;
+  }
+
+  if (request.nextUrl?.host) {
+    return request.nextUrl.host;
+  }
+
   try {
     return request.url ? new URL(request.url).host : "";
   } catch {
@@ -69,6 +76,7 @@ const ANONYMOUS_API_PATHS = [
   "/api/health/migrations",
   "/api/playwright-ready",
 ] as const;
+
 const GIVING_API_PATHS = ["/api/checkout/config", "/api/donate"] as const;
 const ANONYMOUS_API_PREFIXES = ["/api/media/"] as const;
 
@@ -76,15 +84,26 @@ export function isAnonymousDonorPath(
   pathname: string,
   givingOpen: boolean,
 ): boolean {
-  if (isSessionRootPath(pathname)) return false;
-  if (underRoot(pathname, "/checkout")) return givingOpen;
-  if (!underRoot(pathname, "/api")) return true;
+  if (isSessionRootPath(pathname)) {
+    return false;
+  }
+
+  if (underRoot(pathname, "/checkout")) {
+    return givingOpen;
+  }
+
+  if (!underRoot(pathname, "/api")) {
+    return true;
+  }
+
   if ((ANONYMOUS_API_PATHS as readonly string[]).includes(pathname)) {
     return true;
   }
+
   if ((GIVING_API_PATHS as readonly string[]).includes(pathname)) {
     return givingOpen;
   }
+
   return ANONYMOUS_API_PREFIXES.some(
     (prefix) => pathname.startsWith(prefix) && pathname.length > prefix.length,
   );
@@ -98,12 +117,16 @@ export function isSessionCookie(name: string): boolean {
 }
 
 export function withoutSessionCookies(cookie: string | null): string | null {
-  if (!cookie) return null;
+  if (!cookie) {
+    return null;
+  }
+
   const kept = cookie
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
     .filter((part) => !isSessionCookie(part.split("=")[0] ?? ""));
+
   return kept.length > 0 ? kept.join("; ") : null;
 }
 
@@ -111,21 +134,38 @@ export function anonymousRequest(request: NextRequest): NextRequest {
   const cookie = request.headers.get("cookie");
   const kept = withoutSessionCookies(cookie);
   const bearer = request.headers.has("authorization");
-  if (kept === cookie && !bearer) return request;
+
+  if (kept === cookie && !bearer) {
+    return request;
+  }
+
   const headers = new Headers(request.headers);
-  if (kept === null) headers.delete("cookie");
-  else headers.set("cookie", kept);
+
+  if (kept === null) {
+    headers.delete("cookie");
+  } else {
+    headers.set("cookie", kept);
+  }
+
   headers.delete("authorization");
+
   const hasBody =
     request.method !== "GET" &&
     request.method !== "HEAD" &&
     request.body !== null;
-  return new NextRequest(request.url, {
+
+  const init: ConstructorParameters<typeof NextRequest>[1] = {
     method: request.method,
     headers,
     nextConfig: { basePath: request.nextUrl.basePath },
-    ...(hasBody ? { body: request.body, duplex: "half" as const } : {}),
-  });
+  };
+
+  if (hasBody) {
+    init.body = request.body;
+    init.duplex = "half";
+  }
+
+  return new NextRequest(request.url, init);
 }
 
 export function isCoreFrontOrigin(

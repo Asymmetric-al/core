@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
+
 const mode =
   process.env.EMAIL_STUDIO_UNLAYER_MODE === "zero" ? "zero" : "legacy";
+
 const searchPattern =
   "Unlayer|unlayer|react-email-editor|NEXT_PUBLIC_UNLAYER|UNLAYER_API_KEY|UnlayerDesignJSON|UnlayerExportHTML|unlayer-editor-wrapper";
 
@@ -50,9 +51,16 @@ function normalizePath(filePath) {
 
 function parseRgLine(line) {
   const first = line.indexOf(":");
-  if (first === -1) return null;
+
+  if (first === -1) {
+    return null;
+  }
+
   const second = line.indexOf(":", first + 1);
-  if (second === -1) return null;
+
+  if (second === -1) {
+    return null;
+  }
 
   return {
     path: normalizePath(line.slice(0, first)),
@@ -66,7 +74,7 @@ const result = spawnSync(
   ["-n", "--no-heading", "--color", "never", searchPattern, "."],
   {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: "pipe",
   },
 );

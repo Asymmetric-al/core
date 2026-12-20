@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260718005737_eve_model_policy_tracer.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function functionBody(name: string): string {
@@ -17,6 +17,7 @@ function functionBody(name: string): string {
 
   const end = migrationSql.indexOf("\n$$;", start);
   expect(end, `${name} should have a complete body`).toBeGreaterThan(start);
+
   return migrationSql.slice(start, end + "\n$$;".length);
 }
 
@@ -26,6 +27,7 @@ function blockedBranch(body: string): string {
 
   const end = body.indexOf("END IF;", start);
   expect(end).toBeGreaterThan(start);
+
   return body.slice(start, end + "END IF;".length);
 }
 

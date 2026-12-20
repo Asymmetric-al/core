@@ -1,8 +1,17 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   ACCEPTANCE_DIR,
@@ -11,11 +20,15 @@ import {
 } from "../../../scripts/verify/acceptance-tests.mjs";
 
 type SpawnResult = { status: number | null; error?: Error };
+
 type Report = (root: string) => string | undefined;
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 /** One Vitest JSON report file entry with the given per-test statuses. */
@@ -31,6 +44,7 @@ const report =
     const testResults = files.map(([rel, s]) => file(root, rel, s));
     const tests = testResults.flatMap((f) => f.assertionResults);
     const failed = tests.filter((t) => t.status === "failed").length;
+
     return JSON.stringify({
       numFailedTestSuites: 0,
       numTotalTests: tests.length,
@@ -56,29 +70,59 @@ function run(
   const root = mkdtempSync(path.join(os.tmpdir(), "acceptance-tests-unit-"));
   roots.push(root);
   const cli = path.join(root, "node_modules/vitest/vitest.mjs");
+
   if (withCli) {
     mkdirSync(path.dirname(cli), { recursive: true });
     writeFileSync(cli, "");
   }
-  const spawn = vi.fn((_command: string, args: string[]) => {
-    const flag = "--outputFile.json=";
-    const output = args.find((arg) => arg.startsWith(flag));
-    const text = body(root);
-    if (output && text !== undefined)
-      writeFileSync(output.slice(flag.length), text);
-    return { signal: null, ...result };
+
+  const launcher = { spawnSync };
+
+  const spawn = vi
+    .spyOn(launcher, "spawnSync")
+    .mockImplementation((_command, args) => {
+      assert.isDefined(args);
+      const flag = "--outputFile.json=";
+      const output = args.find((arg) => arg.startsWith(flag));
+      const text = body(root);
+
+      if (output && text !== undefined) {
+        writeFileSync(output.slice(flag.length), text);
+      }
+
+      return {
+        pid: 0,
+        output: [null, null, null],
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        signal: null,
+        ...result,
+      };
+    });
+
+  const log = vi.fn<(line: string) => void>();
+  const logError = vi.fn<(line: string) => void>();
+
+  const status = runAcceptanceTests({
+    spawn: launcher.spawnSync,
+    cli,
+    root,
+    log,
+    logError,
   });
-  const log = vi.fn();
-  const logError = vi.fn();
-  const status = runAcceptanceTests({ spawn, cli, root, log, logError });
+
   const out = [...log.mock.calls, ...logError.mock.calls].flat().join("\n");
+
   return { status, out, spawn, cli, root };
 }
 
 describe("acceptance-tests runner invocation", () => {
   it("runs the Vitest CLI with the JSON reporter over the acceptance suite", () => {
     vi.stubEnv("GITHUB_ACTIONS", undefined);
-    onTestFinished(() => vi.unstubAllEnvs());
+    vi.stubEnv("TENANT_GUARD_IT_ADMIN_DATABASE_URL", undefined);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const invocation = buildVitestInvocation("/r/report.json", "/x/vitest.mjs");
     expect(invocation).toEqual({
       command: process.execPath,
@@ -94,16 +138,34 @@ describe("acceptance-tests runner invocation", () => {
     });
   });
 
+  it("serializes suites when sharing the import queue on a real database", () => {
+    vi.stubEnv("TENANT_GUARD_IT_ADMIN_DATABASE_URL", "disposable");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(buildVitestInvocation("/r/report.json").args).toContain(
+      "--no-file-parallelism",
+    );
+  });
+
   it("spawns the CLI from the repository root without a shell", () => {
     const { spawn, cli, root } = run(
       { status: 0 },
       report([[ACC_PASS, ["passed"]]]),
     );
+
     expect(spawn).toHaveBeenCalledOnce();
-    const [command, args, options] = spawn.mock.calls[0]!;
+    const firstCall = spawn.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [command, args, options] = firstCall;
     expect(command).toBe(process.execPath);
+    assert.isDefined(args);
     expect(args[0]).toBe(cli);
-    expect(options).toMatchObject({ cwd: root, shell: false });
+    expect(options).toMatchObject({
+      cwd: root,
+      shell: false,
+      stdio: "inherit",
+    });
   });
 });
 
@@ -116,6 +178,7 @@ describe("acceptance-tests runner passes", () => {
         [ACC_SKIP, ["skipped", "todo"]],
       ]),
     );
+
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain(
       "acceptance-tests: 2 files, 2 passed, 2 skipped, 0 failed",
@@ -151,6 +214,7 @@ describe("acceptance-tests runner fails closed", () => {
         [OTHER, ["passed"]],
       ]),
     );
+
     expect(r.status).toBe(1);
     expect(r.out).toContain("no acceptance tests executed");
   });
@@ -195,6 +259,7 @@ describe("acceptance-tests runner fails closed", () => {
     const r = run({ status: 0 }, report([[ACC_PASS, ["passed"]]]), {
       cli: false,
     });
+
     expect(r.status).toBe(1);
     expect(r.spawn).not.toHaveBeenCalled();
     expect(r.out).toContain("Vitest CLI not found");

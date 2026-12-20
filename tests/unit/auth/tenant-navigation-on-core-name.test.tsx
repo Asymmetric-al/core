@@ -1,70 +1,58 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Component, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
+import { Component } from "react";
+import type { ReactNode } from "react";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type * as DocumentReload from "../../../packages/database/document-reload";
-import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { useRouter } from "next/navigation";
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
   push: vi.fn<ReturnType<typeof useRouter>["push"]>(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
-}));
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() =>
-  vi.fn<typeof DocumentReload.loadDocument>(),
-);
+  back: vi.fn(),
+  forward: vi.fn(),
+  bfcacheId: "tenant",
+};
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
-vi.mock("next/link", async () => {
-  const { formatUrl } = await vi.importActual<typeof FormatUrl>(
-    "next/dist/shared/lib/router/utils/format-url",
+const reloadDocument = vi.fn();
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
+
+function Navigation({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext value={nav}>
+      <PathnameContext value={nav.pathname}>{children}</PathnameContext>
+    </AppRouterContext>
   );
-  return {
-    default: ({
-      href,
-      children,
-      prefetch: _prefetch,
-      replace: _replace,
-      ...props
-    }: {
-      href: string | Parameters<typeof formatUrl>[0];
-      children: ReactNode;
-      prefetch?: boolean | null;
-      replace?: boolean;
-    }) => (
-      <a href={typeof href === "string" ? href : formatUrl(href)} {...props}>
-        {children}
-      </a>
-    ),
-  };
-});
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return { ...actual, reloadDocument, loadDocument };
-  },
-);
+}
+
+function render(element: ReactNode) {
+  return renderView(element, { wrapper: Navigation });
+}
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-000000000101";
+
 const financeA = {
   userId: USER,
   tenantId: TA,
@@ -75,7 +63,8 @@ const financeA = {
 
 async function load() {
   vi.resetModules();
-  return import("../../../packages/auth/tenant-navigation");
+
+  return await import("../../../packages/auth/tenant-navigation");
 }
 
 function navigationEntry(name: string): PerformanceNavigationTiming {
@@ -133,7 +122,10 @@ class Boundary extends Component<
   { children: ReactNode },
   { error: Error | null }
 > {
-  state = { error: null as Error | null };
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -154,18 +146,39 @@ beforeEach(() => {
   loadDocumentAt(nav.pathname);
   nav.push.mockReset();
   reloadDocument.mockReset();
-  loadDocument.mockReset();
+  assign.mockReset();
+  replace.mockReset();
+  const { href, origin, pathname, search, hash } = window.location;
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: {
+          href,
+          origin,
+          pathname,
+          search,
+          hash,
+          assign,
+          replace,
+          reload: reloadDocument,
+        },
+      },
+    }),
+  );
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
 describe("with paths on, pages on Core's name keep the organization in their address (issue 2671 carry item 10)", () => {
   it("renders a page under /<organization>~finance for that scope, never as a scope mismatch", async () => {
     const { TenantDocument } = await load();
+
     const { container } = render(
       <Boundary>
         <TenantDocument scope={financeA}>
@@ -173,6 +186,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
         </TenantDocument>
       </Boundary>,
     );
+
     expect(screen.getByText("page")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
@@ -187,12 +201,15 @@ describe("with paths on, pages on Core's name keep the organization in their add
     const mod = await load();
     nav.pathname = pathname;
     loadDocumentAt(pathname);
+
     const page = () => (
       <mod.TenantSegmentBoundary>
         <p>app</p>
       </mod.TenantSegmentBoundary>
     );
+
     const view = render(page());
+
     return (address: string) => {
       nav.pathname = address;
       view.rerender(page());
@@ -207,7 +224,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
   ])("loads a document %s", async (_label, from, to) => {
     const moveTo = await boundaryLoadedAt(from);
     moveTo(to);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("stays soft within one organization and sub-role", async () => {
@@ -219,6 +236,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
 
   it("copies a link with the organization and sub-role, and links into Web Studio name the organization and its row", async () => {
     const { TenantDocument, TenantLink, useCopiedLinkHref } = await load();
+
     function Page() {
       return (
         <>
@@ -230,6 +248,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
         </>
       );
     }
+
     render(
       <TenantDocument scope={financeA}>
         <Page />
@@ -241,10 +260,11 @@ describe("with paths on, pages on Core's name keep the organization in their add
     expect(screen.getByText("Care").getAttribute("href")).toBe(
       `/${TA}~finance/care`,
     );
-    const studio = new URL(
-      screen.getByText("Web Studio").getAttribute("href")!,
-      "https://one.asymmetric.al",
-    );
+
+    const href = screen.getByText("Web Studio").getAttribute("href");
+    assert.isNotNull(href);
+    const studio = new URL(href, "https://one.asymmetric.al");
+
     expect(studio.pathname).toBe("/web-studio");
     expect(studio.searchParams.get("organization")).toBe(TA);
     expect(studio.searchParams.get("assignment")).toBe(ROW);
@@ -308,28 +328,41 @@ describe("each branch of the document's address prefix, a link's segment and a c
   async function pushFrom(paths: boolean, loaded: string, target: string) {
     inMode(paths, loaded);
     const mod = await load();
+
     function Push() {
       const router = mod.useTenantRouter();
+
       return (
         <button type="button" onClick={() => router.push(target)}>
           go
         </button>
       );
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <Push />
       </mod.TenantSegmentBoundary>,
     );
     fireEvent.click(screen.getByRole("button", { name: "go" }));
-    const loads = loadDocument.mock.calls;
+    const loads = [...assign.mock.calls, ...replace.mock.calls];
     const soft = nav.push.mock.calls;
+
     if (loads.length === 1 && soft.length === 0) {
-      const [address, options] = loads[0]!;
-      return `load ${address}${options?.replace ? " replacing" : ""}`;
+      const load1 = loads[0];
+      assert.isDefined(load1);
+      const [address] = load1;
+
+      return `load ${address}${replace.mock.calls.length === 1 ? " replacing" : ""}`;
     }
-    if (loads.length === 0 && soft.length === 1)
-      return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+
+    if (loads.length === 0 && soft.length === 1) {
+      const soft1 = soft[0];
+      assert.isDefined(soft1);
+
+      return `soft ${soft1[0]}${soft1.length > 1 ? " with options" : ""}`;
+    }
+
     return `loads ${loads.length}, soft ${soft.length}`;
   }
 
@@ -407,7 +440,7 @@ describe("each branch of the document's address prefix, a link's segment and a c
   ])(
     "a push to %s goes as: %s",
     async (_label, paths, loaded, target, expected) => {
-      expect(await pushFrom(paths, loaded, target)).toBe(expected);
+      await expect(pushFrom(paths, loaded, target)).resolves.toBe(expected);
     },
   );
 
@@ -433,13 +466,16 @@ describe("each branch of the document's address prefix, a link's segment and a c
   ])("a copied link under %s is %s", async (_label, paths, prefix, copied) => {
     inMode(paths, "/");
     const { useCopiedLinkHref } = await load();
+
     const { DocumentScopeProvider } =
       await import("../../../packages/database/document-scope");
+
     function Copy() {
       return (
         <p data-testid="copied">{useCopiedLinkHref()("/contributions/c-1")}</p>
       );
     }
+
     render(
       <DocumentScopeProvider scope={{ ...financeA, addressPrefix: prefix }}>
         <Copy />

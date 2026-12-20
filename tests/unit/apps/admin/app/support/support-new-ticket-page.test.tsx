@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("support new ticket page", () => {
@@ -27,6 +27,7 @@ describe("support new ticket page", () => {
         ),
       );
     }
+
     expect(source).toContain("Create ticket");
   });
 });

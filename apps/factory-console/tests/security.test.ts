@@ -10,11 +10,13 @@ const environment = {
   ARCHON_CODEBASE_ID: "core-project",
   ARCHON_STORE_ID: "fixture-store",
 };
+
 const credentials = `Basic ${Buffer.from(`owner:${environment.CONSOLE_PASSWORD}`).toString("base64")}`;
 
 describe("owner boundary", () => {
   it("accepts Next loopback normalization only with an exact original Host", () => {
     const config = configuration(environment);
+
     const request = (host: string, url = "http://localhost:3092") =>
       new Request(url, {
         headers: {
@@ -23,6 +25,7 @@ describe("owner boundary", () => {
           "x-forwarded-host": "127.0.0.1:3092",
         },
       });
+
     expect(authorize(request("127.0.0.1:3092"), config)).toBeNull();
     expect(authorize(request("attacker.invalid:3092"), config)?.status).toBe(
       403,
@@ -39,12 +42,14 @@ describe("owner boundary", () => {
       )?.status,
     ).toBe(403);
   });
+
   it("fails closed without complete instance configuration", () => {
-    expect(() => configuration({})).toThrow();
+    expect(() => configuration({})).toThrow("Missing CONSOLE_ORIGIN");
     expect(() =>
       configuration({ ...environment, ARCHON_URL: "https://example.com" }),
-    ).toThrow();
+    ).toThrow("Only explicit loopback HTTP origins are supported");
   });
+
   it("authenticates every read and rejects cross-origin writes", () => {
     const config = configuration(environment);
     expect(

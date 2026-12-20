@@ -13,6 +13,7 @@ import type { CalendarGrain } from "../../../../packages/lib/hooks/use-calendar-
 
 function CalendarProbe({ grain }: { grain: CalendarGrain }) {
   const key = useCalendarNow(grain);
+
   return <output aria-label={grain}>{key ?? "unknown"}</output>;
 }
 
@@ -140,9 +141,11 @@ describe("useCalendarNow", () => {
     const documentCalls = addToDocument.mock.calls.filter(
       ([event]) => event === "visibilitychange",
     );
+
     const windowCalls = addToWindow.mock.calls.filter(
       ([event]) => event === "focus",
     );
+
     expect(documentCalls).toHaveLength(1);
     expect(windowCalls).toHaveLength(1);
     expect(
@@ -168,6 +171,7 @@ describe("useCalendarNow", () => {
     document.body.append(container);
     const recoverable = vi.fn<(error: unknown) => void>();
     let root: ReturnType<typeof hydrateRoot> | undefined;
+
     try {
       vi.setSystemTime(new Date(2027, 0, 1, 0, 30));
       await act(async () => {

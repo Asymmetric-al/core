@@ -4,8 +4,8 @@ import { buildMissionaryDonorRows } from "../../../../../packages/api/src/missio
 import {
   buildMissionaryPortalSnapshot,
   monthlyCommittedCents,
-  type MissionaryPortalPledgeRow,
 } from "../../../../../packages/api/src/missionary-portal/model";
+import type { MissionaryPortalPledgeRow } from "../../../../../packages/api/src/missionary-portal/model";
 
 const pledge = (
   currency: string | null,
@@ -35,8 +35,8 @@ const input = {
     profile_id: "profile",
     bio: null,
     mission_field: null,
-    funding_goal: 100000,
-    current_funding: 50000,
+    funding_goal: 100_000,
+    current_funding: 50_000,
     tagline: null,
     location: null,
     phone: null,
@@ -69,6 +69,7 @@ describe("missionary currency projections", () => {
       ],
       pledges: [pledge("JPY")],
     });
+
     expect(snapshot.recentGifts[0]).toMatchObject({
       amountCents: 1000,
       currency: "JPY",
@@ -111,6 +112,7 @@ describe("missionary currency projections", () => {
         },
       ],
     });
+
     expect(snapshot.recentGifts[0]?.currency).toBeNull();
   });
 
@@ -121,7 +123,7 @@ describe("missionary currency projections", () => {
         {
           id: "partner",
           ministry_assignment_id: "worker",
-          total_given: 50000,
+          total_given: 50_000,
           last_gift_amount: 1000,
           giving_preferences: { defaultAnonymousToRecipient: false },
           named_to_worker: true,
@@ -141,6 +143,7 @@ describe("missionary currency projections", () => {
         },
       ],
     });
+
     expect(donor).toMatchObject({ total_given: null, last_gift_amount: null });
     expect(donor?.recurring_donations[0]).toMatchObject({
       amount: 1234,

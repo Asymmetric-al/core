@@ -1,10 +1,13 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 function routeSource(...segments: string[]): string {
-  return readFileSync(path.resolve(__dirname, ...segments), "utf8").trim();
+  return readFileSync(
+    path.resolve(import.meta.dirname, ...segments),
+    "utf-8",
+  ).trim();
 }
 
 describe("admin app contribution operation route exports", () => {
@@ -28,13 +31,14 @@ describe("admin app contribution operation route exports", () => {
     );
   });
 
-  it("exposes correction-request decisions as POST through the API package route", () => {
+  it("removes the retired legacy correction-request decision route", () => {
     expect(
-      routeSource(
-        "../../../../../apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
+      existsSync(
+        path.resolve(
+          import.meta.dirname,
+          "../../../../../apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
+        ),
       ),
-    ).toBe(
-      'export { POST_CORRECTION_REQUEST_DECISION as POST } from "@asym/api/admin/contribution-operations/route";',
-    );
+    ).toBe(false);
   });
 });

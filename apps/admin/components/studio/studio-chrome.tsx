@@ -41,6 +41,7 @@ export function StudioTemplateBreadcrumb({
   onOpenTemplates?: () => void;
 }) {
   useStudioDirtyState(hasUnsavedChanges);
+
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       {onOpenTemplates ? (
@@ -88,8 +89,9 @@ export function StudioPreviewDeviceToggle({
       value={[value]}
       onValueChange={(groupValue) => {
         const next = groupValue[0];
-        if (next) {
-          onChange(next as StudioPreviewDevice);
+
+        if (next === "desktop" || next === "mobile") {
+          onChange(next);
         }
       }}
       disabled={disabled}

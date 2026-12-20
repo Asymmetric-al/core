@@ -11,7 +11,7 @@
 const TENANT_PREFIX =
   "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:~[a-z_]+)?";
 
-const RETIRED: ReadonlyArray<readonly [from: string, to: string]> = [
+const RETIRED: readonly (readonly [from: string, to: string])[] = [
   // Updates live at /feed.
   ["/ministry-updates", "/feed"],
   // Email Studio was retired; updates are written on the Updates page.

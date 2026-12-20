@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { useRef } from "react";
@@ -58,28 +58,28 @@ describe("CRM virtual list height", () => {
 });
 
 describe("useCrmVirtualAllowance", () => {
-  const getBoundingClientRect = Element.prototype.getBoundingClientRect;
-
   beforeEach(() => {
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
       disconnect() {}
     };
-    Element.prototype.getBoundingClientRect = function (this: Element) {
-      const rect = getBoundingClientRect.call(this);
-      if (this.getAttribute("data-testid") === "panel") {
-        return { ...rect, top: 400, height: 900 };
-      }
-      if (this.getAttribute("data-slot") === "data-grid-table-viewport") {
-        return { ...rect, top: 520, height: 700 };
-      }
-      return rect;
-    };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function measure(this: Element) {
+        if (this.getAttribute("data-testid") === "panel") {
+          return new DOMRect(0, 400, 0, 900);
+        }
+
+        if (this.getAttribute("data-slot") === "data-grid-table-viewport") {
+          return new DOMRect(0, 520, 0, 700);
+        }
+
+        return new DOMRect();
+      },
+    );
   });
 
   afterEach(() => {
-    Element.prototype.getBoundingClientRect = getBoundingClientRect;
     cleanup();
     vi.restoreAllMocks();
   });
@@ -87,6 +87,7 @@ describe("useCrmVirtualAllowance", () => {
   function Probe({ withBody = true }: { withBody?: boolean }) {
     const panelRef = useRef<HTMLDivElement | null>(null);
     const allowance = useCrmVirtualAllowance(panelRef);
+
     return (
       <div ref={panelRef} data-testid="panel">
         {withBody ? <div data-slot="data-grid-table-viewport" /> : null}

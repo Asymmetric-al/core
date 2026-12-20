@@ -23,6 +23,7 @@ const STEPS = [
   { key: "note", label: "Add private note", detail: "Callback" },
   { key: "status", label: "Change status", detail: "Open" },
 ];
+
 const LABELS = new Map(STEPS.map((step) => [step.key, step.label]));
 const DETAILS = new Map(STEPS.map((step) => [step.key, step.detail]));
 const ALLOW = [{ component: "sortable-list", actions: ["move"] }] as const;
@@ -73,7 +74,9 @@ export function App() {
                 size="sm"
                 variant="ghost"
                 disabled={index === 0}
-                onClick={() => move(key, index - 1)}
+                onClick={() => {
+                  move(key, index - 1);
+                }}
               >
                 Up
               </Button>
@@ -87,9 +90,13 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  hydrateRoot(document.getElementById("root")!, <App />, {
-    onRecoverableError: (error) => {
-      (window.__recoverableErrors ??= []).push(String(error));
-    },
-  });
+  const root = document.querySelector("#root");
+
+  if (root) {
+    hydrateRoot(root, <App />, {
+      onRecoverableError: (error) => {
+        (window.__recoverableErrors ??= []).push(String(error));
+      },
+    });
+  }
 }

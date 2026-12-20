@@ -29,70 +29,111 @@ const fundSchema = z.object({
 const listSchema = z.object({ funds: z.array(fundSchema) });
 
 export type OrganizationFund = z.infer<typeof fundSchema>;
+
 export type FundVisibility = z.infer<typeof visibilitySchema>;
+
 export type FundRestrictionClass = z.infer<typeof restrictionClassSchema>;
 
 export const UNAVAILABLE_TEXT =
   "Funds can\u2019t be loaded or changed right now. Try again.";
 
 export class FundsRequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.name = "FundsRequestError";
+    this.status = status;
   }
 }
 
-export function isNoAccessError(error: unknown): boolean {
-  return error instanceof FundsRequestError && error.status === 403;
+export function isNoAccessError(cause: unknown): boolean {
+  return cause instanceof FundsRequestError && cause.status === 403;
 }
 
-export function errorText(error: unknown): string {
-  return error instanceof FundsRequestError ? error.message : UNAVAILABLE_TEXT;
+export function errorText(cause: unknown): string {
+  return cause instanceof FundsRequestError ? cause.message : UNAVAILABLE_TEXT;
 }
 
-async function send(
+type FundsRequestBody =
+  | {
+      name: string;
+      restrictionClass: FundRestrictionClass;
+      publicVisibility: FundVisibility;
+      publicNote: string | null;
+    }
+  | {
+      name: string;
+      restrictionClass: FundRestrictionClass;
+      publicNote: string | null;
+    }
+  | { publicVisibility: FundVisibility; reason?: string }
+  | { reason: string }
+  | { fundIds: string[] };
+
+async function sendRequest(
   path: string,
   init: {
     method: "GET" | "POST" | "PUT" | "PATCH";
-    body?: unknown;
+    body?: FundsRequestBody;
     signal?: AbortSignal;
   },
-): Promise<unknown> {
-  const response = await ownApiFetch(path, {
+): Promise<Response> {
+  const headers: HeadersInit =
+    init.body === undefined
+      ? { Accept: "application/json" }
+      : { Accept: "application/json", "Content-Type": "application/json" };
+
+  return await ownApiFetch(path, {
     method: init.method,
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      ...(init.body === undefined
-        ? {}
-        : { "Content-Type": "application/json" }),
-    },
+    headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init.signal,
   });
+}
+
+async function throwRefusalError(response: Response): Promise<never> {
   const payload: unknown = await response.json().catch(() => null);
+  const refusal = z.object({ error: z.string() }).safeParse(payload);
+  throw new FundsRequestError(
+    response.status,
+    refusal.success && response.status < 500
+      ? refusal.data.error
+      : UNAVAILABLE_TEXT,
+  );
+}
+
+async function sendMutation(
+  path: string,
+  init: {
+    method: "POST" | "PUT" | "PATCH";
+    body?: FundsRequestBody;
+    signal?: AbortSignal;
+  },
+): Promise<void> {
+  const response = await sendRequest(path, init);
+
   if (!response.ok) {
-    const refusal = z.object({ error: z.string() }).safeParse(payload);
-    throw new FundsRequestError(
-      response.status,
-      refusal.success && response.status < 500
-        ? refusal.data.error
-        : UNAVAILABLE_TEXT,
-    );
+    await throwRefusalError(response);
   }
-  return payload;
 }
 
 export async function loadOrganizationFunds(
   signal?: AbortSignal,
 ): Promise<OrganizationFund[]> {
-  const parsed = listSchema.safeParse(
-    await send(BASE, { method: "GET", signal }),
-  );
-  if (!parsed.success) throw new FundsRequestError(500, UNAVAILABLE_TEXT);
+  const response = await sendRequest(BASE, { method: "GET", signal });
+
+  if (!response.ok) {
+    await throwRefusalError(response);
+  }
+
+  const parsed = listSchema.safeParse(await response.json().catch(() => null));
+
+  if (!parsed.success) {
+    throw new FundsRequestError(500, UNAVAILABLE_TEXT);
+  }
+
   return parsed.data.funds;
 }
 
@@ -102,7 +143,7 @@ export function createOrganizationFund(input: {
   publicVisibility: FundVisibility;
   publicNote: string | null;
 }) {
-  return send(BASE, { method: "POST", body: input });
+  return sendMutation(BASE, { method: "POST", body: input });
 }
 
 export function updateOrganizationFund(
@@ -113,7 +154,7 @@ export function updateOrganizationFund(
     publicNote: string | null;
   },
 ) {
-  return send(`${BASE}/${encodeURIComponent(fundId)}`, {
+  return sendMutation(`${BASE}/${encodeURIComponent(fundId)}`, {
     method: "PATCH",
     body: input,
   });
@@ -123,19 +164,22 @@ export function setOrganizationFundVisibility(
   fundId: string,
   input: { publicVisibility: FundVisibility; reason?: string },
 ) {
-  return send(`${BASE}/${encodeURIComponent(fundId)}/visibility`, {
+  return sendMutation(`${BASE}/${encodeURIComponent(fundId)}/visibility`, {
     method: "POST",
     body: input,
   });
 }
 
 export function closeOrganizationFund(fundId: string, reason: string) {
-  return send(`${BASE}/${encodeURIComponent(fundId)}/close`, {
+  return sendMutation(`${BASE}/${encodeURIComponent(fundId)}/close`, {
     method: "POST",
     body: { reason },
   });
 }
 
 export function setOrganizationFundShortcuts(fundIds: string[]) {
-  return send(`${BASE}/shortcuts`, { method: "PUT", body: { fundIds } });
+  return sendMutation(`${BASE}/shortcuts`, {
+    method: "PUT",
+    body: { fundIds },
+  });
 }

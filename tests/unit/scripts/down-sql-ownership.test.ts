@@ -20,9 +20,11 @@ afterEach(() => {
 function makeMigrationsDir(files: Record<string, string>) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "down-sql-ownership-"));
   tempDirs.push(dir);
+
   for (const [name, content] of Object.entries(files)) {
-    writeFileSync(path.join(dir, name), content, "utf8");
+    writeFileSync(path.join(dir, name), content, "utf-8");
   }
+
   return dir;
 }
 
@@ -210,6 +212,7 @@ describe("down-sql-ownership static gate", () => {
       migrationsDir: dir,
       error: () => {},
     });
+
     expect(result.ok).toBe(false);
     expect(result.violations).toEqual([
       expect.objectContaining({
@@ -245,6 +248,7 @@ describe("down-sql-ownership static gate", () => {
       migrationsDir: dir,
       error: () => {},
     });
+
     expect(result.ok).toBe(false);
     expect(result.violations).toEqual([
       expect.objectContaining({
@@ -289,10 +293,12 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       "20261025150000_recreate.sql": ROLE_OWNED_RECREATE,
       "20261026150000_later.sql": `${UNBRACKETED_DOWN_DROP}\nBEGIN;\nSELECT 1;\nCOMMIT;`,
     });
+
     const result = verifyDownSqlOwnership({
       migrationsDir: dir,
       error: () => {},
     });
+
     expect(result.violations).toEqual([
       expect.objectContaining({
         file: "20261026150000_later.sql",
@@ -308,7 +314,8 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       'tenant_guard."q""("()',
       "tenant_guard.c()",
     ];
-    const sql = "DROP FUNCTION " + names.join(", ") + ";";
+
+    const sql = `DROP FUNCTION ${names.join(", ")};`;
     expect(
       findDownOwnershipViolations(sql, { isRollbackFile: true }).map(
         (v) => v.fn,
@@ -329,6 +336,7 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
           UNBRACKETED_DOWN_DROP,
         ].join("\n"),
       });
+
       expect(
         verifyDownSqlOwnership({
           migrationsDir: dir,
@@ -352,10 +360,12 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       "20261025150000_hand_back.sql":
         "BEGIN;\nALTER FUNCTION tenant_guard.cmd(UUID) OWNER TO postgres;\nCOMMIT;",
     });
+
     const result = verifyDownSqlOwnership({
       migrationsDir: dir,
       error: () => {},
     });
+
     expect(result.violations).toEqual([
       expect.objectContaining({
         file: "20261024150000_cmd.sql",
@@ -387,10 +397,12 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
         "COMMIT;",
       ].join("\n"),
     });
+
     const result = verifyDownSqlOwnership({
       migrationsDir: dir,
       error: () => {},
     });
+
     expect(result.violations).toEqual([
       expect.objectContaining({
         file: "20261025150000_later.sql",
@@ -414,6 +426,7 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       "DROP FUNCTION tenant_guard.forward_only(uuid);",
       "COMMIT;",
     ].join("\n");
+
     expect(
       findDownOwnershipViolations(sql, {
         file: "20270199010000_blank.sql",

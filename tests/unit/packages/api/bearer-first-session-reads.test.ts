@@ -1,9 +1,10 @@
+import type { Database } from "@asym/database/types";
+import type { CookieMethodsServer } from "@supabase/ssr";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { callerFetch } from "./admin/organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
-import type * as SupabaseSsr from "@supabase/ssr";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Council on the joined release, JB13: `getAuthContext` authenticates a
@@ -17,133 +18,73 @@ import type * as SupabaseSsr from "@supabase/ssr";
  */
 
 const BEARER = "token-of-the-person-resolved";
+
 const OTHER_COOKIE = {
   name: "sb-example-auth-token",
-  value: "base64-cookie-of-another-person",
+  value: `base64-${Buffer.from(
+    JSON.stringify({
+      access_token: "other-person",
+      refresh_token: "refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    }),
+  ).toString("base64url")}`,
 };
+
 const TENANT = "00000000-0000-4000-8000-0000000000d1";
 const ROW = "00000000-0000-4000-8000-00000000d0d1";
 const USER = "00000000-0000-4000-9000-0000000000d1";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  clients: [] as Array<{
+  clients: [] as {
     headers: Record<string, string>;
-    cookies: Array<{ name: string; value: string }>;
-  }>,
+    cookies: { name: string; value: string }[];
+  }[],
 }));
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: "no service key here" }),
-}));
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-  },
-}));
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({
-    getAll: () => [OTHER_COOKIE],
-    set: () => undefined,
-  }),
-}));
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<typeof SupabaseSsr>()),
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: {
-      global?: { headers?: Record<string, string> };
-      cookies: { getAll(): Array<{ name: string; value: string }> };
-    },
-  ) => {
-    h.clients.push({
-      headers: options.global?.headers ?? {},
-      cookies: options.cookies.getAll() ?? [],
-    });
-    // Every read answers nothing; the handler's own outcome is not under test.
-    const answer = { data: null, error: null, count: 0 };
-    const query: unknown = new Proxy(() => query, {
-      get: (_target, key) =>
-        key === "then"
-          ? (resolve: (value: typeof answer) => void) => resolve(answer)
-          : query,
-      apply: () => query,
-    });
-    return {
-      from: () => query,
-      rpc: () => query,
-      auth: {
-        getUser: async () => ({ data: { user: null }, error: null }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The bearer precedence check inspects the headers and cookie callback at client construction, before a handler can skip I/O.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
+
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: CookieMethodsServer;
       },
-    };
-  },
-}));
+    ) => {
+      const headers = options.global?.headers;
 
-const RESOLVED: AuthContext = {
-  isAuthenticated: true,
-  userId: USER,
-  email: null,
-  tenantId: TENANT,
-  role: "admin",
-  profileId: "00000000-0000-4000-8000-0000000000d9",
-  memberships: [
-    {
-      tenantId: TENANT,
-      role: "staff",
-      staffRole: "development",
-      isActive: true,
-      isTenantAdmin: true,
+      const cookies = options.cookies.getAll();
+
+      if (cookies instanceof Promise) {
+        throw new TypeError("Unexpected asynchronous cookie jar");
+      }
+
+      h.clients.push({
+        headers: headers ?? {},
+        cookies: (cookies ?? []).map(({ name, value }) => ({ name, value })),
+      });
+
+      return sdk.createServerClient<Database>(url, key, options);
     },
-  ],
-  assignment: {
-    assignmentId: ROW,
-    userId: USER,
-    tenantId: TENANT,
-    revision: "1",
-    membershipRole: "staff",
-    staffRole: "development",
-    isTenantAdmin: true,
-  },
-  assignmentDenial: null,
-};
+  };
+});
 
+const requests = createAuthRequests();
 const POST_ID = "11111111-2222-4333-8444-555555555555";
-type Call = (headers: Record<string, string>) => Promise<unknown>;
 
-const handlers: Array<[string, Call]> = [
+type Call = (headers: Record<string, string>) => Promise<Response | undefined>;
+
+const handlers: [string, Call][] = [
   [
     "feed preferences",
     async (headers) => {
-      h.auth.mockResolvedValueOnce({
-        ...RESOLVED,
-        role: "donor",
-        memberships: [
-          {
-            tenantId: TENANT,
-            role: "donor",
-            staffRole: null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignment: {
-          ...RESOLVED.assignment!,
-          membershipRole: "donor",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
-      });
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences/index");
-      return GET(
+
+      return await GET(
         new Request("http://localhost/api/feed-preferences", { headers }),
       );
     },
@@ -153,7 +94,8 @@ const handlers: Array<[string, Call]> = [
     async (headers) => {
       const { GET } =
         await import("../../../../packages/api/src/posts/comments");
-      return GET(
+
+      return await GET(
         new NextRequest(`http://localhost/api/posts/${POST_ID}/comments`, {
           headers,
         }),
@@ -166,17 +108,19 @@ const handlers: Array<[string, Call]> = [
     async (headers) => {
       const { createReactionRouteHandlers } =
         await import("../../../../packages/api/src/posts/reaction-route-handlers");
-      const config = {
-        kind: "like",
-        failureMessage: "failed",
-      } as unknown as Parameters<
-        typeof createReactionRouteHandlers
-      >[0]["apply"];
+
+      const config: Parameters<typeof createReactionRouteHandlers>[0]["apply"] =
+        {
+          kind: "like",
+          failureMessage: "failed",
+        };
+
       const { POST } = createReactionRouteHandlers({
         apply: config,
         remove: config,
       });
-      return POST(
+
+      return await POST(
         new NextRequest(`http://localhost/api/posts/${POST_ID}/like`, {
           method: "POST",
           headers,
@@ -190,7 +134,8 @@ const handlers: Array<[string, Call]> = [
     async (headers) => {
       const { GET } =
         await import("../../../../packages/api/src/missionaries/metrics");
-      return GET(
+
+      return await GET(
         new NextRequest("http://localhost/api/missionaries/m-1/metrics", {
           headers,
         }),
@@ -200,17 +145,118 @@ const handlers: Array<[string, Call]> = [
   ],
 ];
 
+const transport = vi.fn<typeof fetch>();
+
+async function invoke(
+  name: string,
+  call: Call,
+  headers: Record<string, string>,
+) {
+  const token = headers.authorization ? BEARER : "other-person";
+  const role = name === "feed preferences" ? "donor" : "staff";
+
+  const userId =
+    token === BEARER ? USER : "00000000-0000-4000-9000-0000000000d2";
+
+  const dispatch = callerFetch(
+    {
+      userId,
+      email: null,
+      profileId: "00000000-0000-4000-8000-0000000000d9",
+      tenantId: TENANT,
+      assignmentId: ROW,
+      role,
+      staffRole: role === "staff" ? "development" : null,
+      isTenantAdmin: role === "staff",
+      revision: "1",
+    },
+    async (url, request) => {
+      const operation = `${request.method} ${url.pathname}`;
+
+      const expected = new Map([
+        ["feed preferences", ["POST /rest/v1/rpc/donor_own_feed_context"]],
+        ["a post's comments", ["GET /rest/v1/posts"]],
+        ["a reaction", ["POST /rest/v1/rpc/react_to_ministry_update"]],
+        [
+          "a missionary's metrics, with no service-key client",
+          [
+            "GET /rest/v1/missionaries",
+            "POST /rest/v1/rpc/staff_resolve_metrics_worker",
+          ],
+        ],
+      ]);
+
+      if (!expected.get(name)?.includes(operation)) {
+        throw new Error(`Unexpected session request ${operation}`);
+      }
+
+      return Response.json([]);
+    },
+    token,
+  );
+
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+
+    if (new URL(request.url).origin !== "https://example.supabase.co") {
+      throw new Error("Unexpected session destination");
+    }
+
+    return await dispatch(request);
+  });
+
+  const input = {
+    ...headers,
+    host: "localhost:3000",
+    "x-asym-role-class": role,
+  };
+
+  await requests.inRequest(
+    new Request("http://localhost:3000", { headers: input }),
+    async () => {
+      const response = await call(input);
+
+      if (!response) {
+        throw new Error("Missing handler response");
+      }
+
+      return response;
+    },
+  );
+}
+
 beforeEach(() => {
-  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "example-anon-key";
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubGlobal("fetch", transport);
   h.clients.length = 0;
-  h.auth.mockReset();
-  h.auth.mockResolvedValue(RESOLVED);
+});
+
+afterEach(async () => {
+  try {
+    await requests.settle();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected session transport", { cause: result.value });
+    }
+  }
 });
 
 /** The session clients the handler built to read with. */
-function sessionClients() {
+function sessionClients(count = 1) {
   expect(h.clients.length).toBeGreaterThan(0);
+
+  expect(h.clients).toHaveLength(count);
+  expect(h.clients.at(-1)?.headers).toMatchObject({
+    "x-asym-tenant": TENANT,
+    "x-asym-assignment": ROW,
+  });
+
   return h.clients;
 }
 
@@ -218,7 +264,7 @@ describe("a handler reads as the credential the request was authenticated with",
   it.each(handlers)(
     "%s: a bearer-only request reads as the bearer, with the resolved scope",
     async (_handler, call) => {
-      await call({ authorization: `Bearer ${BEARER}` });
+      await invoke(_handler, call, { authorization: `Bearer ${BEARER}` });
 
       for (const client of sessionClients()) {
         expect(client.headers.Authorization).toBe(`Bearer ${BEARER}`);
@@ -233,7 +279,7 @@ describe("a handler reads as the credential the request was authenticated with",
   it.each(handlers)(
     "%s: a bearer for one person and cookies for another read as the bearer's person, never the cookies'",
     async (_handler, call) => {
-      await call({
+      await invoke(_handler, call, {
         authorization: `Bearer ${BEARER}`,
         cookie: `${OTHER_COOKIE.name}=${OTHER_COOKIE.value}`,
       });
@@ -248,9 +294,11 @@ describe("a handler reads as the credential the request was authenticated with",
   it.each(handlers)(
     "%s: a request with cookies only still reads as its cookie session",
     async (_handler, call) => {
-      await call({ cookie: `${OTHER_COOKIE.name}=${OTHER_COOKIE.value}` });
+      await invoke(_handler, call, {
+        cookie: `${OTHER_COOKIE.name}=${OTHER_COOKIE.value}`,
+      });
 
-      for (const client of sessionClients()) {
+      for (const client of sessionClients(2)) {
         expect(client.headers.Authorization).toBeUndefined();
         expect(client.cookies).toEqual([OTHER_COOKIE]);
       }

@@ -2,17 +2,30 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   countProjectionLookups,
   dynamicSqlSites,
   evaluate,
   isScanned,
+  LEGACY_COLUMNS,
   RELEASE_12_RETIREMENT_LIST,
   scanRepository,
   scanText,
   triggerRowFindings,
 } from "../../../scripts/verify/wp5-column-references.mjs";
+
+const evaluated = z.object({
+  stale: z.array(z.looseObject({ path: z.string() })),
+  unallowed: z.array(
+    z.looseObject({
+      kind: z.string(),
+      table: z.string(),
+      line: z.number().optional(),
+    }),
+  ),
+});
 
 const kinds = (path: string, text: string) =>
   scanText(path, text).map((finding: { kind: string }) => finding.kind);
@@ -120,6 +133,7 @@ SELECT m.profile_id FROM m;`;
       "  RETURN NEW;",
       "END $$;",
     ].join("\n");
+
     const rows = (table: string) =>
       triggerRowFindings(fn, table).map(
         (finding: { kind: string; line: number }) =>
@@ -137,10 +151,12 @@ SELECT m.profile_id FROM m;`;
       'CREATE FUNCTION private.review_delete() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM OLD."profile_id"; RETURN OLD; END$$;',
       "CREATE FUNCTION private.g() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN PERFORM (NEW).role; RETURN NEW; END$$;",
     ].join("\n");
+
     const rows = (table: string) =>
       triggerRowFindings(fn, table).map(
         (finding: { line: number }) => finding.line,
       );
+
     expect(rows("donors")).toEqual([1]);
     expect(rows("profiles")).toEqual([2]);
     expect(rows("parties")).toEqual([]);
@@ -186,11 +202,16 @@ SELECT m.profile_id FROM m;`;
       notification_queue: ["id", "tenant_id", "profile_id"],
       eve_ai_settings_grants: ["id", "tenant_id", "party_id", "profile_id"],
     };
-    const found = (text: string, columns: object | null = catalog) =>
+
+    const found = (
+      text: string,
+      columns: Record<string, string[]> | null = catalog,
+    ) =>
       scanText("function.sql", text, { columns }).map(
         (finding: { kind: string; line: number; table: string }) =>
           `${finding.kind}@${finding.line} ${finding.table}`,
       );
+
     const fn = (body: string[], header = "private.f(p_user_id uuid)") =>
       [
         `CREATE OR REPLACE FUNCTION ${header}`,
@@ -210,8 +231,10 @@ SELECT m.profile_id FROM m;`;
         "  RETURN NULL;",
         "END",
       ]);
+
       expect(found(s10)).toEqual(["sql-column@8 donors"]);
       expect(found(s10, null)).toEqual(["sql-column@8 donors"]);
+
       const p8 = fn([
         "DECLARE",
         "  v_party_id UUID;",
@@ -224,6 +247,7 @@ SELECT m.profile_id FROM m;`;
         "  RETURN v_party_id;",
         "END",
       ]);
+
       expect(found(p8)).toEqual(["sql-column@14 donors"]);
       expect(found(p8, null)).toEqual(["sql-column@14 donors"]);
     });
@@ -267,6 +291,7 @@ SELECT m.profile_id FROM m;`;
     it("reports a retired column in an ON CONFLICT target of an insert into its table, with or without a catalog, and leaves the same target on a table that keeps the column alone (thread 4879256088)", () => {
       const donors =
         "INSERT INTO public.donors (id, tenant_id, name) VALUES ($1, $2, $3) ON CONFLICT (tenant_id, profile_id) DO NOTHING;";
+
       expect(found(donors)).toEqual(["sql-column@1 donors"]);
       expect(found(donors, null)).toEqual(["sql-column@1 donors"]);
       expect(
@@ -292,6 +317,7 @@ SELECT m.profile_id FROM m;`;
     it("reports UPDATE ONLY public.donors SET profile_id = NULL as plain SQL and inside a plpgsql body behind IF p_id IS NOT NULL, with or without a catalog (thread 4880663726)", () => {
       const statement =
         "UPDATE ONLY public.donors SET profile_id = NULL WHERE id = p_id;";
+
       expect(found(statement)).toEqual(["sql-write@1 donors"]);
       expect(found(statement, null)).toEqual(["sql-write@1 donors"]);
       expect(found(guarded(statement))).toEqual(["sql-write@9 donors"]);
@@ -521,6 +547,7 @@ SELECT m.profile_id FROM m;`;
           kind === "not seen"
             ? []
             : kind.split(" and ").map((each) => `${each}@${line} donors`);
+
         expect(found(statement)).toEqual(want(1));
         expect(found(statement, null)).toEqual(want(1));
         expect(found(guarded(statement))).toEqual(want(9));
@@ -550,6 +577,7 @@ SELECT m.profile_id FROM m;`;
         "UPDATE public.donors SET email = profile_id WHERE id = p_id;",
         "UPDATE public.donors SET email = (SELECT max(s.email) FROM (SELECT p.email, role = 'admin' AS staff FROM public.profiles p) s WHERE s.staff) WHERE id = p_id;",
       ].join("\n");
+
       expect(found(text)).toEqual([
         "sql-column@1 donors",
         "sql-write@2 profiles",
@@ -716,6 +744,7 @@ SELECT m.profile_id FROM m;`;
         "  RETURN NULL;",
         "END",
       ]);
+
       expect(found(body)).toEqual([
         "dynamic-sql@9 donors",
         "dynamic-sql@10 donors",
@@ -740,6 +769,7 @@ SELECT m.profile_id FROM m;`;
         "  RETURN NULL;",
         "END",
       ]);
+
       expect(found(body)).toEqual([
         "sql-column@8 donors",
         "sql-write@9 donors",
@@ -755,6 +785,7 @@ SELECT m.profile_id FROM m;`;
         "  RETURN NULL;",
         "END",
       ]);
+
       expect(found(body)).toEqual([]);
       expect(found(body, null)).toEqual([]);
     });
@@ -844,6 +875,7 @@ SELECT m.profile_id FROM m;`;
         (finding: { kind: string; line: number; table: string }) =>
           `${finding.kind}@${finding.line} ${finding.table}`,
       );
+
     const fn = (body: string[]) =>
       [
         "CREATE OR REPLACE FUNCTION private.f(p_user_id uuid)",
@@ -891,9 +923,11 @@ SELECT m.profile_id FROM m;`;
     it("answers a 16-level SELECT * chain of CTEs ending in SELECT profile_id with at most two lookups per CTE, not a number that doubles at each level, and a CTE that selects * from itself without running out of stack (thread 4879256117)", () => {
       const chain = (levels: number, innermost: string) => {
         const ctes = [`c0 AS (${innermost})`];
+
         for (let level = 1; level < levels; level += 1) {
           ctes.push(`c${level} AS (SELECT * FROM c${level - 1})`);
         }
+
         return fn([
           "BEGIN",
           `  PERFORM profile_id FROM (WITH ${ctes.join(", ")} SELECT * FROM c${levels - 1}) AS x;`,
@@ -901,10 +935,12 @@ SELECT m.profile_id FROM m;`;
           "END",
         ]);
       };
+
       const kept = chain(
         16,
         "SELECT user_id AS profile_id FROM public.account_links",
       );
+
       expect(countProjectionLookups(() => found(kept))).toBeLessThanOrEqual(
         2 * 17,
       );
@@ -1021,6 +1057,7 @@ SELECT m.profile_id FROM m;`;
           ),
         ).toEqual([]);
       }
+
       expect(
         dynamicSqlSites(
           "GRANT EXECUTE ON FUNCTION private.f() TO app; REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM app;",
@@ -1044,6 +1081,7 @@ SELECT m.profile_id FROM m;`;
           }),
         );
       }
+
       expect(dynamicSqlSites("EXECUTE E'SELECT '\n  '\\303\\251';")).toEqual([
         { constant: false, line: 1 },
       ]);
@@ -1099,16 +1137,21 @@ SELECT m.profile_id FROM m;`;
   });
 
   it("fails a retirement entry that no longer matches anything", () => {
-    const { stale, unallowed } = evaluate(
-      [],
-      [
-        {
-          path: "packages/x.ts",
-          references: [{ kind: "chain", table: "donors", text: "x", uses: [] }],
-          reason: "test",
-        },
-      ],
+    const { stale, unallowed } = evaluated.parse(
+      evaluate(
+        [],
+        [
+          {
+            path: "packages/x.ts",
+            references: [
+              { kind: "chain", table: "donors", text: "x", uses: [] },
+            ],
+            reason: "test",
+          },
+        ],
+      ),
     );
+
     expect(unallowed).toEqual([]);
     expect(stale.map((entry: { path: string }) => entry.path)).toEqual([
       "packages/x.ts",
@@ -1117,24 +1160,32 @@ SELECT m.profile_id FROM m;`;
 
   it("allows only the references a retirement entry pins: a read added to an allowed file, a pinned reference that is gone and a pinned kind with no finding each fail (review of T-A4, the additional allowed-file read)", () => {
     const file = "packages/api/src/auth/cleanup-demo-users.ts";
+
     const source = readFileSync(
       fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
+
     const entries = RELEASE_12_RETIREMENT_LIST.filter(
       (entry: { path: string }) => entry.path === file,
     );
+
     const findings = scanText(file, source);
+
     const described = (
       list: { line?: number; kind: string; table: string }[],
     ) => list.map((item) => `${item.line ?? "-"} ${item.kind} ${item.table}`);
+
     expect(evaluate(findings, entries)).toEqual({ stale: [], unallowed: [] });
 
     const added = evaluate(
       scanText(file, `db.from("profiles").select("role")\n${source}`),
       entries,
     );
-    expect(described(added.unallowed)).toEqual(["1 chain profiles"]);
+
+    expect(described(evaluated.parse(added).unallowed)).toEqual([
+      "1 chain profiles",
+    ]);
     expect(added.stale).toEqual([]);
 
     const gone = evaluate(
@@ -1143,10 +1194,12 @@ SELECT m.profile_id FROM m;`;
       ),
       entries,
     );
+
     expect(gone.unallowed).toEqual([]);
     expect(described(gone.stale)).toEqual(["- chain donors"]);
 
     const text = `client.from("donors").select("profile_id");`;
+
     const unused = evaluate(scanText("packages/x.ts", text), [
       {
         path: "packages/x.ts",
@@ -1157,6 +1210,7 @@ SELECT m.profile_id FROM m;`;
         reason: "test",
       },
     ]);
+
     expect(unused.unallowed).toEqual([]);
     expect(described(unused.stale)).toEqual([
       "- fk-hint donors_profile_id_fkey",
@@ -1165,6 +1219,7 @@ SELECT m.profile_id FROM m;`;
 
   it("fails a pinned chain that gains a legacy operation on another line, while the same chain moved or re-wrapped stays allowed (thread 4879256150)", () => {
     const file = "packages/api/src/a.ts";
+
     const source = `
         await db
           .from("missionaries")
@@ -1177,17 +1232,21 @@ SELECT m.profile_id FROM m;`;
           .eq("profile_id", auth.profileId)
           .single();
     `;
+
     const pin = () => ({
       kind: "chain",
       table: "missionaries",
       text: '.from("missionaries")',
       uses: ["eq:profile_id"],
     });
+
     const entries = [
       { path: file, references: [pin(), pin()], reason: "test" },
     ];
+
     const described = (list: { kind: string; table: string }[]) =>
       list.map((item) => `${item.kind} ${item.table}`);
+
     const anchor = '.eq("profile_id", auth.profileId)';
     expect(source.split(anchor)).toHaveLength(3);
 
@@ -1198,7 +1257,10 @@ SELECT m.profile_id FROM m;`;
       ),
       entries,
     );
-    expect(described(grown.unallowed)).toEqual(["chain missionaries"]);
+
+    expect(described(evaluated.parse(grown).unallowed)).toEqual([
+      "chain missionaries",
+    ]);
     expect(described(grown.stale)).toEqual(["chain missionaries"]);
 
     const moved = evaluate(
@@ -1208,9 +1270,11 @@ SELECT m.profile_id FROM m;`;
       ),
       entries,
     );
+
     expect(moved).toEqual({ stale: [], unallowed: [] });
 
     const seed = "supabase/x.sql";
+
     const insert = (columns: string[]) =>
       [
         "INSERT INTO public.profiles (",
@@ -1219,26 +1283,35 @@ SELECT m.profile_id FROM m;`;
         "  email",
         ") VALUES ($1, $2, $3, $4);",
       ].join("\n");
-    const pinToday = scanText(seed, insert(["role"])).map(
-      ({ kind, table, text, uses }: Record<string, unknown>) => ({
-        kind,
-        table,
-        text,
-        uses,
-      }),
-    );
+
+    const pinToday = z
+      .array(
+        z.object({
+          kind: z.string(),
+          table: z.string(),
+          text: z.string(),
+          uses: z.array(z.string()),
+        }),
+      )
+      .parse(scanText(seed, insert(["role"])));
+
     const written = evaluate(scanText(seed, insert(["role", "tenant_id"])), [
       { path: seed, reason: "test", references: pinToday },
     ]);
-    expect(described(written.unallowed)).toEqual(["sql-write profiles"]);
+
+    expect(described(evaluated.parse(written).unallowed)).toEqual([
+      "sql-write profiles",
+    ]);
   });
 
   it("finds no legacy read in scripts/cms/verify-local.mjs, which reads only the seed profile's email, and keeps no retirement entry for it (ruling of 11 Dec on T-A4)", () => {
     const file = "scripts/cms/verify-local.mjs";
+
     const source = readFileSync(
       fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
+
     expect(scanText(file, source)).toEqual([]);
     expect(
       RELEASE_12_RETIREMENT_LIST.map((entry: { path: string }) => entry.path),
@@ -1249,6 +1322,7 @@ SELECT m.profile_id FROM m;`;
     for (const entry of RELEASE_12_RETIREMENT_LIST) {
       expect(entry.reason.length).toBeGreaterThan(40);
       expect(entry.references.length).toBeGreaterThan(0);
+
       for (const reference of entry.references) {
         expect(Object.keys(reference).sort()).toEqual([
           "kind",
@@ -1256,8 +1330,13 @@ SELECT m.profile_id FROM m;`;
           "text",
           "uses",
         ]);
-        expect(reference.text.length).toBeGreaterThan(10);
-        expect(reference.uses.length).toBeGreaterThan(0);
+
+        const { text, uses } = z
+          .object({ text: z.string(), uses: z.array(z.string()) })
+          .parse(reference);
+
+        expect(text.length).toBeGreaterThan(10);
+        expect(uses.length).toBeGreaterThan(0);
       }
     }
   });
@@ -1274,25 +1353,242 @@ SELECT m.profile_id FROM m;`;
         "RETURN v.profile_id; END;",
         ...Array.from({ length: n }, (_, i) => `DECLARE v${i} int;`),
       ].join("\n");
+
     const fastest = (source: string) =>
       Math.min(
         ...[0, 1, 2].map(() => {
           const start = performance.now();
           scanText("function.sql", source);
+
           return performance.now() - start;
         }),
       );
+
     const small = fastest(text(1000));
     const large = fastest(text(4000));
     expect(large / small).toBeLessThan(8);
   }, 120_000);
 
+  describe("worker-keyed missionary_id on the five login-keyed tables (AL-2678)", () => {
+    const workerKeyedTables = [
+      "donors",
+      "posts",
+      "follows",
+      "follower_requests",
+      "missionary_tasks",
+    ] as const;
+
+    it("covers missionary_id on all five worker-keyed tables without adding ledger tables", () => {
+      const legacy = LEGACY_COLUMNS as Record<string, readonly string[]>;
+
+      for (const table of workerKeyedTables) {
+        expect(legacy[table], table).toContain("missionary_id");
+      }
+
+      expect(legacy.donations).toBeUndefined();
+      expect(legacy.donor_pledges).toBeUndefined();
+      expect(legacy.funds).toBeUndefined();
+      expect(legacy.campaigns).toBeUndefined();
+      expect(legacy.missionaries).not.toContain("missionary_id");
+    });
+
+    it("flags .from() chains naming missionary_id on all five worker-keyed tables and ignores ledger chains and nested ledger embeds", () => {
+      for (const table of workerKeyedTables) {
+        expect(
+          scanText(
+            "packages/api/src/a.ts",
+            `await client.from("${table}").select("id, missionary_id").eq("tenant_id", t);`,
+          ),
+          table,
+        ).toMatchObject([
+          { kind: "chain", table, uses: ["select:missionary_id"] },
+        ]);
+      }
+
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          `await client.from("posts").eq("missionary_id", userId);`,
+        ),
+      ).toEqual(["chain"]);
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          [
+            `await client.from("donations").eq("missionary_id", workerId);`,
+            `await client.from("donor_pledges").select("id, missionary_id").eq("missionary_id", workerId);`,
+            `await client.from("funds").select("id, missionary_id").eq("tenant_id", t);`,
+            `await client.from("campaigns").select("id, missionary_id").eq("tenant_id", t);`,
+            `await client.from("donors").select("id, donations(id, missionary_id)").eq("tenant_id", t);`,
+            `await client.from("posts").select("id, ministry_assignment_id").eq("ministry_assignment_id", workerId);`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags posts!...(missionary_id) and other worker-keyed embeds while leaving ledger embeds alone", () => {
+      expect(
+        scanText(
+          "packages/api/src/admin/comments/index.ts",
+          `await client.from("post_comments").select("id, post:posts!post_comments_same_tenant_post_fkey!inner(id, content, missionary_id, tenant_id)");`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "posts", uses: ["missionary_id"] },
+      ]);
+      expect(
+        scanText(
+          "packages/api/src/posts/select.ts",
+          `const S = "id, post:posts!post_id(id, missionary_id)";`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "posts", uses: ["missionary_id"] },
+      ]);
+      expect(
+        scanText(
+          "packages/api/src/a.ts",
+          `await client.from("post_comments").select("id, posts(id, missionary_id)");`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "posts", uses: ["missionary_id"] },
+      ]);
+      expect(
+        scanText(
+          "packages/api/src/a.ts",
+          `await client.from("donor_activities").select("id, donor:${["donors", "donor_id"].join("!")}(id, missionary_id)");`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "donors", uses: ["missionary_id"] },
+      ]);
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          [
+            `await client.from("post_comments").select("id, post:posts!post_id(id, donations(id, missionary_id))");`,
+            `await client.from("donors").select("id, donations:donations!donor_id(id, missionary_id)");`,
+            `await client.from("post_comments").select("id, post:posts!post_comments_same_tenant_post_fkey!inner(id, content, ministry_assignment_id, tenant_id)");`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags missionary_id foreign-key hints on the five tables and leaves ledger missionary_id hints alone", () => {
+      for (const table of workerKeyedTables) {
+        expect(
+          kinds(
+            "packages/api/src/a.ts",
+            `client.from("${table}").select("id, author:profiles!${table}_missionary_id_fkey(id)");`,
+          ),
+          `${table}_missionary_id_fkey`,
+        ).toEqual(["fk-hint"]);
+        expect(
+          kinds(
+            "packages/api/src/a.ts",
+            `client.from("${table}").select("id, author:profiles!missionary_id(id)");`,
+          ),
+          `${table} -> profiles!missionary_id`,
+        ).toEqual(["fk-hint"]);
+        expect(
+          kinds(
+            "packages/api/src/a.ts",
+            `client.from("profiles").select("id, rows:${table}!missionary_id(id)");`,
+          ),
+          `profiles -> ${table}!missionary_id`,
+        ).toEqual(["fk-hint"]);
+      }
+
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          [
+            `client.from("donations").select("id, missionary:missionaries!missionary_id(id)");`,
+            `client.from("donations").select("id, author:profiles!missionary_id(id)");`,
+            `client.from("donor_pledges").select("id, missionary:missionaries!donor_pledges_missionary_id_fkey(id)");`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags SQL inserts, updates and reads naming missionary_id on the five tables (including the seed follows insert) and leaves ledger SQL and live tenant_id alone", () => {
+      expect(
+        scanText(
+          "supabase/seed.sql",
+          `INSERT INTO public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) VALUES ($1, $2, $3, $4, $5);`,
+        ),
+      ).toMatchObject([
+        { kind: "sql-write", table: "follows", uses: ["missionary_id"] },
+      ]);
+
+      for (const table of workerKeyedTables) {
+        expect(
+          scanText(
+            "supabase/a.sql",
+            `INSERT INTO public.${table} (id, tenant_id, missionary_id) VALUES ($1, $2, $3);`,
+          ),
+          `insert ${table}`,
+        ).toMatchObject([
+          { kind: "sql-write", table, uses: ["missionary_id"] },
+        ]);
+        expect(
+          scanText(
+            "supabase/a.sql",
+            `SELECT t.id FROM public.${table} AS t WHERE t.missionary_id = $1;`,
+          ),
+          `select ${table}`,
+        ).toMatchObject([{ kind: "sql-column", table }]);
+      }
+
+      expect(
+        kinds(
+          "supabase/seed.sql",
+          [
+            `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, amount) VALUES ($1, $2, $3, $4, 100);`,
+            `INSERT INTO public.donor_pledges (id, tenant_id, donor_id, missionary_id, amount) VALUES ($1, $2, $3, $4, 100);`,
+            `INSERT INTO public.funds (id, tenant_id, name, missionary_id) VALUES ($1, $2, 'F', $3);`,
+            `INSERT INTO public.campaigns (id, tenant_id, title, missionary_id) VALUES ($1, $2, 'C', $3);`,
+            `INSERT INTO public.member_care_activities (id, tenant_id, missionary_id, type) VALUES ($1, $2, $3, 'check_in');`,
+            `SELECT p.id FROM public.profiles AS p WHERE EXISTS (SELECT 1 FROM public.posts AS po WHERE tenant_id = $1);`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags NEW.missionary_id in triggers on the five worker-keyed tables and not in a trigger on public.donations", () => {
+      const triggerFn = [
+        "CREATE FUNCTION private.check_worker() RETURNS trigger LANGUAGE plpgsql AS $$",
+        "BEGIN",
+        "  IF NEW.missionary_id IS DISTINCT FROM OLD.missionary_id THEN",
+        "    RETURN NEW;",
+        "  END IF;",
+        "  RETURN NEW;",
+        "END $$;",
+      ].join("\n");
+
+      for (const table of workerKeyedTables) {
+        expect(triggerRowFindings(triggerFn, table), table).toEqual([
+          { kind: "trigger-row", line: 3, table },
+          { kind: "trigger-row", line: 3, table },
+        ]);
+      }
+
+      expect(triggerRowFindings(triggerFn, "donations")).toEqual([]);
+      expect(triggerRowFindings(triggerFn, "donor_pledges")).toEqual([]);
+      expect(triggerRowFindings(triggerFn, "funds")).toEqual([]);
+    });
+  });
+
   it("leaves no live reference in the repository outside the retirement list", () => {
-    const { stale, unallowed } = evaluate(scanRepository());
+    const { stale, unallowed } = z
+      .object({
+        stale: evaluated.shape.stale,
+        unallowed: z.array(
+          z.object({ path: z.string(), line: z.number(), kind: z.string() }),
+        ),
+      })
+      .parse(evaluate(scanRepository()));
+
     expect(
       unallowed.map(
-        (finding: { path: string; line: number; kind: string }) =>
-          `${finding.path}:${finding.line} ${finding.kind}`,
+        (finding) => `${finding.path}:${finding.line} ${finding.kind}`,
       ),
     ).toEqual([]);
     expect(stale).toEqual([]);

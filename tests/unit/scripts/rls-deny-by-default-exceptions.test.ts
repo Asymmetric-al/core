@@ -8,44 +8,94 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, assert, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const LIST = "docs/security/rls-deny-by-default-exceptions.json";
 const MIGRATIONS = path.join(root, "supabase/migrations");
 
-type Entry = {
-  table: string;
-  outcome: string;
-  reason: string;
-  code_paths: string[];
-  reviewed_by: string;
-};
+const raw = readFileSync(path.join(root, LIST), "utf-8");
+const parsed: unknown = JSON.parse(raw);
 
-const raw = readFileSync(path.join(root, LIST), "utf8");
-const doc = JSON.parse(raw) as {
-  version: number;
-  ruling: string;
-  entries: Entry[];
-};
+const doc = z
+  .strictObject({
+    version: z.number(),
+    ruling: z.string(),
+    entries: z.array(
+      z.strictObject({
+        table: z.string(),
+        outcome: z.string(),
+        reason: z.string(),
+        code_paths: z.array(z.string()),
+        reviewed_by: z.string(),
+      }),
+    ),
+  })
+  .parse(parsed);
+
 const migrationSql = readdirSync(MIGRATIONS)
   .filter((f) => /^\d{14}_.+\.sql$/.test(f))
-  .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf8"))
+  .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf-8"))
   .join("\n");
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
+
 /** `path/to/file.ts:123` -> [file, line]; null when it is not a file reference. */
-const fileRef = (p: string) => {
+const fileRef = (p: string): [string, number] | null => {
   const m = /^([\w./-]+\.\w+):(\d+)$/.exec(p);
-  return m ? ([m[1]!, Number(m[2])] as const) : null;
+
+  if (!m) {
+    return null;
+  }
+
+  const [, file, line] = m;
+  assert.isDefined(file);
+
+  return [file, Number(line)];
 };
+
 const DEFINER = /^(\w+)\.(\w+) \(SECURITY DEFINER, owner postgres\)$/;
 const WP3A_ENTITY_TABLES = new Set(["giving_target_entity_locks"]);
 const WP7_4B_TABLES = new Set(["locations"]);
 const WP8B_3_P3B_2_TABLES = new Set(["email_events", "email_suppressions"]);
 const WP8B_3_P4_TABLES = new Set(["gift_receipt_files"]);
 
+const LEGACY_CORRECTION_NOTIFICATION_TABLES = new Set([
+  "contribution_approval_notification_preferences",
+  "contribution_approval_notification_settings",
+  "contribution_approval_notifications",
+  "contribution_notification_events",
+  "contribution_notification_settings",
+]);
+
+function reviewer(table: string) {
+  if (WP3A_ENTITY_TABLES.has(table)) {
+    return /^Coordinator's WP3a-1 council, 2026-11-21$/;
+  }
+
+  if (WP7_4B_TABLES.has(table)) {
+    return /^Coordinator's WP7 part 4b ruling, 2026-12-03$/;
+  }
+
+  if (WP8B_3_P3B_2_TABLES.has(table)) {
+    return /^Coordinator's WP8b part 3b-2 ruling, 2026-12-05$/;
+  }
+
+  if (WP8B_3_P4_TABLES.has(table)) {
+    return /^Coordinator's WP8b part 3 P4 ruling, 2026-12-06$/;
+  }
+
+  if (LEGACY_CORRECTION_NOTIFICATION_TABLES.has(table)) {
+    return /^Coordinator's legacy correction notification retirement ruling, 2026-12-14$/;
+  }
+
+  return /^Samson \(factory lead\), \d{4}-\d{2}-\d{2}$/;
+}
+
 describe(LIST, () => {
   it("has version 1 and the Q5 + clash 2 ruling (D-18: AL-2671 ruling-pin-tax Q2)", () => {
+    expect(JSON.stringify(doc)).toBe(JSON.stringify(parsed));
     expect(Object.keys(doc)).toEqual(["version", "ruling", "entries"]);
     expect(doc.version).toBe(1);
     expect(doc.ruling).toBe("Samson Q5 + clash 2, Oct 24, 2026");
@@ -53,7 +103,7 @@ describe(LIST, () => {
 
   it("keeps one entry per line, sorted by table and unique", () => {
     const lines = raw.split("\n").filter((l) => l.includes('"table"'));
-    expect(lines.length).toBe(doc.entries.length);
+    expect(lines).toHaveLength(doc.entries.length);
     lines.forEach((l, i) =>
       expect(JSON.parse(l.trim().replace(/,$/, ""))).toEqual(doc.entries[i]),
     );
@@ -76,17 +126,7 @@ describe(LIST, () => {
         e.outcome,
       );
       expect(e.reason.trim().length, e.table).toBeGreaterThan(20);
-      expect(e.reviewed_by, e.table).toMatch(
-        WP3A_ENTITY_TABLES.has(e.table)
-          ? /^Coordinator's WP3a-1 council, 2026-11-21$/
-          : WP7_4B_TABLES.has(e.table)
-            ? /^Coordinator's WP7 part 4b ruling, 2026-12-03$/
-            : WP8B_3_P3B_2_TABLES.has(e.table)
-              ? /^Coordinator's WP8b part 3b-2 ruling, 2026-12-05$/
-              : WP8B_3_P4_TABLES.has(e.table)
-                ? /^Coordinator's WP8b part 3 P4 ruling, 2026-12-06$/
-                : /^Samson \(factory lead\), \d{4}-\d{2}-\d{2}$/,
-      );
+      expect(e.reviewed_by, e.table).toMatch(reviewer(e.table));
       expect(e.code_paths.length, e.table).toBeGreaterThan(0);
       expect(new Set(e.code_paths).size, e.table).toBe(e.code_paths.length);
     }
@@ -102,6 +142,7 @@ describe(LIST, () => {
             "i",
           ).test(migrationSql),
       );
+
     expect(missing).toEqual([]);
   });
 
@@ -109,43 +150,60 @@ describe(LIST, () => {
   // unrelated edits to those files do not fail this test.
   it("points each service_role_needed code path at an existing file line in a file that names the table", () => {
     const bad: string[] = [];
+
     for (const e of doc.entries.filter(
       (x) => x.outcome === "service_role_needed",
-    ))
+    )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
+
         const text =
           ref && existsSync(path.join(root, ref[0])) ? read(ref[0]) : "";
+
         if (
           !ref ||
           !text.includes(`"${e.table}"`) ||
           ref[1] > text.split("\n").length
-        )
+        ) {
           bad.push(`${e.table}: ${p}`);
+        }
       }
+    }
+
     expect(bad).toEqual([]);
   });
 
   it('names a deny_by_default reach as "none", an existing script line, or a migration-defined DEFINER function', () => {
     const bad: string[] = [];
-    for (const e of doc.entries.filter((x) => x.outcome === "deny_by_default"))
+
+    for (const e of doc.entries.filter(
+      (x) => x.outcome === "deny_by_default",
+    )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
         const definer = DEFINER.exec(p);
-        const ok =
-          p === "none"
-            ? e.code_paths.length === 1
-            : ref
-              ? existsSync(path.join(root, ref[0])) &&
-                read(ref[0]).includes(e.table)
-              : definer
-                ? new RegExp(
-                    `FUNCTION\\s+${definer[1]}\\.${definer[2]}\\s*\\(`,
-                    "i",
-                  ).test(migrationSql)
-                : false;
-        if (!ok) bad.push(`${e.table}: ${p}`);
+
+        let ok = false;
+
+        if (p === "none") {
+          ok = e.code_paths.length === 1;
+        } else if (ref) {
+          ok =
+            existsSync(path.join(root, ref[0])) &&
+            read(ref[0]).includes(e.table);
+        } else if (definer) {
+          ok = new RegExp(
+            `FUNCTION\\s+${definer[1]}\\.${definer[2]}\\s*\\(`,
+            "i",
+          ).test(migrationSql);
+        }
+
+        if (!ok) {
+          bad.push(`${e.table}: ${p}`);
+        }
       }
+    }
+
     expect(bad).toEqual([]);
   });
 });

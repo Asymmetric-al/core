@@ -30,7 +30,11 @@ describe("CommandInput focus ring", () => {
     const input = container.querySelector<HTMLInputElement>(
       'input[data-slot="command-input"]',
     );
-    if (!input) throw new Error("CommandInput did not render an input");
+
+    if (!input) {
+      throw new Error("CommandInput did not render an input");
+    }
+
     expect(input.className).toMatch(/(^|\s)focus-visible:ring-0(\s|$)/);
     expect(input.className).toMatch(/(^|\s)focus-visible:ring-offset-0(\s|$)/);
   });

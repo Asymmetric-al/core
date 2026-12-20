@@ -1,4 +1,5 @@
-import type { Profile } from "@asym/database/types";
+import type { Tables } from "@asym/database/types";
+import type { User } from "@supabase/supabase-js";
 
 export interface SessionUser {
   id: string;
@@ -16,24 +17,37 @@ export const SESSION_PROFILE_FIELDS = [
 ] as const;
 
 export type SessionProfile = Pick<
-  Profile,
+  Tables<"profiles">,
   (typeof SESSION_PROFILE_FIELDS)[number]
 >;
 
-export function sessionUserOf(user: unknown): SessionUser | null {
-  if (user === null || typeof user !== "object") return null;
-  const record = user as Record<string, unknown>;
-  if (typeof record.id !== "string" || !record.id) return null;
+export function sessionUserOf(
+  user: Pick<User, "id" | "email"> | null,
+): SessionUser | null {
+  if (user === null || !user.id) {
+    return null;
+  }
+
   return {
-    id: record.id,
-    email: typeof record.email === "string" ? record.email : null,
+    id: user.id,
+    email: user.email ?? null,
   };
 }
 
-export function sessionProfileOf(row: unknown): SessionProfile | null {
-  if (row === null || typeof row !== "object") return null;
-  const record = row as Record<string, unknown>;
-  return Object.fromEntries(
-    SESSION_PROFILE_FIELDS.map((field) => [field, record[field] ?? null]),
-  ) as SessionProfile;
+export function sessionProfileOf(
+  row: SessionProfile | null,
+): SessionProfile | null {
+  if (row === null) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    email: row.email,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    display_name: row.display_name,
+    avatar_url: row.avatar_url,
+  };
 }

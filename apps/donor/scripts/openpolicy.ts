@@ -1,20 +1,21 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import {
   expandOpenPolicyConfig,
-  type OpenPolicyConfig,
-  type OutputFormat,
-  type PolicyInput,
-  type ValidationIssue,
   validateCookiePolicy,
   validatePrivacyPolicy,
   validateTermsOfService,
 } from "@openpolicy/core";
+import type {
+  OpenPolicyConfig,
+  OutputFormat,
+  PolicyInput,
+  ValidationIssue,
+} from "@openpolicy/core";
 import { compilePolicy } from "@openpolicy/renderers";
 
-import openPolicyConfig from "../openpolicy";
+import { openPolicyConfig } from "../openpolicy";
 
 /**
  * Upstream note:
@@ -24,9 +25,9 @@ import openPolicyConfig from "../openpolicy";
  * `@openpolicy/core` and `@openpolicy/renderers` packages.
  */
 
-const scriptDir = dirname(fileURLToPath(import.meta.url));
+const scriptDir = import.meta.dirname;
 
-export const DEFAULT_LEGAL_OUTPUT_DIR = resolve(
+export const DEFAULT_LEGAL_OUTPUT_DIR = path.resolve(
   scriptDir,
   "../generated/policies",
 );
@@ -77,22 +78,87 @@ const REVIEW_MARKER_PATTERNS: ReviewMarkerPattern[] = [
   },
 ];
 
+type PolicyJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly PolicyJsonValue[]
+  | { readonly [key: string]: PolicyJsonValue };
+
+type PolicyJsonObject = { readonly [key: string]: PolicyJsonValue };
+
+function isPolicyJsonValue(value: unknown): value is PolicyJsonValue {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isPolicyJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isPolicyJsonValue);
+  }
+
+  return false;
+}
+
+function isPolicyJsonArray(
+  value: PolicyJsonValue,
+): value is readonly PolicyJsonValue[] {
+  return Array.isArray(value);
+}
+
+function isPolicyJsonString(value: PolicyJsonValue): value is string {
+  return typeof value === "string";
+}
+
+function isPolicyJsonObject(value: PolicyJsonValue): value is PolicyJsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringContent(content: string | Uint8Array): content is string {
+  return typeof content === "string";
+}
+
+function isOutputFormat(value: string): value is OutputFormat {
+  return value === "markdown" || value === "html" || value === "pdf";
+}
+
 function validateInput(input: PolicyInput): ValidationIssue[] {
   switch (input.type) {
-    case "privacy":
+    case "privacy": {
       return validatePrivacyPolicy(input);
-    case "terms":
+    }
+
+    case "terms": {
       return validateTermsOfService(input);
-    case "cookie":
+    }
+
+    case "cookie": {
       return validateCookiePolicy(input);
+    }
+
+    default: {
+      const exhaustive: never = input;
+      throw new Error(`Unsupported policy input: ${String(exhaustive)}`);
+    }
   }
 }
 
 function collectPlaceholderWarnings(
-  value: unknown,
+  value: PolicyJsonValue,
   currentPath = "openPolicyConfig",
 ): PlaceholderWarning[] {
-  if (typeof value === "string") {
+  if (isPolicyJsonString(value)) {
     return REVIEW_MARKER_PATTERNS.flatMap((entry) =>
       entry.pattern.test(value)
         ? [
@@ -105,13 +171,13 @@ function collectPlaceholderWarnings(
     );
   }
 
-  if (Array.isArray(value)) {
+  if (isPolicyJsonArray(value)) {
     return value.flatMap((entry, index) =>
       collectPlaceholderWarnings(entry, `${currentPath}[${index}]`),
     );
   }
 
-  if (value && typeof value === "object") {
+  if (isPolicyJsonObject(value)) {
     return Object.entries(value).flatMap(([key, entry]) =>
       collectPlaceholderWarnings(entry, `${currentPath}.${key}`),
     );
@@ -124,6 +190,7 @@ export function validateOpenPolicyConfig(
   config: OpenPolicyConfig = openPolicyConfig,
 ): ValidationSummary {
   const inputs = expandOpenPolicyConfig(config);
+
   const issues = inputs.flatMap((input) =>
     validateInput(input).map((issue) => ({
       level: issue.level,
@@ -135,11 +202,17 @@ export function validateOpenPolicyConfig(
     .filter((issue) => issue.level === "error")
     .map((issue) => issue.message);
 
+  const serializedConfig: unknown = structuredClone(config);
+
+  const placeholderWarnings = isPolicyJsonValue(serializedConfig)
+    ? collectPlaceholderWarnings(serializedConfig)
+    : [];
+
   const warnings = [
     ...issues
       .filter((issue) => issue.level === "warning")
       .map((issue) => issue.message),
-    ...collectPlaceholderWarnings(config).map((warning) => warning.message),
+    ...placeholderWarnings.map((warning) => warning.message),
   ];
 
   return {
@@ -150,12 +223,22 @@ export function validateOpenPolicyConfig(
 
 function titleForPolicyType(type: PolicyInput["type"]): string {
   switch (type) {
-    case "privacy":
+    case "privacy": {
       return "Privacy Policy";
-    case "terms":
+    }
+
+    case "terms": {
       return "Terms of Service";
-    case "cookie":
+    }
+
+    case "cookie": {
       return "Cookie Policy";
+    }
+
+    default: {
+      const exhaustive: never = type;
+      throw new Error(`Unsupported policy type: ${String(exhaustive)}`);
+    }
   }
 }
 
@@ -243,13 +326,13 @@ function normalizeGeneratedPolicyContent(
   content: string,
   format: OutputFormat,
 ): string {
-  let normalized = content.replace(
-    /Placer County, California\.\./g,
+  let normalized = content.replaceAll(
+    "Placer County, California..",
     "Placer County, California.",
   );
 
   if (format === "markdown") {
-    normalized = normalized.replace(/\*\*([^*\r\n]+): \*\*/g, "**$1:** ");
+    normalized = normalized.replaceAll(/\*\*([^*\r\n]+): \*\*/g, "**$1:** ");
   }
 
   return normalized;
@@ -269,28 +352,28 @@ export async function generateOpenPolicyArtifacts({
     const outputs = await compilePolicy(input, { formats });
 
     for (const output of outputs) {
-      const destinationPath = resolve(outDir, output.filename);
+      const destinationPath = path.resolve(outDir, output.filename);
 
-      if (typeof output.content === "string") {
+      if (isStringContent(output.content)) {
         const normalizedContent = normalizeGeneratedPolicyContent(
           output.content,
           output.format,
         );
 
-        if (output.format === "html") {
-          await writeFile(
-            destinationPath,
-            wrapHtmlDocument(titleForPolicyType(input.type), normalizedContent),
-            "utf8",
-          );
-        } else {
-          await writeFile(destinationPath, normalizedContent, "utf8");
-        }
+        const contentToWrite =
+          output.format === "html"
+            ? wrapHtmlDocument(
+                titleForPolicyType(input.type),
+                normalizedContent,
+              )
+            : normalizedContent;
+
+        await writeFile(destinationPath, contentToWrite, "utf-8");
       } else if (output.format === "html") {
         await writeFile(
           destinationPath,
           wrapHtmlDocument(titleForPolicyType(input.type), ""),
-          "utf8",
+          "utf-8",
         );
       } else {
         await writeFile(destinationPath, output.content);
@@ -309,19 +392,30 @@ export async function generateOpenPolicyArtifacts({
 
 function readArgValue(args: string[], ...names: string[]): string | undefined {
   const index = args.findIndex((arg) => names.includes(arg));
-  return index >= 0 ? args[index + 1] : undefined;
+
+  return index === -1 ? undefined : args[index + 1];
 }
 
 function parseFormats(args: string[]): OutputFormat[] {
   const rawValue =
     readArgValue(args, "--format", "--formats") ?? "markdown,html,pdf";
-  const values = rawValue
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean) as OutputFormat[];
 
-  const validFormats = ["markdown", "html", "pdf"] as const;
-  const invalid = values.filter((value) => !validFormats.includes(value));
+  const values: OutputFormat[] = [];
+  const invalid: string[] = [];
+
+  for (const part of rawValue.split(",")) {
+    const trimmed = part.trim();
+
+    if (!trimmed) {
+      continue;
+    }
+
+    if (isOutputFormat(trimmed)) {
+      values.push(trimmed);
+    } else {
+      invalid.push(trimmed);
+    }
+  }
 
   if (invalid.length > 0) {
     throw new Error(
@@ -340,10 +434,12 @@ function printUsage(): void {
 }
 
 async function main(): Promise<void> {
-  const [, , command, ...args] = process.argv;
+  const command = process.argv[2];
+  const args = process.argv.slice(3);
 
   if (!command || command === "--help" || command === "-h") {
     printUsage();
+
     return;
   }
 
@@ -370,31 +466,36 @@ async function main(): Promise<void> {
   }
 
   if (command === "generate") {
-    const outDir = resolve(
+    const outDir = path.resolve(
       process.cwd(),
       readArgValue(args, "--out") ?? "./generated/policies",
     );
+
     const formats = parseFormats(args);
     const generated = await generateOpenPolicyArtifacts({ formats, outDir });
 
     console.log(`Generated ${generated.length} artifact(s) in ${outDir}.`);
+
     for (const artifact of generated) {
       console.log(
         `${artifact.policyType}:${artifact.format} -> ${artifact.path}`,
       );
     }
+
     return;
   }
 
   throw new Error(`Unknown legal command: ${command}`);
 }
 
-const currentFile = fileURLToPath(import.meta.url);
-const invokedFile = process.argv[1] ? resolve(process.argv[1]) : "";
+const currentFile = import.meta.filename;
+const invokedFile = process.argv[1] ? path.resolve(process.argv[1]) : "";
 
 if (currentFile === invokedFile) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error: unknown) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
-  });
+  }
 }

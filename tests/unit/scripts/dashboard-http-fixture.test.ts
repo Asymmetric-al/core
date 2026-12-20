@@ -1,11 +1,14 @@
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import type { CustomPromisify } from "node:util";
 
-import { createClient } from "@supabase/supabase-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Database } from "@asym/database/types";
+
+import { afterAll, afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   FIXTURE_SERVICE_KEY,
@@ -14,25 +17,48 @@ import {
 } from "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/server.mjs";
 import { getDashboardStats } from "../../../packages/api/src/reads/dashboard-stats";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
+const unexpectedClients = vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin-construction");
+
+  return vi.fn((): never => {
     throw new Error("getAdminClient must not be called");
-  }),
+  });
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect admin client construction even if no request follows. Only the fixture may construct its own real Supabase HTTP clients.
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
+  createClient: unexpectedClients,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+const { createClient } = await vi.importActual<
+  typeof import("@supabase/supabase-js")
+>("@supabase/supabase-js");
 
-vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
+const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
 const AS_OF = "2026-11-12T12:00:00.000Z";
+
 const GIFT_SELECT =
   "id,amount,refund_amount,currency,status,gift_date,created_at";
+
 const CORRECTION_SELECT = "id,donation_id,status,effective_values,created_at";
 const CORRECTED_GIFT_ID = "10000000-0000-4000-8000-000000000037";
-const running: Array<Awaited<ReturnType<typeof startDashboardHttpFixture>>> =
-  [];
+
+const requestLog = z.array(
+  z.looseObject({
+    method: z.string(),
+    path: z.string().nullable(),
+    status: z.number(),
+    tenantId: z.string().nullable(),
+  }),
+);
+
+const running: Awaited<ReturnType<typeof startDashboardHttpFixture>>[] = [];
+
 const fixtureDirectory = new URL(
   "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/",
   import.meta.url,
@@ -43,7 +69,7 @@ async function fixtureRequest(
   path: string,
   options: RequestInit = {},
 ) {
-  return fetch(fixture.baseUrl + path, {
+  return await fetch(fixture.baseUrl + path, {
     ...options,
     signal: AbortSignal.timeout(3000),
     headers: {
@@ -55,44 +81,43 @@ async function fixtureRequest(
 }
 
 function giftPath(offset = 0, limit = 1000): string {
-  return (
-    "/rest/v1/donations?" +
-    new URLSearchParams({
-      select: GIFT_SELECT,
-      tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-      intake_format: "neq.line_based",
-      or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
-      order: "id.asc",
-      offset: String(offset),
-      limit: String(limit),
-    })
-  );
+  return `/rest/v1/donations?${new URLSearchParams({
+    select: GIFT_SELECT,
+    tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+    intake_format: "neq.line_based",
+    or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
+    order: "id.asc",
+    offset: String(offset),
+    limit: String(limit),
+  })}`;
 }
 
 function correctionPath(offset = 0, donationId = CORRECTED_GIFT_ID): string {
-  return (
-    "/rest/v1/contribution_adjustments?" +
-    new URLSearchParams({
-      select: CORRECTION_SELECT,
-      tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-      status: "eq.applied",
-      donation_id: `in.(${donationId})`,
-      order: "created_at.asc,id.asc",
-      offset: String(offset),
-      limit: "1000",
-    })
-  );
+  return `/rest/v1/contribution_adjustments?${new URLSearchParams({
+    select: CORRECTION_SELECT,
+    tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+    status: "eq.applied",
+    donation_id: `in.(${donationId})`,
+    order: "created_at.asc,id.asc",
+    offset: String(offset),
+    limit: "1000",
+  })}`;
 }
 
 afterEach(async () => {
-  await Promise.all(running.splice(0).map((fixture) => fixture.close()));
+  await Promise.all(
+    running.splice(0).map(async (fixture) => {
+      await fixture.close();
+    }),
+  );
   vi.useRealTimers();
+  assert.strictEqual(unexpectedClients.mock.calls.length, 0);
   vi.clearAllMocks();
 });
 
 describe("round13 local dashboard HTTP fixture", () => {
   it("runs the operator helper only for a bounded lifetime and emits matching start/close proof", async () => {
-    const { stdout } = await promisify(execFile)(
+    const { stdout } = await promisify(runFile)(
       process.execPath,
       [
         fileURLToPath(new URL("run.mjs", fixtureDirectory)),
@@ -112,10 +137,23 @@ describe("round13 local dashboard HTTP fixture", () => {
         },
       },
     );
-    const [started, closed] = stdout
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
+
+    const [started, closed] = z
+      .tuple(
+        [
+          z.looseObject({
+            fixture: z.looseObject({ runId: z.string(), baseUrl: z.string() }),
+          }),
+          z.looseObject({}),
+        ],
+        z.unknown(),
+      )
+      .parse(
+        stdout
+          .trim()
+          .split("\n")
+          .map((line) => z.json().parse(JSON.parse(line))),
+      );
 
     expect(started).toMatchObject({
       event: "started",
@@ -128,7 +166,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     });
     await expect(
       fetch(started.fixture.baseUrl, { signal: AbortSignal.timeout(1000) }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/fetch failed/);
   });
 
   it("expires its listener and closes every owned connection", async () => {
@@ -136,20 +174,25 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: AS_OF,
       lifetimeMs: 30,
     });
+
     running.push(fixture);
 
     await fixture.closed;
 
-    await expect(fixtureRequest(fixture, giftPath())).rejects.toThrow();
+    await expect(fixtureRequest(fixture, giftPath())).rejects.toThrow(
+      /fetch failed/,
+    );
     await fixture.close();
   });
 
   it("loads through an explicit loopback SDK client in an env-isolated Bun process", async () => {
     const fixture = await startDashboardHttpFixture({
-      asOf: new Date().toISOString().slice(0, 7) + "-01T00:00:00.000Z",
+      asOf: `${new Date().toISOString().slice(0, 7)}-01T00:00:00.000Z`,
     });
+
     running.push(fixture);
-    const { stdout } = await promisify(execFile)(
+
+    const { stdout } = await promisify(runFile)(
       "bun",
       [
         "--no-env-file",
@@ -160,7 +203,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       ],
       {
         cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-        timeout: 15000,
+        timeout: 15_000,
         maxBuffer: 1024 * 1024,
         env: {
           PATH: process.env.PATH,
@@ -173,7 +216,16 @@ describe("round13 local dashboard HTTP fixture", () => {
         },
       },
     );
-    const probe = JSON.parse(stdout);
+
+    const rawProbe: unknown = JSON.parse(stdout);
+
+    const probe = z
+      .looseObject({
+        stats: z.looseObject({
+          givingTrend: z.looseObject({ months: z.array(z.unknown()) }),
+        }),
+      })
+      .parse(rawProbe);
 
     expect(probe).toMatchObject({
       fixtureId: "round13-loaded-giving-v1",
@@ -181,25 +233,31 @@ describe("round13 local dashboard HTTP fixture", () => {
       runId: fixture.proof.runId,
       dataSha256: fixture.proof.dataSha256,
       sessionClient: "explicit-loopback",
-      stats: { crmRecordCount: 48, revenueThisMonthCents: 25000 },
+      stats: { crmRecordCount: 48, revenueThisMonthCents: 25_000 },
     });
     expect(probe.stats.givingTrend.months).toHaveLength(13);
-    expect(fixture.requests).toHaveLength(8);
-    expect(fixture.requests.every((entry) => entry.status === 200)).toBe(true);
+    const rawRequests: readonly unknown[] = fixture.requests;
+    const requests = requestLog.parse(rawRequests);
+
+    expect(requests).toHaveLength(8);
+    expect(requests.every((entry) => entry.status === 200)).toBe(true);
     expect(
-      fixture.requests.every((entry) => entry.path?.startsWith("/rest/v1/")),
+      requests.every(
+        (entry) => entry.path !== null && entry.path.startsWith("/rest/v1/"),
+      ),
     ).toBe(true);
+
     if (process.env.CORE_QA_HTTP_PROOF === "1") {
       await writeFile(
         new URL(
           `logs/http-proof-${fixture.proof.runId}.json`,
           fixtureDirectory,
         ),
-        JSON.stringify(
-          { fixture: fixture.proof, probe, requests: fixture.requests },
+        `${JSON.stringify(
+          { fixture: fixture.proof, probe: rawProbe, requests: rawRequests },
           null,
           2,
-        ) + "\n",
+        )}\n`,
         { flag: "wx" },
       );
     }
@@ -208,6 +266,7 @@ describe("round13 local dashboard HTTP fixture", () => {
   it("returns exact HEAD counts without a body and tags HTTP results with fixture provenance", async () => {
     const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
     running.push(fixture);
+
     const response = await fixtureRequest(
       fixture,
       `/rest/v1/donors?select=id&tenant_id=eq.${FIXTURE_TENANT_ID}`,
@@ -215,7 +274,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toBe("");
+    await expect(response.text()).resolves.toBe("");
     expect(response.headers.get("content-range")).toBe("0-47/48");
     expect(response.headers.get("range-unit")).toBe("items");
     expect(response.headers.get("preference-applied")).toBe("count=exact");
@@ -238,10 +297,10 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(fixture);
     const gifts = await fixtureRequest(fixture, giftPath(36, 2));
     expect(gifts.headers.get("content-range")).toBe("36-37/*");
-    expect(await gifts.json()).toEqual([
+    await expect(gifts.json()).resolves.toEqual([
       {
         id: CORRECTED_GIFT_ID,
-        amount: 10000,
+        amount: 10_000,
         refund_amount: 1000,
         currency: "USD",
         status: "completed",
@@ -259,7 +318,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       },
     ]);
     const corrections = await fixtureRequest(fixture, correctionPath());
-    expect(await corrections.json()).toEqual([
+    await expect(corrections.json()).resolves.toEqual([
       {
         id: "20000000-0000-4000-8000-000000000001",
         donation_id: CORRECTED_GIFT_ID,
@@ -271,13 +330,13 @@ describe("round13 local dashboard HTTP fixture", () => {
     const terminal = await fixtureRequest(fixture, correctionPath(1));
     expect(terminal.status).toBe(200);
     expect(terminal.headers.get("content-range")).toBe("*/*");
-    expect(await terminal.json()).toEqual([]);
-    expect(
-      await (await fixtureRequest(fixture, giftPath(1000))).json(),
-    ).toEqual([]);
-    expect(
-      await (await fixtureRequest(fixture, giftPath(39, 1))).json(),
-    ).toMatchObject([{ amount: 5000, refund_amount: 5000 }]);
+    await expect(terminal.json()).resolves.toEqual([]);
+    await expect(
+      (await fixtureRequest(fixture, giftPath(1000))).json(),
+    ).resolves.toEqual([]);
+    await expect(
+      (await fixtureRequest(fixture, giftPath(39, 1))).json(),
+    ).resolves.toMatchObject([{ amount: 5000, refund_amount: 5000 }]);
   });
 
   it("returns unsettled candidates so applied corrections can determine membership", async () => {
@@ -287,14 +346,19 @@ describe("round13 local dashboard HTTP fixture", () => {
 
     expect(response.status).toBe(200);
     expect(
-      (await response.json()).map((row: { status: string }) => row.status),
+      z
+        .array(z.object({ status: z.string() }))
+        .parse(await response.json())
+        .map((row) => row.status),
     ).toEqual(["pending", "failed", "canceled"]);
+
     const corrections = await fixtureRequest(
       fixture,
       correctionPath(0, "10000000-0000-4000-8000-000000000041"),
     );
+
     expect(corrections.status).toBe(200);
-    expect(await corrections.json()).toEqual([]);
+    await expect(corrections.json()).resolves.toEqual([]);
   });
 
   it.each<[string, () => string, number]>([
@@ -314,12 +378,12 @@ describe("round13 local dashboard HTTP fixture", () => {
     ],
     [
       "duplicate tenant",
-      () => giftPath() + `&tenant_id=eq.${FIXTURE_TENANT_ID}`,
+      () => `${giftPath()}&tenant_id=eq.${FIXTURE_TENANT_ID}`,
       400,
     ],
     [
       "raw-status prefilter",
-      () => giftPath() + "&status=in.(completed,succeeded,success)",
+      () => `${giftPath()}&status=in.(completed,succeeded,success)`,
       400,
     ],
     [
@@ -334,7 +398,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     ],
     ["negative page", () => giftPath(-1), 400],
     ["noninteger page", () => giftPath(0, 1.5), 400],
-    ["unscoped query", () => giftPath() + "&or=(tenant_id.neq.fixture)", 400],
+    ["unscoped query", () => `${giftPath()}&or=(tenant_id.neq.fixture)`, 400],
     [
       "wildcard projection",
       () => giftPath().replace(encodeURIComponent(GIFT_SELECT), "*"),
@@ -358,7 +422,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(fixture);
     const response = await fixtureRequest(fixture, path());
     expect(response.status).toBe(expectedStatus);
-    expect(await response.json()).toMatchObject({ code: "CORE_QA_FIXTURE" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CORE_QA_FIXTURE",
+    });
   });
 
   it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
@@ -369,9 +435,9 @@ describe("round13 local dashboard HTTP fixture", () => {
       const response = await fixtureRequest(fixture, giftPath(), { method });
       expect(response.status).toBe(405);
       expect(response.headers.get("allow")).toBe("GET, HEAD");
-      expect(
-        await (await fixtureRequest(fixture, giftPath(36, 1))).json(),
-      ).toMatchObject([{ amount: 10000, refund_amount: 1000 }]);
+      await expect(
+        (await fixtureRequest(fixture, giftPath(36, 1))).json(),
+      ).resolves.toMatchObject([{ amount: 10_000, refund_amount: 1000 }]);
     },
   );
 
@@ -400,27 +466,28 @@ describe("round13 local dashboard HTTP fixture", () => {
   it("rejects a nonlocal Host while connecting only to its ephemeral loopback socket", async () => {
     const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
     running.push(fixture);
-    const status = await new Promise<number | undefined>(
-      (resolve, rejectRequest) => {
-        const outgoing = request(
-          fixture.baseUrl + giftPath(),
-          {
-            headers: {
-              host: "tenant.invalid",
-              apikey: FIXTURE_SERVICE_KEY,
-              authorization: `Bearer ${FIXTURE_SERVICE_KEY}`,
-            },
-            signal: AbortSignal.timeout(3000),
+
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const outgoing = httpRequest(
+        fixture.baseUrl + giftPath(),
+        {
+          headers: {
+            host: "tenant.invalid",
+            apikey: FIXTURE_SERVICE_KEY,
+            authorization: `Bearer ${FIXTURE_SERVICE_KEY}`,
           },
-          (response) => {
-            response.resume();
-            response.once("end", () => resolve(response.statusCode));
-          },
-        );
-        outgoing.once("error", rejectRequest);
-        outgoing.end();
-      },
-    );
+          signal: AbortSignal.timeout(3000),
+        },
+        (response) => {
+          response.resume();
+          response.once("end", () => resolve(response.statusCode));
+        },
+      );
+
+      outgoing.once("error", reject);
+      outgoing.end();
+    });
+
     expect(status).toBe(403);
   });
 
@@ -429,12 +496,15 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: AS_OF,
       maxRequests: 1,
     });
+
     running.push(fixture);
     expect((await fixtureRequest(fixture, giftPath())).status).toBe(200);
     expect((await fixtureRequest(fixture, giftPath())).status).toBe(429);
     expect(fixture.requests).toHaveLength(1);
     await Promise.all([fixture.close(), fixture.close()]);
-    await expect(fixtureRequest(fixture, giftPath())).rejects.toThrow();
+    await expect(fixtureRequest(fixture, giftPath())).rejects.toThrow(
+      /fetch failed/,
+    );
   });
 
   it.each([
@@ -444,13 +514,15 @@ describe("round13 local dashboard HTTP fixture", () => {
     { port: -1 },
     { asOf: "not-a-date" },
     { asOf: "2026-11-12T12:00:00+00:00" },
-    { lifetimeMs: 900001 },
+    { lifetimeMs: 900_001 },
     { maxRequests: 1025 },
     { scenario: "mixed-with-hidden-writes" },
   ])("rejects unsafe startup options %j before binding", async (options) => {
     await expect(
       startDashboardHttpFixture({ asOf: AS_OF, ...options }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      /fixture may bind only|canonical UTC asOf timestamp|unprivileged loopback port|lifetime and request budget|Unsupported fixture scenario/,
+    );
   });
 
   it("keeps the dataset deterministic across runs and UTC January rollover", async () => {
@@ -460,25 +532,32 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(second);
     expect(first.proof.dataSha256).toBe(second.proof.dataSha256);
     expect(first.proof.runId).not.toBe(second.proof.runId);
+
     const january = await startDashboardHttpFixture({
       asOf: "2027-01-01T00:00:00.000Z",
     });
+
     running.push(january);
-    const januaryClient = createClient(january.baseUrl, FIXTURE_SERVICE_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+
+    const januaryClient = createClient<Database>(
+      january.baseUrl,
+      FIXTURE_SERVICE_KEY,
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+      },
+    );
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
-    const stats = await getDashboardStats(
-      januaryClient as never,
-      FIXTURE_TENANT_ID,
-    );
+
+    const stats = await getDashboardStats(januaryClient, FIXTURE_TENANT_ID);
+
     expect(stats.givingTrend.months[0]?.month).toBe("2026-01");
     expect(stats.givingTrend.months.at(-1)).toEqual({
       month: "2027-01",
       soFar: true,
       giftCount: 4,
-      netCents: 25000,
+      netCents: 25_000,
     });
   });
 
@@ -491,7 +570,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ code: "CORE_QA_FIXTURE" });
+    await expect(response.json()).resolves.toMatchObject({
+      code: "CORE_QA_FIXTURE",
+    });
   });
 
   it("fails the whole read when the explicitly selected correction outage returns HTTP 503", async () => {
@@ -499,23 +580,32 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: AS_OF,
       scenario: "adjustments-unavailable",
     });
+
     running.push(fixture);
-    const client = createClient(fixture.baseUrl, FIXTURE_SERVICE_KEY, {
-      db: { retry: false, timeout: 3000 },
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+
+    const client = createClient<Database>(
+      fixture.baseUrl,
+      FIXTURE_SERVICE_KEY,
+      {
+        db: { retry: false, timeout: 3000 },
+        auth: { autoRefreshToken: false, persistSession: false },
+      },
+    );
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(AS_OF));
 
-    await expect(
-      getDashboardStats(client as never, FIXTURE_TENANT_ID),
-    ).rejects.toThrow("Synthetic dashboard corrections unavailable.");
+    await expect(getDashboardStats(client, FIXTURE_TENANT_ID)).rejects.toThrow(
+      "Synthetic dashboard corrections unavailable.",
+    );
     expect(
-      fixture.requests.some(
-        (request) =>
-          request.path === "/rest/v1/contribution_adjustments" &&
-          request.status === 503,
-      ),
+      requestLog
+        .parse(fixture.requests)
+        .some(
+          (request) =>
+            request.path === "/rest/v1/contribution_adjustments" &&
+            request.status === 503,
+        ),
     ).toBe(true);
     expect(fixture.proof.scenario).toBe("adjustments-unavailable");
   });
@@ -523,14 +613,20 @@ describe("round13 local dashboard HTTP fixture", () => {
   it("loads the unchanged dashboard read through real Supabase HTTP requests", async () => {
     const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
     running.push(fixture);
-    const client = createClient(fixture.baseUrl, FIXTURE_SERVICE_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
+
+    const client = createClient<Database>(
+      fixture.baseUrl,
+      FIXTURE_SERVICE_KEY,
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+      },
+    );
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(AS_OF));
 
-    const stats = await getDashboardStats(client as never, FIXTURE_TENANT_ID);
-    expect(getAdminClientMock).not.toHaveBeenCalled();
+    const stats = await getDashboardStats(client, FIXTURE_TENANT_ID);
+    expect(unexpectedClients).not.toHaveBeenCalled();
 
     expect(stats).toMatchObject({
       crmRecordCount: 48,
@@ -567,17 +663,15 @@ describe("round13 local dashboard HTTP fixture", () => {
       false,
       true,
     ]);
-    expect(fixture.requests).toHaveLength(7);
+    const requests = requestLog.parse(fixture.requests);
+
+    expect(requests).toHaveLength(7);
     expect(
-      fixture.requests.filter((request) => request.method === "HEAD"),
+      requests.filter((request) => request.method === "HEAD"),
     ).toHaveLength(3);
-    expect(fixture.requests.every((request) => request.status === 200)).toBe(
-      true,
-    );
+    expect(requests.every((request) => request.status === 200)).toBe(true);
     expect(
-      fixture.requests.every(
-        (request) => request.tenantId === FIXTURE_TENANT_ID,
-      ),
+      requests.every((request) => request.tenantId === FIXTURE_TENANT_ID),
     ).toBe(true);
   });
 
@@ -592,17 +686,17 @@ describe("round13 local dashboard HTTP fixture", () => {
     ]) {
       const response = await fixtureRequest(
         fixture,
-        "/rest/v1/contribution_adjustments?" +
-          new URLSearchParams({
-            select,
-            tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-            status: "eq.applied",
-            donation_id: `in.(${CORRECTED_GIFT_ID})`,
-            order: "created_at.asc,id.asc",
-            offset: "0",
-            limit: "1000",
-          }),
+        `/rest/v1/contribution_adjustments?${new URLSearchParams({
+          select,
+          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+          status: "eq.applied",
+          donation_id: `in.(${CORRECTED_GIFT_ID})`,
+          order: "created_at.asc,id.asc",
+          offset: "0",
+          limit: "1000",
+        })}`,
       );
+
       expect(response.status, select).toBe(400);
     }
 
@@ -618,6 +712,7 @@ describe("round13 local dashboard HTTP fixture", () => {
         }),
       },
     );
+
     expect(rejectedTenantArg.status).toBe(400);
   });
 });

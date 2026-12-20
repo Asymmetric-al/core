@@ -1,3 +1,11 @@
+import { z } from "zod";
+
+import {
+  isNonZeroNumber,
+  isNumber,
+  isString,
+} from "../../../../../../lib/value-guards";
+
 export type UploadStatus = "failed" | "idle" | "uploading";
 
 export type CoreReleaseHeadState = {
@@ -57,6 +65,13 @@ type NativeDocumentStateItemsInput = NativeDocumentPrimaryStateInput & {
   unpublishedVersionCount: number;
 };
 
+const primitiveIdSchema = z.union([z.string(), z.number()]);
+
+const editorIdentitySchema = z.union([
+  primitiveIdSchema,
+  z.object({ id: primitiveIdSchema }),
+]);
+
 export function isLockedByAnotherEditor({
   currentEditor,
   documentIsLocked,
@@ -66,166 +81,40 @@ export function isLockedByAnotherEditor({
   documentIsLocked: boolean;
   userId: unknown;
 }): boolean {
-  if (!documentIsLocked) return false;
-  const editor =
-    currentEditor && typeof currentEditor === "object"
-      ? (currentEditor as { id?: unknown }).id
-      : currentEditor;
-  if (editor === null || editor === undefined) return true;
-  if (userId === null || userId === undefined) return true;
-  return String(editor) !== String(userId);
-}
-
-export function resolveNativeDocumentPrimaryState(
-  input: NativeDocumentPrimaryStateInput,
-): NativeDocumentPrimaryState {
-  if (input.documentIsLocked) {
-    return {
-      description: "Another editor is active on this document.",
-      label: "Locked",
-      tone: "warning",
-    };
+  if (!documentIsLocked) {
+    return false;
   }
 
-  if (input.isTrashed) {
-    return {
-      description: "This document is in trash and should not be edited.",
-      label: "In trash",
-      tone: "danger",
-    };
+  const parsedEditor = editorIdentitySchema.safeParse(currentEditor);
+  const parsedUser = primitiveIdSchema.safeParse(userId);
+
+  if (!parsedEditor.success || !parsedUser.success) {
+    return true;
   }
 
-  if (input.uploadStatus === "failed") {
-    return {
-      description: "The latest upload could not be saved. Try again.",
-      label: "Upload failed",
-      tone: "danger",
-    };
-  }
+  const editorId =
+    isString(parsedEditor.data) || isNumber(parsedEditor.data)
+      ? parsedEditor.data
+      : parsedEditor.data.id;
 
-  if (input.uploadStatus === "uploading") {
-    return {
-      description: "Media for this document is still uploading.",
-      label: "Uploading",
-      tone: "info",
-    };
-  }
-
-  if (input.processing) {
-    return {
-      description: "Checking fields and saving this document.",
-      label: "Saving",
-      tone: "info",
-    };
-  }
-
-  if (input.backgroundProcessing) {
-    return {
-      description: "Saving a draft in the background.",
-      label: "Autosaving",
-      tone: "info",
-    };
-  }
-
-  if (input.submitted && !input.isValid) {
-    return {
-      description: "Some fields need fixing before this can save.",
-      label: "Needs fixes",
-      tone: "danger",
-    };
-  }
-
-  if (input.modified) {
-    return {
-      description: "Your latest changes have not been saved yet.",
-      label: "Unsaved changes",
-      tone: "warning",
-    };
-  }
-
-  if (input.hasDrafts && input.mostRecentVersionIsAutosaved) {
-    return {
-      description: "The latest draft was saved automatically.",
-      label: "Autosaved draft",
-      tone: "success",
-    };
-  }
-
-  if (!input.documentId) {
-    return {
-      description: "Save a draft before previewing or publishing.",
-      label: "New document",
-      tone: "muted",
-    };
-  }
-
-  const publication = resolvePublicationDecision(input);
-  if (
-    publication.kind === "unconfirmed" ||
-    publication.kind === "unavailable"
-  ) {
-    return publication.state;
-  }
-
-  if (publication.kind === "confirmed" && input.coreHead?.status === "live") {
-    return {
-      description: "This document has a live release on the site.",
-      label: "Published",
-      tone: "success",
-    };
-  }
-
-  if (input.hasDrafts) {
-    return {
-      description: "The latest saved version is a draft.",
-      label: "Draft saved",
-      tone: "info",
-    };
-  }
-
-  return {
-    description: "Your document is saved.",
-    label: "Saved",
-    tone: "success",
-  };
-}
-
-export function buildNativeDocumentStateItems(
-  input: NativeDocumentStateItemsInput,
-): NativeDocumentStateItem[] {
-  const primary = resolveNativeDocumentPrimaryState(input);
-  const publicationState = resolvePublicationState(input);
-  const autosaveState = resolveAutosaveState(input);
-  const previewState = resolvePreviewState(input);
-
-  return [
-    { id: "editing", ...primary },
-    { id: "publication", ...publicationState },
-    { id: "autosave", ...autosaveState },
-    { id: "preview", ...previewState },
-  ];
-}
-
-export function glanceNativeDocumentStateItems(
-  items: NativeDocumentStateItem[],
-): NativeDocumentStateItem[] {
-  return items.filter((item) => {
-    if (item.id === "editing") return false;
-    if (item.id === "publication") return item.tone !== "muted";
-    return item.tone === "warning" || item.tone === "danger";
-  });
+  return String(editorId) !== String(parsedUser.data);
 }
 
 function instantsDiffer(
   current: string | null | undefined,
   published: string | null | undefined,
 ): boolean {
-  if (!current || !published) return false;
+  if (!current || !published) {
+    return false;
+  }
+
   const currentMs = Date.parse(current);
   const publishedMs = Date.parse(published);
+
   if (!Number.isNaN(currentMs) && !Number.isNaN(publishedMs)) {
     return currentMs !== publishedMs;
   }
+
   return current !== published;
 }
 
@@ -246,9 +135,11 @@ function resolveConfirmedPublicationState(
       Boolean(input.currentVersionId) &&
       Boolean(input.coreHead.sourceVersionId) &&
       input.currentVersionId !== input.coreHead.sourceVersionId;
+
     const hasNewerNavigationEdit =
       !input.hasDrafts &&
       instantsDiffer(input.currentUpdatedAt, input.coreHead.sourceUpdatedAt);
+
     if (hasNewerPageDraft || hasNewerNavigationEdit) {
       return {
         description:
@@ -257,6 +148,7 @@ function resolveConfirmedPublicationState(
         tone: "warning",
       };
     }
+
     if (input.coreHead.reach === "link_only") {
       return {
         description:
@@ -265,6 +157,7 @@ function resolveConfirmedPublicationState(
         tone: "success",
       };
     }
+
     return {
       description:
         "The organization's site can show this version. Only editors see drafts.",
@@ -282,6 +175,7 @@ function resolveConfirmedPublicationState(
         tone: "warning",
       };
     }
+
     return {
       description:
         "This document was withdrawn from the site. Publish again to make it live.",
@@ -319,6 +213,7 @@ function resolvePublicationDecision(
   if (input.coreHeadStatus === "unavailable") {
     if (input.coreHead) {
       const lastConfirmed = resolveConfirmedPublicationState(input);
+
       return {
         kind: "unconfirmed",
         state: {
@@ -328,6 +223,7 @@ function resolvePublicationDecision(
         },
       };
     }
+
     return {
       kind: "unavailable",
       state: {
@@ -423,8 +319,158 @@ function resolvePreviewState(
   };
 }
 
+export function resolveNativeDocumentPrimaryState(
+  input: NativeDocumentPrimaryStateInput,
+): NativeDocumentPrimaryState {
+  if (input.documentIsLocked) {
+    return {
+      description: "Another editor is active on this document.",
+      label: "Locked",
+      tone: "warning",
+    };
+  }
+
+  if (input.isTrashed) {
+    return {
+      description: "This document is in trash and should not be edited.",
+      label: "In trash",
+      tone: "danger",
+    };
+  }
+
+  if (input.uploadStatus === "failed") {
+    return {
+      description: "The latest upload could not be saved. Try again.",
+      label: "Upload failed",
+      tone: "danger",
+    };
+  }
+
+  if (input.uploadStatus === "uploading") {
+    return {
+      description: "Media for this document is still uploading.",
+      label: "Uploading",
+      tone: "info",
+    };
+  }
+
+  if (input.processing) {
+    return {
+      description: "Checking fields and saving this document.",
+      label: "Saving",
+      tone: "info",
+    };
+  }
+
+  if (input.backgroundProcessing) {
+    return {
+      description: "Saving a draft in the background.",
+      label: "Autosaving",
+      tone: "info",
+    };
+  }
+
+  if (input.submitted && !input.isValid) {
+    return {
+      description: "Some fields need fixing before this can save.",
+      label: "Needs fixes",
+      tone: "danger",
+    };
+  }
+
+  if (input.modified) {
+    return {
+      description: "Your latest changes have not been saved yet.",
+      label: "Unsaved changes",
+      tone: "warning",
+    };
+  }
+
+  if (input.hasDrafts && input.mostRecentVersionIsAutosaved) {
+    return {
+      description: "The latest draft was saved automatically.",
+      label: "Autosaved draft",
+      tone: "success",
+    };
+  }
+
+  if (!input.documentId) {
+    return {
+      description: "Save a draft before previewing or publishing.",
+      label: "New document",
+      tone: "muted",
+    };
+  }
+
+  const publication = resolvePublicationDecision(input);
+
+  if (
+    publication.kind === "unconfirmed" ||
+    publication.kind === "unavailable"
+  ) {
+    return publication.state;
+  }
+
+  if (publication.kind === "confirmed" && input.coreHead?.status === "live") {
+    return {
+      description: "This document has a live release on the site.",
+      label: "Published",
+      tone: "success",
+    };
+  }
+
+  if (input.hasDrafts) {
+    return {
+      description: "The latest saved version is a draft.",
+      label: "Draft saved",
+      tone: "info",
+    };
+  }
+
+  return {
+    description: "Your document is saved.",
+    label: "Saved",
+    tone: "success",
+  };
+}
+
+export function buildNativeDocumentStateItems(
+  input: NativeDocumentStateItemsInput,
+): NativeDocumentStateItem[] {
+  const primary = resolveNativeDocumentPrimaryState(input);
+  const publicationState = resolvePublicationState(input);
+  const autosaveState = resolveAutosaveState(input);
+  const previewState = resolvePreviewState(input);
+
+  return [
+    { id: "editing", ...primary },
+    { id: "publication", ...publicationState },
+    { id: "autosave", ...autosaveState },
+    { id: "preview", ...previewState },
+  ];
+}
+
+export function glanceNativeDocumentStateItems(
+  items: NativeDocumentStateItem[],
+): NativeDocumentStateItem[] {
+  return items.filter((item) => {
+    if (item.id === "editing") {
+      return false;
+    }
+
+    if (item.id === "publication") {
+      return item.tone !== "muted";
+    }
+
+    return item.tone === "warning" || item.tone === "danger";
+  });
+}
+
 export function describeUnpublishedVersions(count: number | undefined): string {
-  if (!count) return "None";
+  if (!isNonZeroNumber(count)) {
+    return "None";
+  }
+
   return count === 1 ? "1 saved version" : `${count} saved versions`;
 }
 
@@ -437,7 +483,11 @@ export function documentHeading({
   documentId: string | null | undefined;
   singular: string;
 }): string {
-  const id = documentId == null ? "" : String(documentId);
-  if (title && title !== id) return title;
+  const id = documentId ?? "";
+
+  if (title && title !== id) {
+    return title;
+  }
+
   return id ? `Untitled (${id})` : `Untitled ${singular.toLowerCase()}`;
 }

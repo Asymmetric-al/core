@@ -1,53 +1,55 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { AutomationRuleForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
 
 import type { SupportAutomationRule } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const hooks = vi.hoisted(() => ({ save: vi.fn(), toastError: vi.fn() }));
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportAutomationRule: () => ({
-      mutateAsync: hooks.save,
-      isPending: false,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxes: () => ({
-      data: [{ id: "inbox-1", name: "Donor Care" }],
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: [] }),
-    useSupportTeams: () => ({ data: [] }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
-  () => ({ useSupportMacros: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview",
-  () => ({ AutomationDryRunPreview: () => null }),
-);
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: hooks.toastError, info: vi.fn() },
-}));
+import type { ReactElement } from "react";
+
+const toastId: unknown = expect.any(Number);
+let beforeRule: number;
+
+const inbox = {
+  id: "inbox-1",
+  name: "Donor Care",
+  tenantId: "tenant-1",
+  channel: "email",
+  inboundAddress: "care@example.test",
+  fromAddress: "care@example.test",
+  fromName: "Care",
+  replyToAddress: null,
+  description: null,
+  isDefault: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+function renderRule(element: ReactElement) {
+  beforeRule = toast.getHistory().length;
+  const { client, wrapper, fetchSupport } = supportQueries();
+  client.setQueryData(keys.inboxes, [inbox]);
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.teams, []);
+  client.setQueryData(keys.macros, []);
+  client.setQueryData(keys.conversations, []);
+  render(element, { wrapper });
+
+  return fetchSupport;
+}
 
 const rule: SupportAutomationRule = {
   id: "rule-1",
@@ -69,21 +71,22 @@ function describedText(element: HTMLElement): string {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
-beforeEach(() => {
-  hooks.save.mockReset().mockResolvedValue({});
-  hooks.toastError.mockReset();
-});
 afterEach(cleanup);
 
 describe("Inbox rule editor", () => {
   it("flags incomplete conditions and actions before anything is sent", () => {
-    render(
-      <AutomationRuleForm rule={rule} onSaved={vi.fn()} onCancel={vi.fn()} />,
+    const fetchSupport = renderRule(
+      <AutomationRuleForm
+        rule={rule}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
+
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Receipt routing v2" },
     });
@@ -94,31 +97,40 @@ describe("Inbox rule editor", () => {
     const phrase = screen.getByRole("textbox", {
       name: "Condition 2 word or phrase",
     });
+
     expect(phrase.getAttribute("aria-invalid")).toBe("true");
     expect(describedText(phrase)).toContain("Enter a word or phrase.");
     expect(
       describedText(screen.getByRole("combobox", { name: "Action 1 label" })),
     ).toContain("Pick a label.");
-    expect(hooks.toastError).toHaveBeenCalledWith(
-      "Finish condition 2 and action 1 before saving.",
-    );
-    expect(hooks.save).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeRule)).toContainEqual({
+      type: "error",
+      title: "Finish condition 2 and action 1 before saving.",
+      id: toastId,
+      dismissible: true,
+    });
+    expect(fetchSupport).not.toHaveBeenCalled();
   });
 
   it("flags a missing name inline instead of only in a toast", () => {
-    render(
-      <AutomationRuleForm rule={null} onSaved={vi.fn()} onCancel={vi.fn()} />,
+    const fetchSupport = renderRule(
+      <AutomationRuleForm
+        rule={null}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
+
     fireEvent.click(screen.getByRole("button", { name: "Create rule" }));
     const name = screen.getByRole("textbox", { name: "Name" });
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(describedText(name)).toContain("Give the rule a name.");
     expect(screen.getByText("Add at least one action.")).toBeTruthy();
-    expect(hooks.save).not.toHaveBeenCalled();
+    expect(fetchSupport).not.toHaveBeenCalled();
   });
 
   it("gives every row control a unique, readable name", () => {
-    render(
+    renderRule(
       <AutomationRuleForm
         rule={{
           ...rule,
@@ -131,8 +143,8 @@ describe("Inbox rule editor", () => {
             { kind: "snooze", hours: 4 },
           ],
         }}
-        onSaved={vi.fn()}
-        onCancel={vi.fn()}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByRole("switch", { name: "Enabled" })).toBeTruthy();
@@ -168,9 +180,14 @@ describe("Inbox rule editor", () => {
   });
 
   it("moves focus to a neighbouring row, or the Add button, as rows are removed", () => {
-    render(
-      <AutomationRuleForm rule={rule} onSaved={vi.fn()} onCancel={vi.fn()} />,
+    renderRule(
+      <AutomationRuleForm
+        rule={rule}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
     );
+
     const remove = (name: RegExp) => {
       const button = screen.getByRole("button", { name });
       button.focus();
@@ -180,6 +197,7 @@ describe("Inbox rule editor", () => {
     const nextCondition = screen.getByRole("combobox", {
       name: "Condition 2 type",
     });
+
     remove(/^Remove condition 1:/);
     expect(document.activeElement).toBe(nextCondition);
     remove(/^Remove condition 1:/);
@@ -190,6 +208,7 @@ describe("Inbox rule editor", () => {
     const previousAction = screen.getByRole("combobox", {
       name: "Action 1 type",
     });
+
     remove(/^Remove action 2:/);
     expect(document.activeElement).toBe(previousAction);
     remove(/^Remove action 1:/);
@@ -198,25 +217,66 @@ describe("Inbox rule editor", () => {
     );
   });
 
-  it("saves once every row is complete", () => {
-    render(
+  it("saves once every row is complete", async () => {
+    const onSaved = vi.fn<() => void>();
+
+    const fetchSupport = renderRule(
       <AutomationRuleForm
         rule={{
           ...rule,
           conditions: [{ kind: "subject_contains", value: "receipt" }],
           actions: [{ kind: "mark_escalated" }],
         }}
-        onSaved={vi.fn()}
-        onCancel={vi.fn()}
+        onSaved={onSaved}
+        onCancel={vi.fn<() => void>()}
       />,
     );
+
+    fetchSupport.mockImplementation(async (path, init) => {
+      if (path === "/api/admin/support/automation-rules/rule-1") {
+        return Response.json({
+          automationRule: { ...rule, ...supportWriteBody(init) },
+        });
+      }
+
+      if (path === "/api/admin/support/inboxes") {
+        return Response.json({ inboxes: [inbox] });
+      }
+
+      for (const collection of [
+        "labels",
+        "teams",
+        "agents",
+        "macros",
+        "conversations",
+      ]) {
+        if (path === `/api/admin/support/${collection}`) {
+          return Response.json({ [collection]: [] });
+        }
+      }
+
+      throw new Error(`Unexpected automation request: ${path}`);
+    });
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Receipt routing v2" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(hooks.toastError).not.toHaveBeenCalled();
-    expect(hooks.save).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "rule-1", name: "Receipt routing v2" }),
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(toast.getHistory().slice(beforeRule)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
     );
+
+    const writes = fetchSupport.mock.calls.filter(
+      ([, init]) => init.method === "PATCH",
+    );
+
+    expect(writes).toHaveLength(1);
+    const write = writes[0];
+    assert.isDefined(write);
+    expect(write[0]).toBe("/api/admin/support/automation-rules/rule-1");
+    expect(supportWriteBody(write[1])).toMatchObject({
+      id: "rule-1",
+      name: "Receipt routing v2",
+    });
   });
 });

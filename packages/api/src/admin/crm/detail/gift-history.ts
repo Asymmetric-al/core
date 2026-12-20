@@ -1,11 +1,11 @@
 import { buildContributionActionAvailability } from "../../contribution-operations/action-availability";
 import { buildInlineContributionActions } from "../../contribution-operations/inline-actions";
-import {
-  buildSharedContributionRowFields,
-  type BuildSharedContributionRowFieldsInput,
-  type SharedContributionCorrectionInput,
-  type SharedContributionDonationInput,
-  type SharedContributionDonorInput,
+import { buildSharedContributionRowFields } from "../../contribution-shared/row-contract";
+import type {
+  BuildSharedContributionRowFieldsInput,
+  SharedContributionCorrectionInput,
+  SharedContributionDonationInput,
+  SharedContributionDonorInput,
 } from "../../contribution-shared/row-contract";
 
 import type { CorrectionApprovalPolicy } from "../../contribution-operations/approval-policy";
@@ -64,6 +64,7 @@ export function buildCrmGiftHistoryRow(
   input: BuildCrmGiftHistoryRowInput,
 ): CrmGiftHistoryRow {
   const { donation, donor, fund, missionary, stagedGift } = input;
+
   const canViewProviderIdentifiers = (input.viewerCapabilities ?? []).includes(
     "contributions.use_provider_actions",
   );
@@ -115,6 +116,7 @@ export function buildCrmGiftHistoryRow(
       ),
     },
   });
+
   const inlineActions = buildInlineContributionActions({
     availability,
     providerPaymentIntentId: input.provider?.stripePaymentIntentId ?? null,

@@ -76,24 +76,47 @@ export function matchesSharedContributionFilter(
   filter: SharedContributionFilter,
 ): boolean {
   switch (filter.id) {
-    case "receipt_affected":
+    case "receipt_affected": {
       return isReceiptAffected(input);
-    case "pending_correction":
+    }
+
+    case "pending_correction": {
       return input.shared.correctionState === "pending";
-    case "approval_state":
+    }
+
+    case "approval_state": {
       return input.shared.correctionState === filter.value;
-    case "refund_state":
+    }
+
+    case "refund_state": {
       return input.shared.refundState === filter.value;
-    case "crm_post_state":
+    }
+
+    case "crm_post_state": {
       // A gift without staged-gift workflow has nothing to post; null means
       // not_required so both surfaces read it the same way.
       return (input.shared.crmPostStatus ?? "not_required") === filter.value;
-    case "designation_issue":
+    }
+
+    case "designation_issue": {
       return (input.designationIssues?.length ?? 0) > 0;
-    case "recurring_link":
+    }
+
+    case "recurring_link": {
       return input.shared.recurringLinkState === filter.value;
-    case "payment_status":
+    }
+
+    case "payment_status": {
       return input.shared.paymentStatus === filter.value;
+    }
+
+    default: {
+      const exhaustive: never = filter;
+
+      throw new Error(
+        `Unsupported shared contribution filter: ${JSON.stringify(exhaustive)}`,
+      );
+    }
   }
 }
 

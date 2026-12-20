@@ -5,6 +5,7 @@
  * are loopback. The runner is driven here with a fake psql that records what
  * it received.
  */
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,8 +16,11 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { SpawnSyncOptions } from "node:child_process";
+import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   DATABASE_URL_QUERY_KEYS,
@@ -30,15 +34,31 @@ import {
   buildPsqlQueryInvocation,
   isLoopbackDatabaseUrl,
   psqlConnection,
+  requirePsqlHonoursRequireAuth,
   runPsqlQuery,
   spawnPsql,
 } from "../../../scripts/lib/psql.mjs";
 
-const itPosix = process.platform === "win32" ? it.skip : it;
+function compareNames(a: string, b: string) {
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
+const recordedCall = z.looseObject({
+  args: z.array(z.string()),
+  password: z.string().nullable(),
+  service: z.string().nullable(),
+});
+
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** A fake psql that logs its arguments and PGPASSWORD, then prints `out` or fails. */
@@ -58,20 +78,16 @@ process.stdout.write(${JSON.stringify(out)});
 `,
   );
   chmodSync(bin, 0o755);
+
   return {
     bin,
-    call: () =>
-      JSON.parse(readFileSync(log, "utf8")) as {
-        args: string[];
-        password: string | null;
-        service: string | null;
-      },
+    call: () => recordedCall.parse(JSON.parse(readFileSync(log, "utf-8"))),
   };
 }
 
 describe("isLoopbackDatabaseUrl", () => {
   it("holds the one loopback list", () => {
-    expect([...LOOPBACK_HOSTS].sort()).toEqual([
+    expect([...LOOPBACK_HOSTS].sort(compareNames)).toEqual([
       "127.0.0.1",
       "[::1]",
       "localhost",
@@ -165,18 +181,22 @@ describe("psqlConnection", () => {
     expect(() => psqlConnection(address, {})).not.toThrow(/fixture/);
     expect(isLoopbackDatabaseUrl(address)).toBe(false);
   });
+
   it("refuses a literal NUL without including any address field in the error", () => {
     const address =
       "postgres://fixture-user:fixture-password@fixture.invalid/fixture-db\0";
+
     expect(() => psqlConnection(address, {})).toThrow(
       /^the database URL is refused for psql: a database address cannot contain a decoded NUL$/,
     );
   });
+
   it("moves a percent-encoded password into PGPASSWORD and keeps the rest of the URL", () => {
     const { connection, env } = psqlConnection(
       "postgresql://postgres:p%40ss%2Fw0rd@db.example:6543/postgres?sslmode=verify-full",
       { PGSERVICE: "prod", KEEP: "1" },
     );
+
     // H11: libpq gets the parsed parts as keywords, never the raw string.
     expect(connection).toBe(
       "host='db.example' port='6543' dbname='postgres' user='postgres' sslmode='verify-full'",
@@ -210,10 +230,16 @@ describe("psqlConnection", () => {
         "pgoptions",
       ].map((key) => [key, "elsewhere"]),
     );
+
     const { env } = psqlConnection(
       "postgresql://postgres@127.0.0.1:5432/disposable_test",
-      { ...ambient, PGPASSWORD: "from-the-environment", KEEP: "1" },
+      {
+        ...ambient,
+        PGPASSWORD: "from-the-environment",
+        KEEP: "1",
+      },
     );
+
     expect(env).toEqual({ KEEP: "1", PGPASSWORD: "from-the-environment" });
     // A password in the URL wins over an ambient one.
     expect(
@@ -258,6 +284,7 @@ describe("psqlConnection", () => {
       "postgresql://postgres:login-fixture@127.0.0.1:5432/d?password=s3cret&sslmode=disable",
       {},
     );
+
     expect(connection).not.toContain("s3cret");
     expect(connection).not.toContain("login-fixture");
     expect(connection).toContain("sslmode='disable'");
@@ -270,15 +297,17 @@ describe("psqlConnection", () => {
 });
 
 describe("runPsqlQuery", () => {
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "passes the password through the environment, never the arguments",
     () => {
       const psql = fakePsql("t\n");
+
       const out = runPsqlQuery({
         databaseUrl: "postgresql://postgres:s3cret@127.0.0.1:5432/d",
         sql: "select true",
         psqlBin: psql.bin,
       });
+
       expect(out).toBe("t\n");
       const call = psql.call();
       expect(call.password).toBe("s3cret");
@@ -297,28 +326,33 @@ describe("runPsqlQuery", () => {
     },
   );
 
-  itPosix("throws psql's error output when it fails", () => {
-    const psql = fakePsql("", 2);
-    expect(() =>
-      runPsqlQuery({
-        databaseUrl: "postgresql://u:pw@127.0.0.1/d",
-        sql: "select 1",
-        psqlBin: psql.bin,
-      }),
-    ).toThrow("FATAL: injected failure");
-  });
+  it.skipIf(process.platform === "win32")(
+    "throws psql's error output when it fails",
+    () => {
+      const psql = fakePsql("", 2);
+      expect(() =>
+        runPsqlQuery({
+          databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+          sql: "select 1",
+          psqlBin: psql.bin,
+        }),
+      ).toThrow("FATAL: injected failure");
+    },
+  );
 
   // H11: what psql is actually started with.
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "spawnPsql starts psql with the parsed parts, -X, and the password only in its environment",
     () => {
       const psql = fakePsql("");
+
       const result = spawnPsql({
         databaseUrl: "postgresql://postgres:s3cret@127.0.0.1:54322/postgres",
         args: ["-v", "ON_ERROR_STOP=1", "-f", "migration.sql"],
         psqlBin: psql.bin,
         baseEnv: { PATH: process.env.PATH ?? "", PGHOST: "elsewhere" },
       });
+
       expect(result.status).toBe(0);
       const call = psql.call();
       expect(call.args).toEqual([
@@ -334,6 +368,176 @@ describe("runPsqlQuery", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")(
+    "ends a psql that runs past timeoutMs and throws with the code ETIMEDOUT as the cause, while a caller that gives none waits for psql to finish",
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-stall-"));
+      roots.push(dir);
+      const bin = path.join(dir, "psql");
+      writeFileSync(
+        bin,
+        `#!${process.execPath}\nsetTimeout(() => process.stdout.write("t\\n"), 1500);\n`,
+      );
+      chmodSync(bin, 0o755);
+
+      const query = {
+        databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+        sql: "select true",
+        psqlBin: bin,
+      };
+
+      let thrown: unknown;
+      const started = Date.now();
+
+      try {
+        runPsqlQuery({ ...query, timeoutMs: 200 });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(Date.now() - started).toBeLessThan(1400);
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toMatch(/could not run psql/);
+      expect(thrown).toHaveProperty("cause.code", "ETIMEDOUT");
+      expect(runPsqlQuery(query)).toBe("t\n");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "ends a hosted psql --version check that runs past timeoutMs with the existing could not run psql error inside the deadline",
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-ver-stall-"));
+      roots.push(dir);
+      const bin = path.join(dir, "psql");
+      writeFileSync(
+        bin,
+        `#!${process.execPath}\nif (process.argv[2] === "--version") { setTimeout(() => console.log("psql (PostgreSQL) 17.11"), 1500); } else { process.stdout.write("t\\n"); }\n`,
+      );
+      chmodSync(bin, 0o755);
+
+      let thrown: unknown;
+      const started = Date.now();
+
+      try {
+        runPsqlQuery({
+          databaseUrl:
+            "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
+          sql: "select true",
+          psqlBin: bin,
+          timeoutMs: 200,
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(Date.now() - started).toBeLessThan(1400);
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toMatch(/could not run psql/);
+      expect(String(thrown)).toContain("ETIMEDOUT");
+    },
+  );
+
+  it("bounds the psql --version spawn with SIGTERM and 10,000 ms or a smaller positive timeoutMs", () => {
+    const seen: SpawnSyncOptions[] = [];
+
+    const run = (_bin: string, _args: string[], options: SpawnSyncOptions) => {
+      seen.push(options);
+
+      return { status: 0, stdout: "psql (PostgreSQL) 17.11\n", error: null };
+    };
+
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run });
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 0 });
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 200 });
+    requirePsqlHonoursRequireAuth({ psqlBin: "psql", run, timeoutMs: 30_000 });
+
+    expect(seen.map((o) => [o.timeout, o.killSignal])).toEqual([
+      [10_000, "SIGTERM"],
+      [10_000, "SIGTERM"],
+      [200, "SIGTERM"],
+      [10_000, "SIGTERM"],
+    ]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "says a deadline ended the call and carries only the code ETIMEDOUT as its cause, so neither inspecting nor printing the error shows the connection or the statement",
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "core-psql-stall-"));
+      roots.push(dir);
+      const bin = path.join(dir, "psql");
+      writeFileSync(
+        bin,
+        `#!${process.execPath}\nsetTimeout(() => process.stdout.write("t\\n"), 1500);\n`,
+      );
+      chmodSync(bin, 0o755);
+
+      let thrown: unknown;
+
+      try {
+        runPsqlQuery({
+          databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+          sql: "select 'deadline statement marker'",
+          psqlBin: bin,
+          timeoutMs: 200,
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toBe(
+        "Error: could not run psql: it ran past its 200 ms deadline (ETIMEDOUT)",
+      );
+      expect(thrown).toHaveProperty("cause", { code: "ETIMEDOUT" });
+
+      const shown = inspect(thrown, { depth: 10 });
+
+      for (const hidden of [
+        "host=",
+        "dbname=",
+        "user=",
+        "deadline statement marker",
+      ]) {
+        expect(shown, `the inspected error shows ${hidden}`).not.toContain(
+          hidden,
+        );
+      }
+    },
+  );
+
+  it("throws the base's error when psql cannot be started and no deadline is set: the same message and no cause, so neither inspecting nor printing it shows the connection or the statement", () => {
+    let thrown: unknown;
+
+    try {
+      runPsqlQuery({
+        databaseUrl: "postgresql://u:pw@127.0.0.1/d",
+        sql: "select 'unstarted statement marker'",
+        psqlBin: "definitely-not-a-psql-binary",
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(String(thrown)).toBe(
+      "Error: could not run psql: spawnSync definitely-not-a-psql-binary ENOENT",
+    );
+    expect(thrown).not.toHaveProperty("cause");
+
+    const shown = inspect(thrown, { depth: 10 });
+
+    for (const hidden of [
+      "host=",
+      "dbname=",
+      "user=",
+      "unstarted statement marker",
+    ]) {
+      expect(shown, `the inspected error shows ${hidden}`).not.toContain(
+        hidden,
+      );
+    }
+  });
+
   it("throws when psql cannot be started", () => {
     expect(() =>
       runPsqlQuery({
@@ -347,6 +551,7 @@ describe("runPsqlQuery", () => {
   it("uses -1 and stdin (-f -) on Windows when SQL exceeds 16KB to avoid ENAMETOOLONG while preserving single-transaction semantics", () => {
     const connection =
       "host='127.0.0.1' port='5432' dbname='d' user='postgres'";
+
     const largeSql = `SELECT '${"x".repeat(20_000)}';`;
     const smallSql = "SELECT 1;";
 
@@ -355,6 +560,7 @@ describe("runPsqlQuery", () => {
       sql: largeSql,
       platform: "win32",
     });
+
     expect(winLarge.args).toEqual([
       connection,
       "-X",
@@ -373,6 +579,7 @@ describe("runPsqlQuery", () => {
       sql: smallSql,
       platform: "win32",
     });
+
     expect(winSmall.args).toEqual([
       connection,
       "-X",
@@ -390,6 +597,7 @@ describe("runPsqlQuery", () => {
       sql: largeSql,
       platform: "linux",
     });
+
     expect(linuxLarge.args).toEqual([
       connection,
       "-X",
@@ -415,20 +623,20 @@ describe("every local-database decision calls the one helper", () => {
     "scripts/cms/qualify-payload-pin.mjs",
     "scripts/release/lib/database-target.mjs",
   ])("%s calls isLoopbackDatabaseUrl and lists no host", (file) => {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
     expect(source).toMatch(/\bisLoopbackDatabaseUrl\(/);
     expect(source).not.toMatch(/["'](?:localhost|127\.0\.0\.1|\[?::1\]?)["']/);
     expect(source).not.toMatch(/127\\\./);
   });
 
   it("scripts/seed-demo.sh asks the JavaScript decision instead of parsing the URL", () => {
-    const source = readFileSync("scripts/seed-demo.sh", "utf8");
+    const source = readFileSync("scripts/seed-demo.sh", "utf-8");
     expect(source).toMatch(/node "[^"]*lib\/local-database\.mjs" admit /);
     expect(source).not.toMatch(/127\\\.|BASH_REMATCH/);
   });
 
   it("scripts/seed-demo.sh starts psql only through the shared runner", () => {
-    const source = readFileSync("scripts/seed-demo.sh", "utf8");
+    const source = readFileSync("scripts/seed-demo.sh", "utf-8");
     expect(source).toMatch(
       /node "[^"]*lib\/local-database\.mjs" psql SUPABASE_DB_URL /,
     );
@@ -437,7 +645,7 @@ describe("every local-database decision calls the one helper", () => {
 
   it("scripts/AGENTS.md and the helper's header name the seam", () => {
     for (const file of ["scripts/AGENTS.md", "scripts/lib/psql.mjs"]) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text).toContain("isLoopbackDatabaseUrl");
       expect(text).toContain("packages/env/src/database-url.mjs");
       expect(text).toContain("spawnPsql");
@@ -461,7 +669,7 @@ describe("the three callers use the shared runner", () => {
     "scripts/verify/field-policy-census.mjs",
     "scripts/lib/environment-marker.mjs",
   ])("%s imports it and spawns nothing itself", (file) => {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
     expect(source).toMatch(/from "\.\.\/lib\/psql\.mjs"|from "\.\/psql\.mjs"/);
     expect(source).not.toContain("spawnSync");
     expect(source).not.toMatch(/LOOPBACK|LOCAL_HOSTS/);
@@ -484,6 +692,78 @@ const BAD_QUERIES: [string, string][] = [
   ["a key without a value", "?sslmode"],
 ];
 
+/**
+ * A libpq keyword string read back as libpq reads it (fe-connect.c,
+ * conninfo_parse): blanks between pairs, a value in single quotes with
+ * backslash escapes. So a test sees exactly which keywords psql would get.
+ */
+function parseConninfo(text: string): [string, string][] {
+  const pairs: [string, string][] = [];
+  let i = 0;
+
+  while (i < text.length) {
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
+    if (i >= text.length) {
+      break;
+    }
+
+    let key = "";
+
+    while (i < text.length && !/[\s=]/.test(text.charAt(i))) {
+      key += text[i++];
+    }
+
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
+    if (text[i] !== "=") {
+      throw new Error(`no = after ${key}`);
+    }
+
+    i++;
+
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
+    let value = "";
+
+    if (text[i] === "'") {
+      i++;
+
+      while (i < text.length && text[i] !== "'") {
+        if (text[i] === "\\") {
+          i++;
+        }
+
+        value += text[i++];
+      }
+
+      if (text[i] !== "'") {
+        throw new Error("unterminated quote");
+      }
+
+      i++;
+    } else {
+      while (i < text.length && !/\s/.test(text.charAt(i))) {
+        if (text[i] === "\\") {
+          i++;
+        }
+
+        value += text[i++];
+      }
+    }
+
+    pairs.push([key, value]);
+  }
+
+  return pairs;
+}
+
 describe("the query a URL may carry (review K1)", () => {
   it.each(BAD_QUERIES)(
     "is not loopback, and psql refuses it, with %s",
@@ -497,6 +777,7 @@ describe("the query a URL may carry (review K1)", () => {
   it("never hands options to psql, though the loopback decision accepts it for the CMS session role", () => {
     const url =
       "postgresql://postgres@127.0.0.1:54322/postgres?options=-c%20role%3Dcms_owner";
+
     expect(isLoopbackDatabaseUrl(url)).toBe(true);
     expect(() => psqlConnection(url, {})).toThrow(/never handed to psql/);
   });
@@ -527,6 +808,7 @@ describe("the query a URL may carry (review K1)", () => {
       "postgresql://postgres@127.0.0.1:54322/postgres?application_name=a+b&password=p+ss%2Bw",
       {},
     );
+
     expect(parseConninfo(connection)).toContainEqual([
       "application_name",
       "a+b",
@@ -540,6 +822,7 @@ describe("the query a URL may carry (review K1)", () => {
       expect(key).toMatch(/^[a-z_]+$/);
       expect(entry.reason.length, key).toBeGreaterThan(20);
     }
+
     for (const routing of [
       "host",
       "hostaddr",
@@ -547,13 +830,14 @@ describe("the query a URL may carry (review K1)", () => {
       "dbname",
       "user",
       "service",
-    ])
+    ]) {
       expect(Object.hasOwn(DATABASE_URL_QUERY_KEYS, routing), routing).toBe(
         false,
       );
+    }
   });
 
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "starts psql for a hosted-shaped URL with sslmode=verify-full and a CA file",
     () => {
       const psql = fakePsql("");
@@ -575,43 +859,6 @@ describe("the query a URL may carry (review K1)", () => {
     },
   );
 });
-
-/**
- * A libpq keyword string read back as libpq reads it (fe-connect.c,
- * conninfo_parse): blanks between pairs, a value in single quotes with
- * backslash escapes. So a test sees exactly which keywords psql would get.
- */
-function parseConninfo(text: string): [string, string][] {
-  const pairs: [string, string][] = [];
-  let i = 0;
-  while (i < text.length) {
-    while (/\s/.test(text[i] ?? "")) i++;
-    if (i >= text.length) break;
-    let key = "";
-    while (i < text.length && !/[\s=]/.test(text[i]!)) key += text[i++];
-    while (/\s/.test(text[i] ?? "")) i++;
-    if (text[i] !== "=") throw new Error(`no = after ${key}`);
-    i++;
-    while (/\s/.test(text[i] ?? "")) i++;
-    let value = "";
-    if (text[i] === "'") {
-      i++;
-      while (i < text.length && text[i] !== "'") {
-        if (text[i] === "\\") i++;
-        value += text[i++];
-      }
-      if (text[i] !== "'") throw new Error("unterminated quote");
-      i++;
-    } else {
-      while (i < text.length && !/\s/.test(text[i]!)) {
-        if (text[i] === "\\") i++;
-        value += text[i++];
-      }
-    }
-    pairs.push([key, value]);
-  }
-  return pairs;
-}
 
 // Review L1 (blocking): WHATWG URL keeps a comma, a percent-escape and upper
 // case in a postgres:// host, and libpq reads a comma as a list of hosts and
@@ -653,8 +900,10 @@ describe("the host an address may name (review L1)", () => {
     for (const host of [
       "aws-0-us-west-2.pooler.supabase.com",
       "aws-1-us-east-1.pooler.supabase.com",
-    ])
+    ]) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(true);
+    }
+
     for (const [, host] of [
       ["a bare pooler subdomain", "x.pooler.supabase.com"],
       ["a look-alike domain", "evilpooler.supabase.com"],
@@ -662,8 +911,9 @@ describe("the host an address may name (review L1)", () => {
         "the pooler's name under another domain",
         "aws-0-x.pooler.supabase.com.evil.example",
       ],
-    ])
+    ]) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(false);
+    }
   });
 
   // Review L1: the pooler authenticated with SCRAM on the preview project
@@ -718,8 +968,10 @@ describe("the one check for an address (review L2)", () => {
         { forPsql: true },
       ),
     ).toBeNull();
+
     const session =
       "postgresql://postgres@127.0.0.1:54322/postgres?options=-c%20role%3Dcms_owner";
+
     expect(databaseUrlProblem(session)).toBeNull();
     expect(databaseUrlProblem(session, { forPsql: true })).not.toBeNull();
   });
@@ -754,8 +1006,8 @@ describe("the allowlist holds only what the repository uses (review L3)", () => 
   });
 
   it("maps every allowed key to its libpq variable, and nothing else", () => {
-    expect(Object.keys(DATABASE_URL_QUERY_ENV).sort()).toEqual(
-      Object.keys(DATABASE_URL_QUERY_KEYS).sort(),
+    expect(Object.keys(DATABASE_URL_QUERY_ENV).sort(compareNames)).toEqual(
+      Object.keys(DATABASE_URL_QUERY_KEYS).sort(compareNames),
     );
   });
 });
@@ -803,6 +1055,7 @@ const HOSTILE_PG_ENV = {
   PGPASSWORD: "ambient-password",
   PGSSLROOTCERT: "/ambient/ca.crt",
 };
+
 const pgOnly = (env: Record<string, string | undefined>) =>
   Object.fromEntries(
     Object.entries(env).filter(([key]) => key.startsWith("PG")),
@@ -815,8 +1068,10 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       "PGPASSWORD",
       "PGSSLROOTCERT",
     ]);
-    for (const reason of Object.values(shared.KEPT_AMBIENT_LIBPQ_ENV))
+
+    for (const reason of Object.values(shared.KEPT_AMBIENT_LIBPQ_ENV)) {
       expect(reason.length).toBeGreaterThan(30);
+    }
   });
 
   it("psqlConnection keeps nothing else of a hostile environment", () => {
@@ -824,6 +1079,7 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
       { ...HOSTILE_PG_ENV, KEEP: "1" },
     );
+
     // Review N5: psqlConnection keeps PGPASSWORD alone of the shared list.
     expect(pgOnly(env)).toEqual({
       PGPASSWORD: "pw",
@@ -840,6 +1096,7 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full",
       { PGSSLROOTCERT: "system", PGPASSWORD: "ambient" },
     );
+
     expect(env.PGSSLROOTCERT).toBeUndefined();
     expect(connection).not.toContain("sslrootcert");
   });
@@ -853,7 +1110,15 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       ),
     ).toEqual({ PGPASSWORD: "p" });
     expect(() =>
-      shared.keptAmbientLibpqEnv({ PGSSLKEY: "k" }, ["PGSSLKEY" as never]),
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          'import { keptAmbientLibpqEnv } from "./packages/env/src/database-url.mjs"; keptAmbientLibpqEnv({ PGSSLKEY: "k" }, ["PGSSLKEY"]);',
+        ],
+        { stdio: "pipe" },
+      ),
     ).toThrow(/PGSSLKEY is not on KEPT_AMBIENT_LIBPQ_ENV/);
   });
 });
@@ -866,6 +1131,7 @@ describe.skipIf(process.platform === "win32")(
   () => {
     const hosted =
       "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt";
+
     function oldPsql() {
       const root = mkdtempSync(path.join(os.tmpdir(), "n6-psql-"));
       const bin = path.join(root, "psql");
@@ -875,6 +1141,7 @@ describe.skipIf(process.platform === "win32")(
         `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "psql (PostgreSQL) 15.8"; exit 0; fi\ntouch "${ran}"\necho 1\n`,
         { mode: 0o755 },
       );
+
       return { root, bin, ran };
     }
 
@@ -903,6 +1170,7 @@ describe.skipIf(process.platform === "win32")(
       "%s stops on psql 15 for a hosted address, before psql connects",
       (_name, call) => {
         const { root, ran } = oldPsql();
+
         try {
           expect(() => call(root)).toThrow(
             /psql 15\.8.*16 or later.*PGREQUIREAUTH/,
@@ -916,6 +1184,7 @@ describe.skipIf(process.platform === "win32")(
 
     it("asks nothing of psql for a loopback address", () => {
       const { root, bin, ran } = oldPsql();
+
       try {
         runPsqlQuery({
           databaseUrl:

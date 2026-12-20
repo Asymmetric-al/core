@@ -1,155 +1,81 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-
-import { processPersistedContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
+import { NextRequest } from "next/server";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 
 const RECORD = "00000000-0000-4000-8000-000000000001";
-const STRIPE_REPLAY_RETIRED_REASON =
-  "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
+
+const STAGED = "00000000-0000-4000-8000-000000000002";
 
 describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused before any write", () => {
-  it("POST /api/admin/contribution-batches refuses stripe_replay as an unknown action type and writes no batch or item row", async () => {
+  it("POST /api/admin/contribution-batches refuses stripe_replay as an unknown action type and makes no call on the caller's session", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-    const { POST } =
-      await import("../../../../../packages/api/src/admin/contribution-batches/route");
-    const records = [{ id: RECORD, stagedGiftId: null, payload: {} }];
-    const tables: string[] = [];
-    const supabaseAdmin = {
-      from(table: string) {
-        tables.push(table);
-        throw new Error(`no table may be touched, but ${table} was`);
-      },
+
+    vi.resetModules();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "batch-fixture");
+
+    const caller = {
+      ...administrator,
+      tenantId: "00000000-0000-4000-8000-000000000101",
+      profileId: "profile_1",
     };
 
-    const response = await (
-      POST as unknown as (context: unknown) => Promise<Response>
-    )({
-      auth: {
-        tenantId: "tenant_1",
-        profileId: "profile_1",
-        role: "admin",
-        isAuthenticated: true,
-        memberships: membershipsForRole("admin", "tenant_1"),
-      },
-      requestId: "request_1",
-      supabaseAdmin,
-      request: new Request(
-        "https://admin.example.test/api/admin/contribution-batches",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            actionType: "stripe_replay",
-            confirmationToken: "confirm",
-            reason: "Recover missed webhooks",
-            records,
-          }),
-        },
-      ),
+    const calls: string[] = [];
+
+    const session = callerFetch(caller, async () => {
+      throw new Error("No batch or item may be touched");
     });
 
-    expect(response.status).toBe(400);
-    expect(tables).toEqual([]);
-  }, 30_000);
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        calls.push(new URL(request.url).pathname);
 
-  it("a persisted Replay Stripe event batch is retired without claiming items, and opens no provider_failed task", async () => {
-    const itemUpdates: Array<Record<string, unknown>> = [];
-    const batchUpdates: Array<Record<string, unknown>> = [];
-    const touched: string[] = [];
-    let openItemsFailed = false;
-    const supabaseAdmin = {
-      from(table: string) {
-        touched.push(table);
-        const builder = {
-          select() {
-            return builder;
-          },
-          eq() {
-            return builder;
-          },
-          in() {
-            return builder;
-          },
-          order() {
-            return builder;
-          },
-          single: async () => ({
-            data: {
-              id: "batch_1",
-              operation: "stripe_replay",
-              source_surface: "bulk_action",
-              status: "running",
-              reason: "bulk replay",
-              confirmation_snapshot: { confirmationToken: "confirm_1" },
-              created_at: new Date().toISOString(),
+        return await session(request);
+      },
+    );
+
+    const records = [{ id: RECORD, stagedGiftId: STAGED, payload: {} }];
+
+    try {
+      const { POST } =
+        await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
+      const response = await POST(
+        new NextRequest(
+          "https://admin.example.test/api/admin/contribution-batches",
+          {
+            method: "POST",
+            headers: {
+              ...callerHeaders(caller),
+              "content-type": "application/json",
             },
-            error: null,
-          }),
-          update(payload: Record<string, unknown>) {
-            if (table === "contribution_operation_batch_items") {
-              itemUpdates.push(payload);
-              if (payload.status === "failed") openItemsFailed = true;
-            } else {
-              batchUpdates.push(payload);
-            }
-            return builder;
+            body: JSON.stringify({
+              actionType: "stripe_replay",
+              confirmationToken: "12345678-0000-4000-8000-123456789abc",
+              reason: "Recover missed webhooks",
+              records,
+            }),
           },
-          limit(): never {
-            throw new Error("Retired batches must not claim pending items.");
-          },
-          then<TResult>(
-            onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
-              error: null;
-            }) => TResult,
-          ): Promise<TResult> {
-            return Promise.resolve({
-              data: [
-                {
-                  id: "item_1",
-                  status: openItemsFailed ? "failed" : "pending",
-                  task_id: null,
-                  updated_at: new Date().toISOString(),
-                },
-              ],
-              error: null,
-            }).then(onfulfilled);
-          },
-        };
-        return builder;
-      },
-    };
-    const executeContributionAction = vi.fn();
+        ),
+      );
 
-    const result = await processPersistedContributionBatch({
-      supabaseAdmin: supabaseAdmin as never,
-      tenantId: "tenant_1",
-      batchId: "batch_1",
-      actorProfileId: "actor_1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.use_provider_actions"],
-      executeContributionAction,
-    });
-
-    expect(executeContributionAction).not.toHaveBeenCalled();
-    expect(touched).not.toContain("mission_control_tasks");
-    expect(itemUpdates).toContainEqual(
-      expect.objectContaining({
-        status: "failed",
-        error_message: STRIPE_REPLAY_RETIRED_REASON,
-      }),
-    );
-    expect(batchUpdates[0]).toEqual(
-      expect.objectContaining({ status: "failed", follow_up_task_count: 0 }),
-    );
-    expect(result.summary).toEqual(
-      expect.objectContaining({ failed: 1, followUpTasksCreated: 0 }),
-    );
-  });
+      expect(response.status).toBe(400);
+      expect(calls).toEqual([
+        "/auth/v1/user",
+        "/rest/v1/profiles",
+        "/rest/v1/rpc/current_user_assignments",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  }, 30_000);
 });

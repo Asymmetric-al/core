@@ -41,8 +41,11 @@ export function DateRangeFilter({
   const [open, setOpen] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
 
-  const dateRange: DateRange | undefined = useMemo(() => {
-    if (!value?.from) return undefined;
+  const dateRange = useMemo((): DateRange | undefined => {
+    if (!value?.from) {
+      return undefined;
+    }
+
     return {
       from: value.from,
       to: value.to ?? undefined,
@@ -50,17 +53,25 @@ export function DateRangeFilter({
   }, [value]);
 
   const displayValue = useMemo(() => {
-    if (!value?.from) return null;
-    if (!value.to) return format(value.from, "MMM d, yyyy");
+    if (!value?.from) {
+      return null;
+    }
+
+    if (!value.to) {
+      return format(value.from, "MMM d, yyyy");
+    }
+
     if (value.from.getTime() === value.to.getTime()) {
       return format(value.from, "MMM d, yyyy");
     }
+
     return `${format(value.from, "MMM d")} - ${format(value.to, "MMM d, yyyy")}`;
   }, [value]);
 
   const handlePresetSelect = useCallback(
     (presetId: string) => {
       const preset = presets.find((p) => p.id === presetId);
+
       if (preset) {
         const range = preset.getValue();
         onChange({ from: range.from, to: range.to });
@@ -72,14 +83,15 @@ export function DateRangeFilter({
 
   const handleCalendarSelect = useCallback(
     (range: DateRange | undefined) => {
-      if (!range) {
-        onChange(null);
-      } else {
+      if (range) {
         onChange({
           from: range.from ?? null,
           to: range.to ?? null,
         });
+      } else {
+        onChange(null);
       }
+
       setSelectedPreset(null);
     },
     [onChange],
@@ -170,10 +182,13 @@ export function QuickDateFilter({
   className,
 }: QuickDateFilterProps) {
   const selectedPreset = useMemo(() => {
-    if (!value?.from || !value?.to) return "";
+    if (!value?.from || !value?.to) {
+      return "";
+    }
 
     for (const preset of presets) {
       const range = preset.getValue();
+
       if (
         range.from.getTime() === value.from.getTime() &&
         range.to.getTime() === value.to.getTime()
@@ -181,6 +196,7 @@ export function QuickDateFilter({
         return preset.id;
       }
     }
+
     return "custom";
   }, [value, presets]);
 
@@ -188,9 +204,12 @@ export function QuickDateFilter({
     (presetId: string) => {
       if (!presetId || presetId === "any") {
         onChange(null);
+
         return;
       }
+
       const preset = presets.find((p) => p.id === presetId);
+
       if (preset) {
         const range = preset.getValue();
         onChange({ from: range.from, to: range.to });
@@ -207,7 +226,10 @@ export function QuickDateFilter({
       ]}
       value={selectedPreset}
       onValueChange={(presetId) => {
-        if (presetId === null) return;
+        if (presetId === null) {
+          return;
+        }
+
         handleChange(presetId);
       }}
     >

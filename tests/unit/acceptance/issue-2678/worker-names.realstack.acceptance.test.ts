@@ -1,7 +1,8 @@
+import type { Caller } from "./harness";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -11,13 +12,19 @@ import {
   fixtureIds,
   fixtureSql,
   keepAs,
+  readPgFailure,
 } from "./harness";
+import {
+  readColumn,
+  readText,
+  readInteger,
+} from "../../../fixtures/pg-results";
 import {
   commentAuthorsOf,
   commentsForReaderSql,
 } from "../shared/comments-for-reader";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -28,38 +35,41 @@ const ALIAS_DIFFERS =
   "a restricted or high-risk worker's public alias must differ from the legal name";
 
 const NEW_SINGLES = [
-  0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0xe0001, 0x180f, 0x17b4, 0x17b5,
-  0x2065, 0xe0000, 0x13441, 0x13442, 0x1d159, 0x070f,
+  0x11_5f, 0x11_60, 0x31_64, 0xff_a0, 0x28_00, 0xe_00_01, 0x18_0f, 0x17_b4,
+  0x17_b5, 0x20_65, 0xe_00_00, 0x1_34_41, 0x1_34_42, 0x1_d1_59, 0x07_0f,
 ];
+
 const NEW_RANGES: [number, number][] = [
-  [0xfe00, 0xfe0f],
-  [0xe0100, 0xe01ef],
-  [0xe0020, 0xe007f],
-  [0xfff9, 0xfffb],
-  [0x0001, 0x0008],
-  [0x000e, 0x001f],
-  [0x007f, 0x0084],
-  [0x0086, 0x009f],
-  [0x180b, 0x180d],
-  [0x1bca0, 0x1bca3],
-  [0x1d173, 0x1d17a],
-  [0x13430, 0x1343f],
-  [0xfff0, 0xfff8],
-  [0xe0002, 0xe001f],
-  [0xe0080, 0xe00ff],
-  [0xe01f0, 0xe0fff],
+  [0xfe_00, 0xfe_0f],
+  [0xe_01_00, 0xe_01_ef],
+  [0xe_00_20, 0xe_00_7f],
+  [0xff_f9, 0xff_fb],
+  [0x00_01, 0x00_08],
+  [0x00_0e, 0x00_1f],
+  [0x00_7f, 0x00_84],
+  [0x00_86, 0x00_9f],
+  [0x18_0b, 0x18_0d],
+  [0x1_bc_a0, 0x1_bc_a3],
+  [0x1_d1_73, 0x1_d1_7a],
+  [0x1_34_30, 0x1_34_3f],
+  [0xff_f0, 0xff_f8],
+  [0xe_00_02, 0xe_00_1f],
+  [0xe_00_80, 0xe_00_ff],
+  [0xe_01_f0, 0xe_0f_ff],
 ];
+
 const NEW_REMOVED = [
   ...new Set([
     ...NEW_SINGLES,
     ...NEW_RANGES.flatMap(([a, b]) => [a, Math.floor((a + b) / 2), b]),
   ]),
 ].sort((a, b) => a - b);
+
 const hex = (c: number) =>
   `U+${c
     .toString(16)
     .toUpperCase()
-    .padStart(c > 0xffff ? 5 : 4, "0")}`;
+    .padStart(c > 0xff_ff ? 5 : 4, "0")}`;
 
 const GUARDS: [string, string, string][] = [
   ["a visible Arabic format mark U+0601", "'Al' || chr(1537) || 'ice'", ""],
@@ -88,7 +98,8 @@ const GUARDS: [string, string, string][] = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r1: a worker's name outside Mission Control, and the safety text (plan :1003, #2805 note 1 and obligation 2)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+
     const id = {
       ...fixtureIds(),
       UX: randomUUID(),
@@ -101,17 +112,23 @@ describe.skipIf(!ADMIN_URL)(
       postX: randomUUID(),
       postOrg: randomUUID(),
     };
+
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);
     const admin = caller(id, "US", "mS", "TA");
-    const run = (who: object, sql: string) =>
-      queryAs("authenticated", who as never, sql);
-    const act = (who: object, sql: string) =>
-      writeAs("authenticated", who as never, sql);
+
+    const run = (who: Caller, sql: string) =>
+      queryAs("authenticated", who, sql);
+
+    const act = (who: Caller, sql: string) =>
+      writeAs("authenticated", who, sql);
+
     const refusal = async (sql: string) => {
       const r = await run(admin, sql);
+
       return r.code === null ? null : `${r.code} ${r.message}`;
     };
+
     const withoutAliasCheck = async (sql: string) => {
       await db.query(
         "alter table public.parties disable trigger parties_alias_check",
@@ -121,13 +138,10 @@ describe.skipIf(!ADMIN_URL)(
         "alter table public.parties enable trigger parties_alias_check",
       );
     };
+
     const avatar = (user: string) => `https://example.test/${user}.png`;
     const member = caller(id, "UDA", "mDA", "TA");
-    const keys = (names: string[]) =>
-      Object.fromEntries(names.map((n) => [n, randomUUID()])) as Record<
-        string,
-        string
-      >;
+
     const addUsers = async (named: Record<string, string>) => {
       for (const [user, name] of Object.entries(named)) {
         await db.query("insert into auth.users (id) values ($1)", [user]);
@@ -137,28 +151,33 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
     };
+
     const comment = async (post: string, users: string[]) => {
-      for (const user of users)
+      for (const user of users) {
         await db.query(
           "insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'acc2678 r2a')",
           [post, user],
         );
+      }
     };
-    const authorsAs = async (who: object, post: string) => {
+
+    const authorsAs = async (who: Caller, post: string) => {
       const r = await run(who, commentsForReaderSql(post));
+
       expect(r.code, r.message).toBeNull();
+
       return Object.fromEntries(
         (await commentAuthorsOf(db, r.rows)).map((row) => [
-          row.user_id,
+          readText(row.user_id),
           [row.display_name, row.avatar_url],
         ]),
       );
     };
 
-    beforeAll(async () => {
+    async function prepareWorkerNames() {
       await db.connect();
       await db.query("begin");
-      await db.query(fixtureSql(id as never));
+      await db.query(fixtureSql(id));
       await db.query(
         "update authz.memberships set is_tenant_admin = true where id = $1",
         [id.mS],
@@ -183,10 +202,12 @@ describe.skipIf(!ADMIN_URL)(
         "update public.parties set display_name = 'Party Vale' where id = $1",
         [id.pM2],
       );
+
       const restricted = await act(
         admin,
         `select public.set_worker_identity('${id.TA}', '${id.pMA}', 'Legal Rowan', null, null, null, 'restricted', 'Cedar', 'fixture') as r`,
       );
+
       expect(restricted.code, restricted.message).toBeNull();
       await db.query(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Party Xu'), ($2, $3, 'Party Reed')",
@@ -205,8 +226,8 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, id.UX, id.pX, id.UR, id.pR],
       );
       await db.query(
-        "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $4, $5, $7, 'From W', 'public', 'published'), ($2, $4, $6, $8, 'From X', 'public', 'published'), ($3, $4, null, null, 'From the organization', 'public', 'published')",
-        [id.postW, id.postX, id.postOrg, id.TA, id.UM, id.UX, id.mA, id.mX],
+        "insert into public.posts (id, tenant_id, ministry_assignment_id, content, visibility, status) values ($1, $4, $5, 'From W', 'public', 'published'), ($2, $4, $6, 'From X', 'public', 'published'), ($3, $4, null, 'From the organization', 'public', 'published')",
+        [id.postW, id.postX, id.postOrg, id.TA, id.mA, id.mX],
       );
       await db.query(
         "update public.posts set review_state = 'approved' where id = any($1::uuid[])",
@@ -224,7 +245,10 @@ describe.skipIf(!ADMIN_URL)(
         "update public.profiles set avatar_url = 'https://example.test/' || id || '.png' where id = any($1::uuid[])",
         [[id.UM, id.UM2, id.UX, id.UR, id.UDA, id.UDC, id.UD2, id.US, id.UBS]],
       );
-    });
+    }
+
+    beforeAll(prepareWorkerNames);
+
     afterAll(async () => {
       await db.query("rollback");
       await db.end();
@@ -239,22 +263,32 @@ describe.skipIf(!ADMIN_URL)(
            from unnest($1::int[]) as c order by c`,
         [NEW_REMOVED],
       );
+
       expect(
-        r.rows.map((row) => [hex(row.c), row.trailing, row.inside, row.alone]),
+        r.rows.map((row) => [
+          hex(readInteger(readColumn(row, "c"))),
+          readColumn(row, "trailing"),
+          readColumn(row, "inside"),
+          readColumn(row, "alone"),
+        ]),
       ).toEqual(NEW_REMOVED.map((c) => [hex(c), "Alice", "Alice", null]));
     });
 
     it("each newly removed character: an alias that is the legal name plus it is refused (23514), a legal name of it alone is refused (22023) and a reason of it alone is refused (22023)", async () => {
       await db.query("savepoint s");
+
       try {
         const created = await act(
           admin,
           `select public.set_worker_identity('${id.TA}', '${id.pM2}', 'Alice Smith', null, null, null, 'restricted', 'Juniper', 'fixture') as r`,
         );
+
         expect(created.code, created.message).toBeNull();
+
         const seen: [string, string | null, string | null, string | null][] =
           [];
-        for (const c of NEW_REMOVED)
+
+        for (const c of NEW_REMOVED) {
           seen.push([
             hex(c),
             await refusal(
@@ -267,6 +301,8 @@ describe.skipIf(!ADMIN_URL)(
               `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'restricted', null, null, chr(${c}))`,
             ),
           ]);
+        }
+
         expect(seen).toEqual(
           NEW_REMOVED.map((c) => [
             hex(c),
@@ -286,45 +322,65 @@ describe.skipIf(!ADMIN_URL)(
           `select private.normalize_safety_text(${sql}) as n, ${sql} as raw,
                   public.worker_public_display_name(${sql}, null, null) as projected`,
         );
-        const want = expected === "" ? r.rows[0].raw : expected;
-        expect([r.rows[0].n, r.rows[0].projected], label).toEqual([want, want]);
+
+        const want = expected === "" ? readColumn(r.rows[0], "raw") : expected;
+        expect(
+          [readColumn(r.rows[0], "n"), readColumn(r.rows[0], "projected")],
+          label,
+        ).toEqual([want, want]);
       }
     });
 
     it("with standard_conforming_strings off, both functions give the same results for the old and the new characters and the guards, and no escape_string_warning notice is raised", async () => {
       const notices: string[] = [];
-      const onNotice = (n: { message?: string }) =>
+
+      const onNotice = (n: { message?: string }) => {
         notices.push(n.message ?? "");
+      };
+
       db.on("notice", onNotice);
       await db.query("savepoint s");
+
       try {
         await db.query("set local standard_conforming_strings = off");
         await db.query("set local escape_string_warning = on");
+
         const r = await db.query(
           `select c,
                   private.normalize_safety_text('Al' || chr(c) || 'ice') as n,
                   public.worker_public_display_name('Al' || chr(c) || 'ice', null, null) as a,
                   public.worker_public_display_name(null, 'Al' || chr(c) || 'ice', null) as p
              from unnest($1::int[]) as c order by c`,
-          [[...NEW_REMOVED, 0x00ad, 0x200b, 0xfeff]],
+          [[...NEW_REMOVED, 0x00_ad, 0x20_0b, 0xfe_ff]],
         );
-        expect(r.rows.map((row) => [hex(row.c), row.n, row.a, row.p])).toEqual(
-          [...NEW_REMOVED, 0x00ad, 0x200b, 0xfeff]
+
+        expect(
+          r.rows.map((row) => [
+            hex(readInteger(readColumn(row, "c"))),
+            readColumn(row, "n"),
+            readColumn(row, "a"),
+            readColumn(row, "p"),
+          ]),
+        ).toEqual(
+          [...NEW_REMOVED, 0x00_ad, 0x20_0b, 0xfe_ff]
             .sort((x, y) => x - y)
             .map((c) => [hex(c), "Alice", "Alice", "Alice"]),
         );
+
         for (const [label, sql, expected] of GUARDS) {
           const g = await db.query(
             `select private.normalize_safety_text(${sql}) as n, ${sql} as raw`,
           );
-          expect(g.rows[0].n, label).toBe(
-            expected === "" ? g.rows[0].raw : expected,
+
+          expect(readColumn(g.rows[0], "n"), label).toBe(
+            expected === "" ? readColumn(g.rows[0], "raw") : expected,
           );
         }
       } finally {
         await db.query("rollback to savepoint s");
         db.off("notice", onNotice);
       }
+
       expect(notices.filter((m) => /nonstandard use of/i.test(m))).toEqual([]);
     });
 
@@ -336,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
            from public.missionaries as m
           where m.id in ('${id.mA}', '${id.m2}', '${id.mX}', '${id.mR}')`,
       );
+
       expect(r.code, r.message).toBeNull();
       expect(
         Object.fromEntries(r.rows.map((row) => [row.id, row.name])),
@@ -345,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.mX]: null,
         [id.mR]: null,
       });
+
       const posts = await queryAs(
         "service_role",
         {},
@@ -352,6 +410,7 @@ describe.skipIf(!ADMIN_URL)(
            from public.posts as p
           where p.id in ('${id.postW}', '${id.postX}', '${id.postOrg}')`,
       );
+
       expect(posts.code, posts.message).toBeNull();
       expect(
         Object.fromEntries(posts.rows.map((row) => [row.id, row.name])),
@@ -366,8 +425,10 @@ describe.skipIf(!ADMIN_URL)(
         "select private.assignment_for_profile($1, $2) as a",
         [id.TA, id.UM],
       );
+
       expect(one.rows).toEqual([{ a: id.mA }]);
       await db.query("savepoint s");
+
       try {
         const second = randomUUID();
         await db.query("insert into auth.users (id) values ($1)", [second]);
@@ -375,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [id.TA, second, id.pMA],
         );
+
         const r = await db.query(
           `select private.assignment_for_profile($1, $2) as two,
                   private.assignment_for_profile($1, $3) as none,
@@ -382,6 +444,7 @@ describe.skipIf(!ADMIN_URL)(
                   private.assignment_for_profile($1, null) as no_profile`,
           [id.TA, id.UM, id.UDA],
         );
+
         expect(r.rows).toEqual([
           { two: null, none: null, no_tenant: null, no_profile: null },
         ]);
@@ -392,35 +455,35 @@ describe.skipIf(!ADMIN_URL)(
 
     it("every branch of the projection: high_risk with and without an alias, sensitive without one, standard with one, and a worker with no profile; a post's author resolves only a sole worker row in the post's own organization (F5; D-18, AL-2678 WP5-Expand: a worker's login is its account link, so the author with two rows here is one whose worker's Party a second login links)", async () => {
       await db.query("savepoint s");
+
       try {
-        const k = Object.fromEntries(
-          [
-            "UHA",
-            "UHN",
-            "USN",
-            "USA",
-            "UBW",
-            "pHA",
-            "pHN",
-            "pSN",
-            "pSA",
-            "pNP",
-            "pBW",
-            "pDup2",
-            "UDup2",
-            "mHA",
-            "mHN",
-            "mSN",
-            "mSA",
-            "mNP",
-            "mBW",
-            "mDup2",
-            "postBWinA",
-            "postBWinB",
-            "postMinB",
-            "postM2",
-          ].map((n) => [n, randomUUID()]),
-        ) as Record<string, string>;
+        const k = {
+          UHA: randomUUID(),
+          UHN: randomUUID(),
+          USN: randomUUID(),
+          USA: randomUUID(),
+          UBW: randomUUID(),
+          pHA: randomUUID(),
+          pHN: randomUUID(),
+          pSN: randomUUID(),
+          pSA: randomUUID(),
+          pNP: randomUUID(),
+          pBW: randomUUID(),
+          pDup2: randomUUID(),
+          UDup2: randomUUID(),
+          mHA: randomUUID(),
+          mHN: randomUUID(),
+          mSN: randomUUID(),
+          mSA: randomUUID(),
+          mNP: randomUUID(),
+          mBW: randomUUID(),
+          mDup2: randomUUID(),
+          postBWinA: randomUUID(),
+          postBWinB: randomUUID(),
+          postMinB: randomUUID(),
+          postM2: randomUUID(),
+        };
+
         await db.query(
           "insert into auth.users (id) values ($1), ($2), ($3), ($4), ($5), ($6)",
           [k.UHA, k.UHN, k.USN, k.USA, k.UBW, k.UDup2],
@@ -492,11 +555,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await db.query(
-          `insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values
-             ($1, $5, $7, null, 'B worker in A', 'public', 'published'),
-             ($2, $6, $7, $10, 'B worker in B', 'public', 'published'),
-             ($3, $6, $8, $11, 'A and B worker in B', 'public', 'published'),
-             ($4, $5, $9, null, 'Two rows in A', 'public', 'published')`,
+          `insert into public.posts (id, tenant_id, ministry_assignment_id, content, visibility, status) values
+             ($1, $5, null, 'B worker in A', 'public', 'published'),
+             ($2, $6, $7, 'B worker in B', 'public', 'published'),
+             ($3, $6, $8, 'A and B worker in B', 'public', 'published'),
+             ($4, $5, null, 'Two rows in A', 'public', 'published')`,
           [
             k.postBWinA,
             k.postBWinB,
@@ -504,9 +567,6 @@ describe.skipIf(!ADMIN_URL)(
             k.postM2,
             id.TA,
             id.TB,
-            k.UBW,
-            id.UM,
-            id.UM2,
             k.mBW,
             id.mB,
           ],
@@ -515,38 +575,42 @@ describe.skipIf(!ADMIN_URL)(
           "update public.posts set review_state = 'approved' where id = any($1::uuid[])",
           [[k.postBWinA, k.postBWinB, k.postMinB, k.postM2]],
         );
+
         const workers = await queryAs(
           "service_role",
           {},
           `select m.id, public.worker_public_name(m) as name from public.missionaries as m
             where m.id in ('${k.mHA}', '${k.mHN}', '${k.mSN}', '${k.mSA}', '${k.mNP}', '${k.mBW}')`,
         );
+
         expect(workers.code, workers.message).toBeNull();
         expect(
           Object.fromEntries(workers.rows.map((r) => [r.id, r.name])),
         ).toEqual({
-          [k.mHA!]: "Birch",
-          [k.mHN!]: null,
-          [k.mSN!]: "Party Sens",
-          [k.mSA!]: "Aspen",
-          [k.mNP!]: "Party Noprof",
-          [k.mBW!]: "Party Bravo",
+          [k.mHA]: "Birch",
+          [k.mHN]: null,
+          [k.mSN]: "Party Sens",
+          [k.mSA]: "Aspen",
+          [k.mNP]: "Party Noprof",
+          [k.mBW]: "Party Bravo",
         });
+
         const posts = await queryAs(
           "service_role",
           {},
           `select p.id, public.post_author_public_name(p) as name from public.posts as p
             where p.id in ('${id.postW}', '${k.postBWinA}', '${k.postBWinB}', '${k.postMinB}', '${k.postM2}')`,
         );
+
         expect(posts.code, posts.message).toBeNull();
         expect(
           Object.fromEntries(posts.rows.map((r) => [r.id, r.name])),
         ).toEqual({
           [id.postW]: "Cedar",
-          [k.postBWinA!]: null,
-          [k.postBWinB!]: "Party Bravo",
-          [k.postMinB!]: "Missionary A in B",
-          [k.postM2!]: null,
+          [k.postBWinA]: null,
+          [k.postBWinB]: "Party Bravo",
+          [k.postMinB]: "Missionary A in B",
+          [k.postM2]: null,
         });
       } finally {
         await db.query("rollback to savepoint s");
@@ -555,45 +619,58 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the projection names the Party only for a standard or sensitive worker: an unknown level or a NULL level gets the alias or NULL (F6, fail closed)", async () => {
       await db.query("savepoint s");
+
       try {
         const checks = await db.query(
           `select conname from pg_constraint
             where conrelid = 'public.parties'::regclass and contype = 'c'
               and pg_get_constraintdef(oid) like '%security_level%'`,
         );
-        for (const { conname } of checks.rows)
+
+        for (const { conname } of checks.rows) {
           await db.query(
             `alter table public.parties drop constraint "${conname}"`,
           );
+        }
+
         await db.query(
           "alter table public.parties alter column security_level drop not null",
         );
+
         const name = async () =>
-          (
-            await db.query(
-              "select public.worker_public_name(m) as name from public.missionaries as m where m.id = $1",
-              [id.m2],
-            )
-          ).rows[0].name;
+          readColumn(
+            (
+              await db.query(
+                "select public.worker_public_name(m) as name from public.missionaries as m where m.id = $1",
+                [id.m2],
+              )
+            ).rows[0],
+            "name",
+          );
+
         await db.query(
           "update public.parties set security_level = 'critical' where id = $1",
           [id.pM2],
         );
-        expect(await name(), "an unknown level, no alias").toBeNull();
+        await expect(name(), "an unknown level, no alias").resolves.toBeNull();
         await withoutAliasCheck(
           `update public.parties set security_level = null where id = '${id.pM2}'`,
         );
-        expect(await name(), "a NULL level, no alias").toBeNull();
+        await expect(name(), "a NULL level, no alias").resolves.toBeNull();
         await db.query(
           "update public.parties set public_alias = 'Willow' where id = $1",
           [id.pM2],
         );
-        expect(await name(), "a NULL level with an alias").toBe("Willow");
+        await expect(name(), "a NULL level with an alias").resolves.toBe(
+          "Willow",
+        );
         await db.query(
           "update public.parties set security_level = 'critical' where id = $1",
           [id.pM2],
         );
-        expect(await name(), "an unknown level with an alias").toBe("Willow");
+        await expect(name(), "an unknown level with an alias").resolves.toBe(
+          "Willow",
+        );
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -601,9 +678,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("r2a C2: the member comment read (post_comments_for_reader since AL-2671) fails closed on a level the constraint forbids today: with the level's CHECK and NOT NULL dropped, a worker and a non-worker at 'critical' and at NULL get no name and no photo without an alias, and the alias and no photo with one", async () => {
       await db.query("savepoint s");
+
       try {
-        const k = keys(["UCN", "pCN"]);
-        await addUsers({ [k.UCN!]: "Profile Cotton" });
+        const k = { UCN: randomUUID(), pCN: randomUUID() };
+        await addUsers({ [k.UCN]: "Profile Cotton" });
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Party Cotton')",
           [k.pCN, id.TA],
@@ -612,21 +690,30 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [id.TA, k.UCN, k.pCN],
         );
-        await comment(id.postOrg, [id.UM2, k.UCN!]);
+        await comment(id.postOrg, [id.UM2, k.UCN]);
+
         const checks = await db.query(
           `select conname from pg_constraint
             where conrelid = 'public.parties'::regclass and contype = 'c'
               and pg_get_constraintdef(oid) like '%security_level%'`,
         );
-        for (const { conname } of checks.rows)
+
+        for (const { conname } of checks.rows) {
           await db.query(
             `alter table public.parties drop constraint "${conname}"`,
           );
+        }
+
         await db.query(
           "alter table public.parties alter column security_level drop not null",
         );
-        const seen: Record<string, unknown> = {};
-        for (const level of ["'critical'", "null"])
+
+        const seen: Record<
+          string,
+          { worker: unknown[] | undefined; nonWorker: unknown[] | undefined }
+        > = {};
+
+        for (const level of ["'critical'", "null"]) {
           for (const aliased of [false, true]) {
             await withoutAliasCheck(
               `update public.parties set security_level = ${level}, public_alias = ${aliased ? "'Willow'" : "null"} where id = '${id.pM2}';
@@ -635,9 +722,11 @@ describe.skipIf(!ADMIN_URL)(
             const got = await authorsAs(member, id.postOrg);
             seen[`${level}${aliased ? " with an alias" : ""}`] = {
               worker: got[id.UM2],
-              nonWorker: got[k.UCN!],
+              nonWorker: got[k.UCN],
             };
           }
+        }
+
         expect(seen).toEqual({
           "'critical'": { worker: [null, null], nonWorker: [null, null] },
           "'critical' with an alias": {
@@ -665,6 +754,7 @@ describe.skipIf(!ADMIN_URL)(
         ["private.worker_public_name_for(uuid, uuid)", false],
         ["private.assignment_for_profile(uuid, uuid)", false],
       ] as const;
+
       for (const [fn, served] of fns) {
         const r = await db.query(
           `select has_function_privilege('anon', $1, 'execute') as anon,
@@ -679,6 +769,7 @@ describe.skipIf(!ADMIN_URL)(
                   (select proconfig from pg_proc where oid = $1::regprocedure) as config`,
           [fn],
         );
+
         expect(r.rows[0], fn).toEqual({
           anon: false,
           authenticated: false,
@@ -690,7 +781,8 @@ describe.skipIf(!ADMIN_URL)(
           config: ['search_path=""'],
         });
       }
-      for (const role of ["anon", "authenticated"])
+
+      for (const role of ["anon", "authenticated"]) {
         for (const [fn, row] of [
           [
             "worker_public_name",
@@ -698,7 +790,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [
             "post_author_public_name",
-            `jsonb_populate_record(null::public.posts, jsonb_build_object('id', '${id.postW}', 'tenant_id', '${id.TA}', 'missionary_id', '${id.UM}'))`,
+            `jsonb_populate_record(null::public.posts, jsonb_build_object('id', '${id.postW}', 'tenant_id', '${id.TA}', 'ministry_assignment_id', '${id.mA}'))`,
           ],
         ] as const) {
           const r = await queryAs(
@@ -706,33 +798,37 @@ describe.skipIf(!ADMIN_URL)(
             role === "anon" ? {} : admin,
             `select public.${fn}(${row}) as name`,
           );
+
           expect([r.code, r.message], `${role} ${fn}`).toEqual([
             "42501",
             `permission denied for function ${fn}`,
           ]);
         }
+      }
     });
 
     it("r2a test 1: a member of the post's organization reads W by the alias with no photo, V by the Party name with the photo, X, Y (two worker rows here) and Z (a restricted worker of another organization only) as NULL with no photo, D by the display name with the photo, and N, whose profile is gone, as one row of NULLs; no row holds a forbidden name (gate a; D-18, AL-2678 WP5-Expand: each worker's login is its account link, so Y's two worker rows here become a second login on Y's worker's Party)", async () => {
       await db.query("savepoint s");
+
       try {
-        const k = keys([
-          "UY",
-          "UY2",
-          "UZ",
-          "UN",
-          "pY1",
-          "pY2",
-          "pZ",
-          "mY1",
-          "mY2",
-          "mZ",
-          "mZA",
-        ]);
+        const k = {
+          UY: randomUUID(),
+          UY2: randomUUID(),
+          UZ: randomUUID(),
+          UN: randomUUID(),
+          pY1: randomUUID(),
+          pY2: randomUUID(),
+          pZ: randomUUID(),
+          mY1: randomUUID(),
+          mY2: randomUUID(),
+          mZ: randomUUID(),
+          mZA: randomUUID(),
+        };
+
         await addUsers({
-          [k.UY!]: "Profile Yew",
-          [k.UZ!]: "Profile Zed",
-          [k.UN!]: "Profile Gone",
+          [k.UY]: "Profile Yew",
+          [k.UZ]: "Profile Zed",
+          [k.UN]: "Profile Gone",
         });
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $4, 'Party Yew One'), ($2, $4, 'Party Yew Two'), ($3, $5, 'Party Zed')",
@@ -760,9 +856,9 @@ describe.skipIf(!ADMIN_URL)(
           id.UM2,
           id.UX,
           id.UDA,
-          k.UY!,
-          k.UZ!,
-          k.UN!,
+          k.UY,
+          k.UZ,
+          k.UN,
         ]);
         const got = await authorsAs(member, id.postOrg);
         expect(got).toEqual({
@@ -770,9 +866,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.UM2]: ["Party Vale", null],
           [id.UX]: [null, null],
           [id.UDA]: ["Donor Dee", avatar(id.UDA)],
-          [k.UY!]: [null, null],
-          [k.UZ!]: [null, null],
-          [k.UN!]: [null, null],
+          [k.UY]: [null, null],
+          [k.UZ]: [null, null],
+          [k.UN]: [null, null],
         });
         expect(JSON.stringify(got)).not.toMatch(FORBIDDEN);
       } finally {
@@ -782,11 +878,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("r2a test 1, guard, amended by the WP7 pull request 1 fix round (AL-2680, S7): a member of another organization only gets no commenter at all, not even their user ids", async () => {
       await db.query("savepoint s");
+
       try {
         await comment(id.postOrg, [id.UM, id.UM2, id.UX, id.UDA]);
-        expect(
-          await authorsAs(caller(id, "UBS", "mBS", "TB"), id.postOrg),
-        ).toEqual({});
+        await expect(
+          authorsAs(caller(id, "UBS", "mBS", "TB"), id.postOrg),
+        ).resolves.toEqual({});
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -805,6 +902,7 @@ describe.skipIf(!ADMIN_URL)(
                           'authz.post_comment_author_names(uuid)'::regprocedure)
           order by 1`,
       );
+
       expect(r.rows).toEqual([
         {
           fn: "authz.post_comment_author_names(uuid)",
@@ -829,6 +927,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("r2a test 1 (N3, with the fix rounds' F1 and C1; C1 holds ta_restricted's allowlist for high-risk: a worker with a second, high-risk Party here gets no name, a high-risk non-worker its alias; D-18, AL-2678 WP5-Expand: a login holds one account link per organization, so each second Party here moves to the other organization and R5's and the high-risk worker's rows are shared with a second login): a commenter's Parties count in every organization, at every level:R1, A and a high-risk worker by their alias here, L by the alias of a worker row it is linked to, a sensitive worker by its Party name and a sensitive or whitespace-aliased person by the display name, both with the photo; R2 (by link or by donor row), R3, R3b, R3c, R4, R5, a high-risk person without an alias, a person whose alias is only invisible characters, a standard worker of another organization only and a linked person whose profile is gone by no name and no photo; no row holds a forbidden name", async () => {
       await db.query("savepoint s");
+
       try {
         const people = [
           "UR1",
@@ -852,69 +951,92 @@ describe.skipIf(!ADMIN_URL)(
           "UA2",
           "UHR5",
           "UHRA",
-        ];
-        const k = keys([
-          ...people,
-          "UR5x",
-          "UHR5x",
-          "pR1",
-          "pR2",
-          "pR2d",
-          "pR3",
-          "pR4s",
-          "pR4r",
-          "pL",
-          "pR5",
-          "pR5r",
-          "pR3bB",
-          "pR3bA",
-          "pA",
-          "pHW",
-          "pHN",
-          "pSW",
-          "pSN",
-          "pRI",
-          "pWS",
-          "pTS",
-          "pN2",
-          "pR3cB",
-          "pR3cA",
-          "pA2A",
-          "pA2B",
-          "mL",
-          "mR5",
-          "mHW",
-          "mSW",
-          "mTS",
-          "pHR5",
-          "pHR5h",
-          "pHRA",
-          "mHR5",
-        ]);
+        ] as const;
+
+        const k = {
+          UR1: randomUUID(),
+          UR2: randomUUID(),
+          UR2d: randomUUID(),
+          UR3: randomUUID(),
+          UR4: randomUUID(),
+          UL: randomUUID(),
+          UR5: randomUUID(),
+          UR3b: randomUUID(),
+          UA: randomUUID(),
+          UHW: randomUUID(),
+          UHN: randomUUID(),
+          USW: randomUUID(),
+          USN: randomUUID(),
+          URI: randomUUID(),
+          UWS: randomUUID(),
+          UTS: randomUUID(),
+          UN2: randomUUID(),
+          UR3c: randomUUID(),
+          UA2: randomUUID(),
+          UHR5: randomUUID(),
+          UHRA: randomUUID(),
+          UR5x: randomUUID(),
+          UHR5x: randomUUID(),
+          pR1: randomUUID(),
+          pR2: randomUUID(),
+          pR2d: randomUUID(),
+          pR3: randomUUID(),
+          pR4s: randomUUID(),
+          pR4r: randomUUID(),
+          pL: randomUUID(),
+          pR5: randomUUID(),
+          pR5r: randomUUID(),
+          pR3bB: randomUUID(),
+          pR3bA: randomUUID(),
+          pA: randomUUID(),
+          pHW: randomUUID(),
+          pHN: randomUUID(),
+          pSW: randomUUID(),
+          pSN: randomUUID(),
+          pRI: randomUUID(),
+          pWS: randomUUID(),
+          pTS: randomUUID(),
+          pN2: randomUUID(),
+          pR3cB: randomUUID(),
+          pR3cA: randomUUID(),
+          pA2A: randomUUID(),
+          pA2B: randomUUID(),
+          mL: randomUUID(),
+          mR5: randomUUID(),
+          mHW: randomUUID(),
+          mSW: randomUUID(),
+          mTS: randomUUID(),
+          pHR5: randomUUID(),
+          pHR5h: randomUUID(),
+          pHRA: randomUUID(),
+          mHR5: randomUUID(),
+        };
+
         await addUsers({
-          [k.UR1!]: "Profile Fern",
-          [k.UR2!]: "Profile Reed",
-          [k.UR2d!]: "Profile Reed",
-          [k.UR3!]: "Profile Fen",
-          [k.UR4!]: "Profile Briar",
-          [k.UL!]: "Profile Moss",
-          [k.UR5!]: "Profile Hazel",
-          [k.UR3b!]: "Profile Fenn",
-          [k.UA!]: "Profile Linden",
-          [k.UHW!]: "Profile Holm",
-          [k.UHN!]: "Profile Hearn",
-          [k.USW!]: "Profile Sage",
-          [k.USN!]: "Sorrel Shown",
-          [k.URI!]: "Profile Ivy",
-          [k.UWS!]: "Whit Shown",
-          [k.UTS!]: "Profile Tarn",
-          [k.UN2!]: "Profile Nettle",
-          [k.UR3c!]: "Profile Laurel",
-          [k.UA2!]: "Avens Shown",
-          [k.UHR5!]: "Profile Alder",
-          [k.UHRA!]: "Profile Bramble",
+          [k.UR1]: "Profile Fern",
+          [k.UR2]: "Profile Reed",
+          [k.UR2d]: "Profile Reed",
+          [k.UR3]: "Profile Fen",
+          [k.UR4]: "Profile Briar",
+          [k.UL]: "Profile Moss",
+          [k.UR5]: "Profile Hazel",
+          [k.UR3b]: "Profile Fenn",
+          [k.UA]: "Profile Linden",
+          [k.UHW]: "Profile Holm",
+          [k.UHN]: "Profile Hearn",
+          [k.USW]: "Profile Sage",
+          [k.USN]: "Sorrel Shown",
+          [k.URI]: "Profile Ivy",
+          [k.UWS]: "Whit Shown",
+          [k.UTS]: "Profile Tarn",
+          [k.UN2]: "Profile Nettle",
+          [k.UR3c]: "Profile Laurel",
+          [k.UA2]: "Avens Shown",
+          [k.UHR5]: "Profile Alder",
+          [k.UHRA]: "Profile Bramble",
         });
-        const parties: [string, "TA" | "TB", string][] = [
+
+        const parties: [keyof typeof k, "TA" | "TB", string][] = [
           ["pR1", "TA", "Party Fern"],
           ["pR2", "TA", "Party Reed"],
           ["pR2d", "TA", "Party Reed D"],
@@ -943,13 +1065,21 @@ describe.skipIf(!ADMIN_URL)(
           ["pHR5h", "TB", "Party Alder H"],
           ["pHRA", "TA", "Party Bramble"],
         ];
-        for (const [party, tenant, name] of parties)
+
+        for (const [party, tenant, name] of parties) {
           await db.query(
             "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
             [k[party], id[tenant], name],
           );
-        const level = (party: string, security: string, aliasSql: string) =>
+        }
+
+        const level = (
+          party: keyof typeof k,
+          security: string,
+          aliasSql: string,
+        ) =>
           `update public.parties set security_level = '${security}', security_level_source = 'manual', public_alias = ${aliasSql} where id = '${k[party]}';`;
+
         await withoutAliasCheck(
           [
             level("pR1", "restricted", "'Fern'"),
@@ -978,7 +1108,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set public_alias = 'Linden' where id = $1",
           [k.pA],
         );
-        const workers: [string, "TA" | "TB", string, string | null][] = [
+
+        const workers: [
+          keyof typeof k,
+          "TA" | "TB",
+          keyof typeof k,
+          keyof typeof k | null,
+        ][] = [
           ["mL", "TA", "pL", null],
           ["mR5", "TA", "pR5", "UR5"],
           ["mHW", "TA", "pHW", "UHW"],
@@ -986,20 +1122,23 @@ describe.skipIf(!ADMIN_URL)(
           ["mTS", "TB", "pTS", "UTS"],
           ["mHR5", "TA", "pHR5", "UHR5"],
         ];
-        for (const [row, tenant, party] of workers)
+
+        for (const [row, tenant, party] of workers) {
           await db.query(
             "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
             [k[row], id[tenant], k[party]],
           );
+        }
+
         await db.query("insert into auth.users (id) values ($1), ($2)", [
           k.UR5x,
           k.UHR5x,
         ]);
-        const links: ["TA" | "TB", string, string][] = [
-          ...workers.flatMap(([, tenant, party, user]) =>
-            user === null
-              ? []
-              : [[tenant, user, party] as ["TA" | "TB", string, string]],
+
+        const links: ["TA" | "TB", keyof typeof k, keyof typeof k][] = [
+          ...workers.flatMap<["TA" | "TB", keyof typeof k, keyof typeof k]>(
+            ([, tenant, party, user]) =>
+              user === null ? [] : [[tenant, user, party]],
           ),
           ["TA", "UR5x", "pR5"],
           ["TA", "UHR5x", "pHR5"],
@@ -1020,12 +1159,15 @@ describe.skipIf(!ADMIN_URL)(
           ["TB", "UA2", "pA2B"],
           ["TA", "UHRA", "pHRA"],
         ];
-        for (const [tenant, user, party] of links)
+
+        for (const [tenant, user, party] of links) {
           await db.query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
             [id[tenant], k[user], k[party]],
           );
-        const donorRows: ["TA" | "TB", string, string][] = [
+        }
+
+        const donorRows: ["TA" | "TB", keyof typeof k, keyof typeof k][] = [
           ["TA", "UR2d", "pR2d"],
           ["TB", "UR4", "pR4r"],
           ["TB", "UR5", "pR5r"],
@@ -1033,6 +1175,7 @@ describe.skipIf(!ADMIN_URL)(
           ["TA", "UR3c", "pR3cA"],
           ["TB", "UHR5", "pHR5h"],
         ];
+
         for (const [tenant, user, party] of donorRows) {
           await db.query(
             "insert into public.donors (tenant_id, party_id, name, email) values ($1, $2, 'Donor row', 'acc2678-n3-' || $3::text || '@example.test')",
@@ -1043,14 +1186,15 @@ describe.skipIf(!ADMIN_URL)(
             [id[tenant], k[user], k[party]],
           );
         }
+
         await db.query("delete from public.profiles where id = $1", [k.UN2]);
         await comment(
           id.postOrg,
-          people.map((p) => k[p]!),
+          people.map((p) => k[p]),
         );
         const got = await authorsAs(member, id.postOrg);
         expect(Object.keys(got)).toHaveLength(people.length);
-        const byLabel = Object.fromEntries(people.map((p) => [p, got[k[p]!]]));
+        const byLabel = Object.fromEntries(people.map((p) => [p, got[k[p]]]));
         expect(byLabel).toEqual({
           UR1: ["Fern", null],
           UR2: [null, null],
@@ -1060,17 +1204,17 @@ describe.skipIf(!ADMIN_URL)(
           UL: ["Moss", null],
           UR5: [null, null],
           UR3b: [null, null],
-          UA: ["Linden", avatar(k.UA!)],
+          UA: ["Linden", avatar(k.UA)],
           UHW: ["Holly", null],
           UHN: [null, null],
           USW: ["Party Sage", null],
-          USN: ["Sorrel Shown", avatar(k.USN!)],
+          USN: ["Sorrel Shown", avatar(k.USN)],
           URI: [null, null],
-          UWS: ["Whit Shown", avatar(k.UWS!)],
+          UWS: ["Whit Shown", avatar(k.UWS)],
           UTS: [null, null],
           UN2: [null, null],
           UR3c: [null, null],
-          UA2: ["Avens Shown", avatar(k.UA2!)],
+          UA2: ["Avens Shown", avatar(k.UA2)],
           UHR5: [null, null],
           UHRA: ["Bramble", null],
         });
@@ -1085,10 +1229,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("r2a test 1 (N3, S): W's comment on a post of W's other organization, read by a member there, names W by that organization's projection and shows no photo, because W is restricted elsewhere", async () => {
       await db.query("savepoint s");
+
       try {
         const postS = randomUUID();
         await db.query(
-          "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $2, null, 'In B', 'public', 'published')",
+          "insert into public.posts (id, tenant_id, content, visibility, status) values ($1, $2, 'In B', 'public', 'published')",
           [postS, id.TB],
         );
         await db.query(
@@ -1106,20 +1251,22 @@ describe.skipIf(!ADMIN_URL)(
 
     it("r2a test 1 (N3, G), guard, amended by WP7 pull request 1 (AL-2680): a published public post with no organization holds no comment, since a comment takes its post's tenant (23502), so it names no commenter", async () => {
       await db.query("savepoint s");
+
       try {
         const postG = randomUUID();
         await db.query(
-          "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, null, null, 'Nowhere', 'public', 'published')",
+          "insert into public.posts (id, tenant_id, content, visibility, status) values ($1, null, 'Nowhere', 'public', 'published')",
           [postG],
         );
         await db.query("savepoint g");
-        const refused = await comment(postG, [id.UDA]).then(
-          () => "inserted",
-          (e: { code?: string }) => e.code,
-        );
+
+        const refused = await comment(postG, [id.UDA])
+          .then(() => "inserted")
+          .catch((error: unknown) => readPgFailure(error).code);
+
         await db.query("rollback to savepoint g");
         expect(refused).toBe("23502");
-        expect(await authorsAs(member, postG)).toEqual({});
+        await expect(authorsAs(member, postG)).resolves.toEqual({});
       } finally {
         await db.query("rollback to savepoint s");
       }

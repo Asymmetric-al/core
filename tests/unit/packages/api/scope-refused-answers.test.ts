@@ -1,7 +1,17 @@
+import type { Database } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type * as AuthModule from "../../../../packages/auth/context";
+import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
 
 /**
@@ -13,43 +23,46 @@ import type { AuthContext } from "../../../../packages/auth/context";
  * other reason does not. The status and body stay as they were.
  */
 
-const h = vi.hoisted(() => ({ auth: vi.fn() }));
+const transport = vi.fn<typeof fetch>();
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-  },
-}));
+const clientAccess = vi.hoisted(() => vi.fn());
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "refusal-forbidden");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Catch service-client construction on refusal. Fetch cannot detect access that stops before a query is sent.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient<Database>>) => {
+      if (args[1] === "refusal-forbidden") {
+        clientAccess();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient<Database>(...args);
+    },
+  };
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The refusal cases must reject even a property read on a session client before it sends any request. A transport alone cannot observe access that stops before I/O.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () =>
     new Proxy(
       {},
       {
         get: (_target, key) => {
+          clientAccess(String(key));
           throw new Error(`session client used: ${String(key)}`);
         },
       },
     ),
 }));
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const USER = "00000000-0000-4000-9000-0000000000c1";
 
@@ -66,6 +79,7 @@ const REFUSED: AuthContext = {
   scopeRefused: true,
   profileId: "00000000-0000-4000-8000-0000000000c9",
 };
+
 /** The same person, refused for a reason that is not the page's scope. */
 const OTHERWISE: AuthContext = {
   ...REFUSED,
@@ -73,18 +87,33 @@ const OTHERWISE: AuthContext = {
   scopeRefused: false,
 };
 
-const request = (path: string, init: RequestInit = {}) =>
-  new NextRequest(`http://localhost${path}`, init);
+let proposed: boolean;
+
+function request(
+  path: string,
+  init: ConstructorParameters<typeof NextRequest>[1] = {},
+) {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", "Bearer fixture");
+  headers.set("x-asym-role-class", "staff");
+
+  if (proposed) {
+    headers.set("x-asym-assignment", "00000000-0000-4000-8000-0000000000ff");
+  }
+
+  return new NextRequest(`http://localhost${path}`, { ...init, headers });
+}
 
 type Answer = () => Promise<Response>;
 
-const answers: Array<[string, Answer]> = [
+const answers: [string, Answer][] = [
   [
     "Member Care's gate",
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/admin/member-care/dashboard");
-      return GET(request("/api/admin/member-care/dashboard"));
+
+      return await GET(request("/api/admin/member-care/dashboard"));
     },
   ],
   [
@@ -92,10 +121,15 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { requireSupportHubAccess } =
         await import("../../../../packages/api/src/admin/support-hub/route-helpers");
+
       const result = await requireSupportHubAccess(
         request("/api/admin/support-hub/tickets"),
       );
-      if (result.ok) throw new Error("expected a refusal");
+
+      if (result.ok) {
+        throw new Error("expected a refusal");
+      }
+
       return result.response;
     },
   ],
@@ -104,16 +138,19 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { requireCrmAccess } =
         await import("../../../../packages/api/src/crm/auth/access");
+
       const { toErrorResponse } =
         await import("../../../../packages/api/src/shared/http-errors");
+
       try {
-        requireCrmAccess(await h.auth(), {
-          action: "read",
-          resourceType: "contact",
-        } as Parameters<typeof requireCrmAccess>[1]);
+        requireCrmAccess(await getAuthContext(request("/api/crm")), {
+          action: "crm.record.read",
+          resourceType: "record",
+        });
       } catch (error) {
         return toErrorResponse(error);
       }
+
       throw new Error("expected a refusal");
     },
   ],
@@ -121,7 +158,8 @@ const answers: Array<[string, Answer]> = [
     "the post like reaction route",
     async () => {
       const { POST } = await import("../../../../packages/api/src/posts/like");
-      return POST(
+
+      return await POST(
         request("/api/posts/11111111-2222-4333-8444-555555555555/like", {
           method: "POST",
         }),
@@ -138,7 +176,8 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/missionaries/metrics");
-      return GET(request("/api/missionaries/m-1/metrics"), {
+
+      return await GET(request("/api/missionaries/m-1/metrics"), {
         params: Promise.resolve({ id: "m-1" }),
       });
     },
@@ -147,7 +186,8 @@ const answers: Array<[string, Answer]> = [
     "the post edit route",
     async () => {
       const { PATCH } = await import("../../../../packages/api/src/posts/post");
-      return PATCH(
+
+      return await PATCH(
         request("/api/posts/11111111-2222-4333-8444-555555555555", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -170,7 +210,8 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/posts/comments");
-      return GET(
+
+      return await GET(
         request("/api/posts/11111111-2222-4333-8444-555555555555/comments"),
         {
           params: Promise.resolve({
@@ -185,7 +226,11 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences");
-      return GET(request("/api/donor/feed-preferences"));
+
+      const response = await GET(request("/api/donor/feed-preferences"));
+      assert.isDefined(response);
+
+      return response;
     },
   ],
   // JR8's sweep: three routes threw the shared refusal from their guard and
@@ -195,7 +240,8 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/admin/posts/post");
-      return GET(request("/api/admin/posts/p-1"), {
+
+      return await GET(request("/api/admin/posts/p-1"), {
         params: Promise.resolve({ postId: "p-1" }),
       });
     },
@@ -205,7 +251,8 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { PATCH } =
         await import("../../../../packages/api/src/admin/comments/comment");
-      return PATCH(
+
+      return await PATCH(
         request("/api/admin/comments/c-1", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -220,7 +267,8 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { PATCH } =
         await import("../../../../packages/api/src/follower-requests/request");
-      return PATCH(
+
+      return await PATCH(
         request("/api/follower-requests/r-1", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -235,26 +283,86 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { POST } =
         await import("../../../../packages/api/src/feed-preferences");
-      return POST(
+
+      const response = await POST(
         request("/api/donor/feed-preferences", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ followOrg: true }),
         }),
       );
+
+      assert.isDefined(response);
+
+      return response;
     },
   ],
 ];
 
 beforeEach(() => {
-  h.auth.mockReset();
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const { pathname, searchParams } = url;
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      call.headers.get("authorization") !== "Bearer fixture"
+    ) {
+      throw new Error(`Unexpected refusal client ${url}`);
+    }
+
+    if (call.method === "GET" && pathname === "/auth/v1/user" && !url.search) {
+      return Response.json({ id: USER, email: null });
+    }
+
+    if (
+      call.method === "GET" &&
+      pathname === "/rest/v1/profiles" &&
+      searchParams.size === 2 &&
+      searchParams.get("select") === "id" &&
+      searchParams.get("user_id") === `eq.${USER}`
+    ) {
+      return Response.json({ id: REFUSED.profileId });
+    }
+
+    if (
+      call.method === "POST" &&
+      pathname === "/rest/v1/rpc/current_user_assignments" &&
+      !url.search
+    ) {
+      const membership = {
+        user_id: USER,
+        tenant_id: "00000000-0000-4000-8000-000000000001",
+        role: "staff",
+        staff_role: "development",
+        is_tenant_admin: false,
+        updated_at: "1",
+      };
+
+      return Response.json([
+        { ...membership, id: "00000000-0000-4000-8000-000000000001" },
+        {
+          ...membership,
+          id: "00000000-0000-4000-8000-000000000002",
+          staff_role: "finance",
+        },
+      ]);
+    }
+
+    throw new Error(`Unexpected request after refusal ${url}`);
+  });
+  vi.stubGlobal("fetch", transport);
 });
 
 describe("a refused scope, answered by hand", () => {
   it.each(answers)(
     "%s marks it with x-asym-scope-refused, at 401 Unauthorized as before",
     async (_route, answer) => {
-      h.auth.mockResolvedValue(REFUSED);
+      proposed = true;
+      await expect(getAuthContext(request("/api/crm"))).resolves.toMatchObject(
+        REFUSED,
+      );
 
       const response = await answer();
 
@@ -262,14 +370,19 @@ describe("a refused scope, answered by hand", () => {
       expect(response.headers.get("x-asym-scope-refused")).toBe(
         "not_owned_or_inactive",
       );
-      expect(await response.json()).toMatchObject({ error: "Unauthorized" });
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Unauthorized",
+      });
     },
   );
 
   it.each(answers)(
     "%s leaves any other 401 unmarked",
     async (_route, answer) => {
-      h.auth.mockResolvedValue(OTHERWISE);
+      proposed = false;
+      await expect(getAuthContext(request("/api/crm"))).resolves.toMatchObject(
+        OTHERWISE,
+      );
 
       const response = await answer();
 
@@ -277,4 +390,18 @@ describe("a refused scope, answered by hand", () => {
       expect(response.headers.has("x-asym-scope-refused")).toBe(false);
     },
   );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (clientAccess.mock.calls.length) {
+    throw new Error("Unexpected client access during refusal");
+  }
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

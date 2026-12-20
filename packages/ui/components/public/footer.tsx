@@ -71,7 +71,11 @@ export function siteInitials(name: string): string {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? "")
+    .map((word) => {
+      const first = word.codePointAt(0);
+
+      return first === undefined ? "" : String.fromCodePoint(first);
+    })
     .join("")
     .toUpperCase();
 }
@@ -91,7 +95,7 @@ export function FooterBrand({
       >
         {shortName}
       </div>
-      <span className="truncate font-semibold text-lg tracking-tight">
+      <span className="min-w-0 font-semibold text-lg tracking-tight wrap-anywhere">
         {name}
       </span>
     </div>
@@ -113,10 +117,12 @@ export function FooterCredit() {
   );
 }
 
+const DEFAULT_CREDIT = <FooterCredit />;
+
 export function Footer({
   brand,
   giving,
-  credit = <FooterCredit />,
+  credit = DEFAULT_CREDIT,
 }: {
   brand?: ReactNode;
   giving?: ReactNode;
@@ -126,7 +132,7 @@ export function Footer({
     <footer className="bg-invert text-invert-foreground py-12 sm:py-16 lg:py-24 border-t border-invert-foreground/5">
       <div className="container-responsive">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 sm:gap-10 lg:gap-12 mb-12 lg:mb-16">
-          <div className="sm:col-span-2 lg:col-span-1 space-y-4 sm:space-y-6">
+          <div className="min-w-0 sm:col-span-2 space-y-4 sm:space-y-6">
             {brand}
             <p className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs">
               Explore missionary profiles, follow ministry updates and manage

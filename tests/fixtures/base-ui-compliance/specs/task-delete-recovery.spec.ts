@@ -1,8 +1,9 @@
 import { writeFile } from "node:fs/promises";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
+import { z } from "zod";
 
-import { expect, test } from "./test";
+import { expect, test, taskActionCounts } from "./test";
 
 import type { Page } from "@playwright/test";
 
@@ -12,29 +13,40 @@ type FixtureCommand =
   | { command: "complete-from-refresh" };
 
 async function control(page: Page, detail: FixtureCommand) {
-  await page.evaluate((payload) => {
-    document.dispatchEvent(
-      new CustomEvent("fixture-task-delete-control", { detail: payload }),
-    );
-  }, detail);
-}
-
-async function counts(page: Page) {
-  return JSON.parse(
-    (await page
-      .getByRole("status", { name: "Task action counts", includeHidden: true })
-      .textContent()) || "{}",
+  await page.evaluate(
+    (payload) =>
+      document.dispatchEvent(
+        new CustomEvent("fixture-task-delete-control", { detail: payload }),
+      ),
+    detail,
   );
 }
 
+async function counts(page: Page) {
+  return await taskActionCounts(
+    page.getByRole("status", {
+      name: "Task action counts",
+      includeHidden: true,
+    }),
+  );
+}
+
+const taskDeletionState = z.object({
+  mode: z.string(),
+  pending: z.boolean(),
+  taskIds: z.array(z.string()),
+});
+
 async function fixtureState(page: Page) {
-  return JSON.parse(
-    (await page
-      .getByRole("status", {
-        name: "Task deletion fixture state",
-        includeHidden: true,
-      })
-      .textContent()) || "{}",
+  return taskDeletionState.parse(
+    JSON.parse(
+      (await page
+        .getByRole("status", {
+          name: "Task deletion fixture state",
+          includeHidden: true,
+        })
+        .textContent()) || "{}",
+    ),
   );
 }
 
@@ -43,6 +55,7 @@ async function openFromKeyboard(page: Page) {
     name: "Actions for Call partner",
     exact: true,
   });
+
   await actions.press("Enter");
   const item = page.getByRole("menuitem", { name: "Delete task", exact: true });
   await expect(item).toBeVisible();
@@ -53,13 +66,16 @@ async function openFromKeyboard(page: Page) {
   await page.keyboard.press("End");
   await expect(item).toBeFocused();
   await page.keyboard.press("Enter");
+
   const dialog = page.getByRole("alertdialog", {
     name: "Delete task",
     exact: true,
   });
+
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Call partner");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+
   return { actions, dialog };
 }
 
@@ -84,15 +100,18 @@ for (const viewport of [
       name: "Actions for Call partner",
       exact: true,
     });
+
     await expect(actions).toBeVisible();
     await actions.tap();
     await page
       .getByRole("menuitem", { name: "Delete task", exact: true })
       .tap();
+
     let dialog = page.getByRole("alertdialog", {
       name: "Delete task",
       exact: true,
     });
+
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("Call partner");
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -111,10 +130,12 @@ for (const viewport of [
       await control(page, { command: "mode", mode });
       await expect.poll(async () => (await fixtureState(page)).mode).toBe(mode);
       ({ dialog } = await openFromKeyboard(page));
+
       const confirm = dialog.getByRole("button", {
         name: "Delete task",
         exact: true,
       });
+
       await confirm.press("Enter");
       await expect(dialog.getByRole("alert")).toContainText(
         "Could not delete this task",
@@ -129,6 +150,7 @@ for (const viewport of [
       await expect(dialog).toHaveCount(0);
       await expect(actions).toBeFocused();
     }
+
     expect((await counts(page)).delete).toBe(2);
 
     await control(page, { command: "mode", mode: "deferred" });
@@ -137,15 +159,19 @@ for (const viewport of [
       .toBe("deferred");
     ({ dialog } = await openFromKeyboard(page));
     await page.keyboard.press("Tab");
+
     let confirm = dialog.getByRole("button", {
       name: "Delete task",
       exact: true,
     });
+
     await expect(confirm).toBeFocused();
+
     const focusIndicator = await confirm.evaluate((element) => ({
       focusVisible: element.matches(":focus-visible"),
       boxShadow: getComputedStyle(element).boxShadow,
     }));
+
     expect(focusIndicator.focusVisible).toBe(true);
     expect(focusIndicator.boxShadow).not.toBe("none");
     await page.keyboard.press("Enter");
@@ -169,6 +195,7 @@ for (const viewport of [
 
     const pendingGeometry = await dialog.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
+
       return {
         left: bounds.left,
         right: bounds.right,
@@ -177,9 +204,11 @@ for (const viewport of [
         documentWidth: document.documentElement.scrollWidth,
       };
     });
+
     const axe = await new AxeBuilder({ page })
       .include('[role="alertdialog"]')
       .analyze();
+
     const pendingScreenshot = testInfo.outputPath("task-delete-pending.png");
     await page.screenshot({ path: pendingScreenshot, fullPage: true });
     await testInfo.attach("actual-task-delete-pending", {
@@ -262,6 +291,7 @@ for (const viewport of [
     const evidencePath = testInfo.outputPath(
       "task-delete-browser-evidence.json",
     );
+
     await writeFile(
       evidencePath,
       JSON.stringify(

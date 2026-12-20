@@ -24,6 +24,7 @@ describe("parseDisplayDate", () => {
       "../../../../apps/missionary/app/donors/donors-page-dates.ts",
       import.meta.url,
     ).href;
+
     const result = spawnSync(
       process.execPath,
       [
@@ -34,7 +35,7 @@ process.stdout.write(JSON.stringify({ y: d.getFullYear(), m: d.getMonth() + 1, d
       ],
       {
         cwd: repoRoot,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, TZ: "America/Los_Angeles" },
       },
     );

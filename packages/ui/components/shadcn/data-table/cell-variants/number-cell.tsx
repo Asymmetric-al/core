@@ -46,28 +46,33 @@ function NumberCellEditor<TData extends RowData>({
     (e: React.KeyboardEvent) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        const numValue = localValue === "" ? null : parseFloat(localValue);
-        if (numValue !== null && !isNaN(numValue)) {
+
+        const numValue =
+          localValue === "" ? null : Number.parseFloat(localValue);
+
+        if (numValue !== null && !Number.isNaN(numValue)) {
           const clampedValue = Math.max(
             min ?? -Infinity,
             Math.min(max ?? Infinity, numValue),
           );
+
           onValueChange?.(clampedValue);
         } else if (localValue === "") {
           onValueChange?.(null);
         }
+
         onEditComplete?.();
       } else if (e.key === "Escape") {
         e.preventDefault();
         onEditCancel?.();
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        const current = parseFloat(localValue) || 0;
+        const current = Number.parseFloat(localValue) || 0;
         const newValue = Math.min(max ?? Infinity, current + step);
         setLocalValue(newValue.toString());
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        const current = parseFloat(localValue) || 0;
+        const current = Number.parseFloat(localValue) || 0;
         const newValue = Math.max(min ?? -Infinity, current - step);
         setLocalValue(newValue.toString());
       }
@@ -76,22 +81,26 @@ function NumberCellEditor<TData extends RowData>({
   );
 
   const handleCommitNumberDraft = useCallback(() => {
-    const numValue = localValue === "" ? null : parseFloat(localValue);
-    if (numValue !== null && !isNaN(numValue)) {
+    const numValue = localValue === "" ? null : Number.parseFloat(localValue);
+
+    if (numValue !== null && !Number.isNaN(numValue)) {
       const clampedValue = Math.max(
         min ?? -Infinity,
         Math.min(max ?? Infinity, numValue),
       );
+
       onValueChange?.(clampedValue);
     } else if (localValue === "") {
       onValueChange?.(null);
     }
+
     onEditComplete?.();
   }, [localValue, min, max, onValueChange, onEditComplete]);
 
   const handleNumberDraftChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const inputValue = e.target.value;
+
       if (
         inputValue === "" ||
         inputValue === "-" ||
@@ -143,32 +152,29 @@ export function NumberCell<TData extends RowData>({
   suffix,
 }: NumberCellProps<TData>) {
   const formattedValue = useMemo(() => {
-    if (value === null || value === undefined) return null;
-
-    const options: Intl.NumberFormatOptions = {};
-
-    switch (format) {
-      case "currency":
-        options.style = "currency";
-        options.currency = currency;
-        break;
-      case "percent":
-        options.style = "percent";
-        options.minimumFractionDigits = minimumFractionDigits ?? 0;
-        options.maximumFractionDigits = maximumFractionDigits ?? 2;
-        break;
-      case "integer":
-        options.maximumFractionDigits = 0;
-        break;
-      case "decimal":
-      default:
-        options.minimumFractionDigits = minimumFractionDigits;
-        options.maximumFractionDigits = maximumFractionDigits;
-        break;
+    if (value === null || value === undefined) {
+      return null;
     }
+
+    const optionsByFormat: Record<
+      NonNullable<NumberCellProps<TData>["format"]>,
+      Intl.NumberFormatOptions
+    > = {
+      currency: { style: "currency", currency },
+      percent: {
+        style: "percent",
+        minimumFractionDigits: minimumFractionDigits ?? 0,
+        maximumFractionDigits: maximumFractionDigits ?? 2,
+      },
+      integer: { maximumFractionDigits: 0 },
+      decimal: { minimumFractionDigits, maximumFractionDigits },
+    };
+
+    const options = optionsByFormat[format];
 
     try {
       const formatter = new Intl.NumberFormat(locale, options);
+
       return formatter.format(format === "percent" ? value / 100 : value);
     } catch {
       return value.toString();
@@ -200,14 +206,14 @@ export function NumberCell<TData extends RowData>({
   }
 
   const displayValue =
-    formattedValue !== null ? (
+    formattedValue === null ? (
+      <span className="text-muted-foreground italic">N/A</span>
+    ) : (
       <>
         {prefix && <span className="text-muted-foreground">{prefix}</span>}
         {formattedValue}
         {suffix && <span className="text-muted-foreground">{suffix}</span>}
       </>
-    ) : (
-      <span className="text-muted-foreground italic">N/A</span>
     );
 
   return (

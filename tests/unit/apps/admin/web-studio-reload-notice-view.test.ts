@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  */
 describe("Web Studio's reload notice", () => {
   it("is rendered in the app's view: Payload's layout puts ScopeReloadNotices around Web Studio's document", () => {
-    const source = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf8");
+    const source = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     const open = source.indexOf("<ScopeReloadNotices>");
     const document = source.indexOf("<WebStudioDocument");
     const documentEnd = source.indexOf("</WebStudioDocument>");

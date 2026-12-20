@@ -1,14 +1,9 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { toast } from "sonner";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
-
-vi.mock("sonner", () => ({
-  Toaster: ({ theme }: { theme: string }) => (
-    <ol aria-label="Notifications" data-theme={theme} />
-  ),
-}));
+import { afterEach, expect, test, vi } from "vitest";
 
 import { Toaster } from "../../../../packages/ui/components/shadcn/sonner";
 import { ThemeProvider } from "../../../../packages/ui/lib/theme-provider";
@@ -18,12 +13,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("preserves the forced theme while escaping the isolated application stacking context", () => {
+test("preserves the forced theme while escaping the isolated application stacking context", async () => {
   vi.stubGlobal("matchMedia", () => ({
-    matches: false,
+    matches: true,
     addListener: vi.fn(),
     removeListener: vi.fn(),
   }));
+
   const { container } = render(
     <ThemeProvider forcedTheme="light" defaultTheme="dark" enableSystem={false}>
       <div className="app-root">
@@ -31,14 +27,20 @@ it("preserves the forced theme while escaping the isolated application stacking 
       </div>
     </ThemeProvider>,
   );
-  expect(container.querySelector('ol[aria-label="Notifications"]')).toBeNull();
-  expect(
-    screen
-      .getByRole("list", { name: "Notifications" })
-      .getAttribute("data-theme"),
-  ).toBe("light");
+
+  toast.success("Saved");
+
+  const notifications = await screen.findByRole("region", {
+    name: /^Notifications/,
+  });
+
+  const list = await within(notifications).findByRole("list");
+
+  expect(container.querySelector("[data-sonner-toaster]")).toBeNull();
+  expect(container.contains(notifications)).toBe(false);
+  expect(list.getAttribute("data-sonner-theme")).toBe("light");
 });
 
-it("does not access or emit a DOM portal during server rendering", () => {
+test("does not access or emit a DOM portal during server rendering", () => {
   expect(renderToString(<Toaster />)).toBe("");
 });

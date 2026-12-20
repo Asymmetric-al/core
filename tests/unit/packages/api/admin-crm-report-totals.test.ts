@@ -1,4 +1,11 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { JsonObject } from "../../../../packages/database/types/json";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildAdminCrmExportGroups,
@@ -7,7 +14,18 @@ import {
 
 import type { AdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject & {
+  id?: string;
+  posted_gift_id?: string;
+  profile?: JsonObject;
+};
+
+const text = z.coerce.string();
+
+const parameters = z.looseObject({
+  p_ids: z.array(z.string()).optional(),
+  p_tenant_id: z.string().optional(),
+});
 
 /** PostgREST answers at most `max_rows` rows per request (supabase/config.toml). */
 const SERVER_MAX_ROWS = 1000;
@@ -16,9 +34,16 @@ function splitTopLevel(expression: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
+
   for (const char of expression) {
-    if (char === "(") depth += 1;
-    if (char === ")") depth -= 1;
+    if (char === "(") {
+      depth += 1;
+    }
+
+    if (char === ")") {
+      depth -= 1;
+    }
+
     if (char === "," && depth === 0) {
       parts.push(current);
       current = "";
@@ -26,7 +51,11 @@ function splitTopLevel(expression: string): string[] {
       current += char;
     }
   }
-  if (current) parts.push(current);
+
+  if (current) {
+    parts.push(current);
+  }
+
   return parts;
 }
 
@@ -36,49 +65,73 @@ function matchesTerm(row: Row, term: string): boolean {
       matchesTerm(row, part),
     );
   }
+
   const [column, op, ...rest] = term.split(".");
   const value = rest.join(".");
-  const cell = row[column!];
-  if (op === "is") return value === "null" ? cell == null : false;
-  if (cell == null) return false;
-  const text = String(cell);
-  if (op === "gte") return text >= value;
-  if (op === "lte") return text <= value;
-  if (op === "lt") return text < value;
-  throw new Error("Unsupported filter term: " + term);
+  const cell = row[String(column)];
+
+  if (op === "is") {
+    return value === "null" && (cell === null || cell === undefined);
+  }
+
+  if (cell === null || cell === undefined) {
+    return false;
+  }
+
+  const compared = text.parse(cell);
+
+  if (op === "gte") {
+    return compared >= value;
+  }
+
+  if (op === "lte") {
+    return compared <= value;
+  }
+
+  if (op === "lt") {
+    return compared < value;
+  }
+
+  throw new Error(`Unsupported filter term: ${term}`);
 }
 
-class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: Array<(row: Row) => boolean> = [];
-  private orders: Array<{ column: string; ascending: boolean }> = [];
+class QueryBuilder {
+  private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly orders: { column: string; ascending: boolean }[] = [];
   private limitCount: number | null = null;
   private rangeWindow: { from: number; to: number } | null = null;
 
-  constructor(private readonly rows: Row[]) {}
+  private readonly rows: Row[];
 
-  select() {
-    return this;
+  constructor(rows: Row[]) {
+    this.rows = rows;
   }
 
   eq(column: string, value: unknown) {
     this.filters.push((row) => row[column] === value);
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push((row) => row[column] !== value);
+
     return this;
   }
 
   in(column: string, values: unknown[]) {
-    if (values.length > 150)
+    if (values.length > 150) {
       throw new Error("Report lookup exceeded its 150-ID budget");
+    }
+
     this.filters.push((row) => values.includes(row[column]));
+
     return this;
   }
 
   gte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") >= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") >= value);
+
     return this;
   }
 
@@ -89,87 +142,141 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   or(expression: string) {
     const terms = splitTopLevel(expression);
     this.filters.push((row) => terms.some((term) => matchesTerm(row, term)));
+
     return this;
   }
 
   lte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") <= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") <= value);
+
     return this;
   }
 
   order(column: string, options?: { ascending?: boolean }) {
     this.orders.push({ ascending: options?.ascending ?? true, column });
+
     return this;
   }
 
   limit(count: number) {
     this.limitCount = count;
+
     return this;
   }
 
   range(from: number, to: number) {
     this.rangeWindow = { from, to };
+
     return this;
   }
 
-  then<TResult1 = { data: Row[]; error: null }, TResult2 = never>(
-    onfulfilled?:
-      | ((value: {
-          data: Row[];
-          error: null;
-        }) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({ data: this.resolveRows(), error: null }).then(
-      onfulfilled,
-      onrejected,
-    );
-  }
-
-  private resolveRows() {
+  resolveRows() {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
+
     if (this.orders.length > 0) {
       rows = [...rows].sort((left, right) => {
         for (const { ascending, column } of this.orders) {
-          const compared = String(left[column] ?? "").localeCompare(
-            String(right[column] ?? ""),
-          );
+          const compared = text
+            .parse(left[column] ?? "")
+            .localeCompare(text.parse(right[column] ?? ""));
+
           if (compared !== 0) {
             return ascending ? compared : -compared;
           }
         }
+
         return 0;
       });
     }
+
     if (this.rangeWindow) {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
-    if (this.limitCount != null) {
+
+    if (this.limitCount !== null) {
       rows = rows.slice(0, this.limitCount);
     }
+
     // Like PostgREST, never answer more than max_rows, whatever was asked.
     return rows.slice(0, SERVER_MAX_ROWS);
   }
 }
 
-function createSupabaseFixture(tables: Record<string, Row[]>) {
-  return {
-    rpc(name: string, args: { p_ids?: string[]; p_tenant_id?: string }) {
-      if (name === "posted_gift_effective_lines_for_staff") {
-        return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
+function readRows(query: QueryBuilder, searchParams: URLSearchParams) {
+  for (const [column, term] of searchParams) {
+    if (column === "select" || column === "offset" || column === "limit") {
+      continue;
+    }
+
+    if (column === "order") {
+      for (const sort of term.split(",")) {
+        const [field, direction] = sort.split(".");
+
+        if (!field) {
+          throw new Error("Missing order column");
+        }
+
+        query.order(field, { ascending: direction !== "desc" });
       }
+    } else if (column === "or") {
+      query.or(term.slice(1, -1));
+    } else if (term.startsWith("eq.")) {
+      query.eq(column, term.slice(3));
+    } else if (term.startsWith("neq.")) {
+      query.neq(column, term.slice(4));
+    } else if (term.startsWith("in.(")) {
+      query.in(column, term.slice(4, -1).split(","));
+    } else if (term.startsWith("gte.")) {
+      query.gte(column, term.slice(4));
+    } else if (term.startsWith("lte.")) {
+      query.lte(column, term.slice(4));
+    } else {
+      throw new Error(`Unexpected report filter ${column}: ${term}`);
+    }
+  }
+
+  const offset = searchParams.get("offset");
+  const limit = searchParams.get("limit");
+
+  if (offset !== null && limit !== null) {
+    query.range(Number(offset), Number(offset) + Number(limit) - 1);
+  } else if (limit !== null) {
+    query.limit(Number(limit));
+  }
+
+  return query.resolveRows();
+}
+
+function createSupabaseFixture(tables: Record<string, Row[]>) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const route = pathname.slice("/rest/v1/".length);
+
+    if (route === "rpc/posted_gift_effective_lines_for_staff") {
+      return Response.json(
+        readRows(
+          new QueryBuilder(tables.posted_gift_effective_lines ?? []),
+          searchParams,
+        ),
+      );
+    }
+
+    if (route.startsWith("rpc/")) {
+      const name = route.slice(4);
+      const args = await parsePostgrestJsonBody(init, parameters);
+
       if (
         name !== "crm_missionary_labels" ||
         !args.p_ids ||
         args.p_ids.length > 150
-      )
+      ) {
         throw new Error("Unexpected worker label request");
-      return Promise.resolve({
-        error: null,
-        data: (tables.missionaries ?? [])
+      }
+
+      return Response.json(
+        (tables.missionaries ?? [])
           .filter(
             (row) =>
               row.tenant_id === args.p_tenant_id &&
@@ -179,14 +286,15 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
             id: row.id,
             profile_id: row.id,
             member_profile_id: row.id,
-            ...(row.profile as Row),
+            ...row.profile,
           })),
-      });
-    },
-    from(table: string) {
-      return new QueryBuilder(tables[table] ?? []);
-    },
-  };
+      );
+    }
+
+    return Response.json(
+      readRows(new QueryBuilder(tables[route] ?? []), searchParams),
+    );
+  });
 }
 
 function params(
@@ -197,10 +305,12 @@ function params(
 }
 
 let donationSeq = 0;
-function donation(overrides: Row): Row {
+
+function donation(overrides: Row) {
   donationSeq += 1;
+
   return {
-    amount: 10000,
+    amount: 10_000,
     created_at: `2026-05-01T00:00:${String(donationSeq % 60).padStart(2, "0")}.000Z`,
     currency: "usd",
     donor_id: "donor-1",
@@ -218,6 +328,7 @@ const funds = [
   { id: "fund-1", name: "General Fund", tenant_id: "tenant-1" },
   { id: "fund-2", name: "Building Fund", tenant_id: "tenant-1" },
 ];
+
 const missionaries = [
   {
     id: "missionary-1",
@@ -236,14 +347,14 @@ async function report(
   tables: Record<string, Row[]>,
   options: { search?: string | null; maxDonations?: number } = {},
 ) {
-  return buildAdminCrmReport({
+  return await buildAdminCrmReport({
     maxDonations: options.maxDonations,
     params: params(slice, options.search ?? null),
     sessionClient: createSupabaseFixture({
       funds,
       missionaries,
       ...tables,
-    }) as never,
+    }),
     tenantId: "tenant-1",
   });
 }
@@ -260,7 +371,7 @@ describe("CRM giving report totals", () => {
             donors: [],
             funds: [],
             missionaries: [],
-          }) as never,
+          }),
           tenantId: "tenant-1",
         }),
       ).rejects.toMatchObject({
@@ -270,6 +381,7 @@ describe("CRM giving report totals", () => {
       });
     },
   );
+
   it.each(["donors", "funds", "missionaries"] as const)(
     "resolves all %s dimensions across a lookup boundary and discloses a missing label",
     async (slice) => {
@@ -279,32 +391,39 @@ describe("CRM giving report totals", () => {
         profile: { display_name: `Label ${i}` },
         tenant_id: "tenant-1",
       }));
+
       const donations = entries.map(({ id }) =>
         donation({ donor_id: id, fund_id: id, missionary_id: id }),
       );
+
       const rows = await report(slice, { donations, [slice]: entries });
       expect(rows.completeness.complete).toBe(true);
       expect(rows.rows.map((row) => row.label).sort()).toEqual(
         entries.map((row) => row.name).sort(),
       );
+
       const partial = await report(slice, {
         donations,
         [slice]: entries.slice(1),
       });
+
       expect(partial.completeness.complete).toBe(false);
       expect(partial.totals.giftCount).toBe(151);
     },
   );
+
   it("reads every gift past the server's 1,000-row page and says the total is complete", async () => {
     const donations = Array.from({ length: 2500 }, () => donation({}));
 
     const result = await report("funds", { donations });
 
     expect(result.totals.giftCount).toBe(2500);
-    expect(result.totals.amountCents).toBe(2500 * 10000);
+    expect(result.totals.amountCents).toBe(2500 * 10_000);
+    const numericLimit: unknown = expect.any(Number);
+
     expect(result.completeness).toEqual({
       complete: true,
-      donationLimit: expect.any(Number),
+      donationLimit: numericLimit,
       includedGiftCount: 2500,
     });
   });
@@ -336,12 +455,12 @@ describe("CRM giving report totals", () => {
     const result = await report("funds", { donations });
 
     expect(result.totals.giftCount).toBe(4);
-    expect(result.totals.amountCents).toBe(40000);
+    expect(result.totals.amountCents).toBe(40_000);
   });
 
   it("subtracts refunds so giving is net of money returned", async () => {
     const donations = [
-      donation({ amount: 10000, refund_amount: 2500 }),
+      donation({ amount: 10_000, refund_amount: 2500 }),
       // Fully refunded but still marked completed: no money kept, no gift.
       donation({ amount: 5000, refund_amount: 5000 }),
     ];
@@ -353,8 +472,9 @@ describe("CRM giving report totals", () => {
   });
 
   it("applies approved corrections to the amount and the fund", async () => {
-    const corrected = donation({ amount: 10000, fund_id: "fund-1" });
+    const corrected = donation({ amount: 10_000, fund_id: "fund-1" });
     const reversed = donation({ amount: 4000, fund_id: "fund-1" });
+
     const result = await report("funds", {
       contribution_adjustments: [
         {
@@ -395,15 +515,16 @@ describe("CRM giving report totals", () => {
       ["Building Fund", 8000, 1],
       ["General Fund", 4000, 1],
     ]);
-    expect(result.totals.amountCents).toBe(12000);
+    expect(result.totals.amountCents).toBe(12_000);
   });
 
   it("decides settled gifts by their corrected payment state, not the stored status", async () => {
     const pendingSettled = donation({ amount: 7000, status: "pending" });
     const failedSettled = donation({ amount: 2000, status: "failed" });
     const completedFailed = donation({ amount: 9000, status: "completed" });
+
     const paymentCorrection = (
-      donationId: unknown,
+      donationId: string,
       paymentStatus: string,
       id: string,
     ) => ({
@@ -433,7 +554,8 @@ describe("CRM giving report totals", () => {
   });
 
   it("splits a reallocated gift across its corrected funds", async () => {
-    const split = donation({ amount: 10000, fund_id: "fund-1" });
+    const split = donation({ amount: 10_000, fund_id: "fund-1" });
+
     const result = await report("funds", {
       contribution_adjustments: [
         {
@@ -472,7 +594,7 @@ describe("CRM giving report totals", () => {
     ]);
     // One gift, even though it lands in two funds.
     expect(result.totals.giftCount).toBe(1);
-    expect(result.totals.amountCents).toBe(10000);
+    expect(result.totals.amountCents).toBe(10_000);
   });
 
   it("counts each donor once when they gave to several funds", async () => {
@@ -509,7 +631,7 @@ describe("CRM giving report totals", () => {
 
     expect(result.rows.map((row) => row.label)).toEqual(["Building Fund"]);
     expect(result.totals).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       donorCount: 1,
       giftCount: 1,
       rowCount: 1,
@@ -519,12 +641,12 @@ describe("CRM giving report totals", () => {
   it("never counts another organization's gifts", async () => {
     const donations = [
       donation({}),
-      donation({ tenant_id: "tenant-2", amount: 99999 }),
+      donation({ tenant_id: "tenant-2", amount: 99_999 }),
     ];
 
     const result = await report("funds", { donations });
 
-    expect(result.totals.amountCents).toBe(10000);
+    expect(result.totals.amountCents).toBe(10_000);
   });
 });
 
@@ -532,10 +654,12 @@ describe("CRM report period", () => {
   it("keeps a calendar-date bound as that date", async () => {
     const { parseAdminCrmReportParams } =
       await import("../../../../packages/api/src/admin/crm/reports/query");
-    const params = parseAdminCrmReportParams(
+
+    const parsed = parseAdminCrmReportParams(
       new URLSearchParams({ dateFrom: "2026-01-01", slice: "funds" }),
     );
-    expect(params.filters.dateFrom).toBe("2026-01-01");
+
+    expect(parsed.filters.dateFrom).toBe("2026-01-01");
   });
 
   it("puts a gift in the period of its gift date, not when it was entered", async () => {
@@ -544,23 +668,27 @@ describe("CRM report period", () => {
       gift_date: "2026-03-02",
       created_at: "2026-03-02T10:00:00.000Z",
     });
+
     const importedOld = donation({
       amount: 2000,
       gift_date: "2025-12-15",
       created_at: "2026-05-01T10:00:00.000Z",
     });
+
     const backdatedIn = donation({
       amount: 4000,
       gift_date: "2026-01-05",
       created_at: "2025-12-20T10:00:00.000Z",
     });
+
     const legacyNoDate = donation({
       amount: 8000,
       gift_date: null,
       created_at: "2026-02-01T10:00:00.000Z",
     });
+
     const legacyOld = donation({
-      amount: 16000,
+      amount: 16_000,
       gift_date: null,
       created_at: "2025-06-01T10:00:00.000Z",
     });
@@ -580,7 +708,7 @@ describe("CRM report period", () => {
           legacyNoDate,
           legacyOld,
         ],
-      }) as never,
+      }),
       tenantId: "tenant-1",
     });
 
@@ -592,17 +720,19 @@ describe("CRM report period", () => {
 
   it("carries canonical gift_date into lastGiftAt and falls back to created_at only when gift_date is absent", async () => {
     const backdatedFundA = donation({
-      amount: 10000,
+      amount: 10_000,
       fund_id: "fund-1",
       gift_date: "2026-01-15",
       created_at: "2026-03-20T12:00:00.000Z",
     });
+
     const newerGiftOlderEntryFundB = donation({
       amount: 5000,
       fund_id: "fund-2",
       gift_date: "2026-02-10",
       created_at: "2026-02-11T08:00:00.000Z",
     });
+
     const undatedFallback = donation({
       amount: 2500,
       fund_id: "fund-3",
@@ -619,11 +749,13 @@ describe("CRM report period", () => {
     });
 
     const byId = new Map(result.rows.map((row) => [row.id, row]));
-    expect(byId.get("fund-1")?.lastGiftAt).toBe("2026-01-15T00:00:00.000Z");
-    expect(byId.get("fund-2")?.lastGiftAt).toBe("2026-02-10T00:00:00.000Z");
+    const firstDate = z.string().parse(byId.get("fund-1")?.lastGiftAt);
+    const secondDate = z.string().parse(byId.get("fund-2")?.lastGiftAt);
+    expect(firstDate).toBe("2026-01-15T00:00:00.000Z");
+    expect(secondDate).toBe("2026-02-10T00:00:00.000Z");
     expect(byId.get("fund-3")?.lastGiftAt).toBe("2026-01-25T15:30:00.000Z");
-    expect(new Date(byId.get("fund-2")!.lastGiftAt!).getTime()).toBeGreaterThan(
-      new Date(byId.get("fund-1")!.lastGiftAt!).getTime(),
+    expect(new Date(secondDate).getTime()).toBeGreaterThan(
+      new Date(firstDate).getTime(),
     );
   });
 });
@@ -653,7 +785,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
         donors,
         donations: [
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: "eur",
             donor_id: "donor-1",
             fund_id: "fund-1",
@@ -670,7 +802,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
       });
 
       expect(result.totals).toMatchObject({
-        amountCents: 15000,
+        amountCents: 15_000,
         giftCount: 2,
         donorCount: 2,
         currency: "EUR",
@@ -678,6 +810,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
         hasMixedCurrencies: false,
         hasUnknownCurrency: false,
       });
+
       for (const row of result.rows) {
         expect(row.metadata).toMatchObject({
           currencies: ["eur"],
@@ -696,14 +829,14 @@ describe("CRM giving report currency qualification across all groupings", () => 
         donors,
         donations: [
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: "usd",
             donor_id: "donor-1",
             fund_id: "fund-1",
             missionary_id: "missionary-1",
           }),
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: "eur",
             donor_id: "donor-1",
             fund_id: "fund-1",
@@ -736,7 +869,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
         donors,
         donations: [
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: null,
             donor_id: "donor-1",
             fund_id: "fund-1",

@@ -1,24 +1,38 @@
 import { custodyImagePath } from "@asym/database/media-address";
 
-export function giftWorker(row: Record<string, unknown>) {
+import type { Json, JsonObject } from "@asym/database/types";
+
+function isJsonObject(value: Json | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
+
+export function giftWorker(row: JsonObject): JsonObject {
   const { worker_public_profile: approved, profile, ...worker } = row;
+
+  const approvedObject = isJsonObject(approved) ? approved : null;
+
   const story =
-    approved &&
-    typeof approved === "object" &&
-    "story" in approved &&
-    typeof approved.story === "string"
-      ? approved.story
+    approvedObject && isString(approvedObject.story)
+      ? approvedObject.story
       : null;
+
   const photo =
-    approved && typeof approved === "object" && "photo_url" in approved
-      ? custodyImagePath(approved.photo_url)
+    approvedObject && "photo_url" in approvedObject
+      ? custodyImagePath(approvedObject.photo_url)
       : null;
+
+  const profileObject = isJsonObject(profile) ? profile : null;
+
   return {
     ...worker,
     bio: story,
     profile:
-      profile && typeof profile === "object" && "id" in profile
-        ? { id: profile.id, avatar_url: photo }
+      profileObject && "id" in profileObject
+        ? { id: profileObject.id ?? null, avatar_url: photo }
         : null,
   };
 }

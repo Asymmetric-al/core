@@ -3,6 +3,7 @@
 import { format } from "date-fns";
 import { CalendarIcon } from "lucide-react";
 
+import { isNumeric, isText } from "../../../../lib/guards";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "../../button";
@@ -10,6 +11,7 @@ import { Calendar } from "../../calendar";
 import { Input } from "../../input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../popover";
 
+import { isFilterDateRange, isFilterNumberRange } from "./types";
 import type {
   FilterFieldDefinition,
   FilterOperator,
@@ -34,7 +36,7 @@ export function FilterTextInput({
     <Input
       aria-label={field.label}
       type="text"
-      value={(value as string) ?? ""}
+      value={isText(value) || isNumeric(value) ? value : ""}
       onChange={(e) => onChange(e.target.value)}
       placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
       className={cn("h-8 text-sm", className)}
@@ -52,10 +54,8 @@ export function FilterNumberInput({
   const isBetween = operator === "between";
 
   if (isBetween) {
-    const rangeValue = value as {
-      min: number | null;
-      max: number | null;
-    } | null;
+    const rangeValue = isFilterNumberRange(value) ? value : null;
+
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <Input
@@ -99,7 +99,7 @@ export function FilterNumberInput({
     <Input
       aria-label={field.label}
       type="number"
-      value={(value as number) ?? ""}
+      value={isText(value) || isNumeric(value) ? value : ""}
       onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
       placeholder={field.placeholder ?? "Enter number..."}
       min={field.min}
@@ -122,10 +122,8 @@ export function FilterCurrencyInput({
   const symbol = currency === "USD" ? "$" : currency;
 
   if (isBetween) {
-    const rangeValue = value as {
-      min: number | null;
-      max: number | null;
-    } | null;
+    const rangeValue = isFilterNumberRange(value) ? value : null;
+
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <div className="relative">
@@ -181,7 +179,7 @@ export function FilterCurrencyInput({
       <Input
         aria-label={field.label}
         type="number"
-        value={(value as number) ?? ""}
+        value={isText(value) || isNumeric(value) ? value : ""}
         onChange={(e) =>
           onChange(e.target.value ? Number(e.target.value) : null)
         }
@@ -191,6 +189,41 @@ export function FilterCurrencyInput({
         className="h-8 text-sm pl-6"
       />
     </div>
+  );
+}
+
+function DatePickerButton({
+  value,
+  onChange,
+  placeholder = "Select date",
+  className,
+}: DatePickerButtonProps) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            className={cn(
+              "h-8 w-40 justify-start px-2 text-left text-sm font-normal",
+              !value && "text-muted-foreground",
+              className,
+            )}
+          >
+            <CalendarIcon className="mr-2 size-3.5" />
+            {value ? format(value, "MMM d, yyyy") : placeholder}
+          </Button>
+        }
+      />
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={value ?? undefined}
+          onSelect={(date) => onChange(date ?? null)}
+          autoFocus
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -204,7 +237,8 @@ export function FilterDateInput({
   const isBetween = operator === "between";
 
   if (isBetween) {
-    const rangeValue = value as { from: Date | null; to: Date | null } | null;
+    const rangeValue = isFilterDateRange(value) ? value : null;
+
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <DatePickerButton
@@ -247,39 +281,4 @@ interface DatePickerButtonProps {
   onChange: (date: Date | null) => void;
   placeholder?: string;
   className?: string;
-}
-
-function DatePickerButton({
-  value,
-  onChange,
-  placeholder = "Select date",
-  className,
-}: DatePickerButtonProps) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="outline"
-            className={cn(
-              "h-8 w-40 justify-start px-2 text-left text-sm font-normal",
-              !value && "text-muted-foreground",
-              className,
-            )}
-          >
-            <CalendarIcon className="mr-2 size-3.5" />
-            {value ? format(value, "MMM d, yyyy") : placeholder}
-          </Button>
-        }
-      />
-      <PopoverContent className="w-auto p-0" align="start">
-        <Calendar
-          mode="single"
-          selected={value ?? undefined}
-          onSelect={(date) => onChange(date ?? null)}
-          autoFocus
-        />
-      </PopoverContent>
-    </Popover>
-  );
 }

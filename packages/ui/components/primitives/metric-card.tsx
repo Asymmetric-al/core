@@ -1,5 +1,6 @@
-import { CircleAlert, type LucideIcon } from "lucide-react";
-import { Children, type ReactNode } from "react";
+import { CircleAlert } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
   Card,
@@ -10,6 +11,10 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
+
+import { useFlatReactNodes, isEmptyNode } from "../../lib/react-node";
+
+const COMPACT_ATTRIBUTE = { sm: "phone", xl: "until-xl" } as const;
 
 /**
  * "attention" and "critical" flag a count someone should act on (failed
@@ -51,6 +56,7 @@ export type MetricCardProps = {
    * "Couldn't load the inbox totals."
    */
   unavailableReason?: ReactNode;
+  alignRows?: boolean;
   className?: string;
 };
 
@@ -64,32 +70,53 @@ export function MetricCard({
   compactUntil,
   state = "ready",
   unavailableReason = "Couldn't load this figure.",
+  alignRows = false,
   className,
 }: MetricCardProps) {
   const tone = state === "ready" ? requestedTone : "default";
   const shownDetail = state === "unavailable" ? unavailableReason : detail;
   const compact = compactUntil ?? (compactOnPhone ? "sm" : undefined);
+
+  let shownValue: ReactNode = value;
+
+  if (state === "loading") {
+    shownValue = (
+      <>
+        <Skeleton className="h-lh w-16" />
+        <span className="sr-only">Loading</span>
+      </>
+    );
+  } else if (state === "unavailable") {
+    shownValue = (
+      <span className="text-muted-foreground">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Not available</span>
+      </span>
+    );
+  }
+
   return (
     <Card
       data-slot="metric-card"
       data-state={state}
       data-tone={tone}
       data-compact={
-        compact === "sm" ? "phone" : compact === "xl" ? "until-xl" : undefined
+        compact === undefined ? undefined : COMPACT_ATTRIBUTE[compact]
       }
       className={cn(
         "min-w-0",
+        alignRows && "row-span-3 grid h-full grid-rows-subgrid",
         !compact && "gap-1 py-3 sm:gap-2 sm:py-4",
         compact === "sm" && "gap-0.5 py-2 sm:gap-2 sm:py-4",
         compact === "xl" && "gap-0.5 py-2 xl:gap-2 xl:py-4",
         className,
       )}
     >
-      <CardHeader className="gap-1">
+      <CardHeader subgrid={alignRows} className="min-w-0 grid-cols-1 gap-1">
         {/* The icon shares the label's row. A CardAction would switch the
             header to two columns even while hidden on phones, squeezing the
             value beside the label. */}
-        <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start justify-between gap-2 wrap-anywhere">
           <CardDescription>{label}</CardDescription>
           {Icon ? (
             <Icon
@@ -108,23 +135,11 @@ export function MetricCard({
         >
           <span
             className={cn(
-              "flex items-center gap-1.5",
+              "flex items-center gap-1.5 wrap-anywhere",
               tone === "critical" && "text-destructive",
             )}
           >
-            {state === "loading" ? (
-              <>
-                <Skeleton className="h-lh w-16" />
-                <span className="sr-only">Loading</span>
-              </>
-            ) : state === "unavailable" ? (
-              <span className="text-muted-foreground">
-                <span aria-hidden="true">—</span>
-                <span className="sr-only">Not available</span>
-              </span>
-            ) : (
-              value
-            )}
+            {shownValue}
             {tone === "default" ? null : (
               <>
                 <CircleAlert
@@ -141,11 +156,18 @@ export function MetricCard({
           </span>
         </CardTitle>
       </CardHeader>
-      {shownDetail ? (
-        <CardContent>
-          <p className="text-xs text-muted-foreground">{shownDetail}</p>
+      {isEmptyNode(shownDetail) ? null : (
+        <CardContent className={cn(alignRows && "h-full")}>
+          <p
+            className={cn(
+              "text-xs text-muted-foreground",
+              alignRows && "h-full",
+            )}
+          >
+            {shownDetail}
+          </p>
         </CardContent>
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -155,27 +177,64 @@ export function MetricCard({
  * share one row from small screens (the first spans the phone row), four
  * sit two to a row until extra-large screens.
  */
-const GRID_LAYOUT: Record<number, string> = {
-  1: "grid-cols-1",
-  2: "grid-cols-2",
-  3: "grid-cols-2 sm:grid-cols-3 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1",
-};
+const GRID_LAYOUT = new Map([
+  [1, "grid-cols-1"],
+  [2, "grid-cols-2"],
+  [
+    3,
+    "grid-cols-2 sm:grid-cols-3 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1",
+  ],
+]);
+
 const DEFAULT_GRID_LAYOUT = "grid-cols-2 xl:grid-cols-4";
+
+const AUTO_FIT_LAYOUT = new Map([
+  [1, "grid-cols-1"],
+  [2, "grid-cols-1 @md/metric-grid:grid-cols-2"],
+  [3, "grid-cols-1 @md/metric-grid:grid-cols-2 @2xl/metric-grid:grid-cols-3"],
+]);
+
+const DEFAULT_AUTO_FIT_LAYOUT =
+  "grid-cols-1 @md/metric-grid:grid-cols-2 @2xl/metric-grid:grid-cols-3 @4xl/metric-grid:grid-cols-4";
 
 export function MetricGrid({
   children,
   className,
   label,
   busy = false,
+  layout = "by-count",
 }: {
   children: ReactNode;
   className?: string;
+  layout?: "by-count" | "auto-fit";
   /** Names the group for assistive technology, e.g. "Member Care summary". */
   label?: string;
   /** The values are still loading (aria-busy on the group). */
   busy?: boolean;
 }) {
-  const count = Children.toArray(children).length;
+  const count = useFlatReactNodes(children).length;
+
+  if (layout === "auto-fit") {
+    return (
+      <section
+        aria-label={label}
+        aria-busy={busy || undefined}
+        data-count={count}
+        className="@container/metric-grid"
+      >
+        <div
+          className={cn(
+            "grid gap-2 sm:gap-4",
+            AUTO_FIT_LAYOUT.get(count) ?? DEFAULT_AUTO_FIT_LAYOUT,
+            className,
+          )}
+        >
+          {children}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label={label}
@@ -183,7 +242,7 @@ export function MetricGrid({
       data-count={count}
       className={cn(
         "grid gap-2 sm:gap-4",
-        GRID_LAYOUT[count] ?? DEFAULT_GRID_LAYOUT,
+        GRID_LAYOUT.get(count) ?? DEFAULT_GRID_LAYOUT,
         className,
       )}
     >

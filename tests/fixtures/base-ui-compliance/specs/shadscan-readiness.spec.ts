@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect } from "./test";
 
 test("shared names, field relationships, pending feedback and Base UI cropper labels work", async ({
@@ -7,6 +7,7 @@ test("shared names, field relationships, pending feedback and Base UI cropper la
   const region = page.getByRole("region", {
     name: "Shadscan accessibility contracts",
   });
+
   await region
     .getByRole("textbox", { name: "Search", exact: true })
     .fill("Conrad");
@@ -87,6 +88,7 @@ test("mobile public navigation traps focus, dismisses on Escape and restores its
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Main navigation" });
   await expect(dialog).toBeVisible();
+
   for (let i = 0; i < 5; i++) {
     await page.keyboard.press("Tab");
     expect(
@@ -95,6 +97,7 @@ test("mobile public navigation traps focus, dismisses on Escape and restores its
       ),
     ).toBe(true);
   }
+
   expect(
     (
       await new AxeBuilder({ page })
@@ -115,19 +118,23 @@ test("modal mutation toast escapes the app isolation layer and stays above the b
   await page.getByRole("button", { name: "Open modal toast" }).click();
   const dialog = page.getByRole("dialog", { name: "Fixture toast layer" });
   await dialog.getByRole("button", { name: "Save in modal" }).click();
+
   const toast = page
     .locator("[data-sonner-toast]")
     .filter({ hasText: "Saved in modal" });
+
   await expect(toast).toBeVisible();
   await expect(page.locator(".app-root [data-sonner-toaster]")).toHaveCount(0);
   await expect
     .poll(() =>
       toast.evaluate((element) => {
         const box = element.getBoundingClientRect();
+
         const painted = document.elementFromPoint(
           box.x + box.width / 2,
           box.y + box.height / 2,
         );
+
         return painted?.closest("[data-sonner-toast]") === element;
       }),
     )

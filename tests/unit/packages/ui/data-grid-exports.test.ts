@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { isObjectValue } from "../../../../packages/ui/lib/guards";
+import { assert, describe, expect, it } from "vitest";
 
 const packageJsonPath = fileURLToPath(
   new URL("../../../../packages/ui/package.json", import.meta.url),
 );
+
 const shadcnBarrelPath = fileURLToPath(
   new URL(
     "../../../../packages/ui/components/shadcn/index.ts",
@@ -15,9 +17,12 @@ const shadcnBarrelPath = fileURLToPath(
 
 describe("packages/ui data grid exports", () => {
   it("exposes the shared data-grid entrypoints from package exports", () => {
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
-      exports?: Record<string, string>;
-    };
+    const packageJson: unknown = JSON.parse(
+      readFileSync(packageJsonPath, "utf-8"),
+    );
+
+    assert(isObjectValue(packageJson));
+    assert("exports" in packageJson);
 
     expect(packageJson.exports).toMatchObject({
       "./components/shadcn/data-grid": "./components/shadcn/data-grid/index.ts",
@@ -28,7 +33,7 @@ describe("packages/ui data grid exports", () => {
   });
 
   it("re-exports DataGrid from the shared shadcn barrel", () => {
-    const source = readFileSync(shadcnBarrelPath, "utf8");
+    const source = readFileSync(shadcnBarrelPath, "utf-8");
 
     expect(source).toMatch(/export\s+\*\s+from\s+["']\.\/data-grid["'];/);
   });

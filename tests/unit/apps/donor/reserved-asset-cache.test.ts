@@ -1,10 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-
+import "../../helpers/isolated-next-config";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
 import { NON_PAGE_FIRST_SEGMENTS } from "../../../../packages/lib/payments/checkout-designations";
-
-vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -17,14 +14,25 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
   vi.stubEnv("VERCEL_TARGET_ENV", "");
   vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://a.example.test");
   vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://m.example.test");
-  const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
+
+  const { pathToRegexp } = z
+    .object({
+      pathToRegexp: z.function({
+        input: [z.string()],
+        output: z.instanceof(RegExp),
+      }),
+    })
+    .parse(await import("next/dist/compiled/path-to-regexp"));
+
   const config = (await import("../../../../apps/donor/next.config")).default;
+
   const rules = ((await config.headers?.()) ?? []).filter((rule) =>
     rule.headers.some(
       (header) =>
         header.key.toLowerCase() === "cache-control" && keeps(header.value),
     ),
   );
+
   return {
     count: rules.length,
     matches: (path: string) =>
@@ -37,8 +45,9 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
 }
 
 async function yearLongRules(mode: string) {
-  const rules = await cacheRules(mode, (value) => /immutable/.test(value));
+  const rules = await cacheRules(mode, (value) => value.includes("immutable"));
   expect(rules.count).toBe(3);
+
   return rules.matches;
 }
 
@@ -49,12 +58,16 @@ const PAGE_SEGMENT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function isPagePath(path: string) {
   const segments = path.slice(1).split("/");
+
   return (
     path.startsWith("/") &&
     segments.length <= 10 &&
-    segments.every((segment) => PAGE_SEGMENT.test(segment)) &&
-    segments[0] !== "home" &&
-    !NON_PAGE_FIRST_SEGMENTS.has(segments[0]!)
+    segments.every(
+      (segment, index) =>
+        PAGE_SEGMENT.test(segment) &&
+        (index !== 0 ||
+          (segment !== "home" && !NON_PAGE_FIRST_SEGMENTS.has(segment))),
+    )
   );
 }
 
@@ -144,8 +157,9 @@ describe.each([
       "the day-long rule still matches %s",
       async (path) => {
         const rules = await cacheRules(mode, (value) =>
-          /max-age=86400/.test(value),
+          value.includes("max-age=86400"),
         );
+
         expect(rules.matches(path)).toBe(true);
       },
     );
@@ -185,8 +199,9 @@ describe.each([
   });
 });
 
-it("on, the rules still leave the dashboards' paths to the dashboards (guard)", async () => {
+test("on, the rules still leave the dashboards' paths to the dashboards (guard)", async () => {
   const matches = await yearLongRules("1");
+
   for (const path of [
     "/admin/_next/static/chunks/a.js",
     "/admin/x.png",

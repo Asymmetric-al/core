@@ -3,14 +3,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) =>
-  readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../../../${path}`, import.meta.url), "utf-8");
 
-const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+const flat = (text: string) => text.replaceAll(/\s+/g, " ").trim();
 
 function clause(id: string): string {
   const contract = read("openspec/contracts/outbound-communications.md");
   const begin = contract.indexOf(`<!-- BEGIN CONTRACT {"id":"${id}"`);
   expect(begin).toBeGreaterThan(-1);
+
   return flat(
     contract.slice(begin, contract.indexOf("<!-- END CONTRACT", begin)),
   );
@@ -25,10 +26,12 @@ describe("AL-2671 N4 2b (issue 2877 item 26): ADR 0025 keeps the contract's reci
     const end = contract.indexOf("SHALL admit no arbitrary other producer.");
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
+
     const exception = contract.slice(
       start,
       end + "SHALL admit no arbitrary other producer.".length,
     );
+
     expect(adr).toContain(exception);
   });
 

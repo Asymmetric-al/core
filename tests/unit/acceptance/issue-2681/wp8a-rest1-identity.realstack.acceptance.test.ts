@@ -1,5 +1,13 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -27,8 +35,9 @@ import {
   work,
 } from "./wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -36,8 +45,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: who gave, plan 5.4's six rows through the real apply (closes :1155; W8-R25; the rule of 27 November; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const count = (rows: unknown[]) => rows.length;
@@ -46,6 +56,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           contact: {
             email: uniqueEmail(),
@@ -54,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
             address: { street: "1 Main St", city: "Springfield", zip: "11111" },
           },
         });
+
         const { outcome } = await pay(db, intake);
         expect(outcome).toMatchObject({ outcome: "applied", holds: [] });
         const after = await identityRows(db, fx.A.tenant);
@@ -61,15 +73,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(count(after.donors) - count(before.donors)).toBe(1);
         expect(after.links).toEqual(before.links);
         expect(after.memberships).toEqual(before.memberships);
-        const donor = after.donors.at(-1)!;
+        const donor = after.donors.at(-1);
+        assert.isDefined(donor);
         expect(donor).toMatchObject({
           name: "Ann Lee",
-          email: intake.contact!.email,
+          email: readRow(intake.contact).email,
           profile_id: null,
-          party_id: after.parties.at(-1)!.id,
+          party_id: readRow(after.parties.at(-1)).id,
         });
-        expect(after.parties.at(-1)!.display_name).toBe("Ann Lee");
-        expect((await giftOf(db, intake.donationId))!).toMatchObject({
+        expect(readRow(after.parties.at(-1)).display_name).toBe("Ann Lee");
+        await expect(giftOf(db, intake.donationId)).resolves.toMatchObject({
           donor_id: donor.id,
           donor_match_status: "matched",
           review_reason: "awaiting_review",
@@ -83,11 +96,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const email = uniqueEmail();
+
         const donorId = await existingDonor(db, fx.A, {
           name: "Ann Lee",
           email,
         });
+
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           contact: {
             email: `  ${email.toUpperCase()} `,
@@ -95,13 +111,14 @@ describe.skipIf(!ADMIN_URL)(
             last: "LEE",
           },
         });
+
         const { outcome } = await pay(db, intake);
         expect(outcome).toMatchObject({
           outcome: "applied",
           donor_id: donorId,
           holds: [],
         });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
       }));
 
     it("row 270, signed in with no link and an unknown confirmed email: a new unclaimed Party and donor by the session's email, no link, no membership, no profile on the donor", () =>
@@ -109,6 +126,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A);
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
           contact: {
@@ -117,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
             last: "Signed",
           },
         });
+
         await pay(db, intake);
         const after = await identityRows(db, fx.A.tenant);
         expect(count(after.parties) - count(before.parties)).toBe(1);
@@ -132,50 +151,62 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A);
+
         const donorId = await existingDonor(db, fx.A, {
           name: "Sam Signed",
           email: login.email,
         });
+
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
           contact: { email: login.email, first: "Sam", last: "Signed" },
         });
+
         const { outcome } = await pay(db, intake);
         expect(outcome).toMatchObject({ donor_id: donorId });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
       }));
 
     it("row 272, signed in and linked: the gift on the linked Party's donor, no new Party, donor, link or membership; no email is compared", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const login = await person(db, fx.A, {
           link: true,
           donor: true,
           donorName: "Someone Else Entirely",
         });
+
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
           contact: { email: uniqueEmail(), first: "Not", last: "Matching" },
         });
+
         const { outcome } = await pay(db, intake);
         expect(outcome).toMatchObject({ donor_id: login.donor, holds: [] });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
       }));
 
     it("row 273, linked to a Party with no donor: one donor on that Party named from parties.display_name, never the typed name, and one donor membership; no new Party or link", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const login = await person(db, fx.A, {
           link: true,
           partyName: "Party Display Name",
         });
+
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
           contact: { email: uniqueEmail(), first: "Typed", last: "Legal Name" },
         });
+
         await pay(db, intake);
         const after = await identityRows(db, fx.A.tenant);
         expect(after.parties).toEqual(before.parties);
@@ -196,21 +227,25 @@ describe.skipIf(!ADMIN_URL)(
     it("a worker's login is its account link (AL-2678 WP5-Expand; D-18): a worker row naming the login only in the retired missionaries.profile_id identifies nothing, so the gift goes, as in row 270, to a new unclaimed Party by the session's email with no link or membership; once the login is linked to the worker's Party it gives on that Party and writes no new Party", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const login = await person(db, fx.A, {
           worker: true,
           partyName: "Worker Party",
         });
+
         const before = await identityRows(db, fx.A.tenant);
+
         const first = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
         });
+
         await pay(db, first);
         const unlinked = await identityRows(db, fx.A.tenant);
         const firstDonor = (await intakeRow(db, first.donationId)).donor_id;
         expect(count(unlinked.parties) - count(before.parties)).toBe(1);
         const unlinkedDonor = unlinked.donors.find((d) => d.id === firstDonor);
         expect(unlinkedDonor).toMatchObject({ email: login.email });
-        expect(unlinkedDonor!.party_id).not.toBe(login.party);
+        expect(readRow(unlinkedDonor).party_id).not.toBe(login.party);
         expect(unlinked.links).toEqual(before.links);
         expect(unlinked.memberships).toEqual(before.memberships);
 
@@ -218,9 +253,11 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
           [fx.A.tenant, login.user, login.party],
         );
+
         const second = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
         });
+
         await pay(db, second);
         const linked = await identityRows(db, fx.A.tenant);
         const secondDonor = (await intakeRow(db, second.donationId)).donor_id;
@@ -236,19 +273,24 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A, { confirmed: false });
+
         const sessionDonor = await existingDonor(db, fx.A, {
           name: "Session Donor",
           email: login.email,
         });
+
         const typed = uniqueEmail("typed");
+
         const typedDonor = await existingDonor(db, fx.A, {
           name: "Typed Donor",
           email: typed,
         });
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: false },
           contact: { email: typed, first: "Typed", last: "Donor" },
         });
+
         const { outcome } = await pay(db, intake);
         expect(outcome.donor_id).toBe(typedDonor);
         expect(outcome.donor_id).not.toBe(sessionDonor);
@@ -260,10 +302,12 @@ describe.skipIf(!ADMIN_URL)(
         const login = await person(db, fx.A);
         const typed = uniqueEmail("typed");
         await existingDonor(db, fx.A, { name: "Typed Donor", email: typed });
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: true },
           contact: { email: typed, first: "Sam", last: "Signed" },
         });
+
         const { outcome } = await pay(db, intake);
         const after = await identityRows(db, fx.A.tenant);
         expect(
@@ -273,12 +317,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT email FROM public.donation_intake_contacts WHERE donation_id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].email,
+          readRow(
+            (
+              await db.query(
+                "SELECT email FROM public.donation_intake_contacts WHERE donation_id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).email,
         ).toBe(typed);
       }));
 
@@ -287,9 +333,11 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const email = uniqueEmail();
         const other = await existingDonor(db, fx.B, { name: "Ann Lee", email });
+
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "Ann", last: "Lee" },
         });
+
         const { outcome } = await pay(db, intake);
         expect(outcome.donor_id).not.toBe(other);
         expect(
@@ -301,12 +349,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A, { donor: true, confirmed: false });
-        await expectSecondDonorRefused(db, fx.A.tenant, login.party!);
+        await expectSecondDonorRefused(db, fx.A.tenant, readText(login.party));
         const before = await identityRows(db, fx.A.tenant);
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, confirmed: false },
           contact: null,
         });
+
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
@@ -317,12 +367,12 @@ describe.skipIf(!ADMIN_URL)(
           "22023",
           "giver_email_missing",
         ]);
-        expect(await failEvent(db, event.id, 1)).toMatchObject({
+        await expect(failEvent(db, event.id, 1)).resolves.toMatchObject({
           outcome: "failed",
         });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
-        expect(await intakeRow(db, intake.donationId)).toMatchObject({
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
+        await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
           status: "pending",
           donor_id: null,
         });
@@ -335,11 +385,13 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.stripe_connect_events SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
           [event.id],
         );
-        expect(await claimEvent(db, event.id)).toMatchObject({
+        await expect(claimEvent(db, event.id)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 2,
         });
-        expect((await tryApply(db, event.id, 2)).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await tryApply(db, event.id, 2)).rows[0]).r,
+        ).toMatchObject({
           outcome: "applied",
           donor_id: login.donor,
         });
@@ -359,8 +411,8 @@ describe.skipIf(!ADMIN_URL)(
           "22023",
           "giver_email_missing",
         ]);
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
-        expect(await giftOf(db, intake.donationId)).toBeUndefined();
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
+        await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
       }));
 
     it("a replay writes no second Party: the same event again, and a second success event for the same PaymentIntent, change nothing", () =>
@@ -374,14 +426,16 @@ describe.skipIf(!ADMIN_URL)(
         ).toMatchObject({
           outcome: "no_change",
         });
+
         const second = await storeEvent(db, fx.A, {
           pi,
           amount: intake.amount,
         });
-        expect(await work(db, second.id)).toMatchObject({
+
+        await expect(work(db, second.id)).resolves.toMatchObject({
           outcome: "no_change",
         });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(after);
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(after);
       }));
 
     it("a declined and an abandoned checkout leave no Party, donor, link or membership; neither writes the intake's donor or a gift (D-18, AL-2681 fix round F14: the two checkouts' own gifts are looked up, not a hold under the zero id)", () =>
@@ -391,12 +445,16 @@ describe.skipIf(!ADMIN_URL)(
         const declined = await giftIntake(db, fx.A);
         const pi = paymentIntent();
         await recordReference(db, declined.donationId, pi);
+
         const failed = await storeEvent(db, fx.A, {
           type: "payment_intent.payment_failed",
           pi,
           amount: declined.amount,
         });
-        expect(await work(db, failed.id)).toMatchObject({ status: "failed" });
+
+        await expect(work(db, failed.id)).resolves.toMatchObject({
+          status: "failed",
+        });
         const abandoned = await giftIntake(db, fx.A);
         await role(db, null);
         await db.query("SET LOCAL session_replication_role = replica");
@@ -406,18 +464,22 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("SET LOCAL session_replication_role = origin");
         await role(db, "service_role");
+
         const swept = await attempt(
           db,
           "SELECT public.abandon_unpaid_intake($1) AS r",
           [abandoned.donationId],
         );
+
         await role(db, null);
-        expect(swept.rows[0]!.r).toMatchObject({ outcome: "abandoned" });
-        expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+        expect(readRow(swept.rows[0]).r).toMatchObject({
+          outcome: "abandoned",
+        });
+        await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
         expect((await intakeRow(db, declined.donationId)).donor_id).toBeNull();
         expect((await intakeRow(db, abandoned.donationId)).donor_id).toBeNull();
-        expect(await giftOf(db, declined.donationId)).toBeUndefined();
-        expect(await giftOf(db, abandoned.donationId)).toBeUndefined();
+        await expect(giftOf(db, declined.donationId)).resolves.toBeUndefined();
+        await expect(giftOf(db, abandoned.donationId)).resolves.toBeUndefined();
       }));
 
     it("F1: who gave is not on donations: the giver's login, its address and whether it was confirmed sit on the intake's sealed contact row, which anon, authenticated and service_role cannot read", () =>
@@ -443,9 +505,11 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([]);
         const login = await person(db, fx.A, { confirmed: false });
+
         const intake = await giftIntake(db, fx.A, {
           actor: { user: login.user, email: login.email, confirmed: false },
         });
+
         await role(db, null);
         expect(
           (
@@ -462,11 +526,13 @@ describe.skipIf(!ADMIN_URL)(
             actor_email_confirmed: false,
           },
         ]);
+
         const sealed = await attempt(
           db,
           "UPDATE public.donation_intake_contacts SET actor_email = 'other@example.test' WHERE donation_id = $1",
           [intake.donationId],
         );
+
         expect([sealed.code, sealed.message]).toEqual([
           "23514",
           "donation_intake_contact_sealed",

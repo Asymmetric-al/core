@@ -1,4 +1,5 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { withStaffPostAuthors } from "./index";
 import { withOperation } from "../../shared/with-operation";
@@ -7,6 +8,7 @@ export const GET = withOperation<{ params: Promise<{ postId: string }> }>(
   async ({ auth: ctx, sessionClient }, routeContext) => {
     const resolved = await routeContext?.params;
     const postId = resolved?.postId;
+
     if (!postId) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
@@ -18,13 +20,12 @@ export const GET = withOperation<{ params: Promise<{ postId: string }> }>(
       .eq("tenant_id", ctx.tenantId)
       .single();
 
-    if (error || !post) {
+    if (error) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
-    const [named] = await withStaffPostAuthors(sessionClient, [
-      post as unknown as { id: string },
-    ]);
+    const [named] = await withStaffPostAuthors(sessionClient, [post]);
+
     return NextResponse.json(
       { post: named },
       { headers: { "Cache-Control": "private, no-store" } },

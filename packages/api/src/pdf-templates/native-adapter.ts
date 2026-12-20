@@ -1,19 +1,18 @@
+import { toJsonObject } from "@asym/database/types";
 import { isTenantAdministrator } from "@asym/auth/context";
-import {
-  resolvePDFStudioNativeFeatureFlagContract,
-  type PDFStudioNativeBuilderEnv,
-} from "@asym/config/pdf-studio-native";
+import { resolvePDFStudioNativeFeatureFlagContract } from "@asym/config/pdf-studio-native";
+import type { PDFStudioNativeBuilderEnv } from "@asym/config/pdf-studio-native";
 import {
   composePdfDocumentHtml,
   composePrintDocumentHtml,
   createBrowserPdfPreview,
   preflightPdfTemplate,
 } from "@asym/pdf-renderer";
-import {
-  createPdfStudioAdapter,
-  type PdfStudioAdapter,
-  type PdfStudioBatchAdapter,
-  type PdfStudioTemplateRecord,
+import { createPdfStudioAdapter } from "@asym/pdf-studio-adapter";
+import type {
+  PdfStudioAdapter,
+  PdfStudioBatchAdapter,
+  PdfStudioTemplateRecord,
 } from "@asym/pdf-studio-adapter";
 import {
   authorizePdfSecurityAction,
@@ -21,29 +20,26 @@ import {
   DocumentTemplateV1Schema,
   LegacyPdfTemplateReferenceSchema,
   RenderResultSchema,
-  type LegacyPdfTemplateReference,
-  type LegacyPdfTemplateReferenceInput,
-  type PdfAuthorizationDecision,
-  type PdfPermissionAdapter,
-  type PdfSecurityContextInput,
-  type PdfSecurityPermission,
-  type RenderWarning,
-  type TemplateCategory,
-  type UnlayerMigrationReportV1,
-  type UnlayerUnsupportedFeatureInput,
+} from "@asym/pdf-template-schema";
+import type {
+  LegacyPdfTemplateReference,
+  LegacyPdfTemplateReferenceInput,
+  PdfAuthorizationDecision,
+  PdfPermissionAdapter,
+  PdfSecurityContextInput,
+  PdfSecurityPermission,
+  RenderWarning,
+  TemplateCategory,
+  UnlayerMigrationReportV1,
+  UnlayerUnsupportedFeatureInput,
 } from "@asym/pdf-template-schema";
 
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
 } from "./docraptor";
-import {
-  createPdfTemplate,
-  readPdfTemplate,
-  updatePdfTemplate,
-  type PdfTemplateCategory,
-  type PdfTemplateRow,
-} from "./store";
+import { createPdfTemplate, readPdfTemplate, updatePdfTemplate } from "./store";
+import type { PdfTemplateCategory, PdfTemplateRow } from "./store";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -108,181 +104,6 @@ const allNativePermissions: readonly PdfSecurityPermission[] = [
   "template.publish",
 ];
 
-export function createCorePdfStudioAdapter(
-  options: CorePdfStudioAdapterOptions,
-): PdfStudioAdapter {
-  const authContext = createCorePdfSecurityContext(options.auth);
-
-  return createPdfStudioAdapter({
-    assets: createAdapterOnlyAssetAdapter(authContext),
-    auth: createCorePermissionAdapter(authContext),
-    batch: createAdapterOnlyBatchAdapter(),
-    editor: {
-      createEditor(input) {
-        return {
-          engine: input.engine,
-          mountId: input.mountId,
-        };
-      },
-    },
-    featureFlags: {
-      resolveNativeBuilderFlag(input) {
-        return resolvePDFStudioNativeFeatureFlagContract({
-          env: options.env,
-          tenantId: input.tenantId,
-        });
-      },
-    },
-    lifecycle: {
-      loadLifecycle() {
-        return undefined;
-      },
-      saveLifecycle(input) {
-        return input.lifecycle;
-      },
-    },
-    preflight: {
-      run(input) {
-        return preflightPdfTemplate(input);
-      },
-    },
-    preview: {
-      createPreview(input) {
-        return createBrowserPdfPreview(input);
-      },
-    },
-    render: {
-      async render(input) {
-        const runtime = resolvePdfStudioDocRaptorRuntime(options.env);
-        const docraptorClient =
-          input.docraptorClient ??
-          (await getPdfStudioDocRaptorClient({ env: options.env }));
-
-        if (!runtime.productionRenderingEnabled) {
-          return createRenderError({
-            code: "native_render_disabled",
-            message:
-              "Native production rendering is disabled by PDF Studio rollout flags.",
-          });
-        }
-
-        if (!docraptorClient) {
-          return createRenderError({
-            code: "docraptor_not_configured",
-            message:
-              "DocRaptor is not configured for native PDF Studio production rendering.",
-            details: {
-              missing: runtime.missing,
-            },
-          });
-        }
-
-        const startedAt = Date.now();
-        const serialized = composePdfDocumentHtml({
-          assetReferences: input.template.assets,
-          assetRenderMode: "production_render",
-          dataContext: input.dataContext,
-          document: input.template.content,
-          placeholderBindings: input.template.placeholderBindings,
-          repeaterBindings: input.template.repeaterBindings,
-          summaryBlockBindings: input.template.summaryBlockBindings,
-          tableBindings: input.template.tableBindings,
-        });
-        const printDocument = composePrintDocumentHtml({
-          document: serialized,
-          metadata: input.template.pdfSettings.metadata,
-          pageSettings: input.template.pageSettings,
-          theme: input.template.theme,
-          title: input.template.name,
-        });
-        const result = await docraptorClient.renderSync({
-          baseUrl: runtime.renderBaseUrl,
-          html: printDocument.html,
-          media: "print",
-          name: input.template.name,
-          pdfMetadata: input.template.pdfSettings.metadata,
-          pdfProfile: input.template.pdfSettings.profile,
-          tag: input.renderId,
-        });
-
-        return RenderResultSchema.parse({
-          artifact: {
-            createdAt: new Date().toISOString(),
-            id: input.renderId,
-            kind: "pdf",
-            location: {
-              reference: input.renderId,
-              type: "adapter_reference",
-            },
-            mimeType: result.contentType,
-            sizeBytes: result.pdf.byteLength,
-          },
-          durationMs: Date.now() - startedAt,
-          errors: [],
-          renderer: "docraptor",
-          status: serialized.warnings.length > 0 ? "warning" : "success",
-          warnings: serialized.warnings.map(toRenderWarning),
-        });
-      },
-    },
-    templates: {
-      async loadTemplate(input) {
-        const row = await readPdfTemplate(
-          options.client,
-          input.tenantId,
-          input.templateId,
-        );
-        if (!row) {
-          throw new Error("PDF template not found.");
-        }
-
-        return rowToAdapterTemplateRecord(row);
-      },
-      async saveTemplate(input) {
-        const template = DocumentTemplateV1Schema.parse(input.template);
-        const tenantId = options.auth.tenantId;
-        const existing = await readPdfTemplate(
-          options.client,
-          tenantId,
-          template.id,
-        );
-        const category = mapNativeCategoryToCoreCategory(template.category);
-        const patch = {
-          category,
-          design: template,
-          engine: "asym_pdf_document_builder" as const,
-          html: null,
-          migration_status: "rebuilt" as const,
-          name: template.name,
-          native_schema_version: template.version,
-          status: template.status,
-          tags: template.metadata.tags,
-        };
-
-        if (existing) {
-          await updatePdfTemplate({
-            client: options.client,
-            patch,
-            templateId: template.id,
-            tenantId,
-          });
-        } else {
-          await createPdfTemplate({
-            client: options.client,
-            template: patch,
-            tenantId,
-          });
-        }
-
-        return {
-          engine: "asym_pdf_document_builder",
-          template,
-        };
-      },
-    },
-  });
-}
-
 export function mapCoreCategoryToNativeCategory(
   category: CorePdfTemplateCategory,
 ): TemplateCategory {
@@ -297,41 +118,6 @@ export function mapNativeCategoryToCoreCategory(
 
 export function isNativePdfStudioRolloutCategory(category: string): boolean {
   return category in coreToNativeCategory;
-}
-
-export function createNativePdfStudioMigrationReport(
-  input: CoreNativePdfMigrationReportInput,
-): UnlayerMigrationReportV1 {
-  const legacyTemplate = createLegacyTemplateReference(input.row);
-
-  return createUnlayerMigrationReport({
-    createdAt: input.createdAt,
-    createdByActorId: input.createdByActorId,
-    id: `migration:${input.row.id}`,
-    legacyTemplate,
-    metadata: {
-      manualRebuildRequired: true,
-      source: "core_pdf_studio",
-    },
-    strategy: "manual_rebuild_with_report",
-    unsupportedFeatures: input.unsupportedFeatures,
-  });
-}
-
-function rowToAdapterTemplateRecord(
-  row: PdfTemplateRow,
-): PdfStudioTemplateRecord {
-  if (row.engine === "asym_pdf_document_builder") {
-    return {
-      engine: "asym_pdf_document_builder" as const,
-      template: DocumentTemplateV1Schema.parse(row.design),
-    };
-  }
-
-  return {
-    engine: "unlayer" as const,
-    legacyTemplate: createLegacyTemplateReference(row),
-  };
 }
 
 function createLegacyTemplateReference(
@@ -350,6 +136,22 @@ function createLegacyTemplateReference(
     sourceSystem: "unlayer",
     tenantId: row.tenant_id,
   } satisfies LegacyPdfTemplateReferenceInput);
+}
+
+function rowToAdapterTemplateRecord(
+  row: PdfTemplateRow,
+): PdfStudioTemplateRecord {
+  if (row.engine === "asym_pdf_document_builder") {
+    return {
+      engine: "asym_pdf_document_builder" as const,
+      template: DocumentTemplateV1Schema.parse(row.design),
+    };
+  }
+
+  return {
+    engine: "unlayer" as const,
+    legacyTemplate: createLegacyTemplateReference(row),
+  };
 }
 
 export function createCorePdfSecurityContext(
@@ -404,9 +206,7 @@ function createAdapterOnlyAssetAdapter(context: PdfSecurityContextInput) {
         },
       });
     },
-    createSignedRenderUrl() {
-      return undefined;
-    },
+    createSignedRenderUrl: () => undefined,
   };
 }
 
@@ -425,7 +225,7 @@ function createAdapterOnlyBatchAdapter(): PdfStudioBatchAdapter {
 function createRenderError(input: {
   code: string;
   message: string;
-  details?: Record<string, unknown>;
+  details?: { missing: string[] };
 }) {
   return RenderResultSchema.parse({
     errors: [
@@ -454,4 +254,202 @@ function toRenderWarning(warning: {
     path: [...warning.path],
     severity: "warning",
   };
+}
+
+export function createCorePdfStudioAdapter(
+  options: CorePdfStudioAdapterOptions,
+): PdfStudioAdapter {
+  const authContext = createCorePdfSecurityContext(options.auth);
+
+  return createPdfStudioAdapter({
+    assets: createAdapterOnlyAssetAdapter(authContext),
+    auth: createCorePermissionAdapter(authContext),
+    batch: createAdapterOnlyBatchAdapter(),
+    editor: {
+      createEditor(input) {
+        return {
+          engine: input.engine,
+          mountId: input.mountId,
+        };
+      },
+    },
+    featureFlags: {
+      resolveNativeBuilderFlag(input) {
+        return resolvePDFStudioNativeFeatureFlagContract({
+          env: options.env,
+          tenantId: input.tenantId,
+        });
+      },
+    },
+    lifecycle: {
+      loadLifecycle: () => undefined,
+      saveLifecycle(input) {
+        return input.lifecycle;
+      },
+    },
+    preflight: {
+      run(input) {
+        return preflightPdfTemplate(input);
+      },
+    },
+    preview: {
+      createPreview(input) {
+        return createBrowserPdfPreview(input);
+      },
+    },
+    render: {
+      async render(input) {
+        const runtime = resolvePdfStudioDocRaptorRuntime(options.env);
+
+        const docraptorClient =
+          input.docraptorClient ??
+          (await getPdfStudioDocRaptorClient({ env: options.env }));
+
+        if (!runtime.productionRenderingEnabled) {
+          return createRenderError({
+            code: "native_render_disabled",
+            message:
+              "Native production rendering is disabled by PDF Studio rollout flags.",
+          });
+        }
+
+        if (!docraptorClient) {
+          return createRenderError({
+            code: "docraptor_not_configured",
+            message:
+              "DocRaptor is not configured for native PDF Studio production rendering.",
+            details: {
+              missing: runtime.missing,
+            },
+          });
+        }
+
+        const startedAt = Date.now();
+
+        const serialized = composePdfDocumentHtml({
+          assetReferences: input.template.assets,
+          assetRenderMode: "production_render",
+          dataContext: input.dataContext,
+          document: input.template.content,
+          placeholderBindings: input.template.placeholderBindings,
+          repeaterBindings: input.template.repeaterBindings,
+          summaryBlockBindings: input.template.summaryBlockBindings,
+          tableBindings: input.template.tableBindings,
+        });
+
+        const printDocument = composePrintDocumentHtml({
+          document: serialized,
+          metadata: input.template.pdfSettings.metadata,
+          pageSettings: input.template.pageSettings,
+          theme: input.template.theme,
+          title: input.template.name,
+        });
+
+        const result = await docraptorClient.renderSync({
+          baseUrl: runtime.renderBaseUrl,
+          html: printDocument.html,
+          media: "print",
+          name: input.template.name,
+          pdfMetadata: input.template.pdfSettings.metadata,
+          pdfProfile: input.template.pdfSettings.profile,
+          tag: input.renderId,
+        });
+
+        return RenderResultSchema.parse({
+          artifact: {
+            createdAt: new Date().toISOString(),
+            id: input.renderId,
+            kind: "pdf",
+            location: {
+              reference: input.renderId,
+              type: "adapter_reference",
+            },
+            mimeType: result.contentType,
+            sizeBytes: result.pdf.byteLength,
+          },
+          durationMs: Date.now() - startedAt,
+          errors: [],
+          renderer: "docraptor",
+          status: serialized.warnings.length > 0 ? "warning" : "success",
+          warnings: serialized.warnings.map(toRenderWarning),
+        });
+      },
+    },
+    templates: {
+      async loadTemplate(input) {
+        const row = await readPdfTemplate(
+          options.client,
+          input.tenantId,
+          input.templateId,
+        );
+
+        if (!row) {
+          throw new Error("PDF template not found.");
+        }
+
+        return rowToAdapterTemplateRecord(row);
+      },
+      async saveTemplate(input) {
+        const template = DocumentTemplateV1Schema.parse(input.template);
+        const tenantId = options.auth.tenantId;
+
+        const existing = await readPdfTemplate(
+          options.client,
+          tenantId,
+          template.id,
+        );
+
+        const category = mapNativeCategoryToCoreCategory(template.category);
+
+        const patch = {
+          category,
+          design: toJsonObject(template),
+          engine: "asym_pdf_document_builder" as const,
+          html: null,
+          migration_status: "rebuilt" as const,
+          name: template.name,
+          native_schema_version: template.version,
+          status: template.status,
+          tags: template.metadata.tags,
+        };
+
+        await (existing
+          ? updatePdfTemplate({
+              client: options.client,
+              patch,
+              templateId: template.id,
+              tenantId,
+            })
+          : createPdfTemplate({
+              client: options.client,
+              template: patch,
+              tenantId,
+            }));
+
+        return {
+          engine: "asym_pdf_document_builder",
+          template,
+        };
+      },
+    },
+  });
+}
+
+export function createNativePdfStudioMigrationReport(
+  input: CoreNativePdfMigrationReportInput,
+): UnlayerMigrationReportV1 {
+  const legacyTemplate = createLegacyTemplateReference(input.row);
+
+  return createUnlayerMigrationReport({
+    createdAt: input.createdAt,
+    createdByActorId: input.createdByActorId,
+    id: `migration:${input.row.id}`,
+    legacyTemplate,
+    metadata: {
+      manualRebuildRequired: true,
+      source: "core_pdf_studio",
+    },
+    strategy: "manual_rebuild_with_report",
+    unsupportedFeatures: input.unsupportedFeatures,
+  });
 }

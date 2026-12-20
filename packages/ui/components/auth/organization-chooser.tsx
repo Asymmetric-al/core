@@ -1,10 +1,8 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 import { CircleAlert } from "lucide-react";
 
-import {
-  OrganizationChoiceForm,
-  type OrganizationChoiceLoad,
-} from "./organization-choice-form";
+import { OrganizationChoiceForm } from "./organization-choice-form";
+import type { OrganizationChoiceLoad } from "./organization-choice-form";
 import { OrganizationChoiceSubmit } from "./organization-choice-submit";
 import { Alert, AlertDescription, AlertTitle } from "../shadcn/alert";
 import { ButtonLink } from "../shadcn/button";
@@ -42,16 +40,16 @@ interface FormOption {
 export interface OrganizationChooserOrganization<Option = LinkOption> {
   tenantId: string;
   name: string;
-  options: ReadonlyArray<Option>;
+  options: readonly Option[];
 }
 
 type OrganizationChooserProps =
   | {
-      organizations: ReadonlyArray<OrganizationChooserOrganization>;
+      organizations: readonly OrganizationChooserOrganization[];
       choose?: undefined;
     }
   | {
-      organizations: ReadonlyArray<OrganizationChooserOrganization<FormOption>>;
+      organizations: readonly OrganizationChooserOrganization<FormOption>[];
       /**
        * Web Studio (plan 5.2): its organization is one signed cookie for the
        * whole of Web Studio, so each option posts the choice to `action`,
@@ -96,108 +94,35 @@ function OptionName({
       {SUB_ROLE_LABELS[subRole]}
     </>
   ) : (
-    <>{`Open ${organization}`}</>
+    `Open ${organization}`
   );
 }
 
-/**
- * The organization and assignment chooser (plan 5.2): a person who belongs
- * to several organizations, or holds several staff roles in one, picks where
- * to work. In Mission Control and the missionary workspace each option is a
- * plain link to the organization's own address, so choosing loads a new
- * document: nothing from the previous organization or role stays in the
- * page. In Web Studio each option is a form that sets Web Studio's
- * organization for every Web Studio tab.
- */
-export function OrganizationChooser(props: OrganizationChooserProps) {
-  const { organizations } = props;
-  const only = organizations.length === 1 ? organizations[0]! : null;
-  const title = only
-    ? `Choose your role in ${only.name}`
-    : "Choose an organization";
-  const description = props.choose
-    ? "Web Studio works in one organization at a time. Your choice applies to every Web Studio tab; pages already open for another organization ask you to reload before they save."
-    : only
-      ? "You have more than one role here. Pick the one to work in now; you can come back here to switch."
-      : "You belong to more than one organization. Each one opens at its own address, so you can keep them in separate tabs.";
-
+function ChooserFrame({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
   return (
-    <ChooserFrame title={title} description={description}>
-      <div className="flex flex-col gap-5">
-        {props.choose?.refused ? (
-          <Alert variant="destructive">
-            <AlertTitle>That choice didn’t go through</AlertTitle>
-            <AlertDescription>
-              You may no longer hold that role, or it changed after this page
-              opened. Choose again from the list below.
-            </AlertDescription>
-          </Alert>
-        ) : props.choose?.cameFrom ? (
-          <Alert>
-            <AlertDescription>
-              {`You came from ${props.choose.cameFrom} in Mission Control. Web Studio asks before it changes the organization or the role it works in.`}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <ul className="flex flex-col gap-5">
-          {organizations.map((organization) => (
-            <li key={organization.tenantId} className="flex flex-col gap-2">
-              {only ? null : (
-                <h2 className="text-sm font-medium">{organization.name}</h2>
-              )}
-              <ul className="flex flex-col gap-2">
-                {props.choose
-                  ? (
-                      organization as OrganizationChooserOrganization<FormOption>
-                    ).options.map((option) => (
-                      <li key={option.assignmentId}>
-                        <ChoiceForm choose={props.choose}>
-                          <input
-                            type="hidden"
-                            name="tenant"
-                            value={organization.tenantId}
-                          />
-                          <input
-                            type="hidden"
-                            name="assignment"
-                            value={option.assignmentId}
-                          />
-                          <input
-                            type="hidden"
-                            name="next"
-                            value={props.choose.next}
-                          />
-                          <OrganizationChoiceSubmit>
-                            <OptionName
-                              organization={organization.name}
-                              subRole={option.subRole}
-                            />
-                          </OrganizationChoiceSubmit>
-                        </ChoiceForm>
-                      </li>
-                    ))
-                  : (
-                      organization as OrganizationChooserOrganization
-                    ).options.map((option) => (
-                      <li key={option.href}>
-                        <ButtonLink
-                          href={withAppBasePath(option.href)}
-                          variant="outline"
-                          className="w-full"
-                        >
-                          <OptionName
-                            organization={organization.name}
-                            subRole={option.subRole}
-                          />
-                        </ButtonLink>
-                      </li>
-                    ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </ChooserFrame>
+    <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
+      <Card className="w-full max-w-md">
+        <CardHeader className="grid-cols-1">
+          <CardTitle>
+            <h1 className="text-xl font-semibold tracking-tight wrap-anywhere">
+              {title}
+            </h1>
+          </CardTitle>
+          {description ? (
+            <CardDescription>{description}</CardDescription>
+          ) : null}
+        </CardHeader>
+        <CardContent>{children}</CardContent>
+      </Card>
+    </main>
   );
 }
 
@@ -219,6 +144,170 @@ function ChoiceForm({
     </OrganizationChoiceForm>
   ) : (
     <form action={choose.action}>{children}</form>
+  );
+}
+
+function chooserDescription(
+  webStudio: boolean,
+  singleOrganization: boolean,
+): string {
+  if (webStudio) {
+    return "Web Studio works in one organization at a time. Your choice applies to every Web Studio tab; pages already open for another organization ask you to reload before they save.";
+  }
+
+  return singleOrganization
+    ? "You have more than one role here. Pick the one to work in now; you can come back here to switch."
+    : "You belong to more than one organization. Each one opens at its own address, so you can keep them in separate tabs.";
+}
+
+function ChooserNotice({
+  refused,
+  cameFrom,
+}: {
+  refused: boolean;
+  cameFrom: string | undefined;
+}) {
+  if (refused) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>That choice didn’t go through</AlertTitle>
+        <AlertDescription>
+          You may no longer hold that role, or it changed after this page
+          opened. Choose again from the list below.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (cameFrom === undefined || cameFrom === "") {
+    return null;
+  }
+
+  return (
+    <Alert>
+      <AlertDescription>
+        {`You came from ${cameFrom} in Mission Control. Web Studio asks before it changes the organization or the role it works in.`}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function OrganizationEntry({
+  name,
+  showName,
+  children,
+}: {
+  name: string;
+  showName: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+      {showName ? <h2 className="text-sm font-medium">{name}</h2> : null}
+      <ul className="flex flex-col gap-2">{children}</ul>
+    </li>
+  );
+}
+
+/**
+ * The organization and assignment chooser (plan 5.2): a person who belongs
+ * to several organizations, or holds several staff roles in one, picks where
+ * to work. In Mission Control and the missionary workspace each option is a
+ * plain link to the organization's own address, so choosing loads a new
+ * document: nothing from the previous organization or role stays in the
+ * page. In Web Studio each option is a form that sets Web Studio's
+ * organization for every Web Studio tab.
+ */
+export function OrganizationChooser(props: OrganizationChooserProps) {
+  const { organizations } = props;
+  const only = organizations.length === 1 ? (organizations[0] ?? null) : null;
+  const showNames = only === null;
+
+  const confirm = props.choose && only?.options.length === 1;
+
+  let title = only
+    ? `Choose your role in ${only.name}`
+    : "Choose an organization";
+
+  if (confirm) {
+    title = only.options[0]?.subRole
+      ? `Confirm ${only.name}`
+      : "Confirm organization";
+  }
+
+  return (
+    <ChooserFrame
+      title={title}
+      description={chooserDescription(props.choose !== undefined, !showNames)}
+    >
+      <div className="flex flex-col gap-5">
+        <ChooserNotice
+          refused={props.choose?.refused === true}
+          cameFrom={props.choose?.cameFrom}
+        />
+        <ul className="flex flex-col gap-5">
+          {props.choose === undefined
+            ? props.organizations.map((organization) => (
+                <OrganizationEntry
+                  key={organization.tenantId}
+                  name={organization.name}
+                  showName={showNames}
+                >
+                  {organization.options.map((option) => (
+                    <li key={option.href}>
+                      <ButtonLink
+                        href={withAppBasePath(option.href)}
+                        variant="outline"
+                        className="w-full"
+                        size="multiline"
+                      >
+                        <OptionName
+                          organization={organization.name}
+                          subRole={option.subRole}
+                        />
+                      </ButtonLink>
+                    </li>
+                  ))}
+                </OrganizationEntry>
+              ))
+            : props.organizations.map((organization) => (
+                <OrganizationEntry
+                  key={organization.tenantId}
+                  name={organization.name}
+                  showName={showNames}
+                >
+                  {organization.options.map((option) => (
+                    <li key={option.assignmentId}>
+                      <ChoiceForm choose={props.choose}>
+                        <input
+                          type="hidden"
+                          name="tenant"
+                          value={organization.tenantId}
+                        />
+                        <input
+                          type="hidden"
+                          name="assignment"
+                          value={option.assignmentId}
+                        />
+                        <input
+                          type="hidden"
+                          name="next"
+                          value={props.choose.next}
+                        />
+                        <OrganizationChoiceSubmit>
+                          <OptionName
+                            organization={organization.name}
+                            subRole={option.subRole}
+                          />
+                        </OrganizationChoiceSubmit>
+                      </ChoiceForm>
+                    </li>
+                  ))}
+                </OrganizationEntry>
+              ))}
+        </ul>
+      </div>
+    </ChooserFrame>
   );
 }
 
@@ -245,31 +334,5 @@ export function OrganizationChooserUnavailable({
         </AlertDescription>
       </Alert>
     </ChooserFrame>
-  );
-}
-
-function ChooserFrame({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          </CardTitle>
-          {description ? (
-            <CardDescription>{description}</CardDescription>
-          ) : null}
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </main>
   );
 }

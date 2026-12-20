@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -51,9 +51,11 @@ test("merge-tag search preserves category and label matching, empty results and 
     popup.getByRole("menuitem", { name: /^Organization Name/ }),
   ).toBeVisible();
   await expect(popup).toBeVisible();
+
   const axe = await new AxeBuilder({ page })
     .include('[data-slot="dropdown-menu-content"]')
     .analyze();
+
   expect(axe.violations).toEqual([]);
   await search.fill("missing-merge-tag");
   await expect(popup.getByRole("menuitem")).toHaveCount(0);

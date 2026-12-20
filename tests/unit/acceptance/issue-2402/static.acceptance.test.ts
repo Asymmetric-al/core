@@ -15,8 +15,10 @@ import * as H from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const sql = () => H.code(H.read(H.FORWARD));
+
 const REAL =
   "tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts";
+
 const revoke = (text: string, schema: string, fn: string, roles: string[]) => {
   const statements =
     text.match(
@@ -25,16 +27,26 @@ const revoke = (text: string, schema: string, fn: string, roles: string[]) => {
         "gi",
       ),
     ) ?? [];
-  const named = statements.flatMap((s) =>
-    s
-      .split(/\bFROM\b/i)[1]!
-      .replace(";", "")
-      .toLowerCase()
-      .split(",")
-      .map((r) => r.trim()),
+
+  const named = new Set(
+    statements.flatMap((s) => {
+      const [, list] = s.split(/\bFROM\b/i);
+
+      if (list === undefined) {
+        throw new Error("Missing role list in REVOKE");
+      }
+
+      return list
+        .replace(";", "")
+        .toLowerCase()
+        .split(",")
+        .map((r) => r.trim());
+    }),
   );
-  return roles.every((r) => named.includes(r));
+
+  return roles.every((r) => named.has(r));
 };
+
 describe("#2402 static contract", () => {
   it("1/15: reserved forward migration, later than PR base, with rollback header and schema reloads", () => {
     expect(H.read(H.FORWARD), H.FORWARD).not.toBe("");
@@ -43,14 +55,18 @@ describe("#2402 static contract", () => {
       new RegExp(`^--.*rollback_${H.NAME}`, "m"),
     );
     expect(H.read(H.ROLLBACK), H.ROLLBACK).not.toBe("");
-    for (const path of [H.FORWARD, H.ROLLBACK])
+
+    for (const path of [H.FORWARD, H.ROLLBACK]) {
       expect(H.code(H.read(path)).trim()).toMatch(
         /SELECT\s+(?:pg_catalog\.)?pg_notify\('pgrst',\s*'reload schema'\);(?:\s*COMMIT;)?$/i,
       );
+    }
+
     expect(H.code(H.read(H.ROLLBACK))).not.toMatch(
       /GRANT\s+EXECUTE[^;]*\bTO\b[^;]*\b(?:anon|authenticated)\b/i,
     );
   });
+
   it.each(H.FNS)(
     "2a/4/5: %s wrapper and private body have explicit named revokes",
     (fn) => {
@@ -71,18 +87,24 @@ describe("#2402 static contract", () => {
           "i",
         ),
       );
-      const definition = sql().match(
-        new RegExp(
-          `CREATE(?:\\s+OR\\s+REPLACE)?\\s+FUNCTION\\s+public\\.${fn}\\s*\\(([^)]*)\\)([\\s\\S]*?)AS\\s+\\$`,
-          "i",
-        ),
-      );
+
+      const definition = new RegExp(
+        `CREATE(?:\\s+OR\\s+REPLACE)?\\s+FUNCTION\\s+public\\.${fn}\\s*\\(([^)]*)\\)([\\s\\S]*?)AS\\s+\\$`,
+        "i",
+      ).exec(sql());
+
       expect(definition, `public.${fn} wrapper definition`).not.toBeNull();
-      expect(definition![1]).not.toMatch(/profile|actor|user_id|can_manage/i);
-      expect(definition![2]).toMatch(/SECURITY\s+DEFINER/i);
-      expect(definition![2]).toMatch(/SET\s+search_path\s*(?:=|TO)\s*''/i);
+
+      if (!definition) {
+        throw new Error(`Missing wrapper definition for ${fn}`);
+      }
+
+      expect(definition[1]).not.toMatch(/profile|actor|user_id|can_manage/i);
+      expect(definition[2]).toMatch(/SECURITY\s+DEFINER/i);
+      expect(definition[2]).toMatch(/SET\s+search_path\s*(?:=|TO)\s*''/i);
     },
   );
+
   it.each(["anon", "service_role"])(
     "2a mutant: validator rejects wrapper retaining %s (M1/M3)",
     (role) => {
@@ -99,39 +121,52 @@ describe("#2402 static contract", () => {
       ).toBe(false);
     },
   );
+
   it("12: neither new migration touches current_user_memberships", () => {
-    for (const p of [H.FORWARD, H.ROLLBACK])
+    for (const p of [H.FORWARD, H.ROLLBACK]) {
       expect(H.code(H.read(p))).not.toMatch(/current_user_memberships/i);
+    }
   });
+
   it("13: session helper accepts bearer and cookie sessions", () => {
     const helper = H.read("packages/api/src/shared/request-session-client.ts");
     expect(helper).toMatch(/authorization/i);
     expect(helper).toMatch(/bearer/i);
     expect(helper).toMatch(/cookie|createClient/i);
   });
+
   it("14: exact contract rows, scope pruning and paired deploy/rollback notes", () => {
-    const doc = H.read("docs/security/function-execute-grants.md"),
-      tail = doc.split("## Same pattern, not fixed here")[1] ?? "";
+    const doc = H.read("docs/security/function-execute-grants.md");
+    const tail = doc.split("## Same pattern, not fixed here")[1] ?? "";
+
     for (const fn of H.FNS) {
       const row = doc
         .split("\n")
         .find((l) => l.startsWith("|") && l.includes(`public.${fn}(`));
+
       expect(row ?? "").toMatch(
         /DEFINER.*`postgres`\s*\(owner\).*`authenticated`/,
       );
       expect(row).not.toMatch(/`(?:anon|service_role|PUBLIC)`/);
       expect(tail).not.toContain(fn);
     }
+
     expect(tail).toContain("apply_crm_view_settings_patch");
     expect(doc).toContain(H.NAME);
     expect(doc).toContain(`rollback_${H.NAME}`);
     expect(doc).toMatch(/same (?:release|window)|paired|together/i);
   });
+
   it("16: the tenant isolation migrate step runs the #2402 real-stack file", () => {
-    expectRealstackStep("Verify tenant isolation (real stack)", [REAL], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
-    });
+    const step = expectRealstackStep("Verify tenant isolation (real stack)", [
+      REAL,
+    ]);
+
+    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
+      `\${{ env.DATABASE_URL }}`,
+    );
   });
+
   // Pinned bytes from a1375d46; one file per row for review.
   it.each(
     `

@@ -13,6 +13,7 @@ export function commandExists(command) {
 
 export function runCommand(label, command, args, options = {}) {
   process.stdout.write(`==> ${label}\n`);
+
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env ?? process.env,
@@ -37,7 +38,7 @@ export function captureCommand(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env ?? process.env,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: process.platform === "win32",
     stdio: ["ignore", "pipe", "pipe"],
   });

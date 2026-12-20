@@ -5,8 +5,10 @@ import {
   DataGridPanel,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Label } from "@asym/ui/components/shadcn/label";
@@ -46,6 +48,45 @@ function defaultFormatValue(bucket: SupportReportBucket) {
  * screen reader users can navigate the same values without interacting
  * with Recharts SVG internals; the caption names the grid.
  */
+function reportColumns(
+  labelTitle: string,
+  valueTitle: string,
+  formatValue: (bucket: SupportReportBucket) => string,
+): DataGridColumnDef<SupportReportBucket>[] {
+  return [
+    {
+      accessorKey: "label",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title={labelTitle} />
+      ),
+      cell: ({ row }) => <span className="text-sm">{row.original.label}</span>,
+      size: 260,
+      meta: { headerTitle: labelTitle },
+    },
+    {
+      accessorKey: "value",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title={valueTitle} />
+      ),
+      cell: ({ row }) => (
+        <span className="block text-right text-sm tabular-nums">
+          {formatValue(row.original)}
+        </span>
+      ),
+      size: 160,
+      // Numbers right-aligned, as in the Contributions grid.
+      meta: {
+        headerTitle: valueTitle,
+        headerClassName: "text-right [&>div]:justify-end [&>div]:-me-2",
+      },
+    },
+  ];
+}
+
+function pluralUnit(unit: SupportReportGroupBy, count: number): string {
+  return count === 1 ? unit : `${unit}s`;
+}
+
 export function ReportTable({
   series,
   caption,
@@ -60,12 +101,15 @@ export function ReportTable({
   const isPhone = useMediaQuery(PHONE_QUERY);
   const [hideEmptyChoice, setHideEmptyChoice] = useState<boolean | null>(null);
   const hideEmpty = hideEmptyChoice ?? isPhone;
+
   const emptyCount = periodUnit
     ? series.buckets.filter((bucket) => bucket.value === 0).length
     : 0;
+
   // Only when there is something to hide and something left to show.
   const canHideEmpty = emptyCount > 0 && emptyCount < series.buckets.length;
   const isHidingEmpty = canHideEmpty && hideEmpty;
+
   const rows = useMemo(
     () =>
       isHidingEmpty
@@ -73,43 +117,17 @@ export function ReportTable({
         : series.buckets,
     [isHidingEmpty, series.buckets],
   );
+
   // No initial sort: the series order (a day axis, a ranking) stands until
   // someone sorts by a header.
   const [sorting, setSorting] = useState<SortingState>([]);
   const [labelTitle, valueTitle] = columns;
-  const columnDefs = useMemo<DataGridColumnDef<SupportReportBucket>[]>(
-    () => [
-      {
-        accessorKey: "label",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title={labelTitle} />
-        ),
-        cell: ({ row }) => (
-          <span className="text-sm">{row.original.label}</span>
-        ),
-        size: 260,
-        meta: { headerTitle: labelTitle },
-      },
-      {
-        accessorKey: "value",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title={valueTitle} />
-        ),
-        cell: ({ row }) => (
-          <span className="block text-right text-sm tabular-nums">
-            {formatValue(row.original)}
-          </span>
-        ),
-        size: 160,
-        // Numbers right-aligned, as in the Contributions grid.
-        meta: {
-          headerTitle: valueTitle,
-          headerClassName: "text-right [&>div]:justify-end [&>div]:-me-2",
-        },
-      },
-    ],
+
+  const columnDefs = useMemo(
+    () => reportColumns(labelTitle, valueTitle, formatValue),
     [labelTitle, valueTitle, formatValue],
   );
+
   const table = useTable({
     features: dataGridFeatures,
     // No pager: every row renders (the paginated row model would
@@ -125,6 +143,7 @@ export function ReportTable({
   if (series.buckets.length === 0) {
     return null;
   }
+
   return (
     <DataGridPanel
       table={table}
@@ -166,7 +185,3 @@ export function ReportTable({
 
 /** Below Tailwind's `sm` breakpoint. */
 const PHONE_QUERY = "(max-width: 639px)";
-
-function pluralUnit(unit: SupportReportGroupBy, count: number): string {
-  return count === 1 ? unit : `${unit}s`;
-}

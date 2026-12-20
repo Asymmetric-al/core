@@ -1,12 +1,13 @@
-import {
-  expect as baseExpect,
-  test,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { z } from "zod";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { TENANTS } from "./helpers/tenant-address";
+
+const portalSnapshotSchema = z.looseObject({
+  donations: z.array(z.unknown()).optional(),
+});
 
 /**
  * The donor portal's document scope (plan 12, WP2, "Interim rules until WP3";
@@ -40,9 +41,13 @@ async function waitForHydrated(page: Page, control: Locator) {
     .toBe(true);
   await page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 }
 
@@ -59,7 +64,11 @@ function logRequests(page: Page, paths: readonly string[]) {
   const entries = new Map<unknown, LoggedRequest>();
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (!paths.includes(path)) return;
+
+    if (!paths.includes(path)) {
+      return;
+    }
+
     const entry = {
       path,
       kind: request.isNavigationRequest()
@@ -67,13 +76,18 @@ function logRequests(page: Page, paths: readonly string[]) {
         : request.resourceType(),
       method: request.method(),
     };
+
     entries.set(request, entry);
     log.push(entry);
   });
   page.on("requestfailed", (request) => {
     const entry = entries.get(request);
-    if (entry) entry.failed = request.failure()?.errorText ?? "failed";
+
+    if (entry) {
+      entry.failed = request.failure()?.errorText ?? "failed";
+    }
   });
+
   return log;
 }
 
@@ -90,18 +104,25 @@ function logOwnApiCallsOfMainDocument(page: Page) {
   const log: OwnApiCall[] = [];
   page.on("request", (request) => {
     const frame = request.frame();
-    if (frame !== page.mainFrame()) return;
+
+    if (frame !== page.mainFrame()) {
+      return;
+    }
+
     const url = new URL(request.url());
     const sentFrom = new URL(frame.url());
+
     if (url.origin !== sentFrom.origin || !url.pathname.startsWith("/api/")) {
       return;
     }
+
     log.push({
       path: url.pathname,
       sentFromPath: sentFrom.pathname,
       headers: request.headers(),
     });
   });
+
   return log;
 }
 
@@ -114,6 +135,7 @@ test("the donor portal renders in the donor membership's scope and its own-API c
   const call = page.waitForRequest(
     (request) => new URL(request.url()).pathname === "/api/donor/portal",
   );
+
   await page.goto("/donor-dashboard", {
     waitUntil: "domcontentloaded",
     timeout: 120_000,
@@ -121,10 +143,10 @@ test("the donor portal renders in the donor membership's scope and its own-API c
 
   const marker = page.locator("[data-tenant-assignment]");
   await expect(marker).toHaveCount(1);
+  await expect(marker).toHaveAttribute("data-tenant-scope", TENANTS.demo);
+  await expect(marker).toHaveAttribute("data-tenant-assignment", /.+/);
   const tenant = await marker.getAttribute("data-tenant-scope");
   const assignment = await marker.getAttribute("data-tenant-assignment");
-  expect(tenant).toBe(TENANTS.demo);
-  expect(assignment).toBeTruthy();
 
   const headers = (await call).headers();
   expect(headers["x-asym-tenant"]).toBe(tenant);
@@ -160,10 +182,16 @@ test("leaving the portal for the public checkout loads one new document, whose o
     name: "Fixture Missionary",
     avatarUrl: null,
   };
+
   await page.route("**/api/donor/portal", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
+    if (route.request().method() !== "GET") {
+      await route.continue();
+
+      return;
+    }
+
     const response = await route.fetch();
-    const snapshot = (await response.json()) as { donations?: unknown[] };
+    const snapshot = portalSnapshotSchema.parse(await response.json());
     snapshot.donations = [
       {
         id: "e2e-paid-gift",
@@ -197,7 +225,12 @@ test("leaving the portal for the public checkout loads one new document, whose o
   // none in this state, one with a real login (two under StrictMode).
   const configHeaders: Record<string, string>[] = [];
   await page.route("**/api/checkout/config", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST") {
+      await route.continue();
+
+      return;
+    }
+
     configHeaders.push(await route.request().allHeaders());
     await route.fulfill({ json: {} });
   });
@@ -221,9 +254,11 @@ test("leaving the portal for the public checkout loads one new document, whose o
   });
   await checkoutHydrated();
   const direct = log.slice(from);
+
   const directConfigRequests = ofPath(direct, "/api/checkout/config").filter(
     (entry) => entry.method === "POST",
   ).length;
+
   expect(directConfigRequests).toBeLessThanOrEqual(2);
 
   await page.goto("/donor-dashboard", {
@@ -233,10 +268,12 @@ test("leaving the portal for the public checkout loads one new document, whose o
   await expect(page.locator("[data-tenant-assignment]")).toHaveCount(1);
   const giveAgain = page.getByRole("link", { name: /^Give to .+ again$/ });
   await waitForHydrated(page, giveAgain);
+
   const portalReads = ownApi.filter(
     (call) => call.path === "/api/donor/portal",
   );
-  const portalRead = portalReads[portalReads.length - 1];
+
+  const portalRead = portalReads.at(-1);
   expect(portalRead?.headers["x-asym-tenant"]).toBe(TENANTS.demo);
   expect(portalRead?.headers["x-asym-assignment"]).toBeTruthy();
   // A mark that lives exactly as long as this document.
@@ -246,6 +283,7 @@ test("leaving the portal for the public checkout loads one new document, whose o
   from = log.length;
   const configFrom = configHeaders.length;
   const ownApiFrom = ownApi.length;
+
   // Every document reads its session through the same wrapper
   // (`SessionRetainedDraftProvider`, in the root layout): in this state it is
   // what the checkout's document sends to its own API. A checkout rendered on
@@ -291,10 +329,12 @@ test("leaving the portal for the public checkout loads one new document, whose o
   // None of them named a tenant or an assignment.
   const leavingHeaders = configHeaders.slice(configFrom);
   expect(leavingHeaders).toHaveLength(directConfigRequests);
+
   for (const headers of leavingHeaders) {
     expect(headers["x-asym-tenant"]).toBeUndefined();
     expect(headers["x-asym-assignment"]).toBeUndefined();
   }
+
   // The checkout's document had no scope to send. Its session read went
   // through the wrapper that sent both headers from the portal's document a
   // moment earlier: had any scope been in force on the checkout's document,
@@ -302,7 +342,9 @@ test("leaving the portal for the public checkout loads one new document, whose o
   const checkoutCalls = ownApi
     .slice(ownApiFrom)
     .filter((call) => call.sentFromPath === "/checkout");
+
   expect(checkoutCalls.map((call) => call.path)).toContain("/api/auth/session");
+
   for (const call of checkoutCalls) {
     expect(call.headers["x-asym-tenant"], call.path).toBeUndefined();
     expect(call.headers["x-asym-assignment"], call.path).toBeUndefined();
@@ -324,14 +366,20 @@ test("entering the portal from the public footer loads it as one new document", 
     waitUntil: "domcontentloaded",
     timeout: 120_000,
   });
+
   const portalLink = page
     .getByRole("contentinfo")
     .getByRole("link", { name: "Donor Portal" });
+
   await waitForHydrated(page, portalLink);
   await page.evaluate(() => {
     (window as Window & { __publicDocument?: true }).__publicDocument = true;
   });
   const log = logRequests(page, ["/donor-dashboard"]);
+
+  const portalRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/donor/portal",
+  );
 
   await portalLink.click();
 
@@ -342,7 +390,11 @@ test("entering the portal from the public footer loads it as one new document", 
     undefined,
     { timeout: 60_000 },
   );
-  await page.waitForLoadState("networkidle");
+  await portalRead;
+  await waitForHydrated(
+    page,
+    page.getByRole("button", { name: /^Account menu for / }),
+  );
   // Once, as a document that did not fail: no router request for the portal
   // from the public page's document first.
   expect(log).toEqual([

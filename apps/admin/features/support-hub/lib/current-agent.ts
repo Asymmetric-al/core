@@ -18,10 +18,16 @@ export function useCurrentSupportAgentId(): string | null {
   const { data: agents } = useSupportAgents();
 
   const email = user?.email;
-  if (!email) return null;
+
+  if (!email) {
+    return null;
+  }
+
   const lookup = email.toLowerCase();
+
   const match = agents.find(
     (agent) => agent.email.toLowerCase() === lookup || agent.id === user.id,
   );
+
   return match?.id ?? null;
 }

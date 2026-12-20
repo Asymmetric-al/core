@@ -9,273 +9,58 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPlatform } from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
+import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
+import {
+  SupportFailureRecoveryProvider,
+  useSupportFailureRecovery,
+} from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 import { useShortcut } from "../../../../../../../packages/ui/components/primitives/shortcut";
 
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
+
+import { z } from "zod";
+import { useLayoutEffect } from "react";
+import { toast } from "sonner";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { OnUrlUpdateFunction } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { useSupportInboxState } from "../../../../../../../apps/admin/features/support-hub/lib/route-state";
+import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import {
+  pendingSupportResponse,
+  supportQueries,
+  supportWriteBody,
+} from "../support-fixture";
+import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import type { ReactNode } from "react";
 
-const fixture = vi.hoisted(() => ({
-  rows: [] as SupportConversation[],
-  isError: false,
-  currentAgentId: "agent-me" as string | null,
-  agentsLoading: false,
-  savedViewsLoading: false,
-  savedViewsError: false,
-  refetchFails: false,
-  retry: (() => Promise.resolve()) as () => Promise<void>,
-  // Conversations the pane has loaded; null means all of them.
-  loadedDetails: null as Set<string> | null,
-  // What each mutation was asked to save, in order.
-  mutations: [] as unknown[],
-}));
+type Route = ReturnType<typeof useSupportInboxState>["state"];
 
-const route = vi.hoisted(() => {
-  const defaults = {
-    view: "all",
-    layout: "board",
-    status: "all",
-    q: "",
-    labelSlugs: [] as string[],
-    assignee: "",
-    selectedConversationId: null as string | null,
-    section: "inbox",
-  };
-  let state = { ...defaults };
-  const listeners = new Set<() => void>();
-  const emit = () => listeners.forEach((listener) => listener());
-  return {
-    get: () => state,
-    set: (next: Partial<typeof defaults>) => {
-      state = { ...state, ...next };
-      emit();
-    },
-    reset: () => {
-      state = { ...defaults };
-      emit();
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-});
+let initial: Partial<Route>;
+let observed: Route;
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/route-state",
-  async () => {
-    const { useSyncExternalStore } = await import("react");
-    return {
-      useSupportInboxState: () => ({
-        state: useSyncExternalStore(route.subscribe, route.get, route.get),
-        setState: route.set,
-        resetState: route.reset,
-      }),
-    };
-  },
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  async () => {
-    const { selectConversations } =
-      await import("../../../../../../../apps/admin/features/support-hub/lib/selectors");
-    return {
-      useSupportConversations: (
-        options: {
-          filter?: Parameters<typeof selectConversations>[1];
-        } = {},
-      ) => ({
-        data: options.filter
-          ? selectConversations(fixture.rows, options.filter)
-          : fixture.rows,
-        isLoading: false,
-        isError: fixture.isError,
-        refetch: () => {
-          if (!fixture.refetchFails) fixture.isError = false;
-          return Promise.resolve({ isError: fixture.isError });
-        },
-      }),
-    };
-  },
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => fixture.currentAgentId }),
-);
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  SupportNowProvider: ({ children }: { children: ReactNode }) => children,
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => {
-    const idle = () => ({
-      mutateAsync: (input: unknown) => {
-        fixture.mutations.push(input);
-        return Promise.resolve({});
-      },
-      isPending: false,
-    });
-    return {
-      useSetSupportConversationStatus: idle,
-      useSnoozeSupportConversation: idle,
-      useAssignSupportConversation: idle,
-      useToggleSupportLabel: idle,
-      useRunSupportMacro: idle,
-      useApplyRoundRobinAssignment: idle,
-    };
-  },
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
-  () => ({
-    useSupportNotificationPreferences: () => ({
-      isLoading: false,
-      for: () => null,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({
-      data: [],
-      isLoading: fixture.agentsLoading,
-      isReady: !fixture.agentsLoading,
-      isError: false,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
-  () => ({ useSupportMacros: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({
-    useSupportSavedViews: () => ({
-      data: [],
-      access: { canManageAll: true },
-      isLoading: fixture.savedViewsLoading,
-      isReady: !fixture.savedViewsLoading && !fixture.savedViewsError,
-      isError: fixture.savedViewsError,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewsBar",
-  () => ({ SavedViewsBar: () => null }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail",
-  async () => {
-    const { Sheet, SheetContent, SheetTitle } =
-      await import("../../../../../../../packages/ui/components/shadcn/sheet");
-    const { useSupportSnoozeMenuRequest } =
-      await import("../../../../../../../apps/admin/features/support-hub/lib/snooze-menu-request");
-    // The snooze menu opens on the inbox's request; here it says so.
-    function SnoozeMenuRequest() {
-      const requestedId = useSupportSnoozeMenuRequest()?.requestedId;
-      return requestedId ? <p>Snooze menu open for {requestedId}</p> : null;
-    }
-    return {
-      ConversationDetail: ({
-        conversationId,
-        layout,
-        onClose,
-        finalFocus,
-      }: {
-        conversationId: string | null;
-        layout: "inline" | "sheet";
-        onClose: () => void;
-        finalFocus?: () => HTMLElement | null;
-      }) => {
-        if (layout === "sheet") {
-          // The real phone sheet: a modal portaled out of the inbox.
-          return (
-            <Sheet
-              open={conversationId !== null}
-              onOpenChange={(open) => {
-                if (!open) onClose();
-              }}
-            >
-              <SheetContent finalFocus={finalFocus}>
-                <SheetTitle>Conversation {conversationId}</SheetTitle>
-                <button type="button">Assign</button>
-                <textarea aria-label="Reply message" />
-                <SnoozeMenuRequest />
-              </SheetContent>
-            </Sheet>
-          );
-        }
-        return conversationId ? (
-          <aside aria-label="Conversation detail">
-            {fixture.loadedDetails?.has(conversationId) === false ? (
-              <p>Loading conversation</p>
-            ) : (
-              <button type="button">Reply</button>
-            )}
-            <SnoozeMenuRequest />
-          </aside>
-        ) : null;
-      },
-    };
-  },
-);
-// The summary strip mounts inside the failure recovery provider, so it stands
-// in for a mutation that reports a failure.
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/stats/StatsStrip",
-  async () => {
-    const { useSupportFailureRecovery } =
-      await import("../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery");
-    return {
-      StatsStrip: () => {
-        const recovery = useSupportFailureRecovery();
-        return (
-          <button
-            type="button"
-            onClick={() =>
-              recovery.report({
-                kind: "assign",
-                message: "Network down",
-                conversationId: "one",
-                retry: fixture.retry,
-              })
-            }
-          >
-            Report failure
-          </button>
-        );
-      },
-    };
-  },
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/AssigneeFilter",
-  () => ({ AssigneeFilter: () => null }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter",
-  () => ({ LabelFilter: () => null }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/StatusFilter",
-  () => ({ StatusFilter: () => null }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle",
-  () => ({ LayoutToggle: () => null }),
-);
+function RouteObserver() {
+  const { state } = useSupportInboxState();
+  useLayoutEffect(() => {
+    observed = state;
+  }, [state]);
+
+  return null;
+}
 
 function conversation(
   id: string,
@@ -324,6 +109,7 @@ const ROWS = [
       name: "Me",
       email: "me@example.test",
       avatarUrl: null,
+      title: null,
     },
     unreadCount: 1,
   }),
@@ -331,18 +117,285 @@ const ROWS = [
   conversation("three", "Gift aid form", 2),
 ];
 
+const mutations: unknown[] = [];
+
+const fixture = {
+  rows: ROWS,
+  isError: false,
+  hasAgent: true,
+  agentsLoading: false,
+  savedViewsLoading: false,
+  savedViewsError: false,
+  refetchFails: false,
+  pendingDetails: new Set<string>(),
+  mutations,
+};
+
+let requests: ReturnType<typeof supportQueries>;
+let agentsReply: ReturnType<typeof pendingSupportResponse>;
+let viewsReply: ReturnType<typeof pendingSupportResponse>;
+let detailReply: ReturnType<typeof pendingSupportResponse>;
+let unexpected: string[];
+let listReads: number;
+let replyAttempts: number;
+
+function access() {
+  return { agentId: fixture.hasAgent ? "agent-me" : null, canManageAll: true };
+}
+
+function agents() {
+  return fixture.hasAgent
+    ? [
+        {
+          id: "agent-me",
+          name: "Me",
+          email: "staff@example.test",
+          avatarUrl: null,
+          title: null,
+        },
+      ]
+    : [];
+}
+
+function answer(path: string, init: RequestInit) {
+  const method = init.method ?? "GET";
+  const base = "/api/admin/support";
+
+  const match = fixture.rows.find(
+    (row) =>
+      path.startsWith(`${base}/conversations/${row.id}/`) ||
+      path === `${base}/conversations/${row.id}`,
+  );
+
+  if (method === "GET") {
+    switch (path) {
+      case `${base}/conversations`: {
+        listReads++;
+
+        return fixture.isError && (listReads === 1 || fixture.refetchFails)
+          ? Response.json({ error: "Network down" }, { status: 503 })
+          : Response.json({ conversations: fixture.rows });
+      }
+
+      case `${base}/agents`: {
+        return fixture.agentsLoading
+          ? agentsReply.promise
+          : Response.json({ agents: agents() });
+      }
+
+      case `${base}/saved-views`: {
+        if (fixture.savedViewsError) {
+          return Response.json({ error: "Unavailable" }, { status: 503 });
+        }
+
+        return fixture.savedViewsLoading
+          ? viewsReply.promise
+          : Response.json({ savedViews: [], access: access() });
+      }
+
+      case `${base}/inbox-settings?list=true`: {
+        return Response.json({ settings: [] });
+      }
+
+      case `${base}/labels`: {
+        return Response.json({ labels: [] });
+      }
+
+      case `${base}/macros`: {
+        return Response.json({ macros: [] });
+      }
+
+      case `${base}/teams`: {
+        return Response.json({ teams: [] });
+      }
+
+      case `${base}/canned-responses`: {
+        return Response.json({ cannedResponses: [] });
+      }
+
+      case `${base}/notification-preferences`: {
+        return Response.json({ preferences: [], access: access() });
+      }
+
+      default: {
+        break;
+      }
+    }
+
+    if (match && path === `${base}/conversations/${match.id}/messages`) {
+      return Response.json({ messages: [] });
+    }
+
+    if (match && path === `${base}/conversations/${match.id}`) {
+      return fixture.pendingDetails.has(match.id)
+        ? detailReply.promise
+        : Response.json({ conversation: match });
+    }
+  }
+
+  if (match && method === "PATCH") {
+    const input = supportWriteBody(init);
+    const prefix = `${base}/conversations/${match.id}`;
+
+    if (
+      fixture.mutations.length === 0 &&
+      input.conversationId === match.id &&
+      ((path === `${prefix}/status` &&
+        z
+          .enum(["open", "pending", "resolved", "snoozed"])
+          .safeParse(input.status).success) ||
+        (path === `${prefix}/snooze` &&
+          z.iso.datetime().safeParse(input.snoozedUntil).success))
+    ) {
+      fixture.mutations.push(input);
+
+      return Response.json({ conversation: match });
+    }
+  }
+
+  if (
+    method === "POST" &&
+    path === `${base}/conversations/one/replies` &&
+    replyAttempts < 2
+  ) {
+    const body = supportWriteBody(init);
+    z.object({
+      conversationId: z.literal("one"),
+      authorAgentId: z.literal("agent-me"),
+      mode: z.literal("send"),
+    }).parse(body);
+    fixture.mutations.push(body);
+    replyAttempts++;
+
+    return replyAttempts === 1
+      ? Response.json(
+          { error: "Network down" },
+          { status: 409, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+        )
+      : Response.json({ message: { id: "reply-1", conversationId: "one" } });
+  }
+
+  unexpected.push(`${method} ${path}`);
+  throw new Error(`Unexpected request ${method} ${path}`);
+}
+
+let rendered: ReturnType<typeof render>;
+
+function renderInbox(content: ReactNode = <SupportInbox />) {
+  const { client, staffWrapper: Staff, fetchSupport } = requests;
+  fetchSupport.mockImplementation(
+    async (path, init) => await answer(path, init),
+  );
+  const params = new URLSearchParams();
+
+  for (const [key, value] of Object.entries(initial)) {
+    params.set(key === "selectedConversationId" ? "id" : key, String(value));
+  }
+
+  if (!fixture.isError) {
+    client.setQueryData(keys.conversations, fixture.rows);
+  }
+
+  if (!fixture.agentsLoading) {
+    client.setQueryData(keys.agents, agents());
+  }
+
+  if (!fixture.savedViewsLoading && !fixture.savedViewsError) {
+    client.setQueryData(keys.savedViews, { savedViews: [], access: access() });
+  }
+
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.teams, []);
+  client.setQueryData(keys.macros, []);
+  client.setQueryData(keys.cannedResponses, []);
+  client.setQueryData(keys.notificationPreferences, {
+    preferences: [],
+    access: access(),
+  });
+
+  for (const row of fixture.rows) {
+    if (!fixture.pendingDetails.has(row.id)) {
+      client.setQueryData(keys.conversation(row.id), row);
+    }
+
+    client.setQueryData(keys.messages(row.id), []);
+  }
+
+  const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+  rendered = render(content, {
+    wrapper: ({ children }) => (
+      <Staff>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={params}
+          onUrlUpdate={onUrlUpdate}
+        >
+          <RouteObserver />
+          {children}
+        </NuqsTestingAdapter>
+      </Staff>
+    ),
+  });
+
+  return onUrlUpdate;
+}
+
+function gridObserver(width?: number) {
+  return class {
+    private readonly onResize: (
+      entries: { target: Element; contentRect: { width: number } }[],
+    ) => void;
+    constructor(
+      onResize: (
+        entries: { target: Element; contentRect: { width: number } }[],
+      ) => void,
+    ) {
+      this.onResize = onResize;
+    }
+    observe(target: Element) {
+      // Only the grid's panel asks; its columns no longer fit beside the pane.
+      if (width !== undefined && target.tagName === "SECTION") {
+        this.onResize([{ target, contentRect: { width } }]);
+      }
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 beforeEach(() => {
   setPlatform("other");
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
   fixture.rows = ROWS;
   fixture.isError = false;
-  fixture.currentAgentId = "agent-me";
+  fixture.hasAgent = true;
   fixture.agentsLoading = false;
   fixture.savedViewsLoading = false;
   fixture.savedViewsError = false;
   fixture.refetchFails = false;
-  fixture.retry = () => Promise.resolve();
-  fixture.loadedDetails = null;
-  fixture.mutations = [];
+  fixture.pendingDetails.clear();
+  fixture.mutations.length = 0;
+  initial = {};
+  requests = supportQueries();
+  agentsReply = pendingSupportResponse();
+  viewsReply = pendingSupportResponse();
+  detailReply = pendingSupportResponse();
+  replyAttempts = 0;
+  listReads = 0;
+  unexpected = [];
+
+  vi.stubGlobal("ResizeObserver", gridObserver());
+  vi.stubGlobal("reportError", vi.fn<(cause: unknown) => void>());
+
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value: () => new DOMRect(),
+  });
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => document.createElement("span").getClientRects(),
+  });
+
   vi.stubGlobal("innerWidth", 1280);
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -350,22 +403,60 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+  vi.spyOn(window, "scrollBy").mockReturnValue(undefined);
 });
-afterEach(() => {
+
+afterEach(async () => {
   cleanup();
-  route.reset();
+  agentsReply.resolve(Response.json({ agents: [] }));
+  viewsReply.resolve(Response.json({ savedViews: [], access: access() }));
+  detailReply.resolve(Response.json({ conversation: ROWS[1] }));
+  await Promise.allSettled(
+    requests.fetchSupport.mock.results.flatMap((result) =>
+      result.type === "return" ? [result.value] : [],
+    ),
+  );
+  forgetSupportWrites();
+  toast.dismiss();
+  Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+  Reflect.deleteProperty(Range.prototype, "getClientRects");
+  const errors = globalThis.reportError;
+
+  const failures = requests.fetchSupport.mock.settledResults.filter(
+    (result) => result.type === "rejected",
+  );
+
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+
+  if (vi.mocked(errors).mock.calls.length) {
+    throw new Error("Unhandled inbox error", {
+      cause: vi.mocked(errors).mock.calls[0]?.[0],
+    });
+  }
+
+  if (unexpected.length || failures.length) {
+    throw new Error(`Unexpected inbox request ${unexpected.join(", ")}`, {
+      cause: failures[0]?.value,
+    });
+  }
 });
 
 function focused() {
-  return document.activeElement as HTMLElement | null;
+  return document.activeElement;
 }
 
 /** A real key press goes to the focused element. */
 function pressOnFocused(key: string) {
   fireEvent.keyDown(focused() ?? document.body, { key });
+}
+
+function pressSheetKey(key: string) {
+  const active = focused();
+  assert.isNotNull(active);
+
+  return fireEvent.keyDown(active, { key });
 }
 
 function boardCard(subject: string) {
@@ -374,140 +465,158 @@ function boardCard(subject: string) {
   });
 }
 
-it("shows inbox controls only after their preceding setup notice has resolved", () => {
-  fixture.currentAgentId = null;
+test("shows inbox controls only after their preceding setup notice has resolved", async () => {
+  fixture.hasAgent = false;
   fixture.agentsLoading = true;
   fixture.savedViewsLoading = true;
-  const { rerender } = render(<SupportInbox />);
+  renderInbox();
   expect(screen.getByRole("status", { name: "Loading inbox" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Report failure" })).toBeNull();
+  expect(screen.queryByLabelText("Inbox summary")).toBeNull();
 
   fixture.agentsLoading = false;
-  rerender(<SupportInbox />);
-  expect(screen.queryByRole("button", { name: "Report failure" })).toBeNull();
+  await act(async () => agentsReply.resolve(Response.json({ agents: [] })));
+  await waitFor(() =>
+    expect(requests.client.getQueryData(keys.agents)).toEqual([]),
+  );
+  expect(screen.queryByLabelText("Inbox summary")).toBeNull();
 
   fixture.savedViewsLoading = false;
-  rerender(<SupportInbox />);
-  const setup = screen.getByText("Support agent setup");
-  const summary = screen.getByRole("button", { name: "Report failure" });
+  await act(async () =>
+    viewsReply.resolve(Response.json({ savedViews: [], access: access() })),
+  );
+  const setup = await screen.findByText("Support agent setup");
+  const summary = screen.getByLabelText("Inbox summary");
   expect(setup.compareDocumentPosition(summary)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   expect(boardCard("Receipt question")).toBeTruthy();
 });
 
-it("keeps the inbox usable if setup permissions fail to load", () => {
-  fixture.currentAgentId = null;
+test("keeps the inbox usable if setup permissions fail to load", async () => {
+  fixture.hasAgent = false;
   fixture.agentsLoading = true;
   fixture.savedViewsError = true;
-  render(<SupportInbox />);
+  renderInbox();
+  await screen.findByLabelText("Inbox summary");
   expect(boardCard("Receipt question")).toBeTruthy();
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });
 
-it("shows the inbox to a known agent while setup permissions are still loading", () => {
+test("shows the inbox to a known agent while setup permissions are still loading", () => {
   fixture.savedViewsLoading = true;
-  render(<SupportInbox />);
+  renderInbox();
   expect(boardCard("Receipt question")).toBeTruthy();
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });
-
-class NarrowGridObserver {
-  constructor(
-    private readonly callback: (
-      entries: { target: Element; contentRect: { width: number } }[],
-    ) => void,
-  ) {}
-  observe(target: Element) {
-    // Only the grid's panel asks; its columns no longer fit beside the pane.
-    if (target.tagName === "SECTION")
-      this.callback([{ target, contentRect: { width: 320 } }]);
-  }
-  unobserve() {}
-  disconnect() {}
-}
 
 describe("support inbox: j and k move focus with the selection", () => {
   it("focuses the newly open card on the board, so Tab and Enter act from it", () => {
-    route.set({ selectedConversationId: "one" });
-    render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     boardCard("Receipt question").focus();
 
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
     expect(focused()?.getAttribute("aria-current")).toBe("true");
     expect(focused()?.getAttribute("aria-label")).toContain("Address update");
 
     pressOnFocused("k");
-    expect(route.get().selectedConversationId).toBe("one");
+    expect(observed.selectedConversationId).toBe("one");
     expect(focused()?.getAttribute("aria-label")).toContain("Receipt question");
   });
 
-  it("focuses the newly open row in the table", () => {
-    route.set({ layout: "table", selectedConversationId: "one" });
-    render(<SupportInbox />);
+  it("focuses the newly open row in the table", async () => {
+    initial = { layout: "table", selectedConversationId: "one" };
+    renderInbox();
     const table = screen.getByRole("table");
     within(table)
       .getByRole("button", { name: /Receipt question/ })
       .focus();
 
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).toBe("two");
-    expect(focused()?.closest("tr")).not.toBeNull();
+    expect(observed.selectedConversationId).toBe("two");
+    await waitFor(() => expect(focused()?.closest("tr")).not.toBeNull());
     expect(focused()?.textContent).toContain("Address update");
   });
 
   it("focuses the newly open card when the narrowed table shows cards", () => {
-    vi.stubGlobal("ResizeObserver", NarrowGridObserver);
-    route.set({ layout: "table", selectedConversationId: "one" });
-    render(<SupportInbox />);
+    vi.stubGlobal("ResizeObserver", gridObserver(320));
+    initial = { layout: "table", selectedConversationId: "one" };
+    renderInbox();
     expect(screen.queryByRole("table")).toBeNull();
     screen.getByRole("button", { name: /Receipt question/ }).focus();
 
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
     expect(focused()?.closest("li")).not.toBeNull();
     expect(focused()?.textContent).toContain("Address update");
   });
 
   it("leaves focus in the conversation pane when j is pressed there", () => {
-    route.set({ selectedConversationId: "one" });
-    render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     const reply = screen.getByRole("button", { name: "Reply" });
     reply.focus();
 
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
     expect(focused()).toBe(screen.getByRole("button", { name: "Reply" }));
   });
 
   it("moves focus to the newly open card when the pane drops the focused control", () => {
     // The next conversation is not loaded yet, so the pane shows its skeleton.
-    fixture.loadedDetails = new Set(["one"]);
-    route.set({ selectedConversationId: "one" });
-    render(<SupportInbox />);
+    fixture.pendingDetails.add("two");
+    fixture.pendingDetails.add("three");
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     screen.getByRole("button", { name: "Reply" }).focus();
 
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).toBe("two");
-    expect(screen.getByText("Loading conversation")).toBeTruthy();
+    expect(observed.selectedConversationId).toBe("two");
+    expect(
+      screen
+        .getByRole("complementary", { name: "Conversation detail" })
+        .querySelector('[data-slot="skeleton"]'),
+    ).toBeTruthy();
+    expect(requests.fetchSupport).toHaveBeenCalledWith(
+      "/api/admin/support/conversations/two",
+      expect.anything(),
+    );
     expect(focused()).not.toBe(document.body);
     expect(focused()?.getAttribute("aria-label")).toContain("Address update");
   });
 });
 
 /** The saved status arrives with the refetch, which renders the inbox again. */
-async function land(
-  view: ReturnType<typeof render>,
-  id: string,
-  status: SupportConversation["status"],
-) {
+function land(id: string, status: SupportConversation["status"]) {
   fixture.rows = fixture.rows.map((row) =>
     row.id === id ? { ...row, status } : row,
   );
-  await act(async () => {
-    view.rerender(<SupportInbox />);
+  act(() => {
+    requests.client.setQueryData(keys.conversations, fixture.rows);
+    rendered.rerender(<SupportInbox />);
   });
+  expect(requests.client.getQueryData(keys.conversations)).toEqual(
+    fixture.rows,
+  );
+}
+
+async function chooseSnooze() {
+  const option = await screen.findByRole("menuitem", { name: /^In 1 hour/ });
+  fireEvent.click(option);
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await waitFor(() =>
+    expect(fixture.mutations).toContainEqual({
+      conversationId: "one",
+      snoozedUntil: "2026-04-15T13:00:00.000Z",
+    }),
+  );
+}
+
+async function dismissSnooze() {
+  const menu = await screen.findByRole("menu");
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
 
 async function press(key: string) {
@@ -521,6 +630,7 @@ async function moveFromMenu(subject: string, lane: string) {
   const trigger = screen.getByRole("button", {
     name: (name) => name.startsWith(`Move ${subject}`),
   });
+
   trigger.focus();
   await act(async () => {
     fireEvent.click(trigger);
@@ -533,8 +643,8 @@ async function moveFromMenu(subject: string, lane: string) {
 
 describe("support inbox: e and s keep focus in the list the conversation leaves", () => {
   it("focuses and opens the card now in the resolved card's place in its lane", async () => {
-    route.set({ selectedConversationId: "one" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     boardCard("Receipt question").focus();
 
     await press("e");
@@ -542,125 +652,197 @@ describe("support inbox: e and s keep focus in the list the conversation leaves"
       conversationId: "one",
       status: "resolved",
     });
-    await land(view, "one", "resolved");
+    land("one", "resolved");
 
     expect(focused()).not.toBe(document.body);
     expect(focused()?.getAttribute("aria-label")).toContain("Address update");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
 
     // The keys keep working from there.
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).not.toBe("two");
+    expect(observed.selectedConversationId).not.toBe("two");
   });
 
   it("focuses the card before it when the resolved card was the lane's last", async () => {
-    route.set({ selectedConversationId: "three" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "three" };
+    renderInbox();
     boardCard("Gift aid form").focus();
 
     await press("e");
-    await land(view, "three", "resolved");
+    land("three", "resolved");
 
     expect(focused()?.getAttribute("aria-label")).toContain("Address update");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
   });
 
   it("focuses the lane when its last card is snoozed", async () => {
     fixture.rows = ROWS.map((row) =>
       row.id === "one" ? row : { ...row, status: "pending" },
     );
-    route.set({ selectedConversationId: "one" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     boardCard("Receipt question").focus();
 
     await press("s");
-    expect(screen.getByText("Snooze menu open for one")).toBeTruthy();
-    await land(view, "one", "snoozed");
+    await chooseSnooze();
+    land("one", "snoozed");
 
     expect(focused()).toBe(
       screen.getByRole("region", { name: "Open conversations, 0 items" }),
     );
-    expect(route.get().selectedConversationId).toBe("one");
+    expect(observed.selectedConversationId).toBe("one");
   });
 
   it("focuses and opens the row now in the resolved row's place in the table", async () => {
-    route.set({
+    initial = {
       layout: "table",
       status: "open",
       selectedConversationId: "one",
-    });
-    const view = render(<SupportInbox />);
+    };
+    renderInbox();
     within(screen.getByRole("table"))
       .getByRole("button", { name: /Receipt question/ })
       .focus();
 
     await press("e");
-    await land(view, "one", "resolved");
-
+    land("one", "resolved");
     expect(focused()?.closest("tr")).not.toBeNull();
     expect(focused()?.textContent).toContain("Address update");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
   });
 
-  it("focuses and opens the card now in its place when the narrowed table shows cards", async () => {
-    vi.stubGlobal("ResizeObserver", NarrowGridObserver);
-    route.set({
+  async function resolveFirstOpenRow() {
+    initial = {
       layout: "table",
       status: "open",
       selectedConversationId: "one",
+    };
+    const onUrlUpdate = renderInbox();
+    const table = within(screen.getByRole("table"));
+    table.getByRole("button", { name: /Receipt question/ }).focus();
+
+    await press("e");
+    expect(fixture.mutations).toEqual([
+      { conversationId: "one", status: "resolved" },
+    ]);
+    await waitFor(() => expect(requests.client.isMutating()).toBe(0));
+    await waitFor(() => expect(requests.client.isFetching()).toBe(0));
+
+    return { table, onUrlUpdate };
+  }
+
+  async function refreshResolvedList() {
+    const reads = listReads;
+    fixture.rows = ROWS.map((row) =>
+      row.id === "one" ? { ...row, status: "resolved" } : row,
+    );
+    await act(async () => {
+      await requests.client.refetchQueries({
+        queryKey: keys.conversations,
+        exact: true,
+      });
     });
-    const view = render(<SupportInbox />);
+    expect(listReads).toBeGreaterThan(reads);
+    expect(requests.client.getQueryData(keys.conversations)).toEqual(
+      fixture.rows,
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Receipt question/ }),
+      ).toBeNull(),
+    );
+  }
+
+  it("keeps focus on the next subject after the list and URL settle", async () => {
+    const { table, onUrlUpdate } = await resolveFirstOpenRow();
+    await refreshResolvedList();
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("id")).toBe("two"),
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      });
+    });
+
+    const next = table.getByRole("button", { name: /Address update/ });
+    expect(observed.selectedConversationId).toBe("two");
+    expect(next.getAttribute("aria-current")).toBe("true");
+    expect(focused()).toBe(next);
+  });
+
+  it("keeps focus the agent moved to another subject before the refresh", async () => {
+    const { table } = await resolveFirstOpenRow();
+    const other = table.getByRole("button", { name: /Gift aid form/ });
+    other.focus();
+    await refreshResolvedList();
+
+    expect(focused()).toBe(other);
+    expect(observed.selectedConversationId).toBe("one");
+  });
+
+  it("focuses and opens the card now in its place when the narrowed table shows cards", async () => {
+    vi.stubGlobal("ResizeObserver", gridObserver(320));
+    initial = {
+      layout: "table",
+      status: "open",
+      selectedConversationId: "one",
+    };
+    renderInbox();
     expect(screen.queryByRole("table")).toBeNull();
     screen.getByRole("button", { name: /Receipt question/ }).focus();
 
     await press("e");
-    await land(view, "one", "resolved");
+    land("one", "resolved");
 
     expect(focused()?.closest("li")).not.toBeNull();
     expect(focused()?.textContent).toContain("Address update");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
   });
 
   it("leaves focus the agent moved before the conversation left", async () => {
-    route.set({ selectedConversationId: "one" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     boardCard("Receipt question").focus();
 
     await press("e");
     const reply = screen.getByRole("button", { name: "Reply" });
     reply.focus();
-    await land(view, "one", "resolved");
+    land("one", "resolved");
 
     expect(focused()).toBe(reply);
-    expect(route.get().selectedConversationId).toBe("one");
+    expect(observed.selectedConversationId).toBe("one");
   });
 
   it("leaves a later Move to the board after s is closed without a choice", async () => {
-    route.set({ selectedConversationId: "one" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     boardCard("Receipt question").focus();
 
     await press("s");
-    expect(screen.getByText("Snooze menu open for one")).toBeTruthy();
+    await dismissSnooze();
     // Escape: nothing is snoozed, and the agent moves the card instead.
     boardCard("Receipt question").focus();
     await moveFromMenu("Receipt question", "Pending");
-    await land(view, "one", "pending");
+    land("one", "pending");
 
     await waitFor(() =>
       expect(focused()?.getAttribute("aria-label")).toContain(
         "Receipt question",
       ),
     );
-    expect(route.get().selectedConversationId).toBe("one");
+    expect(observed.selectedConversationId).toBe("one");
   });
 
   it("leaves a later snooze from the card's Move menu to the board after s is closed", async () => {
-    route.set({ selectedConversationId: "one" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     boardCard("Receipt question").focus();
 
     await press("s");
+    await dismissSnooze();
     boardCard("Receipt question").focus();
     await moveFromMenu("Receipt question", "Snoozed");
     const dialog = await screen.findByRole("dialog", { name: "Snooze until" });
@@ -672,33 +854,33 @@ describe("support inbox: e and s keep focus in the list the conversation leaves"
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Snooze until" })).toBeNull(),
     );
-    await land(view, "one", "snoozed");
+    land("one", "snoozed");
 
     await waitFor(() =>
       expect(focused()?.getAttribute("aria-label")).toContain(
         "Receipt question",
       ),
     );
-    expect(route.get().selectedConversationId).toBe("one");
+    expect(observed.selectedConversationId).toBe("one");
   });
 
   it("records no move for e on a conversation already resolved", async () => {
     fixture.rows = ROWS.map((row) =>
       row.id === "one" ? row : { ...row, status: "resolved" },
     );
-    route.set({ selectedConversationId: "two" });
-    const view = render(<SupportInbox />);
+    initial = { selectedConversationId: "two" };
+    renderInbox();
     boardCard("Address update").focus();
 
     await press("e");
     expect(fixture.mutations).toEqual([]);
     await moveFromMenu("Address update", "Open");
-    await land(view, "two", "open");
+    land("two", "open");
 
     await waitFor(() =>
       expect(focused()?.getAttribute("aria-label")).toContain("Address update"),
     );
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
   });
 });
 
@@ -715,59 +897,77 @@ describe("support inbox: the keys work in the phone conversation sheet", () => {
 
   async function openSheet() {
     const sheet = await screen.findByRole("dialog", {
-      name: /^Conversation/,
+      name: /^(Receipt question|Address update|Gift aid form)$/,
     });
+
     await waitFor(() => expect(sheet.contains(focused())).toBe(true));
-    within(sheet).getByRole("button", { name: "Assign" }).focus();
+    within(sheet)
+      .getByRole("button", { name: /^(Assigned to Me|Unassigned)$/ })
+      .focus();
+
     return sheet;
   }
 
   it("moves to the next and previous conversation with j and k, focus staying in the sheet", async () => {
-    route.set({ selectedConversationId: "one" });
-    render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     const sheet = await openSheet();
 
-    expect(fireEvent.keyDown(focused()!, { key: "j" })).toBe(false);
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(pressSheetKey("j")).toBe(false);
+    expect(observed.selectedConversationId).toBe("two");
     expect(sheet.contains(focused())).toBe(true);
-    expect(within(sheet).getByText("Conversation two")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Address update" })).toBe(sheet);
 
-    expect(fireEvent.keyDown(focused()!, { key: "k" })).toBe(false);
-    expect(route.get().selectedConversationId).toBe("one");
+    expect(pressSheetKey("k")).toBe(false);
+    expect(observed.selectedConversationId).toBe("one");
     expect(sheet.contains(focused())).toBe(true);
   });
 
   it("resolves with e and opens the snooze menu with s", async () => {
-    route.set({ selectedConversationId: "one" });
-    render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     const sheet = await openSheet();
 
     await act(async () => {
-      expect(fireEvent.keyDown(focused()!, { key: "e" })).toBe(false);
+      expect(pressSheetKey("e")).toBe(false);
     });
     expect(fixture.mutations).toContainEqual({
       conversationId: "one",
       status: "resolved",
     });
 
-    expect(fireEvent.keyDown(focused()!, { key: "s" })).toBe(false);
+    expect(pressSheetKey("s")).toBe(false);
     // Only the sheet answers: no second menu from a pane CSS hides below lg.
-    const menus = screen.getAllByText("Snooze menu open for one");
+    await screen.findByRole("menu");
+
+    const menus = screen
+      .getAllByRole("button", { name: "Snooze conversation", hidden: true })
+      .filter((button) => button.getAttribute("aria-expanded") === "true");
+
     expect(menus).toHaveLength(1);
-    expect(sheet.contains(menus[0]!)).toBe(true);
+    const [menu] = menus;
+    assert.isDefined(menu);
+    expect(sheet.contains(menu)).toBe(true);
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
   });
 
   it("leaves the keys typed in the reply box as text", async () => {
-    route.set({ selectedConversationId: "one" });
-    render(<SupportInbox />);
+    initial = { selectedConversationId: "one" };
+    renderInbox();
     const sheet = await openSheet();
-    const reply = within(sheet).getByRole("textbox", { name: "Reply message" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reply" }));
+
+    const reply = await within(sheet).findByRole("textbox", {
+      name: "Reply message",
+    });
+
     reply.focus();
 
     for (const key of ["j", "e", "s"]) {
       expect(fireEvent.keyDown(reply, { key })).toBe(true);
     }
-    expect(route.get().selectedConversationId).toBe("one");
+
+    expect(observed.selectedConversationId).toBe("one");
     expect(fixture.mutations).toEqual([]);
   });
 });
@@ -808,11 +1008,15 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     await act(async () => {
       fireEvent.click(card);
     });
+
     const sheet = await screen.findByRole("dialog", {
-      name: /^Conversation/,
+      name: /^(Receipt question|Address update|Gift aid form)$/,
     });
+
     await waitFor(() => expect(sheet.contains(focused())).toBe(true));
-    within(sheet).getByRole("button", { name: "Assign" }).focus();
+    within(sheet)
+      .getByRole("button", { name: /^(Assigned to Me|Unassigned)$/ })
+      .focus();
   }
 
   async function closeWithEscape() {
@@ -820,7 +1024,7 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
       pressOnFocused("Escape");
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(route.get().selectedConversationId).toBeNull();
+    expect(observed.selectedConversationId).toBeNull();
   }
 
   function laneOfFocus() {
@@ -828,7 +1032,7 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
   }
 
   it("focuses the resolved conversation's card in its new lane after e", async () => {
-    const view = render(<SupportInbox />);
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
@@ -836,7 +1040,7 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
       conversationId: "one",
       status: "resolved",
     });
-    await land(view, "one", "resolved");
+    land("one", "resolved");
     scrolled = [];
     await closeWithEscape();
 
@@ -846,16 +1050,16 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
 
     // The inbox keys work from there.
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).not.toBeNull();
+    expect(observed.selectedConversationId).not.toBeNull();
   });
 
   it("focuses the snoozed conversation's card in its new lane after s", async () => {
-    const view = render(<SupportInbox />);
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("s");
-    expect(screen.getByText("Snooze menu open for one")).toBeTruthy();
-    await land(view, "one", "snoozed");
+    await chooseSnooze();
+    land("one", "snoozed");
     scrolled = [];
     await closeWithEscape();
 
@@ -867,7 +1071,7 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
   // The status and snooze saves are not optimistic: Escape can close the
   // sheet onto the card before the move lands and remounts it elsewhere.
   it("follows the card to its new lane when e lands after Escape closed the sheet", async () => {
-    const view = render(<SupportInbox />);
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
@@ -875,70 +1079,73 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     await waitFor(() => expect(focused()).toBe(boardCard("Receipt question")));
     expect(laneOfFocus()).toMatch(/^Open/);
 
-    await land(view, "one", "resolved");
+    land("one", "resolved");
 
     expect(focused()).toBe(boardCard("Receipt question"));
     expect(laneOfFocus()).toMatch(/^Resolved/);
     // Focus follows; the sheet stays shut.
-    expect(route.get().selectedConversationId).toBeNull();
+    expect(observed.selectedConversationId).toBeNull();
     pressOnFocused("j");
-    expect(route.get().selectedConversationId).not.toBeNull();
+    expect(observed.selectedConversationId).not.toBeNull();
   });
 
   it("follows the card to its new lane when s lands after Escape closed the sheet", async () => {
-    const view = render(<SupportInbox />);
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("s");
+    await chooseSnooze();
     await closeWithEscape();
     await waitFor(() => expect(focused()).toBe(boardCard("Receipt question")));
 
-    await land(view, "one", "snoozed");
+    land("one", "snoozed");
 
     expect(focused()).toBe(boardCard("Receipt question"));
     expect(laneOfFocus()).toMatch(/^Snoozed/);
-    expect(route.get().selectedConversationId).toBeNull();
+    expect(observed.selectedConversationId).toBeNull();
   });
 
   it("focuses the card now in its place when a late resolve takes the card out of the list", async () => {
-    route.set({ status: "open" });
-    const view = render(<SupportInbox />);
+    initial = { status: "open" };
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
     await closeWithEscape();
     await waitFor(() => expect(focused()).toBe(boardCard("Receipt question")));
 
-    await land(view, "one", "resolved");
+    land("one", "resolved");
 
     expect(focused()).toBe(boardCard("Address update"));
     expect(laneOfFocus()).toMatch(/^Open/);
-    expect(route.get().selectedConversationId).toBeNull();
+    expect(observed.selectedConversationId).toBeNull();
   });
 
   it("leaves focus the agent moved elsewhere when a late move lands", async () => {
-    const view = render(<SupportInbox />);
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
     await closeWithEscape();
     await waitFor(() => expect(focused()).toBe(boardCard("Receipt question")));
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     });
+
     search.focus();
 
-    await land(view, "one", "resolved");
+    land("one", "resolved");
 
     expect(focused()).toBe(search);
   });
 
   it("focuses the card of the conversation showing after j, not the one that opened the sheet", async () => {
-    render(<SupportInbox />);
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("j");
-    expect(route.get().selectedConversationId).toBe("two");
+    expect(observed.selectedConversationId).toBe("two");
     scrolled = [];
     await closeWithEscape();
 
@@ -946,13 +1153,27 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     expectScrolledIntoView(boardCard("Address update"));
   });
 
+  it("remembers the card's new position if another card leaves before it", async () => {
+    fixture.rows = [...ROWS, conversation("four", "Address change", 3)];
+    initial = { status: "open" };
+    renderInbox();
+    await openFromCard("Address update");
+
+    land("one", "resolved");
+    land("two", "resolved");
+    await closeWithEscape();
+
+    await waitFor(() => expect(focused()).toBe(boardCard("Gift aid form")));
+    expectScrolledIntoView(boardCard("Gift aid form"));
+  });
+
   it("focuses the card now in its place when the resolved conversation leaves the list", async () => {
-    route.set({ status: "open" });
-    const view = render(<SupportInbox />);
+    initial = { status: "open" };
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
-    await land(view, "one", "resolved");
+    land("one", "resolved");
     scrolled = [];
     await closeWithEscape();
 
@@ -963,20 +1184,26 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
 
   it("focuses the lane when the conversation leaving the list was its last", async () => {
     // Unassigned shows open and pending conversations only.
-    const me = ROWS[0]!.assignee;
-    fixture.rows = ROWS.map((row) =>
-      row.id === "one"
-        ? { ...row, assignee: null }
-        : row.id === "two"
-          ? { ...row, status: "pending" }
-          : { ...row, assignee: me },
-    );
-    route.set({ view: "unassigned" });
-    const view = render(<SupportInbox />);
+    const row1 = ROWS[0];
+    assert.isDefined(row1);
+    const me = row1.assignee;
+    fixture.rows = ROWS.map((row) => {
+      if (row.id === "one") {
+        return { ...row, assignee: null };
+      }
+
+      if (row.id === "two") {
+        return { ...row, status: "pending" };
+      }
+
+      return { ...row, assignee: me };
+    });
+    initial = { view: "unassigned" };
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
-    await land(view, "one", "resolved");
+    land("one", "resolved");
     await closeWithEscape();
 
     await waitFor(() =>
@@ -990,12 +1217,12 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     fixture.rows = ROWS.map((row) =>
       row.id === "one" ? row : { ...row, status: "pending" },
     );
-    route.set({ status: "open" });
-    const view = render(<SupportInbox />);
+    initial = { status: "open" };
+    renderInbox();
     await openFromCard("Receipt question");
 
     await press("e");
-    await land(view, "one", "resolved");
+    land("one", "resolved");
     await closeWithEscape();
 
     expect(
@@ -1016,18 +1243,11 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
     useShortcut("mod+k", onOpen, {
       description: "Search Mission Control pages",
     });
+
     return null;
   }
 
   beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
     // jsdom has no scrolling; the palette scrolls its active item into view.
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
@@ -1039,8 +1259,8 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
   });
 
   it("closes the open palette from its search field, and Mission Control search stays shut", async () => {
-    const openSearch = vi.fn();
-    render(
+    const openSearch = vi.fn<() => void>();
+    renderInbox(
       <>
         <MissionControlSearch onOpen={openSearch} />
         <SupportInbox />
@@ -1049,12 +1269,15 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
     const card = boardCard("Receipt question");
     card.focus();
     fireEvent.keyDown(card, { key: "k", ctrlKey: true });
+
     const palette = await screen.findByRole("dialog", {
       name: "Support hub commands",
     });
+
     const search = within(palette).getByPlaceholderText(
       "Search support actions...",
     );
+
     search.focus();
 
     expect(fireEvent.keyDown(search, { key: "k", ctrlKey: true })).toBe(false);
@@ -1070,7 +1293,7 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
 
 describe("support inbox: Escape belongs to the open palette or menu", () => {
   it("does not claim Escape for the inbox", () => {
-    render(<SupportInbox />);
+    renderInbox();
     boardCard("Receipt question").focus();
     expect(
       fireEvent.keyDown(focused() ?? document.body, { key: "Escape" }),
@@ -1078,13 +1301,86 @@ describe("support inbox: Escape belongs to the open palette or menu", () => {
   });
 });
 
+function AssignmentFailure({ retry }: { retry: () => Promise<void> }) {
+  const recovery = useSupportFailureRecovery();
+
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        recovery.report({
+          kind: "assign",
+          message: "Network down",
+          conversationId: "one",
+          retry,
+        })
+      }
+    >
+      Report failure
+    </button>
+  );
+}
+
+async function checkAssignmentFailure(action: "Dismiss" | "Retry") {
+  const retry = vi.fn(async () => {});
+
+  const view = render(
+    <SupportFailureRecoveryProvider>
+      <AssignmentFailure retry={retry} />
+      <SupportFailureBanner />
+    </SupportFailureRecoveryProvider>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Report failure" }));
+  expect(screen.getByText("Assignment failed")).toBeTruthy();
+  const button = screen.getByRole("button", { name: action });
+  button.focus();
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(retry).toHaveBeenCalledTimes(action === "Retry" ? 1 : 0);
+  expect(screen.queryByText("Assignment failed")).toBeNull();
+  view.unmount();
+}
+
+async function failReply() {
+  initial = { selectedConversationId: "one" };
+  renderInbox();
+  fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+
+  const textbox = await screen.findByRole<HTMLElement & { editor?: Editor }>(
+    "textbox",
+    { name: "Reply message" },
+  );
+
+  const editor = textbox.editor;
+  assert.isDefined(editor);
+  await act(async () => {
+    editor.commands.setContent("<p>Please send the receipt.</p>");
+  });
+  const send = screen.getByRole("button", { name: "Record reply" });
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(send);
+  await screen.findByText("Reply failed");
+  expect(replyAttempts).toBe(1);
+  expect(fixture.mutations[0]).toMatchObject({
+    conversationId: "one",
+    authorAgentId: "agent-me",
+    mode: "send",
+  });
+}
+
 describe("support inbox: self-removing buttons hand focus on", () => {
   it("moves focus to the search box when the empty state's Reset filters goes", () => {
-    route.set({ q: "no such donor" });
-    render(<SupportInbox />);
+    initial = { q: "no such donor" };
+    renderInbox();
+
     const empty = screen
       .getByText("No conversations match your filters")
-      .closest<HTMLElement>('[role="status"]')!;
+      .closest<HTMLElement>('[role="status"]');
+
+    assert.isNotNull(empty);
+
     const reset = within(empty).getByRole("button", { name: "Reset filters" });
     reset.focus();
     fireEvent.click(reset);
@@ -1098,66 +1394,66 @@ describe("support inbox: self-removing buttons hand focus on", () => {
   });
 
   it("moves focus to the Mine view when Show mine opens it", () => {
-    render(<SupportInbox />);
+    renderInbox();
     const showMine = screen.getByRole("button", { name: "Show mine" });
     showMine.focus();
     fireEvent.click(showMine);
 
-    expect(route.get().view).toBe("mine");
+    expect(observed.view).toBe("mine");
     expect(screen.queryByRole("button", { name: "Show mine" })).toBeNull();
     expect(focused()).not.toBe(document.body);
     expect(focused()?.textContent).toMatch(/^Mine/);
   });
 
-  it("moves focus to the active view when the failure banner is dismissed", () => {
-    render(<SupportInbox />);
-    fireEvent.click(screen.getByRole("button", { name: "Report failure" }));
+  it("moves focus to the active view when the failure banner is dismissed", async () => {
+    await checkAssignmentFailure("Dismiss");
+    await failReply();
     const dismiss = screen.getByRole("button", { name: "Dismiss" });
     dismiss.focus();
     fireEvent.click(dismiss);
 
-    expect(screen.queryByText("Assignment failed")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
     expect(focused()).not.toBe(document.body);
     expect(focused()?.textContent).toMatch(/^All/);
   });
 
   it("moves focus to the active view once Retry succeeds", async () => {
-    render(<SupportInbox />);
-    fireEvent.click(screen.getByRole("button", { name: "Report failure" }));
+    await checkAssignmentFailure("Retry");
+    await failReply();
     const retry = screen.getByRole("button", { name: /Retry/ });
     retry.focus();
     await act(async () => {
       fireEvent.click(retry);
     });
+    expect(replyAttempts).toBe(2);
+    expect(fixture.mutations[1]).toEqual(fixture.mutations[0]);
 
-    expect(screen.queryByText("Assignment failed")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
     expect(focused()?.textContent).toMatch(/^All/);
   });
 
   it("moves focus to the active view once Try again reloads the inbox", async () => {
     fixture.isError = true;
-    const view = render(<SupportInbox />);
-    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    renderInbox();
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
     tryAgain.focus();
     fireEvent.click(tryAgain);
-    await act(async () => {
-      view.rerender(<SupportInbox />);
-    });
-
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+    );
     expect(focused()?.textContent).toMatch(/^All/);
   });
 
   it("leaves focus alone when the inbox recovers long after a failed Try again", async () => {
     fixture.isError = true;
     fixture.refetchFails = true;
-    const view = render(<SupportInbox />);
-    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    renderInbox();
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
     tryAgain.focus();
     await act(async () => {
       fireEvent.click(tryAgain);
     });
-    view.rerender(<SupportInbox />);
+    await waitFor(() => expect(listReads).toBeGreaterThan(1));
     expect(screen.getByRole("button", { name: "Try again" })).toBe(tryAgain);
 
     // The agent clicks empty page space; a later refresh then succeeds.
@@ -1165,10 +1461,15 @@ describe("support inbox: self-removing buttons hand focus on", () => {
     fixture.refetchFails = false;
     fixture.isError = false;
     await act(async () => {
-      view.rerender(<SupportInbox />);
+      await requests.client.refetchQueries({
+        queryKey: keys.conversations,
+        exact: true,
+      });
     });
 
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+    );
     expect(focused()).toBe(document.body);
   });
 });

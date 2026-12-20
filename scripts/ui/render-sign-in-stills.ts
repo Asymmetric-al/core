@@ -18,10 +18,12 @@ import {
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const DEFAULT_OUTPUT = path.join(repositoryRoot, "apps/admin/app/(auth)/login");
+
 const STILLS = [
   { file: "sign-in-still-wide.webp", width: 3200, height: 800 },
   { file: "sign-in-still-narrow.webp", width: 720, height: 960 },
 ] as const;
+
 const WEBP_QUALITY = 0.8;
 const MANIFEST = "sign-in-stills.json";
 const MIN_SPREAD = 24;
@@ -133,11 +135,22 @@ const RENDER_IN_PAGE = `async (input) => {
 function lightMutedToken() {
   const css = readFileSync(
     path.join(repositoryRoot, "packages/ui/styles/globals.css"),
-    "utf8",
+    "utf-8",
   );
+
   const value = /--muted:\s*([^;]+);/.exec(css)?.[1]?.trim();
-  if (!value) throw new Error("globals.css has no light --muted token.");
+
+  if (!value) {
+    throw new Error("globals.css has no light --muted token.");
+  }
+
   return value;
+}
+
+function isAddressInfo(
+  address: string | AddressInfo | null,
+): address is AddressInfo {
+  return address !== null && typeof address !== "string";
 }
 
 function sha256(data: string | Buffer) {
@@ -151,6 +164,7 @@ function assertNonBlank(file: string, stats: PixelStats) {
     stats.mean < 64 && "it is too dark for the light theme",
     stats.violet <= 0 && "it lost the field's violet tint",
   ].filter(Boolean);
+
   if (problems.length > 0) {
     throw new Error(`${file} is not a usable still: ${problems.join("; ")}.`);
   }
@@ -163,13 +177,19 @@ async function main() {
       out: { type: "string" },
     },
   });
+
   if (values.time !== undefined && values.out === undefined) {
     throw new Error(
       "--time renders a non-runtime frame, so it needs --out to keep the committed stills intact.",
     );
   }
+
   const time = values.time ? Number(values.time) : SIGN_IN_SHADER_STILL_TIME;
-  if (!Number.isFinite(time)) throw new Error("--time must be a number.");
+
+  if (!Number.isFinite(time)) {
+    throw new TypeError("--time must be a number.");
+  }
+
   const outputDirectory = path.resolve(values.out ?? DEFAULT_OUTPUT);
   mkdirSync(outputDirectory, { recursive: true });
 
@@ -177,26 +197,40 @@ async function main() {
     response.setHeader("content-type", "text/html");
     response.end("<!doctype html><title>Sign-in still capture</title>");
   });
+
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });
-  const { port } = server.address() as AddressInfo;
+  const address = server.address();
+
+  if (!isAddressInfo(address)) {
+    server.close();
+    throw new Error("The capture server is not listening on a TCP port.");
+  }
+
+  const { port } = address;
+
   try {
     const browser = await chromium.launch({ channel: "chrome" });
+
     try {
       const page = await browser.newPage();
       await page.goto(`http://localhost:${port}/`);
       const token = lightMutedToken();
+
       const hex = await page.evaluate<string>(
         `(${TO_HEX_IN_PAGE})(${JSON.stringify(token)})`,
       );
+
       const background = parseHex(hex);
+
       const written: {
         file: string;
         width: number;
         height: number;
         sha256: string;
       }[] = [];
+
       for (const still of STILLS) {
         const uniforms = new Float32Array(SIGN_IN_UNIFORM_FLOATS);
         writeFieldUniforms(uniforms, {
@@ -208,24 +242,30 @@ async function main() {
           light: background,
           pixelRatio: 1,
         });
+
         const input = {
           width: still.width,
           height: still.height,
           shader: SIGN_IN_FIELD_SHADER,
-          uniforms: Array.from(uniforms),
+          uniforms: [...uniforms],
           quality: WEBP_QUALITY,
         };
+
         const rendered = await page.evaluate<RenderedStill>(
           `(${RENDER_IN_PAGE})(${JSON.stringify(input)})`,
         );
+
         assertNonBlank(still.file, rendered.stats);
+
         const encoded = rendered.dataUrl.replace(
           /^data:image\/webp;base64,/,
           "",
         );
+
         if (encoded === rendered.dataUrl) {
           throw new Error("The browser did not encode WebP.");
         }
+
         const target = path.join(outputDirectory, still.file);
         const bytes = Buffer.from(encoded, "base64");
         writeFileSync(target, bytes);
@@ -241,12 +281,14 @@ async function main() {
             `luma ${min.toFixed(0)}–${max.toFixed(0)} mean ${mean.toFixed(1)} sd ${deviation.toFixed(1)} violet ${violet.toFixed(1)}\n`,
         );
       }
+
       const manifest = {
         shaderSha256: sha256(SIGN_IN_FIELD_SHADER),
         time,
         background: { token, hex },
         stills: written,
       };
+
       writeFileSync(
         path.join(outputDirectory, MANIFEST),
         `${JSON.stringify(manifest, null, 2)}\n`,

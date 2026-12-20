@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   assertApprovedAdminBaseUrl,
@@ -225,7 +226,9 @@ describe("import-care-images DB routing override and unverified hosted target gu
       },
     ],
   ])("rejects %s before connecting", (_label, input) => {
-    expect(() => assertMatchingImportTargets(input)).toThrow();
+    expect(() => assertMatchingImportTargets(input)).toThrow(
+      /Database URL|database URL|Invalid service origin|Database and Storage targets|Unverified hosted import targets/,
+    );
   });
 });
 
@@ -330,6 +333,7 @@ describe("import-care-images parent pre-validation (T12)", () => {
     const secondId = "44444444-4444-4444-8444-444444444444";
     const validSrc = `${STORAGE.origin}/storage/v1/object/public/document-uploads/editor/${TENANT}/${AUTHOR}/${FILE_ID}.png`;
     const gifSrc = `${STORAGE.origin}/storage/v1/object/public/document-uploads/editor/${TENANT}/${AUTHOR}/${secondId}.gif`;
+
     const body = JSON.stringify({
       type: "doc",
       content: [
@@ -337,17 +341,20 @@ describe("import-care-images parent pre-validation (T12)", () => {
         { type: "image", attrs: { src: gifSrc } },
       ],
     });
+
     const db = {
       query: vi.fn(async (sql: string) => {
         if (sql.includes("from public.member_care_private_notes")) {
           return { rows: [{ body }], rowCount: 1 };
         }
+
         return {
           rows: [{ id: "obj-1", metadata: {}, version: "v1" }],
           rowCount: 1,
         };
       }),
     };
+
     const store = vi.fn(async () => "55555555-5555-4555-8555-555555555555");
 
     await expect(
@@ -368,20 +375,24 @@ describe("import-care-images parent pre-validation (T12)", () => {
     const firstKey = `editor/${TENANT}/${AUTHOR}/${FILE_ID}.png`;
     const secondKey = `editor/${TENANT}/${AUTHOR}/${secondId}.webp`;
     const body = `<p>Two</p><img src="${STORAGE.origin}/storage/v1/object/public/document-uploads/${firstKey}"/><img src="${STORAGE.origin}/storage/v1/object/public/document-uploads/${secondKey}"/>`;
+
     const db = {
       query: vi.fn(async (sql: string, params?: unknown[]) => {
         if (sql.includes("from public.member_care_activities")) {
           return { rows: [{ body }], rowCount: 1 };
         }
+
         if (sql.includes("from storage.objects") && params?.[0] === firstKey) {
           return {
             rows: [{ id: "obj-1", metadata: {}, version: "v1" }],
             rowCount: 1,
           };
         }
+
         return { rows: [], rowCount: 0 };
       }),
     };
+
     const store = vi.fn(async () => "55555555-5555-4555-8555-555555555555");
 
     await expect(
@@ -402,14 +413,17 @@ describe("import-care-images sanitized per-parent failure reporting (T13)", () =
   it("reports sanitized parentId, purpose, and closed reason code without leaking secrets or raw URLs", async () => {
     const parentId = "77777777-7777-4777-8777-777777777777";
     const gifSrc = `${STORAGE.origin}/storage/v1/object/public/document-uploads/editor/${TENANT}/${AUTHOR}/${FILE_ID}.gif`;
+
     const secretError = new Error(
       `Bearer super-secret-jwt-token failed at ${gifSrc} postgresql://postgres:topsecret@db.projalpha123.supabase.co/postgres`,
     );
+
     const sanitizedUnknown = formatParentFailure({
       parentId,
       purpose: "care-note",
       error: secretError,
     });
+
     expect(sanitizedUnknown).toEqual({
       parentId,
       purpose: "care-note",
@@ -421,28 +435,33 @@ describe("import-care-images sanitized per-parent failure reporting (T13)", () =
     expect(serialized).not.toContain("https://");
     expect(serialized).not.toContain("postgresql://");
 
-    const failures: Array<{
+    const failures: {
       parentId: string;
       purpose: string;
       reason: string;
-    }> = [];
+    }[] = [];
+
     const db = {
       query: vi.fn(async (sql: string) => {
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
           return { rows: [], rowCount: 0 };
         }
+
         if (sql.includes("select id from public.member_care_activities")) {
           return { rows: [{ id: parentId }], rowCount: 1 };
         }
+
         if (sql.includes("select description as body")) {
           return {
             rows: [{ body: `<p>Note</p><img src="${gifSrc}"/>` }],
             rowCount: 1,
           };
         }
+
         if (sql.includes("select count(*)")) {
           return { rows: [{ count: "1" }], rowCount: 1 };
         }
+
         return { rows: [], rowCount: 0 };
       }),
     };
@@ -480,23 +499,27 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     const assetId = "99999999-9999-4999-8999-999999999999";
     let body = `<p>Legacy</p><IMG SRC="${mixedCaseUrl}"/>`;
     const queries: string[] = [];
+
     const db = {
       query: vi.fn(async (sql: string, params?: unknown[]) => {
         queries.push(sql);
+
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
           return { rows: [], rowCount: 0 };
         }
+
         if (sql.includes("select id from public.member_care_activities")) {
-          expect(sql).toContain("lower(description)");
           return { rows: [{ id: parentId }], rowCount: 1 };
         }
+
         if (sql.includes("select id from public.member_care_private_notes")) {
-          expect(sql).toContain("lower(content)");
           return { rows: [], rowCount: 0 };
         }
+
         if (sql.includes("select description as body")) {
           return { rows: [{ body }], rowCount: 1 };
         }
+
         if (
           sql.includes("from storage.objects") &&
           (params?.[0] === key || params?.[1] === key)
@@ -506,23 +529,29 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
             rowCount: 1,
           };
         }
+
         if (sql.includes("from public.media_assets")) {
           return { rows: [{ id: assetId }], rowCount: 1 };
         }
+
         if (sql.startsWith("update public.member_care_activities")) {
-          body = String(params?.[0] ?? "");
+          body = z.string().parse(params?.[0]);
+
           return { rows: [], rowCount: 1 };
         }
+
         if (sql.includes("from public.media_uses")) {
           return { rows: [{ id: "use-1" }], rowCount: 1 };
         }
+
         if (sql.includes("select count(*)")) {
-          expect(sql).toMatch(/lower\((?:description|content)\)/);
           return { rows: [{ count: "0" }], rowCount: 1 };
         }
+
         return { rows: [], rowCount: 0 };
       }),
     };
+
     const store = vi.fn(async () => assetId);
 
     const result = await importCareParents(db, {
@@ -537,9 +566,37 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
       unresolved: 0,
       remaining: { "care-thread": 0, "care-note": 0 },
     });
-    expect(store).toHaveBeenCalledTimes(1);
+    expect(store).toHaveBeenCalledOnce();
     expect(body).toContain(`/api/media/${assetId}`);
     expect(body).not.toContain("Document-Uploads");
+
+    const activities = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_activities"),
+    );
+
+    expect(activities.length).toBeGreaterThan(0);
+
+    for (const sql of activities) {
+      expect(sql).toContain("lower(description)");
+    }
+
+    const notes = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_private_notes"),
+    );
+
+    expect(notes.length).toBeGreaterThan(0);
+
+    for (const sql of notes) {
+      expect(sql).toContain("lower(content)");
+    }
+
+    const counts = queries.filter((sql) => sql.includes("select count(*)"));
+    expect(counts.length).toBeGreaterThan(0);
+
+    for (const sql of counts) {
+      expect(sql).toMatch(/lower\((?:description|content)\)/);
+    }
+
     expect(queries.some((q) => q.includes("lower(description)"))).toBe(true);
   });
 
@@ -551,23 +608,27 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     const assetId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     let body = `{"type":"doc","content":[{"type":"image","attrs":{"src":"${escapedUrl}"}}]}`;
     const queries: string[] = [];
+
     const db = {
       query: vi.fn(async (sql: string, params?: unknown[]) => {
         queries.push(sql);
+
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
           return { rows: [], rowCount: 0 };
         }
+
         if (sql.includes("select id from public.member_care_activities")) {
-          expect(sql).toContain("pg_catalog.replace(description");
           return { rows: [{ id: parentId }], rowCount: 1 };
         }
+
         if (sql.includes("select id from public.member_care_private_notes")) {
-          expect(sql).toContain("pg_catalog.replace(content");
           return { rows: [], rowCount: 0 };
         }
+
         if (sql.includes("select description as body")) {
           return { rows: [{ body }], rowCount: 1 };
         }
+
         if (
           sql.includes("from storage.objects") &&
           (params?.[0] === key || params?.[1] === key)
@@ -577,22 +638,29 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
             rowCount: 1,
           };
         }
+
         if (sql.includes("from public.media_assets")) {
           return { rows: [{ id: assetId }], rowCount: 1 };
         }
+
         if (sql.startsWith("update public.member_care_activities")) {
-          body = String(params?.[0] ?? "");
+          body = z.string().parse(params?.[0]);
+
           return { rows: [], rowCount: 1 };
         }
+
         if (sql.includes("from public.media_uses")) {
           return { rows: [{ id: "use-escaped" }], rowCount: 1 };
         }
+
         if (sql.includes("select count(*)")) {
           return { rows: [{ count: "0" }], rowCount: 1 };
         }
+
         return { rows: [], rowCount: 0 };
       }),
     };
+
     const store = vi.fn(async () => assetId);
 
     const result = await importCareParents(db, {
@@ -609,6 +677,27 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     });
     expect(body).toContain(`/api/media/${assetId}`);
     expect(body).not.toContain("document-uploads");
+
+    const activities = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_activities"),
+    );
+
+    expect(activities.length).toBeGreaterThan(0);
+
+    for (const sql of activities) {
+      expect(sql).toContain("pg_catalog.replace(description");
+    }
+
+    const notes = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_private_notes"),
+    );
+
+    expect(notes.length).toBeGreaterThan(0);
+
+    for (const sql of notes) {
+      expect(sql).toContain("pg_catalog.replace(content");
+    }
+
     expect(queries.some((q) => q.includes("is json object"))).toBe(true);
   });
 });

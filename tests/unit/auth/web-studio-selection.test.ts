@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   WEB_STUDIO_TENANT_COOKIE,
@@ -55,6 +55,7 @@ describe("the signed cookie", () => {
       { tenantId: TA, assignmentId: A.assignmentId },
       SECRET,
     );
+
     expect(value.split(".")).toHaveLength(4);
     expect(value).not.toContain(USER);
     await expect(readWebStudioCookie(value, SECRET)).resolves.toEqual({
@@ -68,9 +69,12 @@ describe("the signed cookie", () => {
       { tenantId: TA, assignmentId: A.assignmentId },
       SECRET,
     );
+
     const [version, , assignment, signature] = value.split(".");
+    assert.isDefined(assignment);
     const retargeted = [version, TB, assignment, signature].join(".");
     const flipped = value.slice(0, -2) + (value.endsWith("A") ? "BB" : "AA");
+
     for (const forged of [
       retargeted,
       flipped,
@@ -78,12 +82,13 @@ describe("the signed cookie", () => {
       `v2.${TA}.${assignment}.${signature}`,
       `${value}.extra`,
       "not-a-cookie",
-      `v1.${TA}.${assignment!.toUpperCase()}.${signature}`,
+      `v1.${TA}.${assignment.toUpperCase()}.${signature}`,
     ]) {
       await expect(readWebStudioCookie(forged, SECRET)).resolves.toEqual({
         kind: "unusable",
       });
     }
+
     await expect(
       readWebStudioCookie(value, `${SECRET}-rotated`),
     ).resolves.toEqual({ kind: "unusable" });
@@ -164,6 +169,7 @@ describe("Web Studio paths", () => {
     ]) {
       expect(isWebStudioPagePath(page), page).toBe(true);
     }
+
     for (const other of [
       "/web-studio/organization",
       "/web-studio/organization/anything",
@@ -178,6 +184,7 @@ describe("Web Studio paths", () => {
     ]) {
       expect(isWebStudioPagePath(other), other).toBe(false);
     }
+
     expect(WEB_STUDIO_SEGMENT.name).toBe("/web-studio");
     expect(WEB_STUDIO_SEGMENT.contains).toBe(isWebStudioPagePath);
   });

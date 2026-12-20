@@ -8,39 +8,48 @@
  * the fixtures in this directory.
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
+import assert from "node:assert/strict";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   IMAGE_UTILS,
   IMAGE_UTILS_MUTANTS,
   UNIT_FILE_CANDIDATES,
-  type UnitRun,
   read,
   runUnitFile,
   unitFile,
 } from "./harness";
+import type { UnitRun } from "./harness";
 
 const file = unitFile();
 const runs = new Map<string, UnitRun>();
 
 beforeAll(async () => {
-  if (!file) return;
+  if (!file) {
+    return;
+  }
+
   const original = read(IMAGE_UTILS);
+
   const jobs: [string, string | undefined][] = [
     ["original", undefined],
     ...IMAGE_UTILS_MUTANTS.map((m): [string, string] => {
-      if (!original.includes(m.from))
+      if (!original.includes(m.from)) {
         throw new Error(
           `mutant ${m.id}: "${m.from}" not found in image-utils.ts`,
         );
+      }
+
       return [m.id, original.replace(m.from, m.to)];
     }),
   ];
+
   const queue = [...jobs];
   await Promise.all(
     Array.from({ length: 4 }, async () => {
-      for (let job = queue.shift(); job; job = queue.shift())
+      for (let job = queue.shift(); job; job = queue.shift()) {
         runs.set(job[0], await runUnitFile(file, job[1]));
+      }
     }),
   );
 }, 600_000);
@@ -52,7 +61,8 @@ describe("#2224 criterion 8: a unit file pins the image-utils size and type rule
 
   it("passes against the real image-utils with at least the six §1.6 cases", () => {
     expect(file).toBeDefined();
-    const r = runs.get("original")!;
+    const r = runs.get("original");
+    assert.ok(r, "missing original run");
     expect(r.status, r.output).toBe(0);
     expect(r.numFailed, r.output).toBe(0);
     expect(r.numTotal, r.output).toBeGreaterThanOrEqual(6);
@@ -60,7 +70,8 @@ describe("#2224 criterion 8: a unit file pins the image-utils size and type rule
 
   it("fakes sizes with Object.defineProperty instead of allocating them", () => {
     expect(file).toBeDefined();
-    const src = read(file!);
+    assert.ok(file !== undefined);
+    const src = read(file);
     expect(src).toMatch(/Object\.defineProperty\([^;]*["'`]size["'`]/s);
     expect(src).not.toMatch(
       /(alloc\w*|ArrayBuffer|Uint8Array)\(\s*(50\s*\*|MAX_SAFEGUARD|52_?428_?80)/,
@@ -72,7 +83,8 @@ describe("#2224 criterion 8: a unit file pins the image-utils size and type rule
     "fails when %s (%s)",
     (id) => {
       expect(file).toBeDefined();
-      const r = runs.get(id)!;
+      const r = runs.get(id);
+      assert.ok(r, id);
       expect(r.numTotal, r.output).toBeGreaterThanOrEqual(6);
       expect(r.numFailed, r.output).toBeGreaterThan(0);
       expect(r.status, r.output).not.toBe(0);

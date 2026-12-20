@@ -48,6 +48,7 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
         zip: "80202",
       },
     };
+
     const values = createInitialEditDonorFormValues(partnerRow);
 
     expect(values).not.toHaveProperty("email");
@@ -80,11 +81,14 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
       name: "No Phone",
       preferred_contact: null,
     });
+
     expect(values.preferred_contact).toBeNull();
+
     const parsed = editDonorSchema.safeParse({
       ...values,
       organization: "Met",
     });
+
     expect(parsed.success && parsed.data.preferred_contact).toBeNull();
     expect(
       createInitialEditDonorFormValues({

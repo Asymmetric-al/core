@@ -1,5 +1,15 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+
+import type {
+  DocumentData,
+  DocumentRule,
+} from "../../../apps/admin/src/cms/tenancy/tenant-scoped";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-4000-8000-000000000101";
 const OTHER = "00000000-0000-4000-8000-000000000102";
@@ -37,6 +47,7 @@ const missionaries = [
     do_not_publish: false,
   },
 ];
+
 const funds = [
   {
     id: FUND,
@@ -82,6 +93,7 @@ const funds = [
 
 const state = { session: true, headers: {} as Record<string, string> };
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Page-family checks must inspect both scope headers at client construction and vary session and reference ownership without reading live missionary or fund rows.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (
@@ -90,6 +102,7 @@ vi.mock("@supabase/ssr", () => ({
       options: { global?: { headers?: Record<string, string> } },
     ) => {
       state.headers = options.global?.headers ?? {};
+
       return {
         auth: {
           getSession: async () => ({
@@ -106,44 +119,48 @@ vi.mock("@supabase/ssr", () => ({
         ) => {
           if (fn === "web_studio_missionary_subject") {
             return {
-              data: missionaries
-                .filter(
-                  (row) =>
-                    row.tenant_id === args.p_tenant_id &&
-                    row.id === args.p_missionary_id &&
-                    !row.do_not_publish,
-                )
-                .map((row) => ({
-                  id: row.id,
-                  public_name: row.public_name,
-                  security_level: row.security_level,
-                  security_level_source: row.security_level_source,
-                })),
+              data: missionaries.flatMap((row) =>
+                row.tenant_id === args.p_tenant_id &&
+                row.id === args.p_missionary_id &&
+                !row.do_not_publish
+                  ? [
+                      {
+                        id: row.id,
+                        public_name: row.public_name,
+                        security_level: row.security_level,
+                        security_level_source: row.security_level_source,
+                      },
+                    ]
+                  : [],
+              ),
               error: null,
             };
           }
+
           if (fn === "web_studio_fund_subject") {
             return {
-              data: funds
-                .filter(
-                  (row) =>
-                    row.tenant_id === args.p_tenant_id &&
-                    row.id === args.p_fund_id &&
-                    row.system_purpose === null &&
-                    !row.do_not_publish,
-                )
-                .map((row) => ({
-                  id: row.id,
-                  public_name: row.public_name,
-                  public_description: row.public_description,
-                  is_active: row.is_active,
-                  missionary_id: row.missionary_id,
-                  worker_security_level: null,
-                  worker_security_level_source: null,
-                })),
+              data: funds.flatMap((row) =>
+                row.tenant_id === args.p_tenant_id &&
+                row.id === args.p_fund_id &&
+                row.system_purpose === null &&
+                !row.do_not_publish
+                  ? [
+                      {
+                        id: row.id,
+                        public_name: row.public_name,
+                        public_description: row.public_description,
+                        is_active: row.is_active,
+                        missionary_id: row.missionary_id,
+                        worker_security_level: null,
+                        worker_security_level_source: null,
+                      },
+                    ]
+                  : [],
+              ),
               error: null,
             };
           }
+
           throw new Error(fn);
         },
       };
@@ -151,18 +168,13 @@ vi.mock("@supabase/ssr", () => ({
   ),
 }));
 
-type Rule = (
-  args: Record<string, unknown>,
-) => Promise<Array<{ path: string; message: string }>>;
-let pageFamilyRule: Rule;
+let pageFamilyRule: DocumentRule;
 
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
   ({ pageFamilyRule } =
-    (await import("../../../apps/admin/src/cms/tenancy/page-rules")) as unknown as {
-      pageFamilyRule: Rule;
-    });
+    await import("../../../apps/admin/src/cms/tenancy/page-rules"));
 });
 
 const actor = {
@@ -174,15 +186,28 @@ const actor = {
   isTenantAdmin: false,
 };
 
-function judge(
-  merged: Record<string, unknown>,
+async function judge(
+  merged: DocumentData,
   {
-    user = actor as Record<string, unknown> | null,
+    user = actor,
     cookie = "sb-token=1",
-  } = {},
+  }: { user?: typeof actor | null; cookie?: string } = {},
 ) {
-  return pageFamilyRule({
-    req: { user, headers: new Headers(cookie ? { cookie } : {}), context: {} },
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  const req = await createPayloadRequest({
+    payload,
+    user,
+    req: { headers: new Headers(cookie ? { cookie } : {}) },
+  });
+
+  const { url: _url, ...request } = req;
+
+  return await pageFamilyRule({
+    req: request,
     operation: "create",
     data: merged,
     merged,
@@ -192,7 +217,7 @@ function judge(
   });
 }
 
-const paths = async (refusals: Promise<Array<{ path: string }>>) =>
+const paths = async (refusals: Promise<{ path: string }[]>) =>
   (await refusals).map((item) => item.path);
 
 describe("test 6: each page family's rule, checked on the caller's own session", () => {
@@ -225,22 +250,24 @@ describe("test 6: each page family's rule, checked on the caller's own session",
       ["missionaryId"],
     ],
   ])("refuses %s", async (_label, merged, expected) => {
-    expect(await paths(judge(merged))).toEqual(expected);
+    await expect(paths(judge(merged))).resolves.toEqual(expected);
   });
 
   it("keeps a standard page with neither reference", async () => {
-    expect(await judge({ family: "standard" })).toEqual([]);
+    await expect(judge({ family: "standard" })).resolves.toEqual([]);
   });
 
   it("keeps the organization's own missionary and fund, read with both scope headers", async () => {
-    expect(
-      await judge({ family: "missionary", missionaryId: MISSIONARY }),
-    ).toEqual([]);
+    await expect(
+      judge({ family: "missionary", missionaryId: MISSIONARY }),
+    ).resolves.toEqual([]);
     expect(state.headers).toEqual({
       "x-asym-tenant": TENANT,
       "x-asym-assignment": actor.assignmentId,
     });
-    expect(await judge({ family: "project", fundId: FUND })).toEqual([]);
+    await expect(judge({ family: "project", fundId: FUND })).resolves.toEqual(
+      [],
+    );
   });
 
   it.each([
@@ -270,22 +297,24 @@ describe("test 6: each page family's rule, checked on the caller's own session",
       "fundId",
     ],
   ])("refuses %s", async (_label, merged, path) => {
-    expect(await paths(judge(merged))).toEqual([path]);
+    await expect(paths(judge(merged))).resolves.toEqual([path]);
   });
 
   it("refuses every check with no session: no cookie, no Supabase session, or no actor (the E2E bypass and the service port)", async () => {
     const missionary = { family: "missionary", missionaryId: MISSIONARY };
-    expect(await paths(judge(missionary, { cookie: "" }))).toEqual([
+    await expect(paths(judge(missionary, { cookie: "" }))).resolves.toEqual([
       "missionaryId",
     ]);
     state.session = false;
+
     try {
-      expect(await paths(judge(missionary))).toEqual(["missionaryId"]);
+      await expect(paths(judge(missionary))).resolves.toEqual(["missionaryId"]);
     } finally {
       state.session = true;
     }
-    expect(
-      await paths(judge({ family: "project", fundId: FUND }, { user: null })),
-    ).toEqual(["fundId"]);
+
+    await expect(
+      paths(judge({ family: "project", fundId: FUND }, { user: null })),
+    ).resolves.toEqual(["fundId"]);
   });
 });

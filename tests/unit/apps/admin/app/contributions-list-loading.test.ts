@@ -2,8 +2,17 @@
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import type { ReactNode } from "react";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import {
@@ -42,11 +51,11 @@ function page(
 }
 
 function okJson(body: unknown) {
-  return { ok: true, json: async () => body } as unknown as Response;
+  return Response.json(body);
 }
 
 function failedJson(body: unknown) {
-  return { ok: false, json: async () => body } as unknown as Response;
+  return Response.json(body, { status: 500 });
 }
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -65,11 +74,17 @@ afterEach(() => {
 function renderListHook() {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryProvider, null, children);
+
   return renderHook(() => useAdminContributions(), { wrapper });
 }
 
 function requestedUrl(callIndex: number) {
-  return new URL(String(fetchMock.mock.calls[callIndex]![0]), "http://x");
+  const mockCall = fetchMock.mock.calls[callIndex];
+  assert.isDefined(mockCall);
+
+  const [input] = mockCall;
+
+  return new URL(input instanceof Request ? input.url : input, "http://x");
 }
 
 describe("useAdminContributions", () => {
@@ -137,10 +152,12 @@ describe("useAdminContributions", () => {
     let call = 0;
     fetchMock.mockImplementation(async () => {
       call += 1;
+
       const ids = Array.from(
         { length: ADMIN_CONTRIBUTIONS_PAGE_SIZE },
         (_, index) => `p${call}-${index}`,
       );
+
       return okJson(page(ids, { hasMore: true, nextCursor: `c${call}` }));
     });
 
@@ -160,7 +177,7 @@ describe("useAdminContributions", () => {
   });
 
   it("stops when the server repeats a cursor", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockImplementation(async () =>
       okJson(page(["g1"], { hasMore: true, nextCursor: "same" })),
     );
 
@@ -173,14 +190,14 @@ describe("useAdminContributions", () => {
   });
 
   it("surfaces the server error message when the first page fails", async () => {
-    fetchMock.mockResolvedValue(
+    fetchMock.mockImplementation(async () =>
       failedJson({ error: "Contributions are unavailable." }),
     );
 
     const { result } = renderListHook();
 
     await waitFor(() => expect(result.current.isError).toBe(true), {
-      timeout: 5_000,
+      timeout: 5000,
     });
     expect(result.current.error?.message).toBe(
       "Contributions are unavailable.",
@@ -202,7 +219,7 @@ describe("useAdminContributions", () => {
     const { result } = renderListHook();
 
     await waitFor(() => expect(result.current.loadIssue).not.toBeNull(), {
-      timeout: 5_000,
+      timeout: 5000,
     });
     // An older page failing is not a failed workspace.
     expect(result.current.isError).toBe(false);
@@ -245,12 +262,12 @@ describe("useAdminContributions", () => {
   ])(
     "says the gifts couldn't be read, with no gifts and so no totals, when the first page is %s",
     async (_case, body) => {
-      fetchMock.mockResolvedValue(okJson(body));
+      fetchMock.mockImplementation(async () => okJson(body));
 
       const { result } = renderListHook();
 
       await waitFor(() => expect(result.current.isError).toBe(true), {
-        timeout: 5_000,
+        timeout: 5000,
       });
       expect(result.current.error?.message).toBe(
         "The contributions couldn’t be read.",
@@ -264,12 +281,14 @@ describe("useAdminContributions", () => {
       .mockResolvedValueOnce(
         okJson(page(["g1", "g2"], { hasMore: true, nextCursor: "c2" })),
       )
-      .mockResolvedValue(okJson({ rows: [{ id: "g3" }], hasMore: false }));
+      .mockImplementation(async () =>
+        okJson({ rows: [{ id: "g3" }], hasMore: false }),
+      );
 
     const { result } = renderListHook();
 
     await waitFor(() => expect(result.current.loadIssue).not.toBeNull(), {
-      timeout: 5_000,
+      timeout: 5000,
     });
     expect(result.current.data?.map((row) => row.id)).toEqual(["g1", "g2"]);
     expect(result.current.loadIssue?.kind).toBe("older");
@@ -286,7 +305,9 @@ describe("useAdminContributions", () => {
     const { result } = renderListHook();
     await waitFor(() => expect(result.current.data).toHaveLength(2));
 
-    fetchMock.mockResolvedValue(failedJson({ error: "Gateway timeout" }));
+    fetchMock.mockImplementation(async () =>
+      failedJson({ error: "Gateway timeout" }),
+    );
     await act(async () => {
       await result.current.refetch();
     });
@@ -294,7 +315,7 @@ describe("useAdminContributions", () => {
     await waitFor(
       () => expect(result.current.loadIssue?.kind).toBe("refresh"),
       {
-        timeout: 5_000,
+        timeout: 5000,
       },
     );
     expect(result.current.isError).toBe(false);

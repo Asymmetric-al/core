@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 import {
   FALLBACK_DIRECTORY,
@@ -26,31 +26,39 @@ const roots: string[] = [];
 async function tree(files: Record<string, string>) {
   const root = await mkdtemp(path.join(tmpdir(), "next-docs-sync-test-"));
   roots.push(root);
+
   for (const [relative, content] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
     await writeFile(path.join(root, relative), content);
   }
+
   return root;
 }
 
 async function snapshot(root: string, relative = ""): Promise<string[]> {
   const entries: string[] = [];
+
   for (const entry of await readdir(path.join(root, relative), {
     withFileTypes: true,
   })) {
     const child = path.posix.join(relative, entry.name);
-    if (entry.isDirectory()) entries.push(...(await snapshot(root, child)));
-    else
+
+    if (entry.isDirectory()) {
+      entries.push(...(await snapshot(root, child)));
+    } else {
       entries.push(
-        child + "\n" + (await readFile(path.join(root, child), "utf8")),
+        `${child}\n${await readFile(path.join(root, child), "utf-8")}`,
       );
+    }
   }
+
   return entries.sort();
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("Next.js fallback docs sync", () => {
@@ -60,11 +68,13 @@ describe("Next.js fallback docs sync", () => {
       "01-app/error.md": "error: unknown\n",
       "01-app/new-page.md": "new\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-app/error.mdx": "error: Error\n",
       "01-app/removed.mdx": "gone upstream\n",
     });
+
     const before = await snapshot(fallbackRoot);
 
     const result = await runNextDocsSync({
@@ -80,7 +90,7 @@ describe("Next.js fallback docs sync", () => {
     expect(result.stale).toEqual(["01-app/removed.mdx"]);
     expect(result.message).toContain("node scripts/sync-next-docs.mjs --write");
     expect(result.message).toContain("0.0.0-test");
-    expect(await snapshot(fallbackRoot)).toEqual(before);
+    await expect(snapshot(fallbackRoot)).resolves.toEqual(before);
   });
 
   // A linked page would be read as missing and then written through, so the
@@ -104,9 +114,9 @@ describe("Next.js fallback docs sync", () => {
           write: true,
         }),
       ).rejects.toThrow(/not a regular file/);
-      expect(await readFile(path.join(outside, "target.txt"), "utf8")).toBe(
-        "keep me\n",
-      );
+      await expect(
+        readFile(path.join(outside, "target.txt"), "utf-8"),
+      ).resolves.toBe("keep me\n");
     },
   );
 
@@ -116,6 +126,7 @@ describe("Next.js fallback docs sync", () => {
       "01-app/error.md": "error: unknown\n",
       "01-app/new-page.md": "new\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-app/error.mdx": "error: Error\n",
@@ -130,17 +141,19 @@ describe("Next.js fallback docs sync", () => {
     });
 
     expect(written.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual([
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
       "01-app/error.mdx\nerror: unknown\n",
       "01-app/new-page.mdx\nnew\n",
       "index.mdx\n# Index\n",
     ]);
+
     const checked = await runNextDocsSync({
       installedRoot,
       fallbackRoot,
       version: "0.0.0-test",
       write: false,
     });
+
     expect(checked).toMatchObject({
       ok: true,
       changed: [],
@@ -154,14 +167,14 @@ describe("Next.js fallback docs sync", () => {
     const installedRoot = await tree({ "index.md": "one\r\ntwo\r\n" });
     const fallbackRoot = await tree({ "index.mdx": "one\ntwo\n" });
 
-    expect(
-      await runNextDocsSync({
+    await expect(
+      runNextDocsSync({
         installedRoot,
         fallbackRoot,
         version: "0.0.0-test",
         write: false,
       }),
-    ).toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true });
 
     await writeFile(path.join(fallbackRoot, "index.mdx"), "stale\n");
     await runNextDocsSync({
@@ -170,9 +183,9 @@ describe("Next.js fallback docs sync", () => {
       version: "0.0.0-test",
       write: true,
     });
-    expect(await readFile(path.join(fallbackRoot, "index.mdx"), "utf8")).toBe(
-      "one\ntwo\n",
-    );
+    await expect(
+      readFile(path.join(fallbackRoot, "index.mdx"), "utf-8"),
+    ).resolves.toBe("one\ntwo\n");
   });
 
   // Windows and default macOS checkouts resolve both spellings of a case-only
@@ -180,36 +193,42 @@ describe("Next.js fallback docs sync", () => {
   // This file system behaves that way on any host and records each operation.
   function caseInsensitiveFileSystem(fallbackRoot: string) {
     const operations: string[] = [];
+
     // Resolve every component below the root to the spelling already on disk.
     const physical = async (file: string) => {
       let current = fallbackRoot;
+
       for (const part of path.relative(fallbackRoot, file).split(path.sep)) {
         const match = existsSync(current)
           ? (await readdir(current)).find(
               (entry) => entry.toLowerCase() === part.toLowerCase(),
             )
           : undefined;
+
         current = path.join(current, match ?? part);
       }
+
       return current;
     };
+
     const label = (file: string) =>
       path.relative(fallbackRoot, file).split(path.sep).join("/");
+
     return {
       operations,
       fileSystem: {
         mkdir: async (directory: string, options: { recursive: true }) =>
-          mkdir(await physical(directory), options),
+          await mkdir(await physical(directory), options),
         rm: async (file: string) => {
-          operations.push("rm " + label(file));
+          operations.push(`rm ${label(file)}`);
           await rm(await physical(file));
         },
         rmdir: async (directory: string) => {
-          operations.push("rmdir " + label(directory));
+          operations.push(`rmdir ${label(directory)}`);
           await rmdir(await physical(directory));
         },
-        writeFile: async (file: string, data: string, encoding: "utf8") => {
-          operations.push("write " + label(file));
+        writeFile: async (file: string, data: string, encoding: "utf-8") => {
+          operations.push(`write ${label(file)}`);
           await writeFile(await physical(file), data, encoding);
         },
       },
@@ -221,10 +240,12 @@ describe("Next.js fallback docs sync", () => {
       "index.md": "# Index\n",
       "01-app/guide.md": "guide\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-app/Guide.mdx": "old guide\n",
     });
+
     const { operations, fileSystem } = caseInsensitiveFileSystem(fallbackRoot);
 
     const result = await runNextDocsSync({
@@ -241,7 +262,7 @@ describe("Next.js fallback docs sync", () => {
       "write 01-app/guide.mdx",
     ]);
     expect(result.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual([
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
       "01-app/guide.mdx\nguide\n",
       "index.mdx\n# Index\n",
     ]);
@@ -254,10 +275,12 @@ describe("Next.js fallback docs sync", () => {
       "index.md": "# Index\n",
       "01-app/guide.md": "guide\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-App/guide.mdx": "guide\n",
     });
+
     const { fileSystem } = caseInsensitiveFileSystem(fallbackRoot);
 
     const result = await runNextDocsSync({
@@ -269,7 +292,7 @@ describe("Next.js fallback docs sync", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual([
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
       "01-app/guide.mdx\nguide\n",
       "index.mdx\n# Index\n",
     ]);
@@ -277,6 +300,7 @@ describe("Next.js fallback docs sync", () => {
 
   it("keeps a stale page's directory while other pages still use it", async () => {
     const installedRoot = await tree({ "01-app/kept.md": "kept\n" });
+
     const fallbackRoot = await tree({
       "01-app/kept.mdx": "kept\n",
       "01-app/removed.mdx": "gone\n",
@@ -290,7 +314,9 @@ describe("Next.js fallback docs sync", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(await snapshot(fallbackRoot)).toEqual(["01-app/kept.mdx\nkept\n"]);
+    await expect(snapshot(fallbackRoot)).resolves.toEqual([
+      "01-app/kept.mdx\nkept\n",
+    ]);
   });
 
   it("fails write mode when the rewritten fallback still does not match", async () => {
@@ -298,6 +324,7 @@ describe("Next.js fallback docs sync", () => {
       "index.md": "# Index\n",
       "01-app/new-page.md": "new\n",
     });
+
     const fallbackRoot = await tree({ "index.mdx": "# Index\n" });
 
     const result = await runNextDocsSync({
@@ -326,7 +353,7 @@ describe("Next.js fallback docs sync", () => {
         write: true,
       }),
     ).rejects.toThrow(/Installed Next\.js docs not found/);
-    expect(await snapshot(fallbackRoot)).toEqual(before);
+    await expect(snapshot(fallbackRoot)).resolves.toEqual(before);
   });
 });
 
@@ -336,22 +363,29 @@ describe("committed Next.js fallback", () => {
   // A worktree without dependencies has nothing to compare against. CI always
   // installs, so a missing install there must fail rather than skip the check.
   it("has an installed copy to compare against in CI", () => {
-    if (!process.env.CI) return;
-    expect(installed).not.toBeNull();
-    expect(existsSync(installed!.docsRoot)).toBe(true);
+    if (!process.env.CI) {
+      return;
+    }
+
+    assert.isNotNull(installed);
+    expect(existsSync(installed.docsRoot)).toBe(true);
   });
 
   it.runIf(installed !== null && existsSync(installed.docsRoot))(
     "matches the docs bundled with the installed next package",
     async () => {
+      assert.isNotNull(installed);
+      const version: unknown = installed.version;
+      assert.isString(version);
+
       const result = await runNextDocsSync({
-        installedRoot: installed!.docsRoot,
+        installedRoot: installed.docsRoot,
         fallbackRoot: path.join(repo, FALLBACK_DIRECTORY),
-        version: installed!.version,
+        version,
         write: false,
       });
 
-      expect(result.message).toContain(installed!.version);
+      expect(result.message).toContain(version);
       expect(
         {
           changed: result.changed,

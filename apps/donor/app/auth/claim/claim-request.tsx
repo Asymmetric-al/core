@@ -20,12 +20,14 @@ export function ClaimRequest() {
 
   async function ask() {
     setAsked("sending");
+
     try {
       const response = await ownApiFetch("/api/account/claim", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",
       });
+
       setAsked(response.ok ? "received" : "refused");
     } catch {
       setAsked("refused");
@@ -41,21 +43,23 @@ export function ClaimRequest() {
       <div>
         <Button
           type="button"
-          onClick={ask}
+          onClick={() => {
+            ask().catch(() => undefined);
+          }}
           disabled={asked === "sending" || asked === "received"}
         >
           Email me a link
         </Button>
       </div>
       <div role="status" aria-atomic="true" className="empty:sr-only">
-        {asked !== "idle" ? (
+        {asked === "idle" ? null : (
           <Alert
             role="presentation"
             variant={asked === "refused" ? "destructive" : "default"}
           >
             <AlertDescription>{ANSWERS[asked]}</AlertDescription>
           </Alert>
-        ) : null}
+        )}
       </div>
     </div>
   );

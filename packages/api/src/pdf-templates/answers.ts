@@ -12,15 +12,18 @@ export const PDF_TEMPLATE_CATEGORIES = [
   "invoice",
   "custom",
 ] as const;
+
 export const PDF_TEMPLATE_STATUSES = [
   "draft",
   "published",
   "archived",
 ] as const;
+
 export const PDF_TEMPLATE_ENGINES = [
   "unlayer",
   "asym_pdf_document_builder",
 ] as const;
+
 export const PDF_TEMPLATE_MIGRATION_STATUSES = [
   "not_started",
   "manual_rebuild_required",
@@ -30,6 +33,7 @@ export const PDF_TEMPLATE_MIGRATION_STATUSES = [
   "published",
   "archived",
 ] as const;
+
 export const PDF_TEMPLATE_PAGE_SIZES = ["A4", "Letter", "Legal"] as const;
 export const PDF_TEMPLATE_ORIENTATIONS = ["portrait", "landscape"] as const;
 
@@ -107,11 +111,17 @@ export const nativeRenderAnswerSchema = z.object({
 });
 
 export type PdfTemplateMargins = z.infer<typeof pdfTemplateMarginsSchema>;
+
 export type PdfTemplateRowAnswer = z.infer<typeof pdfTemplateRowSchema>;
+
 export type PdfTemplatesAnswer = z.infer<typeof pdfTemplatesAnswerSchema>;
+
 export type PdfTemplateAnswer = z.infer<typeof pdfTemplateAnswerSchema>;
+
 export type NativePreviewDiagnostic = z.infer<
   typeof nativePreviewDiagnosticSchema
 >;
+
 export type NativePreviewAnswer = z.infer<typeof nativePreviewAnswerSchema>;
+
 export type NativeRenderAnswer = z.infer<typeof nativeRenderAnswerSchema>;

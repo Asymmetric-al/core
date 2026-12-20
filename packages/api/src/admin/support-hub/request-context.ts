@@ -42,6 +42,7 @@ export function runWithSupportHubTenant<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const existing = supportHubRequestStorage.getStore();
+
   return supportHubRequestStorage.run(
     {
       tenantId,

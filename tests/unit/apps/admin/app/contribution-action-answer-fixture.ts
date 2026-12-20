@@ -1,3 +1,9 @@
+import type { JsonObject } from "../../../../../apps/admin/lib/value-guards";
+import {
+  isJsonObject,
+  isObjectValue,
+  isString,
+} from "../../../../../apps/admin/lib/value-guards";
 import type {
   ContributionActionResult,
   ReceiptDeliveryOutcome,
@@ -35,44 +41,22 @@ export function actionAnswer(
   return { result: actionResult(overrides), requestId: "req-action" };
 }
 
-export function correctionRequestRecord(input: {
-  id: string;
-  status: "pending" | "approved" | "rejected" | "superseded";
-  donationId?: string;
-}) {
-  return {
-    id: input.id,
-    tenantId: "tenant-1",
-    donationId: input.donationId ?? "00000000-0000-4000-8000-0000000000aa",
-    actionType: "amount_correction",
-    payload: { amount: 150_000 },
-    reason: "Donor reported the wrong amount",
-    requestedByProfileId: "profile-9",
-    sourceSurface: "contribution_hub",
-    status: input.status,
-    expectedRevision: null,
-    receiptDeliveryProposal: {},
-    decidedByProfileId: input.status === "pending" ? null : "profile-1",
-    decidedAt: input.status === "pending" ? null : "2026-07-01T00:00:00.000Z",
-    decisionReason: null,
-    appliedAdjustmentId: null,
-    approvalTaskId: null,
-    followUpTaskId: null,
-    lastReminderAt: null,
-    escalatedAt: null,
-    createdAt: "2026-06-30T12:00:00.000Z",
-  };
+function isActionBody(
+  value: unknown,
+): value is JsonObject & { payload: JsonObject } {
+  return isJsonObject(value) && isJsonObject(value.payload);
 }
 
-export function decisionAnswer(input: {
-  id: string;
-  status: "pending" | "approved" | "rejected" | "superseded";
-  result?: ContributionActionResult | null;
-}) {
-  return {
-    request: correctionRequestRecord(input),
-    result: input.result ?? null,
-    idempotentReplay: false,
-    requestId: "req-decision",
-  };
+export function readActionBody(init: unknown) {
+  if (!isObjectValue(init) || !("body" in init) || !isString(init.body)) {
+    throw new Error("Expected a serialized contribution action");
+  }
+
+  const body: unknown = JSON.parse(init.body);
+
+  if (!isActionBody(body)) {
+    throw new Error("Expected a contribution action object");
+  }
+
+  return body;
 }

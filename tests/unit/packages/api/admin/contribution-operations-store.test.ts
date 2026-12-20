@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
 
 import { memberRow } from "../../../../fixtures/fake-service-client";
 
@@ -8,7 +14,6 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 import type { ContributionCorrectionRecordInput } from "../../../../../packages/api/src/admin/contribution-operations/types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type QueryResult = {
   data: unknown;
@@ -21,7 +26,7 @@ type SupabaseQueryState = {
   select: string | null;
   eqFilters: Map<string, unknown>;
   inFilters: Map<string, unknown[]>;
-  orderBy: Array<{ column: string; ascending?: boolean }>;
+  orderBy: { column: string; ascending?: boolean }[];
   limitCount: number | null;
 };
 
@@ -30,72 +35,40 @@ type QueryResolver = QueryResult | ((query: SupabaseQueryState) => QueryResult);
 const emptyRows = { data: [], error: null } satisfies QueryResult;
 const nullRow = { data: null, error: null } satisfies QueryResult;
 
-class SupabaseQueryStub {
-  private readonly state: SupabaseQueryState;
+function queryState(
+  table: string,
+  params: URLSearchParams,
+): SupabaseQueryState {
+  const limit = params.get("limit");
 
-  constructor(
-    table: string,
-    private readonly resolver: QueryResolver,
-  ) {
-    this.state = {
-      table,
-      select: null,
-      eqFilters: new Map(),
-      inFilters: new Map(),
-      orderBy: [],
-      limitCount: null,
-    };
+  const state: SupabaseQueryState = {
+    table,
+    select: params.get("select"),
+    eqFilters: new Map(),
+    inFilters: new Map(),
+    orderBy: [],
+    limitCount: limit === null ? null : Number(limit),
+  };
+
+  for (const [column, filter] of params) {
+    if (filter.startsWith("eq.")) {
+      state.eqFilters.set(column, filter.slice(3));
+    }
+
+    if (filter.startsWith("in.(")) {
+      state.inFilters.set(column, filter.slice(4, -1).split(","));
+    }
+
+    if (column === "order") {
+      for (const field of filter.split(",")) {
+        const [key, direction] = field.split(".");
+        assert.isDefined(key);
+        state.orderBy.push({ column: key, ascending: direction === "asc" });
+      }
+    }
   }
 
-  select(columns: string): this {
-    this.state.select = columns;
-    return this;
-  }
-
-  eq(column: string, value: unknown): this {
-    this.state.eqFilters.set(column, value);
-    return this;
-  }
-
-  in(column: string, values: unknown[]): this {
-    this.state.inFilters.set(column, values);
-    return this;
-  }
-
-  order(column: string, options?: { ascending?: boolean }): this {
-    this.state.orderBy.push({ column, ascending: options?.ascending });
-    return this;
-  }
-
-  limit(count: number): Promise<QueryResult> {
-    this.state.limitCount = count;
-    return this.resolve();
-  }
-
-  maybeSingle(): Promise<QueryResult> {
-    return this.resolve();
-  }
-
-  single(): Promise<QueryResult> {
-    return this.resolve();
-  }
-
-  then<TResult1 = QueryResult, TResult2 = never>(
-    onfulfilled?:
-      | ((value: QueryResult) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): Promise<TResult1 | TResult2> {
-    return this.resolve().then(onfulfilled, onrejected);
-  }
-
-  private resolve(): Promise<QueryResult> {
-    const result =
-      typeof this.resolver === "function"
-        ? this.resolver(this.state)
-        : this.resolver;
-    return Promise.resolve(result);
-  }
+  return state;
 }
 
 /**
@@ -105,38 +78,56 @@ class SupabaseQueryStub {
 function createSupabaseStub(
   resultsByTable: Record<string, QueryResolver>,
   members: string[] = [],
-): AdminSupabaseClient {
-  return {
-    async rpc(
-      fn: string,
-      args: {
-        p_profile_ids: string[] | null;
-        p_after_membership_id?: string | null;
-      },
-    ) {
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = pathname.slice("/rest/v1/rpc/".length);
+
       if (fn !== "tenant_member_profiles") {
         throw new Error(`Unexpected Supabase rpc: ${fn}`);
       }
-      // The reader goes on until a page comes back empty (round 2, R2).
-      if (args.p_after_membership_id) return { data: [], error: null };
-      return {
-        data: members
-          .filter(
-            (id) => !args.p_profile_ids || args.p_profile_ids.includes(id),
-          )
-          .map((id) => memberRow({ profileId: id })),
-        error: null,
-      };
-    },
-    from(table: string) {
-      const resolver = resultsByTable[table];
-      if (!resolver) {
-        throw new Error(`Unexpected Supabase table query: ${table}`);
+
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.object({
+          p_profile_ids: z.array(z.string()).nullish(),
+          p_after_membership_id: z.string().nullish(),
+        }),
+      );
+
+      if (args.p_after_membership_id) {
+        return Response.json([]);
       }
 
-      return new SupabaseQueryStub(table, resolver);
-    },
-  } as unknown as AdminSupabaseClient;
+      return Response.json(
+        members.flatMap((id) =>
+          !args.p_profile_ids || args.p_profile_ids.includes(id)
+            ? [memberRow({ profileId: id })]
+            : [],
+        ),
+      );
+    }
+
+    const table = pathname.slice("/rest/v1/".length);
+    const resolver = resultsByTable[table];
+
+    if (!resolver) {
+      throw new Error(`Unexpected Supabase table query: ${table}`);
+    }
+
+    const result =
+      "data" in resolver ? resolver : resolver(queryState(table, searchParams));
+
+    const headers = new Headers();
+
+    if (result.count !== undefined && result.count !== null) {
+      headers.set("content-range", `0-0/${result.count}`);
+    }
+
+    return Response.json(result.data, { headers });
+  });
 }
 
 function expectTenantScoped(query: SupabaseQueryState, tenantId: string): void {
@@ -147,9 +138,7 @@ function expectIncludesIds(
   query: SupabaseQueryState,
   expectedIds: string[],
 ): void {
-  expect(new Set(query.inFilters.get("id") ?? [])).toEqual(
-    new Set(expectedIds),
-  );
+  expect(new Set(query.inFilters.get("id"))).toEqual(new Set(expectedIds));
 }
 
 function baseContributionTables() {
@@ -168,6 +157,7 @@ describe("contribution operations store", () => {
     const donationId = "00000000-0000-4000-8000-000000000002";
     const missionaryId = "00000000-0000-4000-8000-000000000003";
     const queriedMissionaryIds: unknown[][] = [];
+
     const supabaseAdmin = createSupabaseStub({
       donations: {
         data: {
@@ -191,6 +181,7 @@ describe("contribution operations store", () => {
         queriedMissionaryIds.push(query.inFilters.get("id") ?? []);
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [missionaryId]);
+
         return {
           data: [
             {
@@ -206,6 +197,7 @@ describe("contribution operations store", () => {
         expect(query.inFilters.get("party_id")).toEqual([
           `${missionaryId}-party`,
         ]);
+
         return {
           data: [
             {
@@ -240,21 +232,22 @@ describe("contribution operations store", () => {
 
     expect(queriedMissionaryIds).toEqual([[missionaryId]]);
     expect(detail.designations.lines).toHaveLength(1);
-    expect(detail.designations.lines[0]!.missionaryName).toBe(
-      "worker@example.com",
-    );
+    const line = detail.designations.lines[0];
+    assert.isDefined(line);
+    expect(line.missionaryName).toBe("worker@example.com");
     expect(detail.shared.designationSummary.missionaryName).toBe(
       "worker@example.com",
     );
   });
 
-  it("describes each pending correction request's own change and requester", async () => {
+  it("answers each correction request with its id, action, status, reason, requester id and time alone, and reads no profile (AL-2681)", async () => {
     const tenantId = "00000000-0000-4000-8000-000000000001";
     const donationId = "00000000-0000-4000-8000-000000000002";
     const currentFundId = "00000000-0000-4000-8000-000000000010";
     const proposedFundId = "00000000-0000-4000-8000-000000000011";
     const requesterId = "00000000-0000-4000-8000-000000000020";
     const queriedProfileIds: unknown[][] = [];
+
     const supabaseAdmin = createSupabaseStub(
       {
         donations: {
@@ -277,21 +270,16 @@ describe("contribution operations store", () => {
         contribution_adjustments: emptyRows,
         funds: (query) => {
           expectTenantScoped(query, tenantId);
-          expectIncludesIds(query, [currentFundId, proposedFundId]);
+          expectIncludesIds(query, [currentFundId]);
+
           return {
-            data: [
-              { id: currentFundId, name: "General Fund" },
-              { id: proposedFundId, name: "Clean Water Initiative" },
-            ],
+            data: [{ id: currentFundId, name: "General Fund" }],
             error: null,
           };
         },
         profiles: (query) => {
           queriedProfileIds.push(query.inFilters.get("id") ?? []);
-          // AL-2675 (WP2a sweep; NR-68): the requester belongs to the tenant
-          // by membership (the stub's members below); profiles are read by id
-          // alone, never filtered on the profile's tenant column.
-          expect(query.eqFilters.has("tenant_id")).toBe(false);
+
           return {
             data: [{ id: requesterId, display_name: "Joel Ramirez" }],
             error: null,
@@ -331,20 +319,25 @@ describe("contribution operations store", () => {
       contributionId: donationId,
     });
 
-    expect(queriedProfileIds).toEqual([[requesterId]]);
-    const byId = new Map(
-      detail.correctionRequests.map((request) => [request.id, request]),
-    );
-    expect(byId.get("request_amount")).toMatchObject({
-      requestedByName: "Joel Ramirez",
-      proposedChange: [{ label: "Amount", from: "$1,000.00", to: "$1,500.00" }],
-    });
-    expect(byId.get("request_fund")).toMatchObject({
-      requestedByName: "Joel Ramirez",
-      proposedChange: [
-        { label: "Fund", from: "General Fund", to: "Clean Water Initiative" },
-      ],
-    });
+    expect(queriedProfileIds).toEqual([]);
+    expect(detail.correctionRequests).toEqual([
+      {
+        id: "request_amount",
+        actionType: "amount_correction",
+        status: "pending",
+        reason: "Donor sent a larger check",
+        requestedByProfileId: requesterId,
+        createdAt: "2026-05-06T00:00:00.000Z",
+      },
+      {
+        id: "request_fund",
+        actionType: "fund_correction",
+        status: "pending",
+        reason: "Wrong fund",
+        requestedByProfileId: requesterId,
+        createdAt: "2026-05-07T00:00:00.000Z",
+      },
+    ]);
   });
 
   it("hydrates donor, CRM, correction request, and recurring agreement detail (D-18, AL-2681: the detail also reads the staged gift's holds, answered empty here)", async () => {
@@ -358,20 +351,25 @@ describe("contribution operations store", () => {
     const allocationId = "00000000-0000-4000-8000-000000000018";
     const linkedAllocationId = "00000000-0000-4000-8000-000000000019";
     const pledgeMissionaryId = "00000000-0000-4000-8000-000000000020";
+
+    const historyReads: SupabaseQueryState[] = [];
+    const designationReads: SupabaseQueryState[] = [];
+    const parentReads: SupabaseQueryState[] = [];
+
     const supabaseAdmin = createSupabaseStub({
       donations: (query) => {
         // Second donations query: the tenant-scoped gift-history aggregate
         // for the linked recurring agreement.
         if (query.eqFilters.has("pledge_id")) {
-          expectTenantScoped(query, tenantId);
-          expect(query.eqFilters.get("pledge_id")).toBe(pledgeId);
-          expect(query.limitCount).toBe(1);
+          historyReads.push(query);
+
           return {
             data: [{ gift_date: "2026-05-05T00:00:00.000Z" }],
             error: null,
             count: 6,
           };
         }
+
         return {
           data: {
             id: donationId,
@@ -401,6 +399,7 @@ describe("contribution operations store", () => {
       donors: (query) => {
         expectTenantScoped(query, tenantId);
         expect(query.eqFilters.get("id")).toBe(donorId);
+
         return {
           data: {
             id: donorId,
@@ -464,11 +463,10 @@ describe("contribution operations store", () => {
       donation_crm_links: (query) => {
         expectTenantScoped(query, tenantId);
         const allocationIds = query.inFilters.get("allocation_id");
+
         if (allocationIds) {
-          expect(new Set(allocationIds)).toEqual(
-            new Set([allocationId, linkedAllocationId]),
-          );
-          expect(query.eqFilters.get("scope")).toBe("designation");
+          designationReads.push(query);
+
           return {
             data: [
               {
@@ -497,7 +495,8 @@ describe("contribution operations store", () => {
         }
 
         if (query.eqFilters.get("staged_gift_id") === stagedGiftId) {
-          expect(query.eqFilters.get("scope")).toBe("parent");
+          parentReads.push(query);
+
           return {
             data: [
               {
@@ -516,6 +515,7 @@ describe("contribution operations store", () => {
         }
 
         expect(query.eqFilters.get("donation_id")).toBe(donationId);
+
         return {
           data: [
             {
@@ -535,6 +535,7 @@ describe("contribution operations store", () => {
       donor_pledges: (query) => {
         expectTenantScoped(query, tenantId);
         expect(query.eqFilters.get("id")).toBe(pledgeId);
+
         return {
           data: {
             id: pledgeId,
@@ -554,6 +555,7 @@ describe("contribution operations store", () => {
       missionaries: (query) => {
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [pledgeMissionaryId]);
+
         return {
           data: [
             {
@@ -569,6 +571,7 @@ describe("contribution operations store", () => {
         expect(query.inFilters.get("party_id")).toEqual([
           `${pledgeMissionaryId}-party`,
         ]);
+
         return {
           data: [
             {
@@ -595,6 +598,7 @@ describe("contribution operations store", () => {
       funds: (query) => {
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [donationFundId, pledgeFundId]);
+
         return {
           data: [
             {
@@ -625,6 +629,29 @@ describe("contribution operations store", () => {
       contributionId: donationId,
     });
 
+    expect(historyReads.length).toBeGreaterThan(0);
+
+    for (const query of historyReads) {
+      expectTenantScoped(query, tenantId);
+      expect(query.eqFilters.get("pledge_id")).toBe(pledgeId);
+      expect(query.limitCount).toBe(1);
+    }
+
+    expect(designationReads.length).toBeGreaterThan(0);
+
+    for (const query of designationReads) {
+      expect(new Set(query.inFilters.get("allocation_id"))).toEqual(
+        new Set([allocationId, linkedAllocationId]),
+      );
+      expect(query.eqFilters.get("scope")).toBe("designation");
+    }
+
+    expect(parentReads.length).toBeGreaterThan(0);
+
+    for (const query of parentReads) {
+      expect(query.eqFilters.get("scope")).toBe("parent");
+    }
+
     expect(detail.donor).toMatchObject({
       id: donorId,
       name: "Jordan Donor",
@@ -638,14 +665,7 @@ describe("contribution operations store", () => {
         status: "pending",
         reason: "Needs review",
         requestedByProfileId: "profile_requester",
-        // Not a profile UUID, so there is no name to look up.
-        requestedByName: null,
         createdAt: "2026-05-06T00:00:00.000Z",
-        receiptDeliveryProposal: null,
-        receiptAffectedFields: [],
-        // The stored payload is empty, so the change cannot be described
-        // and the approver is not offered approval.
-        proposedChange: null,
       },
     ]);
     expect(detail.payment.stripe).toMatchObject({
@@ -702,6 +722,7 @@ describe("contribution operations store", () => {
     const originalMissionaryId = "00000000-0000-4000-8000-000000000023";
     const effectiveMissionaryId = "00000000-0000-4000-8000-000000000024";
     const queriedMissionaryIds: unknown[][] = [];
+
     const supabaseAdmin = createSupabaseStub({
       donations: {
         data: {
@@ -739,6 +760,7 @@ describe("contribution operations store", () => {
         queriedMissionaryIds.push(query.inFilters.get("id") ?? []);
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [effectiveMissionaryId]);
+
         return {
           data: [
             {
@@ -754,6 +776,7 @@ describe("contribution operations store", () => {
         expect(query.inFilters.get("party_id")).toEqual([
           `${effectiveMissionaryId}-party`,
         ]);
+
         return {
           data: [
             {
@@ -789,43 +812,37 @@ describe("contribution operations store", () => {
     expect(queriedMissionaryIds).toEqual([[effectiveMissionaryId]]);
     expect(detail.original.missionaryId).toBe(originalMissionaryId);
     expect(detail.effective.missionaryId).toBe(effectiveMissionaryId);
-    expect(detail.designations.lines[0]!.missionaryId).toBe(
-      effectiveMissionaryId,
-    );
+    const line1 = detail.designations.lines[0];
+    assert.isDefined(line1);
+    expect(line1.missionaryId).toBe(effectiveMissionaryId);
     expect(detail.shared.designationSummary.missionaryName).toBe(
       "Correct Worker",
     );
   });
 });
 
-function createCorrectionInsertStub(): {
-  client: AdminSupabaseClient;
-  inserts: Array<Record<string, unknown>>;
-} {
-  const inserts: Array<Record<string, unknown>> = [];
-  const client = {
-    from(table: string) {
-      if (table !== "contribution_corrections") {
-        throw new Error(`Unexpected Supabase table query: ${table}`);
-      }
-      return {
-        insert(payload: Record<string, unknown>) {
-          inserts.push(payload);
-          return {
-            select() {
-              return {
-                single: () =>
-                  Promise.resolve({
-                    data: { id: "correction-1" },
-                    error: null,
-                  }),
-              };
-            },
-          };
-        },
-      };
-    },
-  } as unknown as AdminSupabaseClient;
+function createCorrectionInsertStub() {
+  const payload = z.object({
+    status: z.string(),
+    applied_at: z.string().nullable(),
+  });
+
+  const inserts: z.infer<typeof payload>[] = [];
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (
+      pathname !== "/rest/v1/contribution_corrections" ||
+      init?.method !== "POST"
+    ) {
+      throw new Error(`Unexpected correction request: ${pathname}`);
+    }
+
+    inserts.push(await parsePostgrestJsonBody(init, payload));
+
+    return Response.json({ id: "correction-1" });
+  });
 
   return { client, inserts };
 }
@@ -844,6 +861,152 @@ function correctionRecordInput(
   };
 }
 
+describe("the detail's history on the caller's session", () => {
+  it("merges the gift's staff commands from audit_logs with the operation audit events, newest first", async () => {
+    const tenantId = "00000000-0000-4000-8000-000000000001";
+    const donationId = "00000000-0000-4000-8000-000000000002";
+    const stagedGiftId = "00000000-0000-4000-8000-000000000003";
+    const postedGiftId = "00000000-0000-4000-8000-000000000004";
+    const auditReads: SupabaseQueryState[] = [];
+
+    const sessionClient = createSupabaseStub({
+      donations: {
+        data: {
+          id: donationId,
+          tenant_id: tenantId,
+          amount: 5000,
+          currency: "usd",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: false,
+          refund_amount: 0,
+          created_at: "2026-05-01T00:00:00.000Z",
+          updated_at: "2026-05-01T00:00:00.000Z",
+        },
+        error: null,
+      },
+      contribution_adjustments: emptyRows,
+      ...baseContributionTables(),
+      staged_gifts: {
+        data: {
+          id: stagedGiftId,
+          donation_id: donationId,
+          status: "posted",
+          updated_at: "2026-05-04T00:00:00.000Z",
+        },
+        error: null,
+      },
+      posted_gifts: { data: { id: postedGiftId }, error: null },
+      staged_gift_allocations: emptyRows,
+      contribution_operation_audit_events: {
+        data: [
+          {
+            id: "operation-1",
+            operation: "resend_receipt",
+            source_surface: "contribution_hub",
+            reason: null,
+            created_at: "2026-05-02T00:00:00.000Z",
+          },
+        ],
+        error: null,
+      },
+      audit_logs: (query) => {
+        auditReads.push(query);
+
+        return {
+          data: [
+            {
+              id: "log-relink",
+              action: "staged_gift_donor_relinked",
+              details: { source_surface: "donor_crm_record" },
+              created_at: "2026-05-03T00:00:00.000Z",
+            },
+            {
+              id: "log-posted",
+              action: "staged_gift_posted",
+              details: { staged_gift_id: stagedGiftId },
+              created_at: "2026-05-05T00:00:00.000Z",
+            },
+            {
+              id: "log-resend",
+              action: "receipt_resend_requested",
+              details: { source_surface: "contribution_hub" },
+              created_at: "2026-05-06T00:00:00.000Z",
+            },
+          ],
+          error: null,
+        };
+      },
+    });
+
+    const detail = await loadContributionDetailFromSupabase({
+      sessionClient,
+      tenantId,
+      contributionId: donationId,
+      withHolds: false,
+    });
+
+    expect(auditReads).toHaveLength(1);
+    const auditRead = auditReads[0];
+    assert.isDefined(auditRead);
+    expect(auditRead.eqFilters.get("tenant_id")).toBe(tenantId);
+    const auditRead1 = auditReads[0];
+    assert.isDefined(auditRead1);
+    expect(new Set(auditRead1.inFilters.get("resource_id"))).toEqual(
+      new Set([stagedGiftId, postedGiftId]),
+    );
+    const auditRead2 = auditReads[0];
+    assert.isDefined(auditRead2);
+    expect(new Set(auditRead2.inFilters.get("action"))).toEqual(
+      new Set([
+        "staged_gift_posted",
+        "staged_gift_donor_relinked",
+        "receipt_resend_requested",
+      ]),
+    );
+    expect(
+      detail.auditEvents.map(({ id, actionType, sourceSurface }) => [
+        id,
+        actionType,
+        sourceSurface,
+      ]),
+    ).toEqual([
+      ["log-resend", "resend_receipt", "contribution_hub"],
+      ["log-posted", "approve_staged_gift", "api"],
+      ["log-relink", "donor_relink", "donor_crm_record"],
+      ["operation-1", "resend_receipt", "contribution_hub"],
+    ]);
+  });
+
+  it("an admin read of the detail does not read audit_logs", async () => {
+    const supabaseAdmin = createSupabaseStub({
+      donations: {
+        data: {
+          id: "00000000-0000-4000-8000-000000000002",
+          tenant_id: "00000000-0000-4000-8000-000000000001",
+          amount: 5000,
+          currency: "usd",
+          status: "completed",
+          created_at: "2026-05-01T00:00:00.000Z",
+          updated_at: "2026-05-01T00:00:00.000Z",
+        },
+        error: null,
+      },
+      contribution_adjustments: emptyRows,
+      ...baseContributionTables(),
+    });
+
+    await expect(
+      loadContributionDetailFromSupabase({
+        supabaseAdmin,
+        tenantId: "00000000-0000-4000-8000-000000000001",
+        contributionId: "00000000-0000-4000-8000-000000000002",
+      }),
+    ).resolves.toMatchObject({ auditEvents: [] });
+  });
+});
+
 describe("createContributionCorrectionRecord", () => {
   it("stamps applied_at for applied corrections (including the default status)", async () => {
     const explicit = createCorrectionInsertStub();
@@ -858,14 +1021,15 @@ describe("createContributionCorrectionRecord", () => {
       correction: correctionRecordInput(),
     });
 
-    expect(explicit.inserts[0]).toMatchObject({
-      status: "applied",
-      applied_at: expect.any(String),
-    });
-    expect(defaulted.inserts[0]).toMatchObject({
-      status: "applied",
-      applied_at: expect.any(String),
-    });
+    const explicitInsert = explicit.inserts[0];
+    assert.isDefined(explicitInsert);
+    expect(explicitInsert).toMatchObject({ status: "applied" });
+    expect(explicitInsert.applied_at).toBeTypeOf("string");
+
+    const defaultedInsert = defaulted.inserts[0];
+    assert.isDefined(defaultedInsert);
+    expect(defaultedInsert).toMatchObject({ status: "applied" });
+    expect(defaultedInsert.applied_at).toBeTypeOf("string");
   });
 
   it.each(["pending", "failed"] as const)(

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   MISSIONARY_SETTINGS_HEADER_VT_NAME,
@@ -9,6 +9,11 @@ import {
 } from "../../../../packages/lib/view-transitions/names";
 
 describe("view-transitions/names", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
   it("builds stable worker transition names from ids", () => {
     expect(workerHeroImageTransitionName("w-1")).toBe("worker-hero:w-1");
     expect(workerTitleTransitionName("w-1")).toBe("worker-title:w-1");
@@ -25,5 +30,16 @@ describe("view-transitions/names", () => {
     expect(MISSIONARY_SETTINGS_HEADER_VT_NAME).toBe(
       "missionary-settings-header",
     );
+  });
+
+  it("treats string false as disabled when SKIP_ENV_VALIDATION bypasses env coercion", async () => {
+    vi.resetModules();
+    vi.stubEnv("SKIP_ENV_VALIDATION", "1");
+    vi.stubEnv("NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED", "false");
+
+    const { isViewTransitionsFeatureEnabled } =
+      await import("../../../../packages/lib/view-transitions/flags");
+
+    expect(isViewTransitionsFeatureEnabled()).toBe(false);
   });
 });

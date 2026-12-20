@@ -4,18 +4,23 @@ import {
   EVE_ENGINEERING_FINDING_SEVERITIES,
   EVE_ENGINEERING_FINDING_STATUSES,
   EVE_ENGINEERING_MONITOR_TYPES,
-  type EveEngineeringFinding,
-  type EveEngineeringMonitorAdminView,
-  type EveEngineeringMonitorConfig,
+} from "./types";
+import type {
+  EveEngineeringFinding,
+  EveEngineeringMonitorAdminView,
+  EveEngineeringMonitorConfig,
 } from "./types";
 import { commandClient } from "../../posts/command-client";
+import { isFalsyJson, isPlainObject } from "../value-guards";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 
 const configRowSchema = z.object({
   id: z.string(),
-  tenant_id: z.string().uuid(),
+  tenant_id: z.uuid(),
   monitor_type: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
   enabled: z.boolean(),
   paused: z.boolean(),
@@ -41,14 +46,14 @@ const configRowSchema = z.object({
   policy_version: z.number().int().positive(),
   checkpoint: z.string().nullable(),
   next_run_at: z.string(),
-  lease_token: z.string().uuid().nullable().optional(),
+  lease_token: z.uuid().nullable().optional(),
 });
 
 const findingRowSchema = z.object({
-  id: z.string().uuid(),
-  tenant_id: z.string().uuid(),
+  id: z.uuid(),
+  tenant_id: z.uuid(),
   monitor_id: z.string(),
-  run_id: z.string().uuid(),
+  run_id: z.uuid(),
   signal_type: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
   target_id: z.string(),
   target_revision: z.string(),
@@ -58,13 +63,16 @@ const findingRowSchema = z.object({
   status: z.enum(EVE_ENGINEERING_FINDING_STATUSES),
   dedupe_key: z.string(),
   policy_version: z.number().int().positive(),
-  safe_evidence: z.record(z.string(), z.unknown()),
+  safe_evidence: z.record(z.string(), z.json()),
   decision_summary: z.string(),
   observation_count: z.number().int().positive(),
 });
 
-function toConfig(row: unknown): EveEngineeringMonitorConfig {
-  const value = configRowSchema.parse(row);
+type ConfigRow = z.output<typeof configRowSchema>;
+
+type FindingRow = z.output<typeof findingRowSchema>;
+
+function toConfig(value: ConfigRow): EveEngineeringMonitorConfig {
   return {
     id: value.id,
     tenantId: value.tenant_id,
@@ -88,8 +96,7 @@ function toConfig(row: unknown): EveEngineeringMonitorConfig {
   };
 }
 
-function toFinding(row: unknown): EveEngineeringFinding {
-  const value = findingRowSchema.parse(row);
+function toFinding(value: FindingRow): EveEngineeringFinding {
   return {
     id: value.id,
     tenantId: value.tenant_id,
@@ -143,7 +150,10 @@ export async function ensureEveEngineeringMonitorConfigs(input: {
       onConflict: "tenant_id,id",
       ignoreDuplicates: true,
     });
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function claimDueEveEngineeringMonitors(input: {
@@ -162,7 +172,11 @@ export async function claimDueEveEngineeringMonitors(input: {
       p_lease_seconds: input.leaseSeconds,
     },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return z
     .array(configRowSchema)
     .parse(data ?? [])
@@ -179,18 +193,22 @@ export async function releaseEveEngineeringMonitorLease(input: {
   if (!input.config.leaseToken) {
     throw new Error("Engineering monitor lease token is missing.");
   }
+
   const { error } = await input.supabaseAdmin.rpc(
     "release_eve_engineering_monitor_lease",
-    {
+    rpcArgs("release_eve_engineering_monitor_lease", {
       p_tenant_id: input.config.tenantId,
       p_monitor_id: input.config.id,
       p_lease_token: input.config.leaseToken,
       p_next_run_at: input.nextRunAt,
       p_checkpoint: input.checkpoint ?? null,
       p_error_summary: input.errorSummary ?? null,
-    },
+    }),
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function createEveEngineeringMonitorRun(input: {
@@ -212,7 +230,10 @@ export async function createEveEngineeringMonitorRun(input: {
       finding_count: 0,
       started_at: input.startedAt,
     });
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function finishEveEngineeringMonitorRun(input: {
@@ -234,7 +255,10 @@ export async function finishEveEngineeringMonitorRun(input: {
     })
     .eq("tenant_id", input.tenantId)
     .eq("id", input.runId);
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function loadEveEngineeringFindingByDedupe(input: {
@@ -248,8 +272,12 @@ export async function loadEveEngineeringFindingByDedupe(input: {
     .eq("tenant_id", input.tenantId)
     .eq("dedupe_key", input.dedupeKey)
     .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data ? toFinding(data) : undefined;
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data ? toFinding(findingRowSchema.parse(data)) : undefined;
 }
 
 export async function upsertEveEngineeringFinding(input: {
@@ -257,6 +285,7 @@ export async function upsertEveEngineeringFinding(input: {
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveEngineeringFinding> {
   const value = input.finding;
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "upsert_eve_engineering_finding",
     {
@@ -272,37 +301,43 @@ export async function upsertEveEngineeringFinding(input: {
       p_status: value.status,
       p_dedupe_key: value.dedupeKey,
       p_policy_version: value.policyVersion,
-      p_safe_evidence: value.safeEvidence,
+      p_safe_evidence: toJsonObject(value.safeEvidence),
       p_decision_summary: value.decisionSummary,
     },
   );
-  if (error || !data)
+
+  if (error || !isPlainObject(data)) {
     throw new Error(error?.message ?? "Finding was not saved.");
-  return toFinding(data);
+  }
+
+  return toFinding(findingRowSchema.parse(data));
 }
 
 export async function recordEveEngineeringFindingDownstreamOutcome(input: {
   findingId: string;
-  outcome: Record<string, unknown>;
+  outcome: JsonObject;
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
 }): Promise<void> {
   const { error } = await input.supabaseAdmin
     .from("eve_engineering_findings")
     .update({
-      downstream_outcome: input.outcome,
+      downstream_outcome: toJsonObject(input.outcome),
       updated_at: new Date().toISOString(),
     })
     .eq("tenant_id", input.tenantId)
     .eq("id", input.findingId);
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function listDueEveEngineeringMonitorsForWorker(input: {
   limit: number;
   now: string;
   supabaseAdmin: AdminSupabaseClient;
-}): Promise<Array<{ id: string; tenantId: string }>> {
+}): Promise<{ id: string; tenantId: string }[]> {
   const { data, error } = await commandClient(input.supabaseAdmin).rpc(
     "list_due_eve_engineering_monitors",
     {
@@ -310,9 +345,13 @@ export async function listDueEveEngineeringMonitorsForWorker(input: {
       p_limit: input.limit,
     },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return z
-    .array(z.object({ id: z.string(), tenant_id: z.string().uuid() }))
+    .array(z.object({ id: z.string(), tenant_id: z.uuid() }))
     .parse(data ?? [])
     .map((row) => ({ id: row.id, tenantId: row.tenant_id }));
 }
@@ -333,9 +372,16 @@ export async function claimEveEngineeringMonitorForWorker(input: {
       p_lease_seconds: input.leaseSeconds,
     },
   );
-  if (error) throw new Error(error.message);
-  if (!data) return null;
-  return toConfig(data);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (isFalsyJson(data)) {
+    return null;
+  }
+
+  return toConfig(configRowSchema.parse(data));
 }
 
 export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
@@ -348,18 +394,22 @@ export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
   if (!input.config.leaseToken) {
     throw new Error("Engineering monitor lease token is missing.");
   }
+
   const { error } = await commandClient(input.supabaseAdmin).rpc(
     "release_eve_engineering_monitor_lease_for_worker",
-    {
+    rpcArgs("release_eve_engineering_monitor_lease_for_worker", {
       p_expected_tenant_id: input.config.tenantId,
       p_monitor_id: input.config.id,
       p_lease_token: input.config.leaseToken,
       p_next_run_at: input.nextRunAt,
       p_checkpoint: input.checkpoint ?? null,
       p_error_summary: input.errorSummary ?? null,
-    },
+    }),
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function startEveEngineeringMonitorRunForWorker(input: {
@@ -380,7 +430,10 @@ export async function startEveEngineeringMonitorRunForWorker(input: {
       p_started_at: input.startedAt,
     },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function finishEveEngineeringMonitorRunForWorker(input: {
@@ -393,30 +446,36 @@ export async function finishEveEngineeringMonitorRunForWorker(input: {
 }): Promise<void> {
   const { error } = await commandClient(input.supabaseAdmin).rpc(
     "finish_eve_engineering_monitor_run_for_worker",
-    {
+    rpcArgs("finish_eve_engineering_monitor_run_for_worker", {
       p_run_id: input.runId,
       p_status: input.status,
       p_finding_count: input.findingCount,
       p_completed_at: input.completedAt,
       p_reason: input.reason ?? null,
-    },
+    }),
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(input: {
   findingId: string;
-  outcome: Record<string, unknown>;
+  outcome: JsonObject;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<void> {
   const { error } = await commandClient(input.supabaseAdmin).rpc(
     "record_eve_engineering_finding_outcome_for_worker",
     {
       p_finding_id: input.findingId,
-      p_outcome: input.outcome,
+      p_outcome: toJsonObject(input.outcome),
     },
   );
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function loadEveEngineeringMonitorAdminView(input: {
@@ -425,9 +484,11 @@ export async function loadEveEngineeringMonitorAdminView(input: {
   tenantId: string;
 }): Promise<EveEngineeringMonitorAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve engineering monitor store client is unavailable.");
   }
+
   const [configs, findings, runs] = await Promise.all([
     client
       .from("eve_engineering_monitor_configs")
@@ -449,15 +510,24 @@ export async function loadEveEngineeringMonitorAdminView(input: {
       .order("started_at", { ascending: false })
       .limit(50),
   ]);
+
   const error = configs.error ?? findings.error ?? runs.error;
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return {
-    configs: (configs.data ?? []).map(toConfig),
-    findings: (findings.data ?? []).map(toFinding),
+    configs: (configs.data ?? []).map((row) =>
+      toConfig(configRowSchema.parse(row)),
+    ),
+    findings: (findings.data ?? []).map((row) =>
+      toFinding(findingRowSchema.parse(row)),
+    ),
     recentRuns: z
       .array(
         z.object({
-          id: z.string().uuid(),
+          id: z.uuid(),
           monitor_id: z.string(),
           status: z.enum([
             "blocked",

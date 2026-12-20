@@ -17,25 +17,86 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import {
+  factoryPath,
+  factoryStorage,
+  loadFactoryHost,
+  storageDirectories,
+  storagePolicy,
+} from "./archon-admission-fixture";
+
+import { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
 import * as gitModule from "../../../scripts/archon-factory/pack/.shared/git.mjs";
-import * as publicationModule from "../../../scripts/archon-factory/pack/.shared/publication.mjs";
 import * as roundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
 import { prepareRoleView } from "../../../scripts/archon-factory/pack/.shared/views.mjs";
 import { PRE_PUSH_PROFILE_ENV } from "../../../scripts/git/pre-push.mjs";
 import { completionLines } from "../../../scripts/verify/ci-preflight.mjs";
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: async () => ({ ok: true, code: "STORAGE_READY" }),
-  }),
-);
+type Published = {
+  ok?: boolean;
+  blocked?: { code: string; detail?: string; recovery?: string };
+  repair?: {
+    acceptance: string[];
+    implementation: string[];
+    source: string;
+  } | null;
+  fingerprint?: string;
+};
 
-const { createGit, ensureIssueRepo } = gitModule as Record<string, any>;
+const execution = z.looseObject({
+  command: z.array(z.string()).nonempty(),
+  network: z.enum(["none", "bridge"]),
+  env: z.looseObject({ BUN_INSTALL_CACHE_DIR: z.string() }),
+  mounts: z.array(
+    z.looseObject({
+      source: z.string(),
+      target: z.string(),
+      readOnly: z.boolean(),
+    }),
+  ),
+});
+
+const trustedClone = z.object({ repoConfig: z.string() });
+
+type ViewContext = {
+  v: number;
+  runId: string;
+  nodes: Record<
+    string,
+    { role: string; read: string[]; check: { workspaceDirectory: string } }
+  >;
+};
+
+type LedgerEntry = {
+  blocked?: { code: string };
+  cleanup?: boolean | { receipt: CheckReceipt };
+  hooks?: ReturnType<typeof publicationModule.hookEvidence>;
+  crashed?: { signal: string; stage: string | null; exitCode: number };
+  error?: string;
+};
+
+type CheckReceipt = {
+  status: string;
+  cleanupConfirmed: boolean;
+  reusable: boolean;
+  labels: Record<string, string>;
+};
+
+const storage = factoryStorage();
+
+await loadFactoryHost(storage);
+
+const publicationModule =
+  await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
+
+const { createGit, ensureIssueRepo } = gitModule;
+
 const { ensureInstall, nodeModulesMounts, runInIssueRepo, sha256 } =
-  roundModule as Record<string, any>;
+  roundModule;
+
 const {
   FULL_PREFLIGHT_ENV,
   crashedTool,
@@ -43,21 +104,26 @@ const {
   hookedGit,
   publishCandidate,
   restoreHookShims,
-} = publicationModule as Record<string, any>;
+} = publicationModule;
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
+
 const RUN = "run-0123456789abcdef";
 const IMAGE = `sha256:${"c".repeat(64)}`;
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
+
+  storage.assertClean();
 });
 
 const plain = (cwd: string, ...args: string[]) =>
@@ -66,7 +132,7 @@ const plain = (cwd: string, ...args: string[]) =>
     ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
     {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         GIT_AUTHOR_NAME: "Fixture",
@@ -78,10 +144,12 @@ const plain = (cwd: string, ...args: string[]) =>
   ).trim();
 
 async function issueRound() {
-  const root = realpathSync(
+  const directory = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-round-")),
-  ).replace(/\\/g, "/");
-  roots.push(root);
+  );
+
+  roots.push(directory);
+  const root = factoryPath(directory);
   const upstream = `${root}/upstream`;
   mkdirSync(`${upstream}/.husky`, { recursive: true });
   plain(upstream, "init", "--quiet", "--initial-branch", "develop");
@@ -93,6 +161,7 @@ async function issueRound() {
   );
   plain(upstream, "add", ".");
   plain(upstream, "commit", "--quiet", "-m", "base");
+
   const paths = {
     root,
     mirror: `${root}/mirror.git`,
@@ -100,6 +169,7 @@ async function issueRound() {
     cache: `${root}/cache`,
     runs: `${root}/runs`,
   };
+
   plain(root, "init", "--quiet", "--bare", paths.mirror);
   plain(
     root,
@@ -110,7 +180,13 @@ async function issueRound() {
     upstream,
     "+refs/heads/*:refs/remotes/origin/*",
   );
-  const git = createGit({ executable: gitExecutable, issues: paths.issues });
+
+  const git = createGit({
+    executable: gitExecutable,
+    issues: paths.issues,
+    author: undefined,
+  });
+
   const where = await ensureIssueRepo({ git, paths, issue: 7 });
   plain(
     where.repo,
@@ -120,17 +196,33 @@ async function issueRound() {
     "factory/7-x",
     "origin/develop",
   );
-  const ledger: Record<string, unknown> = {};
+  const ledger: Record<string, LedgerEntry> = {};
+  const artifacts = `${root}/artifacts/${RUN}`;
+  const home = `${root}/native`;
+
+  const targets = storageDirectories(root, RUN, home, artifacts);
+  storage.provision([
+    ...targets,
+    `${artifacts}/round`,
+    `${paths.issues}/7`,
+    `${paths.issues}/7/repo`,
+    `${paths.issues}/7/outbox.git`,
+  ]);
+
   return {
     root,
     round: {
       runId: RUN,
+      artifacts,
       issue: 7,
       assignment: "A-7",
       where,
       paths,
       git,
       config: {
+        root,
+        archon: { home },
+        storage: storagePolicy(),
         executor: { docker: "/usr/bin/docker", image: IMAGE },
         git: {
           executable: gitExecutable,
@@ -144,7 +236,7 @@ async function issueRound() {
         github: { executable: "/usr/bin/gh", configDir: "/nonexistent" },
       },
       ledger: {
-        write: (node: string, value: unknown) => (ledger[node] = value),
+        write: (node: string, value: LedgerEntry) => (ledger[node] = value),
         read: (node: string) => ledger[node] ?? null,
       },
     },
@@ -152,8 +244,11 @@ async function issueRound() {
   };
 }
 
-const passed = (stdout = "", overrides: Record<string, unknown> = {}) =>
-  vi.fn(async () => ({
+const passed = (
+  stdout = "",
+  overrides: { status?: string; exitCode?: number } = {},
+) =>
+  vi.fn(async (_input: unknown) => ({
     status: "passed",
     exitCode: 0,
     containerId: "d".repeat(64),
@@ -164,9 +259,32 @@ const passed = (stdout = "", overrides: Record<string, unknown> = {}) =>
     ...overrides,
   }));
 
+function firstExecution(execute: ReturnType<typeof passed>) {
+  const call = execute.mock.calls[0];
+  assert.isDefined(call);
+
+  return execution.parse(call[0]);
+}
+
 type RoundFixture = Awaited<ReturnType<typeof issueRound>>["round"];
+
+async function cleanupFailure(pending: Promise<unknown>) {
+  try {
+    await pending;
+  } catch (error) {
+    if (error instanceof CheckCleanupError) {
+      return error;
+    }
+
+    throw new Error("Expected a CheckCleanupError", { cause: error });
+  }
+
+  throw new Error("Expected the step to fail its cleanup");
+}
+
 const lockDigest = (round: RoundFixture) =>
-  sha256(readFileSync(`${round.where.repo}/bun.lock`, "utf8"));
+  sha256(readFileSync(`${round.where.repo}/bun.lock`, "utf-8"));
+
 // A completed seed: its directory plus the marker only trusted code writes.
 function seedFor(round: RoundFixture) {
   const seed = `${round.paths.cache}/bun-seed/${lockDigest(round)}`;
@@ -175,18 +293,21 @@ function seedFor(round: RoundFixture) {
     `${seed}.json`,
     JSON.stringify({ v: 1, lockDigest: lockDigest(round) }),
   );
+
   return seed;
 }
 
 describe("runInIssueRepo", () => {
   it("acquires shared capacity before trusted candidate code and records uncertain cleanup", async () => {
     const { round, ledger } = await issueRound();
-    let original: any;
-    const execute = vi.fn(async (input: any) => {
-      const owner = JSON.parse(
-        readFileSync(`${round.paths.root}/locks/check-slot-0/owner`, "utf8"),
+    let original: CheckReceipt | undefined;
+
+    const execute = vi.fn(async (input: { attempt: string }) => {
+      const owner: unknown = JSON.parse(
+        readFileSync(`${round.paths.root}/locks/check-slot-0/owner`, "utf-8"),
       );
-      expect(owner.attempt).toBe(input.attempt);
+
+      expect(owner).toHaveProperty("attempt", input.attempt);
       original = {
         status: "passed",
         cleanupConfirmed: false,
@@ -198,13 +319,18 @@ describe("runInIssueRepo", () => {
           "core.archon.issue": "7",
         },
       };
+
       return original;
     });
-    const error = await runInIssueRepo(
-      round,
-      { command: ["true"], timeoutMs: 1000 },
-      { execute },
-    ).catch((error: any) => error);
+
+    const error = await cleanupFailure(
+      runInIssueRepo(
+        round,
+        { command: ["true"], timeoutMs: 1000 },
+        { execute },
+      ),
+    );
+
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);
     expect(ledger["executor-cleanup"]).toMatchObject({
@@ -225,7 +351,7 @@ describe("runInIssueRepo", () => {
       { command: ["git", "commit"], cache: true, timeoutMs: 1000 },
       { execute },
     );
-    const input = execute.mock.calls[0][0];
+    const input = firstExecution(execute);
     expect(input.mounts).toContainEqual({
       source: seed,
       target: "/bun-cache",
@@ -252,11 +378,9 @@ describe("runInIssueRepo", () => {
       { command: ["git", "commit"], cache: true, timeoutMs: 1000 },
       { execute },
     );
-    const input = execute.mock.calls[0][0];
+    const input = firstExecution(execute);
     expect(
-      input.mounts.find(
-        (mount: { target: string }) => mount.target === "/bun-cache",
-      ),
+      input.mounts.find((mount) => mount.target === "/bun-cache"),
     ).toBeUndefined();
     expect(input.env.BUN_INSTALL_CACHE_DIR).toBe("/tmp/bun-install-cache");
     expect(input.command).toEqual(["git", "commit"]);
@@ -274,7 +398,7 @@ describe("runInIssueRepo", () => {
       },
       { execute },
     );
-    const input = execute.mock.calls[0][0];
+    const input = firstExecution(execute);
     expect(input.mounts).toContainEqual({
       source: `${round.paths.cache}/bun-seed/${lockDigest(round)}`,
       target: "/bun-cache",
@@ -313,19 +437,23 @@ describe("runInIssueRepo", () => {
       { command: ["true"], timeoutMs: 1000 },
       { execute },
     );
-    expect(execute.mock.calls[0][0]).toMatchObject({ runId: RUN, issue: 7 });
+    expect(firstExecution(execute)).toMatchObject({ runId: RUN, issue: 7 });
   });
 
   it("restores the clone's trusted Git metadata before the container starts", async () => {
     const { round } = await issueRound();
     const config = `${round.where.repo}/.git/config`;
-    const trusted = JSON.parse(
-      readFileSync(round.where.trust, "utf8"),
-    ).repoConfig;
+
+    const { repoConfig: trusted } = trustedClone.parse(
+      JSON.parse(readFileSync(round.where.trust, "utf-8")),
+    );
+
     appendFileSync(config, '[merge "evil"]\n\tdriver = touch pwned\n');
     let seen = "";
+
     const execute = vi.fn(async () => {
-      seen = readFileSync(config, "utf8");
+      seen = readFileSync(config, "utf-8");
+
       return {
         status: "passed",
         exitCode: 0,
@@ -335,6 +463,7 @@ describe("runInIssueRepo", () => {
         stderr: "",
       };
     });
+
     await runInIssueRepo(
       round,
       { command: ["git", "merge"], timeoutMs: 1000 },
@@ -347,25 +476,30 @@ describe("runInIssueRepo", () => {
 describe("prepareRoleView", () => {
   it("restores the clone's trusted Git metadata before reading the candidate on the host", async () => {
     const { root, round } = await issueRound();
+
     const head = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
-    const trusted = JSON.parse(
-      readFileSync(round.where.trust, "utf8"),
-    ).repoConfig;
+
+    const { repoConfig: trusted } = trustedClone.parse(
+      JSON.parse(readFileSync(round.where.trust, "utf-8")),
+    );
+
     appendFileSync(
       `${round.where.repo}/.git/config`,
       "[core]\n\tfsmonitor = touch pwned\n",
     );
     mkdirSync(`${root}/views`, { recursive: true });
-    let context = { v: 1, runId: RUN, nodes: {} as Record<string, unknown> };
+    let context: ViewContext = { v: 1, runId: RUN, nodes: {} };
+
     const viewRound = {
       ...round,
       paths: { ...round.paths, views: `${root}/views` },
       materials: (role: string) => {
         const dir = `${root}/materials/${role}`;
         mkdirSync(dir, { recursive: true });
+
         return dir;
       },
       context: {
@@ -381,7 +515,7 @@ describe("prepareRoleView", () => {
       base: head,
     });
 
-    expect(readFileSync(`${round.where.repo}/.git/config`, "utf8")).toBe(
+    expect(readFileSync(`${round.where.repo}/.git/config`, "utf-8")).toBe(
       trusted,
     );
   });
@@ -393,12 +527,14 @@ describe("prepareRoleView", () => {
 describe("prepareRoleView change evidence", () => {
   it("gives a read-only role the changed paths and the diff, computed from Git by the factory", async () => {
     const { root, round } = await issueRound();
+
     const base = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
+
     mkdirSync(`${round.where.repo}/docs`, { recursive: true });
-    writeFileSync(`${round.where.repo}/docs/guide.md`, "changed line" + "\n");
+    writeFileSync(`${round.where.repo}/docs/guide.md`, "changed line\n");
     plain(round.where.repo, "add", "docs/guide.md");
     plain(
       round.where.repo,
@@ -413,18 +549,22 @@ describe("prepareRoleView change evidence", () => {
       "-m",
       "candidate",
     );
+
     const candidate = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
+
     mkdirSync(`${root}/views`, { recursive: true });
-    let context = { v: 1, runId: RUN, nodes: {} as Record<string, unknown> };
+    let context: ViewContext = { v: 1, runId: RUN, nodes: {} };
+
     const viewRound = {
       ...round,
       paths: { ...round.paths, views: `${root}/views` },
       materials: (role: string) => {
         const dir = `${root}/materials/${role}`;
         mkdirSync(dir, { recursive: true });
+
         return dir;
       },
       context: {
@@ -443,16 +583,16 @@ describe("prepareRoleView change evidence", () => {
 
     expect(prepared.changed).toEqual(["docs/guide.md"]);
     const materials = `${root}/materials/ezra-final`;
-    expect(readFileSync(`${materials}/changed-files.txt`, "utf8")).toBe(
-      "docs/guide.md" + "\n",
+    expect(readFileSync(`${materials}/changed-files.txt`, "utf-8")).toBe(
+      "docs/guide.md\n",
     );
-    const diff = readFileSync(`${materials}/candidate.diff`, "utf8");
+    const diff = readFileSync(`${materials}/candidate.diff`, "utf-8");
     expect(diff).toContain("docs/guide.md");
     expect(diff).toContain("+changed line");
     // The view itself still carries no Git metadata.
     expect(existsSync(`${prepared.view}/.git`)).toBe(false);
-    expect(readFileSync(`${prepared.view}/docs/guide.md`, "utf8")).toBe(
-      "changed line" + "\n",
+    expect(readFileSync(`${prepared.view}/docs/guide.md`, "utf-8")).toBe(
+      "changed line\n",
     );
   });
 });
@@ -460,13 +600,14 @@ describe("prepareRoleView change evidence", () => {
 describe("ensureInstall", () => {
   it.each([
     { cleanupConfirmed: false, reusable: false },
-    { cleanupConfirmed: true, reusable: true, reusable: false },
+    { cleanupConfirmed: true, reusable: false },
     { cleanupConfirmed: false, reusable: true },
     { cleanupConfirmed: true },
   ])(
     "rejects passed installs without positive cleanup and reuse evidence: %j",
     async (flags) => {
       const { round } = await issueRound();
+
       const receipt = {
         status: "passed",
         exitCode: 0,
@@ -480,10 +621,14 @@ describe("ensureInstall", () => {
         stdout: "complete stdout",
         stderr: "complete stderr",
       };
-      const error = await ensureInstall(round, {
-        clean: true,
-        execute: vi.fn(async () => receipt),
-      }).catch((value: unknown) => value);
+
+      const error = await cleanupFailure(
+        ensureInstall(round, {
+          clean: true,
+          execute: vi.fn(async () => receipt),
+        }),
+      );
+
       expect(error.name).toBe("CheckCleanupError");
       expect(error.receipt).toBe(receipt);
       expect(existsSync(`${round.where.root}/install.json`)).toBe(false);
@@ -493,12 +638,15 @@ describe("ensureInstall", () => {
   it("seeds the lockfile's cache without lifecycle scripts, then installs from a private view of it", async () => {
     const { round } = await issueRound();
     const repo = round.where.repo;
+
     for (const dir of [
       "node_modules/vitest",
       "apps/admin/node_modules/x",
       "tests/a,b/c/d/node_modules/y",
-    ])
+    ]) {
       mkdirSync(`${repo}/${dir}`, { recursive: true });
+    }
+
     writeFileSync(
       `${repo}/node_modules/vitest/vitest.mjs`,
       "process.exit(0)\n",
@@ -508,7 +656,8 @@ describe("ensureInstall", () => {
       JSON.stringify({ lockDigest: "x" }),
     );
     const present: string[][] = [];
-    const execute = vi.fn(async () => {
+
+    const execute = vi.fn(async (_input: unknown) => {
       present.push(
         [
           "node_modules",
@@ -518,6 +667,7 @@ describe("ensureInstall", () => {
       );
       // Each install leaves a tree behind, as the real one does.
       mkdirSync(`${repo}/node_modules/left-by-install`, { recursive: true });
+
       return {
         status: "passed",
         exitCode: 0,
@@ -532,14 +682,20 @@ describe("ensureInstall", () => {
     const result = await ensureInstall(round, { clean: true, execute });
 
     const seed = `${round.paths.cache}/bun-seed/${lockDigest(round)}`;
-    const [seeding, install] = execute.mock.calls.map(([input]) => ({
-      command: input.command,
-      network: input.network,
-      cache: input.mounts.find(
-        (mount: { target: string }) => mount.target === "/bun-cache",
-      ),
-      cacheDirectory: input.env.BUN_INSTALL_CACHE_DIR,
-    }));
+
+    const [seeding, install] = execute.mock.calls.map(([raw]) => {
+      const input = execution.parse(raw);
+
+      return {
+        command: input.command,
+        network: input.network,
+        cache: input.mounts.find((mount) => mount.target === "/bun-cache"),
+        cacheDirectory: input.env.BUN_INSTALL_CACHE_DIR,
+      };
+    });
+
+    assert.isDefined(install);
+
     expect(execute).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ reused: false, seeded: true });
     // Neither install inherits a tree: not the writer's, not the seeding one.
@@ -561,7 +717,7 @@ describe("ensureInstall", () => {
       "install",
       "--frozen-lockfile",
     ]);
-    expect(JSON.parse(readFileSync(`${seed}.json`, "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(`${seed}.json`, "utf-8"))).toMatchObject({
       lockDigest: lockDigest(round),
     });
   });
@@ -573,7 +729,7 @@ describe("ensureInstall", () => {
     const result = await ensureInstall(round, { clean: true, execute });
     expect(execute).toHaveBeenCalledOnce();
     expect(result).toMatchObject({ reused: false, seeded: false });
-    expect(execute.mock.calls[0][0].command.slice(4)).toEqual([
+    expect(firstExecution(execute).command.slice(4)).toEqual([
       "bun",
       "install",
       "--frozen-lockfile",
@@ -591,15 +747,21 @@ describe("ensureInstall", () => {
       },
     ]) {
       const { round } = await issueRound();
+
       const execute = vi.fn(async () => ({
         ...receipt,
         labels: { "core.archon.attempt": "attempt-1" },
         stdout: "",
         stderr: "registry unavailable",
       }));
+
       await expect(
         ensureInstall(round, { clean: true, execute }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        receipt.cleanupConfirmed
+          ? "bun cache seed failed: registry unavailable"
+          : "Owned check cleanup is uncertain",
+      );
       expect(execute).toHaveBeenCalledOnce();
       expect(
         existsSync(`${round.paths.cache}/bun-seed/${lockDigest(round)}.json`),
@@ -649,7 +811,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
     expect({
       dir,
       files: readdirSync(shims).sort(),
-      runs: readFileSync(`${shims}/pre-commit`, "utf8").includes(
+      runs: readFileSync(`${shims}/pre-commit`, "utf-8").includes(
         'sh -e "$s" "$@"',
       ),
     }).toEqual({
@@ -710,12 +872,14 @@ describe("Core hooks are pinned and must be seen to run", () => {
   it("accepts the full profile's pass line and refuses the fast profile's", () => {
     const shim = "core-factory: pre-push hook passed\n";
     const full = completionLines({ profile: "full", ran: 20, seconds: 1 });
+
     const fast = completionLines({
       profile: "fast",
       ran: 6,
       skipped: 9,
       seconds: 1,
     });
+
     expect(
       hookEvidence("pre-push", {
         stdout: `${full.join("\n")}\n${shim}`,
@@ -732,6 +896,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("runs every hooked push with the full pre-push profile selected", async () => {
     const { round } = await issueRound();
+
     const execute = vi
       .fn()
       .mockResolvedValueOnce({
@@ -751,14 +916,17 @@ describe("Core hooks are pinned and must be seen to run", () => {
         cleanupConfirmed: true,
         reusable: true,
       });
+
     await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    expect(execute.mock.calls.length).toBe(2);
-    for (const [input] of execute.mock.calls)
-      expect(input.env).toMatchObject({ ASYM_PRE_PUSH_PROFILE: "full" });
+    expect(execute).toHaveBeenCalledTimes(2);
+
+    for (const [input] of execute.mock.calls) {
+      expect(input).toMatchObject({ env: { ASYM_PRE_PUSH_PROFILE: "full" } });
+    }
   });
 
   it("pushes to the outbox through the pinned pre-push hook", async () => {
@@ -769,12 +937,10 @@ describe("Core hooks are pinned and must be seen to run", () => {
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    const input = execute.mock.calls[0][0];
+    const input = firstExecution(execute);
     expect({
       command: input.command,
-      cache: input.mounts.find(
-        (mount: { target: string }) => mount.target === "/bun-cache",
-      ),
+      cache: input.mounts.find((mount) => mount.target === "/bun-cache"),
     }).toEqual({
       command: [
         "git",
@@ -799,7 +965,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    const input = execute.mock.calls[0][0];
+    const input = firstExecution(execute);
     expect(input.mounts).toContainEqual({
       source: seed,
       target: "/bun-cache",
@@ -815,25 +981,31 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("refuses to publish when the pre-push receipt does not show the hook and preflight ran", async () => {
     const { round, ledger } = await issueRound();
-    const result = await publishCandidate(
+
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute: passed("Everything up-to-date\n") },
     );
+
     expect({
       ok: result.ok,
       code: result.blocked?.code,
-      ledger: (ledger["pre-push"] as { hooks: unknown }).hooks,
     }).toEqual({
       ok: false,
       code: "hooks-unverified",
-      ledger: { ran: false, shim: false, tool: false },
+    });
+    expect(ledger["pre-push"]).toHaveProperty("hooks", {
+      ran: false,
+      shim: false,
+      tool: false,
     });
   });
 
   it("returns a failed pre-push as an implementation repair in the shared repair shape", async () => {
     const { round } = await issueRound();
-    const result = await publishCandidate(
+
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       {
@@ -843,6 +1015,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
         }),
       },
     );
+
     expect(result.repair).toEqual({
       acceptance: [],
       implementation: [expect.stringContaining("ci:preflight")],
@@ -855,6 +1028,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("runs the pre-push hook once more when a tool in it crashed", async () => {
     const { round, ledger } = await issueRound();
+
     const execute = vi
       .fn()
       .mockResolvedValueOnce({
@@ -873,34 +1047,41 @@ describe("Core hooks are pinned and must be seen to run", () => {
         cleanupConfirmed: true,
         reusable: true,
       });
-    const result = await publishCandidate(
+
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
+
     expect({
       runs: execute.mock.calls.length,
       // The second run passed without hook evidence: the usual refusal, so
       // the outcome is the second run's and not a repair for the crash.
       code: result.blocked?.code,
       repair: result.repair,
-      crashed: (ledger["pre-push"] as { crashed?: unknown }).crashed,
     }).toEqual({
       runs: 2,
       code: "hooks-unverified",
       repair: undefined,
-      crashed: { signal: "SIGSEGV", stage: "format", exitCode: 1 },
+    });
+    expect(ledger["pre-push"]).toHaveProperty("crashed", {
+      signal: "SIGSEGV",
+      stage: "format",
+      exitCode: 1,
     });
   });
 
   it("returns a repair when the tool crashes again on the second run", async () => {
     const { round } = await issueRound();
     const execute = passed(CRASHED, { status: "failed", exitCode: 1 });
-    const result = await publishCandidate(
+
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
+
     expect({
       runs: execute.mock.calls.length,
       source: result.repair?.source,
@@ -910,16 +1091,18 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("does not run a failed pre-push again when no tool crashed", async () => {
     const { round } = await issueRound();
+
     const execute = passed("==> CI preflight: lint\n", {
       status: "failed",
       exitCode: 1,
     });
+
     await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    expect(execute.mock.calls.length).toBe(1);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -941,7 +1124,8 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("records an uncertain host push as push-unknown instead of crashing", async () => {
     const { round, ledger } = await issueRound();
-    const result = await publishCandidate(
+
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       {
@@ -950,11 +1134,12 @@ describe("Core hooks are pinned and must be seen to run", () => {
         ),
       },
     );
+
     expect({
       ok: result.ok,
       code: result.blocked?.code,
-      recorded: (ledger.push as { error?: string })?.error !== undefined,
-    }).toEqual({ ok: false, code: "push-unknown", recorded: true });
+    }).toEqual({ ok: false, code: "push-unknown" });
+    expect(ledger.push).toHaveProperty("error", expect.any(String));
   });
 
   it.each([["develop"], ["factory/8-other"], ["main"]])(
@@ -962,11 +1147,13 @@ describe("Core hooks are pinned and must be seen to run", () => {
     async (branch) => {
       const { round } = await issueRound();
       const execute = passed();
-      const result = await publishCandidate(
+
+      const result: Published = await publishCandidate(
         round,
         { branch, candidate: "a".repeat(40) },
         { execute },
       );
+
       expect({
         ok: result.ok,
         code: result.blocked?.code,

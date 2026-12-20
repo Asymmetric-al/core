@@ -50,25 +50,36 @@ function seedOnly(
   fixture: DocumentEnvironmentFixture,
   surface: DestructiveCutoverPlanSurface,
 ): void {
-  switch (surface.surfaceKind) {
-    case "database_table":
-      fixture.seedRow(surface.surfaceId, {
-        id: "acceptance-row-1",
-        tenant_id: "acceptance-tenant-1",
-      });
-      return;
-    case "storage_location":
-      fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
-      return;
-    case "external_reference":
-      fixture.seedExternalUrl("https://files.example.test/acceptance/object");
-      return;
-    case "background_job":
-      fixture.activeJobs = 1;
-      return;
-    default:
-      throw new Error(`No seeding rule for ${surface.surfaceKind}`);
+  const { surfaceKind } = surface;
+
+  if (surfaceKind === "database_table") {
+    fixture.seedRow(surface.surfaceId, {
+      id: "acceptance-row-1",
+      tenant_id: "acceptance-tenant-1",
+    });
+
+    return;
   }
+
+  if (surfaceKind === "storage_location") {
+    fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
+
+    return;
+  }
+
+  if (surfaceKind === "external_reference") {
+    fixture.seedExternalUrl("https://files.example.test/acceptance/object");
+
+    return;
+  }
+
+  if (surfaceKind === "background_job") {
+    fixture.activeJobs = 1;
+
+    return;
+  }
+
+  throw new Error(`No seeding rule for ${surfaceKind}`);
 }
 
 describe("issue #2066 — integration layer: seeding one surface alone stops the line", () => {
@@ -83,6 +94,7 @@ describe("issue #2066 — integration layer: seeding one surface alone stops the
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(new DocumentEnvironmentFixture()),
     );
+
     expect(assessment.proposedOutcome).toBe("clean_preproduction_proof");
     expect(assessment.blockingReasons).toEqual([]);
   });
@@ -102,16 +114,20 @@ describe("issue #2066 — integration layer: seeding one surface alone stops the
       );
 
       expect(assessment.proposedOutcome).toBe("stop_the_line");
+
       const naming = assessment.blockingReasons.filter(
         (reason) =>
           reason.surfaceId === surface.surfaceId &&
           reason.surfaceKind === surface.surfaceKind,
       );
+
       expect(naming.length).toBeGreaterThan(0);
+
       // Seeded alone: no other surface carries a blocking reason.
       const others = assessment.blockingReasons.filter(
         (reason) => reason.surfaceId !== surface.surfaceId,
       );
+
       expect(others).toEqual([]);
     });
 

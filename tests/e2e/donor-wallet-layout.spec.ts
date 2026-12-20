@@ -1,41 +1,40 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+
 const root = process.cwd();
-const require = createRequire(path.join(root, "package.json"));
-const tailwind = require("@tailwindcss/postcss");
-const postcss = createRequire(require.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-let directory: string;
-let javascript: string;
-let css: string;
+
+const bundleState = {
+  directory: "",
+  javascript: "",
+  css: "",
+};
 
 test.beforeAll(async () => {
-  directory = await mkdtemp(path.join(os.tmpdir(), "core-wallet-layout-"));
-  const bundle = path.join(directory, "fixture.js");
+  bundleState.directory = await mkdtemp(
+    path.join(os.tmpdir(), "core-wallet-layout-"),
+  );
+  const bundle = path.join(bundleState.directory, "fixture.js");
   execFileSync(
     "bun",
     ["--no-env-file", "tests/e2e/fixtures/build-donor-wallet.mjs", bundle],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf8");
-  const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwind({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.css = await compileTailwindCss(
+    path.join(root, "packages/ui/styles/globals.css"),
+  );
 });
 
 test.afterAll(async () => {
-  if (directory) await rm(directory, { recursive: true, force: true });
+  if (bundleState.directory) {
+    await rm(bundleState.directory, { recursive: true, force: true });
+  }
 });
 
 for (const theme of ["light", "dark"]) {
@@ -56,8 +55,8 @@ for (const theme of ["light", "dark"]) {
         await page.setContent(
           `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><title>Wallet regression</title></head><body><div id="root"></div></body></html>`,
         );
-        await page.addStyleTag({ content: css });
-        await page.addScriptTag({ content: javascript });
+        await page.addStyleTag({ content: bundleState.css });
+        await page.addScriptTag({ content: bundleState.javascript });
 
         await expect(
           page.getByRole("heading", { name: "Payment methods", exact: true }),
@@ -65,14 +64,17 @@ for (const theme of ["light", "dark"]) {
         await expect(
           page.getByRole("button", { name: "Manage payment methods" }),
         ).toBeVisible();
+
         const methods = page
           .getByRole("list", { name: "Saved payment methods" })
           .locator(":scope > li");
+
         await expect(methods).toHaveCount(3);
 
         const visa = page.getByRole("listitem", {
           name: "Visa ending in 4242",
         });
+
         await expect(visa.getByText("Default", { exact: true })).toBeVisible();
         await expect(visa.getByText("Nairobi Water Wells")).toBeVisible();
         await expect(visa.getByText("$120.00 a quarter")).toBeVisible();
@@ -86,9 +88,11 @@ for (const theme of ["light", "dark"]) {
         for (const item of await methods.all()) {
           const fits = await item.evaluate((element) => {
             const card = element.getBoundingClientRect();
+
             return [...element.querySelectorAll("p, span")].every((node) => {
               const range = document.createRange();
               range.selectNodeContents(node);
+
               return [...range.getClientRects()].every(
                 (rect) =>
                   rect.left >= card.left - 0.5 &&
@@ -96,8 +100,10 @@ for (const theme of ["light", "dark"]) {
               );
             });
           });
+
           expect(fits).toBe(true);
         }
+
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);

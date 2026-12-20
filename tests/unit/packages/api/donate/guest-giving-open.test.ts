@@ -1,68 +1,27 @@
+import { AuthClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const made = vi.hoisted(() => ({ anonymous: 0, admin: 0 }));
+const configRequest = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
 
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    GUEST_GIVING_ENABLED: true,
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
-  },
-  clientEnv: {
-    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_51abc",
-    NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
-  },
-}));
+  if (
+    request.url !==
+      "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config" ||
+    request.method !== "POST" ||
+    request.headers.get("authorization") !== "Bearer test-anon-key" ||
+    request.headers.get("apikey") !== "test-anon-key"
+  ) {
+    throw new Error("Unexpected giving request");
+  }
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-  }),
-  createAnonymousClient: () => {
-    made.anonymous += 1;
-    return {
-      rpc: async () => ({
-        data: [{ connected_account_id: "acct_1", way_back_host: null }],
-        error: null,
-      }),
-    };
-  },
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    made.admin += 1;
-    return {
-      client: {
-        rpc: async () => ({
-          data: { admitted: true, retry_after_seconds: null },
-          error: null,
-        }),
-      },
-      error: null,
-    };
-  },
-}));
-
-vi.mock("@asym/auth/verified-name", () => ({
-  lookUpVerifiedNameSurfaces: async () => ({ kind: "unavailable" }),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/workflows/functions/money-schedule",
-  () => ({
-    sendFirstPayment: vi.fn(async () => null),
-    paymentClientSecret: vi.fn(async () => null),
-  }),
-);
-
-const { POST: configRead } =
-  await import("../../../../../packages/api/src/donate/guest/config-route");
-const { POST: intake } =
-  await import("../../../../../packages/api/src/donate/guest/intake-route");
+  return Response.json([
+    { connected_account_id: "acct_1", way_back_host: null },
+  ]);
+});
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 
-const OPEN: Record<string, string> = {
+const OPEN = {
   GUEST_GIVING_ENABLED: "true",
   TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
@@ -93,22 +52,37 @@ const gift = {
   challengeToken: "token-1",
 };
 
+async function routes() {
+  const { POST: configRead } =
+    await import("../../../../../packages/api/src/donate/guest/config-route");
+
+  const { POST: intake } =
+    await import("../../../../../packages/api/src/donate/guest/intake-route");
+
+  return { configRead, intake };
+}
+
 beforeEach(() => {
-  made.anonymous = 0;
-  made.admin = 0;
-  for (const [name, value] of Object.entries(OPEN)) vi.stubEnv(name, value);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      async () =>
-        new Response(JSON.stringify({ success: true }), { status: 200 }),
-    ),
-  );
+  vi.resetModules();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "giving-fixture");
+
+  for (const [name, value] of Object.entries(OPEN)) {
+    vi.stubEnv(name, value);
+  }
+
+  vi.stubGlobal("fetch", configRequest);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+
+  for (const result of configRequest.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected config request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2681 B fix round X9: giving is open is one question, asked the same way by the proxy and by both routes", () => {
@@ -124,11 +98,17 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
   ])(
     "without %s, the config read and the intake answer 503 giving_unavailable before any client is made",
     async (_control, missing) => {
-      for (const [name, value] of Object.entries(missing))
+      const { configRead, intake } = await routes();
+      const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+
+      for (const [name, value] of Object.entries(missing)) {
         vi.stubEnv(name, value);
+      }
+
       const read = await configRead(
         post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
       );
+
       const sent = await intake(post("/api/donate", gift));
       expect([read.status, await read.json()]).toEqual([
         503,
@@ -138,22 +118,30 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
         503,
         { error: "giving_unavailable" },
       ]);
-      expect(made).toEqual({ anonymous: 0, admin: 0 });
+      expect(registrations).not.toHaveBeenCalled();
+      expect(configRequest).not.toHaveBeenCalled();
     },
   );
 
   it("with every control set, the config read makes its client and answers", async () => {
+    const { configRead } = await routes();
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+
     const read = await configRead(
       post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
     );
+
     expect(read.status).toBe(200);
-    expect(made.anonymous).toBe(1);
+    expect(registrations).toHaveBeenCalledOnce();
+    expect(configRequest).toHaveBeenCalledOnce();
   });
 
   it("the proxy asks the very predicate the routes ask", async () => {
     const policy = await import("../../../../../apps/donor/lib/route-policy");
+
     const shared =
       await import("../../../../../packages/api/src/donate/guest/giving-open");
+
     expect(policy.isGuestGivingOpen).toBe(shared.isGuestGivingOpen);
   });
 });
@@ -169,17 +157,20 @@ describe("AL-2681 WP8c fix round R1: the published testing keys open giving only
   it("locally, in CI and on an ordinary preview the testing keys open it", async () => {
     const { isGuestGivingOpen } =
       await import("../../../../../packages/api/src/donate/guest/giving-open");
+
     for (const where of [
       {},
       { CI: "true" },
       { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "preview" },
-    ])
+    ]) {
       expect(isGuestGivingOpen({ ...open, ...where })).toBe(true);
+    }
   });
 
   it("on production, the hosted development target or staging a testing secret or site key keeps it shut; real keys open it", async () => {
     const { isGuestGivingOpen } =
       await import("../../../../../packages/api/src/donate/guest/giving-open");
+
     for (const where of [
       { VERCEL_ENV: "production" },
       { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "core-development" },

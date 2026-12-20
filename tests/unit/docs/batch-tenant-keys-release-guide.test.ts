@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const releaseGuide = readFileSync("docs/ops/release-job.md", "utf8");
-const tenantGuardDoc = readFileSync("docs/security/tenant-guard.md", "utf8");
+const releaseGuide = readFileSync("docs/ops/release-job.md", "utf-8");
+const tenantGuardDoc = readFileSync("docs/security/tenant-guard.md", "utf-8");
+
 const batchKeysRollback = readFileSync(
   "supabase/migrations/rollback_20270152010000_batch_tenant_keys.sql",
-  "utf8",
+  "utf-8",
 );
 
 const BATCH_TENANT_KEYS_FOREIGN_KEYS = [
@@ -83,6 +84,7 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
   it("includes a read-only 10-FK cross-tenant preflight query alongside the donor key preflight", () => {
     const preflightSection =
       releaseGuide.split(/^## .*preflight\r?$/m)[1]?.split(/\r?\n## /)[0] ?? "";
+
     expect(preflightSection).toContain("20270152010000");
     expect(preflightSection).toContain("20270152020000");
     expect(preflightSection).toContain("20270155010000");
@@ -91,18 +93,22 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
     const sqlBlocks = [
       ...preflightSection.matchAll(/```sql\r?\n([\s\S]*?)```/g),
     ].map((match) => match[1] ?? "");
+
     const batchKeysBlock = sqlBlocks.find((block) =>
       block.includes("follower_requests_donor_id_fkey"),
     );
+
     expect(batchKeysBlock).toBeDefined();
 
-    const normalizedSql = (batchKeysBlock ?? "").replace(/\s+/g, " ");
+    const normalizedSql = (batchKeysBlock ?? "").replaceAll(/\s+/g, " ");
+
     for (const fk of BATCH_TENANT_KEYS_FOREIGN_KEYS) {
       expect(normalizedSql, fk.name).toContain(`'${fk.name}'`);
       expect(normalizedSql, `${fk.name} child`).toContain(fk.child);
       expect(normalizedSql, `${fk.name} column`).toContain(`c.${fk.column}`);
       expect(normalizedSql, `${fk.name} parent`).toContain(fk.parent);
     }
+
     expect(normalizedSql).toMatch(/IS DISTINCT FROM c\.tenant_id/);
     expect(normalizedSql).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP)\b/i);
   });
@@ -124,9 +130,11 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
     for (const uniqueName of BATCH_TENANT_KEYS_UNIQUE_CONSTRAINTS) {
       expect(recoverySection, uniqueName).toContain(uniqueName);
     }
+
     for (const fk of BATCH_TENANT_KEYS_FOREIGN_KEYS) {
       expect(recoverySection, fk.name).toContain(fk.name);
     }
+
     expect(recoverySection).toContain("donors_tenant_id_party_id_key");
 
     expect(recoverySection).toContain("20270152000100");
@@ -171,6 +179,7 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
         .find((line) =>
           line.includes("contribution_operation_audit_events_donor_id_fkey"),
         ) ?? "";
+
     expect(donorFollowupLine).toContain("20270152000100");
     expect(donorFollowupLine).toContain("20270152000500");
     expect(donorFollowupLine).toContain("20270152010000");
@@ -181,6 +190,7 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
         .split(/\r?\n/)
         .find((line) => line.startsWith("**Same-tenant keys (AL-2671).**")) ??
       "";
+
     expect(sameTenantLine).toContain("20270152000100");
     expect(sameTenantLine).toContain("20270152000500");
     expect(sameTenantLine).toContain("20270152010000");

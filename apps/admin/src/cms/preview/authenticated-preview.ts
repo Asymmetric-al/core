@@ -1,26 +1,18 @@
 import { serializePublishedPageLike } from "./serialize-published-page";
 
+import type { WebStudioPreviewDocument } from "./serialize-published-page";
+
+export type { WebStudioPreviewDocument } from "./serialize-published-page";
+
 export const WEB_STUDIO_PREVIEW_COLLECTIONS = ["pages"] as const;
 
 export type WebStudioPreviewCollection =
   (typeof WEB_STUDIO_PREVIEW_COLLECTIONS)[number];
 
-export type WebStudioPreviewDocument = {
-  content?: unknown;
-  family?: unknown;
-  fundId?: unknown;
-  id?: unknown;
-  layout?: unknown;
-  missionaryId?: unknown;
-  slug?: unknown;
-  summary?: unknown;
-  title?: unknown;
-};
-
 type WebStudioPreviewModel = {
   content?: unknown;
   id: string;
-  layout?: unknown;
+  layout?: WebStudioPreviewDocument["layout"];
   summary: string | null;
   title: string;
 };
@@ -28,9 +20,7 @@ type WebStudioPreviewModel = {
 export function isWebStudioPreviewCollection(
   value: string,
 ): value is WebStudioPreviewCollection {
-  return WEB_STUDIO_PREVIEW_COLLECTIONS.includes(
-    value as WebStudioPreviewCollection,
-  );
+  return WEB_STUDIO_PREVIEW_COLLECTIONS.some((entry) => entry === value);
 }
 
 export function getWebStudioPreviewCollectionLabel(
@@ -45,7 +35,7 @@ export function buildWebStudioPreviewModel({
   collection: WebStudioPreviewCollection;
   doc: WebStudioPreviewDocument;
 }): WebStudioPreviewModel {
-  const page = serializePublishedPageLike(doc as Record<string, unknown>);
+  const page = serializePublishedPageLike(doc);
 
   return {
     content: page.content,

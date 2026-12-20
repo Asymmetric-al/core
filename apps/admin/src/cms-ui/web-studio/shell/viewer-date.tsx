@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const subscribe = () => () => {};
+const subscribe = () => () => undefined;
 
 /**
  * False on the server and during hydration, true afterwards (and straight
@@ -27,14 +27,23 @@ function format(
   options: Intl.DateTimeFormatOptions,
   utc: boolean,
 ): string {
-  if (!utc) return new Intl.DateTimeFormat("en-US", options).format(date);
+  if (!utc) {
+    return new Intl.DateTimeFormat("en-US", options).format(date);
+  }
+
   const withTime = "hour" in options || "timeStyle" in options;
-  return new Intl.DateTimeFormat("en-US", {
+
+  const utcOptions: Intl.DateTimeFormatOptions = {
     ...options,
     timeZone: "UTC",
-    // A time says which zone it is in; a date alone needs no suffix.
-    ...(withTime && !("timeStyle" in options) ? { timeZoneName: "short" } : {}),
-  }).format(date);
+  };
+
+  // A time says which zone it is in; a date alone needs no suffix.
+  if (withTime && !("timeStyle" in options)) {
+    utcOptions.timeZoneName = "short";
+  }
+
+  return new Intl.DateTimeFormat("en-US", utcOptions).format(date);
 }
 
 /**
@@ -54,7 +63,11 @@ export function ViewerDate({
 }) {
   const hydrated = useIsHydrated();
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
   return (
     <time
       dateTime={value}

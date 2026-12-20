@@ -9,10 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  Subscribe,
-  useTable,
-} from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
+import { useTable } from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
 import {
   DataGrid,
   dataGridFeatures,
@@ -42,6 +39,7 @@ const rows: Person[] = [
     city: "City",
   },
 ];
+
 const columns: DataGridColumnDef<Person>[] = [
   { accessorKey: "name", header: "Name", meta: { headerTitle: "Person name" } },
   { accessorKey: "hidden", header: "Hidden detail" },
@@ -49,10 +47,12 @@ const columns: DataGridColumnDef<Person>[] = [
   { accessorKey: "email", header: "Email" },
   { accessorKey: "city", header: "City" },
 ];
+
 const initialState = {
   columnVisibility: { hidden: false },
   columnPinning: { start: ["pinned"], end: [] },
 };
+
 const tableLayout = {
   columnsMovable: true,
   columnsPinnable: true,
@@ -77,6 +77,7 @@ function HeaderFixture({
     columns: definitions,
     initialState,
   });
+
   return (
     <DataGrid
       table={table}
@@ -84,8 +85,7 @@ function HeaderFixture({
       tableLayout={tableLayout}
       i18n={i18n}
     >
-      <Subscribe
-        source={table.store}
+      <table.Subscribe
         selector={(state) => ({
           sorting: state.sorting,
           columnOrder: state.columnOrder,
@@ -99,15 +99,19 @@ function HeaderFixture({
               ...table.getStartVisibleLeafColumns(),
               ...table.getCenterVisibleLeafColumns(),
               ...table.getEndVisibleLeafColumns(),
-            ].map((column) => (
-              <DataGridColumnHeader
-                key={`${column.getIsPinned() || "center"}-${column.id}`}
-                column={column}
-                visibility
-                filter={column.id === "name" ? filter : undefined}
-                title={column.id === "name" ? title : undefined}
-              />
-            ))}
+            ].map((column) => {
+              const position = column.getIsPinned();
+
+              return (
+                <DataGridColumnHeader
+                  key={`${position === false ? "center" : position}-${column.id}`}
+                  column={column}
+                  visibility
+                  filter={column.id === "name" ? filter : undefined}
+                  title={column.id === "name" ? title : undefined}
+                />
+              );
+            })}
             <output aria-label="Column order">
               {JSON.stringify(state.columnOrder)}
             </output>
@@ -122,7 +126,7 @@ function HeaderFixture({
             </output>
           </div>
         )}
-      </Subscribe>
+      </table.Subscribe>
     </DataGrid>
   );
 }
@@ -141,19 +145,23 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  if (animationDescriptor)
+
+  if (animationDescriptor) {
     Object.defineProperty(
       Element.prototype,
       "getAnimations",
       animationDescriptor,
     );
-  else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  } else {
+    Reflect.deleteProperty(Element.prototype, "getAnimations");
+  }
 });
 
 async function openHeader(name = "Person name") {
   const trigger = screen.getByRole("button", { name, exact: true });
   fireEvent.click(trigger);
-  return screen.findByRole("menu");
+
+  return await screen.findByRole("menu");
 }
 
 async function clickAction(
@@ -229,6 +237,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
       { accessorKey: "email", header: "Email" },
       { accessorKey: "city", header: "City" },
     ];
+
     render(<HeaderFixture definitions={definitions} />);
     await openHeader("Name");
     await clickAction("Move to right");
@@ -241,6 +250,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
     const view = render(
       <HeaderFixture filter={<input aria-label="Original filter" />} />,
     );
+
     await openHeader();
     view.rerender(
       <HeaderFixture
@@ -254,9 +264,9 @@ describe("DataGridColumnHeader builder compatibility", () => {
         }}
       />,
     );
-    expect(
-      await screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("menuitemcheckbox", { name: "Ascending now" }),
+    ).resolves.toBeTruthy();
     expect(
       screen.queryByRole("menuitemcheckbox", { name: "Asc", exact: true }),
     ).toBeNull();
@@ -273,9 +283,11 @@ describe("DataGridColumnHeader builder compatibility", () => {
       screen.getByRole("menuitem", { name: "Visible fields" }),
       { key: "ArrowRight" },
     );
+
     const hidden = await screen.findByRole("menuitemcheckbox", {
       name: "Hidden detail",
     });
+
     expect(hidden.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(hidden);
     await waitFor(() =>
@@ -296,6 +308,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
   it("lines plain items up with the sort and pin check column", async () => {
     render(<HeaderFixture />);
     await openHeader();
+
     for (const name of ["Move to left", "Move to right", "Columns"]) {
       expect(
         screen.getByRole("menuitem", { name }).getAttribute("data-inset"),

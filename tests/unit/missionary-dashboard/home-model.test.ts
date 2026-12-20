@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildNeedsYou,
@@ -6,38 +6,23 @@ import {
   recentGifts,
 } from "../../../packages/missionary/components/home/home-model";
 
+import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+
+type HomeFields = Pick<
+  MissionaryPortalSnapshot,
+  "donorRelationships" | "recentGifts"
+> & {
+  tasks: Pick<
+    NonNullable<MissionaryPortalSnapshot["tasks"]>[number],
+    "id" | "title" | "status" | "priority" | "due_date"
+  >[];
+};
+
 const NOW = new Date(2026, 10, 10, 12);
 
-it("retains gift currency in home cards and thank-you prompts", () => {
-  for (const [currency, expected] of [
-    ["JPY", "¥1,000"],
-    ["BHD", "BHD 1.000"],
-    [null, "their gift"],
-  ]) {
-    const source = snapshot({
-      recentGifts: [
-        {
-          id: "known",
-          donorId: "taylor",
-          amountCents: 1000,
-          currency,
-          type: "One-Time",
-          date: "2026-11-05",
-        },
-      ],
-    });
-    expect(recentGifts(source)[0]?.currency).toBe(currency);
-    const title = buildNeedsYou({
-      snapshot: source,
-      followRequestCount: 0,
-      now: NOW,
-    }).find((item) => item.kind === "thank")?.title;
-    expect(title).toContain(expected);
-    expect(title).not.toContain("$");
-  }
-});
-
-const partner = (overrides: Record<string, unknown>) => ({
+const partner = (
+  overrides: Partial<NonNullable<HomeFields["donorRelationships"]>[number]>,
+): NonNullable<HomeFields["donorRelationships"]>[number] => ({
   id: "p",
   displayName: "Partner",
   email: null,
@@ -56,14 +41,16 @@ const partner = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-const snapshot = (overrides: Record<string, unknown> = {}) =>
-  ({
+function snapshot(
+  overrides: Partial<HomeFields> = {},
+): MissionaryPortalSnapshot {
+  const fields: HomeFields = {
     donorRelationships: [
       partner({
         id: "taylor",
         displayName: "Taylor Nguyen",
         lastGiftAt: "2026-11-05T09:00:00.000Z",
-        lastGiftAmountCents: 5_000,
+        lastGiftAmountCents: 5000,
         hasActivePledge: true,
       }),
       partner({
@@ -85,14 +72,14 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
         id: "old",
         displayName: "Casey Brooks",
         lastGiftAt: "2026-06-01T09:00:00.000Z",
-        lastGiftAmountCents: 2_500,
+        lastGiftAmountCents: 2500,
       }),
     ],
     recentGifts: [
       {
         id: "g3",
         donorId: null,
-        amountCents: 2_000,
+        amountCents: 2000,
         currency: "USD",
         date: "2026-11-08T09:00:00.000Z",
         type: "One-Time",
@@ -100,7 +87,7 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
       {
         id: "g1",
         donorId: "taylor",
-        amountCents: 5_000,
+        amountCents: 5000,
         currency: "USD",
         date: "2026-11-05T09:00:00.000Z",
         type: "One-Time",
@@ -108,7 +95,7 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
       {
         id: "g0",
         donorId: "taylor",
-        amountCents: 5_000,
+        amountCents: 5000,
         currency: "USD",
         date: "2026-10-05T09:00:00.000Z",
         type: "Recurring",
@@ -153,7 +140,56 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
       },
     ],
     ...overrides,
-  }) as never;
+  };
+
+  return {
+    ...fields,
+    tasks: fields.tasks.map((task, sort_key) => ({
+      ...task,
+      sort_key,
+      donor_id: null,
+      description: null,
+      task_type: "other",
+      completed_at: null,
+      is_auto_generated: false,
+      created_at: null,
+      updated_at: null,
+      donor: null,
+    })),
+  };
+}
+
+test("retains gift currency in home cards and thank-you prompts", () => {
+  for (const [currency, expected] of [
+    ["JPY", "¥1,000"],
+    ["BHD", "BHD 1.000"],
+    [null, "their gift"],
+  ] as const) {
+    const source = snapshot({
+      recentGifts: [
+        {
+          id: "known",
+          donorId: "taylor",
+          amountCents: 1000,
+          currency,
+          type: "One-Time",
+          date: "2026-11-05",
+        },
+      ],
+    });
+
+    expect(recentGifts(source)[0]?.currency).toBe(currency);
+
+    const title = buildNeedsYou({
+      snapshot: source,
+      followRequestCount: 0,
+      now: NOW,
+    }).find((item) => item.kind === "thank")?.title;
+
+    expect(title).toContain(expected);
+    expect(title).not.toContain("$");
+  }
+});
 
 describe("buildNeedsYou", () => {
   it("lists what needs action today, most urgent first, each with a way to act", () => {
@@ -162,6 +198,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 2,
       now: NOW,
     });
+
     expect(items.map((item) => item.id)).toEqual([
       "overdue-tasks",
       "behind-grace",
@@ -212,7 +249,7 @@ describe("buildNeedsYou", () => {
           {
             id: "t2",
             donorId: "taylor",
-            amountCents: 5_000,
+            amountCents: 5000,
             currency: "USD",
             date: "2026-11-05T09:00:00.000Z",
             type: "Recurring",
@@ -220,7 +257,7 @@ describe("buildNeedsYou", () => {
           {
             id: "t1",
             donorId: "taylor",
-            amountCents: 5_000,
+            amountCents: 5000,
             currency: "USD",
             date: "2026-10-05T09:00:00.000Z",
             type: "Recurring",
@@ -229,7 +266,7 @@ describe("buildNeedsYou", () => {
           {
             id: "c1",
             donorId: "old",
-            amountCents: 2_500,
+            amountCents: 2500,
             currency: "USD",
             date: "2026-11-08T09:00:00.000Z",
             type: "Recurring",
@@ -239,6 +276,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 0,
       now: NOW,
     });
+
     const thanks = items.filter((item) => item.kind === "thank");
     expect(thanks.map((item) => item.title)).toEqual([
       "Thank Casey Brooks for their first monthly gift of $25.00",
@@ -251,6 +289,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 0,
       now: NOW,
     });
+
     expect(items.some((item) => item.id === "behind-recent")).toBe(false);
   });
 
@@ -271,6 +310,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 1,
       now: NOW,
     });
+
     expect(one.map((item) => item.title)).toEqual([
       "1 overdue task",
       "1 person wants to follow your updates",
@@ -292,6 +332,7 @@ describe("buildNeedsYou when follow requests couldn’t be checked", () => {
       followRequestCount: null,
       now: NOW,
     });
+
     expect(items).toEqual([
       expect.objectContaining({
         kind: "follow-requests",
@@ -309,7 +350,7 @@ describe("recentGifts", () => {
         id: "g3",
         partnerId: null,
         name: "Anonymous partner",
-        amountCents: 2_000,
+        amountCents: 2000,
         currency: "USD",
         date: "2026-11-08T09:00:00.000Z",
         avatarUrl: null,
@@ -319,7 +360,7 @@ describe("recentGifts", () => {
         id: "g1",
         partnerId: "taylor",
         name: "Taylor Nguyen",
-        amountCents: 5_000,
+        amountCents: 5000,
         currency: "USD",
         date: "2026-11-05T09:00:00.000Z",
         avatarUrl: null,
@@ -340,13 +381,18 @@ describe("date-only gift dates west of UTC", () => {
   beforeAll(() => {
     process.env.TZ = "America/Los_Angeles";
   });
+
   afterAll(() => {
-    if (originalTz === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTz;
+    if (originalTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTz;
+    }
   });
 
   it("reads a date-only last gift as that calendar day for the late check", () => {
     const now = new Date(2026, 10, 10, 20);
+
     const items = buildNeedsYou({
       snapshot: snapshot({
         donorRelationships: [
@@ -363,11 +409,13 @@ describe("date-only gift dates west of UTC", () => {
       followRequestCount: 0,
       now,
     });
+
     expect(items.filter((item) => item.kind === "behind")).toEqual([]);
   });
 
   it("thanks a date-only gift on the first day of the window", () => {
     const now = new Date(2026, 10, 10, 20);
+
     const items = buildNeedsYou({
       snapshot: snapshot({
         donorRelationships: [
@@ -387,6 +435,7 @@ describe("date-only gift dates west of UTC", () => {
       followRequestCount: 0,
       now,
     });
+
     expect(items.some((item) => item.kind === "thank")).toBe(true);
   });
 });

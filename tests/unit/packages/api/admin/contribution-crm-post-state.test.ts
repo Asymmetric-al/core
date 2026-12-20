@@ -15,6 +15,7 @@ describe("admin/contribution-operations/crm-post-state", () => {
       twentyRecordId: "twenty-legacy",
       lastError: null,
     };
+
     const stagedGiftParent = {
       id: "staged-gift-parent",
       scope: "parent" as const,
@@ -29,6 +30,7 @@ describe("admin/contribution-operations/crm-post-state", () => {
       donationLinks: [legacyParent],
       designationLinks: [],
     });
+
     const state = buildContributionCrmPostState({
       stagedGiftCrmPostStatus: "posted",
       stagedGiftTwentyRecordId: "twenty-aggregate",

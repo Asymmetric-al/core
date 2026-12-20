@@ -1,9 +1,31 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { act, type ComponentType } from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ComponentType } from "react";
+import {
+  beforeEach,
+  afterEach,
+  assert,
+  beforeAll,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
-import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  draftTestOwner,
+  renderWithDrafts as render,
+} from "../../fixtures/retained-drafts";
 
 type DonorState = {
   doNotEmail: boolean;
@@ -17,14 +39,20 @@ type PendingCall = {
   resolve: () => void;
 };
 
+type StoreState = {
+  donor: DonorState;
+  calls: PendingCall[];
+};
+
 const store = vi.hoisted(() => {
-  const state = {
+  const state: StoreState = {
     donor: {
       doNotEmail: false,
       givingPreferences: { defaultAnonymousToRecipient: false },
-    } satisfies DonorState,
-    calls: [] as PendingCall[],
+    },
+    calls: [],
   };
+
   return {
     state,
     reset() {
@@ -38,66 +66,116 @@ const store = vi.hoisted(() => {
 });
 
 function snapshot() {
+  const portal = getDemoDonorPortalSnapshot(draftTestOwner.tenantId);
+
   return {
+    ...portal,
     profile: {
+      ...portal.profile,
       displayName: "Fixture Donor",
+      firstName: "Fixture",
+      lastName: "Donor",
+      fullName: "Fixture Donor",
       email: "fixture@example.test",
       phone: null,
       avatarUrl: null,
     },
     donor: {
+      ...portal.donor,
+      name: null,
       ...store.state.donor,
-      address: {},
     },
-  };
+  } satisfies DonorPortalSnapshot;
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: snapshot(),
+const unexpected: string[] = [];
+
+const patchRequest = z.strictObject({
+  method: z.literal("PATCH"),
+  cache: z.literal("no-store"),
+  credentials: z.literal("same-origin"),
+  headers: z.strictObject({
+    accept: z.literal("application/json"),
+    "content-type": z.literal("application/json"),
   }),
-  useUpdateDonorPortal: () => ({
-    isPending: false,
-    mutateAsync: (patch: Partial<DonorState>) =>
-      new Promise<void>((resolve) => {
+  body: z.string(),
+});
+
+const patchBody = z.strictObject({
+  doNotEmail: z.boolean().optional(),
+  givingPreferences: z
+    .strictObject({ defaultAnonymousToRecipient: z.boolean() })
+    .optional(),
+});
+
+function settings() {
+  return (
+    <QueryClientProvider client={getQueryClient()}>
+      <DonorSettingsPage />
+    </QueryClientProvider>
+  );
+}
+
+let DonorSettingsPage: ComponentType;
+
+beforeAll(async () => {
+  const module =
+    await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
+
+  DonorSettingsPage = module.default;
+}, 20_000);
+
+beforeEach(() => {
+  getQueryClient().setQueryData(["donor", "portal"], snapshot());
+  vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    try {
+      z.literal("/api/donor/portal").parse(path);
+
+      const { body } = patchRequest.parse({
+        ...init,
+        headers: Object.fromEntries(new Headers(init.headers)),
+      });
+
+      const patch = patchBody.parse(JSON.parse(body));
+
+      return new Promise<Response>((resolve) => {
         store.state.calls.push({
           patch,
           resolve: () => {
             store.state.donor = { ...store.state.donor, ...patch };
-            resolve();
+            resolve(Response.json({ saved: true, portal: snapshot() }));
           },
         });
-      }),
-  }),
-}));
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
-}));
-
-let DonorSettingsPage: ComponentType;
-beforeAll(async () => {
-  const module =
-    await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
-  DonorSettingsPage = module.default;
-}, 20000);
-
-afterEach(() => {
-  cleanup();
-  store.reset();
+      });
+    } catch (error) {
+      unexpected.push(`${init.method} ${path}: ${String(error)}`);
+      throw error;
+    }
+  });
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
 });
 
-it("serializes repeated email preference flips so the last click wins", async () => {
-  const view = render(<DonorSettingsPage />);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  cleanup();
+  store.reset();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
+
+test("serializes repeated email preference flips so the last click wins", async () => {
+  const view = render(settings());
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const news = await screen.findByRole("switch", {
     name: "News and appeals",
   });
@@ -107,51 +185,76 @@ it("serializes repeated email preference flips so the last click wins", async ()
 
   expect(news.getAttribute("aria-checked")).toBe("true");
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
+  expect(getQueryClient().isMutating()).toBe(1);
   await act(async () => {
-    store.state.calls[0]!.resolve();
+    const call = store.state.calls[0];
+    assert.isDefined(call);
+    expect(call.patch).toStrictEqual({ doNotEmail: true });
+    call.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(settings());
   await act(async () => {
-    store.state.calls[1]!.resolve();
+    const call1 = store.state.calls[1];
+    assert.isDefined(call1);
+    expect(call1.patch).toStrictEqual({ doNotEmail: false });
+    call1.resolve();
   });
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(settings());
 
   await waitFor(() => expect(news.getAttribute("aria-checked")).toBe("true"));
   expect(store.state.donor.doNotEmail).toBe(false);
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(store.state.calls).toHaveLength(2);
 });
 
 // Each save answers with the whole donor snapshot, so two preference saves in
 // flight at once could land out of order and restore the other's old value.
-it("saves different preferences one at a time, in click order", async () => {
-  render(<DonorSettingsPage />);
+test("saves different preferences one at a time, in click order", async () => {
+  render(settings());
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const news = await screen.findByRole("switch", {
     name: "News and appeals",
   });
+
   const showName = screen.getByRole("switch", {
     name: "Show my name to the missionaries I support",
   });
 
   fireEvent.click(news);
-  fireEvent.click(showName);
+  await act(async () => {
+    fireEvent.click(showName);
+  });
 
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
-  expect(store.state.calls[0]!.patch).toEqual({ doNotEmail: true });
+  const call2 = store.state.calls[0];
+  assert.isDefined(call2);
+  expect(call2.patch).toEqual({ doNotEmail: true });
   // The name save waits for the email save instead of racing it.
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(getQueryClient().isMutating()).toBe(1);
   expect(store.state.calls).toHaveLength(1);
 
   await act(async () => {
-    store.state.calls[0]!.resolve();
+    const call3 = store.state.calls[0];
+    assert.isDefined(call3);
+    call3.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
-  expect(store.state.calls[1]!.patch).toMatchObject({
+  const call4 = store.state.calls[1];
+  assert.isDefined(call4);
+  expect(call4.patch).toStrictEqual({
     givingPreferences: { defaultAnonymousToRecipient: true },
   });
   await act(async () => {
-    store.state.calls[1]!.resolve();
+    const call5 = store.state.calls[1];
+    assert.isDefined(call5);
+    call5.resolve();
   });
+  expect(store.state.calls).toHaveLength(2);
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(news.getAttribute("aria-checked")).toBe("false");
+  expect(showName.getAttribute("aria-checked")).toBe("false");
   expect(store.state.donor).toMatchObject({
     doNotEmail: true,
     givingPreferences: { defaultAnonymousToRecipient: true },

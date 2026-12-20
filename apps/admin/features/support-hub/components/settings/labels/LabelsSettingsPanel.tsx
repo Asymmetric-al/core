@@ -38,17 +38,20 @@ import type { SupportLabel } from "../../../types";
 export function LabelsSettingsPanel() {
   const query = useSupportLabels();
   const labels = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: labels.length,
   };
+
   const deleteLabel = useDeleteSupportLabel();
   const editor = useSettingsEditor<SupportLabel>();
   const editingLabel = editor.record;
   const updateGuard = editor.updateGuard;
 
   const confirm = useConfirm();
+
   const handleDelete = async (label: SupportLabel) => {
     await confirm({
       title: `Delete the ${label.name} label?`,
@@ -123,7 +126,9 @@ export function LabelsSettingsPanel() {
                     <SettingsIconButton
                       label={`Delete ${label.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(label)}
+                      onClick={() => {
+                        handleDelete(label).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>
@@ -141,7 +146,9 @@ export function LabelsSettingsPanel() {
       <Dialog
         open={editor.open}
         onOpenChange={(open) => {
-          if (!open) editor.requestClose();
+          if (!open) {
+            editor.requestClose();
+          }
         }}
         disablePointerDismissal
       >

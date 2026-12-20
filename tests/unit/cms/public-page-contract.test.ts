@@ -61,6 +61,7 @@ describe("public CMS page contract", () => {
     expect(sanitizePublicCmsHref("https://example.org/give")).toBe(
       "https://example.org/give",
     );
+    // oxlint-disable-next-line no-script-url -- AL-2728: The CMS link sanitizer must refuse the literal script target.
     expect(sanitizePublicCmsHref("javascript:alert(1)")).toBeNull();
     expect(sanitizePublicCmsHref("//evil.example")).toBeNull();
     // Browsers read a backslash after the first slash as a second slash, so

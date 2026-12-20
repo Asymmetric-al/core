@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { test, expect } from "./test";
 
 import type { Locator, Page, Route } from "@playwright/test";
@@ -18,6 +20,7 @@ const VIEWPORTS = [
 
 const CONVERSATION = "conversation-composer";
 const AGENT = "agent-avery";
+
 const AGENT_RECORD = {
   id: AGENT,
   name: "Avery Admin",
@@ -25,9 +28,11 @@ const AGENT_RECORD = {
   avatarUrl: null,
   title: "Donor care",
 };
+
 const SIGNATURE = "\n\n--\nAvery Admin\nDonor care\navery@example.test";
 
 const STAMP = "2026-11-10T15:00:00.000Z";
+
 // As support-composer-main.tsx seeds it, in the route handler's shape.
 const CONVERSATION_RECORD = {
   id: CONVERSATION,
@@ -61,15 +66,19 @@ const CONVERSATION_RECORD = {
   updatedAt: STAMP,
 };
 
-type Json = Record<string, unknown>;
-type Sent = { method: string; path: string; body: Json | null };
+const sendBody = z.record(z.string(), z.json()).nullable();
+
+type Sent = { method: string; path: string; body: z.infer<typeof sendBody> };
+
 type KeyRecord = {
   key: string;
   ctrlKey: boolean;
   shiftKey: boolean;
   defaultPrevented: boolean;
 };
+
 type FocusLoss = { pending: boolean; what: string };
+
 type SpecWindow = Window & {
   __keyLog?: KeyRecord[];
   __focusLosses?: FocusLoss[];
@@ -106,33 +115,58 @@ class ComposerApi {
   private async answer(route: Route) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+
     if (request.method() === "POST" && /\/(replies|notes)$/.test(path)) {
       this.sent.push({
         method: request.method(),
         path,
-        body: (request.postDataJSON() as Json | null) ?? null,
+        body: sendBody.parse(request.postDataJSON() ?? null),
       });
       await this.held;
-      return route.fulfill({
+
+      await route.fulfill({
+        status: 201,
         json: {
           message: {
             id: `sent-${this.sent.length}`,
+            conversationId: CONVERSATION,
             deliveryState: path.endsWith("/notes") ? "delivered" : "queued",
           },
         },
       });
+
+      return;
     }
+
     // A send invalidates the Support Hub cache, which reads these again.
     if (request.method() === "GET") {
-      if (path.endsWith("/agents"))
-        return route.fulfill({ json: { agents: [AGENT_RECORD] } });
-      if (path.endsWith("/canned-responses"))
-        return route.fulfill({ json: { cannedResponses: [] } });
-      if (path.endsWith(`/conversations/${CONVERSATION}`))
-        return route.fulfill({ json: { conversation: CONVERSATION_RECORD } });
+      if (path.endsWith("/agents")) {
+        await route.fulfill({ json: { agents: [AGENT_RECORD] } });
+
+        return;
+      }
+
+      if (path.endsWith("/canned-responses")) {
+        await route.fulfill({ json: { cannedResponses: [] } });
+
+        return;
+      }
+
+      if (path.endsWith(`/conversations/${CONVERSATION}`)) {
+        await route.fulfill({
+          json: { conversation: CONVERSATION_RECORD },
+        });
+
+        return;
+      }
     }
+
     this.unexpected.push(`${request.method()} ${path}`);
-    return route.fulfill({ status: 404, json: { error: "Not in fixture." } });
+
+    await route.fulfill({
+      status: 404,
+      json: { error: "Not in fixture." },
+    });
   }
 }
 
@@ -140,14 +174,14 @@ async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
     (window as SpecWindow).__keyLog = log;
-    window.addEventListener("keydown", (event) =>
+    window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
         ctrlKey: event.ctrlKey,
         shiftKey: event.shiftKey,
         defaultPrevented: event.defaultPrevented,
-      }),
-    );
+      });
+    });
   });
 }
 
@@ -165,30 +199,44 @@ async function watchFocusLoss(page: Page) {
     const spec = window as SpecWindow;
     spec.__focusLosses = losses;
     const pending = () => spec.__sendPending === true;
-    const describe = (node: EventTarget | null) =>
-      node instanceof Element
-        ? `${node.tagName.toLowerCase()} "${node.getAttribute("aria-label") ?? node.textContent?.trim().slice(0, 40) ?? ""}"`
-        : String(node);
+
+    const readAriaLabel = (element: Element) =>
+      element.getAttribute("aria-label");
+
+    const describeNode = (node: EventTarget | null) => {
+      if (!(node instanceof Element)) {
+        return node === null ? "null" : Object.prototype.toString.call(node);
+      }
+
+      return `${node.tagName.toLowerCase()} "${readAriaLabel(node) ?? node.textContent?.trim().slice(0, 40) ?? ""}"`;
+    };
+
     document.addEventListener(
       "focusout",
       (event) => {
-        if (event.relatedTarget === null)
+        if (event.relatedTarget === null) {
           losses.push({
             pending: pending(),
-            what: `focus left ${describe(event.target)} for the page`,
+            what: `focus left ${describeNode(event.target)} for the page`,
           });
+        }
       },
       true,
     );
+
     const frame = () => {
       const active = document.activeElement;
-      if (!active || active === document.body)
+
+      if (!active || active === document.body) {
         losses.push({
           pending: pending(),
           what: "a frame painted with the page focused",
         });
+      }
+
       requestAnimationFrame(frame);
     };
+
     requestAnimationFrame(frame);
   });
 }
@@ -207,9 +255,11 @@ const focusLosses = (page: Page) =>
 const nextFrames = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      }),
   );
 
 /** The editor's document as the user sees it: paragraphs and line breaks. */
@@ -228,6 +278,7 @@ async function expectDocument(
 /** The composer, its two editors and their send buttons. */
 function composerOf(page: Page) {
   const composer = page.getByRole("group", { name: "Conversation composer" });
+
   return {
     composer,
     reply: composer.getByRole("textbox", { name: "Reply message" }),
@@ -292,6 +343,20 @@ async function sendHeld(
   expect(api.sends(kind)).toHaveLength(sentBefore + 1);
 }
 
+async function tabUntilFocused(
+  page: Page,
+  target: Locator,
+  maxPresses: number,
+) {
+  for (let presses = 0; presses < maxPresses; presses += 1) {
+    if (await target.evaluate((node) => node === document.activeElement)) {
+      break;
+    }
+
+    await page.keyboard.press("Tab");
+  }
+}
+
 for (const viewport of VIEWPORTS) {
   test(`real Support composer: Ctrl+Enter sends the reply once and the note once without a line break, focus waits on the composer while each is pending and returns to the cleared editor, Shift+Enter breaks the line and Enter starts a paragraph at ${viewport.label}`, async ({
     page,
@@ -328,7 +393,7 @@ for (const viewport of VIEWPORTS) {
       },
     });
     const [sentReply] = api.sends("replies");
-    expect(sentReply!.body).toMatchObject({
+    expect(sentReply.body).toMatchObject({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       mode: "send",
@@ -373,7 +438,7 @@ for (const viewport of VIEWPORTS) {
         await expect(composer).toBeFocused();
       },
     });
-    expect(api.sends("notes")[0]!.body).toEqual({
+    expect(api.sends("notes")[0].body).toEqual({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       bodyText: "Called back",
@@ -409,7 +474,7 @@ for (const viewport of VIEWPORTS) {
         await expect(composer).toBeFocused();
       },
     });
-    expect(api.sends("replies")[1]!.body).toMatchObject({
+    expect(api.sends("replies")[1].body).toMatchObject({
       payload: {
         json: {
           type: "doc",
@@ -462,7 +527,7 @@ for (const viewport of VIEWPORTS) {
         await expect(sendReply).toBeFocused();
       },
     });
-    expect(api.sends("replies")[0]!.body).toMatchObject({
+    expect(api.sends("replies")[0].body).toMatchObject({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       mode: "send",
@@ -481,11 +546,9 @@ for (const viewport of VIEWPORTS) {
     await expect(note).toBeFocused();
     await page.keyboard.type("Sent the receipt again");
     await expect(addNote).toBeEnabled();
-    for (let presses = 0; presses < 8; presses += 1) {
-      if (await addNote.evaluate((node) => node === document.activeElement))
-        break;
-      await page.keyboard.press("Tab");
-    }
+
+    await tabUntilFocused(page, addNote, 8);
+
     await expect(addNote).toBeFocused();
     await sendHeld(page, api, {
       kind: "notes",
@@ -497,7 +560,7 @@ for (const viewport of VIEWPORTS) {
         await expect(addNote).toBeFocused();
       },
     });
-    expect(api.sends("notes")[0]!.body).toEqual({
+    expect(api.sends("notes")[0].body).toEqual({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       bodyText: "Sent the receipt again",

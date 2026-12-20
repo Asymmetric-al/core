@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const LOOPBACK_LITERAL = String.raw`(?:127(?:\.\d{1,3}){3}|\[::1\]|::1|0:0:0:0:0:0:0:1)`;
 
@@ -51,7 +52,7 @@ function literalStartSources(): string[] {
       "--",
       ...LITERAL_START_SOURCES.map((spec) => `:(glob)${spec}`),
     ],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf-8" },
   )
     .split("\0")
     .filter(Boolean);
@@ -60,7 +61,8 @@ function literalStartSources(): string[] {
 function loopbackBinds(text: string): string[] {
   return [...text.matchAll(BOUND_BY_A_FLAG)].map((match) => {
     const line = text.slice(0, match.index).split("\n").length;
-    return `${line}: ${match[0].replace(/\s+/g, " ")}`;
+
+    return `${line}: ${match[0].replaceAll(/\s+/g, " ")}`;
   });
 }
 
@@ -72,19 +74,30 @@ type Start = { where: string; command: string };
 
 async function resolvedPlaywrightStarts(): Promise<Start[]> {
   const starts: Start[] = [];
+
   async function readStarts(file: string) {
-    const config = (await import(path.join(ROOT, file))).default as {
-      webServer?: { command: string } | Array<{ command: string }>;
-    };
-    const servers = Array.isArray(config.webServer)
-      ? config.webServer
-      : config.webServer
-        ? [config.webServer]
-        : [];
-    for (const server of servers)
+    const serverConfig = z.object({ command: z.string() });
+
+    const { default: config } = z
+      .object({
+        default: z.object({
+          webServer: z.union([serverConfig, z.array(serverConfig)]).optional(),
+        }),
+      })
+      .parse(await import(path.join(ROOT, file)));
+
+    const webServer = config.webServer ?? [];
+    const servers = Array.isArray(webServer) ? webServer : [webServer];
+
+    for (const server of servers) {
       starts.push({ where: file, command: server.command });
+    }
   }
-  for (const file of PLAYWRIGHT_CONFIGS) await readStarts(file);
+
+  for (const file of PLAYWRIGHT_CONFIGS) {
+    await readStarts(file);
+  }
+
   vi.stubEnv("CMS_LOCAL_STRICT", "1");
   vi.stubEnv("PLAYWRIGHT_BASE_URL", "http://localhost:3005");
   vi.stubEnv("PLAYWRIGHT_MISSIONARY_BASE_URL", "http://localhost:4000");
@@ -92,19 +105,26 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
   vi.resetModules();
   await readStarts("playwright.config.ts");
   await readStarts("playwright.guest-giving.config.ts");
-  const shared = await import(path.join(ROOT, "tests/e2e/playwright-shared"));
+  const shared = await import("../../e2e/playwright-shared");
+
   for (const surface of [
     shared.ADMIN_SURFACE,
     shared.DONOR_SURFACE,
     shared.MISSIONARY_SURFACE,
   ]) {
-    const server = shared.defineBoneyardConfig(surface, process.env).webServer;
-    if (server)
+    const configured =
+      shared.defineBoneyardConfig(surface, process.env).webServer ?? [];
+
+    for (const server of Array.isArray(configured)
+      ? configured
+      : [configured]) {
       starts.push({
         where: `tests/e2e/playwright-shared.ts (${surface.app})`,
         command: server.command,
       });
+    }
   }
+
   return starts;
 }
 
@@ -133,10 +153,11 @@ describe("no start command binds a product app to a loopback IP literal, where N
     const found = literalStartSources()
       .filter((file) => !BOUND_SO_ON_PURPOSE.has(file))
       .flatMap((file) =>
-        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")).map(
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf-8")).map(
           (bind) => `${file}:${bind}`,
         ),
       );
+
     expect(found).toEqual([]);
   });
 
@@ -145,7 +166,7 @@ describe("no start command binds a product app to a loopback IP literal, where N
     (file) => {
       expect(literalStartSources()).toContain(file);
       expect(
-        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")),
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf-8")),
       ).not.toEqual([]);
     },
   );
@@ -167,18 +188,21 @@ describe("no start command binds a product app to a loopback IP literal, where N
   ] as const)(
     "on %s, no server a Playwright config starts resolves to a loopback IP literal",
     async (_label, env) => {
-      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      for (const [key, value] of Object.entries(env)) {
+        vi.stubEnv(key, value);
+      }
+
       const starts = await resolvedPlaywrightStarts();
+
+      const missionaryCommand: unknown =
+        expect.stringContaining("apps/missionary");
+
+      const adminCommand: unknown = expect.stringContaining("apps/admin");
+
       expect(starts).toEqual(
         expect.arrayContaining([
-          {
-            where: "playwright.config.ts",
-            command: expect.stringContaining("apps/missionary"),
-          },
-          {
-            where: "playwright.guest-giving.config.ts",
-            command: expect.stringContaining("apps/admin"),
-          },
+          { where: "playwright.config.ts", command: missionaryCommand },
+          { where: "playwright.guest-giving.config.ts", command: adminCommand },
         ]),
       );
       expect(

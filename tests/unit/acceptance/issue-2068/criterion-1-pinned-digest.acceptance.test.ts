@@ -14,7 +14,7 @@
  *   of criterion 2's flow (pre-change pin, then updated pin), because it reads
  *   whatever the current pin is.
  * - "Changing any one field of any entry": every primitive leaf of every
- *   catalog entry is changed in turn (module mock of `./catalog`), and the
+ *   catalog entry is changed in turn, and the
  *   public seam's digest must then differ from the pinned literal.
  * - "makes it fail": that test file is run in a child Vitest with a mutated
  *   catalog leaf or a mutated serializer and must fail with an assertion
@@ -37,11 +37,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildDocumentPurposeCatalogManifest,
-  DOCUMENT_PURPOSE_CATALOG,
   getDocumentPurposeCatalogDigest,
 } from "../../../../packages/api/src/generated-documents/purpose-catalog";
+import { DOCUMENT_PURPOSE_CATALOG } from "../../../../packages/api/src/generated-documents/purpose-catalog/catalog";
 import {
-  CATALOG_DIR,
   DIGEST_TEST_FILE,
   hexDigestLiterals,
   leafPaths,
@@ -52,16 +51,14 @@ import {
   withLeaf,
 } from "./catalog-scan";
 
-const CATALOG_MODULE = path.join(REPO_ROOT, CATALOG_DIR, "catalog.ts");
-const SERIALIZATION_MODULE = path.join(
-  REPO_ROOT,
-  CATALOG_DIR,
-  "serialization.ts",
-);
+const LEAF_TEST =
+  "criterion 1: every one-leaf mutation of every entry moves the public-seam digest away from the pinned literal";
+
 const MUTATION_CONFIG = path.join(
   REPO_ROOT,
   "tests/unit/acceptance/issue-2068/mutation/vitest.mutation.config.mts",
 );
+
 const VITEST_CLI = path.join(REPO_ROOT, "node_modules/vitest/vitest.mjs");
 
 function pinnedLiterals(): string[] {
@@ -70,6 +67,7 @@ function pinnedLiterals(): string[] {
 
 function livePin(): string | undefined {
   const live = getDocumentPurposeCatalogDigest();
+
   return pinnedLiterals().find((literal) => literal === live);
 }
 
@@ -78,12 +76,20 @@ interface ChildRun {
   output: string;
 }
 
-function runDigestTest(env: Record<string, string>): Promise<ChildRun> {
+function runDigestTest(
+  env: Record<string, string>,
+  filters = [DIGEST_TEST_FILE],
+): Promise<ChildRun> {
   const childEnv: NodeJS.ProcessEnv = {};
+
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(VITEST|TINYPOOL)/.test(key)) childEnv[key] = value;
+    if (!/^(VITEST|TINYPOOL)/.test(key)) {
+      childEnv[key] = value;
+    }
   }
+
   Object.assign(childEnv, env, { CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" });
+
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
@@ -93,27 +99,23 @@ function runDigestTest(env: Record<string, string>): Promise<ChildRun> {
         "--config",
         MUTATION_CONFIG,
         "--no-fsModuleCache",
-        DIGEST_TEST_FILE,
+        "--no-cache",
+        "--maxWorkers=1",
+        ...filters,
       ],
       { cwd: REPO_ROOT, env: childEnv },
     );
+
     let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
     child.on("error", reject);
     child.on("close", (status) => resolve({ status, output }));
   });
-}
-
-function expectAssertionFailure(run: ChildRun, label: string) {
-  expect(
-    run.status,
-    `${DIGEST_TEST_FILE} still passes under mutation "${label}", so the pin does not catch it`,
-  ).not.toBe(0);
-  expect(
-    run.output,
-    `${DIGEST_TEST_FILE} failed under "${label}" but not with an assertion failure:\n${run.output}`,
-  ).toMatch(/AssertionError/);
 }
 
 describe("issue #2068 done criterion 1: the literal pin", () => {
@@ -137,53 +139,88 @@ describe("issue #2068 done criterion 1: the literal pin", () => {
 
 describe('issue #2068 done criterion 1: "Changing any one field of any entry ... makes it fail"', () => {
   afterEach(() => {
-    vi.doUnmock(CATALOG_MODULE);
+    vi.unstubAllEnvs();
     vi.resetModules();
   });
 
-  it("criterion 1: every one-leaf mutation of every entry moves the public-seam digest away from the pinned literal", async () => {
-    const pin = livePin();
-    expect(
-      pin,
-      `${DIGEST_TEST_FILE} has no literal pin equal to the live digest`,
-    ).toBeDefined();
+  it(
+    LEAF_TEST,
+    async () => {
+      const sweep = process.env.ACC_2068_SWEEP_PIN;
+      const pin = sweep ?? livePin();
+      expect(
+        pin,
+        `${DIGEST_TEST_FILE} has no literal pin equal to the live digest`,
+      ).toBeDefined();
 
-    const catalog = DOCUMENT_PURPOSE_CATALOG as Record<string, unknown>;
-    const survivors: string[] = [];
-    let checked = 0;
-    for (const purposeId of Object.keys(catalog)) {
-      for (const leaf of leafPaths(catalog[purposeId])) {
-        const mutated = {
-          ...catalog,
-          [purposeId]: withLeaf(
-            catalog[purposeId],
-            leaf.path,
-            mutatedLeaf(leaf.value),
-          ),
-        };
-        vi.resetModules();
-        vi.doMock(CATALOG_MODULE, async (importOriginal) => ({
-          ...(await importOriginal<object>()),
-          DOCUMENT_PURPOSE_CATALOG: mutated,
-        }));
-        const serialization = (await import(
-          SERIALIZATION_MODULE
-        )) as typeof import("../../../../packages/api/src/generated-documents/purpose-catalog/serialization");
-        const digest = serialization.getDocumentPurposeCatalogDigest();
-        const manifestDigest =
-          serialization.buildDocumentPurposeCatalogManifest().digest;
-        if (digest === pin || manifestDigest === pin) {
-          survivors.push(`${purposeId} ${leaf.path.join(".")}`);
-        }
-        checked += 1;
+      if (!pin || !pinnedLiterals().includes(pin)) {
+        throw new Error("Missing catalog pin");
       }
-    }
-    expect(checked).toBeGreaterThan(100);
-    expect(
-      survivors,
-      `one-field mutations that keep the pinned digest:\n${survivors.join("\n")}`,
-    ).toEqual([]);
-  }, 120_000);
+
+      if (!sweep) {
+        const run = await runDigestTest(
+          {
+            ACC_2068_MUTANT_MODULE: "./catalog",
+            ACC_2068_MUTANT_PURPOSE: PURPOSE_ID,
+            ACC_2068_MUTANT_PATH: JSON.stringify([
+              "approved_data_view",
+              "view_version",
+            ]),
+            ACC_2068_SWEEP_PIN: pin,
+          },
+          [
+            import.meta.filename,
+            "-t",
+            LEAF_TEST,
+            "--reporter=verbose",
+            "--hideSkippedTests",
+          ],
+        );
+
+        if (run.status !== 0 || !run.output.includes(LEAF_TEST)) {
+          throw new Error(`Catalog sweep failed:\n${run.output}`);
+        }
+
+        return;
+      }
+
+      const catalog = DOCUMENT_PURPOSE_CATALOG;
+      const survivors: string[] = [];
+      let checked = 0;
+
+      for (const [purposeId, entry] of Object.entries(catalog)) {
+        for (const leaf of leafPaths(entry)) {
+          vi.stubEnv("ACC_2068_MUTANT_PURPOSE", purposeId);
+          vi.stubEnv("ACC_2068_MUTANT_PATH", JSON.stringify(leaf.path));
+          vi.resetModules();
+
+          const serialization =
+            await import("../../../../packages/api/src/generated-documents/purpose-catalog/serialization");
+
+          const digest = serialization.getDocumentPurposeCatalogDigest();
+
+          const manifest = serialization.buildDocumentPurposeCatalogManifest();
+          const manifestDigest = manifest.digest;
+          expect(manifest.entries).toContainEqual(
+            withLeaf(entry, leaf.path, mutatedLeaf(leaf.value)),
+          );
+
+          if (digest === pin || manifestDigest === pin) {
+            survivors.push(`${purposeId} ${leaf.path.join(".")}`);
+          }
+
+          checked += 1;
+        }
+      }
+
+      expect(checked).toBeGreaterThan(100);
+      expect(
+        survivors,
+        `one-field mutations that keep the pinned digest:\n${survivors.join("\n")}`,
+      ).toEqual([]);
+    },
+    120_000,
+  );
 });
 
 describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field or serializer change', () => {
@@ -204,6 +241,7 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
       leaf: ["access_policy", "portal"],
     },
   ];
+
   const serializerMutations = [
     "canonical_order",
     "serializer_version_bump",
@@ -225,7 +263,15 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
         ACC_2068_MUTANT_PURPOSE: purpose,
         ACC_2068_MUTANT_PATH: JSON.stringify(leaf),
       });
-      expectAssertionFailure(run, label);
+
+      expect(
+        run.status,
+        `${DIGEST_TEST_FILE} still passes under mutation "${label}", so the pin does not catch it`,
+      ).not.toBe(0);
+      expect(
+        run.output,
+        `${DIGEST_TEST_FILE} failed under "${label}" but not with an assertion failure:\n${run.output}`,
+      ).toMatch(/AssertionError/);
     },
     120_000,
   );
@@ -237,7 +283,15 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
         ACC_2068_MUTANT_MODULE: "./serialization",
         ACC_2068_SERIALIZER_MUTATION: mutation,
       });
-      expectAssertionFailure(run, mutation);
+
+      expect(
+        run.status,
+        `${DIGEST_TEST_FILE} still passes under mutation "${mutation}", so the pin does not catch it`,
+      ).not.toBe(0);
+      expect(
+        run.output,
+        `${DIGEST_TEST_FILE} failed under "${mutation}" but not with an assertion failure:\n${run.output}`,
+      ).toMatch(/AssertionError/);
     },
     120_000,
   );

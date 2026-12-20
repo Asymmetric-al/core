@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type {
   CrmRelationshipDomain,
   CrmRelationshipSortDirection,
@@ -56,6 +58,7 @@ function isRelationshipSortField(
 
 function parseLimit(value: string | null) {
   const parsed = Number.parseInt(value || "", 10);
+
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_LIMIT;
   }
@@ -64,12 +67,19 @@ function parseLimit(value: string | null) {
 }
 
 function parseDomains(values: string[]): CrmRelationshipDomain[] {
-  const domains = values
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim())
-    .filter(isRelationshipDomain);
+  const domains = new Set<CrmRelationshipDomain>();
 
-  return Array.from(new Set(domains));
+  for (const value of values) {
+    for (const part of value.split(",")) {
+      const trimmed = part.trim();
+
+      if (isRelationshipDomain(trimmed)) {
+        domains.add(trimmed);
+      }
+    }
+  }
+
+  return [...domains];
 }
 
 function parseSort(
@@ -92,22 +102,27 @@ function parseSort(
 const MAX_OFFSET = 2_147_483_647;
 
 function decodeBase64Url(value: string) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
   );
 
-  return Buffer.from(padded, "base64").toString("utf8");
+  return Buffer.from(padded, "base64").toString("utf-8");
 }
 
 function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf8")
+  return Buffer.from(value, "utf-8")
     .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll(/[=]+$/g, "");
 }
+
+const crmRelationshipCursorSchema = z.object({
+  offset: z.number().int().min(0).max(MAX_OFFSET),
+});
 
 export function encodeCrmRelationshipCursor(cursor: CrmRelationshipCursor) {
   return encodeBase64Url(JSON.stringify(cursor));
@@ -121,22 +136,11 @@ export function decodeCrmRelationshipCursor(
   }
 
   try {
-    const parsed = JSON.parse(
-      decodeBase64Url(value),
-    ) as Partial<CrmRelationshipCursor>;
-    if (
-      !parsed ||
-      typeof parsed.offset !== "number" ||
-      !Number.isInteger(parsed.offset) ||
-      parsed.offset < 0 ||
-      parsed.offset > MAX_OFFSET
-    ) {
-      return null;
-    }
+    const parsed = crmRelationshipCursorSchema.safeParse(
+      JSON.parse(decodeBase64Url(value)),
+    );
 
-    return {
-      offset: parsed.offset,
-    };
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

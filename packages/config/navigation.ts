@@ -15,8 +15,8 @@ import {
   ShieldCheck,
   Users,
   Zap,
-  type LucideIcon,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 export type Role =
   | "finance"
@@ -75,6 +75,15 @@ export const EVERY_ROLE: Role[] = [
   "admin",
 ];
 
+const NAV_SECTION_MAP = {
+  home: "home",
+  modules: "modules",
+  tools: "tools",
+  system: "system",
+} satisfies Record<NavSection, NavSection>;
+
+const NAV_SECTIONS: readonly NavSection[] = Object.values(NAV_SECTION_MAP);
+
 export const NAV_SECTION_LABELS: Record<NavSection, string | null> = {
   home: null,
   modules: "Modules",
@@ -125,6 +134,13 @@ export const navigation: NavItem[] = [
         title: "Relationships",
         href: "/crm/relationships",
         keywords: ["households", "pledges", "activity"],
+      },
+      {
+        id: "crm-imports",
+        title: "Import",
+        href: "/crm/imports",
+        requiredCapability: "imports.commit",
+        keywords: ["import", "upload", "spreadsheet", "migration"],
       },
     ],
   },
@@ -431,6 +447,7 @@ export function isNavItemAllowed(
   if (item.requiredCapability) {
     return Boolean(capabilities?.includes(item.requiredCapability));
   }
+
   return item.roles.includes(role);
 }
 
@@ -438,38 +455,47 @@ export function getNavItemsByRole(
   role: Role,
   capabilities?: readonly string[],
 ): NavItem[] {
-  return navigation
-    .filter((item) => isNavItemAllowed(item, role, capabilities))
-    .map((item) =>
+  return navigation.flatMap((item) => {
+    if (!isNavItemAllowed(item, role, capabilities)) {
+      return [];
+    }
+
+    if (
       item.items?.some(
         (sub) => sub.roles !== undefined || Boolean(sub.requiredCapability),
       )
-        ? {
-            ...item,
-            items: item.items.filter(
-              (sub) =>
-                (!sub.roles || sub.roles.includes(role)) &&
-                (!sub.requiredCapability ||
-                  Boolean(capabilities?.includes(sub.requiredCapability))),
-            ),
-          }
-        : item,
-    );
+    ) {
+      return [
+        {
+          ...item,
+          items: item.items.filter(
+            (sub) =>
+              (!sub.roles || sub.roles.includes(role)) &&
+              (!sub.requiredCapability ||
+                Boolean(capabilities?.includes(sub.requiredCapability))),
+          ),
+        },
+      ];
+    }
+
+    return [item];
+  });
 }
 
 /** The role's destinations grouped by sidebar section, in display order. */
 export function getNavSectionsByRole(
   role: Role,
   capabilities?: readonly string[],
-): Array<{ section: NavSection; label: string | null; items: NavItem[] }> {
+): { section: NavSection; label: string | null; items: NavItem[] }[] {
   const items = getNavItemsByRole(role, capabilities);
-  return (Object.keys(NAV_SECTION_LABELS) as NavSection[])
-    .map((section) => ({
-      section,
-      label: NAV_SECTION_LABELS[section],
-      items: items.filter((item) => item.section === section),
-    }))
-    .filter((group) => group.items.length > 0);
+
+  return NAV_SECTIONS.flatMap((section) => {
+    const sectionItems = items.filter((item) => item.section === section);
+
+    return sectionItems.length > 0
+      ? [{ section, label: NAV_SECTION_LABELS[section], items: sectionItems }]
+      : [];
+  });
 }
 
 /**
@@ -484,17 +510,21 @@ export function findNavDestination(
     href === "/"
       ? pathname === "/"
       : pathname === href || pathname.startsWith(`${href}/`);
+
   let best: { item: NavItem; sub: NavSubItem | null; length: number } | null =
     null;
+
   for (const item of navigation) {
     if (matches(item.href) && item.href.length > (best?.length ?? -1)) {
       best = { item, sub: null, length: item.href.length };
     }
+
     for (const sub of item.items ?? []) {
       if (matches(sub.href) && sub.href.length >= (best?.length ?? -1)) {
         best = { item, sub, length: sub.href.length };
       }
     }
   }
+
   return best ? { item: best.item, sub: best.sub } : null;
 }

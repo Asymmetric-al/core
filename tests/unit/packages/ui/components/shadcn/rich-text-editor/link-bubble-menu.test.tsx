@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import React from "react";
 import {
@@ -8,39 +8,19 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 import { flushSync } from "react-dom";
 
 import { EditorContext } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/editor-context";
 import { bubbleMenuShouldShowResults } from "../../../../../../../tests/mocks/tiptap-react-menus";
-
-const { toastError } = vi.hoisted(() => ({
-  toastError: vi.fn(),
-}));
-
-vi.mock("@tiptap/react", async (importOriginal) => {
-  const mod = await importOriginal<typeof import("@tiptap/react")>();
-  return {
-    ...mod,
-    useEditorState: ({
-      editor,
-      selector,
-    }: {
-      editor: unknown;
-      selector: (arg: { editor: unknown }) => unknown;
-    }) => selector({ editor }),
-  };
-});
-
-vi.mock("sonner", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("sonner")>();
-  Object.assign(actual.toast, {
-    error: (...args: unknown[]) => toastError(...args),
-  });
-  return actual;
-});
-
 import { LinkBubbleMenu } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/link-bubble-menu";
+
+import { Editor, Extension } from "@tiptap/react";
+import { toast } from "sonner";
+import { createDefaultExtensions } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/extensions";
+
+const editors = new Set<Editor>();
+let initialToasts = 0;
 
 function createEditor(overrides?: {
   href?: string;
@@ -48,37 +28,76 @@ function createEditor(overrides?: {
   isLink?: boolean;
 }) {
   const calls: string[] = [];
-  const chain = {
-    focus: () => chain,
-    extendMarkRange: () => (calls.push("extendMarkRange"), chain),
-    setLink: ({ href }: { href: string }) => (
-      calls.push(`setLink:${href}`),
-      chain
-    ),
-    unsetLink: () => (calls.push("unsetLink"), chain),
-    run: () => (calls.push("run"), true),
-  };
 
-  const editor = {
-    isEditable: overrides?.isEditable ?? true,
-    isActive: (name: string) =>
-      name === "link" ? (overrides?.isLink ?? true) : false,
-    getAttributes: (name: string) =>
-      name === "link" ? { href: overrides?.href ?? "https://example.com" } : {},
-    chain: () => chain,
-    isDestroyed: false,
-    on: (_event: string, _fn: () => void) => () => {},
-    off: () => {},
-    registerPlugin: () => {},
-    unregisterPlugin: () => {},
-  };
+  function record(command: string) {
+    return () => {
+      calls.push(command);
+
+      return true;
+    };
+  }
+
+  const commands = Extension.create({
+    name: "commandRecorder",
+    priority: 1,
+    addCommands() {
+      return {
+        focus: () => () => true,
+        extendMarkRange: () => record("extendMarkRange"),
+        setLink: ({ href }) => record(`setLink:${href}`),
+        unsetLink: () => record("unsetLink"),
+      };
+    },
+  });
+
+  const href = overrides?.href ?? "https://example.com";
+
+  const marks =
+    overrides?.isLink === false ? [] : [{ type: "link", attrs: { href } }];
+
+  const editor = new Editor({
+    extensions: [...createDefaultExtensions(), commands],
+    editable: overrides?.isEditable ?? true,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Sample", marks }],
+        },
+      ],
+    },
+  });
+
+  editors.add(editor);
+  editor.commands.setTextSelection(3);
+  initialToasts = toast.getHistory().length;
 
   return { editor, calls };
 }
 
+function InEditor({
+  editor,
+  children,
+}: {
+  editor: Editor;
+  children: React.ReactNode;
+}) {
+  const value = React.useMemo(() => ({ editor }), [editor]);
+
+  return (
+    <EditorContext.Provider value={value}>{children}</EditorContext.Provider>
+  );
+}
+
 afterEach(() => {
   cleanup();
-  toastError.mockReset();
+
+  for (const editor of editors) {
+    editor.destroy();
+  }
+
+  editors.clear();
   bubbleMenuShouldShowResults.length = 0;
 });
 
@@ -87,9 +106,9 @@ describe("rich-text-editor/link-bubble-menu", () => {
     const { editor } = createEditor({ isLink: false });
 
     render(
-      <EditorContext.Provider value={{ editor: editor as never }}>
+      <InEditor editor={editor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     expect(screen.queryByTestId("bubble-menu")).toBeNull();
@@ -99,9 +118,9 @@ describe("rich-text-editor/link-bubble-menu", () => {
     const { editor, calls } = createEditor({ href: "example.com" });
 
     render(
-      <EditorContext.Provider value={{ editor: editor as never }}>
+      <InEditor editor={editor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     const link = screen.getByRole("link");
@@ -111,7 +130,8 @@ describe("rich-text-editor/link-bubble-menu", () => {
 
     fireEvent.click(screen.getByLabelText("Edit link"));
     const input = screen.getByLabelText("Edit link URL");
-    expect((input as HTMLInputElement).value).toBe("example.com");
+    assert.instanceOf(input, HTMLInputElement);
+    expect(input.value).toBe("example.com");
 
     fireEvent.change(input, { target: { value: "https://new.example.com" } });
     fireEvent.click(screen.getByLabelText("Save link"));
@@ -132,24 +152,29 @@ describe("rich-text-editor/link-bubble-menu", () => {
     const { editor, calls } = createEditor({ href: "https://example.com" });
 
     render(
-      <EditorContext.Provider value={{ editor: editor as never }}>
+      <InEditor editor={editor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     fireEvent.click(screen.getByLabelText("Edit link"));
-    const input = screen.getByLabelText("Edit link URL") as HTMLInputElement;
+    const input = screen.getByLabelText("Edit link URL");
+    assert.instanceOf(input, HTMLInputElement);
     await waitFor(() => {
       expect(input.value).toBe("https://example.com");
     });
     flushSync(() => {
+      // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Saving this script URL must show an error toast and never call setLink with it.
       fireEvent.change(input, { target: { value: "javascript:alert(1)" } });
     });
     fireEvent.click(screen.getByLabelText("Save link"));
 
     await waitFor(() => {
-      expect(toastError).toHaveBeenCalledWith(
-        "Enter a web address, like https://example.org",
+      expect(toast.getHistory().slice(initialToasts)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Enter a web address, like https://example.org",
+        }),
       );
     });
     expect(document.activeElement).toBe(input);
@@ -164,12 +189,13 @@ describe("rich-text-editor/link-bubble-menu", () => {
       isEditable: false,
       isLink: true,
     });
+
     render(
-      <EditorContext.Provider value={{ editor: readOnlyEditor as never }}>
+      <InEditor editor={readOnlyEditor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
-    expect(bubbleMenuShouldShowResults.some((v) => v === false)).toBe(true);
+    expect(bubbleMenuShouldShowResults).toContain(false);
   });
 });

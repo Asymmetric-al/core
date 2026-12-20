@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { createDefaultEveModelPolicy } from "@asym/api/eve/model-policy";
 import { cleanup, render } from "@testing-library/react";
@@ -14,19 +14,19 @@ import {
 import type { EveModelPolicyAdminView } from "@asym/api/eve/model-policy/types";
 import type { AuthContext } from "@asym/auth/context";
 
+const adminMembership = {
+  tenantId: "00000000-0000-4000-8000-000000000002",
+  role: "staff",
+  staffRole: "development",
+  isActive: true,
+  isTenantAdmin: true,
+} satisfies AuthContext["memberships"][number];
+
 const baseAuth = {
   email: "operator@example.test",
   isAuthenticated: true,
   // AL-2675: an administrator is a staff membership with the flag.
-  memberships: [
-    {
-      tenantId: "00000000-0000-4000-8000-000000000002",
-      role: "staff",
-      staffRole: "development",
-      isActive: true,
-      isTenantAdmin: true,
-    },
-  ],
+  memberships: [adminMembership],
   profileId: "00000000-0000-4000-8000-000000000001",
   role: "admin",
   tenantId: "00000000-0000-4000-8000-000000000002",
@@ -54,7 +54,7 @@ describe("Eve operations workspace", () => {
       canAccessEveOperationsWorkspace(
         {
           ...baseAuth,
-          memberships: [{ ...baseAuth.memberships[0]!, isTenantAdmin: false }],
+          memberships: [{ ...adminMembership, isTenantAdmin: false }],
           role: "staff",
         },
         true,
@@ -90,6 +90,7 @@ describe("Eve operations workspace", () => {
 
   it("puts every required operations panel ahead of chat", () => {
     const view = render(<EveWorkspaceIndex />);
+
     const navigation = view.getByRole("navigation", {
       name: "Eve operations panels",
     });
@@ -143,6 +144,7 @@ describe("Eve operations workspace", () => {
         <EveCapabilityConnectionsPanel />
       </>,
     );
+
     expect(
       view.getByRole("link", { name: /^Notifications/ }).getAttribute("href"),
     ).toBe("#eve-notifications");
@@ -168,10 +170,11 @@ describe("Eve operations workspace", () => {
         reasoning: "high",
       },
     };
+
     const activePolicy = {
       activatedAt: "2026-07-17T00:00:00.000Z",
       createdAt: "2026-07-17T00:00:00.000Z",
-      createdByProfileId: baseAuth.profileId!,
+      createdByProfileId: baseAuth.profileId,
       evaluatedAt: "2026-07-17T00:01:00.000Z",
       evalStatus: "passed",
       evalSummary: {
@@ -185,12 +188,14 @@ describe("Eve operations workspace", () => {
       status: "active",
       version: 3,
     } satisfies NonNullable<EveModelPolicyAdminView["activePolicy"]>;
+
     const data = {
       activePolicy,
       budgetOverrides: [],
       canManage: true,
       policies: [activePolicy],
     } satisfies EveModelPolicyAdminView;
+
     const view = render(<EveModelPolicyReadiness data={data} />);
 
     expect(view.getByRole("heading", { name: "Eval health" })).toBeTruthy();

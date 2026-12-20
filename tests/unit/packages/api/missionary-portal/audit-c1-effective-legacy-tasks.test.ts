@@ -1,4 +1,13 @@
+import { z } from "zod";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
+import type { JsonObject } from "../../../../../packages/database/types/json";
+import type { LegacyGiftMoney } from "../../../../../packages/api/src/shared/effective-legacy-gifts";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 
 import { mapContributionAdjustmentRow } from "../../../../../packages/api/src/admin/contribution-shared/effective-values";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
@@ -20,25 +29,45 @@ import {
   recentGifts,
 } from "../../../../../packages/missionary/components/home/home-model";
 
+function homeSnapshot(
+  snapshot: Awaited<ReturnType<typeof getMissionaryPortalSnapshot>>,
+) {
+  return {
+    ...snapshot,
+    publicPage: {
+      ...snapshot.publicPage,
+      socialLinks: jsonObjectSchema.parse(snapshot.publicPage.socialLinks),
+    },
+  };
+}
+
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const PROFILE = "33333333-3333-4333-8333-333333333333";
 const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject & { donation_id?: string | null };
 
-function createFakeClient(tables: Record<string, Row[]>) {
+type Gift = Row & LegacyGiftMoney;
+
+function createFakeClient(
+  tables: Record<string, Row[]> & { donations: Gift[] },
+) {
   const strict = strictTableClient(tables);
+
   const answer = (name: string, rows: readonly Row[]) =>
     new StrictTableQuery(name, rows);
-  return {
-    rpc(name: string, args?: Row) {
+
+  const fixture = {
+    rpc(name: string, args?: { p_donation_ids?: string[] }) {
       if (name === "missionary_own_workspace_record") {
         return strict.from("missionaries");
       }
+
       if (name === "missionary_own_partners") {
         return strict.from("donors");
       }
+
       if (
         name === "missionary_posted_effective_lines" ||
         name === "posted_gift_effective_lines_for_staff" ||
@@ -46,13 +75,16 @@ function createFakeClient(tables: Record<string, Row[]>) {
       ) {
         return answer(name, []);
       }
+
       if (name === "missionary_own_tasks") {
         return strict.from("missionary_tasks");
       }
+
       if (name === "missionary_own_legacy_adjustments") {
         const ids = Array.isArray(args?.p_donation_ids)
-          ? (args.p_donation_ids as string[])
+          ? args.p_donation_ids
           : [];
+
         return answer(
           name,
           (tables.contribution_adjustments ?? []).filter(
@@ -61,6 +93,7 @@ function createFakeClient(tables: Record<string, Row[]>) {
           ),
         );
       }
+
       if (name === "missionary_own_legacy_gifts") {
         const correctionsOf = (row: Row) =>
           (tables.contribution_adjustments ?? [])
@@ -70,29 +103,88 @@ function createFakeClient(tables: Record<string, Row[]>) {
                 adjustment.donation_id === row.id,
             )
             .map(mapContributionAdjustmentRow);
+
         return answer(
           name,
           (tables.donations ?? [])
             .filter(
               (row) =>
                 row.intake_format === "legacy_header" &&
-                holdsLegacyGift(row as never, correctionsOf(row), WORKER),
+                holdsLegacyGift(row, correctionsOf(row), WORKER),
             )
-            .map((row) =>
-              toWorkerLegacyGift(row as never, correctionsOf(row), WORKER),
-            )
-            .filter((row): row is Row => row !== null),
+            .map((row) => toWorkerLegacyGift(row, correctionsOf(row), WORKER))
+            .filter((row) => row !== null),
         );
       }
+
       throw new Error(`Unexpected RPC ${name}`);
     },
     from: (table: string) => strict.from(table),
   };
+
+  return createFakeSupabaseClient(async (request, init) => {
+    const url = postgrestRequestUrl(request);
+    const name = defined(url.pathname.split("/").at(-1));
+    const params = url.searchParams;
+
+    const args =
+      name === "missionary_own_legacy_adjustments"
+        ? z
+            .object({ p_donation_ids: z.array(z.string()).optional() })
+            .parse(await new Response(init?.body).json())
+        : undefined;
+
+    const query = url.pathname.includes("/rpc/")
+      ? fixture.rpc(name, args)
+      : fixture.from(name);
+
+    for (const [column, filter] of params) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "order") {
+        for (const clause of filter.split(",")) {
+          const [key, direction, nulls] = clause.split(".");
+
+          query.order(defined(key), {
+            ascending: direction !== "desc",
+            ...(nulls !== undefined && { nullsFirst: nulls === "nullsfirst" }),
+          });
+        }
+      } else if (column === "limit") {
+        const offset = Number(params.get("offset"));
+
+        query.range(offset, offset + Number(filter) - 1);
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("neq.")) {
+        query.neq(column, filter.slice(4));
+      } else if (filter.startsWith("gte.")) {
+        query.gte(column, filter.slice(4));
+      } else if (filter.startsWith("gt.")) {
+        query.gt(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
+      } else if (column !== "offset") {
+        throw new Error(`Unexpected filter ${column}=${filter}`);
+      }
+    }
+
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      query.single();
+    }
+
+    const { data, error } = await query;
+
+    return error ? Response.json(error, { status: 406 }) : Response.json(data);
+  });
 }
 
 describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on corrected and refunded legacy giving", () => {
   it("matches corrected gift, partial refund, and full refund across Home, Analytics, and Reports while preserving donor anonymity", async () => {
-    const legacyDonations: Row[] = [
+    const legacyDonations: Gift[] = [
       {
         id: "gift-corrected",
         tenant_id: TENANT,
@@ -117,7 +209,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
         fund_id: "fund-1",
         missionary_id: WORKER,
         amount: 10_000,
-        refund_amount: 3_250,
+        refund_amount: 3250,
         currency: "usd",
         status: "completed",
         donation_type: "one_time",
@@ -133,8 +225,8 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
         donor_id: "donor-named",
         fund_id: "fund-1",
         missionary_id: WORKER,
-        amount: 8_000,
-        refund_amount: 8_000,
+        amount: 8000,
+        refund_amount: 8000,
         currency: "usd",
         status: "completed",
         donation_type: "one_time",
@@ -217,49 +309,54 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: client as never,
+      sessionClient: client,
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
-    const homeGifts = recentGifts(snapshot, 10);
+
+    const homeGifts = recentGifts(homeSnapshot(snapshot), 10);
 
     expect(homeGifts.map((g) => [g.id, g.amountCents, g.name])).toEqual([
-      ["gift-partial-refund", 6_750, "Anonymous partner"],
+      ["gift-partial-refund", 6750, "Anonymous partner"],
       ["gift-corrected", 15_075, "Ada Lovelace"],
     ]);
     expect(homeGifts.find((g) => g.id === "gift-full-refund")).toBeUndefined();
     expect(snapshot.support.giftCount).toBe(2);
 
     const historyRes = await readMissionaryGiftHistory(
-      client as never,
+      client,
       WORKER,
       "2026-01-01T00:00:00.000Z",
       { tenantId: TENANT, useMissionaryReader: true },
     );
+
     expect(historyRes.error).toBeNull();
     const analytics = projectMetricsMoney(historyRes.data ?? []);
+
     const analyticsSettled = analytics.donations.filter(
       (g) => g.status === "completed",
     );
+
     expect(analyticsSettled.map((g) => [g.id, g.amount])).toEqual([
       ["gift-corrected", 15_075],
-      ["gift-partial-refund", 6_750],
+      ["gift-partial-refund", 6750],
     ]);
     expect(
       analytics.donations.find((g) => g.id === "gift-full-refund")?.status,
     ).toBe("refunded");
 
     const report = await buildAdminCrmReport({
-      sessionClient: client as never,
+      sessionClient: client,
       tenantId: TENANT,
       params: {
         slice: "missionaries",
         filters: { search: null, dateFrom: null, dateTo: null },
       },
     });
+
     const workerRow = report.rows.find((row) => row.id === WORKER);
-    expect(workerRow?.amountCents).toBe(15_075 + 6_750);
+    expect(workerRow?.amountCents).toBe(15_075 + 6750);
     expect(workerRow?.giftCount).toBe(2);
   });
 });
@@ -272,7 +369,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       donor_id: donorId,
       fund_id: "fund-1",
       missionary_id: WORKER,
-      amount: id === "gift-recurrency" ? 10_000 : 5_000,
+      amount: id === "gift-recurrency" ? 10_000 : 5000,
       refund_amount: 0,
       currency: "usd",
       status: "completed",
@@ -283,6 +380,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       gift_date: `2026-08-${day}T00:00:00.000Z`,
       created_at: `2026-08-${day}T00:00:00.000Z`,
     });
+
     const partner = (id: string, name: string) => ({
       id,
       tenant_id: TENANT,
@@ -337,7 +435,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
           tenant_id: TENANT,
           donation_id: "gift-recurrency",
           status: "applied",
-          effective_values: { amountCents: 8_000, currency: "eur" },
+          effective_values: { amountCents: 8000, currency: "eur" },
           created_at: "2026-08-12T00:00:00.000Z",
         },
       ],
@@ -347,25 +445,28 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: client as never,
+      sessionClient: client,
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     const home = new Map(
-      recentGifts(snapshot, 10).map((gift) => [
+      recentGifts(homeSnapshot(snapshot), 10).map((gift) => [
         gift.id,
         [gift.amountCents, gift.currency?.toUpperCase() ?? null],
       ]),
     );
 
     const historyRes = await readMissionaryGiftHistory(
-      client as never,
+      client,
       WORKER,
       "2026-01-01T00:00:00.000Z",
       { tenantId: TENANT, useMissionaryReader: true },
     );
+
     expect(historyRes.error).toBeNull();
+
     const analytics = new Map(
       projectMetricsMoney(historyRes.data ?? []).donations.map((gift) => [
         gift.id,
@@ -374,13 +475,14 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
     );
 
     const report = await buildAdminCrmReport({
-      sessionClient: client as never,
+      sessionClient: client,
       tenantId: TENANT,
       params: {
         slice: "donors",
         filters: { search: null, dateFrom: null, dateTo: null },
       },
     });
+
     const reports = new Map(
       report.rows.map((row) => [
         row.id,
@@ -388,20 +490,21 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       ]),
     );
 
-    expect(reports.get("donor-corrected")).toEqual([8_000, "EUR"]);
-    expect(home.get("gift-recurrency")).toEqual([8_000, "EUR"]);
-    expect(analytics.get("gift-recurrency")).toEqual([8_000, "EUR"]);
+    expect(reports.get("donor-corrected")).toEqual([8000, "EUR"]);
+    expect(home.get("gift-recurrency")).toEqual([8000, "EUR"]);
+    expect(analytics.get("gift-recurrency")).toEqual([8000, "EUR"]);
 
-    expect(reports.get("donor-plain")).toEqual([5_000, "USD"]);
-    expect(home.get("gift-plain")).toEqual([5_000, "USD"]);
-    expect(analytics.get("gift-plain")).toEqual([5_000, "USD"]);
+    expect(reports.get("donor-plain")).toEqual([5000, "USD"]);
+    expect(home.get("gift-plain")).toEqual([5000, "USD"]);
+    expect(analytics.get("gift-plain")).toEqual([5000, "USD"]);
 
     const stored = {
-      amount: 5_000,
+      amount: 5000,
       currency: "Usd",
       status: "completed",
       missionary_id: WORKER,
     };
+
     expect(toWorkerLegacyGift(stored, [], WORKER)?.currency).toBe("Usd");
     expect(
       toWorkerLegacyGift(
@@ -411,13 +514,13 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
             id: "adj-amount",
             donation_id: "gift-stored",
             status: "applied",
-            effective_values: { amountCents: 4_000 },
+            effective_values: { amountCents: 4000 },
             created_at: "2026-08-12T00:00:00.000Z",
           }),
         ],
         WORKER,
       ),
-    ).toMatchObject({ amount: 4_000, currency: "Usd" });
+    ).toMatchObject({ amount: 4000, currency: "Usd" });
   });
 });
 
@@ -507,14 +610,14 @@ describe("Audit 3 M11: Missionary Home overdue task count and oldest task includ
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: client as never,
+      sessionClient: client,
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
 
     const needsYou = buildNeedsYou({
-      snapshot,
+      snapshot: homeSnapshot(snapshot),
       followRequestCount: 0,
       now: new Date(2026, 7, 20),
     });

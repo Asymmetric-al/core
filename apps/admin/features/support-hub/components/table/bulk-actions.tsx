@@ -30,11 +30,8 @@ import {
   useToggleSupportLabel,
 } from "../../hooks/use-support-mutations";
 import { SUPPORT_AGENT_SETUP_MESSAGE } from "../../lib/agent-setup";
-import {
-  describeBulkReport,
-  runBulkMutations,
-  type BulkMutationReport,
-} from "../../lib/bulk-mutations";
+import { describeBulkReport, runBulkMutations } from "../../lib/bulk-mutations";
+import type { BulkMutationReport } from "../../lib/bulk-mutations";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 
@@ -61,7 +58,10 @@ function toastBulkReport(
   failureMessage: string,
 ) {
   const said = describeBulkReport(report, successMessage, failureMessage);
-  if (said) toast[said.tone](said.message);
+
+  if (said) {
+    toast[said.tone](said.message);
+  }
 }
 
 /**
@@ -84,6 +84,7 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
   const [pendingLabelRows, setPendingLabelRows] = React.useState<
     SupportConversation[]
   >([]);
+
   const isLabelDialogOpen = pendingLabelRows.length > 0;
 
   const closeLabelDialog = () => setPendingLabelRows([]);
@@ -91,14 +92,19 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
   const applyLabel = async (label: SupportLabel) => {
     const rows = pendingLabelRows;
     closeLabelDialog();
-    if (rows.length === 0) return;
-    const report = await runBulkMutations(rows, (row) =>
-      toggleLabel.mutateAsync({
+
+    if (rows.length === 0) {
+      return;
+    }
+
+    const report = await runBulkMutations(rows, async (row) => {
+      await toggleLabel.mutateAsync({
         conversationId: row.id,
         labelId: label.id,
         mode: "add",
-      }),
-    );
+      });
+    });
+
     toastBulkReport(
       report,
       rows.length === 1
@@ -113,40 +119,44 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
       label: "Mark resolved",
       icon: Check,
       onClick: (rows) => {
-        void runBulkMutations(rows, (row) =>
-          setStatus.mutateAsync({
+        runBulkMutations(rows, async (row) => {
+          await setStatus.mutateAsync({
             conversationId: row.id,
             status: "resolved",
-          }),
-        ).then((report) =>
-          toastBulkReport(
-            report,
-            rows.length === 1
-              ? "Marked 1 conversation resolved."
-              : `Marked ${rows.length} conversations resolved.`,
-            "Could not mark every conversation resolved.",
-          ),
-        );
+          });
+        })
+          .then((report) =>
+            toastBulkReport(
+              report,
+              rows.length === 1
+                ? "Marked 1 conversation resolved."
+                : `Marked ${rows.length} conversations resolved.`,
+              "Could not mark every conversation resolved.",
+            ),
+          )
+          .catch(globalThis.reportError);
       },
     },
     {
       label: "Mark pending",
       icon: Clock,
       onClick: (rows) => {
-        void runBulkMutations(rows, (row) =>
-          setStatus.mutateAsync({
+        runBulkMutations(rows, async (row) => {
+          await setStatus.mutateAsync({
             conversationId: row.id,
             status: "pending",
-          }),
-        ).then((report) =>
-          toastBulkReport(
-            report,
-            rows.length === 1
-              ? "Marked 1 conversation pending."
-              : `Marked ${rows.length} conversations pending.`,
-            "Could not mark every conversation pending.",
-          ),
-        );
+          });
+        })
+          .then((report) =>
+            toastBulkReport(
+              report,
+              rows.length === 1
+                ? "Marked 1 conversation pending."
+                : `Marked ${rows.length} conversations pending.`,
+              "Could not mark every conversation pending.",
+            ),
+          )
+          .catch(globalThis.reportError);
       },
     },
     {
@@ -154,20 +164,22 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
       icon: Clock,
       onClick: (rows) => {
         const snoozedUntil = new Date(Date.now() + 24 * HOUR_MS).toISOString();
-        void runBulkMutations(rows, (row) =>
-          snooze.mutateAsync({
+        runBulkMutations(rows, async (row) => {
+          await snooze.mutateAsync({
             conversationId: row.id,
             snoozedUntil,
-          }),
-        ).then((report) =>
-          toastBulkReport(
-            report,
-            rows.length === 1
-              ? "Snoozed 1 conversation for 24h."
-              : `Snoozed ${rows.length} conversations for 24h.`,
-            "Could not snooze every conversation.",
-          ),
-        );
+          });
+        })
+          .then((report) =>
+            toastBulkReport(
+              report,
+              rows.length === 1
+                ? "Snoozed 1 conversation for 24h."
+                : `Snoozed ${rows.length} conversations for 24h.`,
+              "Could not snooze every conversation.",
+            ),
+          )
+          .catch(globalThis.reportError);
       },
     },
     {
@@ -176,29 +188,36 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
       onClick: (rows) => {
         if (!currentAgentId) {
           toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
           return;
         }
-        void runBulkMutations(rows, (row) =>
-          assign.mutateAsync({
+
+        runBulkMutations(rows, async (row) => {
+          await assign.mutateAsync({
             conversationId: row.id,
             assigneeAgentId: currentAgentId,
-          }),
-        ).then((report) =>
-          toastBulkReport(
-            report,
-            rows.length === 1
-              ? "Assigned 1 conversation to you."
-              : `Assigned ${rows.length} conversations to you.`,
-            "Could not assign every conversation.",
-          ),
-        );
+          });
+        })
+          .then((report) =>
+            toastBulkReport(
+              report,
+              rows.length === 1
+                ? "Assigned 1 conversation to you."
+                : `Assigned ${rows.length} conversations to you.`,
+              "Could not assign every conversation.",
+            ),
+          )
+          .catch(globalThis.reportError);
       },
     },
     {
       label: "Add label...",
       icon: Tag,
       onClick: (rows) => {
-        if (rows.length === 0) return;
+        if (rows.length === 0) {
+          return;
+        }
+
         setPendingLabelRows(rows);
       },
     },
@@ -208,7 +227,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
     <Dialog
       open={isLabelDialogOpen}
       onOpenChange={(open) => {
-        if (!open) closeLabelDialog();
+        if (!open) {
+          closeLabelDialog();
+        }
       }}
     >
       <DialogContent className="sm:max-w-md">
@@ -230,7 +251,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
                 <CommandItem
                   key={label.id}
                   value={label.slug}
-                  onSelect={() => void applyLabel(label)}
+                  onSelect={() => {
+                    applyLabel(label).catch(globalThis.reportError);
+                  }}
                 >
                   <Badge variant={LABEL_BADGE_VARIANTS[label.tone]}>
                     {label.name}

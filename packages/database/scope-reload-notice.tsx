@@ -31,7 +31,7 @@ import type { ReactElement } from "react";
  */
 
 /** How long the notice waits for the reload before offering a way out. */
-export const STUCK_AFTER_MS = 6_000;
+export const STUCK_AFTER_MS = 6000;
 
 export interface ScopeReloadViewProps {
   /** The reload was refused by its bound or has not happened: offer a way out. */
@@ -96,6 +96,36 @@ export function useReloadStuck(
   return useSyncExternalStore(subscribe, status.read, status.read);
 }
 
+/** The view without the app's components: the same content and roles. */
+function PlainScopeReloadView({
+  stuck,
+  reload,
+  homeHref,
+}: ScopeReloadViewProps) {
+  const reloadButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (stuck) {
+      reloadButton.current?.focus();
+    }
+  }, [stuck]);
+
+  return (
+    <div data-scope-reload-notice="">
+      <p role="status" aria-live="polite">
+        {stuck ? SCOPE_RELOAD_MESSAGES.stuck : SCOPE_RELOAD_MESSAGES.reloading}
+      </p>
+      {stuck ? (
+        <p>
+          <button ref={reloadButton} type="button" onClick={reload}>
+            Reload
+          </button>{" "}
+          <a href={homeHref}>Go to home</a>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function ScopeReloadNotice({
   requestReload = true,
   cause = "crossing",
@@ -113,6 +143,7 @@ export function ScopeReloadNotice({
   const stuck = useReloadStuck(requestReload, cause, STUCK_AFTER_MS);
 
   const renderView = useContext(ScopeReloadViewContext);
+
   const props = {
     stuck,
     reload: () => window.location.reload(),
@@ -120,31 +151,4 @@ export function ScopeReloadNotice({
   };
 
   return renderView ? renderView(props) : <PlainScopeReloadView {...props} />;
-}
-
-/** The view without the app's components: the same content and roles. */
-function PlainScopeReloadView({
-  stuck,
-  reload,
-  homeHref,
-}: ScopeReloadViewProps) {
-  const reloadButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (stuck) reloadButton.current?.focus();
-  }, [stuck]);
-  return (
-    <div data-scope-reload-notice="">
-      <p role="status" aria-live="polite">
-        {stuck ? SCOPE_RELOAD_MESSAGES.stuck : SCOPE_RELOAD_MESSAGES.reloading}
-      </p>
-      {stuck ? (
-        <p>
-          <button ref={reloadButton} type="button" onClick={reload}>
-            Reload
-          </button>{" "}
-          <a href={homeHref}>Go to home</a>
-        </p>
-      ) : null}
-    </div>
-  );
 }

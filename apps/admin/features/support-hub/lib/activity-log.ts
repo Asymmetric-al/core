@@ -34,6 +34,13 @@ interface SupportActivityResult {
   messageId: string;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
 /**
  * Posts an activity line as a private note through
  * `/api/admin/support/conversations/{id}/notes`. Without an agent actor it
@@ -48,7 +55,9 @@ export async function logSupportActivity({
   if (!actor || actor.role !== "agent") {
     return { messageId: "" };
   }
+
   const text = failed ? `failed: ${body}` : body;
+
   const response = await supportApiWrite(
     `/api/admin/support/conversations/${conversation.id}/notes`,
     "POST",
@@ -60,12 +69,6 @@ export async function logSupportActivity({
     },
     supportMessageWriteAnswer,
   );
-  return { messageId: response.message.id };
-}
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return { messageId: response.message.id };
 }

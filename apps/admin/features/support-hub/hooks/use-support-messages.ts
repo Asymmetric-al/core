@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportMessage } from "@asym/database/hooks";
@@ -19,7 +20,7 @@ interface UseSupportMessagesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
 }
 
 /**
@@ -46,15 +47,21 @@ export function useSupportMessages(
   });
 
   const data = React.useMemo<SupportMessage[]>(() => {
-    if (!conversationId) return [];
+    if (!conversationId) {
+      return [];
+    }
+
     const rows = query.data ?? [];
+
     const filtered = options.excludePrivate
       ? rows.filter((row) => !row.isPrivate)
       : rows;
-    return Array.from(filtered).sort((left, right) => {
+
+    return [...filtered].sort((left, right) => {
       if (left.postedAt === right.postedAt) {
         return left.id.localeCompare(right.id);
       }
+
       return left.postedAt < right.postedAt ? -1 : 1;
     });
   }, [conversationId, options.excludePrivate, query.data]);

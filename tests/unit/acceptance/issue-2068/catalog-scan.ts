@@ -17,10 +17,15 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import {
+  isBoolean,
+  isNumber,
+  isObject,
+  isString,
+} from "../../helpers/workflow-values";
 
 export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "..",
   "..",
   "..",
@@ -52,6 +57,7 @@ export const DIGEST_TEST_FILE =
 /** The test files In item 4 names for the updated values. */
 export const CATALOG_TEST_FILE =
   "tests/unit/packages/api/document-purpose-catalog.test.ts";
+
 export const AVAILABILITY_TEST_FILE =
   "tests/unit/packages/api/document-purpose-availability.test.ts";
 
@@ -165,20 +171,20 @@ export const ADDED_SECTION_FIELDS = [
 export const BASE_VIEW_VERSION = 1;
 
 export function readRepoFile(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
-export function git(args: string[]): {
-  status: number;
-  stdout: string;
-  stderr: string;
-} {
+export function git(args: string[]) {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (result.error) throw result.error;
+
+  if (result.error) {
+    throw result.error;
+  }
+
   return {
     status: result.status ?? 1,
     stdout: result.stdout,
@@ -194,6 +200,7 @@ export function git(args: string[]): {
  */
 export function gitChecked(args: string[]): string {
   const result = git(args);
+
   if (result.status !== 0) {
     const stderr = result.stderr.trim();
     throw new Error(
@@ -202,13 +209,14 @@ export function gitChecked(args: string[]): string {
       }`,
     );
   }
+
   return result.stdout;
 }
 
 /** Every quoted 64-character hex literal in a source text, lowercased. */
 export function hexDigestLiterals(source: string): string[] {
   return [...source.matchAll(/["'`]([0-9a-fA-F]{64})["'`]/g)].map((match) =>
-    (match[1] as string).toLowerCase(),
+    match[0].slice(1, -1).toLowerCase(),
   );
 }
 
@@ -222,19 +230,30 @@ export function leafPaths(
       leafPaths(child, [...prefix, index]),
     );
   }
-  if (typeof value === "object" && value !== null) {
+
+  if (isObject(value)) {
     return Object.entries(value).flatMap(([key, child]) =>
       leafPaths(child, [...prefix, key]),
     );
   }
+
   return [{ path: prefix, value }];
 }
 
 /** A different primitive of the same kind, so a mutation is one-field only. */
-export function mutatedLeaf(value: unknown): unknown {
-  if (typeof value === "boolean") return !value;
-  if (typeof value === "number") return value + 1;
-  if (typeof value === "string") return `${value}~mutated`;
+export function mutatedLeaf(value: unknown) {
+  if (isBoolean(value)) {
+    return !value;
+  }
+
+  if (isNumber(value)) {
+    return value + 1;
+  }
+
+  if (isString(value)) {
+    return `${value}~mutated`;
+  }
+
   return "mutated";
 }
 
@@ -244,11 +263,24 @@ export function withLeaf<T>(
   leafPath: (string | number)[],
   next: unknown,
 ): T {
-  const clone = structuredClone(root) as Record<string | number, unknown>;
-  let cursor = clone;
+  const clone = structuredClone(root);
+  let cursor: unknown = clone;
+
   for (const key of leafPath.slice(0, -1)) {
-    cursor = cursor[key] as Record<string | number, unknown>;
+    if (!isObject(cursor)) {
+      throw new TypeError(`catalog mutant: invalid path at ${key}`);
+    }
+
+    cursor = Object.entries(cursor).find(([name]) => name === String(key))?.[1];
   }
-  cursor[leafPath.at(-1) as string | number] = next;
-  return clone as T;
+
+  const key = leafPath.at(-1);
+
+  if (!isObject(cursor) || key === undefined) {
+    throw new TypeError("catalog mutant: invalid leaf path");
+  }
+
+  Object.assign(cursor, { [key]: next });
+
+  return clone;
 }

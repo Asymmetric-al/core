@@ -1,6 +1,7 @@
-import pg from "pg";
+import { Client } from "pg";
 import { libpqQueryEntries } from "../../../packages/env/src/database-url.mjs";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { LOCAL_DATABASE_URL } from "../../../scripts/cms/lib/local-data.mjs";
 import {
@@ -10,14 +11,22 @@ import {
 
 /** How node-postgres, which Payload uses, reads the connection string. */
 function parse(connectionString: string) {
-  const client = new pg.Client({ connectionString }) as unknown as {
-    connectionParameters: { database: string; options?: string; user: string };
-  };
-  return client.connectionParameters;
+  const { connectionParameters } = z
+    .object({
+      connectionParameters: z.object({
+        database: z.string(),
+        options: z.string().nullish(),
+        user: z.string(),
+      }),
+    })
+    .parse(new Client({ connectionString }));
+
+  return connectionParameters;
 }
 
 const HOSTED_RUNTIME =
   "postgresql://cms_runtime.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require";
+
 const HOSTED_MIGRATION =
   "postgresql://cms_owner.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require";
 
@@ -49,6 +58,7 @@ describe("CMS migration connection (plan 7.2)", () => {
     const resolved = resolveCmsMigrationDatabaseUrl({
       SUPABASE_DB_URL: HOSTED_MIGRATION.replace("cms_owner.", "postgres."),
     });
+
     expect(new URL(resolved.databaseUrl).host).toBe(
       new URL(LOCAL_DATABASE_URL).host,
     );
@@ -56,6 +66,7 @@ describe("CMS migration connection (plan 7.2)", () => {
 
   it("migrates a loopback database as cms_owner through the session role", () => {
     const local = "postgresql://postgres:postgres@127.0.0.1:57432/wp12_fixture";
+
     const resolved = resolveCmsMigrationDatabaseUrl({
       PAYLOAD_DATABASE_URI: local,
     });
@@ -77,9 +88,11 @@ describe("CMS migration connection (plan 7.2)", () => {
       PAYLOAD_DATABASE_URI:
         "postgresql://postgres:postgres@127.0.0.1:54322/postgres?options=-c%20statement_timeout%3D0",
     });
+
     const query = resolved.databaseUrl.slice(
       resolved.databaseUrl.indexOf("?") + 1,
     );
+
     expect(query).not.toContain("+");
     const libpq = Object.fromEntries(libpqQueryEntries(resolved.databaseUrl));
     expect(libpq.options).toBe("-c statement_timeout=0 -c role=cms_owner");
@@ -93,6 +106,7 @@ describe("CMS migration connection (plan 7.2)", () => {
       PAYLOAD_DATABASE_URI:
         "postgresql://postgres:postgres@localhost:54322/postgres?options=-c%20statement_timeout%3D0",
     });
+
     expect(parse(resolved.databaseUrl).options).toBe(
       "-c statement_timeout=0 -c role=cms_owner",
     );
@@ -142,12 +156,18 @@ describe("CMS migration connection (plan 7.2)", () => {
         PAYLOAD_MIGRATION_DATABASE_URI: "postgresql://cms_owner:secret-value@",
       }),
     ).toThrow(/valid Postgres URL/);
+
+    let failure: unknown;
+
     try {
       resolveCmsMigrationDatabaseUrl({
         PAYLOAD_MIGRATION_DATABASE_URI: "postgresql://cms_owner:secret-value@",
       });
     } catch (error) {
-      expect(String(error)).not.toContain("secret-value");
+      failure = error;
     }
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(String(failure)).not.toContain("secret-value");
   });
 });

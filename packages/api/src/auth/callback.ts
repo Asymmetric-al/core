@@ -44,7 +44,9 @@ export function callbackRedirect(
   if (!path.startsWith("/") || path.startsWith("//")) {
     throw new Error("callbackRedirect takes a same-host path");
   }
+
   const location = options.sameApp === false ? path : withAppBasePath(path);
+
   // The server cookie store persists the exchange, but cannot apply the SSR
   // SDK's response headers. Keep every callback outcome private, including
   // redirects that carry newly issued or cleared auth cookies.
@@ -77,11 +79,17 @@ async function callbackLanding(
   enteringPortal: boolean,
 ): Promise<(typeof CLASS_PRECEDENCE)[number] | "claim" | "refused" | null> {
   const name = readNameTenantState(request.headers);
-  if (isNameTenantRefused(name)) return null;
+
+  if (isNameTenantRefused(name)) {
+    return null;
+  }
+
   const nameTenantId = nameTenantIdOf(name);
+
   try {
     const rows =
       await createRpcAssignmentReader(supabase).listActiveAssignments();
+
     const held = new Set<string>(
       rows
         .filter(
@@ -89,36 +97,51 @@ async function callbackLanding(
         )
         .map((row) => row.role),
     );
+
     const surface = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
+
     if (
       surface === "donor" &&
       enteringPortal &&
       rows.length === 0 &&
       nameTenantId === null
-    )
+    ) {
       return (await canClaimWithoutAssignment(supabase)) ? "claim" : "refused";
+    }
+
     if (surface === "donor" && enteringPortal && held.has(surface)) {
       const donors = rows.filter(
         (row) =>
           row.role === "donor" &&
           (!nameTenantId || row.tenant_id === nameTenantId),
       );
+
       const [donor] = donors;
+
       if (
         donors.length !== 1 ||
         !donor ||
         donor.user_id !== userId ||
         !donor.id
-      )
+      ) {
         return "refused";
+      }
+
       const redirect = await donorPortalLinkRedirect({
         userId,
         tenantId: donor.tenant_id,
         assignmentId: donor.id,
       });
-      if (redirect) return redirect === "/auth/claim" ? "claim" : "refused";
+
+      if (redirect) {
+        return redirect === "/auth/claim" ? "claim" : "refused";
+      }
     }
-    if (surface && held.has(surface)) return surface;
+
+    if (surface && held.has(surface)) {
+      return surface;
+    }
+
     return CLASS_PRECEDENCE.find((roleClass) => held.has(roleClass)) ?? null;
   } catch {
     return null;
@@ -142,6 +165,7 @@ export async function GET(request: Request) {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusal();
   }
+
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
   const requestedNext = safeNextParam(searchParams.get("next"));
@@ -158,6 +182,7 @@ export async function GET(request: Request) {
           callbackRedirect(OPERATOR_AREA_ROOT),
         );
       }
+
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -169,34 +194,44 @@ export async function GET(request: Request) {
           user.id,
           next === "/" || /^\/donor-dashboard(?:[/?#]|$)/.test(next),
         );
-        if (role === "refused")
+
+        if (role === "refused") {
           return markSharedOriginSessionChange(
             callbackRedirect(NO_ACCESS_PATH),
           );
+        }
+
         if (role === "claim") {
           return markSharedOriginSessionChange(callbackRedirect("/auth/claim"));
         }
+
         const roleRoute = routeForRole(role);
         const surface = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
+
         if (role && role === surface && requestedNext) {
           return markSharedOriginSessionChange(callbackRedirect(requestedNext));
         }
+
         if (role && roleRoute) {
           if (isServeUnderPathsEnabled()) {
             const app = role === "staff" ? "admin" : role;
+
             return markSharedOriginSessionChange(
               callbackRedirect(crossAppHref(app, roleRoute), {
                 sameApp: false,
               }),
             );
           }
+
           if (surface && role !== surface) {
             return callbackRedirect(NO_ACCESS_PATH);
           }
+
           return callbackRedirect(roleRoute, {
             sameApp: roleRoute !== ROLE_HOME.donor,
           });
         }
+
         if (!role && !requestedNext) {
           return markSharedOriginSessionChange(
             callbackRedirect(NO_ACCESS_PATH),

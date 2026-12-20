@@ -17,6 +17,14 @@ interface TeamFormProps {
   onCancel: () => void;
 }
 
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
 export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
   const saveTeam = useSaveSupportTeam();
   const [name, setName] = React.useState(team?.name ?? "");
@@ -26,6 +34,7 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
   const nameRef = React.useRef<HTMLInputElement>(null);
   const [submitted, setSubmitted] = React.useState(false);
   const nameMissing = submitted && !name.trim();
+
   const isDirty =
     !team ||
     name !== team.name ||
@@ -35,10 +44,13 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
   const handleSave = async () => {
     setSubmitted(true);
     const trimmedName = name.trim();
+
     if (!trimmedName) {
       requestAnimationFrame(() => nameRef.current?.focus());
+
       return;
     }
+
     try {
       await saveTeam.mutateAsync({
         id: team?.id,
@@ -52,7 +64,7 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
         initials: (initials.trim() || trimmedName.slice(0, 2))
           .toUpperCase()
           .slice(0, 4),
-        description: description.trim() ? description.trim() : null,
+        description: description.trim() || null,
       });
       toast.success(team ? "Team updated." : "Team created.");
       onSaved();
@@ -70,7 +82,9 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
       isNew={!team}
       isSaving={saveTeam.isPending}
       noun="team"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -111,12 +125,4 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
       </div>
     </SettingsEditorForm>
   );
-}
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
 }

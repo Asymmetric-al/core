@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   signWebStudioSelection,
@@ -17,17 +19,42 @@ const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 
-const state = vi.hoisted(() => ({
-  signedIn: {} as unknown,
-  cookie: undefined as string | undefined,
+interface AccessState {
+  signedIn:
+    | ReturnType<typeof signedIn>
+    | { kind: "signed_out" }
+    | { kind: "unavailable" };
+  cookie?: string;
+}
+
+const state = vi.hoisted((): AccessState => ({
+  signedIn: { kind: "signed_out" },
+  cookie: undefined,
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+let unexpected: Error | undefined;
 
+function sessionCookies() {
+  return [
+    {
+      name: "__Host-sb-127-auth-token",
+      value: JSON.stringify({
+        access_token: "offline-user",
+        refresh_token: "offline-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    },
+  ];
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The assignment reader needs a request-time connection to choose the Web Studio organization. Vitest runs outside a Next render.
+vi.mock("next/server", () => ({ connection: async () => undefined }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the selected organization cookie and an unprefixed address without a Next request store so the real gate decides where to redirect.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    getAll: () =>
+      state.signedIn.kind === "signed_out" ? [] : sessionCookies(),
     get: (name: string) =>
       name === WEB_STUDIO_TENANT_COOKIE && state.cookie !== undefined
         ? { name, value: state.cookie }
@@ -37,18 +64,6 @@ vi.mock("next/headers", () => ({
   // one only inside the tenant segment), so slice A's redirectInTenant sends
   // each address unchanged.
   headers: async () => new Headers(),
-}));
-
-class RedirectError extends Error {
-  constructor(public readonly target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-  }
-}
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-  unstable_rethrow: () => undefined,
 }));
 
 const { requireWebStudioAccess } =
@@ -65,12 +80,13 @@ function staff(id: string, tenantId: string, membershipRole = "staff") {
     isTenantAdmin: false,
   };
 }
+
 const A = staff("00000000-0000-4000-8000-0000000000a1", TA);
 const B = staff("00000000-0000-4000-8000-0000000000b1", TB);
 
-function signedIn(assignments: unknown[]) {
+function signedIn(assignments: ReturnType<typeof staff>[]) {
   return {
-    kind: "signed_in",
+    kind: "signed_in" as const,
     userId: USER,
     assignments,
     organizationNames: new Map([
@@ -84,15 +100,83 @@ async function redirectOf(pathname = "/web-studio/collections/pages") {
   try {
     await requireWebStudioAccess(pathname);
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (isRedirectError(error)) {
+      return getURLFromRedirectError(error);
+    }
+
     throw error;
   }
+
   throw new Error("expected a redirect");
 }
 
 beforeEach(() => {
   state.signedIn = signedIn([A, B]);
   state.cookie = undefined;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { url, method } = request;
+      const project = "http://127.0.0.1:54321";
+
+      if (
+        method === "GET" &&
+        url === `${project}/auth/v1/user` &&
+        state.signedIn.kind !== "signed_out"
+      ) {
+        return Response.json({ id: USER });
+      }
+
+      if (method === "POST" && state.signedIn.kind !== "signed_out") {
+        if (url === `${project}/rest/v1/rpc/current_user_assignments`) {
+          if (state.signedIn.kind === "unavailable") {
+            return Response.json(
+              { message: "Assignments unavailable" },
+              { status: 500 },
+            );
+          }
+
+          return Response.json(
+            state.signedIn.assignments.map((row) => ({
+              id: row.assignmentId,
+              user_id: row.userId,
+              tenant_id: row.tenantId,
+              role: row.membershipRole,
+              staff_role: row.staffRole,
+              is_tenant_admin: row.isTenantAdmin,
+              updated_at: row.revision,
+            })),
+          );
+        }
+
+        if (url === `${project}/rest/v1/rpc/current_user_organizations`) {
+          return Response.json(
+            state.signedIn.kind === "signed_in"
+              ? Array.from(
+                  state.signedIn.organizationNames,
+                  ([tenant_id, name]) => ({ tenant_id, name }),
+                )
+              : [],
+          );
+        }
+      }
+
+      unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+      throw unexpected;
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("requireWebStudioAccess", () => {
@@ -108,6 +192,7 @@ describe("requireWebStudioAccess", () => {
         tenantId: TB,
         assignmentId: B.assignmentId,
         addressPrefix: "",
+        sessionSignal: null,
       },
       organization: {
         name: "Bravo Mission",
@@ -124,6 +209,7 @@ describe("requireWebStudioAccess", () => {
       ...staff("00000000-0000-4000-8000-0000000000b2", TB),
       staffRole: "finance",
     };
+
     state.signedIn = signedIn([A, B, finance]);
     state.cookie = await signWebStudioSelection(
       { tenantId: TB, assignmentId: finance.assignmentId },
@@ -140,6 +226,7 @@ describe("requireWebStudioAccess", () => {
   it("reads the row the cookie selects for a server function, or why there is none", async () => {
     const { readWebStudioSelection } =
       await import("../../../../apps/admin/src/cms/web-studio-access");
+
     state.cookie = await signWebStudioSelection(
       { tenantId: TB, assignmentId: B.assignmentId },
       "unit-test-payload-secret",
@@ -152,7 +239,7 @@ describe("requireWebStudioAccess", () => {
   });
 
   it("sends a person in two organizations without a cookie to the Web Studio chooser", async () => {
-    expect(await redirectOf()).toBe(
+    await expect(redirectOf()).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
   });
@@ -176,7 +263,7 @@ describe("requireWebStudioAccess", () => {
       "unit-test-payload-secret",
     );
 
-    expect(await redirectOf("/web-studio")).toBe(
+    await expect(redirectOf("/web-studio")).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio",
     );
   });
@@ -185,17 +272,17 @@ describe("requireWebStudioAccess", () => {
     state.signedIn = signedIn([
       staff("00000000-0000-4000-8000-0000000000b2", TB, "donor"),
     ]);
-    expect(await redirectOf()).toBe("/no-access");
+    await expect(redirectOf()).resolves.toBe("/no-access");
 
     state.signedIn = { kind: "signed_out" };
-    expect(await redirectOf()).toBe(
+    await expect(redirectOf()).resolves.toBe(
       "/login?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
   });
 
   it("sends an unreadable assignment to the chooser to retry the original page", async () => {
     state.signedIn = { kind: "unavailable" };
-    expect(await redirectOf()).toBe(
+    await expect(redirectOf()).resolves.toBe(
       "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
   });
@@ -203,6 +290,7 @@ describe("requireWebStudioAccess", () => {
   it("reads no row for a server function without a usable choice, or without a session (JC2)", async () => {
     const { readWebStudioSelection } =
       await import("../../../../apps/admin/src/cms/web-studio-access");
+
     await expect(readWebStudioSelection()).resolves.toEqual({ kind: "none" });
 
     // Last read of the first release, L3 (JR2's rule in Web Studio): rows

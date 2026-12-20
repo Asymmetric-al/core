@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
@@ -10,12 +12,34 @@ import {
   TENANTS,
 } from "./helpers/tenant-address";
 
+const demoAvailabilitySchema = z.looseObject({
+  roles: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+  accounts: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+});
+
+const createdTicketSchema = z.object({ id: z.string() });
+
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+
+  const roles =
+    getDemoRoleMap(demoAvailabilitySchema.parse(await availability.json())) ??
+    {};
+
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -23,9 +47,131 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
+}
+
+async function setupTableSmokeSession(page: Page, bypassRead: boolean) {
+  if (bypassRead) {
+    const session = await installDemoSessionInBrowser(
+      page,
+      "admin",
+      adminBaseURL,
+    );
+
+    expect(session.ok).toBe(true);
+
+    return;
+  }
+
+  await ensureAdminDemo(page);
+}
+
+function waitForCrmTagsIfBypass(
+  page: Page,
+  bypassRead: boolean,
+  routePath: string,
+): Promise<Response | null> {
+  if (!bypassRead || routePath !== "/crm") {
+    return Promise.resolve(null);
+  }
+
+  return page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/admin/crm/tags" &&
+      response.request().method() === "GET",
+    { timeout: 120_000 },
+  );
+}
+
+async function verifyBypassCrmRefusal(
+  page: Page,
+  crmApi: string | undefined,
+  bypassRead: boolean,
+  tagOptions: Response | null,
+) {
+  if (!bypassRead || !crmApi) {
+    return;
+  }
+
+  const refusal = await page.request.get(new URL(crmApi, adminBaseURL).href, {
+    headers: { "x-asym-tenant": TENANTS.demo },
+  });
+
+  expect(refusal.status()).toBe(401);
+  expect(await refusal.json()).toMatchObject({
+    code: "SESSION_REQUIRED",
+  });
+
+  if (tagOptions) {
+    expect(tagOptions.status()).toBe(401);
+
+    const search = page.getByRole("searchbox", {
+      name: "Search CRM records",
+    });
+
+    await expect(search).toBeVisible();
+    const term = "shell-session-check";
+
+    const [searched] = await Promise.all([
+      page.waitForResponse(
+        (reply) => {
+          const url = new URL(reply.url());
+
+          return url.pathname === crmApi && url.searchParams.get("q") === term;
+        },
+        { timeout: 120_000 },
+      ),
+      search.fill(term),
+    ]);
+
+    expect(searched.status()).toBe(401);
+  }
+
+  await expect(
+    page.getByText("A Supabase session is required.").first(),
+  ).toBeVisible({ timeout: 120_000 });
+}
+
+async function verifyBypassCareRefusal(page: Page, routePath: string) {
+  if (routePath !== "/care" || process.env.E2E_AUTH_BYPASS !== "true") {
+    return;
+  }
+
+  const careRefusal = await page.request.get(
+    new URL("/api/admin/member-care/dashboard", adminBaseURL).href,
+    {
+      headers: { "x-asym-tenant": TENANTS.demo },
+    },
+  );
+
+  expect(careRefusal.status()).toBe(403);
+  const note = page.getByRole("note");
+  await expect(note).toBeVisible({ timeout: 120_000 });
+  await expect(note).toContainText(/No access to Member Care/i);
+  await expect(page.getByText(/Check your connection/i)).toHaveCount(0);
+  await page.getByRole("link", { name: "Go to home" }).click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANTS.demo}/?$`));
+}
+
+function isBypassCrmRead(crmApi: string | undefined): boolean {
+  return Boolean(crmApi) && process.env.E2E_AUTH_BYPASS === "true";
+}
+
+function requireCareAssignmentId(): string {
+  const careAssignment = fixturePerson("twoRows").memberships.find(
+    (membership) => membership.staffRole === "member_care",
+  );
+
+  expect(careAssignment).toBeDefined();
+
+  if (!careAssignment) {
+    throw new Error("Expected member_care assignment on twoRows fixture.");
+  }
+
+  return careAssignment.id;
 }
 
 /** A signed-in page in the demo admin's one organization (plan 5.2). */
@@ -47,23 +193,31 @@ async function ensureSupportHubDatabase(page: Page) {
   );
 }
 
+async function ensureSupportHubDatabaseForRoute(page: Page, routePath: string) {
+  if (routePath === "/support" || routePath === "/support/tickets") {
+    await ensureSupportHubDatabase(page);
+  }
+}
+
 /** Many admin pages use `PageShell` (no `<main>`); the shell chrome is the stable signal. */
 async function expectMissionControlChrome(page: Page) {
   const brand = page.getByRole("link", { name: /Mission Control/i });
+
   const mobileSearch = page.getByRole("banner").getByRole("button", {
     name: "Open Mission Control search",
     exact: true,
   });
+
   await expect(brand.or(mobileSearch).first()).toBeVisible({
     timeout: 120_000,
   });
 }
 
-const TABLE_ROUTES: ReadonlyArray<{
+const TABLE_ROUTES: readonly {
   path: string;
   name: string;
   crmApi?: string;
-}> = [
+}[] = [
   { path: "/crm", name: "CRM", crmApi: "/api/admin/crm/records" },
   { path: "/crm/notes", name: "CRM Notes", crmApi: "/api/admin/crm/notes" },
   {
@@ -82,92 +236,30 @@ const SUPPORT_ROUTES = [
   { path: "/support/tickets", heading: "Support Tickets" },
   { path: "/support/tickets/new", heading: "New Support Ticket" },
   { path: "/support/contacts", heading: "Support Contacts" },
-  { path: "/support/macros", heading: "Support Macros" },
+  { path: "/support/macros", heading: "Macros" },
   { path: "/support/knowledge", heading: "Support Knowledge" },
 ] as const;
 
 test.describe("Admin table pages smoke", () => {
   test.setTimeout(180_000);
+
   for (const { path, name, crmApi } of TABLE_ROUTES) {
     test(`${name} (${path}) loads without client error overlay`, async ({
       page,
     }) => {
-      const bypassRead = crmApi && process.env.E2E_AUTH_BYPASS === "true";
-      if (bypassRead) {
-        const session = await installDemoSessionInBrowser(
-          page,
-          "admin",
-          adminBaseURL,
-        );
-        expect(session.ok).toBe(true);
-      } else {
-        await ensureAdminDemo(page);
-      }
+      const bypassRead = isBypassCrmRead(crmApi);
+      await setupTableSmokeSession(page, bypassRead);
+
       const [tagOptions] = await Promise.all([
-        bypassRead && path === "/crm"
-          ? page.waitForResponse(
-              (response) =>
-                new URL(response.url()).pathname === "/api/admin/crm/tags" &&
-                response.request().method() === "GET",
-              { timeout: 120_000 },
-            )
-          : null,
+        waitForCrmTagsIfBypass(page, bypassRead, path),
         page.goto(adminPath(path), { waitUntil: "domcontentloaded" }),
       ]);
-      if (bypassRead) {
-        const refusal = await page.request.get(
-          new URL(crmApi, adminBaseURL).href,
-          {
-            headers: { "x-asym-tenant": TENANTS.demo },
-          },
-        );
-        expect(refusal.status()).toBe(401);
-        expect(await refusal.json()).toMatchObject({
-          code: "SESSION_REQUIRED",
-        });
-        if (tagOptions) {
-          expect(tagOptions.status()).toBe(401);
-          const search = page.getByRole("searchbox", {
-            name: "Search CRM records",
-          });
-          await expect(search).toBeVisible();
-          const term = "shell-session-check";
-          const [searched] = await Promise.all([
-            page.waitForResponse(
-              (reply) => {
-                const url = new URL(reply.url());
-                return (
-                  url.pathname === crmApi && url.searchParams.get("q") === term
-                );
-              },
-              { timeout: 120_000 },
-            ),
-            search.fill(term),
-          ]);
-          expect(searched.status()).toBe(401);
-        }
-        await expect(
-          page.getByText("A Supabase session is required.").first(),
-        ).toBeVisible({ timeout: 120_000 });
-      }
+
+      await verifyBypassCrmRefusal(page, crmApi, bypassRead, tagOptions);
 
       await expect(page.locator("#__next_error__")).toHaveCount(0);
       await expectMissionControlChrome(page);
-      if (path === "/care" && process.env.E2E_AUTH_BYPASS === "true") {
-        const careRefusal = await page.request.get(
-          new URL("/api/admin/member-care/dashboard", adminBaseURL).href,
-          {
-            headers: { "x-asym-tenant": TENANTS.demo },
-          },
-        );
-        expect(careRefusal.status()).toBe(403);
-        const note = page.getByRole("note");
-        await expect(note).toBeVisible({ timeout: 120_000 });
-        await expect(note).toContainText(/No access to Member Care/i);
-        await expect(page.getByText(/Check your connection/i)).toHaveCount(0);
-        await page.getByRole("link", { name: "Go to home" }).click();
-        await expect(page).toHaveURL(new RegExp(`/${TENANTS.demo}/?$`));
-      }
+      await verifyBypassCareRefusal(page, path);
     });
   }
 
@@ -178,20 +270,20 @@ test.describe("Admin table pages smoke", () => {
       process.env.E2E_AUTH_BYPASS !== "true",
       "E2E bypass session check only",
     );
-    const careAssignment = fixturePerson("twoRows").memberships.find(
-      (membership) => membership.staffRole === "member_care",
-    );
-    expect(careAssignment).toBeDefined();
+
+    const careAssignmentId = requireCareAssignmentId();
     await signInAs(page, "admin", "twoRows", adminBaseURL);
+
     const refusal = await page.request.get(
       new URL("/api/admin/member-care/dashboard", adminBaseURL).href,
       {
         headers: {
           "x-asym-tenant": TENANTS.demo,
-          "x-asym-assignment": careAssignment!.id,
+          "x-asym-assignment": careAssignmentId,
         },
       },
     );
+
     expect(refusal.status()).toBe(401);
     expect(await refusal.json()).toMatchObject({
       code: "SESSION_REQUIRED",
@@ -206,15 +298,15 @@ test.describe("Admin table pages smoke", () => {
         const hydrationMessages: string[] = [];
         page.on("console", (message) => {
           const text = message.text();
+
           if (text.includes("hydrated but some attributes")) {
             hydrationMessages.push(text);
           }
         });
 
         await ensureAdminDemo(page);
-        if (path === "/support" || path === "/support/tickets") {
-          await ensureSupportHubDatabase(page);
-        }
+        await ensureSupportHubDatabaseForRoute(page, path);
+
         await page.goto(adminPath(path));
         await page.waitForLoadState("domcontentloaded");
 
@@ -237,6 +329,32 @@ test.describe("Admin table pages smoke", () => {
       await expect(page.getByLabel("Support track")).toBeVisible();
       await expect(page.getByLabel("Priority")).toBeVisible();
       await expect(page.getByLabel("Summary")).toBeVisible();
+
+      for (const width of [320, 768, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect
+          .configure({ soft: true })
+          .poll(
+            () => page.evaluate(() => document.documentElement.scrollWidth),
+            { timeout: 2000 },
+          )
+          .toBe(width);
+        const hints = page.getByText("Track hints", { exact: true });
+        expect
+          .soft(await hints.evaluate((el) => el.getBoundingClientRect().right))
+          .toBeLessThanOrEqual(width - 16);
+      }
+
+      await page.goto(adminPath("/support/tickets"));
+      const search = page.getByRole("searchbox", { name: "Search tickets" });
+      await expect(search).toBeVisible();
+
+      for (const width of [768, 820, 1024, 320]) {
+        await page.setViewportSize({ width, height: 820 });
+        expect
+          .soft(await search.evaluate((el) => el.clientWidth))
+          .toBeGreaterThanOrEqual(175);
+      }
     });
 
     test("created ticket appears in the live list and opens in detail", async ({
@@ -249,10 +367,20 @@ test.describe("Admin table pages smoke", () => {
       await page.goto(adminPath("/support/tickets/new"));
       await page.waitForLoadState("domcontentloaded");
 
-      await page.getByLabel("Contact").selectOption({ index: 1 });
+      await page
+        .getByRole("combobox", { name: "Contact", exact: true })
+        .click();
+      await page.getByRole("option").first().click();
       await page.getByLabel("Subject").fill(subject);
-      await page.getByLabel("Support track").selectOption("donor_care");
-      await page.getByLabel("Priority").selectOption("normal");
+      await page
+        .getByRole("combobox", { name: "Support track", exact: true })
+        .click();
+      await page
+        .getByRole("option", { name: "Donor Care", exact: true })
+        .click();
+      await expect(
+        page.getByRole("combobox", { name: "Priority", exact: true }),
+      ).toContainText("Normal");
       await page
         .getByLabel("Summary")
         .fill("Verify that created support tickets are served by live reads.");
@@ -262,20 +390,39 @@ test.describe("Admin table pages smoke", () => {
           response.url().includes("/api/admin/support/tickets") &&
           response.request().method() === "POST",
       );
+
       await page.getByRole("button", { name: "Create ticket" }).click();
 
       const response = await createResponse;
       expect(response.ok()).toBe(true);
-      const ticket = (await response.json()) as { id: string };
+      const ticket = createdTicketSchema.parse(await response.json());
 
       await expect(page.getByText(`Created ticket ${ticket.id}`)).toBeVisible();
 
+      await page.setViewportSize({ width: 1280, height: 720 });
       await page.goto(adminPath("/support/tickets"));
-      const ticketRow = page.locator("article").filter({ hasText: subject });
-      await expect(ticketRow).toBeVisible();
 
-      await ticketRow.getByRole("link", { name: "Open thread" }).click();
-      await expect(page).toHaveURL(new RegExp(`/support/tickets/${ticket.id}`));
+      const tickets = page.getByRole("list", {
+        name: "Support tickets",
+        exact: true,
+      });
+
+      await expect(tickets).toBeVisible();
+
+      const ticketLink = tickets.getByRole("link", {
+        name: subject,
+        exact: true,
+      });
+
+      await expect(ticketLink).toBeVisible();
+
+      const ticketURL = new RegExp(`/support/tickets/${ticket.id}`);
+
+      await Promise.all([
+        page.waitForURL(ticketURL, { waitUntil: "commit" }),
+        ticketLink.click(),
+      ]);
+      await expect(page).toHaveURL(ticketURL);
       await expect(
         page.getByRole("heading", { name: subject }).first(),
       ).toBeVisible();
@@ -285,13 +432,22 @@ test.describe("Admin table pages smoke", () => {
       page,
     }) => {
       const timingRiskPattern = new RegExp(
-        `${String.fromCharCode(83, 76, 65)}|${String.fromCharCode(83, 76, 65)} risk`,
+        `${String.fromCodePoint(83, 76, 65)}|${String.fromCodePoint(83, 76, 65)} risk`,
         "i",
       );
+
       await ensureAdminDemo(page);
       await ensureSupportHubDatabase(page);
       await page.goto(adminPath("/support"));
       await page.waitForLoadState("domcontentloaded");
+      await expect(page.getByText(timingRiskPattern)).toHaveCount(0);
+      await page
+        .getByRole("main")
+        .getByRole("link", { name: "Tickets", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Support tickets", exact: true }),
+      ).toBeVisible();
 
       await expect(page.getByText("Donor Care").first()).toBeVisible();
       await expect(

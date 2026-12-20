@@ -21,6 +21,7 @@ Use this doc when editing or running:
 5. Provide a verification command with explicit row-count checks.
 6. Prefer Bun/Node with `node:path`, `node:fs`, argument arrays, and `shell: false` for new or changed maintenance tooling. Avoid Bash-only canonical workflows, hardcoded `/tmp`, `sed -i`, and symlink-only designs.
    TypeScript (`.ts`, `.mts`) under `scripts/`, except the factory pack, compiles in `bun run typecheck` through `scripts/tsconfig.json`.
+   A script that tests or other scripts import runs its command only under `if (invokedDirectly(import.meta.url))` from `scripts/lib/invoked-directly.mjs`, never its own comparison with `process.argv[1]` or `import.meta.main`: those exit 0 without running when started through a symlink or on a runtime without `import.meta.main`. The helper compares real paths and answers false under `node -e`; `tests/unit/scripts/invoked-directly.test.ts` holds this for `scripts/` and `tooling/` and lists the exceptions with a reason each.
 7. `bun run skills:sync` **mutates** generated mirrors. `bun run skills:verify` **must not** change the working tree.
 
 ## Reset and reseed rule

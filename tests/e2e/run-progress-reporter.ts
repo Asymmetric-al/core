@@ -17,7 +17,7 @@ import type {
 export default class RunProgressReporter implements Reporter {
   private readonly outputFile: string;
   private pendingResult?: FullResult;
-  private state: {
+  private readonly state: {
     schemaVersion: 1;
     status: "running" | FullResult["status"];
     phase: "setup" | "tests" | "reporting";
@@ -54,12 +54,14 @@ export default class RunProgressReporter implements Reporter {
 
   onBegin(_config: FullConfig, suite: Suite) {
     const totalTests = suite.allTests().length;
+
     // Early setup/collection failures can emit onBegin with an empty suite.
     // Zero here does not prove that the intended inventory was collected.
     if (totalTests > 0) {
       this.state.phase = "tests";
       this.state.totalTests = totalTests;
     }
+
     this.flush();
   }
 
@@ -82,13 +84,20 @@ export default class RunProgressReporter implements Reporter {
     // Configure this reporter first so finalization is recorded before HTML
     // clears its own directory. Keep the run incomplete until onExit.
     this.pendingResult = result;
+
     // Preserve an early setup/collection failure's unknown inventory.
-    if (this.state.totalTests !== null) this.state.phase = "reporting";
+    if (this.state.totalTests !== null) {
+      this.state.phase = "reporting";
+    }
+
     this.flush();
   }
 
   async onExit() {
-    if (!this.pendingResult) return;
+    if (!this.pendingResult) {
+      return;
+    }
+
     // Playwright completes every reporter's onEnd before invoking onExit.
     this.state.status = this.pendingResult.status;
     this.state.finishedAt = new Date().toISOString();

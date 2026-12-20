@@ -1,59 +1,165 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render as renderView, screen } from "@testing-library/react";
+import {
+  onTestFinished,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { MediaNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 import { MediaNativeListView } from "../../../../apps/admin/src/cms-ui/web-studio/media/list/MediaNativeListView";
 
-import type { ReactNode } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const state = vi.hoisted(() => ({
-  permissions: {} as unknown,
-  docPermissions: {} as unknown,
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  bfcacheId: "studio",
+};
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  onTestFinished(() => client.clear());
+
+  return renderView(
+    <QueryClientProvider client={client}>
+      <AppRouterContext.Provider value={router}>
+        <PathnameContext.Provider value="/web-studio/collections/media">
+          {ui}
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+const request = vi
+  .fn<typeof fetch>()
+  .mockRejectedValue(new Error("Unexpected Studio request"));
+
+beforeEach(() => {
+  state.permissions = {};
+  state.docPermissions = {};
+  vi.stubGlobal("fetch", request);
+
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+
+  if (request.mock.calls.length > 0) {
+    throw new Error("Unexpected Studio request");
+  }
+});
+
+type UpdatePermission =
+  | boolean
+  | { permission: boolean; where: { tenant: { equals: string } } };
+
+type Access = {
+  permissions: { collections?: { media: { update: UpdatePermission } } };
+  docPermissions: { update?: boolean };
+};
+
+const fixture = vi.hoisted(() => ({
+  preference: vi.fn(async () => null),
+  recent: vi.fn(async () => ({ items: [], page: 1, totalDocs: 0 })),
 }));
 
+const state = vi.hoisted((): Access => ({
+  permissions: {},
+  docPermissions: {},
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Upload and delete depend on distinct collection and document permissions from the Payload admin providers, unavailable without its editor.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
-    useAuth: () => ({ permissions: state.permissions }),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
+    useAuth: () => ({ user: null, permissions: state.permissions }),
+    usePreferences: () => ({
+      getPreference: fixture.preference,
+      setPreference: vi.fn(),
+    }),
+    useServerFunctions: () => ({
+      serverFunction: fixture.recent,
+    }),
+    useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        routes: { api: "/web-studio-api", admin: "/web-studio" },
+      },
+      getEntityConfig: () => ({
+        slug: "media",
+        admin: { useAsTitle: "title" },
+        fields: [],
+        labels: { plural: "Media" },
+      }),
+    }),
+    TableColumnsProvider: ({ children }: { children: React.ReactNode }) =>
+      children,
+    RelationshipProvider: ({ children }: { children: React.ReactNode }) =>
+      children,
+    SelectionProvider: ({ children }: { children: React.ReactNode }) =>
+      children,
+    useRouteTransition: () => ({ isTransitioning: false }),
+    useTableColumns: () => ({ columns: [] }),
+    useSelection: () => ({ count: 0, selected: new Map(), selectedIDs: [] }),
+
+    useListDrawerContext: () => ({ isInDrawer: false }),
+    useListQuery: () => ({ data: { docs: [], totalDocs: 0 } }),
+    useDocumentTitle: () => ({ title: "A new well" }),
+    useLocale: () => ({ code: "en" }),
+    useLivePreviewContext: () => ({ isLivePreviewEnabled: false }),
+    DefaultEditView: () => null,
+
     useDocumentInfo: () => ({
       id: "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f",
+      collectionSlug: "media",
+      versionCount: 1,
+      unpublishedVersionCount: 0,
       data: { alt: "A new well" },
       docPermissions: state.docPermissions,
     }),
   }),
 );
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView",
-  () => ({
-    NativeCollectionListView: ({
-      studioActions,
-    }: {
-      studioActions?: ReactNode;
-    }) => <div>{studioActions}</div>,
-  }),
-);
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView",
-  () => ({
-    NativeCollectionEditView: ({
-      documentActions,
-    }: {
-      documentActions?: ReactNode;
-    }) => <div>{documentActions}</div>,
-  }),
-);
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-}));
-
-beforeEach(() => {
-  state.permissions = {};
-  state.docPermissions = {};
-});
-
-afterEach(cleanup);
 
 describe("the media library offers its controls only to people who may edit (WP6 rest, pull request 2)", () => {
   it.each([
@@ -62,15 +168,32 @@ describe("the media library offers its controls only to people who may edit (WP6
       "a tenant-scoped update, as Payload keeps it",
       { permission: true, where: { tenant: { equals: "t" } } },
     ],
-  ])("shows Upload image to an editor holding %s", (_label, update) => {
-    state.permissions = { collections: { media: { update } } };
-    render(<MediaNativeListView {...({} as never)} />);
-    expect(screen.getByRole("button", { name: "Upload image" })).toBeTruthy();
-  });
+  ] satisfies [string, UpdatePermission][])(
+    "shows Upload image to an editor holding %s",
+    (_label, update) => {
+      state.permissions = { collections: { media: { update } } };
+      render(
+        <MediaNativeListView
+          columnState={[]}
+          hasCreatePermission={false}
+          newDocumentURL="/web-studio/collections/media/create"
+          viewType="list"
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Upload image" })).toBeTruthy();
+    },
+  );
 
   it("shows no Upload image to a reader", () => {
     state.permissions = { collections: { media: { update: false } } };
-    render(<MediaNativeListView {...({} as never)} />);
+    render(
+      <MediaNativeListView
+        columnState={[]}
+        hasCreatePermission={false}
+        newDocumentURL="/web-studio/collections/media/create"
+        viewType="list"
+      />,
+    );
     expect(screen.queryAllByRole("button", { name: "Upload image" })).toEqual(
       [],
     );
@@ -78,11 +201,25 @@ describe("the media library offers its controls only to people who may edit (WP6
 
   it("shows Delete image to an editor of the record and not to a reader", () => {
     state.docPermissions = { update: true };
-    const { unmount } = render(<MediaNativeEditView {...({} as never)} />);
+
+    const { unmount } = render(
+      <MediaNativeEditView
+        documentSubViewType="default"
+        formState={{}}
+        viewType="document"
+      />,
+    );
+
     expect(screen.getByRole("button", { name: "Delete image" })).toBeTruthy();
     unmount();
     state.docPermissions = { update: false };
-    render(<MediaNativeEditView {...({} as never)} />);
+    render(
+      <MediaNativeEditView
+        documentSubViewType="default"
+        formState={{}}
+        viewType="document"
+      />,
+    );
     expect(screen.queryAllByRole("button", { name: "Delete image" })).toEqual(
       [],
     );

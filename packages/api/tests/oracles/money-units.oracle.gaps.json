@@ -2,18 +2,40 @@
   "version": 1,
   "gaps": [
     {
-      "key": "src/money/index.ts#parseMoneyToMinorUnits:if-false:if ( typeof input === \"number\" && ! Number . isFinite ( input ) ) { throw new MoneyError ( \"Money must be finite.\" ) ; }",
+      "key": "src/money/index.ts#isNumericInput:return-undefined:return typeof value === \"number\" ;",
+      "operator": "return-undefined",
+      "original": "typeof value === \"number\"",
+      "replacement": "undefined",
+      "outcome": "extra-work",
+      "law": "money.parse.refuses-invalid-values",
+      "class": "allowed-alternative",
+      "reason": "The decimal grammar still refuses NaN and both infinities with MoneyError. Only the wording of that refusal changes. The decimal parser contract requires refusal. The provider tests separately pin the message.",
+      "reference": "docs/adr/0208-currency-aware-minor-units.md: \"reject invalid precision or values\". See packages/api/tests/unit/money-provider.test.ts :: identifies nonfinite numeric input"
+    },
+    {
+      "key": "src/money/index.ts#parseMoneyToMinorUnits:if-false:if ( isNumericInput ( input ) && ! Number . isFinite ( input ) ) { throw new MoneyError ( \"Money must be finite.\" ) ; }",
       "operator": "if-false",
-      "original": "typeof input === \"number\" && !Number.isFinite(input)",
+      "original": "isNumericInput(input) && !Number.isFinite(input)",
       "replacement": "false",
       "outcome": "extra-work",
       "law": "money.parse.refuses-invalid-values",
       "class": "allowed-alternative",
-      "reason": "A non-finite number is refused with or without this guard, because its text is no decimal. The guard changes only the message, and the law promises a refusal, not a message.",
-      "reference": "docs/adr/0208-currency-aware-minor-units.md: \"reject invalid precision or values\""
+      "reason": "The decimal grammar still refuses NaN and both infinities with MoneyError. Only the wording of that refusal changes. The decimal parser contract requires refusal. The provider tests separately pin the message.",
+      "reference": "docs/adr/0208-currency-aware-minor-units.md: \"reject invalid precision or values\". See packages/api/tests/unit/money-provider.test.ts :: identifies nonfinite numeric input"
     },
     {
-      "key": "src/money/index.ts#providerRules:if-false:if ( operation !== \"charge\" && operation !== \"payout\" ) throw new MoneyError ( \"Unknown provider money operation.\" ) ;",
+      "key": "src/money/index.ts#parseMoneyToMinorUnits:value-undefined:if ( isNumericInput ( input ) && ! Number . isFinite ( input ) ) { throw new MoneyError ( \"Money must be finite.\" ) ; }",
+      "operator": "value-undefined",
+      "original": "isNumericInput(input)",
+      "replacement": "undefined",
+      "outcome": "extra-work",
+      "law": "money.parse.refuses-invalid-values",
+      "class": "allowed-alternative",
+      "reason": "The decimal grammar still refuses NaN and both infinities with MoneyError. Only the wording of that refusal changes. The decimal parser contract requires refusal. The provider tests separately pin the message.",
+      "reference": "docs/adr/0208-currency-aware-minor-units.md: \"reject invalid precision or values\". See packages/api/tests/unit/money-provider.test.ts :: identifies nonfinite numeric input"
+    },
+    {
+      "key": "src/money/index.ts#providerRules:if-false:if ( operation !== \"charge\" && operation !== \"payout\" ) { throw new MoneyError ( \"Unknown provider money operation.\" ) ; }",
       "operator": "if-false",
       "original": "operation !== \"charge\" && operation !== \"payout\"",
       "replacement": "false",

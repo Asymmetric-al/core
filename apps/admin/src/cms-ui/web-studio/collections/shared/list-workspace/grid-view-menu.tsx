@@ -51,18 +51,23 @@ export function GridViewMenu({
   const isMobile = useIsMobile();
   const fixed = columns.filter((column) => !column.movable);
   const byId = new Map(columns.map((column) => [column.id, column]));
+
   // `columns` is rebuilt on every render; hand the list the same array until
   // the order really changes.
   const movableKey = columns
     .filter((column) => column.movable)
     .map((column) => column.id)
     .join("\n");
+
   const movableIds = useMemo(
     () => (movableKey ? movableKey.split("\n") : []),
     [movableKey],
   );
+
   // Phones show cards, not columns: the menu would only take a toolbar row.
-  if (isMobile) return null;
+  if (isMobile) {
+    return null;
+  }
 
   const visibility = (column: GridViewColumn, lockedId?: string) => (
     <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
@@ -70,7 +75,7 @@ export function GridViewMenu({
         checked={column.visible}
         disabled={!column.canHide}
         aria-describedby={lockedId}
-        onCheckedChange={(value) => onToggle(column.id, Boolean(value))}
+        onCheckedChange={(value) => onToggle(column.id, value)}
       />
       <span className="truncate">{column.label}</span>
     </label>
@@ -80,7 +85,7 @@ export function GridViewMenu({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" className="max-md:hidden">
             <Settings2 aria-hidden="true" />
             View
           </Button>
@@ -105,6 +110,7 @@ export function GridViewMenu({
                 const lockedId = column.canHide
                   ? undefined
                   : `${descriptionId}-${column.id}-locked`;
+
                 return (
                   // One row height (the move buttons' size-8) for every row,
                   // and the handle's width before the checkbox, so fixed
@@ -118,7 +124,7 @@ export function GridViewMenu({
                       className="size-8 shrink-0 pointer-coarse:size-11"
                     />
                     {visibility(column, lockedId)}
-                    {!column.canHide ? (
+                    {column.canHide ? null : (
                       // Its checkbox is disabled; say why rather than leave a
                       // control that looks broken.
                       <span
@@ -127,7 +133,7 @@ export function GridViewMenu({
                       >
                         Always shown
                       </span>
-                    ) : null}
+                    )}
                   </li>
                 );
               })}
@@ -143,7 +149,11 @@ export function GridViewMenu({
               {({ order, move }) =>
                 order.map((id, position) => {
                   const column = byId.get(id);
-                  if (!column) return null;
+
+                  if (!column) {
+                    return null;
+                  }
+
                   return (
                     <SortableListItem
                       key={id}
@@ -165,7 +175,9 @@ export function GridViewMenu({
                           aria-label={`Move ${column.label} up`}
                           disabled={position === 0}
                           focusableWhenDisabled
-                          onClick={() => move(id, position - 1)}
+                          onClick={() => {
+                            move(id, position - 1);
+                          }}
                         >
                           <ArrowUp aria-hidden="true" />
                         </Button>
@@ -175,7 +187,9 @@ export function GridViewMenu({
                           aria-label={`Move ${column.label} down`}
                           disabled={position === order.length - 1}
                           focusableWhenDisabled
-                          onClick={() => move(id, position + 1)}
+                          onClick={() => {
+                            move(id, position + 1);
+                          }}
                         >
                           <ArrowDown aria-hidden="true" />
                         </Button>

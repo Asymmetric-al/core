@@ -1,4 +1,20 @@
-import { EMPTY_SUPPORT_CONTACT_REF } from "@asym/database/collections/support-hub.schema";
+import {
+  EMPTY_SUPPORT_CONTACT_REF,
+  supportAutomationRuleSchema,
+  supportBusinessHoursSchema,
+  supportConversationSchema,
+  supportLabelSchema,
+  supportMacroSchema,
+  supportMessageSchema,
+  supportSavedViewSchema,
+} from "@asym/database/collections/support-hub.schema";
+import {
+  rpcArgs,
+  toJson,
+  toJsonArray,
+  toJsonObject,
+} from "@asym/database/types";
+import type { Json, Tables, TablesUpdate } from "@asym/database/types";
 import { z } from "zod";
 
 import { SupportCannedResponseError } from "../canned-response-error";
@@ -39,7 +55,6 @@ import type {
   SupportBusinessHours,
   SupportCannedResponse,
   SupportConversation,
-  SupportEmailHeaders,
   SupportInbox,
   SupportInboxSettings,
   SupportLabel,
@@ -47,16 +62,20 @@ import type {
   SupportMessage,
   SupportMessageAttachment,
   SupportNotificationPreferences,
-  SupportParticipant,
   SupportSavedView,
   SupportSignature,
   SupportSlaPolicy,
   SupportTeam,
 } from "@asym/database/collections/support-hub.schema";
 
-type JsonRecord = Record<string, unknown>;
-type SupabaseRow = JsonRecord;
 type SessionSupabaseClient = RequestSessionClient;
+
+type DbErrorLike = { message?: string; code?: string } | null | undefined;
+
+type AttachmentRow = Pick<
+  Tables<"support_message_attachments">,
+  "id" | "filename" | "content_type" | "size_bytes" | "url"
+>;
 
 const supportMacroRunResultSchema = z.object({
   macroId: z.string(),
@@ -70,6 +89,85 @@ const supportMacroRunResultSchema = z.object({
     }),
   ),
   ok: z.boolean(),
+});
+
+const partialContactRefSchema = z.object({
+  contactId: z.string().nullable().optional(),
+  donorId: z.string().nullable().optional(),
+  giftId: z.string().nullable().optional(),
+  contributionId: z.string().nullable().optional(),
+  missionaryId: z.string().nullable().optional(),
+  crmPersonId: z.string().nullable().optional(),
+  churchId: z.string().nullable().optional(),
+});
+
+const messageBodySchema: z.ZodType<SupportMessage["body"]> = z.object({
+  json: z
+    .unknown()
+    .optional()
+    .transform((value) => value ?? null),
+  html: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? ""),
+  text: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? ""),
+});
+
+const inboundAttachmentStatusSchema = z
+  .enum(["none", "pending", "retrying", "failed", "available"])
+  .nullable();
+
+const commandAttachmentRowSchema: z.ZodType<AttachmentRow> = z.object({
+  id: z.string(),
+  filename: z.string(),
+  content_type: z.string(),
+  size_bytes: z.number(),
+  url: z.string().nullable(),
+});
+
+const nonNullJsonSchema: z.ZodType<NonNullable<Json>> = z
+  .json()
+  .transform((value, ctx): NonNullable<Json> => {
+    if (value === null) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Expected non-null JSON value.",
+      });
+
+      return z.NEVER;
+    }
+
+    return value;
+  });
+
+const commandMessageRowSchema: z.ZodType<Tables<"support_messages">> = z.object(
+  {
+    id: z.string(),
+    tenant_id: z.string(),
+    conversation_id: z.string(),
+    type: z.string(),
+    direction: z.string(),
+    is_private: z.boolean(),
+    delivery_state: z.string(),
+    author: nonNullJsonSchema,
+    body: nonNullJsonSchema,
+    email_headers: z.json(),
+    outbound_send_log_id: z.string().nullable(),
+    inbound_email_id: z.string().nullable(),
+    posted_at: z.string(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  },
+);
+
+const commandMessagePayloadSchema = z.object({
+  message: commandMessageRowSchema,
+  attachments: z.array(commandAttachmentRowSchema).optional().default([]),
 });
 
 interface TenantSnapshot {
@@ -90,18 +188,29 @@ class SupportHubDbError extends Error {
 
 function client(): SessionSupabaseClient {
   const supabase = getSupportHubRequestSessionClient();
+
   if (!supabase) {
     throw new Error("SUPPORT_HUB_SESSION_REQUIRED");
   }
+
   return supabase;
 }
 
 function tenantId(): string {
   const scopedTenantId = getSupportHubRequestTenantId();
+
   if (!scopedTenantId) {
     throw new Error("SUPPORT_HUB_TENANT_REQUIRED");
   }
+
   return scopedTenantId;
+}
+
+function tenantScope() {
+  const scope = tenantId();
+  const supabase = client();
+
+  return { scope, supabase };
 }
 
 function nowIso(): string {
@@ -112,49 +221,27 @@ function genId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
   }
+
   return `${prefix}-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 }
 
-function asString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
-
-function asNumber(value: unknown): number {
-  return typeof value === "number" ? value : 0;
-}
-
-function asBoolean(value: unknown): boolean {
-  return value === true;
-}
-
-function asJsonRecord(value: unknown): JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRecord)
-    : {};
-}
-
-function asJsonArray<T>(value: unknown): T[] {
-  return Array.isArray(value) ? (value as T[]) : [];
-}
-
-function iso(value: unknown): string {
-  if (typeof value === "string" && value.length > 0) {
+function iso(value: string | null | undefined): string {
+  if (value && value.length > 0) {
     return new Date(value).toISOString();
   }
+
   return nowIso();
 }
 
-function nullableIso(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0
-    ? new Date(value).toISOString()
-    : null;
+function nullableIso(value: string | null | undefined): string | null {
+  return value && value.length > 0 ? new Date(value).toISOString() : null;
 }
 
-function assertDb(
-  error: { message?: string; code?: string } | null | undefined,
-  operation: string,
-): void {
-  if (!error) return;
+function assertDb(error: DbErrorLike, operation: string): void {
+  if (!error) {
+    return;
+  }
+
   if (
     error.code === "23505" &&
     error.message?.includes(
@@ -166,403 +253,442 @@ function assertDb(
       409,
     );
   }
+
   throw new SupportHubDbError(
     `${operation}: ${error.message ?? error.code ?? "failed"}`,
     error.code,
   );
 }
 
-async function allRows(
-  table: string,
-  columns = "*",
-  order?: { column: string; ascending?: boolean },
-): Promise<SupabaseRow[]> {
-  const scope = tenantId();
-  let query = client().from(table).select(columns).eq("tenant_id", scope);
-  if (order) {
-    query = query.order(order.column, { ascending: order.ascending ?? true });
-  }
+async function readList<TRow>(
+  query: PromiseLike<{ data: TRow[] | null; error: DbErrorLike }>,
+  operation: string,
+): Promise<TRow[]> {
   const { data, error } = await query;
-  assertDb(error, `${table}.select`);
-  return (data ?? []) as unknown as SupabaseRow[];
+  assertDb(error, operation);
+
+  return data ?? [];
 }
 
-async function oneRow(
-  table: string,
-  id: string,
-  columns = "*",
-): Promise<SupabaseRow | null> {
-  const { data, error } = await client()
-    .from(table)
-    .select(columns)
-    .eq("tenant_id", tenantId())
-    .eq("id", id)
-    .maybeSingle();
-  assertDb(error, `${table}.select`);
-  return (data as SupabaseRow | null) ?? null;
+async function readSingle<TData>(
+  query: PromiseLike<{ data: TData; error: DbErrorLike }>,
+  operation: string,
+): Promise<NonNullable<TData>> {
+  const { data, error } = await query;
+  assertDb(error, operation);
+
+  if (data === null || data === undefined) {
+    throw new SupportHubDbError(`${operation}: missing row`);
+  }
+
+  return data;
 }
 
-async function upsertRow(
-  table: string,
-  payload: JsonRecord,
-): Promise<SupabaseRow> {
-  const { data, error } = await client()
-    .from(table)
-    .upsert(payload, { onConflict: "tenant_id,id" })
-    .select()
-    .single();
-  assertDb(error, `${table}.upsert`);
-  return data as SupabaseRow;
+async function readMaybeSingle<TData>(
+  query: PromiseLike<{ data: TData; error: DbErrorLike }>,
+  operation: string,
+): Promise<NonNullable<TData> | null> {
+  const { data, error } = await query;
+  assertDb(error, operation);
+
+  return data ?? null;
 }
 
-async function updateById(
-  table: string,
-  id: string,
-  patch: JsonRecord,
-): Promise<SupabaseRow> {
-  const { data, error } = await client()
-    .from(table)
-    .update({ ...patch, updated_at: nowIso() })
-    .eq("tenant_id", tenantId())
-    .eq("id", id)
-    .select()
-    .single();
-  assertDb(error, `${table}.update`);
-  return data as SupabaseRow;
+async function runDelete(
+  query: PromiseLike<{ error: DbErrorLike }>,
+  operation: string,
+): Promise<void> {
+  const { error } = await query;
+  assertDb(error, operation);
 }
 
-async function deleteById(table: string, id: string): Promise<void> {
-  const { error } = await client()
-    .from(table)
-    .delete()
-    .eq("tenant_id", tenantId())
-    .eq("id", id);
-  assertDb(error, `${table}.delete`);
-}
-
-function toLabel(row: SupabaseRow): SupportLabel {
+function toLabel(row: Tables<"support_labels">): SupportLabel {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    name: String(row.name),
-    slug: String(row.slug),
-    tone: String(row.tone) as SupportLabel["tone"],
-    description: asString(row.description),
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    slug: row.slug,
+    tone: supportLabelSchema.shape.tone.parse(row.tone),
+    description: row.description,
   };
 }
 
-function toAgent(row: SupabaseRow): SupportAssignee {
+function toAgent(row: Tables<"support_agents">): SupportAssignee {
   return {
-    id: String(row.id),
-    name: String(row.name),
-    email: String(row.email),
-    avatarUrl: asString(row.avatar_url),
-    title: asString(row.title),
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    avatarUrl: row.avatar_url,
+    title: row.title,
   };
 }
 
-function toTeam(row: SupabaseRow): SupportTeam {
+function toTeam(row: Tables<"support_teams">): SupportTeam {
   return {
-    id: String(row.id),
-    name: String(row.name),
-    slug: String(row.slug),
-    description: asString(row.description),
-    initials: String(row.initials),
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    initials: row.initials,
   };
 }
 
-function toInbox(row: SupabaseRow): SupportInbox {
+function toInbox(row: Tables<"support_inboxes">): SupportInbox {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    name: String(row.name),
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
     channel: "email",
-    inboundAddress: String(row.inbound_address),
-    fromAddress: String(row.from_address),
-    fromName: String(row.from_name),
-    replyToAddress: asString(row.reply_to_address),
-    description: asString(row.description),
-    isDefault: asBoolean(row.is_default),
+    inboundAddress: row.inbound_address,
+    fromAddress: row.from_address,
+    fromName: row.from_name,
+    replyToAddress: row.reply_to_address,
+    description: row.description,
+    isDefault: row.is_default,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toBusinessHours(row: SupabaseRow): SupportBusinessHours {
-  return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    name: String(row.name),
-    timezone: String(row.timezone),
-    weeklySchedule: asJsonArray<SupportBusinessHours["weeklySchedule"][number]>(
+function toBusinessHours(
+  row: Tables<"support_business_hours">,
+): SupportBusinessHours {
+  const weeklySchedule =
+    supportBusinessHoursSchema.shape.weeklySchedule.safeParse(
       row.weekly_schedule,
-    ),
-    holidays: asJsonArray<SupportBusinessHours["holidays"][number]>(
-      row.holidays,
-    ),
-    isDefault: asBoolean(row.is_default),
+    );
+
+  const holidays = supportBusinessHoursSchema.shape.holidays.safeParse(
+    row.holidays,
+  );
+
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    timezone: row.timezone,
+    weeklySchedule: weeklySchedule.success ? weeklySchedule.data : [],
+    holidays: holidays.success ? holidays.data : [],
+    isDefault: row.is_default,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toSlaPolicy(row: SupabaseRow): SupportSlaPolicy {
+function toSlaPolicy(row: Tables<"support_sla_policies">): SupportSlaPolicy {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    name: String(row.name),
-    description: asString(row.description),
-    firstResponseMinutes: asNumber(row.first_response_minutes),
-    nextResponseMinutes: asNumber(row.next_response_minutes),
-    resolutionMinutes: asNumber(row.resolution_minutes),
-    businessHoursId: asString(row.business_hours_id),
-    isDefault: asBoolean(row.is_default),
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    description: row.description,
+    firstResponseMinutes: row.first_response_minutes,
+    nextResponseMinutes: row.next_response_minutes,
+    resolutionMinutes: row.resolution_minutes,
+    businessHoursId: row.business_hours_id,
+    isDefault: row.is_default,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toSignature(row: SupabaseRow): SupportSignature {
+function toSignature(row: Tables<"support_signatures">): SupportSignature {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    ownerAgentId: asString(row.owner_agent_id),
-    name: String(row.name),
-    bodyText: String(row.body_text),
-    bodyHtml: asString(row.body_html),
-    isDefault: asBoolean(row.is_default),
+    id: row.id,
+    tenantId: row.tenant_id,
+    ownerAgentId: row.owner_agent_id,
+    name: row.name,
+    bodyText: row.body_text,
+    bodyHtml: row.body_html,
+    isDefault: row.is_default,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toInboxSettings(row: SupabaseRow): SupportInboxSettings {
+function toInboxSettings(
+  row: Tables<"support_inbox_settings">,
+): SupportInboxSettings {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    inboxId: String(row.inbox_id),
-    defaultSignatureId: asString(row.default_signature_id),
-    defaultSlaPolicyId: asString(row.default_sla_policy_id),
-    defaultBusinessHoursId: asString(row.default_business_hours_id),
-    roundRobinEnabled: asBoolean(row.round_robin_enabled),
-    autoResolveAfterDays:
-      typeof row.auto_resolve_after_days === "number"
-        ? row.auto_resolve_after_days
-        : null,
-    showContactSidecar: row.show_contact_sidecar !== false,
+    id: row.id,
+    tenantId: row.tenant_id,
+    inboxId: row.inbox_id,
+    defaultSignatureId: row.default_signature_id,
+    defaultSlaPolicyId: row.default_sla_policy_id,
+    defaultBusinessHoursId: row.default_business_hours_id,
+    roundRobinEnabled: row.round_robin_enabled,
+    autoResolveAfterDays: row.auto_resolve_after_days,
+    showContactSidecar: row.show_contact_sidecar,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toMacro(row: SupabaseRow): SupportMacro {
+function toMacro(row: Tables<"support_macros">): SupportMacro {
+  const actions = supportMacroSchema.shape.actions.safeParse(row.actions);
+
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    ownerAgentId: asString(row.owner_agent_id),
-    name: String(row.name),
-    description: asString(row.description),
-    actions: asJsonArray<SupportMacro["actions"][number]>(row.actions),
+    id: row.id,
+    tenantId: row.tenant_id,
+    ownerAgentId: row.owner_agent_id,
+    name: row.name,
+    description: row.description,
+    actions: actions.success ? actions.data : [],
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toCannedResponse(row: SupabaseRow): SupportCannedResponse {
+function toCannedResponse(
+  row: Tables<"support_canned_responses">,
+): SupportCannedResponse {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    ownerAgentId: asString(row.owner_agent_id),
-    shortCode: String(row.short_code),
-    title: String(row.title),
-    bodyText: String(row.body_text),
-    bodyHtml: asString(row.body_html),
+    id: row.id,
+    tenantId: row.tenant_id,
+    ownerAgentId: row.owner_agent_id,
+    shortCode: row.short_code,
+    title: row.title,
+    bodyText: row.body_text,
+    bodyHtml: row.body_html,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toSavedView(row: SupabaseRow): SupportSavedView {
+function toSavedView(row: Tables<"support_saved_views">): SupportSavedView {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    ownerAgentId: asString(row.owner_agent_id),
-    name: String(row.name),
-    slug: String(row.slug),
-    scope: String(row.scope) as SupportSavedView["scope"],
-    filter: asJsonRecord(row.filter) as SupportSavedView["filter"],
+    id: row.id,
+    tenantId: row.tenant_id,
+    ownerAgentId: row.owner_agent_id,
+    name: row.name,
+    slug: row.slug,
+    scope: supportSavedViewSchema.shape.scope.parse(row.scope),
+    filter: supportSavedViewSchema.shape.filter.parse(row.filter),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
-function toAutomationRule(row: SupabaseRow): SupportAutomationRule {
+function toAutomationRule(
+  row: Tables<"support_automation_rules">,
+): SupportAutomationRule {
+  const conditions = supportAutomationRuleSchema.shape.conditions.safeParse(
+    row.conditions,
+  );
+
+  const actions = supportAutomationRuleSchema.shape.actions.safeParse(
+    row.actions,
+  );
+
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    name: String(row.name),
-    description: asString(row.description),
-    enabled: asBoolean(row.enabled),
-    trigger: String(row.trigger) as SupportAutomationRule["trigger"],
-    conditions: asJsonArray<SupportAutomationRule["conditions"][number]>(
-      row.conditions,
-    ),
-    actions: asJsonArray<SupportAutomationRule["actions"][number]>(row.actions),
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    description: row.description,
+    enabled: row.enabled,
+    trigger: supportAutomationRuleSchema.shape.trigger.parse(row.trigger),
+    conditions: conditions.success ? conditions.data : [],
+    actions: actions.success ? actions.data : [],
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
 function toNotificationPreferences(
-  row: SupabaseRow,
+  row: Tables<"support_notification_preferences">,
 ): SupportNotificationPreferences {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    agentId: String(row.agent_id),
-    emailMentions: asBoolean(row.email_mentions),
-    emailAssignments: asBoolean(row.email_assignments),
-    emailDailyDigest: asBoolean(row.email_daily_digest),
-    inAppMentions: asBoolean(row.in_app_mentions),
-    inAppAssignments: asBoolean(row.in_app_assignments),
-    inAppSlaWarnings: asBoolean(row.in_app_sla_warnings),
+    id: row.id,
+    tenantId: row.tenant_id,
+    agentId: row.agent_id,
+    emailMentions: row.email_mentions,
+    emailAssignments: row.email_assignments,
+    emailDailyDigest: row.email_daily_digest,
+    inAppMentions: row.in_app_mentions,
+    inAppAssignments: row.in_app_assignments,
+    inAppSlaWarnings: row.in_app_sla_warnings,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
 async function tenantSnapshot(): Promise<TenantSnapshot> {
+  const { scope, supabase } = tenantScope();
+
   const [labelRows, agentRows, teamRows] = await Promise.all([
-    allRows("support_labels"),
-    allRows("support_agents"),
-    allRows("support_teams"),
+    readList(
+      supabase.from("support_labels").select("*").eq("tenant_id", scope),
+      "support_labels.select",
+    ),
+    readList(
+      supabase.from("support_agents").select("*").eq("tenant_id", scope),
+      "support_agents.select",
+    ),
+    readList(
+      supabase.from("support_teams").select("*").eq("tenant_id", scope),
+      "support_teams.select",
+    ),
   ]);
+
   return {
-    labels: new Map(labelRows.map((row) => [String(row.id), toLabel(row)])),
-    agents: new Map(agentRows.map((row) => [String(row.id), toAgent(row)])),
-    teams: new Map(teamRows.map((row) => [String(row.id), toTeam(row)])),
+    labels: new Map(labelRows.map((row) => [row.id, toLabel(row)])),
+    agents: new Map(agentRows.map((row) => [row.id, toAgent(row)])),
+    teams: new Map(teamRows.map((row) => [row.id, toTeam(row)])),
   };
 }
 
 async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
+  const { scope, supabase } = tenantScope();
+
   const [joins, labels] = await Promise.all([
-    allRows("support_conversation_labels"),
-    allRows("support_labels"),
+    readList(
+      supabase
+        .from("support_conversation_labels")
+        .select("*")
+        .eq("tenant_id", scope),
+      "support_conversation_labels.select",
+    ),
+    readList(
+      supabase.from("support_labels").select("*").eq("tenant_id", scope),
+      "support_labels.select",
+    ),
   ]);
-  const labelMap = new Map(labels.map((row) => [String(row.id), toLabel(row)]));
+
+  const labelMap = new Map(labels.map((row) => [row.id, toLabel(row)]));
   const byConversation = new Map<string, SupportLabel[]>();
+
   for (const join of joins) {
-    const conversationId = String(join.conversation_id);
-    const label = labelMap.get(String(join.label_id));
-    if (!label) continue;
-    const current = byConversation.get(conversationId) ?? [];
+    const label = labelMap.get(join.label_id);
+
+    if (!label) {
+      continue;
+    }
+
+    const current = byConversation.get(join.conversation_id) ?? [];
     current.push(label);
-    byConversation.set(conversationId, current);
+    byConversation.set(join.conversation_id, current);
   }
+
   return byConversation;
 }
 
-function normalizeConversationSubject(value: unknown): string {
-  const subject =
-    typeof value === "string" ? value.trim() : String(value ?? "").trim();
+function normalizeConversationSubject(
+  value: string | null | undefined,
+): string {
+  const subject = (value ?? "").trim();
+
   return subject.length > 0 ? subject : "(no subject)";
 }
 
-function toContactRef(value: unknown): SupportConversation["contact"] {
-  if (value === null || value === undefined) return null;
-  return {
-    ...EMPTY_SUPPORT_CONTACT_REF,
-    ...asJsonRecord(value),
-  };
+function toContactRef(value: Json | null): SupportConversation["contact"] {
+  if (value === null) {
+    return null;
+  }
+
+  const parsed = partialContactRefSchema.safeParse(value);
+
+  return parsed.success
+    ? { ...EMPTY_SUPPORT_CONTACT_REF, ...parsed.data }
+    : { ...EMPTY_SUPPORT_CONTACT_REF };
 }
 
 function toConversation(
-  row: SupabaseRow,
+  row: Tables<"support_conversations">,
   snapshot: TenantSnapshot,
   labels: SupportLabel[],
 ): SupportConversation {
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    inboxId: String(row.inbox_id),
+    id: row.id,
+    tenantId: row.tenant_id,
+    inboxId: row.inbox_id,
     subject: normalizeConversationSubject(row.subject),
-    status: String(row.status) as SupportConversation["status"],
-    priority: String(row.priority) as SupportConversation["priority"],
+    status: supportConversationSchema.shape.status.parse(row.status),
+    priority: supportConversationSchema.shape.priority.parse(row.priority),
     channel: "email",
     assignee: row.assignee_agent_id
-      ? (snapshot.agents.get(String(row.assignee_agent_id)) ?? null)
+      ? (snapshot.agents.get(row.assignee_agent_id) ?? null)
       : null,
-    team: row.team_id
-      ? (snapshot.teams.get(String(row.team_id)) ?? null)
-      : null,
-    externalContactEmail: String(row.external_contact_email),
-    externalContactName: asString(row.external_contact_name),
+    team: row.team_id ? (snapshot.teams.get(row.team_id) ?? null) : null,
+    externalContactEmail: row.external_contact_email,
+    externalContactName: row.external_contact_name,
     contact: toContactRef(row.contact_ref),
     labels,
-    unreadCount: asNumber(row.unread_count),
-    messageCount: asNumber(row.message_count),
+    unreadCount: row.unread_count,
+    messageCount: row.message_count,
     firstMessageAt: iso(row.first_message_at),
     lastMessageAt: iso(row.last_message_at),
     lastCustomerMessageAt: nullableIso(row.last_customer_message_at),
-    lastMessageDirection: String(
-      row.last_message_direction,
-    ) as SupportConversation["lastMessageDirection"],
+    lastMessageDirection:
+      supportConversationSchema.shape.lastMessageDirection.parse(
+        row.last_message_direction,
+      ),
     firstRespondedAt: nullableIso(row.first_responded_at),
     firstResponseDueAt: nullableIso(row.first_response_due_at),
     nextResponseDueAt: nullableIso(row.next_response_due_at),
     resolvedAt: nullableIso(row.resolved_at),
     snoozedUntil: nullableIso(row.snoozed_until),
     escalatedAt: nullableIso(row.escalated_at),
-    boardOrder: asNumber(row.board_order),
-    slaPolicyId: asString(row.sla_policy_id),
+    boardOrder: row.board_order,
+    slaPolicyId: row.sla_policy_id,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
 }
 
 async function hydrateConversation(
-  row: SupabaseRow | null,
+  row: Tables<"support_conversations"> | null,
 ): Promise<SupportConversation | null> {
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
+
   const [snapshot, labelsById] = await Promise.all([
     tenantSnapshot(),
     conversationLabelsById(),
   ]);
-  return toConversation(row, snapshot, labelsById.get(String(row.id)) ?? []);
+
+  return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
 }
 
 async function getConversationOrThrow(
   id: string,
 ): Promise<SupportConversation> {
   const conversation = await supabaseSupportHubAdapter.conversations.get(id);
-  if (!conversation) throw new Error(`Unknown conversation: ${id}`);
+
+  if (!conversation) {
+    throw new Error(`Unknown conversation: ${id}`);
+  }
+
   return conversation;
 }
 
 function toMessage(
-  row: SupabaseRow,
+  row: Tables<"support_messages">,
   attachments: SupportMessageAttachment[],
   inboundAttachmentStatus: SupportMessage["inboundAttachmentStatus"] = null,
 ): SupportMessage {
+  const parsedBody = messageBodySchema.safeParse(row.body);
+
   return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    conversationId: String(row.conversation_id),
-    type: String(row.type) as SupportMessage["type"],
-    direction: String(row.direction) as SupportMessage["direction"],
-    isPrivate: asBoolean(row.is_private),
-    deliveryState: String(
+    id: row.id,
+    tenantId: row.tenant_id,
+    conversationId: row.conversation_id,
+    type: supportMessageSchema.shape.type.parse(row.type),
+    direction: supportMessageSchema.shape.direction.parse(row.direction),
+    isPrivate: row.is_private,
+    deliveryState: supportMessageSchema.shape.deliveryState.parse(
       row.delivery_state,
-    ) as SupportMessage["deliveryState"],
-    author: asJsonRecord(row.author) as SupportParticipant,
-    body: asJsonRecord(row.body) as SupportMessage["body"],
+    ),
+    author: supportMessageSchema.shape.author.parse(row.author),
+    body: parsedBody.success
+      ? parsedBody.data
+      : { json: null, html: "", text: "" },
     attachments,
     emailHeaders:
-      row.email_headers === null || row.email_headers === undefined
+      row.email_headers === null
         ? null
-        : (asJsonRecord(row.email_headers) as SupportEmailHeaders),
-    outboundSendLogId: asString(row.outbound_send_log_id),
-    inboundEmailId: asString(row.inbound_email_id),
+        : supportMessageSchema.shape.emailHeaders.parse(row.email_headers),
+    outboundSendLogId: row.outbound_send_log_id,
+    inboundEmailId: row.inbound_email_id,
     inboundAttachmentStatus,
     postedAt: iso(row.posted_at),
     createdAt: iso(row.created_at),
@@ -570,49 +696,82 @@ function toMessage(
   };
 }
 
-function toAttachment(row: SupabaseRow): SupportMessageAttachment {
+function toAttachment(row: AttachmentRow): SupportMessageAttachment {
   return {
-    id: String(row.id),
-    filename: String(row.filename),
-    contentType: String(row.content_type),
-    sizeBytes: asNumber(row.size_bytes),
-    url: asString(row.url),
+    id: row.id,
+    filename: row.filename,
+    contentType: row.content_type,
+    sizeBytes: row.size_bytes,
+    url: row.url,
   };
 }
 
-function toCommandMessage(payload: unknown): SupportMessage {
-  const record = asJsonRecord(payload);
-  const messageRow = asJsonRecord(record.message);
-  const attachments = asJsonArray<SupabaseRow>(record.attachments).map(
-    toAttachment,
+function toCommandMessage(payload: Json): SupportMessage {
+  const parsed = commandMessagePayloadSchema.safeParse(payload);
+
+  if (!parsed.success) {
+    throw new SupportHubDbError(
+      "support_command_message returned an invalid payload.",
+    );
+  }
+
+  return toMessage(
+    parsed.data.message,
+    parsed.data.attachments.map(toAttachment),
   );
-  return toMessage(messageRow, attachments);
+}
+
+async function updateConversationById(
+  id: string,
+  patch: TablesUpdate<"support_conversations">,
+): Promise<Tables<"support_conversations">> {
+  const { scope, supabase } = tenantScope();
+
+  return await readSingle(
+    supabase
+      .from("support_conversations")
+      .update({ ...patch, updated_at: nowIso() })
+      .eq("tenant_id", scope)
+      .eq("id", id)
+      .select()
+      .single(),
+    "support_conversations.update",
+  );
 }
 
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     async list(filter: SupportConversationFilter) {
-      let query = client()
+      const { scope, supabase } = tenantScope();
+
+      let query = supabase
         .from("support_conversations")
         .select("*")
-        .eq("tenant_id", tenantId())
+        .eq("tenant_id", scope)
         .order("updated_at", { ascending: false });
+
       if (filter.inboxId) {
         query = query.eq("inbox_id", filter.inboxId);
       }
+
       if (filter.status && filter.status !== "all") {
         query = query.eq("status", filter.status);
       }
+
       if (filter.assigneeAgentId !== undefined) {
         query =
           filter.assigneeAgentId === null
             ? query.is("assignee_agent_id", null)
             : query.eq("assignee_agent_id", filter.assigneeAgentId);
       }
+
       const SUPPORT_CONVERSATIONS_LIST_CAP = 2000;
-      const { data, error } = await query.limit(SUPPORT_CONVERSATIONS_LIST_CAP);
-      assertDb(error, "support_conversations.select");
-      const rows = (data ?? []) as unknown as SupabaseRow[];
+
+      const rows = await readList(
+        query.limit(SUPPORT_CONVERSATIONS_LIST_CAP),
+        "support_conversations.select",
+      );
+
       if (rows.length === SUPPORT_CONVERSATIONS_LIST_CAP) {
         console.warn(
           "support-hub: support_conversations list hit row cap; results may be truncated before in-memory filters.",
@@ -623,13 +782,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         tenantSnapshot(),
         conversationLabelsById(),
       ]);
+
       const conversations = rows.map((row) =>
-        toConversation(row, snapshot, labelsById.get(String(row.id)) ?? []),
+        toConversation(row, snapshot, labelsById.get(row.id) ?? []),
       );
 
       return conversations.filter((conversation) => {
         if (filter.q && filter.q.trim().length > 0) {
           const needle = filter.q.toLowerCase();
+
           const haystack = [
             conversation.subject,
             conversation.externalContactName ?? "",
@@ -637,112 +798,156 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           ]
             .join(" ")
             .toLowerCase();
-          if (!haystack.includes(needle)) return false;
+
+          if (!haystack.includes(needle)) {
+            return false;
+          }
         }
+
         if (filter.labelSlugs && filter.labelSlugs.length > 0) {
           const slugs = new Set(conversation.labels.map((label) => label.slug));
+
           return filter.labelSlugs.every((slug) => slugs.has(slug));
         }
+
         return true;
       });
     },
     async get(id) {
-      return hydrateConversation(await oneRow("support_conversations", id));
+      const { scope, supabase } = tenantScope();
+
+      const row = await readMaybeSingle(
+        supabase
+          .from("support_conversations")
+          .select("*")
+          .eq("tenant_id", scope)
+          .eq("id", id)
+          .maybeSingle(),
+        "support_conversations.select",
+      );
+
+      return await hydrateConversation(row);
     },
     async listMessages(conversationId) {
+      const { scope, supabase } = tenantScope();
       const pageSize = 1000;
-      const messagesDesc: SupabaseRow[] = [];
+      const messagesDesc: Tables<"support_messages">[] = [];
+
       for (let offset = 0; ; offset += pageSize) {
-        const { data, error } = await client()
-          .from("support_messages")
-          .select("*")
-          .eq("tenant_id", tenantId())
-          .eq("conversation_id", conversationId)
-          .order("posted_at", { ascending: false })
-          .range(offset, offset + pageSize - 1);
-        assertDb(error, "support_messages.select");
-        const page = (data ?? []) as unknown as SupabaseRow[];
+        const page = await readList(
+          supabase
+            .from("support_messages")
+            .select("*")
+            .eq("tenant_id", scope)
+            .eq("conversation_id", conversationId)
+            .order("posted_at", { ascending: false })
+            .range(offset, offset + pageSize - 1),
+          "support_messages.select",
+        );
+
         messagesDesc.push(...page);
+
         if (page.length < pageSize) {
           break;
         }
       }
+
       const messages = messagesDesc.reverse();
 
-      if (messages.length === 0) return [];
+      if (messages.length === 0) {
+        return [];
+      }
 
-      const messageIds = messages.map((row) => String(row.id));
-      const attachmentRows: SupabaseRow[] = [];
+      const messageIds = messages.map((row) => row.id);
+      const attachmentRows: Tables<"support_message_attachments">[] = [];
+
       for (let i = 0; i < messageIds.length; i += 100) {
         const chunk = messageIds.slice(i, i + 100);
-        const { data: chunkData, error: chunkError } = await client()
-          .from("support_message_attachments")
-          .select("*")
-          .eq("tenant_id", tenantId())
-          .in("message_id", chunk);
-        assertDb(chunkError, "support_message_attachments.select");
-        attachmentRows.push(...((chunkData ?? []) as unknown as SupabaseRow[]));
+
+        const chunkRows = await readList(
+          client()
+            .from("support_message_attachments")
+            .select("*")
+            .eq("tenant_id", tenantId())
+            .in("message_id", chunk),
+          "support_message_attachments.select",
+        );
+
+        attachmentRows.push(...chunkRows);
       }
 
       const attachmentsByMessage = new Map<
         string,
         SupportMessageAttachment[]
       >();
+
       for (const attachmentRow of attachmentRows) {
-        const messageId = String(attachmentRow.message_id);
-        const current = attachmentsByMessage.get(messageId) ?? [];
+        const current =
+          attachmentsByMessage.get(attachmentRow.message_id) ?? [];
+
         current.push(toAttachment(attachmentRow));
-        attachmentsByMessage.set(messageId, current);
+        attachmentsByMessage.set(attachmentRow.message_id, current);
       }
 
       // Inbound attachment retrieval state, surfaced per message so staff
       // see pending/retrying/failed/available without provider internals.
-      const inboundEmailIds = [
-        ...new Set(
-          messages
-            .map((row) => asString(row.inbound_email_id))
-            .filter((value): value is string => Boolean(value)),
-        ),
-      ];
+      const inboundEmailIdSet = new Set<string>();
+
+      for (const row of messages) {
+        if (row.inbound_email_id) {
+          inboundEmailIdSet.add(row.inbound_email_id);
+        }
+      }
+
+      const inboundEmailIds = [...inboundEmailIdSet];
+
       const attachmentStatusByInboundId = new Map<
         string,
         SupportMessage["inboundAttachmentStatus"]
       >();
+
       if (inboundEmailIds.length > 0) {
-        const { data: inboundRows, error: inboundError } = await client()
-          .from("email_inbound_messages")
-          .select("id, attachment_retrieval_status")
-          .eq("tenant_id", tenantId())
-          .in("id", inboundEmailIds);
-        assertDb(inboundError, "email_inbound_messages.attachment_status");
-        for (const inboundRow of inboundRows ?? []) {
+        const inboundRows = await readList(
+          client()
+            .from("email_inbound_messages")
+            .select("id, attachment_retrieval_status")
+            .eq("tenant_id", tenantId())
+            .in("id", inboundEmailIds),
+          "email_inbound_messages.attachment_status",
+        );
+
+        for (const inboundRow of inboundRows) {
+          const parsedStatus = inboundAttachmentStatusSchema.safeParse(
+            inboundRow.attachment_retrieval_status ?? null,
+          );
+
           attachmentStatusByInboundId.set(
-            String(inboundRow.id),
-            (inboundRow.attachment_retrieval_status ??
-              null) as SupportMessage["inboundAttachmentStatus"],
+            inboundRow.id,
+            parsedStatus.success ? parsedStatus.data : null,
           );
         }
       }
 
-      return messages.map((row) => {
-        const inboundEmailId = asString(row.inbound_email_id);
-        return toMessage(
+      return messages.map((row) =>
+        toMessage(
           row,
-          attachmentsByMessage.get(String(row.id)) ?? [],
-          inboundEmailId
-            ? (attachmentStatusByInboundId.get(inboundEmailId) ?? null)
+          attachmentsByMessage.get(row.id) ?? [],
+          row.inbound_email_id
+            ? (attachmentStatusByInboundId.get(row.inbound_email_id) ?? null)
             : null,
-        );
-      });
+        ),
+      );
     },
     async assign(input: AssignConversationInput) {
-      const patch: JsonRecord = {
+      const patch: TablesUpdate<"support_conversations"> = {
         assignee_agent_id: input.assigneeAgentId,
       };
+
       if (input.teamId !== undefined) {
         patch.team_id = input.teamId;
       }
-      await updateById("support_conversations", input.conversationId, patch);
+
+      await updateConversationById(input.conversationId, patch);
 
       const { error } = await client()
         .from("support_assignments")
@@ -753,50 +958,64 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           team_id: input.teamId ?? null,
           reason: input.reason ?? "manual",
         });
+
       assertDb(error, "support_assignments.insert");
 
-      return getConversationOrThrow(input.conversationId);
+      return await getConversationOrThrow(input.conversationId);
     },
     async setStatus(input: SetConversationStatusInput) {
       const stamp = nowIso();
-      const patch: JsonRecord = {
+
+      const patch: TablesUpdate<"support_conversations"> = {
         status: input.status,
         snoozed_until:
           input.status === "snoozed" ? (input.snoozedUntil ?? null) : null,
         resolved_at: input.status === "resolved" ? stamp : null,
       };
-      await updateById("support_conversations", input.conversationId, patch);
-      return getConversationOrThrow(input.conversationId);
+
+      await updateConversationById(input.conversationId, patch);
+
+      return await getConversationOrThrow(input.conversationId);
     },
     async setPriority(input: SetConversationPriorityInput) {
-      await updateById("support_conversations", input.conversationId, {
+      await updateConversationById(input.conversationId, {
         priority: input.priority,
       });
-      return getConversationOrThrow(input.conversationId);
+
+      return await getConversationOrThrow(input.conversationId);
     },
     async snooze(input: SnoozeConversationInput) {
-      await updateById("support_conversations", input.conversationId, {
+      await updateConversationById(input.conversationId, {
         status: "snoozed",
         snoozed_until: input.snoozedUntil,
       });
-      return getConversationOrThrow(input.conversationId);
+
+      return await getConversationOrThrow(input.conversationId);
     },
     async unsnooze(input: UnsnoozeConversationInput) {
       const conversation = await getConversationOrThrow(input.conversationId);
-      await updateById("support_conversations", input.conversationId, {
+      await updateConversationById(input.conversationId, {
         status:
           conversation.status === "snoozed" ? "open" : conversation.status,
         snoozed_until: null,
       });
-      return getConversationOrThrow(input.conversationId);
+
+      return await getConversationOrThrow(input.conversationId);
     },
     async toggleLabel(input: ToggleConversationLabelInput) {
       const conversation = await getConversationOrThrow(input.conversationId);
+
       const has = conversation.labels.some(
         (label) => label.id === input.labelId,
       );
-      const shouldHave =
-        input.mode === "add" ? true : input.mode === "remove" ? false : !has;
+
+      let shouldHave = !has;
+
+      if (input.mode === "add") {
+        shouldHave = true;
+      } else if (input.mode === "remove") {
+        shouldHave = false;
+      }
 
       if (shouldHave && !has) {
         const { error } = await client()
@@ -806,6 +1025,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             conversation_id: input.conversationId,
             label_id: input.labelId,
           });
+
         assertDb(error, "support_conversation_labels.insert");
       }
 
@@ -816,382 +1036,770 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .eq("tenant_id", tenantId())
           .eq("conversation_id", input.conversationId)
           .eq("label_id", input.labelId);
+
         assertDb(error, "support_conversation_labels.delete");
       }
 
-      await updateById("support_conversations", input.conversationId, {});
-      return getConversationOrThrow(input.conversationId);
+      await updateConversationById(input.conversationId, {});
+
+      return await getConversationOrThrow(input.conversationId);
     },
   },
   messages: {
     async sendReply(input: SendReplyInput) {
-      const { data, error } = await client().rpc("support_send_reply", {
-        p_tenant_id: tenantId(),
-        p_conversation_id: input.conversationId,
-        p_mode: input.mode,
-        p_body_json: input.payload.json ?? null,
-        p_body_html: input.payload.html,
-        p_body_text: input.payload.text,
-        p_attachments: input.payload.attachments ?? [],
-      });
+      const { scope, supabase } = tenantScope();
+
+      const { data, error } = await supabase.rpc(
+        "support_send_reply",
+        rpcArgs("support_send_reply", {
+          p_tenant_id: scope,
+          p_conversation_id: input.conversationId,
+          p_mode: input.mode,
+          p_body_json: toJson(input.payload.json ?? null),
+          p_body_html: input.payload.html,
+          p_body_text: input.payload.text,
+          p_attachments: toJson(input.payload.attachments ?? []),
+        }),
+      );
+
       assertDb(error, "support_send_reply");
+
       return toCommandMessage(data);
     },
     async addPrivateNote(input: AddPrivateNoteInput) {
-      const { data, error } = await client().rpc("support_add_private_note", {
-        p_tenant_id: tenantId(),
-        p_conversation_id: input.conversationId,
-        p_body_text: input.bodyText,
-        p_body_html: input.bodyHtml ?? null,
-      });
+      const { scope, supabase } = tenantScope();
+
+      const { data, error } = await supabase.rpc(
+        "support_add_private_note",
+        rpcArgs("support_add_private_note", {
+          p_tenant_id: scope,
+          p_conversation_id: input.conversationId,
+          p_body_text: input.bodyText,
+          p_body_html: input.bodyHtml ?? null,
+        }),
+      );
+
       assertDb(error, "support_add_private_note");
+
       return toCommandMessage(data);
     },
   },
   labels: {
     async list() {
-      return (await allRows("support_labels")).map(toLabel);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_labels").select("*").eq("tenant_id", scope),
+        "support_labels.select",
+      );
+
+      return rows.map(toLabel);
     },
     async save(input: SaveLabelInput) {
-      return toLabel(
-        await upsertRow("support_labels", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("label"),
-          name: input.name,
-          slug: input.slug,
-          tone: input.tone,
-          description: input.description,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_labels")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("label"),
+              name: input.name,
+              slug: input.slug,
+              tone: input.tone,
+              description: input.description,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_labels.upsert",
       );
+
+      return toLabel(row);
     },
     async delete(id) {
-      await deleteById("support_labels", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_labels")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_labels.delete",
+      );
     },
   },
   macros: {
     async list() {
-      return (await allRows("support_macros")).map(toMacro);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_macros").select("*").eq("tenant_id", scope),
+        "support_macros.select",
+      );
+
+      return rows.map(toMacro);
     },
     async save(input: SaveMacroInput) {
-      return toMacro(
-        await upsertRow("support_macros", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("macro"),
-          owner_agent_id: input.ownerAgentId,
-          name: input.name,
-          description: input.description,
-          actions: input.actions,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_macros")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("macro"),
+              owner_agent_id: input.ownerAgentId,
+              name: input.name,
+              description: input.description,
+              actions: toJsonArray(input.actions),
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_macros.upsert",
       );
+
+      return toMacro(row);
     },
     async delete(id) {
-      await deleteById("support_macros", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_macros")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_macros.delete",
+      );
     },
     async run(input) {
-      const { data, error } = await client().rpc("support_run_macro", {
-        p_tenant_id: tenantId(),
+      const { scope, supabase } = tenantScope();
+
+      const { data, error } = await supabase.rpc("support_run_macro", {
+        p_tenant_id: scope,
         p_conversation_id: input.conversationId,
         p_macro_id: input.macroId,
       });
+
       assertDb(error, "support_run_macro");
       const parsed = supportMacroRunResultSchema.safeParse(data);
+
       if (!parsed.success) {
         throw new Error("support_run_macro returned an unexpected payload.");
       }
+
       return parsed.data;
     },
   },
   cannedResponses: {
     async list() {
-      return (await allRows("support_canned_responses")).map(toCannedResponse);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_canned_responses")
+          .select("*")
+          .eq("tenant_id", scope),
+        "support_canned_responses.select",
+      );
+
+      return rows.map(toCannedResponse);
     },
     async save(input: SaveCannedResponseInput) {
-      return toCannedResponse(
-        await upsertRow("support_canned_responses", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("canned"),
-          owner_agent_id: input.ownerAgentId,
-          short_code: input.shortCode,
-          title: input.title,
-          body_text: input.bodyText,
-          body_html: input.bodyHtml ?? null,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_canned_responses")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("canned"),
+              owner_agent_id: input.ownerAgentId,
+              short_code: input.shortCode,
+              title: input.title,
+              body_text: input.bodyText,
+              body_html: input.bodyHtml ?? null,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_canned_responses.upsert",
       );
+
+      return toCannedResponse(row);
     },
     async delete(id) {
-      await deleteById("support_canned_responses", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_canned_responses")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_canned_responses.delete",
+      );
     },
   },
   savedViews: {
     async list() {
-      return (await allRows("support_saved_views")).map(toSavedView);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_saved_views").select("*").eq("tenant_id", scope),
+        "support_saved_views.select",
+      );
+
+      return rows.map(toSavedView);
     },
     async save(input: SaveSavedViewInput) {
-      return toSavedView(
-        await upsertRow("support_saved_views", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("view"),
-          owner_agent_id: input.ownerAgentId,
-          name: input.name,
-          slug: input.slug,
-          scope: input.scope,
-          filter: input.filter,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_saved_views")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("view"),
+              owner_agent_id: input.ownerAgentId,
+              name: input.name,
+              slug: input.slug,
+              scope: input.scope,
+              filter: toJsonObject(input.filter),
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_saved_views.upsert",
       );
+
+      return toSavedView(row);
     },
     async delete(id) {
-      await deleteById("support_saved_views", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_saved_views")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_saved_views.delete",
+      );
     },
     async updateIfOwned(input, ownerAgentId) {
-      const { data, error } = await client()
-        .from("support_saved_views")
-        .update({
-          owner_agent_id: ownerAgentId,
-          name: input.name,
-          slug: input.slug,
-          scope: input.scope,
-          filter: input.filter,
-          updated_at: nowIso(),
-        })
-        .eq("tenant_id", tenantId())
-        .eq("id", input.id)
-        .eq("owner_agent_id", ownerAgentId)
-        .eq("scope", "personal")
-        .select();
-      assertDb(error, "support_saved_views.update");
-      const row = ((data ?? []) as unknown as SupabaseRow[])[0];
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_saved_views")
+          .update({
+            owner_agent_id: ownerAgentId,
+            name: input.name,
+            slug: input.slug,
+            scope: input.scope,
+            filter: toJsonObject(input.filter),
+            updated_at: nowIso(),
+          })
+          .eq("tenant_id", scope)
+          .eq("id", input.id)
+          .eq("owner_agent_id", ownerAgentId)
+          .eq("scope", "personal")
+          .select(),
+        "support_saved_views.update",
+      );
+
+      const row = rows[0];
+
       return row ? toSavedView(row) : null;
     },
     async deleteIfOwned(id, ownerAgentId) {
-      const { data, error } = await client()
-        .from("support_saved_views")
-        .delete()
-        .eq("tenant_id", tenantId())
-        .eq("id", id)
-        .eq("owner_agent_id", ownerAgentId)
-        .eq("scope", "personal")
-        .select("id");
-      assertDb(error, "support_saved_views.delete");
-      return ((data ?? []) as unknown[]).length > 0;
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_saved_views")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id)
+          .eq("owner_agent_id", ownerAgentId)
+          .eq("scope", "personal")
+          .select("id"),
+        "support_saved_views.delete",
+      );
+
+      return rows.length > 0;
     },
   },
   inboxes: {
     async list() {
-      return (await allRows("support_inboxes")).map(toInbox);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_inboxes").select("*").eq("tenant_id", scope),
+        "support_inboxes.select",
+      );
+
+      return rows.map(toInbox);
     },
   },
   inboxSettings: {
     async list() {
-      return (await allRows("support_inbox_settings")).map(toInboxSettings);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_inbox_settings")
+          .select("*")
+          .eq("tenant_id", scope),
+        "support_inbox_settings.select",
+      );
+
+      return rows.map(toInboxSettings);
     },
     async get(inboxId?: string | null) {
-      const rows = (await allRows("support_inbox_settings")).map(
-        toInboxSettings,
-      );
+      const rows = await supabaseSupportHubAdapter.inboxSettings.list();
+
       if (inboxId) {
         return rows.find((row) => row.inboxId === inboxId) ?? null;
       }
+
       return rows[0] ?? null;
     },
     async save(input: SaveInboxSettingsInput) {
-      return toInboxSettings(
-        await upsertRow("support_inbox_settings", {
-          tenant_id: tenantId(),
-          id: input.id,
-          inbox_id: input.inboxId,
-          default_signature_id: input.defaultSignatureId,
-          default_sla_policy_id: input.defaultSlaPolicyId,
-          default_business_hours_id: input.defaultBusinessHoursId,
-          round_robin_enabled: input.roundRobinEnabled,
-          auto_resolve_after_days: input.autoResolveAfterDays,
-          show_contact_sidecar: input.showContactSidecar,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_inbox_settings")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id,
+              inbox_id: input.inboxId,
+              default_signature_id: input.defaultSignatureId,
+              default_sla_policy_id: input.defaultSlaPolicyId,
+              default_business_hours_id: input.defaultBusinessHoursId,
+              round_robin_enabled: input.roundRobinEnabled,
+              auto_resolve_after_days: input.autoResolveAfterDays,
+              show_contact_sidecar: input.showContactSidecar,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_inbox_settings.upsert",
       );
+
+      return toInboxSettings(row);
     },
   },
   agents: {
     async list() {
-      return (await allRows("support_agents")).map((row) => ({
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_agents").select("*").eq("tenant_id", scope),
+        "support_agents.select",
+      );
+
+      return rows.map((row) => ({
         ...toAgent(row),
-        userId: asString(row.user_id),
+        userId: row.user_id,
       }));
     },
   },
   teams: {
     async list() {
-      return (await allRows("support_teams")).map(toTeam);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_teams").select("*").eq("tenant_id", scope),
+        "support_teams.select",
+      );
+
+      return rows.map(toTeam);
     },
     async save(input: SaveTeamInput) {
-      return toTeam(
-        await upsertRow("support_teams", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("team"),
-          name: input.name,
-          slug: input.slug,
-          description: input.description,
-          initials: input.initials,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_teams")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("team"),
+              name: input.name,
+              slug: input.slug,
+              description: input.description,
+              initials: input.initials,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_teams.upsert",
       );
+
+      return toTeam(row);
     },
     async delete(id) {
-      await deleteById("support_teams", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_teams")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_teams.delete",
+      );
     },
   },
   businessHours: {
     async list() {
-      return (await allRows("support_business_hours")).map(toBusinessHours);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_business_hours")
+          .select("*")
+          .eq("tenant_id", scope),
+        "support_business_hours.select",
+      );
+
+      return rows.map(toBusinessHours);
     },
     async save(input: SaveBusinessHoursInput) {
+      const { scope, supabase } = tenantScope();
+
       if (input.isDefault) {
-        await client()
+        await supabase
           .from("support_business_hours")
           .update({ is_default: false })
-          .eq("tenant_id", tenantId());
+          .eq("tenant_id", scope);
       }
-      return toBusinessHours(
-        await upsertRow("support_business_hours", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("biz-hours"),
-          name: input.name,
-          timezone: input.timezone,
-          weekly_schedule: input.weeklySchedule,
-          holidays: input.holidays,
-          is_default: input.isDefault,
-          updated_at: nowIso(),
-        }),
+
+      const row = await readSingle(
+        supabase
+          .from("support_business_hours")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("biz-hours"),
+              name: input.name,
+              timezone: input.timezone,
+              weekly_schedule: toJsonArray(input.weeklySchedule),
+              holidays: toJsonArray(input.holidays),
+              is_default: input.isDefault,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_business_hours.upsert",
       );
+
+      return toBusinessHours(row);
     },
     async delete(id) {
-      await deleteById("support_business_hours", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_business_hours")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_business_hours.delete",
+      );
     },
   },
   slaPolicies: {
     async list() {
-      return (await allRows("support_sla_policies")).map(toSlaPolicy);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_sla_policies")
+          .select("*")
+          .eq("tenant_id", scope),
+        "support_sla_policies.select",
+      );
+
+      return rows.map(toSlaPolicy);
     },
     async save(input: SaveSlaPolicyInput) {
+      const { scope, supabase } = tenantScope();
+
       if (input.isDefault) {
-        await client()
+        await supabase
           .from("support_sla_policies")
           .update({ is_default: false })
-          .eq("tenant_id", tenantId());
+          .eq("tenant_id", scope);
       }
-      return toSlaPolicy(
-        await upsertRow("support_sla_policies", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("sla"),
-          name: input.name,
-          description: input.description,
-          first_response_minutes: input.firstResponseMinutes,
-          next_response_minutes: input.nextResponseMinutes,
-          resolution_minutes: input.resolutionMinutes,
-          business_hours_id: input.businessHoursId,
-          is_default: input.isDefault,
-          updated_at: nowIso(),
-        }),
+
+      const row = await readSingle(
+        supabase
+          .from("support_sla_policies")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("sla"),
+              name: input.name,
+              description: input.description,
+              first_response_minutes: input.firstResponseMinutes,
+              next_response_minutes: input.nextResponseMinutes,
+              resolution_minutes: input.resolutionMinutes,
+              business_hours_id: input.businessHoursId,
+              is_default: input.isDefault,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_sla_policies.upsert",
       );
+
+      return toSlaPolicy(row);
     },
     async setDefault(id) {
-      await client()
+      const { scope, supabase } = tenantScope();
+
+      await supabase
         .from("support_sla_policies")
         .update({ is_default: false })
-        .eq("tenant_id", tenantId());
-      await updateById("support_sla_policies", id, { is_default: true });
+        .eq("tenant_id", scope);
+
+      await readSingle(
+        supabase
+          .from("support_sla_policies")
+          .update({ is_default: true, updated_at: nowIso() })
+          .eq("tenant_id", scope)
+          .eq("id", id)
+          .select()
+          .single(),
+        "support_sla_policies.update",
+      );
     },
     async delete(id) {
-      await deleteById("support_sla_policies", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_sla_policies")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_sla_policies.delete",
+      );
     },
   },
   signatures: {
     async list() {
-      return (await allRows("support_signatures")).map(toSignature);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase.from("support_signatures").select("*").eq("tenant_id", scope),
+        "support_signatures.select",
+      );
+
+      return rows.map(toSignature);
     },
     async save(input: SaveSignatureInput) {
+      const { scope, supabase } = tenantScope();
+
       if (input.isDefault) {
-        let query = client()
+        let query = supabase
           .from("support_signatures")
           .update({ is_default: false })
-          .eq("tenant_id", tenantId());
+          .eq("tenant_id", scope);
+
         query = input.ownerAgentId
           ? query.eq("owner_agent_id", input.ownerAgentId)
           : query.is("owner_agent_id", null);
         await query;
       }
-      return toSignature(
-        await upsertRow("support_signatures", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("sig"),
-          owner_agent_id: input.ownerAgentId,
-          name: input.name,
-          body_text: input.bodyText,
-          body_html: input.bodyHtml ?? null,
-          is_default: input.isDefault,
-          updated_at: nowIso(),
-        }),
+
+      const row = await readSingle(
+        supabase
+          .from("support_signatures")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("sig"),
+              owner_agent_id: input.ownerAgentId,
+              name: input.name,
+              body_text: input.bodyText,
+              body_html: input.bodyHtml ?? null,
+              is_default: input.isDefault,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_signatures.upsert",
       );
+
+      return toSignature(row);
     },
     async setDefault(id) {
-      const target = toSignature(
-        (await oneRow("support_signatures", id)) ??
-          (() => {
-            throw new Error(`Unknown signature: ${id}`);
-          })(),
+      const { scope, supabase } = tenantScope();
+
+      const targetRow = await readMaybeSingle(
+        supabase
+          .from("support_signatures")
+          .select("*")
+          .eq("tenant_id", scope)
+          .eq("id", id)
+          .maybeSingle(),
+        "support_signatures.select",
       );
-      let query = client()
+
+      if (!targetRow) {
+        throw new Error(`Unknown signature: ${id}`);
+      }
+
+      const target = toSignature(targetRow);
+
+      let query = supabase
         .from("support_signatures")
         .update({ is_default: false })
-        .eq("tenant_id", tenantId());
+        .eq("tenant_id", scope);
+
       query = target.ownerAgentId
         ? query.eq("owner_agent_id", target.ownerAgentId)
         : query.is("owner_agent_id", null);
       await query;
-      await updateById("support_signatures", id, { is_default: true });
+
+      await readSingle(
+        supabase
+          .from("support_signatures")
+          .update({ is_default: true, updated_at: nowIso() })
+          .eq("tenant_id", scope)
+          .eq("id", id)
+          .select()
+          .single(),
+        "support_signatures.update",
+      );
     },
     async delete(id) {
-      await deleteById("support_signatures", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_signatures")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_signatures.delete",
+      );
     },
   },
   automationRules: {
     async list() {
-      return (await allRows("support_automation_rules")).map(toAutomationRule);
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_automation_rules")
+          .select("*")
+          .eq("tenant_id", scope),
+        "support_automation_rules.select",
+      );
+
+      return rows.map(toAutomationRule);
     },
     async save(input: SaveAutomationRuleInput) {
-      return toAutomationRule(
-        await upsertRow("support_automation_rules", {
-          tenant_id: tenantId(),
-          id: input.id ?? genId("automation"),
-          name: input.name,
-          description: input.description,
-          enabled: input.enabled,
-          trigger: input.trigger,
-          conditions: input.conditions,
-          actions: input.actions,
-          updated_at: nowIso(),
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_automation_rules")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: input.id ?? genId("automation"),
+              name: input.name,
+              description: input.description,
+              enabled: input.enabled,
+              trigger: input.trigger,
+              conditions: toJsonArray(input.conditions),
+              actions: toJsonArray(input.actions),
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_automation_rules.upsert",
       );
+
+      return toAutomationRule(row);
     },
     async toggle(input: ToggleAutomationRuleInput) {
-      return toAutomationRule(
-        await updateById("support_automation_rules", input.id, {
-          enabled: input.enabled,
-        }),
+      const { scope, supabase } = tenantScope();
+
+      const row = await readSingle(
+        supabase
+          .from("support_automation_rules")
+          .update({ enabled: input.enabled, updated_at: nowIso() })
+          .eq("tenant_id", scope)
+          .eq("id", input.id)
+          .select()
+          .single(),
+        "support_automation_rules.update",
       );
+
+      return toAutomationRule(row);
     },
     async delete(id) {
-      await deleteById("support_automation_rules", id);
+      const { scope, supabase } = tenantScope();
+
+      await runDelete(
+        supabase
+          .from("support_automation_rules")
+          .delete()
+          .eq("tenant_id", scope)
+          .eq("id", id),
+        "support_automation_rules.delete",
+      );
     },
   },
   notificationPreferences: {
     async list() {
-      return (await allRows("support_notification_preferences")).map(
-        toNotificationPreferences,
+      const { scope, supabase } = tenantScope();
+
+      const rows = await readList(
+        supabase
+          .from("support_notification_preferences")
+          .select("*")
+          .eq("tenant_id", scope),
+        "support_notification_preferences.select",
       );
+
+      return rows.map(toNotificationPreferences);
     },
     async get(agentId: string) {
       return (
@@ -1201,24 +1809,37 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       );
     },
     async save(input: SaveNotificationPreferencesInput) {
+      const { scope, supabase } = tenantScope();
+
       const existing =
         await supabaseSupportHubAdapter.notificationPreferences.get(
           input.agentId,
         );
-      return toNotificationPreferences(
-        await upsertRow("support_notification_preferences", {
-          tenant_id: tenantId(),
-          id: existing?.id ?? genId("notif-pref"),
-          agent_id: input.agentId,
-          email_mentions: input.emailMentions,
-          email_assignments: input.emailAssignments,
-          email_daily_digest: input.emailDailyDigest,
-          in_app_mentions: input.inAppMentions,
-          in_app_assignments: input.inAppAssignments,
-          in_app_sla_warnings: input.inAppSlaWarnings,
-          updated_at: nowIso(),
-        }),
+
+      const row = await readSingle(
+        supabase
+          .from("support_notification_preferences")
+          .upsert(
+            {
+              tenant_id: scope,
+              id: existing?.id ?? genId("notif-pref"),
+              agent_id: input.agentId,
+              email_mentions: input.emailMentions,
+              email_assignments: input.emailAssignments,
+              email_daily_digest: input.emailDailyDigest,
+              in_app_mentions: input.inAppMentions,
+              in_app_assignments: input.inAppAssignments,
+              in_app_sla_warnings: input.inAppSlaWarnings,
+              updated_at: nowIso(),
+            },
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single(),
+        "support_notification_preferences.upsert",
       );
+
+      return toNotificationPreferences(row);
     },
   },
 };

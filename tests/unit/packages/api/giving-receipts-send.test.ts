@@ -1,31 +1,16 @@
 import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const {
-  sendEmailMock,
-  suppressionAuditMock,
-  loadStagedGiftByIdMock,
-  readTenantEmailSettingsMock,
-  decryptResendApiKeyMock,
-} = vi.hoisted(() => ({
-  sendEmailMock: vi.fn(),
-  suppressionAuditMock: vi.fn(),
-  loadStagedGiftByIdMock: vi.fn(),
-  readTenantEmailSettingsMock: vi.fn(),
-  decryptResendApiKeyMock: vi.fn(() => "re_decrypted"),
-}));
-
-vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
-vi.mock("../../../../packages/api/src/giving/staged-gifts", () => ({
-  loadStagedGiftById: loadStagedGiftByIdMock,
-}));
-vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
-  readSystemTenantSender: readTenantEmailSettingsMock,
-}));
-vi.mock("../../../../packages/api/src/email/crypto", () => ({
-  decryptResendApiKey: decryptResendApiKeyMock,
-}));
-
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import type { Json } from "@asym/database/types";
 import {
   defaultMailDependencies,
   deliverMail,
@@ -33,13 +18,43 @@ import {
   requestDigest,
 } from "../../../../packages/api/src/email/gateway";
 import { mailRpc } from "./email/mail-gateway-emulation";
+import type { MailWorld } from "./email/mail-gateway-emulation";
 import {
-  buildDonationReceiptEmail,
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,
+  reviewReceiptResend,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import type { MailDependencies } from "../../../../packages/api/src/email/gateway";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-receipt-mail");
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "offline-receipt-crypto");
+});
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+const sendEmailMock = vi.fn<MailDependencies["sendEmail"]>();
+const suppressionAuditMock = vi.fn();
 
 const gift = {
   id: "staged-gift-1",
@@ -50,13 +65,67 @@ const gift = {
   currency: "usd",
 };
 
+type ReceiptGift = typeof gift & { status?: string; intakeFormat?: string };
+
+const stagedRead = vi.fn<() => Promise<ReceiptGift>>();
+
 const connectedSettings = {
+  id: "sender-1",
+  tenant_id: gift.tenantId,
+  domain_authenticated: true,
   is_connected: true,
-  resend_api_key_encrypted: "enc",
+  resend_api_key_encrypted: encryptResendApiKey("re_decrypted"),
   default_from_email: "receipts@org.example",
   default_from_name: "Org",
   reply_to_email: null,
 };
+
+const senderRead = vi.fn<() => Promise<typeof connectedSettings | null>>();
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
+
+      if (
+        pathname !== "/rest/v1/rpc/mail_read_tenant_sender" ||
+        init?.method !== "POST" ||
+        new Headers(init.headers).get("apikey") !== "offline-receipt-mail"
+      ) {
+        throw new Error(`Unexpected sender request ${pathname}`);
+      }
+
+      await parsePostgrestJsonBody(
+        init,
+        z.strictObject({ p_tenant_id: z.literal(gift.tenantId) }),
+      );
+
+      return Response.json((await senderRead()) ?? null);
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+type TableRow = Record<string, Json>;
+
+const sentMessage = z.object({
+  subject: z.string(),
+  text: z.string(),
+  html: z.string(),
+});
 
 const cleanDonor = {
   tenant_id: "tenant-1",
@@ -68,39 +137,26 @@ const cleanDonor = {
   do_not_contact: false,
 };
 
-/**
- * Chainable Supabase admin mock. The real consent gate runs against it (we do
- * not mock the consent module — path-based module mocks are unreliable in the
- * full suite). `donors` serves both the receipt identity lookup (`.single()`)
- * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
- */
 function buildAdmin(options?: {
-  corrections?: Array<Record<string, unknown>>;
-  adjustments?: Record<string, unknown>[];
-  donor?: Record<string, unknown> | null;
-  suppressions?: Array<{ suppression_type: string }>;
-  giftReceiptFacts?: Array<Record<string, unknown>>;
+  resendAuthorized?: unknown;
+  corrections?: TableRow[];
+  adjustments?: TableRow[];
+  donor?: typeof cleanDonor | null;
+  suppressions?: { suppression_type: string }[];
+  giftReceiptFacts?: TableRow[];
 }) {
   const donor = options?.donor === undefined ? cleanDonor : options.donor;
   const suppressions = options?.suppressions ?? [];
 
-  const settle = (result: unknown) => {
-    const settled = Promise.resolve(result);
-    return {
-      maybeSingle: vi.fn(() => settled),
-      then: settled.then.bind(settled),
-      catch: settled.catch.bind(settled),
-      finally: settled.finally.bind(settled),
-    };
-  };
+  const logs: MailWorld["logs"] = [];
 
-  const logs: Array<Record<string, unknown>> = [];
-  const giftRow: Record<string, unknown> = {
+  const giftRow = {
     tenant_id: "tenant-1",
     id: "staged-gift-1",
     receipt_status: "pending",
     receipt_send_log_id: null,
   };
+
   const world = {
     logs,
     gift: (tenantId: unknown, giftId: unknown) =>
@@ -108,95 +164,235 @@ function buildAdmin(options?: {
         ? giftRow
         : undefined,
   };
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+
+  const rpc = vi.fn(async (name: string, args: Record<string, Json>) => {
+    if (name === "receipt_resend_authorized") {
+      return { data: options?.resendAuthorized, error: null };
+    }
+
     if (name === "record_mail_suppression_audit") {
       suppressionAuditMock(args);
+
       return { data: "audit-1", error: null };
     }
+
     const answer = await mailRpc(world, name, args);
-    return answer ?? { data: null, error: { code: "42883", message: name } };
+
+    if (!answer) {
+      throw new Error(`Unexpected receipt RPC ${name}`);
+    }
+
+    return answer;
   });
 
-  const { tables: receiptTables, storage } = readyMailFile(gift, logs);
-  const from = vi.fn((table: string) => {
-    if (table === "donors") {
-      const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      const filters = new Map<string, string>();
-      chain.eq = vi.fn((column: string, value: string) => {
-        filters.set(column, value);
-        return chain;
-      });
-      chain.single = vi.fn(() =>
-        Promise.resolve({
-          data:
-            donor &&
-            filters.has("tenant_id") &&
-            filters.get("tenant_id") !== donor.tenant_id
-              ? null
-              : donor,
-          error: null,
-        }),
-      );
-      chain.limit = vi.fn(() => settle({ data: donor, error: null }));
-      return chain;
-    }
-    if (table === "email_suppressions") {
-      const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.ilike = vi.fn(() => chain);
-      chain.limit = vi.fn(() => settle({ data: suppressions, error: null }));
-      return chain;
-    }
-    if (table === "contribution_adjustments") {
-      if (options?.corrections !== undefined) {
-        return strictTableClient({
-          contribution_adjustments: options.corrections,
-        }).from(table);
+  const { tables: receiptTables, storage: files } = readyMailFile(gift, logs);
+
+  type StoredFile = ReturnType<typeof files.from>;
+
+  type FileInfo =
+    | Awaited<ReturnType<StoredFile["info"]>>
+    | { data: null; error: { statusCode: string } };
+
+  const storage: {
+    from: (bucket: string) => {
+      download: StoredFile["download"];
+      info: (object: string) => Promise<FileInfo>;
+    };
+  } = files;
+
+  const client = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (pathname.startsWith("/rest/v1/rpc/") && init?.method === "POST") {
+        const args = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        const result = await rpc(pathname.slice(13), args);
+
+        return Response.json(result.error ?? result.data, {
+          status: result.error ? 400 : 200,
+        });
       }
-      const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.order = vi.fn(() =>
-        settle({ data: options?.adjustments ?? [], error: null }),
-      );
-      return chain;
-    }
-    if (
-      table === "gift_receipt_facts" &&
-      options?.giftReceiptFacts !== undefined
-    ) {
-      return strictTableClient({
-        gift_receipt_facts: options.giftReceiptFacts,
-      }).from(table);
-    }
-    return receiptTables.from(table);
-  });
+
+      if (init?.method !== "GET") {
+        throw new Error(`Unexpected receipt write ${pathname}`);
+      }
+
+      const key = `${gift.tenantId}/file.pdf`;
+
+      if (pathname === `/storage/v1/object/info/gift-files/${key}`) {
+        const { data, error } = await storage.from("gift-files").info(key);
+
+        return error
+          ? Response.json(error, { status: Number(error.statusCode) })
+          : Response.json(data);
+      }
+
+      if (pathname === `/storage/v1/object/gift-files/${key}`) {
+        const { data } = await storage.from("gift-files").download(key);
+
+        return new Response(data);
+      }
+
+      const table = pathname.slice(9);
+
+      const single =
+        new Headers(init.headers).get("accept") ===
+        "application/vnd.pgrst.object+json";
+
+      if (
+        !pathname.startsWith("/rest/v1/") ||
+        searchParams.get("tenant_id") !== `eq.${gift.tenantId}`
+      ) {
+        throw new Error(`Unexpected receipt read ${pathname}`);
+      }
+
+      if (
+        table === "staged_gifts" &&
+        single &&
+        searchParams.get("id") === `eq.${gift.id}`
+      ) {
+        const row = await stagedRead();
+
+        return Response.json({
+          id: row.id,
+          tenant_id: row.tenantId,
+          donation_id: row.donationId,
+          donor_id: row.donorId,
+          currency: row.currency,
+          amount: row.amount,
+          status: row.status,
+          intake_format: row.intakeFormat,
+        });
+      }
+
+      if (
+        table === "donors" &&
+        searchParams.get("id") === `eq.${gift.donorId}`
+      ) {
+        const own = donor?.tenant_id === gift.tenantId ? donor : null;
+
+        if (single) {
+          return Response.json(own);
+        }
+
+        return Response.json(own ? [own] : []);
+      }
+
+      if (table === "email_suppressions") {
+        return Response.json(suppressions);
+      }
+
+      if (table === "contribution_adjustments" && !options?.corrections) {
+        return Response.json(options?.adjustments ?? []);
+      }
+
+      const overrides = {
+        contribution_adjustments: options?.corrections,
+        gift_receipt_facts: options?.giftReceiptFacts,
+      };
+
+      const rows =
+        table === "gift_receipt_facts" || table === "contribution_adjustments"
+          ? overrides[table]
+          : undefined;
+
+      const query = rows
+        ? strictTableClient({ [table]: rows }).from(table)
+        : receiptTables.from(table);
+
+      for (const [field, term] of searchParams) {
+        if (field === "select") {
+          query.select(term);
+        } else if (term.startsWith("eq.")) {
+          query.eq(field, term.slice(3));
+        } else if (term.startsWith("in.(")) {
+          query.in(field, term.slice(4, -1).split(","));
+        } else if (field === "limit") {
+          query.limit(Number(term));
+        } else if (field === "order") {
+          for (const sort of term.split(",")) {
+            const [column, direction] = sort.split(".");
+            query.order(z.string().parse(column), {
+              ascending: direction !== "desc",
+            });
+          }
+        } else {
+          throw new Error(`Unexpected receipt filter ${field}`);
+        }
+      }
+
+      const { data, error } = single ? await query.single() : await query;
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }),
+  );
+
+  const mail = { ...defaultMailDependencies(client), sendEmail: sendEmailMock };
 
   return {
-    client: { from, rpc, storage } as never,
+    client,
+    mail,
     storage,
     logs,
     gift: giftRow,
   };
 }
 
+describe("reviewReceiptResend", () => {
+  function review(resendAuthorized: unknown) {
+    return reviewReceiptResend({
+      supabaseAdmin: buildAdmin({ resendAuthorized }).client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+      donorId: gift.donorId,
+      resendOf: "delivery",
+      expectedSource: { purpose: "receipt", id: gift.id },
+      latest: {
+        id: "delivery",
+        status: "unknown",
+        recipient_id: gift.donorId,
+        purpose: "receipt",
+        source_id: gift.id,
+        idempotency_key: "original",
+        resend_of: null,
+        error_code: null,
+        metadata: {},
+      },
+    });
+  }
+
+  it.each(
+    [false, null, "false", "true", 1, {}, ["true"]].map((value) => ({ value })),
+  )("keeps delivery unresolved for %j", async ({ value }) => {
+    await expect(review(value)).rejects.toThrow("Delivery is unresolved");
+  });
+
+  it("accepts a literal authorization for the unresolved delivery", async () => {
+    await expect(review(true)).resolves.toMatchObject({
+      reconciled: true,
+      inProgress: false,
+    });
+  });
+});
+
 describe("sendStagedGiftReceipt consent gate", () => {
   beforeEach(() => {
     sendEmailMock.mockReset();
     suppressionAuditMock.mockReset();
-    loadStagedGiftByIdMock.mockReset();
-    readTenantEmailSettingsMock.mockReset();
-    decryptResendApiKeyMock.mockReset();
-    decryptResendApiKeyMock.mockReturnValue("re_decrypted");
+    stagedRead.mockReset();
+    senderRead.mockReset();
   });
 
   it("does not address a receipt to a donor from another organization", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    stagedRead.mockResolvedValue(gift);
     const admin = buildAdmin({ donor: { ...cleanDonor, tenant_id: "other" } });
     await expect(
       sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
@@ -204,14 +400,17 @@ describe("sendStagedGiftReceipt consent gate", () => {
     ).rejects.toThrow("Receipt donor not found");
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
+
   it("skips a do_not_contact donor as a transactional message and records an audit event", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
+
     const admin = buildAdmin({
       donor: { ...cleanDonor, do_not_contact: true },
     });
 
     const result = await sendStagedGiftReceipt({
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
@@ -229,17 +428,20 @@ describe("sendStagedGiftReceipt consent gate", () => {
         recipient_id: "donor-1",
       }),
     ]);
+
+    const details: unknown = expect.objectContaining({
+      source: "receipt",
+      channel: "email",
+      reason: "do_not_contact",
+      recipientKind: "donor",
+      recipientId: "donor-1",
+      stagedGiftId: "staged-gift-1",
+    });
+
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
-        p_details: expect.objectContaining({
-          source: "receipt",
-          channel: "email",
-          reason: "do_not_contact",
-          recipientKind: "donor",
-          recipientId: "donor-1",
-          stagedGiftId: "staged-gift-1",
-        }),
+        p_details: details,
       }),
     );
     expect(JSON.stringify(suppressionAuditMock.mock.calls)).not.toContain(
@@ -255,34 +457,39 @@ describe("sendStagedGiftReceipt consent gate", () => {
   });
 
   it("skips the send for a suppressed address and records the suppression type", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
+
     const admin = buildAdmin({
       suppressions: [{ suppression_type: "bounce" }],
     });
 
     const result = await sendStagedGiftReceipt({
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
     });
 
     expect(sendEmailMock).not.toHaveBeenCalled();
+
+    const details: unknown = expect.objectContaining({
+      reason: "suppressed",
+      suppressionType: "bounce",
+    });
+
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
-        p_details: expect.objectContaining({
-          reason: "suppressed",
-          suppressionType: "bounce",
-        }),
+        p_details: details,
       }),
     );
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
   it("replays a confirmed delivery without depending on the PDF store", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
       messageId: "recorded",
@@ -290,26 +497,31 @@ describe("sendStagedGiftReceipt consent gate", () => {
       recipientCount: 1,
     });
     const admin = buildAdmin();
+
     const send = () =>
       sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
     expect((await send()).status).toBe("sent");
+
     const storage = vi.spyOn(admin.storage, "from").mockImplementation(() => {
       throw new Error("Storage unavailable");
     });
+
     expect((await send()).status).toBe("already_sent");
     expect(storage).not.toHaveBeenCalled();
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
   });
 
-  it.each([404, 503])(
+  it.each([404, 503] as const)(
     "distinguishes storage metadata error %i from a withdrawn name",
     async (status) => {
-      loadStagedGiftByIdMock.mockResolvedValue(gift);
-      readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+      stagedRead.mockResolvedValue(gift);
+      senderRead.mockResolvedValue(connectedSettings);
       const admin = buildAdmin();
       const file = admin.storage.from("gift-files");
       vi.spyOn(admin.storage, "from").mockReturnValue({
@@ -318,24 +530,36 @@ describe("sendStagedGiftReceipt consent gate", () => {
           data: null,
           error: { statusCode: String(status) },
         }),
-      } as never);
+      });
+
       const send = sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
-      if (status === 404)
-        await expect(send).rejects.toMatchObject({
-          status: 409,
-          code: "receipt_file_not_ready",
-        });
-      else await expect(send).rejects.toThrow(/storage metadata/i);
+
+      const checkRefusal = {
+        404: async () => {
+          await expect(send).rejects.toMatchObject({
+            status: 409,
+            code: "receipt_file_not_ready",
+          });
+        },
+        503: async () => {
+          await expect(send).rejects.toThrow(/storage metadata/i);
+        },
+      };
+
+      await checkRefusal[status]();
+
       expect(sendEmailMock).not.toHaveBeenCalled();
     },
   );
+
   it("proceeds with a normal send when consent allows it", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
       messageId: "msg-1",
@@ -346,6 +570,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     const admin = buildAdmin();
 
     const result = await sendStagedGiftReceipt({
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
@@ -376,13 +601,15 @@ describe("sendStagedGiftReceipt consent gate", () => {
   });
 
   it("uses the greater correction id for tied receipt amounts", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    stagedRead.mockResolvedValue(gift);
+
     const row = {
       tenant_id: gift.tenantId,
       donation_id: gift.donationId,
       status: "applied",
       created_at: "2020-06-01T00:00:00.000001Z",
     };
+
     const admin = buildAdmin({
       corrections: [
         { ...row, id: "b", effective_values: { amountCents: 4200 } },
@@ -408,12 +635,14 @@ describe("sendStagedGiftReceipt consent gate", () => {
   });
 
   it("uses the later correction for the receipt amount when its id sorts first", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    stagedRead.mockResolvedValue(gift);
+
     const row = {
       tenant_id: gift.tenantId,
       donation_id: gift.donationId,
       status: "applied",
     };
+
     const admin = buildAdmin({
       corrections: [
         {
@@ -451,7 +680,8 @@ describe("sendStagedGiftReceipt consent gate", () => {
   ])(
     "a receipt rebuilt for the instant it was requested reads %s when a correction to 42.00 was recorded %s that instant",
     async (amount, _when, createdAt) => {
-      loadStagedGiftByIdMock.mockResolvedValue(gift);
+      stagedRead.mockResolvedValue(gift);
+
       const admin = buildAdmin({
         corrections: [
           {
@@ -479,8 +709,8 @@ describe("sendStagedGiftReceipt consent gate", () => {
   );
 
   it("W8-R42 (item 1): a record left pending is decided afresh when it is taken up: a do-not-contact set since makes no call, and the record and the gift read suppressed", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue(gift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    stagedRead.mockResolvedValue(gift);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
       messageId: "msg-2",
@@ -495,33 +725,40 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
     const donor = { ...cleanDonor };
     const admin = buildAdmin({ donor });
+
     const input = {
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
     };
+
     await expect(sendStagedGiftReceipt(input)).resolves.toEqual({
       sendLogId: "mail-1",
       status: "in_progress",
     });
-    admin.logs[0]!.status = "pending";
+    const log = admin.logs[0];
+    assert.isDefined(log);
+    log.status = "pending";
     donor.do_not_contact = true;
     suppressionAuditMock.mockClear();
 
     const result = await sendStagedGiftReceipt(input);
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
     expect(admin.logs).toEqual([
       expect.objectContaining({
         id: "mail-1",
         status: "suppressed",
         error_code: "do_not_contact",
-        consent: expect.objectContaining({
-          allowed: false,
-          reason: "do_not_contact",
-        }),
       }),
     ]);
+    expect(admin.logs[0]?.consent).toEqual(
+      expect.objectContaining({
+        allowed: false,
+        reason: "do_not_contact",
+      }),
+    );
     expect(admin.gift).toMatchObject({
       receipt_status: "suppressed",
       receipt_send_log_id: null,
@@ -529,13 +766,16 @@ describe("sendStagedGiftReceipt consent gate", () => {
       last_error_message:
         "Recipient has opted out of all outbound contact (do_not_contact).",
     });
+
+    const details: unknown = expect.objectContaining({
+      reason: "do_not_contact",
+      recordId: "mail-1",
+    });
+
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
-        p_details: expect.objectContaining({
-          reason: "do_not_contact",
-          recordId: "mail-1",
-        }),
+        p_details: details,
       }),
     );
     expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
@@ -543,12 +783,12 @@ describe("sendStagedGiftReceipt consent gate", () => {
   });
 
   it("recovers the opened PDF under its own digest when a later adjustment requires no replacement", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue({
+    stagedRead.mockResolvedValue({
       ...gift,
       status: "posted",
       intakeFormat: "line_based",
     });
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock
       .mockResolvedValueOnce({
         success: false,
@@ -562,44 +802,52 @@ describe("sendStagedGiftReceipt consent gate", () => {
         correlationId: "same",
         recipientCount: 1,
       });
-    const adjustments: Record<string, unknown>[] = [];
+    const adjustments: TableRow[] = [];
     const admin = buildAdmin({ adjustments });
+
     const send = () =>
       sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
     expect((await send()).status).toBe("in_progress");
-    const row = admin.logs[0]!;
+    const row = admin.logs[0];
+    assert.isDefined(row);
     row.claimed_at = new Date(Date.now() - 11 * 60_000).toISOString();
     adjustments.push({
       status: "applied",
       effective_values: { amountCents: 1800 },
       created_at: new Date(
-        Date.parse(String(row.requested_at)) + 100,
+        Date.parse(z.string().parse(row.requested_at)) + 100,
       ).toISOString(),
       receipt_decision: "not_due",
     });
     expect((await send()).status).toBe("sent");
-    expect(sendEmailMock.mock.calls[1]![1]).toEqual(
-      sendEmailMock.mock.calls[0]![1],
-    );
+    const secondCall = sendEmailMock.mock.calls[1];
+    assert.isDefined(secondCall);
+    const firstCall = sendEmailMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(secondCall[1]).toEqual(firstCall[1]);
     expect(admin.logs).toHaveLength(1);
   });
+
   it("does not send the original PDF for a corrected designation when payment completes again", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue({
+    stagedRead.mockResolvedValue({
       ...gift,
       status: "posted",
       intakeFormat: "line_based",
     });
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
       messageId: "wrong-file",
       correlationId: "recorded",
       recipientCount: 1,
     });
+
     const admin = buildAdmin({
       adjustments: [
         {
@@ -614,8 +862,10 @@ describe("sendStagedGiftReceipt consent gate", () => {
         },
       ],
     });
+
     await expect(
       sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
@@ -626,15 +876,15 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
   it("refuses a pending plain-text legacy receipt reservation after an amount correction on sweep take-up and sendStagedGiftReceipt", async () => {
     const legacyGift = { ...gift, amount: 25_000 };
-    loadStagedGiftByIdMock.mockResolvedValue(legacyGift);
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    stagedRead.mockResolvedValue(legacyGift);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
       messageId: "wrong-old-amount",
       correlationId: "corr-wrong",
       recipientCount: 1,
     });
-    const adjustments: Record<string, unknown>[] = [];
+    const adjustments: TableRow[] = [];
     const admin = buildAdmin({ adjustments });
 
     const beforeCorrection = await rebuildStagedGiftReceipt({
@@ -642,20 +892,26 @@ describe("sendStagedGiftReceipt consent gate", () => {
       tenantId: legacyGift.tenantId,
       stagedGiftId: legacyGift.id,
     });
+
     expect(beforeCorrection.withheld).toBeNull();
-    const pendingSubmission = beforeCorrection.submission!;
+    const pendingSubmission = beforeCorrection.submission;
+    assert.exists(pendingSubmission);
+
     const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
     const correctedAt = new Date(Date.now() - 11 * 60_000).toISOString();
+
     const sender = {
       apiKey: "re_decrypted",
       fromEmail: connectedSettings.default_from_email,
       fromName: connectedSettings.default_from_name,
       replyToEmail: connectedSettings.reply_to_email,
     };
+
     const originalContent = pendingSubmission.content(
       new Date(requestedAt),
       requestedAt,
     );
+
     expect(originalContent.text).toContain("$250.00");
 
     admin.logs.push({
@@ -694,11 +950,19 @@ describe("sendStagedGiftReceipt consent gate", () => {
       tenantId: legacyGift.tenantId,
       stagedGiftId: legacyGift.id,
     });
+
     expect(rebuiltAfter.withheld).toBeNull();
 
+    const rebuiltSubmission = rebuiltAfter.submission;
+    assert.exists(rebuiltSubmission);
+
     for (const activeStatus of ["pending", "submitting"] as const) {
-      admin.logs[0]!.status = activeStatus;
-      admin.logs[0]!.claimed_at =
+      const log1 = admin.logs[0];
+      assert.isDefined(log1);
+      log1.status = activeStatus;
+      const log2 = admin.logs[0];
+      assert.isDefined(log2);
+      log2.claimed_at =
         activeStatus === "submitting"
           ? new Date(Date.now() - 11 * 60_000).toISOString()
           : null;
@@ -706,26 +970,31 @@ describe("sendStagedGiftReceipt consent gate", () => {
         deliverMail(
           mailClient(admin.client),
           {
-            ...rebuiltAfter.submission!,
+            ...rebuiltSubmission,
             submissionKey: pendingSubmission.submissionKey,
             followUp: false,
             takeUp: true,
             resendOf: null,
           },
-          defaultMailDependencies(admin.client),
+          admin.mail,
         ),
       ).rejects.toMatchObject({
         status: 409,
         code: "corrected_receipt_file_unavailable",
       });
 
-      admin.logs[0]!.status = activeStatus;
-      admin.logs[0]!.claimed_at =
+      const log3 = admin.logs[0];
+      assert.isDefined(log3);
+      log3.status = activeStatus;
+      const log4 = admin.logs[0];
+      assert.isDefined(log4);
+      log4.claimed_at =
         activeStatus === "submitting"
           ? new Date(Date.now() - 11 * 60_000).toISOString()
           : null;
       await expect(
         sendStagedGiftReceipt({
+          mail: admin.mail,
           supabaseAdmin: admin.client,
           tenantId: legacyGift.tenantId,
           stagedGiftId: legacyGift.id,
@@ -735,14 +1004,20 @@ describe("sendStagedGiftReceipt consent gate", () => {
         code: "corrected_receipt_file_unavailable",
       });
     }
+
     expect(sendEmailMock).not.toHaveBeenCalled();
 
-    admin.logs[0]!.status = "sent";
+    const log5 = admin.logs[0];
+    assert.isDefined(log5);
+    log5.status = "sent";
+
     const replayed = await sendStagedGiftReceipt({
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: legacyGift.tenantId,
       stagedGiftId: legacyGift.id,
     });
+
     expect(replayed).toEqual({
       sendLogId: "mail-pending-legacy",
       status: "already_sent",
@@ -754,7 +1029,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
 describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unposted line-based gifts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    senderRead.mockResolvedValue(connectedSettings);
     sendEmailMock.mockResolvedValue({
       success: true,
       messageId: "msg-a6",
@@ -766,46 +1041,50 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   });
 
   it("refuses with 409 before sending mail when a line-based staged gift is not posted, and sends once posted", async () => {
-    loadStagedGiftByIdMock.mockResolvedValueOnce({
+    stagedRead.mockResolvedValueOnce({
       ...gift,
       intakeFormat: "line_based",
       status: "needs_review",
     });
     const admin = buildAdmin();
-    await expect(
-      sendStagedGiftReceipt({
-        supabaseAdmin: admin.client,
-        tenantId: "tenant-1",
-        stagedGiftId: "staged-gift-1",
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringMatching(/approved and posted/i),
-    });
-    expect(sendEmailMock).not.toHaveBeenCalled();
 
-    loadStagedGiftByIdMock.mockResolvedValueOnce({
-      ...gift,
-      intakeFormat: "line_based",
-      status: "posted",
-    });
-    const sent = await sendStagedGiftReceipt({
+    const refusal = sendStagedGiftReceipt({
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
     });
+
+    await expect(refusal).rejects.toMatchObject({ status: 409 });
+    await expect(refusal).rejects.toThrow(/approved and posted/i);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+
+    stagedRead.mockResolvedValueOnce({
+      ...gift,
+      intakeFormat: "line_based",
+      status: "posted",
+    });
+
+    const sent = await sendStagedGiftReceipt({
+      mail: admin.mail,
+      supabaseAdmin: admin.client,
+      tenantId: "tenant-1",
+      stagedGiftId: "staged-gift-1",
+    });
+
     expect(sent.status).toBe("sent");
     expect(sendEmailMock).toHaveBeenCalledOnce();
   });
 
   it("builds new ordinary receipts from posted gift_receipt_facts rather than live donor or gift fields", async () => {
-    loadStagedGiftByIdMock.mockResolvedValueOnce({
+    stagedRead.mockResolvedValueOnce({
       ...gift,
       amount: 2500,
       currency: "usd",
       intakeFormat: "line_based",
       status: "posted",
     });
+
     const admin = buildAdmin({
       donor: { ...cleanDonor, name: "Live Edited Donor Name" },
       giftReceiptFacts: [
@@ -839,17 +1118,18 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         },
       ],
     });
+
     const sent = await sendStagedGiftReceipt({
+      mail: admin.mail,
       supabaseAdmin: admin.client,
       tenantId: gift.tenantId,
       stagedGiftId: gift.id,
     });
+
     expect(sent.status).toBe("sent");
-    const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
-      subject: string;
-      text: string;
-      html: string;
-    };
+
+    const sentOptions = sentMessage.parse(sendEmailMock.mock.calls[0]?.[1]);
+
     expect(sentOptions.subject).toBe("Your donation receipt for $42.00");
     expect(sentOptions.text).toContain("Ada Posted Legal Name");
     expect(sentOptions.text).not.toContain("Live Edited Donor Name");
@@ -858,19 +1138,20 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   });
 
   it.each([
-    ["usd", 10000, "$100.00"],
-    ["jpy", 10000, "¥10,000"],
-    ["kwd", 10000, "KWD\u00a010.000"],
+    ["usd", 10_000, "$100.00"],
+    ["jpy", 10_000, "¥10,000"],
+    ["kwd", 10_000, "KWD\u00A010.000"],
   ] as const)(
     "formats posted %s minor units %i in receipt emails using ISO-4217 exponents (%s)",
     async (currency, totalAmountMinorUnits, expected) => {
-      loadStagedGiftByIdMock.mockResolvedValueOnce({
+      stagedRead.mockResolvedValueOnce({
         ...gift,
         amount: totalAmountMinorUnits,
         currency,
         intakeFormat: "line_based",
         status: "posted",
       });
+
       const admin = buildAdmin({
         giftReceiptFacts: [
           {
@@ -889,17 +1170,18 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           },
         ],
       });
+
       const sent = await sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       expect(sent.status).toBe("sent");
-      const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
-        subject: string;
-        text: string;
-        html: string;
-      };
+
+      const sentOptions = sentMessage.parse(sendEmailMock.mock.calls[0]?.[1]);
+
       expect(sentOptions.subject).toBe(`Your donation receipt for ${expected}`);
       expect(sentOptions.html).toContain(`<strong>${expected}</strong>`);
       expect(sentOptions.text).toContain(`your gift of ${expected} on`);
@@ -909,8 +1191,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   it("replays a pre-cutover opened ordinary receipt with its exact pre-cutover keyed bytes unchanged", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-01T12:01:00.000Z"));
+
     try {
-      loadStagedGiftByIdMock.mockResolvedValue({
+      stagedRead.mockResolvedValue({
         ...gift,
         amount: 2500,
         currency: "usd",
@@ -921,20 +1204,27 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
       const requestedAt = "2026-05-01T12:00:00.000Z";
       const idempotencyKey = `donation-receipt/${gift.tenantId}/${gift.donationId}/${gift.id}`;
       const expectedSubject = "Your donation receipt for $25.00";
+
       const expectedHtml = [
         "<p>Hello Ada Lovelace,</p>",
         "<p>Thank you for your gift of <strong>$25.00</strong> on May 1, 2026.</p>",
         `<p>Donation ID: <code>${gift.donationId}</code></p>`,
       ].join("\n");
+
       const expectedText = [
         "Hello Ada Lovelace,",
         "Thank you for your gift of $25.00 on May 1, 2026.",
         `Donation ID: ${gift.donationId}`,
       ].join("\n\n");
+
       const storedPdf = await admin.storage
         .from("gift-files")
-        .download(gift.tenantId + "/file.pdf");
-      const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+        .download(`${gift.tenantId}/file.pdf`);
+
+      assert.exists(storedPdf.data);
+
+      const pdfBytes = new Uint8Array(await storedPdf.data.arrayBuffer());
+
       const legacyDigest = requestDigest(
         {
           tenantId: gift.tenantId,
@@ -976,6 +1266,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           ],
         },
       );
+
       admin.logs.push({
         id: "pre-cutover-1",
         tenant_id: gift.tenantId,
@@ -991,11 +1282,14 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         request_digest: legacyDigest,
         metadata: { receipt_attachment_version: 1, address_format: 2 },
       });
+
       const replayed = await sendStagedGiftReceipt({
+        mail: admin.mail,
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       expect(replayed).toEqual({ sendLogId: "pre-cutover-1", status: "sent" });
       expect(sendEmailMock).toHaveBeenCalledOnce();
       expect(sendEmailMock.mock.calls[0]?.[1]).toMatchObject({
@@ -1012,14 +1306,16 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   it("replays a pre-cutover worker_restricted reissue whose posted amount differs from the staged gift amount", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-01T12:01:00.000Z"));
+
     try {
-      loadStagedGiftByIdMock.mockResolvedValue({
+      stagedRead.mockResolvedValue({
         ...gift,
         amount: 10_000,
         currency: "usd",
         intakeFormat: "line_based",
         status: "posted",
       });
+
       const admin = buildAdmin({
         giftReceiptFacts: [
           {
@@ -1038,23 +1334,31 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           },
         ],
       });
+
       const requestedAt = "2026-05-01T12:00:00.000Z";
       const reissueKey = "receipt-reissue/facts-reissue";
       const expectedSubject = "Your donation receipt for $120.00";
+
       const expectedHtml = [
         "<p>Hello Ada Lovelace,</p>",
         "<p>Thank you for your gift of <strong>$120.00</strong> on May 1, 2026.</p>",
         `<p>Donation ID: <code>${gift.donationId}</code></p>`,
       ].join("\n");
+
       const expectedText = [
         "Hello Ada Lovelace,",
         "Thank you for your gift of $120.00 on May 1, 2026.",
         `Donation ID: ${gift.donationId}`,
       ].join("\n\n");
+
       const storedPdf = await admin.storage
         .from("gift-files")
-        .download(gift.tenantId + "/file.pdf");
-      const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+        .download(`${gift.tenantId}/file.pdf`);
+
+      assert.exists(storedPdf.data);
+
+      const pdfBytes = new Uint8Array(await storedPdf.data.arrayBuffer());
+
       const legacyDigest = requestDigest(
         {
           tenantId: gift.tenantId,
@@ -1096,6 +1400,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           ],
         },
       );
+
       admin.logs.push({
         id: "pre-cutover-reissue-1",
         tenant_id: gift.tenantId,
@@ -1115,11 +1420,13 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           restriction_reissue: "facts-reissue",
         },
       });
+
       const submission = await prepareStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       const outcome = await deliverMail(
         mailClient(admin.client),
         {
@@ -1131,8 +1438,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
             restriction_reissue: "facts-reissue",
           },
         },
-        defaultMailDependencies(admin.client),
+        admin.mail,
       );
+
       expect(outcome).toMatchObject({
         recordId: "pre-cutover-reissue-1",
         status: "sent",

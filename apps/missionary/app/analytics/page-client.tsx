@@ -46,9 +46,8 @@ import {
   partnerRetention,
   YEAR_OVER_YEAR_SERIES,
   yearOverYearTable,
-  type AnalyticsGift,
-  type YearOverYearMonth,
 } from "./analytics-model";
+import type { AnalyticsGift, YearOverYearMonth } from "./analytics-model";
 
 // Recharts loads only on this page, after the numbers have rendered.
 const YearOverYearChart = dynamic(() => import("./analytics-charts"), {
@@ -57,6 +56,10 @@ const YearOverYearChart = dynamic(() => import("./analytics-charts"), {
 });
 
 const YEAR_OVER_YEAR_TITLE = "The last 12 months beside the year before";
+
+interface ShareBarStyle extends React.CSSProperties {
+  "--share": string;
+}
 
 function Region({
   title,
@@ -70,6 +73,7 @@ function Region({
   children: React.ReactNode;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId} className={className}>
       <CardHeader>
@@ -93,6 +97,7 @@ function StatRegion({
   comparison: string;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -106,9 +111,8 @@ function StatRegion({
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-1">
-        {/* 11.5rem holds a six-figure total ("$126,790.10") at text-3xl in Inter; a narrower card steps down rather than clip it. */}
         <div className="@container/stat">
-          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground @min-[11.5rem]/stat:text-3xl">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @min-[14rem]/stat:text-3xl">
             {value}
           </p>
         </div>
@@ -126,6 +130,7 @@ function YearOverYearTable({
   currency: string;
 }) {
   const { period, rows } = yearOverYearTable(months);
+
   return (
     <Collapsible className="mt-3 min-w-0">
       <CollapsibleTrigger
@@ -186,20 +191,36 @@ function changeSentence(
   priorCents: number | null,
   currency: string | null,
 ) {
-  if (!currency) return MONEY_UNAVAILABLE;
-  if (changePct === null) return "Nothing to compare with from the year before";
-  if (changePct === 0)
+  if (!currency) {
+    return MONEY_UNAVAILABLE;
+  }
+
+  if (changePct === null) {
+    return "Nothing to compare with from the year before";
+  }
+
+  if (changePct === 0) {
     return `The same as the 12 months before (${formatMoney(priorCents, currency)})`;
+  }
+
   return `${changePct > 0 ? "Up" : "Down"} ${Math.abs(changePct)}% on the 12 months before (${formatMoney(priorCents, currency)})`;
 }
 
 function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
-  if (year.giftCount === 0) return "No completed gifts in this period";
+  if (year.giftCount === 0) {
+    return "No completed gifts in this period";
+  }
+
   if (!year.currency) {
     const count = year.giftCount === 1 ? "One gift" : `${year.giftCount} gifts`;
+
     return `${count}. ${MONEY_UNAVAILABLE}`;
   }
-  if (year.giftCount === 1) return "One completed gift in the last 12 months";
+
+  if (year.giftCount === 1) {
+    return "One completed gift in the last 12 months";
+  }
+
   return `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`;
 }
 
@@ -209,11 +230,13 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
   const retention = partnerRetention(gifts, now);
   const mix = givingMix(gifts, now);
   const months = monthlyYearOverYear(gifts, now);
+
   const chartData = months.map((month) => ({
     label: month.label,
     thisYear: month.thisYearCents,
     lastYear: month.lastYearCents,
   }));
+
   const bestMonth = [...months].sort(
     (a, b) => b.thisYearCents - a.thisYearCents,
   )[0];
@@ -255,9 +278,74 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
     (row): row is typeof row & { cents: number } =>
       row.cents !== null && row.cents > 0,
   );
+
   const mixTotal = mixRows.reduce((sum, row) => sum + row.cents, 0);
+
   const share = (cents: number) =>
     mixTotal > 0 ? Math.round((cents / mixTotal) * 100) : 0;
+
+  let givingMixContent: React.ReactNode;
+
+  if (year.giftCount === 0) {
+    givingMixContent = (
+      <p className="text-sm text-muted-foreground">
+        No completed gifts in the last 12 months.
+      </p>
+    );
+  } else if (year.currency) {
+    givingMixContent = (
+      <div className="flex flex-col gap-4">
+        <div
+          role="img"
+          aria-label={mixRows
+            .map((row) => `${row.label} ${share(row.cents)}%`)
+            .join(", ")}
+          className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
+        >
+          {mixRows.map((row) => {
+            const barStyle: ShareBarStyle = {
+              "--share": `${(row.cents / mixTotal) * 100}%`,
+            };
+
+            return (
+              <div
+                key={row.kind}
+                data-kind={row.kind}
+                className={cn(
+                  "h-full w-(--share) first:rounded-l-full last:rounded-r-full",
+                  row.swatch,
+                )}
+                style={barStyle}
+              />
+            );
+          })}
+        </div>
+        <ul className="flex flex-col gap-3">
+          {mixRows.map((row) => (
+            <li
+              key={row.kind}
+              className="flex items-center justify-between gap-3 text-sm"
+            >
+              <span className="flex items-center gap-2 text-foreground">
+                <span
+                  aria-hidden
+                  className={cn("size-2.5 shrink-0 rounded-full", row.swatch)}
+                />
+                {row.label}
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {`${formatMoney(row.cents, year.currency)} · ${share(row.cents)}%`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  } else {
+    givingMixContent = (
+      <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>
+    );
+  }
 
   return (
     <div className="@container/stats flex flex-col gap-6">
@@ -312,61 +400,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
         title="How people gave"
         description="The last 12 months by kind of gift."
       >
-        {year.giftCount === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No completed gifts in the last 12 months.
-          </p>
-        ) : year.currency ? (
-          <div className="flex flex-col gap-4">
-            <div
-              role="img"
-              aria-label={mixRows
-                .map((row) => `${row.label} ${share(row.cents)}%`)
-                .join(", ")}
-              className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
-            >
-              {mixRows.map((row) => (
-                <div
-                  key={row.kind}
-                  data-kind={row.kind}
-                  className={cn(
-                    "h-full w-(--share) first:rounded-l-full last:rounded-r-full",
-                    row.swatch,
-                  )}
-                  style={
-                    {
-                      "--share": `${(row.cents / mixTotal) * 100}%`,
-                    } as React.CSSProperties
-                  }
-                />
-              ))}
-            </div>
-            <ul className="flex flex-col gap-3">
-              {mixRows.map((row) => (
-                <li
-                  key={row.kind}
-                  className="flex items-center justify-between gap-3 text-sm"
-                >
-                  <span className="flex items-center gap-2 text-foreground">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "size-2.5 shrink-0 rounded-full",
-                        row.swatch,
-                      )}
-                    />
-                    {row.label}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {`${formatMoney(row.cents, year.currency)} · ${share(row.cents)}%`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>
-        )}
+        {givingMixContent}
       </Region>
     </div>
   );
@@ -379,6 +413,7 @@ export default function AnalyticsPage() {
   const metrics = useDonationMetrics(loading ? "" : (profile?.id ?? ""));
   const gifts = metrics.gifts ?? [];
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: metrics.error,
@@ -386,6 +421,53 @@ export default function AnalyticsPage() {
     onRetry: metrics.retry,
     landing: pageHeading,
   });
+
+  let pageBody: React.ReactNode;
+
+  if (isWorkerRecordNotSetUpError(metrics.error)) {
+    pageBody = <WorkerRecordNotSetUp />;
+  } else if (loadRetry.error) {
+    pageBody = (
+      <Card ref={failureView}>
+        <CardContent className="flex flex-col items-start gap-3">
+          <p
+            key={loadRetry.failedRetries}
+            role="alert"
+            className="text-sm font-medium text-foreground"
+          >
+            We couldn’t load your giving history.
+          </p>
+          <Button
+            ref={loadRetryButton}
+            variant="outline"
+            size="sm"
+            disabled={loadRetry.retrying}
+            focusableWhenDisabled
+            onClick={loadRetry.retry}
+          >
+            {loadRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  } else if (loading || metrics.isLoading) {
+    pageBody = (
+      <div
+        role="status"
+        aria-label="Loading analytics"
+        className="@container/stats flex flex-col gap-6"
+      >
+        <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-32 rounded-xl" />
+          ))}
+        </div>
+        <Skeleton className="h-96 rounded-xl" />
+      </div>
+    );
+  } else {
+    pageBody = <AnalyticsContent gifts={gifts} />;
+  }
 
   return (
     <div
@@ -402,46 +484,7 @@ export default function AnalyticsPage() {
         description="How your support has changed over the last year."
       />
       {/* The error view stays up while Try again runs, keeping its focus. */}
-      {isWorkerRecordNotSetUpError(metrics.error) ? (
-        <WorkerRecordNotSetUp />
-      ) : loadRetry.error ? (
-        <Card ref={failureView}>
-          <CardContent className="flex flex-col items-start gap-3">
-            <p
-              key={loadRetry.failedRetries}
-              role="alert"
-              className="text-sm font-medium text-foreground"
-            >
-              We couldn’t load your giving history.
-            </p>
-            <Button
-              ref={loadRetryButton}
-              variant="outline"
-              size="sm"
-              disabled={loadRetry.retrying}
-              focusableWhenDisabled
-              onClick={loadRetry.retry}
-            >
-              {loadRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : loading || metrics.isLoading ? (
-        <div
-          role="status"
-          aria-label="Loading analytics"
-          className="@container/stats flex flex-col gap-6"
-        >
-          <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
-            {[0, 1, 2].map((key) => (
-              <Skeleton key={key} className="h-32 rounded-xl" />
-            ))}
-          </div>
-          <Skeleton className="h-96 rounded-xl" />
-        </div>
-      ) : (
-        <AnalyticsContent gifts={gifts} />
-      )}
+      {pageBody}
     </div>
   );
 }

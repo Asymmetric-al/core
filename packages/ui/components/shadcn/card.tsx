@@ -15,12 +15,19 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
+type CardHeaderProps = React.ComponentProps<"div"> & {
+  subgrid?: boolean;
+};
+
+function CardHeader({ className, subgrid = false, ...props }: CardHeaderProps) {
   return (
     <div
       data-slot="card-header"
       className={cn(
-        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-4",
+        "grid auto-rows-min items-start gap-2 px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-4",
+        subgrid
+          ? "@container-normal row-span-2 grid-rows-subgrid"
+          : "@container/card-header grid-rows-[auto_auto]",
         className,
       )}
       {...props}

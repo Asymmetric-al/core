@@ -25,8 +25,15 @@ const runOnce = () =>
 
 const formatFailure = (failure) => {
   const parts = [`${failure.test}: ${failure.message}`];
-  if (failure.tracePath) parts.push(`trace: ${failure.tracePath}`);
-  if (failure.videoPath) parts.push(`video: ${failure.videoPath}`);
+
+  if (failure.tracePath) {
+    parts.push(`trace: ${failure.tracePath}`);
+  }
+
+  if (failure.videoPath) {
+    parts.push(`video: ${failure.videoPath}`);
+  }
+
   return parts.join(" | ");
 };
 
@@ -34,15 +41,17 @@ const main = async () => {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     process.stderr.write(`Attempt ${attempt}/${maxAttempts}\n`);
     const result = await runOnce();
+
     if (result.error) {
       process.stderr.write(`${result.error}\n`);
       process.exit(1);
     }
 
     let summary = null;
+
     try {
       summary = JSON.parse(result.raw.trim());
-    } catch (error) {
+    } catch {
       process.stderr.write("Failed to parse verify:e2e JSON output.\n");
       process.stderr.write(`${result.raw}\n`);
       process.exit(1);
@@ -56,8 +65,10 @@ const main = async () => {
 
     const failures = Array.isArray(summary.failed) ? summary.failed : [];
     const topFailures = failures.slice(0, 3);
+
     if (topFailures.length > 0) {
       process.stderr.write("Failures:\n");
+
       for (const failure of topFailures) {
         process.stderr.write(`${formatFailure(failure)}\n`);
       }

@@ -34,16 +34,16 @@ type ReactionRouteHandler = (
   context: ReactionParams,
 ) => Promise<Response>;
 
-type ReactionRpcPayload = {
-  applied?: unknown;
-};
-
 function createReactionMutationHandler(
   config: ReactionMutationConfig,
 ): ReactionRouteHandler {
   const handler = withOperation<ReactionParams>(
     async ({ sessionClient, auth }, routeContext) => {
-      const { postId } = postIdParamSchema.parse(await routeContext!.params);
+      if (!routeContext) {
+        throw new ApiHttpError(400, "Missing post route parameters");
+      }
+
+      const { postId } = postIdParamSchema.parse(await routeContext.params);
 
       const { data, error } = await commandClient(sessionClient).rpc(
         "react_to_ministry_update",
@@ -58,17 +58,23 @@ function createReactionMutationHandler(
         if (error.code === "P0002") {
           throw new ApiHttpError(404, "Post not found");
         }
+
         if (error.code === "42501") {
           throw new ApiHttpError(403, "Forbidden");
         }
+
         if (error.code === "22023") {
           throw new ApiHttpError(400, error.message || "Invalid reaction");
         }
+
         throw new ApiResponseContractError(500, config.failureMessage);
       }
 
-      const parsed = parseRpcObject<ReactionRpcPayload>(data);
-      const applied = parsed?.applied === true;
+      const parsed = parseRpcObject(data);
+
+      const applied =
+        parsed !== null && "applied" in parsed && parsed.applied === true;
+
       if (applied) {
         revalidateTags([CACHE_TAGS.post(postId)]);
       }
@@ -83,10 +89,14 @@ function createReactionMutationHandler(
   return (request, context) => handler(request, context);
 }
 
-export function createReactionRouteHandlers(config: ReactionRouteConfig): {
+export interface ReactionRouteHandlers {
   POST: ReactionRouteHandler;
   DELETE: ReactionRouteHandler;
-} {
+}
+
+export function createReactionRouteHandlers(
+  config: ReactionRouteConfig,
+): ReactionRouteHandlers {
   return {
     POST: createReactionMutationHandler(config.apply),
     DELETE: createReactionMutationHandler(config.remove),

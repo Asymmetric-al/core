@@ -12,19 +12,28 @@
  * with fresh IDs. The single-session checks run in one transaction each,
  * rolled back; the race check commits its fixtures and deletes them after.
  */
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const FN = "public.replace_staged_gift_allocations";
 const CALL = `select ${FN}($1::uuid, $2::uuid, $3::jsonb, $4::text)`;
+
 /** The conflict code the edit handler turns into 409. */
 const CHANGED = "40001";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -35,29 +44,35 @@ interface Fixture {
   giftId: string;
 }
 
+function refusalCode(error: unknown) {
+  return isRecord(error) ? readText(error.code ?? "unknown") : "unknown";
+}
+
 const ORIGINAL_SPLIT = [{ amount: 10_000, memo: "original" }];
+
 const NEW_SPLIT = [
-  { amount: 6_000, memo: "new A" },
-  { amount: 4_000, memo: "new B" },
+  { amount: 6000, memo: "new A" },
+  { amount: 4000, memo: "new B" },
 ];
 
 describe.skipIf(!ADMIN_URL)(
   "WP0 staged-gift allocation replacement checks the gift's status (B5)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const other = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const other = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();
       await other.connect();
     });
+
     afterAll(async () => {
       await Promise.allSettled([db.end(), other.end()]);
     });
 
     /** A tenant, a donation, a staged gift in `status` and one allocation. */
     async function makeFixture(
-      client: pg.Client,
+      client: Client,
       status: string,
     ): Promise<Fixture> {
       const tenantId = randomUUID();
@@ -79,20 +94,23 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.staged_gift_allocations (tenant_id, staged_gift_id, amount, memo) values ($1, $2, 10000, 'original')",
         [tenantId, giftId],
       );
+
       return { tenantId, donationId, giftId };
     }
 
-    async function split(client: pg.Client, giftId: string) {
+    async function split(client: Client, giftId: string) {
       const { rows } = await client.query(
         "select amount::int, memo from public.staged_gift_allocations where staged_gift_id = $1 order by amount desc",
         [giftId],
       );
-      return rows;
+
+      return readRows(rows);
     }
 
     /** One check = one transaction, always rolled back. */
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await fn();
       } finally {
@@ -118,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("savepoint call");
       await db.query("set local role service_role");
+
       try {
         await db.query(CALL, [
           fixture.tenantId,
@@ -127,11 +146,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("release savepoint call");
         await db.query("reset role");
+
         return null;
       } catch (error) {
         await db.query("rollback to savepoint call");
         await db.query("reset role");
-        return (error as { code?: string }).code ?? "unknown";
+
+        return refusalCode(error);
       }
     }
 
@@ -149,16 +170,18 @@ describe.skipIf(!ADMIN_URL)(
             and p.proname = 'replace_staged_gift_allocations'
           order by p.pronargs`,
       );
-      const shape = {
+
+      const privileges = {
         owner: "postgres",
         definer: false,
         config: ["search_path=public"],
         executors: ["postgres", "service_role"],
       };
+
       expect(rows).toEqual([
         {
           args: "p_tenant_id uuid, p_staged_gift_id uuid, p_allocations jsonb, p_expected_status text",
-          ...shape,
+          ...privileges,
         },
       ]);
     });
@@ -167,30 +190,34 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
         const before = await split(db, fixture.giftId);
+
         const { rows } = await db.query(
           "select to_regprocedure('public.replace_staged_gift_allocations(uuid, uuid, jsonb)') as fn",
         );
-        expect(rows[0]?.fn).toBeNull();
+
+        expect(readOptionalColumn(rows[0], "fn")).toBeNull();
         await db.query("savepoint dropped");
+
         const code = await db
           .query(
             `select ${FN}(p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_allocations => $3::jsonb)`,
             [fixture.tenantId, fixture.giftId, JSON.stringify(NEW_SPLIT)],
           )
-          .then(
-            () => "ok",
-            (error: { code?: string }) => error.code ?? "unknown",
-          );
+          .then(() => "ok")
+          .catch(refusalCode);
+
         await db.query("rollback to savepoint dropped");
         expect(code).toBe("42883");
-        expect(await split(db, fixture.giftId)).toEqual(before);
+        await expect(split(db, fixture.giftId)).resolves.toEqual(before);
       }));
 
     it("replaces the split of a gift still in the status the caller checked", () =>
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
-        expect(await callAsService(fixture, "needs_review")).toBeNull();
-        expect(await split(db, fixture.giftId)).toEqual(NEW_SPLIT);
+        await expect(
+          callAsService(fixture, "needs_review"),
+        ).resolves.toBeNull();
+        await expect(split(db, fixture.giftId)).resolves.toEqual(NEW_SPLIT);
       }));
 
     it.each(["refunded", "posted", "ready_to_post"])(
@@ -204,20 +231,27 @@ describe.skipIf(!ADMIN_URL)(
             "update public.staged_gifts set status = $2 where id = $1",
             [fixture.giftId, moved],
           );
-          expect(await callAsService(fixture, "needs_review")).toBe(CHANGED);
-          expect(await split(db, fixture.giftId)).toEqual(ORIGINAL_SPLIT);
+          await expect(callAsService(fixture, "needs_review")).resolves.toBe(
+            CHANGED,
+          );
+          await expect(split(db, fixture.giftId)).resolves.toEqual(
+            ORIGINAL_SPLIT,
+          );
         }),
     );
 
     it("refuses a call that names no checked status", () =>
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
-        expect(await callAsService(fixture, null)).toBe("22023");
-        expect(await split(db, fixture.giftId)).toEqual(ORIGINAL_SPLIT);
+        await expect(callAsService(fixture, null)).resolves.toBe("22023");
+        await expect(split(db, fixture.giftId)).resolves.toEqual(
+          ORIGINAL_SPLIT,
+        );
       }));
 
     it("waits on a refund in flight and refuses once it commits: the check runs under the lock", async () => {
       const fixture = await makeFixture(db, "needs_review");
+
       try {
         // A refund locks the gift and changes its status, not yet committed.
         await other.query("begin");
@@ -231,9 +265,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("begin");
+
         const { rows: pidRows } = await db.query(
           "select pg_backend_pid() as pid",
         );
+
         const call = db
           .query(CALL, [
             fixture.tenantId,
@@ -241,29 +277,32 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(NEW_SPLIT),
             "needs_review",
           ])
-          .then(
-            () => null,
-            (error: { code?: string }) => error.code ?? "unknown",
-          );
+          .then(() => null)
+          .catch(refusalCode);
 
         // The call waits on the refund's row lock.
         await expect
           .poll(
             async () =>
-              (
-                await other.query(
-                  "select wait_event_type from pg_stat_activity where pid = $1",
-                  [pidRows[0].pid],
-                )
-              ).rows[0]?.wait_event_type,
+              readOptionalColumn(
+                (
+                  await other.query(
+                    "select wait_event_type from pg_stat_activity where pid = $1",
+                    [readInteger(readColumn(pidRows[0], "pid"))],
+                  )
+                ).rows[0],
+                "wait_event_type",
+              ),
             { timeout: 10_000 },
           )
           .toBe("Lock");
 
         await other.query("commit");
-        expect(await call).toBe(CHANGED);
+        await expect(call).resolves.toBe(CHANGED);
         await db.query("rollback");
-        expect(await split(db, fixture.giftId)).toEqual(ORIGINAL_SPLIT);
+        await expect(split(db, fixture.giftId)).resolves.toEqual(
+          ORIGINAL_SPLIT,
+        );
       } finally {
         await other.query("rollback").catch(() => undefined);
         await db.query("rollback").catch(() => undefined);

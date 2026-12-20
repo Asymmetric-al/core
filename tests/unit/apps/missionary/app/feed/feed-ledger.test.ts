@@ -5,8 +5,10 @@ import {
   LEDGER_GONE_LIMIT,
   recordDraftMove,
   rememberGone,
-  type DraftMove,
-  type Ledger,
+} from "../../../../../../apps/missionary/app/feed/feed-model";
+import type {
+  DraftMove,
+  Ledger,
 } from "../../../../../../apps/missionary/app/feed/feed-model";
 
 const hold = {
@@ -28,6 +30,7 @@ describe("WP7 1e, issue 2850 item 31: the retained ledger does not grow for ever
       revisions: { open: "r-open", other: "r-other", third: null },
       gone: [],
     };
+
     expect(boundLedger(ledger, "open")).toEqual({
       holds: { open: hold },
       revisions: { open: "r-open" },
@@ -45,6 +48,7 @@ describe("WP7 1e, issue 2850 item 31: the retained ledger does not grow for ever
       { length: LEDGER_GONE_LIMIT + 7 },
       (_, index) => `gone-${index}`,
     );
+
     const bounded = boundLedger({ holds: {}, revisions: {}, gone }, null);
     expect(bounded.gone).toHaveLength(LEDGER_GONE_LIMIT);
     expect(bounded.gone[0]).toBe("gone-7");
@@ -56,8 +60,11 @@ describe("WP7 1e, issue 2850 item 31: the retained ledger does not grow for ever
 describe("WP7 1e fix round F7: the ledger's gone ids and the draft moves stay bounded", () => {
   it("rememberGone keeps an id once and only the latest ids up to the limit", () => {
     let gone: readonly string[] = [];
-    for (let index = 0; index < LEDGER_GONE_LIMIT + 5; index += 1)
+
+    for (let index = 0; index < LEDGER_GONE_LIMIT + 5; index += 1) {
       gone = rememberGone(gone, `gone-${index}`);
+    }
+
     gone = rememberGone(gone, `gone-${LEDGER_GONE_LIMIT + 4}`);
     expect(gone).toHaveLength(LEDGER_GONE_LIMIT);
     expect(gone[0]).toBe("gone-5");

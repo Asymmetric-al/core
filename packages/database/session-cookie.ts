@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { getSupabasePublicConfig } from "./supabase/config";
 
 import type { GetAllCookies } from "@supabase/ssr";
@@ -5,11 +7,11 @@ import type { GetAllCookies } from "@supabase/ssr";
 export const SESSION_CACHE_CONTROL =
   "private, no-cache, no-store, must-revalidate, max-age=0";
 
-export const SESSION_CACHE_HEADERS: Readonly<Record<string, string>> = {
+export const SESSION_CACHE_HEADERS = {
   "Cache-Control": SESSION_CACHE_CONTROL,
   Expires: "0",
   Pragma: "no-cache",
-};
+} as const satisfies Readonly<Record<string, string>>;
 
 const HOST_PREFIX = "__Host-";
 const SIGNAL = "asym-session";
@@ -63,29 +65,34 @@ interface PolicyOptions {
 }
 
 interface HeaderReader {
-  get(name: string): string | null;
+  get: (name: string) => string | null;
 }
 
 function asciiLower(text: string): string {
-  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function asciiTrim(text: string): string {
-  return text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
+  return text.replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
 }
 
 function hostnameOf(host: string): string {
   const lower = asciiLower(asciiTrim(host));
+
   if (lower.startsWith("[")) {
     const end = lower.indexOf("]");
-    return end < 0 ? lower : lower.slice(0, end + 1);
+
+    return end === -1 ? lower : lower.slice(0, end + 1);
   }
+
   const colon = lower.indexOf(":");
-  return colon < 0 ? lower : lower.slice(0, colon);
+
+  return colon === -1 ? lower : lower.slice(0, colon);
 }
 
 export function isLoopbackHost(host: string): boolean {
   const name = hostnameOf(host);
+
   return (
     /^(?:[a-z0-9-]+\.)*localhost$/.test(name) ||
     name === "127.0.0.1" ||
@@ -107,16 +114,24 @@ export function sessionCookiePolicy(
 ): SessionCookiePolicy | null {
   const url =
     options.url === undefined ? getSupabasePublicConfig().url : options.url;
+
   const ref = url ? projectRef(url) : null;
-  if (!ref) return null;
+
+  if (!ref) {
+    return null;
+  }
+
   const env =
     options.env ?? (typeof process === "undefined" ? {} : process.env);
+
   const secure =
     Boolean(env.VERCEL_ENV) ||
     asciiLower(origin.protocol) === "https:" ||
     !isLoopbackHost(origin.host);
+
   const prefix = secure ? HOST_PREFIX : "";
   const name = `${prefix}sb-${ref}-auth-token`;
+
   return {
     secure,
     name,
@@ -133,6 +148,7 @@ export function sessionCookiePolicyForHeaders(
   const forwarded = headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
   const protocol = forwarded ? `${forwarded}:` : (fallback?.protocol ?? "");
   const host = headers.get("host") ?? fallback?.host ?? "";
+
   return sessionCookiePolicy({ protocol, host }, options);
 }
 
@@ -141,11 +157,13 @@ export function sessionCookiePolicyForRequest(
   options: PolicyOptions = {},
 ): SessionCookiePolicy | null {
   let address: URL | null = null;
+
   try {
     address = new URL(request.url);
   } catch {
     address = null;
   }
+
   return sessionCookiePolicyForHeaders(request.headers, address, options);
 }
 
@@ -153,7 +171,11 @@ export function browserSessionCookiePolicy(): SessionCookiePolicy | null {
   const place = (
     globalThis as { location?: { protocol: string; host: string } }
   ).location;
-  if (!place) return null;
+
+  if (!place) {
+    return null;
+  }
+
   return sessionCookiePolicy(
     { protocol: place.protocol, host: place.host },
     { env: {} },
@@ -175,23 +197,40 @@ export function isSessionCookieName(
   policy: SessionCookiePolicy,
   name: string,
 ): boolean {
-  if (name === policy.name) return true;
-  if (!name.startsWith(`${policy.name}.`)) return false;
+  if (name === policy.name) {
+    return true;
+  }
+
+  if (!name.startsWith(`${policy.name}.`)) {
+    return false;
+  }
+
   return /^\d+$/.test(name.slice(policy.name.length + 1));
 }
 
 export function preReleaseSessionPolicy(
   policy: SessionCookiePolicy,
 ): SessionCookiePolicy | null {
-  if (!policy.secure) return null;
+  if (!policy.secure) {
+    return null;
+  }
+
   const name = policy.name.slice(HOST_PREFIX.length);
+
   return { ...policy, name, verifierName: `${name}-code-verifier` };
 }
 
 function isLegacyName(policy: SessionCookiePolicy, name: string): boolean {
-  if (!policy.secure) return false;
+  if (!policy.secure) {
+    return false;
+  }
+
   const base = policy.name.slice(HOST_PREFIX.length);
-  if (name === `${base}-code-verifier`) return true;
+
+  if (name === `${base}-code-verifier`) {
+    return true;
+  }
+
   return isSessionCookieName({ ...policy, name: base }, name);
 }
 
@@ -206,13 +245,23 @@ function clearOf(
   policy: SessionCookiePolicy,
   name: string,
 ): SessionCookieWrite | null {
-  if (isSessionCookieName(policy, name) || name === policy.verifierName)
+  if (isSessionCookieName(policy, name) || name === policy.verifierName) {
     return cleared(name, attributes(policy, true));
-  if (name === policy.signalName)
+  }
+
+  if (name === policy.signalName) {
     return cleared(name, attributes(policy, false));
-  if (isLegacyName(policy, name))
+  }
+
+  if (isLegacyName(policy, name)) {
     return cleared(name, attributes(policy, true));
+  }
+
   return null;
+}
+
+function isCookieName(entry: string | { name: string }): entry is string {
+  return typeof entry === "string";
 }
 
 export function sessionCookieClears(
@@ -221,48 +270,79 @@ export function sessionCookieClears(
 ): SessionCookieWrite[] {
   const clears: SessionCookieWrite[] = [];
   const seen = new Set<string>();
+
   for (const entry of cookies) {
-    const name = typeof entry === "string" ? entry : entry.name;
-    if (seen.has(name)) continue;
+    const name = isCookieName(entry) ? entry : entry.name;
+
+    if (seen.has(name)) {
+      continue;
+    }
+
     seen.add(name);
     const clear = clearOf(policy, name);
-    if (clear) clears.push(clear);
+
+    if (clear) {
+      clears.push(clear);
+    }
   }
+
   return clears;
 }
 
 function decodeBase64Url(value: string): string {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
   const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-  const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
+
+  const bytes = Uint8Array.from(
+    atob(padded),
+    (char) => char.codePointAt(0) ?? 0,
+  );
+
   return new TextDecoder().decode(bytes);
 }
+
+const sessionTokenSchema = z.object({ access_token: z.string() });
+
+const sessionClaimsSchema = z.object({ session_id: z.string().min(1) });
 
 function sessionIdOf(
   policy: SessionCookiePolicy,
   jar: Map<string, string>,
 ): string | null | undefined {
   let raw = jar.get(policy.name);
+
   if (raw === undefined) {
     const chunks: string[] = [];
-    for (let index = 0; jar.has(`${policy.name}.${index}`); index += 1)
+
+    for (let index = 0; jar.has(`${policy.name}.${index}`); index += 1) {
       chunks.push(jar.get(`${policy.name}.${index}`) ?? "");
+    }
+
     raw = chunks.join("");
   }
-  if (!raw) return undefined;
+
+  if (!raw) {
+    return undefined;
+  }
+
   try {
     const json = raw.startsWith("base64-")
       ? decodeBase64Url(raw.slice("base64-".length))
       : raw;
-    const token = (JSON.parse(json) as { access_token?: unknown } | null)
-      ?.access_token;
-    if (typeof token !== "string") return null;
-    const claims = JSON.parse(decodeBase64Url(token.split(".")[1] ?? "")) as {
-      session_id?: unknown;
-    } | null;
-    return typeof claims?.session_id === "string" && claims.session_id
-      ? claims.session_id
-      : null;
+
+    const session = sessionTokenSchema.safeParse(JSON.parse(json));
+
+    if (!session.success) {
+      return null;
+    }
+
+    const claims = sessionClaimsSchema.safeParse(
+      JSON.parse(
+        decodeBase64Url(session.data.access_token.split(".")[1] ?? ""),
+      ),
+    );
+
+    return claims.success ? claims.data.session_id : null;
   } catch {
     return null;
   }
@@ -275,56 +355,82 @@ async function sessionSignalFor(sessionId: string): Promise<string> {
       new TextEncoder().encode(`${SIGNAL_SALT}${sessionId}`),
     ),
   );
-  return btoa(String.fromCharCode(...digest))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
+
+  return btoa(String.fromCodePoint(...digest))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/[=]+$/, "")
     .slice(0, 22);
 }
 
 export async function sessionSignalOfCookies(
   policy: SessionCookiePolicy,
-  cookies: ReadonlyArray<{ name: string; value?: string }>,
+  cookies: readonly { name: string; value?: string }[],
 ): Promise<string | null> {
   const jar = new Map<string, string>();
-  for (const cookie of cookies)
-    if (typeof cookie.value === "string") jar.set(cookie.name, cookie.value);
+
+  for (const cookie of cookies) {
+    if (cookie.value !== undefined) {
+      jar.set(cookie.name, cookie.value);
+    }
+  }
+
   const sessionId = sessionIdOf(policy, jar);
-  return typeof sessionId === "string" ? sessionSignalFor(sessionId) : null;
+
+  return sessionId === null || sessionId === undefined
+    ? null
+    : await sessionSignalFor(sessionId);
 }
 
 async function companions(
   policy: SessionCookiePolicy,
-  current: ReadonlyArray<{ name: string; value?: string }>,
+  current: readonly { name: string; value?: string }[],
   writes: SessionCookieWrite[],
 ): Promise<SessionCookieWrite[]> {
   const jar = new Map<string, string>();
-  for (const cookie of current)
-    if (typeof cookie.value === "string") jar.set(cookie.name, cookie.value);
+
+  for (const cookie of current) {
+    if (cookie.value !== undefined) {
+      jar.set(cookie.name, cookie.value);
+    }
+  }
+
   const written = new Set<string>();
+
   for (const write of writes) {
     written.add(write.name);
-    if (write.value === "" || write.options.maxAge === 0)
+
+    if (write.value === "" || write.options.maxAge === 0) {
       jar.delete(write.name);
-    else jar.set(write.name, write.value);
+    } else {
+      jar.set(write.name, write.value);
+    }
   }
+
   const more: SessionCookieWrite[] = [];
   const sessionId = sessionIdOf(policy, jar);
   const present = jar.get(policy.signalName);
-  if (typeof sessionId === "string") {
+
+  if (sessionId !== null && sessionId !== undefined) {
     const signal = await sessionSignalFor(sessionId);
-    if (present !== signal)
+
+    if (present !== signal) {
       more.push({
         name: policy.signalName,
         value: signal,
         options: { ...attributes(policy, false), maxAge: LIFETIME_SECONDS },
       });
+    }
   } else if (sessionId === undefined && present !== undefined) {
     more.push(cleared(policy.signalName, attributes(policy, false)));
   }
-  for (const name of jar.keys())
-    if (!written.has(name) && isLegacyName(policy, name))
+
+  for (const name of jar.keys()) {
+    if (!written.has(name) && isLegacyName(policy, name)) {
       more.push(cleared(name, attributes(policy, true)));
+    }
+  }
+
   return more;
 }
 
@@ -333,10 +439,15 @@ function normalized(
   cookie: LibraryCookie,
 ): SessionCookieWrite {
   const options = attributes(policy, true);
-  if (typeof cookie.options?.maxAge === "number")
+
+  if (cookie.options?.maxAge !== undefined) {
     options.maxAge = cookie.options.maxAge;
-  if (cookie.options?.expires instanceof Date)
+  }
+
+  if (cookie.options?.expires instanceof Date) {
     options.expires = cookie.options.expires;
+  }
+
   return { name: cookie.name, value: cookie.value, options };
 }
 
@@ -352,9 +463,14 @@ export function sessionCookieClient(
     writes.push(
       ...(await companions(policy, (await store.getAll()) ?? [], writes)),
     );
-    if (writes.length === 0) return;
+
+    if (writes.length === 0) {
+      return;
+    }
+
     await store.setAll?.(writes, { ...headers, ...SESSION_CACHE_HEADERS });
   };
+
   return {
     options: {
       cookieOptions: sessionCookieOptions(policy),

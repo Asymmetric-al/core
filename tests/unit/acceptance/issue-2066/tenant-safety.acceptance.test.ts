@@ -68,6 +68,7 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
       expect(result.stdout).toContain("environment_identity_mismatch");
       expect(result.stdout).toContain(`db=${resolved.databaseProjectId}`);
       expect(result.stdout).not.toContain(`db=${OPERATOR_PROJECT}`);
+
       for (const proof of await store.list()) {
         expect(proof.outcome).toBe("stop_the_line");
         expect(proof.environment?.databaseProjectId).toBe(
@@ -99,7 +100,8 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
     expect(assessment.environment).toEqual(CLEAN_ENVIRONMENT);
 
     const store = new InMemoryDocumentCutoverProofStore();
-    const proof = await recordDocumentCutoverApproval({
+
+    const legacyInput = {
       assessment,
       owner: ACCEPTANCE_OWNER,
       approval: {
@@ -112,7 +114,9 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
         attestationContext: "issue-2066",
       },
       store,
-    });
+    } as const;
+
+    const proof = await recordDocumentCutoverApproval(legacyInput);
 
     expect(proof.outcome).toBe("stop_the_line");
     expect(proof.environment).toEqual(CLEAN_ENVIRONMENT);
@@ -120,26 +124,31 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
     expect(proof.environment?.environmentLabel).not.toBe(OPERATOR_ENV);
 
     // A go on the mismatching assessment is rejected outright.
-    await expect(
-      recordDocumentCutoverApproval({
-        assessment,
-        owner: ACCEPTANCE_OWNER,
-        approval: {
-          approverId: "acceptance-approver",
-          approvalStatement: "Acceptance #2066: attempted go.",
-          decision: "go",
-        },
-        attestation: {
-          attestedBy: "acceptance-suite",
-          attestationContext: "issue-2066",
-        },
-        authorization: {
-          allowedOwnerIds: [ACCEPTANCE_OWNER.ownerId],
-          allowedApproverIds: ["acceptance-approver"],
-        },
-        store,
+    const legacyGoInput = {
+      assessment,
+      owner: ACCEPTANCE_OWNER,
+      approval: {
+        approverId: "acceptance-approver",
+        approvalStatement: "Acceptance #2066: attempted go.",
+        decision: "go",
+      },
+      attestation: {
+        attestedBy: "acceptance-suite",
+        attestationContext: "issue-2066",
+      },
+      authorization: {
+        allowedOwnerIds: [ACCEPTANCE_OWNER.ownerId],
+        allowedApproverIds: ["acceptance-approver"],
+      },
+      store,
+    } as const;
+
+    await expect(recordDocumentCutoverApproval(legacyGoInput)).rejects.toThrow(
+      expect.objectContaining({
+        name: "DocumentCutoverApprovalError",
+        code: "unsafe_assessment",
       }),
-    ).rejects.toThrow();
+    );
   });
 
   // Linked to #2067 (which implements the --verify environment comparison in

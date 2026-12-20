@@ -4,9 +4,16 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderControl,
   screen,
+  waitFor,
 } from "@testing-library/react";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  supportHubQueryKeys,
+  getAdminSurfaceQueryKey,
+} from "../../../../packages/database/query-keys";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocationEditor } from "../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
@@ -25,101 +32,103 @@ import {
   useTable,
 } from "../../../../packages/ui/components/shadcn/data-table/tanstack";
 
-import type * as SelectModule from "@asym/ui/components/shadcn/select";
-import type { ComponentProps } from "react";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { Select } from "../../../../packages/ui/node_modules/@base-ui/react/select/index.mjs";
 
 const { emitChanges, setReportState } = vi.hoisted(() => ({
   emitChanges: new Map<string, (value: string | null) => void>(),
-  setReportState: vi.fn(),
+  setReportState: vi.fn<(params: URLSearchParams) => void>(),
 }));
 
-// Keep the real primitive and UI. Inject the documented nullable callback at
-// its boundary; this does not claim invalid URLs or empty task defaults exist.
-vi.mock("@asym/ui/components/shadcn/select", async (importOriginal) => {
-  const actual = await importOriginal<typeof SelectModule>();
-  return {
-    ...actual,
-    Select: (props: ComponentProps<typeof SelectModule.Select>) => {
-      emitChanges.set(String(props.value), (value) =>
-        props.onValueChange?.(value, {
-          reason: "none",
-          event: new Event("change"),
-          cancel() {},
-          allowPropagation() {},
-          isCanceled: false,
-          isPropagationAllowed: false,
-          trigger: undefined,
-        }),
-      );
-      return <actual.Select {...props} />;
-    },
-  };
-});
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Base UI Select has no action to emit null or invalid sizes for a required selection. Capture its callback while rendering the real Root.
+vi.mock(
+  "../../../../packages/ui/node_modules/@base-ui/react/select/index.mjs",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/ui/node_modules/@base-ui/react/select/index.mjs")
+      >();
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: [] }),
-    useSupportTeams: () => ({ data: [] }),
-  }),
+    return {
+      ...actual,
+      Select: {
+        ...actual.Select,
+        Root: (props: Select.Root.Props<string>) => {
+          emitChanges.set(String(props.value), (value) =>
+            props.onValueChange?.(value, {
+              reason: "none",
+              event: new Event("change"),
+              cancel() {},
+              allowPropagation() {},
+              isCanceled: false,
+              isPropagationAllowed: false,
+              trigger: undefined,
+            }),
+          );
+
+          return <actual.Select.Root {...props} />;
+        },
+      },
+    };
+  },
 );
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxes: () => ({
-      data: [{ id: "inbox-1", name: "General Inbox" }],
-    }),
-  }),
-);
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-vi.mock("../../../../apps/admin/features/support-hub/lib/report-state", () => ({
-  useSupportReportRouteState: () => ({
-    state: {
-      scopeKind: "inbox",
-      scopeId: "inbox-1",
-      groupBy: "day",
-      from: "2026-05-01",
-      to: "2026-05-02",
-      businessHoursOnly: false,
-    },
-    setState: setReportState,
-    resetState: vi.fn(),
-  }),
-}));
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-macros",
-  () => ({ useSupportMacros: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  () => ({ useSupportConversations: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportAutomationRule: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-vi.mock(
-  "../../../../apps/admin/features/mission-control/locations/hooks/use-locations",
-  () => ({
-    useUpsertLocation: () => ({ mutateAsync: vi.fn(), isPending: false }),
-    useLinkedEntities: () => ({ data: { missionaries: [] } }),
-  }),
-);
+
+const initialReport = {
+  scopeKind: "inbox",
+  scopeId: "inbox-1",
+  groupBy: "day",
+  from: "2026-05-01",
+  to: "2026-05-02",
+  businessHoursOnly: "false",
+};
+
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
+const unexpected: string[] = [];
+
+function render(element: React.ReactElement) {
+  return renderControl(element, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <NuqsTestingAdapter
+          searchParams={initialReport}
+          hasMemory
+          onUrlUpdate={({ searchParams }) => setReportState(searchParams)}
+        >
+          {children}
+        </NuqsTestingAdapter>
+      </QueryClientProvider>
+    ),
+  });
+}
 
 beforeEach(() => {
+  client.setDefaultOptions({ queries: { enabled: false, retry: false } });
+  client.setQueryData(supportHubQueryKeys.agents, []);
+  client.setQueryData(supportHubQueryKeys.teams, []);
+  client.setQueryData(supportHubQueryKeys.inboxes, [
+    { id: "inbox-1", name: "General Inbox" },
+  ]);
+  client.setQueryData(supportHubQueryKeys.labels, []);
+  client.setQueryData(supportHubQueryKeys.macros, []);
+  client.setQueryData(supportHubQueryKeys.cannedResponses, []);
+  client.setQueryData(supportHubQueryKeys.conversations, []);
+  client.setQueryData(getAdminSurfaceQueryKey("locationLinkedEntities"), {
+    missionaries: [],
+  });
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === "/api/auth/session?profile=1" && init?.method === "GET") {
+        return Response.json({ user: null, profile: null });
+      }
+
+      unexpected.push(input instanceof Request ? input.url : String(input));
+      throw new Error("Unexpected select consumer request");
+    },
+  );
+
   emitChanges.clear();
   setReportState.mockReset();
   vi.stubGlobal(
@@ -130,11 +139,23 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.assign(Element.prototype, { scrollIntoView: () => {} });
+  }
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  client.clear();
+  client.setDefaultOptions(defaults);
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected select consumer requests: ${unexpected.join(", ")}`,
+    );
+  }
 });
 
 function emitChange(currentValue: string, nextValue: string | null) {
@@ -145,7 +166,7 @@ function emitChange(currentValue: string, nextValue: string | null) {
 
 async function choose(name: string, option: string) {
   fireEvent.mouseDown(screen.getByRole("combobox", { name }));
-  const item = await screen.findByRole("option", { name: option, exact: true });
+  const item = await screen.findByRole("option", { name: option });
   fireEvent.pointerDown(item, { pointerType: "mouse", buttons: 1 });
   fireEvent.click(item);
 }
@@ -156,10 +177,16 @@ describe("required Select consumers", () => {
     emitChange("inbox", null);
     expect(setReportState).not.toHaveBeenCalled();
     await choose("Scope", "All");
-    expect(setReportState).toHaveBeenCalledExactlyOnceWith({
-      scopeKind: "all",
-      scopeId: "",
-    });
+    await waitFor(() =>
+      expect(setReportState).toHaveBeenCalledExactlyOnceWith(
+        new URLSearchParams({
+          groupBy: "day",
+          from: "2026-05-01",
+          to: "2026-05-02",
+          businessHoursOnly: "false",
+        }),
+      ),
+    );
   });
 
   it.each([
@@ -174,8 +201,8 @@ describe("required Select consumers", () => {
   ])(
     "preserves $name on null and accepts a listed option",
     async ({ name, value, label, next }) => {
-      render(<TaskDialog open onOpenChange={vi.fn()} />);
-      const trigger = screen.getByRole("combobox", { name, exact: true });
+      render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
+      const trigger = screen.getByRole("combobox", { name });
       expect(trigger.textContent).toContain(label);
       emitChange(value, null);
       expect(trigger.textContent).toContain(label);
@@ -185,7 +212,13 @@ describe("required Select consumers", () => {
   );
 
   it("preserves marker type on null and still updates the linked-entity field", async () => {
-    render(<LocationEditor isOpen location={null} onOpenChange={vi.fn()} />);
+    render(
+      <LocationEditor
+        isOpen
+        location={null}
+        onOpenChange={vi.fn<() => void>()}
+      />,
+    );
     const trigger = screen.getByRole("combobox", { name: "Marker type" });
     expect(trigger.textContent).toContain("Custom");
     emitChange("custom", null);
@@ -208,6 +241,7 @@ describe("required Select consumers", () => {
 
 const rows = Array.from({ length: 11 }, (_, index) => ({ id: String(index) }));
 const columns = [{ accessorKey: "id" }];
+
 function PaginationHarness() {
   const table = useTable({
     features: dataTableFeatures,
@@ -215,6 +249,7 @@ function PaginationHarness() {
     columns,
     initialState: { pagination: { pageIndex: 0, pageSize: 5 } },
   });
+
   return (
     <>
       <DataTablePagination table={table} />
@@ -241,8 +276,8 @@ describe("pagination Select values", () => {
 
 describe("remaining single-Select callback contracts", () => {
   it("does not commit or end a data-grid edit on null", async () => {
-    const onChange = vi.fn();
-    const onEndEdit = vi.fn();
+    const onChange = vi.fn<() => void>();
+    const onEndEdit = vi.fn<() => void>();
     render(
       <DataGridCell
         label="Plan"
@@ -256,7 +291,7 @@ describe("remaining single-Select callback contracts", () => {
         ]}
         onChange={onChange}
         onEndEdit={onEndEdit}
-        onStartEdit={vi.fn()}
+        onStartEdit={vi.fn<() => void>()}
       />,
     );
     emitChange("basic", null);
@@ -266,11 +301,11 @@ describe("remaining single-Select callback contracts", () => {
     fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
     fireEvent.click(option);
     expect(onChange).toHaveBeenCalledExactlyOnceWith("premium");
-    expect(onEndEdit).toHaveBeenCalled();
+    expect(onEndEdit).toHaveBeenCalledWith();
   });
 
   it("preserves required inbox status", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<StatusFilter value="open" onValueChange={onValueChange} />);
     emitChange("open", null);
     expect(onValueChange).not.toHaveBeenCalled();
@@ -283,17 +318,22 @@ describe("remaining single-Select callback contracts", () => {
     emitChange("day", null);
     expect(setReportState).not.toHaveBeenCalled();
     await choose("Group by", "Week");
-    expect(setReportState).toHaveBeenCalledExactlyOnceWith({ groupBy: "week" });
+    await waitFor(() =>
+      expect(setReportState).toHaveBeenCalledExactlyOnceWith(
+        new URLSearchParams({ ...initialReport, groupBy: "week" }),
+      ),
+    );
   });
 
   it("preserves automation condition kind", async () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationConditionRow
+          index={0}
           condition={{ kind: "inbox_is", inboxId: "inbox-1" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -306,7 +346,12 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves the automation trigger", () => {
-    render(<AutomationRuleForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <AutomationRuleForm
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
     const trigger = screen.getByRole("combobox", { name: "Trigger" });
     const label = trigger.textContent;
     emitChange("conversation_created", null);
@@ -316,13 +361,14 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation action kind", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationActionRow
+          index={0}
           action={{ kind: "set_status", status: "open" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -335,13 +381,14 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation priority", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationActionRow
+          index={0}
           action={{ kind: "set_priority", priority: "low" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -355,13 +402,14 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves automation status", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <ul>
         <AutomationActionRow
+          index={0}
           action={{ kind: "set_status", status: "open" }}
           onChange={onChange}
-          onRemove={vi.fn()}
+          onRemove={vi.fn<() => void>()}
         />
       </ul>,
     );
@@ -375,7 +423,7 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves macro action kind", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={[{ id: "row-1", value: { kind: "set_status", status: "open" } }]}
@@ -385,13 +433,12 @@ describe("remaining single-Select callback contracts", () => {
     emitChange("set_status", null);
     expect(onChange).not.toHaveBeenCalled();
     emitChange("set_status", "set_priority");
-    expect(onChange).toHaveBeenCalledWith([
-      { id: "row-1", value: expect.objectContaining({ kind: "set_priority" }) },
-    ]);
+    const priority: unknown = expect.objectContaining({ kind: "set_priority" });
+    expect(onChange).toHaveBeenCalledWith([{ id: "row-1", value: priority }]);
   });
 
   it("preserves macro status", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={[{ id: "row-1", value: { kind: "set_status", status: "open" } }]}
@@ -407,7 +454,7 @@ describe("remaining single-Select callback contracts", () => {
   });
 
   it("preserves macro priority", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(
       <MacroActionEditor
         rows={[

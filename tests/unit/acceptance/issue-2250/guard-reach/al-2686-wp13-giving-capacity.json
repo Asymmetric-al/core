@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2686 WP13: staging and confirmation check whether the entered organization's batch would overflow donor or monthly giving. The private helper returns a boolean and grants no access to the underlying giving records."
+  ],
+  "entries": ["private.import_giving_overflow(uuid,uuid) EXECUTE"]
+}

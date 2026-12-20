@@ -1,25 +1,47 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { installDemoSessionInBrowser } from "../../e2e/helpers/install-demo-session";
 
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
-function browserPage(
-  answer: Record<string, unknown> = { ok: true, role: "donor", bypass: true },
-) {
+function browserPage(answer?: {
+  ok: boolean;
+  role?: string;
+  bypass?: boolean;
+}) {
   const addCookies = vi.fn().mockResolvedValue(undefined);
-  const route = vi.fn().mockResolvedValue(undefined);
-  const post = vi.fn().mockResolvedValue({
-    ok: () => true,
-    status: () => 200,
-    url: () => "http://127.0.0.1:3005/api/auth/demo-account",
-    json: async () => answer,
-  });
+
+  const route = vi
+    .fn<
+      (
+        matches: (url: URL) => boolean,
+        handler: (route: {
+          request: () => { method: () => string; url: () => string };
+          fulfill: Route["fulfill"];
+          abort: () => Promise<void>;
+        }) => Promise<void>,
+      ) => ReturnType<Page["route"]>
+    >()
+    .mockResolvedValue({
+      dispose: async () => undefined,
+      [Symbol.asyncDispose]: async () => undefined,
+    });
+
+  const post = vi
+    .fn<Parameters<typeof installDemoSessionInBrowser>[0]["request"]["post"]>()
+    .mockResolvedValue({
+      ok: () => true,
+      status: () => 200,
+      url: () => "http://127.0.0.1:3005/api/auth/demo-account",
+      json: async () => answer ?? { ok: true, role: "donor", bypass: true },
+    });
+
   const page = {
     request: { post },
     context: () => ({ addCookies }),
     route,
-  } as unknown as Page;
+  };
+
   return { page, post, addCookies, route };
 }
 
@@ -31,18 +53,21 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     async (baseURL) => {
       const fixture = browserPage();
       await installDemoSessionInBrowser(fixture.page, "donor", baseURL);
-      expect(fixture.post).toHaveBeenCalledWith(
+      expect(fixture.post).toHaveBeenCalledExactlyOnceWith(
         expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining(
-            baseURL
-              ? { Origin: new URL(baseURL).origin }
-              : { "Sec-Fetch-Site": "same-origin" },
-          ),
-        }),
+        expect.any(Object),
       );
+      const [call] = fixture.post.mock.calls;
+      assert.isDefined(call);
+      expect(call[1]).toMatchObject({
+        data: JSON.stringify({ role: "donor" }),
+        headers: baseURL
+          ? { Origin: new URL(baseURL).origin }
+          : { "Sec-Fetch-Site": "same-origin" },
+      });
     },
   );
+
   it.each([
     { answer: { ok: true, role: "donor", bypass: true }, synthetic: true },
     { answer: { ok: true }, synthetic: false },
@@ -56,6 +81,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       ).resolves.toEqual({ ok: true, status: 200, synthetic });
     },
   );
+
   it("installs no cookie a page script could read as a session, and one route: Core's session read on the app's own origin, by path (D-18, AL-2671 N6 PR 1: no page script reads a session or the profiles table)", async () => {
     vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
@@ -67,14 +93,19 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     ).resolves.toEqual({ ok: true, status: 200, synthetic: true });
 
     expect(fixture.addCookies).not.toHaveBeenCalled();
-    expect(fixture.route).toHaveBeenCalledTimes(1);
-    const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
-    expect(typeof matches).toBe("function");
+    expect(fixture.route).toHaveBeenCalledOnce();
+    const firstCall = fixture.route.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [matches] = firstCall;
+    expect(matches).toBeTypeOf("function");
+
     for (const address of [
       "http://127.0.0.1:3005/api/auth/session",
       "http://127.0.0.1:3005/api/auth/session?profile=1",
-    ])
+    ]) {
       expect(matches(new URL(address)), address).toBe(true);
+    }
+
     for (const address of [
       "http://localhost:3005/api/auth/session",
       "http://127.0.0.1:3030/api/auth/session",
@@ -83,8 +114,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       "http://127.0.0.1:3005/api/auth/session/other",
       "https://example.supabase.co/auth/v1/user",
       "https://example.supabase.co/rest/v1/profiles?user_id=eq.e2e-donor-user",
-    ])
+    ]) {
       expect(matches(new URL(address)), address).toBe(false);
+    }
   });
 
   it.each([
@@ -129,50 +161,61 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     expect(fixture.route).not.toHaveBeenCalled();
   });
 
-  it("serves only the expected user on Core's session read, with that user's exact donor profile when the page asks for it, and aborts any other method (D-18, AL-2671 N6 PR 1: the profile comes with Core's session answer); addendum 1, A8(c): exactly the route's user and profile fields, no organization or role", async () => {
-    vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
-    vi.stubEnv("E2E_AUTH_BYPASS", "true");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-    const fixture = browserPage();
-    await installDemoSessionInBrowser(fixture.page, "donor");
-    const sessionRoute = fixture.route.mock.calls[0]![1];
-    const fulfill = vi.fn().mockResolvedValue(undefined);
-    const abort = vi.fn().mockResolvedValue(undefined);
-    const ask = (method: string, address: string) =>
-      sessionRoute({
-        request: () => ({ method: () => method, url: () => address }),
-        fulfill,
-        abort,
-      });
-    const user = {
-      id: "e2e-donor-user",
-      email: "hermetic-donor@example.test",
-    };
+  it.each(["donor", "admin"] as const)(
+    "serves the same synthetic %s identity as the demo login and aborts other methods (D-18, AL-2671 N6 PR 1, A8(c))",
+    async (role) => {
+      vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
+      vi.stubEnv("E2E_AUTH_BYPASS", "true");
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+      const fixture = browserPage({ ok: true, role, bypass: true });
+      await installDemoSessionInBrowser(fixture.page, role);
+      expect(fixture.route).toHaveBeenCalledOnce();
+      const [call] = fixture.route.mock.calls;
+      assert.isDefined(call);
+      const sessionRoute = call[1];
+      const fulfill = vi.fn().mockResolvedValue(undefined);
+      const abort = vi.fn().mockResolvedValue(undefined);
 
-    await ask("GET", "http://127.0.0.1:3005/api/auth/session");
-    expect(fulfill).toHaveBeenLastCalledWith({
-      json: { user },
-      headers: { "cache-control": "private, no-store" },
-    });
-    await ask("GET", "http://127.0.0.1:3005/api/auth/session?profile=1");
-    expect(fulfill).toHaveBeenLastCalledWith({
-      json: {
-        user,
-        profile: {
-          id: "11111111-1111-1111-1111-111111111111",
-          user_id: "e2e-donor-user",
-          email: "hermetic-donor@example.test",
-          first_name: null,
-          last_name: null,
-          display_name: null,
-          avatar_url: null,
+      const ask = (method: string, address: string) =>
+        sessionRoute({
+          request: () => ({ method: () => method, url: () => address }),
+          fulfill,
+          abort,
+        });
+
+      const user = {
+        id: `e2e-${role}-user`,
+        email: `hermetic-${role}@example.test`,
+      };
+
+      await ask("GET", "http://127.0.0.1:3005/api/auth/session");
+      expect(fulfill).toHaveBeenLastCalledWith({
+        json: { user },
+        headers: { "cache-control": "private, no-store" },
+      });
+      await ask("GET", "http://127.0.0.1:3005/api/auth/session?profile=1");
+      expect(fulfill).toHaveBeenLastCalledWith({
+        json: {
+          user,
+          profile: {
+            id: "11111111-1111-1111-1111-111111111111",
+            user_id: user.id,
+            email: user.email,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+          },
         },
-      },
-      headers: { "cache-control": "private, no-store" },
-    });
-    for (const method of ["POST", "PATCH", "DELETE"])
-      await ask(method, "http://127.0.0.1:3005/api/auth/session");
-    expect(abort).toHaveBeenCalledTimes(3);
-    expect(fulfill).toHaveBeenCalledTimes(2);
-  });
+        headers: { "cache-control": "private, no-store" },
+      });
+
+      for (const method of ["POST", "PATCH", "DELETE"]) {
+        await ask(method, "http://127.0.0.1:3005/api/auth/session");
+      }
+
+      expect(abort).toHaveBeenCalledTimes(3);
+      expect(fulfill).toHaveBeenCalledTimes(2);
+    },
+  );
 });

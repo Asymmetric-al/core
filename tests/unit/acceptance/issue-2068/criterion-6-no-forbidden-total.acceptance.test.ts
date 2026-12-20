@@ -28,7 +28,7 @@ const CONTRACT_FILE = "openspec/contracts/statement-operations.md";
 
 describe("issue #2068 done criterion 6: no forbidden total", () => {
   it("criterion 6: the clause being enforced is still in the Phase 19 contract", () => {
-    const text = readRepoFile(CONTRACT_FILE).replace(/\s+/g, " ");
+    const text = readRepoFile(CONTRACT_FILE).replaceAll(/\s+/g, " ");
     expect(text).toContain(
       "MUST NOT show a deductible, official, converted, blended, or direct-plus- recognition total",
     );
@@ -38,6 +38,7 @@ describe("issue #2068 done criterion 6: no forbidden total", () => {
     const totals = getDocumentPurposeContract(
       PURPOSE_ID,
     ).approved_data_view.fields.filter((field) => /total/i.test(field));
+
     expect(totals).toEqual([]);
   });
 });

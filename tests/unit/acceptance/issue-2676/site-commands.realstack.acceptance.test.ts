@@ -1,25 +1,46 @@
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { caller, claimSql, resolveAsAnon, snapshot } from "./site-fixture";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
+import {
+  caller,
+  claimSql,
+  observeQuery,
+  resolveAsAnon,
+  snapshot,
+} from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Caller,
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import type { Caller } from "../issue-2675/harness";
+import {
+  isInteger,
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("Site commands", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
-  const id = fixtureIds();
+  const db = new Client({ connectionString: ADMIN_URL });
+  const id = readMembershipIds(fixtureIds());
+
   for (const key of [
     "UBADM",
     "mBAdm",
@@ -31,9 +52,12 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     "UDUAL",
     "mDualA",
     "mDualB",
-  ])
+  ]) {
     id[key] = randomUUID();
+  }
+
   id.USEED = "33333333-3333-3333-3333-333333333333";
+
   const host = {
     readyA: `ready.${id.TA}.example.org`,
     homeOnlyA: `home.${id.TA}.example.org`,
@@ -41,31 +65,41 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     lackingA: `lacking.${id.TA}.example.org`,
     hostB: `site.${id.TB}.example.org`,
   };
+
   const run = caller(db, id);
+
   const ADM: Caller = {
     sub: "UADM",
-    headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+    headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
   };
+
   const DEV: Caller = {
     sub: "UDEV",
-    headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+    headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
   };
+
   const BADM: Caller = {
     sub: "UBADM",
-    headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
+    headers: {
+      "x-asym-tenant": id.TB,
+      "x-asym-assignment": readText(id.mBAdm),
+    },
   };
-  const db2 = new pg.Client({ connectionString: ADMIN_URL });
+
+  const db2 = new Client({ connectionString: ADMIN_URL });
   beforeAll(async () => {
     await db.connect();
     await db2.connect();
   });
+
   afterAll(async () => {
     await db.end();
     await db2.end();
   });
 
-  async function fixture(test: () => Promise<void>) {
+  async function fixture(runCase: () => Promise<void>) {
     await db.query("begin");
+
     try {
       await db.query(fixtureSql(id));
       await db.query("insert into auth.users(id) values ($1)", [id.UBADM]);
@@ -92,24 +126,27 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'site-commands fixture'),($2,'site-commands fixture')",
         [id.TA, id.TB],
       );
+
       for (const claim of [
         claimSql({
           host: host.readyA,
-          tenant: id.TA!,
+          tenant: id.TA,
           site: id.siteA,
           proofs: 5,
         }),
-        claimSql({ host: host.homeOnlyA, tenant: id.TA!, proofs: 5 }),
-        claimSql({ host: host.claimedA, tenant: id.TA!, proofs: 4 }),
+        claimSql({ host: host.homeOnlyA, tenant: id.TA, proofs: 5 }),
+        claimSql({ host: host.claimedA, tenant: id.TA, proofs: 4 }),
         claimSql({
           host: host.lackingA,
-          tenant: id.TA!,
+          tenant: id.TA,
           site: id.siteA,
           surfaces: ["website", "donor_account"],
         }),
-        claimSql({ host: host.hostB, tenant: id.TB!, site: id.siteB }),
-      ])
+        claimSql({ host: host.hostB, tenant: id.TB, site: id.siteB }),
+      ]) {
         await db.query(claim);
+      }
+
       await db.query("update public.sites set primary_domain=$1 where id=$2", [
         host.readyA,
         id.siteA,
@@ -119,20 +156,21 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [host.hostB, id.homeB],
       );
       await db.query("set constraints all immediate");
-      await test();
+
+      await runCase();
     } finally {
       await db.query("rollback");
     }
   }
 
-  const both = () => snapshot(db, [id.TA!, id.TB!]);
-  const onlyB = () => snapshot(db, [id.TB!]);
+  const both = () => snapshot(db, [id.TA, id.TB]);
+  const onlyB = () => snapshot(db, [id.TB]);
 
   async function refused(who: Caller, sql: string, code: string) {
     const before = await both();
     const result = await run("authenticated", who, sql);
     expect(result.code, `${sql}: ${result.message}`).toBe(code);
-    expect(await both(), sql).toEqual(before);
+    await expect(both(), sql).resolves.toEqual(before);
   }
 
   async function changesOnlyA(who: Caller, sql: string) {
@@ -140,8 +178,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const result = await run("authenticated", who, sql, true);
     expect(result.code, `${sql}: ${result.message}`).toBeNull();
     await db.query("set constraints all immediate");
-    expect(await onlyB(), sql).toEqual(before);
-    return result.rows[0]?.result as Record<string, unknown>;
+    await expect(onlyB(), sql).resolves.toEqual(before);
+
+    return readRow(readColumn(result.rows[0], "result"));
   }
 
   async function forEachInactiveStatus(check: () => Promise<void>) {
@@ -152,6 +191,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       ]);
       await check();
     }
+
     await db.query("update public.tenants set status='active' where id=$1", [
       id.TA,
     ]);
@@ -167,13 +207,20 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "42501",
       );
       await forEachInactiveStatus(() => refused(ADM, create, "42501"));
+
       const names = async () =>
-        (
-          await db.query(
-            "select count(*)::int as n from public.site_domains where tenant_id=$1",
-            [id.TA],
-          )
-        ).rows[0]!.n;
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from public.site_domains where tenant_id=$1",
+                [id.TA],
+              )
+            ).rows[0],
+            "n",
+          ),
+        );
+
       const before = await names();
       const site = await changesOnlyA(ADM, create);
       expect(site).toMatchObject({
@@ -183,14 +230,19 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         status: "active",
         primary_domain: null,
       });
-      expect(await names()).toBe(before);
+      await expect(names()).resolves.toBe(before);
       expect(
-        (
-          await db.query(
-            "select count(*)::int as n from public.sites where tenant_id=$1",
-            [id.TA],
-          )
-        ).rows[0]!.n,
+        readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from public.sites where tenant_id=$1",
+                [id.TA],
+              )
+            ).rows[0],
+            "n",
+          ),
+        ),
       ).toBe(2);
     }));
 
@@ -198,31 +250,35 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     fixture(async () => {
       const designate = (tenant: string, value: string | null) =>
         `select public.designate_home('${tenant}',${value === null ? "null" : `'${value}'`}) as result`;
+
       const before = await both();
+
       for (const [who, tenant, value] of [
-        [BADM, id.TB!, host.hostB],
-        [ADM, id.TA!, null],
-        [ADM, id.TA!, host.hostB],
-        [ADM, id.TA!, `missing.${id.TA}.example.org`],
-        [ADM, id.TA!, host.claimedA],
-        [ADM, id.TA!, host.lackingA],
-        [ADM, id.TA!, host.homeOnlyA],
-        [ADM, id.TA!, host.readyA],
-        [DEV, id.TA!, host.readyA],
-        [ADM, id.TB!, host.hostB],
-      ] as [Caller, string, string | null][])
+        [BADM, id.TB, host.hostB],
+        [ADM, id.TA, null],
+        [ADM, id.TA, host.hostB],
+        [ADM, id.TA, `missing.${id.TA}.example.org`],
+        [ADM, id.TA, host.claimedA],
+        [ADM, id.TA, host.lackingA],
+        [ADM, id.TA, host.homeOnlyA],
+        [ADM, id.TA, host.readyA],
+        [DEV, id.TA, host.readyA],
+        [ADM, id.TB, host.hostB],
+      ] as [Caller, string, string | null][]) {
         await refused(who, designate(tenant, value), "42501");
+      }
+
       await forEachInactiveStatus(() =>
-        refused(ADM, designate(id.TA!, host.readyA), "42501"),
+        refused(ADM, designate(id.TA, host.readyA), "42501"),
       );
-      expect(await both()).toEqual(before);
-      expect(await resolveAsAnon(db, host.readyA)).toMatchObject([
+      await expect(both()).resolves.toEqual(before);
+      await expect(resolveAsAnon(db, host.readyA)).resolves.toMatchObject([
         { is_home: false },
       ]);
-      expect(await resolveAsAnon(db, host.hostB)).toMatchObject([
+      await expect(resolveAsAnon(db, host.hostB)).resolves.toMatchObject([
         { tenant_id: id.TB, is_home: true },
       ]);
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
     }));
 
   it("changes a Site's status, never the default Site's, and only in the entered tenant", () =>
@@ -232,40 +288,61 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "insert into public.sites(id,tenant_id,name) values ($1,$2,'Second A')",
         [second, id.TA],
       );
+
       const status = (tenant: string, site: string, value: string) =>
         `select public.set_site_status('${tenant}','${site}','${value}') as result`;
-      await refused(ADM, status(id.TA!, id.siteA!, "inactive"), "23514");
-      await refused(ADM, status(id.TA!, second, "paused"), "23514");
-      await refused(ADM, status(id.TA!, id.siteB2!, "inactive"), "P0002");
-      await refused(ADM, status(id.TB!, id.siteB2!, "inactive"), "42501");
-      await refused(DEV, status(id.TA!, second, "inactive"), "42501");
-      await forEachInactiveStatus(() =>
-        refused(ADM, status(id.TA!, second, "inactive"), "42501"),
+
+      await refused(
+        ADM,
+        status(id.TA, readText(id.siteA), "inactive"),
+        "23514",
       );
-      for (const value of ["inactive", "active"])
-        expect(
-          await changesOnlyA(ADM, status(id.TA!, second, value)),
-        ).toMatchObject({
+      await refused(ADM, status(id.TA, second, "paused"), "23514");
+      await refused(
+        ADM,
+        status(id.TA, readText(id.siteB2), "inactive"),
+        "P0002",
+      );
+      await refused(
+        ADM,
+        status(id.TB, readText(id.siteB2), "inactive"),
+        "42501",
+      );
+      await refused(DEV, status(id.TA, second, "inactive"), "42501");
+      await forEachInactiveStatus(() =>
+        refused(ADM, status(id.TA, second, "inactive"), "42501"),
+      );
+
+      for (const value of ["inactive", "active"]) {
+        await expect(
+          changesOnlyA(ADM, status(id.TA, second, value)),
+        ).resolves.toMatchObject({
           id: second,
           status: value,
         });
+      }
     }));
 
   it("sets and replaces the account brand only in the entered tenant", () =>
     fixture(async () => {
       const brand = (tenant: string, value: string) =>
         `select public.set_account_brand('${tenant}','${value}') as result`;
-      await refused(ADM, brand(id.TB!, "Taken"), "42501");
-      await refused(DEV, brand(id.TA!, "New name"), "42501");
+
+      await refused(ADM, brand(id.TB, "Taken"), "42501");
+      await refused(DEV, brand(id.TA, "New name"), "42501");
       await forEachInactiveStatus(() =>
-        refused(ADM, brand(id.TA!, "New name"), "42501"),
+        refused(ADM, brand(id.TA, "New name"), "42501"),
       );
-      await refused(ADM, brand(id.TA!, " padded "), "23514");
-      expect(await changesOnlyA(ADM, brand(id.TA!, "New name"))).toEqual({
+      await refused(ADM, brand(id.TA, " padded "), "23514");
+      await expect(
+        changesOnlyA(ADM, brand(id.TA, "New name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "New name",
       });
-      expect(await changesOnlyA(ADM, brand(id.TA!, "Newer name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA, "Newer name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "Newer name",
       });
@@ -273,7 +350,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "delete from public.donor_account_brands where tenant_id=$1",
         [id.TA],
       );
-      expect(await changesOnlyA(ADM, brand(id.TA!, "First name"))).toEqual({
+      await expect(
+        changesOnlyA(ADM, brand(id.TA, "First name")),
+      ).resolves.toEqual({
         tenant_id: id.TA,
         display_name: "First name",
       });
@@ -285,13 +364,16 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     "account_brand_set",
     "home_designated",
   ];
+
   const audits = async () =>
-    (
-      await db.query(
-        "select action, user_id, resource_type, resource_id, details from public.audit_logs where tenant_id=$1 and action=any($2::text[]) order by created_at, action",
-        [id.TA, SITE_ACTIONS],
-      )
-    ).rows;
+    readRows(
+      (
+        await db.query(
+          "select action, user_id, resource_type, resource_id, details from public.audit_logs where tenant_id=$1 and action=any($2::text[]) order by created_at, action",
+          [id.TA, SITE_ACTIONS],
+        )
+      ).rows,
+    );
 
   it("writes one audit row for each successful command and none for a refusal, unreadable from another organization", () =>
     fixture(async () => {
@@ -316,11 +398,13 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         `select public.set_account_brand('${id.TA}','\t')`,
         "23514",
       );
-      expect(await audits()).toEqual([]);
+      await expect(audits()).resolves.toEqual([]);
+
       const site = await changesOnlyA(
         ADM,
         `select public.create_site('${id.TA}','Audited') as result`,
       );
+
       await changesOnlyA(
         ADM,
         `select public.set_site_status('${id.TA}','${second}','inactive') as result`,
@@ -331,11 +415,16 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       );
       const rows = await audits();
       expect(rows).toHaveLength(3);
-      const byAction = Object.fromEntries(rows.map((row) => [row.action, row]));
+
+      const byAction = Object.fromEntries(
+        rows.map((row) => [readText(row.action), row]),
+      );
+
       for (const row of rows) {
         expect(row.user_id).toBe(id.UADM);
-        expect(row.details.assignment_id).toBe(id.mAdm);
+        expect(readColumn(row, "details", "assignment_id")).toBe(id.mAdm);
       }
+
       expect(byAction.site_created).toMatchObject({
         resource_type: "site",
         resource_id: site.id,
@@ -356,14 +445,16 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           to: { display_name: "Renamed" },
         },
       });
+
       const fromB = await run(
         "authenticated",
         {
           sub: "UB",
-          headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mB! },
+          headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mB },
         },
         `select id from public.audit_logs where tenant_id='${id.TA}'`,
       );
+
       expect(fromB.code, fromB.message).toBeNull();
       expect(fromB.rows).toEqual([]);
     }));
@@ -375,22 +466,29 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "insert into public.sites(id,tenant_id,name) values ($1,$2,'Second A')",
         [second, id.TA],
       );
+
       const commands = [
         `select public.create_site('${id.TA}','X')`,
         `select public.set_site_status('${id.TA}','${second}','inactive')`,
         `select public.set_account_brand('${id.TA}','X')`,
         `select public.designate_home('${id.TA}','${host.readyA}')`,
       ];
+
       for (const change of [
         "update authz.memberships set is_tenant_admin=false where id=$1",
         "update authz.memberships set is_active=false, revoked_at=now() where id=$1",
       ]) {
         await db.query("savepoint lost_authority");
         await db.query(change, [id.mAdm]);
-        for (const command of commands) await refused(ADM, command, "42501");
+
+        for (const command of commands) {
+          await refused(ADM, command, "42501");
+        }
+
         await db.query("rollback to savepoint lost_authority");
       }
-      expect(await audits()).toEqual([]);
+
+      await expect(audits()).resolves.toEqual([]);
     }));
 
   it("acts only in the organization the request names, for a person who administers two", () =>
@@ -403,17 +501,21 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values ($1,$2,$3,'staff','development',true,true),($4,$2,$5,'staff','development',true,true)",
         [id.mDualA, id.UDUAL, id.TA, id.mDualB, id.TB],
       );
+
       const fromA: Caller = {
         sub: "UDUAL",
-        headers: { "x-asym-tenant": id.TA! },
+        headers: { "x-asym-tenant": id.TA },
       };
+
       for (const command of [
         `select public.create_site('${id.TB}','X')`,
         `select public.set_site_status('${id.TB}','${id.siteB2}','inactive')`,
         `select public.set_account_brand('${id.TB}','X')`,
         `select public.designate_home('${id.TB}','${host.hostB}')`,
-      ])
+      ]) {
         await refused(fromA, command, "42501");
+      }
+
       await refused(
         { sub: "UDUAL", headers: {} },
         `select public.create_site('${id.TA}','X')`,
@@ -422,16 +524,21 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await refused(
         {
           sub: "UDUAL",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDualA! },
+          headers: {
+            "x-asym-tenant": id.TA,
+            "x-asym-assignment": readText(id.mDualA),
+          },
         },
         `select public.create_site('${id.TB}','X')`,
         "42501",
       );
+
       const inB = await run(
         "authenticated",
-        { sub: "UDUAL", headers: { "x-asym-tenant": id.TB! } },
+        { sub: "UDUAL", headers: { "x-asym-tenant": id.TB } },
         `select public.set_account_brand('${id.TB}','Named in B') as result`,
       );
+
       expect(inB.code, inB.message).toBeNull();
       expect(inB.rows[0]?.result).toEqual({
         tenant_id: id.TB,
@@ -441,31 +548,42 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
   it("holds the organization, the caller's assignment and its targets until the command's transaction ends", async () => {
     const tenant = "00000000-0000-0000-0000-000000000002";
-    const assignment = (
-      await db.query(
-        "select id from authz.memberships where user_id=$1 and tenant_id=$2 and role='staff' and is_active",
-        [id.USEED, tenant],
-      )
-    ).rows[0]?.id as string;
+
+    const assignment = readRowId(
+      (
+        await db.query(
+          "select id from authz.memberships where user_id=$1 and tenant_id=$2 and role='staff' and is_active",
+          [id.USEED, tenant],
+        )
+      ).rows[0],
+    );
+
     expect(assignment).toBeTruthy();
-    const seeded = (
-      await db.query(
-        "select s.id as site, h.id as home, h.primary_domain as host from public.sites s join public.donor_portal_hosts h on h.tenant_id=s.tenant_id where s.tenant_id=$1 and not s.is_default",
-        [tenant],
-      )
-    ).rows[0] as { site: string; home: string; host: string };
+
+    const seeded = readRequiredRow(
+      (
+        await db.query<{ site: string; home: string; host: string | null }>(
+          "select s.id as site, h.id as home, h.primary_domain as host from public.sites s join public.donor_portal_hosts h on h.tenant_id=s.tenant_id where s.tenant_id=$1 and not s.is_default",
+          [tenant],
+        )
+      ).rows[0],
+    );
+
     const who: Caller = {
       sub: "USEED",
       headers: { "x-asym-tenant": tenant, "x-asym-assignment": assignment },
     };
+
     const blocked = async (sql: string, params: unknown[]) => {
       try {
         await db2.query(sql, params);
+
         return null;
-      } catch (e) {
-        return (e as { code?: string }).code ?? "?";
+      } catch (error) {
+        return isRecord(error) ? readText(error.code ?? "?") : "?";
       }
     };
+
     const held = async () => ({
       tenant: await blocked(
         "select 1 from public.tenants where id=$1 for no key update nowait",
@@ -476,6 +594,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [assignment],
       ),
     });
+
     for (const [label, prepare, sql, targets] of [
       [
         "create_site",
@@ -507,22 +626,30 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       ],
     ] as [string, string | null, string, [string, string][]][]) {
       await db.query("begin");
+
       try {
-        if (prepare) await db.query(prepare);
+        if (prepare) {
+          await db.query(prepare);
+        }
+
         const result = await run("authenticated", who, sql, true);
         expect(result.code, `${label}: ${result.message}`).toBeNull();
-        expect(await held(), label).toEqual({
+        await expect(held(), label).resolves.toEqual({
           tenant: "55P03",
           assignment: "55P03",
         });
-        for (const [lock, value] of targets)
-          expect(await blocked(lock, [value]), `${label}: ${lock}`).toBe(
-            "55P03",
-          );
+
+        for (const [lock, value] of targets) {
+          await expect(
+            blocked(lock, [value]),
+            `${label}: ${lock}`,
+          ).resolves.toBe("55P03");
+        }
       } finally {
         await db.query("rollback");
       }
-      expect(await held(), `${label} after rollback`).toEqual({
+
+      await expect(held(), `${label} after rollback`).resolves.toEqual({
         tenant: null,
         assignment: null,
       });
@@ -534,7 +661,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const user = randomUUID();
     const assignment = randomUUID();
     const home = randomUUID();
-    const observer = new pg.Client({ connectionString: ADMIN_URL });
+    const observer = new Client({ connectionString: ADMIN_URL });
     await observer.connect();
 
     const headers = JSON.stringify({
@@ -542,11 +669,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       "x-asym-assignment": assignment,
     });
 
-    let testError: unknown;
-    let secondSettled = false;
-    let secondResult: pg.QueryResult | undefined;
-    let secondError: unknown;
-    let secondPromise: Promise<void> | undefined;
+    let cleanupFailure: { error: unknown } | undefined;
+    let secondPromise: Promise<{ error: unknown }> | undefined;
+
     try {
       await db.query("begin");
       await db.query(
@@ -564,21 +689,25 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [home, tenant],
       );
       const sessionId = await createProviderSession(db, user, tenant);
+
       const claims = JSON.stringify({
         sub: user,
         role: "authenticated",
         session_id: sessionId,
       });
+
       await db.query("commit");
 
       const rawPid2: unknown = (
         await db2.query<{ pid: unknown }>("select pg_backend_pid() as pid")
       ).rows[0]?.pid;
-      if (typeof rawPid2 !== "number") {
-        throw new Error(
+
+      if (!isInteger(rawPid2)) {
+        throw new TypeError(
           `expected numeric pg_backend_pid(), got ${String(rawPid2)}`,
         );
       }
+
       const pid2 = rawPid2;
 
       await db.query("begin");
@@ -587,11 +716,13 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "select set_config('request.jwt.claims',$1,true), set_config('request.jwt.claim.sub','',true), set_config('request.headers',$2,true)",
         [claims, headers],
       );
+
       const first = await db.query(
         "select public.set_account_brand($1,'Alpha') as result",
         [tenant],
       );
-      expect(first.rows[0]!.result).toEqual({
+
+      expect(readColumn(first.rows[0], "result")).toEqual({
         tenant_id: tenant,
         display_name: "Alpha",
       });
@@ -602,31 +733,31 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "select set_config('request.jwt.claims',$1,true), set_config('request.jwt.claim.sub','',true), set_config('request.headers',$2,true)",
         [claims, headers],
       );
-      secondPromise = db2
-        .query("select public.set_account_brand($1,'Beta') as result", [tenant])
-        .then(
-          (result) => {
-            secondSettled = true;
-            secondResult = result;
-          },
-          (error: unknown) => {
-            secondSettled = true;
-            secondError = error;
-          },
-        );
+
+      const second = observeQuery(
+        db2.query("select public.set_account_brand($1,'Beta') as result", [
+          tenant,
+        ]),
+      );
+
+      secondPromise = second.pending;
 
       let waiting = false;
       const deadline = Date.now() + 10_000;
-      while (!secondSettled && Date.now() < deadline) {
+
+      while (!second.settled() && Date.now() < deadline) {
         const state = await observer.query(
           "select wait_event_type from pg_stat_activity where pid=$1",
           [pid2],
         );
-        if (state.rows[0]?.wait_event_type === "Lock") {
+
+        if (readOptionalColumn(state.rows[0], "wait_event_type") === "Lock") {
           waiting = true;
           break;
         }
+
         let timer: ReturnType<typeof setTimeout> | undefined;
+
         try {
           await Promise.race([
             secondPromise,
@@ -638,27 +769,29 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           clearTimeout(timer);
         }
       }
-      if (secondError !== undefined) {
-        throw secondError;
-      }
-      if (!waiting) {
-        if (secondSettled) {
+
+      if (second.settled()) {
+        await second.query;
+
+        if (!waiting) {
           throw new Error(
             "second set_account_brand call resolved without waiting on the first writer",
           );
         }
-        expect(waiting).toBe(true);
       }
 
+      expect(waiting).toBe(true);
+
       await db.query("commit");
-      await secondPromise;
-      if (secondError !== undefined) {
-        throw secondError;
-      }
-      if (!secondResult) {
+      const secondResult = await second.query;
+
+      const receivedResult = Boolean(secondResult);
+
+      if (!receivedResult) {
         throw new Error("second set_account_brand call returned no result");
       }
-      expect(secondResult.rows[0]?.result).toEqual({
+
+      expect(readOptionalColumn(secondResult.rows[0], "result")).toEqual({
         tenant_id: tenant,
         display_name: "Beta",
       });
@@ -668,22 +801,29 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "select display_name from public.donor_account_brands where tenant_id=$1",
         [tenant],
       );
+
       expect(stored.rows).toEqual([{ display_name: "Beta" }]);
 
-      const auditRows = await db.query(
+      const auditRows = await db.query<{
+        details: { to?: { display_name?: string | null } };
+      }>(
         `select details
            from public.audit_logs
           where tenant_id=$1 and action='account_brand_set'
           order by created_at, id`,
         [tenant],
       );
+
       expect(auditRows.rows).toHaveLength(2);
+
       const alphaAudit = auditRows.rows.find(
         (row) => row.details?.to?.display_name === "Alpha",
       );
+
       const betaAudit = auditRows.rows.find(
         (row) => row.details?.to?.display_name === "Beta",
       );
+
       expect(alphaAudit?.details).toMatchObject({
         assignment_id: assignment,
         from: { display_name: null },
@@ -694,16 +834,16 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         from: { display_name: "Alpha" },
         to: { display_name: "Beta" },
       });
-    } catch (error) {
-      testError = error;
-      throw error;
     } finally {
       await db.query("rollback").catch(() => {});
+
       if (secondPromise) {
         await secondPromise;
       }
+
       await db2.query("rollback").catch(() => {});
       await observer.end().catch(() => {});
+
       try {
         await db.query("begin");
         await db.query("delete from public.audit_logs where tenant_id=$1", [
@@ -731,8 +871,13 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         await db.query("commit");
       } catch (cleanupError) {
         await db.query("rollback").catch(() => {});
-        if (!testError) throw cleanupError;
+
+        cleanupFailure = { error: cleanupError };
       }
+    }
+
+    if (cleanupFailure) {
+      throw cleanupFailure.error;
     }
   });
 });

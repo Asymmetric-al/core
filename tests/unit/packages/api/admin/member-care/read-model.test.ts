@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
+import type { Database, JsonObject, Tables } from "@asym/database/types";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   readMemberCareDashboardSnapshot,
@@ -7,65 +13,152 @@ import {
 } from "../../../../../../packages/api/src/reads/member-care";
 
 const TENANT_ID = "00000000-0000-0000-0000-000000000001";
+const OTHER_TENANT_ID = "00000000-0000-0000-0000-000000000002";
 const MEMBER_ID = "33333333-3333-4333-8333-333333333333";
 const ACTOR_ID = "11111111-1111-4111-8111-111111111111";
 
+type DirectoryRow =
+  Database["public"]["Functions"]["member_care_directory_rows"]["Returns"][number];
+
+type DirectoryFixture = Pick<
+  DirectoryRow,
+  "id" | "total_count" | "region" | "health_signals"
+> & {
+  [
+    Field in Exclude<
+      keyof DirectoryRow,
+      "id" | "total_count" | "region" | "health_signals"
+    >
+  ]: DirectoryRow[Field] | null;
+};
+
+type LastContacts = {
+  id: string;
+  video_call?: { occurred_at: string }[];
+  pastoral_note?: { occurred_at: string }[];
+};
+
+type Activity = Pick<
+  Tables<"member_care_activities">,
+  | "id"
+  | "tenant_id"
+  | "missionary_id"
+  | "author_user_id"
+  | "author_name_snapshot"
+  | "type"
+  | "title"
+  | "description"
+  | "occurred_at"
+>;
+
+type QueryResult<Row> = { data: Row[]; error: null };
+
+const rejected: unknown[] = [];
+
+afterEach(() => {
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+});
+
 function createFakeSession() {
-  const rpcRows = { data: [] as unknown[], error: null as unknown };
-  const lastContactsData = { data: [] as unknown[], error: null as unknown };
-  const activity = { data: [] as unknown[], error: null as unknown };
-  const select = vi.fn();
-  const eq = vi.fn();
-  const order = vi.fn();
-  const limit = vi.fn();
-  const or = vi.fn();
-  const rpc = vi.fn(async () => rpcRows);
-  const from = vi.fn((table: string) => {
-    const result =
-      table === "missionaries"
-        ? lastContactsData
-        : table === "member_care_activities"
-          ? activity
-          : { data: [], error: null };
-    const chain = {
-      select: (...args: unknown[]) => {
-        select(table, ...args);
-        return chain;
-      },
-      eq: (...args: unknown[]) => {
-        eq(table, ...args);
-        return chain;
-      },
-      order: (...args: unknown[]) => {
-        order(table, ...args);
-        return chain;
-      },
-      limit: (...args: unknown[]) => {
-        limit(table, ...args);
-        return chain;
-      },
-      or: (...args: unknown[]) => {
-        or(table, ...args);
-        return chain;
-      },
-      then: (resolve: (value: unknown) => unknown) =>
-        Promise.resolve(result).then(resolve),
-    };
-    return chain;
+  const rpcRows: QueryResult<DirectoryFixture> = { data: [], error: null };
+  const lastContactsData: QueryResult<LastContacts> = { data: [], error: null };
+  const activity: Activity[] = [];
+
+  const requirements: Pick<
+    Tables<"member_care_requirements">,
+    "id" | "tenant_id" | "missionary_id" | "activity_type" | "interval_days"
+  >[] = [];
+
+  const privateNotes: Pick<
+    Tables<"member_care_private_notes">,
+    | "id"
+    | "tenant_id"
+    | "missionary_id"
+    | "author_user_id"
+    | "content"
+    | "created_at"
+  >[] = [];
+
+  const rows = {
+    member_care_activities: activity,
+    member_care_goals: [],
+    member_care_private_notes: privateNotes,
+    member_care_requirements: requirements,
+  };
+
+  const tables = strictTableClient<JsonObject>(rows);
+  const reads = new Map<string, URLSearchParams[]>();
+  const rpc: unknown[] = [];
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+
+      if (url.origin !== FAKE_SUPABASE_URL) {
+        throw new Error(`Unexpected care destination ${url.origin}`);
+      }
+
+      if (
+        request.method === "POST" &&
+        url.pathname === "/rest/v1/rpc/member_care_directory_rows"
+      ) {
+        rpc.push(await request.json());
+
+        return Response.json(rpcRows.data);
+      }
+
+      if (request.method !== "GET" || !url.pathname.startsWith("/rest/v1/")) {
+        throw new Error(`Unexpected care request ${request.url}`);
+      }
+
+      const table = url.pathname.slice("/rest/v1/".length);
+      const queries = reads.get(table) ?? [];
+      queries.push(url.searchParams);
+      reads.set(table, queries);
+
+      if (table === "missionaries") {
+        return Response.json(lastContactsData.data);
+      }
+
+      if (!Object.hasOwn(rows, table)) {
+        throw new Error(`Unexpected care table ${table}`);
+      }
+
+      const query = tables.from(table);
+
+      for (const [key, value] of url.searchParams) {
+        if (key === "select") {
+          query.select(value);
+        } else if (key === "order" && value.endsWith(".desc")) {
+          query.order(value.slice(0, -5), { ascending: false });
+        } else if (key === "limit" && /^\d+$/.test(value)) {
+          query.limit(Number(value));
+        } else if (value.startsWith("eq.")) {
+          query.eq(key, value.slice(3));
+        } else {
+          throw new Error(`Unexpected care filter ${key}=${value}`);
+        }
+      }
+
+      return Response.json((await query).data);
+    } catch (error) {
+      rejected.push(error);
+      throw error;
+    }
   });
 
   return {
-    client: { from, rpc } as never,
+    client,
+    reads,
     rpcRows,
     lastContactsData,
     activity,
-    from,
+    requirements,
+    privateNotes,
     rpc,
-    select,
-    eq,
-    order,
-    limit,
-    or,
   };
 }
 
@@ -85,7 +178,7 @@ describe("Member Care read truth", () => {
         region: "Africa",
         mission_field: null,
         health_signals: {
-          emotional: NaN,
+          emotional: Number.NaN,
           spiritual: 120,
           physical: -10,
           financial: 0,
@@ -106,18 +199,24 @@ describe("Member Care read truth", () => {
         pastoral_note: [{ occurred_at: "2026-01-10T12:00:00Z" }],
       },
     ];
-    fake.activity.data = [
-      {
-        id: "post",
-        missionary_id: MEMBER_ID,
-        author_user_id: ACTOR_ID,
-        author_name_snapshot: "Care Worker",
-        type: "pastoral_note",
-        title: "Care thread update",
-        description: "Team note",
-        occurred_at: "2026-04-11T10:00:00Z",
-      },
-    ];
+
+    const post: Activity = {
+      id: "post",
+      tenant_id: TENANT_ID,
+      missionary_id: MEMBER_ID,
+      author_user_id: ACTOR_ID,
+      author_name_snapshot: "Care Worker",
+      type: "pastoral_note",
+      title: "Care thread update",
+      description: "Team note",
+      occurred_at: "2026-04-11T10:00:00Z",
+    };
+
+    fake.activity.push(post, {
+      ...post,
+      id: "foreign-post",
+      tenant_id: OTHER_TENANT_ID,
+    });
   });
 
   it("reads each member's latest contacts independently of the feed with tenant-scoped embeds", async () => {
@@ -125,12 +224,18 @@ describe("Member Care read truth", () => {
       fake.client,
       TENANT_ID,
     );
+
     expect(result.lastContacts).toEqual({
       [MEMBER_ID]: {
         "Video Call": "2026-02-01T12:00:00Z",
         "Pastoral Note": "2026-01-10T12:00:00Z",
       },
     });
+
+    const contacts = fake.reads.get("missionaries");
+    expect(contacts).toHaveLength(1);
+    const query = contacts?.[0];
+
     for (const type of [
       "video_call",
       "in_person_visit",
@@ -141,35 +246,17 @@ describe("Member Care read truth", () => {
       "birthday",
       "prayer_request",
     ]) {
-      expect(fake.eq).toHaveBeenCalledWith(
-        "missionaries",
-        `${type}.tenant_id`,
-        TENANT_ID,
-      );
-      expect(fake.eq).toHaveBeenCalledWith(
-        "missionaries",
-        `${type}.type`,
-        type,
-      );
-      expect(fake.order).toHaveBeenCalledWith("missionaries", "occurred_at", {
-        referencedTable: type,
-        ascending: false,
-      });
-      expect(fake.limit).toHaveBeenCalledWith("missionaries", 1, {
-        referencedTable: type,
-      });
+      expect(query?.get(`${type}.tenant_id`)).toBe(`eq.${TENANT_ID}`);
+      expect(query?.get(`${type}.type`)).toBe(`eq.${type}`);
+      expect(query?.get(`${type}.order`)).toBe("occurred_at.desc");
+      expect(query?.get(`${type}.limit`)).toBe("1");
     }
-    expect(fake.or).toHaveBeenCalledWith(
-      "missionaries",
-      "title.is.null,title.neq.Care thread update",
-      { referencedTable: "pastoral_note" },
+
+    expect(query?.get("pastoral_note.or")).toBe(
+      "(title.is.null,title.neq.Care thread update)",
     );
-    expect(
-      fake.limit.mock.calls.filter(
-        ([table, count]) => table === "missionaries" && count === 250,
-      ),
-    ).toHaveLength(1);
-    expect(fake.rpc).toHaveBeenCalledWith("member_care_directory_rows", {
+    expect(query?.getAll("limit")).toEqual(["250"]);
+    expect(fake.rpc).toContainEqual({
       p_tenant_id: TENANT_ID,
       p_personnel_id: null,
       p_limit: 250,
@@ -183,11 +270,13 @@ describe("Member Care read truth", () => {
 
     const finance = createFakeSession();
     finance.lastContactsData.data = [{ id: MEMBER_ID }];
+
     const second = await readMemberCareDashboardSnapshot(
       finance.client,
       TENANT_ID,
     );
-    expect(finance.rpc).toHaveBeenCalledTimes(1);
+
+    expect(finance.rpc).toHaveLength(1);
     expect(second).toEqual({
       lastContacts: { [MEMBER_ID]: {} },
       personnelTotal: 0,
@@ -203,6 +292,7 @@ describe("Member Care read truth", () => {
       fake.client,
       TENANT_ID,
     );
+
     expect(result.personnel).toHaveLength(1);
     expect(result.total).toBe(290);
 
@@ -217,6 +307,7 @@ describe("Member Care read truth", () => {
       fake.client,
       TENANT_ID,
     );
+
     expect(result.personnel[0]).toMatchObject({
       name: "Name not set",
       nameMissing: true,
@@ -234,26 +325,51 @@ describe("Member Care read truth", () => {
   });
 
   it("keeps profile activities and private notes scoped to the requested member and actor", async () => {
-    await readMemberCarePersonDetail(
+    const own = { tenant_id: TENANT_ID, missionary_id: MEMBER_ID };
+    const foreign = { ...own, tenant_id: OTHER_TENANT_ID };
+
+    const note = {
+      ...own,
+      author_user_id: ACTOR_ID,
+      content: "Care plan",
+      created_at: "2026-04-12T10:00:00Z",
+    };
+
+    fake.requirements.push(
+      { ...own, id: "check-in", activity_type: "check_in", interval_days: 7 },
+      {
+        ...foreign,
+        id: "foreign-check-in",
+        activity_type: "check_in",
+        interval_days: 14,
+      },
+    );
+    fake.privateNotes.push(
+      { ...note, id: "note" },
+      { ...note, ...foreign, id: "foreign-note" },
+      { ...note, id: "other-author", author_user_id: "other-worker" },
+    );
+
+    const detail = await readMemberCarePersonDetail(
       fake.client,
       TENANT_ID,
       MEMBER_ID,
       ACTOR_ID,
     );
-    expect(fake.rpc).toHaveBeenCalledWith("member_care_directory_rows", {
+
+    expect(detail.activities.map(({ id }) => id)).toEqual(["post"]);
+    expect(detail.requirements.map(({ id }) => id)).toEqual(["check-in"]);
+    expect(detail.privateNotes.map(({ id }) => id)).toEqual(["note"]);
+    expect(fake.rpc).toContainEqual({
       p_tenant_id: TENANT_ID,
       p_personnel_id: MEMBER_ID,
       p_limit: 1,
     });
-    expect(fake.eq).toHaveBeenCalledWith(
-      "member_care_activities",
-      "missionary_id",
-      MEMBER_ID,
-    );
-    expect(fake.eq).toHaveBeenCalledWith(
-      "member_care_private_notes",
-      "author_user_id",
-      ACTOR_ID,
-    );
+    expect(
+      fake.reads.get("member_care_activities")?.[0]?.get("missionary_id"),
+    ).toBe(`eq.${MEMBER_ID}`);
+    expect(
+      fake.reads.get("member_care_private_notes")?.[0]?.get("author_user_id"),
+    ).toBe(`eq.${ACTOR_ID}`);
   });
 });

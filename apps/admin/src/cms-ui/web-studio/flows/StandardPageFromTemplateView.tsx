@@ -9,12 +9,16 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { useConfig } from "@payloadcms/ui";
-import { useForm, useStore } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { Suspense, useMemo, useState } from "react";
 import { z } from "zod";
 
+import { runDetached } from "../../../../lib/detached";
+import { normalizeWebAddressSegment } from "../../../cms/web-address";
+import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import { useRouter, useSearchParams } from "../routing";
 import { slugFromTitle } from "./slug";
 import {
   StudioFieldError,
@@ -38,9 +42,6 @@ import {
   findStudioTemplate,
 } from "./studio-templates";
 import { buildWebStudioCreateFromTemplateUrl } from "./web-studio-create-api";
-import { normalizeWebAddressSegment } from "../../../cms/web-address";
-import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
-import { useRouter, useSearchParams } from "../routing";
 
 const formSchema = z.object({
   title: z.string().min(1, "Enter a title."),
@@ -58,12 +59,34 @@ const FIELD_IDS = {
 export const NO_SITE_NOTE =
   "This organization has no Site in Web Studio yet, so pages cannot be created.";
 
-type SiteOption = { id: string };
+const sitePresentationsResponseSchema = z.object({
+  docs: z
+    .array(
+      z.object({
+        id: z.union([z.string(), z.number()]).transform(String),
+      }),
+    )
+    .optional(),
+});
+
+const draftResponseSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  collectionSlug: z.string(),
+});
+
+const draftRefusalSchema = z.object({
+  error: z.string().optional().catch(undefined),
+  fieldErrors: z
+    .object({ slug: z.array(z.string()) })
+    .optional()
+    .catch(undefined),
+});
 
 function useStudioSites() {
   const {
     config: { routes, serverURL },
   } = useConfig();
+
   return useQuery({
     queryKey: ["web-studio", "site-presentations", serverURL, routes.api],
     queryFn: async () => {
@@ -71,48 +94,56 @@ function useStudioSites() {
         apiRoute: routes.api,
         path: "/site-presentations",
       });
+
       const res = await fetch(
         `${serverURL}${path}?limit=100&pagination=false&depth=0`,
         { credentials: "include" },
       );
-      if (!res.ok) throw new Error("Sites didn't load. Try again.");
-      const json = (await res.json()) as { docs?: SiteOption[] };
-      return (json.docs ?? []).map((doc) => ({ id: String(doc.id) }));
+
+      if (!res.ok) {
+        throw new Error("Sites didn't load. Try again.");
+      }
+
+      const parsed = sitePresentationsResponseSchema.safeParse(
+        await res.json(),
+      );
+
+      return parsed.success ? (parsed.data.docs ?? []) : [];
     },
   });
 }
 
-export function StandardPageFromTemplateView() {
-  return (
-    <Suspense fallback={<StudioFlowLoading />}>
-      <StandardPageFromTemplateViewContent />
-    </Suspense>
-  );
-}
-
 function StandardPageFromTemplateViewContent() {
   const searchParams = useSearchParams();
-  const { get: readSearchParam } = searchParams;
-  const get = readSearchParam.bind(searchParams);
-  const { push } = useRouter();
-  const templateParam = get("template") ?? "";
-  const missionaryParam = get("missionaryId") ?? "";
+  const router = useRouter();
+  const templateParam = searchParams.get("template") ?? "";
+  const missionaryParam = searchParams.get("missionaryId") ?? "";
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
   const [chosenSite, setChosenSite] = useState("");
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
+  const [onlyTemplate] = STUDIO_TEMPLATES;
+
+  const defaultTemplateId =
+    STUDIO_TEMPLATES.length === 1 && onlyTemplate ? onlyTemplate.id : "";
+
   const templateId =
     (findStudioTemplate(templateParam) ? templateParam : "") ||
     chosenTemplateId ||
-    (STUDIO_TEMPLATES.length === 1 ? STUDIO_TEMPLATES[0]!.id : "");
+    defaultTemplateId;
+
   const template = findStudioTemplate(templateId);
   const family = template?.family ?? "standard";
 
   const sites = useStudioSites();
-  const siteId =
-    chosenSite || (sites.data?.length === 1 ? sites.data[0]!.id : "");
+  const [onlySite] = sites.data ?? [];
+
+  const defaultSiteId = sites.data?.length === 1 && onlySite ? onlySite.id : "";
+
+  const siteId = chosenSite || defaultSiteId;
+
   const noSite = sites.isSuccess && sites.data.length === 0;
 
   const missionaries = useQuery({
@@ -120,14 +151,17 @@ function StandardPageFromTemplateViewContent() {
     queryFn: ({ signal }) => fetchStudioMissionaries(signal),
     enabled: family === "missionary",
   });
+
   const funds = useQuery({
     queryKey: ["web-studio", "admin-funds"],
     queryFn: ({ signal }) => fetchStudioFunds(signal),
     enabled: family === "project",
   });
+
   const referenceReady =
     family === "standard" ||
     (family === "missionary" ? missionaries.isSuccess : funds.isSuccess);
+
   const referenceOptions =
     family === "missionary"
       ? studioMissionaryOptions(missionaries.data ?? [])
@@ -156,22 +190,48 @@ function StandardPageFromTemplateViewContent() {
     onSubmit: async ({ value }) => {
       setSubmitError(null);
       const parsed = formSchema.safeParse(value);
-      const issues = parsed.success ? {} : parsed.error.flatten().fieldErrors;
       const standard = family === "standard";
+
+      const titleIssue = parsed.success
+        ? undefined
+        : parsed.error.issues.find((issue) => issue.path[0] === "title")
+            ?.message;
+
+      const slugIssue = parsed.success
+        ? undefined
+        : parsed.error.issues.find((issue) => issue.path[0] === "slug")
+            ?.message;
+
+      let referenceError: string | undefined;
+
+      if (!standard && !reference) {
+        referenceError =
+          family === "missionary" ? "Choose a missionary." : "Choose a fund.";
+      }
+
       const valid = fieldErrors.report({
         template: template ? undefined : "Choose a template to start from.",
         site: siteId ? undefined : "Choose a Site for this page.",
-        reference:
-          standard || reference
-            ? undefined
-            : family === "missionary"
-              ? "Choose a missionary."
-              : "Choose a fund.",
-        title: standard ? issues.title?.[0] : undefined,
-        slug: standard ? issues.slug?.[0] : undefined,
+        reference: referenceError,
+        title: standard ? titleIssue : undefined,
+        slug: standard ? slugIssue : undefined,
       });
+
       if (!valid || !template || (standard && !parsed.success)) {
         return;
+      }
+
+      let targetPayload:
+        | { title: string; slug: string }
+        | { missionaryId: string }
+        | { fundId: string };
+
+      if (standard) {
+        targetPayload = { title: value.title, slug: value.slug };
+      } else if (family === "missionary") {
+        targetPayload = { missionaryId: reference };
+      } else {
+        targetPayload = { fundId: reference };
       }
 
       const res = await fetch(createUrl, {
@@ -181,11 +241,7 @@ function StandardPageFromTemplateViewContent() {
         body: JSON.stringify({
           starterKey: template.templateKey,
           site: siteId,
-          ...(standard
-            ? { title: value.title, slug: value.slug }
-            : family === "missionary"
-              ? { missionaryId: reference }
-              : { fundId: reference }),
+          ...targetPayload,
         }),
       }).catch(() => null);
 
@@ -193,40 +249,57 @@ function StandardPageFromTemplateViewContent() {
         setSubmitError(
           "Unable to create draft. Check your connection and try again.",
         );
+
         return;
       }
 
-      const { ok, body } = await readJsonBody<{
-        id?: string;
-        collectionSlug?: string;
-        error?: string;
-        fieldErrors?: { slug?: string[] };
-      }>(res);
+      const { ok, body } = await readJsonBody(res);
 
       if (!ok) {
-        if (body?.fieldErrors?.slug?.[0])
-          fieldErrors.report({ slug: body.fieldErrors.slug[0] });
-        setSubmitError(body?.error ?? "Create failed");
+        const refusal = draftRefusalSchema.safeParse(body).data;
+        const slug = refusal?.fieldErrors?.slug[0];
+
+        if (slug) {
+          fieldErrors.report({ slug });
+        }
+
+        setSubmitError(refusal?.error ?? "Create failed");
+
         return;
       }
 
-      if (body?.id && body.collectionSlug) {
-        push(
+      const draft = draftResponseSchema.safeParse(body).data;
+
+      if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
+        router.push(
           appPathname(
             formatAdminURL({
               adminRoute: routes.admin,
-              path: `/collections/${body.collectionSlug}/${body.id}`,
+              path: `/collections/${draft.collectionSlug}/${draft.id}`,
             }),
           ),
         );
       }
     },
   });
-  const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
+
+  const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+
+  let siteFieldNote = null;
+
+  if (sites.isError) {
+    siteFieldNote = (
+      <StudioFlowFieldNote tone="error">
+        {sites.error.message}
+      </StudioFlowFieldNote>
+    );
+  } else if (noSite) {
+    siteFieldNote = <StudioFlowFieldNote>{NO_SITE_NOTE}</StudioFlowFieldNote>;
+  }
 
   return (
     <StudioFlowFrame
-      sectionLabel={WEB_STUDIO_COLLECTION_CONFIGS["pages"].sectionLabel}
+      sectionLabel={WEB_STUDIO_COLLECTION_CONFIGS.pages.sectionLabel}
       currentLabel="New page"
       title="New page"
       description="Start a draft page from a template's layout."
@@ -238,10 +311,12 @@ function StandardPageFromTemplateViewContent() {
       }
       onSubmit={(e) => {
         e.preventDefault();
+
         if (form.state.isSubmitting || !referenceReady) {
           return;
         }
-        void form.handleSubmit();
+
+        runDetached(form.handleSubmit());
       }}
     >
       <StudioTemplateField
@@ -273,13 +348,7 @@ function StandardPageFromTemplateViewContent() {
         disabled={sites.isPending || sites.isError || noSite}
         placeholder={sites.isPending ? "Loading Sites…" : "Choose a Site"}
       >
-        {sites.isError ? (
-          <StudioFlowFieldNote tone="error">
-            {(sites.error as Error).message}
-          </StudioFlowFieldNote>
-        ) : noSite ? (
-          <StudioFlowFieldNote>{NO_SITE_NOTE}</StudioFlowFieldNote>
-        ) : null}
+        {siteFieldNote}
       </StudioSelectField>
       {family === "standard" ? (
         <>
@@ -301,10 +370,14 @@ function StandardPageFromTemplateViewContent() {
                   onChange={(e) => {
                     field.handleChange(e.target.value);
                     fieldErrors.clear("title");
+
                     if (!slugEdited) {
                       const slug = slugFromTitle(e.target.value);
                       form.setFieldValue("slug", slug);
-                      if (slug) fieldErrors.clear("slug");
+
+                      if (slug) {
+                        fieldErrors.clear("slug");
+                      }
                     }
                   }}
                   onBlur={field.handleBlur}
@@ -391,5 +464,13 @@ function StandardPageFromTemplateViewContent() {
         </StudioSelectField>
       )}
     </StudioFlowFrame>
+  );
+}
+
+export function StandardPageFromTemplateView() {
+  return (
+    <Suspense fallback={<StudioFlowLoading />}>
+      <StandardPageFromTemplateViewContent />
+    </Suspense>
   );
 }

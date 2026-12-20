@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
+import type { Json } from "@asym/database/types";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   countWorkflowNotifications,
@@ -8,7 +14,7 @@ import { summarizeWorkflowRuns } from "../../../../../packages/api/src/workflows
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 
-function ledgerRow(overrides: Record<string, unknown> = {}) {
+function ledgerRow(overrides: Record<string, Json> = {}) {
   return {
     id: "req-1",
     tenant_id: TENANT_ID,
@@ -34,19 +40,6 @@ function ledgerRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function chain(result: { data: unknown; error: unknown }) {
-  const target: Record<string, unknown> = {};
-  const proxy: Record<string, unknown> = new Proxy(target, {
-    get(_t, prop) {
-      if (prop === "then") {
-        return (resolve: (value: unknown) => unknown) => resolve(result);
-      }
-      return () => proxy;
-    },
-  });
-  return proxy;
-}
-
 function createSummariesClientMock(options: {
   ledgerRows: unknown[];
   sagaRows?: unknown[];
@@ -54,48 +47,49 @@ function createSummariesClientMock(options: {
   reviewRows?: unknown[];
   errorTable?: string;
 }) {
-  const tenantFilters: Array<{ table: string; tenantId: unknown }> = [];
+  const tenantFilters: { table: string; tenantId: unknown }[] = [];
 
   const resolveTableData = (table: string): unknown[] => {
-    if (table === "donation_saga_outbox") return options.sagaRows ?? [];
-    if (table === "email_inbound_messages") return options.inboundRows ?? [];
+    if (table === "donation_saga_outbox") {
+      return options.sagaRows ?? [];
+    }
+
+    if (table === "email_inbound_messages") {
+      return options.inboundRows ?? [];
+    }
+
     if (table === "support_inbound_routing_reviews") {
       return options.reviewRows ?? [];
     }
+
     return [];
   };
 
-  const from = vi.fn((table: string) => ({
-    select: () => {
-      const builder = {
-        eq: (column: string, value: unknown) => {
-          if (column === "tenant_id") {
-            tenantFilters.push({ table, tenantId: value });
-          }
-          return builder;
-        },
-        in: () => builder,
-        order: () => builder,
-        limit: () =>
-          Promise.resolve({
-            data:
-              table === "workflow_dispatch_requests" ? options.ledgerRows : [],
-            error: null,
-          }),
-        then: (resolve: (value: unknown) => unknown) =>
-          resolve({
-            data: options.errorTable === table ? null : resolveTableData(table),
-            error:
-              options.errorTable === table
-                ? { message: "private database details" }
-                : null,
-          }),
-      };
-      return builder;
-    },
-  }));
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.replace("/rest/v1/", "");
 
-  return { client: { from } as never, tenantFilters, from };
+    for (const tenant of searchParams.getAll("tenant_id")) {
+      tenantFilters.push({ table, tenantId: tenant.replace(/^eq\./, "") });
+    }
+
+    if (searchParams.has("limit")) {
+      return Response.json(
+        table === "workflow_dispatch_requests" ? options.ledgerRows : [],
+      );
+    }
+
+    if (options.errorTable === table) {
+      return Response.json(
+        { message: "private database details" },
+        { status: 400 },
+      );
+    }
+
+    return Response.json(resolveTableData(table));
+  });
+
+  return { client, tenantFilters };
 }
 
 describe("workflow run summaries (#298)", () => {
@@ -111,11 +105,41 @@ describe("workflow run summaries (#298)", () => {
         ledgerRows: [ledgerRow({ subject_type: subjectType })],
         errorTable,
       });
+
       await expect(
         summarizeWorkflowRuns(mock.client, TENANT_ID),
       ).rejects.toThrow(`workflow_summaries_failed: ${errorTable}`);
     },
   );
+
+  it("normalizes PostgreSQL dates and preserves PostgREST timestamp precision", async () => {
+    const mock = createSummariesClientMock({
+      ledgerRows: [
+        {
+          ...ledgerRow(),
+          created_at: new Date("2026-06-10T19:00:00.123-05:00"),
+          dispatched_at: new Date("2026-06-11T00:00:01.456Z"),
+        },
+        ledgerRow({
+          id: "req-2",
+          status: "pending",
+          created_at: "2026-06-11T00:00:02.123456+00:00",
+          dispatched_at: null,
+        }),
+      ],
+    });
+
+    await expect(
+      summarizeWorkflowRuns(mock.client, TENANT_ID),
+    ).resolves.toMatchObject([
+      {
+        createdAt: "2026-06-11T00:00:00.123Z",
+        dispatchedAt: "2026-06-11T00:00:01.456Z",
+      },
+      { createdAt: "2026-06-11T00:00:02.123456+00:00", dispatchedAt: null },
+    ]);
+  });
+
   it("projects ledger and product state into staff-facing summary states", async () => {
     const mock = createSummariesClientMock({
       ledgerRows: [
@@ -163,7 +187,9 @@ describe("workflow run summaries (#298)", () => {
       /sk_live|signed\.example|last_error_message/,
     );
     expect(serialized).not.toMatch(/raw_payload|parsed_text|step|stack/i);
-    expect(Object.keys(summaries[0]!).sort()).toEqual(
+    const summary1 = summaries[0];
+    assert.isDefined(summary1);
+    expect(Object.keys(summary1).sort()).toEqual(
       [
         "attempts",
         "createdAt",
@@ -215,6 +241,7 @@ describe("workflow run summaries (#298)", () => {
     await summarizeWorkflowRuns(mock.client, TENANT_ID);
 
     expect(mock.tenantFilters.length).toBeGreaterThanOrEqual(2);
+
     for (const filter of mock.tenantFilters) {
       expect(filter.tenantId).toBe(TENANT_ID);
     }
@@ -286,12 +313,14 @@ describe("workflow notification policy (#298)", () => {
       { productArea: "email", state: "retrying" },
       { urgentOnRetry: ["email"] },
     );
+
     expect(escalated.level).toBe("urgent");
 
     const muted = evaluateWorkflowNotification(
       { productArea: "donations", state: "failed" },
       { muteFailed: ["donations"] },
     );
+
     expect(muted.level).toBe("visible");
 
     // Untouched areas keep the quiet defaults.
@@ -299,6 +328,7 @@ describe("workflow notification policy (#298)", () => {
       { productArea: "email", state: "retrying" },
       { muteFailed: ["donations"] },
     );
+
     expect(untouched.level).toBe("visible");
   });
 

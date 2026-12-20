@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
@@ -11,7 +11,6 @@ import {
 } from "../../../packages/auth/constants";
 
 const originalBypass = process.env.E2E_AUTH_BYPASS;
-const originalNodeEnv = process.env.NODE_ENV;
 const originalSecret = process.env.E2E_AUTH_SECRET;
 
 describe("e2e auth helpers", () => {
@@ -20,8 +19,9 @@ describe("e2e auth helpers", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env.E2E_AUTH_BYPASS = originalBypass;
-    process.env.NODE_ENV = originalNodeEnv;
+
     if (originalSecret === undefined) {
       delete process.env.E2E_AUTH_SECRET;
     } else {
@@ -37,7 +37,7 @@ describe("e2e auth helpers", () => {
       profileId: DEMO_PROFILE_ID,
     });
 
-    expect(await parseE2EAuthCookieValue(encoded)).toEqual({
+    await expect(parseE2EAuthCookieValue(encoded)).resolves.toEqual({
       userId: "e2e-donor-user",
       role: "donor",
       tenantId: DEMO_TENANT_ID,
@@ -46,23 +46,24 @@ describe("e2e auth helpers", () => {
   });
 
   it("returns null for malformed and unsigned payloads", async () => {
-    expect(await parseE2EAuthCookieValue("bad-value")).toBeNull();
-    const invalidRolePayload = btoa(
-      JSON.stringify({ userId: "user", role: "not-a-role" }),
-    )
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+    await expect(parseE2EAuthCookieValue("bad-value")).resolves.toBeNull();
+
+    const invalidRolePayload = Buffer.from(
+      JSON.stringify({ userId: "e2e-donor-user", role: "not-a-role" }),
+    ).toString("base64url");
+
     // Unsigned single-segment token: rejected before role validation.
-    expect(await parseE2EAuthCookieValue(invalidRolePayload)).toBeNull();
+    await expect(
+      parseE2EAuthCookieValue(invalidRolePayload),
+    ).resolves.toBeNull();
   });
 
   it("enables bypass only outside production", () => {
     process.env.E2E_AUTH_BYPASS = "true";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     expect(isE2EAuthBypassEnabled()).toBe(true);
 
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     expect(isE2EAuthBypassEnabled()).toBe(false);
   });
 });

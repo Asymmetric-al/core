@@ -35,33 +35,6 @@ export interface EmailStudioSaveDialogProps {
   onConfirmSave: (next: EmailMetadata) => void;
 }
 
-export function EmailStudioSaveDialog({
-  isSaving,
-  isSaveHeld = false,
-  unconfirmed,
-  saveAnother = false,
-  open,
-  onOpenChange,
-  metadata,
-  onConfirmSave,
-}: EmailStudioSaveDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {open ? (
-        <EmailStudioSaveDialogFields
-          isSaving={isSaving}
-          isSaveHeld={isSaveHeld}
-          unconfirmed={unconfirmed}
-          saveAnother={saveAnother}
-          metadata={metadata}
-          onOpenChange={onOpenChange}
-          onConfirmSave={onConfirmSave}
-        />
-      ) : null}
-    </Dialog>
-  );
-}
-
 function EmailStudioSaveDialogFields({
   isSaving,
   isSaveHeld = false,
@@ -82,6 +55,7 @@ function EmailStudioSaveDialogFields({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+
           if (!isSaving && !isSaveHeld && draft.name.trim()) {
             onConfirmSave(draft);
           }
@@ -94,7 +68,12 @@ function EmailStudioSaveDialogFields({
             will be used as defaults when sending.
           </DialogDescription>
         </DialogHeader>
-        {unconfirmed ? <div className="pt-4">{unconfirmed}</div> : null}
+        {unconfirmed !== undefined &&
+        unconfirmed !== null &&
+        unconfirmed !== false &&
+        unconfirmed !== "" ? (
+          <div className="pt-4">{unconfirmed}</div>
+        ) : null}
         <FieldGroup className="py-4">
           <Field>
             <FieldLabel htmlFor="template-name">
@@ -178,5 +157,32 @@ function EmailStudioSaveDialogFields({
         </DialogFooter>
       </form>
     </DialogContent>
+  );
+}
+
+export function EmailStudioSaveDialog({
+  isSaving,
+  isSaveHeld = false,
+  unconfirmed,
+  saveAnother = false,
+  open,
+  onOpenChange,
+  metadata,
+  onConfirmSave,
+}: EmailStudioSaveDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open ? (
+        <EmailStudioSaveDialogFields
+          isSaving={isSaving}
+          isSaveHeld={isSaveHeld}
+          unconfirmed={unconfirmed}
+          saveAnother={saveAnother}
+          metadata={metadata}
+          onOpenChange={onOpenChange}
+          onConfirmSave={onConfirmSave}
+        />
+      ) : null}
+    </Dialog>
   );
 }

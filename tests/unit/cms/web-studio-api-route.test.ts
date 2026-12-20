@@ -1,8 +1,13 @@
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { isObjectValue } from "../../../apps/admin/lib/value-guards";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   markWebStudioRefusal,
@@ -60,7 +65,7 @@ describe("writes to /web-studio/api", () => {
         expect(response.headers.get("content-type")).toContain(
           "application/json",
         );
-        expect(await response.json()).toEqual({
+        await expect(response.json()).resolves.toEqual({
           errors: [
             {
               message:
@@ -82,12 +87,13 @@ describe("writes to /web-studio/api", () => {
       const inner = handler();
       const response = await call(sameOriginWrites(inner), "PATCH", headers);
       expect(response.status).toBe(200);
-      expect(inner).toHaveBeenCalledTimes(1);
+      expect(inner).toHaveBeenCalledOnce();
     }
   });
 
   it("treats the two loopback names of a local server as one origin", async () => {
     const inner = handler();
+
     const response = await sameOriginWrites(inner)(
       new Request("http://localhost:3030/web-studio/api/pages", {
         method: "POST",
@@ -95,7 +101,9 @@ describe("writes to /web-studio/api", () => {
       }),
       {},
     );
+
     expect(response.status).toBe(200);
+
     const other = await sameOriginWrites(handler())(
       new Request("http://localhost:3030/web-studio/api/pages", {
         method: "POST",
@@ -103,6 +111,7 @@ describe("writes to /web-studio/api", () => {
       }),
       {},
     );
+
     expect(other.status).toBe(403);
   });
 
@@ -126,13 +135,15 @@ describe("writes to /web-studio/api", () => {
       await call(sameOriginWrites(inner), method, {
         origin: "https://evil.example",
       });
-      expect(inner).toHaveBeenCalledTimes(1);
+      expect(inner).toHaveBeenCalledOnce();
     }
   });
 
-  const OVERRIDE_LOCK_SPELLING_TABLE: ReadonlyArray<
-    readonly [query: string, outcome: "refused" | "passed", why: string]
-  > = [
+  const OVERRIDE_LOCK_SPELLING_TABLE: readonly (readonly [
+    query: string,
+    outcome: "refused" | "passed",
+    why: string,
+  ])[] = [
     ["?overrideLock=true", "refused", "value true overrides lock"],
     ["?overrideLock=", "refused", "empty value is not exact false"],
     ["?overrideLock", "refused", "valueless key is not exact false"],
@@ -248,15 +259,45 @@ describe("writes to /web-studio/api", () => {
     ],
   ];
 
+  async function expectRefusedWrite(
+    response: Response,
+    inner: ReturnType<typeof vi.fn<(req: Request) => Promise<Response>>>,
+    request: Request,
+    label: string,
+  ) {
+    expect(response.status, label).toBe(403);
+    expect(response.headers.get("content-type"), label).toContain(
+      "application/json",
+    );
+    expect(response.headers.get("cache-control"), label).toBe("no-store");
+    await expect(response.json(), label).resolves.toEqual({
+      errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
+    });
+    expect(inner, label).not.toHaveBeenCalled();
+    expect(request.bodyUsed, label).toBe(false);
+  }
+
+  function expectPassedWrite(
+    response: Response,
+    inner: ReturnType<typeof vi.fn<(req: Request) => Promise<Response>>>,
+    label: string,
+  ) {
+    expect(response.status, label).toBe(200);
+    expect(inner, label).toHaveBeenCalledOnce();
+  }
+
   it.each(["POST", "PATCH", "PUT", "DELETE"])(
     "applies the single overrideLock query rule to %s across the spelling table without consuming the body",
     async (method) => {
       expect(OVERRIDE_LOCK_WRITE_MESSAGE).not.toBe(CROSS_ORIGIN_WRITE_MESSAGE);
+
       for (const [query, outcome, why] of OVERRIDE_LOCK_SPELLING_TABLE) {
         const inner = vi.fn(async (req: Request) => {
           expect(req.bodyUsed, `${method} ${query} (${why})`).toBe(false);
+
           return Response.json({ ok: true });
         });
+
         const request = new Request(
           `${ORIGIN}/web-studio/api/pages/7${query}`,
           {
@@ -268,24 +309,17 @@ describe("writes to /web-studio/api", () => {
             body: JSON.stringify({ title: "Updated" }),
           },
         );
+
         const response = await sameOriginWrites(inner)(request, {
           params: Promise.resolve({ slug: ["pages", "7"] }),
         });
+
         const label = `${method} ${query.slice(0, 64)} (${why})`;
+
         if (outcome === "refused") {
-          expect(response.status, label).toBe(403);
-          expect(response.headers.get("content-type"), label).toContain(
-            "application/json",
-          );
-          expect(response.headers.get("cache-control"), label).toBe("no-store");
-          expect(await response.json(), label).toEqual({
-            errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
-          });
-          expect(inner, label).not.toHaveBeenCalled();
-          expect(request.bodyUsed, label).toBe(false);
+          await expectRefusedWrite(response, inner, request, label);
         } else {
-          expect(response.status, label).toBe(200);
-          expect(inner, label).toHaveBeenCalledTimes(1);
+          expectPassedWrite(response, inner, label);
         }
       }
     },
@@ -295,58 +329,68 @@ describe("writes to /web-studio/api", () => {
     const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
     const payloadEntry = adminRequire.resolve("payload");
     const payloadRequire = createRequire(payloadEntry);
-    const qs = payloadRequire("qs-esm") as {
-      parse: (
-        query: string,
-        options: {
-          allowEmptyArrays: boolean;
-          arrayLimit: number;
-          depth: number;
-          ignoreQueryPrefix: boolean;
-        },
-      ) => Record<string, unknown>;
-    };
+
+    const qs: unknown = payloadRequire("qs-esm");
+    assert(isObjectValue(qs));
+    assert("parse" in qs);
+    const parseQuery = qs.parse;
+    assert.instanceOf(parseQuery, Function);
+
     const requestParserPath = path.join(
       path.dirname(payloadEntry),
       "utilities",
       "createPayloadRequestFromWebRequest.js",
     );
-    const requestParserSource = readFileSync(requestParserPath, "utf8");
+
+    const requestParserSource = readFileSync(requestParserPath, "utf-8");
+
     const optionsMatch =
       /qs\.parse\(\s*queryToParse\s*,\s*(\{[\s\S]*?\})\s*\)/.exec(
         requestParserSource,
       );
+
     expect(optionsMatch, requestParserPath).not.toBeNull();
-    const installedOptions = JSON.parse(
-      optionsMatch![1]!.replace(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
-    ) as {
-      allowEmptyArrays: boolean;
-      arrayLimit: number;
-      depth: number;
-      ignoreQueryPrefix: boolean;
-    };
+
+    assert.isNotNull(optionsMatch);
+    assert.isDefined(optionsMatch[1]);
+
+    const installedOptions: unknown = JSON.parse(
+      optionsMatch[1].replaceAll(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
+    );
+
     const payloadQsOptions = {
       allowEmptyArrays: true,
       arrayLimit: 1000,
       depth: 10,
       ignoreQueryPrefix: true,
     };
+
     expect(installedOptions).toEqual(payloadQsOptions);
 
-    expect(
-      qs.parse("?[overrideLock]=true", installedOptions).overrideLock,
-    ).toBe("true");
-    expect(
-      qs.parse("?%5BoverrideLock%5D=true", installedOptions).overrideLock,
-    ).toBe("true");
-    expect(
-      qs.parse("?%5BoverrideLock]=true", installedOptions).overrideLock,
-    ).toBe("true");
+    const parse = (query: string) => {
+      const parsed: unknown = parseQuery.call(qs, query, installedOptions);
+
+      assert(isObjectValue(parsed));
+
+      return parsed;
+    };
+
+    function overrideLock(query: string) {
+      const parsed = parse(query);
+      assert("overrideLock" in parsed);
+
+      return parsed.overrideLock;
+    }
+
+    expect(overrideLock("?[overrideLock]=true")).toBe("true");
+    expect(overrideLock("?%5BoverrideLock%5D=true")).toBe("true");
+    expect(overrideLock("?%5BoverrideLock]=true")).toBe("true");
 
     const prefixes = ["", "[", "%5B", "[[", "a", "%20", "a["];
     const suffixes = ["", "]", "%5D", "]]", "[0]", "[]", ".x", "b", "]a"];
     const values = ["true", "false", "1", ""];
     const generated: string[] = [];
+
     for (const prefix of prefixes) {
       for (const suffix of suffixes) {
         for (const value of values) {
@@ -355,11 +399,18 @@ describe("writes to /web-studio/api", () => {
       }
     }
 
-    const encodeUpper = (ch: string) =>
-      `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
-    const encodeLower = (ch: string) =>
-      `%${ch.charCodeAt(0).toString(16).toLowerCase().padStart(2, "0")}`;
+    function hexCode(ch: string) {
+      const code = ch.codePointAt(0);
+      assert.isDefined(code);
+
+      return code.toString(16).padStart(2, "0");
+    }
+
+    const encodeUpper = (ch: string) => `%${hexCode(ch).toUpperCase()}`;
+    const encodeLower = (ch: string) => `%${hexCode(ch).toLowerCase()}`;
+
     const keyName = "overrideLock";
+
     const encodedVariants = new Set<string>([
       Array.from(keyName, encodeUpper).join(""),
       Array.from(keyName, encodeLower).join(""),
@@ -374,18 +425,22 @@ describe("writes to /web-studio/api", () => {
           `${keyName.slice(0, index)}${encodeLower(ch)}${keyName.slice(index + 1)}`,
       ),
     ]);
+
     for (const variant of encodedVariants) {
       for (const value of values) {
         generated.push(`?${variant}=${value}`);
       }
+
       for (const [open, close] of [
         ["[", "]"],
         ["%5B", "%5D"],
         ["%5B", "]"],
         ["[", "%5D"],
       ] as const) {
-        generated.push(`?${open}${variant}${close}=true`);
-        generated.push(`?${open}${variant}${close}=false`);
+        generated.push(
+          `?${open}${variant}${close}=true`,
+          `?${open}${variant}${close}=false`,
+        );
       }
     }
 
@@ -393,18 +448,22 @@ describe("writes to /web-studio/api", () => {
       ...OVERRIDE_LOCK_SPELLING_TABLE.map(([query]) => query),
       ...generated,
     ];
+
     let checkedTopLevelOverrides = 0;
 
     for (const query of allQueries) {
-      const parsed = qs.parse(query, installedOptions);
+      const parsed = parse(query);
+
       if (
-        !Object.prototype.hasOwnProperty.call(parsed, "overrideLock") ||
-        parsed.overrideLock === "false"
+        !Object.hasOwn(parsed, "overrideLock") ||
+        ("overrideLock" in parsed && parsed.overrideLock === "false")
       ) {
         continue;
       }
+
       checkedTopLevelOverrides += 1;
       const inner = handler();
+
       const request = new Request(`${ORIGIN}/web-studio/api/pages/7${query}`, {
         method: "PATCH",
         headers: {
@@ -413,17 +472,21 @@ describe("writes to /web-studio/api", () => {
         },
         body: JSON.stringify({ title: "Updated" }),
       });
+
       const response = await sameOriginWrites(inner)(request, {
         params: Promise.resolve({ slug: ["pages", "7"] }),
       });
+
       expect(response.status, `qs-esm pin for ${query}`).toBe(403);
       expect(
         response.headers.get("cache-control"),
         `qs-esm pin for ${query}`,
       ).toBe("no-store");
-      expect(await response.json(), `qs-esm pin for ${query}`).toEqual({
-        errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
-      });
+      await expect(response.json(), `qs-esm pin for ${query}`).resolves.toEqual(
+        {
+          errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
+        },
+      );
       expect(inner, `qs-esm pin for ${query}`).not.toHaveBeenCalled();
       expect(request.bodyUsed, `qs-esm pin for ${query}`).toBe(false);
     }
@@ -433,32 +496,43 @@ describe("writes to /web-studio/api", () => {
 });
 
 describe("an anonymous refusal on a Web Studio REST call", () => {
+  const reloadMessage: unknown = expect.stringMatching(/Reload the page/);
+
   const forbidden = Object.assign(new Error("not allowed"), {
     name: "Forbidden",
   });
 
-  function refusalFor(
+  async function refusalFor(
     refusal: Parameters<typeof markWebStudioRefusal>[1] | null,
     error = forbidden,
   ) {
-    const req: {
-      context: Record<string, unknown>;
-      responseHeaders?: Headers;
-    } = { context: {} };
-    if (refusal) markWebStudioRefusal(req, refusal);
+    const payload = new BasePayload();
+    payload.config = await (
+      await import("../../../apps/admin/payload.config")
+    ).default;
+    const req = await createPayloadRequest({ payload });
+
+    if (refusal) {
+      markWebStudioRefusal(req, refusal);
+    }
+
     const result = webStudioRefusalAfterError({
       error,
       req,
       context: req.context,
-    } as never);
-    return Object.assign({}, result, {
-      header: req.responseHeaders?.get("x-asym-web-studio-refusal") ?? null,
     });
+
+    assert(!(result instanceof Promise));
+
+    return {
+      ...result,
+      header: req.responseHeaders?.get("x-asym-web-studio-refusal") ?? null,
+    };
   }
 
-  it("is a JSON 401 for an expired session, never a redirect", () => {
+  it("is a JSON 401 for an expired session, never a redirect", async () => {
     const message = "Your session has ended. Sign in again to continue.";
-    expect(refusalFor("no_session")).toEqual({
+    await expect(refusalFor("no_session")).resolves.toEqual({
       status: 401,
       // A top-level message for any reader, Payload's errors for its own
       // screens, an empty `docs` so Payload's bulk actions show the message
@@ -469,48 +543,51 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     });
   });
 
-  it("is a 409 asking for a reload when the page was opened for another organization", () => {
-    expect(refusalFor("scope_mismatch")).toMatchObject({
+  it("is a 409 asking for a reload when the page was opened for another organization", async () => {
+    await expect(refusalFor("scope_mismatch")).resolves.toMatchObject({
       status: 409,
       response: {
-        message: expect.stringMatching(/Reload the page/),
-        errors: [{ message: expect.stringMatching(/Reload the page/) }],
+        message: reloadMessage,
+        errors: [{ message: reloadMessage }],
         docs: [],
       },
       header: "scope_mismatch",
     });
   });
 
-  it("stays a 403 without a usable organization", () => {
-    expect(refusalFor("no_selection")).toMatchObject({
+  it("stays a 403 without a usable organization", async () => {
+    await expect(refusalFor("no_selection")).resolves.toMatchObject({
       status: 403,
       header: "no_selection",
     });
   });
 
-  it("turns a marked UnauthorizedError from preferences operations into the refusal response and header", () => {
+  it("turns a marked UnauthorizedError from preferences operations into the refusal response and header", async () => {
     const unauthorized = Object.assign(new Error("Unauthorized"), {
       name: "UnauthorizedError",
     });
-    expect(refusalFor("scope_mismatch", unauthorized)).toMatchObject({
+
+    await expect(
+      refusalFor("scope_mismatch", unauthorized),
+    ).resolves.toMatchObject({
       status: 409,
       response: {
-        message: expect.stringMatching(/Reload the page/),
-        errors: [{ message: expect.stringMatching(/Reload the page/) }],
+        message: reloadMessage,
+        errors: [{ message: reloadMessage }],
         docs: [],
       },
       header: "scope_mismatch",
     });
   });
 
-  it("leaves every other error, and a refusal of a signed-in caller, as Payload made it", () => {
-    expect(refusalFor(null)).toEqual({ header: null });
-    expect(
+  it("leaves every other error, and a refusal of a signed-in caller, as Payload made it", async () => {
+    await expect(refusalFor(null)).resolves.toEqual({ header: null });
+    await expect(
       refusalFor(
         "no_session",
         Object.assign(new Error("x"), { name: "ValidationError" }),
       ),
-    ).toEqual({ header: null });
+    ).resolves.toEqual({ header: null });
   });
 });
 

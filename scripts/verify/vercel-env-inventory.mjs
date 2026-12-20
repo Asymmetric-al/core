@@ -9,8 +9,10 @@ import {
   PROJECTS,
   parseVercelEnvEntries,
 } from "./vercel-production-readiness.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
+
 const DEFAULT_ENVIRONMENTS = Object.freeze([
   "production",
   "preview",
@@ -19,7 +21,7 @@ const DEFAULT_ENVIRONMENTS = Object.freeze([
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -29,12 +31,14 @@ function withLinkedProject(project, scope, fn) {
   const cwd = mkdtempSync(
     path.join(os.tmpdir(), `asym-vercel-env-${project}-`),
   );
-  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
+
+  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf-8");
 
   try {
     run("vercel", ["link", "--yes", "--project", project, "--scope", scope], {
       cwd,
     });
+
     return fn(cwd);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -50,14 +54,16 @@ export function formatVercelEnvInventory(inventory) {
   ];
 
   for (const project of inventory.projects) {
-    lines.push(`## ${project.project}`);
-    lines.push("");
+    lines.push(`## ${project.project}`, "");
 
     for (const env of project.environments) {
-      lines.push(`### ${env.environment}`);
-      lines.push("");
-      lines.push(`Status: ${env.status}`);
-      lines.push(`Variable names: ${env.names.length}`);
+      lines.push(
+        `### ${env.environment}`,
+        "",
+        `Status: ${env.status}`,
+        `Variable names: ${env.names.length}`,
+      );
+
       if (env.names.length > 0) {
         for (const entry of env.names) {
           lines.push(`- \`${entry.key}\` (${entry.type})`);
@@ -65,6 +71,7 @@ export function formatVercelEnvInventory(inventory) {
       } else {
         lines.push("- none");
       }
+
       lines.push("");
     }
   }
@@ -80,6 +87,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--scope") {
       args.scope = argv.at(index + 1) ?? args.scope;
       index += 1;
@@ -117,6 +125,7 @@ export function collectVercelEnvInventory({ scope, environments }) {
               ],
               { cwd },
             );
+
             return {
               environment,
               status: "ok",
@@ -139,7 +148,7 @@ export function collectVercelEnvInventory({ scope, environments }) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   const inventory = collectVercelEnvInventory(args);
   console.log(formatVercelEnvInventory(inventory));

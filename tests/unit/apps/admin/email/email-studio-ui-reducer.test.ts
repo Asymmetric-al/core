@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { EmailStudioFullConfig } from "@asym/config/email-studio";
+import { getEmailStudioConfig } from "@asym/config/email-studio";
 
 import {
   emailStudioUiReducer,
   INITIAL_EMAIL_STUDIO_UI_STATE,
 } from "../../../../../apps/admin/app/(app)/email/email-studio-ui-reducer";
 
-const STUDIO_CONFIG = {
-  mergeTags: { donor: { firstName: "Ada" } },
-} as EmailStudioFullConfig;
+const STUDIO_CONFIG = getEmailStudioConfig();
 
 describe("emailStudioUiReducer", () => {
   it("marks the Email Studio editor ready without inventing preview HTML state", () => {
@@ -29,10 +27,12 @@ describe("emailStudioUiReducer", () => {
       type: "editor_ready",
       config: STUDIO_CONFIG,
     });
+
     const saving = emailStudioUiReducer(ready, {
       type: "set_show_save_dialog",
       open: true,
     });
+
     const next = emailStudioUiReducer(saving, { type: "editor_unmounted" });
 
     expect(next.isEditorReady).toBe(false);
@@ -56,6 +56,7 @@ describe("emailStudioUiReducer", () => {
       type: "set_show_save_dialog",
       open: true,
     });
+
     const closed = emailStudioUiReducer(open, {
       type: "set_show_save_dialog",
       open: false,

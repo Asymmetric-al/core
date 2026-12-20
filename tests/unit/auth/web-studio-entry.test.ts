@@ -37,6 +37,7 @@ const allowedA = {
 
 function entering(path: string) {
   const request = new NextRequest(`${ORIGIN}${path}`);
+
   return (decision: WebStudioDecision) =>
     webStudioEntryRedirect(request, request.nextUrl.pathname, decision)?.href ??
     null;
@@ -65,7 +66,11 @@ describe("a link into Web Studio that names an organization", () => {
     "sends a link from %s to the chooser, offering it first, and switches nothing",
     (_label, tenant, row) => {
       const search = new URLSearchParams({ limit: "10", organization: tenant });
-      if (row) search.set("assignment", row);
+
+      if (row) {
+        search.set("assignment", row);
+      }
+
       expect(
         entering(`/web-studio/collections/pages?${search}`)(allowedA),
       ).toBe(

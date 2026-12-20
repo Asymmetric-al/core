@@ -1,21 +1,21 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { execFileSync } from "node:child_process";
 
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { MotionProvider } from "../../../../packages/lib/motion-provider";
 import { MotionPreset } from "../../../../packages/ui/components/primitives/motion-preset";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const ANSWER = "Every gift is received and receipted.";
 
 let root: Root | undefined;
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -23,7 +23,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
+test("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
   const container = document.createElement("div");
   container.innerHTML = execFileSync(
     "bun",
@@ -37,7 +37,7 @@ it("hydrates server-rendered motion markup under reduced motion with no recovera
     console.log(renderToString(React.createElement(MotionProvider, null, React.createElement(MotionPreset, { className: "answer", fade: true, slide: { direction: "up", offset: 8 }, inView: false }, ${JSON.stringify(ANSWER)}))));
   `,
     ],
-    { cwd: process.cwd(), encoding: "utf8" },
+    { cwd: process.cwd(), encoding: "utf-8" },
   ).trim();
   const serverAnswer = container.querySelector(".answer");
   expect(serverAnswer?.textContent).toBe(ANSWER);
@@ -79,7 +79,9 @@ it("hydrates server-rendered motion markup under reduced motion with no recovera
         </MotionPreset>
       </MotionProvider>,
       {
-        onRecoverableError: (error) => errors.push(error),
+        onRecoverableError: (error) => {
+          errors.push(error);
+        },
       },
     );
   });

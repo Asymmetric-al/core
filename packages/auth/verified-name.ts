@@ -1,10 +1,18 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 import { coreHostText, isCoreName } from "./core-names";
+import {
+  isNumeric,
+  isObjectValue,
+  isText,
+  isTextList,
+  isTruthValue,
+} from "./guards";
 
-import type { SiteFunctions } from "@asym/database/types";
+import type { Database, SiteFunctions } from "@asym/database/types";
 import type { NextRequest } from "next/server";
 
 type VerifiedHostRow =
@@ -67,10 +75,10 @@ export type VerifiedNameSurfacesLookup<
 type LookupAnswer = { data: unknown; error: unknown };
 
 export interface VerifiedNameClient {
-  rpc(
+  rpc: (
     fn: "resolve_verified_host",
     args: SiteFunctions["resolve_verified_host"]["Args"],
-  ): { abortSignal(signal: AbortSignal): PromiseLike<LookupAnswer> };
+  ) => { abortSignal: (signal: AbortSignal) => PromiseLike<LookupAnswer> };
 }
 
 const UNAVAILABLE = { kind: "unavailable" } as const;
@@ -78,13 +86,16 @@ const UNAVAILABLE = { kind: "unavailable" } as const;
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createVerifiedNameClient(): VerifiedNameClient | null {
+export function createVerifiedNameClient(): SupabaseClient<Database> | null {
   const { url, key } = getSupabasePublicConfig();
-  if (!url || !key) return null;
-  const client: VerifiedNameClient = createClient(url, key, {
+
+  if (!url || !key) {
+    return null;
+  }
+
+  return createClient<Database>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  return client;
 }
 
 interface WellFormedRow {
@@ -95,31 +106,53 @@ interface WellFormedRow {
   isHome: boolean;
 }
 
-function wellFormed(raw: unknown): WellFormedRow | null {
-  if (raw === null || typeof raw !== "object") return null;
+type VerifiedHostAnswerRow = {
+  readonly tenant_id?: unknown;
+  readonly generation?: unknown;
+  readonly surfaces?: unknown;
+  readonly state?: unknown;
+  readonly is_home?: unknown;
+};
+
+function isVerifiedHostAnswerRow(
+  value: unknown,
+): value is VerifiedHostAnswerRow {
+  return isObjectValue(value);
+}
+
+function wellFormed(row: VerifiedHostAnswerRow): WellFormedRow | null {
   const {
     tenant_id: tenantId,
     generation,
     surfaces,
     state,
     is_home: isHome,
-  } = raw as Record<string, unknown>;
-  if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) return null;
+  } = row;
+
+  if (!isText(tenantId) || !CANONICAL_ID.test(tenantId)) {
+    return null;
+  }
+
   if (
-    typeof generation !== "number" ||
+    !isNumeric(generation) ||
     !Number.isSafeInteger(generation) ||
     generation <= 0
   ) {
     return null;
   }
-  if (typeof isHome !== "boolean") return null;
-  if (
-    !Array.isArray(surfaces) ||
-    !surfaces.every((surface) => typeof surface === "string")
-  ) {
+
+  if (!isTruthValue(isHome)) {
     return null;
   }
-  if (typeof state !== "string") return null;
+
+  if (!isTextList(surfaces)) {
+    return null;
+  }
+
+  if (!isText(state)) {
+    return null;
+  }
+
   return { tenantId, generation, surfaces, state, isHome };
 }
 
@@ -128,13 +161,19 @@ function decide(
   surface: VerifiedNameSurface,
 ): VerifiedNameDecision {
   const rule = SURFACE_ADMISSION[surface];
+
   if (!(rule.states as readonly string[]).includes(row.state)) {
     return { kind: "refused", reason: "not_ready" };
   }
-  if (rule.home && !row.isHome) return { kind: "refused", reason: "not_home" };
+
+  if (rule.home && !row.isHome) {
+    return { kind: "refused", reason: "not_home" };
+  }
+
   if (!row.surfaces.includes(surface)) {
     return { kind: "refused", reason: "not_for_surface" };
   }
+
   return {
     kind: "admitted",
     tenantId: row.tenantId,
@@ -148,18 +187,21 @@ async function askWithin(
 ): Promise<LookupAnswer | null> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const timedOut = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
       resolve(null);
     }, VERIFIED_NAME_TIMEOUT_MS);
   });
+
   try {
     const call = Promise.resolve(
       client
         .rpc("resolve_verified_host", { p_host: host })
         .abortSignal(controller.signal),
     );
+
     return await Promise.race([call, timedOut]);
   } finally {
     clearTimeout(timer);
@@ -175,23 +217,48 @@ async function resolveVerifiedHostRow(
   | { readonly kind: "row"; readonly row: WellFormedRow }
 > {
   let answer: LookupAnswer | null;
+
   try {
     const lookupClient = client ?? createVerifiedNameClient();
-    if (!lookupClient) return UNAVAILABLE;
+
+    if (!lookupClient) {
+      return UNAVAILABLE;
+    }
+
     answer = await askWithin(lookupClient, host);
   } catch {
     return UNAVAILABLE;
   }
-  if (!answer || answer.error || !Array.isArray(answer.data)) {
+
+  if (!answer || Boolean(answer.error) || !Array.isArray(answer.data)) {
     return UNAVAILABLE;
   }
+
   if (answer.data.length === 0) {
     return { kind: "empty" };
   }
-  if (answer.data.length > 1) return UNAVAILABLE;
-  const row = wellFormed(answer.data[0]);
-  if (!row) return UNAVAILABLE;
+
+  if (answer.data.length > 1) {
+    return UNAVAILABLE;
+  }
+
+  const candidate: unknown = answer.data[0];
+  const row = isVerifiedHostAnswerRow(candidate) ? wellFormed(candidate) : null;
+
+  if (!row) {
+    return UNAVAILABLE;
+  }
+
   return { kind: "row", row };
+}
+
+type DecisionTable = { readonly [surface: string]: VerifiedNameDecision };
+
+function decidesEvery<S extends VerifiedNameSurface>(
+  table: DecisionTable,
+  surfaces: readonly S[],
+): table is DecisionTable & Readonly<Record<S, VerifiedNameDecision>> {
+  return surfaces.every((surface) => Object.hasOwn(table, surface));
 }
 
 export async function lookUpVerifiedNameSurfaces<
@@ -202,20 +269,23 @@ export async function lookUpVerifiedNameSurfaces<
   client?: VerifiedNameClient,
 ): Promise<VerifiedNameSurfacesLookup<S>> {
   const resolved = await resolveVerifiedHostRow(host, client);
-  if (resolved.kind === "unavailable") return UNAVAILABLE;
-  if (resolved.kind === "empty") {
-    const decisions = Object.fromEntries(
-      surfaces.map((surface) => [
-        surface,
-        { kind: "refused", reason: "unknown" } as const,
-      ]),
-    ) as Record<S, VerifiedNameDecision>;
-    return { kind: "resolved", decisions };
+
+  if (resolved.kind === "unavailable") {
+    return UNAVAILABLE;
   }
-  const decisions = Object.fromEntries(
-    surfaces.map((surface) => [surface, decide(resolved.row, surface)]),
-  ) as Record<S, VerifiedNameDecision>;
-  return { kind: "resolved", decisions };
+
+  const decisions: DecisionTable = Object.fromEntries(
+    surfaces.map((surface): [S, VerifiedNameDecision] => [
+      surface,
+      resolved.kind === "empty"
+        ? { kind: "refused", reason: "unknown" }
+        : decide(resolved.row, surface),
+    ]),
+  );
+
+  return decidesEvery(decisions, surfaces)
+    ? { kind: "resolved", decisions }
+    : UNAVAILABLE;
 }
 
 export async function lookUpVerifiedName(
@@ -224,6 +294,7 @@ export async function lookUpVerifiedName(
   client?: VerifiedNameClient,
 ): Promise<VerifiedNameLookup> {
   const result = await lookUpVerifiedNameSurfaces(host, [surface], client);
+
   return result.kind === "unavailable"
     ? UNAVAILABLE
     : result.decisions[surface];
@@ -253,6 +324,13 @@ export function isLegacyPlatformHost(
   return isCoreName(rawHost, env);
 }
 
+export function verifiedNameUnavailable(): NextResponse {
+  return new NextResponse(null, {
+    status: 503,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 export async function refuseInactiveCustomHost(
   request: NextRequest,
   env: Record<string, string | undefined> = process.env,
@@ -260,38 +338,39 @@ export async function refuseInactiveCustomHost(
 ): Promise<NextResponse | null> {
   const rawHost =
     request.headers.get("host")?.trim() || request.nextUrl.host?.trim() || "";
+
   if (!rawHost) {
     return new NextResponse(null, {
       status: 404,
       headers: { "cache-control": "no-store" },
     });
   }
+
   if (isLegacyPlatformHost(rawHost, env)) {
     return null;
   }
+
   const bareHost = stripHostPort(rawHost);
+
   if (!bareHost) {
     return new NextResponse(null, {
       status: 404,
       headers: { "cache-control": "no-store" },
     });
   }
+
   const resolved = await resolveVerifiedHostRow(bareHost, client);
+
   if (resolved.kind === "unavailable") {
     return verifiedNameUnavailable();
   }
+
   if (resolved.kind === "row" && resolved.row.state === "active") {
     return null;
   }
+
   return new NextResponse(null, {
     status: 404,
-    headers: { "cache-control": "no-store" },
-  });
-}
-
-export function verifiedNameUnavailable(): NextResponse {
-  return new NextResponse(null, {
-    status: 503,
     headers: { "cache-control": "no-store" },
   });
 }

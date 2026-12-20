@@ -137,6 +137,7 @@ describe.each([false, true])(
     let foreign: string;
     let foreignConfigBefore: string;
     const script = path.resolve("scripts/vercel/should-ignore-build.mjs");
+
     const baseEnv = repositoryGitEnvironment({
       ...process.env,
       GIT_AUTHOR_NAME: "Fixture",
@@ -144,14 +145,17 @@ describe.each([false, true])(
       GIT_COMMITTER_NAME: "Fixture",
       GIT_COMMITTER_EMAIL: "fixture@example.test",
     });
+
     let fixtureEnv = baseEnv;
+
     function git(...args: string[]) {
       return execFileSync("git", args, {
         cwd: root,
         env: fixtureEnv,
-        encoding: "utf8",
+        encoding: "utf-8",
       }).trim();
     }
+
     function check(
       previous: string | undefined,
       patch: Record<string, string | undefined> = {},
@@ -163,21 +167,27 @@ describe.each([false, true])(
       delete env.CORE_RELEASE_FORCE_BUILD_SHA;
       delete env.VERCEL_GIT_COMMIT_SHA;
       delete env.VERCEL_ENV;
-      if (previous !== undefined) env.VERCEL_GIT_PREVIOUS_SHA = previous;
+
+      if (previous !== undefined) {
+        env.VERCEL_GIT_PREVIOUS_SHA = previous;
+      }
+
       Object.assign(env, patch);
+
       return spawnSync(process.execPath, [script, app], {
         cwd: root,
         env,
-        encoding: "utf8",
+        encoding: "utf-8",
       });
     }
+
     beforeAll(() => {
       root = mkdtempSync(path.join(os.tmpdir(), "core-deploy-baseline-"));
       foreign = mkdtempSync(path.join(os.tmpdir(), "core-deploy-foreign-"));
       execFileSync("git", ["init", "--quiet", foreign], { env: baseEnv });
       foreignConfigBefore = readFileSync(
         path.join(foreign, ".git/config"),
-        "utf8",
+        "utf-8",
       );
       fixtureEnv = repositoryGitEnvironment(
         hookEnvironment
@@ -205,6 +215,17 @@ describe.each([false, true])(
       git("add", ".");
       git("commit", "-m", "qualification only");
     });
+
+    afterAll(() => {
+      if (root) {
+        rmSync(root, { recursive: true, force: true });
+      }
+
+      if (foreign) {
+        rmSync(foreign, { recursive: true, force: true });
+      }
+    });
+
     it("builds when the previous successful commit is outside current ancestry", () => {
       unrelated = git(
         "commit-tree",
@@ -214,33 +235,34 @@ describe.each([false, true])(
       );
       expect(check(unrelated).status).toBe(1);
     });
-    afterAll(() => {
-      if (root) rmSync(root, { recursive: true, force: true });
-      if (foreign) rmSync(foreign, { recursive: true, force: true });
-    });
+
     it("keeps the foreign hook repository unchanged", () => {
-      expect(readFileSync(path.join(foreign, ".git/config"), "utf8")).toBe(
+      expect(readFileSync(path.join(foreign, ".git/config"), "utf-8")).toBe(
         foreignConfigBefore,
       );
       expect(
         execFileSync("git", ["-C", foreign, "ls-files"], {
           env: baseEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
         }),
       ).toBe("");
     });
+
     it("builds product changes followed by a documentation-only head", () => {
       const result = check(baseline);
       expect(result.status).toBe(1);
       expect(result.stdout).toContain("apps/admin/page.tsx");
     });
+
     it("skips documentation when the product commit already deployed successfully", () => {
       expect(check(product).status).toBe(0);
     });
+
     it.each(appNames)(
       "forces a docs-only QA Preview for %s when the marker matches provider SHA and actual Git HEAD",
       (app) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(
           product,
           {
@@ -250,6 +272,7 @@ describe.each([false, true])(
           },
           app,
         );
+
         expect(result.status).toBe(1);
         expect(result.stdout).toBe(
           "[vercel-ignore] QA Preview marker matched\n",
@@ -257,6 +280,7 @@ describe.each([false, true])(
         expect(result.stderr).toBe("");
       },
     );
+
     it.each([
       ["production", { VERCEL_ENV: "production" }],
       ["development", { VERCEL_ENV: "development" }],
@@ -284,12 +308,14 @@ describe.each([false, true])(
       "preserves a docs-only skip for %s and logs no marker value",
       (_label, patch) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(product, {
           VERCEL_ENV: "preview",
           VERCEL_GIT_COMMIT_SHA: head,
           CORE_QA_FORCE_BUILD_SHA: head,
           ...patch,
         });
+
         expect(result.status).toBe(0);
         expect(result.stdout).toBe(
           "[vercel-ignore] QA Preview marker not matched\n" +
@@ -298,20 +324,24 @@ describe.each([false, true])(
         expect(result.stderr).toBe("");
       },
     );
+
     it("preserves a normal Preview skip when the marker is absent", () => {
       const result = check(product, {
         VERCEL_ENV: "preview",
         VERCEL_GIT_COMMIT_SHA: git("rev-parse", "HEAD"),
       });
+
       expect(result.status).toBe(0);
       expect(result.stdout).toBe(
         "[vercel-ignore] skipping admin: changed files do not affect this Vercel app\n",
       );
     });
+
     it.each(appNames)(
       "builds %s when the release job's marker matches the production provider SHA and Git HEAD",
       (app) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(
           product,
           {
@@ -321,16 +351,19 @@ describe.each([false, true])(
           },
           app,
         );
+
         expect(result.status).toBe(1);
         expect(result.stdout).toBe(
           "[vercel-ignore] release job marker matched\n",
         );
       },
     );
+
     it.each(appNames)(
       "characterises the release marker: builds %s even when previous deployment matches HEAD",
       (app) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(
           head,
           {
@@ -340,12 +373,14 @@ describe.each([false, true])(
           },
           app,
         );
+
         expect(result.status).toBe(1);
         expect(result.stdout).toBe(
           "[vercel-ignore] release job marker matched\n",
         );
       },
     );
+
     it.each([
       ["preview", { VERCEL_ENV: "preview" }],
       ["mismatched provider SHA", { VERCEL_GIT_COMMIT_SHA: "f".repeat(40) }],
@@ -357,20 +392,24 @@ describe.each([false, true])(
       "keeps the ordinary decision when the release marker does not match (%s)",
       (_label, patch) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(product, {
           VERCEL_ENV: "production",
           VERCEL_GIT_COMMIT_SHA: head,
           CORE_RELEASE_FORCE_BUILD_SHA: head,
           ...patch,
         });
+
         expect(result.status).toBe(0);
         expect(result.stdout).not.toContain("release-marker-value");
         expect(result.stdout).toContain("skipping admin");
       },
     );
+
     it("does not force an unknown app and retains its ordinary decision", () => {
       const head = git("rev-parse", "HEAD");
       const normal = check(product, {}, "unknown");
+
       const marked = check(
         product,
         {
@@ -380,25 +419,30 @@ describe.each([false, true])(
         },
         "unknown",
       );
+
       expect(marked.status).toBe(normal.status);
       expect(marked.stdout).toBe(
-        "[vercel-ignore] QA Preview marker not matched\n" + normal.stdout,
+        `[vercel-ignore] QA Preview marker not matched\n${normal.stdout}`,
       );
     });
+
     it("still builds normal production product changes when a QA marker is rejected", () => {
       const head = git("rev-parse", "HEAD");
       const normal = check(baseline);
+
       const marked = check(baseline, {
         VERCEL_ENV: "production",
         VERCEL_GIT_COMMIT_SHA: head,
         CORE_QA_FORCE_BUILD_SHA: head,
       });
+
       expect(marked.status).toBe(normal.status);
       expect(marked.status).toBe(1);
       expect(marked.stdout).toBe(
-        "[vercel-ignore] QA Preview marker not matched\n" + normal.stdout,
+        `[vercel-ignore] QA Preview marker not matched\n${normal.stdout}`,
       );
     });
+
     it.each([undefined, "", "not-a-sha", "f".repeat(40)])(
       "builds without a usable previous deployment: %s",
       (previous) => {

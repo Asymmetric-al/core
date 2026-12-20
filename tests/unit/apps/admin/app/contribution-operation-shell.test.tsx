@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
@@ -13,10 +13,21 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  onTestFinished,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import {
   actionResult as wholeActionResult,
+  readActionBody,
   receiptOutcome,
 } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -28,56 +39,36 @@ import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 
-// WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
-// download itself is replaced, ownApiFetch stays real.
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiDownload: ownApiDownloadMock,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-/**
- * Compat shim for the AL-265 split: the shell imports
- * `isFailedProviderOutcomeStatus` from the shared operations package, whose
- * export lands with the server-side refund work. Until then, mirror the
- * spec'd failed provider-outcome statuses; once the real export exists this
- * mock passes it straight through.
- */
-vi.mock("@asym/api/admin/contribution-operations", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const fallbackIsFailedProviderOutcomeStatus = (status: string) =>
-    status === "failed" ||
-    status === "local_update_failed" ||
-    status === "canceled" ||
-    status === "requires_action";
-  return {
-    ...actual,
-    isFailedProviderOutcomeStatus:
-      typeof actual.isFailedProviderOutcomeStatus === "function"
-        ? actual.isFailedProviderOutcomeStatus
-        : fallbackIsFailedProviderOutcomeStatus,
-  };
-});
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
-
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
-function makeDetail(overrides: Partial<Record<string, unknown>> = {}) {
+type ActionResult = Partial<ReturnType<typeof wholeActionResult>>;
+
+function amountField(view: ReturnType<typeof render>) {
+  const input = view.getByLabelText("Amount (USD)");
+  assert.instanceOf(input, HTMLInputElement);
+
+  return input;
+}
+
+function submittedAction(call: [string, RequestInit?] | undefined) {
+  assert.isDefined(call);
+
+  const body = readActionBody(call[1]);
+  assert.isString(body.idempotencyKey);
+
+  return body;
+}
+
+function makeDetail(
+  overrides: {
+    id?: string;
+    revision?: string;
+    actionAvailability?: ReturnType<
+      typeof fullContributionDetail
+    >["actionAvailability"];
+    receiptDelivery?: ReturnType<typeof makeReceiptDelivery>;
+  } = {},
+) {
   return {
     ...fullContributionDetail(DONATION_ID),
     id: DONATION_ID,
@@ -160,10 +151,11 @@ function makeRefundableDetail(
   overrides: {
     /** Effective (adjusted) amount shown as "Current amount". */
     effectiveAmountCents?: number;
-    corrections?: Array<{ id: string; correctionType: string; status: string }>;
+    corrections?: { id: string; correctionType: string; status: string }[];
   } = {},
 ) {
   const detail = makeDetail();
+
   return {
     ...detail,
     id: donationId,
@@ -172,7 +164,7 @@ function makeRefundableDetail(
       donationId,
       amountCents: overrides.effectiveAmountCents ?? detail.shared.amountCents,
       refundState: "partial_refund",
-      refundedAmountCents: 5_000,
+      refundedAmountCents: 5000,
     },
     corrections: overrides.corrections ?? [],
     actionAvailability: [
@@ -187,7 +179,11 @@ function makeRefundableDetail(
   };
 }
 
-function makeReceiptDelivery(overrides: Partial<Record<string, unknown>> = {}) {
+type ReceiptDelivery = NonNullable<
+  ReturnType<typeof fullContributionDetail>["receiptDelivery"]
+>;
+
+function makeReceiptDelivery(): ReceiptDelivery {
   return {
     options: [
       {
@@ -202,7 +198,6 @@ function makeReceiptDelivery(overrides: Partial<Record<string, unknown>> = {}) {
     deferReasonRequired: true,
     requireDeliveryAction: false,
     donor: { email: null, doNotEmail: false },
-    ...overrides,
   };
 }
 
@@ -212,6 +207,7 @@ function makeReceiptDelivery(overrides: Partial<Record<string, unknown>> = {}) {
  */
 function makeReceiptDeliveryDetail(donationId: string) {
   const detail = makeDetail({ receiptDelivery: makeReceiptDelivery() });
+
   return {
     ...detail,
     id: donationId,
@@ -219,7 +215,7 @@ function makeReceiptDeliveryDetail(donationId: string) {
   };
 }
 
-function wholeActionAnswer(actionResult: Record<string, unknown>) {
+function wholeActionAnswer(actionResult: ActionResult | undefined) {
   return {
     result: { ...wholeActionResult(), ...actionResult },
     requestId: "req-shell",
@@ -227,22 +223,63 @@ function wholeActionAnswer(actionResult: Record<string, unknown>) {
 }
 
 function fetchMockForShell(
-  actionResult: Record<string, unknown>,
-  detail = makeDetail(),
+  actionResult: ActionResult,
+  detail:
+    | ReturnType<typeof makeDetail>
+    | ReturnType<typeof makeRefundableDetail> = makeDetail(),
 ) {
-  return vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
-    if (typeof url === "string" && url.includes("/actions")) {
+  return vi.fn(async (url: string, init?: RequestInit) => {
+    if (z.string().includes("/actions").safeParse(url).success) {
       return {
         ok: true,
         json: async () => wholeActionAnswer(actionResult),
         init,
       };
     }
+
     return {
       ok: true,
       json: async () => ({ contribution: detail, requestId: "req-shell" }),
     };
   });
+}
+
+function observeDialogSizes() {
+  const observers: { targets: Element[]; notify: () => void }[] = [];
+
+  vi.stubGlobal(
+    "ResizeObserver",
+    class implements ResizeObserver {
+      private readonly targets: Element[] = [];
+      constructor(onResize: ResizeObserverCallback) {
+        observers.push({
+          targets: this.targets,
+          notify: () => onResize([], this),
+        });
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+
+  return observers;
+}
+
+function captureAnimationFrames() {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) =>
+    frames.push(frame),
+  );
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+
+  return frames;
+}
+
+function rect(top: number, bottom: number) {
+  return new DOMRect(0, top, 300, bottom - top);
 }
 
 let fetchDescriptor: PropertyDescriptor | undefined;
@@ -252,6 +289,35 @@ function HubAmountProbe() {
   const amountCents = contributionsQuery.data?.[0]?.shared.amountCents;
 
   return <p>Hub amount: {amountCents ?? "loading"}</p>;
+}
+
+function watchFocusScroll(offset: number, selector: string) {
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+  function scroll(event: FocusEvent) {
+    const control = event.target;
+
+    if (
+      !(control instanceof HTMLElement) ||
+      !control.matches(selector) ||
+      focus.mock.contexts.at(-1) !== control
+    ) {
+      return;
+    }
+
+    const dialog = control.closest<HTMLElement>(
+      '[data-testid="contribution-operation-shell"]',
+    );
+
+    if (dialog && !focus.mock.lastCall?.[0]?.preventScroll) {
+      dialog.scrollTop = offset;
+    }
+  }
+
+  document.addEventListener("focus", scroll, true);
+  onTestFinished(() => document.removeEventListener("focus", scroll, true));
+
+  return focus;
 }
 
 describe("ContributionOperationShell", () => {
@@ -264,6 +330,7 @@ describe("ContributionOperationShell", () => {
     getQueryClient().clear();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
@@ -273,6 +340,7 @@ describe("ContributionOperationShell", () => {
 
   it("names a queued receipt with the shared label in the current-values summary", async () => {
     const detail = makeDetail();
+
     const fetchMock = fetchMockForShell(
       {},
       {
@@ -285,6 +353,7 @@ describe("ContributionOperationShell", () => {
         },
       },
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -294,8 +363,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="00000000-0000-4000-8000-0000000000b1"
           sourceSurface="donor_crm_record"
         />
@@ -306,9 +375,11 @@ describe("ContributionOperationShell", () => {
     expect(
       view.getByRole("group", { name: "Gift operation details" }),
     ).toBeTruthy();
+
     const receiptTerm = view
       .getAllByText("Receipt")
       .find((node) => node.tagName === "DT");
+
     // Same wording as the Hub and CRM: a pending receipt is "Queued".
     expect(receiptTerm?.nextElementSibling?.textContent).toBe("Queued");
   });
@@ -321,6 +392,7 @@ describe("ContributionOperationShell", () => {
       taskIds: [],
       canonicalContribution: {},
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -331,8 +403,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -341,9 +413,9 @@ describe("ContributionOperationShell", () => {
     );
 
     // Risky operation shows current effective values before submission.
-    expect(
-      await view.findByText("$250.00", {}, { timeout: 10_000 }),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("$250.00", {}, { timeout: 10_000 }),
+    ).resolves.toBeTruthy();
     expect(view.getByText("Clean Water Initiative")).toBeTruthy();
     expect(
       view.getByText(/high-risk corrections may require approval/i),
@@ -368,10 +440,12 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(submit);
 
     // The result panel stays inside the shell (no navigation away).
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(view.getByText(/operation completed/i)).toBeTruthy();
     expect(view.getByText(/audit event: audit-1/i)).toBeTruthy();
-    expect(onRowRefresh).toHaveBeenCalled();
+    expect(onRowRefresh).toHaveBeenCalledWith();
     // Without a host-provided handler the optional secondary action never
     // renders — the shell never redirects on its own (ADR-CD-033).
     expect(
@@ -381,9 +455,10 @@ describe("ContributionOperationShell", () => {
     expect(view.queryByText(/receipt:/i)).toBeNull();
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body).toMatchObject({
       actionType: "amount_correction",
       contributionId: DONATION_ID,
@@ -392,13 +467,27 @@ describe("ContributionOperationShell", () => {
       expectedRevision: "2026-05-01T00:00:00.000Z#0",
       payload: { amount: 20_000 },
     });
-    expect(typeof body.idempotencyKey).toBe("string");
-    expect(body.idempotencyKey.length).toBeGreaterThan(10);
+    expect(Object.keys(body)).toEqual([
+      "actionType",
+      "contributionId",
+      "stagedGiftId",
+      "sourceSurface",
+      "reason",
+      "confirmationToken",
+      "expectedRevision",
+      "idempotencyKey",
+      "payload",
+    ]);
+    expect(body).not.toHaveProperty("expectedStagedGiftUpdatedAt");
+    expect(body.idempotencyKey).toBeTypeOf("string");
+    expect(body.idempotencyKey).toMatch(/^.{11}/s);
+    expect(z.string().parse(body.idempotencyKey).length).toBeGreaterThan(10);
   });
 
   it("is a real form, so Enter in a field submits once and only when the submit is enabled", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000b3";
     const detail = makeReceiptDeliveryDetail(donationId);
+
     const fetchMock = fetchMockForShell(
       {
         auditEventId: "audit-1",
@@ -409,6 +498,7 @@ describe("ContributionOperationShell", () => {
       },
       detail,
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -418,8 +508,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -427,25 +517,35 @@ describe("ContributionOperationShell", () => {
     );
 
     await view.findByText("$250.00", {}, { timeout: 10_000 });
-    const amountInput = view.getByLabelText("Amount (USD)") as HTMLInputElement;
+    const amountInput = amountField(view);
     const form = amountInput.form;
     expect(form).not.toBeNull();
+    assert.isNotNull(form);
+
     const submit = view.getByRole("button", {
       name: "Correct gift amount",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(submit, HTMLButtonElement);
+
     // The submit is the form's one default button, so Enter in a field
     // presses it; every other button only does its own job.
     expect(submit.form).toBe(form);
     expect(submit.type).toBe("submit");
-    for (const button of form!.querySelectorAll("button")) {
-      if (button !== submit) expect(button.type).toBe("button");
+
+    const otherButtons = [...form.querySelectorAll("button")].filter(
+      (button) => button !== submit,
+    );
+
+    for (const button of otherButtons) {
+      expect(button.type).toBe("button");
     }
+
     const actionCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => String(url).includes("/actions"))
-        .length;
+      fetchMock.mock.calls.filter(([url]) => url.includes("/actions")).length;
 
     // An incomplete draft does not submit.
-    fireEvent.submit(form!);
+    fireEvent.submit(form);
     expect(actionCalls()).toBe(0);
 
     fireEvent.change(amountInput, { target: { value: "200" } });
@@ -453,9 +553,11 @@ describe("ContributionOperationShell", () => {
       target: { value: "Donor reported the wrong amount" },
     });
     fireEvent.click(view.getByRole("checkbox"));
-    fireEvent.submit(form!);
+    fireEvent.submit(form);
 
-    expect(await view.findByTestId("operation-result-panel")).toBeTruthy();
+    await expect(
+      view.findByTestId("operation-result-panel"),
+    ).resolves.toBeTruthy();
     expect(actionCalls()).toBe(1);
   });
 
@@ -467,6 +569,7 @@ describe("ContributionOperationShell", () => {
       taskIds: [],
       canonicalContribution: {},
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -474,27 +577,31 @@ describe("ContributionOperationShell", () => {
     const invalidationError = new Error("shared invalidation failed");
     const rowRefreshError = new Error("CRM refetch failed");
     let rejectInvalidation: (reason?: unknown) => void = () => undefined;
+
     const invalidation = new Promise<void>((_resolve, reject) => {
       rejectInvalidation = reject;
     });
+
     let rejectRowRefresh: (reason?: unknown) => void = () => undefined;
+
     const rowRefresh = new Promise<void>((_resolve, reject) => {
       rejectRowRefresh = reject;
     });
+
     const invalidateQueries = vi
       .spyOn(getQueryClient(), "invalidateQueries")
       .mockReturnValueOnce(invalidation);
+
     const onRowRefresh = vi.fn().mockReturnValue(rowRefresh);
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const view = render(
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
@@ -512,10 +619,13 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(
-      await view.findByText("Correction request submitted for approval."),
-    ).toBeTruthy();
-    expect(invalidateQueries).toHaveBeenCalled();
+    await expect(
+      view.findByText("Correction request submitted for approval."),
+    ).resolves.toBeTruthy();
+    expect(invalidateQueries).toHaveBeenCalledWith(
+      { queryKey: ["admin", "contributions"] },
+      { throwOnError: true },
+    );
     expect(onRowRefresh).toHaveBeenCalledOnce();
     expect(view.queryByText(/displayed gift data may be stale/i)).toBeNull();
 
@@ -537,7 +647,7 @@ describe("ContributionOperationShell", () => {
   });
 
   it("does not apply late refresh failures to a newer result", async () => {
-    const actionResults = [
+    const actionResults: ActionResult[] = [
       {
         auditEventId: "audit-late-refresh-a",
         adjustmentId: "adj-late-refresh-a",
@@ -553,24 +663,27 @@ describe("ContributionOperationShell", () => {
         canonicalContribution: {},
       },
     ];
+
     let actionIndex = 0;
     const detail = makeDetail();
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
-        if (url.includes("/actions")) {
-          const result = actionResults[actionIndex++]!;
-          return {
-            ok: true,
-            json: async () => wholeActionAnswer(result),
-            init,
-          };
-        }
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/actions")) {
+        const result = actionResults[actionIndex++];
+
         return {
           ok: true,
-          json: async () => ({ contribution: detail, requestId: "req-shell" }),
+          json: async () => wholeActionAnswer(result),
+          init,
         };
-      });
+      }
+
+      return {
+        ok: true,
+        json: async () => ({ contribution: detail, requestId: "req-shell" }),
+      };
+    });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -578,35 +691,41 @@ describe("ContributionOperationShell", () => {
     const invalidationError = new Error("late shared invalidation failure");
     const rowRefreshError = new Error("late CRM refetch failure");
     let rejectInvalidation: (reason?: unknown) => void = () => undefined;
+
     const invalidation = new Promise<void>((_resolve, reject) => {
       rejectInvalidation = reject;
     });
+
     let rejectRowRefresh: (reason?: unknown) => void = () => undefined;
+
     const rowRefresh = new Promise<void>((_resolve, reject) => {
       rejectRowRefresh = reject;
     });
+
     vi.spyOn(getQueryClient(), "invalidateQueries").mockReturnValueOnce(
       invalidation,
     );
+
     const onRowRefresh = vi
       .fn()
       .mockReturnValueOnce(rowRefresh)
       .mockResolvedValue(undefined);
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
+
+    const consoleError = vi.spyOn(console, "error").mockReturnValue(undefined);
+
     const shell = (open: boolean) => (
       <QueryProvider>
         <ContributionOperationShell
           open={open}
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
           onRowRefresh={onRowRefresh}
         />
       </QueryProvider>
     );
+
     const view = render(shell(true));
 
     await view.findByText("$250.00");
@@ -619,12 +738,12 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByText("Operation completed.")).toBeTruthy();
+    await expect(view.findByText("Operation completed.")).resolves.toBeTruthy();
     expect(onRowRefresh).toHaveBeenCalledOnce();
 
     view.rerender(shell(false));
     view.rerender(shell(true));
-    expect(await view.findByText("$250.00")).toBeTruthy();
+    await expect(view.findByText("$250.00")).resolves.toBeTruthy();
     expect(view.queryByText("Operation completed.")).toBeNull();
 
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
@@ -672,6 +791,7 @@ describe("ContributionOperationShell", () => {
       },
       makeDetail(),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -681,8 +801,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
         />
@@ -714,6 +834,7 @@ describe("ContributionOperationShell", () => {
         ],
       }),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -723,8 +844,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
         />
@@ -732,16 +853,20 @@ describe("ContributionOperationShell", () => {
     );
 
     const notes = await view.findAllByRole("note");
+
     const risk = notes.find((note) =>
       note.textContent?.includes("cannot be undone"),
     );
+
     expect(risk).toBeTruthy();
-    expect(risk!.className).toContain("border-destructive");
+    assert.isDefined(risk);
+    expect(risk.className).toContain("border-destructive");
   });
 
   it("labels amount fields with the loaded contribution currency", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000bb";
     const detail = makeDetail();
+
     const fetchMock = fetchMockForShell(
       {
         auditEventId: "audit-1",
@@ -759,6 +884,7 @@ describe("ContributionOperationShell", () => {
         },
       },
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -768,16 +894,71 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
       </QueryProvider>,
     );
 
-    expect(await view.findByLabelText("Amount (GBP)")).toBeTruthy();
+    await expect(view.findByLabelText("Amount (GBP)")).resolves.toBeTruthy();
     expect(view.queryByLabelText("Amount (USD)")).toBeNull();
+  });
+
+  it("pins the CRM confirmation to the version and parent the operator reviewed", async () => {
+    const parent = "00000000-0000-4000-8000-000000000121";
+
+    const detail: ReturnType<typeof makeDetail> = {
+      ...makeDetail(),
+      receiptAttempt: { id: parent, status: "sent" },
+      receiptState: {
+        state: "sent",
+        factsVersion: 2,
+        receiptNumber: 12,
+        attemptId: parent,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: null,
+      },
+    };
+
+    const requests = fetchMockForShell(
+      {
+        idempotentReplay: true,
+        receiptRequest: { state: "not_due", factsVersion: 3 },
+        providerOutcome: { provider: "resend", status: "recorded" },
+      },
+      detail,
+    );
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: requests,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    await view.findByText(/another copy of version 2/);
+    fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
+    await view.findByText(/already recorded.*not due/i);
+
+    const call = requests.mock.calls.find(([url]) => url.includes("/actions"));
+
+    expect(submittedAction(call)).toMatchObject({
+      sourceSurface: "donor_crm_record",
+      payload: { expectedFactsVersion: 2, resendOf: parent, copy: true },
+    });
   });
 
   it("keeps staged gift ids at the shared request root for staged gift actions", async () => {
@@ -788,6 +969,7 @@ describe("ContributionOperationShell", () => {
       taskIds: [],
       canonicalContribution: {},
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -797,8 +979,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -813,20 +995,60 @@ describe("ContributionOperationShell", () => {
       view.getByText("Sends the gift receipt to the donor again."),
     ).toBeTruthy();
     const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
-    await waitFor(() =>
-      expect((sendReceipt as HTMLButtonElement).disabled).toBe(false),
-    );
+    await waitFor(() => expect(sendReceipt).toHaveProperty("disabled", false));
     fireEvent.click(sendReceipt);
 
     await view.findByTestId("operation-result-panel");
     // The receipt outcome from the shared result renders as a result line.
     expect(view.getByText("Receipt: Emailed to the donor")).toBeTruthy();
+
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body.stagedGiftId).toBe("staged-1");
     expect(body.payload).toEqual({});
+  });
+
+  it("says a resend from the shell is queued, never sent, and never calls the queued answer one it cannot read", async () => {
+    const fetchMock = fetchMockForShell({
+      auditEventId: "00000000-0000-4000-8000-0000000000d1",
+      providerOutcome: {
+        provider: "resend",
+        status: "queued",
+        referenceId: "00000000-0000-4000-8000-0000000000d1",
+      },
+      taskIds: [],
+      canonicalContribution: {},
+    });
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    await view.findByText("$250.00", {}, { timeout: 10_000 });
+    const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
+    await waitFor(() => expect(sendReceipt).toHaveProperty("disabled", false));
+    fireEvent.click(sendReceipt);
+
+    const panel = await view.findByTestId("operation-result-panel");
+    expect(panel.textContent).toMatch(/queued/i);
+    expect(panel.textContent).not.toMatch(/can.t interpret/i);
+    expect(panel.textContent).not.toMatch(/\bsent\b/i);
   });
 
   it("AL-2681 #2857 item 23: shows the superseded receipt message when a newer correction replaced this one", async () => {
@@ -845,6 +1067,7 @@ describe("ContributionOperationShell", () => {
       taskIds: [],
       canonicalContribution: {},
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -854,8 +1077,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -864,9 +1087,7 @@ describe("ContributionOperationShell", () => {
 
     await view.findByText("$250.00", {}, { timeout: 10_000 });
     const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
-    await waitFor(() =>
-      expect((sendReceipt as HTMLButtonElement).disabled).toBe(false),
-    );
+    await waitFor(() => expect(sendReceipt).toHaveProperty("disabled", false));
     fireEvent.click(sendReceipt);
 
     await view.findByTestId("operation-result-panel");
@@ -888,6 +1109,7 @@ describe("ContributionOperationShell", () => {
       taskIds: [],
       canonicalContribution: {},
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -897,8 +1119,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -907,9 +1129,7 @@ describe("ContributionOperationShell", () => {
 
     await view.findByText("$250.00", {}, { timeout: 10_000 });
     const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
-    await waitFor(() =>
-      expect((sendReceipt as HTMLButtonElement).disabled).toBe(false),
-    );
+    await waitFor(() => expect(sendReceipt).toHaveProperty("disabled", false));
     fireEvent.click(sendReceipt);
 
     await view.findByTestId("operation-result-panel");
@@ -929,21 +1149,21 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         /no payment provider charge to refund against/i,
         {},
         { timeout: 10_000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       view.getByText(/offline gifts are corrected through adjustments/i),
     ).toBeTruthy();
@@ -953,6 +1173,7 @@ describe("ContributionOperationShell", () => {
   it("fails closed when server availability omits the requested action", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000cc";
     const detail = makeDetail();
+
     const fetchMock = fetchMockForShell(
       {},
       {
@@ -973,6 +1194,7 @@ describe("ContributionOperationShell", () => {
         ],
       },
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -982,36 +1204,46 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         /not available for the current gift/i,
         {},
         { timeout: 10_000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("button", { name: "Correct gift amount" }),
     ).toBeNull();
-    expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
-    ).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => url.includes("/actions"))).toBe(
+      false,
+    );
   });
 
   it("keeps the operation blocked when current gift detail fails to load", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000dd";
-    const onOpenFullDetail = vi.fn();
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      json: async () => ({ error: "Current gift detail could not be loaded." }),
-    });
+    const onOpenFullDetail = vi.fn<() => void>();
+
+    const fetchMock = vi
+      .fn<
+        (
+          url: string,
+        ) => Promise<{ ok: boolean; json: () => Promise<{ error: string }> }>
+      >()
+      .mockResolvedValue({
+        ok: false,
+        json: async () => ({
+          error: "Current gift detail could not be loaded.",
+        }),
+      });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1025,8 +1257,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="donor_crm_record"
           onOpenFullDetail={onOpenFullDetail}
@@ -1034,9 +1266,9 @@ describe("ContributionOperationShell", () => {
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(/current gift detail could not be loaded/i),
-    ).toBeTruthy();
+    await expect(
+      view.findByText(/current gift detail could not be loaded/i),
+    ).resolves.toBeTruthy();
     fireEvent.click(
       view.getByRole("button", { name: "View full contribution detail" }),
     );
@@ -1044,9 +1276,9 @@ describe("ContributionOperationShell", () => {
     expect(
       view.queryByRole("button", { name: /^(Re)?send receipt$/i }),
     ).toBeNull();
-    expect(
-      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
-    ).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => url.includes("/actions"))).toBe(
+      false,
+    );
   });
 
   it("keeps the operation blocked when the contribution id cannot load detail", () => {
@@ -1060,8 +1292,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId="invalid-contribution-id"
           sourceSurface="donor_crm_record"
         />
@@ -1077,13 +1309,14 @@ describe("ContributionOperationShell", () => {
   });
 
   it("preserves entered form state on failure and offers retry", async () => {
-    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
-      if (String(url).includes("/actions")) {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/actions")) {
         return {
           ok: false,
           json: async () => ({ error: "The operation failed upstream." }),
         };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -1092,6 +1325,7 @@ describe("ContributionOperationShell", () => {
         }),
       };
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1101,8 +1335,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
         />
@@ -1119,34 +1353,35 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByRole("alert")).toBeTruthy();
+    await expect(view.findByRole("alert")).resolves.toBeTruthy();
     expect(view.getByText(/failed upstream/i)).toBeTruthy();
 
     // Entered values survive the failure for safe recovery.
-    const amountInput = view.getByLabelText("Amount (USD)") as HTMLInputElement;
+    const amountInput = amountField(view);
     expect(amountInput.value).toBe("150");
     expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
 
     await waitFor(() => {
       expect(
-        fetchMock.mock.calls.filter(([url]) =>
-          String(url).includes("/actions"),
-        ),
+        fetchMock.mock.calls.filter(([url]) => url.includes("/actions")),
       ).toHaveLength(1);
     });
   });
 
   it("protects and reloads a draft after a background revision refresh", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ab";
+
     const initialDetail = makeDetail({
       id: donationId,
       revision: "2026-05-01T00:00:00.000Z#0",
     });
+
     initialDetail.shared = {
       ...initialDetail.shared,
       donationId,
       amountCents: 25_000,
     };
+
     const refreshedDetail = {
       ...initialDetail,
       revision: "2026-05-02T00:00:00.000Z#1",
@@ -1155,35 +1390,38 @@ describe("ContributionOperationShell", () => {
         amountCents: 30_000,
       },
     };
+
     let detailFetchCount = 0;
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
-        if (String(url).includes("/actions")) {
-          return {
-            ok: true,
-            init,
-            json: async () => ({
-              result: {
-                auditEventId: "audit-stale-recovery",
-                approvalStatus: "applied",
-                taskIds: [],
-                canonicalContribution: {},
-              },
-              requestId: "req-shell",
-            }),
-          };
-        }
-        detailFetchCount += 1;
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/actions")) {
         return {
           ok: true,
+          init,
           json: async () => ({
-            contribution:
-              detailFetchCount === 1 ? initialDetail : refreshedDetail,
+            result: {
+              auditEventId: "audit-stale-recovery",
+              approvalStatus: "applied",
+              taskIds: [],
+              canonicalContribution: {},
+            },
             requestId: "req-shell",
           }),
         };
-      });
+      }
+
+      detailFetchCount += 1;
+
+      return {
+        ok: true,
+        json: async () => ({
+          contribution:
+            detailFetchCount === 1 ? initialDetail : refreshedDetail,
+          requestId: "req-shell",
+        }),
+      };
+    });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1193,15 +1431,15 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
       </QueryProvider>,
     );
 
-    expect(await view.findByText("$250.00")).toBeTruthy();
+    await expect(view.findByText("$250.00")).resolves.toBeTruthy();
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
       target: { value: "150" },
     });
@@ -1216,19 +1454,17 @@ describe("ContributionOperationShell", () => {
         refreshedDetail,
       );
     });
-    expect(await view.findByText("$300.00")).toBeTruthy();
-    expect(
-      (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
-    ).toBe("150");
-    expect(
-      await view.findByText(/gift changed while you were editing/i),
-    ).toBeTruthy();
+    await expect(view.findByText("$300.00")).resolves.toBeTruthy();
+    expect(amountField(view).value).toBe("150");
+    await expect(
+      view.findByText(/gift changed while you were editing/i),
+    ).resolves.toBeTruthy();
     expect(
       view.getByRole("button", { name: "Reload latest gift" }),
     ).toBeTruthy();
     expect(view.getByRole("button", { name: "Discard draft" })).toBeTruthy();
     expect(
-      fetchMock.mock.calls.filter(([url]) => String(url).includes("/actions")),
+      fetchMock.mock.calls.filter(([url]) => url.includes("/actions")),
     ).toHaveLength(0);
 
     fireEvent.click(view.getByRole("button", { name: "Reload latest gift" }));
@@ -1238,17 +1474,9 @@ describe("ContributionOperationShell", () => {
       ).toBeNull();
     });
     expect(view.getByText("$300.00")).toBeTruthy();
-    expect(
-      (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
-    ).toBe("");
-    expect((view.getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
-      "",
-    );
-    expect(
-      (view.getByRole("checkbox") as HTMLButtonElement).getAttribute(
-        "data-checked",
-      ),
-    ).toBeNull();
+    expect(amountField(view).value).toBe("");
+    expect(view.getByLabelText("Reason")).toHaveProperty("value", "");
+    expect(view.getByRole("checkbox").getAttribute("data-checked")).toBeNull();
 
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
       target: { value: "200" },
@@ -1260,42 +1488,50 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
     await view.findByText("Operation completed.");
+
     const actionCalls = fetchMock.mock.calls.filter(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
+
     expect(actionCalls).toHaveLength(1);
-    const retryBody = JSON.parse(
-      (actionCalls[0]![1] as RequestInit).body as string,
-    );
+
+    const actionCall1 = actionCalls[0];
+    assert.isDefined(actionCall1);
+
+    const retryBody = submittedAction(actionCall1);
+
     expect(retryBody.expectedRevision).toBe("2026-05-02T00:00:00.000Z#1");
   });
 
   it("preserves a draft and offers recovery when the server rejects a stale save", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ac";
+
     const detail = makeDetail({
       id: donationId,
       revision: "2026-05-01T00:00:00.000Z#0",
     });
-    const onClose = vi.fn();
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
-        if (String(url).includes("/actions")) {
-          return {
-            ok: false,
-            status: 409,
-            init,
-            json: async () => ({
-              error:
-                "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the correction again.",
-            }),
-          };
-        }
+
+    const onClose = vi.fn<() => void>();
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/actions")) {
         return {
-          ok: true,
-          json: async () => ({ contribution: detail, requestId: "req-shell" }),
+          ok: false,
+          status: 409,
+          init,
+          json: async () => ({
+            error:
+              "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the correction again.",
+          }),
         };
-      });
+      }
+
+      return {
+        ok: true,
+        json: async () => ({ contribution: detail, requestId: "req-shell" }),
+      };
+    });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1306,7 +1542,7 @@ describe("ContributionOperationShell", () => {
         <ContributionOperationShell
           open
           onClose={onClose}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1323,28 +1559,30 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByText(/changed since you loaded/i)).toBeTruthy();
-    expect(
-      (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
-    ).toBe("150");
+    await expect(
+      view.findByText(/changed since you loaded/i),
+    ).resolves.toBeTruthy();
+    expect(amountField(view).value).toBe("150");
     expect(
       view.getByRole("button", { name: "Reload latest gift" }),
     ).toBeTruthy();
     // Enter in the amount field still submits a form whose only text field
     // it is; the stale draft must not be sent again.
-    const staleAmount = view.getByLabelText("Amount (USD)") as HTMLInputElement;
-    fireEvent.submit(staleAmount.form!);
+    const staleAmount = amountField(view);
+    assert.isNotNull(staleAmount.form);
+    fireEvent.submit(staleAmount.form);
     await act(async () => {});
     expect(
-      fetchMock.mock.calls.filter(([url]) => String(url).includes("/actions")),
+      fetchMock.mock.calls.filter(([url]) => url.includes("/actions")),
     ).toHaveLength(1);
     fireEvent.click(view.getByRole("button", { name: "Discard draft" }));
     expect(onClose).toHaveBeenCalledOnce();
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body.expectedRevision).toBe("2026-05-01T00:00:00.000Z#0");
   });
 
@@ -1353,45 +1591,47 @@ describe("ContributionOperationShell", () => {
     const detail = makeDetail({ id: donationId });
     detail.shared = { ...detail.shared, donationId };
     let hubFetchCount = 0;
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
-        // The hub list loads page by page (`?limit=100&after=…`).
-        if (
-          new URL(url, "http://localhost").pathname ===
-          "/api/admin/contributions"
-        ) {
-          hubFetchCount += 1;
-          const amountCents = hubFetchCount === 1 ? 25_000 : 20_000;
-          const row = makeMobileContribution({ id: donationId });
-          return {
-            ok: true,
-            json: async () =>
-              contributionsListPage([
-                { ...row, shared: { ...row.shared, amountCents } },
-              ]),
-          };
-        }
-        if (url.includes("/actions")) {
-          return {
-            ok: true,
-            init,
-            json: async () => ({
-              result: {
-                auditEventId: "audit-cross-surface",
-                approvalStatus: "applied",
-                taskIds: [],
-                canonicalContribution: {},
-              },
-              requestId: "req-shell",
-            }),
-          };
-        }
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      // The hub list loads page by page (`?limit=100&after=…`).
+      if (
+        new URL(url, "http://localhost").pathname === "/api/admin/contributions"
+      ) {
+        hubFetchCount += 1;
+        const amountCents = hubFetchCount === 1 ? 25_000 : 20_000;
+        const row = makeMobileContribution({ id: donationId });
+
         return {
           ok: true,
-          json: async () => ({ contribution: detail, requestId: "req-shell" }),
+          json: async () =>
+            contributionsListPage([
+              { ...row, shared: { ...row.shared, amountCents } },
+            ]),
         };
-      });
+      }
+
+      if (url.includes("/actions")) {
+        return {
+          ok: true,
+          init,
+          json: async () => ({
+            result: {
+              auditEventId: "audit-cross-surface",
+              approvalStatus: "applied",
+              taskIds: [],
+              canonicalContribution: {},
+            },
+            requestId: "req-shell",
+          }),
+        };
+      }
+
+      return {
+        ok: true,
+        json: async () => ({ contribution: detail, requestId: "req-shell" }),
+      };
+    });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1402,15 +1642,15 @@ describe("ContributionOperationShell", () => {
         <HubAmountProbe />
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
       </QueryProvider>,
     );
 
-    expect(await view.findByText("Hub amount: 25000")).toBeTruthy();
+    await expect(view.findByText("Hub amount: 25000")).resolves.toBeTruthy();
     await view.findByText("$250.00");
     fireEvent.change(view.getByLabelText("Amount (USD)"), {
       target: { value: "200" },
@@ -1421,13 +1661,14 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(view.getByRole("checkbox"));
     fireEvent.click(view.getByRole("button", { name: "Correct gift amount" }));
 
-    expect(await view.findByText("Operation completed.")).toBeTruthy();
-    expect(await view.findByText("Hub amount: 20000")).toBeTruthy();
+    await expect(view.findByText("Operation completed.")).resolves.toBeTruthy();
+    await expect(view.findByText("Hub amount: 20000")).resolves.toBeTruthy();
     expect(hubFetchCount).toBeGreaterThanOrEqual(2);
   });
 
   it("shows affected receipt fields and the posted-correction boundary with no delivery choice radios", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000dd";
+
     const fetchMock = fetchMockForShell(
       {
         auditEventId: "audit-1",
@@ -1437,6 +1678,7 @@ describe("ContributionOperationShell", () => {
       },
       makeReceiptDeliveryDetail(donationId),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1446,21 +1688,21 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
       </QueryProvider>,
     );
 
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
         {},
         { timeout: 10_000 },
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(view.queryAllByRole("radio")).toHaveLength(0);
     expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
@@ -1470,10 +1712,12 @@ describe("ContributionOperationShell", () => {
     async (receiptStatus) => {
       const donationId = "00000000-0000-4000-8000-0000000000de";
       const base = makeReceiptDeliveryDetail(donationId);
+
       const fetchMock = fetchMockForShell(
         {},
         { ...base, shared: { ...base.shared, receiptStatus } },
       );
+
       Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         value: fetchMock,
@@ -1483,27 +1727,28 @@ describe("ContributionOperationShell", () => {
         <QueryProvider>
           <ContributionOperationShell
             open
-            onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.amount_correction!}
+            onClose={vi.fn<() => void>()}
+            operation={OPERATION_DEFINITIONS.amount_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
         </QueryProvider>,
       );
 
-      expect(
-        await view.findByText(
+      await expect(
+        view.findByText(
           /this correction changes amount\. no corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections\./i,
           {},
           { timeout: 10_000 },
         ),
-      ).toBeTruthy();
+      ).resolves.toBeTruthy();
       expect(view.queryAllByRole("radio")).toHaveLength(0);
     },
   );
 
   it("submits receipt-affecting corrections without a legacy receiptDelivery payload", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ef";
+
     const fetchMock = fetchMockForShell(
       {
         auditEventId: "audit-9",
@@ -1514,6 +1759,7 @@ describe("ContributionOperationShell", () => {
       },
       makeReceiptDeliveryDetail(donationId),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1523,8 +1769,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1548,15 +1794,21 @@ describe("ContributionOperationShell", () => {
     await view.findByTestId("operation-result-panel");
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body.payload).toEqual({ amount: 15_000 });
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
   it("shows the posted-correction receipt boundary in the result panel with no legacy PDF download button", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ff";
+
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
     const fetchMock = fetchMockForShell(
       {
         auditEventId: "audit-3",
@@ -1575,6 +1827,7 @@ describe("ContributionOperationShell", () => {
       },
       makeReceiptDeliveryDetail(donationId),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1584,8 +1837,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1613,18 +1866,30 @@ describe("ContributionOperationShell", () => {
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),
     ).toBeNull();
-    expect(ownApiDownloadMock).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    const detailUrl = `/api/admin/contribution-operations/${donationId}`;
+    const actionUrl = "/api/admin/contribution-operations/actions";
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => url !== detailUrl && url !== actionUrl,
+      ),
+    ).toEqual([]);
+
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(
+      new Set([detailUrl, actionUrl]),
+    );
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
   function renderRefundShell(
     donationId: string,
-    actionResult: Record<string, unknown>,
+    actionResult: ActionResult,
     detail: ReturnType<typeof makeRefundableDetail> = makeRefundableDetail(
       donationId,
     ),
@@ -1639,8 +1904,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.refund!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.refund}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -1656,11 +1921,13 @@ describe("ContributionOperationShell", () => {
   ) {
     // Wait for detail to load (context rows render from detail truth).
     await view.findByText("Refunded so far");
+
     if (amountDollars !== undefined) {
       fireEvent.change(view.getByLabelText("Amount (USD)"), {
         target: { value: amountDollars },
       });
     }
+
     fireEvent.change(view.getByLabelText("Reason"), {
       target: { value: "Donor requested a refund" },
     });
@@ -1675,14 +1942,14 @@ describe("ContributionOperationShell", () => {
       {},
     );
 
-    expect(await view.findByText("Refunded so far")).toBeTruthy();
+    await expect(view.findByText("Refunded so far")).resolves.toBeTruthy();
     expect(view.getByText("Original charged amount")).toBeTruthy();
     expect(view.getByText("$50.00")).toBeTruthy();
     expect(view.getByText("Remaining refundable")).toBeTruthy();
     expect(view.getByText("$200.00")).toBeTruthy();
 
     // Full refund is the default; staff lower the amount for a partial.
-    const amountInput = view.getByLabelText("Amount (USD)") as HTMLInputElement;
+    const amountInput = amountField(view);
     await waitFor(() => {
       expect(amountInput.value).toBe("200.00");
     });
@@ -1734,16 +2001,19 @@ describe("ContributionOperationShell", () => {
   it("keeps the form in place, disabled, while the operation submits", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000b2";
     const detail = makeReceiptDeliveryDetail(donationId);
+
     // The action request never settles, so the shell stays submitting.
-    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    const fetchMock = vi.fn(async (url: string) => {
       if (url.includes("/actions")) {
-        return new Promise(() => {});
+        return await new Promise(() => {});
       }
+
       return {
         ok: true,
         json: async () => ({ contribution: detail, requestId: "req-shell" }),
       };
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1753,8 +2023,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.amount_correction!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.amount_correction}
           donationId={donationId}
           sourceSurface="donor_crm_record"
         />
@@ -1773,9 +2043,10 @@ describe("ContributionOperationShell", () => {
     fireEvent.click(submit);
 
     await waitFor(() => expect(submit.getAttribute("aria-busy")).toBe("true"));
+
     const actionCalls = () =>
-      fetchMock.mock.calls.filter(([url]) => String(url).includes("/actions"))
-        .length;
+      fetchMock.mock.calls.filter(([url]) => url.includes("/actions")).length;
+
     expect(actionCalls()).toBe(1);
 
     // The submit stays mounted and focused, says what it is doing, and
@@ -1819,18 +2090,20 @@ describe("ContributionOperationShell", () => {
     // in view while a phone scrolls the long refund form above it.
     const row = submit.closest('[data-slot="operation-form-actions"]');
     expect(row).toBeTruthy();
-    expect(row!.className.split(" ")).toEqual(
+    assert.isNotNull(row);
+    expect(row.className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "-bottom-6", "bg-background"]),
     );
-    expect(row!.textContent).toContain("Cancel");
+    expect(row.textContent).toContain("Cancel");
     // It is the last thing in the dialog's scrolling content.
-    expect(row!.nextElementSibling).toBeNull();
+    expect(row.nextElementSibling).toBeNull();
     // A field scrolled into view by keyboard focus must stop above the
     // pinned row, not under it (WCAG 2.4.11): every field before the row
     // keeps a bottom scroll margin of the row's height. The row itself is
     // left out, so focusing Cancel or the submit does not scroll.
-    const draft = row!.parentElement;
-    expect(draft!.className.split(" ")).toEqual(
+    const draft = row.parentElement;
+    assert.isNotNull(draft);
+    expect(draft.className.split(" ")).toEqual(
       expect.arrayContaining([
         "[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48",
         "sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28",
@@ -1843,85 +2116,58 @@ describe("ContributionOperationShell", () => {
     // under the pinned row after a rotation, a narrower window or a phone
     // keyboard shrinks the dialog; the browser's own focus scroll can also
     // stop it under the row.
-    const observers: Array<{
-      callback: ResizeObserverCallback;
-      targets: Element[];
-    }> = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        private entry: {
-          callback: ResizeObserverCallback;
-          targets: Element[];
-        };
-        constructor(callback: ResizeObserverCallback) {
-          this.entry = { callback, targets: [] };
-          observers.push(this.entry);
-        }
-        observe(target: Element) {
-          this.entry.targets.push(target);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      frames.push(callback);
-      return frames.length;
-    });
-    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const observers = observeDialogSizes();
+    const frames = captureAnimationFrames();
+
     try {
       const { view } = renderRefundShell(
         "00000000-0000-4000-8000-0000000000db",
         {},
       );
+
       await view.findByText("Refunded so far");
       const dialog = view.getByTestId("contribution-operation-shell");
+
       const observer = observers.find((entry) =>
         entry.targets.includes(dialog),
       );
-      expect(observer).toBeTruthy();
 
-      const rect = (top: number, bottom: number) =>
-        ({
-          top,
-          bottom,
-          left: 0,
-          right: 300,
-          width: 300,
-          height: bottom - top,
-        }) as DOMRect;
+      expect(observer).toBeTruthy();
+      assert.isDefined(observer);
+
       const row = dialog.querySelector<HTMLElement>(
         '[data-slot="operation-form-actions"]',
-      )!;
+      );
+
+      assert.isNotNull(row);
+
       dialog.getBoundingClientRect = () => rect(0, 800);
       row.getBoundingClientRect = () => rect(640, 800);
-      const popupScrollIntoView = vi.fn();
+      const popupScrollIntoView = vi.fn<() => void>();
       dialog.scrollIntoView = popupScrollIntoView;
       dialog.focus({ preventScroll: true });
-      observer!.callback([], {} as ResizeObserver);
+      observer.notify();
       expect(popupScrollIntoView).not.toHaveBeenCalled();
-      const amount = view.getByLabelText(/^Amount/) as HTMLInputElement;
-      const scrollIntoView = vi.fn();
+      const amount = view.getByLabelText(/^Amount/);
+      const scrollIntoView = vi.fn<() => void>();
       amount.scrollIntoView = scrollIntoView;
 
       // Clear of the row: nothing moves.
       amount.getBoundingClientRect = () => rect(300, 340);
       amount.focus();
       frames.splice(0).forEach((frame) => frame(0));
-      observer!.callback([], {} as ResizeObserver);
+      observer.notify();
       expect(scrollIntoView).not.toHaveBeenCalled();
 
       // Under the row after the dialog resized: it is revealed. The field's
       // bottom scroll margin (the row's height) stops it above the row.
       amount.getBoundingClientRect = () => rect(650, 690);
-      observer!.callback([], {} as ResizeObserver);
+      observer.notify();
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
 
       // Under the row after focus moved there: revealed once focus settles.
       scrollIntoView.mockClear();
-      const reason = view.getByLabelText("Reason") as HTMLTextAreaElement;
+      const reason = view.getByLabelText("Reason");
       reason.scrollIntoView = scrollIntoView;
       reason.getBoundingClientRect = () => rect(700, 760);
       reason.focus();
@@ -1947,15 +2193,19 @@ describe("ContributionOperationShell", () => {
       "00000000-0000-4000-8000-0000000000dc",
       {},
     );
+
     await view.findByText("Refunded so far");
     const dialog = view.getByTestId("contribution-operation-shell");
+
     const header = dialog.querySelector<HTMLElement>(
       '[data-slot="operation-dialog-header"]',
     );
+
     expect(header).toBeTruthy();
+    assert.isNotNull(header);
     // Revealing a focused field on a phone scrolls the form, never the
     // header, whose gift identity says whose money this is.
-    expect(header!.className.split(" ")).toEqual(
+    expect(header.className.split(" ")).toEqual(
       expect.arrayContaining([
         "sticky",
         "-top-6",
@@ -1971,10 +2221,12 @@ describe("ContributionOperationShell", () => {
     // One Close: the dialog's own would scroll away with the form.
     const closes = within(dialog).getAllByRole("button", { name: "Close" });
     expect(closes).toHaveLength(1);
-    for (const element of [title, identity, closes[0]!]) {
-      expect(header!.contains(element)).toBe(true);
+
+    for (const element of [title, identity, ...closes]) {
+      expect(header.contains(element)).toBe(true);
     }
-    expect(header!.contains(view.getByLabelText(/^Amount/))).toBe(false);
+
+    expect(header.contains(view.getByLabelText(/^Amount/))).toBe(false);
   });
 
   it.each([false, true])(
@@ -1983,13 +2235,16 @@ describe("ContributionOperationShell", () => {
       const donationId = cached
         ? "00000000-0000-4000-8000-0000000000d1"
         : "00000000-0000-4000-8000-0000000000d2";
+
       const detail = makeDetail({ id: donationId });
+
       if (cached) {
         getQueryClient().setQueryData(
           contributionDetailQueryKey(donationId),
           detail,
         );
       }
+
       Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         value: fetchMockForShell({}, detail),
@@ -1997,32 +2252,20 @@ describe("ContributionOperationShell", () => {
       // jsdom has no native focus scrolling. Model the browser's scroll
       // when Base UI focuses a child without preventScroll, which used to
       // leave the summary behind the pinned header before any staff input.
-      const nativeFocus = HTMLElement.prototype.focus;
-      const focus = vi
-        .spyOn(HTMLElement.prototype, "focus")
-        .mockImplementation(function (
-          this: HTMLElement,
-          options?: FocusOptions,
-        ) {
-          nativeFocus.call(this, options);
-          const dialog = this.closest<HTMLElement>(
-            '[data-testid="contribution-operation-shell"]',
-          );
-          if (dialog && !options?.preventScroll) {
-            dialog.scrollTop = 24;
-          }
-        });
+      const focus = watchFocusScroll(24, "*");
+
       const view = render(
         <QueryProvider>
           <ContributionOperationShell
             open
-            onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.resend_receipt!}
+            onClose={vi.fn<() => void>()}
+            operation={OPERATION_DEFINITIONS.resend_receipt}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
         </QueryProvider>,
       );
+
       await view.findByText("$250.00");
       const dialog = view.getByTestId("contribution-operation-shell");
       await waitFor(() => expect(document.activeElement).toBe(dialog));
@@ -2035,12 +2278,10 @@ describe("ContributionOperationShell", () => {
       ).toBe(true);
       expect(dialog.scrollTop).toBe(0);
       expect(
-        (
-          view.getByRole("button", {
-            name: "Resend receipt",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(false);
+        view.getByRole("button", {
+          name: "Resend receipt",
+        }),
+      ).toHaveProperty("disabled", false);
     },
   );
 
@@ -2049,67 +2290,42 @@ describe("ContributionOperationShell", () => {
       "00000000-0000-4000-8000-0000000000df",
       {},
     );
+
     await view.findByText("Refunded so far");
     const dialog = view.getByTestId("contribution-operation-shell");
-    await waitFor(() => expect(document.activeElement === dialog).toBe(true));
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
   });
 
   it("does not snap a staffer who scrolled away back to the focused field on resize", async () => {
-    const observers: Array<{
-      callback: ResizeObserverCallback;
-      targets: Element[];
-    }> = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        private entry: {
-          callback: ResizeObserverCallback;
-          targets: Element[];
-        };
-        constructor(callback: ResizeObserverCallback) {
-          this.entry = { callback, targets: [] };
-          observers.push(this.entry);
-        }
-        observe(target: Element) {
-          this.entry.targets.push(target);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      frames.push(callback);
-      return frames.length;
-    });
-    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const observers = observeDialogSizes();
+    const frames = captureAnimationFrames();
+
     try {
       const { view } = renderRefundShell(
         "00000000-0000-4000-8000-0000000000dd",
         {},
       );
+
       await view.findByText("Refunded so far");
       const dialog = view.getByTestId("contribution-operation-shell");
+
       const observer = observers.find((entry) =>
         entry.targets.includes(dialog),
       );
+
       expect(observer).toBeTruthy();
-      const rect = (top: number, bottom: number) =>
-        ({
-          top,
-          bottom,
-          left: 0,
-          right: 300,
-          width: 300,
-          height: bottom - top,
-        }) as DOMRect;
+      assert.isDefined(observer);
+
       const row = dialog.querySelector<HTMLElement>(
         '[data-slot="operation-form-actions"]',
-      )!;
+      );
+
+      assert.isNotNull(row);
+
       dialog.getBoundingClientRect = () => rect(0, 800);
       row.getBoundingClientRect = () => rect(640, 800);
-      const amount = view.getByLabelText(/^Amount/) as HTMLInputElement;
-      const scrollIntoView = vi.fn();
+      const amount = view.getByLabelText(/^Amount/);
+      const scrollIntoView = vi.fn<() => void>();
       amount.scrollIntoView = scrollIntoView;
       amount.getBoundingClientRect = () => rect(300, 340);
       amount.focus();
@@ -2119,11 +2335,11 @@ describe("ContributionOperationShell", () => {
       // and ends up below the row. A later resize must leave them there.
       fireEvent.wheel(dialog, { deltaY: -200 });
       amount.getBoundingClientRect = () => rect(900, 940);
-      observer!.callback([], {} as ResizeObserver);
+      observer.notify();
       expect(scrollIntoView).not.toHaveBeenCalled();
 
       // Moving focus again is a new request to see the field.
-      const reason = view.getByLabelText("Reason") as HTMLTextAreaElement;
+      const reason = view.getByLabelText("Reason");
       reason.scrollIntoView = scrollIntoView;
       reason.getBoundingClientRect = () => rect(700, 760);
       reason.focus();
@@ -2135,40 +2351,35 @@ describe("ContributionOperationShell", () => {
   });
 
   it("scrolls a focused field out from under the pinned header", async () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      frames.push(callback);
-      return frames.length;
-    });
-    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const frames = captureAnimationFrames();
+
     try {
       const { view } = renderRefundShell(
         "00000000-0000-4000-8000-0000000000de",
         {},
       );
+
       await view.findByText("Refunded so far");
       const dialog = view.getByTestId("contribution-operation-shell");
-      const rect = (top: number, bottom: number) =>
-        ({
-          top,
-          bottom,
-          left: 0,
-          right: 300,
-          width: 300,
-          height: bottom - top,
-        }) as DOMRect;
+
       const header = dialog.querySelector<HTMLElement>(
         '[data-slot="operation-dialog-header"]',
-      )!;
+      );
+
+      assert.isNotNull(header);
+
       const row = dialog.querySelector<HTMLElement>(
         '[data-slot="operation-form-actions"]',
-      )!;
+      );
+
+      assert.isNotNull(row);
+
       dialog.getBoundingClientRect = () => rect(0, 800);
       header.getBoundingClientRect = () => rect(0, 120);
       row.getBoundingClientRect = () => rect(640, 800);
       dialog.scrollTop = 400;
-      const amount = view.getByLabelText(/^Amount/) as HTMLInputElement;
-      const scrollIntoView = vi.fn();
+      const amount = view.getByLabelText(/^Amount/);
+      const scrollIntoView = vi.fn<() => void>();
       amount.scrollIntoView = scrollIntoView;
       // Half hidden under the header (it ends at 120).
       amount.getBoundingClientRect = () => rect(100, 140);
@@ -2189,11 +2400,14 @@ describe("ContributionOperationShell", () => {
       "00000000-0000-4000-8000-0000000000e1",
       {},
     );
+
     await submitRefund(view, "$150.10");
+
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body.payload).toMatchObject({ amount: 15_010 });
   });
 
@@ -2202,13 +2416,16 @@ describe("ContributionOperationShell", () => {
       "00000000-0000-4000-8000-0000000000e2",
       {},
     );
+
     await view.findByText("Refunded so far");
     const amountInput = view.getByLabelText("Amount (USD)");
+
     for (const text of ["60abc", "1,00", "0.005"]) {
       fireEvent.change(amountInput, { target: { value: text } });
       expect(view.getByText("Enter a valid amount.")).toBeTruthy();
       expect(amountInput.getAttribute("aria-invalid")).toBe("true");
     }
+
     // A whole amount within the refundable $200.00 is accepted.
     fireEvent.change(amountInput, { target: { value: "$100.00" } });
     expect(view.queryByText("Enter a valid amount.")).toBeNull();
@@ -2234,6 +2451,7 @@ describe("ContributionOperationShell", () => {
 
   it("keeps the original-basis refund figures when a correction raised the effective amount", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000e1";
+
     // Original $250.00 charge, $50.00 refunded, amount-corrected UP to an
     // effective $300.00. The provider can never refund more than it charged,
     // so the prefill, the cap, and the context rows must stay on the
@@ -2244,12 +2462,14 @@ describe("ContributionOperationShell", () => {
       makeRefundableDetail(donationId, { effectiveAmountCents: 30_000 }),
     );
 
-    expect(await view.findByText("Original charged amount")).toBeTruthy();
+    await expect(
+      view.findByText("Original charged amount"),
+    ).resolves.toBeTruthy();
     expect(view.getByText("$250.00")).toBeTruthy();
     expect(view.getByText("$300.00")).toBeTruthy();
     expect(view.getByText("$200.00")).toBeTruthy();
 
-    const amountInput = view.getByLabelText("Amount (USD)") as HTMLInputElement;
+    const amountInput = amountField(view);
     await waitFor(() => {
       expect(amountInput.value).toBe("200.00");
     });
@@ -2260,6 +2480,7 @@ describe("ContributionOperationShell", () => {
 
   it("allows the full original-basis refund when a correction lowered the effective amount", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000e2";
+
     // Original $250.00 charge, $50.00 refunded, amount-corrected DOWN to an
     // effective $100.00. The server permits refunding the remaining $200.00
     // of the original charge; the effective basis would wrongly cap staff
@@ -2270,12 +2491,14 @@ describe("ContributionOperationShell", () => {
       makeRefundableDetail(donationId, { effectiveAmountCents: 10_000 }),
     );
 
-    expect(await view.findByText("Original charged amount")).toBeTruthy();
+    await expect(
+      view.findByText("Original charged amount"),
+    ).resolves.toBeTruthy();
     expect(view.getByText("$250.00")).toBeTruthy();
     expect(view.getByText("$100.00")).toBeTruthy();
     expect(view.getByText("$200.00")).toBeTruthy();
 
-    const amountInput = view.getByLabelText("Amount (USD)") as HTMLInputElement;
+    const amountInput = amountField(view);
     await waitFor(() => {
       expect(amountInput.value).toBe("200.00");
     });
@@ -2285,6 +2508,7 @@ describe("ContributionOperationShell", () => {
 
   it("blocks a second refund while a pending refund correction awaits provider confirmation", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000e3";
+
     const { view } = renderRefundShell(
       donationId,
       {},
@@ -2314,6 +2538,7 @@ describe("ContributionOperationShell", () => {
 
   it("does not block refunds for applied or failed refund corrections", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000e4";
+
     const { view } = renderRefundShell(
       donationId,
       {},
@@ -2385,9 +2610,9 @@ describe("ContributionOperationShell", () => {
 
     await submitRefund(view);
 
-    expect(
-      await view.findByText(/Stripe answered “processing_hold”/),
-    ).toBeTruthy();
+    await expect(
+      view.findByText(/Stripe answered “processing_hold”/),
+    ).resolves.toBeTruthy();
     expect(view.queryByText(/operation completed/i)).toBeNull();
     expect(
       view.queryByText("The provider refund did not complete."),
@@ -2396,6 +2621,7 @@ describe("ContributionOperationShell", () => {
 
   it("submits partial refund amounts as integer cents through the shared contract", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000d3";
+
     const { fetchMock, view } = renderRefundShell(donationId, {
       auditEventId: "audit-refund-1",
       approvalStatus: "applied",
@@ -2411,9 +2637,10 @@ describe("ContributionOperationShell", () => {
     await submitRefund(view, "150.25");
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+      url.includes("/actions"),
     );
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+    const body = submittedAction(actionCall);
     expect(body).toMatchObject({
       actionType: "refund",
       contributionId: donationId,
@@ -2499,6 +2726,7 @@ describe("ContributionOperationShell", () => {
   it("frames failed provider outcomes generically for non-refund operations", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000d7";
     const detail = makeDetail();
+
     const fetchMock = fetchMockForShell(
       {
         auditEventId: "audit-provider-1",
@@ -2530,6 +2758,7 @@ describe("ContributionOperationShell", () => {
         ],
       },
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -2539,8 +2768,8 @@ describe("ContributionOperationShell", () => {
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
-          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          onClose={vi.fn<() => void>()}
+          operation={OPERATION_DEFINITIONS.resend_receipt}
           donationId={donationId}
           sourceSurface="contribution_hub"
         />
@@ -2549,9 +2778,7 @@ describe("ContributionOperationShell", () => {
 
     await view.findByText("$250.00");
     const resend = view.getByRole("button", { name: "Resend receipt" });
-    await waitFor(() =>
-      expect((resend as HTMLButtonElement).disabled).toBe(false),
-    );
+    await waitFor(() => expect(resend).toHaveProperty("disabled", false));
     fireEvent.click(resend);
 
     await view.findByTestId("operation-result-panel");
@@ -2589,6 +2816,7 @@ describe("ContributionOperationShell", () => {
           },
         ],
       });
+
       return {
         ...baseDetail,
         id: donationId,
@@ -2601,44 +2829,46 @@ describe("ContributionOperationShell", () => {
       detail: ReturnType<typeof fundCorrectionDetail>,
       fundsResponse: (url: URL) => { ok: boolean; body: unknown },
     ) {
-      return vi
-        .fn()
-        .mockImplementation(async (url: string, init?: RequestInit) => {
-          const href = String(url);
-          if (href.startsWith("/api/admin/funds")) {
-            const result = fundsResponse(new URL(href, "http://admin.test"));
-            return {
-              ok: result.ok,
-              status: result.ok ? 200 : 500,
-              json: async () => result.body,
-              text: async () => JSON.stringify(result.body),
-              headers: new Headers({ "content-type": "application/json" }),
-            };
-          }
-          if (href.includes("/actions")) {
-            return {
-              ok: true,
-              json: async () => ({
-                result: {
-                  auditEventId: "audit-fund",
-                  adjustmentId: "adj-fund",
-                  approvalStatus: "applied",
-                  taskIds: [],
-                  canonicalContribution: {},
-                },
-                requestId: "req-shell",
-              }),
-              init,
-            };
-          }
+      return vi.fn(async (url: string, init?: RequestInit) => {
+        const href = url;
+
+        if (href.startsWith("/api/admin/funds")) {
+          const result = fundsResponse(new URL(href, "http://admin.test"));
+
+          return {
+            ok: result.ok,
+            status: result.ok ? 200 : 500,
+            json: async () => result.body,
+            text: async () => JSON.stringify(result.body),
+            headers: new Headers({ "content-type": "application/json" }),
+          };
+        }
+
+        if (href.includes("/actions")) {
           return {
             ok: true,
             json: async () => ({
-              contribution: detail,
+              result: {
+                auditEventId: "audit-fund",
+                adjustmentId: "adj-fund",
+                approvalStatus: "applied",
+                taskIds: [],
+                canonicalContribution: {},
+              },
               requestId: "req-shell",
             }),
+            init,
           };
-        });
+        }
+
+        return {
+          ok: true,
+          json: async () => ({
+            contribution: detail,
+            requestId: "req-shell",
+          }),
+        };
+      });
     }
 
     function renderFundShell(donationId: string) {
@@ -2646,8 +2876,8 @@ describe("ContributionOperationShell", () => {
         <QueryProvider>
           <ContributionOperationShell
             open
-            onClose={vi.fn()}
-            operation={OPERATION_DEFINITIONS.fund_correction!}
+            onClose={vi.fn<() => void>()}
+            operation={OPERATION_DEFINITIONS.fund_correction}
             donationId={donationId}
             sourceSurface="donor_crm_record"
           />
@@ -2661,59 +2891,51 @@ describe("ContributionOperationShell", () => {
         const donationId = cached
           ? "00000000-0000-4000-8000-000000000fa1"
           : "00000000-0000-4000-8000-000000000fa2";
+
         const detail = {
           ...fundCorrectionDetail(donationId),
           receiptDelivery: makeReceiptDelivery(),
         };
+
         if (cached) {
           getQueryClient().setQueryData(
             contributionDetailQueryKey(donationId),
             detail,
           );
         }
+
         const baseFetch = fundFetchMock(detail, () => ({
           ok: true,
           body: {
             funds: [directoryFund("fund-2", "Martinez Family Support")],
           },
         }));
-        let releaseDetail!: () => void;
-        const detailReady = new Promise<void>((resolveDetail) => {
-          releaseDetail = resolveDetail;
-        });
+
+        const { promise: detailReady, resolve: releaseDetail } =
+          Promise.withResolvers<undefined>();
+
         const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-          if (url === "/api/admin/contribution-operations/" + donationId) {
+          if (url === `/api/admin/contribution-operations/${donationId}`) {
             await detailReady;
           }
-          return baseFetch(url, init);
+
+          return await baseFetch(url, init);
         });
+
         Object.defineProperty(globalThis, "fetch", {
           configurable: true,
           value: fetchMock,
         });
-        const nativeFocus = HTMLElement.prototype.focus;
-        const focus = vi
-          .spyOn(HTMLElement.prototype, "focus")
-          .mockImplementation(function (
-            this: HTMLElement,
-            options?: FocusOptions,
-          ) {
-            nativeFocus.call(this, options);
-            const dialog = this.closest<HTMLElement>(
-              '[data-testid="contribution-operation-shell"]',
-            );
-            if (dialog && this.matches("textarea") && !options?.preventScroll) {
-              dialog.scrollTop = 439;
-            }
-          });
+        const focus = watchFocusScroll(439, "textarea");
+
         const view = renderFundShell(donationId);
         const dialog = view.getByTestId("contribution-operation-shell");
+
         try {
-          if (!cached) {
-            await waitFor(() => expect(document.activeElement).toBe(dialog));
-            expect(view.queryByText("Current amount")).toBeNull();
-          }
-          releaseDetail();
+          await waitFor(() => expect(document.activeElement).toBe(dialog));
+          expect(view.queryByText("Current amount") !== null).toBe(cached);
+
+          releaseDetail(undefined);
           await view.findByText("Current amount");
           await view.findByRole("combobox", { name: "Destination fund" });
           await waitFor(() => expect(document.activeElement).toBe(dialog));
@@ -2729,7 +2951,7 @@ describe("ContributionOperationShell", () => {
             fetchMock.mock.calls.some(([url]) => url.includes("/actions")),
           ).toBe(false);
         } finally {
-          releaseDetail();
+          releaseDetail(undefined);
         }
       },
     );
@@ -2737,6 +2959,7 @@ describe("ContributionOperationShell", () => {
     it("chooses the destination fund by name from the gift's own funds and submits its id", async () => {
       const donationId = "00000000-0000-4000-8000-0000000000f1";
       const detail = fundCorrectionDetail(donationId);
+
       const fetchMock = fundFetchMock(detail, () => ({
         ok: true,
         body: {
@@ -2751,6 +2974,7 @@ describe("ContributionOperationShell", () => {
           ],
         },
       }));
+
       Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         value: fetchMock,
@@ -2763,20 +2987,26 @@ describe("ContributionOperationShell", () => {
         { name: "Destination fund" },
         { timeout: 10_000 },
       );
+
       await waitFor(() =>
         expect(picker.textContent).toContain("Choose a fund"),
       );
+
       // The directory is asked for this gift's organization only.
       const fundsCall = fetchMock.mock.calls.find(([url]) =>
-        String(url).startsWith("/api/admin/funds"),
+        url.startsWith("/api/admin/funds"),
       );
-      const fundsUrl = new URL(String(fundsCall![0]), "http://admin.test");
+
+      assert.isDefined(fundsCall);
+      const fundsUrl = new URL(fundsCall[0], "http://admin.test");
       expect(fundsUrl.searchParams.get("tenantId")).toBe(TENANT_ID);
 
       fireEvent.click(picker);
+
       const search = await view.findByRole("combobox", {
         name: "Search funds",
       });
+
       // The gift's current fund and other organizations' funds are never
       // offered.
       expect(
@@ -2802,10 +3032,12 @@ describe("ContributionOperationShell", () => {
       );
 
       await view.findByTestId("operation-result-panel");
+
       const actionCall = fetchMock.mock.calls.find(([url]) =>
-        String(url).includes("/actions"),
+        url.includes("/actions"),
       );
-      const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+
+      const body = submittedAction(actionCall);
       expect(body.actionType).toBe("fund_correction");
       expect(body.payload).toEqual({ fundId: "fund-2" });
     });
@@ -2813,45 +3045,55 @@ describe("ContributionOperationShell", () => {
     it("pages through the whole directory so funds past the first page can be chosen", async () => {
       const donationId = "00000000-0000-4000-8000-0000000000f2";
       const detail = fundCorrectionDetail(donationId);
+
       const fetchMock = fundFetchMock(detail, (url) => {
         const offset = Number(url.searchParams.get("offset") ?? "0");
         const limit = Number(url.searchParams.get("limit"));
+
         const funds =
           offset === 0
             ? Array.from({ length: limit }, (_, index) =>
                 directoryFund(`fund-page-${index}`, `Aardvark fund ${index}`),
               )
             : [directoryFund("fund-late", "Zebra Relief")];
+
         return { ok: true, body: { funds } };
       });
+
       Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         value: fetchMock,
       });
 
       const view = renderFundShell(donationId);
+
       const picker = await view.findByRole(
         "combobox",
         { name: "Destination fund" },
         { timeout: 10_000 },
       );
+
       await waitFor(() =>
         expect(picker.textContent).toContain("Choose a fund"),
       );
       fireEvent.click(picker);
+
       const search = await view.findByRole("combobox", {
         name: "Search funds",
       });
+
       fireEvent.change(search, { target: { value: "Zebra" } });
-      expect(
-        await view.findByRole("option", { name: "Zebra Relief" }),
-      ).toBeTruthy();
+      await expect(
+        view.findByRole("option", { name: "Zebra Relief" }),
+      ).resolves.toBeTruthy();
+
       const offsets = fetchMock.mock.calls
-        .map(([url]) => String(url))
+        .map(([url]) => url)
         .filter((url) => url.startsWith("/api/admin/funds"))
         .map((url) =>
           new URL(url, "http://admin.test").searchParams.get("offset"),
         );
+
       expect(offsets).toEqual(["0", "200"]);
     });
 
@@ -2859,6 +3101,7 @@ describe("ContributionOperationShell", () => {
       const donationId = "00000000-0000-4000-8000-0000000000f3";
       const detail = fundCorrectionDetail(donationId);
       let fail = true;
+
       const fetchMock = fundFetchMock(detail, () =>
         fail
           ? { ok: false, body: { error: "private database details" } }
@@ -2869,15 +3112,16 @@ describe("ContributionOperationShell", () => {
               },
             },
       );
+
       Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         value: fetchMock,
       });
 
       const view = renderFundShell(donationId);
-      expect(
-        await view.findByText("Couldn’t load funds.", {}, { timeout: 10_000 }),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("Couldn’t load funds.", {}, { timeout: 10_000 }),
+      ).resolves.toBeTruthy();
       expect(view.queryByText(/private database details/)).toBeNull();
       const picker = view.getByRole("combobox", { name: "Destination fund" });
       expect(picker.hasAttribute("data-disabled")).toBe(true);
@@ -2920,16 +3164,14 @@ describe("ContributionOperationShell", () => {
         });
 
         const view = renderFundShell(donationId);
-        expect(
-          await view.findByText(
-            "Couldn’t load funds.",
-            {},
-            { timeout: 10_000 },
-          ),
-        ).toBeTruthy();
+        await expect(
+          view.findByText("Couldn’t load funds.", {}, { timeout: 10_000 }),
+        ).resolves.toBeTruthy();
+
         const picker = view.getByRole("combobox", {
           name: "Destination fund",
         });
+
         expect(picker.hasAttribute("data-disabled")).toBe(true);
         expect(view.queryByRole("option")).toBeNull();
       },

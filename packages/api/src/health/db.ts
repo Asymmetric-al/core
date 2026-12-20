@@ -1,12 +1,10 @@
 import { hasServiceBearer } from "@asym/auth/bearer";
 import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
-import {
-  createMigrationHealthHandler,
-  type MigrationHealthDeps,
-  type RpcClientResult,
-} from "./migrations";
+import { createMigrationHealthHandler } from "./migrations";
+import type { MigrationHealthDeps } from "./migrations";
 
 /**
  * The health probes' one service-key client: the database probe below and
@@ -27,7 +25,7 @@ export function createMigrationHealthRoute(
 ) {
   return createMigrationHealthHandler(surface, {
     ...overrides,
-    getClient: () => healthAdminClient() as RpcClientResult,
+    getClient: () => healthAdminClient(),
   });
 }
 
@@ -56,10 +54,13 @@ function sanitizeErrorMessage(
   }
 
   return message
-    .replace(/\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi, "[redacted-connection]")
-    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
-    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
-    .replace(
+    .replaceAll(
+      /\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi,
+      "[redacted-connection]",
+    )
+    .replaceAll(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replaceAll(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
+    .replaceAll(
       /\b(?:sk_live_|rk_live_|ghp_|github_pat_)[A-Za-z0-9_]+/gi,
       "[redacted-token]",
     );
@@ -69,15 +70,18 @@ function jsonNoStore(body: HealthStatus | null, status: number) {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
 }
 
-export async function GET(request: NextRequest) {
+export async function databaseHealth(
+  request: NextRequest,
+  getClient: typeof healthAdminClient,
+) {
   const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    if (!hasServiceBearer(request, cronSecret)) {
-      return jsonNoStore(null, 401);
-    }
+
+  if (cronSecret && !hasServiceBearer(request, cronSecret)) {
+    return jsonNoStore(null, 401);
   }
 
-  const { client, error } = healthAdminClient();
+  const { client, error } = getClient();
+
   if (!client) {
     const payload: HealthStatus = {
       status: "unhealthy",
@@ -97,10 +101,12 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAtMs = Date.now();
+
   const { error: queryError } = await client
     .from("tenants")
     .select("id")
     .limit(1);
+
   const latencyMs = Date.now() - startedAtMs;
 
   if (queryError) {
@@ -134,4 +140,8 @@ export async function GET(request: NextRequest) {
   };
 
   return jsonNoStore(payload, 200);
+}
+
+export async function GET(request: NextRequest) {
+  return await databaseHealth(request, healthAdminClient);
 }

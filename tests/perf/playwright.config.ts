@@ -1,12 +1,14 @@
-import path from "node:path";
-
 import { defineConfig } from "@playwright/test";
 
+import { repositoryRoot } from "../../playwright.root-dir.cjs";
 import release from "../../playwright.public-release.config";
 
 const server = release.webServer;
-if (!server || Array.isArray(server))
+
+if (!server || Array.isArray(server)) {
   throw new Error("Expected one public release donor server.");
+}
+
 export default defineConfig({
   ...release,
   testDir: ".",
@@ -15,7 +17,7 @@ export default defineConfig({
   timeout: 180_000,
   webServer: {
     ...server,
-    cwd: path.resolve(__dirname, "../.."),
+    cwd: repositoryRoot,
     reuseExistingServer: false,
   },
 });

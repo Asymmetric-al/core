@@ -17,9 +17,39 @@ import {
 //   (code, detail and recovery clipped), and a REPAIR with reviewOnly from
 //   source "readiness" sends the next round to the review route (I1/I2).
 
-type Doc = {
+type Repair = {
+  acceptance: string[];
+  implementation: string[];
+  reviewOnly?: boolean;
+  source: string;
+};
+
+type WorkItemValue = {
+  assignment: { id: string };
+  status: string;
+  route: string | null;
+  round: number;
+  head: string | null;
+  brief: { repair?: Repair } | null;
+  blocker: { code: string; detail?: string; recovery?: string } | null;
+  repeats: Record<string, number>;
+  history: { outcome?: string }[];
+};
+
+type ReservationsValue = { v: number; areas: Record<string, number> };
+
+type FactoryValue = {
+  v: number;
+  intake: string;
+  mode: string;
+  mergeHold: boolean;
+};
+
+type StoredValue = WorkItemValue | ReservationsValue | FactoryValue | null;
+
+type Doc<Value extends StoredValue = WorkItemValue> = {
   revision: number;
-  value: any;
+  value: Value;
   lease: { runId: string; live: boolean } | null;
 };
 
@@ -30,11 +60,19 @@ const POLICY = "c".repeat(64);
 const HEAD = "1".repeat(40);
 const CANDIDATE = "2".repeat(40);
 
-function store(seed: Record<string, Doc>) {
+function store(seed: Record<string, Doc<StoredValue>>) {
   const docs = new Map(Object.entries(structuredClone(seed)));
+
+  function read(name: "core/reservations"): Doc<ReservationsValue> | undefined;
+  function read(name: string): Doc | undefined;
+  function read(name: string) {
+    return docs.get(name);
+  }
+
   const archon = {
     get: vi.fn(async (name: string) => {
       const doc = docs.get(name);
+
       return doc
         ? { name, ...structuredClone(doc) }
         : { name, revision: 0, value: null, lease: null };
@@ -42,26 +80,32 @@ function store(seed: Record<string, Doc>) {
     put: vi.fn(
       async (
         name: string,
-        value: unknown,
+        value: StoredValue,
         options: { ifRevision: number; lease?: string },
       ) => {
         const doc = docs.get(name) ?? { revision: 0, value: null, lease: null };
-        if (doc.revision !== options.ifRevision)
+
+        if (doc.revision !== options.ifRevision) {
           throw new StateConflict("conflict", null);
+        }
+
         const lease =
           options.lease === "release" && doc.lease
             ? { ...doc.lease, live: false }
             : doc.lease;
+
         docs.set(name, {
           revision: doc.revision + 1,
           value: structuredClone(value),
           lease,
         });
+
         return { name, revision: doc.revision + 1, value };
       },
     ),
   };
-  return { archon, doc: (name: string) => docs.get(name) };
+
+  return { archon, doc: read };
 }
 
 // #12 waiting on `route` with head HEAD, claimed by run-5 at revision 11. A
@@ -79,6 +123,7 @@ function activeItem(route: string, head = HEAD): Doc {
     by: "selector:run-0",
     now: T0,
   });
+
   const waiting = {
     ...assignment,
     status: "waiting",
@@ -87,13 +132,14 @@ function activeItem(route: string, head = HEAD): Doc {
     head: HEAD,
     base: "0".repeat(40),
   };
-  const plan = planClaim(
+
+  const plan: { value: WorkItemValue } = planClaim(
     {
       name: "core/issues/12",
       revision: 10,
       value: waiting,
       lease: null,
-    } as any,
+    },
     {
       runId: "run-5",
       assignmentId: ASSIGNMENT,
@@ -101,6 +147,7 @@ function activeItem(route: string, head = HEAD): Doc {
       now: T1,
     },
   );
+
   return {
     revision: 11,
     value: { ...plan.value, head },
@@ -116,7 +163,11 @@ const claimed = {
 
 async function settle(
   item: Doc,
-  ledger: Record<string, unknown>,
+  ledger: typeof claimed & {
+    freeze?: unknown;
+    readiness?: unknown;
+    "after-define"?: unknown;
+  },
   nodes: unknown[] = [],
 ) {
   const state = store({
@@ -132,14 +183,16 @@ async function settle(
     },
     "core/issues/12": item,
   });
+
   const fire = vi.fn(
-    async ({ value, revision }: { value: any; revision: number }) => ({
+    async ({ value, revision }: Pick<Doc, "value" | "revision">) => ({
       ok: true,
       outcome: "accepted",
       deliveryId: `${value.assignment.id}:r${value.round + 1}:v${revision}`,
     }),
   );
-  const result = await settleRound({
+
+  const result: { outcome: string } = await settleRound({
     archon: state.archon,
     issue: 12,
     runId: "run-5",
@@ -150,7 +203,13 @@ async function settle(
     limits: { maxRounds: 8, maxFeedbackRounds: 12, noProgressRepeats: 2 },
     fire,
   });
+
   const value = state.doc("core/issues/12")?.value;
+
+  if (value === undefined) {
+    throw new Error("The settled work item is missing");
+  }
+
   return {
     result,
     value,
@@ -202,25 +261,25 @@ describe("freeze hand-offs (boundary #6)", () => {
       },
       [failed(node, `${node} crashed`)],
     );
+
     expect({
       outcome: settled.result.outcome,
       status: settled.value.status,
       route: settled.value.route,
       head: settled.value.head,
-      last: settled.value.history.at(-1),
       fired: settled.fired,
     }).toEqual({
       outcome: "continue",
       status: "waiting",
       route: "review",
       head: CANDIDATE,
-      last: expect.objectContaining({
-        route: "repair",
-        outcome: "continue",
-        next: "review",
-        summary: `Node ${node} failed: ${node} crashed`,
-      }),
       fired: [{ route: "review", revision: 12 }],
+    });
+    expect(settled.value.history.at(-1)).toMatchObject({
+      route: "repair",
+      outcome: "continue",
+      next: "review",
+      summary: `Node ${node} failed: ${node} crashed`,
     });
   });
 
@@ -257,6 +316,7 @@ describe("freeze hand-offs (boundary #6)", () => {
         ...claimed,
         [stage]: entry,
       });
+
       expect({
         route: settled.value.route,
         repair: settled.value.brief?.repair,
@@ -287,6 +347,7 @@ describe("freeze hand-offs (boundary #6)", () => {
           blocked: { code, detail: "d".repeat(1500) },
         },
       });
+
       expect({
         outcome: settled.result.outcome,
         status: settled.value.status,
@@ -334,6 +395,7 @@ describe("readiness hand-offs (readiness #3)", () => {
           },
         },
       });
+
       expect({
         status: settled.value.status,
         blocker: settled.value.blocker,
@@ -359,6 +421,7 @@ describe("readiness hand-offs (readiness #3)", () => {
       reviewOnly: true,
       source: "readiness",
     };
+
     const settled = await settle(activeItem("feedback"), {
       ...claimed,
       readiness: {
@@ -368,6 +431,7 @@ describe("readiness hand-offs (readiness #3)", () => {
         fingerprint: "integrate-review",
       },
     });
+
     expect({
       outcome: settled.result.outcome,
       status: settled.value.status,

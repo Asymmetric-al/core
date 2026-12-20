@@ -6,8 +6,8 @@ import {
   freezeRendererQualificationCharter,
   loadCandidateWorkPacket,
   validateRendererQualificationCharterInput,
-  type RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 const CANDIDATE_SAFE_HELD_BACK_BOUNDS =
   "Shared input schema and frozen charter-wide admission, page/content, and resource bounds; exact fixture identity and variation withheld until candidate outputs and sources are sealed.";
@@ -23,6 +23,7 @@ describe("renderer qualification held-back integrity contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const packet = loadCandidateWorkPacket(
       charter,
       "P18-R-T",
@@ -32,6 +33,7 @@ describe("renderer qualification held-back integrity contract", () => {
     const candidateVisibleBounds = new Set(
       packet.held_back_case_schemas.map((item) => item.bounds),
     );
+
     expect(candidateVisibleBounds).toEqual(
       new Set([CANDIDATE_SAFE_HELD_BACK_BOUNDS]),
     );
@@ -41,6 +43,7 @@ describe("renderer qualification held-back integrity contract", () => {
     ).toBe("French locale; leap-day dates; long registration strings");
 
     const serializedPacket = JSON.stringify(packet);
+
     for (const hiddenVariation of [
       "French locale",
       "leap-day",
@@ -78,15 +81,21 @@ describe("renderer qualification held-back integrity contract", () => {
     ],
   ])("rejects a %s held-back access actor", (_label, actor, expectedCode) => {
     const input = structuredClone(buildFixtureContestInput());
-    input.held_back_seal = {
-      ...input.held_back_seal,
-      access_log: input.held_back_seal.access_log.map((entry, index) =>
-        index === 0 ? { ...entry, actor } : entry,
-      ) as RendererQualificationCharterInput["held_back_seal"]["access_log"],
+
+    const contest = {
+      ...input,
+      held_back_seal: {
+        ...input.held_back_seal,
+        access_log: input.held_back_seal.access_log.map((entry, index) =>
+          index === 0 ? { ...entry, actor } : entry,
+        ),
+      },
     };
 
-    expect(issueCodes(input)).toContain(expectedCode);
-    expect(() => freezeRendererQualificationCharter(input)).toThrow(
+    // @ts-expect-error An access entry without an actor must produce a validation issue.
+    expect(issueCodes(contest)).toContain(expectedCode);
+    // @ts-expect-error Freezing must reject a missing actor as well as malformed actor strings.
+    expect(() => freezeRendererQualificationCharter(contest)).toThrow(
       RendererCharterValidationError,
     );
   });

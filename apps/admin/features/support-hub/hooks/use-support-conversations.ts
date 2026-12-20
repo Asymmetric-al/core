@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { selectConversations } from "../lib/selectors";
 
@@ -20,7 +21,7 @@ interface UseSupportConversationsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
 }
 
 /**
@@ -46,7 +47,11 @@ export function useSupportConversations(
 
   const data = React.useMemo<SupportConversation[]>(() => {
     const rows = query.data ?? [];
-    if (!options.filter) return rows;
+
+    if (!options.filter) {
+      return rows;
+    }
+
     return selectConversations(rows, options.filter);
   }, [options.filter, query.data]);
 

@@ -51,7 +51,7 @@ export const LOOPBACK_HOSTS = new Set(LOOPBACK_DATABASE_HOSTS);
 
 /** One libpq keyword value, quoted as a connection string wants it. */
 const conninfoValue = (value) =>
-  `'${String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  `'${String(value).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 /**
  * psql's connection argument and an environment that carries the password in
@@ -74,27 +74,37 @@ const conninfoValue = (value) =>
  * start psql through runPsqlQuery or spawnPsql, which run
  * requirePsqlHonoursRequireAuth first for a hosted address.
  *
- * @param {string} databaseUrl
- * @param {Readonly<Record<string, string | undefined>>} [baseEnv]
- * @returns {{ connection: string; env: NodeJS.ProcessEnv }}
+ * @param {string} databaseUrl The Postgres address to connect to.
+ * @param {Readonly<Record<string, string | undefined>>} [baseEnv] The environment psql would inherit.
+ * @returns {{ connection: string; env: NodeJS.ProcessEnv }} The connection argument and the environment to start psql with.
  */
 export function psqlConnection(databaseUrl, baseEnv = process.env) {
   let url;
+
   try {
     url = new URL(databaseUrl);
   } catch {
     throw new Error("the database URL is not a valid Postgres URL");
   }
-  if (!["postgres:", "postgresql:"].includes(url.protocol))
+
+  if (!["postgres:", "postgresql:"].includes(url.protocol)) {
     throw new Error("the database URL must use postgres:// or postgresql://");
+  }
+
   const mismatch = libpqUrlMismatch(databaseUrl);
-  if (mismatch !== null)
+
+  if (mismatch !== null) {
     throw new Error(
       `the database URL is refused because libpq would read it differently: ${mismatch}`,
     );
+  }
+
   const problem = databaseUrlProblem(databaseUrl, { forPsql: true });
-  if (problem !== null)
+
+  if (problem !== null) {
     throw new Error(`the database URL is refused for psql: ${problem}`);
+  }
+
   // Reviews M3 and N5: of the shared list, PGPASSWORD alone. No caller needs
   // the CA from the environment: the release job's addresses name their CA
   // file as sslrootcert (release-database.mjs, withDatabaseCaFile), and the
@@ -108,15 +118,24 @@ export function psqlConnection(databaseUrl, baseEnv = process.env) {
       ([key]) => !/^PG/i.test(key) || key === "PGPASSWORD",
     ),
   );
+
   const query = libpqQueryEntries(databaseUrl);
   const settings = query.filter(([key]) => key !== "password");
   const queryPassword = query.find(([key]) => key === "password");
-  if (url.password) env.PGPASSWORD = decodeURIComponent(url.password);
-  if (queryPassword) env.PGPASSWORD = queryPassword[1];
+
+  if (url.password) {
+    env.PGPASSWORD = decodeURIComponent(url.password);
+  }
+
+  if (queryPassword) {
+    env.PGPASSWORD = queryPassword[1];
+  }
+
   if (!isLoopbackDatabaseUrl(url)) {
     assertHostedDatabaseTls(url);
     Object.assign(env, HOSTED_LIBPQ_ENV);
   }
+
   const keywords = [
     ["host", url.hostname.replace(/^\[(.*)\]$/, "$1")],
     ["port", url.port],
@@ -124,6 +143,7 @@ export function psqlConnection(databaseUrl, baseEnv = process.env) {
     ["user", decodeURIComponent(url.username)],
     ...settings,
   ].filter(([, value]) => value !== "");
+
   return {
     connection: keywords
       .map(([key, value]) => `${key}=${conninfoValue(value)}`)
@@ -134,6 +154,8 @@ export function psqlConnection(databaseUrl, baseEnv = process.env) {
 
 /** Reviews M3 and N6: the oldest psql whose libpq honours PGREQUIREAUTH. */
 export const MIN_PSQL_MAJOR = 16;
+
+const PSQL_VERSION_TIMEOUT_MS = 10_000;
 
 /**
  * Throws unless `psqlBin --version` reports 16 or later (reviews M3 and N6).
@@ -150,28 +172,43 @@ export function requirePsqlHonoursRequireAuth({
   run = spawnSync,
   env = keptAmbientLibpqEnv(process.env, []),
   cwd,
+  timeoutMs = 0,
 } = {}) {
+  const timeout =
+    timeoutMs > 0 && timeoutMs < PSQL_VERSION_TIMEOUT_MS
+      ? timeoutMs
+      : PSQL_VERSION_TIMEOUT_MS;
+
   const result = run(psqlBin, ["--version"], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     env,
+    timeout,
+    killSignal: "SIGTERM",
   });
-  if (result.error)
+
+  if (result.error) {
     throw new Error(
       `psql version check: could not run psql (${result.error.code ?? "error"}).`,
     );
+  }
+
   const version = /PostgreSQL\)\s+(\d+)((?:\.\d+)*)/.exec(
     String(result.stdout ?? ""),
   );
-  if (result.status !== 0 || !version)
+
+  if (result.status !== 0 || !version) {
     throw new Error(
       `could not read the version of psql (psql --version); a hosted connection needs psql ${MIN_PSQL_MAJOR} or later.`,
     );
-  if (Number(version[1]) < MIN_PSQL_MAJOR)
+  }
+
+  if (Number(version[1]) < MIN_PSQL_MAJOR) {
     throw new Error(
       `found psql ${version[1]}${version[2]}; a hosted connection needs psql ${MIN_PSQL_MAJOR} or later, whose libpq honours PGREQUIREAUTH. An older libpq ignores it, and a server could then ask for the password in clear text. Install postgresql-client ${MIN_PSQL_MAJOR} or later.`,
     );
+  }
 }
 
 /**
@@ -188,20 +225,28 @@ export function spawnPsql({
   baseEnv = process.env,
 }) {
   const { connection, env } = psqlConnection(databaseUrl, baseEnv);
-  if (env.PGREQUIREAUTH)
+
+  if (env.PGREQUIREAUTH) {
     requirePsqlHonoursRequireAuth({
       psqlBin,
       cwd,
       env: keptAmbientLibpqEnv(env, []),
     });
-  // -X: a ~/.psqlrc or a PSQLRC file could otherwise \connect elsewhere (H11).
-  return spawnSync(psqlBin, [connection, "-X", ...args], {
+  }
+
+  const options = {
     cwd,
     env,
     shell: false,
     stdio: input === undefined ? "inherit" : ["pipe", "inherit", "inherit"],
-    ...(input === undefined ? {} : { input }),
-  });
+  };
+
+  if (input !== undefined) {
+    options.input = input;
+  }
+
+  // -X: a ~/.psqlrc or a PSQLRC file could otherwise \connect elsewhere (H11).
+  return spawnSync(psqlBin, [connection, "-X", ...args], options);
 }
 
 export const WIN32_PSQL_ARG_THRESHOLD = 16_384;
@@ -210,11 +255,14 @@ export function buildPsqlQueryInvocation({
   connection,
   sql,
   platform = process.platform,
+  noPassword = false,
 }) {
+  const head = noPassword ? [connection, "--no-password"] : [connection];
+
   if (platform === "win32" && sql.length > WIN32_PSQL_ARG_THRESHOLD) {
     return {
       args: [
-        connection,
+        ...head,
         "-X",
         "-q",
         "-v",
@@ -227,8 +275,9 @@ export function buildPsqlQueryInvocation({
       input: sql,
     };
   }
+
   return {
-    args: [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
+    args: [...head, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
     input: undefined,
   };
 }
@@ -236,29 +285,69 @@ export function buildPsqlQueryInvocation({
 /**
  * Runs one SQL command with psql in unaligned, tuples-only mode and returns
  * its standard output. Throws with psql's error output when it fails.
+ * `timeoutMs`, when above zero, ends psql with SIGTERM once it has run that
+ * long; the thrown error then says so and its cause is `{ code: "ETIMEDOUT" }`
+ * alone, never spawnSync's error, whose arguments hold the connection and the
+ * statement. At 0, the default, psql runs until it ends, and an error is the
+ * same as before deadlines existed: its message, with no cause.
  */
-export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
-  const { connection, env } = psqlConnection(databaseUrl);
-  if (env.PGREQUIREAUTH)
+export function runPsqlQuery({
+  databaseUrl,
+  sql,
+  psqlBin = "psql",
+  cwd,
+  baseEnv = process.env,
+  noPassword = false,
+  timeoutMs = 0,
+}) {
+  const { connection, env } = psqlConnection(databaseUrl, baseEnv);
+
+  if (env.PGREQUIREAUTH) {
     requirePsqlHonoursRequireAuth({
       psqlBin,
       cwd,
       env: keptAmbientLibpqEnv(env, []),
+      timeoutMs,
     });
-  const invocation = buildPsqlQueryInvocation({ connection, sql });
-  const result = spawnSync(psqlBin, invocation.args, {
+  }
+
+  const invocation = buildPsqlQueryInvocation({ connection, sql, noPassword });
+
+  const options = {
     cwd,
     env,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     maxBuffer: 256 * 1024 * 1024,
-    ...(invocation.input === undefined ? {} : { input: invocation.input }),
-  });
-  if (result.error)
+  };
+
+  if (invocation.input !== undefined) {
+    options.input = invocation.input;
+  }
+
+  if (timeoutMs > 0) {
+    options.timeout = timeoutMs;
+    options.killSignal = "SIGTERM";
+  }
+
+  const result = spawnSync(psqlBin, invocation.args, options);
+
+  if (result.error) {
+    if (timeoutMs > 0 && result.error.code === "ETIMEDOUT") {
+      throw new Error(
+        `could not run psql: it ran past its ${timeoutMs} ms deadline (ETIMEDOUT)`,
+        { cause: { code: "ETIMEDOUT" } },
+      );
+    }
+
     throw new Error(`could not run psql: ${result.error.message}`);
-  if (result.status !== 0)
+  }
+
+  if (result.status !== 0) {
     throw new Error(
       (result.stderr ?? "").trim() || `psql exited ${result.status}`,
     );
+  }
+
   return result.stdout;
 }

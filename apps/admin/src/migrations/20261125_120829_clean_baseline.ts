@@ -1,4 +1,5 @@
 import { sql } from "@payloadcms/db-postgres";
+import { z } from "zod";
 
 import type { MigrateDownArgs, MigrateUpArgs } from "@payloadcms/db-postgres";
 
@@ -196,10 +197,22 @@ export const BOOKKEEPING_TABLES: readonly string[] = [
 
 type Db = MigrateUpArgs["db"];
 
+const nameRowsResultSchema = z.object({
+  rows: z.array(z.object({ name: z.string() })),
+});
+
+const countRowsResultSchema = z.object({
+  rows: z.array(
+    z.object({
+      name: z.string(),
+      rows: z.union([z.string(), z.number()]),
+    }),
+  ),
+});
+
 async function names(db: Db, query: ReturnType<typeof sql>): Promise<string[]> {
-  const result = (await db.execute(query)) as unknown as {
-    rows: Array<{ name: string }>;
-  };
+  const result = nameRowsResultSchema.parse(await db.execute(query));
+
   return result.rows.map((row) => row.name);
 }
 
@@ -210,13 +223,14 @@ function difference(
 ) {
   const wanted = new Set(expected);
   const present = new Set(found);
+
   return [
-    ...found
-      .filter((name) => !wanted.has(name))
-      .map((name) => `extra ${kind} cms.${name}`),
-    ...expected
-      .filter((name) => !present.has(name))
-      .map((name) => `missing ${kind} cms.${name}`),
+    ...found.flatMap((name) =>
+      wanted.has(name) ? [] : [`extra ${kind} cms.${name}`],
+    ),
+    ...expected.flatMap((name) =>
+      present.has(name) ? [] : [`missing ${kind} cms.${name}`],
+    ),
   ];
 }
 
@@ -239,34 +253,43 @@ export async function guardPrototypeCatalog(db: Db): Promise<void> {
       sql`SELECT t.typname::text AS name FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'cms' AND t.typtype = 'e' ORDER BY 1`,
     ),
   };
+
   const differences = [
     ...difference("table", found.tables, PROTOTYPE_TABLES),
     ...difference("view", found.views, PROTOTYPE_VIEWS),
     ...difference("sequence", found.sequences, PROTOTYPE_SEQUENCES),
     ...difference("enum type", found.enums, PROTOTYPE_ENUMS),
   ];
+
   if (differences.length > 0) {
     throw new Error(
       `CMS clean baseline refused: schema cms is not the prototype this migration replaces (${differences.join("; ")}). Nothing was changed.`,
     );
   }
+
   const counted = PROTOTYPE_TABLES.filter(
     (table) => !BOOKKEEPING_TABLES.includes(table),
   );
-  const counts = (await db.execute(
-    sql.raw(
-      counted
-        .map(
-          (table) =>
-            `SELECT '${table}'::text AS name, count(*)::bigint AS rows FROM "cms"."${table}"`,
-        )
-        .join(" UNION ALL "),
+
+  const counts = countRowsResultSchema.parse(
+    await db.execute(
+      sql.raw(
+        counted
+          .map(
+            (table) =>
+              `SELECT '${table}'::text AS name, count(*)::bigint AS rows FROM "cms"."${table}"`,
+          )
+          .join(" UNION ALL "),
+      ),
     ),
-  )) as unknown as { rows: Array<{ name: string; rows: string | number }> };
+  );
+
   const occupied = counts.rows
-    .filter((row) => Number(row.rows) > 0)
-    .map((row) => `cms.${row.name}: ${row.rows}`)
+    .flatMap((row) =>
+      Number(row.rows) > 0 ? [`cms.${row.name}: ${row.rows}`] : [],
+    )
     .sort();
+
   if (occupied.length > 0) {
     throw new Error(
       `CMS clean baseline refused: these prototype tables hold rows (${occupied.join("; ")}). Nothing was changed.`,

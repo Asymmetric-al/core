@@ -14,21 +14,23 @@
  */
 
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { mergeConfig } from "vitest/config";
 
 import rootConfig from "../../../../../vitest.config.mts";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
+
 const catalogDir = path.resolve(
   here,
   "../../../../../packages/api/src/generated-documents/purpose-catalog",
 );
-const mutants: Record<string, string> = {
-  "./catalog": path.join(here, "catalog-mutant.ts"),
-  "./serialization": path.join(here, "serialization-mutant.ts"),
-};
+
+const mutants = new Map([
+  ["./catalog", path.join(here, "catalog-mutant.ts")],
+  ["./serialization", path.join(here, "serialization-mutant.ts")],
+]);
+
 const target = process.env.ACC_2068_MUTANT_MODULE ?? "";
 
 export default mergeConfig(rootConfig, {
@@ -38,10 +40,17 @@ export default mergeConfig(rootConfig, {
       name: "acceptance-2068-mutant",
       enforce: "pre" as const,
       resolveId(source: string, importer?: string) {
-        if (!target || source !== target || !importer) return null;
-        const importerFile = importer.split("?")[0] as string;
-        if (path.dirname(importerFile) !== catalogDir) return null;
-        return mutants[target] ?? null;
+        if (!target || source !== target || !importer) {
+          return null;
+        }
+
+        const importerFile = importer.replace(/\?.*$/s, "");
+
+        if (path.dirname(importerFile) !== catalogDir) {
+          return null;
+        }
+
+        return mutants.get(target) ?? null;
       },
     },
   ],

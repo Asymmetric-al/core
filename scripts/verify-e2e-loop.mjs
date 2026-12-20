@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 /** Absent or "" → 3; otherwise digits only, ≥ 1 and exact; else null. */
 export const parseAttemptCount = (raw) => {
-  if (raw === undefined || raw === "") return 3;
+  if (raw === undefined || raw === "") {
+    return 3;
+  }
+
   const count = /^[0-9]+$/.test(raw) ? Number(raw) : Number.NaN;
+
   return count >= 1 && Number.isSafeInteger(count) ? count : null;
 };
 
@@ -33,35 +35,47 @@ const runOnce = () =>
 
 const formatFailure = (failure) => {
   const parts = [`${failure.test}: ${failure.message}`];
-  if (failure.tracePath) parts.push(`trace: ${failure.tracePath}`);
-  if (failure.videoPath) parts.push(`video: ${failure.videoPath}`);
+
+  if (failure.tracePath) {
+    parts.push(`trace: ${failure.tracePath}`);
+  }
+
+  if (failure.videoPath) {
+    parts.push(`video: ${failure.videoPath}`);
+  }
+
   return parts.join(" | ");
 };
 
 const main = async () => {
   const maxAttempts = parseAttemptCount(process.argv[2]);
+
   if (maxAttempts === null) {
     process.stderr.write(
       `verify:e2e:loop: attempt count must be a positive integer, got "${process.argv[2]}"\n`,
     );
     process.exit(1);
   }
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     process.stderr.write(`Attempt ${attempt}/${maxAttempts}\n`);
     const result = await runOnce();
+
     if (result.error) {
       process.stderr.write(`${result.error}\n`);
       process.exit(1);
     }
 
     let summary = null;
+
     try {
       summary = JSON.parse(result.raw.trim());
-    } catch (error) {
+    } catch {
       process.stderr.write("Failed to parse verify:e2e JSON output.\n");
       process.stderr.write(`${result.raw}\n`);
       process.exit(1);
     }
+
     if (typeof summary?.ok !== "boolean") {
       process.stderr.write("verify:e2e output has no boolean ok.\n");
       process.stderr.write(`${result.raw}\n`);
@@ -81,13 +95,16 @@ const main = async () => {
           `Passed on attempt ${attempt}/${maxAttempts} after ${attempt - 1} failed attempt(s)\n`,
         );
       }
+
       process.exit(0);
     }
 
     const failures = Array.isArray(summary.failed) ? summary.failed : [];
     const topFailures = failures.slice(0, 3);
+
     if (topFailures.length > 0) {
       process.stderr.write("Failures:\n");
+
       for (const failure of topFailures) {
         process.stderr.write(`${formatFailure(failure)}\n`);
       }
@@ -102,15 +119,6 @@ const main = async () => {
   }
 };
 
-// Realpaths on both sides, so a relative or symlinked argv[1] still runs main().
-const isEntrypoint = () => {
-  try {
-    return (
-      fs.realpathSync(path.resolve(process.argv[1])) ===
-      fs.realpathSync(fileURLToPath(import.meta.url))
-    );
-  } catch {
-    return false;
-  }
-};
-if (process.argv[1] && isEntrypoint()) main();
+if (invokedDirectly(import.meta.url)) {
+  main();
+}

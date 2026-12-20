@@ -1,6 +1,15 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   donorRequest,
   expectNotFoundPageRewrite,
@@ -15,7 +24,7 @@ import {
   UNKNOWN,
 } from "./fixtures";
 
-import type { Answer, Init } from "./fixtures";
+import type { AdmissionState, Answer, Init } from "./fixtures";
 
 vi.hoisted(() => {
   process.env.GUEST_GIVING_ENABLED = "true";
@@ -33,40 +42,41 @@ const GEN_A = 1;
 const FORGED = "00000000-0000-4000-8000-0000000000ff";
 const CORE = "localhost:25160";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type AdmissionArgs = { p_host: string; p_path: string | null };
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
+type Call = { fn: string; args: { p_host: string; p_path?: string | null } };
+
+type RowOverrides = {
+  tenant_id?: null;
+  site_id?: string | null;
+  generation?: string | number | null;
+};
+
+type ReleaseState = AdmissionState & {
+  calls: Call[];
+  admit: (args: AdmissionArgs) => Answer | Promise<Answer>;
+};
+
+const state = vi.hoisted((): ReleaseState => ({
+  userId: null,
+  rows: [],
   refreshCookie: true,
   sessionReads: 0,
-  lookups: [] as string[],
+  lookups: [],
   lookupClients: 0,
   offMode: false,
-  answer: (() => ({ data: [], error: null })) as (
-    host: string,
-    callIndex: number,
-  ) => Answer,
-  calls: [] as Call[],
-  admit: (() => ({ data: [], error: null })) as (args: {
-    p_host: string;
-    p_path: string | null;
-  }) => Answer | Promise<Answer>,
+  answer: () => ({ data: [], error: null }),
+  calls: [],
+  admit: () => ({ data: [], error: null }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A missing published page must rewrite without consulting the visitor's session. Count getUser and refuse any unexpected session RPC.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: null } };
       },
     },
@@ -76,22 +86,31 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Release admission verifies the exact RPC and path, including a single read for missing pages and no read for media, against a fixed release inventory.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
+
     return {
-      rpc: (fn: string, args: Record<string, unknown>) => {
+      rpc: (fn: string, args: Call["args"]) => {
         state.calls.push({ fn, args });
+
         if (fn === "resolve_verified_host") {
-          const host = String(args.p_host);
+          const host = args.p_host;
           state.lookups.push(host);
           const answer = state.answer(host, state.lookups.length);
+
           return { abortSignal: () => Promise.resolve(answer) };
         }
-        if (fn !== "admit_public_request_v2") throw new Error(fn);
-        const answer = state.admit(
-          args as { p_host: string; p_path: string | null },
-        );
+
+        if (fn !== "admit_public_request_v2") {
+          throw new Error(fn);
+        }
+
+        const { p_path } = args;
+        assert.isDefined(p_path);
+        const answer = state.admit({ ...args, p_path });
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -103,7 +122,7 @@ const donorModule = await import("../../../../apps/donor/proxy");
 function admitted(
   releaseId: string | null,
   listed: unknown = releaseId === null ? null : true,
-  extra: Record<string, unknown> = {},
+  extra: RowOverrides = {},
 ): Answer {
   return {
     data: [
@@ -138,10 +157,11 @@ async function expectSiteNotFound(response: Response, label: string) {
   );
   expect(response.headers.get("cache-control"), label).toBe("no-store");
   expect(response.headers.get("x-robots-tag"), label).toBe("noindex");
-  expect(await response.text(), label).toBe("");
+  await expect(response.text(), label).resolves.toBe("");
   expect(response.headers.get("set-cookie"), label).toBeNull();
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("location"), label).toBeNull();
+
   for (const name of [
     RELEASE_ID,
     NAME,
@@ -155,6 +175,7 @@ async function expectSiteNotFound(response: Response, label: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
   state.calls = [];
   state.admit = knownAdmission;
@@ -172,7 +193,7 @@ describe.each([
   ["paths on", "1", TA],
 ] as const)(
   "release admission on, %s, on an organization's name",
-  (_label, paths, nameTenant) => {
+  (_mode, paths, nameTenant) => {
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     });
@@ -183,6 +204,7 @@ describe.each([
         const res = await donorModule.proxy(
           donorRequest(SITE_A, path, { headers: { [RELEASE_ID]: FORGED } }),
         );
+
         expect(state.calls, path).toEqual([
           {
             fn: "admit_public_request_v2",
@@ -206,6 +228,7 @@ describe.each([
       async (raw, path) => {
         const { verifySiteChromeProof } =
           await import("../../../../packages/auth/release-admission");
+
         const res = await donorModule.proxy(
           donorRequest(SITE_A, raw, {
             headers: {
@@ -214,6 +237,7 @@ describe.each([
             },
           }),
         );
+
         expect(admissionReads(), raw).toEqual([
           {
             fn: "admit_public_request_v2",
@@ -273,6 +297,7 @@ describe.each([
             headers: { ...init.headers, [RELEASE_ID]: FORGED },
           }),
         );
+
         expect(state.calls, path).toEqual([
           {
             fn: "admit_public_request_v2",
@@ -291,6 +316,7 @@ describe.each([
           headers: { [RELEASE_ID]: FORGED },
         }),
       );
+
       expect(state.calls).toEqual([]);
       expect(res.headers.get("x-middleware-next")).toBe("1");
       expect(res.headers.get("x-robots-tag")).toBeNull();
@@ -298,7 +324,7 @@ describe.each([
       expect(forwarded(res, NAME)).toBeNull();
     });
 
-    it.each<[string, Array<string | null>]>([
+    it.each<[string, (string | null)[]]>([
       ["/", ["/"]],
       ["/about-us", ["/about-us"]],
       ["/privacy", [null]],
@@ -321,7 +347,9 @@ describe.each([
       async (path) => {
         const { verifySiteChromeProof } =
           await import("../../../../packages/auth/release-admission");
+
         state.admit = refusedPageOfAdmittedName;
+
         const res = await donorModule.proxy(
           donorRequest(SITE_A, path, {
             headers: {
@@ -332,6 +360,7 @@ describe.each([
             },
           }),
         );
+
         await expectSiteNotFound(res, path);
         expect(forwarded(res, "x-asym-pathname"), path).toBe(
           "/help/site-not-found",
@@ -354,10 +383,12 @@ describe.each([
         ),
         "HEAD",
       );
+      expect(askedPaths()).toEqual(["/missing"]);
     });
 
     it("keeps the visitor's session out of the Site's not-found page and forwards their other cookies", async () => {
       state.admit = refusedPageOfAdmittedName;
+
       const res = await donorModule.proxy(
         donorRequest(SITE_A, "/missing", {
           headers: {
@@ -366,6 +397,7 @@ describe.each([
           },
         }),
       );
+
       await expectSiteNotFound(res, "with a session");
       expect(forwarded(res, "cookie")).toBe("theme=dark");
       expect(forwarded(res, "authorization")).toBeNull();
@@ -419,6 +451,7 @@ describe.each([
             headers: { [RELEASE_ID]: FORGED },
           }),
         );
+
         expect(res.status, path).toBe(308);
         expect(res.headers.get("location"), path).toBe(
           `http://${SITE_A}/?from=mail`,
@@ -553,6 +586,7 @@ describe.each([
       const pending = donorModule.proxy(donorRequest(SITE_A, "/about-us"));
       await vi.advanceTimersByTimeAsync(3000);
       await expectRefused(await pending, "timeout", 503);
+      expect(state.sessionReads).toBe(0);
     });
 
     it.each([
@@ -616,6 +650,7 @@ describe.each([
           },
         },
       );
+
       const res = await donorModule.proxy(req);
       expect(state.calls).toEqual([
         {
@@ -628,6 +663,7 @@ describe.each([
 
     it("strips client-sent x-asym-site-id and x-asym-name-generation and forwards the admitted values beside x-asym-release-id", async () => {
       state.admit = () => admitted(R1, true, { generation: 7 });
+
       const res = await donorModule.proxy(
         donorRequest(SITE_A, "/about-us", {
           headers: {
@@ -637,6 +673,7 @@ describe.each([
           },
         }),
       );
+
       expect(res.headers.get("x-middleware-next")).toBe("1");
       expect(forwarded(res, RELEASE_ID)).toBe(R1);
       expect(forwarded(res, SITE_ID)).toBe(SITE_ID_A);
@@ -645,6 +682,7 @@ describe.each([
 
     it("strips client-sent x-asym-site-id and x-asym-name-generation on the Site not-found rewrite and forwards the admitted tuple", async () => {
       state.admit = refusedPageOfAdmittedName;
+
       const res = await donorModule.proxy(
         donorRequest(SITE_A, "/missing", {
           headers: {
@@ -653,6 +691,7 @@ describe.each([
           },
         }),
       );
+
       expect(forwarded(res, SITE_ID)).toBe(SITE_ID_A);
       expect(forwarded(res, NAME_GEN)).toBe(String(GEN_A));
     });
@@ -669,6 +708,7 @@ describe("the admission parser carries whether the page is listed", () => {
     async (listed) => {
       const { admitPublicRequest } =
         await import("../../../../packages/auth/release-admission");
+
       await expect(
         admitPublicRequest(SITE_A, "/about-us", client(admitted(R1, listed))),
       ).resolves.toEqual({
@@ -685,6 +725,7 @@ describe("the admission parser carries whether the page is listed", () => {
   it("carries no listing from a status read", async () => {
     const { admitPublicRequest } =
       await import("../../../../packages/auth/release-admission");
+
     await expect(
       admitPublicRequest(SITE_A, null, client(admitted(null))),
     ).resolves.toEqual({
@@ -697,7 +738,7 @@ describe("the admission parser carries whether the page is listed", () => {
     });
   });
 
-  it.each<[string, Record<string, unknown>]>([
+  it.each<[string, RowOverrides]>([
     ["missing site_id", { site_id: undefined }],
     ["null site_id", { site_id: null }],
     ["non-canonical site_id", { site_id: "site-1" }],
@@ -712,6 +753,7 @@ describe("the admission parser carries whether the page is listed", () => {
     async (_label, overrides) => {
       const { admitPublicRequest } =
         await import("../../../../packages/auth/release-admission");
+
       await expect(
         admitPublicRequest(
           SITE_A,
@@ -735,6 +777,7 @@ describe("release admission on, on Core's names", () => {
 
   it("strips client-sent x-asym-site-id and x-asym-name-generation on Core's host", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+
     const res = await donorModule.proxy(
       donorRequest(CORE, "/privacy", {
         headers: {
@@ -743,6 +786,7 @@ describe("release admission on, on Core's names", () => {
         },
       }),
     );
+
     expect(forwarded(res, SITE_ID)).toBeNull();
     expect(forwarded(res, NAME_GEN)).toBeNull();
   });
@@ -751,6 +795,7 @@ describe("release admission on, on Core's names", () => {
     "%s, the Site's not-found route asked for on Core's name, is answered as a mistyped address is and strips spoofed x-asym-pathname",
     async (path) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+
       const res = await donorModule.proxy(
         donorRequest(CORE, path, {
           headers: {
@@ -759,6 +804,7 @@ describe("release admission on, on Core's names", () => {
           },
         }),
       );
+
       await expectNotFoundPageRewrite(res, path, `http://${CORE}`);
       expect(forwarded(res, "x-asym-pathname"), path).toBeNull();
       expect(forwarded(res, "x-asym-site-chrome"), path).toBeNull();
@@ -793,7 +839,7 @@ describe("release admission off, /home on an organization's name", () => {
     expect(res.status).toBe(308);
     expect(res.headers.get("location")).toBe(`http://${SITE_A}/`);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toBe("");
+    await expect(res.text()).resolves.toBe("");
     expect(state.lookups).toEqual([SITE_A]);
     expect(admissionReads()).toEqual([]);
   });
@@ -821,9 +867,11 @@ describe("release admission off, /home on an organization's name", () => {
       arrange();
       const res = await donorModule.proxy(donorRequest(host, "/home"));
       await expectRefused(res, label, status);
-      if (status === 404) {
-        expect(res.headers.get("x-robots-tag"), label).toBe("noindex");
-      }
+
+      expect(res.headers.get("x-robots-tag"), label).toBe(
+        status === 404 ? "noindex" : null,
+      );
+
       expect(admissionReads(), label).toEqual([]);
     },
   );
@@ -847,10 +895,12 @@ describe("siteChromeProof requires a validated shared server signing key and exe
     pathname: string,
   ) {
     const encoder = new TextEncoder();
+
     const derived = await crypto.subtle.digest(
       "SHA-256",
       encoder.encode(`asym-site-chrome-key-v1\0${secret}`),
     );
+
     const key = await crypto.subtle.importKey(
       "raw",
       derived,
@@ -858,17 +908,15 @@ describe("siteChromeProof requires a validated shared server signing key and exe
       false,
       ["sign"],
     );
+
     const sig = await crypto.subtle.sign(
       "HMAC",
       key,
       encoder.encode(`v1\n${host.trim().toLowerCase()}\n${pathname}`),
     );
-    let binary = "";
-    for (const byte of new Uint8Array(sig)) binary += String.fromCharCode(byte);
-    const b64url = btoa(binary)
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+
+    const b64url = Buffer.from(sig).toString("base64url");
+
     return `v1.${b64url}`;
   }
 
@@ -876,6 +924,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
     clearSigningKeys();
     const turnstileTestKey = "1x0000000000000000000000000000000AA";
     vi.stubEnv("TURNSTILE_SECRET_KEY", turnstileTestKey);
+
     const { signSiteChromeProof, verifySiteChromeProof } =
       await import("../../../../packages/auth/release-admission");
 
@@ -889,6 +938,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
   it("fails closed when no server signing key is configured (no process-local UUID fallback)", async () => {
     clearSigningKeys();
     vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+
     const { signSiteChromeProof, verifySiteChromeProof } =
       await import("../../../../packages/auth/release-admission");
 
@@ -905,6 +955,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
   it("rejects short (< 32-byte) server keys", async () => {
     clearSigningKeys();
     vi.stubEnv("FRONT_STAMP_KEY", "too-short-key");
+
     const { signSiteChromeProof, verifySiteChromeProof } =
       await import("../../../../packages/auth/release-admission");
 
@@ -925,6 +976,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
     async (envKey) => {
       clearSigningKeys();
       vi.stubEnv(envKey, VALID_KEY);
+
       const { signSiteChromeProof, verifySiteChromeProof } =
         await import("../../../../packages/auth/release-admission");
 
@@ -942,8 +994,10 @@ describe("siteChromeProof requires a validated shared server signing key and exe
   it("accepts FRONT_STAMP_KEY_PREVIOUS during rotation when FRONT_STAMP_KEY is configured", async () => {
     clearSigningKeys();
     vi.stubEnv("FRONT_STAMP_KEY", PREVIOUS_KEY);
+
     const { signSiteChromeProof, verifySiteChromeProof } =
       await import("../../../../packages/auth/release-admission");
+
     const oldProof = await signSiteChromeProof(SITE_A, "/about-us");
     expect(oldProof).toMatch(/^v1\.[A-Za-z0-9_-]{43}$/);
 
@@ -957,6 +1011,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
   it("admitExemptRequest strips x-asym-site-chrome on exempt /api/ routes", async () => {
     const { admitExemptRequest } =
       await import("../../../../packages/auth/front");
+
     const res = await admitExemptRequest(
       new NextRequest("http://admin.localhost/api/health/migrations", {
         headers: {
@@ -967,6 +1022,7 @@ describe("siteChromeProof requires a validated shared server signing key and exe
       "/api/health/migrations",
       "staff",
     );
+
     expect(forwarded(res, "x-asym-site-chrome")).toBeNull();
   });
 });

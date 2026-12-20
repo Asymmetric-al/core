@@ -1,5 +1,12 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+
+import { z } from "zod";
+import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
 import {
@@ -15,39 +22,41 @@ import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../scripts/verify/field-policy-census.mjs";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
-import type * as AuthModule from "@asym/auth/context";
-import type { AuthContext } from "@asym/auth/context";
+import type { Database } from "@asym/database/types";
 
-const MANIFEST_ROWS = expectedFieldPolicyRows(loadManifest()) as Array<
-  Record<string, unknown>
->;
+const MANIFEST_ROWS = z
+  .array(
+    z.looseObject({
+      surface: z.string(),
+      record_type: z.string(),
+      field_key: z.string(),
+    }),
+  )
+  .parse(expectedFieldPolicyRows(loadManifest()));
 
-const mocks = vi.hoisted(() => ({
-  auth: null as AuthContext | null,
-  sessionClient: null as unknown,
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: async () => mocks.auth,
-}));
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => mocks.sessionClient,
-  }),
-);
-vi.mock("@asym/database/supabase/post-interactions", () => ({
-  fetchUserPostInteractions: async () => [],
-  toUserPostInteractionSets: () => ({
-    likedPostIds: new Set<string>(),
-    prayedPostIds: new Set<string>(),
-    firedPostIds: new Set<string>(),
-  }),
-}));
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -67,25 +76,77 @@ function makeAssignment(role: "donor" | "missionary") {
   };
 }
 
-function makeChain(result: { data: unknown; error: unknown }) {
-  const chain: Record<string, unknown> = {
-    select: () => chain,
-    eq: () => chain,
-    neq: () => chain,
-    is: () => chain,
-    in: () => chain,
-    gt: () => chain,
-    order: () => chain,
-    limit: () => chain,
-    range: () => chain,
-    single: async () => result,
-    maybeSingle: async () => result,
-    then: (
-      onFulfilled?: (value: unknown) => unknown,
-      onRejected?: (reason: unknown) => unknown,
-    ) => Promise.resolve(result).then(onFulfilled, onRejected),
+type Reply = {
+  data: unknown;
+  error: { code: string; message: string; hint?: string } | null;
+};
+
+function portalFetch(answers: {
+  from?: (table: string, filters: URLSearchParams) => Reply;
+  rpc: (name: string) => Reply;
+}): typeof fetch {
+  return async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const name = pathname.replace("/rest/v1/", "");
+
+    const result = name.startsWith("rpc/")
+      ? answers.rpc(name.slice(4))
+      : answers.from?.(name, searchParams);
+
+    if (!result) {
+      throw new Error(`Unexpected portal read: ${name}`);
+    }
+
+    if (result.error) {
+      return Response.json(result.error, { status: 400 });
+    }
+
+    if (name === "account_links" || name === "donor_feed_preferences") {
+      return Response.json(result.data === null ? [] : [result.data]);
+    }
+
+    if (
+      name === "profiles" &&
+      new Headers(init?.headers).get("accept") !==
+        "application/vnd.pgrst.object+json"
+    ) {
+      return Response.json([result.data]);
+    }
+
+    return Response.json(result.data);
   };
-  return chain;
+}
+
+function donorFetch(transport: typeof fetch) {
+  return checkedFetch(
+    callerFetch(
+      {
+        ...administrator,
+        role: "donor",
+        isTenantAdmin: false,
+        staffRole: null,
+        tenantId: TENANT,
+        assignmentId: ASSIGNMENT,
+        userId: USER,
+        profileId: USER,
+        email: "donor@example.test",
+      },
+      async (_url, request) =>
+        await transport(request, { headers: request.headers }),
+      "test-token",
+    ),
+  );
+}
+
+function policyQuery(rows: typeof MANIFEST_ROWS, filters: URLSearchParams) {
+  return {
+    data: rows.filter(
+      (row) =>
+        filters.get("surface") === `eq.${row.surface}` &&
+        filters.get("record_type") === `eq.${row.record_type}`,
+    ),
+    error: null,
+  };
 }
 
 describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
@@ -95,9 +156,9 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
 
   it("A10: missionary portal snapshot projects donorRelationships[].tags through field_policies for named donors", async () => {
     const client = {
-      from(table: string) {
+      from(table: string, filters: URLSearchParams) {
         if (table === "profiles") {
-          return makeChain({
+          return {
             data: {
               id: USER,
               email: "m@example.test",
@@ -108,40 +169,24 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               phone: null,
             },
             error: null,
-          });
-        }
-        if (table === "field_policies") {
-          const filters: Record<string, unknown> = {};
-          const q: Record<string, unknown> = {
-            select: () => q,
-            eq: (col: string, val: unknown) => {
-              filters[col] = val;
-              return q;
-            },
-            is: () => q,
-            then: (ok: (v: unknown) => unknown) =>
-              Promise.resolve({
-                data: MANIFEST_ROWS.filter(
-                  (r) =>
-                    r.surface === filters.surface &&
-                    r.record_type === filters.record_type,
-                ),
-                error: null,
-              }).then(ok),
           };
-          return q;
         }
-        return makeChain({ data: [], error: null });
+
+        if (table === "field_policies") {
+          return policyQuery(MANIFEST_ROWS, filters);
+        }
+
+        return { data: [], error: null };
       },
       rpc(fn: string) {
         if (fn === "missionary_own_workspace_record") {
-          return makeChain({
+          return {
             data: {
               id: WORKER,
               tenant_id: TENANT,
               worker_public_profile: null,
               mission_field: "Field",
-              funding_goal: 10000,
+              funding_goal: 10_000,
               current_funding: 0,
               location: "City",
               phone: null,
@@ -150,10 +195,11 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               social_links: null,
             },
             error: null,
-          });
+          };
         }
+
         if (fn === "missionary_own_partners") {
-          return makeChain({
+          return {
             data: [
               {
                 id: DONOR,
@@ -170,14 +216,15 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               },
             ],
             error: null,
-          });
+          };
         }
-        return makeChain({ data: [], error: null });
+
+        return { data: [], error: null };
       },
     };
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: client as never,
+      sessionClient: createFakeSupabaseClient(portalFetch(client)),
       tenantId: TENANT,
       profileId: USER,
       assignmentId: ASSIGNMENT,
@@ -198,10 +245,11 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         ? { ...row, visible: false }
         : row,
     );
+
     const client = {
-      from(table: string) {
+      from(table: string, filters: URLSearchParams) {
         if (table === "profiles") {
-          return makeChain({
+          return {
             data: {
               id: USER,
               email: "donor@example.test",
@@ -213,37 +261,22 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               avatar_url: null,
             },
             error: null,
-          });
-        }
-        if (table === "field_policies") {
-          const filters: Record<string, unknown> = {};
-          const q: Record<string, unknown> = {
-            select: () => q,
-            eq: (col: string, val: unknown) => {
-              filters[col] = val;
-              return q;
-            },
-            is: () => q,
-            then: (ok: (v: unknown) => unknown) =>
-              Promise.resolve({
-                data: denyAmountPolicies.filter(
-                  (r) =>
-                    r.surface === filters.surface &&
-                    r.record_type === filters.record_type,
-                ),
-                error: null,
-              }).then(ok),
           };
-          return q;
         }
+
+        if (table === "field_policies") {
+          return policyQuery(denyAmountPolicies, filters);
+        }
+
         if (table === "account_links") {
-          return makeChain({
+          return {
             data: { party_id: "66666666-6666-4666-8666-666666666660" },
             error: null,
-          });
+          };
         }
+
         if (table === "donors") {
-          return makeChain({
+          return {
             data: [
               {
                 id: DONOR,
@@ -280,16 +313,18 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               },
             ],
             error: null,
-          });
+          };
         }
+
         if (table === "donor_feed_preferences") {
-          return makeChain({ data: null, error: null });
+          return { data: null, error: null };
         }
-        return makeChain({ data: [], error: null });
+
+        return { data: [], error: null };
       },
       rpc(fn: string) {
         if (fn === "donor_own_profile") {
-          return makeChain({
+          return {
             data: {
               id: DONOR,
               tenant_id: TENANT,
@@ -324,10 +359,11 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               stripe_customer_configured: true,
             },
             error: null,
-          });
+          };
         }
+
         if (fn === "donor_own_gift_page") {
-          return makeChain({
+          return {
             data: [
               {
                 entry_kind: "donation",
@@ -352,19 +388,22 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               },
             ],
             error: null,
-          });
+          };
         }
+
         if (fn === "donor_own_lifetime") {
-          return makeChain({
+          return {
             data: [{ given_cents: 0, gift_count: 1 }],
             error: null,
-          });
+          };
         }
+
         if (fn === "donor_own_refund_entry_count") {
-          return Promise.resolve({ data: 0, error: null });
+          return { data: 0, error: null };
         }
+
         if (fn === "donor_own_pledges") {
-          return Promise.resolve({
+          return {
             data: [
               {
                 id: "pledge-1",
@@ -387,23 +426,29 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               },
             ],
             error: null,
-          });
+          };
         }
+
         if (fn === "donor_own_avatar_state") {
-          return Promise.resolve({
+          return {
             data: [{ state: "none", asset_id: null }],
             error: null,
-          });
+          };
         }
-        if (fn === "donor_own_receipt_file_states") {
-          return Promise.resolve({ data: [], error: null });
+
+        if (
+          fn === "donor_own_receipt_file_states" ||
+          fn === "donor_own_receipt_file_projections"
+        ) {
+          return { data: [], error: null };
         }
-        return makeChain({ data: [], error: null });
+
+        return { data: [], error: null };
       },
     };
 
     const snapshot = await getDonorPortalSnapshot({
-      sessionClient: client as never,
+      sessionClient: createFakeSupabaseClient(portalFetch(client)),
       profileId: USER,
       tenantId: TENANT,
       assignment: makeAssignment("donor"),
@@ -419,18 +464,24 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   });
 
   it("B4: preserves RPC error code and worker-state hints in posted effective-line loaders", async () => {
-    const workerNotSetUpClient = {
-      rpc: () => ({
-        range: async () => ({
-          data: null,
-          error: {
-            code: "42501",
-            hint: "worker_record_not_set_up",
-            message: "worker record missing",
-          },
-        }),
-      }),
-    };
+    const rpcErrorClient = (error: {
+      code: string;
+      hint?: string;
+      message: string;
+    }) =>
+      createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: {
+          fetch: async () => Response.json(error, { status: 403 }),
+        },
+      });
+
+    const workerNotSetUpClient = rpcErrorClient({
+      code: "42501",
+      hint: "worker_record_not_set_up",
+      message: "worker record missing",
+    });
+
     await expect(
       loadPostedEffectiveLinesForMissionary(workerNotSetUpClient),
     ).rejects.toSatisfy(
@@ -440,17 +491,11 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         err.code === "WORKER_RECORD_NOT_SET_UP",
     );
 
-    const forbiddenClient = {
-      rpc: () => ({
-        range: async () => ({
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied",
-          },
-        }),
-      }),
-    };
+    const forbiddenClient = rpcErrorClient({
+      code: "42501",
+      message: "permission denied",
+    });
+
     await expect(
       loadPostedEffectiveLinesForStaff(forbiddenClient),
     ).rejects.toSatisfy(
@@ -459,77 +504,87 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
   });
 
   it("B5: GET /api/profile tolerates multi-donor 21000 ambiguity on donor_own_avatar_state read", async () => {
-    const memberships = membershipsForRole("donor", TENANT);
-    mocks.auth = {
-      userId: USER,
-      email: "donor@example.test",
-      tenantId: TENANT,
-      role: "donor",
-      memberships,
-      assignment: makeAssignment("donor"),
-      profileId: USER,
-      isAuthenticated: true,
-    };
-    mocks.sessionClient = {
-      from(table: string) {
-        if (table === "profiles") {
-          return makeChain({
-            data: {
-              id: USER,
-              first_name: "Multi",
-              last_name: "Donor",
-              email: "donor@example.test",
-              avatar_url: "https://cdn.example/legacy.png",
-            },
-            error: null,
-          });
-        }
-        if (table === "field_policies") {
-          return makeChain({
-            data: MANIFEST_ROWS.filter(
-              (r) => r.surface === "donor" && r.record_type === "profiles",
-            ),
-            error: null,
-          });
-        }
-        return makeChain({ data: [], error: null });
-      },
-      rpc(fn: string) {
-        if (fn === "donor_own_avatar_state") {
-          return Promise.resolve({
-            data: null,
-            error: {
-              code: "21000",
-              hint: "multiple_donor_records",
-              message: "Multiple donor records for this account",
-            },
-          });
-        }
-        return makeChain({ data: null, error: null });
-      },
-    };
+    vi.stubGlobal(
+      "fetch",
+      donorFetch(
+        portalFetch({
+          from(table: string) {
+            if (table === "profiles") {
+              return {
+                data: {
+                  id: USER,
+                  first_name: "Multi",
+                  last_name: "Donor",
+                  email: "donor@example.test",
+                  avatar_url: "https://cdn.example/legacy.png",
+                },
+                error: null,
+              };
+            }
+
+            if (table === "field_policies") {
+              return {
+                data: MANIFEST_ROWS.filter(
+                  (r) => r.surface === "donor" && r.record_type === "profiles",
+                ),
+                error: null,
+              };
+            }
+
+            throw new Error(`Unexpected portal table ${table}`);
+          },
+          rpc(fn: string) {
+            if (fn === "donor_own_avatar_state") {
+              return {
+                data: null,
+                error: {
+                  code: "21000",
+                  hint: "multiple_donor_records",
+                  message: "Multiple donor records for this account",
+                },
+              };
+            }
+
+            throw new Error(`Unexpected portal RPC ${fn}`);
+          },
+        }),
+      ),
+    );
 
     const { GET } = await import("../../../../packages/api/src/profile/index");
+
     const res = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
+        },
       }),
     );
+
     expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      profile: { avatar_url: string | null; first_name: string | null };
-    };
+
+    const body = z
+      .object({
+        profile: z.object({
+          avatar_url: z.string().nullable(),
+          first_name: z.string().nullable(),
+        }),
+      })
+      .parse(await res.json());
+
     expect(body.profile.first_name).toBe("Multi");
     expect(body.profile.avatar_url).toBe("https://cdn.example/legacy.png");
   });
 
   it("B6: writeMissionaryTask returns the committed task with donor: null if post-write donor enrichment fails", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const client = {
         rpc(fn: string) {
           if (fn === "write_missionary_task") {
-            return makeChain({
+            return {
               data: {
                 id: "task-committed",
                 missionary_id: USER,
@@ -546,21 +601,23 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
                 updated_at: "2026-06-01T00:00:00.000Z",
               },
               error: null,
-            });
+            };
           }
+
           if (fn === "missionary_own_partners") {
-            return makeChain({
+            return {
               data: null,
               error: { code: "57014", message: "transient enrichment timeout" },
-            });
+            };
           }
-          return makeChain({ data: null, error: null });
+
+          return { data: null, error: null };
         },
       };
 
       const task = await writeMissionaryTask(
         {
-          sessionClient: client as never,
+          sessionClient: createFakeSupabaseClient(portalFetch(client)),
           tenantId: TENANT,
           profileId: USER,
           assignmentId: ASSIGNMENT,
@@ -575,71 +632,130 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         title: "Send thank-you card",
         donor: null,
       });
-      expect(errorSpy).toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.anything(),
+      );
     } finally {
       errorSpy.mockRestore();
     }
   });
 
-  it("B7: GET /api/posts validates feed_post_authors RPC response with Zod at the boundary", async () => {
-    const memberships = membershipsForRole("donor", TENANT);
-    mocks.auth = {
-      userId: USER,
-      email: "donor@example.test",
-      tenantId: TENANT,
-      role: "donor",
-      memberships,
-      assignment: makeAssignment("donor"),
-      profileId: USER,
-      isAuthenticated: true,
-    };
-    mocks.sessionClient = {
-      from(table: string) {
-        if (table === "posts") {
-          return makeChain({
-            data: [
-              {
-                id: "66666666-6666-4666-8666-666666666666",
-                tenant_id: TENANT,
-                missionary_id: USER,
-                ministry_assignment_id: WORKER,
-                title: "Update",
-                content: "Hello",
-                post_type: "update",
-                visibility: "public",
-                status: "published",
-                created_at: "2026-06-01T00:00:00.000Z",
-                like_count: 0,
-                prayer_count: 0,
-                comment_count: 0,
-                fires_count: 0,
-                image_url: null,
-                media: [],
-                worker_withheld: false,
-              },
-            ],
-            error: null,
-          });
-        }
-        return makeChain({ data: [], error: null });
-      },
-      rpc(fn: string) {
-        if (fn === "feed_post_authors") {
-          return Promise.resolve({
-            data: [{ bad_field: 123 }],
-            error: null,
-          });
-        }
-        return makeChain({ data: [], error: null });
-      },
+  it("B6: writeMissionaryTask reports a missing task timestamp as missing instead of dating it", async () => {
+    const writtenTask = {
+      id: "task-committed",
+      tenant_id: TENANT,
+      missionary_id: USER,
+      ministry_assignment_id: ASSIGNMENT,
+      donor_id: null,
+      title: "Send thank-you card",
+      description: null,
+      task_type: "note",
+      status: "pending",
+      priority: "medium",
+      sort_key: 1,
+      due_date: null,
+      completed_at: null,
     };
 
+    const updateTask = async (timestamps: {
+      created_at: string | null;
+      updated_at: string | null;
+    }) =>
+      await writeMissionaryTask(
+        {
+          sessionClient: createClient<Database>(
+            "http://127.0.0.1:54321",
+            "test-anon-key",
+            {
+              auth: { autoRefreshToken: false, persistSession: false },
+              global: {
+                fetch: async () =>
+                  Response.json({ ...writtenTask, ...timestamps }),
+              },
+            },
+          ),
+          tenantId: TENANT,
+          profileId: USER,
+          assignmentId: ASSIGNMENT,
+        },
+        "update",
+        "task-committed",
+        { title: "Send thank-you card" },
+      );
+
+    await expect(
+      updateTask({ created_at: null, updated_at: null }),
+    ).resolves.toMatchObject({ created_at: null, updated_at: null });
+
+    await expect(
+      updateTask({ created_at: "2026-06-01T00:00:00.000Z", updated_at: null }),
+    ).resolves.toMatchObject({
+      created_at: "2026-06-01T00:00:00.000Z",
+      updated_at: "2026-06-01T00:00:00.000Z",
+    });
+  });
+
+  it("B7: GET /api/posts validates feed_post_authors RPC response with Zod at the boundary", async () => {
+    vi.stubGlobal(
+      "fetch",
+      donorFetch(
+        portalFetch({
+          from(table: string) {
+            if (table === "posts") {
+              return {
+                data: [
+                  {
+                    id: "66666666-6666-4666-8666-666666666666",
+                    tenant_id: TENANT,
+                    missionary_id: USER,
+                    ministry_assignment_id: WORKER,
+                    title: "Update",
+                    content: "Hello",
+                    post_type: "update",
+                    visibility: "public",
+                    status: "published",
+                    created_at: "2026-06-01T00:00:00.000Z",
+                    like_count: 0,
+                    prayer_count: 0,
+                    comment_count: 0,
+                    fires_count: 0,
+                    image_url: null,
+                    media: [],
+                    worker_withheld: false,
+                  },
+                ],
+                error: null,
+              };
+            }
+
+            throw new Error(`Unexpected portal table ${table}`);
+          },
+          rpc(fn: string) {
+            if (fn === "feed_post_authors") {
+              return {
+                data: [{ bad_field: 123 }],
+                error: null,
+              };
+            }
+
+            throw new Error(`Unexpected portal RPC ${fn}`);
+          },
+        }),
+      ),
+    );
+
     const { GET } = await import("../../../../packages/api/src/posts/index");
+
     const res = await GET(
       new NextRequest("http://localhost/api/posts", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
+        },
       }),
     );
+
     expect(res.status).toBe(400);
   });
 });

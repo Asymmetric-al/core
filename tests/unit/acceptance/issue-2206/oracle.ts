@@ -20,10 +20,10 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { z } from "zod";
 
 export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "..",
   "..",
   "..",
@@ -68,7 +68,7 @@ export const CODE_POINT_PURPOSE_ORDER = [
  * an array index, so JavaScript's own integer-key ordering does not interfere.
  * The `omitted` key is undefined and must be dropped; array order is kept.
  */
-export function canonicalSampleInput(): Record<string, unknown> {
+export function canonicalSampleInput() {
   return {
     h: 1,
     ch: { y: 1, X: 2, x_: 3, "x.": 4 },
@@ -129,6 +129,12 @@ export interface LocaleProbeReport {
   admissionDigest: string | null;
 }
 
+const reportValue = z.json();
+
+export type ObservedLocaleReport = Partial<
+  Record<keyof LocaleProbeReport, z.infer<typeof reportValue>>
+>;
+
 export interface ChildRun {
   status: number | null;
   output: string;
@@ -136,10 +142,12 @@ export interface ChildRun {
 
 const VITEST_CLI = path.join(REPO_ROOT, "node_modules/vitest/vitest.mjs");
 const ROOT_CONFIG = path.join(REPO_ROOT, "vitest.config.mts");
+
 const PROBE_CONFIG = path.join(
   REPO_ROOT,
   "tests/unit/acceptance/issue-2206/probe/vitest.locale.config.mts",
 );
+
 const PROBE_FILE =
   "tests/unit/acceptance/issue-2206/probe/locale-probe.probe.ts";
 
@@ -153,10 +161,15 @@ function localeEnv(
   extra: Record<string, string>,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
+
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) continue;
+    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) {
+      continue;
+    }
+
     env[key] = value;
   }
+
   return {
     ...env,
     ...extra,
@@ -175,9 +188,14 @@ function runVitest(args: string[], env: NodeJS.ProcessEnv): Promise<ChildRun> {
       [VITEST_CLI, "run", "--no-fsModuleCache", ...args],
       { cwd: REPO_ROOT, env },
     );
+
     let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
     child.on("error", reject);
     child.on("close", (status) => resolve({ status, output }));
   });
@@ -186,20 +204,26 @@ function runVitest(args: string[], env: NodeJS.ProcessEnv): Promise<ChildRun> {
 /** Runs the probe in a fresh Vitest process started under `lang`. */
 export async function probeLocale(
   lang: string,
-): Promise<{ run: ChildRun; report: LocaleProbeReport | null }> {
+): Promise<{ run: ChildRun; report: ObservedLocaleReport | null }> {
   const scratch = mkdtempSync(path.join(tmpdir(), "acc-2206-"));
   const outFile = path.join(scratch, "report.json");
+
   try {
     const run = await runVitest(
       ["--config", PROBE_CONFIG, PROBE_FILE],
       localeEnv(lang, { ACC_2206_PROBE_OUT: outFile }),
     );
-    let report: LocaleProbeReport | null = null;
+
+    let report: ObservedLocaleReport | null = null;
+
     try {
-      report = JSON.parse(readFileSync(outFile, "utf8")) as LocaleProbeReport;
+      report = z
+        .record(z.string(), reportValue)
+        .parse(JSON.parse(readFileSync(outFile, "utf-8")));
     } catch {
       report = null;
     }
+
     return { run, report };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -215,5 +239,5 @@ export function runDigestUnitTestUnder(lang: string): Promise<ChildRun> {
 }
 
 export function readRepoFile(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }

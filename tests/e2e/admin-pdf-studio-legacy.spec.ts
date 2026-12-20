@@ -1,16 +1,41 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
+
+import type { PdfTemplateRowAnswer } from "../../packages/api/src/pdf-templates/answers";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
-import { demoTenantPath } from "./helpers/tenant-address";
+import { demoTenantPath, TENANTS } from "./helpers/tenant-address";
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
+
+function createDeferred() {
+  let resolveDeferred!: () => void;
+
+  const promise = new Promise<void>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
 
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+
+  const parsedAvailability = demoAvailabilitySchema.parse(
+    await availability.json(),
+  );
+
+  const roles = getDemoRoleMap(parsedAvailability) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -18,6 +43,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
@@ -65,13 +91,29 @@ test.describe("Admin PDF Studio legacy editor", () => {
       .toBeGreaterThan(1 / 3);
   });
 });
+
 test("recovers the selected document after an unavailable editor embed at 390px", async ({
   page,
 }, testInfo) => {
   const templateName = "Quarterly donor report";
   const originalText = "Three field updates for the spring report.";
-  const template = {
+
+  const template: PdfTemplateRowAnswer = {
     id: "local-pdf-quarterly",
+    tenant_id: TENANTS.demo,
+    thumbnail: null,
+    html: null,
+    margins: null,
+    tags: [],
+    is_default: false,
+    native_schema_version: null,
+    native_template_current_draft_version_id: null,
+    native_template_current_published_version_id: null,
+    legacy_unlayer_project_id: null,
+    migration_status: "not_started",
+    migration_report: null,
+    created_by: null,
+    created_at: "2026-11-01T12:00:00Z",
     name: templateName,
     description: "Fixture for document recovery.",
     category: "custom",
@@ -92,20 +134,24 @@ test("recovers the selected document after an unavailable editor embed at 390px"
       },
     },
   };
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/pdf-templates", (route) =>
     route.fulfill({ json: { success: true, templates: [template] } }),
   );
 
   let attempts = 0;
-  const provider = Promise.withResolvers<void>();
+  const provider = createDeferred();
   const scriptURL = "https://editor.unlayer.com/embed.js?2";
   await page.route(scriptURL, async (route) => {
     attempts++;
+
     if (attempts === 1) {
       await route.abort("failed");
+
       return;
     }
+
     await provider.promise;
     await route.fulfill({
       contentType: "application/javascript",
@@ -118,13 +164,16 @@ test("recovers the selected document after an unavailable editor embed at 390px"
     await page.goto(adminPath(demoTenantPath("/pdf")));
     const retry = page.getByRole("button", { name: "Retry editor" });
     const save = page.getByRole("button", { name: "Save", exact: true });
+
     const exportButton = page.getByRole("button", {
       name: "Export",
       exact: true,
     });
+
     const scrollHint = page.getByText(
       /Scroll left or right within the editor below/i,
     );
+
     await expect(retry).toBeVisible();
     await expect(scrollHint).toBeHidden();
     await expect(retry).toBeInViewport({ ratio: 1 });
@@ -136,9 +185,11 @@ test("recovers the selected document after an unavailable editor embed at 390px"
     await page.getByRole("button", { name: new RegExp(templateName) }).click();
     const selected = page.getByText(templateName, { exact: true }).first();
     await expect(selected).toBeVisible();
+
     const before = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
+
     expect(before).toBe(0);
     await testInfo.attach("PDF editor unavailable", {
       body: await page.screenshot(),

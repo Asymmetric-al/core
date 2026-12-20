@@ -1,9 +1,23 @@
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { AuthSessionMissingError, createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import { createE2EAuthCookieValue } from "@asym/auth/e2e-auth";
 import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * Payload's strategy under the Web Studio cookie (plan 5.2 and 6.5; AL-2675,
@@ -13,27 +27,20 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
  * write must come from a document rendered for the same tenant and row.
  */
 
-type Strategy = {
-  authenticate: (args: {
-    headers: Headers;
-    payload: unknown;
-    req?: { method?: string; context: Record<string, unknown> };
-    isGraphQL?: boolean;
-  }) => Promise<{ user: Record<string, unknown> | null }>;
-};
-
 const SECRET = "unit-test-payload-secret";
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 
-let nextId = 0x300;
+let nextId = 0x3_00;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff" = "staff",
   isTenantAdmin = false,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -45,14 +52,15 @@ function row(
   };
 }
 
-let createSupabaseAuthStrategy: (deps?: Record<string, unknown>) => Strategy;
-let readWebStudioRefusal: (req: unknown) => string | null;
+let createSupabaseAuthStrategy: typeof import("../../../apps/admin/src/cms/auth/supabase-strategy").createSupabaseAuthStrategy;
+
+let readWebStudioRefusal: typeof import("../../../apps/admin/src/cms/auth/web-studio-refusal").readWebStudioRefusal;
 
 beforeAll(async () => {
   ({ createSupabaseAuthStrategy } =
-    (await import("../../../apps/admin/src/cms/auth/supabase-strategy")) as never);
+    await import("../../../apps/admin/src/cms/auth/supabase-strategy"));
   ({ readWebStudioRefusal } =
-    (await import("../../../apps/admin/src/cms/auth/web-studio-refusal")) as never);
+    await import("../../../apps/admin/src/cms/auth/web-studio-refusal"));
 });
 
 function fakes({
@@ -65,35 +73,79 @@ function fakes({
   readFails?: boolean;
 }) {
   const reads = { assignments: 0 };
-  const client = {
-    auth: {
-      getUser: vi.fn(async () => ({
-        data: { user: signedIn ? { id: USER, email: "s@example.org" } : null },
-      })),
+
+  const client = createClient<Database>(
+    "https://example.supabase.co",
+    "anon-key",
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+
+          if (url.pathname !== "/rest/v1/rpc/current_user_assignments") {
+            throw new Error(url.pathname);
+          }
+
+          reads.assignments += 1;
+
+          if (readFails) {
+            return Response.json(
+              { message: "connection reset" },
+              { status: 503 },
+            );
+          }
+
+          return Response.json(rows);
+        },
+      },
     },
-    rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
-      reads.assignments += 1;
-      return readFails
-        ? { data: null, error: { message: "connection reset" } }
-        : { data: rows, error: null };
-    }),
-    from: vi.fn(),
-  };
-  const payload = {
-    find: vi.fn(async () => ({ docs: [] })),
-    create: vi.fn(async (options: { data: object }) => ({
-      id: 5,
-      ...options.data,
-    })),
-    update: vi.fn(async (options: { id: unknown; data: object }) => ({
-      id: options.id,
-      ...options.data,
-    })),
-  };
+  );
+
+  vi.spyOn(client.auth, "getUser").mockResolvedValue(
+    signedIn
+      ? {
+          data: {
+            user: {
+              id: USER,
+              email: "s@example.org",
+              aud: "authenticated",
+              created_at: "2026-11-18T00:00:00Z",
+              app_metadata: {},
+              user_metadata: {},
+            },
+          },
+          error: null,
+        }
+      : { data: { user: null }, error: new AuthSessionMissingError() },
+  );
+  const payload = new BasePayload();
+  vi.spyOn(payload, "find").mockResolvedValue({
+    docs: [],
+    hasNextPage: false,
+    hasPrevPage: false,
+    limit: 0,
+    pagingCounter: 1,
+    totalDocs: 0,
+    totalPages: 1,
+  });
+  vi.spyOn(payload, "create").mockImplementation(async ({ data }) => ({
+    id: 5,
+    ...data,
+  }));
+  vi.spyOn(payload, "update").mockImplementation(async ({ id, data }) => ({
+    id,
+    ...data,
+  }));
+
   const strategy = createSupabaseAuthStrategy({
     createSupabaseClient: vi.fn(() => client),
   });
+
   return { strategy, payload, reads };
 }
 
@@ -101,8 +153,12 @@ async function webStudioCookie(tenantId: string, assignmentId: string) {
   return `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId, assignmentId }, SECRET)}`;
 }
 
-function req(method: string) {
-  return { method, context: {} as Record<string, unknown> };
+async function req(payload: BasePayload, method: string) {
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  return await createPayloadRequest({ payload, req: { method } });
 }
 
 beforeEach(() => {
@@ -129,6 +185,7 @@ describe("the organization a Web Studio request acts in", () => {
         }),
         payload,
       });
+
       expect(user).toMatchObject({
         tenantId: tenant,
         assignmentId: assignment,
@@ -139,7 +196,7 @@ describe("the organization a Web Studio request acts in", () => {
 
   it("is nothing for that person without a cookie: the resolver never guesses", async () => {
     const { strategy, payload } = fakes({ rows: [row(TA), row(TB)] });
-    const request = req("GET");
+    const request = await req(payload, "GET");
 
     const { user } = await strategy.authenticate({
       headers: new Headers({ cookie: "sb=1" }),
@@ -156,7 +213,8 @@ describe("the organization a Web Studio request acts in", () => {
     const { strategy, payload } = fakes({ rows: [row(TA), b] });
 
     for (const method of ["GET", "PATCH"]) {
-      const request = req(method);
+      const request = await req(payload, method);
+
       const { user } = await strategy.authenticate({
         headers: new Headers({
           cookie: "sb=1",
@@ -167,6 +225,7 @@ describe("the organization a Web Studio request acts in", () => {
         payload,
         req: request,
       });
+
       expect(user, method).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("no_selection");
     }
@@ -193,12 +252,14 @@ describe("the organization a Web Studio request acts in", () => {
       await webStudioCookie(TB, a.id),
       `${WEB_STUDIO_TENANT_COOKIE}=v1.${TA}.${a.id}.forged`,
     ]) {
-      const request = req("GET");
+      const request = await req(payload, "GET");
+
       const { user } = await strategy.authenticate({
         headers: new Headers({ cookie: `sb=1; ${cookie}` }),
         payload,
         req: request,
       });
+
       // One staff row left is no licence to fall back to it.
       expect(user).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("no_selection");
@@ -211,7 +272,7 @@ describe("the organization a Web Studio request acts in", () => {
   it("is nothing, unmarked, when the person's rows cannot be read", async () => {
     const a = row(TA);
     const { strategy, payload } = fakes({ rows: [a], readFails: true });
-    const request = req("GET");
+    const request = await req(payload, "GET");
 
     const { user } = await strategy.authenticate({
       headers: new Headers({
@@ -229,6 +290,7 @@ describe("the organization a Web Studio request acts in", () => {
     const a = row(TA);
     const rows = [a, row(TB)];
     const { strategy, payload, reads } = fakes({ rows });
+
     const headers = new Headers({
       cookie: `sb=1; ${await webStudioCookie(TA, a.id)}`,
     });
@@ -243,7 +305,7 @@ describe("the organization a Web Studio request acts in", () => {
 
   it("marks a request with no session, so Payload answers it 401 and never redirects", async () => {
     const { strategy, payload } = fakes({ rows: [row(TA)], signedIn: false });
-    const request = req("PATCH");
+    const request = await req(payload, "PATCH");
 
     const { user } = await strategy.authenticate({
       headers: new Headers({ cookie: "sb=expired" }),
@@ -259,6 +321,7 @@ describe("the organization a Web Studio request acts in", () => {
     process.env.E2E_AUTH_BYPASS = "true";
     process.env.E2E_AUTH_SECRET = "cms-strategy-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
+
     const memberships = [
       {
         id: "00000000-0000-4000-8000-0000000e2e31",
@@ -275,12 +338,14 @@ describe("the organization a Web Studio request acts in", () => {
         isTenantAdmin: false,
       },
     ];
+
     const e2e = `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
       userId: "00000000-0000-4000-8000-0000000e2e30",
       role: "staff",
       tenantId: TA,
       memberships,
     })}`;
+
     const { strategy, payload } = fakes({ rows: [], signedIn: false });
     const host = "localhost:3030";
 
@@ -288,15 +353,20 @@ describe("the organization a Web Studio request acts in", () => {
       headers: new Headers({ cookie: e2e, host }),
       payload,
     });
+
     expect(none.user).toBeNull();
+
+    const membership = memberships[1];
+    assert.isDefined(membership);
 
     const chosen = await strategy.authenticate({
       headers: new Headers({
-        cookie: `${e2e}; ${await webStudioCookie(TB, memberships[1]!.id)}`,
+        cookie: `${e2e}; ${await webStudioCookie(TB, membership.id)}`,
         host,
       }),
       payload,
     });
+
     expect(chosen.user).toMatchObject({ tenantId: TB });
   });
 });
@@ -307,6 +377,7 @@ describe("a REST call from a Web Studio document", () => {
     const b = row(TB);
     const harness = fakes({ rows: [a, b] });
     const cookie = `sb=1; ${await webStudioCookie(TB, b.id)}`;
+
     return { ...harness, a, b, cookie };
   }
 
@@ -320,7 +391,7 @@ describe("a REST call from a Web Studio document", () => {
         "x-asym-assignment": b.id,
       }),
       payload,
-      req: req("PATCH"),
+      req: await req(payload, "PATCH"),
     });
 
     expect(user).toMatchObject({ tenantId: TB });
@@ -330,7 +401,8 @@ describe("a REST call from a Web Studio document", () => {
     const { strategy, payload, a, cookie } = await setup();
 
     for (const method of ["POST", "PATCH", "PUT", "DELETE", "GET"]) {
-      const request = req(method);
+      const request = await req(payload, method);
+
       const { user } = await strategy.authenticate({
         headers: new Headers({
           cookie,
@@ -340,6 +412,7 @@ describe("a REST call from a Web Studio document", () => {
         payload,
         req: request,
       });
+
       expect(user, method).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("scope_mismatch");
     }
@@ -353,12 +426,14 @@ describe("a REST call from a Web Studio document", () => {
       { "x-asym-tenant": TB },
       { "x-asym-assignment": b.id },
     ]) {
-      const request = req("POST");
+      const request = await req(payload, "POST");
+
       const { user } = await strategy.authenticate({
         headers: new Headers({ cookie, ...extra }),
         payload,
         req: request,
       });
+
       expect(user).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("scope_mismatch");
     }
@@ -367,13 +442,15 @@ describe("a REST call from a Web Studio document", () => {
   it("over GraphQL must name its document like a REST write, until WP6 removes the route (council C4)", async () => {
     const { strategy, payload, b, cookie } = await setup();
 
-    const unnamed = req("POST");
+    const unnamed = await req(payload, "POST");
+
     const refused = await strategy.authenticate({
       headers: new Headers({ cookie }),
       payload,
       req: unnamed,
       isGraphQL: true,
     });
+
     expect(refused.user).toBeNull();
     expect(readWebStudioRefusal(unnamed)).toBe("scope_mismatch");
 
@@ -384,9 +461,10 @@ describe("a REST call from a Web Studio document", () => {
         "x-asym-assignment": b.id,
       }),
       payload,
-      req: req("POST"),
+      req: await req(payload, "POST"),
       isGraphQL: true,
     });
+
     expect(named.user).toMatchObject({ tenantId: TB });
   });
 
@@ -396,7 +474,7 @@ describe("a REST call from a Web Studio document", () => {
     const { user } = await strategy.authenticate({
       headers: new Headers({ cookie }),
       payload,
-      req: req("GET"),
+      req: await req(payload, "GET"),
     });
 
     expect(user).toMatchObject({ tenantId: TB });

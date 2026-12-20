@@ -1,13 +1,19 @@
 import { createRequire } from "node:module";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import config from "../next.config";
 
 // Next's own matcher for a `headers()` source; it ships without types.
-const { pathToRegexp } = createRequire(import.meta.url)(
-  "next/dist/compiled/path-to-regexp",
-) as { pathToRegexp: (source: string) => RegExp };
+const { pathToRegexp } = z
+  .object({
+    pathToRegexp: z.function({
+      input: [z.string()],
+      output: z.instanceof(RegExp),
+    }),
+  })
+  .parse(createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"));
 
 // Observed through the operator's tunnel on 12 November 2026 (about 13 KB/s):
 // every response, hashed assets included, was sent `no-store`, so each visit
@@ -20,14 +26,19 @@ describe("response caching", () => {
         rule.headers.map((header) => [header.key, header.value]),
       ),
     }));
+
   // Next applies every matching rule in order; the last value for a key wins.
-  const header = async (pathname: string, key: string) =>
-    (await rules())
-      .filter((rule) => rule.matches(pathname))
-      .reduce<string | undefined>(
-        (value, rule) => rule.headers.get(key) ?? value,
-        undefined,
-      );
+  const header = async (pathname: string, key: string) => {
+    let value: string | undefined;
+
+    for (const rule of await rules()) {
+      if (rule.matches(pathname)) {
+        value = rule.headers.get(key) ?? value;
+      }
+    }
+
+    return value;
+  };
 
   it("never lets a page, the icon or an API answer be stored", async () => {
     for (const pathname of [
@@ -37,10 +48,11 @@ describe("response caching", () => {
       "/api/console/issues/2233",
       "/_next/data/x.json",
       "/_next/image",
-    ])
-      expect(await header(pathname, "Cache-Control"), pathname).toBe(
+    ]) {
+      await expect(header(pathname, "Cache-Control"), pathname).resolves.toBe(
         "no-store",
       );
+    }
   });
 
   it("leaves hashed build assets to Next's own immutable caching", async () => {
@@ -48,18 +60,26 @@ describe("response caching", () => {
       "/_next/static/chunks/369-831b97ea4503fd41.js",
       "/_next/static/css/bbc47d5c80d08977.css",
       "/_next/static/media/8a1d8947e5852e30.p.woff2",
-    ])
-      expect(await header(pathname, "Cache-Control"), pathname).toBeUndefined();
+    ]) {
+      await expect(
+        header(pathname, "Cache-Control"),
+        pathname,
+      ).resolves.toBeUndefined();
+    }
   });
 
   it("keeps the security headers on every response", async () => {
     for (const pathname of ["/", "/_next/static/chunks/a.js", "/api/x"]) {
-      expect(await header(pathname, "X-Content-Type-Options")).toBe("nosniff");
-      expect(await header(pathname, "X-Frame-Options")).toBe("DENY");
-      expect(await header(pathname, "Referrer-Policy")).toBe("no-referrer");
-      expect(await header(pathname, "Content-Security-Policy")).toContain(
-        "frame-ancestors 'none'",
+      await expect(header(pathname, "X-Content-Type-Options")).resolves.toBe(
+        "nosniff",
       );
+      await expect(header(pathname, "X-Frame-Options")).resolves.toBe("DENY");
+      await expect(header(pathname, "Referrer-Policy")).resolves.toBe(
+        "no-referrer",
+      );
+      await expect(
+        header(pathname, "Content-Security-Policy"),
+      ).resolves.toContain("frame-ancestors 'none'");
     }
   });
 });

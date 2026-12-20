@@ -15,7 +15,8 @@ describe("AL-2671 issue 2874 item 32, point 4: the server sanitizer fails closed
   });
 
   it("refuses a window DOMPurify reports unsupported, where sanitize would return its input unchanged", () => {
-    const unsupported = {} as Parameters<typeof purifyFor>[0];
+    const unsupported = new JSDOM().window;
+    Object.defineProperty(unsupported, "Element", { value: undefined });
     expect(() => purifyFor(unsupported)).toThrow(
       /DOMPurify does not support this window/,
     );
@@ -30,7 +31,7 @@ describe("AL-2671 issue 2874 item 32, point 4: the server sanitizer fails closed
   });
 });
 
-const ROOT = path.resolve(__dirname, "../../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
 const BUNDLE_WITH_BOTH_CONDITIONS = `
 const built = await Bun.build({
@@ -55,13 +56,14 @@ describe("AL-2671 issue 2874 item 32, point 6: no toolchain is led from the brow
   it("bundles the sanitizer with both the browser and the node conditions without jsdom", () => {
     const run = spawnSync("bun", ["-e", BUNDLE_WITH_BOTH_CONDITIONS], {
       cwd: ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 64 * 1024 * 1024,
       env: {
         ...process.env,
         SANITIZE_ENTRY: path.join(ROOT, "packages/lib/html/sanitize.ts"),
       },
     });
+
     const line = run.stdout.trim().split("\n").at(-1) ?? "";
     expect(line, run.stderr).toMatch(/^\{/);
     expect(JSON.parse(line)).toEqual({

@@ -1,11 +1,32 @@
+import type { SpawnSyncOptions, SpawnSyncReturns } from "node:child_process";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const spawnSync = vi.hoisted(() => vi.fn());
-vi.mock("node:child_process", () => ({ spawnSync }));
-
 import { runPsql, runPsqlFile } from "../../../scripts/cms/lib/postgres.mjs";
+
+type PsqlResult = Pick<SpawnSyncReturns<string>, "status"> &
+  Partial<Pick<SpawnSyncReturns<string>, "stdout" | "stderr">>;
+
+type PsqlCommand = (
+  command: string,
+  args: string[],
+  options: SpawnSyncOptions & { env: NodeJS.ProcessEnv },
+) => PsqlResult;
+
+const spawnSync = vi.hoisted(() => vi.fn<PsqlCommand>());
+
+function lastCall() {
+  const call = spawnSync.mock.calls.at(-1);
+
+  if (call === undefined) {
+    throw new TypeError("Expected a psql call");
+  }
+
+  return call;
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Inspect psql arguments, launch directory and environment for version probes and SQL execution without launching a database process.
+vi.mock("node:child_process", () => ({ spawnSync }));
 
 /**
  * The release job's certificate fixtures (review M3). A CA file the builder
@@ -13,16 +34,14 @@ import { runPsql, runPsqlFile } from "../../../scripts/cms/lib/postgres.mjs";
  */
 const caFixture = (name: string) =>
   path.resolve("tests/unit/scripts/release/fixtures/ca", name);
+
 const CA_FILE = caFixture("ca.crt");
 
 /**
  * Review N6: a hosted address makes the builder ask `psql --version` first.
  * The fake answers it with a version, and every other call with `value`.
  */
-const answer = (
-  value: Record<string, unknown>,
-  version = "psql (PostgreSQL) 17.11\n",
-) =>
+const answer = (value: PsqlResult, version = "psql (PostgreSQL) 17.11\n") =>
   spawnSync.mockImplementation((_command: string, args: string[] = []) =>
     args[0] === "--version"
       ? { status: 0, stdout: version, stderr: "" }
@@ -37,6 +56,7 @@ const databaseUrl =
 beforeEach(() => {
   vi.stubEnv("PGSSLROOTCERT", CA_FILE);
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -47,20 +67,25 @@ describe("CMS PostgreSQL command connection", () => {
     spawnSync.mockClear();
     runPsql("SELECT 1", { databaseUrl, cwd: "fixture-dir" });
     runPsqlFile("fixture.sql", { databaseUrl, cwd: "fixture-dir" });
-    expect(spawnSync.mock.calls.map((call) => call[2].cwd)).toEqual(
-      Array(4).fill("fixture-dir"),
-    );
+    expect(spawnSync.mock.calls.map((call) => call[2].cwd)).toEqual([
+      "fixture-dir",
+      "fixture-dir",
+      "fixture-dir",
+      "fixture-dir",
+    ]);
   });
+
   it("honours the query password over the login part without passing either in argv", () => {
     answer({ status: 0, stdout: "1", stderr: "" });
     runPsql("SELECT 1", {
       databaseUrl:
         "postgres://unit:login-fixture@localhost/unit?password=query-fixture",
     });
-    const [, args, options] = spawnSync.mock.calls.at(-1)!;
+    const [, args, options] = lastCall();
     expect(options.env.PGPASSWORD).toBe("query-fixture");
     expect(args.join(" ")).not.toMatch(/login-fixture|query-fixture/);
   });
+
   it.each(["", "?sslmode=require", "?sslmode=disable"])(
     "requires verified hosted TLS for query %j before starting psql",
     (query) => {
@@ -73,11 +98,12 @@ describe("CMS PostgreSQL command connection", () => {
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );
+
   it("uses encrypted libpq-compatible settings without putting credentials in argv", () => {
     answer({ status: 0, stdout: "1\n", stderr: "" });
 
     expect(runPsql("SELECT 1;", { databaseUrl })).toBe("1");
-    const [, args, options] = spawnSync.mock.calls.at(-1)!;
+    const [, args, options] = lastCall();
 
     expect(args).not.toContain(databaseUrl);
     expect(JSON.stringify(args)).not.toContain("password");
@@ -98,7 +124,7 @@ describe("CMS PostgreSQL command connection", () => {
     answer({ status: 0 });
 
     runPsqlFile("reviewed-migration.sql", { singleTransaction: true });
-    const [, args, options] = spawnSync.mock.calls.at(-1)!;
+    const [, args, options] = lastCall();
 
     expect(args).toContain("--single-transaction");
     expect(args).not.toContain(databaseUrl);
@@ -112,7 +138,7 @@ describe("CMS PostgreSQL command connection", () => {
       databaseUrl: "postgres://localhost/unit?sslmode=no-verify",
     });
 
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGSSLMODE).toBe("require");
+    expect(lastCall()[2].env.PGSSLMODE).toBe("require");
   });
 
   // Review L2: the address is the whole target. Of the ambient PG*
@@ -131,24 +157,29 @@ describe("CMS PostgreSQL command connection", () => {
       PGTARGETSESSIONATTRS: "read-write",
       PGSSLROOTCERT: CA_FILE,
       PGPASSWORD: "ambient-password",
-    }))
+    })) {
       vi.stubEnv(key, value);
+    }
+
     answer({ status: 0, stdout: "1", stderr: "" });
     runPsql("SELECT 1;", {
       databaseUrl: "postgresql://db.example/postgres?sslmode=verify-full",
     });
-    const env = spawnSync.mock.calls.at(-1)![2].env;
+    const env = lastCall()[2].env;
     expect(env.PGHOST).toBe("db.example");
     expect(env.PGDATABASE).toBe("postgres");
     expect(env.PGSSLMODE).toBe("verify-full");
+
     for (const key of [
       "PGHOSTADDR",
       "PGPORT",
       "PGUSER",
       "PGOPTIONS",
       "PGTARGETSESSIONATTRS",
-    ])
+    ]) {
       expect(env[key], key).toBeUndefined();
+    }
+
     expect(env.PGSSLROOTCERT).toBe(CA_FILE);
     expect(env.PGPASSWORD).toBe("ambient-password");
   });
@@ -165,7 +196,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(() =>
       runPsql("SELECT 1;", { databaseUrl: `${databaseUrl}${extra}` }),
     ).toThrow(/refused/);
-    expect(spawnSync.mock.calls).toHaveLength(priorCalls);
+    expect(spawnSync).toHaveBeenCalledTimes(priorCalls);
   });
 
   it("hands the local CMS session role to psql as PGOPTIONS, for a loopback address only", () => {
@@ -174,9 +205,7 @@ describe("CMS PostgreSQL command connection", () => {
       databaseUrl:
         "postgresql://postgres:postgres@127.0.0.1:54322/postgres?options=-c%20role%3Dcms_owner",
     });
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGOPTIONS).toBe(
-      "-c role=cms_owner",
-    );
+    expect(lastCall()[2].env.PGOPTIONS).toBe("-c role=cms_owner");
   });
 
   it("reports malformed credential encoding without leaking the URL", () => {
@@ -193,16 +222,12 @@ describe("CMS PostgreSQL command connection", () => {
     answer({ status: 0, stdout: "1", stderr: "" });
 
     runPsql("SELECT 1;", { databaseUrl });
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGSERVICE).toBeUndefined();
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGHOST).toBe(
-      "pooler.example.com",
-    );
+    expect(lastCall()[2].env.PGSERVICE).toBeUndefined();
+    expect(lastCall()[2].env.PGHOST).toBe("pooler.example.com");
 
     runPsqlFile("reviewed-migration.sql", { databaseUrl });
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGSERVICE).toBeUndefined();
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGHOST).toBe(
-      "pooler.example.com",
-    );
+    expect(lastCall()[2].env.PGSERVICE).toBeUndefined();
+    expect(lastCall()[2].env.PGHOST).toBe("pooler.example.com");
   });
 
   it("rejects explicit service routing before starting psql", () => {
@@ -214,7 +239,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(() =>
       runPsqlFile("reviewed-migration.sql", { databaseUrl: routedUrl }),
     ).toThrow("service");
-    expect(spawnSync.mock.calls).toHaveLength(priorCalls);
+    expect(spawnSync).toHaveBeenCalledTimes(priorCalls);
   });
 
   // Review L2: the query is read as libpq reads it: %XX decoded, + kept.
@@ -223,9 +248,7 @@ describe("CMS PostgreSQL command connection", () => {
     runPsql("SELECT 1;", {
       databaseUrl: `${databaseUrl}&application_name=core%20local+cms`,
     });
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGAPPNAME).toBe(
-      "core local+cms",
-    );
+    expect(lastCall()[2].env.PGAPPNAME).toBe("core local+cms");
   });
 
   // Review L1: the builder never decodes the host, and requires SCRAM for a
@@ -236,7 +259,7 @@ describe("CMS PostgreSQL command connection", () => {
       databaseUrl:
         "postgresql://cms_owner.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
     });
-    const env = spawnSync.mock.calls.at(-1)![2].env;
+    const env = lastCall()[2].env;
     expect(env.PGHOST).toBe("aws-0-us-east-1.pooler.supabase.com");
     expect(env.PGREQUIREAUTH).toBe("scram-sha-256");
     expect(() =>
@@ -291,6 +314,7 @@ const HOSTILE_PG_ENV = {
   PGPASSWORD: "ambient-password",
   PGSSLROOTCERT: CA_FILE,
 };
+
 const pgOnly = (env: Record<string, string | undefined>) =>
   Object.fromEntries(
     Object.entries(env).filter(([key]) => key.startsWith("PG")),
@@ -298,14 +322,16 @@ const pgOnly = (env: Record<string, string | undefined>) =>
 
 describe("the CMS builder's ambient settings (review M3)", () => {
   it("keeps nothing of a hostile environment but the shared list", () => {
-    for (const [key, value] of Object.entries(HOSTILE_PG_ENV))
+    for (const [key, value] of Object.entries(HOSTILE_PG_ENV)) {
       vi.stubEnv(key, value);
+    }
+
     answer({ status: 0, stdout: "1\n", stderr: "" });
     runPsql("SELECT 1;", {
       databaseUrl:
         "postgresql://cms_owner.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full",
     });
-    const [, , options] = spawnSync.mock.calls.at(-1)!;
+    const options = lastCall()[2];
     expect(pgOnly(options.env)).toEqual({
       PGHOST: "aws-0-us-west-2.pooler.supabase.com",
       PGPORT: "5432",
@@ -376,18 +402,22 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
     ],
   ])(
     "refuses %s for a hosted address, before psql starts",
-    (_case, ambient, databaseUrl, words) => {
-      for (const [key, value] of Object.entries(ambient))
+    (_case, ambient, address, words) => {
+      for (const [key, value] of Object.entries(ambient)) {
         vi.stubEnv(key, value);
+      }
+
       spawnSync.mockReset();
       answer({ status: 0, stdout: "1\n", stderr: "" });
+
       for (const call of [
-        () => runPsql("SELECT 1;", { databaseUrl }),
-        () => runPsqlFile("x.sql", { databaseUrl }),
+        () => runPsql("SELECT 1;", { databaseUrl: address }),
+        () => runPsqlFile("x.sql", { databaseUrl: address }),
       ]) {
         expect(call).toThrow(/CMS database connection is refused/);
         expect(call).toThrow(words);
       }
+
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );
@@ -404,20 +434,23 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
     ],
   ])(
     "refuses a hosted address with %s, before psql starts, and names what to set",
-    (_case, ambient, databaseUrl) => {
+    (_case, ambient, address) => {
       vi.stubEnv("PGSSLROOTCERT", ambient);
       expect(process.env.PGSSLROOTCERT).toBe(ambient);
       spawnSync.mockReset();
       answer({ status: 0, stdout: "1\n", stderr: "" });
+
       for (const call of [
-        () => runPsql("SELECT 1;", { databaseUrl }),
-        () => runPsqlFile("x.sql", { databaseUrl }),
-      ])
+        () => runPsql("SELECT 1;", { databaseUrl: address }),
+        () => runPsqlFile("x.sql", { databaseUrl: address }),
+      ]) {
         expect(call).toThrow(
-          databaseUrl !== hosted
-            ? /must set sslmode=verify-full/
-            : /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/,
+          address === hosted
+            ? /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/
+            : /must set sslmode=verify-full/,
         );
+      }
+
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );
@@ -436,7 +469,7 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
     vi.stubEnv("PGSSLROOTCERT", CA_FILE);
     answer({ status: 0, stdout: "1\n", stderr: "" });
     runPsql("SELECT 1;", { databaseUrl: hosted });
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGSSLROOTCERT).toBe(CA_FILE);
+    expect(lastCall()[2].env.PGSSLROOTCERT).toBe(CA_FILE);
   });
 
   it("leaves a loopback address's CA setting as it was", () => {
@@ -445,7 +478,7 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
     runPsql("SELECT 1;", {
       databaseUrl: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
     });
-    expect(spawnSync.mock.calls.at(-1)![2].env.PGSSLROOTCERT).toBe("system");
+    expect(lastCall()[2].env.PGSSLROOTCERT).toBe("system");
   });
 });
 

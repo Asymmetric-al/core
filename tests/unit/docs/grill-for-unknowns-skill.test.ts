@@ -4,8 +4,12 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import packageJson from "../../../package.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
+
 const repoRoot = process.cwd();
 const skillName = "grill-for-unknowns";
+
 const runtimeRoots = [
   "docs/ai/skills",
   ".agents/skills",
@@ -29,8 +33,10 @@ const upstreamFiles = [
 
 function listFiles(root: string, relativeRoot = ""): string[] {
   const directory = path.join(root, relativeRoot);
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relativePath = path.join(relativeRoot, entry.name);
+
     return entry.isDirectory()
       ? listFiles(root, relativePath)
       : [relativePath.replaceAll("\\", "/")];
@@ -38,7 +44,7 @@ function listFiles(root: string, relativeRoot = ""): string[] {
 }
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function readSkillFile(
@@ -68,27 +74,15 @@ describe("grill-for-unknowns skill", () => {
   });
 
   it("keeps pinned provenance, explicit-only discovery, and shared routing", () => {
-    const lock = JSON.parse(readRepoFile("skills-lock.json")) as {
-      skills: Record<
-        string,
-        {
-          source?: string;
-          sourceType?: string;
-          skillPath?: string;
-          computedHash?: string;
-        }
-      >;
-    };
     const skill = readSkillFile("docs/ai/skills", "SKILL.md");
+
     const provenance = readSkillFile(
       "docs/ai/skills",
       "references/upstream.md",
     );
+
     const skillRouting = readRepoFile("docs/ai/rules/agent-skill-routing.md");
     const askMatt = readRepoFile("docs/ai/skills/ask-matt/SKILL.md");
-    const packageJson = JSON.parse(readRepoFile("package.json")) as {
-      scripts: Record<string, string>;
-    };
 
     expect(skill).toContain(`\nname: ${skillName}\n`);
     expect(skill).toContain("version: 0.1.3");
@@ -98,6 +92,7 @@ describe("grill-for-unknowns skill", () => {
     expect(skill).toContain("<!-- CORE-OVERLAY-END -->");
     expect(provenance).toContain("d8d5f4b422b8be1301dd4a515d96589eaddc5f3c");
     expect(provenance).toContain("plugins/grill-for-unknowns/");
+
     const computedHash = createHash("sha256")
       .update(
         readFileSync(
@@ -105,6 +100,7 @@ describe("grill-for-unknowns skill", () => {
         ),
       )
       .digest("hex");
+
     expect(lock.skills[skillName]).toEqual({
       source: "nicobailon/grill-for-unknowns",
       sourceType: "github",
@@ -131,6 +127,7 @@ describe("grill-for-unknowns skill", () => {
   it("keeps Core client, trust, lineage, and workflow adaptations", () => {
     const readCanonical = (relativePath: string) =>
       readSkillFile("docs/ai/skills", relativePath);
+
     const readme = readCanonical("README.md");
     const skill = readCanonical("SKILL.md");
     const lineage = readCanonical("references/upstream-lineage.md");

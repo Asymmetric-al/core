@@ -14,14 +14,19 @@ const MARKER_FUNCTION = "platform.environment_kind()";
  * none. Returns { ok: true } only for `disposable`.
  */
 export function assessEnvironmentMarker(kind) {
-  if (kind === DISPOSABLE) return { ok: true, kind };
-  if (kind === null || kind === undefined || kind === "")
+  if (kind === DISPOSABLE) {
+    return { ok: true, kind };
+  }
+
+  if (kind === null || kind === undefined || kind === "") {
     return {
       ok: false,
       kind: null,
       reason:
         "has no environment marker, so it counts as not disposable (plan 7.5)",
     };
+  }
+
   return {
     ok: false,
     kind,
@@ -33,6 +38,7 @@ export function assessEnvironmentMarker(kind) {
 export function describeDatabase(databaseUrl) {
   try {
     const url = new URL(databaseUrl);
+
     return `${url.hostname}:${url.port || "5432"}${url.pathname || "/"}`;
   } catch {
     return "<unparseable database URL>";
@@ -45,6 +51,7 @@ function query(databaseUrl, sql, psqlBin) {
   } catch (error) {
     throw new Error(
       `could not read the environment marker: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
     );
   }
 }
@@ -59,12 +66,17 @@ export function readEnvironmentMarker({
     `select to_regprocedure('${MARKER_FUNCTION}') is not null`,
     psqlBin,
   );
-  if (present !== "t") return null;
+
+  if (present !== "t") {
+    return null;
+  }
+
   const kind = query(
     databaseUrl,
     `select coalesce(${MARKER_FUNCTION}, '')`,
     psqlBin,
   );
+
   return kind === "" ? null : kind;
 }
 
@@ -81,18 +93,24 @@ export function requireDisposableTarget({
   hint = "",
 }) {
   let kind;
+
   try {
     kind = readKind();
   } catch (error) {
     throw new Error(
       `refusing to ${action} ${where}: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
     );
   }
+
   const verdict = assessEnvironmentMarker(kind);
-  if (!verdict.ok)
+
+  if (!verdict.ok) {
     throw new Error(
       `refusing to ${action} ${where}: it ${verdict.reason}${verdict.kind === null ? hint : ""}`,
     );
+  }
+
   return verdict;
 }
 
@@ -106,7 +124,10 @@ export function requireDisposableDatabase({
   action = "reset or reseed",
   psqlBin,
 }) {
-  if (!databaseUrl) throw new Error(`refusing to ${action}: no database URL`);
+  if (!databaseUrl) {
+    throw new Error(`refusing to ${action}: no database URL`);
+  }
+
   return requireDisposableTarget({
     where: describeDatabase(databaseUrl),
     action,

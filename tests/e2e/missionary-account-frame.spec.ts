@@ -1,7 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { instant } from "@next/playwright";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { ConsoleMessage, Page, TestInfo } from "@playwright/test";
 
+import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import {
   DEMO_TENANT_PREFIX,
   demoTenantPath,
@@ -31,13 +33,23 @@ async function expectStandaloneAccountFrame(page: Page) {
 }
 
 async function expectFullViewportMain(page: Page) {
-  const viewport = page.viewportSize()!;
+  const viewport = page.viewportSize();
+
+  if (!viewport) {
+    throw new Error("Expected page viewport size");
+  }
+
   const main = await page.getByRole("main").boundingBox();
   expect(main).not.toBeNull();
-  expect(main!.x).toBe(0);
-  expect(main!.y).toBe(0);
-  expect(main!.width).toBe(viewport.width);
-  expect(main!.height).toBeGreaterThanOrEqual(viewport.height);
+
+  if (!main) {
+    throw new Error("Expected main landmark bounding box");
+  }
+
+  expect(main.x).toBe(0);
+  expect(main.y).toBe(0);
+  expect(main.width).toBe(viewport.width);
+  expect(main.height).toBeGreaterThanOrEqual(viewport.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     viewport.width,
   );
@@ -59,16 +71,19 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
 const WORKSPACE_READY_MS = 90_000;
 const LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS = 2 * WORKSPACE_READY_MS;
 const DEMO_ACCESS_SHOWN_MS = 45_000;
+
 test.describe.configure({ timeout: LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS });
 
-async function timePhase(phase: string, run: () => Promise<unknown>) {
+async function timePhase(phase: string, run: () => Promise<void>) {
   const timing = {
     type: "timing",
     description: `${phase} started, not finished`,
   };
+
   test.info().annotations.push(timing);
   const startedAt = Date.now();
   let verb = "stopped after";
+
   try {
     await run();
     verb = "took";
@@ -110,9 +125,13 @@ async function expectWorkspaceReady(page: Page) {
     .toBe(true);
   await page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 }
 
@@ -137,21 +156,58 @@ async function enterDemoWorkspace(page: Page, next = "/") {
   ).toBeVisible();
 }
 
+const messageType = (message: ConsoleMessage) => message.type();
+
 function watchHydrationErrors(page: Page) {
   const errors: string[] = [];
   page.on("console", (message) => {
     if (
-      message.type() === "error" &&
-      /hydration|did not match/i.test(message.text())
+      messageType(message) === "error" &&
+      /hydrat|did not match/i.test(message.text())
     ) {
       errors.push(message.text());
     }
   });
   page.on("pageerror", (error) => {
-    if (/hydration|did not match/i.test(error.message))
+    if (/hydrat|did not match/i.test(error.message)) {
       errors.push(error.message);
+    }
   });
+
   return errors;
+}
+
+async function openLogin(page: Page, rigActive: boolean) {
+  if (rigActive) {
+    // A static destination alone could pass with the testing API disabled.
+    // Login's request-time content must stay deferred until lock release.
+    await instant(
+      page,
+      async () => {
+        await page.goto("/login");
+        await expect(
+          page.getByRole("status", { name: "Loading sign-in" }),
+        ).toBeVisible();
+        await expectStandaloneAccountFrame(page);
+        await expect(
+          page.getByRole("heading", { name: "Sign In" }),
+        ).toHaveCount(0);
+      },
+      { baseURL: test.info().project.use.baseURL },
+    );
+
+    return;
+  }
+
+  await page.goto("/login");
+}
+
+async function openPasswordHelpFlow(
+  page: Page,
+  rigActive: boolean,
+  openPasswordHelp: () => Promise<void>,
+) {
+  await (rigActive ? instant(page, openPasswordHelp) : openPasswordHelp());
 }
 
 for (const viewport of [
@@ -176,14 +232,123 @@ for (const viewport of [
     ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
+
     const accessibility = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
+
     expect(accessibility.violations).toEqual([]);
     expect(hydrationErrors).toEqual([]);
     await capture(page, testInfo, `login-${viewport.name}`);
   });
 }
+
+async function verifyFirstPaint(
+  page: Page,
+  path: string,
+  check: () => Promise<void>,
+) {
+  const errors = watchHydrationErrors(page);
+  let releaseScripts: () => void = () => undefined;
+
+  const scripts = new Promise<void>((resolve) => {
+    releaseScripts = resolve;
+  });
+
+  await page.route(
+    (url) => url.pathname.endsWith(".js"),
+    async (route) => {
+      await scripts;
+      await route.continue();
+    },
+  );
+
+  try {
+    await page.goto(path, { waitUntil: "commit" });
+    await check();
+  } finally {
+    releaseScripts();
+  }
+
+  await page.waitForLoadState("load");
+  expect(errors).toEqual([]);
+}
+
+test.describe("workspace before scripts arrive", () => {
+  test.use({
+    reducedMotion: "reduce",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("/boneyard/tasks paints its server content and hydrates without hiding it", async ({
+    page,
+  }) => {
+    await verifyFirstPaint(page, "/boneyard/tasks", async () => {
+      const task = page.getByRole("checkbox", {
+        name: /Mark Follow up with Jordan Lee/,
+      });
+
+      await expect(task).toBeVisible({ timeout: WORKSPACE_READY_MS });
+      expect
+        .soft(
+          await task.evaluate((el) =>
+            el.checkVisibility({ checkOpacity: true }),
+          ),
+        )
+        .toBe(true);
+    });
+
+    const actions = page.getByRole("button", {
+      name: /Actions for Follow up with Jordan Lee/,
+    });
+
+    await actions.tap();
+    await expect(
+      page.getByRole("menuitem", { name: "Edit task" }),
+    ).toBeVisible();
+  });
+
+  test("/donors paints its server content and hydrates without hiding it", async ({
+    page,
+    baseURL,
+  }) => {
+    const session = await installDemoSessionInBrowser(
+      page,
+      "missionary",
+      baseURL,
+    );
+
+    expect(session.ok).toBe(true);
+    await verifyFirstPaint(page, demoTenantPath("/donors"), async () => {
+      const heading = page.getByRole("heading", {
+        name: "Partners",
+        exact: true,
+      });
+
+      await expect(heading).toBeVisible({ timeout: WORKSPACE_READY_MS });
+      expect
+        .soft(
+          await heading.evaluate((el) =>
+            el.checkVisibility({ checkOpacity: true }),
+          ),
+        )
+        .toBe(true);
+      const list = page.getByRole("status", { name: "Loading partners" });
+      await expect(list).toBeVisible();
+      expect
+        .soft(
+          await list
+            .locator('[data-slot="skeleton"]')
+            .first()
+            .evaluate((el) => el.checkVisibility({ checkOpacity: true })),
+        )
+        .toBe(true);
+    });
+    await expectWorkspaceReady(page);
+  });
+});
 
 test.describe("initial server account frame", () => {
   test.use({ javaScriptEnabled: false });
@@ -213,27 +378,11 @@ test("account links preserve invitation-only registration and reach password res
   page,
 }) => {
   const rigActive = process.env.INSTANT_NAV_RIG === "1";
-  if (rigActive) {
-    // A static destination alone could pass with the testing API disabled.
-    // Login's request-time content must stay deferred until lock release.
-    await instant(
-      page,
-      async () => {
-        await page.goto("/login");
-        await expect(
-          page.getByRole("status", { name: "Loading sign-in" }),
-        ).toBeVisible();
-        await expectStandaloneAccountFrame(page);
-        await expect(
-          page.getByRole("heading", { name: "Sign In" }),
-        ).toHaveCount(0);
-      },
-      { baseURL: test.info().project.use.baseURL },
-    );
-  } else {
-    await page.goto("/login");
-  }
+
+  await openLogin(page, rigActive);
+
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+
   const openPasswordHelp = async () => {
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(
@@ -241,8 +390,9 @@ test("account links preserve invitation-only registration and reach password res
     ).toBeVisible();
     await expectStandaloneAccountFrame(page);
   };
-  if (rigActive) await instant(page, openPasswordHelp);
-  else await openPasswordHelp();
+
+  await openPasswordHelpFlow(page, rigActive, openPasswordHelp);
+
   await expect(page).toHaveURL(/\/forgot-password$/);
   await expect(
     page.getByRole("heading", { name: "Reset your password" }),
@@ -369,9 +519,11 @@ test("no-access preserves the session until a successful explicit switch and exp
   expect(signOutRequests).toEqual([]);
 
   let releaseFailure!: () => void;
+
   const pendingFailure = new Promise<void>((resolve) => {
     releaseFailure = resolve;
   });
+
   await page.route("**/api/auth/signout", async (route) => {
     await pendingFailure;
     await route.fulfill({
@@ -379,6 +531,7 @@ test("no-access preserves the session until a successful explicit switch and exp
       json: { error: "Unable to sign out. Please try again." },
     });
   });
+
   try {
     await page.getByRole("button", { name: "Switch account" }).click();
     await expect(
@@ -393,23 +546,27 @@ test("no-access preserves the session until a successful explicit switch and exp
       page.getByRole("button", { name: "Switch account" }),
     ).toBeEnabled();
     await expect(page).toHaveURL(/\/no-access$/);
+
     // The failed operation must not invalidate the authorized fixture session.
     const protectedResponse = await page.request.get(
       demoTenantPath("/settings"),
       { maxRedirects: 0 },
     );
+
     expect(protectedResponse.status()).toBe(200);
     await capture(page, testInfo, "no-access-signout-failure");
   } finally {
     releaseFailure();
     await page.unroute("**/api/auth/signout");
   }
+
   // Exercise the application's real sign-out handler on retry.
   const signOutResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/auth/signout" &&
       response.request().method() === "POST",
   );
+
   await page.getByRole("button", { name: "Switch account" }).click();
   expect((await signOutResponse).status()).toBe(200);
   await expect(page).toHaveURL(/\/login$/);

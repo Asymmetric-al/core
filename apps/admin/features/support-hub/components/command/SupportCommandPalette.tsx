@@ -92,7 +92,11 @@ export function SupportCommandPalette({
 
   const selectedConversation = React.useMemo(() => {
     const id = state.selectedConversationId;
-    if (!id) return null;
+
+    if (!id) {
+      return null;
+    }
+
     return conversations.data.find((row) => row.id === id) ?? null;
   }, [conversations.data, state.selectedConversationId]);
 
@@ -102,6 +106,7 @@ export function SupportCommandPalette({
     <T,>(action: () => T) => {
       const result = action();
       close();
+
       return result;
     },
     [close],
@@ -134,14 +139,20 @@ export function SupportCommandPalette({
   const ensureSelected = () => {
     if (!selectedConversation) {
       toast.info("Pick a conversation first.");
+
       return null;
     }
+
     return selectedConversation;
   };
 
   const handleStatus = async (status: "open" | "pending" | "resolved") => {
     const target = ensureSelected();
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     close();
     await settleWrite(
       setStatus.mutateAsync({ conversationId: target.id, status }),
@@ -151,7 +162,11 @@ export function SupportCommandPalette({
 
   const handleSnooze = async (hours: number) => {
     const target = ensureSelected();
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     close();
     await settleWrite(
       snooze.mutateAsync({
@@ -164,11 +179,17 @@ export function SupportCommandPalette({
 
   const handleAssignSelf = async () => {
     const target = ensureSelected();
-    if (!target) return;
-    if (!currentAgentId) {
-      toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
+    if (!target) {
       return;
     }
+
+    if (!currentAgentId) {
+      toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
+      return;
+    }
+
     close();
     await settleWrite(
       assign.mutateAsync({
@@ -181,7 +202,11 @@ export function SupportCommandPalette({
 
   const handleUnassign = async () => {
     const target = ensureSelected();
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     close();
     await settleWrite(
       assign.mutateAsync({
@@ -194,14 +219,22 @@ export function SupportCommandPalette({
 
   const handleRoundRobin = async () => {
     const target = ensureSelected();
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     close();
+
     try {
       const next = await roundRobin.mutateAsync({
         conversationId: target.id,
         authorAgentId: currentAgentId ?? undefined,
       });
-      if (!next) toast.info("No other agent is available.");
+
+      if (!next) {
+        toast.info("No other agent is available.");
+      }
     } catch (error) {
       toastSupportWriteFailure(
         error,
@@ -212,15 +245,23 @@ export function SupportCommandPalette({
 
   const handleRunMacro = async (macro: SupportMacro) => {
     const target = ensureSelected();
-    if (!target) return;
+
+    if (!target) {
+      return;
+    }
+
     if (!currentAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
       return;
     }
+
     if (macroNeedsComposerInsert(macro)) {
       toast.error("Open the reply composer to insert canned responses.");
+
       return;
     }
+
     close();
     await settleWrite(
       runMacro.mutateAsync({
@@ -281,31 +322,59 @@ export function SupportCommandPalette({
             <CommandGroup
               heading={`Conversation — ${selectedConversation.subject ?? "Untitled"}`}
             >
-              <CommandItem onSelect={() => void handleStatus("resolved")}>
+              <CommandItem
+                onSelect={() => {
+                  handleStatus("resolved").catch(globalThis.reportError);
+                }}
+              >
                 <CheckCircle2 className="size-3.5 text-success" />
                 Resolve
               </CommandItem>
-              <CommandItem onSelect={() => void handleStatus("pending")}>
+              <CommandItem
+                onSelect={() => {
+                  handleStatus("pending").catch(globalThis.reportError);
+                }}
+              >
                 <Clock className="size-3.5 text-warning" />
                 Mark pending
               </CommandItem>
-              <CommandItem onSelect={() => void handleStatus("open")}>
+              <CommandItem
+                onSelect={() => {
+                  handleStatus("open").catch(globalThis.reportError);
+                }}
+              >
                 <ArrowUp className="size-3.5 text-muted-foreground" />
                 Reopen
               </CommandItem>
-              <CommandItem onSelect={() => void handleSnooze(24)}>
+              <CommandItem
+                onSelect={() => {
+                  handleSnooze(24).catch(globalThis.reportError);
+                }}
+              >
                 <ArrowDown className="size-3.5 text-muted-foreground" />
                 Snooze 24h
               </CommandItem>
-              <CommandItem onSelect={() => void handleAssignSelf()}>
+              <CommandItem
+                onSelect={() => {
+                  handleAssignSelf().catch(globalThis.reportError);
+                }}
+              >
                 <UserCheck className="size-3.5 text-muted-foreground" />
                 Assign to me
               </CommandItem>
-              <CommandItem onSelect={() => void handleUnassign()}>
+              <CommandItem
+                onSelect={() => {
+                  handleUnassign().catch(globalThis.reportError);
+                }}
+              >
                 <UserX className="size-3.5 text-muted-foreground" />
                 Unassign
               </CommandItem>
-              <CommandItem onSelect={() => void handleRoundRobin()}>
+              <CommandItem
+                onSelect={() => {
+                  handleRoundRobin().catch(globalThis.reportError);
+                }}
+              >
                 <Shuffle className="size-3.5 text-muted-foreground" />
                 Round-robin assign
               </CommandItem>
@@ -320,7 +389,9 @@ export function SupportCommandPalette({
               {macros.map((macro) => (
                 <CommandItem
                   key={macro.id}
-                  onSelect={() => void handleRunMacro(macro)}
+                  onSelect={() => {
+                    handleRunMacro(macro).catch(globalThis.reportError);
+                  }}
                 >
                   <Wand2 className="size-3.5 text-muted-foreground" />
                   {macro.name}

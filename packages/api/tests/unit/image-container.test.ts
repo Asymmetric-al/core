@@ -5,12 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import { validateStrictImageContainer } from "../../src/storage/image-container";
 
-function refusal(bytes: Buffer): unknown {
+function refusal(bytes: Buffer): Error | null {
   try {
     validateStrictImageContainer(bytes);
+
     return null;
   } catch (error) {
-    return error;
+    return error instanceof Error ? error : new Error(String(error));
   }
 }
 
@@ -20,6 +21,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
   const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
   const crc = Buffer.alloc(4);
   crc.writeUInt32BE(crc32(body) >>> 0);
+
   return Buffer.concat([length, body, crc]);
 }
 
@@ -37,6 +39,7 @@ function webpChunk(fourcc: string, data: Buffer, padding = 0): Buffer {
   const header = Buffer.alloc(8);
   header.write(fourcc, 0, "ascii");
   header.writeUInt32LE(data.byteLength, 4);
+
   return data.byteLength & 1
     ? Buffer.concat([header, data, Buffer.from([padding])])
     : Buffer.concat([header, data]);
@@ -47,6 +50,7 @@ function riff(...chunks: Buffer[]): Buffer {
   const header = Buffer.alloc(8);
   header.write("RIFF", 0, "ascii");
   header.writeUInt32LE(body.byteLength, 4);
+
   return Buffer.concat([header, body]);
 }
 
@@ -66,7 +70,7 @@ function vp8x(flags: number, width: number, height: number): Buffer {
 }
 
 async function stillPng(): Promise<Buffer> {
-  return sharp({
+  return await sharp({
     create: { width: 16, height: 12, channels: 3, background: "#2c70b8" },
   })
     .png()
@@ -79,6 +83,7 @@ async function stillWebpFrame(): Promise<Buffer> {
   })
     .webp({ lossless: true })
     .toBuffer();
+
   return webp.subarray(12);
 }
 
@@ -96,12 +101,9 @@ describe("#2773 (WP6 rest, pull request 2): the image container check refuses an
     ["fcTL", Buffer.alloc(26)],
     ["fdAT", Buffer.alloc(8)],
   ])("refuses a PNG carrying an animation chunk (%s)", async (type, data) => {
-    expect(
-      refusal(afterIhdr(await stillPng(), pngChunk(type, data))),
-    ).toMatchObject({
-      status: 415,
-      message: expect.stringMatching(/animated/i),
-    });
+    const error = refusal(afterIhdr(await stillPng(), pngChunk(type, data)));
+    expect(error).toMatchObject({ status: 415 });
+    expect(error?.message).toMatch(/animated/i);
   });
 
   it("passes a still WebP, simple and extended", async () => {
@@ -113,6 +115,7 @@ describe("#2773 (WP6 rest, pull request 2): the image container check refuses an
   it("refuses an animated WebP: the VP8X animation flag, an ANIM chunk or an ANMF frame", async () => {
     const frame = await stillWebpFrame();
     const anim = webpChunk("ANIM", Buffer.alloc(6));
+
     const anmf = webpChunk(
       "ANMF",
       Buffer.concat([
@@ -125,23 +128,25 @@ describe("#2773 (WP6 rest, pull request 2): the image container check refuses an
         frame,
       ]),
     );
+
     for (const animated of [
       riff(vp8x(0x02, 16, 12), anim, anmf),
       riff(vp8x(0x02, 16, 12), frame),
       riff(vp8x(0, 16, 12), anim, frame),
       riff(vp8x(0, 16, 12), anmf),
     ]) {
-      expect(refusal(animated)).toMatchObject({
-        status: 415,
-        message: expect.stringMatching(/animated/i),
-      });
+      const error = refusal(animated);
+      expect(error).toMatchObject({ status: 415 });
+      expect(error?.message).toMatch(/animated/i);
     }
   });
 
   it("refuses an odd-sized WebP chunk whose padding byte is not zero, and passes a zero one", async () => {
     const frame = await stillWebpFrame();
+
     const odd = (padding: number) =>
       riff(frame, webpChunk("ABCD", Buffer.from([7]), padding));
+
     expect(refusal(odd(0))).toBeNull();
     expect(refusal(odd(1))).toMatchObject({ status: 415 });
   });

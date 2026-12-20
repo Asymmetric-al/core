@@ -1,5 +1,18 @@
-import { NextResponse } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { postgresAdapter } from "../../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js";
+import {
+  BasePayload,
+  buildConfig,
+  createPayloadRequest,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * The Web Studio tenant cookie is cleared on sign-out (plan 5.2; AL-2675,
@@ -8,46 +21,58 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * `/web-studio/api`, which Web Studio's "Log out" calls.
  */
 
-const shared = vi.hoisted(() => ({ status: 200 }));
-
-vi.mock("@asym/api/auth/signout", () => ({
-  POST: vi.fn(async () =>
-    NextResponse.json({ ok: shared.status === 200 }, { status: shared.status }),
-  ),
-}));
-
 const { POST } =
   await import("../../../../apps/admin/app/api/auth/signout/route");
+
 const { PrincipalLinks } =
   await import("../../../../apps/admin/src/cms/collections/principal-links");
+
 const { clearWebStudioTenantOnLogout } =
   await import("../../../../apps/admin/src/cms/auth/web-studio-logout");
 
 const CLEARED =
   /^asym_web_studio_tenant=; Path=\/web-studio; Max-Age=0; HttpOnly; SameSite=[Ss]trict/;
 
+const unexpected = vi.fn(async () => {
+  throw new Error("No session to revoke");
+});
+
 beforeEach(() => {
-  shared.status = 200;
+  vi.stubGlobal("fetch", unexpected);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (unexpected.mock.calls.length > 0) {
+    throw new Error("Sign-out tried a remote call without a session");
+  }
 });
 
 describe("signing out of the admin app", () => {
   it("clears the Web Studio cookie on the path it was set for", async () => {
     const response = await POST(
-      new Request("http://localhost:3030/api/auth/signout", { method: "POST" }),
+      new Request("http://localhost:3030/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "http://localhost:3030" },
+      }),
     );
 
     expect(response.status).toBe(200);
+
     const cleared = response.headers
       .getSetCookie()
       .find((cookie) => cookie.startsWith("asym_web_studio_tenant="));
+
     expect(cleared).toMatch(CLEARED);
   });
 
   it("leaves it when the sign-out itself was refused", async () => {
-    shared.status = 403;
-
     const response = await POST(
-      new Request("http://localhost:3030/api/auth/signout", { method: "POST" }),
+      new Request("http://localhost:3030/api/auth/signout", {
+        method: "POST",
+        headers: { origin: "https://other.test" },
+      }),
     );
 
     expect(response.status).toBe(403);
@@ -59,9 +84,27 @@ describe("signing out of the admin app", () => {
 
 describe("Payload's logout endpoint under /web-studio/api", () => {
   it("clears the Web Studio cookie alongside Payload's own (D-18: WP6 part 2b moves the hook from cms-users to principal-links)", async () => {
-    const req = { responseHeaders: undefined as Headers | undefined };
+    const payload = new BasePayload();
+    payload.config = await buildConfig({
+      db: postgresAdapter({ pool: {} }),
+      collections: [PrincipalLinks],
+      secret: "",
+      telemetry: false,
+    });
 
-    await clearWebStudioTenantOnLogout({ req } as never);
+    const collection = payload.config.collections.find(
+      (entry) => entry.slug === PrincipalLinks.slug,
+    );
+
+    assert.isDefined(collection);
+    const req = await createPayloadRequest({ payload });
+    expect(req.responseHeaders).toBeUndefined();
+
+    await clearWebStudioTenantOnLogout({
+      collection,
+      context: req.context,
+      req,
+    });
 
     expect(req.responseHeaders?.getSetCookie()).toEqual([
       expect.stringMatching(CLEARED),

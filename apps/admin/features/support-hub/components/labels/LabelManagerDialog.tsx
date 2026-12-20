@@ -35,35 +35,16 @@ const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
   violet: "bg-chart-3",
 };
 
-/**
- * Dialog opened from `<LabelFilter />`. Lists every label and lets the agent
- * create / rename / re-tone / delete. Deleting a label also removes it from
- * every conversation: `support_conversation_labels` rows cascade on the
- * label's delete.
- */
-export function LabelManagerDialog({
-  open,
-  onOpenChange,
-}: LabelManagerDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        {/* The popup unmounts while closed, so the editing state below starts
-            fresh on every open without a reset effect. */}
-        <LabelManagerDialogBody onDone={() => onOpenChange(false)} />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
   const { data: labels } = useSupportLabels();
   const deleteLabel = useDeleteSupportLabel();
+
   const [editing, setEditing] = React.useState<SupportLabel | "new" | null>(
     null,
   );
 
   const confirm = useConfirm();
+
   const handleDelete = async (label: SupportLabel) => {
     await confirm({
       title: `Delete the ${label.name} label?`,
@@ -85,10 +66,11 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
     });
   };
 
-  const editingLabel = editing && editing !== "new" ? editing : null;
+  const editingLabel = editing === "new" ? null : editing;
   const isFormOpen = editing !== null;
   const newLabelRef = React.useRef<HTMLButtonElement>(null);
   const editButtonRefs = React.useRef(new Map<string, HTMLButtonElement>());
+
   // The form's Save or Cancel goes with it, and the dialog would send focus
   // back to its top: return it to what opened the form.
   const closeForm = () => {
@@ -148,9 +130,11 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
                 <span className="flex shrink-0 items-center gap-1">
                   <Button
                     ref={(element) => {
-                      if (element)
+                      if (element) {
                         editButtonRefs.current.set(label.id, element);
-                      else editButtonRefs.current.delete(label.id);
+                      } else {
+                        editButtonRefs.current.delete(label.id);
+                      }
                     }}
                     type="button"
                     variant="ghost"
@@ -164,7 +148,9 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    onClick={() => void handleDelete(label)}
+                    onClick={() => {
+                      handleDelete(label).catch(globalThis.reportError);
+                    }}
                     aria-label={`Delete ${label.name}`}
                   >
                     <Trash2 className="size-3.5 text-destructive" />
@@ -205,5 +191,26 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+/**
+ * Dialog opened from `<LabelFilter />`. Lists every label and lets the agent
+ * create / rename / re-tone / delete. Deleting a label also removes it from
+ * every conversation: `support_conversation_labels` rows cascade on the
+ * label's delete.
+ */
+export function LabelManagerDialog({
+  open,
+  onOpenChange,
+}: LabelManagerDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        {/* The popup unmounts while closed, so the editing state below starts
+            fresh on every open without a reset effect. */}
+        <LabelManagerDialogBody onDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
   );
 }

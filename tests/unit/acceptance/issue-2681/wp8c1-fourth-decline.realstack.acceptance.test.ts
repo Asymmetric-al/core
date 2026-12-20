@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,12 +31,27 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type GiftRequest,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
 import { attempt, claim, report } from "./wp8a-p2r1a-harness";
+import {
+  readRowId,
+  readCommand,
+  readInteger,
+  readRow,
+  readText,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -38,84 +61,106 @@ type Side = Awaited<ReturnType<typeof rest2aWorld>>["A"];
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: the fourth decline on one PaymentIntent closes the gift by the sweep's path (real stack, every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     const AMOUNT = 2000;
 
-    async function openGift(client: pg.Client, side: Side, host: string) {
+    async function openGift(client: Client, side: Side, host: string) {
       const request: GiftRequest = {
         host,
         key: randomUUID(),
         lines: [{ fund: side.fund, amount: AMOUNT }],
         contact: guestContact(),
       };
+
       const started = begun(await begin(client, request));
       const pi = paymentIntent();
       await recordReference(client, started.donation_id, pi);
+
       return { request, donationId: started.donation_id, pi };
     }
 
-    const decline = (side: Side, pi: string, created?: number) =>
-      storeEvent(db, side, {
+    const decline = (side: Side, pi: string, created?: number) => {
+      const event = {
         type: "payment_intent.payment_failed",
         pi,
         amount: AMOUNT,
-        ...(created === undefined ? {} : { created }),
-      });
+      };
 
-    async function intakeState(client: pg.Client, donationId: string) {
+      return storeEvent(
+        db,
+        side,
+        created === undefined ? event : { ...event, created },
+      );
+    };
+
+    async function intakeState(client: Client, donationId: string) {
       await role(client, null);
-      return (
-        await client.query(
-          "SELECT status, abandoned_by FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as { status: string; abandoned_by: string | null };
+
+      return must(
+        (
+          await client.query<{ status: string; abandoned_by: string | null }>(
+            "SELECT status, abandoned_by FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     }
 
-    async function cancels(client: pg.Client, donationId: string) {
+    async function cancels(client: Client, donationId: string) {
       await role(client, null);
+
       return (
-        await client.query(
+        await client.query<
+          Pick<
+            Tables<"donation_saga_outbox">,
+            "id" | "idempotency_key" | "status" | "request_params"
+          >
+        >(
           `SELECT id, idempotency_key, status, request_params
              FROM public.donation_saga_outbox
             WHERE donation_id = $1 AND request_kind = 'cancel_payment'`,
           [donationId],
         )
-      ).rows as Array<{
-        id: string;
-        idempotency_key: string;
-        status: string;
-        request_params: Record<string, unknown>;
-      }>;
+      ).rows;
     }
 
-    async function stagedCount(client: pg.Client, donationId: string) {
+    async function stagedCount(client: Client, donationId: string) {
       await role(client, null);
-      return (
-        await client.query(
-          "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
-          [donationId],
-        )
-      ).rows[0].n as number;
+
+      return readInteger(
+        readRow(
+          (
+            await client.query(
+              "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     it("the first three declines leave the gift open to retry; the fourth abandons it by the sweep's path with one cancel request and one audit row; the key's replay then answers unconfirmed while the cancel is not confirmed (second addendum A10)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const gift = await openGift(db, w.A, w.hostsA.site);
+
         for (let n = 1; n <= 3; n += 1) {
           const e = await decline(w.A, gift.pi);
-          expect(await work(db, e.id)).toMatchObject({
+          await expect(work(db, e.id)).resolves.toMatchObject({
             effect: "payment_failed",
           });
-          expect(await intakeState(db, gift.donationId)).toMatchObject({
-            abandoned_by: null,
-          });
-          expect(await cancels(db, gift.donationId)).toEqual([]);
+          await expect(intakeState(db, gift.donationId)).resolves.toMatchObject(
+            {
+              abandoned_by: null,
+            },
+          );
+          await expect(cancels(db, gift.donationId)).resolves.toEqual([]);
         }
+
         expect((await intakeState(db, gift.donationId)).status).toBe("failed");
 
         const fourth = await decline(w.A, gift.pi);
@@ -127,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
           donation_id: gift.donationId,
           payment_object_id: gift.pi,
         });
-        expect(await intakeState(db, gift.donationId)).toEqual({
+        await expect(intakeState(db, gift.donationId)).resolves.toEqual({
           status: "abandoned",
           abandoned_by: "sweep",
         });
@@ -143,13 +188,15 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
         await role(db, null);
+
         const audits = (
-          await db.query(
+          await db.query<Pick<Tables<"audit_logs">, "details">>(
             `SELECT details FROM public.audit_logs
               WHERE resource_id = $1 AND action = 'donation_abandoned'`,
             [gift.donationId],
           )
-        ).rows.map((r) => r.details as Record<string, unknown>);
+        ).rows.map((r) => r.details);
+
         expect(audits).toEqual([
           expect.objectContaining({
             abandoned_by: "sweep",
@@ -158,11 +205,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
 
-        const replay = begun(await begin(db, gift.request)) as {
-          outcome: string;
-          gift_state?: string;
-        };
-        expect(replay).toMatchObject({
+        const repeatedIntake = begun(await begin(db, gift.request));
+
+        expect(repeatedIntake).toMatchObject({
           outcome: "replayed",
           gift_state: "unconfirmed",
         });
@@ -174,10 +219,12 @@ describe.skipIf(!ADMIN_URL)(
         const gift = await openGift(db, w.A, w.hostsA.site);
         const second = 1_895_000_000;
         const answers: Outcome[] = [];
+
         for (const created of [second + 3, second, second, second + 1]) {
           const e = await decline(w.A, gift.pi, created);
           answers.push(await work(db, e.id));
         }
+
         expect(answers.slice(0, 3).map((a) => a.outcome)).not.toContain(
           "abandoned",
         );
@@ -185,15 +232,18 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "abandoned",
           declines: 4,
         });
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
       }));
 
     it("a success before the fourth decline keeps the gift paid and opens nothing; a success after the fourth recovers the gift and stages it once", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const paidFirst = await openGift(db, w.A, w.hostsA.site);
-        for (let n = 1; n <= 3; n += 1)
+
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, paidFirst.pi)).id);
+        }
+
         await work(
           db,
           (
@@ -209,12 +259,15 @@ describe.skipIf(!ADMIN_URL)(
         expect((await intakeState(db, paidFirst.donationId)).status).toBe(
           "completed",
         );
-        expect(await cancels(db, paidFirst.donationId)).toEqual([]);
-        expect(await stagedCount(db, paidFirst.donationId)).toBe(1);
+        await expect(cancels(db, paidFirst.donationId)).resolves.toEqual([]);
+        await expect(stagedCount(db, paidFirst.donationId)).resolves.toBe(1);
 
         const closedFirst = await openGift(db, w.A, w.hostsA.site);
-        for (let n = 1; n <= 4; n += 1)
+
+        for (let n = 1; n <= 4; n += 1) {
           await work(db, (await decline(w.A, closedFirst.pi)).id);
+        }
+
         expect((await intakeState(db, closedFirst.donationId)).status).toBe(
           "abandoned",
         );
@@ -231,12 +284,14 @@ describe.skipIf(!ADMIN_URL)(
         expect((await intakeState(db, closedFirst.donationId)).status).toBe(
           "completed",
         );
-        expect(await stagedCount(db, closedFirst.donationId)).toBe(1);
-        expect(await cancels(db, closedFirst.donationId)).toHaveLength(1);
+        await expect(stagedCount(db, closedFirst.donationId)).resolves.toBe(1);
+        await expect(cancels(db, closedFirst.donationId)).resolves.toHaveLength(
+          1,
+        );
       }));
 
     async function guardSession(
-      client: pg.Client,
+      client: Client,
       tenant: string,
       sql: string,
       params: unknown[],
@@ -244,7 +299,8 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("BEGIN");
       await client.query("SET LOCAL ROLE tenant_guard");
       await client.query("SELECT tenant_guard.enter($1::uuid)", [tenant]);
-      return launch(client, sql, params);
+
+      return await launch(client, sql, params);
     }
 
     const CORE = "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
@@ -253,8 +309,11 @@ describe.skipIf(!ADMIN_URL)(
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
         await db.query("BEGIN");
         const gift = await openGift(db, fx.A, hosts.site);
-        for (let n = 1; n <= 2; n += 1)
+
+        for (let n = 1; n <= 2; n += 1) {
           await work(db, (await decline(fx.A, gift.pi)).id);
+        }
+
         const third = await decline(fx.A, gift.pi);
         const fourth = await decline(fx.A, gift.pi);
         await role(db, null);
@@ -272,24 +331,30 @@ describe.skipIf(!ADMIN_URL)(
           first: "committed",
           second: "committed",
         });
+
         const outcomes = [first, answer].map((a) =>
-          a.ok ? (a.rows[0]!.r as Outcome).outcome : "refused",
+          a.ok ? readCommand(a.rows[0]).outcome : "refused",
         );
+
         expect(outcomes.filter((o) => o === "abandoned")).toHaveLength(1);
-        expect(await intakeState(db, gift.donationId)).toEqual({
+        await expect(intakeState(db, gift.donationId)).resolves.toEqual({
           status: "abandoned",
           abandoned_by: "sweep",
         });
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
       }));
 
-    for (const order of ["sweep first", "decline first"] as const)
-      it(`two sessions, ${order}: the unpaid sweep and the fourth decline close the gift once, with one cancel request`, () =>
+    it.each(["sweep first", "decline first"] as const)(
+      "two sessions, %s: the unpaid sweep and the fourth decline close the gift once, with one cancel request",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
-          for (let n = 1; n <= 3; n += 1)
+
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
           await ageIntake(db, gift.donationId, 8);
           await role(db, null);
@@ -299,16 +364,22 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_guard.abandon_unpaid_intake($1::uuid, $2::uuid) AS r",
             [fx.A.tenant, gift.donationId],
           ] as const;
+
           const core = [CORE, [fourth.id]] as const;
+
           const [firstWork, secondWork] =
             order === "sweep first" ? [sweep, core] : [core, sweep];
+
           const pid2 = await pidOf(s2);
+
           const first = await guardSession(s1, fx.A.tenant, firstWork[0], [
             ...firstWork[1],
           ]);
+
           const second = guardSession(s2, fx.A.tenant, secondWork[0], [
             ...secondWork[1],
           ]);
+
           const waited = await blockedBy(db, pid2);
           await s1.query("COMMIT");
           const answer = await second;
@@ -318,42 +389,62 @@ describe.skipIf(!ADMIN_URL)(
             first: "committed",
             second: "committed",
           });
+
           const own = (a: typeof first) =>
-            a.ok ? (a.rows[0]!.r as Outcome) : null;
+            a.ok ? readCommand(a.rows[0]) : null;
+
           const [swept, declined] =
             order === "sweep first"
               ? [own(first), own(answer)]
               : [own(answer), own(first)];
-          if (order === "decline first") {
+
+          const expectDeclineWon = () => {
             expect(declined).toMatchObject({
               outcome: "abandoned",
               reason: "fourth_decline",
             });
             expect(swept?.outcome).not.toBe("abandoned");
-          } else {
+          };
+
+          const expectSweepWon = () => {
             expect(swept).toMatchObject({ outcome: "abandoned" });
             expect(declined?.outcome).not.toBe("abandoned");
+          };
+
+          if (order === "decline first") {
+            expectDeclineWon();
+          } else {
+            expectSweepWon();
           }
-          expect(await intakeState(db, gift.donationId)).toEqual({
+
+          await expect(intakeState(db, gift.donationId)).resolves.toEqual({
             status: "abandoned",
             abandoned_by: "sweep",
           });
-          expect(await cancels(db, gift.donationId)).toHaveLength(1);
-          expect(await stagedCount(db, gift.donationId)).toBe(0);
-        }));
-    for (const order of ["decline first", "success first"] as const)
-      it(`two sessions, ${order} (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift`, () =>
+          await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(0);
+        }),
+    );
+
+    it.each(["decline first", "success first"] as const)(
+      "two sessions, %s (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
-          for (let n = 1; n <= 3; n += 1)
+
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
+
           const success = await storeEvent(db, fx.A, {
             type: "payment_intent.succeeded",
             pi: gift.pi,
             amount: AMOUNT,
           });
+
           await role(db, null);
           await db.query("COMMIT");
 
@@ -361,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
             order === "decline first"
               ? [fourth.id, success.id]
               : [success.id, fourth.id];
+
           const pid2 = await pidOf(s2);
           const first = await guardSession(s1, fx.A.tenant, CORE, [firstId]);
           const second = guardSession(s2, fx.A.tenant, CORE, [secondId]);
@@ -373,13 +465,16 @@ describe.skipIf(!ADMIN_URL)(
             first: "committed",
             second: "committed",
           });
+
           const own = (a: typeof first) =>
-            a.ok ? (a.rows[0]!.r as Outcome) : null;
+            a.ok ? readCommand(a.rows[0]) : null;
+
           const [declined, paid] =
             order === "decline first"
               ? [own(first), own(answer)]
               : [own(answer), own(first)];
-          if (order === "decline first") {
+
+          const expectAbandonedCancel = async () => {
             expect(declined).toMatchObject({
               outcome: "abandoned",
               reason: "fourth_decline",
@@ -387,20 +482,29 @@ describe.skipIf(!ADMIN_URL)(
             expect(paid).toMatchObject({ effect: "succeeded" });
             const queued = await cancels(db, gift.donationId);
             expect(queued.map((c) => c.status)).toEqual(["abandoned"]);
-          } else {
+          };
+
+          const expectNoCancel = async () => {
             expect(paid).toMatchObject({ effect: "succeeded" });
             expect(declined?.outcome).not.toBe("abandoned");
-            expect(await cancels(db, gift.donationId)).toEqual([]);
-          }
+            await expect(cancels(db, gift.donationId)).resolves.toEqual([]);
+          };
+
+          await (order === "decline first"
+            ? expectAbandonedCancel()
+            : expectNoCancel());
+
           expect((await intakeState(db, gift.donationId)).status).toBe(
             "completed",
           );
-          expect(await stagedCount(db, gift.donationId)).toBe(1);
-        }));
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
+        }),
+    );
 
     it("fix round R8: a fourth decline after the binding disconnected parks its cancel on the binding's disconnect task, as a queued cancel is parked when an account closes", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
+
         const started = begun(
           await begin(db, {
             host: w.hostsA.site,
@@ -409,26 +513,34 @@ describe.skipIf(!ADMIN_URL)(
             contact: guestContact(),
           }),
         );
+
         const gift = { donationId: started.donation_id, pi: paymentIntent() };
         const claimed = await claim(db, started.operation_id);
-        await report(db, started.operation_id, claimed.attempt as number, {
+        await report(db, started.operation_id, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: gift.pi,
         });
-        for (let n = 1; n <= 3; n += 1)
+
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, gift.pi)).id);
+        }
+
         const closed = await accountClosedEvent(db, w.A);
         await role(db, "service_role");
         await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
           closed,
         ]);
         await role(db, null);
-        const binding = (
-          await db.query(
-            "SELECT status FROM public.payment_account_bindings WHERE id = $1",
-            [w.A.binding],
-          )
-        ).rows[0].status;
+
+        const binding = readRow(
+          (
+            await db.query(
+              "SELECT status FROM public.payment_account_bindings WHERE id = $1",
+              [w.A.binding],
+            )
+          ).rows[0],
+        ).status;
+
         expect(binding).toBe("disconnected");
 
         const outcome = await work(db, (await decline(w.A, gift.pi)).id);
@@ -438,6 +550,7 @@ describe.skipIf(!ADMIN_URL)(
           cancel_operation_id: null,
         });
         await role(db, null);
+
         const cancel = (
           await db.query(
             `SELECT id, status, last_error_code FROM public.donation_saga_outbox
@@ -445,12 +558,14 @@ describe.skipIf(!ADMIN_URL)(
             [gift.donationId],
           )
         ).rows;
+
         expect(cancel).toEqual([
           expect.objectContaining({
             status: "parked",
             last_error_code: "binding_disconnected",
           }),
         ]);
+
         const links = (
           await db.query(
             `SELECT l.relationship, t.id = d.task_id AS on_disconnect_task
@@ -461,9 +576,10 @@ describe.skipIf(!ADMIN_URL)(
                         AND record_id = $2
                         AND relationship = 'disconnected_binding') AS d ON true
               WHERE l.record_type = 'donation_saga_outbox' AND l.record_id = $1`,
-            [cancel[0].id, w.A.binding],
+            [readRowId(cancel[0]), w.A.binding],
           )
         ).rows;
+
         expect(links).toEqual([
           {
             relationship: "provider_request_parked_disconnected",
@@ -472,35 +588,45 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    for (const winner of ["first session", "second session"] as const)
-      it(`fix round R10, two sessions, the ${winner} first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once`, () =>
+    it.each(["first session", "second session"] as const)(
+      "fix round R10, two sessions, the %s first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once",
+      (winner) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
+
           const event = await storeEvent(db, fx.A, {
             type: "payment_intent.succeeded",
             pi: gift.pi,
             amount: AMOUNT,
           });
+
           await role(db, null);
           await db.query("COMMIT");
 
           const [a, b] = winner === "first session" ? [s1, s2] : [s2, s1];
-          const claim = "SELECT public.claim_provider_event($1::uuid, 60) AS r";
+
+          const claimEventSql =
+            "SELECT public.claim_provider_event($1::uuid, 60) AS r";
+
           const pidB = await pidOf(b);
           await a.query("BEGIN");
           await a.query("SET LOCAL ROLE service_role");
-          const won = (await a.query(claim, [event.id])).rows[0].r as Outcome;
+
+          const won = readCommand(
+            (await a.query(claimEventSql, [event.id])).rows[0],
+          );
+
           await b.query("BEGIN");
           await b.query("SET LOCAL ROLE service_role");
-          const racing = launch(b, claim, [event.id]);
+          const racing = launch(b, claimEventSql, [event.id]);
           const waited = await blockedBy(db, pidB);
           await a.query("COMMIT");
           const lost = await racing;
           await b.query("COMMIT");
           expect(waited).toBe(true);
           expect(won).toMatchObject({ claimed: true });
-          expect(lost.ok && lost.rows[0]!.r).toMatchObject({
+          expect(lost.ok && readRow(lost.rows[0]).r).toMatchObject({
             claimed: false,
             terminal: false,
           });
@@ -510,25 +636,39 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.apply_payment_outcome($1::uuid, $2::int) AS r",
             [event.id, Number(won.attempt)],
           );
-          const after = (await db.query(claim, [event.id])).rows[0]
-            .r as Outcome;
+
+          const after = readCommand(
+            (await db.query(claimEventSql, [event.id])).rows[0],
+          );
+
           await role(db, null);
           expect(after).toMatchObject({ claimed: false, terminal: true });
-          const observed = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.payment_observations WHERE event_id = $1",
-              [event.id],
-            )
-          ).rows[0].n;
+
+          const observed = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.payment_observations WHERE event_id = $1",
+                  [event.id],
+                )
+              ).rows[0],
+            ).n,
+          );
+
           expect(observed).toBe(1);
-          expect(await stagedCount(db, gift.donationId)).toBe(1);
-        }));
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
+        }),
+    );
+
     it("addendum A1: three declines, a processing event, then the fourth decline commits its observation, closes the gift by the sweep's path and queues one cancel; a fifth changes nothing", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const gift = await openGift(db, w.A, w.hostsA.site);
-        for (let n = 1; n <= 3; n += 1)
+
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, gift.pi)).id);
+        }
+
         await work(
           db,
           (
@@ -543,45 +683,57 @@ describe.skipIf(!ADMIN_URL)(
           "processing",
         );
         const fourth = await decline(w.A, gift.pi);
-        expect(await work(db, fourth.id)).toMatchObject({
+        await expect(work(db, fourth.id)).resolves.toMatchObject({
           outcome: "abandoned",
           reason: "fourth_decline",
         });
         await role(db, null);
-        const observed = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.payment_observations WHERE event_id = $1",
-            [fourth.id],
-          )
-        ).rows[0].n;
+
+        const observed = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.payment_observations WHERE event_id = $1",
+                [fourth.id],
+              )
+            ).rows[0],
+          ).n,
+        );
+
         expect(observed).toBe(1);
-        expect(await intakeState(db, gift.donationId)).toEqual({
+        await expect(intakeState(db, gift.donationId)).resolves.toEqual({
           status: "abandoned",
           abandoned_by: "sweep",
         });
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
 
         const fifth = await work(db, (await decline(w.A, gift.pi)).id);
         expect(fifth.outcome).not.toBe("abandoned");
-        expect(await cancels(db, gift.donationId)).toHaveLength(1);
+        await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
         expect((await intakeState(db, gift.donationId)).status).toBe(
           "abandoned",
         );
       }));
 
-    for (const order of ["processing first", "decline first"] as const)
-      it(`addendum A1, two sessions, ${order}: a processing event racing the fourth decline closes the gift once with one cancel`, () =>
+    it.each(["processing first", "decline first"] as const)(
+      "addendum A1, two sessions, %s: a processing event racing the fourth decline closes the gift once with one cancel",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
-          for (let n = 1; n <= 3; n += 1)
+
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
+
           const processing = await storeEvent(db, fx.A, {
             type: "payment_intent.processing",
             pi: gift.pi,
             amount: AMOUNT,
           });
+
           await role(db, null);
           await db.query("COMMIT");
 
@@ -589,6 +741,7 @@ describe.skipIf(!ADMIN_URL)(
             order === "processing first"
               ? [processing.id, fourth.id]
               : [fourth.id, processing.id];
+
           const pid2 = await pidOf(s2);
           const first = await guardSession(s1, fx.A.tenant, CORE, [firstId]);
           const second = guardSession(s2, fx.A.tenant, CORE, [secondId]);
@@ -601,35 +754,38 @@ describe.skipIf(!ADMIN_URL)(
             first: "committed",
             second: "committed",
           });
+
           const own = (a: typeof first) =>
-            a.ok ? (a.rows[0]!.r as Outcome) : null;
+            a.ok ? readCommand(a.rows[0]) : null;
+
           const declined =
             order === "processing first" ? own(answer) : own(first);
+
           expect(declined).toMatchObject({
             outcome: "abandoned",
             reason: "fourth_decline",
           });
-          expect(await intakeState(db, gift.donationId)).toEqual({
+          await expect(intakeState(db, gift.donationId)).resolves.toEqual({
             status: "abandoned",
             abandoned_by: "sweep",
           });
-          expect(await cancels(db, gift.donationId)).toHaveLength(1);
-        }));
-    type Replayed = {
-      outcome: string;
-      donation_id: string;
-      gift_state: string;
-      payment_intent: string | null;
-    };
+          await expect(cancels(db, gift.donationId)).resolves.toHaveLength(1);
+        }),
+    );
 
-    async function replay(client: pg.Client, request: GiftRequest) {
+    async function replay(client: Client, request: GiftRequest) {
       const a = await begin(client, request);
-      if (!a.ok) throw new Error(`replay refused: ${a.code} ${a.message}`);
-      return a.rows[0]!.r as Replayed;
+
+      if (!a.ok) {
+        throw new Error(`replay refused: ${a.code} ${a.message}`);
+      }
+
+      return readCommand(a.rows[0]);
     }
 
-    async function replayIn(client: pg.Client, request: GiftRequest) {
+    async function replayIn(client: Client, request: GiftRequest) {
       await client.query("BEGIN");
+
       try {
         return await replay(client, request);
       } finally {
@@ -638,45 +794,56 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function beganOnce(
-      client: pg.Client,
+      client: Client,
       request: GiftRequest,
       donationId: string,
     ) {
       await role(client, null);
-      return (
-        await client.query(
-          `SELECT (SELECT count(*)::int FROM public.donation_intake_requests
+
+      return must(
+        (
+          await client.query<{ keyed: number; creates: number }>(
+            `SELECT (SELECT count(*)::int FROM public.donation_intake_requests
                     WHERE key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
                             'guest:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($1, 'UTF8')), 'hex'),
                             'UTF8')), 'hex')) AS keyed,
                   (SELECT count(*)::int FROM public.donation_saga_outbox
                     WHERE donation_id = $2 AND request_kind = 'create_payment') AS creates`,
-          [request.key, donationId],
-        )
-      ).rows[0] as { keyed: number; creates: number };
+            [request.key, donationId],
+          )
+        ).rows[0],
+      );
     }
 
     it("second addendum A10: after the fourth decline, while its cancel is unconfirmed, the key's replay answers unconfirmed and begins nothing more; a cancel the provider confirms, or a cancelled event, then answers closed", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
+
         for (const ending of ["cancel confirmed", "cancelled event"] as const) {
           const gift = await openGift(db, w.A, w.hostsA.site);
-          for (let n = 1; n <= 4; n += 1)
+
+          for (let n = 1; n <= 4; n += 1) {
             await work(db, (await decline(w.A, gift.pi)).id);
-          expect(await replay(db, gift.request), ending).toMatchObject({
-            outcome: "replayed",
-            donation_id: gift.donationId,
-            gift_state: "unconfirmed",
-            payment_intent: gift.pi,
-          });
-          expect(
-            await beganOnce(db, gift.request, gift.donationId),
+          }
+
+          await expect(replay(db, gift.request), ending).resolves.toMatchObject(
+            {
+              outcome: "replayed",
+              donation_id: gift.donationId,
+              gift_state: "unconfirmed",
+              payment_intent: gift.pi,
+            },
+          );
+          await expect(
+            beganOnce(db, gift.request, gift.donationId),
             ending,
-          ).toEqual({ keyed: 1, creates: 1 });
+          ).resolves.toEqual({ keyed: 1, creates: 1 });
+
           if (ending === "cancel confirmed") {
             const [cancel] = await cancels(db, gift.donationId);
-            const claimed = await claim(db, cancel!.id);
-            await report(db, cancel!.id, claimed.attempt as number, {
+            assert.isDefined(cancel);
+            const claimed = await claim(db, cancel.id);
+            await report(db, cancel.id, readInteger(claimed.attempt), {
               result: "succeeded",
               provider_object_id: gift.pi,
             });
@@ -686,8 +853,10 @@ describe.skipIf(!ADMIN_URL)(
               pi: gift.pi,
               amount: AMOUNT,
             });
+
             await work(db, cancelled.id);
           }
+
           expect((await replay(db, gift.request)).gift_state, ending).toBe(
             "closed",
           );
@@ -697,20 +866,26 @@ describe.skipIf(!ADMIN_URL)(
     it("second addendum A10, each closing path: the sweep's or staff's abandonment of a gift with a PaymentIntent answers unconfirmed; a gift whose payment was never created answers closed", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
+
         const sweep = async (donationId: string) => {
           await role(db, "service_role");
-          const r = (
-            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-              donationId,
-            ])
-          ).rows[0].r as Outcome;
+
+          const r = readCommand(
+            (
+              await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+                donationId,
+              ])
+            ).rows[0],
+          );
+
           await role(db, null);
+
           return r;
         };
 
         const withIntent = await openGift(db, w.A, w.hostsA.site);
         await ageIntake(db, withIntent.donationId, 8);
-        expect(await sweep(withIntent.donationId)).toMatchObject({
+        await expect(sweep(withIntent.donationId)).resolves.toMatchObject({
           outcome: "abandoned",
         });
         expect((await replay(db, withIntent.request)).gift_state).toBe(
@@ -723,9 +898,10 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ fund: w.A.fund, amount: AMOUNT }],
           contact: guestContact(),
         };
+
         const never = begun(await begin(db, request));
         await ageIntake(db, never.donation_id, 8);
-        expect(await sweep(never.donation_id)).toMatchObject({
+        await expect(sweep(never.donation_id)).resolves.toMatchObject({
           outcome: "abandoned",
         });
         expect((await replay(db, request)).gift_state).toBe("closed");
@@ -741,49 +917,61 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const order of [
-      "decline first, success late",
-      "success first",
-    ] as const)
-      it(`second addendum A10, two sessions, ${order}: the next submission of the same key begins nothing more and never answers closed while the payment may be paid`, () =>
+    it.each(["decline first, success late", "success first"] as const)(
+      "second addendum A10, two sessions, %s: the next submission of the same key begins nothing more and never answers closed while the payment may be paid",
+      (order) =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
-          for (let n = 1; n <= 3; n += 1)
+
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
+
           const success = await storeEvent(db, fx.A, {
             type: "payment_intent.succeeded",
             pi: gift.pi,
             amount: AMOUNT,
           });
+
           await role(db, null);
           await db.query("COMMIT");
 
-          if (order === "decline first, success late") {
+          const declineThenAcceptLatePayment = async () => {
             const declined = await guardSession(s1, fx.A.tenant, CORE, [
               fourth.id,
             ]);
+
             await s1.query("COMMIT");
             expect(said(declined)).toBe("committed");
-            expect(await replayIn(s2, gift.request)).toMatchObject({
+            await expect(replayIn(s2, gift.request)).resolves.toMatchObject({
               donation_id: gift.donationId,
               gift_state: "unconfirmed",
             });
-            expect(await beganOnce(db, gift.request, gift.donationId)).toEqual({
+            await expect(
+              beganOnce(db, gift.request, gift.donationId),
+            ).resolves.toEqual({
               keyed: 1,
               creates: 1,
             });
+
             const paid = await guardSession(s1, fx.A.tenant, CORE, [
               success.id,
             ]);
+
             await s1.query("COMMIT");
             expect(said(paid)).toBe("committed");
-          } else {
+          };
+
+          const payWhileDeclining = async () => {
             const pid2 = await pidOf(s2);
+
             const first = await guardSession(s1, fx.A.tenant, CORE, [
               success.id,
             ]);
+
             const second = guardSession(s2, fx.A.tenant, CORE, [fourth.id]);
             const waited = await blockedBy(db, pid2);
             await s1.query("COMMIT");
@@ -798,18 +986,27 @@ describe.skipIf(!ADMIN_URL)(
               first: "committed",
               second: "committed",
             });
-          }
-          expect(await replayIn(s2, gift.request)).toMatchObject({
+          };
+
+          await (order === "decline first, success late"
+            ? declineThenAcceptLatePayment()
+            : payWhileDeclining());
+
+          await expect(replayIn(s2, gift.request)).resolves.toMatchObject({
             donation_id: gift.donationId,
             gift_state: "paid",
           });
-          expect(await beganOnce(db, gift.request, gift.donationId)).toEqual({
+          await expect(
+            beganOnce(db, gift.request, gift.donationId),
+          ).resolves.toEqual({
             keyed: 1,
             creates: 1,
           });
-          expect(await stagedCount(db, gift.donationId)).toBe(1);
-        }));
-    async function due(client: pg.Client, operationId: string) {
+          await expect(stagedCount(db, gift.donationId)).resolves.toBe(1);
+        }),
+    );
+
+    async function due(client: Client, operationId: string) {
       await role(client, null);
       await client.query("SET LOCAL session_replication_role = replica");
       await client.query(
@@ -819,12 +1016,17 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL session_replication_role = origin");
     }
 
-    async function closedGift(client: pg.Client, side: Side, host: string) {
+    async function closedGift(client: Client, side: Side, host: string) {
       const gift = await openGift(client, side, host);
-      for (let n = 1; n <= 4; n += 1)
+
+      for (let n = 1; n <= 4; n += 1) {
         await work(client, (await decline(side, gift.pi)).id);
+      }
+
       const [cancel] = await cancels(client, gift.donationId);
-      return { ...gift, cancel: cancel!.id };
+      assert.isDefined(cancel);
+
+      return { ...gift, cancel: cancel.id };
     }
 
     it("third list A14 (a): a cancel the provider cannot perform while an attempt is in flight is tried again; the attempt fails, the retried cancel is performed, and the key's replay answers closed", () =>
@@ -832,18 +1034,18 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const gift = await closedGift(db, w.A, w.hostsA.site);
         const first = await claim(db, gift.cancel);
-        expect(
-          await report(db, gift.cancel, first.attempt as number, {
+        await expect(
+          report(db, gift.cancel, readInteger(first.attempt), {
             result: "not_performed",
             error_code: "stripe_cancel_in_flight",
             retry_delay_seconds: 30,
           }),
-        ).toMatchObject({ outcome: "retry_scheduled" });
+        ).resolves.toMatchObject({ outcome: "retry_scheduled" });
         expect((await replay(db, gift.request)).gift_state).toBe("unconfirmed");
         await work(db, (await decline(w.A, gift.pi)).id);
         await due(db, gift.cancel);
         const second = await claim(db, gift.cancel);
-        await report(db, gift.cancel, second.attempt as number, {
+        await report(db, gift.cancel, readInteger(second.attempt), {
           result: "succeeded",
           provider_object_id: gift.pi,
         });
@@ -855,7 +1057,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const gift = await closedGift(db, w.A, w.hostsA.site);
         const claimed = await claim(db, gift.cancel);
-        await report(db, gift.cancel, claimed.attempt as number, {
+        await report(db, gift.cancel, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: gift.pi,
         });
@@ -867,19 +1069,24 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const gift = await closedGift(db, w.A, w.hostsA.site);
         let outcome = "";
+
         for (let n = 0; n < 20 && outcome !== "dead_letter"; n += 1) {
           await due(db, gift.cancel);
           const claimed = await claim(db, gift.cancel);
-          outcome = (
-            await report(db, gift.cancel, claimed.attempt as number, {
-              result: "not_performed",
-              error_code: "stripe_unexpected_state",
-              retry_delay_seconds: 30,
-            })
-          ).outcome as string;
+          outcome = readText(
+            (
+              await report(db, gift.cancel, readInteger(claimed.attempt), {
+                result: "not_performed",
+                error_code: "stripe_unexpected_state",
+                retry_delay_seconds: 30,
+              })
+            ).outcome,
+          );
         }
+
         expect(outcome).toBe("dead_letter");
         await role(db, null);
+
         const tasks = (
           await db.query(
             `SELECT t.issue_type FROM public.mission_control_task_links AS l
@@ -887,7 +1094,8 @@ describe.skipIf(!ADMIN_URL)(
               WHERE l.record_type = 'donation_saga_outbox' AND l.record_id = $1`,
             [gift.cancel],
           )
-        ).rows.map((r) => r.issue_type as string);
+        ).rows.map((r) => readText(readRow(r).issue_type));
+
         expect(tasks).toEqual(["provider_request_dead_letter"]);
         expect((await replay(db, gift.request)).gift_state).toBe("unconfirmed");
       }));
@@ -895,6 +1103,7 @@ describe.skipIf(!ADMIN_URL)(
     it("third list A15: a create known never to have been performed answers closed; one whose outcome is unknown never dead-letters (it parks, with its case), as the outbox itself refuses", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
+
         for (const known of [true, false]) {
           const request: GiftRequest = {
             host: w.hostsA.site,
@@ -902,39 +1111,52 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ fund: w.A.fund, amount: AMOUNT }],
             contact: guestContact(),
           };
+
           const started = begun(await begin(db, request));
           let outcome = "";
+
           for (let n = 0; n < 20 && outcome !== "dead_letter"; n += 1) {
             await due(db, started.operation_id);
             const claimed = await claim(db, started.operation_id);
-            outcome = (
-              await report(
-                db,
-                started.operation_id,
-                claimed.attempt as number,
-                {
-                  result: "not_performed",
-                  error_code: "stripe_rate_limited",
-                  retry_delay_seconds: 30,
-                },
-              )
-            ).outcome as string;
+            outcome = readText(
+              (
+                await report(
+                  db,
+                  started.operation_id,
+                  readInteger(claimed.attempt),
+                  {
+                    result: "not_performed",
+                    error_code: "stripe_rate_limited",
+                    retry_delay_seconds: 30,
+                  },
+                )
+              ).outcome,
+            );
           }
+
           expect(outcome).toBe("dead_letter");
-          if (!known) {
+
+          const verifyUnknownRefusal = async () => {
             await role(db, null);
             await db.query("SET LOCAL session_replication_role = replica");
+
             const refused = await attempt(
               db,
               "UPDATE public.donation_saga_outbox SET outcome_unknown = true WHERE id = $1",
               [started.operation_id],
             );
+
             expect(
               refused.ok ? "allowed" : `${refused.code} ${refused.message}`,
             ).toMatch(/^23514 .*donation_saga_outbox_unknown_check/);
             await db.query("SET LOCAL session_replication_role = origin");
+          };
+
+          if (!known) {
+            await verifyUnknownRefusal();
             continue;
           }
+
           expect((await replay(db, request)).gift_state, String(known)).toBe(
             known ? "closed" : "unconfirmed",
           );

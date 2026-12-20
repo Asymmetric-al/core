@@ -1,20 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const exchanges = vi.hoisted(() => ({ count: 0 }));
+const exchanges = { count: 0 };
+const unexpected: string[] = [];
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      exchangeCodeForSession: async () => {
-        exchanges.count += 1;
-        return { error: null };
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Core-host control needs a verifier cookie for the real exchange so an organization-host refusal cannot pass merely because the verifier was missing.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "sb-callback-fixture-auth-token-code-verifier",
+        value: `base64-${Buffer.from(JSON.stringify("fixture-verifier")).toString("base64url")}`,
       },
-      getUser: async () => ({ data: { user: null } }),
-    },
+    ],
+    set: () => undefined,
   }),
 }));
 
 const callback = await import("../../../packages/api/src/auth/callback");
+
 const recovery =
   await import("../../../packages/api/src/auth/password-recovery");
 
@@ -23,7 +36,44 @@ function at(host: string, path: string): Request {
 }
 
 beforeEach(() => {
+  const restore = stubSupabasePublicEnv(
+    "https://callback-fixture.supabase.co",
+    "fixture-key",
+  );
+
   exchanges.count = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method === "POST" &&
+        request.url ===
+          "https://callback-fixture.supabase.co/auth/v1/token?grant_type=pkce"
+      ) {
+        exchanges.count += 1;
+
+        return Response.json({
+          access_token: "fixture-access",
+          refresh_token: "fixture-refresh",
+          expires_in: 3600,
+          token_type: "bearer",
+          user: { id: "callback-user" },
+        });
+      }
+
+      unexpected.push(request.url);
+      throw new Error("Unexpected callback request");
+    },
+  );
+
+  return restore;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("the callbacks on a name that is not Core's", () => {
@@ -42,6 +92,7 @@ describe("the callbacks on a name that is not Core's", () => {
       expect(response.headers.get("location"), name).toBeNull();
       expect(response.headers.get("set-cookie"), name).toBeNull();
     }
+
     expect(exchanges.count).toBe(0);
   });
 

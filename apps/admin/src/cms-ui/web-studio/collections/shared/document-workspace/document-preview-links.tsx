@@ -29,7 +29,10 @@ export function DocumentPreviewLinks({
   previewURL,
   publishedURL,
 }: PreviewLinksProps & { className?: string }) {
-  if (!previewURL && !publishedURL) return null;
+  if (!previewURL && !publishedURL) {
+    return null;
+  }
+
   return (
     <div
       className={cn("hidden flex-wrap items-center gap-2 md:flex", className)}
@@ -62,6 +65,21 @@ export function DocumentPreviewLinks({
   );
 }
 
+function singlePreviewLink(
+  previewURL: string | null,
+  publishedURL: string | null,
+): { href: string; label: string } | null {
+  if (previewURL) {
+    return { href: previewURL, label: "Open preview" };
+  }
+
+  if (publishedURL) {
+    return { href: previewURL ?? publishedURL, label: "Open published page" };
+  }
+
+  return null;
+}
+
 /**
  * The same links on a phone, behind one icon button. With a single link the
  * button opens it directly: a menu of one item is an extra tap.
@@ -70,11 +88,15 @@ export function DocumentPreviewMenu({
   previewURL,
   publishedURL,
 }: PreviewLinksProps) {
-  if (!previewURL && !publishedURL) return null;
-
   if (!previewURL || !publishedURL) {
-    const href = (previewURL ?? publishedURL)!;
-    const label = previewURL ? "Open preview" : "Open published page";
+    const single = singlePreviewLink(previewURL, publishedURL);
+
+    if (!single) {
+      return null;
+    }
+
+    const { href, label } = single;
+
     return (
       <div className="md:hidden">
         <Tooltip>
@@ -125,16 +147,32 @@ export function DocumentPreviewMenu({
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
             <DropdownMenuItem
-              render={<a href={previewURL} target="_blank" rel="noreferrer" />}
+              render={({ children, ...props }) => (
+                <a
+                  {...props}
+                  href={previewURL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {children}
+                </a>
+              )}
             >
               <ExternalLink aria-hidden="true" />
               Open preview
               <span className="sr-only"> (opens in a new tab)</span>
             </DropdownMenuItem>
             <DropdownMenuItem
-              render={
-                <a href={publishedURL} target="_blank" rel="noreferrer" />
-              }
+              render={({ children, ...props }) => (
+                <a
+                  {...props}
+                  href={publishedURL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {children}
+                </a>
+              )}
             >
               <ExternalLink aria-hidden="true" />
               Open published page

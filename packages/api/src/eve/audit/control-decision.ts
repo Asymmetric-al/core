@@ -4,6 +4,7 @@ import { createEveAuditStore, createSessionEveAuditStore } from "./store";
 import type {
   EveAuditDecisionSummaryInput,
   EveAuditEventRecord,
+  EveAuditJsonValue,
   EveAuditPolicySnapshot,
   EveAuditResult,
   EveVerifiedAuditIdentity,
@@ -13,7 +14,7 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export interface EveControlDecisionDebug {
   source: string;
-  [key: string]: unknown;
+  [key: string]: EveAuditJsonValue;
 }
 
 export interface EveControlDecisionInput {
@@ -24,7 +25,7 @@ export interface EveControlDecisionInput {
   action: string;
   target?: string;
   result: EveAuditResult;
-  evidence: unknown;
+  evidence: EveAuditJsonValue;
   decision: EveAuditDecisionSummaryInput;
   debug: EveControlDecisionDebug;
 }
@@ -41,10 +42,12 @@ export async function traceEveControlDecision(
   input: EveControlDecisionInput,
 ): Promise<EveAuditEventRecord> {
   let store = null;
+
   if (input.sessionClient) {
     if (!input.identity.tenantId) {
       throw new Error("Eve session audit requires a tenant id.");
     }
+
     store = createSessionEveAuditStore(
       input.sessionClient,
       input.identity.tenantId,
@@ -52,10 +55,12 @@ export async function traceEveControlDecision(
   } else if (input.supabaseAdmin) {
     store = createEveAuditStore(input.supabaseAdmin);
   }
+
   if (!store) {
     throw new Error("Eve audit store client is unavailable.");
   }
-  return traceEveAuditEvent({
+
+  return await traceEveAuditEvent({
     store,
     event: {
       identity: input.identity,

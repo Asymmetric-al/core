@@ -8,6 +8,8 @@
  * request.jwt.claim.sub, which current PostgREST no longer sets, stays empty,
  * so the guard resolves the caller from the JSON claims setting (AL-2674 A9).
  */
+import { isObject } from "../../helpers/workflow-values";
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -15,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type pg from "pg";
 
 export const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 export const MIG = "supabase/migrations";
@@ -26,20 +29,29 @@ export const GUARD_CLI = "scripts/db/require-disposable-database.mjs";
 export const CATALOG = "scripts/verify/tenant-rls-catalog.mjs";
 
 export const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
 
 /** The statements between a migration's `BEGIN;` and `COMMIT;` lines. */
 export function migrationBody(file: string) {
   const m = /^BEGIN;$([\s\S]*)^COMMIT;$/m.exec(read(file));
-  if (!m) throw new Error(`${file} must wrap its body in BEGIN; ... COMMIT;`);
-  return m[1]!;
+
+  if (!m || m[1] === undefined) {
+    throw new Error(`${file} must wrap its body in BEGIN; ... COMMIT;`);
+  }
+
+  return m[1];
 }
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
 export function postAssert(file: string, tag: string) {
   const start = read(file).indexOf(`DO $$\n-- post-assert: ${tag}\n`);
-  if (start < 0) throw new Error(`${file} has no post-assert "${tag}"`);
+
+  if (start === -1) {
+    throw new Error(`${file} has no post-assert "${tag}"`);
+  }
+
   const end = read(file).indexOf("$$;", start + "DO $$".length);
+
   return read(file).slice(start, end + "$$;".length);
 }
 
@@ -50,14 +62,26 @@ export function postAssert(file: string, tag: string) {
  * TB only (m3).
  */
 export function fixtureIds() {
-  const id: Record<string, string> = {};
-  for (const k of "TA TB U1 U2 U3 m1 m2a m2b m2c m2d m3".split(" "))
-    id[k] = randomUUID();
+  const id: Record<string, string> & { TA: string; U1: string; U3: string } = {
+    TA: randomUUID(),
+    TB: randomUUID(),
+    U1: randomUUID(),
+    U2: randomUUID(),
+    U3: randomUUID(),
+    m1: randomUUID(),
+    m2a: randomUUID(),
+    m2b: randomUUID(),
+    m2c: randomUUID(),
+    m2d: randomUUID(),
+    m3: randomUUID(),
+  };
+
   return id;
 }
 
 export function fixtureSql(id: Record<string, string>) {
   const q = (k: string) => `'${id[k]}'`;
+
   const rows: [string, string, string, string, string | null, boolean][] = [
     ["m1", "U1", "TA", "staff", "finance", true],
     ["m2a", "U2", "TA", "staff", "development", true],
@@ -66,6 +90,7 @@ export function fixtureSql(id: Record<string, string>) {
     ["m2d", "U2", "TB", "donor", null, true],
     ["m3", "U3", "TB", "donor", null, true],
   ];
+
   // Since AL-2675 the sign-up trigger also gives each new login a donor
   // membership in the demo tenant; the fixture removes it so each user holds
   // exactly the rows below.
@@ -81,7 +106,7 @@ export function fixtureSql(id: Record<string, string>) {
 }
 
 export type Outcome = {
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
   code: string | null;
   message: string;
 };
@@ -103,6 +128,7 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
     sql: string,
   ): Promise<Outcome> => {
     await db.query("savepoint acc2674");
+
     try {
       const sessionId = await fixtureSessionId(
         db,
@@ -110,16 +136,19 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
         caller.sub ? id[caller.sub] : null,
         caller.headers?.["x-asym-tenant"],
       );
+
       await db.query(`set local role ${role}`);
-      const sub = caller.sub ? id[caller.sub]! : "";
+      const sub = caller.sub ? id[caller.sub] : "";
+
       const claims = caller.sub
         ? JSON.stringify({
             session_id: sessionId,
             sub,
             role,
-            ...(caller.aal ? { aal: caller.aal } : {}),
+            ...(caller.aal ? { aal: caller.aal } : undefined),
           })
         : "";
+
       await db.query(
         `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -127,17 +156,25 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
         [claims, caller.headers ? JSON.stringify(caller.headers) : ""],
       );
       const r = await db.query(sql);
+
       return {
-        rows: r.rows as Record<string, unknown>[],
+        rows: readRows(r.rows),
         code: null,
         message: "",
       };
-    } catch (e) {
-      const err = e as { code?: string; message?: string };
+    } catch (error) {
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      const message =
+        isObject(error) && "message" in error ? error.message : undefined;
+
       return {
         rows: [],
-        code: err.code ?? "?",
-        message: err.message ?? String(e),
+        code: code === null || code === undefined ? "?" : readText(code),
+        message:
+          message === null || message === undefined
+            ? String(error)
+            : readText(message),
       };
     } finally {
       await db.query("rollback to savepoint acc2674");
@@ -152,6 +189,8 @@ export async function nullCall(db: pg.Client, fn: string) {
        from unnest((select proargtypes::oid[] from pg_proc where oid = $1::regprocedure)) with ordinality u(t, o)`,
     [fn],
   );
+
   const name = fn.slice(0, fn.indexOf("("));
-  return `select ${name}(${(r.rows[0] as { a: string }).a})`;
+
+  return `select ${name}(${readText(readColumn(r.rows[0], "a"))})`;
 }

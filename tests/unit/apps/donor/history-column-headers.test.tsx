@@ -6,26 +6,10 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
-}));
-
 import { HistoryTransactionsCard } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 const transactions: Transaction[] = [
@@ -61,20 +45,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("writes the history column headers in sentence case like the rest of the portal", async () => {
+test("writes the history column headers in sentence case like the rest of the portal", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   const headers = await screen.findAllByRole("columnheader");
-  const head = headers[0]!.closest("thead")!;
+  const header1 = headers[0];
+  assert.isDefined(header1);
+  const head = header1.closest("thead");
+  assert.isNotNull(head);
 
   expect(head.querySelector(".uppercase")).toBeNull();
   expect(
     headers
       .map((header) => header.textContent?.trim())
-      .filter((text) => text && text !== "Receipt"),
+      .filter(
+        (text) => text !== undefined && text !== "" && text !== "Receipt",
+      ),
   ).toEqual(["Date", "Gift to", "Fund", "Amount", "Payment", "Status"]);
 });
 
-it("names the gifts table after the page instead of a generic label", async () => {
+test("names the gifts table after the page instead of a generic label", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   await screen.findAllByRole("columnheader");
 
@@ -85,7 +74,7 @@ it("names the gifts table after the page instead of a generic label", async () =
   expect(screen.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 
-it("names each sort control by its column and says how it is sorted", async () => {
+test("names each sort control by its column and says how it is sorted", async () => {
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
   await screen.findAllByRole("columnheader");
 
@@ -96,5 +85,7 @@ it("names each sort control by its column and says how it is sorted", async () =
   ).toBe(amount);
 
   const date = screen.getByRole("button", { name: "Date" });
-  expect(within(date.closest("th")!).getByText("Date")).toBeTruthy();
+  const cell = date.closest("th");
+  assert.isNotNull(cell);
+  expect(within(cell).getByText("Date")).toBeTruthy();
 });

@@ -1,18 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 
-const mocks = vi.hoisted(() => ({
-  config: { url: "https://example.supabase.co", key: "publishable-key" } as {
-    url: string | undefined;
-    key: string | undefined;
-  },
-  createClient: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ createClient: vi.fn() }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ ...mocks.config, keyType: "publishable" }),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The verified-name contract covers constructor failure, public client options and fresh construction per lookup, all before transport can observe a request.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: mocks.createClient,
 }));
@@ -28,7 +28,15 @@ const {
 
 type Answer = { data: unknown; error: unknown };
 
-function row(overrides: Record<string, unknown> = {}) {
+function row(
+  overrides: {
+    tenant_id?: string;
+    generation?: number | string;
+    is_home?: boolean | string;
+    surfaces?: string | (string | number)[];
+    state?: string | number;
+  } = {},
+) {
   return {
     tenant_id: TA,
     site_id: null,
@@ -40,25 +48,34 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
+interface LookupCall {
+  fn: string;
+  args: unknown;
+  signal?: AbortSignal;
+}
+
 function fakeClient(answer: Answer | (() => Promise<Answer>)) {
-  const calls: Array<{ fn: string; args: unknown; signal?: AbortSignal }> = [];
+  const calls: LookupCall[] = [];
+
   const client = {
     rpc(fn: string, args: unknown) {
-      const call: { fn: string; args: unknown; signal?: AbortSignal } = {
+      const call: LookupCall = {
         fn,
         args,
       };
+
       calls.push(call);
+
       return {
         abortSignal(signal: AbortSignal) {
           call.signal = signal;
-          return typeof answer === "function"
-            ? answer()
-            : Promise.resolve(answer);
+
+          return "data" in answer ? Promise.resolve(answer) : answer();
         },
       };
     },
   };
+
   return { client, calls };
 }
 
@@ -67,15 +84,15 @@ function answering(data: unknown) {
 }
 
 beforeEach(() => {
-  mocks.config = {
-    url: "https://example.supabase.co",
-    key: "publishable-key",
-  };
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "publishable-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
   mocks.createClient.mockReset();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("the per-surface admission constant", () => {
@@ -112,11 +129,17 @@ describe("lookUpVerifiedName: admitted", () => {
     const { client, calls } = fakeClient({ data: [row()], error: null });
     await lookUpVerifiedName("give-hope-demo.localhost:25060", "staff", client);
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.fn).toBe("resolve_verified_host");
-    expect(calls[0]!.args).toEqual({
+    const call1 = calls[0];
+    assert.isDefined(call1);
+    expect(call1.fn).toBe("resolve_verified_host");
+    const call2 = calls[0];
+    assert.isDefined(call2);
+    expect(call2.args).toEqual({
       p_host: "give-hope-demo.localhost:25060",
     });
-    expect(calls[0]!.signal).toBeInstanceOf(AbortSignal);
+    const call3 = calls[0];
+    assert.isDefined(call3);
+    expect(call3.signal).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -209,12 +232,13 @@ describe("lookUpVerifiedName: unavailable", () => {
 
   it("on a thrown call and on a rejected call", async () => {
     const throwing = {
-      rpc() {
+      rpc(): never {
         throw new Error("socket");
       },
     };
+
     await expect(
-      lookUpVerifiedName("x.localhost", "staff", throwing as never),
+      lookUpVerifiedName("x.localhost", "staff", throwing),
     ).resolves.toEqual({ kind: "unavailable" });
     await expect(
       lookUpVerifiedName(
@@ -231,21 +255,29 @@ describe("lookUpVerifiedName: unavailable", () => {
     const pending = lookUpVerifiedName("x.localhost", "staff", client);
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
     let settled = false;
-    void pending.then(() => {
+
+    const observed = pending.then((result) => {
       settled = true;
+
+      return result;
     });
+
     await Promise.resolve();
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    await expect(pending).resolves.toEqual({ kind: "unavailable" });
-    expect(calls[0]!.signal!.aborted).toBe(true);
+    await expect(observed).resolves.toEqual({ kind: "unavailable" });
+    const call4 = calls[0];
+    assert.isDefined(call4);
+    assert.isDefined(call4.signal);
+    expect(call4.signal.aborted).toBe(true);
   });
 
   it.each([
     ["the URL", { url: undefined, key: "publishable-key" }],
     ["the key", { url: "https://example.supabase.co", key: undefined }],
   ])("when %s is missing, without making a client", async (_label, config) => {
-    mocks.config = config;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", config.url);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", config.key);
     await expect(lookUpVerifiedName("x.localhost", "staff")).resolves.toEqual({
       kind: "unavailable",
     });
@@ -269,8 +301,7 @@ describe("the lookup client", () => {
     await expect(
       lookUpVerifiedName("give-hope-demo.localhost:25060", "missionary"),
     ).resolves.toEqual({ kind: "admitted", tenantId: TA, generation: 7 });
-    expect(mocks.createClient).toHaveBeenCalledTimes(1);
-    expect(mocks.createClient).toHaveBeenCalledWith(
+    expect(mocks.createClient).toHaveBeenCalledExactlyOnceWith(
       "https://example.supabase.co",
       "publishable-key",
       { auth: { autoRefreshToken: false, persistSession: false } },
@@ -381,11 +412,17 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
         ),
       ).resolves.toEqual({ kind: "resolved", decisions: expectedDecisions });
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.fn).toBe("resolve_verified_host");
-      expect(calls[0]!.args).toEqual({
+      const call5 = calls[0];
+      assert.isDefined(call5);
+      expect(call5.fn).toBe("resolve_verified_host");
+      const call6 = calls[0];
+      assert.isDefined(call6);
+      expect(call6.args).toEqual({
         p_host: "give-hope-demo.localhost:25160",
       });
-      expect(calls[0]!.signal).toBeInstanceOf(AbortSignal);
+      const call7 = calls[0];
+      assert.isDefined(call7);
+      expect(call7.signal).toBeInstanceOf(AbortSignal);
     },
   );
 
@@ -425,15 +462,16 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
 
   it("returns unavailable on thrown, rejected, missing-config, client-throw and timed-out calls", async () => {
     const throwing = {
-      rpc() {
+      rpc(): never {
         throw new Error("socket");
       },
     };
+
     await expect(
       lookUpVerifiedNameSurfaces(
         "x.localhost",
         ["donor_account", "website"],
-        throwing as never,
+        throwing,
       ),
     ).resolves.toEqual({ kind: "unavailable" });
 
@@ -445,16 +483,13 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
       ),
     ).resolves.toEqual({ kind: "unavailable" });
 
-    mocks.config = { url: undefined, key: "publishable-key" };
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     await expect(
       lookUpVerifiedNameSurfaces("x.localhost", ["donor_account", "website"]),
     ).resolves.toEqual({ kind: "unavailable" });
     expect(mocks.createClient).not.toHaveBeenCalled();
 
-    mocks.config = {
-      url: "https://example.supabase.co",
-      key: "publishable-key",
-    };
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
     mocks.createClient.mockImplementation(() => {
       throw new Error("bad url");
     });
@@ -464,19 +499,24 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
 
     vi.useFakeTimers();
     const { client, calls } = fakeClient(() => new Promise<Answer>(() => {}));
+
     const pending = lookUpVerifiedNameSurfaces(
       "x.localhost",
       ["donor_account", "website"],
       client,
     );
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ kind: "unavailable" });
-    expect(calls[0]!.signal!.aborted).toBe(true);
+    const call8 = calls[0];
+    assert.isDefined(call8);
+    assert.isDefined(call8.signal);
+    expect(call8.signal.aborted).toBe(true);
   });
 });
 
 describe("G1: isLegacyPlatformHost (now isCoreName, N5 part 2) exempts loopback, Core suffixes and exact configured names only", () => {
-  const customEnv: Record<string, string | undefined> = {
+  const customEnv = {
     OPERATIONS_NAMES: "ops-custom.example.org,ops-port.example.net:443",
     VERCEL_URL: "preview-123.custom-vercel.org",
     VERCEL_BRANCH_URL: "https://branch-456.custom-vercel.org/path",
@@ -576,14 +616,17 @@ describe("G1: isLegacyPlatformHost (now isCoreName, N5 part 2) exempts loopback,
 
   it("refuses an attached non-active custom name like 127.example.org with 404 no-store", async () => {
     const { NextRequest } = await import("next/server");
+
     const req = new NextRequest("https://127.example.org/about", {
       headers: { host: "127.example.org" },
     });
+
     const res = await refuseInactiveCustomHost(
       req,
       customEnv,
       answering([row({ state: "claimed", is_home: false })]),
     );
+
     expect(res?.status).toBe(404);
     expect(res?.headers.get("cache-control")).toBe("no-store");
   });
@@ -598,14 +641,17 @@ describe("G1: isLegacyPlatformHost (now isCoreName, N5 part 2) exempts loopback,
       ["127.0.0.1.example.org", false],
       ["127.example.org.", false],
     ] as const;
+
     for (const [host, expected] of cases) {
       expect(isLegacyPlatformHost(host, customEnv), host).toBe(expected);
     }
 
     const { NextRequest } = await import("next/server");
+
     const req = new NextRequest("http://127.0.0.1/about", {
       headers: { host: "127.0.0.1." },
     });
+
     const res = await refuseInactiveCustomHost(req, customEnv, answering([]));
     expect(res).toBeNull();
   });

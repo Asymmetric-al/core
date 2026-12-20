@@ -1,27 +1,31 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { assertNoReleaseBlockers } from "./release-blockers.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const TARGET_BRANCH = "production";
 const DEVELOPMENT_BRANCH = "develop";
 const DEFAULT_REMOTE = "origin";
 const RELEASE_PUSH_ENV = "ASYM_RELEASE_PRODUCTION_PUSH";
 const RELEASE_REASON_ENV = "ASYM_RELEASE_PRODUCTION_REASON";
+
 // Large release diffs can exceed spawnSync's 1 MiB default maxBuffer.
 const DIFF_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, {
-    encoding: "utf8",
+  const spawnOptions = {
+    encoding: "utf-8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     env: options.env ?? process.env,
-    ...(options.maxBuffer === undefined
-      ? {}
-      : { maxBuffer: options.maxBuffer }),
-  });
+  };
+
+  if (options.maxBuffer !== undefined) {
+    spawnOptions.maxBuffer = options.maxBuffer;
+  }
+
+  const result = spawnSync(command, args, spawnOptions);
 
   if (result.error) {
     throw new Error(
@@ -32,6 +36,7 @@ function run(command, args, options = {}) {
   if (result.status !== 0) {
     const detail =
       result.stderr?.trim() || result.stdout?.trim() || result.status;
+
     throw new Error(`${command} ${args.join(" ")} failed: ${detail}`);
   }
 
@@ -46,6 +51,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--dry-run") {
       args.dryRun = true;
     } else if (arg === "--remote") {
@@ -83,6 +89,7 @@ function readCurrentCommit() {
 
 function assertCleanWorktree() {
   const status = run("git", ["status", "--porcelain"]);
+
   if (status.length > 0) {
     throw new Error(
       "production release requires a clean worktree; commit or stash local changes first",
@@ -91,7 +98,9 @@ function assertCleanWorktree() {
 }
 
 function assertReleaseSourceBranch(branch) {
-  if (branch === TARGET_BRANCH || branch === DEVELOPMENT_BRANCH) return;
+  if (branch === TARGET_BRANCH || branch === DEVELOPMENT_BRANCH) {
+    return;
+  }
 
   throw new Error(
     `production release must run from ${DEVELOPMENT_BRANCH} or ${TARGET_BRANCH}; current branch is ${branch}`,
@@ -101,11 +110,13 @@ function assertReleaseSourceBranch(branch) {
 function readChangedFiles(remote, commit) {
   run("git", ["fetch", remote, TARGET_BRANCH], { inherit: true });
   const targetRef = `${remote}/${TARGET_BRANCH}`;
+
   const changed = run(
     "git",
     ["diff", "--name-only", "-z", `${targetRef}...${commit}`, "--"],
     { maxBuffer: DIFF_MAX_BUFFER_BYTES },
   );
+
   return changed.split("\0").filter(Boolean);
 }
 
@@ -117,6 +128,7 @@ function assertReleaseSourceIsOnDevelop(remote, commit) {
   run("git", ["fetch", "--no-tags", remote, DEVELOPMENT_BRANCH], {
     inherit: true,
   });
+
   const valid = validateProductionSource({
     headSha: commit,
     isAncestor: (headSha, developRef) =>
@@ -125,6 +137,7 @@ function assertReleaseSourceIsOnDevelop(remote, commit) {
         env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
       }).status === 0,
   });
+
   if (!valid) {
     throw new Error(
       `production release requires HEAD to be reachable from ${remote}/${DEVELOPMENT_BRANCH}`,
@@ -134,8 +147,10 @@ function assertReleaseSourceIsOnDevelop(remote, commit) {
 
 export function summarizeDeploymentImpact(changedFiles) {
   const apps = Object.keys(APPS);
+
   return apps.map((app) => {
     const decision = resolveBuildDecision({ app, changedFiles });
+
     return {
       app,
       build: decision.build,
@@ -150,6 +165,7 @@ function formatImpactSummary(impact) {
     .map((item) => {
       const verb = item.build ? "build" : "skip";
       const suffix = item.matchedFile ? ` (${item.matchedFile})` : "";
+
       return `- ${item.app}: ${verb} - ${item.reason}${suffix}`;
     })
     .join("\n");
@@ -163,11 +179,16 @@ function runGate(label, command, args, options = {}) {
 function assertCheckoutIsStill(commit) {
   const head = run("git", ["rev-parse", "HEAD"]);
   const changed = run("git", ["status", "--porcelain", "--untracked-files=no"]);
-  if (head === commit && changed.length === 0) return;
+
+  if (head === commit && changed.length === 0) {
+    return;
+  }
+
   const found =
     head === commit
       ? "the index or a tracked file differs from it"
       : `HEAD is ${head}, not ${commit}`;
+
   const files = changed.split("\n").filter(Boolean).slice(0, 5);
   throw new Error(
     `production release refused: the checkout is no longer the commit the gates ran on (${found})${files.length > 0 ? `: ${files.join("; ")}` : ""}. Nothing was pushed. Leave this checkout alone while the release runs, then run it again.`,
@@ -176,6 +197,7 @@ function assertCheckoutIsStill(commit) {
 
 function pushProduction({ remote, commit, dryRun }) {
   const releaseReason = `release ${commit.slice(0, 12)} to ${TARGET_BRANCH}`;
+
   const pushArgs = [
     "push",
     remote,
@@ -184,6 +206,7 @@ function pushProduction({ remote, commit, dryRun }) {
 
   if (dryRun) {
     console.log(`==> dry run: git ${pushArgs.join(" ")}`);
+
     return;
   }
 
@@ -202,8 +225,10 @@ function pushProduction({ remote, commit, dryRun }) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
@@ -255,9 +280,11 @@ async function main() {
   console.log(`- bun run verify:vercel-production -- --commit ${commit}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().catch((error) => {
+if (invokedDirectly(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
     console.error(`release:production failed: ${error.message}`);
     process.exitCode = 1;
-  });
+  }
 }

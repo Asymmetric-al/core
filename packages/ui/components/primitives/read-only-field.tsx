@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { isEmptyNode } from "../../lib/react-node";
+
 /**
  * A value people can see but not change here (such as a sign-in email the
  * organization manages), shown as text with a note on who can change it.
@@ -14,6 +16,7 @@ export function ReadOnlyField({
   description?: React.ReactNode;
 }) {
   const labelId = React.useId();
+
   return (
     <div
       role="group"
@@ -27,9 +30,9 @@ export function ReadOnlyField({
         {label}
       </p>
       <p className="text-sm break-all text-foreground">{value}</p>
-      {description ? (
+      {isEmptyNode(description) ? null : (
         <p className="text-sm text-muted-foreground">{description}</p>
-      ) : null}
+      )}
     </div>
   );
 }

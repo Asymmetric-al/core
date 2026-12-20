@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -7,37 +8,51 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../../packages/database/hooks/missionary-portal";
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
 import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sidebar";
 
-const counts = vi.hoisted(() => ({ followRequests: 4, overdue: 0 }));
+const counts = { followRequests: 4, overdue: 0 };
 const screenSize = vi.hoisted(() => ({ phone: false }));
 
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-  subscribeToClientAuthState: () => () => {},
-}));
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
-}));
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: {} }),
-  usePendingFollowRequestCount: () => ({ data: counts.followRequests }),
-}));
-// The overdue count comes from the portal snapshot; stub the view builder so
-// the test controls it directly.
-vi.mock("@asym/missionary/components/dashboard-view", () => ({
-  buildMissionaryDashboardView: () => ({
-    pendingTasks: Array.from({ length: counts.overdue }, () => ({
-      overdue: true,
-    })),
-  }),
-}));
+function Workspace({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+
+  const tasks = Array.from({ length: counts.overdue }, (_, index) => ({
+    id: `task-${index}`,
+    title: "Call partner",
+    priority: "none",
+    status: "not_started",
+    due_date: "2001-01-01",
+  }));
+
+  client.setQueryData(["missionary", "portal"], { tasks });
+  client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, counts.followRequests);
+
+  return (
+    <PathnameContext value="/">
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </PathnameContext>
+  );
+}
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path !== "/api/auth/session?profile=1") {
+      throw new Error(`Unexpected route ${path}`);
+    }
+
+    return Response.json({ error: "Signed out" }, { status: 401 });
+  });
   counts.followRequests = 4;
   counts.overdue = 0;
   screenSize.phone = false;
@@ -53,6 +68,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -60,24 +76,28 @@ afterEach(() => {
 
 function renderSidebar({ open = true }: { open?: boolean } = {}) {
   return render(
-    <SidebarProvider defaultOpen={open}>
-      <AppSidebar role="missionary" />
-      <AppHeader title="Home" />
-    </SidebarProvider>,
+    <Workspace>
+      <SidebarProvider defaultOpen={open}>
+        <AppSidebar role="missionary" />
+        <AppHeader title="Home" />
+      </SidebarProvider>
+    </Workspace>,
   );
 }
 
-it.each([undefined, "/logo.png"])(
+test.each([undefined, "/logo.png"])(
   "names the organization home link when the sidebar is collapsed (logo %s)",
   (tenantLogo) => {
     render(
-      <SidebarProvider defaultOpen={false}>
-        <AppSidebar
-          role="missionary"
-          tenantName="Chiang Mai Sending Society"
-          tenantLogo={tenantLogo}
-        />
-      </SidebarProvider>,
+      <Workspace>
+        <SidebarProvider defaultOpen={false}>
+          <AppSidebar
+            role="missionary"
+            tenantName="Chiang Mai Sending Society"
+            tenantLogo={tenantLogo}
+          />
+        </SidebarProvider>
+      </Workspace>,
     );
     expect(
       screen
@@ -90,9 +110,11 @@ it.each([undefined, "/logo.png"])(
 describe("sidebar attention counts say what they count", () => {
   it("shows what the Updates count means in the expanded sidebar", () => {
     renderSidebar();
+
     const link = screen.getByRole("link", {
       name: "Updates, 4 requests to follow you",
     });
+
     expect(link.getAttribute("href")).toBe("/feed");
     // The meaning is visible text, not only a screen-reader label.
     const cue = within(link).getByText("4 requests");
@@ -104,9 +126,11 @@ describe("sidebar attention counts say what they count", () => {
   it("uses the singular for one follow request", () => {
     counts.followRequests = 1;
     renderSidebar();
+
     const link = screen.getByRole("link", {
       name: "Updates, 1 request to follow you",
     });
+
     expect(within(link).getByText("1 request")).toBeTruthy();
   });
 
@@ -136,14 +160,17 @@ describe("sidebar attention counts say what they count", () => {
         .querySelector('[data-slot="sidebar"]')
         ?.getAttribute("data-collapsible"),
     ).toBe("icon");
+
     const link = screen.getByRole("link", {
       name: "Updates, 4 requests to follow you",
     });
+
     // A dot on the icon is the cue while labels are hidden. It sits on the
     // menu item, beside the link, so the link keeps one name.
     const dot = link
       .closest('[data-slot="sidebar-menu-item"]')
       ?.querySelector("[data-attention-dot]");
+
     expect(dot).toBeTruthy();
     expect(link.contains(dot ?? null)).toBe(false);
     expect(dot?.getAttribute("aria-hidden")).toBe("true");
@@ -152,9 +179,9 @@ describe("sidebar attention counts say what they count", () => {
     fireEvent.focus(link);
     fireEvent.pointerEnter(link);
     fireEvent.mouseEnter(link);
-    expect(
-      await screen.findByText("Updates · 4 requests to follow you"),
-    ).toBeTruthy();
+    await expect(
+      screen.findByText("Updates · 4 requests to follow you"),
+    ).resolves.toBeTruthy();
   });
 
   it("shows the meaning in the mobile navigation drawer", async () => {
@@ -163,9 +190,11 @@ describe("sidebar attention counts say what they count", () => {
     renderSidebar();
     fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
+
     const link = within(drawer).getByRole("link", {
       name: "Updates, 4 requests to follow you",
     });
+
     expect(within(link).getByText("4 requests")).toBeTruthy();
   });
 });

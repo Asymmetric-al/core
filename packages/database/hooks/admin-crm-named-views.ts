@@ -4,10 +4,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorText } from "../http/parse-json-response";
+
 import { ADMIN_CRM_TABLE_PREFERENCES_QUERY_KEY } from "./admin-crm-table-preferences";
+import {
+  crmNamedViewResultSchema,
+  crmNamedViewsResponseSchema,
+  crmNamedViewWriteResultSchema,
+} from "./crm-table-preference-schemas";
 
 import type {
-  CrmNamedView,
   CrmNamedViewsResponse,
   CrmViewSettingsLayer,
 } from "@asym/database/types";
@@ -18,22 +24,15 @@ export const ADMIN_CRM_NAMED_VIEWS_QUERY_KEY = [
   "named-views",
 ] as const;
 
-async function parseViewError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
-}
-
 async function fetchCrmNamedViews({
   tableId,
   signal,
 }: {
   tableId: string;
   signal: AbortSignal;
-}) {
+}): Promise<CrmNamedViewsResponse> {
   const params = new URLSearchParams({ tableId });
+
   const response = await ownApiFetch(
     `/api/admin/crm/table-preferences/views?${params}`,
     {
@@ -45,18 +44,18 @@ async function fetchCrmNamedViews({
 
   if (!response.ok) {
     throw new Error(
-      await parseViewError(
+      await readErrorText(
         response,
         `Failed to load named views (${response.status})`,
       ),
     );
   }
 
-  return (await response.json()) as CrmNamedViewsResponse;
+  return crmNamedViewsResponseSchema.parse(await response.json());
 }
 
-export function isCrmNamedViewsQueryEnabled(tableId: string) {
-  return Boolean(tableId);
+export function isCrmNamedViewsQueryEnabled(tableId: string): boolean {
+  return tableId !== "";
 }
 
 export function useCrmNamedViews(tableId: string) {
@@ -93,6 +92,7 @@ interface CrmNamedViewDeleteInput {
 
 function useInvalidateNamedViews(tableId: string) {
   const queryClient = useQueryClient();
+
   return async () => {
     await Promise.all([
       queryClient.invalidateQueries({
@@ -125,14 +125,14 @@ export function useCreateCrmNamedView(tableId: string) {
 
       if (!response.ok) {
         throw new Error(
-          await parseViewError(
+          await readErrorText(
             response,
             `Failed to save the named view (${response.status})`,
           ),
         );
       }
 
-      return (await response.json()) as { view: CrmNamedView };
+      return crmNamedViewResultSchema.parse(await response.json());
     },
     onSettled: invalidate,
   });
@@ -158,14 +158,14 @@ export function useUpdateCrmNamedView(tableId: string) {
 
       if (!response.ok) {
         throw new Error(
-          await parseViewError(
+          await readErrorText(
             response,
             `Failed to update the named view (${response.status})`,
           ),
         );
       }
 
-      return (await response.json()) as { ok: boolean };
+      return crmNamedViewWriteResultSchema.parse(await response.json());
     },
     onSettled: invalidate,
   });
@@ -177,9 +177,11 @@ export function useDeleteCrmNamedView(tableId: string) {
   return useMutation({
     mutationFn: async (input: CrmNamedViewDeleteInput) => {
       const params = new URLSearchParams({ tableId });
+
       if (input.nextDefaultViewId) {
         params.set("nextDefaultViewId", input.nextDefaultViewId);
       }
+
       const response = await ownApiFetch(
         `/api/admin/crm/table-preferences/views/${input.viewId}?${params}`,
         {
@@ -191,14 +193,14 @@ export function useDeleteCrmNamedView(tableId: string) {
 
       if (!response.ok) {
         throw new Error(
-          await parseViewError(
+          await readErrorText(
             response,
             `Failed to delete the named view (${response.status})`,
           ),
         );
       }
 
-      return (await response.json()) as { ok: boolean };
+      return crmNamedViewWriteResultSchema.parse(await response.json());
     },
     onSettled: invalidate,
   });

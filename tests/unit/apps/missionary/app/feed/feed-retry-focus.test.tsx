@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -22,6 +22,7 @@ function pressTryAgain() {
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
+
   return button;
 }
 
@@ -37,7 +38,9 @@ describe("follow requests Try again", () => {
     created_at: "2026-11-02T12:00:00.000Z",
     initials: "LR",
   };
-  const onRetry = vi.fn();
+
+  const onRetry = vi.fn<() => void>();
+
   // Like the page: a reload keeps the old failure flag until it answers.
   function card(props: {
     loading: boolean;
@@ -86,7 +89,8 @@ describe("follow requests Try again", () => {
 });
 
 describe("published feed Try again", () => {
-  const onRetry = vi.fn();
+  const onRetry = vi.fn<() => void>();
+
   function pane(props: {
     loading: boolean;
     error: string | null;

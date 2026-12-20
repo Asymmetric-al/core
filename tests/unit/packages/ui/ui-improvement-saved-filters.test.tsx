@@ -3,6 +3,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -25,12 +26,14 @@ const SCOPE = {
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: "/00000000-0000-0000-0000-000000000001",
 };
+
 const storageKey = "ui-improvement-views";
 const fullKey = `saved-filters-${storageKey}::${SCOPE.userId}::${SCOPE.tenantId}`;
 
 beforeAll(async () => {
   await renderDocumentScope(SCOPE);
 });
+
 const persistedView = {
   id: "known-view",
   name: "Active partners",
@@ -45,7 +48,7 @@ beforeEach(() => {
   localStorage.clear();
   // React's uncached-snapshot diagnostics repeat before its bounded depth
   // error. Keep that expected baseline diagnostic out of unrelated output.
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -59,6 +62,7 @@ describe("saved filter persistence", () => {
     const { result, rerender } = renderHook(() =>
       useSavedFilters({ storageKey }),
     );
+
     const initial = result.current.savedFilters;
     expect(initial).toEqual([]);
     rerender();
@@ -67,9 +71,11 @@ describe("saved filter persistence", () => {
 
   it("loads the existing serialized schema without an update loop", () => {
     localStorage.setItem(fullKey, JSON.stringify([persistedView]));
+
     const { result, rerender } = renderHook(() =>
       useSavedFilters({ storageKey }),
     );
+
     const initial = result.current.savedFilters;
     expect(initial).toEqual([persistedView]);
     expect(result.current.defaultFilter).toEqual(persistedView.filter);
@@ -82,6 +88,7 @@ describe("saved filter persistence", () => {
       first: useSavedFilters({ storageKey }),
       second: useSavedFilters({ storageKey }),
     }));
+
     const filter = createEmptyFilterState();
     act(() =>
       result.current.first.saveFilter(filter, "New view", "Review later"),
@@ -90,19 +97,24 @@ describe("saved filter persistence", () => {
       result.current.first.savedFilters,
     );
     expect(result.current.second.savedFilters).toHaveLength(1);
-    const stored = JSON.parse(localStorage.getItem(fullKey)!);
+    const serialized = localStorage.getItem(fullKey);
+    assert.isNotNull(serialized);
+    const stored: unknown = JSON.parse(serialized);
+    const stringField: unknown = expect.any(String);
     expect(stored).toEqual([
       {
-        id: expect.any(String),
+        id: stringField,
         name: "New view",
         description: "Review later",
         filter,
         isDefault: false,
-        createdAt: expect.any(String),
-        updatedAt: expect.any(String),
+        createdAt: stringField,
+        updatedAt: stringField,
       },
     ]);
-    const id = result.current.first.savedFilters[0]!.id;
+    const savedFilter = result.current.first.savedFilters[0];
+    assert.isDefined(savedFilter);
+    const id = savedFilter.id;
     act(() => result.current.second.setDefault(id));
     expect(result.current.first.defaultFilter).toEqual(filter);
     act(() =>
@@ -116,9 +128,9 @@ describe("saved filter persistence", () => {
   it("refreshes on cross-tab storage changes without reacting to unrelated keys", () => {
     const { result } = renderHook(() => useSavedFilters({ storageKey }));
     const initial = result.current.savedFilters;
-    act(() =>
-      window.dispatchEvent(new StorageEvent("storage", { key: "other-views" })),
-    );
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "other-views" }));
+    });
     expect(result.current.savedFilters).toBe(initial);
     act(() => {
       localStorage.setItem(fullKey, JSON.stringify([persistedView]));

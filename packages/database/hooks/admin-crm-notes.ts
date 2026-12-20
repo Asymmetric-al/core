@@ -2,17 +2,54 @@
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorText } from "../http/parse-json-response";
+
 import { useCrmNoteSubmission } from "./crm-note-submission";
 
-import type {
-  AdminCrmNotesListResponse,
-  CrmNoteRow,
-  CrmNoteSortField,
-} from "@asym/database/types";
+import type { CrmNoteRow, CrmNoteSortField } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
+
+const noteSchema = z.looseObject({
+  id: z.string(),
+  tenantId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  bodyPreview: z.string(),
+  authorName: z.string(),
+  linkedRecordId: z.string().nullable(),
+  linkedRecordLabel: z.string().nullable(),
+  linkedRecordType: z.string().nullable(),
+  visibility: z.enum(["standard", "restricted"]),
+  source: z.literal("local"),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<CrmNoteRow>;
+
+const notesSchema = z.array(noteSchema);
+
+const pageSchema = z.looseObject({
+  mode: z.literal("local"),
+  configured: z.boolean(),
+  missing: z.array(z.string()),
+  rows: z.array(noteSchema.partial().required({ id: true })),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+  totalCount: z.number().optional(),
+  limit: z.number().optional(),
+  sort: z
+    .looseObject({
+      field: z.enum(["updatedAt", "createdAt", "title"]),
+      direction: z.enum(["asc", "desc"]),
+    })
+    .optional(),
+  filters: z.looseObject({ search: z.string().nullable() }).optional(),
+  rollback: z.looseObject({ existingCrmPath: z.literal("/crm") }).optional(),
+});
 
 const CRM_NOTES_QUERY_KEY = ["admin", "crm", "notes"] as const;
 
@@ -30,23 +67,30 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
   return debouncedValue;
 }
 
-function mapSortField(sorting: SortingState): {
+type CrmNoteSortOrder = {
   dir: "asc" | "desc";
   sort: CrmNoteSortField;
-} {
+};
+
+function mapSortField(sorting: SortingState): CrmNoteSortOrder {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc", sort: "updatedAt" };
   }
 
   switch (primary.id) {
-    case "title":
+    case "title": {
       return { dir: primary.desc ? "desc" : "asc", sort: "title" };
-    case "createdAt":
+    }
+
+    case "createdAt": {
       return { dir: primary.desc ? "desc" : "asc", sort: "createdAt" };
-    case "updatedAt":
-    default:
+    }
+
+    default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
+    }
   }
 }
 
@@ -63,9 +107,11 @@ function buildNotesSearchParams({
   const sort = mapSortField(sorting);
 
   searchParams.set("limit", "50");
+
   if (after) {
     searchParams.set("after", after);
   }
+
   searchParams.set("sort", sort.sort);
   searchParams.set("dir", sort.dir);
 
@@ -74,14 +120,6 @@ function buildNotesSearchParams({
   }
 
   return searchParams;
-}
-
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
 }
 
 async function fetchCrmNotes({
@@ -96,6 +134,7 @@ async function fetchCrmNotes({
   sorting: SortingState;
 }) {
   const searchParams = buildNotesSearchParams({ after, search, sorting });
+
   const response = await ownApiFetch(`/api/admin/crm/notes?${searchParams}`, {
     credentials: "same-origin",
     headers: {
@@ -106,22 +145,24 @@ async function fetchCrmNotes({
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to load CRM notes (${response.status})`,
       ),
     );
   }
 
-  return (await response.json()) as AdminCrmNotesListResponse;
+  return pageSchema.parse(await response.json());
 }
 
 export function useAdminCrmNotesGrid() {
   const queryClient = useQueryClient();
   const [search, setSearch] = React.useState("");
+
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "updatedAt", desc: true },
   ]);
+
   const debouncedSearch = useDebouncedValue(search, 250);
 
   // Pages follow the API's cursor so the grid can continue past the first
@@ -156,17 +197,21 @@ export function useAdminCrmNotesGrid() {
   });
 
   const firstPage = notesQuery.data?.pages[0];
-  const notes = React.useMemo(
-    () =>
-      (notesQuery.data?.pages ?? []).flatMap(
-        (page) => page.rows,
-      ) as CrmNoteRow[],
-    [notesQuery.data],
-  );
+
+  const grid = React.useMemo(() => {
+    const notes = (notesQuery.data?.pages ?? []).flatMap((page) => page.rows);
+    const complete = notesSchema.safeParse(notes);
+
+    return complete.success
+      ? { notes: complete.data, hasIncompleteRows: false as const }
+      : { notes, hasIncompleteRows: true as const };
+  }, [notesQuery.data]);
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
+
   const loadMore = React.useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
+      runDetached(fetchNextPage());
     }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
@@ -182,7 +227,7 @@ export function useAdminCrmNotesGrid() {
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",
-    notes,
+    ...grid,
     onRefresh: notesQuery.refetch,
     onSearchChange: setSearch,
     onSortingChange: setSorting,

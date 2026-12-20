@@ -1,5 +1,5 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -18,6 +18,7 @@ import {
   windowEndsIn,
   work,
 } from "./wp8a-p2r2a-harness";
+import { readRowId, readRows } from "./postgres-result";
 
 const paths = [
   { name: "linked intent", match: "linked", effect: "succeeded" },
@@ -54,8 +55,9 @@ const linkedPaymentRefusals: (EventTerms & { name: string })[] = [
   { name: "amount_received one cent over", extraCents: 0, receivedDelta: 1 },
 ];
 
-async function paymentState(db: pg.Client, tenant: string) {
+async function paymentState(db: Client, tenant: string) {
   const { tasks, intakes: _intakes, ...payment } = await moneyRows(db, tenant);
+
   const { rows } = await db.query(
     `SELECT
        ARRAY(SELECT to_jsonb(d) FROM public.donations AS d
@@ -77,10 +79,11 @@ async function paymentState(db: pg.Client, tenant: string) {
              ) AS balance) AS balances`,
     [tenant],
   );
-  return { tasks, money: { ...payment, accounting: rows[0] } };
+
+  return { tasks, money: { ...payment, accounting: readRows(rows)[0] } };
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -88,8 +91,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 payment event amount refusal (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
     afterAll(() => db.end());
 
     async function prepareEvent(
@@ -103,21 +107,21 @@ describe.skipIf(!ADMIN_URL)(
       let metadata: { asym_operation: string; asym_intake: string } | undefined;
       let repairCaseId: unknown;
 
-      if (path.match === "linked") {
-        await recordReference(db, intake.donationId, pi);
-      } else {
+      const prepareRequest = async () => {
         const request = await enqueue(db, side, intake.donationId);
+
         if (!request.ok) {
           throw new Error(
             `enqueue refused: ${request.code} ${request.message}`,
           );
         }
-        const operationId = request.rows[0]!.id as string;
+
+        const operationId = readRowId(request.rows[0]);
         metadata = {
           asym_operation: operationId,
           asym_intake: intake.donationId,
         };
-        expect(await claim(db, operationId)).toMatchObject({
+        await expect(claim(db, operationId)).resolves.toMatchObject({
           outcome: "claimed",
           attempt: 1,
         });
@@ -126,21 +130,34 @@ describe.skipIf(!ADMIN_URL)(
           retry_delay_seconds: 30,
           error_code: "stripe_timeout",
         });
-        if (path.match === "parked") {
+
+        const park = async () => {
           await windowEndsIn(db, operationId, 60);
           const parked = await claim(db, operationId);
           expect(parked.outcome).toBe("parked");
           repairCaseId = parked.case_id;
-          expect(typeof repairCaseId).toBe("string");
+          expect(repairCaseId).toBeTypeOf("string");
+        };
+
+        if (path.match === "parked") {
+          await park();
         }
+
         const { rows } = await db.query<{ amount: string; status: string }>(
           "SELECT amount, status FROM public.donation_saga_outbox WHERE id = $1",
           [operationId],
         );
+
         expect(rows[0]?.status).toBe(path.match);
-        if (path.match === "retry_wait")
+
+        if (path.match === "retry_wait") {
           expectedAmount = Number(rows[0]?.amount);
-      }
+        }
+      };
+
+      await (path.match === "linked"
+        ? recordReference(db, intake.donationId, pi)
+        : prepareRequest());
 
       const event = await storeEvent(db, side, {
         type: `payment_intent.${path.effect}`,
@@ -151,6 +168,7 @@ describe.skipIf(!ADMIN_URL)(
         currency,
         metadata,
       });
+
       return { intake, event, repairCaseId };
     }
 
@@ -159,22 +177,24 @@ describe.skipIf(!ADMIN_URL)(
         path.effect === "succeeded"
           ? linkedPaymentRefusals
           : [overpayment, wrongCurrency];
+
       const refusals = path.match === "linked" ? linkedRefusals : [overpayment];
 
       it.each(refusals)("refuses $name and leaves money unchanged", (refusal) =>
         inTx(db, async () => {
           const { intake, event } = await prepareEvent(path, refusal);
           const before = await paymentState(db, intake.side.tenant);
+
           const contradiction = {
             outcome: "contradiction",
             reason: "amount_mismatch",
           };
 
-          expect(
-            await work(db, event.id),
+          await expect(
+            work(db, event.id),
             `${refusal.name} must be refused as amount_mismatch`,
-          ).toMatchObject(contradiction);
-          expect(await eventRow(db, event.id)).toMatchObject({
+          ).resolves.toMatchObject(contradiction);
+          await expect(eventRow(db, event.id)).resolves.toMatchObject({
             processing_status: "processed",
             processing_outcome: contradiction,
           });
@@ -184,11 +204,13 @@ describe.skipIf(!ADMIN_URL)(
             after.money,
             "amount_mismatch must refuse the event without changing money or linking the payment intent",
           ).toEqual(before.money);
+
           const links = after.tasks.filter(
             (link) =>
               link.record_id === event.id &&
               link.relationship === "payment_contradiction",
           );
+
           expect(links).toHaveLength(1);
           expect(links[0]).toMatchObject({
             issue_type: "payment_contradiction",
@@ -207,44 +229,48 @@ describe.skipIf(!ADMIN_URL)(
           const { intake, event, repairCaseId } = await prepareEvent(path, {
             extraCents: 0,
           });
+
           const result = await work(db, event.id);
           expect(result).toMatchObject({
             donation_id: intake.donationId,
             payment_object_id: event.pi,
             effect: path.effect,
           });
+
           const { gifts, observations } = await moneyRows(
             db,
             intake.side.tenant,
           );
 
-          if (path.match === "parked") {
-            expect(result).toMatchObject({
-              outcome: "case_evidence",
-              case_id: repairCaseId,
-            });
-            expect(observations).toEqual([]);
-          } else {
-            expect(result).toMatchObject({
-              outcome: "applied",
-              status: path.effect === "succeeded" ? "completed" : "failed",
-            });
-            expect(observations).toHaveLength(1);
-            expect(observations[0]).toMatchObject({
+          const parked = path.match === "parked";
+          const status = path.effect === "succeeded" ? "completed" : "failed";
+          expect(result).toMatchObject(
+            parked
+              ? { outcome: "case_evidence", case_id: repairCaseId }
+              : { outcome: "applied", status },
+          );
+
+          const expectedObservations = [
+            expect.objectContaining({
               event_id: event.id,
               effect_kind: path.effect,
-            });
-          }
+            }),
+          ];
 
-          if (path.effect === "succeeded" && path.match !== "parked") {
-            expect(gifts).toHaveLength(1);
-            expect(gifts[0]).toMatchObject({
+          expect(observations).toHaveLength(parked ? 0 : 1);
+          expect(observations).toEqual(parked ? [] : expectedObservations);
+
+          const createsGift = path.effect === "succeeded" && !parked;
+
+          const expectedGifts = [
+            expect.objectContaining({
               donation_id: intake.donationId,
               amount: String(intake.amount),
-            });
-          } else {
-            expect(gifts).toEqual([]);
-          }
+            }),
+          ];
+
+          expect(gifts).toHaveLength(createsGift ? 1 : 0);
+          expect(gifts).toEqual(createsGift ? expectedGifts : []);
         }));
     });
   },

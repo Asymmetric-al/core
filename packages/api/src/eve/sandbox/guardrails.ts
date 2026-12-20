@@ -23,10 +23,10 @@ export interface EveSandboxScanResult {
   safe: boolean;
 }
 
-const PROTECTED_PATH_PATTERNS: ReadonlyArray<{
+const PROTECTED_PATH_PATTERNS: readonly {
   pattern: RegExp;
   rule: string;
-}> = [
+}[] = [
   { pattern: /(^|\/)AGENTS\.md$/iu, rule: "agent_instructions" },
   { pattern: /(^|\/)CLAUDE\.md$/iu, rule: "agent_instructions" },
   { pattern: /(^|\/)\.github\//iu, rule: "github_workflows" },
@@ -76,10 +76,10 @@ const PROTECTED_PATH_PATTERNS: ReadonlyArray<{
   },
 ];
 
-const SENSITIVE_PATH_PATTERNS: ReadonlyArray<{
+const SENSITIVE_PATH_PATTERNS: readonly {
   pattern: RegExp;
   rule: string;
-}> = [
+}[] = [
   { pattern: /(^|\/)\.env(?:\..*)?$/iu, rule: "environment_file" },
   {
     // Default OpenSSH private keys have no extension, so they need their own
@@ -103,10 +103,10 @@ const SENSITIVE_PATH_PATTERNS: ReadonlyArray<{
   },
 ];
 
-const SENSITIVE_CONTENT_PATTERNS: ReadonlyArray<{
+const SENSITIVE_CONTENT_PATTERNS: readonly {
   pattern: RegExp;
   rule: string;
-}> = [
+}[] = [
   {
     pattern: /-----BEGIN (?:EC |OPENSSH |RSA )?PRIVATE KEY-----/u,
     rule: "private_key_material",
@@ -171,6 +171,7 @@ export function scanEveSandboxPath(path: string): EveSandboxScanResult {
   }
 
   const unique = uniqueFindings(findings);
+
   return {
     findings: unique,
     requiresApproval: unique.some(
@@ -194,6 +195,7 @@ export function scanEveSandboxWrite(input: {
   }
 
   const unique = uniqueFindings(findings);
+
   return {
     findings: unique,
     requiresApproval: unique.some(
@@ -205,9 +207,10 @@ export function scanEveSandboxWrite(input: {
 
 export function scanEveSandboxCommand(command: string): EveSandboxScanResult {
   const findings: EveSandboxFinding[] = [];
+
   const tokens = command
     .split(/[\s;&|><()]+/u)
-    .map((token) => token.replace(/^['"]|['"]$/gu, ""))
+    .map((token) => token.replaceAll(/^['"]|['"]$/gu, ""))
     .filter(Boolean);
 
   for (const token of tokens) {
@@ -221,6 +224,7 @@ export function scanEveSandboxCommand(command: string): EveSandboxScanResult {
   }
 
   const unique = uniqueFindings(findings);
+
   return {
     findings: unique,
     requiresApproval: unique.some(
@@ -299,9 +303,11 @@ export function evaluateEveSandboxWrite(
   }
 
   const governanceStateVersion = snapshot.stateVersion;
+
   if (snapshot.emergencyOff) {
     return { allowed: false, governanceStateVersion, reason: "emergency_off" };
   }
+
   if (!snapshot.releaseEnabled) {
     return {
       allowed: false,
@@ -309,6 +315,7 @@ export function evaluateEveSandboxWrite(
       reason: "release_disabled",
     };
   }
+
   if (
     snapshot.killSwitchState.all_automation ||
     snapshot.killSwitchState.active_runs
@@ -319,6 +326,7 @@ export function evaluateEveSandboxWrite(
       reason: "kill_switch_active",
     };
   }
+
   if (snapshot.policyStatus !== "ready") {
     return {
       allowed: false,
@@ -346,6 +354,7 @@ export function evaluateEveSandboxNetwork(
   }
 
   const governanceStateVersion = snapshot.stateVersion;
+
   if (snapshot.emergencyOff) {
     return {
       allowed: false,
@@ -354,6 +363,7 @@ export function evaluateEveSandboxNetwork(
       reason: "emergency_off",
     };
   }
+
   if (!snapshot.releaseEnabled) {
     return {
       allowed: false,
@@ -362,6 +372,7 @@ export function evaluateEveSandboxNetwork(
       reason: "release_disabled",
     };
   }
+
   if (
     snapshot.killSwitchState.all_automation ||
     snapshot.killSwitchState.active_runs ||
@@ -374,6 +385,7 @@ export function evaluateEveSandboxNetwork(
       reason: "kill_switch_active",
     };
   }
+
   if (snapshot.policyStatus !== "ready") {
     return {
       allowed: false,

@@ -11,10 +11,17 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+const recordedRequest = z.object({
+  path: z.string(),
+  headers: z.record(z.string(), z.string()),
+});
 
 const verifier = path.resolve("scripts/setup-verify.mjs");
 const roots = new Set<string>();
 const publicKey = "sb_publishable_synthetic-setup-fixture";
+
 const legacyKey = (role: string) =>
   [
     Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
@@ -27,7 +34,10 @@ const legacyKey = (role: string) =>
   ].join(".");
 
 afterEach(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
+  for (const root of roots) {
+    rmSync(root, { recursive: true, force: true });
+  }
+
   roots.clear();
 });
 
@@ -60,13 +70,17 @@ globalThis.fetch = async (url, options = {}) => {
 };
 `,
   );
-  if (localEnv) writeFileSync(path.join(root, ".env.local"), localEnv);
+
+  if (localEnv) {
+    writeFileSync(path.join(root, ".env.local"), localEnv);
+  }
+
   const result = spawnSync(
     process.execPath,
     ["--import", pathToFileURL(preload).href, verifier],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         NEXT_PUBLIC_SUPABASE_URL: url,
@@ -74,14 +88,15 @@ globalThis.fetch = async (url, options = {}) => {
       },
     },
   );
+
   return {
     ...result,
     output: result.stdout + result.stderr,
     requests: existsSync(calls)
-      ? readFileSync(calls, "utf8")
+      ? readFileSync(calls, "utf-8")
           .trim()
           .split("\n")
-          .map((line) => JSON.parse(line))
+          .map((line) => recordedRequest.parse(JSON.parse(line)))
       : [],
   };
 }
@@ -94,8 +109,8 @@ describe("setup verification with current Supabase public keys", () => {
       "/auth/v1/health",
       "/auth/v1/settings",
     ]);
-    expect(result.requests[0].headers).toEqual({ apikey: publicKey });
-    expect(result.requests[1].headers).toEqual({ apikey: publicKey });
+    expect(result.requests[0]).toHaveProperty("headers", { apikey: publicKey });
+    expect(result.requests[1]).toHaveProperty("headers", { apikey: publicKey });
     expect(result.output).not.toContain(publicKey);
     expect(result.output).not.toContain("does not look like");
   });
@@ -104,7 +119,7 @@ describe("setup verification with current Supabase public keys", () => {
     const key = legacyKey("anon");
     const result = runSetup({ key });
     expect(result.status, result.output).toBe(0);
-    expect(result.requests[1].headers).toEqual({ apikey: key });
+    expect(result.requests[1]).toHaveProperty("headers", { apikey: key });
     expect(result.output).not.toContain(key);
   });
 
@@ -142,8 +157,9 @@ describe("setup verification with current Supabase public keys", () => {
       localEnv:
         "NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_secret_local-fixture\nNEXT_PUBLIC_SUPABASE_URL=https://unused.invalid\n",
     });
+
     expect(result.status, result.output).toBe(0);
-    expect(result.requests[1].headers).toEqual({ apikey: publicKey });
+    expect(result.requests[1]).toHaveProperty("headers", { apikey: publicKey });
   });
 
   it("supports loopback gateways with a base path", () => {

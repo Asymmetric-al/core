@@ -7,8 +7,12 @@ type UrlColumnFiltersParseResult =
 function isColumnFilterEntry(
   value: unknown,
 ): value is ColumnFiltersState[number] {
-  if (value === null || typeof value !== "object") return false;
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+
   const id = (value as { id?: unknown }).id;
+
   return typeof id === "string" && id.length > 0;
 }
 
@@ -21,11 +25,13 @@ export function parseColumnFiltersFromUrlString(
   raw: string | null | undefined,
 ): UrlColumnFiltersParseResult {
   const str = raw?.trim() ?? "";
+
   if (!str) {
     return { ok: true, filters: [] };
   }
 
   let parsed: unknown;
+
   try {
     parsed = JSON.parse(str);
   } catch {
@@ -34,6 +40,7 @@ export function parseColumnFiltersFromUrlString(
         "[asym/ui] DataTable URL filter: invalid JSON; column filters cleared.",
       );
     }
+
     return { ok: false, filters: [], shouldClearParam: true };
   }
 
@@ -43,10 +50,12 @@ export function parseColumnFiltersFromUrlString(
         "[asym/ui] DataTable URL filter: expected JSON array; column filters cleared.",
       );
     }
+
     return { ok: false, filters: [], shouldClearParam: true };
   }
 
   const filters: ColumnFiltersState = [];
+
   for (const item of parsed) {
     if (!isColumnFilterEntry(item)) {
       if (process.env.NODE_ENV !== "production") {
@@ -54,8 +63,10 @@ export function parseColumnFiltersFromUrlString(
           "[asym/ui] DataTable URL filter: invalid filter entry; column filters cleared.",
         );
       }
+
       return { ok: false, filters: [], shouldClearParam: true };
     }
+
     filters.push(item);
   }
 

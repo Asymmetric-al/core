@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isString } from "../helpers/workflow-values";
 
 import { resolveMonorepoRoot } from "../../../scripts/resolve-monorepo-root.mjs";
 
@@ -13,10 +14,7 @@ const temporaryRoots: string[] = [];
 function write(root: string, relative: string, value: unknown) {
   const target = path.join(root, relative);
   mkdirSync(path.dirname(target), { recursive: true });
-  writeFileSync(
-    target,
-    typeof value === "string" ? value : JSON.stringify(value),
-  );
+  writeFileSync(target, isString(value) ? value : JSON.stringify(value));
 }
 
 function fixture() {
@@ -29,17 +27,21 @@ function fixture() {
     workspaces: ["apps/*", "packages/*"],
   });
   write(root, "turbo.json", { tasks: {} });
+
   for (const directory of ["apps/admin", "packages/ui"]) {
     write(root, `${directory}/package.json`, { name: directory });
     write(root, `${directory}/turbo.json`, { extends: ["//"] });
   }
+
   return root;
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const root of temporaryRoots.splice(0))
+
+  for (const root of temporaryRoots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("monorepo root resolution with package Turbo configurations", () => {
@@ -102,6 +104,7 @@ describe("monorepo root resolution with package Turbo configurations", () => {
     "packages/missionary",
   ])("resolves Core's actual root from %s", (directory) => {
     vi.spyOn(process, "cwd").mockReturnValue(path.join(actualRoot, directory));
+
     for (const app of ["admin", "donor", "missionary"]) {
       expect(
         resolveMonorepoRoot(

@@ -29,11 +29,11 @@ interface SubNavEntry {
   href: string;
 }
 
-const SECTION_LINKS: Array<{
+const SECTION_LINKS: {
   key: SupportSection;
   label: string;
   href: string;
-}> = [
+}[] = [
   { key: "inbox", label: "Inbox", href: "/support" },
   { key: "tickets", label: "Tickets", href: "/support/tickets" },
   { key: "reports", label: "Reports", href: "/support/reports/overview" },
@@ -50,7 +50,7 @@ const REPORTS_TABS: SubNavEntry[] = [
 ];
 
 /** Settings pages, grouped the way the side navigation shows them. */
-const SETTINGS_GROUPS: Array<{ label: string; tabs: SubNavEntry[] }> = [
+const SETTINGS_GROUPS: { label: string; tabs: SubNavEntry[] }[] = [
   // "Inbox" names only the top tab; here the group is Routing and the page
   // keeps its title, Inbox identity.
   {
@@ -128,6 +128,47 @@ export function supportPageLabel(pathname: string | null): string | undefined {
   )?.label;
 }
 
+function MobileTabSelect({ tabs, activeHref }: MobileTabSelectProps) {
+  const router = useRouter();
+  const [navigating, startNavigation] = React.useTransition();
+  const active = tabs.find((tab) => tab.href === activeHref) ?? tabs[0];
+
+  // Client navigation keeps the shell and its state, like the desktop tabs.
+  const handleChange = (href: string | null) => {
+    if (href === null) {
+      return;
+    }
+
+    startNavigation(() => router.push(href));
+  };
+
+  if (!active) {
+    return null;
+  }
+
+  return (
+    <div className="md:hidden">
+      <Select
+        items={tabs.map((tab) => ({ value: tab.href, label: tab.label }))}
+        value={active.href}
+        onValueChange={handleChange}
+        disabled={navigating}
+      >
+        <SelectTrigger aria-label="Support section">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {tabs.map((tab) => (
+            <SelectItem key={tab.key} value={tab.href}>
+              {tab.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 /**
  * Sub-nav rendered above each Support Hub workspace page. Top row is the
  * section strip (Inbox / Reports / Settings) as shared line tabs. Reports adds a tab strip;
@@ -136,12 +177,14 @@ export function supportPageLabel(pathname: string | null): string | undefined {
  */
 export function SupportSubNav({ section }: SupportSubNavProps) {
   const pathname = usePathname() ?? "";
-  const tabs =
-    section === "reports"
-      ? REPORTS_TABS
-      : section === "settings"
-        ? SETTINGS_TABS
-        : [];
+
+  let tabs: SubNavEntry[] = [];
+
+  if (section === "reports") {
+    tabs = REPORTS_TABS;
+  } else if (section === "settings") {
+    tabs = SETTINGS_TABS;
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -155,6 +198,7 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
             (link.key !== "inbox" &&
               (pathname === `/support/${link.key}` ||
                 pathname.startsWith(`/support/${link.key}/`)));
+
           return (
             <NavTabsLink
               key={link.key}
@@ -177,6 +221,7 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
             >
               {tabs.map((tab) => {
                 const isActive = pathname === tab.href;
+
                 return (
                   <Link
                     key={tab.key}
@@ -207,6 +252,7 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
 /** Grouped settings navigation beside the settings page, from md up. */
 export function SupportSettingsSideNav() {
   const pathname = usePathname() ?? "";
+
   return (
     <nav aria-label="Settings" className="hidden flex-col gap-4 md:flex">
       {SETTINGS_GROUPS.map((group) => (
@@ -217,6 +263,7 @@ export function SupportSettingsSideNav() {
           <ul className="flex flex-col gap-0.5">
             {group.tabs.map((tab) => {
               const isActive = pathname === tab.href;
+
               return (
                 <li key={tab.key}>
                   <Link
@@ -245,40 +292,4 @@ export function SupportSettingsSideNav() {
 interface MobileTabSelectProps {
   tabs: SubNavEntry[];
   activeHref: string;
-}
-
-function MobileTabSelect({ tabs, activeHref }: MobileTabSelectProps) {
-  const router = useRouter();
-  const [navigating, startNavigation] = React.useTransition();
-  const active = tabs.find((tab) => tab.href === activeHref) ?? tabs[0];
-
-  // Client navigation keeps the shell and its state, like the desktop tabs.
-  const handleChange = (href: string | null) => {
-    if (href === null) return;
-    startNavigation(() => router.push(href));
-  };
-
-  if (!active) return null;
-
-  return (
-    <div className="md:hidden">
-      <Select
-        items={[...tabs.map((tab) => ({ value: tab.href, label: tab.label }))]}
-        value={active.href}
-        onValueChange={handleChange}
-        disabled={navigating}
-      >
-        <SelectTrigger aria-label="Support section">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {tabs.map((tab) => (
-            <SelectItem key={tab.key} value={tab.href}>
-              {tab.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
 }

@@ -1,8 +1,9 @@
-import {
-  factoryEnvironment,
-  type FactoryConfiguration,
-} from "./factory-config";
-import { runProcess, type ProcessRunner } from "./process";
+import { z } from "zod";
+
+import { factoryEnvironment } from "./factory-config";
+import type { FactoryConfiguration } from "./factory-config";
+import { runProcess } from "./process";
+import type { ProcessRunner } from "./process";
 
 export type StateDocument = {
   name: string;
@@ -13,11 +14,16 @@ export type StateDocument = {
 
 /** The read seam over Archon state documents in the control project. */
 export interface StateReader {
-  get(name: string): Promise<StateDocument>;
-  list(prefix: string): Promise<StateDocument[]>;
+  get: (name: string) => Promise<StateDocument>;
+  list: (prefix: string) => Promise<StateDocument[]>;
 }
 
-export class StateUnavailable extends Error {}
+export class StateUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StateUnavailableError";
+  }
+}
 
 const NAME = /^core\/[a-z0-9/_.:-]{1,200}$/;
 
@@ -32,37 +38,53 @@ const waiting: (() => void)[] = [];
 async function gated<T>(work: () => Promise<T>): Promise<T> {
   // A finishing process hands its slot straight to the next waiter, so the
   // limit holds even when new callers arrive in between.
-  if (active >= CLI_CONCURRENCY)
-    await new Promise<void>((resolve) => waiting.push(resolve));
-  else active += 1;
+  if (active >= CLI_CONCURRENCY) {
+    await new Promise<void>((resolve) => {
+      waiting.push(resolve);
+    });
+  } else {
+    active += 1;
+  }
+
   try {
     return await work();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else active -= 1;
+    const resume = waiting.shift();
+
+    if (resume) {
+      resume();
+    } else {
+      active -= 1;
+    }
   }
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const leaseSchema = z
+  .object({ runId: z.string(), live: z.unknown().optional() })
+  .transform((lease) => ({ runId: lease.runId, live: lease.live !== false }))
+  .nullable()
+  .catch(null);
 
-function documentFrom(raw: unknown): StateDocument | null {
-  if (!record(raw) || typeof raw.name !== "string") return null;
-  const revision = raw.revision ?? 0;
-  if (!Number.isSafeInteger(revision) || (revision as number) < 0) return null;
-  const lease =
-    record(raw.lease) && typeof raw.lease.runId === "string"
-      ? { runId: raw.lease.runId, live: raw.lease.live !== false }
-      : null;
-  return {
+const stateDocumentSchema = z
+  .object({
+    name: z.string(),
+    revision: z
+      .number()
+      .int()
+      .min(0)
+      .nullish()
+      .transform((revision) => revision ?? 0),
+    value: z.unknown().optional(),
+    lease: leaseSchema,
+  })
+  .transform((raw): StateDocument => ({
     name: raw.name,
-    revision: revision as number,
+    revision: raw.revision,
     value: raw.value ?? null,
-    lease,
-  };
-}
+    lease: raw.lease,
+  }));
+
+const stateListSchema = z.object({ documents: z.array(z.unknown()) });
 
 /**
  * Output bound of one `state list` read. The synthetic scale fixture (2,000
@@ -91,41 +113,62 @@ export function cliStateReader(
         maxOutput,
       }),
     );
-    if (result.timedOut)
-      throw new StateUnavailable("Factory state read timed out");
-    if (result.overflow)
-      throw new StateUnavailable(
+
+    if (result.timedOut) {
+      throw new StateUnavailableError("Factory state read timed out");
+    }
+
+    if (result.overflow) {
+      throw new StateUnavailableError(
         "Factory state read exceeded the Console output limit",
       );
-    if (result.code === null)
-      throw new StateUnavailable("The Archon CLI could not be started");
-    if (result.code !== 0)
-      throw new StateUnavailable(
+    }
+
+    if (result.code === null) {
+      throw new StateUnavailableError("The Archon CLI could not be started");
+    }
+
+    if (result.code !== 0) {
+      throw new StateUnavailableError(
         `Factory state read failed (Archon CLI exit ${result.code})`,
       );
+    }
+
     try {
       return JSON.parse(result.stdout) as unknown;
     } catch {
-      throw new StateUnavailable("Factory state read returned malformed JSON");
+      throw new StateUnavailableError(
+        "Factory state read returned malformed JSON",
+      );
     }
   };
+
   return {
     async get(name) {
-      if (!NAME.test(name) || name.includes(".."))
-        throw new StateUnavailable("Invalid state document name");
-      const document = documentFrom(
+      if (!NAME.test(name) || name.includes("..")) {
+        throw new StateUnavailableError("Invalid state document name");
+      }
+
+      const document = stateDocumentSchema.safeParse(
         await invoke(
           ["state", "get", name, "--project", config.project],
           2_000_000,
         ),
       );
-      if (!document || document.name !== name)
-        throw new StateUnavailable("Archon returned another state document");
-      return document;
+
+      if (!document.success || document.data.name !== name) {
+        throw new StateUnavailableError(
+          "Archon returned another state document",
+        );
+      }
+
+      return document.data;
     },
     async list(prefix) {
-      if (!NAME.test(prefix) || prefix.includes(".."))
-        throw new StateUnavailable("Invalid state document prefix");
+      if (!NAME.test(prefix) || prefix.includes("..")) {
+        throw new StateUnavailableError("Invalid state document prefix");
+      }
+
       const raw = await invoke(
         [
           "state",
@@ -138,17 +181,29 @@ export function cliStateReader(
         ],
         LIST_OUTPUT_LIMIT,
       );
-      if (!record(raw) || !Array.isArray(raw.documents))
-        throw new StateUnavailable("Archon returned a malformed state list");
+
+      const listed = stateListSchema.safeParse(raw);
+
+      if (!listed.success) {
+        throw new StateUnavailableError(
+          "Archon returned a malformed state list",
+        );
+      }
+
       const documents: StateDocument[] = [];
-      for (const entry of raw.documents) {
-        const document = documentFrom(entry);
-        if (!document || !document.name.startsWith(prefix))
-          throw new StateUnavailable(
+
+      for (const entry of listed.data.documents) {
+        const document = stateDocumentSchema.safeParse(entry);
+
+        if (!document.success || !document.data.name.startsWith(prefix)) {
+          throw new StateUnavailableError(
             "Archon listed a document outside the prefix",
           );
-        documents.push(document);
+        }
+
+        documents.push(document.data);
       }
+
       return documents;
     },
   };

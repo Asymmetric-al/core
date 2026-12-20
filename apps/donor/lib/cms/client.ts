@@ -19,7 +19,10 @@ export function getPublicCmsBaseUrl() {
   return process.env.CMS_BASE_URL ?? "http://127.0.0.1:3030";
 }
 
-type PublicCmsUpdate = Record<string, unknown>;
+type PublicCmsUpdate = {
+  readonly id: string;
+  readonly title?: string;
+};
 
 type PublicCmsUpdatesReadResult =
   | {

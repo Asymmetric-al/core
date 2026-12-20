@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 
 type BoneyardRouteExpectation = {
   path: string;
@@ -17,22 +18,37 @@ type BoneyardRouteExpectation = {
  * `playwright.admin.config.ts` / `playwright.missionary.config.ts`, then
  * `PLAYWRIGHT_BONEYARD_TARGET=admin|missionary`, then baseURL port as a last resort.
  */
+function resolveTarget(
+  projectName: string | undefined,
+  envTarget: string | undefined,
+): "admin" | "missionary" | null {
+  if (
+    projectName === "admin-boneyard" ||
+    projectName === "development-admin" ||
+    envTarget === "admin"
+  ) {
+    return "admin";
+  }
+
+  if (
+    projectName === "missionary-boneyard" ||
+    projectName === "development-missionary" ||
+    envTarget === "missionary"
+  ) {
+    return "missionary";
+  }
+
+  return null;
+}
+
 function getExpectation(
   projectName: string | undefined,
   baseURL: string | undefined,
 ): BoneyardRouteExpectation | null {
-  const envTarget = process.env.PLAYWRIGHT_BONEYARD_TARGET;
-
-  const target =
-    projectName === "admin-boneyard" ||
-    projectName === "development-admin" ||
-    envTarget === "admin"
-      ? "admin"
-      : projectName === "missionary-boneyard" ||
-          projectName === "development-missionary" ||
-          envTarget === "missionary"
-        ? "missionary"
-        : null;
+  const target = resolveTarget(
+    projectName,
+    process.env.PLAYWRIGHT_BONEYARD_TARGET,
+  );
 
   if (target === "admin") {
     return {
@@ -54,7 +70,8 @@ function getExpectation(
   // Fallback when running with a generic project name, by the base URL port (3030 admin, 4000 missionary).
   try {
     const url = new URL(baseURL ?? "");
-    const port = url.port ? Number(url.port) : NaN;
+    const port = url.port ? Number(url.port) : Number.NaN;
+
     if (port === 3030) {
       return {
         heading: "Contributions",
@@ -62,6 +79,7 @@ function getExpectation(
         skeletonName: "admin-contributions-content",
       };
     }
+
     if (port === 4000) {
       return {
         heading: "Tasks",
@@ -76,37 +94,55 @@ function getExpectation(
   return null;
 }
 
-test("boneyard capture routes render generated bone overlays", async ({
-  page,
-}, testInfo) => {
+function requireExpectation(testInfo: TestInfo): BoneyardRouteExpectation {
   const expectation = getExpectation(
     testInfo.project.name,
     testInfo.project.use.baseURL,
   );
 
+  test.skip(
+    !expectation,
+    "Run with playwright.admin/missionary.config.ts, set PLAYWRIGHT_BONEYARD_TARGET, or use baseURL port 3030/4000.",
+  );
+
   if (!expectation) {
-    test.skip(
-      true,
-      "Run with playwright.admin/missionary.config.ts, set PLAYWRIGHT_BONEYARD_TARGET, or use baseURL port 3030/4000.",
-    );
+    throw new Error("Missing boneyard expectation");
+  }
+
+  return expectation;
+}
+
+async function expectBoneyardHeading(
+  page: Page,
+  expectation: BoneyardRouteExpectation,
+) {
+  if (!expectation.heading) {
     return;
   }
 
+  const heading = page.getByRole("heading", {
+    name: expectation.heading,
+    includeHidden: expectation.allowHiddenHeading === true,
+  });
+
+  if (expectation.allowHiddenHeading) {
+    await expect(heading).toHaveCount(1);
+
+    return;
+  }
+
+  await expect(heading).toBeVisible({ timeout: 15_000 });
+}
+
+test("boneyard capture routes render generated bone overlays", async ({
+  page,
+}, testInfo) => {
+  const expectation = requireExpectation(testInfo);
+
   await page.goto(expectation.path);
   await page.waitForLoadState("domcontentloaded");
+  await expectBoneyardHeading(page, expectation);
 
-  if (expectation.heading) {
-    const heading = page.getByRole("heading", {
-      name: expectation.heading,
-      includeHidden: expectation.allowHiddenHeading === true,
-    });
-
-    if (expectation.allowHiddenHeading) {
-      await expect(heading).toHaveCount(1);
-    } else {
-      await expect(heading).toBeVisible({ timeout: 15_000 });
-    }
-  }
   await expect(page.getByText("This page could not be found.")).toHaveCount(0);
   // Wrapper may be `visibility:hidden` while the overlay measures (boneyard-js 1.7+);
   // assert DOM presence, then wait for painted bone layers below.
@@ -119,15 +155,28 @@ test("boneyard capture routes render generated bone overlays", async ({
   // `style` and stable overlay markers (`data-boneyard-overlay` / bone nodes).
   await page.waitForFunction(
     ({ skeletonName }) => {
+      const readStyle = (element: Element) => element.getAttribute("style");
       const root = document.querySelector(`[data-boneyard="${skeletonName}"]`);
-      if (!root) return false;
 
-      const rootStyle = root.getAttribute("style") ?? "";
-      if (rootStyle.includes("position")) return true;
-      if (root.querySelector("[data-boneyard-overlay]")) return true;
-      if (root.querySelector("[data-boneyard-bone]")) return true;
+      if (!root) {
+        return false;
+      }
 
-      return root.querySelector("[style*='position']") != null;
+      const rootStyle = readStyle(root) ?? "";
+
+      if (rootStyle.includes("position")) {
+        return true;
+      }
+
+      if (root.querySelector("[data-boneyard-overlay]")) {
+        return true;
+      }
+
+      if (root.querySelector("[data-boneyard-bone]")) {
+        return true;
+      }
+
+      return root.querySelector("[style*='position']") !== null;
     },
     { skeletonName: expectation.skeletonName },
   );

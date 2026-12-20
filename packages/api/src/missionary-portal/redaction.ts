@@ -1,5 +1,7 @@
 import "server-only";
 
+import { z } from "zod";
+
 /**
  * Server-side donor-identity redaction for missionary + public surfaces.
  * Source: DONOR_ANONYMITY_GUEST_GIVING_SPEC §7.2 (missionary), §7.3 (public), §8.2 (per-gift vs donor default).
@@ -18,11 +20,13 @@ export type GivingPreferences = {
   defaultAnonymousToPublic?: boolean | null;
 } | null;
 
-function readPreferences(value: unknown): GivingPreferences {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as GivingPreferences;
-  }
-  return null;
+const givingPreferencesSchema = z.object({
+  defaultAnonymousToRecipient: z.boolean().nullish().catch(null),
+  defaultAnonymousToPublic: z.boolean().nullish().catch(null),
+});
+
+function isBoolean(value: boolean | null | undefined): value is boolean {
+  return typeof value === "boolean";
 }
 
 interface AnonymitySignal {
@@ -41,33 +45,49 @@ export interface RecipientAnonymitySignal extends AnonymitySignal {
 export function isAnonymousToRecipient(
   signal: RecipientAnonymitySignal,
 ): boolean {
-  if (signal.restrictedParty !== false) return true;
+  if (signal.restrictedParty !== false) {
+    return true;
+  }
+
   const flagged = "namedToWorker" in signal;
-  if (flagged && signal.namedToWorker !== true) return true;
-  if (signal.donorIdentityStatus === "unknown_offline") return true;
-  if (typeof signal.giftAnonymousToRecipient === "boolean") {
+
+  if (flagged && signal.namedToWorker !== true) {
+    return true;
+  }
+
+  if (signal.donorIdentityStatus === "unknown_offline") {
+    return true;
+  }
+
+  if (isBoolean(signal.giftAnonymousToRecipient)) {
     return signal.giftAnonymousToRecipient;
   }
-  if (flagged) return false;
-  return (
-    readPreferences(signal.givingPreferences)?.defaultAnonymousToRecipient !==
-    false
-  );
+
+  if (flagged) {
+    return false;
+  }
+
+  const parsed = givingPreferencesSchema.safeParse(signal.givingPreferences);
+
+  return !(parsed.success && parsed.data.defaultAnonymousToRecipient === false);
 }
 
-export function isWithheldFromWorker(namedToWorker: unknown): boolean {
-  return namedToWorker !== true;
+export function isNamedToWorker(namedToWorker: unknown): namedToWorker is true {
+  return namedToWorker === true;
 }
 
 export function isAnonymousToPublic(signal: AnonymitySignal): boolean {
-  if (signal.donorIdentityStatus === "unknown_offline") return true;
-  if (typeof signal.giftAnonymousToPublic === "boolean") {
+  if (signal.donorIdentityStatus === "unknown_offline") {
+    return true;
+  }
+
+  if (isBoolean(signal.giftAnonymousToPublic)) {
     return signal.giftAnonymousToPublic;
   }
-  return (
-    readPreferences(signal.givingPreferences)?.defaultAnonymousToPublic !==
-    false
-  );
+
+  const parsed = givingPreferencesSchema.safeParse(signal.givingPreferences);
+
+  return !(parsed.success && parsed.data.defaultAnonymousToPublic === false);
 }
 
 /** Fields that must be scrubbed on a redacted donor relationship. */
@@ -89,7 +109,10 @@ export interface RedactableDonorRelationship {
 export function redactDonorRelationshipForMissionary<
   T extends RedactableDonorRelationship,
 >(relationship: T, anonymous: boolean): T {
-  if (!anonymous) return relationship;
+  if (!anonymous) {
+    return relationship;
+  }
+
   return {
     ...relationship,
     displayName: ANONYMOUS_DONOR_LABEL,
@@ -107,7 +130,10 @@ export function redactGiftForMissionary<T extends { donorId: string | null }>(
   gift: T,
   anonymous: boolean,
 ): T {
-  if (!anonymous) return gift;
+  if (!anonymous) {
+    return gift;
+  }
+
   return { ...gift, donorId: null };
 }
 
@@ -115,8 +141,14 @@ export function redactGiftForMissionary<T extends { donorId: string | null }>(
 export function redactTaskDonorForMissionary<
   T extends { name: string; email: string | null; avatar_url: string | null },
 >(donor: T | null, anonymous: boolean): T | null {
-  if (!donor) return null;
-  if (!anonymous) return donor;
+  if (!donor) {
+    return null;
+  }
+
+  if (!anonymous) {
+    return donor;
+  }
+
   return {
     ...donor,
     name: ANONYMOUS_DONOR_LABEL,
@@ -134,6 +166,9 @@ export function projectPublicDonorDisplayName(
   donorName: string | null,
   anonymousToPublic: boolean,
 ): string {
-  if (anonymousToPublic || !donorName) return ANONYMOUS_DONOR_LABEL;
+  if (anonymousToPublic || !donorName) {
+    return ANONYMOUS_DONOR_LABEL;
+  }
+
   return donorName;
 }

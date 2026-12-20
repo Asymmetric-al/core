@@ -1,12 +1,14 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { useCrmNoteSubmission } from "./crm-note-submission";
+import { readErrorText } from "../http/parse-json-response";
 
-import type { CrmDonorDetailResponse } from "@asym/database/types";
+import { crmRecordDetailSchema } from "./crm-record-detail-schema";
+import { useCrmNoteSubmission } from "./crm-note-submission";
 
 export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY = [
   "admin",
@@ -14,18 +16,11 @@ export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY = [
   "records",
   "detail",
 ] as const;
+
 export const ADMIN_CRM_RECORDS_QUERY_KEY = ["admin", "crm", "records"] as const;
 
 const CRM_DETAIL_QUERY_KEY = ADMIN_CRM_RECORD_DETAIL_QUERY_KEY;
 const CRM_RECORDS_QUERY_KEY = ADMIN_CRM_RECORDS_QUERY_KEY;
-
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
-}
 
 async function fetchCrmRecordDetail({
   recordId,
@@ -46,7 +41,7 @@ async function fetchCrmRecordDetail({
     // The status tells a record that isn't there apart from a failed read.
     throw Object.assign(
       new Error(
-        await parseJsonError(
+        await readErrorText(
           response,
           `Failed to load CRM record detail (${response.status})`,
         ),
@@ -55,18 +50,18 @@ async function fetchCrmRecordDetail({
     );
   }
 
-  return (await response.json()) as CrmDonorDetailResponse;
+  return crmRecordDetailSchema.parse(await response.json());
 }
 
 /** Statuses no retry can change: no such record, or no access to it. */
 const FINAL_DETAIL_STATUSES = new Set([400, 401, 403, 404]);
 
-function errorStatus(error: unknown): number | null {
-  return error instanceof Error &&
-    "status" in error &&
-    typeof error.status === "number"
-    ? error.status
-    : null;
+const failureStatusSchema = z.object({ status: z.number() });
+
+function errorStatus(error: Error): number | null {
+  const parsed = failureStatusSchema.safeParse(error);
+
+  return parsed.success ? parsed.data.status : null;
 }
 
 export function useAdminCrmRecordDetail(recordId: string | null) {
@@ -76,10 +71,12 @@ export function useAdminCrmRecordDetail(recordId: string | null) {
     enabled: Boolean(recordId),
     gcTime: 5 * 60 * 1000,
     queryFn: ({ signal }) =>
-      fetchCrmRecordDetail({
-        recordId: recordId!,
-        signal,
-      }),
+      recordId === null
+        ? Promise.reject(new Error("No CRM record is selected."))
+        : fetchCrmRecordDetail({
+            recordId,
+            signal,
+          }),
     queryKey: [...CRM_DETAIL_QUERY_KEY, recordId],
     refetchOnWindowFocus: false,
     staleTime: 30_000,

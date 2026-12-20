@@ -2,10 +2,9 @@
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..");
 const skillsRoot = path.join(repoRoot, "docs", "ai", "skills");
 
@@ -143,54 +142,12 @@ function rawUrl({ repo, ref, sourcePath }) {
 
 async function fetchText(url) {
   const response = await fetch(url);
+
   if (!response.ok) {
     throw new Error(`Unable to fetch ${url}: ${response.status}`);
   }
 
   return response.text();
-}
-
-async function writeSkill({ skillName, repo, ref, sourcePath, license }) {
-  const upstreamContent = await fetchText(rawUrl({ repo, ref, sourcePath }));
-  const content = applyRepoOverlay(skillName, upstreamContent);
-  const skillDir = path.join(skillsRoot, skillName);
-
-  await mkdir(skillDir, { recursive: true });
-  await writeFile(path.join(skillDir, "SKILL.md"), content, "utf8");
-
-  console.log(
-    `refreshed ${skillName} from ${repo}/${sourcePath} (${ref}, ${license})`,
-  );
-}
-
-async function writeReference({
-  fileName,
-  repo,
-  ref,
-  sourcePath,
-  targetSkillName,
-}) {
-  let referenceText = await fetchText(rawUrl({ repo, ref, sourcePath }));
-  if (targetSkillName === "inngest-api" && fileName === "rest-api-v2.md") {
-    const upstreamLink = "(cli-commands.md#insights-sql-over-execution-data)";
-    const resolvedLink =
-      "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)";
-    if (referenceText.includes(upstreamLink)) {
-      referenceText = referenceText.replace(upstreamLink, resolvedLink);
-    } else if (!referenceText.includes(resolvedLink)) {
-      throw new Error(
-        "Unable to apply Inngest API companion reference overlay; upstream link changed.",
-      );
-    }
-  }
-  const referencesDir = path.join(skillsRoot, targetSkillName, "references");
-
-  await mkdir(referencesDir, { recursive: true });
-  await writeFile(path.join(referencesDir, fileName), referenceText, "utf8");
-
-  console.log(
-    `refreshed ${targetSkillName}/references/${fileName} from ${repo}/${sourcePath} (${ref})`,
-  );
 }
 
 function applyRepoOverlay(skillName, content) {
@@ -204,11 +161,13 @@ function applyRepoOverlay(skillName, content) {
   if (["inngest-api", "inngest-api-cli"].includes(skillName)) {
     const cloudRoute =
       "For Cloud operations with connected MCP tools, use `inngest-cloud` first.";
+
     if (!nextContent.includes(cloudRoute)) {
       throw new Error(
         "Unable to apply Inngest Cloud routing overlay; upstream text changed.",
       );
     }
+
     nextContent = nextContent.replace(
       cloudRoute,
       "For Cloud operations, prefer available connected Inngest Cloud MCP tools. This repository does not install the upstream inngest-cloud skill.",
@@ -275,6 +234,53 @@ right skill is unclear, start with \`docs/ai/skills/inngest/SKILL.md\`.
 - [ ] Upstream source and license attribution remain documented in
       \`docs/ai/skills/inngest/references/upstream.md\`.
 `;
+}
+
+async function writeSkill({ skillName, repo, ref, sourcePath, license }) {
+  const upstreamContent = await fetchText(rawUrl({ repo, ref, sourcePath }));
+  const content = applyRepoOverlay(skillName, upstreamContent);
+  const skillDir = path.join(skillsRoot, skillName);
+
+  await mkdir(skillDir, { recursive: true });
+  await writeFile(path.join(skillDir, "SKILL.md"), content, "utf-8");
+
+  console.log(
+    `refreshed ${skillName} from ${repo}/${sourcePath} (${ref}, ${license})`,
+  );
+}
+
+async function writeReference({
+  fileName,
+  repo,
+  ref,
+  sourcePath,
+  targetSkillName,
+}) {
+  let referenceText = await fetchText(rawUrl({ repo, ref, sourcePath }));
+
+  if (targetSkillName === "inngest-api" && fileName === "rest-api-v2.md") {
+    const upstreamLink = "(cli-commands.md#insights-sql-over-execution-data)";
+
+    const resolvedLink =
+      "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)";
+
+    if (referenceText.includes(upstreamLink)) {
+      referenceText = referenceText.replace(upstreamLink, resolvedLink);
+    } else if (!referenceText.includes(resolvedLink)) {
+      throw new Error(
+        "Unable to apply Inngest API companion reference overlay; upstream link changed.",
+      );
+    }
+  }
+
+  const referencesDir = path.join(skillsRoot, targetSkillName, "references");
+
+  await mkdir(referencesDir, { recursive: true });
+  await writeFile(path.join(referencesDir, fileName), referenceText, "utf-8");
+
+  console.log(
+    `refreshed ${targetSkillName}/references/${fileName} from ${repo}/${sourcePath} (${ref})`,
+  );
 }
 
 function routerSkill() {
@@ -442,11 +448,11 @@ async function writeRouterAndReferences() {
   const referencesDir = path.join(routerDir, "references");
 
   await mkdir(referencesDir, { recursive: true });
-  await writeFile(path.join(routerDir, "SKILL.md"), routerSkill(), "utf8");
+  await writeFile(path.join(routerDir, "SKILL.md"), routerSkill(), "utf-8");
   await writeFile(
     path.join(referencesDir, "upstream.md"),
     upstreamReference(),
-    "utf8",
+    "utf-8",
   );
 
   for (const licenseSource of licenseSources) {
@@ -454,7 +460,7 @@ async function writeRouterAndReferences() {
     await writeFile(
       path.join(referencesDir, licenseSource.fileName),
       licenseText,
-      "utf8",
+      "utf-8",
     );
   }
 
@@ -477,14 +483,21 @@ async function main() {
       "references",
       retired.fileName,
     );
+
     await rm(retiredPath, { force: true });
   }
 
   await writeRouterAndReferences();
 }
 
-main().catch((error) => {
-  console.error("Inngest skill refresh failed");
-  console.error(error);
-  process.exit(1);
-});
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    console.error("Inngest skill refresh failed");
+    console.error(error);
+    process.exit(1);
+  }
+}
+
+runCli();

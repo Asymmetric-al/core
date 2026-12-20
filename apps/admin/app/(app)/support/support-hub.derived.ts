@@ -28,6 +28,13 @@ export function formatSupportRelativeTime(
 
   const hours = Math.round(minutes / 60);
 
+  if (Math.abs(diffMs) >= 86_400_000) {
+    const days = Math.round(Math.abs(diffMs) / 86_400_000);
+    const interval = days === 1 ? "1 day" : `${days} days`;
+
+    return isFuture ? `in ${interval}` : `${interval} ago`;
+  }
+
   return isFuture ? `in ${hours}h` : `${hours}h ago`;
 }
 
@@ -60,6 +67,7 @@ export function filterSupportTickets(
       const contact = ticket.contactId
         ? contactById.get(ticket.contactId)
         : undefined;
+
       const searchable = [
         ticket.subject,
         ticket.summary,

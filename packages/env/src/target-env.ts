@@ -33,13 +33,15 @@ export type DeploymentEnvironmentLabel =
   | "staging"
   | "local";
 
-const knownDeploymentEnvironments = new Set<DeploymentEnvironmentLabel>([
-  "production",
-  "core-development",
-  "preview",
-  "development",
-  "staging",
-]);
+const knownDeploymentEnvironments = new Map<string, DeploymentEnvironmentLabel>(
+  [
+    ["production", "production"],
+    ["core-development", "core-development"],
+    ["preview", "preview"],
+    ["development", "development"],
+    ["staging", "staging"],
+  ],
+);
 
 export const PROTECTED_TARGET_ENVIRONMENTS: ReadonlySet<string> = new Set([
   "production",
@@ -54,6 +56,12 @@ export type PublicVercelClientSignalsInput = {
   VERCEL_TARGET_ENV?: null | string;
 };
 
+export function normalizeDeploymentEnvironmentName(
+  value: null | string | undefined,
+) {
+  return value?.trim().toLowerCase() ?? "";
+}
+
 /** Prefer explicit NEXT_PUBLIC_*; fall back to server Vercel vars at build time. */
 export function resolvePublicVercelClientSignals(
   env: PublicVercelClientSignalsInput,
@@ -61,10 +69,13 @@ export function resolvePublicVercelClientSignals(
   const publicEnv = normalizeDeploymentEnvironmentName(
     env.NEXT_PUBLIC_VERCEL_ENV,
   );
+
   const publicTarget = normalizeDeploymentEnvironmentName(
     env.NEXT_PUBLIC_VERCEL_TARGET_ENV,
   );
+
   const serverEnv = normalizeDeploymentEnvironmentName(env.VERCEL_ENV);
+
   const serverTarget = normalizeDeploymentEnvironmentName(
     env.VERCEL_TARGET_ENV,
   );
@@ -73,12 +84,6 @@ export function resolvePublicVercelClientSignals(
     NEXT_PUBLIC_VERCEL_ENV: publicEnv || serverEnv || undefined,
     NEXT_PUBLIC_VERCEL_TARGET_ENV: publicTarget || serverTarget || undefined,
   };
-}
-
-export function normalizeDeploymentEnvironmentName(
-  value: null | string | undefined,
-) {
-  return value?.trim().toLowerCase() ?? "";
 }
 
 export function isProductionDeployment(env: DeploymentEnvironmentInput) {
@@ -106,20 +111,20 @@ export function isProtectedNonProductionDeployment(
 export function resolveDeploymentEnvironment(
   env: DeploymentEnvironmentInput,
 ): DeploymentEnvironmentLabel {
-  const targetEnv = normalizeDeploymentEnvironmentName(env.VERCEL_TARGET_ENV);
+  const targetEnv = knownDeploymentEnvironments.get(
+    normalizeDeploymentEnvironmentName(env.VERCEL_TARGET_ENV),
+  );
 
-  if (
-    knownDeploymentEnvironments.has(targetEnv as DeploymentEnvironmentLabel)
-  ) {
-    return targetEnv as DeploymentEnvironmentLabel;
+  if (targetEnv !== undefined) {
+    return targetEnv;
   }
 
-  const vercelEnv = normalizeDeploymentEnvironmentName(env.VERCEL_ENV);
+  const vercelEnv = knownDeploymentEnvironments.get(
+    normalizeDeploymentEnvironmentName(env.VERCEL_ENV),
+  );
 
-  if (
-    knownDeploymentEnvironments.has(vercelEnv as DeploymentEnvironmentLabel)
-  ) {
-    return vercelEnv as DeploymentEnvironmentLabel;
+  if (vercelEnv !== undefined) {
+    return vercelEnv;
   }
 
   return "local";

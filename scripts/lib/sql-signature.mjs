@@ -34,17 +34,18 @@ const SQL_TYPE_ALIASES = new Map([
   ["serial2", "smallint"],
 ]);
 
-const PLAIN_LOWER_IDENTIFIER = /^[a-z_\x80-\uFFFF][a-z0-9_$\x80-\uFFFF]*$/;
+const PLAIN_LOWER_IDENTIFIER = /^[a-z_\u0080-\uFFFF][a-z0-9_$\u0080-\uFFFF]*$/;
 
 function quotedPart(name) {
   return PLAIN_LOWER_IDENTIFIER.test(name)
     ? name
-    : `"${name.replace(/"/g, '""')}"`;
+    : `"${name.replaceAll('"', '""')}"`;
 }
 
 function readQuoted(text, start) {
   let name = "";
   let i = start + 1;
+
   while (i < text.length) {
     if (text[i] === '"' && text[i + 1] === '"') {
       name += '"';
@@ -56,12 +57,14 @@ function readQuoted(text, start) {
       i += 1;
     }
   }
+
   return { name, end: i };
 }
 
 export function foldIdentifiers(text) {
   let out = "";
   let i = 0;
+
   while (i < text.length) {
     if (text[i] === '"') {
       const { name, end } = readQuoted(text, i);
@@ -72,6 +75,7 @@ export function foldIdentifiers(text) {
       i += 1;
     }
   }
+
   return out;
 }
 
@@ -80,8 +84,10 @@ export function normalizeQualifiedName(raw) {
   let current = "";
   let i = 0;
   const text = raw.trim();
+
   while (i < text.length) {
     const ch = text[i];
+
     if (ch === '"') {
       const { name, end } = readQuoted(text, i);
       current += quotedPart(name);
@@ -97,24 +103,35 @@ export function normalizeQualifiedName(raw) {
       i += 1;
     }
   }
+
   parts.push(current);
+
   return parts.join(".");
 }
 
 export function extractBalancedParens(text, openIndex) {
-  if (text[openIndex] !== "(") return null;
+  if (text[openIndex] !== "(") {
+    return null;
+  }
+
   let depth = 0;
+
   for (let i = openIndex; i < text.length; i += 1) {
     const ch = text[i];
-    if (ch === '"') i = readQuoted(text, i).end - 1;
-    else if (ch === "(") depth += 1;
-    else if (ch === ")") {
+
+    if (ch === '"') {
+      i = readQuoted(text, i).end - 1;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
       depth -= 1;
+
       if (depth === 0) {
         return { inner: text.slice(openIndex + 1, i), endIndex: i + 1 };
       }
     }
   }
+
   return null;
 }
 
@@ -122,31 +139,44 @@ export function splitTopLevelCommas(text) {
   const parts = [];
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
-    if (ch === '"') i = readQuoted(text, i).end - 1;
-    else if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (ch === "," && depth === 0) {
+
+    if (ch === '"') {
+      i = readQuoted(text, i).end - 1;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (ch === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
   }
+
   parts.push(text.slice(start));
+
   return parts;
 }
 
 function stripTopLevelDefault(rawParam) {
   let depth = 0;
+
   for (let i = 0; i < rawParam.length; i += 1) {
     const ch = rawParam[i];
-    if (ch === '"') i = readQuoted(rawParam, i).end - 1;
-    else if (ch === "(") depth += 1;
-    else if (ch === ")") depth = Math.max(0, depth - 1);
-    else if (depth === 0) {
+
+    if (ch === '"') {
+      i = readQuoted(rawParam, i).end - 1;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+    } else if (depth === 0) {
       if (ch === "=") {
         return rawParam.slice(0, i);
       }
+
       if (
         (ch === "d" || ch === "D") &&
         !/[A-Za-z0-9_$]/.test(rawParam[i - 1] ?? "") &&
@@ -156,11 +186,12 @@ function stripTopLevelDefault(rawParam) {
       }
     }
   }
+
   return rawParam;
 }
 
 function floatPrecisionType(text) {
-  return text.replace(
+  return text.replaceAll(
     /(^|[^A-Za-z0-9_$"])float\s*\(\s*(\d+)\s*\)/gi,
     (_match, before, precision) =>
       `${before}${Number(precision) <= 24 ? "real" : "double precision"}`,
@@ -170,22 +201,24 @@ function floatPrecisionType(text) {
 function cleanTypeText(rawType) {
   return foldIdentifiers(
     floatPrecisionType(rawType)
-      .replace(/\([^)]*\)/g, "")
-      .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-      .replace(/\s*\[\s*\d*\s*\]/g, "[]"),
+      .replaceAll(/\([^)]*\)/g, "")
+      .replaceAll(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
+      .replaceAll(/\s*\[\s*\d*\s*\]/g, "[]"),
   )
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s*\.\s*/g, ".")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
 function splitArraySuffix(cleaned) {
   let base = cleaned;
   let isArray = false;
+
   while (base.endsWith("[]")) {
     isArray = true;
     base = base.slice(0, -2).trim();
   }
+
   return { base, arraySuffix: isArray ? "[]" : "" };
 }
 
@@ -194,6 +227,7 @@ export function normalizeSqlType(rawType, preserveCatalogSchema = false) {
   const inCatalog = base.startsWith("pg_catalog.");
   const type = inCatalog ? base.slice("pg_catalog.".length) : base;
   const canonical = SQL_TYPE_ALIASES.get(type) ?? type;
+
   return (
     (inCatalog && preserveCatalogSchema ? "pg_catalog." : "") +
     canonical +
@@ -206,21 +240,30 @@ export function normalizeParameterType(
   preserveCatalogSchema = false,
 ) {
   let text = stripTopLevelDefault(rawParam).trim();
-  if (!text) return null;
+
+  if (!text) {
+    return null;
+  }
 
   const modeMatch = /^(INOUT|IN|OUT|VARIADIC)\b\s*/i.exec(text);
+
   if (modeMatch) {
     if (modeMatch[1].toUpperCase() === "OUT") {
       return null;
     }
+
     text = text.slice(modeMatch[0].length).trim();
   }
 
   const { base: cleaned, arraySuffix } = splitArraySuffix(cleanTypeText(text));
-  if (!cleaned) return null;
+
+  if (!cleaned) {
+    return null;
+  }
 
   const tokens = cleaned.split(" ");
   let typeText;
+
   if (
     tokens.length === 1 ||
     MULTI_WORD_SQL_TYPES.has(cleaned) ||
@@ -237,6 +280,7 @@ export function normalizeParameterType(
     if (tokens[1] === "out") {
       return null;
     }
+
     typeText = tokens.slice(2).join(" ");
   } else {
     typeText = tokens.slice(1).join(" ");
@@ -246,17 +290,24 @@ export function normalizeParameterType(
 }
 
 export function normalizeArgList(argsText, preserveCatalogSchema = false) {
-  if (!argsText.trim()) return "";
+  if (!argsText.trim()) {
+    return "";
+  }
+
   const types = [];
+
   for (const part of splitTopLevelCommas(argsText)) {
     const normalized = normalizeParameterType(part, preserveCatalogSchema);
+
     if (normalized) {
       types.push(normalized);
     }
   }
+
   return types.join(",");
 }
 
 export const IDENTIFIER_SOURCE =
   '(?:"(?:[^"]|"")+"|[A-Za-z_\\x80-\\uFFFF][A-Za-z0-9_$\\x80-\\uFFFF]*)';
+
 export const QUALIFIED_NAME_SOURCE = `(?:${IDENTIFIER_SOURCE}\\s*\\.\\s*)?${IDENTIFIER_SOURCE}`;

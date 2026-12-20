@@ -1,5 +1,6 @@
 import { visitorAddress } from "@asym/auth/visitor-address";
 import { createAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJson } from "@asym/database/types";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -39,6 +40,17 @@ export type ExportAuditAction = Extract<
   "crm_export_created" | "support_report_exported"
 >;
 
+export type AuditDetailValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly AuditDetailValue[]
+  | { readonly [key: string]: AuditDetailValue };
+
+export type AuditDetailRecord = Record<string, AuditDetailValue>;
+
 const EXPORT_AUDIT_FAILED = "Audit write failed";
 
 export function createAuditLogger(
@@ -47,28 +59,43 @@ export function createAuditLogger(
 ) {
   const ipAddress = (request ? visitorAddress(request) : null) || null;
   const userAgent = request?.headers.get("user-agent") || null;
+
   return {
     logExport: async (
       action: ExportAuditAction,
       resourceType: string,
       resourceId?: string,
-      details?: Record<string, unknown>,
+      details?: AuditDetailRecord,
     ): Promise<void> => {
       const membershipId = context.assignment?.assignmentId;
-      if (!membershipId) throw new Error(EXPORT_AUDIT_FAILED);
+
+      if (!membershipId) {
+        throw new Error(EXPORT_AUDIT_FAILED);
+      }
+
       const supabaseAdmin = createAdminClient();
-      if (!supabaseAdmin) throw new Error(EXPORT_AUDIT_FAILED);
-      const { error } = await supabaseAdmin.rpc("record_export_audit", {
-        p_membership_id: membershipId,
-        p_actor_user_id: context.userId,
-        p_action: action,
-        p_resource_type: resourceType,
-        p_resource_id: resourceId ?? null,
-        p_details: details ?? {},
-        p_ip_address: ipAddress,
-        p_user_agent: userAgent,
-      });
-      if (error) throw new Error(EXPORT_AUDIT_FAILED);
+
+      if (!supabaseAdmin) {
+        throw new Error(EXPORT_AUDIT_FAILED);
+      }
+
+      const { error } = await supabaseAdmin.rpc(
+        "record_export_audit",
+        rpcArgs("record_export_audit", {
+          p_membership_id: membershipId,
+          p_actor_user_id: context.userId,
+          p_action: action,
+          p_resource_type: resourceType,
+          p_resource_id: resourceId ?? null,
+          p_details: toJson(details ?? {}),
+          p_ip_address: ipAddress,
+          p_user_agent: userAgent,
+        }),
+      );
+
+      if (error) {
+        throw new Error(EXPORT_AUDIT_FAILED);
+      }
     },
   };
 }

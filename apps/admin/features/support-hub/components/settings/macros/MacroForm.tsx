@@ -28,12 +28,15 @@ export function MacroForm({ macro, onSaved, onCancel }: MacroFormProps) {
   const [submitted, setSubmitted] = React.useState(false);
 
   const [name, setName] = React.useState(macro?.name ?? "");
+
   const [description, setDescription] = React.useState(
     macro?.description ?? "",
   );
+
   const [actionRows, setActionRows] = React.useState(() =>
     createDraftRows(macro?.actions ?? []),
   );
+
   const actions = React.useMemo(
     () => actionRows.map((row) => row.value),
     [actionRows],
@@ -49,21 +52,25 @@ export function MacroForm({ macro, onSaved, onCancel }: MacroFormProps) {
   );
 
   const errors = actions.map(macroActionIssue);
+
   const handleSave = async () => {
     setSubmitted(true);
+
     if (!name.trim() || actions.length === 0 || errors.some(Boolean)) {
       requestAnimationFrame(() =>
         formRef.current
           ?.querySelector<HTMLElement>('[aria-invalid="true"]')
           ?.focus(),
       );
+
       return;
     }
+
     try {
       await save.mutateAsync({
         id: macro?.id,
         name: name.trim(),
-        description: description.trim() ? description.trim() : null,
+        description: description.trim() || null,
         ownerAgentId: macro?.ownerAgentId ?? null,
         actions,
       });
@@ -83,7 +90,9 @@ export function MacroForm({ macro, onSaved, onCancel }: MacroFormProps) {
       isNew={!macro}
       isSaving={save.isPending}
       noun="macro"
-      onSave={() => void handleSave()}
+      onSave={() => {
+        handleSave().catch(globalThis.reportError);
+      }}
       onCancel={onCancel}
     >
       <div ref={formRef} className="contents">

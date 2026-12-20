@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
+import { isObjectValue, isText } from "../../../../packages/auth/guards";
+import { z } from "zod";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -11,47 +14,93 @@ import {
   vi,
 } from "vitest";
 
-import type * as SentrySdk from "@sentry/nextjs";
+type BrowserSdk = {
+  init: (options?: {
+    dsn?: string;
+    transport?: () => object;
+  }) => object | undefined;
+  close: (timeout: number) => Promise<boolean>;
+  addBreadcrumb: (breadcrumb: {
+    category?: string;
+    message?: string;
+    data?: Record<string, string>;
+  }) => void;
+  captureException: (error: unknown) => string;
+  replayIntegration: (
+    options: ReturnType<
+      typeof import("../../../../packages/lib/monitoring/sentry-policy").getInviteSafeReplayOptions
+    > & {
+      minReplayDuration?: number;
+      flushMinDelay?: number;
+      flushMaxDelay?: number;
+    },
+  ) => Replay;
+};
 
-type Replay = ReturnType<typeof SentrySdk.replayIntegration>;
+type Replay = Parameters<
+  typeof import("../../../../packages/lib/monitoring/sentry-policy").replayOffSignInScreens
+>[0] & {
+  _replay: {
+    flushImmediate: () => Promise<void>;
+    sendBufferedReplayOrFlush: () => Promise<void>;
+    _stopRecording?: () => void;
+  };
+};
+
 type Client = {
   onRouterTransitionStart: (
     href: string,
     navigationType: "push" | "replace" | "traverse",
   ) => void;
 };
-type Envelope = [unknown, Array<[{ type: string }, unknown]>];
 
-const { browserSentry, sentryTimers, sdk } = vi.hoisted(() => {
-  const { readFileSync: readSync } = process.getBuiltinModule(
-    "node:fs",
-  ) as typeof import("node:fs");
-  const { createRequire: makeReq } = process.getBuiltinModule(
-    "node:module",
-  ) as typeof import("node:module");
-  const nodePath = process.getBuiltinModule(
-    "node:path",
-  ) as typeof import("node:path");
+type Envelope = [unknown, [{ type: string }, unknown][]];
+
+const { browserSentry, sentryTimers, sdk } = await vi.hoisted(async () => {
+  const { z: schema } = await import("zod");
+  const { readFileSync: readSync } = process.getBuiltinModule("node:fs");
+
+  const { createRequire: makeReq } = process.getBuiltinModule("node:module");
+
+  const nodePath = process.getBuiltinModule("node:path");
+
   const req = makeReq(nodePath.resolve("packages/lib/package.json"));
   const pkgJson = req.resolve("@sentry/nextjs/package.json");
-  const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
+
+  const { exports: exportsMap } = schema
+    .object({
+      exports: schema.object({
+        ".": schema.object({
+          browser: schema.object({ require: schema.string() }),
+        }),
+      }),
+    })
+    .parse(JSON.parse(readSync(pkgJson, "utf-8")));
+
   const entry = nodePath.resolve(
     nodePath.dirname(pkgJson),
     exportsMap["."].browser.require,
   );
+
   const sdkReq = makeReq(pkgJson);
+
   return {
-    browserSentry: req(entry) as typeof SentrySdk,
-    sentryTimers: sdkReq("@sentry/browser-utils") as {
-      setTimeout: (callback: () => void, delay: number) => unknown;
-    },
-    sdk: { sent: [] as Envelope[], replays: [] as Replay[] },
+    browserSentry: (await vi.importActual<{ default: BrowserSdk }>(entry))
+      .default,
+    sentryTimers: schema
+      .object({
+        setTimeout: schema.function({
+          input: [schema.function(), schema.number()],
+        }),
+      })
+      .parse(sdkReq("@sentry/browser-utils")),
+    sdk: { sent: new Array<Envelope>(), replays: new Array<Replay>() },
   };
 });
 
 const BROWSER_BUNDLE = "__SENTRY_BROWSER_BUNDLE__";
-const flags = globalThis as Record<string, unknown>;
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The real browser Replay integration needs an in-memory envelope transport and observable replay instances to check recording stops at sign-in without uploading a session.
 vi.mock("@sentry/nextjs", () => ({
   ...browserSentry,
   init: (options: Parameters<typeof browserSentry.init>[0]) =>
@@ -60,6 +109,7 @@ vi.mock("@sentry/nextjs", () => ({
       transport: () => ({
         send: async (envelope: Envelope) => {
           sdk.sent.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -68,7 +118,8 @@ vi.mock("@sentry/nextjs", () => ({
   replayIntegration: (
     options: Parameters<typeof browserSentry.replayIntegration>[0],
   ) => {
-    flags[BROWSER_BUNDLE] = false;
+    vi.stubGlobal(BROWSER_BUNDLE, false);
+
     try {
       const replay = browserSentry.replayIntegration({
         ...options,
@@ -76,10 +127,12 @@ vi.mock("@sentry/nextjs", () => ({
         flushMinDelay: 10,
         flushMaxDelay: 20,
       });
+
       sdk.replays.push(replay);
+
       return replay;
     } finally {
-      flags[BROWSER_BUNDLE] = true;
+      vi.stubGlobal(BROWSER_BUNDLE, true);
     }
   },
 }));
@@ -100,8 +153,21 @@ const CHOOSER = "replay-proof-organization-chooser";
 const PAGE = "replay-proof-page";
 const LATER = "replay-proof-later-page";
 const originalUrl = window.location.href;
-const originalPushState = window.history.pushState;
-const originalReplaceState = window.history.replaceState;
+
+const originalHistory = ["pushState", "replaceState"].map((method) => ({
+  method,
+  descriptor: Object.getOwnPropertyDescriptor(window.history, method),
+}));
+
+function restoreHistory() {
+  for (const { method, descriptor } of originalHistory) {
+    if (descriptor === undefined) {
+      Reflect.deleteProperty(window.history, method);
+    } else {
+      Object.defineProperty(window.history, method, descriptor);
+    }
+  }
+}
 
 function letSentryUseThePageTimers() {
   for (const name of ["setTimeout", "clearTimeout"] as const) {
@@ -110,16 +176,13 @@ function letSentryUseThePageTimers() {
       value: () => `function ${name}() { [native code] }`,
     });
   }
+
   sentryTimers.setTimeout(() => undefined, 0);
 }
 
 beforeAll(() => {
-  flags[BROWSER_BUNDLE] = true;
+  vi.stubGlobal(BROWSER_BUNDLE, true);
   letSentryUseThePageTimers();
-});
-
-afterAll(() => {
-  delete flags[BROWSER_BUNDLE];
 });
 
 beforeEach(() => {
@@ -133,16 +196,20 @@ afterEach(async () => {
     replay.start = () => undefined;
     replay.startBuffering = () => undefined;
   }
+
   await browserSentry.close(0);
   sdk.sent.length = 0;
   sdk.replays.length = 0;
   window.sessionStorage.clear();
   document.body.innerHTML = "";
-  window.history.pushState = originalPushState;
-  window.history.replaceState = originalReplaceState;
+  restoreHistory();
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 function show(screen: string) {
@@ -157,11 +224,14 @@ function showChooser(screen: string) {
   const main = document.createElement("main");
   main.id = screen;
   main.innerHTML = `<h1>${screen}</h1><ul><li><a href="/org-1">Open Acme</a></li></ul>`;
+
   return main;
 }
 
 function settle() {
-  return new Promise((resolve) => setTimeout(resolve, 150));
+  return new Promise((resolve) => {
+    setTimeout(resolve, 150);
+  });
 }
 
 function sampleAs(mode: "session" | "buffer") {
@@ -179,8 +249,9 @@ async function open(
   window.history.replaceState({}, "", pathname);
   show(screen);
   vi.resetModules();
-  const client = (await APPS[app]()) as Client;
+  const client = await APPS[app]();
   await settle();
+
   return client;
 }
 
@@ -217,28 +288,38 @@ async function replaceWithRetainedSignIn(
   window.history.replaceState({ __NA: true }, "", pathname);
   const hiddenActivity = document.createElement("div");
   hiddenActivity.style.display = "none";
+
   while (document.body.firstChild) {
     hiddenActivity.append(document.body.firstChild);
   }
+
   document.body.append(hiddenActivity, showChooser(screen));
   await settle();
 }
 
 function mutateRetainedSignInForm() {
-  const form = document.getElementById(SIGN_IN_FORM);
-  const email = form?.querySelector("input[name='email']");
+  const form = document.querySelector(`#${SIGN_IN_FORM}`);
+  const email = form?.querySelector<HTMLInputElement>("input[name='email']");
+
   if (email) {
     email.setAttribute("data-mutated", "sign-in-mutation");
-    (email as HTMLInputElement).value = "mutated-sign-in@example.invalid";
+    email.value = "mutated-sign-in@example.invalid";
   }
+
   const extra = document.createElement("p");
   extra.textContent = "mutated-sign-in-text";
   form?.append(extra);
 }
 
 function payloadText(payload: unknown): string {
-  if (typeof payload === "string") return payload;
-  if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
+  if (isText(payload)) {
+    return payload;
+  }
+
+  if (payload instanceof Uint8Array) {
+    return new TextDecoder().decode(payload);
+  }
+
   return JSON.stringify(payload);
 }
 
@@ -257,35 +338,46 @@ function recorded(since = 0): string {
 }
 
 function collectNodeTagNames(value: unknown, tags: string[]) {
-  if (!value || typeof value !== "object") return;
-  if (Array.isArray(value)) {
-    for (const entry of value) collectNodeTagNames(entry, tags);
+  if (!isObjectValue(value)) {
     return;
   }
-  const record = value as Record<string, unknown>;
-  if (typeof record.tagName === "string") {
-    tags.push(record.tagName.toLowerCase());
+
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      collectNodeTagNames(entry, tags);
+    }
+
+    return;
   }
-  for (const child of Object.values(record)) {
+
+  if ("tagName" in value && isText(value.tagName)) {
+    tags.push(value.tagName.toLowerCase());
+  }
+
+  for (const child of Object.values(value)) {
     collectNodeTagNames(child, tags);
   }
 }
 
 function recordedTagNames(since = 0): string[] {
   const tags: string[] = [];
+
   for (const raw of items("replay_recording", since)) {
     const newline = raw.indexOf("\n");
     const body = newline === -1 ? raw : raw.slice(newline + 1);
     const parsed: unknown = JSON.parse(body);
     collectNodeTagNames(parsed, tags);
   }
+
   return tags;
 }
 
-function errorTags(): Array<Record<string, unknown> | undefined> {
-  return items("event").map(
-    (text) => (JSON.parse(text) as { tags?: Record<string, unknown> }).tags,
-  );
+function errorTags() {
+  const event = z.object({
+    tags: z.looseObject({ replayId: z.unknown().optional() }).optional(),
+  });
+
+  return items("event").map((text) => event.parse(JSON.parse(text)).tags);
 }
 
 async function errorOn(screen: string) {
@@ -297,15 +389,19 @@ async function expectRecords(
   mode: "session" | "buffer",
   screen: string,
 ): Promise<void> {
-  if (mode === "buffer") await errorOn(screen);
-  else document.getElementById(screen)?.append(document.createElement("p"));
+  if (mode === "buffer") {
+    await errorOn(screen);
+  } else {
+    document.querySelector(`#${screen}`)?.append(document.createElement("p"));
+  }
+
   await vi.waitFor(() => expect(recorded()).toContain(screen), {
-    timeout: 3_000,
+    timeout: 3000,
   });
 }
 
 async function useTheSignInScreen() {
-  document.getElementById(SIGN_IN)?.append(document.createElement("p"));
+  document.querySelector(`#${SIGN_IN}`)?.append(document.createElement("p"));
   browserSentry.addBreadcrumb({ message: SIGN_IN_NOTE });
   await errorOn(SIGN_IN);
 }
@@ -354,6 +450,7 @@ describe.each(["admin", "missionary"] as const)(
         const client = await open(app, "/donors", PAGE);
         await navigate(client, "/login", SIGN_IN);
         await useTheSignInScreen();
+        expect(errorTags().length).toBeGreaterThan(0);
         expectNothingFromSignIn();
 
         await navigate(client, "/donors/later", LATER);
@@ -366,14 +463,17 @@ describe.each(["admin", "missionary"] as const)(
         async (operatorPath) => {
           sampleAs(mode);
           const client = await open(app, "/donors", PAGE);
-          const replay = sdk.replays.at(-1)!;
+          const replay = sdk.replays.at(-1);
+          assert.isDefined(replay);
           await navigate(client, operatorPath, SIGN_IN);
           await useTheSignInScreen();
           expectNothingFromSignIn();
           const afterOperator = sdk.sent.length;
 
           await navigate(client, "/donors/later", LATER);
-          document.getElementById(LATER)?.append(document.createElement("p"));
+          document
+            .querySelector(`#${LATER}`)
+            ?.append(document.createElement("p"));
           await errorOn(LATER);
           expect(replay.getRecordingMode()).toBeUndefined();
           expect(items("replay_recording", afterOperator)).toEqual([]);
@@ -387,6 +487,7 @@ describe.each(["admin", "missionary"] as const)(
         await open(app, "/donors", PAGE);
         await redirectWithoutTransition("/login", SIGN_IN);
         await useTheSignInScreen();
+        expect(errorTags().length).toBeGreaterThan(0);
         expectNothingFromSignIn();
       });
 
@@ -395,6 +496,7 @@ describe.each(["admin", "missionary"] as const)(
         const client = await open(app, "/donors", PAGE);
         await navigate(client, "/login", SIGN_IN);
         await useTheSignInScreen();
+        expect(errorTags().length).toBeGreaterThan(0);
         await goBack(client, "/donors", LATER);
         await expectRecords(mode, LATER);
         expectNothingFromSignIn();
@@ -403,12 +505,15 @@ describe.each(["admin", "missionary"] as const)(
       it("starts nothing on a sign-in screen entered again while the stop is still pending", async () => {
         sampleAs(mode);
         const client = await open(app, "/donors", PAGE);
-        const replay = sdk.replays.at(-1)!;
+        const replay = sdk.replays.at(-1);
+        assert.isDefined(replay);
         const stop = replay.stop.bind(replay);
         let release: () => void = () => undefined;
+
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
+
         replay.stop = (options) => stop(options).then(() => held);
 
         await navigate(client, "/login", SIGN_IN);
@@ -430,7 +535,7 @@ describe.each(["admin", "missionary"] as const)(
         window.history.replaceState({}, "", "/login");
         showSignInShell();
         vi.resetModules();
-        const client = (await APPS[app]()) as Client;
+        const client = await APPS[app]();
         await settle();
         await useTheSignInScreen();
         expect(items("replay_recording")).toEqual([]);
@@ -454,6 +559,7 @@ describe.each(["admin", "missionary"] as const)(
         showSignInShell();
         await settle();
         await useTheSignInScreen();
+        expect(errorTags().length).toBeGreaterThan(0);
 
         const beforeChooser = sdk.sent.length;
         await replaceWithRetainedSignIn(
@@ -469,26 +575,22 @@ describe.each(["admin", "missionary"] as const)(
       it("keeps the internal DOM recorder detached when a delayed error-buffer promotion finishes after stop on sign-in entry (Carry 11 / B6)", async () => {
         sampleAs("buffer");
         const client = await open(app, "/donors", PAGE);
-        const replay = sdk.replays.at(-1)!;
-        const container = (
-          replay as unknown as {
-            _replay: {
-              flushImmediate: () => Promise<void>;
-              sendBufferedReplayOrFlush: () => Promise<void>;
-              _stopRecording?: () => void;
-            };
-          }
-        )._replay;
-        expect(typeof container._stopRecording).toBe("function");
+        const replay = sdk.replays.at(-1);
+        assert.isDefined(replay);
 
-        let releaseFlush!: () => void;
+        const container = replay._replay;
+
+        expect(container._stopRecording).toBeTypeOf("function");
+
+        const heldFlush = Promise.withResolvers<undefined>();
         const origFlush = container.flushImmediate.bind(container);
-        container.flushImmediate = () =>
-          new Promise<void>((resolve) => {
-            releaseFlush = () => {
-              void origFlush().finally(resolve);
-            };
-          });
+
+        const flushImmediate = vi.fn(async () => {
+          await heldFlush.promise;
+          await origFlush();
+        });
+
+        container.flushImmediate = flushImmediate;
 
         const promotion = container.sendBufferedReplayOrFlush();
         await navigate(client, "/login", SIGN_IN);
@@ -496,7 +598,8 @@ describe.each(["admin", "missionary"] as const)(
         expect(container._stopRecording).toBeUndefined();
 
         container.flushImmediate = origFlush;
-        releaseFlush();
+        expect(flushImmediate).toHaveBeenCalledOnce();
+        heldFlush.resolve(undefined);
         await promotion;
         await settle();
         await useTheSignInScreen();
@@ -520,6 +623,7 @@ function operatorArea() {
   main.setAttribute("data-slot", "operator-area");
   main.id = OPERATOR;
   main.innerHTML = `<h1>${OPERATOR}</h1><form><input name="domain" value="${OPERATOR_CONTROL}"><button type="button">${OPERATOR_CONTROL}-attach</button></form>`;
+
   return main;
 }
 
@@ -527,11 +631,12 @@ function retainedHidden(...nodes: Node[]) {
   const activity = document.createElement("div");
   activity.style.display = "none";
   activity.append(...nodes);
+
   return activity;
 }
 
 function mutateRetainedOperatorArea() {
-  const area = document.getElementById(OPERATOR);
+  const area = document.querySelector(`#${OPERATOR}`);
   area
     ?.querySelector("input")
     ?.setAttribute("data-mutated", "operator-mutation");
@@ -551,7 +656,10 @@ function expectNoReplayAtAll() {
   expect(items("replay_recording")).toEqual([]);
   expect(items("replay_event")).toEqual([]);
   expect(errorTags().length).toBeGreaterThan(0);
-  for (const tags of errorTags()) expect(tags?.replayId).toBeUndefined();
+
+  for (const tags of errorTags()) {
+    expect(tags?.replayId).toBeUndefined();
+  }
 }
 
 describe.each(["session", "buffer"] as const)(
@@ -566,6 +674,7 @@ describe.each(["session", "buffer"] as const)(
       await APPS.admin();
       await settle();
       mutateRetainedOperatorArea();
+      expect(document.querySelector(`#${OPERATOR}`)).not.toBeNull();
       await expectRecords(mode, PAGE);
       expectNoOperatorDom();
     });
@@ -576,12 +685,13 @@ describe.each(["session", "buffer"] as const)(
       document.body.innerHTML = "";
       document.body.append(operatorArea());
       vi.resetModules();
-      const client = (await APPS.admin()) as Client;
+      const client = await APPS.admin();
       await settle();
       await errorOn(OPERATOR);
+      expect(errorTags().length).toBeGreaterThan(0);
 
       await navigate(client, "/donors/later", LATER);
-      document.getElementById(LATER)?.append(document.createElement("p"));
+      document.querySelector(`#${LATER}`)?.append(document.createElement("p"));
       await errorOn(LATER);
       expectNoReplayAtAll();
     });
@@ -591,7 +701,7 @@ describe.each(["session", "buffer"] as const)(
       window.history.replaceState({}, "", "/login");
       showSignInShell();
       vi.resetModules();
-      const client = (await APPS.admin()) as Client;
+      const client = await APPS.admin();
       await settle();
 
       client.onRouterTransitionStart("/operator", "replace");
@@ -613,8 +723,11 @@ describe.each(["session", "buffer"] as const)(
         document.body.append(retainedHidden(...retained), showChooser(screen));
         await settle();
       }
+
       mutateRetainedOperatorArea();
-      document.getElementById(CHOOSER)?.append(document.createElement("p"));
+      document
+        .querySelector(`#${CHOOSER}`)
+        ?.append(document.createElement("p"));
       await errorOn(CHOOSER);
 
       await navigate(client, "/donors/later", LATER);

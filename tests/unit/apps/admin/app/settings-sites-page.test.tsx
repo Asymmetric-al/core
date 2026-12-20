@@ -1,4 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import { toast } from "sonner";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import {
   act,
   cleanup,
@@ -7,7 +10,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import SitesPage from "../../../../../apps/admin/app/(app)/settings/sites/page-client";
 import {
@@ -15,23 +27,13 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const h = vi.hoisted(() => ({
+const h = {
   capabilities: ["sites.manage"],
-  fetch: vi.fn(),
-  toastSuccess: vi.fn(),
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "admin", capabilities: h.capabilities }),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: h.toastSuccess, error: vi.fn() },
-}));
+  fetch:
+    vi.fn<
+      (url: string, init?: RequestInit) => Promise<ReturnType<typeof respond>>
+    >(),
+};
 
 type Site = {
   id: string;
@@ -41,7 +43,9 @@ type Site = {
   primary_domain: string | null;
   footer_credit: boolean;
 };
+
 type Settings = { sites: Site[]; brand: { display_name: string } | null };
+
 type Reply = { status: number; body: unknown };
 
 const DEFAULT_SITE: Site = {
@@ -52,6 +56,7 @@ const DEFAULT_SITE: Site = {
   primary_domain: "give-hope-demo.localhost",
   footer_credit: false,
 };
+
 const SPANISH: Site = {
   id: "00000000-0000-4000-8000-00000000c0c1",
   name: "Spanish site",
@@ -60,6 +65,7 @@ const SPANISH: Site = {
   primary_domain: null,
   footer_credit: false,
 };
+
 const OLD: Site = {
   id: "00000000-0000-4000-8000-00000000c0c2",
   name: "Old site",
@@ -78,57 +84,68 @@ function settings(overrides: Partial<Settings> = {}): Settings {
 }
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+  let settle!: (value: T) => void;
+
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
   });
-  return { promise, resolve };
+
+  return { promise, resolve: settle };
 }
 
 const server = {
-  reads: [] as Array<Reply | Promise<Reply>>,
+  reads: [] as (Reply | Promise<Reply>)[],
   lastRead: { status: 200, body: settings() } as Reply,
-  posts: {} as Record<string, Array<Reply | Promise<Reply>>>,
+  posts: {} as Record<string, (Reply | Promise<Reply>)[]>,
 };
 
 const NOT_JSON = Symbol("a body that is not JSON");
 
 function respond(reply: Reply) {
-  return {
-    ok: reply.status >= 200 && reply.status < 300,
-    status: reply.status,
-    json: async () => {
-      if (reply.body === NOT_JSON) throw new SyntaxError("Unexpected token <");
-      return reply.body;
-    },
-  };
+  return reply.body === NOT_JSON
+    ? new Response("<html>", { status: reply.status })
+    : Response.json(reply.body, { status: reply.status });
 }
 
 function posts(path?: string) {
   return h.fetch.mock.calls.filter(
     ([url, init]) =>
-      (init as RequestInit | undefined)?.method === "POST" &&
-      (path === undefined || url === path),
+      init?.method === "POST" && (path === undefined || url === path),
   );
 }
 
 function reads() {
   return h.fetch.mock.calls.filter(
     ([url, init]) =>
-      url === "/api/admin/sites" &&
-      ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+      url === "/api/admin/sites" && (init?.method ?? "GET") === "GET",
   );
 }
 
 function postBody(index = 0, path?: string) {
-  return JSON.parse(String((posts(path)[index]![1] as RequestInit).body));
+  const entry = posts(path)[index];
+  assert.isDefined(entry);
+
+  const body = entry[1]?.body;
+  const payload: unknown = JSON.parse(z.string().parse(body));
+  assert(payload instanceof Object && !Array.isArray(payload));
+
+  return payload;
 }
 
+const staff = { id: "staff-user", email: "staff@example.test" };
 let client: QueryClient;
 
+const notificationId: unknown = expect.any(Number);
+let toastStart = 0;
+
 beforeEach(() => {
+  toastStart = toast.getHistory().length;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user: staff }))
+      : h.fetch(url, init),
+  );
   h.capabilities = ["sites.manage"];
-  h.toastSuccess.mockReset();
   server.reads = [];
   server.lastRead = { status: 200, body: settings() };
   server.posts = {};
@@ -148,16 +165,25 @@ beforeEach(() => {
             },
           });
         }
+
         const next = server.reads.shift();
+
         if (next) {
           const reply = await next;
-          if (reply.status === 200) server.lastRead = reply;
+
+          if (reply.status === 200) {
+            server.lastRead = reply;
+          }
+
           return respond(reply);
         }
+
         return respond(server.lastRead);
       }
+
       const queue = server.posts[url] ?? [];
       const next = queue.shift();
+
       return respond(next ? await next : { status: 500, body: {} });
     });
   vi.stubGlobal(
@@ -185,7 +211,17 @@ afterEach(() => {
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <SitesPage />
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: staff.id,
+          email: staff.email,
+          tenantId: "tenant-1",
+          role: "admin",
+          capabilities: h.capabilities,
+        })}
+      >
+        <SitesPage />
+      </MCProvider>
     </QueryClientProvider>,
   );
 }
@@ -193,14 +229,34 @@ function show() {
 async function loaded() {
   const view = show();
   await view.findByRole("table", { name: "Sites in this organization" });
+
   return view;
+}
+
+function nameField(view: ReturnType<typeof show>) {
+  const field = view.getByRole("textbox", { name: "Donor account name" });
+  assert.instanceOf(field, HTMLInputElement);
+
+  return field;
+}
+
+function siteButton(view: ReturnType<typeof show>, name: string) {
+  const button = view.getByRole("button", { name });
+  assert.instanceOf(button, HTMLButtonElement);
+
+  return button;
 }
 
 function rowOf(view: ReturnType<typeof show>, name: string) {
   const table = view.getByRole("table", { name: "Sites in this organization" });
-  return within(table)
+
+  const match = within(table)
     .getAllByRole("row")
-    .find((row) => row.querySelector("td")?.textContent === name)!;
+    .find((row) => row.querySelector("td")?.textContent === name);
+
+  assert.isDefined(match);
+
+  return match;
 }
 
 describe("Mission Control's Sites screen (T4)", () => {
@@ -236,7 +292,7 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("shows the no-access note when the read answers 403 with no code", async () => {
     server.reads.push({ status: 403, body: { error: "Forbidden" } });
     const view = show();
-    expect(await view.findByText("No access to Sites")).toBeTruthy();
+    await expect(view.findByText("No access to Sites")).resolves.toBeTruthy();
     expect(view.queryByRole("table")).toBeNull();
   });
 
@@ -249,7 +305,7 @@ describe("Mission Control's Sites screen (T4)", () => {
       },
     });
     const view = show();
-    expect(await view.findByText("No access to Sites")).toBeTruthy();
+    await expect(view.findByText("No access to Sites")).resolves.toBeTruthy();
   });
 
   it("shows a busy region while the read loads", async () => {
@@ -267,9 +323,9 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("offers Try again when the read fails, and loads on retry", async () => {
     server.reads.push({ status: 500, body: { code: "SITES_UNAVAILABLE" } });
     const view = show();
-    expect(
-      await view.findByText("Sites can't be loaded right now."),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Sites can't be loaded right now."),
+    ).resolves.toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Try again" }));
     await view.findByRole("table", { name: "Sites in this organization" });
     expect(reads()).toHaveLength(2);
@@ -278,16 +334,13 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("shows the empty state and an empty donor account name when there is neither", async () => {
     server.lastRead = { status: 200, body: { sites: [], brand: null } };
     const view = show();
-    expect(await view.findByText("No Sites yet")).toBeTruthy();
+    await expect(view.findByText("No Sites yet")).resolves.toBeTruthy();
     expect(view.getByRole("button", { name: "Create Site" })).toBeTruthy();
-    const field = view.getByRole("textbox", {
-      name: "Donor account name",
-    }) as HTMLInputElement;
+
+    const field = nameField(view);
+
     expect(field.value).toBe("");
-    expect(
-      (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(siteButton(view, "Save").disabled).toBe(true);
   });
 
   it("lists every Site with its status, domain and an action named for it, none on the default", async () => {
@@ -333,9 +386,10 @@ describe("Mission Control's Sites screen (T4)", () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Create Site" }));
     const dialog = await view.findByRole("dialog", { name: "Create a Site" });
-    const field = within(dialog).getByLabelText(
-      "Site name",
-    ) as HTMLInputElement;
+
+    const field = within(dialog).getByLabelText("Site name");
+    assert.instanceOf(field, HTMLInputElement);
+
     await waitFor(() => expect(document.activeElement).toBe(field));
     fireEvent.change(field, { target: { value: "  Typed site​ " } });
     const pending = deferred<Reply>();
@@ -361,7 +415,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(posts("/api/admin/sites")).toHaveLength(1);
     expect(postBody(0, "/api/admin/sites")).toEqual({ name: "Typed site" });
     expect(field.value).toBe("Typed site");
-    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(submit, HTMLButtonElement);
+    expect(submit.disabled).toBe(true);
     await act(async () => {
       pending.resolve({
         status: 201,
@@ -377,14 +432,20 @@ describe("Mission Control's Sites screen (T4)", () => {
     await waitFor(() =>
       expect(view.queryByRole("dialog", { name: "Create a Site" })).toBeNull(),
     );
-    expect(
-      await view.findByRole("cell", { name: "Refetched site" }),
-    ).toBeTruthy();
+    await expect(
+      view.findByRole("cell", { name: "Refetched site" }),
+    ).resolves.toBeTruthy();
     expect(view.queryByText("Answered site")).toBeNull();
     expect(view.queryByText("Typed site")).toBeNull();
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      expect.stringContaining("Answered site"),
-    );
+
+    const answeredSite: unknown = expect.stringContaining("Answered site");
+
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: answeredSite,
+      dismissible: true,
+      id: notificationId,
+    });
     expect(posts()).toHaveLength(1);
   });
 
@@ -396,7 +457,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.change(field, { target: { value: "Spanish site" } });
     const pending = deferred<Reply>();
     server.posts["/api/admin/sites"] = [pending.promise];
-    const form = field.closest("form")!;
+    const form = field.closest("form");
+    assert.isNotNull(form);
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(posts("/api/admin/sites")).toHaveLength(1);
@@ -426,25 +488,28 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create Site" }),
     );
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(view.getByRole("dialog", { name: "Create a Site" })).toBeTruthy();
-    await waitFor(() => expect(reads().length).toBe(before + 1));
+    await waitFor(() => expect(reads()).toHaveLength(before + 1));
   });
 
   it("asks before deactivating: Cancel and Escape send nothing, confirm sends one POST and stays open while pending", async () => {
     const view = await loaded();
+
     const opener = view.getByRole("button", {
       name: "Deactivate Spanish site",
     });
 
     fireEvent.click(opener);
+
     let dialog = await view.findByRole("alertdialog", {
       name: "Deactivate Spanish site?",
     });
+
     expect(
       within(dialog).getByText(
         "While it's inactive, its pages aren't shown to visitors. You can reactivate it at any time, and its pages come back without republishing.",
@@ -486,7 +551,8 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(
       view.getByRole("alertdialog", { name: "Deactivate Spanish site?" }),
     ).toBeTruthy();
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(confirm, HTMLButtonElement);
+    expect(confirm.disabled).toBe(true);
     await act(async () => {
       pending.resolve({
         status: 200,
@@ -494,16 +560,21 @@ describe("Mission Control's Sites screen (T4)", () => {
       });
     });
     await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+
     const reactivate = await view.findByRole("button", {
       name: "Reactivate Spanish site",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(reactivate));
     expect(
       within(rowOf(view, "Spanish site")).getByText("Inactive"),
     ).toBeTruthy();
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      "Spanish site is now inactive.",
-    );
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "Spanish site is now inactive.",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("shows a refused deactivation inside the dialog and keeps it open", async () => {
@@ -511,9 +582,11 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.click(
       view.getByRole("button", { name: "Deactivate Spanish site" }),
     );
+
     const dialog = await view.findByRole("alertdialog", {
       name: "Deactivate Spanish site?",
     });
+
     server.posts["/api/admin/sites/status"] = [
       {
         status: 404,
@@ -525,11 +598,11 @@ describe("Mission Control's Sites screen (T4)", () => {
       },
     ];
     fireEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "This Site isn't in this organization any more. Reload to see the current list.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(view.getByRole("alertdialog")).toBeTruthy();
   });
 
@@ -558,20 +631,24 @@ describe("Mission Control's Sites screen (T4)", () => {
         body: { site: { ...OLD, status: "active" } },
       });
     });
-    expect(
-      await view.findByRole("button", { name: "Deactivate Old site" }),
-    ).toBeTruthy();
-    expect(h.toastSuccess).toHaveBeenCalledWith("Old site is now active.");
+    await expect(
+      view.findByRole("button", { name: "Deactivate Old site" }),
+    ).resolves.toBeTruthy();
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "Old site is now active.",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("saves the donor account name once for two clicks and two Enters, enabled only when it changes", async () => {
     const view = await loaded();
-    const field = view.getByRole("textbox", {
-      name: "Donor account name",
-    }) as HTMLInputElement;
-    const save = view.getByRole("button", {
-      name: "Save",
-    }) as HTMLButtonElement;
+
+    const field = nameField(view);
+
+    const save = siteButton(view, "Save");
+
     expect(field.value).toBe("GiveHope");
     expect(save.disabled).toBe(true);
     fireEvent.change(field, { target: { value: " GiveHope​" } });
@@ -598,25 +675,27 @@ describe("Mission Control's Sites screen (T4)", () => {
       });
     });
     await waitFor(() =>
-      expect(
-        (
-          view.getByRole("textbox", {
-            name: "Donor account name",
-          }) as HTMLInputElement
-        ).value,
-      ).toBe("Hope Givers (stored)"),
-    );
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      expect.stringContaining("Hope Givers (answered)"),
+      expect(nameField(view).value).toBe("Hope Givers (stored)"),
     );
 
-    const again = view.getByRole("textbox", {
-      name: "Donor account name",
-    }) as HTMLInputElement;
+    const answeredBrand: unknown = expect.stringContaining(
+      "Hope Givers (answered)",
+    );
+
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: answeredBrand,
+      dismissible: true,
+      id: notificationId,
+    });
+
+    const again = nameField(view);
+
     fireEvent.change(again, { target: { value: "Second name" } });
     const second = deferred<Reply>();
     server.posts["/api/admin/sites/brand"] = [second.promise];
-    const form = again.closest("form")!;
+    const form = again.closest("form");
+    assert.isNotNull(form);
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(posts("/api/admin/sites/brand")).toHaveLength(2);
@@ -632,9 +711,9 @@ describe("Mission Control's Sites screen (T4)", () => {
     const view = await loaded();
     const field = view.getByRole("textbox", { name: "Donor account name" });
     fireEvent.change(field, { target: { value: "" } });
-    const save = view.getByRole("button", {
-      name: "Save",
-    }) as HTMLButtonElement;
+
+    const save = siteButton(view, "Save");
+
     expect(save.disabled).toBe(false);
     server.posts["/api/admin/sites/brand"] = [
       {
@@ -647,11 +726,11 @@ describe("Mission Control's Sites screen (T4)", () => {
       },
     ];
     fireEvent.click(save);
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     expect(postBody(0, "/api/admin/sites/brand")).toEqual({ displayName: "" });
     expect(field.getAttribute("aria-invalid")).toBe("true");
   });
@@ -659,26 +738,25 @@ describe("Mission Control's Sites screen (T4)", () => {
   it("reads under the key [admin, site-settings] through ownApiFetch only", async () => {
     await loaded();
     expect(client.getQueryData(["admin", "site-settings"])).toEqual(settings());
-    expect(h.fetch.mock.calls[0]![0]).toBe("/api/admin/sites");
+    const firstCall = h.fetch.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("/api/admin/sites");
   });
 });
 
 const INVALID_NAME_TEXT =
   "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.";
+
 const INVALID_NAME_REPLY: Reply = {
   status: 400,
   body: { error: INVALID_NAME_TEXT, code: "INVALID_NAME" },
 };
+
 const UNAVAILABLE_TEXT =
   "Sites can't be loaded or changed right now. Try again.";
+
 const BRAND = "/api/admin/sites/brand";
 const STATUS = "/api/admin/sites/status";
-
-function nameField(view: ReturnType<typeof show>) {
-  return view.getByRole("textbox", {
-    name: "Donor account name",
-  }) as HTMLInputElement;
-}
 
 async function refreshWithBrand(displayName: string) {
   server.reads.push({
@@ -694,7 +772,9 @@ async function refreshWithBrand(displayName: string) {
     brand: { display_name: displayName },
   });
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
 }
 
@@ -764,16 +844,19 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       status: 200,
       body: settings({ brand: { display_name: "Hope Givers" } }),
     });
-    const form = field.closest("form")!;
+    const form = field.closest("form");
+    assert.isNotNull(form);
     fireEvent.submit(form);
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
-    await waitFor(() => expect(reads()).toHaveLength(2));
     await waitFor(() =>
-      expect(
-        (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-          .disabled,
-      ).toBe(true),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Donor account name saved as Hope Givers.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(siteButton(view, "Save").disabled).toBe(true));
     expect(nameField(view)).toBe(field);
     expect(field.value).toBe("Hope Givers");
     expect(form.contains(document.activeElement)).toBe(true);
@@ -791,7 +874,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     expect(posts(BRAND)).toHaveLength(1);
     await refreshWithBrand("Renamed elsewhere");
     fireEvent.change(nameField(view), { target: { value: "Third name" } });
-    fireEvent.submit(nameField(view).closest("form")!);
+    const form = nameField(view).closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
     fireEvent.click(view.getByRole("button", { name: "Save" }));
     expect(posts(BRAND)).toHaveLength(1);
     await act(async () => {
@@ -812,7 +897,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     await act(async () => {
       first.resolve(INVALID_NAME_REPLY);
     });
-    expect(await view.findByText(INVALID_NAME_TEXT)).toBeTruthy();
+    await expect(view.findByText(INVALID_NAME_TEXT)).resolves.toBeTruthy();
     expect(nameField(view).getAttribute("aria-invalid")).toBe("true");
   });
 
@@ -823,10 +908,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     await refreshWithBrand("Renamed elsewhere");
     expect(nameField(view)).toBe(field);
     expect(nameField(view).value).toBe("My draft");
-    expect(
-      (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
+    expect(siteButton(view, "Save").disabled).toBe(false);
   });
 
   it("F2: disables every Reactivate while one reactivation runs, and a click on another sends nothing", async () => {
@@ -835,6 +917,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       id: "00000000-0000-4000-8000-00000000c0c4",
       name: "Older site",
     };
+
     server.lastRead = {
       status: 200,
       body: settings({ sites: [DEFAULT_SITE, OLD, OLDER, SPANISH] }),
@@ -843,9 +926,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     const pending = deferred<Reply>();
     server.posts[STATUS] = [pending.promise];
     fireEvent.click(view.getByRole("button", { name: "Reactivate Old site" }));
-    const other = view.getByRole("button", {
-      name: "Reactivate Older site",
-    }) as HTMLButtonElement;
+
+    const other = siteButton(view, "Reactivate Older site");
+
     expect(other.disabled).toBe(true);
     fireEvent.click(other);
     expect(posts(STATUS)).toHaveLength(1);
@@ -856,21 +939,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       });
     });
     await waitFor(() =>
-      expect(
-        (
-          view.getByRole("button", {
-            name: "Reactivate Older site",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(false),
+      expect(siteButton(view, "Reactivate Older site").disabled).toBe(false),
     );
-    expect(
-      (
-        view.getByRole("button", {
-          name: "Reactivate Old site",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+    expect(siteButton(view, "Reactivate Old site").disabled).toBe(false);
   });
 
   it("F4: moves focus to the donor account name, described by its error, when the name is refused", async () => {
@@ -891,9 +962,10 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Create Site" }));
     const dialog = await view.findByRole("dialog", { name: "Create a Site" });
-    const field = within(dialog).getByLabelText(
-      "Site name",
-    ) as HTMLInputElement;
+
+    const field = within(dialog).getByLabelText("Site name");
+    assert.instanceOf(field, HTMLInputElement);
+
     fireEvent.change(field, { target: { value: "a\u0001b" } });
     server.posts["/api/admin/sites"] = [INVALID_NAME_REPLY];
     const submit = within(dialog).getByRole("button", { name: "Create Site" });
@@ -929,9 +1001,9 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     async (_what, body) => {
       server.reads.push({ status: 200, body });
       const view = show();
-      expect(
-        await view.findByText("Sites can't be loaded right now."),
-      ).toBeTruthy();
+      await expect(
+        view.findByText("Sites can't be loaded right now."),
+      ).resolves.toBeTruthy();
       expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
       expect(view.queryByRole("table")).toBeNull();
     },
@@ -954,9 +1026,13 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Create Site" }),
       );
-      expect(await within(dialog).findByText(UNAVAILABLE_TEXT)).toBeTruthy();
+      await expect(
+        within(dialog).findByText(UNAVAILABLE_TEXT),
+      ).resolves.toBeTruthy();
       expect(view.getByRole("dialog", { name: "Create a Site" })).toBeTruthy();
-      expect(h.toastSuccess).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
     },
   );
 
@@ -965,8 +1041,10 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     fireEvent.change(nameField(view), { target: { value: "Hope Givers" } });
     server.posts[BRAND] = [{ status: 200, body: { brand: {} } }];
     fireEvent.click(view.getByRole("button", { name: "Save" }));
-    expect(await view.findByText(UNAVAILABLE_TEXT)).toBeTruthy();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
+    await expect(view.findByText(UNAVAILABLE_TEXT)).resolves.toBeTruthy();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
   it("F5: keeps Deactivate open with the unavailable alert for an answer that is not a Site", async () => {
@@ -974,24 +1052,32 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
     fireEvent.click(
       view.getByRole("button", { name: "Deactivate Spanish site" }),
     );
+
     const dialog = await view.findByRole("alertdialog", {
       name: "Deactivate Spanish site?",
     });
+
     server.posts[STATUS] = [
       { status: 200, body: { site: { id: SPANISH.id } } },
     ];
     fireEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
-    expect(await within(dialog).findByText(UNAVAILABLE_TEXT)).toBeTruthy();
+    await expect(
+      within(dialog).findByText(UNAVAILABLE_TEXT),
+    ).resolves.toBeTruthy();
     expect(view.getByRole("alertdialog")).toBeTruthy();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
   it("F5: shows the unavailable alert, not a success, for a reactivation answer that is not a Site", async () => {
     const view = await loaded();
     server.posts[STATUS] = [{ status: 200, body: { site: { id: OLD.id } } }];
     fireEvent.click(view.getByRole("button", { name: "Reactivate Old site" }));
-    expect(await view.findByText(UNAVAILABLE_TEXT)).toBeTruthy();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
+    await expect(view.findByText(UNAVAILABLE_TEXT)).resolves.toBeTruthy();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 });
 
@@ -1004,22 +1090,25 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
     ];
     server.reads.push({ status: 500, body: { code: "SITES_UNAVAILABLE" } });
     fireEvent.click(view.getByRole("button", { name: "Save" }));
-    expect(
-      await view.findByText(
+    await expect(
+      view.findByText(
         "Couldn’t refresh Sites. Showing the last loaded settings.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     await waitFor(() =>
-      expect(h.toastSuccess).toHaveBeenCalledWith(
-        "Donor account name saved as Hope Givers (saved).",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "Donor account name saved as Hope Givers (saved).",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     await waitFor(() =>
       expect(nameField(view).value).toBe("Hope Givers (saved)"),
     );
-    const save = view.getByRole("button", {
-      name: "Save",
-    }) as HTMLButtonElement;
+
+    const save = siteButton(view, "Save");
+
     await waitFor(() => expect(save.disabled).toBe(true));
 
     server.reads.push({
@@ -1033,10 +1122,7 @@ describe("Mission Control's Sites screen, the last round of pull request 2827", 
         "Couldn’t refresh Sites. Showing the last loaded settings.",
       ),
     ).toBeNull();
-    expect(
-      (view.getByRole("button", { name: "Save" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(siteButton(view, "Save").disabled).toBe(true);
   });
 
   it("L1: keeps an edit typed after the committed save through the failed refresh and the next read", async () => {
@@ -1079,21 +1165,31 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     fireEvent.click(
       within(defaultRow).getByRole("button", { name: "Edit GiveHope" }),
     );
+
     const dialog = await view.findByRole("dialog", {
       name: "Edit Site identity",
     });
+
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
-    }) as HTMLInputElement;
+    });
+
+    assert.instanceOf(nameInput, HTMLInputElement);
+
     expect(nameInput.value).toBe("GiveHope");
+
     const creditSwitch = within(dialog).getByRole("switch", {
       name: "Show Asymmetric.al credit in footer",
     });
+
     expect(creditSwitch.getAttribute("aria-checked")).toBe("false");
 
     const saveBtn = within(dialog).getByRole("button", {
       name: "Save changes",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(saveBtn, HTMLButtonElement);
+
     expect(saveBtn.disabled).toBe(true);
 
     fireEvent.change(nameInput, { target: { value: "  GiveHope Global  " } });
@@ -1135,9 +1231,12 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
       name: "GiveHope Global",
       footerCredit: true,
     });
-    expect(h.toastSuccess).toHaveBeenCalledWith(
-      "GiveHope Global identity saved.",
-    );
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "GiveHope Global identity saved.",
+      dismissible: true,
+      id: notificationId,
+    });
     const updatedRow = rowOf(view, "GiveHope Global");
     expect(within(updatedRow).getByText("On")).toBeTruthy();
   });
@@ -1150,9 +1249,11 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
         name: "Edit GiveHope",
       }),
     );
+
     const renameDialog = await view.findByRole("dialog", {
       name: "Edit Site identity",
     });
+
     fireEvent.change(
       within(renameDialog).getByRole("textbox", { name: "Site name" }),
       { target: { value: "GiveHope Renamed" } },
@@ -1197,9 +1298,11 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
         name: "Edit GiveHope Renamed",
       }),
     );
+
     const creditDialog = await view.findByRole("dialog", {
       name: "Edit Site identity",
     });
+
     fireEvent.click(
       within(creditDialog).getByRole("switch", {
         name: "Show Asymmetric.al credit in footer",
@@ -1248,15 +1351,21 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
         name: "Edit GiveHope",
       }),
     );
+
     const dialog = await view.findByRole("dialog", {
       name: "Edit Site identity",
     });
+
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
-    }) as HTMLInputElement;
+    });
+
+    assert.instanceOf(nameInput, HTMLInputElement);
+
     const creditSwitch = within(dialog).getByRole("switch", {
       name: "Show Asymmetric.al credit in footer",
     });
+
     fireEvent.change(nameInput, { target: { value: "GiveHope In Flight" } });
 
     const saveDeferred = deferred<Reply>();
@@ -1285,9 +1394,12 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     });
 
     await waitFor(() =>
-      expect(h.toastSuccess).toHaveBeenCalledWith(
-        "GiveHope In Flight identity saved.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: "GiveHope In Flight identity saved.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     expect(nameInput.disabled).toBe(true);
     expect(creditSwitch.getAttribute("aria-disabled")).toBe("true");
@@ -1313,16 +1425,23 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
   it("shows an inline INVALID_NAME error, keeps the Edit Site identity dialog open, and focuses the enabled Site name input", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Edit Spanish site" }));
+
     const dialog = await view.findByRole("dialog", {
       name: "Edit Site identity",
     });
+
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
-    }) as HTMLInputElement;
+    });
+
+    assert.instanceOf(nameInput, HTMLInputElement);
+
     fireEvent.change(nameInput, { target: { value: "North\u202ESite" } });
+
     const saveButton = within(dialog).getByRole("button", {
       name: "Save changes",
     });
+
     saveButton.focus();
     expect(document.activeElement).toBe(saveButton);
     const pendingReply = deferred<Reply>();
@@ -1339,11 +1458,11 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
         },
       });
     });
-    expect(
-      await within(dialog).findByText(
+    await expect(
+      within(dialog).findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
-    ).toBeTruthy();
+    ).resolves.toBeTruthy();
     await waitFor(() => {
       expect(nameInput.disabled).toBe(false);
       expect(document.activeElement).toBe(nameInput);

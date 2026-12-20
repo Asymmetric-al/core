@@ -4,14 +4,17 @@ import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import {
   evaluateEveStrictAutoMerge,
   executeEveStrictAutoMerge,
-  type EveStrictAutoMergeEvidence,
-  type EveStrictAutoMergeInput,
+} from "@asym/api/eve/strict-auto-merge";
+import type {
+  EveStrictAutoMergeEvidence,
+  EveStrictAutoMergeInput,
 } from "@asym/api/eve/strict-auto-merge";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 
 const HEAD_SHA = "a".repeat(40);
+
 const identity = createGithubBotEveAuditIdentity({
   actorProfileId: "11111111-1111-4111-8111-111111111111",
   actorRole: "super_admin",
@@ -20,6 +23,20 @@ const identity = createGithubBotEveAuditIdentity({
   initiatorType: "github_sender",
   tenantId: "22222222-2222-4222-8222-222222222222",
 });
+
+function protection() {
+  return {
+    bypassAllowanceCount: 0,
+    dismissStaleReviews: true,
+    enforceAdmins: true,
+    requireCodeOwnerReviews: false,
+    requireLastPushApproval: false,
+    requiredApprovingReviewCount: 1,
+    requiredChecks: [{ appId: 15_368, context: "ci-gate" }],
+    requiredConversationResolution: true,
+    strictStatusChecks: true,
+  };
+}
 
 function evidence(
   overrides: Partial<EveStrictAutoMergeEvidence> = {},
@@ -56,17 +73,7 @@ function evidence(
     ],
     open: true,
     protectedAreas: [],
-    protection: {
-      bypassAllowanceCount: 0,
-      dismissStaleReviews: true,
-      enforceAdmins: true,
-      requireCodeOwnerReviews: false,
-      requireLastPushApproval: false,
-      requiredApprovingReviewCount: 1,
-      requiredChecks: [{ appId: 15_368, context: "ci-gate" }],
-      requiredConversationResolution: true,
-      strictStatusChecks: true,
-    },
+    protection: protection(),
     pullRequestNumber: 900,
     pullRequestUrl: "https://github.com/Asymmetric-al/core/pull/900",
     ...overrides,
@@ -131,7 +138,7 @@ describe("Eve strict auto-merge policy", () => {
             },
           ],
           protection: {
-            ...evidence().protection!,
+            ...protection(),
             dismissStaleReviews: false,
           },
         }),
@@ -174,7 +181,7 @@ describe("Eve strict auto-merge policy", () => {
           },
         ],
         protection: {
-          ...evidence().protection!,
+          ...protection(),
           bypassAllowanceCount: 1,
           enforceAdmins: false,
           requireCodeOwnerReviews: true,
@@ -182,6 +189,7 @@ describe("Eve strict auto-merge policy", () => {
         },
       }),
     );
+
     expect(decision.outcome).toBe("escalate");
     expect(decision.reasons).toEqual(
       expect.arrayContaining([
@@ -200,13 +208,20 @@ describe("Eve strict auto-merge policy", () => {
 
   it("executes the merge only after governance, policy, and strict evidence pass", async () => {
     const audit: EveAuditEventRecord[] = [];
+
     const merge = vi.fn(async () => ({
       merged: true,
       resourceId: "c".repeat(40),
     }));
+
     const escalate = vi.fn(async () => undefined);
+
     const result = await executeEveStrictAutoMerge(mergeInput(), {
-      auditStore: { append: async (record) => void audit.push(record) },
+      auditStore: {
+        append: async (record) => {
+          audit.push(record);
+        },
+      },
       consultPolicy: vi.fn(async () => ({
         actionId: "engineering.github_merge.execute" as const,
         decision: "allow" as const,
@@ -236,13 +251,19 @@ describe("Eve strict auto-merge policy", () => {
     const merge = vi.fn();
     const escalate = vi.fn(async () => undefined);
     const audit: EveAuditEventRecord[] = [];
+
     const protectedEvidence = evidence({
       protectedAreas: [
         { path: "packages/auth/session.ts", rules: ["identity_data_runtime"] },
       ],
     });
+
     const result = await executeEveStrictAutoMerge(mergeInput(), {
-      auditStore: { append: async (record) => void audit.push(record) },
+      auditStore: {
+        append: async (record) => {
+          audit.push(record);
+        },
+      },
       consultPolicy: vi.fn(async () => ({
         actionId: "engineering.github_merge.execute" as const,
         decision: "allow" as const,
@@ -270,4 +291,14 @@ describe("Eve strict auto-merge policy", () => {
     expect(merge).not.toHaveBeenCalled();
     expect(audit.at(-1)?.result).toBe("blocked");
   });
+
+  it.each([undefined, 0, Number.NaN])(
+    "blocks auto-merge with unverified_issue_provenance when issueNumber is %s",
+    (issueNumber) => {
+      const verdict = evaluateEveStrictAutoMerge(evidence({ issueNumber }));
+
+      expect(verdict.outcome).not.toBe("merge");
+      expect(verdict.reasons).toContain("unverified_issue_provenance");
+    },
+  );
 });

@@ -1,3 +1,4 @@
+import { isText } from "../../shared/json-coerce";
 import { resolveSharedFundDisplayName } from "../contribution-shared/row-contract";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -8,16 +9,16 @@ const UUID_PATTERN =
 export async function loadWorkerPublicNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
-  ids: ReadonlyArray<string | null | undefined>,
+  ids: readonly (string | null | undefined)[],
 ): Promise<ReadonlyMap<string, string | null>> {
   const queryable = [
     ...new Set(
-      ids.filter(
-        (id): id is string => typeof id === "string" && UUID_PATTERN.test(id),
-      ),
+      ids.filter((id): id is string => isText(id) && UUID_PATTERN.test(id)),
     ),
   ];
+
   const names = new Map<string, string | null>();
+
   if (queryable.length === 0) {
     return names;
   }
@@ -32,16 +33,15 @@ export async function loadWorkerPublicNames(
     throw new Error(error.message || "Failed to load worker public names.");
   }
 
-  for (const row of (data ?? []) as unknown as Array<Record<string, unknown>>) {
-    if (typeof row.id === "string") {
+  for (const row of data ?? []) {
+    if (isText(row.id)) {
       names.set(
         row.id,
-        typeof row.worker_public_name === "string"
-          ? row.worker_public_name
-          : null,
+        isText(row.worker_public_name) ? row.worker_public_name : null,
       );
     }
   }
+
   return names;
 }
 
@@ -56,32 +56,37 @@ export interface ReceiptFundRow {
   missionaryId: string | null;
 }
 
-async function rowsOf(
+async function rowsOf<Row>(
   query: PromiseLike<{
-    data: unknown;
+    data: Row[] | null;
     error: { message?: string } | null;
   }>,
   fallback: string,
-): Promise<Array<Record<string, unknown>>> {
+): Promise<Row[]> {
   const { data, error } = await query;
+
   if (error) {
     throw new Error(error.message || fallback);
   }
-  return Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+
+  return Array.isArray(data) ? data : [];
+}
+
+function allowsPublication(party: { do_not_publish?: boolean | null }) {
+  return party.do_not_publish === false;
 }
 
 export async function loadWorkerReceiptNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
-  ids: ReadonlyArray<string | null | undefined>,
+  ids: readonly (string | null | undefined)[],
 ): Promise<(workerId: string) => string> {
   const queryable = [
     ...new Set(
-      ids.filter(
-        (id): id is string => typeof id === "string" && UUID_PATTERN.test(id),
-      ),
+      ids.filter((id): id is string => isText(id) && UUID_PATTERN.test(id)),
     ),
   ];
+
   const workers =
     queryable.length > 0
       ? await rowsOf(
@@ -93,13 +98,13 @@ export async function loadWorkerReceiptNames(
           "Failed to load worker public names.",
         )
       : [];
+
   const partyIds = [
     ...new Set(
-      workers.flatMap((row) =>
-        typeof row.party_id === "string" ? [row.party_id] : [],
-      ),
+      workers.flatMap((row) => (isText(row.party_id) ? [row.party_id] : [])),
     ),
   ];
+
   const parties =
     partyIds.length > 0
       ? await rowsOf(
@@ -111,36 +116,37 @@ export async function loadWorkerReceiptNames(
           "Failed to load whether the workers a receipt names may be published.",
         )
       : [];
+
   const publishable = new Set(
     parties.flatMap((row) =>
-      typeof row.id === "string" && row.do_not_publish === false
-        ? [row.id]
-        : [],
+      isText(row.id) && allowsPublication(row) ? [row.id] : [],
     ),
   );
 
   const names = new Map<string, string>();
+
   for (const row of workers) {
-    const name =
-      typeof row.worker_public_name === "string"
-        ? row.worker_public_name.trim()
-        : "";
+    const name = isText(row.worker_public_name)
+      ? row.worker_public_name.trim()
+      : "";
+
     if (
-      typeof row.id === "string" &&
-      typeof row.party_id === "string" &&
+      isText(row.id) &&
+      isText(row.party_id) &&
       publishable.has(row.party_id) &&
       name
     ) {
       names.set(row.id, name);
     }
   }
+
   return (workerId) => names.get(workerId) ?? HIDDEN_WORKER_FUND_NAME;
 }
 
 export async function loadFundPublicNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
-  funds: ReadonlyArray<ReceiptFundRow>,
+  funds: readonly ReceiptFundRow[],
   workerNames: ReadonlyMap<string, string | null>,
 ): Promise<ReadonlyMap<string, string>> {
   const ownerIds = [
@@ -152,6 +158,7 @@ export async function loadFundPublicNames(
       ),
     ),
   ];
+
   const owners =
     ownerIds.length > 0
       ? await rowsOf(
@@ -163,14 +170,17 @@ export async function loadFundPublicNames(
           "Failed to load the workers whose funds a receipt names.",
         )
       : [];
+
   const partyOf = new Map(
     owners.flatMap((row) =>
-      typeof row.id === "string" && typeof row.party_id === "string"
+      isText(row.id) && isText(row.party_id)
         ? [[row.id, row.party_id] as const]
         : [],
     ),
   );
+
   const partyIds = [...new Set(partyOf.values())];
+
   const parties =
     partyIds.length > 0
       ? await rowsOf(
@@ -182,37 +192,43 @@ export async function loadFundPublicNames(
           "Failed to load the safety levels of the workers whose funds a receipt names.",
         )
       : [];
+
   const partyById = new Map(
-    parties.flatMap((row) =>
-      typeof row.id === "string" ? [[row.id, row] as const] : [],
-    ),
+    parties.flatMap((row) => (isText(row.id) ? [[row.id, row] as const] : [])),
   );
 
   const names = new Map<string, string>();
+
   for (const fund of funds) {
     const shown = resolveSharedFundDisplayName({
       name: fund.name,
       system_purpose: fund.systemPurpose,
     });
+
     if (!fund.missionaryId) {
       names.set(fund.id, shown);
       continue;
     }
+
     const partyId = partyOf.get(fund.missionaryId);
     const party = partyId ? partyById.get(partyId) : undefined;
+
     if (
       party &&
-      typeof party.security_level === "string" &&
+      isText(party.security_level) &&
       !HIDDEN_WORKER_LEVELS.has(party.security_level)
     ) {
       names.set(fund.id, shown);
       continue;
     }
+
     const published =
-      party && party.do_not_publish === false
+      party && allowsPublication(party)
         ? workerNames.get(fund.missionaryId)?.trim()
         : undefined;
+
     names.set(fund.id, published || HIDDEN_WORKER_FUND_NAME);
   }
+
   return names;
 }

@@ -71,6 +71,7 @@ describe("applyMergeVariables", () => {
       "Hi {{donor.first_name}} — see {{conversation.subject}}",
       buildMergeVariableContext(buildConversation(), SAMPLE_AGENT),
     );
+
     expect(out).toBe("Hi {{donor.first_name}} — see Receipt question");
   });
 
@@ -82,7 +83,19 @@ describe("applyMergeVariables", () => {
         { ...SAMPLE_AGENT, title: null },
       ),
     );
+
     expect(out).toBe("Hello , agent !");
+  });
+
+  it("keeps a token that does not name one field of a present group", () => {
+    const out = applyMergeVariables(
+      "{{donor}} {{donor.name.first}} {{donor.toString}} {{team.name}} {{agent.name}} {{ donor.email }}",
+      buildMergeVariableContext(buildConversation(), null),
+    );
+
+    expect(out).toBe(
+      "{{donor}} {{donor.name.first}} {{donor.toString}} {{team.name}} {{agent.name}} anita@example.com",
+    );
   });
 
   it("is HTML-safe (does not double-escape ampersands or angle brackets)", () => {
@@ -93,6 +106,7 @@ describe("applyMergeVariables", () => {
         SAMPLE_AGENT,
       ),
     );
+
     // Subbed value is inserted verbatim — escaping is the caller's job.
     expect(out).toBe("<p>Hi Smith & Co <Donor></p>");
   });

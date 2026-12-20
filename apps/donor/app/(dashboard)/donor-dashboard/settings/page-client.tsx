@@ -41,7 +41,11 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { TabsContent } from "@asym/ui/components/shadcn/tabs";
-import { useLoadRetry, useRetainedDraft } from "@asym/ui/hooks";
+import {
+  createDraftResource,
+  useLoadRetry,
+  useRetainedDraft,
+} from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { Loader2, Lock, Mail, UserRound } from "lucide-react";
 import React, {
@@ -51,13 +55,14 @@ import React, {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
 type TabId = "profile" | "email" | "security";
 
-const TABS: Array<{ id: TabId; label: string; icon: React.ElementType }> = [
+const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "profile", label: "Profile", icon: UserRound },
   { id: "email", label: "Email & privacy", icon: Mail },
   { id: "security", label: "Security", icon: Lock },
@@ -71,16 +76,37 @@ type ProfileFormFields = {
   phone: string;
 };
 
+const profileDraft =
+  createDraftResource<Omit<ProfileFormFields, "email">>("donor-profile");
+
 type TextField = keyof ProfileFormFields;
 
 type NameError = { field: "firstName" | "lastName"; message: string };
 
-function responseStatus(error: unknown): number | null {
-  return error instanceof Error &&
+function hasNumericStatus(error: unknown): error is Error & { status: number } {
+  return (
+    error instanceof Error &&
     "status" in error &&
     typeof error.status === "number"
-    ? error.status
-    : null;
+  );
+}
+
+function hasStringError(value: unknown): value is { error: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "error" in value &&
+    typeof value.error === "string"
+  );
+}
+
+function hasStringUrl(value: unknown): value is { url: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "url" in value &&
+    typeof value.url === "string"
+  );
 }
 
 function TabLoading({ label }: { label: string }) {
@@ -136,59 +162,83 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const [activeSaves, setActiveSaves] = useState(0);
   const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
   const { refetch } = snapshot;
+
   const recoveredAfterRefreshFailure =
     refreshFailedAfterSave &&
     activeSaves === 0 &&
     Boolean(snapshot.data) &&
     !snapshot.error &&
     !snapshot.isFetching;
+
   if (recoveredAfterRefreshFailure) {
     setRefreshFailedAfterSave(false);
   }
+
   const effectiveRefreshFailedAfterSave =
     refreshFailedAfterSave && !recoveredAfterRefreshFailure;
-  const snapshotErrorStatus = responseStatus(snapshot.error);
+
+  const snapshotErrorStatus = hasNumericStatus(snapshot.error)
+    ? snapshot.error.status
+    : null;
+
   const isAuthOrScopeRefusal =
     snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
+
   const keepFormOnRefreshError =
     Boolean(snapshot.data) &&
     !isAuthOrScopeRefusal &&
     (activeSaves > 0 || effectiveRefreshFailedAfterSave);
+
   const handleRetry = useCallback(() => {
     setRefreshFailedAfterSave(false);
+
     return refetch();
   }, [refetch]);
+
   const retry = useLoadRetry({
     error:
-      !snapshot.data || (Boolean(snapshot.error) && !keepFormOnRefreshError),
+      !snapshot.data?.profile ||
+      !snapshot.data.donor ||
+      (Boolean(snapshot.error) && !keepFormOnRefreshError),
     loading: settingsLoading(snapshot),
     onRetry: handleRetry,
     landing: tabPanel,
   });
+
   const beginSaveRefreshGuard = useCallback(() => {
     setActiveSaves((count) => count + 1);
   }, []);
+
   const endSaveRefreshGuard = useCallback((refreshFailed?: boolean) => {
     setActiveSaves((count) => Math.max(0, count - 1));
-    if (refreshFailed !== undefined) setRefreshFailedAfterSave(refreshFailed);
+
+    if (refreshFailed !== undefined) {
+      setRefreshFailedAfterSave(refreshFailed);
+    }
   }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      retry,
+      keepFormOnRefreshError,
+      beginSaveRefreshGuard,
+      endSaveRefreshGuard,
+    }),
+    [retry, keepFormOnRefreshError, beginSaveRefreshGuard, endSaveRefreshGuard],
+  );
+
   return (
-    <SettingsRetryContext
-      value={{
-        retry,
-        keepFormOnRefreshError,
-        beginSaveRefreshGuard,
-        endSaveRefreshGuard,
-      }}
-    >
-      {children}
-    </SettingsRetryContext>
+    <SettingsRetryContext value={contextValue}>{children}</SettingsRetryContext>
   );
 }
 
 function useSettingsRetry(): SettingsRetryState {
   const state = useContext(SettingsRetryContext);
-  if (!state) throw new Error("Settings tabs need a SettingsRetryProvider.");
+
+  if (!state) {
+    throw new Error("Settings tabs need a SettingsRetryProvider.");
+  }
+
   return state;
 }
 
@@ -226,29 +276,32 @@ export async function uploadDonorAvatar(file: File): Promise<string> {
   formData.append("file", file, file.name || "photo.webp");
   formData.append("bucket", "profiles");
   formData.append("path", "avatars");
+
   const response = await ownApiFetch("/api/upload/image", {
     method: "POST",
     body: formData,
   });
+
   const body: unknown = await response.json().catch(() => null);
-  const record =
-    typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>)
-      : null;
+
   if (!response.ok) {
     const message =
-      typeof record?.error === "string" && record.error.trim().length > 0
-        ? record.error
+      hasStringError(body) && body.error.trim().length > 0
+        ? body.error
         : "Upload failed.";
+
     throw new Error(message);
   }
+
   const canonical =
-    typeof record?.url === "string" && !record.url.includes("?")
-      ? custodyImagePath(record.url)
+    hasStringUrl(body) && !body.url.includes("?")
+      ? custodyImagePath(body.url)
       : null;
+
   if (!canonical) {
     throw new Error("Upload failed.");
   }
+
   return canonical;
 }
 
@@ -265,6 +318,7 @@ function PhotoCard({
 }) {
   const uploadRef = useRef<HTMLButtonElement>(null);
   const avatarSrc = custodyImageSource(avatarUrl) ?? (avatarUrl || undefined);
+
   return (
     <SettingsCard
       title="Photo"
@@ -339,26 +393,44 @@ function DetailsCard({
   const saveDisabled = pending || !canWrite;
   // Each failed save sets a new error, so focus returns to the field at fault.
   useEffect(() => {
-    if (!nameError) return;
+    if (!nameError) {
+      return;
+    }
+
     (nameError.field === "firstName"
       ? firstNameRef
       : lastNameRef
     ).current?.focus();
   }, [nameError]);
+
   const firstNameError =
     nameError?.field === "firstName" ? nameError.message : null;
+
   const lastNameError =
     nameError?.field === "lastName" ? nameError.message : null;
+
   // A disabled submit button would drop focus to the page, so focus waits on
   // the form while the save runs and then returns to the button.
   useLayoutEffect(() => {
     if (saveDisabled) {
-      if (document.activeElement === saveRef.current)
+      if (document.activeElement === saveRef.current) {
         formRef.current?.focus({ preventScroll: true });
+      }
     } else if (document.activeElement === formRef.current) {
       saveRef.current?.focus();
     }
   }, [saveDisabled]);
+
+  let saveStatusMessage = "";
+
+  if (saveStatus === "saved_refresh_failed") {
+    saveStatusMessage = SAVED_REFRESH_FAILED_MESSAGE;
+  } else if (saveStatus === "saved") {
+    saveStatusMessage = "Saved.";
+  }
+
+  const liveAnnouncement = pending ? "Saving…" : saveStatusMessage;
+
   return (
     <form
       ref={formRef}
@@ -377,13 +449,7 @@ function DetailsCard({
         footer={
           <div className="flex w-full flex-col-reverse items-center justify-between gap-3 sm:flex-row">
             <p role="status" aria-atomic="true" className="sr-only">
-              {pending
-                ? "Saving…"
-                : saveStatus === "saved_refresh_failed"
-                  ? SAVED_REFRESH_FAILED_MESSAGE
-                  : saveStatus === "saved"
-                    ? "Saved."
-                    : ""}
+              {liveAnnouncement}
             </p>
             <p
               role={errorMessage ? "alert" : undefined}
@@ -392,12 +458,7 @@ function DetailsCard({
                 errorMessage ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {errorMessage ??
-                (saveStatus === "saved_refresh_failed"
-                  ? SAVED_REFRESH_FAILED_MESSAGE
-                  : saveStatus === "saved"
-                    ? "Saved."
-                    : "")}
+              {errorMessage ?? saveStatusMessage}
             </p>
             <Button ref={saveRef} type="submit" disabled={pending || !canWrite}>
               {pending ? (
@@ -409,7 +470,7 @@ function DetailsCard({
         }
       >
         <FieldGroup>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 pointer-coarse:max-sm:gap-y-2 md:grid-cols-2">
             <Field data-invalid={firstNameError ? true : undefined}>
               <FieldLabel htmlFor="settings-first-name">First name</FieldLabel>
               <Input
@@ -484,6 +545,7 @@ function DetailsCard({
 function ProfileTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
+
   const {
     retry,
     keepFormOnRefreshError,
@@ -491,12 +553,17 @@ function ProfileTab() {
     endSaveRefreshGuard,
   } = useSettingsRetry();
 
-  const retained =
-    useRetainedDraft<Omit<ProfileFormFields, "email">>("donor-profile");
+  const retained = useRetainedDraft(profileDraft);
+
   const { revokeRead } = retained;
   useEffect(() => {
-    const status = responseStatus(snapshot.error);
-    if (status === 401 || status === 403) revokeRead();
+    const status = hasNumericStatus(snapshot.error)
+      ? snapshot.error.status
+      : null;
+
+    if (status === 401 || status === 403) {
+      revokeRead();
+    }
   }, [snapshot.error, revokeRead]);
   const baseline = buildProfileFormState({ ...snapshot.data?.profile });
   const form = { ...baseline, ...retained.value };
@@ -505,13 +572,17 @@ function ProfileTab() {
   const [nameError, setNameError] = useState<NameError | null>(null);
 
   const setField = (key: TextField, value: string) => {
-    if (key === "email" || !retained.canWrite) return;
+    if (key === "email" || !retained.canWrite) {
+      return;
+    }
+
     const current = retained.read() ?? {
       firstName: form.firstName,
       lastName: form.lastName,
       phone: form.phone,
       avatarUrl: form.avatarUrl,
     };
+
     const next = { ...current, [key]: value };
     retained.update(next, {
       dirty:
@@ -522,52 +593,94 @@ function ProfileTab() {
     });
     setSaveStatus("idle");
     setErrorMessage(null);
-    if (nameError?.field === key) setNameError(null);
+
+    if (nameError?.field === key) {
+      setNameError(null);
+    }
   };
+
   const handleSave = async () => {
-    if (!retained.canWrite || retained.isSaving || update.isPending) return;
-    setErrorMessage(null);
-    const savePatch = buildDonorProfileSettingsPatch(form, baseline);
-    if (!savePatch.ok) {
-      if (!form.firstName.trim()) {
-        setNameError({ field: "firstName", message: savePatch.errorMessage });
-      } else setErrorMessage(savePatch.errorMessage);
+    if (!retained.canWrite || retained.isSaving || update.isPending) {
       return;
     }
+
+    setErrorMessage(null);
+    const savePatch = buildDonorProfileSettingsPatch(form, baseline);
+
+    if (!savePatch.ok) {
+      if (form.firstName.trim()) {
+        setErrorMessage(savePatch.errorMessage);
+      } else {
+        setNameError({ field: "firstName", message: savePatch.errorMessage });
+      }
+
+      return;
+    }
+
     setNameError(null);
-    if (!retained.read())
+
+    if (!retained.read()) {
       retained.update({
         firstName: form.firstName,
         lastName: form.lastName,
         phone: form.phone,
         avatarUrl: form.avatarUrl,
       });
+    }
+
     const save = retained.beginSave();
-    if (!save) return;
+
+    if (!save) {
+      return;
+    }
+
     beginSaveRefreshGuard();
+
     try {
-      const result = await update.mutateAsync(savePatch.patch);
+      const { firstName, lastName, phone, avatarUrl } = savePatch.patch;
+
+      const result = await update.mutateAsync({
+        firstName,
+        lastName,
+        phone,
+        avatarUrl,
+      });
+
       const refreshFailed = Boolean(result?.refreshError);
       endSaveRefreshGuard(refreshFailed);
       const current = save.isCurrent();
       const matched = retained.finishSave(save, true);
+
       if (current) {
-        setSaveStatus(
-          matched ? (refreshFailed ? "saved_refresh_failed" : "saved") : "idle",
-        );
+        if (matched) {
+          setSaveStatus(refreshFailed ? "saved_refresh_failed" : "saved");
+        } else {
+          setSaveStatus("idle");
+        }
       }
     } catch (error) {
       endSaveRefreshGuard();
       retained.finishSave(save, false);
-      if (!save.isCurrent()) return;
-      const status = responseStatus(error);
-      if (status === 401) retained.revokeRead();
-      if (status === 403) retained.revokeWrite();
+
+      if (!save.isCurrent()) {
+        return;
+      }
+
+      const status = hasNumericStatus(error) ? error.status : null;
+
+      if (status === 401) {
+        retained.revokeRead();
+      }
+
+      if (status === 403) {
+        retained.revokeWrite();
+      }
+
       setErrorMessage("Couldn’t save your changes. Try again.");
     }
   };
 
-  if (!retained.canRead)
+  if (!retained.canRead) {
     return (
       <Card>
         <CardContent>
@@ -575,16 +688,21 @@ function ProfileTab() {
         </CardContent>
       </Card>
     );
+  }
+
   // With nothing cached, a retry loads afresh; the error view stays so Try
   // again keeps focus. The form never starts from settings that did not load.
-  if (settingsLoading(snapshot) && !retry.retrying)
+  if (settingsLoading(snapshot) && !retry.retrying) {
     return <TabLoading label="Loading profile" />;
+  }
+
   if (
-    !snapshot.data ||
+    !snapshot.data?.profile ||
     (snapshot.error && !keepFormOnRefreshError) ||
     retry.retrying
-  )
+  ) {
     return <TabError retry={retry} />;
+  }
 
   const initials =
     `${form.firstName[0] ?? ""}${form.lastName[0] ?? ""}`.toUpperCase() || "··";
@@ -595,14 +713,14 @@ function ProfileTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
-      {!retained.canWrite ? (
+      {retained.canWrite ? null : (
         <p role="status">
           Your profile is read-only.{" "}
           {retained.dirty
             ? "Your readable draft is kept, but cannot be submitted."
             : "Changes cannot be submitted."}
         </p>
-      ) : null}
+      )}
       <PhotoCard
         avatarUrl={form.avatarUrl}
         disabled={!retained.canWrite}
@@ -616,7 +734,7 @@ function ProfileTab() {
         nameError={nameError}
         onFieldChange={setField}
         onSave={() => {
-          void handleSave();
+          handleSave().catch(() => undefined);
         }}
         pending={update.isPending || retained.isSaving}
         saveStatus={saveStatus}
@@ -638,6 +756,7 @@ function PreferenceSwitch({
   onCheckedChange: (checked: boolean) => void;
 }) {
   const id = useId();
+
   return (
     <Field orientation="horizontal">
       <FieldContent>
@@ -659,19 +778,23 @@ function PreferenceSwitch({
 function EmailPrivacyTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
+
   const [status, setStatus] = useState<
     "idle" | "saved" | "saved_refresh_failed" | "error"
   >("idle");
+
   // Shown optimistically while a save is in flight; the snapshot wins after.
   const [pending, setPending] = useState<{
     news?: boolean;
     showName?: boolean;
   }>({});
+
   // Every preference save waits for the one before it, across both switches.
   // Each save answers with the whole donor snapshot, so two in flight at once
   // could land out of order and restore a value the donor already changed.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const latest = useRef<Partial<Record<"news" | "showName", number>>>({});
+
   const {
     retry,
     keepFormOnRefreshError,
@@ -679,19 +802,19 @@ function EmailPrivacyTab() {
     endSaveRefreshGuard,
   } = useSettingsRetry();
 
-  if (settingsLoading(snapshot) && !retry.retrying)
+  if (settingsLoading(snapshot) && !retry.retrying) {
     return <TabLoading label="Loading email settings" />;
-  if (
-    !snapshot.data ||
-    (snapshot.error && !keepFormOnRefreshError) ||
-    retry.retrying
-  ) {
+  }
+
+  const donor = snapshot.data?.donor;
+
+  if (!donor || (snapshot.error && !keepFormOnRefreshError) || retry.retrying) {
     return <TabError retry={retry} />;
   }
 
-  const donor = snapshot.data.donor;
-  const givingPreferences = donor?.givingPreferences ?? {};
-  const news = pending.news ?? !donor?.doNotEmail;
+  const { givingPreferences } = donor;
+  const news = pending.news ?? !donor.doNotEmail;
+
   // Missionaries see a donor's name only after an explicit choice, or when their
   // missionary added them by hand; otherwise it stays hidden and the switch off.
   const showName =
@@ -706,27 +829,65 @@ function EmailPrivacyTab() {
     setStatus("idle");
     const turn = (latest.current[key] ?? 0) + 1;
     latest.current[key] = turn;
-    const run = queue.current.then(async () => {
+
+    const previous = queue.current;
+
+    const run = (async () => {
+      await previous;
       beginSaveRefreshGuard();
+
       try {
         const result = await update.mutateAsync(patch);
         const refreshFailed = Boolean(result?.refreshError);
         endSaveRefreshGuard(refreshFailed);
+
         if (latest.current[key] === turn) {
           setStatus(refreshFailed ? "saved_refresh_failed" : "saved");
         }
       } catch {
         endSaveRefreshGuard();
-        if (latest.current[key] === turn) setStatus("error");
+
+        if (latest.current[key] === turn) {
+          setStatus("error");
+        }
       } finally {
         if (latest.current[key] === turn) {
           setPending((current) => ({ ...current, [key]: undefined }));
         }
       }
-    });
+    })();
+
     queue.current = run;
     await run;
   };
+
+  let emailStatusMessage = "";
+
+  switch (status) {
+    case "saved": {
+      emailStatusMessage = "Saved.";
+      break;
+    }
+
+    case "saved_refresh_failed": {
+      emailStatusMessage = SAVED_REFRESH_FAILED_MESSAGE;
+      break;
+    }
+
+    case "error": {
+      emailStatusMessage = "Couldn’t save that change. Try again.";
+      break;
+    }
+
+    case "idle": {
+      break;
+    }
+
+    default: {
+      const exhaustive: never = status;
+      throw new Error(`Unhandled email settings status: ${String(exhaustive)}`);
+    }
+  }
 
   return (
     <motion.div
@@ -742,9 +903,11 @@ function EmailPrivacyTab() {
           label="News and appeals"
           description="Stories, newsletters and the occasional appeal from the organization."
           checked={news}
-          onCheckedChange={(checked) =>
-            void save("news", checked, { doNotEmail: !checked })
-          }
+          onCheckedChange={(checked) => {
+            save("news", checked, { doNotEmail: !checked }).catch(
+              () => undefined,
+            );
+          }}
         />
       </SettingsCard>
       <SettingsCard
@@ -755,14 +918,14 @@ function EmailPrivacyTab() {
           label="Show my name to the missionaries I support"
           description="When this is off, they see “Anonymous partner” instead."
           checked={showName}
-          onCheckedChange={(checked) =>
-            void save("showName", checked, {
+          onCheckedChange={(checked) => {
+            save("showName", checked, {
               givingPreferences: {
                 ...givingPreferences,
                 defaultAnonymousToRecipient: !checked,
               },
-            })
-          }
+            }).catch(() => undefined);
+          }}
         />
       </SettingsCard>
       <p
@@ -772,13 +935,7 @@ function EmailPrivacyTab() {
           status === "error" ? "text-destructive" : "text-muted-foreground",
         )}
       >
-        {status === "saved"
-          ? "Saved."
-          : status === "saved_refresh_failed"
-            ? SAVED_REFRESH_FAILED_MESSAGE
-            : status === "error"
-              ? "Couldn’t save that change. Try again."
-              : ""}
+        {emailStatusMessage}
       </p>
     </motion.div>
   );
@@ -845,7 +1002,7 @@ export default function DonorSettingsPage() {
         tabs={TABS.map((tab) => ({
           value: tab.id,
           label: tab.label,
-          icon: <tab.icon aria-hidden="true" />,
+          icon: <tab.icon aria-hidden="true" className="max-sm:hidden" />,
         }))}
       >
         <SettingsRetryProvider>

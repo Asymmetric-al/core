@@ -1,23 +1,31 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-const motionPreference = vi.hoisted(() => ({ reduce: false }));
-
-vi.mock("@asym/lib/motion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/lib/motion")>();
-  return { ...actual, useReducedMotion: () => motionPreference.reduce };
-});
-
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoOnlyLoginCard";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 
-afterEach(() => {
-  motionPreference.reduce = false;
+import { useReducedMotion } from "@asym/lib/motion";
+
+const preference = vi.hoisted(() => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("window", { matchMedia: () => media });
+
+  return media;
 });
 
+afterAll(() => vi.unstubAllGlobals());
+
+function PreferenceProbe() {
+  const reduced = useReducedMotion();
+
+  return String(reduced);
+}
+
 function html(reduce: boolean, card: React.ReactElement) {
-  motionPreference.reduce = reduce;
+  preference.matches = reduce;
+  preference.dispatchEvent(new Event("change"));
+  expect(renderToString(<PreferenceProbe />)).toBe(String(reduce));
+
   return renderToString(card);
 }
 

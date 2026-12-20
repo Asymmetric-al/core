@@ -7,7 +7,7 @@ import type { CrmDonorDetailResponse } from "@asym/database/types";
 type Gift = {
   amountCents: number;
   giftDate: string;
-  paymentStatus?: string;
+  paymentStatus?: CrmDonorDetailResponse["giftHistory"][number]["shared"]["paymentStatus"];
   refundedAmountCents?: number;
   amountNetOfRefunds?: true;
   currencyCode?: string;
@@ -19,17 +19,62 @@ function detail(
 ): Pick<CrmDonorDetailResponse, "giftHistory" | "giftHistoryTruncated"> {
   return {
     giftHistoryTruncated,
-    giftHistory: gifts.map((gift, index) => ({
-      shared: {
-        donationId: `g-${index}`,
+    giftHistory: gifts.map((gift, index) => {
+      const donationId = `g-${index}`;
+      const refundedAmountCents = gift.refundedAmountCents ?? 0;
+
+      const shared: CrmDonorDetailResponse["giftHistory"][number]["shared"] = {
+        donationId,
         amountCents: gift.amountCents,
         currencyCode: gift.currencyCode ?? "USD",
         giftDate: gift.giftDate,
         paymentStatus: gift.paymentStatus ?? "completed",
-        refundedAmountCents: gift.refundedAmountCents ?? 0,
-        ...(gift.amountNetOfRefunds ? { amountNetOfRefunds: true } : {}),
-      },
-    })) as never,
+        refundedAmountCents,
+        donorId: null,
+        donorName: "Anonymous",
+        designationSummary: {
+          fundId: null,
+          fundName: "General Fund",
+          missionaryId: null,
+          missionaryName: null,
+          lineCount: 1,
+        },
+        receiptStatus: "not_sent",
+        crmPostStatus: null,
+        refundState: "none",
+        correctionState: "none",
+        recurringLinkState: "none",
+      };
+
+      if (gift.amountNetOfRefunds) {
+        shared.amountNetOfRefunds = true;
+      }
+
+      if (refundedAmountCents !== 0) {
+        shared.refundState =
+          refundedAmountCents === gift.amountCents && !gift.amountNetOfRefunds
+            ? "refunded"
+            : "partial_refund";
+      }
+
+      return {
+        shared,
+        id: donationId,
+        donationId,
+        stagedGiftId: null,
+        amountCents: shared.amountCents,
+        currencyCode: shared.currencyCode,
+        giftDate: shared.giftDate,
+        paymentStatus: shared.paymentStatus,
+        receiptStatus: shared.receiptStatus,
+        crmPostStatus: shared.crmPostStatus,
+        twentyRecordId: null,
+        fundId: null,
+        fundName: shared.designationSummary.fundName,
+        missionaryId: null,
+        missionaryName: null,
+      };
+    }),
   };
 }
 
@@ -64,6 +109,7 @@ describe("crmGivingByYear", () => {
       ]),
       2026,
     );
+
     expect(result).toEqual({
       kind: "chart",
       currencyCode: "USD",
@@ -90,8 +136,13 @@ describe("crmGivingByYear", () => {
       ]),
       2026,
     );
+
     expect(result.kind).toBe("chart");
-    if (result.kind !== "chart") return;
+
+    if (result.kind !== "chart") {
+      return;
+    }
+
     expect(result.years.map((year) => year.year)).toEqual([2025, 2026]);
   });
 
@@ -100,7 +151,7 @@ describe("crmGivingByYear", () => {
     // One bar for this year says no more than Lifetime giving does.
     expect(
       crmGivingByYear(
-        detail([{ amountCents: 1_000, giftDate: "2026-01-01" }]),
+        detail([{ amountCents: 1000, giftDate: "2026-01-01" }]),
         2026,
       ),
     ).toEqual({ kind: "none" });
@@ -108,7 +159,7 @@ describe("crmGivingByYear", () => {
       crmGivingByYear(
         detail([
           {
-            amountCents: 1_000,
+            amountCents: 1000,
             giftDate: "2025-01-01",
             paymentStatus: "pending",
           },
@@ -135,6 +186,7 @@ describe("crmGivingByYear", () => {
       detail([{ amountCents: 10_000, giftDate: "2025-01-01" }], true),
       2026,
     );
+
     expect(result).toMatchObject({ kind: "chart", truncated: true });
   });
 
@@ -146,8 +198,13 @@ describe("crmGivingByYear", () => {
       ]),
       2026,
     );
+
     expect(result.kind).toBe("chart");
-    if (result.kind !== "chart") return;
+
+    if (result.kind !== "chart") {
+      return;
+    }
+
     expect(result.years).toHaveLength(10);
     expect(result.years[0]?.year).toBe(2017);
     expect(result.olderYearsLeftOut).toBe(true);
@@ -157,21 +214,22 @@ describe("crmGivingByYear", () => {
     const result = crmGivingByYear(
       detail([
         {
-          amountCents: 6_500,
+          amountCents: 6500,
           giftDate: "2025-05-01",
-          refundedAmountCents: 1_500,
+          refundedAmountCents: 1500,
           amountNetOfRefunds: true,
         },
       ]),
       2026,
     );
+
     expect(result).toEqual({
       kind: "chart",
       currencyCode: "USD",
       truncated: false,
       olderYearsLeftOut: false,
       years: [
-        { year: 2025, amountCents: 6_500, giftCount: 1, isCurrentYear: false },
+        { year: 2025, amountCents: 6500, giftCount: 1, isCurrentYear: false },
         { year: 2026, amountCents: 0, giftCount: 0, isCurrentYear: true },
       ],
     });

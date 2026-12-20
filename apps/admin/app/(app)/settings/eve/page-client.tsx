@@ -3,13 +3,15 @@
 import {
   eveGovernanceAnswerSchema,
   eveKillSwitchReceiptSchema,
-  type EveGovernanceAnswer,
-  type EveKillSwitchAnswer,
 } from "@asym/api/eve/governance/answer";
-import {
-  EVE_KILL_SWITCH_KEYS,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import type {
+  EveGovernanceAnswer,
+  EveKillSwitchAnswer,
+} from "@asym/api/eve/governance/answer";
+import { EVE_KILL_SWITCH_KEYS } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -54,6 +56,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { EveAdminMemoryPanel } from "./admin-memory-panel";
 import { EveApprovalBudgetPanel } from "./approval-budget-panel";
@@ -85,10 +88,8 @@ import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type UnconfirmedWrite,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
 
 export interface EveGovernancePageData extends EveGovernanceAdminView {
   auditHistory: EveAuditEventRecord[];
@@ -144,6 +145,10 @@ const KILL_SWITCH_COPY: Record<
 
 const GOVERNANCE_PATH = "/api/admin/eve/governance";
 
+function noSwitchUnconfirmed(): boolean {
+  return false;
+}
+
 function loadEveGovernance(): Promise<EveGovernanceResponse> {
   return readRoute(
     () =>
@@ -165,6 +170,7 @@ function updateEveKillSwitch(input: {
   expectedStateVersion: number;
 }): Promise<EveKillSwitchAnswer> {
   const label = KILL_SWITCH_COPY[input.switchKey].label;
+
   return writeRoute(
     () =>
       ownApiFetch(GOVERNANCE_PATH, {
@@ -186,6 +192,7 @@ function updateEveKillSwitch(input: {
 
 function formatPolicyStatus(status: string): string {
   const phrase = status.split("_").join(" ");
+
   return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}`;
 }
 
@@ -194,14 +201,26 @@ type BadgeTone = "destructive" | "secondary" | "success" | "warning";
 function runTone(
   run: Pick<EveGovernancePageData["recentRuns"][number], "decision" | "status">,
 ): BadgeTone {
-  if (run.status === "failed") return "destructive";
-  if (run.decision === "blocked") return "warning";
+  if (run.status === "failed") {
+    return "destructive";
+  }
+
+  if (run.decision === "blocked") {
+    return "warning";
+  }
+
   return run.status === "completed" ? "success" : "secondary";
 }
 
 function auditResultTone(result: string): BadgeTone {
-  if (result === "failed") return "destructive";
-  if (result === "blocked") return "warning";
+  if (result === "failed") {
+    return "destructive";
+  }
+
+  if (result === "blocked") {
+    return "warning";
+  }
+
   return result === "succeeded" ? "success" : "secondary";
 }
 
@@ -221,6 +240,7 @@ export function EveGovernanceStatusRow({
       {warning ? <Badge variant="warning">Needs attention</Badge> : null}
     </>
   );
+
   return (
     <MetricGrid label="Eve status">
       <MetricCard
@@ -272,12 +292,14 @@ function KillSwitchControl({
   unconfirmed: boolean;
 }) {
   const copy = KILL_SWITCH_COPY[switchKey];
+
   const [confirmationRequest, setConfirmationRequest] =
     useState<KillSwitchConfirmationRequest | null>(null);
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {
       setConfirmationRequest(null);
+
       return;
     }
 
@@ -288,16 +310,36 @@ function KillSwitchControl({
     });
   };
 
+  let badgeVariant: "outline" | "warning" | "success" = "success";
+
+  if (unconfirmed) {
+    badgeVariant = "outline";
+  } else if (enabled) {
+    badgeVariant = "warning";
+  }
+
+  let badgeLabel = "Clear";
+
+  if (unconfirmed) {
+    badgeLabel = NOT_CONFIRMED;
+  } else if (enabled) {
+    badgeLabel = "Engaged";
+  }
+
+  let buttonLabel = "Engage";
+
+  if (isPending) {
+    buttonLabel = "Updating…";
+  } else if (enabled) {
+    buttonLabel = "Clear";
+  }
+
   return (
     <li className="flex flex-wrap items-center justify-between gap-4 py-4">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="text-sm font-medium text-foreground">{copy.label}</p>
-          <Badge
-            variant={unconfirmed ? "outline" : enabled ? "warning" : "success"}
-          >
-            {unconfirmed ? NOT_CONFIRMED : enabled ? "Engaged" : "Clear"}
-          </Badge>
+          <Badge variant={badgeVariant}>{badgeLabel}</Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{copy.description}</p>
       </div>
@@ -318,7 +360,7 @@ function KillSwitchControl({
                     : `${enabled ? "Clear" : "Engage"}: ${copy.label}`
                 }
               >
-                {isPending ? "Updating…" : enabled ? "Clear" : "Engage"}
+                {buttonLabel}
               </Button>
             }
           />
@@ -414,18 +456,24 @@ function EveGovernanceStatusAlert({
 }: {
   system: EveGovernancePageData["system"];
 }) {
-  const title =
-    system.source === "missing"
-      ? "Governance state is missing"
-      : system.releaseEnabled && !system.emergencyOff
-        ? "Release gate is enabled"
-        : "Eve is safely gated";
-  const description =
-    system.source === "missing"
-      ? "Eve's safety settings are missing, so Eve stays switched off until they are restored."
-      : system.releaseEnabled
-        ? "Eve can act only while the policy is ready and every kill switch is clear."
-        : "Eve cannot perform autonomous actions while the release gate is disabled.";
+  let title = "Eve is safely gated";
+
+  if (system.source === "missing") {
+    title = "Governance state is missing";
+  } else if (system.releaseEnabled && !system.emergencyOff) {
+    title = "Release gate is enabled";
+  }
+
+  let description =
+    "Eve cannot perform autonomous actions while the release gate is disabled.";
+
+  if (system.source === "missing") {
+    description =
+      "Eve's safety settings are missing, so Eve stays switched off until they are restored.";
+  } else if (system.releaseEnabled) {
+    description =
+      "Eve can act only while the policy is ready and every kill switch is clear.";
+  }
 
   return (
     <Alert>
@@ -472,9 +520,10 @@ function collectGovernedFailures(
         : [],
     ),
   ]
-    .sort((first, second) => {
-      return Date.parse(second.timestamp) - Date.parse(first.timestamp);
-    })
+    .sort(
+      (first, second) =>
+        Date.parse(second.timestamp) - Date.parse(first.timestamp),
+    )
     .slice(0, 10);
 }
 
@@ -731,7 +780,7 @@ export function EveGovernanceView({
   switchesHeld = false,
   unconfirmedWrite,
   unconfirmedReadFailed = false,
-  isSwitchUnconfirmed = () => false,
+  isSwitchUnconfirmed = noSwitchUnconfirmed,
   onConfirmKillSwitch,
   onSetKillSwitch,
   onRetry,
@@ -757,6 +806,7 @@ export function EveGovernanceView({
     !isLoading && !isError && Boolean(data),
     GOVERNANCE_SECTIONS,
   );
+
   if (isLoading) {
     return (
       <EveUnavailableSections
@@ -787,9 +837,11 @@ export function EveGovernanceView({
 
   const { system } = data;
   const failures = collectGovernedFailures(data);
+
   const confirmKillSwitch = (request: KillSwitchConfirmationRequest) => {
     if (onConfirmKillSwitch) {
       onConfirmKillSwitch(request);
+
       return;
     }
 
@@ -867,6 +919,7 @@ export function EveGovernanceView({
 
 export default function EveGovernancePage() {
   const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: EVE_GOVERNANCE_QUERY_KEY,
     queryFn: loadEveGovernance,
@@ -876,7 +929,9 @@ export default function EveGovernancePage() {
     refetchOnWindowFocus: false,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(EVE_GOVERNANCE_QUERY_KEY, query);
+
   const mutation = useMutation({
     mutationFn: updateEveKillSwitch,
     onSuccess(data) {
@@ -889,6 +944,19 @@ export default function EveGovernancePage() {
   const setKillSwitch = (request: KillSwitchConfirmationRequest) => {
     mutation.mutate(request);
   };
+
+  let statusRow: ReactNode = <p role="status">Loading Eve status…</p>;
+
+  if (query.isError) {
+    statusRow = (
+      <EveGovernanceLoadError
+        errorMessage={query.error?.message}
+        onRetry={reread.readAgain}
+      />
+    );
+  } else if (query.data) {
+    statusRow = <EveGovernanceStatusRow system={query.data.system} />;
+  }
 
   return (
     <PageShell
@@ -904,18 +972,7 @@ export default function EveGovernancePage() {
       }
     >
       <EveOperationsWorkspace
-        statusRow={
-          query.isError ? (
-            <EveGovernanceLoadError
-              errorMessage={query.error?.message}
-              onRetry={reread.readAgain}
-            />
-          ) : query.data ? (
-            <EveGovernanceStatusRow system={query.data.system} />
-          ) : (
-            <p role="status">Loading Eve status…</p>
-          )
-        }
+        statusRow={statusRow}
         panels={{
           overview: (
             <>

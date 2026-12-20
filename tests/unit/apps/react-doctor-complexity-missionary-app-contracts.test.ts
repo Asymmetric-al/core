@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 describe("missionary-app high-complexity extraction contracts", () => {
@@ -13,6 +13,7 @@ describe("missionary-app high-complexity extraction contracts", () => {
     const content = readRepoFile(
       "apps/missionary/app/donors/donors-page-content.tsx",
     );
+
     const view = readRepoFile(
       "apps/missionary/app/donors/use-donors-page-view.tsx",
     );

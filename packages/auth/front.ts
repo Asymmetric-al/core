@@ -31,6 +31,7 @@ export {
   signFrontStamp,
   verifyFrontStamp,
 } from "./front-stamp";
+
 export type { VerifyStampKeys } from "./front-stamp";
 
 export const FRONT_HEADER_PREFIX = "x-asym-front-";
@@ -87,21 +88,32 @@ function logFrontConfigIssueOnce(
   variable: string,
   reason: "missing" | "invalid",
 ): void {
-  if (loggedFrontConfigIssues.has(variable)) return;
+  if (loggedFrontConfigIssues.has(variable)) {
+    return;
+  }
+
   loggedFrontConfigIssues.add(variable);
   console.error(
     `[front] ${variable} is ${reason}; refusing request while CORE_SERVE_UNDER_PATHS=1.`,
   );
 }
 
+function stampKeyIssue(value: string | undefined): "missing" | "invalid" {
+  return value === undefined || value === "" ? "missing" : "invalid";
+}
+
 export function stripFrontHeaders(headers: Headers): boolean {
   let changed = false;
-  for (const name of [...headers.keys()]) {
+
+  const names = [...headers.keys()];
+
+  for (const name of names) {
     if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) {
       headers.delete(name);
       changed = true;
     }
   }
+
   return changed;
 }
 
@@ -110,12 +122,18 @@ function cloneNextRequest(request: NextRequest, headers: Headers): NextRequest {
     request.method !== "GET" &&
     request.method !== "HEAD" &&
     request.body !== null;
+
   const init: ConstructorParameters<typeof NextRequest>[1] = {
     method: request.method,
     headers,
     nextConfig: { basePath: request.nextUrl.basePath },
-    ...(hasBody ? { body: request.body, duplex: "half" as const } : {}),
   };
+
+  if (hasBody) {
+    init.body = request.body;
+    init.duplex = "half";
+  }
+
   return new NextRequest(request.url, init);
 }
 
@@ -125,10 +143,12 @@ export function withoutFrontHeaders(
 ): NextRequest {
   const headers = new Headers(request.headers);
   let changed = stripFrontHeaders(headers);
+
   if (options.stripForwardedHost && headers.has("x-forwarded-host")) {
     headers.delete("x-forwarded-host");
     changed = true;
   }
+
   return changed ? cloneNextRequest(request, headers) : request;
 }
 
@@ -139,13 +159,29 @@ const DASHBOARD_PREFIXES = [
 
 const ASSISTANT_PATH_PREFIX = `${APP_BASE_PATHS.admin}/eve/v1/`;
 
-const ASSISTANT_ROUTES: ReadonlyArray<{ method: string; remainder: RegExp }> = [
+const ASSISTANT_ROUTES: readonly { method: string; remainder: RegExp }[] = [
   { method: "GET", remainder: /^health$/ },
   { method: "POST", remainder: /^session$/ },
   { method: "POST", remainder: /^session\/[^/]+$/ },
   { method: "GET", remainder: /^session\/[^/]+\/stream$/ },
   { method: "POST", remainder: /^session\/[^/]+\/cancel$/ },
 ];
+
+export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
+  if (decodedPathname.includes("\\")) {
+    return true;
+  }
+
+  return decodedPathname
+    .split("/")
+    .some((segment) => segment === "." || segment === "..");
+}
+
+function platformVisitor(request: NextRequest): string {
+  const first = request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
+
+  return first.trim().slice(0, 200);
+}
 
 function assistantDestination(method: string, pathname: string): string | null {
   if (
@@ -155,10 +191,13 @@ function assistantDestination(method: string, pathname: string): string | null {
   ) {
     return null;
   }
+
   const remainder = pathname.slice(ASSISTANT_PATH_PREFIX.length);
+
   const allowed = ASSISTANT_ROUTES.some(
     (route) => route.method === method && route.remainder.test(remainder),
   );
+
   return allowed ? `/eve/v1/${remainder}` : null;
 }
 
@@ -168,6 +207,7 @@ export function matchesDashboardPrefix(pathname: string): string | null {
       return prefix;
     }
   }
+
   return null;
 }
 
@@ -179,6 +219,7 @@ export function dashboardsFromEnv(
   const missionaryOrigin = canonicalUpstreamOrigin(env.FRONT_MISSIONARY_ORIGIN);
   const adminKey = env.FRONT_STAMP_KEY_ADMIN;
   const missionaryKey = env.FRONT_STAMP_KEY_MISSIONARY;
+
   if (options.log) {
     if (!adminOrigin) {
       logFrontConfigIssueOnce(
@@ -186,25 +227,26 @@ export function dashboardsFromEnv(
         env.FRONT_ADMIN_ORIGIN ? "invalid" : "missing",
       );
     }
+
     if (!missionaryOrigin) {
       logFrontConfigIssueOnce(
         "FRONT_MISSIONARY_ORIGIN",
         env.FRONT_MISSIONARY_ORIGIN ? "invalid" : "missing",
       );
     }
+
     if (!hasValidStampKey(adminKey)) {
-      logFrontConfigIssueOnce(
-        "FRONT_STAMP_KEY_ADMIN",
-        adminKey ? "invalid" : "missing",
-      );
+      logFrontConfigIssueOnce("FRONT_STAMP_KEY_ADMIN", stampKeyIssue(adminKey));
     }
+
     if (!hasValidStampKey(missionaryKey)) {
       logFrontConfigIssueOnce(
         "FRONT_STAMP_KEY_MISSIONARY",
-        missionaryKey ? "invalid" : "missing",
+        stampKeyIssue(missionaryKey),
       );
     }
   }
+
   if (
     !adminOrigin ||
     !missionaryOrigin ||
@@ -213,6 +255,7 @@ export function dashboardsFromEnv(
   ) {
     return null;
   }
+
   return [
     { prefix: APP_BASE_PATHS.admin, origin: adminOrigin, key: adminKey },
     {
@@ -225,7 +268,11 @@ export function dashboardsFromEnv(
 
 export function frontOrigin(request: NextRequest): string | null {
   const host = request.headers.get("host")?.trim().toLowerCase() ?? "";
-  if (!host) return null;
+
+  if (!host) {
+    return null;
+  }
+
   return canonicalOrigin(`${request.nextUrl.protocol}//${host}`);
 }
 
@@ -243,20 +290,27 @@ export async function routeToDashboard(
 ): Promise<NextResponse | null> {
   const pathname = request.nextUrl.pathname;
   const prefix = matchesDashboardPrefix(pathname);
-  if (!prefix) return null;
+
+  if (!prefix) {
+    return null;
+  }
 
   const dashboards = dashboardsFromEnv(env, { log: true });
   const dashboard = dashboards?.find((entry) => entry.prefix === prefix);
   const origin = frontOrigin(request);
+
   if (!dashboard || !origin) {
     return frontNotFound();
   }
+
   const destination = pathname.startsWith(ASSISTANT_PATH_PREFIX)
     ? assistantDestination(request.method, pathname)
     : pathname;
+
   if (destination === null) {
     return frontNotFound();
   }
+
   if (!isCoreName(new URL(origin).host, env)) {
     return frontNotFound();
   }
@@ -266,12 +320,18 @@ export async function routeToDashboard(
   headers.delete("x-forwarded-host");
   stripTrustedProxyHeaders(headers, { keepApiScopeClaims: true });
   headers.delete(STAFF_DEADLINES_HEADER);
+
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
   }
+
   const visitor = platformVisitor(request);
   headers.set(FRONT_ORIGIN_HEADER, origin);
-  if (visitor) headers.set(FRONT_VISITOR_HEADER, visitor);
+
+  if (visitor) {
+    headers.set(FRONT_VISITOR_HEADER, visitor);
+  }
+
   headers.set(
     FRONT_STAMP_HEADER,
     await signFrontStamp(origin, dashboard.prefix, dashboard.key, now, visitor),
@@ -283,24 +343,13 @@ export async function routeToDashboard(
   );
 }
 
-function platformVisitor(request: NextRequest): string {
-  const first = request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
-  return first.trim().slice(0, 200);
-}
-
-export function hasDotOrBackslashSegment(decodedPathname: string): boolean {
-  if (decodedPathname.includes("\\")) return true;
-  return decodedPathname
-    .split("/")
-    .some((segment) => segment === "." || segment === "..");
-}
-
 export async function admitFromFront(
   request: NextRequest,
   options: AdmissionOptions,
   now: number = Date.now(),
 ): Promise<FrontAdmission> {
   let decoded: string;
+
   try {
     decoded = decodeURIComponent(request.nextUrl.pathname);
   } catch {
@@ -309,6 +358,7 @@ export async function admitFromFront(
 
   const origin = request.headers.get(FRONT_ORIGIN_HEADER);
   const visitor = request.headers.get(FRONT_VISITOR_HEADER);
+
   const stamped = await verifyFrontStamp(
     origin,
     options.prefix,
@@ -317,13 +367,16 @@ export async function admitFromFront(
     now,
     visitor,
   );
+
   if (stamped && origin) {
     const forwarded = request.headers
       .get("x-forwarded-host")
       ?.trim()
       .toLowerCase();
+
     const own = request.headers.get("host")?.trim().toLowerCase();
     const stampedHost = new URL(origin).host;
+
     if (
       forwarded === undefined ||
       forwarded === stampedHost ||
@@ -331,6 +384,7 @@ export async function admitFromFront(
     ) {
       return { kind: "stamped", origin, visitor: visitor || null };
     }
+
     return { kind: "refused" };
   }
 
@@ -348,6 +402,7 @@ export async function admitFromFront(
   }
 
   const method = request.method.toUpperCase();
+
   if (
     (method === "GET" || method === "HEAD") &&
     (options.readOnlyPrefixes ?? []).some((prefix) =>
@@ -358,10 +413,7 @@ export async function admitFromFront(
   }
 
   if (!hasValidStampKey(options.key)) {
-    logFrontConfigIssueOnce(
-      "FRONT_STAMP_KEY",
-      options.key ? "invalid" : "missing",
-    );
+    logFrontConfigIssueOnce("FRONT_STAMP_KEY", stampKeyIssue(options.key));
   }
 
   return { kind: "refused" };
@@ -375,12 +427,18 @@ export function asStampedRequest(
   const headers = new Headers(request.headers);
   const host = new URL(origin).host;
   stripFrontHeaders(headers);
-  if (visitor) headers.set(FRONT_VISITOR_HEADER, visitor);
+
+  if (visitor) {
+    headers.set(FRONT_VISITOR_HEADER, visitor);
+  }
+
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
   }
+
   headers.set("host", host);
   headers.set("x-forwarded-host", host);
+
   return cloneNextRequest(request, headers);
 }
 
@@ -389,20 +447,33 @@ export function rebaseLocation<T extends Response>(
   ownOrigin: string,
   publicOrigin: string,
 ): T {
-  if (isStaffExpiryRedirect(response)) return response;
+  if (isStaffExpiryRedirect(response)) {
+    return response;
+  }
+
   const location = response.headers.get("location");
-  if (!location) return response;
+
+  if (!location) {
+    return response;
+  }
+
   let url: URL;
+
   try {
     url = new URL(location, ownOrigin);
   } catch {
     return response;
   }
-  if (url.origin !== ownOrigin) return response;
+
+  if (url.origin !== ownOrigin) {
+    return response;
+  }
+
   response.headers.set(
     "location",
     `${publicOrigin}${url.pathname}${url.search}${url.hash}`,
   );
+
   return response;
 }
 
@@ -427,17 +498,27 @@ export async function admitExemptRequest(
 ): Promise<NextResponse> {
   const cleaned = withoutFrontHeaders(request);
   const refusal = await admitApiMutation(cleaned, pathname, roleClass);
-  if (refusal) return refusal;
+
+  if (refusal) {
+    return refusal;
+  }
+
   const headers = new Headers(cleaned.headers);
   const isApi = pathname.startsWith("/api/");
   stripTrustedProxyHeaders(headers, { keepApiScopeClaims: isApi });
   headers.delete(STAFF_DEADLINES_HEADER);
+
   if (isApi) {
     headers.set(PATHNAME_HEADER, pathname);
-    if (roleClass) headers.set(ROLE_CLASS_HEADER, roleClass);
-    else headers.delete(ROLE_CLASS_HEADER);
+
+    if (roleClass) {
+      headers.set(ROLE_CLASS_HEADER, roleClass);
+    } else {
+      headers.delete(ROLE_CLASS_HEADER);
+    }
   } else {
     headers.delete(ROLE_CLASS_HEADER);
   }
+
   return NextResponse.next({ request: { headers } });
 }

@@ -10,13 +10,35 @@
  * else. Embeds and `or()` belong to query-shape tests and the real stack.
  * Missing methods (`or`) are TypeErrors.
  */
-type Row = Record<string, unknown>;
+import { z } from "zod";
+
+import { SupabaseQuery } from "./supabase-query";
+
+import type { Json } from "@asym/database/types";
+
 type Failure = { code?: string; message: string };
+
 type Result = { data: unknown; error: Failure | null; count?: number };
+
 type Sort = { column: string; ascending: boolean; nullsFirst: boolean };
+
 type OrderOptions = { ascending?: boolean; nullsFirst?: boolean };
 
+type SelectOptions = { readonly [option: string]: Json | undefined };
+
+const finiteNumber = z.number();
+
+const text = z.string();
+
+const nullOrBoolean = z.union([z.null(), z.boolean()]);
+
+const exactCount = z.strictObject({
+  count: z.literal("exact"),
+  head: z.boolean().optional(),
+});
+
 const NOT_ONE_ROW = { code: "PGRST116", message: "not exactly one row" };
+
 const ELSEWHERE =
   "is not modelled: assert the query shape or use the real stack";
 
@@ -25,46 +47,95 @@ function refuse(table: string, what: string): never {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 const INSTANT =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 function microseconds(fraction = "0") {
   const value = Number(fraction) * 1_000_000;
   const lower = Math.floor(value);
+
   return value - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(value);
 }
 
-function rank(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value))
-    return { kind: "number", at: value };
-  if (typeof value !== "string") return null;
+function rank(cell: unknown) {
+  const number = finiteNumber.safeParse(cell);
+
+  if (number.success) {
+    return { kind: "number", at: number.data };
+  }
+
+  const written = text.safeParse(cell);
+
+  if (!written.success) {
+    return null;
+  }
+
+  const value = written.data;
   const instant = INSTANT.exec(value);
-  if (!instant && !DATE.test(value)) return null;
+
+  if (!instant && !DATE.test(value)) {
+    return null;
+  }
+
   const day = value.slice(0, 10);
   const midnight = Date.parse(day);
+
   if (
     !Number.isFinite(midnight) ||
     new Date(midnight).toISOString().slice(0, 10) !== day
-  )
+  ) {
     return null;
-  if (!instant) return { kind: "date", at: midnight };
+  }
+
+  if (!instant) {
+    return { kind: "date", at: midnight };
+  }
+
   const milliseconds = Date.parse(value);
-  if (!Number.isFinite(milliseconds)) return null;
+
+  if (!Number.isFinite(milliseconds)) {
+    return null;
+  }
+
   const seconds = BigInt(Math.floor(milliseconds / 1000));
+
   return {
     kind: "instant",
     at: seconds * 1_000_000n + BigInt(microseconds(instant[1])),
   };
 }
 
-const compareValues = (a: unknown, b: unknown) =>
-  typeof a === "number" && typeof b === "number"
-    ? a - b
-    : String(a).localeCompare(String(b));
+function compareValues(a: unknown, b: unknown) {
+  const left = finiteNumber.safeParse(a);
+  const right = finiteNumber.safeParse(b);
 
-export class StrictTableQuery implements PromiseLike<Result> {
-  private readonly filters: Array<(row: Row) => boolean> = [];
+  return left.success && right.success
+    ? left.data - right.data
+    : String(a).localeCompare(String(b));
+}
+
+function orderOf(left: number | bigint, right: number | bigint) {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+}
+
+type StrictTableCell = Json | undefined;
+
+type StrictTableRow = Readonly<Record<string, StrictTableCell>>;
+
+export class StrictTableQuery<
+  Row extends Record<string, unknown> = StrictTableRow,
+> extends SupabaseQuery<Result> {
+  private readonly table: string;
+  private readonly rows: readonly Row[];
+  private readonly options: { cap?: number | null; failure?: Failure };
+  private readonly filters: ((row: Row) => boolean)[] = [];
   private readonly sorts: Sort[] = [];
   private bounds: [number, number] = [0, Infinity];
   private max = Infinity;
@@ -74,18 +145,27 @@ export class StrictTableQuery implements PromiseLike<Result> {
   private headOnly = false;
 
   constructor(
-    private readonly table: string,
-    private readonly rows: readonly Row[],
-    private readonly options: { cap?: number | null; failure?: Failure } = {},
-  ) {}
+    table: string,
+    rows: readonly Row[],
+    options: { cap?: number | null; failure?: Failure } = {},
+  ) {
+    super();
+    this.table = table;
+    this.rows = rows;
+    this.options = options;
+  }
 
   private column(method: string, column: string) {
-    if (/\.|->/.test(column)) refuse(this.table, `${method}("${column}")`);
+    if (/\.|->/.test(column)) {
+      refuse(this.table, `${method}("${column}")`);
+    }
+
     return column;
   }
   private where(method: string, column: string, keep: (v: unknown) => boolean) {
     const key = this.column(method, column);
     this.filters.push((row) => keep(row[key] ?? null));
+
     return this;
   }
   private compare(
@@ -94,8 +174,10 @@ export class StrictTableQuery implements PromiseLike<Result> {
     value: unknown,
     keep: (v: unknown) => boolean,
   ) {
-    if ([value].flat().includes(null))
+    if ([value].flat().includes(null)) {
       refuse(this.table, `${method}("${column}", ${JSON.stringify(value)})`);
+    }
+
     return this.where(method, column, (cell) => cell !== null && keep(cell));
   }
 
@@ -106,40 +188,59 @@ export class StrictTableQuery implements PromiseLike<Result> {
     keep: (order: number) => boolean,
   ) {
     const what = `${method}("${column}", ${JSON.stringify(value)})`;
+
+    const written = text.safeParse(value);
+
     const limit = rank(
-      typeof value === "string" && DECIMAL.test(value.trim())
-        ? Number(value)
+      written.success && DECIMAL.test(written.data.trim())
+        ? Number(written.data)
         : value,
     );
-    if (!limit) refuse(this.table, what);
+
+    if (!limit) {
+      refuse(this.table, what);
+    }
+
     return this.where(method, column, (cell) => {
-      if (cell === null) return false;
+      if (cell === null) {
+        return false;
+      }
+
       const at = rank(cell);
-      if (!at || at.kind !== limit.kind) refuse(this.table, what);
-      return keep(at.at < limit.at ? -1 : at.at > limit.at ? 1 : 0);
+
+      if (!at || at.kind !== limit.kind) {
+        refuse(this.table, what);
+      }
+
+      return keep(orderOf(at.at, limit.at));
     });
   }
 
-  select(columns = "*", options?: Record<string, unknown>) {
+  select(columns = "*", options?: SelectOptions) {
     if (options) {
-      const allowedKeys = Object.keys(options).every(
-        (key) => key === "count" || key === "head",
-      );
-      const exactCount = options.count === "exact";
-      const validHead =
-        options.head === undefined || typeof options.head === "boolean";
-      if (!allowedKeys || !exactCount || !validHead)
+      const counting = exactCount.safeParse(options);
+
+      if (!counting.success) {
         refuse(this.table, `select(…, ${JSON.stringify(options)})`);
+      }
+
       this.counted = true;
-      this.headOnly = options.head === true;
+      this.headOnly = counting.data.head === true;
     } else {
       this.counted = false;
       this.headOnly = false;
     }
+
     const parts = columns.split(/,(?![^(]*\))/).map((name) => name.trim());
-    for (const part of parts)
-      if (/[().!:]|->/.test(part)) refuse(this.table, `select "${part}"`);
+
+    for (const part of parts) {
+      if (/[().!:]|->/.test(part)) {
+        refuse(this.table, `select "${part}"`);
+      }
+    }
+
     this.columns = parts.includes("*") ? null : parts.filter(Boolean);
+
     return this;
   }
   eq(column: string, value: unknown) {
@@ -164,13 +265,17 @@ export class StrictTableQuery implements PromiseLike<Result> {
     return this.bound("lte", column, value, (order) => order <= 0);
   }
   is(column: string, value: unknown) {
-    if (value !== null && typeof value !== "boolean")
+    if (!nullOrBoolean.safeParse(value).success) {
       refuse(this.table, `is("${column}", ${JSON.stringify(value)})`);
+    }
+
     return this.where("is", column, (cell) => cell === value);
   }
   not(column: string, operator: string, value: unknown) {
-    if (operator !== "is" || value !== null)
+    if (operator !== "is" || value !== null) {
       refuse(this.table, `not("${column}", "${operator}", …)`);
+    }
+
     return this.where("not", column, (cell) => cell !== null);
   }
   order(column: string, options: OrderOptions = {}) {
@@ -178,22 +283,27 @@ export class StrictTableQuery implements PromiseLike<Result> {
     const ascending = options.ascending ?? true;
     const nullsFirst = options.nullsFirst ?? !ascending;
     this.sorts.push({ column: key, ascending, nullsFirst });
+
     return this;
   }
   range(from: number, to: number) {
     this.bounds = [from, to + 1];
+
     return this;
   }
   limit(count: number) {
     this.max = count;
+
     return this;
   }
   single() {
     this.mode = "single";
+
     return this;
   }
   maybeSingle() {
     this.mode = "maybe";
+
     return this;
   }
 
@@ -201,21 +311,34 @@ export class StrictTableQuery implements PromiseLike<Result> {
     for (const { column, ascending, nullsFirst } of this.sorts) {
       const left = a[column] ?? null;
       const right = b[column] ?? null;
-      if (left === right) continue;
-      if (left === null || right === null)
+
+      if (left === right) {
+        continue;
+      }
+
+      if (left === null || right === null) {
         return (left === null) === nullsFirst ? -1 : 1;
+      }
+
       const order = compareValues(left, right) * (ascending ? 1 : -1);
-      if (order !== 0) return order;
+
+      if (order !== 0) {
+        return order;
+      }
     }
+
     return 0;
   }
 
-  private result(): Result {
-    if (this.options.failure)
+  protected async result(): Promise<Result> {
+    if (this.options.failure) {
       return { data: null, error: this.options.failure };
+    }
+
     const matching = this.rows.filter((row) =>
       this.filters.every((keep) => keep(row)),
     );
+
     const rows = matching
       .sort((a, b) => this.compareRows(a, b))
       .slice(...this.bounds)
@@ -225,7 +348,8 @@ export class StrictTableQuery implements PromiseLike<Result> {
           ? Object.fromEntries(this.columns.map((c) => [c, row[c] ?? null]))
           : row,
       );
-    if (this.mode === "many")
+
+    if (this.mode === "many") {
       return this.counted
         ? {
             data: this.headOnly ? null : rows,
@@ -233,34 +357,39 @@ export class StrictTableQuery implements PromiseLike<Result> {
             count: matching.length,
           }
         : { data: rows, error: null };
-    if (rows.length === 1) return { data: rows[0], error: null };
-    if (this.mode === "maybe" && !rows.length)
-      return { data: null, error: null };
-    return { data: null, error: NOT_ONE_ROW };
-  }
+    }
 
-  then<A = Result, B = never>(
-    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): PromiseLike<A | B> {
-    return Promise.resolve(this.result()).then(resolve, reject);
+    if (rows.length === 1) {
+      return { data: rows[0], error: null };
+    }
+
+    if (this.mode === "maybe" && !rows.length) {
+      return { data: null, error: null };
+    }
+
+    return { data: null, error: NOT_ONE_ROW };
   }
 }
 
 /** `cap` cuts every response; a table in `failures` answers with its error. */
-export function strictTableClient(
+export function strictTableClient<Row extends Record<string, unknown>>(
   tables: Record<string, readonly Row[]>,
   options: { cap?: number | null; failures?: Record<string, Failure> } = {},
 ) {
   const calls: string[] = [];
+
   return {
     calls,
     from(table: string) {
       calls.push(`from:${table}`);
       const failure = options.failures?.[table];
-      if (!tables[table] && !failure)
+
+      if (!tables[table] && !failure) {
         throw new Error(`strict table fake: unknown table "${table}"; seed it`);
+      }
+
       const query = { cap: options.cap ?? null, ...(failure && { failure }) };
+
       return new StrictTableQuery(table, tables[table] ?? [], query);
     },
   };

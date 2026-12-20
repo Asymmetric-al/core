@@ -24,15 +24,29 @@ type Listener = {
 
 async function listener(): Promise<Listener> {
   let accepted = 0;
+
   const server = createServer((socket) => {
     accepted += 1;
     socket.destroy();
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  const address = server.address();
+
+  if (!(address instanceof Object)) {
+    throw new TypeError("Expected a TCP listener");
+  }
+
   return {
-    port: (server.address() as { port: number }).port,
+    port: address.port,
     accepted: () => accepted,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      }),
   };
 }
 
@@ -41,23 +55,29 @@ const savedEnv = { ...process.env };
 
 afterEach(() => {
   vi.restoreAllMocks();
+
   for (const key of Object.keys(process.env)) {
-    if (!(key in savedEnv)) delete process.env[key];
+    if (!(key in savedEnv)) {
+      Reflect.deleteProperty(process.env, key);
+    }
   }
+
   Object.assign(process.env, savedEnv);
 });
 
 function captureOutput() {
   output = [];
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
 }
 
 async function runAssessOnly(databaseUrl: string): Promise<number> {
-  return runDocumentCutoverCommand({
+  return await runDocumentCutoverCommand({
     argv: [],
     env: {
       SUPABASE_URL: "http://127.0.0.1:54321",
@@ -71,6 +91,7 @@ describe("#2067 MAJOR-1 — the real pg driver only uses the reader URL", () => 
   it("connects to the URL's host and port even when PGHOST/PGPORT/PGUSER/PGOPTIONS name another server, and restores process.env", async () => {
     const urlTarget = await listener();
     const decoy = await listener();
+
     try {
       process.env.PGHOST = "127.0.0.1";
       process.env.PGPORT = String(decoy.port);
@@ -108,6 +129,7 @@ describe("#2067 MAJOR-1 — the real pg driver only uses the reader URL", () => 
     "a URL with %s is refused before any connection, while PGPORT names a live server",
     async (_label, rest) => {
       const decoy = await listener();
+
       try {
         process.env.PGPORT = String(decoy.port);
         process.env.PGDATABASE = "postgres";

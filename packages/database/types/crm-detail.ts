@@ -99,16 +99,16 @@ export interface CrmSupportSummary {
   activeRecurringCommitments: number;
   lapsedCommitments: number;
   atRiskCommitments: number;
-  byFund: Array<{
+  byFund: {
     fundId: string | null;
     fundName: string;
     amountCents: number;
-  }>;
-  byMissionary: Array<{
+  }[];
+  byMissionary: {
     missionaryId: string | null;
     missionaryName: string;
     amountCents: number;
-  }>;
+  }[];
 }
 
 export interface CrmDonorDetailResponse {

@@ -27,6 +27,33 @@ import {
 const INTERNAL_HEADERS =
   /^(x-asym-tenant-rewrite|x-middleware-request-|x-middleware-override-headers)/i;
 
+function requireParsedHome(pathname: string, url: string) {
+  const home = parseTenantAddress(pathname);
+  expect(home, url).not.toBeNull();
+
+  if (!home) {
+    throw new Error(`Expected tenant address in ${url}`);
+  }
+
+  return home;
+}
+
+function expectHostCrossingRefused(
+  status: number,
+  location: string | undefined,
+  origin: string,
+) {
+  if (location) {
+    expect(status).toBeGreaterThanOrEqual(300);
+    expect(status).toBeLessThan(400);
+    expect(new URL(location, origin).origin).toBe(origin);
+
+    return;
+  }
+
+  expect(status).toBe(404);
+}
+
 test.describe("development-missionary smoke", () => {
   test.afterEach(async ({ page }, testInfo) => {
     await collectFailureEvidence(page, testInfo);
@@ -48,15 +75,16 @@ test.describe("development-missionary smoke", () => {
     // can flick to its address then bounce back to `/login` on a cold
     // session, so URL-only confirmation isn't enough: wait for the heading.
     await ensureAuthenticated(page, {
-      authenticatedMarker: (page) =>
-        page.getByRole("heading", { name: /^welcome back(?:, .+)?$/i }),
+      authenticatedMarker: (authenticatedPage) =>
+        authenticatedPage.getByRole("heading", {
+          name: /^welcome back(?:, .+)?$/i,
+        }),
     });
 
     // The person's one organization's home: `/<tenant>`.
-    const home = parseTenantAddress(new URL(page.url()).pathname);
-    expect(home, page.url()).not.toBeNull();
-    expect(home!.innerPathname).toBe("/");
-    const prefix = home!.prefix;
+    const home = requireParsedHome(new URL(page.url()).pathname, page.url());
+    expect(home.innerPathname).toBe("/");
+    const prefix = home.prefix;
     await expect(page).toHaveTitle(/dashboard/i);
     await assertNoVisibleLoginPrompt(page);
     // Rendered with its document scope, for the tenant its address names.
@@ -75,6 +103,7 @@ test.describe("development-missionary smoke", () => {
         name: /^monthly support$|^giving by month$/i,
       })
       .first();
+
     await expect(missionaryContent).toBeVisible();
 
     await assertNoErrorBanner(page);
@@ -103,18 +132,17 @@ test.describe("development-missionary smoke", () => {
     // redirected on this origin; never fetched from that host. `.invalid`
     // never resolves, so even a fault would reach no one.
     const origin = new URL(page.url()).origin;
+
     const crossing = await page.request.get(
       `${origin}${prefix}//example.invalid/latest/meta-data`,
       { maxRedirects: 0 },
     );
-    const location = crossing.headers()["location"];
-    if (location) {
-      expect(crossing.status()).toBeGreaterThanOrEqual(300);
-      expect(crossing.status()).toBeLessThan(400);
-      expect(new URL(location, origin).origin).toBe(origin);
-    } else {
-      expect(crossing.status()).toBe(404);
-    }
+
+    expectHostCrossingRefused(
+      crossing.status(),
+      crossing.headers().location,
+      origin,
+    );
 
     expect(leaked).toEqual([]);
   });

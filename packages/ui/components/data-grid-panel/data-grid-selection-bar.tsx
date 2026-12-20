@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import {
-  Children,
+  Fragment,
   isValidElement,
   useId,
   useLayoutEffect,
@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "./data-grid-row-keyboard";
+import { useFlatReactNodes } from "../../lib/react-node";
 import { Button } from "../shadcn/button";
 import { Toolbar, ToolbarButton } from "../shadcn/toolbar";
 
@@ -49,13 +50,22 @@ function useSelectionBarFocusReturn() {
 
   useLayoutEffect(() => {
     const bar = barRef.current;
+
     // React runs this cleanup just before it takes the bar out of the page.
     return () => {
       const active = document.activeElement;
-      if (!bar || !active) return;
-      if (!bar.contains(active) && active !== lastInside.current) return;
+
+      if (!bar || !active) {
+        return;
+      }
+
+      if (!bar.contains(active) && active !== lastInside.current) {
+        return;
+      }
+
       const grid = bar.closest('[data-slot="data-grid-panel"]');
       const from = cameFrom.current;
+
       const restore = () => {
         for (const target of [
           grid?.contains(from) && from?.closest(GRID_ROW) ? from : null,
@@ -64,15 +74,24 @@ function useSelectionBarFocusReturn() {
           ),
           from,
         ]) {
-          if (!target?.isConnected) continue;
+          if (!target?.isConnected) {
+            continue;
+          }
+
           target.focus();
-          if (document.activeElement === target) return;
+
+          if (document.activeElement === target) {
+            return;
+          }
         }
       };
+
       restore();
       // The same update can remove that element too: look again after it.
       queueMicrotask(() => {
-        if (document.activeElement === document.body) restore();
+        if (document.activeElement === document.body) {
+          restore();
+        }
       });
     };
   }, []);
@@ -81,6 +100,7 @@ function useSelectionBarFocusReturn() {
     ref: barRef,
     onFocus(event: FocusEvent<HTMLElement>) {
       const from = event.relatedTarget;
+
       // React bubbles focus from a menu the bar opened, so that is inside too.
       if (
         from instanceof HTMLElement &&
@@ -89,6 +109,7 @@ function useSelectionBarFocusReturn() {
       ) {
         cameFrom.current = from;
       }
+
       lastInside.current = event.target;
     },
   };
@@ -103,11 +124,12 @@ export function SelectionBarToolbar(
   props: Omit<ComponentProps<typeof Toolbar>, "ref" | "onFocus">,
 ) {
   const focusReturn = useSelectionBarFocusReturn();
+
   return <Toolbar {...props} {...focusReturn} />;
 }
 
 function isActionButton(
-  child: ReturnType<typeof Children.toArray>[number],
+  child: ReactNode,
 ): child is ReactElement<ComponentProps<typeof Button>> {
   return isValidElement(child) && child.type === Button;
 }
@@ -117,7 +139,22 @@ function SelectionBarActions({
   children,
 }: Pick<DataGridSelectionBarProps, "onClear" | "children">) {
   const focusReturn = useSelectionBarFocusReturn();
-  const content = Children.toArray(children);
+  const content = useFlatReactNodes(children);
+  const otherContent: ReactNode[] = [];
+
+  const actionButtons: {
+    key: string;
+    element: ReactElement<ComponentProps<typeof Button>>;
+  }[] = [];
+
+  for (const item of content) {
+    if (isActionButton(item.node)) {
+      actionButtons.push({ key: item.key, element: item.node });
+    } else {
+      otherContent.push(<Fragment key={item.key}>{item.node}</Fragment>);
+    }
+  }
+
   return (
     <div
       {...focusReturn}
@@ -126,17 +163,19 @@ function SelectionBarActions({
       {/* React bubbles events from a portal to its parents, so content that
           may open a dialog stays outside the toolbar's key and focus
           handlers, which would otherwise act on the dialog's fields. */}
-      {content.filter((child) => !isActionButton(child))}
+      {otherContent}
       {/* Only the bar's own actions form the toolbar. Other content, such as
           Web Studio's Payload actions, keeps its own Tab stops beside it. */}
       <Toolbar aria-label="Selected record actions">
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {content.filter(isActionButton).map((child) => (
+          {actionButtons.map(({ key, element }) => (
             <ToolbarButton
-              key={child.key}
-              disabled={child.props.disabled}
-              focusableWhenDisabled={child.props.focusableWhenDisabled ?? false}
-              render={child}
+              key={key}
+              disabled={element.props.disabled}
+              focusableWhenDisabled={
+                element.props.focusableWhenDisabled ?? false
+              }
+              render={element}
             />
           ))}
           {/* Phones keep the X (named for assistive tech) so the bar stays
@@ -179,6 +218,7 @@ export function DataGridSelectionBar({
   const active = count > 0;
   const label = `${count} ${count === 1 ? noun : `${noun}s`} selected`;
   const countId = useId();
+
   return (
     <div
       role={active ? "group" : undefined}

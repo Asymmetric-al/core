@@ -3,6 +3,8 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 
+import { logApiError } from "../shared/http-errors";
+
 const MONEY_TABLES = [
   "donations",
   "donor_pledges",
@@ -18,17 +20,6 @@ type QueryResult<T> = PromiseLike<{
   error: { message: string } | null;
 }>;
 
-type CleanupRpcs = {
-  rpc(
-    fn: "actor_gifts_without_donor",
-    args: { p_tenant_id: string; p_user_id: string },
-  ): QueryResult<string>;
-  rpc(
-    fn: "user_membership_tenants",
-    args: { p_user_id: string },
-  ): QueryResult<string>;
-};
-
 const DONOR_MONEY_TABLES = [
   "donations",
   "donor_pledges",
@@ -38,21 +29,81 @@ const DONOR_MONEY_TABLES = [
 
 async function rowsOf<T>(query: QueryResult<T>): Promise<T[]> {
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
   return data ?? [];
 }
 
 async function hasGivingHistory(supabase: AdminClient, userId: string) {
-  const named = async (table: string, column: string, values: string[]) => {
-    if (values.length === 0) return false;
-    const { count, error } = await supabase
-      .from(table)
-      .select("id", { count: "exact", head: true })
-      .in(column, values);
-    if (error) throw new Error(error.message);
+  const named = async (
+    table: (typeof MONEY_TABLES)[number],
+    column: "missionary_id" | "donor_id",
+    values: string[],
+  ) => {
+    if (values.length === 0) {
+      return false;
+    }
+
+    let query;
+
+    switch (table) {
+      case "donations": {
+        query = supabase
+          .from("donations")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "donor_pledges": {
+        query = supabase
+          .from("donor_pledges")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "staged_gifts": {
+        query = supabase
+          .from("staged_gifts")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "staged_gift_allocations": {
+        query = supabase
+          .from("staged_gift_allocations")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "donation_saga_outbox": {
+        query = supabase
+          .from("donation_saga_outbox")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      default: {
+        throw new Error(`Unexpected money table: ${String(table)}`);
+      }
+    }
+
+    const { count, error } = await query;
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
     return (count ?? 0) > 0;
   };
-  const rpcs = supabase as unknown as CleanupRpcs;
+
   const [
     links,
     membershipTenants,
@@ -66,7 +117,9 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
         .select("party_id, tenant_id")
         .eq("user_id", userId),
     ),
-    rowsOf<string>(rpcs.rpc("user_membership_tenants", { p_user_id: userId })),
+    rowsOf<string>(
+      supabase.rpc("user_membership_tenants", { p_user_id: userId }),
+    ),
     rowsOf<{ id: string }>(
       supabase.from("missionaries").select("id").eq("profile_id", userId),
     ),
@@ -77,7 +130,9 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
       supabase.from("profiles").select("tenant_id").eq("id", userId),
     ),
   ]);
+
   const partyIds = [...new Set(links.map((link) => link.party_id))];
+
   const [missionaries, linkedDonors] =
     partyIds.length === 0
       ? [[], []]
@@ -89,24 +144,33 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
             supabase.from("donors").select("id").in("party_id", partyIds),
           ),
         ]);
+
   const missionaryIds = [
     ...new Set([
       ...missionaries.map((row) => row.id),
       ...legacyMissionaries.map((row) => row.id),
     ]),
   ];
+
   const donorIds = [
     ...new Set([
       ...linkedDonors.map((row) => row.id),
       ...legacyDonors.map((row) => row.id),
     ]),
   ];
+
   for (const table of MONEY_TABLES) {
-    if (await named(table, "missionary_id", missionaryIds)) return true;
+    if (await named(table, "missionary_id", missionaryIds)) {
+      return true;
+    }
   }
+
   for (const table of DONOR_MONEY_TABLES) {
-    if (await named(table, "donor_id", donorIds)) return true;
+    if (await named(table, "donor_id", donorIds)) {
+      return true;
+    }
   }
+
   const tenantIds = [
     ...new Set([
       ...membershipTenants.filter((id): id is string => typeof id === "string"),
@@ -118,20 +182,26 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
         .filter((id): id is string => typeof id === "string"),
     ]),
   ];
+
   for (const tenantId of tenantIds) {
     const gifts = await rowsOf(
-      rpcs.rpc("actor_gifts_without_donor", {
+      supabase.rpc("actor_gifts_without_donor", {
         p_tenant_id: tenantId,
         p_user_id: userId,
       }),
     );
-    if (gifts.length > 0) return true;
+
+    if (gifts.length > 0) {
+      return true;
+    }
   }
+
   return false;
 }
 
 export async function POST(request: Request) {
   const cronSecret = serverEnv.CRON_SECRET;
+
   if (!cronSecret) {
     return NextResponse.json(
       { error: "Endpoint not configured" },
@@ -145,14 +215,20 @@ export async function POST(request: Request) {
 
   try {
     const { client: supabase, error: adminError } = getAdminClient();
+
     if (!supabase) {
       return NextResponse.json({ error: adminError }, { status: 503 });
     }
+
     const { data: users, error } = await supabase.auth.admin.listUsers();
 
     if (error) {
-      console.error("Error listing users:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      logApiError("auth.cleanup_demo_users.list", error);
+
+      return NextResponse.json(
+        { error: "Failed to list demo users." },
+        { status: 500 },
+      );
     }
 
     const now = Date.now();
@@ -161,6 +237,7 @@ export async function POST(request: Request) {
     const demoUsersToDelete = users.users.filter((user) => {
       const isDemo = user.email?.startsWith("demo-");
       const createdAt = new Date(user.created_at).getTime();
+
       return isDemo && createdAt < twentyFourHoursAgo;
     });
 
@@ -175,12 +252,14 @@ export async function POST(request: Request) {
         retained.push({ id: user.id, reason: "giving history" });
         continue;
       }
+
       const { error: deleteError } = await supabase.auth.admin.deleteUser(
         user.id,
       );
+
       if (deleteError) {
-        console.error(`Error deleting user ${user.id}:`, deleteError);
-        errors.push({ id: user.id, error: deleteError.message });
+        logApiError("auth.cleanup_demo_users.delete", deleteError);
+        errors.push({ id: user.id, error: "Failed to delete demo user." });
       } else {
         deletedUsers.push(user.id);
       }
@@ -197,7 +276,8 @@ export async function POST(request: Request) {
       { status: errors.length === 0 ? 200 : 500 },
     );
   } catch (error) {
-    console.error("Cleanup internal error:", error);
+    logApiError("auth.cleanup_demo_users", error);
+
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 },

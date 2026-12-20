@@ -1,7 +1,5 @@
 "use client";
 
-import type {} from "react/experimental";
-
 import { useReducedMotion } from "@asym/lib/motion";
 import {
   isViewTransitionsFeatureEnabled,
@@ -26,17 +24,18 @@ export function SharedNamedViewTransition({
 }: SharedNamedViewTransitionProps) {
   const reduceMotion = useReducedMotion();
   const supportsViewTransitions = useSupportsViewTransitions();
+
   const enabled =
     isViewTransitionsFeatureEnabled() &&
     supportsViewTransitions &&
     reduceMotion !== true;
 
   if (!enabled) {
-    return className ? (
-      <div className={className}>{children}</div>
-    ) : (
-      <>{children}</>
-    );
+    if (className) {
+      return <div className={className}>{children}</div>;
+    }
+
+    return children;
   }
 
   return (

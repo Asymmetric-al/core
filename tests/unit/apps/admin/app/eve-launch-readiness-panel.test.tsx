@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * The launch readiness panel is the only human surface for the Eve release
@@ -17,7 +17,16 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { EveLaunchReadinessPanel } from "../../../../../apps/admin/app/(app)/settings/eve/launch-readiness-panel";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
@@ -51,7 +60,7 @@ const PLATFORM_OPERATORS = [
   },
 ];
 
-function readinessBody(governance: Record<string, unknown>) {
+function readinessBody(governance: typeof CLEARED_GOVERNANCE) {
   return {
     canActivate: false,
     canReview: false,
@@ -61,15 +70,18 @@ function readinessBody(governance: Record<string, unknown>) {
   };
 }
 
-type PeopleAnswer = { status: number; operators?: unknown[] };
+type PeopleAnswer = { status: number; operators?: unknown[] | { id: string } };
 
 function stubReadinessFetch(
-  governance: Record<string, unknown>,
-  people: PeopleAnswer = { status: 200, operators: PLATFORM_OPERATORS },
+  governance: typeof CLEARED_GOVERNANCE,
+  answer?: PeopleAnswer,
 ) {
+  const people = answer ?? { status: 200, operators: PLATFORM_OPERATORS };
+
   const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
-    if (String(url).startsWith(OPERATORS_URL)) {
+    if (url.startsWith(OPERATORS_URL)) {
       const ok = people.status >= 200 && people.status < 300;
+
       return {
         ok,
         status: people.status,
@@ -84,13 +96,16 @@ function stubReadinessFetch(
               },
       };
     }
+
     return {
       ok: true,
       status: 200,
       json: async () => readinessBody(governance),
     };
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -102,13 +117,16 @@ async function choosePlatformOperator(
   const picker = await view.findByRole("combobox", {
     name: "Platform operator",
   });
+
   await waitFor(() =>
     expect(picker.getAttribute("aria-disabled")).not.toBe("true"),
   );
   fireEvent.click(picker);
+
   const searchBox = await view.findByRole("combobox", {
     name: "Search platform operators by name or email",
   });
+
   fireEvent.change(searchBox, { target: { value: search } });
   fireEvent.click(await view.findByRole("option", { name: optionName }));
 }
@@ -130,11 +148,16 @@ afterEach(() => {
 describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: the picker asks the operator route, not role=super_admin, which listed nobody, and says platform operator)", () => {
   it("announces an in-flight control change and prevents duplicate submission", async () => {
     let finishMutation: () => void = () => {};
+
     const pendingMutation = new Promise<void>((resolve) => {
       finishMutation = resolve;
     });
+
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") await pendingMutation;
+      if (init?.method === "POST") {
+        await pendingMutation;
+      }
+
       return {
         ok: true,
         json: async () => ({
@@ -146,6 +169,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
         }),
       };
     });
+
     vi.stubGlobal("fetch", fetchMock);
     const view = renderPanel();
     await view.findByText("Latest manifest");
@@ -157,7 +181,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     );
     const action = view.getByRole("button", { name: "Emergency off" });
     fireEvent.click(action);
-    expect(await view.findByRole("status")).toHaveProperty(
+    await expect(view.findByRole("status")).resolves.toHaveProperty(
       "textContent",
       "Updating launch readiness…",
     );
@@ -184,29 +208,30 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const reason = view.getByRole("textbox", {
       name: "Reason for this change",
     });
+
     const emergencyOff = view.getByRole("button", { name: "Emergency off" });
-    expect((emergencyOff as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(emergencyOff, HTMLButtonElement);
+    expect(emergencyOff.disabled).toBe(true);
 
     fireEvent.change(reason, { target: { value: "Planned first-run stop" } });
 
-    expect((emergencyOff as HTMLButtonElement).disabled).toBe(false);
-    expect(
-      (
-        view.getByRole("button", {
-          name: "Grant: Can review launch evidence",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    expect(emergencyOff.disabled).toBe(false);
+
+    const grantReview = () => {
+      const button = view.getByRole("button", {
+        name: "Grant: Can review launch evidence",
+      });
+
+      assert.instanceOf(button, HTMLButtonElement);
+
+      return button;
+    };
+
+    expect(grantReview().disabled).toBe(true);
 
     await choosePlatformOperator(view, "Ada", /Ada Operator/);
 
-    expect(
-      (
-        view.getByRole("button", {
-          name: "Grant: Can review launch evidence",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+    expect(grantReview().disabled).toBe(false);
   });
 
   it("says launch permissions can only go to a platform operator who belongs to this organization", async () => {
@@ -220,6 +245,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const picker = await view.findByRole("combobox", {
       name: "Platform operator",
     });
+
     expect(picker.getAttribute("aria-describedby")).toBeTruthy();
     expect(
       view.getByText(
@@ -238,13 +264,11 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
 
     await view.findByText("Latest manifest");
     // Only the operators the grant accepts here are eligible, never all users.
+    expect(fetchMock.mock.calls.some(([url]) => url === OPERATORS_URL)).toBe(
+      true,
+    );
     expect(
-      fetchMock.mock.calls.some(([url]) => String(url) === OPERATORS_URL),
-    ).toBe(true);
-    expect(
-      fetchMock.mock.calls.some(([url]) =>
-        String(url).startsWith("/api/admin/users"),
-      ),
+      fetchMock.mock.calls.some(([url]) => url.startsWith("/api/admin/users")),
     ).toBe(false);
 
     fireEvent.change(
@@ -262,11 +286,14 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
         fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
       ).toHaveLength(1),
     );
+
     const post = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
     );
+
     expect(post?.[0]).toBe("/api/admin/eve/launch-readiness");
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+    const body = post?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       kind: "permission",
       enabled: true,
       permission: "release.activate",
@@ -283,6 +310,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     await view.findByRole("combobox", { name: "Platform operator" });
 
     expect(view.queryByText(/release\.(review|activate)/)).toBeNull();
+
     for (const name of [
       "Grant: Can review launch evidence",
       "Revoke: Can review launch evidence",
@@ -298,9 +326,11 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const view = renderPanel();
 
     await view.findByText("Latest manifest");
+
     const picker = await view.findByRole("combobox", {
       name: "Platform operator",
     });
+
     await waitFor(() =>
       expect(
         view.getByText("No platform operators belong to this organization."),
@@ -322,11 +352,9 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const view = renderPanel();
 
     await view.findByText("Latest manifest");
-    expect(
-      await view.findByText(
-        "Only a platform operator can grant launch permissions.",
-      ),
-    ).toBeTruthy();
+    await expect(
+      view.findByText("Only a platform operator can grant launch permissions."),
+    ).resolves.toBeTruthy();
     expect(
       view.queryByRole("combobox", { name: "Platform operator" }),
     ).toBeNull();
@@ -355,14 +383,14 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     async (_what, operators) => {
       stubReadinessFetch(CLEARED_GOVERNANCE, {
         status: 200,
-        operators: operators as unknown[],
+        operators,
       });
       const view = renderPanel();
 
       await view.findByText("Latest manifest");
-      expect(
-        await view.findByText(/could not load the list of platform operators/i),
-      ).toBeTruthy();
+      await expect(
+        view.findByText(/could not load the list of platform operators/i),
+      ).resolves.toBeTruthy();
       expect(
         view.queryByText("No platform operators belong to this organization."),
       ).toBeNull();
@@ -377,9 +405,11 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const view = renderPanel();
 
     await view.findByText("Latest manifest");
+
     const idField = await view.findByRole("textbox", {
       name: "Platform operator's profile ID",
     });
+
     expect(
       view.getByText(/could not load the list of platform operators/i),
     ).toBeTruthy();
@@ -400,10 +430,13 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
         fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
       ).toHaveLength(1),
     );
+
     const post = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
     );
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+
+    const body = post?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       kind: "permission",
       enabled: false,
       permission: "release.review",
@@ -422,6 +455,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     });
     // Plain guidance on where the ID lives, not just a bare UUID box.
     expect(view.getByText(/copy it from Authentication > Users/i)).toBeTruthy();
+
     const retry = view.getByRole("button", {
       name: "Load platform operators again",
     });
@@ -435,12 +469,13 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const picker = await view.findByRole("combobox", {
       name: "Platform operator",
     });
+
     expect(picker).toBeTruthy();
     expect(
       view.queryByRole("textbox", { name: "Platform operator's profile ID" }),
     ).toBeNull();
     expect(
-      fetchMock.mock.calls.filter(([url]) => String(url) === OPERATORS_URL),
+      fetchMock.mock.calls.filter(([url]) => url === OPERATORS_URL),
     ).toHaveLength(2);
   });
 
@@ -454,6 +489,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const activate = view.getByRole("button", {
       name: "Activate this deployment",
     });
+
     const emergencyOff = view.getByRole("button", { name: "Emergency off" });
     expect(activate.getAttribute("data-variant")).toBe("outline");
     expect(emergencyOff.getAttribute("data-variant")).toBe("outline");
@@ -495,6 +531,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     const view = renderPanel();
 
     await view.findByText("Latest manifest");
+
     const tone = (label: string) =>
       view
         .getByText(label)
@@ -514,12 +551,15 @@ describe("Eve launch evidence import form", () => {
     stubReadinessFetch(CLEARED_GOVERNANCE);
     const view = renderPanel();
     await view.findByText("Latest manifest");
+
     const reason = view.getByRole("textbox", {
       name: "Reason for this change",
     });
+
     expect(
-      document.getElementById(reason.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
+      document.querySelector(
+        `[id="${reason.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
     ).toContain("Every button below needs a reason");
   });
 
@@ -532,9 +572,11 @@ describe("Eve launch evidence import form", () => {
       const fetchMock = stubReadinessFetch(CLEARED_GOVERNANCE);
       const view = renderPanel();
       await view.findByText("Latest manifest");
+
       const evidence = view.getByRole("textbox", {
         name: "Signed-off launch evidence (JSON)",
       });
+
       fireEvent.change(evidence, { target: { value } });
       const submit = view.getByRole("button", { name: "Validate and import" });
       expect(submit.hasAttribute("disabled")).toBe(false);
@@ -546,8 +588,9 @@ describe("Eve launch evidence import form", () => {
 
       expect(evidence.getAttribute("aria-invalid")).toBe("true");
       expect(
-        document.getElementById(evidence.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
+        document.querySelector(
+          `[id="${evidence.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
       ).toBe(message);
       expect(document.activeElement).toBe(evidence);
       expect(
@@ -563,9 +606,11 @@ describe("Eve launch evidence import form", () => {
     const fetchMock = stubReadinessFetch(CLEARED_GOVERNANCE);
     const view = renderPanel();
     await view.findByText("Latest manifest");
+
     const evidence = view.getByRole("textbox", {
       name: "Signed-off launch evidence (JSON)",
     });
+
     fireEvent.change(evidence, {
       target: { value: '{"schemaVersion":"eve-launch-manifest-v1"}' },
     });
@@ -574,7 +619,9 @@ describe("Eve launch evidence import form", () => {
       const post = fetchMock.mock.calls.find(
         ([, init]) => init?.method === "POST",
       );
-      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+
+      const body = post?.[1]?.body;
+      expect(JSON.parse(z.string().parse(body))).toMatchObject({
         kind: "manifest",
         document: { schemaVersion: "eve-launch-manifest-v1" },
       });

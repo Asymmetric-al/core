@@ -11,8 +11,9 @@ describe("AL-2671 lane A3, item 12: one signature normalizer for both migration 
   it.each(GATES)(
     "%s imports the shared normalizer and keeps no copy of it",
     (gate) => {
-      const text = readFileSync(gate, "utf8");
+      const text = readFileSync(gate, "utf-8");
       expect(text).toMatch(/from "\.\.\/lib\/sql-signature\.mjs";/);
+
       for (const copy of [
         "function normalizeSqlType",
         "function normalizeParameterType",
@@ -22,8 +23,9 @@ describe("AL-2671 lane A3, item 12: one signature normalizer for both migration 
         "function extractBalancedParens",
         "const SQL_TYPE_ALIASES",
         "const MULTI_WORD_SQL_TYPES",
-      ])
+      ]) {
         expect(text, copy).not.toContain(copy);
+      }
     },
   );
 });

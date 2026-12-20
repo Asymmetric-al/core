@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   act,
   cleanup,
@@ -8,28 +9,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 
-const mocks = vi.hoisted(() => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-vi.mock("sonner", () => ({ toast: mocks.toast }));
-vi.mock("@asym/database/hooks", () => ({
-  refreshPendingFollowRequestCount: vi.fn(),
-}));
-// The editor loads lazily and is not what these tests are about.
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
-vi.mock(
-  "../../../../../../apps/missionary/app/feed/feed-follow-requests",
-  () => ({ FollowerRequestsCard: () => null }),
-);
+const toastId: unknown = expect.any(Number);
+let beforeDelete: ReadonlySet<ReturnType<typeof toast.getHistory>[number]>;
 
 const { default: WorkerFeed } =
   await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
@@ -48,25 +33,29 @@ function post(id: string, title: string, status = "published") {
 }
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
 
 const fetchMock = vi.fn<typeof fetch>();
+
 const published = [
   post("post-1", "New classroom"),
   post("post-2", "Clean water"),
 ];
+
 const drafts = [
   post("draft-1", "Harvest plans", "draft"),
   post("draft-2", "Prayer for rain", "draft"),
 ];
+
 let deleteResponse: () => Promise<Response> = async () => json(200, {});
 
 beforeEach(() => {
   vi.clearAllMocks();
+  beforeDelete = new Set(toast.getHistory());
   deleteResponse = async () => json(200, {});
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("scrollTo", vi.fn());
@@ -81,16 +70,25 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   fetchMock.mockImplementation(async (input, init) => {
-    const url = String(input);
+    const url = input instanceof Request ? input.url : String(input);
     const method = init?.method ?? "GET";
-    if (url.startsWith("/api/posts?status=published"))
+
+    if (url.startsWith("/api/posts?status=published")) {
       return json(200, { posts: published });
-    if (url.startsWith("/api/posts?status=draft"))
+    }
+
+    if (url.startsWith("/api/posts?status=draft")) {
       return json(200, { posts: drafts });
-    if (url.startsWith("/api/follower-requests?"))
+    }
+
+    if (url.startsWith("/api/follower-requests?")) {
       return json(200, { requests: [] });
-    if (url.startsWith("/api/posts/") && method === "DELETE")
-      return deleteResponse();
+    }
+
+    if (url.startsWith("/api/posts/") && method === "DELETE") {
+      return await deleteResponse();
+    }
+
     throw new Error(`unexpected ${method} ${url}`);
   });
 });
@@ -108,17 +106,21 @@ async function openDeleteFor(title: string) {
   const trigger = await screen.findByRole("button", {
     name: `Update actions for ${title}`,
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
   const dialog = await screen.findByRole("alertdialog", {
     name: `Delete ${title}?`,
   });
+
   return { dialog, trigger };
 }
 
-it("keeps the dialog open while deleting, then focuses the next update’s actions", async () => {
+test("keeps the dialog open while deleting, then focuses the next update’s actions", async () => {
   let respond = (_response: Response) => {};
+
   deleteResponse = () =>
     new Promise<Response>((resolve) => {
       respond = resolve;
@@ -157,7 +159,7 @@ it("keeps the dialog open while deleting, then focuses the next update’s actio
   );
 });
 
-it("reports a failed delete inside the dialog and deletes on retry", async () => {
+test("reports a failed delete inside the dialog and deletes on retry", async () => {
   deleteResponse = async () => json(500, {});
   renderWithDrafts(<WorkerFeed />);
   const { dialog } = await openDeleteFor("New classroom");
@@ -168,15 +170,24 @@ it("reports a failed delete inside the dialog and deletes on retry", async () =>
   );
   expect(screen.getByRole("alertdialog")).toBe(dialog);
   expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
-  expect(mocks.toast.error).not.toHaveBeenCalled();
+  expect(
+    toast.getHistory().filter((item) => !beforeDelete.has(item)),
+  ).not.toContainEqual(expect.objectContaining({ type: "error" }));
 
   deleteResponse = async () => json(200, {});
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(mocks.toast.success).toHaveBeenCalledWith("Update deleted");
+  expect(
+    toast.getHistory().filter((item) => !beforeDelete.has(item)),
+  ).toContainEqual({
+    type: "success",
+    title: "Update deleted",
+    id: toastId,
+    dismissible: true,
+  });
 });
 
-it("returns focus to the update’s own actions when the delete is kept", async () => {
+test("returns focus to the update’s own actions when the delete is kept", async () => {
   renderWithDrafts(<WorkerFeed />);
   const { dialog, trigger } = await openDeleteFor("Clean water");
   fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
@@ -184,7 +195,7 @@ it("returns focus to the update’s own actions when the delete is kept", async 
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("focuses the previous update after deleting the last, then the composer once none are left", async () => {
+test("focuses the previous update after deleting the last, then the composer once none are left", async () => {
   renderWithDrafts(<WorkerFeed />);
   let { dialog } = await openDeleteFor("Clean water");
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -203,7 +214,7 @@ it("focuses the previous update after deleting the last, then the composer once 
   );
 });
 
-it("focuses the next draft’s actions after deleting a draft", async () => {
+test("focuses the next draft’s actions after deleting a draft", async () => {
   renderWithDrafts(<WorkerFeed />);
   fireEvent.click(await screen.findByRole("tab", { name: /Drafts/ }));
   const { dialog } = await openDeleteFor("Harvest plans");

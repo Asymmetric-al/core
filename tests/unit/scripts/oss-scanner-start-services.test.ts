@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
  * The script runs only as root inside the scanner image at /src, so this
  * reads its launch from the source rather than running it.
  */
-const SCRIPT = readFileSync(".oss-scanner/start-services.sh", "utf8");
+const SCRIPT = readFileSync(".oss-scanner/start-services.sh", "utf-8");
 
 describe("the OSS scanner's app servers", () => {
   it("bind Mission Control, the donor app and the missionary workspace by the loopback name, IPv4 first", () => {
@@ -24,7 +24,7 @@ describe("the OSS scanner's app servers", () => {
       /case "\$app" in admin\|donor\|missionary\) host=localhost ;; \*\) host=127\.0\.0\.1 ;; esac/,
     );
     expect(SCRIPT).toContain(
-      'export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first"',
+      `export NODE_OPTIONS="\${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first"`,
     );
     expect(SCRIPT).toContain('--port "$3" --hostname "$4"');
     expect(SCRIPT).not.toContain("--hostname 127.0.0.1");
@@ -40,7 +40,7 @@ describe("the OSS scanner's app servers", () => {
         "git",
         ["ls-files", "-s", ".oss-scanner/start-services.sh"],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
         },
       ),
     ).toMatch(/^100755 /);

@@ -1,10 +1,11 @@
 "use client";
+
 import { custodyImageSource } from "@asym/database/media-address";
-import Image from "@tiptap/extension-image";
+import { Image } from "@tiptap/extension-image";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 
 import { ResizableImageView } from "./image-node-view";
-import { normalizeImageWidth } from "./image-resize";
+import { isImageWidthAttribute, normalizeImageWidth } from "./image-resize";
 
 export const ResizableImageExtension = Image.extend({
   addAttributes() {
@@ -12,14 +13,24 @@ export const ResizableImageExtension = Image.extend({
       ...this.parent?.(),
       src: {
         default: null,
-        renderHTML: ({ src }) => ({ src: custodyImageSource(src) ?? src }),
+        renderHTML: (attributes) => {
+          const source: unknown = attributes.src;
+
+          return { src: custodyImageSource(source) ?? source };
+        },
       },
       width: {
         default: "100%",
         renderHTML: (attributes) => {
-          const width = normalizeImageWidth(attributes.width);
+          const attribute: unknown = attributes.width;
 
-          if (width === "100%") return {};
+          const width = normalizeImageWidth(
+            isImageWidthAttribute(attribute) ? attribute : null,
+          );
+
+          if (width === "100%") {
+            return {};
+          }
 
           return { style: `width: ${width}` };
         },

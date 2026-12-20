@@ -8,8 +8,8 @@
     "dev:playwright": "next dev",
     "build": "node ../../scripts/cms/check-payload-database-config.mjs && next build",
     "start": "next start",
-    "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
+    "typecheck": "next typegen && node ../../tooling/quality/typecheck.mts --noEmit",
     "cms:migrate": "node ../../scripts/cms/run-payload-command.mjs migrate",
     "cms:migrate:create": "node ../../scripts/cms/run-payload-command.mjs migrate:create",
     "cms:migrate:status": "node ../../scripts/cms/run-payload-command.mjs migrate:status",
@@ -68,9 +68,8 @@
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "eslint": "10.13.0",
     "postcss": "8.5.31",
     "tailwindcss": "4.3.3",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

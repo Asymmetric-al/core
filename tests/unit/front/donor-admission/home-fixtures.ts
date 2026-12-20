@@ -22,39 +22,49 @@ export const READY_SITE_A = `ready-site-a.localhost:${PORT}`;
 export const HOME_A_NAME = "home-a.localhost";
 
 export function sqlHost(host: string): string | null {
-  if (Buffer.byteLength(host, "utf8") > 300) return null;
+  if (Buffer.byteLength(host, "utf-8") > 300) {
+    return null;
+  }
+
   return host.replace(/\.?(:[0-9]+)?$/, "").toLowerCase();
 }
 
-export const NAMES: Record<string, Answer> = {
-  "home-a.localhost": hostRow(TA),
-  "home-b.localhost": hostRow(TB),
-  "site-a.localhost": hostRow(TA, { is_home: false, surfaces: ["website"] }),
-  "second-a.localhost": hostRow(TA, {
-    is_home: false,
-    surfaces: ["website", "donor_account"],
-  }),
-  "bare-b.localhost": hostRow(TB, { surfaces: ["donor_account"] }),
-  "ready-b.localhost": hostRow(TB, { state: "ready" }),
-  "orphan-a.localhost": hostRow(TA, { is_home: false, surfaces: ["website"] }),
-  "staff-a.localhost": hostRow(TA, { is_home: false, surfaces: ["staff"] }),
-  "ready-site-a.localhost": hostRow(TA, {
-    is_home: false,
-    surfaces: ["website"],
-    state: "ready",
-  }),
-};
+export const NAMES = new Map(
+  Object.entries({
+    "home-a.localhost": hostRow(TA),
+    "home-b.localhost": hostRow(TB),
+    "site-a.localhost": hostRow(TA, { is_home: false, surfaces: ["website"] }),
+    "second-a.localhost": hostRow(TA, {
+      is_home: false,
+      surfaces: ["website", "donor_account"],
+    }),
+    "bare-b.localhost": hostRow(TB, { surfaces: ["donor_account"] }),
+    "ready-b.localhost": hostRow(TB, { state: "ready" }),
+    "orphan-a.localhost": hostRow(TA, {
+      is_home: false,
+      surfaces: ["website"],
+    }),
+    "staff-a.localhost": hostRow(TA, { is_home: false, surfaces: ["staff"] }),
+    "ready-site-a.localhost": hostRow(TA, {
+      is_home: false,
+      surfaces: ["website"],
+      state: "ready",
+    }),
+  } satisfies Record<string, Answer>),
+);
 
-export const HOMES: Record<string, Answer> = {
-  "site-a.localhost": {
-    data: [{ primary_domain: HOME_A_NAME }],
-    error: null,
-  },
-  "second-a.localhost": {
-    data: [{ primary_domain: HOME_A_NAME }],
-    error: null,
-  },
-};
+export const HOMES = new Map(
+  Object.entries({
+    "site-a.localhost": {
+      data: [{ primary_domain: HOME_A_NAME }],
+      error: null,
+    },
+    "second-a.localhost": {
+      data: [{ primary_domain: HOME_A_NAME }],
+      error: null,
+    },
+  } satisfies Record<string, Answer>),
+);
 
 const NONE: Answer = { data: [], error: null };
 
@@ -81,8 +91,8 @@ export function resetHomeMode(state: HomeState) {
   state.lookups = [];
   state.homeReads = [];
   state.offMode = false;
-  state.answer = (host) => NAMES[sqlHost(host) ?? ""] ?? NONE;
-  state.homeAnswer = (host) => HOMES[sqlHost(host) ?? ""] ?? NONE;
+  state.answer = (host) => NAMES.get(sqlHost(host) ?? "") ?? NONE;
+  state.homeAnswer = (host) => HOMES.get(sqlHost(host) ?? "") ?? NONE;
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   vi.stubEnv("FRONT_ADMIN_ORIGIN", "http://localhost:25201");
@@ -97,8 +107,12 @@ export function siteRequest(
   init: Init & { url?: string } = {},
 ) {
   const { url, ...rest } = init;
-  const headers: Record<string, string> = { ...(rest.headers ?? {}) };
-  if (host !== null && !("host" in headers)) headers.host = host;
+  const headers = { ...rest.headers };
+
+  if (host !== null && !("host" in headers)) {
+    headers.host = host;
+  }
+
   return new NextRequest(url ?? `http://${host ?? SITE_A}${path}`, {
     ...rest,
     headers,

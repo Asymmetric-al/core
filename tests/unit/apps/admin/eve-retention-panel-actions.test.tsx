@@ -7,7 +7,8 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { EveRetentionPanel } from "../../../../apps/admin/app/(app)/settings/eve/retention-panel";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -21,27 +22,34 @@ afterEach(() => {
   getQueryClient().clear();
 });
 
-it("preserves the expiry action and blocks duplicate activation while pending", async () => {
+test("preserves the expiry action and blocks duplicate activation while pending", async () => {
   let completeExpiry: ((response: Response) => void) | undefined;
+
   const pendingExpiry = new Promise<Response>((resolve) => {
     completeExpiry = resolve;
   });
+
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     expect(input).toBe("/api/admin/eve/retention");
-    if (init?.method === "POST") return pendingExpiry;
+
+    if (init?.method === "POST") {
+      return pendingExpiry;
+    }
+
     return Promise.resolve(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           categories: [],
           artifacts: [],
           holds: [],
           lifecycle: [],
           requestId: "fixture-request",
-        }),
+        },
         { status: 200 },
       ),
     );
   });
+
   vi.stubGlobal("fetch", fetchMock);
   const queryClient = getQueryClient();
 
@@ -51,6 +59,7 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
         <EveRetentionPanel />
       </QueryProvider>,
     );
+
     await waitFor(() =>
       expect(view.getByText("No replay artifacts.")).toBeTruthy(),
     );
@@ -67,18 +76,18 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
     expect(
       fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
     ).toHaveLength(1);
+
     const [, request] =
       fetchMock.mock.calls.find(([, init]) => init?.method === "POST") ?? [];
+
     expect(request?.credentials).toBe("same-origin");
-    expect(JSON.parse(String(request?.body))).toEqual({
+    expect(JSON.parse(z.string().parse(request?.body))).toEqual({
       action: "run_expiry",
       limit: 100,
     });
 
     await act(async () => {
-      completeExpiry?.(
-        new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      );
+      completeExpiry?.(Response.json({ ok: true }, { status: 200 }));
       await pendingExpiry;
     });
     await waitFor(() =>
@@ -89,11 +98,12 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
   }
 });
 
-it("keeps the existing permission-error response visible without inventing success", async () => {
+test("keeps the existing permission-error response visible without inventing success", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       expect(input).toBe("/api/admin/eve/retention");
+
       const payload =
         init?.method === "POST"
           ? { error: "Forbidden" }
@@ -104,20 +114,23 @@ it("keeps the existing permission-error response visible without inventing succe
               lifecycle: [],
               requestId: "fixture-request",
             };
+
       return Promise.resolve(
-        new Response(JSON.stringify(payload), {
+        Response.json(payload, {
           status: init?.method === "POST" ? 403 : 200,
         }),
       );
     }),
   );
   const queryClient = getQueryClient();
+
   try {
     const view = render(
       <QueryProvider>
         <EveRetentionPanel />
       </QueryProvider>,
     );
+
     await waitFor(() =>
       expect(view.getByText("No replay artifacts.")).toBeTruthy(),
     );

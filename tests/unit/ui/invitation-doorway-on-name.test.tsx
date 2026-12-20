@@ -6,7 +6,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { InvitationDoorway } from "../../../packages/ui/components/auth/InvitationDoorway";
 
@@ -21,10 +29,13 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
   fetchSpy.mockResolvedValueOnce(
-    new Response(JSON.stringify({ tenant_id: TENANT }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    }),
+    Response.json(
+      { tenant_id: TENANT },
+      {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      },
+    ),
   );
 });
 
@@ -36,7 +47,7 @@ afterEach(() => {
 });
 
 async function acceptedDestination() {
-  const navigate = vi.fn();
+  const navigate = vi.fn<(url: string) => void>();
   render(
     <InvitationDoorway
       selector={SELECTOR}
@@ -46,19 +57,23 @@ async function acceptedDestination() {
   );
   await waitFor(() => expect(window.location.hash).toBe(""));
   fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
-  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
-  return navigate.mock.calls[0]![0] as string;
+  await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+
+  const firstCall = navigate.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  return firstCall[0];
 }
 
 describe("the invitation doorway's fallback", () => {
   it("is / with the switch on, never /<tenant> (base: /<tenant>)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    expect(await acceptedDestination()).toBe("/");
+    await expect(acceptedDestination()).resolves.toBe("/");
   });
 
   it("is /<tenant> with the switch off (guard)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
-    expect(await acceptedDestination()).toBe(`/${TENANT}`);
+    await expect(acceptedDestination()).resolves.toBe(`/${TENANT}`);
   });
 });

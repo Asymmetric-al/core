@@ -8,7 +8,7 @@ const donorAvatarUrlSchema = z
   .refine(
     (value) =>
       Boolean(custodyImagePath(value) && !value.includes("?")) ||
-      z.string().url().safeParse(value).success,
+      z.url().safeParse(value).success,
     "Invalid avatar URL",
   );
 
@@ -25,20 +25,29 @@ export const donorPortalPatchSchema = z
     preferredLanguage: z.string().trim().max(20).optional(),
     doNotContact: z.boolean().optional(),
     doNotEmail: z.boolean().optional(),
-    givingPreferences: z.record(z.string(), z.unknown()).optional(),
+    givingPreferences: z.record(z.string(), z.json().optional()).optional(),
   })
   .strict();
 
 export type DonorSettingsPatch = z.infer<typeof donorPortalPatchSchema>;
 
-/** Split a snapshot `displayName` into first/last for prefill (last = remainder). */
-export function splitDisplayName(displayName: string | null | undefined): {
+export type SplitDisplayName = {
   firstName: string;
   lastName: string;
-} {
+};
+
+/** Split a snapshot `displayName` into first/last for prefill (last = remainder). */
+export function splitDisplayName(
+  displayName: string | null | undefined,
+): SplitDisplayName {
   const trimmed = (displayName ?? "").trim();
-  if (!trimmed) return { firstName: "", lastName: "" };
+
+  if (!trimmed) {
+    return { firstName: "", lastName: "" };
+  }
+
   const [firstName = "", ...rest] = trimmed.split(/\s+/);
+
   return { firstName, lastName: rest.join(" ") };
 }
 
@@ -46,11 +55,13 @@ function personalNameParts(input: {
   firstName?: string | null;
   lastName?: string | null;
   fullName?: string | null;
-}): { firstName: string; lastName: string } {
+}): SplitDisplayName {
   const partsMissing = !input.firstName?.trim() && !input.lastName?.trim();
+
   if (partsMissing && input.fullName?.trim()) {
     return splitDisplayName(input.fullName);
   }
+
   return {
     firstName: input.firstName ?? "",
     lastName: input.lastName ?? "",
@@ -76,9 +87,11 @@ export function buildProfileFormState(input: {
 }): DonorProfileFormState {
   const structured =
     input.firstName !== undefined || input.lastName !== undefined;
+
   const { firstName, lastName } = structured
     ? personalNameParts(input)
     : splitDisplayName(input.displayName);
+
   return {
     firstName,
     lastName,
@@ -94,27 +107,50 @@ export function buildDonorSettingsPatch(
   const parsed = donorPortalPatchSchema.parse(input);
   const patch: DonorSettingsPatch = {};
 
-  if (parsed.firstName !== undefined) patch.firstName = parsed.firstName;
-  if (parsed.lastName !== undefined) patch.lastName = parsed.lastName;
-  if (parsed.displayName !== undefined) patch.displayName = parsed.displayName;
-  if (parsed.phone !== undefined) patch.phone = parsed.phone;
-  if (parsed.avatarUrl !== undefined) patch.avatarUrl = parsed.avatarUrl;
+  if (parsed.firstName !== undefined) {
+    patch.firstName = parsed.firstName;
+  }
+
+  if (parsed.lastName !== undefined) {
+    patch.lastName = parsed.lastName;
+  }
+
+  if (parsed.displayName !== undefined) {
+    patch.displayName = parsed.displayName;
+  }
+
+  if (parsed.phone !== undefined) {
+    patch.phone = parsed.phone;
+  }
+
+  if (parsed.avatarUrl !== undefined) {
+    patch.avatarUrl = parsed.avatarUrl;
+  }
+
   if (parsed.preferredContact !== undefined) {
     patch.preferredContact = parsed.preferredContact;
   }
+
   if (parsed.receiptEmailFrequency !== undefined) {
     patch.receiptEmailFrequency = parsed.receiptEmailFrequency;
   }
+
   if (parsed.defaultUpdateFrequency !== undefined) {
     patch.defaultUpdateFrequency = parsed.defaultUpdateFrequency;
   }
+
   if (parsed.preferredLanguage !== undefined) {
     patch.preferredLanguage = parsed.preferredLanguage;
   }
+
   if (parsed.doNotContact !== undefined) {
     patch.doNotContact = parsed.doNotContact;
   }
-  if (parsed.doNotEmail !== undefined) patch.doNotEmail = parsed.doNotEmail;
+
+  if (parsed.doNotEmail !== undefined) {
+    patch.doNotEmail = parsed.doNotEmail;
+  }
+
   if (parsed.givingPreferences !== undefined) {
     patch.givingPreferences = parsed.givingPreferences;
   }
@@ -149,15 +185,24 @@ export function buildDonorProfileSettingsPatch(
     if (!next.firstName) {
       return { ok: false, errorMessage: "First name is required." };
     }
+
     patch.firstName = next.firstName;
   }
-  if (next.lastName !== before.lastName) patch.lastName = next.lastName;
-  if (next.phone !== before.phone) patch.phone = next.phone || null;
+
+  if (next.lastName !== before.lastName) {
+    patch.lastName = next.lastName;
+  }
+
+  if (next.phone !== before.phone) {
+    patch.phone = next.phone || null;
+  }
+
   if (next.avatarUrl !== before.avatarUrl) {
     patch.avatarUrl = next.avatarUrl || null;
   }
 
   const parsedPatch = donorPortalPatchSchema.safeParse(patch);
+
   if (!parsedPatch.success) {
     return { ok: false, errorMessage: "Please check your profile details." };
   }

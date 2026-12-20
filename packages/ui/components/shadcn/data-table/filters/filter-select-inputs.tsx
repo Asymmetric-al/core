@@ -1,8 +1,10 @@
 "use client";
 
 import { Check, ChevronDown, Search, X } from "lucide-react";
-import { useMemo, useRef, type Ref } from "react";
+import { useMemo, useRef } from "react";
+import type { Ref } from "react";
 
+import { isText } from "../../../../lib/guards";
 import { cn } from "../../../../lib/utils";
 import { Badge } from "../../badge";
 import { Button } from "../../button";
@@ -47,6 +49,7 @@ function useFilterItems(field: FilterFieldDefinition) {
 
 function matchesFilterOption(option: FilterOption, query: string) {
   const search = query.trim().toLocaleLowerCase();
+
   return (
     option.label.toLocaleLowerCase().includes(search) ||
     option.value.toLocaleLowerCase().includes(search)
@@ -117,6 +120,7 @@ export function FilterSelectInput({
   className,
 }: FilterSelectInputProps) {
   const items = useFilterItems(field);
+
   const selectedOption = field.options?.find(
     (option) => option.value === value,
   );
@@ -124,7 +128,7 @@ export function FilterSelectInput({
   return (
     <Combobox
       items={items}
-      value={typeof value === "string" ? value : null}
+      value={isText(value) ? value : null}
       onValueChange={(nextValue) =>
         onChange(nextValue === value ? "" : (nextValue ?? ""))
       }
@@ -167,10 +171,13 @@ export function FilterMultiSelectInput({
   const anchorRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
   const selectedValues = Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
+
   const selectedValueSet = new Set(selectedValues);
+
   const selectedOptions =
     field.options?.filter((option) => selectedValueSet.has(option.value)) ?? [];
 
@@ -182,7 +189,9 @@ export function FilterMultiSelectInput({
       onValueChange={onChange}
       filter={matchesFilterOption}
       onInputValueChange={(_query, details) => {
-        if (details.isItemPress) details.cancel();
+        if (details.isItemPress) {
+          details.cancel();
+        }
       }}
     >
       <div
@@ -222,11 +231,12 @@ export function FilterMultiSelectInput({
           aria-label={field.label}
           render={<Button variant="ghost" size="sm" className="grow" />}
         >
-          {selectedOptions.length > 2 ? (
+          {selectedOptions.length > 2 && (
             <Badge variant="secondary">{selectedOptions.length} selected</Badge>
-          ) : !selectedOptions.length ? (
+          )}
+          {selectedOptions.length === 0 && (
             <span>{field.placeholder ?? "Select options..."}</span>
-          ) : null}
+          )}
           <ChevronDown className="ml-auto size-3.5 shrink-0 opacity-50" />
         </ComboboxTrigger>
       </div>

@@ -1,39 +1,53 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   GET,
+  databaseHealth,
   createMigrationHealthRoute,
 } from "../../../../../packages/api/src/health/db";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "health-db-fixture");
+});
+
+const transport = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.stubEnv("CRON_SECRET", undefined);
+  transport
+    .mockReset()
+    .mockRejectedValue(new Error("Unexpected health request"));
+  vi.stubGlobal("fetch", transport);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (transport.mock.calls.length > 1) {
+    throw new Error("Duplicate health probe");
+  }
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected db health request", { cause: result.value });
+    }
+  }
+});
+
+function healthRequest(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  expect(request.headers.get("authorization")).toBe("Bearer health-db-fixture");
+  expect(request.headers.get("apikey")).toBe("health-db-fixture");
+
+  return request;
+}
+
 type QueryResult = {
-  data: Array<{ id: string }> | null;
+  data: { id: string }[] | null;
   error: { message: string } | null;
 };
-
-function createThenableQuery(result: QueryResult) {
-  const query: {
-    select: ReturnType<typeof vi.fn>;
-    limit: ReturnType<typeof vi.fn>;
-    then?: PromiseLike<QueryResult>["then"];
-  } = {
-    select: vi.fn(() => query),
-    limit: vi.fn(() => query),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
-
-  return query;
-}
 
 function createRequest(headers?: HeadersInit): NextRequest {
   return new NextRequest("https://example.com/api/health/db", {
@@ -42,60 +56,67 @@ function createRequest(headers?: HeadersInit): NextRequest {
 }
 
 function mockClientWithQuery(result: QueryResult) {
-  const query = createThenableQuery(result);
-  const from = vi.fn(() => query);
+  transport.mockImplementationOnce(async (input, init) => {
+    const request = healthRequest(input, init);
+    expect(request.method).toBe("GET");
+    expect(request.url).toBe(
+      "http://127.0.0.1:54321/rest/v1/tenants?select=id&limit=1",
+    );
 
-  getAdminClientMock.mockReturnValue({
-    client: { from } as never,
-    error: null,
+    return Response.json(result.error ?? result.data, {
+      status: result.error ? 400 : 200,
+    });
   });
-
-  return { from, query };
 }
 
 describe("api/health/db", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    delete process.env.CRON_SECRET;
-  });
-
   it("returns healthy response when admin client and query succeed", async () => {
-    const { from, query } = mockClientWithQuery({
+    mockClientWithQuery({
       data: [{ id: "tenant-1" }],
       error: null,
     });
 
     const response = await GET(createRequest());
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(body.status).toBe("healthy");
-    expect(body.checks.admin_client.status).toBe("ok");
-    expect(typeof body.checks.admin_client.latency_ms).toBe("number");
-    expect(body.checks.admin_client.latency_ms).toBeGreaterThanOrEqual(0);
+    expect(body).toMatchObject({
+      status: "healthy",
+      checks: { admin_client: { status: "ok" } },
+    });
+
+    const { checks } = z
+      .object({
+        checks: z.object({
+          admin_client: z.object({ latency_ms: z.number() }),
+        }),
+      })
+      .parse(body);
+
+    expect(checks.admin_client.latency_ms).toBeTypeOf("number");
+    expect(checks.admin_client.latency_ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(body)).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
-    expect(from).toHaveBeenCalledWith("tenants");
-    expect(query.select).toHaveBeenCalledWith("id");
-    expect(query.limit).toHaveBeenCalledWith(1);
+    expect(transport).toHaveBeenCalledOnce();
   });
 
   it("returns unhealthy when the admin client is unavailable", async () => {
-    getAdminClientMock.mockReturnValue({
+    const unavailable = vi.fn(() => ({
       client: null,
       error: "Admin client unavailable",
-    });
+    }));
 
-    const response = await GET(createRequest());
-    const body = await response.json();
-
+    const response = await databaseHealth(createRequest(), unavailable);
+    expect(unavailable).toHaveBeenCalledExactlyOnceWith();
+    expect(transport).not.toHaveBeenCalled();
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(body.status).toBe("unhealthy");
-    expect(body.checks.admin_client.status).toBe("error");
-    expect(body.checks.admin_client.error).toContain(
-      "Admin client unavailable",
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      status: "unhealthy",
+      checks: {
+        admin_client: { status: "error", error: "Admin client unavailable" },
+      },
+    });
   });
 
   it("returns unhealthy when the health query fails", async () => {
@@ -108,16 +129,20 @@ describe("api/health/db", () => {
     });
 
     const response = await GET(createRequest());
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(503);
-    expect(body.status).toBe("unhealthy");
-    expect(body.checks.admin_client.status).toBe("error");
-    expect(body.checks.admin_client.error).toBeTruthy();
-    expect(body.checks.admin_client.error).not.toContain("sk_live_123456789");
-    expect(body.checks.admin_client.error).not.toContain(
-      "https://secret.example.com",
-    );
+    expect(body).toMatchObject({
+      status: "unhealthy",
+      checks: {
+        admin_client: {
+          status: "error",
+          error: "query failed for [redacted-token] and [redacted-url]",
+        },
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain("sk_live_123456789");
+    expect(JSON.stringify(body)).not.toContain("https://secret.example.com");
   });
 
   it("returns 401 when CRON_SECRET is set and token is missing", async () => {
@@ -170,14 +195,18 @@ describe("api/health/db", () => {
 describe("api/health/migrations", () => {
   it("reads the release health function through the health module's one service-key client, with no cron secret", async () => {
     process.env.CRON_SECRET = "secret";
-    const rpc = vi.fn(async () => ({
-      data: { environment: "shared", expected_heads: {} },
-      error: null,
-    }));
-    getAdminClientMock.mockReturnValue({
-      client: { rpc } as never,
-      error: null,
+
+    transport.mockImplementationOnce(async (input, init) => {
+      const request = healthRequest(input, init);
+      expect(request.method).toBe("POST");
+      expect(request.url).toBe(
+        "http://127.0.0.1:54321/rest/v1/rpc/platform_health",
+      );
+      await expect(request.text()).resolves.toBe("{}");
+
+      return Response.json({ environment: "shared", expected_heads: {} });
     });
+
     // The detail goes only to the release job's bypass header (council
     // round 2, A6f).
     const response = await createMigrationHealthRoute("donor", {
@@ -188,10 +217,9 @@ describe("api/health/migrations", () => {
         headers: { "x-vercel-protection-bypass": "bypass-fixture" },
       }),
     );
-    expect(getAdminClientMock).toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledWith("platform_health");
+
+    expect(transport).toHaveBeenCalledOnce();
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    const body = (await response.json()) as { surface: string };
-    expect(body.surface).toBe("donor");
+    await expect(response.json()).resolves.toMatchObject({ surface: "donor" });
   });
 });

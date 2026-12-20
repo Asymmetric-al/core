@@ -29,6 +29,7 @@ import {
   areDataTableChromeActionsEqual,
   EMPTY_TABLE_SELECTION_SOURCE,
   getTableSliceAtoms,
+  useStableChromeProps,
 } from "./data-table-chrome-memo";
 import { useSelector } from "./tanstack";
 
@@ -64,31 +65,42 @@ function DataTableFloatingBarImpl<TData extends RowData>({
   // Focused subscriptions: the memo comparator below keeps parent broadcasts out,
   // so every state slice this chrome reads needs its own subscription.
   const atoms = getTableSliceAtoms(table);
+
   const rowSelectionSource: TableSelectionSource<
     RowSelectionState | undefined
   > = atoms?.rowSelection ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(rowSelectionSource);
+
   const columnFiltersSource: TableSelectionSource<
     ColumnFiltersState | undefined
   > = atoms?.columnFilters ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(columnFiltersSource);
+
   const globalFilterSource: TableSelectionSource<unknown> =
     atoms?.globalFilter ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(globalFilterSource);
 
   const selectedRows = table.getFilteredSelectedRowModel().rows;
   const selectedCount = selectedRows.length;
 
-  if (selectedCount === 0) return null;
+  if (selectedCount === 0) {
+    return null;
+  }
 
   const selectedOriginalRows = selectedRows.map((row) => row.original);
   const allActions = actions ?? [];
+
   const visibleActions = allActions
     .filter((action) => !isMobile || !action.hideOnMobile)
     .slice(0, isMobile ? 1 : 2);
+
   const overflowActions = allActions.filter(
     (action) => !visibleActions.includes(action),
   );
+
   const hasActions = allActions.length > 0;
 
   return (
@@ -225,20 +237,31 @@ function DataTableFloatingBarImpl<TData extends RowData>({
   );
 }
 
-const MemoizedDataTableFloatingBar = React.memo(
-  DataTableFloatingBarImpl,
-  (previous, next) =>
+function areFloatingBarPropsEqual<TData extends RowData>(
+  previous: DataTableFloatingBarProps<TData>,
+  next: DataTableFloatingBarProps<TData>,
+): boolean {
+  return (
     areChromeTablePropsInterchangeable(previous.table, next.table) &&
     areDataTableChromeActionsEqual(previous.actions, next.actions) &&
-    previous.className === next.className,
-);
+    previous.className === next.className
+  );
+}
 
 /**
  * Memoized with a table-aware comparator (v9's `useTable` returns a fresh
  * wrapper object every parent render) so the bar only re-renders when row
  * selection — the one state slice it subscribes to — actually changes. The
- * cast restores the generic call signature `React.memo` erases; the public
- * props are unchanged.
+ * rendered element is kept while the comparator holds, so the generic props
+ * stay typed end to end.
  */
-export const DataTableFloatingBar =
-  MemoizedDataTableFloatingBar as typeof DataTableFloatingBarImpl;
+export function DataTableFloatingBar<TData extends RowData>(
+  props: DataTableFloatingBarProps<TData>,
+) {
+  const stable = useStableChromeProps(props, areFloatingBarPropsEqual);
+
+  return React.useMemo(
+    () => <DataTableFloatingBarImpl {...stable} />,
+    [stable],
+  );
+}

@@ -8,8 +8,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, onTestFinished, assert, expect, test, vi } from "vitest";
 
+import {
+  holdDocumentUpdate,
+  readPinnedPost,
+} from "./web-studio-pinned-preference";
 import {
   QueryClient,
   QueryClientProvider,
@@ -17,17 +21,18 @@ import {
 import { DocumentPinToggle } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-pin-toggle";
 import { TooltipProvider } from "../../../../packages/ui/components/shadcn/tooltip";
 
-vi.mock(
-  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
-    >()),
-    useConfig: () => ({
-      config: { routes: { api: "/api", admin: "/web-studio" }, serverURL: "" },
-    }),
-  }),
-);
+import { ConfigProvider } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { dashboardRequest } from "./web-studio-dashboard-payload";
+
+const { payload, i18n } = await dashboardRequest();
+
+const config = createClientConfig({
+  config: payload.config,
+  i18n,
+  importMap: {},
+  user: true,
+});
 
 afterEach(() => {
   cleanup();
@@ -35,35 +40,58 @@ afterEach(() => {
 });
 
 function setup(
-  stored: Array<{ id: string | number; collectionSlug: string }>,
+  stored: { id: string | number; collectionSlug: string }[],
   save?: Promise<void>,
 ) {
   let items = stored;
+
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe("/api/payload-preferences/pinned-documents");
+    expect(["GET", "POST"]).toContain(init?.method ?? "GET");
+
     if (init?.method === "POST") {
       await save;
-      items = (JSON.parse(String(init.body)) as { value: { items: [] } }).value
-        .items;
+      items = readPinnedPost(init).value.items;
+
       return Response.json({});
     }
+
     return Response.json({ value: { items } });
   });
+
   vi.stubGlobal("fetch", fetchMock);
+  onTestFinished(() => {
+    expect(
+      fetchMock.mock.settledResults.filter(
+        (result) => result.type === "rejected",
+      ),
+    ).toEqual([]);
+  });
+
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   render(
     <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <DocumentPinToggle collectionSlug="pages" documentId={7} />
-      </TooltipProvider>
+      <ConfigProvider
+        config={{
+          ...config,
+          serverURL: "",
+          routes: { ...config.routes, api: "/api", admin: "/web-studio" },
+        }}
+      >
+        <TooltipProvider>
+          <DocumentPinToggle collectionSlug="pages" documentId={7} />
+        </TooltipProvider>
+      </ConfigProvider>
     </QueryClientProvider>,
   );
+
   return { fetchMock, items: () => items };
 }
 
-it("pins the open document in Payload's pinned-documents preference", async () => {
+test("pins the open document in Payload's pinned-documents preference", async () => {
   const { items } = setup([{ id: "m9", collectionSlug: "media" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
@@ -79,7 +107,7 @@ it("pins the open document in Payload's pinned-documents preference", async () =
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
 });
 
-it("unpins a document that is already pinned", async () => {
+test("unpins a document that is already pinned", async () => {
   const { items } = setup([{ id: 7, collectionSlug: "pages" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
@@ -90,8 +118,8 @@ it("unpins a document that is already pinned", async () => {
   );
 });
 
-it("keeps focus on the toggle while the pin saves", async () => {
-  const save = Promise.withResolvers<void>();
+test("keeps focus on the toggle while the pin saves", async () => {
+  const save = holdDocumentUpdate();
   const { fetchMock, items } = setup([], save.promise);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
@@ -115,21 +143,30 @@ it("keeps focus on the toggle while the pin saves", async () => {
   expect(document.activeElement).toBe(toggle);
 });
 
-it("sends Payload only each pinned document's id and collection", async () => {
+test("sends Payload only each pinned document's id and collection", async () => {
   const { fetchMock } = setup([{ id: "m9", collectionSlug: "media" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
   fireEvent.click(toggle);
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
+
   const posts = fetchMock.mock.calls.filter(
     ([, init]) => init?.method === "POST",
   );
+
   expect(posts).toHaveLength(1);
-  const body = JSON.parse(String(posts[0]![1]!.body)) as {
-    value: { items: Array<Record<string, unknown>> };
-  };
+
+  const post = posts[0];
+  assert.isDefined(post);
+
+  const init = post[1];
+  assert.isDefined(init);
+
+  const body = readPinnedPost(init);
+
   expect(Object.keys(body)).toEqual(["value"]);
   expect(Object.keys(body.value)).toEqual(["items"]);
+
   for (const item of body.value.items) {
     expect(Object.keys(item).sort()).toEqual(["collectionSlug", "id"]);
   }

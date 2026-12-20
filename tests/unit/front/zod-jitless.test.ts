@@ -15,8 +15,9 @@ describe("zod in the browser, under the content policy", () => {
     for (const app of ["admin", "donor", "missionary"]) {
       const source = readFileSync(
         path.join(ROOT, "apps", app, "instrumentation-client.ts"),
-        "utf8",
+        "utf-8",
       );
+
       expect(source.split("\n")[0]).toBe('import "@asym/env/zod-jitless";');
     }
   });
@@ -27,9 +28,17 @@ describe("zod in the browser, under the content policy", () => {
     globalThis.Function = new Proxy(RealFunction, {
       construct(target, args, newTarget) {
         constructed.push(args);
-        return Reflect.construct(target, args, newTarget);
+
+        const instance: unknown = Reflect.construct(target, args, newTarget);
+
+        if (!(instance instanceof RealFunction)) {
+          throw new TypeError("Expected Function instance");
+        }
+
+        return instance;
       },
     });
+
     try {
       await import("@asym/env/zod-jitless");
       const schema = z.object({ name: z.string(), count: z.number() });

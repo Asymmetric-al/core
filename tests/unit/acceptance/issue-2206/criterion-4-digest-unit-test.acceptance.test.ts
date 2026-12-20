@@ -19,7 +19,7 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   DIGEST_UNIT_TEST_FILE,
@@ -35,7 +35,13 @@ describe("issue #2206 C4: the digest unit test", () => {
       ...readRepoFile(DIGEST_UNIT_TEST_FILE).matchAll(
         /["'`]([0-9a-fA-F]{64})["'`]/g,
       ),
-    ].map((match) => (match[1] as string).toLowerCase());
+    ].map((match) => {
+      const literal = match[1];
+      assert.isDefined(literal);
+
+      return literal.toLowerCase();
+    });
+
     expect(literals).toContain(PINNED_CATALOG_DIGEST);
   });
 

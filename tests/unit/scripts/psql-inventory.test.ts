@@ -11,12 +11,14 @@ import os from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 const roots: string[] = [];
+
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /*
@@ -57,6 +59,7 @@ const PSQL_STARTERS = [
   // psql, pg_dump and pg_restore inside a Docker container it starts.
   "scripts/verify/backup-restore-proof.mjs",
 ];
+
 const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
 
 /**
@@ -64,7 +67,7 @@ const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
  * that holds the letters (in any case, comments included), trimmed and
  * sorted as psqlLines gives them, duplicates kept.
  */
-const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
+const PSQL_NAMERS = {
   "scripts/platform/operators.mjs": {
     reason:
       "imports the shared connection checker and calls the shared runner with transaction inputs and arguments that never ask for a password (review 4650094359 on #2741: a comment line changed, no psql is started)",
@@ -83,13 +86,13 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       '[PSQL_INPUTS.email]: parsed.email ?? "",',
       "[PSQL_INPUTS.reason]: parsed.reason,",
       '[PSQL_INPUTS.userId]: parsed.userId ?? "",',
-      "\\\\getenv op_email ${PSQL_INPUTS.email}",
-      "\\\\getenv op_reason ${PSQL_INPUTS.reason}",
-      "`error: could not start the database client. Install postgresql-client ${MIN_PSQL_MAJOR} or later and check PSQL_BIN.`,",
+      `\\\\getenv op_email \${PSQL_INPUTS.email}`,
+      `\\\\getenv op_reason \${PSQL_INPUTS.reason}`,
+      `\`error: could not start the database client. Install postgresql-client \${MIN_PSQL_MAJOR} or later and check PSQL_BIN.\`,`,
       "args: [...PSQL_ARGS],",
       "baseEnv: { ...env, ...psqlInputs(parsed) },",
-      "const FIND_USER = `\\\\getenv op_user_id ${PSQL_INPUTS.userId}",
-      "const READ_ACTOR = `\\\\getenv op_actor ${PSQL_INPUTS.actor}",
+      `const FIND_USER = \`\\\\getenv op_user_id \${PSQL_INPUTS.userId}`,
+      `const READ_ACTOR = \`\\\\getenv op_actor \${PSQL_INPUTS.actor}`,
       "const result = spawnPsql({",
       "export const PSQL_ARGS = Object.freeze([",
       "export const PSQL_INPUTS = Object.freeze({",
@@ -97,6 +100,18 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       'psqlBin: env.PSQL_BIN?.trim() || "psql",',
       "spawnPsql,",
       '} from "../lib/psql.mjs";',
+    ],
+  },
+  "scripts/db/backfill-donor-giving.mjs": {
+    reason:
+      "AL-2681: the donor giving backfill imports the loopback check and the shared runner, which is its runner's default query and runs each committed batch and the coverage check with --no-password, the client deadline and the environment it is given, names the binary in its one error message, refuses at admission an address the shared check would refuse for psql (naming psql in that usage message), and passes PSQL_BIN on; it starts no database client of its own",
+    lines: [
+      '"BACKFILL_DATABASE_URL is refused: psql would not take it as written (a key in its query, such as options, or its shape); give the plain address and set nothing else in it.",',
+      `\`error: \${where}: the database could not be reached, or its client could not start (postgresql-client 16 or later, PSQL_BIN).\`,`,
+      "if (databaseUrlProblem(databaseUrl, { forPsql: true }) !== null) {",
+      'import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";',
+      'psqlBin: env.PSQL_BIN?.trim() || "psql",',
+      "query = runPsqlQuery,",
     ],
   },
   "scripts/db/generate-types.mjs": {
@@ -142,7 +157,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
     reason:
       "imports isLoopbackDatabaseUrl and spawnPsql from scripts/lib/psql.mjs and runs psql only through spawnPsql after verifying the disposable database marker",
     lines: [
-      "`could not ${action} the API contract database: psql exited ${result.status ?? result.signal}`,",
+      `\`could not \${action} the API contract database: psql exited \${result.status ?? result.signal}\`,`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
       "const result = spawnPsql({",
       "function runDisposablePsql(url, { action, args, input }) {",
@@ -196,13 +211,13 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "//     through spawnPsql (the URL is the whole target, every ambient PG*",
       "//   node scripts/lib/local-database.mjs psql SUPABASE_DB_URL [psql arguments]",
       "// The repository's one local-database decision and psql runner for shell",
-      "`Refusing to run psql: ${variable} does not name a database on this machine.\\n`,",
+      `\`Refusing to run psql: \${variable} does not name a database on this machine.\\n\`,`,
       "args: psqlArgs,",
       'const COMMANDS = new Set(["admit", "psql"]);',
       "const [command, variable, ...psqlArgs] = argv;",
       "const result = spawnPsql({",
       'import { isLoopbackDatabaseUrl, spawnPsql } from "./psql.mjs";',
-      "process.stderr.write(`could not run psql: ${result.error.message}\\n`);",
+      `process.stderr.write(\`could not run psql: \${result.error.message}\\n\`);`,
     ],
   },
   "scripts/release/lib/database-target.mjs": {
@@ -234,11 +249,12 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "* published passwords in the psql variable :'published' (a JSON array). Only",
       "* the address names it as `sslrootcert`, which the job's own psql",
       "* the shared one in scripts/lib/psql.mjs, which each builder also runs before",
-      "...(psqlBin ? { psqlBin } : {}),",
       "// command line. The job's own psql queries (lib/postgres.mjs) take the",
       "export function requirePsqlForHostedRelease({ psqlBin, run } = {}) {",
+      "if (psqlBin) {",
       'import { queryJson, runPsql } from "./lib/postgres.mjs";',
       'import { requirePsqlHonoursRequireAuth } from "../lib/psql.mjs";',
+      "overrides.psqlBin = psqlBin;",
       "requirePsqlForHostedRelease();",
       "requirePsqlHonoursRequireAuth({",
       "run = runPsql,",
@@ -284,12 +300,12 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "counts rows through runPsqlQuery, handing on PSQL_BIN, and a message",
     lines: [
       "* Counts rows through the shared psql runner (scripts/lib/psql.mjs), which",
-      "`psql could not count ${table}: ${error instanceof Error ? error.message : error}`,",
+      `\`psql could not count \${table}: \${error instanceof Error ? error.message : error}\`,`,
       "count: count ?? ((table) => psqlCount({ databaseUrl, table })),",
       "export function psqlCount({",
       'import { runPsqlQuery } from "../lib/psql.mjs";',
       'psqlBin = process.env.PSQL_BIN?.trim() || "psql",',
-      'return runPsqlQuery({ databaseUrl, sql, psqlBin }).replace(/\\s/g, "");',
+      'return runPsqlQuery({ databaseUrl, sql, psqlBin }).replaceAll(/\\s/g, "");',
     ],
   },
   "scripts/verify/supabase-migrations.mjs": {
@@ -297,7 +313,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, invalid indexes, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
-      "console.error(`error: Failed to run psql: ${result.error.message}`);",
+      `console.error(\`error: Failed to run psql: \${result.error.message}\`);`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
       "const result = spawnPsql({",
       "function runPsql(label, args, input, targetUrl = databaseUrl) {",
@@ -309,9 +325,9 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "runPsql(",
       "runPsql(",
       'runPsql("bootstrap Supabase compatibility schemas", [',
-      "runPsql(`apply ${fileName}`, args);",
-      "runPsql(`apply ${fileName}`, args);",
-      "runPsql(`apply hosted Supabase default privileges (${HOSTED_DEFAULTS})`, [",
+      `runPsql(\`apply \${fileName}\`, args);`,
+      `runPsql(\`apply \${fileName}\`, args);`,
+      `runPsql(\`apply hosted Supabase default privileges (\${HOSTED_DEFAULTS})\`, [`,
       "spawnPsql({",
     ],
   },
@@ -326,7 +342,9 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "psqlBin,",
     ],
   },
-};
+} satisfies Record<string, { reason: string; lines: string[] }>;
+
+const namersByFile = new Map(Object.entries(PSQL_NAMERS));
 
 /**
  * Every file git tracks under `dir` that holds the letters psql in any case,
@@ -339,11 +357,17 @@ function scriptsFilesNamingPsql(dir = "scripts", env = process.env): string[] {
   const result = spawnSync(
     "git",
     ["grep", "-l", "-i", "-z", "psql", "--", ".", ":(exclude)*.md"],
-    { cwd: dir, env, encoding: "utf8" },
+    { cwd: dir, env, encoding: "utf-8" },
   );
-  if (result.status === 1) return [];
-  if (result.status !== 0)
+
+  if (result.status === 1) {
+    return [];
+  }
+
+  if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr || result.error}`);
+  }
+
   return result.stdout
     .split("\0")
     .filter(Boolean)
@@ -363,22 +387,36 @@ const psqlLines = (source: string) =>
 
 /** Why a file under scripts/ breaks the rule above, or null. */
 function psqlProblem(file: string, source: string): string | null {
-  if (file.endsWith(".md")) return null;
-  const count = psqlCount(source);
-  if (count === 0 || PSQL_STARTERS.includes(file)) return null;
-  const listed = PSQL_NAMERS[file];
-  if (!listed)
-    return `${file} names psql ${count} time(s) and is neither a listed starter nor listed in PSQL_NAMERS. A script runs psql through scripts/lib/psql.mjs, or a shell script through scripts/lib/local-database.mjs; list a file that only names it, with the reason and its lines.`;
-  const lines = psqlLines(source);
-  if (JSON.stringify(lines) === JSON.stringify([...listed.lines].sort()))
+  if (file.endsWith(".md")) {
     return null;
+  }
+
+  const count = psqlCount(source);
+
+  if (count === 0 || PSQL_STARTERS.includes(file)) {
+    return null;
+  }
+
+  const listed = namersByFile.get(file);
+
+  if (!listed) {
+    return `${file} names psql ${count} time(s) and is neither a listed starter nor listed in PSQL_NAMERS. A script runs psql through scripts/lib/psql.mjs, or a shell script through scripts/lib/local-database.mjs; list a file that only names it, with the reason and its lines.`;
+  }
+
+  const lines = psqlLines(source);
+
+  if (JSON.stringify(lines) === JSON.stringify([...listed.lines].sort())) {
+    return null;
+  }
+
   const unpinned = lines.filter((line) => !listed.lines.includes(line));
   const gone = listed.lines.filter((line) => !lines.includes(line));
+
   return `${file}'s lines that name psql differ from PSQL_NAMERS (not pinned: ${JSON.stringify(unpinned)}; pinned but gone: ${JSON.stringify(gone)}; ${lines.length} line(s) against ${listed.lines.length} pinned). Check that the change starts no psql, then pin the lines and update the reason.`;
 }
 
 /** The forms the last check (phase 15, P2) found passing the patterns. */
-const REVIEWER_FORMS: Array<[string, string, string]> = [
+const REVIEWER_FORMS: [string, string, string][] = [
   [
     "execSync with a command string and no import",
     "scripts/x/exec-sync.mjs",
@@ -481,19 +519,23 @@ const REVIEWER_FORMS: Array<[string, string, string]> = [
 describe("the files under scripts/ that start psql (review M4)", () => {
   it("every file that names psql is a listed starter, or is listed by name with its lines", () => {
     const lines = new Map<string, string[]>();
+
     for (const file of scriptsFilesNamingPsql()) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(psqlProblem(file, source)).toBeNull();
       lines.set(file, psqlLines(source));
     }
+
     // No entry outlives its file, or the need for the word.
     for (const [file, entry] of Object.entries(PSQL_NAMERS)) {
       expect(lines.get(file), file).toEqual(entry.lines);
       expect(entry.lines, file).toEqual([...entry.lines].sort());
       expect(entry.reason.length, file).toBeGreaterThan(20);
     }
-    for (const file of PSQL_STARTERS)
+
+    for (const file of PSQL_STARTERS) {
       expect(lines.get(file)?.length, file).toBeGreaterThan(0);
+    }
   });
 
   // Review N4: the rule holds on code, not on what a comment says.
@@ -540,22 +582,32 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     roots.push(root);
     const foreignIndex = path.join(root, "caller-index");
     const inherited = { ...process.env, GIT_INDEX_FILE: foreignIndex };
-    const env: NodeJS.ProcessEnv = { ...inherited };
-    for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split(/\r?\n/))
-      delete env[key];
+
+    const localKeys = new Set(
+      execFileSync("git", ["rev-parse", "--local-env-vars"], {
+        encoding: "utf-8",
+      })
+        .trim()
+        .split(/\r?\n/),
+    );
+
+    const env = Object.fromEntries(
+      Object.entries(inherited).filter(([key]) => !localKeys.has(key)),
+    );
+
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, stdio: "pipe", env });
+
     git("init", "-q");
     const scripts = path.join(root, "scripts");
     mkdirSync(path.join(scripts, "cache"), { recursive: true });
     mkdirSync(path.join(scripts, "node_modules"));
     const tracked = ["a.mts", "b.cts", "c.bash", "d.py", "run"];
-    for (const name of tracked)
+
+    for (const name of tracked) {
       writeFileSync(path.join(scripts, name), "psql\n");
+    }
+
     writeFileSync(path.join(scripts, "d.py"), "PSQL_BIN = 'x'\n");
     writeFileSync(path.join(scripts, "plain.mjs"), "export const a = 42;\n");
     writeFileSync(path.join(scripts, "e.md"), "psql\n");
@@ -603,7 +655,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
   // same; the pinned lines are not.
   it("refuses a listed file whose comment loses the word while a start gains it", () => {
     const file = "scripts/release/lib/scram.mjs";
-    const original = readFileSync(file, "utf8");
+    const original = readFileSync(file, "utf-8");
     expect(psqlCount(original)).toBe(1);
     const swapped = `${original.replace(/psql's/i, "the client's")}\nspawnSync("psql", ["-c", "select 1"]);\n`;
     expect(psqlCount(swapped)).toBe(1);
@@ -614,7 +666,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   it("refuses a listed file with one more line that names psql", () => {
     const file = "scripts/lib/environment-marker.mjs";
-    const source = `${readFileSync(file, "utf8")}\nspawnSync(psqlBin, ["-c", "select 1"]);\n`;
+    const source = `${readFileSync(file, "utf-8")}\nspawnSync(psqlBin, ["-c", "select 1"]);\n`;
     expect(psqlProblem(file, source)).toMatch(
       /not pinned: \["spawnSync\(psqlBin.*9 line\(s\) against 8 pinned/,
     );
@@ -622,7 +674,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   it("refuses a listed file with the same line once more", () => {
     const file = "scripts/lib/environment-marker.mjs";
-    const source = `${readFileSync(file, "utf8")}\n    psqlBin,\n`;
+    const source = `${readFileSync(file, "utf-8")}\n    psqlBin,\n`;
     expect(psqlProblem(file, source)).toMatch(/9 line\(s\) against 8 pinned/);
   });
 
@@ -630,13 +682,17 @@ describe("the files under scripts/ that start psql (review M4)", () => {
   // for another: still a change.
   it("refuses a listed file that trades one repeated line for another", () => {
     const file = "scripts/lib/environment-marker.mjs";
-    const source = readFileSync(file, "utf8").replace(
+
+    const source = readFileSync(file, "utf-8").replace(
       /^\s*psqlBin,$/m,
       "function query(databaseUrl, sql, psqlBin) {",
     );
+
     const lines = psqlLines(source);
-    expect(new Set(lines)).toEqual(new Set(PSQL_NAMERS[file]!.lines));
-    expect(lines.length).toBe(PSQL_NAMERS[file]!.lines.length);
+    const pinned = PSQL_NAMERS[file];
+    assert.isDefined(pinned, file);
+    expect(new Set(lines)).toEqual(new Set(pinned.lines));
+    expect(lines).toHaveLength(pinned.lines.length);
     expect(psqlProblem(file, source)).not.toBeNull();
   });
 
@@ -662,10 +718,11 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   it("the three shared builders call the one check and keep the one list", () => {
     for (const file of SHARED_BUILDERS) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(source, file).toMatch(/\bdatabaseUrlProblem\(/);
       expect(source, file).toMatch(/\bkeptAmbientLibpqEnv\(/);
     }
+
     expect(existsSync("scripts/verify/stripe-data-pipeline.mjs")).toBe(false);
     expect(existsSync("tests/unit/scripts/stripe-data-pipeline.test.ts")).toBe(
       false,
@@ -678,9 +735,12 @@ describe("the files under scripts/ that start psql (review M4)", () => {
   it.each(["scripts/AGENTS.md", "scripts/lib/psql.mjs"])(
     "%s names every starter, and the document gate that starts none",
     (file) => {
-      const text = readFileSync(file, "utf8");
-      for (const starter of PSQL_STARTERS)
+      const text = readFileSync(file, "utf-8");
+
+      for (const starter of PSQL_STARTERS) {
         expect(text, starter).toContain(starter);
+      }
+
       expect(text).toContain(
         "scripts/document-cutover/assess-document-cutover.ts",
       );
@@ -696,7 +756,9 @@ const CHILD_STARTERS = new Set([
   "execFile",
   "execFileSync",
 ]);
+
 const PSQL_SHORT_OPTIONS_WITH_VALUE = new Set("cdfFhLoPpRTUv");
+
 const PSQL_LONG_OPTIONS_WITH_VALUE = new Set([
   "command",
   "dbname",
@@ -713,6 +775,7 @@ const PSQL_LONG_OPTIONS_WITH_VALUE = new Set([
   "username",
   "variable",
 ]);
+
 const MAX_ARGUMENT_LISTS = 256;
 const ATTACHED_VALUE = "\u0000";
 
@@ -725,40 +788,64 @@ function databaseArgumentOf(
   let dbname: DatabaseArgument | null = null;
   let positional: DatabaseArgument | null = null;
   let options = true;
-  for (let index = 0; index < list.length; index++) {
-    const element = list[index]!;
+
+  const args = list.entries();
+
+  for (const [index, element] of args) {
     const value = literal(element);
+
     if (options && value === "--") {
       options = false;
       continue;
     }
+
     if (options && value !== null && value.startsWith("--")) {
       const equals = value.indexOf("=");
       const name = value.slice(2, equals === -1 ? undefined : equals);
       const attached = equals !== -1 || value.includes(ATTACHED_VALUE);
-      if (name === "dbname")
+
+      if (name === "dbname") {
         dbname = attached
           ? { index, element: null }
           : { index: index + 1, element: list[index + 1] ?? null };
-      if (!attached && PSQL_LONG_OPTIONS_WITH_VALUE.has(name)) index++;
+      }
+
+      if (!attached && PSQL_LONG_OPTIONS_WITH_VALUE.has(name)) {
+        args.next();
+      }
+
       continue;
     }
+
     if (options && value !== null && value.startsWith("-") && value !== "-") {
       for (let at = 1; at < value.length; at++) {
-        const letter = value[at]!;
-        if (!PSQL_SHORT_OPTIONS_WITH_VALUE.has(letter)) continue;
+        const letter = value.charAt(at);
+
+        if (!PSQL_SHORT_OPTIONS_WITH_VALUE.has(letter)) {
+          continue;
+        }
+
         const attached = at + 1 < value.length;
-        if (letter === "d")
+
+        if (letter === "d") {
           dbname = attached
             ? { index, element: null }
             : { index: index + 1, element: list[index + 1] ?? null };
-        if (!attached) index++;
+        }
+
+        if (!attached) {
+          args.next();
+        }
+
         break;
       }
+
       continue;
     }
+
     positional ??= { index, element };
   }
+
   return dbname ?? positional;
 }
 
@@ -769,6 +856,7 @@ function psqlAddressArguments(file: string, source: string): string[] {
     ts.ScriptTarget.Latest,
     true,
   );
+
   const options: ts.CompilerOptions = {
     noLib: true,
     noResolve: true,
@@ -776,8 +864,10 @@ function psqlAddressArguments(file: string, source: string): string[] {
     types: [],
     target: ts.ScriptTarget.Latest,
   };
+
   const host = ts.createCompilerHost(options);
   const isFile = (name: string) => path.resolve(name) === path.resolve(file);
+
   const checker = ts
     .createProgram({
       rootNames: [file],
@@ -790,8 +880,10 @@ function psqlAddressArguments(file: string, source: string): string[] {
       },
     })
     .getTypeChecker();
+
   const declarationsOf = (identifier: ts.Identifier): ts.Declaration[] =>
     checker.getSymbolAtLocation(identifier)?.declarations ?? [];
+
   const unwrap = (node: ts.Expression): ts.Expression =>
     ts.isParenthesizedExpression(node) ||
     ts.isAsExpression(node) ||
@@ -800,24 +892,36 @@ function psqlAddressArguments(file: string, source: string): string[] {
     ts.isTypeAssertionExpression(node)
       ? unwrap(node.expression)
       : node;
+
   const isPsqlConnectionCall = (node: ts.Expression): boolean => {
     const value = unwrap(node);
-    if (!ts.isCallExpression(value)) return false;
+
+    if (!ts.isCallExpression(value)) {
+      return false;
+    }
+
     const callee = value.expression;
+
     return (
       (ts.isIdentifier(callee) && callee.text === "psqlConnection") ||
       (ts.isPropertyAccessExpression(callee) &&
         callee.name.text === "psqlConnection")
     );
   };
+
   const builtByPsqlConnection = (declaration: ts.Declaration): boolean =>
     ts.isVariableDeclaration(declaration) &&
     declaration.initializer !== undefined &&
     isPsqlConnectionCall(declaration.initializer);
+
   const isConnectionBinding = (declaration: ts.Declaration): boolean => {
-    if (!ts.isBindingElement(declaration)) return false;
+    if (!ts.isBindingElement(declaration)) {
+      return false;
+    }
+
     const property = declaration.propertyName ?? declaration.name;
     const pattern = declaration.parent;
+
     return (
       (ts.isIdentifier(property) || ts.isStringLiteral(property)) &&
       property.text === "connection" &&
@@ -825,31 +929,39 @@ function psqlAddressArguments(file: string, source: string): string[] {
       builtByPsqlConnection(pattern.parent)
     );
   };
+
   const initializers = new Map<string, ts.Expression[]>();
+
   const collect = (node: ts.Node) => {
     if (
       (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
       ts.isIdentifier(node.name) &&
       node.initializer
-    )
+    ) {
       initializers.set(node.name.text, [
         ...(initializers.get(node.name.text) ?? []),
         node.initializer,
       ]);
+    }
+
     ts.forEachChild(node, collect);
   };
+
   collect(parsed);
   const text = (node: ts.Node) => node.getText(parsed);
+
   const startsPsql = (program: ts.Expression) =>
     /psql/i.test(text(program)) ||
     (ts.isIdentifier(program) &&
       (initializers.get(program.text) ?? []).some((value) =>
         /psql/i.test(text(value)),
       ));
+
   const isAlternative = (node: ts.Expression): node is ts.BinaryExpression =>
     ts.isBinaryExpression(node) &&
     (node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
       node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken);
+
   const resolve = <T>(
     identifier: ts.Identifier,
     seen: ReadonlySet<ts.Node>,
@@ -857,108 +969,180 @@ function psqlAddressArguments(file: string, source: string): string[] {
     unknown: T,
   ): T[] => {
     const declarations = declarationsOf(identifier);
-    if (declarations.length === 0) return [unknown];
+
+    if (declarations.length === 0) {
+      return [unknown];
+    }
+
     return declarations.flatMap((declaration) => {
-      if (seen.has(declaration)) return [unknown];
+      if (seen.has(declaration)) {
+        return [unknown];
+      }
+
       const next = new Set(seen).add(declaration);
+
       if (
         ts.isVariableDeclaration(declaration) &&
         ts.isIdentifier(declaration.name) &&
         declaration.initializer
-      )
+      ) {
         return read(declaration.initializer, next);
-      if (ts.isParameter(declaration) && declaration.initializer)
+      }
+
+      if (ts.isParameter(declaration) && declaration.initializer) {
         return [unknown, ...read(declaration.initializer, next)];
+      }
+
       return [unknown];
     });
   };
+
   const values = (
     node: ts.Expression,
     seen: ReadonlySet<ts.Node>,
   ): ts.Expression[] => {
     const value = unwrap(node);
-    if (ts.isConditionalExpression(value))
+
+    if (ts.isConditionalExpression(value)) {
       return [
         ...values(value.whenTrue, seen),
         ...values(value.whenFalse, seen),
       ];
-    if (isAlternative(value))
+    }
+
+    if (isAlternative(value)) {
       return [...values(value.left, seen), ...values(value.right, seen)];
-    if (ts.isIdentifier(value)) return resolve(value, seen, values, value);
+    }
+
+    if (ts.isIdentifier(value)) {
+      return resolve(value, seen, values, value);
+    }
+
     return [value];
   };
+
   const lists = (
     node: ts.Expression,
     seen: ReadonlySet<ts.Node>,
   ): ts.Expression[][] => {
     const value = unwrap(node);
-    if (ts.isConditionalExpression(value))
+
+    if (ts.isConditionalExpression(value)) {
       return [...lists(value.whenTrue, seen), ...lists(value.whenFalse, seen)];
-    if (isAlternative(value))
+    }
+
+    if (isAlternative(value)) {
       return [...lists(value.left, seen), ...lists(value.right, seen)];
-    if (ts.isIdentifier(value)) return resolve(value, seen, lists, [value]);
-    if (!ts.isArrayLiteralExpression(value)) return [[value]];
+    }
+
+    if (ts.isIdentifier(value)) {
+      return resolve(value, seen, lists, [value]);
+    }
+
+    if (!ts.isArrayLiteralExpression(value)) {
+      return [[value]];
+    }
+
     let partial: ts.Expression[][] = [[]];
+
     for (const element of value.elements) {
       const choices = ts.isSpreadElement(element)
         ? lists(element.expression, seen)
         : values(element, seen).map((one) => [one]);
+
       partial = partial
         .flatMap((head) => choices.map((tail) => [...head, ...tail]))
         .slice(0, MAX_ARGUMENT_LISTS);
     }
+
     return partial;
   };
+
   const literal = (node: ts.Expression): string | null => {
     const value = unwrap(node);
-    if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))
+
+    if (
+      ts.isStringLiteral(value) ||
+      ts.isNoSubstitutionTemplateLiteral(value)
+    ) {
       return value.text;
-    if (ts.isTemplateExpression(value))
+    }
+
+    if (ts.isTemplateExpression(value)) {
       return `${value.head.text}${ATTACHED_VALUE}`;
+    }
+
     return null;
   };
+
   const isConnection = (node: ts.Expression): boolean => {
     const value = unwrap(node);
+
     if (ts.isIdentifier(value)) {
       const declarations = declarationsOf(value);
+
       return declarations.length > 0 && declarations.every(isConnectionBinding);
     }
+
     if (
       !ts.isPropertyAccessExpression(value) ||
       value.name.text !== "connection"
-    )
+    ) {
       return false;
+    }
+
     const owner = unwrap(value.expression);
-    if (isPsqlConnectionCall(owner)) return true;
-    if (!ts.isIdentifier(owner)) return false;
+
+    if (isPsqlConnectionCall(owner)) {
+      return true;
+    }
+
+    if (!ts.isIdentifier(owner)) {
+      return false;
+    }
+
     const declarations = declarationsOf(owner);
+
     return declarations.length > 0 && declarations.every(builtByPsqlConnection);
   };
+
   const problems: string[] = [];
+
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
-      const name = ts.isIdentifier(callee)
-        ? callee.text
-        : ts.isPropertyAccessExpression(callee)
-          ? callee.name.text
-          : "";
+
+      let name = "";
+
+      if (ts.isIdentifier(callee)) {
+        name = callee.text;
+      } else if (ts.isPropertyAccessExpression(callee)) {
+        name = callee.name.text;
+      }
+
       const [program, list] = node.arguments;
+
       if (CHILD_STARTERS.has(name) && program && list && startsPsql(program)) {
         const line =
           parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1;
+
         for (const argumentList of lists(list, new Set())) {
           const found = databaseArgumentOf(argumentList, literal);
-          if (found && !(found.element && isConnection(found.element)))
+
+          if (found && !(found.element && isConnection(found.element))) {
             problems.push(
               `${file}:${line}: psql's argument ${found.index + 1} is its database argument and is not the connection psqlConnection builds`,
             );
+          }
         }
       }
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(parsed);
+
   return [...new Set(problems)];
 }
 
@@ -975,7 +1159,7 @@ function testFilesNamingPsql(): string[] {
         (extension) => `tests/*.${extension}`,
       ),
     ],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   )
     .split("\n")
     .filter(Boolean);
@@ -1060,6 +1244,7 @@ describe("no test hands psql a database address among its arguments, where every
       "tests/x/planted.ts",
       'const a = 1;\nexecFileSync("psql", ["-X", "postgresql://u:secret-word@127.0.0.1/db"]);',
     );
+
     expect(problems).toEqual([
       "tests/x/planted.ts:2: psql's argument 2 is its database argument and is not the connection psqlConnection builds",
     ]);
@@ -1071,7 +1256,7 @@ describe("no test hands psql a database address among its arguments, where every
     expect(files.length).toBeGreaterThan(20);
     expect(
       files.flatMap((file) =>
-        psqlAddressArguments(file, readFileSync(file, "utf8")),
+        psqlAddressArguments(file, readFileSync(file, "utf-8")),
       ),
     ).toEqual([]);
   });
@@ -1088,7 +1273,7 @@ describe("the outliers' operator documents (review N2)", () => {
       /NODE_EXTRA_CA_CERTS/,
     ],
   ])("%s warns, and says what to set", (file, ca) => {
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
     expect(text).toMatch(/weaker than the release job's/);
     expect(text).toContain("release-job.md");
     expect(text).toContain("sslmode=verify-full");
@@ -1098,10 +1283,12 @@ describe("the outliers' operator documents (review N2)", () => {
   // The gate pins each procedure's version and digest; an edit must move both.
   it("leaves the document gate's pinned procedures equal to the committed documents", async () => {
     const { createHash } = await import("node:crypto");
+
     const gate = readFileSync(
       "scripts/document-cutover/assess-document-cutover.ts",
-      "utf8",
+      "utf-8",
     );
+
     for (const [name, file] of [
       ["RESET_PROCEDURE", "docs/ops/document-cutover/reset-rebuild.md"],
       [
@@ -1113,10 +1300,13 @@ describe("the outliers' operator documents (review N2)", () => {
         gate.indexOf(`const ${name} = {`),
         gate.indexOf("};", gate.indexOf(`const ${name} = {`)),
       );
-      const text = readFileSync(file, "utf8");
+
+      const text = readFileSync(file, "utf-8");
+
       const digest = createHash("sha256")
-        .update(JSON.stringify(text), "utf8")
+        .update(JSON.stringify(text), "utf-8")
         .digest("hex");
+
       expect(block, name).toContain(`"${digest}"`);
       const version = /\*\*Procedure version:\*\* (\d+)/.exec(text)?.[1];
       expect(block, name).toContain(`pinnedVersion: "${version}"`);

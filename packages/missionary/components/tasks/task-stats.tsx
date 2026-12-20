@@ -13,6 +13,22 @@ interface StatCardProps {
   isActive?: boolean;
 }
 
+function ValueText({ value }: { value: number }) {
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <motion.span
+      key={value}
+      initial={reduceMotion ? false : { scale: 1.15, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={transitionStandard}
+      className="text-3xl font-bold tabular-nums tracking-tight"
+    >
+      {value}
+    </motion.span>
+  );
+}
+
 export function StatCard({
   label,
   value,
@@ -55,21 +71,6 @@ export function StatCard({
   );
 }
 
-function ValueText({ value }: { value: number }) {
-  const reduceMotion = useReducedMotion();
-  return (
-    <motion.span
-      key={value}
-      initial={reduceMotion ? false : { scale: 1.15, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={transitionStandard}
-      className="text-3xl font-bold tabular-nums tracking-tight"
-    >
-      {value}
-    </motion.span>
-  );
-}
-
 interface TaskStatsProps {
   stats: {
     notStarted: number;
@@ -89,6 +90,7 @@ export function TaskStats({
   onViewChange,
 }: TaskStatsProps) {
   const reduceMotion = useReducedMotion();
+
   return (
     <motion.div
       initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}

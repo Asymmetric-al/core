@@ -11,17 +11,20 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { SHARED_CONTRIBUTION_PAYMENT_STATUSES } from "../types/contribution-shared";
+import { runDetached } from "../detached";
+import { readErrorBody } from "../http/parse-json-response";
+
+import { readListFilter, readTextFilter } from "./column-filters";
 import { useGridStaging } from "./use-grid-staging";
 
+import type { Json } from "../types/supabase.generated";
 import type { SharedContributionPaymentStatus } from "../types/contribution-shared";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
 
 export const adminContributionStatusSchema = z.enum([
-  "completed",
-  "pending",
+  ...SHARED_CONTRIBUTION_PAYMENT_STATUSES,
   "processing",
-  "failed",
-  "refunded",
 ]);
 
 export type ContributionGridStatus =
@@ -148,7 +151,7 @@ const adminContributionsListResponseSchema = z.object({
 }) satisfies z.ZodType<AdminContributionsListResponse>;
 
 export function parseAdminContributionsListResponse(
-  payload: unknown,
+  payload: Json,
 ): AdminContributionsListResponse {
   return adminContributionsListResponseSchema.parse(payload);
 }
@@ -162,7 +165,17 @@ interface AdminContributionsSummary {
   recurringCount: number;
 }
 
+const adminContributionsSummarySchema = z.object({
+  totalReceived: z.number(),
+  successfulCount: z.number(),
+  pendingAmount: z.number(),
+  pendingCount: z.number(),
+  averageGift: z.number(),
+  recurringCount: z.number(),
+}) satisfies z.ZodType<AdminContributionsSummary>;
+
 const CONTRIBUTIONS_QUERY_KEY = ["admin", "contributions", "infinite"] as const;
+
 const CONTRIBUTIONS_SUMMARY_QUERY_KEY = [
   "admin",
   "contributions",
@@ -187,77 +200,107 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
 
 function mapSortField(sorting: SortingState) {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc" as const, sort: "giftDate" };
   }
 
   switch (primary.id) {
-    case "amountGross":
+    case "amountGross": {
       return { dir: primary.desc ? "desc" : "asc", sort: "amount" };
-    case "status":
-      return { dir: primary.desc ? "desc" : "asc", sort: "status" };
-    case "paymentMethod":
-      return { dir: primary.desc ? "desc" : "asc", sort: "paymentMethod" };
-    case "source":
-      return { dir: primary.desc ? "desc" : "asc", sort: "source" };
-    case "date":
-    default:
-      return { dir: primary.desc ? "desc" : "asc", sort: "giftDate" };
-  }
-}
+    }
 
-function getColumnFilterValue(
-  columnFilters: ColumnFiltersState,
-  id: string,
-): unknown {
-  return columnFilters.find((filter) => filter.id === id)?.value;
+    case "status": {
+      return { dir: primary.desc ? "desc" : "asc", sort: "status" };
+    }
+
+    case "paymentMethod": {
+      return { dir: primary.desc ? "desc" : "asc", sort: "paymentMethod" };
+    }
+
+    case "source": {
+      return { dir: primary.desc ? "desc" : "asc", sort: "source" };
+    }
+
+    default: {
+      return { dir: primary.desc ? "desc" : "asc", sort: "giftDate" };
+    }
+  }
 }
 
 function normalizeTypeFilterValue(value: string) {
   switch (value) {
-    case "Recurring":
+    case "Recurring": {
       return "recurring";
-    case "Pledge":
+    }
+
+    case "Pledge": {
       return "pledge";
-    case "In-kind":
+    }
+
+    case "In-kind": {
       return "in_kind";
-    case "One-time":
-    default:
+    }
+
+    default: {
       return "one_time";
+    }
   }
 }
 
 function normalizePaymentMethodValue(value: string) {
   switch (value) {
-    case "Credit Card":
+    case "Credit Card": {
       return "card";
-    case "Bank Transfer":
+    }
+
+    case "Bank Transfer": {
       return "bank_transfer";
-    case "Check":
+    }
+
+    case "Check": {
       return "check";
-    case "Cash":
+    }
+
+    case "Cash": {
       return "cash";
-    case "PayPal":
+    }
+
+    case "PayPal": {
       return "paypal";
-    default:
+    }
+
+    default: {
       return "other";
+    }
   }
 }
 
 function normalizeSourceValue(value: string) {
   switch (value) {
-    case "Mobile":
+    case "Mobile": {
       return "mobile";
-    case "In-person":
+    }
+
+    case "In-person": {
       return "in_person";
-    case "Mail":
+    }
+
+    case "Mail": {
       return "mail";
-    case "Phone":
+    }
+
+    case "Phone": {
       return "phone";
-    case "Import":
+    }
+
+    case "Import": {
       return "import";
-    default:
+    }
+
+    default: {
       return "direct";
+    }
   }
 }
 
@@ -271,46 +314,34 @@ function buildContributionSearchParams({
   after?: string | null;
 }) {
   const searchParams = new URLSearchParams();
-  const donorSearch = getColumnFilterValue(columnFilters, "donorName");
-  const statuses = getColumnFilterValue(columnFilters, "status");
-  const types = getColumnFilterValue(columnFilters, "type");
-  const paymentMethods = getColumnFilterValue(columnFilters, "paymentMethod");
-  const sources = getColumnFilterValue(columnFilters, "source");
+  const donorSearch = readTextFilter(columnFilters, "donorName")?.trim();
   const sort = mapSortField(sorting);
 
   searchParams.set("limit", "50");
   searchParams.set("sort", sort.sort);
   searchParams.set("dir", sort.dir);
 
-  if (typeof donorSearch === "string" && donorSearch.trim()) {
-    searchParams.set("q", donorSearch.trim());
+  if (donorSearch !== undefined && donorSearch !== "") {
+    searchParams.set("q", donorSearch);
   }
 
-  if (Array.isArray(statuses)) {
-    for (const status of statuses) {
-      searchParams.append("status", String(status));
-    }
+  for (const status of readListFilter(columnFilters, "status")) {
+    searchParams.append("status", status);
   }
 
-  if (Array.isArray(types)) {
-    for (const type of types) {
-      searchParams.append("type", normalizeTypeFilterValue(String(type)));
-    }
+  for (const type of readListFilter(columnFilters, "type")) {
+    searchParams.append("type", normalizeTypeFilterValue(type));
   }
 
-  if (Array.isArray(paymentMethods)) {
-    for (const paymentMethod of paymentMethods) {
-      searchParams.append(
-        "paymentMethod",
-        normalizePaymentMethodValue(String(paymentMethod)),
-      );
-    }
+  for (const paymentMethod of readListFilter(columnFilters, "paymentMethod")) {
+    searchParams.append(
+      "paymentMethod",
+      normalizePaymentMethodValue(paymentMethod),
+    );
   }
 
-  if (Array.isArray(sources)) {
-    for (const source of sources) {
-      searchParams.append("source", normalizeSourceValue(String(source)));
-    }
+  for (const source of readListFilter(columnFilters, "source")) {
+    searchParams.append("source", normalizeSourceValue(source));
   }
 
   if (after) {
@@ -336,6 +367,7 @@ async function fetchContributionPage({
     sorting,
     after,
   });
+
   const response = await ownApiFetch(
     `/api/admin/contributions?${searchParams}`,
     {
@@ -348,15 +380,16 @@ async function fetchContributionPage({
   );
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
+    const { error } = await readErrorBody(response);
+
     throw new Error(
-      payload?.error || `Failed to load contributions (${response.status})`,
+      error === undefined || error === ""
+        ? `Failed to load contributions (${response.status})`
+        : error,
     );
   }
 
-  return parseAdminContributionsListResponse(await response.json());
+  return adminContributionsListResponseSchema.parse(await response.json());
 }
 
 async function fetchContributionSummary() {
@@ -368,27 +401,31 @@ async function fetchContributionSummary() {
   });
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
+    const { error } = await readErrorBody(response);
+
     throw new Error(
-      payload?.error ||
-        `Failed to load contributions summary (${response.status})`,
+      error === undefined || error === ""
+        ? `Failed to load contributions summary (${response.status})`
+        : error,
     );
   }
 
-  return (await response.json()) as AdminContributionsSummary;
+  return adminContributionsSummarySchema.parse(await response.json());
 }
 
 export function useAdminContributionsInfiniteGrid() {
   const queryClient = useQueryClient();
+
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "date", desc: true },
   ]);
+
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     [],
   );
+
   const debouncedFilters = useDebouncedValue(columnFilters, 250);
+
   const collectionFingerprint = React.useMemo(
     () => JSON.stringify({ filters: debouncedFilters, sorting }),
     [debouncedFilters, sorting],
@@ -440,12 +477,15 @@ export function useAdminContributionsInfiniteGrid() {
 
   const flattenedRows = React.useMemo(() => {
     let offset = 0;
+
     return (infiniteQuery.data?.pages ?? []).flatMap((page) => {
       const mappedRows = page.rows.map((row, index) => ({
         ...row,
         sortPosition: offset + index,
       }));
+
       offset += page.rows.length;
+
       return mappedRows;
     });
   }, [infiniteQuery.data?.pages]);
@@ -454,6 +494,7 @@ export function useAdminContributionsInfiniteGrid() {
     // Reconcile against the Collection itself, not a rendered snapshot, so a
     // replayed effect (StrictMode, remount over cached pages) stays harmless.
     const nextIds = new Set(flattenedRows.map((row) => row.id));
+
     const removedIds = [...loadedCollection.keys()].filter(
       (id) => !nextIds.has(id),
     );
@@ -482,9 +523,12 @@ export function useAdminContributionsInfiniteGrid() {
     [loadedRowsQuery.data],
   );
 
+  const { refetch: refetchRows } = infiniteQuery;
+  const { refetch: refetchSummary } = summaryQuery;
+
   const refresh = React.useCallback(async () => {
-    await Promise.all([infiniteQuery.refetch(), summaryQuery.refetch()]);
-  }, [infiniteQuery, summaryQuery]);
+    await Promise.all([refetchRows(), refetchSummary()]);
+  }, [refetchRows, refetchSummary]);
 
   return {
     columnFilters,
@@ -494,7 +538,7 @@ export function useAdminContributionsInfiniteGrid() {
     isLoading: infiniteQuery.isPending && rows.length === 0,
     loadMore: () => {
       if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
-        void infiniteQuery.fetchNextPage();
+        runDetached(infiniteQuery.fetchNextPage());
       }
     },
     onFiltersChange: setColumnFilters,

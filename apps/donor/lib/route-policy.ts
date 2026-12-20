@@ -96,10 +96,12 @@ export interface ResolvedDonorPath {
 export const NEXT_RSC_SEGMENTS_DIR_SUFFIX = ".segments";
 export const NEXT_RSC_SEGMENT_SUFFIX = ".segment.rsc";
 export const NEXT_RSC_SUFFIX = ".rsc";
+
 export const NEXT_RSC_SEGMENT_STRIPPED_SUFFIX = NEXT_RSC_SEGMENT_SUFFIX.slice(
   0,
   -NEXT_RSC_SUFFIX.length,
 );
+
 export const NEXT_ROOT_TRANSPORT_PATH = "/index";
 
 const INDEX_ADDRESS = /^\/index(?:\/?$|\.rsc$|\.segments\/)/i;
@@ -124,13 +126,18 @@ export function carriesNameGeneration(normalizedPathname: string): boolean {
 }
 
 export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
-  if (/%2f/i.test(pathname)) return null;
+  if (/%2f/i.test(pathname)) {
+    return null;
+  }
+
   let decoded: string;
+
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
     return null;
   }
+
   if (
     (INDEX_ADDRESS.test(decoded) && !INDEX_ADDRESS.test(pathname)) ||
     hasDotOrBackslashSegment(decoded) ||
@@ -140,11 +147,16 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
   ) {
     return null;
   }
+
   if (decoded.includes(SEGMENTS_MARKER)) {
-    if (!pathname.includes(SEGMENTS_MARKER)) return null;
+    if (!pathname.includes(SEGMENTS_MARKER)) {
+      return null;
+    }
+
     const idx = decoded.indexOf(SEGMENTS_MARKER);
     const pagePart = decoded.slice(0, idx);
     const rest = decoded.slice(idx + SEGMENTS_MARKER.length);
+
     if (
       rest.includes(SEGMENTS_MARKER) ||
       !pagePart.startsWith("/") ||
@@ -153,7 +165,9 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
     ) {
       return null;
     }
+
     let segmentName: string;
+
     if (pathname.endsWith(NEXT_RSC_SEGMENT_SUFFIX)) {
       segmentName = rest.slice(0, -NEXT_RSC_SEGMENT_SUFFIX.length);
     } else if (pathname.endsWith(NEXT_RSC_SEGMENT_STRIPPED_SUFFIX)) {
@@ -161,6 +175,7 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
     } else {
       return null;
     }
+
     if (
       segmentName.length === 0 ||
       segmentName.startsWith("/") ||
@@ -168,13 +183,23 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
     ) {
       return null;
     }
+
     const mapped = denormalizeTransportPagePath(pagePart);
-    if (matchesDashboardPrefix(mapped) !== null) return null;
+
+    if (matchesDashboardPrefix(mapped) !== null) {
+      return null;
+    }
+
     return { pathname: mapped, transport: "segment" };
   }
+
   if (decoded.endsWith(NEXT_RSC_SUFFIX)) {
-    if (!pathname.endsWith(NEXT_RSC_SUFFIX)) return null;
+    if (!pathname.endsWith(NEXT_RSC_SUFFIX)) {
+      return null;
+    }
+
     const pagePart = decoded.slice(0, -NEXT_RSC_SUFFIX.length);
+
     if (
       !pagePart.startsWith("/") ||
       pagePart.length <= 1 ||
@@ -183,14 +208,21 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
     ) {
       return null;
     }
+
     const mapped = denormalizeTransportPagePath(pagePart);
-    if (matchesDashboardPrefix(mapped) !== null) return null;
+
+    if (matchesDashboardPrefix(mapped) !== null) {
+      return null;
+    }
+
     return { pathname: mapped, transport: "rsc" };
   }
+
   const normalized =
     decoded.length > 1 && decoded.endsWith("/")
       ? decoded.slice(0, -1)
       : decoded;
+
   return { pathname: normalized, transport: "none" };
 }
 
@@ -210,6 +242,7 @@ export function isUnroutedReservedPath(pathname: string): boolean {
 
 export function isReservedPathInAnotherCase(pathname: string): boolean {
   const first = pathname.split("/")[1] ?? "";
+
   return first !== first.toLowerCase() && isReservedPublicPageSlug(pathname);
 }
 
@@ -244,14 +277,19 @@ export function classifyDonorPath(
   normalizedPathname: string,
   givingOpen = isGuestGivingOpen(),
 ): DonorPathClass {
-  if (givingOpen && isGivingPath(normalizedPathname)) return "giving";
+  if (givingOpen && isGivingPath(normalizedPathname)) {
+    return "giving";
+  }
+
   if (
     DONOR_ACCOUNT_ROOTS.some((root) => matchesRoot(normalizedPathname, root))
   ) {
     return "account";
   }
+
   if (DONOR_BOTH_ROOTS.some((root) => matchesRoot(normalizedPathname, root))) {
     return "both";
   }
+
   return "website";
 }

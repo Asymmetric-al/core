@@ -4,12 +4,23 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { harness } from "./fixtures/harness";
+import { storedDocument } from "./state-documents";
 import { interpret } from "../src/server/control";
 
 const PACK = path.resolve(
   import.meta.dirname,
   "../../../scripts/archon-factory/pack/.shared",
 );
+
+function lastCall(calls: string[][]) {
+  const argv = calls.at(-1);
+
+  if (argv === undefined) {
+    throw new Error("expected a control.mjs call");
+  }
+
+  return argv;
+}
 
 function refusal(code: string, exit = 1) {
   return {
@@ -33,24 +44,32 @@ describe("pack refusals", () => {
 
   it("classifies every refusal control.mjs and the work-item rules can raise as refused", () => {
     const codes = new Set<string>();
-    for (const file of ["control.mjs", "workitem.mjs", "identity.mjs"])
-      for (const match of readFileSync(path.join(PACK, file), "utf8").matchAll(
+
+    for (const file of ["control.mjs", "workitem.mjs", "identity.mjs"]) {
+      for (const match of readFileSync(path.join(PACK, file), "utf-8").matchAll(
         /new (?:Refusal|NativeIdentityRefusal)\(\s*"([^"]+)"/g,
-      ))
-        codes.add(match[1]!);
+      )) {
+        codes.add(match[1]);
+      }
+    }
+
     expect(codes.size).toBeGreaterThan(20);
     expect(codes).toContain("predecessor-release-unavailable");
+
     const leaked = [...codes].filter(
       (code) =>
         interpret("issue", refusal(code)).outcome !== "refused" ||
         interpret("issue", refusal(code, 2)).outcome !== "refused",
     );
+
     expect(leaked).toEqual([]);
   });
 
   it("keeps an unexpected failure unknown", () => {
-    for (const code of ["error", "ENOENT", "ERR_INVALID_ARG_TYPE"])
+    for (const code of ["error", "ENOENT", "ERR_INVALID_ARG_TYPE"]) {
       expect(interpret("issue", refusal(code)).outcome).toBe("unknown");
+    }
+
     expect(
       interpret("issue", {
         exit: 1,
@@ -65,17 +84,18 @@ describe("pack refusals", () => {
 describe("per-issue end states survive a Console scope write", () => {
   function withExceptions() {
     const fixture = harness();
-    const scope = fixture.state.docs.get("core/scope")!;
     fixture.state.set("core/scope", {
-      ...(scope.value as Record<string, unknown>),
+      ...storedDocument(fixture.state, "core/scope"),
       endState: "MERGED",
       endStates: { "101": "PR_READY", "107": "PR_READY" },
     });
+
     return fixture;
   }
 
   it("carries the exceptions of issues that stay in the scope and drops the rest", async () => {
     const { factory, control, ids, state } = withExceptions();
+
     const receipt = await factory.execute(
       {
         kind: "scope",
@@ -85,13 +105,13 @@ describe("per-issue end states survive a Console scope write", () => {
       },
       ids.mint(),
     );
-    const argv = control.calls.at(-1)!;
+
+    const argv = lastCall(control.calls);
     expect(argv[argv.indexOf("--end-states") + 1]).toBe("101=PR_READY");
     expect(receipt.outcome).toBe("applied");
-    expect(
-      (state.docs.get("core/scope")!.value as Record<string, unknown>)
-        .endStates,
-    ).toEqual({ "101": "PR_READY" });
+    expect(storedDocument(state, "core/scope").endStates).toEqual({
+      "101": "PR_READY",
+    });
     expect(receipt.observed?.summary).toContain("#101 PR_READY");
   });
 
@@ -122,7 +142,7 @@ describe("per-issue end states survive a Console scope write", () => {
       {},
       false,
     );
-    const argv = control.calls.at(-1)!;
+    const argv = lastCall(control.calls);
     expect(argv.slice(0, 5)).toEqual([
       "scope",
       "--issues",
@@ -152,6 +172,6 @@ describe("per-issue end states survive a Console scope write", () => {
         ids.mint(),
       ),
     ).rejects.toThrow("current scope could not be read");
-    expect(control.calls.length).toBe(before);
+    expect(control.calls).toHaveLength(before);
   });
 });

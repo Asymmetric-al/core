@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -15,29 +16,27 @@ export const DEMO_AVAILABILITY_FALLBACK: Readonly<DemoAvailability> =
     donor: false,
   });
 
-interface DemoAccountStatusResponse {
-  roles?: Partial<Record<DemoRole, boolean>>;
-  availableRoles?: Partial<Record<DemoRole, boolean>>;
-}
+const demoRoleFlagsSchema = z.object({
+  admin: z.coerce.boolean().default(false),
+  missionary: z.coerce.boolean().default(false),
+  donor: z.coerce.boolean().default(false),
+}) satisfies z.ZodType<DemoAvailability>;
 
-function toDemoAvailability(
-  availableRoles: DemoAccountStatusResponse["availableRoles"],
-): DemoAvailability {
-  return {
-    admin: Boolean(availableRoles?.admin),
-    missionary: Boolean(availableRoles?.missionary),
-    donor: Boolean(availableRoles?.donor),
-  };
-}
+const demoAccountStatusSchema = z.object({
+  roles: demoRoleFlagsSchema.nullish().catch(undefined),
+  availableRoles: demoRoleFlagsSchema.nullish().catch(undefined),
+});
 
 export async function fetchDemoAvailability(): Promise<DemoAvailability> {
   const response = await ownApiFetch("/api/auth/demo-account");
+
   if (!response.ok) {
     throw new Error("Demo status unavailable");
   }
 
-  const data = (await response.json()) as DemoAccountStatusResponse;
-  return toDemoAvailability(data.roles ?? data.availableRoles);
+  const data = demoAccountStatusSchema.parse(await response.json());
+
+  return data.roles ?? data.availableRoles ?? { ...DEMO_AVAILABILITY_FALLBACK };
 }
 
 export function useDemoAvailability() {

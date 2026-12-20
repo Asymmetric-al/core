@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -21,9 +21,15 @@ const PANELS = {
   connections: <div id="eve-notifications">Notifications panel</div>,
 };
 
+const scrollIntoView = vi.fn();
+
 beforeEach(() => {
   window.history.replaceState(null, "", "/settings/eve");
-  Element.prototype.scrollIntoView = vi.fn();
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  });
 });
 
 afterEach(cleanup);
@@ -31,12 +37,14 @@ afterEach(cleanup);
 describe("Eve operations workspace tabs", () => {
   it("keeps the full panel index first and shows one group of panels at a time", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
+
     // The index still names every governance surface (spec: operations
     // first, every surface reachable without chat).
     const index = screen.getByRole("navigation", {
       name: "Eve operations panels",
     });
-    expect(index.querySelectorAll("a[href^='#eve-']").length).toBe(16);
+
+    expect(index.querySelectorAll("a[href^='#eve-']")).toHaveLength(16);
     expect(screen.getByText("Active runs panel")).toBeTruthy();
     expect(screen.queryByText("Budgets panel")).toBeNull();
     expect(screen.queryByText("Model policy panel")).toBeNull();
@@ -49,14 +57,18 @@ describe("Eve operations workspace tabs", () => {
         statusRow={<section aria-label="Eve status">Status summary</section>}
       />,
     );
+
     const index = screen.getByRole("navigation", {
       name: "Eve operations panels",
     });
+
     const status = screen.getByRole("region", { name: "Eve status" });
+
     const tabs = screen.getByRole("tablist", {
       name: "Eve operations",
       hidden: true,
     });
+
     expect(
       index.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -87,19 +99,21 @@ describe("Eve operations workspace tabs", () => {
         <EveOperationsWorkspace panels={PANELS} />
       </StrictMode>,
     );
+
     const settleFrames = async () => {
       await act(async () => {
-        await new Promise<void>((resolve) =>
-          window.requestAnimationFrame(() => resolve()),
-        );
+        await new Promise<void>((resolve) => {
+          window.requestAnimationFrame(() => resolve());
+        });
       });
     };
+
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
-    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    scrollIntoView.mockClear();
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it("opens the tab named by the link a page was opened from", async () => {
@@ -114,12 +128,15 @@ describe("Eve operations workspace tabs", () => {
 
   it("lists each panel under the tab that holds it", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
+
     const index = screen.getByRole("navigation", {
       name: "Eve operations panels",
     });
+
     const budgets = within(index).getByRole("list", {
       name: "Approvals and budgets",
     });
+
     expect(
       within(budgets).getByRole("link", { name: /^Budgets/ }),
     ).toBeTruthy();
@@ -143,7 +160,7 @@ describe("Eve operations workspace tabs", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
     const before = window.history.length;
     fireEvent.click(screen.getByRole("link", { name: /^Model policy/ }));
-    expect(window.history.length).toBe(before + 1);
+    expect(window.history).toHaveLength(before + 1);
     expect(window.location.search).toBe("?tab=policy");
   });
 
@@ -155,7 +172,9 @@ describe("Eve operations workspace tabs", () => {
     // What the browser does on Back: the URL changes, then popstate.
     window.history.replaceState(null, "", "/settings/eve?tab=connections");
     fireEvent.popState(window);
-    expect(await screen.findByText("Notifications panel")).toBeTruthy();
+    await expect(
+      screen.findByText("Notifications panel"),
+    ).resolves.toBeTruthy();
   });
 
   it("keeps the chosen tab in the URL and opens it from there", async () => {

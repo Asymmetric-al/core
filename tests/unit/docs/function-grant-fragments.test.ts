@@ -9,10 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const folder = "docs/security/function-execute-grants";
 const header = ["Function", "Security", "EXECUTE grantees (exact)"];
+
 const cells = (line: string) =>
   line
     .trim()
@@ -22,29 +23,38 @@ const cells = (line: string) =>
 
 function prose(text: string) {
   let marker = "";
+
   return text.split(/\r?\n/).map((line) => {
     const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+
     if (marker) {
-      if (fence?.startsWith(marker) && line.trim() === fence) marker = "";
+      if (fence?.startsWith(marker) && line.trim() === fence) {
+        marker = "";
+      }
+
       return "";
     }
+
     if (fence) {
       marker = fence;
+
       return "";
     }
+
     return line;
   });
 }
 
 function signature(cell: string) {
   const match = /^\s*`?([\w".]+\s*\([^)]*\))`?(?:\s|$)/.exec(cell);
-  return match?.[1].replace(/\s*([(),])\s*/g, "$1");
+
+  return match?.[1].replaceAll(/\s*([(),])\s*/g, "$1");
 }
 
 function grants(cell: string) {
   return cell
     .replaceAll("`", "")
-    .replace(/\s*\(owner\)/gi, "")
+    .replaceAll(/\s*\(owner\)/gi, "")
     .split(",")
     .map((role) => role.trim())
     .sort()
@@ -57,19 +67,33 @@ function standingRecords(text: string) {
   const heading = lines.findIndex((line) => /^## Contract\s*$/.test(line));
   const section = lines.slice(heading + 1);
   const nextHeading = section.findIndex((line) => /^#{1,2}\s/.test(line));
-  const contract = section.slice(0, nextHeading < 0 ? undefined : nextHeading);
+
+  const contract = section.slice(
+    0,
+    nextHeading === -1 ? undefined : nextHeading,
+  );
+
   const table = contract.findIndex(
     (line) => cells(line).join("|") === header.join("|"),
   );
-  if (heading < 0 || table < 0)
+
+  if (heading === -1 || table === -1) {
     throw new Error("Missing Contract grants table");
+  }
+
   for (const line of contract.slice(table + 2)) {
-    if (!/^\s*\|.*\|\s*$/.test(line)) break;
+    if (!/^\s*\|.*\|\s*$/.test(line)) {
+      break;
+    }
+
     const [fn, security, roles] = cells(line);
     const id = signature(fn ?? "");
-    if (id && roles && /^(DEFINER|INVOKER)$/.test(security))
-      records.set(id, security + ":" + grants(roles));
+
+    if (id && roles && /^(DEFINER|INVOKER)$/.test(security)) {
+      records.set(id, `${security}:${grants(roles)}`);
+    }
   }
+
   return records;
 }
 
@@ -80,40 +104,57 @@ function problems(
 ) {
   const result: string[] = [];
   const slug = /^(al-\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(name);
-  if (!slug || /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2]))
+
+  if (!slug || /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2])) {
     result.push("use an issue and work-package slug");
+  }
+
   const lines = prose(text);
+
   const table = lines.findIndex(
     (line) =>
       /^\s*\|.*\|\s*$/.test(line) && cells(line).join("|") === header.join("|"),
   );
+
   const heading = lines
-    .slice(0, table < 0 ? undefined : table)
+    .slice(0, table === -1 ? undefined : table)
     .find((line) => /^##\s+\S/.test(line));
+
   if (
     !heading ||
     (slug &&
-      (!new RegExp("\\b" + slug[1] + "\\b", "i").test(heading) ||
+      (!new RegExp(`\\b${slug[1]}\\b`, "i").test(heading) ||
         !heading.toLowerCase().includes(slug[2].split("-")[0])))
-  )
+  ) {
     result.push("missing section heading");
-  if (table < 0) return [...result, "missing three-column grants table"];
+  }
+
+  if (table === -1) {
+    return [...result, "missing three-column grants table"];
+  }
+
   const delimiters = lines.filter((line) =>
     /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line),
   );
+
   const divider = lines[table + 1] ?? "";
+
   if (
     delimiters.length !== 1 ||
     !/^\s*\|.*\|\s*$/.test(divider) ||
     cells(divider).length !== 3 ||
     !cells(divider).every((c) => /^:?-{3,}:?$/.test(c))
-  )
+  ) {
     result.push("expected one table with outer pipes and three columns");
+  }
+
   let end = table + 2;
+
   for (; end < lines.length && lines[end].trim().includes("|"); end++) {
     const line = lines[end];
     const [fn, mode, roles, ...extra] = cells(line);
     const id = signature(fn ?? "");
+
     if (
       !/^\s*\|.*\|\s*$/.test(line) ||
       extra.length ||
@@ -121,44 +162,58 @@ function problems(
       !/^(DEFINER|INVOKER)$/.test(mode ?? "") ||
       !roles ||
       /^[\s`–—-]*$/.test(roles)
-    )
+    ) {
       result.push("invalid function, security mode or grantees");
-    else {
+    } else {
       const values = observed.get(id) ?? new Set<string>();
-      values.add(mode + ":" + grants(roles));
+      values.add(`${mode}:${grants(roles)}`);
       observed.set(id, values);
     }
   }
+
   if (
     [...lines.slice(0, table), ...lines.slice(end)].some((line) =>
       line.trimStart().startsWith("|"),
     )
-  )
+  ) {
     result.push("grant rows must belong to the single grants table");
-  if (end === table + 2) result.push("missing function row");
+  }
+
+  if (end === table + 2) {
+    result.push("missing function row");
+  }
+
   const paragraphs = lines
     .slice(end)
     .join("\n")
     .split(/\n\s*\n/);
+
   if (
     !paragraphs.some(
       (p) =>
         /[\w.-]+\.sql\b/.test(p) &&
         /[a-z]{2,}/i.test(
-          p.replace(/[`\w./-]+\.sql`?/g, "").replace(/\bmigrations?\b/gi, ""),
+          p
+            .replaceAll(/[`\w./-]+\.sql`?/g, "")
+            .replaceAll(/\bmigrations?\b/gi, ""),
         ),
     )
-  )
+  ) {
     result.push("explain the named migration below the table");
+  }
+
   return result;
 }
 
 const goodName = "al-2681-wp8d-1-org-funds.md";
+
 const example =
   "## Functions changed by AL-2681 (WP8d part 1, org funds)\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n| example() | INVOKER | owner |\n\nMigration `example.sql` introduces the function.";
-it("accepts a work-package slug with a complete grant record", () =>
+
+test("accepts a work-package slug with a complete grant record", () =>
   expect(problems(goodName, example)).toEqual([]));
-it.each([
+
+test.each([
   ["bad-name.md", example, "use an issue and work-package slug"],
   [
     goodName,
@@ -186,30 +241,40 @@ it.each([
 
 function ledgerProblems(securityDir: string) {
   const directory = path.join(securityDir, "function-execute-grants");
-  const records = standingRecords(readFileSync(directory + ".md", "utf8"));
+  const records = standingRecords(readFileSync(`${directory}.md`, "utf-8"));
   const failures: string[] = [];
   const observed = new Map<string, Set<string>>();
+
   function inspect(root: string) {
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       const file = path.join(root, entry.name);
+
       if (root === directory) {
-        if (entry.name === "README.md" && entry.isFile()) continue;
+        if (entry.name === "README.md" && entry.isFile()) {
+          continue;
+        }
+
         const issues = entry.isFile()
-          ? problems(entry.name, readFileSync(file, "utf8"), observed)
+          ? problems(entry.name, readFileSync(file, "utf-8"), observed)
           : ["expected a fragment file"];
-        failures.push(...issues.map((issue) => entry.name + ": " + issue));
-      } else if (entry.isDirectory()) inspect(file);
-      else if (
-        file !== directory + ".md" &&
+
+        failures.push(...issues.map((issue) => `${entry.name}: ${issue}`));
+      } else if (entry.isDirectory()) {
+        inspect(file);
+      } else if (
+        file !== `${directory}.md` &&
         entry.isFile() &&
         entry.name.endsWith(".md") &&
         (/^al-\d+-/.test(entry.name) ||
-          readFileSync(file, "utf8").includes("EXECUTE grantees (exact)"))
-      )
-        failures.push(file + ": place grant fragments in " + directory);
+          readFileSync(file, "utf-8").includes("EXECUTE grantees (exact)"))
+      ) {
+        failures.push(`${file}: place grant fragments in ${directory}`);
+      }
     }
   }
+
   const repository = path.resolve(securityDir, "../..");
+
   const stray = spawnSync(
     "git",
     [
@@ -223,27 +288,37 @@ function ledgerProblems(securityDir: string) {
       "*.md",
       ":(exclude)docs/security/**",
     ],
-    { cwd: repository, encoding: "utf8" },
+    { cwd: repository, encoding: "utf-8" },
   );
-  if (stray.status !== 0 && stray.status !== 1)
+
+  if (stray.status !== 0 && stray.status !== 1) {
     throw new Error("Could not inventory grant records");
+  }
+
   for (const file of stray.stdout.split("\0").filter(Boolean)) {
     if (
-      prose(readFileSync(path.join(repository, file), "utf8")).some(
+      prose(readFileSync(path.join(repository, file), "utf-8")).some(
         (line) => line.includes(header[2]) && line.includes("|"),
       )
-    )
-      failures.push(file + ": place grant fragments in " + directory);
+    ) {
+      failures.push(`${file}: place grant fragments in ${directory}`);
+    }
   }
+
   inspect(securityDir);
+
   for (const [id, values] of observed) {
     const standing = records.get(id);
-    if (standing !== undefined && !values.has(standing))
-      failures.push(id + ": no fragment agrees with the Contract row");
+
+    if (standing !== undefined && !values.has(standing)) {
+      failures.push(`${id}: no fragment agrees with the Contract row`);
+    }
   }
+
   return failures;
 }
-it("validates every ledger fragment on disk", () => {
+
+test("validates every ledger fragment on disk", () => {
   expect(ledgerProblems("docs/security")).toEqual([]);
   const entries = readdirSync(folder, { withFileTypes: true });
   expect(
@@ -252,9 +327,11 @@ it("validates every ledger fragment on disk", () => {
 });
 
 const oldRecord = "| `example()` | INVOKER | owner |";
-const oldLedger =
-  "## Contract\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n" +
-  oldRecord;
+
+const oldLedger = `## Contract\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n${
+  oldRecord
+}`;
+
 function planted(
   name: string,
   contents: string,
@@ -262,24 +339,33 @@ function planted(
   other: Record<string, string> = {},
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "grant-fragment-"));
+
   try {
     execFileSync("git", ["init", "-q", root]);
     const directory = path.join(root, folder);
     mkdirSync(directory, { recursive: true });
-    writeFileSync(directory + ".md", ledger);
-    for (const [file, content] of Object.entries(other))
+    writeFileSync(`${directory}.md`, ledger);
+
+    for (const [file, content] of Object.entries(other)) {
       writeFileSync(path.join(directory, file), content);
+    }
+
     writeFileSync(path.join(directory, "README.md"), "Fragment guide");
     const target = path.join(directory, name);
-    if (path.relative(root, target).startsWith(".."))
+
+    if (path.relative(root, target).startsWith("..")) {
       throw new Error("outside fixture");
+    }
+
     writeFileSync(target, contents);
+
     return ledgerProblems(path.dirname(directory));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
-it.each([
+
+test.each([
   ["al-2681-20261202120000-wp8d.md", example],
   [goodName, example.split("\n\nMigration")[0]],
   [
@@ -292,10 +378,10 @@ it.each([
   [goodName, example.replace("| --- | --- | --- |", " --- | --- | --- ")],
   [goodName, example.replace("example() |", "- |")],
   [goodName, example.replace("owner |", "--- |")],
-  [goodName, example + "\n\n| Other | Table |\n| --- | --- |\n| a | b |"],
-  ["../" + goodName, example],
-  ["../../../" + goodName, example],
-  [goodName, example + "\n\n| stray | INVOKER | owner |"],
+  [goodName, `${example}\n\n| Other | Table |\n| --- | --- |\n| a | b |`],
+  [`../${goodName}`, example],
+  [`../../../${goodName}`, example],
+  [goodName, `${example}\n\n| stray | INVOKER | owner |`],
   [goodName, example.replace("INVOKER", "DEFINER")],
   [goodName, example.replace("owner |", "owner, anonymous |")],
 ])(
@@ -304,18 +390,21 @@ it.each([
     expect(planted(name, contents)).not.toEqual([]);
   },
 );
-it("accepts the ledger's matching standing record", () =>
+
+test("accepts the ledger's matching standing record", () =>
   expect(planted(goodName, example)).toEqual([]));
 
-it("compares a fragment with Contract even when a historical section records different grants", () => {
-  const ledger =
-    oldLedger + "\n\n## History\n\n" + oldRecord.replace("INVOKER", "DEFINER");
+test("compares a fragment with Contract even when a historical section records different grants", () => {
+  const ledger = `${oldLedger}\n\n## History\n\n${oldRecord.replace("INVOKER", "DEFINER")}`;
+
   expect(planted(goodName, example, ledger)).toEqual([]);
 });
-it("allows an older grant record when another fragment agrees with Contract", () => {
+
+test("allows an older grant record when another fragment agrees with Contract", () => {
   const previous = {
     "al-2681-wp8d-previous.md": example.replace("INVOKER", "DEFINER"),
   };
+
   expect(planted(goodName, example, oldLedger, previous)).toEqual([]);
   expect(
     planted(
@@ -326,7 +415,8 @@ it("allows an older grant record when another fragment agrees with Contract", ()
     ),
   ).not.toEqual([]);
 });
-it("requires the full issue key in the fragment heading", () => {
+
+test("requires the full issue key in the fragment heading", () => {
   expect(planted(goodName, example.replace("AL-2681", "AL-26810"))).not.toEqual(
     [],
   );

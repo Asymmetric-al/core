@@ -1,32 +1,67 @@
+import { z } from "zod";
+
 import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
-import {
-  encodeContributionCursor,
-  type AdminContributionsParams,
-  type ContributionSortField,
-} from "./query";
+import type { ContributionGridRow } from "./model";
+import { encodeContributionCursor } from "./query";
+import type { AdminContributionsParams, ContributionSortField } from "./query";
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
 import { ApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../shared/queries";
 import {
+  likeContainsPattern,
+  postgrestQuoted,
+} from "../shared/postgrest-filter-values";
+import { loadStaffReceiptDeliveryStates } from "../contribution-shared/receipt-delivery-state";
+import type { StaffReceiptDeliveryAnswer } from "../contribution-shared/receipt-delivery-state";
+import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
+import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
 } from "../contribution-shared/row-inputs";
+import {
+  loadCrmMemberDirectory,
+  loadCrmMissionaryLabels,
+} from "../crm/member-labels";
 
 import type {
   AdminContributionsListResponse,
   AdminContributionsSummary,
 } from "./types";
-import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
-import type {
-  AdminSupabaseFluentFilterBuilder,
-  SupabaseColumn,
-} from "../shared/supabase-filter-builder";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { Donation } from "@asym/database/types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { SupabaseColumn } from "../shared/supabase-filter-builder";
+import type { Database, Tables } from "@asym/database/types";
 
-type AdminSupabase = AdminSupabaseClient;
+type SessionReader = RequestSessionClient;
+
+export { staffReceiptDeliveryStatesArgs } from "../contribution-shared/receipt-delivery-state";
+
+function withCurrentReceipt(
+  row: ContributionGridRow,
+  current: StaffReceiptDeliveryAnswer | undefined,
+): ContributionGridRow {
+  if (!current) {
+    return { ...row, receiptState: null };
+  }
+
+  const receiptSent = current.receiptStatus === "sent";
+
+  return {
+    ...row,
+    shared: projectCurrentReceiptFields(
+      row.shared,
+      current.receiptStatus,
+      current.delivery,
+    ),
+    receiptStatus: current.receiptStatus,
+    receiptSent,
+    receiptSentAt: receiptSent
+      ? (current.delivery?.attemptedAt ?? row.receiptSentAt)
+      : null,
+    receiptState: current.delivery,
+  };
+}
 
 type DonationRow = {
   id: string;
@@ -56,8 +91,8 @@ type DonationRow = {
   refund_amount: number;
   source: string | null;
   intake_format?: string | null;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
 };
 
 type DonorRow = {
@@ -73,26 +108,9 @@ type DonorRow = {
   notes: string | null;
 };
 
-type ProfileRow = {
-  id: string;
+type LoginLabel = {
   display_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  full_name: string | null;
   email: string | null;
-  avatar_url: string | null;
-};
-
-type StagedGiftRow = {
-  id: string;
-  donation_id: string;
-  fund_id: string | null;
-  missionary_id: string | null;
-  status: string | null;
-  review_reason: string | null;
-  receipt_status: string | null;
-  receipt_send_log_id: string | null;
-  crm_post_status: string | null;
 };
 
 const PENDING_STATUSES = ["pending", "processing"] as const;
@@ -110,15 +128,18 @@ export function expandContributionStatusFilters(
     if (status === "pending") {
       return [...PENDING_STATUSES];
     }
+
     if (status === "completed") {
       return [...SETTLED_DONATION_STATUSES];
     }
+
     return [status];
   });
-  return Array.from(new Set(expanded));
+
+  return [...new Set(expanded)];
 }
 
-type DonationColumn = SupabaseColumn<Donation>;
+type DonationColumn = SupabaseColumn<Tables<"donations">>;
 
 const SORT_COLUMN_BY_FIELD = {
   giftDate: "gift_date",
@@ -129,16 +150,23 @@ const SORT_COLUMN_BY_FIELD = {
   source: "source",
 } satisfies Record<ContributionSortField, DonationColumn>;
 
-function escapeSearchValue(value: string) {
-  return value.replace(/[%(),]/g, " ");
+const NULLABLE_SORT_FIELDS: ReadonlySet<ContributionSortField> = new Set([
+  "createdAt",
+  "status",
+  "paymentMethod",
+  "source",
+]);
+
+function searchPattern(search: string) {
+  return postgrestQuoted(likeContainsPattern(search));
 }
 
 function normalizeSearchIds(ids: Iterable<string>) {
-  return Array.from(new Set(ids)).filter(Boolean);
+  return [...new Set(ids)].filter(Boolean);
 }
 
 async function resolveMatchingDonorIds(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   search: string | null,
 ) {
@@ -146,21 +174,18 @@ async function resolveMatchingDonorIds(
     return [];
   }
 
-  const term = escapeSearchValue(search);
-  // AL-2675 (NR-68): a donor of this tenant matches on their own fields or
-  // on their linked profile's names. The profile is reached through the
-  // tenant's donor row, never through a filter on the profile's tenant column, which
-  // would miss a person whose profile names another organization.
+  const pattern = searchPattern(search);
+
   const [donorsResult, linkedDonorIds] = await Promise.all([
-    supabaseAdmin
+    sessionClient
       .from("donors")
       .select("id")
       .eq("tenant_id", tenantId)
       .or(
-        `name.ilike.%${term}%,email.ilike.%${term}%,organization.ilike.%${term}%`,
+        `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
       )
       .limit(200),
-    donorIdsLinkedToMatchingLogins(supabaseAdmin, tenantId, term),
+    donorIdsLinkedToMatchingLogins(sessionClient, tenantId, search),
   ]);
 
   if (donorsResult.error) {
@@ -168,19 +193,110 @@ async function resolveMatchingDonorIds(
   }
 
   const donorIds = new Set<string>(
-    ((donorsResult.data ?? []) as { id: string }[]).map((row) => row.id),
+    (donorsResult.data ?? []).map((row) => row.id),
   );
+
   for (const id of linkedDonorIds) {
     donorIds.add(id);
   }
 
-  return Array.from(donorIds);
+  return [...donorIds];
 }
 
-type ContributionQueryBuilder<TQuery> = AdminSupabaseFluentFilterBuilder<
-  Donation,
-  TQuery
->;
+const CONTRIBUTION_SELECT_COLUMNS =
+  "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at";
+
+const UUID_FILTER_PATTERN =
+  /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+export type StaffFilteredContributionsArgs =
+  Database["public"]["Functions"]["staff_filtered_contributions"]["Args"];
+
+export function buildStaffFilteredContributionsArgs(
+  filters: Pick<
+    AdminContributionsParams["filters"],
+    "fundIds" | "missionaryIds" | "receiptStatuses"
+  >,
+): StaffFilteredContributionsArgs | "empty" | null {
+  const hasFund = filters.fundIds.length > 0;
+  const hasMissionary = filters.missionaryIds.length > 0;
+  const hasReceipt = filters.receiptStatuses.length > 0;
+
+  if (!hasFund && !hasMissionary && !hasReceipt) {
+    return null;
+  }
+
+  const validFundIds = filters.fundIds.filter((id) =>
+    UUID_FILTER_PATTERN.test(id),
+  );
+
+  if (hasFund && validFundIds.length === 0) {
+    return "empty";
+  }
+
+  const validMissionaryIds = filters.missionaryIds.filter((id) =>
+    UUID_FILTER_PATTERN.test(id),
+  );
+
+  if (hasMissionary && validMissionaryIds.length === 0) {
+    return "empty";
+  }
+
+  const args: StaffFilteredContributionsArgs = {};
+
+  if (hasFund) {
+    args.p_fund_ids = validFundIds;
+  }
+
+  if (hasMissionary) {
+    args.p_missionary_ids = validMissionaryIds;
+  }
+
+  if (hasReceipt) {
+    args.p_receipt_statuses = [...filters.receiptStatuses];
+  }
+
+  return args;
+}
+
+interface ContributionQueryBuilder<TSelf> {
+  in: (
+    column: "status" | "donation_type" | "payment_method" | "source",
+    values: readonly string[],
+  ) => TSelf;
+  gte: (column: "gift_date" | "amount", value: string | number) => TSelf;
+  lte: (column: "gift_date" | "amount", value: string | number) => TSelf;
+  is: (column: "donor_id", value: null) => TSelf;
+  or: (filters: string) => TSelf;
+  order: (
+    column: DonationColumn | "id",
+    options?: { ascending?: boolean; nullsFirst?: boolean },
+  ) => TSelf;
+  limit: (count: number) => PromiseLike<{
+    data: DonationRow[] | null;
+    error: { message: string } | null;
+  }>;
+}
+
+function createBaseContributionQuery(
+  sessionClient: SessionReader,
+  tenantId: string,
+  filteredArgs: StaffFilteredContributionsArgs | null,
+) {
+  if (filteredArgs) {
+    return sessionClient
+      .rpc("staff_filtered_contributions", filteredArgs)
+      .select(CONTRIBUTION_SELECT_COLUMNS)
+      .eq("tenant_id", tenantId)
+      .or(COUNTED_INTAKE_FILTER);
+  }
+
+  return sessionClient
+    .from("donations")
+    .select(CONTRIBUTION_SELECT_COLUMNS)
+    .eq("tenant_id", tenantId)
+    .or(COUNTED_INTAKE_FILTER);
+}
 
 function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
   query: TQuery,
@@ -188,89 +304,67 @@ function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
   directSearchableDonorIds: string[],
 ): TQuery {
   const { filters, search } = params;
+  let filteredQuery = query;
 
   if (filters.statuses.length > 0) {
-    query = query.in(
+    filteredQuery = filteredQuery.in(
       "status",
       expandContributionStatusFilters(filters.statuses),
     );
   }
 
   if (filters.contributionTypes.length > 0) {
-    query = query.in("donation_type", filters.contributionTypes);
+    filteredQuery = filteredQuery.in(
+      "donation_type",
+      filters.contributionTypes,
+    );
   }
 
   if (filters.paymentMethods.length > 0) {
-    query = query.in("payment_method", filters.paymentMethods);
+    filteredQuery = filteredQuery.in("payment_method", filters.paymentMethods);
   }
 
   if (filters.sources.length > 0) {
-    query = query.in("source", filters.sources);
-  }
-
-  if (filters.fundIds.length > 0) {
-    query = query.in("fund_id", filters.fundIds);
-  }
-
-  if (filters.missionaryIds.length > 0) {
-    query = query.in("missionary_id", filters.missionaryIds);
+    filteredQuery = filteredQuery.in("source", filters.sources);
   }
 
   if (filters.dateFrom) {
-    query = query.gte("gift_date", filters.dateFrom);
+    filteredQuery = filteredQuery.gte("gift_date", filters.dateFrom);
   }
 
   if (filters.dateTo) {
-    query = query.lte("gift_date", filters.dateTo);
+    filteredQuery = filteredQuery.lte("gift_date", filters.dateTo);
   }
 
-  if (filters.amountMin != null) {
-    query = query.gte("amount", filters.amountMin);
+  if (filters.amountMin !== null) {
+    filteredQuery = filteredQuery.gte("amount", filters.amountMin);
   }
 
-  if (filters.amountMax != null) {
-    query = query.lte("amount", filters.amountMax);
+  if (filters.amountMax !== null) {
+    filteredQuery = filteredQuery.lte("amount", filters.amountMax);
   }
 
   if (filters.anonymousOnly) {
-    query = query.is("donor_id", null);
-  }
-
-  if (filters.receiptStatuses.length > 0) {
-    if (
-      filters.receiptStatuses.includes("failed") &&
-      !filters.receiptStatuses.includes("pending")
-    ) {
-      query = query.eq("status", "failed");
-    } else if (
-      filters.receiptStatuses.includes("pending") &&
-      !filters.receiptStatuses.includes("failed")
-    ) {
-      query = query.neq("status", "failed");
-    } else if (
-      !filters.receiptStatuses.includes("pending") &&
-      !filters.receiptStatuses.includes("failed")
-    ) {
-      query = query.eq("id", "__no_receipt_match__");
-    }
+    filteredQuery = filteredQuery.is("donor_id", null);
   }
 
   if (search) {
+    const pattern = searchPattern(search);
+
     const searchConditions = [
-      `stripe_payment_intent_id.ilike.%${escapeSearchValue(search)}%`,
-      `stripe_charge_id.ilike.%${escapeSearchValue(search)}%`,
+      `stripe_payment_intent_id.ilike.${pattern}`,
+      `stripe_charge_id.ilike.${pattern}`,
     ];
 
-    if (directSearchableDonorIds.length > 0) {
-      query = query.or(
-        `donor_id.in.(${directSearchableDonorIds.join(",")}),${searchConditions.join(",")}`,
-      );
-    } else {
-      query = query.or(searchConditions.join(","));
-    }
+    const searchClause =
+      directSearchableDonorIds.length > 0
+        ? `donor_id.in.(${directSearchableDonorIds.join(",")}),${searchConditions.join(",")}`
+        : searchConditions.join(",");
+
+    filteredQuery = filteredQuery.or(searchClause);
   }
 
-  return query;
+  return filteredQuery;
 }
 
 function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
@@ -278,59 +372,77 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
   params: AdminContributionsParams,
 ): TQuery {
   const { cursor, sort } = params;
+
   if (!cursor) {
     return query;
   }
 
   const column = SORT_COLUMN_BY_FIELD[sort.field];
-  const tieComparator = sort.direction === "desc" ? "lt" : "gt";
+  const comparator = sort.direction === "desc" ? "lt" : "gt";
+  const afterId = `id.${comparator}.${cursor.id}`;
 
-  if (cursor.value == null) {
-    return query[tieComparator]("id", cursor.id);
+  if (cursor.value === null) {
+    return query.or(`and(${column}.is.null,${afterId})`);
   }
 
-  const cursorValue =
-    typeof cursor.value === "number"
-      ? String(cursor.value)
-      : cursor.value.replace(/,/g, " ");
-  const valueComparator = sort.direction === "desc" ? "lt" : "gt";
+  const parsedString = z.string().safeParse(cursor.value);
+
+  const literal = parsedString.success
+    ? postgrestQuoted(parsedString.data)
+    : String(cursor.value);
+
+  const laterNulls = NULLABLE_SORT_FIELDS.has(sort.field)
+    ? `,${column}.is.null`
+    : "";
 
   return query.or(
-    `${column}.${valueComparator}.${cursorValue},and(${column}.eq.${cursorValue},id.${tieComparator}.${cursor.id})`,
+    `${column}.${comparator}.${literal},and(${column}.eq.${literal},${afterId})${laterNulls}`,
   );
 }
 
 function getCursorValue(row: DonationRow, field: ContributionSortField) {
   switch (field) {
-    case "amount":
+    case "amount": {
       return row.amount;
-    case "createdAt":
+    }
+
+    case "createdAt": {
       return row.created_at;
-    case "status":
+    }
+
+    case "status": {
       return row.status;
-    case "paymentMethod":
+    }
+
+    case "paymentMethod": {
       return row.payment_method;
-    case "source":
+    }
+
+    case "source": {
       return row.source;
-    case "giftDate":
-    default:
+    }
+
+    case "giftDate": {
       return row.gift_date;
+    }
+
+    default: {
+      return row.gift_date;
+    }
   }
 }
 
 async function fetchContributionRelations(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   rows: DonationRow[],
 ) {
   const donorIds = normalizeSearchIds(rows.map((row) => row.donor_id || ""));
   const donationIds = normalizeSearchIds(rows.map((row) => row.id));
 
-  // Tenant-scope even though ids come from tenant-filtered donations: these
-  // run on the service-role client where RLS cannot backstop a foreign id.
   const [donorsResult, stagedGiftsResult] = await Promise.all([
     donorIds.length > 0
-      ? supabaseAdmin
+      ? sessionClient
           .from("donors")
           .select(
             "id, party_id, name, email, phone, type, location, organization, notes",
@@ -339,10 +451,10 @@ async function fetchContributionRelations(
           .in("id", donorIds)
       : Promise.resolve({ data: [], error: null }),
     donationIds.length > 0
-      ? supabaseAdmin
+      ? sessionClient
           .from("staged_gifts")
           .select(
-            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, receipt_send_log_id, crm_post_status",
+            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
           )
           .eq("tenant_id", tenantId)
           .in("donation_id", donationIds)
@@ -352,47 +464,43 @@ async function fetchContributionRelations(
   if (donorsResult.error) {
     throw new ApiHttpError(500, donorsResult.error.message);
   }
+
   if (stagedGiftsResult.error) {
     throw new ApiHttpError(500, stagedGiftsResult.error.message);
   }
 
-  const donorRows = (donorsResult.data ?? []) as DonorRow[];
+  const donorRows: DonorRow[] = donorsResult.data ?? [];
+
   const loginByParty = await linkedLoginsByParty(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     donorRows.map((donor) => donor.party_id ?? ""),
   );
+
   for (const donor of donorRows) {
     donor.login_id = donor.party_id
       ? (loginByParty.get(donor.party_id) ?? null)
       : null;
   }
+
   const profileIds = normalizeSearchIds(
     donorRows.map((donor) => donor.login_id || ""),
   );
 
-  const profilesResult =
-    profileIds.length > 0
-      ? await supabaseAdmin
-          .from("profiles")
-          .select(
-            "id, display_name, first_name, last_name, full_name, email, avatar_url",
-          )
-          .in("id", profileIds)
-      : { data: [], error: null };
+  const directory = await loadCrmMemberDirectory(
+    sessionClient,
+    tenantId,
+    profileIds,
+  );
 
-  if (profilesResult.error) {
-    throw new ApiHttpError(500, profilesResult.error.message);
-  }
-
-  const stagedGiftRows = (stagedGiftsResult.data ?? []) as StagedGiftRow[];
+  const stagedGiftRows = stagedGiftsResult.data ?? [];
 
   return {
     donorsById: new Map(donorRows.map((donor) => [donor.id, donor])),
-    profilesById: new Map(
-      ((profilesResult.data ?? []) as ProfileRow[]).map((profile) => [
-        profile.id,
-        profile,
+    profilesById: new Map<string, LoginLabel>(
+      [...directory].map(([id, entry]) => [
+        id,
+        { display_name: entry.name, email: entry.email },
       ]),
     ),
     stagedGiftRows,
@@ -403,13 +511,19 @@ async function fetchContributionRelations(
 }
 
 async function fetchFilteredDonationRows(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   params: AdminContributionsParams,
   limit: number,
-) {
+): Promise<DonationRow[]> {
+  const filteredArgs = buildStaffFilteredContributionsArgs(params.filters);
+
+  if (filteredArgs === "empty") {
+    return [];
+  }
+
   const matchingDonorIds = await resolveMatchingDonorIds(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     params.search,
   );
@@ -417,47 +531,48 @@ async function fetchFilteredDonationRows(
   if (params.search && matchingDonorIds.length === 0) {
     const transactionSearchOnly =
       params.search.startsWith("pi_") || params.search.startsWith("ch_");
+
     if (!transactionSearchOnly) {
-      return [] as DonationRow[];
+      return [];
     }
   }
 
-  let query = supabaseAdmin
-    .from("donations")
-    .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at",
-    )
-    .eq("tenant_id", tenantId)
-    .or(COUNTED_INTAKE_FILTER);
-
-  query = applyBaseFilters(query, params, matchingDonorIds);
+  const baseQuery = createBaseContributionQuery(
+    sessionClient,
+    tenantId,
+    filteredArgs,
+  );
 
   const sortColumn = SORT_COLUMN_BY_FIELD[params.sort.field];
-  query = query.order(sortColumn, {
-    ascending: params.sort.direction === "asc",
-    nullsFirst: false,
-  });
-  query = query.order("id", {
-    ascending: params.sort.direction === "asc",
-  });
-  query = applyCursor(query, params);
 
-  const { data, error } = await query.limit(limit);
+  const orderedQuery = applyCursor(
+    applyBaseFilters(baseQuery, params, matchingDonorIds)
+      .order(sortColumn, {
+        ascending: params.sort.direction === "asc",
+        nullsFirst: false,
+      })
+      .order("id", {
+        ascending: params.sort.direction === "asc",
+      }),
+    params,
+  );
+
+  const { data, error } = await orderedQuery.limit(limit);
+
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
 
-  return (data ?? []) as DonationRow[];
+  return data ?? [];
 }
 
 export async function listAdminContributions(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   params: AdminContributionsParams,
-  options?: { postedClient?: PostedContributionRowsSourceClient },
 ): Promise<AdminContributionsListResponse> {
   const rows = await fetchFilteredDonationRows(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     params,
     params.limit + 1,
@@ -465,78 +580,92 @@ export async function listAdminContributions(
 
   const pageRows = rows.slice(0, params.limit);
   const hasMore = rows.length > params.limit;
+
   const relationData = await fetchContributionRelations(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     pageRows,
   );
 
-  // Corrections, adjustment-derived effective values, and designation sets
-  // come from the same shared loader CRM gift history uses, so both surfaces
-  // display identical shared row fields for the same gift (ADR-CD-032, #256).
-  const sharedInputs = await loadSharedContributionRowInputs(supabaseAdmin, {
+  const sharedInputs = await loadSharedContributionRowInputs(sessionClient, {
+    readMissionaryLabels: (ids) =>
+      loadCrmMissionaryLabels(sessionClient, tenantId, ids),
     tenantId,
     donations: pageRows,
     stagedGifts: relationData.stagedGiftRows,
-    postedClient: options?.postedClient,
   });
+
+  const receiptStates = await loadStaffReceiptDeliveryStates(
+    sessionClient,
+    pageRows.map((row) => row.id),
+  );
 
   const gridRows = pageRows.map((donationRow) => {
     const donation = applyEffectiveContributionToDonation(
       donationRow,
       sharedInputs.effectiveByDonationId,
     );
+
     const isPosted = sharedInputs.postedDonationIds.has(donationRow.id);
+
     const donor = donation.donor_id
       ? (relationData.donorsById.get(donation.donor_id) ?? null)
       : null;
+
     const donorProfile =
-      donor?.login_id != null
-        ? (relationData.profilesById.get(donor.login_id) ?? null)
-        : null;
+      donor?.login_id === null || donor?.login_id === undefined
+        ? null
+        : (relationData.profilesById.get(donor.login_id) ?? null);
+
     const fund =
-      donation.fund_id != null
-        ? {
+      donation.fund_id === null
+        ? null
+        : {
             id: donation.fund_id,
             name: sharedInputs.fundNamesById.get(donation.fund_id) ?? null,
-          }
-        : null;
+          };
+
     const missionary =
-      donation.missionary_id != null
-        ? {
+      donation.missionary_id === null
+        ? null
+        : {
             id: donation.missionary_id,
             display_name:
               sharedInputs.missionaryLabelsById.get(donation.missionary_id) ??
               null,
-          }
-        : null;
+          };
+
     const stagedGift = relationData.stagedGiftsByDonationId.get(donation.id);
 
-    return buildContributionGridRow({
-      donation,
-      // Effective amounts drive display; refund truth uses the provider charge.
-      refundBasis: { originalAmountCents: donationRow.amount },
-      amountNetOfRefunds: isPosted,
-      donor,
-      profile: donorProfile,
-      fund,
-      missionary,
-      stagedGift: stagedGift ?? null,
-      corrections: sharedInputs.correctionsByDonationId.get(donation.id),
-      designationSet: sharedInputs.designationSetByDonationId.get(donation.id),
-    });
+    return withCurrentReceipt(
+      buildContributionGridRow({
+        donation,
+        // Effective amounts drive display; refund truth uses the provider charge.
+        refundBasis: { originalAmountCents: donationRow.amount },
+        amountNetOfRefunds: isPosted,
+        donor,
+        profile: donorProfile,
+        fund,
+        missionary,
+        stagedGift: stagedGift ?? null,
+        corrections: sharedInputs.correctionsByDonationId.get(donation.id),
+        designationSet: sharedInputs.designationSetByDonationId.get(
+          donation.id,
+        ),
+      }),
+      receiptStates.get(donationRow.id),
+    );
   });
 
+  const lastRow = pageRows.at(-1);
+
   const nextCursor =
-    hasMore && pageRows.length > 0
+    hasMore && lastRow !== undefined
       ? encodeContributionCursor({
-          id: pageRows[pageRows.length - 1]!.id,
+          id: lastRow.id,
           field: params.sort.field,
           direction: params.sort.direction,
-          value: getCursorValue(
-            pageRows[pageRows.length - 1]!,
-            params.sort.field,
-          ),
+          value: getCursorValue(lastRow, params.sort.field),
         })
       : null;
 
@@ -550,30 +679,61 @@ export async function listAdminContributions(
   };
 }
 
+const summaryFigureSchema = z.union([
+  z.number(),
+  z
+    .string()
+    .trim()
+    .regex(/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/)
+    .transform(Number.parseFloat)
+    .pipe(z.number()),
+]);
+
+const summaryRowSchema = z.object({
+  total_received: summaryFigureSchema,
+  successful_count: summaryFigureSchema,
+  pending_amount: summaryFigureSchema,
+  pending_count: summaryFigureSchema,
+  average_gift: summaryFigureSchema,
+  recurring_count: summaryFigureSchema,
+});
+
 export async function summarizeAdminContributions(
-  supabaseAdmin: AdminSupabase,
-  tenantId: string,
-  _params: AdminContributionsParams,
+  sessionClient: Pick<SessionReader, "rpc">,
 ): Promise<AdminContributionsSummary> {
-  const { data, error } = await supabaseAdmin.rpc(
-    "admin_contributions_summary",
-    {
-      p_tenant_id: tenantId,
-    },
+  const { data, error } = await sessionClient.rpc(
+    "staff_contributions_summary",
   );
 
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
 
-  const summary = Array.isArray(data) ? data[0] : data;
+  if (data === null || (Array.isArray(data) && data.length === 0)) {
+    return {
+      totalReceived: 0,
+      successfulCount: 0,
+      pendingAmount: 0,
+      pendingCount: 0,
+      averageGift: 0,
+      recurringCount: 0,
+    };
+  }
+
+  const summary = summaryRowSchema.safeParse(
+    Array.isArray(data) ? data[0] : data,
+  );
+
+  if (!summary.success) {
+    throw new ApiHttpError(500, "Invalid contribution summary.");
+  }
 
   return {
-    totalReceived: Number(summary?.total_received ?? 0),
-    successfulCount: Number(summary?.successful_count ?? 0),
-    pendingAmount: Number(summary?.pending_amount ?? 0),
-    pendingCount: Number(summary?.pending_count ?? 0),
-    averageGift: Number(summary?.average_gift ?? 0),
-    recurringCount: Number(summary?.recurring_count ?? 0),
+    totalReceived: summary.data.total_received,
+    successfulCount: summary.data.successful_count,
+    pendingAmount: summary.data.pending_amount,
+    pendingCount: summary.data.pending_count,
+    averageGift: summary.data.average_gift,
+    recurringCount: summary.data.recurring_count,
   };
 }

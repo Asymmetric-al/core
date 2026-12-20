@@ -1,3 +1,7 @@
+import type { Database, Json, JsonObject } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+
 export interface CommandRefusal {
   code?: string;
   message?: string;
@@ -5,14 +9,16 @@ export interface CommandRefusal {
 }
 
 export interface CommandClient {
-  rpc(
+  rpc: (
     fn: string,
-    args: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: CommandRefusal | null }>;
+    args?: JsonObject,
+  ) => PromiseLike<{ data: unknown; error: CommandRefusal | null }>;
 }
 
-export function commandClient(client: unknown): CommandClient {
-  return client as CommandClient;
+export function commandClient(
+  client: SupabaseClient<Database>,
+): SupabaseClient<Database> {
+  return client;
 }
 
 export const UPDATE_NOT_SAVED =
@@ -23,15 +29,31 @@ export interface SavedUpdate {
   revision: string | null;
 }
 
-export function savedUpdate(data: unknown): SavedUpdate | null {
-  if (typeof data === "string" && data !== "")
+const savedUpdateRecordSchema = z.object({
+  id: z.string().min(1),
+  revision: z.json().optional(),
+});
+
+function isNonEmptyString(value: Json | undefined): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+export function savedUpdate(data: Json): SavedUpdate | null {
+  if (isNonEmptyString(data)) {
     return { id: data, revision: null };
-  if (!data || typeof data !== "object") return null;
-  const { id, revision } = data as { id?: unknown; revision?: unknown };
-  if (typeof id !== "string" || id === "") return null;
+  }
+
+  const parsed = savedUpdateRecordSchema.safeParse(data);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  const { id, revision } = parsed.data;
+
   return {
     id,
-    revision: typeof revision === "string" && revision !== "" ? revision : null,
+    revision: isNonEmptyString(revision) ? revision : null,
   };
 }
 

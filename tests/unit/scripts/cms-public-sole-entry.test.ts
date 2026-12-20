@@ -20,7 +20,7 @@ const STAFF_FILE = "apps/admin/src/cms/collections/pages.ts";
 function repoFile(relativePath: string) {
   return readFileSync(
     fileURLToPath(new URL(`../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -194,6 +194,7 @@ describe("raw Payload reads in public paths fail the lint", () => {
 describe("imports reachable from public code paths", () => {
   it("flags a raw Payload read in an app-local imported helper", () => {
     const helperFile = "apps/admin/src/cms/unsafe-public-helper.ts";
+
     const sources = new Map([
       [
         PUBLIC_ROUTE_FILE,
@@ -217,6 +218,7 @@ describe("imports reachable from public code paths", () => {
 
   it("flags a raw Payload read in an imported workspace-package helper", () => {
     const helperFile = "packages/api/src/cms/public/index.ts";
+
     const sources = new Map([
       [
         PUBLIC_ROUTE_FILE,
@@ -242,13 +244,14 @@ describe("imports reachable from public code paths", () => {
 describe("no public route calls the CMS over HTTP or reads the cms schema", () => {
   const PUBLIC_PAGE_FILE =
     "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx";
+
   const HELPER_FILE = "apps/donor/lib/public-release-request.ts";
   const RETIRED_CLIENT_FILE = "apps/donor/lib/cms/client.ts";
 
   it.each([
     [
       "a fetch from the CMS base URL",
-      "export async function read() {\n  return fetch(`${process.env.CMS_BASE_URL}/pages`);\n}\n",
+      `export async function read() {\n  return fetch(\`\${process.env.CMS_BASE_URL}/pages\`);\n}\n`,
       "[cms-http-call]",
     ],
     [
@@ -271,6 +274,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
       [PUBLIC_PAGE_FILE],
       new Map([[PUBLIC_PAGE_FILE, source]]),
     );
+
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain(PUBLIC_PAGE_FILE);
     expect(violations[0]).toContain(rule);
@@ -286,10 +290,11 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
         ],
         [
           HELPER_FILE,
-          "export async function read() {\n  return fetch(`${process.env.CMS_BASE_URL}/pages`);\n}\n",
+          `export async function read() {\n  return fetch(\`\${process.env.CMS_BASE_URL}/pages\`);\n}\n`,
         ],
       ]),
     );
+
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain(`${HELPER_FILE}:2`);
     expect(violations[0]).toContain("[cms-http-call]");
@@ -303,6 +308,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
         [RETIRED_CLIENT_FILE, repoFile(RETIRED_CLIENT_FILE)],
       ]),
     );
+
     expect(violations).toEqual([]);
   });
 
@@ -317,6 +323,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
         ],
       ]),
     );
+
     expect(mapping).toEqual([]);
 
     const fetched = collectCmsPublicSoleEntryViolationsFromSources(
@@ -328,6 +335,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
         ],
       ]),
     );
+
     expect(fetched).toHaveLength(1);
     expect(fetched[0]).toContain(`${PUBLIC_PAGE_FILE}:2`);
   });
@@ -342,6 +350,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
         ],
       ]),
     );
+
     expect(violations).toEqual([]);
   });
 });
@@ -354,6 +363,7 @@ describe("retired allowlist paths fail the gate after WP6 part 2a removes them",
         file,
         'export const read = () => payload.find({ collection: "pages" });\n',
       );
+
       expect(readViolations).toHaveLength(1);
       expect(readViolations[0]).toContain("[payload-local-api-read]");
 
@@ -361,6 +371,7 @@ describe("retired allowlist paths fail the gate after WP6 part 2a removes them",
         file,
         "export const options = { overrideAccess: true };\n",
       );
+
       expect(overrideViolations).toHaveLength(1);
       expect(overrideViolations[0]).toContain("[override-access-true]");
     },

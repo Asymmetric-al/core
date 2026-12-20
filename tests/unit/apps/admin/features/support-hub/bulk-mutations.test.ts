@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { UnknownOutcomeError } from "../../../../../../apps/admin/features/mission-control/route-answer";
-import { SupportWriteHeld } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
+import { SupportWriteHeldError } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 import {
   describeBulkReport,
   runBulkMutations,
@@ -12,21 +12,28 @@ const HELD = "An earlier change here may have been made.";
 const FAILURE = "Could not mark every conversation resolved.";
 const SUCCESS = "Marked 3 conversations resolved.";
 
-function outcomes(...results: Array<"made" | "unknown" | "refused" | "held">) {
+function outcomes(...results: ("made" | "unknown" | "refused" | "held")[]) {
   return runBulkMutations(results, async (result) => {
-    if (result === "unknown") throw new UnknownOutcomeError(MAY_HAVE_BEEN_MADE);
-    if (result === "held") throw new SupportWriteHeld(HELD);
-    if (result === "refused")
+    if (result === "unknown") {
+      throw new UnknownOutcomeError(MAY_HAVE_BEEN_MADE);
+    }
+
+    if (result === "held") {
+      throw new SupportWriteHeldError(HELD);
+    }
+
+    if (result === "refused") {
       throw new Error("The Support Hub refused this change.");
-    return result;
+    }
   });
 }
 
 describe("runBulkMutations", () => {
   it("reports partial failures without dropping successful rows", async () => {
     const mutate = vi.fn(async (id: string) => {
-      if (id === "row-2") throw new Error("row failed");
-      return id;
+      if (id === "row-2") {
+        throw new Error("row failed");
+      }
     });
 
     const report = await runBulkMutations(["row-1", "row-2", "row-3"], mutate);
@@ -41,16 +48,20 @@ describe("runBulkMutations", () => {
   });
 
   it("counts the changes that may have been made apart from the refused ones", async () => {
-    expect(await outcomes("made", "unknown", "refused")).toMatchObject({
-      total: 3,
-      succeeded: 1,
-      failed: 2,
-      unknown: 1,
-    });
+    await expect(outcomes("made", "unknown", "refused")).resolves.toMatchObject(
+      {
+        total: 3,
+        succeeded: 1,
+        failed: 2,
+        unknown: 1,
+      },
+    );
   });
 
   it("counts a row never sent because an earlier change to it is held apart from the changes that may have been made (red: it was counted as a change that may have been made)", async () => {
-    expect(await outcomes("made", "unknown", "held", "refused")).toMatchObject({
+    await expect(
+      outcomes("made", "unknown", "held", "refused"),
+    ).resolves.toMatchObject({
       total: 4,
       succeeded: 1,
       failed: 3,

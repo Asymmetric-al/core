@@ -1,8 +1,13 @@
-import { getContributionReceiptSendBlock } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  getContributionReceiptSendBlock,
+  receiptStatusForAction,
+} from "@asym/api/admin/contribution-operations/catalog";
 import {
   formatSharedContributionAmount,
-  isSharedReceiptSuppressed,
+  receiptDeliveryAction,
 } from "@asym/api/admin/contribution-shared";
+
+import { isString } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 
@@ -33,6 +38,7 @@ export function contributionDonorLabel(contribution: Contribution): string {
   if (contribution.isAnonymous) {
     return "Anonymous";
   }
+
   return contribution.donorName || contribution.donorEmail || "Unknown donor";
 }
 
@@ -44,6 +50,7 @@ export function contributionDonorDetail(contribution: Contribution): string {
   if (contribution.isAnonymous) {
     return "Donor details hidden";
   }
+
   return (
     contribution.organizationName ||
     contribution.donorEmail ||
@@ -52,8 +59,9 @@ export function contributionDonorDetail(contribution: Contribution): string {
   );
 }
 
-function searchableValues(contribution: Contribution): Array<string | null> {
+function searchableValues(contribution: Contribution): (string | null)[] {
   const designation = contribution.shared.designationSummary;
+
   const donorValues = contribution.isAnonymous
     ? ["Anonymous"]
     : [
@@ -61,6 +69,7 @@ function searchableValues(contribution: Contribution): Array<string | null> {
         contribution.donorEmail,
         contribution.organizationName,
       ];
+
   return [
     ...donorValues,
     designation.fundName,
@@ -77,17 +86,28 @@ function searchableValues(contribution: Contribution): Array<string | null> {
  * Anonymous gifts only match "Anonymous" so search cannot reveal who gave
  * them.
  */
+export type ContributionSearchQuery =
+  | string
+  | readonly string[]
+  | number
+  | boolean
+  | null
+  | undefined;
+
 export function matchesContributionSearch(
   contribution: Contribution,
-  query: unknown,
+  query: ContributionSearchQuery,
 ): boolean {
-  const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+  const needle = isString(query) ? query.trim().toLowerCase() : "";
+
   if (!needle) {
     return true;
   }
+
   if (contribution.id.toLowerCase() === needle) {
     return true;
   }
+
   return searchableValues(contribution).some((value) =>
     value ? value.toLowerCase().includes(needle) : false,
   );
@@ -162,17 +182,24 @@ export function summarizeContributions(
     const currencyCode = (
       contribution.shared.currencyCode || "USD"
     ).toUpperCase();
+
     const cents = contribution.shared.amountCents;
     const refundedCents = Math.max(0, contribution.shared.refundedAmountCents);
+
     if (refundedCents > 0) {
       // Recorded refunds retain the original charge basis after an amount correction.
       addCents(refunded, currencyCode, refundedCents);
     }
+
     if (contribution.status === "completed") {
-      if (contribution.shared.paymentStatus !== "refunded") {
+      if (
+        contribution.shared.paymentStatus !== "refunded" &&
+        contribution.shared.paymentStatus !== "reversed"
+      ) {
         const receivedCents = contribution.shared.amountNetOfRefunds
           ? Math.max(0, cents)
           : Math.max(0, cents - refundedCents);
+
         addCents(received, currencyCode, receivedCents);
       }
     } else if (
@@ -181,6 +208,7 @@ export function summarizeContributions(
     ) {
       addCents(pending, currencyCode, cents);
     }
+
     if (contribution.type === "Recurring") {
       recurringCount += 1;
     }
@@ -213,8 +241,10 @@ export function summarizeContributions(
 export function effectiveContributionStatus(
   contribution: Contribution,
 ): Contribution["status"] {
-  return contribution.shared.paymentStatus === "refunded"
-    ? "refunded"
+  const { paymentStatus } = contribution.shared;
+
+  return paymentStatus === "refunded" || paymentStatus === "reversed"
+    ? paymentStatus
     : contribution.status;
 }
 
@@ -226,6 +256,7 @@ export function formatCurrencyAmounts(
   if (amounts.length === 0) {
     return formatSharedContributionAmount(0, fallbackCurrencyCode);
   }
+
   return amounts
     .map((amount) =>
       formatSharedContributionAmount(amount.cents, amount.currencyCode),
@@ -249,8 +280,35 @@ export interface BulkReceiptPlan {
    */
   alreadySent: Contribution[];
   /** Why the other gifts are skipped, most common reason first. */
-  skipped: Array<{ reason: string; count: number }>;
+  skipped: { reason: string; count: number }[];
   skippedCount: number;
+}
+
+function bulkReceiptSkipReason(row: Contribution): string | null {
+  if (!row.stagedGiftId) {
+    return NO_STAGED_GIFT_RECEIPT_REASON;
+  }
+
+  const block = getContributionReceiptSendBlock({
+    receiptStatus: receiptStatusForAction(row.shared, row.receiptState),
+    paymentStatus: row.status,
+    isLineBasedGift: row.isLineBasedGift,
+    stagedGiftStatus: row.stagedGiftStatus,
+  });
+
+  if (block || !row.receiptState) {
+    return block?.blockedReason ?? null;
+  }
+
+  const action = receiptDeliveryAction(row.receiptState);
+
+  if (!action.blocked) {
+    return null;
+  }
+
+  return row.receiptState.state === "unknown"
+    ? "Delivery unknown. Open the gift to review the earlier attempt before sending again."
+    : action.description;
 }
 
 /**
@@ -269,17 +327,10 @@ export function planBulkReceipt(
   const ready: Contribution[] = [];
   const alreadySent: Contribution[] = [];
   const reasonCounts = new Map<string, number>();
+
   for (const row of rows) {
-    const reason = row.stagedGiftId
-      ? (getContributionReceiptSendBlock({
-          receiptStatus: isSharedReceiptSuppressed(row.shared)
-            ? "suppressed"
-            : row.receiptStatus,
-          paymentStatus: row.status,
-          isLineBasedGift: row.isLineBasedGift,
-          stagedGiftStatus: row.stagedGiftStatus,
-        })?.blockedReason ?? null)
-      : NO_STAGED_GIFT_RECEIPT_REASON;
+    const reason = bulkReceiptSkipReason(row);
+
     if (reason !== null) {
       reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
     } else if (row.receiptStatus === "sent") {
@@ -288,9 +339,11 @@ export function planBulkReceipt(
       ready.push(row);
     }
   }
+
   const skipped = [...reasonCounts]
     .map(([reason, count]) => ({ reason, count }))
     .sort((a, b) => b.count - a.count);
+
   return {
     ready,
     alreadySent,

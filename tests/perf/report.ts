@@ -1,4 +1,5 @@
 export type Budgets = { pageMs: number; imageMs: number; thumbnails: number };
+
 export const planBudgets: Budgets = {
   pageMs: 400,
   imageMs: 300,
@@ -22,18 +23,36 @@ export function countResponse(
   expected: number,
 ) {
   counts.requests++;
-  if (result === 404 && expected === 404) counts.expected404++;
-  if (result === 404 && expected !== 404) counts.unexpected404++;
-  if (result === "timeout") counts.timeouts++;
-  if (result === "network") counts.networkErrors++;
-  if (result !== expected) counts.errors++;
+
+  if (result === 404 && expected === 404) {
+    counts.expected404++;
+  }
+
+  if (result === 404 && expected !== 404) {
+    counts.unexpected404++;
+  }
+
+  if (result === "timeout") {
+    counts.timeouts++;
+  }
+
+  if (result === "network") {
+    counts.networkErrors++;
+  }
+
+  if (result !== expected) {
+    counts.errors++;
+  }
 }
 
 export function p95(values: number[]) {
-  if (!values.length) return null;
-  return [...values].sort((a, b) => a - b)[
-    Math.ceil(values.length * 0.95) - 1
-  ]!;
+  if (!values.length) {
+    return null;
+  }
+
+  const sorted = [...values].sort((a, b) => a - b);
+
+  return sorted[Math.ceil(values.length * 0.95) - 1] ?? null;
 }
 
 export type Samples = {
@@ -61,35 +80,54 @@ export function makeReport(
 ) {
   const pageMs = p95(s.pageMs);
   const imageMs = p95(s.imageMs);
-  const { requests, errors } = s.counts;
+  const { requests: totalRequests, errors } = s.counts;
   const breaches = [...setupFailures];
+
   function metric(label: string, requests: number, admissionReads: number) {
     if (requests > 0 && admissionReads !== requests) {
-      const reason =
-        admissionReads <= 0
-          ? "no admission read observed"
-          : admissionReads > requests
-            ? "more than one admission read per request"
-            : "fewer admission reads than requests";
-      breaches.push(label + ": " + reason);
+      let reason = "fewer admission reads than requests";
+
+      if (admissionReads <= 0) {
+        reason = "no admission read observed";
+      } else if (admissionReads > requests) {
+        reason = "more than one admission read per request";
+      }
+
+      breaches.push(`${label}: ${reason}`);
     }
+
     return {
       requests,
       admissionReads,
       readsPerRequest: requests ? admissionReads / requests : null,
     };
   }
+
   const admitted = metric("admitted page", s.pages, s.pageReads);
   const refused = metric("refused page", s.refused, s.refusedReads);
   const image = metric("image request", s.images, s.imageReads);
   const prefetch = metric("prefetch request", s.prefetches, s.prefetchReads);
-  if (errors) breaches.push("unexpected response");
-  if (pageMs === null || pageMs >= budgets.pageMs) breaches.push("page TTFB");
-  if (imageMs === null || imageMs >= budgets.imageMs)
+
+  if (errors) {
+    breaches.push("unexpected response");
+  }
+
+  if (pageMs === null || pageMs >= budgets.pageMs) {
+    breaches.push("page TTFB");
+  }
+
+  if (imageMs === null || imageMs >= budgets.imageMs) {
     breaches.push("image TTFB");
-  if (s.thumbnails > budgets.thumbnails) breaches.push("thumbnail limit");
-  if (!requests || !s.pages || !s.prefetches)
+  }
+
+  if (s.thumbnails > budgets.thumbnails) {
+    breaches.push("thumbnail limit");
+  }
+
+  if (!totalRequests || !s.pages || !s.prefetches) {
     breaches.push("missing load samples");
+  }
+
   return {
     visitors: s.visitors,
     durationSeconds: s.durationSeconds,
@@ -106,7 +144,7 @@ export function makeReport(
     thumbnails: s.thumbnails,
     budgets,
     ...s.counts,
-    errorRate: requests ? errors / requests : null,
+    errorRate: totalRequests ? errors / totalRequests : null,
     page: {
       admitted,
       refused,

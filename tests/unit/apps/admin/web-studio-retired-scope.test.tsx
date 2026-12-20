@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -13,21 +13,15 @@ const signalOf = (person: string) => `session-of-${person}`;
  * refusal the platform's wrappers give, made in the browser.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument: vi.fn(),
-    };
-  },
-);
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
+
+const reloadDocument = vi.fn();
 
 const PERSON_A = "00000000-0000-4000-8000-0000000000c1";
 const PERSON_B = "00000000-0000-4000-8000-0000000000c2";
+
 const SCOPE = {
   userId: PERSON_A,
   tenantId: "00000000-0000-0000-0000-000000000002",
@@ -42,37 +36,46 @@ const SCOPE = {
 const SIGNAL = "asym-session";
 
 function signInBrowserAs(userId: string) {
-  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `${SIGNAL}=${signalOf(userId)}; path=/`,
+    document.URL,
+  );
 }
 
 const sent: string[] = [];
+
 const underlyingFetch = vi.fn(async (input: RequestInfo | URL) => {
-  sent.push(
-    typeof input === "string"
-      ? input
-      : input instanceof URL
-        ? input.href
-        : input.url,
-  );
+  sent.push(input instanceof Request ? input.url : input.toString());
+
   return new Response("{}", { status: 200 });
 });
-const originalFetch = window.fetch;
 
 beforeAll(() => {
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  vi.stubGlobal("location", {
+    protocol: document.location.protocol,
+    host: document.location.host,
+    origin: document.location.origin,
+    href: document.location.href,
+    pathname: document.location.pathname,
+    reload: reloadDocument,
+  });
+  vi.stubGlobal("fetch", underlyingFetch);
   window.sessionStorage.clear();
 });
+
 afterAll(() => {
   cleanup();
-  window.fetch = originalFetch;
-  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+  vi.unstubAllGlobals();
+  jsdom.cookieJar.setCookieSync(`${SIGNAL}=; max-age=0; path=/`, document.URL);
 });
 
-it("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {
+test("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {
   signInBrowserAs(PERSON_A);
+
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
   render(
     <WebStudioDocument
       scope={SCOPE}
@@ -95,8 +98,6 @@ it("sends no REST call and no server function once another person signed in, and
         method: "PATCH",
         body: "{}",
       }),
-    );
-    answers.push(
       await window.fetch("/web-studio/collections/pages/7", {
         method: "POST",
         headers: { "next-action": "abc123" },
@@ -106,12 +107,14 @@ it("sends no REST call and no server function once another person signed in, and
   });
 
   expect(sent).toEqual([]);
+
   for (const answer of answers) {
     expect(answer.status).toBe(401);
     expect(answer.headers.get("x-asym-scope-refused")).toBe("retired");
   }
+
   expect(screen.queryByText("pages of Bravo Mission")).toBeNull();
-  expect(reloadDocument).toHaveBeenCalledTimes(1);
+  expect(reloadDocument).toHaveBeenCalledOnce();
 
   // A navigation of the document's own (its reload, a page request) is not
   // a scoped call and still goes out.

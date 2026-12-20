@@ -1,15 +1,14 @@
 "use client";
 
-import {
-  adminContributionsListAnswerSchema,
-  type AdminContributionsListAnswer,
-} from "@asym/api/admin/contributions/answers";
+import { adminContributionsListAnswerSchema } from "@asym/api/admin/contributions/answers";
+import type { AdminContributionsListAnswer } from "@asym/api/admin/contributions/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
 import { mockContributions } from "./data";
 import { ADMIN_CONTRIBUTIONS_LOAD_CEILING } from "./hub-model";
+import { runDetached } from "../_lib/route-guards";
 
 import type { Contribution } from "./types";
 
@@ -51,10 +50,12 @@ async function readListPage(
   const params = new URLSearchParams({
     limit: String(ADMIN_CONTRIBUTIONS_PAGE_SIZE),
   });
+
   if (cursor) {
     params.set("after", cursor);
   }
-  return readRoute(
+
+  return await readRoute(
     () =>
       ownApiFetch(`/api/admin/contributions?${params.toString()}`, {
         headers: { accept: "application/json" },
@@ -74,16 +75,19 @@ function mergeListPages(
   pages: readonly AdminContributionsListAnswer[],
 ): Contribution[] {
   const rowsById = new Map<string, Contribution>();
+
   for (const page of pages) {
     for (const row of page.rows ?? []) {
       if (rowsById.size >= ADMIN_CONTRIBUTIONS_LOAD_CEILING) {
         return [...rowsById.values()];
       }
+
       if (!rowsById.has(row.id)) {
         rowsById.set(row.id, cloneContribution(row));
       }
     }
   }
+
   return [...rowsById.values()];
 }
 
@@ -103,9 +107,11 @@ function nextListCursor(
   ) {
     return undefined;
   }
+
   if (mergeListPages(pages).length >= ADMIN_CONTRIBUTIONS_LOAD_CEILING) {
     return undefined;
   }
+
   return lastPage.nextCursor;
 }
 
@@ -127,7 +133,7 @@ export interface AdminContributionsList {
   /** No gifts could be loaded at all (the first page failed). */
   isError: boolean;
   error: Error | null;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<object | undefined>;
   /**
    * True while older pages are still loading, so the hub can say its totals
    * cover the gifts loaded so far rather than every gift on record.
@@ -166,6 +172,7 @@ export function useAdminContributions(): AdminContributionsList {
     retry: PAGE_RETRY_COUNT,
     retryDelay: PAGE_RETRY_DELAY_MS,
   });
+
   const {
     fetchNextPage,
     hasNextPage,
@@ -174,6 +181,7 @@ export function useAdminContributions(): AdminContributionsList {
     isFetchNextPageError,
     refetch,
   } = query;
+
   const pages = query.data?.pages;
   // Keyed on the page count too: a fast page can start and finish between
   // two renders, leaving every other dependency unchanged.
@@ -184,7 +192,7 @@ export function useAdminContributions(): AdminContributionsList {
     // One page at a time; a refetch in flight finishes before paging on, and
     // a failed page waits for staff to retry it.
     if (loadedPageCount > 0 && hasNextPage && !isFetching && !queryFailed) {
-      void fetchNextPage({ cancelRefetch: false });
+      runDetached(fetchNextPage({ cancelRefetch: false }));
     }
   }, [fetchNextPage, hasNextPage, isFetching, loadedPageCount, queryFailed]);
 
@@ -194,10 +202,11 @@ export function useAdminContributions(): AdminContributionsList {
   );
 
   const retryOlder = useCallback(() => {
-    void fetchNextPage({ cancelRefetch: false });
+    runDetached(fetchNextPage({ cancelRefetch: false }));
   }, [fetchNextPage]);
+
   const retryRefresh = useCallback(() => {
-    void refetch();
+    runDetached(refetch());
   }, [refetch]);
 
   // While a retry is in flight the issue clears, so the hub shows progress
@@ -206,8 +215,10 @@ export function useAdminContributions(): AdminContributionsList {
     if (!queryFailed || !hasRows || isFetching) {
       return null;
     }
+
     const message =
       query.error?.message?.trim() || "Could not load contributions.";
+
     return isFetchNextPageError
       ? { kind: "older", message, onRetry: retryOlder }
       : { kind: "refresh", message, onRetry: retryRefresh };
@@ -228,8 +239,7 @@ export function useAdminContributions(): AdminContributionsList {
     error: query.error,
     refetch,
     // A retried older page counts as loading even before the failure clears.
-    isLoadingOlder:
-      query.isFetchingNextPage || (!queryFailed && Boolean(hasNextPage)),
+    isLoadingOlder: query.isFetchingNextPage || (!queryFailed && hasNextPage),
     loadIssue,
   };
 }

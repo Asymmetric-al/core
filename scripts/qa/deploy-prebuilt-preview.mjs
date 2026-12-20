@@ -2,9 +2,10 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TEAM = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -17,6 +18,7 @@ function describeFailure(result) {
     result.status <= 255
       ? result.status
       : "unknown";
+
   const signals = [
     "SIGABRT",
     "SIGBUS",
@@ -25,6 +27,7 @@ function describeFailure(result) {
     "SIGSEGV",
     "SIGTERM",
   ];
+
   const codes = [
     "EACCES",
     "EAGAIN",
@@ -33,30 +36,45 @@ function describeFailure(result) {
     "ENOMEM",
     "ETIMEDOUT",
   ];
+
   const signal = result.signal
     ? (signals.find((value) => value === result.signal) ?? "unknown")
     : "none";
+
   const spawn = result.error
     ? (codes.find((value) => value === result.error.code) ?? "unknown")
     : "none";
+
   const output = [result.stdout, result.stderr]
     .filter((value) => typeof value === "string")
     .join("\n");
+
   const categories = [];
-  if (status === 137 || signal === "SIGKILL") categories.push("process-killed");
-  if (spawn === "ENOBUFS") categories.push("output-limit");
+
+  if (status === 137 || signal === "SIGKILL") {
+    categories.push("process-killed");
+  }
+
+  if (spawn === "ENOBUFS") {
+    categories.push("output-limit");
+  }
+
   if (
     /Invalid environment variables|Missing required environment variable/i.test(
       output,
     )
-  )
+  ) {
     categories.push("environment-validation");
+  }
+
   if (
     /PAYLOAD_DATABASE_SSL_CA (?:requires exactly one sslmode=verify-full|must contain a non-empty CA certificate|cannot be combined with URI SSL overrides)/.test(
       output,
     )
-  )
+  ) {
     categories.push("tls-configuration");
+  }
+
   const markers = [
     ["invalid-url", /(?:TypeError: )?Invalid URL|ERR_INVALID_URL/],
     [
@@ -90,9 +108,13 @@ function describeFailure(result) {
       /lockfile[^\r\n]{0,200}frozen|ERR_PNPM_|error: install[^\r\n]{0,200}failed/i,
     ],
   ];
+
   for (const [category, pattern] of markers) {
-    if (pattern.test(output)) categories.push(category);
+    if (pattern.test(output)) {
+      categories.push(category);
+    }
   }
+
   // Only bounded numbers and fixed labels leave this boundary. Never include
   // child messages, environment values or arbitrary signal/error-code strings.
   return `status=${status}; signal=${signal}; spawn=${spawn}; categories=${categories.join(",") || "unclassified"}`;
@@ -106,6 +128,7 @@ export function deployPrebuiltPreview({
   root = ROOT,
 }) {
   const project = EXPECTED_PROJECTS.find((item) => item.key === app);
+
   if (
     !project ||
     env.GITHUB_ACTIONS !== "true" ||
@@ -117,7 +140,9 @@ export function deployPrebuiltPreview({
       "Preview deployment requires GitHub Actions and the configured Core app/team credentials",
     );
   }
+
   const branch = env.CORE_PREVIEW_GIT_BRANCH;
+
   if (
     typeof branch !== "string" ||
     branch.length === 0 ||
@@ -127,6 +152,7 @@ export function deployPrebuiltPreview({
   ) {
     throw new Error("Preview deployment requires an explicit PR head branch");
   }
+
   const options = {
     cwd: root,
     env: {
@@ -134,11 +160,13 @@ export function deployPrebuiltPreview({
       CORE_EVE_BUILD_MODE: "artifacts",
       VERCEL_FORCE_NO_COLOR: "1",
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     maxBuffer: 32 * 1024 * 1024,
   };
+
   const credentials = ["--project", project.projectId, "--scope", TEAM];
+
   const steps = [
     [
       "pull",
@@ -157,28 +185,37 @@ export function deployPrebuiltPreview({
       ...credentials,
     ],
   ];
+
   const localState = path.join(root, ".vercel");
+
   try {
     // Each surface gets its own pulled project/settings/output. Never upload
     // a previous app's output or persist downloaded credentials as artifacts.
     remove(localState, { recursive: true, force: true });
     let output;
+
     for (const args of steps) {
       const result = run(
         "bunx",
         [`vercel@${VERCEL_CLI_VERSION}`, ...args],
         options,
       );
-      if (result.error || result.status !== 0)
+
+      if (result.error || result.status !== 0) {
         throw new Error(
           `Preview ${args[0]} failed for ${app} (${describeFailure(result)}); raw CLI output is withheld because it may contain environment values`,
         );
+      }
+
       output = result.stdout?.trim();
     }
-    if (!/^https:\/\/[a-zA-Z0-9.-]+\.vercel\.app$/.test(output ?? ""))
+
+    if (!/^https:\/\/[a-zA-Z0-9.-]+\.vercel\.app$/.test(output ?? "")) {
       throw new Error(
         "Preview deployment did not return a plain Vercel deployment URL",
       );
+    }
+
     return output;
   } finally {
     remove(localState, { recursive: true, force: true });
@@ -187,15 +224,15 @@ export function deployPrebuiltPreview({
 
 function main() {
   const url = deployPrebuiltPreview({ app: process.argv[2] });
-  if (process.env.GITHUB_OUTPUT)
+
+  if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`);
+  }
+
   console.log("Prebuilt preview URL captured; local Vercel state removed.");
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     main();
   } catch (error) {

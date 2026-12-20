@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -8,10 +9,11 @@ import {
   isWorkerRecordNotSetUp,
   savedUpdate,
   UPDATE_NOT_SAVED,
-  type CommandRefusal,
 } from "./command-client";
+import type { CommandRefusal } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT, forReader } from "./select";
+import { logApiError } from "../shared/http-errors";
 
 import type { FeedPostRow } from "./select";
 import type { PostWriteInput } from "../schemas/posts";
@@ -23,23 +25,37 @@ type CreatePostResult =
   | { ok: false; status: number; error: string; code?: string };
 
 function refused(error: CommandRefusal): CreatePostResult {
-  if (isWorkerRecordNotSetUp(error))
+  if (isWorkerRecordNotSetUp(error)) {
     return {
       ok: false,
       status: 409,
       error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
       code: WORKER_RECORD_NOT_SET_UP,
     };
-  if (error.code === "42501")
+  }
+
+  if (error.code === "42501") {
     return { ok: false, status: 403, error: "Forbidden" };
-  if (error.code === "22023")
+  }
+
+  if (error.code === "22023") {
     return {
       ok: false,
       status: 400,
       error: error.message ?? "Invalid update",
     };
-  console.error("[posts] save_ministry_update failed", error);
+  }
+
+  logApiError("posts.create.save", error);
+
   return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
+}
+
+function formatReadbackPost(
+  post: FeedPostRow | null,
+  userId: string,
+): FeedPostRow | null {
+  return post === null ? null : forReader(post, userId);
 }
 
 export async function createMissionaryPost({
@@ -53,7 +69,7 @@ export async function createMissionaryPost({
 }): Promise<CreatePostResult> {
   const { data, error } = await commandClient(supabase).rpc(
     "save_ministry_update",
-    {
+    rpcArgs("save_ministry_update", {
       p_tenant_id: auth.tenantId,
       p_post_id: null,
       p_title: input.title ?? null,
@@ -64,33 +80,50 @@ export async function createMissionaryPost({
       p_publish: input.status === "published",
       p_expected_updated_at: null,
       p_expected_draft: false,
-    },
+    }),
   );
-  if (error) return refused(error);
+
+  if (error) {
+    return refused(error);
+  }
+
   const saved = savedUpdate(data);
+
   if (!saved) {
     console.error("[posts] save_ministry_update returned no id", data);
+
     return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
   }
+
   const revision = saved.revision;
+
   if (!revision) {
     console.error("[posts] save_ministry_update named no revision", data);
+
     return { ok: true, post: { id: saved.id } };
   }
 
-  const { data: post, error: readError } = await supabase
+  const readResult = await supabase
     .from("posts")
     .select(FEED_POST_SELECT)
     .eq("id", saved.id)
     .single();
-  if (readError || !post) {
-    console.error("[posts] reading back a submitted update failed", readError);
+
+  if (readResult.error) {
+    logApiError("posts.create.readback", readResult.error);
+
+    return { ok: true, post: { id: saved.id }, revision };
+  }
+
+  const formatted = formatReadbackPost(readResult.data, auth.userId);
+
+  if (formatted === null) {
     return { ok: true, post: { id: saved.id }, revision };
   }
 
   return {
     ok: true,
-    post: forReader(post as unknown as FeedPostRow, auth.userId),
+    post: formatted,
     revision,
   };
 }

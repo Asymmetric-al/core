@@ -1,24 +1,83 @@
 import { writeFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
-type ObservedShift = PerformanceEntry & {
-  hadRecentInput: boolean;
-  value: number;
-  sources: {
-    node: Node | null;
-    previousRect: DOMRectReadOnly;
-    currentRect: DOMRectReadOnly;
-  }[];
-};
+declare global {
+  interface PerformanceEntry {
+    hadRecentInput?: boolean;
+    value?: number;
+    sources?: {
+      node: Node | null;
+      previousRect: DOMRectReadOnly;
+      currentRect: DOMRectReadOnly;
+    }[];
+  }
+}
+
+function createDeferred() {
+  let resolveDeferred: () => void = () => undefined;
+
+  const promise = new Promise<void>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
+
+async function ensureDonorSession(
+  page: Page,
+  storageState: string | { cookies: unknown[]; origins: unknown[] } | undefined,
+) {
+  if (storageState !== undefined && storageState !== "") {
+    return;
+  }
+
+  const { ok, status } = await installDemoSessionInBrowser(page, "donor");
+  expect(ok, `donor demo session failed with status ${status}`).toBeTruthy();
+}
+
+function expectDesktopChevronVisible(
+  box: { x: number; y: number; width: number; height: number } | null,
+  mobile: boolean,
+) {
+  if (!mobile) {
+    expect(box).not.toBeNull();
+  }
+}
+
+function requireBox(
+  box: { x: number; y: number; width: number; height: number } | null,
+  label: string,
+) {
+  expect(box, label).not.toBeNull();
+
+  if (!box) {
+    throw new Error(`Missing bounding box for ${label}.`);
+  }
+
+  return box;
+}
+
+function requirePosition(
+  position: { x: number; y: number; width: number } | undefined,
+  label: string,
+) {
+  if (!position) {
+    throw new Error(`Missing position for ${label}.`);
+  }
+
+  return position;
+}
 
 const year = new Date().getFullYear();
+
 const donations = ["Jordan", "Casey", "Riley", "Morgan"].map((name) => ({
   id: `home-layout-gift-${name}`,
   date: `${year}-01-10T12:00:00`,
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "USD",
   status: "Paid",
@@ -52,13 +111,9 @@ for (const viewport of [
         width: viewport.width,
         height: viewport.height,
       });
-      if (!storageState) {
-        const { ok, status } = await installDemoSessionInBrowser(page, "donor");
-        expect(
-          ok,
-          `donor demo session failed with status ${status}`,
-        ).toBeTruthy();
-      }
+
+      await ensureDonorSession(page, storageState);
+
       await page.clock.setFixedTime(new Date(`${year}-02-01T12:00:00`));
       const hydrationErrors: string[] = [];
       page.on("pageerror", (error) => {
@@ -68,12 +123,16 @@ for (const viewport of [
             value?.includes("DonorDashboardMainBody"),
           )
         ) {
-          hydrationErrors.push(error.message.split("\n")[0]!);
+          const firstLine = error.message.split("\n")[0];
+
+          if (firstLine) {
+            hydrationErrors.push(firstLine);
+          }
         }
       });
 
-      const portal = Promise.withResolvers<void>();
-      const wallet = Promise.withResolvers<void>();
+      const portal = createDeferred();
+      const wallet = createDeferred();
       let walletStarted = false;
       await page.route("**/api/posts?**", (route) =>
         route.fulfill({ json: { posts: [] } }),
@@ -119,9 +178,11 @@ for (const viewport of [
         const support = page.getByRole("region", { name: "Who you support" });
         const given = page.getByRole("region", { name: `Given in ${year}` });
         const latest = page.getByRole("region", { name: "Latest update" });
+
         const statement = page.getByRole("button", {
           name: `Download ${year - 1} giving activity`,
         });
+
         const account = page.getByTestId("account-menu");
         const accountChevron = account.locator("svg.lucide-chevron-down");
         const loadedAccountName = "Account menu for Avery Lopez";
@@ -132,6 +193,7 @@ for (const viewport of [
           await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
         ).toBe(viewport.mobile);
         await page.evaluate(() => document.fonts.ready);
+
         const positions = async () => {
           let boxes: { x: number; y: number; width: number }[] = [];
           await expect
@@ -140,6 +202,7 @@ for (const viewport of [
                 [given, support, latest].map((region) =>
                   region.evaluate((element) => {
                     const { x, y, width } = element.getBoundingClientRect();
+
                     return {
                       x: x + window.scrollX,
                       y: y + window.scrollY,
@@ -148,9 +211,11 @@ for (const viewport of [
                   }),
                 ),
               );
+
               return boxes.every(({ width }) => width > 0);
             })
             .toBe(true);
+
           return boxes;
         };
 
@@ -159,9 +224,11 @@ for (const viewport of [
         const before = await positions();
         await expect(account).not.toHaveAccessibleName(loadedAccountName);
         const accountChevronBeforePortal = await accountChevron.boundingBox();
-        if (!viewport.mobile) {
-          expect(accountChevronBeforePortal).not.toBeNull();
-        }
+        expectDesktopChevronVisible(
+          accountChevronBeforePortal,
+          viewport.mobile,
+        );
+
         portal.resolve();
         await expect(statement).toBeVisible();
         await expect(account).toHaveAccessibleName(loadedAccountName);
@@ -170,23 +237,32 @@ for (const viewport of [
 
         const beforeWallet = await positions();
         const give = page.getByRole("link", { name: "Give to Jordan again" });
-        const giveBeforeWallet = await give.boundingBox();
-        expect(giveBeforeWallet).not.toBeNull();
-        const statementBeforeWallet = await statement.boundingBox();
-        expect(statementBeforeWallet).not.toBeNull();
-        expect(statementBeforeWallet!.y).toBe(giveBeforeWallet!.y);
+
+        const giveBeforeWallet = requireBox(
+          await give.boundingBox(),
+          "give link",
+        );
+
+        const statementBeforeWallet = requireBox(
+          await statement.boundingBox(),
+          "statement button",
+        );
+
+        expect(statementBeforeWallet.y).toBe(giveBeforeWallet.y);
+        expect(giveBeforeWallet.x + giveBeforeWallet.width).toBeLessThanOrEqual(
+          statementBeforeWallet.x,
+        );
         expect(
-          giveBeforeWallet!.x + giveBeforeWallet!.width,
-        ).toBeLessThanOrEqual(statementBeforeWallet!.x);
-        expect(
-          statementBeforeWallet!.x + statementBeforeWallet!.width,
+          statementBeforeWallet.x + statementBeforeWallet.width,
         ).toBeLessThanOrEqual(viewport.width);
         await expect(statement).toHaveAccessibleName(
           `Download ${year - 1} giving activity`,
         );
+
         const supportedGive = support.getByRole("link", {
           name: "Give to Jordan",
         });
+
         const allUpdates = page.getByRole("link", { name: "All updates" });
         await expect(supportedGive).toHaveCount(0);
         await expect(allUpdates).toHaveCount(0);
@@ -198,8 +274,10 @@ for (const viewport of [
         const oldBody = await Promise.all(
           [given, support, latest].map((region) => region.elementHandle()),
         );
+
         const observation = await page.evaluateHandle(() => {
           const walletReleasedAfter = performance.now();
+
           const shifts: {
             time: number;
             value: number;
@@ -210,9 +288,17 @@ for (const viewport of [
               after: number[];
             }[];
           }[] = [];
+
           const observer = new PerformanceObserver((list) => {
-            for (const entry of list.getEntries() as ObservedShift[]) {
-              if (entry.hadRecentInput) continue;
+            for (const entry of list.getEntries()) {
+              if (
+                entry.hadRecentInput ||
+                entry.value === undefined ||
+                !entry.sources
+              ) {
+                continue;
+              }
+
               shifts.push({
                 time: entry.startTime,
                 value: entry.value,
@@ -238,7 +324,9 @@ for (const viewport of [
               });
             }
           });
+
           observer.observe({ type: "layout-shift", buffered: true });
+
           return { observer, shifts, walletReleasedAfter };
         });
 
@@ -261,28 +349,37 @@ for (const viewport of [
         expect(await give.boundingBox()).toEqual(giveBeforeWallet);
 
         const after = await positions();
+
         const noticeBottom = await notice.evaluate(
           (element) => element.getBoundingClientRect().bottom + window.scrollY,
         );
+
         const retainedPlaceholders = await Promise.all(
           oldBody.map((region) => region.evaluate((node) => node.isConnected)),
         );
+
         const { initialShifts, shifts } = await observation.evaluate(
-          async ({ observer, shifts, walletReleasedAfter }) => {
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => resolve()),
-              ),
-            );
+          async ({ observer, shifts: recordedShifts, walletReleasedAfter }) => {
+            await new Promise<void>((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  resolve();
+                });
+              });
+            });
             observer.disconnect();
+
             return {
-              initialShifts: shifts.filter(
+              initialShifts: recordedShifts.filter(
                 ({ time }) => time < walletReleasedAfter,
               ),
-              shifts: shifts.filter(({ time }) => time >= walletReleasedAfter),
+              shifts: recordedShifts.filter(
+                ({ time }) => time >= walletReleasedAfter,
+              ),
             };
           },
         );
+
         await writeFile(
           testInfo.outputPath("wallet-reveal-layout.json"),
           JSON.stringify(
@@ -303,13 +400,20 @@ for (const viewport of [
             2,
           ),
         );
-        expect(noticeBottom).toBeLessThan(after[0]!.y);
+        const firstAfter = requirePosition(after[0], "first after region");
+
+        const firstBeforeWallet = requirePosition(
+          beforeWallet[0],
+          "first beforeWallet region",
+        );
+
+        expect(noticeBottom).toBeLessThan(firstAfter.y);
         expect(
-          after.map(({ x, y, width }) => ({ x, y: y - after[0]!.y, width })),
+          after.map(({ x, y, width }) => ({ x, y: y - firstAfter.y, width })),
         ).toEqual(
           beforeWallet.map(({ x, y, width }) => ({
             x,
-            y: y - beforeWallet[0]!.y,
+            y: y - firstBeforeWallet.y,
             width,
           })),
         );

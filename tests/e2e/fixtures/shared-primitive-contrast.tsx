@@ -36,14 +36,13 @@ import {
   TabsTrigger,
 } from "../../../packages/ui/components/shadcn/tabs";
 
-const image =
-  "data:image/svg+xml," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="currentColor"/></svg>',
-  );
+const image = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="currentColor"/></svg>',
+)}`;
 
 function MenuContrastFixture() {
   const [removed, setRemoved] = React.useState(0);
+
   return (
     <section aria-label="Destructive menu contrast">
       <DropdownMenu>
@@ -167,4 +166,10 @@ function ContrastFixtures() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<ContrastFixtures />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(<ContrastFixtures />);

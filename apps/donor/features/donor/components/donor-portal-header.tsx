@@ -99,16 +99,21 @@ export function DonorPortalHeader() {
   const signOutInFlight = useRef(false);
 
   const email = donor?.email ?? profile?.email ?? user?.email ?? "";
+
   const name =
     donor?.displayName ||
     [profile?.first_name, profile?.last_name].filter(Boolean).join(" ") ||
     email ||
     "Your account";
+
   const avatarUrl = donor ? donor.avatarUrl : profile?.avatar_url;
   const settingsActive = isSectionActive(pathname, SETTINGS_HREF);
 
   const signOut = () => {
-    if (signOutInFlight.current) return;
+    if (signOutInFlight.current) {
+      return;
+    }
+
     signOutInFlight.current = true;
     startSigningOut(async () => {
       await signOutClientSession().finally(() => {
@@ -120,10 +125,10 @@ export function DonorPortalHeader() {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-border bg-background">
-        <div className="container-responsive flex h-16 items-center gap-6">
+        <div className="container-responsive flex h-16 items-center gap-6 md:max-lg:gap-3">
           <Link
             href="/donor-dashboard"
-            className="flex shrink-0 items-center gap-2"
+            className="flex shrink-0 items-center justify-center gap-2 pointer-coarse:min-w-11"
             aria-label={`${siteConfig.name} donor portal`}
           >
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
@@ -141,14 +146,15 @@ export function DonorPortalHeader() {
           >
             {SECTIONS.map((section) => {
               const active = isSectionActive(pathname, section.href);
+
               return (
                 <Link
                   key={section.href}
                   href={section.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative inline-flex items-center whitespace-nowrap px-3 text-sm font-medium transition-colors",
-                    "after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full",
+                    "relative inline-flex items-center whitespace-nowrap px-2 text-sm font-medium transition-colors lg:px-3",
+                    "after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full lg:after:inset-x-3",
                     active
                       ? "text-foreground after:bg-foreground"
                       : "text-muted-foreground hover:text-foreground after:bg-transparent",
@@ -179,7 +185,7 @@ export function DonorPortalHeader() {
             <ShortcutHelp />
             <span
               className={cn(
-                "relative flex items-center self-stretch",
+                "relative flex items-center self-stretch pointer-coarse:*:min-w-11",
                 currentBar(settingsActive),
               )}
             >
@@ -200,7 +206,7 @@ export function DonorPortalHeader() {
                 <TooltipContent side="bottom">Settings</TooltipContent>
               </Tooltip>
             </span>
-            <div className="grid lg:w-44 lg:shrink-0 lg:grid-cols-1">
+            <div className="grid lg:w-56 lg:shrink-0 lg:grid-cols-1">
               <AccountMenu
                 name={name}
                 detail={email || undefined}

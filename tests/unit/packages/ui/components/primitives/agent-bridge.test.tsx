@@ -12,13 +12,15 @@ import {
   within,
 } from "@testing-library/react";
 import { act, StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AgentBridge,
   getAgentBridge,
-  type AgentBridgeHandle,
-  type AgentPermission,
+} from "../../../../../../packages/ui/components/primitives/agent-bridge";
+import type {
+  AgentBridgeHandle,
+  AgentPermission,
 } from "../../../../../../packages/ui/components/primitives/agent-bridge";
 import { Rating } from "../../../../../../packages/ui/components/primitives/rating";
 import {
@@ -31,43 +33,60 @@ import { Switch } from "../../../../../../packages/ui/components/shadcn/switch";
 // Counts loads of the SDK's agent entry and the bridges it creates. The real
 // module still does the work.
 const sdk = vi.hoisted(() => ({ loads: 0, bridges: 0 }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The lazy bridge contract counts SDK module evaluation separately from bridge construction, including the zero-load case before a WebMCP request.
 vi.mock(
   "../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js",
   async (importOriginal) => {
     sdk.loads += 1;
-    const actual = await importOriginal<{
-      createAgent: (...args: unknown[]) => unknown;
-    }>();
+
+    const actual =
+      await importOriginal<
+        typeof import("../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js")
+      >();
+
     return {
       ...actual,
-      createAgent: (...args: unknown[]) => {
+      createAgent: (...args: Parameters<typeof actual.createAgent>) => {
         sdk.bridges += 1;
+
         return actual.createAgent(...args);
       },
     };
   },
 );
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 type Step = { ref: string; action: string; args?: unknown[] };
-type Tool = { name: string; execute: (input: unknown) => Promise<unknown> };
+
+type Tool = {
+  name: keyof AgentBridgeHandle;
+  execute: (
+    input: unknown,
+  ) => Promise<Awaited<ReturnType<AgentBridgeHandle[keyof AgentBridgeHandle]>>>;
+};
+
+const componentRef: unknown = expect.stringMatching(/^c\d+$/);
+const abortSignal: unknown = expect.any(AbortSignal);
+const count: unknown = expect.any(Number);
 
 const RATE: AgentPermission[] = [
   { component: "rating", actions: ["setValue"] },
 ];
+
 const TOOL_NAMES = ["act", "query", "snapshot"];
 
 afterEach(() => {
   cleanup();
-  delete (document as { modelContext?: unknown }).modelContext;
+  Reflect.deleteProperty(document, "modelContext");
 });
 
 const settle = () =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
   });
 
 async function run(steps: Step[]) {
@@ -76,6 +95,7 @@ async function run(steps: Step[]) {
   await act(async () => {
     result = await bridge.act({ steps });
   });
+
   return result;
 }
 
@@ -91,26 +111,34 @@ const score = (label: string) =>
 // { signal })`, which returns a promise. Aborting the signal removes the tool.
 function mockWebMcp() {
   const tools = new Map<string, Tool>();
+
   const registerTool = vi.fn(
     (tool: Tool, options?: { signal?: AbortSignal }) => {
       tools.set(tool.name, tool);
       options?.signal?.addEventListener("abort", () => {
         tools.delete(tool.name);
       });
+
       return Promise.resolve();
     },
   );
+
   Object.defineProperty(document, "modelContext", {
     configurable: true,
     value: { registerTool },
   });
+
   const call = async (name: string, input: unknown) => {
     let result: unknown;
     await act(async () => {
-      result = await tools.get(name)!.execute(input);
+      const tool = tools.get(name);
+      assert.isDefined(tool);
+      result = await tool.execute(input);
     });
+
     return result;
   };
+
   return { tools, registerTool, call, names: () => [...tools.keys()].sort() };
 }
 
@@ -123,11 +151,13 @@ function mockWebMcp() {
 describe("AgentBridge loads the SDK bridge only on demand, once per document", () => {
   it("loads no SDK agent code while the browser has no WebMCP and nobody asks for the bridge", async () => {
     expect("modelContext" in document).toBe(false);
+
     const view = render(
       <StrictMode>
         <AgentBridge allow={RATE} />
       </StrictMode>,
     );
+
     await settle();
     expect(view.container.innerHTML).toBe("");
     expect(sdk).toEqual({ loads: 0, bridges: 0 });
@@ -153,7 +183,7 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
 
     await waitFor(() => expect(webMcp.names()).toEqual(TOOL_NAMES));
     expect(sdk).toEqual({ loads: 1, bridges: 1 });
-    expect(await webMcp.call("snapshot", {})).toEqual([
+    await expect(webMcp.call("snapshot", {})).resolves.toEqual([
       expect.objectContaining({ label: "Rendered first", value: "4" }),
     ]);
   });
@@ -163,6 +193,7 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
       getAgentBridge(),
       getAgentBridge(),
     ]);
+
     expect(second).toBe(first);
 
     render(
@@ -172,14 +203,16 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
       </StrictMode>,
     );
     await settle();
-    expect(await getAgentBridge()).toBe(first);
+    await expect(getAgentBridge()).resolves.toBe(first);
 
     // Hot reload evaluates the module again; the document keeps its bridge.
     vi.resetModules();
+
     const reloaded =
       await import("../../../../../../packages/ui/components/primitives/agent-bridge");
+
     expect(reloaded.getAgentBridge).not.toBe(getAgentBridge);
-    expect(await reloaded.getAgentBridge()).toBe(first);
+    await expect(reloaded.getAgentBridge()).resolves.toBe(first);
     expect(sdk.bridges).toBe(1);
   });
 
@@ -198,8 +231,9 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
         console.log(JSON.stringify({ html, bridge }));
       `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     );
+
     expect(JSON.parse(output.trim())).toEqual({ html: "", bridge: "refused" });
   });
 });
@@ -216,7 +250,7 @@ describe("AgentBridge reads the page", () => {
 
     expect(labelled(bridge, "Visit quality")).toEqual([
       {
-        ref: expect.stringMatching(/^c\d+$/),
+        ref: componentRef,
         component: "rating",
         label: "Visit quality",
         value: "3",
@@ -229,8 +263,10 @@ describe("AgentBridge reads the page", () => {
       screen.getByRole("switch", { name: "Notify the team" }),
     ).toBeTruthy();
     expect(labelled(bridge, "Notify the team")).toEqual([]);
-    expect(await bridge.query({ text: "Notify the team" })).toEqual([]);
-    expect(await bridge.query({ kind: "switch" })).toEqual([]);
+    await expect(bridge.query({ text: "Notify the team" })).resolves.toEqual(
+      [],
+    );
+    await expect(bridge.query({ kind: "switch" })).resolves.toEqual([]);
   });
 
   it("keeps what sits under data-agent-hidden out of snapshot, query and act", async () => {
@@ -245,10 +281,14 @@ describe("AgentBridge reads the page", () => {
     const bridge = await getAgentBridge();
 
     expect(labelled(bridge, "Private appraisal")).toEqual([]);
-    expect(await bridge.query({ text: "Private appraisal" })).toEqual([]);
+    await expect(bridge.query({ text: "Private appraisal" })).resolves.toEqual(
+      [],
+    );
+
     const result = await run([
       { ref: "Private appraisal", action: "setValue", args: [5] },
     ]);
+
     expect(result.ok).toBe(false);
     expect(score("Private appraisal")).toBe("2 stars");
   });
@@ -298,14 +338,14 @@ describe("AgentBridge reads the page", () => {
     expect(snapshot.at(-1)).toEqual({
       ref: "more",
       component: "more",
-      more: expect.any(Number),
+      more: count,
       use: "query",
       actions: [],
     });
     expect(snapshot.at(-1)?.more).toBeGreaterThanOrEqual(5);
     expect(labelled(bridge, "Row 1")).toHaveLength(1);
     expect(labelled(bridge, "Row 105")).toEqual([]);
-    expect(await bridge.query({ text: "Row 105" })).toEqual([
+    await expect(bridge.query({ text: "Row 105" })).resolves.toEqual([
       expect.objectContaining({
         component: "rating",
         label: "Row 105",
@@ -322,6 +362,7 @@ describe("AgentBridge reads the page", () => {
         <Rating aria-label="Departing mark" defaultValue={3} />
       </>,
     );
+
     const bridge = await getAgentBridge();
     expect(labelled(bridge, "Departing mark")).toHaveLength(1);
 
@@ -330,17 +371,20 @@ describe("AgentBridge reads the page", () => {
     const result = await run([
       { ref: "Departing mark", action: "setValue", args: [5] },
     ]);
+
     expect(result.ok).toBe(false);
+
     // UI SDK 0.1.0-beta.17 keeps the control's last state, with no actions.
     const remembered = {
-      ref: expect.stringMatching(/^c\d+$/),
+      ref: componentRef,
       component: "rating",
       label: "Departing mark",
       value: "3",
       offPage: true,
       actions: [],
     };
-    expect(await bridge.query({ text: "Departing mark" })).toEqual([
+
+    await expect(bridge.query({ text: "Departing mark" })).resolves.toEqual([
       remembered,
     ]);
     await waitFor(() =>
@@ -351,7 +395,7 @@ describe("AgentBridge reads the page", () => {
 
 describe("AgentBridge acts under Core's allowlist", () => {
   it("runs an allowed action as the agent and shows it on the page", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge allow={RATE} />
@@ -369,8 +413,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(score("Call quality")).toBe("5 stars");
-    expect(onValueChange).toHaveBeenCalledTimes(1);
-    expect(onValueChange).toHaveBeenCalledWith(
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(
       5,
       expect.objectContaining({ source: "agent" }),
     );
@@ -387,7 +430,9 @@ describe("AgentBridge acts under Core's allowlist", () => {
           aria-label="Meal quality"
           defaultValue={3}
           onValueChange={(_value, details) => {
-            if (details.source === "agent") details.cancel();
+            if (details.source === "agent") {
+              details.cancel();
+            }
           }}
         />
       </>,
@@ -407,7 +452,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
   });
 
   it("refuses out-of-bounds numeric values and malformed steps without changing controls", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge allow={RATE} />
@@ -422,22 +467,23 @@ describe("AgentBridge acts under Core's allowlist", () => {
     const outOfRange = await run([
       { ref: "Bounded mark", action: "setValue", args: [6] },
     ]);
+
     expect(outOfRange.ok).toBe(false);
     expect(outOfRange.error?.message).toMatch(/from 1 to 5|not 6/);
     expect(score("Bounded mark")).toBe("3 stars");
     expect(onValueChange).not.toHaveBeenCalled();
 
     const bridge = await getAgentBridge();
+
+    const stepWithValue = { ref: "Bounded mark", action: "setValue", value: 4 };
+
     const malformed = await bridge.act({
       steps: [
         { ref: "Bounded mark", action: "setValue", args: [5] },
-        {
-          ref: "Bounded mark",
-          action: "setValue",
-          value: 4,
-        } as unknown as { ref: string; action: string; args?: unknown[] },
+        stepWithValue,
       ],
     });
+
     expect(malformed.ok).toBe(false);
     expect(malformed.steps).toEqual([]);
     expect(malformed.error?.message).toMatch(/No step ran/);
@@ -446,7 +492,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
   });
 
   it("refuses an action unless one entry names its component, action and label", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge
@@ -472,6 +518,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
     const refused = await run([
       { ref: "Unlisted mark", action: "setValue", args: [5] },
     ]);
+
     expect(refused.ok).toBe(false);
     expect(refused.steps).toEqual([]);
     expect(score("Unlisted mark")).toBe("2 stars");
@@ -480,12 +527,14 @@ describe("AgentBridge acts under Core's allowlist", () => {
     const allowed = await run([
       { ref: "Listed mark", action: "setValue", args: [5] },
     ]);
+
     expect(allowed.ok, allowed.error?.message).toBe(true);
     expect(score("Listed mark")).toBe("5 stars");
   });
 
   it("refuses everything without an allowlist, and again once the mount is gone", async () => {
     const view = render(<Rating aria-label="Open mark" defaultValue={2} />);
+
     const rate = (stars: number) =>
       run([{ ref: "Open mark", action: "setValue", args: [stars] }]);
 
@@ -560,14 +609,14 @@ describe("AgentBridge asks a person about data-agent-confirm steps", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(confirm).toHaveBeenLastCalledWith("Publishes the review to donors", {
       request: {
-        ref: expect.stringMatching(/^c\d+$/),
+        ref: componentRef,
         component: "rating",
         label: "Published review",
         action: "setValue",
         args: [5],
         confirm: "Publishes the review to donors",
       },
-      signal: expect.any(AbortSignal),
+      signal: abortSignal,
     });
   });
 
@@ -589,18 +638,19 @@ describe("AgentBridge asks a person about data-agent-confirm steps", () => {
 });
 
 describe("AgentBridge and the sortable list", () => {
-  const FRUIT: Record<string, string> = {
-    apple: "Apple",
-    pear: "Pear",
-    plum: "Plum",
-  };
+  const FRUIT = new Map([
+    ["apple", "Apple"],
+    ["pear", "Pear"],
+    ["plum", "Plum"],
+  ]);
+
   const rows = () =>
     screen
       .getAllByRole("listitem")
       .map((item) => item.querySelector(":scope > span")?.textContent);
 
   it("lists a named list with its move action and reorders it as the agent", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge
@@ -613,9 +663,9 @@ describe("AgentBridge and the sortable list", () => {
         >
           {({ order }) =>
             order.map((key) => (
-              <SortableListItem key={key} value={key} label={FRUIT[key]}>
-                <SortableListHandle aria-label={`Reorder ${FRUIT[key]}`} />
-                <span>{FRUIT[key]}</span>
+              <SortableListItem key={key} value={key} label={FRUIT.get(key)}>
+                <SortableListHandle aria-label={`Reorder ${FRUIT.get(key)}`} />
+                <span>{FRUIT.get(key)}</span>
               </SortableListItem>
             ))
           }
@@ -638,8 +688,7 @@ describe("AgentBridge and the sortable list", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(rows()).toEqual(["Plum", "Apple", "Pear"]);
-    expect(onValueChange).toHaveBeenCalledTimes(1);
-    expect(onValueChange).toHaveBeenCalledWith(
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(
       ["plum", "apple", "pear"],
       expect.objectContaining({ source: "agent" }),
     );
@@ -648,12 +697,13 @@ describe("AgentBridge and the sortable list", () => {
     const rating = await run([
       { ref: "Macro score", action: "setValue", args: [5] },
     ]);
+
     expect(rating.ok).toBe(false);
     expect(score("Macro score")).toBe("2 stars");
   });
 
   it("fails a move that names no row or no position, and changes nothing", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <>
         <AgentBridge
@@ -666,9 +716,9 @@ describe("AgentBridge and the sortable list", () => {
         >
           {({ order }) =>
             order.map((key) => (
-              <SortableListItem key={key} value={key} label={FRUIT[key]}>
-                <SortableListHandle aria-label={`Reorder ${FRUIT[key]}`} />
-                <span>{FRUIT[key]}</span>
+              <SortableListItem key={key} value={key} label={FRUIT.get(key)}>
+                <SortableListHandle aria-label={`Reorder ${FRUIT.get(key)}`} />
+                <span>{FRUIT.get(key)}</span>
               </SortableListItem>
             ))
           }
@@ -676,6 +726,7 @@ describe("AgentBridge and the sortable list", () => {
       </>,
     );
     await getAgentBridge();
+
     for (const args of [
       ["kiwi", 0],
       ["plum", 1.5],
@@ -685,9 +736,11 @@ describe("AgentBridge and the sortable list", () => {
       const result = await run([
         { ref: "Macro actions", action: "move", args },
       ]);
+
       expect(result.ok, JSON.stringify(args)).toBe(false);
       expect(result.error?.message).toMatch(/row|position/i);
     }
+
     expect(rows()).toEqual(["Apple", "Pear", "Plum"]);
     expect(onValueChange).not.toHaveBeenCalled();
   });
@@ -707,9 +760,11 @@ describe("AgentBridge and the sortable list", () => {
           >
             {({ order }) =>
               order.map((key) => (
-                <SortableListItem key={key} value={key} label={FRUIT[key]}>
-                  <SortableListHandle aria-label={`Reorder ${FRUIT[key]}`} />
-                  <span>{FRUIT[key]}</span>
+                <SortableListItem key={key} value={key} label={FRUIT.get(key)}>
+                  <SortableListHandle
+                    aria-label={`Reorder ${FRUIT.get(key)}`}
+                  />
+                  <span>{FRUIT.get(key)}</span>
                 </SortableListItem>
               ))
             }
@@ -724,35 +779,46 @@ describe("AgentBridge and the sortable list", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(rows()).toEqual(["Apple", "Plum", "Pear"]);
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm).toHaveBeenCalledWith("Changes the order donors see", {
-      request: {
-        ref: expect.stringMatching(/^c\d+$/),
-        component: "sortable-list",
-        label: "Donor steps",
-        action: "move",
-        args: ["pear", 2],
-        confirm: "Changes the order donors see",
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      "Changes the order donors see",
+      {
+        request: {
+          ref: componentRef,
+          component: "sortable-list",
+          label: "Donor steps",
+          action: "move",
+          args: ["pear", 2],
+          confirm: "Changes the order donors see",
+        },
+        signal: abortSignal,
       },
-      signal: expect.any(AbortSignal),
-    });
+    );
   });
 
   // Mission Control's macro editor: each row shows its type and value as
   // separate text, so two rows can read the same and their text runs together.
-  const ACTIONS: Record<string, { type: string; value: string }> = {
+  const ACTIONS = {
     first: { type: "Add label", value: "Urgent" },
     second: { type: "Add label", value: "Billing" },
     third: { type: "Snooze", value: "" },
     fourth: { type: "Add label", value: "Urgent" },
   };
+
   const KEYS = Object.keys(ACTIONS);
+
+  function actionFor(key: string) {
+    const entry = Object.entries(ACTIONS).find(([name]) => key === name);
+    assert.isDefined(entry);
+
+    return entry[1];
+  }
+
   const actionLabel = (key: string) =>
-    `Action ${KEYS.indexOf(key) + 1}: ${ACTIONS[key].type} ${ACTIONS[key].value}`.trim();
+    `Action ${KEYS.indexOf(key) + 1}: ${actionFor(key).type} ${actionFor(key).value}`.trim();
 
   function MacroRows({
     onValueChange,
-    labelled = true,
+    labelled: hasLabels = true,
   }: {
     onValueChange?: (value: string[], details: { source: string }) => void;
     labelled?: boolean;
@@ -772,13 +838,13 @@ describe("AgentBridge and the sortable list", () => {
               <SortableListItem
                 key={key}
                 value={key}
-                label={labelled ? actionLabel(key) : undefined}
+                label={hasLabels ? actionLabel(key) : undefined}
               >
                 <SortableListHandle
                   aria-label={`Reorder ${actionLabel(key)}`}
                 />
-                <span>{ACTIONS[key].type}</span>
-                <span>{ACTIONS[key].value}</span>
+                <span>{actionFor(key).type}</span>
+                <span>{actionFor(key).value}</span>
               </SortableListItem>
             ))
           }
@@ -790,30 +856,33 @@ describe("AgentBridge and the sortable list", () => {
   const macroItems = async () => {
     const bridge = await getAgentBridge();
     const [list] = labelled(bridge, "Macro actions");
+
     return list?.items;
   };
+
   const shownTypes = () =>
     screen
       .getAllByRole("listitem")
       .map((item) => item.querySelector(":scope > span")?.textContent);
 
   it("names each row by its label in snapshot, query and act, not by its text run together", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<MacroRows onValueChange={onValueChange} />);
     const bridge = await getAgentBridge();
     const labels = KEYS.map((key) => ({ value: key, label: actionLabel(key) }));
 
+    const secondItem = screen.getAllByRole("listitem")[1];
+    assert.isDefined(secondItem);
+
     // People still see each row's own text; only agents read the labels.
     expect(
       Array.from(
-        screen.getAllByRole("listitem")[1].querySelectorAll(":scope > span"),
+        secondItem.querySelectorAll(":scope > span"),
         (text) => text.textContent,
       ),
     ).toEqual(["Add label", "Billing"]);
-    expect(screen.getAllByRole("listitem")[1].getAttribute("aria-label")).toBe(
-      null,
-    );
-    expect(await macroItems()).toEqual(labels);
+    expect(secondItem.getAttribute("aria-label")).toBeNull();
+    await expect(macroItems()).resolves.toEqual(labels);
 
     let byText: unknown;
     let byList: unknown;
@@ -830,7 +899,9 @@ describe("AgentBridge and the sortable list", () => {
     expect(byList).toMatchObject([{ label: "Macro actions", items: labels }]);
 
     // A name read from the snapshot is one `move` takes.
-    const [, billing] = (await macroItems())!;
+    const billing = (await macroItems())?.[1];
+    assert.isDefined(billing);
+
     const result = await run([
       { ref: "Macro actions", action: "move", args: [billing.label, 0] },
     ]);
@@ -840,7 +911,7 @@ describe("AgentBridge and the sortable list", () => {
       ["second", "first", "third", "fourth"],
       expect.objectContaining({ source: "agent" }),
     );
-    expect(await macroItems()).toEqual([
+    await expect(macroItems()).resolves.toEqual([
       labels[1],
       labels[0],
       labels[2],
@@ -849,7 +920,7 @@ describe("AgentBridge and the sortable list", () => {
   });
 
   it("refuses a move by a row's run-together text and names the rows it takes", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(<MacroRows onValueChange={onValueChange} />);
     await getAgentBridge();
 
@@ -874,10 +945,12 @@ describe("AgentBridge and the sortable list", () => {
       { value: "third", label: "Snooze" },
       { value: "fourth", label: "Add labelUrgent" },
     ]);
+
     // That text is a name `move` takes.
     const result = await run([
       { ref: "Macro actions", action: "move", args: ["Snooze", 0] },
     ]);
+
     expect(result.ok, result.error?.message).toBe(true);
     expect(shownTypes()).toEqual([
       "Snooze",
@@ -923,21 +996,23 @@ describe("AgentBridge and WebMCP (mocked document.modelContext)", () => {
     );
     await waitFor(() => expect(webMcp.names()).toEqual(TOOL_NAMES));
 
-    expect(
-      await webMcp.call("act", {
+    await expect(
+      webMcp.call("act", {
         steps: [{ ref: "Browser mark", action: "setValue", args: [5] }],
       }),
-    ).toMatchObject({ ok: true });
+    ).resolves.toMatchObject({ ok: true });
     expect(score("Browser mark")).toBe("5 stars");
 
-    expect(
-      await webMcp.call("act", {
+    await expect(
+      webMcp.call("act", {
         steps: [{ ref: "Guarded mark", action: "setValue", args: [5] }],
       }),
-    ).toMatchObject({ ok: false, steps: [] });
+    ).resolves.toMatchObject({ ok: false, steps: [] });
     expect(score("Guarded mark")).toBe("2 stars");
 
-    expect(await webMcp.call("query", { text: "Browser mark" })).toEqual([
+    await expect(
+      webMcp.call("query", { text: "Browser mark" }),
+    ).resolves.toEqual([
       expect.objectContaining({ label: "Browser mark", value: "5" }),
     ]);
   });
@@ -960,7 +1035,7 @@ describe("AgentBridge and WebMCP (mocked document.modelContext)", () => {
     });
 
     expect(score("Browser tally")).toBe("3 stars");
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledOnce();
   });
 
   it("removes the tools when the last mount leaves, and registers none for a mount that already left", async () => {

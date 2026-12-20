@@ -19,9 +19,12 @@ type QuickGiveProps = {
 const MotionButton = motion.create(Button);
 
 function clampCurrencyParts(raw: string) {
-  let clean = raw.replace(/[^\d.]/g, "");
+  let clean = raw.replaceAll(/[^\d.]/g, "");
   const parts = clean.split(".");
-  if (parts.length > 2) clean = `${parts[0]}.${parts.slice(1).join("")}`;
+
+  if (parts.length > 2) {
+    clean = `${parts[0]}.${parts.slice(1).join("")}`;
+  }
 
   const [iRaw, dRaw] = clean.split(".");
   const i = (iRaw ?? "").slice(0, 6);
@@ -31,13 +34,17 @@ function clampCurrencyParts(raw: string) {
 }
 
 function formatWithCommas(intPart: string) {
-  if (!intPart) return "";
-  return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  if (!intPart) {
+    return "";
+  }
+
+  return intPart.replaceAll(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 function parseToNumber(intPart: string, decPart: string) {
   const i = intPart ? Number(intPart) : 0;
   const d = decPart ? Number(`0.${decPart}`) : 0;
+
   return Number.isFinite(i + d) ? i + d : 0;
 }
 
@@ -107,7 +114,7 @@ export function QuickGive({
   minAmount = 1,
   size = "default",
 }: QuickGiveProps) {
-  const { push } = useRouter();
+  const router = useRouter();
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const [isFocused, setIsFocused] = React.useState(false);
@@ -117,8 +124,15 @@ export function QuickGive({
 
   const displayValue = React.useMemo(() => {
     const i = formatWithCommas(intPart);
-    if (!i && !decPart && !hasDot) return "";
-    if (hasDot) return `${i || "0"}.${decPart}`;
+
+    if (!i && !decPart && !hasDot) {
+      return "";
+    }
+
+    if (hasDot) {
+      return `${i || "0"}.${decPart}`;
+    }
+
     return i;
   }, [intPart, decPart, hasDot]);
 
@@ -126,6 +140,7 @@ export function QuickGive({
     () => parseToNumber(intPart, decPart),
     [intPart, decPart],
   );
+
   const hasValue = amount >= minAmount;
 
   const config = sizeConfig[size];
@@ -141,6 +156,7 @@ export function QuickGive({
       setIntPart("");
       setDecPart("");
       setHasDot(false);
+
       return;
     }
 
@@ -153,15 +169,18 @@ export function QuickGive({
   function handleGive() {
     if (!hasValue) {
       focusInput();
+
       return;
     }
 
     const safeAmount = Math.round(amount * 100) / 100;
-    push(buildCheckoutHref({ workerId, amount: safeAmount }));
+    router.push(buildCheckoutHref({ workerId, amount: safeAmount }));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") handleGive();
+    if (e.key === "Enter") {
+      handleGive();
+    }
   }
 
   return (

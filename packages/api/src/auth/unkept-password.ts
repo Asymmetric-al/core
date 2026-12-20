@@ -11,10 +11,21 @@ const pick = (set: string) => set.charAt(randomInt(set.length));
 
 export function unkeptPassword(): string {
   const chars = [pick(LOWER), pick(UPPER), pick(DIGITS), pick(SYMBOLS)];
-  while (chars.length < LENGTH) chars.push(pick(EVERY));
+
+  while (chars.length < LENGTH) {
+    chars.push(pick(EVERY));
+  }
+
   for (let i = chars.length - 1; i > 0; i -= 1) {
     const j = randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j]!, chars[i]!];
+    const current = chars[i];
+    const swap = chars[j];
+
+    if (current !== undefined && swap !== undefined) {
+      chars[i] = swap;
+      chars[j] = current;
+    }
   }
+
   return chars.join("");
 }

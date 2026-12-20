@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ describe("ItemGroup list semantics", () => {
   it("does not force listitem onto a custom rendered child", () => {
     render(
       <ItemGroup>
-        <Item render={<a href="/profile" />}>Profile</Item>
+        <Item render={<a href="/profile">Profile</a>} />
       </ItemGroup>,
     );
 

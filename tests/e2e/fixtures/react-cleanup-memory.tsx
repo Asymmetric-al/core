@@ -4,10 +4,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionProvider } from "@asym/lib/motion-provider";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
 import { EveAdminMemoryPanel } from "../../../apps/admin/app/(app)/settings/eve/admin-memory-panel";
+
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 });
-createRoot(document.getElementById("root")!).render(
+
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <MotionProvider>
       <TooltipProvider>

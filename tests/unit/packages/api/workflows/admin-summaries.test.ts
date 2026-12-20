@@ -1,74 +1,199 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { NextRequest } from "next/server";
+import type { OperationContext } from "../../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { workflowSummariesAnswerSchema } from "../../../../../packages/api/src/admin/workflows/summaries-answers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { GET } from "../../../../../apps/admin/app/api/admin/workflows/summaries/route";
+import { readWorkflowSummaries } from "../../../../../packages/api/src/admin/workflows/summaries";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
+import type { Caller } from "../admin/organization-funds-fixture";
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-}));
+const rows = [
+  {
+    dispatch_request_id: "dispatch-1",
+    product_area: "giving",
+    workflow_name: "receipt",
+    subject_type: "donation",
+    subject_id: "donation-1",
+    state: "failed",
+    attempts: 3,
+    last_error_code: "provider_down",
+    created_at: "2026-12-01T00:00:00.000Z",
+    dispatched_at: null,
+  },
+];
 
-import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
+function summaries(sessionClient: OperationContext["sessionClient"]) {
+  const request = new NextRequest(
+    "https://admin.example.test/api/workflows/summaries",
+  );
+
+  const auth: OperationContext["auth"] = {
+    tenantId: "tenant-1",
+    userId: "user-1",
+    profileId: "profile-1",
+    email: null,
+    isAuthenticated: true,
+    role: "admin",
+    memberships: membershipsForRole("admin", "tenant-1"),
+  };
+
+  return readWorkflowSummaries({
+    sessionClient,
+    auth,
+    request,
+    requestId: "req-1",
+    audit: createAuditLogger(auth, request),
+    isPlatformOperator: async () => false,
+  });
+}
 
 describe("workflow summary notification overrides", () => {
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
-    const eq = vi.fn(() => query);
-    const query = {
-      select: () => query,
-      eq,
-      maybeSingle: async () => ({
-        data: null,
-        error: { message: "private database details" },
-      }),
-    };
-    const rpc = vi.fn();
-    const handler = GET as unknown as (context: unknown) => Promise<unknown>;
-    await expect(
-      handler({
-        sessionClient: { from: () => query, rpc },
-        auth: { tenantId: "tenant-1" },
-      }),
-    ).rejects.toThrow(
-      "workflow_summaries_failed: workflow_notification_policies",
+    const reads: URL[] = [];
+
+    const client = createFakeSupabaseClient(async (input) => {
+      reads.push(postgrestRequestUrl(input));
+
+      return Response.json(
+        { message: "private database details" },
+        { status: 400 },
+      );
+    });
+
+    const rpc = vi.spyOn(client, "rpc");
+    await expect(summaries(client)).rejects.toThrow(
+      new Error("workflow_summaries_failed: workflow_notification_policies"),
     );
-    expect(eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.pathname).toBe("/rest/v1/workflow_notification_policies");
+    expect(reads[0]?.searchParams.get("tenant_id")).toBe("eq.tenant-1");
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("maps admin_workflow_run_summaries rows to run summaries with notification levels", async () => {
-    const query = {
-      select: () => query,
-      eq: () => query,
-      maybeSingle: async () => ({ data: null, error: null }),
-    };
-    const rpc = vi.fn(async () => ({
-      data: [
-        {
-          dispatch_request_id: "dispatch-1",
-          product_area: "giving",
-          workflow_name: "receipt",
-          subject_type: "donation",
-          subject_id: "donation-1",
-          state: "failed",
-          attempts: 3,
-          last_error_code: "provider_down",
-          created_at: "2026-12-01T00:00:00.000Z",
-          dispatched_at: null,
-        },
-      ],
-      error: null,
-    }));
-    const handler = GET as unknown as (context: unknown) => Promise<Response>;
-    const response = await handler({
-      sessionClient: { from: () => query, rpc },
-      auth: { tenantId: "tenant-1" },
+    const client = createFakeSupabaseClient(async (input) => {
+      const { pathname } = postgrestRequestUrl(input);
+
+      if (pathname === "/rest/v1/workflow_notification_policies") {
+        return Response.json([]);
+      }
+
+      if (pathname !== "/rest/v1/rpc/admin_workflow_run_summaries") {
+        throw new Error("unexpected summary request");
+      }
+
+      return Response.json(rows);
     });
 
+    const rpc = vi.spyOn(client, "rpc");
+    const response = await summaries(client);
     expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
-    const body = (await response.json()) as {
-      summaries: Array<Record<string, unknown>>;
-    };
+
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
+
     expect(body.summaries[0]).toMatchObject({
       dispatchRequestId: "dispatch-1",
       workflowName: "receipt",
       state: "failed",
       lastErrorCode: "provider_down",
     });
+  });
+});
+
+const policyRead = `GET /rest/v1/workflow_notification_policies?select=overrides&tenant_id=eq.${administrator.tenantId}`;
+
+async function mounted(policy: Response, caller: Caller = administrator) {
+  const reads: string[] = [];
+
+  const transport = vi.fn(
+    callerFetch(caller, async (url, request) => {
+      reads.push(`${request.method} ${url.pathname}${url.search}`);
+
+      if (url.pathname === "/rest/v1/workflow_notification_policies") {
+        return policy;
+      }
+
+      if (url.pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
+        return Response.json(rows);
+      }
+
+      throw new Error("Unexpected workflow request");
+    }),
+  );
+
+  vi.stubGlobal("fetch", transport);
+
+  const response = await GET(
+    new NextRequest(
+      "https://admin.example.test/api/admin/workflows/summaries",
+      { headers: callerHeaders(caller) },
+    ),
+  );
+
+  for (const result of transport.mock.settledResults) {
+    expect(result.type).toBe("fulfilled");
+  }
+
+  return { response, reads };
+}
+
+describe("mounted workflow summaries", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("applies the caller's tenant policy before counting notifications", async () => {
+    const { response, reads } = await mounted(
+      Response.json([{ overrides: { muteFailed: ["giving"] } }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(reads).toEqual([
+      policyRead,
+      "POST /rest/v1/rpc/admin_workflow_run_summaries",
+    ]);
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
+    expect(body.summaries).toMatchObject([
+      { dispatchRequestId: "dispatch-1", notification: { level: "visible" } },
+    ]);
+    expect(body.counts).toEqual({ urgent: 0, visible: 1 });
+  });
+
+  it("returns only a sanitized error and request ID when the policy read fails", async () => {
+    const { response, reads } = await mounted(
+      Response.json({ message: "private database details" }, { status: 400 }),
+    );
+
+    expect(response.status).toBe(500);
+    expect(reads).toEqual([policyRead]);
+
+    const body = z
+      .strictObject({ error: z.string(), requestId: z.uuid() })
+      .parse(await response.json());
+
+    expect(body.error).toBe("Internal error");
+  });
+
+  it("refuses a donor before reading a policy or summaries", async () => {
+    const { response, reads } = await mounted(Response.json([]), {
+      ...administrator,
+      role: "donor",
+      staffRole: null,
+      isTenantAdmin: false,
+    });
+
+    expect(response.status).toBe(403);
+    expect(reads).toEqual([]);
   });
 });

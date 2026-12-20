@@ -2,6 +2,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { harness } from "./fixtures/harness";
@@ -12,13 +13,31 @@ import {
   plannedSteps,
 } from "../src/lib/round";
 
+import type { Run } from "../src/lib/contracts";
+
+const RUNNING: Run = {
+  id: RUN.repair,
+  workflow_name: "core-deliver",
+  codebase_id: null,
+  status: "running",
+  started_at: "2026-11-11T00:00:00.000Z",
+  completed_at: null,
+  last_activity_at: null,
+  user_message: "",
+  parent_run_id: null,
+  needs_attention: false,
+};
+
 async function lanes() {
   const snapshot = await harness().factory.snapshot();
+
   if (
     snapshot.factory.state !== "available" ||
     snapshot.engine.state !== "available"
-  )
+  ) {
     throw new Error("expected available");
+  }
+
   return deriveLanes(
     snapshot.factory.data.issues,
     snapshot.engine.data.details,
@@ -35,9 +54,11 @@ describe("live work map derivation", () => {
       to: "Bezalel (repair)",
       summary: "after-assess: 1 repair item(s) for Bezalel",
     });
+
     const steps = Object.fromEntries(
       (lane?.steps ?? []).map((step) => [step.id, step]),
     );
+
     expect(steps.claim.state).toBe("completed");
     expect(steps.scope).toMatchObject({
       state: "skipped",
@@ -96,16 +117,24 @@ describe("live work map derivation", () => {
   });
 
   it("plans exactly the stages the pack's own table runs for each route", async () => {
-    const { roundStages } = (await import(
-      pathToFileURL(
-        path.resolve(
-          import.meta.dirname,
-          "../../../scripts/archon-factory/pack/deliver/scripts/claim-logic.mjs",
+    const { roundStages } = z
+      .object({
+        roundStages: z.function({
+          input: [z.string()],
+          output: z.record(z.string(), z.enum(["yes", "no"])),
+        }),
+      })
+      .parse(
+        await import(
+          pathToFileURL(
+            path.resolve(
+              import.meta.dirname,
+              "../../../scripts/archon-factory/pack/deliver/scripts/claim-logic.mjs",
+            ),
+          ).href
         ),
-      ).href
-    )) as {
-      roundStages: (route: string) => Record<string, "yes" | "no">;
-    };
+      );
+
     for (const route of [
       "initial",
       "repair",
@@ -138,7 +167,7 @@ describe("live work map derivation", () => {
 
   it("treats a define that ran on a repair route as planned (context changed)", () => {
     const steps = deriveSteps("repair", {
-      run: {} as never,
+      run: RUNNING,
       nodes: [
         { node_id: "after-scope", state: "completed" },
         { node_id: "define", state: "running" },
@@ -148,6 +177,7 @@ describe("live work map derivation", () => {
       events: [],
       observedAt: new Date().toISOString(),
     });
+
     expect(steps.find((step) => step.id === "define")).toMatchObject({
       planned: true,
       state: "running",
@@ -157,21 +187,25 @@ describe("live work map derivation", () => {
 
 describe("focused work map", () => {
   it("puts live rounds first and shows at most the limit until asked for every lane", () => {
-    const lane = (issue: number, live: boolean) =>
-      ({ issue: { issue }, runId: live ? `run-${issue}` : null }) as never;
-    const lanes = [
+    const lane = (issue: number, live: boolean) => ({
+      issue: { issue },
+      runId: live ? `run-${issue}` : null,
+    });
+
+    const sample = [
       lane(1, false),
       lane(2, true),
       lane(3, false),
       lane(4, true),
     ];
-    const focused = focusLanes(lanes, 3, false);
+
+    const focused = focusLanes(sample, 3, false);
     expect(
       focused.shown.map(
         (entry: { issue: { issue: number } }) => entry.issue.issue,
       ),
     ).toEqual([2, 4, 1]);
     expect(focused.total).toBe(4);
-    expect(focusLanes(lanes, 3, true).shown).toHaveLength(4);
+    expect(focusLanes(sample, 3, true).shown).toHaveLength(4);
   });
 });

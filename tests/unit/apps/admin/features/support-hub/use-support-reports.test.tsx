@@ -1,57 +1,33 @@
 // @vitest-environment jsdom
 
-import { cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
 
 import { useSupportReport } from "../../../../../../apps/admin/features/support-hub/hooks/use-support-reports";
 import type { SupportReportRequest } from "../../../../../../apps/admin/features/support-hub/types";
 
-const state = vi.hoisted(() => ({
-  teams: {
-    data: [{ id: "care", name: "Care" }],
-    isReady: true,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  },
-  query: {
-    data: { conversations: [], messages: [] },
-    isSuccess: true,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  },
-  labels: {
-    data: [],
-    isReady: true,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  },
-  hours: {
-    data: [],
-    isReady: true,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  },
-}));
-vi.mock(
-  "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js",
-  () => ({ useQuery: () => state.query }),
-);
-vi.mock(
-  "../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportTeams: () => state.teams }),
-);
-vi.mock(
-  "../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => state.labels }),
-);
-vi.mock(
-  "../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({ useSupportBusinessHours: () => state.hours }),
-);
+import { supportQueries } from "./support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+
+const care = {
+  id: "care",
+  name: "Care",
+  slug: "care",
+  description: null,
+  initials: "C",
+};
+
+function reportQueries() {
+  const queries = supportQueries();
+  queries.client.setQueryData(keys.labels, []);
+  queries.client.setQueryData(keys.businessHours, []);
+  queries.client.setQueryData(keys.reports("volume", null), {
+    conversations: [],
+    messages: [],
+  });
+
+  return queries;
+}
 
 const request: SupportReportRequest = {
   slice: "volume",
@@ -60,34 +36,48 @@ const request: SupportReportRequest = {
   groupBy: "day",
   businessHoursOnly: false,
 };
-beforeEach(() => {
-  Object.assign(state.teams, {
-    isReady: true,
-    isLoading: false,
-    isError: false,
-  });
-  for (const source of [state.query, state.labels, state.hours]) {
-    source.isLoading = false;
-    source.isError = false;
-    source.refetch.mockClear();
-  }
-});
+
 afterEach(cleanup);
 
-it("keeps an unselected team report unavailable instead of presenting All as the team", () => {
-  const { result } = renderHook(() => useSupportReport(request));
+test("keeps an unselected team report unavailable instead of presenting All as the team", () => {
+  const { client, wrapper, fetchSupport } = reportQueries();
+  client.setQueryData(keys.teams, [care]);
+  const { result } = renderHook(() => useSupportReport(request), { wrapper });
+  expect(fetchSupport).not.toHaveBeenCalled();
   expect(result.current.isReady).toBe(false);
   expect(result.current.isLoading).toBe(true);
 });
 
-it("gates a team scope on the teams lookup and retries that failed dependency", async () => {
-  state.teams.isError = true;
-  state.teams.isReady = false;
-  const { result } = renderHook(() =>
-    useSupportReport({ ...request, scope: { kind: "team", id: "care" } }),
+test("gates a team scope on the teams lookup and retries that failed dependency", async () => {
+  const { wrapper, fetchSupport } = reportQueries();
+  fetchSupport
+    .mockResolvedValueOnce(
+      Response.json({ error: "Unavailable" }, { status: 500 }),
+    )
+    .mockResolvedValueOnce(Response.json({ teams: [care] }));
+
+  const { result } = renderHook(
+    () => useSupportReport({ ...request, scope: { kind: "team", id: "care" } }),
+    { wrapper },
   );
+
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+    "/api/admin/support/teams",
+    expect.anything(),
+  );
+  fetchSupport.mockClear();
   expect(result.current.isError).toBe(true);
-  await result.current.refetch();
-  expect(state.teams.refetch).toHaveBeenCalledOnce();
-  expect(state.query.refetch).not.toHaveBeenCalled();
+  await act(async () => {
+    await result.current.refetch();
+  });
+  expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+    "/api/admin/support/teams",
+    expect.anything(),
+  );
+  expect(fetchSupport).not.toHaveBeenCalledWith(
+    "/api/admin/support/reports",
+    expect.anything(),
+  );
+  await waitFor(() => expect(result.current.isReady).toBe(true));
 });

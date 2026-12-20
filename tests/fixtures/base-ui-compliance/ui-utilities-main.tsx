@@ -19,6 +19,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "../../../packages/ui/components/shadcn/resizable";
+import { isText } from "../../../packages/ui/lib/guards";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 import { cn } from "../../../packages/ui/lib/utils";
 import "virtual:base-ui-styles";
@@ -27,36 +28,57 @@ const mapStyles = {
   light: "/ui-map-light.json",
   dark: "/ui-map-dark.json",
 };
+
 const initialMapView = { longitude: 0, latitude: 20, zoom: 2 };
 
 function MapObservation() {
   const { map, isLoaded } = useMap();
+
   const [view, setView] = useState({
     zoom: 0,
     style: "",
     features: 0,
     circleColor: "",
   });
+
   useEffect(() => {
-    if (!map || !isLoaded) return;
-    const update = () => {
-      if (!map.isStyleLoaded()) return;
-      setView({
-        zoom: map.getZoom(),
-        style: map.getStyle().name ?? "",
-        circleColor: String(
-          map.getPaintProperty("offline-points", "circle-color") ?? "",
-        ),
-        features: map.queryRenderedFeatures({ layers: ["offline-points"] })
-          .length,
-      });
-    };
-    map.on("idle", update);
-    update();
-    return () => {
-      map.off("idle", update);
-    };
+    let unsubscribe: (() => void) | undefined;
+
+    if (map && isLoaded) {
+      const update = () => {
+        if (!map.isStyleLoaded()) {
+          return;
+        }
+
+        const color =
+          map.getPaintProperty("offline-points", "circle-color") ?? "";
+
+        if (!isText(color)) {
+          throw new TypeError(
+            "Expected a literal circle color for offline-points",
+          );
+        }
+
+        setView({
+          zoom: map.getZoom(),
+          style: map.getStyle().name ?? "",
+          circleColor: color,
+          features: map.queryRenderedFeatures({ layers: ["offline-points"] })
+            .length,
+        });
+      };
+
+      map.on("idle", update);
+      update();
+
+      unsubscribe = () => {
+        map.off("idle", update);
+      };
+    }
+
+    return unsubscribe;
   }, [map, isLoaded]);
+
   return (
     <output aria-label="Map observation" className="sr-only">
       {JSON.stringify(view)}
@@ -66,6 +88,7 @@ function MapObservation() {
 
 function UrlState() {
   const state = useDataTableUrlState({ history: "push" });
+
   return (
     <section aria-label="Partner URL state" className="space-y-3">
       <h2>Partner filters</h2>
@@ -103,6 +126,7 @@ function UrlState() {
 
 function App() {
   const [showMotion, setShowMotion] = useState(false);
+
   return (
     <main className="space-y-6 p-4">
       <h1>Shared UI upgrade contracts</h1>
@@ -166,7 +190,13 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   <ThemeProvider
     attribute="class"
     defaultTheme="system"

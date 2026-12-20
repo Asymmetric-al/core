@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const reactDoctorRunner = "bunx";
+
 // Do not add `--bun` here: react-doctor spawns its rule engine over Node IPC
 // and calls `child.channel.unref()`, which Bun's ChildProcess lacks. Forcing
 // the Bun runtime makes every target fail before any rule executes.
@@ -20,29 +20,6 @@ export const REACT_DOCTOR_TARGETS = Object.freeze([
   "packages/missionary",
   "packages/ui",
 ]);
-
-export function createReactDoctorCommand(target, extraArgs = []) {
-  if (
-    extraArgs.some((arg) =>
-      /^(?:--score|--supply-chain|--share)(?:=|$)/.test(arg),
-    )
-  ) {
-    throw new Error(
-      "Core's React Doctor audit is offline; remote modes are unavailable.",
-    );
-  }
-  const normalizedArgs = normalizeReactDoctorArgs(extraArgs);
-  return {
-    command: reactDoctorRunner,
-    args: [
-      ...baseArgs,
-      target,
-      "--verbose",
-      ...normalizedArgs,
-      ...offlineArgs.filter((arg) => !normalizedArgs.includes(arg)),
-    ],
-  };
-}
 
 function normalizeReactDoctorArgs(args) {
   const normalizedArgs = [];
@@ -62,10 +39,12 @@ function normalizeReactDoctorArgs(args) {
 
     if (arg === "--fail-on") {
       normalizedArgs.push("--blocking");
+
       if (index + 1 < args.length) {
         index += 1;
         normalizedArgs.push(args[index]);
       }
+
       continue;
     }
 
@@ -78,6 +57,31 @@ function normalizeReactDoctorArgs(args) {
   }
 
   return normalizedArgs;
+}
+
+export function createReactDoctorCommand(target, extraArgs = []) {
+  if (
+    extraArgs.some((arg) =>
+      /^(?:--score|--supply-chain|--share)(?:=|$)/.test(arg),
+    )
+  ) {
+    throw new Error(
+      "Core's React Doctor audit is offline; remote modes are unavailable.",
+    );
+  }
+
+  const normalizedArgs = normalizeReactDoctorArgs(extraArgs);
+
+  return {
+    command: reactDoctorRunner,
+    args: [
+      ...baseArgs,
+      target,
+      "--verbose",
+      ...normalizedArgs,
+      ...offlineArgs.filter((arg) => !normalizedArgs.includes(arg)),
+    ],
+  };
 }
 
 export function createSpawnCommand(
@@ -111,9 +115,11 @@ export function runReactDoctorTargets({
       "Source-rewriting audit flags require the disposable snapshot runner: scripts/react-doctor-audit.mjs.",
     );
   }
+
   for (const target of targets) {
     const command = createReactDoctorCommand(target, extraArgs);
     const spawnCommand = createSpawnCommand(command);
+
     const result = spawn(spawnCommand.command, spawnCommand.args, {
       cwd,
       stdio: "inherit",
@@ -131,9 +137,7 @@ export function runReactDoctorTargets({
   return 0;
 }
 
-const scriptPath = fileURLToPath(import.meta.url);
-const isDirectExecution =
-  process.argv[1] && path.resolve(process.argv[1]) === scriptPath;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   process.exit(runReactDoctorTargets());

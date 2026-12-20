@@ -20,10 +20,10 @@ import {
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 
-import {
-  createWebStudioCallerResolver,
-  type WebStudioCaller,
-  type WebStudioCallerInput,
+import { createWebStudioCallerResolver } from "./auth/supabase-strategy";
+import type {
+  WebStudioCaller,
+  WebStudioCallerInput,
 } from "./auth/supabase-strategy";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 
@@ -39,24 +39,30 @@ export function claimedCallsOnly<Args>(
   resolveCaller: ResolveCaller = createWebStudioCallerResolver(),
 ): RouteHandler<Args> {
   return async (request, args) => {
-    if (!isServeUnderPathsEnabled()) return handler(request, args);
+    if (!isServeUnderPathsEnabled()) {
+      return await handler(request, args);
+    }
+
     const caller = await resolveCaller({
       headers: request.headers,
       request: { method: request.method, url: request.url },
     });
+
     if (
       caller.kind === "allow" &&
       (caller.generation.kind === "valid" ||
         readNameTenantState(request.headers).kind === "off")
     ) {
-      return handler(request, args);
+      return await handler(request, args);
     }
+
     if (caller.kind === "unavailable") {
       return Response.json(
         { errors: [{ message: MEMBERSHIP_READ_FAILED_MESSAGE }] },
         { status: 503, headers: { "cache-control": "no-store" } },
       );
     }
+
     return webStudioRefusalResponse(
       caller.kind === "refuse" && caller.refusal
         ? caller.refusal
@@ -69,13 +75,18 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export const CROSS_ORIGIN_WRITE_MESSAGE = STUDIO_ORIGIN_REFUSAL;
+
 export const OVERRIDE_LOCK_WRITE_MESSAGE =
   "Web Studio does not accept overrideLock on REST writes.";
 
 function originOf(value: string | null): string | null {
-  if (!value || value === "null") return null;
+  if (!value || value === "null") {
+    return null;
+  }
+
   try {
     const { origin } = new URL(value);
+
     // An opaque origin (a `data:` or sandboxed document) serializes as the
     // string "null": no origin at all (council on the joined release, JC7).
     return origin === "null" ? null : origin;
@@ -86,13 +97,20 @@ function originOf(value: string | null): string | null {
 
 /** A local server answers to both loopback names: same protocol and port counts as one origin. */
 function isSameOrigin(
-  requestOrigin: string,
+  expectedOrigin: string,
   candidate: string | null,
 ): boolean {
-  if (!candidate) return false;
-  if (candidate === requestOrigin) return true;
-  const a = new URL(requestOrigin);
+  if (!candidate) {
+    return false;
+  }
+
+  if (candidate === expectedOrigin) {
+    return true;
+  }
+
+  const a = new URL(expectedOrigin);
   const b = new URL(candidate);
+
   return (
     a.protocol === b.protocol &&
     a.port === b.port &&
@@ -103,36 +121,55 @@ function isSameOrigin(
 
 export function isSameOriginWrite(request: Request): boolean {
   const expectedOrigin = requestOrigin(request);
-  if (!expectedOrigin) return false;
+
+  if (!expectedOrigin) {
+    return false;
+  }
+
   const origin = request.headers.get("origin");
-  if (origin !== null) return isSameOrigin(expectedOrigin, originOf(origin));
+
+  if (origin !== null) {
+    return isSameOrigin(expectedOrigin, originOf(origin));
+  }
+
   const site = request.headers.get("sec-fetch-site");
-  if (site !== null) return site === "same-origin";
+
+  if (site !== null) {
+    return site === "same-origin";
+  }
+
   return isSameOrigin(expectedOrigin, originOf(request.headers.get("referer")));
 }
 
 function hasDisallowedOverrideLockQuery(request: Request): boolean {
   let searchParams: URLSearchParams;
+
   try {
     searchParams = new URL(request.url).searchParams;
   } catch {
     return true;
   }
+
   let allowedMatches = 0;
+
   for (const [key, value] of searchParams.entries()) {
     if (value.includes("overrideLock")) {
       return true;
     }
+
     if (key.includes("overrideLock")) {
       if (key !== "overrideLock" || value !== "false") {
         return true;
       }
+
       allowedMatches += 1;
+
       if (allowedMatches > 1) {
         return true;
       }
     }
   }
+
   return false;
 }
 
@@ -148,6 +185,7 @@ export function sameOriginWrites<Args>(
           { status: 403, headers: { "cache-control": "no-store" } },
         );
       }
+
       if (hasDisallowedOverrideLockQuery(request)) {
         return Response.json(
           { errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }] },
@@ -155,6 +193,7 @@ export function sameOriginWrites<Args>(
         );
       }
     }
-    return handler(request, args);
+
+    return await handler(request, args);
   };
 }

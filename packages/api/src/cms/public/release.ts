@@ -4,6 +4,7 @@ import {
 } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { cacheLife, cacheTag } from "next/cache";
+import { z } from "zod";
 
 import { publicSiteGenerationTag } from "./cache-tags";
 
@@ -23,33 +24,39 @@ export interface PublicReleasePage {
 }
 
 const UNAVAILABLE = "public_release_unavailable";
+
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function optionalText(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
+const nonBlankStringSchema = z.string().refine((value) => value.trim() !== "");
 
-function releasePage(body: unknown): PublicReleasePage {
-  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+const optionalNonBlankStringSchema = nonBlankStringSchema
+  .nullable()
+  .catch(null);
+
+const releasePageBodySchema = z.object({
+  family: z.enum(["standard", "missionary", "project"]).catch("standard"),
+  title: nonBlankStringSchema,
+  summary: optionalNonBlankStringSchema,
+  seoDescription: optionalNonBlankStringSchema,
+  blocks: z.array(z.unknown()),
+  content: z.unknown().optional(),
+});
+
+function releasePage(row: ReleaseRead["Returns"][number]): PublicReleasePage {
+  const parsed = releasePageBodySchema.safeParse(row.body);
+
+  if (!parsed.success) {
     throw new Error(UNAVAILABLE);
   }
-  const page = body as Record<string, unknown>;
-  const title = optionalText(page.title);
-  if (title === null || !Array.isArray(page.blocks)) {
-    throw new Error(UNAVAILABLE);
-  }
-  const summary = optionalText(page.summary);
+
   return {
-    family:
-      page.family === "missionary" || page.family === "project"
-        ? page.family
-        : "standard",
-    title,
-    summary,
-    description: optionalText(page.seoDescription) ?? summary,
-    blocks: page.blocks,
-    content: page.content ?? null,
+    family: parsed.data.family,
+    title: parsed.data.title,
+    summary: parsed.data.summary,
+    description: parsed.data.seoDescription ?? parsed.data.summary,
+    blocks: parsed.data.blocks,
+    content: parsed.data.content ?? null,
   };
 }
 
@@ -60,11 +67,17 @@ async function askForRelease(
   const answer = await withinPublicReadDeadline((signal) =>
     client.rpc("read_public_release", args).abortSignal(signal),
   );
-  if (!answer) throw new Error(UNAVAILABLE);
+
+  if (!answer) {
+    throw new Error(UNAVAILABLE);
+  }
+
   const { data, error } = answer;
+
   if (error || !Array.isArray(data) || data.length > 1) {
     throw new Error(UNAVAILABLE);
   }
+
   return data;
 }
 
@@ -76,20 +89,29 @@ export async function readPublicRelease(
   generation: number,
 ): Promise<PublicReleasePage | null> {
   "use cache";
+
   if (
     !CANONICAL_ID.test(siteId) ||
     !Number.isSafeInteger(generation) ||
     generation <= 0
   ) {
     cacheLife({ stale: 0, revalidate: 0, expire: 0 });
+
     return null;
   }
+
   const client = createAnonymousClient();
-  if (!client) throw new Error(UNAVAILABLE);
+
+  if (!client) {
+    throw new Error(UNAVAILABLE);
+  }
+
   const admitted = await admitPublicRequest(tenantHost, path, client);
+
   if (admitted.kind === "unavailable") {
     throw new Error(UNAVAILABLE);
   }
+
   if (
     admitted.kind === "refused" ||
     admitted.releaseId !== releaseId ||
@@ -97,20 +119,27 @@ export async function readPublicRelease(
     admitted.generation !== generation
   ) {
     cacheLife({ stale: 0, revalidate: 0, expire: 0 });
+
     return null;
   }
+
   const rows = await askForRelease(client, {
     p_host: tenantHost,
     p_path: path,
     p_release_id: releaseId,
   });
+
   const row = rows[0];
+
   if (row === undefined) {
     cacheLife({ stale: 0, revalidate: 0, expire: 0 });
+
     return null;
   }
-  const page = releasePage(row.body);
+
+  const page = releasePage(row);
   cacheTag(publicSiteGenerationTag(siteId, generation));
   cacheLife("max");
+
   return page;
 }

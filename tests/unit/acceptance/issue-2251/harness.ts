@@ -3,45 +3,65 @@
  * in 6392694469). Owned by Acceptance.
  */
 import { existsSync, readFileSync } from "node:fs";
-
+import { isString } from "../../helpers/workflow-values";
+import { z } from "zod";
 /**
  * Spec §5 In 1: the one migration this issue adds, by exact name. The version
  * is a reservation (§10); if Samson renumbers it, change only this line.
  */
+
 export const MIGRATION =
   "supabase/migrations/20261025070000_force_rls_tenant_tables.sql";
+
 /** #2250's migration; this slice must sort after it (§5 In 1, §12). */
 export const TENANT_GUARD_MIGRATION =
   "supabase/migrations/20261024150000_tenant_guard.sql";
+
 export const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 export const DOC = "docs/security/tenant-guard.md";
 export const RULING = "Samson Q5 + clash 2, Oct 24, 2026";
+
 /**
  * reviewed_by format (Samson, repin): a non-empty reviewer name, then ", " and
  * a real ISO date YYYY-MM-DD, e.g. "Samson (factory lead), 2026-10-24". Not
  * pinned to one reviewer or day, so later reviewed entries comply.
  */
 export function reviewedByProblem(value: unknown): string | null {
-  if (typeof value !== "string") return "not a string";
+  if (!isString(value)) {
+    return "not a string";
+  }
+
   const m = /^(\S(?:.*\S)?), (\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return `"${value}" is not "<reviewer>, YYYY-MM-DD"`;
-  if (!/\p{L}/u.test(m[1]!)) return `"${value}" has no reviewer name`;
+
+  if (!m) {
+    return `"${value}" is not "<reviewer>, YYYY-MM-DD"`;
+  }
+
+  if (m[1] === undefined || !/\p{L}/u.test(m[1])) {
+    return `"${value}" has no reviewer name`;
+  }
+
   const [y, mo, d] = [Number(m[2]), Number(m[3]), Number(m[4])];
   const t = new Date(Date.UTC(y, mo - 1, d));
+
   if (
     t.getUTCFullYear() !== y ||
     t.getUTCMonth() !== mo - 1 ||
     t.getUTCDate() !== d
-  )
+  ) {
     return `"${value}" has no real date`;
+  }
+
   return null;
 }
+
 /** §3: tables with RLS off before this slice (Down DISABLEs exactly these). */
 export const RLS_OFF = [
   "donation_saga_outbox",
   "email_template_versions",
   "email_templates",
 ];
+
 /** App DEFINER schemas checked by the precondition and criterion 4 (§2). */
 export const DEFINER_SCHEMAS = [
   "public",
@@ -51,18 +71,18 @@ export const DEFINER_SCHEMAS = [
 ];
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 /**
  * The migration as a statement batch that can run inside a caller's
  * transaction: top-level BEGIN;/COMMIT; lines (if any) are dropped.
  */
 export function migrationBatch() {
-  return read(MIGRATION).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+  return read(MIGRATION).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 }
 
 export type Entry = {
@@ -72,14 +92,29 @@ export type Entry = {
   code_paths: string[];
   reviewed_by: string;
 };
+
+const exceptionList = z.looseObject({
+  entries: z.array(
+    z.looseObject({
+      table: z.string(),
+      outcome: z.string(),
+      reason: z.string(),
+      code_paths: z.array(z.string()),
+      reviewed_by: z.string(),
+    }),
+  ),
+});
+
 export function exceptions(): Entry[] {
   const raw = read(EXCEPTIONS);
-  return raw ? (JSON.parse(raw) as { entries: Entry[] }).entries : [];
+
+  return raw ? exceptionList.parse(JSON.parse(raw)).entries : [];
 }
 
 /** A code_paths item to a repo file: strips ":line" and " (+...)" notes, maps `api/`. */
 export function codePathFile(p: string) {
-  const f = p.split(/[\s:(]/)[0]!;
+  const f = p.replace(/[\s:(][\s\S]*/, "");
+
   return f.startsWith("api/") ? `packages/api/src/${f.slice(4)}` : f;
 }
 
@@ -91,35 +126,24 @@ const words = (s: string) => s.split(/\s+/).filter(Boolean);
  * (56 + workflow_work_claims, F† after #2250, + donor_feed_preferences after
  * #2260, which gives it own-row policies: S 68 -> 67, F 57 -> 58).
  */
-const S_PATHS: Record<string, string> = {
-  contribution_approval_notification_preferences:
-    "admin/contribution-operations/approval-notifications.ts",
-  contribution_approval_notification_settings:
-    "admin/contribution-operations/approval-notifications.ts",
-  contribution_approval_notifications:
-    "admin/contribution-operations/approval-notifications.ts",
-  contribution_notification_events:
-    "admin/contribution-operations/notifications/store.ts",
-  contribution_notification_settings:
-    "admin/contribution-operations/notifications/store.ts",
-  contribution_operation_audit_events:
-    "admin/contribution-operations/operations.ts admin/contribution-operations/store.ts",
-  contribution_operation_batch_items:
-    "admin/contribution-batches/process-batch.ts admin/contribution-batches/route.ts",
-  contribution_operation_batches:
-    "admin/contribution-batches/process-batch.ts admin/contribution-batches/route.ts",
-  contribution_receipt_delivery_policies:
-    "admin/contribution-operations/operations.ts",
+const S_PATHS = {
   email_suppressions: "email/consent.ts",
   gift_receipt_records: "giving/receipt-record.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
   mission_control_task_events: "admin/mission-control-tasks/store.ts",
-};
+} satisfies Record<string, string>;
+
 export const S = Object.fromEntries(
   Object.entries(S_PATHS).map(([t, f]) => [t, words(f)]),
 );
+
 // AL-2674 (D09) drops backup_notification_queue_orphans_20260214 with its exception entry.
 export const D = words(`
+  contribution_approval_notification_preferences
+  contribution_approval_notification_settings
+  contribution_approval_notifications
+  contribution_notification_events
+  contribution_notification_settings
   contribution_operation_prompt_settings
   contribution_operation_user_preferences crm_table_preference_audit_events
   currency_rate_snapshots donor_merge_audit
@@ -129,6 +153,7 @@ export const D = words(`
   mission_control_automation_test_runs mission_control_task_comments
   mission_control_task_reminders pledge_charge_attempts
 `);
+
 export const F = words(`
   contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_receipt_snapshots contribution_refund_attempts
   crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates
@@ -165,4 +190,6 @@ export const F = words(`
   email_template_system_bindings email_template_versions email_templates
   locations mission_control_automation_activity_logs
   mission_control_automation_rules workflow_notification_policies
+  contribution_operation_audit_events contribution_operation_batch_items
+  contribution_operation_batches contribution_receipt_delivery_policies
 `);

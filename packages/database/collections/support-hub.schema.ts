@@ -40,6 +40,7 @@ export const SUPPORT_LABEL_TONES = [
 
 export const SUPPORT_MESSAGE_TYPES = ["email", "note", "system"] as const;
 export const SUPPORT_MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
+
 export const SUPPORT_MESSAGE_DELIVERY_STATES = [
   "draft",
   "queued",
@@ -98,24 +99,38 @@ export const SUPPORT_AUTOMATION_ACTION_KINDS = [
 
 export type SupportConversationStatus =
   (typeof SUPPORT_CONVERSATION_STATUSES)[number];
+
 export type SupportPriority = (typeof SUPPORT_PRIORITIES)[number];
+
 export type SupportChannel = (typeof SUPPORT_CHANNELS)[number];
+
 export type SupportInboxView = (typeof SUPPORT_INBOX_VIEWS)[number];
+
 export type SupportInboxLayout = (typeof SUPPORT_INBOX_LAYOUTS)[number];
+
 export type SupportInboxSection = (typeof SUPPORT_INBOX_SECTIONS)[number];
+
 export type SupportLastMessageDirection =
   (typeof SUPPORT_LAST_MESSAGE_DIRECTIONS)[number];
+
 export type SupportLabelTone = (typeof SUPPORT_LABEL_TONES)[number];
+
 export type SupportMessageType = (typeof SUPPORT_MESSAGE_TYPES)[number];
+
 export type SupportMessageDirection =
   (typeof SUPPORT_MESSAGE_DIRECTIONS)[number];
+
 export type SupportMessageDeliveryState =
   (typeof SUPPORT_MESSAGE_DELIVERY_STATES)[number];
+
 export type SupportReportSlice = (typeof SUPPORT_REPORT_SLICES)[number];
+
 export type SupportAutomationTrigger =
   (typeof SUPPORT_AUTOMATION_TRIGGERS)[number];
+
 export type SupportAutomationConditionKind =
   (typeof SUPPORT_AUTOMATION_CONDITION_KINDS)[number];
+
 export type SupportAutomationActionKind =
   (typeof SUPPORT_AUTOMATION_ACTION_KINDS)[number];
 
@@ -130,28 +145,39 @@ const sqlCheckEmail = z
   .string()
   .min(1)
   .refine((value) => value.indexOf("@") > 0, {
-    message: "must contain an @ after the first character",
+    error: "must contain an @ after the first character",
   });
 
 export function normalizeSupportClockTime(value: string): string | null {
   const trimmed = value.trim();
   const match = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(trimmed);
-  if (!match) return null;
+
+  if (!match) {
+    return null;
+  }
+
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
-  if (hours > 23) return null;
+
+  if (hours > 23) {
+    return null;
+  }
+
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
 export const supportClockTimeSchema = z.string().transform((value, ctx) => {
   const normalized = normalizeSupportClockTime(value);
+
   if (normalized === null) {
     ctx.addIssue({
       code: "custom",
       message: "must be a 24-hour HH:mm clock value",
     });
+
     return z.NEVER;
   }
+
   return normalized;
 });
 
@@ -256,6 +282,7 @@ export const supportConversationSchema = z.object({
   inboxId: z.string().min(1),
   subject: z.string().transform((value) => {
     const trimmed = value.trim();
+
     return trimmed.length > 0 ? trimmed : "(no subject)";
   }),
   status: z.enum(SUPPORT_CONVERSATION_STATUSES),
@@ -500,42 +527,65 @@ export const supportNotificationPreferencesSchema = z.object({
 });
 
 export type SupportLabel = z.output<typeof supportLabelSchema>;
+
 export type SupportAssignee = z.output<typeof supportAssigneeSchema>;
+
 export type SupportTeam = z.output<typeof supportTeamSchema>;
+
 export type SupportContactRef = z.output<typeof supportContactRefSchema>;
+
 export type SupportParticipant = z.output<typeof supportParticipantSchema>;
+
 export type SupportEmailHeaders = z.output<typeof supportEmailHeadersSchema>;
+
 export type SupportMessageAttachment = z.output<
   typeof supportMessageAttachmentSchema
 >;
+
 export type SupportRichTextPayload = z.output<
   typeof supportRichTextPayloadSchema
 >;
+
 export type SupportMessage = z.output<typeof supportMessageSchema>;
+
 export type SupportConversation = z.output<typeof supportConversationSchema>;
+
 export type SupportInbox = z.output<typeof supportInboxSchema>;
+
 export type SupportInboxSettings = z.output<typeof supportInboxSettingsSchema>;
+
 export type SupportMacroAction = z.output<typeof supportMacroActionSchema>;
+
 export type SupportMacro = z.output<typeof supportMacroSchema>;
+
 export type SupportCannedResponse = z.output<
   typeof supportCannedResponseSchema
 >;
+
 export type SupportSavedViewFilter = z.output<
   typeof supportSavedViewFilterSchema
 >;
+
 export type SupportSavedView = z.output<typeof supportSavedViewSchema>;
+
 export type SupportBusinessHours = z.output<typeof supportBusinessHoursSchema>;
+
 export type SupportSlaPolicy = z.output<typeof supportSlaPolicySchema>;
+
 export type SupportSignature = z.output<typeof supportSignatureSchema>;
+
 export type SupportAutomationCondition = z.output<
   typeof supportAutomationConditionSchema
 >;
+
 export type SupportAutomationAction = z.output<
   typeof supportAutomationActionSchema
 >;
+
 export type SupportAutomationRule = z.output<
   typeof supportAutomationRuleSchema
 >;
+
 export type SupportNotificationPreferences = z.output<
   typeof supportNotificationPreferencesSchema
 >;

@@ -1,3 +1,9 @@
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { AuthSessionMissingError, createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import { createE2EAuthCookieValue } from "@asym/auth/e2e-auth";
 import {
   signWebStudioSelection,
@@ -5,17 +11,8 @@ import {
 } from "@asym/auth/web-studio";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSupabaseAuthStrategy as createStrategy } from "../../../apps/admin/src/cms/auth/supabase-strategy";
+import { createSupabaseAuthStrategy } from "../../../apps/admin/src/cms/auth/supabase-strategy";
 import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
-
-type Strategy = {
-  authenticate: (args: {
-    headers: Headers;
-    payload: unknown;
-    req?: { method?: string; context: Record<string, unknown> };
-    isGraphQL?: boolean;
-  }) => Promise<{ user: Record<string, unknown> | null }>;
-};
 
 const SECRET = "unit-test-strategy-generation-secret";
 const USER = "00000000-0000-4000-8000-0000000000c1";
@@ -23,6 +20,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const NAME = "x-asym-name-tenant";
 const NAME_GEN = "x-asym-name-generation";
 const CLAIM = "x-asym-scope-generation";
+
 const ROW = {
   id: "00000000-0000-4000-8000-000000000a01",
   user_id: USER,
@@ -33,52 +31,82 @@ const ROW = {
   updated_at: "2026-11-26T09:00:00.000000+00:00",
 };
 
-function createSupabaseAuthStrategy(
-  dependencies: Record<string, unknown>,
-): Strategy {
-  const strategy = createStrategy(
-    dependencies as Parameters<typeof createStrategy>[0],
-  );
-  return {
-    authenticate: (args) =>
-      strategy.authenticate(
-        args as Parameters<typeof strategy.authenticate>[0],
-      ) as Promise<{ user: Record<string, unknown> | null }>,
-  };
-}
-
 function fakes(signedIn = true) {
-  const client = {
-    auth: {
-      getUser: vi.fn(async () => ({
-        data: { user: signedIn ? { id: USER, email: "s@example.org" } : null },
-      })),
+  const client = createClient<Database>(
+    "https://example.supabase.co",
+    "anon-key",
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+
+          if (url.pathname !== "/rest/v1/rpc/current_user_assignments") {
+            throw new Error(url.pathname);
+          }
+
+          return Response.json([ROW]);
+        },
+      },
     },
-    rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
-      return { data: [ROW], error: null };
-    }),
-    from: vi.fn(),
-  };
-  const payload = {
-    find: vi.fn(async () => ({ docs: [] })),
-    create: vi.fn(async (options: { data: object }) => ({
-      id: 5,
-      ...options.data,
-    })),
-    update: vi.fn(async (options: { id: unknown; data: object }) => ({
-      id: options.id,
-      ...options.data,
-    })),
-  };
+  );
+
+  vi.spyOn(client.auth, "getUser").mockResolvedValue(
+    signedIn
+      ? {
+          data: {
+            user: {
+              id: USER,
+              email: "s@example.org",
+              aud: "authenticated",
+              created_at: "2026-11-18T00:00:00Z",
+              app_metadata: {},
+              user_metadata: {},
+            },
+          },
+          error: null,
+        }
+      : { data: { user: null }, error: new AuthSessionMissingError() },
+  );
+  const payload = new BasePayload();
+  vi.spyOn(payload, "find").mockResolvedValue({
+    docs: [],
+    hasNextPage: false,
+    hasPrevPage: false,
+    limit: 0,
+    pagingCounter: 1,
+    totalDocs: 0,
+    totalPages: 1,
+  });
+  vi.spyOn(payload, "create").mockImplementation(async ({ data }) => ({
+    id: 5,
+    ...data,
+  }));
+
+  const update = vi
+    .spyOn(payload, "update")
+    .mockImplementation(async ({ id, data }) => ({
+      id,
+      ...data,
+    }));
+
   const strategy = createSupabaseAuthStrategy({
     createSupabaseClient: vi.fn(() => client),
   });
-  return { strategy, payload };
+
+  return { strategy, payload, update };
 }
 
-function req(method: string) {
-  return { method, context: {} as Record<string, unknown> };
+async function req(payload: BasePayload, method: string) {
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  return await createPayloadRequest({ payload, req: { method } });
 }
 
 let cookie: string;
@@ -95,17 +123,15 @@ async function headersWith(extra: Record<string, string>) {
 const DOCUMENT = { "x-asym-tenant": TA, "x-asym-assignment": ROW.id };
 
 function expectRefused(
-  outcome: { user: unknown },
-  request: ReturnType<typeof req>,
-  payload: ReturnType<typeof fakes>["payload"],
+  request: Awaited<ReturnType<typeof req>>,
+  fixture: ReturnType<typeof fakes>,
   refusal: string,
   label: string,
 ) {
-  expect(outcome.user, label).toBeNull();
   expect(readWebStudioRefusal(request), label).toBe(refusal);
-  expect(payload.find, label).not.toHaveBeenCalled();
-  expect(payload.create, label).not.toHaveBeenCalled();
-  expect(payload.update, label).not.toHaveBeenCalled();
+  expect(fixture.payload.find, label).not.toHaveBeenCalled();
+  expect(fixture.payload.create, label).not.toHaveBeenCalled();
+  expect(fixture.update, label).not.toHaveBeenCalled();
 }
 
 beforeEach(async () => {
@@ -123,9 +149,9 @@ afterEach(() => {
 });
 
 describe("on: every REST call carries the name's generation byte for byte", () => {
-  const CLAIMS: Array<[string, Record<string, string>]> = [
+  const CLAIMS: [string, Record<string, string>][] = [
     ["6", { [CLAIM]: "6" }],
-    ["7 and a no-break space", { [CLAIM]: "7\u00a0" }],
+    ["7 and a no-break space", { [CLAIM]: "7\u00A0" }],
     ["07", { [CLAIM]: "07" }],
     ["7.0", { [CLAIM]: "7.0" }],
     ["no generation", {}],
@@ -136,28 +162,29 @@ describe("on: every REST call carries the name's generation byte for byte", () =
     async (_label, claim) => {
       for (const method of ["GET", "POST", "PATCH"]) {
         for (const document of [DOCUMENT, {}]) {
-          const { strategy, payload } = fakes();
-          const request = req(method);
+          const fixture = fakes();
+          const { strategy, payload } = fixture;
+          const request = await req(payload, method);
+
           const outcome = await strategy.authenticate({
             headers: await headersWith({ ...document, ...claim }),
             payload,
             req: request,
           });
-          expectRefused(
-            outcome,
-            request,
-            payload,
-            "scope_mismatch",
-            `${method} ${JSON.stringify(document)}`,
-          );
+
+          const label = `${method} ${JSON.stringify(document)}`;
+          expect(outcome.user, label).toBeNull();
+          expectRefused(request, fixture, "scope_mismatch", label);
         }
       }
     },
   );
 
   it("refuses the stock API view's new-tab navigation to /web-studio/api/<collection>/<id>, which carries no claim (base: served)", async () => {
-    const { strategy, payload } = fakes();
-    const request = req("GET");
+    const fixture = fakes();
+    const { strategy, payload } = fixture;
+    const request = await req(payload, "GET");
+
     const outcome = await strategy.authenticate({
       headers: await headersWith({
         "sec-fetch-mode": "navigate",
@@ -168,29 +195,38 @@ describe("on: every REST call carries the name's generation byte for byte", () =
       payload,
       req: request,
     });
-    expectRefused(outcome, request, payload, "scope_mismatch", "navigation");
+
+    expect(outcome.user, "navigation").toBeNull();
+    expectRefused(request, fixture, "scope_mismatch", "navigation");
   });
 
   it("refuses a GraphQL call with 6 too", async () => {
-    const { strategy, payload } = fakes();
-    const request = req("POST");
+    const fixture = fakes();
+    const { strategy, payload } = fixture;
+    const request = await req(payload, "POST");
+
     const outcome = await strategy.authenticate({
       headers: await headersWith({ ...DOCUMENT, [CLAIM]: "6" }),
       payload,
       req: request,
       isGraphQL: true,
     });
-    expectRefused(outcome, request, payload, "scope_mismatch", "graphql");
+
+    expect(outcome.user, "graphql").toBeNull();
+    expectRefused(request, fixture, "scope_mismatch", "graphql");
   });
 
   it("serves a read and a write with 7 and the cookie's tenant and row (guard)", async () => {
     for (const method of ["GET", "POST"]) {
-      const { strategy, payload } = fakes();
+      const fixture = fakes();
+      const { strategy, payload } = fixture;
+
       const { user } = await strategy.authenticate({
         headers: await headersWith({ ...DOCUMENT, [CLAIM]: "7" }),
         payload,
-        req: req(method),
+        req: await req(payload, method),
       });
+
       expect(user, method).toMatchObject({
         tenantId: TA,
         assignmentId: ROW.id,
@@ -199,11 +235,14 @@ describe("on: every REST call carries the name's generation byte for byte", () =
   });
 
   it("needs no claim on a Payload page render, which has no request (guard)", async () => {
-    const { strategy, payload } = fakes();
+    const fixture = fakes();
+    const { strategy, payload } = fixture;
+
     const { user } = await strategy.authenticate({
       headers: await headersWith({}),
       payload,
     });
+
     expect(user).toMatchObject({ tenantId: TA });
   });
 
@@ -214,17 +253,25 @@ describe("on: every REST call carries the name's generation byte for byte", () =
   ])(
     "answers no_selection when the name's trusted generation is %s (base: served)",
     async (_label, trusted) => {
-      const { strategy, payload } = fakes();
-      const request = req("GET");
+      const fixture = fakes();
+      const { strategy, payload } = fixture;
+      const request = await req(payload, "GET");
       const headers = await headersWith({ ...DOCUMENT, [CLAIM]: "7" });
-      if (trusted === null) headers.delete(NAME_GEN);
-      else headers.set(NAME_GEN, trusted);
+
+      if (trusted === null) {
+        headers.delete(NAME_GEN);
+      } else {
+        headers.set(NAME_GEN, trusted);
+      }
+
       const outcome = await strategy.authenticate({
         headers,
         payload,
         req: request,
       });
-      expectRefused(outcome, request, payload, "no_selection", "trusted");
+
+      expect(outcome.user, "trusted").toBeNull();
+      expectRefused(request, fixture, "no_selection", "trusted");
     },
   );
 });
@@ -234,6 +281,7 @@ describe("on: the E2E bypass compares the generation alike", () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
     vi.stubEnv("E2E_AUTH_SECRET", "cms-strategy-generation-secret");
     vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
+
     return `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
       userId: USER,
       role: "staff",
@@ -261,22 +309,29 @@ describe("on: the E2E bypass compares the generation alike", () => {
   }
 
   it("refuses 6, and a read without a generation, with scope_mismatch (base: served)", async () => {
-    const claims: Array<Record<string, string>> = [{ [CLAIM]: "6" }, {}];
+    const claims: Record<string, string>[] = [{ [CLAIM]: "6" }, {}];
+
     for (const claim of claims) {
-      const { strategy, payload } = fakes(false);
-      const request = req("GET");
+      const fixture = fakes(false);
+      const { strategy, payload } = fixture;
+      const request = await req(payload, "GET");
+
       const outcome = await strategy.authenticate({
         headers: await bypassHeaders({ ...DOCUMENT, ...claim }),
         payload,
         req: request,
       });
-      expectRefused(outcome, request, payload, "scope_mismatch", "bypass");
+
+      expect(outcome.user, "bypass").toBeNull();
+      expectRefused(request, fixture, "scope_mismatch", "bypass");
     }
   });
 
   it("answers no_selection when the trusted generation is invalid (base: served)", async () => {
-    const { strategy, payload } = fakes(false);
-    const request = req("GET");
+    const fixture = fakes(false);
+    const { strategy, payload } = fixture;
+    const request = await req(payload, "GET");
+
     const outcome = await strategy.authenticate({
       headers: await bypassHeaders({
         ...DOCUMENT,
@@ -286,16 +341,21 @@ describe("on: the E2E bypass compares the generation alike", () => {
       payload,
       req: request,
     });
-    expectRefused(outcome, request, payload, "no_selection", "bypass trusted");
+
+    expect(outcome.user, "bypass trusted").toBeNull();
+    expectRefused(request, fixture, "no_selection", "bypass trusted");
   });
 
   it("serves 7 with the cookie's tenant and row (guard)", async () => {
-    const { strategy, payload } = fakes(false);
+    const fixture = fakes(false);
+    const { strategy, payload } = fixture;
+
     const { user } = await strategy.authenticate({
       headers: await bypassHeaders({ ...DOCUMENT, [CLAIM]: "7" }),
       payload,
-      req: req("GET"),
+      req: await req(payload, "GET"),
     });
+
     expect(user).toMatchObject({ tenantId: TA });
   });
 });
@@ -304,7 +364,9 @@ describe("off: nothing is read (guard)", () => {
   it("serves a read without claims and ignores a client's generation headers", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
-    const { strategy, payload } = fakes();
+    const fixture = fakes();
+    const { strategy, payload } = fixture;
+
     const { user } = await strategy.authenticate({
       headers: new Headers({
         cookie: `sb=1; ${cookie}`,
@@ -312,8 +374,9 @@ describe("off: nothing is read (guard)", () => {
         [CLAIM]: "6",
       }),
       payload,
-      req: req("GET"),
+      req: await req(payload, "GET"),
     });
+
     expect(user).toMatchObject({ tenantId: TA });
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The one bounded reload every scope guard uses (JB2), as JR3 bounds it, at
@@ -14,30 +14,44 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * the document its own reload loaded, which is the loop.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-vi.mock("../../../../packages/database/document-reload", () => ({
-  reloadDocument,
-}));
+const reloadDocument = vi.fn();
 
 /** A new document of the same tab: fresh modules, the same session storage. */
 async function newDocument(how?: NavigationTimingType) {
   vi.resetModules();
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation"
-      ? ([
-          { name: window.location.href, ...(how ? { type: how } : {}) },
-        ] as PerformanceEntryList)
-      : [],
-  );
-  return import("../../../../packages/database/document-reload-claim");
+  const name = window.location.href;
+  const entry = how === undefined ? { name } : { name, type: how };
+  vi.stubGlobal("performance", {
+    getEntriesByType: (type: string) => (type === "navigation" ? [entry] : []),
+    now: performance.now.bind(performance),
+  });
+
+  return await import("../../../../packages/database/document-reload-claim");
 }
 
 beforeEach(() => {
   vi.restoreAllMocks();
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   window.sessionStorage.clear();
   window.history.replaceState(null, "", "/web-studio");
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("the bounded reload's claim", () => {
   it("a crossing in a document the person navigated to reloads, though a reload left before it hydrated claimed the address", async () => {
@@ -55,7 +69,7 @@ describe("the bounded reload's claim", () => {
     expect(chooser.requestDocumentReload()).toBe(true);
     const reloaded = await newDocument("reload");
     expect(reloaded.requestDocumentReload()).toBe(false);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("where the browser cannot say how the document was loaded, the claim stops it, as before", async () => {
@@ -63,7 +77,7 @@ describe("the bounded reload's claim", () => {
     expect(chooser.requestDocumentReload()).toBe(true);
     const unknown = await newDocument();
     expect(unknown.requestDocumentReload()).toBe(false);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a refused scope's claim is kept for its window whatever the next document is (JR3)", async () => {
@@ -71,7 +85,7 @@ describe("the bounded reload's claim", () => {
     expect(first.requestDocumentReload("refused")).toBe(true);
     const next = await newDocument("navigate");
     expect(next.requestDocumentReload("refused")).toBe(false);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });
 
@@ -92,27 +106,37 @@ describe("a plain navigation between two scopes reloads once at most (record 962
       goTo("/admin/~development/workers");
       expect(finance.requestDocumentReload()).toBe(true);
 
+      const decisions: boolean[] = [];
+
       for (let document = 0; document < 5; document += 1) {
         const reloaded = await newDocument("reload");
+
         if (rendersInScope) {
           reloaded.forgetDocumentReload();
         } else {
-          expect(reloaded.requestDocumentReload()).toBe(false);
+          decisions.push(reloaded.requestDocumentReload());
         }
       }
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+
+      expect(decisions).toEqual(
+        rendersInScope ? [] : [false, false, false, false, false],
+      );
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
   it("going back and forth by plain navigation reloads once per navigation, never on its own", async () => {
-    const addresses = ["/admin/~finance/gifts", "/admin/~development/workers"];
+    const finance = "/admin/~finance/gifts";
+    const development = "/admin/~development/workers";
+
     for (let step = 0; step < 6; step += 1) {
-      goTo(addresses[step % 2]!);
+      goTo(step % 2 === 0 ? finance : development);
       const left = await newDocument(step === 0 ? "navigate" : "reload");
       left.forgetDocumentReload();
-      goTo(addresses[(step + 1) % 2]!);
+      goTo(step % 2 === 0 ? development : finance);
       expect(left.requestDocumentReload()).toBe(true);
     }
+
     expect(reloadDocument).toHaveBeenCalledTimes(6);
     const settled = await newDocument("reload");
     settled.forgetDocumentReload();

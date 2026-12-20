@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -15,13 +15,15 @@ test("searchable product settings preserve 200 records and distinct duplicate va
   await expect(tenant).toBeFocused();
   await expect(tenant).toHaveAttribute("aria-expanded", "false");
   await tenant.press("Space");
+
   const search = page.getByRole("combobox", {
     name: "Search Tenant directory",
   });
+
   await expect(search).toBeFocused();
-  expect(await search.getAttribute("id")).not.toBe(
-    await tenant.getAttribute("id"),
-  );
+  await expect(tenant).toHaveAttribute("id", /.+/);
+  const tenantId = await tenant.getAttribute("id");
+  await expect(search).not.toHaveAttribute("id", tenantId ?? "");
   await expect(page.getByRole("option")).toHaveCount(200);
   await search.fill("Shared tenant name");
   await expect(
@@ -57,9 +59,11 @@ test("searchable product settings preserve 200 records and distinct duplicate va
   await expect(
     page.getByRole("status").filter({ hasText: "No options found." }),
   ).toBeVisible();
+
   const popupAxe = await new AxeBuilder({ page })
     .include('[data-slot="combobox-content"]')
     .analyze();
+
   expect(popupAxe.violations).toEqual([]);
   await search.press("Escape");
   await expect(tenant).toBeFocused();
@@ -112,21 +116,28 @@ test("sliders and choice controls retain state, names, values and indicator geom
   await expect(
     scope.getByRole("radio", { name: "Contract paper" }),
   ).toHaveAttribute("aria-checked", "true");
+
   const radioAlignment = await scope
     .getByRole("radio", { name: "Contract paper" })
     .evaluate((element) => {
       const root = element.getBoundingClientRect();
+
       const indicator = element.querySelector(
         "[data-slot=radio-group-indicator] svg",
       );
-      if (!indicator)
+
+      if (!indicator) {
         throw new Error("Selected radio must render its indicator");
+      }
+
       const dot = indicator.getBoundingClientRect();
+
       return {
         x: Math.abs(root.x + root.width / 2 - dot.x - dot.width / 2),
         y: Math.abs(root.y + root.height / 2 - dot.y - dot.height / 2),
       };
     });
+
   expect(radioAlignment.x).toBeLessThanOrEqual(1);
   expect(radioAlignment.y).toBeLessThanOrEqual(1);
 });
@@ -135,22 +146,25 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
   page,
 }, testInfo) => {
   const scope = page.locator("#controls-contracts");
+
   const name = scope.getByRole("textbox", {
     name: "Contract name",
     exact: true,
   });
+
   const amount = scope.getByRole("textbox", {
     name: "Contract amount",
     exact: true,
   });
+
   await name.focus();
   await amount.focus();
   await expect(name).toHaveAttribute("aria-invalid", "true");
   await expect(name).toHaveAccessibleDescription(
     /Visible to donors.*Contract name is required/,
   );
+  await expect(name).toHaveAttribute("aria-errormessage", /.+/);
   const errorId = await name.getAttribute("aria-errormessage");
-  expect(errorId).toBeTruthy();
   await expect(page.locator(`[id="${errorId}"]`)).toHaveText(
     "Contract name is required",
   );
@@ -165,9 +179,11 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
   await expect(amount).toHaveValue("12.1234567");
   await amount.fill("7.125");
   await name.focus();
+
   const optional = scope.getByRole("textbox", {
     name: "Contract optional amount",
   });
+
   await optional.fill("");
   await name.focus();
   await expect(optional).toHaveValue("");
@@ -187,26 +203,32 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
   await expect(
     scope.getByRole("textbox", { name: "Contract locked field" }),
   ).toBeDisabled();
+
   const save = scope.getByRole("button", {
     name: "Save contract",
     exact: true,
   });
+
   await save.click();
+
   const pending = scope.getByRole("button", {
     name: "Saving contract",
     exact: true,
   });
+
   // AL-1894 deliberately pins native disabled submit controls: aria-disabled
   // alone allows implicit Enter submission from another field.
   await expect(pending).toBeDisabled();
   await expect(pending).not.toHaveAttribute("aria-disabled", "true");
+
   const count = scope.getByRole("status", {
     name: "Contract submission count",
   });
+
   await expect(count).toHaveText("1");
   await name.focus();
   await name.press("Enter");
-  await pending.evaluate((button) => (button as HTMLButtonElement).click());
+  await pending.evaluate((button: HTMLElement) => button.click());
   await expect(count).toHaveText("1");
   await scope.getByRole("button", { name: "Complete fixture save" }).click();
   await expect(
@@ -218,16 +240,26 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
   await expect(
     scope.getByRole("status", { name: "Saved contract" }),
   ).toContainText('"alerts":true');
+
   const axe = await new AxeBuilder({ page })
     .include("#controls-contracts")
     .analyze();
+
   expect(axe.violations).toEqual([]);
+
   const duplicateIds = await scope.locator("[id]").evaluateAll((nodes) => {
     const seen = new Set<string>();
+
     return nodes
       .map((node) => node.id)
-      .filter((id) => seen.has(id) || !seen.add(id));
+      .filter((id) => {
+        const duplicate = seen.has(id);
+        seen.add(id);
+
+        return duplicate;
+      });
   });
+
   expect(duplicateIds).toEqual([]);
   expect(
     await scope.evaluate(

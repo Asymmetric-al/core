@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { ROOT, SCRIPT, SCRIPT_REL } from "./harness";
 
@@ -16,7 +17,8 @@ const ALLOWLIST = path.join(
   ROOT,
   "docs/security/service-role-client-allowlist.json",
 );
-const source = () => readFileSync(SCRIPT, "utf8");
+
+const source = () => readFileSync(SCRIPT, "utf-8");
 
 /**
  * Real key sites, by the gate's documented rule (#2253): every word-bounded
@@ -30,16 +32,33 @@ const keySiteLines = (text: string) =>
     ),
   ].map((m) => text.slice(0, m.index).split("\n").length);
 
-type Entry = { file: string; kind: string; count: number; lines: number[] };
+const allowlist = z.object({
+  entries: z.array(
+    z.object({
+      file: z.string(),
+      kind: z.string(),
+      count: z.number(),
+      lines: z.array(z.number()),
+    }),
+  ),
+});
+
 const entry = () => {
-  const doc = JSON.parse(readFileSync(ALLOWLIST, "utf8")) as {
-    entries: Entry[];
-  };
+  const doc = allowlist.parse(JSON.parse(readFileSync(ALLOWLIST, "utf-8")));
+
   const matches = doc.entries.filter(
     (e) => e.file === SCRIPT_REL && e.kind === "service_role_key",
   );
+
   expect(matches, "exactly one verify-money-units entry").toHaveLength(1);
-  return matches[0]!;
+
+  const match = matches[0];
+
+  if (!match) {
+    throw new Error("Missing verify-money-units allowlist entry");
+  }
+
+  return match;
 };
 
 describe("#2419 static contract", () => {
@@ -52,6 +71,7 @@ describe("#2419 static contract", () => {
         ),
     ).toEqual([]);
   });
+
   it("C6 self-check: the site rule finds the three base sites in a base-shaped text", () => {
     const base = [
       "const a = process.env.NEXT_PUBLIC_SUPABASE_URL;",
@@ -59,24 +79,30 @@ describe("#2419 static contract", () => {
       "// MY_SUPABASE_SERVICE_ROLE_KEY_X is not a site",
       '"Set SUPABASE_SERVICE_ROLE_KEY (preferred)", SERVICE_ROLE_KEY',
     ].join("\n");
+
     expect(keySiteLines(base)).toEqual([2, 4, 4]);
   });
+
   it("C6: allowlist count is between 1 and the frozen ceiling 3", () => {
     const { count } = entry();
     expect(count >= 1 && count <= 3, `count ${count}`).toBe(true);
   });
+
   it("C6: allowlist count equals the script's real key-site count", () => {
     expect(entry().count).toBe(keySiteLines(source()).length);
   });
+
   it("C6: allowlist lines are exactly the script's real key-site lines", () => {
     expect(entry().lines).toEqual(keySiteLines(source()));
   });
+
   it("C7: the service-role client gate (verify:service-role-clients) passes", () => {
     const r = spawnSync(
       "node",
       ["scripts/verify/service-role-client-gate.mjs"],
-      { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
+      { cwd: ROOT, encoding: "utf-8", timeout: 120_000 },
     );
+
     expect(r.error).toBeUndefined();
     expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);
   });

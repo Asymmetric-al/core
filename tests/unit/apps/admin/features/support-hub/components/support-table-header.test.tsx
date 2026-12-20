@@ -8,43 +8,37 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 import { SupportTableView } from "../../../../../../../apps/admin/features/support-hub/components/table/SupportTableView";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const mutations = vi.hoisted(() => ({
-  resolve: vi.fn().mockResolvedValue({}),
-}));
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSetSupportConversationStatus: () => ({
-      mutateAsync: mutations.resolve,
-      isPending: false,
-    }),
-    useSnoozeSupportConversation: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useAssignSupportConversation: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useToggleSupportLabel: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "fixture-agent" }),
-);
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
+function renderTable(table: React.ReactElement) {
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.agents, [
+    {
+      id: "fixture-agent",
+      name: "Alex",
+      email: "staff@example.test",
+      avatarUrl: null,
+      title: null,
+    },
+  ]);
+
+  return render(table, { wrapper: staffWrapper });
+}
+
 const first: SupportConversation = {
   id: "fixture-conversation-one",
   subject: "Receipt question",
@@ -76,16 +70,15 @@ const first: SupportConversation = {
   createdAt: "2026-04-15T08:00:00.000Z",
   updatedAt: "2026-04-15T08:00:00.000Z",
 };
+
 const second = {
   ...first,
   id: "fixture-conversation-two",
   subject: "Second receipt question",
   externalContactName: "Second fixture contact",
 };
+
 const rows = [first, second];
-function label(row: SupportConversation) {
-  return `Select ${row.subject} from ${row.externalContactName}`;
-}
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -105,6 +98,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -112,11 +106,11 @@ afterEach(() => {
 
 describe("Support conversation table header", () => {
   it("says how many conversations are listed beside View", () => {
-    render(
+    renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
     const region = screen.getByRole("region", { name: "Conversations" });
@@ -124,16 +118,18 @@ describe("Support conversation table header", () => {
   });
 
   it("wraps a long subject to two lines instead of cutting it off", () => {
-    render(
+    renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
+
     const subject = within(screen.getByRole("table")).getByText(
       "Receipt question",
     );
+
     const classes = subject.className.split(" ");
     expect(classes).toContain("line-clamp-2");
     expect(classes).not.toContain("truncate");
@@ -162,27 +158,32 @@ describe("Support conversation table header", () => {
         },
       ],
     };
-    render(
+
+    renderTable(
       <SupportTableView
         conversations={[urgent]}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
+
     const row = within(screen.getByRole("table"))
       .getByText("Receipt question")
-      .closest("tr")!;
+      .closest("tr");
+
+    assert.isNotNull(row);
+
     // The Priority column already says Urgent; the board drops the twin too.
     expect(within(row).getAllByText("Urgent")).toHaveLength(1);
     expect(within(row).getByText("Refund")).toBeTruthy();
   });
 
   it("offers the conversation ID under View, hidden by default", async () => {
-    render(
+    renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
     const table = screen.getByRole("table");
@@ -195,24 +196,34 @@ describe("Support conversation table header", () => {
         table.querySelector("td")?.closest("tr")?.textContent ?? "",
       ).toBeTruthy(),
     );
-    expect(
-      await screen.findByRole("columnheader", { name: /^ID/ }),
-    ).toBeTruthy();
+    await expect(
+      screen.findByRole("columnheader", { name: /^ID/ }),
+    ).resolves.toBeTruthy();
   });
 });
 
 describe("Support conversation table open state", () => {
   it("marks the open conversation's subject without replacing the focused control", () => {
-    const onSelectConversation = vi.fn();
-    const view = render(
+    const onSelectConversation = vi.fn<() => void>();
+
+    const view = renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={first.id}
         onSelectConversation={onSelectConversation}
       />,
     );
-    const subject = (text: string) =>
-      within(screen.getByRole("table")).getByText(text).closest("button")!;
+
+    const subject = (text: string) => {
+      const button = within(screen.getByRole("table"))
+        .getByText(text)
+        .closest("button");
+
+      assert.isNotNull(button);
+
+      return button;
+    };
+
     expect(subject("Receipt question").getAttribute("aria-current")).toBe(
       "true",
     );

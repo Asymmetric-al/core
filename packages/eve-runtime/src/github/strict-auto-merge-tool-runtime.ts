@@ -34,6 +34,7 @@ export function eveStrictAutoMergeRunId(
   const hex = createHash("sha256")
     .update(JSON.stringify({ request, turnOrDeliveryId }))
     .digest("hex");
+
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -48,6 +49,7 @@ export async function runEveStrictAutoMergeTool(input: {
 }) {
   const actorProfileId = process.env.EVE_GITHUB_ACTOR_PROFILE_ID?.trim();
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
+
   if (
     !actorProfileId ||
     !tenantId ||
@@ -58,10 +60,14 @@ export async function runEveStrictAutoMergeTool(input: {
       "Eve's tenant-linked GitHub service principal is unavailable.",
     );
   }
+
   const workerClient =
     input.supabaseAdmin ??
     (await resolveGithubWorkerAdminClient(input.auth ?? null));
-  if (!workerClient) throw new Error("Eve's governance store is unavailable.");
+
+  if (!workerClient) {
+    throw new Error("Eve's governance store is unavailable.");
+  }
 
   const identity = createGithubBotEveAuditIdentity({
     actorProfileId,
@@ -74,6 +80,7 @@ export async function runEveStrictAutoMergeTool(input: {
     initiatorType: "github_sender",
     tenantId,
   });
+
   const mergeInput = {
     accountableLogin: input.request.accountableLogin,
     accountableTrigger: input.accountableTrigger,
@@ -86,7 +93,8 @@ export async function runEveStrictAutoMergeTool(input: {
     repo: "core",
     runId: input.runId,
   } as const;
-  return executeEveStrictAutoMerge(mergeInput, {
+
+  return await executeEveStrictAutoMerge(mergeInput, {
     auditStore: createEveAuditStore(workerClient),
     consultPolicy: ({ identity: verifiedIdentity, targetKey }) =>
       executeEvePolicyTracerAsIdentity({

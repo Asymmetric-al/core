@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 type ColumnCheck = {
   table: string;
@@ -20,7 +20,7 @@ type Analysis = {
 };
 
 type TableFetchResult =
-  | { ok: true; rows: Record<string, unknown>[] }
+  | { ok: true; rows: MoneyRow[] }
   | { ok: false; error: string };
 
 /** The only key this script authenticates with; there is no fallback. */
@@ -52,16 +52,26 @@ const MONEY_COLUMNS: ColumnCheck[] = [
 ];
 
 function loadEnvFile(fileName: string) {
-  const filePath = join(process.cwd(), fileName);
-  if (!existsSync(filePath)) return;
+  const filePath = path.join(process.cwd(), fileName);
 
-  const content = readFileSync(filePath, "utf8");
+  if (!existsSync(filePath)) {
+    return;
+  }
+
+  const content = readFileSync(filePath, "utf-8");
+
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
 
     const eqIndex = trimmed.indexOf("=");
-    if (eqIndex <= 0) continue;
+
+    if (eqIndex <= 0) {
+      continue;
+    }
 
     const key = trimmed.slice(0, eqIndex).trim();
     let value = trimmed.slice(eqIndex + 1).trim();
@@ -80,24 +90,30 @@ function loadEnvFile(fileName: string) {
 }
 
 function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
+  if (sorted.length === 0) {
+    return 0;
+  }
+
   const index = Math.min(
     sorted.length - 1,
     Math.floor((sorted.length - 1) * p),
   );
-  return sorted[index]!;
+
+  return sorted[index] ?? 0;
 }
 
 function analyze(values: number[]): Analysis {
   const sorted = [...values].sort((a, b) => a - b);
   const sampleCount = sorted.length;
   const decimals = sorted.filter((value) => !Number.isInteger(value)).length;
+
   const nonHundredMultiples = sorted.filter(
     (value) => Number.isInteger(value) && Math.abs(value % 100) !== 0,
   ).length;
+
   const min = sorted[0] ?? 0;
   const median = percentile(sorted, 0.5);
-  const max = sorted[sorted.length - 1] ?? 0;
+  const max = sorted.at(-1) ?? 0;
   const p90 = percentile(sorted, 0.9);
 
   if (sampleCount === 0) {
@@ -167,6 +183,29 @@ function analyze(values: number[]): Analysis {
   };
 }
 
+type MoneyCell = number | string | null;
+
+type MoneyRow = Record<string, MoneyCell>;
+
+function isMoneyCell(value: unknown): value is MoneyCell {
+  return (
+    value === null || typeof value === "number" || typeof value === "string"
+  );
+}
+
+function isMoneyRow(value: unknown): value is MoneyRow {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every(isMoneyCell)
+  );
+}
+
+function isMoneyRows(value: unknown): value is MoneyRow[] {
+  return Array.isArray(value) && value.every(isMoneyRow);
+}
+
 async function fetchRows(
   baseUrl: string,
   apiKey: string,
@@ -177,6 +216,7 @@ async function fetchRows(
     `/rest/v1/${table}`,
     baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
   );
+
   url.searchParams.set("select", columns.join(","));
   url.searchParams.set("limit", String(SAMPLE_SIZE));
 
@@ -193,7 +233,13 @@ async function fetchRows(
     throw new Error(`HTTP ${response.status} for ${table}: ${body}`);
   }
 
-  return (await response.json()) as Record<string, unknown>[];
+  const rows: unknown = await response.json();
+
+  if (!isMoneyRows(rows)) {
+    throw new Error(`Unexpected response for ${table}: not a list of rows.`);
+  }
+
+  return rows;
 }
 
 async function main() {
@@ -229,6 +275,7 @@ async function main() {
         spec.table,
         spec.columns,
       );
+
       rowsByTable.set(spec.table, { ok: true, rows });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -238,6 +285,7 @@ async function main() {
 
   for (const spec of MONEY_COLUMNS) {
     const tableResult = rowsByTable.get(spec.table);
+
     for (const column of spec.columns) {
       if (!tableResult || !tableResult.ok) {
         analyses.push({
@@ -263,7 +311,7 @@ async function main() {
           (value): value is number | string =>
             value !== null && value !== undefined,
         )
-        .map((value) => (typeof value === "number" ? value : Number(value)))
+        .map(Number)
         .filter((value) => Number.isFinite(value));
 
       analyses.push({
@@ -295,12 +343,15 @@ async function main() {
   );
 
   const hardFailures = analyses.some((item) => item.analysis.verdict === "NO");
+
   if (hardFailures) {
     process.exitCode = 1;
   }
 }
 
-main().catch((error) => {
+try {
+  await main();
+} catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
-});
+}

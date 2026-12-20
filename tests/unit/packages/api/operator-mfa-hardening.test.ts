@@ -1,56 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const OPERATOR = {
-  id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
-  email: "owner@example.test",
-};
-const OPS = "ops.example.test";
-const VISITOR = "198.51.100.7";
-
-const h = vi.hoisted(() => ({
-  user: null as unknown,
-  listFactors: vi.fn(),
-  take: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: h.user }, error: null }),
-      refreshSession: vi.fn(),
-      mfa: {
-        listFactors: h.listFactors,
-        getAuthenticatorAssuranceLevel: async () => ({
-          data: { currentLevel: "aal1" },
-          error: null,
-        }),
-        enroll: vi.fn(),
-        challengeAndVerify: async () => ({ error: null }),
-        unenroll: vi.fn(),
-      },
-    },
-    rpc: async (fn: string) =>
-      fn === "caller_is_platform_operator"
-        ? { data: true, error: null }
-        : { data: null, error: { code: "42883" } },
-  }),
-}));
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: h.take,
-  settleSignInAttempt: async () => undefined,
-}));
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
-  releaseLinkIssuanceLease: async () => undefined,
-}));
-vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
-  operatorCodesLeft: async () => true,
-  recordRefusedCode: async () => undefined,
-}));
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
-
+import { z } from "zod";
+import { operatorRequests } from "./operator-request";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET as readHistory } from "../../../../packages/api/src/operator/history";
 import {
   GET as readState,
@@ -59,11 +17,98 @@ import {
   verifyPOST,
 } from "../../../../packages/api/src/operator/mfa";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+const OPERATOR = {
+  id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
+  email: "owner@example.test",
+};
+
+const OPS = "ops.example.test";
+const VISITOR = "198.51.100.7";
+
+const h = vi.hoisted(() => ({
+  user: null as typeof OPERATOR | null,
+  listFactors: vi.fn(),
+  take: vi.fn(),
+}));
+
+const providerRequests = operatorRequests({
+  user: OPERATOR,
+  readUser: async () => ({ data: { user: h.user }, error: null }),
+  factors: async () => {
+    const answer = z
+      .object({ data: z.object({ all: z.array(z.unknown()) }) })
+      .parse(await h.listFactors());
+
+    return answer.data.all;
+  },
+  verify: async ({ factorId, code }) => {
+    if (factorId !== "f-1" || code !== "492039") {
+      throw new Error("Unexpected operator verification");
+    }
+
+    return { error: null };
+  },
+});
+
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const response = await providerRequests.dispatch(request);
+
+  if (response) {
+    return response;
+  }
+
+  const url = new URL(request.url);
+
+  if (
+    url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    request.headers.get("authorization") !== "Bearer offline-admin"
+  ) {
+    throw new Error("Unexpected operator client");
+  }
+
+  switch (`${request.method} ${url.pathname}`) {
+    case "POST /rest/v1/rpc/reserve_sign_in_attempt": {
+      h.take(await request.json());
+
+      return Response.json("w-1");
+    }
+
+    case "POST /rest/v1/rpc/settle_sign_in_attempt":
+    case "POST /rest/v1/rpc/release_link_issuance_lease": {
+      return Response.json(null);
+    }
+
+    case "POST /rest/v1/rpc/take_link_issuance_lease": {
+      return Response.json("00000000-0000-4000-8000-000000000001");
+    }
+
+    case "GET /rest/v1/audit_logs": {
+      if (url.searchParams.get("user_id") !== `eq.${OPERATOR.id}`) {
+        throw new Error("Wrong operator");
+      }
+
+      return Response.json([]);
+    }
+
+    default: {
+      throw new Error(`Unexpected operator call ${url.pathname}`);
+    }
+  }
+});
+
 function call(
   path: string,
   init: { host?: string; headers?: Record<string, string>; body?: string },
 ) {
   const host = init.host ?? OPS;
+
   return new Request(`https://${host}${path}`, {
     method: init.body === undefined ? "GET" : "POST",
     headers: {
@@ -80,22 +125,24 @@ const HANDLERS = [
   [
     "state",
     (init: Parameters<typeof call>[1]) =>
-      readState(call("/api/operator/mfa", init)),
+      providerRequests.handle(readState)(call("/api/operator/mfa", init)),
   ],
   [
     "history",
     (init: Parameters<typeof call>[1]) =>
-      readHistory(call("/api/operator/history", init)),
+      providerRequests.handle(readHistory)(call("/api/operator/history", init)),
   ],
   [
     "enrol",
     (init: Parameters<typeof call>[1]) =>
-      enrolPOST(call("/api/operator/mfa/enrol", { body: "{}", ...init })),
+      providerRequests.handle(enrolPOST)(
+        call("/api/operator/mfa/enrol", { body: "{}", ...init }),
+      ),
   ],
   [
     "verify",
     (init: Parameters<typeof call>[1]) =>
-      verifyPOST(
+      providerRequests.handle(verifyPOST)(
         call("/api/operator/mfa/verify", {
           body: JSON.stringify({ factorId: "f-1", code: "492039" }),
           ...init,
@@ -105,7 +152,7 @@ const HANDLERS = [
   [
     "remove",
     (init: Parameters<typeof call>[1]) =>
-      removePOST(
+      providerRequests.handle(removePOST)(
         call("/api/operator/mfa/remove", {
           body: JSON.stringify({ factorId: "f-1" }),
           ...init,
@@ -115,18 +162,29 @@ const HANDLERS = [
 ] as const;
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   h.user = OPERATOR;
   h.listFactors
     .mockReset()
     .mockResolvedValue({ data: { all: [] }, error: null });
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+
+  vi.stubGlobal("fetch", transport);
   vi.stubEnv("OPERATIONS_NAMES", OPS);
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
+afterEach(async () => {
+  try {
+    await providerRequests.settle();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes", () => {
@@ -146,8 +204,8 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
     });
     await HANDLERS[3][1]({});
     expect(h.take).toHaveBeenCalledWith({
-      account: `operator-totp:${OPERATOR.id}`,
-      address: `operator-totp:${VISITOR}`,
+      p_account: `operator-totp:${OPERATOR.id}`,
+      p_address: `operator-totp:${VISITOR}`,
     });
   });
 
@@ -164,13 +222,16 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
   it.each(HANDLERS)(
     "(b) %s answers 404 to a request carrying the front's or a page scope's headers",
     async (_name, handler) => {
-      for (const headers of [
+      const scopes: Record<string, string>[] = [
         { "x-asym-front-stamp": "v2.anything" },
         { "x-asym-tenant": "00000000-0000-0000-0000-000000000001" },
-      ]) {
+      ];
+
+      for (const headers of scopes) {
         const response = await handler({ headers });
         expect(response.status, JSON.stringify(headers)).toBe(404);
       }
+
       expect(h.listFactors).not.toHaveBeenCalled();
     },
   );
@@ -182,7 +243,11 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
     "(b) %s reads the session before it judges the body: signed out answers 401, not 400",
     async (_name, path, handler) => {
       h.user = null;
-      const response = await handler(call(path, { body: "not json" }));
+
+      const response = await providerRequests.handle(handler)(
+        call(path, { body: "not json" }),
+      );
+
       expect(response.status).toBe(401);
     },
   );

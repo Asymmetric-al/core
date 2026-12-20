@@ -5,6 +5,8 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isEmptyNode } from "../../lib/react-node";
+
 interface PageShellProps {
   title: string;
   description?: string;
@@ -48,6 +50,7 @@ export function PageShell({
       <div
         data-slot="page-shell-header"
         className={cn(
+          "md:flex-wrap",
           !withinRouteVt &&
             "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2 motion-safe:duration-(--duration-standard) motion-safe:ease-(--ease-out-soft)",
           density === "compact"
@@ -58,11 +61,11 @@ export function PageShell({
       >
         <div
           className={cn(
-            "min-w-0 flex-1",
+            "min-w-0 flex-1 md:basis-64",
             density === "compact" ? "space-y-2" : "space-y-3",
           )}
         >
-          {breadcrumbs && (
+          {isEmptyNode(breadcrumbs) ? null : (
             <div className={density === "compact" ? "mb-2" : "mb-4"}>
               {breadcrumbs}
             </div>
@@ -91,9 +94,10 @@ export function PageShell({
           )}
         </div>
 
-        {actions && (
+        {isEmptyNode(actions) ? null : (
           <div
             className={cn(
+              "max-w-full min-w-0",
               density === "compact"
                 ? "flex w-full flex-wrap items-center gap-2.5 md:w-auto md:shrink-0"
                 : "flex w-full flex-wrap items-center gap-3 md:w-auto md:shrink-0",

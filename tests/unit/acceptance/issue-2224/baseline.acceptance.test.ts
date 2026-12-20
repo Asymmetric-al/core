@@ -77,6 +77,7 @@ describe("#2224 criterion 16: the acceptance suite runs under test:unit and fail
       },
       opts,
     );
+
     expect(r.outcome).toBe("passed");
   });
 
@@ -89,6 +90,7 @@ describe("#2224 criterion 16: the acceptance suite runs under test:unit and fail
       },
       opts,
     );
+
     expect(r.outcome).toBe("passed");
   });
 
@@ -98,6 +100,7 @@ describe("#2224 criterion 16: the acceptance suite runs under test:unit and fail
       { ...historicalSettings, demo: { status: 500, body: {} } },
       { ...opts, env: { CI: "1" } },
     );
+
     expect(r.outcome).toBe("skipped");
   });
 });

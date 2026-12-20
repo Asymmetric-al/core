@@ -2,10 +2,18 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+function capture(value: string | undefined) {
+  if (value === undefined) {
+    throw new Error("Missing required SQL capture");
+  }
+
+  return value;
+}
+
 const MIG = "supabase/migrations";
 
 const normalized = (signature: string) =>
-  signature.replace(/\s+/g, "").replace(/"/g, "").toLowerCase();
+  signature.replaceAll(/\s+/g, "").replaceAll('"', "").toLowerCase();
 
 const statements = (text: string) =>
   text
@@ -16,19 +24,28 @@ const statements = (text: string) =>
 function grantsAfterHandOver(text: string) {
   const body = statements(text);
   const findings: string[] = [];
+
   const handOver =
     /ALTER\s+FUNCTION\s+([\w."]+\s*\([^)]*\))\s+OWNER\s+TO\s+tenant_guard\s*;/gi;
+
   for (const match of body.matchAll(handOver)) {
-    const signature = normalized(match[1]!);
-    const after = body.slice(match.index! + match[0].length);
+    const signature = normalized(capture(match[1]));
+    const after = body.slice(match.index + match[0].length);
+
     const touch =
       /(GRANT|REVOKE)\s[^;]*?\sON\s+FUNCTION\s+([\w."]+\s*\([^)]*\))/gi;
-    for (const later of after.matchAll(touch))
-      if (normalized(later[2]!) === signature)
-        findings.push(`${later[1]!.toUpperCase()} after ${signature}`);
+
+    for (const later of after.matchAll(touch)) {
+      if (normalized(capture(later[2])) === signature) {
+        findings.push(`${capture(later[1]).toUpperCase()} after ${signature}`);
+      }
+    }
   }
-  if (/EXECUTE[^;]*OWNER\s+TO\s+tenant_guard/i.test(body))
+
+  if (/EXECUTE[^;]*OWNER\s+TO\s+tenant_guard/i.test(body)) {
     findings.push("a hand-over built at run time");
+  }
+
   return findings;
 }
 
@@ -45,12 +62,14 @@ function stripSqlForBracketCheck(sql: string) {
       while (i < n && sql[i] !== "\n") {
         i += 1;
       }
+
       continue;
     }
 
     if (ch === "/" && next === "*") {
       let depth = 1;
       i += 2;
+
       while (i < n && depth > 0) {
         if (sql[i] === "/" && sql[i + 1] === "*") {
           depth += 1;
@@ -59,10 +78,14 @@ function stripSqlForBracketCheck(sql: string) {
           depth -= 1;
           i += 2;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
+
       out += " ";
       continue;
     }
@@ -71,10 +94,15 @@ function stripSqlForBracketCheck(sql: string) {
       const escapes =
         /[eE]/.test(sql[i - 1] ?? "") &&
         !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+
       i += 1;
+
       while (i < n) {
         if (escapes && sql[i] === "\\") {
-          if (sql[i + 1] === "\n") out += "\n";
+          if (sql[i + 1] === "\n") {
+            out += "\n";
+          }
+
           i += 2;
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
@@ -82,10 +110,14 @@ function stripSqlForBracketCheck(sql: string) {
           i += 1;
           break;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
+
       out += "''";
       continue;
     }
@@ -93,14 +125,20 @@ function stripSqlForBracketCheck(sql: string) {
     if (ch === "$") {
       const rest = sql.slice(i);
       const tagMatch = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest);
+
       if (tagMatch) {
         const tag = tagMatch[0];
         const end = sql.indexOf(tag, i + tag.length);
+
         if (end !== -1) {
           const body = sql.slice(i, end + tag.length);
+
           for (const char of body) {
-            if (char === "\n") out += "\n";
+            if (char === "\n") {
+              out += "\n";
+            }
           }
+
           out += " ";
           i = end + tag.length;
           continue;
@@ -121,48 +159,70 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let grantees = new Set<string>();
   let inTenantGuardRole = false;
   let grantLine = 1;
+
   let transactionStart: { grantees: Set<string>; grantLine: number } | null =
     null;
-  const savepoints: Array<{
+
+  const savepoints: {
     name: string;
     grantees: Set<string>;
     inTenantGuardRole: boolean;
     grantLine: number;
-  }> = [];
+  }[] = [];
 
   const normalizeSavepointName = (raw: string) => {
     const name = raw.trim();
+
     return name.startsWith('"')
-      ? name.slice(1, -1).replace(/""/g, '"')
+      ? name.slice(1, -1).replaceAll('""', '"')
       : name.toLowerCase();
   };
+
   const normalizeIdentifierList = (raw: string) =>
     raw.split(",").map((part) => normalizeSavepointName(part));
-  const schemaCreateChange = (text: string) => {
+
+  const schemaCreateChange = (statement: string) => {
     const match =
       /^(GRANT|REVOKE)\s+(GRANT\s+OPTION\s+FOR\s+)?([\s\S]+?)\s+ON\s+SCHEMA\s+([\s\S]+?)\s+(?:TO|FROM)\s+([\s\S]+)$/i.exec(
-        text,
+        statement,
       );
-    if (!match) return null;
-    const privileges = match[3]!
+
+    if (!match) {
+      return null;
+    }
+
+    const privileges = capture(match[3])
       .split(",")
-      .map((privilege) => privilege.trim().replace(/\s+/g, " ").toLowerCase());
+      .map((privilege) =>
+        privilege.trim().replaceAll(/\s+/g, " ").toLowerCase(),
+      );
+
     const touchesCreate = privileges.some(
       (privilege) =>
         privilege === "create" ||
         privilege === "all" ||
         privilege === "all privileges",
     );
-    const schemas = normalizeIdentifierList(match[4]!);
+
+    const schemas = normalizeIdentifierList(capture(match[4]));
+
     const roles = normalizeIdentifierList(
-      match[5]!.replace(
+      capture(match[5]).replaceAll(
         /\s+(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY\s+\S+|CASCADE|RESTRICT)\b/gi,
         "",
       ),
     );
-    if (!touchesCreate || !schemas.includes("tenant_guard")) return null;
-    const isGrant = match[1]!.toUpperCase() === "GRANT";
-    if (!isGrant && match[2]) return null;
+
+    if (!touchesCreate || !schemas.includes("tenant_guard")) {
+      return null;
+    }
+
+    const isGrant = capture(match[1]).toUpperCase() === "GRANT";
+
+    if (!isGrant && match[2]) {
+      return null;
+    }
+
     return {
       isGrant,
       roles: roles.filter(
@@ -174,43 +234,59 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let start = 0;
   let line = 1;
   let stmtLine = 1;
-  const statements: Array<{ text: string; line: number }> = [];
+  const parsedStatements: { text: string; line: number }[] = [];
 
   for (let i = 0; i < cleaned.length; i += 1) {
     const ch = cleaned[i];
+
     if (ch === ";") {
       const raw = cleaned.slice(start, i);
+
       if (raw.trim() !== "") {
-        statements.push({ text: raw.trim(), line: stmtLine });
+        parsedStatements.push({ text: raw.trim(), line: stmtLine });
       }
+
       start = i + 1;
       stmtLine = line;
     } else if (ch === "\n") {
       line += 1;
+
       if (cleaned.slice(start, i + 1).trim() === "") {
         stmtLine = line;
       }
     }
   }
+
   const tail = cleaned.slice(start).trim();
+
   if (tail !== "") {
-    statements.push({ text: tail, line: stmtLine });
+    parsedStatements.push({ text: tail, line: stmtLine });
   }
 
-  for (const stmt of statements) {
+  for (const stmt of parsedStatements) {
     const createChange = schemaCreateChange(stmt.text);
+
     if (createChange) {
-      if (grantees.size === 0) grantLine = stmt.line;
-      for (const role of createChange.roles) {
-        if (createChange.isGrant) grantees.add(role);
-        else grantees.delete(role);
+      if (grantees.size === 0) {
+        grantLine = stmt.line;
       }
+
+      for (const role of createChange.roles) {
+        if (createChange.isGrant) {
+          grantees.add(role);
+        } else {
+          grantees.delete(role);
+        }
+      }
+
       continue;
     }
+
     if (/^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(stmt.text)) {
       inTenantGuardRole = true;
       continue;
     }
+
     if (
       /^RESET\s+ROLE$/i.test(stmt.text) ||
       /^SET\s+(?:LOCAL\s+)?ROLE\s+/i.test(stmt.text)
@@ -218,42 +294,52 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       inTenantGuardRole = false;
       continue;
     }
+
     const savepointMatch =
       /^SAVEPOINT\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
+
     if (savepointMatch) {
       savepoints.push({
-        name: normalizeSavepointName(savepointMatch[1]!),
+        name: normalizeSavepointName(capture(savepointMatch[1])),
         grantees: new Set(grantees),
         inTenantGuardRole,
         grantLine,
       });
       continue;
     }
+
     const releaseMatch =
       /^RELEASE(?:\s+SAVEPOINT)?\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
+
     if (releaseMatch) {
-      const target = normalizeSavepointName(releaseMatch[1]!);
+      const target = normalizeSavepointName(capture(releaseMatch[1]));
+
       for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
-        if (savepoints[idx]!.name === target) {
+        if (savepoints[idx]?.name === target) {
           savepoints.length = idx;
           break;
         }
       }
+
       continue;
     }
+
     const rollbackToMatch =
       /^ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+((?:"(?:[^"]|"")+")|[A-Za-z_][A-Za-z0-9_$]*)$/i.exec(
         stmt.text,
       );
+
     if (rollbackToMatch) {
-      const target = normalizeSavepointName(rollbackToMatch[1]!);
+      const target = normalizeSavepointName(capture(rollbackToMatch[1]));
+
       for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
-        const snapshot = savepoints[idx]!;
-        if (snapshot.name === target) {
+        const snapshot = savepoints[idx];
+
+        if (snapshot?.name === target) {
           grantees = new Set(snapshot.grantees);
           inTenantGuardRole = snapshot.inTenantGuardRole;
           grantLine = snapshot.grantLine;
@@ -261,8 +347,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
           break;
         }
       }
+
       continue;
     }
+
     if (
       /^(?:ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
         stmt.text,
@@ -273,16 +361,19 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         grantLine = transactionStart.grantLine;
         inTenantGuardRole = false;
       }
+
       transactionStart = /\bAND\s+CHAIN$/i.test(stmt.text)
         ? { grantees: new Set(grantees), grantLine }
         : null;
       savepoints.length = 0;
       continue;
     }
+
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(stmt.text)) {
       transactionStart ??= { grantees: new Set(grantees), grantLine };
       continue;
     }
+
     if (
       /^(?:COMMIT|END)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
         stmt.text,
@@ -294,6 +385,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         );
         grantees.clear();
       }
+
       inTenantGuardRole = false;
       transactionStart = /\bAND\s+CHAIN$/i.test(stmt.text)
         ? { grantees: new Set(grantees), grantLine }
@@ -306,6 +398,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       /^ALTER\s+FUNCTION\s+((?:"?[A-Za-z_][A-Za-z0-9_]*"?\s*\.\s*)?"?[A-Za-z_][A-Za-z0-9_]*"?\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?$/i.exec(
         stmt.text,
       );
+
     if (alterOwner && grantees.size === 0) {
       findings.push(
         `line ${stmt.line}: unbracketed ALTER FUNCTION ${alterOwner[1]} OWNER TO tenant_guard`,
@@ -317,6 +410,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+("?tenant_guard"?\s*\.\s*"?[A-Za-z_][A-Za-z0-9_]*"?)/i.exec(
         stmt.text,
       );
+
     if (roleCreate && inTenantGuardRole && grantees.size === 0) {
       findings.push(
         `line ${stmt.line}: unbracketed role-owned CREATE FUNCTION ${roleCreate[1]}`,
@@ -335,28 +429,39 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
 
 function unbracketedTenantGuardHandOvers(text: string) {
   const body = statements(text);
-  const events: Array<
-    | { pos: number; kind: "grant" | "revoke" }
+
+  const events: (
+    | { pos: number; kind: "grant" }
+    | { pos: number; kind: "revoke" }
     | { pos: number; kind: "owner"; sig: string }
-  > = [];
+  )[] = [];
+
   for (const m of body.matchAll(
     /GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "grant" });
+    events.push({ pos: m.index, kind: "grant" });
   }
+
   for (const m of body.matchAll(
     /REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "revoke" });
+    events.push({ pos: m.index, kind: "revoke" });
   }
+
   for (const m of body.matchAll(
     /ALTER\s+FUNCTION\s+([\w."]+\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "owner", sig: normalized(m[1]!) });
+    events.push({
+      pos: m.index,
+      kind: "owner",
+      sig: normalized(capture(m[1])),
+    });
   }
+
   events.sort((a, b) => a.pos - b.pos);
   const findings: string[] = [];
   let createGranted = false;
+
   for (const event of events) {
     if (event.kind === "grant") {
       createGranted = true;
@@ -366,22 +471,26 @@ function unbracketedTenantGuardHandOvers(text: string) {
       findings.push(`unbracketed OWNER TO tenant_guard on ${event.sig}`);
     }
   }
+
   if (createGranted) {
     findings.push(
       "missing REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard",
     );
   }
+
   return findings;
 }
 
 describe("AL-2680 WP7 pull request 1, fix round: the review migration's shape", () => {
   it("S9: no migration grants or revokes a function after handing it to tenant_guard, or hands one over at run time, since on the hosted database postgres is not a superuser and those statements do nothing", () => {
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+
     const findings = files.flatMap((file) =>
-      grantsAfterHandOver(readFileSync(`${MIG}/${file}`, "utf8")).map(
+      grantsAfterHandOver(readFileSync(`${MIG}/${file}`, "utf-8")).map(
         (finding) => `${file}: ${finding}`,
       ),
     );
+
     expect(findings).toEqual([]);
   });
 
@@ -403,11 +512,13 @@ ALTER FUNCTION tenant_guard.f(UUID) OWNER TO tenant_guard;`),
 
   it("B1 (AL-2677): every forward migration bracketing ALTER FUNCTION ... OWNER TO tenant_guard grants CREATE ON SCHEMA tenant_guard TO tenant_guard before and revokes it immediately after", () => {
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+
     const findings = files.flatMap((file) =>
       unbracketedTenantGuardHandOvers(
-        readFileSync(`${MIG}/${file}`, "utf8"),
+        readFileSync(`${MIG}/${file}`, "utf-8"),
       ).map((finding) => `${file}: ${finding}`),
     );
+
     expect(findings).toEqual([]);
   });
 
@@ -436,25 +547,29 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
   });
 
   it("S3: the review migration's Down names every function it creates, and its first statements lock the tables in the live order before it alters posts", () => {
-    const file = readdirSync(MIG).find((f) => f.endsWith("_wp7_1_review.sql"))!;
-    const text = readFileSync(`${MIG}/${file}`, "utf8");
+    const file = readdirSync(MIG).find((f) => f.endsWith("_wp7_1_review.sql"));
+    const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const header = text.slice(0, text.indexOf("\nBEGIN;"));
     const down = header.slice(header.indexOf("-- Down"));
+
     const created = [
       ...statements(text).matchAll(
         /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([\w.]+)\s*\(/gi,
       ),
-    ].map((m) => m[1]!);
+    ].map((m) => capture(m[1]));
+
     expect(created.length).toBeGreaterThanOrEqual(15);
-    const downText = down.replace(/--/g, " ").replace(/\s+/g, " ");
+    const downText = down.replaceAll("--", " ").replaceAll(/\s+/g, " ");
     expect(created.filter((name) => !downText.includes(name))).toEqual([]);
 
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));
+
     const opening = body
       .split(";")
-      .map((s) => s.replace(/\s+/g, " ").trim())
+      .map((s) => s.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean)
       .slice(0, 4);
+
     expect(opening).toEqual([
       "BEGIN",
       "SET LOCAL lock_timeout = '5s'",
@@ -466,14 +581,17 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
   it("S3: the post tables' migration takes its locks, tenants first, before its preflight", () => {
     const file = readdirSync(MIG).find((f) =>
       f.endsWith("_wp7_1_post_children.sql"),
-    )!;
-    const text = readFileSync(`${MIG}/${file}`, "utf8");
+    );
+
+    const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));
+
     const opening = body
       .split(";")
-      .map((s) => s.replace(/\s+/g, " ").trim())
+      .map((s) => s.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean)
       .slice(0, 4);
+
     expect(opening).toEqual([
       "BEGIN",
       "SET LOCAL lock_timeout = '5s'",
@@ -487,11 +605,13 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
 
   it("hosted tenant_guard CREATE bracket: every forward migration brackets ALTER FUNCTION ... OWNER TO tenant_guard and role-owned tenant_guard function creation with GRANT/REVOKE CREATE ON SCHEMA tenant_guard", () => {
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
+
     const findings = files.flatMap((file) =>
       missingTenantGuardCreateBrackets(
-        readFileSync(`${MIG}/${file}`, "utf8"),
+        readFileSync(`${MIG}/${file}`, "utf-8"),
       ).map((finding) => `${file}: ${finding}`),
     );
+
     expect(findings).toEqual([]);
   });
 
@@ -603,6 +723,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
         `REVOKE CREATE ON SCHEMA tenant_guard FROM ${revoked};`,
         "COMMIT;",
       ].join("\n");
+
       expect(missingTenantGuardCreateBrackets(sql), retained).toEqual([
         expect.stringContaining("dangling CREATE"),
       ]);

@@ -120,10 +120,11 @@ import { createRoot } from "react-dom/client";
 
 // Only `packages/ui` installs UI SDK, so its testing kit is reached by file.
 import { checkPattern } from "../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import type { Pattern } from "../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 
 declare global {
   interface Window {
-    __checkPattern?: (selector: string, pattern: string) => Promise<string[]>;
+    __checkPattern?: (selector: string, pattern: Pattern) => Promise<string[]>;
     __menuActions?: string[];
   }
 }
@@ -188,6 +189,7 @@ function PartnerCombobox() {
 // A TanStack form select, composed like the missionary add-partner dialog.
 function GivingFrequencyField() {
   const form = useAsymForm({ defaultValues: { frequency: "monthly" } });
+
   return (
     <form.AppForm>
       <form.AppField name="frequency">
@@ -243,6 +245,7 @@ function LabelCombobox() {
 // Composed like the shared navigation command palette.
 function PageCommandPalette() {
   const [open, setOpen] = useState(false);
+
   return (
     <>
       <Button
@@ -268,7 +271,9 @@ function PageCommandPalette() {
               <CommandItem
                 key={page}
                 value={page}
-                onSelect={() => window.__menuActions?.push(page)}
+                onSelect={() => {
+                  window.__menuActions?.push(page);
+                }}
               >
                 {page}
               </CommandItem>
@@ -283,9 +288,11 @@ function PageCommandPalette() {
 // Composed like the email studio's Insert merge tag menu.
 function MergeTagMenu() {
   const [query, setQuery] = useState("");
+
   const tags = MERGE_TAGS.filter((tag) =>
     tag.toLowerCase().includes(query.trim().toLowerCase()),
   );
+
   return (
     <DropdownMenuFilterProvider
       filter={null}
@@ -314,7 +321,9 @@ function MergeTagMenu() {
               {tags.map((tag) => (
                 <DropdownMenuItem
                   key={tag}
-                  onClick={() => window.__menuActions?.push(tag)}
+                  onClick={() => {
+                    window.__menuActions?.push(tag);
+                  }}
                 >
                   {tag}
                 </DropdownMenuItem>
@@ -339,15 +348,20 @@ export function App() {
     // generated ids removed so they compare across runs.
     window.__checkPattern = async (selector, pattern) => {
       const root = document.querySelector(selector);
-      if (!root) return [`No element matches ${selector}`];
+
+      if (!root) {
+        return [`No element matches ${selector}`];
+      }
+
       try {
-        await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);
+        await checkPattern(root, pattern);
+
         return [];
       } catch (error) {
         return String(error instanceof Error ? error.message : error)
           .split("\n")
           .filter((line) => line.startsWith("- "))
-          .map((line) => line.slice(2).replace(/#[\w:-]+/g, ""));
+          .map((line) => line.slice(2).replaceAll(/#[\w:-]+/g, ""));
       }
     };
 
@@ -378,14 +392,23 @@ export function App() {
 
       <Section id="radio-group" title="Radio group">
         <RadioGroup aria-label="Receipt delivery" defaultValue="email">
-          <label className="flex items-center gap-2">
-            <RadioGroupItem value="email" /> Email
+          <label
+            htmlFor="receipt-delivery-email"
+            className="flex items-center gap-2"
+          >
+            <RadioGroupItem id="receipt-delivery-email" value="email" /> Email
           </label>
-          <label className="flex items-center gap-2">
-            <RadioGroupItem value="mail" /> Mail
+          <label
+            htmlFor="receipt-delivery-mail"
+            className="flex items-center gap-2"
+          >
+            <RadioGroupItem id="receipt-delivery-mail" value="mail" /> Mail
           </label>
-          <label className="flex items-center gap-2">
-            <RadioGroupItem value="none" /> None
+          <label
+            htmlFor="receipt-delivery-none"
+            className="flex items-center gap-2"
+          >
+            <RadioGroupItem id="receipt-delivery-none" value="none" /> None
           </label>
         </RadioGroup>
       </Section>
@@ -401,8 +424,8 @@ export function App() {
       </Section>
 
       <Section id="switch" title="Switch">
-        <label className="flex items-center gap-2">
-          <Switch /> Email me new updates
+        <label htmlFor="updates-switch" className="flex items-center gap-2">
+          <Switch id="updates-switch" /> Email me new updates
         </label>
       </Section>
 
@@ -482,7 +505,9 @@ export function App() {
             {["Open", "Rename", "Archive"].map((action) => (
               <DropdownMenuItem
                 key={action}
-                onClick={() => window.__menuActions?.push(action)}
+                onClick={() => {
+                  window.__menuActions?.push(action);
+                }}
               >
                 {action}
               </DropdownMenuItem>
@@ -511,7 +536,7 @@ export function App() {
       </Section>
 
       <Section id="selection-bar" title="Selection bar">
-        <DataGridSelectionBar count={2} noun="gift" onClear={() => {}}>
+        <DataGridSelectionBar count={2} noun="gift" onClear={() => undefined}>
           <p>1 hidden by filters won&apos;t be included</p>
           <Button size="sm">Send receipts…</Button>
           <Button size="sm" variant="outline">
@@ -636,5 +661,9 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  createRoot(document.getElementById("root")!).render(<App />);
+  const root = document.querySelector("#root");
+
+  if (root) {
+    createRoot(root).render(<App />);
+  }
 }

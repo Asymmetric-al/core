@@ -6,6 +6,7 @@ import {
   buildSentryNextConfigOptions,
   resolveSentryReleaseName,
 } from "../sentry/next-config.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const APP_CONFIGS = Object.freeze([
   { app: "admin", path: "apps/admin/next.config.ts" },
@@ -30,7 +31,7 @@ function fail(name, details) {
 }
 
 function readJson(path) {
-  return JSON.parse(readFileSync(path, "utf8"));
+  return JSON.parse(readFileSync(path, "utf-8"));
 }
 
 export function buildSentryReleaseSourcemapProof({
@@ -38,12 +39,13 @@ export function buildSentryReleaseSourcemapProof({
   turboConfig,
 } = {}) {
   const checks = [];
+
   const configs =
     appConfigTexts ??
     Object.fromEntries(
       APP_CONFIGS.map((config) => [
         config.app,
-        readFileSync(config.path, "utf8"),
+        readFileSync(config.path, "utf-8"),
       ]),
     );
 
@@ -64,6 +66,7 @@ export function buildSentryReleaseSourcemapProof({
     VERCEL_ENV: "production",
     CI: "1",
   });
+
   checks.push(
     noTokenOptions.sourcemaps.disable === true &&
       noTokenOptions.widenClientFileUpload === false &&
@@ -77,9 +80,6 @@ export function buildSentryReleaseSourcemapProof({
           "sourcemaps are disabled without SENTRY_AUTH_TOKEN while the release name remains available",
           "expected disabled sourcemaps, release.name without unsupported release.inject, and no explicit release creation flag",
         ),
-  );
-
-  checks.push(
     noTokenOptions.telemetry === false &&
       noTokenOptions.bundleSizeOptimizations.excludeDebugStatements === true &&
       !Object.hasOwn(noTokenOptions, "webpack")
@@ -98,6 +98,7 @@ export function buildSentryReleaseSourcemapProof({
     VERCEL_TARGET_ENV: "development",
     CI: "1",
   });
+
   checks.push(
     tokenOptions.sourcemaps.disable === false &&
       tokenOptions.widenClientFileUpload === true &&
@@ -114,9 +115,6 @@ export function buildSentryReleaseSourcemapProof({
           "sourcemaps and release creation are enabled when token is present",
           "expected enabled upload path with release deployment metadata",
         ),
-  );
-
-  checks.push(
     resolveSentryReleaseName({
       VERCEL_GIT_COMMIT_SHA: "commit-from-vercel",
     }) === "commit-from-vercel"
@@ -140,10 +138,12 @@ export function buildSentryReleaseSourcemapProof({
           "expected placeholder release variables to be ignored",
         ),
   );
-  const buildEnv = new Set(turbo?.tasks?.build?.env ?? []);
+  const buildEnv = new Set(turbo?.tasks?.build?.env);
+
   const missingTurboKeys = REQUIRED_TURBO_ENV.filter(
     (key) => !buildEnv.has(key),
   );
+
   checks.push(
     missingTurboKeys.length === 0
       ? pass("Turbo build hash includes Sentry build inputs")
@@ -169,22 +169,23 @@ export function formatSentryReleaseSourcemapProof(proof) {
 
   for (const check of proof.checks) {
     lines.push(`- ${check.status.toUpperCase()}: ${check.name}`);
+
     if (check.details) {
       lines.push(`  ${check.details}`);
     }
   }
 
-  lines.push("");
-  lines.push("Secret values printed: no");
   lines.push(
+    "",
+    "Secret values printed: no",
     "SENTRY_AUTH_TOKEN behavior: build-only; when absent, source map upload is disabled. The SDK injects release.name; build diagnostics telemetry is disabled.",
+    "",
   );
-  lines.push("");
 
   return lines.join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url)) {
   const proof = buildSentryReleaseSourcemapProof();
   console.log(formatSentryReleaseSourcemapProof(proof));
   process.exitCode = proof.ok ? 0 : 1;

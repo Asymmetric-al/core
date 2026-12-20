@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
@@ -69,7 +70,7 @@ const row = (
   over: Partial<DonorPortalDonationRow>,
 ): DonorPortalDonationRow => ({
   id: "g1",
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   status: "completed",
   donation_type: null,
@@ -90,7 +91,7 @@ const row = (
 const line = (
   postedGiftId: string,
   donationId: string | null,
-  cents = 10300,
+  cents = 10_300,
 ): PostedEffectiveLineForTenant => ({
   tenant_id: donor.tenant_id,
   donor_id: donor.id,
@@ -144,12 +145,12 @@ function built(receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>) {
       line("posted-old-path", "old-path", 2500),
       line("posted-imported", null, 4000),
     ],
-    ...(receiptFiles ? { receiptFiles } : {}),
+    ...(receiptFiles && { receiptFiles }),
   });
 }
 
 const byId = (snapshot: ReturnType<typeof built>, id: string) =>
-  snapshot.donations.find((donation) => donation.id === id)!;
+  defined(snapshot.donations.find((donation) => donation.id === id));
 
 describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (rule 3)", () => {
   it("carries each posted gift's file on its history entry, by the posted gift, without legacy receiptUrl", () => {
@@ -160,6 +161,7 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
         ["posted-imported", READY("posted-imported")],
       ]),
     );
+
     expect(byId(snapshot, "line-based")).toMatchObject({
       receiptFile: READY("posted-line-based"),
     });
@@ -170,6 +172,7 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
       receiptFile: READY("posted-imported"),
     });
     expect("receiptFile" in byId(snapshot, "old-path-no-facts")).toBe(false);
+
     for (const donation of snapshot.donations) {
       expect("receiptUrl" in donation, donation.id).toBe(false);
     }
@@ -179,6 +182,7 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
     const before = built();
     const empty = built(new Map());
     expect(empty).toEqual(before);
+
     for (const donation of before.donations) {
       expect("receiptFile" in donation, donation.id).toBe(false);
     }
@@ -202,6 +206,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       is_anonymous: false,
       posted_at: "2026-03-01T00:00:00Z",
     });
+
     const { client, reads } = fakeAdmin({
       donations: [
         {
@@ -279,20 +284,25 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
         url: `/api/donor/receipt-files/${receiptFixtureId(11)}`,
       },
     });
+
     const moved = snapshot.donations.find(
       (donation) => donation.id === receiptFixtureId(12),
     );
+
     expect(moved && "receiptFile" in moved).toBe(false);
+
     const receiptReads = reads.filter(
-      (entry) => entry.table === "donor_own_receipt_file_states",
+      (entry) => entry.table === "donor_own_receipt_file_projections",
     );
+
     expect(receiptReads.length).toBeGreaterThan(0);
+
     for (const read of receiptReads) {
       expect(read.filters.tenant_id, read.table).toBe("t-1");
     }
   });
 
-  it("(item 1) with no rendering configuration in the donor app, shows 'not ready' only for a file whose claim is live, and nothing new for a waiting, held, failed, lapsed or missing file", async () => {
+  it("(item 1, D-18 AL-2681: donor portal maps queued/rendering files to pending and held/failed/unknown-template files to unavailable) exposes pending, unavailable and ready projections without requiring rendering env in donor app", async () => {
     vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", undefined);
     expect(receiptFileRenderingOn()).toBe(false);
     const { client } = portalWithFiles(fileStateCases());
@@ -307,7 +317,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
   });
 
   it("(item 3) asks for the file states of the gifts the snapshot shows, and of no other", async () => {
-    const line = (
+    const postedLine = (
       postedGiftId: string,
       input: { donationId?: string; date: string; cents?: number },
     ) => ({
@@ -325,6 +335,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       is_anonymous: false,
       posted_at: `${input.date}T00:00:00Z`,
     });
+
     const donations = Array.from({ length: 251 }, (_, index) => ({
       id: `g-${index + 1}`,
       amount: 1000,
@@ -333,13 +344,14 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       gift_date: "2026-06-01",
       created_at: "2026-06-01T00:00:00.000Z",
     }));
+
     const { client, reads } = fakeAdmin({
       donations,
       postedLines: [
-        line("pg-shown", { donationId: "g-1", date: "2026-06-01" }),
-        line("pg-newer", { date: "2026-07-01" }),
-        line("pg-older", { date: "2026-01-01" }),
-        line("pg-nothing", { date: "2026-07-02", cents: 0 }),
+        postedLine("pg-shown", { donationId: "g-1", date: "2026-06-01" }),
+        postedLine("pg-newer", { date: "2026-07-01" }),
+        postedLine("pg-older", { date: "2026-01-01" }),
+        postedLine("pg-nothing", { date: "2026-07-02", cents: 0 }),
       ],
       tables: {
         posted_gift_entries: [],
@@ -358,9 +370,19 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     expect(shown).toContain("pg-newer");
     expect(shown).not.toContain("pg-older");
     expect(shown).not.toContain("pg-nothing");
+
     const asked = reads
-      .filter((entry) => entry.table === "donor_own_receipt_file_states")
+      .filter((entry) => entry.table === "donor_own_receipt_file_projections")
       .flatMap((entry) => entry.lists.posted_gift_id ?? []);
-    expect([...new Set(asked)].sort()).toEqual(["pg-newer", "pg-shown"]);
+
+    expect(
+      [...new Set(asked)].sort((left, right) => {
+        if (left === right) {
+          return 0;
+        }
+
+        return left < right ? -1 : 1;
+      }),
+    ).toEqual(["pg-newer", "pg-shown"]);
   });
 });

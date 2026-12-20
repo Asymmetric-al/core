@@ -19,27 +19,34 @@ import {
   PRODUCTION_PATH,
   read,
   refusedFirstLine,
-  type GhScenario,
 } from "./harness";
+import type { GhScenario } from "./harness";
 
 const LABEL = { status: 0, stdout: '{"name":"release-blocker"}' };
 const NONE = { status: 0, stdout: "" };
 const ONE = { status: 0, stdout: `${item(2273, { title: "Hold" })}\n` };
+
 const BLOCKER_LINE =
   "  #2273 Hold https://github.com/Asymmetric-al/core/issues/2273";
+
 const GATES = [
   ["run", "verify:deployment-discipline"],
   ["run", "ci:preflight", "--", "--full"],
 ];
 
 const sandboxes: ReturnType<typeof makeSandbox>[] = [];
+
 function sandbox(scenario: GhScenario | false) {
   const box = makeSandbox(scenario);
   sandboxes.push(box);
+
   return box;
 }
+
 afterEach(() => {
-  for (const box of sandboxes.splice(0)) box.cleanup();
+  for (const box of sandboxes.splice(0)) {
+    box.cleanup();
+  }
 });
 
 describe("issue #2277 criterion 8: wiring and placement (source)", () => {
@@ -55,18 +62,27 @@ describe("issue #2277 criterion 8: wiring and placement (source)", () => {
 
   it("has exactly two calls, placed per §2.2, at main()'s top level", () => {
     expect(calls).toHaveLength(2);
-    const [first, second] = calls as [number, number];
+    const [first, second] = calls;
+
+    if (first === undefined || second === undefined) {
+      throw new Error("Missing release blocker check");
+    }
+
     const clean = source.indexOf("assertCleanWorktree();");
     const discipline = source.indexOf('runGate("verify deployment discipline"');
+
     const onDevelop = source.indexOf(
       "assertReleaseSourceIsOnDevelop(args.remote, commit)",
     );
+
     const push = source.search(
       /(?<!function )\bpushProduction\(\{ remote: args/u,
     );
+
     for (const anchor of [clean, discipline, onDevelop, push]) {
       expect(anchor).toBeGreaterThan(-1);
     }
+
     expect(clean).toBeLessThan(first);
     expect(first).toBeLessThan(discipline);
     expect(onDevelop).toBeLessThan(second);
@@ -81,7 +97,8 @@ describe("issue #2277 criterion 8: wiring and placement (source)", () => {
     // Neither call sits inside a dryRun branch: same indent as
     // `assertCleanWorktree();`, and no dryRun test between anchor and call.
     const indentAt = (index: number) =>
-      /^[ \t]*/u.exec(source.slice(source.lastIndexOf("\n", index) + 1))![0];
+      /^[ \t]*/u.exec(source.slice(source.lastIndexOf("\n", index) + 1))?.[0];
+
     expect(indentAt(first)).toBe(indentAt(clean));
     expect(indentAt(second)).toBe(indentAt(clean));
     expect(source.slice(clean, first)).not.toMatch(/dryRun/u);
@@ -103,28 +120,36 @@ describe("issue #2277 criterion 9 (production.mjs): no secrets, no override", ()
     // Gate lines: the release-blockers.mjs import and the two §2.2 anchor
     // spans that hold the calls. Env use elsewhere in the file is out of scope.
     const source = read(PRODUCTION_PATH);
+
     const span = (from: string, to: RegExp) => {
       const start = source.indexOf(from);
       expect(start, from).toBeGreaterThan(-1);
       const end = start + source.slice(start).search(to);
       expect(end, String(to)).toBeGreaterThan(start);
+
       return source.slice(start, end);
     };
+
     const preFlight = span(
       "assertCleanWorktree();",
       /runGate\("verify deployment discipline"/u,
     );
+
     const prePush = span(
       "assertReleaseSourceIsOnDevelop(args.remote, commit)",
       /(?<!function )\bpushProduction\(\{ remote: args/u,
     );
+
     const imports = source
       .split("\n")
       .filter((line) => line.includes("release-blockers.mjs"));
+
     expect(imports.length, "release-blockers.mjs import").toBeGreaterThan(0);
+
     for (const gate of [preFlight, prePush]) {
       expect(gate).toMatch(/\bassertNoReleaseBlockers\s*\(/u);
     }
+
     for (const text of [preFlight, prePush, ...imports]) {
       expect(text).not.toMatch(/process\.env/u);
     }
@@ -154,7 +179,7 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
     expect(box.bunCalls()).toEqual(GATES);
     expect(box.ghCalls()).toHaveLength(4);
     expect(box.productionMoved()).toBe(false);
-    expect(r.output).not.toMatch(/==> pushing /u);
+    expect(r.output).not.toMatch(/[=]=> pushing /u);
   });
 
   it("with none open, both stages pass in order and the release proceeds", () => {
@@ -201,6 +226,7 @@ describe("issue #2277 criterion 8: release:production behavior", () => {
       label: { status: 1, stderr: "gh: Not Found (HTTP 404)" },
       lists: [NONE, NONE],
     });
+
     const r = box.release("--dry-run");
     expect(r.status, r.output).not.toBe(0);
     expect(r.output).toContain(

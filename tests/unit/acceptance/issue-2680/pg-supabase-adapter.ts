@@ -1,12 +1,8 @@
-import pg from "pg";
-
-type PgErrorLike = {
-  code?: string;
-  message?: string;
-  detail?: string;
-  details?: string;
-  hint?: string;
-};
+import { readRows } from "../../../fixtures/pg-results";
+import { pgError } from "./harness";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { Client } from "pg";
 
 type Filter =
   | { kind: "eq"; col: string; val: unknown }
@@ -26,6 +22,7 @@ function assertIdent(name: string): string {
   if (!IDENT_RE.test(name)) {
     throw new Error(`Unsupported SQL identifier in test adapter: ${name}`);
   }
+
   return name;
 }
 
@@ -37,20 +34,18 @@ function parseSelectColumns(selectExpr: string): string[] {
     .map((col) => assertIdent(col));
 }
 
-function toRpcError(error: unknown): {
-  code?: string;
-  message: string;
-  details?: string;
-  detail?: string;
-  hint?: string;
-} {
-  const err = error as PgErrorLike;
+function toRpcError(error: unknown) {
+  const err = pgError(error);
+  const fields = isRecord(error) ? error : undefined;
+  const detail = fields?.detail ?? fields?.details;
+  const details = isString(detail) ? detail : undefined;
+
   return {
-    code: err?.code,
-    message: err?.message ?? String(error),
-    details: err?.detail ?? err?.details,
-    detail: err?.detail ?? err?.details,
-    hint: err?.hint,
+    code: err.code,
+    message: err.message ?? String(error),
+    details,
+    detail: details,
+    hint: err.hint,
   };
 }
 
@@ -65,12 +60,14 @@ async function withPgRole<T>(
   connectionString: string,
   role: "authenticated" | "service_role",
   session: RealPgSessionSpec | null,
-  fn: (client: pg.Client) => Promise<T>,
+  fn: (client: Client) => Promise<T>,
 ): Promise<T> {
-  const client = new pg.Client({ connectionString });
+  const client = new Client({ connectionString });
   await client.connect();
+
   try {
     await client.query("begin");
+
     if (role === "authenticated" && session) {
       await client.query(
         `select set_config('request.jwt.claims', $1, true),
@@ -93,8 +90,10 @@ async function withPgRole<T>(
     } else {
       await client.query("set local role service_role");
     }
+
     const result = await fn(client);
     await client.query("commit");
+
     return result;
   } catch (error) {
     await client.query("rollback").catch(() => undefined);
@@ -110,7 +109,7 @@ export function createRealPgSupabaseClient(
     | { role: "authenticated"; session: RealPgSessionSpec }
     | { role: "service_role" },
 ) {
-  const run = <T>(fn: (client: pg.Client) => Promise<T>) =>
+  const run = <T>(fn: (client: Client) => Promise<T>) =>
     withPgRole(
       connectionString,
       mode.role,
@@ -140,8 +139,10 @@ export function createRealPgSupabaseClient(
           const rows = await run(async (pgClient) => {
             const values: unknown[] = [];
             const whereClauses: string[] = [];
+
             for (const filter of filters) {
               const col = assertIdent(filter.col);
+
               if (filter.kind === "is") {
                 whereClauses.push(`${col} is null`);
               } else {
@@ -149,20 +150,24 @@ export function createRealPgSupabaseClient(
                 whereClauses.push(`${col} = $${values.length}`);
               }
             }
+
             const whereSql =
               whereClauses.length > 0
                 ? ` where ${whereClauses.join(" and ")}`
                 : "";
+
+            const implicitLimit =
+              singleMode === "maybeSingle" ? " limit 2" : "";
+
             const limitSql =
-              limitCount !== null
-                ? ` limit ${limitCount}`
-                : singleMode === "maybeSingle"
-                  ? " limit 2"
-                  : "";
+              limitCount === null ? implicitLimit : ` limit ${limitCount}`;
+
             const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
             const res = await pgClient.query(sql, values);
-            return res.rows as Record<string, unknown>[];
+
+            return readRows(res.rows);
           });
+
           if (singleMode === "maybeSingle") {
             if (rows.length > 1) {
               return {
@@ -174,8 +179,10 @@ export function createRealPgSupabaseClient(
                 },
               };
             }
+
             return { data: rows[0] ?? null, error: null };
           }
+
           return { data: rows, error: null };
         } catch (error) {
           return { data: null, error: toRpcError(error) };
@@ -185,31 +192,44 @@ export function createRealPgSupabaseClient(
       const chain = {
         select: (expr: string) => {
           selectCols = expr.trim() === "*" ? ["*"] : parseSelectColumns(expr);
+
           return chain;
         },
         eq: (col: string, val: unknown) => {
           filters.push({ kind: "eq", col, val });
+
           return chain;
         },
         is: (col: string, val: null) => {
           filters.push({ kind: "is", col, val });
+
           return chain;
         },
         limit: (n: number) => {
           limitCount = n;
+
           return execute("many");
         },
         maybeSingle: () => execute("maybeSingle"),
       };
+
       return chain;
     },
-    rpc: async (name: string, params: Record<string, unknown> = {}) => {
+    rpc: async (name: string, params: unknown = {}) => {
       const safeName = assertIdent(name);
+
+      if (!isRecord(params)) {
+        throw new TypeError("Expected named PostgreSQL RPC arguments");
+      }
+
       const entries = Object.entries(params);
+
       const argsSql = entries
         .map(([key], index) => `${assertIdent(key)} := $${index + 1}`)
         .join(", ");
+
       const values = entries.map(([, val]) => val);
+
       try {
         const res = await run(async (pgClient) => {
           if (TABLE_RETURNING_RPCS.has(safeName)) {
@@ -217,14 +237,18 @@ export function createRealPgSupabaseClient(
               `select * from public.${safeName}(${argsSql})`,
               values,
             );
-            return queryRes.rows;
+
+            return readRows(queryRes.rows);
           }
-          const queryRes = await pgClient.query(
+
+          const queryRes = await pgClient.query<{ res: unknown }>(
             `select public.${safeName}(${argsSql}) as res`,
             values,
           );
+
           return queryRes.rows[0]?.res ?? null;
         });
+
         return { data: res, error: null };
       } catch (error) {
         return { data: null, error: toRpcError(error) };

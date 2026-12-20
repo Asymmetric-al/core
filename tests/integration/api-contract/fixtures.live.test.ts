@@ -4,9 +4,10 @@
  * next one. The failure is injected at the fixture's last write (the fund)
  * through a client that otherwise passes every query to the real database.
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
+import type { FixtureDatabase } from "./live-stack";
 import { adminDatabase, describeLive } from "./live-stack";
 
 import type pg from "pg";
@@ -21,37 +22,43 @@ describeLive("tenant fixture cleanup", (stack) => {
   });
 
   afterAll(async () => {
-    if (!db) return;
+    if (db === undefined) {
+      return;
+    }
+
     // Whatever the assertions found, leave nothing behind for later tests.
-    if (written.tenantId)
+    if (written.tenantId) {
       await removeTenantFixture(db, {
         tenantId: written.tenantId,
         userId: written.userId,
-      } as Parameters<typeof removeTenantFixture>[1]);
+      });
+    }
+
     await db.end();
   });
 
   /** The real client, except that the insert into `failAt` throws. */
-  function failingAt(failAt: string): pg.Client {
-    return new Proxy(db, {
-      get(target, property, receiver) {
-        if (property !== "query")
-          return Reflect.get(target, property, receiver);
-        return async (sql: unknown, values?: unknown[]) => {
-          const text = typeof sql === "string" ? sql : "";
-          if (text.startsWith('insert into "public"."tenants"'))
-            written.tenantId = String(values?.[0]);
-          if (text.startsWith('insert into "auth"."users"'))
-            written.userId = String(values?.[0]);
-          if (text.startsWith(`insert into ${failAt}`))
-            throw new Error(`injected failure at ${failAt}`);
-          return target.query(sql as string, values);
-        };
+  function failingAt(failAt: string): FixtureDatabase {
+    return {
+      async query(text, values) {
+        if (text.startsWith('insert into "public"."tenants"')) {
+          written.tenantId = String(values?.[0]);
+        }
+
+        if (text.startsWith('insert into "auth"."users"')) {
+          written.userId = String(values?.[0]);
+        }
+
+        if (text.startsWith(`insert into ${failAt}`)) {
+          throw new Error(`injected failure at ${failAt}`);
+        }
+
+        return await db.query(text, values);
       },
-    });
+    };
   }
 
-  it("removes every row it wrote when a later write fails, then rethrows (D-18, AL-2678: the fixture's missionary names a Party, its login is linked to that Party as the migration's backfill links it, and its task carries the tenant, so the Parties and the link are removed and counted too)", async () => {
+  test("removes every row it wrote when a later write fails, then rethrows (D-18, AL-2678: the fixture's missionary names a Party, its login is linked to that Party as the migration's backfill links it, and its task carries the tenant, so the Parties and the link are removed and counted too)", async () => {
     await expect(
       createTenantFixture(failingAt('"public"."funds"'), "Cleanup"),
     ).rejects.toThrow(/injected failure at "public"."funds"/);
@@ -66,7 +73,7 @@ describeLive("tenant fixture cleanup", (stack) => {
        union all select 'public.parties', count(*)::int from public.parties where tenant_id = $1
        union all select 'public.account_links', count(*)::int from public.account_links where tenant_id = $1
        union all select 'public.donors', count(*)::int from public.donors where tenant_id = $1
-       union all select 'public.missionary_tasks', count(*)::int from public.missionary_tasks where missionary_id = $2
+       union all select 'public.missionary_tasks', count(*)::int from public.missionary_tasks where tenant_id = $1
        union all select 'public.donor_pledges', count(*)::int from public.donor_pledges where tenant_id = $1
        union all select 'public.donations', count(*)::int from public.donations where tenant_id = $1
        union all select 'public.posts', count(*)::int from public.posts where tenant_id = $1
@@ -76,6 +83,7 @@ describeLive("tenant fixture cleanup", (stack) => {
        union all select 'public.legal_entities', count(*)::int from public.legal_entities where tenant_id = $1`,
       [written.tenantId, written.userId],
     );
+
     console.info(
       `API contract: a fixture failing at its last write left ${
         rows

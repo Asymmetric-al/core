@@ -20,12 +20,15 @@ afterEach(() => {
   cleanup();
 });
 
+const skipRetry = () => undefined;
+
 function ReportHarness({
-  retry = () => undefined,
+  retry = skipRetry,
 }: {
   retry?: () => void | Promise<void>;
 }) {
   const failure = useSupportFailureRecovery();
+
   return (
     <button
       type="button"
@@ -50,7 +53,8 @@ describe("SupportFailureBanner", () => {
         <SupportFailureBanner />
       </SupportFailureRecoveryProvider>,
     );
-    expect(container.children.length).toBe(0);
+
+    expect(container.children).toHaveLength(0);
   });
 
   it("renders an aria-live banner with Retry + Dismiss when a failure is reported", () => {
@@ -92,6 +96,7 @@ describe("SupportFailureBanner", () => {
       const returnFocus = vi.fn(() =>
         screen.getByRole("button", { name: "Inbox view" }).focus(),
       );
+
       render(
         <SupportFailureRecoveryProvider>
           <ReportHarness retry={retry} />
@@ -100,6 +105,7 @@ describe("SupportFailureBanner", () => {
         </SupportFailureRecoveryProvider>,
       );
       fireEvent.click(screen.getByRole("button", { name: /Trigger failure/i }));
+
       return returnFocus;
     }
 
@@ -129,18 +135,22 @@ describe("SupportFailureBanner", () => {
 
     it("leaves focus where the agent moved it while the retry ran", async () => {
       let finish: () => void = () => undefined;
+
       const returnFocus = renderWithFocusTarget(
         () =>
           new Promise<void>((resolve) => {
             finish = resolve;
           }),
       );
+
       const retry = screen.getByRole("button", { name: /retry/i });
       retry.focus();
       fireEvent.click(retry);
+
       const elsewhere = screen.getByRole("button", {
         name: /Trigger failure/i,
       });
+
       elsewhere.focus();
       await act(async () => finish());
       expect(screen.queryByRole("status")).toBeNull();

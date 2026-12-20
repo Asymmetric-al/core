@@ -1,8 +1,28 @@
+import { entryAt } from "../../../../packages/api/tests/fixtures/defined";
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readPgFailure } from "../issue-2678/harness";
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import type { readRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
 import {
@@ -16,29 +36,15 @@ import {
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
-const staffSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
-vi.mock("@asym/auth/context", async (load) => ({
-  ...(await load<typeof import("@asym/auth/context")>()),
-  getAuthContext: staffSession.auth,
-}));
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (load) => ({
-    ...(await load<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: staffSession.client,
-  }),
-);
-
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 type Ctx = { userId: string; tenantId: string; assignmentId: string };
+
 type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
@@ -63,7 +69,7 @@ type AdjustmentRow = {
   id: string;
   donation_id: string;
   status: string;
-  effective_values: Record<string, unknown>;
+  effective_values: JsonObject;
   created_at: string;
 };
 
@@ -76,8 +82,9 @@ type PartnerRow = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 lane A4 (audit C1 N7, fix round): each worker's raw legacy readers return that worker's own share of a moved or split gift, name a donor only for a gift given to that worker, and nothing to a former worker (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seq = 0;
+
     const id = {
       tenantA: randomUUID(),
       tenantB: randomUUID(),
@@ -122,26 +129,31 @@ describe.skipIf(!ADMIN_URL)(
       adjReversed: randomUUID(),
       adjTenantB: randomUUID(),
     };
+
     const ctxA: Ctx = {
       userId: id.userA,
       tenantId: id.tenantA,
       assignmentId: id.memA,
     };
+
     const ctxB: Ctx = {
       userId: id.userB,
       tenantId: id.tenantA,
       assignmentId: id.memB,
     };
+
     const ctxDonor: Ctx = {
       userId: id.userDonor,
       tenantId: id.tenantA,
       assignmentId: id.memDonor,
     };
+
     const staffCtx = {
       userId: id.staffUser,
       tenantId: id.tenantA,
       assignmentId: id.staffMembership,
     };
+
     const allGifts = [
       id.moved,
       id.movedPending,
@@ -154,13 +166,14 @@ describe.skipIf(!ADMIN_URL)(
       id.tenantBGift,
     ];
 
-    async function asCaller<T extends pg.QueryResultRow>(
+    async function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],
     ): Promise<Outcome<T>> {
       const sp = `sp_a4_moved_${++seq}`;
       await db.query(`SAVEPOINT ${sp}`);
+
       try {
         const sessionId = await fixtureSessionId(
           db,
@@ -168,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
           ctx.userId,
           ctx === staffCtx ? ctx.tenantId : undefined,
         );
+
         await db.query("SET LOCAL ROLE authenticated");
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -187,17 +201,27 @@ describe.skipIf(!ADMIN_URL)(
         const res = await db.query<T>(sql, params);
         await db.query("RESET ROLE");
         await db.query(`RELEASE SAVEPOINT ${sp}`);
+
         return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = err as { code?: string; message?: string };
-        return { ok: false, code: e.code, message: e.message ?? String(err) };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
+
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
+
+        return { ok: false, code: e.code, message };
       }
     }
 
     function rowsOf<T>(outcome: Outcome<T>): T[] {
       expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
+
       return outcome.ok ? outcome.rows : [];
     }
 
@@ -246,45 +270,83 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     async function staffRuleNetShares(workerId: string, giftIds: string[]) {
-      const gifts = await db.query<Record<string, unknown>>(
+      const gifts = await db.query<
+        Pick<
+          Tables<"donations">,
+          "id" | "currency" | "status" | "fund_id" | "missionary_id"
+        > & { amount: string; refund_amount: string }
+      >(
         `SELECT id, amount, refund_amount, currency, status, fund_id, missionary_id
            FROM public.donations WHERE id = ANY ($1::uuid[])`,
         [giftIds],
       );
-      const adjustments = await db.query<Record<string, unknown>>(
+
+      const adjustments = await db.query<AdjustmentRow>(
         `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
            FROM public.contribution_adjustments
           WHERE donation_id = ANY ($1::uuid[]) AND status = 'applied'
           ORDER BY created_at, id`,
         [giftIds],
       );
+
       return Object.fromEntries(
         giftIds.map((giftId) => {
-          const gift = gifts.rows.find((row) => row.id === giftId)!;
+          const gift = readRequiredRow(
+            gifts.rows.find((row) => row.id === giftId),
+          );
+
           const worker = toWorkerLegacyGift(
-            gift as never,
+            gift,
             adjustments.rows
               .filter((row) => row.donation_id === giftId)
               .map((row) => mapContributionAdjustmentRow(row)),
             workerId,
           );
+
           return [
             giftId,
-            worker ? { net: worker.amount, status: worker.status } : null,
+            worker === null
+              ? null
+              : { net: worker.amount, status: worker.status },
           ];
         }),
       );
     }
 
-    function jsonAt(row: Record<string, unknown>, column: string) {
-      const [head, ...path] = column.split(/->>?/);
-      let value: unknown = row[head!];
-      for (const key of path) {
-        value =
-          value && typeof value === "object"
-            ? (value as Record<string, unknown>)[key]
-            : undefined;
+    type StaffRow = ReturnType<typeof readRow>;
+
+    function isText(value: unknown): value is string {
+      return typeof value === "string";
+    }
+
+    function isJsonContainer(value: unknown): value is StaffRow | unknown[] {
+      return isRecord(value) || Array.isArray(value);
+    }
+
+    function jsonField(value: StaffRow | unknown[], key: string) {
+      if (isRecord(value)) {
+        return value[key];
       }
+
+      if (key === "length") {
+        return value.length;
+      }
+
+      const index = Number(key);
+
+      return String(index) === key && Number.isInteger(index)
+        ? value[index]
+        : undefined;
+    }
+
+    function jsonAt(row: StaffRow, column: string) {
+      const path = column.split(/->>?/);
+      let value: unknown = row;
+
+      for (const key of path) {
+        value = isJsonContainer(value) ? jsonField(value, key) : undefined;
+      }
+
       return value;
     }
 
@@ -297,95 +359,116 @@ describe.skipIf(!ADMIN_URL)(
           )
         );
       }
-      if (needle && typeof needle === "object") {
+
+      if (isRecord(needle)) {
         return (
-          !!haystack &&
-          typeof haystack === "object" &&
+          isJsonContainer(haystack) &&
           Object.entries(needle).every(([key, want]) =>
-            containsAll((haystack as Record<string, unknown>)[key], want),
+            containsAll(jsonField(haystack, key), want),
           )
         );
       }
+
       return haystack === needle;
     }
 
-    function staffReaderOver(
-      tables: Record<string, Record<string, unknown>[]>,
-    ) {
-      const builder = (source: Record<string, unknown>[]) => {
-        const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+    function staffReaderOver(tables: Record<string, StaffRow[]>) {
+      const builder = (source: StaffRow[]) => {
+        const filters: ((row: StaffRow) => boolean)[] = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
         let selection = "";
         let donorWorker: unknown;
+
         const query = {
           select(columns: string) {
             selection = columns;
+
             return query;
           },
           eq(column: string, value: unknown) {
             if (column === "naming_donor.ministry_assignment_id") {
               donorWorker = value;
+
               return query;
             }
+
             filters.push(
               (row) => String(jsonAt(row, column)) === String(value),
             );
+
             return query;
           },
           neq(column: string, value: unknown) {
             filters.push(
               (row) => String(jsonAt(row, column)) !== String(value),
             );
+
             return query;
           },
           gte(column: string, value: string) {
             filters.push((row) => String(jsonAt(row, column)) >= value);
+
             return query;
           },
           in(column: string, values: unknown[]) {
             filters.push((row) =>
               values.map(String).includes(String(row[column])),
             );
+
             return query;
           },
           contains(column: string, value: unknown) {
-            const needle =
-              typeof value === "string" ? JSON.parse(value) : value;
+            const needle: unknown = isText(value) ? JSON.parse(value) : value;
+
             filters.push((row) => containsAll(jsonAt(row, column), needle));
+
             return query;
           },
           filter(column: string, operator: string, value: string) {
             expect(operator).toBe("cs");
+
             return query.contains(column, value);
           },
           order(column: string) {
             orders.push(column);
+
             return query;
           },
           range(from: number, to: number) {
             window = [from, to];
+
             return query;
           },
           async maybeSingle() {
             const rows = source.filter((row) =>
               filters.every((filter) => filter(row)),
             );
+
             expect(rows.length).toBeLessThanOrEqual(1);
+
             return { data: rows[0] ?? null, error: null };
           },
-          then(resolve: (value: unknown) => unknown) {
+          execute() {
             let rows = source.filter((row) => filters.every((f) => f(row)));
             rows = [...rows].sort((left, right) => {
               for (const column of orders) {
                 const compared = String(left[column]).localeCompare(
                   String(right[column]),
                 );
-                if (compared !== 0) return compared;
+
+                if (compared !== 0) {
+                  return compared;
+                }
               }
+
               return 0;
             });
-            if (window) rows = rows.slice(window[0], window[1] + 1);
+
+            if (window) {
+              rows = rows.slice(window[0], window[1] + 1);
+            }
+
             if (source === tables.donations) {
               rows = rows.map(({ is_anonymous, donor_worker_id, ...gift }) => ({
                 ...gift,
@@ -400,11 +483,14 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               }));
             }
-            return Promise.resolve({ data: rows, error: null }).then(resolve);
+
+            return { data: rows, error: null };
           },
         };
+
         return query;
       };
+
       return {
         from: (table: string) => builder(tables[table] ?? []),
         rpc: (name: string, args: { p_donor_ids?: string[] }) => {
@@ -415,14 +501,34 @@ describe.skipIf(!ADMIN_URL)(
               [args.p_donor_ids],
             ).then((outcome) => ({ data: rowsOf(outcome), error: null }));
           }
+
           expect(name).toBe("posted_gift_effective_lines_for_staff");
+
           return builder([]);
         },
       };
     }
 
     async function staffTenantTables() {
-      const donations = await asCaller<Record<string, unknown>>(
+      const donations = await asCaller<
+        Pick<
+          Tables<"donations">,
+          | "id"
+          | "tenant_id"
+          | "donor_id"
+          | "is_anonymous"
+          | "missionary_id"
+          | "fund_id"
+          | "currency"
+          | "status"
+          | "donation_type"
+          | "intake_format"
+          | "gift_date"
+          | "created_at"
+          | "amount"
+          | "refund_amount"
+        > & { donor_worker_id: string | null }
+      >(
         staffCtx,
         `SELECT gift.id::text AS id, gift.tenant_id::text AS tenant_id, gift.donor_id::text AS donor_id,
                 gift.is_anonymous, donor.ministry_assignment_id AS donor_worker_id,
@@ -435,7 +541,8 @@ describe.skipIf(!ADMIN_URL)(
           WHERE gift.tenant_id = $1`,
         [id.tenantA],
       );
-      const adjustments = await asCaller<Record<string, unknown>>(
+
+      const adjustments = await asCaller<AdjustmentRow & { tenant_id: string }>(
         staffCtx,
         `SELECT id::text AS id, tenant_id::text AS tenant_id, donation_id::text AS donation_id,
                 status, effective_values,
@@ -443,6 +550,7 @@ describe.skipIf(!ADMIN_URL)(
            FROM public.contribution_adjustments WHERE tenant_id = $1`,
         [id.tenantA],
       );
+
       return {
         missionaries: [id.workerA, id.workerB].map((workerId) => ({
           id: workerId,
@@ -560,10 +668,10 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id, name, email, giving_preferences)
-         VALUES ($1, $4, $6, $7, $10, $11, 'Moved Gift Donor', 'moved@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                ($2, $4, NULL, $8, $10, $11, 'Anonymous Gift Donor', 'anon@a4.test', '{"defaultAnonymousToRecipient": true}'::jsonb),
-                ($3, $5, NULL, $9, NULL, NULL, 'Tenant B Donor', 'tb@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, ministry_assignment_id, name, email, giving_preferences)
+         VALUES ($1, $4, $6, $7, $10, 'Moved Gift Donor', 'moved@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                ($2, $4, NULL, $8, $10, 'Anonymous Gift Donor', 'anon@a4.test', '{"defaultAnonymousToRecipient": true}'::jsonb),
+                ($3, $5, NULL, $9, NULL, 'Tenant B Donor', 'tb@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
           id.donor,
           id.donorAnon,
@@ -574,7 +682,6 @@ describe.skipIf(!ADMIN_URL)(
           id.partyDonor,
           id.partyDonorAnon,
           id.partyDonorB,
-          id.userA,
           id.workerA,
         ],
       );
@@ -707,8 +814,14 @@ describe.skipIf(!ADMIN_URL)(
         "worker B: net 3,866 and refund 133, on B's fund, with no donor named for a gift corrected onto B",
       ).toEqual([[id.split, 3999, 133, id.fundB, null, null, "completed"]]);
       expect(
-        Number(giftsA.find((gift) => gift.id === id.split)!.refund_amount) +
-          Number(giftsB.find((gift) => gift.id === id.split)!.refund_amount),
+        Number(
+          readRequiredRow(giftsA.find((gift) => gift.id === id.split))
+            .refund_amount,
+        ) +
+          Number(
+            readRequiredRow(giftsB.find((gift) => gift.id === id.split))
+              .refund_amount,
+          ),
       ).toBe(333);
       expect(JSON.stringify(giftsB)).not.toContain(id.fundA);
       expect(JSON.stringify(giftsB)).not.toContain(id.workerA);
@@ -718,25 +831,41 @@ describe.skipIf(!ADMIN_URL)(
 
     it("B1: the SQL split share is the app's splitCents share, line by line and for several lines together, over seeded totals and weights with zeros and ties", async () => {
       let seed = 2671;
-      const next = (bound: number) => {
-        seed = (seed * 1103515245 + 12345) % 2147483648;
+
+      const draw = (bound: number) => {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+
         return seed % bound;
       };
+
       const mismatches: unknown[] = [];
+
       for (let round = 0; round < 300; round += 1) {
-        const lines = 1 + next(5);
+        const lines = 1 + draw(5);
+
         const weights = Array.from({ length: lines }, () => {
-          const pick = next(6);
-          if (pick === 0) return 0;
-          if (pick === 1) return 2500;
-          return next(20_000);
+          const pick = draw(6);
+
+          if (pick === 0) {
+            return 0;
+          }
+
+          if (pick === 1) {
+            return 2500;
+          }
+
+          return draw(20_000);
         });
-        const total = next(4) === 0 ? next(10) : next(1_000_000);
+
+        const total = draw(4) === 0 ? draw(10) : draw(1_000_000);
         const expected = splitCents(total, weights);
+
         const masks = weights.map((_, index) =>
           weights.map((__, other) => other === index),
         );
+
         masks.push(weights.map((_, index) => index % 2 === 0));
+
         const shares = await db.query<{ share: string }>(
           `SELECT private.legacy_split_share($1::bigint, $2::numeric[], m.mask) AS share
              FROM pg_catalog.jsonb_array_elements($3::jsonb) WITH ORDINALITY AS e(value, ord)
@@ -748,17 +877,21 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY e.ord`,
           [total, weights, JSON.stringify(masks)],
         );
+
         const want = masks.map((mask) =>
           mask.reduce(
-            (sum, mine, index) => sum + (mine ? expected[index]! : 0),
+            (sum, mine, index) => sum + (mine ? entryAt(expected, index) : 0),
             0,
           ),
         );
+
         const got = shares.rows.map((row) => Number(row.share));
+
         if (JSON.stringify(got) !== JSON.stringify(want)) {
           mismatches.push({ total, weights, want, got });
         }
       }
+
       expect(mismatches).toEqual([]);
     });
 
@@ -766,7 +899,8 @@ describe.skipIf(!ADMIN_URL)(
       const splitFor = async (ctx: Ctx) =>
         (await adjustmentsFor(ctx)).find((row) => row.id === id.adjSplit)
           ?.effective_values;
-      expect(await splitFor(ctxB)).toEqual({
+
+      await expect(splitFor(ctxB)).resolves.toEqual({
         designationLines: [
           {
             id: "line-b",
@@ -776,7 +910,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
-      expect(await splitFor(ctxA)).toEqual({
+      await expect(splitFor(ctxA)).resolves.toEqual({
         designationLines: [
           {
             id: "line-a",
@@ -814,21 +948,81 @@ describe.skipIf(!ADMIN_URL)(
 
     it("N3: staff metrics match each worker's Home amounts and donor visibility for every gift", async () => {
       const tables = await staffTenantTables();
-      staffSession.client.mockReturnValue(staffReaderOver(tables));
-      staffSession.auth.mockResolvedValue({
-        isAuthenticated: true,
-        role: "admin",
-        ...staffCtx,
-        assignment: staffCtx,
-        memberships: [
-          {
-            tenantId: id.tenantA,
-            role: "staff",
-            staffRole: "development",
-            isActive: true,
-          },
-        ],
+      const reader = staffReaderOver(tables);
+      callerTransport(staffCtx, "staff", async (address, request) => {
+        const resource = address.pathname.replace("/rest/v1/", "");
+
+        if (resource === "rpc/staff_donor_recipient_anonymity") {
+          const args = z
+            .object({ p_donor_ids: z.array(z.string()) })
+            .parse(await request.json());
+
+          const result = await reader.rpc(
+            "staff_donor_recipient_anonymity",
+            args,
+          );
+
+          if (!("data" in result)) {
+            throw new Error("Expected anonymity rows");
+          }
+
+          return postgrestResult(result);
+        }
+
+        if (resource === "rpc/posted_gift_effective_lines_for_staff") {
+          const empty = reader.rpc("posted_gift_effective_lines_for_staff", {});
+
+          if (!("execute" in empty)) {
+            throw new Error("Expected posted lines");
+          }
+
+          return postgrestResult(empty.execute());
+        }
+
+        if (!Object.hasOwn(tables, resource) && resource !== "posted_gifts") {
+          throw new Error(`Unexpected staff read ${resource}`);
+        }
+
+        expect(request.method).toBe("GET");
+        const query = reader.from(resource);
+        const params = address.searchParams;
+        const offset = Number(params.get("offset") ?? 0);
+
+        for (const [column, value] of params) {
+          if (column === "select") {
+            query.select(value);
+          } else if (column === "order") {
+            for (const item of value.split(",")) {
+              query.order(item.replace(/[.]asc$/, ""));
+            }
+          } else if (column === "limit") {
+            query.range(offset, offset + Number(value) - 1);
+          } else if (column === "offset") {
+            continue;
+          } else if (value.startsWith("eq.")) {
+            query.eq(column, value.slice(3));
+          } else if (value.startsWith("neq.")) {
+            query.neq(column, value.slice(4));
+          } else if (value.startsWith("gte.")) {
+            query.gte(column, value.slice(4));
+          } else if (value.startsWith("in.(")) {
+            query.in(column, value.slice(4, -1).split(","));
+          } else if (value.startsWith("cs.")) {
+            query.filter(column, "cs", value.slice(3));
+          } else {
+            throw new Error(`Unexpected staff filter ${column}`);
+          }
+        }
+
+        if (resource === "missionaries") {
+          const result = await query.maybeSingle();
+
+          return Response.json(result.data === null ? [] : [result.data]);
+        }
+
+        return postgrestResult(query.execute());
       });
+
       for (const [ctx, workerId] of [
         [ctxB, id.workerB],
         [ctxA, id.workerA],
@@ -836,19 +1030,31 @@ describe.skipIf(!ADMIN_URL)(
         const response = await GET(
           new NextRequest(
             `http://localhost/api/missionaries/${workerId}/metrics`,
-            { headers: { authorization: "Bearer fixture" } },
+            {
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "staff",
+              },
+            },
           ),
           { params: Promise.resolve({ id: workerId }) },
         );
+
         expect(response.status).toBe(200);
-        const staff: {
-          donations: Array<{
-            id: string;
-            amount: number;
-            status: string;
-            donor_id: string | null;
-          }>;
-        } = await response.json();
+
+        const staff = z
+          .object({
+            donations: z.array(
+              z.looseObject({
+                id: z.string(),
+                amount: z.number(),
+                status: z.string(),
+                donor_id: z.string().nullable(),
+              }),
+            ),
+          })
+          .parse(await response.json());
+
         const home = projectMetricsMoney(
           (await giftsFor(ctx)).map((gift) => ({
             ...gift,
@@ -856,18 +1062,23 @@ describe.skipIf(!ADMIN_URL)(
             refund_amount: Number(gift.refund_amount),
           })),
         ).donations;
+
         expect(staff.donations.map((gift) => gift.id).sort()).toEqual(
           home.map((gift) => gift.id).sort(),
         );
+
         for (const row of staff.donations) {
           expect(row).not.toHaveProperty("is_anonymous");
           expect(row).not.toHaveProperty("naming_donor");
         }
+
         for (const gift of home) {
           const { id: giftId, amount, status, donor_id } = gift;
+
           const fixture = Object.entries(id).find(
             ([, value]) => value === giftId,
           )?.[0];
+
           expect
             .soft(
               staff.donations.find((row) => row.id === giftId),
@@ -953,16 +1164,27 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("N2: the partner reader returns the derived naming flag and no preferences object, with the same rule as the gift reader", async () => {
+      const compareProjection = (left: unknown[], right: unknown[]) => {
+        const a = String(left);
+        const b = String(right);
+
+        if (a === b) {
+          return 0;
+        }
+
+        return a < b ? -1 : 1;
+      };
+
       const toA = await partnersFor(ctxA, [id.donor, id.donorAnon]);
       expect(
         toA
           .map((row) => [row.id, row.named_to_worker, row.giving_preferences])
-          .sort(),
+          .sort(compareProjection),
       ).toEqual(
         [
           [id.donor, true, null],
           [id.donorAnon, false, null],
-        ].sort(),
+        ].sort(compareProjection),
       );
       const toB = await partnersFor(ctxB, [id.donor]);
       expect(
@@ -976,8 +1198,9 @@ describe.skipIf(!ADMIN_URL)(
         ctxDonor,
         "SELECT id FROM public.missionary_own_legacy_gifts()",
       );
-      expect(refused.ok).toBe(false);
-      if (!refused.ok) expect(refused.code).toBe("42501");
+
+      assert.isFalse(refused.ok);
+      expect(refused.code).toBe("42501");
     });
 
     it("is a definer reader owned by postgres that only authenticated may execute", async () => {
@@ -991,6 +1214,7 @@ describe.skipIf(!ADMIN_URL)(
            FROM pg_proc AS p
           WHERE p.oid = to_regprocedure('public.missionary_own_legacy_gifts()')`,
       );
+
       expect(marks.rows).toEqual([
         {
           owner: "postgres",

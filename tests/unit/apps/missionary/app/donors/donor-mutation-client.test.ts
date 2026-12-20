@@ -8,17 +8,6 @@ import {
 
 import type { EditDonorFormValues } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
 
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
-
 const donorFormValues: EditDonorFormValues = {
   name: "Ada Lovelace",
   phone: "",
@@ -44,16 +33,16 @@ const donorFormValues: EditDonorFormValues = {
 };
 
 afterEach(() => {
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("donor mutation client", () => {
   it("posts donor activities through the missionary API boundary", async () => {
     const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response(JSON.stringify({ ok: true }), { status: 201 }),
-      );
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ok: true }, { status: 201 }));
+
+    vi.stubGlobal("fetch", fetchMock);
 
     const result = await insertDonorActivity({
       donorId: "donor-1",
@@ -62,31 +51,50 @@ describe("donor mutation client", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/api/missionary/donors/donor-1/activities",
       expect.objectContaining({
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        credentials: "same-origin",
         body: JSON.stringify({
           activityType: "call",
           note: "Left voicemail",
         }),
       }),
     );
+    expect(
+      Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
+    ).toEqual({
+      "content-type": "application/json",
+    });
   });
 
   it("returns API error messages for donor detail updates (the form sends no e-mail: fix round F17)", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ error: "Donor relationship not found" }), {
-        status: 404,
-      }),
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json(
+        { error: "Donor relationship not found" },
+        {
+          status: 404,
+        },
+      ),
     );
+
+    vi.stubGlobal("fetch", send);
 
     const result = await updateDonorDetails({
       donorId: "donor-1",
       value: donorFormValues,
     });
 
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/donors/donor-1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify(donorFormValues),
+        cache: "no-store",
+      }),
+    );
     expect(result).toEqual({
       ok: false,
       error: "Donor relationship not found",
@@ -95,7 +103,7 @@ describe("donor mutation client", () => {
   });
 
   it("keeps a refusal's status and code, so the page can tell the not-set-up answer from any other (WP7 1d, issue 2835 item 2; red: the code is dropped)", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    const send = vi.fn<typeof fetch>(async () =>
       Response.json(
         {
           error:
@@ -105,6 +113,9 @@ describe("donor mutation client", () => {
         { status: 409 },
       ),
     );
+
+    vi.stubGlobal("fetch", send);
+
     for (const result of [
       await insertDonorActivity({
         donorId: "donor-1",
@@ -120,5 +131,12 @@ describe("donor mutation client", () => {
       });
       expect(isWorkerRecordNotSetUpError(result)).toBe(true);
     }
+
+    expect(send.mock.calls.map(([path, init]) => [path, init?.method])).toEqual(
+      [
+        ["/api/missionary/donors/donor-1/activities", "POST"],
+        ["/api/missionary/donors/donor-1", "PATCH"],
+      ],
+    );
   });
 });

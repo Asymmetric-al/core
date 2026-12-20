@@ -24,6 +24,7 @@ import { WEB_STUDIO_SEGMENT } from "../../../../packages/auth/web-studio";
  */
 
 const USER = "00000000-0000-4000-8000-0000000e2e30";
+
 const ORGANIZATIONS = {
   "00000000-0000-0000-0000-000000000001": {
     assignmentId: "00000000-0000-4000-8000-0000000e2e31",
@@ -36,28 +37,41 @@ const ORGANIZATIONS = {
     funds: [{ id: "f-second", name: "Harbor Fund" }],
   },
 } as const;
+
 type TenantId = keyof typeof ORGANIZATIONS;
+
+function isTenant(value: string): value is TenantId {
+  return Object.hasOwn(ORGANIZATIONS, value);
+}
 
 function missionControlApi(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  const tenant = headers.get("x-asym-tenant") as TenantId | null;
-  const organization = tenant ? ORGANIZATIONS[tenant] : undefined;
+  const tenant = headers.get("x-asym-tenant");
+
+  const organization =
+    tenant && isTenant(tenant) ? ORGANIZATIONS[tenant] : undefined;
+
   if (
     !organization ||
     headers.get("x-asym-assignment") !== organization.assignmentId
   ) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
   const url = new URL(path, "http://localhost:3030");
+
   if (url.pathname === "/api/admin/missionaries") {
     const offset = Number(url.searchParams.get("offset") ?? 0);
+
     return Response.json({
       missionaries: offset === 0 ? organization.missionaries : [],
     });
   }
+
   if (url.pathname === "/api/admin/funds") {
     return Response.json({ funds: organization.funds });
   }
+
   return Response.json({ error: "Not found" }, { status: 404 });
 }
 
@@ -73,8 +87,10 @@ async function loadStudioDocument(tenant: TenantId) {
   vi.resetModules();
   vi.stubGlobal("fetch", vi.fn(missionControlApi));
   window.history.replaceState(null, "", "/web-studio/pages");
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   render(
     createElement(
       DocumentScopeProvider,
@@ -90,11 +106,13 @@ async function loadStudioDocument(tenant: TenantId) {
       null,
     ),
   );
+
   const [missionaries, funds, labels] = await Promise.all([
     import("../../../../apps/admin/src/cms-ui/web-studio/flows/studio-missionaries"),
     import("../../../../apps/admin/src/cms-ui/web-studio/flows/studio-funds"),
     import("../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/reference-labels"),
   ]);
+
   return { ...missionaries, ...funds, ...labels };
 }
 
@@ -106,16 +124,20 @@ afterEach(() => {
 describe("Web Studio's pickers and labels for a person in two organizations", () => {
   it.each([
     [
-      "00000000-0000-0000-0000-000000000001" as TenantId,
+      "00000000-0000-0000-0000-000000000001",
       { missionary: "Ada Demo", fund: "Demo Wells" },
       { missionary: "Ben Second", fund: "Harbor Fund" },
     ],
     [
-      "00000000-0000-0000-0000-000000000002" as TenantId,
+      "00000000-0000-0000-0000-000000000002",
       { missionary: "Ben Second", fund: "Harbor Fund" },
       { missionary: "Ada Demo", fund: "Demo Wells" },
     ],
-  ])(
+  ] satisfies [
+    TenantId,
+    { missionary: string; fund: string },
+    { missionary: string; fund: string },
+  ][])(
     "show only the selected organization's records (%s)",
     async (tenant, shown, other) => {
       const studio = await loadStudioDocument(tenant);
@@ -123,9 +145,11 @@ describe("Web Studio's pickers and labels for a person in two organizations", ()
       const missionaryNames = (await studio.fetchStudioMissionaries()).map(
         studio.studioMissionaryName,
       );
+
       const fundNames = (await studio.fetchStudioFunds()).map(
         (fund) => fund.name,
       );
+
       const labels = await studio.loadReferenceLabels({
         accessors: ["missionaryId", "fundId"],
       });

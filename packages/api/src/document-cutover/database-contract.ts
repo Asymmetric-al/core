@@ -30,13 +30,13 @@ export interface DocumentCutoverDatabaseFunction {
   /** Exact function name in schema `document_cutover`. */
   name: string;
   /** Argument names and Postgres types, in order. */
-  args: ReadonlyArray<{ name: string; type: "text" }>;
+  args: readonly { name: string; type: "text" }[];
   /**
    * Result columns. A single-column function is a scalar `RETURNS bigint`
    * (Postgres names the column after the function); a multi-column one is
    * `RETURNS TABLE (...)` returning exactly one row.
    */
-  columns: ReadonlyArray<{ name: string; type: "bigint" }>;
+  columns: readonly { name: string; type: "bigint" }[];
   route: DocumentCutoverRoute;
   /** What it counts. */
   reads: string;
@@ -108,7 +108,7 @@ export const DOCUMENT_CUTOVER_FUNCTIONS = [
     route: "integrations",
     reads: "pdf_template_renders rows with renderer = 'docraptor'",
   },
-] as const satisfies ReadonlyArray<DocumentCutoverDatabaseFunction>;
+] as const satisfies readonly DocumentCutoverDatabaseFunction[];
 
 export type DocumentCutoverFunctionName =
   (typeof DOCUMENT_CUTOVER_FUNCTIONS)[number]["name"];

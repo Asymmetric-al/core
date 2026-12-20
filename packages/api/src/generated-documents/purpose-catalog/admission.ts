@@ -1,5 +1,9 @@
 import { resolvePurposeAvailability } from "./availability";
-import { getDocumentPurposeContract } from "./lookup";
+import {
+  UnknownDocumentPurposeError,
+  getDocumentPurposeContract,
+  isDocumentPurposeId,
+} from "./lookup";
 import { getDocumentPurposeCatalogDigest } from "./serialization";
 
 import type { ResolvePurposeAvailabilityInput } from "./availability";
@@ -42,6 +46,7 @@ export async function admitDocumentPurpose(
   },
 ): Promise<DocumentPurposeAdmissionResult> {
   const now = deps.now ?? (() => new Date());
+
   const availability = await resolvePurposeAvailability(
     input,
     deps.qualificationPort,
@@ -56,10 +61,15 @@ export async function admitDocumentPurpose(
     };
   }
 
+  if (!isDocumentPurposeId(availability.purpose_id)) {
+    throw new UnknownDocumentPurposeError(availability.purpose_id);
+  }
+
   const contract = getDocumentPurposeContract(availability.purpose_id);
+
   return {
     admitted: true,
-    purpose_id: availability.purpose_id as DocumentPurposeId,
+    purpose_id: availability.purpose_id,
     lane: contract.lane,
     catalog_digest: getDocumentPurposeCatalogDigest(),
     admitted_at: now().toISOString(),

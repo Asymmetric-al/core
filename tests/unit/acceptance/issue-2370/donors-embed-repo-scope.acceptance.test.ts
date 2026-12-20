@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import nodePath from "node:path";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -27,22 +27,27 @@ import {
   checkDonorsEmbed,
   grepRepo,
   scanMode,
-  type ScanMode,
 } from "./donors-embed-scan";
+import type { ScanMode } from "./donors-embed-scan";
 
 const FR_INDEX = "packages/api/src/follower-requests/index.ts";
 const FR_REQUEST = "packages/api/src/follower-requests/request.ts";
+
 const T2269 =
   "tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts";
+
 const T2678 =
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts";
+
 /** The #2269 narrowed scope that #2370 replaces. */
 const NARROWED = [
   "packages/api/src/donations/index.ts",
   "packages/graphql/handler.ts",
   "packages/api/src/donations/select.ts",
 ];
+
 const EMBED = `const q = db.from("x").select("id, donor:${DONORS_EMBED}(id, name)");\n`;
+
 /** Shaped like the real follower-requests reads: the embed opens its own select line. */
 const READ = [
   'const { data } = await db.from("follower_requests").select(',
@@ -56,57 +61,75 @@ const READ = [
   ");",
   "",
 ].join("\n");
+
 /** A tree shaped like base: only the two allow-listed tests carry it. */
-const BASE: Record<string, string> = {
+const BASE = {
   [T2269]: READ,
   [T2678]: READ,
   "README.md": "fixture\n",
 };
+
 /** Runs `git` in `cwd`; throws on failure. */
 function git(cwd: string, ...args: string[]) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
+  const r = spawnSync("git", args, { cwd, encoding: "utf-8" });
+
+  if (r.status !== 0) {
+    throw new Error(`git ${args[0]}: ${r.stderr}`);
+  }
+
   return r.stdout;
 }
 
 const roots: string[] = [];
+
 afterAll(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
+  for (const r of roots) {
+    rmSync(r, { recursive: true, force: true });
+  }
 });
 
 function write(root: string, files: Record<string, string>) {
   for (const [f, body] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, f)), { recursive: true });
-    writeFileSync(join(root, f), body);
+    mkdirSync(nodePath.dirname(nodePath.join(root, f)), { recursive: true });
+    writeFileSync(nodePath.join(root, f), body);
   }
 }
+
 /** A temp tree; in "git" mode `files` are staged and `untracked` are not. */
 function tree(
   mode: ScanMode,
   files: Record<string, string>,
   untracked: Record<string, string> = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), "acc2370-"));
+  const root = mkdtempSync(nodePath.join(tmpdir(), "acc2370-"));
   roots.push(root);
   write(root, files);
+
   if (mode === "git") {
     git(root, "init", "-q");
     git(root, "add", "-A");
   }
+
   write(root, untracked);
+
   return root;
 }
+
 /** The check's verdict: hits outside the allow-list, and allow-listed reads no longer present. */
 function verdict(root: string) {
   const r = checkDonorsEmbed(root);
+
   return {
     violations: r.violations.map((h) => `${h.file}:${h.line}`),
     missing: r.missing,
   };
 }
+
 const PASS = { violations: [], missing: [] };
+
 function requiring(root: string, required: readonly string[]) {
   const r = checkDonorsEmbed(root, scanMode(root), required);
+
   return {
     violations: r.violations.map((h) => `${h.file}:${h.line}`),
     missing: r.missing,
@@ -118,6 +141,7 @@ describe("#2370 allow-list", () => {
     expect(Object.keys(DONORS_EMBED_ALLOW_LIST).sort()).toEqual(
       [T2269, T2678].sort(),
     ));
+
   it("C2: each allow-list entry has a one-line reason", () =>
     expect(
       Object.values(DONORS_EMBED_ALLOW_LIST).filter(
@@ -159,6 +183,7 @@ describe.each(["git", "no-index"] as const)(
         ...BASE,
         "packages/api/src/donors/list.ts": EMBED,
       });
+
       expect({
         narrowed: grepRepo(root, DONORS_EMBED, { paths: NARROWED }),
         widened: verdict(root).violations,
@@ -168,7 +193,7 @@ describe.each(["git", "no-index"] as const)(
       });
     });
 
-    it.each([T2269, T2678])(
+    it.each([T2269, T2678] as const)(
       "C5: the same embed added at allow-listed %s passes",
       (path) =>
         expect(
@@ -199,16 +224,19 @@ describe.each(["git", "no-index"] as const)(
 
     it("C8: user color and column config does not change the verdict", () => {
       const root = tree(mode, { ...BASE, "docs/notes.md": `\n${EMBED}` });
+
       const config = {
         "color.ui": "always",
         "color.grep": "always",
         "grep.column": "true",
       };
+
       vi.stubEnv("GIT_CONFIG_COUNT", String(Object.keys(config).length));
       Object.entries(config).forEach(([k, v], i) => {
         vi.stubEnv(`GIT_CONFIG_KEY_${i}`, k);
         vi.stubEnv(`GIT_CONFIG_VALUE_${i}`, v);
       });
+
       try {
         const plain = spawnSync(
           "git",
@@ -221,10 +249,11 @@ describe.each(["git", "no-index"] as const)(
             "-e",
             DONORS_EMBED,
           ],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         ).stdout;
+
         expect({
-          configColorsPlainGrep: plain.includes("\u001b["),
+          configColorsPlainGrep: plain.includes("\u001B["),
           verdict: verdict(root),
         }).toEqual({
           configColorsPlainGrep: true,
@@ -264,12 +293,12 @@ describe("#2370 scan scope and failure handling", () => {
 
   it("C7: an embed in an untracked nested Git work tree fails the check (git mode)", () => {
     const root = tree("git", BASE, { "vendor/nested/lib.ts": EMBED });
-    git(join(root, "vendor/nested"), "init", "-q");
+    git(nodePath.join(root, "vendor/nested"), "init", "-q");
     expect({
       untrackedOnlyGrep: spawnSync(
         "git",
         ["grep", "-l", "--untracked", "-F", "-e", DONORS_EMBED, "--", "vendor"],
-        { cwd: root, encoding: "utf8" },
+        { cwd: root, encoding: "utf-8" },
       ).stdout,
       verdict: verdict(root),
     }).toEqual({
@@ -289,7 +318,9 @@ describe("#2370 scan scope and failure handling", () => {
         ".gitignore": `${pattern}\n`,
         [path]: EMBED,
       });
+
       git(root, "add", "-f", "--", path);
+
       // Neither of the previous scan's greps lists a tracked file whose path is ignored.
       const previousScanListsIt = [
         "--untracked",
@@ -298,11 +329,13 @@ describe("#2370 scan scope and failure handling", () => {
         const r = spawnSync(
           "git",
           ["grep", "-l", ...scope.split(" "), "-F", "-e", DONORS_EMBED],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         );
+
         // Status 0: the grep ran and found the follower-requests reads.
         return { status: r.status, lists: r.stdout.split("\n").includes(path) };
       });
+
       expect({
         trackedAndIgnored: git(
           root,
@@ -326,8 +359,10 @@ describe("#2370 scan scope and failure handling", () => {
 
   it("C8: a scan root that does not exist throws instead of passing", () =>
     expect(() =>
-      checkDonorsEmbed(join(tmpdir(), `acc2370-missing-${randomUUID()}`)),
-    ).toThrow());
+      checkDonorsEmbed(
+        nodePath.join(tmpdir(), `acc2370-missing-${randomUUID()}`),
+      ),
+    ).toThrow(/scan root does not exist/));
 
   // chmod 000 blocks reads only on POSIX and only for a non-root user.
   it
@@ -336,8 +371,9 @@ describe("#2370 scan scope and failure handling", () => {
     "C8: a file git cannot read makes the %s-mode scan throw instead of passing",
     (mode) => {
       const root = tree(mode, { ...BASE, "docs/notes.md": EMBED });
-      const unreadable = join(root, "docs/notes.md");
+      const unreadable = nodePath.join(root, "docs/notes.md");
       chmodSync(unreadable, 0);
+
       try {
         expect(() => checkDonorsEmbed(root, mode)).toThrow(/reported errors/);
       } finally {
@@ -349,7 +385,7 @@ describe("#2370 scan scope and failure handling", () => {
   it("C8: equal file sets give the same hits in both scan modes", () => {
     const root = tree("git", BASE);
     // Keep ambient global excludes and Git templates out of this parity fixture.
-    const excludes = join(root, ".git/info/exclude");
+    const excludes = nodePath.join(root, ".git/info/exclude");
     write(root, { ".git/info/exclude": "" });
     git(root, "config", "--local", "core.excludesFile", excludes);
     expect(checkDonorsEmbed(root, "no-index")).toEqual(

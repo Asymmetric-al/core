@@ -11,13 +11,25 @@ type TasksStats = {
 
 export type TasksSummary = TasksStats | "loading" | "unavailable";
 
+function isTasksStats(summary: TasksSummary): summary is TasksStats {
+  return typeof summary !== "string";
+}
+
 export function TasksStatsGrid({ summary }: { summary: TasksSummary }) {
   const loading = summary === "loading";
-  const stats = typeof summary === "string" ? undefined : summary;
+  const stats = isTasksStats(summary) ? summary : undefined;
+
   const figures = [
     { label: "Open", value: stats && stats.notStarted + stats.inProgress },
     { label: "Done", value: stats?.completed },
-    { label: "Overdue", value: stats?.overdue, urgent: !!stats?.overdue },
+    {
+      label: "Overdue",
+      value: stats?.overdue,
+      urgent:
+        stats !== undefined &&
+        stats.overdue !== 0 &&
+        !Number.isNaN(stats.overdue),
+    },
     { label: "Due today", value: stats?.dueToday },
   ];
 
